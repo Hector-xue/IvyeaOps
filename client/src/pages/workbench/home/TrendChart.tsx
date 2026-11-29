@@ -38,26 +38,52 @@ export function prevColor(): string {
 const WD = ["日", "一", "二", "三", "四", "五", "六"];
 const weekday = (day: string) => (day.length >= 10 ? WD[new Date(day + "T00:00:00").getDay()] : "");
 
+/**
+ * 单调三次曲线（Fritsch–Carlson）。原来的 Catmull-Rom 会在陡升陡降处「冲过头」——
+ * 销量从 0 跳到 500 时，曲线先往 0 以下拐一下，读图的人会以为那天是负数。
+ * 单调插值保证两点之间的曲线不超出两点的值域。
+ */
 function smoothPath(pts: { x: number; y: number }[]): string {
-  if (pts.length === 0) return "";
-  if (pts.length === 1) return `M ${pts[0].x},${pts[0].y}`;
+  const n = pts.length;
+  if (n === 0) return "";
+  if (n === 1) return `M ${pts[0].x},${pts[0].y}`;
+  if (n === 2) return `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)} L ${pts[1].x.toFixed(1)},${pts[1].y.toFixed(1)}`;
+  const dx: number[] = [], m: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    dx.push(pts[i + 1].x - pts[i].x);
+    m.push(dx[i] === 0 ? 0 : (pts[i + 1].y - pts[i].y) / dx[i]);
+  }
+  const t: number[] = [m[0]];
+  for (let i = 1; i < n - 1; i++) {
+    if (m[i - 1] * m[i] <= 0) t.push(0);
+    else {
+      const w1 = 2 * dx[i] + dx[i - 1], w2 = dx[i] + 2 * dx[i - 1];
+      t.push((w1 + w2) / (w1 / m[i - 1] + w2 / m[i]));
+    }
+  }
+  t.push(m[n - 2]);
   let d = `M ${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
-    const c1x = p1.x + (p2.x - p0.x) / 6, c1y = p1.y + (p2.y - p0.y) / 6;
-    const c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
-    d += ` C ${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = dx[i] / 3;
+    d += ` C ${(pts[i].x + h).toFixed(1)},${(pts[i].y + t[i] * h).toFixed(1)} ${(pts[i + 1].x - h).toFixed(1)},${(pts[i + 1].y - t[i + 1] * h).toFixed(1)} ${pts[i + 1].x.toFixed(1)},${pts[i + 1].y.toFixed(1)}`;
   }
   return d;
 }
 
-const sn = (v: number) => {
-  const a = Math.abs(v);
-  if (a >= 1e6) return (v / 1e6).toFixed(a >= 1e7 ? 0 : 1) + "M";
-  if (a >= 1e3) return (v / 1e3).toFixed(a >= 1e4 ? 0 : 1) + "K";
-  if (a > 0 && a < 1) return v.toFixed(2);
-  return String(Math.round(v));
-};
+/**
+ * 坐标刻度：**一条轴用同一种写法**（不能顶格写「2万」、下面写「15,000」）。
+ * 量级由整条轴的最大刻度决定：十万以内写全数（20,000），以上用「万 / 亿」。
+ */
+const trim0 = (x: string) => (x.includes(".") ? x.replace(/0+$/, "").replace(/\.$/, "") : x);
+export function axisFormatter(max: number): (v: number) => string {
+  const a = Math.abs(max);
+  if (a >= 1e9) return (v) => (v === 0 ? "0" : trim0((v / 1e8).toFixed(1)) + "亿");
+  if (a >= 1e5) return (v) => (v === 0 ? "0" : trim0((v / 1e4).toFixed(a >= 1e6 ? 0 : 1)) + "万");
+  if (a > 0 && a < 1) return (v) => trim0(v.toFixed(2));
+  if (a < 10) return (v) => trim0(v.toFixed(1));
+  return (v) => Math.round(v).toLocaleString("en-US");
+}
+export const sn = (v: number) => axisFormatter(v)(v);
 
 /** 把最大值抬到一个「好看」的整数刻度（1 / 2 / 2.5 / 5 × 10^n），4 格。 */
 function niceMax(v: number): number {
@@ -86,9 +112,27 @@ function interpAt(raw: { x: number; y: number; v: number }[], x: number) {
   return { v: pts[n - 1].v, y: pts[n - 1].y };
 }
 
-export default function TrendChart({ series, height = 220 }: { series: TrendSeries[]; height?: number }) {
+export default function TrendChart({ series, height: heightProp = 220, legend = true, axisFmt, fill }: {
+  series: TrendSeries[]; height?: number;
+  /** 撑满父容器的高度（指标面板里，左列多高图就多高）。height 当最小值。 */
+  fill?: boolean;
+  /** 外层自己画图例（比如指标面板）时关掉。 */
+  legend?: boolean;
+  /** 纵轴刻度格式。默认按数量级自动（见 sn）。 */
+  axisFmt?: (n: number) => string;
+}) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(560);
+  const [fillH, setFillH] = useState(0);
+  useEffect(() => {
+    if (!fill) return;
+    const parent = wrapRef.current?.parentElement;
+    if (!parent) return;
+    const ro = new ResizeObserver((es) => { const h = es[0]?.contentRect.height; if (h && h > 0) setFillH(Math.round(h)); });
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [fill]);
+  const height = fill ? Math.max(heightProp, fillH - (legend && series.length >= 2 ? 28 : 0)) : heightProp;
   const [hover, setHover] = useState<number | null>(null);
 
   useEffect(() => {
@@ -111,15 +155,21 @@ export default function TrendChart({ series, height = 220 }: { series: TrendSeri
     return [...set].sort();
   }, [colored]);
 
-  const L = 44, R = 12, T = 10, B = 26;
-  const PW = Math.max(10, w - L - R), PH = height - T - B;
+  const R = 12, T = 10, B = 26;
   const n = days.length;
   const xAt = (i: number) => (n <= 1 ? L + PW / 2 : L + (i / (n - 1)) * PW);
   const dayIndex = new Map(days.map((d, i) => [d, i]));
 
   const max = niceMax(Math.max(0, ...colored.flatMap((s) => s.points.map((p) => p.value))));
-  const yOf = (v: number) => T + PH - (v / max) * PH;
   const fmtAxis = colored[0]?.fmt;
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  // 刻度写法：调用方给了就用；量级很小（比率、单价）用系列自己的格式；其余按整条轴统一
+  const tickFmt = axisFmt ?? (fmtAxis && max < 1000 ? fmtAxis : axisFormatter(max));
+  const tickLabels = ticks.map((t) => (t === 0 ? "0" : tickFmt(max * t)));
+  // 左边距按最长的刻度字宽算（11.5px Inter 约 6.6px 一个字），不再写死 44 把「15,000」截掉
+  const L = Math.max(30, Math.ceil(Math.max(...tickLabels.map((x) => [...x].reduce((a, ch) => a + (/[\u4e00-\u9fff]/.test(ch) ? 11.5 : 6.6), 0)))) + 12);
+  const PW = Math.max(10, w - L - R), PH = height - T - B;
+  const yOf = (v: number) => T + PH - (v / max) * PH;
 
   const rendered = colored.map((s, si) => ({
     s, si,
@@ -127,9 +177,10 @@ export default function TrendChart({ series, height = 220 }: { series: TrendSeri
       .map((p) => ({ x: xAt(dayIndex.get(p.day)!), y: yOf(p.value), v: p.value, day: p.day })),
   }));
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
   const step = Math.max(1, Math.ceil(n / (w < 420 ? 4 : 7)));
-  const xLabels = days.map((d, i) => ({ i, d })).filter(({ i }) => i % step === 0 || i === n - 1);
+  // 末尾那个刻度总要画（最新一天）；离它不到 0.6 格的等距刻度让位，免得两个日期叠在一起
+  const xLabels = days.map((d, i) => ({ i, d }))
+    .filter(({ i }) => i === n - 1 || (i % step === 0 && (n - 1 - i) >= step * 0.6));
 
   const onMove = (clientX: number) => {
     const el = wrapRef.current;
@@ -146,7 +197,7 @@ export default function TrendChart({ series, height = 220 }: { series: TrendSeri
 
   return (
     <div className="trendc" ref={wrapRef} style={{ position: "relative" }}>
-      {colored.length >= 2 && (
+      {legend && colored.length >= 2 && (
         <div className="lc-legend">
           {colored.map((s) => (
             <span key={s.name} className="lc-legend-item">
@@ -177,7 +228,7 @@ export default function TrendChart({ series, height = 220 }: { series: TrendSeri
               <g key={i}>
                 <line x1={L} x2={L + PW} y1={y} y2={y} stroke="var(--ds-grid, var(--b))" strokeWidth="1" />
                 <text x={L - 8} y={y + 4} className="lc-axis" textAnchor="end">
-                  {t === 0 ? "0" : fmtAxis && max < 1000 ? fmtAxis(max * t) : sn(max * t)}
+                  {tickLabels[i]}
                 </text>
               </g>
             );
@@ -197,9 +248,20 @@ export default function TrendChart({ series, height = 220 }: { series: TrendSeri
             );
           })}
 
+          {/* 主系列末端落点：告诉读图的人「最新在这儿」。悬停时让位给悬停点。 */}
+          {hover == null && rendered[0] && rendered[0].pts.length > 1 && !rendered[0].s.dashed && (() => {
+            const last = rendered[0].pts[rendered[0].pts.length - 1];
+            return (
+              <g className="lc-last">
+                <circle cx={last.x} cy={last.y} r="7" fill={rendered[0].s.color} fillOpacity="0.14" />
+                <circle cx={last.x} cy={last.y} r="3.5" fill={rendered[0].s.color} stroke="var(--ds-card, #fff)" strokeWidth="1.5" />
+              </g>
+            );
+          })()}
+
           {hover != null && (
             <g>
-              <line x1={hoverX} x2={hoverX} y1={T} y2={T + PH} stroke="var(--t3)" strokeWidth="1" strokeOpacity="0.5" />
+              <line x1={hoverX} x2={hoverX} y1={T} y2={T + PH} stroke="var(--t3)" strokeWidth="1" strokeOpacity="0.55" strokeDasharray="3 3" />
               {rendered.map(({ s, si, pts }) => {
                 const ip = interpAt(pts, hoverX);
                 return ip ? <circle key={si} cx={hoverX} cy={ip.y} r="4" fill={s.color} stroke="var(--ds-card, #fff)" strokeWidth="2" /> : null;
@@ -249,7 +311,9 @@ export function TrendPair({ left, right, height = 200 }: {
       {[left, right].map((c, i) => (
         <div key={i} className="trend-pair-cell">
           <div className="trend-pair-title">{c.title}</div>
-          <TrendChart series={c.series.map((s, k) => ({ ...s, color: s.color || seriesColor(i === 0 ? k : k + 1) }))} height={height} />
+          {/* 单系列小图一律用第一系列色（两张图画的是不同指标，不需要用颜色区分身份）；
+              多系列时右图从第二色起排，避免和左图的主线同色被误读成同一个东西。 */}
+          <TrendChart series={c.series.map((s, k) => ({ ...s, color: s.color || seriesColor(c.series.length === 1 ? 0 : i === 0 ? k : k + 1) }))} height={height} />
         </div>
       ))}
     </div>

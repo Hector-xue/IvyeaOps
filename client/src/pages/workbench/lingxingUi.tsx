@@ -58,14 +58,14 @@ export const TICKET_STATUS_ZH: Record<string, string> = {
   reviewing: "复核中", awaiting_human: "待确认", executed: "已执行", rolled_back: "已回滚",
   guardrail_blocked: "护栏拦截", review_rejected: "复核否决", rejected: "已驳回", failed: "失败", executing: "执行中",
 };
-const TICKET_STATUS_COLOR: Record<string, string> = {
-  reviewing: "var(--amber)", awaiting_human: "var(--amber)", executed: "var(--acc)", rolled_back: "var(--blue)",
-  guardrail_blocked: "var(--red)", review_rejected: "var(--red)", rejected: "var(--t3)", failed: "var(--red)",
+const TICKET_STATUS_TONE: Record<string, "warn" | "good" | "info" | "bad" | "neutral"> = {
+  reviewing: "warn", awaiting_human: "warn", executing: "info", executed: "good", rolled_back: "info",
+  guardrail_blocked: "bad", review_rejected: "bad", rejected: "neutral", failed: "bad",
 };
 export function TicketStatus({ s }: { s: string }) {
   return (
-    <span style={{ fontSize: "var(--fs-10)", color: TICKET_STATUS_COLOR[s] || "var(--t3)", whiteSpace: "nowrap" }}>
-      {s === "reviewing" && <span className="lx-spin-dot" />}{TICKET_STATUS_ZH[s] || s}
+    <span className={"dsx-pill " + (TICKET_STATUS_TONE[s] || "neutral")}>
+      {s === "reviewing" || s === "executing" ? <span className="lx-spin-dot" /> : <i />}{TICKET_STATUS_ZH[s] || s}
     </span>
   );
 }
@@ -83,9 +83,14 @@ export function fmtCell(v: any) {
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
+/** 「11-28 10:51」，跨年才带年份。和全站其它时间写法一致（components/insights/ui 的 fmtWhen）。 */
 export function fmtTs(ts?: string) {
   if (!ts) return "—";
-  try { return new Date(ts).toLocaleString("zh-CN", { hour12: false }); } catch { return ts; }
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return ts;
+  const p = (n: number) => String(n).padStart(2, "0");
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 export function fmtDur(s: number) {
   const m = Math.floor(s / 60);

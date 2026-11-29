@@ -14,6 +14,37 @@ import { api } from "../src/api/client";
 
 type Canned = Record<string, unknown>;
 
+const TICKETS = [
+  { id: "T-1001", status: "awaiting_human", created_at: Date.now() / 1000 - 3600,
+    intent: { op_type: "campaign_budget", op_label: "改日预算", sid: 101, target_id: "C-88", target_name: "露营椅自动-宽泛",
+      before: { state: "enabled", daily_budget: 30 }, change: { daily_budget: 25.5 },
+      rationale: "近 14 天 ACOS 71%，是目标 28% 的 2.5 倍；花费集中在 3 个不出单的搜索词，先降预算 15% 止血。" },
+    guardrail: { ok: true, checks: [
+      { name: "操作类型在白名单里", ok: true, detail: "campaign_budget" },
+      { name: "幅度不超过上限", ok: true, detail: "-15%（上限 ±20%）" },
+      { name: "当前值来自领星实时读取", ok: true, detail: "30.00 → 25.50" },
+    ] },
+    reviews: { approved: true, reviews: [
+      { reviewer: "数据复核", provider: "ivyea-agent", approve: true, risk_score: 0.18, reasons: "指标口径正确，样本量足够（168 次点击）。" },
+      { reviewer: "策略复核", provider: "deepseek", approve: true, risk_score: 0.22, reasons: "降预算比直接暂停更稳，保留了出单的长尾词。" },
+      { reviewer: "风险复核", provider: "assistant", approve: true, risk_score: 0.12, reasons: "幅度在护栏内，可一键回滚到 30.00。" },
+    ] } },
+  { id: "T-1002", status: "awaiting_human", created_at: Date.now() / 1000 - 7200,
+    intent: { op_type: "add_keyword", op_label: "加关键词", sid: 101, campaign_id: "C-12", ad_group_id: "G-3", target_name: "绿植零号手动",
+      keyword_text: "self watering planter", match_type: "EXACT", bid: 0.62,
+      rationale: "搜索词「self watering planter」在自动活动里 14 天出了 6 单，ACOS 19%，收进手动精准。" },
+    guardrail: { ok: true, checks: [{ name: "操作类型在白名单里", ok: true, detail: "add_keyword" }, { name: "竞价不超过上限", ok: true, detail: "0.62（上限 2.00）" }] },
+    reviews: { approved: true, reviews: [
+      { reviewer: "数据复核", provider: "ivyea-agent", approve: true, risk_score: 0.1, reasons: "6 单样本偏少但方向明确。" },
+      { reviewer: "策略复核", provider: "deepseek", approve: true, risk_score: 0.2, reasons: "精准匹配控制得住花费。" },
+      { reviewer: "风险复核", provider: "assistant", approve: false, risk_score: 0.55, reasons: "新增操作不能一键回滚，建议先小竞价观察。" },
+    ] } },
+  { id: "T-1003", status: "reviewing", created_at: Date.now() / 1000 - 600,
+    intent: { op_type: "campaign_budget", op_label: "改日预算", sid: 102, target_id: "C-7", target_name: "JP-手动-精准", before: { daily_budget: 2000 }, change: { daily_budget: 2300 }, rationale: "预算每天下午见底，ACOS 23% 低于目标。" } },
+  { id: "T-0998", status: "executed", created_at: Date.now() / 1000 - 86400 * 2,
+    intent: { op_type: "campaign_budget", op_label: "改日预算", sid: 101, target_id: "C-5", target_name: "新品测试-广泛", before: { daily_budget: 20 }, change: { state: "paused" }, rationale: "168 次点击零销售额。" } },
+];
+
 const now = Date.now();
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
 
@@ -215,6 +246,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { id: "k2", keyword: "bluetooth headphones", marketplace: "US", data_source: "sorftime", label: "", ts: 1780100000, data: null, data_ts: null },
   ]],
   ["/home/keyword-pulse", []],
+  ["/home/keyword-extends", { items: [
+    { keyword: "wireless earbuds for running", monthly_search: 18400, cpc: 1.12, score: 78, evidence_sales: 2300, related: true },
+    { keyword: "earbuds with mic", monthly_search: 9600, cpc: 0.86, score: 61, evidence_sales: null, related: true },
+    { keyword: "cheap earbuds", monthly_search: 22100, cpc: 0.41, score: 44, evidence_sales: 900, related: false },
+  ], ts: Date.now() }],
   ["/home/watch-snapshots", []],
   ["/home/watch", [
     { id: "w1", asin: "B0CXXXX111", marketplace: "US", data_source: "sorftime", kind: "own", label: "自家主推", ts: 1780000000 },
@@ -392,6 +428,37 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 领星配置页。**必须给 openapi_configured / master_enabled 都填 true** ——
   // 两者任一为假，LingXing 会直接落到"未启用"的空态，④ 驾驶舱预热那张卡就渲染不到。
   // ?lx=bad：模拟领星后台把 AppSecret 重置之后的样子（凭证填着、开关开着、但换不到令牌）。
+  // 工单（我的店铺 → 工单）：两张待确认（一张改预算、一张加词）+ 一张复核中 + 一张已执行
+  ["/lingxing/operate/tickets/T-1001", () => TICKETS[0]],
+  ["/lingxing/operate/tickets/T-1002", () => TICKETS[1]],
+  ["/lingxing/operate/tickets", () => ({ tickets: TICKETS })],
+  ["/lingxing/operate/op-types", { op_types: [
+    { key: "campaign_budget", label: "改活动日预算", category: "modify", fields: [{ name: "target_id", label: "活动 ID", type: "text", required: true }, { name: "new_value", label: "新预算", type: "number", required: true }] },
+    { key: "add_keyword", label: "加关键词", category: "add", reversible: false, fields: [{ name: "keyword_text", label: "关键词", type: "text", required: true }, { name: "match_type", label: "匹配", type: "select", options: ["EXACT", "PHRASE", "BROAD"] }] },
+  ] }],
+  ["/lingxing/auto/runs", { runs: [
+    { id: "R-1", started_at: new Date(Date.now() - 86400e3).toISOString(), status: "done", trigger: "scheduled", summary: "3 个活动建议调整预算，1 个建议暂停" },
+  ] }],
+  // 定时任务：一条在跑的模板任务 + 一条停用的自写任务，带两次运行记录
+  ["/schedules/preview-cron", { ok: true, next: ["11-30 09:00", "12-01 09:00", "12-02 09:00"], timezone: "Asia/Shanghai" }],
+  ["/schedules/S-1/runs", { ok: true, runs: [
+    { id: "SR-2", task_id: "S-1", trigger: "schedule", status: "done", started: Date.now() / 1000 - 3600 * 5, finished: Date.now() / 1000 - 3600 * 5 + 80, session_id: "", error: "",
+      output: "## 昨日广告巡检\n\n- **露营椅自动-宽泛**：ACOS 71%，建议日预算从 30 降到 25.5\n- **新品测试-广泛**：168 次点击 0 单，建议暂停" },
+    { id: "SR-1", task_id: "S-1", trigger: "manual", status: "error", started: Date.now() / 1000 - 86400 * 1.2, finished: 0, session_id: "", output: "", error: "领星接口超时（30s），这一轮没拿到数据。" },
+  ] }],
+  ["/schedules", { ok: true, timezone: "Asia/Shanghai", tasks: [
+    { id: "S-1", name: "每日广告巡检", cron: "0 9 * * *", prompt: "拉一下我所有店铺昨天的 SP 广告数据，找出花费高但 0 单的关键词和搜索词、ACOS 明显高于目标的活动，给出可执行的调整建议。只读。",
+      skill: "", workspace: "", enabled: true, principal: "admin", created: 0, updated: 0, last_run: Date.now() / 1000 - 3600 * 5, next_run: 0, next_text: "明天 09:00" },
+    { id: "S-2", name: "竞品价格周报", cron: "0 10 * * 5", prompt: "汇总我监控的竞品这一周的价格、排名和评论变化，挑出最值得注意的三个。",
+      skill: "amazon.market_research", workspace: "", enabled: false, principal: "admin", created: 0, updated: 0, last_run: Date.now() / 1000 - 86400 * 8, next_run: 0, next_text: "周五 10:00" },
+  ] }],
+  // ?ap=1：待审批页有两条等确认的操作（默认保持空，别的验证依赖空态）
+  ["/ivyea-agent/console/approvals/pending", () => (new URLSearchParams(location.search).get("ap") === "1"
+    ? { ok: true, approvals: [
+        { request_id: "A-1", session_id: "s-1", op_type: "改广告预算", title: "把「露营椅自动-宽泛」的日预算从 30.00 降到 25.50", requested_at: Date.now() / 1000 - 180 },
+        { request_id: "A-2", session_id: "s-2", op_type: "执行命令", title: "在 /root/ivyea-ops 运行 npm run build", requested_at: Date.now() / 1000 - 1500 },
+      ] }
+    : { ok: true, approvals: [] })],
   ["/lingxing/status", () => ({
     master_enabled: true, operate_active: false, openapi_configured: true,
     ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },
@@ -2210,6 +2277,40 @@ export function installMockApi(): void {
       try { (window as any).__lastChatBody = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
       if (agentDown) return Promise.resolve(new Response("agent 未就绪", { status: 503 }));
       return Promise.resolve(agentStream());
+    }
+    // 市场看板的「实时拉取」：按请求体里的 ASIN / 关键词给一份像样的数据，
+    // 不然卡片和表格永远停在空态，验不到数据填满时的版面。
+    if (url.startsWith("/api/home/pulse") || url.startsWith("/api/home/keyword-pulse")) {
+      let body: any = {};
+      try { body = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
+      const seed = [...String(body.asin || body.keyword || "x")].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const r = (k: number) => ((seed * 9301 + k * 49297) % 233280) / 233280;
+      const json = url.startsWith("/api/home/pulse")
+        ? {
+            current: {
+              asin: body.asin, marketplace: body.marketplace || "US", error: null,
+              title: body.asin === "B0CYYYY222" ? "便携折叠露营椅 带杯架 承重 150kg" : "折叠桌面台灯 三档调光 USB 充电",
+              brand: body.asin === "B0CYYYY222" ? "TrailNest" : "Ivyea Home", image: null,
+              price: 24.99 + Math.round(r(1) * 20), bsr: 1200 + Math.round(r(2) * 3000), bsr_category: "Home & Kitchen",
+              sub_rank: 30 + Math.round(r(3) * 80), sub_category: "Desk Lamps", est_sales: 400 + Math.round(r(4) * 900),
+              rating: 4 + Math.round(r(5) * 8) / 10, review_count: 800 + Math.round(r(6) * 3000), variations: 3,
+              coupon: r(7) > 0.5 ? { off: "10%" } : null, deal: null, inventory: null,
+            },
+            delta: { price: -5, bsr: 720, est_sales: -42, review_count: 18 },
+            prev_ts: Date.now() - 86400e3,
+          }
+        : {
+            keyword: body.keyword,
+            detail: { data: {
+              monthly_search_volume: Math.round(3000 + r(1) * 90000),
+              competitionIndex: Math.round(15 + r(2) * 80),
+              recommended_cpc_bid: +(0.4 + r(3) * 1.8).toFixed(2),
+              purchaseRate: +(0.02 + r(4) * 0.08).toFixed(3),
+            } },
+            trend: { data: { search_volume_trend: Array.from({ length: 12 }, (_, i) =>
+              `2026-${String(i + 1).padStart(2, "0")} search volume ${Math.round(40000 + Math.sin(i / 2 + seed) * 12000 + i * 900)}`) } },
+          };
+      return Promise.resolve(new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } }));
     }
     if (url.startsWith("/api/")) {
       return Promise.resolve(new Response(JSON.stringify(match(url.slice(4))), {

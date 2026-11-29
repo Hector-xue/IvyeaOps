@@ -1,3 +1,4 @@
+import { MetaItem, PageHeader, Switch } from "../../components/ds";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
@@ -2208,21 +2209,13 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
     <div className={"hs-page" + (helpOn ? "" : " hs-quiet")}>
 
       {/* ── Header ── */}
-      <div className="hs-header">
-        <span className="hs-header-icon">⊙</span>
-        <div className="hs-header-main">
-          <div className="hs-header-title">系统配置</div>
-          <div className="hs-header-sub">优先配置 IvyeaAgent、数据源和全局兜底大模型；低频项已放到页面下方。</div>
-        </div>
-        <button
-          type="button"
-          className={"hs-help-toggle" + (helpOn ? " on" : "")}
-          onClick={() => setHelpOn(!helpOn)}
-          title={helpOn ? "隐藏每一项的说明文字，只留标签和输入框" : "显示每一项的说明文字（含取 key 的步骤）"}
-        >
-          {helpOn ? "◉ 说明已显示" : "○ 说明已隐藏"}
-        </button>
-      </div>
+      <PageHeader title="系统配置"
+        meta={<MetaItem>优先配置 IvyeaAgent、数据源和全局兜底大模型；低频项在页面下方</MetaItem>}
+        actions={
+          <label className="hsx-help" title={helpOn ? "隐藏每一项的说明文字，只留标签和输入框" : "显示每一项的说明文字（含取 key 的步骤）"}>
+            <Switch checked={helpOn} onChange={setHelpOn} />显示说明
+          </label>
+        } />
 
       <AutodetectPanel onApply={applySuggestions} />
 

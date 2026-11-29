@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
@@ -8,11 +8,10 @@ import MarketTraffic from "./home/MarketTraffic";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
 import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
-import SheetSelect from "../../components/SheetSelect";
 import AppDialog from "../../components/AppDialog";
-import { FLAG_URL } from "../../lib/marketplaces";
+import MarketplacePicker from "../../components/MarketplacePicker";
+import { Button, Card, EmptyState, MetaItem, PageHeader, Segmented, Select, Skeleton } from "../../components/ds";
 import { ToastProvider } from "../../components/toast";
-import { inputStyle } from "./lingxingUi";
 import { useAuth } from "../../App";
 
 /*
@@ -113,18 +112,15 @@ const SELF_SCROLLING: HomeTab[] = ["promo", "ads"];
 // Shown when the chosen data source has no backend wired yet.
 function DataSourcePlaceholder({ name }: { name: string }) {
   return (
-    <div className="pulse-onboard" style={{ textAlign: "center", padding: "48px 24px" }}>
-      <div className="pulse-onboard-title">数据源「{name}」即将支持</div>
-      <div className="pulse-onboard-desc" style={{ marginTop: 8 }}>
-        当前仅 <b>Sorftime</b> 已接入。{name} 的数据客户端还在开发中——
-        在「系统配置 → 数据源」填好 {name} 密钥后，接入完成即可在此切换使用。
-      </div>
-    </div>
+    <Card>
+      <EmptyState icon="report" title={`数据源「${name}」即将支持`}
+        desc={`当前只有 Sorftime 已接入。${name} 的数据客户端还在开发中，在「系统配置 → 数据源」填好密钥后，接入完成即可在这里切换。`} />
+    </Card>
   );
 }
 
 function PanelFallback({ what }: { what: string }) {
-  return <div className="cp-loading" style={{ padding: "40px 20px", textAlign: "center" }}>正在加载{what}…</div>;
+  return <Card><div aria-label={`正在加载${what}`}><Skeleton rows={4} height={20} /></div></Card>;
 }
 
 /* ── 经营侧：状态条 / 徽标 / 内容（都在 LingXingProvider 里） ──────────────── */
@@ -137,8 +133,8 @@ function PanelFallback({ what }: { what: string }) {
  *
  * 店铺选择器只在**按单店取数**的 tab（优化建议 / 工单）出现。促销日历和广告看板
  * 有自己的店铺范围（可以看全部店铺），顶栏再放一个会让人以为两者联动。 */
-function OpsContextBar({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSeg; onOpenConfig: () => void }) {
-  const { status, sellers, storeSid, setStoreSid, enableMaster } = useLingXing();
+function useOpsState() {
+  const { status } = useLingXing();
   const configured = !!status?.openapi_configured;
   const enabled = !!status?.master_enabled;
   const writable = !!status?.operate_active;
@@ -148,31 +144,40 @@ function OpsContextBar({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: Ad
   const broken = configured && enabled && conn?.ok === false;
   const state = !status ? "" : !configured ? "未配置凭证" : !enabled ? "数据未启用"
     : broken ? "连接失败" : writable ? "可写" : "只读";
-  const tone = !status ? "" : broken ? "bad" : !configured || !enabled ? "warn" : writable ? "hot" : "ok";
+  const tone: "good" | "warn" | "bad" | "idle" = !status ? "idle" : broken ? "bad" : !configured || !enabled ? "warn" : "good";
   const detail = status
     ? (broken ? `${conn?.error || "连接失败"}\n\n${conn?.hint || ""}\n\n` : "")
       + `OpenAPI：${configured ? "已配置" : "未配置"}\n数据总开关：${enabled ? "开" : "关"}\n操作开关：${writable ? "开（可写）" : "关（只读）"}`
     : "";
+  return { status, configured, enabled, writable, broken, state, tone, detail, conn };
+}
+
+/** 页头那句状态：领星接没接上、写开关开没开。正常时一句「领星 · 只读」，
+ *  哪一环没接上就只说那一环；完整三项放悬浮提示里。 */
+function OpsMeta() {
+  const o = useOpsState();
+  if (!o.status) return null;
+  return <MetaItem tone={o.tone} title={o.detail}>领星 · {o.state}</MetaItem>;
+}
+
+/** 页头右侧：修 / 启用 / 选店（只在按单店取数的 tab）/ 领星工具。 */
+function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSeg; onOpenConfig: () => void }) {
+  const { sellers, storeSid, setStoreSid, enableMaster } = useLingXing();
+  const o = useOpsState();
+  // 店铺选择器只在**按单店取数**的 tab（优化建议 / 工单）出现。促销日历和广告看板
+  // 有自己的店铺范围（可以看全部店铺），页头再放一个会让人以为两者联动。
   const perStore = tab === "tickets" || (tab === "ads" && adsSeg === "suggest");
   return (
-    <div className="home-ops-bar" data-tour="home-ops-status">
-      {status && (
-        <span className={"home-ops-state " + tone} title={detail}>
-          <i className="home-ops-dot" />领星<span className="home-ops-sep">·</span>{state}
-        </span>
+    <div className="dsx-head-actions" data-tour="home-ops-status">
+      {o.broken && <Button kind="primary" onClick={onOpenConfig} title={o.conn?.hint || ""}>怎么修</Button>}
+      {o.status && !o.enabled && o.configured && (
+        <Button kind="primary" onClick={() => { void enableMaster(); }}>启用数据（只读）</Button>
       )}
-      {broken && (
-        <button className="cp-btn" onClick={onOpenConfig} title={conn?.hint || ""}>怎么修</button>
+      {o.enabled && perStore && sellers.length > 0 && (
+        <Select<string> icon="store" value={storeSid} onChange={setStoreSid}
+          options={sellers.map((x) => ({ value: String(x.sid), label: String(x.name || x.sid), sub: String(x.sid) }))} />
       )}
-      {status && !enabled && configured && (
-        <button className="cp-btn primary" onClick={() => { void enableMaster(); }}>启用数据（只读）</button>
-      )}
-      {enabled && perStore && (
-        <SheetSelect value={storeSid} onChange={setStoreSid} title="选择店铺" placeholder="（加载中/无）"
-          style={{ ...inputStyle, minWidth: 160 }}
-          options={sellers.map((s) => ({ value: String(s.sid), label: String(s.name || s.sid), sub: String(s.sid) }))} />
-      )}
-      <button className="cp-btn" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</button>
+      <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>
     </div>
   );
 }
@@ -182,8 +187,8 @@ function TicketBadge() {
   const { status } = useLingXing();
   const pending = status?.ticket_counts?.awaiting_human || 0;
   const reviewing = status?.ticket_counts?.reviewing || 0;
-  if (pending > 0) return <span className="lx-badge" title={`${pending} 张工单待确认`}>{pending}</span>;
-  if (reviewing > 0) return <span className="lx-badge lx-badge-soft" title={`${reviewing} 张工单复核中`}>{reviewing}</span>;
+  if (pending > 0) return <span className="dsx-tab-badge" title={`${pending} 张工单待确认`}>{pending}</span>;
+  if (reviewing > 0) return <span className="dsx-tab-badge soft" title={`${reviewing} 张工单复核中`}>{reviewing}</span>;
   return null;
 }
 
@@ -201,10 +206,7 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   if (loading) return <PanelFallback what="领星状态" />;
   if (error) {
     return (
-      <div className="cp-empty">
-        <div className="cp-empty-title">读不到领星状态</div>
-        <div className="cp-empty-desc">{error}（后端可能未重启，新接口未生效）</div>
-      </div>
+      <Card><EmptyState icon="lingxing" title="读不到领星状态" desc={`${error}（后端可能未重启，新接口未生效）`} /></Card>
     );
   }
   // 促销/广告自己会用 LingXingGate 判断并给出去处；建议/工单没有那层，在这里兜住。
@@ -212,30 +214,25 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
     || (tab === "ads" && adsSeg === "suggest");
   if (!status?.master_enabled && needsData) {
     return (
-      <div className="cp-empty">
-        <div className="cp-empty-title">还没接上领星</div>
-        <div className="cp-empty-desc">
-          先填好 OpenAPI 凭证、测试连接，再打开数据总开关。
-          <br />写操作另有独立的「操作开关」+ 三重复核，默认全关。
-        </div>
-        <div style={{ marginTop: 12 }}>
-          <button className="cp-btn primary" onClick={onOpenConfig}>去配置领星</button>
-        </div>
-      </div>
+      <Card>
+        <EmptyState icon="lingxing" title="还没接上领星"
+          desc="先填好 OpenAPI 凭证、测试连接，再打开数据总开关。写操作另有独立的「操作开关」和三重复核，默认全关。"
+          action={<Button kind="primary" onClick={onOpenConfig}>去配置领星</Button>} />
+      </Card>
     );
   }
 
   return (
     <Suspense fallback={<PanelFallback what="面板" />}>
-      {tab === "ads" && (
-        <>
-          <div className="ov-seg-row">
-            <button className={"cap-scope-btn" + (adsSeg === "board" ? " active" : "")} onClick={() => setAdsSeg("board")}>看板</button>
-            <button className={"cap-scope-btn" + (adsSeg === "suggest" ? " active" : "")} onClick={() => setAdsSeg("suggest")}>优化建议</button>
-          </div>
-          {adsSeg === "board" ? <AdsBoard /> : <LingXingSuggest storeSid={storeSid} onGoTickets={onGoTickets} />}
-        </>
-      )}
+      {tab === "ads" && (() => {
+        // 「看板 / 优化建议」是广告 tab 里的两种视图：放进看板自己的工具行，不再单独占一行
+        const seg = (
+          <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
+                             options={[{ value: "board", label: "看板" }, { value: "suggest", label: "优化建议" }]} />
+        );
+        return adsSeg === "board" ? <AdsBoard lead={seg} />
+          : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />;
+      })()}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
@@ -349,7 +346,6 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
   });
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [alertReloadKey, setAlertReloadKey] = useState(0);
   // 收件箱里的工单条目带着 ?focus=<工单号> 进来，直接定位到那一张。
   const [focusTicket, setFocusTicket] = useState(() => params.get("focus") || "");
@@ -368,7 +364,6 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     const p = params.get("panel");
     return isAdmin && (p === "browse" || p === "audit" || p === "config") ? p : null;
   });
-  const pickerRef = useRef<HTMLDivElement>(null);
 
   // 第二道闸：tab 还能被 setTab 改动，而"经营组"这个判断的下游是**要不要调
   // useLingXing**，错一次就是白屏。所以既要 tab 属于经营组，也要这一页就是店铺页。
@@ -404,62 +399,28 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     if (!visibleTabs.some((t) => t.key === tab)) setTab(visibleTabs[0]?.key ?? (side === "ops" ? "ads" : "market"));
   }, [visibleTabs, tab]);
 
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPickerOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [pickerOpen]);
-
-  const today = new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace) ?? MARKETPLACES[0];
   const openConfig = () => setToolPanel("config");
 
   return (
-    <div className="home-cockpit">
-      {/* ── Top bar: title + date + 随组切换的上下文 ── */}
-      <div className="home-topbar">
-        <h1 className="home-title">
-          {side === "ops" ? "我的店铺" : "市场看板"}
-          <span className="home-date">{today}</span>
-        </h1>
-        {/* 站点/数据源只对市场侧有意义（经营侧按**店铺**取数），所以这一条随组换掉，
-            而不是把两套控件并排堆在一起让人猜哪个管哪边。 */}
-        {isOps ? (
-          <OpsContextBar tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} />
-        ) : (
-          <div data-tour="home-source" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+    <div className="home-cockpit dsx-enter">
+      {/* ── 页头：标题 + 状态 + 操作 / 标签。站点与数据源只对市场侧有意义（经营侧按**店铺**取数），
+           所以这一组随页面换掉，而不是两套控件并排让人猜哪个管哪边。 ── */}
+      <PageHeader<HomeTab>
+        title={side === "ops" ? "我的店铺" : "市场看板"}
+        meta={isOps ? <OpsMeta /> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
+        actions={isOps ? <OpsActions tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} /> : (
+          <div className="dsx-head-actions" data-tour="home-source">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} surface="home" />
-            <div className="market-mkt-wrap" ref={pickerRef}>
-              <button className="market-mkt-btn" onClick={() => setPickerOpen((o) => !o)} title="选择站点">
-                <span className="market-mkt-flag"><img src={FLAG_URL(currentMkt.code)} alt={currentMkt.code} style={{ width: 16, height: 12, verticalAlign: "middle" }} /></span>
-                <span className="market-mkt-code">{currentMkt.code}</span>
-                <span className="market-mkt-arrow">{pickerOpen ? "▴" : "▾"}</span>
-              </button>
-              {pickerOpen && (
-                <div className="market-mkt-dropdown hide-mobile-picker">
-                  {MARKETPLACES.map((m) => (
-                    <button
-                      key={m.code}
-                      className={"market-mkt-option" + (marketplace === m.code ? " active" : "")}
-                      onClick={() => { setMarketplace(m.code); setPickerOpen(false); }}
-                    >
-                      <span><img src={FLAG_URL(m.code)} alt={m.code} style={{ width: 16, height: 12, verticalAlign: "middle" }} /></span>
-                      <span className="market-mkt-option-code">{m.code}</span>
-                      <span className="market-mkt-option-name">{m.name}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         )}
-      </div>
+        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label, badge: t.key === "tickets" && isOps ? <TicketBadge /> : undefined }))}
+        tab={tab} onTab={setTab}
+      />
 
-      {/* ── Alert strip：市场侧的 ASIN 异动。经营组不显示 —— 它跳转的目标
-           （竞品/自有 ASIN）都在市场组，挂在广告看板上方只会把人弹走。 ── */}
+      {/* ── 异动：市场侧的 ASIN 价格 / 排名 / 活动变化。经营组不显示 —— 它跳转的目标
+           （竞品 / 自有 ASIN）都在市场组，挂在广告看板上方只会把人弹走。 ── */}
       {!isOps && dsReady && (
         <AlertStrip
           reloadKey={alertReloadKey}
@@ -468,17 +429,6 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
           onJump={(kind, mkt) => { setMarketplace(mkt); setTab(kind); }}
         />
       )}
-
-      {/* ── Tabs：一页一组，各自不超过 5 个。 ── */}
-      <div className="home-tabs">
-        {visibleTabs.map((t) => (
-          <button key={t.key} className={"home-tab" + (tab === t.key ? " active" : "")}
-                  onClick={() => setTab(t.key)}>
-            <span className="home-tab-label">{t.label}</span>
-            {t.key === "tickets" && <TicketBadge />}
-          </button>
-        ))}
-      </div>
 
       {/* ── Tab body ──
            市场侧按 数据源/站点 重挂载（换源要重新取数，也防上一个站点的在途请求
@@ -514,10 +464,11 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
               <div className="home-merged-scroll scroll-thin">
-                <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
-                {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
-                <div className="home-section-divider">类目快照</div>
-                <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
+                <div className="dsx-stack">
+                  <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
+                  {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
+                  <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
+                </div>
               </div>
             )}
           </>
@@ -529,29 +480,6 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
                              onClose={() => setToolPanel(null)} />
       )}
 
-      {/* ── Mobile bottom-sheet marketplace picker ── */}
-      {pickerOpen && (
-        <div className="show-mobile-picker">
-          <div className="market-sheet-backdrop" onClick={() => setPickerOpen(false)} />
-          <div className="market-sheet">
-            <div className="market-sheet-handle" />
-            <div className="market-sheet-title">选择站点</div>
-            <div className="market-sheet-grid">
-              {MARKETPLACES.map((m) => (
-                <button
-                  key={m.code}
-                  className={"market-sheet-item" + (marketplace === m.code ? " active" : "")}
-                  onClick={() => { setMarketplace(m.code); setPickerOpen(false); }}
-                >
-                  <span className="market-sheet-flag"><img src={FLAG_URL(m.code)} alt={m.code} style={{ width: 16, height: 12, verticalAlign: "middle" }} /></span>
-                  <span className="market-sheet-code">{m.code}</span>
-                  <span className="market-sheet-name">{m.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

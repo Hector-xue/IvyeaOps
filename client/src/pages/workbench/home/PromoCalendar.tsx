@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchPromotions, type PromoBoard, type PromoItem, type PromoKind } from "../../../api/cockpit";
 import { errText } from "../../../lib/errText";
 import LingXingGate from "./LingXingGate";
+import Icon from "../../../components/Icon";
+import { Button, Card, EmptyState, Meter, Notice, Pill, ProductCell, Segmented, Skeleton, StatGroup, Switch } from "../../../components/ds";
 
 /**
  * 促销日历 —— 已报活动与优惠券的结束倒计时。
@@ -11,12 +13,11 @@ import LingXingGate from "./LingXingGate";
  * 网络延迟和页面挂起而越走越偏。
  */
 
-// 用几何字形而不是 emoji：服务器/精简 Linux 上没有 emoji 字体时，🎟🏷👑 会渲染成
-// 豆腐块（headless 实测），而 ◈▣♛ 这类符号在基础字体里就有。其余标签页用的也是
-// 这一族字形，视觉上本来就该一致。
+// 线性图标（components/Icon）：字符字形在 Windows 默认中文字体里会变豆腐块，粗细也跟着字体乱跳。
 const KIND_ICON: Record<PromoKind, string> = {
-  coupon: "◈", seckill: "⚡", manage: "▣", vip_discount: "♛",
+  coupon: "wallet", seckill: "goal", manage: "store", vip_discount: "users",
 };
+const KIND_LABEL: Record<PromoKind, string> = { coupon: "优惠券", seckill: "秒杀", manage: "管理促销", vip_discount: "会员折扣" };
 
 const KIND_ORDER: PromoKind[] = ["coupon", "seckill", "manage", "vip_discount"];
 
@@ -50,14 +51,14 @@ function money(v: number | null, icon: string): string {
 
 function Countdown({ item, now }: { item: PromoItem; now: number }) {
   const target = item.phase === "upcoming" ? item.start_at : item.end_at;
-  if (!target) return <span className="cp-count cp-count-unknown">时间未知</span>;
+  if (!target) return <span className="pr-count unknown"><small>时间未知</small></span>;
   const left = Math.floor((new Date(target).getTime() - now) / 1000);
   const level = urgency(left);
   const prefix = item.phase === "upcoming" ? "距开始" : "距结束";
   return (
-    <span className={`cp-count cp-count-${level}`}>
-      <span className="cp-count-label">{prefix}</span>
-      <span className="cp-count-value">{left <= 0 ? "已结束" : humanize(left)}</span>
+    <span className={`pr-count ${level}`}>
+      <small>{prefix}</small>
+      <b className="dsx-num">{left <= 0 ? "已结束" : humanize(left)}</b>
     </span>
   );
 }
@@ -69,61 +70,57 @@ function PromoCard({ item, now }: { item: PromoItem; now: number }) {
   const budgetPct = item.budget_used_pct;
 
   return (
-    <div className={`cp-card cp-card-${level}`}>
-      <div className="cp-card-hd">
-        <span className="cp-kind" title={item.kind_label}>{KIND_ICON[item.kind] ?? "◆"}</span>
-        <span className="cp-name" title={item.name}>{item.name}</span>
-        <span className="cp-mkt">{item.marketplace || item.country}</span>
+    <article className={`dsx-card pr-card ${level}`}>
+      <div className="pr-hd">
+        <span className="pr-kind" title={item.kind_label}><Icon name={KIND_ICON[item.kind] ?? "flag"} size={16} /></span>
+        <div className="pr-title">
+          <span className="pr-name" title={item.name}>{item.name}</span>
+          <span className="pr-sub">
+            <span className="ads-mkt">{item.marketplace || item.country}</span>
+            <span>{item.store}</span>
+          </span>
+        </div>
         <Countdown item={item} now={now} />
       </div>
 
-      <div className="cp-card-meta">
-        <span className={`cp-phase cp-phase-${item.phase}`}>{item.status_label}</span>
-        {item.type_label && <span className="cp-tag">{item.type_label}</span>}
-        {item.discount && <span className="cp-tag">{item.discount}</span>}
-        <span className="cp-store">{item.store}</span>
-        <span className="cp-window" title={`站点时间（${item.tz}）`}>
+      <div className="pr-meta">
+        <Pill tone={item.phase === "running" ? "good" : item.phase === "upcoming" ? "info" : "neutral"} dot>{item.status_label}</Pill>
+        {item.type_label && <Pill>{item.type_label}</Pill>}
+        {item.discount && <Pill tone="brand">{item.discount}</Pill>}
+        <span className="pr-window dsx-num" title={`站点时间（${item.tz}）`}>
           {item.start_local?.slice(5, 16)} → {item.end_local?.slice(5, 16)}
         </span>
       </div>
 
       {budgetPct != null && (
-        <div className="cp-budget">
-          <div className="cp-budget-bar">
-            <div
-              className={"cp-budget-fill" + (budgetPct >= 80 ? " hot" : "")}
-              style={{ width: `${Math.min(100, budgetPct)}%` }}
-            />
+        <div className="pr-budget">
+          <div className="pr-budget-hd">
+            <span>预算</span>
+            <span className="dsx-num">{money(item.cost, item.currency_icon)} / {money(item.budget, item.currency_icon)}</span>
           </div>
-          <span className="cp-budget-text">
-            预算 {money(item.cost, item.currency_icon)} / {money(item.budget, item.currency_icon)}
-            <b className={budgetPct >= 80 ? "hot" : ""}>（{budgetPct}%）</b>
-          </span>
+          <Meter value={budgetPct / 100} tone={budgetPct >= 80 ? "warn" : "brand"} label={`${budgetPct}%`} />
         </div>
       )}
 
       {item.asin_count > 0 && (
-        <button className="cp-asin-toggle" onClick={() => setOpen(o => !o)}>
-          {open ? "▾" : "▸"} {item.asin_count} 个 ASIN
+        <button className="pr-asin-toggle" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+          <Icon name={open ? "chev-up" : "chev-down"} size={14} />{item.asin_count} 个 ASIN
         </button>
       )}
       {open && (
-        <div className="cp-asins">
+        <ul className="pr-asins">
           {item.asins.map(a => (
-            <a key={a.asin} className="cp-asin" href={a.url || undefined}
-               target="_blank" rel="noreferrer" title={a.title}>
-              {a.image && <img src={a.image} alt="" loading="lazy" />}
-              <span className="cp-asin-id">{a.asin}</span>
-              <span className="cp-asin-title">{a.title}</span>
-              {a.stock != null && <span className="cp-asin-stock">库存 {a.stock}</span>}
-            </a>
+            <li key={a.asin}>
+              <ProductCell image={a.image} title={a.title || a.asin} asin={a.asin} size={32}
+                           sub={a.stock != null ? `库存 ${a.stock}` : undefined} />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       {item.from_listing_only && (
-        <div className="cp-note">仅出现在商品维度数据里 —— 活动列表尚未同步到这条</div>
+        <div className="pr-note">只出现在商品维度数据里，活动列表还没同步到这一条</div>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -167,72 +164,53 @@ export default function PromoCalendar() {
   const s = board?.summary;
 
   return (
-    <div className="cp-page">
-      <div className="cp-toolbar">
-        <div className="cp-stats">
-          <span className="cp-stat cp-stat-hot">
-            <b>{s?.ending_24h ?? 0}</b> 24小时内结束
-          </span>
-          <span className="cp-stat"><b>{s?.ending_72h ?? 0}</b> 3天内结束</span>
-          <span className="cp-stat"><b>{s?.running ?? 0}</b> 进行中</span>
-          <span className="cp-stat"><b>{s?.upcoming ?? 0}</b> 未开始</span>
-          {(s?.budget_risk ?? 0) > 0 && (
-            <span className="cp-stat cp-stat-hot"><b>{s?.budget_risk}</b> 预算将耗尽</span>
-          )}
+    <div className="dsx-stack">
+      <div className="ads-toolbar">
+        <div className="dsx-toolbar-start">
+          <Segmented<PromoKind | "all"> value={kind} onChange={setKind} options={[
+            { value: "all", label: "全部", count: counts.all },
+            ...KIND_ORDER.map((k) => ({ value: k, label: KIND_LABEL[k], count: counts[k] ?? 0 })),
+          ]} />
         </div>
-        <div className="cp-actions">
-          <label className="cp-check">
-            <input type="checkbox" checked={includeEnded}
-                   onChange={e => setIncludeEnded(e.target.checked)} />
-            含已结束
-          </label>
-          <button className="cp-btn" onClick={() => load(true)} disabled={loading}>
-            {loading ? "刷新中…" : "立即刷新"}
-          </button>
+        <div className="dsx-toolbar-end">
+          <label className="pr-ended"><Switch checked={includeEnded} onChange={setIncludeEnded} />含已结束</label>
+          <Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button>
         </div>
       </div>
 
-      {board?.freshness && (
-        <div className={"cp-freshness" + (board.freshness.stale ? " stale" : "")}>
-          <span className="cp-freshness-icon">{board.freshness.stale ? "⚠" : "◔"}</span>
-          {board.freshness.hint}
-        </div>
+      {board && (
+        <StatGroup cols={5} items={[
+          { key: "24", label: "24 小时内结束", value: String(s?.ending_24h ?? 0) },
+          { key: "72", label: "3 天内结束", value: String(s?.ending_72h ?? 0) },
+          { key: "run", label: "进行中", value: String(s?.running ?? 0) },
+          { key: "up", label: "未开始", value: String(s?.upcoming ?? 0) },
+          { key: "risk", label: "预算快用完", value: String(s?.budget_risk ?? 0), hint: "已用掉预算的 80% 以上" },
+        ]} />
       )}
 
-      <div className="cp-kinds">
-        <button className={"cp-kind-btn" + (kind === "all" ? " active" : "")}
-                onClick={() => setKind("all")}>全部 {counts.all}</button>
-        {KIND_ORDER.map(k => (
-          <button key={k} className={"cp-kind-btn" + (kind === k ? " active" : "")}
-                  onClick={() => setKind(k)}>
-            {KIND_ICON[k]} {k === "coupon" ? "优惠券" : k === "seckill" ? "秒杀"
-              : k === "manage" ? "管理促销" : "会员折扣"} {counts[k] ?? 0}
-          </button>
-        ))}
-      </div>
+      {board?.freshness && (
+        <Notice tone={board.freshness.stale ? "warn" : "neutral"} icon={board.freshness.stale ? undefined : "schedule"}>{board.freshness.hint}</Notice>
+      )}
 
       <LingXingGate error={error} />
 
+      {loading && !board && <Card><Skeleton rows={4} height={20} /></Card>}
+
       {!loading && items.length === 0 && !error && (
-        <div className="cp-empty">
-          <div className="cp-empty-title">这段时间没有在跑的活动</div>
-          <div className="cp-empty-desc">
-            促销数据由领星的「LINGXING助手」浏览器插件同步 ——
-            如果亚马逊后台确实有活动却没显示在这里，多半是助手没登录或已离线。
-          </div>
+        <Card>
+          <EmptyState icon="flag" title={kind === "all" ? "这段时间没有在跑的活动" : `没有在跑的${KIND_LABEL[kind as PromoKind]}`}
+            desc="促销数据由领星的「LINGXING 助手」浏览器插件同步。如果亚马逊后台确实有活动却没显示在这里，多半是助手没登录或已离线。" />
+        </Card>
+      )}
+
+      {items.length > 0 && (
+        <div className="pr-grid">
+          {items.map(item => <PromoCard key={item.id} item={item} now={now} />)}
         </div>
       )}
 
-      {loading && !board && <div className="cp-loading">正在读取促销活动…</div>}
-
-      <div className="cp-list">
-        {items.map(item => <PromoCard key={item.id} item={item} now={now} />)}
-      </div>
-
       {(board?.errors?.length ?? 0) > 0 && (
-        <div className="cp-partial">
-          部分数据没取到：{board!.errors.map(e => `${e.source}(${e.error})`).join("；")}
-        </div>
+        <Notice tone="neutral">部分数据没取到：{board!.errors.map(e => `${e.source}（${e.error}）`).join("；")}</Notice>
       )}
     </div>
   );

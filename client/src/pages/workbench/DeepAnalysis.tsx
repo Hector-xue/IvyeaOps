@@ -1,3 +1,4 @@
+import { Button } from "../../components/ds";
 import { useState } from "react";
 import KeywordCompetition from "./deep-analysis/KeywordCompetition";
 import CompetitorLookup from "./deep-analysis/CompetitorLookup";
@@ -23,40 +24,31 @@ export default function DeepAnalysis() {
   const activeTool = TOOLS.find((t) => t.key === active);
 
   return (
-    <div>
-      <div className="ptitle">深度分析</div>
+    <section className="tlx-deep">
+      <div className="capx-section-hd">
+        <div>
+          <h2>{activeTool ? activeTool.title : "专项分析"}</h2>
+          <p>{activeTool ? activeTool.desc : "针对一个问题深挖：关键词、竞品、流量异动、评论和批量改写"}</p>
+        </div>
+        {activeTool && <Button kind="ghost" onClick={() => setActive(null)}>← 返回工具列表</Button>}
+      </div>
 
       {!active || !activeTool ? (
-        /* ── Tool grid ── */
-        <div className="g3" style={{ marginTop: 8 }}>
+        <div className="tlx-grid">
           {TOOLS.map((t) => (
-            <div
-              key={t.key}
-              className="card"
-              style={{ cursor: "pointer" }}
-              onClick={() => setActive(t.key)}
-            >
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                <i className="da-ic"><Icon name={t.icon} size={16} /></i>
-                <span style={{ fontSize: "var(--fs-12)", fontWeight: 600, color: "var(--t)" }}>{t.title}</span>
-              </div>
-              <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", lineHeight: 1.5 }}>{t.desc}</div>
-            </div>
+            <button key={t.key} className="dsx-card tlx-tool" onClick={() => setActive(t.key)}>
+              <i className="da-ic tlx-tool-ic"><Icon name={t.icon} size={17} /></i>
+              <span className="tlx-tool-title">{t.title}</span>
+              <span className="tlx-tool-desc">{t.desc}</span>
+              <span className="tlx-tool-go">打开 →</span>
+            </button>
           ))}
         </div>
       ) : (
-        /* ── Active tool panel ── */
-        <div>
-          <button
-            className="tbtn"
-            onClick={() => setActive(null)}
-            style={{ marginBottom: 12, fontSize: "var(--fs-11)" }}
-          >
-            ← 返回工具列表
-          </button>
+        <div className="dsx-enter">
           <activeTool.component />
         </div>
       )}
-    </div>
+    </section>
   );
 }

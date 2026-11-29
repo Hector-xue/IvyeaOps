@@ -6,7 +6,11 @@ import { errText } from "../../lib/errText";
 import { amazonDp } from "../../lib/marketplaces";
 import { useAuth } from "../../App";
 import TrendChart, { type TrendSeries } from "./home/TrendChart";
-import { Chips, Kpi, fmtMoney, fmtNum, fmtPct, fmtWhen } from "../../components/insights/ui";
+import { fmtMoney, fmtNum, fmtPct, fmtWhen } from "../../components/insights/ui";
+import Icon from "../../components/Icon";
+import {
+  Button, Card, CopyCode, EmptyState, MetricBoard, Notice, Pill, Skeleton, StatGroup, Thumb, type MetricItem,
+} from "../../components/ds";
 
 /**
  * ASIN 详情：同一个 ASIN 散在各板块的东西收到一页。
@@ -127,182 +131,181 @@ export default function AsinDetail() {
   const inv = data?.store?.inventory || [];
   const prof = data?.store?.profit || [];
 
+  const title = String(latest.title || watch?.label || asin);
+  const hist = data ? data.monitor.history.filter((h) => h.marketplace === mkt) : [];
+  // 区间涨跌：第一天对最后一天。排名数字变大是坏事，其余变大是好事（价格只说方向）。
+  const metricItems: MetricItem[] = (["est_sales", "bsr", "price", "review_count"] as Metric[]).map((k) => {
+    const pts = dailySeries(hist, k);
+    const cur = latest[k] != null ? Number(latest[k]) : pts[pts.length - 1]?.value;
+    let delta: MetricItem["delta"] = null;
+    if (pts.length > 1 && pts[0].value) {
+      const ch = (pts[pts.length - 1].value - pts[0].value) / Math.abs(pts[0].value);
+      const up = ch > 0;
+      const zero = Math.abs(ch) < 0.0005;
+      delta = {
+        text: zero ? "持平" : `${Math.abs(ch * 100).toFixed(1)}%`, up,
+        tone: zero || k === "price" ? "flat" : (k === "bsr" ? (up ? "bad" : "good") : (up ? "good" : "bad")),
+      };
+    }
+    return {
+      key: k, label: METRIC_LABEL[k], delta, plottable: pts.length > 0,
+      value: cur == null ? "—" : k === "bsr" ? `#${fmtNum(cur)}` : fmtMetric(k, cur),
+      hint: k === "bsr" ? String(latest.bsr_category || "") : undefined,
+    };
+  });
+  const firstDay = hist.length ? day(Math.min(...hist.map((h) => h.ts))) : "";
+
   return (
-    <div className="ad-page">
-      <div className="ad-head">
-        {latest.image ? <img className="ad-img" src={String(latest.image)} alt="" /> : <div className="ad-img ad-img-empty" />}
-        <div className="ad-head-main">
-          <div className="ad-crumb"><Link to="/dashboard?tab=own">市场看板</Link><span>/</span>ASIN</div>
-          <h1 className="ptitle ad-title">
-            {watch?.label || asin}
-            {watch && <span className={"ad-tag " + watch.kind}>{watch.kind === "own" ? "自有" : "竞品"}</span>}
-          </h1>
-          <div className="ad-sub">
-            <span className="ad-asin">{asin}</span>
-            <span>{mkt}</span>
+    <div className="ad-page dsx-enter">
+      <section className="dsx-card adx-hero">
+        <Thumb image={latest.image ? String(latest.image) : null} size={96} label={title} />
+        <div className="adx-hero-main">
+          <div className="adx-crumb"><Link to={watch?.kind === "own" ? "/dashboard?tab=own" : "/dashboard?tab=competitor"}>市场看板</Link><span>/</span>ASIN</div>
+          <h1 className="adx-title" title={title}>{title}</h1>
+          <div className="adx-meta">
+            {watch && <Pill tone={watch.kind === "own" ? "brand" : "info"}>{watch.kind === "own" ? "自有" : "竞品"}</Pill>}
+            <CopyCode text={asin} />
+            <span className="ads-mkt">{mkt}</span>
             {latest.brand && <span>{String(latest.brand)}</span>}
             {latest.sub_category && <span>{String(latest.sub_category)}</span>}
             {data?.monitor.latest?.ts && <span>行情 {fmtWhen(data.monitor.latest.ts)}</span>}
           </div>
         </div>
-        <div className="ad-actions">
-          <input className="inp ad-jump" placeholder="打开另一个 ASIN" value={jump}
-                 onChange={(e) => setJump(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
-          <a className="cp-btn" href={amazonDp(asin, mkt)} target="_blank" rel="noreferrer">亚马逊页面</a>
-          {data && !watch ? (
-            <>
-              <button className="cp-btn" disabled={!!busy} onClick={() => void follow("competitor")}>加为竞品</button>
-              <button className="cp-btn primary" disabled={!!busy} onClick={() => void follow("own")}>加为自有</button>
-            </>
-          ) : (
-            <button className="cp-btn primary" disabled={!!busy || !data} onClick={() => void refresh()}>
-              {busy === "refresh" ? "刷新中…" : "刷新行情"}
-            </button>
-          )}
+        <div className="adx-actions">
+          <span className="dsx-search">
+            <Icon name="search" size={14} />
+            <input className="dsx-input" placeholder="打开另一个 ASIN" value={jump}
+                   onChange={(e) => setJump(e.target.value)} onKeyDown={(e) => e.key === "Enter" && go()} />
+          </span>
+          <div className="adx-actions-row">
+            <a className="dsx-btn ghost" href={amazonDp(asin, mkt)} target="_blank" rel="noreferrer">亚马逊页面</a>
+            {data && !watch ? (
+              <>
+                <Button disabled={!!busy} onClick={() => void follow("competitor")}>加为竞品</Button>
+                <Button kind="primary" disabled={!!busy} onClick={() => void follow("own")}>加为自有</Button>
+              </>
+            ) : (
+              <Button kind="primary" icon="regenerate" disabled={!!busy || !data} onClick={() => void refresh()}>
+                {busy === "refresh" ? "刷新中…" : "刷新行情"}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      </section>
 
-      {note && <div className="ov-muted ad-note" role="status">{note}</div>}
-      {err && <div className="ov-error">{err}</div>}
+      {note && <Notice tone={note.includes("失败") ? "bad" : "good"}>{note}</Notice>}
+      {err && <Notice tone="bad">{err}</Notice>}
 
-      {loading && !data ? (
-        <div className="ov-skel">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton line lg" />)}</div>
-      ) : data && (
+      {loading && !data ? <Card><Skeleton rows={5} height={22} /></Card> : data && (
         <>
-          {Object.keys(latest).length > 0 ? (
-            <div className="ov-kpis">
-              <Kpi label="价格" value={latest.price != null ? `$${Number(latest.price).toFixed(2)}` : "—"} />
-              <Kpi label="大类排名" value={latest.bsr != null ? `#${fmtNum(Number(latest.bsr))}` : "—"} hint={String(latest.bsr_category || "")} />
-              <Kpi label="预估月销" value={fmtNum(latest.est_sales as number)} />
-              <Kpi label="评分" value={latest.rating != null ? Number(latest.rating).toFixed(1) : "—"} />
-              <Kpi label="评论数" value={fmtNum(latest.review_count as number)} />
-            </div>
+          {Object.keys(latest).length === 0 ? (
+            <Card>
+              <EmptyState icon="report" title="还没有这个 ASIN 的行情记录"
+                desc={watch ? "点右上角「刷新行情」拉一次（消耗 1 次数据源调用）。" : "加入监控后，会开始每天记录价格、排名和销量。"} />
+            </Card>
+          ) : hist.length > 1 ? (
+            <MetricBoard items={metricItems} selected={metric} onSelect={(k) => setMetric(k as Metric)}
+              chartTitle={<>{METRIC_LABEL[metric]}<small>每日 · 自 {firstDay.slice(5)} 起</small></>}
+              footnote={<>涨跌是区间第一天对最后一天；评分 <b className="dsx-num">{latest.rating != null ? Number(latest.rating).toFixed(1) : "—"}</b>{latest.bsr_category ? ` · 大类 ${String(latest.bsr_category)}` : ""}</>}>
+              {series.length ? <TrendChart series={series} height={260} legend={false} fill />
+                : <EmptyState compact icon="report" title="这个指标还没有数据" />}
+            </MetricBoard>
           ) : (
-            <div className="ov-empty ad-empty">
-              还没有这个 ASIN 的行情记录。{watch ? "点右上角「刷新行情」拉一次。" : "加入监控后会开始记录每天的价格、排名和销量。"}
-            </div>
+            <StatGroup cols={5} items={[
+              ...metricItems,
+              { key: "rating", label: "评分", value: latest.rating != null ? Number(latest.rating).toFixed(1) : "—" },
+            ]} />
           )}
 
-          {data.monitor.history.length > 1 && (
-            <section className="ad-section">
-              <div className="ad-section-hd">
-                <h2>走势</h2>
-                <Chips<Metric> value={metric} onChange={setMetric} options={[
-                  { value: "est_sales", label: "预估月销" }, { value: "bsr", label: "大类排名" },
-                  { value: "price", label: "价格" }, { value: "review_count", label: "评论数" },
-                ]} />
-              </div>
-              {series.length ? <TrendChart series={series} height={220} /> : <div className="ov-empty">这个指标还没有数据。</div>}
-            </section>
-          )}
-
-          <div className="ad-grid">
-            <section className="ad-section">
-              <div className="ad-section-hd"><h2>最近的变化</h2></div>
-              {data.monitor.changes.length === 0 ? (
-                <div className="ov-muted">还没有明显变化。</div>
-              ) : (
-                <ul className="ad-list">
+          <div className="dsx-grid c2">
+            <Card title="最近的变化" desc="监控快照之间的明显变化" flush>
+              {data.monitor.changes.length === 0 ? <EmptyState compact icon="step-ok" title="还没有明显变化" /> : (
+                <ul className="adx-list">
                   {data.monitor.changes.slice(0, 8).map((c, i) => (
                     <li key={i}>
-                      <span className="ad-list-when">{fmtWhen(c.ts)}</span>
-                      <span>{METRIC_LABEL[c.metric] || c.metric}</span>
-                      <span className="ad-list-v">{fmtMetric(c.metric, c.from)} → <b>{fmtMetric(c.metric, c.to)}</b></span>
+                      <span className="adx-when dsx-num">{fmtWhen(c.ts)}</span>
+                      <Pill>{METRIC_LABEL[c.metric] || c.metric}</Pill>
+                      <span className="adx-v dsx-num">{fmtMetric(c.metric, c.from)} <span className="lxo-arrow">→</span> <b>{fmtMetric(c.metric, c.to)}</b></span>
                     </li>
                   ))}
                 </ul>
               )}
-            </section>
+            </Card>
 
             {role === "admin" && (
-              <section className="ad-section">
-                <div className="ad-section-hd">
-                  <h2>我的库存与利润</h2>
-                  <Link className="ov-link-btn" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>在经营分析里看趋势</Link>
-                </div>
+              <Card title="我的库存与利润" desc={(data.store?.inventory_synced_at || data.store?.profit_synced_at) ? `领星数据 ${fmtWhen(data.store?.inventory_synced_at || data.store?.profit_synced_at || "")}` : "只读已缓存的领星数据"} flush
+                    actions={<Link className="dsx-btn ghost sm" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>经营分析 →</Link>}>
                 {inv.length === 0 && prof.length === 0 ? (
-                  <div className="ov-muted">领星里没有这个 ASIN 的库存或利润记录（只看已缓存的数据，打开这页不会去拉领星）。</div>
+                  <EmptyState compact icon="package" title="领星里没有它的库存或利润记录" desc="打开这一页不会去拉领星，只看已缓存的数据。" />
                 ) : (
-                  <ul className="ad-list">
+                  <ul className="adx-list">
                     {inv.map((r) => (
                       <li key={`i:${r.msku}`}>
-                        <span className="ad-list-when">{r.store || r.msku}</span>
-                        <span>可售 {fmtNum(r.fulfillable)}{r.inbound ? ` · 在途 ${fmtNum(r.inbound)}` : ""}</span>
-                        <span className="ad-list-v">{r.cover_days != null ? `可撑 ${fmtNum(r.cover_days)} 天` : ""}{r.restock ? ` · 建议补 ${fmtNum(r.restock)}` : ""}</span>
+                        <span className="adx-when">{r.store || r.msku}</span>
+                        <span>可售 <b className="dsx-num">{fmtNum(r.fulfillable)}</b>{r.inbound ? <> · 在途 <b className="dsx-num">{fmtNum(r.inbound)}</b></> : ""}</span>
+                        <span className="adx-v">{r.cover_days != null ? `可撑 ${fmtNum(r.cover_days)} 天` : ""}{r.restock ? ` · 建议补 ${fmtNum(r.restock)}` : ""}</span>
                       </li>
                     ))}
                     {prof.map((r, i) => (
                       <li key={`p:${i}`}>
-                        <span className="ad-list-when">{r.store || "利润"}</span>
-                        <span>毛利 {fmtMoney(r.profit, r.currency)}</span>
-                        <span className="ad-list-v">毛利率 {fmtPct(r.margin)} · TACoS {fmtPct(r.tacos)}</span>
+                        <span className="adx-when">{r.store || "利润"}</span>
+                        <span>毛利 <b className={"dsx-num" + ((r.profit ?? 0) < 0 ? " adx-neg" : "")}>{fmtMoney(r.profit, r.currency)}</b></span>
+                        <span className="adx-v">毛利率 {fmtPct(r.margin)} · TACoS {fmtPct(r.tacos)}</span>
                       </li>
                     ))}
-                    {(data.store?.inventory_synced_at || data.store?.profit_synced_at) && (
-                      <li className="ad-list-foot">数据时间 {fmtWhen(data.store?.inventory_synced_at || data.store?.profit_synced_at || "")}</li>
-                    )}
                   </ul>
                 )}
-              </section>
+              </Card>
             )}
 
-            <section className="ad-section">
-              <div className="ad-section-hd">
-                <h2>Listing</h2>
-                <Link className="ov-link-btn" to="/listing">Listing 工作台</Link>
-              </div>
-              {data.listing.length === 0 ? (
-                <div className="ov-muted">还没有为它建过 Listing 项目。</div>
-              ) : (
-                <ul className="ad-list">
+            <Card title="Listing" flush actions={<Link className="dsx-btn ghost sm" to="/listing">Listing 工作台 →</Link>}>
+              {data.listing.length === 0 ? <EmptyState compact icon="listing" title="还没为它建过 Listing 项目" /> : (
+                <ul className="adx-list">
                   {data.listing.map((p) => (
                     <li key={p.id}>
-                      <span className="ad-list-when">{fmtWhen(p.updated_at)}</span>
-                      <Link to={`/listing?project=${encodeURIComponent(p.id)}`}>{p.title || `${p.asin} · ${p.marketplace}`}</Link>
-                      <span className="ad-list-v">{LISTING_STATUS[p.status] || p.status}</span>
+                      <span className="adx-when dsx-num">{fmtWhen(p.updated_at)}</span>
+                      <Link className="adx-link" to={`/listing?project=${encodeURIComponent(p.id)}`}>{p.title || `${p.asin} · ${p.marketplace}`}</Link>
+                      <Pill tone={p.status === "delivered" ? "good" : "neutral"}>{LISTING_STATUS[p.status] || p.status}</Pill>
                     </li>
                   ))}
                 </ul>
               )}
-            </section>
+            </Card>
 
-            <section className="ad-section">
-              <div className="ad-section-hd">
-                <h2>分析与审计</h2>
-                <Link className="ov-link-btn" to="/tools">分析工具</Link>
-              </div>
+            <Card title="分析与审计" flush actions={<Link className="dsx-btn ghost sm" to="/tools">分析工具 →</Link>}>
               {data.analyses.length === 0 && data.audits.length === 0 ? (
-                <div className="ov-muted">还没有针对它的分析报告。可以在任务台说「审计 {asin}」。</div>
+                <EmptyState compact icon="report" title="还没有针对它的分析报告" desc={`可以在任务台说「审计 ${asin}」。`} />
               ) : (
-                <ul className="ad-list">
+                <ul className="adx-list">
                   {data.audits.map((a) => (
                     <li key={a.job_id}>
-                      <span className="ad-list-when">{fmtWhen(a.created_at)}</span>
+                      <span className="adx-when dsx-num">{fmtWhen(a.created_at)}</span>
                       <span>ASIN 深度审计{a.mode === "rewrite_only" ? "（精简）" : ""}</span>
-                      <span className="ad-list-v">{a.status === "done" ? "已完成" : a.status === "failed" ? "失败" : a.status}</span>
+                      <Pill tone={a.status === "done" ? "good" : a.status === "failed" ? "bad" : "warn"}>{a.status === "done" ? "已完成" : a.status === "failed" ? "失败" : a.status}</Pill>
                     </li>
                   ))}
                   {data.analyses.map((a) => (
                     <li key={a.id}>
-                      <span className="ad-list-when">{fmtWhen(a.ts)}</span>
+                      <span className="adx-when dsx-num">{fmtWhen(a.ts)}</span>
                       <span>{TOOL_LABEL[a.tool] || a.title || a.tool}</span>
-                      <span className="ad-list-v">{a.country}</span>
+                      <span className="ads-mkt">{a.country}</span>
                     </li>
                   ))}
                 </ul>
               )}
-            </section>
+            </Card>
           </div>
 
           {data.monitor.watch.length > 1 && (
-            <div className="ov-muted">
-              其他站点：{data.monitor.watch.filter((w) => w.marketplace !== mkt).map((w) => (
-                <button key={w.id} className="ov-link-btn ad-mkt" onClick={() => setParams({ marketplace: w.marketplace })}>{w.marketplace}</button>
+            <div className="adx-other">
+              <span>其他站点</span>
+              {data.monitor.watch.filter((w) => w.marketplace !== mkt).map((w) => (
+                <Button key={w.id} size="sm" onClick={() => setParams({ marketplace: w.marketplace })}>{w.marketplace}</Button>
               ))}
             </div>
           )}
           {Object.keys(data.errors).length > 0 && (
-            <div className="ov-muted">部分信息没读到：{Object.entries(data.errors).map(([k, v]) => `${k}（${v}）`).join("；")}</div>
+            <Notice tone="neutral">部分信息没读到：{Object.entries(data.errors).map(([k, v]) => `${k}（${v}）`).join("；")}</Notice>
           )}
         </>
       )}

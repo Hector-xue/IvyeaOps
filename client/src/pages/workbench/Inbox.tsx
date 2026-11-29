@@ -5,7 +5,9 @@ import {
   type InboxItem, type InboxKind, type InboxResult,
 } from "../../api/insights";
 import { errText } from "../../lib/errText";
-import { Chips, fmtWhen } from "../../components/insights/ui";
+import { fmtWhen } from "../../components/insights/ui";
+import Icon from "../../components/Icon";
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented, Skeleton } from "../../components/ds";
 
 /**
  * 收件箱：需要你看一眼的事都在这儿。
@@ -18,6 +20,9 @@ type Filter = "all" | "todo" | InboxKind;
 
 const KIND_ZH: Record<InboxKind, string> = {
   approval: "审批", ticket: "工单", connection: "连接", alert: "异动", schedule: "定时任务",
+};
+const KIND_ICON: Record<InboxKind, string> = {
+  approval: "approval", ticket: "todo", connection: "lingxing", alert: "bell", schedule: "schedule",
 };
 
 function announce() {
@@ -83,51 +88,72 @@ export default function Inbox() {
 
   const hasReadable = (data?.items || []).some((it) => !it.read && !it.sticky);
 
+  const sticky = items.filter((it) => it.sticky);
+  const rest = items.filter((it) => !it.sticky);
+  const row = (it: InboxItem) => (
+    <li key={it.id}>
+      <button className={"ibx-item " + it.level + (it.read ? " read" : "") + (it.sticky ? " sticky" : "")} onClick={() => void open(it)}>
+        <span className={"ibx-ic " + it.kind}><Icon name={KIND_ICON[it.kind]} size={16} /></span>
+        <span className="ibx-main">
+          <span className="ibx-top">
+            {!it.read && !it.sticky && <i className="ibx-unread" aria-label="未读" />}
+            <span className="ibx-title">{it.title}</span>
+            {it.level === "crit" && <Pill tone="bad">紧急</Pill>}
+          </span>
+          {it.body && <span className="ibx-body">{it.body}</span>}
+        </span>
+        <span className="ibx-side">
+          <span className="ibx-when dsx-num">{fmtWhen(it.ts)}</span>
+          <span className="ibx-kind">{KIND_ZH[it.kind]}</span>
+        </span>
+        <Icon name="chev-down" size={14} className="ibx-chev" />
+      </button>
+    </li>
+  );
+
   return (
-    <div className="ib-page">
-      <div className="ptitle ib-title">
-        收件箱
-        <span className="ptitle-count">{data ? data.unread || "" : ""}</span>
-        {hasReadable && <button className="ov-link-btn ib-readall" onClick={() => void readAll()}>全部已读</button>}
-      </div>
+    <div className="ib-page dsx-enter">
+      <PageHeader<Filter>
+        title="收件箱"
+        meta={data && <>
+          <MetaItem tone={todo ? "warn" : "good"}>{todo ? `${todo} 件要处理` : "没有要处理的"}</MetaItem>
+          {data.unread > 0 && <MetaItem>{data.unread} 条未读</MetaItem>}
+        </>}
+        actions={hasReadable && <Button icon="step-ok" onClick={() => void readAll()}>全部已读</Button>}
+        toolbar={
+          <Segmented<Filter> value={filter} onChange={setFilter} options={[
+            { value: "all", label: "全部" },
+            { value: "todo", label: "要处理", count: todo || undefined },
+            { value: "alert", label: "异动", count: counts.alert },
+            { value: "schedule", label: "定时任务", count: counts.schedule },
+          ]} />
+        }
+      />
 
-      <Chips<Filter> value={filter} onChange={setFilter} options={[
-        { value: "all", label: "全部" },
-        { value: "todo", label: "要处理", count: todo || undefined },
-        { value: "alert", label: "异动", count: counts.alert },
-        { value: "schedule", label: "定时任务", count: counts.schedule },
-      ]} />
+      {err && <Notice tone="bad">{err}</Notice>}
 
-      {err && <div className="ov-error">{err}</div>}
-
-      {loading && !data ? (
-        <div className="ov-skel">{[0, 1, 2].map((i) => <div key={i} className="skeleton line lg" />)}</div>
-      ) : items.length === 0 ? (
-        <div className="ov-empty ib-empty">
-          {filter === "all" ? "没有新消息。Agent 停下来等你确认、领星工单、ASIN 异动和定时任务的结果都会出现在这里。" : "这一类没有消息。"}
-        </div>
+      {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : items.length === 0 ? (
+        <Card>
+          <EmptyState icon="bell" title={filter === "all" ? "收件箱是空的" : "这一类没有消息"}
+            desc={filter === "all" ? "Agent 停下来等你确认、领星工单、ASIN 异动和定时任务的结果，都会出现在这里。" : undefined} />
+        </Card>
       ) : (
-        <ul className="ib-list">
-          {items.map((it) => (
-            <li key={it.id}>
-              <button className={"ib-item " + it.level + (it.read ? " read" : "")} onClick={() => void open(it)}>
-                <span className="ib-dot" aria-hidden />
-                <span className="ib-main">
-                  <span className="ib-row">
-                    <span className="ib-kind">{KIND_ZH[it.kind]}</span>
-                    <span className="ib-item-title">{it.title}</span>
-                  </span>
-                  {it.body && <span className="ib-body">{it.body}</span>}
-                </span>
-                <span className="ib-when">{fmtWhen(it.ts)}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="dsx-stack">
+          {sticky.length > 0 && (
+            <Card flush title="需要你处理" desc="处理掉才会消失，标已读不算">
+              <ul className="ibx-list">{sticky.map(row)}</ul>
+            </Card>
+          )}
+          {rest.length > 0 && (
+            <Card flush title={sticky.length > 0 ? "其他消息" : "消息"} desc="看过就行，点开即标为已读">
+              <ul className="ibx-list">{rest.map(row)}</ul>
+            </Card>
+          )}
+        </div>
       )}
 
       {data && Object.keys(data.errors).length > 0 && (
-        <div className="ov-muted">有几类消息这次没读到：{Object.keys(data.errors).join("、")}。</div>
+        <Notice tone="neutral">有几类消息这次没读到：{Object.keys(data.errors).join("、")}。</Notice>
       )}
     </div>
   );

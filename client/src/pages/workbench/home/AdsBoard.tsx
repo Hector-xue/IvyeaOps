@@ -8,6 +8,11 @@ import AdjustDrawer from "./AdjustDrawer";
 import { errText } from "../../../lib/errText";
 import { fmtMoney } from "../lingxingCurrency";
 import LingXingGate from "./LingXingGate";
+import TrendChart from "./TrendChart";
+import {
+  Button, Card, Delta as DsDelta, EmptyState, InsightCard, Meter, Notice, Pill, Segmented, Select, Skeleton, StatGroup,
+  type InsightTone, type MetricItem,
+} from "../../../components/ds";
 
 /**
  * 广告看板。
@@ -37,60 +42,34 @@ function num(v: number | null | undefined, digits = 0): string {
   return v.toLocaleString(undefined, { maximumFractionDigits: digits });
 }
 
-function Delta({ value, invert }: { value: number | null; invert?: boolean }) {
-  if (value == null) return null;
+/** 环比（百分比数值，如 16.6 表示 +16.6%）→ 精装环比胶囊。invert：变大是坏事（花费、ACOS）。 */
+function deltaItem(value: number | null | undefined, invert?: boolean, unit = "%"): MetricItem["delta"] {
+  if (value == null || !Number.isFinite(value)) return null;
+  const zero = Math.abs(value) < 0.05;
   const good = invert ? value < 0 : value > 0;
-  return (
-    <span className={"cp-delta " + (value === 0 ? "" : good ? "up" : "down")}>
-      {value > 0 ? "+" : ""}{value.toFixed(1)}%
-    </span>
-  );
+  return { text: zero ? "持平" : `${Math.abs(value).toFixed(1)}${unit}`, up: value > 0, tone: zero ? "flat" : good ? "good" : "bad" };
 }
 
-function Kpi({ label, value, delta, invert, hint }: {
-  label: string; value: string; delta?: number | null; invert?: boolean; hint?: string;
-}) {
-  return (
-    <div className="cp-kpi" title={hint}>
-      <div className="cp-kpi-label">{label}</div>
-      <div className="cp-kpi-value">{value}<Delta value={delta ?? null} invert={invert} /></div>
-    </div>
-  );
+function InlineDelta({ value }: { value: number | null }) {
+  const d = deltaItem(value, true);
+  return d ? <DsDelta {...d} /> : null;
 }
 
-/** 24 小时曲线。纯 SVG —— 一个折线图不值得拉一个图表库进来。 */
+/** 24 小时累计花费：用全站统一的趋势图（横轴是「几时」）。 */
 function HourChart({ result, names }: { result: HourlyResult; names?: Record<string, string> }) {
   const series = result.series.filter(s => s.points.length > 0);
-  if (series.length === 0) return <div className="cp-empty-inline">这天没有小时数据</div>;
-  const max = Math.max(...series.flatMap(s => s.points.map(p => p.spend_cumulative)), 1);
-  const W = 640, H = 140, PAD = 24;
+  if (series.length === 0) return <EmptyState compact icon="schedule" title="这天没有小时数据" />;
   return (
-    <div className="cp-hour">
-      <svg viewBox={`0 0 ${W} ${H}`} className="cp-hour-svg" role="img"
-           aria-label="今日累计花费曲线">
-        {[0, 6, 12, 18, 23].map(h => (
-          <text key={h} x={PAD + (h / 23) * (W - PAD * 2)} y={H - 4}
-                className="cp-hour-tick" textAnchor="middle">{h}时</text>
-        ))}
-        {series.map((s, i) => {
-          const pts = s.points.map(p => {
-            const x = PAD + (p.hour / 23) * (W - PAD * 2);
-            const y = H - 18 - (p.spend_cumulative / max) * (H - 34);
-            return `${x.toFixed(1)},${y.toFixed(1)}`;
-          }).join(" ");
-          return <polyline key={s.campaign_id} points={pts} className={`cp-hour-line c${i % 5}`} />;
-        })}
-      </svg>
-      <div className="cp-hour-legend">
-        {series.map((s, i) => (
-          <span key={s.campaign_id} className={`cp-hour-key c${i % 5}`}>
-            {names?.[s.campaign_id] || `活动 ${s.campaign_id}`} · 累计 {num(s.spend_total, 2)}
-          </span>
-        ))}
-      </div>
-    </div>
+    <TrendChart height={220} series={series.map((s) => ({
+      name: names?.[s.campaign_id] || `活动 ${s.campaign_id}`,
+      fmt: (n: number) => num(n, 2),
+      points: s.points.map((p) => ({ day: `${String(p.hour).padStart(2, "0")}时`, value: p.spend_cumulative })),
+    }))} />
   );
 }
+
+const SEV_TONE: Record<string, InsightTone> = { crit: "bad", warn: "warn", info: "info" };
+const SEV_IMPACT: Record<string, string> = { crit: "影响大", warn: "留意", info: "提醒" };
 
 function CampaignRow({ c, onAdjust, onHourly }: {
   c: Campaign;
@@ -99,82 +78,75 @@ function CampaignRow({ c, onAdjust, onHourly }: {
 }) {
   const [open, setOpen] = useState(false);
   const used = c.budget_used_pct;
+  const over = c.health === "bad" || c.health === "watch";
   return (
     <>
-      <tr className={`cp-row cp-health-${c.health}`}>
-        <td className="cp-col-name">
-          <button className={"cp-row-toggle" + (open ? " open" : "")} onClick={() => setOpen(o => !o)}
-                  aria-label={open ? "收起" : "展开"} aria-expanded={open}>
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
-          </button>
-          <span className="cp-camp-name" title={c.name}>{c.name}</span>
-          <span className="cp-mkt">{c.marketplace}</span>
-          {c.state !== "enabled" && <span className="cp-tag muted">{c.state}</span>}
-          {c.serving_status?.includes("OUT_OF_BUDGET") && <span className="cp-tag hot">出预算</span>}
-          {c.anomalies.length > 0 && (
-            <span className="cp-badge" title={c.anomalies.map(a => a.label).join("、")}>
-              {c.anomalies.length}
-            </span>
-          )}
+      <tr className={"ads-row" + (open ? " open" : "")}>
+        <td>
+          <div className="ads-camp">
+            <button className={"ads-toggle" + (open ? " open" : "")} onClick={() => setOpen(o => !o)}
+                    aria-label={open ? "收起" : "展开"} aria-expanded={open}>
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            </button>
+            <div className="ads-camp-text">
+              <span className="ads-camp-name" title={c.name}>{c.name}</span>
+              <span className="ads-camp-sub">
+                <span className="ads-mkt">{c.marketplace}</span>
+                <span>{c.store}</span>
+                {c.state !== "enabled" && <Pill>{c.state}</Pill>}
+                {c.serving_status?.includes("OUT_OF_BUDGET") && <Pill tone="warn">出预算</Pill>}
+                {c.anomalies.length > 0 && <Pill tone="bad" title={c.anomalies.map(a => a.label).join("、")}>{c.anomalies.length} 个问题</Pill>}
+              </span>
+            </div>
+          </div>
         </td>
-        <td className="num">{fmtMoney(c.spend, c.currency)}<Delta value={c.spend_change_pct} /></td>
+        <td className="num"><span className="ads-cell-v">{fmtMoney(c.spend, c.currency)}<InlineDelta value={c.spend_change_pct} /></span></td>
         <td className="num">{fmtMoney(c.sales, c.currency)}</td>
         <td className="num">{c.orders}</td>
-        <td className={`num cp-acos cp-health-${c.health}`}>
-          {pct(c.acos)}
-          <span className="cp-acos-target">
-            / {c.target_acos != null ? pct(c.target_acos, 0) : "—"}
-          </span>
+        <td className="num">
+          <span className={"ads-acos " + c.health}>{pct(c.acos)}</span>
+          <span className="ads-target"> / {c.target_acos != null ? pct(c.target_acos, 0) : "—"}</span>
         </td>
         <td className="num">{fmtMoney(c.cpc, c.currency)}</td>
-        <td>
-          {used != null ? (
-            // 百分比放在条子**旁边**而不是压在条子上：填充过半时数字会骑在
-            // 填充色的边界上，两种底色各盖一半，怎么调都不够清楚。
-            <div className="cp-pace" title={`今日已花 ${fmtMoney(c.today_spend, c.currency)} / 预算 ${fmtMoney(c.daily_budget, c.currency)}`}>
-              <div className="cp-mini-bar">
-                <div className={"cp-mini-fill" + (used >= 90 ? " hot" : "")}
-                     style={{ width: `${Math.min(100, used)}%` }} />
-              </div>
-              <span className={"cp-pace-text" + (used >= 90 ? " hot" : "")}>{used}%</span>
-            </div>
-          ) : "—"}
+        <td className="ads-pace-cell" title={used != null ? `今日已花 ${fmtMoney(c.today_spend, c.currency)} / 预算 ${fmtMoney(c.daily_budget, c.currency)}` : undefined}>
+          {used != null ? <Meter value={used / 100} tone={used >= 90 ? "warn" : "brand"} label={`${used}%`} /> : <span className="muted">—</span>}
         </td>
-        <td className="cp-col-actions">
-          <button className="cp-btn tiny" onClick={() => onHourly(c)}>小时</button>
-          <button className="cp-btn tiny" onClick={() => onAdjust({
+        <td className="ads-actions">
+          <Button size="sm" kind="ghost" icon="report" onClick={() => onHourly(c)}>小时</Button>
+          <Button size="sm" onClick={() => onAdjust({
             op_type: "campaign_budget", sid: c.sid, target_id: c.campaign_id,
             target_name: c.name, cur_value: c.daily_budget,
             new_value: Number((c.daily_budget * 0.85).toFixed(2)),
             rationale: "驾驶舱手动调整",
-          }, "调整日预算", "")}>调预算</button>
+          }, "调整日预算", "")}>调预算</Button>
         </td>
       </tr>
       {open && (
-        <tr className="cp-row-detail">
+        <tr className="ads-detail-row">
           <td colSpan={8}>
-            <div className="cp-detail">
-              <div className="cp-detail-metrics">
-                <span>曝光 {num(c.impressions)}</span>
-                <span>点击 {num(c.clicks)}</span>
-                <span>CTR {pct(c.ctr, 2)}</span>
-                <span>CVR {pct(c.cvr, 1)}</span>
-                <span>ROAS {num(c.roas, 2)}</span>
-                <span>健康度 {HEALTH_TEXT[c.health]}</span>
-                {c.breakeven_acos != null && <span>盈亏平衡 {pct(c.breakeven_acos, 0)}</span>}
-              </div>
-              {c.anomalies.map(a => (
-                <div key={a.code} className={`cp-anomaly sev-${a.severity}`}>
-                  <span className="cp-anomaly-label">{a.label}</span>
-                  <span className="cp-anomaly-detail">{a.detail}</span>
-                  {a.intent && (
-                    <button className="cp-btn tiny primary" onClick={() =>
-                      onAdjust(a.intent!, a.label, "")}>
-                      按建议调整 → {a.intent.new_value}
-                    </button>
-                  )}
+            <div className="ads-detail">
+              <dl className="ads-detail-metrics">
+                <div><dt>曝光</dt><dd className="dsx-num">{num(c.impressions)}</dd></div>
+                <div><dt>点击</dt><dd className="dsx-num">{num(c.clicks)}</dd></div>
+                <div><dt>CTR</dt><dd className="dsx-num">{pct(c.ctr, 2)}</dd></div>
+                <div><dt>CVR</dt><dd className="dsx-num">{pct(c.cvr, 1)}</dd></div>
+                <div><dt>ROAS</dt><dd className="dsx-num">{num(c.roas, 2)}</dd></div>
+                <div><dt>健康度</dt><dd><Pill tone={c.health === "good" ? "good" : over ? (c.health === "bad" ? "bad" : "warn") : "neutral"}>{HEALTH_TEXT[c.health]}</Pill></dd></div>
+                {c.breakeven_acos != null && <div><dt>盈亏平衡 ACOS</dt><dd className="dsx-num">{pct(c.breakeven_acos, 0)}</dd></div>}
+              </dl>
+              {c.anomalies.length > 0 && (
+                <div className="ads-detail-issues">
+                  {c.anomalies.map(a => (
+                    <InsightCard key={a.code} tone={SEV_TONE[a.severity] || "info"} impact={SEV_IMPACT[a.severity]}
+                      title={a.label} detail={a.detail}
+                      actions={a.intent && (
+                        <Button size="sm" kind="primary" onClick={() => onAdjust(a.intent!, a.label, "")}>
+                          按建议调整 → {a.intent.new_value}
+                        </Button>
+                      )} />
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           </td>
         </tr>
@@ -185,7 +157,7 @@ function CampaignRow({ c, onAdjust, onHourly }: {
 
 type StoreOpt = { sid: number; store: string; marketplace: string };
 
-export default function AdsBoard() {
+export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
   const [board, setBoard] = useState<AdsBoardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -198,6 +170,7 @@ export default function AdsBoard() {
   const [drawer, setDrawer] = useState<
     { intent: AdjustIntent; label: string; unit: string } | null>(null);
   const [showNotes, setShowNotes] = useState(false);
+  const [allIssues, setAllIssues] = useState(false);
   const hourRef = useRef<HTMLDivElement>(null);
 
   /**
@@ -266,89 +239,97 @@ export default function AdsBoard() {
   const skipped = board?.scope.skipped ?? [];
   if (skipped.length) notes.push(`已跳过 ${skipped.map(s => `${s.name}（${s.reason}）`).join("、")}`);
 
+  const kpis: MetricItem[] = [
+    { key: "spend", label: "广告花费", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
+    { key: "sales", label: "广告销售额", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
+    { key: "orders", label: "订单", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
+    { key: "acos", label: "ACOS", value: pct(t?.acos), hint: target?.note || "",
+      delta: deltaItem(board?.delta.acos_delta != null ? board.delta.acos_delta * 100 : null, true, " 个点") },
+    { key: "cpc", label: "CPC", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
+    { key: "clicks", label: "点击", value: num(t?.clicks) },
+  ];
+  const issues = board?.anomalies ?? [];
+  const shownIssues = allIssues ? issues : issues.slice(0, 3);
+
   return (
-    <div className="cp-page cp-ads">
-      <div className="cp-toolbar">
-        <div className="cp-seg" role="tablist" aria-label="时间窗口">
-          {[1, 7, 14, 30].map(d => (
-            <button key={d} className={"cp-seg-btn" + (days === d ? " active" : "")}
-                    onClick={() => setDays(d)}>{d === 1 ? "昨天" : `近 ${d} 天`}</button>
-          ))}
-        </div>
-        <select className="cp-select" value={store} aria-label="店铺"
-                onChange={e => setStore(e.target.value === "all" ? "all" : Number(e.target.value))}>
-          <option value="all">全部店铺</option>
-          {stores.map(s => (
-            <option key={s.sid} value={s.sid}>{s.store}</option>
-          ))}
-        </select>
-        <div className="cp-actions">
-          {board?.generated_at && !loading && (
-            <span className="cp-asof">更新于 {hhmm(board.generated_at)}</span>
+    <div className="dsx-stack ads-board">
+      <div className="ads-toolbar">
+        <div className="dsx-toolbar-start">
+          {lead}
+          {lead && <span className="dsx-vsep" />}
+          <Segmented<string> value={String(days)} onChange={(v) => setDays(Number(v))} options={[
+            { value: "1", label: "昨天" }, { value: "7", label: "近 7 天" }, { value: "14", label: "近 14 天" }, { value: "30", label: "近 30 天" },
+          ]} />
+          {stores.length > 1 && (
+            <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
+              options={[{ value: "all", label: "全部店铺" }, ...stores.map((x) => ({ value: String(x.sid), label: x.store, sub: x.marketplace }))]} />
           )}
-          <button className="cp-btn" onClick={() => load(true)} disabled={loading}>
-            {loading ? "刷新中…" : "刷新"}
-          </button>
+        </div>
+        <div className="dsx-toolbar-end">
+          {board?.generated_at && !loading && <span className="ads-asof">更新于 {hhmm(board.generated_at)}</span>}
+          <Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button>
         </div>
       </div>
-
-      <div className={"cp-kpis" + (loading && board ? " is-stale" : "")}>
-        <Kpi label="广告花费" value={fmtMoney(t?.spend, oneCur)} delta={board?.delta.spend_pct} invert hint={mixedHint} />
-        <Kpi label="广告销售额" value={fmtMoney(t?.sales, oneCur)} delta={board?.delta.sales_pct} hint={mixedHint} />
-        <Kpi label="订单" value={num(t?.orders)} delta={board?.delta.orders_pct} />
-        <Kpi label="ACOS" value={pct(t?.acos)}
-             hint={target?.note || ""}
-             delta={board?.delta.acos_delta != null ? board.delta.acos_delta * 100 : null} invert />
-        <Kpi label="CPC" value={fmtMoney(t?.cpc, oneCur)} hint={mixedHint} />
-        <Kpi label="点击" value={num(t?.clicks)} />
-      </div>
-
-      {notes.length > 0 && (
-        <div className={"cp-notes" + (mixed ? " warn" : "")}>
-          <span className="cp-notes-first">{notes[0]}</span>
-          {notes.length > 1 && (
-            <button className="cp-notes-more" onClick={() => setShowNotes(v => !v)}>
-              {showNotes ? "收起" : `还有 ${notes.length - 1} 条说明`}
-            </button>
-          )}
-          {showNotes && notes.slice(1).map((n, i) => <div key={i} className="cp-notes-line">{n}</div>)}
-        </div>
-      )}
-
-      {(board?.anomalies?.length ?? 0) > 0 && (
-        <div className="cp-anomaly-strip">
-          {board!.anomalies.slice(0, 6).map((a, i) => (
-            <span key={i} className={`cp-anomaly-chip sev-${a.severity}`}
-                  title={a.detail}>
-              <b>{a.label}</b> {a.name}
-            </span>
-          ))}
-        </div>
-      )}
 
       <LingXingGate error={error} />
-      {loading && !board && <div className="cp-loading">正在汇总广告数据…</div>}
+      {loading && !board && <Card><Skeleton rows={4} height={22} /></Card>}
+
+      {board && (
+        <div className={loading ? "ads-stale" : undefined}>
+          <StatGroup items={kpis} cols={6} />
+        </div>
+      )}
+
+      {notes.length > 0 && (
+        <Notice tone={mixed ? "warn" : "neutral"}
+                action={notes.length > 1 && (
+                  <Button size="sm" kind="ghost" onClick={() => setShowNotes(v => !v)}>
+                    {showNotes ? "收起" : `还有 ${notes.length - 1} 条`}
+                  </Button>
+                )}>
+          {notes[0]}
+          {showNotes && notes.slice(1).map((n, i) => <div key={i} className="ads-note-line">{n}</div>)}
+        </Notice>
+      )}
+
+      {issues.length > 0 && (
+        <section className="ads-issues">
+          <div className="dsx-section-label">
+            需要处理 <span className="ads-count dsx-num">{issues.length}</span>
+            {issues.length > 3 && (
+              <button className="ads-more" onClick={() => setAllIssues(v => !v)}>{allIssues ? "收起" : `全部 ${issues.length} 条`}</button>
+            )}
+          </div>
+          <div className="dsx-insights">
+            {shownIssues.map((a, i) => (
+              <InsightCard key={i} tone={SEV_TONE[a.severity] || "info"} impact={SEV_IMPACT[a.severity]}
+                title={a.label} detail={a.detail}
+                meta={[a.name, a.store].filter(Boolean).join(" · ")}
+                actions={a.intent && (
+                  <Button size="sm" kind="primary" onClick={() => setDrawer({ intent: a.intent!, label: a.label, unit: "" })}>
+                    按建议调整
+                  </Button>
+                )} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {!loading && campaigns.length === 0 && !error && (
-        <div className="cp-empty">
-          <div className="cp-empty-title">这段时间没有广告数据</div>
-          <div className="cp-empty-desc">
-            活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。
-          </div>
-        </div>
+        <Card>
+          <EmptyState icon="ad-waste" title="这段时间没有广告数据"
+            desc="活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。" />
+        </Card>
       )}
 
       {campaigns.length > 0 && (
-        <section className="cp-section">
-          <div className="cp-subhead">
-            活动<span className="cp-subhead-meta">按花费排序 · 前 {campaigns.length} 个</span>
-          </div>
-          <div className="cp-table-wrap">
-            <table className="cp-table">
+        <Card title="活动" desc={`按花费排序 · 前 ${campaigns.length} 个 · ACOS 后面是这个活动自己的目标`} flush>
+          <div className="dsx-table-wrap">
+            <table className="dsx-table ads-tbl">
               <thead>
                 <tr>
                   <th>活动</th><th className="num">花费</th><th className="num">销售额</th><th className="num">订单</th>
-                  <th className="num">ACOS</th><th className="num">CPC</th><th>今日预算</th><th></th>
+                  <th className="num">ACOS / 目标</th><th className="num">CPC</th><th>今日预算</th><th></th>
                 </tr>
               </thead>
               <tbody>
@@ -360,52 +341,49 @@ export default function AdsBoard() {
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
       )}
 
-      {hourlyBusy && <div className="cp-loading">正在取小时数据…</div>}
+      {hourlyBusy && <Card><Skeleton rows={3} /></Card>}
       {hourly && (
-        <div className="cp-hour-panel" ref={hourRef}>
-          <div className="cp-hour-hd">
-            <span>{hourly.date} · 累计花费（按小时）</span>
-            <button className="cp-drawer-x" onClick={() => setHourly(null)} aria-label="关闭">×</button>
-          </div>
-          <HourChart result={hourly} names={campaignNames} />
+        <div ref={hourRef}>
+          <Card title="累计花费（按小时）" desc={hourly.date}
+                actions={<Button size="sm" kind="ghost" icon="close" onClick={() => setHourly(null)}>关闭</Button>}>
+            <HourChart result={hourly} names={campaignNames} />
+          </Card>
         </div>
       )}
 
       {(board?.by_store?.length ?? 0) > 1 && (
-        <section className="cp-section">
-          <div className="cp-subhead">
-            分店对比<span className="cp-subhead-meta">各店本币，不跨币种汇总</span>
-          </div>
-          <div className="cp-table-wrap">
-            <table className="cp-table">
+        <Card title="分店对比" desc="各店本币，不跨币种汇总；点店名只看这家" flush>
+          <div className="dsx-table-wrap">
+            <table className="dsx-table ads-tbl">
               <thead>
                 <tr><th>店铺</th><th className="num">花费</th><th className="num">销售额</th><th className="num">订单</th><th className="num">ACOS</th><th className="num">目标</th><th className="num">CPC</th></tr>
               </thead>
               <tbody>
-                {board!.by_store.map(st => (
-                  <tr key={st.sid} className="cp-row">
-                    <td className="cp-col-name">
-                      <button className="cp-link" onClick={() => setStore(st.sid)} title="只看这家店">{st.store}</button>
-                      <span className="cp-mkt">{st.marketplace}</span>
-                    </td>
-                    <td className="num">{fmtMoney(st.spend, st.currency)}</td>
-                    <td className="num">{fmtMoney(st.sales, st.currency)}</td>
-                    <td className="num">{st.orders}</td>
-                    <td className={"num " + (st.target?.target_acos != null && st.acos != null
-                      && st.acos > st.target.target_acos ? "cp-acos cp-health-watch" : "cp-acos")}>
-                      {pct(st.acos)}
-                    </td>
-                    <td className="num">{st.target?.target_acos != null ? pct(st.target.target_acos, 0) : "—"}</td>
-                    <td className="num">{fmtMoney(st.cpc, st.currency)}</td>
-                  </tr>
-                ))}
+                {board!.by_store.map(st => {
+                  const overT = st.target?.target_acos != null && st.acos != null && st.acos > st.target.target_acos;
+                  return (
+                    <tr key={st.sid}>
+                      <td>
+                        <button className="ads-store-link" onClick={() => setStore(st.sid)} title="只看这家店">
+                          <span className="bi-store-mark">{st.marketplace}</span>{st.store}
+                        </button>
+                      </td>
+                      <td className="num">{fmtMoney(st.spend, st.currency)}</td>
+                      <td className="num">{fmtMoney(st.sales, st.currency)}</td>
+                      <td className="num">{st.orders}</td>
+                      <td className="num"><span className={"ads-acos " + (overT ? "watch" : "")}>{pct(st.acos)}</span></td>
+                      <td className="num muted">{st.target?.target_acos != null ? pct(st.target.target_acos, 0) : "—"}</td>
+                      <td className="num">{fmtMoney(st.cpc, st.currency)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-        </section>
+        </Card>
       )}
 
       {drawer && (

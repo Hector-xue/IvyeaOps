@@ -20,6 +20,7 @@ import {
   ivyeaChatPermission, ivyeaPendingApprovals, type PendingApproval,
 } from "../../api/ivyeaAgent";
 import { errText } from "../../lib/errText";
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill } from "../../components/ds";
 
 function ago(ts: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
@@ -73,61 +74,59 @@ export default function Approvals() {
   const list = items || [];
 
   return (
-    <div className="ap-wrap">
-      <div className="ptitle">
-        待审批
-        <span className="ptitle-count">{items === null ? "" : list.length}</span>
-      </div>
+    <div className="ap-wrap dsx-enter">
+      <PageHeader title="待审批"
+        meta={items !== null && <MetaItem tone={list.length ? "warn" : "good"}>{list.length ? `${list.length} 个操作在等你点头` : "没有等你确认的操作"}</MetaItem>} />
 
-      {err && <div className="ap-err">{err}</div>}
+      {err && <Notice tone="warn">{err}</Notice>}
 
       {items !== null && list.length === 0 && (
-        <div className="ap-empty">
-          没有等你确认的操作。
-          <div className="ap-empty-sub">Agent 要改投放、写文件或跑命令时，会先停在这里等你点头。</div>
-        </div>
+        <Card>
+          <EmptyState icon="approval" title="没有等你确认的操作"
+            desc="Agent 要改投放、写文件或跑命令时，会先停在这里等你点头。手机上也能处理。" />
+        </Card>
       )}
 
-      {list.map((a) => {
-        const state = done[a.request_id];
-        return (
-          <div className={"ap-card" + (state ? " ap-card-done" : "")} key={a.request_id}>
-            <div className="ap-card-top">
-              <span className="ap-op">{a.op_type || "操作"}</span>
-              <span className="ap-time">{ago(a.requested_at)}</span>
-            </div>
-            <div className="ap-title">{a.title || "（这一步没有给出说明）"}</div>
-
-            {state ? (
-              <div className="ap-state">
-                {state === "approve" ? "✓ 已同意" : state === "deny" ? "× 已拒绝" : "— 已失效"}
+      <div className="apx-list">
+        {list.map((a) => {
+          const state = done[a.request_id];
+          return (
+            <article className={"dsx-card apx-card" + (state ? " done" : "")} key={a.request_id}>
+              <div className="apx-top">
+                <Pill tone="warn" dot>{a.op_type || "操作"}</Pill>
+                <span className="apx-time">{ago(a.requested_at)}</span>
               </div>
-            ) : (
-              <div className="ap-actions">
-                {/* 拒绝放左边、同意放右边，且同意不是默认焦点 —— 这一页是在
-                    手机上单手操作的，误触的代价是放行一个本该被拦的操作。 */}
-                <button className="ap-btn ap-deny" disabled={!!busy}
-                        onClick={() => decide(a, "deny")}>
-                  拒绝
-                </button>
-                <button className="ap-btn ap-approve" disabled={!!busy}
-                        onClick={() => decide(a, "approve")}>
-                  {busy === a.request_id ? "提交中…" : "同意"}
-                </button>
-              </div>
-            )}
+              <div className="apx-title">{a.title || "（这一步没有给出说明）"}</div>
 
-            {/* 带上会话 id —— 光跳 /console 落地的是空白新任务，等于什么上下文也没看到。
-                任务台认地址栏的 ?session=，和左栏点开一条历史会话走同一条路。 */}
-            <button className="ap-link"
-                    onClick={() => navigate(a.session_id
-                      ? `/console?session=${encodeURIComponent(a.session_id)}`
-                      : "/console")}>
-              去看完整上下文 →
-            </button>
-          </div>
-        );
-      })}
+              {state ? (
+                <div className="apx-state">
+                  <Pill tone={state === "approve" ? "good" : state === "deny" ? "neutral" : "warn"}>
+                    {state === "approve" ? "已同意" : state === "deny" ? "已拒绝" : "已失效"}
+                  </Pill>
+                </div>
+              ) : (
+                <div className="apx-actions">
+                  {/* 拒绝放左边、同意放右边，且同意不是默认焦点 —— 这一页是在
+                      手机上单手操作的，误触的代价是放行一个本该被拦的操作。 */}
+                  <Button disabled={!!busy} onClick={() => decide(a, "deny")}>拒绝</Button>
+                  <Button kind="primary" disabled={!!busy} onClick={() => decide(a, "approve")}>
+                    {busy === a.request_id ? "提交中…" : "同意"}
+                  </Button>
+                </div>
+              )}
+
+              {/* 带上会话 id —— 光跳 /console 落地的是空白新任务，等于什么上下文也没看到。
+                  任务台认地址栏的 ?session=，和左栏点开一条历史会话走同一条路。 */}
+              <button className="apx-link"
+                      onClick={() => navigate(a.session_id
+                        ? `/console?session=${encodeURIComponent(a.session_id)}`
+                        : "/console")}>
+                去看完整上下文 →
+              </button>
+            </article>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,8 @@
 // Listing 工作台 Shell：项目栏 + 四步流程导航 + 各步内容。
 // 全面重做版：长任务后台化（SSE 进度 + 刷新恢复）、自动保存、toast 通知、
 // 每个动作独立 busy —— 详见 useListingProject。
+import Icon from "../../../components/Icon";
+import { Card, CopyCode, EmptyState, MetaItem, PageHeader } from "../../../components/ds";
 import { useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import "./listing.css";
@@ -15,10 +17,10 @@ import VisualStep from "./VisualStep";
 type StepKey = "product" | "copy" | "visual" | "delivery";
 
 const STEPS: { key: StepKey; label: string }[] = [
-  { key: "product", label: "① 素材与洞察" },
-  { key: "copy", label: "② Listing 文案" },
-  { key: "visual", label: "③ 视觉套图" },
-  { key: "delivery", label: "④ 交付" },
+  { key: "product", label: "素材与洞察" },
+  { key: "copy", label: "Listing 文案" },
+  { key: "visual", label: "视觉套图" },
+  { key: "delivery", label: "交付" },
 ];
 
 const STEP_JOBS: Record<StepKey, string[]> = {
@@ -60,19 +62,15 @@ function WorkbenchInner() {
   }, [jobs, renderJobs]);
 
   return (
-    <div>
-      <div className="listing-page-head">
-        <div>
-          <div className="ptitle">Listing 工作台</div>
-          <p className="listing-page-sub">从产品事实到文案、套图和交付。任务在后台跑，可以随时离开。</p>
-        </div>
-        {project && (
-          <div className="listing-page-context">
-            <span>{project.marketplace || "US"}</span>
-            <strong>{project.asin}</strong>
+    <div className="lsx dsx-enter">
+      <PageHeader title="Listing 工作台"
+        meta={<MetaItem>从产品事实到文案、套图和交付，任务在后台跑，可以随时离开</MetaItem>}
+        actions={project && (
+          <div className="lsx-ctx">
+            <span className="ads-mkt">{project.marketplace || "US"}</span>
+            <CopyCode text={project.asin} />
           </div>
-        )}
-      </div>
+        )} />
 
       <div className="listing-layout lst-layout">
         <ProjectRail
@@ -85,10 +83,10 @@ function WorkbenchInner() {
 
         <div className="listing-main">
           {!activeId ? (
-            <div className="card lst-blank">
-              <h3>开始一个 Listing 项目</h3>
-              <p>在左侧输入 ASIN 新建项目。采集、AI 分析、文案与整套视觉都会围绕这个项目沉淀，全部后台执行、随时恢复。</p>
-            </div>
+            <Card>
+              <EmptyState icon="listing" title="开始一个 Listing 项目"
+                desc="在左侧输入 ASIN 新建项目。采集、AI 分析、文案与整套视觉都会围绕这个项目沉淀，全部后台执行、随时恢复。" />
+            </Card>
           ) : projectLoading || !project ? (
             <div className="card wb-enter lst-loading" aria-busy="true" aria-live="polite">
               <div className="skeleton" style={{ height: 32, marginBottom: 12 }} />
@@ -99,15 +97,23 @@ function WorkbenchInner() {
             </div>
           ) : (
             <div className="wb-enter" key={activeId}>
-              <div data-tour="listing-tabs" className="listing-workflow-tabs lst-tabs">
-                {STEPS.map(({ key, label }) => (
-                  <button key={key} className={step === key ? "active" : ""} onClick={() => setStep(key)}>
-                    {label}
-                    {stepRunning[key] && <Loader2 size={10} className="spin lst-tab-spin" />}
-                    {!stepRunning[key] && stepDone[key] && <span className="lst-tab-done">✓</span>}
-                  </button>
-                ))}
-              </div>
+              <nav data-tour="listing-tabs" className="lsx-steps" aria-label="Listing 流程">
+                {STEPS.map(({ key, label }, i) => {
+                  const st = stepRunning[key] ? "run" : stepDone[key] ? "done" : "todo";
+                  return (
+                    <button key={key} className={"lsx-step " + st + (step === key ? " on" : "")} onClick={() => setStep(key)}
+                            aria-current={step === key ? "step" : undefined}>
+                      <span className="lsx-step-dot">
+                        {st === "run" ? <Loader2 size={13} className="spin" /> : st === "done" ? <Icon name="step-ok" size={13} /> : <span className="dsx-num">{i + 1}</span>}
+                      </span>
+                      <span className="lsx-step-text">
+                        <span className="lsx-step-label">{label}</span>
+                        <span className="lsx-step-state">{st === "run" ? "进行中" : st === "done" ? "已完成" : "待开始"}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
 
               <div key={step} className="wb-enter">
                 {step === "product" && <ProductStep state={state} />}

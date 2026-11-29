@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchInventory, type InventoryResult, type InventoryRow, type InventoryStatus } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
-import { AsinLink, Chips, FailedStores, Kpi, StaleBanner, fmtMoney, fmtNum, fmtWhen } from "../../../components/insights/ui";
+import { FailedStores, StaleBanner, fmtMoney, fmtNum, fmtWhen } from "../../../components/insights/ui";
+import Icon from "../../../components/Icon";
+import { Button, Card, EmptyState, FilterTiles, Meter, Notice, Pill, ProductCell, Select, Skeleton } from "../../../components/ds";
 
 /**
  * 我的店铺 · 库存。
@@ -74,103 +76,97 @@ export default function InventoryBoard() {
   const stores = (data?.stores || []).filter((x) => !x.error);
   const failedStores = (data?.stores || []).filter((x) => x.error);
 
+  const storage = stores.filter((x) => x.storage_next_month != null);
   return (
-    <div className="ov-board">
-      <div className="ov-toolbar">
-        <label className="ov-inline-field" title="建议补货量 = 日均销量 × 这么多天 − (可售 + 在途)">
-          补到能撑
-          <input className="inp" type="number" min={7} max={365} defaultValue={targetDays}
-                 onBlur={(e) => commitDays("target", e.target.value)}
-                 onKeyDown={(e) => e.key === "Enter" && commitDays("target", (e.target as HTMLInputElement).value)} />
-          天
-        </label>
-        <label className="ov-inline-field" title="可撑天数低于这个值标为「快断货」">
-          低于
-          <input className="inp" type="number" min={1} max={180} defaultValue={warnDays}
-                 onBlur={(e) => commitDays("warn", e.target.value)}
-                 onKeyDown={(e) => e.key === "Enter" && commitDays("warn", (e.target as HTMLInputElement).value)} />
-          天预警
-        </label>
-        <span className="ov-spacer" />
-        {data?.synced_at && !data.stale && <span className="ov-muted">更新于 {fmtWhen(data.synced_at)}</span>}
-        <button className="cp-btn" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</button>
+    <div className="dsx-stack">
+      <div className="ads-toolbar">
+        <div className="dsx-toolbar-start inv-params">
+          <label title="建议补货量 = 日均销量 × 这么多天 − (可售 + 在途)">
+            补到能撑
+            <input className="dsx-input" type="number" min={7} max={365} defaultValue={targetDays}
+                   onBlur={(e) => commitDays("target", e.target.value)}
+                   onKeyDown={(e) => e.key === "Enter" && commitDays("target", (e.target as HTMLInputElement).value)} />
+            天
+          </label>
+          <span className="dsx-vsep" />
+          <label title="可撑天数低于这个值标为「快断货」">
+            低于
+            <input className="dsx-input" type="number" min={1} max={180} defaultValue={warnDays}
+                   onBlur={(e) => commitDays("warn", e.target.value)}
+                   onKeyDown={(e) => e.key === "Enter" && commitDays("warn", (e.target as HTMLInputElement).value)} />
+            天预警
+          </label>
+        </div>
+        <div className="dsx-toolbar-end">
+          {data?.synced_at && !data.stale && <span className="ads-asof">更新于 {fmtWhen(data.synced_at)}</span>}
+          <Button icon="regenerate" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</Button>
+        </div>
       </div>
 
       <StaleBanner reason={data?.stale || ""} syncedAt={data?.synced_at} fixLink="/store?panel=config" />
-      {err && <div className="ov-error">{err}</div>}
+      {err && <Notice tone="bad">{err}</Notice>}
 
-      {loading && !data ? (
-        <div className="ov-skel">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton line lg" />)}</div>
-      ) : data && (
+      {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : data && (
         <>
-          <div className="ov-kpis">
-            <Kpi label="在售 SKU" value={fmtNum(s?.skus)} />
-            <Kpi label="断货" value={fmtNum(s?.out)} tone={s?.out ? "bad" : undefined} />
-            <Kpi label="快断货" value={fmtNum(s?.low)} tone={s?.low ? "warn" : undefined} hint={`可撑天数低于 ${data.params.warn_days} 天`} />
-            <Kpi label="冗余 / 长库龄" value={fmtNum(s?.excess)} tone={s?.excess ? "warn" : undefined} />
-            <Kpi label="建议补货" value={fmtNum(s?.restock_skus)} hint={`按补到能撑 ${data.params.target_days} 天估算`} />
-          </div>
+          <FilterTiles<Filter> value={filter} onChange={(v) => setFilter(v === filter ? "all" : v)} items={[
+            { key: "all", label: "在售 SKU", value: fmtNum(s?.skus) },
+            { key: "out", label: "断货", value: fmtNum(s?.out), tone: s?.out ? "bad" : undefined },
+            { key: "low", label: "快断货", value: fmtNum(s?.low), tone: s?.low ? "warn" : undefined, hint: `可撑天数低于 ${data.params.warn_days} 天` },
+            { key: "excess", label: "冗余 / 长库龄", value: fmtNum(s?.excess), tone: s?.excess ? "warn" : undefined },
+            { key: "restock", label: "建议补货", value: fmtNum(s?.restock_skus), hint: `按补到能撑 ${data.params.target_days} 天估算` },
+          ]} />
 
-          {stores.some((x) => x.storage_next_month != null) && (
-            <div className="ov-store-line">
-              下月预估仓储费：
-              {stores.filter((x) => x.storage_next_month != null).map((x) => (
-                <span key={x.sid}>{x.store} {fmtMoney(x.storage_next_month as number, x.currency)}</span>
-              ))}
-            </div>
-          )}
-
-          <div className="ov-filters">
-            <Chips<Filter> value={filter} onChange={setFilter} options={[
-              { value: "all", label: "全部" },
-              { value: "out", label: "断货", count: s?.out },
-              { value: "low", label: "快断货", count: s?.low },
-              { value: "excess", label: "冗余", count: s?.excess },
-              { value: "restock", label: "需补货", count: s?.restock_skus },
-            ]} />
-            <span className="ov-spacer" />
-            {stores.length > 1 && (
-              <select className="inp ov-select" value={store} onChange={(e) => setStore(e.target.value)} aria-label="店铺">
-                <option value="">全部店铺</option>
-                {stores.map((x) => <option key={x.sid} value={String(x.sid)}>{x.store}</option>)}
-              </select>
+          <Card flush title={FILTER_TITLE[filter]}
+                desc={storage.length > 0
+                  ? <>下月预估仓储费：{storage.map((x, i) => <span key={x.sid}>{i > 0 && "，"}{x.store} <b className="dsx-num">{fmtMoney(x.storage_next_month as number, x.currency)}</b></span>)}</>
+                  : `补货量是估算：日均 = 可售 ÷ 亚马逊给的可售天数；推不出日均的不给建议`}
+                actions={
+                  <>
+                    {stores.length > 1 && (
+                      <Select<string> icon="store" value={store} onChange={setStore}
+                        options={[{ value: "", label: "全部店铺" }, ...stores.map((x) => ({ value: String(x.sid), label: x.store }))]} />
+                    )}
+                    <span className="dsx-search">
+                      <Icon name="search" size={14} />
+                      <input className="dsx-input" placeholder="ASIN / SKU / 品名" value={q} onChange={(e) => setQ(e.target.value)} />
+                    </span>
+                  </>
+                }>
+            {rows.length === 0 ? (
+              (s?.skus || 0) === 0
+                ? <EmptyState icon="package" title="没有在售库存" desc="领星里没有 FBA 库存记录，或者这些 SKU 都已经清空。" />
+                : <EmptyState compact icon="step-ok" title={filter === "all" ? "没有符合条件的 SKU" : `没有「${FILTER_TITLE[filter]}」的 SKU`} />
+            ) : (
+              <div className="dsx-table-wrap">
+                <table className="dsx-table inv-tbl">
+                  <thead>
+                    <tr>
+                      <th>商品</th>
+                      <th className="num">可售</th>
+                      <th className="num">在途</th>
+                      <th className="num" title="可售 ÷ 亚马逊给的历史可售天数">日均</th>
+                      <th title="(可售 + 在途) ÷ 日均">可撑天数</th>
+                      <th className="num" title={`日均 × ${data.params.target_days} 天 − (可售 + 在途)，估算`}>建议补货</th>
+                      <th>状态</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, 500).map((r) => <InvRow key={`${r.sid}:${r.msku}`} r={r} target={data.params.target_days} />)}
+                  </tbody>
+                </table>
+              </div>
             )}
-            <input className="inp ov-search" placeholder="ASIN / SKU / 品名" value={q} onChange={(e) => setQ(e.target.value)} />
-          </div>
-
-          {rows.length === 0 ? (
-            <div className="ov-empty">
-              {(s?.skus || 0) === 0
-                ? "没有在售库存。领星里没有 FBA 库存记录，或者这些 SKU 都已经清空。"
-                : "没有符合条件的 SKU。"}
-            </div>
-          ) : (
-            <div className="ov-table-wrap">
-              <table className="ov-table">
-                <thead>
-                  <tr>
-                    <th>商品</th>
-                    <th className="num">可售</th>
-                    <th className="num">在途</th>
-                    <th className="num" title="可售 ÷ 亚马逊给的历史可售天数">日均</th>
-                    <th className="num" title="(可售 + 在途) ÷ 日均">可撑天数</th>
-                    <th className="num" title={`日均 × ${data.params.target_days} 天 − (可售 + 在途)，估算`}>建议补货</th>
-                    <th>状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.slice(0, 500).map((r) => <InvRow key={`${r.sid}:${r.msku}`} r={r} />)}
-                </tbody>
-              </table>
-              {rows.length > 500 && <div className="ov-muted ov-more">只显示前 500 条，用上面的筛选缩小范围。</div>}
-            </div>
-          )}
-
-          {(s?.dormant || 0) > 0 && (
-            <button className="ov-link-btn" onClick={() => setShowDormant((v) => !v)}>
-              {showDormant ? "隐藏" : "显示"} {s?.dormant} 个没库存也没销量的老 SKU
-            </button>
-          )}
+            {((s?.dormant || 0) > 0 || rows.length > 500) && (
+              <div className="dsx-table-foot">
+                <span>{rows.length > 500 ? "只显示前 500 条，用上面的筛选缩小范围。" : ""}</span>
+                {(s?.dormant || 0) > 0 && (
+                  <Button size="sm" kind="ghost" onClick={() => setShowDormant((v) => !v)}>
+                    {showDormant ? "隐藏" : "显示"} {s?.dormant} 个没库存也没销量的老 SKU
+                  </Button>
+                )}
+              </div>
+            )}
+          </Card>
           <FailedStores stores={failedStores} />
         </>
       )}
@@ -178,26 +174,28 @@ export default function InventoryBoard() {
   );
 }
 
-function InvRow({ r }: { r: InventoryRow }) {
+const FILTER_TITLE: Record<Filter, string> = { all: "全部 SKU", out: "断货", low: "快断货", excess: "冗余 / 长库龄", ok: "正常", restock: "需要补货" };
+const STATUS_TONE: Record<InventoryStatus, "bad" | "warn" | "good" | "neutral"> = { out: "bad", low: "warn", excess: "warn", ok: "good" };
+
+function InvRow({ r, target }: { r: InventoryRow; target: number }) {
+  const cover = r.cover_days;
   return (
-    <tr className={r.dormant ? "ov-dim" : undefined}>
-      <td>
-        <div className="ov-prod">
-          {r.image && <img src={r.image} alt="" loading="lazy" />}
-          <div>
-            <div className="ov-prod-name" title={r.name}>{r.name || r.msku}</div>
-            <div className="ov-prod-sub"><AsinLink asin={r.asin} /> · {r.msku} · {r.store}</div>
-          </div>
-        </div>
-      </td>
+    <tr className={r.dormant ? "inv-dim" : undefined}>
+      <td><ProductCell image={r.image} title={r.name || r.msku} asin={r.asin} sub={`${r.msku} · ${r.store}`} /></td>
       <td className="num">{fmtNum(r.fulfillable)}</td>
-      <td className="num">{r.inbound ? fmtNum(r.inbound) : <span className="ov-muted">—</span>}</td>
+      <td className="num">{r.inbound ? fmtNum(r.inbound) : <span className="muted">—</span>}</td>
       <td className="num">{fmtNum(r.daily_sales, 1)}</td>
-      <td className="num">{r.cover_days != null ? `${fmtNum(r.cover_days)} 天` : "—"}</td>
-      <td className="num">{r.restock ? <b>{fmtNum(r.restock)}</b> : r.restock === 0 ? <span className="ov-muted">够用</span> : "—"}</td>
+      <td className="inv-cover">
+        {cover != null
+          ? <Meter value={cover / Math.max(target, 1)} tone={r.status === "out" ? "bad" : r.status === "low" ? "warn" : "brand"} label={`${fmtNum(cover)} 天`} />
+          : <span className="muted">—</span>}
+      </td>
+      <td className="num">{r.restock ? <b>{fmtNum(r.restock)}</b> : r.restock === 0 ? <span className="muted">够用</span> : "—"}</td>
       <td>
-        <span className={"ov-status " + r.status}>{STATUS_ZH[r.status]}</span>
-        {r.recommended_action && <span className="ov-muted ov-action" title="亚马逊的建议">{r.recommended_action}</span>}
+        <div className="inv-status">
+          <Pill tone={STATUS_TONE[r.status]} dot>{STATUS_ZH[r.status]}</Pill>
+          {r.recommended_action && <span className="inv-action" title="亚马逊的建议">{r.recommended_action}</span>}
+        </div>
       </td>
     </tr>
   );

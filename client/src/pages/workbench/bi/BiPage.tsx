@@ -6,8 +6,12 @@ import {
 } from "../../../api/bi";
 import { errText } from "../../../lib/errText";
 import { saveUrl } from "../../../lib/saveBlob";
-import { AsinLink, Chips, fmtMoney } from "../../../components/insights/ui";
-import { BiTableView, BiTrend, KpiGrid, M, type Col, type MetricDef } from "./biShared";
+import Icon from "../../../components/Icon";
+import {
+  Button, Card, DateRangePicker, EmptyState, InfoTip, MetaItem, Meter, MultiSelect, Notice,
+  PageHeader, ProductCell, Segmented, Skeleton,
+} from "../../../components/ds";
+import { BiMetricBoard, BiTableView, M, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
 
 /**
  * 经营分析（BI）—— 生意整体怎么样、为什么这样。
@@ -52,6 +56,11 @@ function readPrefs(): { range: RangeKey; sids: number[]; compare: boolean } {
   } catch { return { range: "30", sids: [], compare: true }; }
 }
 
+const PRESETS = [
+  { key: "7", label: "近 7 天" }, { key: "30", label: "近 30 天" }, { key: "90", label: "近 90 天" },
+  { key: "thism", label: "本月" }, { key: "lastm", label: "上月" }, { key: "custom", label: "自定义" },
+];
+
 export default function BiPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = (TABS.find((t) => t.key === params.get("tab"))?.key) || "overview";
@@ -92,55 +101,48 @@ export default function BiPage() {
     wasRunning.current = !!status?.progress.running;
   }, [status?.progress.running]);
 
-  return (
-    <div className="bi-page">
-      <div className="bi-head">
-        <h1 className="ptitle bi-title">经营分析</h1>
-        {status && <SyncChip status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
-      </div>
+  const yesterday = rangeOf("7", custom).end;
+  const showControls = !!status && hasData;
 
-      <div className="bi-filters">
-        <Chips<RangeKey> value={range} onChange={setRange} options={[
-          { value: "7", label: "近 7 天" }, { value: "30", label: "近 30 天" }, { value: "90", label: "近 90 天" },
-          { value: "thism", label: "本月" }, { value: "lastm", label: "上月" }, { value: "custom", label: "自定义" },
-        ]} />
-        {range === "custom" && (
-          <span className="bi-dates">
-            <input type="date" className="inp" value={custom.start} max={custom.end}
-                   onChange={(e) => setCustom((c) => ({ ...c, start: e.target.value }))} />
-            <span>至</span>
-            <input type="date" className="inp" value={custom.end} min={custom.start}
-                   onChange={(e) => setCustom((c) => ({ ...c, end: e.target.value }))} />
+  return (
+    <div className="bi-page dsx-enter">
+      <PageHeader<Tab>
+        title="经营分析"
+        meta={status && <SyncMeta status={status} />}
+        actions={status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
+        tabs={showControls ? TABS : undefined} tab={tab} onTab={setTab}
+        toolbar={showControls && (
+          <>
+            <DateRangePicker presets={PRESETS} value={range} start={r.start} end={r.end} maxDate={yesterday}
+                             onChange={(k) => setRange(k as RangeKey)}
+                             onCustom={(start, end) => { setCustom({ start, end }); setRange("custom"); }}
+                             compare={compare} onCompare={setCompare} />
+            {storeList.length > 1 && (
+              <MultiSelect<number> icon="store" allLabel="全部店铺" unit="个店铺" value={sids} onChange={setSids}
+                                   options={storeList.map((s) => ({ value: s.sid, label: s.name }))} />
+            )}
+          </>
+        )}
+        toolbarEnd={showControls && (
+          <span className="bi-currency">
+            金额单位 {status?.currency || status?.coverage.currency || "CNY"}
+            <InfoTip>各店铺的金额由领星按它的汇率折算成同一币种后再相加。比率一律按「总和 ÷ 总和」重算，不是把每天的比率求平均。</InfoTip>
           </span>
         )}
-        <span className="ov-spacer" />
-        {storeList.length > 1 && <StorePicker stores={storeList} value={sids} onChange={setSids} />}
-        <label className="bi-compare">
-          <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
-          对比上一期
-        </label>
-      </div>
+      />
 
-      {statusErr && <div className="ov-error">{statusErr}</div>}
+      {statusErr && <Notice tone="bad">{statusErr}</Notice>}
+      {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
       {status && !hasData ? (
         <Onboarding status={status} onEnable={async () => { await biSync(true); await loadStatus(); }} />
       ) : status && (
-        <>
-          <div className="home-tabs bi-tabs">
-            {TABS.map((t) => (
-              <button key={t.key} className={"home-tab" + (tab === t.key ? " active" : "")} onClick={() => setTab(t.key)}>
-                <span className="home-tab-label">{t.label}</span>
-              </button>
-            ))}
-          </div>
-          <div className="bi-body wb-enter" key={tab}>
-            {tab === "overview" && <OverviewTab filter={filter} tick={dataTick} />}
-            {tab === "sales" && <FocusTab filter={filter} tick={dataTick} focus="sales" />}
-            {tab === "ads" && <FocusTab filter={filter} tick={dataTick} focus="ads" />}
-            {tab === "profit" && <FocusTab filter={filter} tick={dataTick} focus="profit" />}
-            {tab === "detail" && <DetailTab filter={filter} tick={dataTick} />}
-          </div>
-        </>
+        <div className="dsx-stack dsx-enter" key={tab}>
+          {tab === "overview" && <OverviewTab filter={filter} tick={dataTick} />}
+          {tab === "sales" && <FocusTab filter={filter} tick={dataTick} focus="sales" />}
+          {tab === "ads" && <FocusTab filter={filter} tick={dataTick} focus="ads" />}
+          {tab === "profit" && <FocusTab filter={filter} tick={dataTick} focus="profit" />}
+          {tab === "detail" && <DetailTab filter={filter} tick={dataTick} />}
+        </div>
       )}
     </div>
   );
@@ -148,27 +150,37 @@ export default function BiPage() {
 
 /* ── 同步状态 ─────────────────────────────────────────────────────────────── */
 
-function SyncChip({ status, onSync }: { status: BiStatus; onSync: () => Promise<void> }) {
+function SyncMeta({ status }: { status: BiStatus }) {
   const p = status.progress;
   const broken = status.connection.ok === false;
   const lasts = status.coverage.stores.map((s) => s.last).filter(Boolean).sort();
   const last = lasts[lasts.length - 1];
-  const [busy, setBusy] = useState(false);
+  if (p.running) return <MetaItem tone="warn">正在同步 {p.done}/{p.total}</MetaItem>;
+  if (broken) {
+    return (
+      <MetaItem tone="bad" title={`${status.connection.error}\n${status.connection.hint}`}>
+        领星连不上，同步已暂停 · <Link className="bi-meta-link" to="/store?panel=config">怎么修</Link>
+      </MetaItem>
+    );
+  }
+  if (!last) return <MetaItem tone="idle">还没有数据</MetaItem>;
   return (
-    <div className="bi-sync">
-      {p.running ? (
-        <span className="bi-sync-state">正在同步 {p.done}/{p.total}</span>
-      ) : broken ? (
-        <span className="bi-sync-state bad" title={`${status.connection.error}\n${status.connection.hint}`}>领星连不上，同步已暂停</span>
-      ) : last ? (
-        <span className="bi-sync-state">数据到 {last.slice(5)} · {status.coverage.stores.length} 个店{status.enabled ? "" : " · 自动同步已关"}</span>
-      ) : null}
-      {broken && <Link className="ov-link-btn" to="/store?panel=config">怎么修</Link>}
-      <button className="cp-btn" disabled={busy || p.running}
-              onClick={async () => { setBusy(true); try { await onSync(); } finally { setBusy(false); } }}>
-        {p.running ? "同步中…" : "立即同步"}
-      </button>
-    </div>
+    <>
+      <MetaItem tone={status.enabled ? "good" : "idle"}>数据到 {last.slice(5)}</MetaItem>
+      <MetaItem>{status.coverage.stores.length} 个店铺</MetaItem>
+      {!status.enabled && <MetaItem>自动同步已关</MetaItem>}
+    </>
+  );
+}
+
+function SyncButton({ status, onSync }: { status: BiStatus; onSync: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const running = status.progress.running;
+  return (
+    <Button icon="regenerate" disabled={busy || running}
+            onClick={async () => { setBusy(true); try { await onSync(); } finally { setBusy(false); } }}>
+      {running ? "同步中…" : "立即同步"}
+    </Button>
   );
 }
 
@@ -176,82 +188,45 @@ function Onboarding({ status, onEnable }: { status: BiStatus; onEnable: () => Pr
   const [busy, setBusy] = useState(false);
   const p = status.progress;
   const broken = status.connection.ok === false;
+  const minutes = Math.ceil((Math.max(status.stores.length, 1) * status.backfill_days * 1.4) / 60);
   if (!status.lingxing_configured || !status.lingxing_enabled) {
     return (
-      <div className="bi-onboard">
-        <h2>先接上领星</h2>
-        <p>经营分析的数据来自领星的「产品表现」。在「我的店铺 → 领星工具 → 配置」里填好凭证、打开数据总开关后再回来。</p>
-        <Link className="cp-btn primary" to="/store?panel=config">去配置领星</Link>
-      </div>
+      <Card>
+        <EmptyState icon="lingxing" title="先接上领星"
+          desc="经营分析的数据来自领星的「产品表现」。在「我的店铺 → 领星工具 → 配置」里填好凭证、打开数据总开关后再回来。"
+          action={<Link className="dsx-btn primary" to="/store?panel=config">去配置领星</Link>} />
+      </Card>
     );
   }
   if (p.running) {
+    const pct = p.total ? p.done / p.total : 0;
     return (
-      <div className="bi-onboard">
-        <h2>正在拉数据</h2>
-        <p>先拉最近的日子，几分钟后就能看到最近一周；{status.backfill_days} 天全部拉完大约需要 {Math.ceil((status.stores.length * status.backfill_days * 1.4) / 60)} 分钟。</p>
-        <div className="bi-progress"><i style={{ width: `${p.total ? (p.done / p.total) * 100 : 0}%` }} /></div>
-        <p className="ov-muted">{p.done} / {p.total}</p>
-      </div>
+      <Card>
+        <EmptyState icon="regenerate" title="正在拉数据"
+          desc={`先拉最近的日子，几分钟后就能看到最近一周；${status.backfill_days} 天全部拉完大约需要 ${minutes} 分钟。`}
+          action={<div className="bi-progress-wrap"><Meter value={pct} label={`${p.done} / ${p.total}`} /></div>} />
+      </Card>
     );
   }
   return (
-    <div className="bi-onboard">
-      <h2>{status.enabled ? "数据仓还是空的" : "开启经营分析"}</h2>
-      {broken ? (
-        <p>
-          领星现在连不上（{status.connection.error}）。{status.connection.hint}
-          {status.enabled ? " 修好后会自动开始拉数据。" : " 可以先开启自动同步，修好后会自动开始拉数据。"}
-        </p>
-      ) : (
-        <p>
-          把领星「产品表现」按天存到本机，之后看趋势、做对比都不再调用领星。先拉最近的日子，
-          最近 {status.backfill_days} 天约 {Math.ceil((Math.max(status.stores.length, 1) * status.backfill_days * 1.4) / 60)} 分钟拉完，之后每天自动补。
-        </p>
-      )}
-      <p className="ov-muted">这个接口的调用配额是整个领星账号所有应用共享的，同步会和你其他接领星的系统一起排队。</p>
-      <div className="bi-onboard-actions">
-        {broken && <Link className="cp-btn primary" to="/store?panel=config">怎么修</Link>}
-        {(!broken || !status.enabled) && (
-          <button className={"cp-btn" + (broken ? "" : " primary")} disabled={busy}
-                  onClick={async () => { setBusy(true); try { await onEnable(); } finally { setBusy(false); } }}>
-            {status.enabled ? "立即同步" : "开启自动同步"}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function StorePicker({ stores, value, onChange }: {
-  stores: BiStatus["stores"]; value: number[]; onChange: (v: number[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, [open]);
-  const label = value.length === 0 ? "全部店铺"
-    : value.length === 1 ? (stores.find((s) => s.sid === value[0])?.name || "1 个店铺") : `${value.length} 个店铺`;
-  const toggle = (sid: number) => onChange(value.includes(sid) ? value.filter((x) => x !== sid) : [...value, sid]);
-  return (
-    <div className="bi-stores" ref={ref}>
-      <button className="cp-btn" onClick={() => setOpen((o) => !o)}>{label}</button>
-      {open && (
-        <div className="bi-stores-menu">
-          <button className="bi-stores-all" onClick={() => onChange([])}>全部店铺</button>
-          {stores.map((s) => (
-            <label key={s.sid}>
-              <input type="checkbox" checked={value.includes(s.sid)} onChange={() => toggle(s.sid)} />
-              {s.name}
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
+    <Card>
+      <EmptyState icon="bi" title={status.enabled ? "数据仓还是空的" : "开启经营分析"}
+        desc={broken
+          ? `领星现在连不上（${status.connection.error}）。${status.connection.hint}${status.enabled ? " 修好后会自动开始拉数据。" : " 可以先开启自动同步，修好后会自动开始拉数据。"}`
+          : `把领星「产品表现」按天存到本机，之后看趋势、做对比都不再调用领星。最近 ${status.backfill_days} 天约 ${minutes} 分钟拉完，之后每天自动补。`}
+        action={
+          <>
+            {broken && <Link className="dsx-btn primary" to="/store?panel=config">怎么修</Link>}
+            {(!broken || !status.enabled) && (
+              <Button kind={broken ? "secondary" : "primary"} disabled={busy}
+                      onClick={async () => { setBusy(true); try { await onEnable(); } finally { setBusy(false); } }}>
+                {status.enabled ? "立即同步" : "开启自动同步"}
+              </Button>
+            )}
+          </>
+        } />
+      <div className="bi-onboard-foot">这个接口的调用配额是整个领星账号所有应用共享的，同步会和你其他接领星的系统一起排队。</div>
+    </Card>
   );
 }
 
@@ -276,96 +251,100 @@ function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
 
 function Incomplete({ ov }: { ov: BiOverview }) {
   const missing = ov.days - ov.complete_days;
-  if (missing <= 0) return null;
-  return <div className="ov-muted bi-note">这段时间有 {missing} 天还没同步全（{ov.complete_days}/{ov.days} 天完整），图上这些天先不画。</div>;
+  const parts: React.ReactNode[] = [];
+  if (ov.prev) parts.push(<span key="p">虚线是上一期（{ov.prev.start.slice(5)} ~ {ov.prev.end.slice(5)}），按第几天对齐</span>);
+  if (missing > 0) parts.push(<span key="m">有 {missing} 天还没同步全，这些天先不画</span>);
+  if (!parts.length) return null;
+  return <>{parts.map((x, i) => <span key={i}>{i > 0 && " · "}{x}</span>)}</>;
 }
 
 /* ── 总览 ─────────────────────────────────────────────────────────────────── */
 
-const TREND_CHOICES: MetricDef[] = [M.amount, M.order_items, M.sessions_total, M.spend, M.predict_gross_profit];
+const OVERVIEW_KPIS: MetricGroup[] = [
+  { label: "销售", defs: [M.amount, M.order_items, M.aov, M.cvr] },
+  { label: "广告与利润", defs: [M.spend, M.tacos, M.predict_gross_profit, M.margin] },
+];
 
 function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
   const { data: ov, err, loading } = useLoad(() => biOverview(filter), [filter, tick]);
-  const [trend, setTrend] = useState<string>("amount");
-  if (err) return <div className="ov-error">{err}</div>;
-  if (loading && !ov) return <Skeleton />;
+  if (err) return <Notice tone="bad">{err}</Notice>;
+  if (loading && !ov) return <LoadingBoard />;
   if (!ov) return null;
   const cur = ov.currency;
-  const metric = TREND_CHOICES.find((m) => m.key === trend) || M.amount;
   return (
-    <div className="bi-stack">
-      <KpiGrid currency={cur} cur={ov.totals} prev={ov.prev?.totals}
-               defs={[M.amount, M.order_items, M.aov, M.cvr, M.spend, M.tacos, M.predict_gross_profit, M.margin]} />
-      {ov.prev && <div className="ov-muted bi-note">对比 {ov.prev.start} 至 {ov.prev.end}。金额单位 {cur}（领星按它的汇率折算）。</div>}
-      <section className="bi-section">
-        <div className="bi-section-hd">
-          <h2>每日走势</h2>
-          <Chips value={trend} onChange={setTrend} options={TREND_CHOICES.map((m) => ({ value: m.key, label: m.label }))} />
-        </div>
-        <BiTrend series={ov.series} metrics={[metric]} currency={cur} prev={ov.prev?.series} />
-        <Incomplete ov={ov} />
-      </section>
+    <>
+      <BiMetricBoard groups={OVERVIEW_KPIS} cur={ov.totals} prev={ov.prev?.totals} series={ov.series}
+                     prevSeries={ov.prev?.series} currency={cur} footnote={<Incomplete ov={ov} />} />
       {ov.movers && (ov.movers.up.length > 0 || ov.movers.down.length > 0) && (
-        <div className="bi-grid2">
-          <Movers title="拉动最多" rows={ov.movers.up} currency={cur} />
-          <Movers title="拖累最多" rows={ov.movers.down} currency={cur} />
+        <div className="dsx-grid c2">
+          <Movers title="拉动最多" desc="销售额比上一期增加最多的商品" rows={ov.movers.up} currency={cur} />
+          <Movers title="拖累最多" desc="销售额比上一期减少最多的商品" rows={ov.movers.down} currency={cur} />
         </div>
       )}
-      <section className="bi-section">
-        <div className="bi-section-hd"><h2>按店铺</h2></div>
+      <Card title="按店铺" desc="各店本期表现，金额已折算成同一币种" flush>
         <BiTableView rows={ov.stores} dim="store" sort="amount" desc onSort={() => undefined} currency={cur}
                      compare={filter.compare}
                      cols={[M.amount, M.order_items, M.cvr, M.spend, M.tacos, M.predict_gross_profit, M.margin, M.refund_rate]
                        .map((d) => ({ key: d.key, label: d.label, def: d, sortable: false }))} />
-      </section>
-    </div>
+      </Card>
+    </>
   );
 }
 
-function Movers({ title, rows, currency }: { title: string; rows: BiRow[]; currency: string }) {
+function Movers({ title, desc, rows, currency }: { title: string; desc: string; rows: BiRow[]; currency: string }) {
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.amount_delta || 0)));
   return (
-    <section className="bi-section">
-      <div className="bi-section-hd"><h2>{title}</h2><span className="ov-muted">按销售额变化</span></div>
-      {rows.length === 0 ? <div className="ov-muted">没有。</div> : (
-        <ul className="ad-list">
-          {rows.map((r) => (
-            <li key={`${r.sid}:${r.asin}`}>
-              <span className="ad-list-when"><AsinLink asin={r.asin || ""} /></span>
-              <span className="bi-mover-name" title={r.item_name}>{r.item_name || r.store}</span>
-              <span className={"ad-list-v" + ((r.amount_delta || 0) < 0 ? " ov-neg" : "")}>
-                {(r.amount_delta || 0) > 0 ? "+" : ""}{fmtMoney(r.amount_delta ?? null, currency)}
-              </span>
-            </li>
-          ))}
+    <Card title={title} desc={desc} flush>
+      {rows.length === 0 ? <EmptyState compact icon="bi" title="没有" /> : (
+        <ul className="bi-movers">
+          {rows.map((r) => {
+            const d = r.amount_delta || 0;
+            return (
+              <li key={`${r.sid}:${r.asin}`}>
+                <ProductCell image={r.image} title={r.item_name || r.asin} asin={r.asin} sub={r.store} size={36} />
+                <div className="bi-mover-v">
+                  <span className={"dsx-num " + (d < 0 ? "neg" : "pos")}>{d > 0 ? "+" : ""}{fmtHeadline(M.amount, d, currency)}</span>
+                  <span className="bi-mover-bar"><i className={d < 0 ? "neg" : "pos"} style={{ width: `${(Math.abs(d) / max) * 100}%` }} /></span>
+                  <small className="dsx-num">{fmtHeadline(M.amount, r.amount_prev ?? null, currency)} → {fmtHeadline(M.amount, r.amount, currency)}</small>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }
 
 /* ── 销售与流量 / 广告 / 利润：同一个骨架，不同的指标 ─────────────────────── */
 
 const FOCUS: Record<"sales" | "ads" | "profit", {
-  kpis: MetricDef[]; trend: MetricDef[]; cols: MetricDef[]; sort: string; desc: boolean; note?: string;
+  kpis: MetricGroup[]; cols: MetricDef[]; sort: string; desc: boolean; table: string; tableDesc: string; note?: string;
 }> = {
   sales: {
-    kpis: [M.amount, M.order_items, M.volume, M.aov, M.sessions_total, M.page_views_total, M.cvr, M.buy_box, M.refund_rate],
-    trend: [M.sessions_total, M.cvr],
+    kpis: [
+      { label: "销售", defs: [M.amount, M.order_items, M.volume, M.aov, M.refund_rate] },
+      { label: "流量", defs: [M.sessions_total, M.page_views_total, M.cvr, M.buy_box] },
+    ],
     cols: [M.amount, M.order_items, M.sessions_total, M.cvr, M.buy_box, M.refund_rate],
-    sort: "amount", desc: true,
+    sort: "amount", desc: true, table: "商品销售与流量", tableDesc: "按销售额从高到低",
   },
   ads: {
-    kpis: [M.spend, M.ad_sales_amount, M.acos, M.tacos, M.roas, M.cpc, M.ctr, M.ad_order_share],
-    trend: [M.spend, M.tacos],
+    kpis: [
+      { label: "花费与回报", defs: [M.spend, M.ad_sales_amount, M.acos, M.tacos, M.roas] },
+      { label: "点击与依赖度", defs: [M.cpc, M.ctr, M.ad_order_share] },
+    ],
     cols: [M.spend, M.ad_sales_amount, M.acos, M.tacos, M.amount],
-    sort: "spend", desc: true,
+    sort: "spend", desc: true, table: "商品广告", tableDesc: "按广告花费从高到低",
   },
   profit: {
-    kpis: [M.predict_gross_profit, M.margin, M.gross_profit, M.settled_margin, M.amount, M.spend, M.return_count],
-    trend: [M.predict_gross_profit, M.margin],
+    kpis: [
+      { label: "毛利", defs: [M.predict_gross_profit, M.margin, M.gross_profit, M.settled_margin] },
+      { label: "影响毛利的", defs: [M.amount, M.spend, M.return_count] },
+    ],
     cols: [M.amount, M.predict_gross_profit, M.margin, M.tacos, M.refund_rate],
-    sort: "predict_gross_profit", desc: false,
-    note: "订单毛利按下单时估算，当天就有数；结算毛利要等亚马逊结算，最近一两周会偏低。表格按订单毛利从低到高排，亏钱的在最前。",
+    sort: "predict_gross_profit", desc: false, table: "商品毛利", tableDesc: "按订单毛利从低到高，亏钱的在最前",
+    note: "订单毛利按下单时估算，当天就有数；结算毛利要等亚马逊结算，最近一两周会偏低。",
   },
 };
 
@@ -376,32 +355,25 @@ function FocusTab({ filter, tick, focus }: { filter: BiFilter; tick: number; foc
   const ov = useLoad(() => biOverview(filter), [filter, tick]);
   const tb = useLoad(() => biTable(filter, { dim: "asin", sort, desc, limit: 50 }), [filter, tick, sort, desc]);
   const onSort = (k: string) => { if (k === sort) setDesc((d) => !d); else { setSort(k); setDesc(true); } };
-  if (ov.err) return <div className="ov-error">{ov.err}</div>;
-  if (ov.loading && !ov.data) return <Skeleton />;
+  if (ov.err) return <Notice tone="bad">{ov.err}</Notice>;
+  if (ov.loading && !ov.data) return <LoadingBoard />;
   if (!ov.data) return null;
   const cur = ov.data.currency;
   return (
-    <div className="bi-stack">
-      <KpiGrid currency={cur} cur={ov.data.totals} prev={ov.data.prev?.totals} defs={cfg.kpis} />
-      {cfg.note && <div className="ov-muted bi-note">{cfg.note}</div>}
-      <section className="bi-section">
-        <div className="bi-section-hd"><h2>{cfg.trend.map((m) => m.label).join(" 与 ")}</h2></div>
-        <BiTrend series={ov.data.series} metrics={cfg.trend} currency={cur} />
-        <Incomplete ov={ov.data} />
-      </section>
-      <section className="bi-section">
-        <div className="bi-section-hd">
-          <h2>ASIN</h2>
-          <Link className="ov-link-btn" to="/bi?tab=detail">看全部明细</Link>
-        </div>
-        {tb.err ? <div className="ov-error">{tb.err}</div> : tb.data && (
-          tb.data.rows.length === 0 ? <div className="ov-empty">这段时间没有数据。</div> : (
-            <BiTableView rows={tb.data.rows} dim="asin" sort={sort} desc={desc} onSort={onSort} currency={cur}
-                         compare={filter.compare} cols={cfg.cols.map((d) => ({ key: d.key, label: d.label, def: d }))} />
-          )
-        )}
-      </section>
-    </div>
+    <>
+      <BiMetricBoard groups={cfg.kpis} cur={ov.data.totals} prev={ov.data.prev?.totals} series={ov.data.series}
+                     prevSeries={ov.data.prev?.series} currency={cur}
+                     footnote={<>{cfg.note && <span>{cfg.note} </span>}<Incomplete ov={ov.data} /></>} />
+      <Card title={cfg.table} desc={cfg.tableDesc} flush
+            actions={<Link className="dsx-btn ghost sm" to="/bi?tab=detail">全部明细 →</Link>}>
+        {tb.err ? <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div>
+          : tb.loading && !tb.data ? <div className="bi-pad"><Skeleton rows={5} /></div>
+          : tb.data && (tb.data.rows.length === 0
+            ? <EmptyState compact icon="bi" title="这段时间没有数据" desc="换一个时间范围，或者确认这几天已经同步完。" />
+            : <BiTableView rows={tb.data.rows} dim="asin" sort={sort} desc={desc} onSort={onSort} currency={cur}
+                           compare={filter.compare} cols={cfg.cols.map((d) => ({ key: d.key, label: d.label, def: d }))} />)}
+      </Card>
+    </>
   );
 }
 
@@ -432,36 +404,46 @@ function DetailTab({ filter, tick }: { filter: BiFilter; tick: number }) {
     ] : []),
   ];
   return (
-    <div className="bi-stack">
-      <div className="ov-filters">
-        <Chips<BiTable["dim"]> value={dim} onChange={setDim} options={[
-          { value: "asin", label: "按 ASIN" }, { value: "parent", label: "按父 ASIN" }, { value: "store", label: "按店铺" },
-        ]} />
-        <span className="ov-spacer" />
-        {dim !== "store" && <input className="inp ov-search" placeholder="ASIN / 标题" value={q} onChange={(e) => setQ(e.target.value)} />}
-        <button className="cp-btn" disabled={exporting} onClick={async () => {
-          setExporting(true);
-          try { await saveUrl(biExportUrl(filter, dim, sort, qDeb), `经营分析-${dim}-${filter.start}_${filter.end}.csv`); }
-          finally { setExporting(false); }
-        }}>{exporting ? "导出中…" : "导出 CSV"}</button>
-      </div>
-      {tb.err && <div className="ov-error">{tb.err}</div>}
-      {tb.loading && !tb.data ? <Skeleton /> : tb.data && (
-        tb.data.rows.length === 0 ? <div className="ov-empty">这段时间没有数据。</div> : (
+    <Card flush title="明细" desc={tb.data ? `共 ${tb.data.total} 行${tb.data.total > tb.data.rows.length ? `，显示前 ${tb.data.rows.length} 行` : ""}` : undefined}
+          actions={
+            <>
+              <Segmented<BiTable["dim"]> size="sm" value={dim} onChange={setDim} options={[
+                { value: "asin", label: "按 ASIN" }, { value: "parent", label: "按父 ASIN" }, { value: "store", label: "按店铺" },
+              ]} />
+              {dim !== "store" && (
+                <span className="dsx-search">
+                  <Icon name="search" size={14} />
+                  <input className="dsx-input" placeholder="搜 ASIN / 标题" value={q} onChange={(e) => setQ(e.target.value)} />
+                </span>
+              )}
+              <Button icon="download" disabled={exporting} onClick={async () => {
+                setExporting(true);
+                try { await saveUrl(biExportUrl(filter, dim, sort, qDeb), `经营分析-${dim}-${filter.start}_${filter.end}.csv`); }
+                finally { setExporting(false); }
+              }}>{exporting ? "导出中…" : "导出 CSV"}</Button>
+            </>
+          }>
+      {tb.err && <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div>}
+      {tb.loading && !tb.data ? <div className="bi-pad"><Skeleton rows={6} /></div> : tb.data && (
+        tb.data.rows.length === 0 ? <EmptyState icon="search" title={qDeb ? `没有找到「${qDeb}」` : "这段时间没有数据"} desc={qDeb ? "试试 ASIN 的一部分，或者换个时间范围。" : "换一个时间范围，或者确认这几天已经同步完。"} /> : (
           <>
             <BiTableView rows={tb.data.rows} dim={dim} sort={sort} desc={desc} onSort={onSort}
                          currency={tb.data.currency} compare={filter.compare} cols={cols} />
-            <div className="ov-muted ov-more">
-              共 {tb.data.total} 行{tb.data.total > tb.data.rows.length ? `，显示前 ${tb.data.rows.length} 行；导出 CSV 是全部` : ""}。
-              金额单位 {tb.data.currency}。
-            </div>
+            {tb.data.total > tb.data.rows.length && (
+              <div className="dsx-table-foot"><span>只显示前 {tb.data.rows.length} 行</span><span>导出 CSV 是全部 {tb.data.total} 行</span></div>
+            )}
           </>
         )
       )}
-    </div>
+    </Card>
   );
 }
 
-function Skeleton() {
-  return <div className="ov-skel">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton line lg" />)}</div>;
+function LoadingBoard() {
+  return (
+    <section className="dsx-card dsx-mboard" aria-busy>
+      <div className="dsx-mboard-rail"><div className="bi-pad"><Skeleton rows={6} height={28} /></div></div>
+      <div className="dsx-mboard-chart"><Skeleton rows={6} height={34} /></div>
+    </section>
+  );
 }

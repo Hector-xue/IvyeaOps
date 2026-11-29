@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
-import SheetSelect from "../../components/SheetSelect";
+import { Button, Card, EmptyState, Notice, Pill, Select, Switch } from "../../components/ds";
 import { useToast } from "../../components/toast";
-import { Btn, L, fmtTs, humanErr, inputStyle } from "./lingxingUi";
+import { fmtTs, humanErr } from "./lingxingUi";
 
 const WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -97,123 +97,127 @@ export default function LingXingAutomation({ onGoTickets }: { onGoTickets?: (fir
     finally { setBusy(false); }
   }
 
+  const lastRun = runs[0];
   return (
-    <div>
-      {/* config */}
-      <div className="card" style={{ padding: 12, marginBottom: 10 }}>
-        <div style={{ fontSize: "var(--fs-11)", fontWeight: 600, marginBottom: 8 }}>定时建议（仅分析+建议，不写入领星）</div>
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <L t="启用定时">
-            <SheetSelect value={String(!!cfg.lingxing_auto_enabled)} onChange={(v) => setCfg((c) => ({ ...c, lingxing_auto_enabled: v === "true" }))} title="启用定时" style={{ ...inputStyle, width: 90 }}
-              options={[{ value: "false", label: "关" }, { value: "true", label: "开" }]} /></L>
-          <L t="星期">
-            <SheetSelect value={String(cfg.lingxing_auto_weekday ?? 0)} onChange={(v) => setCfg((c) => ({ ...c, lingxing_auto_weekday: Number(v) }))} title="星期" style={{ ...inputStyle, width: 90 }}
-              options={WEEKDAYS.map((w, i) => ({ value: String(i), label: w }))} /></L>
-          <L t="小时">
-            <input value={cfg.lingxing_auto_hour ?? 9} onChange={(e) => setCfg((c) => ({ ...c, lingxing_auto_hour: Number(e.target.value) }))} style={{ ...inputStyle, width: 70 }} /></L>
-          <L t="分析天数">
-            <input value={cfg.lingxing_auto_report_days ?? 7} onChange={(e) => setCfg((c) => ({ ...c, lingxing_auto_report_days: Number(e.target.value) }))} style={{ ...inputStyle, width: 70 }} /></L>
-          <L t="幅度上限%">
-            <input value={cfg.lingxing_max_change_pct ?? 20} onChange={(e) => setCfg((c) => ({ ...c, lingxing_max_change_pct: Number(e.target.value) }))} style={{ ...inputStyle, width: 80 }} /></L>
-          <L t="店铺SID(空=全部)">
-            <input value={cfg.lingxing_auto_stores ?? ""} onChange={(e) => setCfg((c) => ({ ...c, lingxing_auto_stores: e.target.value }))} style={{ ...inputStyle, width: 160 }} /></L>
-          <Btn onClick={saveCfg}>保存配置</Btn>
-          <Btn primary onClick={runNow} disabled={running}>{running ? "分析中…" : "立即运行一次"}</Btn>
-        </div>
-      </div>
-
-      <div className="lx-split">
-        {/* runs list */}
-        <div style={{ width: 220 }} className="card lx-side">
-          <div style={{ padding: "8px 10px", fontSize: "var(--fs-10)", color: "var(--t3)", borderBottom: "1px solid var(--b)" }}>运行记录</div>
-          {runs.length === 0 && <div style={{ padding: 16, fontSize: "var(--fs-11)", color: "var(--t3)" }}>暂无</div>}
-          {runs.map((r) => (
-            <div key={r.id} onClick={() => openRun(r.id)} style={{
-              padding: "7px 10px", cursor: "pointer", borderBottom: "1px solid var(--b)",
-              background: sel?.id === r.id ? "var(--bg2)" : "transparent",
-            }}>
-              <div style={{ fontSize: "var(--fs-11)", display: "flex", justifyContent: "space-between" }}>
-                <span>{fmtTs(r.started_at)}</span><StatusTag s={r.status} />
-              </div>
-              <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {r.trigger === "scheduled" ? "定时" : "手动"} · {r.summary || r.error || "—"}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* run detail */}
-        <div className="card lx-main">
+    <div className="lxa">
+      <Card title="AI 建议" flush
+        desc={sel ? (sel.summary || "（这次没有总结）") : "大模型读广告的聚合指标，给出活动级的预算 / 启停建议"}
+        actions={
+          <>
+            {sel && actionable.length > 0 && (
+              <>
+                <label className="lxo-check">
+                  <input type="checkbox" checked={chosen.length === actionable.length && actionable.length > 0}
+                    onChange={(e) => { const n: Record<number, boolean> = {}; if (e.target.checked) actionable.forEach((i) => { n[i] = true; }); setPicked(n); }} />
+                  全选可落地的
+                </label>
+                <Button kind="primary" size="sm" onClick={makeTickets} disabled={busy || !chosen.length}>生成所选工单（{chosen.length}）</Button>
+              </>
+            )}
+            {(runs.length > 0 || running) && (
+              <Button icon="assistant" kind={sel ? "secondary" : "primary"} onClick={runNow} disabled={running}>{running ? "分析中…" : "立即分析一次"}</Button>
+            )}
+          </>
+        }>
+        <div className="dsx-enter" key={sel?.id || "none"}>
           {!sel ? (
-            <div style={{ padding: 30, textAlign: "center", color: "var(--t3)", fontSize: "var(--fs-11)" }}>选择左侧运行记录查看建议</div>
+            runs.length === 0
+              ? <EmptyState icon="assistant" title="还没跑过 AI 分析" desc="点「立即分析一次」，或者在右边打开定时。分析只给建议，不会写入领星；要落地得先生成工单、过三重复核。"
+                  action={<Button kind="primary" onClick={runNow} disabled={running}>{running ? "分析中…" : "立即分析一次"}</Button>} />
+              : <EmptyState icon="history" title="选一条运行记录" desc={`右边有 ${runs.length} 次运行，最近一次在 ${fmtTs(lastRun?.started_at)}。`}
+                  action={lastRun && <Button onClick={() => openRun(lastRun.id)}>打开最近一次</Button>} />
           ) : (
-            <div style={{ padding: 12 }} className="wb-enter" key={sel.id}>
-              <div style={{ fontSize: "var(--fs-12)", marginBottom: 8, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <span>{sel.summary || "（无总结）"}</span>
-                {actionable.length > 0 && (
-                  <span style={{ marginLeft: "auto", display: "inline-flex", gap: 8, alignItems: "center" }}>
-                    <label style={{ display: "inline-flex", gap: 4, alignItems: "center", cursor: "pointer", fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-                      <input type="checkbox" checked={chosen.length === actionable.length && actionable.length > 0}
-                        onChange={(e) => { const n: Record<number, boolean> = {}; if (e.target.checked) actionable.forEach((i) => { n[i] = true; }); setPicked(n); }} />
-                      全选可落地建议
-                    </label>
-                    <Btn primary onClick={makeTickets} disabled={busy || !chosen.length}>生成所选工单（{chosen.length}）</Btn>
-                  </span>
-                )}
-              </div>
-              {sel.error && <div style={{ color: "var(--red)", fontSize: "var(--fs-11)", marginBottom: 8 }}>错误：{sel.error}</div>}
+            <>
+              {sel.error && <div className="bi-pad"><Notice tone="bad">分析出错：{sel.error}</Notice></div>}
               {(!proposals || proposals.length === 0) ? (
-                <div style={{ color: "var(--t3)", fontSize: "var(--fs-11)" }}>无建议（数据不足或无明显信号）。</div>
+                <EmptyState compact icon="step-ok" title="这次没有建议" desc="数据不足，或者没有明显信号。" />
               ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table className="lx-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "var(--fs-11)" }}>
-                    <thead><tr>{["", "活动", "动作", "当前", "建议", "幅度", "依据", "预期", "置信", "风险"].map((h) => (
-                      <th key={h} style={th}>{h}</th>))}</tr></thead>
+                <div className="dsx-table-wrap">
+                  <table className="dsx-table lxa-tbl">
+                    <thead><tr><th></th><th>活动</th><th>动作</th><th className="num">当前</th><th className="num">建议</th><th className="num">幅度</th><th>依据与预期</th><th className="num">置信</th><th>风险</th></tr></thead>
                     <tbody>
                       {proposals.map((p: any, i: number) => (
-                        <tr key={i} style={{ borderBottom: "1px solid var(--b)", opacity: p.action === "keep" ? 0.6 : 1 }}>
-                          <td style={td}>{proposalPayload(p) != null && (
-                            <input type="checkbox" checked={!!picked[i]} onChange={(e) => setPicked((s) => ({ ...s, [i]: e.target.checked }))} />
+                        <tr key={i} className={p.action === "keep" ? "lxa-keep" : undefined}>
+                          <td className="lxa-check">{proposalPayload(p) != null && (
+                            <input type="checkbox" checked={!!picked[i]} onChange={(e) => setPicked((x) => ({ ...x, [i]: e.target.checked }))} />
                           )}</td>
-                          <td style={td}>{p.campaign_name || p.campaign_id}</td>
-                          <td style={td}><b>{p.action}</b></td>
-                          <td style={td}>{fmtState(p.current, curOf(p.sid))}</td>
-                          <td style={td}>{fmtState(p.proposed, curOf(p.sid))}</td>
-                          <td style={td}>{p.change_pct != null ? `${p.change_pct}%` : "—"}{p.guardrail_flag && <span title={p.guardrail_flag} style={{ color: "var(--amber)" }}> ⚠</span>}</td>
-                          <td style={{ ...td, maxWidth: 240, whiteSpace: "normal" }}>{p.rationale}</td>
-                          <td style={{ ...td, maxWidth: 200, whiteSpace: "normal" }}>{p.expected_impact}</td>
-                          <td style={td}>{p.confidence != null ? Math.round(p.confidence * 100) + "%" : "—"}</td>
-                          <td style={td}><RiskTag r={p.risk} /></td>
+                          <td className="lxa-name">{p.campaign_name || p.campaign_id}</td>
+                          <td><Pill tone={ACTION[p.action]?.tone || "neutral"}>{ACTION[p.action]?.label || p.action}</Pill></td>
+                          <td className="num">{fmtState(p.current, curOf(p.sid))}</td>
+                          <td className="num"><b>{fmtState(p.proposed, curOf(p.sid))}</b></td>
+                          <td className="num">
+                            {p.change_pct != null ? `${p.change_pct > 0 ? "+" : ""}${p.change_pct}%` : "—"}
+                            {p.guardrail_flag && <span className="lxa-flag" title={p.guardrail_flag}>超护栏</span>}
+                          </td>
+                          <td className="lxa-why">
+                            <div>{p.rationale}</div>
+                            {p.expected_impact && <div className="lxa-expect">预期：{p.expected_impact}</div>}
+                          </td>
+                          <td className="num">{p.confidence != null ? Math.round(p.confidence * 100) + "%" : "—"}</td>
+                          <td><Pill tone={RISK[p.risk]?.tone || "neutral"}>{RISK[p.risk]?.label || p.risk || "—"}</Pill></td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <div style={{ marginTop: 8, fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-                    ⓘ 勾选建议 → 生成工单：进入 三重复核 + 护栏 + 人工确认，确认前不会写入领星。
-                  </div>
+                  <div className="dsx-table-foot"><span>勾选建议 → 生成工单：要过三重复核、护栏和人工确认，确认前不会写入领星。</span></div>
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
-      </div>
+      </Card>
+
+      <aside className="lxa-side">
+        <Card title="定时分析" desc="只分析和给建议，不写入领星"
+          actions={<Switch checked={!!cfg.lingxing_auto_enabled} onChange={(v) => setCfg((c) => ({ ...c, lingxing_auto_enabled: v }))} />}>
+          <div className="lxa-form">
+            <label>每周<Select<string> value={String(cfg.lingxing_auto_weekday ?? 0)} onChange={(v) => setCfg((c) => ({ ...c, lingxing_auto_weekday: Number(v) }))}
+              options={WEEKDAYS.map((w, i) => ({ value: String(i), label: w }))} /></label>
+            <label>几点<input className="dsx-input" inputMode="numeric" value={cfg.lingxing_auto_hour ?? 9} onChange={(e) => setCfg((c) => ({ ...c, lingxing_auto_hour: Number(e.target.value) }))} /></label>
+            <label>看最近几天<input className="dsx-input" inputMode="numeric" value={cfg.lingxing_auto_report_days ?? 7} onChange={(e) => setCfg((c) => ({ ...c, lingxing_auto_report_days: Number(e.target.value) }))} /></label>
+            <label>单次调整上限 %<input className="dsx-input" inputMode="numeric" value={cfg.lingxing_max_change_pct ?? 20} onChange={(e) => setCfg((c) => ({ ...c, lingxing_max_change_pct: Number(e.target.value) }))} /></label>
+            <label className="wide">只分析这些店（SID，逗号分隔，空 = 全部）<input className="dsx-input" value={cfg.lingxing_auto_stores ?? ""} onChange={(e) => setCfg((c) => ({ ...c, lingxing_auto_stores: e.target.value }))} /></label>
+          </div>
+          <div className="lxa-form-foot"><Button onClick={saveCfg}>保存设置</Button></div>
+        </Card>
+
+        <Card title="运行记录" desc={runs.length ? `最近 ${runs.length} 次` : undefined} flush>
+          {runs.length === 0 ? <EmptyState compact icon="history" title="还没有记录" /> : (
+            <ul className="lxa-runs">
+              {runs.map((r) => (
+                <li key={r.id}>
+                  <button className={sel?.id === r.id ? "on" : ""} onClick={() => openRun(r.id)}>
+                    <span className="lxa-run-top">
+                      <span className="dsx-num">{fmtTs(r.started_at)}</span>
+                      <Pill tone={STATUS[r.status]?.tone || "neutral"} dot>{STATUS[r.status]?.label || r.status}</Pill>
+                    </span>
+                    <span className="lxa-run-sub">{r.trigger === "scheduled" ? "定时" : "手动"} · {r.summary || r.error || "—"}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </aside>
     </div>
   );
 }
 
-const th: React.CSSProperties = { textAlign: "left", padding: "6px 8px", color: "var(--t3)", borderBottom: "1px solid var(--b)", whiteSpace: "nowrap" };
-const td: React.CSSProperties = { padding: "6px 8px", color: "var(--t2)", verticalAlign: "top" };
-
-function StatusTag({ s }: { s: string }) {
-  const c = s === "done" ? "var(--acc)" : s === "failed" ? "var(--red)" : "var(--amber)";
-  return <span style={{ color: c, fontSize: "var(--fs-10)" }}>{s}</span>;
-}
-function RiskTag({ r }: { r: string }) {
-  const c = r === "high" ? "var(--red)" : r === "medium" ? "var(--amber)" : "var(--acc)";
-  return <span style={{ color: c }}>{r || "—"}</span>;
-}
+type Tone = "neutral" | "good" | "warn" | "bad" | "info" | "brand";
+const ACTION: Record<string, { label: string; tone: Tone }> = {
+  increase_budget: { label: "加预算", tone: "info" }, decrease_budget: { label: "减预算", tone: "warn" },
+  pause: { label: "暂停", tone: "bad" }, enable: { label: "启用", tone: "good" }, keep: { label: "保持", tone: "neutral" },
+};
+const RISK: Record<string, { label: string; tone: Tone }> = {
+  high: { label: "高", tone: "bad" }, medium: { label: "中", tone: "warn" }, low: { label: "低", tone: "good" },
+};
+const STATUS: Record<string, { label: string; tone: Tone }> = {
+  done: { label: "完成", tone: "good" }, failed: { label: "失败", tone: "bad" },
+  collecting: { label: "取数中", tone: "warn" }, analyzing: { label: "分析中", tone: "warn" },
+};
 function fmtState(o: any, cur?: Cur) {
   if (!o || typeof o !== "object") return "—";
-  const b = o.daily_budget, s = o.state;
-  return [s, b != null ? fmtBudget(b, cur) : null].filter(Boolean).join(" / ") || "—";
+  const b = o.daily_budget, st = o.state;
+  const stTxt = st === "enabled" ? "开启" : st === "paused" ? "暂停" : st;
+  return [stTxt, b != null ? fmtBudget(b, cur) : null].filter(Boolean).join(" · ") || "—";
 }

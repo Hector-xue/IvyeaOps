@@ -1,12 +1,13 @@
-// 经营分析各标签共用的件：指标定义、KPI 卡、趋势图、可排序表格。
-import { useMemo } from "react";
+// 经营分析各标签共用的件：指标定义、指标面板、可排序表格。
+import { useMemo, useState } from "react";
 import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
-import TrendChart, { TrendPair, type TrendSeries } from "../home/TrendChart";
-import { AsinLink, fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
+import TrendChart, { prevColor, seriesColor, type TrendSeries } from "../home/TrendChart";
+import { fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
+import { Legend, MetricBoard, ProductCell, type MetricItem, type DeltaTone } from "../../../components/ds";
 
 export type MetricKey = keyof BiMetrics;
 
-/** 指标的显示方式。good = 数值变大是好事还是坏事（决定环比箭头的颜色）。 */
+/** 指标的显示方式。good = 数值变大是好事还是坏事（决定环比的颜色）。 */
 export type MetricDef = { key: MetricKey; label: string; kind: "money" | "num" | "pct"; good: "up" | "down"; hint?: string };
 
 export const M: Record<string, MetricDef> = {
@@ -37,41 +38,43 @@ export const M: Record<string, MetricDef> = {
 export function fmtMetric(def: MetricDef, v: number | null | undefined, currency: string): string {
   if (def.kind === "money") return fmtMoney(v ?? null, currency);
   if (def.kind === "pct") return fmtPct(v ?? null);
-  return fmtNum(v ?? null, def.key === "roas" ? 2 : 0);
+  if (def.key === "roas") return v == null || !Number.isFinite(v) ? "—" : v.toFixed(2);
+  return fmtNum(v ?? null, 0);
 }
 
-/** 环比：比率类给「百分点」差，其余给相对变化。 */
-function delta(def: MetricDef, cur: number | null | undefined, prev: number | null | undefined) {
+/** 环比：比率类给「百分点」差，其余给相对变化。变化小到可以忽略的算持平。 */
+export function deltaOf(def: MetricDef, cur: number | null | undefined, prev: number | null | undefined):
+  { text: string; up: boolean; tone: DeltaTone } | null {
   if (cur == null || prev == null) return null;
+  let text: string, up: boolean, zero: boolean;
   if (def.kind === "pct") {
     const d = (cur - prev) * 100;
-    return { text: `${d >= 0 ? "+" : ""}${d.toFixed(1)} 个点`, up: d > 0, zero: Math.abs(d) < 0.05 };
+    up = d > 0; zero = Math.abs(d) < 0.05;
+    text = `${Math.abs(d).toFixed(1)} 个点`;
+  } else {
+    if (!prev) return null;
+    const d = (cur - prev) / Math.abs(prev);
+    up = d > 0; zero = Math.abs(d) < 0.0005;
+    text = `${Math.abs(d * 100).toFixed(1)}%`;
   }
-  if (!prev) return null;
-  const d = (cur - prev) / Math.abs(prev);
-  return { text: `${d >= 0 ? "+" : ""}${(d * 100).toFixed(1)}%`, up: d > 0, zero: Math.abs(d) < 0.0005 };
+  const tone: DeltaTone = zero ? "flat" : (up === (def.good === "up") ? "good" : "bad");
+  return { text: zero ? "持平" : text, up, tone };
 }
 
-export function KpiGrid({ defs, cur, prev, currency }: {
-  defs: MetricDef[]; cur: BiMetrics; prev?: BiMetrics; currency: string;
-}) {
-  return (
-    // 列数按个数定：8 个排 4×2、9 个排 5+4、7 个排 4+3，避免孤零零剩一个在第二行
-    <div className="bi-kpis" style={{ ["--bi-cols" as string]: String(defs.length <= 5 ? defs.length : Math.ceil(defs.length / 2)) }}>
-      {defs.map((d) => {
-        const v = cur[d.key] as number | null;
-        const dl = prev ? delta(d, v, prev[d.key] as number | null) : null;
-        const good = dl && !dl.zero ? (dl.up === (d.good === "up")) : null;
-        return (
-          <div className="bi-kpi" key={d.key} title={d.hint}>
-            <div className="bi-kpi-l">{d.label}</div>
-            <div className="bi-kpi-v">{fmtMetric(d, v, currency)}</div>
-            {dl && <div className={"bi-kpi-d" + (good == null ? "" : good ? " good" : " bad")}>{dl.text}</div>}
-          </div>
-        );
-      })}
-    </div>
-  );
+/** KPI 大数字：千以上的金额不带分（¥299,083 而不是 ¥299,083.17），表格里仍保留精度。 */
+export function fmtHeadline(def: MetricDef, v: number | null | undefined, currency: string): string {
+  if (def.kind === "money" && v != null && Math.abs(v) >= 1000) return fmtMoney(Math.round(v), currency).replace(/\.00$/, "");
+  return fmtMetric(def, v, currency);
+}
+
+export type MetricGroup = { label?: string; defs: MetricDef[] };
+
+export function metricItems(groups: MetricGroup[], cur: BiMetrics, prev: BiMetrics | undefined, currency: string): MetricItem[] {
+  return groups.flatMap((g) => g.defs.map((d) => ({ d, group: g.label }))).map(({ d, group }) => ({
+    key: d.key, label: d.label, hint: d.hint, group,
+    value: fmtHeadline(d, cur[d.key] as number | null, currency),
+    delta: prev ? deltaOf(d, cur[d.key] as number | null, prev[d.key] as number | null) : null,
+  }));
 }
 
 /** 某个指标的按天点。没同步完的天不画 —— 画成 0 会让人以为那天没卖。 */
@@ -81,46 +84,62 @@ function pointsOf(series: BiDay[], key: MetricKey) {
 }
 
 /**
- * 按天趋势。一个指标 → 一张图（可叠上一期灰色虚线）；两个指标 → 并排两张小图，
- * 各自一条 Y 轴（规范：不用双轴）。
+ * 指标面板 + 按天走势：左列指标，选中哪个右边画哪个，叠上期灰色虚线。
+ * 这是经营分析每个标签的「首屏」—— KPI 和图表是同一件东西。
  */
-export function BiTrend({ series, metrics, currency, prev }: {
-  series: BiDay[]; metrics: MetricDef[]; currency: string; prev?: BiDay[];
+export function BiMetricBoard({ groups, cur, prev, series, prevSeries, currency, footnote }: {
+  /** 指标按组排：每组一个小标题（只有一组时不写标题）。分组按这一页的阅读顺序人工编排。 */
+  groups: MetricGroup[]; cur: BiMetrics; prev?: BiMetrics; series: BiDay[]; prevSeries?: BiDay[];
+  currency: string; footnote?: React.ReactNode;
 }) {
-  const one = (m: MetricDef, withPrev: boolean): TrendSeries[] => {
-    const out: TrendSeries[] = [{ name: m.label, fmt: (n: number) => fmtMetric(m, n, currency), points: pointsOf(series, m.key) }];
+  const defs = useMemo(() => groups.flatMap((g) => g.defs), [groups]);
+  const [sel, setSel] = useState<string>(defs[0].key);
+  const def = defs.find((d) => d.key === sel) || defs[0];
+  const items = useMemo(() => metricItems(groups.length > 1 ? groups : groups.map((g) => ({ defs: g.defs })), cur, prev, currency),
+    [groups, cur, prev, currency]);
+  const chart: TrendSeries[] = useMemo(() => {
+    const fmt = (n: number) => fmtMetric(def, n, currency);
+    const out: TrendSeries[] = [{ name: def.label, fmt, points: pointsOf(series, def.key), color: seriesColor(0) }];
     // 上一期按「第几天」对齐到本期的日期上
-    if (withPrev && prev && prev.length === series.length) {
+    if (prevSeries && prevSeries.length === series.length) {
       out.push({
-        name: `上期${m.label}`, dashed: true, fmt: (n: number) => fmtMetric(m, n, currency),
-        points: series.map((d, i) => ({ day: d.day, value: Number(prev[i]?.[m.key] ?? 0) })),
+        name: `上期`, dashed: true, fmt, color: prevColor(),
+        points: series.map((d, i) => ({ day: d.day, value: Number(prevSeries[i]?.[def.key] ?? 0) })),
       });
     }
     return out;
-  };
-  const charts = useMemo(() => metrics.map((m) => one(m, metrics.length === 1)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [series, metrics, currency, prev]);
-  if (!series.length) return null;
-  if (metrics.length >= 2) {
-    return <TrendPair left={{ title: metrics[0].label, series: charts[0] }} right={{ title: metrics[1].label, series: charts[1] }} />;
-  }
-  return <TrendChart series={charts[0]} height={240} />;
+  }, [def, series, prevSeries, currency]);
+  const hasPrev = chart.length > 1;
+  return (
+    <MetricBoard
+      items={items} selected={def.key} onSelect={setSel}
+      chartTitle={<>{def.label}<small>每日</small></>}
+      chartAside={<Legend items={[
+        { label: "本期", color: seriesColor(0) },
+        ...(hasPrev ? [{ label: "上一期", color: prevColor(), dashed: true }] : []),
+      ]} />}
+      footnote={footnote}
+    >
+      {series.length ? <TrendChart series={chart} height={260} legend={false} fill /> : null}
+    </MetricBoard>
+  );
 }
 
 export type Col = { key: string; label: string; def?: MetricDef; render?: (r: BiRow) => React.ReactNode; sortable?: boolean };
 
 export function rowLabel(r: BiRow, dim: "asin" | "parent" | "store") {
-  if (dim === "store") return <span>{r.store}</span>;
+  if (dim === "store") {
+    return (
+      <div className="bi-store-cell">
+        <span className="bi-store-mark">{(r.country || r.store || "?").slice(0, 2).toUpperCase()}</span>
+        <span className="bi-store-name">{r.store}</span>
+      </div>
+    );
+  }
   const code = dim === "parent" ? r.parent_asin || "" : r.asin || "";
   return (
-    <div className="ov-prod">
-      {r.image && <img src={r.image} alt="" loading="lazy" />}
-      <div>
-        <div className="ov-prod-name" title={r.item_name}>{r.item_name || code}</div>
-        <div className="ov-prod-sub">{dim === "asin" ? <AsinLink asin={code} /> : code} · {r.store}</div>
-      </div>
-    </div>
+    <ProductCell image={r.image} title={r.item_name || code} asin={code} sub={r.store}
+                 to={dim === "asin" && code ? `/asin/${encodeURIComponent(code)}` : null} />
   );
 }
 
@@ -128,37 +147,39 @@ export function BiTableView({ rows, cols, dim, sort, desc, onSort, currency, com
   rows: BiRow[]; cols: Col[]; dim: "asin" | "parent" | "store"; sort: string; desc: boolean;
   onSort: (key: string) => void; currency: string; compare: boolean;
 }) {
+  const head = (key: string, label: string, hint?: string, can = true) => (
+    <th key={key} className={"num" + (can ? " sortable" : "") + (sort === key ? " on" : "")}
+        title={hint} onClick={() => can && onSort(key)} aria-sort={sort === key ? (desc ? "descending" : "ascending") : undefined}>
+      {label}{sort === key && <span className="dsx-sort">{desc ? "↓" : "↑"}</span>}
+    </th>
+  );
   return (
-    <div className="ov-table-wrap">
-      <table className="ov-table bi-table">
+    <div className="dsx-table-wrap">
+      <table className="dsx-table bi-tbl">
         <thead>
           <tr>
             <th>{dim === "store" ? "店铺" : dim === "parent" ? "父 ASIN" : "商品"}</th>
-            {cols.map((c) => {
-              const can = c.sortable !== false;
-              return (
-                <th key={c.key} className={"num" + (can ? " bi-sortable" : "") + (sort === c.key ? " on" : "")}
-                    title={c.def?.hint} onClick={() => can && onSort(c.key)}>
-                  {c.label}{sort === c.key ? (desc ? " ↓" : " ↑") : ""}
-                </th>
-              );
-            })}
-            {compare && <th className={"num bi-sortable" + (sort === "amount_delta" ? " on" : "")}
-                            onClick={() => onSort("amount_delta")}>销售额环比{sort === "amount_delta" ? (desc ? " ↓" : " ↑") : ""}</th>}
+            {cols.map((c) => head(c.key, c.label, c.def?.hint, c.sortable !== false))}
+            {compare && head("amount_delta", "销售额环比", "本期销售额对比上一期", true)}
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={`${r.sid}:${r.asin || r.parent_asin || i}`}>
-              <td>{rowLabel(r, dim)}</td>
-              {cols.map((c) => (
-                <td key={c.key} className={"num" + ((c.key === "predict_gross_profit" || c.key === "margin") && (Number((r as any)[c.key]) < 0) ? " ov-neg" : "")}>
-                  {c.render ? c.render(r) : c.def ? fmtMetric(c.def, (r as any)[c.key], currency) : String((r as any)[c.key] ?? "—")}
-                </td>
-              ))}
+              <td className="bi-first">{rowLabel(r, dim)}</td>
+              {cols.map((c) => {
+                const v = Number((r as any)[c.key]);
+                const neg = (c.key === "predict_gross_profit" || c.key === "margin" || c.key === "gross_profit") && v < 0;
+                return (
+                  <td key={c.key} className={"num" + (neg ? " neg" : "")}>
+                    {c.render ? c.render(r) : c.def ? fmtMetric(c.def, (r as any)[c.key], currency) : String((r as any)[c.key] ?? "—")}
+                  </td>
+                );
+              })}
               {compare && (
-                <td className={"num" + ((r.amount_delta || 0) < 0 ? " ov-neg" : "")}>
-                  {r.amount_change == null ? (r.amount_prev ? "—" : "新") : fmtPct(r.amount_change)}
+                <td className={"num" + ((r.amount_delta || 0) < 0 ? " neg" : (r.amount_delta || 0) > 0 ? " pos" : "")}>
+                  {r.amount_change == null ? (r.amount_prev ? "—" : <span className="dsx-pill brand">新</span>)
+                    : `${r.amount_change > 0 ? "+" : ""}${fmtPct(r.amount_change)}`}
                 </td>
               )}
             </tr>

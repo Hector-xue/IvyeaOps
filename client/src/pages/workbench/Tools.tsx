@@ -1,3 +1,5 @@
+import Icon from "../../components/Icon";
+import { Button, MetaItem, Notice, PageHeader } from "../../components/ds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
 import SheetSelect from "../../components/SheetSelect";
@@ -36,8 +38,8 @@ type PollState =
 export default function Tools() {
   const confirm = useConfirm();
   return (
-    <div>
-      <div className="ptitle">分析工具</div>
+    <div className="tlx dsx-enter">
+      <PageHeader title="分析工具" meta={<MetaItem>长任务在后台跑，可以切走，跑完的报告留在历史里</MetaItem>} />
 
       {/* Primary tool: full-width ASIN audit */}
       <AsinAuditPanel />
@@ -46,9 +48,7 @@ export default function Tools() {
       <AdAuditPanel />
 
       {/* Deep Analysis Tools */}
-      <div style={{ marginTop: 18 }}>
-        <DeepAnalysis />
-      </div>
+      <DeepAnalysis />
     </div>
   );
 }
@@ -169,48 +169,42 @@ function AsinAuditPanel() {
   const currentData = state.kind !== "idle" && state.kind !== "starting" ? state.data : null;
 
   return (
-    <div className="card" style={{ padding: "14px 16px" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-        <span className="tag tg">主力工具</span>
-        <span style={{ fontSize: "var(--fs-13)", color: "var(--t)" }}>ASIN 深度审计</span>
-        <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-          · 多维度分析 + 广告方案
-        </span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-          <button
-            className="tbtn"
-            onClick={() => {
-              setHistoryOpen((v) => !v);
-              if (!historyOpen) loadHistory();
-            }}
-          >
-            📜 历史 ({history.length})
-          </button>
+    <section className="dsx-card tlx-card">
+      <div className="tlx-hd">
+        <span className="tlx-ic"><Icon name="report" size={18} /></span>
+        <div className="tlx-titles">
+          <h2>ASIN 深度审计 <span className="dsx-pill brand">主力工具</span></h2>
+          <p>11 个板块的多维度体检 + 广告方案和改写稿 · 预计 5–15 分钟</p>
         </div>
+        <Button kind="ghost" icon="history" onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }}>
+          历史 {history.length > 0 && <span className="dsx-num">{history.length}</span>}
+        </Button>
       </div>
 
       {/* Input row */}
-      <div data-tour="tools-asin" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <div data-tour="tools-asin" className="tlx-form">
+        <label className="tlx-f"><span>ASIN</span>
         <input
-          className="inp"
+          className="dsx-input tlx-asin"
           placeholder="B0XXXXXXXX"
           value={asin}
           maxLength={10}
-          style={{ width: 140, fontFamily: "monospace", letterSpacing: "0.05em" }}
           onChange={(e) => setAsin(e.target.value.toUpperCase())}
           onKeyDown={(e) => e.key === "Enter" && !isRunning && onStart()}
           disabled={isRunning}
-        />
+        /></label>
+        <label className="tlx-f"><span>站点</span>
         <SheetSelect
           className="inp"
           value={marketplace}
           onChange={setMarketplace}
           disabled={isRunning}
-          style={{ width: 92 }}
+          style={{ width: 100 }}
           flags
           title="选择站点"
           options={marketplaceOptions(MARKETPLACES)}
-        />
+        /></label>
+        <label className="tlx-f"><span>深度</span>
         <SheetSelect
           className="inp"
           value={mode}
@@ -222,7 +216,8 @@ function AsinAuditPanel() {
             { value: "full", label: "完整 11 板块" },
             { value: "rewrite_only", label: "精简 + 改写稿" },
           ]}
-        />
+        /></label>
+        <label className="tlx-f"><span>交给谁跑</span>
         <SheetSelect
           className="inp"
           value={runner}
@@ -239,35 +234,22 @@ function AsinAuditPanel() {
                   disabled: !r.available,
                 }))
           }
-        />
+        /></label>
         {(() => {
           const r = runners.find((x) => x.name === runner);
           if (r && r.available && r.data_source_ready === false && r.data_source_hint) {
-            return <span style={{ fontSize: "var(--fs-10)", color: "var(--amber)", maxWidth: 260, lineHeight: 1.4 }}>⚠ {r.data_source_hint}</span>;
+            return <span className="tlx-warn">{r.data_source_hint}</span>;
           }
           return null;
         })()}
-        <button className="tbtn" onClick={onStart} disabled={isRunning}>
-          {isRunning ? (
-            <><span className="spin" /> 分析中…</>
-          ) : (
-            "🚀 启动审计"
-          )}
-        </button>
-        <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>预计 5–15 分钟</span>
+        <Button kind="primary" icon="send" onClick={onStart} disabled={isRunning}>
+          {isRunning ? "分析中…" : "启动审计"}
+        </Button>
       </div>
 
       {/* History dropdown */}
       {historyOpen && (
-        <div
-          style={{
-            marginTop: 10,
-            border: "1px solid var(--b)",
-            borderRadius: "var(--r)",
-            maxHeight: 240,
-            overflowY: "auto",
-          }}
-        >
+        <div className="tlx-history">
           {history.length === 0 ? (
             <div style={{ padding: 12, fontSize: "var(--fs-10)", color: "var(--t3)" }}>暂无历史任务</div>
           ) : (
@@ -302,10 +284,10 @@ function AsinAuditPanel() {
                   }
                 }}
               >
-                🗑 清空失败
+                清空失败
               </button>
             </div>
-            <table className="tbl">
+            <table className="dsx-table">
               <thead>
                 <tr>
                   <th>ASIN</th>
@@ -318,11 +300,11 @@ function AsinAuditPanel() {
               <tbody>
                 {history.map((h) => (
                   <tr key={h.job_id}>
-                    <td style={{ fontFamily: "monospace" }}>{h.asin}</td>
+                    <td className="dsx-num">{h.asin}</td>
                     <td>{h.marketplace}</td>
                     <td><StatusTag status={h.status} /></td>
-                    <td style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-                      {new Date(h.created_at).toLocaleString("zh-CN")}
+                    <td className="muted dsx-num">
+                      {new Date(h.created_at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
                     </td>
                     <td>
                       <button className="tbtn" onClick={() => openHistoryItem(h.job_id)}>
@@ -331,7 +313,7 @@ function AsinAuditPanel() {
                       <button className="tbtn" style={{ marginLeft: 4, color: "var(--red)" }} onClick={async () => {
                         if (!await confirm({ title: "删除记录", message: `删除 ${h.asin} 的审计记录？`, confirmText: "删除", danger: true })) return;
                         try { await auditDelete(h.job_id); loadHistory(); } catch { alert("删除失败"); }
-                      }}>✕</button>
+                      }}>删除</button>
                     </td>
                   </tr>
                 ))}
@@ -344,43 +326,17 @@ function AsinAuditPanel() {
 
       {/* Status / progress */}
       {isRunning && (
-        <div
-          style={{
-            marginTop: 12,
-            padding: 10,
-            background: "var(--bg3)",
-            border: "1px solid var(--b)",
-            borderRadius: "var(--r)",
-          }}
-        >
-          <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", marginBottom: 4 }}>
-            <span className="spin" style={{ marginRight: 6 }} />
-            {state.kind === "starting" ? "正在启动…" : state.data?.progress || "分析中…"}
-          </div>
-          <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-            {state.kind === "polling" && state.data?.started_at && (
-              <>启动时间：{new Date(state.data.started_at).toLocaleTimeString("zh-CN")}</>
-            )}
-          </div>
-        </div>
+        <Notice tone="neutral" icon="schedule">
+          <span className="lx-spin-dot" />
+          {state.kind === "starting" ? "正在启动…" : state.data?.progress || "分析中…"}
+          {state.kind === "polling" && state.data?.started_at && (
+            <span className="tlx-dim">　{new Date(state.data.started_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 开始，可以先切走</span>
+          )}
+        </Notice>
       )}
 
       {/* Failure */}
-      {state.kind === "failed" && (
-        <div
-          style={{
-            marginTop: 12,
-            padding: 10,
-            background: "rgba(248,113,113,.08)",
-            border: "1px solid rgba(248,113,113,.25)",
-            borderRadius: "var(--r)",
-            color: "var(--red)",
-            fontSize: "var(--fs-11)",
-          }}
-        >
-          ✗ {state.error}
-        </div>
-      )}
+      {state.kind === "failed" && <Notice tone="bad">{state.error}</Notice>}
 
       {/* Result panel */}
       {currentData && state.kind === "done" && (
@@ -406,7 +362,7 @@ function AsinAuditPanel() {
           >{currentData.raw_md.slice(-3000)}</pre>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 

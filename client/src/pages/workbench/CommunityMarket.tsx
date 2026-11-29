@@ -18,6 +18,8 @@
  * * **下载量摆在卡片上。** 在一个陌生目录里，"多少人装过"是普通用户唯一能用的
  *   信号。
  */
+import Icon from "../../components/Icon";
+import { Notice } from "../../components/ds";
 import { useCallback, useEffect, useState } from "react";
 import {
   marketBrowse, marketDetail, marketDownloadUrl, marketInstall, marketPreview,
@@ -113,17 +115,18 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
             <a href={MENDAO_URL} target="_blank" rel="noreferrer"> · 去门道社区看看</a>
           </p>
         </div>
-        <input className="mk-search" placeholder="搜索技能…" value={q}
-               onChange={(e) => setQ(e.target.value)}
-               onKeyDown={(e) => { if (e.key === "Enter") void load(q); }} />
+        <span className="dsx-search">
+          <Icon name="search" size={14} />
+          <input className="dsx-input" placeholder="搜索技能，回车" value={q}
+                 onChange={(e) => setQ(e.target.value)}
+                 onKeyDown={(e) => { if (e.key === "Enter") void load(q); }} />
+        </span>
       </div>
 
       {/* 免责声明。**社区内容没有经过官方审计**，这件事必须写在用户看得见的地方，
           而不是埋在某个协议页里 —— 静态检查挡得住直接调用，挡不住足够绕的写法。
           说清楚边界，比让人以为「上架 = 已审核」安全得多。 */}
-      <div className="mk-disclaimer">
-        社区技能<b>未经官方审计</b>。安装前会列出它要的权限，请自行判断。
-      </div>
+      <Notice tone="warn">社区技能<b>未经官方审计</b>。安装前会列出它要的权限，请自行判断。</Notice>
 
       {err && <div className="mk-err">{err}</div>}
       {busy && items.length === 0 && <div className="mk-empty">加载中…</div>}
@@ -135,6 +138,7 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
           return (
             <div className={"mk-card" + (isB ? " mk-card-b" : "")} key={s.slug}>
               <div className="mk-card-top">
+                <i className="capx-ic"><Icon name="skill" size={15} /></i>
                 <b>{s.title || s.slug}</b>
                 {s.origin === "shared" && <Badge>社区分享</Badge>}
                 {isB && <Badge tone="warn">含可执行代码</Badge>}
@@ -144,7 +148,7 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
               <div className="mk-card-desc">{s.summary_zh || s.summary || s.slug}</div>
               <div className="mk-card-meta">
                 <span title="有多少人装过 —— 在一个陌生目录里，这是普通用户唯一能用的信号">
-                  ↓ {s.install_count ?? 0}
+                  <Icon name="download" size={12} /> {s.install_count ?? 0}
                 </span>
                 {s.category && <span>{s.category}</span>}
                 {s.original_author && <span title="原作者">{s.original_author.slice(0, 26)}</span>}

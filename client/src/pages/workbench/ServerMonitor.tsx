@@ -1,3 +1,4 @@
+import { MetaItem, PageHeader } from "../../components/ds";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
 import {
@@ -211,17 +212,8 @@ export default function ServerMonitor() {
   const netOutStr = fmtBytes(snap.network.bytes_sent_rate) + "/s";
 
   return (
-    <div>
-      <div
-        className="ptitle"
-        style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-      >
-        <span>服务器监控</span>
-        <span style={{ fontSize: "var(--fs-12)", fontWeight: 400, color: "var(--t3)", display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <i style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--acc)", display: "inline-block" }} />
-          实时 · 每 3 秒刷新
-        </span>
-      </div>
+    <div className="smx dsx-enter">
+      <PageHeader title="服务器监控" meta={<MetaItem tone="good">实时 · 每 3 秒刷新</MetaItem>} />
 
       <div className="g4 mb14">
         <MetC label="CPU" value={`${cpu.toFixed(1)}%`} sub={`${snap.cpu.count}核 · load ${snap.cpu.load_1m.toFixed(2)}`} c={cpuC} />
@@ -362,8 +354,8 @@ export default function ServerMonitor() {
       </div>
 
       {/* ─── 进程管理面板 ─── */}
-      <div className="sl" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <span>进程管理（{filteredProcs.length} / {processes.length}）</span>
+      <div className="sl smx-sl">
+        <span><b>进程管理</b><span className="smx-n dsx-num">{filteredProcs.length} / {processes.length}</span></span>
         <input
           type="text"
           placeholder="搜索进程名或说明..."
@@ -482,7 +474,7 @@ export default function ServerMonitor() {
 
       {/* 访问日志放在 Token 统计**之后**：它是最少看的一块，却横在页面中间，
           用户每次找 Token 统计都要先滚过它。 */}
-      <div className="sl" style={{ marginTop: 14 }}>nginx 访问日志（最近 {logs.length} 行）</div>
+      <div className="sl smx-sl"><span><b>nginx 访问日志</b><span className="smx-n">最近 {logs.length} 行</span></span></div>
       {/* 这里**故意不给内层滚动条**。之前是 maxHeight:220 + overflowY:auto，15 行日志
           刚好比 220px 高一点点——够触发浏览器的滚动锁定（scroll latching）：滚轮一旦
           落在这个框上，整个手势就被它吃掉，滚到底也不会传给页面，必须松手重新滚。
@@ -801,7 +793,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
 
   return (
     <>
-      <div className="ptitle" style={{ marginTop: 28, fontSize: 15 }}>Token 使用量统计</div>
+      <div className="smx-section-hd"><h2>Token 使用量</h2><p>所有智能体的累计用量和参考花费，含缓存读写</p></div>
 
       {/* Grand totals — cumulative across all sources & full history */}
       {totals && (

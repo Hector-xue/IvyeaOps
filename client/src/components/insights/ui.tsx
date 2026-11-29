@@ -1,5 +1,6 @@
 // 利润 / 库存 / ASIN 详情 / 收件箱共用的小件。样式在 styles/overhaul.css 的「ov-」段。
 import { Link } from "react-router-dom";
+import { Notice } from "../ds";
 
 /** 金额按店铺自己的币种显示 —— 不同币种永远不在同一个数里相加。 */
 export function fmtMoney(v: number | null | undefined, currency = ""): string {
@@ -43,12 +44,10 @@ export function fmtWhen(v: string | number | null | undefined): string {
 export function StaleBanner({ reason, syncedAt, fixLink }: { reason: string; syncedAt?: string; fixLink?: string }) {
   if (!reason) return null;
   return (
-    <div className="ov-stale" role="status">
-      <b>领星暂时连不上</b>
-      <span>{syncedAt ? `下面是 ${fmtWhen(syncedAt)} 的数据。` : "下面是最近一次拉到的数据。"}</span>
-      <span className="ov-stale-why" title={reason}>{reason}</span>
-      {fixLink && <Link to={fixLink} className="ov-stale-fix">怎么修</Link>}
-    </div>
+    <Notice tone="warn" action={fixLink && <Link to={fixLink} className="dsx-btn sm">怎么修</Link>}>
+      <b>领星暂时连不上</b>，{syncedAt ? `下面是 ${fmtWhen(syncedAt)} 的数据。` : "下面是最近一次拉到的数据。"}
+      <span className="ov-stale-why" title={reason}> {reason}</span>
+    </Notice>
   );
 }
 
@@ -93,10 +92,10 @@ export function FailedStores({ stores }: { stores: { store: string; error?: stri
   const byErr = new Map<string, string[]>();
   for (const x of failed) byErr.set(x.error || "", [...(byErr.get(x.error || "") || []), x.store]);
   return (
-    <div className="ov-muted ov-more">
+    <Notice tone="neutral">
       {[...byErr.entries()].map(([e, names]) => (
         <div key={e}>{names.length > 3 ? `${names.slice(0, 3).join("、")} 等 ${names.length} 个店铺` : names.join("、")}没有可用数据：{e}</div>
       ))}
-    </div>
+    </Notice>
   );
 }
