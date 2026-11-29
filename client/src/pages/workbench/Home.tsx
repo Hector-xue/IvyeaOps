@@ -112,10 +112,16 @@ function OpsContextBar({ tab, onOpenConfig }: { tab: HomeTab; onOpenConfig: () =
   const configured = !!status?.openapi_configured;
   const enabled = !!status?.master_enabled;
   const writable = !!status?.operate_active;
-  const state = !status ? "" : !configured ? "未配置凭证" : !enabled ? "数据未启用" : writable ? "可写" : "只读";
-  const tone = !status ? "" : !configured || !enabled ? "warn" : writable ? "hot" : "ok";
+  // 凭证填了、开关开了，不等于连得上。领星后台把 AppSecret 一重置，这里以前照样亮
+  // 绿点，底下每个面板却都在报 2001013。连接结果以后端最近一次真实换令牌为准。
+  const conn = status?.connection;
+  const broken = configured && enabled && conn?.ok === false;
+  const state = !status ? "" : !configured ? "未配置凭证" : !enabled ? "数据未启用"
+    : broken ? "连接失败" : writable ? "可写" : "只读";
+  const tone = !status ? "" : broken ? "bad" : !configured || !enabled ? "warn" : writable ? "hot" : "ok";
   const detail = status
-    ? `OpenAPI：${configured ? "已配置" : "未配置"}\n数据总开关：${enabled ? "开" : "关"}\n操作开关：${writable ? "开（可写）" : "关（只读）"}`
+    ? (broken ? `${conn?.error || "连接失败"}\n\n${conn?.hint || ""}\n\n` : "")
+      + `OpenAPI：${configured ? "已配置" : "未配置"}\n数据总开关：${enabled ? "开" : "关"}\n操作开关：${writable ? "开（可写）" : "关（只读）"}`
     : "";
   const perStore = tab === "suggest" || tab === "tickets";
   return (
@@ -124,6 +130,9 @@ function OpsContextBar({ tab, onOpenConfig }: { tab: HomeTab; onOpenConfig: () =
         <span className={"home-ops-state " + tone} title={detail}>
           <i className="home-ops-dot" />领星<span className="home-ops-sep">·</span>{state}
         </span>
+      )}
+      {broken && (
+        <button className="cp-btn" onClick={onOpenConfig} title={conn?.hint || ""}>怎么修</button>
       )}
       {status && !enabled && configured && (
         <button className="cp-btn primary" onClick={() => { void enableMaster(); }}>启用数据（只读）</button>

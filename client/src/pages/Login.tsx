@@ -1,6 +1,6 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { login, register } from "../api/client";
+import { login, me, register } from "../api/client";
 import { errText } from "../lib/errText";
 
 type Mode = "login" | "register";
@@ -13,6 +13,14 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const navigate = useNavigate();
+
+  // 已经登录的人（书签、浏览器回退、别处的登出链接）打开 /login 时直接送回工作台，
+  // 而不是再摆一个登录框让人以为自己被登出了。只认 me() 成功；失败一律留在这页。
+  useEffect(() => {
+    let cancelled = false;
+    me().then(() => { if (!cancelled) navigate("/", { replace: true }); }).catch(() => { /* 没登录，正常显示登录框 */ });
+    return () => { cancelled = true; };
+  }, [navigate]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();

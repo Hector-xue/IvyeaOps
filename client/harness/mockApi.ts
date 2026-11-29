@@ -391,10 +391,15 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   // 领星配置页。**必须给 openapi_configured / master_enabled 都填 true** ——
   // 两者任一为假，LingXing 会直接落到"未启用"的空态，④ 驾驶舱预热那张卡就渲染不到。
-  ["/lingxing/status", {
+  // ?lx=bad：模拟领星后台把 AppSecret 重置之后的样子（凭证填着、开关开着、但换不到令牌）。
+  ["/lingxing/status", () => ({
     master_enabled: true, operate_active: false, openapi_configured: true,
     ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },
-  }],
+    connection: new URLSearchParams(location.search).get("lx") === "bad"
+      ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
+          hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
+      : { ok: true, error: "", checked_at: now / 1000, hint: "" },
+  })],
   ["/lingxing/read/sellers", { rows: [
     { sid: 101, name: "Ivyea-US", marketplace: "US", currency: "USD", has_ads_setting: 1 },
     { sid: 102, name: "Ivyea-UK", marketplace: "UK", currency: "GBP", has_ads_setting: 1 },

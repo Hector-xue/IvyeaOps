@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { TerminalSession, terminalWebSocketUrl } from "../api/terminalLive";
-import "xterm/css/xterm.css";
+import "@xterm/xterm/css/xterm.css";
 import XtermActionToolbar from "./XtermActionToolbar";
 import { onThemeChange, xtermTheme } from "../lib/termTheme";
 import {
@@ -218,8 +218,8 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
     let unsubTheme: (() => void) | null = null;
 
     (async () => {
-      const xterm = await import("xterm");
-      const fitAddon = await import("xterm-addon-fit");
+      const xterm = await import("@xterm/xterm");
+      const fitAddon = await import("@xterm/addon-fit");
       if (disposed || !containerRef.current) return;
 
       term = new xterm.Terminal({

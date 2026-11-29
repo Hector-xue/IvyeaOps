@@ -220,10 +220,67 @@ def _unwrap_token(r: httpx.Response) -> Dict[str, Any]:
     }
 
 
+# --- connection health ------------------------------------------------------
+#
+# 以前状态灯只看「凭证填没填 + 开关开没开」，从不看「凭证还能不能用」。领星那边
+# 把 AppSecret 重置之后，驾驶舱右上角照样亮绿点「领星 · 只读」，而底下每个面板都在
+# 报 2001013 —— 状态灯在说谎。现在每次真去换令牌都记一笔结果，状态接口把它带出去。
+_conn_state: Dict[str, Any] = {"ok": None, "error": "", "checked_at": 0.0}
+
+
+def _mark_connection(ok: bool, error: str = "") -> None:
+    _conn_state.update(ok=ok, error=error[:300], checked_at=time.time())
+
+
+def connection_hint(error: str) -> str:
+    """把令牌接口的报错翻成「下一步该做什么」。认不出来就只给通用建议。"""
+    low = (error or "").lower()
+    if "authentication" in low or "2001013" in low or "appsecret" in low or "app_secret" in low:
+        return "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。"
+    if "ip" in low and ("white" in low or "白名单" in error):
+        return "本机公网 IP 不在领星开放平台的 IP 白名单里：到领星开放平台把它加进去。"
+    if "http 5" in low or "timeout" in low or "timed out" in low or "connect" in low:
+        return "领星接口暂时连不上（网络或对方服务问题），稍后会自动重试。"
+    return "到「领星工具 → 配置」点「测试连接」看具体原因。"
+
+
+def connection_state() -> Dict[str, Any]:
+    st = dict(_conn_state)
+    st["hint"] = connection_hint(st["error"]) if st["ok"] is False else ""
+    return st
+
+
+async def check_connection() -> Dict[str, Any]:
+    """只换一次令牌（有缓存就直接用缓存），结果记进 connection_state。"""
+    if not is_configured():
+        return connection_state()
+    try:
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S, verify=True) as client:
+            await _ensure_token(client)
+    except LingXingOpenAPIError:
+        pass   # _ensure_token 已经记过了
+    except Exception as e:   # 网络层异常：记下来，不往外抛（这是个后台探测）
+        _mark_connection(False, f"{type(e).__name__}: {e}")
+    return connection_state()
+
+
 async def _ensure_token(client: httpx.AsyncClient) -> str:
     """Return a valid access_token, fetching/refreshing as needed (locked)."""
     if not is_configured():
         raise LingXingOpenAPIError("未配置领星 OpenAPI 凭证 (appid/secret/host)")
+    try:
+        token = await _ensure_token_locked(client)
+    except LingXingOpenAPIError as e:
+        _mark_connection(False, str(e))
+        raise
+    except httpx.HTTPError as e:
+        _mark_connection(False, f"{type(e).__name__}: {e}")
+        raise
+    _mark_connection(True)
+    return token
+
+
+async def _ensure_token_locked(client: httpx.AsyncClient) -> str:
     async with _token_lock:
         tok = _load_token()
         now = time.time()

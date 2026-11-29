@@ -43,13 +43,18 @@ function fmtBytes(n: number) {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/**
+ * 终端标题是后端按「MM-DD HH:mm」生成的，这里原来用 toLocaleString()，于是同一个
+ * 时间在一行里出现两种写法（「08-09 23:32」和「8/9/2026, 8:32:45 AM」，英文系统上
+ * 还是 12 小时制）。统一成同一种：今年省略年份，24 小时制。
+ */
 function fmtTime(v?: string | null) {
   if (!v) return "-";
-  try {
-    return new Date(v).toLocaleString();
-  } catch {
-    return v;
-  }
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v;
+  const p = (n: number) => String(n).padStart(2, "0");
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 
 function mergeHistory(prev: TerminalHistoryItem[], incoming: TerminalHistoryItem[]) {
@@ -719,7 +724,7 @@ export default function Terminal() {
                   {activeIsLegacy
                     ? `状态 ${ttydStatus?.status || "unknown"} · ${ttydStatus?.substate || "-"}`
                     : current
-                      ? `状态 ${current.archived ? "archived" : current.status} · 创建于 ${fmtTime(current.created_at)}`
+                      ? `${current.archived ? "已归档" : current.status === "live" ? "运行中" : current.status === "idle" ? "空闲" : "已停止"} · 创建于 ${fmtTime(current.created_at)}`
                       : "请选择左侧终端"}
                 </div>
               </div>

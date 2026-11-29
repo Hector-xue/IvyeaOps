@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import logging
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 from app.core.security import require_user
 
 router = APIRouter()
+logger = logging.getLogger("ivyea.routers.monitor")
 
 # Cached last net IO sample for rate calculation.
 _net_state = {"ts": 0.0, "sent": 0, "recv": 0}
@@ -195,10 +197,22 @@ def snapshot(_user: str = Depends(require_user)) -> Snapshot:
     )
 
 
-# Which systemd services to monitor. Tweak to taste.
-_WATCHED_SERVICES = [
-    "nginx",
-    "IvyeaOps",
+# ── 服务状态 ────────────────────────────────────────────────────────────────
+#
+# 以前这里是一张写死的名单，而且是维护者自己那台服务器的名单（xray、hysteria、
+# warp…）。开源出去别人装上，满屏都是红的「inactive」；品牌改名时又把
+# `ops-hub` 批量替换成了 `IvyeaOps` —— systemd 里根本没有这个单元，于是监控页
+# 一直说 IvyeaOps 自己「没在运行」，旁边还挂着一个会去启动不存在服务的按钮。
+#
+# 现在：候选名单 = 本项目自己的服务 + 常见的周边服务 + 用户用环境变量追加的，
+# **只展示这台机器上真实存在（LoadState=loaded）的单元**，一次 systemctl 调用
+# 查完。不存在的不显示，存在但停着的照实显示。
+
+# 本项目自己的服务：永远排在最前面。
+_CORE_SERVICES = ["ivyea-ops", "ivyea-agent", "nginx", "ttyd"]
+
+# 常见的周边服务：机器上装了才会出现。
+_OPTIONAL_SERVICES = [
     "xray",
     "hysteria-server",
     "feishu-codex-relay",
@@ -206,43 +220,73 @@ _WATCHED_SERVICES = [
     "pm2-root",
     "hermes-dashboard",
     "agents-ui",
-    "ttyd",
 ]
 
+_SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9@_.:-]{1,128}$")
+
 _SERVICE_CATALOG: dict[str, tuple[str, str, str]] = {
-    "nginx": ("公网入口与 HTTPS 反向代理，承载 ops/term/cli 等域名转发", "critical", "停止后所有 Web 页面、API 与终端入口不可访问"),
-    "IvyeaOps": ("当前运维控制台后端与静态页面服务", "critical", "停止后本控制台不可用"),
-    "xray": ("Xray 代理服务，提供一组备用代理链路", "optional", "对应代理不可用，不影响 IvyeaOps 本身"),
-    "hysteria-server": ("Hysteria 代理服务，高速 UDP 代理入口", "optional", "对应代理不可用，不影响 Web 控制台"),
-    "feishu-codex-relay": ("飞书消息与 Codex/AI 会话中继服务", "on-demand", "飞书侧 AI 对话和转发停止"),
-    "warp-svc": ("Cloudflare WARP 客户端，用于出站网络代理/绕路", "optional", "WARP 出站链路不可用，通常不影响核心服务"),
-    "pm2-root": ("PM2 托管的 Node 应用进程管理器", "on-demand", "PM2 托管应用可能停止或无法自恢复"),
-    "hermes-dashboard": ("Hermes 监控/仪表盘 Web 服务", "on-demand", "Hermes 仪表盘不可访问"),
-    "agents-ui": ("Claude Code UI / Agents Web 界面", "on-demand", "Web AI 编码界面不可用"),
-    "ttyd": ("Web 服务器终端服务，嵌入 /terminal 页面", "on-demand", "网页终端不可用，SSH 不受影响"),
-    "agy": ("Antigravity AI 终端", "on-demand", "Antigravity CLI 功能停止"),
+    "ivyea-ops": ("IvyeaOps 后端与网页（就是你正在用的这个控制台）", "critical", "停止后本控制台不可用"),
+    "ivyea-agent": ("IvyeaAgent 服务：任务台、知识库和各板块的 AI 能力", "critical", "停止后所有 AI 功能不可用"),
+    "nginx": ("公网入口与 HTTPS 反向代理", "critical", "停止后所有网页与接口都无法访问"),
+    "ttyd": ("网页终端服务（/terminal 页面）", "on-demand", "网页终端不可用，SSH 不受影响"),
+    "xray": ("Xray 代理服务", "optional", "对应代理不可用，不影响 IvyeaOps"),
+    "hysteria-server": ("Hysteria 代理服务（UDP）", "optional", "对应代理不可用，不影响 IvyeaOps"),
+    "feishu-codex-relay": ("飞书消息与 AI 会话中继", "on-demand", "飞书侧 AI 对话和转发停止"),
+    "warp-svc": ("Cloudflare WARP 出站代理", "optional", "WARP 出站链路不可用，通常不影响核心服务"),
+    "pm2-root": ("PM2 托管的 Node 应用", "on-demand", "PM2 托管的应用可能停止"),
+    "hermes-dashboard": ("Hermes 仪表盘", "on-demand", "Hermes 仪表盘不可访问"),
+    "agents-ui": ("Agents 网页界面", "on-demand", "对应网页界面不可用"),
 }
+
+
+def _candidate_services() -> list[str]:
+    """候选服务名，去重保序。``IVYEA_OPS_MONITOR_SERVICES`` 用逗号追加。"""
+    extra = [x.strip() for x in os.environ.get("IVYEA_OPS_MONITOR_SERVICES", "").split(",")]
+    out: list[str] = []
+    for name in _CORE_SERVICES + _OPTIONAL_SERVICES + extra:
+        if name and _SERVICE_NAME_RE.match(name) and name not in out:
+            out.append(name)
+    return out
+
+
+def _query_units(names: list[str]) -> dict[str, tuple[str, str]]:
+    """一次 ``systemctl show`` 查完所有候选，返回 {name: (load_state, active_state)}。
+
+    systemctl 对不存在的单元也会回一段 LoadState=not-found，不会报错退出；
+    段与段之间以空行分隔，顺序与传入顺序一致，但这里按 Id 回填，不依赖顺序。
+    """
+    from app.core import proc as _proc
+    r = _proc.run(   # audit=False：面板每 10 秒刷一次，记了只会淹掉真正的操作
+        ["systemctl", "show", "-p", "Id", "-p", "LoadState", "-p", "ActiveState", "--",
+         *[f"{n}.service" for n in names]],
+        audit=False, capture_output=True, text=True, timeout=5,
+    )
+    result: dict[str, tuple[str, str]] = {}
+    for block in (r.stdout or "").split("\n\n"):
+        fields = dict(line.split("=", 1) for line in block.strip().splitlines() if "=" in line)
+        unit = fields.get("Id", "")
+        if unit.endswith(".service"):
+            result[unit[: -len(".service")]] = (fields.get("LoadState", ""), fields.get("ActiveState", ""))
+    return result
 
 
 @router.get("/services", response_model=List[ServiceStatus])
 def services(_user: str = Depends(require_user)) -> List[ServiceStatus]:
-    out: List[ServiceStatus] = []
     # systemd is Linux-only — on Windows return empty instead of a list of
     # bogus "error" rows, so the panel shows "无" rather than all-red.
     if _WINDOWS:
-        return out
-    for name in _WATCHED_SERVICES:
-        try:
-            from app.core import proc as _proc
-            r = _proc.run(   # audit=False：面板每次刷新都会跑，记了只会淹掉真正的操作
-                ["systemctl", "is-active", f"{name}.service"], audit=False,
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            state = r.stdout.strip() or "unknown"
-        except Exception:
-            state = "error"
+        return []
+    names = _candidate_services()
+    try:
+        units = _query_units(names)
+    except Exception as e:   # systemctl 不在 / 超时：整块报一次错，而不是一排红
+        logger.warning("systemctl show failed: %s", e)
+        return []
+    out: List[ServiceStatus] = []
+    for name in names:
+        load_state, active_state = units.get(name, ("", ""))
+        if load_state != "loaded":
+            continue   # 这台机器上没有这个服务 —— 不显示，而不是显示成"异常"
         description, category, impact = _SERVICE_CATALOG.get(
             name,
             ("系统服务", "on-demand", "影响未登记，操作前请确认依赖关系"),
@@ -250,8 +294,8 @@ def services(_user: str = Depends(require_user)) -> List[ServiceStatus]:
         out.append(
             ServiceStatus(
                 name=name,
-                active=state == "active",
-                sub_state=state,
+                active=active_state == "active",
+                sub_state=active_state or "unknown",
                 description=description,
                 category=category,
                 impact=impact,
@@ -502,6 +546,8 @@ class ProcessAction(BaseModel):
 @router.post("/processes/stop")
 def stop_process(body: ProcessAction, _user: str = Depends(require_user)) -> dict:
     """Stop a process by PID or a systemd service by name."""
+    if body.service and not _SERVICE_NAME_RE.match(body.service):
+        return {"ok": False, "error": "服务名不合法"}
     if body.service:
         try:
             from app.core import proc as _proc
@@ -537,6 +583,8 @@ def start_process(body: ProcessAction, _user: str = Depends(require_user)) -> di
     """Start a systemd service by name."""
     if not body.service:
         return {"ok": False, "error": "只能启动 systemd 服务，需提供 service 名称"}
+    if not _SERVICE_NAME_RE.match(body.service):
+        return {"ok": False, "error": "服务名不合法"}
     try:
         r = subprocess.run(
             ["systemctl", "start", f"{body.service}.service"],
@@ -555,7 +603,6 @@ import sqlite3 as _sqlite3
 from pathlib import Path as _Path
 from datetime import datetime as _datetime, timedelta as _timedelta, timezone as _timezone
 
-logger = logging.getLogger("ivyea.routers.monitor")
 
 # Token-usage DB / session paths are read from hub_settings (External
 # Integrations). Each helper returns a Path that *might* exist; callers

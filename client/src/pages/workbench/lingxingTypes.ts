@@ -50,4 +50,9 @@ export type LingXingStatus = {
   max_ops_per_run: number | null;
   max_change_pct: number | null;
   ticket_counts?: { awaiting_human?: number; reviewing?: number; executing?: number };
+  /**
+   * 最近一次真去换令牌的结果。`ok === null` 表示这次启动后还没试过（后端会在后台
+   * 补探一次）；`ok === false` 时 `hint` 是给人看的下一步。老后端没有这个字段。
+   */
+  connection?: { ok: boolean | null; error: string; checked_at: number; hint: string };
 };

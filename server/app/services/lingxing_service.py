@@ -338,6 +338,8 @@ def status() -> Dict[str, Any]:
         "url": _url(),
         "openapi_configured": _openapi.is_configured(),
         "openapi_host": (cfg.get("lingxing_openapi_host") or ""),
+        # 最近一次真实换令牌的结果：ok=None 表示这次启动后还没试过。
+        "connection": _openapi.connection_state(),
         "master_enabled": is_master_enabled(),
         "operate_enabled": bool(cfg.get("lingxing_operate_enabled")),
         "operate_active": is_operate_active(),
