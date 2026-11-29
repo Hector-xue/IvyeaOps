@@ -280,14 +280,8 @@ export default function AdAuditPanel() {
             const f = e.dataTransfer.files?.[0];
             if (f) handleFile(f);
           }}
-          style={{
-            border: `2px dashed ${dragOver ? "var(--acc)" : "var(--b)"}`,
-            borderRadius: "var(--r)",
-            padding: 24,
-            textAlign: "center",
-            background: dragOver ? "rgba(34,197,94,.05)" : "var(--bg3)",
-            cursor: uploading ? "wait" : "pointer",
-          }}
+          className={"ad-audit-drop" + (dragOver ? " over" : "")}
+          style={{ cursor: uploading ? "wait" : "pointer" }}
           onClick={() => !uploading && fileInputRef.current?.click()}
         >
           <input

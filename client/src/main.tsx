@@ -23,6 +23,7 @@ import "./styles/lucent-skin.css";
 // 视觉整理层（页标题 / 驾驶舱排版），排在所有皮肤之后。见 polish.css 顶部说明。
 import "./styles/polish.css";
 import "./styles/overhaul.css";
+import "./styles/ds.css";
 import { applyAppearance } from "./lib/appearance";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
 

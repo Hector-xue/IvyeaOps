@@ -1,7 +1,7 @@
 // 经营分析各标签共用的件：指标定义、KPI 卡、趋势图、可排序表格。
 import { useMemo } from "react";
 import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
-import TrendChart, { type TrendSeries } from "../home/TrendChart";
+import TrendChart, { TrendPair, type TrendSeries } from "../home/TrendChart";
 import { AsinLink, fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
 
 export type MetricKey = keyof BiMetrics;
@@ -74,35 +74,38 @@ export function KpiGrid({ defs, cur, prev, currency }: {
   );
 }
 
-const accent = () =>
-  getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#3d5a2a";
+/** 某个指标的按天点。没同步完的天不画 —— 画成 0 会让人以为那天没卖。 */
+function pointsOf(series: BiDay[], key: MetricKey) {
+  return series.filter((d) => d.complete || Number(d[key] ?? 0) > 0)
+    .map((d) => ({ day: d.day, value: Number(d[key] ?? 0) }));
+}
 
-/** 一个或两个指标的按天趋势。两个指标时第二个走右轴。 */
+/**
+ * 按天趋势。一个指标 → 一张图（可叠上一期灰色虚线）；两个指标 → 并排两张小图，
+ * 各自一条 Y 轴（规范：不用双轴）。
+ */
 export function BiTrend({ series, metrics, currency, prev }: {
   series: BiDay[]; metrics: MetricDef[]; currency: string; prev?: BiDay[];
 }) {
-  const lines: TrendSeries[] = useMemo(() => {
-    const colors = [accent(), "#b07a1e"];
-    const out: TrendSeries[] = metrics.map((m, i) => ({
-      name: m.label, color: colors[i % colors.length], axis: i === 0 ? "left" : "right", area: i === 0,
-      fmt: (n: number) => fmtMetric(m, n, currency),
-      // 没同步完的天不画点 —— 画成 0 会让人以为那天没卖
-      points: series.filter((d) => d.complete || (d[m.key] as number) > 0)
-        .map((d) => ({ day: d.day, value: Number(d[m.key] ?? 0) })),
-    }));
-    // 上一期叠在同一条时间轴上（按「第几天」对齐），只对单指标图画
-    if (prev && metrics.length === 1 && prev.length === series.length) {
-      const m = metrics[0];
+  const one = (m: MetricDef, withPrev: boolean): TrendSeries[] => {
+    const out: TrendSeries[] = [{ name: m.label, fmt: (n: number) => fmtMetric(m, n, currency), points: pointsOf(series, m.key) }];
+    // 上一期按「第几天」对齐到本期的日期上
+    if (withPrev && prev && prev.length === series.length) {
       out.push({
-        name: `上期${m.label}`, color: "#9aa394", axis: "left", area: false,
-        fmt: (n: number) => fmtMetric(m, n, currency),
+        name: `上期${m.label}`, dashed: true, fmt: (n: number) => fmtMetric(m, n, currency),
         points: series.map((d, i) => ({ day: d.day, value: Number(prev[i]?.[m.key] ?? 0) })),
       });
     }
     return out;
-  }, [series, metrics, currency, prev]);
+  };
+  const charts = useMemo(() => metrics.map((m) => one(m, metrics.length === 1)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [series, metrics, currency, prev]);
   if (!series.length) return null;
-  return <TrendChart series={lines} height={240} />;
+  if (metrics.length >= 2) {
+    return <TrendPair left={{ title: metrics[0].label, series: charts[0] }} right={{ title: metrics[1].label, series: charts[1] }} />;
+  }
+  return <TrendChart series={charts[0]} height={240} />;
 }
 
 export type Col = { key: string; label: string; def?: MetricDef; render?: (r: BiRow) => React.ReactNode; sortable?: boolean };

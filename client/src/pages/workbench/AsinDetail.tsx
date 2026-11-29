@@ -84,10 +84,8 @@ export default function AsinDetail() {
   const series: TrendSeries[] = useMemo(() => {
     if (!data) return [];
     const pts = dailySeries(data.monitor.history.filter((h) => h.marketplace === mkt), metric);
-    // SVG 的 stop-color / stroke 属性吃不了 var()，取当前主题算好的颜色。
-    const acc = getComputedStyle(document.documentElement).getPropertyValue("--acc").trim() || "#3d5a2a";
     return pts.length ? [{
-      name: METRIC_LABEL[metric], color: acc, points: pts, area: true,
+      name: METRIC_LABEL[metric], points: pts, area: true,
       fmt: (n: number) => fmtMetric(metric, n),
     }] : [];
   }, [data, metric, mkt]);

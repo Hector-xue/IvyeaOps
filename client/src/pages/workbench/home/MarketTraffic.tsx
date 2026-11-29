@@ -4,7 +4,7 @@ import {
   fetchMarketSeries, recordMarketNow, backfillMarket, marketDailyBackfill,
   type MarketWatchItem, type MarketSeries,
 } from "../../../api/home";
-import TrendChart, { type TrendSeries } from "./TrendChart";
+import { TrendPair, type TrendSeries } from "./TrendChart";
 import type { DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
 
@@ -147,11 +147,13 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
   // Build chart series, aggregated to the chosen view (day/week/month).
   const B = (pts: { day: string; value: number }[]) => bucketPoints(pts, view);
 
-  // 大盘指标: 搜索量(左轴·需求·月) + 合计月销(右轴·吞吐·日), each on its own real axis.
-  const metricTrend: TrendSeries[] = series ? [
-    { name: "搜索量", color: "#4ade80", fmt: fmtVol, axis: "left" as const,
+  // 大盘：搜索量（需求）与类目总销量（出货）量纲不同 —— 并排两张小图，各自一条 Y 轴。
+  const searchTrend: TrendSeries[] = series ? [
+    { name: "搜索量", fmt: fmtVol,
       points: B(series.market.filter(p => p.search_volume != null).map(p => ({ day: p.day, value: p.search_volume as number }))) },
-    { name: "类目总销量", color: "#60a5fa", fmt: fmtVol, axis: "right" as const,
+  ].filter(s => s.points.length > 0) : [];
+  const salesTrend: TrendSeries[] = series ? [
+    { name: "类目总销量", fmt: fmtVol,
       points: B(series.market.filter(p => p.total_sales != null).map(p => ({ day: p.day, value: p.total_sales as number }))) },
   ].filter(s => s.points.length > 0) : [];
 
@@ -161,11 +163,15 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
         ? series.market.filter(p => p.total_sales != null).map(p => ({ day: p.day, value: p.total_sales as number }))
         : series.market.filter(p => p.search_volume != null).map(p => ({ day: p.day, value: p.search_volume as number })))
     : [];
-  const attrTrend: TrendSeries[] = series ? [
-    { name: "大盘(类目总销)", color: "#9ca3af", fmt: fmtVol, axis: "left" as const, area: false, points: B(marketBaseline) },
-    { name: "我的销量", color: "#4ade80", fmt: fmtVol, axis: "right" as const, points: B(series.own.map(p => ({ day: p.day, value: p.value }))) },
-    { name: "竞对销量", color: "#f87171", fmt: fmtVol, axis: "right" as const, points: B(series.competitor.map(p => ({ day: p.day, value: p.value }))) },
+  // 归因：大盘一张；我的 vs 竞对同量纲放一张。以前是双轴叠在一起，两条线谁高谁低
+  // 取决于随手选的比例尺，看起来同涨同跌其实可能只是轴刻度巧合。
+  const baseTrend: TrendSeries[] = series && marketBaseline.length
+    ? [{ name: "大盘（类目总销量）", fmt: fmtVol, points: B(marketBaseline) }] : [];
+  const mineTrend: TrendSeries[] = series ? [
+    { name: "我的销量", fmt: fmtVol, area: false, points: B(series.own.map(p => ({ day: p.day, value: p.value }))) },
+    { name: "竞对销量", fmt: fmtVol, area: false, points: B(series.competitor.map(p => ({ day: p.day, value: p.value }))) },
   ].filter(s => s.points.length > 0) : [];
+  const attrTrend = [...baseTrend, ...mineTrend];
 
   return (
     <div className="pulse-page">
@@ -231,9 +237,10 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
           {!loading && series && (
             <>
               <div className="cat-block">
-                <div className="cat-block-title">大盘热度 · {selected}（搜索量=左轴·需求；类目总销量=右轴·出货量）</div>
-                {metricTrend.length
-                  ? <TrendChart series={metricTrend} />
+                <div className="cat-block-title">大盘热度 · {selected}</div>
+                {searchTrend.length || salesTrend.length
+                  ? <TrendPair left={{ title: "搜索量（需求）", series: searchTrend }}
+                               right={{ title: "类目总销量（出货）", series: salesTrend }} />
                   : <div className="lc-empty">暂无数据点 · 点「立即记录」或等每日自动记录</div>}
                 <div className="cat-hint" style={{ marginTop: 4 }}>
                   {dataSource === "sellersprite" ? (
@@ -257,7 +264,8 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
               <div className="cat-block">
                 <div className="cat-block-title">涨跌归因 · 我的销量 vs 大盘 vs 竞对</div>
                 {attrTrend.length > 0
-                  ? <TrendChart series={attrTrend} />
+                  ? <TrendPair left={{ title: "大盘", series: baseTrend }}
+                               right={{ title: "我的 vs 竞对", series: mineTrend }} />
                   : <div className="lc-empty">需在「竞品监控 / 自有 ASIN」添加并刷新若干天后显示</div>}
                 <div className="cat-hint">
                   解读：自有线随大盘同涨同跌 → 大盘原因；大盘平稳而自有独跌 → listing/竞对原因

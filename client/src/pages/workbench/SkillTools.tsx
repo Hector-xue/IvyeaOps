@@ -9,11 +9,13 @@ import { deleteSkill, updateSkill } from "../../api/skill";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errText } from "../../lib/errText";
 import { saveText } from "../../lib/saveBlob";
+import Icon from "../../components/Icon";
 
 // ── Design tokens re-used below ──────────────────────────────────────────────
 const S = {
   // accent border on left edge of headings
-  accentBar: { borderLeft: "2px solid var(--acc)", paddingLeft: 8 } as React.CSSProperties,
+  // 区块标题不再带彩色竖条（界面规范 v2：颜色只表达状态）。键留着，老引用不用改。
+  accentBar: {} as React.CSSProperties,
   // thin section divider
   divider: { height: 1, background: "var(--b)", margin: "12px 0" } as React.CSSProperties,
   // section label (like .sl in CSS but without extra top margin here)
@@ -345,7 +347,7 @@ function ToolCard({ tool: t, onOpen, onDelete }: {
     <div className="skill-card" onClick={onOpen}>
       {/* Card header */}
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
-        <IconBox>{t.icon}</IconBox>
+        <IconBox><Icon name={isParamTool(t) ? "tool-shell" : "skill"} size={14} /></IconBox>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: "var(--fs-11)", fontWeight: 600, color: "var(--t)", lineHeight: 1.3, marginBottom: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {t.pinned && <span style={{ color: "var(--acc)", marginRight: 3 }} title="已固定到侧边栏">★</span>}

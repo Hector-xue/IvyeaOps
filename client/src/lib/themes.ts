@@ -183,4 +183,6 @@ export function applyThemeAttrs(id: string): void {
   // 让浏览器自带控件（滚动条、表单、日期选择器）也跟着走。少了它，
   // 浅色主题上会冒出一条深色滚动条。
   root.style.colorScheme = themeMode(id);
+  // 界面规范 v2（styles/ds.css）按明暗取「纸底 / 白卡」：浅色是纸底白卡，深色反过来。
+  root.setAttribute("data-mode", themeMode(id));
 }

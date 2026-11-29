@@ -1011,7 +1011,7 @@ function AgentUpdateRow() {
   return (
     <div className="hs-agent-card">
       <div className="hs-agent-card-title">版本与更新
-        {hasUpd && <span style={{ marginLeft: 8, fontSize: "var(--fs-10)", color: "#fff", background: "#dc2626", borderRadius: 8, padding: "1px 7px" }}>有新版</span>}
+        {hasUpd && <span className="ds-badge warn" style={{ marginLeft: 8 }}>有新版</span>}
       </div>
       <div className="hs-agent-card-desc">
         当前 IvyeaAgent 版本 <b style={{ color: "var(--t)" }}>{ver || "未知/未运行"}</b>

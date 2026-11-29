@@ -1,0 +1,615 @@
+/* IvyeaOps 界面规范 v2 · 设计系统层
+ * ============================================================================
+ * 规范正文：docs/design-system.md。这一层**最后加载**，把所有板块收敛到同一套：
+ *   字号 13 / 14 / 16 / 20 / 24 · 字重 400 / 500 / 600 · 圆角 6 / 10 / 胶囊 ·
+ *   一种发丝线 · 纸底白卡 · 状态色只表达状态。
+ *
+ * 作用域：只管内容区 `.content`（侧栏、浮层、任务台对话区、外部智能体子树不碰）。
+ * 任务台是 `.content-fullpage`，它有自己的对话版式，这里显式排除。
+ *
+ * 关于 !important：琉璃 / 常春藤皮肤（lucent-skin.css）对卡片、按钮大量用了
+ * !important，这一层要收敛它们只能同样处理。凡是写了 !important 的地方，都是在
+ * 压皮肤层的同名规则，不是随手加的。
+ *
+ * 写注释别在正文里写星号紧跟斜杠：会提前闭合注释、吞掉下一条规则（有测试拦）。
+ * ============================================================================ */
+
+/* ── 1. 令牌 ──────────────────────────────────────────────────────────────── */
+:root {
+  --ds-fs-cap: 13px;
+  --ds-fs-body: 14px;
+  --ds-fs-h2: 16px;
+  --ds-fs-h1: 20px;
+  --ds-fs-num: 24px;
+
+  --ds-r-ctl: 6px;
+  --ds-r-card: 10px;
+
+  /* 纸底要比卡片明显深一档，分组才看得出来；常春藤的 paper 和 canvas 只差 2%，不够。 */
+  --ds-page: color-mix(in srgb, var(--bg2) 55%, var(--bg1));
+  --ds-card: color-mix(in srgb, var(--bg) 70%, #fff);
+  --ds-line: var(--b);
+  --ds-hover: color-mix(in srgb, var(--t) 3%, transparent);
+
+  --ds-ink: var(--t);
+  --ds-ink-2: var(--t2);
+  --ds-ink-3: var(--t3);
+
+  --ds-good: var(--acc);
+  --ds-warn: var(--amber, #b7791f);
+  --ds-bad: var(--red, #c8352b);
+
+  /* 图表分类色：固定顺序，dataviz 校验器浅色全部通过（2026-11-29） */
+  --ds-series-1: #4f7a35;
+  --ds-series-2: #2f6fb5;
+  --ds-series-3: #d9792b;
+  --ds-series-4: #7a5bc7;
+  --ds-series-prev: #9aa394;
+  --ds-grid: color-mix(in srgb, var(--t) 7%, transparent);
+}
+:root[data-mode="dark"] {
+  --ds-page: var(--bg);
+  --ds-card: var(--bg1);
+  /* 深色同色相提亮的一组，dataviz 校验器深色全部通过 */
+  --ds-series-1: #6fa04f;
+  --ds-series-2: #5b9be0;
+  --ds-series-3: #d47e30;
+  --ds-series-4: #9c84e6;
+  --ds-series-prev: #6b7266;
+}
+
+/* ── 2. 内容区画布 + 旧字号变量收敛 ─────────────────────────────────────────
+   旧变量 --fs-7…--fs-16 在各皮肤下被重映射成五花八门的大小（常春藤下 --fs-14 是
+   21px）。在内容区里把它们统一折到规范的三档：说明 13 / 正文 14 / 标题 16。 */
+:root .content:not(.content-fullpage) {
+  background: var(--ds-page) !important;
+  padding: 28px 36px 56px !important;
+  --fs-7: 13px; --fs-75: 13px; --fs-8: 13px; --fs-85: 13px; --fs-9: 13px; --fs-95: 13px;
+  --fs-10: 14px; --fs-105: 14px; --fs-11: 14px; --fs-115: 14px; --fs-12: 14px; --fs-125: 14px; --fs-13: 14px;
+  --fs-135: 16px; --fs-14: 16px; --fs-15: 16px; --fs-16: 16px;
+  --r: var(--ds-r-card);
+  font-size: var(--ds-fs-body);
+  color: var(--ds-ink);
+}
+:root .content:not(.content-fullpage) > * { max-width: 1360px; }
+:root .content :is(*) { font-variant-numeric: tabular-nums; }
+
+/* ── 3. 页头：九种写法收成一种 ───────────────────────────────────────────── */
+:root .content :is(.ptitle, .home-title, .market-title, .listing-page-title, .bi-title, .ib-title) {
+  font-size: var(--ds-fs-h1) !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0 !important;
+  color: var(--ds-ink) !important;
+  text-transform: none !important;
+}
+:root .content .ptitle { margin: 0 0 24px !important; }
+:root .content :is(.ptitle-sub, .listing-page-sub, .home-date) {
+  font-size: var(--ds-fs-cap) !important;
+  font-weight: 400 !important;
+  color: var(--ds-ink-3) !important;
+}
+:root .content .ptitle-count { font-size: var(--ds-fs-cap) !important; }
+:root .content :is(.home-topbar, .market-header, .bi-head) {
+  padding: 0 0 20px !important;
+  margin: 0 !important;
+  border-bottom: 0 !important;
+  min-height: 36px;
+}
+/* 页头右上角的说明口号已删；残留的一律不显示 */
+:root .content .home-topbar-hint { display: none !important; }
+
+/* ── 4. 区块标题（卡片外 16，卡片内 14）──────────────────────────────────── */
+:root .content :is(.bi-section-hd h2, .ad-section-hd h2, .home-section-divider, .cat-block-title,
+                   .lst-section-head h3, .kg-head .kg-title, .sch-section-title, .cap-section-title,
+                   .ad-section-hd h2) {
+  font-size: var(--ds-fs-h2) !important;
+  font-weight: 600 !important;
+  color: var(--ds-ink) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .content :is(.ct, .kg-card h3, .hs-section-title, .pulse-insight-title, .mk-card h3,
+                   .cap-card-head b, .hs-agent-card-title, .card-title, .sl-title) {
+  font-size: var(--ds-fs-body) !important;
+  font-weight: 600 !important;
+  color: var(--ds-ink) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .content .ct { margin-bottom: 12px !important; }
+:root .content :is(.hs-section-desc, .cap-card-desc, .kg-subtitle, .pulse-onboard-desc, .lst-section-head p) {
+  font-size: var(--ds-fs-cap) !important;
+  color: var(--ds-ink-3) !important;
+  line-height: 1.6 !important;
+}
+
+/* ── 5. 表面：白卡片 ─────────────────────────────────────────────────────────
+   所有「分组用的块」都是同一种卡片：白底、发丝线、10px、无阴影、不浮起。 */
+:root .content :is(.card, .cp-card, .kg-card, .hs-section, .mk-card, .cap-card, .skill-card,
+                   .asin-card, .pulse-card, .pulse-insight, .sch-tpl, .sch-card, .image-translate-panel,
+                   .ov-store-card, .hs-agent-card, .lst-section, .met, .pulse-summary, .ap-card,
+                   .agent-card, .tv-card, .lst-project-card, .cap-empty-card, .market-report-wrap,
+                   .market-empty, .proc-card, .service-card) {
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-r-card) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+:root .content :is(.card, .cp-card, .kg-card, .hs-section, .mk-card, .cap-card, .pulse-card,
+                   .pulse-insight, .sch-card, .ap-card, .lst-section, .met) {
+  padding: 18px 20px !important;
+}
+:root .content :is(.card, .cp-card, .kg-card, .skill-card, .cap-card, .asin-card, .mk-card,
+                   .agent-card, .hs-agent-card, .ov-store-card):hover {
+  box-shadow: none !important;
+  transform: none !important;
+  border-color: var(--b2, var(--ds-line)) !important;
+}
+/* 卡片里不再嵌灰底小卡片：内层分组只用发丝线 */
+:root .content :is(.card, .cp-card, .kg-card, .hs-section, .mk-card, .lst-section, .image-translate-panel)
+  :is(.card, .lst-fact, .cp-freshness, .hs-tier, .hs-cap, .hs-steps, .brain-stats, .mkt-baseline,
+      .kg-metric, .hs-agent-tools, .lst-dropzone) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+/* 彩色顶边 / 左边（知识库指标卡、广告看板异常卡等）一律去掉：颜色只留给状态文字 */
+:root .content :is(.kg-metric, .cp-kpi, .met, .card) { border-top-color: var(--ds-line) !important; }
+:root .content :is(.kg-metric, .cp-kpi) { border-left-width: 1px !important; border-left-color: var(--ds-line) !important; }
+
+/* ── 6. KPI ────────────────────────────────────────────────────────────────── */
+:root .content :is(.bi-kpis, .ov-kpis, .cp-kpis, .kg-metrics) {
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-r-card) !important;
+  gap: 0 !important;
+  overflow: hidden;
+}
+:root .content :is(.bi-kpi, .ov-kpi, .cp-kpi, .kg-metric) {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: 1px 0 0 var(--ds-line), 0 1px 0 var(--ds-line) !important;
+  padding: 16px 18px !important;
+}
+:root .content :is(.bi-kpi-v, .ov-kpi-v, .cp-kpi-v, .cp-kpi-val, .kg-metric-value, .pulse-summary-val, .met-v, .ad-kpi-v) {
+  font-size: var(--ds-fs-num) !important;
+  font-weight: 500 !important;
+  line-height: 1.25 !important;
+  letter-spacing: 0 !important;
+}
+:root .content :is(.bi-kpi-l, .ov-kpi-l, .cp-kpi-l, .cp-kpi-label, .kg-metric-label, .pulse-summary-label, .met-l) {
+  font-size: var(--ds-fs-cap) !important;
+  font-weight: 400 !important;
+  color: var(--ds-ink-3) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+:root .content :is(.bi-kpi-d, .cp-kpi-delta, .kg-metric-hint) { font-size: var(--ds-fs-cap) !important; }
+
+/* ── 7. 表格 ───────────────────────────────────────────────────────────────── */
+:root .content :is(.tbl, .ov-table, .cp-table, .proc-table, .lx-table, .bi-table, table.hs-table) { border-collapse: collapse; }
+:root .content :is(.tbl, .ov-table, .cp-table, .proc-table, .lx-table) th {
+  font-size: var(--ds-fs-cap) !important;
+  font-weight: 500 !important;
+  color: var(--ds-ink-3) !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  padding: 10px 12px !important;
+  border-bottom: 1px solid var(--ds-line) !important;
+  background: transparent !important;
+  white-space: nowrap;
+}
+:root .content :is(.tbl, .ov-table, .cp-table, .proc-table, .lx-table) td {
+  font-size: var(--ds-fs-body) !important;
+  color: var(--ds-ink) !important;
+  padding: 11px 12px !important;
+  border-bottom: 1px solid var(--ds-line) !important;
+  height: 44px;
+}
+:root .content :is(.tbl, .ov-table, .cp-table, .proc-table, .lx-table) tr:hover td { background: var(--ds-hover) !important; }
+:root .content :is(.ov-table, .bi-table) td.ov-neg, :root .content .ov-neg { color: var(--ds-bad) !important; }
+/* 表格放在卡片里时由卡片给边框；单独出现时自己是一张卡片 */
+:root .content .ov-table-wrap {
+  background: var(--ds-card);
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-r-card);
+  overflow-x: auto;
+}
+:root .content .ov-table-wrap .ov-table th:first-child,
+:root .content .ov-table-wrap .ov-table td:first-child { padding-left: 18px !important; }
+:root .content .ov-table-wrap .ov-table th:last-child,
+:root .content .ov-table-wrap .ov-table td:last-child { padding-right: 18px !important; }
+:root .content .ov-table-wrap .ov-table tr:last-child td { border-bottom: 0 !important; }
+
+/* ── 8. 按钮 ───────────────────────────────────────────────────────────────── */
+:root .content :is(.tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .hs-save-btn, .hs-test-btn,
+                   .hs-refresh-btn, .hs-autodetect-btn, .ap-btn, .sl-btn, .drawer-btn, .market-history-btn,
+                   .market-deep-start-btn, .fm-btn, .ds-btn) {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 14px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit !important;
+  font-size: var(--ds-fs-body) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  line-height: 1 !important;
+  color: var(--ds-ink) !important;
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-r-ctl) !important;
+  box-shadow: none !important;
+  text-transform: none !important;
+  white-space: nowrap;
+  transition: border-color .15s, background-color .15s, color .15s;
+}
+:root .content :is(.tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .hs-save-btn, .hs-test-btn,
+                   .ap-btn, .sl-btn, .drawer-btn, .fm-btn, .ds-btn):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--acc) 45%, var(--ds-line)) !important;
+  background: color-mix(in srgb, var(--acc) 4%, var(--ds-card)) !important;
+}
+/* 主按钮：品牌色底白字 */
+:root .content :is(.cp-btn.primary, .lst-btn.primary, .ds-btn.primary, .market-btn.primary, .ap-btn.primary,
+                   .market-gen-btn, .hs-save-btn.primary, .mk-btn.primary, .mk-install) {
+  background: var(--acc) !important;
+  border-color: var(--acc) !important;
+  color: var(--on-acc, #fff) !important;
+}
+:root .content :is(.cp-btn.primary, .lst-btn.primary, .ds-btn.primary, .market-btn.primary, .ap-btn.primary,
+                   .market-gen-btn, .mk-btn.primary, .mk-install):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--acc) 88%, #000) !important;
+  color: var(--on-acc, #fff) !important;
+}
+:root .content :is(.tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .ds-btn):disabled { opacity: .45; cursor: not-allowed; }
+/* 小号按钮（表格行内） */
+:root .content :is(.cp-btn.tiny, .ds-btn.sm) { height: 26px; min-height: 26px; padding: 0 10px !important; font-size: var(--ds-fs-cap) !important; }
+/* 文字链接按钮 */
+:root .content :is(.ov-link-btn, .ds-link) {
+  font-size: var(--ds-fs-cap) !important; font-weight: 500 !important; color: var(--acc) !important;
+  background: none !important; border: 0 !important; padding: 0 !important; height: auto; text-decoration: none;
+}
+
+/* ── 9. 输入框 / 下拉 ──────────────────────────────────────────────────────── */
+:root .content :is(.inp, .pulse-input, .market-input, .market-query-input, .mk-search, .fq-input, .lst-input,
+                   .hs-input, .cp-select, .ov-select, .ov-search, .ds-input, select.inp) {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px !important;
+  font-family: inherit !important;
+  font-size: var(--ds-fs-body) !important;
+  color: var(--ds-ink) !important;
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-r-ctl) !important;
+  box-shadow: none !important;
+}
+:root .content textarea:is(.inp, .lst-input, .hs-input, .ds-input) { height: auto; padding: 8px 10px !important; line-height: 1.6; }
+:root .content :is(.inp, .pulse-input, .market-input, .market-query-input, .mk-search, .fq-input, .lst-input,
+                   .hs-input, .ov-search, .ds-input):focus {
+  border-color: var(--acc) !important;
+  outline: 0 !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 14%, transparent) !important;
+}
+/* 输入框外再套一层灰框的输入行（市场调研 / 打法）：外框去掉，控件自己就是边框 */
+:root .content .market-input-row {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  gap: 8px !important;
+}
+
+/* ── 10. 页内标签 / 分段 / 芯片 ──────────────────────────────────────────── */
+:root .content .home-tabs {
+  border-bottom: 1px solid var(--ds-line) !important;
+  gap: 24px !important;
+  margin-bottom: 20px !important;
+}
+:root .content .home-tab {
+  padding: 10px 0 11px !important;
+  font-size: var(--ds-fs-body) !important;
+  color: var(--ds-ink-3) !important;
+  border-bottom: 2px solid transparent !important;
+  margin-bottom: -1px;
+}
+:root .content .home-tab:hover { color: var(--ds-ink) !important; }
+:root .content .home-tab.active { color: var(--ds-ink) !important; font-weight: 600 !important; border-bottom-color: var(--acc) !important; }
+
+/* 分段控件与筛选芯片：同一种胶囊 */
+:root .content :is(.cap-scope-btn, .ov-chip, .cap-seg-btn, .cp-seg-btn, .market-mode-btn, .cp-kind-btn,
+                   .market-example-chip, .pulse-example-btn, .heat-tab, .ds-chip) {
+  height: 28px;
+  padding: 0 12px !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit !important;
+  font-size: var(--ds-fs-cap) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  color: var(--ds-ink-2) !important;
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+}
+:root .content :is(.cap-scope-btn, .ov-chip, .cap-seg-btn, .cp-seg-btn, .market-mode-btn, .cp-kind-btn,
+                   .market-example-chip, .pulse-example-btn, .heat-tab, .ds-chip):hover { color: var(--ds-ink) !important; }
+:root .content :is(.cap-scope-btn.active, .ov-chip.active, .cap-seg-btn.active, .cp-seg-btn.active, .cp-seg-btn.on,
+                   .market-mode-btn.active, .cp-kind-btn.active, .heat-tab.active, .ds-chip.active) {
+  color: var(--acc) !important;
+  background: color-mix(in srgb, var(--acc) 10%, var(--ds-card)) !important;
+  border-color: color-mix(in srgb, var(--acc) 40%, var(--ds-line)) !important;
+  font-weight: 600 !important;
+}
+/* 分段控件外层灰底托盘去掉：芯片自己有边 */
+:root .content :is(.cap-seg, .cp-seg, .market-mode-toggle, .heat-tabs) {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  gap: 6px !important;
+  box-shadow: none !important;
+}
+
+/* ── 11. 徽标 / 标签 ───────────────────────────────────────────────────────── */
+:root .content :is(.tag, .cp-tag, .cap-tag, .hs-tag, .lst-tag, .kg-badge, .cp-badge, .asin-badge, .ad-tag,
+                   .ov-status, .cds-badge, .cs-badge, .ds-badge, .sl-pill) {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  border-radius: 999px !important;
+  border: 0 !important;
+  background: color-mix(in srgb, var(--t) 6%, transparent) !important;
+  color: var(--ds-ink-2) !important;
+  white-space: nowrap;
+}
+/* 状态徽标：浅底 + 状态色字。只表达状态。 */
+:root .content :is(.tg, .tag.tg, .ov-status.ok, .ds-badge.good, .ad-tag.own) {
+  background: color-mix(in srgb, var(--ds-good) 12%, transparent) !important; color: var(--ds-good) !important;
+}
+:root .content :is(.tag.ta, .ov-status.low, .ov-status.excess, .ds-badge.warn) {
+  background: color-mix(in srgb, var(--ds-warn) 14%, transparent) !important; color: var(--ds-warn) !important;
+}
+:root .content :is(.tag.tr, .ov-status.out, .ds-badge.bad) {
+  background: color-mix(in srgb, var(--ds-bad) 11%, transparent) !important; color: var(--ds-bad) !important;
+}
+
+/* ── 12. 提示条：中性 / 警示两种 ─────────────────────────────────────────── */
+:root .content :is(.sch-notice, .mk-disclaimer, .proc-note, .cat-hint, .ds-note) {
+  font-size: var(--ds-fs-cap) !important;
+  color: var(--ds-ink-2) !important;
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-left-width: 1px !important;
+  border-radius: var(--ds-r-ctl) !important;
+  padding: 10px 14px !important;
+  line-height: 1.6 !important;
+}
+:root .content .cat-hint { background: transparent !important; border: 0 !important; padding: 0 !important; color: var(--ds-ink-3) !important; }
+:root .content :is(.ov-stale, .lst-callout, .ds-note.warn) {
+  font-size: var(--ds-fs-cap) !important;
+  background: color-mix(in srgb, var(--ds-warn) 8%, var(--ds-card)) !important;
+  border: 1px solid color-mix(in srgb, var(--ds-warn) 25%, var(--ds-line)) !important;
+  border-radius: var(--ds-r-ctl) !important;
+  color: var(--ds-ink-2) !important;
+}
+:root .content :is(.ov-error, .market-error, .ap-err, .ds-note.bad) {
+  font-size: var(--ds-fs-cap) !important;
+  background: color-mix(in srgb, var(--ds-bad) 6%, var(--ds-card)) !important;
+  border: 1px solid color-mix(in srgb, var(--ds-bad) 22%, var(--ds-line)) !important;
+  border-radius: var(--ds-r-ctl) !important;
+  color: var(--ds-bad) !important;
+  padding: 10px 14px !important;
+}
+
+/* ── 13. 字重收敛：只留 400 / 500 / 600 ──────────────────────────────────── */
+:root .content :is(b, strong, [style*="font-weight: 700"], [style*="fontWeight: 700"]) { font-weight: 600; }
+:root .content .lst-section :is(h3, h4) { font-weight: 600 !important; }
+
+/* ── 14. 新代码用的原语（ds-）────────────────────────────────────────────── */
+.ds-page-head { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+.ds-page-head .ds-h1 { font-size: var(--ds-fs-h1); font-weight: 600; line-height: 1.35; margin: 0; color: var(--ds-ink); }
+.ds-page-head .ds-sub { font-size: var(--ds-fs-cap); color: var(--ds-ink-3); margin-top: 4px; }
+.ds-page-head .ds-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ds-section { display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px; min-width: 0; }
+.ds-section-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 28px; }
+.ds-section-hd h2 { font-size: var(--ds-fs-h2); font-weight: 600; color: var(--ds-ink); margin: 0; }
+.ds-card { background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-card); padding: 18px 20px; min-width: 0; }
+.ds-grid { display: grid; gap: 16px; }
+.ds-grid.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ds-grid.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ds-grid.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ds-muted { font-size: var(--ds-fs-cap); color: var(--ds-ink-3); }
+.ds-empty { padding: 36px 20px; text-align: center; color: var(--ds-ink-3); font-size: var(--ds-fs-body); }
+
+/* ── 15. 窄屏 ──────────────────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .ds-grid.c3, .ds-grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  :root .content:not(.content-fullpage) { padding: 16px 16px 40px !important; }
+  .ds-grid.c2, .ds-grid.c3, .ds-grid.c4 { grid-template-columns: 1fr; }
+  :root .content :is(.ptitle, .home-title, .market-title, .listing-page-title, .bi-title, .ib-title) { font-size: 18px !important; }
+  :root .content :is(.bi-kpi-v, .ov-kpi-v, .cp-kpi-v, .kg-metric-value, .pulse-summary-val) { font-size: 20px !important; }
+  :root .content .home-tabs { gap: 18px !important; overflow-x: auto; flex-wrap: nowrap !important; }
+}
+
+/* ── 16. 区块 = 卡片（标题在卡片顶部）────────────────────────────────────────
+   各板块自己起名的「区块」容器统一成卡片。卡片之间 16px；区块标题 16/600 在卡片内顶部。 */
+:root .content :is(.bi-section, .ad-section, .cat-block, .cp-section, .ib-list-card, .ds-block, .ib-list) {
+  background: var(--ds-card) !important;
+  border: 1px solid var(--ds-line) !important;
+  border-radius: var(--ds-r-card) !important;
+  padding: 18px 20px !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  gap: 12px !important;
+}
+:root .content :is(.bi-section-hd, .ad-section-hd, .cp-subhead) { margin: 0 0 4px !important; min-height: 28px; }
+:root .content :is(.cat-block-title, .cp-subhead) { font-size: var(--ds-fs-h2) !important; font-weight: 600 !important; margin-bottom: 8px !important; }
+/* 卡片里的表格：不再自己带框，贴着卡片左右边铺开 */
+:root .content :is(.bi-section, .ad-section, .cp-section, .ds-block) :is(.ov-table-wrap, .cp-table-wrap) {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  margin: 0 -20px -18px !important;
+  border-top: 1px solid var(--ds-line) !important;
+}
+:root .content :is(.bi-section, .ad-section, .cp-section, .ds-block) .ov-table th:first-child,
+:root .content :is(.bi-section, .ad-section, .cp-section, .ds-block) .ov-table td:first-child,
+:root .content :is(.bi-section, .ad-section, .cp-section, .ds-block) .cp-table th:first-child,
+:root .content :is(.bi-section, .ad-section, .cp-section, .ds-block) .cp-table td:first-child { padding-left: 20px !important; }
+:root .content :is(.bi-section, .ad-section, .cp-section, .ds-block) :is(.ov-table, .cp-table) tr:last-child td { border-bottom: 0 !important; }
+/* 区块之间的间距交给外层 stack；ASIN 页的分组网格不再画顶线 */
+:root .content :is(.bi-stack, .ad-page, .cp-page, .pulse-page) { gap: 16px !important; }
+:root .content .ad-grid { border-top: 0 !important; padding-top: 0 !important; gap: 16px !important; }
+:root .content .bi-grid2 { gap: 16px !important; }
+/* 卡片里的说明行 */
+:root .content :is(.bi-note, .cat-hint) { margin-top: 0 !important; }
+
+/* ── 17. 图表 ─────────────────────────────────────────────────────────────── */
+.trendc .lc-axis { font-size: 12px; fill: var(--ds-ink-3); font-family: inherit; }
+.trendc .lc-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 8px; font-size: var(--ds-fs-cap); color: var(--ds-ink-2); }
+.trendc .lc-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.trendc .lc-dot { width: 10px; height: 3px; border-radius: 2px; display: inline-block; border: 0 solid; }
+.trendc .lc-dot.dashed { height: 0; border-top-width: 2px; border-top-style: dashed; width: 12px; }
+.trendc .lc-empty { padding: 40px 0; text-align: center; color: var(--ds-ink-3); font-size: var(--ds-fs-cap); }
+.trendc-tip {
+  position: absolute; top: 28px; z-index: 5; pointer-events: none; min-width: 150px;
+  background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .10); padding: 10px 12px; font-size: var(--ds-fs-cap);
+}
+.trendc-tip-date { color: var(--ds-ink-3); margin-bottom: 6px; }
+.trendc-tip-row { display: flex; align-items: center; gap: 8px; line-height: 1.8; }
+.trendc-tip-name { color: var(--ds-ink-2); flex: 1; }
+.trendc-tip-val { color: var(--ds-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.trend-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.trend-pair-title { font-size: var(--ds-fs-cap); color: var(--ds-ink-2); font-weight: 500; margin-bottom: 6px; }
+@media (max-width: 760px) { .trend-pair { grid-template-columns: 1fr; } }
+/* KPI 组和区块卡片放在可滚动的纵向弹性容器里（.cp-page / .pulse-page）时不能被压缩：
+   overflow:hidden 会让弹性子项的最小高度变成 0，整组 KPI 被挤成 2px 高。 */
+:root .content :is(.bi-kpis, .ov-kpis, .cp-kpis, .kg-metrics, .pulse-summary,
+                   .bi-section, .ad-section, .cat-block, .cp-section, .ds-block, .ov-table-wrap) { flex-shrink: 0 !important; }
+
+/* 收件箱列表：卡片里一行一条，左右贴边 */
+:root .content .ib-list { padding: 0 !important; overflow: hidden; }
+:root .content .ib-list .ib-item { padding: 14px 20px !important; }
+:root .content .ib-list li:last-child .ib-item { border-bottom: 0 !important; }
+
+/* ── 18. 集合型区块：标题在外、条目各自是卡片（不套外层卡片）──────────────── */
+:root .content :is(.cap-section, .sch-tpls-wrap) { margin: 0 0 28px !important; }
+:root .content .cap-section-head {
+  display: flex; align-items: baseline; gap: 10px;
+  margin: 0 0 12px !important; padding: 0 !important; border: 0 !important;
+}
+:root .content .cap-section-head b { font-size: var(--ds-fs-h2) !important; font-weight: 600 !important; color: var(--ds-ink) !important; }
+:root .content .cap-section-head > span:not([style]) { font-size: var(--ds-fs-cap) !important; color: var(--ds-ink-3) !important; }
+:root .content :is(.cap-grid, .mk-grid, .g3, .sch-tpls) { gap: 12px !important; }
+
+/* ── 19. 数字用正文色，状态用小圆点 ───────────────────────────────────────────
+   知识库指标卡、服务器监控的大数字原来按「语气」染成橙 / 蓝 / 紫 / 绿 / 红，一屏五六种颜色，
+   读起来像装饰。规范：大数字一律正文色；需要表达状态的，在标签前放一个状态色小圆点。 */
+:root .content .kg-metric { text-align: left; cursor: default; font-family: inherit; display: flex; flex-direction: column; gap: 4px; }
+:root .content .kg-metric[onclick], :root .content .kg-metric:not(:disabled) { cursor: pointer; }
+:root .content .kg-metric > span { font-size: var(--ds-fs-cap) !important; color: var(--ds-ink-3) !important; display: inline-flex; align-items: center; gap: 6px; }
+:root .content .kg-metric > strong { font-size: var(--ds-fs-num) !important; font-weight: 500 !important; color: var(--ds-ink) !important; line-height: 1.25; }
+:root .content .kg-metric > small { font-size: var(--ds-fs-cap) !important; color: var(--ds-ink-3) !important; }
+:root .content :is(.kg-metric-good, .kg-metric-warn, .kg-metric-bad) > span::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0;
+}
+:root .content .kg-metric-good > span::before { background: var(--ds-good); }
+:root .content .kg-metric-warn > span::before { background: var(--ds-warn); }
+:root .content .kg-metric-bad > span::before { background: var(--ds-bad); }
+:root .content .met .ml { font-size: var(--ds-fs-cap) !important; color: var(--ds-ink-3) !important; margin-bottom: 6px !important; }
+:root .content .met .mv { font-size: var(--ds-fs-num) !important; font-weight: 500 !important; color: var(--ds-ink) !important; }
+:root .content .met .ms { font-size: var(--ds-fs-cap) !important; color: var(--ds-ink-3) !important; }
+/* 一组 .met 并排时合成一张 KPI 卡（同经营分析的 KPI 组） */
+:root .content :is(.g4, .g3):has(> .met) {
+  gap: 0 !important; background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: var(--ds-r-card); overflow: hidden;
+}
+:root .content :is(.g4, .g3) > .met {
+  border: 0 !important; border-radius: 0 !important; box-shadow: 1px 0 0 var(--ds-line), 0 1px 0 var(--ds-line) !important;
+  padding: 16px 18px !important;
+}
+
+/* ── 20. 卡片里的分组不再是框：系统配置的选项组、Listing 的采集字段 ─────────── */
+:root .content .hs-section :is(.hs-agent-card, .hs-tier) {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--ds-line) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 14px 0 !important;
+}
+:root .content .hs-section .hs-tiers { gap: 0 16px !important; }
+:root .content .lst-section .lst-fact {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--ds-line) !important;
+  border-radius: 0 !important;
+  padding: 12px 0 !important;
+}
+:root .content :is(.lst-dropzone, .ad-dropzone, .ad-audit-drop, .fu-drop) {
+  background: transparent !important;
+  border: 1px dashed var(--b2, var(--ds-line)) !important;
+  border-radius: var(--ds-r-card) !important;
+}
+/* 系统配置的页标题前那个图标、右上「说明已显示」开关：与其他页面的页头一致，去掉图标 */
+:root .content .hs-page-head > svg, :root .content .hs-title-icon { display: none !important; }
+:root .content .ad-audit-drop { padding: 28px 20px; text-align: center; transition: border-color .15s, background-color .15s; }
+:root .content .ad-audit-drop.over { border-color: var(--acc) !important; background: color-mix(in srgb, var(--acc) 5%, transparent) !important; }
+/* 系统配置页头：和其他页面一样的标题，不要前置图标 */
+:root .content .hs-header { padding: 0 0 20px !important; border: 0 !important; background: transparent !important; gap: 16px !important; }
+:root .content .hs-header-icon { display: none !important; }
+:root .content .hs-header-title { font-size: var(--ds-fs-h1) !important; font-weight: 600 !important; color: var(--ds-ink) !important; letter-spacing: 0 !important; }
+:root .content .hs-header-sub { font-size: var(--ds-fs-cap) !important; color: var(--ds-ink-3) !important; }
+
+/* ── 21. 控件圆角：压住皮肤层的高权重规则 ────────────────────────────────────
+   静谧 / 琉璃形状层用 `input:not([type=…]):not(…)…` 这种串联 :not() 写法，权重
+   (0,5,2) 起步，再带 !important。这里用 `:not(#ds-x)` 拿一个 ID 级权重压回规范值 ——
+   #ds-x 不存在，这个 :not() 永远成立，只为权重。 */
+:root .content :is(.inp, .pulse-input, .market-input, .market-query-input, .mk-search, .fq-input, .lst-input,
+                   .hs-input, .cp-select, .ov-select, .ov-search, .ds-input, input, textarea, select):not(#ds-x):not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  border-radius: var(--ds-r-ctl) !important;
+}
+:root .content :is(.tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .hs-save-btn, .hs-test-btn,
+                   .ap-btn, .sl-btn, .drawer-btn, .fm-btn, .ds-btn, .cds-btn, .hs-model-btn):not(#ds-x) {
+  border-radius: var(--ds-r-ctl) !important;
+}
+/* 剩下零散的非规范值：小标签 / 阶段 / 站点代码 → 胶囊；内嵌行 / 警示行 → 控件圆角 */
+:root .content :is(.mkt-baseline, .cp-anomaly-chip, .lst-save-badge, .cp-phase, .cp-mkt, .home-alert-chip):not(#ds-x) { border-radius: 999px !important; }
+:root .content :is(.cp-freshness, .listing-page-context, .listing-workflow-tabs, .sl-warn, .sl-row, .cds-row, .hs-steps, .hs-agent-tools,
+                   .kg-tabs button, .kg-view-tabs button):not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
+:root .content .ad-img:not(#ds-x) { border-radius: var(--ds-r-card) !important; }
+:root .content :is(code, .cds-id):not(#ds-x) { border-radius: 4px; }
+
+/* 零散的非规范字号 / 字重 */
+:root .content :is(.cp-kpi-value, .ad-kpi-v) { font-size: var(--ds-fs-num) !important; font-weight: 500 !important; }
+:root .content :is(.lx-badge, .hs-dot) { font-weight: 600 !important; }
+:root .content .lx-badge { font-size: 11px !important; }
+:root .content .hs-model-btn { font-size: var(--ds-fs-cap) !important; }
+:root .content .listing-workflow-tabs button { font-weight: 500 !important; }
+:root .content .listing-workflow-tabs button.active { font-weight: 600 !important; }
+:root .content .market-empty-icon { font-size: 28px !important; opacity: .6; }
+:root .content .da-ic { font-style: normal; color: var(--acc); display: inline-flex; width: 16px; height: 16px; }
+/* 服务器监控热力图的坐标字：图表坐标统一 12px */
+:root .content :is(.heat-wd, .heat-months span, .heat-months) { font-size: 12px !important; color: var(--ds-ink-3) !important; }
+:root .content .lx-badge { font-size: 12px !important; }
+:root .content .market-empty-icon { display: none !important; }
+:root .content .lst-section img:not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
+:root .content .kg-nav button:not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
+/* 行内写死 13 / 14px 圆角的小胶囊（图片翻译的站点、文件夹芯片）一律胶囊 */
+:root .content :is([style*="border-radius: 13px"], [style*="border-radius: 14px"]):not(#ds-x) { border-radius: 999px !important; }
+:root .content [style*="border-radius: 8px"]:not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
+:root .content .hs-agent-tools-hd > span { font-weight: 600 !important; }
+:root .content :is(code, .cds-id):not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
