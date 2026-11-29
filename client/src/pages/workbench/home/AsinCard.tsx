@@ -1,6 +1,7 @@
 import type { AsinPulse, PulseDelta } from "../../../api/home";
 import { amazonDp } from "../../../lib/marketplaces";
 import { symOfMarketplace } from "../lingxingCurrency";
+import { Link } from "react-router-dom";
 
 export type AsinState =
   | { kind: "idle" }
@@ -59,7 +60,10 @@ export default function AsinCard({ asin, label, marketplace, state, onRemove, on
           ? <img className="asin-thumb" src={pulse.image} alt="" loading="lazy" />
           : <div className="asin-thumb asin-thumb-ph">{asin.slice(-2)}</div>}
         <div className="asin-card-id">
-          <span className="asin-card-title" title={title}>{title}</span>
+          {/* 标题点进 ASIN 详情（走势、变化、我的库存利润、相关 Listing 都在那一页）；
+              ASIN 号仍然直达亚马逊页面。 */}
+          <Link className="asin-card-title" title={title}
+                to={`/asin/${encodeURIComponent(asin)}?marketplace=${encodeURIComponent(marketplace)}`}>{title}</Link>
           <span className="asin-card-sub">
             <a href={amazonDp(asin, marketplace)} target="_blank" rel="noreferrer" className="asin-link">{asin}</a>
             {pulse?.brand && <span className="asin-brand">· {pulse.brand}</span>}

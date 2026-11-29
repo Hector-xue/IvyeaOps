@@ -43,6 +43,7 @@ import SessionRail from "../components/console/SessionRail";
 import { TopbarSlotHost } from "../lib/uiSlots";
 import { BOARD_PREFS_EVENT, getPinnedBoards, pushRecentBoard } from "../lib/boardPrefs";
 import { TOURS, hasTour } from "../lib/tours";
+import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
 // mounted after first visit and merely hidden when inactive — so an in-progress
@@ -415,6 +416,26 @@ export default function MainLayout() {
   //
   // 只在**停留在任务台时**同步，包含记成空串：「新建任务」和删除会话都会把地址栏
   // 清干净，那一刻这里也就跟着忘掉旧会话，不会再把它拽回来。
+  // 收件箱未读数：60 秒一轮（页面不可见时不问），收件箱里读了 / 处理了会广播事件立刻刷新。
+  const [inboxUnread, setInboxUnread] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const pull = () => {
+      if (document.visibilityState !== "visible") return;
+      fetchInbox().then((d) => { if (alive) setInboxUnread(d.unread || 0); }).catch(() => { /* 徽标拿不到就不显示 */ });
+    };
+    pull();
+    const t = window.setInterval(pull, 60000);
+    window.addEventListener(INBOX_CHANGED_EVENT, pull);
+    document.addEventListener("visibilitychange", pull);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+      window.removeEventListener(INBOX_CHANGED_EVENT, pull);
+      document.removeEventListener("visibilitychange", pull);
+    };
+  }, []);
+
   const [lastConsoleSession, setLastConsoleSession] = useState("");
   useEffect(() => {
     if (location.pathname === "/console") setLastConsoleSession(activeSessionId);
@@ -439,6 +460,9 @@ export default function MainLayout() {
     >
       <i className="ic"><Icon name={b.icon} /></i>
       <span className="ni-label">{b.label}</span>
+      {b.to === "/inbox" && inboxUnread > 0 && (
+        <span className="ni-badge" aria-label={`${inboxUnread} 条未读`}>{inboxUnread > 99 ? "99+" : inboxUnread}</span>
+      )}
     </NavLink>
   );
 

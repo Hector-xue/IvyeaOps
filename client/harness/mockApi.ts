@@ -1527,6 +1527,98 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     "timezone": "Asia/Shanghai"
   }],
   ["/deep-analysis/history", { items: [] }],
+  // ── 2026-11 整改：我的店铺·利润/库存、ASIN 详情、收件箱 ───────────────────
+  // ?stale=1：装成领星连不上、退回旧缓存的样子。
+  ["/store/inventory", () => {
+    const stale = new URLSearchParams(location.search).get("stale") === "1";
+    const mk = (i: number, o: Record<string, unknown>) => ({
+      sid: 101, store: "Ivyea-US", currency: "USD", msku: `IV-LAMP-${i}`, asin: `B0DEMO000${i}`,
+      name: ["折叠台灯 暖光", "桌面收纳盒 三层", "旅行收纳袋 6 件套", "硅胶厨房铲", "便携风扇 USB"][i % 5],
+      image: "", fulfillable: 0, inbound: 0, reserved: 0, unsellable: 0, days_of_supply: null,
+      daily_sales: null, cover_days: null, restock: null, excess: 0, age_181_365: 0, age_365_plus: 0,
+      storage_next_month: 1.2, health: "", recommended_action: "", sell_through: null, status: "ok", dormant: false, ...o });
+    return {
+      rows: [
+        mk(1, { fulfillable: 0, inbound: 0, status: "out", daily_sales: null }),
+        mk(2, { fulfillable: 42, inbound: 0, days_of_supply: 6, daily_sales: 7, cover_days: 6, restock: 378, status: "low" }),
+        mk(3, { fulfillable: 120, inbound: 200, days_of_supply: 30, daily_sales: 4, cover_days: 80, restock: 0, status: "ok" }),
+        mk(4, { fulfillable: 900, days_of_supply: 300, daily_sales: 3, cover_days: 300, restock: 0, excess: 520,
+                age_365_plus: 80, status: "excess", recommended_action: "Create removal order" }),
+        mk(5, { store: "Ivyea-UK", currency: "GBP", sid: 102, fulfillable: 60, inbound: 30, days_of_supply: 15,
+                daily_sales: 4, cover_days: 22.5, restock: 150, status: "ok" }),
+        mk(6, { dormant: true, status: "out" }),
+      ],
+      stores: [
+        { sid: 101, store: "Ivyea-US", currency: "USD", skus: 4, dormant: 1, out: 1, low: 1, excess: 1, storage_next_month: 38.4, synced_at: "2026-11-28T08:00:00+00:00" },
+        { sid: 102, store: "Ivyea-UK", currency: "GBP", skus: 1, dormant: 0, out: 0, low: 0, excess: 0, storage_next_month: 6.1, synced_at: "2026-11-28T08:00:00+00:00" },
+      ],
+      summary: { skus: 5, out: 1, low: 1, excess: 1, restock_skus: 2, dormant: 1 },
+      params: { target_days: 60, warn_days: 21 },
+      synced_at: stale ? "2026-09-04T07:03:53+00:00" : "2026-11-28T08:00:00+00:00",
+      stale: stale ? "令牌接口错误 2001013: app authentication failed" : "",
+    };
+  }],
+  ["/store/profit", {
+    rows: [
+      { sid: 101, store: "Ivyea-US", currency: "USD", asin: "B0DEMO0004", sales: 820.5, ads_cost: 310.2, profit: -64.8, margin: -0.079, tacos: 0.378 },
+      { sid: 101, store: "Ivyea-US", currency: "USD", asin: "B0DEMO0002", sales: 2410, ads_cost: 260, profit: 612.4, margin: 0.254, tacos: 0.108 },
+      { sid: 102, store: "Ivyea-UK", currency: "GBP", asin: "B0DEMO0005", sales: 640, ads_cost: 88, profit: 141.2, margin: 0.221, tacos: 0.1375 },
+    ],
+    stores: [
+      { sid: 101, store: "Ivyea-US", currency: "USD", asins: 2, sales: 3230.5, ads_cost: 570.2, profit: 547.6, margin: 0.1695, tacos: 0.1765, losing: 1, synced_at: "2026-11-28T08:00:00+00:00" },
+      { sid: 102, store: "Ivyea-UK", currency: "GBP", asins: 1, sales: 640, ads_cost: 88, profit: 141.2, margin: 0.221, tacos: 0.1375, losing: 0, synced_at: "2026-11-28T08:00:00+00:00" },
+    ],
+    summary: { asins: 3, losing: 1, stores: 2 }, window: "近 7 天（不含今天）", days: 7, stale: "",
+  }],
+  ["/inbox/read", { ok: true, added: 1 }],
+  ["/inbox/read-all", { ok: true, added: 3 }],
+  ["/inbox", {
+    unread: 4, errors: {},
+    items: [
+      { id: "conn:lingxing:x", kind: "connection", level: "crit", title: "领星连不上",
+        body: "令牌接口错误 2001013: app authentication failed。AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。",
+        ts: now - 600000, link: "/store?panel=config", sticky: true, read: false },
+      { id: "ticket:t1", kind: "ticket", level: "warn", title: "工单等你确认：否词(加否定关键词) · 低质流量词",
+        body: "该词 ACOS 90% 纯烧钱，否定", ts: now - 3600000, link: "/store?tab=tickets&focus=t1", sticky: true, read: false },
+      { id: "alert:1", kind: "alert", level: "warn", title: "自有 折叠台灯 · 大类排名变了", body: "1820 → 2540（US）",
+        ts: now - 7200000, link: "/asin/B0DEMO0001?marketplace=US", read: false },
+      { id: "run:1", kind: "schedule", level: "info", title: "定时任务「每日广告巡检」跑完了",
+        body: "3 个活动 ACOS 超目标，建议降低 2 个关键词竞价。", ts: now - 86400000, link: "/schedules", read: false },
+      { id: "alert:2", kind: "alert", level: "info", title: "竞品 B0DEMO0009 · 价格变了", body: "29.99 → 24.99（US）",
+        ts: now - 2 * 86400000, link: "/asin/B0DEMO0009?marketplace=US", read: true },
+    ],
+  }],
+  ["/asin/", () => {
+    const hist = Array.from({ length: 30 }, (_, i) => ({
+      ts: now - (29 - i) * 86400000, marketplace: "US", data_source: "sorftime",
+      price: i < 20 ? 29.99 : 24.99, bsr: 1800 + Math.round(Math.sin(i / 3) * 300) + i * 10,
+      est_sales: 480 + Math.round(Math.cos(i / 4) * 60), rating: 4.3, review_count: 2010 + i,
+    }));
+    return {
+      asin: "B0DEMO0001", marketplace: "US", errors: {},
+      monitor: {
+        watch: [{ id: "w1", asin: "B0DEMO0001", marketplace: "US", data_source: "sorftime", kind: "own", label: "折叠台灯", ts: now }],
+        history: hist,
+        latest: { ts: now, marketplace: "US", data_source: "sorftime", metrics: {
+          brand: "Ivyea Home", image: "", price: 24.99, bsr: 2140, bsr_category: "Home & Kitchen",
+          sub_category: "Desk Lamps", sub_rank: 38, est_sales: 512, rating: 4.3, review_count: 2039, variations: 3 } },
+        changes: [
+          { ts: now - 9 * 86400000, metric: "price", from: 29.99, to: 24.99 },
+          { ts: now - 2 * 86400000, metric: "bsr", from: 1910, to: 2140 },
+        ],
+      },
+      listing: [{ id: "p-demo", asin: "B0DEMO0001", marketplace: "US", status: "copywritten", title: "折叠台灯 Listing 重写", created_at: now / 1000 - 86400 * 3, updated_at: now / 1000 - 3600 }],
+      analyses: [{ id: "a1", tool: "competitor", title: "竞品反查", query: "B0DEMO0001", country: "US", ts: now / 1000 - 86400 * 5 }],
+      audits: [{ job_id: "j1", asin: "B0DEMO0001", marketplace: "US", status: "done", created_at: "2026-11-20T10:00:00", finished_at: "2026-11-20T10:09:00", mode: "full" }],
+      store: {
+        inventory: [{ sid: 101, store: "Ivyea-US", currency: "USD", msku: "IV-LAMP-1", asin: "B0DEMO0001", name: "折叠台灯 暖光", image: "",
+          fulfillable: 42, inbound: 0, reserved: 3, unsellable: 0, days_of_supply: 6, daily_sales: 7, cover_days: 6, restock: 378,
+          excess: 0, age_181_365: 0, age_365_plus: 0, storage_next_month: 2.1, health: "", recommended_action: "", sell_through: null, status: "low", dormant: false }],
+        profit: [{ sid: 101, store: "Ivyea-US", currency: "USD", asin: "B0DEMO0001", sales: 2410, ads_cost: 260, profit: 612.4, margin: 0.254, tacos: 0.108 }],
+        inventory_synced_at: "2026-11-28T08:00:00+00:00", profit_synced_at: "2026-11-28T08:00:00+00:00",
+      },
+    };
+  }],
   // 图片翻译：独立 axios 实例（baseURL /api/image-translate）。
   ["/image-translate/langs", { langs: [
     { code: "de", lang: "German", locale: "de-DE", label: "德国" },
@@ -1608,6 +1700,10 @@ function match(url: string): Canned {
 const SLOW_PATHS: [string, number][] = [
   ["/ivyea-agent/model/providers", 320],
   ["/settings/model-catalog", 320],
+  // 利润 / 库存 / 收件箱 / ASIN 详情：都是「打开才去取」，同类死锁要验得到。
+  ["/store/", 320],
+  ["/inbox", 320],
+  ["/asin/", 320],
 ];
 
 const delayFor = (url: string): number => {

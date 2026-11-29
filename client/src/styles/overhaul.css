@@ -87,3 +87,182 @@
 .login-switch{margin-top:20px;font-size:var(--fs-13);color:var(--t3);text-align:center}
 .login-switch a{color:var(--acc);cursor:pointer;font-weight:500;margin-left:2px}
 .kg-empty-note{font-size:var(--fs-13);color:var(--t3);padding:6px 0 2px}
+
+/* ── 我的店铺 · 广告 tab 的两段（看板 / 优化建议） ─────────────────────────── */
+.ov-seg-row{display:flex;gap:6px;padding:16px 0 0;flex-shrink:0}
+.home-ops-scroll .ov-seg-row{padding-top:0;margin-bottom:12px}
+
+/* ── 利润 / 库存 / ASIN 详情 / 收件箱 共用（ov-）──────────────────────────────
+   版式原则：发丝线分隔、数字右对齐、留白撑层次；卡片只用在「可点的东西」上。 */
+.ov-board{display:flex;flex-direction:column;gap:16px;min-width:0}
+.ov-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ov-spacer{flex:1}
+.ov-muted{color:var(--t3);font-size:var(--fs-12)}
+.ov-inline-field{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-13);color:var(--t2)}
+.ov-inline-field .inp{width:64px;height:30px;text-align:center;padding:0 6px}
+.ov-error{font-size:var(--fs-13);color:var(--red);background:color-mix(in srgb,var(--red) 7%,transparent);
+  border-radius:8px;padding:10px 12px}
+.ov-stale{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-size:var(--fs-13);color:var(--t2);
+  background:color-mix(in srgb,var(--amber) 9%,transparent);border-radius:8px;padding:10px 14px}
+.ov-stale b{color:var(--t);font-weight:600}
+.ov-stale-why{color:var(--t3);font-size:var(--fs-12);max-width:46ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-stale-fix{margin-left:auto;color:var(--acc);font-weight:500;white-space:nowrap}
+.ov-skel{display:grid;gap:10px}
+
+.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--b);
+  border:1px solid var(--b);border-radius:10px;overflow:hidden}
+.ov-kpi{background:var(--bg);padding:14px 16px}
+.ov-kpi-v{font-size:22px;font-weight:500;color:var(--t);line-height:1.2;font-variant-numeric:tabular-nums}
+.ov-kpi-l{font-size:var(--fs-12);color:var(--t3);margin-top:4px}
+.ov-kpi.bad .ov-kpi-v{color:var(--red)}
+.ov-kpi.warn .ov-kpi-v{color:var(--amber)}
+.ov-kpi.good .ov-kpi-v{color:var(--acc)}
+
+.ov-store-line{display:flex;gap:16px;flex-wrap:wrap;font-size:var(--fs-12);color:var(--t3)}
+.ov-store-line span{color:var(--t2)}
+
+.ov-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ov-chips{display:flex;gap:6px;flex-wrap:wrap}
+.ov-chip{padding:5px 12px;font-size:var(--fs-12);border-radius:999px;border:1px solid var(--b);background:transparent;
+  color:var(--t2);cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:background .15s,color .15s,border-color .15s}
+.ov-chip:hover{color:var(--t);border-color:var(--b2)}
+.ov-chip.active{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:color-mix(in srgb,var(--acc) 40%,transparent);color:var(--acc);font-weight:600}
+.ov-chip-n{font-size:var(--fs-11);color:inherit;opacity:.75;font-variant-numeric:tabular-nums}
+.ov-select{height:30px;width:auto;min-width:120px}
+.ov-search{height:30px;width:200px}
+
+.ov-table-wrap{overflow-x:auto;border-top:1px solid var(--b)}
+.ov-table{width:100%;border-collapse:collapse;font-size:var(--fs-13)}
+.ov-table th{text-align:left;font-weight:500;font-size:var(--fs-12);color:var(--t3);padding:10px 12px;
+  border-bottom:1px solid var(--b);white-space:nowrap}
+.ov-table td{padding:10px 12px;border-bottom:1px solid var(--b);color:var(--t);vertical-align:middle}
+.ov-table tr:hover td{background:color-mix(in srgb,var(--t) 2.5%,transparent)}
+.ov-table .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ov-table th:first-child,.ov-table td:first-child{padding-left:0}
+.ov-neg{color:var(--red)}
+.ov-dim td{opacity:.55}
+.ov-prod{display:flex;align-items:center;gap:10px;min-width:220px}
+.ov-prod img{width:36px;height:36px;object-fit:contain;border-radius:6px;background:var(--bg2);flex-shrink:0}
+.ov-prod-name{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-prod-sub{font-size:var(--fs-12);color:var(--t3);margin-top:2px}
+.ov-asin{color:var(--acc);font-variant-numeric:tabular-nums;text-decoration:none}
+.ov-asin:hover{text-decoration:underline}
+.ov-status{display:inline-block;font-size:var(--fs-12);padding:2px 8px;border-radius:999px;background:var(--bg2);color:var(--t2)}
+.ov-status.out{background:color-mix(in srgb,var(--red) 12%,transparent);color:var(--red)}
+.ov-status.low{background:color-mix(in srgb,var(--amber) 14%,transparent);color:var(--amber)}
+.ov-status.excess{background:color-mix(in srgb,var(--t3) 12%,transparent);color:var(--t2)}
+.ov-action{margin-left:8px}
+.ov-empty{padding:36px 0;text-align:center;color:var(--t3);font-size:var(--fs-13)}
+.ov-more{padding-top:4px}
+.ov-link-btn{align-self:flex-start;background:none;border:0;padding:0;color:var(--acc);font-size:var(--fs-13);cursor:pointer}
+.ov-link-btn:hover{text-decoration:underline}
+
+.ov-store-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.ov-store-card{text-align:left;background:var(--bg);border:1px solid var(--b);border-radius:12px;padding:14px 16px;cursor:pointer;
+  transition:border-color .15s,box-shadow .15s}
+.ov-store-card:hover{border-color:var(--b2)}
+.ov-store-card.active{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.ov-store-card-name{font-size:var(--fs-12);color:var(--t3)}
+.ov-store-card-v{font-size:20px;font-weight:500;color:var(--t);margin:4px 0;font-variant-numeric:tabular-nums}
+.ov-store-card-v.neg{color:var(--red)}
+.ov-store-card-sub{font-size:var(--fs-12);color:var(--t2)}
+.ov-store-card-warn{font-size:var(--fs-12);color:var(--red);margin-top:6px}
+@media (max-width:640px){
+  .ov-search{width:100%}
+  .ov-kpi{padding:12px}
+  .ov-kpi-v{font-size:18px}
+  .ov-stale-fix{margin-left:0}
+}
+/* 表单控件不继承 font-family：按钮做的卡片 / 胶囊 / 原生下拉都要显式继承，
+   否则会退回系统 UI 字体，和旁边的字对不上。按钮卡片内容要顶对齐（按钮默认垂直居中）。 */
+.ov-store-card,.ov-chip,.cap-scope-btn,.ov-link-btn,.ov-select{font-family:inherit}
+.ov-store-card{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}
+.ov-select{font-size:var(--fs-13);padding:0 8px;color:var(--t)}
+
+/* ── ASIN 详情（ad-）───────────────────────────────────────────────────────── */
+.ad-page{display:flex;flex-direction:column;gap:20px;max-width:1240px}
+.ad-head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.ad-img{width:72px;height:72px;object-fit:contain;border-radius:12px;background:var(--bg2);flex-shrink:0}
+.ad-img-empty{border:1px dashed var(--b2);background:transparent}
+.ad-head-main{flex:1;min-width:240px}
+.ad-crumb{font-size:var(--fs-12);color:var(--t3);display:flex;gap:6px;margin-bottom:4px}
+.ad-crumb a{color:var(--t3)}
+.ad-crumb a:hover{color:var(--acc)}
+.ad-title{margin:0 0 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ad-tag{font-size:var(--fs-12);font-weight:500;padding:2px 8px;border-radius:999px;background:var(--bg2);color:var(--t2)}
+.ad-tag.own{background:color-mix(in srgb,var(--acc) 12%,transparent);color:var(--acc)}
+.ad-sub{display:flex;gap:12px;flex-wrap:wrap;font-size:var(--fs-13);color:var(--t3)}
+.ad-asin{font-variant-numeric:tabular-nums;color:var(--t2)}
+.ad-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ad-actions .cp-btn{height:32px;display:inline-flex;align-items:center;text-decoration:none}
+.ad-jump{width:160px;height:32px}
+.ad-note{margin-top:-8px}
+.ad-empty{text-align:left;padding:18px 0}
+.ad-section{display:flex;flex-direction:column;gap:12px;min-width:0}
+.ad-section-hd{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ad-section-hd h2{font-size:var(--fs-14);font-weight:600;color:var(--t);margin:0}
+.ad-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:28px 40px;
+  border-top:1px solid var(--b);padding-top:20px}
+.ad-list{list-style:none;margin:0;padding:0}
+.ad-list li{display:grid;grid-template-columns:96px 1fr auto;gap:12px;align-items:baseline;padding:9px 0;
+  border-bottom:1px solid var(--b);font-size:var(--fs-13);color:var(--t)}
+.ad-list li:last-child{border-bottom:0}
+.ad-list li a{color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ad-list-when{color:var(--t3);font-size:var(--fs-12);font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ad-list-v{color:var(--t2);text-align:right;font-variant-numeric:tabular-nums}
+.ad-list-foot{display:block !important;color:var(--t3);font-size:var(--fs-12) !important}
+.ad-mkt{margin-left:8px}
+@media (max-width:640px){
+  .ad-grid{grid-template-columns:1fr}
+  .ad-list li{grid-template-columns:72px 1fr;}
+  .ad-list-v{grid-column:2;text-align:left}
+  .ad-jump{width:100%}
+}
+
+/* ── 收件箱（ib-）与侧栏未读徽标 ──────────────────────────────────────────── */
+.ni-badge{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;
+  font-size:11px;font-weight:600;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}
+.sb.collapsed .ni-badge{position:absolute;top:4px;right:6px;min-width:8px;height:8px;padding:0;font-size:0}
+.ib-page{display:flex;flex-direction:column;gap:14px;max-width:920px}
+.ib-title{display:flex;align-items:baseline;margin-bottom:0}
+.ib-readall{margin-left:auto;font-size:var(--fs-13)}
+.ib-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--b)}
+.ib-item{width:100%;display:grid;grid-template-columns:10px 1fr auto;gap:12px;align-items:start;text-align:left;
+  padding:14px 4px;border:0;border-bottom:1px solid var(--b);background:transparent;cursor:pointer;font-family:inherit;color:var(--t)}
+.ib-item:hover{background:color-mix(in srgb,var(--t) 2.5%,transparent)}
+.ib-dot{width:8px;height:8px;border-radius:50%;margin-top:7px;background:var(--acc)}
+.ib-item.warn .ib-dot{background:var(--amber)}
+.ib-item.crit .ib-dot{background:var(--red)}
+.ib-item.read .ib-dot{background:transparent;box-shadow:inset 0 0 0 1px var(--b2)}
+.ib-item.read .ib-item-title{color:var(--t2);font-weight:400}
+.ib-main{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ib-row{display:flex;align-items:baseline;gap:8px;min-width:0}
+.ib-kind{flex-shrink:0;font-size:var(--fs-12);color:var(--t3)}
+.ib-item-title{font-size:var(--fs-14);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-body{font-size:var(--fs-13);color:var(--t2);line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ib-when{font-size:var(--fs-12);color:var(--t3);white-space:nowrap;font-variant-numeric:tabular-nums;padding-top:2px}
+.ib-empty{text-align:left;padding:28px 0}
+.ni{position:relative}
+a.asin-card-title{text-decoration:none;display:block}
+a.asin-card-title:hover{color:var(--acc)}
+
+/* ── 全局搜索（⌘K）里板块以外的命中：一行一条 ───────────────────────────── */
+.tv-rows{display:flex;flex-direction:column;gap:2px}
+.tv-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:8px;
+  background:transparent;color:var(--t2);text-align:left;cursor:pointer;font-family:inherit;font-size:var(--fs-13);min-width:0}
+.tv-row.cursor,.tv-row:hover{background:var(--bg3);color:var(--t)}
+.tv-row-label{color:var(--t);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+.tv-row-sub{color:var(--t3);font-size:var(--fs-12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.tv-sec-title{font-size:var(--fs-12);letter-spacing:0}
+
+/* ── 定时任务模板 ─────────────────────────────────────────────────────────── */
+.sch-tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:4px 0 16px}
+.sch-tpl{display:flex;flex-direction:column;gap:6px;border:1px solid var(--b);border-radius:12px;padding:16px;background:var(--bg)}
+.sch-tpl-name{font-size:var(--fs-14);font-weight:600;color:var(--t)}
+.sch-tpl-desc{font-size:var(--fs-13);color:var(--t2);line-height:1.6;flex:1}
+.sch-tpl-foot{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:var(--fs-12);color:var(--t3)}
+.sch-new{align-self:flex-start}
+/* KPI 格子的分隔线改用每格自己的投影线：容器底色当缝的做法，在格子数排不满一行时
+   会把空位露成一块灰。 */
+.ov-kpis{background:var(--bg);gap:0}
+.ov-kpi{box-shadow:1px 0 0 var(--b),0 1px 0 var(--b)}

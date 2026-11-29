@@ -50,6 +50,8 @@ const LingXingOperate = lazy(() => import("./LingXingOperate"));
 const LingXingBrowse = lazy(() => import("./LingXingBrowse"));
 const LingXingAudit = lazy(() => import("./LingXingAudit"));
 const LingXingConfig = lazy(() => import("./LingXingConfig"));
+const ProfitBoard = lazy(() => import("./home/ProfitBoard"));
+const InventoryBoard = lazy(() => import("./home/InventoryBoard"));
 
 const STORAGE_MKT = "ivyea-ops-pulse-marketplace";
 const STORAGE_TAB = "ivyea-ops-home-tab";
@@ -64,7 +66,7 @@ const MARKETPLACES = [
 
 type HomeTab =
   | "market" | "keyword" | "competitor" | "own"                 // 市场侧
-  | "promo" | "ads" | "suggest" | "tickets";                    // 经营侧
+  | "ads" | "profit" | "inventory" | "promo" | "tickets";       // 经营侧
 type TabGroup = "market" | "ops";
 
 /** 齿轮里的三块。低频、工具性，不该和「广告看板」抢主 tab 行。 */
@@ -80,17 +82,25 @@ const TABS: { key: HomeTab; label: string; group: TabGroup }[] = [
   { key: "keyword", label: "关键词", group: "market" },
   { key: "competitor", label: "竞品", group: "market" },
   { key: "own", label: "自有 ASIN", group: "market" },
-  { key: "promo", label: "促销日历", group: "ops" },
-  { key: "ads", label: "广告看板", group: "ops" },
-  { key: "suggest", label: "优化建议", group: "ops" },
+  // 我的店铺五个：广告（看板 / 优化建议两段）、利润、库存、促销、工单。
+  // 「优化建议」原来是单独一个 tab，它本来就是广告的优化，收进广告 tab 的分段里。
+  { key: "ads", label: "广告", group: "ops" },
+  { key: "profit", label: "利润", group: "ops" },
+  { key: "inventory", label: "库存", group: "ops" },
+  { key: "promo", label: "促销", group: "ops" },
   { key: "tickets", label: "工单", group: "ops" },
 ];
 const TAB_KEYS = new Set(TABS.map((t) => t.key));
 
-/** 老书签 / 老 localStorage 里的 tab → 现在的去处。「类目大盘」并进了「大盘」。 */
+/** 老书签 / 老 localStorage 里的 tab → 现在的去处。「类目大盘」并进了「大盘」，
+ *  「优化建议」并进了「广告」（由 adsSegFromUrl 落到对应分段）。 */
 function normalizeTab(v: string | null): string | null {
-  return v === "category" ? "market" : v;
+  if (v === "category") return "market";
+  if (v === "suggest") return "ads";
+  return v;
 }
+
+type AdsSeg = "board" | "suggest";
 
 /** 这个 tab 属于哪一页。认不出来的返回 null。 */
 function sideOf(v: string | null): TabGroup | null {
@@ -127,7 +137,7 @@ function PanelFallback({ what }: { what: string }) {
  *
  * 店铺选择器只在**按单店取数**的 tab（优化建议 / 工单）出现。促销日历和广告看板
  * 有自己的店铺范围（可以看全部店铺），顶栏再放一个会让人以为两者联动。 */
-function OpsContextBar({ tab, onOpenConfig }: { tab: HomeTab; onOpenConfig: () => void }) {
+function OpsContextBar({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSeg; onOpenConfig: () => void }) {
   const { status, sellers, storeSid, setStoreSid, enableMaster } = useLingXing();
   const configured = !!status?.openapi_configured;
   const enabled = !!status?.master_enabled;
@@ -143,7 +153,7 @@ function OpsContextBar({ tab, onOpenConfig }: { tab: HomeTab; onOpenConfig: () =
     ? (broken ? `${conn?.error || "连接失败"}\n\n${conn?.hint || ""}\n\n` : "")
       + `OpenAPI：${configured ? "已配置" : "未配置"}\n数据总开关：${enabled ? "开" : "关"}\n操作开关：${writable ? "开（可写）" : "关（只读）"}`
     : "";
-  const perStore = tab === "suggest" || tab === "tickets";
+  const perStore = tab === "tickets" || (tab === "ads" && adsSeg === "suggest");
   return (
     <div className="home-ops-bar" data-tour="home-ops-status">
       {status && (
@@ -177,8 +187,10 @@ function TicketBadge() {
   return null;
 }
 
-function OpsTabBody({ tab, onOpenConfig, focusTicket, onFocusConsumed, onGoTickets }: {
+function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocusConsumed, onGoTickets }: {
   tab: HomeTab;
+  adsSeg: AdsSeg;
+  setAdsSeg: (s: AdsSeg) => void;
   onOpenConfig: () => void;
   focusTicket: string;
   onFocusConsumed: () => void;
@@ -196,7 +208,9 @@ function OpsTabBody({ tab, onOpenConfig, focusTicket, onFocusConsumed, onGoTicke
     );
   }
   // 促销/广告自己会用 LingXingGate 判断并给出去处；建议/工单没有那层，在这里兜住。
-  if (!status?.master_enabled && (tab === "suggest" || tab === "tickets")) {
+  const needsData = tab === "tickets" || tab === "profit" || tab === "inventory"
+    || (tab === "ads" && adsSeg === "suggest");
+  if (!status?.master_enabled && needsData) {
     return (
       <div className="cp-empty">
         <div className="cp-empty-title">还没接上领星</div>
@@ -213,9 +227,18 @@ function OpsTabBody({ tab, onOpenConfig, focusTicket, onFocusConsumed, onGoTicke
 
   return (
     <Suspense fallback={<PanelFallback what="面板" />}>
+      {tab === "ads" && (
+        <>
+          <div className="ov-seg-row">
+            <button className={"cap-scope-btn" + (adsSeg === "board" ? " active" : "")} onClick={() => setAdsSeg("board")}>看板</button>
+            <button className={"cap-scope-btn" + (adsSeg === "suggest" ? " active" : "")} onClick={() => setAdsSeg("suggest")}>优化建议</button>
+          </div>
+          {adsSeg === "board" ? <AdsBoard /> : <LingXingSuggest storeSid={storeSid} onGoTickets={onGoTickets} />}
+        </>
+      )}
+      {tab === "profit" && <ProfitBoard />}
+      {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
-      {tab === "ads" && <AdsBoard />}
-      {tab === "suggest" && <LingXingSuggest storeSid={storeSid} onGoTickets={onGoTickets} />}
       {tab === "tickets" && (
         <LingXingOperate focusTicket={focusTicket} onFocusConsumed={onFocusConsumed} />
       )}
@@ -328,7 +351,18 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [alertReloadKey, setAlertReloadKey] = useState(0);
-  const [focusTicket, setFocusTicket] = useState("");
+  // 收件箱里的工单条目带着 ?focus=<工单号> 进来，直接定位到那一张。
+  const [focusTicket, setFocusTicket] = useState(() => params.get("focus") || "");
+  const [adsSeg, setAdsSegRaw] = useState<AdsSeg>(() =>
+    params.get("tab") === "suggest" || params.get("seg") === "suggest"
+      || (!params.get("tab") && localStorage.getItem(STORAGE_STORE_TAB) === "suggest")
+      ? "suggest" : "board");
+  const setAdsSeg = (v: AdsSeg) => {
+    setAdsSegRaw(v);
+    const next = new URLSearchParams(params);
+    if (v === "suggest") next.set("seg", "suggest"); else next.delete("seg");
+    setParams(next, { replace: true });
+  };
   // 齿轮对话框。深链 ?panel=config 会直接把它打开（领星板块的老书签就落在这儿）。
   const [toolPanel, setToolPanel] = useState<ToolPanel | null>(() => {
     const p = params.get("panel");
@@ -394,7 +428,7 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
         {/* 站点/数据源只对市场侧有意义（经营侧按**店铺**取数），所以这一条随组换掉，
             而不是把两套控件并排堆在一起让人猜哪个管哪边。 */}
         {isOps ? (
-          <OpsContextBar tab={tab} onOpenConfig={openConfig} />
+          <OpsContextBar tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} />
         ) : (
           <div data-tour="home-source" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <DataSourcePicker value={dataSource} onChange={changeDataSource} surface="home" />
@@ -454,13 +488,13 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
         {isOps ? (
           // 领星那几块是普通文档流，塞进 .home-cockpit（height:100%;overflow:hidden）
           // 会撑破外壳；促销/广告自带 .cp-page，自己会滚。
-          SELF_SCROLLING.includes(tab) ? (
-            <OpsTabBody tab={tab} onOpenConfig={openConfig} focusTicket={focusTicket}
+          (SELF_SCROLLING.includes(tab) && !(tab === "ads" && adsSeg === "suggest")) ? (
+            <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
                         onFocusConsumed={() => setFocusTicket("")}
                         onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />
           ) : (
             <div className="home-ops-scroll">
-              <OpsTabBody tab={tab} onOpenConfig={openConfig} focusTicket={focusTicket}
+              <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
                           onFocusConsumed={() => setFocusTicket("")}
                           onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />
             </div>

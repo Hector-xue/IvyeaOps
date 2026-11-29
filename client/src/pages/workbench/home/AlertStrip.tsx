@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { fetchAlerts, type AlertItem } from "../../../api/home";
 import type { DataSourceId } from "../../../lib/dataSource";
 import { symOfMarketplace } from "../lingxingCurrency";
+import { useNavigate } from "react-router-dom";
 
 const METRIC_LABEL: Record<string, string> = {
   price: "价格", bsr: "BSR", est_sales: "月销", rating: "评分",
@@ -44,6 +45,7 @@ export default function AlertStrip({ reloadKey, dataSource, marketplace, onJump 
   marketplace: string;
   onJump?: (kind: "competitor" | "own", marketplace: string) => void;
 }) {
+  const navigate = useNavigate();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -75,7 +77,10 @@ export default function AlertStrip({ reloadKey, dataSource, marketplace, onJump 
               key={i}
               className={"home-alert-chip " + (up ? "up" : "down")}
               title={`${a.label || a.asin} · ${a.marketplace}`}
-              onClick={() => onJump?.(a.kind, a.marketplace)}
+              // 异动点进去看的是「这个 ASIN 怎么了」：走势和变化记录都在 ASIN 详情页。
+              // onJump 仍保留给调用方（老的切 tab 行为），没传就去详情页。
+              onClick={() => (onJump && !a.asin ? onJump(a.kind, a.marketplace)
+                : navigate(`/asin/${encodeURIComponent(a.asin)}?marketplace=${encodeURIComponent(a.marketplace)}`))}
             >
               <span className="home-alert-asin">
                 {a.label || a.asin}

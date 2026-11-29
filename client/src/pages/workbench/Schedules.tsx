@@ -184,6 +184,20 @@ function SchedulesInner() {
   const [editing, setEditing] = useState<string>("");     // task id 或 "new"
   const [expanded, setExpanded] = useState("");
   const [running, setRunning] = useState("");
+  const [adding, setAdding] = useState("");
+
+  const addTemplate = async (tp: (typeof TEMPLATES)[number]) => {
+    setAdding(tp.name);
+    try {
+      await createSchedule({ name: tp.name, cron: tp.cron, prompt: tp.prompt });
+      notify("success", `已启用「${tp.name}」，${tp.when}自动跑，结果进收件箱。`);
+      await load();
+    } catch (e: any) {
+      notify("error", errText(e, "启用失败"));
+    } finally {
+      setAdding("");
+    }
+  };
   // 调度用的是**服务器**本地时区，不是浏览器的。不写出来，跨时区的人会按自己的
   // 钟去理解「每天 09:00」，然后发现报告在半夜到。
   const [tz, setTz] = useState("");
@@ -252,18 +266,35 @@ function SchedulesInner() {
         </span>
       </div>
 
+      {tasks !== null && TEMPLATES.some((tp) => !tasks.some((t) => t.name === tp.name)) && (
+        <div className="sch-tpls">
+          {TEMPLATES.filter((tp) => !tasks.some((t) => t.name === tp.name)).map((tp) => (
+            <div className="sch-tpl" key={tp.name}>
+              <div className="sch-tpl-name">{tp.name}</div>
+              <div className="sch-tpl-desc">{tp.desc}</div>
+              <div className="sch-tpl-foot">
+                <span>{tp.when}</span>
+                <button className="cs-btn" disabled={adding === tp.name} onClick={() => void addTemplate(tp)}>
+                  {adding === tp.name ? "添加中…" : "启用"}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {editing === "new" ? (
         <TaskForm skills={skills} onCancel={() => setEditing("")}
                   onSaved={() => { setEditing(""); void load(); }} />
       ) : (
-        <button className="cs-btn" onClick={() => setEditing("new")}>+ 新建定时任务</button>
+        <button className="cs-btn sch-new" onClick={() => setEditing("new")}>自己写一个</button>
       )}
 
       <div className="cap-section">
         {tasks === null ? <div className="skeleton line lg" />
           : tasks.length === 0 ? (
             <div className="cap-empty">
-              还没有定时任务。常见用法：每天早上让 Agent 跑一遍广告巡检、每周一出一份类目大盘摘要。
+              还没有定时任务。上面的模板点「启用」就能用，跑完的结果会进收件箱。
             </div>
           ) : tasks.map((t) => (
             <div className={"sch-card" + (t.enabled ? "" : " off")} key={t.id}>
@@ -306,6 +337,29 @@ function SchedulesInner() {
     </div>
   );
 }
+
+/**
+ * 一键启用的模板。原来这一页空着只有一行说明，「常见用法」得自己照着写一遍 prompt。
+ * 模板只是预填好的任务：建出来之后和手写的一模一样，可以改、可以停、可以删。
+ * prompt 里都写明「只读」：定时任务本来就是只读的（见页头），这里再说一遍是给模型看的。
+ */
+const TEMPLATES: { name: string; cron: string; when: string; desc: string; prompt: string }[] = [
+  {
+    name: "每日广告巡检", cron: "0 9 * * *", when: "每天 09:00",
+    desc: "找出昨天花费高、没出单、超预算的活动和词，列出建议。",
+    prompt: "拉一下我所有店铺昨天的 SP 广告数据，找出：1）花费高但 0 单的关键词和搜索词；2）ACOS 明显高于目标的活动；3）今天上午就快烧完预算的活动。每一条给出可执行的调整建议（否词 / 降竞价 / 调预算）和依据。只读，不要改任何线上数据。",
+  },
+  {
+    name: "每日库存预警", cron: "30 8 * * *", when: "每天 08:30",
+    desc: "列出快断货、该补货、压库龄的 SKU。",
+    prompt: "检查我所有店铺的 FBA 库存：列出可撑天数不足 21 天的 SKU 和建议补货量，以及库龄超过 180 天、下月仓储费较高的 SKU。按紧急程度排序，每条一句话说明。只读，不要改任何线上数据。",
+  },
+  {
+    name: "每周类目周报", cron: "0 9 * * 1", when: "每周一 09:00",
+    desc: "我监控的关键词和竞品上周有什么变化。",
+    prompt: "根据市场看板里我监控的关键词和竞品 ASIN，总结上周的变化：搜索量和类目销量的走势、竞品的价格 / 排名 / 评论数变动、新出现的机会词。最后给出这周值得关注的三件事。只读。",
+  },
+];
 
 export default function Schedules() {
   return (

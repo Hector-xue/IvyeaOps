@@ -77,6 +77,11 @@ export const BOARDS: BoardEntry[] = [
     pathLabel: "~/能力市场", ready: true,
   },
   {
+    // 收件箱：审批 / 工单 / 连接失败 / 异动 / 定时任务结果收到一处，侧栏带未读数。
+    to: "/inbox", icon: "bell", label: "收件箱", group: "automation",
+    pathLabel: "~/收件箱", ready: true,
+  },
+  {
     to: "/approvals", icon: "approval", label: "待审批", group: "automation",
     pathLabel: "~/待审批", admin: false, key: "agents", ready: true,
   },
@@ -199,6 +204,7 @@ export function boardPath(b: BoardEntry): string {
 const EXTRA_PATH_LABELS: Record<string, string> = {
   // 重定向那一瞬间也别显示成 "~/"（看着像走丢了）。
   "/lingxing": "~/我的店铺",
+  "/asin": "~/ASIN",
 };
 
 const PATH_LABELS: Record<string, string> = (() => {

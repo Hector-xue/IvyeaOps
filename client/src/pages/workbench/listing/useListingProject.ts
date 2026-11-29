@@ -83,7 +83,10 @@ export interface ListingState {
 
 export function useListingProject(notify: (tone: ToastTone, text: string) => void): ListingState {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // ?project=<id> 深链（ASIN 详情页的「Listing 项目」点进来）：先选中它；列表回来时
+  // 如果它已经不在了，refreshProjects 会回落到第一个。
+  const [activeId, setActiveId] = useState<string | null>(
+    () => new URLSearchParams(window.location.search).get("project"));
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [projectLoading, setProjectLoading] = useState(false);
   const [refImages, setRefImages] = useState<RefImages>(EMPTY_REFS);
