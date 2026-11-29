@@ -153,6 +153,7 @@ async def sync_once(*, trigger: str = "scheduled", max_calls: int = _MAX_CALLS_P
                     # 令牌换不到 = 整个账号连不上：停下整轮，别挨个店撞墙
                     if _openapi.connection_state().get("ok") is False:
                         logger.info("BI 同步暂停：领星连不上（%s）", msg)
+                        _progress["done"] += 1     # 这次失败的尝试也算进度，页面别显示 0/N
                         break
                 except Exception as exc:   # noqa: BLE001 — 单天出错不拖垮整轮
                     logger.warning("BI 同步 %s %s 异常：%s", sid, day, exc, exc_info=True)
