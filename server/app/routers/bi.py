@@ -31,7 +31,16 @@ def _sids(raw: Optional[str]) -> Optional[List[int]]:
 
 
 @router.get("/status")
-def status() -> Dict[str, Any]:
+async def status() -> Dict[str, Any]:
+    # 服务刚重启时连接状态是「未知」：页面会把「领星连不上」误当成「还没开启」。
+    # 未知时就地探测一次（只换令牌，有缓存就不发请求），最多等 6 秒。
+    from app.services import lingxing_openapi as lo
+    from app.services import lingxing_service as lx
+    if lo.is_configured() and lx.is_master_enabled() and lo.connection_state().get("ok") is None:
+        try:
+            await asyncio.wait_for(lo.check_connection(), timeout=6)
+        except asyncio.TimeoutError:
+            pass
     return _sync.status()
 
 

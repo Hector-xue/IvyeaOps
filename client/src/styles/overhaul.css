@@ -319,3 +319,5 @@ a.asin-card-title:hover{color:var(--acc)}
 .bi-kpis{grid-template-columns:repeat(var(--bi-cols,4),minmax(0,1fr))}
 @media (max-width:900px){ .bi-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} }
 .bi-section .ad-list li{grid-template-columns:118px 1fr auto}
+.bi-page .bi-onboard p{font-size:var(--fs-14);font-weight:400;line-height:1.7;color:var(--t2)}
+.bi-page .bi-onboard p.ov-muted{font-size:var(--fs-12);color:var(--t3)}
