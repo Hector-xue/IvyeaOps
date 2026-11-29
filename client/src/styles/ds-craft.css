@@ -1674,3 +1674,79 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   .mkx-q { flex: 1 1 100%; min-width: 0; }
   .dsx-vsep { display: none; }
 }
+
+/* ── 42. 服务器终端 ───────────────────────────────────────────────────
+   终端是工具不是文章：铺满内容区，四周只留 12px；窗口只有一层外框。
+   （v2 给所有页面的 28/36/56 内边距 + 1360 限宽盖掉了终端原来的 8px，
+   再被 .card 规则多包一层内边距，两侧各空出 ~60px、底部按钮被挤出屏幕。）
+   用路由类 content-terminal，不用 :has(.terminal-workbench-page)——终端常驻挂载，
+   去过一次之后别的页面里也「has」它。 */
+:root .content.content-terminal:not(#ds-x) { padding: 12px !important; display: flex; flex-direction: column; }
+:root .content.content-terminal > * { max-width: none !important; }
+.content-terminal .terminal-workbench-page { flex: 1; height: auto; max-height: none; min-height: 0; }
+.content-terminal .terminal-workbench { gap: 0; }
+:root .content .terminal-main.card:not(#ds-x) {
+  padding: 0 !important; gap: 0; overflow: hidden;
+  background: var(--x-card) !important; border: 1px solid var(--x-line) !important;
+  border-radius: var(--x-r-card) !important; box-shadow: var(--x-shadow) !important;
+}
+/* 窗口头：状态点 + 名字 + 一句状态，右边一排轻按钮 */
+.content-terminal .terminal-main-toolbar { margin: 0; min-height: 0; padding: 8px 10px 8px 16px; gap: 12px; }
+.content-terminal .terminal-main-toolbar > div:first-child { align-items: center; gap: 10px; }
+.content-terminal .terminal-main-toolbar .term-dot { width: 8px; height: 8px; }
+.content-terminal .terminal-current-title { font-size: 14px; font-weight: 600; color: var(--x-ink); white-space: nowrap; }
+.content-terminal .terminal-current-meta { font-size: 12px; color: var(--x-ink-3); }
+.content-terminal .terminal-inline-actions { gap: 2px; }
+.dsx-btn.tmx-danger { color: var(--x-bad); }
+.dsx-btn.tmx-danger:hover:not(:disabled) { background: var(--x-bad-soft); color: var(--x-bad); }
+/* 终端区：去掉内层框，和窗口头之间只有一条线 */
+.content-terminal .terminal-pane-wrap { border: 0; border-top: 1px solid var(--x-line); border-radius: 0; }
+.content-terminal .cli-pane { background: var(--term-bg); }
+.content-terminal .cli-pane .cli-bar { padding: 6px 16px; gap: 12px; font-size: 12px; border-bottom: 1px solid var(--term-bar); }
+.cli-pane .cli-bar .cli-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.cli-pane .cli-bar .cli-status i { width: 6px; height: 6px; border-radius: 999px; background: currentColor; }
+.cli-pane .cli-bar .cli-status.live { color: var(--x-good, var(--acc)); }
+.cli-where { display: inline-flex; gap: 6px; min-width: 0; overflow: hidden; }
+.cli-where code { font-family: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace; font-size: 11px; padding: 1px 6px; border-radius: 6px; color: var(--x-ink-3, var(--t3)); background: color-mix(in srgb, var(--x-ink, #000) 6%, transparent); white-space: nowrap; }
+.content-terminal .cli-pane .cli-host { padding: 6px 0 0 10px; }
+/* 底部工具条：白底 + 一排小按钮 */
+.content-terminal .terminal-toolbar-dock { padding: 8px 12px; background: var(--x-card); border-top: 1px solid var(--x-line); }
+.content-terminal .xterm-action-row { margin-left: 0; gap: 6px; }
+.content-terminal .terminal-toolbar-dock .tbtn {
+  min-height: 0; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px;
+  font: inherit; font-size: 13px; font-weight: 500; color: var(--x-ink-2);
+  background: var(--x-card); border: 1px solid rgb(13 18 16 / .14); border-radius: 8px; box-shadow: 0 1px 1px rgb(16 24 20 / .04);
+}
+.content-terminal .terminal-toolbar-dock .tbtn:hover { color: var(--x-ink); border-color: rgb(13 18 16 / .24); }
+.content-terminal .terminal-toolbar-dock .tbtn.active { color: var(--x-brand); background: var(--x-brand-soft); border-color: var(--x-brand-line); }
+.content-terminal .xterm-feedback { color: var(--x-brand); font-size: 12px; }
+.content-terminal .terminal-empty { font-size: 14px; color: var(--x-ink-3); }
+/* 顶栏：终端选择器 + 归档开关 + 三个动作 */
+.tmx-tb { gap: 6px; }
+.tmx-picker { max-width: 260px; }
+.tmx-picker.on { border-color: var(--x-brand-line); background: var(--x-brand-soft); color: var(--x-brand); }
+.tmx-picker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmx-picker-n { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; color: var(--x-ink-3); background: color-mix(in srgb, var(--x-ink) 7%, transparent); }
+.tmx-arch { display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; font-size: 13px; color: var(--x-ink-2); white-space: nowrap; cursor: pointer; }
+.tmx-sep { width: 1px; height: 18px; background: var(--x-line-2); margin: 0 4px; flex-shrink: 0; }
+/* 切换终端的下拉：和全站弹出菜单同一种 */
+.term-picker-menu { min-width: 240px; padding: 6px; border-radius: 12px; background: var(--x-card); border: 1px solid var(--x-line); box-shadow: var(--x-shadow-pop); }
+.term-picker-menu .terminal-session-scroll { gap: 2px; }
+.term-picker-menu .terminal-session-item { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; font-size: 14px; }
+.term-picker-menu .terminal-session-item:hover { background: var(--x-hover); }
+.term-picker-menu .terminal-session-item.active { background: var(--x-brand-soft); box-shadow: none; }
+.term-picker-menu .terminal-session-item.active .terminal-session-name { color: var(--x-brand); font-weight: 600; }
+.term-picker-menu .terminal-session-name { font-size: 14px; }
+.term-picker-menu .terminal-session-state { font-size: 12px; opacity: 1; color: var(--x-ink-3); }
+.term-picker-menu .terminal-session-state.live { color: var(--x-good); }
+.term-dot.live { background: var(--x-good, #4ade80); box-shadow: 0 0 0 3px color-mix(in srgb, var(--x-good, #4ade80) 18%, transparent); }
+@media (max-width: 760px) {
+  :root .content.content-terminal:not(#ds-x) { padding: 8px !important; }
+  :root .content .terminal-main.card:not(#ds-x) { border-radius: 10px !important; }
+}
+/* 手机端侧栏收起时整个移出屏幕，但浮层阴影还留在左边缘一道灰；收起就不要阴影 */
+@media (max-width: 900px) { html .app > .sb.collapsed:not(#ds-x) { box-shadow: none !important; } }
+/* 手机端终端顶条：状态是中文小字，三个按钮和全站次要按钮同一种 */
+.content-terminal .terminal-unified-session-state { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--x-ink-3); }
+.content-terminal .terminal-unified-session-name { font-size: 15px; font-weight: 600; }
+.content-terminal .terminal-unified-chip { width: 36px; height: 36px; padding: 0; border-radius: 8px; background: var(--x-card); border: 1px solid rgb(13 18 16 / .14); color: var(--x-ink-2); }

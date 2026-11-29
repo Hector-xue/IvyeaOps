@@ -680,7 +680,7 @@ export default function MainLayout() {
               自己再画一行工具条，把同一个板块名写两遍、白占 44px。 */}
           <TopbarSlotHost />
         </div>
-        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "")}>
+        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}>
           {/* Persistent boards (terminal / agents) are always mounted after their
               first visit but hidden when not active, so their WebSocket and
               session state survive board switches.

@@ -29,6 +29,8 @@ import { getSettings } from "../../api/settings";
 import { errText } from "../../lib/errText";
 import { TopbarActions } from "../../lib/uiSlots";
 import { useLocation } from "react-router-dom";
+import Icon from "../../components/Icon";
+import { Button, Switch } from "../../components/ds";
 
 const LEGACY_SESSION_ID = "__legacy_ttyd__";
 const STORAGE_KEY = "ivyea-ops-terminal-current-session";
@@ -549,10 +551,10 @@ export default function Terminal() {
             </span>
             <span className="terminal-unified-session-state">
               {activeIsLegacy
-                ? (ttydStatus?.active ? "shared" : "stopped")
+                ? (ttydStatus?.active ? "运行中 · 多设备共用" : "已停止")
                 : current
-                  ? (current.archived ? "archived" : current.status)
-                  : "idle"}
+                  ? (current.archived ? "已归档" : current.status === "live" ? "运行中" : current.status === "idle" ? "空闲" : "已停止")
+                  : "未选择"}
             </span>
           </div>
           <button className="tbtn terminal-unified-chip" onClick={handleCreate} disabled={creating}>
@@ -574,13 +576,13 @@ export default function Terminal() {
            以前这里自己画一行标题栏，把"服务器终端"这个名字在顶栏下面再写一遍，
            白占 44px；而顶栏那一行只有六个字，空着。 */
         <TopbarActions active={isActiveBoard}>
-          <span className="tb-actions">
-            {/* 终端列表收进这个汉堡下拉 —— 它是"切换到哪个终端"用的，一天点几次，
+          <span className="tb-actions tmx-tb">
+            {/* 终端列表收进这个下拉 —— 它是"切换到哪个终端"用的，一天点几次，
                 却常年占着一整列。按钮上显示当前终端，不用打开也知道自己在哪。 */}
             <span className="term-picker">
               <button
                 ref={pickerBtnRef}
-                className={"tbtn term-picker-btn" + (listOpen ? " active" : "")}
+                className={"dsx-btn sm tmx-picker" + (listOpen ? " on" : "")}
                 onClick={() => {
                   const r = pickerBtnRef.current?.getBoundingClientRect();
                   setPickerRect(r ? { bottom: r.bottom, left: r.left } : null);
@@ -588,7 +590,10 @@ export default function Terminal() {
                 }}
                 title="切换终端"
               >
-                ☰ {activeIsLegacy ? "主终端" : current?.title || "未选择"} ▾
+                <Icon name="terminal" size={14} />
+                <span className="tmx-picker-name">{activeIsLegacy ? "主终端" : current?.title || "未选择"}</span>
+                <span className="tmx-picker-n dsx-num">{loading ? "…" : sessions.length + 1}</span>
+                <Icon name="chev-down" size={13} />
               </button>
               {/* **必须 portal 到 body。** 这个按钮挂在顶栏的插槽里，而顶栏只有 40px 高、
                   .tb-actions 上还有 overflow-x:auto（一轴 auto 另一轴也会变成 auto），
@@ -607,21 +612,13 @@ export default function Terminal() {
                 document.body,
               )}
             </span>
-            <span className="tb-actions-meta">
-              {loading ? "加载中…" : `${sessions.length} 个终端${showArchived ? "（含归档）" : ""}`}
-            </span>
-            <label className="tb-actions-check">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-                style={{ accentColor: "var(--acc)" }}
-              />
-              显示已归档
+            <label className="tmx-arch" title="列表里也列出已归档的终端">
+              <Switch checked={showArchived} onChange={setShowArchived} />显示已归档
             </label>
-            <button className="tbtn" onClick={() => syncSessions(currentId).catch(() => void 0)}>刷新</button>
-            <button className="tbtn" onClick={handleCreate} disabled={creating}>+ 开启新终端</button>
-            <button className="tbtn" onClick={() => fileRef.current?.click()}>📷 上传图片</button>
+            <span className="tmx-sep" />
+            <Button size="sm" kind="ghost" icon="regenerate" onClick={() => syncSessions(currentId).catch(() => void 0)}>刷新</Button>
+            <Button size="sm" kind="ghost" icon="attach" onClick={() => fileRef.current?.click()} title="上传一张图片到服务器，拿到路径贴进终端">上传图片</Button>
+            <Button size="sm" kind="primary" icon="plus" onClick={handleCreate} disabled={creating}>新终端</Button>
             <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleUpload} />
           </span>
         </TopbarActions>
@@ -719,6 +716,7 @@ export default function Terminal() {
           <section className="terminal-main card">
             <div className={`terminal-main-toolbar${isMobileLayout ? " terminal-main-toolbar-mobile-hidden" : ""}`}>
               <div>
+                <span className={`term-dot ${activeIsLegacy ? (ttydStatus?.active ? "live" : "closed") : current ? (current.archived ? "closed" : current.status) : "closed"}`} />
                 <div className="terminal-current-title">{activeIsLegacy ? "主终端" : current?.title || "未选择终端"}</div>
                 <div className="terminal-current-meta">
                   {activeIsLegacy
@@ -731,17 +729,17 @@ export default function Terminal() {
               <div className="terminal-inline-actions">
                 {activeIsLegacy ? (
                   <>
-                    <button className="tbtn" onClick={() => loadLegacyStatus().catch(() => void 0)}>刷新状态</button>
-                    <button className="tbtn" onClick={() => window.open(ttydStatus?.url || externalTtydUrl, "_blank", "noopener,noreferrer")}>新窗打开</button>
-                    <button className="tbtn" disabled={ttydBusy || !!ttydStatus?.active} onClick={() => handleLegacyAction("start").catch(() => void 0)}>启动服务</button>
-                    <button className="tbtn" disabled={ttydBusy || !ttydStatus?.active} onClick={() => handleLegacyAction("stop").catch(() => void 0)} style={{ color: "var(--red)", borderColor: "rgba(248,113,113,.35)" }}>停止服务</button>
+                    <Button size="sm" kind="ghost" icon="regenerate" onClick={() => loadLegacyStatus().catch(() => void 0)}>刷新状态</Button>
+                    <Button size="sm" kind="ghost" icon="preview" onClick={() => window.open(ttydStatus?.url || externalTtydUrl, "_blank", "noopener,noreferrer")}>新窗打开</Button>
+                    <Button size="sm" disabled={ttydBusy || !!ttydStatus?.active} onClick={() => handleLegacyAction("start").catch(() => void 0)}>启动服务</Button>
+                    <Button size="sm" kind="ghost" className="tmx-danger" disabled={ttydBusy || !ttydStatus?.active} onClick={() => handleLegacyAction("stop").catch(() => void 0)}>停止服务</Button>
                   </>
                 ) : (
                   <>
-                    <button className="tbtn" onClick={handleRename} disabled={!current}>重命名</button>
-                    <button className="tbtn" onClick={handleToggleArchive} disabled={!current}>{current?.archived ? "取消归档" : "归档会话"}</button>
-                    <button className="tbtn" onClick={handleClose} disabled={!current}>关闭 shell</button>
-                    <button className="tbtn danger" onClick={handleDelete} disabled={!current}>删除记录</button>
+                    <Button size="sm" kind="ghost" onClick={handleRename} disabled={!current}>重命名</Button>
+                    <Button size="sm" kind="ghost" onClick={handleToggleArchive} disabled={!current}>{current?.archived ? "取消归档" : "归档"}</Button>
+                    <Button size="sm" kind="ghost" onClick={handleClose} disabled={!current}>关闭 shell</Button>
+                    <Button size="sm" kind="ghost" className="tmx-danger" onClick={handleDelete} disabled={!current}>删除记录</Button>
                   </>
                 )}
               </div>
