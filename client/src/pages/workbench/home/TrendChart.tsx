@@ -178,9 +178,10 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
   }));
 
   const step = Math.max(1, Math.ceil(n / (w < 420 ? 4 : 7)));
-  // 末尾那个刻度总要画（最新一天）；离它不到 0.6 格的等距刻度让位，免得两个日期叠在一起
+  // 末尾那个刻度总要画（最新一天）；按像素算让位：离它不到一个日期宽（「11-01」约 34px，居中对齐再留空隙）的等距刻度不画，
+  // 窄屏上按格数算会让「05-01」「11-01」叠在一起
   const xLabels = days.map((d, i) => ({ i, d }))
-    .filter(({ i }) => i === n - 1 || (i % step === 0 && (n - 1 - i) >= step * 0.6));
+    .filter(({ i }) => i === n - 1 || (i % step === 0 && xAt(n - 1) - xAt(i) >= 58));
 
   const onMove = (clientX: number) => {
     const el = wrapRef.current;
