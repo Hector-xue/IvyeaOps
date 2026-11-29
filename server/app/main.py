@@ -30,6 +30,9 @@ from app.core.skill_paths import (
 )
 from app.routers import ad_audit, amazon, auth, brain, health, ivyea_agent, monitor, skill, terminal
 from app.routers import cockpit as cockpit_router
+from app.routers import store_insights as store_insights_router
+from app.routers import asin as asin_router
+from app.routers import inbox as inbox_router
 from app.routers import listing as listing_router
 from app.routers import image_translate as image_translate_router
 from app.routers import market as market_router
@@ -645,6 +648,9 @@ app.include_router(autofix_router.router, prefix="/api", tags=["autofix"], depen
 app.include_router(lingxing_router.router, prefix="/api/lingxing", tags=["lingxing"], dependencies=_ADMIN)
 # 驾驶舱的促销/广告面：数据同源于领星，写通道也同一条 —— 权限就跟着领星走。
 app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"], dependencies=_ADMIN)
+app.include_router(store_insights_router.router, prefix="/api/store", tags=["store"])
+app.include_router(asin_router.router, prefix="/api/asin", tags=["asin"])
+app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])
 app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])

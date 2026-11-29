@@ -388,6 +388,41 @@ def _extract_rows(payload: Any) -> Any:
     return payload
 
 
+def latest_cached(dataset: str, match: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+    """这个数据集**最近一次**成功拉到的缓存，不看 TTL。
+
+    给「连不上领星时也要有东西看」用：凭证失效期间，利润 / 库存页显示最后一次的
+    真实数据并标明日期，比一片空白有用得多 —— 但调用方**必须**把 synced_at 和
+    失败原因一起显示出来，不能让旧数据冒充新数据。
+
+    ``match(params) -> bool`` 用来挑参数：带相对日期的数据集（利润是「过去 7 天」）
+    每天的参数哈希都不同，只能按参数内容挑，不能按哈希查。
+    返回 ``{rows, synced_at, params}`` 或 None。
+    """
+    try:
+        conn = _gw.connect()
+        try:
+            cur = conn.execute(
+                "SELECT params_json, payload_json, synced_at FROM lingxing_cache "
+                "WHERE dataset=? ORDER BY synced_at DESC LIMIT 500", (dataset,))
+            rows = cur.fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        logger.debug("latest_cached(%s) 读缓存失败", dataset, exc_info=True)
+        return None
+    for params_json, payload_json, synced_at in rows:
+        try:
+            params = json.loads(params_json or "{}")
+            if match is not None and not match(params):
+                continue
+            payload = json.loads(payload_json)
+        except Exception:
+            continue
+        return {"rows": _extract_rows(payload), "synced_at": synced_at, "params": params}
+    return None
+
+
 async def fetch_dataset(dataset: str, params: Optional[Dict[str, Any]] = None, *,
                         force: bool = False, ttl: Optional[int] = None,
                         caller: str = "panel") -> Dict[str, Any]:

@@ -18,6 +18,7 @@ All policy (switches, audit, triple-review, human-confirm) lives in the gateway
 from __future__ import annotations
 
 import asyncio
+import logging
 import base64
 import hashlib
 import json
@@ -32,6 +33,8 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 from app.core import hub_settings as _hs
 from app.core.config import settings
+
+logger = logging.getLogger("ivyea.services.lingxing_openapi")
 
 _TOKEN_PATH_GET = "/api/auth-server/oauth/access-token"
 _TOKEN_PATH_REFRESH = "/api/auth-server/oauth/refresh"
@@ -229,7 +232,43 @@ _conn_state: Dict[str, Any] = {"ok": None, "error": "", "checked_at": 0.0}
 
 
 def _mark_connection(ok: bool, error: str = "") -> None:
+    was = _conn_state.get("ok")
     _conn_state.update(ok=ok, error=error[:300], checked_at=time.time())
+    if not ok and was is not False:
+        _notify_failure(error)
+    elif ok:
+        _notified_path().unlink(missing_ok=True)
+
+
+def _notified_path() -> Path:
+    return settings.data_dir / "lingxing_conn_notified.json"
+
+
+def _notify_failure(error: str) -> None:
+    """连接从「正常 / 未知」变成「失败」时推一条通知。
+
+    同一个错误只推一次（落盘去重）：服务重启后状态回到「未知」，再失败一次是同一件事，
+    不该每次重启都响。恢复正常时清掉记录，下次再坏会重新推。
+    """
+    key = hashlib.sha1((error or "").encode("utf-8")).hexdigest()[:16]
+    try:
+        if json.loads(_notified_path().read_text("utf-8")).get("key") == key:
+            return
+    except Exception:
+        pass
+    try:
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
+        _notified_path().write_text(json.dumps({"key": key, "at": time.time()}), "utf-8")
+    except Exception:
+        logger.debug("写通知去重记录失败（不影响推送）", exc_info=True)
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return   # 不在事件循环里（脚本 / 测试）：不推
+    from app.services import notify
+    loop.create_task(notify.send(
+        "connection.failed", "领星连不上",
+        f"{error}\n{connection_hint(error)}", level="error"))
 
 
 def connection_hint(error: str) -> str:
