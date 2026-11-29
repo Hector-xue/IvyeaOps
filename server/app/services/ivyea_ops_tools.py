@@ -543,6 +543,30 @@ async def _store_profit(args: dict[str, Any]) -> Any:
     return _limit(res)
 
 
+async def _bi_query(args: dict[str, Any]) -> Any:
+    """经营分析数据仓（本地库，不现查领星）。view=overview 给总览，其余给明细表。"""
+    from app.services.bi import query as bi_q
+    from app.services.bi import sync as bi_sync
+    start, end = bi_q.parse_range(str(args.get("start") or ""), str(args.get("end") or ""))
+    sids = [int(x) for x in str(args.get("sids") or "").replace("，", ",").split(",") if x.strip().isdigit()] or None
+    view = str(args.get("view") or "overview")
+    cov = bi_sync.status()["coverage"]
+    if not cov.get("rows"):
+        return {"empty": True, "note": "经营分析数据仓还是空的：到「经营分析」页开启自动同步，或领星连接失败（看 connection）。",
+                "connection": bi_sync.status()["connection"]}
+    if view == "overview":
+        res = bi_q.overview(start, end, sids)
+        res["series"] = [{k: d.get(k) for k in ("day", "amount", "order_items", "sessions_total", "spend",
+                                                "predict_gross_profit", "cvr", "tacos", "complete")}
+                         for d in res["series"]]
+        return _limit(res)
+    dim = view if view in bi_q.DIMS else "asin"
+    res = bi_q.table(dim, start, end, sids, sort=str(args.get("sort") or "amount"),
+                  desc=str(args.get("order") or "desc") != "asc", limit=int(args.get("limit") or 50),
+                  q=str(args.get("q") or ""))
+    return _limit(res)
+
+
 async def _lingxing_optimizer(args: dict[str, Any]) -> Any:
     """启动（或续查）一次领星规则引擎运行，就地等一会儿再返回。
 
@@ -756,6 +780,7 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("monitor_token_usage", "servmon", "Token 用量", "读取 Token 用量和模型成本概览。", _obj(), _monitor_token_usage),
     OpsTool("skill_tools_list", "skill-hub", "Skill 工具列表", "列出 Skill Tools 板块可运行工具。", _obj(query=_str("搜索词"), category=_str("分类"), limit=_int(default=30)), _skill_tools_list),
     OpsTool("lingxing_status", "lingxing", "领星状态", "读取领星集成开关和后端配置状态。", _obj(), _lingxing_status),
+    OpsTool("bi_query", "lingxing", "经营分析查询", "查本地经营分析数据仓（领星产品表现按天入库）：view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。金额已统一折算币种。比率均为「总和÷总和」。", _obj(view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), q=_str("搜索 ASIN/标题")), _bi_query),
     OpsTool("store_inventory", "lingxing", "店铺库存与补货", "读取所有店铺的 FBA 库存：断货 / 快断货 / 冗余 SKU 和补货量估算（日均 = 可售 ÷ 可售天数）。连不上领星时返回最近一次缓存并在 stale 里写明原因。", _obj(sids=_str("逗号分隔 SID，空=全部"), target_days=_int("补到能撑多少天", default=60), warn_days=_int("低于多少天算快断货", default=21)), _store_inventory, long_running=True),
     OpsTool("store_profit", "lingxing", "店铺 ASIN 利润", "读取近 1~7 天按 ASIN 的毛利、毛利率、TACoS（领星利润报表口径），金额按各店币种、不跨币种相加。", _obj(sids=_str("逗号分隔 SID，空=全部"), days=_int("1~7", default=7)), _store_profit, long_running=True),
     OpsTool("lingxing_dashboard", "lingxing", "领星广告大盘", "读取领星广告数据大盘。", _obj(sids=_str("逗号分隔 SID，空=全部"), days=_int(default=7)), _lingxing_dashboard, long_running=True),

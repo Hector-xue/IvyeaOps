@@ -1,0 +1,79 @@
+"""经营分析（BI）。挂 require_admin：和 /api/cockpit、/api/store 一样是自家店铺经营数据。
+
+页面只读本地数据仓，不现查领星；数据怎么来的见 services/bi/sync.py。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from app.core import hub_settings as _hs
+from app.core.security import require_admin
+from app.services.bi import query as _q
+from app.services.bi import sync as _sync
+
+logger = logging.getLogger("ivyea.routers.bi")
+router = APIRouter(dependencies=[Depends(require_admin)])
+
+_bg: "asyncio.Task | None" = None
+
+
+def _sids(raw: Optional[str]) -> Optional[List[int]]:
+    if not raw:
+        return None
+    out = [s.strip() for s in raw.replace("，", ",").split(",") if s.strip()]
+    return [int(s) for s in out if s.lstrip("-").isdigit()] or None
+
+
+@router.get("/status")
+def status() -> Dict[str, Any]:
+    return _sync.status()
+
+
+class SyncBody(BaseModel):
+    #: true = 顺便把自动同步打开（页面上「开启自动同步」那个按钮）
+    enable: bool = False
+
+
+@router.post("/sync")
+async def sync_now(body: SyncBody) -> Dict[str, Any]:
+    """立刻跑一轮（后台跑，接口马上返回；页面轮询 /status 看进度）。"""
+    global _bg
+    if body.enable:
+        _hs.save({"bi_sync_enabled": True})
+    if _bg is None or _bg.done():
+        _bg = asyncio.create_task(_sync.sync_once(trigger="manual"))
+    return {"ok": True, "status": _sync.status()}
+
+
+@router.get("/overview")
+def overview(start: str = "", end: str = "", sids: str = "", compare: bool = True) -> Dict[str, Any]:
+    s, e = _q.parse_range(start, end)
+    return _q.overview(s, e, _sids(sids), compare=compare)
+
+
+@router.get("/table")
+def table(dim: str = "asin", start: str = "", end: str = "", sids: str = "",
+          sort: str = "amount", desc: bool = True, limit: int = 200, offset: int = 0,
+          q: str = "") -> Dict[str, Any]:
+    if dim not in _q.DIMS:
+        raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
+    s, e = _q.parse_range(start, end)
+    return _q.table(dim, s, e, _sids(sids), sort=sort, desc=desc, limit=limit, offset=offset, q=q)
+
+
+@router.get("/export")
+def export(dim: str = "asin", start: str = "", end: str = "", sids: str = "",
+           sort: str = "amount", q: str = "") -> Response:
+    if dim not in _q.DIMS:
+        raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
+    s, e = _q.parse_range(start, end)
+    body = _q.export_csv(dim, s, e, _sids(sids), sort=sort, q=q)
+    name = f"bi-{dim}-{s}_{e}.csv"
+    return Response(content=body.encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

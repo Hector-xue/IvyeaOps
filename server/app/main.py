@@ -33,6 +33,7 @@ from app.routers import cockpit as cockpit_router
 from app.routers import store_insights as store_insights_router
 from app.routers import asin as asin_router
 from app.routers import inbox as inbox_router
+from app.routers import bi as bi_router
 from app.routers import listing as listing_router
 from app.routers import image_translate as image_translate_router
 from app.routers import market as market_router
@@ -338,6 +339,15 @@ async def lifespan(app: FastAPI):
         _cockpit_task = None
         logger.warning("cockpit sync scheduler skipped: %s", e)
 
+    # 经营分析数据仓同步（gated by bi_sync_enabled，默认关 —— 领星产品表现接口的令牌桶
+    # 是整个账号共享的，后台拉数要用户点头）。
+    try:
+        from app.services.bi.sync import scheduler_loop as _bi_loop
+        _bi_task = None if skip_bg else asyncio.create_task(_bi_loop(), name="bi-sync")
+    except Exception as e:
+        _bi_task = None
+        logger.warning("bi sync scheduler skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -374,7 +384,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task):
+                  _archive_task, _lingxing_auto_task, _bi_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):
@@ -651,6 +661,7 @@ app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"
 app.include_router(store_insights_router.router, prefix="/api/store", tags=["store"])
 app.include_router(asin_router.router, prefix="/api/asin", tags=["asin"])
 app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
+app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])
 app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])
