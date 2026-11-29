@@ -94,6 +94,12 @@ export const BOARDS: BoardEntry[] = [
   // 运营驾驶舱。改造前它挂在 "/"；现在 "/" 变成按外壳模式分流的落地跳转，
   // 驾驶舱有了自己的固定地址，两套外壳都能稳定链到它。
   {
+    // 经营分析：生意整体怎么样、为什么（领星产品表现按天入本地仓）。只有管理员 ——
+    // 和我的店铺一样是自家经营数据，后端 /api/bi 挂着 require_admin。
+    to: "/bi", icon: "bi", label: "经营分析", group: "tools", legacySection: "运营",
+    pathLabel: "~/经营分析", admin: true, ready: true,
+  },
+  {
     to: "/dashboard", icon: "home", label: "市场看板", group: "tools", legacySection: "运营",
     pathLabel: "~/市场看板", ready: true,
     // 原「领星 ERP」板块的场景芯片。板块并进来了，芯片就得跟过来 ——

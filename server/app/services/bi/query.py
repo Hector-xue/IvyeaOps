@@ -257,7 +257,7 @@ def overview(start: str, end: str, sids: Optional[List[int]], compare: bool = Tr
     if compare:
         ps, pe = prev_range(start, end)
         prev = totals(ps, pe, sids)
-        res["prev"] = {"start": ps, "end": pe, "totals": prev}
+        res["prev"] = {"start": ps, "end": pe, "totals": prev, "series": series(ps, pe, sids)}
         res["movers"] = movers(start, end, sids)
     days = res["series"]
     res["complete_days"] = sum(1 for d in days if d["complete"])

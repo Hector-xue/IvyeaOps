@@ -220,7 +220,7 @@ export default function AsinDetail() {
               <section className="ad-section">
                 <div className="ad-section-hd">
                   <h2>我的库存与利润</h2>
-                  <Link className="ov-link-btn" to="/store?tab=inventory">去我的店铺</Link>
+                  <Link className="ov-link-btn" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>在经营分析里看趋势</Link>
                 </div>
                 {inv.length === 0 && prof.length === 0 ? (
                   <div className="ov-muted">领星里没有这个 ASIN 的库存或利润记录（只看已缓存的数据，打开这页不会去拉领星）。</div>

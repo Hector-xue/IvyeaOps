@@ -30,6 +30,7 @@ const Approvals = lazy(() => import("./pages/workbench/Approvals"));
 const Schedules = lazy(() => import("./pages/workbench/Schedules"));
 const AsinDetail = lazy(() => import("./pages/workbench/AsinDetail"));
 const Inbox = lazy(() => import("./pages/workbench/Inbox"));
+const BiPage = lazy(() => import("./pages/workbench/bi/BiPage"));
 import { landingPath } from "./lib/navRegistry";
 import { me } from "./api/client";
 import { getSetupStatus, type SetupChecks } from "./api/setup";
@@ -230,6 +231,7 @@ export default function App() {
             <Route path="store" element={<Store />} />
             <Route path="asin/:asin" element={<AsinDetail />} />
             <Route path="inbox" element={<Inbox />} />
+            <Route path="bi" element={<BiPage />} />
             <Route path="tools" element={<Tools />} />
             {/* Skill Studio 已并入能力市场「技能 → 管理」：同一批技能在两处各列一遍，
                 还各带一个「社区市场」。老深链按子路径落到对应位置。 */}

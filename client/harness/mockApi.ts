@@ -1570,6 +1570,84 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     ],
     summary: { asins: 3, losing: 1, stores: 2 }, window: "近 7 天（不含今天）", days: 7, stale: "",
   }],
+  // ── 经营分析：?bi=off（没开同步）/ ?bi=broken（领星连不上、仓库空）/ 默认有 30 天数据 ──
+  ["/bi/status", () => {
+    const mode = new URLSearchParams(location.search).get("bi") || "";
+    const empty = mode === "off" || mode === "broken";
+    return {
+      enabled: mode !== "off", lingxing_configured: true, lingxing_enabled: true,
+      connection: mode === "broken"
+        ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
+            hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
+        : { ok: true, error: "", checked_at: now / 1000, hint: "" },
+      currency: "CNY", backfill_days: 90,
+      progress: { running: false, done: 0, total: 0, started_at: 0, finished_at: 0, last_error: "", trigger: "" },
+      coverage: empty ? { stores: [], rows: 0, currency: "", last_error: null } : {
+        stores: [{ sid: 101, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 },
+                 { sid: 102, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 }],
+        rows: 5400, currency: "CNY", last_error: null },
+      stores: [{ sid: 101, name: "Ivyea-US", country: "US", currency: "USD" },
+               { sid: 102, name: "Ivyea-UK", country: "UK", currency: "GBP" }],
+    };
+  }],
+  ["/bi/sync", { ok: true }],
+  ["/bi/overview", () => {
+    const day = (i: number) => new Date(now - i * 86400000).toISOString().slice(0, 10);
+    const mk = (amount: number, k = 1) => {
+      const orders = Math.round(amount / 168), sessions = Math.round(orders / 0.11);
+      const spend = amount * 0.14 * k, adSales = amount * 0.42, profit = amount * 0.19 * k;
+      return { volume: orders + 3, order_items: orders, amount, net_amount: amount * 0.96, sessions_total: sessions,
+        page_views_total: sessions * 1.6, impressions: sessions * 30, clicks: sessions * 0.4, spend, ad_sales_amount: adSales,
+        ad_order_quantity: orders * 0.4, gross_profit: profit * 0.8, predict_gross_profit: profit, return_count: Math.round(orders * 0.03),
+        aov: amount / Math.max(orders, 1), cvr: orders / Math.max(sessions, 1), ctr: 0.013, cpc: spend / Math.max(sessions * 0.4, 1),
+        acos: spend / adSales, tacos: spend / amount, roas: adSales / spend, ad_order_share: 0.4,
+        margin: profit / amount, settled_margin: profit * 0.8 / amount, refund_rate: 0.028, buy_box: 0.94 };
+    };
+    const series = Array.from({ length: 30 }, (_, i) => {
+      const a = 9000 + Math.sin(i / 4) * 1400 + i * 60;
+      return { ...mk(a), day: day(30 - i), complete: i < 29, synced_stores: i < 29 ? 2 : 1 };
+    });
+    const prevSeries = Array.from({ length: 30 }, (_, i) => ({ ...mk(8200 + Math.cos(i / 5) * 900), day: day(60 - i), complete: true, synced_stores: 2 }));
+    const sum = (arr: any[]) => mk(arr.reduce((s, d) => s + d.amount, 0));
+    const store = (sid: number, name: string, share: number, prevShare: number) => ({
+      ...mk(series.reduce((s, d) => s + d.amount, 0) * share), sid, store: name, country: "",
+      amount_prev: prevSeries.reduce((s, d) => s + d.amount, 0) * prevShare,
+      amount_delta: 0, amount_change: share / prevShare - 1 });
+    const asinRow = (asin: string, name: string, amount: number, delta: number) => ({
+      ...mk(amount), sid: 101, store: "Ivyea-US", country: "US", asin, item_name: name, image: "",
+      amount_prev: amount - delta, amount_delta: delta, amount_change: delta / (amount - delta) });
+    return {
+      start: day(30), end: day(1), currency: "CNY", totals: sum(series),
+      prev: { start: day(60), end: day(31), totals: sum(prevSeries), series: prevSeries },
+      series, complete_days: 29, days: 30,
+      stores: [store(101, "Ivyea-US", 0.72, 0.68), store(102, "Ivyea-UK", 0.28, 0.32)],
+      movers: {
+        up: [asinRow("B0DEMO0002", "旅行收纳袋 6 件套", 48200, 12800), asinRow("B0DEMO0003", "硅胶厨房铲", 21000, 5100)],
+        down: [asinRow("B0DEMO0004", "便携风扇 USB", 9100, -7400), asinRow("B0DEMO0001", "折叠台灯 暖光", 33000, -2100)],
+      },
+    };
+  }],
+  ["/bi/table", (url: string) => {
+    const p = new URLSearchParams(url.split("?")[1] || "");
+    const dim = p.get("dim") || "asin";
+    const base = (amount: number, k = 1) => {
+      const orders = Math.round(amount / 168), sessions = Math.round(orders / 0.11), spend = amount * 0.14 * k;
+      const profit = amount * (k > 1.5 ? -0.05 : 0.2);
+      return { volume: orders, order_items: orders, amount, net_amount: amount, sessions_total: sessions, page_views_total: sessions * 1.6,
+        impressions: 0, clicks: 0, spend, ad_sales_amount: amount * 0.4, ad_order_quantity: 0, gross_profit: profit, predict_gross_profit: profit,
+        return_count: 2, aov: 168, cvr: 0.11, ctr: null, cpc: null, acos: spend / (amount * 0.4), tacos: spend / amount, roas: 2.8,
+        ad_order_share: 0.4, margin: profit / amount, settled_margin: null, refund_rate: 0.03, buy_box: 0.95 };
+    };
+    const rows = dim === "store"
+      ? [{ ...base(196000), sid: 101, store: "Ivyea-US", country: "US", amount_prev: 170000, amount_delta: 26000, amount_change: 0.153 },
+         { ...base(76000), sid: 102, store: "Ivyea-UK", country: "UK", amount_prev: 80000, amount_delta: -4000, amount_change: -0.05 }]
+      : [["B0DEMO0002", "旅行收纳袋 6 件套", 48200, 1], ["B0DEMO0001", "折叠台灯 暖光", 33000, 1],
+         ["B0DEMO0003", "硅胶厨房铲", 21000, 1], ["B0DEMO0004", "便携风扇 USB", 9100, 2.2]].map(([asin, name, amt, k]) => ({
+          ...base(amt as number, k as number), sid: 101, store: "Ivyea-US", country: "US", asin, parent_asin: asin,
+          item_name: name, image: "", avg_star: 4.4, reviews_count: 812, cate_rank: 1820, afn_fulfillable_quantity: 320,
+          available_days: 41, amount_prev: (amt as number) * 0.9, amount_delta: (amt as number) * 0.1, amount_change: 0.111 }));
+    return { dim, total: rows.length, rows, currency: "CNY", start: "", end: "" };
+  }],
   ["/inbox/read", { ok: true, added: 1 }],
   ["/inbox/read-all", { ok: true, added: 3 }],
   ["/inbox", {
@@ -1704,6 +1782,7 @@ const SLOW_PATHS: [string, number][] = [
   ["/store/", 320],
   ["/inbox", 320],
   ["/asin/", 320],
+  ["/bi/", 320],
 ];
 
 const delayFor = (url: string): number => {
@@ -1748,7 +1827,12 @@ export function installMockApi(): void {
                                                  (body as any)?.key]; return { ok: true }; })()
       : full.startsWith("/ivyea-agent/chat/question")
           ? (((window as any).__lastQuestionAnswer = body), { ok: true })
-          : match(full || config.url || ""),
+          : match((full || config.url || "") + ((config as any).params
+              // axios 把查询参数放在 config.params 里，不在 url 上。拼回去，按参数返回不同数据的
+              // 假接口（经营分析的 dim=store 等）才验得到；前缀匹配不受影响。
+              ? "?" + new URLSearchParams(Object.entries((config as any).params)
+                  .filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString()
+              : "")),
       status: 200,
       statusText: "OK",
       headers: {},
