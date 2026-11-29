@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchProfit, type ProfitResult } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
-import { AsinLink, Chips, StaleBanner, fmtMoney, fmtPct } from "../../../components/insights/ui";
+import { AsinLink, Chips, FailedStores, StaleBanner, fmtMoney, fmtPct } from "../../../components/insights/ui";
 
 /**
  * 我的店铺 · 利润。
@@ -63,9 +63,10 @@ export default function ProfitBoard() {
         <div className="ov-skel">{[0, 1, 2].map((i) => <div key={i} className="skeleton line lg" />)}</div>
       ) : data && (
         <>
-          {stores.length > 0 && (
+          {/* 只给有利润记录的店铺出卡片：一排全是 0.00 的卡片只是噪音。 */}
+          {stores.some((x) => (x.asins || 0) > 0) && (
             <div className="ov-store-cards">
-              {stores.map((x) => (
+              {stores.filter((x) => (x.asins || 0) > 0).map((x) => (
                 <button key={x.sid} className={"ov-store-card" + (store === String(x.sid) ? " active" : "")}
                         onClick={() => setStore((cur) => (cur === String(x.sid) ? "" : String(x.sid)))}>
                   <div className="ov-store-card-name">{x.store}</div>
@@ -120,7 +121,7 @@ export default function ProfitBoard() {
               </table>
             </div>
           )}
-          {failed.length > 0 && <div className="ov-muted ov-more">{failed.map((x) => `${x.store}：${x.error}`).join("；")}</div>}
+          <FailedStores stores={failed} />
         </>
       )}
     </div>

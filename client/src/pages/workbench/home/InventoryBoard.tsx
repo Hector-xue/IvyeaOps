@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchInventory, type InventoryResult, type InventoryRow, type InventoryStatus } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
-import { AsinLink, Chips, Kpi, StaleBanner, fmtMoney, fmtNum, fmtWhen } from "../../../components/insights/ui";
+import { AsinLink, Chips, FailedStores, Kpi, StaleBanner, fmtMoney, fmtNum, fmtWhen } from "../../../components/insights/ui";
 
 /**
  * 我的店铺 · 库存。
@@ -171,11 +171,7 @@ export default function InventoryBoard() {
               {showDormant ? "隐藏" : "显示"} {s?.dormant} 个没库存也没销量的老 SKU
             </button>
           )}
-          {failedStores.length > 0 && (
-            <div className="ov-muted ov-more">
-              {failedStores.map((x) => `${x.store}：${x.error}`).join("；")}
-            </div>
-          )}
+          <FailedStores stores={failedStores} />
         </>
       )}
     </div>

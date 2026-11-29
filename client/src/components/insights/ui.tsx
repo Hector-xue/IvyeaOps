@@ -82,3 +82,21 @@ export function Chips<T extends string>({ value, onChange, options }: {
     </div>
   );
 }
+
+/**
+ * 没拉到数据的店铺。同一个原因（凭证失效时 9 个店都是同一个 2001013）只说一次，
+ * 而不是把同一句报错重复九遍。
+ */
+export function FailedStores({ stores }: { stores: { store: string; error?: string }[] }) {
+  const failed = stores.filter((x) => x.error);
+  if (!failed.length) return null;
+  const byErr = new Map<string, string[]>();
+  for (const x of failed) byErr.set(x.error || "", [...(byErr.get(x.error || "") || []), x.store]);
+  return (
+    <div className="ov-muted ov-more">
+      {[...byErr.entries()].map(([e, names]) => (
+        <div key={e}>{names.length > 3 ? `${names.slice(0, 3).join("、")} 等 ${names.length} 个店铺` : names.join("、")}没有可用数据：{e}</div>
+      ))}
+    </div>
+  );
+}
