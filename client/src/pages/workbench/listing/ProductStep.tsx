@@ -50,7 +50,6 @@ export default function ProductStep({ state }: { state: ListingState }) {
         <div className="lst-section-head">
           <div>
             <h3>ASIN 采集</h3>
-            <p>本机直连 Amazon 抓取标题、五点与完整主图组；被反爬拦截时自动改用本机浏览器渲染，无需安装任何东西。</p>
           </div>
           <div className="lst-section-actions">
             <button className="lst-btn primary" onClick={() => void runScrape()} disabled={scraping}>

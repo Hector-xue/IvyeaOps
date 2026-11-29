@@ -443,8 +443,7 @@ export default function KnowledgeGovernancePanel() {
     <div className="kg-root">
       <div className="kg-head">
         <div>
-          <div className="kg-title"><ShieldCheck size={18} />IvyeaAgent 知识治理中心</div>
-          <div className="kg-subtitle">官方来源审核、知识覆盖、时效、质量与冲突证据统一管理</div>
+          <div className="kg-title"><ShieldCheck size={18} />治理中心</div>
         </div>
         <div className="kg-head-actions">
           {!isAdmin && <Badge status="review_due">只读用户</Badge>}
@@ -480,6 +479,10 @@ export default function KnowledgeGovernancePanel() {
           <div className="kg-grid-2">
             <section className="kg-card">
               <h3><AlertTriangle size={15} />优先补齐的覆盖缺口</h3>
+              {/* 没缺口时这里原来是一张空卡片，看不出是「全覆盖了」还是「没加载出来」。 */}
+              {governance.coverage.requirements.every((row) => row.status !== "gap") && (
+                <div className="kg-empty-note">关键知识域都已覆盖，没有缺口。</div>
+              )}
               <div className="kg-list">
                 {governance.coverage.requirements.filter((row) => row.status === "gap").slice(0, 10).map((row) => (
                   <button key={`${row.domain}:${row.marketplace}`} onClick={() => setView("coverage")}>

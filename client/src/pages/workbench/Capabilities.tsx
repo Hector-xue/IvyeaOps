@@ -263,7 +263,6 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
             {x.label}
           </button>
         ))}
-        <span className="cap-seg-hint">{SEGMENTS.find((x) => x.key === seg)?.hint}</span>
       </div>
 
       <Suspense fallback={<div className="cap-grid">{[0, 1, 2].map((i) => <div key={i} className="skeleton line lg" />)}</div>}>
@@ -727,13 +726,11 @@ function CapabilitiesInner() {
   // 默认页是社区市场；没权限的人要落到下一格，否则第一屏还是空的。
   // 深链 ?tab=community 同理，不能因为地址栏里写着就放行。
   const active: Tab = tabs.some((t) => t.key === tab) ? tab : (tabs[0]?.key ?? "skills");
-  const hint = useMemo(() => TABS.find((t) => t.key === active)?.hint || "", [active]);
 
   return (
     <div className="cap-page">
       <div className="home-topbar">
         <h1 className="home-title">能力市场</h1>
-        <span className="home-topbar-hint">{hint}</span>
       </div>
 
       <div className="home-tabs">

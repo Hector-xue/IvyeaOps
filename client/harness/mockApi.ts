@@ -1527,6 +1527,25 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     "timezone": "Asia/Shanghai"
   }],
   ["/deep-analysis/history", { items: [] }],
+  // 图片翻译：独立 axios 实例（baseURL /api/image-translate）。
+  ["/image-translate/langs", { langs: [
+    { code: "de", lang: "German", locale: "de-DE", label: "德国" },
+    { code: "fr", lang: "French", locale: "fr-FR", label: "法国" },
+    { code: "ja", lang: "Japanese", locale: "ja-JP", label: "日本" },
+  ] }],
+  ["/image-translate/workspace", { images: [] }],
+  ["/image-translate/folders", { folders: [], unfiled_count: 0 }],
+  // 知识库治理（ivyea-agent 透传）。
+  ["/ivyea-agent/knowledge/governance", {
+    ok: true, healthy: false,
+    summary: { pending_reviews: 3, approved_not_published: 1, coverage_gaps: 0, stale_cards: 0,
+               monitor_errors: 0, monitor_overdue: 0, conflicts: 1 },
+    reviews: { summary: { pending: 3 }, changes: [] },
+    coverage: { summary: { requirements: 53, covered: 53, gaps: 0, coverage_rate: 1 }, requirements: [] },
+    freshness: { summary: { cards: 149, card_freshness: { fresh: 149 }, monitor_sources: 12,
+                            monitor_status: { ok: 12 } }, cards_requiring_review: [], sources: [] },
+    conflicts: [],
+  }],
   ["/help/docs", { docs: [
     { name: "usage", title: "使用手册" },
     { name: "config", title: "配置说明" },
@@ -1648,11 +1667,18 @@ export function installMockApi(): void {
   // ?lxerr=1 —— 领星配好了，但面板接口真的挂了。验的是反面：这时候**必须**把原始
   // 错误照实显示，绝不能被 Gate 当成"没配置"藏掉。
   const lxErr = new URLSearchParams(location.search).get("lxerr") === "1";
+  const anon = new URLSearchParams(location.search).get("as") === "anon";
 
   const slowReply = async (config: { url?: string; baseURL?: string }) => {
     const ms = delayFor((config.baseURL || "") + (config.url || ""));
     if (ms) await new Promise((r) => setTimeout(r, ms));
     const full = (config.baseURL || "/api").replace(/^\/api/, "") + (config.url || "");
+    // ?as=anon —— 没登录：/auth/me 回 401。只用来看登录页本身长什么样。
+    if (anon && full.startsWith("/auth/me")) {
+      throw Object.assign(new Error("Request failed with status code 401"), {
+        isAxiosError: true, response: { status: 401, data: { detail: "未登录" } },
+      });
+    }
     if (lxOff || lxErr) {
       if (lxOff && full.startsWith("/cockpit/status")) {
         const r: any = reply(config);

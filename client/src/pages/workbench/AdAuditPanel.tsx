@@ -66,7 +66,7 @@ export default function AdAuditPanel() {
   const loadHistory = useCallback(async () => {
     try {
       const r = await adAuditList(20);
-      setHistory(r.items);
+      setHistory(r.items ?? []);
     } catch { /* ignore */ }
   }, []);
 

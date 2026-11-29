@@ -239,7 +239,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
                   {dataSource === "sellersprite" ? (
                     <>搜索量、类目销量与 ASIN 销量使用<b>卖家精灵月度趋势</b>；卖家精灵暂不提供近 31 天类目日历史。</>
                   ) : (
-                    <>搜索量仅<b>月度</b>（Sorftime 无日粒度）；类目总销量可拉<b>近31天日数据</b>（按日历史，需正确类目）——它也是下方归因图的大盘基线，且会顺带补上你的自有/竞对日销量。</>
+                    <>搜索量是月度数据；类目销量填下面的类目 ASIN 后可按日拉近 31 天。</>
                   )}
                 </div>
                 {dataSource === "sorftime" ? <div className="mkt-daily">

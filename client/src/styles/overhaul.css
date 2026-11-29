@@ -27,3 +27,63 @@
 .home-section-divider{margin:8px 28px 0;padding-top:20px;border-top:1px solid var(--b);
   font-size:var(--fs-14);font-weight:600;color:var(--t)}
 @media (max-width: 640px){ .home-section-divider{margin:8px 12px 0} }
+
+/* ── 统一页骨架 ────────────────────────────────────────────────────────────
+   所有页面的标题落在同一个位置（内容区内边距里），同一个字号。
+   探针量过：改之前市场看板/我的店铺的标题在 (322,52)，其余页在 (294,26)；
+   待审批是居中的 720px 窄栏，图片翻译自带 16px 内边距和 700 字重的标题。 */
+.home-cockpit .home-topbar{padding:0 0 14px}
+.home-cockpit .home-alerts{padding:0 0 14px}
+.home-cockpit .home-tabs{padding:0}
+.home-cockpit .home-tabs .home-tab:first-child{padding-left:0}
+.home-cockpit .pulse-page,
+.home-cockpit .cp-page,
+.home-cockpit .home-ops-scroll{padding:20px 0 40px}
+.home-section-divider{margin:8px 0 0}
+@media (max-width:760px){
+  .home-cockpit .home-topbar,.home-cockpit .home-alerts{padding:0 0 10px}
+  .home-cockpit .pulse-page,.home-cockpit .cp-page,.home-cockpit .home-ops-scroll{padding:12px 0 32px}
+  .home-section-divider{margin:8px 0 0}
+}
+
+.ptitle-count{margin-left:8px;font-size:var(--fs-13);font-weight:400;color:var(--t3)}
+.ptitle-count:empty{display:none}
+.ap-wrap{padding:0;max-width:880px;margin:0}
+.ap-empty{text-align:left}
+
+/* ── 悬浮助手：缩小、平时退到背景里 ────────────────────────────────────────
+   原来 52px + 重投影，在每一页都压着内容（图表坐标轴、表格最后一列、「原文」链接）。
+   现在 40px、浅投影、半透明，鼠标靠近才完全显出来；键盘聚焦同样显出来。 */
+.ivyea-agent-fab{width:40px;height:40px;right:18px;bottom:18px;
+  box-shadow:0 6px 18px rgb(0 0 0 / .14);opacity:.72;transition:opacity .18s,transform .18s,box-shadow .18s}
+.ivyea-agent-fab:hover,.ivyea-agent-fab:focus-visible{opacity:1;box-shadow:0 10px 26px rgb(0 0 0 / .20)}
+.ivyea-agent-fab svg{width:18px;height:18px}
+.ivyea-agent-fab-dot{right:4px;top:4px;width:7px;height:7px}
+@media (max-width:680px){ .ivyea-agent-fab{right:12px;bottom:12px} }
+
+/* ── 登录页：Ivyea Kit 的纸与常春藤 ─────────────────────────────────────────
+   原来是一个 340px 的灰框 + 9px 全大写的「OPS WORKBENCH」+ 描边按钮「→ SIGN IN」。
+   现在：无框、大留白、logo + 名字一行、标题轻字重、实心主按钮，全部中文。 */
+.login-wrap{background:
+    radial-gradient(60% 45% at 50% 38%, color-mix(in srgb,var(--acc) 9%,transparent) 0%, transparent 70%),
+    var(--bg1)}
+.login-box{width:min(360px,calc(100vw - 40px));padding:0;background:transparent;border:0;border-radius:0}
+.login-brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:600;color:var(--t);margin-bottom:40px}
+.login-logo{width:28px;height:28px;object-fit:contain}
+.login-box h1{font-size:30px;font-weight:500;color:var(--t);letter-spacing:0;margin:0 0 6px;line-height:1.2}
+.login-sub{font-size:var(--fs-14);color:var(--t3);margin:0 0 32px}
+.login-box label{font-size:var(--fs-13);color:var(--t2);letter-spacing:0;text-transform:none;margin:18px 0 6px;font-weight:500}
+.login-box label:first-of-type{margin-top:0}
+.login-box .inp{height:44px;font-size:var(--fs-14);padding:0 14px;border-radius:10px;background:var(--bg)}
+.login-box .err{margin-top:16px;font-size:var(--fs-13);border-radius:10px;padding:10px 12px}
+.login-notice{margin-top:16px;font-size:var(--fs-13);color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent);
+  border-radius:10px;padding:10px 12px}
+.login-box button[type=submit]{height:46px;margin-top:28px;padding:0;border-radius:999px;border:0;
+  background:var(--acc);color:#fff;font-size:var(--fs-14);font-weight:600;letter-spacing:.02em;
+  transition:filter .15s,transform .15s}
+.login-box button[type=submit]:hover:not(:disabled){background:var(--acc);filter:brightness(1.08)}
+.login-box button[type=submit]:active:not(:disabled){transform:translateY(1px)}
+.login-box button[type=submit]:disabled{opacity:.4}
+.login-switch{margin-top:20px;font-size:var(--fs-13);color:var(--t3);text-align:center}
+.login-switch a{color:var(--acc);cursor:pointer;font-weight:500;margin-left:2px}
+.kg-empty-note{font-size:var(--fs-13);color:var(--t3);padding:6px 0 2px}

@@ -49,21 +49,27 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-box" onSubmit={onSubmit}>
-        <div className="mark">OPS WORKBENCH</div>
-        <h1>{isReg ? <>注册账号 · <b>IvyeaOps</b></> : <>欢迎回来 · <b>IvyeaOps</b></>}</h1>
+        <div className="login-brand">
+          <img src="/ivyea-logo.png" alt="" className="login-logo" />
+          <span>IvyeaOps</span>
+        </div>
+        <h1>{isReg ? "注册账号" : "欢迎回来"}</h1>
+        <p className="login-sub">{isReg ? "注册后需要管理员审批才能登录。" : "亚马逊运营工作台"}</p>
 
-        <label>{isReg ? "邮箱" : "账号 / 邮箱"}</label>
+        <label htmlFor="login-user">{isReg ? "邮箱" : "账号或邮箱"}</label>
         <input
+          id="login-user"
           className="inp"
           autoFocus
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder={isReg ? "you@company.com" : "管理员账号或注册邮箱"}
+          placeholder={isReg ? "you@company.com" : ""}
           autoComplete={isReg ? "email" : "username"}
         />
 
-        <label>密码{isReg && "（至少 8 位）"}</label>
+        <label htmlFor="login-pass">密码{isReg && "（至少 8 位）"}</label>
         <input
+          id="login-pass"
           className="inp"
           type="password"
           value={password}
@@ -71,22 +77,20 @@ export default function Login() {
           autoComplete={isReg ? "new-password" : "current-password"}
         />
 
-        {error && <div className="err">✗ {error}</div>}
-        {notice && <div className="err" style={{ color: "var(--acc)" }}>✓ {notice}</div>}
+        {error && <div className="err" role="alert">{error}</div>}
+        {notice && <div className="login-notice" role="status">{notice}</div>}
 
         <button type="submit" disabled={loading || !username.trim() || !password}>
-          {loading ? (
-            <><span className="spin" style={{ marginRight: 8 }} />{isReg ? "提交注册..." : "SIGNING IN..."}</>
-          ) : (
-            isReg ? "→ 注册" : "→ SIGN IN"
-          )}
+          {loading
+            ? <><span className="spin" style={{ marginRight: 8 }} />{isReg ? "提交中…" : "登录中…"}</>
+            : (isReg ? "注册" : "登录")}
         </button>
 
-        <div style={{ marginTop: 14, fontSize: "var(--fs-12)", color: "var(--t3)", textAlign: "center" }}>
+        <div className="login-switch">
           {isReg ? (
-            <>已有账号？<a onClick={() => { setMode("login"); setError(null); }} style={{ color: "var(--acc)", cursor: "pointer" }}>去登录</a></>
+            <>已有账号？<a role="button" tabIndex={0} onClick={() => { setMode("login"); setError(null); }}>去登录</a></>
           ) : (
-            <>没有账号？<a onClick={() => { setMode("register"); setError(null); setNotice(null); }} style={{ color: "var(--acc)", cursor: "pointer" }}>注册</a>（注册后需管理员审批）</>
+            <>没有账号？<a role="button" tabIndex={0} onClick={() => { setMode("register"); setError(null); setNotice(null); }}>注册一个</a></>
           )}
         </div>
       </form>

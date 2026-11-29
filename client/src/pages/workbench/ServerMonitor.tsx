@@ -270,9 +270,6 @@ export default function ServerMonitor() {
         <div className="card" style={{ flex: 1, display: "flex", flexDirection: "column", marginBottom: 0, minHeight: 0 }}>
           <div className="ct" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <span>最近 AI 调用</span>
-            <span style={{ color: "var(--t3)", fontSize: "var(--fs-9)", textTransform: "none" }}>
-              降级链 IvyeaAgent→全局兜底→DeepSeek→Codex/Claude
-            </span>
           </div>
           {aiLog.length === 0 ? (
             <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", padding: "4px 0" }}>
@@ -405,9 +402,6 @@ export default function ServerMonitor() {
         );
       })()}
 
-      <div className="proc-note">
-        状态说明：等待事件表示进程正常存活但当前空闲，正在等待网络、磁盘、定时器或用户输入；不是“已停止”。进程是否可用优先看服务状态、CPU/内存变化和停止影响。
-      </div>
 
       <div className="card proc-card">
         {processes.length === 0 ? (

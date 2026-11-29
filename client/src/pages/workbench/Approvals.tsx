@@ -74,20 +74,17 @@ export default function Approvals() {
 
   return (
     <div className="ap-wrap">
-      <div className="ap-head">
-        <b>待审批</b>
-        <span>{items === null ? "加载中…" : `${list.length} 条等你决定`}</span>
+      <div className="ptitle">
+        待审批
+        <span className="ptitle-count">{items === null ? "" : list.length}</span>
       </div>
 
       {err && <div className="ap-err">{err}</div>}
 
       {items !== null && list.length === 0 && (
         <div className="ap-empty">
-          没有等待确认的操作。
-          <div className="ap-empty-sub">
-            Agent 要动真实数据（改投放、写文件、跑命令）时会停下来问你，
-            那时候这里会出现一条，你配的通知渠道也会响一声。
-          </div>
+          没有等你确认的操作。
+          <div className="ap-empty-sub">Agent 要改投放、写文件或跑命令时，会先停在这里等你点头。</div>
         </div>
       )}
 

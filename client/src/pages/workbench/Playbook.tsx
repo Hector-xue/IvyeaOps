@@ -325,7 +325,7 @@ export default function Playbook() {
       {/* Header row */}
       <div className="market-header">
         <span className="market-title">
-          亚马逊打法推荐
+          打法推荐
         </span>
 
         <div className="market-mode-toggle">
@@ -598,9 +598,7 @@ export default function Playbook() {
               </button>
             ))}
           </div>
-          <div className="market-empty-hint">
-            数据来源：{dataSourceMeta(dataSource, "playbook").name} MCP &nbsp;·&nbsp; AI：应用模型优先 &nbsp;·&nbsp; 仅站内流量 · 纯白帽
-          </div>
+          <div className="market-empty-hint">只用站内流量，纯白帽。</div>
         </div>
       )}
 

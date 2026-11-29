@@ -109,8 +109,8 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
         <div>
           {!embedded && <h2>门道社区市场</h2>}
           <p>
-            {total} 个技能 · 别人做好的方法，装过来就能用。
-            <a href={MENDAO_URL} target="_blank" rel="noreferrer"> 去门道社区看看 →</a>
+            {total} 个技能
+            <a href={MENDAO_URL} target="_blank" rel="noreferrer"> · 去门道社区看看</a>
           </p>
         </div>
         <input className="mk-search" placeholder="搜索技能…" value={q}
@@ -122,8 +122,7 @@ export default function CommunityMarket({ embedded = false }: { embedded?: boole
           而不是埋在某个协议页里 —— 静态检查挡得住直接调用，挡不住足够绕的写法。
           说清楚边界，比让人以为「上架 = 已审核」安全得多。 */}
       <div className="mk-disclaimer">
-        社区技能<b>未经官方审计</b>。安装前会做本地静态检查并列出它要的权限，但这不等于安全保证，
-        请自行评估；因使用造成的损失，门道与 IvyeaOps 不承担责任。
+        社区技能<b>未经官方审计</b>。安装前会列出它要的权限，请自行判断。
       </div>
 
       {err && <div className="mk-err">{err}</div>}

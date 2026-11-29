@@ -333,7 +333,7 @@ export default function Market() {
       {/* Header row */}
       <div className="market-header">
         <span className="market-title">
-          亚马逊市场调研
+          市场调研
         </span>
 
         <div className="market-mode-toggle">
@@ -593,9 +593,6 @@ export default function Market() {
                 {ex}
               </button>
             ))}
-          </div>
-          <div className="market-empty-hint">
-            数据来源：{dataSourceMeta(dataSource, "market").name} MCP &nbsp;·&nbsp; AI：IvyeaAgent → 全局兜底 → DeepSeek → Codex/Claude
           </div>
         </div>
       )}

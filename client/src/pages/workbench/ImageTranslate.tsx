@@ -42,9 +42,9 @@ export default function ImageTranslate() {
 
   const langOf = (code: string) => langs.find((l) => l.code === code);
 
-  async function refreshWorkspace() { try { setWorkspace(await listWorkspace()); } catch { /* ignore */ } }
+  async function refreshWorkspace() { try { setWorkspace((await listWorkspace()) ?? []); } catch { /* ignore */ } }
   async function refreshFolders() {
-    try { const d = await listFolders(); setFolders(d.folders); setUnfiledCount(d.unfiled_count); } catch { /* ignore */ }
+    try { const d = await listFolders(); setFolders(d?.folders ?? []); setUnfiledCount(d?.unfiled_count ?? 0); } catch { /* ignore */ }
   }
 
   useEffect(() => {
@@ -188,12 +188,10 @@ export default function ImageTranslate() {
   };
 
   return (
-    <div className="image-translate-page" style={{ padding: 16, height: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
-      <div>
-        <div style={{ fontSize: 18, fontWeight: 700, color: "var(--t)", fontFamily: "var(--font)" }}>一键图片翻译</div>
-        <div style={{ fontSize: "var(--fs-12)", color: "var(--t3)", marginTop: 4 }}>
-          多站点卖家：一套图 → 多语言 → 多站点。上传或从图片工作区选图（可多选批量），选目标站点语言，一键翻译图上文字（产品/版式/配色不变）。
-        </div>
+    <div className="image-translate-page" style={{ height: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="ptitle" style={{ marginBottom: 4 }}>
+        图片翻译
+        <span className="ptitle-sub">一套图翻成多个站点的语言，产品、版式和配色不变。</span>
       </div>
 
       <div className="image-translate-layout" style={{ flex: 1, display: "grid", gridTemplateColumns: "minmax(300px, 1fr) minmax(320px, 1.05fr)", gap: 12, minHeight: 0 }}>

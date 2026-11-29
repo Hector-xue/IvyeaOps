@@ -244,13 +244,11 @@ function SchedulesInner() {
     <div className="cap-page">
       <div className="home-topbar">
         <h1 className="home-title">定时任务</h1>
-        <span className="home-topbar-hint">到点让 Agent 自己跑一轮</span>
       </div>
 
       <div className="sch-notice">
         <span>
-          定时任务<b>始终只读</b>：Agent 只巡检和列出建议，不改线上数据，要落地请看完结果再去对应板块执行。
-          {tz && <> 触发时间按服务器时区 <b>{tz}</b> 计算。</>}
+          定时任务<b>只读</b>：只巡检和出建议，不改线上数据。{tz && <> 按服务器时区 {tz} 触发。</>}
         </span>
       </div>
 

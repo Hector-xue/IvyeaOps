@@ -102,7 +102,8 @@ export default function MainLayout() {
   // 「全部工具」浮层 —— 18 个板块的目录从侧栏搬进了它，见 components/ToolsOverlay。
   const [toolsOverlay, setToolsOverlay] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState(
-    () => localStorage.getItem(TOOLS_OPEN_KEY) === "1");
+    // 没表过态就默认展开：工具收在一个折叠组里、又被两百条会话压在下面，等于找不到。
+    () => localStorage.getItem(TOOLS_OPEN_KEY) !== "0");
 
   // 钉在侧栏的板块（本机偏好，lib/boardPrefs）。和下面的 pinnedTools 不是一回事：
   // 那个钉的是技能工具、有后端、跨设备。两者并排显示在「我的工具」下。
@@ -575,6 +576,7 @@ export default function MainLayout() {
                   collapsed={railCollapsed}
                   activeSessionId={activeSessionId}
                   onNavigate={() => isMobile && setMobileMenu(false)}
+                  compact={location.pathname !== "/console"}
                 />
 
                 {/* 「我的工具」（钉住的板块和技能）跟着一起滚 —— 用户要的是
@@ -705,7 +707,7 @@ export default function MainLayout() {
                       padding: "10px 12px", maxWidth: 420,
                       border: "1px solid var(--b)", background: "var(--bg1)",
                       color: "var(--t)", fontSize: "var(--fs-12)" }}>
-            <span>已切换到新的默认主题「门道」。右上角可以随时换回原来的。</span>
+            <span>已换成新的默认主题「常春藤」。左下角账户菜单里可以随时换回「琉璃·浅」。</span>
             <button className="tbtn" onClick={() => { selectTheme("dark"); setThemeMigrated(false); }}>
               换回暗夜
             </button>
@@ -715,7 +717,9 @@ export default function MainLayout() {
 
       {/* 任务台本身就是 Agent 的主入口，右下角再挂一个悬浮球等于同一件事摆两遍。
           其余板块保留 —— 在那儿它是"随手问一句"的快捷方式，仍然有用。 */}
-      {location.pathname !== "/console" && <IvyeaAgentDock />}
+      {/* 悬浮助手：任务台本身就是 AI 入口；终端和外部智能体是整页工具、底部有自己的
+          工具栏，悬浮球会正好压在上面。这三页不挂。 */}
+      {!["/console", "/terminal", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
     </div>
   );
 }

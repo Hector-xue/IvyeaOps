@@ -80,7 +80,7 @@ function AsinAuditPanel() {
   const loadRunners = useCallback(async () => {
     try {
       const rs = await auditRunners();
-      setRunners(rs);
+      setRunners(Array.isArray(rs) ? rs : []);
     } catch {
       /* ignore */
     }
@@ -206,7 +206,7 @@ function AsinAuditPanel() {
           value={marketplace}
           onChange={setMarketplace}
           disabled={isRunning}
-          style={{ width: 74 }}
+          style={{ width: 92 }}
           flags
           title="选择站点"
           options={marketplaceOptions(MARKETPLACES)}
@@ -229,7 +229,7 @@ function AsinAuditPanel() {
           onChange={(v) => setRunner(v as RunnerName)}
           disabled={isRunning || runners.length === 0}
           title="选择执行审计的智能体"
-          style={{ width: 180 }}
+          style={{ width: 220 }}
           options={
             runners.length === 0
               ? [{ value: "auto", label: "自动" }]
