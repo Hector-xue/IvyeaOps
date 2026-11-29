@@ -32,65 +32,18 @@ export type Release = {
 /** 最新的排在最前。目前只弹最新这一条。 */
 export const RELEASES: Release[] = [
   {
-    id: "2026-08-lingxing-into-cockpit",
-    title: "领星 ERP 搬进了「运营驾驶舱」",
-    date: "2026-08-29",
-    adminOnly: true,
+    id: "2026-11-reorganize",
+    title: "板块整理了一遍",
+    date: "2026-11-29",
     body: (
       <>
-        <p className="wn-lead">
-          侧边栏里的「领星 ERP」不见了 —— 它不是被删掉，是并进了「<b>运营驾驶舱</b>」。
-          老地址和老书签会自动跳过去，停在你原来那个标签上。
-        </p>
-
-        <h4>为什么合</h4>
-        <p>
-          这两个板块本来就是同一件事的两半：驾驶舱负责"看"，领星负责"数据从哪来、
-          怎么落地"。最别扭的是工单 —— 在广告看板点「调预算」生成的工单，
-          <b>以前必须切到另一个板块才能确认</b>，而两边连一个跳转都没有。
-        </p>
-
-        <h4>现在去哪找</h4>
         <ul>
-          <li>
-            驾驶舱的标签行分成了两组：<b>市场</b>（看别人，数据来自 Sorftime）和
-            <b>自家店铺</b>（看自己，数据来自领星）。
-          </li>
-          <li>
-            自家店铺组 = <b>促销日历 · 广告看板 · 优化建议 · 工单</b>。
-            工单待确认的张数<b>常驻在标签上</b>，不进那一页也看得见。
-          </li>
-          <li>
-            <b>数据浏览 / 审计 / 配置</b>收进了右上角的「<b>⚙ 领星工具</b>」。
-            这三块低频，不占标签行。
-          </li>
-          <li>
-            切到自家店铺组时，右上角那条会从"数据源 + 站点"换成"连接状态 + 店铺" ——
-            这半边是按<b>店铺</b>取数的，跟站点无关。
-          </li>
+          <li>「运营驾驶舱」拆成两页：<b>市场看板</b>（看别人）和<b>我的店铺</b>（看自己，领星）。</li>
+          <li>技能只在<b>能力市场</b>一处：运营商店、想法工坊、Skill Studio 都并了进去。</li>
+          <li>资讯、头程比价下线；深度分析就在「分析工具」页里。</li>
+          <li>新增：ASIN 详情页、收件箱、利润、库存，<kbd>Ctrl</kbd> + <kbd>K</kbd> 全局搜索。</li>
         </ul>
-
-        <h4>顺带这几样</h4>
-        <ul>
-          <li>
-            <b>领星的「大盘」标签撤掉了</b>，由「广告看板」承接 —— 后者本来就是它的
-            超集。大盘独有的本币金额和分店对比表都补了进去。
-          </li>
-          <li>
-            <b>「驾驶舱预热」和「小幅止血快车道」终于有开关了</b>（⚙ 领星工具 → 配置）。
-            这两个功能的后端一直在跑，但界面上从来没有地方能打开它们。两个都<b>默认关</b>。
-            开了预热之后，广告看板和促销日历"打开就有数"，不用每次现拉。
-          </li>
-          <li>
-            广告看板<b>跨币种时不再把不同货币直接相加当金额显示</b> —— 那种合计只能看
-            涨跌趋势，界面上现在会明说，准确数字看分店对比表。
-          </li>
-        </ul>
-
-        <p className="wn-foot">
-          写操作的安全模型一道没动：护栏 → 复核 → 你亲手确认 → 执行并存回滚快照，
-          「操作开关」默认关、带自动失效。
-        </p>
+        <p className="wn-lead">老书签都会自动跳到新位置。</p>
       </>
     ),
   },
@@ -142,9 +95,17 @@ function markSeen(id: string): void {
  * 全新安装时**不弹但要记成已读** —— 否则等他用一阵子、浏览器里有了痕迹之后，
  * 这条早就过时的搬家通知会突然冒出来。
  */
+/** 发布超过这么多天的通知不再弹：三个月前的「搬家通知」对谁都没用了，只是挡路。 */
+const RELEASE_TTL_DAYS = 30;
+
+function expired(r: Release): boolean {
+  const t = Date.parse(r.date);
+  return Number.isFinite(t) && Date.now() - t > RELEASE_TTL_DAYS * 86400_000;
+}
+
 export function pendingRelease(isAdmin: boolean): Release | null {
   const seen = readSeen();
-  const candidates = RELEASES.filter((r) => !seen.includes(r.id) && (!r.adminOnly || isAdmin));
+  const candidates = RELEASES.filter((r) => !seen.includes(r.id) && !expired(r) && (!r.adminOnly || isAdmin));
   if (candidates.length === 0) return null;
   if (!looksLikeReturningUser()) {
     for (const r of candidates) markSeen(r.id);

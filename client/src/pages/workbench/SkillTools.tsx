@@ -66,6 +66,31 @@ function IconBox({ children, size = 28 }: { children: React.ReactNode; size?: nu
   );
 }
 
+const SCOPE_KEY = "ivyea-ops.skill-tools.scope";
+
+/** 跟运营有关的技能：亚马逊分类、用户自己建的（custom）、固定到侧栏的。 */
+const OPS_CATEGORIES = new Set(["amazon", "custom", "ecommerce", "marketing"]);
+function isOpsSkill(t: SkillToolMeta): boolean {
+  if (t.pinned) return true;
+  const cat = (t.category || "").toLowerCase();
+  const top = cat.split("/")[0];
+  if (OPS_CATEGORIES.has(top)) return true;
+  return /amazon|listing|asin|亚马逊|广告|选品|运营/i.test(`${t.name} ${t.description_zh || ""}`);
+}
+
+/** 分类名是目录名（英文、连字符）；常见的给个中文，认不出来的原样显示。 */
+const CAT_ZH: Record<string, string> = {
+  amazon: "亚马逊", custom: "自建", creative: "创意", "software-development": "软件开发",
+  productivity: "效率", media: "媒体", devops: "运维", mlops: "机器学习", research: "研究",
+  "autonomous-ai-agents": "智能体", gaming: "游戏", github: "GitHub", "social-media": "社交媒体",
+  "data-science": "数据科学", email: "邮件", mcp: "MCP", "note-taking": "笔记", "red-teaming": "安全测试",
+};
+function catLabel(cat: string): string {
+  const [top, ...rest] = cat.split("/");
+  const zh = CAT_ZH[top];
+  return zh ? [zh, ...rest].join(" / ") : cat;
+}
+
 // ── List page ─────────────────────────────────────────────────────────────────
 export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
   const [tools, setTools]       = useState<SkillToolMeta[]>([]);
@@ -76,6 +101,15 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
   const [loading, setLoading]       = useState(true);
   const [activeTool, setActiveTool] = useState<SkillToolMeta | null>(null);
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  // 默认只看运营相关的。技能库里大半是早年随 Hermes 一起导进来的通用技能（论文写作、
+  // arxiv、Teams、Linear、地图…），跟亚马逊运营无关，却占了列表的四分之三。文件一个
+  // 不删 —— 只是默认收起来，点「显示全部」随时能看到。
+  const [scope, setScopeRaw] = useState<"ops" | "all">(() =>
+    localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "ops");
+  const setScope = (v: "ops" | "all") => {
+    setScopeRaw(v);
+    try { localStorage.setItem(SCOPE_KEY, v); } catch { /* 隐私模式：本次有效即可 */ }
+  };
   const routerLoc = useLocation();
   const confirm   = useConfirm();
 
@@ -171,8 +205,11 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
 
   // ── List view ──
   // 参数化工具（有表单，开箱即用）置顶；文档型技能按分类分组，由 Agent 执行。
-  const paramTools = tools.filter(isParamTool);
-  const agentSkills = tools.filter((t) => !isParamTool(t));
+  // 按分类筛选或搜索时，用户已经在明确找东西了 —— 不再替他收起任何一项。
+  const scoped = scope === "all" || filterCat || search ? tools : tools.filter(isOpsSkill);
+  const hiddenCount = tools.length - scoped.length;
+  const paramTools = scoped.filter(isParamTool);
+  const agentSkills = scoped.filter((t) => !isParamTool(t));
   const grouped: Record<string, SkillToolMeta[]> = {};
   for (const t of agentSkills) {
     const cat = t.category || "(未分类)";
@@ -184,16 +221,26 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
     <div>
       {!embedded && <div className="ptitle">运营商店</div>}
 
+      <div className="cap-scope">
+        <button className={"cap-scope-btn" + (scope === "ops" ? " active" : "")} onClick={() => setScope("ops")}>
+          运营相关
+        </button>
+        <button className={"cap-scope-btn" + (scope === "all" ? " active" : "")} onClick={() => setScope("all")}>
+          显示全部 {tools.length}
+        </button>
+        {scope === "ops" && hiddenCount > 0 && !filterCat && !search && (
+          <span className="cap-scope-note">另有 {hiddenCount} 个通用技能已收起</span>
+        )}
+      </div>
+
       {/* Search + filter bar */}
       <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 180px", position: "relative" }}>
-          <span style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--t3)", fontSize: "var(--fs-10)", pointerEvents: "none" }}>◎</span>
           <input
             className="inp"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="搜索工具名称或描述…"
-            style={{ paddingLeft: 26 }}
+            placeholder="搜索技能名称或描述"
           />
         </div>
         <SheetSelect
@@ -221,11 +268,10 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
         </div>
       )}
 
-      {!loading && tools.length === 0 && (
+      {!loading && scoped.length === 0 && (
         <div style={{ textAlign: "center", padding: "40px 0", color: "var(--t3)" }}>
-          <div style={{ fontSize: 28, marginBottom: 10 }}>⊞</div>
-          <div style={{ fontSize: "var(--fs-12)", color: "var(--t2)", marginBottom: 6 }}>暂无可执行工具</div>
-          <div style={{ fontSize: "var(--fs-10)" }}>在「想法工坊」中创建 Skill 后，会自动出现在这里</div>
+          <div style={{ fontSize: "var(--fs-13)", color: "var(--t2)", marginBottom: 6 }}>还没有技能</div>
+          <div style={{ fontSize: "var(--fs-12)" }}>在「创建」里用一句话生成一个，会自动出现在这里</div>
         </div>
       )}
 
@@ -233,8 +279,8 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
       {!loading && paramTools.length > 0 && (
         <div style={{ marginBottom: 22 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, ...S.accentBar }}>
-            <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".10em", textTransform: "uppercase", flex: 1 }}>
-              ⚡ 参数化工具 · 填参数即用
+            <span style={{ fontSize: "var(--fs-12)", color: "var(--t2)", fontWeight: 600, flex: 1 }}>
+              填参数就能跑
             </span>
             <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>{paramTools.length}</span>
           </div>
@@ -248,8 +294,8 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
 
       {/* ── Agent 技能（文档型，描述任务交给 Agent 执行）── */}
       {!loading && agentSkills.length > 0 && (
-        <div style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".06em", marginBottom: 10 }}>
-          🤖 AGENT 技能 · 点开描述任务，由 Agent 按技能文档执行
+        <div style={{ fontSize: "var(--fs-12)", color: "var(--t2)", fontWeight: 600, marginBottom: 10 }}>
+          说需求让 Agent 执行
         </div>
       )}
       {!loading && Object.entries(grouped).map(([cat, items]) => {
@@ -265,7 +311,7 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
                 ...S.accentBar,
               }}
             >
-              <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".10em", textTransform: "uppercase", flex: 1 }}>{cat}</span>
+              <span style={{ fontSize: "var(--fs-12)", color: "var(--t3)", flex: 1 }}>{catLabel(cat)}</span>
               <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>{items.length}</span>
               <span style={{
                 fontSize: "var(--fs-8)", color: "var(--t3)",

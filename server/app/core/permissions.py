@@ -27,7 +27,6 @@ MODULE_CATALOG: List[Dict[str, object]] = [
     {"key": "brain",     "label": "知识库工作台",     "sensitive": True},
     {"key": "terminal",  "label": "服务器终端",      "sensitive": True},
     {"key": "servmon",   "label": "服务器监控",      "sensitive": True},
-    {"key": "news",      "label": "资讯",            "sensitive": False},
 ]
 
 GRANTABLE_KEYS = {m["key"] for m in MODULE_CATALOG}
@@ -36,13 +35,13 @@ GRANTABLE_KEYS = {m["key"] for m in MODULE_CATALOG}
 # are the analytical / AI modules whose routers are open in main.py.
 # assistant / imagegen 的**页面**已并入任务台，但这两个 key 仍然有用：
 # /api/assistant/* 是作图链路和掉线兜底链的后端，任务台在用，不能收回。
-BASE_MODULES: List[str] = ["market", "playbook", "assistant", "imagegen", "freight"]
+BASE_MODULES: List[str] = ["market", "playbook", "assistant", "imagegen"]
 
 # Position presets: applied as a starting point, then the admin can tweak the
 # per-user module list. Only GRANTABLE_KEYS are meaningful here.
 POSITION_PRESETS: Dict[str, List[str]] = {
     "运营专员": ["listing", "image-translate"],
-    "运营主管": ["listing", "image-translate", "tools", "skill-hub", "news"],
+    "运营主管": ["listing", "image-translate", "tools", "skill-hub"],
     "设计":     ["listing", "image-translate", "skill-hub"],
     "技术助理": ["agents", "terminal", "servmon", "brain", "tools", "skill-hub"],
     "客服":     ["brain"],

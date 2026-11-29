@@ -28,7 +28,7 @@ from app.core.skill_paths import (
     ensure_studio_dirs,
     studio_paths_summary,
 )
-from app.routers import ad_audit, amazon, auth, brain, health, ivyea_agent, monitor, news, skill, terminal
+from app.routers import ad_audit, amazon, auth, brain, health, ivyea_agent, monitor, skill, terminal
 from app.routers import cockpit as cockpit_router
 from app.routers import listing as listing_router
 from app.routers import image_translate as image_translate_router
@@ -43,7 +43,6 @@ from app.routers import data_sources as data_sources_router
 from app.routers import projects as projects_router
 from app.routers import git as git_router
 from app.routers import setup as setup_router
-from app.routers import freight as freight_router
 from app.routers import deep_analysis as deep_analysis_router
 from app.routers import skill_tools as skill_tools_router
 from app.routers import autofix as autofix_router
@@ -618,7 +617,6 @@ app.include_router(mcp_server_router.router, prefix="/api/mcp", tags=["mcp"])
 app.include_router(mcp_tokens_router.router, prefix="/api/mcp-admin", tags=["mcp"])
 # 通知渠道与 AI 预算：改的是"这台机器往哪儿发请求"，只有管理员能动。
 app.include_router(notify_router.router, prefix="/api/notify", tags=["notify"])
-app.include_router(news.router, prefix="/api/news", tags=["news"], dependencies=[Depends(require_module("news"))])
 app.include_router(brain.router, prefix="/api/brain", tags=["brain"], dependencies=[Depends(require_module("brain"))])
 app.include_router(listing_router.router, prefix="/api/listing", tags=["listing"], dependencies=[Depends(require_module("listing"))])
 app.include_router(image_translate_router.router, prefix="/api/image-translate", tags=["image-translate"], dependencies=[Depends(require_module("image-translate"))])
@@ -651,7 +649,6 @@ app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])
 app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])
 app.include_router(home_router.router, prefix="/api/home", tags=["home"])
-app.include_router(freight_router.router, prefix="/api/freight", tags=["freight"])
 app.include_router(assistant_router.router, prefix="/api/assistant", tags=["assistant"])
 app.include_router(help_router.router, prefix="/api", tags=["help"])
 

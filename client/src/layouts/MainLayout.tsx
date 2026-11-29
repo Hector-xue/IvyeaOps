@@ -343,12 +343,13 @@ export default function MainLayout() {
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
   }, []);
 
-  // Interactive tour: auto-run a board's tour on first visit (remembered per
-  // board in localStorage); replayable via the "?" button.
+  // 引导：**只有任务台首次进入时自动弹**，其余板块在账户菜单里「重看引导」。
+  // 以前每个板块第一次进都弹一套（驾驶舱 8 步），新用户点一圈要关十几次浮层。
   const [tourOn, setTourOn] = useState(false);
   useEffect(() => {
     const p = location.pathname;
     if (!hasTour(p)) { setTourOn(false); return; }
+    if (p !== "/console") { setTourOn(false); return; }
     let seen = false;
     try { seen = localStorage.getItem("ivyea-tour:" + p) === "1"; } catch { /* ignore */ }
     if (seen) return;

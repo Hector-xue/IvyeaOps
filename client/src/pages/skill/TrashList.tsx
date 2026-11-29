@@ -1,3 +1,4 @@
+import "../../styles/skill-studio.css";
 import { useCallback, useEffect, useState } from "react";
 import {
   listTrash,

@@ -47,6 +47,11 @@ const SkillTools = lazy(() => import("./SkillTools"));
 const IdeaSkill = lazy(() => import("./IdeaSkill"));
 const SkillBrowse = lazy(() => import("../skill/SkillBrowse"));
 const ImportGitHubDialog = lazy(() => import("../skill/ImportGitHubDialog"));
+const NewSkillDialog = lazy(() => import("../skill/NewSkillDialog"));
+// 原 Skill Studio（/skill）的回收站与保留策略。那个独立页面已下线 —— 同一批技能
+// 在能力市场和 Skill Studio 各列一遍，还各带一个「社区市场」。
+const TrashList = lazy(() => import("../skill/TrashList"));
+const SkillStudioSettings = lazy(() => import("../skill/SettingsPage"));
 
 type Tab = "community" | "skills" | "mcp" | "agents" | "auth";
 
@@ -141,6 +146,14 @@ const SEGMENTS = [
   { key: "create", label: "创建", hint: "一句话生成 Skill" },
   { key: "manage", label: "管理", hint: "编辑文件 / 快照 / 回收站" },
 ] as const;
+
+/** 「管理」里的三块：技能文件、回收站、快照与回收站的保留策略。 */
+const MANAGE_SUBS = [
+  { key: "files", label: "技能文件" },
+  { key: "trash", label: "回收站" },
+  { key: "settings", label: "保留策略" },
+] as const;
+type ManageSub = (typeof MANAGE_SUBS)[number]["key"];
 type Segment = (typeof SEGMENTS)[number]["key"];
 
 const SEG_KEY = "ivyea-ops.capabilities.skill-seg";
@@ -152,6 +165,14 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
   const [agentErr, setAgentErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [showGithubImport, setShowGithubImport] = useState(false);
+  const [showNewSkill, setShowNewSkill] = useState(false);
+  const sub: ManageSub = (MANAGE_SUBS.find((x) => x.key === searchParams.get("sub"))?.key) || "files";
+  const switchSub = (next: ManageSub) => setSearchParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (next === "files") p.delete("sub"); else p.set("sub", next);
+    p.delete("name");
+    return p;
+  }, { replace: true });
 
   // 深链优先，其次记住上次停在哪一段。老的 /skill-hub?tab=create 会被重定向成
   // ?tab=skills&seg=create，所以这里认的是 seg。
@@ -171,6 +192,7 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
       p.set("tab", "skills");
       p.set("seg", next);
       if (next !== "run") p.delete("tool");   // 工具深链只属于「运行」
+      if (next !== "manage") { p.delete("sub"); p.delete("name"); }
       return p;
     }, { replace: true });
   };
@@ -255,17 +277,32 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
         {seg === "manage" && (
           <>
             <AgentSkillMountBar />
-            <div style={{ marginBottom: 10 }}>
-              <button className="tbtn" style={{ fontSize: "var(--fs-10)" }}
-                      onClick={() => setShowGithubImport(true)}>
-                ⬇ 从 GitHub 导入 Skill
-              </button>
+            <div className="cap-manage-bar">
+              <div className="cap-scope">
+                {MANAGE_SUBS.map((x) => (
+                  <button key={x.key} className={"cap-scope-btn" + (sub === x.key ? " active" : "")}
+                          onClick={() => switchSub(x.key)}>{x.label}</button>
+                ))}
+              </div>
+              {sub === "files" && (
+                <div className="cap-manage-actions">
+                  <button className="tbtn" onClick={() => setShowNewSkill(true)}>新建</button>
+                  <button className="tbtn" onClick={() => setShowGithubImport(true)}>从 GitHub 导入</button>
+                </div>
+              )}
             </div>
-            <SkillBrowse />
+            {sub === "files" && <SkillBrowse />}
+            {sub === "trash" && <TrashList />}
+            {sub === "settings" && <SkillStudioSettings />}
           </>
         )}
       </Suspense>
 
+      {showNewSkill && (
+        <Suspense fallback={null}>
+          <NewSkillDialog onClose={() => setShowNewSkill(false)} />
+        </Suspense>
+      )}
       {showGithubImport && (
         <Suspense fallback={null}>
           <ImportGitHubDialog onClose={() => setShowGithubImport(false)} />

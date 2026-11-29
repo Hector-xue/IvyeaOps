@@ -1526,8 +1526,6 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     ],
     "timezone": "Asia/Shanghai"
   }],
-  ["/news/dates", { dates: ["2026-08-17"], latest: "2026-08-17" }],
-  ["/news/day", { date: "2026-08-17", items: [], generated_at: "", summary: "" }],
   ["/deep-analysis/history", { items: [] }],
   ["/help/docs", { docs: [
     { name: "usage", title: "使用手册" },

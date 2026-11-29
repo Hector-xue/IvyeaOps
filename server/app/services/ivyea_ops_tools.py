@@ -486,16 +486,6 @@ async def _deep_generate_report(args: dict[str, Any]) -> Any:
             "saved_to": "deep_analysis_history", "report": _limit(res["report"], 12000)}
 
 
-async def _news_latest(args: dict[str, Any]) -> Any:
-    from app.routers import news
-    return news.list_news(date=str(args.get("date") or "") or None, category=str(args.get("category") or "") or None, _user="bridge")
-
-
-async def _news_refresh(args: dict[str, Any]) -> Any:
-    from app.routers import news
-    return await news.trigger_refresh(_user="bridge")
-
-
 async def _monitor_snapshot(args: dict[str, Any]) -> Any:
     from app.routers import monitor
     return monitor.snapshot(_user="bridge")
@@ -741,8 +731,6 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("deep_traffic_diagnosis", "tools", "流量异动诊断", "调用深度分析工具箱诊断 ASIN 流量异常。", _obj(
         asin=_str("ASIN"), country=_str(default="US"),
     ), _deep_traffic, long_running=True),
-    OpsTool("news_latest", "news", "资讯摘要", "读取资讯板块最新或指定日期摘要。", _obj(date=_str("YYYY-MM-DD，可空"), category=_str("ai_industry 或 amazon_seller，可空")), _news_latest),
-    OpsTool("news_refresh", "news", "刷新资讯", "触发资讯板块 RSS 抓取和 AI 摘要生成。", _obj(), _news_refresh, destructive=True, long_running=True),
     OpsTool("monitor_snapshot", "servmon", "服务器快照", "读取 CPU、内存、磁盘、网络快照。", _obj(), _monitor_snapshot),
     OpsTool("monitor_services", "servmon", "服务状态", "读取服务器监控中的 systemd 服务状态。", _obj(), _monitor_services),
     OpsTool("monitor_token_usage", "servmon", "Token 用量", "读取 Token 用量和模型成本概览。", _obj(), _monitor_token_usage),

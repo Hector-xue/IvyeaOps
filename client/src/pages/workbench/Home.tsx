@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
 import AlertStrip from "./home/AlertStrip";
@@ -16,6 +16,16 @@ import { inputStyle } from "./lingxingUi";
 import { useAuth } from "../../App";
 
 /*
+ * 市场看板（/dashboard）与我的店铺（/store）。
+ *
+ * 2026-11 拆成两页：原来一行 11 个 tab、两组数据源，右上角的控件还会随 tab 组整个
+ * 换掉 —— 同一个页面里藏着两件事。现在一组一页，各自不超过 5 个 tab：
+ *   - 市场看板：看别人（Sorftime / 卖家精灵），按站点取数
+ *   - 我的店铺：看自己（领星），按店铺取数，只有管理员
+ * 原「大盘流量」和「类目大盘」合成一个「大盘」（趋势在上、类目快照在下）。
+ *
+ * 下面这段是合并时的历史说明，仍然成立：
+ *
  * 运营驾驶舱 —— 市场侧（看别人）与经营侧（看自己）合在一个板块里。
  *
  * 经营侧那几个 tab 原本是独立的「领星 ERP」板块。合并的理由是它们本来就是同一件事
@@ -43,6 +53,7 @@ const LingXingConfig = lazy(() => import("./LingXingConfig"));
 
 const STORAGE_MKT = "ivyea-ops-pulse-marketplace";
 const STORAGE_TAB = "ivyea-ops-home-tab";
+const STORAGE_STORE_TAB = "ivyea-ops-store-tab";
 const STORAGE_DATASET = "ivyea-ops-home-dataset";
 const MARKETPLACES = [
   { code: "US", name: "美国" }, { code: "UK", name: "英国" },
@@ -52,7 +63,7 @@ const MARKETPLACES = [
 ];
 
 type HomeTab =
-  | "market" | "keyword" | "competitor" | "own" | "category"   // 市场侧
+  | "market" | "keyword" | "competitor" | "own"                 // 市场侧
   | "promo" | "ads" | "suggest" | "tickets";                    // 经营侧
 type TabGroup = "market" | "ops";
 
@@ -65,17 +76,26 @@ const TOOL_PANELS: [ToolPanel, string][] = [
 // group:"ops" 的读的是自家店铺经营数据（领星），且广告看板能发起真会改线上投放的
 // 调整 —— 非管理员不显示，后端 /api/cockpit 与 /api/lingxing 也有真闸。
 const TABS: { key: HomeTab; label: string; group: TabGroup }[] = [
-  { key: "market", label: "大盘流量", group: "market" },
+  { key: "market", label: "大盘", group: "market" },
   { key: "keyword", label: "关键词", group: "market" },
-  { key: "competitor", label: "竞品监控", group: "market" },
+  { key: "competitor", label: "竞品", group: "market" },
   { key: "own", label: "自有 ASIN", group: "market" },
-  { key: "category", label: "类目大盘", group: "market" },
   { key: "promo", label: "促销日历", group: "ops" },
   { key: "ads", label: "广告看板", group: "ops" },
   { key: "suggest", label: "优化建议", group: "ops" },
   { key: "tickets", label: "工单", group: "ops" },
 ];
 const TAB_KEYS = new Set(TABS.map((t) => t.key));
+
+/** 老书签 / 老 localStorage 里的 tab → 现在的去处。「类目大盘」并进了「大盘」。 */
+function normalizeTab(v: string | null): string | null {
+  return v === "category" ? "market" : v;
+}
+
+/** 这个 tab 属于哪一页。认不出来的返回 null。 */
+function sideOf(v: string | null): TabGroup | null {
+  return TABS.find((t) => t.key === v)?.group ?? null;
+}
 
 /** 促销/广告这两块自带 .cp-page（内部已有滚动与内边距）；领星那几块是普通文档流。 */
 const SELF_SCROLLING: HomeTab[] = ["promo", "ads"];
@@ -243,34 +263,67 @@ function LingXingToolsDialog({ panel, setPanel, onClose }: {
 
 /* ── 板块本体 ─────────────────────────────────────────────────────────────── */
 
+/**
+ * 带着 ?tab= 进错了页（老书签 /dashboard?tab=ads、Agent 回答里的旧链接）时，
+ * 把整串 query 原样搬到正确的那一页 —— 直接 Navigate 会把 panel/focus 等参数丢掉。
+ */
+function useWrongSideRedirect(side: TabGroup): string | null {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  const tab = normalizeTab(params.get("tab"));
+  const belongs = sideOf(tab);
+  if (!belongs || belongs === side) return null;
+  return (belongs === "ops" ? "/store" : "/dashboard") + search;
+}
+
+/** 市场看板（/dashboard）：看别人。所有人可见。 */
 export default function Home() {
   const { role } = useAuth();
-  const isAdmin = role === "admin";
+  const redirect = useWrongSideRedirect("market");
+  // 非管理员带着经营侧 tab 进来：那一页他进不去，留在市场看板即可。
+  if (redirect && role === "admin") return <Navigate to={redirect} replace />;
   return (
     <ToastProvider>
-      {isAdmin ? <LingXingProvider><Cockpit isAdmin /></LingXingProvider> : <Cockpit isAdmin={false} />}
+      <Cockpit isAdmin={role === "admin"} side="market" />
     </ToastProvider>
   );
 }
 
-function Cockpit({ isAdmin }: { isAdmin: boolean }) {
+/**
+ * 我的店铺（/store）：看自己，数据来自领星，只有管理员。
+ *
+ * LingXingProvider 只包这一页 —— 以前它包着整个驾驶舱，在「大盘流量」上也会去拉
+ * 领星店铺列表，凭证失效时每切一个市场 tab 都要吃一次 400。
+ */
+export function Store() {
+  const { role } = useAuth();
+  const redirect = useWrongSideRedirect("ops");
+  if (role !== "admin") return <Navigate to="/dashboard" replace />;
+  if (redirect) return <Navigate to={redirect} replace />;
+  return (
+    <ToastProvider>
+      <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>
+    </ToastProvider>
+  );
+}
+
+function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
   const [params, setParams] = useSearchParams();
   const [marketplace, setMarketplace] = useState(() => localStorage.getItem(STORAGE_MKT) || "US");
   const visibleTabs = useMemo(
-    () => TABS.filter((t) => isAdmin || t.group === "market"), [isAdmin]);
+    () => TABS.filter((t) => t.group === side && (isAdmin || t.group === "market")), [isAdmin, side]);
+  const storageKey = side === "ops" ? STORAGE_STORE_TAB : STORAGE_TAB;
 
-  // **初始值就要过权限**，不能只靠下面那个 useEffect 纠正：effect 在首次渲染**之后**
-  // 才跑，而经营组的组件在渲染时就会 useLingXing() —— 非管理员没有 provider，
-  // 于是整个板块直接被 ErrorBoundary 接走，白屏。降权的老用户 localStorage 里
-  // 正好存着 "ads" 就会踩到。
+  // **初始值就要过权限和页面归属**：经营组的组件在渲染时就会 useLingXing()，
+  // 而市场看板上没有 provider —— 一个经营侧 tab 漏进来就是整页白屏。
   const [tab, setTab] = useState<HomeTab>(() => {
     const ok = (v: string | null): v is HomeTab =>
-      !!v && TAB_KEYS.has(v as HomeTab)
-      && (isAdmin || TABS.find((t) => t.key === v)?.group === "market");
-    const fromUrl = params.get("tab");
+      !!v && TAB_KEYS.has(v as HomeTab) && sideOf(v) === side
+      && (isAdmin || sideOf(v) === "market");
+    const fromUrl = normalizeTab(params.get("tab"));
     if (ok(fromUrl)) return fromUrl;
-    const saved = localStorage.getItem(STORAGE_TAB);
-    return ok(saved) ? saved : "market";
+    const saved = normalizeTab(localStorage.getItem(storageKey));
+    return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
   });
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -283,10 +336,10 @@ function Cockpit({ isAdmin }: { isAdmin: boolean }) {
   });
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  // isAdmin 是第二道闸：上面的初始值已经过了权限，但 tab 还能被 setTab 改动，
-  // 而"经营组"这个判断的下游是**要不要调 useLingXing**，错一次就是白屏。
+  // 第二道闸：tab 还能被 setTab 改动，而"经营组"这个判断的下游是**要不要调
+  // useLingXing**，错一次就是白屏。所以既要 tab 属于经营组，也要这一页就是店铺页。
   const group: TabGroup = TABS.find((t) => t.key === tab)?.group ?? "market";
-  const isOps = isAdmin && group === "ops";
+  const isOps = isAdmin && side === "ops" && group === "ops";
 
   // Persist + reload all data when the source changes (the tab body remounts
   // via its key, and AlertStrip re-fetches via reloadKey).
@@ -303,7 +356,7 @@ function Cockpit({ isAdmin }: { isAdmin: boolean }) {
   // tab 同时写进 localStorage 和 URL：前者记住"上次停在哪"，后者让深链和
   // 「在工单里看」这类跳转可以被分享、可以后退。
   useEffect(() => {
-    localStorage.setItem(STORAGE_TAB, tab);
+    localStorage.setItem(storageKey, tab);
     if (params.get("tab") !== tab) {
       const next = new URLSearchParams(params);
       next.set("tab", tab);
@@ -314,7 +367,7 @@ function Cockpit({ isAdmin }: { isAdmin: boolean }) {
 
   // 上次停在管理员标签、这次换成普通用户登录时，别让他停在一个只会 403 的页面上。
   useEffect(() => {
-    if (!visibleTabs.some((t) => t.key === tab)) setTab(visibleTabs[0]?.key ?? "market");
+    if (!visibleTabs.some((t) => t.key === tab)) setTab(visibleTabs[0]?.key ?? (side === "ops" ? "ads" : "market"));
   }, [visibleTabs, tab]);
 
   useEffect(() => {
@@ -335,7 +388,7 @@ function Cockpit({ isAdmin }: { isAdmin: boolean }) {
       {/* ── Top bar: title + date + 随组切换的上下文 ── */}
       <div className="home-topbar">
         <h1 className="home-title">
-          运营驾驶舱
+          {side === "ops" ? "我的店铺" : "市场看板"}
           <span className="home-date">{today}</span>
         </h1>
         {/* 站点/数据源只对市场侧有意义（经营侧按**店铺**取数），所以这一条随组换掉，
@@ -382,28 +435,15 @@ function Cockpit({ isAdmin }: { isAdmin: boolean }) {
         />
       )}
 
-      {/* ── Tabs：两组，中间一条带字的分隔。分组标签不是装饰 ——
-           「大盘流量」和「广告看板」一个看别人一个看自己，混排会让人选错。 ── */}
+      {/* ── Tabs：一页一组，各自不超过 5 个。 ── */}
       <div className="home-tabs">
-        <span className="home-tab-group">市场</span>
-        {visibleTabs.filter((t) => t.group === "market").map((t) => (
+        {visibleTabs.map((t) => (
           <button key={t.key} className={"home-tab" + (tab === t.key ? " active" : "")}
                   onClick={() => setTab(t.key)}>
             <span className="home-tab-label">{t.label}</span>
+            {t.key === "tickets" && <TicketBadge />}
           </button>
         ))}
-        {isAdmin && (
-          <>
-            <span className="home-tab-group home-tab-group-sep">自家店铺</span>
-            {visibleTabs.filter((t) => t.group === "ops").map((t) => (
-              <button key={t.key} className={"home-tab" + (tab === t.key ? " active" : "")}
-                      onClick={() => setTab(t.key)}>
-                <span className="home-tab-label">{t.label}</span>
-                {t.key === "tickets" && <TicketBadge />}
-              </button>
-            ))}
-          </>
-        )}
       </div>
 
       {/* ── Tab body ──
@@ -436,8 +476,16 @@ function Cockpit({ isAdmin }: { isAdmin: boolean }) {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "category" && <CategoryWatch marketplace={marketplace} dataSource={dataSource} />}
-            {tab === "market" && <MarketTraffic marketplace={marketplace} dataSource={dataSource} />}
+            {tab === "market" && (
+              // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
+              // 外层统一滚，否则就是一页里两个各滚各的框。
+              <div className="home-merged-scroll scroll-thin">
+                <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
+                {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
+                <div className="home-section-divider">类目快照</div>
+                <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
+              </div>
+            )}
           </>
         )}
       </div>

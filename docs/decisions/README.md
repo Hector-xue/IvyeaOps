@@ -53,6 +53,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0033](./0033-console-artifacts-are-addressed-by-id.md) | 任务台产物按 id 寻址，路径永不来自前端；html 永不 inline | 2026-09-10 |
 | [0034](./0034-custom-mcp-data-sources.md) | 自定义 MCP 数据源做成注册表+映射配置，内置三家保持写死 | 2026-09-10 |
 | [0035](./0035-artifacts-live-under-the-answer.md) | 产物卡片挂在回答下面；命令写出来的文件也要记 | 2026-09-10 |
+| [0036](./0036-board-consolidation.md) | 板块收缩：一件事只留一个入口 | 2026-11-29 |
 
 ## 模板
 

@@ -15,7 +15,11 @@ const STATUS_COLOR: Record<string, string> = {
   pending: "var(--amber)", active: "var(--acc)", suspended: "var(--red)",
 };
 
-export default function Users() {
+/**
+ * 用户与授权。`embedded` = 嵌在系统配置对话框里（那边有自己的分区标题）。
+ * 独立的 /users 路由保留给老链接。
+ */
+export default function Users({ embedded = false }: { embedded?: boolean } = {}) {
   const { role } = useAuth();
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,9 +95,9 @@ export default function Users() {
   const fmt = (ts: number | null) => ts ? new Date(ts).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
   return (
-    <div className="market-page">
+    <div className={embedded ? undefined : "market-page"}>
       <div className="market-header">
-        <span className="market-title">用户管理</span>
+        {!embedded && <span className="market-title">用户管理</span>}
         <button className="tbtn" style={{ marginLeft: "auto" }} onClick={load}>刷新</button>
       </div>
 

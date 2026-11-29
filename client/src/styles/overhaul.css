@@ -1,0 +1,29 @@
+/* 2026-11 全面整改层
+ * ============================================================================
+ * 跟在 polish.css 之后加载。这一层负责整改时新加的结构（统一页面骨架、收件箱、
+ * 全局搜索、ASIN 详情页等）和对旧板块的统一修饰。
+ *
+ * 纪律（与 polish.css 相同）：
+ *   - 只用主题通用变量（--t/--t2/--t3/--b/--b2/--bg/--bg1/--bg2/--acc/--red/--amber），
+ *     所有主题都跟得上，不为某一套写死颜色。
+ *   - 中文标题不收字距；大字轻、小字重。
+ *   - 注释正文里别写星号紧跟斜杠的组合：会提前闭合注释、吞掉下一条规则
+ *     （server/tests/test_client_css_comments.py 会拦）。
+ * ============================================================================ */
+
+/* ── 技能列表：运营相关 / 显示全部 ─────────────────────────────────────────── */
+.cap-scope{display:flex;align-items:center;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.cap-scope-btn{padding:5px 12px;font-size:var(--fs-12);border-radius:999px;border:1px solid var(--b);
+  background:transparent;color:var(--t2);cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.cap-scope-btn:hover{color:var(--t);border-color:var(--b2)}
+.cap-scope-btn.active{background:color-mix(in srgb,var(--acc) 12%,transparent);border-color:color-mix(in srgb,var(--acc) 40%,transparent);color:var(--acc);font-weight:600}
+.cap-scope-note{font-size:var(--fs-12);color:var(--t3);margin-left:4px}
+.cap-manage-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.cap-manage-actions{display:flex;gap:8px;margin-bottom:14px}
+
+/* ── 市场看板「大盘」：趋势 + 类目快照叠成一页，外层统一滚动 ─────────────── */
+.home-merged-scroll{flex:1;min-height:0;overflow-y:auto}
+.home-merged-scroll > .pulse-page{height:auto;overflow:visible;flex:none}
+.home-section-divider{margin:8px 28px 0;padding-top:20px;border-top:1px solid var(--b);
+  font-size:var(--fs-14);font-weight:600;color:var(--t)}
+@media (max-width: 640px){ .home-section-divider{margin:8px 12px 0} }

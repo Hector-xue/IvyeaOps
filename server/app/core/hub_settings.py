@@ -28,7 +28,6 @@ _DEFAULTS: Dict[str, Any] = {
     "vision_ai_providers": "openai,assistant",
     # 资讯板块 RSS 源（留空用内置默认源）。每行一个：url | 来源名 | 分类
     # 分类 ∈ {ai_industry, amazon_seller}，省略默认 ai_industry。
-    "news_feeds": "",
     # Hermes LLM — primary model (written to ~/.hermes/.env + config.yaml)
     # provider: deepseek | anthropic | openai | openrouter | google | groq | together | custom
     # Saving any of these auto-syncs into Hermes config; no gateway restart needed.

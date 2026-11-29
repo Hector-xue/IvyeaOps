@@ -52,7 +52,7 @@ export default function ImportGitHubDialog({ onClose }: ImportGitHubDialogProps)
         target_name: targetName.trim() || undefined,
       });
       onClose();
-      navigate(`/skill/browse?name=${encodeURIComponent(res.imported_name)}`);
+      navigate(`/capabilities?tab=skills&seg=manage&name=${encodeURIComponent(res.imported_name)}`);
     } catch (e: any) {
       setErr(errText(e, "导入失败"));
     } finally {
