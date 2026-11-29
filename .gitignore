@@ -6,7 +6,9 @@ venv/
 .pytest_cache/
 
 # Node
-node_modules/
+# 不带结尾斜杠：同时忽略软链接。带斜杠只匹配目录 —— 2026-11-29 工作树里为复用依赖
+# 建的 node_modules 软链接因此被 git add -A 提交，切分支时把真目录替换掉了。
+node_modules
 dist/
 *.log
 *.tsbuildinfo
