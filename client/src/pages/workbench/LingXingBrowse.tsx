@@ -94,66 +94,63 @@ export default function LingXingBrowse({ datasets, active, setActive, storeSid }
   }, [ds, rows, allCols]);
 
   return (
-    <div className="lx-split">
-      {/* dataset list */}
-      <div style={{ width: 180 }} className="lx-side">
+    <div className="lxd">
+      {/* 数据集目录 */}
+      <nav className="lxd-nav" aria-label="数据集">
         {Object.entries(groups).map(([g, items]) => (
-          <div key={g} className="card" style={{ padding: 8, marginBottom: 8 }}>
-            <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", marginBottom: 4 }}>{g}</div>
+          <div key={g} className="lxd-group">
+            <div className="lxd-group-hd">{g}</div>
             {items.map((d) => (
-              <div key={d.key} onClick={() => setActive(d.key)} style={{
-                padding: "6px 8px", borderRadius: 4, cursor: "pointer", fontSize: "var(--fs-11)", marginBottom: 2,
-                background: active === d.key ? "var(--acc)" : "transparent",
-                color: active === d.key ? "#000" : "var(--t2)", fontWeight: active === d.key ? 600 : 400,
-              }}>{d.label}</div>
+              <button key={d.key} className={"lxd-item" + (active === d.key ? " on" : "")} onClick={() => setActive(d.key)}>{d.label}</button>
             ))}
           </div>
         ))}
-      </div>
+      </nav>
 
-      {/* main */}
-      <div className="lx-main">
-        <div className="card" style={{ padding: 12, marginBottom: 10 }}>
-          {ds?.hint && <div style={{ fontSize: "var(--fs-11)", color: "var(--t3)", marginBottom: 8 }}>{ds.hint}</div>}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+      <div className="lxd-main">
+        <section className="dsx-card lxd-query">
+          <div className="lxd-query-hd">
+            <h3>{ds?.label || "选一个数据集"}</h3>
+            {ds?.hint && <p>{ds.hint}</p>}
+          </div>
+          <div className="lxd-form">
             {ds?.params.map((p) => (
-              <label key={p.name} style={{ display: "grid", gap: 3, fontSize: "var(--fs-10)", color: "var(--t3)" }}>
+              <label key={p.name} className="lxu-field">
                 <span>{p.label || p.name}{p.required ? " *" : ""}</span>
                 <input type={p.type === "date" ? "date" : "text"} value={form[p.name] ?? ""}
                   placeholder={p.type === "date" ? "" : p.type}
                   onChange={(e) => setForm((f) => ({ ...f, [p.name]: e.target.value }))}
-                  style={{ ...inputStyle, width: p.type === "int" ? 90 : p.type === "date" ? 140 : 150 }} />
+                  style={{ ...inputStyle, width: p.type === "int" ? 100 : p.type === "date" ? 150 : 170 }} />
               </label>
             ))}
             <Btn primary onClick={() => run(false)} disabled={loading}>{loading ? "查询中…" : "查询"}</Btn>
             <Btn onClick={() => run(true)} disabled={loading} title="跳过本地缓存，直连领星拉最新">强制刷新</Btn>
             {canPage && (
-              <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-                <Btn onClick={() => turnPage(-1)} disabled={loading || pageOff <= 0}>‹ 上一页</Btn>
-                <Btn onClick={() => turnPage(1)} disabled={loading || rows.length < pageLen}>下一页 ›</Btn>
+              <span className="lxu-pager">
+                <Btn onClick={() => turnPage(-1)} disabled={loading || pageOff <= 0}>上一页</Btn>
+                <Btn onClick={() => turnPage(1)} disabled={loading || rows.length < pageLen}>下一页</Btn>
               </span>
             )}
           </div>
-          {err && <div style={{ marginTop: 8, fontSize: "var(--fs-11)", color: "var(--red)" }}>{err}</div>}
+          {err && <div className="dsx-notice bad lxd-err">{err}</div>}
           {meta && (
-            <div style={{ marginTop: 8, fontSize: "var(--fs-10)", color: "var(--t3)", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <span>{meta.count ?? 0} 条 · {meta.cached ? "缓存" : "实时"} · 数据时间 {fmtTs(meta.synced_at)}{canPage && pageLen > 0 ? ` · 第 ${Math.floor(pageOff / pageLen) + 1} 页` : ""}</span>
-              <label style={{ display: "inline-flex", gap: 4, alignItems: "center", cursor: "pointer" }}>
-                <input type="checkbox" checked={allCols} onChange={(e) => setAllCols(e.target.checked)} />全部列
-              </label>
-              <span style={{ cursor: "pointer", color: "var(--t3)", textDecoration: "underline" }} onClick={exportCsv}>导出 CSV</span>
+            <div className="lxd-meta">
+              <span><b className="dsx-num">{meta.count ?? 0}</b> 条</span>
+              <span className={"dsx-pill" + (meta.cached ? "" : " good")}>{meta.cached ? "缓存" : "实时"}</span>
+              <span>数据时间 {fmtTs(meta.synced_at)}{canPage && pageLen > 0 ? ` · 第 ${Math.floor(pageOff / pageLen) + 1} 页` : ""}</span>
+              <label className="lxd-check"><input type="checkbox" checked={allCols} onChange={(e) => setAllCols(e.target.checked)} />显示全部列</label>
+              <button className="dsx-btn ghost sm" onClick={exportCsv}>导出 CSV</button>
             </div>
           )}
-        </div>
+        </section>
 
-        {/* table */}
-        <div className="card" style={{ padding: 0 }}>
+        <section className="dsx-card lxd-table">
           {loading && rows.length === 0 ? <LxTableSkeleton lines={8} /> : (
-            <div className="wb-enter" key={`${active}:${pageOff}:${allCols ? 1 : 0}`}>
-              <LxTable rows={rows} cols={cols as any} empty="暂无数据，点「查询」" />
+            <div className="dsx-enter" key={`${active}:${pageOff}:${allCols ? 1 : 0}`}>
+              <LxTable rows={rows} cols={cols as any} empty="还没有数据，点上面的「查询」" />
             </div>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );

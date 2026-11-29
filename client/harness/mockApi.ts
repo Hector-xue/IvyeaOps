@@ -459,6 +459,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         { request_id: "A-2", session_id: "s-2", op_type: "执行命令", title: "在 /root/ivyea-ops 运行 npm run build", requested_at: Date.now() / 1000 - 1500 },
       ] }
     : { ok: true, approvals: [] })],
+  ["/skill/trash", [
+    { id: "t-1", original_name: "custom/old_bid_rules", trashed_at: new Date(Date.now() - 86400e3 * 2).toISOString(), expires_at: new Date(Date.now() + 86400e3 * 5).toISOString(), size_bytes: 4200, file_count: 2 },
+    { id: "t-2", original_name: "custom/test_skill", trashed_at: new Date(Date.now() - 86400e3 * 6).toISOString(), expires_at: new Date(Date.now() + 86400e3 * 0.5).toISOString(), size_bytes: 980, file_count: 1 },
+  ]],
   ["/lingxing/status", () => ({
     master_enabled: true, operate_active: false, openapi_configured: true,
     ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },

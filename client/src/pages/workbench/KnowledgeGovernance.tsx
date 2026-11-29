@@ -1,3 +1,4 @@
+import { Button, Card, EmptyState, Notice, Skeleton } from "../../components/ds";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -411,7 +412,7 @@ export default function KnowledgeGovernancePanel() {
   }, [governance]);
 
   if (loading && !governance) {
-    return <div className="kg-loading"><Loader2 className="spin" size={18} />正在加载知识治理数据…</div>;
+    return <Card><Skeleton rows={4} height={20} /></Card>;
   }
 
   if (!governance) {
@@ -419,19 +420,16 @@ export default function KnowledgeGovernancePanel() {
     // 引去系统配置死路。仅接口明确 404（旧版 serve 没有治理接口）才提示升级。
     const transient = /network|timeout|超时/i.test(error || "");
     return (
-      <div className="kg-unavailable">
-        <AlertTriangle size={28} />
-        <strong>{transient ? "知识治理数据加载失败" : "知识治理能力不可用"}</strong>
-        <p>{transient
-          ? `连接失败（${error}），可能是网络瞬断或服务正在重启，重试即可。`
-          : error || "当前 IvyeaAgent 版本没有治理接口。请先升级并重启本地服务。"}</p>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button className="tbtn" onClick={() => refresh()} disabled={loading}>
-            {loading ? <Loader2 className="spin" size={13} /> : null}重试
-          </button>
-          {!transient && <a className="tbtn" href="/hub-settings">前往系统配置</a>}
-        </div>
-      </div>
+      <Card>
+        <EmptyState icon="brain" title={transient ? "知识治理数据加载失败" : "知识治理能力不可用"}
+          desc={transient
+            ? `连接失败（${error}），可能是网络瞬断或服务正在重启，重试即可。`
+            : error || "当前 IvyeaAgent 版本没有治理接口。请先升级并重启本地服务。"}
+          action={<>
+            <Button kind="primary" onClick={() => refresh()} disabled={loading}>{loading ? "重试中…" : "重试"}</Button>
+            {!transient && <a className="dsx-btn" href="/hub-settings">前往系统配置</a>}
+          </>} />
+      </Card>
     );
   }
 
@@ -441,30 +439,26 @@ export default function KnowledgeGovernancePanel() {
 
   return (
     <div className="kg-root">
-      <div className="kg-head">
-        <div>
-          <div className="kg-title"><ShieldCheck size={18} />治理中心</div>
+      {/* 页头已经写着「知识库 / 治理中心」，这里不再重复一行标题：视图切换和刷新放同一行工具栏 */}
+      <div className="kgx-bar">
+        <div className="dsx-seg kgx-views" role="tablist">
+          {VIEWS.map(({ key, label, icon: Icon }) => (
+            <button key={key} data-testid={`knowledge-view-${key}`} role="tab" aria-selected={view === key}
+                    className={view === key ? "on" : ""} onClick={() => setView(key)}>
+              <Icon size={14} />{label}
+              {key === "changes" && summary.pending_reviews > 0 && <em className="kgx-n warn">{summary.pending_reviews}</em>}
+              {key === "conflicts" && summary.conflicts > 0 && <em className="kgx-n bad">{summary.conflicts}</em>}
+            </button>
+          ))}
         </div>
-        <div className="kg-head-actions">
+        <div className="kgx-actions">
           {!isAdmin && <Badge status="review_due">只读用户</Badge>}
-          <button className="tbtn" onClick={refresh} disabled={loading || !!busy}>
-            <RefreshCw size={13} className={loading ? "spin" : ""} />刷新
-          </button>
+          <Button icon="regenerate" onClick={refresh} disabled={loading || !!busy}>刷新</Button>
         </div>
       </div>
 
-      {error && <div className="kg-alert kg-alert-bad"><XCircle size={15} />{error}</div>}
-      {flash && <div className="kg-alert kg-alert-info"><CheckCircle2 size={15} />{flash}<button onClick={() => setFlash("")}>×</button></div>}
-
-      <div className="kg-nav">
-        {VIEWS.map(({ key, label, icon: Icon }) => (
-          <button key={key} data-testid={`knowledge-view-${key}`} className={view === key ? "active" : ""} onClick={() => setView(key)}>
-            <Icon size={14} />{label}
-            {key === "changes" && summary.pending_reviews > 0 && <em>{summary.pending_reviews}</em>}
-            {key === "conflicts" && summary.conflicts > 0 && <em>{summary.conflicts}</em>}
-          </button>
-        ))}
-      </div>
+      {error && <Notice tone="bad">{error}</Notice>}
+      {flash && <Notice tone="good" action={<Button size="sm" kind="ghost" onClick={() => setFlash("")}>知道了</Button>}>{flash}</Notice>}
 
       {view === "overview" && (
         <div className="kg-section-stack">

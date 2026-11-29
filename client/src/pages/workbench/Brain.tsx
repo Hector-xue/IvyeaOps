@@ -474,7 +474,7 @@ const copyMessage = (m: ChatMsg) => {
           </MetaItem>
         </>}
         actions={<>
-          {tab !== "governance" && <Button icon="regenerate" onClick={() => { loadOverview(); loadFiles(); loadUploads(); }}>刷新</Button>}
+          {tab !== "governance" && tab !== "memory" && <Button icon="regenerate" onClick={() => { loadOverview(); loadFiles(); loadUploads(); }}>刷新</Button>}
           <Button kind="ghost" icon="settings" onClick={() => setTab("settings")} title="知识库设置">设置</Button>
         </>}
         tabs={PRIMARY_TABS} tab={PRIMARY_TABS.some((t) => t.key === tab) ? tab : undefined} onTab={setTab}

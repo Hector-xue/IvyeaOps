@@ -1,3 +1,4 @@
+import { EmptyState, Notice } from "../../components/ds";
 import "../../styles/skill-studio.css";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -66,7 +67,8 @@ export default function TrashList() {
     setErr(null);
     try {
       const data = await listTrash();
-      setEntries(data);
+      // 后端返回数组；老版本 / 异常时可能是对象，别让整页白屏
+      setEntries(Array.isArray(data) ? data : []);
     } catch (e: any) {
       setErr(errText(e, "加载失败"));
     } finally {
@@ -97,7 +99,7 @@ export default function TrashList() {
           已删除的 skill（保留 7 天）
         </span>
         <button
-          className="tbtn"
+          className="dsx-btn sm"
           onClick={() => void load()}
           disabled={loading}
           style={{ marginLeft: "auto" }}
@@ -106,12 +108,12 @@ export default function TrashList() {
         </button>
       </div>
 
-      {err && <div className="sks-error">⚠ {err}</div>}
+      {err && <Notice tone="bad">{err}</Notice>}
       {toast && <div className="sks-toast">{toast}</div>}
 
       <div className="sks-list">
         {!loading && entries.length === 0 ? (
-          <div className="sks-empty">回收站为空</div>
+          <EmptyState compact icon="history" title="回收站是空的" desc="删掉的技能会在这里保留一段时间，过期前可以恢复。" />
         ) : (
           entries.map((e) => {
             const rel = fmtRelativeFuture(e.expires_at, now);
@@ -129,13 +131,13 @@ export default function TrashList() {
                 </div>
                 <div className="actions">
                   <button
-                    className="tbtn primary"
+                    className="dsx-btn primary sm"
                     onClick={() => setConfirming({ kind: "restore", entry: e })}
                   >
                     恢复
                   </button>
                   <button
-                    className="tbtn danger"
+                    className="dsx-btn ghost sm usx-del"
                     onClick={() => setConfirming({ kind: "purge", entry: e })}
                   >
                     永久删除

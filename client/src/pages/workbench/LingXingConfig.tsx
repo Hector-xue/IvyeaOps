@@ -12,8 +12,25 @@ const inputStyle: React.CSSProperties = {
   background: "var(--bg1)", border: "1px solid var(--b)", borderRadius: 3,
   padding: "6px 8px", fontSize: "var(--fs-11)", color: "var(--t)", outline: "none", fontFamily: "inherit", boxSizing: "border-box",
 };
+const CIRCLED = "①②③④⑤⑥⑦⑧⑨";
+/** 配置的一步：编号圆点 + 标题 + 括号里的补充说明拆成副标题。 */
 function Card({ title, children }: any) {
-  return <div className="card" style={{ padding: 12, marginBottom: 10 }}><div style={{ fontSize: "var(--fs-12)", fontWeight: 600, marginBottom: 8 }}>{title}</div>{children}</div>;
+  const t = String(title);
+  const n = CIRCLED.indexOf(t[0]);
+  const rest = n >= 0 ? t.slice(1).trim() : t;
+  const m = rest.match(/^(.*?)（(.*)）$/);
+  return (
+    <section className="dsx-card lxc-card">
+      <div className="lxc-hd">
+        {n >= 0 && <span className="lxc-n dsx-num">{n + 1}</span>}
+        <div>
+          <h3>{m ? m[1] : rest}</h3>
+          {m && <p>{m[2]}</p>}
+        </div>
+      </div>
+      <div className="lxc-bd">{children}</div>
+    </section>
+  );
 }
 function Field({ label, children }: any) {
   return <div style={{ display: "grid", gap: 3, fontSize: "var(--fs-10)", color: "var(--t3)" }}><span>{label}</span>{children}</div>;
@@ -89,13 +106,13 @@ export default function LingXingConfig() {
   const setN = (k: string, v: any) => setS((o) => ({ ...o, [k]: v }));
 
   return (
-    <div>
-      <div className="card" style={{ padding: "8px 12px", marginBottom: 10, fontSize: "var(--fs-11)", color: "var(--t3)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        <span>开箱即用：① 填 OpenAPI 凭证 → ② 测试连接 → ③ 打开总开关。之后即可在「广告看板 / 优化建议 / 数据浏览」浏览分析；写操作另有独立「操作开关」+ 三重复核。</span>
-        <span style={{ marginLeft: "auto" }}><Btn onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起帮助文档" : "📖 帮助文档"}</Btn></span>
+    <div className="lxc">
+      <div className="dsx-notice neutral lxc-intro">
+        <span className="lxc-intro-text">三步接上：填 OpenAPI 凭证 → 测试连接 → 打开总开关。之后「广告看板 / 优化建议 / 数据浏览」就有数；写操作另有独立的「操作开关」和三重复核。</span>
+        <Btn onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起帮助" : "帮助文档"}</Btn>
       </div>
 
-      {showHelp && <div className="wb-enter" style={{ marginBottom: 10 }}><LingXingHelp /></div>}
+      {showHelp && <div className="dsx-enter lxc-help"><LingXingHelp /></div>}
 
       {/* ① credentials */}
       <Card title="① 领星 OpenAPI 凭证（领星 ERP → 开放接口）">
