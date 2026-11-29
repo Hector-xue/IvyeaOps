@@ -199,7 +199,10 @@ function Onboarding({ status, onEnable }: { status: BiStatus; onEnable: () => Pr
     <div className="bi-onboard">
       <h2>{status.enabled ? "数据仓还是空的" : "开启经营分析"}</h2>
       {broken ? (
-        <p>领星现在连不上（{status.connection.error}）。{status.connection.hint} 修好后这里会自动开始拉数据。</p>
+        <p>
+          领星现在连不上（{status.connection.error}）。{status.connection.hint}
+          {status.enabled ? " 修好后会自动开始拉数据。" : " 可以先开启自动同步，修好后会自动开始拉数据。"}
+        </p>
       ) : (
         <p>
           把领星「产品表现」按天存到本机，之后看趋势、做对比都不再调用领星。先拉最近的日子，
@@ -207,13 +210,15 @@ function Onboarding({ status, onEnable }: { status: BiStatus; onEnable: () => Pr
         </p>
       )}
       <p className="ov-muted">这个接口的调用配额是整个领星账号所有应用共享的，同步会和你其他接领星的系统一起排队。</p>
-      {!broken && (
-        <button className="cp-btn primary" disabled={busy}
-                onClick={async () => { setBusy(true); try { await onEnable(); } finally { setBusy(false); } }}>
-          {status.enabled ? "立即同步" : "开启自动同步"}
-        </button>
-      )}
-      {broken && <Link className="cp-btn" to="/store?panel=config">怎么修</Link>}
+      <div className="bi-onboard-actions">
+        {broken && <Link className="cp-btn primary" to="/store?panel=config">怎么修</Link>}
+        {(!broken || !status.enabled) && (
+          <button className={"cp-btn" + (broken ? "" : " primary")} disabled={busy}
+                  onClick={async () => { setBusy(true); try { await onEnable(); } finally { setBusy(false); } }}>
+            {status.enabled ? "立即同步" : "开启自动同步"}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

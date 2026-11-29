@@ -321,3 +321,4 @@ a.asin-card-title:hover{color:var(--acc)}
 .bi-section .ad-list li{grid-template-columns:118px 1fr auto}
 .bi-page .bi-onboard p{font-size:var(--fs-14);font-weight:400;line-height:1.7;color:var(--t2)}
 .bi-page .bi-onboard p.ov-muted{font-size:var(--fs-12);color:var(--t3)}
+.bi-onboard-actions{display:flex;gap:10px;flex-wrap:wrap}
