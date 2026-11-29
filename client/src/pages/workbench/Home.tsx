@@ -364,6 +364,20 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     const p = params.get("panel");
     return isAdmin && (p === "browse" || p === "audit" || p === "config") ? p : null;
   });
+  // 已经在这一页时点「怎么修 / 去配置领星」（链接到 ?panel=config）：路由不变、组件不重挂，
+  // 上面的初始值不会再算一次。监听这个参数，出现就打开对话框，并把它从地址栏摘掉，
+  // 免得关掉对话框后刷新又弹出来。
+  const panelParam = params.get("panel");
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (panelParam === "browse" || panelParam === "audit" || panelParam === "config") {
+      setToolPanel(panelParam);
+      const next = new URLSearchParams(params);
+      next.delete("panel");
+      setParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panelParam, isAdmin]);
 
   // 第二道闸：tab 还能被 setTab 改动，而"经营组"这个判断的下游是**要不要调
   // useLingXing**，错一次就是白屏。所以既要 tab 属于经营组，也要这一页就是店铺页。
