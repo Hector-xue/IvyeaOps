@@ -30,6 +30,9 @@ ADMIN = {"id": "admin", "role": "admin", "email": "admin", "permissions": []}
 
 @pytest.fixture(scope="module")
 def app():
+    # 3.9 下 asyncio.Lock() 在 import 时就要一个当前循环，而别的测试用过 asyncio.run 之后
+    # 主线程是没有循环的 —— 补一个，免得结果取决于谁先跑
+    asyncio.set_event_loop(asyncio.new_event_loop())
     from app.main import app as real
     registry.set_app(real)
     return real
