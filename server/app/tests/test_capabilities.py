@@ -15,6 +15,16 @@ from fastapi.testclient import TestClient
 from app.services import ivyea_ops_tools as ops
 from app.services.capabilities import grants, invoke as inv, policy, registry, results, table, tasks
 
+
+def run(coro):
+    """不用 asyncio.run：它收尾会把主线程的事件循环清空，别的测试文件就拿不到循环了。"""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
 ADMIN = {"id": "admin", "role": "admin", "email": "admin", "permissions": []}
 
 
@@ -37,7 +47,7 @@ def _ctx(mode, principal=None, jti="j1"):
 
 
 def call(name, args=None, **kw):
-    return asyncio.run(ops.call_tool(name, args or {}, **kw))
+    return run(ops.call_tool(name, args or {}, **kw))
 
 
 # ── 守卫：板块加了接口，任务台必须跟上 ──────────────────────────────────────
@@ -275,16 +285,16 @@ def users(app):
 def test_invoke_goes_through_real_auth(app, users):
     cap = registry.get("bi.status")
     with pytest.raises(inv.InvokeError) as e:
-        asyncio.run(inv.invoke(cap, {}, users))
+        run(inv.invoke(cap, {}, users))
     assert e.value.status == 403
-    assert isinstance(asyncio.run(inv.invoke(registry.get("listing.projects"), {}, users)), (dict, list))
-    assert asyncio.run(inv.invoke(cap, {}, ADMIN))
+    assert isinstance(run(inv.invoke(registry.get("listing.projects"), {}, users)), (dict, list))
+    assert run(inv.invoke(cap, {}, ADMIN))
 
 
 def test_forged_admin_role_is_ignored(app, users):
     forged = {**users, "role": "admin", "permissions": ["bi"]}
     with pytest.raises(inv.InvokeError) as e:
-        asyncio.run(inv.invoke(registry.get("bi.status"), {}, forged))
+        run(inv.invoke(registry.get("bi.status"), {}, forged))
     assert e.value.status == 403
 
 
@@ -292,14 +302,14 @@ def test_permission_revoked_mid_turn_takes_effect(app, users):
     from app.services import users_service as us
     us.set_permissions(users["id"], "", [])
     with pytest.raises(inv.InvokeError) as e:
-        asyncio.run(inv.invoke(registry.get("listing.projects"), {}, users))
+        run(inv.invoke(registry.get("listing.projects"), {}, users))
     assert e.value.status == 403
 
 
 def test_write_passes_csrf_and_lands(app):
     cap = registry.get("home.add_watch")
-    asyncio.run(inv.invoke(cap, {"asin": "B0TESTTEST", "marketplace": "US"}, ADMIN))
-    rows = asyncio.run(inv.invoke(registry.get("home.watch"), {}, ADMIN))
+    run(inv.invoke(cap, {"asin": "B0TESTTEST", "marketplace": "US"}, ADMIN))
+    rows = run(inv.invoke(registry.get("home.watch"), {}, ADMIN))
     assert "B0TESTTEST" in json.dumps(rows)
 
 
@@ -355,12 +365,12 @@ def _cap(path):
 def test_responses_are_shaped_for_the_model(app):
     registry.set_app(_mini())
     try:
-        out = asyncio.run(inv.invoke(_cap("/api/x/file"), {}, ADMIN))
+        out = run(inv.invoke(_cap("/api/x/file"), {}, ADMIN))
         assert out["download"] == "/api/x/file" and out["bytes"] == 4
-        out = asyncio.run(inv.invoke(_cap("/api/x/sse"), {}, ADMIN))
+        out = run(inv.invoke(_cap("/api/x/sse"), {}, ADMIN))
         assert out["text"] == "你好" and out["result"]["id"] == "r1"
         with pytest.raises(inv.InvokeError) as e:
-            asyncio.run(inv.invoke(_cap("/api/x/boom"), {}, ADMIN))
+            run(inv.invoke(_cap("/api/x/boom"), {}, ADMIN))
         assert e.value.status == 500
     finally:
         registry.set_app(app)
@@ -407,7 +417,7 @@ def test_operate_maps_value_state_reason(monkeypatch):
         seen.update(t.model_dump())
         return {"id": ""}
     monkeypatch.setattr(lingxing, "operate_manual", fake)
-    asyncio.run(ops._lingxing_operate({"op_type": "campaign_budget", "sid": 1, "target_id": "c",
+    run(ops._lingxing_operate({"op_type": "campaign_budget", "sid": 1, "target_id": "c",
                                        "value": 12.5, "reason": "超支"}))
     assert seen["new_value"] == 12.5 and seen["rationale"] == "超支"
 
@@ -481,7 +491,7 @@ def test_slow_call_returns_task_then_result():
         res = await tasks.collect("u", first["task_id"], 5)
         assert res["result"] == 42
         assert (await tasks.collect("u", first["task_id"], 0))["error"] == "task_not_found"
-    asyncio.run(go())
+    run(go())
 
 
 # ── 桥的 HTTP 面 ────────────────────────────────────────────────────────────
