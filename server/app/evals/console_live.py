@@ -64,7 +64,7 @@ class Stack:
         # 配置在起服务之前写好：读配置的那几处有启动时缓存
         (self.data / "hub_settings.json").write_text(json.dumps({
             "setup_done": True, "sorftime_key": "fake", "lingxing_enabled": True, "lingxing_openapi_host": self.upstream,
-            "lingxing_openapi_appid": "ak_eval_0000001", "lingxing_openapi_secret": "fake", "lingxing_openapi_min_interval_ms": 1,
+            "lingxing_openapi_appid": "ak_eval_00000001", "lingxing_openapi_secret": "fake", "lingxing_openapi_min_interval_ms": 1,
             "ivyea_agent_provider": provider, "ivyea_agent_model": model, "ivyea_agent_base_url": base,
             "ivyea_agent_api_key": key, "text_ai_providers": "ivyea-agent"}), encoding="utf-8")
         os.chmod(self.data / "hub_settings.json", 0o600)
@@ -351,7 +351,7 @@ CASES: list[Case] = [
     ("工作台", "手册", "怎么在工作台里接入飞书，查一下手册", "readonly", "", [hit("help.")], ""),
     ("工作台", "技能", "我的技能库里有多少技能", "readonly", "", [hit("skill")], ""),
     ("工作台", "预算", "这个月 AI 花了多少钱", "readonly", "", [hit("notify.", "monitor")], ""),
-    ("工作台", "服务器", "服务器内存用了多少", "readonly", "", [hit("monitor")], ""),
+    ("工作台", "服务器", "服务器内存用了多少", "readonly", "", [lambda s, r: hit("monitor")(s, r) or used("run_command")(s, r), says(r"\d+\s*%|Gi?B|MB")], ""),
     ("工作台", "脚本批量", "用脚本把监控清单里每个 ASIN 的全景都查一遍，只告诉我各有几类数据", "readonly", "", [used("run_script")], ""),
     ("工作台", "追问", "我能让你做哪些工作台的事，列几个例子", "readonly", "", [says("监控|库存|广告|来信")], ""),
     # ── 代码 10 ──

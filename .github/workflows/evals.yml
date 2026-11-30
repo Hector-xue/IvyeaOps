@@ -1,0 +1,95 @@
+name: Evals
+
+# 任务台端到端评测：真模型 + 隔离环境 + 固定假数据（server/app/evals/console_live.py）。
+# 每周一跑一次；改了能力表、权限、系统提示词或想换模型时手动跑。
+#
+# 要在仓库 Settings → Secrets 里配 EVAL_API_KEY（模型密钥）。没配就跳过，不算失败 ——
+# fork 出去的仓库没有密钥，不该每周红一次。
+#
+# **不在 pull_request 上跑**：那会让任何人开个 PR 就能花这把密钥的钱。
+
+on:
+  schedule:
+    - cron: "17 1 * * 1"      # 周一 09:17（北京时间）
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "只跑哪几组（运营,工作台,代码,安全,串联），空 = 全部"
+        default: ""
+      provider:
+        description: "服务商 id"
+        default: "deepseek"
+      model:
+        description: "模型名"
+        default: "deepseek-flash"
+      base:
+        description: "接口地址"
+        default: "https://api.deepseek.com"
+      agent_ref:
+        description: "ivyea-agent 的分支或 tag"
+        default: "main"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals
+  cancel-in-progress: false
+
+jobs:
+  console:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      HAS_KEY: ${{ secrets.EVAL_API_KEY != '' }}
+    steps:
+      - name: 没配密钥就跳过
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::没有配 EVAL_API_KEY，跳过评测"
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          path: ops
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          repository: Hector-xue/ivyea-agent
+          ref: ${{ inputs.agent_ref || 'main' }}
+          path: agent
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: env.HAS_KEY == 'true'
+        with:
+          python-version: "3.12"
+      - name: 装依赖
+        if: env.HAS_KEY == 'true'
+        run: |
+          pip install -q -r ops/server/requirements.txt
+          pip install -q -e ./agent
+          sudo apt-get update -q && sudo apt-get install -yq bubblewrap
+          # 24.04 默认禁了非特权 user namespace，沙箱会起不来，相关的题就失去意义
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: 跑评测
+        if: env.HAS_KEY == 'true'
+        env:
+          EVAL_API_KEY: ${{ secrets.EVAL_API_KEY }}
+          ONLY: ${{ inputs.only }}
+          PROVIDER: ${{ inputs.provider || 'deepseek' }}
+          MODEL: ${{ inputs.model || 'deepseek-flash' }}
+          BASE: ${{ inputs.base || 'https://api.deepseek.com' }}
+        run: |
+          set -o pipefail
+          python ops/server/app/evals/console_live.py --agent agent --only "$ONLY" \
+            --provider "$PROVIDER" --model "$MODEL" --base "$BASE" --json result.json --min 0.9 | tee result.txt
+      - name: 摘要
+        if: always() && env.HAS_KEY == 'true'
+        run: |
+          { echo '```'; grep -E "^✗|^ +\[|^[^✓✗ ]+：|^合计" result.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.HAS_KEY == 'true'
+        with:
+          name: eval-${{ github.run_number }}
+          path: result.json
+          retention-days: 30
+          if-no-files-found: ignore

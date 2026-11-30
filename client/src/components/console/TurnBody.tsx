@@ -105,7 +105,9 @@ export default function TurnBody({
         }
         const slice = steps.slice(b.from, b.to);
         const isLast = lastSteps === b;
-        const cards = slice.flatMap((st) => st.cards || []);
+        // 同一份数据一轮里常会查两遍（改之前看一眼、改完再确认），只留最后那张
+        const cards = slice.flatMap((st, i) => (st.cards || [])
+          .filter((c) => !steps.slice(b.from + i + 1).some((x) => x.cards?.some((y) => y.name === c.name && y.title === c.title))));
         return (
           <div key={b.key}>
           <ActivityFeed
