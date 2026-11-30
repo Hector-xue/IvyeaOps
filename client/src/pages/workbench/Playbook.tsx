@@ -1,3 +1,6 @@
+import MarketplacePicker from "../../components/MarketplacePicker";
+import { Button, MetaItem, Notice, PageHeader, Segmented } from "../../components/ds";
+import Icon from "../../components/Icon";
 import { useEffect, useRef, useState } from "react";
 import {
   streamPlaybook,
@@ -321,149 +324,73 @@ export default function Playbook() {
     : phase === "synthesizing" ? 100 : 15;
 
   return (
-    <div className="market-page">
-      {/* Header row */}
-      <div className="market-header">
-        <span className="market-title">
-          亚马逊打法推荐
-        </span>
+    <div className="market-page mkx dsx-enter">
+      <PageHeader title="打法推荐"
+        meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>给一个产品和目标售价，生成纯白帽的站内打法手册</MetaItem>}
+        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{history.length > 0 && <span className="dsx-num"> {history.length}</span>}</Button>} />
 
-        <div className="market-mode-toggle">
-          {(["keyword", "asin"] as PlaybookMode[]).map((m) => (
-            <button
-              key={m}
-              onClick={() => { setMode(m); setQuery(""); }}
-              disabled={isRunning}
-              className={"market-mode-btn" + (mode === m ? " active" : "")}
-            >
-              {m === "keyword" ? "产品名/类目词" : "竞品ASIN"}
-            </button>
-          ))}
-        </div>
-
-        {isRunning && (
-          <span className="market-live-badge">
-            <span className="market-live-dot" />
-            {liveTimer}s
-          </span>
-        )}
-
-        <button
-          className={"market-history-btn" + (historyOpen ? " active" : "")}
-          onClick={() => setHistoryOpen((o) => !o)}
-          title="历史记录"
-        >
-          历史
-          {history.length > 0 && <span className="market-history-count">{history.length}</span>}
-        </button>
-      </div>
-
-      {/* Input row */}
-      <div className="market-input-row playbook-input-row">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-          placeholder={mode === "keyword" ? "产品名或类目词，如 wireless earbuds" : "竞品 ASIN，如 B08N5WRWNW"}
-          disabled={isRunning}
-          className="market-query-input"
-        />
-        <input
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-          placeholder="目标售价 $"
-          inputMode="decimal"
-          disabled={isRunning}
-          className="market-query-input playbook-num-input"
-          title="目标售价（必填，USD）"
-        />
-        <input
-          value={cost}
-          onChange={(e) => setCost(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-          placeholder="成本(选填)"
-          inputMode="decimal"
-          disabled={isRunning}
-          className="market-query-input playbook-num-input"
-          title="单件成本估算（选填：采购+头程+FBA，用于利润/ACOS 测算）"
-        />
-
-        {/* Data source picker — request carries the selected source end to end. */}
-        <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="playbook" />
-
-        {/* Marketplace picker */}
-        <div className="market-mkt-wrap" ref={pickerRef}>
-          <button
-            className="market-mkt-btn"
-            disabled={isRunning}
-            onClick={() => setPickerOpen((o) => !o)}
-            title="选择站点"
-          >
-            <span className="market-mkt-flag"><img src={FLAG_URL(currentMkt.code)} alt={currentMkt.code} style={{width:16,height:12,verticalAlign:"middle"}} /></span>
-            <span className="market-mkt-code">{currentMkt.code}</span>
-            <span className="market-mkt-arrow">{pickerOpen ? "▴" : "▾"}</span>
-          </button>
-          {pickerOpen && (
-            <div className="market-mkt-dropdown hide-mobile-picker">
-              {MARKETPLACES.map((m) => (
-                <button
-                  key={m.code}
-                  className={"market-mkt-option" + (marketplace === m.code ? " active" : "")}
-                  onClick={() => { setMarketplace(m.code); setPickerOpen(false); }}
-                >
-                  <span><img src={FLAG_URL(m.code)} alt={m.code} style={{width:16,height:12,verticalAlign:"middle"}} /></span>
-                  <span className="market-mkt-option-code">{m.code}</span>
-                  <span className="market-mkt-option-name">{m.name}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {isRunning ? (
-          <button onClick={handleStop} className="market-btn market-btn-stop">停止</button>
-        ) : (
-          <button
-            onClick={handleSubmit}
-            disabled={!query.trim() || !price.trim() || !dsReady}
-            title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用` : undefined}
-            className="market-btn market-btn-submit"
-          >
-            生成打法
-          </button>
-        )}
-      </div>
-
-      {!dsReady && (
-        <div className="market-error" style={{ marginTop: 8 }}>
-          数据源「{dataSourceMeta(dataSource, "playbook").name}」当前不可用于打法推荐：{dataSourceMeta(dataSource, "playbook").note || "请切换数据源"}。
-        </div>
-      )}
-
-      {/* Mobile bottom sheet picker */}
-      {pickerOpen && (
-        <div className="show-mobile-picker">
-          <div className="market-sheet-backdrop" onClick={() => setPickerOpen(false)} />
-          <div className="market-sheet">
-            <div className="market-sheet-handle" />
-            <div className="market-sheet-title">选择站点</div>
-            <div className="market-sheet-grid">
-              {MARKETPLACES.map((m) => (
-                <button
-                  key={m.code}
-                  className={"market-sheet-item" + (marketplace === m.code ? " active" : "")}
-                  onClick={() => { setMarketplace(m.code); setPickerOpen(false); }}
-                >
-                  <span className="market-sheet-flag"><img src={FLAG_URL(m.code)} alt={m.code} style={{width:16,height:12,verticalAlign:"middle"}} /></span>
-                  <span className="market-sheet-code">{m.code}</span>
-                  <span className="market-sheet-name">{m.name}</span>
-                </button>
-              ))}
-            </div>
+      <section className="dsx-card mkx-hero">
+        <div className="mkx-top">
+          <Segmented<typeof mode> value={mode} onChange={(m) => { if (!isRunning) { setMode(m); setQuery(""); } }} options={[
+            { value: "keyword", label: "产品名 / 类目词" }, { value: "asin", label: "竞品 ASIN" },
+          ]} />
+          <div className="mkx-src">
+            <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="playbook" />
+            <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         </div>
-      )}
+        <div className="mkx-row">
+          <span className="dsx-search mkx-q">
+            <Icon name="search" size={17} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+              placeholder={mode === "keyword" ? "产品名或类目词，如 wireless earbuds" : "竞品 ASIN，如 B08N5WRWNW"}
+              disabled={isRunning}
+              className="dsx-input"
+            />
+          </span>
+          <label className="mkx-num"><span>目标售价</span><input
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+            placeholder="$ 必填"
+            inputMode="decimal"
+            disabled={isRunning}
+            className="dsx-input dsx-num"
+            title="目标售价（必填，USD）"
+          /></label>
+          <label className="mkx-num"><span>单件成本</span><input
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+            placeholder="选填"
+            inputMode="decimal"
+            disabled={isRunning}
+            className="dsx-input dsx-num"
+            title="单件成本估算（选填：采购+头程+FBA，用于利润/ACOS 测算）"
+          /></label>
+          {isRunning ? (
+            <Button kind="danger" onClick={handleStop}>停止</Button>
+          ) : (
+            <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !price.trim() || !dsReady}
+                    title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用` : undefined}>生成打法</Button>
+          )}
+        </div>
+        {phase === "idle" && !report && (
+          <div className="mkx-ex">
+            <span>试试</span>
+            {EXAMPLE_QUERIES[mode].map((ex) => (
+              <button key={ex} onClick={() => setQuery(ex)}>{ex}</button>
+            ))}
+            <span className="mkx-ex-hint">只用站内流量，纯白帽</span>
+          </div>
+        )}
+        {!dsReady && (
+          <Notice tone="warn">数据源「{dataSourceMeta(dataSource, "playbook").name}」当前不可用于打法推荐：{dataSourceMeta(dataSource, "playbook").note || "请切换数据源"}。</Notice>
+        )}
+      </section>
 
       {/* Progress */}
       {isRunning && (
@@ -585,24 +512,6 @@ export default function Playbook() {
       )}
 
       {/* Empty state */}
-      {phase === "idle" && !report && (
-        <div className="market-empty">
-          <div className="market-empty-icon">◎</div>
-          <div className="market-empty-title">
-            输入{mode === "keyword" ? "产品名/类目词" : "竞品 ASIN"}与目标售价，生成纯白帽站内打法手册
-          </div>
-          <div className="market-empty-chips">
-            {EXAMPLE_QUERIES[mode].map((ex) => (
-              <button key={ex} className="market-example-chip" onClick={() => setQuery(ex)}>
-                {ex}
-              </button>
-            ))}
-          </div>
-          <div className="market-empty-hint">
-            数据来源：{dataSourceMeta(dataSource, "playbook").name} MCP &nbsp;·&nbsp; AI：应用模型优先 &nbsp;·&nbsp; 仅站内流量 · 纯白帽
-          </div>
-        </div>
-      )}
 
       {/* History drawer backdrop */}
       {historyOpen && (

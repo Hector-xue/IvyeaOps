@@ -11,6 +11,9 @@ review, human confirm) land in P3.
 """
 from __future__ import annotations
 
+import asyncio
+import time
+
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -44,7 +47,28 @@ class AutoConfigPatch(BaseModel):
 
 @router.get("/status")
 async def status() -> Dict[str, Any]:
-    return lx.status()
+    st = lx.status()
+    _maybe_probe_connection(st)
+    return st
+
+
+# 状态接口每 10 秒被轮一次，但它自己只读本地配置。连接结果要靠真的去换一次令牌才
+# 知道 —— 启动后还没人调过领星、或上次结果已经超过 10 分钟，就在后台补探一次，
+# 下一轮轮询就能拿到真实结果。不阻塞这一次请求。
+_PROBE_INTERVAL_S = 600
+_probe_task: "asyncio.Task | None" = None
+
+
+def _maybe_probe_connection(st: Dict[str, Any]) -> None:
+    global _probe_task
+    from app.services import lingxing_openapi as lo
+    if not (st.get("openapi_configured") and st.get("master_enabled")):
+        return
+    conn = st.get("connection") or {}
+    stale = conn.get("ok") is None or (time.time() - float(conn.get("checked_at") or 0)) > _PROBE_INTERVAL_S
+    if not stale or (_probe_task is not None and not _probe_task.done()):
+        return
+    _probe_task = asyncio.create_task(lo.check_connection())
 
 
 @router.post("/probe")

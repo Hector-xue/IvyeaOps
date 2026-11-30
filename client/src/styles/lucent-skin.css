@@ -330,7 +330,8 @@ html[data-theme="lucent-dark"] .cc-hero {
     radial-gradient(46% 26% at 50% 55%, rgb(var(--lc-c-brand) / .10) 0%, transparent 100%),
     radial-gradient(27% 16% at 50% 54%, rgb(var(--lc-c-brand) / .07) 0%, transparent 100%);
 }
-html[data-theme="lucent-light"] .cc-hero {
+html[data-theme="lucent-light"] .cc-hero,
+html[data-theme="ivy-light"] .cc-hero {
   background-image:
     radial-gradient(52% 30% at 50% 55%, rgb(var(--lc-c-brand) / .06) 0%, transparent 100%);
 }

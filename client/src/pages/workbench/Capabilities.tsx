@@ -11,6 +11,8 @@
  * 而决定工作台里 Agent 能连哪些数据源的是 ~/.ivyea/mcp.json。
  * 这一页把两边都标明来源分区列出，不再让人以为只有一套。
  */
+import Icon from "../../components/Icon";
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented, Skeleton } from "../../components/ds";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../App";
@@ -47,6 +49,11 @@ const SkillTools = lazy(() => import("./SkillTools"));
 const IdeaSkill = lazy(() => import("./IdeaSkill"));
 const SkillBrowse = lazy(() => import("../skill/SkillBrowse"));
 const ImportGitHubDialog = lazy(() => import("../skill/ImportGitHubDialog"));
+const NewSkillDialog = lazy(() => import("../skill/NewSkillDialog"));
+// 原 Skill Studio（/skill）的回收站与保留策略。那个独立页面已下线 —— 同一批技能
+// 在能力市场和 Skill Studio 各列一遍，还各带一个「社区市场」。
+const TrashList = lazy(() => import("../skill/TrashList"));
+const SkillStudioSettings = lazy(() => import("../skill/SettingsPage"));
 
 type Tab = "community" | "skills" | "mcp" | "agents" | "auth";
 
@@ -63,21 +70,23 @@ const TABS: { key: Tab; icon: string; label: string; hint: string }[] = [
 function Section({ title, sub, action, children }: {
   title: string; sub?: string; action?: React.ReactNode; children: React.ReactNode;
 }) {
+  // 集合型区块：标题在外、条目各自是卡片（规范：不套外层卡片，否则卡套卡）
   return (
-    <div className="cap-section">
-      <div className="cap-section-head">
-        <b>{title}</b>
-        {sub && <span>{sub}</span>}
-        {/* 区块级动作（比如社区市场的开关）靠右，与标题同一行 */}
-        {action && <span style={{ marginLeft: "auto", alignSelf: "center" }}>{action}</span>}
+    <section className="capx-section">
+      <div className="capx-section-hd">
+        <div>
+          <h2>{title}</h2>
+          {sub && <p>{sub}</p>}
+        </div>
+        {action && <div className="capx-section-act">{action}</div>}
       </div>
       {children}
-    </div>
+    </section>
   );
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="cap-empty">{children}</div>;
+  return <Card><EmptyState compact icon="skill" title={children} /></Card>;
 }
 
 /**
@@ -112,19 +121,11 @@ function AgentSkillMountBar() {
 
   if (!st) return null;
   return (
-    <div className="card cap-mount">
-      <span>
-        <b>{st.count}</b> 个技能已挂给 Agent（改完即时生效）
-        <span className="cap-dim">
-          （只挂 {st.domains.join(" / ")} 分类；挂上的才能在任务台被自动匹配到，
-          其余的在「运行」里手动跑）
-        </span>
-      </span>
-      <button className="tbtn" onClick={() => void remount()} disabled={busy}>
-        {busy ? "挂载中…" : "重新挂载"}
-      </button>
-      {msg && <span className="cap-dim">{msg}</span>}
-    </div>
+    <Notice tone="good" icon="skill"
+            action={<Button size="sm" icon="regenerate" onClick={() => void remount()} disabled={busy}>{busy ? "挂载中…" : "重新挂载"}</Button>}>
+      <b className="dsx-num">{st.count}</b> 个技能已挂给 Agent，改完即时生效。只挂 {st.domains.join(" / ")} 分类：挂上的才能在任务台被自动匹配到，其余的在「运行」里手动跑。
+      {msg && <div>{msg}</div>}
+    </Notice>
   );
 }
 
@@ -141,6 +142,14 @@ const SEGMENTS = [
   { key: "create", label: "创建", hint: "一句话生成 Skill" },
   { key: "manage", label: "管理", hint: "编辑文件 / 快照 / 回收站" },
 ] as const;
+
+/** 「管理」里的三块：技能文件、回收站、快照与回收站的保留策略。 */
+const MANAGE_SUBS = [
+  { key: "files", label: "技能文件" },
+  { key: "trash", label: "回收站" },
+  { key: "settings", label: "保留策略" },
+] as const;
+type ManageSub = (typeof MANAGE_SUBS)[number]["key"];
 type Segment = (typeof SEGMENTS)[number]["key"];
 
 const SEG_KEY = "ivyea-ops.capabilities.skill-seg";
@@ -152,6 +161,14 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
   const [agentErr, setAgentErr] = useState("");
   const [loading, setLoading] = useState(true);
   const [showGithubImport, setShowGithubImport] = useState(false);
+  const [showNewSkill, setShowNewSkill] = useState(false);
+  const sub: ManageSub = (MANAGE_SUBS.find((x) => x.key === searchParams.get("sub"))?.key) || "files";
+  const switchSub = (next: ManageSub) => setSearchParams((prev) => {
+    const p = new URLSearchParams(prev);
+    if (next === "files") p.delete("sub"); else p.set("sub", next);
+    p.delete("name");
+    return p;
+  }, { replace: true });
 
   // 深链优先，其次记住上次停在哪一段。老的 /skill-hub?tab=create 会被重定向成
   // ?tab=skills&seg=create，所以这里认的是 seg。
@@ -171,6 +188,7 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
       p.set("tab", "skills");
       p.set("seg", next);
       if (next !== "run") p.delete("tool");   // 工具深链只属于「运行」
+      if (next !== "manage") { p.delete("sub"); p.delete("name"); }
       return p;
     }, { replace: true });
   };
@@ -208,7 +226,7 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
           {agentSkills.map((s) => (
             <div className="cap-card" key={s.id}>
               <div className="cap-card-head">
-                <i>✦</i>
+                <i className="capx-ic"><Icon name="skill" size={15} /></i>
                 <b>{s.title || s.id}</b>
                 {s.domain && <span className="cap-tag">{s.domain}</span>}
               </div>
@@ -230,18 +248,10 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
 
   return (
     <>
-      <div className="cap-seg">
-        {SEGMENTS.map((x) => (
-          <button
-            key={x.key}
-            className={"cap-seg-btn" + (seg === x.key ? " active" : "")}
-            onClick={() => switchSeg(x.key)}
-            title={x.hint}
-          >
-            {x.label}
-          </button>
-        ))}
-        <span className="cap-seg-hint">{SEGMENTS.find((x) => x.key === seg)?.hint}</span>
+      <div className="capx-segrow">
+        <Segmented<Segment> value={seg} onChange={switchSeg}
+          options={SEGMENTS.map((x) => ({ value: x.key, label: x.label }))} />
+        <span className="capx-seg-hint">{SEGMENTS.find((x) => x.key === seg)?.hint}</span>
       </div>
 
       <Suspense fallback={<div className="cap-grid">{[0, 1, 2].map((i) => <div key={i} className="skeleton line lg" />)}</div>}>
@@ -255,17 +265,28 @@ function SkillsTab({ canRunSkillHub }: { canRunSkillHub: boolean }) {
         {seg === "manage" && (
           <>
             <AgentSkillMountBar />
-            <div style={{ marginBottom: 10 }}>
-              <button className="tbtn" style={{ fontSize: "var(--fs-10)" }}
-                      onClick={() => setShowGithubImport(true)}>
-                ⬇ 从 GitHub 导入 Skill
-              </button>
+            <div className="cap-manage-bar">
+              <Segmented<ManageSub> size="sm" value={sub} onChange={switchSub}
+                options={MANAGE_SUBS.map((x) => ({ value: x.key, label: x.label }))} />
+              {sub === "files" && (
+                <div className="cap-manage-actions">
+                  <Button icon="plus" onClick={() => setShowNewSkill(true)}>新建</Button>
+                  <Button onClick={() => setShowGithubImport(true)}>从 GitHub 导入</Button>
+                </div>
+              )}
             </div>
-            <SkillBrowse />
+            {sub === "files" && <SkillBrowse />}
+            {sub === "trash" && <TrashList />}
+            {sub === "settings" && <SkillStudioSettings />}
           </>
         )}
       </Suspense>
 
+      {showNewSkill && (
+        <Suspense fallback={null}>
+          <NewSkillDialog onClose={() => setShowNewSkill(false)} />
+        </Suspense>
+      )}
       {showGithubImport && (
         <Suspense fallback={null}>
           <ImportGitHubDialog onClose={() => setShowGithubImport(false)} />
@@ -356,7 +377,7 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
         {loading ? <div className="skeleton line lg" /> : rows.length === 0 ? (
           <Empty>还没有配置 MCP 服务器。在「系统配置 → 数据源」填好密钥会自动同步进来，也可以在这里手动加。</Empty>
         ) : (
-          <table className="tbl cap-table">
+          <table className="dsx-table capx-tcard">
             <thead>
               <tr><th>名称</th><th>传输</th><th>地址 / 命令</th><th>免审批</th><th>来源</th><th /></tr>
             </thead>
@@ -366,8 +387,8 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
                   <td><b>{r.name}</b>{r.has_data_source && <span className="cap-tag">数据源映射</span>}</td>
                   <td>{r.transport}</td>
                   <td className="cap-mono">{r.spec.url || r.spec.command || "—"}</td>
-                  <td>{r.trusted ? <span className="cs-ok">✓ 免审批</span> : <span style={{ color: "var(--t3)" }}>需确认</span>}</td>
-                  <td>{r.managed ? <span className="cap-tag">系统同步</span> : <span style={{ color: "var(--t3)" }}>手动</span>}</td>
+                  <td>{r.trusted ? <Pill tone="good" dot>免审批</Pill> : <Pill>需确认</Pill>}</td>
+                  <td>{r.managed ? <Pill tone="info">系统同步</Pill> : <span className="muted">手动</span>}</td>
                   <td style={{ textAlign: "right" }}>
                     {isAdmin && <button className="cs-btn" onClick={() => void remove(r)}>移除</button>}
                   </td>
@@ -418,7 +439,7 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
               </div>
             </div>
           ) : (
-            <button className="cs-btn" onClick={() => setOpen(true)}>+ 添加 MCP 服务器</button>
+            <Button icon="plus" onClick={() => setOpen(true)}>添加 MCP 服务器</Button>
           )
         )}
       </Section>
@@ -494,10 +515,10 @@ function PresetsSection() {
   return (
     <Section title="预设打法" sub="技能 + 审批档位 + 工作区 + 人设，任务台一键套用 · 每个人的预设只有自己看得到">
       {rows.length === 0 && !adding && (
-        <div className="cap-empty">还没有预设。把常跑的活存成一条，下次在任务台点一下就位。</div>
+        <Card><EmptyState compact icon="goal" title="还没有预设" desc="把常跑的活存成一条：技能 + 审批档位 + 工作区 + 人设，下次在任务台点一下就位。" /></Card>
       )}
       {rows.length > 0 && (
-        <table className="tbl cap-table">
+        <table className="dsx-table capx-tcard">
           <thead><tr><th>名称</th><th>人设</th><th>技能</th><th>审批</th><th>工作区</th><th /></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -552,7 +573,7 @@ function PresetsSection() {
           </div>
         </div>
       ) : (
-        <button className="tbtn" onClick={() => setAdding(true)}>＋ 新建预设</button>
+        <Button icon="plus" onClick={() => setAdding(true)}>新建预设</Button>
       )}
     </Section>
   );
@@ -592,7 +613,7 @@ function AgentsTab() {
           return (
             <div className="cap-card" key={p.id}>
               <div className="cap-card-head">
-                <i>◉</i>
+                <i className="capx-ic"><Icon name="model" size={15} /></i>
                 <b>{p.label || p.id}</b>
                 {/* 订阅登录（Codex / Claude 订阅 / Gemini CLI…）的取值是
                     authenticated[+refresh]，不是 configured。只认后者的话，
@@ -641,11 +662,12 @@ function AuthTab() {
     return () => { alive = false; };
   }, []);
 
-  if (loading) return <div className="skeleton line lg" />;
+  if (loading) return <Card><Skeleton rows={4} /></Card>;
 
   return (
-    <Section title="数据源授权" sub="只读状态。密钥统一在「系统配置 → 数据源」填写，避免两处都能改">
-      <table className="tbl cap-table">
+    <Card flush title="数据源授权" desc="只读状态。密钥统一在「系统配置 → 数据源」填写，避免两处都能改"
+          actions={<Button icon="settings" onClick={() => openSettings()}>去系统配置填密钥</Button>}>
+      <table className="dsx-table">
         <thead><tr><th>数据源</th><th>用途</th><th>状态</th></tr></thead>
         <tbody>
           {DATA_SOURCES.map((d) => {
@@ -655,17 +677,14 @@ function AuthTab() {
             return (
               <tr key={d.key}>
                 <td><b>{d.label}</b></td>
-                <td style={{ color: "var(--t3)" }}>{d.note}</td>
-                <td>{configured
-                  ? <span className="cs-ok">✓ 已接入</span>
-                  : <span style={{ color: "var(--t3)" }}>未配置</span>}</td>
+                <td className="muted">{d.note}</td>
+                <td>{configured ? <Pill tone="good" dot>已接入</Pill> : <Pill>未配置</Pill>}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      <button className="cs-btn" onClick={() => openSettings()}>去系统配置填密钥</button>
-    </Section>
+    </Card>
   );
 }
 
@@ -690,26 +709,14 @@ function CapabilitiesInner() {
   // 默认页是社区市场；没权限的人要落到下一格，否则第一屏还是空的。
   // 深链 ?tab=community 同理，不能因为地址栏里写着就放行。
   const active: Tab = tabs.some((t) => t.key === tab) ? tab : (tabs[0]?.key ?? "skills");
-  const hint = useMemo(() => TABS.find((t) => t.key === active)?.hint || "", [active]);
 
   return (
-    <div className="cap-page">
-      <div className="home-topbar">
-        <h1 className="home-title">能力市场</h1>
-        <span className="home-topbar-hint">{hint}</span>
-      </div>
+    <div className="cap-page capx dsx-enter">
+      <PageHeader<Tab> title="能力市场"
+        meta={<MetaItem>{tabs.find((t) => t.key === active)?.hint}</MetaItem>}
+        tabs={tabs.map((t) => ({ key: t.key, label: t.label }))} tab={active} onTab={setTab} />
 
-      <div className="home-tabs">
-        {tabs.map((t) => (
-          <button key={t.key} className={"home-tab" + (active === t.key ? " active" : "")}
-                  onClick={() => setTab(t.key)}>
-            <span className="home-tab-icon">{t.icon}</span>
-            <span className="home-tab-label">{t.label}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="wb-enter" key={active}>
+      <div className="dsx-enter capx-body" key={active}>
         {active === "community" && <CommunityMarket embedded />}
         {active === "skills" && <SkillsTab canRunSkillHub={canMarket} />}
         {active === "mcp" && <McpTab isAdmin={isAdmin} />}

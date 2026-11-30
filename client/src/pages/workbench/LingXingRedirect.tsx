@@ -36,5 +36,6 @@ function lastLingXingView(): string {
 export default function LingXingRedirect() {
   const [params] = useSearchParams();
   const view = params.get("tab") || lastLingXingView();
-  return <Navigate to={"/dashboard" + (TAB_MAP[view] || "?tab=ads")} replace />;
+  // 经营侧现在是独立的「我的店铺」页（/store）。
+  return <Navigate to={"/store" + (TAB_MAP[view] || "?tab=ads")} replace />;
 }

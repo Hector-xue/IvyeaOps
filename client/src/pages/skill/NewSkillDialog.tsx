@@ -38,7 +38,7 @@ export default function NewSkillDialog({ onClose }: NewSkillDialogProps) {
         body: body || undefined,
       });
       onClose();
-      navigate(`/skill/browse?name=${encodeURIComponent(name)}`);
+      navigate(`/capabilities?tab=skills&seg=manage&name=${encodeURIComponent(name)}`);
     } catch (e: any) {
       setErr(errText(e, "创建失败"));
     } finally {

@@ -43,6 +43,7 @@ import SessionRail from "../components/console/SessionRail";
 import { TopbarSlotHost } from "../lib/uiSlots";
 import { BOARD_PREFS_EVENT, getPinnedBoards, pushRecentBoard } from "../lib/boardPrefs";
 import { TOURS, hasTour } from "../lib/tours";
+import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
 // mounted after first visit and merely hidden when inactive — so an in-progress
@@ -102,7 +103,8 @@ export default function MainLayout() {
   // 「全部工具」浮层 —— 18 个板块的目录从侧栏搬进了它，见 components/ToolsOverlay。
   const [toolsOverlay, setToolsOverlay] = useState(false);
   const [toolsExpanded, setToolsExpanded] = useState(
-    () => localStorage.getItem(TOOLS_OPEN_KEY) === "1");
+    // 没表过态就默认展开：工具收在一个折叠组里、又被两百条会话压在下面，等于找不到。
+    () => localStorage.getItem(TOOLS_OPEN_KEY) !== "0");
 
   // 钉在侧栏的板块（本机偏好，lib/boardPrefs）。和下面的 pinnedTools 不是一回事：
   // 那个钉的是技能工具、有后端、跨设备。两者并排显示在「我的工具」下。
@@ -343,12 +345,13 @@ export default function MainLayout() {
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
   }, []);
 
-  // Interactive tour: auto-run a board's tour on first visit (remembered per
-  // board in localStorage); replayable via the "?" button.
+  // 引导：**只有任务台首次进入时自动弹**，其余板块在账户菜单里「重看引导」。
+  // 以前每个板块第一次进都弹一套（驾驶舱 8 步），新用户点一圈要关十几次浮层。
   const [tourOn, setTourOn] = useState(false);
   useEffect(() => {
     const p = location.pathname;
     if (!hasTour(p)) { setTourOn(false); return; }
+    if (p !== "/console") { setTourOn(false); return; }
     let seen = false;
     try { seen = localStorage.getItem("ivyea-tour:" + p) === "1"; } catch { /* ignore */ }
     if (seen) return;
@@ -413,6 +416,26 @@ export default function MainLayout() {
   //
   // 只在**停留在任务台时**同步，包含记成空串：「新建任务」和删除会话都会把地址栏
   // 清干净，那一刻这里也就跟着忘掉旧会话，不会再把它拽回来。
+  // 收件箱未读数：60 秒一轮（页面不可见时不问），收件箱里读了 / 处理了会广播事件立刻刷新。
+  const [inboxUnread, setInboxUnread] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const pull = () => {
+      if (document.visibilityState !== "visible") return;
+      fetchInbox().then((d) => { if (alive) setInboxUnread(d.unread || 0); }).catch(() => { /* 徽标拿不到就不显示 */ });
+    };
+    pull();
+    const t = window.setInterval(pull, 60000);
+    window.addEventListener(INBOX_CHANGED_EVENT, pull);
+    document.addEventListener("visibilitychange", pull);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+      window.removeEventListener(INBOX_CHANGED_EVENT, pull);
+      document.removeEventListener("visibilitychange", pull);
+    };
+  }, []);
+
   const [lastConsoleSession, setLastConsoleSession] = useState("");
   useEffect(() => {
     if (location.pathname === "/console") setLastConsoleSession(activeSessionId);
@@ -437,6 +460,9 @@ export default function MainLayout() {
     >
       <i className="ic"><Icon name={b.icon} /></i>
       <span className="ni-label">{b.label}</span>
+      {b.to === "/inbox" && inboxUnread > 0 && (
+        <span className="ni-badge" aria-label={`${inboxUnread} 条未读`}>{inboxUnread > 99 ? "99+" : inboxUnread}</span>
+      )}
     </NavLink>
   );
 
@@ -574,6 +600,7 @@ export default function MainLayout() {
                   collapsed={railCollapsed}
                   activeSessionId={activeSessionId}
                   onNavigate={() => isMobile && setMobileMenu(false)}
+                  compact={location.pathname !== "/console"}
                 />
 
                 {/* 「我的工具」（钉住的板块和技能）跟着一起滚 —— 用户要的是
@@ -653,7 +680,7 @@ export default function MainLayout() {
               自己再画一行工具条，把同一个板块名写两遍、白占 44px。 */}
           <TopbarSlotHost />
         </div>
-        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "")}>
+        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}>
           {/* Persistent boards (terminal / agents) are always mounted after their
               first visit but hidden when not active, so their WebSocket and
               session state survive board switches.
@@ -704,7 +731,7 @@ export default function MainLayout() {
                       padding: "10px 12px", maxWidth: 420,
                       border: "1px solid var(--b)", background: "var(--bg1)",
                       color: "var(--t)", fontSize: "var(--fs-12)" }}>
-            <span>已切换到新的默认主题「门道」。右上角可以随时换回原来的。</span>
+            <span>已换成新的默认主题「常春藤」。左下角账户菜单里可以随时换回「琉璃·浅」。</span>
             <button className="tbtn" onClick={() => { selectTheme("dark"); setThemeMigrated(false); }}>
               换回暗夜
             </button>
@@ -714,7 +741,9 @@ export default function MainLayout() {
 
       {/* 任务台本身就是 Agent 的主入口，右下角再挂一个悬浮球等于同一件事摆两遍。
           其余板块保留 —— 在那儿它是"随手问一句"的快捷方式，仍然有用。 */}
-      {location.pathname !== "/console" && <IvyeaAgentDock />}
+      {/* 悬浮助手：任务台本身就是 AI 入口；终端和外部智能体是整页工具、底部有自己的
+          工具栏，悬浮球会正好压在上面。这三页不挂。 */}
+      {!["/console", "/terminal", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
     </div>
   );
 }

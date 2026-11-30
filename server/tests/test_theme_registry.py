@@ -210,4 +210,5 @@ def test_migration_only_runs_once():
     set_v = body.index("MIGRATION_KEY, MIGRATION")
     set_theme = body.index("THEME_KEY, DEFAULT_THEME")
     assert set_v < set_theme, "必须先写迁移版本号，再改主题"
-    assert "startsWith(\"quiet-\")" in body, "已经在静谧主题上的用户不该被再迁一次"
+    # v4（常春藤）只迁停在上一个默认值（琉璃·浅）上的人；手动挑过别的主题的不碰。
+    assert 'current !== "lucent-light"' in body, "只该迁移停在上一个默认主题上的用户"

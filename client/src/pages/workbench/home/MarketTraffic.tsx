@@ -4,9 +4,11 @@ import {
   fetchMarketSeries, recordMarketNow, backfillMarket, marketDailyBackfill,
   type MarketWatchItem, type MarketSeries,
 } from "../../../api/home";
-import TrendChart, { type TrendSeries } from "./TrendChart";
+import { TrendPair, type TrendSeries } from "./TrendChart";
 import type { DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
+import Icon from "../../../components/Icon";
+import { Button, Card, EmptyState, Segmented, Skeleton } from "../../../components/ds";
 
 function fmtVol(v: number): string {
   if (v >= 1_000_000) return (v / 1_000_000).toFixed(1) + "M";
@@ -147,11 +149,13 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
   // Build chart series, aggregated to the chosen view (day/week/month).
   const B = (pts: { day: string; value: number }[]) => bucketPoints(pts, view);
 
-  // 大盘指标: 搜索量(左轴·需求·月) + 合计月销(右轴·吞吐·日), each on its own real axis.
-  const metricTrend: TrendSeries[] = series ? [
-    { name: "搜索量", color: "#4ade80", fmt: fmtVol, axis: "left" as const,
+  // 大盘：搜索量（需求）与类目总销量（出货）量纲不同 —— 并排两张小图，各自一条 Y 轴。
+  const searchTrend: TrendSeries[] = series ? [
+    { name: "搜索量", fmt: fmtVol,
       points: B(series.market.filter(p => p.search_volume != null).map(p => ({ day: p.day, value: p.search_volume as number }))) },
-    { name: "类目总销量", color: "#60a5fa", fmt: fmtVol, axis: "right" as const,
+  ].filter(s => s.points.length > 0) : [];
+  const salesTrend: TrendSeries[] = series ? [
+    { name: "类目总销量", fmt: fmtVol,
       points: B(series.market.filter(p => p.total_sales != null).map(p => ({ day: p.day, value: p.total_sales as number }))) },
   ].filter(s => s.points.length > 0) : [];
 
@@ -161,108 +165,84 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
         ? series.market.filter(p => p.total_sales != null).map(p => ({ day: p.day, value: p.total_sales as number }))
         : series.market.filter(p => p.search_volume != null).map(p => ({ day: p.day, value: p.search_volume as number })))
     : [];
-  const attrTrend: TrendSeries[] = series ? [
-    { name: "大盘(类目总销)", color: "#9ca3af", fmt: fmtVol, axis: "left" as const, area: false, points: B(marketBaseline) },
-    { name: "我的销量", color: "#4ade80", fmt: fmtVol, axis: "right" as const, points: B(series.own.map(p => ({ day: p.day, value: p.value }))) },
-    { name: "竞对销量", color: "#f87171", fmt: fmtVol, axis: "right" as const, points: B(series.competitor.map(p => ({ day: p.day, value: p.value }))) },
+  // 归因：大盘一张；我的 vs 竞对同量纲放一张。以前是双轴叠在一起，两条线谁高谁低
+  // 取决于随手选的比例尺，看起来同涨同跌其实可能只是轴刻度巧合。
+  const baseTrend: TrendSeries[] = series && marketBaseline.length
+    ? [{ name: "大盘（类目总销量）", fmt: fmtVol, points: B(marketBaseline) }] : [];
+  const mineTrend: TrendSeries[] = series ? [
+    { name: "我的销量", fmt: fmtVol, area: false, points: B(series.own.map(p => ({ day: p.day, value: p.value }))) },
+    { name: "竞对销量", fmt: fmtVol, area: false, points: B(series.competitor.map(p => ({ day: p.day, value: p.value }))) },
   ].filter(s => s.points.length > 0) : [];
+  const attrTrend = [...baseTrend, ...mineTrend];
+
+  const addBox = (
+    <span className="mt-add">
+      <Icon name="plus" size={14} />
+      <input ref={inputRef} className="dsx-input" value={input} onChange={e => setInput(e.target.value)}
+             onKeyDown={e => e.key === "Enter" && handleAdd()} placeholder="添加类目词，回车" aria-label="添加类目基线" />
+    </span>
+  );
 
   return (
-    <div className="pulse-page">
-      <div className="pulse-header">
-        <div className="pulse-input-wrap">
-          <input
-            ref={inputRef}
-            className="pulse-input"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleAdd()}
-            placeholder="添加类目基线(类目词) + Enter"
-          />
-          <button className="tbtn" onClick={handleAdd} disabled={!input.trim()}>+ 添加基线</button>
-        </div>
-        <button className="tbtn" onClick={handleBackfill} disabled={backfilling || !selected}
-          title={`用 ${sourceName} 趋势数据回填历史月度点`}>
-          {backfilling ? <><span className="spin" style={{ marginRight: 6 }} />导入中…</> : "导入历史"}
-        </button>
-        <button className="tbtn tbtn-acc" onClick={handleRecordNow} disabled={recording || mine.length === 0}>
-          {recording ? <><span className="spin" style={{ marginRight: 6 }} />记录中…</> : "立即记录"}
-        </button>
-      </div>
-
+    <div className="dsx-stack mt">
       {mine.length === 0 ? (
-        <div className="pulse-onboard">
-          <div className="pulse-onboard-title">大盘流量监控</div>
-          <div className="pulse-onboard-sub">
-            添加你关注的类目基线，系统每天自动记录大盘需求(搜索量)、TOP 合计销量与均价，
-            累积成日曲线；并叠加自有 / 竞对销量，帮你判断涨跌是大盘还是自身原因
-          </div>
-          <div className="pulse-onboard-sub" style={{ marginTop: 8, fontSize: "var(--fs-11)", color: "var(--t3)" }}>
-            提示：曲线从开始记录当天起累积，需几天数据才有趋势意义
-          </div>
-        </div>
+        <Card>
+          <EmptyState icon="market" title="添加一个类目基线，开始记录大盘"
+            desc="每天自动记录这个类目的需求（搜索量）、TOP 合计销量与均价，累积成日曲线；再叠上自有 / 竞对销量，判断涨跌是大盘原因还是自身原因。曲线从开始记录当天累积，需要几天才有趋势意义。"
+            action={<div className="mt-onboard-add">{addBox}<Button kind="primary" onClick={handleAdd} disabled={!input.trim()}>添加</Button></div>} />
+        </Card>
       ) : (
         <>
-          {/* Baseline chips + view toggle */}
-          <div className="mkt-baselines">
-            {mine.map(it => (
-              <span key={it.id} className={"mkt-baseline" + (selected === it.query ? " active" : "")}>
-                <button className="mkt-baseline-name" onClick={() => setSelected(it.query)}>{it.query}</button>
-                <button className="mkt-baseline-del" onClick={() => handleRemove(it)} title="移除">✕</button>
-              </span>
-            ))}
-            <div className="market-mode-toggle" style={{ marginLeft: "auto" }}>
-              {([["day", "日"], ["week", "周"], ["month", "月"]] as [View, string][]).map(([v, lbl]) => (
-                <button key={v} className={"market-mode-btn" + (view === v ? " active" : "")} onClick={() => setView(v)}>
-                  {lbl}
-                </button>
+          <div className="ads-toolbar">
+            <div className="dsx-toolbar-start mt-baselines">
+              {mine.map(it => (
+                <span key={it.id} className={"mt-chip" + (selected === it.query ? " on" : "")}>
+                  <button className="mt-chip-name" onClick={() => setSelected(it.query)}>{it.query}</button>
+                  <button className="mt-chip-del" onClick={() => handleRemove(it)} title="移除" aria-label={`移除 ${it.query}`}><Icon name="close" size={12} /></button>
+                </span>
               ))}
+              {addBox}
+            </div>
+            <div className="dsx-toolbar-end">
+              <Segmented<View> value={view} onChange={setView} options={[
+                { value: "day", label: "日" }, { value: "week", label: "周" }, { value: "month", label: "月" },
+              ]} />
+              <Button kind="ghost" icon="history" onClick={handleBackfill} disabled={backfilling || !selected}
+                      title={`用 ${sourceName} 趋势数据回填历史月度点`}>{backfilling ? "导入中…" : "导入历史"}</Button>
+              <Button kind="primary" onClick={handleRecordNow} disabled={recording || mine.length === 0}>{recording ? "记录中…" : "立即记录"}</Button>
             </div>
           </div>
 
-          {loading && (
-            <div aria-busy="true" aria-live="polite" style={{ paddingTop: 6 }}>
-              <div className="skeleton" style={{ height: 140, borderRadius: 6, marginBottom: 10 }} />
-              <div className="skeleton line lg" />
-              <div className="skeleton line md" />
-            </div>
-          )}
+          {loading && <Card><Skeleton rows={5} height={22} /></Card>}
 
           {!loading && series && (
             <>
-              <div className="cat-block">
-                <div className="cat-block-title">大盘热度 · {selected}（搜索量=左轴·需求；类目总销量=右轴·出货量）</div>
-                {metricTrend.length
-                  ? <TrendChart series={metricTrend} />
-                  : <div className="lc-empty">暂无数据点 · 点「立即记录」或等每日自动记录</div>}
-                <div className="cat-hint" style={{ marginTop: 4 }}>
-                  {dataSource === "sellersprite" ? (
-                    <>搜索量、类目销量与 ASIN 销量使用<b>卖家精灵月度趋势</b>；卖家精灵暂不提供近 31 天类目日历史。</>
-                  ) : (
-                    <>搜索量仅<b>月度</b>（Sorftime 无日粒度）；类目总销量可拉<b>近31天日数据</b>（按日历史，需正确类目）——它也是下方归因图的大盘基线，且会顺带补上你的自有/竞对日销量。</>
-                  )}
-                </div>
-                {dataSource === "sorftime" ? <div className="mkt-daily">
-                  <input className="pulse-input" style={{ width: "auto", flex: "1 1 180px", minWidth: 120 }}
-                    value={catInput} onChange={e => setCatInput(e.target.value)}
-                    placeholder="该品类真实 ASIN / nodeId（用于按日拉类目销量）" />
-                  <button className="tbtn" onClick={handleDailyBackfill} disabled={dailyBusy || !catInput.trim()}
-                    title="用 category_report_from_history 按日拉近 31 天类目合计月销/均价（约 31 次 Sorftime 调用）">
-                    {dailyBusy ? <><span className="spin" style={{ marginRight: 5 }} />拉取中…</> : "拉近31天日数据"}
-                  </button>
-                  {dailyMsg && <span className="cat-hint">{dailyMsg}</span>}
-                </div> : null}
-              </div>
+              <Card title={<>大盘热度<span className="mt-q">{selected}</span></>}
+                    desc={dataSource === "sellersprite"
+                      ? "搜索量、类目销量与 ASIN 销量用卖家精灵月度趋势；卖家精灵暂不提供近 31 天类目日历史"
+                      : "搜索量是月度数据；类目销量填下面的类目 ASIN 后可以按日拉近 31 天"}>
+                {searchTrend.length || salesTrend.length
+                  ? <TrendPair left={{ title: "搜索量（需求）", series: searchTrend }}
+                               right={{ title: "类目总销量（出货）", series: salesTrend }} />
+                  : <EmptyState compact icon="schedule" title="还没有数据点" desc="点「立即记录」，或者等每天的自动记录。" />}
+                {dataSource === "sorftime" && (
+                  <div className="mt-daily">
+                    <span className="mt-daily-label">按日拉类目销量</span>
+                    <input className="dsx-input" value={catInput} onChange={e => setCatInput(e.target.value)}
+                           placeholder="这个品类的真实 ASIN 或 nodeId" />
+                    <Button onClick={handleDailyBackfill} disabled={dailyBusy || !catInput.trim()}
+                            title="按日拉近 31 天类目合计月销 / 均价（约 31 次 Sorftime 调用）">{dailyBusy ? "拉取中…" : "拉近 31 天"}</Button>
+                    {dailyMsg && <span className="mt-daily-msg">{dailyMsg}</span>}
+                  </div>
+                )}
+              </Card>
 
-              <div className="cat-block">
-                <div className="cat-block-title">涨跌归因 · 我的销量 vs 大盘 vs 竞对</div>
+              <Card title="涨跌归因" desc="自有线随大盘同涨同跌 → 大盘原因；大盘平稳而自有独跌 → Listing 或竞对原因">
                 {attrTrend.length > 0
-                  ? <TrendChart series={attrTrend} />
-                  : <div className="lc-empty">需在「竞品监控 / 自有 ASIN」添加并刷新若干天后显示</div>}
-                <div className="cat-hint">
-                  解读：自有线随大盘同涨同跌 → 大盘原因；大盘平稳而自有独跌 → listing/竞对原因
-                </div>
-              </div>
+                  ? <TrendPair left={{ title: "大盘", series: baseTrend }}
+                               right={{ title: "我的 vs 竞对", series: mineTrend }} />
+                  : <EmptyState compact icon="market" title="还没有可比的销量" desc="在「竞品」「自有 ASIN」里添加并刷新几天后就有。" />}
+              </Card>
             </>
           )}
         </>

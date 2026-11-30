@@ -1,3 +1,4 @@
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill } from "../../components/ds";
 import { useEffect, useState } from "react";
 import SheetSelect from "../../components/SheetSelect";
 import {
@@ -15,7 +16,11 @@ const STATUS_COLOR: Record<string, string> = {
   pending: "var(--amber)", active: "var(--acc)", suspended: "var(--red)",
 };
 
-export default function Users() {
+/**
+ * 用户与授权。`embedded` = 嵌在系统配置对话框里（那边有自己的分区标题）。
+ * 独立的 /users 路由保留给老链接。
+ */
+export default function Users({ embedded = false }: { embedded?: boolean } = {}) {
   const { role } = useAuth();
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -91,13 +96,17 @@ export default function Users() {
   const fmt = (ts: number | null) => ts ? new Date(ts).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
   return (
-    <div className="market-page">
-      <div className="market-header">
-        <span className="market-title">用户管理</span>
-        <button className="tbtn" style={{ marginLeft: "auto" }} onClick={load}>刷新</button>
-      </div>
+    <div className={"usx" + (embedded ? "" : " dsx-enter")}>
+      {!embedded && (
+        <PageHeader title="用户管理"
+          meta={!loading && <>
+            <MetaItem><b className="dsx-num">{users.length}</b> 个账号</MetaItem>
+            {users.some((u) => u.status === "pending") && <MetaItem tone="warn">{users.filter((u) => u.status === "pending").length} 个待审批</MetaItem>}
+          </>}
+          actions={<Button icon="regenerate" onClick={load}>刷新</Button>} />
+      )}
 
-      {err && <div className="market-error">{err}</div>}
+      {err && <Notice tone="bad">{err}</Notice>}
       {loading ? (
         <div aria-busy="true" aria-live="polite" style={{ display: "grid", gap: 8, paddingTop: 6 }}>
           {Array.from({ length: 5 }).map((_, i) => (
@@ -108,10 +117,11 @@ export default function Users() {
           ))}
         </div>
       ) : users.length === 0 ? (
-        <div className="market-empty"><div className="market-empty-icon">⊙</div><div className="market-empty-title">暂无注册用户</div></div>
+        <Card><EmptyState icon="users" title="还没有注册用户" desc="别人在登录页注册后会出现在这里，等你审批和授权。" /></Card>
       ) : (
-        <div className="cat-table-wrap">
-          <table className="cat-table cat-table-cards">
+        <section className="dsx-card usx-card">
+          <div className="dsx-table-wrap">
+          <table className="dsx-table cat-table-cards">
             <thead><tr><th>邮箱</th><th>角色</th><th>状态</th><th>职位 / 已授权板块</th><th>注册时间</th><th>操作</th></tr></thead>
             <tbody>
               {users.map(u => (
@@ -119,30 +129,36 @@ export default function Users() {
                    每格的名字改由 td::before 打出来 —— 没有它，卡片上就是一串
                    没有标题的值。桌面端 ::before 不渲染，完全不受影响。 */
                 <tr key={u.id}>
-                  <td data-label="邮箱">{u.email}</td>
-                  <td data-label="角色">{u.role}</td>
-                  <td data-label="状态"><span style={{ color: STATUS_COLOR[u.status] }}>{STATUS_LABEL[u.status] || u.status}</span></td>
-                  <td data-label="职位 / 已授权板块" style={{ maxWidth: 280 }}>
-                    {u.position && <span style={{ fontWeight: 600, marginRight: 6 }}>{u.position}</span>}
-                    <span style={{ fontSize: "var(--fs-12)", color: "var(--t3)" }}>
+                  <td data-label="邮箱">
+                    <span className="usx-user">
+                      <span className="usx-avatar">{u.email.slice(0, 1).toUpperCase()}</span>
+                      <span className="usx-email">{u.email}</span>
+                    </span>
+                  </td>
+                  <td data-label="角色">{u.role === "admin" ? <Pill tone="brand">管理员</Pill> : <Pill>成员</Pill>}</td>
+                  <td data-label="状态"><Pill dot tone={u.status === "active" ? "good" : u.status === "pending" ? "warn" : u.status === "suspended" ? "bad" : "neutral"}>{STATUS_LABEL[u.status] || u.status}</Pill></td>
+                  <td data-label="职位 / 已授权板块" className="usx-perm">
+                    {u.position && <b>{u.position}</b>}
+                    <span>
                       {(u.permissions && u.permissions.length)
                         ? u.permissions.map(labelOf).join("、")
                         : "（仅基础板块）"}
                     </span>
                   </td>
-                  <td data-label="注册时间">{fmt(u.created_at)}</td>
-                  <td data-label="操作" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    <button className="tbtn tbtn-acc" onClick={() => openEdit(u)}>授权</button>
-                    {u.status !== "active" && <button className="tbtn tbtn-acc" onClick={() => setStatus(u, "active")}>启用</button>}
-                    {u.status === "active" && <button className="tbtn" onClick={() => setStatus(u, "suspended")}>停用</button>}
-                    <button className="tbtn" onClick={() => resetPw(u)}>重置密码</button>
-                    <button className="tbtn danger" onClick={() => del(u)}>删除</button>
+                  <td data-label="注册时间" className="muted dsx-num">{fmt(u.created_at)}</td>
+                  <td data-label="操作" className="usx-act">
+                    {u.status !== "active" && <Button size="sm" kind="primary" onClick={() => setStatus(u, "active")}>{u.status === "pending" ? "通过" : "启用"}</Button>}
+                    <Button size="sm" onClick={() => openEdit(u)}>授权</Button>
+                    {u.status === "active" && <Button size="sm" kind="ghost" onClick={() => setStatus(u, "suspended")}>停用</Button>}
+                    <Button size="sm" kind="ghost" onClick={() => resetPw(u)}>重置密码</Button>
+                    <Button size="sm" kind="ghost" className="usx-del" onClick={() => del(u)}>删除</Button>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+          </div>
+        </section>
       )}
 
       {editing && catalog && (

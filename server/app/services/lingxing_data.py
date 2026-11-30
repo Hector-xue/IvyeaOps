@@ -201,6 +201,29 @@ READ_DATASETS: Dict[str, Dict[str, Any]] = {
         "columns": [_col("asin", "ASIN"), _col("storeName", "店铺"), _col("totalSalesAmount", "销售额"),
                     _col("totalAdsCost", "广告花费"), _col("grossProfit", "毛利"), _col("grossRate", "毛利率")],
     },
+    # --- 统计 ----------------------------------------------------------------
+    # 经营分析（BI）的数据来源。字段与限流按 apidoc.lingxing.com《查询产品表现》
+    # 2026-11-29 核对：单次跨度 ≤92 天；唯一键 asin+sid；令牌桶容量 1，必须串行，
+    # 单店请求之间间隔 ≥1 秒（多店 ≥10 秒）。BI 同步按「每店每天」调。
+    "product_performance": {
+        "label": "产品表现", "group": "统计", "route": "/bd/productPerformance/openApi/asinList",
+        "method": "POST",
+        "params": [
+            {"name": "sid", "required": True, "type": "string", "label": "店铺SID（单店）"},
+            {"name": "start_date", "required": True, "type": "date", "default": "-1d", "label": "开始（≤92天跨度）"},
+            {"name": "end_date", "required": True, "type": "date", "default": "-1d", "label": "结束"},
+            {"name": "summary_field", "type": "string", "default": "asin", "label": "汇总维度 asin/parent_asin/msku/sku"},
+            {"name": "currency_code", "type": "string", "default": "CNY", "label": "折算币种 CNY/USD，空=原币"},
+            {"name": "sort_field", "type": "string", "default": "volume"},
+            {"name": "sort_type", "type": "string", "default": "desc"},
+            {"name": "length", "type": "int", "default": 200}, {"name": "offset", "type": "int", "default": 0},
+        ],
+        "columns": [_col("item_name", "标题"), _col("volume", "销量"), _col("order_items", "订单"),
+                    _col("amount", "销售额"), _col("sessions_total", "Sessions"), _col("cvr", "CVR"),
+                    _col("buy_box_percentage", "Buybox"), _col("spend", "广告花费"), _col("acos", "ACOS"),
+                    _col("tacos", "TACoS"), _col("predict_gross_profit", "订单毛利"), _col("return_rate", "退款率")],
+        "hint": "经营分析的数据源。每行一个 ASIN（同 ASIN 在不同店是不同行）。",
+    },
     # --- 促销活动 ------------------------------------------------------------
     # 领星这块数据**不是 API 直连亚马逊拿的**，是「LINGXING助手」浏览器插件抓回
     # 去的（官方原话：需要登录助手保持后台在线）。所以每条记录都带 last_sync_time，
@@ -386,6 +409,41 @@ def _extract_rows(payload: Any) -> Any:
             return data
         return data
     return payload
+
+
+def latest_cached(dataset: str, match: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+    """这个数据集**最近一次**成功拉到的缓存，不看 TTL。
+
+    给「连不上领星时也要有东西看」用：凭证失效期间，利润 / 库存页显示最后一次的
+    真实数据并标明日期，比一片空白有用得多 —— 但调用方**必须**把 synced_at 和
+    失败原因一起显示出来，不能让旧数据冒充新数据。
+
+    ``match(params) -> bool`` 用来挑参数：带相对日期的数据集（利润是「过去 7 天」）
+    每天的参数哈希都不同，只能按参数内容挑，不能按哈希查。
+    返回 ``{rows, synced_at, params}`` 或 None。
+    """
+    try:
+        conn = _gw.connect()
+        try:
+            cur = conn.execute(
+                "SELECT params_json, payload_json, synced_at FROM lingxing_cache "
+                "WHERE dataset=? ORDER BY synced_at DESC LIMIT 500", (dataset,))
+            rows = cur.fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        logger.debug("latest_cached(%s) 读缓存失败", dataset, exc_info=True)
+        return None
+    for params_json, payload_json, synced_at in rows:
+        try:
+            params = json.loads(params_json or "{}")
+            if match is not None and not match(params):
+                continue
+            payload = json.loads(payload_json)
+        except Exception:
+            continue
+        return {"rows": _extract_rows(payload), "synced_at": synced_at, "params": params}
+    return None
 
 
 async def fetch_dataset(dataset: str, params: Optional[Dict[str, Any]] = None, *,

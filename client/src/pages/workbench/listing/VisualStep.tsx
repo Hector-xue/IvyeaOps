@@ -59,8 +59,10 @@ const LANGUAGES: [string, string][] = [
   ["it", "Italiano"], ["ja", "日本語"], ["zh", "中文"],
 ];
 
+/** 状态胶囊：和全站同一种（dsx-pill）。success / warning / neutral 是这一页的老叫法。 */
 function Pill({ tone = "neutral", children }: { tone?: string; children: React.ReactNode }) {
-  return <span className={`vs-pill vs-pill-${tone}`}>{children}</span>;
+  const t = tone === "success" ? "good" : tone === "warning" ? "warn" : tone === "error" ? "bad" : "";
+  return <span className={`dsx-pill ${t}`}>{children}</span>;
 }
 
 export default function VisualStep({ state }: { state: ListingState }) {
@@ -245,7 +247,6 @@ export default function VisualStep({ state }: { state: ListingState }) {
 
       <header className="vs-header">
         <div>
-          <div className="vs-kicker"><Sparkles size={14} /> 视觉套图</div>
           <h2>一张白底图，直出整套品牌视觉</h2>
           <p>自动吸收采集洞察与 Listing 文案；生成、质检、自动重画全在服务端后台跑，随时可以离开页面。</p>
         </div>
@@ -282,7 +283,7 @@ export default function VisualStep({ state }: { state: ListingState }) {
       </div>
 
       <div className="vs-toolbar">
-        <div className="vs-segment" aria-label="交付物类型">
+        <div className="vs-segment dsx-seg" aria-label="交付物类型">
           <button className={deliverable === "gallery" ? "active" : ""} onClick={() => setDeliverable("gallery")}>
             <ImageIcon size={14} /> 商品套图
           </button>
@@ -308,31 +309,31 @@ export default function VisualStep({ state }: { state: ListingState }) {
             {LANGUAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
-        <button className="vs-button secondary"
+        <button className="dsx-btn"
           onClick={() => void runPlan({ target_count: count, deliverable, visual_tone: visualTone, language, brief })}
           disabled={planning || settingAll}>
           {planning ? <><Loader2 className="spin" size={14} /> 策划中</> : <><WandSparkles size={14} /> {plan ? "重新策划" : "生成整套方案"}</>}
         </button>
         {plan && (
-          <button className="vs-button primary" onClick={() => void runRenderSet(deliverable)} disabled={planning || settingAll}>
+          <button className="dsx-btn primary" onClick={() => void runRenderSet(deliverable)} disabled={planning || settingAll}>
             {settingAll
               ? <><Loader2 className="spin" size={14} /> 生成中 {setJob?.done_count ?? 0}/{setJob?.total || images.length}</>
               : <><Sparkles size={14} /> 一键生成整套</>}
           </button>
         )}
         {plan && completed > 0 && completed < images.length && !settingAll && (
-          <button className="vs-button secondary" onClick={() => void runRenderSet(deliverable, true)}>
+          <button className="dsx-btn" onClick={() => void runRenderSet(deliverable, true)}>
             <RefreshCw size={14} /> 只补缺失 {images.length - completed} 张
           </button>
         )}
         {completed > 0 && (
-          <button className="vs-button secondary" onClick={() => void runReviewSet(deliverable)}
+          <button className="dsx-btn" onClick={() => void runReviewSet(deliverable)}
             disabled={reviewing || settingAll || completed !== images.length || qaPassed !== images.length}>
             {reviewing ? <Loader2 className="spin" size={14} /> : <ShieldCheck size={14} />} 复核整套
           </button>
         )}
         {completed > 0 && (
-          <button className="vs-button secondary" onClick={() => void downloadSet()} disabled={exporting}>
+          <button className="dsx-btn" onClick={() => void downloadSet()} disabled={exporting}>
             {exporting ? <><Loader2 className="spin" size={14} /> 打包中</> : <><Download size={14} /> 下载整套</>}
           </button>
         )}
@@ -489,20 +490,20 @@ export default function VisualStep({ state }: { state: ListingState }) {
                 </div>
 
                 <div className="vs-inspector-actions">
-                  <button className="vs-button primary"
+                  <button className="dsx-btn primary"
                     onClick={() => void runRenderImage(deliverable, selected)}
                     disabled={cardRunning(selected) || settingAll || activeBlocked}>
                     {cardRunning(selected) ? <><Loader2 className="spin" size={14} /> 处理中</> : active.final_url
                       ? <><RefreshCw size={14} /> 重做这张</> : <><Sparkles size={14} /> 图文直出</>}
                   </button>
                   {active.final_url && (
-                    <button className="vs-icon-button" type="button" title="下载 PNG"
+                    <button className="dsx-btn vsx-icon" type="button" title="下载 PNG"
                       onClick={() => void downloadPng(active)}>
                       <Download size={15} />
                     </button>
                   )}
                   {active.final_url && (
-                    <button className="vs-icon-button" type="button"
+                    <button className="dsx-btn vsx-icon" type="button"
                       disabled={psdBusy === String(active.slot || "")}
                       title="下载 PSD（成图 + 隐藏的产品真值图层，可直接进 Photoshop）"
                       onClick={() => void downloadPsd(active)}>

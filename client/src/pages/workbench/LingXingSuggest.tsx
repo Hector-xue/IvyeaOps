@@ -3,27 +3,25 @@
 import { useState } from "react";
 import LingXingOptimizer from "./LingXingOptimizer";
 import LingXingAutomation from "./LingXingAutomation";
+import { Segmented } from "../../components/ds";
 
-export default function LingXingSuggest({ storeSid, onGoTickets }: {
+export default function LingXingSuggest({ storeSid, onGoTickets, lead }: {
   storeSid?: string; onGoTickets: (firstId?: string) => void;
+  /** 上一级的视图切换（看板 / 优化建议），和这里的子视图放在同一行。 */
+  lead?: React.ReactNode;
 }) {
   const [sub, setSub] = useState<"engine" | "ai">("engine");
   return (
-    <div>
-      <div style={{ display: "flex", gap: 2, marginBottom: 10 }}>
-        {([["engine", "规则引擎"], ["ai", "AI 分析"]] as const).map(([v, l]) => (
-          <button key={v} onClick={() => setSub(v)} style={{
-            padding: "5px 12px", fontSize: "var(--fs-11)", border: "1px solid var(--b)", cursor: "pointer",
-            borderRadius: v === "engine" ? "4px 0 0 4px" : "0 4px 4px 0",
-            background: sub === v ? "var(--bg2)" : "transparent",
-            color: sub === v ? "var(--t)" : "var(--t3)", fontWeight: sub === v ? 600 : 400,
-          }}>{l}</button>
-        ))}
-        <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)", alignSelf: "center", marginLeft: 8 }}>
-          {sub === "engine" ? "确定性规则算出的候选（可审计，不经过大模型）" : "大模型基于聚合指标给的活动级建议"}
-        </span>
+    <div className="dsx-stack">
+      <div className="ads-toolbar">
+        <div className="dsx-toolbar-start">
+          {lead}
+          {lead && <span className="dsx-vsep" />}
+          <Segmented<"engine" | "ai"> value={sub} onChange={setSub}
+            options={[{ value: "engine", label: "规则引擎" }, { value: "ai", label: "AI 分析" }]} />
+        </div>
       </div>
-      <div key={sub} className="wb-enter">
+      <div key={sub} className="dsx-enter">
         {sub === "engine"
           ? <LingXingOptimizer storeSid={storeSid} onGoTickets={onGoTickets} />
           : <LingXingAutomation onGoTickets={onGoTickets} />}

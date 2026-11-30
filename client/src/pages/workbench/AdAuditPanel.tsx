@@ -1,3 +1,5 @@
+import Icon from "../../components/Icon";
+import { Button } from "../../components/ds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
 import SheetSelect from "../../components/SheetSelect";
@@ -66,7 +68,7 @@ export default function AdAuditPanel() {
   const loadHistory = useCallback(async () => {
     try {
       const r = await adAuditList(20);
-      setHistory(r.items);
+      setHistory(r.items ?? []);
     } catch { /* ignore */ }
   }, []);
 
@@ -249,24 +251,16 @@ export default function AdAuditPanel() {
       : null;
 
   return (
-    <div className="card" style={{ padding: "14px 16px", marginTop: 14 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10 }}>
-        <span className="tag tb-tag">主力工具</span>
-        <span style={{ fontSize: "var(--fs-13)", color: "var(--t)" }}>广告搜索词诊断</span>
-        <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-          · SP / SB / SD search term report 根因分析
-        </span>
-        <div style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-          <button
-            className="tbtn"
-            onClick={() => {
-              setHistoryOpen((v) => !v);
-              if (!historyOpen) loadHistory();
-            }}
-          >
-            📜 历史 ({history.length})
-          </button>
+    <section className="dsx-card tlx-card">
+      <div className="tlx-hd">
+        <span className="tlx-ic"><Icon name="ad-waste" size={18} /></span>
+        <div className="tlx-titles">
+          <h2>广告搜索词诊断 <span className="dsx-pill brand">主力工具</span></h2>
+          <p>上传 SP / SB / SD 的 search term report，找出烧钱不出单的根因</p>
         </div>
+        <Button kind="ghost" icon="history" onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }}>
+          历史 {history.length > 0 && <span className="dsx-num">{history.length}</span>}
+        </Button>
       </div>
 
       {/* Stage 1: upload */}
@@ -280,14 +274,8 @@ export default function AdAuditPanel() {
             const f = e.dataTransfer.files?.[0];
             if (f) handleFile(f);
           }}
-          style={{
-            border: `2px dashed ${dragOver ? "var(--acc)" : "var(--b)"}`,
-            borderRadius: "var(--r)",
-            padding: 24,
-            textAlign: "center",
-            background: dragOver ? "rgba(34,197,94,.05)" : "var(--bg3)",
-            cursor: uploading ? "wait" : "pointer",
-          }}
+          className={"ad-audit-drop" + (dragOver ? " over" : "")}
+          style={{ cursor: uploading ? "wait" : "pointer" }}
           onClick={() => !uploading && fileInputRef.current?.click()}
         >
           <input
@@ -308,14 +296,11 @@ export default function AdAuditPanel() {
             </>
           ) : (
             <>
-              <div style={{ fontSize: 20, marginBottom: 6 }}>📊</div>
-              <div style={{ fontSize: "var(--fs-12)", color: "var(--t)", marginBottom: 4 }}>
-                拖拽 SP / SB / SD search term report 到此处，或点击选择文件
-              </div>
-              <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-                支持 .xlsx / .xls / .csv / .tsv，≤ 20MB · 广告类型自动识别
-              </div>
-              <div style={{ marginTop: 10 }}>
+              <span className="tlx-drop-ic"><Icon name="attach" size={20} /></span>
+              <div className="tlx-drop-title">把报告拖到这里，或点击选择文件</div>
+              <div className="tlx-drop-sub">支持 .xlsx / .xls / .csv / .tsv，最大 20MB · 自动识别是 SP、SB 还是 SD</div>
+              <div className="tlx-drop-mkt" onClick={(e) => e.stopPropagation()}>
+                <span>报告所属站点</span>
                 <SheetSelect
                   className="inp"
                   value={marketplace}
@@ -421,7 +406,7 @@ export default function AdAuditPanel() {
 
       {/* Disable global actions while working */}
       <div style={{ display: "none" }}>{isWorking ? "" : ""}</div>
-    </div>
+    </section>
   );
 }
 

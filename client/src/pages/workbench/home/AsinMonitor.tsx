@@ -3,6 +3,8 @@ import {
   listWatch, addWatch, deleteWatch, pulseAsin, fetchWatchSnapshots,
   type WatchItem, type WatchKind, type AsinPulse,
 } from "../../../api/home";
+import Icon from "../../../components/Icon";
+import { Button, Card, EmptyState, InfoTip } from "../../../components/ds";
 import AsinCard, { type AsinState } from "./AsinCard";
 import type { DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
@@ -101,56 +103,55 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
     setStates(p => { const n = { ...p }; delete n[item.asin]; return n; });
   };
 
-  const placeholder = kind === "own" ? "添加自有 ASIN + Enter" : "添加竞品 ASIN + Enter";
+  const placeholder = kind === "own" ? "添加自有 ASIN，回车" : "添加竞品 ASIN，回车";
   const emptyTitle = kind === "own" ? "自有 ASIN 健康监控" : "竞品 ASIN 监控";
   const emptySub = kind === "own"
     ? "添加你自己的 listing，跟踪价格 / BSR / 评分 / 评论增速，与竞品并排观察"
     : "添加目标竞品 ASIN，自动拉取价格 / BSR / 估算月销 / 评分 / 评论 / 变体，并显示自上次的变动";
 
-  return (
-    <div className="pulse-page">
-      <div className="pulse-header">
-        <div className="pulse-input-wrap">
-          <input
-            ref={inputRef}
-            className="pulse-input"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && handleAdd()}
-            placeholder={placeholder}
-          />
-          <button className="tbtn" onClick={handleAdd} disabled={!ASIN_RE.test(input.trim().toUpperCase())}>+ 添加</button>
-        </div>
-        <button className="tbtn tbtn-acc"
-          onClick={refreshAll}
-          disabled={refreshing || items.length === 0}
-          title={`实时刷新全部（每个 ASIN 消耗 ${sourceName} 调用）`}>
-          {refreshing ? <><span className="spin" style={{ marginRight: 6 }} />刷新中…</> : "全部刷新"}
-        </button>
-      </div>
+  const valid = ASIN_RE.test(input.trim().toUpperCase());
+  const addBox = (
+    <span className="mt-add am-add">
+      <Icon name="plus" size={14} />
+      <input ref={inputRef} className="dsx-input" value={input} onChange={e => setInput(e.target.value)}
+             onKeyDown={e => e.key === "Enter" && handleAdd()} placeholder={placeholder} aria-label={placeholder} />
+    </span>
+  );
 
+  return (
+    <div className="dsx-stack">
       {items.length === 0 ? (
-        <div className="pulse-onboard">
-          <div className="pulse-onboard-title">{emptyTitle}</div>
-          <div className="pulse-onboard-sub">{emptySub}</div>
-          <div className="pulse-onboard-sub" style={{ marginTop: 8, fontSize: "var(--fs-11)", color: "var(--t3)" }}>
-            提示：打开页面显示的是缓存数据（不耗配额）；点「刷新」才实时拉取
-          </div>
-        </div>
+        <Card>
+          <EmptyState icon={kind === "own" ? "store" : "goal"} title={emptyTitle} desc={emptySub}
+            action={<div className="mt-onboard-add">{addBox}<Button kind="primary" onClick={handleAdd} disabled={!valid}>添加</Button></div>} />
+        </Card>
       ) : (
-        <div className="asin-grid">
-          {items.map(it => (
-            <AsinCard
-              key={it.id}
-              asin={it.asin}
-              label={it.label}
-              marketplace={marketplace}
-              state={states[it.asin] ?? { kind: "idle" }}
-              onRemove={() => handleRemove(it)}
-              onRefresh={() => fetchOne(it.asin)}
-            />
-          ))}
-        </div>
+        <>
+          <div className="ads-toolbar">
+            <div className="dsx-toolbar-start">
+              {addBox}
+              <Button onClick={handleAdd} disabled={!valid}>添加</Button>
+              <span className="ads-asof">{items.length} 个</span>
+            </div>
+            <div className="dsx-toolbar-end">
+              <span className="ads-asof am-hint">打开页面看的是缓存，不耗配额<InfoTip>点「全部刷新」或卡片上的刷新才实时拉取：每个 ASIN 消耗 1 次 {sourceName} 调用。</InfoTip></span>
+              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : "全部刷新"}</Button>
+            </div>
+          </div>
+          <div className="am-grid">
+            {items.map(it => (
+              <AsinCard
+                key={it.id}
+                asin={it.asin}
+                label={it.label}
+                marketplace={marketplace}
+                state={states[it.asin] ?? { kind: "idle" }}
+                onRemove={() => handleRemove(it)}
+                onRefresh={() => fetchOne(it.asin)}
+              />
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

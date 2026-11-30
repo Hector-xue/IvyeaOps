@@ -1,0 +1,191 @@
+// 经营分析各标签共用的件：指标定义、指标面板、可排序表格。
+import { useMemo, useState } from "react";
+import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
+import TrendChart, { prevColor, seriesColor, type TrendSeries } from "../home/TrendChart";
+import { fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
+import { Legend, MetricBoard, ProductCell, type MetricItem, type DeltaTone } from "../../../components/ds";
+
+export type MetricKey = keyof BiMetrics;
+
+/** 指标的显示方式。good = 数值变大是好事还是坏事（决定环比的颜色）。 */
+export type MetricDef = { key: MetricKey; label: string; kind: "money" | "num" | "pct"; good: "up" | "down"; hint?: string };
+
+export const M: Record<string, MetricDef> = {
+  amount: { key: "amount", label: "销售额", kind: "money", good: "up" },
+  order_items: { key: "order_items", label: "订单", kind: "num", good: "up" },
+  volume: { key: "volume", label: "销量", kind: "num", good: "up" },
+  aov: { key: "aov", label: "客单价", kind: "money", good: "up", hint: "销售额 ÷ 订单" },
+  sessions_total: { key: "sessions_total", label: "Sessions", kind: "num", good: "up" },
+  page_views_total: { key: "page_views_total", label: "PV", kind: "num", good: "up" },
+  cvr: { key: "cvr", label: "转化率", kind: "pct", good: "up", hint: "订单 ÷ Sessions" },
+  buy_box: { key: "buy_box", label: "Buybox", kind: "pct", good: "up", hint: "按 Sessions 加权" },
+  spend: { key: "spend", label: "广告花费", kind: "money", good: "down" },
+  ad_sales_amount: { key: "ad_sales_amount", label: "广告销售额", kind: "money", good: "up" },
+  acos: { key: "acos", label: "ACOS", kind: "pct", good: "down", hint: "广告花费 ÷ 广告销售额" },
+  tacos: { key: "tacos", label: "TACoS", kind: "pct", good: "down", hint: "广告花费 ÷ 销售额" },
+  roas: { key: "roas", label: "ROAS", kind: "num", good: "up", hint: "广告销售额 ÷ 广告花费" },
+  cpc: { key: "cpc", label: "CPC", kind: "money", good: "down" },
+  ctr: { key: "ctr", label: "点击率", kind: "pct", good: "up" },
+  ad_order_share: { key: "ad_order_share", label: "广告订单占比", kind: "pct", good: "down", hint: "越高越依赖广告" },
+  predict_gross_profit: { key: "predict_gross_profit", label: "订单毛利", kind: "money", good: "up", hint: "按下单时估算，当天就有数" },
+  margin: { key: "margin", label: "毛利率", kind: "pct", good: "up", hint: "订单毛利 ÷ 销售额" },
+  gross_profit: { key: "gross_profit", label: "结算毛利", kind: "money", good: "up", hint: "按结算口径，最近几天会偏低" },
+  settled_margin: { key: "settled_margin", label: "结算毛利率", kind: "pct", good: "up" },
+  return_count: { key: "return_count", label: "退款量", kind: "num", good: "down" },
+  refund_rate: { key: "refund_rate", label: "退款率", kind: "pct", good: "down", hint: "退款量 ÷ 销量" },
+};
+
+export function fmtMetric(def: MetricDef, v: number | null | undefined, currency: string): string {
+  if (def.kind === "money") return fmtMoney(v ?? null, currency);
+  if (def.kind === "pct") return fmtPct(v ?? null);
+  if (def.key === "roas") return v == null || !Number.isFinite(v) ? "—" : v.toFixed(2);
+  return fmtNum(v ?? null, 0);
+}
+
+/** 环比：比率类给「百分点」差，其余给相对变化。变化小到可以忽略的算持平。 */
+export function deltaOf(def: MetricDef, cur: number | null | undefined, prev: number | null | undefined):
+  { text: string; up: boolean; tone: DeltaTone } | null {
+  if (cur == null || prev == null) return null;
+  let text: string, up: boolean, zero: boolean;
+  if (def.kind === "pct") {
+    const d = (cur - prev) * 100;
+    up = d > 0; zero = Math.abs(d) < 0.05;
+    text = `${Math.abs(d).toFixed(1)} 个点`;
+  } else {
+    if (!prev) return null;
+    const d = (cur - prev) / Math.abs(prev);
+    up = d > 0; zero = Math.abs(d) < 0.0005;
+    text = `${Math.abs(d * 100).toFixed(1)}%`;
+  }
+  const tone: DeltaTone = zero ? "flat" : (up === (def.good === "up") ? "good" : "bad");
+  return { text: zero ? "持平" : text, up, tone };
+}
+
+/** KPI 大数字：千以上的金额不带分（¥299,083 而不是 ¥299,083.17），表格里仍保留精度。 */
+export function fmtHeadline(def: MetricDef, v: number | null | undefined, currency: string): string {
+  if (def.kind === "money" && v != null && Math.abs(v) >= 1000) return fmtMoney(Math.round(v), currency).replace(/\.00$/, "");
+  return fmtMetric(def, v, currency);
+}
+
+export type MetricGroup = { label?: string; defs: MetricDef[] };
+
+export function metricItems(groups: MetricGroup[], cur: BiMetrics, prev: BiMetrics | undefined, currency: string): MetricItem[] {
+  return groups.flatMap((g) => g.defs.map((d) => ({ d, group: g.label }))).map(({ d, group }) => ({
+    key: d.key, label: d.label, hint: d.hint, group,
+    value: fmtHeadline(d, cur[d.key] as number | null, currency),
+    delta: prev ? deltaOf(d, cur[d.key] as number | null, prev[d.key] as number | null) : null,
+  }));
+}
+
+/** 某个指标的按天点。没同步完的天不画 —— 画成 0 会让人以为那天没卖。 */
+function pointsOf(series: BiDay[], key: MetricKey) {
+  return series.filter((d) => d.complete || Number(d[key] ?? 0) > 0)
+    .map((d) => ({ day: d.day, value: Number(d[key] ?? 0) }));
+}
+
+/**
+ * 指标面板 + 按天走势：左列指标，选中哪个右边画哪个，叠上期灰色虚线。
+ * 这是经营分析每个标签的「首屏」—— KPI 和图表是同一件东西。
+ */
+export function BiMetricBoard({ groups, cur, prev, series, prevSeries, currency, footnote }: {
+  /** 指标按组排：每组一个小标题（只有一组时不写标题）。分组按这一页的阅读顺序人工编排。 */
+  groups: MetricGroup[]; cur: BiMetrics; prev?: BiMetrics; series: BiDay[]; prevSeries?: BiDay[];
+  currency: string; footnote?: React.ReactNode;
+}) {
+  const defs = useMemo(() => groups.flatMap((g) => g.defs), [groups]);
+  const [sel, setSel] = useState<string>(defs[0].key);
+  const def = defs.find((d) => d.key === sel) || defs[0];
+  const items = useMemo(() => metricItems(groups.length > 1 ? groups : groups.map((g) => ({ defs: g.defs })), cur, prev, currency),
+    [groups, cur, prev, currency]);
+  const chart: TrendSeries[] = useMemo(() => {
+    const fmt = (n: number) => fmtMetric(def, n, currency);
+    const out: TrendSeries[] = [{ name: def.label, fmt, points: pointsOf(series, def.key), color: seriesColor(0) }];
+    // 上一期按「第几天」对齐到本期的日期上
+    if (prevSeries && prevSeries.length === series.length) {
+      out.push({
+        name: `上期`, dashed: true, fmt, color: prevColor(),
+        points: series.map((d, i) => ({ day: d.day, value: Number(prevSeries[i]?.[def.key] ?? 0) })),
+      });
+    }
+    return out;
+  }, [def, series, prevSeries, currency]);
+  const hasPrev = chart.length > 1;
+  return (
+    <MetricBoard
+      items={items} selected={def.key} onSelect={setSel}
+      chartTitle={<>{def.label}<small>每日</small></>}
+      chartAside={<Legend items={[
+        { label: "本期", color: seriesColor(0) },
+        ...(hasPrev ? [{ label: "上一期", color: prevColor(), dashed: true }] : []),
+      ]} />}
+      footnote={footnote}
+    >
+      {series.length ? <TrendChart series={chart} height={260} legend={false} fill /> : null}
+    </MetricBoard>
+  );
+}
+
+export type Col = { key: string; label: string; def?: MetricDef; render?: (r: BiRow) => React.ReactNode; sortable?: boolean };
+
+export function rowLabel(r: BiRow, dim: "asin" | "parent" | "store") {
+  if (dim === "store") {
+    return (
+      <div className="bi-store-cell">
+        <span className="bi-store-mark">{(r.country || r.store || "?").slice(0, 2).toUpperCase()}</span>
+        <span className="bi-store-name">{r.store}</span>
+      </div>
+    );
+  }
+  const code = dim === "parent" ? r.parent_asin || "" : r.asin || "";
+  return (
+    <ProductCell image={r.image} title={r.item_name || code} asin={code} sub={r.store}
+                 to={dim === "asin" && code ? `/asin/${encodeURIComponent(code)}` : null} />
+  );
+}
+
+export function BiTableView({ rows, cols, dim, sort, desc, onSort, currency, compare }: {
+  rows: BiRow[]; cols: Col[]; dim: "asin" | "parent" | "store"; sort: string; desc: boolean;
+  onSort: (key: string) => void; currency: string; compare: boolean;
+}) {
+  const head = (key: string, label: string, hint?: string, can = true) => (
+    <th key={key} className={"num" + (can ? " sortable" : "") + (sort === key ? " on" : "")}
+        title={hint} onClick={() => can && onSort(key)} aria-sort={sort === key ? (desc ? "descending" : "ascending") : undefined}>
+      {label}{sort === key && <span className="dsx-sort">{desc ? "↓" : "↑"}</span>}
+    </th>
+  );
+  return (
+    <div className="dsx-table-wrap">
+      <table className="dsx-table bi-tbl">
+        <thead>
+          <tr>
+            <th>{dim === "store" ? "店铺" : dim === "parent" ? "父 ASIN" : "商品"}</th>
+            {cols.map((c) => head(c.key, c.label, c.def?.hint, c.sortable !== false))}
+            {compare && head("amount_delta", "销售额环比", "本期销售额对比上一期", true)}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={`${r.sid}:${r.asin || r.parent_asin || i}`}>
+              <td className="bi-first">{rowLabel(r, dim)}</td>
+              {cols.map((c) => {
+                const v = Number((r as any)[c.key]);
+                const neg = (c.key === "predict_gross_profit" || c.key === "margin" || c.key === "gross_profit") && v < 0;
+                return (
+                  <td key={c.key} className={"num" + (neg ? " neg" : "")}>
+                    {c.render ? c.render(r) : c.def ? fmtMetric(c.def, (r as any)[c.key], currency) : String((r as any)[c.key] ?? "—")}
+                  </td>
+                );
+              })}
+              {compare && (
+                <td className={"num" + ((r.amount_delta || 0) < 0 ? " neg" : (r.amount_delta || 0) > 0 ? " pos" : "")}>
+                  {r.amount_change == null ? (r.amount_prev ? "—" : <span className="dsx-pill brand">新</span>)
+                    : `${r.amount_change > 0 ? "+" : ""}${fmtPct(r.amount_change)}`}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

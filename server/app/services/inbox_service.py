@@ -1,0 +1,237 @@
+"""收件箱：「需要你看一眼的事」收到一处。
+
+体检时这几类东西散在四个地方，而且都得**先知道去哪看**才看得到：
+
+* 待审批（任务台 Agent 要改投放 / 写文件 / 跑命令时停下来问你）—— 「待审批」页
+* 领星工单等你确认 —— 我的店铺 → 工单 tab 上的小红点
+* ASIN 异动（价格 / 排名 / 评论数变了）—— 市场看板顶上那一条
+* 定时任务跑完或跑挂了 —— 定时任务页里点开历史才看得到
+* 数据源连不上（这次领星就是）—— 哪儿都不说，面板静静地空着
+
+这里只做**聚合与已读**，不复制任何一份数据：每次打开都从各自的真相源现读。
+各来源读失败互不影响 —— 收件箱本身不能因为某一路坏了就打不开。
+
+已读状态按用户存在 ``user_data_dir()/inbox_state.json``，只存 id，不存内容。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+from pathlib import Path
+from typing import Any, Dict, List
+
+logger = logging.getLogger("ivyea.services.inbox")
+
+#: 已读 id 最多记这么多条（最旧的先丢）。收件箱条目本身都有时效，记太多没意义。
+_READ_CAP = 3000
+#: 异动和定时任务结果只看这么久以内的。
+_RECENT_S = 7 * 86400
+
+_METRIC_ZH = {"price": "价格", "bsr": "大类排名", "est_sales": "预估月销",
+              "rating": "评分", "review_count": "评论数", "inventory": "库存"}
+
+
+def _h(*parts: Any) -> str:
+    return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:12]
+
+
+def _ms(ts: Any) -> int:
+    """各来源时间戳单位不一：秒（float）或毫秒（int）。统一成毫秒。"""
+    try:
+        x = float(ts)
+    except (TypeError, ValueError):
+        return 0
+    return int(x if x > 1e12 else x * 1000)
+
+
+# ── 已读状态 ─────────────────────────────────────────────────────────────────
+
+def _state_path() -> Path:
+    from app.core.security import user_data_dir
+    return Path(user_data_dir()) / "inbox_state.json"
+
+
+def _read_ids() -> List[str]:
+    try:
+        data = json.loads(_state_path().read_text("utf-8"))
+        ids = data.get("read") if isinstance(data, dict) else None
+        return [str(x) for x in ids] if isinstance(ids, list) else []
+    except FileNotFoundError:
+        return []
+    except Exception:
+        logger.warning("收件箱已读状态读取失败，按全部未读处理", exc_info=True)
+        return []
+
+
+def mark_read(ids: List[str]) -> int:
+    current = _read_ids()
+    seen = set(current)
+    added = [str(i) for i in ids if str(i) and str(i) not in seen]
+    merged = (current + added)[-_READ_CAP:]
+    p = _state_path()
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({"read": merged}, ensure_ascii=False), "utf-8")
+    tmp.replace(p)
+    return len(added)
+
+
+# ── 各来源 ───────────────────────────────────────────────────────────────────
+
+def _approvals(principal: str) -> List[Dict[str, Any]]:
+    from app.services import console_sessions
+    out = []
+    for a in console_sessions.pending_approvals(principal, limit=50):
+        out.append({
+            "id": f"approval:{a.get('request_id')}",
+            "kind": "approval", "level": "warn",
+            "title": a.get("title") or f"Agent 在等你确认：{a.get('op_type') or '操作'}",
+            "body": a.get("op_type") or "",
+            "ts": _ms(a.get("requested_at")),
+            "link": "/approvals",
+            # 待审批是「必须处理」的事：处理掉它自己就会消失，不靠已读。
+            "sticky": True,
+        })
+    return out
+
+
+def _tickets() -> List[Dict[str, Any]]:
+    from app.services import lingxing_operate
+    out = []
+    for t in lingxing_operate.list_tickets(limit=100):
+        if t.get("status") != "awaiting_human":
+            continue
+        intent = t.get("intent") if isinstance(t.get("intent"), dict) else {}
+        op = lingxing_operate.OP_TYPES.get(str(intent.get("op_type") or "")) or {}
+        what = op.get("label") or "广告调整"
+        target = str(intent.get("campaign_name") or intent.get("keyword_text") or "")
+        out.append({
+            "id": f"ticket:{t.get('id')}",
+            "kind": "ticket", "level": "warn",
+            "title": f"工单等你确认：{what}" + (f" · {target}" if target else ""),
+            "body": str(intent.get("rationale") or intent.get("reason") or "")[:140],
+            "ts": _ms(t.get("created_at")) or int(time.time() * 1000),
+            "link": f"/store?tab=tickets&focus={t.get('id')}",
+            "sticky": True,
+        })
+    return out
+
+
+def _connections(is_admin: bool) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    from app.services import ivyea_agent_service as svc
+    try:
+        av = svc.availability()
+    except Exception as exc:   # noqa: BLE001 — 状态探测本身出错也算「连不上」
+        av = {"available": False, "error": str(exc)}
+    if not av.get("available"):
+        err = str(av.get("error") or "没有响应")
+        out.append({
+            "id": f"conn:agent:{_h(err)}",
+            "kind": "connection", "level": "crit",
+            "title": "IvyeaAgent 连不上",
+            "body": f"{err[:120]}。任务台和各板块的 AI 功能暂时用不了；到系统配置里点「测试 IvyeaAgent」看原因。",
+            "ts": int(time.time() * 1000),
+            "link": "/hub-settings",
+            "sticky": True,
+        })
+    if is_admin:
+        from app.services import lingxing_openapi as lo
+        from app.services import lingxing_service as lx
+        if lo.is_configured() and lx.is_master_enabled():
+            st = lo.connection_state()
+            if st.get("ok") is False:
+                out.append({
+                    "id": f"conn:lingxing:{_h(st.get('error'))}",
+                    "kind": "connection", "level": "crit",
+                    "title": "领星连不上",
+                    "body": f"{st.get('error')}。{st.get('hint') or ''}".strip(),
+                    "ts": _ms(st.get("checked_at")),
+                    "link": "/store?panel=config",
+                    "sticky": True,
+                })
+    return out
+
+
+def _alerts() -> List[Dict[str, Any]]:
+    from app.routers import home
+    out = []
+    cutoff = (time.time() - _RECENT_S) * 1000
+    for src in ("sorftime", "sellersprite"):
+        try:
+            rows = home.alerts(data_source=src, _user="inbox")
+        except Exception:   # noqa: BLE001 — 某个数据源没配过，跳过即可
+            continue
+        for a in rows:
+            ts = _ms(a.get("ts"))
+            if ts and ts < cutoff:
+                continue
+            metric = str(a.get("metric") or "")
+            asin = str(a.get("asin") or "")
+            own = a.get("kind") == "own"
+            out.append({
+                "id": f"alert:{src}:{asin}:{a.get('marketplace')}:{metric}:{ts}",
+                "kind": "alert", "level": "warn" if own else "info",
+                "title": f"{'自有' if own else '竞品'} {a.get('label') or asin} · {_METRIC_ZH.get(metric, metric)}变了",
+                "body": f"{a.get('from')} → {a.get('to')}（{a.get('marketplace')}）",
+                "ts": ts,
+                "link": f"/asin/{asin}?marketplace={a.get('marketplace') or ''}",
+            })
+    return out
+
+
+def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
+    from app.services import schedules as sc
+    out = []
+    cutoff = time.time() - _RECENT_S
+    for task in sc.list_tasks(principal, is_admin):
+        for r in sc.list_runs(task["id"], limit=5):
+            # schedules 里的终态只有 done / error / skipped；skipped（预算暂停）不算结果。
+            if r.get("status") not in ("done", "error"):
+                continue
+            finished = float(r.get("finished") or 0)
+            if finished < cutoff:
+                continue
+            failed = r.get("status") == "error"
+            out.append({
+                "id": f"run:{r.get('id')}",
+                "kind": "schedule", "level": "warn" if failed else "info",
+                "title": f"定时任务「{task.get('name')}」{'跑失败了' if failed else '跑完了'}",
+                "body": str((r.get("error") if failed else r.get("output")) or "")[:160],
+                "ts": _ms(finished),
+                "link": f"/schedules?task={task['id']}",
+            })
+    return out
+
+
+# ── 聚合 ─────────────────────────────────────────────────────────────────────
+
+def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
+    items: List[Dict[str, Any]] = []
+    errors: Dict[str, str] = {}
+
+    def run(name: str, fn) -> None:
+        try:
+            items.extend(fn())
+        except Exception as exc:   # noqa: BLE001 — 一路坏了不拖垮整个收件箱
+            logger.warning("收件箱来源 %s 读取失败：%s", name, exc)
+            errors[name] = str(exc)
+
+    run("approvals", lambda: _approvals(principal))
+    run("connections", lambda: _connections(is_admin))
+    run("alerts", _alerts)
+    run("schedules", lambda: _schedule_runs(principal, is_admin))
+    if is_admin:
+        run("tickets", _tickets)
+
+    read = set(_read_ids())
+    for it in items:
+        it["read"] = (not it.get("sticky")) and it["id"] in read
+    level_rank = {"crit": 0, "warn": 1, "info": 2}
+    items.sort(key=lambda x: (x["read"], level_rank.get(x["level"], 3), -int(x.get("ts") or 0)))
+    return {
+        "items": items[:200],
+        "unread": sum(1 for x in items if not x["read"]),
+        "errors": errors,
+    }

@@ -31,10 +31,13 @@ EVENTS: Dict[str, str] = {
     "job.succeeded": "任务完成",
     "budget.exceeded": "AI 花费超出预算",
     "approval.needed": "有操作在等你确认",
+    "connection.failed": "数据源连接失败（如领星凭证失效）",
 }
 
 # 默认只发"需要你动手"的两类。见模块开头第二条。
-DEFAULT_EVENTS = ["job.failed", "budget.exceeded", "approval.needed"]
+# 「数据源连不上」同样是要你动手的事（凭证过期、被重置），而且不推的话只能等你
+# 自己发现面板空了 —— 这次领星失效就是这样过了两周才被体检翻出来。
+DEFAULT_EVENTS = ["job.failed", "budget.exceeded", "approval.needed", "connection.failed"]
 
 _LEVEL_MARK = {"error": "🔴", "warn": "🟠", "info": "🟢"}
 

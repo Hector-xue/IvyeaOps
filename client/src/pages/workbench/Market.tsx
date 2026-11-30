@@ -1,3 +1,6 @@
+import MarketplacePicker from "../../components/MarketplacePicker";
+import { Button, MetaItem, Notice, PageHeader, Segmented } from "../../components/ds";
+import Icon from "../../components/Icon";
 import { useEffect, useRef, useState } from "react";
 import {
   streamResearch,
@@ -329,132 +332,54 @@ export default function Market() {
     : phase === "synthesizing" ? 100 : 15;
 
   return (
-    <div className="market-page">
-      {/* Header row */}
-      <div className="market-header">
-        <span className="market-title">
-          亚马逊市场调研
-        </span>
+    <div className="market-page mkx dsx-enter">
+      <PageHeader title="市场调研"
+        meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>一个关键词或 ASIN，出一份多维度的市场调研报告</MetaItem>}
+        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{history.length > 0 && <span className="dsx-num"> {history.length}</span>}</Button>} />
 
-        <div className="market-mode-toggle">
-          {(["keyword", "asin"] as ResearchMode[]).map((m) => (
-            <button
-              key={m}
-              onClick={() => { setMode(m); setQuery(""); }}
-              disabled={isRunning}
-              className={"market-mode-btn" + (mode === m ? " active" : "")}
-            >
-              {m === "keyword" ? "关键词" : "ASIN"}
-            </button>
-          ))}
-        </div>
-
-        {isRunning && (
-          <span className="market-live-badge">
-            <span className="market-live-dot" />
-            {liveTimer}s
-          </span>
-        )}
-
-        <button
-          className={"market-history-btn" + (historyOpen ? " active" : "")}
-          onClick={() => setHistoryOpen((o) => !o)}
-          title="历史记录"
-        >
-          历史
-          {history.length > 0 && (
-            <span className="market-history-count">{history.length}</span>
-          )}
-        </button>
-      </div>
-
-      {/* Input row */}
-      <div className="market-input-row">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-          placeholder={mode === "keyword" ? "输入关键词，如 wireless earbuds" : "输入 ASIN，如 B08N5WRWNW"}
-          disabled={isRunning}
-          className="market-query-input"
-        />
-
-        {/* Data source picker — request carries the selected source end to end. */}
-        <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="market" />
-
-        {/* Marketplace picker */}
-        <div className="market-mkt-wrap" ref={pickerRef}>
-          <button
-            className="market-mkt-btn"
-            disabled={isRunning}
-            onClick={() => setPickerOpen((o) => !o)}
-            title="选择站点"
-          >
-            <span className="market-mkt-flag"><img src={FLAG_URL(currentMkt.code)} alt={currentMkt.code} style={{width:16,height:12,verticalAlign:"middle"}} /></span>
-            <span className="market-mkt-code">{currentMkt.code}</span>
-            <span className="market-mkt-arrow">{pickerOpen ? "▴" : "▾"}</span>
-          </button>
-
-          {pickerOpen && (
-            <div className="market-mkt-dropdown hide-mobile-picker">
-              {MARKETPLACES.map((m) => (
-                <button
-                  key={m.code}
-                  className={"market-mkt-option" + (marketplace === m.code ? " active" : "")}
-                  onClick={() => { setMarketplace(m.code); setPickerOpen(false); }}
-                >
-                  <span><img src={FLAG_URL(m.code)} alt={m.code} style={{width:16,height:12,verticalAlign:"middle"}} /></span>
-                  <span className="market-mkt-option-code">{m.code}</span>
-                  <span className="market-mkt-option-name">{m.name}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {isRunning ? (
-          <button onClick={handleStop} className="market-btn market-btn-stop">停止</button>
-        ) : (
-          <button
-            onClick={handleSubmit}
-            disabled={!query.trim() || !dsReady}
-            title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用` : undefined}
-            className="market-btn market-btn-submit"
-          >
-            生成报告
-          </button>
-        )}
-      </div>
-
-      {!dsReady && (
-        <div className="market-error" style={{ marginTop: 8 }}>
-          数据源「{dataSourceMeta(dataSource, "market").name}」当前不可用于市场调研：{dataSourceMeta(dataSource, "market").note || "请切换数据源"}。
-        </div>
-      )}
-
-      {/* Mobile bottom sheet picker */}
-      {pickerOpen && (
-        <div className="show-mobile-picker">
-          <div className="market-sheet-backdrop" onClick={() => setPickerOpen(false)} />
-          <div className="market-sheet">
-            <div className="market-sheet-handle" />
-            <div className="market-sheet-title">选择站点</div>
-            <div className="market-sheet-grid">
-              {MARKETPLACES.map((m) => (
-                <button
-                  key={m.code}
-                  className={"market-sheet-item" + (marketplace === m.code ? " active" : "")}
-                  onClick={() => { setMarketplace(m.code); setPickerOpen(false); }}
-                >
-                  <span className="market-sheet-flag"><img src={FLAG_URL(m.code)} alt={m.code} style={{width:16,height:12,verticalAlign:"middle"}} /></span>
-                  <span className="market-sheet-code">{m.code}</span>
-                  <span className="market-sheet-name">{m.name}</span>
-                </button>
-              ))}
-            </div>
+      <section className="dsx-card mkx-hero">
+        <div className="mkx-top">
+          <Segmented<typeof mode> value={mode} onChange={(m) => { if (!isRunning) { setMode(m); setQuery(""); } }} options={[
+            { value: "keyword", label: "关键词" }, { value: "asin", label: "ASIN" },
+          ]} />
+          <div className="mkx-src">
+            <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="market" />
+            <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         </div>
-      )}
+        <div className="mkx-row">
+          <span className="dsx-search mkx-q">
+            <Icon name="search" size={17} />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+              placeholder={mode === "keyword" ? "输入关键词，如 wireless earbuds" : "输入 ASIN，如 B08N5WRWNW"}
+              disabled={isRunning}
+              className="dsx-input"
+            />
+          </span>
+
+          {isRunning ? (
+            <Button kind="danger" onClick={handleStop}>停止</Button>
+          ) : (
+            <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !dsReady}
+                    title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用` : undefined}>生成报告</Button>
+          )}
+        </div>
+        {phase === "idle" && !report && (
+          <div className="mkx-ex">
+            <span>试试</span>
+            {EXAMPLE_QUERIES[mode].map((ex) => (
+              <button key={ex} onClick={() => setQuery(ex)}>{ex}</button>
+            ))}
+            
+          </div>
+        )}
+        {!dsReady && (
+          <Notice tone="warn">数据源「{dataSourceMeta(dataSource, "market").name}」当前不可用于市场调研：{dataSourceMeta(dataSource, "market").note || "请切换数据源"}。</Notice>
+        )}
+      </section>
 
       {/* Progress */}
       {isRunning && (
@@ -577,28 +502,6 @@ export default function Market() {
       )}
 
       {/* Empty state */}
-      {phase === "idle" && !report && (
-        <div className="market-empty">
-          <div className="market-empty-icon">◈</div>
-          <div className="market-empty-title">
-            输入{mode === "keyword" ? "关键词" : "ASIN"}，生成多维度市场调研报告
-          </div>
-          <div className="market-empty-chips">
-            {EXAMPLE_QUERIES[mode].map((ex) => (
-              <button
-                key={ex}
-                className="market-example-chip"
-                onClick={() => setQuery(ex)}
-              >
-                {ex}
-              </button>
-            ))}
-          </div>
-          <div className="market-empty-hint">
-            数据来源：{dataSourceMeta(dataSource, "market").name} MCP &nbsp;·&nbsp; AI：IvyeaAgent → 全局兜底 → DeepSeek → Codex/Claude
-          </div>
-        </div>
-      )}
 
       {/* Deep analysis panel — visible after report is done */}
       {phase === "done" && report && (

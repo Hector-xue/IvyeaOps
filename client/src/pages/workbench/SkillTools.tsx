@@ -1,3 +1,4 @@
+import { Card, EmptyState, Segmented, Select as DsSelect } from "../../components/ds";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
@@ -9,11 +10,13 @@ import { deleteSkill, updateSkill } from "../../api/skill";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { errText } from "../../lib/errText";
 import { saveText } from "../../lib/saveBlob";
+import Icon from "../../components/Icon";
 
 // ── Design tokens re-used below ──────────────────────────────────────────────
 const S = {
   // accent border on left edge of headings
-  accentBar: { borderLeft: "2px solid var(--acc)", paddingLeft: 8 } as React.CSSProperties,
+  // 区块标题不再带彩色竖条（界面规范 v2：颜色只表达状态）。键留着，老引用不用改。
+  accentBar: {} as React.CSSProperties,
   // thin section divider
   divider: { height: 1, background: "var(--b)", margin: "12px 0" } as React.CSSProperties,
   // section label (like .sl in CSS but without extra top margin here)
@@ -43,10 +46,10 @@ function KindBadge({ tool }: { tool: SkillToolMeta }) {
   const agent = !km && !rm && !isParamTool(tool);
   if (!km && !rm && !agent) return null;
   return (
-    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-      {km && <span className={`tag ${km.cls}`} style={{ fontSize: "var(--fs-8)" }}>{km.label}</span>}
-      {rm && <span className={`tag ${rm.cls}`} style={{ fontSize: "var(--fs-8)" }}>{rm.label}</span>}
-      {agent && <span className="tag tb-tag" style={{ fontSize: "var(--fs-8)" }}>Agent</span>}
+    <span className="skx-badges">
+      {km && <span className="dsx-pill">{km.label}</span>}
+      {rm && <span className="dsx-pill">{rm.label}</span>}
+      {agent && <span className="dsx-pill brand">Agent</span>}
     </span>
   );
 }
@@ -66,6 +69,31 @@ function IconBox({ children, size = 28 }: { children: React.ReactNode; size?: nu
   );
 }
 
+const SCOPE_KEY = "ivyea-ops.skill-tools.scope";
+
+/** 跟运营有关的技能：亚马逊分类、用户自己建的（custom）、固定到侧栏的。 */
+const OPS_CATEGORIES = new Set(["amazon", "custom", "ecommerce", "marketing"]);
+function isOpsSkill(t: SkillToolMeta): boolean {
+  if (t.pinned) return true;
+  const cat = (t.category || "").toLowerCase();
+  const top = cat.split("/")[0];
+  if (OPS_CATEGORIES.has(top)) return true;
+  return /amazon|listing|asin|亚马逊|广告|选品|运营/i.test(`${t.name} ${t.description_zh || ""}`);
+}
+
+/** 分类名是目录名（英文、连字符）；常见的给个中文，认不出来的原样显示。 */
+const CAT_ZH: Record<string, string> = {
+  amazon: "亚马逊", custom: "自建", creative: "创意", "software-development": "软件开发",
+  productivity: "效率", media: "媒体", devops: "运维", mlops: "机器学习", research: "研究",
+  "autonomous-ai-agents": "智能体", gaming: "游戏", github: "GitHub", "social-media": "社交媒体",
+  "data-science": "数据科学", email: "邮件", mcp: "MCP", "note-taking": "笔记", "red-teaming": "安全测试",
+};
+function catLabel(cat: string): string {
+  const [top, ...rest] = cat.split("/");
+  const zh = CAT_ZH[top];
+  return zh ? [zh, ...rest].join(" / ") : cat;
+}
+
 // ── List page ─────────────────────────────────────────────────────────────────
 export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
   const [tools, setTools]       = useState<SkillToolMeta[]>([]);
@@ -76,6 +104,15 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
   const [loading, setLoading]       = useState(true);
   const [activeTool, setActiveTool] = useState<SkillToolMeta | null>(null);
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  // 默认只看运营相关的。技能库里大半是早年随 Hermes 一起导进来的通用技能（论文写作、
+  // arxiv、Teams、Linear、地图…），跟亚马逊运营无关，却占了列表的四分之三。文件一个
+  // 不删 —— 只是默认收起来，点「显示全部」随时能看到。
+  const [scope, setScopeRaw] = useState<"ops" | "all">(() =>
+    localStorage.getItem(SCOPE_KEY) === "all" ? "all" : "ops");
+  const setScope = (v: "ops" | "all") => {
+    setScopeRaw(v);
+    try { localStorage.setItem(SCOPE_KEY, v); } catch { /* 隐私模式：本次有效即可 */ }
+  };
   const routerLoc = useLocation();
   const confirm   = useConfirm();
 
@@ -171,8 +208,11 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
 
   // ── List view ──
   // 参数化工具（有表单，开箱即用）置顶；文档型技能按分类分组，由 Agent 执行。
-  const paramTools = tools.filter(isParamTool);
-  const agentSkills = tools.filter((t) => !isParamTool(t));
+  // 按分类筛选或搜索时，用户已经在明确找东西了 —— 不再替他收起任何一项。
+  const scoped = scope === "all" || filterCat || search ? tools : tools.filter(isOpsSkill);
+  const hiddenCount = tools.length - scoped.length;
+  const paramTools = scoped.filter(isParamTool);
+  const agentSkills = scoped.filter((t) => !isParamTool(t));
   const grouped: Record<string, SkillToolMeta[]> = {};
   for (const t of agentSkills) {
     const cat = t.category || "(未分类)";
@@ -184,29 +224,26 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
     <div>
       {!embedded && <div className="ptitle">运营商店</div>}
 
-      {/* Search + filter bar */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 180px", position: "relative" }}>
-          <span style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--t3)", fontSize: "var(--fs-10)", pointerEvents: "none" }}>◎</span>
-          <input
-            className="inp"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="搜索工具名称或描述…"
-            style={{ paddingLeft: 26 }}
-          />
+      <div className="skx-toolbar">
+        <div className="dsx-toolbar-start">
+          <Segmented<string> size="sm" value={scope} onChange={(v) => setScope(v as typeof scope)} options={[
+            { value: "ops", label: "运营相关" }, { value: "all", label: "全部", count: tools.length },
+          ]} />
+          {scope === "ops" && hiddenCount > 0 && !filterCat && !search && (
+            <span className="ads-asof">另有 {hiddenCount} 个通用技能已收起</span>
+          )}
         </div>
-        <SheetSelect
-          className="inp"
-          style={{ flex: "0 0 150px" }}
-          value={filterCat}
-          onChange={setFilterCat}
-          title="选择分类"
-          options={[
-            { value: "", label: `全部分类 (${tools.length})` },
-            ...Object.entries(categories).map(([cat, count]) => ({ value: cat, label: `${cat} (${count})` })),
-          ]}
-        />
+        <div className="dsx-toolbar-end">
+          <span className="dsx-search">
+            <Icon name="search" size={14} />
+            <input className="dsx-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="搜索技能名称或描述" />
+          </span>
+          <DsSelect<string> value={filterCat} onChange={setFilterCat}
+            options={[
+              { value: "", label: `全部分类 (${tools.length})` },
+              ...Object.entries(categories).map(([cat, count]) => ({ value: cat, label: `${cat} (${count})` })),
+            ]} />
+        </div>
       </div>
 
       {loading && (
@@ -221,24 +258,15 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
         </div>
       )}
 
-      {!loading && tools.length === 0 && (
-        <div style={{ textAlign: "center", padding: "40px 0", color: "var(--t3)" }}>
-          <div style={{ fontSize: 28, marginBottom: 10 }}>⊞</div>
-          <div style={{ fontSize: "var(--fs-12)", color: "var(--t2)", marginBottom: 6 }}>暂无可执行工具</div>
-          <div style={{ fontSize: "var(--fs-10)" }}>在「想法工坊」中创建 Skill 后，会自动出现在这里</div>
-        </div>
+      {!loading && scoped.length === 0 && (
+        <Card><EmptyState icon="skill" title="还没有技能" desc="在「创建」里用一句话生成一个，会自动出现在这里。" /></Card>
       )}
 
       {/* ── 参数化工具（有表单，开箱即用）── */}
       {!loading && paramTools.length > 0 && (
-        <div style={{ marginBottom: 22 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8, ...S.accentBar }}>
-            <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".10em", textTransform: "uppercase", flex: 1 }}>
-              ⚡ 参数化工具 · 填参数即用
-            </span>
-            <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>{paramTools.length}</span>
-          </div>
-          <div className="g3">
+        <div className="skx-group">
+          <div className="dsx-section-label">填参数就能跑<span className="skx-n">{paramTools.length}</span></div>
+          <div className="skx-grid">
             {paramTools.map((t) => (
               <ToolCard key={t.name} tool={t} onOpen={() => setActiveTool(t)} onDelete={(e) => handleDelete(t, e)} />
             ))}
@@ -248,35 +276,20 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
 
       {/* ── Agent 技能（文档型，描述任务交给 Agent 执行）── */}
       {!loading && agentSkills.length > 0 && (
-        <div style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".06em", marginBottom: 10 }}>
-          🤖 AGENT 技能 · 点开描述任务，由 Agent 按技能文档执行
-        </div>
+        <div className="skx-groups-title">说需求让 Agent 执行</div>
       )}
       {!loading && Object.entries(grouped).map(([cat, items]) => {
         const collapsed = !!collapsedCats[cat];
         return (
-          <div key={cat} style={{ marginBottom: 20 }}>
-            {/* Category header */}
-            <div
-              onClick={() => setCollapsedCats((m) => ({ ...m, [cat]: !m[cat] }))}
-              style={{
-                display: "flex", alignItems: "center", gap: 8, marginBottom: 8,
-                cursor: "pointer", userSelect: "none",
-                ...S.accentBar,
-              }}
-            >
-              <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)", letterSpacing: ".10em", textTransform: "uppercase", flex: 1 }}>{cat}</span>
-              <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>{items.length}</span>
-              <span style={{
-                fontSize: "var(--fs-8)", color: "var(--t3)",
-                transform: collapsed ? "rotate(-90deg)" : "none",
-                transition: "transform .14s",
-                display: "inline-block",
-              }}>▼</span>
-            </div>
+          <div key={cat} className="skx-group">
+            <button className="skx-cat" onClick={() => setCollapsedCats((m) => ({ ...m, [cat]: !m[cat] }))} aria-expanded={!collapsed}>
+              <Icon name={collapsed ? "chev-down" : "chev-up"} size={13} />
+              <span>{catLabel(cat)}</span>
+              <span className="skx-n">{items.length}</span>
+            </button>
 
             {!collapsed && (
-              <div className="g3">
+              <div className="skx-grid">
                 {items.map((t) => (
                   <ToolCard key={t.name} tool={t} onOpen={() => setActiveTool(t)} onDelete={(e) => handleDelete(t, e)} />
                 ))}
@@ -296,37 +309,26 @@ function ToolCard({ tool: t, onOpen, onDelete }: {
   onDelete: (e: React.MouseEvent) => void;
 }) {
   return (
-    <div className="skill-card" onClick={onOpen}>
-      {/* Card header */}
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
-        <IconBox>{t.icon}</IconBox>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-11)", fontWeight: 600, color: "var(--t)", lineHeight: 1.3, marginBottom: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {t.pinned && <span style={{ color: "var(--acc)", marginRight: 3 }} title="已固定到侧边栏">★</span>}
+    <div className="skx-card" role="button" tabIndex={0} onClick={onOpen}
+         onKeyDown={(e) => { if (e.key === "Enter") onOpen(); }}>
+      <div className="skx-hd">
+        <i className="capx-ic"><Icon name={isParamTool(t) ? "tool-shell" : "skill"} size={15} /></i>
+        <div className="skx-titles">
+          <div className="skx-name">
+            {t.pinned && <span className="skx-pin" title="已固定到侧边栏">★</span>}
             {t.name.split("/").pop()}
           </div>
           <KindBadge tool={t} />
         </div>
-        <button
-          title="删除工具"
-          onClick={onDelete}
-          style={{ background: "transparent", border: "none", color: "var(--t3)", cursor: "pointer", fontSize: "var(--fs-11)", padding: "0 2px", lineHeight: 1, flexShrink: 0 }}
-        >✕</button>
+        <button className="ac-icon skx-del" title="删除工具" aria-label="删除工具" onClick={onDelete}>
+          <Icon name="close" size={14} />
+        </button>
       </div>
-
-      {/* Description */}
-      <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", lineHeight: 1.55, marginBottom: t.inputs.length ? 8 : 0, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>
-        {t.description_zh || t.description || "—"}
+      <div className="skx-desc">{t.description_zh || t.description || "—"}</div>
+      <div className="skx-foot">
+        <span>{t.inputs.length > 0 ? `${t.inputs.length} 个参数` : "说需求就能跑"}</span>
+        <span className="skx-go">打开 <Icon name="chev-down" size={12} /></span>
       </div>
-
-      {/* Footer row */}
-      {t.inputs.length > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6, borderTop: "1px solid var(--b)", paddingTop: 6 }}>
-          <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>
-            {t.inputs.length} 个参数
-          </span>
-        </div>
-      )}
     </div>
   );
 }

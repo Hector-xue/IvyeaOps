@@ -16,7 +16,12 @@
 export type NavGroup = "console" | "capability" | "automation" | "tools" | "admin";
 
 /** 旧壳的分组标题 —— 回退时按它还原成改造前那四段。 */
-export type LegacySection = "工具" | "AI & 系统" | "小工具" | "管理";
+/**
+ * 「全部工具」与旧壳侧栏的分段。2026-11 整改后收成三段：运营 / 知识 / 系统
+ * （原「工具 / AI & 系统 / 小工具 / 管理」四段里，小工具只剩头程比价、管理里混着
+ * 资讯，两者都已下线）。
+ */
+export type LegacySection = "运营" | "知识" | "系统";
 
 /** 任务台首页的场景芯片：点一下把 prompt 填进输入框。 */
 export type SceneChip = {
@@ -72,6 +77,11 @@ export const BOARDS: BoardEntry[] = [
     pathLabel: "~/能力市场", ready: true,
   },
   {
+    // 收件箱：审批 / 工单 / 连接失败 / 异动 / 定时任务结果收到一处，侧栏带未读数。
+    to: "/inbox", icon: "bell", label: "收件箱", group: "automation",
+    pathLabel: "~/收件箱", ready: true,
+  },
+  {
     to: "/approvals", icon: "approval", label: "待审批", group: "automation",
     pathLabel: "~/待审批", admin: false, key: "agents", ready: true,
   },
@@ -84,8 +94,14 @@ export const BOARDS: BoardEntry[] = [
   // 运营驾驶舱。改造前它挂在 "/"；现在 "/" 变成按外壳模式分流的落地跳转，
   // 驾驶舱有了自己的固定地址，两套外壳都能稳定链到它。
   {
-    to: "/dashboard", icon: "home", label: "运营驾驶舱", group: "tools", legacySection: "工具",
-    pathLabel: "~/运营驾驶舱", ready: true,
+    // 经营分析：生意整体怎么样、为什么（领星产品表现按天入本地仓）。只有管理员 ——
+    // 和我的店铺一样是自家经营数据，后端 /api/bi 挂着 require_admin。
+    to: "/bi", icon: "bi", label: "经营分析", group: "tools", legacySection: "运营",
+    pathLabel: "~/经营分析", admin: true, ready: true,
+  },
+  {
+    to: "/dashboard", icon: "home", label: "市场看板", group: "tools", legacySection: "运营",
+    pathLabel: "~/市场看板", ready: true,
     // 原「领星 ERP」板块的场景芯片。板块并进来了，芯片就得跟过来 ——
     // sceneChips() 是从这张表派生的，跟着板块一起删掉的话，任务台首页会
     // 静默少一个入口，而且没有任何地方会报错。
@@ -95,7 +111,13 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
-    to: "/market", icon: "market", label: "市场调研", group: "tools", legacySection: "工具",
+    // 我的店铺：原驾驶舱的经营侧（领星）。只有管理员 —— 广告看板能发起会改线上
+    // 投放的调整，后端 /api/cockpit 与 /api/lingxing 也有真闸。
+    to: "/store", icon: "store", label: "我的店铺", group: "tools", legacySection: "运营",
+    pathLabel: "~/我的店铺", admin: true, ready: true,
+  },
+  {
+    to: "/market", icon: "market", label: "市场调研", group: "tools", legacySection: "运营",
     pathLabel: "~/市场调研", keepAlive: true, ready: true,
     scene: {
       icon: "market", label: "市场调研",
@@ -103,7 +125,7 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
-    to: "/playbook", icon: "playbook", label: "打法推荐", group: "tools", legacySection: "工具",
+    to: "/playbook", icon: "playbook", label: "打法推荐", group: "tools", legacySection: "运营",
     pathLabel: "~/打法推荐", keepAlive: true, ready: true,
     scene: {
       icon: "playbook", label: "打法推荐",
@@ -111,19 +133,19 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
-    to: "/listing", icon: "listing", label: "Listing工作台", group: "tools", legacySection: "工具",
-    pathLabel: "~/Listing工作台", admin: true, key: "listing", ready: true,
+    to: "/listing", icon: "listing", label: "Listing 工作台", group: "tools", legacySection: "运营",
+    pathLabel: "~/Listing 工作台", admin: true, key: "listing", ready: true,
     scene: {
       icon: "listing", label: "Listing 诊断",
       prompt: "ASIN  这条 Listing 为什么不转化？帮我拉真实数据做质量诊断。",
     },
   },
   {
-    to: "/image-translate", icon: "translate", label: "一键图片翻译", group: "tools", legacySection: "工具",
-    pathLabel: "~/一键图片翻译", admin: true, key: "image-translate", ready: true,
+    to: "/image-translate", icon: "translate", label: "图片翻译", group: "tools", legacySection: "运营",
+    pathLabel: "~/图片翻译", admin: true, key: "image-translate", ready: true,
   },
   {
-    to: "/tools", icon: "analysis", label: "分析工具", group: "tools", legacySection: "工具",
+    to: "/tools", icon: "analysis", label: "分析工具", group: "tools", legacySection: "运营",
     pathLabel: "~/分析工具", admin: true, key: "tools", keepAlive: true, ready: true,
     scene: {
       icon: "analysis", label: "关键词竞争",
@@ -141,35 +163,28 @@ export const BOARDS: BoardEntry[] = [
   // AI 问答 / AI 生图不再是独立板块 —— 问答就是任务台不带工具的那一档，作图由
   // 任务台的 image_generate 工具调同一条链路（两条路由重定向到 /console）。
   {
-    to: "/brain?tab=governance", path: "/brain", icon: "brain", label: "知识库工作台",
-    group: "tools", legacySection: "AI & 系统",
-    pathLabel: "~/知识库工作台", admin: true, key: "brain", ready: true,
+    to: "/brain?tab=governance", path: "/brain", icon: "brain", label: "知识库",
+    group: "tools", legacySection: "知识",
+    pathLabel: "~/知识库", admin: true, key: "brain", ready: true,
   },
   {
-    to: "/agents", icon: "agents", label: "外部智能体", group: "tools", legacySection: "AI & 系统",
-    pathLabel: "~/外部智能体", admin: true, key: "agents",
-    persistent: true, fullPage: true, ready: true,
-  },
-  {
-    to: "/terminal", icon: "terminal", label: "服务器终端", group: "tools", legacySection: "AI & 系统",
+    to: "/terminal", icon: "terminal", label: "服务器终端", group: "tools", legacySection: "系统",
     pathLabel: "~/服务器终端", admin: true, key: "terminal", persistent: true, ready: true,
   },
   {
-    to: "/servmon", icon: "monitor", label: "服务器监控", group: "tools", legacySection: "AI & 系统",
+    to: "/servmon", icon: "monitor", label: "服务器监控", group: "tools", legacySection: "系统",
     pathLabel: "~/服务器监控", admin: true, key: "servmon", ready: true,
   },
-
-  // ── 小工具（旧壳第三段）───────────────────────────────────────────────────
   {
-    to: "/freight", icon: "freight", label: "头程比价", group: "tools", legacySection: "小工具",
-    pathLabel: "~/头程比价", ready: true,
+    to: "/agents", icon: "agents", label: "外部智能体", group: "tools", legacySection: "系统",
+    pathLabel: "~/外部智能体", admin: true, key: "agents",
+    persistent: true, fullPage: true, ready: true,
   },
+
 
   // ── 管理（旧壳第四段）─────────────────────────────────────────────────────
-  {
-    to: "/users", icon: "users", label: "用户管理", group: "admin", legacySection: "管理",
-    pathLabel: "~/用户管理", admin: true, ready: true,
-  },
+  // 「用户管理」收进了系统配置（左下角账户 → 系统配置 → 用户与权限）。
+  // /users 路由保留给老链接，只是不再占侧栏一格。
   /*
    * 「系统配置」曾经在这里，**已撤掉**。
    *
@@ -181,10 +196,6 @@ export const BOARDS: BoardEntry[] = [
    * 路由 /hub-settings 保留着（深链、引导、别处的「前往系统配置」都还指着它），
    * 只是不再出现在导航里。
    */
-  {
-    to: "/news", icon: "news", label: "资讯", group: "admin", legacySection: "管理",
-    pathLabel: "~/资讯", admin: true, key: "news", ready: true,
-  },
 ];
 
 /** `to` 去掉 query 后的 pathname。 */
@@ -198,11 +209,8 @@ export function boardPath(b: BoardEntry): string {
  */
 const EXTRA_PATH_LABELS: Record<string, string> = {
   // 重定向那一瞬间也别显示成 "~/"（看着像走丢了）。
-  "/lingxing": "~/运营驾驶舱",
-  "/idea-skill": "~/想法工坊",
-  "/skill-tools": "~/运营商店",
-  "/skill": "~/SkillStudio",
-  "/deep-analysis": "~/深入分析",
+  "/lingxing": "~/我的店铺",
+  "/asin": "~/ASIN",
 };
 
 const PATH_LABELS: Record<string, string> = (() => {
@@ -253,7 +261,7 @@ export type NavSection = { title: string; items: BoardEntry[] };
 
 /** 旧壳侧边栏：改造前那四段，顺序与内容不变。 */
 export function classicSections(v: Visibility): NavSection[] {
-  const order: LegacySection[] = ["工具", "AI & 系统", "小工具", "管理"];
+  const order: LegacySection[] = ["运营", "知识", "系统"];
   return order
     .map((title) => ({
       title,
@@ -273,7 +281,7 @@ export function primaryItems(v: Visibility): BoardEntry[] {
  * 老用户按原来的记忆就能找到东西。
  */
 export function toolSections(v: Visibility): NavSection[] {
-  const order: LegacySection[] = ["工具", "AI & 系统", "小工具", "管理"];
+  const order: LegacySection[] = ["运营", "知识", "系统"];
   return order
     .map((title) => ({
       title,

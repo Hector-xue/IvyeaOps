@@ -83,6 +83,9 @@
 .home-ops-state.hot{color:var(--red)}
 .home-ops-state.hot .home-ops-dot{background:var(--red)}
 .home-ops-sep{color:var(--t3);margin:0 -1px}
+/* 连接失败：和「可写」（hot）同色系但要更显眼 —— 底色也染上，一眼看得出不对 */
+.home-ops-state.bad{color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent);cursor:help}
+.home-ops-state.bad .home-ops-dot{background:var(--red)}
 
 /* 所有 tab 的正文统一内边距（原来市场组 16/20、经营组 12/20、各自不同） */
 .home-cockpit .pulse-page,
@@ -255,4 +258,13 @@
   .home-cockpit .cp-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .home-cockpit .cp-kpi{padding:12px 14px}
   .home-cockpit .cp-kpi-value{font-size:18px}
+}
+
+/* ── 驾驶舱「关键词」顶部指标条：手机上 6 项挤一行，标签文字叠在一起 ──────────
+   窄屏改成 3 列网格（两行），分隔竖线去掉、改用格线；标签允许换行而不是溢出。 */
+@media (max-width: 640px){
+  .pulse-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--b)}
+  .pulse-summary-sep{display:none}
+  .pulse-summary-item{background:var(--bg1);padding:10px 4px}
+  .pulse-summary-label{white-space:normal;text-align:center;letter-spacing:0;line-height:1.3}
 }

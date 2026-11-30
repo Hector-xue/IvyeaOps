@@ -25,22 +25,25 @@ import {
 } from "../../api/schedules";
 import { ivyeaSkills, type IvyeaSkillInfo } from "../../api/ivyeaAgent";
 import { errText } from "../../lib/errText";
+import Icon from "../../components/Icon";
+import {
+  Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Select, Skeleton, Switch,
+} from "../../components/ds";
 
 const BLANK = { name: "", cron: "0 9 * * *", prompt: "", skill: "", enabled: true };
 
 function fmt(ts: number): string {
   if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleString("zh-CN", {
-    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-  });
+  const d = new Date(ts * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function StatusDot({ status }: { status: string }) {
-  const map: Record<string, [string, string]> = {
-    done: ["cs-ok", "✓"], error: ["cs-err", "✕"], running: ["cs-blocked", "⟳"],
-  };
-  const [cls, ch] = map[status] || ["", "·"];
-  return <span className={cls}>{ch}</span>;
+function StatusPill({ status }: { status: string }) {
+  if (status === "done") return <Pill tone="good" dot>成功</Pill>;
+  if (status === "error") return <Pill tone="bad" dot>失败</Pill>;
+  if (status === "running") return <Pill tone="warn" dot>运行中</Pill>;
+  return <Pill>{status}</Pill>;
 }
 
 function RunHistory({ taskId }: { taskId: string }) {
@@ -53,26 +56,27 @@ function RunHistory({ taskId }: { taskId: string }) {
     return () => { alive = false; };
   }, [taskId]);
 
-  if (runs === null) return <div className="skeleton line md" />;
-  if (!runs.length) return <div className="cap-empty">还没有运行记录。可以点「立即运行」先试一次。</div>;
+  if (runs === null) return <div className="schx-runs"><Skeleton rows={2} /></div>;
+  if (!runs.length) return <div className="schx-runs"><div className="schx-runs-none">还没有运行记录。可以点「立即运行」先试一次。</div></div>;
 
   return (
-    <div className="sch-runs">
+    <div className="schx-runs">
+      <div className="schx-runs-hd">运行历史</div>
       {runs.map((r) => (
-        <div key={r.id} className="sch-run">
-          <button className="sch-run-head" onClick={() => setOpenRun(openRun === r.id ? "" : r.id)}>
-            <StatusDot status={r.status} />
-            <span className="sch-run-time">{fmt(r.started)}</span>
-            <span className="cap-tag">{r.trigger === "manual" ? "手动" : "定时"}</span>
-            <span className="sch-run-sum">
-              {r.status === "error" ? r.error.slice(0, 60) : (r.output || "").slice(0, 60)}
+        <div key={r.id} className={"schx-run" + (openRun === r.id ? " open" : "")}>
+          <button className="schx-run-head" onClick={() => setOpenRun(openRun === r.id ? "" : r.id)}>
+            <StatusPill status={r.status} />
+            <span className="schx-run-time dsx-num">{fmt(r.started)}</span>
+            <Pill>{r.trigger === "manual" ? "手动" : "定时"}</Pill>
+            <span className="schx-run-sum">
+              {r.status === "error" ? r.error.slice(0, 80) : (r.output || "").replace(/[#*>`]/g, "").slice(0, 80)}
             </span>
-            <span className="cs-caret">{openRun === r.id ? "▾" : "▸"}</span>
+            <Icon name={openRun === r.id ? "chev-up" : "chev-down"} size={14} />
           </button>
           {openRun === r.id && (
-            <div className="sch-run-body">
+            <div className="schx-run-body">
               {r.status === "error"
-                ? <div className="cc-answer-error">{r.error}</div>
+                ? <Notice tone="bad">{r.error}</Notice>
                 : <MarkdownReport text={r.output || "（无输出）"} />}
             </div>
           )}
@@ -127,50 +131,56 @@ function TaskForm({
   };
 
   return (
-    <div className="cap-form sch-form">
-      <input className="inp" placeholder="任务名，例：每日广告巡检"
-             value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-
-      <textarea className="inp sch-prompt" rows={4}
-                placeholder="让 Agent 做什么？像跟人交代一样写，例：拉最近 7 天的广告数据，找出高花费零转化的搜索词，给出否词建议。"
-                value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
-
-      <div className="sch-presets">
-        {CRON_PRESETS.map((p) => (
-          <button key={p.cron} type="button"
-                  className={"cc-scene" + (form.cron === p.cron ? " active" : "")}
-                  onClick={() => setForm({ ...form, cron: p.cron })}>{p.label}</button>
-        ))}
-      </div>
-
-      <div className="cap-form-row">
-        <input className="inp" placeholder="cron：分 时 日 月 星期"
-               value={form.cron} onChange={(e) => setForm({ ...form, cron: e.target.value })} />
-        <select className="inp" value={form.skill}
-                onChange={(e) => setForm({ ...form, skill: e.target.value })}>
-          <option value="">自动选技能</option>
-          {skills.map((s) => <option key={s.id} value={s.id}>{s.title || s.id}</option>)}
-        </select>
-      </div>
-
-      <div className={"sch-preview" + (preview && !preview.ok ? " bad" : "")}>
-        {preview === null ? "计算中…"
-          : preview.ok
-            ? `接下来会在：${(preview.next || []).slice(0, 3).join(" · ")}`
-              + (preview.timezone ? `（${preview.timezone}）` : "")
-          : `cron 不对：${preview.error}`}
-      </div>
-
-      <label className="cap-check">
-        <input type="checkbox" checked={form.enabled}
-               onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-        <span>启用</span>
+    <div className="schx-form">
+      <label className="schx-field">
+        <span>任务名</span>
+        <input className="dsx-input" placeholder="例：每日广告巡检"
+               value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </label>
 
-      <div className="cap-form-actions">
-        <button className="cs-btn cs-btn-primary" disabled={saving || (preview ? !preview.ok : false)}
-                onClick={() => void save()}>{saving ? "保存中…" : "保存"}</button>
-        <button className="cs-btn" onClick={onCancel}>取消</button>
+      <label className="schx-field">
+        <span>让 Agent 做什么</span>
+        <textarea className="dsx-input schx-prompt" rows={4}
+                  placeholder="像跟人交代一样写，例：拉最近 7 天的广告数据，找出高花费零转化的搜索词，给出否词建议。"
+                  value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
+      </label>
+
+      <div className="schx-field">
+        <span>什么时候跑</span>
+        <div className="schx-presets">
+          {CRON_PRESETS.map((p) => (
+            <button key={p.cron} type="button" className={form.cron === p.cron ? "on" : ""}
+                    onClick={() => setForm({ ...form, cron: p.cron })}>{p.label}</button>
+          ))}
+        </div>
+        <div className="schx-cron">
+          <input className="dsx-input dsx-num" placeholder="分 时 日 月 星期" aria-label="cron 表达式"
+                 value={form.cron} onChange={(e) => setForm({ ...form, cron: e.target.value })} />
+          <span className={"schx-preview" + (preview && !preview.ok ? " bad" : "")}>
+            {preview === null ? "计算中…"
+              : preview.ok
+                ? <>接下来：<span className="dsx-num">{(preview.next || []).slice(0, 3).join("　")}</span>{preview.timezone ? `（${preview.timezone}）` : ""}</>
+                : `cron 不对：${preview.error}`}
+          </span>
+        </div>
+      </div>
+
+      <div className="schx-row">
+        <label className="schx-field">
+          <span>用哪个技能</span>
+          <Select<string> value={form.skill} onChange={(v) => setForm({ ...form, skill: v })}
+            options={[{ value: "", label: "自动选" }, ...skills.map((x) => ({ value: x.id, label: x.title || x.id }))]} />
+        </label>
+        <label className="schx-switch">
+          <Switch checked={form.enabled} onChange={(v) => setForm({ ...form, enabled: v })} />
+          <span>保存后立刻启用</span>
+        </label>
+      </div>
+
+      <div className="schx-form-foot">
+        <Button onClick={onCancel}>取消</Button>
+        <Button kind="primary" disabled={saving || (preview ? !preview.ok : false)}
+                onClick={() => void save()}>{saving ? "保存中…" : "保存"}</Button>
       </div>
     </div>
   );
@@ -184,6 +194,20 @@ function SchedulesInner() {
   const [editing, setEditing] = useState<string>("");     // task id 或 "new"
   const [expanded, setExpanded] = useState("");
   const [running, setRunning] = useState("");
+  const [adding, setAdding] = useState("");
+
+  const addTemplate = async (tp: (typeof TEMPLATES)[number]) => {
+    setAdding(tp.name);
+    try {
+      await createSchedule({ name: tp.name, cron: tp.cron, prompt: tp.prompt });
+      notify("success", `已启用「${tp.name}」，${tp.when}自动跑，结果进收件箱。`);
+      await load();
+    } catch (e: any) {
+      notify("error", errText(e, "启用失败"));
+    } finally {
+      setAdding("");
+    }
+  };
   // 调度用的是**服务器**本地时区，不是浏览器的。不写出来，跨时区的人会按自己的
   // 钟去理解「每天 09:00」，然后发现报告在半夜到。
   const [tz, setTz] = useState("");
@@ -240,74 +264,115 @@ function SchedulesInner() {
     }
   };
 
+  const tpls = tasks ? TEMPLATES.filter((tp) => !tasks.some((t) => t.name === tp.name)) : [];
   return (
-    <div className="cap-page">
-      <div className="home-topbar">
-        <h1 className="home-title">定时任务</h1>
-        <span className="home-topbar-hint">到点让 Agent 自己跑一轮</span>
-      </div>
+    <div className="schx dsx-enter">
+      <PageHeader title="定时任务"
+        meta={<>
+          <MetaItem tone="good">只读：只巡检和出建议，不改线上数据</MetaItem>
+          {tz && <MetaItem>按服务器时区 {tz} 触发</MetaItem>}
+        </>}
+        actions={editing !== "new" && <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>} />
 
-      <div className="sch-notice">
-        <span>
-          定时任务<b>始终只读</b>：Agent 只巡检和列出建议，不改线上数据，要落地请看完结果再去对应板块执行。
-          {tz && <> 触发时间按服务器时区 <b>{tz}</b> 计算。</>}
-        </span>
-      </div>
-
-      {editing === "new" ? (
-        <TaskForm skills={skills} onCancel={() => setEditing("")}
-                  onSaved={() => { setEditing(""); void load(); }} />
-      ) : (
-        <button className="cs-btn" onClick={() => setEditing("new")}>+ 新建定时任务</button>
+      {editing === "new" && (
+        <Card title="新建定时任务" desc="跑完的结果进收件箱">
+          <TaskForm skills={skills} onCancel={() => setEditing("")}
+                    onSaved={() => { setEditing(""); void load(); }} />
+        </Card>
       )}
 
-      <div className="cap-section">
-        {tasks === null ? <div className="skeleton line lg" />
-          : tasks.length === 0 ? (
-            <div className="cap-empty">
-              还没有定时任务。常见用法：每天早上让 Agent 跑一遍广告巡检、每周一出一份类目大盘摘要。
-            </div>
-          ) : tasks.map((t) => (
-            <div className={"sch-card" + (t.enabled ? "" : " off")} key={t.id}>
-              <div className="sch-card-head">
-                <b>{t.name}</b>
-                <code>{t.cron}</code>
-                <span className="sch-next">{t.enabled ? t.next_text : "已停用"}</span>
-                <span className="sch-actions">
-                  <button className="cs-btn" disabled={running === t.id}
-                          onClick={() => void runNow(t)}>
-                    {running === t.id ? "运行中…" : "立即运行"}
-                  </button>
-                  <button className="cs-btn" onClick={() => void toggle(t)}>
-                    {t.enabled ? "停用" : "启用"}
-                  </button>
-                  <button className="cs-btn" onClick={() => setEditing(editing === t.id ? "" : t.id)}>
-                    编辑
-                  </button>
-                  <button className="cs-btn" onClick={() => void remove(t)}>删除</button>
-                </span>
-              </div>
-              <div className="sch-card-prompt">{t.prompt}</div>
-              <div className="sch-card-meta">
-                上次运行 {fmt(t.last_run)}
-                {t.skill && <span className="cap-tag">技能 {t.skill}</span>}
-                <button className="sch-toggle"
-                        onClick={() => setExpanded(expanded === t.id ? "" : t.id)}>
-                  {expanded === t.id ? "收起运行历史 ▾" : "运行历史 ▸"}
-                </button>
-              </div>
+      {tpls.length > 0 && (
+        <section className="schx-tpls-wrap">
+          <div className="dsx-section-label">常用模板<span className="schx-sub">点「启用」就建好一个，可以再改</span></div>
+          <div className="schx-tpls">
+            {tpls.map((tp) => (
+              <article className="dsx-card schx-tpl" key={tp.name}>
+                <span className="schx-tpl-ic"><Icon name={tp.icon} size={17} /></span>
+                <div className="schx-tpl-name">{tp.name}</div>
+                <div className="schx-tpl-desc">{tp.desc}</div>
+                <div className="schx-tpl-foot">
+                  <span className="schx-when"><Icon name="schedule" size={13} />{tp.when}</span>
+                  <Button size="sm" disabled={adding === tp.name} onClick={() => void addTemplate(tp)}>
+                    {adding === tp.name ? "添加中…" : "启用"}
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
-              {editing === t.id && (
-                <TaskForm initial={t} skills={skills} onCancel={() => setEditing("")}
-                          onSaved={() => { setEditing(""); void load(); }} />
-              )}
-              {expanded === t.id && <RunHistory taskId={t.id} />}
-            </div>
-          ))}
-      </div>
+      <Card flush title="我的任务" desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个在跑，共 ${tasks.length} 个` : undefined}>
+        {tasks === null ? <div className="bi-pad"><Skeleton rows={3} /></div>
+          : tasks.length === 0 ? (
+            <EmptyState icon="schedule" title="还没有定时任务" desc="上面的模板点「启用」就能用，或者右上角新建一个。跑完的结果会进收件箱。" />
+          ) : (
+            <ul className="schx-list">
+              {tasks.map((t) => (
+                <li key={t.id} className={t.enabled ? "" : "off"}>
+                  <div className="schx-item">
+                    <Switch checked={t.enabled} onChange={() => void toggle(t)} />
+                    <div className="schx-item-main">
+                      <div className="schx-item-name">{t.name}{t.skill && <Pill>技能 {t.skill}</Pill>}</div>
+                      <div className="schx-item-prompt">{t.prompt}</div>
+                    </div>
+                    <div className="schx-item-when">
+                      <span className="schx-next">{t.enabled ? t.next_text : "已停用"}</span>
+                      <code className="dsx-num">{t.cron}</code>
+                    </div>
+                    <div className="schx-item-last">
+                      <span>上次</span>
+                      <span className="dsx-num">{fmt(t.last_run)}</span>
+                    </div>
+                    <div className="schx-item-act">
+                      <Button size="sm" icon="send" disabled={running === t.id} onClick={() => void runNow(t)}>
+                        {running === t.id ? "运行中…" : "立即运行"}
+                      </Button>
+                      <Button size="sm" kind="ghost" onClick={() => setExpanded(expanded === t.id ? "" : t.id)}>
+                        {expanded === t.id ? "收起" : "历史"}
+                      </Button>
+                      <Button size="sm" kind="ghost" onClick={() => setEditing(editing === t.id ? "" : t.id)}>编辑</Button>
+                      <button className="ac-icon" onClick={() => void remove(t)} title="删除" aria-label="删除"><Icon name="close" size={15} /></button>
+                    </div>
+                  </div>
+                  {editing === t.id && (
+                    <div className="schx-edit">
+                      <TaskForm initial={t} skills={skills} onCancel={() => setEditing("")}
+                                onSaved={() => { setEditing(""); void load(); }} />
+                    </div>
+                  )}
+                  {expanded === t.id && <RunHistory taskId={t.id} />}
+                </li>
+              ))}
+            </ul>
+          )}
+      </Card>
     </div>
   );
 }
+
+/**
+ * 一键启用的模板。原来这一页空着只有一行说明，「常见用法」得自己照着写一遍 prompt。
+ * 模板只是预填好的任务：建出来之后和手写的一模一样，可以改、可以停、可以删。
+ * prompt 里都写明「只读」：定时任务本来就是只读的（见页头），这里再说一遍是给模型看的。
+ */
+const TEMPLATES: { name: string; cron: string; when: string; desc: string; prompt: string; icon: string }[] = [
+  {
+    name: "每日广告巡检", cron: "0 9 * * *", when: "每天 09:00", icon: "ad-waste",
+    desc: "找出昨天花费高、没出单、超预算的活动和词，列出建议。",
+    prompt: "拉一下我所有店铺昨天的 SP 广告数据，找出：1）花费高但 0 单的关键词和搜索词；2）ACOS 明显高于目标的活动；3）今天上午就快烧完预算的活动。每一条给出可执行的调整建议（否词 / 降竞价 / 调预算）和依据。只读，不要改任何线上数据。",
+  },
+  {
+    name: "每日库存预警", cron: "30 8 * * *", when: "每天 08:30", icon: "package",
+    desc: "列出快断货、该补货、压库龄的 SKU。",
+    prompt: "检查我所有店铺的 FBA 库存：列出可撑天数不足 21 天的 SKU 和建议补货量，以及库龄超过 180 天、下月仓储费较高的 SKU。按紧急程度排序，每条一句话说明。只读，不要改任何线上数据。",
+  },
+  {
+    name: "每周类目周报", cron: "0 9 * * 1", when: "每周一 09:00", icon: "report",
+    desc: "我监控的关键词和竞品上周有什么变化。",
+    prompt: "根据市场看板里我监控的关键词和竞品 ASIN，总结上周的变化：搜索量和类目销量的走势、竞品的价格 / 排名 / 评论数变动、新出现的机会词。最后给出这周值得关注的三件事。只读。",
+  },
+];
 
 export default function Schedules() {
   return (

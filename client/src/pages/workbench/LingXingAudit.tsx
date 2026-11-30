@@ -7,6 +7,9 @@ const STATUS_COLOR: Record<string, string> = {
   ok: "var(--acc)", denied: "var(--t3)", blocked: "var(--red)", error: "var(--red)",
 };
 
+const STATUS_ZH: Record<string, string> = { ok: "成功", denied: "被拒", blocked: "被拦截", error: "出错" };
+const STATUS_TONE: Record<string, string> = { ok: "good", denied: "warn", blocked: "warn", error: "bad" };
+
 export default function LingXingAudit() {
   const [rows, setRows] = useState<any[]>([]);
   const [filter, setFilter] = useState<string>("");
@@ -32,32 +35,30 @@ export default function LingXingAudit() {
     { key: "caller", label: "调用方" },
     { key: "tool", label: "工具/路由", maxWidth: 260 },
     { key: "kind", label: "类型" },
-    { key: "status", label: "状态", render: (r) => <span style={{ color: STATUS_COLOR[r.status] || "var(--t2)", fontWeight: 600 }}>{r.status}</span> },
+    { key: "status", label: "状态", render: (r) => <span className={"dsx-pill " + (STATUS_TONE[r.status] || "")}>{STATUS_ZH[r.status] || r.status}</span> },
     { key: "latency_ms", label: "耗时", num: true, render: (r) => (r.latency_ms ? `${r.latency_ms}ms` : "—") },
-    { key: "detail", label: "详情", maxWidth: 320, render: (r) => <span style={{ color: "var(--t3)", whiteSpace: "normal" }}>{r.detail || "—"}</span> },
+    { key: "detail", label: "详情", maxWidth: 320, render: (r) => <span className="lxd-detail">{r.detail || "—"}</span> },
   ];
 
   return (
-    <div>
-      <div className="card" style={{ padding: 12, marginBottom: 10, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <span style={{ fontSize: "var(--fs-11)", color: "var(--t3)" }}>全部调用审计（读/写/探针）· 每 8 秒自动刷新</span>
-        {["ok", "denied", "blocked", "error"].map((s) => (
-          <span key={s} onClick={() => setFilter(filter === s ? "" : s)} style={{
-            fontSize: "var(--fs-11)", cursor: "pointer", padding: "2px 8px", borderRadius: 10,
-            background: filter === s ? "var(--bg2)" : "transparent", border: "1px solid var(--b)",
-            color: STATUS_COLOR[s] || "var(--t2)",
-          }}>{s} {counts[s] || 0}</span>
-        ))}
-        <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
-          {filter && <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>筛选: {filter}（点击取消）</span>}
-          <Btn onClick={load}>刷新</Btn>
-        </span>
+    <div className="lxd-audit">
+      <div className="lxd-audit-bar">
+        <div className="dsx-seg" role="tablist">
+          <button className={filter === "" ? "on" : ""} onClick={() => setFilter("")}>全部 <span className="dsx-seg-n">{rows.length}</span></button>
+          {["ok", "denied", "blocked", "error"].map((st) => (
+            <button key={st} className={filter === st ? "on" : ""} onClick={() => setFilter(filter === st ? "" : st)}>
+              {STATUS_ZH[st]} <span className="dsx-seg-n">{counts[st] || 0}</span>
+            </button>
+          ))}
+        </div>
+        <span className="lxd-audit-hint">读、写和探针的每一次调用都记在这里，每 8 秒自动刷新</span>
+        <Btn onClick={load}>刷新</Btn>
       </div>
 
-      <div className="card" style={{ padding: 0 }}>
+      <section className="dsx-card lxd-table">
         {!loaded ? <LxTableSkeleton lines={8} />
-          : <LxTable rows={shown} cols={cols} empty={msg || "暂无审计记录"} initSort={{ key: "ts", dir: "desc" }} />}
-      </div>
+          : <LxTable rows={shown} cols={cols} empty={msg || "还没有审计记录"} initSort={{ key: "ts", dir: "desc" }} />}
+      </section>
     </div>
   );
 }

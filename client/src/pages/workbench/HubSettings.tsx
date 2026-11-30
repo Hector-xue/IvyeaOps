@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { MetaItem, PageHeader, Switch } from "../../components/ds";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import SheetSelect from "../../components/SheetSelect";
@@ -30,6 +31,7 @@ import { useAuth } from "../../App";
 import SubscriptionLogin from "../../components/settings/SubscriptionLogin";
 import { errText } from "../../lib/errText";
 import CustomDataSources from "./settings/CustomDataSources";
+const UsersPanel = lazy(() => import("./Users"));
 
 type SaveStatus = "idle" | "saving" | "ok" | "error";
 
@@ -196,11 +198,6 @@ function AutodetectPanel({ onApply }: {
 function TxtInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return <input className="hs-input" type="text" value={value} onChange={e => onChange(e.target.value)}
     placeholder={placeholder} spellCheck={false} autoComplete="off" />;
-}
-
-function AreaInput({ value, onChange, placeholder, rows = 4 }: { value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
-  return <textarea className="hs-input" value={value} onChange={e => onChange(e.target.value)}
-    placeholder={placeholder} spellCheck={false} rows={rows} style={{ resize: "vertical", fontFamily: "var(--font)", lineHeight: 1.5 }} />;
 }
 
 function NumInput({ value, onChange, min, max, unit }: { value: number; onChange: (v: number) => void; min?: number; max?: number; unit?: string }) {
@@ -1015,7 +1012,7 @@ function AgentUpdateRow() {
   return (
     <div className="hs-agent-card">
       <div className="hs-agent-card-title">版本与更新
-        {hasUpd && <span style={{ marginLeft: 8, fontSize: "var(--fs-10)", color: "#fff", background: "#dc2626", borderRadius: 8, padding: "1px 7px" }}>有新版</span>}
+        {hasUpd && <span className="ds-badge warn" style={{ marginLeft: 8 }}>有新版</span>}
       </div>
       <div className="hs-agent-card-desc">
         当前 IvyeaAgent 版本 <b style={{ color: "var(--t)" }}>{ver || "未知/未运行"}</b>
@@ -1063,7 +1060,7 @@ const EMPTY: HubSettings = {
   image_model: "", image_api_key: "", image_base_url: "",
   apimart_key: "", apimart_base: "https://api.apimart.ai/v1",
   text_ai_providers: "ivyea-agent,assistant,deepseek,codex,claude",
-  vision_ai_providers: "openai,assistant", deepseek_api_key: "", news_feeds: "",
+  vision_ai_providers: "openai,assistant", deepseek_api_key: "",
   sorftime_key: "", sif_key: "", sellersprite_key: "",
   brain_root: "", openai_api_key: "",
   alert_webhook: "", alert_app_id: "", alert_app_secret: "", alert_chat_id: "",
@@ -2212,21 +2209,13 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
     <div className={"hs-page" + (helpOn ? "" : " hs-quiet")}>
 
       {/* ── Header ── */}
-      <div className="hs-header">
-        <span className="hs-header-icon">⊙</span>
-        <div className="hs-header-main">
-          <div className="hs-header-title">系统配置</div>
-          <div className="hs-header-sub">优先配置 IvyeaAgent、数据源和全局兜底大模型；低频项已放到页面下方。</div>
-        </div>
-        <button
-          type="button"
-          className={"hs-help-toggle" + (helpOn ? " on" : "")}
-          onClick={() => setHelpOn(!helpOn)}
-          title={helpOn ? "隐藏每一项的说明文字，只留标签和输入框" : "显示每一项的说明文字（含取 key 的步骤）"}
-        >
-          {helpOn ? "◉ 说明已显示" : "○ 说明已隐藏"}
-        </button>
-      </div>
+      <PageHeader title="系统配置"
+        meta={<MetaItem>优先配置 IvyeaAgent、数据源和全局兜底大模型；低频项在页面下方</MetaItem>}
+        actions={
+          <label className="hsx-help" title={helpOn ? "隐藏每一项的说明文字，只留标签和输入框" : "显示每一项的说明文字（含取 key 的步骤）"}>
+            <Switch checked={helpOn} onChange={setHelpOn} />显示说明
+          </label>
+        } />
 
       <AutodetectPanel onApply={applySuggestions} />
 
@@ -2655,15 +2644,9 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
           desc="嵌入服务 URL、Token 监控 DB 路径、Kiro 集成等。通常无需改动。"
           keys={["dashboard_url", "terminal_url", "hermes_db", "codex_db", "claude_projects_dir",
             "kiro_cli_bin", "kiro_gateway_db", "kiro_cli_db", "kiro_cli_sessions_dir",
-            "feishu_codex_db", "hermes_node_bin", "bun_bin", "news_feeds"]}
+            "feishu_codex_db", "hermes_node_bin", "bun_bin"]}
           vals={vals} onSave={save}
         >
-          <div className="hs-field-group-title">资讯 RSS 源</div>
-          <Field label={<><Tag kind="opt">可选</Tag>资讯 RSS 源</>}
-            hint={<>「资讯」板块的抓取源，每行一条 <code>url | 来源名 | 分类</code>（分类 = <code>ai_industry</code> 或 <code>amazon_seller</code>）。留空 = 用内置默认源。</>}>
-            <AreaInput value={vals.news_feeds} onChange={v => set("news_feeds", v)} rows={4}
-              placeholder={"https://example.com/feed.xml | 来源名 | ai_industry\nhttps://.../rss | 卖家资讯 | amazon_seller"} />
-          </Field>
           <div className="hs-row3">
             <Field label="仪表盘地址">
               <TxtInput value={vals.dashboard_url} onChange={v => set("dashboard_url", v)} placeholder="https://..." />
@@ -2722,6 +2705,21 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
       {/* ── 外观 / 显示（低频显示项，放页面下方）── */}
       <AppearanceSection />
 
+      {/* ── 用户与权限（管理员）。原来是侧栏里一个独立板块，用的人少，收进这里。 ── */}
+      {isAdmin && (
+        <div className="hs-section">
+          <div className="hs-section-hd">
+            <div>
+              <div className="hs-section-title">用户与权限</div>
+              <div className="hs-section-desc">注册用户的审批、停用、重置密码和板块授权。</div>
+            </div>
+          </div>
+          <Suspense fallback={<div className="skeleton line lg" />}>
+            <UsersPanel embedded />
+          </Suspense>
+        </div>
+      )}
+
       {/* ── 账号安全 ── */}
       <ChangePassword />
 
@@ -2732,7 +2730,7 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
             <div className="hs-section-title">Skill Studio 配置</div>
             <div className="hs-section-desc">快照保留策略、编辑器主题、Git 导入设置等。</div>
           </div>
-          <Link to="/skill/settings" className="hs-save-btn" style={{ textDecoration: "none" }}>
+          <Link to="/capabilities?tab=skills&seg=manage&sub=settings" className="hs-save-btn" style={{ textDecoration: "none" }}>
             前往配置 →
           </Link>
         </div>

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { fetchAlerts, type AlertItem } from "../../../api/home";
 import type { DataSourceId } from "../../../lib/dataSource";
 import { symOfMarketplace } from "../lingxingCurrency";
+import { useNavigate } from "react-router-dom";
+import Icon from "../../../components/Icon";
 
 const METRIC_LABEL: Record<string, string> = {
   price: "价格", bsr: "BSR", est_sales: "月销", rating: "评分",
@@ -44,6 +46,7 @@ export default function AlertStrip({ reloadKey, dataSource, marketplace, onJump 
   marketplace: string;
   onJump?: (kind: "competitor" | "own", marketplace: string) => void;
 }) {
+  const navigate = useNavigate();
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -58,32 +61,35 @@ export default function AlertStrip({ reloadKey, dataSource, marketplace, onJump 
 
   if (alerts.length === 0) {
     return (
-      <div className="home-alerts home-alerts-empty">
-        暂无异动。监控的 ASIN 有两次以上快照后，价格、排名、活动的变化会出现在这里
+      <div className="mt-alerts empty">
+        <span className="mt-alerts-label"><Icon name="bell" size={14} />异动</span>
+        <span className="mt-alerts-none">暂无。监控的 ASIN 有两次以上快照后，价格、排名、活动的变化会出现在这里。</span>
       </div>
     );
   }
 
   return (
-    <div className="home-alerts">
-      <span className="home-alerts-label">异动</span>
-      <div className="home-alerts-track">
+    <div className="mt-alerts">
+      <span className="mt-alerts-label"><Icon name="bell" size={14} />异动<b className="dsx-num">{alerts.length}</b></span>
+      <div className="mt-alerts-track">
         {alerts.map((a, i) => {
           const { text, up } = describe(a);
           return (
             <button
               key={i}
-              className={"home-alert-chip " + (up ? "up" : "down")}
+              className="mt-alert"
               title={`${a.label || a.asin} · ${a.marketplace}`}
-              onClick={() => onJump?.(a.kind, a.marketplace)}
+              // 异动点进去看的是「这个 ASIN 怎么了」：走势和变化记录都在 ASIN 详情页。
+              // onJump 仍保留给调用方（老的切 tab 行为），没传就去详情页。
+              onClick={() => (onJump && !a.asin ? onJump(a.kind, a.marketplace)
+                : navigate(`/asin/${encodeURIComponent(a.asin)}?marketplace=${encodeURIComponent(a.marketplace)}`))}
             >
-              <span className="home-alert-asin">
+              <span className="mt-alert-name">
                 {a.label || a.asin}
-                {a.kind === "own" && <span className="home-alert-own">自有</span>}
-                {a.marketplace !== marketplace && <span className="home-alert-mkt">{a.marketplace}</span>}
+                {a.kind === "own" && <span className="dsx-pill brand">自有</span>}
+                {a.marketplace !== marketplace && <span className="ads-mkt">{a.marketplace}</span>}
               </span>
-              <span className="home-alert-dir">{up ? "▲" : "▼"}</span>
-              <span className="home-alert-text">{text}</span>
+              <span className="mt-alert-text"><span className={"mt-alert-dir " + (up ? "up" : "down")}>{up ? "▲" : "▼"}</span>{text}</span>
             </button>
           );
         })}

@@ -23,7 +23,7 @@ if (location.pathname !== route) {
 // **?t=none —— 装成一台全新的浏览器**：主题和迁移版本号都不写，走 src/main 里
 // 「没存过就吃 DEFAULT_THEME」那条路。改默认主题时只有这样才验得到，钉死一个 id
 // 验的永远是"钉的那个"，不是默认值。
-const theme = q.get("t") || "quiet-light";
+const theme = q.get("t") || "ivy-light";
 if (theme === "none") {
   localStorage.removeItem("ivyea-ops.theme");
   localStorage.removeItem("ivyea-ops.theme.v");

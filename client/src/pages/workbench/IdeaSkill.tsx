@@ -1,3 +1,4 @@
+import { Button, Segmented, Select as DsSelect } from "../../components/ds";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../api/client";
@@ -227,72 +228,35 @@ export default function IdeaSkill({ embedded }: { embedded?: boolean } = {}) {
   return (
     <div>
       {!embedded && <div className="ptitle">想法工坊</div>}
-      <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", marginBottom: 16 }}>
-        一句话描述你的想法，AI 深入理解需求 → 制定方案 → 复核优化 → 生成并自检 Skill
-      </div>
-
-      {/* Input area */}
-      <div style={{ marginBottom: 14 }}>
+      <section className="dsx-card idx-card">
+        <div className="idx-hd">
+          <h2>一句话生成 Skill</h2>
+          <ol className="idx-steps">
+            <li>理解需求</li><li>制定方案</li><li>复核优化</li><li>生成并自检</li>
+          </ol>
+        </div>
         <textarea
-          className="market-query-input"
+          className="idx-input"
           value={idea}
           onChange={(e) => setIdea(e.target.value)}
-          placeholder="描述你想要的 Skill，例如：&#10;• 帮我自动分析竞品 Listing 的卖点差异&#10;• 根据关键词搜索量判断是否值得投放广告&#10;• 把中文售后邮件改写成专业的英文站内信"
-          rows={4}
+          placeholder={"描述你想要的 Skill，例如：\n· 帮我自动分析竞品 Listing 的卖点差异\n· 根据关键词搜索量判断是否值得投放广告\n· 把中文售后邮件改写成专业的英文站内信"}
+          rows={5}
           disabled={busy}
-          style={{ resize: "vertical", fontFamily: "inherit", width: "100%" }}
         />
-      </div>
-
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
-        <SheetSelect
-          className="market-query-input"
-          style={{ flex: "0 0 160px" }}
-          value={category}
-          onChange={setCategory}
-          disabled={busy}
-          title="选择分类"
-          options={[
-            { value: "", label: "自动判断分类" },
-            ...CATEGORIES.map((c) => ({ value: c, label: c })),
-          ]}
-        />
-
-        {/* Mode toggle */}
-        <div style={{ display: "flex", border: "1px solid var(--b)", borderRadius: 6, overflow: "hidden" }}>
-          {(["rigorous", "fast"] as Mode[]).map((m) => (
-            <button
-              key={m}
-              onClick={() => setModeAndStore(m)}
-              disabled={busy}
-              title={m === "rigorous" ? "理解→方案确认→生成，质量更高" : "一条龙直接生成，更快"}
-              style={{
-                fontSize: "var(--fs-10)", padding: "5px 10px", border: "none", cursor: "pointer",
-                background: mode === m ? "var(--acc)" : "transparent",
-                color: mode === m ? "#fff" : "var(--t2)",
-              }}
-            >
-              {m === "rigorous" ? "◆ 严谨" : "⚡ 快速"}
-            </button>
-          ))}
+        <div className="idx-foot">
+          <DsSelect<string> value={category} onChange={setCategory}
+            options={[{ value: "", label: "自动判断分类" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
+          <Segmented<Mode> value={mode} onChange={(m) => !busy && setModeAndStore(m)} options={[
+            { value: "rigorous", label: "严谨" }, { value: "fast", label: "快速" },
+          ]} />
+          <span className="idx-mode-hint">{mode === "rigorous" ? "先理解、确认方案再生成，质量更高" : "一条龙直接生成，更快"}</span>
+          <span className="idx-spacer" />
+          {(phase !== "idle" && !busy) && <Button kind="ghost" onClick={reset}>重置</Button>}
+          <Button kind="primary" icon="skill" onClick={start} disabled={busy || !idea.trim()}>
+            {busy ? "生成中…" : "生成 Skill"}
+          </Button>
         </div>
-
-        <button
-          className="market-btn market-btn-submit"
-          onClick={start}
-          disabled={busy || !idea.trim()}
-        >
-          {busy ? (
-            <><span className="spin" style={{ marginRight: 6 }} />生成中…</>
-          ) : (
-            "◇ 生成 Skill"
-          )}
-        </button>
-
-        {(phase !== "idle" && !busy) && (
-          <button className="tbtn" onClick={reset} style={{ fontSize: "var(--fs-11)" }}>重置</button>
-        )}
-      </div>
+      </section>
 
       {error && <div className="market-error">{error}</div>}
 

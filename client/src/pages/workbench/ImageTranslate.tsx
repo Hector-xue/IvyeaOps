@@ -1,3 +1,5 @@
+import Icon from "../../components/Icon";
+import { Button, EmptyState, MetaItem, Notice, PageHeader } from "../../components/ds";
 import { useEffect, useRef, useState } from "react";
 import {
   listLangs, listWorkspace, uploadToWorkspace, deleteWorkspaceImage, translateImage,
@@ -42,9 +44,9 @@ export default function ImageTranslate() {
 
   const langOf = (code: string) => langs.find((l) => l.code === code);
 
-  async function refreshWorkspace() { try { setWorkspace(await listWorkspace()); } catch { /* ignore */ } }
+  async function refreshWorkspace() { try { setWorkspace((await listWorkspace()) ?? []); } catch { /* ignore */ } }
   async function refreshFolders() {
-    try { const d = await listFolders(); setFolders(d.folders); setUnfiledCount(d.unfiled_count); } catch { /* ignore */ }
+    try { const d = await listFolders(); setFolders(d?.folders ?? []); setUnfiledCount(d?.unfiled_count ?? 0); } catch { /* ignore */ }
   }
 
   useEffect(() => {
@@ -188,42 +190,37 @@ export default function ImageTranslate() {
   };
 
   return (
-    <div className="image-translate-page" style={{ padding: 16, height: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
-      <div>
-        <div style={{ fontSize: 18, fontWeight: 700, color: "var(--t)", fontFamily: "var(--font)" }}>一键图片翻译</div>
-        <div style={{ fontSize: "var(--fs-12)", color: "var(--t3)", marginTop: 4 }}>
-          多站点卖家：一套图 → 多语言 → 多站点。上传或从图片工作区选图（可多选批量），选目标站点语言，一键翻译图上文字（产品/版式/配色不变）。
-        </div>
-      </div>
+    <div className="image-translate-page itx dsx-enter">
+      <PageHeader title="图片翻译" meta={<MetaItem>一套图翻成多个站点的语言，产品、版式和配色不变</MetaItem>} />
 
-      <div className="image-translate-layout" style={{ flex: 1, display: "grid", gridTemplateColumns: "minmax(300px, 1fr) minmax(320px, 1.05fr)", gap: 12, minHeight: 0 }}>
+      <div className="image-translate-layout itx-layout">
         {/* ── 图片工作区 ── */}
-        <div className="image-translate-panel image-translate-workspace" style={{ display: "flex", flexDirection: "column", border: "1px solid var(--b)", borderRadius: 8, overflow: "hidden", minHeight: 0 }}>
-          <div className="image-translate-panel-head" style={{ padding: "8px 12px", borderBottom: "1px solid var(--b)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--bg2)" }}>
-            <span style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--t)" }}>图片工作区</span>
-            <button className="tbtn" style={{ fontSize: "var(--fs-11)" }} disabled={uploading} onClick={() => fileRef.current?.click()}>
-              {uploading ? "上传中…" : "＋ 上传图片"}
-            </button>
+        <div className="dsx-card itx-panel">
+          <div className="itx-head">
+            <div><h2>图片工作区</h2><p>点选要翻译的源图，可以多选</p></div>
+            <Button icon="plus" disabled={uploading} onClick={() => fileRef.current?.click()}>
+              {uploading ? "上传中…" : "上传图片"}
+            </Button>
             <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={(e) => onUpload(e.target.files)} />
           </div>
 
           {/* Folder bar */}
-          <div className="image-translate-folder-bar" style={{ padding: "8px 10px", borderBottom: "1px solid var(--b)", display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          <div className="image-translate-folder-bar itx-folders">
             {folderChip(ALL, "全部", workspace.length)}
             {folderChip(UNFILED, "未分类", unfiledCount, { droppable: true })}
             {folders.map((f) => folderChip(f.id, f.name, f.count, { f, droppable: true }))}
             <button onClick={onNewFolder} title="新建文件夹"
-              style={{ fontSize: "var(--fs-11)", padding: "3px 8px", borderRadius: 13, border: "1px dashed var(--b)", background: "transparent", color: "var(--t3)", cursor: "pointer" }}>＋文件夹</button>
-            <span className="image-translate-drag-hint" style={{ marginLeft: "auto", fontSize: "var(--fs-10)", color: "var(--t3)" }}>拖图到文件夹可移动</span>
+              className="itx-newfolder">＋ 文件夹</button>
+            <span className="image-translate-drag-hint itx-hint">拖图到文件夹可以移动</span>
           </div>
 
-          <div className="image-translate-scroll" style={{ flex: 1, overflowY: "auto", padding: 10 }}>
+          <div className="image-translate-scroll itx-scroll">
             {visible.length === 0 ? (
-              <div style={{ color: "var(--t3)", fontSize: "var(--fs-12)", textAlign: "center", padding: "32px 8px", lineHeight: 1.7 }}>
-                这里还没有图片。<br />上传图片，或在 Listing 工作台生成图片（会自动入库）。
-              </div>
+              <EmptyState icon="translate" title="这里还没有图片"
+                desc="上传图片，或者在 Listing 工作台生成图片，会自动进到这里。"
+                action={<Button kind="primary" icon="plus" disabled={uploading} onClick={() => fileRef.current?.click()}>上传图片</Button>} />
             ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))", gap: 8 }}>
+              <div className="itx-grid">
                 {visible.map((img) => {
                   const badge = SOURCE_BADGE[img.source] || { text: img.source, bg: "#6b7280" };
                   const isSel = selectedIds.has(img.id);
@@ -250,17 +247,17 @@ export default function ImageTranslate() {
         </div>
 
         {/* ── 翻译面板 ── */}
-        <div className="image-translate-panel image-translate-controls" style={{ display: "flex", flexDirection: "column", border: "1px solid var(--b)", borderRadius: 8, overflow: "hidden", minHeight: 0 }}>
-          <div className="image-translate-panel-head" style={{ padding: "8px 12px", borderBottom: "1px solid var(--b)", fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--t)", background: "var(--bg2)", display: "flex", justifyContent: "space-between" }}>
-            <span>翻译</span>
-            <span style={{ fontSize: "var(--fs-11)", color: "var(--t3)", fontWeight: 400 }}>已选 {selectedIds.size} 张源图</span>
+        <div className="dsx-card itx-panel">
+          <div className="itx-head">
+            <div><h2>翻译</h2><p>选目标站点的语言，一次出整套</p></div>
+            <span className={"dsx-pill" + (selectedIds.size ? " brand" : "")}>已选 <b className="dsx-num">{selectedIds.size}</b> 张源图</span>
           </div>
-          <div className="image-translate-scroll" style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="image-translate-scroll itx-scroll itx-ctrl">
             {/* selected sources strip */}
             <div>
-              <div style={{ fontSize: "var(--fs-11)", color: "var(--t3)", marginBottom: 6 }}>源图（点选可多选批量）</div>
+              <div className="itx-label">源图</div>
               {selectedIds.size === 0 ? (
-                <div style={{ fontSize: "var(--fs-12)", color: "var(--t3)", padding: "12px 0" }}>从图片工作区点选一张或多张图</div>
+                <div className="itx-none">从左边的图片工作区点选一张或多张图</div>
               ) : (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   {Array.from(selectedIds).map((id) => {
@@ -273,33 +270,27 @@ export default function ImageTranslate() {
 
             {/* target langs */}
             <div>
-              <div style={{ fontSize: "var(--fs-11)", color: "var(--t3)", marginBottom: 6 }}>目标站点 / 语言（可多选）</div>
+              <div className="itx-label">目标站点的语言 <span className="itx-none">可多选</span></div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                 {langs.map((l) => {
                   const on = picked.has(l.code);
                   return (
-                    <button key={l.code} onClick={() => toggleLang(l.code)}
-                      style={{ fontSize: "var(--fs-11)", padding: "4px 10px", borderRadius: 14, cursor: "pointer", fontFamily: "var(--font)",
-                        border: on ? "1px solid var(--acc)" : "1px solid var(--b)", background: on ? "var(--acc)" : "var(--bg1)", color: on ? "#fff" : "var(--t)" }}>
-                      {l.label}
+                    <button key={l.code} onClick={() => toggleLang(l.code)} className={"itx-lang" + (on ? " on" : "")} aria-pressed={on}>
+                      {on && <Icon name="step-ok" size={12} />}{l.label}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <button className="tbtn image-translate-primary-action" disabled={selectedIds.size === 0 || picked.size === 0 || translating}
-              style={{ fontSize: "var(--fs-13)", padding: "8px 0", fontWeight: 600,
-                background: (selectedIds.size === 0 || picked.size === 0) ? "var(--bg2)" : "var(--acc)",
-                color: (selectedIds.size === 0 || picked.size === 0) ? "var(--t3)" : "#fff",
-                cursor: (selectedIds.size === 0 || picked.size === 0 || translating) ? "not-allowed" : "pointer" }}
-              onClick={onTranslate}>
+            <Button kind="primary" className="image-translate-primary-action itx-go" disabled={selectedIds.size === 0 || picked.size === 0 || translating}
+              onClick={onTranslate} icon="translate">
               {translating
                 ? `翻译中… ${progress ? `${progress.done}/${progress.total} 张` : ""}`
-                : `一键翻译 → ${selectedIds.size} 张 × ${picked.size} 语言 = ${selectedIds.size * picked.size} 张`}
-            </button>
-            {translating && <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>每张图约 1-3 分钟，逐张处理中，请勿关闭页面。</div>}
-            {msg && <div style={{ fontSize: "var(--fs-11)", color: "var(--t3)" }}>{msg}</div>}
+                : <>一键翻译<span className="itx-go-n dsx-num">{selectedIds.size} 张 × {picked.size} 种语言 = {selectedIds.size * picked.size} 张</span></>}
+            </Button>
+            {translating && <Notice tone="neutral" icon="schedule">每张图大约 1–3 分钟，逐张处理中，先别关页面。</Notice>}
+            {msg && <div className="itx-none">{msg}</div>}
 
             {/* results grouped by source */}
             {batches.map((g) => (

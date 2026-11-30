@@ -6,39 +6,31 @@ import { ConfirmProvider } from "./components/ConfirmDialog";
 import AutoFixProvider from "./components/AutoFixProvider";
 import Login from "./pages/Login";
 import NotFound from "./pages/NotFound";
-import Home from "./pages/workbench/Home";
+import Home, { Store } from "./pages/workbench/Home";
 import Setup from "./pages/Setup";
 // Workbench boards are lazy-loaded (each becomes its own chunk fetched on first
 // navigation), so the initial bundle no longer ships every board up front. The
 // Suspense boundary lives in MainLayout (around <Outlet/> and the persistent /
 // keep-alive boards). Home / Login / NotFound / Setup stay eager (shell).
 const Tools = lazy(() => import("./pages/workbench/Tools"));
-const SkillStudio = lazy(() => import("./pages/skill/SkillStudio"));
-const StatsOverview = lazy(() => import("./pages/skill/StatsOverview"));
-const SkillBrowse = lazy(() => import("./pages/skill/SkillBrowse"));
-const SkillMarket = lazy(() => import("./pages/skill/SkillMarket"));
-const TrashList = lazy(() => import("./pages/skill/TrashList"));
-const SettingsPage = lazy(() => import("./pages/skill/SettingsPage"));
 const Terminal = lazy(() => import("./pages/workbench/Terminal"));
 const ServerMonitor = lazy(() => import("./pages/workbench/ServerMonitor"));
-const News = lazy(() => import("./pages/workbench/News"));
 const Brain = lazy(() => import("./pages/workbench/Brain"));
 const ListingWorkbench = lazy(() => import("./pages/workbench/listing/ListingWorkbench"));
 const Agents = lazy(() => import("./pages/workbench/Agents"));
 const Market = lazy(() => import("./pages/workbench/Market"));
 const Playbook = lazy(() => import("./pages/workbench/Playbook"));
 const HubSettings = lazy(() => import("./pages/workbench/HubSettings"));
-const FreightQuote = lazy(() => import("./pages/workbench/FreightQuote"));
 const Users = lazy(() => import("./pages/workbench/Users"));
 const ImageTranslate = lazy(() => import("./pages/workbench/ImageTranslate"));
-const IdeaSkill = lazy(() => import("./pages/workbench/IdeaSkill"));
-const SkillTools = lazy(() => import("./pages/workbench/SkillTools"));
-const DeepAnalysis = lazy(() => import("./pages/workbench/DeepAnalysis"));
 const LingXingRedirect = lazy(() => import("./pages/workbench/LingXingRedirect"));
 const Console = lazy(() => import("./pages/workbench/Console"));
 const Capabilities = lazy(() => import("./pages/workbench/Capabilities"));
 const Approvals = lazy(() => import("./pages/workbench/Approvals"));
 const Schedules = lazy(() => import("./pages/workbench/Schedules"));
+const AsinDetail = lazy(() => import("./pages/workbench/AsinDetail"));
+const Inbox = lazy(() => import("./pages/workbench/Inbox"));
+const BiPage = lazy(() => import("./pages/workbench/bi/BiPage"));
 import { landingPath } from "./lib/navRegistry";
 import { me } from "./api/client";
 import { getSetupStatus, type SetupChecks } from "./api/setup";
@@ -185,6 +177,29 @@ function SkillHubRedirect() {
   return <Navigate to={`/capabilities?${to}`} replace />;
 }
 
+/** `/skill/...` → 能力市场「技能 → 管理」。browse 的 ?name= 原样带过去。 */
+function SkillStudioRedirect() {
+  const { pathname, search } = useLocation();
+  const from = new URLSearchParams(search);
+  const sub = pathname.replace(/^\/skill\/?/, "").split("/")[0];
+  if (sub === "market") return <Navigate to="/capabilities?tab=community" replace />;
+  const to = new URLSearchParams({ tab: "skills", seg: "manage" });
+  if (sub === "trash") to.set("sub", "trash");
+  if (sub === "settings") to.set("sub", "settings");
+  const name = from.get("name");
+  if (name) to.set("name", name);
+  return <Navigate to={`/capabilities?${to}`} replace />;
+}
+
+/** `/skill-tools?tool=x` → 能力市场「技能 → 运行」并定位到 x。 */
+function SkillToolsRedirect() {
+  const { search } = useLocation();
+  const to = new URLSearchParams({ tab: "skills", seg: "run" });
+  const tool = new URLSearchParams(search).get("tool");
+  if (tool) to.set("tool", tool);
+  return <Navigate to={`/capabilities?${to}`} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -213,21 +228,23 @@ export default function App() {
                    element={<Navigate to="/capabilities?tab=community" replace />} />
             <Route path="schedules" element={<Schedules />} />
             <Route path="dashboard" element={<Home />} />
+            <Route path="store" element={<Store />} />
+            <Route path="asin/:asin" element={<AsinDetail />} />
+            <Route path="inbox" element={<Inbox />} />
+            <Route path="bi" element={<BiPage />} />
             <Route path="tools" element={<Tools />} />
-            <Route path="skill" element={<SkillStudio />}>
-              <Route index element={<StatsOverview />} />
-              <Route path="browse" element={<SkillBrowse />} />
-              <Route path="market" element={<SkillMarket />} />
-              <Route path="trash" element={<TrashList />} />
-              <Route path="settings" element={<SettingsPage />} />
-            </Route>
+            {/* Skill Studio 已并入能力市场「技能 → 管理」：同一批技能在两处各列一遍，
+                还各带一个「社区市场」。老深链按子路径落到对应位置。 */}
+            <Route path="skill/*" element={<SkillStudioRedirect />} />
             <Route path="terminal" element={<Terminal />} />
             <Route path="servmon" element={<ServerMonitor />} />
-            <Route path="news" element={<News />} />
+            {/* 资讯 / 头程比价已下线（90 天几乎无人使用，资讯 08-27 后再没更新）。
+                老书签不 404，送回驾驶舱。 */}
+            <Route path="news" element={<Navigate to="/dashboard" replace />} />
             <Route path="brain" element={<Brain />} />
             <Route path="agents" element={<Agents />} />
             <Route path="listing" element={<ListingWorkbench />} />
-            <Route path="freight" element={<FreightQuote />} />
+            <Route path="freight" element={<Navigate to="/dashboard" replace />} />
             <Route path="market" element={<Market />} />
             <Route path="playbook" element={<Playbook />} />
             <Route path="users" element={<Users />} />
@@ -237,13 +254,16 @@ export default function App() {
             <Route path="assistant" element={<Navigate to="/console" replace />} />
             <Route path="imagegen" element={<Navigate to="/console" replace />} />
             <Route path="image-translate" element={<ImageTranslate />} />
-            <Route path="idea-skill" element={<IdeaSkill />} />
-            <Route path="skill-tools" element={<SkillTools />} />
+            {/* 想法工坊 = 能力市场「技能 → 创建」；运营商店 = 「技能 → 运行」。
+                独立页面下线，?tool= 深链照样带过去。 */}
+            <Route path="idea-skill" element={<Navigate to="/capabilities?tab=skills&seg=create" replace />} />
+            <Route path="skill-tools" element={<SkillToolsRedirect />} />
             {/* Skill 中心已并入能力市场：同一批技能以前被列了三遍（这一页只读卡片、
                 Skill 中心的运行列表、Skill 中心的文件管理），还分在两个板块里。
                 老书签和老深链都不能 404 —— ?tab=create 要平移成 ?tab=skills&seg=create。 */}
             <Route path="skill-hub" element={<SkillHubRedirect />} />
-            <Route path="deep-analysis" element={<DeepAnalysis />} />
+            {/* 深度分析六张卡本来就是「分析工具」页下半截，单独一页是重复。 */}
+            <Route path="deep-analysis" element={<Navigate to="/tools" replace />} />
             {/* 领星 ERP 已并入运营驾驶舱（市场侧 5 个 tab + 自家店铺 4 个 tab，
                 数据浏览/审计/配置进了齿轮对话框）。老书签带着 ?tab= 进来，要按
                 映射表落到对应的位置 —— 直接 Navigate 会把 query 丢掉。 */}

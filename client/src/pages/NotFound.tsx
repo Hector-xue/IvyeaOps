@@ -2,22 +2,14 @@ import { Link } from "react-router-dom";
 
 export default function NotFound() {
   return (
-    <div style={{ padding: 40, textAlign: "center", fontSize: "var(--fs-12)", color: "var(--t2)" }}>
-      <div
-        style={{
-          fontSize: 48,
-          color: "var(--t3)",
-          fontFamily: "var(--font)",
-          marginBottom: 12,
-          letterSpacing: ".1em",
-        }}
-      >
-        404
+    <div className="nfx dsx-enter">
+      <div className="nfx-code dsx-num">404</div>
+      <div className="nfx-title">这个页面不存在</div>
+      <div className="nfx-desc">链接可能过期了，或者这个板块已经搬家。</div>
+      <div className="nfx-act">
+        <Link to="/" className="dsx-btn primary">回到首页</Link>
+        <Link to="/console" className="dsx-btn">打开任务台</Link>
       </div>
-      <div style={{ marginBottom: 16, color: "var(--t2)" }}>页面不存在</div>
-      <Link to="/" className="tbtn" style={{ textDecoration: "none" }}>
-        ⌂ 返回首页
-      </Link>
     </div>
   );
 }

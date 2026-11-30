@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchProfit, type ProfitResult } from "../../../api/insights";
+import { errText } from "../../../lib/errText";
+import { FailedStores, StaleBanner, fmtMoney, fmtPct } from "../../../components/insights/ui";
+import { Button, Card, EmptyState, Notice, Pill, ProductCell, Segmented, Skeleton } from "../../../components/ds";
+
+/**
+ * 我的店铺 · 利润。
+ *
+ * 毛利用领星利润报表的口径（它那边按配好的成本、佣金、FBA 费算），这里不重算。
+ * **金额永远按店铺自己的币种显示，不跨币种相加** —— 所以顶部是逐店的小卡片，
+ * 而不是一个「总利润」。
+ */
+
+type Days = "1" | "3" | "7";
+type Filter = "all" | "losing";
+
+export default function ProfitBoard() {
+  const [days, setDays] = useState<Days>(() => (localStorage.getItem("ivyea-ops.profit.days") as Days) || "7");
+  const [data, setData] = useState<ProfitResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [store, setStore] = useState("");
+  const seq = useRef(0);
+
+  const load = useCallback(async (force = false) => {
+    const my = ++seq.current;
+    setLoading(true);
+    setErr("");
+    try {
+      const d = await fetchProfit({ days: Number(days), force });
+      if (my === seq.current) setData(d);
+    } catch (e) {
+      if (my === seq.current) setErr(errText(e, "读取利润失败"));
+    } finally {
+      if (my === seq.current) setLoading(false);
+    }
+  }, [days]);
+
+  useEffect(() => { localStorage.setItem("ivyea-ops.profit.days", days); void load(false); }, [days, load]);
+
+  const rows = useMemo(() => (data?.rows || []).filter((r) =>
+    (filter === "all" || (r.profit ?? 0) < 0) && (!store || String(r.sid) === store)), [data, filter, store]);
+  const stores = (data?.stores || []).filter((x) => !x.error);
+  const failed = (data?.stores || []).filter((x) => x.error);
+  const oldest = stores.map((x) => x.synced_at || "").filter(Boolean).sort()[0];
+
+  const selStore = stores.find((x) => String(x.sid) === store);
+  return (
+    <div className="dsx-stack">
+      <div className="ads-toolbar">
+        <div className="dsx-toolbar-start">
+          <Segmented<Days> value={days} onChange={setDays} options={[
+            { value: "1", label: "昨天" }, { value: "3", label: "近 3 天" }, { value: "7", label: "近 7 天" },
+          ]} />
+          {data?.window && <span className="ads-asof">{data.window}</span>}
+        </div>
+        <div className="dsx-toolbar-end">
+          <Button icon="regenerate" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</Button>
+        </div>
+      </div>
+
+      <StaleBanner reason={data?.stale || ""} syncedAt={oldest} fixLink="/store?panel=config" />
+      {err && <Notice tone="bad">{err}</Notice>}
+
+      {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : data && (
+        <>
+          {/* 只给有利润记录的店铺出卡片：一排全是 0.00 的卡片只是噪音。金额按各店自己的币种，不跨币种相加。 */}
+          {stores.some((x) => (x.asins || 0) > 0) && (
+            <div className="pf-stores">
+              {stores.filter((x) => (x.asins || 0) > 0).map((x) => {
+                const on = store === String(x.sid);
+                return (
+                  <button key={x.sid} className={"dsx-card pf-store" + (on ? " on" : "")}
+                          onClick={() => setStore((cur) => (cur === String(x.sid) ? "" : String(x.sid)))}
+                          aria-pressed={on} title={on ? "再点一次看全部店铺" : "只看这家店"}>
+                    <span className="pf-store-hd">
+                      <span className="bi-store-mark">{String(x.store).slice(0, 2).toUpperCase()}</span>
+                      <span className="pf-store-name">{x.store}</span>
+                      {(x.losing || 0) > 0 && <Pill tone="bad">{x.losing} 个亏钱</Pill>}
+                    </span>
+                    <span className="pf-store-cap">毛利</span>
+                    <span className={"pf-store-v dsx-num" + ((x.profit ?? 0) < 0 ? " neg" : "")}>{fmtMoney(x.profit as number, x.currency)}</span>
+                    <span className="pf-store-sub">
+                      <span>销售 <b className="dsx-num">{fmtMoney(x.sales as number, x.currency)}</b></span>
+                      <span>毛利率 <b className="dsx-num">{fmtPct(x.margin)}</b></span>
+                      <span>TACoS <b className="dsx-num">{fmtPct(x.tacos)}</b></span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <Card flush title={selStore ? `${selStore.store} 的 ASIN` : "ASIN 毛利"}
+                desc="毛利按领星利润报表的口径（它那边按配好的成本、佣金、FBA 费算），这里不重算"
+                actions={
+                  <>
+                    {store && <Button size="sm" kind="ghost" onClick={() => setStore("")}>看全部店铺</Button>}
+                    <Segmented<Filter> size="sm" value={filter} onChange={setFilter} options={[
+                      { value: "all", label: "全部", count: data.summary.asins },
+                      { value: "losing", label: "在亏钱的", count: data.summary.losing },
+                    ]} />
+                  </>
+                }>
+            {rows.length === 0 ? (
+              data.summary.asins === 0
+                ? <EmptyState icon="wallet" title="这段时间领星没有返回利润数据" desc="利润报表要在领星里配好商品成本才有数。" />
+                : <EmptyState compact icon="step-ok" title={filter === "losing" ? "没有亏钱的 ASIN" : "没有符合条件的 ASIN"} />
+            ) : (
+              <div className="dsx-table-wrap">
+                <table className="dsx-table">
+                  <thead>
+                    <tr>
+                      <th>ASIN</th><th>店铺</th>
+                      <th className="num">销售额</th><th className="num">广告花费</th>
+                      <th className="num">毛利</th><th className="num">毛利率</th>
+                      <th className="num" title="广告花费 ÷ 总销售额">TACoS</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.slice(0, 500).map((r) => (
+                      <tr key={`${r.sid}:${r.asin}`}>
+                        <td><ProductCell title={r.asin} to={`/asin/${encodeURIComponent(r.asin)}`} size={32} /></td>
+                        <td className="muted">{r.store}</td>
+                        <td className="num">{fmtMoney(r.sales, r.currency)}</td>
+                        <td className="num">{fmtMoney(r.ads_cost, r.currency)}</td>
+                        <td className={"num" + ((r.profit ?? 0) < 0 ? " neg" : "")}><b>{fmtMoney(r.profit, r.currency)}</b></td>
+                        <td className={"num" + ((r.margin ?? 0) < 0 ? " neg" : "")}>{fmtPct(r.margin)}</td>
+                        <td className="num">{fmtPct(r.tacos)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {rows.length > 500 && <div className="dsx-table-foot"><span>只显示前 500 条</span></div>}
+              </div>
+            )}
+          </Card>
+          <FailedStores stores={failed} />
+        </>
+      )}
+    </div>
+  );
+}

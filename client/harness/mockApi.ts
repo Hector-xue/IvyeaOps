@@ -14,6 +14,37 @@ import { api } from "../src/api/client";
 
 type Canned = Record<string, unknown>;
 
+const TICKETS = [
+  { id: "T-1001", status: "awaiting_human", created_at: Date.now() / 1000 - 3600,
+    intent: { op_type: "campaign_budget", op_label: "改日预算", sid: 101, target_id: "C-88", target_name: "露营椅自动-宽泛",
+      before: { state: "enabled", daily_budget: 30 }, change: { daily_budget: 25.5 },
+      rationale: "近 14 天 ACOS 71%，是目标 28% 的 2.5 倍；花费集中在 3 个不出单的搜索词，先降预算 15% 止血。" },
+    guardrail: { ok: true, checks: [
+      { name: "操作类型在白名单里", ok: true, detail: "campaign_budget" },
+      { name: "幅度不超过上限", ok: true, detail: "-15%（上限 ±20%）" },
+      { name: "当前值来自领星实时读取", ok: true, detail: "30.00 → 25.50" },
+    ] },
+    reviews: { approved: true, reviews: [
+      { reviewer: "数据复核", provider: "ivyea-agent", approve: true, risk_score: 0.18, reasons: "指标口径正确，样本量足够（168 次点击）。" },
+      { reviewer: "策略复核", provider: "deepseek", approve: true, risk_score: 0.22, reasons: "降预算比直接暂停更稳，保留了出单的长尾词。" },
+      { reviewer: "风险复核", provider: "assistant", approve: true, risk_score: 0.12, reasons: "幅度在护栏内，可一键回滚到 30.00。" },
+    ] } },
+  { id: "T-1002", status: "awaiting_human", created_at: Date.now() / 1000 - 7200,
+    intent: { op_type: "add_keyword", op_label: "加关键词", sid: 101, campaign_id: "C-12", ad_group_id: "G-3", target_name: "绿植零号手动",
+      keyword_text: "self watering planter", match_type: "EXACT", bid: 0.62,
+      rationale: "搜索词「self watering planter」在自动活动里 14 天出了 6 单，ACOS 19%，收进手动精准。" },
+    guardrail: { ok: true, checks: [{ name: "操作类型在白名单里", ok: true, detail: "add_keyword" }, { name: "竞价不超过上限", ok: true, detail: "0.62（上限 2.00）" }] },
+    reviews: { approved: true, reviews: [
+      { reviewer: "数据复核", provider: "ivyea-agent", approve: true, risk_score: 0.1, reasons: "6 单样本偏少但方向明确。" },
+      { reviewer: "策略复核", provider: "deepseek", approve: true, risk_score: 0.2, reasons: "精准匹配控制得住花费。" },
+      { reviewer: "风险复核", provider: "assistant", approve: false, risk_score: 0.55, reasons: "新增操作不能一键回滚，建议先小竞价观察。" },
+    ] } },
+  { id: "T-1003", status: "reviewing", created_at: Date.now() / 1000 - 600,
+    intent: { op_type: "campaign_budget", op_label: "改日预算", sid: 102, target_id: "C-7", target_name: "JP-手动-精准", before: { daily_budget: 2000 }, change: { daily_budget: 2300 }, rationale: "预算每天下午见底，ACOS 23% 低于目标。" } },
+  { id: "T-0998", status: "executed", created_at: Date.now() / 1000 - 86400 * 2,
+    intent: { op_type: "campaign_budget", op_label: "改日预算", sid: 101, target_id: "C-5", target_name: "新品测试-广泛", before: { daily_budget: 20 }, change: { state: "paused" }, rationale: "168 次点击零销售额。" } },
+];
+
 const now = Date.now();
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
 
@@ -215,6 +246,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { id: "k2", keyword: "bluetooth headphones", marketplace: "US", data_source: "sorftime", label: "", ts: 1780100000, data: null, data_ts: null },
   ]],
   ["/home/keyword-pulse", []],
+  ["/home/keyword-extends", { items: [
+    { keyword: "wireless earbuds for running", monthly_search: 18400, cpc: 1.12, score: 78, evidence_sales: 2300, related: true },
+    { keyword: "earbuds with mic", monthly_search: 9600, cpc: 0.86, score: 61, evidence_sales: null, related: true },
+    { keyword: "cheap earbuds", monthly_search: 22100, cpc: 0.41, score: 44, evidence_sales: 900, related: false },
+  ], ts: Date.now() }],
   ["/home/watch-snapshots", []],
   ["/home/watch", [
     { id: "w1", asin: "B0CXXXX111", marketplace: "US", data_source: "sorftime", kind: "own", label: "自家主推", ts: 1780000000 },
@@ -391,10 +427,50 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   // 领星配置页。**必须给 openapi_configured / master_enabled 都填 true** ——
   // 两者任一为假，LingXing 会直接落到"未启用"的空态，④ 驾驶舱预热那张卡就渲染不到。
-  ["/lingxing/status", {
+  // ?lx=bad：模拟领星后台把 AppSecret 重置之后的样子（凭证填着、开关开着、但换不到令牌）。
+  // 工单（我的店铺 → 工单）：两张待确认（一张改预算、一张加词）+ 一张复核中 + 一张已执行
+  ["/lingxing/operate/tickets/T-1001", () => TICKETS[0]],
+  ["/lingxing/operate/tickets/T-1002", () => TICKETS[1]],
+  ["/lingxing/operate/tickets", () => ({ tickets: TICKETS })],
+  ["/lingxing/operate/op-types", { op_types: [
+    { key: "campaign_budget", label: "改活动日预算", category: "modify", fields: [{ name: "target_id", label: "活动 ID", type: "text", required: true }, { name: "new_value", label: "新预算", type: "number", required: true }] },
+    { key: "add_keyword", label: "加关键词", category: "add", reversible: false, fields: [{ name: "keyword_text", label: "关键词", type: "text", required: true }, { name: "match_type", label: "匹配", type: "select", options: ["EXACT", "PHRASE", "BROAD"] }] },
+  ] }],
+  ["/lingxing/auto/runs", { runs: [
+    { id: "R-1", started_at: new Date(Date.now() - 86400e3).toISOString(), status: "done", trigger: "scheduled", summary: "3 个活动建议调整预算，1 个建议暂停" },
+  ] }],
+  // 定时任务：一条在跑的模板任务 + 一条停用的自写任务，带两次运行记录
+  ["/schedules/preview-cron", { ok: true, next: ["11-30 09:00", "12-01 09:00", "12-02 09:00"], timezone: "Asia/Shanghai" }],
+  ["/schedules/S-1/runs", { ok: true, runs: [
+    { id: "SR-2", task_id: "S-1", trigger: "schedule", status: "done", started: Date.now() / 1000 - 3600 * 5, finished: Date.now() / 1000 - 3600 * 5 + 80, session_id: "", error: "",
+      output: "## 昨日广告巡检\n\n- **露营椅自动-宽泛**：ACOS 71%，建议日预算从 30 降到 25.5\n- **新品测试-广泛**：168 次点击 0 单，建议暂停" },
+    { id: "SR-1", task_id: "S-1", trigger: "manual", status: "error", started: Date.now() / 1000 - 86400 * 1.2, finished: 0, session_id: "", output: "", error: "领星接口超时（30s），这一轮没拿到数据。" },
+  ] }],
+  ["/schedules", { ok: true, timezone: "Asia/Shanghai", tasks: [
+    { id: "S-1", name: "每日广告巡检", cron: "0 9 * * *", prompt: "拉一下我所有店铺昨天的 SP 广告数据，找出花费高但 0 单的关键词和搜索词、ACOS 明显高于目标的活动，给出可执行的调整建议。只读。",
+      skill: "", workspace: "", enabled: true, principal: "admin", created: 0, updated: 0, last_run: Date.now() / 1000 - 3600 * 5, next_run: 0, next_text: "明天 09:00" },
+    { id: "S-2", name: "竞品价格周报", cron: "0 10 * * 5", prompt: "汇总我监控的竞品这一周的价格、排名和评论变化，挑出最值得注意的三个。",
+      skill: "amazon.market_research", workspace: "", enabled: false, principal: "admin", created: 0, updated: 0, last_run: Date.now() / 1000 - 86400 * 8, next_run: 0, next_text: "周五 10:00" },
+  ] }],
+  // ?ap=1：待审批页有两条等确认的操作（默认保持空，别的验证依赖空态）
+  ["/ivyea-agent/console/approvals/pending", () => (new URLSearchParams(location.search).get("ap") === "1"
+    ? { ok: true, approvals: [
+        { request_id: "A-1", session_id: "s-1", op_type: "改广告预算", title: "把「露营椅自动-宽泛」的日预算从 30.00 降到 25.50", requested_at: Date.now() / 1000 - 180 },
+        { request_id: "A-2", session_id: "s-2", op_type: "执行命令", title: "在 /root/ivyea-ops 运行 npm run build", requested_at: Date.now() / 1000 - 1500 },
+      ] }
+    : { ok: true, approvals: [] })],
+  ["/skill/trash", [
+    { id: "t-1", original_name: "custom/old_bid_rules", trashed_at: new Date(Date.now() - 86400e3 * 2).toISOString(), expires_at: new Date(Date.now() + 86400e3 * 5).toISOString(), size_bytes: 4200, file_count: 2 },
+    { id: "t-2", original_name: "custom/test_skill", trashed_at: new Date(Date.now() - 86400e3 * 6).toISOString(), expires_at: new Date(Date.now() + 86400e3 * 0.5).toISOString(), size_bytes: 980, file_count: 1 },
+  ]],
+  ["/lingxing/status", () => ({
     master_enabled: true, operate_active: false, openapi_configured: true,
     ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },
-  }],
+    connection: new URLSearchParams(location.search).get("lx") === "bad"
+      ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
+          hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
+      : { ok: true, error: "", checked_at: now / 1000, hint: "" },
+  })],
   ["/lingxing/read/sellers", { rows: [
     { sid: 101, name: "Ivyea-US", marketplace: "US", currency: "USD", has_ads_setting: 1 },
     { sid: 102, name: "Ivyea-UK", marketplace: "UK", currency: "GBP", has_ads_setting: 1 },
@@ -1521,9 +1597,196 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     ],
     "timezone": "Asia/Shanghai"
   }],
-  ["/news/dates", { dates: ["2026-08-17"], latest: "2026-08-17" }],
-  ["/news/day", { date: "2026-08-17", items: [], generated_at: "", summary: "" }],
   ["/deep-analysis/history", { items: [] }],
+  // ── 2026-11 整改：我的店铺·利润/库存、ASIN 详情、收件箱 ───────────────────
+  // ?stale=1：装成领星连不上、退回旧缓存的样子。
+  ["/store/inventory", () => {
+    const stale = new URLSearchParams(location.search).get("stale") === "1";
+    const mk = (i: number, o: Record<string, unknown>) => ({
+      sid: 101, store: "Ivyea-US", currency: "USD", msku: `IV-LAMP-${i}`, asin: `B0DEMO000${i}`,
+      name: ["折叠台灯 暖光", "桌面收纳盒 三层", "旅行收纳袋 6 件套", "硅胶厨房铲", "便携风扇 USB"][i % 5],
+      image: "", fulfillable: 0, inbound: 0, reserved: 0, unsellable: 0, days_of_supply: null,
+      daily_sales: null, cover_days: null, restock: null, excess: 0, age_181_365: 0, age_365_plus: 0,
+      storage_next_month: 1.2, health: "", recommended_action: "", sell_through: null, status: "ok", dormant: false, ...o });
+    return {
+      rows: [
+        mk(1, { fulfillable: 0, inbound: 0, status: "out", daily_sales: null }),
+        mk(2, { fulfillable: 42, inbound: 0, days_of_supply: 6, daily_sales: 7, cover_days: 6, restock: 378, status: "low" }),
+        mk(3, { fulfillable: 120, inbound: 200, days_of_supply: 30, daily_sales: 4, cover_days: 80, restock: 0, status: "ok" }),
+        mk(4, { fulfillable: 900, days_of_supply: 300, daily_sales: 3, cover_days: 300, restock: 0, excess: 520,
+                age_365_plus: 80, status: "excess", recommended_action: "Create removal order" }),
+        mk(5, { store: "Ivyea-UK", currency: "GBP", sid: 102, fulfillable: 60, inbound: 30, days_of_supply: 15,
+                daily_sales: 4, cover_days: 22.5, restock: 150, status: "ok" }),
+        mk(6, { dormant: true, status: "out" }),
+      ],
+      stores: [
+        { sid: 101, store: "Ivyea-US", currency: "USD", skus: 4, dormant: 1, out: 1, low: 1, excess: 1, storage_next_month: 38.4, synced_at: "2026-11-28T08:00:00+00:00" },
+        { sid: 102, store: "Ivyea-UK", currency: "GBP", skus: 1, dormant: 0, out: 0, low: 0, excess: 0, storage_next_month: 6.1, synced_at: "2026-11-28T08:00:00+00:00" },
+      ],
+      summary: { skus: 5, out: 1, low: 1, excess: 1, restock_skus: 2, dormant: 1 },
+      params: { target_days: 60, warn_days: 21 },
+      synced_at: stale ? "2026-09-04T07:03:53+00:00" : "2026-11-28T08:00:00+00:00",
+      stale: stale ? "令牌接口错误 2001013: app authentication failed" : "",
+    };
+  }],
+  ["/store/profit", {
+    rows: [
+      { sid: 101, store: "Ivyea-US", currency: "USD", asin: "B0DEMO0004", sales: 820.5, ads_cost: 310.2, profit: -64.8, margin: -0.079, tacos: 0.378 },
+      { sid: 101, store: "Ivyea-US", currency: "USD", asin: "B0DEMO0002", sales: 2410, ads_cost: 260, profit: 612.4, margin: 0.254, tacos: 0.108 },
+      { sid: 102, store: "Ivyea-UK", currency: "GBP", asin: "B0DEMO0005", sales: 640, ads_cost: 88, profit: 141.2, margin: 0.221, tacos: 0.1375 },
+    ],
+    stores: [
+      { sid: 101, store: "Ivyea-US", currency: "USD", asins: 2, sales: 3230.5, ads_cost: 570.2, profit: 547.6, margin: 0.1695, tacos: 0.1765, losing: 1, synced_at: "2026-11-28T08:00:00+00:00" },
+      { sid: 102, store: "Ivyea-UK", currency: "GBP", asins: 1, sales: 640, ads_cost: 88, profit: 141.2, margin: 0.221, tacos: 0.1375, losing: 0, synced_at: "2026-11-28T08:00:00+00:00" },
+    ],
+    summary: { asins: 3, losing: 1, stores: 2 }, window: "近 7 天（不含今天）", days: 7, stale: "",
+  }],
+  // ── 经营分析：?bi=off（没开同步）/ ?bi=broken（领星连不上、仓库空）/ 默认有 30 天数据 ──
+  ["/bi/status", () => {
+    const mode = new URLSearchParams(location.search).get("bi") || "";
+    const empty = mode === "off" || mode === "broken";
+    return {
+      enabled: mode !== "off", lingxing_configured: true, lingxing_enabled: true,
+      connection: mode === "broken"
+        ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
+            hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
+        : { ok: true, error: "", checked_at: now / 1000, hint: "" },
+      currency: "CNY", backfill_days: 90,
+      progress: { running: false, done: 0, total: 0, started_at: 0, finished_at: 0, last_error: "", trigger: "" },
+      coverage: empty ? { stores: [], rows: 0, currency: "", last_error: null } : {
+        stores: [{ sid: 101, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 },
+                 { sid: 102, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 }],
+        rows: 5400, currency: "CNY", last_error: null },
+      stores: [{ sid: 101, name: "Ivyea-US", country: "US", currency: "USD" },
+               { sid: 102, name: "Ivyea-UK", country: "UK", currency: "GBP" }],
+    };
+  }],
+  ["/bi/sync", { ok: true }],
+  ["/bi/overview", () => {
+    const day = (i: number) => new Date(now - i * 86400000).toISOString().slice(0, 10);
+    const mk = (amount: number, k = 1) => {
+      const orders = Math.round(amount / 168), sessions = Math.round(orders / 0.11);
+      const spend = amount * 0.14 * k, adSales = amount * 0.42, profit = amount * 0.19 * k;
+      return { volume: orders + 3, order_items: orders, amount, net_amount: amount * 0.96, sessions_total: sessions,
+        page_views_total: sessions * 1.6, impressions: sessions * 30, clicks: sessions * 0.4, spend, ad_sales_amount: adSales,
+        ad_order_quantity: orders * 0.4, gross_profit: profit * 0.8, predict_gross_profit: profit, return_count: Math.round(orders * 0.03),
+        aov: amount / Math.max(orders, 1), cvr: orders / Math.max(sessions, 1), ctr: 0.013, cpc: spend / Math.max(sessions * 0.4, 1),
+        acos: spend / adSales, tacos: spend / amount, roas: adSales / spend, ad_order_share: 0.4,
+        margin: profit / amount, settled_margin: profit * 0.8 / amount, refund_rate: 0.028, buy_box: 0.94 };
+    };
+    const series = Array.from({ length: 30 }, (_, i) => {
+      const a = 9000 + Math.sin(i / 4) * 1400 + i * 60;
+      return { ...mk(a), day: day(30 - i), complete: i < 29, synced_stores: i < 29 ? 2 : 1 };
+    });
+    const prevSeries = Array.from({ length: 30 }, (_, i) => ({ ...mk(8200 + Math.cos(i / 5) * 900), day: day(60 - i), complete: true, synced_stores: 2 }));
+    const sum = (arr: any[]) => mk(arr.reduce((s, d) => s + d.amount, 0));
+    const store = (sid: number, name: string, share: number, prevShare: number) => ({
+      ...mk(series.reduce((s, d) => s + d.amount, 0) * share), sid, store: name, country: "",
+      amount_prev: prevSeries.reduce((s, d) => s + d.amount, 0) * prevShare,
+      amount_delta: 0, amount_change: share / prevShare - 1 });
+    const asinRow = (asin: string, name: string, amount: number, delta: number) => ({
+      ...mk(amount), sid: 101, store: "Ivyea-US", country: "US", asin, item_name: name, image: "",
+      amount_prev: amount - delta, amount_delta: delta, amount_change: delta / (amount - delta) });
+    return {
+      start: day(30), end: day(1), currency: "CNY", totals: sum(series),
+      prev: { start: day(60), end: day(31), totals: sum(prevSeries), series: prevSeries },
+      series, complete_days: 29, days: 30,
+      stores: [store(101, "Ivyea-US", 0.72, 0.68), store(102, "Ivyea-UK", 0.28, 0.32)],
+      movers: {
+        up: [asinRow("B0DEMO0002", "旅行收纳袋 6 件套", 48200, 12800), asinRow("B0DEMO0003", "硅胶厨房铲", 21000, 5100)],
+        down: [asinRow("B0DEMO0004", "便携风扇 USB", 9100, -7400), asinRow("B0DEMO0001", "折叠台灯 暖光", 33000, -2100)],
+      },
+    };
+  }],
+  ["/bi/table", (url: string) => {
+    const p = new URLSearchParams(url.split("?")[1] || "");
+    const dim = p.get("dim") || "asin";
+    const base = (amount: number, k = 1) => {
+      const orders = Math.round(amount / 168), sessions = Math.round(orders / 0.11), spend = amount * 0.14 * k;
+      const profit = amount * (k > 1.5 ? -0.05 : 0.2);
+      return { volume: orders, order_items: orders, amount, net_amount: amount, sessions_total: sessions, page_views_total: sessions * 1.6,
+        impressions: 0, clicks: 0, spend, ad_sales_amount: amount * 0.4, ad_order_quantity: 0, gross_profit: profit, predict_gross_profit: profit,
+        return_count: 2, aov: 168, cvr: 0.11, ctr: null, cpc: null, acos: spend / (amount * 0.4), tacos: spend / amount, roas: 2.8,
+        ad_order_share: 0.4, margin: profit / amount, settled_margin: null, refund_rate: 0.03, buy_box: 0.95 };
+    };
+    const rows = dim === "store"
+      ? [{ ...base(196000), sid: 101, store: "Ivyea-US", country: "US", amount_prev: 170000, amount_delta: 26000, amount_change: 0.153 },
+         { ...base(76000), sid: 102, store: "Ivyea-UK", country: "UK", amount_prev: 80000, amount_delta: -4000, amount_change: -0.05 }]
+      : [["B0DEMO0002", "旅行收纳袋 6 件套", 48200, 1], ["B0DEMO0001", "折叠台灯 暖光", 33000, 1],
+         ["B0DEMO0003", "硅胶厨房铲", 21000, 1], ["B0DEMO0004", "便携风扇 USB", 9100, 2.2]].map(([asin, name, amt, k]) => ({
+          ...base(amt as number, k as number), sid: 101, store: "Ivyea-US", country: "US", asin, parent_asin: asin,
+          item_name: name, image: "", avg_star: 4.4, reviews_count: 812, cate_rank: 1820, afn_fulfillable_quantity: 320,
+          available_days: 41, amount_prev: (amt as number) * 0.9, amount_delta: (amt as number) * 0.1, amount_change: 0.111 }));
+    return { dim, total: rows.length, rows, currency: "CNY", start: "", end: "" };
+  }],
+  ["/inbox/read", { ok: true, added: 1 }],
+  ["/inbox/read-all", { ok: true, added: 3 }],
+  ["/inbox", {
+    unread: 4, errors: {},
+    items: [
+      { id: "conn:lingxing:x", kind: "connection", level: "crit", title: "领星连不上",
+        body: "令牌接口错误 2001013: app authentication failed。AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。",
+        ts: now - 600000, link: "/store?panel=config", sticky: true, read: false },
+      { id: "ticket:t1", kind: "ticket", level: "warn", title: "工单等你确认：否词(加否定关键词) · 低质流量词",
+        body: "该词 ACOS 90% 纯烧钱，否定", ts: now - 3600000, link: "/store?tab=tickets&focus=t1", sticky: true, read: false },
+      { id: "alert:1", kind: "alert", level: "warn", title: "自有 折叠台灯 · 大类排名变了", body: "1820 → 2540（US）",
+        ts: now - 7200000, link: "/asin/B0DEMO0001?marketplace=US", read: false },
+      { id: "run:1", kind: "schedule", level: "info", title: "定时任务「每日广告巡检」跑完了",
+        body: "3 个活动 ACOS 超目标，建议降低 2 个关键词竞价。", ts: now - 86400000, link: "/schedules", read: false },
+      { id: "alert:2", kind: "alert", level: "info", title: "竞品 B0DEMO0009 · 价格变了", body: "29.99 → 24.99（US）",
+        ts: now - 2 * 86400000, link: "/asin/B0DEMO0009?marketplace=US", read: true },
+    ],
+  }],
+  ["/asin/", () => {
+    const hist = Array.from({ length: 30 }, (_, i) => ({
+      ts: now - (29 - i) * 86400000, marketplace: "US", data_source: "sorftime",
+      price: i < 20 ? 29.99 : 24.99, bsr: 1800 + Math.round(Math.sin(i / 3) * 300) + i * 10,
+      est_sales: 480 + Math.round(Math.cos(i / 4) * 60), rating: 4.3, review_count: 2010 + i,
+    }));
+    return {
+      asin: "B0DEMO0001", marketplace: "US", errors: {},
+      monitor: {
+        watch: [{ id: "w1", asin: "B0DEMO0001", marketplace: "US", data_source: "sorftime", kind: "own", label: "折叠台灯", ts: now }],
+        history: hist,
+        latest: { ts: now, marketplace: "US", data_source: "sorftime", metrics: {
+          brand: "Ivyea Home", image: "", price: 24.99, bsr: 2140, bsr_category: "Home & Kitchen",
+          sub_category: "Desk Lamps", sub_rank: 38, est_sales: 512, rating: 4.3, review_count: 2039, variations: 3 } },
+        changes: [
+          { ts: now - 9 * 86400000, metric: "price", from: 29.99, to: 24.99 },
+          { ts: now - 2 * 86400000, metric: "bsr", from: 1910, to: 2140 },
+        ],
+      },
+      listing: [{ id: "p-demo", asin: "B0DEMO0001", marketplace: "US", status: "copywritten", title: "折叠台灯 Listing 重写", created_at: now / 1000 - 86400 * 3, updated_at: now / 1000 - 3600 }],
+      analyses: [{ id: "a1", tool: "competitor", title: "竞品反查", query: "B0DEMO0001", country: "US", ts: now / 1000 - 86400 * 5 }],
+      audits: [{ job_id: "j1", asin: "B0DEMO0001", marketplace: "US", status: "done", created_at: "2026-11-20T10:00:00", finished_at: "2026-11-20T10:09:00", mode: "full" }],
+      store: {
+        inventory: [{ sid: 101, store: "Ivyea-US", currency: "USD", msku: "IV-LAMP-1", asin: "B0DEMO0001", name: "折叠台灯 暖光", image: "",
+          fulfillable: 42, inbound: 0, reserved: 3, unsellable: 0, days_of_supply: 6, daily_sales: 7, cover_days: 6, restock: 378,
+          excess: 0, age_181_365: 0, age_365_plus: 0, storage_next_month: 2.1, health: "", recommended_action: "", sell_through: null, status: "low", dormant: false }],
+        profit: [{ sid: 101, store: "Ivyea-US", currency: "USD", asin: "B0DEMO0001", sales: 2410, ads_cost: 260, profit: 612.4, margin: 0.254, tacos: 0.108 }],
+        inventory_synced_at: "2026-11-28T08:00:00+00:00", profit_synced_at: "2026-11-28T08:00:00+00:00",
+      },
+    };
+  }],
+  // 图片翻译：独立 axios 实例（baseURL /api/image-translate）。
+  ["/image-translate/langs", { langs: [
+    { code: "de", lang: "German", locale: "de-DE", label: "德国" },
+    { code: "fr", lang: "French", locale: "fr-FR", label: "法国" },
+    { code: "ja", lang: "Japanese", locale: "ja-JP", label: "日本" },
+  ] }],
+  ["/image-translate/workspace", { images: [] }],
+  ["/image-translate/folders", { folders: [], unfiled_count: 0 }],
+  // 知识库治理（ivyea-agent 透传）。
+  ["/ivyea-agent/knowledge/governance", {
+    ok: true, healthy: false,
+    summary: { pending_reviews: 3, approved_not_published: 1, coverage_gaps: 0, stale_cards: 0,
+               monitor_errors: 0, monitor_overdue: 0, conflicts: 1 },
+    reviews: { summary: { pending: 3 }, changes: [] },
+    coverage: { summary: { requirements: 53, covered: 53, gaps: 0, coverage_rate: 1 }, requirements: [] },
+    freshness: { summary: { cards: 149, card_freshness: { fresh: 149 }, monitor_sources: 12,
+                            monitor_status: { ok: 12 } }, cards_requiring_review: [], sources: [] },
+    conflicts: [],
+  }],
   ["/help/docs", { docs: [
     { name: "usage", title: "使用手册" },
     { name: "config", title: "配置说明" },
@@ -1586,6 +1849,11 @@ function match(url: string): Canned {
 const SLOW_PATHS: [string, number][] = [
   ["/ivyea-agent/model/providers", 320],
   ["/settings/model-catalog", 320],
+  // 利润 / 库存 / 收件箱 / ASIN 详情：都是「打开才去取」，同类死锁要验得到。
+  ["/store/", 320],
+  ["/inbox", 320],
+  ["/asin/", 320],
+  ["/bi/", 320],
 ];
 
 const delayFor = (url: string): number => {
@@ -1630,7 +1898,12 @@ export function installMockApi(): void {
                                                  (body as any)?.key]; return { ok: true }; })()
       : full.startsWith("/ivyea-agent/chat/question")
           ? (((window as any).__lastQuestionAnswer = body), { ok: true })
-          : match(full || config.url || ""),
+          : match((full || config.url || "") + ((config as any).params
+              // axios 把查询参数放在 config.params 里，不在 url 上。拼回去，按参数返回不同数据的
+              // 假接口（经营分析的 dim=store 等）才验得到；前缀匹配不受影响。
+              ? "?" + new URLSearchParams(Object.entries((config as any).params)
+                  .filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString()
+              : "")),
       status: 200,
       statusText: "OK",
       headers: {},
@@ -1645,11 +1918,18 @@ export function installMockApi(): void {
   // ?lxerr=1 —— 领星配好了，但面板接口真的挂了。验的是反面：这时候**必须**把原始
   // 错误照实显示，绝不能被 Gate 当成"没配置"藏掉。
   const lxErr = new URLSearchParams(location.search).get("lxerr") === "1";
+  const anon = new URLSearchParams(location.search).get("as") === "anon";
 
   const slowReply = async (config: { url?: string; baseURL?: string }) => {
     const ms = delayFor((config.baseURL || "") + (config.url || ""));
     if (ms) await new Promise((r) => setTimeout(r, ms));
     const full = (config.baseURL || "/api").replace(/^\/api/, "") + (config.url || "");
+    // ?as=anon —— 没登录：/auth/me 回 401。只用来看登录页本身长什么样。
+    if (anon && full.startsWith("/auth/me")) {
+      throw Object.assign(new Error("Request failed with status code 401"), {
+        isAxiosError: true, response: { status: 401, data: { detail: "未登录" } },
+      });
+    }
     if (lxOff || lxErr) {
       if (lxOff && full.startsWith("/cockpit/status")) {
         const r: any = reply(config);
@@ -2001,6 +2281,40 @@ export function installMockApi(): void {
       try { (window as any).__lastChatBody = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
       if (agentDown) return Promise.resolve(new Response("agent 未就绪", { status: 503 }));
       return Promise.resolve(agentStream());
+    }
+    // 市场看板的「实时拉取」：按请求体里的 ASIN / 关键词给一份像样的数据，
+    // 不然卡片和表格永远停在空态，验不到数据填满时的版面。
+    if (url.startsWith("/api/home/pulse") || url.startsWith("/api/home/keyword-pulse")) {
+      let body: any = {};
+      try { body = JSON.parse(String(init?.body || "{}")); } catch { /* ignore */ }
+      const seed = [...String(body.asin || body.keyword || "x")].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const r = (k: number) => ((seed * 9301 + k * 49297) % 233280) / 233280;
+      const json = url.startsWith("/api/home/pulse")
+        ? {
+            current: {
+              asin: body.asin, marketplace: body.marketplace || "US", error: null,
+              title: body.asin === "B0CYYYY222" ? "便携折叠露营椅 带杯架 承重 150kg" : "折叠桌面台灯 三档调光 USB 充电",
+              brand: body.asin === "B0CYYYY222" ? "TrailNest" : "Ivyea Home", image: null,
+              price: 24.99 + Math.round(r(1) * 20), bsr: 1200 + Math.round(r(2) * 3000), bsr_category: "Home & Kitchen",
+              sub_rank: 30 + Math.round(r(3) * 80), sub_category: "Desk Lamps", est_sales: 400 + Math.round(r(4) * 900),
+              rating: 4 + Math.round(r(5) * 8) / 10, review_count: 800 + Math.round(r(6) * 3000), variations: 3,
+              coupon: r(7) > 0.5 ? { off: "10%" } : null, deal: null, inventory: null,
+            },
+            delta: { price: -5, bsr: 720, est_sales: -42, review_count: 18 },
+            prev_ts: Date.now() - 86400e3,
+          }
+        : {
+            keyword: body.keyword,
+            detail: { data: {
+              monthly_search_volume: Math.round(3000 + r(1) * 90000),
+              competitionIndex: Math.round(15 + r(2) * 80),
+              recommended_cpc_bid: +(0.4 + r(3) * 1.8).toFixed(2),
+              purchaseRate: +(0.02 + r(4) * 0.08).toFixed(3),
+            } },
+            trend: { data: { search_volume_trend: Array.from({ length: 12 }, (_, i) =>
+              `2026-${String(i + 1).padStart(2, "0")} search volume ${Math.round(40000 + Math.sin(i / 2 + seed) * 12000 + i * 900)}`) } },
+          };
+      return Promise.resolve(new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } }));
     }
     if (url.startsWith("/api/")) {
       return Promise.resolve(new Response(JSON.stringify(match(url.slice(4))), {

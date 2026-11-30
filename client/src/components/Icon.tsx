@@ -1,13 +1,13 @@
 import {
   Activity, ArrowUpCircle, BarChart3, Blocks, BookOpen, Bot, CirclePlus, ClipboardCheck,
-  Database, FileDiff, FileText, FolderOpen, Globe, HelpCircle, Home, Image as ImageIcon,
+  Database, FileDiff, FileText, FolderOpen, Globe, HelpCircle, Image as ImageIcon,
   Languages, LayoutGrid, LayoutPanelLeft, LayoutTemplate, ListChecks, LogOut,
-  MessageCircleQuestion, Newspaper, Palette, PanelLeftClose, PanelLeftOpen, Plus,
-  Settings, Ship, Sparkles, Target, Terminal, TrendingDown, Type, Users,
+  MessageCircleQuestion, Palette, PanelLeftClose, PanelLeftOpen, Plus,
+  Settings, Sparkles, Target, Terminal, TrendingDown, Type, Users,
   Timer, History, Flag, Search, X, Pin,
   ArrowUp, Cpu, Download, Eye, Paperclip, Square, ShieldCheck, Zap,
   Ban, Brain, Check, ChevronDown, ChevronUp, FilePen, GitBranch, Link2, Plug,
-  RefreshCw, Copy, Wrench,
+  RefreshCw, Copy, Wrench, Store, Bell, LineChart, Package, Wallet, PieChart,
   type LucideIcon,
 } from "lucide-react";
 
@@ -38,7 +38,12 @@ const ICONS: Record<string, LucideIcon> = {
   approval: ClipboardCheck,
   schedule: Timer,
   // ── 工具板块 ──
-  home: Home,
+  home: LineChart,
+  store: Store,
+  bi: PieChart,
+  bell: Bell,
+  package: Package,
+  wallet: Wallet,
   market: Globe,
   playbook: Target,
   listing: LayoutTemplate,
@@ -52,10 +57,8 @@ const ICONS: Record<string, LucideIcon> = {
   agents: Bot,
   terminal: Terminal,
   monitor: Activity,
-  freight: Ship,
   users: Users,
   settings: Settings,
-  news: Newspaper,
   // ── 外壳控件 ──
   "all-tools": LayoutGrid,
   "panel-close": PanelLeftClose,

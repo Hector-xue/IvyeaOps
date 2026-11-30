@@ -1,3 +1,5 @@
+import Icon from "../../components/Icon";
+import { EmptyState, Notice } from "../../components/ds";
 import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { listSkills, SkillMeta } from "../../api/skill";
@@ -108,12 +110,15 @@ export default function SkillBrowse() {
     <div className="sks-browse">
       {/* Toolbar */}
       <div className="sks-list-toolbar">
-        <input
-          className="sks-input"
-          placeholder="搜索 name / description…"
-          value={qInput}
-          onChange={(e) => setQInput(e.target.value)}
-        />
+        <span className="dsx-search sksx-search">
+          <Icon name="search" size={14} />
+          <input
+            className="dsx-input"
+            placeholder="搜技能名或说明"
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+          />
+        </span>
         <SheetSelect
           className="sks-input"
           style={{ flex: "0 0 auto", minWidth: 140 }}
@@ -130,18 +135,16 @@ export default function SkillBrowse() {
             ...categories.map((c) => ({ value: c, label: c || "(顶层)" })),
           ]}
         />
-        <span style={{ color: "var(--t3)", fontSize: "var(--fs-10)", marginLeft: "auto" }}>
-          {loading ? "加载中…" : `共 ${skills.length} 项`}
-        </span>
+        <span className="sksx-count">{loading ? "加载中…" : <>共 <b className="dsx-num">{skills.length}</b> 个</>}</span>
       </div>
 
-      {err && <div className="sks-error">⚠ {err}</div>}
+      {err && <Notice tone="bad">{err}</Notice>}
 
       {/* Two-column layout: list + detail */}
       <div className={"sks-browse-split" + (selected ? " has-sel" : "")}>
         <div className="sks-list sks-list--grouped">
           {!loading && skills.length === 0 ? (
-            <div className="sks-empty">没有符合条件的 skill</div>
+            <EmptyState compact icon="skill" title="没有符合条件的技能" desc="换个关键词，或者清掉分类筛选。" />
           ) : (
             grouped.map(([cat, items]) => {
               const isCollapsed = collapsed.has(cat);
@@ -153,7 +156,7 @@ export default function SkillBrowse() {
                     onClick={() => toggleCat(cat)}
                     aria-expanded={!isCollapsed}
                   >
-                    <span className={"sks-cat-caret" + (isCollapsed ? " collapsed" : "")}>▾</span>
+                    <span className={"sks-cat-caret" + (isCollapsed ? " collapsed" : "")}><Icon name="chev-down" size={13} /></span>
                     <span className="sks-cat-name">{cat}</span>
                     <span className="sks-cat-count">{items.length}</span>
                   </button>
@@ -169,7 +172,7 @@ export default function SkillBrowse() {
                       <div>
                         <div className="title">
                           {s.name}
-                          {s.pinned && <span className="sks-badge">PINNED</span>}
+                          {s.pinned && <span className="dsx-pill brand">已固定</span>}
                         </div>
                         {(s.description_zh || s.description) && (
                           <div className="desc">{s.description_zh || s.description}</div>

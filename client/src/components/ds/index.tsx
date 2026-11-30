@@ -1,0 +1,562 @@
+/**
+ * Ivyea 精装组件（界面规范 v3）。所有板块页面的页头、指标、建议、商品格、空状态都用这里的件，
+ * 样式在 styles/ds-craft.css，类名一律 `dsx-` 开头（不和老类名、皮肤层的选择器撞）。
+ *
+ * 设计依据见 docs/design-system.md 与 ADR-0041。几条贯穿全部组件的取舍：
+ *   - 数字一律 Inter 等宽数字（.dsx-num），大字轻、小字重。
+ *   - 颜色只表达状态：好 / 注意 / 问题；品牌绿只给选中、主按钮、链接、第一系列。
+ *   - 不靠边框和底色区分层级，靠留白、字阶和一层极淡的投影。
+ */
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import Icon from "../Icon";
+
+/* ── 通用：点外面 / 按 Esc 关闭 ─────────────────────────────────────────── */
+
+export function useDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onDown); document.removeEventListener("keydown", onKey); };
+  }, [open, close]);
+  return ref;
+}
+
+/* ── 页头 ──────────────────────────────────────────────────────────────── */
+
+export type HeaderTab<T extends string = string> = { key: T; label: string; badge?: ReactNode };
+
+/**
+ * 页头三段式：标题行（标题 + 一句状态 + 右侧操作）→ 标签行 → 工具行。
+ * 三段都可省；工具行放日期、店铺、视图切换这类「管全页」的控件，一页只有一行。
+ */
+export function PageHeader<T extends string>({ title, meta, actions, tabs, tab, onTab, toolbar, toolbarEnd }: {
+  title: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  tabs?: HeaderTab<T>[];
+  tab?: T;
+  onTab?: (t: T) => void;
+  toolbar?: ReactNode;
+  toolbarEnd?: ReactNode;
+}) {
+  return (
+    <header className="dsx-head">
+      <div className="dsx-head-row">
+        <div className="dsx-head-main">
+          <h1 className="dsx-title">{title}</h1>
+          {meta && <div className="dsx-head-meta">{meta}</div>}
+        </div>
+        {actions && <div className="dsx-head-actions">{actions}</div>}
+      </div>
+      {tabs && tabs.length > 0 && (
+        <nav className="dsx-tabs" role="tablist">
+          {tabs.map((t) => (
+            <button key={t.key} role="tab" aria-selected={tab === t.key}
+                    className={"dsx-tab" + (tab === t.key ? " on" : "")} onClick={() => onTab?.(t.key)}>
+              {t.label}{t.badge != null && t.badge !== false && <span className="dsx-tab-badge">{t.badge}</span>}
+            </button>
+          ))}
+        </nav>
+      )}
+      {(toolbar || toolbarEnd) && (
+        <div className="dsx-toolbar">
+          <div className="dsx-toolbar-start">{toolbar}</div>
+          {toolbarEnd && <div className="dsx-toolbar-end">{toolbarEnd}</div>}
+        </div>
+      )}
+    </header>
+  );
+}
+
+/** 页头里那句状态的一段：带状态点的小字。 */
+export function MetaItem({ tone, children, title }: { tone?: "good" | "warn" | "bad" | "idle"; children: ReactNode; title?: string }) {
+  return (
+    <span className="dsx-meta-item" title={title}>
+      {tone && <i className={"dsx-dot " + tone} />}
+      {children}
+    </span>
+  );
+}
+
+/* ── 按钮 / 分段 ─────────────────────────────────────────────────────────── */
+
+export function Button({ children, kind = "secondary", icon, size, ...rest }: {
+  children?: ReactNode; kind?: "primary" | "secondary" | "ghost" | "danger"; icon?: string; size?: "sm";
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" {...rest} className={`dsx-btn ${kind}${size ? " " + size : ""}${rest.className ? " " + rest.className : ""}`}>
+      {icon && <Icon name={icon} size={size === "sm" ? 14 : 15} />}
+      {children}
+    </button>
+  );
+}
+
+export function Segmented<T extends string>({ value, onChange, options, size }: {
+  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; count?: number }[]; size?: "sm";
+}) {
+  return (
+    <div className={"dsx-seg" + (size ? " " + size : "")} role="tablist">
+      {options.map((o) => (
+        <button key={o.value} role="tab" aria-selected={value === o.value}
+                className={value === o.value ? "on" : ""} onClick={() => onChange(o.value)}>
+          {o.label}{o.count != null && <span className="dsx-seg-n">{o.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ── 下拉选择（菜单式，替代原生 select 的外观）────────────────────────────── */
+
+export function Select<T extends string | number>({ value, onChange, options, icon, label, width }: {
+  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; sub?: ReactNode }[];
+  icon?: string; label?: ReactNode; width?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  const cur = options.find((o) => o.value === value);
+  return (
+    <div className="dsx-pop-wrap" ref={ref}>
+      <button type="button" className={"dsx-picker" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}
+              style={width ? { minWidth: width } : undefined}>
+        {icon && <Icon name={icon} size={15} />}
+        <span className="dsx-picker-label">{label ?? cur?.label}</span>
+        <Icon name="chev-down" size={14} className="dsx-picker-chev" />
+      </button>
+      {open && (
+        <div className="dsx-pop dsx-menu" role="listbox">
+          {options.map((o) => (
+            <button key={String(o.value)} role="option" aria-selected={o.value === value}
+                    className={"dsx-menu-item" + (o.value === value ? " on" : "")}
+                    onClick={() => { onChange(o.value); setOpen(false); }}>
+              <span className="dsx-menu-text">{o.label}{o.sub && <small>{o.sub}</small>}</span>
+              {o.value === value && <Icon name="step-ok" size={14} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 多选下拉（店铺这类）。空数组 = 全部。 */
+export function MultiSelect<T extends string | number>({ value, onChange, options, allLabel, icon, unit = "个" }: {
+  value: T[]; onChange: (v: T[]) => void; options: { value: T; label: string }[];
+  allLabel: string; icon?: string; unit?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  const label = value.length === 0 ? allLabel
+    : value.length === 1 ? (options.find((o) => o.value === value[0])?.label ?? `1 ${unit}`) : `${value.length} ${unit}`;
+  const toggle = (v: T) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
+  return (
+    <div className="dsx-pop-wrap" ref={ref}>
+      <button type="button" className={"dsx-picker" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}>
+        {icon && <Icon name={icon} size={15} />}
+        <span className="dsx-picker-label">{label}</span>
+        <Icon name="chev-down" size={14} className="dsx-picker-chev" />
+      </button>
+      {open && (
+        <div className="dsx-pop dsx-menu">
+          <button className={"dsx-menu-item" + (value.length === 0 ? " on" : "")} onClick={() => onChange([])}>
+            <span className="dsx-menu-text">{allLabel}</span>
+            {value.length === 0 && <Icon name="step-ok" size={14} />}
+          </button>
+          <div className="dsx-menu-sep" />
+          {options.map((o) => (
+            <label key={String(o.value)} className="dsx-menu-item check">
+              <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
+              <span className="dsx-menu-text">{o.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── 日期范围 ───────────────────────────────────────────────────────────── */
+
+export type RangePreset = { key: string; label: string };
+
+/**
+ * 一个按钮管全页的时间：「近 30 天 · 10-30 ~ 11-28」。点开是左列预设、右侧自定义起止，
+ * 底部「对比上一期」开关（不传 onCompare 就不显示）。
+ */
+export function DateRangePicker({ presets, value, start, end, onChange, onCustom, compare, onCompare, maxDate }: {
+  presets: RangePreset[];
+  value: string;
+  start: string;
+  end: string;
+  onChange: (key: string) => void;
+  onCustom?: (start: string, end: string) => void;
+  compare?: boolean;
+  onCompare?: (v: boolean) => void;
+  maxDate?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(open, () => setOpen(false));
+  const [s, setS] = useState(start);
+  const [e, setE] = useState(end);
+  useEffect(() => { if (open) { setS(start); setE(end); } }, [open, start, end]);
+  const cur = presets.find((p) => p.key === value);
+  const short = (d: string) => (d.length >= 10 ? d.slice(5) : d);
+  return (
+    <div className="dsx-pop-wrap" ref={ref}>
+      <button type="button" className={"dsx-picker dsx-range" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}>
+        <Icon name="schedule" size={15} />
+        <span className="dsx-picker-label">{cur?.label ?? "自定义"}</span>
+        {start && end && <span className="dsx-range-dates dsx-num">{short(start)} ~ {short(end)}</span>}
+        <Icon name="chev-down" size={14} className="dsx-picker-chev" />
+      </button>
+      {open && (
+        <div className="dsx-pop dsx-range-pop">
+          <div className="dsx-range-presets">
+            {presets.filter((p) => p.key !== "custom").map((p) => (
+              <button key={p.key} className={"dsx-menu-item" + (p.key === value ? " on" : "")}
+                      onClick={() => { onChange(p.key); setOpen(false); }}>
+                <span className="dsx-menu-text">{p.label}</span>
+                {p.key === value && <Icon name="step-ok" size={14} />}
+              </button>
+            ))}
+          </div>
+          {onCustom && (
+            <div className="dsx-range-custom">
+              <div className="dsx-range-cap">自定义</div>
+              <label>开始<input type="date" className="dsx-input" value={s} max={e || maxDate} onChange={(ev) => setS(ev.target.value)} /></label>
+              <label>结束<input type="date" className="dsx-input" value={e} min={s} max={maxDate} onChange={(ev) => setE(ev.target.value)} /></label>
+              <Button kind="primary" size="sm" disabled={!s || !e || s > e}
+                      onClick={() => { onCustom(s, e); setOpen(false); }}>应用</Button>
+            </div>
+          )}
+          {onCompare && (
+            <label className="dsx-range-compare">
+              <Switch checked={!!compare} onChange={onCompare} />
+              <span>对比上一期<small>同样天数，紧挨在前</small></span>
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} disabled={disabled}
+            className={"dsx-switch" + (checked ? " on" : "")} onClick={() => onChange(!checked)}>
+      <i />
+    </button>
+  );
+}
+
+/* ── 环比 ──────────────────────────────────────────────────────────────── */
+
+export type DeltaTone = "good" | "bad" | "flat";
+
+/** 环比胶囊：▲ 22.2%。tone 由调用方按指标方向算（花费涨 = bad）。 */
+export function Delta({ text, up, tone, title }: { text: string; up?: boolean; tone: DeltaTone; title?: string }) {
+  return (
+    <span className={"dsx-delta " + tone} title={title}>
+      {text !== "持平" && <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden>
+        {up ? <path d="M4 1 L7.5 6.5 H0.5 Z" fill="currentColor" /> : <path d="M4 7 L7.5 1.5 H0.5 Z" fill="currentColor" />}
+      </svg>}
+      <span className="dsx-num">{text}</span>
+    </span>
+  );
+}
+
+/* ── 指标即图例 ─────────────────────────────────────────────────────────── */
+
+export type MetricItem = {
+  key: string;
+  label: string;
+  value: string;
+  delta?: { text: string; up: boolean; tone: DeltaTone } | null;
+  hint?: string;
+  /** 这个指标能不能画进图里（比如没有按天数据的就只展示数字）。 */
+  plottable?: boolean;
+  /** 分组小标题：和上一个指标的 group 不同时，在它前面出一行小标题。 */
+  group?: string;
+};
+
+/**
+ * 指标面板：左列指标（数值 + 环比），选中哪个右边就画哪个。KPI 和图表是同一件东西，
+ * 不再「上面一排数字、下面图表又一排芯片」。窄屏时指标列变成横滑的一排，图在下面。
+ */
+export function MetricBoard({ items, selected, onSelect, chartTitle, chartAside, children, footnote, fill = true }: {
+  items: MetricItem[];
+  selected: string;
+  onSelect: (key: string) => void;
+  chartTitle?: ReactNode;
+  chartAside?: ReactNode;
+  children: ReactNode;
+  footnote?: ReactNode;
+  /** 图表撑满左列的高度（图表组件要配合传 fill）。 */
+  fill?: boolean;
+}) {
+  return (
+    <section className="dsx-card dsx-mboard">
+      <div className="dsx-mboard-rail" role="tablist" aria-label="指标">
+        {items.map((m, i) => {
+          const can = m.plottable !== false;
+          const groupHead = m.group && m.group !== items[i - 1]?.group
+            ? <div className="dsx-mboard-group" key={"g:" + m.group}>{m.group}</div> : null;
+          return [groupHead, (
+            <button key={m.key} role="tab" aria-selected={selected === m.key} disabled={!can}
+                    className={"dsx-metric" + (selected === m.key ? " on" : "") + (can ? "" : " static")}
+                    title={m.hint} onClick={() => can && onSelect(m.key)}>
+              <span className="dsx-metric-top">
+                <span className="dsx-metric-label">{m.label}</span>
+                {m.delta && <Delta {...m.delta} />}
+              </span>
+              <span className="dsx-metric-value dsx-num">{m.value}</span>
+            </button>
+          )];
+        })}
+      </div>
+      <div className="dsx-mboard-chart">
+        {(chartTitle || chartAside) && (
+          <div className="dsx-mboard-hd">
+            <div className="dsx-mboard-title">{chartTitle}</div>
+            {chartAside && <div className="dsx-mboard-aside">{chartAside}</div>}
+          </div>
+        )}
+        <div className={"dsx-mboard-body" + (fill ? " fill" : "")}>{children}</div>
+        {footnote && <div className="dsx-foot">{footnote}</div>}
+      </div>
+    </section>
+  );
+}
+
+/** 图例条：外层自己画（指标面板里）。 */
+export function Legend({ items }: { items: { label: string; color?: string; dashed?: boolean }[] }) {
+  return (
+    <div className="dsx-legend">
+      {items.map((it) => (
+        <span key={it.label} className="dsx-legend-item">
+          <i className={it.dashed ? "dashed" : ""} style={it.dashed ? { borderColor: it.color } : { background: it.color }} />
+          {it.label}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** 一组静态 KPI（不连图表的场景）。 */
+export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number }) {
+  return (
+    <section className="dsx-card dsx-stats" style={{ ["--dsx-cols" as string]: String(cols ?? Math.min(items.length, 6)) }}>
+      {items.map((m) => (
+        <div key={m.key} className="dsx-stat" title={m.hint}>
+          <span className="dsx-metric-top">
+            <span className="dsx-metric-label">{m.label}</span>
+            {m.delta && <Delta {...m.delta} />}
+          </span>
+          <span className="dsx-metric-value dsx-num">{m.value}</span>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/* ── 卡片 ──────────────────────────────────────────────────────────────── */
+
+export function Card({ title, desc, actions, children, flush, className, id }: {
+  title?: ReactNode; desc?: ReactNode; actions?: ReactNode; children?: ReactNode;
+  /** 内容贴边（表格、列表）：卡片头之下不再留左右内边距。 */
+  flush?: boolean; className?: string; id?: string;
+}) {
+  return (
+    <section className={"dsx-card" + (flush ? " flush" : "") + (className ? " " + className : "")} id={id}>
+      {(title || actions) && (
+        <div className="dsx-card-hd">
+          <div className="dsx-card-titles">
+            {title && <h2 className="dsx-card-title">{title}</h2>}
+            {desc && <div className="dsx-card-desc">{desc}</div>}
+          </div>
+          {actions && <div className="dsx-card-actions">{actions}</div>}
+        </div>
+      )}
+      <div className="dsx-card-bd">{children}</div>
+    </section>
+  );
+}
+
+/* ── 建议 / 异常卡 ───────────────────────────────────────────────────────── */
+
+export type InsightTone = "bad" | "warn" | "info" | "good";
+const TONE_ICON: Record<InsightTone, string> = { bad: "flag", warn: "flag", info: "assistant", good: "step-ok" };
+const TONE_TEXT: Record<InsightTone, string> = { bad: "影响大", warn: "留意", info: "建议", good: "向好" };
+
+/**
+ * 一条可执行的建议：结论（一句话，加粗）+ 说明 + 影响等级 + 操作。
+ * 对照 Helium 10 的「Impact / Take Action」：异常不只是「有问题」，要说清多严重、点哪去处理。
+ */
+export function InsightCard({ tone, title, detail, meta, impact, actions, onClick }: {
+  tone: InsightTone; title: ReactNode; detail?: ReactNode; meta?: ReactNode;
+  impact?: string; actions?: ReactNode; onClick?: () => void;
+}) {
+  return (
+    <article className={"dsx-insight " + tone + (onClick ? " clickable" : "")} onClick={onClick}>
+      <span className="dsx-insight-ic"><Icon name={TONE_ICON[tone]} size={15} /></span>
+      <div className="dsx-insight-main">
+        <div className="dsx-insight-title">{title}</div>
+        {detail && <div className="dsx-insight-detail">{detail}</div>}
+        <div className="dsx-insight-foot">
+          <span className={"dsx-impact " + tone}>{impact ?? TONE_TEXT[tone]}</span>
+          {meta && <span className="dsx-insight-meta">{meta}</span>}
+          {actions && <span className="dsx-insight-actions" onClick={(e) => e.stopPropagation()}>{actions}</span>}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/* ── 商品格 ─────────────────────────────────────────────────────────────── */
+
+/** 缩略图 + 标题 + ASIN · 附加信息。ASIN 可一键复制；标题点进 ASIN 详情页。 */
+export function ProductCell({ image, title, asin, marketplace, sub, to, size = 40 }: {
+  image?: string | null; title?: string | null; asin?: string | null; marketplace?: string;
+  sub?: ReactNode; to?: string | null; size?: number;
+}) {
+  const href = to === null ? null : to ?? (asin ? `/asin/${encodeURIComponent(asin)}${marketplace ? `?marketplace=${marketplace}` : ""}` : null);
+  const name = title || asin || "—";
+  return (
+    <div className="dsx-prod">
+      <Thumb image={image} size={size} label={name} />
+      <div className="dsx-prod-text">
+        {href ? <Link className="dsx-prod-title" to={href} title={name}>{name}</Link>
+              : <span className="dsx-prod-title plain" title={name}>{name}</span>}
+        <div className="dsx-prod-sub">
+          {asin && <CopyCode text={asin} />}
+          {sub && <span className="dsx-prod-extra">{sub}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Thumb({ image, size = 40, label }: { image?: string | null; size?: number; label?: string }) {
+  const [bad, setBad] = useState(false);
+  if (image && !bad) {
+    return <img className="dsx-thumb" src={image} alt="" loading="lazy" width={size} height={size}
+                style={{ width: size, height: size }} onError={() => setBad(true)} />;
+  }
+  return (
+    <span className="dsx-thumb ph" style={{ width: size, height: size }} aria-label={label}>
+      <Icon name="package" size={Math.round(size * 0.42)} />
+    </span>
+  );
+}
+
+/** 等宽小字 + 悬停出复制按钮。 */
+export function CopyCode({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <span className="dsx-code">
+      <span className="dsx-num">{text}</span>
+      <button type="button" className="dsx-code-copy" title="复制" aria-label={`复制 ${text}`}
+              onClick={async (e) => {
+                e.preventDefault(); e.stopPropagation();
+                try { await navigator.clipboard.writeText(text); setDone(true); window.setTimeout(() => setDone(false), 1200); }
+                catch { /* 非安全上下文没有剪贴板：静默即可，文字本身可选中复制 */ }
+              }}>
+        <Icon name={done ? "step-ok" : "copy"} size={12} />
+      </button>
+    </span>
+  );
+}
+
+/* ── 状态胶囊 / 空状态 / 提示 ─────────────────────────────────────────────── */
+
+export function Pill({ tone = "neutral", children, dot, title }: {
+  tone?: "neutral" | "good" | "warn" | "bad" | "info" | "brand"; children: ReactNode; dot?: boolean; title?: string;
+}) {
+  return <span className={"dsx-pill " + tone} title={title}>{dot && <i />}{children}</span>;
+}
+
+export function EmptyState({ icon = "search", title, desc, action, compact }: {
+  icon?: string; title: ReactNode; desc?: ReactNode; action?: ReactNode; compact?: boolean;
+}) {
+  return (
+    <div className={"dsx-empty" + (compact ? " compact" : "")}>
+      <span className="dsx-empty-ic"><Icon name={icon} size={compact ? 18 : 22} /></span>
+      <div className="dsx-empty-title">{title}</div>
+      {desc && <div className="dsx-empty-desc">{desc}</div>}
+      {action && <div className="dsx-empty-action">{action}</div>}
+    </div>
+  );
+}
+
+/** 页内提示条：neutral（说明）/ warn（需要留意）/ bad（出错了）。一行，右侧可放操作。 */
+export function Notice({ tone = "neutral", children, action, icon }: {
+  tone?: "neutral" | "warn" | "bad" | "good"; children: ReactNode; action?: ReactNode; icon?: string;
+}) {
+  return (
+    <div className={"dsx-notice " + tone} role={tone === "bad" ? "alert" : undefined}>
+      <Icon name={icon ?? (tone === "neutral" ? "help" : tone === "good" ? "step-ok" : "flag")} size={15} />
+      <div className="dsx-notice-text">{children}</div>
+      {action && <div className="dsx-notice-action">{action}</div>}
+    </div>
+  );
+}
+
+/** 「这个数是怎么算的」——问号图标 + 悬停说明。代替页面上一句句散落的口径说明。 */
+export function InfoTip({ children }: { children: ReactNode }) {
+  const id = useId();
+  return (
+    <span className="dsx-infotip" tabIndex={0} aria-describedby={id}>
+      <Icon name="help" size={14} />
+      <span className="dsx-infotip-pop" role="tooltip" id={id}>{children}</span>
+    </span>
+  );
+}
+
+export function Skeleton({ rows = 3, height = 16 }: { rows?: number; height?: number }) {
+  return (
+    <div className="dsx-skel">
+      {Array.from({ length: rows }, (_, i) => <i key={i} style={{ height, width: `${92 - i * 14}%` }} />)}
+    </div>
+  );
+}
+
+/** 横向的占比条（库存可撑天数、预算消耗这类）。 */
+export function Meter({ value, tone = "brand", label }: { value: number; tone?: "brand" | "warn" | "bad" | "good"; label?: ReactNode }) {
+  const pct = Math.max(0, Math.min(1, value));
+  return (
+    <span className="dsx-meter">
+      <span className={"dsx-meter-track " + tone}><i style={{ width: `${pct * 100}%` }} /></span>
+      {label != null && <span className="dsx-meter-label dsx-num">{label}</span>}
+    </span>
+  );
+}
+
+/* ── 筛选格：数字即筛选（库存的断货 / 快断货 / 冗余）───────────────────── */
+
+export type FilterTile<T extends string> = {
+  key: T; label: string; value: ReactNode; tone?: "bad" | "warn" | "good" | "neutral"; hint?: string;
+};
+
+/** 一排可点的状态格：点哪格，下面的列表就只看哪类。再点一次回到「全部」由调用方决定。 */
+export function FilterTiles<T extends string>({ items, value, onChange }: {
+  items: FilterTile<T>[]; value: T; onChange: (v: T) => void;
+}) {
+  return (
+    <div className="dsx-card dsx-ftiles" role="tablist" style={{ ["--dsx-cols" as string]: String(items.length) }}>
+      {items.map((it) => (
+        <button key={it.key} role="tab" aria-selected={value === it.key} title={it.hint}
+                className={"dsx-ftile" + (value === it.key ? " on" : "") + (it.tone ? " " + it.tone : "")}
+                onClick={() => onChange(it.key)}>
+          <span className="dsx-ftile-label">{it.tone && it.tone !== "neutral" && <i className={"dsx-dot " + it.tone} />}{it.label}</span>
+          <span className="dsx-ftile-value dsx-num">{it.value}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

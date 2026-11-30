@@ -11,6 +11,7 @@
  *   分类记忆 = 一事一条的中期记忆，可搜可改可删
  *   统计     = 三层记忆各自的健康状况 + 手动整理
  */
+import { Button, Card, EmptyState, Notice, Pill } from "../../components/ds";
 import { useCallback, useEffect, useState } from "react";
 import { Brain, CheckCircle2, Clock3, Layers, Loader2, RefreshCw, Sparkles, Trash2, XCircle } from "lucide-react";
 import { useAuth } from "../../App";
@@ -186,67 +187,49 @@ export default function MemoryPanel() {
 
   return (
     <div className="mem-panel">
-      <div className="mem-head">
-        <Brain size={16} />
-        <strong>记忆</strong>
-        <span className="mem-hint">
-          这里是 agent 长期记住的东西。标着「⚠ 它推断的」的条目<b>没经过你确认</b>，可以改或删。
-        </span>
-        <button className="tbtn" onClick={() => void load()} disabled={busy} style={{ marginLeft: "auto" }}>
-          {busy ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />} 刷新
-        </button>
+      <div className="kgx-bar">
+        <div className="dsx-seg" role="tablist">
+          {TABS.map((t) => (
+            <button key={t.key} role="tab" aria-selected={view === t.key}
+                    className={view === t.key ? "on" : ""} onClick={() => setView(t.key)}>
+              {t.label}
+              {t.badge ? <em className="kgx-n warn">{t.badge}</em> : null}
+            </button>
+          ))}
+        </div>
+        <Button icon="regenerate" onClick={() => void load()} disabled={busy}>{busy ? "刷新中…" : "刷新"}</Button>
       </div>
+      <Notice tone="neutral" icon="brain">
+        这里是 agent 长期记住的东西。标着「它推断的」的条目<b>没经过你确认</b>，可以改或删。
+      </Notice>
 
-      <div className="mem-tabs">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            className={`mem-tab${view === t.key ? " on" : ""}`}
-            onClick={() => setView(t.key)}
-          >
-            {t.label}
-            {t.badge ? <span className="mem-badge">{t.badge}</span> : null}
-          </button>
-        ))}
-      </div>
-
-      {msg && <div className="mem-msg" onClick={() => setMsg("")}>{msg}</div>}
+      {msg && <Notice tone="good" action={<Button size="sm" kind="ghost" onClick={() => setMsg("")}>知道了</Button>}>{msg}</Notice>}
 
       {view === "pending" && (
         <div className="mem-body">
           {!pending.length && (
-            <div className="mem-empty">
-              <CheckCircle2 size={18} /> 没有待确认的推断。
-              <div className="mem-sub">
-                agent 从你们的对话里总结出规律时，会先放在这里等你点头，不会直接当成事实。
-              </div>
-            </div>
+            <Card><EmptyState compact icon="step-ok" title="没有待确认的推断"
+              desc="agent 从你们的对话里总结出规律时，会先放在这里等你点头，不会直接当成事实。" /></Card>
           )}
           {pending.map((e) => (
-            <div className="mem-card" key={`${e.category}/${e.name}`}>
-              <div className="mem-card-h">
+            <article className="dsx-card memx-card" key={`${e.category}/${e.name}`}>
+              <div className="memx-hd">
                 <strong>{e.name}</strong>
-                <span className="mem-tag">{CATEGORY_LABEL[e.category] || e.category}</span>
+                <Pill tone="brand">{CATEGORY_LABEL[e.category] || e.category}</Pill>
                 {typeof e.sightings === "number" && (
-                  <span className="mem-tag" title="跨了几次整理仍然得出同一个结论">
-                    第 {e.sightings}/{e.promote_after} 次观察
-                  </span>
+                  <Pill title="跨了几次整理仍然得出同一个结论">第 {e.sightings}/{e.promote_after} 次观察</Pill>
                 )}
               </div>
-              <div className="mem-desc">{e.description}</div>
-              <pre className="mem-pre">{e.body}</pre>
-              {e.evidence && <div className="mem-sub">依据：{e.evidence}</div>}
+              <div className="memx-claim">{e.description}</div>
+              <blockquote className="memx-quote">{e.body}</blockquote>
+              {e.evidence && <div className="memx-evi"><span>依据</span>{e.evidence}</div>}
               {isAdmin && (
-                <div className="mem-actions">
-                  <button className="tbtn primary" disabled={busy} onClick={() => void decide(e.name, "confirm")}>
-                    <CheckCircle2 size={14} /> 确认，这是对的
-                  </button>
-                  <button className="tbtn" disabled={busy} onClick={() => void decide(e.name, "reject")}>
-                    <XCircle size={14} /> 不对，驳回
-                  </button>
+                <div className="memx-act">
+                  <Button kind="primary" icon="step-ok" disabled={busy} onClick={() => void decide(e.name, "confirm")}>确认，这是对的</Button>
+                  <Button disabled={busy} onClick={() => void decide(e.name, "reject")}>不对，驳回</Button>
                 </div>
               )}
-            </div>
+            </article>
           ))}
         </div>
       )}

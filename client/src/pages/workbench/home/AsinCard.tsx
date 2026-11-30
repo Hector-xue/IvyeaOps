@@ -1,6 +1,9 @@
 import type { AsinPulse, PulseDelta } from "../../../api/home";
 import { amazonDp } from "../../../lib/marketplaces";
 import { symOfMarketplace } from "../lingxingCurrency";
+import { Link } from "react-router-dom";
+import Icon from "../../../components/Icon";
+import { Button, CopyCode, Delta as DsDelta, Notice, Pill, Skeleton, Thumb } from "../../../components/ds";
 
 export type AsinState =
   | { kind: "idle" }
@@ -32,11 +35,13 @@ function fmtWhen(ts: number): string {
     : d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
 }
 
+/** 环比：排名数字变大是坏事；月销、评论涨是好事；价格只说方向不判好坏（涨价对竞品和自己意义相反）。 */
 function Delta({ v, kind }: { v?: number; kind?: "price" | "bsr" | "count" }) {
   if (v == null || v === 0) return null;
   const up = v > 0;
   const mag = kind === "price" ? Math.abs(v).toFixed(2) : fmtVol(Math.abs(v));
-  return <span className={"asin-delta " + (up ? "up" : "down")}>{up ? "▲" : "▼"}{mag}</span>;
+  const tone = kind === "price" ? "flat" : kind === "bsr" ? (up ? "bad" : "good") : (up ? "good" : "bad");
+  return <DsDelta text={mag} up={up} tone={tone} />;
 }
 
 export default function AsinCard({ asin, label, marketplace, state, onRemove, onRefresh }: {
@@ -47,95 +52,70 @@ export default function AsinCard({ asin, label, marketplace, state, onRemove, on
   onRemove: () => void;
   onRefresh?: () => void;
 }) {
-  const pulse = state.kind === "ok" ? state.pulse : null;
-  const delta = state.kind === "ok" ? state.delta : {};
+  // 后端总会给 current / delta，但缓存里的老记录可能缺字段：缺了就当没有，不能让整页白屏。
+  const pulse = state.kind === "ok" ? state.pulse ?? null : null;
+  const delta = (state.kind === "ok" ? state.delta : null) ?? {};
   const title = pulse?.title || label || asin;
   const busy = state.kind === "loading";
 
   return (
-    <div className="asin-card">
-      <div className="asin-card-hd">
-        {pulse?.image
-          ? <img className="asin-thumb" src={pulse.image} alt="" loading="lazy" />
-          : <div className="asin-thumb asin-thumb-ph">{asin.slice(-2)}</div>}
-        <div className="asin-card-id">
-          <span className="asin-card-title" title={title}>{title}</span>
-          <span className="asin-card-sub">
-            <a href={amazonDp(asin, marketplace)} target="_blank" rel="noreferrer" className="asin-link">{asin}</a>
-            {pulse?.brand && <span className="asin-brand">· {pulse.brand}</span>}
+    <article className="dsx-card ac">
+      <div className="ac-hd">
+        <Thumb image={pulse?.image} size={52} label={title} />
+        <div className="ac-id">
+          {/* 标题点进 ASIN 详情（走势、变化、我的库存利润、相关 Listing 都在那一页）。 */}
+          <Link className="ac-title" title={title}
+                to={`/asin/${encodeURIComponent(asin)}?marketplace=${encodeURIComponent(marketplace)}`}>{title}</Link>
+          <span className="ac-sub">
+            <CopyCode text={asin} />
+            {pulse?.brand && <span>· {pulse.brand}</span>}
+            <a href={amazonDp(asin, marketplace)} target="_blank" rel="noreferrer" className="cw-amz">亚马逊</a>
           </span>
         </div>
-        <div className="asin-card-actions">
-          {onRefresh && (
-            <button className="asin-icon-btn" onClick={onRefresh} disabled={busy} title="实时刷新（消耗 1 次当前数据源调用）">
-              {busy ? <span className="spin" /> : "↻"}
+        <div className="ac-actions">
+          {onRefresh && state.kind !== "idle" && (
+            <button className="ac-icon" onClick={onRefresh} disabled={busy} title="实时刷新（消耗 1 次数据源调用）" aria-label="刷新">
+              <Icon name="regenerate" size={15} className={busy ? "ac-spin" : undefined} />
             </button>
           )}
-          <button className="asin-icon-btn" onClick={onRemove} title="移除">✕</button>
+          <button className="ac-icon" onClick={onRemove} title="移除" aria-label="移除"><Icon name="close" size={15} /></button>
         </div>
       </div>
 
       {state.kind === "idle" && (
-        <button className="asin-fetch-hint" onClick={onRefresh}>点击拉取数据</button>
-      )}
-      {state.kind === "loading" && (
-        <div aria-busy="true" aria-live="polite" style={{ display: "grid", gap: 7, paddingTop: 4 }}>
-          <div className="skeleton" style={{ height: 56, borderRadius: 6 }} />
-          <div className="skeleton line lg" />
-          <div className="skeleton line sm" />
+        <div className="ac-idle">
+          <span>还没拉过这个 ASIN 的数据</span>
+          <Button size="sm" icon="regenerate" onClick={onRefresh}>拉取（1 次调用）</Button>
         </div>
       )}
-      {state.kind === "err" && <div className="pulse-err">⚠ {state.msg}</div>}
-      {state.kind === "ok" && pulse?.error && <div className="pulse-err">⚠ {pulse.error}</div>}
+      {state.kind === "loading" && <Skeleton rows={3} height={18} />}
+      {state.kind === "err" && <Notice tone="bad">{state.msg}</Notice>}
+      {state.kind === "ok" && pulse?.error && <Notice tone="bad">{pulse.error}</Notice>}
 
-      {state.kind === "ok" && !pulse?.error && (
+      {state.kind === "ok" && pulse && !pulse.error && (
         <>
-          <div className="asin-metrics">
-            <div className="asin-metric">
-              <div className="asin-metric-val">{fmtPrice(pulse!.price, marketplace)} <Delta v={delta.price} kind="price" /></div>
-              <div className="asin-metric-label">价格</div>
+          <dl className="ac-metrics">
+            <div><dt>价格</dt><dd><span className="dsx-num">{fmtPrice(pulse!.price, marketplace)}</span><Delta v={delta.price} kind="price" /></dd></div>
+            <div>
+              <dt title={pulse!.bsr_category || undefined}>{pulse!.bsr_category ? `BSR · ${pulse!.bsr_category}` : "BSR 排名"}</dt>
+              <dd><span className="dsx-num">{pulse!.bsr != null ? "#" + fmtVol(pulse!.bsr) : "—"}</span><Delta v={delta.bsr} kind="bsr" /></dd>
+              {pulse!.sub_rank != null && <small className="dsx-num">子类 #{fmtVol(pulse!.sub_rank)}</small>}
             </div>
-            <div className="asin-metric">
-              <div className="asin-metric-val">
-                {pulse!.bsr != null ? "#" + fmtVol(pulse!.bsr) : "—"} <Delta v={delta.bsr} kind="bsr" />
-                {pulse!.sub_rank != null && <span className="asin-subrank">子#{fmtVol(pulse!.sub_rank)}</span>}
-              </div>
-              <div className="asin-metric-label" title={pulse!.bsr_category || undefined}>
-                {pulse!.bsr_category ? `BSR · ${pulse!.bsr_category}` : "BSR 排名"}
-              </div>
-            </div>
-            <div className="asin-metric">
-              <div className="asin-metric-val">{fmtVol(pulse!.est_sales)} <Delta v={delta.est_sales} kind="count" /></div>
-              <div className="asin-metric-label">估算月销</div>
-            </div>
-            <div className="asin-metric">
-              <div className="asin-metric-val">{pulse!.rating != null ? pulse!.rating.toFixed(1) + "★" : "—"}</div>
-              <div className="asin-metric-label">评分</div>
-            </div>
-            <div className="asin-metric">
-              <div className="asin-metric-val">{fmtVol(pulse!.review_count)} <Delta v={delta.review_count} kind="count" /></div>
-              <div className="asin-metric-label">评论数</div>
-            </div>
-            <div className="asin-metric">
-              <div className="asin-metric-val">{pulse!.variations != null ? pulse!.variations : "—"}</div>
-              <div className="asin-metric-label">变体</div>
-            </div>
-          </div>
+            <div><dt>估算月销</dt><dd><span className="dsx-num">{fmtVol(pulse!.est_sales)}</span><Delta v={delta.est_sales} kind="count" /></dd></div>
+            <div><dt>评分</dt><dd><span className="dsx-num">{pulse!.rating != null ? pulse!.rating.toFixed(1) : "—"}</span>{pulse!.rating != null && <span className="ac-star">★</span>}</dd></div>
+            <div><dt>评论数</dt><dd><span className="dsx-num">{fmtVol(pulse!.review_count)}</span><Delta v={delta.review_count} kind="count" /></dd></div>
+            <div><dt>变体</dt><dd><span className="dsx-num">{pulse!.variations != null ? pulse!.variations : "—"}</span></dd></div>
+          </dl>
 
-          {(pulse!.coupon || pulse!.deal) && (
-            <div className="asin-badges">
-              {pulse!.coupon ? <span className="asin-badge coupon">Coupon</span> : null}
-              {pulse!.deal ? <span className="asin-badge deal">活动</span> : null}
-            </div>
-          )}
-
-          <div className="asin-foot">
-            {state.cached
-              ? <span className="asin-cached">缓存 · {fmtWhen(state.ts)}</span>
-              : <span>{fmtWhen(state.ts)} 实时</span>}
+          <div className="ac-foot">
+            <span className="ac-badges">
+              {pulse!.coupon ? <Pill tone="brand">Coupon</Pill> : null}
+              {pulse!.deal ? <Pill tone="warn">活动中</Pill> : null}
+            </span>
+            <span className="ac-when"><i className={"dsx-dot " + (state.cached ? "idle" : "good")} />{state.cached ? `缓存 · ${fmtWhen(state.ts)}` : `${fmtWhen(state.ts)} 实时`}</span>
           </div>
         </>
       )}
-    </div>
+    </article>
   );
 }

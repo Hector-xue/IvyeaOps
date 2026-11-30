@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchCockpitStatus } from "../../../api/cockpit";
+import { Button, Card, EmptyState, Notice } from "../../../components/ds";
 
 /**
  * 经营侧面板（促销日历 / 广告看板）的失败态。
@@ -31,21 +32,20 @@ export default function LingXingGate({ error }: { error: string }) {
   if (!error) return null;
 
   // 还没问出结果：先显示原始错误，别闪一下"未配置"再改口。
-  if (notReady !== true) return <div className="cp-error">{error}</div>;
+  // 凭证失效（2001013 这类）是「接上了但连不上」，给一个直接去修的入口。
+  if (notReady !== true) {
+    return (
+      <Notice tone="bad" action={<Button size="sm" onClick={() => navigate("/store?panel=config")}>怎么修</Button>}>
+        {error}
+      </Notice>
+    );
+  }
 
   return (
-    <div className="cp-empty">
-      <div className="cp-empty-title">还没接上领星</div>
-      <div className="cp-empty-desc">
-        促销日历和广告看板读的是你自己店铺的经营数据，需要先填领星 OpenAPI 凭证并打开数据总开关。
-        <br />配好之后回到这里点「立即刷新」即可；想让它「打开就有数」，在同一页把「驾驶舱预热」也打开。
-      </div>
-      <div style={{ marginTop: 12 }}>
-        {/* 阶段 1 合并后这里改成打开板块内的配置对话框，不再整页跳转。 */}
-        <button className="cp-btn primary" onClick={() => navigate("/lingxing?tab=config")}>
-          去配置领星
-        </button>
-      </div>
-    </div>
+    <Card>
+      <EmptyState icon="lingxing" title="还没接上领星"
+        desc="促销日历和广告看板读的是你自己店铺的经营数据，需要先填领星 OpenAPI 凭证并打开数据总开关。配好之后回到这里点「刷新」；想让它打开就有数，在同一页把「驾驶舱预热」也打开。"
+        action={<Button kind="primary" onClick={() => navigate("/store?panel=config")}>去配置领星</Button>} />
+    </Card>
   );
 }

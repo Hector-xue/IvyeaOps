@@ -206,3 +206,21 @@ def test_dsh_sessions_are_counted(tmp_path, monkeypatch):
     assert recs[0]["output"] == 25          # output + reasoning
     assert recs[0]["cache_read"] == 9_000
     assert recs[0]["model"] == "deepseek-v4-flash"
+
+
+def test_claude_scan_is_incremental_and_matches_full_parse(tmp_path, monkeypatch):
+    """会话 jsonl 只追加：第二次扫只读新增部分，结果必须和从头读一样；写了一半的末行不能被算两次。"""
+    import json
+    monitor._JSONL_CACHE.clear()
+    (tmp_path / "p").mkdir()
+    f = tmp_path / "p" / "s.jsonl"
+    row = lambda n: json.dumps({"message": {"model": "claude-opus-5", "usage": {"input_tokens": n, "output_tokens": 1}}})
+    f.write_text(row(1) + "\n" + row(2) + "\n" + row(4)[:10], encoding="utf-8")  # 末行写了一半
+    monkeypatch.setattr(monitor, "_claude_projects", lambda: tmp_path)
+    assert monitor._scan_claude_sessions(0)[0]["input"] == 3
+    with open(f, "a", encoding="utf-8") as fh:
+        fh.write(row(4)[10:] + "\n" + row(8))  # 补完半行 + 一条不带换行的末行
+    assert monitor._scan_claude_sessions(0)[0]["input"] == 15
+    assert monitor._scan_claude_sessions(0)[0]["input"] == 15  # 重复扫不重复算
+    f.write_text(row(100) + "\n", encoding="utf-8")  # 文件被重写变短 → 从头读
+    assert monitor._scan_claude_sessions(0)[0]["input"] == 100

@@ -41,6 +41,8 @@ export const THEMES: readonly ThemeDef[] = [
   // 调色板继承门道（同一份 --md-c-*，只偏移了表面与线的几档），所以 accent
   // 和门道是同一个值：浅色 #4078f2、深色 #61afef。静谧与门道的区别不在颜色，
   // 在形状 —— 见 styles/quiet-skin.css。
+  // 常春藤：Ivyea Kit 的纸与墨，2026-11 起的默认。形状层与琉璃共用（见 lucent-tokens.css 末尾）。
+  { id: "ivy-light",     name: "常春藤", icon: "❦", accent: "#3d5a2a", mode: "light" },
   { id: "quiet-light",   name: "静谧·浅", icon: "○", accent: "#16a34a", mode: "light" },
   { id: "quiet-dark",    name: "静谧·深", icon: "●", accent: "#4ade80", mode: "dark"  },
   // 门道两套：同一套调色板 + 线条直角风。
@@ -77,7 +79,7 @@ export const THEMES: readonly ThemeDef[] = [
  * **只影响没存过主题的浏览器。** 已经存过的人不受影响 —— 换默认值不会去改
  * 别人已经选好的东西，那是下面 migrateTheme 的职责，而这次没有推迁移版本号。
  */
-export const DEFAULT_THEME = "lucent-light";
+export const DEFAULT_THEME = "ivy-light";
 
 /** localStorage 键。写在这里，免得四个启动路径各拼一遍字符串。 */
 export const THEME_KEY = "ivyea-ops.theme";
@@ -86,7 +88,7 @@ export const THEME_KEY = "ivyea-ops.theme";
  * 用户之后手动选的任何主题都不会再被覆盖。
  */
 const MIGRATION_KEY = "ivyea-ops.theme.v";
-const MIGRATION = "3";
+const MIGRATION = "4";
 
 /**
  * 历次换默认主题时，不粗暴对待存量用户。
@@ -113,7 +115,9 @@ export function migrateTheme(): boolean {
     const current = localStorage.getItem(THEME_KEY);
     // 没存过 = 新用户，直接吃默认值，不必提示
     if (!isThemeId(current)) return false;
-    if (current.startsWith("quiet-")) return false;
+    // v4（常春藤）只换走停在**上一个默认值**上的人 —— 琉璃·浅是 v3 之后新装的默认，
+    // 停在它上面的绝大多数人从没打开过主题选择器。手动挑过别的主题的一律不动。
+    if (current !== "lucent-light") return false;
     localStorage.setItem(THEME_KEY, DEFAULT_THEME);
     return true;
   } catch {
@@ -167,7 +171,7 @@ export function themeSkin(id: string | null | undefined): "flat" | "quiet" | "lu
   const themeId = getTheme(id).id;
   if (themeId.startsWith("mendao-")) return "flat";
   if (themeId.startsWith("quiet-")) return "quiet";
-  if (themeId.startsWith("lucent-")) return "lucent";
+  if (themeId.startsWith("lucent-") || themeId === "ivy-light") return "lucent";
   return "classic";
 }
 
@@ -179,4 +183,6 @@ export function applyThemeAttrs(id: string): void {
   // 让浏览器自带控件（滚动条、表单、日期选择器）也跟着走。少了它，
   // 浅色主题上会冒出一条深色滚动条。
   root.style.colorScheme = themeMode(id);
+  // 界面规范 v2（styles/ds.css）按明暗取「纸底 / 白卡」：浅色是纸底白卡，深色反过来。
+  root.setAttribute("data-mode", themeMode(id));
 }

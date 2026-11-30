@@ -28,7 +28,6 @@ _DEFAULTS: Dict[str, Any] = {
     "vision_ai_providers": "openai,assistant",
     # 资讯板块 RSS 源（留空用内置默认源）。每行一个：url | 来源名 | 分类
     # 分类 ∈ {ai_industry, amazon_seller}，省略默认 ai_industry。
-    "news_feeds": "",
     # Hermes LLM — primary model (written to ~/.hermes/.env + config.yaml)
     # provider: deepseek | anthropic | openai | openrouter | google | groq | together | custom
     # Saving any of these auto-syncs into Hermes config; no gateway restart needed.
@@ -242,6 +241,12 @@ _DEFAULTS: Dict[str, Any] = {
     "cockpit_sync_enabled": False,        # 默认关，用户开了才后台拉数据
     "cockpit_sync_minutes": 30,           # 预热间隔（分钟）
     "cockpit_sync_days": 7,               # 预热多少天的广告报表
+    # --- 经营分析（BI）数据仓 -------------------------------------------------
+    # 每店每天调一次领星「产品表现」入本地库。默认关：这个接口的令牌桶是**整个领星
+    # 账号所有应用共享**的（官方文档原话），后台拉数会挤占你其他系统的配额，得你点头。
+    "bi_sync_enabled": False,
+    "bi_backfill_days": 90,               # 回填多少天（领星单次跨度上限 92 天，这里按天调，不受限）
+    "bi_currency": "CNY",                 # 金额折算币种：CNY / USD（领星按它的汇率折算）
     # 注意：促销临期 / 广告异常的**飞书提醒不在这里**，在 IvyeaAgent 的巡检规则里
     # （它有节流去重、卡片版式、审批按钮和定时器）。这边再放一套阈值只会变成
     # 两处配置打架、或者一个根本不生效的开关。阈值在「系统配置 → 飞书」那一屏。

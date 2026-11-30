@@ -4,9 +4,11 @@ import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { errText } from "../../lib/errText";
 
+// 精装输入框（界面规范 v3）：和 components/ds 的 dsx-input 同一档 —— 白底、细边、8px 圆角、34px 高。
+// 领星那几块大量用行内样式引用它，改这一处全部跟着走。
 export const inputStyle: React.CSSProperties = {
-  background: "var(--bg1)", border: "1px solid var(--b)", borderRadius: 3,
-  padding: "5px 7px", fontSize: "var(--fs-11)", color: "var(--t)", outline: "none",
+  background: "var(--x-card, #fff)", border: "1px solid rgb(13 18 16 / .15)", borderRadius: 8,
+  height: 34, padding: "0 10px", fontSize: 14, color: "var(--x-ink, var(--t))", outline: "none",
   fontFamily: "inherit", boxSizing: "border-box",
 };
 
@@ -23,49 +25,46 @@ export const inputStyle: React.CSSProperties = {
  * 必须比 primary 更扎眼。
  */
 export function Btn({ onClick, children, primary, danger, disabled, title }: any) {
+  // 2026-11-29：改用精装按钮（dsx-btn），和全站其他板块同一种按钮。
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={"cp-btn" + (danger ? " danger" : primary ? " primary" : "")}
+      className={"dsx-btn" + (danger ? " danger" : primary ? " primary" : "")}
     >{children}</button>
   );
 }
 
 export function L({ t, children }: { t: string; children: any }) {
-  return <div style={{ display: "grid", gap: 3, fontSize: "var(--fs-10)", color: "var(--t3)" }}><span>{t}</span>{children}</div>;
+  return <label className="lxu-field"><span>{t}</span>{children}</label>;
 }
 
 export function Section({ title, children }: any) {
   return (
-    <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--b)" }}>
-      <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)", marginBottom: 4 }}>{title}</div>{children}
+    <div className="lxu-section">
+      <div className="lxu-section-hd">{title}</div>{children}
     </div>
   );
 }
 
 export function Chip({ on, label, warn }: { on: boolean; label: string; warn?: boolean }) {
-  const color = warn ? "var(--amber)" : on ? "var(--acc)" : "var(--t3)";
-  return (
-    <span style={{ fontSize: "var(--fs-11)", color, display: "inline-flex", alignItems: "center", gap: 5 }}>
-      <span style={{ width: 7, height: 7, borderRadius: "50%", background: color, display: "inline-block" }} />{label}
-    </span>
-  );
+  return <span className={"dsx-pill " + (warn ? "warn" : on ? "good" : "")}><i />{label}</span>;
 }
 
 export const TICKET_STATUS_ZH: Record<string, string> = {
   reviewing: "复核中", awaiting_human: "待确认", executed: "已执行", rolled_back: "已回滚",
   guardrail_blocked: "护栏拦截", review_rejected: "复核否决", rejected: "已驳回", failed: "失败", executing: "执行中",
 };
-const TICKET_STATUS_COLOR: Record<string, string> = {
-  reviewing: "var(--amber)", awaiting_human: "var(--amber)", executed: "var(--acc)", rolled_back: "var(--blue)",
-  guardrail_blocked: "var(--red)", review_rejected: "var(--red)", rejected: "var(--t3)", failed: "var(--red)",
+const TICKET_STATUS_TONE: Record<string, "warn" | "good" | "info" | "bad" | "neutral"> = {
+  reviewing: "warn", awaiting_human: "warn", executing: "info", executed: "good", rolled_back: "info",
+  guardrail_blocked: "bad", review_rejected: "bad", rejected: "neutral", failed: "bad",
 };
 export function TicketStatus({ s }: { s: string }) {
   return (
-    <span style={{ fontSize: "var(--fs-10)", color: TICKET_STATUS_COLOR[s] || "var(--t3)", whiteSpace: "nowrap" }}>
-      {s === "reviewing" && <span className="lx-spin-dot" />}{TICKET_STATUS_ZH[s] || s}
+    <span className={"dsx-pill " + (TICKET_STATUS_TONE[s] || "neutral")}>
+      {s === "reviewing" || s === "executing" ? <span className="lx-spin-dot" /> : <i />}{TICKET_STATUS_ZH[s] || s}
     </span>
   );
 }
@@ -83,9 +82,14 @@ export function fmtCell(v: any) {
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
+/** 「11-28 10:51」，跨年才带年份。和全站其它时间写法一致（components/insights/ui 的 fmtWhen）。 */
 export function fmtTs(ts?: string) {
   if (!ts) return "—";
-  try { return new Date(ts).toLocaleString("zh-CN", { hour12: false }); } catch { return ts; }
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return ts;
+  const p = (n: number) => String(n).padStart(2, "0");
+  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`;
 }
 export function fmtDur(s: number) {
   const m = Math.floor(s / 60);
@@ -144,36 +148,35 @@ export function LxTable({ rows, cols, pageSize = 50, filterable = true, empty = 
   };
 
   if (!rows.length) {
-    return <div style={{ padding: 30, textAlign: "center", color: "var(--t3)", fontSize: "var(--fs-11)" }}>{empty}</div>;
+    return <div className="lxu-empty">{empty}</div>;
   }
   return (
     <div>
       {(filterable && rows.length > 10) && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderBottom: "1px solid var(--b)" }}>
-          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="筛选…"
-            style={{ ...inputStyle, width: 160 }} />
-          <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>{q ? `${sorted.length}/${rows.length}` : `${rows.length}`} 条 · 点表头排序</span>
+        <div className="lxu-filter">
+          <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="筛选这张表…"
+            style={{ ...inputStyle, width: 200 }} />
+          <span>{q ? `${sorted.length} / ${rows.length}` : `${rows.length}`} 条 · 点表头排序</span>
         </div>
       )}
       <div style={{ overflowX: "auto" }}>
-        <table className="lx-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "var(--fs-11)" }}>
+        <table className="dsx-table lxu-table">
           <thead>
             <tr>{cols.map((c) => (
-              <th key={c.key} onClick={() => toggleSort(c.key)} style={{
-                textAlign: c.num ? "right" : "left", padding: "7px 10px", color: sort?.key === c.key ? "var(--t)" : "var(--t3)",
-                borderBottom: "1px solid var(--b)", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none",
-              }}>{c.label}{sort?.key === c.key ? (sort.dir === "desc" ? " ▾" : " ▴") : ""}</th>
+              <th key={c.key} onClick={() => toggleSort(c.key)}
+                  className={"sortable" + (c.num ? " num" : "") + (sort?.key === c.key ? " on" : "")}
+                  aria-sort={sort?.key === c.key ? (sort.dir === "desc" ? "descending" : "ascending") : undefined}>
+                {c.label}{sort?.key === c.key && <span className="dsx-sort">{sort.dir === "desc" ? "↓" : "↑"}</span>}
+              </th>
             ))}</tr>
           </thead>
           <tbody>
             {shown.map((r, i) => (
-              <tr key={i} style={{ borderBottom: "1px solid var(--b)" }}>
+              <tr key={i}>
                 {cols.map((c) => (
-                  <td key={c.key} style={{
-                    padding: "6px 10px", color: "var(--t2)", whiteSpace: "nowrap", verticalAlign: "top",
-                    textAlign: c.num ? "right" : "left", fontVariantNumeric: c.num ? "tabular-nums" : undefined,
-                    maxWidth: c.maxWidth ?? 260, overflow: "hidden", textOverflow: "ellipsis",
-                  }}>{c.render ? c.render(r) : fmtCell(r[c.key])}</td>
+                  <td key={c.key} className={c.num ? "num" : undefined} style={{ maxWidth: c.maxWidth ?? 260 }}>
+                    {c.render ? c.render(r) : fmtCell(r[c.key])}
+                  </td>
                 ))}
               </tr>
             ))}
@@ -181,10 +184,12 @@ export function LxTable({ rows, cols, pageSize = 50, filterable = true, empty = 
         </table>
       </div>
       {pages > 1 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderTop: "1px solid var(--b)", fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-          <Btn onClick={() => setPage(Math.max(0, p - 1))} disabled={p === 0}>‹ 上一页</Btn>
+        <div className="dsx-table-foot">
           <span>第 {p + 1} / {pages} 页 · 共 {sorted.length} 条</span>
-          <Btn onClick={() => setPage(Math.min(pages - 1, p + 1))} disabled={p >= pages - 1}>下一页 ›</Btn>
+          <span className="lxu-pager">
+            <Btn onClick={() => setPage(Math.max(0, p - 1))} disabled={p === 0}>上一页</Btn>
+            <Btn onClick={() => setPage(Math.min(pages - 1, p + 1))} disabled={p >= pages - 1}>下一页</Btn>
+          </span>
         </div>
       )}
     </div>
