@@ -86,8 +86,10 @@ export const BOARDS: BoardEntry[] = [
     pathLabel: "~/待审批", admin: false, key: "agents", ready: true,
   },
   {
-    to: "/schedules", icon: "schedule", label: "定时任务", group: "automation",
-    pathLabel: "~/定时任务", admin: false, key: "agents", ready: true,
+    // 原「定时任务」：按业务线看各个自动化环节（定时任务模板、后台同步、买家来信……）。
+    // 旧路由 /schedules 跳到这里。
+    to: "/automation", icon: "schedule", label: "自动化", group: "automation",
+    pathLabel: "~/自动化", admin: false, key: "agents", ready: true,
   },
 
   // ── 工具（旧壳「工具」段，顺序不变）───────────────────────────────────────
@@ -270,7 +272,7 @@ export function classicSections(v: Visibility): NavSection[] {
     .filter((s) => s.items.length > 0);
 }
 
-/** 新壳侧边栏的一级项（任务台 / 能力市场 / 定时任务）。 */
+/** 新壳侧边栏的一级项（任务台 / 能力市场 / 收件箱 / 待审批 / 自动化）。 */
 export function primaryItems(v: Visibility): BoardEntry[] {
   const groups: NavGroup[] = ["console", "capability", "automation"];
   return READY.filter((b) => groups.includes(b.group) && canSee(b, v));

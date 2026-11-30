@@ -114,6 +114,8 @@ def _tickets() -> List[Dict[str, Any]]:
             "ts": _ms(t.get("created_at")) or int(time.time() * 1000),
             "link": f"/store?tab=tickets&focus={t.get('id')}",
             "sticky": True,
+            # 哪个自动化环节产生的（auto:neg_cleanup / run:<id> / manual）——自动化页按它数「待人工」
+            "source": str(t.get("source") or ""),
         })
     return out
 
@@ -183,6 +185,7 @@ def _alerts() -> List[Dict[str, Any]]:
 
 def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
     from app.services import schedules as sc
+    from app.services.automation import TEMPLATE_NAMES as _TEMPLATE_STEPS
     out = []
     cutoff = time.time() - _RECENT_S
     for task in sc.list_tasks(principal, is_admin):
@@ -200,7 +203,9 @@ def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
                 "title": f"定时任务「{task.get('name')}」{'跑失败了' if failed else '跑完了'}",
                 "body": str((r.get("error") if failed else r.get("output")) or "")[:160],
                 "ts": _ms(finished),
-                "link": f"/schedules?task={task['id']}",
+                # 模板建的任务在自动化页是一个环节，自己建的在「自定义任务」那条线
+                "link": "/automation?step=" + (_TEMPLATE_STEPS.get(task.get("name") or "")
+                                               or f"task:{task['id']}"),
             })
     return out
 
@@ -228,6 +233,7 @@ def _mail() -> List[Dict[str, Any]]:
             "ts": _ms(m.get("received_at")),
             "link": f"/inbox?mail={m['id']}",
             "sticky": True,
+            "source": "mail_draft" if m.get("status") == "drafted" else "mail_sync",
         })
     for m in mail.list_messages(status="notice", kind="notice", limit=50):
         if m.get("urgency") != "high":

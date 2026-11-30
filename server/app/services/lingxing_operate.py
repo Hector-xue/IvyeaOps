@@ -710,8 +710,10 @@ def _op_summary(intent: Dict[str, Any]) -> str:
     return f"{intent.get('change')}"
 
 
-async def create_manual_ticket(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Build a ticket from a hand-entered operation (any supported op type)."""
+async def create_manual_ticket(payload: Dict[str, Any], source: str = "manual") -> Dict[str, Any]:
+    """Build a ticket from a hand-entered operation (any supported op type).
+
+    ``source`` 标明工单从哪来（自动化页的环节按它数「待人工」，例如 ``auto:neg_cleanup``）。"""
     op_type = payload.get("op_type")
     op = OP_TYPES.get(op_type or "")
     if not op:
@@ -734,7 +736,7 @@ async def create_manual_ticket(payload: Dict[str, Any]) -> Dict[str, Any]:
             intent["bid"] = float(payload["bid"])
         if payload.get("opt"):
             intent["opt"] = payload["opt"]
-        return await create_ticket(intent, source="manual")
+        return await create_ticket(intent, source=source)
 
     nf = op["num_field"]
     if not payload.get("target_id"):
@@ -768,7 +770,7 @@ async def create_manual_ticket(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
     if payload.get("opt"):
         intent["opt"] = payload["opt"]
-    return await create_ticket(intent, source="manual")
+    return await create_ticket(intent, source=source)
 
 
 async def create_tickets_batch(payloads: List[Dict[str, Any]],
@@ -780,7 +782,7 @@ async def create_tickets_batch(payloads: List[Dict[str, Any]],
     errors: List[Dict[str, Any]] = []
     for i, p in enumerate((payloads or [])[:50]):
         try:
-            t = await create_manual_ticket(dict(p))
+            t = await create_manual_ticket(dict(p), source=source)
             created.append(t["id"])
         except _gw.LingXingError as e:
             errors.append({"index": i, "error": str(e),

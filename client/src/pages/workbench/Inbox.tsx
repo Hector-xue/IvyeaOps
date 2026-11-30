@@ -34,11 +34,12 @@ export default function Inbox() {
   const [data, setData] = useState<InboxResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
   const navigate = useNavigate();
   const seq = useRef(0);
   // ?mail=<id>：买家来信在收件箱里就地打开（看原话、改草稿、发送），不另开一个板块。
   const [params, setParams] = useSearchParams();
+  // ?filter=mail：自动化页「买家来信」环节的「去看」直接落到这一类
+  const [filter, setFilter] = useState<Filter>(() => (params.get("filter") as Filter) || "all");
   const mailId = params.get("mail") || "";
 
   const load = useCallback(async () => {

@@ -1,0 +1,70 @@
+"""自动化页：GET /api/automation/overview · /steps/{id} · 启停 / 立即跑 / 试运行与正常。
+
+读：有「智能体会话」板块权限的人都能看（和原来的定时任务页同一道门）。
+改：只给管理员——这里的开关会改系统配置（领星自动建议、BI 同步、收信……）和别人建的任务。
+"""
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from app.core.security import require_admin, require_user_info
+from app.services import automation as auto
+
+router = APIRouter()
+
+
+class EnableBody(BaseModel):
+    enabled: bool
+
+
+class ModeBody(BaseModel):
+    mode: str
+
+
+@router.get("/overview")
+def overview(force: bool = False, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    who = str(info.get("email") or info.get("id") or "")
+    return auto.overview(principal=who, force=force)
+
+
+@router.get("/steps/{step_id}")
+def step(step_id: str, _i: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    try:
+        return auto.step_detail(step_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个环节") from exc
+
+
+@router.post("/steps/{step_id}/enable")
+def enable(step_id: str, body: EnableBody, _a: str = Depends(require_admin),
+           info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    try:
+        return auto.set_enabled(step_id, body.enabled, principal=str(info.get("email") or ""),
+                                role=str(info.get("role") or "admin"))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个环节") from exc
+    except (auto.StepError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/steps/{step_id}/mode")
+def mode(step_id: str, body: ModeBody, _a: str = Depends(require_admin)) -> Dict[str, Any]:
+    try:
+        return auto.set_mode(step_id, body.mode)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个环节") from exc
+    except auto.StepError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/steps/{step_id}/run")
+async def run(step_id: str, _a: str = Depends(require_admin)) -> Dict[str, Any]:
+    try:
+        return await auto.run_now(step_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个环节") from exc
+    except auto.StepError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

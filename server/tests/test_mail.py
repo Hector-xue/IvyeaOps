@@ -29,6 +29,9 @@ from app.services import mail_service as mail
 def _clean(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(secret_env, "get", lambda name, default="": default)
+    # py3.9：别的测试文件 asyncio.run 之后当前线程没有事件循环了，而有几个模块在**首次导入**时
+    # 建 asyncio.Lock（要 get_event_loop）。补一个，让这个文件和测试顺序无关。
+    asyncio.set_event_loop(asyncio.new_event_loop())
     mail._last_error.update(text="", at=0.0)
     yield
 

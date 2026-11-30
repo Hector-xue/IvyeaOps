@@ -1850,6 +1850,14 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/mail/messages", (url: string) => ({
     items: MAILS().filter((m) => !url.includes("status=drafted") || m.status === "drafted"),
   })],
+  // 自动化页（P3）。各种状态都给一个：正常 / 试运行 / 未启用 / 已停用 / 异常 / 被前置连接挡住。
+  ["/automation/steps/", (url: string) => {
+    const id = decodeURIComponent(url.split("/automation/steps/")[1]?.split(/[/?]/)[0] || "");
+    const s = AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
+    return { ...s, runs: AUTO_RUNS, prompt: s.kind === "schedule" ? "拉一下我所有店铺昨天的 SP 广告数据，找出花费高但 0 单的词……只读。" : undefined,
+      pending_items: s.pending ? [{ title: "否词 · cheap camping chair", link: "/store?tab=tickets", at: Date.now() / 1000 - 3600 }] : [] };
+  }],
+  ["/automation/overview", () => AUTO()],
   // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
   // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。
   // ?cx=off：全新安装，五张全是「未连接」。
@@ -1889,6 +1897,53 @@ function CONNS() {
   Object.assign(items[5], { state: "ok", summary: "已连接 · 服务器告警没配", checked_at: t - 86400,
     detail: "飞书应用只配在 IvyeaAgent 那边：巡检卡片、审批、飞书对话正常；服务器 CPU 告警读的是这边，点开把同一个应用填进来。" });
   return items;
+}
+
+const AUTO_RUNS = [
+  { at: Date.now() / 1000 - 3 * 3600, status: "done", trigger: "scheduled",
+    summary: "## 昨日广告巡检\n1. 「露营椅自动-宽泛」花费 $42、0 单：建议否词 cheap camping chair\n2. JP-手动-精准 ACOS 31%，高于目标 23%：降竞价 10%" },
+  { at: Date.now() / 1000 - 27 * 3600, status: "error", trigger: "scheduled", summary: "IvyeaAgent 不可用：服务未连接" },
+];
+
+function AUTO() {
+  const t = Date.now() / 1000;
+  const st = (id: string, lane: string, kind: string, name: string, desc: string, state: string, extra: Record<string, unknown> = {}) => ({
+    id, lane, kind, name, desc, writes: false, link: "", when: "", state,
+    state_word: ({ normal: "正常", trial: "试运行", off: "未启用", stopped: "已停用", error: "异常" } as Record<string, string>)[state],
+    done: null, pending: 0, last_at: 0, note: "", blocked: "", toggle: true, mode: null, runs: [], ...extra,
+  });
+  return {
+    lanes: [
+      { id: "research", name: "选品调研" }, { id: "listing", name: "上架 Listing" }, { id: "ads", name: "广告" },
+      { id: "inventory", name: "库存补货" }, { id: "service", name: "售后客服" }, { id: "supply", name: "采购发货" },
+      { id: "custom", name: "自定义任务" }, { id: "sync", name: "数据同步" },
+    ],
+    steps: [
+      st("category_scan", "research", "schedule", "每日类目机会扫描", "在你监控的关键词里找搜索量涨、竞争还不高的细分词和新品。", "off", { when: "每天 08:00" }),
+      st("category_weekly", "research", "schedule", "每周类目周报", "监控的关键词和竞品上周有什么变化。", "normal", { when: "每周一 09:00", done: 1, last_at: t - 2 * 86400, task_id: "t2" }),
+      st("keyword_trend", "research", "schedule", "关键词趋势周报", "核心关键词的搜索量、点击集中度、广告竞价走势。", "off", { when: "每周一 09:30" }),
+      st("listing_jobs", "listing", "job", "Listing 套图作业", "采集、文案、整套主图在后台跑。", "normal", { done: 14, last_at: t - 5 * 3600, toggle: false, link: "/listing" }),
+      st("listing_watch", "listing", "schedule", "自有 Listing 变动监控", "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", "off", { when: "每天 10:00" }),
+      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "error", { when: "每天 09:00", done: 6, last_at: t - 3 * 3600, task_id: "t1", error: "IvyeaAgent 不可用：服务未连接" }),
+      st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00", link: "/store?tab=ads" }),
+      st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", done: 7, pending: 3, last_at: t - 86400 }),
+      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "normal", { when: "每天 08:30", done: 7, last_at: t - 5 * 3600, task_id: "t3" }),
+      st("restock", "inventory", "schedule", "补货建议", "按库存和近 30 天销量算每个 SKU 该补多少。", "off", { when: "每周三 09:00" }),
+      st("mail_sync", "service", "flag", "买家来信分类", "收亚马逊买家消息并分类。", "normal", { when: "每 5 分钟", done: 12, pending: 2, last_at: t - 120 }),
+      st("mail_draft", "service", "flag", "回复起草", "新的买家消息自动起草回复，等你改好点发送。", "off", { when: "收到即起草" }),
+      st("asin_alert", "service", "watch", "ASIN 异动", "监控的 ASIN 评分、排名、价格变了就提醒。", "normal", { done: 4, last_at: t - 7200, toggle: false }),
+      st("task:c1", "custom", "custom", "每周竞品 Listing 对比", "对比我和三个竞品的标题、五点……", "normal", { when: "每周五 15:00", done: 1, last_at: t - 4 * 86400, task_id: "c1" }),
+      st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false }),
+      st("cockpit_sync", "sync", "flag", "广告看板预热", "后台提前取好广告报表。", "normal", { when: "每 30 分钟", last_at: t - 900 }),
+    ],
+    header: { running: [{ label: "Listing 套图作业", link: "/automation?step=listing_jobs" }], running_count: 1,
+      done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
+    funnels: {
+      ads: [{ label: "巡检", value: 6 }, { label: "建议 / 候选", value: 7 }, { label: "待确认工单", value: 3 }, { label: "已执行", value: 2 }],
+      service: [{ label: "来信", value: 12 }, { label: "已分类", value: 12 }, { label: "待回复", value: 2 }, { label: "已回复", value: 9 }],
+    },
+    generated_at: t,
+  };
 }
 
 function MAILS() {

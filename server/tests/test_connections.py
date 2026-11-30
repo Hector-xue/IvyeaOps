@@ -28,6 +28,9 @@ def _clean(monkeypatch, tmp_path):
     # 每个测试一个空的 data 目录、不读开发机环境变量里的真凭据。
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(secret_env, "get", lambda name, default="": default)
+    # py3.9：别的测试文件 asyncio.run 之后当前线程没有事件循环了，而有几个模块在**首次导入**时
+    # 建 asyncio.Lock（要 get_event_loop）。补一个，让这个文件和测试顺序无关。
+    asyncio.set_event_loop(asyncio.new_event_loop())
     conn._bg_running.clear()
     yield
     conn._bg_running.clear()
