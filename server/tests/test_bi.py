@@ -212,3 +212,34 @@ def test_parse_range_defaults_and_swaps():
     s, e = q.parse_range("", "")
     assert s < e
     assert q.parse_range("2026-11-10", "2026-11-01") == ("2026-11-01", "2026-11-10")
+
+
+def test_switching_currency_never_mixes_rows(monkeypatch):
+    """换了折算币种、旧币种的天还没重拉完：只统计当前币种，没重拉的天标成未同步。"""
+    _seed()
+    # 11-04 已按新币种 USD 重拉，11-03 还是 CNY
+    warehouse.replace_day(1, "2026-11-04", "USD", [source.normalize_row(_doc_row(
+        asin="B0AAAAAAAA", amount="14", order_items=1, sessions_total=10))])
+    warehouse.replace_day(2, "2026-11-04", "USD", [])
+    monkeypatch.setattr(sync, "currency", lambda: "USD")
+    t = q.totals("2026-11-03", "2026-11-04", None)
+    assert t["amount"] == 14                                  # 不是 14 + 一堆人民币
+    s = {d["day"]: d for d in q.series("2026-11-03", "2026-11-04", None)}
+    assert s["2026-11-03"]["complete"] is False and s["2026-11-04"]["complete"] is True
+    assert q.table("asin", "2026-11-03", "2026-11-04", None)["currency"] == "USD"
+
+
+def test_movers_and_export_see_rows_beyond_page_cap(monkeypatch):
+    """涨跌榜和导出用全量：超过 5000 行时，跌得最多的那批和尾部的行都不能丢。"""
+    warehouse.save_stores([{"sid": 1, "name": "UK", "country": "UK"}])
+    n = 5003
+    cur = [source.normalize_row(_doc_row(asin=f"B0{i:08d}", amount=str(100 + i))) for i in range(n)]
+    prev = [source.normalize_row(_doc_row(asin=f"B0{i:08d}", amount="100")) for i in range(n)]
+    cur.append(source.normalize_row(_doc_row(asin="B0DROPDROP", amount="0")))
+    prev.append(source.normalize_row(_doc_row(asin="B0DROPDROP", amount="900")))
+    warehouse.replace_day(1, "2026-11-01", "CNY", prev)
+    warehouse.replace_day(1, "2026-11-02", "CNY", cur)
+    mv = q.movers("2026-11-02", "2026-11-02", None)
+    assert mv["down"] and mv["down"][0]["asin"] == "B0DROPDROP"
+    lines = q.export_csv("asin", "2026-11-02", "2026-11-02", None).splitlines()
+    assert len(lines) == 1 + n + 1                             # 表头 + 全部行

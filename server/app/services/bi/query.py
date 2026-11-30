@@ -10,6 +10,8 @@
 * **Buybox 按 Sessions 加权**；评分 / 评论数 / 排名 / 库存 / 可售天数这类时点指标取
   区间内**最后一天**的值，不求和。
 * **金额都是同一个折算币种**（数据仓 ``currency`` 列），所以跨店铺可以直接相加。
+  换了折算币种后，旧币种的天要等后台一天天重拉（每轮有调用上限）；在那之前**只统计
+  当前币种的行**，没重拉到的天在趋势里显示为未同步，绝不把人民币和美元加在一起。
 * 某天某店还没同步到，和那天真的 0 销售是两回事：趋势里每天带 ``complete`` 标记。
 """
 from __future__ import annotations
@@ -58,10 +60,16 @@ def prev_range(start: str, end: str) -> Tuple[str, str]:
     return (s - timedelta(days=n)).isoformat(), (s - timedelta(days=1)).isoformat()
 
 
+def _current_currency() -> str:
+    from app.services.bi import sync   # 延迟导入：sync 会拉起领星客户端
+    return sync.currency()
+
+
 def _where(start: str, end: str, sids: Optional[List[int]], alias: str = "") -> Tuple[str, List[Any]]:
+    """bi_asin_daily 和 bi_sync_days 共用：两张表都有 day / sid / currency 列。"""
     a = f"{alias}." if alias else ""
-    sql = f"{a}day >= ? AND {a}day <= ?"
-    params: List[Any] = [start, end]
+    sql = f"{a}day >= ? AND {a}day <= ? AND {a}currency = ?"
+    params: List[Any] = [start, end, _current_currency()]
     if sids:
         sql += f" AND {a}sid IN ({','.join('?' * len(sids))})"
         params += list(sids)
@@ -178,13 +186,13 @@ def _latest_points(start: str, end: str, sids: Optional[List[int]], key_sql: str
     return out
 
 
-def table(dim: str, start: str, end: str, sids: Optional[List[int]], *,
-          sort: str = "amount", desc: bool = True, limit: int = 200, offset: int = 0,
-          q: str = "", compare: bool = True) -> Dict[str, Any]:
+def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
+                sort: str = "amount", desc: bool = True, q: str = "",
+                compare: bool = True) -> List[Dict[str, Any]]:
+    """明细的**全部**行（已排序）。分页在 table() 里切；涨跌榜和导出直接用全量，
+    不能先截断再找 —— 截掉的恰好可能是跌得最多的那批。"""
     dim = dim if dim in DIMS else "asin"
     sort = sort if sort in SORTABLE else "amount"
-    limit = max(1, min(int(limit or 200), 5000))
-    offset = max(0, int(offset or 0))
     key = {"asin": "d.asin", "parent": "CASE WHEN d.parent_asin != '' THEN d.parent_asin ELSE d.asin END",
            "store": "''"}[dim]
     w, p = _where(start, end, sids, "d")
@@ -230,7 +238,17 @@ def table(dim: str, start: str, end: str, sids: Optional[List[int]], *,
     # 没有值的（比如没广告的 ACOS）不管升降序都排最后
     has = [x for x in out if x.get(sort) is not None]
     has.sort(key=lambda x: x[sort], reverse=desc)
-    out = has + [x for x in out if x.get(sort) is None]
+    return has + [x for x in out if x.get(sort) is None]
+
+
+def table(dim: str, start: str, end: str, sids: Optional[List[int]], *,
+          sort: str = "amount", desc: bool = True, limit: int = 200, offset: int = 0,
+          q: str = "", compare: bool = True) -> Dict[str, Any]:
+    dim = dim if dim in DIMS else "asin"
+    sort = sort if sort in SORTABLE else "amount"
+    limit = max(1, min(int(limit or 200), 5000))
+    offset = max(0, int(offset or 0))
+    out = _table_rows(dim, start, end, sids, sort=sort, desc=desc, q=q, compare=compare)
     return {"dim": dim, "total": len(out), "rows": out[offset:offset + limit],
             "currency": _currency(), "start": start, "end": end}
 
@@ -238,15 +256,15 @@ def table(dim: str, start: str, end: str, sids: Optional[List[int]], *,
 def movers(start: str, end: str, sids: Optional[List[int]], n: int = 5) -> Dict[str, List[Dict[str, Any]]]:
     """销售额变化最大的 ASIN：拉动最多的、拖累最多的（按绝对额，不按百分比 ——
     小基数的 +500% 没有意义）。"""
-    t = table("asin", start, end, sids, sort="amount_delta", desc=True, limit=5000)["rows"]
+    t = _table_rows("asin", start, end, sids, sort="amount_delta", desc=True)
     up = [r for r in t if (r.get("amount_delta") or 0) > 0][:n]
-    down = sorted([r for r in t if (r.get("amount_delta") or 0) < 0], key=lambda r: r["amount_delta"])[:n]
+    down = [r for r in reversed(t) if (r.get("amount_delta") or 0) < 0][:n]
     return {"up": up, "down": down}
 
 
 def _currency() -> str:
-    cov = warehouse.coverage()
-    return cov.get("currency") or ""
+    # 查询只统计当前设置的币种（见 _where），标签也跟着它，不再取数据仓里随便一行
+    return _current_currency()
 
 
 def overview(start: str, end: str, sids: Optional[List[int]], compare: bool = True) -> Dict[str, Any]:
@@ -280,7 +298,10 @@ _EXPORT_COLS = [
 
 def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: str = "amount",
                q: str = "") -> str:
-    t = table(dim, start, end, sids, sort=sort, limit=5000, q=q)
+    dim = dim if dim in DIMS else "asin"
+    sort = sort if sort in SORTABLE else "amount"
+    # 导出全部匹配的行，不受页面分页 / 5000 行上限影响
+    t = {"currency": _currency(), "rows": _table_rows(dim, start, end, sids, sort=sort, q=q)}
     cols = [c for c in _EXPORT_COLS if dim == "asin" or c[0] not in ("asin",)]
     if dim == "store":
         cols = [c for c in cols if c[0] not in ("asin", "parent_asin", "item_name", "avg_star",
