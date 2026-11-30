@@ -129,8 +129,8 @@ def _text_provider_chain() -> list[str]:
         chain = out or ["ivyea-agent", "deepseek", "assistant", "codex", "claude"]
 
     # IvyeaAgent is the default brain everywhere: lead with it regardless of the
-    # configured order (graceful fallback to the rest if it's down). The panel
-    # bridge passes skip_agent=True to drop it and avoid agent→ops→agent nesting.
+    # configured order (graceful fallback to the rest if it's down). Text synthesis
+    # runs with use_tools=False, so calling it from inside an agent turn cannot recurse.
     def _lead_with_agent(c: list[str]) -> list[str]:
         return ["ivyea-agent"] + [p for p in c if p != "ivyea-agent"]
 
@@ -822,7 +822,7 @@ async def _stream_apimart(prompt: str) -> AsyncGenerator[str, None]:
                     raise RuntimeError(f"apimart error: {event.get('error', event)}")
 
 
-async def generate_text(prompt: str, skip_agent: bool = False,
+async def generate_text(prompt: str,
                         inject_retrieval: bool = True) -> str:
     """Plain text-only LLM generation — NO tools, NO Sorftime MCP.
 
@@ -834,7 +834,7 @@ async def generate_text(prompt: str, skip_agent: bool = False,
     """
     failures: list[str] = []
 
-    if not skip_agent and "ivyea-agent" in _text_provider_chain():
+    if "ivyea-agent" in _text_provider_chain():
         try:
             parts: list[str] = []
             # inject_retrieval=False 给的是**要被机器读的输出**（标题、JSON）：
@@ -2013,7 +2013,6 @@ async def synthesize(
     query: str,
     marketplace: str,
     data: Dict[str, Any],
-    skip_agent: bool = False,
     source: str = "Sorftime",
 ) -> AsyncGenerator[tuple[str, str], None]:
     """Async generator yielding (provider_name, text_chunk) tuples.
@@ -2023,14 +2022,13 @@ async def synthesize(
     tokens arrive immediately; CLI runners buffer their output internally and
     are kept as fallbacks. On total failure, yields ('error', diagnostic_text).
 
-    skip_agent=True drops the ivyea-agent provider — used when the caller is
-    *itself* the IvyeaAgent (the panel bridge), to avoid agent→ops→agent nesting.
+    任务台里的 agent 也走这里。以前会把 ivyea-agent 从链里摘掉防嵌套，结果只配了 agent
+    主脑的用户从任务台永远出不了报告；而这条路本来就是 use_tools=False 的纯文本生成，
+    它调不了工具，也就套不了娃。
     """
     prompt = _build_prompt(mode, query, marketplace, data, source=source)
     failures: list[str] = []
     chain = _text_provider_chain()
-    if skip_agent:
-        chain = [p for p in chain if p != "ivyea-agent"]
 
     for provider in chain:
         if provider == "ivyea-agent":

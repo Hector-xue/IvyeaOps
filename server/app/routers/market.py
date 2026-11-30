@@ -142,7 +142,7 @@ async def generate_report(mode: str, query: str, marketplace: str,
         raise RuntimeError(f"{_source_label(data_source)} 数据采集失败：{detail}")
     parts: list[str] = []
     provider = "unknown"
-    async for prov, chunk in ai_synthesis_service.synthesize(mode, query, marketplace, data, skip_agent=True, source=_source_label(data_source)):
+    async for prov, chunk in ai_synthesis_service.synthesize(mode, query, marketplace, data, source=_source_label(data_source)):
         if prov == "_attempt":
             continue
         if prov == "error":

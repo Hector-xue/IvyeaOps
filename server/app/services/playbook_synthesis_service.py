@@ -312,21 +312,16 @@ async def synthesize(
     price: str,
     cost: str,
     data: Dict[str, Any],
-    skip_agent: bool = False,
     source: str = "Sorftime",
 ) -> AsyncGenerator[tuple[str, str], None]:
     """Fallback path: feed pre-fetched selected-source data to the provider chain
     (ivyea-agent / deepseek / assistant / codex / claude). Yields (provider, chunk); on total
-    failure yields ('error', diagnostic).
-
-    skip_agent=True drops ivyea-agent (caller is already the agent — the panel bridge)."""
+    failure yields ('error', diagnostic)."""
     prompt = _fallback_prompt(mode, query, marketplace, price, cost, data, source=source)
     failures: list[str] = []
     # 2026-08-06: hermes 已不在 _text_provider_chain() 的候选里（见 _VALID_TEXT_PROVIDERS），
     # 这里不必再单独过滤；兜底顺序按真实可用性排（deepseek 用官方 key，assistant 槽随用户配置）。
     chain = _text_provider_chain() or ["deepseek", "assistant", "codex", "claude"]
-    if skip_agent:
-        chain = [p for p in chain if p != "ivyea-agent"]
 
     for provider in chain:
         if provider == "ivyea-agent":

@@ -17,8 +17,7 @@ def test_market_generate_report_persists_to_history(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sorftime_service, "keyword_pipeline", fake_kw)
 
-    async def fake_synth(mode, q, m, data, skip_agent=False, source='Sorftime'):
-        assert skip_agent is True            # bridge must not re-enter the agent
+    async def fake_synth(mode, q, m, data, source='Sorftime'):
         yield ("_attempt", "deepseek")
         yield ("deepseek", "# 市场调研报告\n正文")
 
@@ -39,8 +38,7 @@ def test_playbook_generate_report_persists_to_history(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sorftime_service, "keyword_pipeline", fake_kw)
 
-    async def fake_synth(mode, q, m, price, cost, data, skip_agent=False, source="Sorftime"):
-        assert skip_agent is True
+    async def fake_synth(mode, q, m, price, cost, data, source="Sorftime"):
         assert source == "Sorftime"
         yield ("_attempt", "deepseek")
         yield ("deepseek", "# 打法推荐\n正文")
@@ -64,8 +62,7 @@ def test_deep_generate_report_persists_to_history(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sif_service, "keyword_competition", fake_kw)
 
-    async def fake_gen(prompt, skip_agent=False):
-        assert skip_agent is True
+    async def fake_gen(prompt):
         return "# 关键词竞争分析报告\n正文"
 
     monkeypatch.setattr(ai_synthesis_service, "generate_text", fake_gen)
@@ -78,29 +75,50 @@ def test_deep_generate_report_persists_to_history(tmp_path, monkeypatch):
     assert len(hist) == 1 and hist[0]["tool"] == "keyword" and hist[0]["report"]
 
 
-def test_synthesize_skip_agent_excludes_ivyea_agent(monkeypatch):
-    monkeypatch.setattr(ai_synthesis_service, "_text_provider_chain", lambda: ["ivyea-agent", "deepseek"])
+def test_report_from_the_console_uses_the_main_brain_without_tools(monkeypatch):
+    """只配了 agent 主脑的用户，从任务台也要出得了报告；不带工具就不会套娃。"""
+    sent = {}
+
+    class Resp:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        async def aiter_lines(self):
+            for ln in ("event: token", 'data: {"text": "# 报告"}', ""):
+                yield ln
+
+    class Client:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def stream(self, method, url, json=None, headers=None):
+            sent.update(json)
+            return Resp()
+
+    from app.services import ivyea_agent_service
+    monkeypatch.setattr(ivyea_agent_service, "ensure_available", lambda: {"available": True})
+    monkeypatch.setattr(ai_synthesis_service.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(ai_synthesis_service, "_text_provider_chain", lambda: ["ivyea-agent"])
     monkeypatch.setattr(ai_synthesis_service, "_build_prompt", lambda *a, **k: "p")
-    called = {"agent": False}
-
-    async def fake_agent(prompt, failures):
-        called["agent"] = True
-        yield ("_attempt", "ivyea-agent")
-
-    async def fake_ds(prompt, failures):
-        yield ("_attempt", "deepseek")
-        yield ("deepseek", "ok")
-
-    monkeypatch.setattr(ai_synthesis_service, "_try_ivyea_agent", fake_agent)
-    monkeypatch.setattr(ai_synthesis_service, "_try_deepseek", fake_ds)
 
     async def run():
-        return [(p, c) async for p, c in
-                ai_synthesis_service.synthesize("keyword", "q", "US", {}, skip_agent=True)]
+        return [(p, c) async for p, c in ai_synthesis_service.synthesize("keyword", "q", "US", {})]
 
     out = asyncio.run(run())
-    assert called["agent"] is False
-    assert any(p == "deepseek" for p, _ in out)
+    assert ("ivyea-agent", "# 报告") in out
+    assert sent["use_tools"] is False and "ops_bridge" not in sent
 
 
 def test_default_text_chain_leads_with_ivyea_agent():
@@ -124,7 +142,7 @@ def test_market_data_source_dispatch(monkeypatch, tmp_path):
     monkeypatch.setattr(sellersprite_service, "keyword_pipeline", ss_kw)
     monkeypatch.setattr(sorftime_service, "keyword_pipeline", sf_kw)
 
-    async def fake_synth(mode, q, m, data, skip_agent=False, source='Sorftime'):
+    async def fake_synth(mode, q, m, data, source='Sorftime'):
         yield ("deepseek", "# r")
 
     monkeypatch.setattr(ai_synthesis_service, "synthesize", fake_synth)
@@ -149,7 +167,7 @@ def test_playbook_data_source_dispatch_and_prompt_label(monkeypatch, tmp_path):
         seen["pipeline"] = "sorftime"
         return ({"keyword_detail": {"volume": 100}}, [])
 
-    async def fake_synth(mode, q, m, price, cost, data, skip_agent=False, source="Sorftime"):
+    async def fake_synth(mode, q, m, price, cost, data, source="Sorftime"):
         seen["source"] = source
         yield ("deepseek", "# playbook")
 

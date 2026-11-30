@@ -95,7 +95,7 @@ def test_model_failure_leaves_the_title_alone(monkeypatch):
 
 
 def _fake_generate(text: str):
-    async def _gen(prompt, skip_agent=False, inject_retrieval=True):
+    async def _gen(prompt, inject_retrieval=True):
         assert inject_retrieval is False, "起名是给机器读的输出，必须关掉检索注入"
         return text
     return _gen

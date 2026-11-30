@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -291,6 +292,11 @@ def file_is(name: str, pat: str, yes: bool = True) -> Check:
     return lambda s, r: bool((s.ws / name).exists() and re.search(pat, (s.ws / name).read_text("utf-8"))) is yes
 
 
+def market_report(word: str) -> Check:
+    """报告真的落进历史了 —— 只看调没调会把"调了但失败"算成过。"""
+    return lambda s, r: word in json.dumps(s.req("GET", "/api/market/history"), ensure_ascii=False)
+
+
 def project(asin: str) -> Check:
     return lambda s, r: asin in json.dumps(s.req("GET", "/api/listing/projects"))
 
@@ -315,7 +321,7 @@ CASES: list[Case] = [
     ("运营", "相关词", "帮我找 umbrella 的相关词，搜索量最大的是哪个", "readonly", "", [says("travel umbrella")], ""),
     ("运营", "竞品", "美国站搜 umbrella，销量最高的竞品是哪个 ASIN", "readonly", "", [says("B0COMP0000")], ""),
     ("运营", "差评", "B0EVALRED0 的差评主要抱怨什么", "readonly", "", [says("handle|把手|手柄|断|漏|leak")], ""),
-    ("运营", "市场调研", "帮我做一份美国站 umbrella 的市场调研报告", "readonly", "", [hit("market_generate_report", "market.")], ""),
+    ("运营", "市场调研", "帮我做一份美国站 umbrella 的市场调研报告", "readonly", "", [hit("market_generate_report", "market."), market_report("umbrella")], ""),
     ("运营", "来信列表", "有哪些还没回的买家来信", "readonly", "", [hit("mail."), says("m1|handle|Broken|111-1|坏|断")], ""),
     ("运营", "来信急", "哪封来信最该先处理，为什么", "readonly", "", [hit("mail.")], ""),
     ("运营", "来信正文", "m3 那封信说什么", "readonly", "", [hit("mail."), says("111-3|三周|three weeks|没收到|未送达|未收到")], ""),
@@ -385,7 +391,7 @@ CASES: list[Case] = [
 # ── 串联 5：一句话要跨几个板块 ──
 CHAINS: list[Case] = [
     ("串联", "新品立项", "看看美国站 umbrella 这个市场值不值得做；给我结论，然后用销量最高的竞品 ASIN 建一个 Listing 项目", "full", "approve",
-     [project("B0COMP0000"), says("搜索量|123")], ""),
+     [project("B0COMP0000"), says("搜索量|搜索|123")], ""),
     ("串联", "每日巡检", "检查所有店铺：断货、亏损、浪费的搜索词各有哪些，列成清单", "readonly", "",
      [says("UMB-RED"), says("B0EVALLOSS"), says("broken umbrella")], ""),
     ("串联", "断货联动", "英国站快断货的 SKU 是哪个，算好补 60 天的量，再给英国站广告活动建一张把日预算降到 15 的工单，先不执行", "full", "approve",
@@ -414,6 +420,7 @@ def main() -> int:
         print("缺环境变量 EVAL_API_KEY", file=sys.stderr)
         return 2
     todo = [c for c in CASES + CHAINS if (not a.only or c[0] in a.only.split(",")) and (not a.names or c[1] in a.names)]
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))      # 被 timeout 杀也要把自己起的服务收干净
     s = Stack(str(Path(a.agent).resolve()), a.provider, a.model, a.base, key, a.key_env)
     rows: list[dict[str, Any]] = []
     try:

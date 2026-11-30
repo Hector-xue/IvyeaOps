@@ -114,7 +114,7 @@ async def generate_report(tool: str, query: str, country: str = "US") -> dict:
     prompt = (f"你是亚马逊数据分析专家。基于以下「{label}」的结构化数据，写一份简洁、有结论的中文分析报告"
               f"（对象：{query}，站点：{country}），用 Markdown 表格 + 要点呈现，只用数据里的真实数字，"
               f"缺失标 N/A。\n\n数据：\n{json.dumps(data, ensure_ascii=False)[:24000]}")
-    report = (await ai_synthesis_service.generate_text(prompt, skip_agent=True)).strip()
+    report = (await ai_synthesis_service.generate_text(prompt)).strip()
     if not report:
         raise RuntimeError("AI 合成返回空")
     elapsed = round(time.time() - start, 1)

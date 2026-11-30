@@ -149,7 +149,7 @@ async def generate_report(mode: str, query: str, marketplace: str,
     parts: list[str] = []
     provider = "unknown"
     async for prov, chunk in playbook_synthesis_service.synthesize(
-            mode, query, marketplace, price, cost, data, skip_agent=True,
+            mode, query, marketplace, price, cost, data,
             source=_source_label(data_source)):
         if prov == "_attempt":
             continue
