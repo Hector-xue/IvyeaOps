@@ -1,5 +1,7 @@
 """跑测试不许停掉 / 升级 / 写入这台机器上真的在跑的 IvyeaAgent（见 conftest 第七件）。"""
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -17,18 +19,8 @@ def test_agent_address_is_not_the_real_one():
     assert ":8765" not in svc.base_url()
 
 
-def test_request_urls_with_tokens_do_not_reach_the_log(monkeypatch):
-    import logging
-
-    from app.core import obs
-    root, log = logging.getLogger(), logging.getLogger("httpx")
-    handlers, level, old = list(root.handlers), root.level, log.level
-    monkeypatch.setattr(obs, "_configured", False)
-    try:
-        log.setLevel(logging.NOTSET)
-        obs.configure_logging()
-        assert not log.isEnabledFor(logging.INFO) and log.isEnabledFor(logging.WARNING)
-    finally:
-        root.handlers[:] = handlers
-        root.setLevel(level)
-        log.setLevel(old)
+def test_request_urls_with_tokens_do_not_reach_the_log():
+    """放子进程里跑：configure_logging 改的是进程级的 logging，会连累后面的测试。"""
+    code = ("import logging\nfrom app.core import obs\nobs.configure_logging()\nlog = logging.getLogger('httpx')\n"
+            "assert not log.isEnabledFor(logging.INFO) and log.isEnabledFor(logging.WARNING)")
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], check=True)

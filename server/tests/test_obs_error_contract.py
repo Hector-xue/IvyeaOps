@@ -152,10 +152,13 @@ def test_failed_requests_log_at_info_not_debug(client, caplog):
     """出错的请求正是用户会来报的那些 —— 它们必须在默认级别（INFO）就能看到，
     不能因为降噪把它们藏进 DEBUG。"""
     with caplog.at_level(logging.INFO, logger="ivyea.main"):
-        client.get("/api/skill/list")   # 未登录 → 401
+        # 用不存在的接口：登录态会被别的测试改掉，404 不会
+        r = client.get("/api/no-such-endpoint")
 
-    assert any("/api/skill/list" in rec.getMessage() and rec.levelno >= logging.INFO
-               for rec in caplog.records), "4xx 必须记在 INFO"
+    assert r.status_code == 404
+    # 只认被测的 logger：TestClient 底下的 httpx 也会记一行同样的 URL，曾让这条一直假通过
+    assert any(rec.name == "ivyea.main" and "/api/no-such-endpoint" in rec.getMessage()
+               and rec.levelno >= logging.INFO for rec in caplog.records), "4xx 必须记在 INFO"
 
 
 def test_tail_log_missing_file_is_empty(tmp_path):
