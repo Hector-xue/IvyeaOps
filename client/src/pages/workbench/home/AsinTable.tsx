@@ -106,6 +106,7 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove }: {
                         <CopyCode text={r.asin} />
                         {pulse?.brand && <span className="amx-brand">{pulse.brand}</span>}
                         {pulse?.coupon ? <Pill tone="brand">Coupon</Pill> : null}
+                        {pulse?.deal ? <Pill tone="warn">活动中</Pill> : null}
                         <a href={amazonDp(r.asin, marketplace)} target="_blank" rel="noreferrer" className="amx-amz"
                           title="在亚马逊打开">亚马逊 ↗</a>
                       </span>
@@ -119,6 +120,12 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove }: {
                       <span className="dsx-num">{pulse!.bsr != null ? "#" + fmtVol(pulse!.bsr) : "—"}</span>
                       <Change v={delta.bsr} kind="rank" />
                       {pulse!.bsr_category && <small>{pulse!.bsr_category}</small>}
+                      {/* 同时有大类和子类排名时（卖家精灵、或 Sorftime 两级都给排名）子类也要看得到 */}
+                      {pulse!.sub_rank != null && (
+                        <small title={pulse!.sub_category || undefined}>
+                          子类 #{fmtVol(pulse!.sub_rank)}{pulse!.sub_category ? ` · ${pulse!.sub_category}` : ""}
+                        </small>
+                      )}
                     </td>
                     <Num label="月销" change={<Change v={delta.est_sales} kind="count" />}>{fmtVol(pulse!.est_sales)}</Num>
                     <Num label="评分">{pulse!.rating != null ? <>{pulse!.rating.toFixed(1)}<span className="amx-star">★</span></> : "—"}</Num>
