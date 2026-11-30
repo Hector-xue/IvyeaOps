@@ -213,6 +213,8 @@ GET /api/settings | settings.get | R4 | 读系统配置 | 返回里带全部密�
 PATCH /api/settings | settings.update | R4 | 改系统配置 | 会改密钥和执行档位，只能在系统配置页由人操作
 GET /api/settings/feishu | settings.feishu | R0 | 飞书状态 | 飞书接入状态（不含密钥）
 POST /api/settings/feishu | settings.feishu_action | R4 | 改飞书配置 | 会改审批白名单，只能由人操作
+GET /api/settings/search | settings.search | R0 | 网页搜索状态 | Agent 联网搜索用的是哪一家
+POST /api/settings/search | settings.search_update | R4 | 改网页搜索密钥 | 写入密钥，只能由人操作
 GET /api/settings/amazon | settings.amazon | R0 | 亚马逊 API 状态 | 亚马逊官方 API 接入状态（不含密钥）
 POST /api/settings/amazon | settings.amazon_update | R4 | 改亚马逊凭据 | 写入密钥，只能由人操作
 POST /api/settings/amazon/action | settings.amazon_action | R1 | 校验亚马逊 API | verify 真打一次接口 / profiles 列广告档案

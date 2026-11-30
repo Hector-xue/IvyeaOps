@@ -21,7 +21,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import permissions as module_permissions
 from app.core.config import settings
-from app.services.capabilities import grants, policy, registry, results, table, tasks
+from app.services.capabilities import cards, grants, policy, registry, results, table, tasks
 from app.services.capabilities.invoke import InvokeError, invoke
 
 logger = logging.getLogger("ivyea.services.ops_tools")
@@ -1089,7 +1089,20 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
     out = {"ok": True, "tool": meta, "result": shaped}
     if more:
         out["truncated"] = more
+    try:
+        card = cards.build(name, meta.get("title") or name, _CARD_BOARD.get(name) or meta.get("module") or "",
+                           _CARD_PAGE.get(name) or meta.get("page") or "", _jsonable(result))
+    except Exception:  # noqa: BLE001 —— 画不出卡片不能影响结果本身
+        logger.warning("结果卡片生成失败 %s", name, exc_info=True)
+        card = None
+    if card:
+        out["card"] = card
     return out
+
+
+#: 老工具挂的模块是权限用的，和数据所属板块不是一回事
+_CARD_BOARD = {"bi_query": "bi", "store_inventory": "store_insights", "store_profit": "store_insights"}
+_CARD_PAGE = {"bi_query": "/bi", "store_inventory": "/store", "store_profit": "/store"}
 
 
 def _audit(name: str, risk: str, ctx_mode: str, principal: dict[str, Any], res: dict[str, Any]) -> None:

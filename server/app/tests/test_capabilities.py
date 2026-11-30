@@ -548,3 +548,92 @@ def test_base_url_uses_loopback_for_local_agent(monkeypatch):
     assert r._bridge_base_url(Req()) == "https://ops.example.com/api/ivyea-agent-bridge"
 
 
+
+
+# ── 结果卡片 ────────────────────────────────────────────────────────────────
+
+from app.services.capabilities import cards  # noqa: E402
+
+
+def _card(value, board="bi"):
+    return cards.build("x", "标题", board, "/bi", value)
+
+
+def test_daily_series_becomes_a_line_sorted_by_day():
+    rows = [{"day": f"2026-11-{d:02d}", "amount": d * 10.0, "spend": 1.5, "acos": 0.12} for d in (3, 1, 2, 4)]
+    c = _card({"total": {"amount": 1}, "series": rows, "movers": [{"k": 1}, {"k": 2}]})
+    assert c["chart"] == {"type": "line", "x": "day", "y": ["amount", "spend"]}
+    assert [r["day"] for r in c["rows"]] == [f"2026-11-{d:02d}" for d in (1, 2, 3, 4)]
+    assert {x["key"]: x["fmt"] for x in c["columns"]}["acos"] == "pct"
+
+
+def test_same_day_twice_is_not_a_single_line():
+    rows = [{"day": "2026-11-01", "store": s, "amount": 1.0} for s in "abc"]
+    c = _card({"series": rows})
+    assert c["chart"] is None or c["chart"]["type"] == "bar"
+
+
+def test_ranking_becomes_bars_and_keeps_total():
+    c = _card({"rows": [{"asin": f"B0{i:08d}", "amount": float(i), "currency": "USD"} for i in range(100)]})
+    assert c["chart"]["type"] == "bar" and c["total"] == 100 and len(c["rows"]) == cards.MAX_ROWS and c["currency"] == "USD"
+
+
+def test_money_in_different_currencies_is_never_on_one_axis():
+    rows = [{"store": s, "sales": 10.0, "orders": 3, "currency": cur} for s, cur in (("UK", "GBP"), ("DE", "EUR"), ("JP", "JPY"))]
+    c = _card({"rows": rows}, "store_insights")
+    assert c["currency"] == "" and c["chart"]["y"] == ["orders"]
+    assert all(r["currency"] for r in c["rows"])
+
+
+@pytest.mark.parametrize("value", [
+    {}, [], "文本", {"rows": []}, {"rows": [{"asin": "B0"}]}, {"rows": [{"secret_field": 1, "x": 2}, {"secret_field": 3, "x": 4}]},
+    {"rows": [{"amount": "不是数字", "asin": "a"}, {"amount": 2, "asin": "b"}]}, None, 5])
+def test_unclear_data_draws_nothing_or_only_known_columns(value):
+    c = _card(value)
+    assert c is None or {x["key"] for x in c["columns"]} <= set(cards.FIELDS)
+
+
+def test_unknown_fields_never_leak_into_the_card():
+    c = _card({"rows": [{"asin": "a", "amount": 1.0, "api_key": "sk-x"}, {"asin": "b", "amount": 2.0, "api_key": "sk-y"}]})
+    assert "sk-" not in json.dumps(c)
+
+
+@pytest.mark.parametrize("bad", ["javascript:alert(1)", "http://insecure/x.png", "//evil/x.png"])
+def test_unsafe_images_drop_the_column(bad):
+    c = _card({"rows": [{"asin": "a", "image": bad, "amount": 1.0}, {"asin": "b", "image": bad, "amount": 2.0}]})
+    assert "image" not in {x["key"] for x in c["columns"]}
+
+
+def test_config_like_boards_have_no_card():
+    assert _card({"rows": [{"name": "a", "status": "b"}, {"name": "c", "status": "d"}]}, "skill") is None
+
+
+def test_nested_metrics_are_lifted():
+    c = _card([{"asin": "a", "metrics": {"price": 9.9, "bsr": 12}}, {"asin": "b", "metrics": {"price": 8.0, "bsr": 3}}], "home")
+    assert {"price", "bsr"} <= {x["key"] for x in c["columns"]}
+
+
+def test_card_travels_with_the_call_but_not_inside_the_result(app, monkeypatch):
+    import dataclasses
+    rows = [{"asin": f"B{i}", "amount": float(i)} for i in range(5)]
+    monkeypatch.setitem(ops._TOOL_BY_NAME, "bi_query",
+                        dataclasses.replace(ops._TOOL_BY_NAME["bi_query"], handler=lambda a: {"rows": rows}))
+    res = call("bi_query", {}, ctx=_ctx("none"))
+    assert res["card"]["page"] == "/bi" and "card" not in res["result"]
+
+
+def test_rewind_route_checks_ownership_and_passes_conflicts_through(monkeypatch):
+    from fastapi import HTTPException
+    from app.routers import ivyea_agent as r
+    monkeypatch.setattr(r.console_sessions, "can_access", lambda sid, p, a: sid == "mine")
+    info = {"id": "admin", "role": "admin", "email": "admin"}
+    with pytest.raises(HTTPException) as e:
+        r.chat_rewind(r.ChatRewindBody(session_id="theirs", turn=0), info)
+    assert e.value.status_code == 403
+    err = r.svc.IvyeaAgentError("HTTP 409")
+    err.payload = {"ok": False, "error": "conflict", "detail": "有文件被改过"}
+
+    def boom(_p):
+        raise err
+    monkeypatch.setattr(r.svc, "chat_rewind", boom)
+    assert r.chat_rewind(r.ChatRewindBody(session_id="mine", turn=0), info)["error"] == "conflict"

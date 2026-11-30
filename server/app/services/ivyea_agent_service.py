@@ -39,6 +39,8 @@ _VISION_SLOT_PUSHED = False
 class IvyeaAgentError(RuntimeError):
     """Base error for IvyeaAgent bridge failures."""
 
+    payload: dict[str, Any] = {}
+
 
 class IvyeaAgentUnavailable(IvyeaAgentError):
     """The local IvyeaAgent service is not reachable."""
@@ -166,6 +168,7 @@ def request_json(
     except urllib.error.HTTPError as exc:
         raw = exc.read()
         detail = ""
+        body: dict[str, Any] = {}
         if raw:
             try:
                 body = _decode_json(raw)
@@ -178,7 +181,10 @@ def request_json(
         # 对已摘除依赖的调用。
         if exc.code == 404:
             raise IvyeaAgentNotFound(msg) from exc
-        raise IvyeaAgentError(msg) from exc
+        err = IvyeaAgentError(msg)
+        # 4xx 的正文往往就是答复（"有冲突""正在跑"），留给调用方按正常结果处理
+        err.payload = body if 400 <= exc.code < 500 else {}
+        raise err from exc
     except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
         raise IvyeaAgentUnavailable(str(exc)) from exc
 
@@ -600,6 +606,18 @@ def chat_stream(payload: dict[str, Any]) -> Any:
     # 这是"单次 read 无字节"的静默超时：单个慢工具（如市场调研 MCP）可能几分钟
     # 不产出任何 SSE 字节。serve 端已加 15s 心跳；900s 是老版本 serve 的兜底。
     return request_stream("POST", "/v1/chat/stream", payload, timeout=max(_timeout(), 900.0))
+
+
+def chat_rewind(payload: dict[str, Any]) -> dict[str, Any]:
+    return request_json("POST", "/v1/chat/rewind", payload, timeout=max(_timeout(), 60.0))
+
+
+def search_status() -> dict[str, Any]:
+    return request_json("GET", "/v1/config/search")
+
+
+def search_configure(payload: dict[str, Any]) -> dict[str, Any]:
+    return request_json("POST", "/v1/config/search", payload, timeout=max(_timeout(), 40.0))
 
 
 def chat_available() -> bool:

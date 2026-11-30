@@ -11,7 +11,7 @@
  *      与 ivyea_agent/ui.py 的 `_TOOL_VERBS` 保持一致。
  * 都没命中时退回工具原名，绝不显示空白。
  */
-import type { IvyeaStepEvent, OpsToolInfo } from "../api/ivyeaAgent";
+import type { IvyeaStepEvent, OpsToolInfo, ResultCardData } from "../api/ivyeaAgent";
 
 /** blocked = 被前置护栏拦下（流程纠偏），不是工具出错 —— 别画成红叉。 */
 export type StepStatus = "running" | "ok" | "error" | "blocked";
@@ -44,6 +44,8 @@ export type ConsoleStep = {
    */
   parallel?: boolean;
   args?: Record<string, any>;
+  /** 板块结果的表格/图（agent ≥ v1.16.10）。 */
+  cards?: ResultCardData[];
   /** 这一步**开始**的本地时刻（毫秒）。展开日志里的时刻列。 */
   at?: number;
 };
@@ -75,6 +77,7 @@ const TOOL_VERBS: Record<string, string> = {
   mcp_list_tools: "列 MCP 工具", mcp_call_tool: "调用 MCP 工具",
   mcp_list_resources: "列 MCP 资源", mcp_read_resource: "读 MCP 资源",
   ivyea_ops_list_tools: "查板块能力", ivyea_ops_call_tool: "调用板块能力",
+  apply_agent_changes: "合并子任务改动",
   ivyea_ops_read_result: "翻看完整结果", run_script: "批量取数汇总", tool_search: "载入工具",
   ask_user_question: "询问你的选择", skill_view: "读技能", skill_write: "写技能",
   web_images: "找配图", show_image: "展示图片",
@@ -182,7 +185,7 @@ export function stepFromEvent(ev: IvyeaStepEvent): ConsoleStep {
   // 需要一列时刻（"卡在哪一步、卡了多久"靠它读）。用本地时钟是诚实的：它标的就是
   // "浏览器在这一刻看到了这一步"，不冒充服务端时间。
   const base = { key: ev.id || `${ev.seq}`, seq: ev.seq ?? 0, status, ms, args, name: ev.name,
-                 at: Date.now() };
+                 at: Date.now(), ...(ev.cards?.length ? { cards: ev.cards } : {}) };
 
   // 板块能力：serve 已把真实工具名提到 ev.tool；老事件里退回读 args.name。
   if (ev.name === "ivyea_ops_call_tool" || ev.phase === "board") {

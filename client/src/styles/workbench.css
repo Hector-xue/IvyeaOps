@@ -5895,3 +5895,51 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .cds-surface-ro.on{color:var(--t);border-color:var(--b2)}
 .cds-cap-why{padding:0 10px 9px;display:flex;flex-direction:column;gap:5px}
 .cds-pick{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+
+/* ── 任务台 · 板块结果卡片（components/console/ResultCard）──────────────────── */
+.rc{margin:8px 0 12px;border:1px solid var(--b);border-radius:var(--ds-r-card,10px);background:var(--ds-card,var(--bg1));
+  overflow:hidden;max-width:100%}
+.rc-hd,.rc-ft{display:flex;align-items:center;gap:10px;padding:9px 14px;font-size:var(--fs-11);color:var(--t3)}
+.rc-hd b{font-size:var(--fs-12);font-weight:600;color:var(--t)}
+.rc-sp{flex:1}
+.rc-seg{display:inline-flex;border:1px solid var(--b);border-radius:6px;overflow:hidden}
+.rc-seg button,.rc-metrics button,.rc-ft button{border:0;background:none;font:inherit;color:var(--t2);cursor:pointer}
+.rc-seg button{padding:2px 10px;min-height:24px}
+.rc-seg button.on{background:color-mix(in srgb,var(--t) 7%,transparent);color:var(--t)}
+.rc-go{display:inline-flex;align-items:center;gap:3px;color:var(--t2);text-decoration:none}
+.rc-go:hover{color:var(--acc)}
+.rc-tw{overflow-x:auto;border-top:1px solid var(--b)}
+.rc-t{width:100%;border-collapse:collapse;font-size:var(--fs-115)}
+.rc-t th{padding:7px 12px;text-align:left;font-weight:500;font-size:var(--fs-11);color:var(--t3);white-space:nowrap}
+.rc-t td{padding:7px 12px;border-top:1px solid color-mix(in srgb,var(--b) 70%,transparent);color:var(--t);white-space:nowrap}
+.rc-t :is(th,td).num{text-align:right;font-variant-numeric:tabular-nums}
+.rc-t td.txt{max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.rc-t td img{display:block;width:32px;height:32px;object-fit:contain;border-radius:4px;background:#fff}
+.rc-t tbody tr:hover td{background:color-mix(in srgb,var(--t) 3%,transparent)}
+.rc-ft{border-top:1px solid var(--b);padding:6px 14px}
+.rc-ft button{padding:2px 0;color:var(--t2)}
+.rc-ft button:hover,.rc-metrics button:hover{color:var(--acc)}
+.rc-chart{border-top:1px solid var(--b);padding:10px 14px 12px}
+.rc-metrics{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:6px;font-size:var(--fs-11)}
+.rc-metrics button{padding:2px 0;min-height:24px}
+.rc-metrics button.on{color:var(--t);font-weight:600}
+.rc-metric-name{font-size:var(--fs-11);color:var(--t2);margin-bottom:6px}
+.rc-bars{display:flex;flex-direction:column;gap:2px}
+.rc-bar{display:grid;grid-template-columns:minmax(80px,30%) 1fr auto;align-items:center;gap:10px;min-height:26px;
+  font-size:var(--fs-11);color:var(--t2);outline-offset:2px;border-radius:4px}
+.rc-bar:hover{background:color-mix(in srgb,var(--t) 3%,transparent)}
+.rc-bar-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc-bar-track{position:relative;height:14px}
+.rc-bar-track i{position:absolute;top:0;bottom:0;background:var(--ds-series-1,#4f7a35);border-radius:0 4px 4px 0;min-width:1px}
+.rc-bar-track i.neg{background:var(--ds-series-3,#d9792b);border-radius:4px 0 0 4px}
+.rc-bar-val{color:var(--t);white-space:nowrap}
+@media (max-width:640px){.rc-hd,.rc-ft{padding:8px 10px}.rc-t :is(th,td){padding:7px 9px}.rc-chart{padding:8px 10px}
+  .rc-t td.txt{max-width:150px}}
+
+/* 任务台 · 回到这里（鼠标移上去或键盘聚焦才显形；触屏常显）*/
+.cc-user-time{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.cc-rewind{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:2px 0;font:inherit;color:var(--t3);
+  cursor:pointer;opacity:0;transition:opacity .12s}
+.cc-user:hover .cc-rewind,.cc-rewind:focus-visible{opacity:1}
+.cc-rewind:hover{color:var(--acc)}
+@media (hover:none){.cc-rewind{opacity:1}}

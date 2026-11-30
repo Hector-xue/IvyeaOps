@@ -138,6 +138,8 @@ class ChatBody(BaseModel):
     # 要模型的思考流（agent ≥ v1.10.3）。默认关，且为 False 时从下发 payload 里剔除 ——
     # 老 daemon 看到的 payload 与改动前逐字一致。
     stream_reasoning: bool = False
+    # 要板块结果的表格/图卡片（agent ≥ v1.16.10）。同样默认关、为 False 时不下发。
+    stream_cards: bool = False
     # 审批三档（agent ≥ v1.16）：
     #   none   = 只读，写操作一律不落地（维持今天的默认语义）
     #   remote = 逐项审批，每个写操作弹前端确认卡（agent ≥ v1.9）
@@ -430,6 +432,7 @@ _CHAT_OPTIONAL_DEFAULTS: dict[str, Any] = {
     "attachments": [],
     "defer_citation_text": False,
     "stream_reasoning": False,
+    "stream_cards": False,
     "interactive": False,
     "goal_mode": False,
     "approval": "none",
@@ -759,6 +762,33 @@ def chat_permission(body: ChatPermissionBody,
     if out.get("ok"):
         console_sessions.record_approval_decision(body.request_id, body.choice)
     return out
+
+
+class ChatRewindBody(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=120, pattern=_SESSION_ID)
+    turn: int = Field(..., ge=0, le=100000)
+    # 那一轮用户说的话。轮号可能因为追加指令对不上，agent 据此找到真正那一轮。
+    expect: str = Field(default="", max_length=20000)
+    dry_run: bool = False
+    files: bool = True
+    force: bool = False
+
+
+@router.post("/chat/rewind")
+def chat_rewind(body: ChatRewindBody,
+                info: dict[str, Any] = Depends(require_user_info)) -> dict[str, Any]:
+    """回到某一轮之前：对话截断，这之后 Agent 改过的文件恢复原样。"""
+    principal, is_admin = _principal_info(info)
+    if not console_sessions.can_access(body.session_id, principal, is_admin):
+        raise HTTPException(status_code=403, detail="这条会话不属于你")
+    try:
+        return svc.chat_rewind(body.model_dump())
+    except svc.IvyeaAgentError as exc:
+        # agent 把"有冲突 / 正在跑"放在 409 的正文里，那是正常结果，不是网关错误
+        payload = getattr(exc, "payload", None)
+        if isinstance(payload, dict) and payload.get("error"):
+            return payload
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 class ChatInjectBody(BaseModel):
