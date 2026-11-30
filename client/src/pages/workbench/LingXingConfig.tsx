@@ -36,7 +36,12 @@ function Field({ label, children }: any) {
   return <div style={{ display: "grid", gap: 3, fontSize: "var(--fs-10)", color: "var(--t3)" }}><span>{label}</span>{children}</div>;
 }
 
-export default function LingXingConfig() {
+/**
+ * @param embedded 嵌在连接中心「领星」卡里时为 true：AppID / AppSecret 和「测试连接」已经在
+ *   卡片上方的连接表单里了，这里只留接口地址、MCP key 和后面那些高级设置 —— 同一组凭据
+ *   两处各一个输入框，改了一处另一处还显示旧值，是最容易让人以为没保存上的情形。
+ */
+export default function LingXingConfig({ embedded = false }: { embedded?: boolean } = {}) {
   const [st, setStatus] = useState<any>(null);
   const [s, setS] = useState<Record<string, any>>({});      // non-secret settings
   const [secrets, setSecrets] = useState<string[]>([]);
@@ -106,21 +111,21 @@ export default function LingXingConfig() {
   const setN = (k: string, v: any) => setS((o) => ({ ...o, [k]: v }));
 
   return (
-    <div className="lxc">
-      <div className="dsx-notice neutral lxc-intro">
+    <div className={"lxc" + (embedded ? " lxc-embedded" : "")}>
+      {!embedded && <div className="dsx-notice neutral lxc-intro">
         <span className="lxc-intro-text">三步接上：填 OpenAPI 凭证 → 测试连接 → 打开总开关。之后「广告看板 / 优化建议 / 数据浏览」就有数；写操作另有独立的「操作开关」和三重复核。</span>
         <Btn onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起帮助" : "帮助文档"}</Btn>
-      </div>
+      </div>}
 
       {showHelp && <div className="dsx-enter lxc-help"><LingXingHelp /></div>}
 
       {/* ① credentials */}
-      <Card title="① 领星 OpenAPI 凭证（领星 ERP → 开放接口）">
+      <Card title={embedded ? "接口地址与 MCP（一般不用改）" : "① 领星 OpenAPI 凭证（领星 ERP → 开放接口）"}>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
           <Field label="API 域名"><input value={host} onChange={(e) => setHost(e.target.value)} style={{ ...inputStyle, width: 280 }} placeholder="https://openapi.lingxing.com" /></Field>
-          <Field label="AppID"><input value={appid} onChange={(e) => setAppid(e.target.value)} style={{ ...inputStyle, width: 200 }} /></Field>
-          <Field label={`AppSecret ${s.lingxing_openapi_secret ? "（已配置，留空不改）" : "（未配置）"}`}>
-            <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} style={{ ...inputStyle, width: 220 }} placeholder={s.lingxing_openapi_secret ? "••••••••" : "填入"} /></Field>
+          {!embedded && <Field label="AppID"><input value={appid} onChange={(e) => setAppid(e.target.value)} style={{ ...inputStyle, width: 200 }} /></Field>}
+          {!embedded && <Field label={`AppSecret ${s.lingxing_openapi_secret ? "（已配置，留空不改）" : "（未配置）"}`}>
+            <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} style={{ ...inputStyle, width: 220 }} placeholder={s.lingxing_openapi_secret ? "••••••••" : "填入"} /></Field>}
           {/* 与 AppSecret 同一套措辞：密钥保存后输入框会清空、只留"已配置"，
               不写清"留空不改"的话，看起来像是保存失败又把已有的值弄丢了。 */}
           <Field label={`MCP key（可选）${s.lingxing_mcp_key ? "（已配置，留空不改）" : "（未配置）"}`}>
@@ -129,15 +134,15 @@ export default function LingXingConfig() {
         </div>
       </Card>
 
-      {/* ② test */}
-      <Card title="② 测试连接">
+      {/* ② test —— 嵌在连接卡里时由卡片的「连接 / 重新检查」代替 */}
+      {!embedded && <Card title="② 测试连接">
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
           <Btn onClick={test} disabled={busy}>测试连接（probe）</Btn>
           {probe?.openapi && <span style={{ fontSize: "var(--fs-11)", color: probe.openapi.ok ? "var(--acc)" : "var(--red)" }}>
             OpenAPI：{probe.openapi.ok ? `✓ 已连通，店铺 ${probe.openapi.probe_seller_count ?? "?"} 个` : `✗ ${probe.openapi.error}`}</span>}
           {probe?.mcp && <span style={{ fontSize: "var(--fs-11)", color: "var(--t3)" }}>MCP：{probe.mcp.ok === false ? "未连通" : `工具 ${probe.mcp.tool_count ?? "?"} 个`}</span>}
         </div>
-      </Card>
+      </Card>}
 
       {/* ③ switches */}
       <Card title="③ 总开关">

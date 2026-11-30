@@ -159,7 +159,7 @@ npm run build
 
 **Listing 生成提示词 / 文案「Network Error」**
 长 AI 请求被提前掐断。最新版已把前端超时拉到 15 分钟、nginx 对应接口放宽到 900s，慢的 hermes 也能跑完。仍失败时：
-- 确认配了**至少一个可用文本模型**：hermes（已装），或在「系统配置 → 应用模型 → 全局兜底大模型」配一个 OpenAI 兼容模型（推荐 **DeepSeek**：快、便宜、国内直连）。
+- 确认配了**至少一个可用文本模型**：hermes（已装），或在「系统配置 → AI 模型」卡里配一个 OpenAI 兼容模型（推荐 **DeepSeek**：快、便宜、国内直连）。
 - 看后端日志定位：`journalctl -u ivyea-ops -n 50`（systemd）或服务窗口输出。
 
 **`vision provider apimart failed: 403` / 图片分析失败**

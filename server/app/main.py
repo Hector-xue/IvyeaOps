@@ -33,6 +33,7 @@ from app.routers import cockpit as cockpit_router
 from app.routers import store_insights as store_insights_router
 from app.routers import asin as asin_router
 from app.routers import inbox as inbox_router
+from app.routers import connections as connections_router
 from app.routers import bi as bi_router
 from app.routers import listing as listing_router
 from app.routers import image_translate as image_translate_router
@@ -668,6 +669,8 @@ app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"
 app.include_router(store_insights_router.router, prefix="/api/store", tags=["store"])
 app.include_router(asin_router.router, prefix="/api/asin", tags=["asin"])
 app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
+# 连接中心：读状态所有登录用户可用（自动化页页头），探测在路由里单独要求管理员。
+app.include_router(connections_router.router, prefix="/api", tags=["connections"])
 app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])

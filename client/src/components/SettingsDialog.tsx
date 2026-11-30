@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import AppDialog from "./AppDialog";
+import { HS_FOLD_OPEN_EVENT } from "../pages/workbench/settings/Fold";
 
-// 设置页很大（1700+ 行，含健康检查、MCP、通知…），懒加载，别拖累首屏包。
+// 设置页很大（连接中心 + 健康检查、MCP、通知…），懒加载，别拖累首屏包。
 const HubSettings = lazy(() => import("../pages/workbench/HubSettings"));
 
 /** 打开设置对话框的全局事件。detail.section 可选，用来直接落到某个分区。 */
@@ -43,6 +44,8 @@ export default function SettingsDialog({ section, onClose }: { section?: string;
     const host = bodyRef.current;
     if (!host) return;
     setActive(id);
+    // 折叠着的项先展开：内容没渲染出来，滚过去只看到一行标题。
+    window.dispatchEvent(new CustomEvent(HS_FOLD_OPEN_EVENT, { detail: id }));
     pinnedRef.current = Date.now() + 2500;
     let last = Number.NaN;
     let stable = 0;
@@ -73,9 +76,11 @@ export default function SettingsDialog({ section, onClose }: { section?: string;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const found: Item[] = [];
-        host.querySelectorAll<HTMLElement>(".hs-section").forEach((sec, i) => {
-          const title = sec.querySelector(".hs-section-title")?.textContent?.trim()
-            || sec.querySelector(".hs-section-hd b")?.textContent?.trim() || "";
+        // 目录项 = 页面上标了 data-nav 的块（连接中心、每个折叠项、「旧兼容与运维」一组）。
+        // 不再扫 .hs-section：设置页改成连接卡 + 折叠项之后，.hs-section 嵌在折叠和卡片
+        // 面板里，扫出来的是一堆没展开时根本不存在的条目。
+        host.querySelectorAll<HTMLElement>("[data-nav]").forEach((sec, i) => {
+          const title = sec.dataset.nav?.trim() || "";
           if (!title) return;
           const id = sec.id || `sec-${i}`;
           sec.dataset.sec = id;

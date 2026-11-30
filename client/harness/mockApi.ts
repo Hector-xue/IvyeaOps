@@ -537,7 +537,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/auth/me", () => (new URLSearchParams(location.search).get("as") === "user"
     ? { username: "zhang", role: "user", permissions: [] }
     : { username: "admin", role: "admin", permissions: [] })],
-  ["/setup/status", { needs_setup: false, checks: {} }],
+  // ?setup=1 —— 装成首次安装，进首启向导（连接那一步用的是系统配置同一套连接卡）。
+  ["/setup/status", () => (new URLSearchParams(location.search).get("setup") === "1"
+    ? { needs_setup: true, setup_done: false,
+        checks: { password_set: true, any_agent_found: true, agents: { "ivyea-agent": true }, apimart_set: false } }
+    : { needs_setup: false, checks: {} })],
   ["/setup/update-info", {
     current: "1.6.1", latest: "1.7.0", update_available: true,
     release_url: "", platform_update_supported: true, detail: "发现新版本 1.7.0",
@@ -1826,8 +1830,43 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       },
     };
   }],
+  // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
+  // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。
+  // ?cx=off：全新安装，五张全是「未连接」。
+  ["/connections/", (url: string) => {
+    const id = url.split("/connections/")[1]?.split("/")[0] || "";
+    return { ...(CONNS().find((c) => c.id === id) || CONNS()[0]), checked_at: Date.now() / 1000 };
+  }],
+  ["/connections", () => ({ items: CONNS(), checking: [] })],
   ["/health", { version: "1.6.1" }],
 ];
+
+function CONNS() {
+  const t = Date.now() / 1000 - 600;
+  const fresh = new URLSearchParams(location.search).get("cx") === "off";
+  const base = (id: string, name: string, pitch: string) => ({
+    id, name, pitch, state: "off", summary: "", detail: "", kind: "", kind_label: "", next: "", checked_at: 0,
+  });
+  const items = [
+    base("ai", "AI 模型", "全站 AI 都靠它：任务台、分析、写文案"),
+    base("lingxing", "领星", "广告、利润、库存数据从这里来"),
+    base("amazon", "亚马逊官方 API", "库存、订单、广告的一手数据"),
+    base("market", "市场数据", "Sorftime / SIF / 卖家精灵，做选品和调研"),
+    base("feishu", "飞书", "告警、巡检卡片、在飞书里点按钮审批"),
+  ] as Record<string, unknown>[];
+  if (fresh) return items;
+  Object.assign(items[0], { state: "ok", summary: "DeepSeek · deepseek-v4-flash", detail: "回复正常，用时 1.4 秒", checked_at: t });
+  Object.assign(items[1], { state: "error", kind: "auth", kind_label: "凭证错误", checked_at: t,
+    next: "AppID / AppSecret 不对或已在领星后台被重置：到领星 ERP → 设置 → 开放接口核对后重新填。",
+    detail: "令牌接口错误 2001013: authentication failed" });
+  Object.assign(items[3], { state: "ok", summary: "Sorftime", detail: "卖家精灵 凭证错误", checked_at: t,
+    sources: [
+      { key: "sorftime_key", label: "Sorftime", ok: true, detail: "密钥有效（12 个工具可用）" },
+      { key: "sellersprite_key", label: "卖家精灵", ok: false, detail: "密钥不合法（卖家精灵 MCP 拒绝该 key）", kind: "auth", kind_label: "凭证错误" },
+    ] });
+  Object.assign(items[4], { state: "ok", summary: "已连接 · 还没选群", checked_at: t - 86400 });
+  return items;
+}
 
 function match(url: string): Canned {
   const hit = ROUTES

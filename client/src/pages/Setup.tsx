@@ -5,8 +5,8 @@
  * Six steps:
  *   0. Welcome
  *   1. Agent Detection + install
- *   2. Global fallback model (assistant slot) — makes AI work without a local agent
- *   3. API Keys (apimart + optional sorftime)
+ *   2. 连接 —— 和系统配置首屏同一套连接卡（AI 模型 / 领星 / 市场数据）
+ *   3. 图片生成（Apimart key，可跳过）
  *   4. 试跑一次 —— 让用户在离开向导之前**看到一个真实产出**
  *   5. Done
  *
@@ -18,7 +18,7 @@
  *
  * On completion calls POST /api/setup/complete, then navigates to /.
  */
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { completeSetup, installAgentStreamUrl, type SetupChecks } from "../api/setup";
@@ -73,7 +73,9 @@ const S = {
   btnPrimary: {
     padding: "7px 20px",
     background: "var(--acc)",
-    color: "#000",
+    // 跟全站主按钮同一个前景色变量：常春藤绿底上原来的黑字对比度太低，
+    // 而深色主题的亮绿底又需要深色字 —— 各主题自己定 --on-acc。
+    color: "var(--on-acc, #fff)",
     border: "none",
     borderRadius: 4,
     cursor: "pointer",
@@ -351,7 +353,7 @@ function StepAgents({
       ))}
       <div style={{ ...S.hint, marginTop: 4 }}>
         旧版 Hermes / GBrain / Ollama 链路保留为兼容组件；新部署无需额外配置。
-        需要云模型时，下一步配置「全局兜底大模型」即可。
+        需要云模型时，下一步连上「AI 模型」即可。
       </div>
       <div style={S.row}>
         <button style={S.btnSecondary} onClick={onNext}>
@@ -366,153 +368,28 @@ function StepAgents({
 }
 
 // ---------------------------------------------------------------------------
-// Step 2 — Global fallback model (assistant slot)
+// Step 2 — 连接：和系统配置首屏同一套连接卡（AI 模型 / 领星 / 市场数据）
 //
-// This is the practical "works out of the box" path: users without a local
-// IvyeaAgent or an external agent CLI can point IvyeaOps at any OpenAI-compatible
-// model here, and every board's text AI falls back to it. Mirrors the
-// 「全局兜底大模型」 block in 系统配置.
+// 以前这一步是一份单独的「全局兜底大模型」表单，下一步再填 Sorftime。两处和系统配置
+// 各写一遍，措辞、默认值、测试方式都不一样。现在直接用连接卡：点「连接」就保存并真查
+// 一次，连没连上当场看得到。懒加载，别把整套设置代码拖进首屏包。
 // ---------------------------------------------------------------------------
 
-const FALLBACK_PROVIDERS: Array<{ value: string; label: string; base: string; modelHint: string }> = [
-  { value: "deepseek",   label: "DeepSeek",             base: "https://api.deepseek.com",       modelHint: "deepseek-chat" },
-  { value: "openai",     label: "OpenAI",               base: "https://api.openai.com/v1",      modelHint: "gpt-4o-mini" },
-  { value: "anthropic",  label: "Anthropic (Claude)",   base: "https://api.anthropic.com/v1",   modelHint: "claude-sonnet-4-6" },
-  { value: "openrouter", label: "OpenRouter",           base: "https://openrouter.ai/api/v1",   modelHint: "deepseek/deepseek-chat" },
-  { value: "groq",       label: "Groq",                 base: "https://api.groq.com/openai/v1", modelHint: "llama-3.3-70b-versatile" },
-  { value: "kimi",       label: "Kimi（月之暗面）",      base: "https://api.kimi.com/coding/v1", modelHint: "kimi-k2-0905-preview" },
-  { value: "custom",     label: "自定义（OpenAI 兼容）", base: "",                               modelHint: "你的模型名" },
-];
+const SetupConnect = lazy(() => import("./workbench/settings/SetupConnect"));
 
-function StepFallbackModel({ onNext }: { onNext: () => void }) {
-  const [provider, setProvider] = useState("deepseek");
-  const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [err, setErr] = useState("");
-  const preset = FALLBACK_PROVIDERS.find((p) => p.value === provider)!;
-
-  const save = async () => {
-    if (!apiKey.trim()) {
-      setErr("请填写 API Key，或点「跳过」稍后在系统配置里补。");
-      return;
-    }
-    if (provider === "custom" && !baseUrl.trim()) {
-      setErr("自定义提供商需要填写 Base URL。");
-      return;
-    }
-    setSaving(true);
-    setErr("");
-    try {
-      await patchSettings({
-        assistant_provider: provider,
-        assistant_model: model.trim() || preset.modelHint,
-        assistant_api_key: apiKey.trim(),
-        assistant_base_url: baseUrl.trim(),
-      } as any);
-      onNext();
-    } catch (e: any) {
-      setErr(errText(e, "保存失败"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
+function StepConnect({ onNext }: { onNext: () => void }) {
   return (
     <>
-      <div style={S.title}>全局兜底大模型</div>
+      <div style={S.title}>连接</div>
       <div style={S.sub}>
-        当内置 IvyeaAgent 或外部 Agent 需要调用云端模型时，各板块会统一使用这里的配置。
-        <strong>填好这里，新机器部署后就能直接使用主要 AI 功能</strong>。
+        先连 <b>AI 模型</b>：全站 AI 都靠它。领星和市场数据有就连，没有可以跳过，以后在系统配置里补。
       </div>
-
-      <div style={{ marginBottom: 14 }}>
-        <label style={S.label}>提供商</label>
-        <select
-          style={{ ...S.input, cursor: "pointer" }}
-          value={provider}
-          onChange={(e) => { setProvider(e.target.value); setBaseUrl(""); }}
-        >
-          {FALLBACK_PROVIDERS.map((p) => (
-            <option key={p.value} value={p.value}>{p.label}</option>
-          ))}
-        </select>
-      </div>
-
-      <div style={{ marginBottom: 14 }}>
-        <label style={S.label}>模型名称</label>
-        <input
-          style={S.input}
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          placeholder={`留空用默认：${preset.modelHint}`}
-          autoComplete="off"
-        />
-      </div>
-
-      <div style={{ marginBottom: 14 }}>
-        <label style={S.label}>API Key</label>
-        <input
-          style={S.input}
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder="sk-..."
-          autoComplete="off"
-        />
-        {/* 「我没有 API key 怎么办」——这是新用户在这一步最常卡住的地方，
-            而卡住的人多半就直接关掉不用了。把出路直接写在这里，不让他去查文档。 */}
-        <details style={{ marginTop: 6 }}>
-          <summary style={{ ...S.hint, cursor: "pointer" }}>我没有 API Key 怎么办？</summary>
-          <div style={{ ...S.hint, marginTop: 6, lineHeight: 1.8 }}>
-            <b>一、先跳过。</b>没有 Key 也能用：本地知识库检索、报表解析、定时任务、
-            终端、备份这些都不需要模型。需要 AI 的板块会明确告诉你缺什么，
-            而不是默默失败。
-            <br />
-            <b>二、用本地模型。</b>装 Ollama 之后，提供商选「自定义」，
-            Base URL 填 <code>http://127.0.0.1:11434/v1</code>，Key 随便填一个非空值。
-            这样一分钱不花，数据也确实一步都没出你的机器。
-            <br />
-            <b>三、买一个。</b>DeepSeek 与硅基流动都支持个人注册、按量付费，
-            一般几十块能用很久。填进来之后随时可以在「系统配置」里换。
-          </div>
-        </details>
-      </div>
-
-      <div style={{ marginBottom: 16 }}>
-        <label style={S.label}>
-          Base URL{" "}
-          <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>
-            {provider === "custom" ? "（必填）" : "（留空用默认）"}
-          </span>
-        </label>
-        <input
-          style={S.input}
-          value={baseUrl}
-          onChange={(e) => setBaseUrl(e.target.value)}
-          placeholder={preset.base || "https://your-endpoint/v1"}
-          autoComplete="off"
-        />
-        <div style={S.hint}>OpenAI 兼容端点；选 Anthropic 时走 Claude 原生 API。</div>
-      </div>
-
-      {err && (
-        <div
-          style={{
-            fontSize: "var(--fs-11)", color: "var(--red)", padding: "6px 10px",
-            background: "rgba(248,113,113,.08)", border: "1px solid rgba(248,113,113,.2)",
-            borderRadius: 4, marginBottom: 10,
-          }}
-        >
-          {err}
-        </div>
-      )}
-
+      <Suspense fallback={<div style={S.sub}>加载中…</div>}>
+        <SetupConnect />
+      </Suspense>
       <div style={S.row}>
-        <button style={S.btnSecondary} onClick={onNext}>跳过</button>
-        <button style={S.btnPrimary} onClick={save} disabled={saving}>
-          {saving ? "保存中…" : "保存并继续 →"}
+        <button style={S.btnPrimary} onClick={onNext}>
+          下一步 →
         </button>
       </div>
     </>
@@ -520,7 +397,7 @@ function StepFallbackModel({ onNext }: { onNext: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
-// Step 3 — API Keys
+// Step 3 — 图片生成（Sorftime 已并进上一步的「市场数据」卡）
 // ---------------------------------------------------------------------------
 
 function StepApiKeys({
@@ -531,7 +408,6 @@ function StepApiKeys({
   onNext: () => void;
 }) {
   const [apimartKey, setApimartKey] = useState("");
-  const [sortimeKey, setSortimeKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
@@ -541,7 +417,6 @@ function StepApiKeys({
     try {
       const patch: Record<string, string> = {};
       if (apimartKey.trim()) patch.apimart_key = apimartKey.trim();
-      if (sortimeKey.trim()) patch.sorftime_key = sortimeKey.trim();
       if (Object.keys(patch).length > 0) {
         await patchSettings(patch as any);
       }
@@ -555,9 +430,9 @@ function StepApiKeys({
 
   return (
     <>
-      <div style={S.title}>基础密钥</div>
+      <div style={S.title}>图片生成</div>
       <div style={S.sub}>
-        填写你的 API 密钥。只有 Apimart 密钥是图片生成的必要条件，其他都可以后填。
+        Listing 出图和图片翻译要用。没有可以跳过，以后在系统配置 → 图片生成里补。
       </div>
 
       <div style={{ marginBottom: 16 }}>
@@ -587,33 +462,6 @@ function StepApiKeys({
         <div style={S.hint}>
           登录 apimart.ai → 控制台 → API Keys 获取。用于图片生成（gpt-image-2）。
         </div>
-      </div>
-
-      <div style={{ marginBottom: 16 }}>
-        <label style={S.label}>
-          Sorftime 市场数据密钥{" "}
-          <span
-            style={{
-              fontSize: "var(--fs-9)",
-              padding: "1px 5px",
-              background: "rgba(251,191,36,.1)",
-              color: "var(--amber)",
-              borderRadius: 8,
-              border: "1px solid rgba(251,191,36,.2)",
-            }}
-          >
-            可选
-          </span>
-        </label>
-        <input
-          style={S.input}
-          type="password"
-          value={sortimeKey}
-          onChange={(e) => setSortimeKey(e.target.value)}
-          placeholder="bho5v... （可后填）"
-          autoComplete="off"
-        />
-        <div style={S.hint}>用于市场调研模块的销量、关键词、广告位数据。</div>
       </div>
 
       {err && (
@@ -809,11 +657,12 @@ export default function Setup({ checks }: { checks: SetupChecks }) {
     navigate("/", { replace: true });
   };
 
-  const STEP_LABELS = ["欢迎", "Agent", "兜底模型", "密钥", "试跑", "完成"];
+  const STEP_LABELS = ["欢迎", "Agent", "连接", "图片生成", "试跑", "完成"];
 
   return (
     <div style={S.page}>
-      <div style={S.card}>
+      {/* 连接那一步放的是卡片网格，540 宽挤成一列太长，放宽一些 */}
+      <div style={step === 2 ? { ...S.card, maxWidth: 760 } : S.card}>
         <div style={S.stepHeader}>
           设置向导 — {STEP_LABELS[step]} ({step + 1} / {TOTAL})
         </div>
@@ -821,7 +670,7 @@ export default function Setup({ checks }: { checks: SetupChecks }) {
 
         {step === 0 && <StepWelcome onNext={next} />}
         {step === 1 && <StepAgents checks={checks} onNext={next} />}
-        {step === 2 && <StepFallbackModel onNext={next} />}
+        {step === 2 && <StepConnect onNext={next} />}
         {step === 3 && <StepApiKeys checks={checks} onNext={next} />}
         {step === 4 && <StepTryIt onNext={next} />}
         {step === 5 && <StepDone onFinish={finish} />}
