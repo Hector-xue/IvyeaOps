@@ -192,7 +192,7 @@ def test_builtin_sources_unaffected_by_registered_custom(tmp_path, monkeypatch, 
                 "est_sales": None, "rating": None, "review_count": None, "variations": None,
                 "coupon": None, "deal": None, "inventory": None}
 
-    async def sorftime(asin, marketplace):
+    async def sorftime(asin, marketplace, known_image=None):
         seen.append("sorftime")
         return {"asin": asin, "marketplace": marketplace, "data_source": "sorftime",
                 "error": None, "title": "s", "brand": None, "image": None, "price": 1.0,

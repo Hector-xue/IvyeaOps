@@ -71,7 +71,7 @@ def test_sellersprite_asin_dispatch_and_snapshot_isolation(tmp_path, monkeypatch
         seen.append("sellersprite")
         return _pulse_payload(asin, marketplace, price=29.99, source="sellersprite")
 
-    async def sorftime(asin: str, marketplace: str):
+    async def sorftime(asin: str, marketplace: str, known_image=None):
         seen.append("sorftime")
         return _pulse_payload(asin, marketplace, price=19.99, source="sorftime")
 

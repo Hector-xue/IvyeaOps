@@ -2017,3 +2017,67 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   .aut .aut-conns { justify-content: flex-start; }
   .aut .aut-panel { padding: 14px; }
 }
+
+/* ── 46. 市场看板：异动压成一行 + 竞品 / 自有 ASIN 表格（amx-*） ─────────────────
+   异动原来每条是一张两行高的小卡片，整条占将近 60px，窄屏还会折行 —— 每个标签页都得先让出这块。
+   现在一条一个胶囊、单行、放不下就横向滑。 */
+.mt-alerts { margin: -6px 0 12px; gap: 10px; }
+.mt-alerts-track { flex-wrap: nowrap; gap: 6px; padding: 1px; }
+.mt-alert {
+  flex-direction: row; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 999px;
+  box-shadow: none; white-space: nowrap;
+}
+.mt-alert:hover { transform: none; border-color: var(--x-line-2); background: var(--x-hover); }
+.mt-alert-name { font-size: 12px; }
+.mt-alert-text { font-size: 12px; gap: 4px; }
+
+.amx-card:not(#ds-x) { padding: 0; overflow: hidden; }
+.amx-wrap { overflow-x: auto; }
+.dsx-table.amx th { white-space: nowrap; }
+.dsx-table.amx td { padding-top: 10px; padding-bottom: 10px; }
+.dsx-table.amx .amx-prod { min-width: 300px; width: 40%; }
+.amx-prod-in { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.amx-prod-in .dsx-thumb { border-radius: 8px; object-fit: contain; background: #fff; border: 1px solid var(--x-line); flex-shrink: 0; }
+.amx-id { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.amx-title { font-size: 14px; font-weight: 500; line-height: 1.4; color: var(--x-ink); text-decoration: none;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.amx-title:hover { color: var(--x-brand); }
+.amx-sub { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--x-ink-3); white-space: nowrap; min-width: 0; }
+.amx-sub .dsx-pill { height: 18px; font-size: 11px; padding: 0 6px; }
+.amx-brand { overflow: hidden; text-overflow: ellipsis; max-width: 140px; }
+.amx-amz { color: var(--x-ink-3); text-decoration: none; }
+.amx-amz:hover { color: var(--x-brand); }
+.dsx-table.amx th.amx-num, .dsx-table.amx td.amx-num { text-align: right; white-space: nowrap; }
+.dsx-table.amx td.amx-num { font-size: 14px; }
+.amx-num .amx-chg { display: block; font-size: 11px; font-family: var(--x-num); line-height: 1.3; margin-top: 2px; }
+.amx-chg.good { color: var(--x-good); }
+.amx-chg.bad { color: var(--x-bad); }
+.amx-chg.flat { color: var(--x-ink-3); }
+.amx-rank small { display: block; max-width: 150px; margin-left: auto; font-size: 11px; color: var(--x-ink-3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.amx-star { color: #e5a00d; margin-left: 2px; font-size: 12px; }
+.dsx-table.amx .amx-when { white-space: nowrap; font-size: 12px; color: var(--x-ink-3); }
+.amx-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--x-ink-3); }
+.amx-dot.live { background: var(--x-good); }
+.dsx-table.amx .amx-act { width: 1%; white-space: nowrap; text-align: right; }
+.amx-icon { width: 28px; height: 28px; border-radius: 7px; border: 0; background: none; cursor: pointer; color: var(--x-ink-3);
+  display: inline-grid; place-items: center; }
+.amx-icon:hover:not(:disabled) { background: var(--x-hover); color: var(--x-ink); }
+.amx-state { font-size: 13px; color: var(--x-ink-3); }
+.amx-idle { display: inline-flex; align-items: center; gap: 12px; }
+.amx-err { color: var(--x-bad); }
+.dsx-table.amx tr.busy td { opacity: .7; }
+@media (max-width: 640px) {
+  /* 手机：一个商品一块 —— 上面图 + 标题，下面一排小字段；不再横着滑表格找数字 */
+  .mt-alerts { margin: -4px 0 10px; }
+  .dsx-table.amx thead { display: none; }
+  .dsx-table.amx, .dsx-table.amx tbody, .dsx-table.amx tr { display: block; width: 100%; }
+  .dsx-table.amx tr { position: relative; padding: 12px 14px; border-bottom: 1px solid var(--x-line); }
+  .dsx-table.amx td { display: inline-block; border: 0; padding: 0 !important; vertical-align: top; }
+  .dsx-table.amx td.amx-prod { display: block; width: auto; min-width: 0; margin: 0 56px 10px 0; }
+  .dsx-table.amx td.amx-num, .dsx-table.amx td.amx-when { text-align: left; margin: 0 16px 6px 0; font-size: 13px; }
+  .dsx-table.amx td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--x-ink-3); margin-bottom: 1px; }
+  .amx-rank small { margin-left: 0; }
+  .dsx-table.amx td.amx-act { position: absolute; top: 10px; right: 8px; width: auto; }
+  .dsx-table.amx td.amx-state { display: block; margin-bottom: 4px; }
+}

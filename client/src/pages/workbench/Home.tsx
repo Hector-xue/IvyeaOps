@@ -467,7 +467,10 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
         ) : !dsReady ? (
           <DataSourcePlaceholder name={dataSourceMeta(dataSource, "home").name} />
         ) : (
-          <>
+          // 四个标签都在同一个滚动区里。外壳 .home-cockpit 是 overflow:hidden（为了让经营侧的
+          // 广告看板自己管滚动），以前只有「大盘」包了这一层，关键词 / 竞品 / 自有 ASIN 超出一屏
+          // 的部分直接被裁掉、滚不动。
+          <div className="home-merged-scroll scroll-thin">
             {tab === "keyword" && <KeywordMonitor marketplace={marketplace} dataSource={dataSource} />}
             {tab === "competitor" && (
               <AsinMonitor kind="competitor" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
@@ -478,15 +481,13 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
             {tab === "market" && (
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
-              <div className="home-merged-scroll scroll-thin">
-                <div className="dsx-stack">
-                  <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
-                  {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
-                  <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
-                </div>
+              <div className="dsx-stack">
+                <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
+                {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
+                <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 

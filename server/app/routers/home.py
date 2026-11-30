@@ -280,6 +280,18 @@ def _latest_metrics(
         return None
 
 
+def _known_image(asin: str, marketplace: str, data_source: str) -> Optional[str]:
+    """上一次快照里的商品图。Sorftime 的商品详情不带图，要额外搜一次才拿得到 ——
+    拿到过一次就一直用，不为同一张图反复花调用。"""
+    try:
+        with _connect() as conn:
+            prev = _latest_metrics(conn, asin, marketplace, data_source)
+    except Exception:  # noqa: BLE001 —— 读不到缓存就当没有
+        return None
+    img = (prev or {}).get("image")
+    return str(img) if img else None
+
+
 def _compute_delta(curr: Dict[str, Any], prev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Per-metric numeric delta (curr - prev). Missing/None on either side → None."""
     out: Dict[str, Any] = {}
@@ -321,7 +333,8 @@ async def pulse(req: PulseReq, _user: str = Depends(require_user)) -> dict:
         await custom.home_asin_pulse(asin, req.marketplace) if custom
         else await sellersprite_service.home_asin_pulse(asin, req.marketplace)
         if source == "sellersprite"
-        else await asin_pulse_service.fetch_asin_pulse(asin, req.marketplace)
+        else await asin_pulse_service.fetch_asin_pulse(
+            asin, req.marketplace, known_image=_known_image(asin, req.marketplace, source))
     )
     pulse_data["data_source"] = source
 
@@ -708,7 +721,8 @@ async def _record_asin_one(asin: str, marketplace: str, data_source: str = "sorf
         await custom.home_asin_pulse(asin, marketplace) if custom
         else await sellersprite_service.home_asin_pulse(asin, marketplace)
         if source == "sellersprite"
-        else await asin_pulse_service.fetch_asin_pulse(asin, marketplace)
+        else await asin_pulse_service.fetch_asin_pulse(
+            asin, marketplace, known_image=_known_image(asin, marketplace, source))
     )
     if pulse_data.get("error"):
         return False

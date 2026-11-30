@@ -251,16 +251,35 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { keyword: "earbuds with mic", monthly_search: 9600, cpc: 0.86, score: 61, evidence_sales: null, related: true },
     { keyword: "cheap earbuds", monthly_search: 22100, cpc: 0.41, score: 44, evidence_sales: 900, related: false },
   ], ts: Date.now() }],
-  ["/home/watch-snapshots", []],
-  ["/home/watch", [
-    { id: "w1", asin: "B0CXXXX111", marketplace: "US", data_source: "sorftime", kind: "own", label: "自家主推", ts: 1780000000 },
-    { id: "w2", asin: "B0CYYYY222", marketplace: "US", data_source: "sorftime", kind: "competitor", label: "竞品 A", ts: 1780100000 },
-  ]],
+  // 竞品 / 自有 ASIN 表格：**七个竞品**才逼得出「超过一屏要能滚」；一半有图一半没有，
+  // 占位图和真图并排时的对齐才验得到。
+  ["/home/watch-snapshots", () => WATCH().map((w, i) => ({
+    ...w, ts: Date.now() - (i + 1) * 3600_000,
+    metrics: i === 6 ? {} : {
+      title: ["WOSODA 2 Pack Trail Cameras with Night Vision Motion Activated Waterproof 48MP",
+              "WOSPORTS Mini Trail Camera, 30MP 1080P HD Game Camera Motion Activated",
+              "SPYPOINT Flex-M Twin, Cellular Trail Camera, 28MP",
+              "MAXDONE Solar Trail Camera, 4K 64MP WiFi Bluetooth",
+              "GardePro E6 WiFi Trail Camera, Stable WiFi with App",
+              "Meidase P70 Trail Camera (Non-Cellular, Non-WiFi)",
+              ""][i] || null,
+      brand: ["WOSODA", "WOSPORTS", "SPYPOINT", "MAXDONE", "GardePro", "Meidase", ""][i] || null,
+      image: i % 2 === 0 ? "/ivyea-logo.png" : null,
+      price: [56.98, 19.19, 74.99, 51.29, 61.99, 46.99][i], bsr: [12, 55, 88, 140, 23, 61][i],
+      bsr_category: "Game & Trail Cameras", est_sales: [2047, 574, 3100, 2300, 1600, 436][i],
+      rating: [4.3, 4.1, 4.0, 4.3, 4.0, 4.3][i], review_count: [2948, 3561, 2800, 997, 5000, 857][i],
+      variations: [3, 0, 3, 4, 4, 2][i], coupon: i === 1 ? 1 : 0,
+    },
+  }))],
+  ["/home/watch", () => WATCH()],
   ["/home/alerts", [
-    { asin: "B0CYYYY222", marketplace: "US", kind: "competitor", label: "竞品 A",
-      metric: "price", from: 29.99, to: 24.99, diff: -5, ts: 1780300000 },
-    { asin: "B0CXXXX111", marketplace: "US", kind: "own", label: "自家主推",
-      metric: "bsr", from: 1820, to: 2540, diff: 720, ts: 1780310000 },
+    { asin: "B09WH71D3H", marketplace: "US", kind: "competitor", label: "", metric: "review_count", from: 2946, to: 2948, diff: 2, ts: 1780300000 },
+    { asin: "B081ZYLZSX", marketplace: "US", kind: "competitor", label: "", metric: "est_sales", from: 587, to: 574, diff: -13, ts: 1780300000 },
+    { asin: "B0D1TM82LK", marketplace: "US", kind: "competitor", label: "", metric: "est_sales", from: 2900, to: 3100, diff: 200, ts: 1780300000 },
+    { asin: "B0FDB6TS3P", marketplace: "US", kind: "competitor", label: "", metric: "review_count", from: 992, to: 997, diff: 5, ts: 1780300000 },
+    { asin: "B0CJ91FFSL", marketplace: "US", kind: "own", label: "", metric: "est_sales", from: 36, to: 38, diff: 2, ts: 1780310000 },
+    { asin: "B08VRDFSNL", marketplace: "US", kind: "competitor", label: "", metric: "price", from: 64.99, to: 61.99, diff: -3, ts: 1780310000 },
+    { asin: "B0D5LCW4SM", marketplace: "US", kind: "competitor", label: "", metric: "bsr", from: 70, to: 61, diff: -9, ts: 1780310000 },
   ]],
   /* ── 驾驶舱 · 促销日历 / 广告看板 ────────────────────────────────────────
      字段名照抄 api/cockpit.ts 的 interface。倒计时用**相对现在**的时刻生成，
@@ -1944,6 +1963,12 @@ function AUTO() {
     },
     generated_at: t,
   };
+}
+
+function WATCH() {
+  const asins = ["B09WH71D3H", "B081ZYLZSX", "B0D1TM82LK", "B0FDB6TS3P", "B08VRDFSNL", "B0D5LCW4SM", "B0NEWASIN1"];
+  return asins.map((asin, i) => ({ id: "w" + i, asin, marketplace: "US", data_source: "sorftime",
+    kind: "competitor", label: "", ts: 1780000000 + i }));
 }
 
 function MAILS() {

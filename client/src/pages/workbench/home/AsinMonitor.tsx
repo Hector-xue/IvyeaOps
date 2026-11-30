@@ -5,7 +5,7 @@ import {
 } from "../../../api/home";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, InfoTip } from "../../../components/ds";
-import AsinCard, { type AsinState } from "./AsinCard";
+import AsinTable, { type AsinState } from "./AsinTable";
 import type { DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
@@ -138,19 +138,14 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
               <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : "全部刷新"}</Button>
             </div>
           </div>
-          <div className="am-grid">
-            {items.map(it => (
-              <AsinCard
-                key={it.id}
-                asin={it.asin}
-                label={it.label}
-                marketplace={marketplace}
-                state={states[it.asin] ?? { kind: "idle" }}
-                onRemove={() => handleRemove(it)}
-                onRefresh={() => fetchOne(it.asin)}
-              />
-            ))}
-          </div>
+          <section className="dsx-card amx-card">
+            <AsinTable
+              rows={items.map((it) => ({ id: it.id, asin: it.asin, label: it.label, state: states[it.asin] ?? { kind: "idle" } }))}
+              marketplace={marketplace}
+              onRefresh={(asin) => void fetchOne(asin)}
+              onRemove={(row) => { const it = items.find((x) => x.id === row.id); if (it) void handleRemove(it); }}
+            />
+          </section>
         </>
       )}
     </div>
