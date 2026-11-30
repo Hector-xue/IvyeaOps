@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import tempfile
 
 import pytest
@@ -63,6 +64,28 @@ os.environ.setdefault("HERMES_HOME", tempfile.mkdtemp(prefix="ivyea-tests-legacy
 # token 归档 / 领星自动化几个循环）跟被测逻辑一点关系没有，却占掉 setup 的大半。
 # 224 个测试 × 每次一遍 = 分钟级的浪费。建表照做，只跳过后台任务。
 os.environ.setdefault("IVYEA_OPS_SKIP_STARTUP_TASKS", "1")
+
+# 第七件：测试不许碰这台机器上**真的在跑**的 IvyeaAgent。
+# 2026-11-30 实测两处：①知识库镜像的测试把会话写进了生产 agent；②换了一个没装
+# ivyea_agent 的解释器之后，"是不是源码安装"判成否，启动流程于是真的执行了
+# `ivyea self update / service-stop / service-start`，生产 agent 被停掉、换成一个
+# 从测试目录起的进程。地址指到没人听的端口，自动拉起关掉；
+# 命令这条再用 Popen 兜一道 —— 那些测试会 reload 模块，按名字打补丁盖不住。
+os.environ.setdefault("IVYEA_AGENT_URL", "http://127.0.0.1:9")
+os.environ.setdefault("IVYEA_AGENT_AUTO_START", "0")
+
+_POPEN_INIT = subprocess.Popen.__init__
+
+
+def _no_real_agent_control(self, args, *a, **kw):
+    words = args.split() if isinstance(args, str) else [str(x) for x in args]
+    if "self" in words and {"update", "service-stop", "service-start"} & set(words) \
+            and any(os.path.basename(w).split(".")[0] == "ivyea" for w in words):
+        raise RuntimeError(f"测试里不许控制真的 IvyeaAgent：{' '.join(words[:5])}")
+    _POPEN_INIT(self, args, *a, **kw)
+
+
+subprocess.Popen.__init__ = _no_real_agent_control
 
 from app.core.config import settings  # noqa: E402
 
