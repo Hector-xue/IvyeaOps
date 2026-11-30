@@ -712,94 +712,163 @@ def _estimate_cost(model: str, inp: int, out: int, cache_read: int = 0, cache_wr
     ) / 1_000_000
 
 
-def _scan_claude_sessions(since: float) -> list:
-    """Scan Claude Code jsonl sessions for usage data."""
+# ── 会话文件增量缓存 ────────────────────────────────────────────────────
+# Token 面板每 30 秒拉一次，而 ~/.claude/projects 实测 2.1G、单个活跃会话 275MB。
+# 以前每次请求都把所有 jsonl 从头 json.loads 一遍：一次 12 秒，面板总要等很久。
+# jsonl 只会追加，所以按文件记住「读到第几个字节 + 已累计的数」，下次只读新增那段；
+# 文件变小 / 换了 inode（被重写）才从头读。只吃完整的行，写了一半的末行留到下次。
+import threading as _threading
+
+_JSONL_CACHE: dict = {}
+_JSONL_LOCK = _threading.RLock()
+
+
+def _jsonl_incremental(path, state_init, consume, prefilter: bytes):
+    """读 path 里自上次以来新增的完整行，逐行交给 consume(state, obj)。返回 state。
+
+    prefilter：不含这段字节的行直接跳过，不做 json.loads（大头是工具输出，几十 MB 一行）。
+    """
     import json as _json
+    key = str(path)
+    st = path.stat()
+    ent = _JSONL_CACHE.get(key)
+    if (ent is None or ent["ino"] != st.st_ino or st.st_size < ent["offset"]):
+        ent = {"ino": st.st_ino, "offset": 0, "state": state_init()}
+    tail = b""
+    if st.st_size > ent["offset"]:
+        state = ent["state"]
+        with open(path, "rb") as fh:
+            fh.seek(ent["offset"])
+            offset = ent["offset"]
+            for line in fh:
+                if not line.endswith(b"\n"):
+                    tail = line  # 末行没有换行：可能还在写，也可能文件就这样结尾
+                    break
+                offset += len(line)
+                if prefilter not in line:
+                    continue
+                try:
+                    consume(state, _json.loads(line))
+                except Exception:
+                    continue
+        ent["offset"] = offset
+    _JSONL_CACHE[key] = ent
+    if tail and prefilter in tail:
+        # 末行能解析就临时算上（不推进偏移、不写回缓存），写了一半的解析失败就忽略
+        try:
+            obj = _json.loads(tail)
+        except Exception:
+            return ent["state"]
+        import copy as _copy
+        tmp = _copy.deepcopy(ent["state"])
+        try:
+            consume(tmp, obj)
+        except Exception:
+            return ent["state"]
+        return tmp
+    return ent["state"]
+
+
+def _claude_state():
+    return {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "model_tokens": {}}
+
+
+def _claude_consume(state: dict, d) -> None:
+    msg = d.get("message", {}) if isinstance(d, dict) else None
+    if not isinstance(msg, dict):
+        return
+    usage = msg.get("usage", {})
+    if not usage:
+        return
+    inp = usage.get("input_tokens", 0) or 0
+    c_read = usage.get("cache_read_input_tokens", 0) or 0
+    c_write = usage.get("cache_creation_input_tokens", 0) or 0
+    out = usage.get("output_tokens", 0) or 0
+    state["input"] += inp
+    state["cache_read"] += c_read
+    state["cache_write"] += c_write
+    state["output"] += out
+    m = msg.get("model")
+    if m and not str(m).startswith("<"):
+        mt = state["model_tokens"]
+        mt[m] = mt.get(m, 0) + inp + out + c_read + c_write
+
+
+def _scan_claude_sessions(since: float) -> list:
+    """Scan Claude Code jsonl sessions for usage data (incremental, cached per file)."""
     results = []
     root = _claude_projects()
     if root is None:
         return results
-    for jsonl in root.rglob("*.jsonl"):
-        if jsonl.stat().st_mtime < since:
-            continue
-        session_input = session_output = session_cache_read = session_cache_write = 0
-        # 按"哪个模型烧掉的 token 最多"定这个会话的归属，而不是取文件里第一个 model。
-        # 取第一个会踩到 `<synthetic>` —— Claude Code 把配额提示/报错这类本地构造的
-        # 消息也写成 message.model，它排在真实回合前面，于是整个会话被记到一个不存在
-        # 的"模型"名下（改之前有 55 亿 token 挂在 `<synthetic>` 上）。
-        model_tokens: dict = {}
-        ts = jsonl.stat().st_mtime
-        with open(jsonl, encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    d = _json.loads(line)
-                    msg = d.get("message", {})
-                    if isinstance(msg, dict):
-                        usage = msg.get("usage", {})
-                        if usage:
-                            inp = usage.get("input_tokens", 0)
-                            c_read = usage.get("cache_read_input_tokens", 0)
-                            c_write = usage.get("cache_creation_input_tokens", 0)
-                            out = usage.get("output_tokens", 0)
-                            session_input += inp
-                            session_cache_read += c_read
-                            session_cache_write += c_write
-                            session_output += out
-                            m = msg.get("model")
-                            if m and not str(m).startswith("<"):
-                                model_tokens[m] = model_tokens.get(m, 0) + inp + out + c_read + c_write
-                except Exception:
-                    logger.debug("_json.loads 失败（旁路，已忽略）", exc_info=True)
-        model = max(model_tokens, key=model_tokens.get) if model_tokens else None
-        if session_input > 0 or session_output > 0 or session_cache_read > 0 or session_cache_write > 0:
-            results.append({
-                "ts": ts,
-                "model": model or "claude-code",
-                "input": session_input,
-                "output": session_output,
-                "cache_read": session_cache_read,
-                "cache_write": session_cache_write,
-            })
+    with _JSONL_LOCK:
+        for jsonl in root.rglob("*.jsonl"):
+            try:
+                ts = jsonl.stat().st_mtime
+                if ts < since:
+                    continue
+                # 按"哪个模型烧掉的 token 最多"定这个会话的归属，而不是取文件里第一个 model。
+                # 取第一个会踩到 `<synthetic>` —— Claude Code 把配额提示/报错这类本地构造的
+                # 消息也写成 message.model，它排在真实回合前面，于是整个会话被记到一个不存在
+                # 的"模型"名下（改之前有 55 亿 token 挂在 `<synthetic>` 上）。
+                s = _jsonl_incremental(jsonl, _claude_state, _claude_consume, b'"usage"')
+            except OSError:
+                continue
+            mt = s["model_tokens"]
+            model = max(mt, key=mt.get) if mt else None
+            if s["input"] > 0 or s["output"] > 0 or s["cache_read"] > 0 or s["cache_write"] > 0:
+                results.append({
+                    "ts": ts,
+                    "model": model or "claude-code",
+                    "input": s["input"],
+                    "output": s["output"],
+                    "cache_read": s["cache_read"],
+                    "cache_write": s["cache_write"],
+                })
     return results
 
 
+def _codex_state():
+    return {"usage": None, "ts": None}
+
+
+def _codex_consume(state: dict, d) -> None:
+    if not isinstance(d, dict):
+        return
+    payload = d.get("payload") or {}
+    if payload.get("type") != "token_count":
+        return
+    info = payload.get("info") or {}
+    total_usage = info.get("total_token_usage") or {}
+    if not total_usage:
+        return
+    state["usage"] = total_usage
+    raw_ts = d.get("timestamp")
+    ts = None
+    if raw_ts:
+        try:
+            ts = _datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).timestamp()
+        except Exception:
+            ts = None
+    state["ts"] = ts
+
+
 def _read_codex_rollout_usage(path: str) -> dict | None:
-    """Return final token_count from a Codex rollout jsonl when available."""
-    import json as _json
+    """Return final token_count from a Codex rollout jsonl when available (incremental)."""
     if not path:
         return None
     p = _Path(path)
     if not p.exists():
         return None
-    usage = None
-    ts = None
     try:
-        with open(p, encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    d = _json.loads(line)
-                except Exception:
-                    continue
-                payload = d.get("payload") or {}
-                if payload.get("type") != "token_count":
-                    continue
-                info = payload.get("info") or {}
-                total_usage = info.get("total_token_usage") or {}
-                if not total_usage:
-                    continue
-                usage = total_usage
-                raw_ts = d.get("timestamp")
-                if raw_ts:
-                    try:
-                        ts = _datetime.fromisoformat(raw_ts.replace("Z", "+00:00")).timestamp()
-                    except Exception:
-                        ts = None
+        with _JSONL_LOCK:
+            state = _jsonl_incremental(p, _codex_state, _codex_consume, b"token_count")
     except Exception:
         return None
+    usage = state["usage"]
     if not usage:
         return None
     return {
-        "ts": ts,
+        "ts": state["ts"],
         "input": int(usage.get("input_tokens") or 0),
         "output": int(usage.get("output_tokens") or 0),
         "total": int(usage.get("total_tokens") or 0),
@@ -1175,6 +1244,14 @@ def iter_all_records(since: float):
         _append_coverage(coverage, cov["source"], p if p is not None else _Path("(unconfigured)"),
                          cov["status"], cov.get("sessions", 0), cov.get("total", 0), cov.get("credits", 0.0))
     return all_recs, coverage
+
+
+def warm_token_cache() -> None:
+    """开机后台预热：把会话文件先读一遍，第一次打开监控页就不用等十几秒。"""
+    try:
+        iter_all_records(time.time() - 730 * 86400)
+    except Exception:
+        logger.debug("warm_token_cache 失败（旁路，已忽略）", exc_info=True)
 
 
 @router.get("/token-usage")

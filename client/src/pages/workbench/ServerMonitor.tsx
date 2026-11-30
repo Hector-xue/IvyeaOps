@@ -1,4 +1,4 @@
-import { MetaItem, PageHeader } from "../../components/ds";
+import { Card, MetaItem, PageHeader, Skeleton } from "../../components/ds";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
 import {
@@ -470,7 +470,12 @@ export default function ServerMonitor() {
       </div>
 
       {/* Token Usage */}
-      {tokenUsage && <TokenUsagePanel data={tokenUsage} />}
+      {tokenUsage ? <TokenUsagePanel data={tokenUsage} /> : (
+        <>
+          <div className="smx-section-hd"><h2>Token 使用量</h2><p>正在汇总各智能体的会话记录…</p></div>
+          <Card><Skeleton rows={4} height={18} /></Card>
+        </>
+      )}
 
       {/* 访问日志放在 Token 统计**之后**：它是最少看的一块，却横在页面中间，
           用户每次找 Token 统计都要先滚过它。 */}
