@@ -981,15 +981,31 @@ def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | No
     }
 
 
+#: 审批卡上的参数名说人话。没列的照原名显示。
+_PARAM_LABEL = {
+    "mid": "来信", "text": "正文", "draft": "草稿", "asin": "ASIN", "marketplace": "站点", "kind": "类型",
+    "label": "备注", "name": "名称", "cron": "时间", "prompt": "内容", "enabled": "启用", "mode": "档位",
+    "sid": "店铺", "op_type": "操作", "target_id": "对象编号", "target_name": "对象", "value": "新值",
+    "new_value": "新值", "cur_value": "当前值", "state": "新状态", "new_state": "新状态", "cur_state": "当前状态",
+    "keyword": "关键词", "keyword_text": "关键词", "match_type": "匹配方式", "bid": "竞价", "reason": "理由",
+    "rationale": "理由", "query": "查询", "project_id": "项目", "job_id": "任务", "task_id": "任务", "tid": "工单",
+    "ids": "编号", "action": "动作", "dry_run": "只演练", "path": "路径", "content": "内容", "body": "内容",
+    "url": "网址", "title": "标题", "category": "分类", "slug": "技能", "version": "版本", "repo": "仓库",
+    "skill_name": "技能", "description": "说明", "folder_id": "文件夹", "data_source": "数据源", "step_id": "环节",
+}
+
+
 def _preview_lines(name: str, title: str, arguments: dict[str, Any]) -> list[str]:
     from app.core import secrets as _secrets
-    lines = [f"{title}（{name}）"]
+    desc = _describe(name)
+    board = table.BOARDS.get(desc[1], ("",))[0] if desc else ""
+    lines = [f"{board} · {title}" if board else title]
     for k, v in list((arguments or {}).items())[:20]:
         text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
         # 卡片按行切成可勾选的条目，正文里的换行会被拆散，所以换成可见的换行符
         text = text.replace("\r\n", "\n").replace("\n", " ⏎ ")
         shown = "***" if _secrets.is_secret_key(str(k)) else (text if len(text) <= 2000 else text[:2000] + "…")
-        lines.append(f"- {k}: {shown}")
+        lines.append(f"- {_PARAM_LABEL.get(str(k), k)}: {shown}")
     return lines
 
 
