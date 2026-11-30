@@ -49,6 +49,7 @@ export type Thought = { seq: number; text: string };
 /** 被这层改写的那部分轮次状态。Console 的 Turn 是它的超集。 */
 export type TurnPatchable = {
   text: string;
+  failed?: boolean;
   steps?: ConsoleStep[];
   thoughts?: Thought[];
   skills?: MatchedSkill[];
@@ -320,6 +321,20 @@ export function createTurnStream(deps: TurnStreamDeps): TurnStream {
         // 字凭空少了，必须说一声 —— 否则用户只会看到回答突然被清空。
         steps: mergeStep(t.steps || [], noteStep(note, noteSeq++)),
       }));
+    },
+    // 模型报错 / 额度不足：agent 明说这一轮失败了。已经流出来的正文封成一段留着，
+    // 再说清是哪一类问题、下一步做什么 —— 没有这个处理器，流会安静地结束，
+    // 界面上只剩一个空气泡。
+    onError: (d) => {
+      finishFlush();
+      sealSegment();
+      finalText = "";                    // 失败的轮次不生成跟进建议
+      const raw = String((typeof d === "string" ? d : d?.detail || d?.error) || "模型暂不可用").slice(0, 300);
+      const label = String(d?.error_label || "");
+      deps.patch({
+        failed: true,
+        text: label ? `${label}\n${d?.hint ? `下一步：${d.hint}\n` : ""}原始报错：${raw}` : raw,
+      });
     },
     // 用户按了停止：把手里那一帧落地（已经流出来的字是真跑出来的，不能吞掉），
     // 并在时间线上留一行 —— 否则界面只是"忽然不动了"，看不出是停了还是卡了。

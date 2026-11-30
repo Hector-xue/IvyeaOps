@@ -135,11 +135,12 @@ def build(name: str, title: str, board: str, page: str, value: Any) -> Optional[
         shown = sorted(rows, key=lambda r: str(r.get(day)))[-400:]
         chart = {"type": "line", "x": day, "y": metrics[:5]}
     elif metrics:
-        label = next((k for k in _LABELS if k in keys), "")
+        # 每条都不一样的那一列才能当标签：一家店的利润表里，"店铺"列全是同一个值
+        label = next((k for k in _LABELS if k in keys
+                      and len({str(r.get(k) or "") for r in rows[:MAX_ROWS]}) == len(rows[:MAX_ROWS])), "")
         # 条形图比的是同一种量：金额跨币种不能放在一根轴上
         usable = [m for m in metrics if FIELDS[m][1] != "money" or len(currency) <= 1]
-        uniq = [str(r.get(label) or "") for r in rows[:MAX_ROWS]]
-        if label and usable and len(set(uniq)) == len(uniq):
+        if label and usable:
             chart = {"type": "bar", "x": label, "y": usable[:5]}
     need = [c["key"] for c in cols] + (["currency"] if currency else [])
     return {

@@ -637,3 +637,10 @@ def test_rewind_route_checks_ownership_and_passes_conflicts_through(monkeypatch)
         raise err
     monkeypatch.setattr(r.svc, "chat_rewind", boom)
     assert r.chat_rewind(r.ChatRewindBody(session_id="mine", turn=0), info)["error"] == "conflict"
+
+
+def test_bar_label_skips_a_column_that_is_the_same_on_every_row():
+    from app.services.capabilities import cards
+    c = cards.build("store_profit", "利润", "store_insights", "/store", {"rows": [
+        {"store": "UK", "asin": "B01", "sales": 10.0, "profit": 1.0}, {"store": "UK", "asin": "B02", "sales": 20.0, "profit": -2.0}]})
+    assert c["chart"]["type"] == "bar" and c["chart"]["x"] == "asin"

@@ -42,7 +42,7 @@ def _lingxing(path: str, body: dict[str, Any]) -> Any:
     elif path.endswith("/asin/list"):
         rows = [{"asin": a, "storeName": "评测-UK", "sid": 101, "totalSalesAmount": s, "totalAdsCost": ad, "grossProfit": p,
                  "grossRate": round(p / s, 4), "currencyCode": "GBP", "itemName": n, "localName": n, "currency": "GBP"}
-                for a, n, s, _, ad, p in ASINS]
+                for a, n, s, _, ad, p in ASINS if "101" in (sid + "," + str(body.get("sids") or "")) or not sid]
         return {"code": 0, "data": {"records": rows if off == 0 else [], "total": len(rows)}}
     elif path.endswith("/productPerformance/openApi/asinList"):
         rows = [{"asins": [{"asin": a}], "parent_asins": [{"parent_asin": a}], "item_name": n, "small_image_url": "",

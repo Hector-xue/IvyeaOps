@@ -1196,10 +1196,9 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
         abortRef.current = null;
         return;
       }
-      if (e?.explicit) {
-        // serve 显式宣告轮次失败（模型报错/额度不足）：直接展示，绝不傻等。
-        patchTurn(aiId, { failed: true, running: false, text: String(e?.message || "模型暂不可用") });
-      } else if (liveSid) {
+      // serve 明说失败（模型报错/额度不足）不走这里：那是 error 事件，由 turnStream 的
+      // onError 当场写进气泡。到这里的都是传输层的问题。
+      if (liveSid) {
         // 传输断链，但 serve 端的轮次独立继续执行 —— 不重发（重发会把同一个多分钟的
         // agentic 轮次再跑一遍），**改为接回活轮日志**：断的只是这根管子，进度一条
         // 都没丢，重新接上就能继续看它跑，而不是干等一个结果。

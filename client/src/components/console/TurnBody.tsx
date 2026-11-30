@@ -99,7 +99,7 @@ export default function TurnBody({
                  onClick={onPickImage}>
               {/* 首尾空行要去掉：段与段之间的 "\n\n" 是 turnStream 加的分隔符，
                   渲染成 markdown 就是一个空段落 —— 屏幕上是一截孤零零的引线。 */}
-              {failed ? b.text : <MarkdownReport text={narration ? b.text.trim() : b.text} />}
+              {failed && !narration ? b.text : <MarkdownReport text={narration ? b.text.trim() : b.text} />}
             </div>
           );
         }
