@@ -537,7 +537,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/auth/me", () => (new URLSearchParams(location.search).get("as") === "user"
     ? { username: "zhang", role: "user", permissions: [] }
     : { username: "admin", role: "admin", permissions: [] })],
-  ["/setup/status", { needs_setup: false, checks: {} }],
+  // ?setup=1 —— 装成首次安装，进首启向导（连接那一步用的是系统配置同一套连接卡）。
+  ["/setup/status", () => (new URLSearchParams(location.search).get("setup") === "1"
+    ? { needs_setup: true, setup_done: false,
+        checks: { password_set: true, any_agent_found: true, agents: { "ivyea-agent": true }, apimart_set: false } }
+    : { needs_setup: false, checks: {} })],
   ["/setup/update-info", {
     current: "1.6.1", latest: "1.7.0", update_available: true,
     release_url: "", platform_update_supported: true, detail: "发现新版本 1.7.0",
@@ -1724,6 +1728,12 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/inbox", {
     unread: 4, errors: {},
     items: [
+      { id: "mail:m1", kind: "mail", level: "warn", title: "买家来信 · 产品问题：椅子到货一条腿弯了，要求换货",
+        body: "还剩 5 小时回复 · 订单 112-1234567-7654321 · 草稿已写好", ts: now - 19 * 3600000,
+        link: "/inbox?mail=m1", sticky: true, read: false },
+      { id: "mail:m2", kind: "mail", level: "info", title: "买家来信 · 物流：问包裹什么时候到",
+        body: "还剩 21 小时回复 · 订单 113-7654321-1234567", ts: now - 3 * 3600000,
+        link: "/inbox?mail=m2", sticky: true, read: false },
       { id: "conn:lingxing:x", kind: "connection", level: "crit", title: "领星连不上",
         body: "令牌接口错误 2001013: app authentication failed。AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。",
         ts: now - 600000, link: "/store?panel=config", sticky: true, read: false },
@@ -1826,8 +1836,140 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       },
     };
   }],
+  // 买家来信（P2）。m1 是有草稿、快到期的；m2 刚收到还没起草。
+  ["/mail/detect", { supported: true, provider: "qq", label: "QQ 邮箱", via: "domain",
+    imap_host: "imap.qq.com", imap_port: 993, smtp_host: "smtp.qq.com", smtp_port: 465,
+    hint: "QQ 邮箱网页版 → 设置 → 账号 → 开启「IMAP/SMTP 服务」→ 按提示发短信后生成授权码。" }],
+  ["/mail/sync", { ok: true, added: 2, other: 37 }],
+  ["/mail/stats", { received: 12, classified: 12, open: 2, overdue_soon: 1, replied: 9, notices_high: 0,
+    last_sync: Date.now() / 1000 - 120, configured: true, last_error: { text: "", at: 0 } }],
+  ["/mail/messages/", (url: string) => {
+    const id = url.split("/mail/messages/")[1]?.split(/[/?]/)[0] || "m1";
+    return MAILS().find((m) => m.id === id) || MAILS()[0];
+  }],
+  ["/mail/messages", (url: string) => ({
+    items: MAILS().filter((m) => !url.includes("status=drafted") || m.status === "drafted"),
+  })],
+  // 自动化页（P3）。各种状态都给一个：正常 / 试运行 / 未启用 / 已停用 / 异常 / 被前置连接挡住。
+  ["/automation/steps/", (url: string) => {
+    const id = decodeURIComponent(url.split("/automation/steps/")[1]?.split(/[/?]/)[0] || "");
+    const s = AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
+    return { ...s, runs: AUTO_RUNS, prompt: s.kind === "schedule" ? "拉一下我所有店铺昨天的 SP 广告数据，找出花费高但 0 单的词……只读。" : undefined,
+      pending_items: s.pending ? [{ title: "否词 · cheap camping chair", link: "/store?tab=tickets", at: Date.now() / 1000 - 3600 }] : [] };
+  }],
+  ["/automation/overview", () => AUTO()],
+  // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
+  // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。
+  // ?cx=off：全新安装，五张全是「未连接」。
+  ["/connections/", (url: string) => {
+    const id = url.split("/connections/")[1]?.split("/")[0] || "";
+    return { ...(CONNS().find((c) => c.id === id) || CONNS()[0]), checked_at: Date.now() / 1000 };
+  }],
+  ["/connections", () => ({ items: CONNS(), checking: [] })],
   ["/health", { version: "1.6.1" }],
 ];
+
+function CONNS() {
+  const t = Date.now() / 1000 - 600;
+  const fresh = new URLSearchParams(location.search).get("cx") === "off";
+  const base = (id: string, name: string, pitch: string) => ({
+    id, name, pitch, state: "off", summary: "", detail: "", kind: "", kind_label: "", next: "", checked_at: 0,
+  });
+  const items = [
+    base("ai", "AI 模型", "全站 AI 都靠它：任务台、分析、写文案"),
+    base("lingxing", "领星", "广告、利润、库存数据从这里来"),
+    base("amazon", "亚马逊官方 API", "库存、订单、广告的一手数据"),
+    base("market", "市场数据", "Sorftime / SIF / 卖家精灵，做选品和调研"),
+    base("mail", "邮箱", "买家来信自动分类、起草回复，24 小时内回"),
+    base("feishu", "飞书", "告警、巡检卡片、在飞书里点按钮审批"),
+  ] as Record<string, unknown>[];
+  if (fresh) return items;
+  Object.assign(items[0], { state: "ok", summary: "DeepSeek · deepseek-v4-flash", detail: "回复正常，用时 1.4 秒", checked_at: t });
+  Object.assign(items[1], { state: "error", kind: "auth", kind_label: "凭证错误", checked_at: t,
+    next: "AppID / AppSecret 不对或已在领星后台被重置：到领星 ERP → 设置 → 开放接口核对后重新填。",
+    detail: "令牌接口错误 2001013: authentication failed" });
+  Object.assign(items[3], { state: "ok", summary: "Sorftime", detail: "卖家精灵 凭证错误", checked_at: t,
+    sources: [
+      { key: "sorftime_key", label: "Sorftime", ok: true, detail: "密钥有效（12 个工具可用）" },
+      { key: "sellersprite_key", label: "卖家精灵", ok: false, detail: "密钥不合法（卖家精灵 MCP 拒绝该 key）", kind: "auth", kind_label: "凭证错误" },
+    ] });
+  Object.assign(items[4], { state: "ok", summary: "shop@qq.com · 2 封待回复", detail: "近 30 天亚马逊来信 41 封", checked_at: t });
+  Object.assign(items[5], { state: "ok", summary: "已连接 · 服务器告警没配", checked_at: t - 86400,
+    detail: "飞书应用只配在 IvyeaAgent 那边：巡检卡片、审批、飞书对话正常；服务器 CPU 告警读的是这边，点开把同一个应用填进来。" });
+  return items;
+}
+
+const AUTO_RUNS = [
+  { at: Date.now() / 1000 - 3 * 3600, status: "done", trigger: "scheduled",
+    summary: "## 昨日广告巡检\n1. 「露营椅自动-宽泛」花费 $42、0 单：建议否词 cheap camping chair\n2. JP-手动-精准 ACOS 31%，高于目标 23%：降竞价 10%" },
+  { at: Date.now() / 1000 - 27 * 3600, status: "error", trigger: "scheduled", summary: "IvyeaAgent 不可用：服务未连接" },
+];
+
+function AUTO() {
+  const t = Date.now() / 1000;
+  const st = (id: string, lane: string, kind: string, name: string, desc: string, state: string, extra: Record<string, unknown> = {}) => ({
+    id, lane, kind, name, desc, writes: false, link: "", when: "", state,
+    state_word: ({ normal: "正常", trial: "试运行", off: "未启用", stopped: "已停用", error: "异常" } as Record<string, string>)[state],
+    done: null, pending: 0, last_at: 0, note: "", blocked: "", toggle: true, mode: null, runs: [], ...extra,
+  });
+  return {
+    lanes: [
+      { id: "research", name: "选品调研" }, { id: "listing", name: "上架 Listing" }, { id: "ads", name: "广告" },
+      { id: "inventory", name: "库存补货" }, { id: "service", name: "售后客服" }, { id: "supply", name: "采购发货" },
+      { id: "custom", name: "自定义任务" }, { id: "sync", name: "数据同步" },
+    ],
+    steps: [
+      st("category_scan", "research", "schedule", "每日类目机会扫描", "在你监控的关键词里找搜索量涨、竞争还不高的细分词和新品。", "off", { when: "每天 08:00" }),
+      st("category_weekly", "research", "schedule", "每周类目周报", "监控的关键词和竞品上周有什么变化。", "normal", { when: "每周一 09:00", done: 1, last_at: t - 2 * 86400, task_id: "t2" }),
+      st("keyword_trend", "research", "schedule", "关键词趋势周报", "核心关键词的搜索量、点击集中度、广告竞价走势。", "off", { when: "每周一 09:30" }),
+      st("listing_jobs", "listing", "job", "Listing 套图作业", "采集、文案、整套主图在后台跑。", "normal", { done: 14, last_at: t - 5 * 3600, toggle: false, link: "/listing" }),
+      st("listing_watch", "listing", "schedule", "自有 Listing 变动监控", "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", "off", { when: "每天 10:00" }),
+      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "error", { when: "每天 09:00", done: 6, last_at: t - 3 * 3600, task_id: "t1", error: "IvyeaAgent 不可用：服务未连接" }),
+      st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00", link: "/store?tab=ads" }),
+      st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", done: 7, pending: 3, last_at: t - 86400 }),
+      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "normal", { when: "每天 08:30", done: 7, last_at: t - 5 * 3600, task_id: "t3" }),
+      st("restock", "inventory", "schedule", "补货建议", "按库存和近 30 天销量算每个 SKU 该补多少。", "off", { when: "每周三 09:00" }),
+      st("mail_sync", "service", "flag", "买家来信分类", "收亚马逊买家消息并分类。", "normal", { when: "每 5 分钟", done: 12, pending: 2, last_at: t - 120 }),
+      st("mail_draft", "service", "flag", "回复起草", "新的买家消息自动起草回复，等你改好点发送。", "off", { when: "收到即起草" }),
+      st("asin_alert", "service", "watch", "ASIN 异动", "监控的 ASIN 评分、排名、价格变了就提醒。", "normal", { done: 4, last_at: t - 7200, toggle: false }),
+      st("task:c1", "custom", "custom", "每周竞品 Listing 对比", "对比我和三个竞品的标题、五点……", "normal", { when: "每周五 15:00", done: 1, last_at: t - 4 * 86400, task_id: "c1" }),
+      st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false }),
+      st("cockpit_sync", "sync", "flag", "广告看板预热", "后台提前取好广告报表。", "normal", { when: "每 30 分钟", last_at: t - 900 }),
+    ],
+    header: { running: [{ label: "Listing 套图作业", link: "/automation?step=listing_jobs" }], running_count: 1,
+      done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
+    funnels: {
+      ads: [{ label: "巡检", value: 6 }, { label: "建议 / 候选", value: 7 }, { label: "待确认工单", value: 3 }, { label: "已执行", value: 2 }],
+      service: [{ label: "来信", value: 12 }, { label: "已分类", value: 12 }, { label: "待回复", value: 2 }, { label: "已回复", value: 9 }],
+    },
+    generated_at: t,
+  };
+}
+
+function MAILS() {
+  const t = Date.now() / 1000;
+  const body1 = "Order ID: 112-1234567-7654321\n------------- Begin message -------------\n"
+    + "Hi, the camping chair arrived today but one of the legs is bent and it wobbles when I sit on it. "
+    + "Can you send me a replacement? I really like the color.\n------------- End message -------------\n"
+    + "To respond to this customer, please reply to this e-mail or visit your seller account.";
+  return [
+    { id: "m1", kind: "buyer", from_addr: "q7x9@marketplace.amazon.com", from_name: "Jane - Amazon Marketplace",
+      reply_to: "q7x9@marketplace.amazon.com", subject: "Inquiry from Amazon customer Jane (Order: 112-1234567-7654321)",
+      received_at: t - 19 * 3600, deadline: t + 5 * 3600, order_id: "112-1234567-7654321", asin: "",
+      category: "产品问题", urgency: "normal", summary: "椅子到货一条腿弯了，要求换货", classified_by: "ai",
+      status: "drafted", drafted_at: t - 600, replied_at: 0, replied_by: "", body: body1,
+      buyer_text: "Hi, the camping chair arrived today but one of the legs is bent and it wobbles when I sit on it. Can you send me a replacement? I really like the color.",
+      draft: "Hi Jane,\n\nThank you for letting us know, and we're sorry the chair arrived with a bent leg. "
+        + "We'll send you a replacement right away at no cost — you don't need to return the damaged one.\n\n"
+        + "You'll receive a shipping confirmation once it's on the way.\n\nBest regards,\nCustomer Service" },
+    { id: "m2", kind: "buyer", from_addr: "k2m4@marketplace.amazon.com", from_name: "Tom - Amazon Marketplace",
+      reply_to: "k2m4@marketplace.amazon.com", subject: "Inquiry from Amazon customer Tom",
+      received_at: t - 3 * 3600, deadline: t + 21 * 3600, order_id: "113-7654321-1234567", asin: "",
+      category: "物流", urgency: "normal", summary: "问包裹什么时候到", classified_by: "rule",
+      status: "classified", drafted_at: 0, replied_at: 0, replied_by: "", draft: "",
+      body: "Where is my package? Tracking hasn't updated for 3 days.", buyer_text: "Where is my package? Tracking hasn't updated for 3 days." },
+  ];
+}
 
 function match(url: string): Canned {
   const hit = ROUTES

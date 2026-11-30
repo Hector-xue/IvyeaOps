@@ -27,7 +27,7 @@ const LingXingRedirect = lazy(() => import("./pages/workbench/LingXingRedirect")
 const Console = lazy(() => import("./pages/workbench/Console"));
 const Capabilities = lazy(() => import("./pages/workbench/Capabilities"));
 const Approvals = lazy(() => import("./pages/workbench/Approvals"));
-const Schedules = lazy(() => import("./pages/workbench/Schedules"));
+const Automation = lazy(() => import("./pages/workbench/Automation"));
 const AsinDetail = lazy(() => import("./pages/workbench/AsinDetail"));
 const Inbox = lazy(() => import("./pages/workbench/Inbox"));
 const BiPage = lazy(() => import("./pages/workbench/bi/BiPage"));
@@ -178,6 +178,12 @@ function SkillHubRedirect() {
 }
 
 /** `/skill/...` → 能力市场「技能 → 管理」。browse 的 ?name= 原样带过去。 */
+function SchedulesRedirect() {
+  const { search } = useLocation();
+  const task = new URLSearchParams(search).get("task");
+  return <Navigate to={task ? `/automation?step=${encodeURIComponent("task:" + task)}` : "/automation"} replace />;
+}
+
 function SkillStudioRedirect() {
   const { pathname, search } = useLocation();
   const from = new URLSearchParams(search);
@@ -226,7 +232,10 @@ export default function App() {
                 指过去即可 —— 已经发出去的链接不该 404。 */}
             <Route path="community-market"
                    element={<Navigate to="/capabilities?tab=community" replace />} />
-            <Route path="schedules" element={<Schedules />} />
+            <Route path="automation" element={<Automation />} />
+            {/* 「定时任务」升级成了「自动化」。老链接（收件箱里的、书签里的）带着 ?task= 过来，
+                落到对应的环节上。 */}
+            <Route path="schedules" element={<SchedulesRedirect />} />
             <Route path="dashboard" element={<Home />} />
             <Route path="store" element={<Store />} />
             <Route path="asin/:asin" element={<AsinDetail />} />

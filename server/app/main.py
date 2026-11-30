@@ -33,6 +33,9 @@ from app.routers import cockpit as cockpit_router
 from app.routers import store_insights as store_insights_router
 from app.routers import asin as asin_router
 from app.routers import inbox as inbox_router
+from app.routers import connections as connections_router
+from app.routers import mail as mail_router
+from app.routers import automation as automation_router
 from app.routers import bi as bi_router
 from app.routers import listing as listing_router
 from app.routers import image_translate as image_translate_router
@@ -355,6 +358,22 @@ async def lifespan(app: FastAPI):
         _bi_task = None
         logger.warning("bi sync scheduler skipped: %s", e)
 
+    # 否词周清理（自动化页唯一会写的环节）：每周一 10 点，启用时才跑。
+    try:
+        from app.services.automation import scheduler_loop as _auto_loop
+        _automation_task = None if skip_bg else asyncio.create_task(_auto_loop(), name="automation")
+    except Exception as e:
+        _automation_task = None
+        logger.warning("automation scheduler skipped: %s", e)
+
+    # 买家来信：没配邮箱 / 没打开时每分钟看一眼配置，不出网。
+    try:
+        from app.services.mail_service import scheduler_loop as _mail_loop
+        _mail_task = None if skip_bg else asyncio.create_task(_mail_loop(), name="mail-sync")
+    except Exception as e:
+        _mail_task = None
+        logger.warning("mail scheduler skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -391,7 +410,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task):
+                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):
@@ -668,6 +687,12 @@ app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"
 app.include_router(store_insights_router.router, prefix="/api/store", tags=["store"])
 app.include_router(asin_router.router, prefix="/api/asin", tags=["asin"])
 app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
+# 连接中心：读状态所有登录用户可用（自动化页页头），探测在路由里单独要求管理员。
+app.include_router(connections_router.router, prefix="/api", tags=["connections"])
+app.include_router(mail_router.router, prefix="/api/mail", tags=["mail"], dependencies=[Depends(require_module("mail"))])
+# 自动化页：和原来的定时任务页同一道门（「智能体会话」板块），改动在路由里另要管理员。
+app.include_router(automation_router.router, prefix="/api/automation", tags=["automation"],
+                   dependencies=[Depends(require_module("agents"))])
 app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])

@@ -48,7 +48,8 @@ const LingXingSuggest = lazy(() => import("./LingXingSuggest"));
 const LingXingOperate = lazy(() => import("./LingXingOperate"));
 const LingXingBrowse = lazy(() => import("./LingXingBrowse"));
 const LingXingAudit = lazy(() => import("./LingXingAudit"));
-const LingXingConfig = lazy(() => import("./LingXingConfig"));
+// 「配置」页和系统配置里的「领星」连接卡是同一个组件：凭据只有一处表单。
+const LingxingPanel = lazy(() => import("./settings/LingxingPanel"));
 const ProfitBoard = lazy(() => import("./home/ProfitBoard"));
 const InventoryBoard = lazy(() => import("./home/InventoryBoard"));
 
@@ -274,7 +275,7 @@ function LingXingToolsDialog({ panel, setPanel, onClose }: {
             <LingXingBrowse datasets={datasets} active={dataset} setActive={setDataset} storeSid={storeSid} />
           )}
           {panel === "audit" && <LingXingAudit />}
-          {panel === "config" && <LingXingConfig />}
+          {panel === "config" && <LingxingPanel />}
         </Suspense>
       </div>
     </AppDialog>

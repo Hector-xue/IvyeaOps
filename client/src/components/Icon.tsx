@@ -7,7 +7,7 @@ import {
   Timer, History, Flag, Search, X, Pin,
   ArrowUp, Cpu, Download, Eye, Paperclip, Square, ShieldCheck, Zap,
   Ban, Brain, Check, ChevronDown, ChevronUp, FilePen, GitBranch, Link2, Plug,
-  RefreshCw, Copy, Wrench, Store, Bell, LineChart, Package, Wallet, PieChart,
+  RefreshCw, Copy, Wrench, Store, Bell, LineChart, Package, Wallet, PieChart, Mail,
   type LucideIcon,
 } from "lucide-react";
 
@@ -42,6 +42,7 @@ const ICONS: Record<string, LucideIcon> = {
   store: Store,
   bi: PieChart,
   bell: Bell,
+  mail: Mail,
   package: Package,
   wallet: Wallet,
   market: Globe,

@@ -133,7 +133,7 @@ export async function fetchAsinDetail(asin: string, marketplace = "") {
 
 // ── 收件箱 ───────────────────────────────────────────────────────────────────
 
-export type InboxKind = "approval" | "ticket" | "connection" | "alert" | "schedule";
+export type InboxKind = "approval" | "ticket" | "connection" | "alert" | "schedule" | "mail";
 
 export interface InboxItem {
   id: string;

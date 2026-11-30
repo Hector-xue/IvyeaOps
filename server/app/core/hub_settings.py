@@ -247,6 +247,18 @@ _DEFAULTS: Dict[str, Any] = {
     "bi_sync_enabled": False,
     "bi_backfill_days": 90,               # 回填多少天（领星单次跨度上限 92 天，这里按天调，不受限）
     "bi_currency": "CNY",                 # 金额折算币种：CNY / USD（领星按它的汇率折算）
+    # --- 买家来信（邮箱接入，ADR-0044）---------------------------------------
+    # 只填地址 + 授权码；服务器按后缀 / MX 推断（services/mail_providers）。端口 0 = 自动。
+    # 默认关：mail_enabled 在用户点「连接」成功后才打开 —— 装上不动它就什么都不会发生。
+    "mail_address": "",
+    "mail_password": "",                  # 授权码（名字带 password，会自动加密落盘）
+    "mail_imap_host": "",
+    "mail_imap_port": 0,
+    "mail_smtp_host": "",
+    "mail_smtp_port": 0,
+    "mail_enabled": False,
+    "mail_poll_minutes": 5,
+    "mail_auto_draft": False,             # 新邮件自动起草回复（仍要人点发送）；自动化页「回复起草」环节开关
     # 注意：促销临期 / 广告异常的**飞书提醒不在这里**，在 IvyeaAgent 的巡检规则里
     # （它有节流去重、卡片版式、审批按钮和定时器）。这边再放一套阈值只会变成
     # 两处配置打架、或者一个根本不生效的开关。阈值在「系统配置 → 飞书」那一屏。

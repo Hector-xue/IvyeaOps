@@ -186,7 +186,13 @@ function TaskForm({
   );
 }
 
-function SchedulesInner() {
+function SchedulesInner({ embedded = false, exclude = [], onChanged }: {
+  /** 嵌在自动化页「自定义任务」里：不要页头、不要模板（模板在自动化页是一个个环节）。 */
+  embedded?: boolean;
+  /** 不列出这些名字的任务（模板建的那些，由自动化页按环节展示）。 */
+  exclude?: string[];
+  onChanged?: () => void;
+} = {}) {
   const notify = useToast();
   const confirm = useConfirm();
   const [tasks, setTasks] = useState<ScheduleTask[] | null>(null);
@@ -215,12 +221,14 @@ function SchedulesInner() {
   const load = useCallback(async () => {
     try {
       const d = await listSchedules();
-      setTasks(d.tasks || []);
+      setTasks((d.tasks || []).filter((t) => !exclude.includes(t.name)));
+      onChanged?.();
       setTz(d.timezone || "");
     } catch (e: any) {
       setTasks([]);
       notify("error", errText(e, "读取定时任务失败"));
     }
+    // exclude / onChanged 由父组件传常量，不随渲染变
   }, [notify]);
 
   useEffect(() => { void load(); }, [load]);
@@ -264,15 +272,20 @@ function SchedulesInner() {
     }
   };
 
-  const tpls = tasks ? TEMPLATES.filter((tp) => !tasks.some((t) => t.name === tp.name)) : [];
+  const tpls = embedded ? [] : tasks ? TEMPLATES.filter((tp) => !tasks.some((t) => t.name === tp.name)) : [];
   return (
-    <div className="schx dsx-enter">
-      <PageHeader title="定时任务"
+    <div className={"schx dsx-enter" + (embedded ? " schx-embedded" : "")}>
+      {embedded ? (
+        <div className="schx-embed-bar">
+          <span>自己写的定时任务：到点让 Agent 按你的话跑一轮。后台运行永远只读。{tz && `按服务器时区 ${tz} 触发。`}</span>
+          {editing !== "new" && <Button kind="primary" size="sm" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>}
+        </div>
+      ) : <PageHeader title="定时任务"
         meta={<>
           <MetaItem tone="good">只读：只巡检和出建议，不改线上数据</MetaItem>
           {tz && <MetaItem>按服务器时区 {tz} 触发</MetaItem>}
         </>}
-        actions={editing !== "new" && <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>} />
+        actions={editing !== "new" && <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>} />}
 
       {editing === "new" && (
         <Card title="新建定时任务" desc="跑完的结果进收件箱">
@@ -302,10 +315,11 @@ function SchedulesInner() {
         </section>
       )}
 
-      <Card flush title="我的任务" desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个在跑，共 ${tasks.length} 个` : undefined}>
+      <Card flush title={embedded ? "自定义任务" : "我的任务"} desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个在跑，共 ${tasks.length} 个` : undefined}>
         {tasks === null ? <div className="bi-pad"><Skeleton rows={3} /></div>
           : tasks.length === 0 ? (
-            <EmptyState icon="schedule" title="还没有定时任务" desc="上面的模板点「启用」就能用，或者右上角新建一个。跑完的结果会进收件箱。" />
+            <EmptyState icon="schedule" title={embedded ? "还没有自定义任务" : "还没有定时任务"}
+              desc={embedded ? "上面的环节点「启用」就能用；想让 Agent 按你的话定时跑，点右上角「新建任务」。" : "上面的模板点「启用」就能用，或者右上角新建一个。跑完的结果会进收件箱。"} />
           ) : (
             <ul className="schx-list">
               {tasks.map((t) => (
@@ -374,10 +388,10 @@ const TEMPLATES: { name: string; cron: string; when: string; desc: string; promp
   },
 ];
 
-export default function Schedules() {
+export default function Schedules(props: { embedded?: boolean; exclude?: string[]; onChanged?: () => void } = {}) {
   return (
     <ToastProvider>
-      <SchedulesInner />
+      <SchedulesInner {...props} />
     </ToastProvider>
   );
 }
