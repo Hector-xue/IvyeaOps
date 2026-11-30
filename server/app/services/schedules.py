@@ -307,6 +307,25 @@ def _finish_run(run_id: str, task_id: str, *, status: str, output: str = "",
 
 # ── 执行 ────────────────────────────────────────────────────────────────────
 
+def _task_principal(task: dict[str, Any]) -> dict[str, Any]:
+    """任务所有者的**当前**身份。权限每次现查：建任务之后被收回的板块，到点不许再用。"""
+    email = str(task.get("principal") or "")
+    if not email or email == settings.admin_user:
+        from app.core.security import ADMIN_ID
+        role = task.get("role") or "user"
+        return {"id": ADMIN_ID if role == "admin" else "", "email": email, "role": role, "permissions": []}
+    from app.services import users_service
+    try:
+        row = next((u for u in users_service.list_users() if u.get("email") == email), None)
+    except Exception:  # noqa: BLE001 —— 用户库读不到就按没有任何权限处理
+        logger.warning("读用户失败，按无权限执行定时任务", exc_info=True)
+        row = None
+    if not row or row.get("status") != "active":
+        return {"id": "", "email": email, "role": "user", "permissions": []}
+    return {"id": row["id"], "email": email, "role": row.get("role", "user"),
+            "permissions": row.get("permissions") or []}
+
+
 def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any]:
     """跑一次任务（阻塞）。返回本次 run 记录。
 
@@ -317,12 +336,8 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
     from app.services import ivyea_agent_service as svc
 
     run_id = _start_run(task["id"], trigger)
-    token = current_user.set({
-        "id": task.get("principal") or "",
-        "email": task.get("principal") or "",
-        "role": task.get("role") or "user",
-        "permissions": [],
-    })
+    who = _task_principal(task)
+    token = current_user.set(who)
     try:
         payload: dict[str, Any] = {
             "message": task["prompt"],
@@ -352,6 +367,16 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
             _finish_run(run_id, task["id"], status="error",
                         error=f"IvyeaAgent 不可用：{status.get('error') or '服务未连接'}")
             return (list_runs(task["id"], limit=1) or [{"id": run_id, "status": "error"}])[0]
+
+        # 工具桥：令牌档位写死 scheduled —— 只能读和出报告，改数据的一律由 ops 拦下。
+        # 没有它的话，定时任务一个板块工具都用不上，"每天早上看看哪个店有问题"只能干想。
+        from app.services import ivyea_ops_tools
+        if svc.is_loopback():
+            payload["ops_bridge"] = {
+                "base_url": f"http://127.0.0.1:{settings.port}/api/ivyea-agent-bridge",
+                "token": ivyea_ops_tools.issue_bridge_token("scheduled", who),
+                "version": 2,
+            }
 
         res = svc.chat(payload)
         if not res.get("ok"):

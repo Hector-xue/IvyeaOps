@@ -53,6 +53,12 @@ class IvyeaAgentNotFound(IvyeaAgentError):
     """
 
 
+def is_loopback() -> bool:
+    """agent 是不是就在本机。只有这样才能让它走回环地址回调 ops。"""
+    host = urllib.parse.urlsplit(base_url()).hostname or ""
+    return host in {"127.0.0.1", "localhost", "::1"}
+
+
 def base_url() -> str:
     """Return the configured local IvyeaAgent base URL."""
     from app.core import hub_settings

@@ -470,16 +470,17 @@ def test_ops_tools_permission_filter_and_bridge_token(ctx):
 
     current_user.set({"id": 7, "role": "user", "email": "u@example.com", "permissions": ["listing"]})
     tools = ivyea_ops_tools.list_tools()
+    mods = set(tools["modules"])
     names = {row["name"] for row in tools["tools"]}
-    assert "listing_projects" in names
-    assert "market_history" in names  # base module
-    assert "monitor_snapshot" not in names
+    # 能力注册表就绪时目录列接口名，没就绪时列老工具名 —— 认板块，不认名字
+    assert {"listing", "market"} <= mods  # market 是 base module
+    assert "servmon" not in mods and "monitor" not in mods and "monitor_snapshot" not in names
 
     token = ivyea_ops_tools.issue_bridge_token()
     current_user.set(None)
     listed = router.bridge_tools(router.OpsToolsListBody(module="listing"), authorization=f"Bearer {token}")
     assert listed["principal"]["email"] == "u@example.com"
-    assert {row["name"] for row in listed["tools"]} >= {"listing_projects"}
+    assert {row["name"] for row in listed["tools"]} & {"listing_projects", "listing.projects"}
 
 
 def test_unavailable_agent_maps_to_503(ctx, monkeypatch):
