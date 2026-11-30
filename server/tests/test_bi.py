@@ -100,7 +100,7 @@ def test_plan_newest_first_and_refresh_rules():
     with warehouse.connect() as c:
         c.execute("UPDATE bi_sync_days SET synced_at=? WHERE sid=1", (now - 2 * 3600,))
         c.commit()
-    todo1 = [t for t in sync.plan([1], today=today, now=now, days=5, cur="CNY")]
+    todo1 = list(sync.plan([1], today=today, now=now, days=5, cur="CNY"))
     assert todo1 == [(1, "2026-11-29")]   # 只有今天（>1h），最近 3 天还没到 6 小时
     # 换了折算币种：全部重拉
     assert len(sync.plan([1], today=today, now=now, days=5, cur="USD")) == 5

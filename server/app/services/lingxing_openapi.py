@@ -255,7 +255,7 @@ def _notify_failure(error: str) -> None:
         if json.loads(_notified_path().read_text("utf-8")).get("key") == key:
             return
     except Exception:
-        pass
+        logger.debug("没有可用的去重记录，按首次失败处理", exc_info=True)
     try:
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         _notified_path().write_text(json.dumps({"key": key, "at": time.time()}), "utf-8")
