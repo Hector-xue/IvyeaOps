@@ -286,6 +286,14 @@ async def _check_ai(deep: bool) -> Dict[str, Any]:
                              kind="network", **extra)
         return {"ok": None, "configured": False, "extra": extra, "checked_at": time.time()}
 
+    # 主脑**最近一次真实调用**的结果。以前只看密钥在不在，于是服务商和模型名对不上、
+    # 每次调用都 400 的状态，卡片上照样绿了一个多月。
+    last = (health or {}).get("model_health") or {}
+    if not deep and agent_ready and last.get("ok") is False:
+        msg = str(last.get("error") or last.get("label") or "最近一次调用失败")
+        kind = {"auth": "auth", "model": "model", "balance": "quota", "rate": "ratelimit", "forbidden": "permission",
+                "network": "network"}.get(str(last.get("kind") or ""))
+        return _fail("ai", msg, **({"kind": kind} if kind in KIND_LABEL else {}), summary=summary, **extra)
     if not deep:
         return _ok(summary, "", **extra)
 

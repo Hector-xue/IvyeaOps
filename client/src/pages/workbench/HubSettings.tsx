@@ -27,6 +27,7 @@ import {
   type SaveStatus,
 } from "./settings/fields";
 import Fold, { FoldGroup } from "./settings/Fold";
+import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
 const UsersPanel = lazy(() => import("./Users"));
 
@@ -1018,6 +1019,13 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
           <TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试自定义生图接口" />
         </Section>
         </Fold>
+
+        {isAdmin && (
+          <Fold id="search" title="网页搜索" defaultOpen={at("search")}
+            summary="Agent 联网查资料用；不配也能用内置的">
+            <SearchSection />
+          </Fold>
+        )}
 
         {isAdmin && (
           <Fold id="notify" title="通知与 AI 预算" defaultOpen={at("notify")}

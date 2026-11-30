@@ -701,6 +701,13 @@ app.include_router(home_router.router, prefix="/api/home", tags=["home"])
 app.include_router(assistant_router.router, prefix="/api/assistant", tags=["assistant"])
 app.include_router(help_router.router, prefix="/api", tags=["help"])
 
+# 任务台能力：从上面这些接口自动生成（见 services/capabilities）。只登记 app，
+# 真正生成推迟到第一次用，不拖慢启动。
+from app.services.capabilities import registry as _capabilities  # noqa: E402
+
+app.state.allowed_origins = _ALLOWED
+_capabilities.set_app(app)
+
 
 # --- Frontend: serve React SPA (client/dist) ---
 # Strategy:

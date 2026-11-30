@@ -175,12 +175,23 @@ def _token_path() -> Path:
 
 def _load_token() -> Dict[str, Any]:
     try:
-        return json.loads(_token_path().read_text("utf-8"))
+        tok = json.loads(_token_path().read_text("utf-8"))
     except Exception:
         return {}
+    # 令牌是跟着凭证走的：换了 AppId / AppSecret，旧令牌（连同它的 refresh_token）必须
+    # 作废。以前不认这个，换完凭证还在用旧账号的令牌，直到它自己过期。
+    if not isinstance(tok, dict) or tok.get("cred") != _cred_tag():
+        return {}
+    return tok
+
+
+def _cred_tag() -> str:
+    """凭证指纹：只用来判断"是不是同一套"，不可逆。"""
+    return hashlib.sha256(f"{_host()}|{_appid()}|{_secret()}".encode("utf-8")).hexdigest()[:16]
 
 
 def _save_token(tok: Dict[str, Any]) -> None:
+    tok = {**tok, "cred": _cred_tag()}
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     p = _token_path()
     tmp = p.with_suffix(".json.tmp")

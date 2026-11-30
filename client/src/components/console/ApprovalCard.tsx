@@ -126,6 +126,7 @@ export default function ApprovalCard({
       <div className="cs-approval-head">
         <span className="cs-icon">⚑</span>
         <b>{request.title || "以下操作会在你确认后提交执行，请核对"}</b>
+        {request.risk === "R3" && <span className="cs-approval-risk">对外动作</span>}
         {left !== null && <span className="cs-approval-timer">{left}s 后自动取消</span>}
       </div>
 

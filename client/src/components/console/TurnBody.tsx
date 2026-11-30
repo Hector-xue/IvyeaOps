@@ -17,6 +17,7 @@
 import { useMemo } from "react";
 import ActivityFeed, { type MatchedSkill, type Thought } from "./ActivityFeed";
 import AnswerSources from "./AnswerSources";
+import ResultCard from "./ResultCard";
 import { MarkdownReport } from "../../lib/reportFormat";
 import type { ConsoleStep } from "../../lib/stepLabels";
 import { restatedIndexes } from "../../lib/restatement";
@@ -98,15 +99,18 @@ export default function TurnBody({
                  onClick={onPickImage}>
               {/* 首尾空行要去掉：段与段之间的 "\n\n" 是 turnStream 加的分隔符，
                   渲染成 markdown 就是一个空段落 —— 屏幕上是一截孤零零的引线。 */}
-              {failed ? b.text : <MarkdownReport text={narration ? b.text.trim() : b.text} />}
+              {failed && !narration ? b.text : <MarkdownReport text={narration ? b.text.trim() : b.text} />}
             </div>
           );
         }
         const slice = steps.slice(b.from, b.to);
         const isLast = lastSteps === b;
+        // 同一份数据一轮里常会查两遍（改之前看一眼、改完再确认），只留最后那张
+        const cards = slice.flatMap((st, i) => (st.cards || [])
+          .filter((c) => !steps.slice(b.from + i + 1).some((x) => x.cards?.some((y) => y.name === c.name && y.title === c.title))));
         return (
+          <div key={b.key}>
           <ActivityFeed
-            key={b.key}
             // 一轮有多个过程块，全局折叠要能记住"用户单独展开了哪一块"
             feedKey={`${turnKey}:${b.key}`}
             steps={slice}
@@ -126,6 +130,9 @@ export default function TurnBody({
             liveThought={isLast ? liveThought : ""}
             stage={isLast ? stage : ""}
           />
+          {/* 数据放在过程块**外面**：过程块默认会收起，表跟着收起来就等于没给。 */}
+          {cards.map((c, i) => <ResultCard key={`${b.key}-c${i}`} card={c} />)}
+          </div>
         );
       })}
       {/* 回答落定之后，把这一轮真抓过的网页摆成一条能点的链条。跑着的时候不摆 ——

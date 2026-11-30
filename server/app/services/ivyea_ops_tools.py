@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,9 +21,12 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import permissions as module_permissions
 from app.core.config import settings
+from app.services.capabilities import cards, grants, policy, registry, results, table, tasks
+from app.services.capabilities.invoke import InvokeError, invoke
+
+logger = logging.getLogger("ivyea.services.ops_tools")
 
 _BRIDGE_SALT = "ivyea-ops.ivyea-agent.bridge"
-_BRIDGE_MAX_AGE_SECONDS = 15 * 60
 _serializer = URLSafeTimedSerializer(settings.secret_key, salt=_BRIDGE_SALT)
 
 
@@ -55,14 +59,46 @@ def _principal() -> dict[str, Any]:
     return {"id": ADMIN_ID, "role": "admin", "email": settings.admin_user, "permissions": []}
 
 
-def issue_bridge_token() -> str:
-    principal = _principal()
-    return _serializer.dumps({"principal": principal, "iat": int(time.time())})
+def issue_bridge_token(mode: str = "none", principal: dict[str, Any] | None = None) -> str:
+    """给 agent 的这一轮签一个桥令牌。
+
+    **档位写进令牌**，由 ops 按它拦，不看 agent 自己怎么说 —— 以前权限判断全在
+    agent 那一侧，且只在"有人可问"时才判，于是只读档反而什么都拦不住。
+    """
+    if mode not in policy.MODES or mode == "user":
+        mode = "none"
+    return _serializer.dumps({"principal": principal or _principal(), "mode": mode,
+                              "jti": grants.new_jti(), "iat": int(time.time())})
 
 
-def principal_from_token(token: str) -> dict[str, Any]:
+def mode_from_payload(payload: dict[str, Any]) -> str:
+    """对话请求里的 plan_mode + approval → 桥令牌的档位。与 agent 的归一规则一致：
+    没写 plan_mode 按只读算，认不出的 approval 也按只读算。"""
+    plan = payload.get("plan_mode")
+    if plan is None or bool(plan):
+        return "none"
+    wire = str(payload.get("approval") or "none").strip().lower()
+    return wire if wire in ("remote", "auto") else "none"
+
+
+@dataclass(frozen=True)
+class BridgeContext:
+    principal: dict[str, Any]
+    mode: str
+    jti: str
+
+    @property
+    def owner(self) -> str:
+        return owner_of(self.principal)
+
+
+def owner_of(principal: dict[str, Any]) -> str:
+    return str(principal.get("email") or principal.get("id") or "")
+
+
+def bridge_context(token: str) -> BridgeContext:
     try:
-        data = _serializer.loads(token, max_age=_BRIDGE_MAX_AGE_SECONDS)
+        data = _serializer.loads(token, max_age=grants.TOKEN_MAX_AGE)
     except SignatureExpired as exc:
         raise HTTPException(status_code=401, detail="IvyeaAgent bridge token expired") from exc
     except BadSignature as exc:
@@ -70,20 +106,34 @@ def principal_from_token(token: str) -> dict[str, Any]:
     principal = data.get("principal") if isinstance(data, dict) else None
     if not isinstance(principal, dict) or not principal.get("role"):
         raise HTTPException(status_code=401, detail="IvyeaAgent bridge token missing principal")
-    return {
-        "id": principal.get("id"),
-        "role": principal.get("role", "user"),
-        "email": principal.get("email", ""),
-        "permissions": list(principal.get("permissions") or []),
-        "position": principal.get("position", ""),
-    }
+    jti = str(data.get("jti") or "")
+    if grants.is_revoked(jti):
+        raise HTTPException(status_code=401, detail="这一轮已经结束，工具桥已收回")
+    mode = str(data.get("mode") or "none")
+    return BridgeContext(
+        principal={
+            "id": principal.get("id"),
+            "role": principal.get("role", "user"),
+            "email": principal.get("email", ""),
+            "permissions": list(principal.get("permissions") or []),
+            "position": principal.get("position", ""),
+        },
+        mode=mode if mode in policy.MODES else "none", jti=jti)
+
+
+def principal_from_token(token: str) -> dict[str, Any]:
+    return bridge_context(token).principal
+
+
+def activate_bridge(token: str) -> BridgeContext:
+    from app.core.security import current_user
+    ctx = bridge_context(token)
+    current_user.set(ctx.principal)
+    return ctx
 
 
 def activate_bridge_principal(token: str) -> dict[str, Any]:
-    from app.core.security import current_user
-    principal = principal_from_token(token)
-    current_user.set(principal)
-    return principal
+    return activate_bridge(token).principal
 
 
 def _can_access(module: str, principal: dict[str, Any] | None = None) -> bool:
@@ -91,6 +141,10 @@ def _can_access(module: str, principal: dict[str, Any] | None = None) -> bool:
     if principal.get("role") == "admin":
         return True
     if module in module_permissions.BASE_MODULES:
+        return True
+    # 页面对所有登录用户开放的板块（市场看板、ASIN 详情、收件箱…），工具也得开放。
+    # 以前 home 不在任何一张授权表里，普通用户页面打得开、对话里却一个工具都没有。
+    if table.BOARDS.get(module, ("", "", ""))[1] == "open":
         return True
     return module in (principal.get("permissions") or [])
 
@@ -108,14 +162,10 @@ def _jsonable(value: Any) -> Any:
 
 
 def _limit(value: Any, max_chars: int = 24000) -> Any:
-    text = json.dumps(_jsonable(value), ensure_ascii=False, default=str)
-    if len(text) <= max_chars:
-        return _jsonable(value)
-    return {
-        "truncated": True,
-        "max_chars": max_chars,
-        "preview": text[:max_chars],
-    }
+    """只做 JSON 化。**不再在这里截断** —— 截断统一由 results.shape 做，
+    那里保证给出去的永远是合法结构，完整内容另存、可翻页。"""
+    del max_chars
+    return _jsonable(value)
 
 
 def _obj(**props: Any) -> dict[str, Any]:
@@ -503,11 +553,16 @@ async def _monitor_token_usage(args: dict[str, Any]) -> Any:
 
 async def _skill_tools_list(args: dict[str, Any]) -> Any:
     from app.routers import skill_tools
-    return skill_tools.list_tools(
-        q=str(args.get("query") or ""),
-        category=str(args.get("category") or ""),
-        limit=int(args.get("limit") or 30),
+    res = skill_tools.list_tools(
+        q=str(args.get("query") or "") or None,
+        category=str(args.get("category") or "") or None,
     )
+    data = _jsonable(res)
+    limit = max(1, int(args.get("limit") or 30))
+    if isinstance(data, dict) and isinstance(data.get("tools"), list):
+        data["total"] = len(data["tools"])
+        data["tools"] = data["tools"][:limit]
+    return data
 
 
 async def _lingxing_status(args: dict[str, Any]) -> Any:
@@ -643,6 +698,9 @@ async def _lingxing_read(args: dict[str, Any]) -> Any:
     return await lingxing.read(dataset, ReadRequest(params=params, force=bool(args.get("force"))))
 
 
+_OPERATE_FIELDS = {"value": "new_value", "state": "new_state", "reason": "rationale"}
+
+
 async def _lingxing_operate(args: dict[str, Any]) -> Any:
     """发起一次领星写操作。
 
@@ -658,7 +716,16 @@ async def _lingxing_operate(args: dict[str, Any]) -> Any:
     from app.routers.lingxing import ManualTicket
     from app.services import lingxing_operate as lxo
 
-    payload = {k: v for k, v in (args or {}).items() if v not in (None, "")}
+    # 接口的字段名和这个工具的参数名不一样。以前原样传过去，pydantic 把不认识的
+    # value / state / reason 静默丢掉 —— 工单建出来了，新预算新竞价却一个都没带上。
+    payload = {}
+    for k, v in (args or {}).items():
+        if v in (None, ""):
+            continue
+        key = _OPERATE_FIELDS.get(k, k)
+        if key not in ManualTicket.model_fields:
+            raise ValueError(f"没有这个参数：{k}")
+        payload[key] = v
     ticket = await lingxing.operate_manual(ManualTicket(**payload))
     tid = (ticket or {}).get("id") or (ticket or {}).get("ticket_id")
     auto = not bool(_hs.get("lingxing_operate_require_human", True))
@@ -819,61 +886,264 @@ TOOLS: tuple[OpsTool, ...] = (
 _TOOL_BY_NAME = {tool.name: tool for tool in TOOLS}
 
 
+def risk_of(name: str) -> str:
+    """一个能力的风险级别。**认不出的一律当 R4**（不开放）。"""
+    cap = registry.get(name)
+    if cap is not None:
+        return cap.risk
+    if name in _TOOL_BY_NAME:
+        return table.LEGACY_RISK.get(name, "R4")
+    return "R4"
+
+
 def _public_tool(tool: OpsTool) -> dict[str, Any]:
+    risk = table.LEGACY_RISK.get(tool.name, "R4")
+    board = table.BOARDS.get(tool.module, (tool.module, "", ""))
     return {
         "name": tool.name,
         "module": tool.module,
+        "board": board[0],
         "title": tool.title,
         "description": tool.description,
         "parameters": tool.parameters,
-        "destructive": tool.destructive,
+        "risk": risk,
+        "destructive": risk in ("R2", "R3"),
         "long_running": tool.long_running,
+        "page": board[2],
     }
 
 
-def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | None = None) -> dict[str, Any]:
-    module = (module or "").strip()
-    q = (query or "").strip().lower()
-    principal = principal or _principal()
-    rows: list[dict[str, Any]] = []
+#: 有专门处理（就地等待、组合多步、写历史）的老工具：它们比裸接口好用，继续列出来，
+#: 被它们覆盖的接口就不再重复列。其余老工具只是接口的薄包装，仍可按老名字调用，
+#: 但目录里只列接口那一条，免得同一件事出现两次。
+_KEEP_LISTED = frozenset({
+    "market_generate_report", "market_collect_data", "playbook_generate_report",
+    "deep_generate_report", "image_generate", "image_status", "show_image",
+    "asin_audit_start", "asin_audit_status", "ad_audit_start", "ad_audit_status",
+    "lingxing_optimizer", "lingxing_read", "lingxing_datasets", "lingxing_dashboard",
+    "lingxing_operate", "lingxing_operate_tickets", "lingxing_operate_disable",
+    "bi_query", "store_inventory", "store_profit", "deep_keyword_competition",
+    "deep_competitor_lookup", "deep_traffic_diagnosis", "skill_tools_list",
+})
+
+
+def _catalog(principal: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
+    """这个用户看得见的全部能力：(公开描述, 检索文本)。R4 不列。"""
+    out: list[tuple[dict[str, Any], str]] = []
+    caps = registry.capabilities()
     for tool in TOOLS:
-        if module and tool.module != module:
+        if table.LEGACY_RISK.get(tool.name, "R4") == "R4" or not _can_access(tool.module, principal):
             continue
-        if not _can_access(tool.module, principal):
+        if caps and tool.name not in _KEEP_LISTED:
             continue
-        haystack = f"{tool.name} {tool.module} {tool.title} {tool.description}".lower()
-        # **按词匹配，不是整串匹配。** 原来是 `q not in haystack`，于是 agent 很自然地
-        # 打一串关键词（"广告 预算 领星 campaign budget"）时必定返回空 —— 实测它因此
-        # 连着换了 5 种问法才找到工具，白烧好几轮。任一词命中即返回，宁可多给几个。
-        if q and not any(w in haystack for w in q.split()):
+        row = _public_tool(tool)
+        out.append((row, f"{tool.name} {tool.module} {row['board']} {tool.title} "
+                         f"{tool.description}".lower()))
+    for cap in caps.values():
+        if cap.risk == "R4" or cap.legacy in _KEEP_LISTED:
             continue
-        rows.append(_public_tool(tool))
+        if not _can_access(cap.board, principal):
+            continue
+        out.append((cap.public(), cap.haystack))
+    return out
+
+
+def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | None = None,
+               limit: int = 0, brief: bool = False) -> dict[str, Any]:
+    """能力目录。
+
+    不带条件 = 全量；``query`` 按相关度排序；``brief`` 只给名字/标题/级别 —— 全量带
+    参数结构有十几万字符，直接塞给模型等于把上下文占满。
+    """
+    principal = principal or _principal()
+    module = (module or "").strip()
+    q = (query or "").strip()
+    hits: list[tuple[float, dict[str, Any]]] = []
+    for row, hay in _catalog(principal):
+        if module and module not in (row["module"], row.get("board")):
+            continue
+        sc = registry.score(q, f"{row.get('board', '')} {row['title']} {row['name']}", hay)
+        if q and sc <= 0:
+            continue
+        hits.append((sc, row))
+    if q:
+        hits.sort(key=lambda x: -x[0])
+    total = len(hits)
+    rows = [r for _, r in (hits[:limit] if limit and limit > 0 else hits)]
+    if brief:
+        rows = [{k: r[k] for k in ("name", "module", "board", "title", "risk") if k in r} for r in rows]
     return {
         "ok": True,
         "tools": rows,
+        "total": total,
         "modules": sorted({row["module"] for row in rows}),
         "principal": {"role": principal.get("role"), "email": principal.get("email", "")},
     }
 
 
-async def call_tool(name: str, arguments: dict[str, Any] | None = None, principal: dict[str, Any] | None = None) -> dict[str, Any]:
-    tool = _TOOL_BY_NAME.get((name or "").strip())
-    if not tool:
-        return {"ok": False, "error": "tool_not_found", "tool": name}
-    principal = principal or _principal()
-    if not _can_access(tool.module, principal):
-        return {"ok": False, "error": "permission_denied", "tool": tool.name, "module": tool.module}
-    args = arguments if isinstance(arguments, dict) else {}
+#: 审批卡上的参数名说人话。没列的照原名显示。
+_PARAM_LABEL = {
+    "mid": "来信", "text": "正文", "draft": "草稿", "asin": "ASIN", "marketplace": "站点", "kind": "类型",
+    "label": "备注", "name": "名称", "cron": "时间", "prompt": "内容", "enabled": "启用", "mode": "档位",
+    "sid": "店铺", "op_type": "操作", "target_id": "对象编号", "target_name": "对象", "value": "新值",
+    "new_value": "新值", "cur_value": "当前值", "state": "新状态", "new_state": "新状态", "cur_state": "当前状态",
+    "keyword": "关键词", "keyword_text": "关键词", "match_type": "匹配方式", "bid": "竞价", "reason": "理由",
+    "rationale": "理由", "query": "查询", "project_id": "项目", "job_id": "任务", "task_id": "任务", "tid": "工单",
+    "ids": "编号", "action": "动作", "dry_run": "只演练", "path": "路径", "content": "内容", "body": "内容",
+    "url": "网址", "title": "标题", "category": "分类", "slug": "技能", "version": "版本", "repo": "仓库",
+    "skill_name": "技能", "description": "说明", "folder_id": "文件夹", "data_source": "数据源", "step_id": "环节",
+}
+
+
+def _preview_lines(name: str, title: str, arguments: dict[str, Any]) -> list[str]:
+    from app.core import secrets as _secrets
+    desc = _describe(name)
+    board = table.BOARDS.get(desc[1], ("",))[0] if desc else ""
+    lines = [f"{board} · {title}" if board else title]
+    for k, v in list((arguments or {}).items())[:20]:
+        text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+        # 卡片按行切成可勾选的条目，正文里的换行会被拆散，所以换成可见的换行符
+        text = text.replace("\r\n", "\n").replace("\n", " ⏎ ")
+        shown = "***" if _secrets.is_secret_key(str(k)) else (text if len(text) <= 2000 else text[:2000] + "…")
+        lines.append(f"- {_PARAM_LABEL.get(str(k), k)}: {shown}")
+    return lines
+
+
+def _describe(name: str) -> tuple[str, str, str] | None:
+    """(标题, 板块 key, 页面)。找不到返回 None。"""
+    cap = registry.get(name)
+    if cap is not None:
+        return cap.title, cap.board, cap.page
+    tool = _TOOL_BY_NAME.get(name)
+    if tool is not None:
+        return tool.title, tool.module, table.BOARDS.get(tool.module, ("", "", ""))[2]
+    return None
+
+
+def _missing(name: str) -> dict[str, Any]:
+    import difflib
+    names = [r["name"] for r in list_tools()["tools"]]
+    near = difflib.get_close_matches(name, names, n=3, cutoff=0.6)
+    words = name.replace("_", " ").replace(".", " ")
+    near += [r["name"] for r in list_tools(query=words, limit=5)["tools"] if r["name"] not in near]
+    return {"ok": False, "error": "tool_not_found", "tool": name,
+            "detail": "没有这个能力，先用 ivyea_ops_list_tools 搜索。", "similar": near}
+
+
+def prepare_call(name: str, arguments: dict[str, Any] | None, ctx: BridgeContext) -> dict[str, Any]:
+    """调用之前问一句：这一步要不要审批。要的话发一张凭据，卡片内容也由这里出。"""
+    name = (name or "").strip()
+    desc = _describe(name)
+    if desc is None:
+        return _missing(name)
+    title, board, page = desc
+    if not _can_access(board, ctx.principal):
+        return {"ok": False, "error": "permission_denied", "tool": name, "module": board,
+                "detail": "你的账号没有这个板块的权限。"}
+    risk = risk_of(name)
+    verdict = policy.decide(risk, ctx.mode)
+    if verdict == policy.DENY:
+        out = {"ok": False, "error": "not_allowed", "tool": name, "risk": risk, "title": title,
+               "detail": policy.deny_reason(risk, ctx.mode), "page": page}
+        if page:
+            out["note"] = f"把 `[去{table.BOARDS[board][0] if board in table.BOARDS else '页面'}]({page})` 写给用户。"
+        return out
+    out = {"ok": True, "tool": name, "title": title, "risk": risk, "decision": verdict}
+    if verdict == policy.ASK:
+        if grants.session_allowed(ctx.jti, name) and risk == "R2":
+            out["decision"] = policy.ALLOW
+        else:
+            g = grants.create(ctx.jti, ctx.owner, name, arguments, risk)
+            out.update(grant_id=g.id, preview="\n".join(_preview_lines(name, title, arguments or {})),
+                       allow_session=risk == "R2")
+    return out
+
+
+async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -> dict[str, Any]:
+    cap = registry.get(name)
+    tool = _TOOL_BY_NAME.get(name)
+    owner = owner_of(principal)
     try:
-        result = tool.handler(args)
-        if inspect.isawaitable(result):
-            result = await result
+        if cap is not None:
+            result = await invoke(cap, args, principal)
+            meta = {k: v for k, v in cap.public().items() if k not in ("parameters", "description")}
+        else:
+            result = tool.handler(args)
+            if inspect.isawaitable(result):
+                result = await result
+            meta = {k: v for k, v in _public_tool(tool).items() if k not in ("parameters", "description")}
+    except InvokeError as exc:
+        return {"ok": False, "error": exc.code, "status_code": exc.status,
+                "detail": _jsonable(exc.detail), "tool": name}
     except HTTPException as exc:
-        return {"ok": False, "error": "http_error", "status_code": exc.status_code, "detail": exc.detail, "tool": tool.name}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": "tool_error", "detail": str(exc), "tool": tool.name}
-    return {
-        "ok": True,
-        "tool": _public_tool(tool),
-        "result": _limit(result),
-    }
+        return {"ok": False, "error": "http_error", "status_code": exc.status_code,
+                "detail": exc.detail, "tool": name}
+    except Exception as exc:  # noqa: BLE001 —— 一个工具坏了不能带崩这一轮对话
+        logger.warning("能力执行失败 %s：%s", name, exc, exc_info=True)
+        return {"ok": False, "error": "tool_error", "detail": str(exc), "tool": name}
+    try:
+        shaped, more = results.shape(owner, _jsonable(result))
+    except OSError as exc:
+        logger.warning("结果存档失败 %s：%s", name, exc)
+        shaped, more = _jsonable(result), {}
+    out = {"ok": True, "tool": meta, "result": shaped}
+    if more:
+        out["truncated"] = more
+    try:
+        card = cards.build(name, meta.get("title") or name, _CARD_BOARD.get(name) or meta.get("module") or "",
+                           _CARD_PAGE.get(name) or meta.get("page") or "", _jsonable(result))
+    except Exception:  # noqa: BLE001 —— 画不出卡片不能影响结果本身
+        logger.warning("结果卡片生成失败 %s", name, exc_info=True)
+        card = None
+    if card:
+        out["card"] = card
+    return out
+
+
+#: 老工具挂的模块是权限用的，和数据所属板块不是一回事
+_CARD_BOARD = {"bi_query": "bi", "store_inventory": "store_insights", "store_profit": "store_insights"}
+_CARD_PAGE = {"bi_query": "/bi", "store_inventory": "/store", "store_profit": "/store"}
+
+
+def _audit(name: str, risk: str, ctx_mode: str, principal: dict[str, Any], res: dict[str, Any]) -> None:
+    if risk in ("R0",):
+        return
+    from app.core import audit
+    audit.record("console", "call", target=name, outcome="ok" if res.get("ok") else "error",
+                 detail={"risk": risk, "mode": ctx_mode,
+                         "error": str(res.get("error") or "")[:200]},
+                 actor_id=str(principal.get("id") or ""), actor_name=owner_of(principal))
+
+
+async def call_tool(name: str, arguments: dict[str, Any] | None = None,
+                    principal: dict[str, Any] | None = None, *,
+                    ctx: BridgeContext | None = None, grant: str = "",
+                    wait: float | None = None) -> dict[str, Any]:
+    """执行一个能力。**权限在这里收口**，不管调用方（agent / 界面）声称什么。"""
+    name = (name or "").strip()
+    desc = _describe(name)
+    if desc is None:
+        return _missing(name)
+    principal = ctx.principal if ctx else (principal or _principal())
+    mode = ctx.mode if ctx else "user"
+    if not _can_access(desc[1], principal):
+        return {"ok": False, "error": "permission_denied", "tool": name, "module": desc[1]}
+    args = arguments if isinstance(arguments, dict) else {}
+    risk = risk_of(name)
+    verdict = policy.decide(risk, mode)
+    if verdict == policy.DENY:
+        return {"ok": False, "error": "not_allowed", "tool": name, "risk": risk,
+                "detail": policy.deny_reason(risk, mode), "page": desc[2]}
+    if verdict == policy.ASK:
+        allowed = risk == "R2" and grants.session_allowed(ctx.jti, name)
+        if not allowed and not grants.consume(grant, ctx.jti, name, args):
+            return {"ok": False, "error": "approval_required", "tool": name, "risk": risk,
+                    "detail": "这一步要用户在审批卡上批准，且批准后参数不能再改。"
+                              "如果界面没有弹卡，说明 IvyeaAgent 版本过旧，请先更新。"}
+
+    async def _go() -> dict[str, Any]:
+        res = await _execute(name, args, principal)
+        _audit(name, risk, mode, principal, res)
+        return res
+
+    return await tasks.run(owner_of(principal), _go(), wait)

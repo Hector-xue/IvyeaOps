@@ -576,6 +576,7 @@ export type IvyeaChatPayload = {
    * 因为老前端会把未知事件当自由文本渲染。老 agent 收到这个多余字段直接忽略。
    */
   stream_reasoning?: boolean;
+  stream_cards?: boolean;
   /** 会话开在哪个板块。ops 自用（左栏来源标记），不会下发给 agent。 */
   source?: ConsoleSource;
 };
@@ -606,7 +607,21 @@ export type IvyeaFileChange = {
  * - phase "plan" = todo_write/progress_update 这类规划汇报调用，UI 折起来
  * - status "blocked" = 被前置护栏拦下的流程纠偏，不是工具出错
  */
+/** 板块结果的可视化描述（ops 的 services/capabilities/cards.py 生成）。 */
+export type ResultCardData = {
+  kind: "table";
+  name: string;
+  title: string;
+  page?: string;
+  columns: { key: string; label: string; fmt: "text" | "img" | "int" | "num" | "money" | "pct" | "day" | "time" }[];
+  rows: Record<string, any>[];
+  total: number;
+  chart?: { type: "line" | "bar"; x: string; y: string[] } | null;
+  currency?: string;
+};
+
 export type IvyeaStepEvent = {
+  cards?: ResultCardData[];
   type: "step";
   id: string;
   seq: number;
@@ -634,6 +649,8 @@ export type IvyeaPermissionRequest = {
   preview: string;
   options: { key: string; label: string }[];
   destructive?: boolean;
+  /** 工具凭据的风险级别（R0–R3）。R3 = 影响真实店铺或外部的人。 */
+  risk?: string;
   expires_at?: number;
 };
 
@@ -670,6 +687,8 @@ export type IvyeaStreamHandlers = {
     onMemoryRecall?: (data: { count?: number; names?: string[] }) => void;
     /** 需要人工确认的写操作。 */
     onPermission?: (data: IvyeaPermissionRequest) => void;
+    /** 某一步的板块结果，画成表格/图（要 payload 里带 stream_cards）。 */
+    onResultCard?: (data: { id: string; card: ResultCardData }) => void;
     /** Agent 改过一个文件（带 diff）。 */
     onFileChange?: (data: IvyeaFileChange) => void;
     /** 审批超时被自动拒绝。 */
@@ -888,6 +907,7 @@ async function pumpSse(res: Response, handlers: IvyeaStreamHandlers) {
     // 记忆召回同样必须显式分流：落进下面的 onEvent 兜底会被当成"老 agent 的自由
     // 文本叙述"，于是一串 {"count":3,...} 直接印在对话里。
     else if (event === "memory_recall") handlers.onMemoryRecall?.(typeof data === "string" ? {} : data || {});
+    else if (event === "result_card") handlers.onResultCard?.(data);
     else if (event === "file_change") handlers.onFileChange?.(data);
     else if (event === "permission_request") handlers.onPermission?.(data);
     else if (event === "permission_timeout") handlers.onPermissionTimeout?.(data);
@@ -918,6 +938,22 @@ async function pumpSse(res: Response, handlers: IvyeaStreamHandlers) {
     if (done) break;
   }
   if (buffer.trim()) emit(buffer);
+}
+
+export type RewindResult = {
+  ok: boolean; error?: string; detail?: string; dry_run?: boolean; turn?: number; prompt?: string;
+  restore?: { path: string; action: string }[];
+  conflicts?: { path: string; reason: string }[];
+  skipped?: { path: string; reason: string }[];
+  restored?: string[]; failed?: { path: string; reason: string }[];
+};
+
+/** 回到某一轮之前。dry_run 只说会发生什么。 */
+export async function ivyeaChatRewind(body: {
+  session_id: string; turn: number; expect: string; dry_run?: boolean; files?: boolean; force?: boolean;
+}) {
+  const { data } = await api.post<RewindResult>("/ivyea-agent/chat/rewind", body);
+  return data;
 }
 
 export async function ivyeaChatSessions(limit = 30) {

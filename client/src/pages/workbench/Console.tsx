@@ -15,6 +15,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../App";
 import { imageRef, streamChat, type ChatMsg } from "../../api/assistant";
 import { restoreSession, type RestoredDoc } from "../../lib/sessionRestore";
+import { useConfirm } from "../../components/ConfirmDialog";
 import { ToastProvider, useToast } from "../../components/toast";
 import { CONSOLE_NEW_EVENT, sceneChips } from "../../lib/navRegistry";
 import Icon from "../../components/Icon";
@@ -63,6 +64,7 @@ import {
   ivyeaChatInject,
   ivyeaChatPermission,
   ivyeaChatQuestion,
+  ivyeaChatRewind,
   ivyeaChatSession,
   ivyeaKnowledgeFile,
   ivyeaKnowledgeFiles,
@@ -309,6 +311,7 @@ export type ConsoleEmbedProps = {
 function ConsoleInner({ embedded = false, sessionId: embedSession = "",
                         onSessionChange, resetSignal = 0 }: ConsoleEmbedProps = {}) {
   const notify = useToast();
+  const confirm = useConfirm();
   const navigate = useNavigate();
   const location = useLocation();
   const { role, permissions } = useAuth();
@@ -750,6 +753,47 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
     }
   }, [sessionId, earlier.hasMore, earlier.from, earlier.loading, scrollTo, notify]);
 
+  /**
+   * 回到某一句话之前。先 dry_run 问清楚会动哪些文件，列给用户看，确认了才动手。
+   * 有文件在那之后被别人改过就不覆盖它们：只回退对话。
+   */
+  const rewindTo = useCallback(async (t: Turn) => {
+    if (!sessionId) return;
+    const mine = turns.filter((x) => x.role === "user");
+    const turn = earlier.from + Math.max(0, mine.findIndex((x) => x.id === t.id));
+    try {
+      const plan = await ivyeaChatRewind({ session_id: sessionId, turn, expect: t.text, dry_run: true });
+      if (!plan.ok) { notify("error", plan.detail || "没法回退"); return; }
+      const restore = plan.restore || [];
+      const bad = [...(plan.conflicts || []), ...(plan.skipped || [])];
+      const base = (p: string) => p.split(/[\\/]/).pop() || p;
+      const list = (rows: { path: string }[]) =>
+        rows.slice(0, 5).map((x) => base(x.path)).join("、") + (rows.length > 5 ? ` 等 ${rows.length} 个` : "");
+      const go = await confirm({
+        title: "回到这句话之前？",
+        message: "这句话和它后面的对话会删掉，这句话会放回输入框。"
+          + (restore.length ? `\n\n这些文件恢复到当时的样子：${list(restore)}。` : "")
+          + (bad.length ? `\n\n这些文件之后又被改过，**不会动**：${list(bad)}。`.replace(/\*\*/g, "") : "")
+          + "\n\n已经发出去的邮件、改过的广告、工作台里的数据不会跟着撤销。",
+        confirmText: "回到这里", danger: true, icon: "↺",
+      });
+      if (!go) return;
+      const out = await ivyeaChatRewind({
+        session_id: sessionId, turn: plan.turn ?? turn, expect: t.text,
+        files: !(plan.conflicts || []).length && restore.length > 0,
+      });
+      if (!out.ok) { notify("error", out.detail || "回退没有成功"); return; }
+      const d = await ivyeaChatSession(sessionId);
+      const page = restoreSession(d?.session);
+      setTurns(page.turns.map((x) => ({ ...x, id: uid(), restored: true })));
+      setEarlier({ hasMore: page.hasMore, from: page.from, loading: false });
+      patch({ text: t.text });
+      notify("success", out.restored?.length ? `已回退，恢复了 ${out.restored.length} 个文件` : "已回退");
+    } catch (e) {
+      notify("error", errText(e, "没法回退"));
+    }
+  }, [sessionId, turns, earlier.from, notify, confirm]);
+
   // ── 单条 assistant 轮次的原地更新 ────────────────────────────────────────
   const patchTurn = useCallback((id: string, patch: Partial<Turn> | ((t: Turn) => Partial<Turn>)) => {
     setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, ...(typeof patch === "function" ? patch(t) : patch) } : t)));
@@ -1134,6 +1178,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
           // 要模型的思考流：活动行上"它在想什么"比"它在调哪个工具"更贴近现在发生了什么。
           // 老 agent 不认识这个字段会直接忽略，老前端根本不会发它 —— 两个方向都安全。
           stream_reasoning: true,
+          stream_cards: true,
           // 这一端有人在看，也画得出选项卡 —— 模型拿不准时才该把岔路弹过来。
           // 不带这个字段的调用方（服务端自己读流的那几处）不会收到选项卡。
           interactive: true,
@@ -1151,10 +1196,9 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
         abortRef.current = null;
         return;
       }
-      if (e?.explicit) {
-        // serve 显式宣告轮次失败（模型报错/额度不足）：直接展示，绝不傻等。
-        patchTurn(aiId, { failed: true, running: false, text: String(e?.message || "模型暂不可用") });
-      } else if (liveSid) {
+      // serve 明说失败（模型报错/额度不足）不走这里：那是 error 事件，由 turnStream 的
+      // onError 当场写进气泡。到这里的都是传输层的问题。
+      if (liveSid) {
         // 传输断链，但 serve 端的轮次独立继续执行 —— 不重发（重发会把同一个多分钟的
         // agentic 轮次再跑一遍），**改为接回活轮日志**：断的只是这根管子，进度一条
         // 都没丢，重新接上就能继续看它跑，而不是干等一个结果。
@@ -1616,7 +1660,17 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
                         {!!t.text && <div className="cc-bubble">{t.text}</div>}
                         {/* 发出这句话的时刻。一轮动辄几十分钟，"我是什么时候让它做
                             这件事的"是回看会话时最先要找的坐标。 */}
-                        {!!t.at && <div className="cc-user-time">{clockText(t.at, true)}</div>}
+                        {(!!t.at || (!!sessionId && !!t.text && !busy)) && (
+                          <div className="cc-user-time">
+                            {!!sessionId && !!t.text && !busy && (
+                              <button type="button" className="cc-rewind" onClick={() => void rewindTo(t)}
+                                      title="回到这句话之前：后面的对话删掉，Agent 在那之后改过的文件恢复原样">
+                                <Icon name="rewind" size={12} /> 回到这里
+                              </button>
+                            )}
+                            {!!t.at && clockText(t.at, true)}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ) : (

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 from contextlib import asynccontextmanager
 from typing import Any, Callable, Coroutine, Dict, List, Optional, Tuple
@@ -28,7 +29,8 @@ logger = logging.getLogger("ivyea.services.sorftime_service")
 
 _log = logging.getLogger(__name__)
 
-_SORFTIME_BASE = "https://mcp.sorftime.com"
+# 环境变量只给评测/内网代理用：指到一台说同样协议的服务
+_SORFTIME_BASE = os.getenv("IVYEA_OPS_SORFTIME_BASE", "https://mcp.sorftime.com").rstrip("/")
 
 _HEADERS = {
     "Content-Type": "application/json",

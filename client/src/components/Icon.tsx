@@ -7,7 +7,7 @@ import {
   Timer, History, Flag, Search, X, Pin,
   ArrowUp, Cpu, Download, Eye, Paperclip, Square, ShieldCheck, Zap,
   Ban, Brain, Check, ChevronDown, ChevronUp, FilePen, GitBranch, Link2, Plug,
-  RefreshCw, Copy, Wrench, Store, Bell, LineChart, Package, Wallet, PieChart, Mail,
+  RefreshCw, Copy, Wrench, ExternalLink, Undo2, Store, Bell, LineChart, Package, Wallet, PieChart, Mail,
   type LucideIcon,
 } from "lucide-react";
 
@@ -131,6 +131,8 @@ const ICONS: Record<string, LucideIcon> = {
   download: Download,
   preview: Eye,
   regenerate: RefreshCw,
+  external: ExternalLink,
+  rewind: Undo2,
 };
 
 /** 认不出的名字用它。留空白比画错更难排查。 */

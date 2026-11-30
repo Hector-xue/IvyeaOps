@@ -117,6 +117,11 @@ def configure_logging(data_dir: Path | None = None) -> None:
             # 降级为只输出到 stdout，并把原因说清楚。
             root.warning("日志落盘不可用，仅输出到控制台：%s", exc)
 
+    # httpx 的 INFO 行会把完整 URL 记下来，而领星把 access_token 和签名放在 query 里 ——
+    # 令牌就这样进了日志文件和「诊断包」。失败照样会记（WARNING 以上）。
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(max(level, logging.WARNING))
+
     # uvicorn 自带 handler，不关掉会导致每条访问日志打印两遍。
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         lg = logging.getLogger(name)

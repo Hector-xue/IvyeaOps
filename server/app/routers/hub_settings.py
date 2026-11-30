@@ -163,6 +163,33 @@ class AmazonAction(BaseModel):
     action: str
 
 
+class SearchConfig(BaseModel):
+    api_key: str = ""
+    base_url: str = ""
+    provider: str = ""
+    clear: bool = False
+
+
+@router.get("/settings/search")
+def search_status(_u: str = Depends(require_user)):
+    """Agent 联网搜索用的是哪一家。密钥只存在 Agent 那边。"""
+    from app.services import ivyea_agent_service
+    try:
+        return ivyea_agent_service.search_status()
+    except Exception as exc:  # noqa: BLE001 —— agent 没起来时给人话，别 500
+        return {"ok": False, "detail": f"IvyeaAgent 没连上：{exc}"}
+
+
+@router.post("/settings/search")
+def search_configure(body: SearchConfig, _u: str = Depends(require_user)):
+    """填一个密钥，是哪一家由 Agent 认并真打一次。"""
+    from app.services import ivyea_agent_service
+    try:
+        return ivyea_agent_service.search_configure(body.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "detail": f"IvyeaAgent 没连上：{exc}"}
+
+
 @router.get("/settings/amazon")
 async def amazon_status(_u: str = Depends(require_user)):
     from app.services import ivyea_agent_service

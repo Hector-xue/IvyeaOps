@@ -138,6 +138,8 @@ class ChatBody(BaseModel):
     # 要模型的思考流（agent ≥ v1.10.3）。默认关，且为 False 时从下发 payload 里剔除 ——
     # 老 daemon 看到的 payload 与改动前逐字一致。
     stream_reasoning: bool = False
+    # 要板块结果的表格/图卡片（agent ≥ v1.16.10）。同样默认关、为 False 时不下发。
+    stream_cards: bool = False
     # 审批三档（agent ≥ v1.16）：
     #   none   = 只读，写操作一律不落地（维持今天的默认语义）
     #   remote = 逐项审批，每个写操作弹前端确认卡（agent ≥ v1.9）
@@ -228,12 +230,38 @@ class KnowledgeSyncBody(BaseModel):
 class OpsToolsListBody(BaseModel):
     module: str = Field(default="", max_length=80)
     query: str = Field(default="", max_length=500)
+    limit: int = Field(default=0, ge=0, le=500)
+    brief: bool = False
     context: dict[str, Any] = Field(default_factory=dict)
 
 
 class OpsToolCallBody(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     arguments: dict[str, Any] = Field(default_factory=dict)
+    context: dict[str, Any] = Field(default_factory=dict)
+    grant: str = Field(default="", max_length=80)
+    # 等多久（秒）。不传 = 一直等到跑完（老 agent）；传了就到点先回任务号，再来取结果。
+    wait: float | None = Field(default=None, ge=0, le=120)
+
+
+class OpsToolPrepareBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class OpsToolTaskBody(BaseModel):
+    task_id: str = Field(..., min_length=1, max_length=80)
+    wait: float = Field(default=20.0, ge=0, le=60)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class OpsToolResultBody(BaseModel):
+    result_id: str = Field(..., min_length=1, max_length=80)
+    path: str = Field(default="", max_length=300)
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=0, ge=0, le=5000)
+    query: str = Field(default="", max_length=200)
     context: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -265,6 +293,13 @@ def _bridge_base_url(request: Request) -> str:
     configured = (os.getenv("IVYEA_OPS_BRIDGE_URL") or "").strip()
     if configured:
         return configured.rstrip("/")
+    # agent 就在本机时走回环，不绕公网域名：绕出去那一跳的 nginx 有 300 秒读超时，
+    # 报告还在跑、连接先断了。uvicorn 的 scope["server"] 是真实监听地址，不受反代影响。
+    server = request.scope.get("server") if hasattr(request, "scope") else None
+    local = svc.is_loopback() and server and len(server) == 2 and server[1]
+    if local and str(server[0]) in ("127.0.0.1", "::1", "0.0.0.0", "::"):
+        host = "[::1]" if str(server[0]) == "::1" else "127.0.0.1"
+        return f"http://{host}:{server[1]}/api/ivyea-agent-bridge"
     return str(request.base_url).rstrip("/") + "/api/ivyea-agent-bridge"
 
 
@@ -272,7 +307,9 @@ def _with_ops_bridge(payload: dict[str, Any], request: Request) -> dict[str, Any
     payload = dict(payload)
     payload["ops_bridge"] = {
         "base_url": _bridge_base_url(request),
-        "token": ivyea_ops_tools.issue_bridge_token(),
+        "token": ivyea_ops_tools.issue_bridge_token(
+            ivyea_ops_tools.mode_from_payload(payload)),
+        "version": 2,
     }
     ctx = payload.get("ops_context")
     if not isinstance(ctx, dict):
@@ -395,6 +432,7 @@ _CHAT_OPTIONAL_DEFAULTS: dict[str, Any] = {
     "attachments": [],
     "defer_citation_text": False,
     "stream_reasoning": False,
+    "stream_cards": False,
     "interactive": False,
     "goal_mode": False,
     "approval": "none",
@@ -702,6 +740,10 @@ def chat_permission(body: ChatPermissionBody,
         raise HTTPException(status_code=404, detail="该审批请求不存在或已失效")
     if owner != user:
         raise HTTPException(status_code=403, detail="无权处理他人会话的审批请求")
+    # 这张卡如果是一张工具凭据，**先在 ops 记账再告诉 agent**：反过来的话 agent 收到
+    # 放行立刻来调，那一刻凭据还没生效，会被当成没批准打回去。
+    from app.services.capabilities import grants
+    grants.decide(body.request_id, user, body.choice)
     try:
         out = _call(svc.chat_permission, {"request_id": body.request_id, "choice": body.choice})
     except HTTPException as exc:
@@ -720,6 +762,33 @@ def chat_permission(body: ChatPermissionBody,
     if out.get("ok"):
         console_sessions.record_approval_decision(body.request_id, body.choice)
     return out
+
+
+class ChatRewindBody(BaseModel):
+    session_id: str = Field(..., min_length=1, max_length=120, pattern=_SESSION_ID)
+    turn: int = Field(..., ge=0, le=100000)
+    # 那一轮用户说的话。轮号可能因为追加指令对不上，agent 据此找到真正那一轮。
+    expect: str = Field(default="", max_length=20000)
+    dry_run: bool = False
+    files: bool = True
+    force: bool = False
+
+
+@router.post("/chat/rewind")
+def chat_rewind(body: ChatRewindBody,
+                info: dict[str, Any] = Depends(require_user_info)) -> dict[str, Any]:
+    """回到某一轮之前：对话截断，这之后 Agent 改过的文件恢复原样。"""
+    principal, is_admin = _principal_info(info)
+    if not console_sessions.can_access(body.session_id, principal, is_admin):
+        raise HTTPException(status_code=403, detail="这条会话不属于你")
+    try:
+        return svc.chat_rewind(body.model_dump())
+    except svc.IvyeaAgentError as exc:
+        # agent 把"有冲突 / 正在跑"放在 409 的正文里，那是正常结果，不是网关错误
+        payload = getattr(exc, "payload", None)
+        if isinstance(payload, dict) and payload.get("error"):
+            return payload
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 class ChatInjectBody(BaseModel):
@@ -1690,7 +1759,10 @@ def provider_probe(provider_id: str, body: ProviderProbeBody) -> dict[str, Any]:
 
 @router.get("/ops-tools")
 def ops_tools(module: str = "", query: str = "") -> dict[str, Any]:
-    return ivyea_ops_tools.list_tools(module=module, query=query)
+    # 界面只拿它画中文名和"要确认"标记，参数结构不下发（全量有十几万字符）
+    out = ivyea_ops_tools.list_tools(module=module, query=query)
+    out["tools"] = [{k: v for k, v in t.items() if k != "parameters"} for t in out["tools"]]
+    return out
 
 
 @router.post("/ops-tools/call")
@@ -2073,20 +2145,55 @@ def service_autostart(body: ServiceAutostartBody) -> dict[str, Any]:
     return _call(svc.service_autostart, {"host": body.host, "port": body.port})
 
 
-def _bridge_principal(authorization: str) -> dict[str, Any]:
+def _bridge_ctx(authorization: str) -> ivyea_ops_tools.BridgeContext:
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(status_code=401, detail="missing bridge bearer token")
-    return ivyea_ops_tools.activate_bridge_principal(token.strip())
+    return ivyea_ops_tools.activate_bridge(token.strip())
 
 
 @bridge_router.post("/tools")
 def bridge_tools(body: OpsToolsListBody, authorization: str = Header(default="")) -> dict[str, Any]:
-    principal = _bridge_principal(authorization)
-    return ivyea_ops_tools.list_tools(module=body.module, query=body.query, principal=principal)
+    ctx = _bridge_ctx(authorization)
+    return ivyea_ops_tools.list_tools(module=body.module, query=body.query, principal=ctx.principal,
+                                      limit=body.limit, brief=body.brief)
+
+
+@bridge_router.post("/prepare")
+async def bridge_prepare(body: OpsToolPrepareBody, authorization: str = Header(default="")) -> dict[str, Any]:
+    """这一步放不放行、要不要审批。要审批就发一张凭据（凭据号 = 审批卡编号）。"""
+    return ivyea_ops_tools.prepare_call(body.name, body.arguments, _bridge_ctx(authorization))
 
 
 @bridge_router.post("/call")
 async def bridge_call(body: OpsToolCallBody, authorization: str = Header(default="")) -> dict[str, Any]:
-    principal = _bridge_principal(authorization)
-    return await ivyea_ops_tools.call_tool(body.name, body.arguments, principal=principal)
+    ctx = _bridge_ctx(authorization)
+    return await ivyea_ops_tools.call_tool(body.name, body.arguments, ctx=ctx, grant=body.grant, wait=body.wait)
+
+
+@bridge_router.post("/task")
+async def bridge_task(body: OpsToolTaskBody, authorization: str = Header(default="")) -> dict[str, Any]:
+    from app.services.capabilities import tasks
+    ctx = _bridge_ctx(authorization)
+    return await tasks.collect(ctx.owner, body.task_id, body.wait)
+
+
+@bridge_router.post("/result")
+def bridge_result(body: OpsToolResultBody, authorization: str = Header(default="")) -> dict[str, Any]:
+    """翻页读一份存档的大结果。"""
+    from app.services.capabilities import results
+    ctx = _bridge_ctx(authorization)
+    try:
+        return {"ok": True, **results.read(ctx.owner, body.result_id, path=body.path,
+                                           offset=body.offset, limit=body.limit, query=body.query)}
+    except ValueError as exc:
+        return {"ok": False, "error": "bad_request", "detail": str(exc)}
+
+
+@bridge_router.post("/release")
+def bridge_release(authorization: str = Header(default="")) -> dict[str, Any]:
+    """轮次结束，agent 主动归还令牌。"""
+    from app.services.capabilities import grants
+    ctx = _bridge_ctx(authorization)
+    grants.revoke(ctx.jti)
+    return {"ok": True}
