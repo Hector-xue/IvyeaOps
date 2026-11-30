@@ -44,6 +44,10 @@ UI 的结构（ADR-0043）：
     **自定义数据源**：任意 MCP 数据源，端点 + 鉴权 + 工具名 + 字段映射，配好后与内置三家一样
     出现在各板块的数据源下拉里。配置存 `hub_settings.json` 的 `custom_data_sources`
     （JSON 数组，其中的凭据加密落盘），设计取舍见 ADR-0034。
+  - **邮箱** —— 邮箱地址 + 授权码（`mail_address` / `mail_password`），收发服务器自动识别；
+    卡内「高级」可手填 IMAP / SMTP 服务器和端口（`mail_imap_*` / `mail_smtp_*`，端口 0 = 自动）、
+    收信间隔（`mail_poll_minutes`，默认 5 分钟）、新邮件自动起草（`mail_auto_draft`，默认关）。
+    `mail_enabled` 默认关，点「连接」成功后才打开。只处理亚马逊发来的邮件，见 ADR-0044。
   - **飞书 / Lark** —— 自建应用（app_id + app_secret + chat_id）或群机器人 webhook
 - **更多设置**：视觉复核模型、图片生成、通知与 AI 预算、可选 AI 能力（降级链 / 能力市场 /
   自动修复）、对外 MCP、外观、用户与权限、账号安全

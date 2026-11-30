@@ -19,6 +19,7 @@ import { useNavigate } from "react-router-dom";
 import {
   ivyeaChatPermission, ivyeaPendingApprovals, type PendingApproval,
 } from "../../api/ivyeaAgent";
+import { listMail, type MailRow } from "../../api/mail";
 import { errText } from "../../lib/errText";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill } from "../../components/ds";
 
@@ -36,6 +37,9 @@ export default function Approvals() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState("");
   const [done, setDone] = useState<Record<string, string>>({});
+  // 买家来信：草稿写好了、等人点「发送」的。发送本身在收件箱里做（要看原话、能改草稿），
+  // 这里只把它们列出来 —— 「等你点头」的事都该在这一页看得到。没有买家来信权限就是空的。
+  const [drafts, setDrafts] = useState<MailRow[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -44,6 +48,7 @@ export default function Approvals() {
     } catch (e) {
       setErr(errText(e, "读不到待审批列表"));
     }
+    listMail({ status: "drafted", kind: "buyer", limit: 50 }).then(setDrafts).catch(() => setDrafts([]));
   }, []);
 
   useEffect(() => {
@@ -76,15 +81,34 @@ export default function Approvals() {
   return (
     <div className="ap-wrap dsx-enter">
       <PageHeader title="待审批"
-        meta={items !== null && <MetaItem tone={list.length ? "warn" : "good"}>{list.length ? `${list.length} 个操作在等你点头` : "没有等你确认的操作"}</MetaItem>} />
+        meta={items !== null && <MetaItem tone={list.length + drafts.length ? "warn" : "good"}>{list.length + drafts.length ? `${list.length + drafts.length} 个操作在等你点头` : "没有等你确认的操作"}</MetaItem>} />
 
       {err && <Notice tone="warn">{err}</Notice>}
 
-      {items !== null && list.length === 0 && (
+      {items !== null && list.length === 0 && drafts.length === 0 && (
         <Card>
           <EmptyState icon="approval" title="没有等你确认的操作"
             desc="Agent 要改投放、写文件或跑命令时，会先停在这里等你点头。手机上也能处理。" />
         </Card>
+      )}
+
+      {drafts.length > 0 && (
+        <div className="apx-list">
+          {drafts.map((m) => (
+            <article className="dsx-card apx-card" key={m.id}>
+              <div className="apx-top">
+                <Pill tone="warn" dot>买家来信 · 回复待发送</Pill>
+                <span className="apx-time">{ago(m.drafted_at || m.received_at)}</span>
+              </div>
+              <div className="apx-title">{m.summary || m.subject}{m.order_id ? `（订单 ${m.order_id}）` : ""}</div>
+              <div className="apx-actions">
+                <Button kind="primary" onClick={() => navigate(`/inbox?mail=${encodeURIComponent(m.id)}`)}>
+                  看草稿并发送
+                </Button>
+              </div>
+            </article>
+          ))}
+        </div>
       )}
 
       <div className="apx-list">

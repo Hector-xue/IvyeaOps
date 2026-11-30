@@ -13,6 +13,7 @@ import AgentUpdateRow from "./AgentUpdateRow";
 import AmazonSection from "./AmazonSection";
 import FeishuSection from "./FeishuSection";
 import LingxingPanel from "./LingxingPanel";
+import MailPanel from "./MailPanel";
 
 const CustomDataSources = lazy(() => import("./CustomDataSources"));
 
@@ -20,7 +21,7 @@ type Setter = <K extends keyof HubSettings>(k: K, v: HubSettings[K]) => void;
 type Saver = (keys: (keyof HubSettings)[], vals: Partial<HubSettings>) => Promise<void>;
 
 /**
- * 连接中心：系统配置的首屏。
+ * 连接中心：系统配置的首屏（AI 模型 / 领星 / 亚马逊 / 市场数据 / 邮箱 / 飞书）。
  *
  * 一排卡片，每张只说三件事 —— 连没连上、连上了是什么（或者出了哪一类错）、什么时候查的。
  * 点卡片在下面展开它的表单：只问机器推断不出来的那两三项，点「连接」就保存并真查一次。
@@ -92,7 +93,7 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
           disabled={!items || anyBusy}>{anyBusy ? "检查中…" : "检查全部"}</button>
       </div>
       {err && <div className="cnx-err"><b>读不到状态</b><span>{err}</span></div>}
-      {!items && !err && <div className="cnx-grid">{(only || [0, 1, 2, 3, 4]).map((_, i) => <div key={i} className="cnx-card cnx-skel" />)}</div>}
+      {!items && !err && <div className="cnx-grid">{(only || [0, 1, 2, 3, 4, 5]).map((_, i) => <div key={i} className="cnx-card cnx-skel" />)}</div>}
       {items && (
         <div className="cnx-grid">
           {items.map((it) => {
@@ -136,6 +137,7 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
             {sel.id === "amazon" && <AmazonSection onSaved={() => check("amazon")} />}
             {sel.id === "market" && <MarketPanel vals={vals} set={set} save={save} item={sel}
               onCheck={() => check("market")} />}
+            {sel.id === "mail" && <MailPanel item={sel} onItem={upd} />}
             {sel.id === "feishu" && <FeishuSection vals={vals} set={set} save={save}
               onSaved={() => check("feishu")} />}
           </div>

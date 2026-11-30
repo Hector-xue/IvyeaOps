@@ -1728,6 +1728,12 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/inbox", {
     unread: 4, errors: {},
     items: [
+      { id: "mail:m1", kind: "mail", level: "warn", title: "买家来信 · 产品问题：椅子到货一条腿弯了，要求换货",
+        body: "还剩 5 小时回复 · 订单 112-1234567-7654321 · 草稿已写好", ts: now - 19 * 3600000,
+        link: "/inbox?mail=m1", sticky: true, read: false },
+      { id: "mail:m2", kind: "mail", level: "info", title: "买家来信 · 物流：问包裹什么时候到",
+        body: "还剩 21 小时回复 · 订单 113-7654321-1234567", ts: now - 3 * 3600000,
+        link: "/inbox?mail=m2", sticky: true, read: false },
       { id: "conn:lingxing:x", kind: "connection", level: "crit", title: "领星连不上",
         body: "令牌接口错误 2001013: app authentication failed。AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。",
         ts: now - 600000, link: "/store?panel=config", sticky: true, read: false },
@@ -1830,6 +1836,20 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       },
     };
   }],
+  // 买家来信（P2）。m1 是有草稿、快到期的；m2 刚收到还没起草。
+  ["/mail/detect", { supported: true, provider: "qq", label: "QQ 邮箱", via: "domain",
+    imap_host: "imap.qq.com", imap_port: 993, smtp_host: "smtp.qq.com", smtp_port: 465,
+    hint: "QQ 邮箱网页版 → 设置 → 账号 → 开启「IMAP/SMTP 服务」→ 按提示发短信后生成授权码。" }],
+  ["/mail/sync", { ok: true, added: 2, other: 37 }],
+  ["/mail/stats", { received: 12, classified: 12, open: 2, overdue_soon: 1, replied: 9, notices_high: 0,
+    last_sync: Date.now() / 1000 - 120, configured: true, last_error: { text: "", at: 0 } }],
+  ["/mail/messages/", (url: string) => {
+    const id = url.split("/mail/messages/")[1]?.split(/[/?]/)[0] || "m1";
+    return MAILS().find((m) => m.id === id) || MAILS()[0];
+  }],
+  ["/mail/messages", (url: string) => ({
+    items: MAILS().filter((m) => !url.includes("status=drafted") || m.status === "drafted"),
+  })],
   // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
   // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。
   // ?cx=off：全新安装，五张全是「未连接」。
@@ -1852,6 +1872,7 @@ function CONNS() {
     base("lingxing", "领星", "广告、利润、库存数据从这里来"),
     base("amazon", "亚马逊官方 API", "库存、订单、广告的一手数据"),
     base("market", "市场数据", "Sorftime / SIF / 卖家精灵，做选品和调研"),
+    base("mail", "邮箱", "买家来信自动分类、起草回复，24 小时内回"),
     base("feishu", "飞书", "告警、巡检卡片、在飞书里点按钮审批"),
   ] as Record<string, unknown>[];
   if (fresh) return items;
@@ -1864,8 +1885,35 @@ function CONNS() {
       { key: "sorftime_key", label: "Sorftime", ok: true, detail: "密钥有效（12 个工具可用）" },
       { key: "sellersprite_key", label: "卖家精灵", ok: false, detail: "密钥不合法（卖家精灵 MCP 拒绝该 key）", kind: "auth", kind_label: "凭证错误" },
     ] });
-  Object.assign(items[4], { state: "ok", summary: "已连接 · 还没选群", checked_at: t - 86400 });
+  Object.assign(items[4], { state: "ok", summary: "shop@qq.com · 2 封待回复", detail: "近 30 天亚马逊来信 41 封", checked_at: t });
+  Object.assign(items[5], { state: "ok", summary: "已连接 · 服务器告警没配", checked_at: t - 86400,
+    detail: "飞书应用只配在 IvyeaAgent 那边：巡检卡片、审批、飞书对话正常；服务器 CPU 告警读的是这边，点开把同一个应用填进来。" });
   return items;
+}
+
+function MAILS() {
+  const t = Date.now() / 1000;
+  const body1 = "Order ID: 112-1234567-7654321\n------------- Begin message -------------\n"
+    + "Hi, the camping chair arrived today but one of the legs is bent and it wobbles when I sit on it. "
+    + "Can you send me a replacement? I really like the color.\n------------- End message -------------\n"
+    + "To respond to this customer, please reply to this e-mail or visit your seller account.";
+  return [
+    { id: "m1", kind: "buyer", from_addr: "q7x9@marketplace.amazon.com", from_name: "Jane - Amazon Marketplace",
+      reply_to: "q7x9@marketplace.amazon.com", subject: "Inquiry from Amazon customer Jane (Order: 112-1234567-7654321)",
+      received_at: t - 19 * 3600, deadline: t + 5 * 3600, order_id: "112-1234567-7654321", asin: "",
+      category: "产品问题", urgency: "normal", summary: "椅子到货一条腿弯了，要求换货", classified_by: "ai",
+      status: "drafted", drafted_at: t - 600, replied_at: 0, replied_by: "", body: body1,
+      buyer_text: "Hi, the camping chair arrived today but one of the legs is bent and it wobbles when I sit on it. Can you send me a replacement? I really like the color.",
+      draft: "Hi Jane,\n\nThank you for letting us know, and we're sorry the chair arrived with a bent leg. "
+        + "We'll send you a replacement right away at no cost — you don't need to return the damaged one.\n\n"
+        + "You'll receive a shipping confirmation once it's on the way.\n\nBest regards,\nCustomer Service" },
+    { id: "m2", kind: "buyer", from_addr: "k2m4@marketplace.amazon.com", from_name: "Tom - Amazon Marketplace",
+      reply_to: "k2m4@marketplace.amazon.com", subject: "Inquiry from Amazon customer Tom",
+      received_at: t - 3 * 3600, deadline: t + 21 * 3600, order_id: "113-7654321-1234567", asin: "",
+      category: "物流", urgency: "normal", summary: "问包裹什么时候到", classified_by: "rule",
+      status: "classified", drafted_at: 0, replied_at: 0, replied_by: "", draft: "",
+      body: "Where is my package? Tracking hasn't updated for 3 days.", buyer_text: "Where is my package? Tracking hasn't updated for 3 days." },
+  ];
 }
 
 function match(url: string): Canned {

@@ -27,6 +27,8 @@ MODULE_CATALOG: List[Dict[str, object]] = [
     {"key": "brain",     "label": "知识库工作台",     "sensitive": True},
     {"key": "terminal",  "label": "服务器终端",      "sensitive": True},
     {"key": "servmon",   "label": "服务器监控",      "sensitive": True},
+    # 买家来信会读到买家原话、订单号，还能以店铺邮箱的名义发回复 —— 敏感。
+    {"key": "mail",      "label": "买家来信（查看 / 起草 / 发送回复）", "sensitive": True},
 ]
 
 GRANTABLE_KEYS = {m["key"] for m in MODULE_CATALOG}
@@ -41,10 +43,10 @@ BASE_MODULES: List[str] = ["market", "playbook", "assistant", "imagegen"]
 # per-user module list. Only GRANTABLE_KEYS are meaningful here.
 POSITION_PRESETS: Dict[str, List[str]] = {
     "运营专员": ["listing", "image-translate"],
-    "运营主管": ["listing", "image-translate", "tools", "skill-hub"],
+    "运营主管": ["listing", "image-translate", "tools", "skill-hub", "mail"],
     "设计":     ["listing", "image-translate", "skill-hub"],
     "技术助理": ["agents", "terminal", "servmon", "brain", "tools", "skill-hub"],
-    "客服":     ["brain"],
+    "客服":     ["brain", "mail"],
 }
 
 

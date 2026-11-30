@@ -155,3 +155,10 @@ def test_endpoint_returns_a_zip_attachment(admin_client):
     with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
         assert "versions.json" in zf.namelist()
         assert zf.testzip() is None
+
+
+def test_redact_masks_email_addresses():
+    """买家来信配的是店铺邮箱：诊断包里只留首字母和域名（看得出是哪家邮箱，看不出是谁）。"""
+    out = diagnostics.redact({"mail_address": "shopowner@qq.com", "note": "联系 ops.team@example.co.uk 处理"})
+    assert out["mail_address"] == "s***@qq.com"
+    assert "ops.team" not in out["note"] and "o***@example.co.uk" in out["note"]

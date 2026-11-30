@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import MailView from "./inbox/MailView";
 import {
   INBOX_CHANGED_EVENT, fetchInbox, markInboxAllRead, markInboxRead,
   type InboxItem, type InboxKind, type InboxResult,
@@ -19,10 +20,10 @@ import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented
 type Filter = "all" | "todo" | InboxKind;
 
 const KIND_ZH: Record<InboxKind, string> = {
-  approval: "审批", ticket: "工单", connection: "连接", alert: "异动", schedule: "定时任务",
+  approval: "审批", ticket: "工单", connection: "连接", alert: "异动", schedule: "定时任务", mail: "买家来信",
 };
 const KIND_ICON: Record<InboxKind, string> = {
-  approval: "approval", ticket: "todo", connection: "lingxing", alert: "bell", schedule: "schedule",
+  approval: "approval", ticket: "todo", connection: "lingxing", alert: "bell", schedule: "schedule", mail: "mail",
 };
 
 function announce() {
@@ -36,6 +37,9 @@ export default function Inbox() {
   const [filter, setFilter] = useState<Filter>("all");
   const navigate = useNavigate();
   const seq = useRef(0);
+  // ?mail=<id>：买家来信在收件箱里就地打开（看原话、改草稿、发送），不另开一个板块。
+  const [params, setParams] = useSearchParams();
+  const mailId = params.get("mail") || "";
 
   const load = useCallback(async () => {
     const my = ++seq.current;
@@ -111,6 +115,14 @@ export default function Inbox() {
     </li>
   );
 
+  if (mailId) {
+    return (
+      <MailView id={mailId}
+        onBack={() => { params.delete("mail"); setParams(params, { replace: true }); void load(); }}
+        onChanged={() => { announce(); void load(); }} />
+    );
+  }
+
   return (
     <div className="ib-page dsx-enter">
       <PageHeader<Filter>
@@ -124,6 +136,8 @@ export default function Inbox() {
           <Segmented<Filter> value={filter} onChange={setFilter} options={[
             { value: "all", label: "全部" },
             { value: "todo", label: "要处理", count: todo || undefined },
+            ...(counts.mail || (data?.items || []).some((it) => it.kind === "mail")
+              ? [{ value: "mail" as Filter, label: "买家来信", count: counts.mail }] : []),
             { value: "alert", label: "异动", count: counts.alert },
             { value: "schedule", label: "定时任务", count: counts.schedule },
           ]} />
@@ -135,7 +149,7 @@ export default function Inbox() {
       {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : items.length === 0 ? (
         <Card>
           <EmptyState icon="bell" title={filter === "all" ? "收件箱是空的" : "这一类没有消息"}
-            desc={filter === "all" ? "Agent 停下来等你确认、领星工单、ASIN 异动和定时任务的结果，都会出现在这里。" : undefined} />
+            desc={filter === "all" ? "Agent 停下来等你确认、领星工单、买家来信、ASIN 异动和定时任务的结果，都会出现在这里。" : undefined} />
         </Card>
       ) : (
         <div className="dsx-stack">

@@ -205,6 +205,53 @@ def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
     return out
 
 
+def _mail() -> List[Dict[str, Any]]:
+    """买家来信：没回的买家消息是「必须处理」（回了 / 忽略了才消失）；
+    高风险的平台通知（账号健康、停用、违规……）也必须处理，标「已处理」才消失。"""
+    from app.services import mail_service as mail
+    if not mail.is_configured():
+        return []
+    out: List[Dict[str, Any]] = []
+    now = time.time()
+    for m in mail.list_messages(status="open", kind="buyer", limit=100):
+        left = m["deadline"] - now
+        hours = int(left // 3600)
+        due = "已超过 24 小时" if left <= 0 else f"还剩 {hours} 小时" if hours else "不到 1 小时"
+        urgent = left < 6 * 3600 or m.get("urgency") == "high"
+        cat = m.get("category") or "未分类"
+        out.append({
+            "id": f"mail:{m['id']}",
+            "kind": "mail", "level": "crit" if left <= 0 or m.get("urgency") == "high" else "warn" if urgent else "info",
+            "title": f"买家来信 · {cat}：{m.get('summary') or m.get('subject') or ''}"[:120],
+            "body": f"{due}回复" + (f" · 订单 {m['order_id']}" if m.get("order_id") else "")
+                    + (" · 草稿已写好" if m.get("status") == "drafted" else ""),
+            "ts": _ms(m.get("received_at")),
+            "link": f"/inbox?mail={m['id']}",
+            "sticky": True,
+        })
+    for m in mail.list_messages(status="notice", kind="notice", limit=50):
+        if m.get("urgency") != "high":
+            continue
+        out.append({
+            "id": f"mail:{m['id']}",
+            "kind": "mail", "level": "warn",
+            "title": f"亚马逊通知：{m.get('subject') or ''}"[:120],
+            "body": "账号健康 / 政策类通知，看过后点「已处理」",
+            "ts": _ms(m.get("received_at")),
+            "link": f"/inbox?mail={m['id']}",
+            "sticky": True,
+        })
+    return out
+
+
+def _can_see_mail(is_admin: bool) -> bool:
+    if is_admin:
+        return True
+    from app.core.security import current_user
+    cu = current_user.get() or {}
+    return "mail" in (cu.get("permissions") or [])
+
+
 # ── 聚合 ─────────────────────────────────────────────────────────────────────
 
 def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
@@ -222,6 +269,8 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     run("connections", lambda: _connections(is_admin))
     run("alerts", _alerts)
     run("schedules", lambda: _schedule_runs(principal, is_admin))
+    if _can_see_mail(is_admin):
+        run("mail", _mail)
     if is_admin:
         run("tickets", _tickets)
 

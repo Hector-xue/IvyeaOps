@@ -40,14 +40,15 @@ from app.core.config import settings
 
 logger = logging.getLogger("ivyea.services.connections")
 
-# 顺序就是界面上卡片的顺序。邮箱（mail）在 P2 加进来。
-IDS: tuple[str, ...] = ("ai", "lingxing", "amazon", "market", "feishu")
+# 顺序就是界面上卡片的顺序。
+IDS: tuple[str, ...] = ("ai", "lingxing", "amazon", "market", "mail", "feishu")
 
 NAMES: Dict[str, str] = {
     "ai": "AI 模型",
     "lingxing": "领星",
     "amazon": "亚马逊官方 API",
     "market": "市场数据",
+    "mail": "邮箱",
     "feishu": "飞书",
 }
 
@@ -57,6 +58,7 @@ PITCH: Dict[str, str] = {
     "lingxing": "广告、利润、库存数据从这里来",
     "amazon": "库存、订单、广告的一手数据",
     "market": "Sorftime / SIF / 卖家精灵，做选品和调研",
+    "mail": "买家来信自动分类、起草回复，24 小时内回",
     "feishu": "告警、巡检卡片、在飞书里点按钮审批",
 }
 
@@ -153,6 +155,14 @@ _NEXT: Dict[str, Dict[str, str]] = {
         "permission": "套餐没开通这个接口：到对应平台升级套餐。",
         "other": "点「管理」看是哪一家出的错。",
     },
+    "mail": {
+        "auth": "邮箱地址或授权码不对：授权码不是登录密码，要在邮箱「设置 → 客户端 / IMAP」里开启服务后单独生成。",
+        "network": "连不上邮箱服务器：检查服务器能否访问对应的 imap / smtp 地址；企业邮箱可以在「高级」里手填服务器。",
+        "permission": "邮箱没开 IMAP / SMTP 服务，或者开了安全登录：到邮箱「设置 → 客户端」里打开。",
+        "ratelimit": "邮箱服务器限流：稍后会自动重试。",
+        "quota": "邮箱空间或发信额度满了：到邮箱里清理或升级。",
+        "other": "点「管理」看完整报错；微软邮箱（Outlook / Hotmail / 365）这一版还不支持。",
+    },
     "feishu": {
         "auth": "App ID / App Secret 不对：到飞书开放平台 → 应用 → 凭证与基础信息重新复制。",
         "permission": "应用权限不够或改完权限没发布：开通 im:message 等权限后，记得「创建版本并发布」。",
@@ -229,6 +239,8 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
     if cid == "lingxing":
         from app.services import lingxing_openapi
         return lingxing_openapi.is_configured()
+    if cid == "mail":
+        return bool(str(cfg.get("mail_address") or "").strip() and str(_hs.get("mail_password") or "").strip())
     if cid == "market":
         return any(str(_hs.get(k) or "").strip() for k in ("sorftime_key", "sif_key", "sellersprite_key"))
     if cid == "feishu":
@@ -428,8 +440,33 @@ async def _check_feishu(deep: bool) -> Dict[str, Any]:
     return _ok("已连接" + ("" if chat else " · 还没选群"), "", chat=chat)
 
 
+async def _check_mail(deep: bool) -> Dict[str, Any]:
+    from app.services import mail_service as mail
+    cfg = mail._cfg()  # noqa: SLF001 —— 同一份「读配置 + 解密授权码」
+    if not mail.is_configured(cfg):
+        return {"ok": None, "configured": False, "checked_at": time.time(), "extra": {}}
+    try:
+        res = await asyncio.to_thread(mail.probe, cfg, deep)
+    except Exception as exc:  # noqa: BLE001
+        return _fail("mail", str(exc))
+    st = mail.stats(days=7)
+    parts = [str(cfg.get("mail_address") or "")]
+    if not cfg.get("mail_enabled"):
+        parts.append("收信没开")
+    elif st["open"]:
+        parts.append(f"{st['open']} 封待回复")
+    detail = ""
+    if deep and res.get("amazon_30d") is not None:
+        detail = f"近 30 天亚马逊来信 {res['amazon_30d']} 封"
+    err = mail.last_error()
+    if err.get("text"):
+        # 登录能过、但上一轮收信失败了（比如搜索命令被拒）—— 别报绿灯
+        return _fail("mail", f"上一轮收信失败：{err['text']}")
+    return _ok(" · ".join(p for p in parts if p), detail, enabled=bool(cfg.get("mail_enabled")))
+
+
 _CHECKERS = {"ai": _check_ai, "lingxing": _check_lingxing, "amazon": _check_amazon,
-             "market": _check_market, "feishu": _check_feishu}
+             "market": _check_market, "mail": _check_mail, "feishu": _check_feishu}
 
 
 # ── 对外 ──────────────────────────────────────────────────────────────────────

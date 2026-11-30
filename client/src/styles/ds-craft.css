@@ -1900,3 +1900,26 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 /* 我的店铺 → 领星工具 → 配置：同一个领星表单单独用，外面是对话框正文 */
 .hs-page.lx-connect:not(#ds-x) { padding: 16px 20px 28px; }
 .hs-page.setup-connect .cnx-title { display: none; }
+
+/* ── 44. 买家来信（收件箱里就地打开）+ 邮箱连接卡的识别结果 ─────────────── */
+.mlx .mlx-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.mlx .mlx-sum { font-size: 14px; font-weight: 500; color: var(--x-ink); }
+.mlx .mlx-by { font-size: 12px; color: var(--x-ink-3); }
+.mlx .mlx-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.7; color: var(--x-ink); }
+.mlx .mlx-raw-btn { appearance: none; border: 0; background: none; padding: 0; margin-top: 10px; font: inherit; font-size: 13px; color: var(--x-brand); cursor: pointer; }
+.mlx .mlx-raw { margin: 8px 0 0; padding: 10px 12px; max-height: 320px; overflow: auto; border-radius: 8px; background: var(--x-wash);
+  font-size: 12px; line-height: 1.6; color: var(--x-ink-2); white-space: pre-wrap; word-break: break-word; }
+.mlx .mlx-draft { width: 100%; box-sizing: border-box; min-height: 200px; padding: 10px 12px; border-radius: 8px;
+  border: 1px solid var(--x-line-2); background: var(--x-card); color: var(--x-ink); font: inherit; font-size: 14px; line-height: 1.7; resize: vertical; }
+.mlx textarea.mlx-draft:not(#ds-x) { height: auto; }
+.mlx .mlx-draft:focus { outline: none; border-color: var(--x-brand); box-shadow: 0 0 0 3px var(--x-brand-soft); }
+.mlx .mlx-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.mlx .mlx-spacer { flex: 1; }
+.hs-page .cnx-mail-det { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; background: var(--x-wash); font-size: 13px; line-height: 1.6; color: var(--x-ink-2); }
+.hs-page .cnx-mail-det b { color: var(--x-ink); font-weight: 600; }
+.hs-page .cnx-mail-det.bad { background: var(--x-bad-soft); }
+.hs-page .cnx-mail-det.bad span { color: var(--x-ink); }
+@media (max-width: 640px) {
+  .mlx .mlx-spacer { display: none; }
+  .mlx .mlx-actions .dsx-btn.primary { width: 100%; justify-content: center; }
+}
