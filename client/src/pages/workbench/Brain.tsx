@@ -661,7 +661,13 @@ const copyMessage = (m: ChatMsg) => {
             <textarea className="brx-md" value={content} onChange={(e) => setContent(e.target.value)} placeholder="# 在左边选一张知识卡，或者直接写 Markdown" />
             <div className="brx-prev">
               <div className="brx-sub-hd">预览</div>
-              <pre className="brx-preview">{content || "暂无内容"}</pre>
+              {/* 预览要渲染出来：原样再显示一遍 Markdown 源码，和上面的编辑框一模一样，等于没有预览。
+                  开头的 --- frontmatter 是给入库用的元数据，预览里不显示。 */}
+              {content.trim()
+                ? <div className="brx-preview brx-preview-md">
+                    <BrainMarkdown>{content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "")}</BrainMarkdown>
+                  </div>
+                : <div className="brx-preview">暂无内容</div>}
             </div>
           </section>
         </div>

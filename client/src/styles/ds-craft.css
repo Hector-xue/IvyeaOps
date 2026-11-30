@@ -1176,6 +1176,17 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .brx-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .brx-summary { font-size: 14px; color: var(--x-ink-2); line-height: 1.65; }
 .brx-preview { margin: 0; white-space: pre-wrap; font-family: inherit; font-size: 13px; color: var(--x-ink-2); line-height: 1.7; max-height: 320px; overflow: auto; }
+.brx-preview-md { white-space: normal; color: var(--x-ink); }
+.brx-preview-md > div { font-size: 14px !important; color: var(--x-ink) !important; }
+.brx-preview-md :is(h1, h2, h3) { margin: 14px 0 6px; font-weight: 600; letter-spacing: 0; color: var(--x-ink); }
+.brx-preview-md h1 { font-size: 16px; margin-top: 0; }
+.brx-preview-md :is(h2, h3) { font-size: 14px; }
+.brx-preview-md :is(p, ul, ol, blockquote, table) { margin: 0 0 8px; }
+.brx-preview-md :is(ul, ol) { padding-left: 20px; }
+.brx-preview-md blockquote { padding: 8px 12px; border-left: 3px solid var(--x-brand-line); background: var(--x-wash); border-radius: 0 8px 8px 0; color: var(--x-ink-2); }
+.brx-preview-md table { border-collapse: collapse; font-size: 13px; }
+.brx-preview-md :is(th, td) { padding: 6px 12px; border-bottom: 1px solid var(--x-line); text-align: left; }
+.brx-preview-md th { font-weight: 600; color: var(--x-ink-2); }
 .brx-history { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--x-line); }
 .brx-history-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 4px; border: 0; background: none; cursor: pointer; font: inherit; text-align: left; border-radius: 6px; }
 .brx-history-item:hover { background: var(--x-hover); }
@@ -1631,6 +1642,15 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .visual-studio .vs-criteria svg { color: var(--x-good); }
 .visual-studio .vs-review-check { border-radius: 10px !important; border: 1px solid var(--x-line-2) !important; background: var(--x-card) !important; padding: 12px !important; }
 .visual-studio .vs-review-check.checked { border-color: var(--x-brand) !important; background: var(--x-brand-soft) !important; }
+/* 上面「表单区里的 label 一律竖排」那条把这个勾选框也竖排了：勾、盾牌图标、文字各占一行，文字被挤断 */
+.visual-studio .vs-form-section label.vs-review-check { flex-direction: row !important; align-items: flex-start !important; gap: 10px !important; cursor: pointer; }
+.visual-studio .vs-review-check input { flex-shrink: 0; margin: 2px 0 0; accent-color: var(--x-brand); width: 16px; height: 16px; }
+.visual-studio .vs-review-check > svg { flex-shrink: 0; margin-top: 2px; color: var(--x-brand); }
+.visual-studio .vs-review-check > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.visual-studio .vs-review-check strong { font-size: 13px; font-weight: 600; color: var(--x-ink); }
+.visual-studio .vs-review-check small { font-size: 12px; color: var(--x-ink-3); line-height: 1.5; }
+/* 成图上的「已核对」角标：原来是深底绿字，压在图上几乎看不见 */
+.visual-studio .vs-reviewed { background: rgb(255 255 255 / .94) !important; color: var(--x-brand) !important; font-size: 12px !important; font-weight: 600; padding: 3px 8px !important; border-radius: 999px !important; box-shadow: 0 1px 3px rgb(13 18 16 / .18); }
 .visual-studio .vs-empty { background: var(--x-card) !important; border: 1px solid var(--x-line) !important; border-radius: var(--x-r-card) !important; box-shadow: var(--x-shadow); }
 .visual-studio .vs-empty-icon { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; color: var(--x-brand); background: var(--x-brand-soft); }
 .visual-studio :is(.vs-issues, .vs-degraded) { border-radius: 10px !important; }
