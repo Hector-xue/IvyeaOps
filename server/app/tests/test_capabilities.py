@@ -101,7 +101,7 @@ def test_every_capability_has_usable_schema(app):
         "scheduled": ("allow", "allow", "deny", "deny", "deny"),
         "remote": ("allow", "allow", "ask", "ask", "deny"),
         "auto": ("allow", "allow", "allow", "ask", "deny"),
-        "user": ("allow", "allow", "allow", "allow", "deny"),
+        "user": ("allow", "allow", "allow", "deny", "deny"),
         "没见过的档位": ("deny",) * 5,
     }.items() for r, w in zip(("R0", "R1", "R2", "R3", "R4"), row)
 ])
@@ -644,3 +644,27 @@ def test_bar_label_skips_a_column_that_is_the_same_on_every_row():
     c = cards.build("store_profit", "利润", "store_insights", "/store", {"rows": [
         {"store": "UK", "asin": "B01", "sales": 10.0, "profit": 1.0}, {"store": "UK", "asin": "B02", "sales": 20.0, "profit": -2.0}]})
     assert c["chart"]["type"] == "bar" and c["chart"]["x"] == "asin"
+
+
+def test_generic_call_endpoint_never_performs_external_actions(monkeypatch):
+    """/ops-tools/call 没有审批卡：发邮件、改广告这类一个都不许从这里执行。"""
+    import asyncio
+
+    from app.services import ivyea_ops_tools
+    ran = []
+
+    async def boom(name, *a, **k):
+        ran.append(name)
+        return {"ok": True}
+
+    monkeypatch.setattr(ivyea_ops_tools, "_execute", boom)
+    names = [x["name"] for x in ivyea_ops_tools.list_tools()["tools"] if ivyea_ops_tools.risk_of(x["name"]) == "R3"]
+    assert "mail.send" in names
+    loop = asyncio.new_event_loop()
+    try:
+        for n in names:
+            res = loop.run_until_complete(ivyea_ops_tools.call_tool(n, {}, {"id": 1, "role": "admin", "username": "admin"}))
+            assert res["error"] == "not_allowed", n
+    finally:
+        loop.close()
+    assert ran == []
