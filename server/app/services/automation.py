@@ -191,9 +191,11 @@ def _conn_states() -> Dict[str, str]:
 
 # ── 各类环节的数据 ────────────────────────────────────────────────────────────
 
-def _schedule_tasks() -> List[Dict[str, Any]]:
+def _schedule_tasks(principal: str = "", is_admin: bool = True) -> List[Dict[str, Any]]:
+    """和 /api/schedules 同一个口径：非管理员只看得到自己建的任务（任务描述、提示词、运行结果
+    里可能有别人的店铺数据）。"""
     from app.services import schedules
-    return schedules.list_tasks("", True)
+    return schedules.list_tasks(principal, is_admin)
 
 
 def _task_for(step: Dict[str, Any], tasks: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -389,13 +391,13 @@ def _listing_jobs() -> List[Dict[str, Any]]:
         c.close()
 
 
-def _context() -> Dict[str, Any]:
+def _context(principal: str = "", is_admin: bool = True) -> Dict[str, Any]:
     from app.services import inbox_service
     return {
         "cfg": {**_hs.load(), "lingxing_operate_require_human": _hs.get("lingxing_operate_require_human")},
         "conns": _safe(_conn_states, {}),
         "state": _load(),
-        "tasks": _safe(_schedule_tasks, []),
+        "tasks": _safe(lambda: _schedule_tasks(principal, is_admin), []),
         "tickets": _tickets(),
         "listing_jobs": _safe(_listing_jobs, []),
         "alerts": _safe(inbox_service._alerts, []),  # noqa: SLF001 —— 同一份 ASIN 异动口径
@@ -495,10 +497,11 @@ def _custom_views(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
 _cache: Dict[str, Any] = {"at": 0.0, "data": None, "who": ""}
 
 
-def overview(principal: str = "", force: bool = False) -> Dict[str, Any]:
-    if not force and _cache["data"] is not None and time.time() - _cache["at"] < 30 and _cache["who"] == principal:
+def overview(principal: str = "", force: bool = False, is_admin: bool = True) -> Dict[str, Any]:
+    who = f"{principal}|{int(is_admin)}"
+    if not force and _cache["data"] is not None and time.time() - _cache["at"] < 30 and _cache["who"] == who:
         return _cache["data"]
-    ctx = _context()
+    ctx = _context(principal, is_admin)
     views = [_step_view(s, ctx) for s in STEPS]
     by_id = {v["id"]: v for v in views}
     customs = _custom_views(ctx)
@@ -511,7 +514,7 @@ def overview(principal: str = "", force: bool = False) -> Dict[str, Any]:
         "funnels": _safe(lambda: _funnels(ctx, by_id), {}),
         "generated_at": time.time(),
     }
-    _cache.update(at=time.time(), data=data, who=principal)
+    _cache.update(at=time.time(), data=data, who=who)
     return data
 
 
@@ -519,8 +522,8 @@ def invalidate() -> None:
     _cache.update(at=0.0, data=None)
 
 
-def step_detail(step_id: str) -> Dict[str, Any]:
-    ctx = _context()
+def step_detail(step_id: str, principal: str = "", is_admin: bool = True) -> Dict[str, Any]:
+    ctx = _context(principal, is_admin)
     if step_id.startswith("task:"):
         tid = step_id[5:]
         for v in _custom_views(ctx):

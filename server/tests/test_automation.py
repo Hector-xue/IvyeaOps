@@ -210,3 +210,20 @@ def test_api_requires_admin_for_changes():
         app.dependency_overrides.pop(sec.require_user_info, None)
         app.dependency_overrides.pop(sec.require_user, None)
     assert TestClient(app).post("/api/automation/steps/ad_patrol/enable", json={"enabled": True}).status_code in (401, 403)
+
+
+def test_non_admin_only_sees_own_tasks():
+    """Codex 评审 #171：自动化接口不能把别人的定时任务（描述、提示词、运行结果）给非管理员看。"""
+    mine = schedules.create_task(name="我的任务", cron="0 7 * * *", prompt="看我的店", principal="u@x", role="user")
+    other = schedules.create_task(name="别人的任务", cron="0 7 * * *", prompt="看老板的店", principal="boss@x", role="admin")
+    auto.set_enabled("ad_patrol", True, principal="boss@x")
+    data = auto.overview(principal="u@x", force=True, is_admin=False)
+    ids = {s["id"] for s in data["steps"]}
+    assert "task:" + mine["id"] in ids and "task:" + other["id"] not in ids
+    # 管理员建的模板任务对普通用户也不可见（显示未启用，看不到提示词和运行结果）
+    assert _by(data)["ad_patrol"]["state"] == "off"
+    with pytest.raises(KeyError):
+        auto.step_detail("task:" + other["id"], principal="u@x", is_admin=False)
+    assert "prompt" not in auto.step_detail("ad_patrol", principal="u@x", is_admin=False)
+    # 管理员照常看全部
+    assert "task:" + other["id"] in {s["id"] for s in auto.overview(principal="boss@x", force=True)["steps"]}

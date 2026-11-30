@@ -16,6 +16,11 @@ from app.services import automation as auto
 router = APIRouter()
 
 
+def _who(info: Dict[str, Any]) -> tuple[str, bool]:
+    # 和 routers/schedules 同一个身份口径：任务归属按 email（没有就 id）记
+    return str(info.get("email") or info.get("id") or ""), info.get("role") == "admin"
+
+
 class EnableBody(BaseModel):
     enabled: bool
 
@@ -26,14 +31,15 @@ class ModeBody(BaseModel):
 
 @router.get("/overview")
 def overview(force: bool = False, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
-    who = str(info.get("email") or info.get("id") or "")
-    return auto.overview(principal=who, force=force)
+    who, admin = _who(info)
+    return auto.overview(principal=who, force=force, is_admin=admin)
 
 
 @router.get("/steps/{step_id}")
-def step(step_id: str, _i: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+def step(step_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    who, admin = _who(info)
     try:
-        return auto.step_detail(step_id)
+        return auto.step_detail(step_id, principal=who, is_admin=admin)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="没有这个环节") from exc
 
