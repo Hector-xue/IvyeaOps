@@ -634,6 +634,8 @@ export type IvyeaPermissionRequest = {
   preview: string;
   options: { key: string; label: string }[];
   destructive?: boolean;
+  /** 工具凭据的风险级别（R0–R3）。R3 = 影响真实店铺或外部的人。 */
+  risk?: string;
   expires_at?: number;
 };
 

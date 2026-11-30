@@ -986,7 +986,9 @@ def _preview_lines(name: str, title: str, arguments: dict[str, Any]) -> list[str
     lines = [f"{title}（{name}）"]
     for k, v in list((arguments or {}).items())[:20]:
         text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
-        shown = "***" if _secrets.is_secret_key(str(k)) else (text if len(text) <= 600 else text[:600] + "…")
+        # 卡片按行切成可勾选的条目，正文里的换行会被拆散，所以换成可见的换行符
+        text = text.replace("\r\n", "\n").replace("\n", " ⏎ ")
+        shown = "***" if _secrets.is_secret_key(str(k)) else (text if len(text) <= 2000 else text[:2000] + "…")
         lines.append(f"- {k}: {shown}")
     return lines
 

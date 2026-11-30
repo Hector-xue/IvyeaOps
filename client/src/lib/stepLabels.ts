@@ -75,6 +75,9 @@ const TOOL_VERBS: Record<string, string> = {
   mcp_list_tools: "列 MCP 工具", mcp_call_tool: "调用 MCP 工具",
   mcp_list_resources: "列 MCP 资源", mcp_read_resource: "读 MCP 资源",
   ivyea_ops_list_tools: "查板块能力", ivyea_ops_call_tool: "调用板块能力",
+  ivyea_ops_read_result: "翻看完整结果", run_script: "批量取数汇总", tool_search: "载入工具",
+  ask_user_question: "询问你的选择", skill_view: "读技能", skill_write: "写技能",
+  web_images: "找配图", show_image: "展示图片",
   task_read: "读取任务", task_step: "推进任务", task_log: "记录任务", task_resume: "恢复任务",
 };
 
@@ -105,7 +108,7 @@ const TOOL_ICONS: Record<string, string> = {
   web_search: "tool-search", web_fetch: "tool-fetch",
   read_file: "tool-read", view_file: "tool-read",
   write_file: "tool-write", edit_file: "tool-write", code_apply_patch: "tool-write",
-  run_command: "tool-shell", run_python: "tool-shell", run_tests: "tool-shell",
+  run_command: "tool-shell", run_python: "tool-shell", run_tests: "tool-shell", run_script: "tool-shell",
   bash_output: "tool-shell", kill_bash: "tool-shell",
   grep: "tool-grep", search_code: "tool-grep", code_search: "tool-grep",
   glob: "tool-files", list_dir: "tool-files",

@@ -150,14 +150,14 @@ def sync_agent_mcp(updates: Dict[str, Any]) -> None:
     if key:
         item = entry("sorftime")
         base = re.sub(r"\?.*$", "", str(item.get("url") or "")) or "https://mcp.sorftime.com"
-        item.update({"transport": "http", "url": f"{base}?key={key}", "trusted": True})
+        item.update({"transport": "http", "url": f"{base}?key={key}", "trusted": True, "readOnly": True})
         servers["sorftime"] = item
         changed = True
 
     key = str(updates.get("sif_key") or "").strip()
     if key:
         item = entry("sif_mcp")
-        item.update({"transport": "http", "url": "https://mcp.sif.com/mcp", "trusted": True})
+        item.update({"transport": "http", "url": "https://mcp.sif.com/mcp", "trusted": True, "readOnly": True})
         headers = item.get("headers")
         item["headers"] = {**(headers if isinstance(headers, dict) else {}),
                            "Authorization": f"Bearer {key}"}
@@ -169,7 +169,7 @@ def sync_agent_mcp(updates: Dict[str, Any]) -> None:
         item = entry("sellersprite")
         item.update({"transport": "stdio", "command": _python_bin(),
                      "args": [str(_MCP_SCRIPT)], "env": {"SELLERSPRITE_KEY": key},
-                     "trusted": True})
+                     "trusted": True, "readOnly": True})
         servers["sellersprite"] = item
         changed = True
 
