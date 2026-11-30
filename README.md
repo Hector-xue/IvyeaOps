@@ -14,6 +14,7 @@
   <sub>任务台：一句话跑完广告巡检，直接给出浪费在哪、该怎么改、能省多少，报告和否词清单可下载</sub>
 </p>
 
+- **经营分析**：销售、流量、广告、利润按天存在本机，任意时间段对比上一期，按 ASIN / 店铺下钻，可导出。
 - **广告**：经领星官方 OpenAPI 接入，多店铺广告看板、优化引擎、搜索词巡检；改竞价、加否词先进待审批，人工确认才执行。
 - **Listing**：一张白底图锁定产品真值，整套主图 / A+ 一次直出，逐张质检、人工复核后交付；一键翻译成多站点语言。
 - **数据私有**：装在自己的电脑或服务器上，不经过任何第三方 SaaS。
@@ -26,33 +27,38 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshot-cockpit-ads.png" alt="运营驾驶舱 · 广告看板" width="100%" />
+      <img src="docs/assets/screenshot-bi.png" alt="经营分析 · 总览" width="100%" />
       <br />
-      <sub><strong>运营驾驶舱</strong>：多店铺广告花费、ACOS 与目标对比，异常活动一眼可见</sub>
+      <sub><strong>经营分析</strong>：销售、广告、利润放在一张指标面板里，点哪个指标画哪条线，叠上一期对比</sub>
     </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/screenshot-cockpit-ads.png" alt="我的店铺 · 广告" width="100%" />
+      <br />
+      <sub><strong>我的店铺</strong>：广告花费、ACOS 与目标对比，异常活动直接给出处理建议</sub>
+    </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/assets/screenshot-listing-main-images.png" alt="Listing 工作台 · 套图分镜" width="100%" />
       <br />
       <sub><strong>Listing 工作台</strong>：整套主图逐张质检、人工核对后交付</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="docs/assets/screenshot-approvals.png" alt="待审批" width="100%" />
       <br />
       <sub><strong>待审批</strong>：AI 要动真实数据时停下来问你，同意了才执行</sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/assets/screenshot-capabilities.png" alt="能力市场 · 技能" width="100%" />
       <br />
       <sub><strong>能力市场</strong>：把好用的方法固化成技能，在任务台一句话调用</sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2">
-      <img src="docs/assets/screenshot-knowledge.png" alt="知识库工作台" width="50%" />
+    <td align="center" width="50%">
+      <img src="docs/assets/screenshot-knowledge.png" alt="知识库 · 知识卡" width="100%" />
       <br />
-      <sub><strong>知识库工作台</strong>：团队打法、政策、税务资料集中管理，AI 回答时引用</sub>
+      <sub><strong>知识库</strong>：团队打法、政策、税务资料集中管理，AI 回答时引用</sub>
     </td>
   </tr>
 </table>
@@ -66,14 +72,15 @@
 | 板块 | 能做什么 |
 |---|---|
 | **任务台** | 用一句话交代任务：广告巡检、竞品分析、出图、写周报……AI 自己调工具做完，产物可下载 |
-| **待审批 / 定时任务** | 写操作先停下来等你确认；让 AI 按时自己跑一轮（如每周一巡检广告） |
+| **收件箱 / 待审批 / 定时任务** | 待确认的操作、工单、数据源故障、ASIN 异动集中到一处；写操作先停下来等你确认；让 AI 按时自己跑一轮（如每周一巡检广告） |
 | **能力市场** | 技能、MCP 数据源、外部智能体统一管理；一句话生成新技能 |
-| **运营驾驶舱** | 大盘流量、关键词、竞品监控、自有 ASIN、类目大盘、促销日历、广告看板、优化建议 |
+| **经营分析** | 销售、流量、广告、利润的总览与明细，对比上一期，导出 CSV |
+| **市场看板** | 大盘、关键词、竞品监控、自有 ASIN（Sorftime） |
+| **我的店铺** | 广告看板与优化建议、利润、库存与补货、促销日历、工单（领星） |
 | **Listing 工作台** | 采集 → 文案（标题 / 五点 / 描述）→ 整套主图与 A+ → 交付 |
 | **一键图片翻译** | 一套图批量翻译成多站点语言，产品、版式、配色不变 |
 | **市场调研 / 打法推荐 / 分析工具** | 关键词与类目洞察、品类打法、ASIN 深度审计、搜索词诊断、评论聚类 |
 | **知识库工作台** | 上传、编辑、检索；治理中心做变更审核、时效看板、冲突检查 |
-| **头程比价 / 资讯** | 头程运费比价；多信源每日行业资讯摘要 |
 | **服务器终端 / 监控、外部智能体** | 给技术同事用：浏览器终端、资源监控、接入 Claude Code / Codex 等 CLI |
 
 每个板块的用法见 [`docs/USAGE.md`](docs/USAGE.md)。
