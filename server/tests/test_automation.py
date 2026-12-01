@@ -5,7 +5,7 @@
   * 模板启停只动同名那一个任务，重复启用不会建出第二个；
   * 只读环节没有「试运行 / 正常」可切；会写的环节新启用一律回到试运行；
   * 否词周清理：试运行只建工单不确认；正常档尝试自动确认，但领星档位是「逐项确认」时
-    被挡住、工单原样等人点，并把原因写出来；写白名单为空直接报错，不白跑；
+    被挡住、工单原样等人点；没配店铺范围时只列候选、不建工单；
   * 自己建的定时任务落在「自定义任务」那条线，跑失败了显示「异常」。
 """
 from __future__ import annotations
@@ -45,14 +45,14 @@ def _by(data):
 
 def test_overview_has_every_step_with_a_state():
     data = auto.overview(force=True)
-    assert [l["id"] for l in data["lanes"]][:6] == ["research", "listing", "ads", "inventory", "service", "supply"]
+    assert [x["id"] for x in data["lanes"]] == ["market", "ads", "inventory", "service", "custom", "sync"]
     by = _by(data)
     assert set(auto.STEP_BY_ID) <= set(by)
-    for s in by.values():
-        assert s["state"] in auto.STATE_WORD and s["state_word"]
-    assert by["ad_patrol"]["state"] == "off"
-    # 邮箱没连：收信环节不能启用，并写明先连什么
-    assert by["mail_sync"]["blocked"] == "先连邮箱" and by["mail_sync"]["toggle"] is False
+    lanes = {x["id"] for x in data["lanes"]}
+    for sid in auto.STEP_BY_ID:
+        assert by[sid]["state"] in auto.STATE_WORD and by[sid]["lane"] in lanes
+    # 邮箱没连：说清先连什么，也不给开关
+    assert "邮箱" in by["mail_sync"]["blocked"] and not by["mail_sync"]["toggle"]
 
 
 def test_enable_template_creates_one_task_and_reuses_it():
@@ -83,35 +83,40 @@ def test_flag_step_toggles_setting_and_remembers_stopped():
 def test_mode_only_for_write_steps_and_reenable_resets_to_trial():
     with pytest.raises(auto.StepError):
         auto.set_mode("ad_patrol", "normal")
-    # 写白名单为空时启用会直接显示「异常」（工单都会被护栏拦下）——先配上
     v = auto.set_enabled("neg_cleanup", True, principal="admin@x")
-    assert v["state"] == "error" and "白名单" in v["error"]
-    hs.save({"lingxing_scope_stores": "101"})
-    auto.invalidate()
-    v = auto.step_detail("neg_cleanup")
     assert v["state"] == "trial" and v["mode"] == "trial"
     assert auto.set_mode("neg_cleanup", "normal")["state"] == "normal"
     auto.set_enabled("neg_cleanup", False, principal="admin@x")
     assert auto.set_enabled("neg_cleanup", True, principal="admin@x")["mode"] == "trial"
 
 
-def test_neg_cleanup_needs_write_whitelist(monkeypatch):
-    from app.services import lingxing_service as lx
-    monkeypatch.setattr(lx, "is_master_enabled", lambda: True)
-    run = asyncio.run(auto.run_neg_cleanup("manual"))
-    assert run["status"] == "error" and "白名单" in run["error"]
+def test_neg_cleanup_without_scope_lists_candidates_but_creates_nothing(monkeypatch):
+    """白名单是空的 ≠ 这个环节跑不了：列出候选，每条给一个「建工单」，自己不建。"""
+    from app.services.auto_reports import stores
+    seen = _neg_fixture(monkeypatch)
+    hs.save({"lingxing_scope_stores": ""})
+
+    async def sids():
+        return [101]
+    monkeypatch.setattr(stores, "ad_sids", sids)
+    run = auto.run_neg_cleanup("manual")
+    rep = run["report"]
+    assert run["status"] == "done" and rep["verdict"] == "act" and seen == {}
+    assert rep["items"][0]["actions"][0]["type"] == "ticket" and "范围" in rep["notes"][0]
 
 
 def _neg_fixture(monkeypatch):
     from app.services import lingxing_operate as op
     from app.services import lingxing_optimizer as opt
     from app.services import lingxing_service as lx
+    from app.services import lingxing_openapi as lo
     monkeypatch.setattr(lx, "is_master_enabled", lambda: True)
+    monkeypatch.setattr(lo, "is_configured", lambda: True)
     hs.save({"lingxing_scope_stores": "101"})
 
     async def fake_store(sid, progress=None):
         return {"candidates": [
-            {"lever": "否词", "payload": {"op_type": "negate_keyword", "sid": sid, "campaign_id": "C1",
+            {"lever": "否词", "sid": sid, "target_name": "cheap chair", "metrics": {"clicks": 40, "spend": 9.0}, "payload": {"op_type": "negate_keyword", "sid": sid, "campaign_id": "C1",
                                          "keyword_text": "cheap chair", "match_type": "negativeExact"}},
             {"lever": "降bid", "payload": {"op_type": "keyword_bid", "sid": sid}},
         ]}
@@ -133,8 +138,9 @@ def test_neg_cleanup_trial_only_creates_tickets(monkeypatch):
     auto.set_enabled("neg_cleanup", True, principal="admin@x")
     spawned = []
     monkeypatch.setattr(auto, "_spawn", lambda coro, name: (spawned.append(name), coro.close()))
-    run = asyncio.run(auto.run_neg_cleanup("manual"))
-    assert run["status"] == "done" and run["created"] == 1
+    run = auto.run_neg_cleanup("manual")
+    assert run["status"] == "done" and "建了 1 张工单" in run["report"]["headline"]
+    assert run["report"]["items"][0]["actions"][0]["done_at"]      # 建过的按钮显示成做过了
     assert seen == {"source": "auto:neg_cleanup", "n": 1}   # 只取否词，降 bid 不在这个环节
     assert spawned == []                                     # 试运行：不自动确认
 
@@ -157,9 +163,8 @@ def test_neg_cleanup_normal_is_still_gated_by_lingxing_tier(monkeypatch):
         return None
 
     monkeypatch.setattr(auto.asyncio, "sleep", no_sleep)
-    run = {"id": "neg-x", "at": 0, "note": ""}
-    asyncio.run(auto._auto_confirm(["t1", "t2"], run, timeout_s=5))
-    assert "逐项确认" in run["note"]
+    res = asyncio.run(auto._auto_confirm(["t1", "t2"], timeout_s=5))
+    assert res["confirmed"] == 0 and "逐项确认" in res["blocked"]
     v = _by(auto.overview(force=True))["neg_cleanup"]
     assert v["state"] == "normal" and "逐项确认" in v["note"]
 

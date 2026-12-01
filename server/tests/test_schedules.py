@@ -31,6 +31,20 @@ def _fmt(ts: float) -> str:
 
 # ── cron 解析 ───────────────────────────────────────────────────────────────
 
+def _fake_turn(monkeypatch, svc, fn):
+    """任务走流式：把「一次性返回」的假模型包成 SSE，字节故意切碎。"""
+    import json as _j
+
+    def stream(payload):
+        res = fn(payload)
+        ev = "final" if res.get("ok") else "error"
+        raw = (f"event: start\ndata: {_j.dumps({'session_id': res.get('session_id') or 's1'})}\n\n"
+               f"event: {ev}\ndata: {_j.dumps(res, ensure_ascii=False)}\n\n").encode()
+        for k in range(0, len(raw), 7):
+            yield raw[k:k + 7]
+    monkeypatch.setattr(svc, "chat_stream", stream)
+
+
 def test_every_day_at_time():
     assert _fmt(sc.next_fire("0 9 * * *", _at(2026, 8, 7, 8, 0))) == "2026-08-07 09:00"
     # 已经过了今天的点 → 明天
@@ -171,7 +185,7 @@ def test_run_is_always_read_only(monkeypatch):
 
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: seen.update(p) or {"ok": True, "text": "ok"})
+    _fake_turn(monkeypatch, svc, lambda p: seen.update(p) or {"ok": True, "text": "ok"})
 
     t = _mk()
     sc.run_task_now(t)
@@ -194,7 +208,7 @@ def test_run_uses_the_owners_identity(monkeypatch):
         captured["role"] = cu.get("role")
         return {"ok": True, "text": "ok"}
 
-    monkeypatch.setattr(svc, "chat", _fake_chat)
+    _fake_turn(monkeypatch, svc, _fake_chat)
     t = _mk(principal="alice@x.com", role="user")
     sc.run_task_now(t)
     assert captured == {"email": "alice@x.com", "role": "user"}
@@ -206,7 +220,7 @@ def test_failure_is_recorded_not_raised(monkeypatch):
     """一个任务炸了不该掀翻调度器。"""
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: (_ for _ in ()).throw(RuntimeError("模型挂了")))
+    _fake_turn(monkeypatch, svc, lambda p: (_ for _ in ()).throw(RuntimeError("模型挂了")))
     t = _mk()
     sc.run_task_now(t)
     runs = sc.list_runs(t["id"])
@@ -216,7 +230,7 @@ def test_failure_is_recorded_not_raised(monkeypatch):
 def test_agent_error_response_is_recorded(monkeypatch):
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: {"ok": False, "error": "model_error",
+    _fake_turn(monkeypatch, svc, lambda p: {"ok": False, "error": "model_error",
                                                 "detail": "额度不足"})
     t = _mk()
     sc.run_task_now(t)
@@ -227,7 +241,7 @@ def test_agent_error_response_is_recorded(monkeypatch):
 def test_successful_run_keeps_output_and_session(monkeypatch):
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: {"ok": True, "text": "巡检完成", "session_id": "s9"})
+    _fake_turn(monkeypatch, svc, lambda p: {"ok": True, "text": "巡检完成", "session_id": "s9"})
     t = _mk()
     sc.run_task_now(t, trigger="manual")
     run = sc.list_runs(t["id"])[0]
@@ -239,7 +253,7 @@ def test_successful_run_keeps_output_and_session(monkeypatch):
 def test_run_history_is_capped(monkeypatch):
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: {"ok": True, "text": "x"})
+    _fake_turn(monkeypatch, svc, lambda p: {"ok": True, "text": "x"})
     monkeypatch.setattr(sc, "MAX_RUNS_KEPT", 3)
     t = _mk()
     for _ in range(5):
@@ -257,7 +271,7 @@ def test_unavailable_agent_is_started_before_running(monkeypatch):
     calls: list[str] = []
     monkeypatch.setattr(svc, "ensure_available",
                         lambda: calls.append("ensure") or {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: calls.append("chat") or {"ok": True, "text": "ok"})
+    _fake_turn(monkeypatch, svc, lambda p: calls.append("chat") or {"ok": True, "text": "ok"})
     t = _mk()
     sc.run_task_now(t)
     assert calls == ["ensure", "chat"]      # 先确保可用，再跑
@@ -268,7 +282,7 @@ def test_unavailable_agent_records_a_clear_error(monkeypatch):
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "ensure_available",
                         lambda: {"available": False, "error": "端口未监听"})
-    monkeypatch.setattr(svc, "chat", lambda p: pytest.fail("agent 不可用时不该发起对话"))
+    _fake_turn(monkeypatch, svc, lambda p: pytest.fail("agent 不可用时不该发起对话"))
     t = _mk()
     sc.run_task_now(t)
     run = sc.list_runs(t["id"])[0]

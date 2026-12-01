@@ -257,6 +257,8 @@ async def lifespan(app: FastAPI):
         _console_sessions.init_db()
         from app.services import schedules as _schedules
         _schedules.init_db()
+        _schedules.recover_interrupted()
+        _schedules.bind_loop(asyncio.get_running_loop())
         if not skip_bg:
             agents = _agent_reg.discover_agents()
             ok = sum(1 for a in agents if a.get("enabled"))

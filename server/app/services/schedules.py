@@ -19,7 +19,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import threading
 import sqlite3
 import time
 import uuid
@@ -71,7 +73,10 @@ _BASELINE_SCHEMA = (
     "CREATE INDEX IF NOT EXISTS idx_sched_runs ON scheduled_runs(task_id, started DESC);",
 )
 
-_MIGRATIONS: tuple = ()
+#: 结构化结论（JSON）与触发它的环节；老记录两列都是空串，照旧按正文显示
+_MIGRATIONS: tuple = (
+    lambda c: c.execute("ALTER TABLE scheduled_runs ADD COLUMN report TEXT NOT NULL DEFAULT ''"),
+)
 
 
 def _db_path() -> Path:
@@ -276,7 +281,144 @@ def list_runs(task_id: str, limit: int = 20) -> list[dict[str, Any]]:
             "SELECT * FROM scheduled_runs WHERE task_id = ? ORDER BY started DESC LIMIT ?",
             (task_id, max(1, min(int(limit), 100))),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [_with_report(dict(r)) for r in rows]
+
+
+def recover_interrupted() -> int:
+    """启动时把上次没跑完的标成失败。不然它们永远显示「在跑」，连「立即跑」都点不了。"""
+    with _conn() as conn:
+        cur = conn.execute("UPDATE scheduled_runs SET status='error', finished=?, error=? WHERE status='running'",
+                           (time.time(), "服务重启，这次没跑完。再跑一次即可。"))
+        return int(cur.rowcount)
+
+
+def get_run(run_id: str) -> dict[str, Any] | None:
+    with _conn() as conn:
+        r = conn.execute("SELECT * FROM scheduled_runs WHERE id = ?", (run_id,)).fetchone()
+    return _with_report(dict(r)) if r else None
+
+
+def _with_report(r: dict[str, Any]) -> dict[str, Any]:
+    try:
+        r["report"] = json.loads(r["report"]) if r.get("report") else None
+    except ValueError:
+        r["report"] = None
+    return r
+
+
+def last_report(task_id: str) -> dict[str, Any] | None:
+    """最近一次**有效**结论（取数失败那次不算）—— 和它比才知道什么是新的。"""
+    with _conn() as conn:
+        rows = conn.execute("SELECT report FROM scheduled_runs WHERE task_id=? AND status='done' AND report!='' "
+                            "ORDER BY started DESC LIMIT 10", (task_id,)).fetchall()
+    for r in rows:
+        rep = _with_report({"report": r["report"]})["report"]
+        if rep and rep.get("verdict") in ("act", "ok"):
+            return rep
+    return None
+
+
+def save_report(run_id: str, report: dict[str, Any]) -> None:
+    with _conn() as conn:
+        conn.execute("UPDATE scheduled_runs SET report=? WHERE id=?", (json.dumps(report, ensure_ascii=False), run_id))
+
+
+# ── 正在跑的 ────────────────────────────────────────────────────────────────
+
+_live_lock = threading.Lock()
+#: task_id → {run_id, progress, started, cancel}
+_live: dict[str, dict[str, Any]] = {}
+_main_loop: asyncio.AbstractEventLoop | None = None
+
+
+def bind_loop(loop: asyncio.AbstractEventLoop) -> None:
+    """引擎要回到主循环上跑：领星那边的异步锁、限流都绑在主循环上，另开一个循环会直接报错。"""
+    global _main_loop
+    _main_loop = loop
+
+
+def live(task_id: str) -> dict[str, Any] | None:
+    with _live_lock:
+        v = _live.get(task_id)
+        return {k: v[k] for k in ("run_id", "progress", "started")} if v else None
+
+
+def stop(task_id: str) -> bool:
+    """停掉正在跑的。引擎直接取消；Agent 任务通知它停。"""
+    with _live_lock:
+        v = _live.get(task_id)
+        if not v:
+            return False
+        v["stopped"] = True
+        fut, sid = v.get("future"), v.get("session_id")
+    if fut is not None:
+        fut.cancel()
+    elif sid:
+        from app.services import ivyea_agent_service as svc
+        try:
+            svc.chat_cancel({"session_id": sid})
+        except Exception:  # noqa: BLE001
+            logger.warning("停止定时任务失败", exc_info=True)
+            return False
+    return True
+
+
+class AlreadyRunning(RuntimeError):
+    pass
+
+
+def _enter(task_id: str) -> dict[str, Any]:
+    with _live_lock:
+        if task_id in _live:
+            raise AlreadyRunning("正在跑，等这次跑完")
+        _live[task_id] = v = {"run_id": "", "progress": "准备中", "started": time.time(), "future": None, "stopped": False}
+        return v
+
+
+def _leave(task_id: str) -> None:
+    with _live_lock:
+        _live.pop(task_id, None)
+
+
+def _on_main_loop(coro: Any, slot: dict[str, Any]) -> Any:
+    if _main_loop is None or not _main_loop.is_running():
+        return asyncio.run(coro)
+    fut = asyncio.run_coroutine_threadsafe(coro, _main_loop)
+    with _live_lock:
+        slot["future"] = fut
+    return fut.result()
+
+
+def run_engine(task_id: str, step_id: str, trigger: str, *, engine: Any = None) -> dict[str, Any]:
+    """跑一个环节的引擎（阻塞），结论存进运行历史。在工作线程里调。"""
+    from app.services import auto_reports, automation
+    slot = _enter(task_id)
+    run_id = ""
+    try:
+        run_id = slot["run_id"] = _start_run(task_id, trigger)
+
+        def progress(text: str) -> None:
+            slot["progress"] = text[:80]
+        ctx = auto_reports.Ctx(prev=last_report(task_id), params=automation.params_of(step_id), progress=progress)
+        muted = automation.muted_of(step_id)
+        rep = _on_main_loop(engine(ctx, muted) if engine else auto_reports.run(step_id, ctx, muted), slot)
+        failed = rep["verdict"] == "error"
+        _finish_run(run_id, task_id, status="error" if failed else "done", output=rep["headline"],
+                    error=rep["headline"] if failed else "", report=rep)
+        automation.after_report(step_id, task_id, rep, trigger)
+    except AlreadyRunning:
+        raise
+    except BaseException as exc:  # noqa: BLE001 —— 含取消：怎么死的都要留下一条
+        stopped = slot["stopped"] or type(exc).__name__ == "CancelledError"
+        if run_id:
+            _finish_run(run_id, task_id, status="stopped" if stopped else "error",
+                        error="你停掉了这次运行" if stopped else f"{type(exc).__name__}: {exc}"[:500])
+        if not stopped:
+            logger.warning("环节 %s 跑失败", step_id, exc_info=True)
+            automation.after_failure(step_id, task_id, str(exc), trigger)
+    finally:
+        _leave(task_id)
+    return get_run(run_id) or {"id": run_id, "status": "error"}
 
 
 def _start_run(task_id: str, trigger: str) -> str:
@@ -290,12 +432,13 @@ def _start_run(task_id: str, trigger: str) -> str:
 
 
 def _finish_run(run_id: str, task_id: str, *, status: str, output: str = "",
-                error: str = "", session_id: str = "") -> None:
+                error: str = "", session_id: str = "", report: dict[str, Any] | None = None) -> None:
     with _conn() as conn:
         conn.execute(
-            "UPDATE scheduled_runs SET status=?, finished=?, output=?, error=?, session_id=?"
+            "UPDATE scheduled_runs SET status=?, finished=?, output=?, error=?, session_id=?, report=?"
             " WHERE id=?",
-            (status, time.time(), output[:20000], error[:2000], session_id, run_id),
+            (status, time.time(), output[:60000], error[:2000], session_id,
+             json.dumps(report, ensure_ascii=False) if report else "", run_id),
         )
         # 只留最近 N 条，别让历史无限长
         conn.execute(
@@ -326,6 +469,44 @@ def _task_principal(task: dict[str, Any]) -> dict[str, Any]:
             "permissions": row.get("permissions") or []}
 
 
+def _agent_turn(svc: Any, payload: dict[str, Any], slot: dict[str, Any]) -> dict[str, Any]:
+    """跑一轮 Agent，边跑边更新进度。走流式：只有流式的轮次停得掉，也能在任务台里接着看。"""
+    out: dict[str, Any] = {"ok": False, "detail": "Agent 没有给出回答"}
+    event, data = "", ""
+
+    def lines() -> Iterator[str]:
+        buf = b""                         # 流是一坨一坨的字节，行可能被切在中间
+        for chunk in svc.chat_stream(payload):
+            buf += chunk
+            while b"\n" in buf:
+                one, buf = buf.split(b"\n", 1)
+                yield one.decode("utf-8", "replace").rstrip("\r")
+        yield ""
+    for line in lines():
+        if line.startswith("event:"):
+            event = line[6:].strip()
+        elif line.startswith("data:"):
+            data += line[5:].strip()
+        elif not line and data:
+            try:
+                d = json.loads(data)
+            except ValueError:
+                d = {}
+            if event == "start":
+                with _live_lock:
+                    slot["session_id"] = out["session_id"] = str(d.get("session_id") or "")
+            elif event == "step" and d.get("status") == "running":
+                slot["progress"] = str(d.get("title") or d.get("label") or d.get("name") or "Agent 在跑")[:80]
+            elif event == "final":
+                out.update(d, ok=True)
+            elif event == "cancelled":
+                slot["stopped"] = True
+            elif event == "error":
+                out.update(d, ok=False)
+            event, data = "", ""
+    return out
+
+
 def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any]:
     """跑一次任务（阻塞）。返回本次 run 记录。
 
@@ -333,14 +514,28 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
     回落成管理员，照那么跑，普通用户建的定时任务会拿到管理员权限去调板块工具。
     """
     from app.core.security import current_user
+    from app.services import automation
     from app.services import ivyea_agent_service as svc
 
-    run_id = _start_run(task["id"], trigger)
+    # 模板任务走引擎（数据由代码算）。用户自己改过提示词的，原样交给 Agent。
+    step_id = automation.engine_for(task)
+    if step_id:
+        token = current_user.set(_task_principal(task))
+        try:
+            return run_engine(task["id"], step_id, trigger)
+        finally:
+            current_user.reset(token)
+            with _conn() as conn:
+                conn.execute("UPDATE scheduled_tasks SET last_run = ? WHERE id = ?", (time.time(), task["id"]))
+
+    slot = _enter(task["id"])
+    slot["progress"] = "Agent 在跑"
+    run_id = slot["run_id"] = _start_run(task["id"], trigger)
     who = _task_principal(task)
     token = current_user.set(who)
     try:
         payload: dict[str, Any] = {
-            "message": task["prompt"],
+            "message": task["prompt"] + automation.TASK_FORMAT,
             # 无人值守：只读 + 不开远程审批。这两个是这条路的安全底线，不做成配置。
             "plan_mode": True,
             "approval": "none",
@@ -378,17 +573,24 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
                 "version": 2,
             }
 
-        res = svc.chat(payload)
-        if not res.get("ok"):
-            detail = str(res.get("detail") or res.get("error") or "执行失败")
-            _finish_run(run_id, task["id"], status="error", error=detail)
-        else:
-            _finish_run(run_id, task["id"], status="done",
-                        output=str(res.get("text") or ""),
+        res = _agent_turn(svc, payload, slot)
+        if slot["stopped"]:
+            _finish_run(run_id, task["id"], status="stopped", error="你停掉了这次运行",
                         session_id=str(res.get("session_id") or ""))
+        elif not res.get("ok"):
+            detail = str(res.get("hint") and f"{res.get('error_label')}：{res['hint']}" or res.get("detail") or res.get("error") or "执行失败")
+            _finish_run(run_id, task["id"], status="error", error=detail)
+            automation.after_failure("", task["id"], detail, trigger)
+        else:
+            text, rep = automation.task_report(str(res.get("text") or ""), last_report(task["id"]))
+            _finish_run(run_id, task["id"], status="done", output=text,
+                        session_id=str(res.get("session_id") or ""), report=rep)
+            automation.after_report("", task["id"], rep, trigger)
     except Exception as exc:  # noqa: BLE001 — 一个任务失败不该影响调度器和别的任务
         _finish_run(run_id, task["id"], status="error", error=str(exc))
+        automation.after_failure("", task["id"], str(exc), trigger)
     finally:
+        _leave(task["id"])
         current_user.reset(token)
         with _conn() as conn:
             conn.execute("UPDATE scheduled_tasks SET last_run = ? WHERE id = ?",
@@ -477,6 +679,7 @@ def _skip_run(task_id: str, reason: str) -> None:
 
 async def scheduler_loop() -> None:
     """每 30 秒看一眼有没有到点的任务。单个任务失败只记进它自己的历史。"""
+    bind_loop(asyncio.get_running_loop())
     while True:
         try:
             await _daily_backup_tick()
@@ -500,7 +703,10 @@ async def scheduler_loop() -> None:
                     _skip_run(task["id"], "本月 AI 花费已超预算，自动任务已暂停（手动执行不受影响）")
                     continue
                 logger.info("scheduled task firing: %s", task["name"])
-                await asyncio.to_thread(run_task_now, task, "scheduled")
+                try:
+                    await asyncio.to_thread(run_task_now, task, "scheduled")
+                except AlreadyRunning:
+                    logger.info("任务还在跑，跳过这次：%s", task["name"])
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001
