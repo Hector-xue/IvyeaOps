@@ -83,7 +83,7 @@ async def chat_ws(websocket: WebSocket) -> None:
 
 async def _handle_chat_message(data: dict, writer: ChatWriter, ws: WebSocket,
                                tasks: set[asyncio.Task]) -> None:
-    msg_type = data.get("type")
+    msg_type = str(data.get("type") or "")
     try:
         if msg_type == "claude-command":
             task = asyncio.create_task(
@@ -211,6 +211,12 @@ async def _handle_chat_message(data: dict, writer: ChatWriter, ws: WebSocket,
                 "claude": claude_driver.get_active(), "hermes": hermes_driver.get_active(),
                 "codex": codex_driver.get_active(), "ivyea": ivyea_driver.get_active(),
                 "cursor": [], "gemini": [], "opencode": []}})
+            return
+        if msg_type.endswith("-command"):
+            # 以前没有驱动的智能体发消息没有任何回音，界面一直转圈
+            await writer.send(create_normalized_message(
+                kind="error", content=f"{msg_type[:-8]} 没有接入，换一个智能体再发。", provider=msg_type[:-8],
+                sessionId=(data.get("options") or {}).get("sessionId") or ""))
             return
     except Exception as e:
         await writer.send({"type": "error", "error": str(e)})

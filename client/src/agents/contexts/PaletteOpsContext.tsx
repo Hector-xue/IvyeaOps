@@ -5,6 +5,7 @@ export type PaletteOps = {
   openFile: (path: string) => void;
   openSettings: (tab?: string) => void;
   refreshProjects: () => Promise<void> | void;
+  createProject: () => void;
 };
 
 type Registry = MutableRefObject<Partial<PaletteOps>>;
@@ -15,6 +16,7 @@ const defaultOps: PaletteOps = {
   openFile: () => undefined,
   openSettings: () => undefined,
   refreshProjects: () => undefined,
+  createProject: () => undefined,
 };
 
 export function PaletteOpsProvider({ children }: { children: ReactNode }) {
@@ -29,6 +31,7 @@ export function usePaletteOps(): PaletteOps {
       openFile: (path) => (ref?.current.openFile ?? defaultOps.openFile)(path),
       openSettings: (tab) => (ref?.current.openSettings ?? defaultOps.openSettings)(tab),
       refreshProjects: () => (ref?.current.refreshProjects ?? defaultOps.refreshProjects)(),
+      createProject: () => (ref?.current.createProject ?? defaultOps.createProject)(),
     }),
     [ref],
   );
@@ -36,7 +39,7 @@ export function usePaletteOps(): PaletteOps {
 
 export function usePaletteOpsRegister(partial: Partial<PaletteOps>) {
   const ref = useContext(PaletteOpsContext);
-  const { openFile, openSettings, refreshProjects } = partial;
+  const { openFile, openSettings, refreshProjects, createProject } = partial;
 
   useEffect(() => {
     if (!ref) return undefined;
@@ -44,10 +47,12 @@ export function usePaletteOpsRegister(partial: Partial<PaletteOps>) {
     if (openFile) ref.current.openFile = openFile;
     if (openSettings) ref.current.openSettings = openSettings;
     if (refreshProjects) ref.current.refreshProjects = refreshProjects;
+    if (createProject) ref.current.createProject = createProject;
     return () => {
+      if (createProject && ref.current.createProject === createProject) ref.current.createProject = prev.createProject;
       if (openFile && ref.current.openFile === openFile) ref.current.openFile = prev.openFile;
       if (openSettings && ref.current.openSettings === openSettings) ref.current.openSettings = prev.openSettings;
       if (refreshProjects && ref.current.refreshProjects === refreshProjects) ref.current.refreshProjects = prev.refreshProjects;
     };
-  }, [ref, openFile, openSettings, refreshProjects]);
+  }, [ref, openFile, openSettings, refreshProjects, createProject]);
 }

@@ -1,106 +1,52 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
+import { DRIVEN_PROVIDERS } from '../../../../../constants/providers';
 import type { AgentCategory, AgentProvider } from '../../../types/types';
+import { McpServers } from '../../../../mcp';
 
-import type { AgentContext, AgentsSettingsTabProps } from './types';
-import AgentCategoryContentSection from './sections/AgentCategoryContentSection';
+import AccountContent from './sections/content/AccountContent';
+import PermissionsContent from './sections/content/PermissionsContent';
 import AgentCategoryTabsSection from './sections/AgentCategoryTabsSection';
 import AgentSelectorSection from './sections/AgentSelectorSection';
+import type { AgentsSettingsTabProps } from './types';
+
+/** 各家有哪几页：Hermes 和 IvyeaAgent 的权限由它们自己管，没有就不摆空页。 */
+const CATEGORIES: Partial<Record<AgentProvider, AgentCategory[]>> = {
+  claude: ['account', 'permissions', 'mcp'],
+  codex: ['account', 'permissions', 'mcp'],
+  hermes: ['account', 'mcp'],
+  ivyea: ['account'],
+};
 
 export default function AgentsSettingsTab({
-  providerAuthStatus,
-  onProviderLogin,
-  claudePermissions,
-  onClaudePermissionsChange,
-  cursorPermissions,
-  onCursorPermissionsChange,
-  codexPermissionMode,
-  onCodexPermissionModeChange,
-  geminiPermissionMode,
-  onGeminiPermissionModeChange,
-  projects,
+  claudePermissions, onClaudePermissionsChange, codexPermissionMode, onCodexPermissionModeChange,
 }: AgentsSettingsTabProps) {
-  const [selectedAgent, setSelectedAgent] = useState<AgentProvider>('claude');
-  const [selectedCategory, setSelectedCategory] = useState<AgentCategory>('account');
-
-  const visibleAgents = useMemo<AgentProvider[]>(() => {
-    return ['claude', 'hermes', 'codex', 'cursor', 'gemini', 'opencode', 'agy', 'ivyea'];
-  }, []);
-
-  const agentContextById = useMemo<Record<AgentProvider, AgentContext>>(() => ({
-    claude: {
-      authStatus: providerAuthStatus.claude,
-      onLogin: () => onProviderLogin('claude'),
-    },
-    cursor: {
-      authStatus: providerAuthStatus.cursor,
-      onLogin: () => onProviderLogin('cursor'),
-    },
-    codex: {
-      authStatus: providerAuthStatus.codex,
-      onLogin: () => onProviderLogin('codex'),
-    },
-    gemini: {
-      authStatus: providerAuthStatus.gemini,
-      onLogin: () => onProviderLogin('gemini'),
-    },
-    opencode: {
-      authStatus: providerAuthStatus.opencode,
-      onLogin: () => onProviderLogin('opencode'),
-    },
-    hermes: {
-      authStatus: providerAuthStatus.hermes,
-      onLogin: () => onProviderLogin('hermes'),
-    },
-    agy: {
-      authStatus: providerAuthStatus.agy,
-      onLogin: () => onProviderLogin('agy'),
-    },
-    ivyea: {
-      authStatus: providerAuthStatus.ivyea,
-      onLogin: () => onProviderLogin('ivyea'),
-    },
-  }), [
-    onProviderLogin,
-    providerAuthStatus.claude,
-    providerAuthStatus.codex,
-    providerAuthStatus.cursor,
-    providerAuthStatus.gemini,
-    providerAuthStatus.opencode,
-    providerAuthStatus.hermes,
-    providerAuthStatus.agy,
-    providerAuthStatus.ivyea,
-  ]);
+  const [agent, setAgent] = useState<AgentProvider>('claude');
+  const [picked, setPicked] = useState<AgentCategory>('account');
+  const categories = CATEGORIES[agent] || ['account'];
+  const category = categories.includes(picked) ? picked : 'account';
 
   return (
-    <div className="-mx-4 -mb-4 -mt-2 flex min-h-[300px] flex-col overflow-hidden md:-mx-6 md:-mb-6 md:-mt-2 md:min-h-[500px]">
-      <AgentSelectorSection
-        agents={visibleAgents}
-        selectedAgent={selectedAgent}
-        onSelectAgent={setSelectedAgent}
-        agentContextById={agentContextById}
-      />
-
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <AgentCategoryTabsSection
-          selectedCategory={selectedCategory}
-          onSelectCategory={setSelectedCategory}
-        />
-
-        <AgentCategoryContentSection
-          selectedAgent={selectedAgent}
-          selectedCategory={selectedCategory}
-          agentContextById={agentContextById}
-          claudePermissions={claudePermissions}
-          onClaudePermissionsChange={onClaudePermissionsChange}
-          cursorPermissions={cursorPermissions}
-          onCursorPermissionsChange={onCursorPermissionsChange}
-          codexPermissionMode={codexPermissionMode}
-          onCodexPermissionModeChange={onCodexPermissionModeChange}
-          geminiPermissionMode={geminiPermissionMode}
-          onGeminiPermissionModeChange={onGeminiPermissionModeChange}
-          projects={projects}
-        />
+    <div className="flex min-h-full flex-col">
+      <AgentSelectorSection agents={DRIVEN_PROVIDERS} selectedAgent={agent} onSelectAgent={setAgent} />
+      {categories.length > 1 && <AgentCategoryTabsSection categories={categories} selectedCategory={category} onSelectCategory={setPicked} />}
+      <div className="flex-1 p-4 md:p-5">
+        {category === 'account' && <AccountContent key={agent} agent={agent} />}
+        {category === 'permissions' && agent === 'claude' && (
+          <PermissionsContent
+            agent="claude"
+            skipPermissions={claudePermissions.skipPermissions}
+            onSkipPermissionsChange={(value) => onClaudePermissionsChange({ ...claudePermissions, skipPermissions: value })}
+            allowedTools={claudePermissions.allowedTools}
+            onAllowedToolsChange={(value) => onClaudePermissionsChange({ ...claudePermissions, allowedTools: value })}
+            disallowedTools={claudePermissions.disallowedTools}
+            onDisallowedToolsChange={(value) => onClaudePermissionsChange({ ...claudePermissions, disallowedTools: value })}
+          />
+        )}
+        {category === 'permissions' && agent === 'codex' && (
+          <PermissionsContent agent="codex" permissionMode={codexPermissionMode} onPermissionModeChange={onCodexPermissionModeChange} />
+        )}
+        {category === 'mcp' && <McpServers selectedProvider={agent} />}
       </div>
     </div>
   );

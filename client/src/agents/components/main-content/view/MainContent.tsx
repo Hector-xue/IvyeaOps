@@ -36,6 +36,8 @@ type TasksSettingsContextValue = {
 };
 
 function MainContent({
+  projects,
+  onOpenProject,
   selectedProject,
   selectedSession,
   activeTab,
@@ -105,11 +107,11 @@ function MainContent({
   });
 
   if (isLoading) {
-    return <MainContentStateView mode="loading" isMobile={isMobile} onMenuClick={onMenuClick} />;
+    return <MainContentStateView mode="loading" projects={projects} onOpenProject={onOpenProject} isMobile={isMobile} onMenuClick={onMenuClick} />;
   }
 
   if (!selectedProject) {
-    return <MainContentStateView mode="empty" isMobile={isMobile} onMenuClick={onMenuClick} />;
+    return <MainContentStateView mode="empty" projects={projects} onOpenProject={onOpenProject} isMobile={isMobile} onMenuClick={onMenuClick} />;
   }
 
   return (

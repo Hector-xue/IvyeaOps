@@ -37,9 +37,11 @@ export function shortPath(p: string, max = 46): string {
 }
 
 export default function FolderPicker({
+  title = "选择工作区目录",
   onPick,
   onClose,
 }: {
+  title?: string;
   onPick: (path: string) => void;
   onClose: () => void;
 }) {
@@ -107,7 +109,7 @@ export default function FolderPicker({
     <div className="modal-bd" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal-card fp-card" onMouseDown={(e) => e.stopPropagation()}>
         <div className="m-head">
-          <span className="m-title">选择工作区目录</span>
+          <span className="m-title">{title}</span>
         </div>
 
         {/* 当前路径。铅笔切成输入框 —— 目录很深时一层层点进去太慢，

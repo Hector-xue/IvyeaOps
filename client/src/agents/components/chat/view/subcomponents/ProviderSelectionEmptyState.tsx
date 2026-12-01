@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 
@@ -7,6 +7,9 @@ import type {
   LLMProvider,
   ProviderModelsDefinition,
 } from "../../../../types/app";
+import { DRIVEN_PROVIDERS, PROVIDER_NAMES } from "../../../../constants/providers";
+import AgentCard from "../../../agents-overview/AgentCard";
+import { useAgentsOverview } from "../../../agents-overview/useAgentsOverview";
 import SessionProviderLogo from "../../../llm-logo-provider/SessionProviderLogo";
 // **直接引到具体文件，不要走 task-master 的桶文件**：桶把 TaskMasterPanel
 // 也一并导出，从桶里取任何一个东西都会把整个任务面板（约 84 kB）拽回首屏块，
@@ -25,17 +28,6 @@ import {
   CommandItem,
   Card,
 } from "../../../../shared/view/ui";
-
-const PROVIDER_META: { id: LLMProvider; name: string }[] = [
-  { id: "claude", name: "Anthropic" },
-  { id: "codex", name: "OpenAI" },
-  { id: "gemini", name: "Google" },
-  { id: "cursor", name: "Cursor" },
-  { id: "opencode", name: "OpenCode" },
-  { id: "hermes", name: "Hermes" },
-  { id: "agy", name: "Antigravity" },
-  { id: "ivyea", name: "IvyeaAgent" },
-];
 
 const MOD_KEY =
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
@@ -104,17 +96,6 @@ function getCurrentModel(
   return cu;
 }
 
-function getProviderDisplayName(p: LLMProvider) {
-  if (p === "claude") return "Claude";
-  if (p === "cursor") return "Cursor";
-  if (p === "codex") return "Codex";
-  if (p === "opencode") return "OpenCode";
-  if (p === "hermes") return "Hermes";
-  if (p === "agy") return "Antigravity";
-  if (p === "ivyea") return "IvyeaAgent";
-  return "Gemini";
-}
-
 export default function ProviderSelectionEmptyState({
   selectedSession,
   currentSessionId,
@@ -145,14 +126,22 @@ export default function ProviderSelectionEmptyState({
 }: ProviderSelectionEmptyStateProps) {
   const { t } = useTranslation("chat");
   const [dialogOpen, setDialogOpen] = useState(false);
+  const { agents, refresh } = useAgentsOverview();
 
   const visibleProviderGroups = useMemo<ProviderGroup[]>(() => {
-    return PROVIDER_META.map((p) => ({
-      id: p.id,
-      name: p.name,
-      models: providerModelCatalog[p.id]?.OPTIONS ?? [],
-    }));
-  }, [providerModelCatalog]);
+    return DRIVEN_PROVIDERS.map((id) => ({
+      id,
+      name: PROVIDER_NAMES[id],
+      models: providerModelCatalog[id]?.OPTIONS ?? [],
+    })).filter((g) => !agents || agents.find((a) => a.id === g.id)?.ready);
+  }, [providerModelCatalog, agents]);
+
+  // 记着的那家没登录、没装：换成第一家能用的，别让人发出去才知道
+  useEffect(() => {
+    if (!agents || agents.find((a) => a.id === provider)?.ready) return;
+    const first = agents.find((a) => a.ready);
+    if (first && !selectedSession && !currentSessionId) setProvider(first.id);
+  }, [agents, provider, selectedSession, currentSessionId, setProvider]);
 
   const nextTaskPrompt = t("tasks.nextTaskPrompt", {
     defaultValue: "Start the next task",
@@ -222,17 +211,22 @@ export default function ProviderSelectionEmptyState({
   if (!selectedSession && !currentSessionId) {
     return (
       <div className="flex h-full items-center justify-center px-4">
-        <div className="w-full max-w-md">
-          <div className="mb-8 text-center">
-            <h2 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
-              {t("providerSelection.title")}
-            </h2>
-            <p className="mt-1 text-[length:var(--fs-13)] text-muted-foreground">
-              {t("providerSelection.description")}
-            </p>
+        <div className="max-h-full w-full max-w-xl overflow-y-auto py-4">
+          <h2 className="mb-4 text-center text-lg font-semibold tracking-tight text-foreground sm:text-xl">用哪个智能体</h2>
+          <div className="mb-4 grid gap-2.5 sm:grid-cols-2">
+            {agents
+              ? agents.map((a) => (
+                <AgentCard key={a.id} agent={a} selected={provider === a.id} onChanged={() => void refresh()}
+                  onPick={() => {
+                    setProvider(a.id);
+                    localStorage.setItem("selected-provider", a.id);
+                    setTimeout(() => textareaRef.current?.focus(), 100);
+                  }} />
+              ))
+              : DRIVEN_PROVIDERS.map((id) => <div key={id} className="h-[76px] animate-pulse rounded-xl bg-muted/60" />)}
           </div>
 
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          {visibleProviderGroups.some((g) => g.id === provider && g.models.length > 1) && <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
             <DialogTrigger asChild>
               <Card
                 className="group mx-auto max-w-xs cursor-pointer border-border/60 transition-all duration-150 hover:border-border hover:shadow-md active:scale-[0.99]"
@@ -247,7 +241,7 @@ export default function ProviderSelectionEmptyState({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
                       <span className="text-xs font-semibold text-foreground">
-                        {getProviderDisplayName(provider)}
+                        {PROVIDER_NAMES[provider]}
                       </span>
                       <span className="text-xs text-muted-foreground">·</span>
                       <span className="truncate text-xs text-foreground">
@@ -256,7 +250,7 @@ export default function ProviderSelectionEmptyState({
                     </div>
                     <p className="mt-0.5 text-[length:var(--fs-11)] text-muted-foreground">
                       {t("providerSelection.clickToChange", {
-                        defaultValue: "Click to change model",
+                        defaultValue: "点这里换模型",
                       })}
                     </p>
                   </div>
@@ -266,20 +260,20 @@ export default function ProviderSelectionEmptyState({
             </DialogTrigger>
 
             <DialogContent className="max-w-md overflow-hidden p-0">
-              <DialogTitle>Model Selector</DialogTitle>
+              <DialogTitle>选模型</DialogTitle>
               <div className="border-b border-border/60 bg-muted/20 px-4 py-3">
-                <p className="text-sm font-semibold text-foreground">Choose a model</p>
+                <p className="text-sm font-semibold text-foreground">选模型</p>
               </div>
               <Command>
                 <CommandInput
                   placeholder={t("providerSelection.searchModels", {
-                    defaultValue: "Search models...",
+                    defaultValue: "搜索模型",
                   })}
                 />
                 <CommandList className="max-h-[350px]">
                   <CommandEmpty>
                     {t("providerSelection.noModelsFound", {
-                      defaultValue: "No models found.",
+                      defaultValue: "没有匹配的模型",
                     })}
                   </CommandEmpty>
                   {visibleProviderGroups.map((group, idx) => (
@@ -299,7 +293,7 @@ export default function ProviderSelectionEmptyState({
                     >
                       {group.models.length === 0 && providerModelsLoading ? (
                         <CommandItem disabled className="ml-4 border-l border-border/40 pl-4 text-muted-foreground">
-                          {t("providerSelection.loadingModels", { defaultValue: "Loading models…" })}
+                          {t("providerSelection.loadingModels", { defaultValue: "正在取模型清单…" })}
                         </CommandItem>
                       ) : null}
                       {group.models.map((model) => {
@@ -330,45 +324,11 @@ export default function ProviderSelectionEmptyState({
                 </CommandList>
               </Command>
             </DialogContent>
-          </Dialog>
-
-          <p className="mt-4 text-center text-sm text-muted-foreground/70">
-            {
-              {
-                claude: t("providerSelection.readyPrompt.claude", {
-                  model: claudeModel,
-                }),
-                cursor: t("providerSelection.readyPrompt.cursor", {
-                  model: cursorModel,
-                }),
-                codex: t("providerSelection.readyPrompt.codex", {
-                  model: codexModel,
-                }),
-                gemini: t("providerSelection.readyPrompt.gemini", {
-                  model: geminiModel,
-                }),
-                opencode: t("providerSelection.readyPrompt.opencode", {
-                  model: opencodeModel,
-                  defaultValue: "Ready with OpenCode {{model}}",
-                }),
-                hermes: t("providerSelection.readyPrompt.hermes", {
-                  model: hermesModel,
-                  defaultValue: "Ready with Hermes {{model}}",
-                }),
-                agy: t("providerSelection.readyPrompt.agy", {
-                  model: agyModel,
-                  defaultValue: "Ready with Antigravity {{model}}",
-                }),
-                ivyea: t("providerSelection.readyPrompt.ivyea", {
-                  model: ivyeaModel,
-                  defaultValue: "Ready with IvyeaAgent {{model}}",
-                }),
-              }[provider]
-            }
-          </p>
+          </Dialog>}
 
           <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground/60">
             <Trans
+              t={t}
               i18nKey="providerSelection.pressToSearch"
               values={{ shortcut: MOD_KEY === "⌘" ? "⌘K" : "Ctrl+K" }}
               components={{

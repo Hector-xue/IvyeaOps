@@ -63,7 +63,7 @@ export default function SidebarHeader({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-primary" />
-            <span className="text-sm font-semibold tracking-tight text-foreground">Agent</span>
+            <span className="text-sm font-semibold tracking-tight text-foreground">外部智能体</span>
           </div>
           <div className="flex flex-shrink-0 items-center gap-0.5">
             <Button
@@ -185,7 +185,7 @@ export default function SidebarHeader({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Terminal className="h-4 w-4 text-primary" />
-            <span className="text-sm font-semibold tracking-tight text-foreground">Agent</span>
+            <span className="text-sm font-semibold tracking-tight text-foreground">外部智能体</span>
           </div>
           <div className="flex flex-shrink-0 gap-1.5">
             <button

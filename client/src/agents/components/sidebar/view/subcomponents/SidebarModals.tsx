@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo } from 'react';
+import { Suspense, lazy } from 'react';
 import ReactDOM from 'react-dom';
 import { AlertTriangle, EyeOff, Trash2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
@@ -11,8 +11,7 @@ const VersionUpgradeModal = lazy(() => import('../../../version-upgrade/view'));
 import type { Project } from '../../../../types/app';
 import type { ReleaseInfo } from '../../../../types/sharedTypes';
 import type { InstallMode } from '../../../../hooks/useVersionCheck';
-import { normalizeProjectForSettings } from '../../utils/utils';
-import type { DeleteProjectConfirmation, SessionDeleteConfirmation, SettingsProject } from '../../types/types';
+import type { DeleteProjectConfirmation, SessionDeleteConfirmation } from '../../types/types';
 const ProjectCreationWizard = lazy(() => import('../../../project-creation-wizard'));
 
 type SidebarModalsProps = {
@@ -22,7 +21,7 @@ type SidebarModalsProps = {
   onCloseSettings: () => void;
   showNewProject: boolean;
   onCloseNewProject: () => void;
-  onProjectCreated: () => void;
+  onProjectCreated: (project?: Record<string, unknown>) => void;
   deleteConfirmation: DeleteProjectConfirmation | null;
   onCancelDeleteProject: () => void;
   onConfirmDeleteProject: (deleteData?: boolean) => void;
@@ -41,8 +40,6 @@ type SidebarModalsProps = {
 type TypedSettingsProps = {
   isOpen: boolean;
   onClose: () => void;
-  projects: SettingsProject[];
-  initialTab: string;
 };
 
 const SettingsComponent = Settings as (props: TypedSettingsProps) => JSX.Element;
@@ -77,12 +74,6 @@ export default function SidebarModals({
   installMode,
   t,
 }: SidebarModalsProps) {
-  // Settings expects project identity/path fields to be present for dropdown labels and local-scope MCP config.
-  const settingsProjects = useMemo(
-    () => projects.map(normalizeProjectForSettings),
-    [projects],
-  );
-
   return (
     <>
       {showNewProject &&
@@ -102,8 +93,6 @@ export default function SidebarModals({
             <TypedSettings
               isOpen={showSettings}
               onClose={onCloseSettings}
-              projects={settingsProjects}
-              initialTab={settingsInitialTab}
             />
           </Suspense>,
           agentsPortalTarget(),
