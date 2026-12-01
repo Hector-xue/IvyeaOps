@@ -30,7 +30,7 @@ export default function InventoryBoard() {
   const [err, setErr] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [store, setStore] = useState<string>("");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || "");
   const [showDormant, setShowDormant] = useState(false);
   const [targetDays, setTargetDays] = useState(() => readInt(TARGET_KEY, 60));
   const [warnDays, setWarnDays] = useState(() => readInt(WARN_KEY, 21));

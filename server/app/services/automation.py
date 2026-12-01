@@ -328,8 +328,11 @@ def _lx_report(run: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         rep = m.report("nodata", f"{len((run.get('scope') or {}).get('sids') or [])} 家店近 7 天没有广告数据",
                        fix="到领星检查这个应用授权了哪些店铺；主力店不在里面，这里就永远是空的")
     else:
-        rep = m.report("act" if items else "ok", str(run.get("summary") or "") or (f"{len(items)} 条建议" if items else "没有要调整的"), items=items,
-                       stats=[("看过活动", len(metrics)), ("建议", len(items))])
+        import re
+        say = re.sub(r"\s*\[K\d+\]", "", str(run.get("summary") or "")).strip()
+        # 模型的总评常是一大段；结论只要一句，整段放全文里
+        rep = m.report("act" if items else "ok", f"{len(items)} 个活动建议调整" if items else "看过的活动都不用动", items=items,
+                       stats=[("看过活动", len(metrics)), ("建议", len(items))], body=say)
     rep["at"] = _ts(run.get("finished_at") or run.get("started_at"))
     return m.finish(rep, None, muted_of("lx_advisory"))
 
@@ -963,7 +966,8 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
     try:
         st._need_lingxing()      # noqa: SLF001
         scope = [int(s) for s in str(_hs.get("lingxing_scope_stores") or "").replace("，", ",").split(",") if s.strip().isdigit()]
-        sids = scope or await st.ad_sids()
+        names = await st.ad_sids()
+        sids = scope or list(names)
         if not sids:
             return m.finish(m.report("nodata", "领星里没有开了广告的店"), ctx.prev, muted)
         res = await st.neg_candidates(ctx, sids)
@@ -978,7 +982,7 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
         sid = int(c["sid"])
         per[sid] = per.get(sid, 0) + 1
         mt = c.get("metrics") or {}
-        items.append(m.item(m.key_of("neg", sid, c["payload"]["campaign_id"], c["target_name"]), f"「{c['target_name']}」", group=f"店铺 {sid}",
+        items.append(m.item(m.key_of("neg", sid, c["payload"]["campaign_id"], c["target_name"]), f"「{c['target_name']}」", group=names.get(sid) or f"店铺 {sid}",
                             level="high" if (mt.get("clicks") or 0) >= 30 else "mid", why=c.get("significance") or "", sort=mt.get("spend") or 0,
                             facts=[("点击", mt.get("clicks")), ("花费", m.money(mt.get("spend"))), ("活动", c["payload"]["campaign_id"])],
                             actions=[m.ticket("建否词工单", c["payload"])]))
@@ -998,7 +1002,7 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
     head = f"{len(negs)} 个词点击够多却 0 单" if negs else "没有够格否定的词"
     if tickets:
         head += f"，建了 {len(tickets)} 张工单"
-    harvest = [["店铺 " + str(c["sid"]), c["target_name"], str((c.get("metrics") or {}).get("orders") or ""),
+    harvest = [[names.get(int(c["sid"])) or str(c["sid"]), c["target_name"], str((c.get("metrics") or {}).get("orders") or ""),
                 m.pct((c.get("metrics") or {}).get("acos"), frac=True), f"{(c.get('harvest') or {}).get('suggested_bid') or ''}"] for c in res["harvest"][:30]]
     rep = m.report("act" if negs else "ok", head, items=items, stats=[("店铺", len(sids)), ("候选", len(negs)), ("工单", len(tickets))],
                    notes=([] if scope else ["没有限定店铺范围，这次只列候选、不自动建工单。要自动建，到 系统配置 → 领星 → 高级设置 填店铺范围。"])

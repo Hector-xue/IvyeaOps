@@ -14,8 +14,8 @@ from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-STORES = [{"sid": 101, "name": "评测-UK", "marketplace": "英国", "country": "英国", "region": "EU", "seller_id": "S1", "status": 1},
-          {"sid": 102, "name": "评测-DE", "marketplace": "德国", "country": "德国", "region": "EU", "seller_id": "S1", "status": 1}]
+STORES = [{"sid": 101, "name": "评测-UK", "marketplace": "英国", "country": "英国", "region": "EU", "seller_id": "S1", "status": 1, "has_ads_setting": 1},
+          {"sid": 102, "name": "评测-DE", "marketplace": "德国", "country": "德国", "region": "EU", "seller_id": "S1", "status": 1, "has_ads_setting": 1}]
 
 STOCK = {
     "101": [("UMB-RED", "B0EVALRED0", "红色折叠伞", 40, 4, 10.0), ("UMB-BLU", "B0EVALBLU0", "蓝色折叠伞", 900, 60, 15.0),
@@ -70,17 +70,30 @@ def _sorftime(name: str, a: dict[str, Any]) -> Any:
     asin = str(a.get("asin") or "B0EVALRED0")
     prod = {"asin": asin, "title": "Compact Travel Umbrella", "brand": "EvalBrand", "price": 19.99, "rating": 4.4,
             "review_count": 2300, "monthly_sales": 4200, "est_sales": 4200, "category_rank": 12, "node_id": "n1",
-            "photo": "", "bullet_points": ["Windproof", "Auto open"], "launch_date": "2024-03-01"}
+            "photo": "", "main_image": "", "star_rating": "4.4", "monthly_sales_volume": "4200", "sub_category": "#12 in Umbrellas", "bullet_points": ["Windproof", "Auto open"], "launch_date": "2024-03-01"}
     if name.startswith("keyword_detail"):
         return {"doc": doc, "data": {"keyword": a.get("keyword", "umbrella"), "monthly_search_volume": 123456, "cpc": 1.41,
-                                     "weekly_rank": 191, "season": "Sep-Nov", "top3_click_share": 0.31}}
+                                     "weekly_rank": 191, "season": "Sep-Nov", "top3_click_share": 0.31,
+                                     "share_click_rate": "31", "rank_change_of_weekly": "12", "peak_season": "9月"}}
     if name == "keyword_trend":
-        return {"doc": doc, "data": [{"month": f"2026-{m:02d}", "search_volume": 100000 + m * 2000} for m in range(1, 12)]}
+        arr: list[str] = []
+        for y in (2025, 2026):
+            for mo in range(1, 12 if y == 2026 else 13):
+                arr += [f"{y}{mo:02d}", str(90000 + mo * 2000 + (8000 if y == 2026 else 0))]
+        return {"doc": doc, "data": {"keyword": a.get("keyword", "umbrella"), "search_volume_trend": arr}}
     if name in ("keyword_extends", "product_traffic_terms"):
-        return {"doc": doc, "data": [{"keyword": k, "monthly_search_volume": v, "cpc": 1.2} for k, v in
-                                     (("travel umbrella", 60000), ("windproof umbrella", 40000), ("red umbrella", 9000))]}
+        return {"doc": doc, "data": [
+            {"keyword": k, "monthly_search_volume": v, "recommended_cpc_bid": str(c), "cpc": c, "search_volume_growth_rate_3m": g3,
+             "search_volume_growth_rate_6m": g3 * 2, "search_volume_growth_rate_12m": g12, "theoretical_acos_90d": ac,
+             "share_click_rate": t3, "share_conversion_rate": t3 - 4, "seasonality": "Peak season: 9月"}
+            for k, v, c, g3, g12, ac, t3 in (("travel umbrella", 60000, 1.2, 6.1, -31.0, 38.2, 33.0), ("windproof umbrella", 40000, 1.4, 22.5, 18.2, 24.6, 19.4),
+                                             ("red umbrella", 9000, 0.9, -8.0, -20.0, 51.0, 28.0), ("umbrella for backpack", 7400, 0.8, 64.0, 41.5, 16.3, 14.8))]}
     if name in ("keyword_search_results", "product_search", "category_report"):
-        return {"doc": doc, "data": [{**prod, "asin": f"B0COMP{i:04d}", "monthly_sales": 5000 - i * 300, "price": 15.0 + i}
+        kw = str(a.get("keyword") or a.get("query") or "umbrella")
+        easy = "backpack" in kw or "windproof" in kw
+        return {"doc": doc, "data": [{**prod, "asin": f"B0COMP{i:04d}", "title": f"{kw.title()} {['Pro', 'Mini', 'Lite', 'Max'][i % 4]} Compact Auto Open",
+                                      "monthly_sales": 5000 - i * 300, "monthly_sales_volume": 5000 - i * 300, "price": 15.0 + i, "rating": 4.1,
+                                      "rating_count": (18 + i * 9 if easy and i % 3 == 0 else 900 + i * 350), "monthly_sales_volume_share_in_top100": f"{6.2 - i * 0.4:.2f}%"}
                                      for i in range(10)]}
     if name.startswith("category_search"):
         return {"doc": doc, "data": [{"node_id": "n1", "category_name": "Umbrellas", "monthly_sales": 300000}]}

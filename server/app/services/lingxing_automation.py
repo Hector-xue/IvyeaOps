@@ -169,7 +169,7 @@ def _build_prompt(metrics: List[Dict[str, Any]], days: int, max_pct: int) -> str
 4. 给出量化依据（引用 ACOS/ROAS/CTR/CVR/花费/订单）与预期影响、置信度(0~1)、风险(low/medium/high)。
 5. **只输出 JSON**，不要任何额外文字，结构如下：
 {{
-  "summary": "一句话总体判断",
+  "summary": "一句话总体判断，40 字以内，不要引用编号",
   "proposals": [
     {{
       "sid": <int>, "campaign_id": "<str>", "campaign_name": "<str>",

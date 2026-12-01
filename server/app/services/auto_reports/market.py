@@ -102,6 +102,7 @@ _JUDGE = """你是亚马逊选品运营。下面是从监控关键词拓展出�
 字段：vol 月搜索量；g3/g6/g12 近 3/6/12 个月增长%；top3 前三名点击占比%；acos 理论 ACOS%；cpc 竞价美元；
 median_reviews 前 20 名评论中位数；fresh 前 20 名里评论不到 100 且有销量的商品数；off_topic 前 20 名里和这个词不相干的比例。
 
+写理由时用中文名称（近3月、前三点击占比、新面孔……），不要出现 g3、top3、fresh 这些字段名。
 判断每个候选值不值得现在动手，只挑真正值得的，**最多 5 个，没有就一个不挑**。
 注意：旺季前后 3 个月增长高但 12 个月为负 = 季节回升不是增长；off_topic 高 = 门槛低是假象；
 和我的产品毫无关系、我做不了的词不要挑。
@@ -353,7 +354,8 @@ def month_series(trend: Any) -> List[Tuple[str, float]]:
 _WEEKLY = """你是亚马逊运营。下面是本周监控范围里的变化，数字都已算好，不要改。
 {facts}
 
-写出这周值得注意的事，**最多 3 件，没有就 0 件**，每件要能让人知道该做什么。只输出 JSON：
+写出这周值得注意的事，**最多 3 件，没有就 0 件，平稳就说平稳，不要凑**。只说和上周、上月、去年比真的变了的；
+搜索量是整个市场的，不是我的商品；环比 ±10% 以内的算平稳。只输出 JSON：
 {{"headline": "一句话总结本周，35 字以内", "points": [{{"title": "20 字以内", "why": "60 字以内，引用数字", "do": "30 字以内"}}]}}"""
 
 
@@ -387,7 +389,7 @@ async def category_weekly(ctx) -> Dict[str, Any]:
                 kw_rows.append([k["kw"], m.big(vol), m.pct(mom, sign=True), m.pct(yoy, sign=True), m.pct(top3),
                                 f"${m.num(d.get('cpc')):.2f}" if m.num(d.get("cpc")) else "—", f"{rank_chg:+.0f}" if rank_chg is not None else "—"])
                 facts.append(f"关键词 {k['kw']}：月搜索 {m.big(vol)}，环比 {m.pct(mom, sign=True)}，同比 {m.pct(yoy, sign=True)}，"
-                             f"前三点击占比 {m.pct(top3)}，周排名变化 {rank_chg}，旺季 {d.get('peak_season') or '无'}")
+                             f"前三点击占比 {m.pct(top3)}，旺季 {d.get('peak_season') or '无'}")
     ctx.progress("竞品和自有 ASIN 的一周变化")
     since = (time.time() - 8 * 86400) * 1000
     for w in watch:

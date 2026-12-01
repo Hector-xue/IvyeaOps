@@ -96,9 +96,7 @@ def test_neg_cleanup_without_scope_lists_candidates_but_creates_nothing(monkeypa
     seen = _neg_fixture(monkeypatch)
     hs.save({"lingxing_scope_stores": ""})
 
-    async def sids():
-        return [101]
-    monkeypatch.setattr(stores, "ad_sids", sids)
+    hs.save({"lingxing_scope_stores": ""})
     run = auto.run_neg_cleanup("manual")
     rep = run["report"]
     assert run["status"] == "done" and rep["verdict"] == "act" and seen == {}
@@ -128,6 +126,11 @@ def _neg_fixture(monkeypatch):
         seen["n"] = len(payloads)
         return {"created": len(payloads), "tickets": ["t1"], "errors": []}
 
+    from app.services.auto_reports import stores
+
+    async def sids():
+        return {101: "UK"}
+    monkeypatch.setattr(stores, "ad_sids", sids)
     monkeypatch.setattr(opt, "run_store", fake_store)
     monkeypatch.setattr(op, "create_tickets_batch", fake_batch)
     return seen

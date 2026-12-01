@@ -85,7 +85,7 @@ async def ad_patrol(ctx) -> Dict[str, Any]:
         if a.get("intent"):
             it = a["intent"]
             acts.append(m.ticket(f"建工单：日预算 {it['cur_value']:g} → {it['new_value']:g}", it))
-        acts.append(m.link("看这个活动", f"/store?tab=ads&campaign={a['campaign_id']}"))
+        acts.append(m.link("看这个活动", f"/store?tab=ads"))
         items.append(m.item(m.key_of("ad", a["code"], a["sid"], a["campaign_id"]), f"{a['name']} · {a['label']}",
                             level=level.get(a["severity"], "mid"), why=a.get("detail") or "", group=a.get("store") or "", actions=acts,
                             sort=c.get("spend") or 0, facts=[("花费", m.money(c.get("spend"), cur)), ("销售额", m.money(c.get("sales"), cur)),
@@ -245,7 +245,8 @@ async def neg_candidates(ctx, sids: List[int]) -> Dict[str, Any]:
     return {"negs": negs, "harvest": harvest, "errors": errors}
 
 
-async def ad_sids() -> List[int]:
+async def ad_sids() -> Dict[int, str]:
+    """开了广告的店：sid → 店名。"""
     from app.services import ads_board_service as ads
     usable, _ = await ads._stores(None)
-    return list(usable)
+    return {sid: str(v.get("name") or sid) for sid, v in usable.items()}

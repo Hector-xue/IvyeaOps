@@ -76,8 +76,10 @@ interface ProgressItem {
 }
 
 export default function Market() {
-  const [mode, setMode] = useState<ResearchMode>("keyword");
-  const [query, setQuery] = useState("");
+  // 自动化报告里的「看这个词」带着 ?q= 进来：填好，点不点「开始」由人定（要花额度）
+  const [linked] = useState(() => new URLSearchParams(window.location.search));
+  const [mode, setMode] = useState<ResearchMode>(linked.get("mode") === "asin" ? "asin" : "keyword");
+  const [query, setQuery] = useState(linked.get("q") || "");
   const [marketplace, setMarketplace] = useState("US");
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
