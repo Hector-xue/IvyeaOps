@@ -24,7 +24,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core import hub_settings as _hs
-from app.services import ai_synthesis_service as _ai
 from app.services import lingxing_data as _data
 from app.services import lingxing_service as _gw
 
@@ -258,10 +257,7 @@ async def run_once(trigger: str = "manual") -> Dict[str, Any]:
             from app.services import lingxing_operate as _op
             prompt = _build_prompt(metrics, days, max_pct)
             provider = _hs.get("lingxing_analysis_provider") or "ivyea-agent"
-            try:
-                raw = await _op._review_generate(provider, prompt)
-            except Exception:  # noqa: BLE001 — configured provider unavailable → default chain
-                raw = await _ai.generate_text(prompt)
+            raw = await _op._review_generate(provider, prompt)
             parsed = _parse_json(raw)
             proposals = _enforce_guardrails(parsed.get("proposals") or [], max_pct)
             run.update(status="done", summary=parsed.get("summary", ""),

@@ -1,8 +1,4 @@
-"""User-facing HTTP-only AI sandbox: free-form chat/writing + image generation.
-
-Uses ONLY deepseek / apimart over HTTP — no local CLI agents, no shell, no MCP,
-no filesystem. Safe to expose to registered (non-admin) users.
-"""
+"""任务台作图：文生图、改图、附图短句柄、会话文件取用。生图账号只有一套，见 services/image_model.py。"""
 from __future__ import annotations
 
 import asyncio
@@ -13,212 +9,24 @@ import json
 import time
 import uuid
 from pathlib import Path
-from typing import AsyncGenerator, List
+from typing import List
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from app.core import hub_settings as _hs
 from app.core.security import require_user
 from app.core.skill_paths import STUDIO_ROOT
-from app.services.ai_synthesis_service import (
-    ASSISTANT_PROVIDER_BASE,
-    _apimart_base,
-    _apimart_key,
-    _deepseek_key,
-    assistant_text_cfg,
-)
+from app.services import image_model as _im
 
 logger = logging.getLogger("ivyea.routers.assistant")
 
 router = APIRouter()
 
 
-# The global fallback model slot is the same one this AI 问答 panel drives, so
 # its config reader and provider→base map live canonically in
 # ai_synthesis_service (imported above) — no duplicate maps to drift.
-def _assistant_cfg() -> dict:
-    """Return the user-configured AI-chat model, or {} to use the default chain."""
-    return assistant_text_cfg()
-
-
-class Msg(BaseModel):
-    role: str
-    content: str
-
-
-class ChatReq(BaseModel):
-    messages: List[Msg]
-
-
-def _sse(event: dict) -> str:
-    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
-
-
-async def _deepseek_chat(messages: List[Msg]) -> AsyncGenerator[str, None]:
-    key = _deepseek_key()
-    if not key:
-        raise RuntimeError("DeepSeek key 未配置")
-    payload = {
-        "model": "deepseek-chat",
-        "messages": [{"role": m.role, "content": m.content} for m in messages],
-        "stream": True,
-        "max_tokens": 4096,
-    }
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
-        async with c.stream("POST", "https://api.deepseek.com/chat/completions",
-                            json=payload, headers={"Authorization": f"Bearer {key}"}) as r:
-            r.raise_for_status()
-            async for line in r.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw == "[DONE]":
-                    break
-                try:
-                    ev = json.loads(raw)
-                except Exception:
-                    continue
-                choices = ev.get("choices", [])
-                if choices:
-                    t = choices[0].get("delta", {}).get("content", "")
-                    if t:
-                        yield t
-
-
-async def _apimart_chat(messages: List[Msg]) -> AsyncGenerator[str, None]:
-    key = _apimart_key()
-    if not key:
-        raise RuntimeError("Apimart key 未配置")
-    system = " ".join(m.content for m in messages if m.role == "system")
-    msgs = [{"role": m.role, "content": m.content} for m in messages if m.role in ("user", "assistant")]
-    payload = {"model": "claude-sonnet-4-6", "max_tokens": 4096, "messages": msgs, "stream": True}
-    if system:
-        payload["system"] = system
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
-        async with c.stream("POST", f"{_apimart_base()}/messages", json=payload,
-                            headers={"Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"}) as r:
-            r.raise_for_status()
-            async for line in r.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                try:
-                    ev = json.loads(raw)
-                except Exception:
-                    continue
-                if ev.get("type") == "content_block_delta":
-                    t = ev.get("delta", {}).get("text", "")
-                    if t:
-                        yield t
-
-
-async def _configured_chat(cfg: dict, messages: List[Msg]) -> AsyncGenerator[str, None]:
-    """Stream from a user-configured OpenAI-compatible chat endpoint."""
-    provider = cfg["provider"]
-    key = cfg["api_key"]
-    if not key:
-        raise RuntimeError(f"{provider} key 未配置")
-    if provider == "anthropic":
-        # Anthropic-native API (messages endpoint)
-        base = cfg["base_url"] or "https://api.anthropic.com/v1"
-        system = " ".join(m.content for m in messages if m.role == "system")
-        msgs = [{"role": m.role, "content": m.content} for m in messages if m.role in ("user", "assistant")]
-        payload = {"model": cfg["model"] or "claude-sonnet-4-6", "max_tokens": 4096, "messages": msgs, "stream": True}
-        if system:
-            payload["system"] = system
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
-            async with c.stream("POST", f"{base}/messages", json=payload,
-                                headers={"Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"}) as r:
-                r.raise_for_status()
-                async for line in r.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    try:
-                        ev = json.loads(line[5:].strip())
-                    except Exception:
-                        continue
-                    if ev.get("type") == "content_block_delta":
-                        t = ev.get("delta", {}).get("text", "")
-                        if t:
-                            yield t
-        return
-    # OpenAI-compatible (deepseek/openai/openrouter/groq/together/xiaomi/kimi/custom)
-    base = cfg["base_url"] or ASSISTANT_PROVIDER_BASE.get(provider, "")
-    if not base:
-        raise RuntimeError(f"{provider} 需要填写 Base URL")
-    payload = {
-        "model": cfg["model"] or "",
-        "messages": [{"role": m.role, "content": m.content} for m in messages],
-        "stream": True, "max_tokens": 4096,
-    }
-    async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
-        async with c.stream("POST", f"{base.rstrip('/')}/chat/completions",
-                            json=payload, headers={"Authorization": f"Bearer {key}"}) as r:
-            r.raise_for_status()
-            async for line in r.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw == "[DONE]":
-                    break
-                try:
-                    ev = json.loads(raw)
-                except Exception:
-                    continue
-                choices = ev.get("choices", [])
-                if choices:
-                    t = choices[0].get("delta", {}).get("content", "")
-                    if t:
-                        yield t
-
-
-@router.post("/chat")
-async def chat(req: ChatReq, _user: str = Depends(require_user)) -> StreamingResponse:
-    if not req.messages:
-        raise HTTPException(400, "messages cannot be empty")
-
-    cfg = _assistant_cfg()
-
-    async def gen() -> AsyncGenerator[str, None]:
-        # User-configured model takes priority; no silent fallback so the user
-        # sees real errors from their chosen provider.
-        if cfg:
-            provider = cfg["provider"]
-            try:
-                got = False
-                async for t in _configured_chat(cfg, req.messages):
-                    got = True
-                    yield _sse({"type": "token", "text": t, "provider": provider})
-                if got:
-                    yield _sse({"type": "done", "provider": provider})
-                    return
-            except Exception as e:
-                yield _sse({"type": "error", "detail": f"{provider}: {e}"})
-                return
-
-        # No explicit config → default deepseek → apimart chain.
-        last_err = None
-        for provider, fn in (("deepseek", _deepseek_chat), ("apimart", _apimart_chat)):
-            got = False
-            try:
-                async for t in fn(req.messages):
-                    got = True
-                    yield _sse({"type": "token", "text": t, "provider": provider})
-                if got:
-                    yield _sse({"type": "done", "provider": provider})
-                    return
-            except Exception as e:
-                last_err = f"{provider}: {e}"
-                continue
-        yield _sse({"type": "error", "detail": last_err or "无可用 AI（请在系统配置中填 DeepSeek 或 Apimart key）"})
-
-    return StreamingResponse(gen(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
-
-
 class ImageReq(BaseModel):
     prompt: str
     size: str = "1024x1024"
@@ -227,16 +35,6 @@ class ImageReq(BaseModel):
     # base64 data URLs (data:image/...;base64,...). When present, the model edits
     # the given image instead of generating from scratch.
     image_urls: List[str] | None = None
-
-
-def _image_cfg() -> dict:
-    """Image-gen model/key/base, falling back to apimart defaults."""
-    cfg = _hs.load()
-    return {
-        "model":    (cfg.get("image_model") or "").strip() or "gpt-image-2",
-        "api_key":  (cfg.get("image_api_key") or "").strip() or _apimart_key(),
-        "base_url": (cfg.get("image_base_url") or "").strip() or _apimart_base(),
-    }
 
 
 # ── Image-to-image editing via /images/edits ────────────────────────────────
@@ -479,10 +277,8 @@ async def image_submit(req: ImageReq, _user: str = Depends(require_user)) -> dic
     """Submit an image job (async). Returns a task_id the client polls via
     /image/status. With a source image -> true editing (/images/edits, run as a
     background job); otherwise text-to-image (/images/generations)."""
-    ic = _image_cfg()
+    ic = _im.require()
     key = ic["api_key"]
-    if not key:
-        raise HTTPException(400, "生图 key 未配置（系统配置 → 应用模型 → AI 生图）")
     if not req.prompt.strip():
         raise HTTPException(400, "提示词不能为空")
 
@@ -496,10 +292,8 @@ async def image_submit(req: ImageReq, _user: str = Depends(require_user)) -> dic
         asyncio.create_task(_run_edit_job(job_id, ic["model"], req.prompt, req.size, key, ic["base_url"], refs[0]))
         return {"task_id": job_id}
 
-    # Text-to-image. Apimart returns an async task_id (poll /tasks/{id}); a
-    # standard OpenAI-compatible platform returns the image synchronously in
-    # data[*].b64_json/url. Support BOTH so users can point image_base_url at any
-    # platform when Apimart is down.
+    # 文生图。有的平台异步给 task_id（再查 /tasks/{id}），标准 OpenAI 兼容的同步给
+    # data[*].b64_json/url，两种都收。
     payload = {"model": ic["model"], "prompt": req.prompt, "n": min(max(req.n, 1), 4), "size": req.size}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=30)) as c:
@@ -513,7 +307,7 @@ async def image_submit(req: ImageReq, _user: str = Depends(require_user)) -> dic
     first = data[0] if data else {}
     tid = first.get("task_id")
     if tid:
-        return {"task_id": tid}   # async (Apimart) — client polls /image/status
+        return {"task_id": tid}   # 异步：前端轮询 /image/status
 
     # Synchronous (OpenAI-compatible): the image(s) are already here — stash them
     # in the same in-memory job map so /image/status serves them on the first poll.
@@ -524,7 +318,7 @@ async def image_submit(req: ImageReq, _user: str = Depends(require_user)) -> dic
         elif isinstance(it.get("url"), str):
             images.append(it["url"])
     if not images:
-        raise HTTPException(502, "生图未返回 task_id 也没有图片，请检查自定义生图接口是否兼容 /images/generations")
+        raise HTTPException(502, "生图未返回 task_id 也没有图片，请检查生图接口是否兼容 /images/generations")
     job_id = "sync_" + uuid.uuid4().hex[:16]
     _EDIT_JOBS[job_id] = {"status": "completed", "images": images, "error": None, "ts": time.time()}
     _prune_edit_jobs()
@@ -758,10 +552,8 @@ async def image_status(task_id: str, _user: str = Depends(require_user)) -> dict
         running = j["status"] == "running"
         return {"status": "processing" if running else j["status"],
                 "progress": 50 if running else 100, "images": j["images"], "error": j["error"]}
-    ic = _image_cfg()
+    ic = _im.require()
     key = ic["api_key"]
-    if not key:
-        raise HTTPException(400, "生图 key 未配置")
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=30)) as c:
             r = await c.get(f"{ic['base_url']}/tasks/{task_id}", headers={"Authorization": f"Bearer {key}"})
@@ -786,12 +578,4 @@ async def image_status(task_id: str, _user: str = Depends(require_user)) -> dict
 
 @router.get("/status")
 def status(_user: str = Depends(require_user)) -> dict:
-    cfg = _assistant_cfg()
-    ic = _image_cfg()
-    return {
-        "deepseek": bool(_deepseek_key()),
-        "apimart": bool(_apimart_key()),
-        "chat_configured": bool(cfg),
-        "chat_provider": cfg.get("provider", "") if cfg else "",
-        "image_ready": bool(ic["api_key"]),
-    }
+    return {"image_ready": _im.ready()}

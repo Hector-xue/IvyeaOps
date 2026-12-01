@@ -208,7 +208,7 @@ export default function Market() {
         // failures as the unhelpful "TypeError: network error". Translate
         // that to something the user can act on.
         const friendly = /network error|Failed to fetch|TypeError/i.test(raw)
-          ? "与服务器的连接中断。常见原因：(1) AI 合成耗时过长被反代掐断；(2) Apimart 密钥失效后回退到 CLI 但 CLI 无响应；(3) 服务端 502/503。请到「系统配置 → AI 服务」点「测试密钥」验证 Apimart key，或检查 IvyeaOps 服务日志。"
+          ? "与服务器的连接中断：可能是生成太久被反向代理掐断，也可能是服务在重启。已经跑完的那次会在历史记录里；没有就重跑一次。"
           : raw;
         setErrorMsg(friendly);
         setPhase("error");
@@ -404,24 +404,10 @@ export default function Market() {
               style={{ width: `${progressPct}%` }}
             />
           </div>
-          {/* Long-wait hint: synthesizing 阶段超过 20s 没拿到 token 时显示。
-              动态使用 backend 的 attempt 事件展示真正在跑的 provider，
-              不再硬编码 "Apimart 失败". */}
+          {/* 超过 20 秒还没出字时说明在等什么 */}
           {phase === "synthesizing" && !report && attemptingProvider && liveTimer >= 20 && (
             <div className="market-progress-hint">
-              ⏳ 正在调用 <code>{attemptingProvider}</code>
-              {attemptingProvider === "apimart"
-                ? "（API 流式，正常 5-15s 内会有首字）"
-                : attemptingProvider === "ivyea-agent"
-                ? "（智能体逐字生成；命中知识引证时会压住草稿、只输出终稿，整篇报告通常 2-6 分钟）"
-                : "（本机 CLI，整段缓冲，单次通常 1-3 分钟；超时会自动回退下一个提供商）"}
-              ，已等待 {liveTimer}s …
-              {attemptingProvider !== "apimart" && (
-                <>
-                  <br />
-                  如果迟迟没结果，请在「系统配置 → 文本 AI 提供商顺序」调整候选顺序，或在「外部集成路径」确认 CLI 已安装。
-                </>
-              )}
+              主脑正在写，整篇通常 2-6 分钟（命中知识引证时只输出终稿，前面看不到字是正常的）。已等待 {liveTimer}s
             </div>
           )}
         </div>

@@ -70,7 +70,7 @@ function AutodetectPanel({ onApply }: {
   return (
     <div className="hs-autodetect">
       <button className="hs-autodetect-btn" onClick={scan} disabled={loading} type="button">
-        {loading ? "扫描中…" : "🔍 自动检测路径"}
+        {loading ? "扫描中…" : "自动检测路径"}
       </button>
       {err && <div className="hs-autodetect-err">{err}</div>}
       {open && (
@@ -162,10 +162,9 @@ function HealthPanel() {
 
   const rows: Array<{ label: string; key: keyof HealthResp | string; nested?: string; install?: InstallableComponent }> = [
     { label: "IvyeaAgent · 内置服务",      key: "ivyea_agent", install: "ivyea-agent" },
-    { label: "AI · 文本链可用",           key: "ai_chain", nested: "text" },
-    { label: "AI · 全局兜底大模型",       key: "ai_chain", nested: "global_fallback" },
-    { label: "AI · 视觉识别",             key: "ai_chain", nested: "vision" },
-    { label: "Apimart · 图片 / AI 服务", key: "apimart" },
+    { label: "主脑",                      key: "ai_chain", nested: "text" },
+    { label: "看图",                      key: "ai_chain", nested: "vision" },
+    { label: "生图",                      key: "image" },
     { label: "Sorftime · 市场数据",       key: "sorftime" },
     { label: "外部 Agent · Hermes",       key: "runners", nested: "hermes", install: "hermes" },
     { label: "外部 Agent · Codex",        key: "runners", nested: "codex", install: "codex" },
@@ -367,24 +366,16 @@ function SelfCheckPanel() {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 const EMPTY: HubSettings = {
-  hermes_provider: "", hermes_model: "", hermes_api_key: "", hermes_base_url: "",
-  hermes_fallback_provider: "", hermes_fallback_model: "",
-  hermes_fallback_api_key: "", hermes_fallback_base_url: "",
-  assistant_provider: "", assistant_model: "", assistant_api_key: "", assistant_base_url: "",
-  assistant_vision_model: "",
   vision_provider: "", vision_model: "", vision_api_key: "", vision_base_url: "",
   ivyea_agent_url: "http://127.0.0.1:8765", ivyea_agent_token: "", ivyea_agent_auto_start: true,
   ivyea_agent_provider: "", ivyea_agent_model: "", ivyea_agent_api_key: "", ivyea_agent_base_url: "",
   image_model: "", image_api_key: "", image_base_url: "",
-  apimart_key: "", apimart_base: "https://api.apimart.ai/v1",
-  text_ai_providers: "ivyea-agent,assistant,deepseek,codex,claude",
-  vision_ai_providers: "openai,assistant", deepseek_api_key: "",
   sorftime_key: "", sif_key: "", sellersprite_key: "",
-  brain_root: "", openai_api_key: "",
+  brain_root: "",
   alert_webhook: "", alert_app_id: "", alert_app_secret: "", alert_chat_id: "",
   alert_feishu_domain: "feishu",
   alert_threshold: 80, alert_sustain: 5, alert_cooldown: 30,
-  dashboard_url: "", terminal_url: "",
+  terminal_url: "",
   hermes_bin: "", codex_bin: "", claude_bin: "", kiro_cli_bin: "",
   hermes_db: "", codex_db: "", feishu_codex_db: "",
   kiro_gateway_db: "", kiro_cli_db: "", kiro_cli_sessions_dir: "",
@@ -888,7 +879,6 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
     setVals({ ...EMPTY, ...r.settings });
   }, []);
 
-  const [compatPathsOpen, setCompatPathsOpen] = useState(false);
   const at = (id: string) => target === id;
 
   if (loading) return (
@@ -917,73 +907,52 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
       <ConnectionCenter vals={vals} set={set} save={save} isAdmin={isAdmin} focus={target} />
 
       <FoldGroup id="more" title="更多设置">
-        <Fold id="vision" title="视觉复核模型" defaultOpen={at("vision")}
-          summary={vals.vision_model || "没配时，套图质检改成人工核对"}>
-        {/* -- 核心 3.5: 视觉复核模型（与全局兜底独立） -- */}
+        <Fold id="vision" title="看图模型" defaultOpen={at("vision")}
+          summary={vals.vision_model || "主脑能看图就不用配"}>
         <Section
-          title="视觉复核模型"
-          desc={<>看图任务专用：Listing 成图质检 + 按质检意见自动重画、图片视觉分析、竞品套图版式学习。
-            与上面的全局兜底<b>完全独立</b>——可以文本用一家、看图用另一家。需选支持图片输入的模型
-            （推荐硅基流动免费档 <code>Qwen/Qwen3-VL-30B-A3B-Instruct</code>，0 余额可用）。
-            不配置时成图质检自动降级为人工复核（勾选「已核对」即可交付），流程不会卡住。</>}
+          title="看图模型"
+          desc={<>Listing 成图质检、竞品套图分析、聊天里发的图用它。主脑自己支持图片输入时<b>不用配</b>；
+            主脑是纯文字模型（比如 DeepSeek）时在这里补一个能看图的。两个都没有，看图只剩本地量尺寸、取色和认字。</>}
           keys={["vision_provider", "vision_model", "vision_api_key", "vision_base_url"]}
           vals={vals} onSave={save}
         >
           <LLMModelBlock
-            title="视觉大模型"
-            hint="模型必须支持图片输入（多模态）。"
+            title="看图模型"
+            hint="要选支持图片输入的模型。硅基流动的 Qwen3-VL 有免费档。"
             providerKey="vision_provider" modelKey="vision_model"
             apiKeyKey="vision_api_key" baseUrlKey="vision_base_url"
             slot="vision" hintKind="vision"
-            inherit={[
-              {
-                label: "沿用主脑账号",
-                title: "抄 IvyeaAgent 主脑那套账号。注意仍要挑一个「支持图片输入」的模型",
-                run: () => {
-                  set("vision_provider", vals.ivyea_agent_provider);
-                  set("vision_api_key", vals.ivyea_agent_api_key);
-                  set("vision_base_url", vals.ivyea_agent_base_url);
-                },
+            inherit={vals.ivyea_agent_provider ? [{
+              label: "沿用主脑账号",
+              title: "抄主脑那套厂商、密钥和地址，只需再挑一个能看图的模型",
+              run: () => {
+                set("vision_provider", vals.ivyea_agent_provider);
+                set("vision_api_key", vals.ivyea_agent_api_key);
+                set("vision_base_url", vals.ivyea_agent_base_url);
               },
-              {
-                label: "沿用兜底账号",
-                title: "抄上面「全局兜底大模型」那套账号",
-                run: () => {
-                  set("vision_provider", vals.assistant_provider);
-                  set("vision_api_key", vals.assistant_api_key);
-                  set("vision_base_url", vals.assistant_base_url);
-                },
-              },
-            ]}
+            }] : undefined}
             vals={vals} set={set}
           />
         </Section>
         </Fold>
 
-        <Fold id="image" title="图片生成" defaultOpen={at("image")}
-          summary={vals.image_base_url ? "自定义接口" : (vals.apimart_key ? "Apimart" : "还没配：Listing 出图和图片翻译要用")}>
-        {/* -- 核心 4: 图片生成服务 -- */}
+        <Fold id="image" title="生图模型" defaultOpen={at("image")}
+          summary={vals.image_api_key && vals.image_base_url ? (vals.image_model || "已配置") : "还没配：作图、Listing 出图、图片翻译要用"}>
         <Section
-          title="图片生成服务"
-          desc={<>默认走 Apimart。Apimart 不稳定/用不了时，在下方「自定义生图接口」填任意兼容 OpenAI <code>/images/generations</code> 的平台（地址 + Key + 模型名）即可切换——Listing 图片、图片翻译、任务台作图都会改用它。</>}
-          keys={["apimart_key", "apimart_base", "image_model", "image_api_key", "image_base_url"]}
+          title="生图模型"
+          desc={<>任务台作图、Listing 出图、图片翻译共用这一套。任何兼容 OpenAI <code>/images/generations</code> 的平台都行，
+            同步返回图片或返回任务号都支持。</>}
+          keys={["image_base_url", "image_api_key", "image_model"]}
           vals={vals} onSave={save}
         >
-          <Field
-            label={<><Tag kind="rec">默认</Tag>Apimart API Key</>}
-            hint={<>不接自定义平台时用它；Listing 图片生成、图片翻译和任务台作图共用。</>}
-          >
-            <div className="hs-key-inline">
-              <SecretInput value={vals.apimart_key} onChange={v => set("apimart_key", v)} placeholder="sk-..." />
-              <TestButton settingKey="apimart_key" value={vals.apimart_key} label="测试" />
-            </div>
-          </Field>
-
           <div className="hs-row2">
-            <Field label="模型名称" hint="Apimart 用 gpt-image-2；自定义平台填它的模型名（如 dall-e-3）。">
-              {/* 清单按**生效的那套账号**取：填了自定义地址就问自定义那家，没填就问
-                  Apimart —— 和真生成时走的端点完全同一套优先级（见后端 _SLOT_KEYS）。
-                  取不到（Apimart 余额不足时会返回 402）就还是手输，不挡人。 */}
+            <Field label="接口地址" hint="到 /v1 为止。">
+              <TxtInput value={vals.image_base_url} onChange={v => set("image_base_url", v)} placeholder="https://api.example.com/v1" />
+            </Field>
+            <Field label="API Key">
+              <SecretInput value={vals.image_api_key} onChange={v => set("image_api_key", v)} placeholder="sk-..." />
+            </Field>
+            <Field label="模型名称" hint="点右边从平台的清单里挑；拉不到清单就照平台文档手填。">
               <ModelNameInput
                 slot="image"
                 provider="" baseUrl={vals.image_base_url} apiKey={vals.image_api_key}
@@ -993,30 +962,8 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
                                  "flux-kontext-pro", "seedream-4.0", "Tongyi-MAI/Z-Image-Turbo"]}
               />
             </Field>
-            <Field label="Apimart 地址" hint="非官方网关才需改，否则保持默认。">
-              <TxtInput value={vals.apimart_base} onChange={v => set("apimart_base", v)} placeholder="https://api.apimart.ai/v1" />
-            </Field>
           </div>
-
-          <div style={{ borderTop: "1px solid var(--b)", margin: "6px 0 2px", paddingTop: 10 }}>
-            <div style={{ fontSize: "var(--fs-11)", color: "var(--t2)", fontWeight: 600, marginBottom: 2 }}>
-              自定义生图接口（填了就用它，不再走 Apimart）
-            </div>
-            <div className="hs-inline-hint" style={{ fontSize: "var(--fs-10)", color: "var(--t3)", marginBottom: 8 }}>
-              任意兼容 OpenAI <code>/images/generations</code> 的平台均可：同步返回（b64/url）或 Apimart 式异步任务都支持。换平台时记得把上面的「模型名称」也改成该平台的模型名。
-            </div>
-          </div>
-          <div className="hs-row2">
-            <Field label={<><Tag kind="opt">可选</Tag>接口地址 Base URL</>}
-              hint="到 /v1 为止，如 https://api.openai.com/v1。留空 = 用 Apimart。">
-              <TxtInput value={vals.image_base_url} onChange={v => set("image_base_url", v)} placeholder="https://api.openai.com/v1" />
-            </Field>
-            <Field label={<><Tag kind="opt">可选</Tag>API Key</>}
-              hint="该平台的 Key。留空 = 复用 Apimart Key。">
-              <SecretInput value={vals.image_api_key} onChange={v => set("image_api_key", v)} placeholder="sk-..." />
-            </Field>
-          </div>
-          <TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试自定义生图接口" />
+          <TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试接口（先保存）" />
         </Section>
         </Fold>
 
@@ -1034,35 +981,14 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
           </Fold>
         )}
 
-        <Fold id="ai-optional" title="可选 AI 能力" defaultOpen={at("ai-optional")}
-          summary={["降级链", vals.skill_market_enabled ? "能力市场 开" : "", vals.autofix_enabled ? "自动修复 开" : ""].filter(Boolean).join(" · ")}>
-        {/* -- 可选能力：AI 降级、视觉、Embedding -- */}
+        <Fold id="ai-optional" title="功能开关" defaultOpen={at("ai-optional")}
+          summary={`能力市场 ${vals.skill_market_enabled ? "开" : "关"} · 自动修复 ${vals.autofix_enabled ? "开" : "关"}`}>
         <Section
-          title="可选 AI 能力"
-          desc="低频或增强项：AI 降级链、图片分析和自动修复。默认值已可覆盖大多数场景。"
-          keys={["text_ai_providers", "autofix_enabled",
-            "skill_market_enabled", "skill_market_url", "skill_market_pubkey",
-            "vision_ai_providers", "openai_api_key", "deepseek_api_key"]}
+          title="功能开关"
+          keys={["autofix_enabled", "skill_market_enabled", "skill_market_url", "skill_market_pubkey",
+            "skill_market_allow_class_b"]}
           vals={vals} onSave={save}
         >
-          <Field label={<><Tag kind="opt">可选</Tag>AI 提供商顺序（全局降级链）</>}
-            hint={<>逗号分隔，按顺序尝试：<code>ivyea-agent</code> <code>deepseek</code> <code>assistant</code>（全局兜底大模型）<code>codex</code> <code>claude</code>。<code>hermes</code> 已从降级链移除，填了也会被忽略。</>}>
-            <TxtInput value={vals.text_ai_providers} onChange={v => set("text_ai_providers", v)} placeholder="ivyea-agent,deepseek,assistant,codex,claude" />
-          </Field>
-          <Field label={<><Tag kind="opt">可选</Tag>视觉识别顺序（图片分析）</>}
-            hint={<>Listing「AI 图片分析」走这条链。Apimart 只生图、无视觉，不在此列。</>}>
-            <TxtInput value={vals.vision_ai_providers} onChange={v => set("vision_ai_providers", v)} placeholder="openai,assistant" />
-          </Field>
-          <Field label={<><Tag kind="opt">可选</Tag>OpenAI API Key（视觉识别）</>}
-            hint={<>用于「AI 图片分析」的视觉模型（GPT-4o 系）。</>}>
-            <SecretInput value={vals.openai_api_key} onChange={v => set("openai_api_key", v)} placeholder="sk-..." />
-          </Field>
-          <Field label={<><Tag kind="opt">可选 · 进阶</Tag>DeepSeek 专用 Key</>}
-            hint={<>仅当把 <code>deepseek</code> 单独加进上面降级链时才需要；多数场景用「全局兜底大模型」选 DeepSeek 即可。</>}>
-            <SecretInput value={vals.deepseek_api_key} onChange={v => set("deepseek_api_key", v)} placeholder="sk-..." />
-          </Field>
-
-
           <div className="hs-agent-card hs-agent-card-wide">
             <div className="hs-agent-card-title"><Tag kind="opt">功能</Tag>能力市场（门道社区）</div>
             <div className="hs-agent-card-desc">
@@ -1077,10 +1003,6 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
             </label>
             {vals.skill_market_enabled && (
               <>
-                <Field label="市场地址" hint={<>留空用默认的门道社区。可换成自建镜像 —— 换源之后仍会校验安装包的校验和与签名。</>}>
-                  <TxtInput value={vals.skill_market_url} onChange={v => set("skill_market_url", v)}
-                    placeholder="https://mendao.ivyea.com/api/market" />
-                </Field>
                 <label className="hs-toggle-line">
                   <input type="checkbox" checked={!!vals.skill_market_allow_class_b}
                     onChange={e => set("skill_market_allow_class_b", e.target.checked)} />
@@ -1095,11 +1017,17 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
                   这类技能里的代码会在 Agent 用到它时在你机器上运行，
                   而社区内容<b>未经官方审计</b>。
                 </div>
+                <Fold id="market-source" title="换市场源" summary="自建镜像的地址和公钥" nav={false} sub>
+                <Field label="市场地址" hint={<>留空用默认的门道社区。可换成自建镜像 —— 换源之后仍会校验安装包的校验和与签名。</>}>
+                  <TxtInput value={vals.skill_market_url} onChange={v => set("skill_market_url", v)}
+                    placeholder="https://mendao.ivyea.com/api/market" />
+                </Field>
                 <Field label={<><Tag kind="opt">可选</Tag>市场公钥</>}
                   hint={<>用于校验安装包签名。留空则只校验 sha256（能证明"没传坏"，但证明不了"是那边发布的那份"）。</>}>
                   <TxtInput value={vals.skill_market_pubkey} onChange={v => set("skill_market_pubkey", v)}
                     placeholder="base64 编码的 Ed25519 公钥" />
                 </Field>
+                </Fold>
               </>
             )}
           </div>
@@ -1147,146 +1075,49 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         </Link>
       </FoldGroup>
 
-      <FoldGroup id="legacy" title="旧兼容与运维" nav>
+      <FoldGroup id="legacy" title="运维" nav>
         <Fold id="health" title="系统状态" nav={false} defaultOpen={at("health")}
           summary="各服务就绪情况 · 外部 Agent 安装与修复">
           <SelfCheckPanel />
           <HealthPanel />
         </Fold>
-        <Fold id="hermes" title="Hermes 旧链路" nav={false} defaultOpen={at("hermes")} summary="新部署不需要">
+        <Fold id="ops-paths" title="路径" nav={false} defaultOpen={at("ops-paths") || at("hermes")}
+          summary="外部 CLI · 用量监控数据库 · 外部终端，都能自动找到">
           <AutodetectPanel onApply={applySuggestions} />
-        {/* -- 低优先级：兼容与旧链路 -- */}
         <Section
-          title="兼容与旧链路"
-          desc="Hermes/Codex/Claude 仅作为兼容或增强链路。新部署通常不需要配置。"
-          keys={[
-            "hermes_provider", "hermes_model", "hermes_api_key", "hermes_base_url",
-            "hermes_fallback_provider", "hermes_fallback_model",
-            "hermes_fallback_api_key", "hermes_fallback_base_url",
-            "hermes_bin", "codex_bin", "claude_bin", "brain_root",
-          ]}
+          title="路径"
+          desc="全部留空就是自动查找。只有自动查不到时才需要填。"
+          keys={["hermes_bin", "codex_bin", "claude_bin", "kiro_cli_bin", "hermes_node_bin", "bun_bin", "brain_root",
+            "terminal_url", "hermes_db", "codex_db", "claude_projects_dir", "kiro_gateway_db", "kiro_cli_db",
+            "kiro_cli_sessions_dir", "feishu_codex_db"]}
           vals={vals} onSave={save}
         >
-          <LLMModelBlock
-            title="Hermes 主模型（旧兼容）"
-            providerKey="hermes_provider" modelKey="hermes_model"
-            apiKeyKey="hermes_api_key" baseUrlKey="hermes_base_url"
-            vals={vals} set={set}
-          />
-          <div style={{ borderTop: "1px solid var(--b)", margin: "12px 0" }} />
-          <LLMModelBlock
-            title="Hermes Fallback 模型（可选）"
-            hint="旧 Hermes 链路主模型限流或报错时使用。"
-            providerKey="hermes_fallback_provider" modelKey="hermes_fallback_model"
-            apiKeyKey="hermes_fallback_api_key" baseUrlKey="hermes_fallback_base_url"
-            vals={vals} set={set}
-          />
-
-          <div className="hs-agent-tools">
-            <div className="hs-agent-tools-hd">
-              <span>外部 CLI 检测</span>
-              <em>绿色即代表可用；通常无需手动配置路径。</em>
+          {([
+            ["外部 CLI", [["claude_bin", "Claude", "PATH 自动查找"], ["codex_bin", "Codex", "PATH 自动查找"],
+              ["hermes_bin", "Hermes", "PATH 自动查找"], ["kiro_cli_bin", "Kiro", "PATH 自动查找"],
+              ["hermes_node_bin", "Hermes 的 Node 目录", "~/.hermes/node/bin"], ["bun_bin", "Bun 目录", "~/.bun/bin"]]],
+            ["用量监控读哪些库", [["claude_projects_dir", "Claude 会话目录", "~/.claude/projects"],
+              ["codex_db", "Codex 数据库", "~/.codex/state_5.sqlite"], ["hermes_db", "Hermes 数据库", "~/.hermes/state.db"],
+              ["kiro_cli_db", "Kiro CLI 数据库", "~/.local/share/kiro-cli/data.sqlite3"],
+              ["kiro_gateway_db", "Kiro Gateway 数据库", "~/kiro-gateway/usage.db"],
+              ["kiro_cli_sessions_dir", "Kiro 会话目录", "~/.kiro/sessions/cli"],
+              ["feishu_codex_db", "飞书 Codex 中继数据库", "自动查找"]]],
+            ["其他", [["terminal_url", "外部终端地址", "https://..."], ["brain_root", "旧笔记目录", "~/brain"]]],
+          ] as [string, [keyof HubSettings, string, string][]][]).map(([group, rows]) => (
+            <div key={group}>
+              <div className="hs-field-group-title" style={{ marginTop: 14 }}>{group}</div>
+              <div className="hs-row3">
+                {rows.map(([k, label, ph]) => (
+                  <Field key={k} label={label}>
+                    <div className="hs-key-inline">
+                      <TxtInput value={String(vals[k] ?? "")} onChange={v => set(k, v as never)} placeholder={ph} />
+                      {k.endsWith("_bin") && k !== "bun_bin" && k !== "hermes_node_bin" && <TestButton settingKey={k} value={String(vals[k] ?? "")} label="检测" />}
+                    </div>
+                  </Field>
+                ))}
+              </div>
             </div>
-            <div className="hs-agent-tools-list">
-              {(["hermes", "codex", "claude"] as const).map(name => {
-                const key = `${name}_bin` as keyof HubSettings;
-                const val = (vals[key] as string) || "";
-                return (
-                  <TestButton key={name} settingKey={key} value={val}
-                    label={`${name === "hermes" ? "Hermes" : name === "codex" ? "Codex" : "Claude"} 检测`} />
-                );
-              })}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setCompatPathsOpen(o => !o)}
-            style={{
-              display: "flex", alignItems: "center", gap: 6, marginBottom: 4,
-              background: "transparent", border: "1px solid var(--b)", borderRadius: 4,
-              padding: "5px 12px", color: "var(--t3)", fontSize: "var(--fs-11)",
-              cursor: "pointer", fontFamily: "var(--font)",
-            }}
-          >
-            <span style={{ display: "inline-block", transition: "transform .15s", transform: compatPathsOpen ? "rotate(90deg)" : "none" }}>▶</span>
-            手动指定路径（自动发现失败时才需要）
-          </button>
-
-          {compatPathsOpen && (
-            <div style={{ paddingLeft: 10, borderLeft: "2px solid var(--b)" }}>
-              <Field label={<><Tag kind="opt">可选</Tag>Hermes 路径</>} hint="留空 = PATH 自动发现">
-                <TxtInput value={vals.hermes_bin} onChange={v => set("hermes_bin", v)} placeholder="留空 = PATH 自动发现" />
-              </Field>
-              <Field label={<><Tag kind="opt">可选</Tag>Codex 路径</>} hint="留空 = PATH 自动发现">
-                <TxtInput value={vals.codex_bin} onChange={v => set("codex_bin", v)} placeholder="留空 = PATH 自动发现" />
-              </Field>
-              <Field label={<><Tag kind="opt">可选</Tag>Claude 路径</>} hint={<>留空 = PATH 自动发现。<code>npm i -g @anthropic-ai/claude-code</code></>}>
-                <TxtInput value={vals.claude_bin} onChange={v => set("claude_bin", v)} placeholder="留空 = PATH 自动发现" />
-              </Field>
-              <Field label={<><Tag kind="opt">可选 · 旧兼容</Tag>知识库根目录</>} hint={<>旧笔记目录，留空 = <code>~/brain</code>。新知识库文件由 IvyeaAgent 保存在 <code>~/.ivyea/knowledge</code>。</>}>
-                <TxtInput value={vals.brain_root} onChange={v => set("brain_root", v)} placeholder="~/brain" />
-              </Field>
-            </div>
-          )}
-        </Section>
-        </Fold>
-        <Fold id="ops-paths" title="高级 / 运维路径" nav={false} defaultOpen={at("ops-paths")}
-          summary="嵌入地址 · Token 监控数据库 · Kiro">
-        {/* 高级 / 运维 */}
-        <Section
-          title="高级 / 运维"
-          desc="嵌入服务 URL、Token 监控 DB 路径、Kiro 集成等。通常无需改动。"
-          keys={["dashboard_url", "terminal_url", "hermes_db", "codex_db", "claude_projects_dir",
-            "kiro_cli_bin", "kiro_gateway_db", "kiro_cli_db", "kiro_cli_sessions_dir",
-            "feishu_codex_db", "hermes_node_bin", "bun_bin"]}
-          vals={vals} onSave={save}
-        >
-          <div className="hs-row3">
-            <Field label="仪表盘地址">
-              <TxtInput value={vals.dashboard_url} onChange={v => set("dashboard_url", v)} placeholder="https://..." />
-            </Field>
-            <Field label="外部终端地址">
-              <TxtInput value={vals.terminal_url} onChange={v => set("terminal_url", v)} placeholder="https://..." />
-            </Field>
-          </div>
-
-          <div className="hs-field-group-title" style={{ marginTop: 12 }}>Token 用量监控（DB 路径）</div>
-          <div className="hs-row3">
-            <Field label="Hermes state.db">
-              <TxtInput value={vals.hermes_db} onChange={v => set("hermes_db", v)} placeholder="~/.hermes/state.db" />
-            </Field>
-            <Field label="Codex state DB">
-              <TxtInput value={vals.codex_db} onChange={v => set("codex_db", v)} placeholder="~/.codex/state_5.sqlite" />
-            </Field>
-            <Field label="Claude projects 目录">
-              <TxtInput value={vals.claude_projects_dir} onChange={v => set("claude_projects_dir", v)} placeholder="~/.claude/projects" />
-            </Field>
-          </div>
-
-          <div className="hs-field-group-title" style={{ marginTop: 12 }}>Kiro · 飞书-Codex · PATH</div>
-          <div className="hs-row3">
-            <Field label="kiro-cli 路径">
-              <TxtInput value={vals.kiro_cli_bin as string} onChange={v => set("kiro_cli_bin", v)} placeholder="PATH 自动发现" />
-            </Field>
-            <Field label="Hermes Node 目录">
-              <TxtInput value={vals.hermes_node_bin as string} onChange={v => set("hermes_node_bin", v)} placeholder="~/.hermes/node/bin" />
-            </Field>
-            <Field label="Bun 目录">
-              <TxtInput value={vals.bun_bin as string} onChange={v => set("bun_bin", v)} placeholder="~/.bun/bin" />
-            </Field>
-          </div>
-          <div className="hs-row3">
-            <Field label="Kiro Gateway DB">
-              <TxtInput value={vals.kiro_gateway_db as string} onChange={v => set("kiro_gateway_db", v)} placeholder="~/kiro-gateway/usage.db" />
-            </Field>
-            <Field label="Kiro CLI DB">
-              <TxtInput value={vals.kiro_cli_db as string} onChange={v => set("kiro_cli_db", v)} placeholder="~/.local/share/kiro-cli/data.sqlite3" />
-            </Field>
-            <Field label="飞书-Codex 中继 DB">
-              <TxtInput value={vals.feishu_codex_db as string} onChange={v => set("feishu_codex_db", v)} placeholder="~/feishu-codex-relay/..." />
-            </Field>
-          </div>
+          ))}
         </Section>
         </Fold>
       </FoldGroup>

@@ -6,7 +6,7 @@
  *   0. Welcome
  *   1. Agent Detection + install
  *   2. 连接 —— 和系统配置首屏同一套连接卡（AI 模型 / 领星 / 市场数据）
- *   3. 图片生成（Apimart key，可跳过）
+ *   3. 生图模型（可跳过）
  *   4. 试跑一次 —— 让用户在离开向导之前**看到一个真实产出**
  *   5. Done
  *
@@ -370,7 +370,7 @@ function StepAgents({
 // ---------------------------------------------------------------------------
 // Step 2 — 连接：和系统配置首屏同一套连接卡（AI 模型 / 领星 / 市场数据）
 //
-// 以前这一步是一份单独的「全局兜底大模型」表单，下一步再填 Sorftime。两处和系统配置
+// 以前这一步是一份单独的模型表单，下一步再填 Sorftime。两处和系统配置
 // 各写一遍，措辞、默认值、测试方式都不一样。现在直接用连接卡：点「连接」就保存并真查
 // 一次，连没连上当场看得到。懒加载，别把整套设置代码拖进首屏包。
 // ---------------------------------------------------------------------------
@@ -407,7 +407,7 @@ function StepApiKeys({
   checks: SetupChecks;
   onNext: () => void;
 }) {
-  const [apimartKey, setApimartKey] = useState("");
+  const [img, setImg] = useState({ image_base_url: "", image_api_key: "", image_model: "" });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
 
@@ -416,7 +416,7 @@ function StepApiKeys({
     setErr("");
     try {
       const patch: Record<string, string> = {};
-      if (apimartKey.trim()) patch.apimart_key = apimartKey.trim();
+      for (const [k, v] of Object.entries(img)) if (v.trim()) patch[k] = v.trim();
       if (Object.keys(patch).length > 0) {
         await patchSettings(patch as any);
       }
@@ -430,39 +430,29 @@ function StepApiKeys({
 
   return (
     <>
-      <div style={S.title}>图片生成</div>
+      <div style={S.title}>生图模型</div>
       <div style={S.sub}>
-        Listing 出图和图片翻译要用。没有可以跳过，以后在系统配置 → 图片生成里补。
+        Listing 出图和图片翻译要用。没有可以跳过，以后在系统配置 → 生图模型里补。
       </div>
 
-      <div style={{ marginBottom: 16 }}>
-        <label style={S.label}>
-          Apimart API 密钥{" "}
-          <span
-            style={{
-              fontSize: "var(--fs-9)",
-              padding: "1px 5px",
-              background: "rgba(74,222,128,.1)",
-              color: "var(--acc)",
-              borderRadius: 8,
-              border: "1px solid rgba(74,222,128,.2)",
-            }}
-          >
-            图片生成必填
-          </span>
-        </label>
-        <input
-          style={S.input}
-          type="password"
-          value={apimartKey}
-          onChange={(e) => setApimartKey(e.target.value)}
-          placeholder={checks.apimart_set ? "已配置（留空不修改）" : "sk-..."}
-          autoComplete="off"
-        />
-        <div style={S.hint}>
-          登录 apimart.ai → 控制台 → API Keys 获取。用于图片生成（gpt-image-2）。
+      {([
+        ["image_base_url", "接口地址", "https://api.example.com/v1", "任何兼容 OpenAI /images/generations 的平台，到 /v1 为止。", "text"],
+        ["image_api_key", "API Key", "sk-...", "", "password"],
+        ["image_model", "模型名称", "gpt-image-2", "照平台文档填它的生图模型名。", "text"],
+      ] as const).map(([k, label, ph, hint, type]) => (
+        <div key={k} style={{ marginBottom: 14 }}>
+          <label style={S.label}>{label}</label>
+          <input
+            style={S.input}
+            type={type}
+            value={img[k]}
+            onChange={(e) => setImg((x) => ({ ...x, [k]: e.target.value }))}
+            placeholder={checks.image_set ? "已配置（留空不修改）" : ph}
+            autoComplete="off"
+          />
+          {hint && <div style={S.hint}>{hint}</div>}
         </div>
-      </div>
+      ))}
 
       {err && (
         <div

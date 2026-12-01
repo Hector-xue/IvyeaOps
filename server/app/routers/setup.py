@@ -95,7 +95,7 @@ def setup_status(_u: str = Depends(require_user)):
     ivyea_found = bool(_ivyea_bin())
     agents_found["ivyea-agent"] = ivyea_found
     any_agent_found = ivyea_found or any(agents_found.get(name) for name in RUNNER_ORDER)
-    apimart_set: bool = bool(cfg.get("apimart_key"))
+    from app.services import image_model
 
     # Trigger the wizard only for genuine fresh installs.
     needs_setup = not setup_done and not password_set
@@ -107,7 +107,7 @@ def setup_status(_u: str = Depends(require_user)):
             "password_set": password_set,
             "any_agent_found": any_agent_found,
             "agents": agents_found,
-            "apimart_set": apimart_set,
+            "image_set": image_model.ready(),
         },
     }
 

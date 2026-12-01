@@ -76,7 +76,7 @@ export default function SettingsDialog({ section, onClose }: { section?: string;
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const found: Item[] = [];
-        // 目录项 = 页面上标了 data-nav 的块（连接中心、每个折叠项、「旧兼容与运维」一组）。
+        // 目录项 = 页面上标了 data-nav 的块（连接中心、每个折叠项、「运维」一组）。
         // 不再扫 .hs-section：设置页改成连接卡 + 折叠项之后，.hs-section 嵌在折叠和卡片
         // 面板里，扫出来的是一堆没展开时根本不存在的条目。
         host.querySelectorAll<HTMLElement>("[data-nav]").forEach((sec, i) => {

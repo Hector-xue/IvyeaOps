@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, ConfigDict
 
 from app.core import hub_settings as _hs
+from app.services.image_model import ready as _image_ready
 from app.core.security import require_user
 from app.core.version import app_version
 
@@ -18,9 +19,8 @@ logger = logging.getLogger("ivyea.routers.hub_settings")
 router = APIRouter()
 
 _SECRET_KEYS: List[str] = [
-    "apimart_key", "sorftime_key", "sif_key", "sellersprite_key",
-    "hermes_api_key", "hermes_fallback_api_key",
-    "alert_app_secret", "alert_webhook", "openai_api_key",
+    "sorftime_key", "sif_key", "sellersprite_key", "image_api_key",
+    "alert_app_secret", "alert_webhook",
     "ivyea_agent_token", "ivyea_agent_api_key", "lingxing_mcp_key", "lingxing_openapi_secret",
     "vision_api_key", "mail_password",
 ]
@@ -28,9 +28,6 @@ _SECRET_KEYS: List[str] = [
 # Keys that, when changed, require syncing into Hermes config.
 _HERMES_SYNC_KEYS = {
     "sorftime_key", "sif_key", "sellersprite_key",
-    "hermes_provider", "hermes_model", "hermes_api_key", "hermes_base_url",
-    "hermes_fallback_provider", "hermes_fallback_model",
-    "hermes_fallback_api_key", "hermes_fallback_base_url",
 }
 
 _IVYEA_AGENT_SYNC_KEYS = {
@@ -57,7 +54,7 @@ class TestRequest(BaseModel):
 
 @router.get("/settings")
 async def get_settings(_u: str = Depends(require_user)):
-    return {"settings": _hs.load(), "secret_keys": _SECRET_KEYS}
+    return {"settings": _hs.visible(), "secret_keys": _SECRET_KEYS}
 
 
 @router.patch("/settings")
@@ -83,7 +80,7 @@ async def patch_settings(body: SettingsPatch, _u: str = Depends(require_user)):
             ivyea_agent_service.sync_feishu_settings(updated)
         except Exception:
             logger.debug("sync_feishu_settings 失败（旁路，已忽略）", exc_info=True)
-    return {"settings": updated, "secret_keys": _SECRET_KEYS}
+    return {"settings": _hs.visible(), "secret_keys": _SECRET_KEYS}
 
 
 # ── 飞书配置向导 ────────────────────────────────────────────────────────────
@@ -221,22 +218,16 @@ async def amazon_do(body: AmazonAction, _u: str = Depends(require_user)):
 
 
 # ── 模型清单：把"填模型名"从背默写变成挑一个 ────────────────────────────────
-# 四个槽位（主脑 / 全局兜底 / 视觉 / 生图）此前都是自由文本框：用户得自己记住
+# 三个槽位（主脑 / 看图 / 生图）此前都是自由文本框：用户得自己记住
 # "Qwen/Qwen3-VL-30B-A3B-Instruct" 这种字符串，记错了也要等到真调用时才报错。
 # 这里按槽位解析出 provider + 地址 + 密钥，去问那个端点到底支持哪些模型。
 
 _SLOT_KEYS: Dict[str, Dict[str, str]] = {
     "agent":     {"provider": "ivyea_agent_provider", "api_key": "ivyea_agent_api_key",
                   "base_url": "ivyea_agent_base_url"},
-    "assistant": {"provider": "assistant_provider", "api_key": "assistant_api_key",
-                  "base_url": "assistant_base_url"},
     "vision":    {"provider": "vision_provider", "api_key": "vision_api_key",
                   "base_url": "vision_base_url"},
-    # 生图槽留空时**沿用 apimart 那套账号** —— 和 routers/assistant.py 的 _image_cfg
-    # 完全同一套优先级。两边各写一份必然走偏：面板列出来的模型来自 A 端点，
-    # 真生成时打的却是 B 端点。
-    "image":     {"provider": "", "api_key": "image_api_key", "base_url": "image_base_url",
-                  "fallback_api_key": "apimart_key", "fallback_base_url": "apimart_base"},
+    "image":     {"provider": "", "api_key": "image_api_key", "base_url": "image_base_url"},
 }
 
 
@@ -261,10 +252,6 @@ def _slot_endpoint(body: ModelCatalogBody, cfg: Dict[str, Any]) -> Dict[str, Any
     provider = (body.provider or (cfg.get(keys.get("provider", "")) or "")).strip()
     api_key = (body.api_key or (cfg.get(keys.get("api_key", "")) or "")).strip()
     base_url = (body.base_url or (cfg.get(keys.get("base_url", "")) or "")).strip()
-    if not api_key and keys.get("fallback_api_key"):
-        api_key = str(cfg.get(keys["fallback_api_key"]) or "").strip()
-    if not base_url and keys.get("fallback_base_url"):
-        base_url = str(cfg.get(keys["fallback_base_url"]) or "").strip()
     if not base_url and provider:
         from app.services.ai_synthesis_service import ASSISTANT_PROVIDER_BASE
         base_url = str(ASSISTANT_PROVIDER_BASE.get(provider, "") or "").strip()
@@ -433,12 +420,8 @@ async def settings_health(_u: str = Depends(require_user)):
     # AI readiness: can the standard text chain / vision actually run? Gives a
     # fresh install an at-a-glance answer for "why is AI not working".
     from app.services import ai_synthesis_service as _ai
-    from app.services.runners import _find_bin as _fb
     ivyea_agent_result = _check_ivyea_agent()
-    _global_fb = bool(_ai.assistant_text_cfg().get("api_key"))
-    _any_runner = any(_fb(n) for n in ("hermes", "codex", "claude"))
-    _http_text = bool(_ai._deepseek_key() or _ai._apimart_key())
-    _text_ok = bool(ivyea_agent_result.get("ok")) or _global_fb or _any_runner or _http_text
+    _text_ok = bool(ivyea_agent_result.get("ok"))
     # 「重新检测」必须真的重测：先强制刷一次 agent 视觉链，把 5 秒缓存顶掉，
     # 后面 has_vision_capability / vision_tier / vision_tier_label 复用这一次结果。
     _ai._agent_vision_chain(fresh=True)
@@ -446,12 +429,7 @@ async def settings_health(_u: str = Depends(require_user)):
     ai_chain = {
         "text": {
             "ok": _text_ok,
-            "detail": "至少一个文本 AI 可用" if _text_ok
-            else "无可用文本 AI：请配置「全局兜底大模型」或 DeepSeek Key",
-        },
-        "global_fallback": {
-            "ok": _global_fb,
-            "detail": "已配置" if _global_fb else "未配置（建议配置以保证开箱即用）",
+            "detail": "主脑可用" if _text_ok else "主脑没连上：到 AI 模型 检查",
         },
         # 视觉不再是"有/无"两态，而是三档降级链——只报 ok 会让用户以为 T3
         # 等于没有，而 T3 其实能做全部可测量的分析（合规/比例/占比/配色/图上文字）。
@@ -461,20 +439,18 @@ async def settings_health(_u: str = Depends(require_user)):
             "tier_label": _ai.vision_tier_label(),
             "detail": _vision_detail(_ai.vision_tier(), _ai.vision_tier_label()),
         },
-        "chain_order": ", ".join(_ai._text_provider_chain()),
     }
 
     return {
         "version": {"ok": True, "detail": app_version()},
         "ai_chain":  ai_chain,
         "ivyea_agent": ivyea_agent_result,
-        "apimart":   _check_key("apimart_key", "API Key 已设置"),
+        "image":     {"ok": _image_ready(), "detail": "已配置" if _image_ready() else "没配：任务台作图、Listing 出图、图片翻译用不了"},
         "sorftime":  _check_key("sorftime_key", "API Key 已设置"),
         "brain_root": {
             "ok": Path(brain_root).exists(),
             "detail": brain_root if Path(brain_root).exists() else f"目录不存在：{brain_root}",
         },
-        "openai":    _check_key("openai_api_key", "API Key 已设置"),
         "runners": {
             "hermes": _check_runner("hermes"),
             "codex":  _check_runner("codex"),

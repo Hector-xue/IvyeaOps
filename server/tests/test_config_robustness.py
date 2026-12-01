@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 
 from app.services import settings_test as st
-from app.services import ai_synthesis_service, ivyea_agent_service as svc
+from app.services import ivyea_agent_service as svc
 
 
 def test_catchall_is_graceful_not_scary(monkeypatch):
@@ -17,43 +17,17 @@ def test_catchall_is_graceful_not_scary(monkeypatch):
     assert r2["ok"] is False and "未配置" in r2["detail"]
 
 
-def test_provider_list_validation():
-    good = asyncio.run(st.test_value("text_ai_providers", "ivyea-agent,deepseek"))
-    assert good["ok"] is True
-    bad = asyncio.run(st.test_value("text_ai_providers", "ivyea-agent,bogus"))
-    assert bad["ok"] is False and "bogus" in bad["detail"]
-
-
-def test_text_provider_roundtrip_catches_bad_key(monkeypatch):
-    async def fake_gen(provider, prompt):
-        if provider == "deepseek":
-            return "可用"
-        raise RuntimeError("401 unauthorized")
-    monkeypatch.setattr(ai_synthesis_service, "generate_text_provider", fake_gen)
-    monkeypatch.setattr(st, "_hub_get", lambda k: "sk-x")
-    ok = asyncio.run(st.test_value("deepseek_api_key", "sk-x"))
-    assert ok["ok"] is True
-    bad = asyncio.run(st.test_value("assistant_api_key", "sk-x"))
-    assert bad["ok"] is False and "401" in bad["detail"]
-
-
 def test_self_check_returns_matrix(monkeypatch):
-    # only deepseek + text_ai_providers configured
-    monkeypatch.setattr(st, "_hub_get",
-                        lambda k: "sk-x" if k == "deepseek_api_key"
-                        else ("ivyea-agent,deepseek" if k == "text_ai_providers" else ""))
+    monkeypatch.setattr(st, "_hub_get", lambda k: "https://img.example/v1" if k == "image_base_url" else "")
 
-    async def fake_gen(provider, prompt):
-        return "可用"
-    monkeypatch.setattr(ai_synthesis_service, "generate_text_provider", fake_gen)
-
+    async def probe(base=""):
+        return {"ok": True, "detail": "接口可达"}
+    monkeypatch.setattr(st, "_probe_image_gen", probe)
     res = asyncio.run(st.self_check())
     assert res["total"] == len(st._SELF_CHECK_KEYS)
     by_key = {r["key"]: r for r in res["results"]}
-    assert by_key["deepseek_api_key"]["status"] == "ok"
-    assert by_key["text_ai_providers"]["status"] == "ok"
+    assert by_key["image_base_url"]["status"] == "ok"
     assert by_key["sorftime_key"]["status"] == "skip"   # not configured
-    assert res["ok"] >= 2 and res["skip"] >= 1
 
 
 def test_upgrade_agent_prefers_self_update_and_restarts(monkeypatch):

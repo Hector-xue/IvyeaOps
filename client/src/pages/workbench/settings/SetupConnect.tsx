@@ -8,7 +8,7 @@ const FIRST_RUN = ["ai", "lingxing", "market"];
 /**
  * 首启向导的「连接」一步：和系统配置首屏是同一套连接卡，只放最要紧的三张。
  *
- * 以前向导里另有一份「全局兜底大模型」和「Sorftime 密钥」表单，和系统配置各写一遍：
+ * 以前向导里另有一份模型表单和「Sorftime 密钥」表单，和系统配置各写一遍：
  * 措辞、默认值、测试方式都不一样，向导里填对了、到系统配置看又像没填。
  */
 export default function SetupConnect() {

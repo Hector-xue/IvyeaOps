@@ -122,11 +122,11 @@ export function SecretInput({ value, onChange, placeholder }: { value: string; o
 
 // ── 模型名：从"背默写"变成"挑一个" ────────────────────────────────────────────
 //
-// 这四个槽位的模型名此前都是自由文本框：用户得自己记住
+// 这三个槽位的模型名此前都是自由文本框：用户得自己记住
 // "Qwen/Qwen3-VL-30B-A3B-Instruct" 这种字符串，记错了还要等到真调用时才报错。
 // 现在按槽位去问那个端点支持哪些模型，挑一个就行。
 //
-// **手输必须留着**：中转商的 /models 会因为余额不足（实测 apimart 返回 402）、
+// **手输必须留着**：中转商的 /models 会因为余额不足（实测有平台返回 402）、
 // 网络不通、或者压根没有这个接口而拉不到清单。那种时候下拉是空的，输入框是唯一出路。
 
 /** 视觉 / 生图模型的名字特征。用来把长清单收窄到"可能能用的那几个"。 */
@@ -138,7 +138,7 @@ const MODEL_HINTS: Record<string, RegExp> = {
 export function ModelNameInput({
   slot, provider, baseUrl, apiKey, value, onChange, placeholder, hintKind, fallbackModels,
 }: {
-  /** 后端按它解析去问哪个端点：agent | assistant | vision | image。 */
+  /** 后端按它解析去问哪个端点：agent | vision | image。 */
   slot: string;
   provider: string; baseUrl: string; apiKey: string;
   value: string; onChange: (v: string) => void;
@@ -146,7 +146,7 @@ export function ModelNameInput({
   /** 给了就先按这类模型的名字特征过滤，可一键切回全部。 */
   hintKind?: "vision" | "image";
   /**
-   * 端点拉不到清单时的候选。生图这一档几乎必然走到这里 —— 实测 Apimart 的
+   * 端点拉不到清单时的候选。生图这一档几乎必然走到这里 —— 实测有平台的
    * `/models` 在余额不足时返回 402，清单就是空的，而空下拉等于这个功能不存在。
    * 只是**常见名字**，不保证对方平台支持，所以文案上要说清楚。
    */
@@ -355,7 +355,7 @@ export function ProviderPicker({
         onClick={() => setOpen(true)}
         style={{
           width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "8px 12px", borderRadius: 6,
+          padding: "0 12px", minHeight: 32, borderRadius: 6,
           border: open ? "1px solid var(--acc)" : "1px solid var(--b)",
           background: "var(--bg2)",
           color: selected ? "var(--t)" : "var(--t3)",

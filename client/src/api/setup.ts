@@ -4,7 +4,7 @@ export interface SetupChecks {
   password_set: boolean;
   any_agent_found: boolean;
   agents: Record<string, boolean>;
-  apimart_set: boolean;
+  image_set: boolean;
 }
 
 export interface SetupStatusResp {

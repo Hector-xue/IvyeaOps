@@ -110,21 +110,6 @@ def update_project(project_id: str, **fields) -> None:
 
 # ─── Apimart（生图专用 provider）──────────────────────────────────────────────
 
-def _apimart_key() -> str:
-    """Return configured Apimart key, empty when unset. Image-generation
-    callers should surface a clear 'not configured' error rather than
-    falling back to a hardcoded shared key (those got banned upstream)."""
-    from app.core import hub_settings
-    val = hub_settings.get("apimart_key")
-    return str(val) if val else ""
-
-
-def _apimart_base() -> str:
-    from app.core import hub_settings
-    val = hub_settings.get("apimart_base")
-    return str(val) if val else "https://api.apimart.ai/v1"
-
-
 # ─── 文本 / JSON 解析 ─────────────────────────────────────────────────────────
 
 def _clean_text(value) -> str:

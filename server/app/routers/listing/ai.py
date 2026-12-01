@@ -14,35 +14,13 @@ from fastapi import HTTPException
 logger = logging.getLogger("ivyea.routers.listing.ai")
 
 
-_PROVIDER_LABELS = {
-    "ivyea-agent": "IvyeaAgent", "hermes": "Hermes", "deepseek": "DeepSeek",
-    "assistant": "全局兜底", "codex": "Codex", "claude": "Claude",
-}
-
-
 def text_chain_label() -> str:
-    """真实调用链的人类可读描述（如 "IvyeaAgent → DeepSeek → 全局兜底"）。
-
-    进度条/报错里的链路描述必须从这里取——曾经写死 "Hermes → 全局兜底 → Codex
-    → Claude" 与实际顺序（IvyeaAgent 恒第一）不符，误导排查。"""
-    try:
-        from app.services.ai_synthesis_service import _text_provider_chain
-        chain = _text_provider_chain()
-    except Exception:
-        chain = []
-    if not chain:
-        return "统一 AI 降级链"
-    return " → ".join(_PROVIDER_LABELS.get(p, p) for p in chain)
+    """进度条里写「谁在写」。只有主脑一个出口，不再有一串降级顺序。"""
+    return "AI 主脑"
 
 
 async def _call_ai(prompt: str, web_search: bool = True) -> str:
-    """Generate text via the standard fallback chain (IvyeaAgent first, then the
-    configured text_ai_providers order).
-
-    Listing AI is a pure text engine (the prompt forbids tools/commands), so it
-    rides the shared ``run_text_chain`` orchestrator — the exact same chain every
-    other board uses, gaining the global fallback model and Claude automatically.
-    """
+    """Listing 的文案生成：纯文本、禁工具，走 IvyeaAgent 主脑。"""
     from app.services import ai_synthesis_service
 
     task_prompt = (
@@ -61,7 +39,7 @@ async def _call_ai(prompt: str, web_search: bool = True) -> str:
         _provider, text = await ai_synthesis_service.run_text_chain(task_prompt)
         return text
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"AI 调用失败（{text_chain_label()} 均不可用）：{e}")
+        raise HTTPException(502, str(e))
 
 
 def has_vision() -> bool:
@@ -91,7 +69,7 @@ def has_semantic_vision() -> bool:
 
 
 async def _collect_vision(prompt: str, images_b64: list[str]) -> str:
-    """Run the vision fallback chain and collect its text output."""
+    """看图，收集文字结果。"""
     from app.services import ai_synthesis_service
     parts: list[str] = []
     async for prov, chunk in ai_synthesis_service.stream_vision(prompt, images_b64):

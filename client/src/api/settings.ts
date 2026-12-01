@@ -1,22 +1,7 @@
 import { api } from "./client";
 
 export interface HubSettings {
-  // Hermes LLM — primary model (synced to ~/.hermes/config.yaml + .env)
-  hermes_provider: string;
-  hermes_model: string;
-  hermes_api_key: string;
-  hermes_base_url: string;
-  // Hermes LLM — fallback model
-  hermes_fallback_provider: string;
-  hermes_fallback_model: string;
-  hermes_fallback_api_key: string;
-  hermes_fallback_base_url: string;
-  // Global fallback LLM for text tasks and AI Q&A
-  assistant_provider: string;
-  assistant_model: string;
-  assistant_api_key: string;
-  assistant_base_url: string;
-  assistant_vision_model: string;
+  // 模型只有三槽：主脑 ivyea_agent_*、看图 vision_*、生图 image_*
   vision_provider: string;
   vision_model: string;
   vision_api_key: string;
@@ -29,26 +14,13 @@ export interface HubSettings {
   ivyea_agent_model: string;
   ivyea_agent_api_key: string;
   ivyea_agent_base_url: string;
-  // Image generation. Empty image_api_key/base_url reuses Apimart below.
   image_model: string;
   image_api_key: string;
   image_base_url: string;
-  // GBrain 语义检索 embedding
-  // Primary image-generation gateway
-  apimart_key: string;
-  apimart_base: string;
-  // Comma-separated text-AI fallback order for IvyeaOps internal synthesis
-  text_ai_providers: string;
-  // Vision provider order (openai, assistant) for 图片分析
-  vision_ai_providers: string;
-  // Dedicated DeepSeek key (only used when 'deepseek' is in text_ai_providers)
-  deepseek_api_key: string;
-  // 资讯 RSS sources, newline-separated: url | name | category
   // Market data
   sorftime_key: string;
   // GBrain
   brain_root: string;
-  openai_api_key: string;
   // Feishu alerts
   // 通知渠道（见 server/app/services/notify）
   notify_webhook: string;
@@ -65,7 +37,6 @@ export interface HubSettings {
   alert_sustain: number;
   alert_cooldown: number;
   // Embedded URLs
-  dashboard_url: string;
   terminal_url: string;
   // External integrations
   hermes_bin: string;
@@ -105,7 +76,7 @@ export interface RunnerStatus {
   detail: string;
 }
 
-/** 视觉能力不是"有/无"两态，而是三档降级链：
+/** 视觉能力不是"有/无"两态，而是三档：
  *  1 主脑直读 · 2 第三方视觉模型旁路 · 3 本地 CV+OCR 量化 · 0 不可用。
  *  只看 ok 会让用户以为 T3 等于没有——T3 其实能做全部可测量的分析。 */
 export interface VisionStatus extends RunnerStatus {
@@ -115,19 +86,16 @@ export interface VisionStatus extends RunnerStatus {
 
 export interface AiChainStatus {
   text: RunnerStatus;
-  global_fallback: RunnerStatus;
   vision: VisionStatus;
-  chain_order: string;
 }
 
 export interface HealthResp {
   version: RunnerStatus;
   ai_chain?: AiChainStatus;
   ivyea_agent: RunnerStatus;
-  apimart: RunnerStatus;
+  image: RunnerStatus;
   sorftime: RunnerStatus;
   brain_root: RunnerStatus;
-  openai: RunnerStatus;
   runners: {
     hermes: RunnerStatus;
     codex: RunnerStatus;

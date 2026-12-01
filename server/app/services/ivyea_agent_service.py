@@ -556,11 +556,24 @@ def maybe_sync_agent_on_upgrade() -> None:
     threading.Thread(target=_bg, daemon=True).start()
 
 
+def _adopt_legacy_brain(status: dict[str, Any]) -> None:
+    """主脑没配、只配过老的「全局兜底」的用户：把那套账号补给主脑（只会发生一次）。"""
+    from app.core import settings_migrate
+    model = (status.get("health") or {}).get("model") if isinstance(status.get("health"), dict) else {}
+    model = model if isinstance(model, dict) else {}
+    ready = bool(model.get("model")) and not str(model.get("key_status") or "missing").startswith("missing")
+    try:
+        settings_migrate.adopt_brain(ready)
+    except Exception:  # noqa: BLE001
+        logger.warning("主脑补配失败（旁路）", exc_info=True)
+
+
 def ensure_available() -> dict[str, Any]:
     global _LAST_START_ATTEMPT
     current = availability()
     if current.get("available"):
         try:
+            _adopt_legacy_brain(current)
             sync_model_settings()
         except IvyeaAgentError:
             logger.debug("sync_model_settings 失败（旁路，已忽略）", exc_info=True)
@@ -887,11 +900,6 @@ def _agent_vision_payload(settings: dict[str, Any]) -> dict[str, Any]:
     槽位为空时返回 {"model": ""}，agent 端把空 model 当作**清除**。但要不要真把这个
     清除推出去，由 sync_model_settings 判断——见那里的"绝不主动清除"。
 
-    优先级与 `ai_synthesis_service._assistant_vision_cfg()` 保持一致：
-    独立视觉槽 > 全局兜底槽（用 assistant_vision_model，退而用 assistant_model）。
-    只读 vision_* 四个键会漏掉一大批只配了全局兜底的存量用户——他们明明有可用的
-    视觉模型，agent 却还停在 T3。
-
     这里按**传入的 settings** 解析而不是直接调那个函数：sync_model_settings 允许
     调用方显式传一份 settings（同步前预演、测试都用这条路），复用那个函数会让它
     绕过入参去读全局配置，同步的就不是调用方给的那一份了。
@@ -910,16 +918,7 @@ def _agent_vision_payload(settings: dict[str, Any]) -> dict[str, Any]:
             "api_key": api_key,
         }
 
-    slot = _pick("vision_provider", "vision_api_key", "vision_base_url", "vision_model")
-    if slot:
-        return slot
-    fallback = _pick("assistant_provider", "assistant_api_key", "assistant_base_url",
-                     "assistant_vision_model")
-    if fallback:
-        return fallback
-    fallback = _pick("assistant_provider", "assistant_api_key", "assistant_base_url",
-                     "assistant_model")
-    return fallback or {"model": ""}
+    return _pick("vision_provider", "vision_api_key", "vision_base_url", "vision_model") or {"model": ""}
 
 
 def sync_model_settings(settings: dict[str, Any] | None = None, force: bool = False) -> dict[str, Any]:

@@ -84,10 +84,8 @@ def hub(monkeypatch):
     stored = {
         "vision_provider": "siliconflow", "vision_api_key": "sk-vision",
         "vision_base_url": "https://api.siliconflow.cn/v1", "vision_model": "Qwen/Qwen3-VL",
-        "assistant_provider": "deepseek", "assistant_api_key": "sk-assist", "assistant_base_url": "",
         "ivyea_agent_provider": "deepseek", "ivyea_agent_api_key": "sk-agent", "ivyea_agent_base_url": "",
-        "image_api_key": "", "image_base_url": "",
-        "apimart_key": "sk-apimart", "apimart_base": "https://api.apimart.ai/v1",
+        "image_api_key": "sk-img", "image_base_url": "https://img.example/v1",
     }
     monkeypatch.setattr(mod._hs, "load", lambda: dict(stored))
     return mod
@@ -117,20 +115,23 @@ def test_vision_slot_uses_its_own_account(hub, monkeypatch):
     assert sink["p"]["api_key"] == "sk-vision"
 
 
-def test_image_slot_falls_back_to_apimart(hub, monkeypatch):
-    """生图槽留空时沿用 apimart 那套账号 —— 和真生成时走的是同一个端点。
-    这里对不上就会出现"面板列的是 A 家的模型、生成时打的是 B 家"。"""
+def test_image_slot_uses_its_own_account(hub, monkeypatch):
+    """生图只有一套账号：列清单打的端点和真生成打的是同一个。"""
     sink: dict = {}
     _stub_agent(monkeypatch, sink)
     _run(hub.model_catalog(hub.ModelCatalogBody(slot="image")))
-    assert sink["p"]["base_url"] == "https://api.apimart.ai/v1"
-    assert sink["p"]["api_key"] == "sk-apimart"
+    assert sink["p"]["base_url"] == "https://img.example/v1" and sink["p"]["api_key"] == "sk-img"
+
+
+@pytest.mark.parametrize("slot", ["assistant", "hermes"])
+def test_retired_slots_are_gone(hub, slot):
+    assert _run(hub.model_catalog(hub.ModelCatalogBody(slot=slot)))["error"] == "unknown_slot"
 
 
 def test_base_url_is_derived_from_provider_when_blank(hub, monkeypatch):
     sink: dict = {}
     _stub_agent(monkeypatch, sink)
-    _run(hub.model_catalog(hub.ModelCatalogBody(slot="assistant")))
+    _run(hub.model_catalog(hub.ModelCatalogBody(slot="agent")))
     assert sink["p"]["base_url"] == "https://api.deepseek.com"
 
 

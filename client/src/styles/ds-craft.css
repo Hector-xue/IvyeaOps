@@ -1830,6 +1830,8 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .hs-page .cnx-step.bad { color: var(--x-bad); }
 
 .hs-page .cnx-form { display: flex; flex-direction: column; gap: 12px; }
+.hs-page .cnx-form .hs-row2 { align-items: start; }
+.hs-page .cnx-form .hs-row2 .hs-label { min-height: 22px; }
 .hs-page .cnx-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hs-page .cnx-sub-title { font-size: 13px; font-weight: 600; color: var(--x-ink-2); margin-top: 2px; }
 .hs-page .cnx-src-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }

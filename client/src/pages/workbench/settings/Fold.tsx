@@ -48,7 +48,7 @@ export default function Fold({
   );
 }
 
-/** 一组折叠项的小标题（「更多设置」「旧兼容与运维」）。 */
+/** 一组折叠项的小标题（「更多设置」「运维」）。 */
 export function FoldGroup({ id, title, children, nav = false }: {
   id: string; title: string; children: ReactNode; nav?: boolean;
 }) {

@@ -92,7 +92,6 @@ def test_mode_only_for_write_steps_and_reenable_resets_to_trial():
 
 def test_neg_cleanup_without_scope_lists_candidates_but_creates_nothing(monkeypatch):
     """白名单是空的 ≠ 这个环节跑不了：列出候选，每条给一个「建工单」，自己不建。"""
-    from app.services.auto_reports import stores
     seen = _neg_fixture(monkeypatch)
     hs.save({"lingxing_scope_stores": ""})
 

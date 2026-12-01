@@ -559,7 +559,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // ?setup=1 —— 装成首次安装，进首启向导（连接那一步用的是系统配置同一套连接卡）。
   ["/setup/status", () => (new URLSearchParams(location.search).get("setup") === "1"
     ? { needs_setup: true, setup_done: false,
-        checks: { password_set: true, any_agent_found: true, agents: { "ivyea-agent": true }, apimart_set: false } }
+        checks: { password_set: true, any_agent_found: true, agents: { "ivyea-agent": true }, image_set: false } }
     : { needs_setup: false, checks: {} })],
   ["/setup/update-info", {
     current: "1.6.1", latest: "1.7.0", update_available: true,
@@ -910,14 +910,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       ivyea_agent_url: "http://127.0.0.1:8765", ivyea_agent_auto_start: true,
       ivyea_agent_provider: "deepseek", ivyea_agent_model: "deepseek-v4-flash",
       ivyea_agent_api_key: "sk-demo-agent", ivyea_agent_base_url: "",
-      assistant_provider: "deepseek", assistant_model: "deepseek-v4-flash",
-      assistant_api_key: "sk-demo-assistant", assistant_base_url: "",
       vision_provider: "siliconflow", vision_model: "Qwen/Qwen3-VL-30B-A3B-Instruct",
       vision_api_key: "sk-demo-vision", vision_base_url: "https://api.siliconflow.cn/v1",
-      apimart_key: "sk-demo-apimart", apimart_base: "https://api.apimart.ai/v1",
-      image_model: "", image_api_key: "", image_base_url: "",
-      text_ai_providers: "ivyea-agent,deepseek,assistant",
-      vision_ai_providers: "apimart,openai,assistant",
+      image_model: "gpt-image-2", image_api_key: "sk-demo-image", image_base_url: "https://img.example.com/v1",
       // ?nocred=1 —— 装成"agent 那边配好了、ops 这边空着"，专验那条红字提示
       ...(new URLSearchParams(location.search).get("nocred") === "1"
         ? { alert_app_id: "", alert_app_secret: "" }
@@ -937,7 +932,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       // 驾驶舱预热：开着，且 /cockpit/status 的 sync 段与这里一致
       cockpit_sync_enabled: true, cockpit_sync_minutes: 30, cockpit_sync_days: 7,
     },
-    secret_keys: ["apimart_key", "ivyea_agent_api_key", "vision_api_key", "alert_app_secret",
+    secret_keys: ["image_api_key", "ivyea_agent_api_key", "vision_api_key", "alert_app_secret",
                   "alert_webhook"],
   }],
   // 亚马逊官方 API。**故意给"凭据配好了、站点只配了一半"**：
@@ -945,7 +940,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 每个字段旁边的「测试」。detail **必须够长**：短句在哪种排版下都好看，只有长句
   // 才逼得出结果条的换行 —— .hs-key-inline 那一档（密钥输入框和按钮挤在同一排）
   // 只剩几十像素给结果条，验的就是它到底会换行还是把这一排顶出去。
-  ["/settings/test", { ok: true, detail: "连通正常：api.apimart.ai，模型 gpt-image-2 可用（耗时 1.2s）" }],
+  ["/settings/test", { ok: true, detail: "连通正常：img.example.com，模型 gpt-image-2 可用（耗时 1.2s）" }],
   // 自定义 MCP 数据源。**故意给一条"配了一半"的**：勾了首页板块、能力只配了
   // ASIN 卡片 —— 半配态才验得到"哪些板块还点不亮"的提示，全配的话那行永远不出现。
   ["/data-sources", {
@@ -1837,16 +1832,13 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return {
       version: { ok: true, detail: "1.6.1" },
       ivyea_agent: { ok: true, detail: "127.0.0.1:8765" },
-      apimart: { ok: false, detail: "未配置" },
+      image: { ok: true, detail: "已配置" },
       sorftime: { ok: true, detail: "已配置" },
       ollama: { ok: false, detail: "未安装" },
       brain_root: { ok: true, detail: "~/.ivyea/knowledge" },
-      openai: { ok: false, detail: "未配置" },
       ai_chain: {
-        text: { ok: true, detail: "至少一个文本 AI 可用" },
-        global_fallback: { ok: true, detail: "已配置" },
+        text: { ok: true, detail: "主脑可用" },
         vision: { ok: tier > 0, tier, tier_label: label, detail },
-        chain_order: "ivyea-agent, deepseek, assistant",
       },
       runners: {
         hermes: { ok: false, detail: "未安装" },
@@ -1870,11 +1862,15 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     items: MAILS().filter((m) => !url.includes("status=drafted") || m.status === "drafted"),
   })],
   // 自动化页（P3）。各种状态都给一个：正常 / 试运行 / 未启用 / 已停用 / 异常 / 被前置连接挡住。
+  ["/automation/runs/", (url: string) => {
+    const id = decodeURIComponent(url.split("/automation/runs/")[1]?.split(/[/?]/)[0] || "");
+    const run = AUTO().steps.flatMap((s: any) => s.runs).find((r: any) => r.id === id) as any;
+    return { ...(run || {}), report: run?.report || AUTO_REPORT, text: "", error: "" };
+  }],
   ["/automation/steps/", (url: string) => {
     const id = decodeURIComponent(url.split("/automation/steps/")[1]?.split(/[/?]/)[0] || "");
-    const s = AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
-    return { ...s, runs: AUTO_RUNS, prompt: s.kind === "schedule" ? "拉一下我所有店铺昨天的 SP 广告数据，找出花费高但 0 单的词……只读。" : undefined,
-      pending_items: s.pending ? [{ title: "否词 · cheap camping chair", link: "/store?tab=tickets", at: Date.now() / 1000 - 3600 }] : [] };
+    if (url.includes("/live")) return { report: AUTO_REPORT };
+    return AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
   }],
   ["/automation/overview", () => AUTO()],
   // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
@@ -1918,49 +1914,51 @@ function CONNS() {
   return items;
 }
 
-const AUTO_RUNS = [
-  { at: Date.now() / 1000 - 3 * 3600, status: "done", trigger: "scheduled",
-    summary: "## 昨日广告巡检\n1. 「露营椅自动-宽泛」花费 $42、0 单：建议否词 cheap camping chair\n2. JP-手动-精准 ACOS 31%，高于目标 23%：降竞价 10%" },
-  { at: Date.now() / 1000 - 27 * 3600, status: "error", trigger: "scheduled", summary: "IvyeaAgent 不可用：服务未连接" },
-];
+const AUTO_REPORT = {
+  verdict: "act", headline: "2 个词值得看：搜索量在涨，前十还没被品牌占满", at: Date.now() / 1000 - 3 * 3600, new_count: 1,
+  stats: [{ label: "扫了", value: "3 个种子词", sub: "" }, { label: "候选词", value: "46", sub: "" }, { label: "过线", value: "2", sub: "" }],
+  items: [
+    { id: "kw:folding stool", title: "folding step stool", level: "high", group: "机会词", image: "", why: "四周搜索量涨 38%，前十里 6 个店铺评论不到 500 条。",
+      facts: [{ label: "月搜索量", value: "41,200" }, { label: "CPC", value: "$0.86" }, { label: "点击集中度", value: "31%" }], streak: 1, is_new: true,
+      actions: [{ type: "link", label: "看市场报告", to: "/market?mode=keyword&q=folding+step+stool" },
+        { type: "call", label: "加进监控", name: "watch.add", args: { asin: "B000000001" }, detail: "ASIN=B000000001" }] },
+    { id: "kw:foot rest", title: "under desk foot rest", level: "mid", group: "机会词", image: "", why: "搜索量平稳，广告位便宜。",
+      facts: [{ label: "月搜索量", value: "22,800" }, { label: "CPC", value: "$0.54" }], streak: 3, actions: [] },
+  ],
+  gone: ["desk organizer"], notes: ["1 个种子词没取到数据：接口超时"], tables: [], body: "", fix: "", fix_link: "", muted: 0,
+};
 
 function AUTO() {
   const t = Date.now() / 1000;
+  const word: Record<string, string> = { normal: "正常", trial: "试运行", off: "未启用", stopped: "已停用", error: "异常" };
+  const run = (id: string, verdict: string, headline: string, ago: number, count = 0, report: unknown = null) =>
+    ({ id, at: t - ago, status: verdict === "error" ? "error" : "done", trigger: "scheduled", seconds: 11, headline, verdict, count, new: count ? 1 : 0, report });
   const st = (id: string, lane: string, kind: string, name: string, desc: string, state: string, extra: Record<string, unknown> = {}) => ({
-    id, lane, kind, name, desc, writes: false, link: "", when: "", state,
-    state_word: ({ normal: "正常", trial: "试运行", off: "未启用", stopped: "已停用", error: "异常" } as Record<string, string>)[state],
-    done: null, pending: 0, last_at: 0, note: "", blocked: "", toggle: true, mode: null, runs: [], ...extra,
+    id, lane, kind, name, desc, writes: false, link: "", when: "", cron: "", state, state_word: word[state], done: null, pending: 0,
+    last_at: 0, last: null, note: "", blocked: "", toggle: true, runnable: true, running: false, progress: "", mode: null, runs: [] as any[],
+    params: [], muted: [], pending_items: [], ...extra,
   });
+  const scan = run("r1", "act", AUTO_REPORT.headline, 3 * 3600, 2, AUTO_REPORT);
+  const patrol = run("r2", "nodata", "领星这几个店铺昨天没有广告数据", 5 * 3600);
+  const bad = run("r3", "error", "没跑成：领星凭证错误", 6 * 3600);
   return {
-    lanes: [
-      { id: "research", name: "选品调研" }, { id: "listing", name: "上架 Listing" }, { id: "ads", name: "广告" },
-      { id: "inventory", name: "库存补货" }, { id: "service", name: "售后客服" }, { id: "supply", name: "采购发货" },
-      { id: "custom", name: "自定义任务" }, { id: "sync", name: "数据同步" },
-    ],
+    lanes: [{ id: "market", name: "选品与市场" }, { id: "ads", name: "广告" }, { id: "inventory", name: "库存" },
+      { id: "service", name: "售后" }, { id: "custom", name: "自己写的" }, { id: "sync", name: "数据同步" }],
     steps: [
-      st("category_scan", "research", "schedule", "每日类目机会扫描", "在你监控的关键词里找搜索量涨、竞争还不高的细分词和新品。", "off", { when: "每天 08:00" }),
-      st("category_weekly", "research", "schedule", "每周类目周报", "监控的关键词和竞品上周有什么变化。", "normal", { when: "每周一 09:00", done: 1, last_at: t - 2 * 86400, task_id: "t2" }),
-      st("keyword_trend", "research", "schedule", "关键词趋势周报", "核心关键词的搜索量、点击集中度、广告竞价走势。", "off", { when: "每周一 09:30" }),
-      st("listing_jobs", "listing", "job", "Listing 套图作业", "采集、文案、整套主图在后台跑。", "normal", { done: 14, last_at: t - 5 * 3600, toggle: false, link: "/listing" }),
-      st("listing_watch", "listing", "schedule", "自有 Listing 变动监控", "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", "off", { when: "每天 10:00" }),
-      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "error", { when: "每天 09:00", done: 6, last_at: t - 3 * 3600, task_id: "t1", error: "IvyeaAgent 不可用：服务未连接" }),
-      st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00", link: "/store?tab=ads" }),
-      st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", done: 7, pending: 3, last_at: t - 86400 }),
-      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "normal", { when: "每天 08:30", done: 7, last_at: t - 5 * 3600, task_id: "t3" }),
-      st("restock", "inventory", "schedule", "补货建议", "按库存和近 30 天销量算每个 SKU 该补多少。", "off", { when: "每周三 09:00" }),
-      st("mail_sync", "service", "flag", "买家来信分类", "收亚马逊买家消息并分类。", "normal", { when: "每 5 分钟", done: 12, pending: 2, last_at: t - 120 }),
-      st("mail_draft", "service", "flag", "回复起草", "新的买家消息自动起草回复，等你改好点发送。", "off", { when: "收到即起草" }),
-      st("asin_alert", "service", "watch", "ASIN 异动", "监控的 ASIN 评分、排名、价格变了就提醒。", "normal", { done: 4, last_at: t - 7200, toggle: false }),
-      st("task:c1", "custom", "custom", "每周竞品 Listing 对比", "对比我和三个竞品的标题、五点……", "normal", { when: "每周五 15:00", done: 1, last_at: t - 4 * 86400, task_id: "c1" }),
-      st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false }),
-      st("cockpit_sync", "sync", "flag", "广告看板预热", "后台提前取好广告报表。", "normal", { when: "每 30 分钟", last_at: t - 900 }),
+      st("category_scan", "market", "schedule", "每日类目机会扫描", "在你监控的关键词里找搜索量涨、竞争还不高的细分词和新品。", "normal",
+        { when: "每天 08:00", cron: "0 8 * * *", last: scan, runs: [scan], task_id: "t0", params: [{ key: "min_volume", label: "月搜索量至少", value: 5000, min: 0, max: 1000000, unit: "" }] }),
+      st("category_weekly", "market", "schedule", "每周类目周报", "监控的关键词和竞品上周有什么变化。", "normal", { when: "每周一 09:00", running: true, stoppable: true, progress: "正在看第 2 / 3 个词" }),
+      st("listing_watch", "market", "schedule", "自有 Listing 变动监控", "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", "off", { when: "每天 10:00" }),
+      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "normal", { when: "每天 09:00", last: patrol, runs: [patrol] }),
+      st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", pending: 3,
+        pending_items: [{ title: "否词 · cheap folding stool", link: "/store?tab=tickets", at: t - 3600 }] }),
+      st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00" }),
+      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "error", { when: "每天 08:30", last: bad, runs: [bad], error: "领星凭证错误" }),
+      st("mail_sync", "service", "flag", "买家来信分类", "收亚马逊买家消息并分类。", "normal", { when: "每 5 分钟", pending: 2, last_at: t - 120 }),
+      st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false, runnable: false }),
     ],
-    header: { running: [{ label: "Listing 套图作业", link: "/automation?step=listing_jobs" }], running_count: 1,
-      done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
-    funnels: {
-      ads: [{ label: "巡检", value: 6 }, { label: "建议 / 候选", value: 7 }, { label: "待确认工单", value: 3 }, { label: "已执行", value: 2 }],
-      service: [{ label: "来信", value: 12 }, { label: "已分类", value: 12 }, { label: "待回复", value: 2 }, { label: "已回复", value: 9 }],
-    },
+    header: { running: [{ label: "每周类目周报", link: "/automation?step=category_weekly", progress: "正在看第 2 / 3 个词" }], running_count: 1,
+      enabled: 6, act: 1, done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
     generated_at: t,
   };
 }

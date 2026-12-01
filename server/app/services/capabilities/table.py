@@ -298,7 +298,7 @@ POST /api/automation/steps/{step_id}/config | automation.config | R2 | 调整环
 POST /api/automation/steps/{step_id}/mute | automation.mute | R2 | 不再提醒 | 让环节的某一条结论以后不再出现
 GET /api/automation/steps/{step_id}/live | automation.live | R0 | 环节现状 | 常驻监控、同步类环节现在的状态
 GET /api/automation/runs/{run_id} | automation.run_detail | R0 | 环节结论 | 看一次运行的完整结论：要处理的条目、依据、数字
-POST /api/automation/runs/{run_id}/act | automation.act | R4 | 执行结论里的动作 | 报告里的按钮由人在自动化页点；对话里直接调对应的板块能力
+POST /api/automation/runs/{run_id}/act | automation.act | X | 执行结论里的动作 | 报告里的按钮由人点；对话里直接调对应的板块能力
 GET /api/bi/status | bi.status | R0 | 经营分析状态 | 数据仓覆盖范围和同步状态
 POST /api/bi/sync | bi.sync | R2 | 同步经营数据 | 立刻跑一轮同步；enable 决定是否开自动同步
 GET /api/bi/overview | bi.overview | R0 | 经营总览 | 区间总览 | legacy=bi_query
@@ -337,7 +337,6 @@ POST /api/home/keyword-pulse | home.keyword_pulse | R1 | 刷新关键词 | 抓�
 POST /api/home/keyword-extends | home.keyword_extends_refresh | R1 | 拓展词 | 抓拓展词并打分 | L
 GET /api/home/keyword-extends | home.keyword_extends | R0 | 拓展词（缓存） | 上次的拓展词
 POST /api/home/keyword-extends-sales | home.keyword_extends_sales | R1 | 拓展词出单验证 | 给高分拓展词补出单证据 | L
-POST /api/assistant/chat | assistant.chat | X | 直连模型 | 任务台自己就是对话
 POST /api/assistant/image | assistant.image | R1 | 作图 | 提交作图 | legacy=image_generate
 POST /api/assistant/image/ref | assistant.image_ref | X | 存附图 | 前端上传附图用
 GET /api/assistant/image/ref/{ref_id} | assistant.image_ref_get | X | 取附图 | 取文件字节

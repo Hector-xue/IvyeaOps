@@ -962,15 +962,15 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
     """
     from app.services import lingxing_operate as op
     from app.services.auto_reports import model as m
-    from app.services.auto_reports import stores as st
+    from app.services.auto_reports import stores as store_engine
     try:
-        st._need_lingxing()      # noqa: SLF001
+        store_engine._need_lingxing()      # noqa: SLF001
         scope = [int(s) for s in str(_hs.get("lingxing_scope_stores") or "").replace("，", ",").split(",") if s.strip().isdigit()]
-        names = await st.ad_sids()
+        names = await store_engine.ad_sids()
         sids = scope or list(names)
         if not sids:
             return m.finish(m.report("nodata", "领星里没有开了广告的店"), ctx.prev, muted)
-        res = await st.neg_candidates(ctx, sids)
+        res = await store_engine.neg_candidates(ctx, sids)
     except m.EngineError as exc:
         return m.report("error", str(exc), fix=exc.fix, fix_link=exc.link)
     negs, errors = res["negs"], list(res["errors"])

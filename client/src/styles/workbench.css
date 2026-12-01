@@ -2422,7 +2422,7 @@ body::after{
 .hs-save-btn.hs-save-error{color:var(--red);border-color:rgba(248,113,113,.4)}
 .hs-save-btn.hs-save-saving{opacity:.6}
 .hs-fields{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
-.hs-field-group-title{font-size:var(--fs-10);font-weight:600;color:var(--t3);letter-spacing:.08em;text-transform:uppercase;margin:6px 0 -2px;padding-top:4px;border-top:1px dashed var(--b)}
+.hs-field-group-title{font-size:var(--fs-10);font-weight:600;color:var(--t3);letter-spacing:.08em;text-transform:uppercase;margin:6px 0 10px;padding-top:14px;border-top:1px solid var(--b)}
 .hs-field-group-title:first-child{margin-top:0;padding-top:0;border-top:none}
 .hs-advanced{margin:0 0 2px}
 .hs-advanced-toggle{display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:1px solid var(--b);border-radius:6px;padding:10px 16px;color:var(--t2);font-size:var(--fs-13);cursor:pointer;font-family:var(--font);transition:border-color .15s,background .15s;text-align:left}
