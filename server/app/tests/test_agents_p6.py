@@ -63,13 +63,11 @@ def test_models_claude_vs_other(client):
     assert om["provider"] == "codex" and "OPTIONS" in om["models"]
 
 
-def test_skills_and_mcp_stub(client):
+def test_skills_and_mcp_list(client):
     sk = client.get("/api/agents/providers/claude/skills").json()["data"]
     assert sk["skills"] == []
     mcp = client.get("/api/agents/providers/claude/mcp/servers").json()["data"]
-    assert "scopes" in mcp
-    scoped = client.get("/api/agents/providers/claude/mcp/servers", params={"scope": "user"}).json()["data"]
-    assert scoped["scope"] == "user" and scoped["servers"] == []
+    assert isinstance(mcp["servers"], list) and mcp["where"] == "~/.claude.json" and "claude mcp add" in mcp["add"]
 
 
 def test_active_model_ack(client):

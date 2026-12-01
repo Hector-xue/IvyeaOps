@@ -37,6 +37,10 @@ def run(coro):
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
+    # 有的测试文件会重新加载 app.core.config：hub_settings 是调用时才取它的，两份都要换掉，
+    # 不然这里 save 的值会留给后面的文件
+    from app.core import config as live
+    monkeypatch.setattr(live.settings, "data_dir", tmp_path)
     monkeypatch.setattr(secret_env, "get", lambda name, default="": default)
     asyncio.set_event_loop(asyncio.new_event_loop())
     schedules.init_db()

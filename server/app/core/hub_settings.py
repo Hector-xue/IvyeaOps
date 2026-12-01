@@ -255,9 +255,8 @@ _DEFAULTS: Dict[str, Any] = {
     "dsh_sessions_dir": "",      # /root/.dsh/sessions (DeepSeek Harness 会话)
     "hermes_node_bin": "",       # /root/.hermes/node/bin (PATH augment for spawns)
     "bun_bin": "",               # /root/.bun/bin (bun-based CLIs)
-    # ASIN/广告审计的默认执行智能体（选择器里 "auto" 解析到它）。默认 hermes——它是
-    # IvyeaOps 配好 skill + 数据源 MCP 的 runner，审计才能出结构化报告。空=hermes。
-    "audit_default_runner": "hermes",
+    # ASIN/广告审计的默认执行智能体（选择器里 "auto" 解析到它）。老配置里的 hermes 等同 ivyea-agent。
+    "audit_default_runner": "ivyea-agent",
 }
 
 _ENV_MAP: Dict[str, str] = {
