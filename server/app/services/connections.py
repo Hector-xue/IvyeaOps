@@ -259,8 +259,10 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
 
 async def _check_ai(deep: bool) -> Dict[str, Any]:
     from app.services import ivyea_agent_service as agent
-    cfg = _hs.load()
     avail = await asyncio.to_thread(agent.availability)
+    if await asyncio.to_thread(agent.adopt_legacy_brain, avail):     # 老用户只配过全局兜底：刚把它补给主脑
+        avail = await asyncio.to_thread(agent.availability)
+    cfg = _hs.load()
     health = avail.get("health") if isinstance(avail.get("health"), dict) else {}
     model = (health or {}).get("model") or {}
     key_status = str(model.get("key_status") or "")

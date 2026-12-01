@@ -4,15 +4,14 @@ Sibling of ``ai_synthesis_service`` but with a different deliverable: instead of
 a market-research report it produces a *copy-ready, on-site-only (纯白帽) launch
 playbook* for a given product + target price.
 
-Reuses the low-level streaming / fallback machinery from ``ai_synthesis_service``
-(CLI runners, apimart, deepseek, provider chain) — only the prompts and the two
+Reuses the low-level streaming machinery from ``ai_synthesis_service`` — only the prompts and the two
 public generators are new.
 
 Two entry points, mirroring the market module:
   • ``synthesize_native``  — ivyea-agent calls the Sorftime MCP tools itself,
                               then writes the playbook in one pass (preferred).
   • ``synthesize``         — fallback: caller pre-fetches the selected source, we feed
-                              it to the provider chain (deepseek / apimart / CLI).
+                              it to the main brain.
 """
 from __future__ import annotations
 

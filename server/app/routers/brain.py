@@ -938,9 +938,7 @@ async def chat_message_stream(session_id: str, body: ChatStreamBody,
         if not engine and "".join(parts).strip():
             engine = "hermes"
 
-        # Fall back to the unified global text chain (DeepSeek → Apimart → 全局兜底
-        # 大模型) when IvyeaAgent/Hermes are absent or produced nothing — so the
-        # knowledge-base chat still answers without any local agent.
+        # 知识库那条路没出字：用主脑的纯文本接口答一次。主脑也不通就把原因说出来。
         if not "".join(parts).strip():
             fallback_prompt = turn.get("prompt") or (turn.get("question") or body.content)
             try:
@@ -952,12 +950,12 @@ async def chat_message_stream(session_id: str, body: ChatStreamBody,
                     engine = "global"
             except Exception as e:  # noqa: BLE001
                 if not "".join(parts).strip():
-                    yield _sse({"type": "error", "detail": f"对话失败（IvyeaAgent 与全局兜底均不可用）：{e}"})
+                    yield _sse({"type": "error", "detail": f"对话失败：{e}"})
                     return
 
         answer = "".join(parts)
         if not answer.strip():
-            yield _sse({"type": "error", "detail": "未能生成回答：请确认 IvyeaAgent 服务在运行，或在「系统配置 → 全局兜底大模型」配置一个文本模型。"})
+            yield _sse({"type": "error", "detail": "未能生成回答：到「系统配置 → AI 模型」点检查，看主脑哪里没通。"})
             return
         try:
             assistant = bc.commit_chat_answer(session_id, answer, turn["citations"])

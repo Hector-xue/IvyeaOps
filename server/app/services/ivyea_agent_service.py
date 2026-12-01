@@ -556,16 +556,22 @@ def maybe_sync_agent_on_upgrade() -> None:
     threading.Thread(target=_bg, daemon=True).start()
 
 
-def _adopt_legacy_brain(status: dict[str, Any]) -> None:
-    """主脑没配、只配过老的「全局兜底」的用户：把那套账号补给主脑（只会发生一次）。"""
+def adopt_legacy_brain(status: dict[str, Any]) -> bool:
+    """主脑没配、只配过老的「全局兜底」的用户：把那套账号补给主脑（只会发生一次）。补了返回 True。"""
+    if not status.get("available"):
+        return False
     from app.core import settings_migrate
     model = (status.get("health") or {}).get("model") if isinstance(status.get("health"), dict) else {}
     model = model if isinstance(model, dict) else {}
     ready = bool(model.get("model")) and not str(model.get("key_status") or "missing").startswith("missing")
     try:
-        settings_migrate.adopt_brain(ready)
+        if not settings_migrate.adopt_brain(ready):
+            return False
+        sync_model_settings()
+        return True
     except Exception:  # noqa: BLE001
         logger.warning("主脑补配失败（旁路）", exc_info=True)
+        return False
 
 
 def ensure_available() -> dict[str, Any]:
@@ -573,7 +579,7 @@ def ensure_available() -> dict[str, Any]:
     current = availability()
     if current.get("available"):
         try:
-            _adopt_legacy_brain(current)
+            adopt_legacy_brain(current)
             sync_model_settings()
         except IvyeaAgentError:
             logger.debug("sync_model_settings 失败（旁路，已忽略）", exc_info=True)
@@ -594,6 +600,7 @@ def ensure_available() -> dict[str, Any]:
     refreshed = availability()
     if refreshed.get("available"):
         try:
+            adopt_legacy_brain(refreshed)
             sync_model_settings()
         except IvyeaAgentError:
             logger.debug("sync_model_settings 失败（旁路，已忽略）", exc_info=True)
