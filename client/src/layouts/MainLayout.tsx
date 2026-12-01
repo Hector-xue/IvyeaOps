@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties, type ReactElement } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, logout } from "../api/client";
 import { useAuth } from "../App";
@@ -102,6 +102,10 @@ export default function MainLayout() {
 
   // 「全部工具」浮层 —— 18 个板块的目录从侧栏搬进了它，见 components/ToolsOverlay。
   const [toolsOverlay, setToolsOverlay] = useState(false);
+  // 从收起的侧栏点开的：贴着那个图标；⌘K 开的：居中
+  const [toolsFromRail, setToolsFromRail] = useState(false);
+  const toolsBtn = useRef<HTMLButtonElement>(null);
+  const closeTools = useCallback(() => setToolsOverlay(false), []);
   const [toolsExpanded, setToolsExpanded] = useState(
     // 没表过态就默认展开：工具收在一个折叠组里、又被两百条会话压在下面，等于找不到。
     () => localStorage.getItem(TOOLS_OPEN_KEY) !== "0");
@@ -252,6 +256,7 @@ export default function MainLayout() {
       const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || el?.isContentEditable) return;
       e.preventDefault();
+      setToolsFromRail(false);
       setToolsOverlay((v) => !v);
     };
     window.addEventListener("keydown", onKey);
@@ -562,9 +567,10 @@ export default function MainLayout() {
                 {toolGroups.length > 0 && (
                   <>
                     <button
+                      ref={toolsBtn}
                       className={"ni ni-group" + (toolsExpanded ? " open" : "")}
                       onClick={() => {
-                        if (railCollapsed) { setToolsOverlay(true); return; }  // 收起态点它开浮层
+                        if (railCollapsed) { setToolsFromRail(true); setToolsOverlay((v) => !v); return; }
                         setToolsExpanded((v) => { localStorage.setItem(TOOLS_OPEN_KEY, v ? "0" : "1"); return !v; });
                       }}
                       title={railCollapsed ? `全部工具（${toolCount}）` : "全部工具"}
@@ -710,7 +716,8 @@ export default function MainLayout() {
       </div>
       <ToolsOverlay
         open={toolsOverlay}
-        onClose={() => setToolsOverlay(false)}
+        onClose={closeTools}
+        anchor={toolsFromRail ? toolsBtn : null}
         visibility={visibility}
       />
       {manualOpen && <ManualModal onClose={() => setManualOpen(false)} />}

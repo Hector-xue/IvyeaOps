@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import Icon from "../Icon";
-import SheetSelect from "../SheetSelect";
+import ChipMenu from "./ChipMenu";
 import {
   APPROVAL_MODES,
   APPROVAL_INFO,
@@ -82,6 +82,7 @@ export default function Composer({
   onQueueRemove,
   skills,
   workspaces,
+  workspacePaths,
   onNewWorkspace,
   references = [],
   picked = [],
@@ -124,6 +125,8 @@ export default function Composer({
   onQueueRemove?: (id: string) => void;
   skills: IvyeaSkillInfo[];
   workspaces: string[];
+  /** 工作区 → 绑的目录，菜单里当副标题。 */
+  workspacePaths?: Record<string, string>;
   /** 点了下拉里的「新建工作区…」。由 Console 弹出创建流程。 */
   onNewWorkspace?: () => void;
   /** @ 可引用的知识库条目（卡片/上传件）。 */
@@ -425,14 +428,10 @@ export default function Composer({
   // **新建入口放进这个下拉里**。此前它只在左栏的「工作区 +」上 —— 而用户想切
   // 工作区时点的是这里，点开却只有"默认工作区"一个选项、也没有别的出口，
   // 看起来就是个坏掉的控件。要在用户产生意图的地方给出路，而不是让他去别处找。
-  const NEW_WS = "__new__";
-  const workspaceOptions = [
-    ...(workspaces.length ? workspaces : ["默认工作区"]).map((w) => ({
-      value: w, label: w,
-      sub: w === "默认工作区" ? "不绑目录，Agent 只在会话里工作" : undefined,
-    })),
-    { value: NEW_WS, label: "＋ 新建工作区…", sub: "绑一个目录，Agent 的文件操作就在那里面" },
-  ];
+  const workspaceOptions = (workspaces.length ? workspaces : ["默认工作区"]).map((w) => ({
+    value: w, label: w, icon: "file",
+    sub: w === "默认工作区" ? "不绑目录，只在会话里工作" : workspacePaths?.[w] || undefined,
+  }));
 
   // 档位配色：只读安静、审批放行提醒、完全放行警示。**危险的那档必须一眼看出来**，
   // 否则用户会在没意识到的情况下让 Agent 直接改线上数据。
@@ -565,25 +564,25 @@ export default function Composer({
           </button>
           <input ref={fileRef} type="file" multiple style={{ display: "none" }} onChange={pickFile} />
 
-          <SheetSelect
-            className="cc-chip xsel-compact"
-            title="工作区 —— 决定 Agent 在哪个目录里读写文件"
+          <ChipMenu
+            className="cc-chip-ws"
+            icon="file"
+            label={value.workspace}
+            title="工作区：Agent 在哪个目录里读写文件"
             value={value.workspace}
-            onChange={(v) => { if (v === NEW_WS) onNewWorkspace?.(); else onChange({ workspace: v }); }}
+            onChange={(v) => onChange({ workspace: v })}
             options={workspaceOptions}
-            ariaLabel="工作区"
-            leading={<Icon name="file" size={14} />}
-            dropdownClassName="cc-sheet"
+            footer={onNewWorkspace ? { icon: "plus", label: "新建工作区", onClick: onNewWorkspace } : undefined}
           />
-          <SheetSelect
-            className={"cc-chip xsel-compact cc-chip-mode tone-" + approvalTone}
-            title={"审批档位 —— " + APPROVAL_INFO[value.approval].hint}
+          <ChipMenu
+            className={"cc-chip-mode tone-" + approvalTone}
+            icon={"mode-" + value.approval}
+            label={APPROVAL_INFO[value.approval].label}
+            title="审批档位：Agent 能改到什么程度"
             value={value.approval}
+            width={336}
             onChange={(v) => onChange({ approval: v as ApprovalMode })}
-            options={APPROVAL_MODES.map((m) => ({ value: m.value, label: m.label, sub: m.hint }))}
-            ariaLabel="审批档位"
-            leading={<Icon name={"mode-" + value.approval} size={14} />}
-            dropdownClassName="cc-sheet cc-sheet-mode"
+            options={APPROVAL_MODES.map((m) => ({ value: m.value, label: m.label, sub: m.hint, icon: "mode-" + m.value, tone: m.tone }))}
           />
           {/*
             * 目标模式。放在审批档位右边，因为它俩回答的是同一类问题："这一轮会

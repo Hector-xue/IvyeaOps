@@ -2129,3 +2129,97 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   .dsx-table.amx td.amx-act { position: absolute; top: 10px; right: 8px; width: auto; }
   .dsx-table.amx td.amx-state { display: block; margin-bottom: 4px; }
 }
+
+/* ── 60. 浮层（pop-* / dir-*）：芯片菜单、模型选择、板块目录共用 ──────────────
+   实底白卡、一层软投影、12px 圆角；行高够点，标题一行、说明一行，选中只用一个勾。
+   光标（键盘 / 悬停）是浅底，选中不再整块涂绿。 */
+.pop { z-index: 10040; display: flex; flex-direction: column; overflow: hidden; background: var(--x-card); color: var(--x-ink);
+  border-radius: 14px; box-shadow: 0 0 0 1px var(--x-line-2), var(--x-shadow-pop); font-family: var(--font); font-size: 14px;
+  transform-origin: top left; animation: pop-in .15s var(--x-ease); }
+.pop.is-up { transform-origin: bottom left; }
+.pop.is-side { transform-origin: left top; }
+@keyframes pop-in { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+.pop button { font-family: inherit; }
+.pop-list { padding: 6px; overflow-y: auto; outline: none; min-height: 0; overscroll-behavior: contain; }
+.pop-row { appearance: none; border: 0; background: none; width: 100%; text-align: left; cursor: pointer; color: var(--x-ink); display: flex; align-items: center; gap: 12px;
+  min-height: 36px; padding: 6px 10px; border-radius: 9px; font-size: 14px; }
+.pop-row.rich { padding: 9px 10px; }
+.pop-row.cursor { background: var(--x-hover); }
+.pop-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.pop-tx b { font-weight: 500; color: var(--x-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-tx small { font-size: 12px; line-height: 1.5; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-row.on .pop-tx b { font-weight: 600; }
+.pop-tx.line { flex-direction: row; gap: 10px; align-items: baseline; }
+.pop-tx.line b { flex-shrink: 0; max-width: 55%; }
+.pop-ok { color: var(--x-brand); flex-shrink: 0; }
+.pop-ic { width: 34px; height: 34px; border-radius: 9px; background: var(--x-wash); color: var(--x-ink-2); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pop-ic.plain { width: 20px; height: 20px; background: none; color: var(--x-ink-3); }
+.pop-row.tone-calm .pop-ic { background: var(--x-good-soft); color: var(--x-good); }
+.pop-row.tone-warn .pop-ic { background: var(--x-warn-soft); color: var(--x-warn); }
+.pop-row.tone-danger .pop-ic { background: var(--x-bad-soft); color: var(--x-bad); }
+.pop-foot { border-top: 1px solid var(--x-line); padding: 6px; flex-shrink: 0; }
+.pop-foot.split { display: flex; justify-content: space-between; gap: 8px; }
+.pop-act { appearance: none; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: var(--x-ink-2); }
+.pop-act:hover { background: var(--x-hover); color: var(--x-ink); }
+.pop-act.sure { background: var(--x-warn-soft); color: var(--x-warn); }
+.pop-act:disabled { opacity: .45; cursor: default; }
+.pop-search { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 46px; border-bottom: 1px solid var(--x-line); flex-shrink: 0; color: var(--x-ink-3); }
+.pop .pop-search input, html[data-skin] .pop .pop-search input { flex: 1; min-width: 0; appearance: none; border: 0 !important; background: none !important; box-shadow: none !important; outline: none !important;
+  padding: 0 !important; margin: 0; height: 100%; border-radius: 0 !important; font: 400 14px var(--font); color: var(--x-ink); }
+.pop-search input::placeholder { color: var(--x-ink-3); }
+.pop-search kbd { font: 400 12px var(--font); color: var(--x-ink-3); padding: 1px 6px; border-radius: 5px; background: var(--x-hover); border: 0; }
+.pop-hd { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 4px; font-size: 12px; color: var(--x-ink-3); }
+.pop-hd button { appearance: none; border: 0; background: none; cursor: pointer; color: var(--x-ink-3); padding: 4px; border-radius: 6px; display: inline-flex; opacity: 0; transition: opacity .14s; }
+.pop-group:hover .pop-hd button, .pop-hd button:focus-visible, .pop-hd button.spin { opacity: 1; }
+.pop-hd button.spin svg { animation: auto-spin .8s linear infinite; }
+.pop-note { padding: 14px 12px; font-size: 13px; color: var(--x-ink-3); }
+.pop-note.bad { color: var(--x-bad); }
+@supports not selector(::-webkit-scrollbar) { .pop-list, .dir-list { scrollbar-width: thin; scrollbar-color: var(--x-line-2) transparent; } }
+.pop-list::-webkit-scrollbar, .dir-list::-webkit-scrollbar { width: 8px; }
+.pop-list::-webkit-scrollbar-button, .dir-list::-webkit-scrollbar-button { display: none; }
+.pop-list::-webkit-scrollbar-track, .dir-list::-webkit-scrollbar-track { background: transparent; }
+.pop-list::-webkit-scrollbar-thumb, .dir-list::-webkit-scrollbar-thumb { background: var(--x-line-2); border-radius: 4px; border: 2px solid var(--x-card); }
+
+.pop-back { position: fixed; inset: 0; z-index: 10040; background: rgb(0 0 0 / .32); animation: dir-fade .16s ease-out; }
+.pop.is-sheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 78dvh; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: pop-sheet .22s var(--x-ease); }
+@keyframes pop-sheet { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.pop-grip { width: 36px; height: 4px; border-radius: 2px; background: var(--x-line-2); margin: 10px auto 4px; flex-shrink: 0; }
+.pop-sheet-t { padding: 6px 18px 4px; font-size: 13px; color: var(--x-ink-3); }
+.pop.is-sheet .pop-row { min-height: 46px; }
+.pop.is-sheet .pop-tx small { white-space: normal; }
+
+.dir-list { overflow-y: auto; padding: 4px 10px 12px; min-height: 0; overscroll-behavior: contain; }
+.dir-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.dir-cell { position: relative; border-radius: 10px; min-width: 0; }
+.dir-cell.cursor { background: var(--x-hover); }
+.dir-go { appearance: none; border: 0; background: none; width: 100%; text-align: left; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 8px 34px 8px 8px; border-radius: 10px; color: var(--x-ink); font-size: 14px; }
+.dir-cell .pop-ic { color: var(--x-brand); background: var(--x-brand-soft); }
+.dir-pin { appearance: none; border: 0; background: none; cursor: pointer; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; border-radius: 7px; color: var(--x-ink-3);
+  display: inline-flex; align-items: center; justify-content: center; opacity: 0; }
+.dir-cell:hover .dir-pin, .dir-pin.on, .dir-pin:focus-visible { opacity: 1; }
+.dir-pin.on { color: var(--x-brand); }
+.dir-pin:hover { background: var(--x-hover); color: var(--x-ink); }
+@media (hover: none) { .dir-pin { opacity: 1; } }
+.dir-back { position: fixed; inset: 0; z-index: 10040; background: rgb(16 24 18 / .24); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; animation: dir-fade .14s ease-out; }
+@keyframes dir-fade { from { opacity: 0; } to { opacity: 1; } }
+.pop.is-center { width: min(640px, 100%); max-height: 72vh; transform-origin: top center; }
+.pop.is-center .pop-search { height: 54px; }
+.pop.is-center .pop-search input { font-size: 16px !important; }
+@media (max-width: 640px) {
+  .dir-grid { grid-template-columns: 1fr; }
+  .dir-back { padding: 12px 10px; }
+  .pop.is-center { max-height: 84dvh; }
+}
+
+.cc-chip .cc-chip-chev { color: var(--x-ink-3); transition: transform .16s var(--x-ease); flex-shrink: 0; }
+.cc-chip.is-open .cc-chip-chev { transform: rotate(180deg); }
+.cc-chip.is-open:not(.tone-warn):not(.tone-danger) { background: var(--x-hover); color: var(--x-ink); }
+.cc-chip-menu .cc-chip-label { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .cc-chip-ws .cc-chip-label, .cc-chip-mode .cc-chip-label, .cc-chip .cc-chip-chev { display: none; } }
+/* 输入 / 和 @ 时的菜单：和芯片的浮层同一套观感 */
+.cc-composer .cc-menu { border: 0; border-radius: 14px; background: var(--x-card); box-shadow: 0 0 0 1px var(--x-line-2), var(--x-shadow-pop); padding: 6px; animation: pop-in .15s var(--x-ease); transform-origin: bottom left; }
+.cc-composer .cc-menu-head { font-size: 12px; letter-spacing: 0; color: var(--x-ink-3); padding: 6px 10px 4px; }
+.cc-composer .cc-menu-item { min-height: 36px; padding: 6px 10px; border-radius: 9px; font-size: 14px; color: var(--x-ink); }
+.cc-composer .cc-menu-item.active, .cc-composer .cc-menu-item:hover { background: var(--x-hover); color: var(--x-ink); }
+.cc-composer .cc-menu-hint { font-size: 12px; color: var(--x-ink-3); max-width: 46%; }
+@media (prefers-reduced-motion: reduce) { .pop, .pop-back, .dir-back, .cc-composer .cc-menu { animation: none; } }

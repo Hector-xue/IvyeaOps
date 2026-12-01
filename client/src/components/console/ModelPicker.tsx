@@ -11,12 +11,9 @@
  * 那是个扁平列表。中转商一家就能列出 90+ 个模型，没有搜索和分组的话，找一个模型
  * 要滚十几屏。
  */
-import {
-  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
-  type CSSProperties,
-} from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
+import Pop from "../Pop";
 import {
   ivyeaModelProviders, ivyeaProviderModels, providerKeyReady,
   type IvyeaProvider,
@@ -42,11 +39,6 @@ type Row = {
   ready: boolean;
   keyEnv: string;
 };
-
-/** 走订阅登录（而不是填 API key）的那几家。 */
-const OAUTH_PROVIDERS = new Set([
-  "qwen-oauth", "openai-codex", "kimi-code", "anthropic-oauth", "google-gemini-cli", "copilot",
-]);
 
 /**
  * provider 清单每次开面板都拉一遍太浪费（23 家 + 能力矩阵），进程内存一份。
@@ -94,7 +86,6 @@ export default function ModelPicker({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<CSSProperties>({});
   const [providers, setProviders] = useState<IvyeaProvider[]>(providerCache || []);
   const [loading, setLoading] = useState(false);
   const [loadErr, setLoadErr] = useState("");
@@ -107,57 +98,10 @@ export default function ModelPicker({
   const [confirmDefault, setConfirmDefault] = useState("");
   const [savingDefault, setSavingDefault] = useState(false);
 
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // ── 定位：portal 到 body + fixed，免得被输入框那一层 overflow 裁掉 ────────
-  const computePos = useCallback(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const vh = window.innerHeight;
-    const width = Math.min(380, Math.max(280, window.innerWidth - 24));
-    const spaceAbove = r.top;
-    const spaceBelow = vh - r.bottom;
-    // 输入框在页面底部，面板绝大多数时候要向上开。
-    const openUp = spaceAbove > spaceBelow;
-    // **高度要按那个方向剩下多少来定。** 一律给 440 的话，空会话态（输入框在页面
-    // 正中）往上只剩 430 多，面板顶部会被切到视口外面去 —— 搜索框整条看不见。
-    const maxH = Math.max(200, Math.min(440, (openUp ? spaceAbove : spaceBelow) - 12));
-    const left = Math.max(12, Math.min(Math.round(r.right - width), window.innerWidth - width - 12));
-    const s: CSSProperties = { position: "fixed", left, width, maxHeight: maxH };
-    if (openUp) { s.bottom = Math.round(vh - r.top + 6); s.top = "auto"; }
-    else { s.top = Math.round(r.bottom + 6); s.bottom = "auto"; }
-    setPos(s);
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    computePos();
-    const on = () => computePos();
-    window.addEventListener("scroll", on, true);
-    window.addEventListener("resize", on);
-    return () => {
-      window.removeEventListener("scroll", on, true);
-      window.removeEventListener("resize", on);
-    };
-  }, [open, computePos]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!wrapRef.current?.contains(t) && !panelRef.current?.contains(t)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   // `/model` 命令：外部信号打开面板。
   useEffect(() => {
@@ -203,7 +147,7 @@ export default function ModelPicker({
   }, [open, loadProviders]);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 30);
+    if (open) setTimeout(() => (inputRef.current || listRef.current)?.focus(), 30);
     else { setQuery(""); setActive(0); setConfirmDefault(""); }
   }, [open]);
 
@@ -247,6 +191,8 @@ export default function ModelPicker({
 
   useEffect(() => { setActive(0); }, [query]);
 
+  const close = useCallback(() => setOpen(false), []);
+
   const pick = (id: string) => {
     onChange(id);
     setOpen(false);
@@ -279,140 +225,80 @@ export default function ModelPicker({
   };
 
   return (
-    <div ref={wrapRef} className="mp-wrap">
+    <div className="mp-wrap">
       <button
+        ref={wrapRef}
         type="button"
-        className={"cc-chip cc-chip-model" + (value ? " mp-overridden" : "")}
+        className={"cc-chip cc-chip-model" + (value ? " mp-overridden" : "") + (open ? " is-open" : "")}
         onClick={() => { if (!disabled) (switchable ? setOpen((o) => !o) : onOpenSettings()); }}
         title={switchable
-          ? "本轮主脑 —— 点击切换（只影响这条会话）"
-          : "当前主脑模型 · 点击去「系统配置」切换（当前 IvyeaAgent 版本不支持按会话切换）"}
+          ? "这条会话用哪个模型"
+          : "当前模型 · 点击去「系统配置」切换（当前 IvyeaAgent 版本不支持按会话切换）"}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
       >
         <Icon name="model" size={14} />
         <span className="cc-chip-label">{label}</span>
-        {switchable && <span className="mp-caret" aria-hidden>{open ? "▴" : "▾"}</span>}
+        {switchable && <Icon name="chev-down" size={12} className="cc-chip-chev" />}
       </button>
 
-      {open && createPortal(
-        <div ref={panelRef} className="mp-panel" style={pos} role="listbox" onKeyDown={onKeyDown}>
-          <div className="mp-head">
-            <Icon name="search" size={13} />
-            <input
-              ref={inputRef}
-              className="mp-search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜模型或厂商…"
-              spellCheck={false}
-            />
-            <button type="button" className="mp-x" onClick={() => setOpen(false)} title="关闭">
-              <Icon name="close" size={13} />
-            </button>
+      <Pop anchor={wrapRef} open={open} onClose={close} align="end" width={340} maxHeight={440} label="选模型" title="这条会话用哪个模型"
+           className="pop-model" onKeyDown={onKeyDown}>
+        {(flat.length > 7 || query) && (
+          <div className="pop-search">
+            <Icon name="search" size={15} />
+            <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜模型" spellCheck={false} aria-label="搜模型" />
           </div>
-
-          <div className="mp-body">
-            {/* 跟随全局永远排第一：它是"回到默认"的那条路，找不到它的人只能重开页面。 */}
-            <button
-              type="button"
-              className={"mp-row mp-row-global" + (value ? "" : " active")}
-              onClick={() => pick("")}
-            >
-              <span className="mp-row-name">跟随全局主脑</span>
-              <span className="mp-row-sub">{currentLabel || "未配置"}</span>
-              {!value && <span className="mp-check" aria-hidden>✓</span>}
+        )}
+        <div className="pop-list" role="listbox" tabIndex={-1} ref={listRef}>
+          {/* 跟随全局永远排第一：它是"回到默认"的那条路，找不到它的人只能重开页面。 */}
+          {!query && (
+            <button type="button" role="option" aria-selected={!value} className={"pop-row rich" + (value ? "" : " on")} onClick={() => pick("")}>
+              <span className="pop-tx"><b>跟随主脑</b><small>{currentLabel || "还没配"}</small></span>
+              {!value && <Icon name="step-ok" size={15} className="pop-ok" />}
             </button>
-
-            {loading && providers.length === 0 && <div className="mp-note">正在取模型清单…</div>}
-            {!loading && loadErr && (
-              <div className="mp-note mp-note-err">
-                {loadErr}
-                <button type="button" className="mp-link" onClick={onOpenSettings}>去系统配置</button>
+          )}
+          {loading && providers.length === 0 && <div className="pop-note">正在取模型清单…</div>}
+          {!loading && loadErr && <div className="pop-note bad">{loadErr}</div>}
+          {groups.ready.map((g) => (
+            <div key={g.p.id} className="pop-group">
+              <div className="pop-hd">
+                <span>{g.p.label || g.p.id}</span>
+                <button type="button" title="重新拉取这家的模型清单" aria-label="重新拉取模型清单" disabled={refreshing === g.p.id}
+                        className={refreshing === g.p.id ? "spin" : ""} onClick={() => void refreshProvider(g.p.id)}>
+                  <Icon name="regenerate" size={13} />
+                </button>
               </div>
-            )}
-
-            {groups.ready.map((g) => (
-              <div key={g.p.id} className="mp-group">
-                <div className="mp-group-hd">
-                  <span>{g.p.label || g.p.id}</span>
-                  <button
-                    type="button"
-                    className="mp-refresh"
-                    title="重新拉取这家的模型清单"
-                    disabled={refreshing === g.p.id}
-                    onClick={(e) => { e.stopPropagation(); void refreshProvider(g.p.id); }}
-                  >
-                    {refreshing === g.p.id ? "…" : <Icon name="regenerate" size={12} />}
+              {g.rows.length === 0 && <div className="pop-note">点右边的刷新拉一次清单</div>}
+              {g.rows.map((r) => {
+                const idx = flat.indexOf(r);
+                return (
+                  <button key={r.id} type="button" role="option" aria-selected={r.id === value}
+                          className={"pop-row" + (r.id === value ? " on" : "") + (idx === active ? " cursor" : "")}
+                          onClick={() => pick(r.id)} onMouseEnter={() => setActive(idx)}>
+                    <span className="pop-tx"><b>{r.model}</b></span>
+                    {r.id === value && <Icon name="step-ok" size={15} className="pop-ok" />}
                   </button>
-                </div>
-                {g.rows.length === 0 && (
-                  <div className="mp-note">没有内置清单，点上面的刷新去拉一次。</div>
-                )}
-                {g.rows.map((r) => {
-                  const idx = flat.indexOf(r);
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className={"mp-row" + (r.id === value ? " active" : "") + (idx === active ? " cursor" : "")}
-                      onClick={() => pick(r.id)}
-                      onMouseEnter={() => setActive(idx)}
-                    >
-                      <span className="mp-row-name">{r.model}</span>
-                      {r.id === value && <span className="mp-check" aria-hidden>✓</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-
-            {groups.notReady.length > 0 && (
-              <div className="mp-group mp-group-off">
-                <div className="mp-group-hd"><span>未配置密钥</span></div>
-                {groups.notReady.map((p) => {
-                  // 订阅制那几家不是"填密钥"而是"去登录"。写成填密钥会让人一直在
-                  // 找一个根本不存在的输入框。
-                  const oauth = OAUTH_PROVIDERS.has(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="mp-row mp-row-off"
-                      onClick={onOpenSettings}
-                      title={oauth ? "去「系统配置 → 订阅登录」登录这个账号"
-                                   : `去系统配置填 ${keyEnvOf(p) || "密钥"}`}
-                    >
-                      <span className="mp-row-name">{p.label || p.id}</span>
-                      <span className="mp-row-sub">{oauth ? "去登录" : (keyEnvOf(p) || "需授权")}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div className="mp-foot">
-            <button type="button" className="mp-link" onClick={onOpenSettings}>
-              <Icon name="settings" size={12} /> 系统配置
+                );
+              })}
+            </div>
+          ))}
+          {!loading && !!query && !flat.length && <div className="pop-note">没有叫这个的</div>}
+        </div>
+        <div className="pop-foot split">
+          <button type="button" className="pop-act" onClick={() => { close(); onOpenSettings(); }}>
+            <Icon name="settings" size={14} />{groups.notReady.length ? "连接别家模型" : "模型设置"}
+          </button>
+          {value && onSetDefault && (
+            <button type="button" className={"pop-act" + (confirmDefault === value ? " sure" : "")} onClick={() => void doSetDefault()}
+                    disabled={savingDefault || !!(chosenProvider && !providerKeyReady(String(chosenProvider.key_status || "")))}
+                    title="把它设成主脑：对所有人和定时任务生效">
+              {savingDefault ? "保存中…" : confirmDefault === value ? "确定？全局生效" : "设为主脑"}
             </button>
-            {value && onSetDefault && (
-              <button
-                type="button"
-                className={"mp-default" + (confirmDefault === value ? " confirm" : "")}
-                onClick={() => void doSetDefault()}
-                disabled={savingDefault || !!(chosenProvider && !providerKeyReady(String(chosenProvider.key_status || "")))}
-                title="把这个模型写成全局默认（对所有用户和定时任务生效）"
-              >
-                {savingDefault ? "保存中…"
-                  : confirmDefault === value ? "确定？全局生效" : "设为默认"}
-              </button>
-            )}
-          </div>
-        </div>,
-        document.body,
-      )}
+          )}
+        </div>
+      </Pop>
     </div>
   );
 }

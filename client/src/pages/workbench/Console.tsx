@@ -39,6 +39,7 @@ import DockMeta from "../../components/console/DockMeta";
 import ApprovalCard, { ApprovalReceipt, groupApprovals } from "../../components/console/ApprovalCard";
 import QuestionCard from "../../components/console/QuestionCard";
 import GoalCard from "../../components/console/GoalCard";
+import FolderPicker from "../../components/console/FolderPicker";
 import Composer, { approvalPayload, type ApprovalMode, type ComposerDoc, type ComposerRef, type ComposerValue } from "../../components/console/Composer";
 import ArtifactRail, { type RailApproval, type RailTodo } from "../../components/console/ArtifactRail";
 import FollowUps from "../../components/console/FollowUps";
@@ -418,7 +419,9 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
 
   const [skills, setSkills] = useState<IvyeaSkillInfo[]>([]);
   const [presets, setPresets] = useState<ConsolePreset[]>([]);
+  const isAdmin = role === "admin";
   const [workspaces, setWorkspaces] = useState<string[]>(["默认工作区"]);
+  const [wsPaths, setWsPaths] = useState<Record<string, string>>({});
   const [references, setReferences] = useState<ComposerRef[]>([]);
   const [picked, setPicked] = useState<ComposerRef[]>([]);
   const [images, setImages] = useState<string[]>([]);
@@ -522,6 +525,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
         if (!alive) return;
         const names = (d.workspaces || []).map((w) => w.name);
         if (names.length) setWorkspaces(names);
+        setWsPaths(Object.fromEntries((d.workspaces || []).map((w) => [w.name, w.path || ""])));
       })
       .catch(() => void 0);
     return () => { alive = false; };
@@ -585,25 +589,28 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   //
   // 放在这里而不是只留在左栏：用户想换工作区时点的是输入框那个 chip，
   // 在那儿给出路，比让他去左栏找一个「+」自然得多。
-  const newWorkspace = useCallback(async () => {
-    const name = window.prompt("工作区名称（例如：我的店铺资料）");
-    if (!name || !name.trim()) return;
-    const path = window.prompt(
-      "绑定目录的绝对路径（Agent 的文件读写就发生在这个目录里）。\n" +
-      "留空则不绑目录 —— 那样它只能在会话里工作，碰不到你的文件。", "") || "";
+  // 选一个目录就够了，名字取目录名 —— 原来连弹两个浏览器原生输入框，还要人手敲绝对路径。
+  const [pickingWs, setPickingWs] = useState(false);
+  const newWorkspace = useCallback(() => setPickingWs(true), []);
+  const createWorkspace = useCallback(async (path: string) => {
+    const base = path.split(/[\\/]/).filter(Boolean).pop() || "工作区";
+    let name = base;
+    for (let n = 2; workspaces.includes(name); n++) name = `${base} ${n}`;
     try {
-      await consoleWorkspaceCreate(name.trim(), path.trim());
+      await consoleWorkspaceCreate(name, path);
       const d = await consoleSessions();
-      const names = (d.workspaces || []).map((w) => w.name);
-      if (names.length) setWorkspaces(names);
-      patch({ workspace: name.trim() });
+      const rows = d.workspaces || [];
+      if (rows.length) setWorkspaces(rows.map((w) => w.name));
+      setWsPaths(Object.fromEntries(rows.map((w) => [w.name, w.path || ""])));
+      patch({ workspace: name });
       notifyConsoleSessionsChanged();
-      notify("success", path.trim() ? `已创建并切到「${name.trim()}」，目录：${path.trim()}`
-                               : `已创建并切到「${name.trim()}」（未绑目录）`);
+      notify("success", `已建好并切到「${name}」`);
     } catch (e) {
-      notify("error", errText(e, "工作区创建失败"));
+      notify("error", errText(e, "没有建成"));
     }
-  }, [notify]);
+    // patch 定义在后面，函数体里用得到、依赖数组里还取不到
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaces, notify]);
 
   // ── 侧边栏「新建任务」────────────────────────────────────────────────────
   const resetSession = useCallback(() => {
@@ -1533,7 +1540,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       attaching={attaching}
       skills={skills}
       workspaces={workspaces}
-      onNewWorkspace={newWorkspace}
+      workspacePaths={wsPaths}
+      onNewWorkspace={isAdmin ? newWorkspace : undefined}
       references={references}
       picked={picked}
       onPickedChange={setPicked}
@@ -1886,6 +1894,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       {/* 引用来源里的站内原文查看器。挂在这里而不是每条引用各自持有一个：
           一屏可能有十几条引用，浮层只该有一个。 */}
       <SourceViewer />
+
+      {pickingWs && <FolderPicker onClose={() => setPickingWs(false)} onPick={(p) => void createWorkspace(p)} />}
 
       {/* 产物预览抽屉。和引用查看器一样只该有一个：一屏可能有十几张文件卡片。 */}
       {previewFile && (
