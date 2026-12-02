@@ -25,8 +25,9 @@ export type DataSourceMeta = {
 export const DATA_SOURCES: DataSourceMeta[] = [
   { id: "sorftime", name: "Sorftime", ready: true, surfaces: ["market", "playbook", "home"] },
   { id: "sellersprite", name: "卖家精灵", ready: true, surfaces: ["market", "playbook", "home"] },
-  // SIF 不是「即将支持」：它已经接进了分析工具（关键词竞争 / 竞品反查），只是看板、调研、打法没有它的采集通道
-  { id: "sif", name: "SIF", ready: false, surfaces: [], note: "只接了分析工具，这里用不了" },
+  // SIF：IvyeaOps 自己没写过它的取数（分析工具里叫 sif_service 的模块实际调的是 Sorftime）。
+  // 填了 SIF Key 只会同步给 IvyeaAgent，任务台 / ASIN 审计里由 Agent 自己调。看板、调研、打法用不了。
+  { id: "sif", name: "SIF", ready: false, surfaces: [], note: "还没接入取数，填了 Key 只给任务台的 Agent 用" },
 ];
 
 const KEY = "ivyea-ops-data-source";
