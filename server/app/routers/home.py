@@ -231,6 +231,17 @@ def _dedup_rows(rows: List[Any], key, source: str) -> List[dict]:
     return [best[k] for k in order]
 
 
+def _remember_watch_source(conn: sqlite3.Connection, asin: str, marketplace: str, kind: str,
+                           source: str, label: str = "") -> None:
+    """记一笔「这一项在这个数据源下也在用」。后台每天按每一行的数据源记录走势：只留最初那一行的话，
+    在另一家看过 / 加过的项，那一家的日线就断了。列表照样去重，删除照样一起删。"""
+    conn.execute(
+        "INSERT OR IGNORE INTO home_watch (id,asin,marketplace,data_source,kind,label,ts) VALUES (?,?,?,?,?,?,?)",
+        (_source_key(source, f"{kind}:{marketplace}:{asin}"), asin, marketplace, source, kind, label,
+         int(time.time() * 1000)),
+    )
+
+
 def _watch_key(r: dict) -> tuple:
     return (r["kind"], r["marketplace"], str(r["asin"]).upper())
 
@@ -292,6 +303,7 @@ def add_watch(item: WatchIn, _user: str = Depends(require_user)) -> dict:
             if item.label.strip():
                 conn.execute("UPDATE home_watch SET label=? WHERE asin=? AND marketplace=? AND kind=?",
                              (item.label.strip(), asin, item.marketplace, item.kind))
+            _remember_watch_source(conn, asin, item.marketplace, item.kind, source, item.label.strip())
             return {"id": existing["id"]}
         conn.execute(
             "INSERT OR REPLACE INTO home_watch (id,asin,marketplace,data_source,kind,label,ts) "
@@ -396,6 +408,10 @@ async def pulse(req: PulseReq, _user: str = Depends(require_user)) -> dict:
     prev_ts: Optional[int] = None
     if not pulse_data.get("error"):
         with _connect() as conn:
+            # 用这家成功拉过一次：清单里有这个 ASIN 的话，记下这家也要每天记录
+            for k in conn.execute("SELECT DISTINCT kind, label FROM home_watch WHERE asin=? AND marketplace=?",
+                                  (asin, req.marketplace)).fetchall():
+                _remember_watch_source(conn, asin, req.marketplace, k["kind"], source, k["label"] or "")
             prev = _latest_metrics(conn, asin, req.marketplace, source)
             delta = _compute_delta(metrics, prev)
             now = int(time.time() * 1000)
@@ -657,7 +673,12 @@ async def add_market_watch(item: MarketWatchIn, _user: str = Depends(require_use
             (item.marketplace, query.lower(), source),
         ).fetchone()
     if existing:
-        # 已经在盯（可能是别的数据源下加的）：沿用，只给当前源补一个今天的点
+        # 已经在盯（可能是别的数据源下加的）：沿用；记下这家也要每天记录，并补一个今天的点
+        with _connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO home_market_watch (id,query,marketplace,data_source,label,ts) VALUES (?,?,?,?,?,?)",
+                (mid, query, item.marketplace, source, item.label.strip(), int(time.time() * 1000)),
+            )
         try:
             await _record_market_one(query, item.marketplace, source)
         except Exception:

@@ -243,3 +243,30 @@ def test_sellersprite_keyword_normalization():
         {"time": "2026年05月", "search": 120},
     ])
     assert [point["searchVolume"] for point in trend["data"]] == [100, 120]
+
+
+def test_scheduled_recording_follows_every_source_the_item_was_used_with(tmp_path, monkeypatch):
+    """清单共享后，在另一家加过 / 拉过的项，后台每天也要按那一家记录，日线不能断。"""
+    _use_temp_home_db(tmp_path, monkeypatch)
+    recorded: list[tuple] = []
+
+    async def rec_asin(asin, marketplace, data_source="sorftime"):
+        recorded.append((asin, data_source))
+        return True
+
+    async def rec_market(query, marketplace, data_source="sorftime"):
+        recorded.append((query, data_source))
+        return True
+    monkeypatch.setattr(home, "_record_asin_one", rec_asin)
+    monkeypatch.setattr(home, "_record_market_one", rec_market)
+
+    home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="competitor", data_source="sorftime"), _user="t")
+    home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="competitor", data_source="sellersprite"), _user="t")
+    asyncio.run(home.add_market_watch(home.MarketWatchIn(query="yoga mat", marketplace="US", data_source="sorftime"), _user="t"))
+    asyncio.run(home.add_market_watch(home.MarketWatchIn(query="yoga mat", marketplace="US", data_source="sellersprite"), _user="t"))
+    assert len(home.list_watch("sorftime", _user="t")) == 1 and len(home.list_market_watch("sorftime", _user="t")) == 1
+
+    recorded.clear()
+    asyncio.run(home.run_due_recordings())
+    assert set(recorded) == {("B07XNTHHBP", "sorftime"), ("B07XNTHHBP", "sellersprite"),
+                             ("yoga mat", "sorftime"), ("yoga mat", "sellersprite")}
