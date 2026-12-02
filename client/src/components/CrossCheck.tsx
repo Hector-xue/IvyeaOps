@@ -41,36 +41,53 @@ export function useCrossCheck(surface: CrossSurface, primary: string, primaryLab
   const [plan, setPlan] = useState<Plan | null>(() => readPlan(surface));
   const [asking, setAsking] = useState(false);
   const resolver = useRef<((v: string[] | null) => void) | null>(null);
+  // 清单的加载过程。点「生成」时要等它：页面刚打开就点、或者第一次没拉到，
+  // 不能当成「只配了一家」悄悄按单源生成
+  const loading = useRef<Promise<Src[] | null> | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    fetch(`/api/data-sources/configured?surface=${surface}`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : { sources: [] }))
-      .then((d) => { if (alive) setConfigured(Array.isArray(d.sources) ? d.sources : []); })
-      .catch(() => { if (alive) setConfigured([]); });
-    return () => { alive = false; };
+  const load = useCallback((): Promise<Src[] | null> => {
+    const p = fetch(`/api/data-sources/configured?surface=${surface}`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d) => {
+        const list: Src[] = Array.isArray(d.sources) ? d.sources : [];
+        setConfigured(list);
+        return list;
+      })
+      .catch(() => null);           // null = 没拉到（和「拉到了，只有一家」区分开）
+    loading.current = p;
+    return p;
   }, [surface]);
+
+  useEffect(() => { void load(); }, [load]);
 
   // 能比的：主数据源以外、已配置、且这个模式（关键词 / ASIN）下有统一指标接口的那几家。
   // 不按模式过滤的话，ASIN 模式下会列出只支持关键词的源，选了之后服务端又把它剔掉——用户以为在交叉验证
-  const usable = configured.filter((s) => !s.modes || s.modes.includes(mode));
-  const others = usable.filter((s) => s.id !== primary);
-  const available = others.length > 0 && usable.some((s) => s.id === primary);
+  const choices = (list: Src[]) => {
+    const usable = list.filter((s) => !s.modes || s.modes.includes(mode));
+    const rest = usable.filter((s) => s.id !== primary);
+    return { rest, ok: rest.length > 0 && usable.some((s) => s.id === primary) };
+  };
+  const { rest: others, ok: available } = choices(configured);
   /** 记住的方案落到当前主数据源上：主数据源换了，原来勾的那几家里去掉它自己。 */
-  const effective = (p: Plan | null): string[] =>
-    !p || !p.cross ? [] : p.sources.filter((id) => id !== primary && others.some((s) => s.id === id));
+  const effectiveIn = (p: Plan | null, pool: Src[]): string[] =>
+    !p || !p.cross ? [] : p.sources.filter((id) => id !== primary && pool.some((s) => s.id === id));
+  const effective = (p: Plan | null) => effectiveIn(p, others);
 
-  const resolve = useCallback((): Promise<string[] | null> => {
-    if (!available) return Promise.resolve([]);
+  const resolve = useCallback(async (): Promise<string[] | null> => {
+    let list = await (loading.current || load());
+    if (list === null) list = await load();          // 第一次没拉到，再试一次
+    if (list === null) return [];                    // 还是不行：照单源生成（和接口挂了之前的行为一致）
+    const { rest, ok } = choices(list);
+    if (!ok) return [];
     if (plan) {
-      const picked = effective(plan);
+      const picked = effectiveIn(plan, rest);
       // 记住的是「交叉验证」但那几家现在都不可用了：别悄悄退回单一数据源，再问一次
-      if (!plan.cross || picked.length) return Promise.resolve(picked);
+      if (!plan.cross || picked.length) return picked;
     }
     setAsking(true);
     return new Promise((res) => { resolver.current = res; });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [available, plan, primary, configured, mode]);
+  }, [plan, primary, mode, load]);
 
   const finish = (v: string[] | null) => {
     setAsking(false);
