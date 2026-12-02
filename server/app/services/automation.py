@@ -21,7 +21,7 @@ import json
 import logging
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from app.core import hub_settings as _hs
@@ -703,6 +703,8 @@ def set_enabled(step_id: str, enabled: bool, principal: str, role: str = "admin"
     elif step["kind"] == "neg":
         def _f(d: Dict[str, Any]) -> None:
             d.setdefault("enabled", {})["neg_cleanup"] = bool(enabled)
+            if enabled:                                    # 补跑只补启用之后错过的那次
+                d.setdefault("enabled_at", {})["neg_cleanup"] = time.time()
             # 新启用默认试运行（维护者 2026-11-29 拍板）；以前升过「正常」的，停用再启用也回到试运行
             if enabled:
                 d.setdefault("modes", {})["neg_cleanup"] = "trial"
@@ -1051,17 +1053,37 @@ async def _auto_confirm(tids: List[str], timeout_s: int = 600) -> Dict[str, Any]
     return {"confirmed": confirmed, "blocked": blocked}
 
 
+NEG_HOUR = 10
+
+
+def neg_due(now: datetime, last_fired: str, enabled_at: Optional[float]) -> Optional[str]:
+    """本周一 10 点那次该不该跑；该跑返回那次的日期（记进 last_fired），否则 None。
+
+    服务在那个小时停着、或者之后才启动，本周内补跑一次，不用等到下周一。
+    已经跑过的（last_fired 不早于本周一）不再跑；本周一 10 点之后才启用的，也不补本周那次。
+    """
+    monday = (now - timedelta(days=now.weekday())).replace(hour=NEG_HOUR, minute=0, second=0, microsecond=0)
+    if now < monday:
+        return None
+    slot = monday.strftime("%Y-%m-%d")
+    if (last_fired or "") >= slot:
+        return None
+    if enabled_at and enabled_at > monday.timestamp():
+        return None
+    return slot
+
+
 async def scheduler_loop() -> None:
-    """否词周清理：每周一 10 点跑一次（启用时）。每 20 分钟醒一次看到点没有。"""
+    """否词周清理：每周一 10 点跑一次（启用时），错过了本周内补一次。每 20 分钟醒一次看到点没有。"""
     await asyncio.sleep(60)
     while True:
         try:
             st = _load()
             if (st.get("enabled") or {}).get("neg_cleanup"):
-                now = datetime.now()
-                today = now.strftime("%Y-%m-%d")
-                if now.weekday() == 0 and now.hour == 10 and (st.get("last_fired") or {}).get("neg_cleanup") != today:
-                    _update(lambda d: d.setdefault("last_fired", {}).__setitem__("neg_cleanup", today))
+                slot = neg_due(datetime.now(), (st.get("last_fired") or {}).get("neg_cleanup") or "",
+                               (st.get("enabled_at") or {}).get("neg_cleanup"))
+                if slot:
+                    _update(lambda d: d.setdefault("last_fired", {}).__setitem__("neg_cleanup", slot))
                     await asyncio.to_thread(run_neg_cleanup, "scheduled")
         except Exception:  # noqa: BLE001
             logger.warning("否词周清理调度出错", exc_info=True)

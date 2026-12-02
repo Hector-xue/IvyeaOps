@@ -261,3 +261,25 @@ def test_advisory_fires_at_the_minute_once_a_day():
     assert not lxa.due(sun.replace(minute=45), "2026-12-06")            # 今天跑过了
     assert not lxa.due(sun.replace(hour=1), None)                       # 过了那一小时不再追
     assert not lxa.due(datetime(2026, 12, 7, 0, 30), None)              # 周一不跑
+
+
+def test_neg_cleanup_catches_up_once_after_a_missed_monday():
+    from datetime import datetime
+    mon = datetime(2026, 11, 30, 10, 5)                                 # 2026-11-30 是周一
+    assert mon.weekday() == 0
+    before = datetime(2026, 11, 30, 9, 0).timestamp()
+    assert auto.neg_due(mon.replace(hour=9), "", before) is None        # 还没到点
+    assert auto.neg_due(mon, "", before) == "2026-11-30"
+    wed = datetime(2026, 12, 2, 15, 0)
+    assert auto.neg_due(wed, "2026-11-23", before) == "2026-11-30"      # 周一停机，周三补一次
+    assert auto.neg_due(wed, "2026-11-30", before) is None              # 本周跑过了
+    assert auto.neg_due(wed, "", datetime(2026, 12, 1, 8, 0).timestamp()) is None   # 周二才启用：不补上周一那次
+    assert auto.neg_due(datetime(2026, 12, 7, 10, 0), "2026-11-30", before) == "2026-12-07"
+    assert auto.neg_due(wed, "2026-11-23", None) == "2026-11-30"        # 老装机没有启用时间：照补
+
+
+def test_enabling_neg_cleanup_records_when():
+    import time as _t
+    t0 = _t.time()
+    auto.set_enabled("neg_cleanup", True, principal="admin@x")
+    assert auto._load()["enabled_at"]["neg_cleanup"] >= t0
