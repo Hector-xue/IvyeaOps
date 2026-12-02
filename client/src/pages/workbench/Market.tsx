@@ -86,7 +86,7 @@ export default function Market() {
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "market").ready;
-  const cc = useCrossCheck("market", dataSource, dataSourceMeta(dataSource, "market").name);
+  const cc = useCrossCheck("market", dataSource, dataSourceMeta(dataSource, "market").name, mode);
   const [cross, setCross] = useState<CrossState | null>(null);
 
   const [phase, setPhase] = useState<Phase>("idle");

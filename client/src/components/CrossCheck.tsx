@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import Icon from "./Icon";
 
 export type CrossSurface = "market" | "playbook";
-type Src = { id: string; label: string };
+type Src = { id: string; label: string; modes?: string[] };
 type Plan = { cross: boolean; sources: string[] };
 
 const keyOf = (surface: CrossSurface) => `ivyea-ops.crosscheck.${surface}`;
@@ -35,7 +35,8 @@ function writePlan(surface: CrossSurface, plan: Plan | null) {
   } catch { /* 隐私模式写不了就每次都问 */ }
 }
 
-export function useCrossCheck(surface: CrossSurface, primary: string, primaryLabel: string) {
+export function useCrossCheck(surface: CrossSurface, primary: string, primaryLabel: string,
+                              mode: "keyword" | "asin" = "keyword") {
   const [configured, setConfigured] = useState<Src[]>([]);
   const [plan, setPlan] = useState<Plan | null>(() => readPlan(surface));
   const [asking, setAsking] = useState(false);
@@ -50,9 +51,11 @@ export function useCrossCheck(surface: CrossSurface, primary: string, primaryLab
     return () => { alive = false; };
   }, [surface]);
 
-  // 能比的：主数据源以外、已配置的那几家
-  const others = configured.filter((s) => s.id !== primary);
-  const available = others.length > 0 && configured.some((s) => s.id === primary);
+  // 能比的：主数据源以外、已配置、且这个模式（关键词 / ASIN）下有统一指标接口的那几家。
+  // 不按模式过滤的话，ASIN 模式下会列出只支持关键词的源，选了之后服务端又把它剔掉——用户以为在交叉验证
+  const usable = configured.filter((s) => !s.modes || s.modes.includes(mode));
+  const others = usable.filter((s) => s.id !== primary);
+  const available = others.length > 0 && usable.some((s) => s.id === primary);
   /** 记住的方案落到当前主数据源上：主数据源换了，原来勾的那几家里去掉它自己。 */
   const effective = (p: Plan | null): string[] =>
     !p || !p.cross ? [] : p.sources.filter((id) => id !== primary && others.some((s) => s.id === id));
@@ -67,7 +70,7 @@ export function useCrossCheck(surface: CrossSurface, primary: string, primaryLab
     setAsking(true);
     return new Promise((res) => { resolver.current = res; });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [available, plan, primary, configured]);
+  }, [available, plan, primary, configured, mode]);
 
   const finish = (v: string[] | null) => {
     setAsking(false);

@@ -228,7 +228,10 @@ function HealthPanel() {
     <div className="hsx" data-tour="settings-health">
       <div className="hsx-hd">
         <div className="hsx-sum">
-          {pending ? <span className="hsx-muted">检测中…</span> : (
+          {pending ? <span className="hsx-muted">检测中…</span> : !health ? (
+            // 检测请求本身失败：别显示「0/0 项就绪 · 必需的都好了」，那等于说一切正常
+            <span className="hsx-bad">没检测成功，状态未知</span>
+          ) : (
             <>
               <b className="dsx-num">{ready}/{all.length}</b> 项就绪
               {problems > 0 ? <span className="hsx-bad">{problems} 项要处理</span> : <span className="hsx-good">必需的都好了</span>}

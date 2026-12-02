@@ -105,7 +105,7 @@ export default function Playbook() {
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "playbook").ready;
-  const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name);
+  const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name, mode);
   const [cross, setCross] = useState<CrossState | null>(null);
 
   const [phase, setPhase] = useState<Phase>("idle");
