@@ -93,7 +93,8 @@ def _ivyea_state() -> Dict[str, Any]:
         logger.debug("ivyea 状态探测失败（旁路）", exc_info=True)
         st = {}
     model = ((st.get("health") or {}).get("model") or {}) if isinstance(st.get("health"), dict) else {}
-    ok = bool(st.get("available")) and not str(model.get("key_status") or "").startswith("missing")
+    # 和连接中心的判定一致：服务在、配了模型、密钥不缺，三样都要。
+    ok = bool(st.get("available")) and bool(model.get("model")) and not str(model.get("key_status") or "").startswith("missing")
     return {"ok": ok, "up": bool(st.get("available")), "model": str(model.get("model") or "")}
 
 

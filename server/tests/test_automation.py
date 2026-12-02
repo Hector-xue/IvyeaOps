@@ -234,3 +234,30 @@ def test_non_admin_only_sees_own_tasks():
     assert "prompt" not in auto.step_detail("ad_patrol", principal="u@x", is_admin=False)
     # 管理员照常看全部
     assert "task:" + other["id"] in {s["id"] for s in auto.overview(principal="boss@x", force=True)["steps"]}
+
+
+@pytest.mark.parametrize("weekday, at, stored, shown", [
+    (0, "08:30", (6, 8, 30), "每周日 08:30"),        # 周日是 0，不能被当成「没填」
+    (1, "00:00", (0, 0, 0), "每周一 00:00"),         # 0 点 0 分也是有效值
+    (6, "23:59", (5, 23, 59), "每周六 23:59"),
+])
+def test_advisory_time_keeps_sunday_and_minute(weekday, at, stored, shown):
+    from app.services import lingxing_automation as lxa
+    auto.configure("lx_advisory", at=at, weekday=weekday, principal="admin@x")
+    assert lxa.advisory_time() == stored
+    assert _by(auto.overview(force=True))["lx_advisory"]["when"] == shown
+
+
+def test_advisory_fires_at_the_minute_once_a_day():
+    from datetime import datetime
+
+    from app.services import lingxing_automation as lxa
+    hs.save({"lingxing_auto_weekday": 6, "lingxing_auto_hour": 0, "lingxing_auto_minute": 30})
+    sun = datetime(2026, 12, 6, 0, 29)                                  # 2026-12-06 是周日
+    assert sun.weekday() == 6
+    assert not lxa.due(sun, None)                                       # 还差一分钟
+    assert lxa.due(sun.replace(minute=30), None)
+    assert lxa.due(sun.replace(minute=45), None)                        # 醒晚了几分钟也补上
+    assert not lxa.due(sun.replace(minute=45), "2026-12-06")            # 今天跑过了
+    assert not lxa.due(sun.replace(hour=1), None)                       # 过了那一小时不再追
+    assert not lxa.due(datetime(2026, 12, 7, 0, 30), None)              # 周一不跑

@@ -35,7 +35,7 @@ class ReadRequest(BaseModel):
 
 
 _AUTO_CONFIG_KEYS = [
-    "lingxing_auto_enabled", "lingxing_auto_weekday", "lingxing_auto_hour",
+    "lingxing_auto_enabled", "lingxing_auto_weekday", "lingxing_auto_hour", "lingxing_auto_minute",
     "lingxing_auto_report_days", "lingxing_auto_stores", "lingxing_auto_max_campaigns",
     "lingxing_max_change_pct",
 ]

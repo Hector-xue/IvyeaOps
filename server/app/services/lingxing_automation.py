@@ -301,21 +301,41 @@ def start_background_run(trigger: str = "manual") -> str:
 
 
 # --- scheduler --------------------------------------------------------------
+def _int_setting(key: str, default: int, lo: int, hi: int) -> int:
+    """0 是有效值（周一 / 0 点 / 整点），不能用 `or default` 兜底。"""
+    v = _hs.get(key)
+    try:
+        n = int(v) if v is not None and v != "" else default
+    except (TypeError, ValueError):
+        n = default
+    return n if lo <= n <= hi else default
+
+
+def advisory_time() -> "tuple[int, int, int]":
+    """(weekday 0=周一…6=周日, 时, 分)。"""
+    return (_int_setting("lingxing_auto_weekday", 0, 0, 6), _int_setting("lingxing_auto_hour", 9, 0, 23),
+            _int_setting("lingxing_auto_minute", 0, 0, 59))
+
+
+def due(now: datetime, last_fired_date: Optional[str]) -> bool:
+    """到了设定那天的设定时刻、这一小时内、今天还没跑过。每分钟醒一次检查，分钟才不会被错过。"""
+    wd, hr, mn = advisory_time()
+    return now.weekday() == wd and now.hour == hr and now.minute >= mn and last_fired_date != now.strftime("%Y-%m-%d")
+
+
 async def scheduler_loop() -> None:
-    """Weekly trigger: wakes every ~20 min, fires once on the configured
-    weekday+hour. Best-effort; gated by ``lingxing_auto_enabled``."""
+    """Weekly trigger: wakes every minute, fires once on the configured
+    weekday+hour:minute. Best-effort; gated by ``lingxing_auto_enabled``."""
     last_fired_date: Optional[str] = None
     while True:
         try:
             if _hs.get("lingxing_auto_enabled") and _gw.is_master_enabled():
                 now = datetime.now()
                 today = now.strftime("%Y-%m-%d")
-                wd = int(_hs.get("lingxing_auto_weekday") or 0)
-                hr = int(_hs.get("lingxing_auto_hour") or 9)
-                if now.weekday() == wd and now.hour == hr and last_fired_date != today:
+                if due(now, last_fired_date):
                     last_fired_date = today
                     logger.info("lingxing auto run firing (%s)", today)
                     await run_once(trigger="scheduled")
         except Exception as e:  # noqa: BLE001
             logger.warning("lingxing auto scheduler error: %s", e)
-        await asyncio.sleep(1200)
+        await asyncio.sleep(60)

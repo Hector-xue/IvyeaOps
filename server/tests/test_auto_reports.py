@@ -501,3 +501,18 @@ def test_history_reports_are_cached_even_when_force_refreshing(monkeypatch):
     for age in (0, 1, 3, 10):
         run(ads._daily_rows(1, "2026-11-01", age=age, force=True, errors=[]))
     assert [f for f, _ in seen] == [True, True, False, False] and seen[3][1] == 7 * 86400 and seen[2][1] == 6 * 3600
+
+
+def test_scan_pick_keeps_its_marketplace(sorftime, monkeypatch):
+    """同一个词在两个站点都是候选：AI 写了站点就用那个站点的数据和按钮；没写站点又分不清，就不认。"""
+    monkeypatch.setattr(market, "_keywords", lambda: [{"kw": "trail camera", "mk": "US", "data": None},
+                                                      {"kw": "trail camera", "mk": "UK", "data": None}])
+    sorftime["ext"] = [_ext("cam no sub", 7156, 428, 83), _ext("solar cam", 9000, 60, 40)]
+    seen = _ai(monkeypatch, '{"headline": "x", "picks": [{"kw": "cam no sub", "mk": "UK", "level": "high", "why": "a"},'
+                            ' {"kw": "solar cam", "why": "b"}]}')
+    rep = run(ar.run("category_scan", ar.Ctx()))
+    assert '"mk": "UK"' in seen[0] and '"mk": "US"' in seen[0]                   # AI 看得到站点
+    kw = [i for i in rep["items"] if i["group"] == "机会词"]
+    assert [i["title"] for i in kw] == ["cam no sub"]                           # 没写站点、两站都有的不认
+    assert kw[0]["actions"][0]["args"]["marketplace"] == "UK"
+    assert "marketplace=UK" in json.dumps(kw[0]["actions"][-1])                 # 「看这个词」也去英国站

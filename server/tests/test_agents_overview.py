@@ -150,3 +150,14 @@ def test_mcp_url_userinfo_hidden():
     row = ov._server("x", {"url": "https://user:secret@mcp.example.com/sse?token=abc"}, "user")
     assert "secret" not in row["url"] and "abc" not in row["url"]
     assert row["url"].endswith("@mcp.example.com/sse")
+
+
+@pytest.mark.parametrize("health, ready", [
+    ({"model": {"model": "deepseek/deepseek-flash", "key_status": "ok"}}, True),
+    ({"model": {"model": "", "key_status": ""}}, False),             # 服务在但没配模型：不能算能用
+    ({"model": {"model": "x", "key_status": "missing: KEY"}}, False),
+])
+def test_ivyea_ready_needs_a_model(monkeypatch, health, ready):
+    from app.services import ivyea_agent_service as svc
+    monkeypatch.setattr(svc, "availability", lambda: {"available": True, "health": health})
+    assert ov._ivyea_state()["ok"] is ready

@@ -466,8 +466,9 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
             pass
         elif sid == "lx_advisory":
             runs = _lx_runs(20 if detail else 3)
-            wd = int(cfg.get("lingxing_auto_weekday") or 0)
-            v["when"] = f"每周{'一二三四五六日'[wd % 7]} {int(cfg.get('lingxing_auto_hour') if cfg.get('lingxing_auto_hour') is not None else 9):02d}:00"
+            from app.services.lingxing_automation import advisory_time
+            wd, hh, mm = advisory_time()
+            v["when"] = f"每周{'一二三四五六日'[wd]} {hh:02d}:{mm:02d}"
             v["pending"] = sum(1 for t in ctx["tickets"] if t.get("status") == "awaiting_human" and str(t.get("source") or "").startswith("run:"))
         else:
             rep = _safe(lambda: _facts_report(sid, cfg), None)
@@ -778,7 +779,10 @@ def configure(step_id: str, *, at: str = "", weekday: Optional[int] = None, para
             raise StepError("时间超出范围")
         dow = "*" if weekday is None or weekday < 0 else str(int(weekday) % 7)
         if step_id == "lx_advisory":
-            _hs.save({"lingxing_auto_hour": hh, "lingxing_auto_weekday": (int(weekday or 1) - 1) % 7})
+            # 页面按 cron 习惯传 0=周日 1=周一 … 6=周六；领星这边存的是 Python 的 0=周一 … 6=周日。
+            # 注意 0（周日）是有效值，不能用 `weekday or 1` 当缺省。
+            cron_dow = 1 if weekday is None or weekday < 0 else int(weekday) % 7
+            _hs.save({"lingxing_auto_hour": hh, "lingxing_auto_minute": mm, "lingxing_auto_weekday": (cron_dow - 1) % 7})
         elif step_id.startswith("task:") or (step and step["kind"] == "schedule"):
             t = schedules.get_task(step_id[5:]) if step_id.startswith("task:") else _ensure_task(step, principal, role, enabled=False)
             if not t:

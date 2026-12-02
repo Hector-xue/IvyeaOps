@@ -99,7 +99,7 @@ _JUDGE = """你是亚马逊选品运营。下面是从监控关键词拓展出�
 候选（JSON）：
 {cands}
 
-字段：vol 月搜索量；g3/g6/g12 近 3/6/12 个月增长%；top3 前三名点击占比%；acos 理论 ACOS%；cpc 竞价美元；
+字段：mk 站点；vol 月搜索量；g3/g6/g12 近 3/6/12 个月增长%；top3 前三名点击占比%；acos 理论 ACOS%；cpc 竞价美元；
 median_reviews 前 20 名评论中位数；fresh 前 20 名里评论不到 100 且有销量的商品数；off_topic 前 20 名里和这个词不相干的比例。
 
 写理由时用中文名称（近3月、前三点击占比、新面孔……），不要出现 g3、top3、fresh 这些字段名。
@@ -109,7 +109,7 @@ median_reviews 前 20 名评论中位数；fresh 前 20 名里评论不到 100 �
 
 只输出 JSON：
 {{"headline": "一句话结论，35 字以内，直接说今天有没有值得动手的、是哪个",
- "picks": [{{"kw": "候选里的原词", "level": "high|mid", "why": "为什么值得，60 字以内，引用具体数字", "risk": "最大的风险，30 字以内", "do": "下一步做什么，30 字以内"}}]}}"""
+ "picks": [{{"kw": "候选里的原词", "mk": "这个候选的站点，照抄", "level": "high|mid", "why": "为什么值得，60 字以内，引用具体数字", "risk": "最大的风险，30 字以内", "do": "下一步做什么，30 字以内"}}]}}"""
 
 
 async def _judge(prompt: str) -> Optional[Dict[str, Any]]:
@@ -160,7 +160,7 @@ async def category_scan(ctx) -> Dict[str, Any]:
     monitored = {(s["mk"], s["kw"].lower()) for s in seeds}
 
     ctx.progress("判断哪些值得动手")
-    slim = [{"kw": c["kw"], "vol": int(c["vol"]), **{k: c[k] for k in ("g3", "g6", "g12", "top3", "acos", "cpc")},
+    slim = [{"kw": c["kw"], "mk": c["mk"], "vol": int(c["vol"]), **{k: c[k] for k in ("g3", "g6", "g12", "top3", "acos", "cpc")},
              **{k: (c.get("serp") or {}).get(k) for k in ("median_reviews", "fresh")},
              "off_topic": round((c.get("serp") or {}).get("off_topic", 0), 2), "monitored": (c["mk"], c["kw"].lower()) in monitored,
              "score": score(c)} for c in deep]
@@ -168,19 +168,39 @@ async def category_scan(ctx) -> Dict[str, Any]:
     titles = _own_titles(own)
     verdict = await _judge(_JUDGE.format(seeds="、".join(s["kw"] for s in used), own=titles or own_desc,
                                          cands=json.dumps(slim, ensure_ascii=False)))
-    by_kw = {c["kw"].lower(): c for c in deep}
+    # 同一个词可能出现在两个站点：按（站点, 词）找；AI 没写站点时，只有这个词在候选里唯一才认。
+    by_key = {(c["mk"], c["kw"].lower()): c for c in deep}
+    by_kw: Dict[str, List[Dict[str, Any]]] = {}
+    for c in deep:
+        by_kw.setdefault(c["kw"].lower(), []).append(c)
+
+    def _match(p: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        kw = str(p.get("kw") or "").lower()
+        mk = str(p.get("mk") or "").strip()
+        if mk:
+            hit = by_key.get((mk, kw)) or next((c for (k_mk, k_kw), c in by_key.items() if k_kw == kw and k_mk.lower() == mk.lower()), None)
+            if hit:
+                return hit
+        same = by_kw.get(kw) or []
+        return same[0] if len(same) == 1 else None
+
     notes: List[str] = []
     if verdict is None:
-        picks = [{"kw": c["kw"], "level": "mid", "why": "", "risk": "", "do": ""} for c in deep if score(c) >= 55][:5]
+        picks = [{"kw": c["kw"], "mk": c["mk"], "level": "mid", "why": "", "risk": "", "do": ""} for c in deep if score(c) >= 55][:5]
         headline = f"按规则挑出 {len(picks)} 个候选词" if picks else "没有明显的机会"
         notes.append("AI 这次没能给出判断，以下按规则评分排序")
     else:
-        picks = [p for p in verdict.get("picks") or [] if isinstance(p, dict) and str(p.get("kw") or "").lower() in by_kw][:5]
+        picks = []
+        for p in verdict.get("picks") or []:
+            c = _match(p) if isinstance(p, dict) else None
+            if c and all(x["_c"] is not c for x in picks):
+                picks.append({**p, "_c": c})
+        picks = picks[:5]
         headline = str(verdict.get("headline") or "") or (f"{len(picks)} 个词值得看" if picks else "今天没有值得动手的新机会")
 
     items: List[Dict[str, Any]] = []
     for p in picks:
-        c = by_kw[str(p["kw"]).lower()]
+        c = p.get("_c") or by_key[(p["mk"], str(p["kw"]).lower())]
         s = c.get("serp") or {}
         acts = [m.link("看这个词", f"/market?mode=keyword&q={c['kw']}&marketplace={c['mk']}")]
         if (c["mk"], c["kw"].lower()) not in monitored:

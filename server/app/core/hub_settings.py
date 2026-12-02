@@ -179,6 +179,7 @@ _DEFAULTS: Dict[str, Any] = {
     "lingxing_auto_enabled": False,       # master enable for the scheduled run (default off)
     "lingxing_auto_weekday": 0,           # 0=Mon … 6=Sun
     "lingxing_auto_hour": 9,              # local hour to fire
+    "lingxing_auto_minute": 0,            # local minute to fire
     "lingxing_auto_report_days": 7,       # how many days of ad reports to aggregate
     "lingxing_auto_stores": "",           # sids scope (csv); empty = all accessible stores
     "lingxing_auto_max_campaigns": 40,    # cap campaigns sent to the model per run
