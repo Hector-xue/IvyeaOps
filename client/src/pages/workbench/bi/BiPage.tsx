@@ -9,9 +9,10 @@ import { saveUrl } from "../../../lib/saveBlob";
 import Icon from "../../../components/Icon";
 import {
   Button, Card, DateRangePicker, EmptyState, InfoTip, MetaItem, Meter, MultiSelect, Notice,
-  PageHeader, ProductCell, Segmented, Skeleton,
+  PageHeader, ProductCell, Segmented, Skeleton, ShareBar,
 } from "../../../components/ds";
 import { BiMetricBoard, BiTableView, M, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
+import { seriesColor } from "../home/TrendChart";
 
 /**
  * 经营分析（BI）—— 生意整体怎么样、为什么这样。
@@ -282,6 +283,7 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
         </div>
       )}
       <Card title="按店铺" desc="各店本期表现，金额已折算成同一币种" flush>
+        <ShareBar label="各店销售额占比" fmt={(v) => fmtHeadline(M.amount, v, cur)} parts={storeShare(ov.stores)} />
         <BiTableView rows={ov.stores} dim="store" sort="amount" desc onSort={() => undefined} currency={cur}
                      compare={filter.compare}
                      cols={[M.amount, M.order_items, M.cvr, M.spend, M.tacos, M.predict_gross_profit, M.margin, M.refund_rate]
@@ -289,6 +291,22 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
       </Card>
     </>
   );
+}
+
+/**
+ * 店铺占比条的块：颜色按店铺 ID 的固定顺序取（不按销售额排名 —— 排名变了颜色不能跟着换）。
+ * 分类色只有四个能保证彼此分得清：超过四家店时，销售额最小的几家并成「其他」（灰）。
+ */
+function storeShare(stores: BiRow[]) {
+  const bySid = [...stores].sort((a, b) => a.sid - b.sid);
+  const keep = new Set((stores.length > 4 ? [...stores].sort((a, b) => (b.amount || 0) - (a.amount || 0)).slice(0, 3) : stores).map((r) => r.sid));
+  const parts = bySid.filter((r) => keep.has(r.sid)).map((r, i) => ({
+    key: String(r.sid), label: r.store || String(r.sid), value: Math.max(0, r.amount || 0),
+    color: seriesColor(i), ink: (i === 3 ? "light" : "dark") as "light" | "dark",
+  }));
+  const rest = stores.filter((r) => !keep.has(r.sid)).reduce((a, r) => a + Math.max(0, r.amount || 0), 0);
+  if (rest > 0) parts.push({ key: "rest", label: "其他", value: rest, color: "var(--ds-series-prev)", ink: "dark" });
+  return parts;
 }
 
 function Movers({ title, desc, rows, currency }: { title: string; desc: string; rows: BiRow[]; currency: string }) {

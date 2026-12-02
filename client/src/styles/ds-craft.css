@@ -236,13 +236,22 @@
 }
 .dsx-metric:hover:not(.on):not(.static) { background: var(--x-hover); }
 .dsx-metric.on { background: var(--x-card); box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .08), 0 0 0 1px var(--x-line); }
-.dsx-metric.on::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 6px; background: var(--x-brand); }
+.dsx-metric.on::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 6px; background: var(--m-color, var(--x-brand)); }
 .dsx-metric.static { cursor: default; }
 .dsx-metric-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
 .dsx-metric-label { font-size: 13px; color: var(--x-ink-3); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsx-metric.on .dsx-metric-label { color: var(--x-ink-2); font-weight: 500; }
 .dsx-metric-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .dsx-metric-value { font-size: 22px; font-weight: 500; line-height: 1.2; color: var(--x-ink); letter-spacing: -.01em; white-space: nowrap; }
+/* v4.1 迷你走势：数字右边一条小线，颜色是指标的家族色。没选中的淡一半，选中的满色 ——
+   左列八个指标一眼能扫出「谁在涨、谁在掉」，不用一个个点开。 */
+.dsx-metric .dsx-metric-row { flex-wrap: nowrap; align-items: flex-end; }
+.dsx-spark { flex-shrink: 0; overflow: visible; margin-bottom: 3px; opacity: .5; transition: opacity .15s; }
+.dsx-metric.on .dsx-spark, .dsx-metric:hover .dsx-spark { opacity: 1; }
+.dsx-spark-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.dsx-spark-area { fill: currentColor; opacity: .1; stroke: none; }
+.dsx-spark-end { fill: currentColor; }
+.dsx-legend-item i.sq { width: 8px; height: 8px; border-radius: 2px; }
 .dsx-mboard-chart { display: flex; flex-direction: column; min-width: 0; padding: 18px 22px 16px; }
 .dsx-mboard-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; min-height: 28px; }
 .dsx-mboard-title { font-size: 15px; font-weight: 600; color: var(--x-ink); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -267,6 +276,7 @@
   .dsx-metric { min-width: 0; padding: 10px 12px 12px; }
   .dsx-metric-value { font-size: 18px; }
   .dsx-metric.on::before { left: 12px; right: 12px; bottom: 5px; }
+  .dsx-spark { display: none; }
   .dsx-mboard-body.fill { min-height: 220px; }
 }
 
@@ -1464,8 +1474,8 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   --lc-c-ink:     13  18  16;
   --lc-c-muted:   66  74  70;
   --lc-c-faint:  104 112 108;
-  --lc-c-brand:      24 128  66;
-  --lc-c-brand-text: 24 128  66;
+  --lc-c-brand:      0 135  60;
+  --lc-c-brand-text: 0 135  60;
   --lc-c-shadow: 16  24  20;
 
   --x-canvas: rgb(240 242 241);
@@ -1477,22 +1487,22 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   --x-ink: rgb(13 18 16);
   --x-ink-2: rgb(66 74 70);
   --x-ink-3: rgb(104 112 108);
-  --x-brand: rgb(24 128 66);
-  --x-brand-soft: rgb(24 128 66 / .09);
-  --x-brand-line: rgb(24 128 66 / .32);
-  --x-good: #188042;
+  --x-brand: rgb(0 135 60);
+  --x-brand-soft: rgb(0 135 60 / .09);
+  --x-brand-line: rgb(0 135 60 / .32);
+  --x-good: #00873c;
   --x-shadow-rgb: 16 24 20;
   --x-shadow: 0 0 0 .5px rgb(16 24 20 / .02), 0 1px 2px rgb(16 24 20 / .05), 0 6px 16px -6px rgb(16 24 20 / .08);
   --x-shadow-pop: 0 2px 6px rgb(16 24 20 / .06), 0 18px 44px -10px rgb(16 24 20 / .2);
-  --ds-series-1: #188042;
+  --ds-series-1: #00873c;
 }
 
 /* 侧栏：纯白，和浅灰内容区之间一条极淡的线 —— 三层（侧栏 / 底 / 卡）一眼分得开 */
 @media (min-width: 901px) {
   html[data-theme="ivy-light"] .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
 }
-html[data-theme="ivy-light"] .sb .ni.active { background: rgb(24 128 66 / .09) !important; color: rgb(24 128 66) !important; font-weight: 600; }
-html[data-theme="ivy-light"] .sb .ni.active svg { color: rgb(24 128 66) !important; }
+html[data-theme="ivy-light"] .sb .ni.active { background: rgb(0 135 60 / .09) !important; color: rgb(0 135 60) !important; font-weight: 600; }
+html[data-theme="ivy-light"] .sb .ni.active svg { color: rgb(0 135 60) !important; }
 html[data-theme="ivy-light"] .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
 
 /* 按钮：次要按钮一律白底 + 细边 + 轻投影，不再有「贴在背景上的文字」。
@@ -2551,3 +2561,55 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   font-size: 11px; line-height: 1.3; color: var(--x-ink-3); text-align: center; padding: 6px 4px; box-sizing: border-box; }
 .vs-img-miss .vs-img-miss-t { display: inline-block; }
 .lxt-switch-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* ── 36. v4.1 数据展示：条 / 进度 / 热力（ADR-0054）──────────────────────────
+   dataviz 规范：进度条的填充表达状态（正常 → 警告 → 危险），底槽是**同一色相的浅一档**
+   而不是灰 —— 「绿底槽 + 绿条」整条读起来就是绿的，状态一眼可见；原来灰槽配深绿细条，
+   放在一屏表格里几乎看不出颜色。条一律 6px 胶囊，填充用亮的 --viz-fill（文字用的
+   深绿留给文字）。排行（同一个量比大小）单色，第一名满色、其余淡一档。 */
+.dsx-meter-track { --meter-c: var(--viz-fill); height: 6px; background: color-mix(in srgb, var(--meter-c) 16%, transparent); }
+.dsx-meter-track i { background: var(--meter-c); }
+.dsx-meter-track.warn { --meter-c: var(--viz-warn); }
+.dsx-meter-track.bad { --meter-c: var(--viz-neg); }
+.dsx-meter-track.good, .dsx-meter-track.brand { --meter-c: var(--viz-fill); }
+.dsx-meter-track.warn i, .dsx-meter-track.bad i, .dsx-meter-track.good i { background: var(--meter-c); }
+
+.gauge-bar { height: 6px !important; border-radius: 999px !important; background: color-mix(in srgb, var(--viz-fill) 13%, transparent) !important; }
+.gauge-fill { border-radius: 999px !important; }
+
+.bi-mover-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--x-ink) 6%, transparent); }
+.bi-mover-bar i { border-radius: 999px; }
+.bi-mover-bar i.pos { background: var(--viz-fill); }
+.bi-mover-bar i.neg { background: var(--viz-neg); }
+
+.rc-bar-track i { background: var(--viz-fill); }
+.rc-bar-track i.neg { background: var(--viz-neg); }
+
+/* 热力：顺序色板 = 一个色相、由浅到深（不是同一个绿调透明度 —— 调透明度在灰底上
+   会发脏）。五档在常春藤里写成实色（refine.css），其余主题仍按 --viz-fill 混色。 */
+.heat-l1 { background: color-mix(in srgb, var(--viz-fill) 18%, var(--bg2)); }
+.heat-l2 { background: color-mix(in srgb, var(--viz-fill) 38%, var(--bg2)); }
+.heat-l3 { background: color-mix(in srgb, var(--viz-fill) 60%, var(--bg2)); }
+.heat-l4 { background: color-mix(in srgb, var(--viz-fill) 82%, var(--bg2)); }
+.heat-l5 { background: var(--viz-fill); }
+
+/* 指标卡的图标块（参照 HeliumOS）：右上角 28px 圆角方块、中性灰底 + 发丝线、灰色图标。
+   故意不着色 —— 一排六个都上色就成了色块拼盘；颜色留给图表和环比。 */
+.dsx-stat.has-ic { gap: 10px; }
+.dsx-stat-ic {
+  width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 8px; color: var(--x-ink-3); background: var(--x-wash); box-shadow: inset 0 0 0 1px var(--x-line);
+}
+.dsx-stat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dsx-stat.has-ic .dsx-metric-top { min-height: 28px; }
+
+/* 占比条（ShareBar） */
+.dsx-share { padding: 4px 20px 16px; display: flex; flex-direction: column; gap: 10px; }
+.dsx-share-bar { display: flex; gap: 2px; height: 28px; }
+.dsx-share-part { min-width: 3px; border-radius: 4px; display: flex; align-items: center; padding: 0 8px; overflow: hidden; }
+.dsx-share-part b { font-size: 12px; font-weight: 600; color: rgb(10 10 10 / .82); white-space: nowrap; }
+.dsx-share-part.ink-light b { color: #fff; }
+.dsx-share-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--x-ink-2); }
+.dsx-share-key { display: inline-flex; align-items: center; gap: 6px; }
+.dsx-share-key i { width: 8px; height: 8px; border-radius: 2px; }
+.dsx-share-key b { font-weight: 500; color: var(--x-ink); margin-left: 2px; }

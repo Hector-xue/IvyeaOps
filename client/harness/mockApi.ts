@@ -1759,7 +1759,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     };
     const series = Array.from({ length: 30 }, (_, i) => {
       const a = 9000 + Math.sin(i / 4) * 1400 + i * 60;
-      return { ...mk(a), day: day(30 - i), complete: i < 29, synced_stores: i < 29 ? 2 : 1 };
+      // ?bi=neg：每 6 天有一天亏钱（订单毛利为负），验柱图的负值画法
+      const neg = new URLSearchParams(location.search).get("bi") === "neg" && i % 6 === 2
+        ? { predict_gross_profit: -a * 0.12, margin: -0.12 } : {};
+      return { ...mk(a), ...neg, day: day(30 - i), complete: i < 29, synced_stores: i < 29 ? 2 : 1 };
     });
     const prevSeries = Array.from({ length: 30 }, (_, i) => ({ ...mk(8200 + Math.cos(i / 5) * 900), day: day(60 - i), complete: true, synced_stores: 2 }));
     const sum = (arr: any[]) => mk(arr.reduce((s, d) => s + d.amount, 0));

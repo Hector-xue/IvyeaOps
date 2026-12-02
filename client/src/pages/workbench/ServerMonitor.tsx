@@ -22,6 +22,9 @@ function color(v: number, warn: number, danger: number) {
   return v > danger ? "var(--red)" : v > warn ? "var(--amber)" : "var(--acc)";
 }
 
+/** 文字色 → 填充色：文字要深（压白底能读），条要亮（没有字压在上面）。 */
+const FILL: Record<string, string> = { "var(--acc)": "var(--viz-fill)", "var(--amber)": "var(--viz-warn)", "var(--red)": "var(--viz-neg)" };
+
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n.toFixed(0)} B`;
   if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
@@ -553,7 +556,7 @@ function Gauge({
     <div className="gauge-row">
       <div className="gauge-label">{label}</div>
       <div className="gauge-bar">
-        <div className="gauge-fill" style={{ width: `${pct}%`, background: color }} />
+        <div className="gauge-fill" style={{ width: `${pct}%`, background: FILL[color] || color }} />
       </div>
       {/* 数字只在越线时带状态色；正常时用正文色，颜色留给进度条 */}
       <div className="gauge-val dsx-num" style={{ color: color === "var(--acc)" ? "var(--t)" : color }}>
@@ -913,7 +916,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
               {data.models.slice(0, 8).map((m, i) => {
                 const pct = Math.min(100, (m.total_tokens / (data.models[0]?.total_tokens || 1)) * 100);
                 // 同一个量的排行：单色，第一名满色，其余淡一档
-                const c = i === 0 ? "var(--acc)" : "color-mix(in srgb, var(--acc) 55%, transparent)";
+                const c = i === 0 ? "var(--viz-fill)" : "color-mix(in srgb, var(--viz-fill) 50%, transparent)";
                 return (
                   <div className="gauge-row" key={i}>
                     <div className="gauge-label rf-ellipsis" style={{ width: 132 }} title={m.model}>{m.model}</div>
@@ -955,7 +958,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
             data.today_agents.map((a, i) => {
               const pct = Math.min(100, (a.total_tokens / (data.today_agents[0]?.total_tokens || 1)) * 100);
               // 同一个量（Token）的排行：一种颜色，第一名满格，其余按比例淡一点；数字用正文色
-              const c = i === 0 ? "var(--acc)" : "color-mix(in srgb, var(--acc) 55%, transparent)";
+              const c = i === 0 ? "var(--viz-fill)" : "color-mix(in srgb, var(--viz-fill) 50%, transparent)";
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
@@ -987,7 +990,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
             data.agents.map((a, i) => {
               const pct = Math.min(100, (a.total_tokens / (data.agents[0]?.total_tokens || 1)) * 100);
               // 同一个量（Token）的排行：一种颜色，第一名满格，其余按比例淡一点；数字用正文色
-              const c = i === 0 ? "var(--acc)" : "color-mix(in srgb, var(--acc) 55%, transparent)";
+              const c = i === 0 ? "var(--viz-fill)" : "color-mix(in srgb, var(--viz-fill) 50%, transparent)";
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">

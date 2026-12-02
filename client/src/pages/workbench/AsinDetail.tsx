@@ -5,7 +5,7 @@ import { addWatch, pulseAsin } from "../../api/home";
 import { errText } from "../../lib/errText";
 import { amazonDp } from "../../lib/marketplaces";
 import { useAuth } from "../../App";
-import TrendChart, { type TrendSeries } from "./home/TrendChart";
+import TrendChart, { seriesColor, type TrendSeries } from "./home/TrendChart";
 import { fmtMoney, fmtNum, fmtPct, fmtWhen } from "../../components/insights/ui";
 import Icon from "../../components/Icon";
 import {
@@ -20,6 +20,10 @@ import {
  */
 
 type Metric = "est_sales" | "bsr" | "price" | "review_count";
+/** 四个指标各一个颜色（固定顺序取系列色，颜色跟着指标走）。 */
+const METRIC_COLOR: Record<Metric, string> = {
+  est_sales: seriesColor(0), bsr: seriesColor(1), price: seriesColor(2), review_count: seriesColor(3),
+};
 const METRIC_LABEL: Record<string, string> = {
   price: "价格", bsr: "大类排名", est_sales: "预估月销", rating: "评分", review_count: "评论数", inventory: "库存",
 };
@@ -96,7 +100,7 @@ export default function AsinDetail() {
     if (!data) return [];
     const pts = dailySeries(data.monitor.history.filter((h) => h.marketplace === mkt), metric);
     return pts.length ? [{
-      name: METRIC_LABEL[metric], points: pts, area: true,
+      name: METRIC_LABEL[metric], points: pts, area: true, color: METRIC_COLOR[metric],
       fmt: (n: number) => fmtMetric(metric, n),
     }] : [];
   }, [data, metric, mkt]);
@@ -156,6 +160,7 @@ export default function AsinDetail() {
     }
     return {
       key: k, label: METRIC_LABEL[k], delta, plottable: pts.length > 0,
+      color: METRIC_COLOR[k], spark: pts.length >= 3 ? pts.map((p) => p.value) : undefined,
       value: cur == null ? "—" : k === "bsr" ? `#${fmtNum(cur)}` : fmtMetric(k, cur),
       hint: k === "bsr" ? String(latest.bsr_category || "") : undefined,
     };

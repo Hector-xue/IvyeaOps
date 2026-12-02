@@ -144,25 +144,20 @@
 
 /* 走势线 */
 .sel-trend { margin: 0; }
-.sel-trend svg { display: block; width: 100%; height: 132px; overflow: visible; }
-.sel-trend-line { fill: none; stroke: var(--x-brand); stroke-width: 2; stroke-linejoin: round; }
-.sel-trend-area { fill: var(--x-brand); opacity: .08; }
-.sel-trend-peak { fill: var(--x-warn); opacity: .08; }
-.sel-trend-hit { fill: transparent; }
-.sel-trend-hit:hover { fill: color-mix(in srgb, var(--x-ink) 6%, transparent); }
-.sel-trend figcaption { display: flex; justify-content: space-between; font-size: 12px; color: var(--x-ink-3); font-family: var(--x-num); margin-top: 4px; }
+/* 走势改用全站 TrendChart（月度柱，v4.1），旧的自绘折线样式已删 */
+.sel-trend .dsx-legend { margin-bottom: 6px; }
 .sel-chart-empty { font-size: 13px; color: var(--x-ink-3); }
 
 /* 横条 */
 .sel-hbars { display: flex; flex-direction: column; gap: 8px; }
 .sel-hbar { display: grid; grid-template-columns: minmax(90px, 140px) 1fr 58px auto; align-items: center; gap: 10px; font-size: 13px; }
 .sel-hbar-label { color: var(--x-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--x-num); }
-.sel-hbar-track { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--x-ink) 6%, transparent); overflow: hidden; }
-.sel-hbar-track i { display: block; height: 100%; border-radius: 999px; background: color-mix(in srgb, var(--x-brand) 55%, transparent); }
-.sel-hbar.on .sel-hbar-track i { background: var(--x-brand); }
+.sel-hbar-track { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--viz-fill) 12%, transparent); overflow: hidden; }
+.sel-hbar-track i { display: block; height: 100%; border-radius: 999px; background: color-mix(in srgb, var(--viz-fill) 60%, transparent); }
+.sel-hbar.on .sel-hbar-track i { background: var(--viz-fill); }
 .sel-hbar.on .sel-hbar-label { color: var(--x-ink); font-weight: 600; }
-.sel-hbar-track i.is-bad { background: color-mix(in srgb, var(--x-bad) 70%, transparent); }
-.sel-hbar-track i.is-good { background: color-mix(in srgb, var(--x-good) 70%, transparent); }
+.sel-hbar-track i.is-bad { background: var(--viz-neg); }
+.sel-hbar-track i.is-good { background: var(--viz-fill); }
 .sel-hbar-val { text-align: right; color: var(--x-ink); }
 .sel-hbar-sub { color: var(--x-ink-3); font-size: 12px; white-space: nowrap; }
 

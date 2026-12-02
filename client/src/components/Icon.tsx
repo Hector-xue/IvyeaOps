@@ -10,6 +10,7 @@ import {
   RefreshCw, Copy, Wrench, ExternalLink, Undo2, Store, Bell, LineChart, Package, Wallet, PieChart, Mail,
   ChevronRight, ChevronLeft, ArrowRight, ArrowUpRight, TrendingUp, Star, AlertTriangle, Info, Maximize2,
   ArrowLeftRight, Leaf, Trash2, Pencil, ArrowDown, CircleCheck, CircleDot, Circle,
+  MousePointerClick, Coins, Percent, Gauge, ShoppingBag, Hash,
   type LucideIcon,
 } from "lucide-react";
 
@@ -157,6 +158,13 @@ const ICONS: Record<string, LucideIcon> = {
   "circle-check": CircleCheck,
   "circle-dot": CircleDot,
   circle: Circle,
+  // ── v4.1 KPI 卡右上角的图标块（数据语义）──
+  click: MousePointerClick,
+  coins: Coins,
+  percent: Percent,
+  gauge: Gauge,
+  orders: ShoppingBag,
+  hash: Hash,
 };
 
 /** 认不出的名字用它。留空白比画错更难排查。 */

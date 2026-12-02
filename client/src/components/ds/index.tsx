@@ -291,7 +291,40 @@ export type MetricItem = {
   group?: string;
   /** 需要注意的数（断货、快到期……）：数字着色、格子铺一层淡底。是 0 的时候调用方别传。 */
   tone?: "good" | "warn" | "bad" | "brand" | "info";
+  /** 这个指标的家族色（CSS 变量，如 var(--viz-ads)）：选中条、迷你走势线用它。 */
+  color?: string;
+  /** 迷你走势（按天的值，十几个点就够）。指标面板里画在数字右边。 */
+  spark?: number[];
+  /** 统计组（StatGroup）里右上角的图标块（Icon 名）。给了图标，环比挪到数字后面。 */
+  icon?: string;
 };
+
+/**
+ * 迷你走势线：只表达「这段时间往哪走」，不标刻度、不能悬停。
+ * 纵向按自身的最小 / 最大值铺满（看形状不看绝对值），全平时画一条居中的线。
+ */
+export function Sparkline({ values, color, width = 64, height = 22 }: { values: number[]; color?: string; width?: number; height?: number }) {
+  const v = values.filter((x) => Number.isFinite(x));
+  // 全是 0（没同步到数据）不画：一排贴底的平线只是噪声，会被读成「一直是零」
+  if (v.length < 2 || v.every((x) => x === 0)) return null;
+  // 纵向范围至少是均值的 ±8%：比率类指标（转化率、ACOS）日常只抖零点几个点，
+  // 按自身最小最大铺满会把噪声画成大起伏 —— 「持平」的指标就该是一条近乎平的线。
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const minSpan = Math.abs(mean) * 0.16;
+  let lo = Math.min(...v), hi = Math.max(...v);
+  if (hi - lo < minSpan) { const mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+  const pad = 2;
+  const x = (i: number) => (i / (v.length - 1)) * (width - pad * 2) + pad;
+  const y = (n: number) => (hi === lo ? height / 2 : pad + (1 - (n - lo) / (hi - lo)) * (height - pad * 2));
+  const d = v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" ");
+  return (
+    <svg className="dsx-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden style={{ color }}>
+      <path d={`${d} L${x(v.length - 1).toFixed(1)},${height} L${x(0).toFixed(1)},${height} Z`} className="dsx-spark-area" />
+      <path d={d} className="dsx-spark-line" />
+      <circle cx={x(v.length - 1)} cy={y(v[v.length - 1])} r="2.25" className="dsx-spark-end" />
+    </svg>
+  );
+}
 
 /**
  * 指标面板：左列指标（数值 + 环比），选中哪个右边就画哪个。KPI 和图表是同一件东西，
@@ -318,12 +351,16 @@ export function MetricBoard({ items, selected, onSelect, chartTitle, chartAside,
           return [groupHead, (
             <button key={m.key} role="tab" aria-selected={selected === m.key} disabled={!can}
                     className={"dsx-metric" + (selected === m.key ? " on" : "") + (can ? "" : " static")}
+                    style={m.color ? { ["--m-color" as string]: m.color } : undefined}
                     title={m.hint} onClick={() => can && onSelect(m.key)}>
               <span className="dsx-metric-top">
                 <span className="dsx-metric-label">{m.label}</span>
                 {m.delta && <Delta {...m.delta} />}
               </span>
-              <span className="dsx-metric-value dsx-num">{m.value}</span>
+              <span className="dsx-metric-row">
+                <span className="dsx-metric-value dsx-num">{m.value}</span>
+                {m.spark && <Sparkline values={m.spark} color={m.color} />}
+              </span>
             </button>
           )];
         })}
@@ -343,15 +380,52 @@ export function MetricBoard({ items, selected, onSelect, chartTitle, chartAside,
 }
 
 /** 图例条：外层自己画（指标面板里）。 */
-export function Legend({ items }: { items: { label: string; color?: string; dashed?: boolean }[] }) {
+export function Legend({ items }: { items: { label: string; color?: string; dashed?: boolean; square?: boolean }[] }) {
   return (
     <div className="dsx-legend">
       {items.map((it) => (
         <span key={it.label} className="dsx-legend-item">
-          <i className={it.dashed ? "dashed" : ""} style={it.dashed ? { color: it.color } : { background: it.color }} />
+          <i className={it.dashed ? "dashed" : it.square ? "sq" : ""} style={it.dashed ? { color: it.color } : { background: it.color }} />
           {it.label}
         </span>
       ))}
+    </div>
+  );
+}
+
+/**
+ * 占比条（dataviz 规范「高分段条」）：一个整体拆成几块，宽度按值。28px 高、块与块之间
+ * 2px 空隙、4px 圆角；块够宽才在里面印占比，太窄的不印（悬停和图例里都有）。
+ * 块里的字按底色亮度取白或近黑。图例按块的顺序列名字和金额，不重复块里印过的占比。
+ * 颜色由调用方按**实体**固定给（不按排名），排名变了颜色不跟着换。
+ */
+export function ShareBar({ parts, fmt, label }: {
+  parts: { key: string; label: string; value: number; color: string; ink?: "light" | "dark" }[];
+  fmt: (v: number) => string;
+  label: string;
+}) {
+  const shown = parts.filter((p) => p.value > 0);
+  const total = shown.reduce((a, p) => a + p.value, 0);
+  if (!(total > 0) || shown.length < 2) return null;
+  const pct = (v: number) => (v / total) * 100;
+  const name = `${label}：` + shown.map((p) => `${p.label} ${fmt(p.value)}（${pct(p.value).toFixed(0)}%）`).join("，");
+  return (
+    <div className="dsx-share">
+      <div className="dsx-share-bar" role="img" aria-label={name}>
+        {shown.map((p) => (
+          <span key={p.key} className={"dsx-share-part" + (p.ink === "light" ? " ink-light" : "")}
+                style={{ flexGrow: p.value, background: p.color }} title={`${p.label} · ${fmt(p.value)} · ${pct(p.value).toFixed(1)}%`}>
+            {pct(p.value) >= 9 && <b className="dsx-num">{pct(p.value).toFixed(0)}%</b>}
+          </span>
+        ))}
+      </div>
+      <div className="dsx-share-legend">
+        {shown.map((p) => (
+          <span key={p.key} className="dsx-share-key">
+            <i style={{ background: p.color }} />{p.label}<b className="dsx-num">{fmt(p.value)}</b>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -361,6 +435,19 @@ export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number 
   return (
     <section className="dsx-card dsx-stats" style={{ ["--dsx-cols" as string]: String(cols ?? Math.min(items.length, 6)) }}>
       {items.map((m) => (
+        m.icon ? (
+          // 参照 HeliumOS 的指标卡：标题 + 右上角图标块；数字和环比同一行
+          <div key={m.key} className={"dsx-stat has-ic" + (m.tone ? " is-" + m.tone : "")} title={m.hint}>
+            <span className="dsx-metric-top">
+              <span className="dsx-metric-label">{m.label}</span>
+              <span className="dsx-stat-ic"><Icon name={m.icon} size={15} /></span>
+            </span>
+            <span className="dsx-stat-row">
+              <span className="dsx-metric-value dsx-num">{m.value}</span>
+              {m.delta && <Delta {...m.delta} />}
+            </span>
+          </div>
+        ) : (
         <div key={m.key} className={"dsx-stat" + (m.tone ? " is-" + m.tone : "")} title={m.hint}>
           <span className="dsx-metric-top">
             <span className="dsx-metric-label">{m.label}</span>
@@ -368,6 +455,7 @@ export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number 
           </span>
           <span className="dsx-metric-value dsx-num">{m.value}</span>
         </div>
+        )
       ))}
     </section>
   );

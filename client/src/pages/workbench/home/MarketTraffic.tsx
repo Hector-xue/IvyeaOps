@@ -4,7 +4,7 @@ import {
   fetchMarketSeries, recordMarketNow, backfillMarket, marketDailyBackfill,
   type MarketWatchItem, type MarketSeries,
 } from "../../../api/home";
-import { TrendPair, type TrendSeries } from "./TrendChart";
+import { TrendPair, familyColor, type TrendSeries } from "./TrendChart";
 import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";
@@ -151,11 +151,11 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
 
   // 大盘：搜索量（需求）与类目总销量（出货）量纲不同 —— 并排两张小图，各自一条 Y 轴。
   const searchTrend: TrendSeries[] = series ? [
-    { name: "搜索量", fmt: fmtVol,
+    { name: "搜索量", fmt: fmtVol, color: familyColor("traffic"),
       points: B(series.market.filter(p => p.search_volume != null).map(p => ({ day: p.day, value: p.search_volume as number }))) },
   ].filter(s => s.points.length > 0) : [];
   const salesTrend: TrendSeries[] = series ? [
-    { name: "类目总销量", fmt: fmtVol,
+    { name: "类目总销量", fmt: fmtVol, color: familyColor("sales"),
       points: B(series.market.filter(p => p.total_sales != null).map(p => ({ day: p.day, value: p.total_sales as number }))) },
   ].filter(s => s.points.length > 0) : [];
 
@@ -168,7 +168,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
   // 归因：大盘一张；我的 vs 竞对同量纲放一张。以前是双轴叠在一起，两条线谁高谁低
   // 取决于随手选的比例尺，看起来同涨同跌其实可能只是轴刻度巧合。
   const baseTrend: TrendSeries[] = series && marketBaseline.length
-    ? [{ name: "大盘（类目总销量）", fmt: fmtVol, points: B(marketBaseline) }] : [];
+    ? [{ name: "大盘（类目总销量）", fmt: fmtVol, color: familyColor("sales"), points: B(marketBaseline) }] : [];
   const mineTrend: TrendSeries[] = series ? [
     { name: "我的销量", fmt: fmtVol, area: false, points: B(series.own.map(p => ({ day: p.day, value: p.value }))) },
     { name: "竞对销量", fmt: fmtVol, area: false, points: B(series.competitor.map(p => ({ day: p.day, value: p.value }))) },

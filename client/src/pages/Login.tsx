@@ -48,6 +48,17 @@ export default function Login() {
 
   return (
     <div className="login-wrap">
+      {/* 品牌区：只有常春藤主题、宽屏才显示（refine.css）。纯装饰，读屏跳过。 */}
+      <aside className="login-art" aria-hidden>
+        <div className="login-art-brand"><img src="/ivyea-logo.png" alt="" />IvyeaOps</div>
+        <div className="login-art-copy">
+          <div className="login-art-title">意念所至，行动随行</div>
+          <div className="login-art-sub">亚马逊运营工作台</div>
+        </div>
+        <div className="login-art-viz">
+          {[38, 52, 46, 64, 58, 76, 70, 88].map((h, i) => <i key={i} style={{ height: `${h}%` }} />)}
+        </div>
+      </aside>
       <form className="login-box" onSubmit={onSubmit}>
         <div className="login-brand">
           <img src="/ivyea-logo.png" alt="" className="login-logo" />

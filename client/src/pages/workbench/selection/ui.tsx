@@ -1,7 +1,8 @@
 /* 选品分析的小件：数字格式、结论/步骤标签、两种图（走势线、价格带条）。
    图是自绘 SVG/HTML：数据点不多（24~36 个月、5 档价格），不值得为此引图表库。 */
 import type { ReactNode } from "react";
-import { Pill } from "../../../components/ds";
+import { Legend, Pill } from "../../../components/ds";
+import TrendChart from "../home/TrendChart";
 import type { JobStatus, StepStatus, Verdict } from "../../../api/selection";
 
 export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));
@@ -52,44 +53,25 @@ export const scoreTone = (s: number | null | undefined): "good" | "warn" | "bad"
   s == null ? "brand" : s >= 70 ? "good" : s >= 50 ? "warn" : "bad";
 
 /** 走势线：points 按时间排好。横轴只标首、中、尾，悬停每个点有原值。 */
-export function TrendLine({ points, height = 132, unit = "", highlight }: {
+export function TrendLine({ points, height = 180, unit = "", highlight }: {
   points: { label: string; value: number }[]; height?: number; unit?: string;
-  /** 要高亮的月份（1~12），比如旺季 */
+  /** 要高亮的月份（1~12），比如旺季：那几根柱换成橙色，并出图例 */
   highlight?: number[];
 }) {
   if (points.length < 2) return <div className="sel-chart-empty">数据点不够，画不出走势</div>;
-  const W = 600, H = height, pad = 6;
-  const vals = points.map((p) => p.value);
-  const max = Math.max(...vals), min = Math.min(0, ...vals);
-  const x = (i: number) => pad + (i * (W - pad * 2)) / (points.length - 1);
-  const y = (v: number) => H - pad - ((v - min) / (max - min || 1)) * (H - pad * 2);
-  const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
-  const area = `${line} L${x(points.length - 1).toFixed(1)},${H - pad} L${x(0).toFixed(1)},${H - pad} Z`;
-  const mid = Math.floor((points.length - 1) / 2);
+  // 按月的量用柱（每个月各是各的一份），和经营分析的「每日销售额」同一套画法
   const hl = new Set(highlight ?? []);
+  const peak = (day: string) => (hl.has(Number(day.slice(5, 7))) ? "var(--ds-series-3)" : undefined);
+  const anyPeak = points.some((p) => peak(p.label));
   return (
     <figure className="sel-trend">
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="走势">
-        {points.map((p, i) => {
-          const m = Number(p.label.slice(5, 7));
-          return hl.has(m) ? (
-            <rect key={"h" + i} className="sel-trend-peak" x={x(i) - (W - pad * 2) / (points.length - 1) / 2} y={0}
-                  width={(W - pad * 2) / (points.length - 1)} height={H} />
-          ) : null;
-        })}
-        <path className="sel-trend-area" d={area} />
-        <path className="sel-trend-line" d={line} vectorEffect="non-scaling-stroke" />
-        {points.map((p, i) => (
-          <rect key={i} className="sel-trend-hit" x={x(i) - 6} y={0} width={12} height={H}>
-            <title>{`${p.label}：${fmtInt(p.value)}${unit}`}</title>
-          </rect>
-        ))}
-      </svg>
-      <figcaption>
-        <span>{points[0].label}</span>
-        <span>{points[mid].label}</span>
-        <span>{points[points.length - 1].label}</span>
-      </figcaption>
+      {anyPeak && (
+        <Legend items={[{ label: "平常月份", color: "var(--viz-fill)", square: true }, { label: "旺季", color: "var(--ds-series-3)", square: true }]} />
+      )}
+      <TrendChart kind="bar" height={height} legend={false} series={[{
+        name: unit.trim() ? `数量（${unit.trim()}）` : "数量", color: "var(--viz-fill)", pointColor: hl.size ? peak : undefined,
+        fmt: (n) => `${fmtInt(n)}${unit}`, points: points.map((p) => ({ day: p.label, value: p.value })),
+      }]} />
     </figure>
   );
 }
