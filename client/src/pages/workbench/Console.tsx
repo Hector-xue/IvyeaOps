@@ -1538,7 +1538,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
               <h1 className="cc-hero-title">{embedded ? "有什么可以帮你？" : "意念所至，行动随行"}</h1>
             </div>
             <div className="cc-hero-composer">{composerNode(false)}</div>
-            {!embedded && scenes.length > 0 && (
+            {/* 悬浮窗里也给常用场景：空白窗口里只有一句问候，用户不知道能问什么 */}
+            {scenes.length > 0 && (
               <div className="cc-scenes">
                 {scenes.map((s) => (
                   <button

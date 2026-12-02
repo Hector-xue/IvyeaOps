@@ -413,13 +413,14 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-infotip { position: relative; display: inline-grid; place-items: center; color: var(--x-ink-3); cursor: help; vertical-align: middle; outline: none; }
 .dsx-infotip:hover, .dsx-infotip:focus-visible { color: var(--x-ink); }
 .dsx-infotip-pop {
-  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 70;
+  position: fixed; z-index: 1000; /* 挂在 body 下、由组件算坐标（夹在屏幕内），不再相对图标绝对定位 */
   width: max-content; max-width: 300px; padding: 9px 12px; border-radius: 10px;
   background: color-mix(in srgb, var(--x-ink) 92%, var(--x-card)); color: var(--x-card);
   font-size: 13px; font-weight: 400; line-height: 1.6; text-align: left; white-space: normal;
   box-shadow: var(--x-shadow-pop); opacity: 0; pointer-events: none; transition: opacity .12s;
 }
-.dsx-infotip:hover .dsx-infotip-pop, .dsx-infotip:focus-visible .dsx-infotip-pop { opacity: 1; }
+.dsx-infotip-pop.on { opacity: 1; animation: dsx-tip-in .12s ease-out; }
+@keyframes dsx-tip-in { from { opacity: 0; } to { opacity: 1; } }
 
 .dsx-skel { display: flex; flex-direction: column; gap: 12px; padding: 6px 0; }
 .dsx-skel i { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--x-wash) 25%, color-mix(in srgb, var(--x-ink) 6%, var(--x-card)) 50%, var(--x-wash) 75%); background-size: 200% 100%; animation: dsx-shimmer 1.3s infinite linear; }

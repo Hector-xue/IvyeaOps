@@ -650,13 +650,6 @@ html[data-theme="ivy-light"] :is(.content, .ivyea-agent-panel) .cc-composer .cc-
 /* 能力市场嵌入页：.mk-wrap 的 margin:0 auto 在 flex 列里会被当成居中，内容两侧各缩进 17px，和标题左缘错开 */
 .content .mk-wrap.mk-wrap-embed { margin: 0; width: 100%; box-sizing: border-box; }
 
-/* Agent 浮窗头部：图标按钮去框，改 ghost（28×28，悬停浅灰底） */
-html[data-theme="ivy-light"] .ivyea-agent-panel .ivyea-agent-icon-btn:not(#rf) {
-  width: 28px; height: 28px; border: 0 !important; background: transparent !important; box-shadow: none !important;
-  border-radius: 6px !important; color: var(--rf-ink-3) !important; display: inline-grid; place-items: center;
-}
-html[data-theme="ivy-light"] .ivyea-agent-panel .ivyea-agent-icon-btn:not(#rf):hover { background: rgb(17 23 20 / .05) !important; color: var(--rf-ink-1) !important; }
-html[data-theme="ivy-light"] .ivyea-agent-panel:not(#rf) { border-radius: 16px !important; box-shadow: var(--rf-sh-modal) !important; border: 1px solid rgb(17 23 20 / .06) !important; }
 
 /* ── 圆角收口：10px 只留给 40 高的大号控件（登录、首要搜索）；其余中等容器 / 图标底块一律 8，小图标按钮一律 6 ── */
 html[data-theme="ivy-light"] :is(.dsx-metric, .dsx-notice, .dsx-insight-ic, .dsx-empty-ic, .lsx-step, .lst-callout, .lst-dropzone, .lst-empty-hint,
@@ -674,3 +667,9 @@ html[data-theme="ivy-light"] .nfx-code:not(#rf) { font-weight: 400 !important; }
 }
 .dsx-sort, .kw-dir { display: inline-grid; vertical-align: -2px; margin-left: 3px; }
 :is(.market-history-hd-close, .market-history-item-del) { display: inline-grid; place-items: center; border-radius: 6px !important; }
+
+/* 悬浮窗里的输入框：圆角 12（窗口本身 16，内外差一档）；手机 16px 字号防 iOS 聚焦放大 */
+html[data-theme="ivy-light"] .ivyea-agent-panel .cc-composer:not(#rf):not(#rf2) { border-radius: 12px !important; }
+@media (max-width: 640px) {
+  html[data-theme="ivy-light"] .ivyea-agent-panel .cc-composer .cc-input:not(#rf):not(#rf2):not(#rf3) { font-size: 16px !important; }
+}

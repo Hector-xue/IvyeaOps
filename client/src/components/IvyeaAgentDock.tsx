@@ -11,7 +11,7 @@
  * 差距一次性抹平，而且以后任务台加什么，悬浮球自动就有 —— 这是构造上的一致，
  * 不是靠人记得两边都改。
  *
- * 外壳自己只管三件事：悬浮球（可拖、记位置）、面板头（新会话/历史/刷新/关闭）、
+ * 外壳自己只管三件事：悬浮球（可拖、记位置）、面板头（历史/新会话/展开/去任务台/收起）、
  * 历史会话列表。
  */
 import {
@@ -19,7 +19,8 @@ import {
   useEffect, useRef, useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Bot, History, Loader2, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, History, Loader2, Maximize2, Minimize2, SquarePen, Trash2, X } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import {
   ivyeaAgentStatus,
   ivyeaChatSessionDelete,
@@ -38,6 +39,7 @@ const FAB_SIZE_FALLBACK = 40;
 const FAB_MARGIN = 8;
 const fabSize = () => (document.querySelector(".ivyea-agent-fab") as HTMLElement | null)?.offsetWidth || FAB_SIZE_FALLBACK;
 const FAB_POS_KEY = "ivyea-agent-fab-pos";
+const WIDE_KEY = "ivyea-agent-wide";
 
 type FabPosition = { x: number; y: number };
 
@@ -98,6 +100,23 @@ export default function IvyeaAgentDock() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [resetSignal, setResetSignal] = useState(0);
   const [error, setError] = useState("");
+  const [wide, setWide] = useState(() => {
+    try { return window.localStorage.getItem(WIDE_KEY) === "1"; } catch { return false; }
+  });
+  const navigate = useNavigate();
+  const toggleWide = () => setWide((w) => {
+    try { window.localStorage.setItem(WIDE_KEY, w ? "0" : "1"); } catch { /* noop */ }
+    return !w;
+  });
+  // 去任务台接着聊：带上当前会话，页面那一份会按 ?session= 打开同一条
+  const openInConsole = () => {
+    setOpen(false);
+    navigate(sessionId ? `/console?session=${encodeURIComponent(sessionId)}` : "/console");
+  };
+  const retry = () => {
+    ivyeaServiceStart().catch(() => void 0);
+    void loadStatus();
+  };
 
   const fabDragRef = useRef({
     dragging: false, moved: false, suppressClick: false,
@@ -236,7 +255,7 @@ export default function IvyeaAgentDock() {
   return createPortal(
     <>
       <button
-        className={`ivyea-agent-fab ${statusTone}`}
+        className={`ivyea-agent-fab ${statusTone}${open ? " is-hidden" : ""}`}
         style={fabStyle}
         onPointerDown={onFabPointerDown}
         onPointerMove={onFabPointerMove}
@@ -246,47 +265,71 @@ export default function IvyeaAgentDock() {
         title="Ivyea Agent"
         aria-label="Ivyea Agent"
       >
-        <Bot size={22} />
-        <span className="ivyea-agent-fab-dot" />
+        <img src="/ivyea-logo.png" alt="" className="ivyea-agent-fab-logo" draggable={false} />
+        {/* 状态点只在异常时出现：在线是常态，常驻一个绿点只是噪音 */}
+        {statusTone !== "ok" && <span className="ivyea-agent-fab-dot" />}
       </button>
+
+      {mounted && open && (
+        // 手机上的遮罩（电脑上不显示：窗口是非模态的，页面照常可用）
+        <div className="ivyea-agent-scrim" onClick={() => setOpen(false)} aria-hidden />
+      )}
 
       {mounted && (
         <section
-          className="ivyea-agent-panel"
+          className={"ivyea-agent-panel" + (wide ? " is-wide" : "")}
           aria-label="Ivyea Agent"
           aria-hidden={!open}
           style={open ? undefined : { display: "none" }}
         >
+          <span className="ivyea-agent-grab" aria-hidden />
           <header className="ivyea-agent-head">
             <div className="ivyea-agent-brand">
-              <span className="ivyea-agent-mark"><Bot size={17} /></span>
-              <div>
-                <div className="ivyea-agent-title">Ivyea Agent</div>
-                <div className="ivyea-agent-sub">
-                  {online ? currentModel : status?.error || "本地服务未连接"}
+              <img src="/ivyea-logo.png" alt="" className="ivyea-agent-logo" />
+              <div className="ivyea-agent-brand-tx">
+                <div className="ivyea-agent-title">Ivyea</div>
+                <div className={"ivyea-agent-sub " + statusTone}>
+                  <i className="ivyea-agent-sub-dot" />
+                  <span>{online ? currentModel : loadingStatus ? "正在连接…" : "未连接"}</span>
                 </div>
               </div>
             </div>
             <div className="ivyea-agent-head-actions">
-              <button className="ivyea-agent-icon-btn" onClick={newSession} title="新会话">
-                <Plus size={16} />
-              </button>
               <button className={"ivyea-agent-icon-btn" + (showHistory ? " active" : "")}
                       onClick={() => (showHistory ? setShowHistory(false) : openHistory())}
-                      disabled={loadingHistory} title="历史会话">
-                {loadingHistory ? <Loader2 size={15} className="spin" /> : <History size={15} />}
+                      title="历史会话" aria-label="历史会话">
+                {loadingHistory ? <Loader2 size={16} className="spin" /> : <History size={16} />}
               </button>
-              <button className="ivyea-agent-icon-btn" onClick={() => void loadStatus()}
-                      disabled={loadingStatus} title="刷新">
-                <RefreshCw size={15} className={loadingStatus ? "spin" : ""} />
+              <button className="ivyea-agent-icon-btn" onClick={newSession} title="新对话" aria-label="新对话">
+                <SquarePen size={16} />
               </button>
-              <button className="ivyea-agent-icon-btn" onClick={() => setOpen(false)} title="收起">
-                <X size={16} />
+              <button className="ivyea-agent-icon-btn only-desk" onClick={toggleWide}
+                      title={wide ? "还原" : "展开"} aria-label={wide ? "还原" : "展开"}>
+                {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+              <button className="ivyea-agent-icon-btn" onClick={openInConsole} title="在任务台打开" aria-label="在任务台打开">
+                <ArrowUpRight size={17} />
+              </button>
+              <button className="ivyea-agent-icon-btn" onClick={() => setOpen(false)} title="收起" aria-label="收起">
+                <X size={17} className="only-desk" />
+                <ChevronDown size={18} className="only-mobile" />
               </button>
             </div>
           </header>
 
-          {error && <div className="ivyea-agent-error">{error}</div>}
+          {/* 未连接 / 出错：一条提示 + 重试，不再是一个红框 */}
+          {status && !online && !loadingStatus && (
+            <div className="ivyea-agent-note">
+              <span>{status.error ? `连不上本地 Agent：${status.error}` : "本地 Agent 还没启动"}</span>
+              <button type="button" onClick={retry}>重试</button>
+            </div>
+          )}
+          {error && (
+            <div className="ivyea-agent-note bad">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError("")} aria-label="关闭"><X size={14} /></button>
+            </div>
+          )}
 
           <div className="ivyea-agent-body">
             {/*
@@ -303,16 +346,21 @@ export default function IvyeaAgentDock() {
 
             {showHistory && (
               <div className="ivyea-agent-history-view">
-                <div className="ivyea-agent-history-head"><span>历史会话</span></div>
+                <div className="ivyea-agent-history-head">
+                  <span>历史会话</span>
+                  <button type="button" className="ivyea-agent-icon-btn" onClick={() => setShowHistory(false)} aria-label="关闭历史" title="返回对话">
+                    <X size={16} />
+                  </button>
+                </div>
                 <div className="ivyea-agent-history-list">
                   {sessions.length === 0 ? (
                     <div className="ivyea-agent-history-empty">
-                      {loadingHistory ? "正在加载…" : "暂无历史会话"}
+                      {loadingHistory ? "正在加载…" : "还没有历史会话"}
                     </div>
                   ) : sessions.map((item) => (
-                    <div key={item.id} className="ivyea-agent-history-row">
+                    <div key={item.id} className={"ivyea-agent-history-row" + (item.id === sessionId ? " active" : "")}>
                       <button
-                        className={"ivyea-agent-history-item" + (item.id === sessionId ? " active" : "")}
+                        className="ivyea-agent-history-item"
                         onClick={() => pickSession(item.id)}
                         title={sessionTitle(item)}
                       >
@@ -325,7 +373,7 @@ export default function IvyeaAgentDock() {
                         title="删除会话"
                         aria-label="删除会话"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   ))}

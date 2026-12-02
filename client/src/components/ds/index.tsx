@@ -8,6 +8,7 @@
  *   - 不靠边框和底色区分层级，靠留白、字阶和一层极淡的投影。
  */
 import { isValidElement, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { keepInView } from "../../lib/keepInView";
 import { Link } from "react-router-dom";
 import Icon from "../Icon";
@@ -516,11 +517,37 @@ export function Notice({ tone = "neutral", children, action, icon }: {
 
 /** 「这个数是怎么算的」——问号图标 + 悬停说明。代替页面上一句句散落的口径说明。 */
 export function InfoTip({ children }: { children: ReactNode }) {
+  /*
+   * 说明浮层只在悬停 / 聚焦（平板上是点按）时渲染，挂到 body、固定定位，按图标位置算坐标并夹在屏幕内。
+   * 以前常驻在图标旁、只用 opacity 藏起来：图标靠右时这个 300px 的隐形浮层伸出内容区，
+   * 把整页撑宽、平板上能左右滑；真显示时也会被屏幕边缘截掉。
+   */
   const id = useId();
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number; zoom: number } | null>(null);
+  const place = (el: HTMLSpanElement | null) => {
+    const a = anchor.current;
+    if (!el || !a) return;
+    const z = parseFloat(getComputedStyle(document.getElementById("root") || document.body).zoom) || 1;
+    const ar = a.getBoundingClientRect(), pr = el.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, gap = 8;
+    const left = Math.min(Math.max(gap, ar.left + ar.width / 2 - pr.width / 2), vw - pr.width - gap);
+    const above = ar.top - pr.height - gap;
+    const top = above >= gap ? above : Math.min(ar.bottom + gap, vh - pr.height - gap);
+    if (!pos || Math.abs(pos.left - left / z) > 0.5 || Math.abs(pos.top - top / z) > 0.5) setPos({ left: left / z, top: top / z, zoom: z });
+  };
+  const show = () => setOpen(true);
+  const hide = () => { setOpen(false); setPos(null); };
   return (
-    <span className="dsx-infotip" tabIndex={0} aria-describedby={id}>
+    <span className="dsx-infotip" tabIndex={0} aria-describedby={open ? id : undefined} ref={anchor}
+          onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       <Icon name="help" size={14} />
-      <span className="dsx-infotip-pop" role="tooltip" id={id}>{children}</span>
+      {open && createPortal(
+        <span className="dsx-infotip-pop on" role="tooltip" id={id} ref={place}
+              style={pos ? { left: pos.left, top: pos.top, zoom: pos.zoom } : { left: 0, top: 0, visibility: "hidden" }}>
+          {children}
+        </span>, document.body)}
     </span>
   );
 }

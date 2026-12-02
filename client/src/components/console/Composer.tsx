@@ -599,7 +599,7 @@ export default function Composer({
             onClick={toggleGoal}
           >
             <Icon name="goal" size={14} />
-            目标模式
+            <span className="cc-chip-label">目标模式</span>
           </button>
           {value.preset && (
             /*
