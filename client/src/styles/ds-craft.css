@@ -81,6 +81,8 @@
 .dsx-dot.warn { background: var(--x-warn); box-shadow: 0 0 0 3px var(--x-warn-soft); }
 .dsx-dot.bad { background: var(--x-bad); box-shadow: 0 0 0 3px var(--x-bad-soft); }
 .dsx-dot.idle { background: color-mix(in srgb, var(--x-ink-3) 60%, transparent); }
+.dsx-dot.brand { background: var(--x-brand); box-shadow: 0 0 0 3px var(--x-brand-soft); }
+.dsx-dot.info { background: var(--x-info); box-shadow: 0 0 0 3px var(--x-info-soft); }
 .dsx-dot.info { background: var(--x-info); box-shadow: 0 0 0 3px var(--x-info-soft); }
 
 .dsx-tabs { display: flex; gap: 28px; margin-top: 14px; border-bottom: 1px solid var(--x-line); overflow-x: auto; scrollbar-width: none; }
@@ -614,6 +616,19 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-ftile.on .dsx-ftile-label { color: var(--x-ink-2); font-weight: 500; }
 .dsx-ftile-value { font-size: 24px; font-weight: 500; letter-spacing: -.01em; color: var(--x-ink); line-height: 1.2; }
 .dsx-ftile .dsx-dot { width: 6px; height: 6px; box-shadow: none; }
+/* 带色调的统计格：要注意的数自己就是彩色的，不能只靠旁边一颗小圆点。
+   底色只铺一层很淡的同色，一排格子里一眼能看出哪几格有事。 */
+:is(.dsx-stat, .dsx-ftile):is(.is-bad, .bad) { background: color-mix(in srgb, var(--x-bad) 5%, var(--x-card)); }
+:is(.dsx-stat, .dsx-ftile):is(.is-warn, .warn) { background: color-mix(in srgb, var(--x-warn) 6%, var(--x-card)); }
+:is(.dsx-stat, .dsx-ftile):is(.is-good, .good) { background: color-mix(in srgb, var(--x-good) 5%, var(--x-card)); }
+:is(.dsx-stat, .dsx-ftile):is(.is-bad, .bad) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-bad); }
+:is(.dsx-stat, .dsx-ftile):is(.is-warn, .warn) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-warn); }
+:is(.dsx-stat, .dsx-ftile):is(.is-good, .good) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-good); }
+:is(.dsx-stat, .dsx-ftile):is(.is-brand, .brand) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-brand); }
+:is(.dsx-stat, .dsx-ftile):is(.is-info, .info) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-info); }
+.dsx-ftile.on:is(.bad, .warn)::after { background: currentColor; }
+.dsx-ftile.on.bad { background: color-mix(in srgb, var(--x-bad) 9%, var(--x-card)); color: var(--x-bad); }
+.dsx-ftile.on.warn { background: color-mix(in srgb, var(--x-warn) 10%, var(--x-card)); color: var(--x-warn); }
 @media (max-width: 760px) { .dsx-ftiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dsx-ftile { box-shadow: 1px 0 0 var(--x-line), 0 1px 0 var(--x-line); padding: 12px 14px; } .dsx-ftile-value { font-size: 20px; } }
 
 /* ── 16. 我的店铺 · 利润 / 库存 ───────────────────────────────────────── */
@@ -634,7 +649,12 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .inv-cover { min-width: 170px; }
 .inv-cover .dsx-meter { width: 170px; }
 .inv-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.inv-action { font-size: 12px; color: var(--x-ink-3); }
+.inv-action { font-size: 12px; color: var(--x-warn); font-weight: 500; }
+.inv-zero { color: var(--x-bad) !important; font-weight: 600; }
+.inv-restock { color: var(--x-brand); }
+/* 占比条右边的数字跟着条的颜色走：只剩 6 天的「6 天」本身就该是橙色 */
+.dsx-meter.is-bad .dsx-meter-label { color: var(--x-bad); font-weight: 600; }
+.dsx-meter.is-warn .dsx-meter-label { color: var(--x-warn); font-weight: 600; }
 .inv-dim td { opacity: .55; }
 
 /* ── 17. 我的店铺 · 促销 ──────────────────────────────────────────────── */
@@ -724,6 +744,31 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxt-review-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lxt-review-meta { display: flex; gap: 12px; font-size: 13px; color: var(--x-ink-3); }
 .lxt-review-why { font-size: 13px; color: var(--x-ink-2); line-height: 1.55; }
+/* 工单详情的颜色层次：改动里「改成什么」用品牌色，原值退到三级灰；否定词用红色系标签和加词区分；
+   护栏、复核的结论直接写在标题旁；复核卡顶上一道结论色，扫一眼就知道谁否了 */
+.lxt-kw { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lxt-kw b { font-weight: 600; color: var(--x-ink); }
+.lxt-mt { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+.lxt-mt.neg { background: var(--x-bad-soft); color: var(--x-bad); }
+.lxt-mt.pos { background: var(--x-brand-soft); color: var(--x-brand); }
+.lxt-where { color: var(--x-ink-2); }
+.lxt-from { color: var(--x-ink-3); }
+.lxt-fromto .lxo-arrow, .lxt-change .lxo-arrow { color: var(--x-brand); font-weight: 600; margin: 0 2px; }
+.lxt-to { color: var(--x-brand); font-weight: 600; }
+.lxt-pct { margin-left: 8px; font-size: 12px; font-weight: 500; padding: 1px 6px; border-radius: 5px; background: var(--x-hover); color: var(--x-ink-2); }
+.lxt-pct.up { background: var(--x-warn-soft); color: var(--x-warn); }
+.lxt-pct.down { background: var(--x-info-soft); color: var(--x-info); }
+.lxt-change-row > span:first-child { font-weight: 500; }
+.lxt-d-store { display: inline-flex; align-items: center; gap: 4px; color: var(--x-ink-2); }
+.lxt-d-store svg { color: var(--x-ink-3); }
+.lxt-d-id { color: var(--x-ink-3); font-size: 12px; }
+.lxt-block-hd { color: var(--x-ink) !important; font-size: 14px !important; }
+.lxt-checks li > span { color: var(--x-ink); font-weight: 500; }
+.lxt-review { border-top: 3px solid var(--x-good) !important; }
+.lxt-review.no { border-top-color: var(--x-bad) !important; background: color-mix(in srgb, var(--x-bad) 4%, var(--x-card)); }
+.lxt-risk.is-good { color: var(--x-good); }
+.lxt-risk.is-warn { color: var(--x-warn); }
+.lxt-risk.is-bad { color: var(--x-bad); }
 .lxt-pre { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--x-wash); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--x-ink-2); white-space: pre-wrap; max-height: 260px; overflow: auto; }
 .lxt-d-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 14px 24px; border-top: 1px solid var(--x-line); background: var(--x-wash); border-radius: 0 0 var(--x-r-card) var(--x-r-card); }
 .lxt-d-foot-start, .lxt-d-foot-end { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -745,7 +790,10 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .mt-alert-name { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .mt-alert-name .dsx-pill { height: 18px; font-size: 11px; padding: 0 6px; }
 .mt-alert-text { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--x-ink-2); font-family: var(--x-num); white-space: nowrap; }
-.mt-alert-dir { font-size: 11px; color: var(--x-ink-3); }
+.mt-alert-dir { font-size: 11px; color: var(--x-ink-3); margin-right: 2px; }
+/* 涨跌方向和经营分析的环比一个配色：涨绿、跌红。整句一样灰的时候，「评论 +2」和「月销 −13」读起来没有分别 */
+.mt-alert-dir.up { color: var(--x-good); }
+.mt-alert-dir.down { color: var(--x-bad); }
 .mt-baselines { min-width: 0; }
 .mt-chip { display: inline-flex; align-items: center; height: 32px; border-radius: 999px; border: 1px solid var(--x-line-2); background: var(--x-card); overflow: hidden; transition: border-color .12s, background-color .12s; }
 .mt-chip.on { border-color: var(--x-brand); background: var(--x-brand-soft); }
@@ -899,7 +947,14 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .adx-when { font-size: 13px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adx-v { color: var(--x-ink-2); text-align: right; white-space: nowrap; }
 .adx-v b { color: var(--x-ink); font-weight: 600; }
-.adx-neg { color: var(--x-bad); }
+.adx-neg, .adx-neg b { color: var(--x-bad) !important; }
+.adx-warn, .adx-warn b { color: var(--x-warn) !important; }
+.adx-brand { color: var(--x-brand) !important; }
+.adx-chg.good b, .adx-chg.good .lxo-arrow { color: var(--x-good); }
+.adx-chg.bad b, .adx-chg.bad .lxo-arrow { color: var(--x-bad); }
+/* 两行式：第二行放次要数字，左对齐，不和第二列抢宽度 */
+.adx-two li { grid-template-columns: 96px minmax(0, 1fr); row-gap: 2px; }
+.adx-two li > :nth-child(3) { grid-column: 2; justify-self: start; text-align: left; font-size: 13px; white-space: normal; }
 .adx-link { color: var(--x-ink); text-decoration: none; font-weight: 500; }
 .adx-link:hover { color: var(--x-brand); }
 .adx-other { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--x-ink-3); }
@@ -1845,28 +1900,115 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .hs-page .cnx-mkt-row > button { flex: 0 0 auto; }
 .hs-page .cnx-mkt-name { font-size: 13px; color: var(--x-ink-2); }
 
-/* 折叠项 */
+/* 折叠项：每一项一张独立的卡，卡和卡之间露出底色。
+   以前整组共用一张白卡、项与项之间只有一条发丝线，展开以后正文和下一项的标题连成一片，
+   看起来就是一张没有分区的大卡片。展开的那张，标题栏铺一层浅底，和正文分开。 */
 .hs-page .hsf-group { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
-.hs-page .hsf-list { background: var(--x-card); border: 1px solid var(--x-line-2); border-radius: 12px; box-shadow: var(--x-shadow); overflow: hidden; }
-.hs-page .hsf-list > .hsf + .hsf { border-top: 1px solid var(--x-line); }
+.hs-page .hsf-list { display: flex; flex-direction: column; gap: 8px; }
+.hs-page .hsf-list > .hsf {
+  background: var(--x-card); border: 1px solid var(--x-line-2); border-radius: 12px;
+  box-shadow: var(--x-shadow); overflow: hidden; scroll-margin: 12px; transition: border-color .15s;
+}
+.hs-page .hsf-list > .hsf.open { border-color: color-mix(in srgb, var(--x-ink) 20%, transparent); }
 .hs-page .hsf-hd {
   appearance: none; border: 0; background: transparent; font: inherit; color: inherit; width: 100%;
   display: flex; align-items: center; gap: 12px; padding: 14px 18px; cursor: pointer; text-align: left;
 }
 .hs-page .hsf-hd:hover { background: var(--x-hover); }
 .hs-page .hsf-hd:focus-visible { outline: 2px solid var(--x-brand); outline-offset: -2px; }
+.hs-page .hsf-list > .hsf.open > .hsf-hd { background: var(--x-wash); border-bottom: 1px solid var(--x-line); }
+.hs-page .hsf-list > .hsf.open > .hsf-hd .hsf-title { font-weight: 600; }
 .hs-page .hsf-title { font-size: 14px; font-weight: 500; color: var(--x-ink); flex-shrink: 0; }
 .hs-page .hsf-sum { flex: 1; min-width: 0; font-size: 13px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-page .hsf-chev { margin-left: auto; flex-shrink: 0; color: var(--x-ink-3); transition: transform .15s; }
 .hs-page .hsf.open > .hsf-hd .hsf-chev { transform: rotate(90deg); }
-.hs-page .hsf-bd { padding: 2px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+.hs-page .hsf-bd { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
 .hs-page .hsf-link { display: block; text-decoration: none; color: inherit; }
 .hs-page .hsf-go { margin-left: auto; font-size: 13px; color: var(--x-brand); flex-shrink: 0; }
-/* 面板里的小折叠（高级设置这类） */
+/* 面板里的小折叠（高级设置这类）：卡里的卡要轻，只描边不加影 */
 .hs-page .hsf-sub { border: 1px solid var(--x-line-2); border-radius: 10px; }
 .hs-page .hsf-sub > .hsf-hd { padding: 10px 14px; border-radius: 10px; }
 .hs-page .hsf-sub > .hsf-hd .hsf-title { font-size: 13px; }
 .hs-page .hsf-sub > .hsf-bd { padding: 2px 14px 14px; }
+
+/* 对话框里的正文铺页面底色，卡片才浮得起来（白卡放在白底上，分不出块） */
+.hs-in-dialog:not(#ds-x) { background: var(--x-canvas); }
+/* 对话框标题栏已经写着「系统配置」，正文里的页头不再重复大标题，只留一句说明和「显示说明」开关 */
+.hs-in-dialog .hs-page > .dsx-head .dsx-title { display: none; }
+.hs-in-dialog .hs-page > .dsx-head:not(#ds-x) { margin-bottom: 0; padding-bottom: 0; }
+
+/* 分区底部：次要按钮在左，保存在右 */
+.hs-page .hs-section-ft {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--x-line);
+}
+.hs-page .hs-section-ft > .hs-test-row { flex: 1 1 auto; margin: 0; }
+.hs-page .hs-section-ft > .hs-save-btn { margin-left: auto; }
+
+/* 按钮：系统配置多数时候开在对话框里，不在 .content 下，全站按钮规格（ds.css §8）管不到；
+   安静皮肤又把 .hs-test-btn 的边框和底色清成透明，结果「测试」按钮看着像一行字。这里补齐。 */
+.hs-page :is(.hs-save-btn, .hs-test-btn, .hs-refresh-btn, .hs-autodetect-btn, .hs-inherit-btn):not(#ds-x) {
+  height: 32px; min-height: 32px; padding: 0 14px !important; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: inherit !important; font-size: 13px !important; font-weight: 500 !important; line-height: 1 !important;
+  letter-spacing: 0 !important; text-transform: none !important; white-space: nowrap; cursor: pointer;
+  color: var(--x-ink) !important; background: var(--x-card) !important;
+  border: 1px solid var(--x-line-2) !important; border-radius: var(--x-r-ctl) !important; box-shadow: none !important;
+  transition: border-color .15s, background-color .15s, color .15s;
+}
+.hs-page :is(.hs-test-btn, .hs-refresh-btn, .hs-autodetect-btn, .hs-inherit-btn):not(#ds-x):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--x-brand) 45%, var(--x-line-2)) !important;
+  background: color-mix(in srgb, var(--x-brand) 5%, var(--x-card)) !important;
+}
+/* 保存是这张卡唯一的主动作：品牌色实底 */
+.hs-page .hs-save-btn:not(#ds-x) { background: var(--x-brand) !important; border-color: var(--x-brand) !important; color: var(--on-acc, #fff) !important; }
+.hs-page .hs-save-btn:not(#ds-x):hover:not(:disabled) { background: color-mix(in srgb, var(--x-brand) 88%, #000) !important; }
+.hs-page .hs-save-btn.hs-save-error:not(#ds-x) { background: var(--x-bad) !important; border-color: var(--x-bad) !important; }
+.hs-page :is(.hs-save-btn, .hs-test-btn, .hs-refresh-btn, .hs-autodetect-btn, .hs-inherit-btn):not(#ds-x):disabled { opacity: .5; cursor: not-allowed; }
+.hs-page .hs-inherit-btn:not(#ds-x) { height: 28px; min-height: 28px; padding: 0 10px !important; font-size: 12px !important; }
+.hs-page .hs-link-btn {
+  appearance: none; border: 0; background: none; padding: 0 4px; font: inherit; font-size: 13px;
+  color: var(--x-ink-3); cursor: pointer; text-decoration: underline; text-decoration-color: var(--x-line-2); text-underline-offset: 3px;
+}
+.hs-page .hs-link-btn:hover { color: var(--x-brand); text-decoration-color: currentColor; }
+.hs-page .hs-search { display: flex; flex-direction: column; gap: 12px; }
+.hs-page .hs-search-now { font-size: 13px; color: var(--x-ink-2); }
+/* 卡里的选项组（能力市场 / 自动修复）：对话框和整页两处一个样子——组与组之间一条分隔线，第一组上面不画 */
+.hs-page .hsf-bd .hs-section :is(.hs-agent-card, .hs-tier):not(#ds-x) {
+  background: transparent !important; border: 0 !important; border-top: 1px solid var(--x-line) !important;
+  border-radius: 0 !important; box-shadow: none !important; padding: 14px 0 !important; transform: none !important;
+}
+.hs-page .hsf-bd .hs-section .hs-fields > :is(.hs-agent-card, .hs-tier):first-child:not(#ds-x) { border-top: 0 !important; padding-top: 0 !important; }
+.hs-page .hs-key-inline > .hs-input { flex: 1 1 auto; min-width: 0; }
+.hs-page .hs-search-acts { margin-top: 2px; }
+
+/* 字段：提示在输入框下面，小一号、浅一档 */
+.hs-page .hs-field > .hs-hint { margin-top: 2px; }
+.hs-page .hs-llm { display: flex; flex-direction: column; }
+.hs-page .hs-llm-hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+
+/* 服务商选择器、模型清单按钮：长成输入框的样子，不再是灰底小方块 */
+.hs-page .hs-pp {
+  appearance: none; width: 100%; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+  padding: 0 12px; font: inherit; text-align: left; cursor: pointer;
+  background: var(--x-card); border: 1px solid var(--x-line-2); border-radius: var(--x-r-ctl); color: var(--x-ink);
+  transition: border-color .15s, box-shadow .15s;
+}
+.hs-page .hs-pp:hover { border-color: color-mix(in srgb, var(--x-ink) 28%, transparent); }
+.hs-page .hs-pp.open, .hs-page .hs-pp:focus-visible { outline: none; border-color: var(--x-brand); box-shadow: 0 0 0 3px var(--x-brand-soft); }
+.hs-page .hs-pp-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+.hs-page .hs-pp-name { font-weight: 500; white-space: nowrap; }
+.hs-page .hs-pp.empty .hs-pp-name { font-weight: 400; color: var(--x-ink-3); }
+.hs-page .hs-pp-hint { font-size: 12px; color: var(--x-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-page .hs-pp-chev { flex-shrink: 0; color: var(--x-ink-3); }
+.hs-page .hs-model-row { gap: 0; }
+.hs-page .hs-model-row > .hs-input:not(#ds-x) { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+.hs-page .hs-model-btn:not(#ds-x) {
+  width: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer;
+  background: var(--x-card); color: var(--x-ink-3);
+  border: 1px solid var(--x-line-2); border-left: 0; border-radius: 0 var(--x-r-ctl) var(--x-r-ctl) 0;
+}
+.hs-page .hs-model-btn:not(#ds-x):hover { color: var(--x-brand); background: var(--x-wash); }
 
 /* 嵌在折叠和卡片面板里的旧分区：压平，标题交给外层 */
 .hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section:not(#ds-x) {
@@ -1874,7 +2016,16 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   padding: 0 !important; margin: 0 !important; border-radius: 0 !important; overflow: visible;
 }
 .hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section .hs-section-title { display: none; }
-.hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section-hd { padding-top: 0; }
+.hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section-hd:not(#ds-x) { padding: 0 !important; margin: 0 0 14px; border: 0 !important; background: transparent !important; }
+/* 没有说明文字的分区：标题已藏，这一栏是空的，别让它占位 */
+.hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section-hd:not(:has(.hs-section-desc)):not(#ds-x) { display: none; }
+/* 琉璃皮肤给 .hs-section 里每一块加了左右 18px（它当独立卡片用时的内边距）；
+   在折叠卡里外层已经留了边，再加一次，字段就比说明文字缩进一截 */
+.hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section > div:not(#ds-x) { padding-left: 0 !important; padding-right: 0 !important; }
+.hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-fields:not(#ds-x) { padding-top: 0 !important; padding-bottom: 0 !important; }
+/* 提示挪到了输入框下面，两栏改成顶端对齐（以前提示在上面，靠底端对齐把输入框拉平） */
+.hs-page :is(.hs-row2, .hs-row3):not(#ds-x) { align-items: start; }
+.hs-page :is(.hsf-bd, .cnx-panel-bd) .hs-section-desc { font-size: 13px; line-height: 1.65; color: var(--x-ink-3); }
 /* 领星高级设置嵌在面板里：步骤编号对不上（①② 在上面的连接表单里），去掉 */
 .hs-page .lxc-embedded .lxc-n { display: none; }
 .hs-page .lxc-embedded .lxc-card:not(#ds-x) { box-shadow: none; }
@@ -2225,3 +2376,26 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .cc-composer .cc-menu-item.active, .cc-composer .cc-menu-item:hover { background: var(--x-hover); color: var(--x-ink); }
 .cc-composer .cc-menu-hint { font-size: 12px; color: var(--x-ink-3); max-width: 46%; }
 @media (prefers-reduced-motion: reduce) { .pop, .pop-back, .dir-back, .cc-composer .cc-menu { animation: none; } }
+
+/* ── 45. 内部自己滚动的页面：滚动框铺到窗口底 ─────────────────────────────────
+   内容区（.content）底部 56px 的留白是给「整页滚动」的长页面在滚到底时喘口气用的。
+   我的店铺、市场看板、图片翻译是「页头固定 + 下面一个滚动框」，那 56px 就成了
+   滚动框下面一条永远空着的带子：内容在滚动框底边被切断，下面又空一截，看着像页面坏了。
+   这几页把底部留白挪进滚动框里面（滚到最底才看得到）。 */
+:root .content:not(.content-fullpage):has(> :is(.home-cockpit, .image-translate-page)):not(#ds-x) { padding-bottom: 0 !important; }
+.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-top: 0; padding-bottom: 40px; }
+/* 标签栏下面：页头自己留 16px 就够，滚动框顶上不再叠一层 20px */
+.home-cockpit > .dsx-head:not(#ds-x) { margin-bottom: 16px; }
+/* 滚动框 overflow:auto 会把卡片左右的阴影裁掉：两边留出阴影的位置 */
+.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-left: 2px; padding-right: 2px; margin-left: -2px; margin-right: -2px; }
+.image-translate-page:not(#ds-x) { padding-bottom: 20px; box-sizing: border-box; }
+@media (max-width: 760px) {
+  .home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-bottom: 28px; }
+}
+
+/* 收件箱摘要里的时限 / 进度 */
+.ibx-tone { font-weight: 500; }
+.ibx-tone.bad { color: var(--x-bad); }
+.ibx-tone.warn { color: var(--x-warn); }
+.ibx-tone.good { color: var(--x-good); }
+.pf-warn, .pf-warn b { color: var(--x-warn) !important; font-weight: 600; }

@@ -45,8 +45,11 @@ export default function SearchSection({ onStatus }: { onStatus?: (s: Status) => 
   };
 
   return (
-    <div>
-      <div className="hs-hint">{st ? (st.ok ? `正在用：${st.label || "内置（免密钥）"}` : st.detail) : "读取中…"}</div>
+    <div className="hs-search">
+      {(() => {
+        const now = st ? (st.ok ? `正在用：${st.label || "内置（免密钥）"}` : st.detail) : "读取中…";
+        return now ? <div className="hs-search-now">{now}</div> : null;
+      })()}
       <Field label="搜索服务密钥" hint="博查、Tavily、Brave、Serper 都行，自动识别。不填就用内置的。">
         <SecretInput value={key} onChange={setKey} placeholder={st?.configured ? "已配置，填新的会替换" : "粘贴密钥"} />
       </Field>
@@ -63,13 +66,13 @@ export default function SearchSection({ onStatus }: { onStatus?: (s: Status) => 
           <TxtInput value={base} onChange={setBase} placeholder="https://search.example.com" />
         </Field>
       )}
-      <div className="hs-test-row">
-        <button type="button" className="hs-test-btn" disabled={busy || (!key.trim() && !base.trim())}
+      <div className="hs-test-row hs-search-acts">
+        <button type="button" className="hs-save-btn" disabled={busy || (!key.trim() && !base.trim())}
                 onClick={() => void save(key.trim() ? { api_key: key.trim() } : { base_url: base.trim() })}>
           {busy ? "连接中…" : "连接"}
         </button>
         {st?.configured && <button type="button" className="hs-test-btn" disabled={busy} onClick={() => void save({ clear: true })}>改回内置</button>}
-        {!adv && <button type="button" className="hs-test-btn" onClick={() => setAdv(true)}>自建 SearXNG</button>}
+        {!adv && <button type="button" className="hs-link-btn" onClick={() => setAdv(true)}>用自建的 SearXNG</button>}
         {msg && <span className={"hs-test-result " + (msg.ok ? "ok" : "err")}>{msg.ok ? "✓" : "✗"} {msg.text}</span>}
       </div>
     </div>

@@ -107,8 +107,6 @@ function sideOf(v: string | null): TabGroup | null {
   return TABS.find((t) => t.key === v)?.group ?? null;
 }
 
-/** 促销/广告这两块自带 .cp-page（内部已有滚动与内边距）；领星那几块是普通文档流。 */
-const SELF_SCROLLING: HomeTab[] = ["promo", "ads"];
 
 // Shown when the chosen data source has no backend wired yet.
 function DataSourcePlaceholder({ name }: { name: string }) {
@@ -451,19 +449,14 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
       <div className="home-tab-body wb-enter"
            key={isOps ? tab : tab + ":" + dataSource + ":" + marketplace}>
         {isOps ? (
-          // 领星那几块是普通文档流，塞进 .home-cockpit（height:100%;overflow:hidden）
-          // 会撑破外壳；促销/广告自带 .cp-page，自己会滚。
-          (SELF_SCROLLING.includes(tab) && !(tab === "ads" && adsSeg === "suggest")) ? (
+          // 经营侧每个标签都放进同一个滚动区：外壳 .home-cockpit 是 height:100% + overflow:hidden，
+          // 不包这一层，超出一屏的部分直接被裁掉、滚轮也滚不动。以前广告 / 促销被当成「自带 .cp-page
+          // 会自己滚」跳过了这一层，两个组件重做后根节点早就不是 .cp-page 了 —— 广告看板因此滚不动。
+          <div className="home-ops-scroll scroll-thin">
             <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
                         onFocusConsumed={() => setFocusTicket("")}
                         onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />
-          ) : (
-            <div className="home-ops-scroll">
-              <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
-                          onFocusConsumed={() => setFocusTicket("")}
-                          onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />
-            </div>
-          )
+          </div>
         ) : !dsReady ? (
           <DataSourcePlaceholder name={dataSourceMeta(dataSource, "home").name} />
         ) : (

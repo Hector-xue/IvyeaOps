@@ -293,10 +293,6 @@ function ChangePassword() {
             修改登录密码（至少 8 位）。忘记密码时删掉 <code>data/hub_settings.json</code> 里的 <code>password_hash</code> 字段后重启服务。
           </div>
         </div>
-        <button className={"hs-save-btn" + (status !== "idle" ? " hs-save-" + status : "")}
-          onClick={save} disabled={status === "saving"}>
-          {status === "saving" ? "保存中…" : status === "ok" ? "✓ 已更新" : status === "error" ? "× 失败" : "修改密码"}
-        </button>
       </div>
       <div className="hs-fields">
         <div className="hs-row3">
@@ -311,6 +307,12 @@ function ChangePassword() {
           </Field>
         </div>
         {msg && <div className={"hs-pw-msg" + (status === "ok" ? " ok" : " err")}>{msg}</div>}
+      </div>
+      <div className="hs-section-ft">
+        <button type="button" className={"hs-save-btn" + (status !== "idle" ? " hs-save-" + status : "")}
+          onClick={save} disabled={status === "saving"}>
+          {status === "saving" ? "保存中…" : status === "ok" ? "✓ 已更新" : status === "error" ? "× 失败" : "修改密码"}
+        </button>
       </div>
     </div>
   );
@@ -467,7 +469,7 @@ function NotifySection({
           {" "}报文里只有事件类型、任务名和时间，<b>不含任何店铺数据或密钥</b>。
         </>}
       >
-        <div className="hs-test-row" style={{ gap: 8 }}>
+        <div className="hs-key-inline">
           <TxtInput value={vals.notify_webhook || ""} onChange={(v) => set("notify_webhook", v)}
             placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…" />
           <button className="hs-test-btn" onClick={runTest} disabled={testing || !vals.notify_webhook}>
@@ -911,14 +913,14 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
           summary={vals.vision_model || "主脑能看图就不用配"}>
         <Section
           title="看图模型"
-          desc={<>Listing 成图质检、竞品套图分析、聊天里发的图用它。主脑自己支持图片输入时<b>不用配</b>；
-            主脑是纯文字模型（比如 DeepSeek）时在这里补一个能看图的。两个都没有，看图只剩本地量尺寸、取色和认字。</>}
+          desc={<>Listing 成图质检、竞品套图分析、聊天里发的图用它。主脑自己能看图时<b>不用配</b>；
+            主脑是纯文字模型（比如 DeepSeek）时在这里补一个能看图的，硅基流动的 Qwen3-VL 有免费档。</>}
           keys={["vision_provider", "vision_model", "vision_api_key", "vision_base_url"]}
           vals={vals} onSave={save}
+          actions={vals.vision_provider && vals.vision_api_key
+            ? <TestButton settingKey="vision_api_key" value={vals.vision_api_key} label="测试连通" /> : undefined}
         >
           <LLMModelBlock
-            title="看图模型"
-            hint="要选支持图片输入的模型。硅基流动的 Qwen3-VL 有免费档。"
             providerKey="vision_provider" modelKey="vision_model"
             apiKeyKey="vision_api_key" baseUrlKey="vision_base_url"
             slot="vision" hintKind="vision"
@@ -944,6 +946,7 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
             同步返回图片或返回任务号都支持。</>}
           keys={["image_base_url", "image_api_key", "image_model"]}
           vals={vals} onSave={save}
+          actions={<TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试接口（先保存）" />}
         >
           <div className="hs-row2">
             <Field label="接口地址" hint="到 /v1 为止。">
@@ -963,7 +966,6 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
               />
             </Field>
           </div>
-          <TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试接口（先保存）" />
         </Section>
         </Fold>
 

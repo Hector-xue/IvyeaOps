@@ -23,6 +23,13 @@ type Metric = "est_sales" | "bsr" | "price" | "review_count";
 const METRIC_LABEL: Record<string, string> = {
   price: "价格", bsr: "大类排名", est_sales: "预估月销", rating: "评分", review_count: "评论数", inventory: "库存",
 };
+/** 哪个方向算变好：排名数字越小越好，销量 / 评论 / 评分越多越好；价格、库存只标方向不判好坏。 */
+const BETTER_WHEN_UP: Record<string, boolean | undefined> = { bsr: false, est_sales: true, review_count: true, rating: true };
+function changeTone(metric: string, from: unknown, to: unknown): "good" | "bad" | "" {
+  const a = Number(from), b = Number(to), up = BETTER_WHEN_UP[metric];
+  if (up === undefined || !Number.isFinite(a) || !Number.isFinite(b) || a === b) return "";
+  return (b > a) === up ? "good" : "bad";
+}
 const TOOL_LABEL: Record<string, string> = { keyword: "关键词竞争", competitor: "竞品反查", traffic: "流量异动诊断" };
 const LISTING_STATUS: Record<string, string> = {
   created: "已创建", scraped: "已采集", analyzed: "已分析", copywritten: "文案已出", imaged: "套图已出", delivered: "已交付",
@@ -225,7 +232,9 @@ export default function AsinDetail() {
                     <li key={i}>
                       <span className="adx-when dsx-num">{fmtWhen(c.ts)}</span>
                       <Pill>{METRIC_LABEL[c.metric] || c.metric}</Pill>
-                      <span className="adx-v dsx-num">{fmtMetric(c.metric, c.from)} <span className="lxo-arrow">→</span> <b>{fmtMetric(c.metric, c.to)}</b></span>
+                      <span className={"adx-v dsx-num adx-chg " + changeTone(c.metric, c.from, c.to)}>
+                        {fmtMetric(c.metric, c.from)} <span className="lxo-arrow">→</span> <b>{fmtMetric(c.metric, c.to)}</b>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -238,19 +247,29 @@ export default function AsinDetail() {
                 {inv.length === 0 && prof.length === 0 ? (
                   <EmptyState compact icon="package" title="领星里没有它的库存或利润记录" desc="打开这一页不会去拉领星，只看已缓存的数据。" />
                 ) : (
-                  <ul className="adx-list">
+                  // 两行式：一行放不下「毛利 US$612.40」+「毛利率 · TACoS」，以前两列挤在一起，字叠到一块
+                  <ul className="adx-list adx-two">
                     {inv.map((r) => (
                       <li key={`i:${r.msku}`}>
                         <span className="adx-when">{r.store || r.msku}</span>
                         <span>可售 <b className="dsx-num">{fmtNum(r.fulfillable)}</b>{r.inbound ? <> · 在途 <b className="dsx-num">{fmtNum(r.inbound)}</b></> : ""}</span>
-                        <span className="adx-v">{r.cover_days != null ? `可撑 ${fmtNum(r.cover_days)} 天` : ""}{r.restock ? ` · 建议补 ${fmtNum(r.restock)}` : ""}</span>
+                        <span className="adx-v">
+                          {r.cover_days != null && (
+                            <span className={r.cover_days <= 7 ? "adx-neg" : r.cover_days <= 21 ? "adx-warn" : ""}>可撑 <b className="dsx-num">{fmtNum(r.cover_days)}</b> 天</span>
+                          )}
+                          {r.restock ? <> · 建议补 <b className="dsx-num adx-brand">{fmtNum(r.restock)}</b></> : null}
+                        </span>
                       </li>
                     ))}
                     {prof.map((r, i) => (
                       <li key={`p:${i}`}>
                         <span className="adx-when">{r.store || "利润"}</span>
                         <span>毛利 <b className={"dsx-num" + ((r.profit ?? 0) < 0 ? " adx-neg" : "")}>{fmtMoney(r.profit, r.currency)}</b></span>
-                        <span className="adx-v">毛利率 {fmtPct(r.margin)} · TACoS {fmtPct(r.tacos)}</span>
+                        <span className="adx-v">
+                          毛利率 <b className={"dsx-num" + ((r.margin ?? 0) < 0 ? " adx-neg" : "")}>{fmtPct(r.margin)}</b>
+                          {" · "}TACoS <b className={"dsx-num" + (r.tacos != null && r.margin != null && r.tacos > r.margin ? " adx-warn" : "")}
+                            title={r.tacos != null && r.margin != null && r.tacos > r.margin ? "广告花费占比高于毛利率：广告在吃利润" : undefined}>{fmtPct(r.tacos)}</b>
+                        </span>
                       </li>
                     ))}
                   </ul>
