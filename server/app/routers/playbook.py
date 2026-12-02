@@ -303,6 +303,18 @@ async def _stream_synthesis(
 
 
 async def _run(req: PlaybookReq) -> AsyncGenerator[str, None]:
+    """连接断开（点了停止 / 关了页面）时，把还在跑的采集和交叉验证一起取消，别白花接口额度。"""
+    tasks: list = []
+    try:
+        async for chunk in _run_inner(req, tasks):
+            yield chunk
+    finally:
+        for t in tasks:
+            if not t.done():
+                t.cancel()
+
+
+async def _run_inner(req: PlaybookReq, _tasks: list) -> AsyncGenerator[str, None]:
     start = time.time()
     data_source = _normalize_data_source(req.data_source)
     source_label = _source_label(data_source)
@@ -375,6 +387,7 @@ async def _run(req: PlaybookReq) -> AsyncGenerator[str, None]:
             service.asin_pipeline(req.query, req.marketplace, on_progress)
         )
 
+    _tasks.append(pipeline_task)
     # 交叉验证和主采集同时跑：每家按统一口径取核心指标，取完一家报一次进度
     cross_task = None
     cross_got: dict = {}
@@ -385,6 +398,7 @@ async def _run(req: PlaybookReq) -> AsyncGenerator[str, None]:
                                       "ok": not snap.get("error"), "error": snap.get("error")})
         cross_task = asyncio.create_task(
             cross_source.collect(cross, req.mode, req.query, req.marketplace, on_cross))
+        _tasks.append(cross_task)
         yield _sse({"type": "crosscheck", "phase": "start",
                     "sources": [cross_source.label_of(s) for s in cross]})
 

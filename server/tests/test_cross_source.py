@@ -330,3 +330,40 @@ def test_empty_primary_cancels_cross_collection(monkeypatch):
     ev = _events(market._run_research(market.ResearchReq(query="x", data_source="sorftime", cross_sources=["sellersprite"])))
     assert ev[-1]["type"] == "error"
     assert state["cancelled"]
+
+
+def test_aborted_stream_cancels_collection(monkeypatch):
+    """点了停止 / 关了页面：生成流被关掉时，还在跑的主采集和交叉验证一起取消。"""
+    from app.routers import market
+    from app.services import sorftime_service
+    _fake_pipelines(monkeypatch)
+    state = {"primary": False, "cross": False}
+
+    async def slow_kw(q, m, prog=None):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            state["primary"] = True
+            raise
+        return {}, []
+    monkeypatch.setattr(sorftime_service, "keyword_pipeline", slow_kw)
+
+    async def snap(source, mode, query, marketplace):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            state["cross"] = True
+            raise
+        return _snap(source, source)
+    monkeypatch.setattr(cs, "snapshot", snap)
+
+    async def run():
+        gen = market._run_research(market.ResearchReq(query="x", data_source="sorftime", cross_sources=["sellersprite"]))
+        async for chunk in gen:
+            if '"crosscheck"' in chunk:
+                break
+        await asyncio.sleep(0.1)          # 让两边都真正跑起来（在请求途中）再断开
+        await gen.aclose()
+        await asyncio.sleep(0.05)
+    asyncio.run(run())
+    assert state == {"primary": True, "cross": True}
