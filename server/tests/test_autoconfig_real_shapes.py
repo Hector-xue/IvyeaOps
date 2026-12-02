@@ -121,3 +121,15 @@ def test_pipeline_keeps_only_steps_that_actually_work(monkeypatch):
     out = asyncio.run(ac.autoconfigure({"auth": {"mode": "query", "value": "k"}}, "yoga mat", "B0BDHWDR12", "US"))
     steps = out["source"]["capabilities"]["keyword_pipeline"]["steps"]
     assert [s["tool"] for s in steps] == ["get_keyword_info"]
+
+
+def test_unknown_asin_says_so_instead_of_a_blank_card(monkeypatch):
+    p = prov.CustomProvider({"id": "x", "name": "西柚", "url": "https://x", "capabilities": {
+        "home_asin_pulse": {"tool": "get_asin_info", "args": {"asins": ["{asin}"]},
+                            "fields": {"title": "entities[0].title", "price": "entities[0].price"}}}})
+
+    async def call(spec, variables):
+        return {"cost_credits": 0, "data": {"entities": []}, "status": 200}
+    monkeypatch.setattr(p, "_call", call)
+    out = asyncio.run(p.home_asin_pulse("B000000000", "US"))
+    assert out["title"] is None and "查不到这个 ASIN" in out["error"]

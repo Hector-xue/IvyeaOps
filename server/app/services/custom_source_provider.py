@@ -340,6 +340,10 @@ class CustomProvider:
         if not detail:
             return self._empty_pulse(asin, marketplace, f"「{self.name}」未返回该 ASIN 的商品详情")
         mapped = map_fields(detail, spec.get("fields") or {})
+        if not any(v not in (None, "") for v in mapped.values()):
+            # 调通了但一个字段都取不到 = 对方库里没这个 ASIN（返回 {"entities": []} 这种）。
+            # 以前这里给一张全空的卡、不说原因
+            return self._empty_pulse(asin, marketplace, f"「{self.name}」的库里查不到这个 ASIN")
         return {
             "asin": asin, "marketplace": marketplace, "data_source": self.id, "error": None,
             "title": mapped.get("title"), "brand": mapped.get("brand"), "image": mapped.get("image"),
@@ -363,8 +367,10 @@ class CustomProvider:
                 payload = await self._call(spec, template_vars(keyword=keyword, query=keyword,
                                                                marketplace=marketplace))
                 row = self._record(payload, spec)
+                mapped = map_fields(row, spec.get("fields") or {}) if row else {}
+                if row and not any(v not in (None, "") for v in mapped.values()):
+                    row = {}            # 调通了但一个字段都没取到：按「没这个词的数据」报出来
                 if row:
-                    mapped = map_fields(row, spec.get("fields") or {})
                     searches = mapped.get("monthly_search_volume")
                     cpc = mapped.get("recommended_cpc_bid")
                     detail = {
