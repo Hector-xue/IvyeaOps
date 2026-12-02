@@ -3,6 +3,7 @@ import {
   confirmAdjust, createAdjust, fetchTicket, rejectAdjust,
   type AdjustPayload, type Ticket,
 } from "../../../api/cockpit";
+import { checkLabel } from "../../../lib/lingxingLabels";
 import { errText } from "../../../lib/errText";
 
 /**
@@ -145,7 +146,7 @@ export default function AdjustDrawer({ payload, onClose, onDone }: {
               <ul className="cp-checks">
                 {ticket.guardrail.checks.map(c => (
                   <li key={c.name} className={c.ok ? "ok" : "bad"}>
-                    <span>{c.ok ? "✓" : "✗"}</span> {c.detail || c.name}
+                    <span>{c.ok ? "✓" : "✗"}</span> <b>{checkLabel(c.name)}</b>{c.detail ? <em>{c.detail}</em> : null}
                   </li>
                 ))}
               </ul>
@@ -154,10 +155,13 @@ export default function AdjustDrawer({ payload, onClose, onDone }: {
             {ticket.reviews && (
               <div className="cp-reviews">
                 {(ticket.reviews.reviews || []).map((r: any, i: number) => (
-                  <div key={i} className={"cp-review" + (r.approved ? " ok" : " bad")}>
-                    <b>{r.persona || `复核 ${i + 1}`}</b>
-                    <span>{r.approved ? "通过" : "否决"}</span>
-                    <p>{r.reason || r.summary || ""}</p>
+                  // 后端每一位复核给的是 approve / reviewer / reasons（见 lingxing_operate._review_one）。
+                  // 以前这里读 approved / persona / reason —— 三个都不存在，结果三位全显示「否决」、
+                  // 名字成了「复核 1/2/3」、理由是空的。
+                  <div key={i} className={"cp-review" + (r.approve ? " ok" : " bad")}>
+                    <b>{r.reviewer || `复核 ${i + 1}`}</b>
+                    <span>{r.approve ? "通过" : "否决"}</span>
+                    <p>{r.reasons || ""}</p>
                   </div>
                 ))}
               </div>

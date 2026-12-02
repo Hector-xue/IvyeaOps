@@ -113,7 +113,7 @@ export default function InventoryBoard() {
             { key: "out", label: "断货", value: fmtNum(s?.out), tone: s?.out ? "bad" : undefined },
             { key: "low", label: "快断货", value: fmtNum(s?.low), tone: s?.low ? "warn" : undefined, hint: `可撑天数低于 ${data.params.warn_days} 天` },
             { key: "excess", label: "冗余 / 长库龄", value: fmtNum(s?.excess), tone: s?.excess ? "warn" : undefined },
-            { key: "restock", label: "建议补货", value: fmtNum(s?.restock_skus), hint: `按补到能撑 ${data.params.target_days} 天估算` },
+            { key: "restock", label: "建议补货", value: fmtNum(s?.restock_skus), hint: `按补到能撑 ${data.params.target_days} 天估算`, tone: s?.restock_skus ? "brand" : undefined },
           ]} />
 
           <Card flush title={FILTER_TITLE[filter]}
@@ -177,12 +177,27 @@ export default function InventoryBoard() {
 const FILTER_TITLE: Record<Filter, string> = { all: "全部 SKU", out: "断货", low: "快断货", excess: "冗余 / 长库龄", ok: "正常", restock: "需要补货" };
 const STATUS_TONE: Record<InventoryStatus, "bad" | "warn" | "good" | "neutral"> = { out: "bad", low: "warn", excess: "warn", ok: "good" };
 
+/** 亚马逊库存健康报告里的「建议操作」原样是英文；认得的翻成中文，不认得的原样给。 */
+const ACTION_ZH: [RegExp, string][] = [
+  [/no action/i, "无需处理"],
+  [/removal/i, "建议移除"],
+  [/liquidat/i, "建议清算"],
+  [/(reduce|lower).*price|price.*(reduce|lower)/i, "建议降价"],
+  [/promotion|deal|coupon|outlet/i, "建议做促销"],
+  [/restock|replenish|send inventory/i, "建议补货"],
+  [/fix.*listing|listing.*(issue|fix)/i, "修复 Listing"],
+];
+function actionZh(a: string): string {
+  for (const [re, zh] of ACTION_ZH) if (re.test(a)) return zh;
+  return a;
+}
+
 function InvRow({ r, target }: { r: InventoryRow; target: number }) {
   const cover = r.cover_days;
   return (
     <tr className={r.dormant ? "inv-dim" : undefined}>
       <td><ProductCell image={r.image} title={r.name || r.msku} asin={r.asin} sub={`${r.msku} · ${r.store}`} /></td>
-      <td className="num">{fmtNum(r.fulfillable)}</td>
+      <td className={"num" + (!r.fulfillable ? " inv-zero" : "")}>{fmtNum(r.fulfillable)}</td>
       <td className="num">{r.inbound ? fmtNum(r.inbound) : <span className="muted">—</span>}</td>
       <td className="num">{fmtNum(r.daily_sales, 1)}</td>
       <td className="inv-cover">
@@ -190,11 +205,11 @@ function InvRow({ r, target }: { r: InventoryRow; target: number }) {
           ? <Meter value={cover / Math.max(target, 1)} tone={r.status === "out" ? "bad" : r.status === "low" ? "warn" : "brand"} label={`${fmtNum(cover)} 天`} />
           : <span className="muted">—</span>}
       </td>
-      <td className="num">{r.restock ? <b>{fmtNum(r.restock)}</b> : r.restock === 0 ? <span className="muted">够用</span> : "—"}</td>
+      <td className="num">{r.restock ? <b className="inv-restock">{fmtNum(r.restock)}</b> : r.restock === 0 ? <span className="muted">够用</span> : "—"}</td>
       <td>
         <div className="inv-status">
           <Pill tone={STATUS_TONE[r.status]} dot>{STATUS_ZH[r.status]}</Pill>
-          {r.recommended_action && <span className="inv-action" title="亚马逊的建议">{r.recommended_action}</span>}
+          {r.recommended_action && <span className="inv-action" title={"亚马逊的建议：" + r.recommended_action}>{actionZh(r.recommended_action)}</span>}
         </div>
       </td>
     </tr>

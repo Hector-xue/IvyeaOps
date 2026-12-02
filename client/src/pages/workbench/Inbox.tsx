@@ -30,6 +30,25 @@ function announce() {
   window.dispatchEvent(new CustomEvent(INBOX_CHANGED_EVENT));
 }
 
+/**
+ * 摘要是后端用「 · 」拼好的一串。时限和进度那几段单独上色：
+ * 「已超过 24 小时」「不到 1 小时」红，6 小时以内橙；「草稿已写好」绿。整句一样灰时看不出哪封急。
+ */
+function bodyParts(body: string) {
+  const parts = body.split(" · ");
+  if (parts.length < 2 && !/还剩|已超过|不到 1 小时|草稿已写好/.test(body)) return body;
+  const tone = (p: string) => {
+    if (/已超过|不到 1 小时/.test(p)) return "bad";
+    const h = /还剩 (\d+) 小时/.exec(p);
+    if (h) return Number(h[1]) <= 6 ? "warn" : "";
+    if (/草稿已写好/.test(p)) return "good";
+    return "";
+  };
+  return parts.map((p, i) => (
+    <span key={i}>{i > 0 && " · "}{tone(p) ? <b className={"ibx-tone " + tone(p)}>{p}</b> : p}</span>
+  ));
+}
+
 export default function Inbox() {
   const [data, setData] = useState<InboxResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -105,7 +124,7 @@ export default function Inbox() {
             <span className="ibx-title">{it.title}</span>
             {it.level === "crit" && <Pill tone="bad">紧急</Pill>}
           </span>
-          {it.body && <span className="ibx-body">{it.body}</span>}
+          {it.body && <span className="ibx-body">{bodyParts(it.body)}</span>}
         </span>
         <span className="ibx-side">
           <span className="ibx-when dsx-num">{fmtWhen(it.ts)}</span>

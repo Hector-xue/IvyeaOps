@@ -283,6 +283,8 @@ export type MetricItem = {
   plottable?: boolean;
   /** 分组小标题：和上一个指标的 group 不同时，在它前面出一行小标题。 */
   group?: string;
+  /** 需要注意的数（断货、快到期……）：数字着色、格子铺一层淡底。是 0 的时候调用方别传。 */
+  tone?: "good" | "warn" | "bad" | "brand" | "info";
 };
 
 /**
@@ -353,7 +355,7 @@ export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number 
   return (
     <section className="dsx-card dsx-stats" style={{ ["--dsx-cols" as string]: String(cols ?? Math.min(items.length, 6)) }}>
       {items.map((m) => (
-        <div key={m.key} className="dsx-stat" title={m.hint}>
+        <div key={m.key} className={"dsx-stat" + (m.tone ? " is-" + m.tone : "")} title={m.hint}>
           <span className="dsx-metric-top">
             <span className="dsx-metric-label">{m.label}</span>
             {m.delta && <Delta {...m.delta} />}
@@ -530,7 +532,7 @@ export function Skeleton({ rows = 3, height = 16 }: { rows?: number; height?: nu
 export function Meter({ value, tone = "brand", label }: { value: number; tone?: "brand" | "warn" | "bad" | "good"; label?: ReactNode }) {
   const pct = Math.max(0, Math.min(1, value));
   return (
-    <span className="dsx-meter">
+    <span className={"dsx-meter is-" + tone}>
       <span className={"dsx-meter-track " + tone}><i style={{ width: `${pct * 100}%` }} /></span>
       {label != null && <span className="dsx-meter-label dsx-num">{label}</span>}
     </span>
@@ -540,7 +542,7 @@ export function Meter({ value, tone = "brand", label }: { value: number; tone?: 
 /* ── 筛选格：数字即筛选（库存的断货 / 快断货 / 冗余）───────────────────── */
 
 export type FilterTile<T extends string> = {
-  key: T; label: string; value: ReactNode; tone?: "bad" | "warn" | "good" | "neutral"; hint?: string;
+  key: T; label: string; value: ReactNode; tone?: "bad" | "warn" | "good" | "brand" | "neutral"; hint?: string;
 };
 
 /** 一排可点的状态格：点哪格，下面的列表就只看哪类。再点一次回到「全部」由调用方决定。 */

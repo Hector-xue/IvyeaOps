@@ -5398,6 +5398,12 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
   font-size:var(--fs-10);color:var(--t3)}
 .cp-checks li.ok span{color:var(--acc)}
 .cp-checks li.bad{color:var(--red)}
+.cp-checks li b{font-weight:500;color:var(--t)}
+.cp-checks li.bad b{color:var(--red)}
+.cp-checks li em{font-style:normal;color:var(--t3);margin-left:6px}
+.cp-review span{font-weight:500}
+.cp-review.ok span{color:var(--acc)}
+.cp-review.bad span{color:var(--red)}
 .cp-reviews{display:flex;flex-direction:column;gap:6px}
 .cp-review{font-size:var(--fs-10);color:var(--t3);padding:6px 9px;border-radius:5px;
   border:1px solid var(--b);background:var(--bg2)}

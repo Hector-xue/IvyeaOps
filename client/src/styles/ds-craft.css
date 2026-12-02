@@ -81,6 +81,8 @@
 .dsx-dot.warn { background: var(--x-warn); box-shadow: 0 0 0 3px var(--x-warn-soft); }
 .dsx-dot.bad { background: var(--x-bad); box-shadow: 0 0 0 3px var(--x-bad-soft); }
 .dsx-dot.idle { background: color-mix(in srgb, var(--x-ink-3) 60%, transparent); }
+.dsx-dot.brand { background: var(--x-brand); box-shadow: 0 0 0 3px var(--x-brand-soft); }
+.dsx-dot.info { background: var(--x-info); box-shadow: 0 0 0 3px var(--x-info-soft); }
 .dsx-dot.info { background: var(--x-info); box-shadow: 0 0 0 3px var(--x-info-soft); }
 
 .dsx-tabs { display: flex; gap: 28px; margin-top: 14px; border-bottom: 1px solid var(--x-line); overflow-x: auto; scrollbar-width: none; }
@@ -614,6 +616,19 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-ftile.on .dsx-ftile-label { color: var(--x-ink-2); font-weight: 500; }
 .dsx-ftile-value { font-size: 24px; font-weight: 500; letter-spacing: -.01em; color: var(--x-ink); line-height: 1.2; }
 .dsx-ftile .dsx-dot { width: 6px; height: 6px; box-shadow: none; }
+/* 带色调的统计格：要注意的数自己就是彩色的，不能只靠旁边一颗小圆点。
+   底色只铺一层很淡的同色，一排格子里一眼能看出哪几格有事。 */
+:is(.dsx-stat, .dsx-ftile):is(.is-bad, .bad) { background: color-mix(in srgb, var(--x-bad) 5%, var(--x-card)); }
+:is(.dsx-stat, .dsx-ftile):is(.is-warn, .warn) { background: color-mix(in srgb, var(--x-warn) 6%, var(--x-card)); }
+:is(.dsx-stat, .dsx-ftile):is(.is-good, .good) { background: color-mix(in srgb, var(--x-good) 5%, var(--x-card)); }
+:is(.dsx-stat, .dsx-ftile):is(.is-bad, .bad) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-bad); }
+:is(.dsx-stat, .dsx-ftile):is(.is-warn, .warn) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-warn); }
+:is(.dsx-stat, .dsx-ftile):is(.is-good, .good) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-good); }
+:is(.dsx-stat, .dsx-ftile):is(.is-brand, .brand) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-brand); }
+:is(.dsx-stat, .dsx-ftile):is(.is-info, .info) :is(.dsx-metric-value, .dsx-ftile-value) { color: var(--x-info); }
+.dsx-ftile.on:is(.bad, .warn)::after { background: currentColor; }
+.dsx-ftile.on.bad { background: color-mix(in srgb, var(--x-bad) 9%, var(--x-card)); color: var(--x-bad); }
+.dsx-ftile.on.warn { background: color-mix(in srgb, var(--x-warn) 10%, var(--x-card)); color: var(--x-warn); }
 @media (max-width: 760px) { .dsx-ftiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dsx-ftile { box-shadow: 1px 0 0 var(--x-line), 0 1px 0 var(--x-line); padding: 12px 14px; } .dsx-ftile-value { font-size: 20px; } }
 
 /* ── 16. 我的店铺 · 利润 / 库存 ───────────────────────────────────────── */
@@ -634,7 +649,12 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .inv-cover { min-width: 170px; }
 .inv-cover .dsx-meter { width: 170px; }
 .inv-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.inv-action { font-size: 12px; color: var(--x-ink-3); }
+.inv-action { font-size: 12px; color: var(--x-warn); font-weight: 500; }
+.inv-zero { color: var(--x-bad) !important; font-weight: 600; }
+.inv-restock { color: var(--x-brand); }
+/* 占比条右边的数字跟着条的颜色走：只剩 6 天的「6 天」本身就该是橙色 */
+.dsx-meter.is-bad .dsx-meter-label { color: var(--x-bad); font-weight: 600; }
+.dsx-meter.is-warn .dsx-meter-label { color: var(--x-warn); font-weight: 600; }
 .inv-dim td { opacity: .55; }
 
 /* ── 17. 我的店铺 · 促销 ──────────────────────────────────────────────── */
@@ -724,6 +744,31 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxt-review-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .lxt-review-meta { display: flex; gap: 12px; font-size: 13px; color: var(--x-ink-3); }
 .lxt-review-why { font-size: 13px; color: var(--x-ink-2); line-height: 1.55; }
+/* 工单详情的颜色层次：改动里「改成什么」用品牌色，原值退到三级灰；否定词用红色系标签和加词区分；
+   护栏、复核的结论直接写在标题旁；复核卡顶上一道结论色，扫一眼就知道谁否了 */
+.lxt-kw { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lxt-kw b { font-weight: 600; color: var(--x-ink); }
+.lxt-mt { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500; }
+.lxt-mt.neg { background: var(--x-bad-soft); color: var(--x-bad); }
+.lxt-mt.pos { background: var(--x-brand-soft); color: var(--x-brand); }
+.lxt-where { color: var(--x-ink-2); }
+.lxt-from { color: var(--x-ink-3); }
+.lxt-fromto .lxo-arrow, .lxt-change .lxo-arrow { color: var(--x-brand); font-weight: 600; margin: 0 2px; }
+.lxt-to { color: var(--x-brand); font-weight: 600; }
+.lxt-pct { margin-left: 8px; font-size: 12px; font-weight: 500; padding: 1px 6px; border-radius: 5px; background: var(--x-hover); color: var(--x-ink-2); }
+.lxt-pct.up { background: var(--x-warn-soft); color: var(--x-warn); }
+.lxt-pct.down { background: var(--x-info-soft); color: var(--x-info); }
+.lxt-change-row > span:first-child { font-weight: 500; }
+.lxt-d-store { display: inline-flex; align-items: center; gap: 4px; color: var(--x-ink-2); }
+.lxt-d-store svg { color: var(--x-ink-3); }
+.lxt-d-id { color: var(--x-ink-3); font-size: 12px; }
+.lxt-block-hd { color: var(--x-ink) !important; font-size: 14px !important; }
+.lxt-checks li > span { color: var(--x-ink); font-weight: 500; }
+.lxt-review { border-top: 3px solid var(--x-good) !important; }
+.lxt-review.no { border-top-color: var(--x-bad) !important; background: color-mix(in srgb, var(--x-bad) 4%, var(--x-card)); }
+.lxt-risk.is-good { color: var(--x-good); }
+.lxt-risk.is-warn { color: var(--x-warn); }
+.lxt-risk.is-bad { color: var(--x-bad); }
 .lxt-pre { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--x-wash); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: var(--x-ink-2); white-space: pre-wrap; max-height: 260px; overflow: auto; }
 .lxt-d-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 14px 24px; border-top: 1px solid var(--x-line); background: var(--x-wash); border-radius: 0 0 var(--x-r-card) var(--x-r-card); }
 .lxt-d-foot-start, .lxt-d-foot-end { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -745,7 +790,10 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .mt-alert-name { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .mt-alert-name .dsx-pill { height: 18px; font-size: 11px; padding: 0 6px; }
 .mt-alert-text { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--x-ink-2); font-family: var(--x-num); white-space: nowrap; }
-.mt-alert-dir { font-size: 11px; color: var(--x-ink-3); }
+.mt-alert-dir { font-size: 11px; color: var(--x-ink-3); margin-right: 2px; }
+/* 涨跌方向和经营分析的环比一个配色：涨绿、跌红。整句一样灰的时候，「评论 +2」和「月销 −13」读起来没有分别 */
+.mt-alert-dir.up { color: var(--x-good); }
+.mt-alert-dir.down { color: var(--x-bad); }
 .mt-baselines { min-width: 0; }
 .mt-chip { display: inline-flex; align-items: center; height: 32px; border-radius: 999px; border: 1px solid var(--x-line-2); background: var(--x-card); overflow: hidden; transition: border-color .12s, background-color .12s; }
 .mt-chip.on { border-color: var(--x-brand); background: var(--x-brand-soft); }
@@ -899,7 +947,14 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .adx-when { font-size: 13px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adx-v { color: var(--x-ink-2); text-align: right; white-space: nowrap; }
 .adx-v b { color: var(--x-ink); font-weight: 600; }
-.adx-neg { color: var(--x-bad); }
+.adx-neg, .adx-neg b { color: var(--x-bad) !important; }
+.adx-warn, .adx-warn b { color: var(--x-warn) !important; }
+.adx-brand { color: var(--x-brand) !important; }
+.adx-chg.good b, .adx-chg.good .lxo-arrow { color: var(--x-good); }
+.adx-chg.bad b, .adx-chg.bad .lxo-arrow { color: var(--x-bad); }
+/* 两行式：第二行放次要数字，左对齐，不和第二列抢宽度 */
+.adx-two li { grid-template-columns: 96px minmax(0, 1fr); row-gap: 2px; }
+.adx-two li > :nth-child(3) { grid-column: 2; justify-self: start; text-align: left; font-size: 13px; white-space: normal; }
 .adx-link { color: var(--x-ink); text-decoration: none; font-weight: 500; }
 .adx-link:hover { color: var(--x-brand); }
 .adx-other { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--x-ink-3); }
@@ -2321,3 +2376,26 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .cc-composer .cc-menu-item.active, .cc-composer .cc-menu-item:hover { background: var(--x-hover); color: var(--x-ink); }
 .cc-composer .cc-menu-hint { font-size: 12px; color: var(--x-ink-3); max-width: 46%; }
 @media (prefers-reduced-motion: reduce) { .pop, .pop-back, .dir-back, .cc-composer .cc-menu { animation: none; } }
+
+/* ── 45. 内部自己滚动的页面：滚动框铺到窗口底 ─────────────────────────────────
+   内容区（.content）底部 56px 的留白是给「整页滚动」的长页面在滚到底时喘口气用的。
+   我的店铺、市场看板、图片翻译是「页头固定 + 下面一个滚动框」，那 56px 就成了
+   滚动框下面一条永远空着的带子：内容在滚动框底边被切断，下面又空一截，看着像页面坏了。
+   这几页把底部留白挪进滚动框里面（滚到最底才看得到）。 */
+:root .content:not(.content-fullpage):has(> :is(.home-cockpit, .image-translate-page)):not(#ds-x) { padding-bottom: 0 !important; }
+.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-top: 0; padding-bottom: 40px; }
+/* 标签栏下面：页头自己留 16px 就够，滚动框顶上不再叠一层 20px */
+.home-cockpit > .dsx-head:not(#ds-x) { margin-bottom: 16px; }
+/* 滚动框 overflow:auto 会把卡片左右的阴影裁掉：两边留出阴影的位置 */
+.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-left: 2px; padding-right: 2px; margin-left: -2px; margin-right: -2px; }
+.image-translate-page:not(#ds-x) { padding-bottom: 20px; box-sizing: border-box; }
+@media (max-width: 760px) {
+  .home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-bottom: 28px; }
+}
+
+/* 收件箱摘要里的时限 / 进度 */
+.ibx-tone { font-weight: 500; }
+.ibx-tone.bad { color: var(--x-bad); }
+.ibx-tone.warn { color: var(--x-warn); }
+.ibx-tone.good { color: var(--x-good); }
+.pf-warn, .pf-warn b { color: var(--x-warn) !important; font-weight: 600; }

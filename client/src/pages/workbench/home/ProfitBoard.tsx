@@ -15,6 +15,11 @@ import { Button, Card, EmptyState, Notice, Pill, ProductCell, Segmented, Skeleto
 type Days = "1" | "3" | "7";
 type Filter = "all" | "losing";
 
+/** 广告花费占销售额（TACoS）高过毛利率：广告在吃利润。标橙提醒。 */
+const eats = (tacos: number | null | undefined, margin: number | null | undefined) =>
+  tacos != null && margin != null && tacos > margin;
+const EATS_TIP = "广告花费占比高于毛利率：广告在吃利润";
+
 export default function ProfitBoard() {
   const [days, setDays] = useState<Days>(() => (localStorage.getItem("ivyea-ops.profit.days") as Days) || "7");
   const [data, setData] = useState<ProfitResult | null>(null);
@@ -85,7 +90,7 @@ export default function ProfitBoard() {
                     <span className="pf-store-sub">
                       <span>销售 <b className="dsx-num">{fmtMoney(x.sales as number, x.currency)}</b></span>
                       <span>毛利率 <b className="dsx-num">{fmtPct(x.margin)}</b></span>
-                      <span>TACoS <b className="dsx-num">{fmtPct(x.tacos)}</b></span>
+                      <span>TACoS <b className={"dsx-num" + (eats(x.tacos, x.margin) ? " pf-warn" : "")} title={eats(x.tacos, x.margin) ? EATS_TIP : undefined}>{fmtPct(x.tacos)}</b></span>
                     </span>
                   </button>
                 );
@@ -128,7 +133,7 @@ export default function ProfitBoard() {
                         <td className="num">{fmtMoney(r.ads_cost, r.currency)}</td>
                         <td className={"num" + ((r.profit ?? 0) < 0 ? " neg" : "")}><b>{fmtMoney(r.profit, r.currency)}</b></td>
                         <td className={"num" + ((r.margin ?? 0) < 0 ? " neg" : "")}>{fmtPct(r.margin)}</td>
-                        <td className="num">{fmtPct(r.tacos)}</td>
+                        <td className={"num" + (eats(r.tacos, r.margin) ? " pf-warn" : "")} title={eats(r.tacos, r.margin) ? EATS_TIP : undefined}>{fmtPct(r.tacos)}</td>
                       </tr>
                     ))}
                   </tbody>

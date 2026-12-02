@@ -374,7 +374,7 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
                       <td className="num">{fmtMoney(st.spend, st.currency)}</td>
                       <td className="num">{fmtMoney(st.sales, st.currency)}</td>
                       <td className="num">{st.orders}</td>
-                      <td className="num"><span className={"ads-acos " + (overT ? "watch" : "")}>{pct(st.acos)}</span></td>
+                      <td className="num"><span className={"ads-acos " + (overT ? "watch" : st.target?.target_acos != null && st.acos != null ? "good" : "")}>{pct(st.acos)}</span></td>
                       <td className="num muted">{st.target?.target_acos != null ? pct(st.target.target_acos, 0) : "—"}</td>
                       <td className="num">{fmtMoney(st.cpc, st.currency)}</td>
                     </tr>

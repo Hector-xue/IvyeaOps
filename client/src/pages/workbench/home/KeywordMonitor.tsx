@@ -148,9 +148,10 @@ function SummaryBar({ keywords, states }: { keywords: string[]; states: Record<s
     <StatGroup cols={6} items={[
       { key: "n", label: "监控词", value: String(keywords.length) },
       { key: "vol", label: "合计月搜索", value: loaded.length ? fmtVol(totVol || null) : "—" },
-      { key: "comp", label: "平均竞争指数", value: avgComp != null ? String(avgComp) : "—", hint: "0–100，越高越难做" },
+      { key: "comp", label: "平均竞争指数", value: avgComp != null ? String(avgComp) : "—", hint: "0–100，越高越难做",
+        tone: avgComp == null ? undefined : avgComp > 70 ? "bad" : avgComp >= 40 ? "warn" : "good" },
       { key: "cpc", label: "平均 CPC", value: avgCpc != null ? `$${avgCpc.toFixed(2)}` : "—" },
-      { key: "opp", label: "机会词", value: loaded.length ? String(opps) : "—", hint: "竞争指数 < 40 且月搜索 > 2,000" },
+      { key: "opp", label: "机会词", value: loaded.length ? String(opps) : "—", hint: "竞争指数 < 40 且月搜索 > 2,000", tone: opps ? "good" : undefined },
       { key: "loaded", label: loading > 0 ? "查询中" : "已加载", value: loading > 0 ? String(loading) : `${loaded.length}/${keywords.length}` },
     ]} />
   );

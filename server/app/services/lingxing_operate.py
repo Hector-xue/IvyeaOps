@@ -242,6 +242,10 @@ def check_guardrails(intent: Dict[str, Any]) -> Dict[str, Any]:
     cfg = _hs.load()
     checks: List[Dict[str, Any]] = []
 
+    # 说明是给人看的：英文代号（negativeExact、paused）翻成中文再写进去
+    match_cn = {"EXACT": "精确", "PHRASE": "词组", "BROAD": "广泛", "negativeExact": "否定精确", "negativePhrase": "否定词组"}
+    state_cn = {"enabled": "启用", "paused": "暂停", "archived": "归档"}
+
     def add(name: str, ok: bool, detail: str = ""):
         checks.append({"name": name, "ok": bool(ok), "detail": detail})
 
@@ -251,7 +255,7 @@ def check_guardrails(intent: Dict[str, Any]) -> Dict[str, Any]:
     sid = str(intent.get("sid"))
     add("store_scope", bool(allowed) and sid in allowed,
         "店铺在白名单" if (allowed and sid in allowed) else
-        ("scope 为空，默认禁止所有写操作" if not allowed else f"店铺 {sid} 不在白名单"))
+        ("可写店铺白名单为空，默认禁止所有写操作" if not allowed else f"店铺 {sid} 不在白名单"))
 
     op = OP_TYPES.get(intent.get("op_type") or "")
     add("op_type_known", bool(op), op["label"] if op else f"未知操作类型 {intent.get('op_type')}")
@@ -260,9 +264,9 @@ def check_guardrails(intent: Dict[str, Any]) -> Dict[str, Any]:
         kw = (intent.get("keyword_text") or "").strip()
         add("keyword_present", bool(kw), f"词「{kw}」" if kw else "缺少词")
         add("campaign_present", bool(intent.get("campaign_id")),
-            "有活动ID" if intent.get("campaign_id") else "缺少活动ID")
+            "有活动 ID" if intent.get("campaign_id") else "缺少活动 ID")
         mt = intent.get("match_type")
-        add("match_type_valid", mt in op["match_options"], f"匹配 {mt}")
+        add("match_type_valid", mt in op["match_options"], f"匹配方式 {match_cn.get(str(mt), mt)}")
     else:
         nf = op["num_field"] if op else "daily_budget"
         nlabel = op["num_label"] if op else "数值"
@@ -282,16 +286,16 @@ def check_guardrails(intent: Dict[str, Any]) -> Dict[str, Any]:
         nv = change.get(nf)
         add("value_positive", nv is None or float(nv) > 0, "" if nv is None else f"新{nlabel} {nv}")
         ns = change.get("state")
-        add("state_valid", ns is None or ns in ("enabled", "paused"), "" if ns is None else f"state={ns}")
+        add("state_valid", ns is None or ns in ("enabled", "paused"), "" if ns is None else f"状态改为 {state_cn.get(str(ns), ns)}")
         # bid floor/ceiling (ad guardrail)
         if op and nf in ("bid", "defaultBid") and nv is not None:
             try:
                 floor = float(cfg.get("lingxing_bid_floor") or 0.02)
                 ceil = float(cfg.get("lingxing_bid_ceiling") or 0)
                 bok = (float(nv) >= floor) and (ceil <= 0 or float(nv) <= ceil)
-                add("bid_bounds", bok, f"bid {nv} ∈ [{floor}, {ceil or '∞'}]")
+                add("bid_bounds", bok, f"竞价 {nv}，允许 {floor} ~ {ceil or '不设上限'}")
             except (TypeError, ValueError):
-                add("bid_bounds", False, "bid 非法")
+                add("bid_bounds", False, "竞价不是有效数字")
 
     # cooldown — don't re-touch the same entity within N days (anti-thrash)
     cool_days = int(cfg.get("lingxing_cooldown_days") or 7)
