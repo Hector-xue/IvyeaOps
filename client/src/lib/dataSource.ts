@@ -18,12 +18,15 @@ export type DataSourceMeta = {
   note?: string;
   surfaces: DataSourceSurface[];
   custom?: boolean;
+  /** 自定义源已配好的能力名（用来说明缺什么） */
+  caps?: string[];
 };
 
 export const DATA_SOURCES: DataSourceMeta[] = [
   { id: "sorftime", name: "Sorftime", ready: true, surfaces: ["market", "playbook", "home"] },
   { id: "sellersprite", name: "卖家精灵", ready: true, surfaces: ["market", "playbook", "home"] },
-  { id: "sif", name: "SIF", ready: false, surfaces: [], note: "即将支持" },
+  // SIF 不是「即将支持」：它已经接进了分析工具（关键词竞争 / 竞品反查），只是看板、调研、打法没有它的采集通道
+  { id: "sif", name: "SIF", ready: false, surfaces: [], note: "只接了分析工具，这里用不了" },
 ];
 
 const KEY = "ivyea-ops-data-source";
@@ -62,12 +65,24 @@ function emit(): void {
 }
 
 /** 后端返回的一条自定义源配置 → 选择器要的元数据。 */
+/** 自定义源要在某个页面出现，至少得配好哪几项能力（后端 SURFACE_REQUIRES 的中文版）。 */
+const SURFACE_LABEL: Record<DataSourceSurface, string> = { home: "市场看板", market: "市场调研", playbook: "打法推荐" };
+const CAP_LABEL: Record<string, string> = {
+  home_asin_pulse: "ASIN 卡片", keyword_pipeline: "关键词调研", asin_pipeline: "ASIN 调研",
+  home_keyword_pulse: "关键词卡片", home_market_metrics: "大盘指标",
+};
+let surfaceRequires: Record<string, string[]> = { home: ["home_asin_pulse"], market: ["keyword_pipeline"], playbook: ["keyword_pipeline"] };
+
+/** 内置源有没有填 Key（以后端为准）。null = 还没问到，先按可用显示，别把页面挡住。 */
+let builtinConfigured: Set<string> | null = null;
+
 export function toMeta(source: {
   id: string;
   name?: string;
   enabled?: boolean;
   surfaces?: string[];
   note?: string;
+  capabilities?: Record<string, unknown>;
 }): DataSourceMeta {
   const surfaces = (source.surfaces || []).filter(
     (s): s is DataSourceSurface => s === "market" || s === "playbook" || s === "home",
@@ -79,7 +94,15 @@ export function toMeta(source: {
     surfaces,
     note: source.enabled === false ? "已停用" : surfaces.length ? source.note : "未启用任何板块",
     custom: true,
+    caps: Object.keys(source.capabilities || {}),
   };
+}
+
+/** 自定义源在这个页面为什么用不了：缺哪项能力、去哪补。 */
+function missingNote(source: DataSourceMeta, surface: DataSourceSurface): string {
+  const need = (surfaceRequires[surface] || []).filter((c) => !(source.caps || []).includes(c));
+  const what = need.map((c) => `「${CAP_LABEL[c] || c}」`).join("");
+  return `没接${SURFACE_LABEL[surface]}${what ? `：缺${what}能力` : ""}。到 系统配置 → 市场数据 补上`;
 }
 
 export function setCustomDataSources(list: DataSourceMeta[]): void {
@@ -102,6 +125,15 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
       const r = await fetch("/api/data-sources", { credentials: "include" });
       if (!r.ok) throw new Error(String(r.status));
       const body = await r.json();
+      if (body.surface_requires && typeof body.surface_requires === "object") surfaceRequires = body.surface_requires;
+      // 内置源有没有填 Key：没填的在下拉里灰掉并说明，而不是选了之后满屏报错
+      try {
+        const c = await fetch("/api/data-sources/configured?surface=market", { credentials: "include" });
+        if (c.ok) {
+          const cb = await c.json();
+          builtinConfigured = new Set((cb.sources || []).map((x: { id: string }) => x.id));
+        }
+      } catch { /* 问不到就当都可用，别挡页面 */ }
       setCustomDataSources((body.sources || []).map(toMeta));
     } catch {
       loaded = true; // 拉失败也别每次渲染都重试，交给显式 force 刷新
@@ -162,9 +194,13 @@ export function dataSourceMeta(id: DataSourceId, surface?: DataSourceSurface): D
       ? { id, name: id.slice(7), ready: false, surfaces: [] as DataSourceSurface[], custom: true }
       : DATA_SOURCES[0]);
   if (!surface) return source;
+  const onSurface = source.surfaces.includes(surface);
+  const noKey = !source.custom && source.id !== "sif" && builtinConfigured !== null && !builtinConfigured.has(source.id);
   return {
     ...source,
-    ready: source.ready && source.surfaces.includes(surface),
-    note: source.note,
+    ready: source.ready && onSurface && !noKey,
+    note: noKey ? "没填 Key：到 系统配置 → 市场数据"
+      : source.custom && source.ready && !onSurface ? missingNote(source, surface)
+      : source.note,
   };
 }

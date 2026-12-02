@@ -1,4 +1,5 @@
 import Icon from "./Icon";
+import { keepInView } from "../lib/keepInView";
 import { useEffect, useRef, useState } from "react";
 import { useDataSources, dataSourceMeta, type DataSourceId, type DataSourceSurface } from "../lib/dataSource";
 
@@ -42,7 +43,7 @@ export default function DataSourcePicker({
         <Icon name="chev-down" size={14} className="dsx-picker-chev" />
       </button>
       {open && (
-        <div className="dsx-pop dsx-menu" role="listbox">
+        <div ref={keepInView} className="dsx-pop dsx-menu" role="listbox">
           {sources.map((source) => {
             const s = dataSourceMeta(source.id, surface);
             return (

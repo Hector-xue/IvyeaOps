@@ -32,16 +32,21 @@ import Console from "../pages/workbench/Console";
 import "../styles/ivyea-agent-dock.css";
 import { errText } from "../lib/errText";
 
-const FAB_SIZE = 52;
-const FAB_MARGIN = 12;
+// 尺寸以样式为准（现在是 40px）。以前写死 52，样式改小后右边界多扣了 12px，
+// 圆标永远拖不到屏幕边上 —— 这里按实际渲染尺寸算，写死的只当兜底。
+const FAB_SIZE_FALLBACK = 40;
+const FAB_MARGIN = 8;
+const fabSize = () => (document.querySelector(".ivyea-agent-fab") as HTMLElement | null)?.offsetWidth || FAB_SIZE_FALLBACK;
 const FAB_POS_KEY = "ivyea-agent-fab-pos";
 
 type FabPosition = { x: number; y: number };
 
 function clampFabPosition(x: number, y: number): FabPosition {
   if (typeof window === "undefined") return { x, y };
-  const maxX = Math.max(FAB_MARGIN, window.innerWidth - FAB_SIZE - FAB_MARGIN);
-  const maxY = Math.max(FAB_MARGIN, window.innerHeight - FAB_SIZE - FAB_MARGIN);
+  const size = fabSize();
+  // clientWidth 不含竖向滚动条；innerWidth 含，用它会把圆标推到滚动条底下
+  const maxX = Math.max(FAB_MARGIN, document.documentElement.clientWidth - size - FAB_MARGIN);
+  const maxY = Math.max(FAB_MARGIN, document.documentElement.clientHeight - size - FAB_MARGIN);
   return {
     x: Math.min(Math.max(FAB_MARGIN, x), maxX),
     y: Math.min(Math.max(FAB_MARGIN, y), maxY),

@@ -88,8 +88,16 @@ def test_sellersprite_asin_dispatch_and_snapshot_isolation(tmp_path, monkeypatch
     assert seen == ["sellersprite"]
     assert result["current"]["price"] == 29.99
     assert len(home.watch_snapshots("sellersprite", _user="test")) == 1
-    assert home.watch_snapshots("sorftime", _user="test") == []
+    # 清单共享：切到 Sorftime 还在盯这个 ASIN，不用重新加；但卖家精灵取到的数不会串过去
+    sf = home.watch_snapshots("sorftime", _user="test")
+    assert [w["asin"] for w in sf] == ["B07XNTHHBP"] and sf[0]["metrics"] == {} and sf[0]["ts"] is None
     assert home.alerts("sorftime", _user="test") == []
+    # 在 Sorftime 下再加一次：沿用原来那一项，不复制；删一次所有源下都没了
+    again = home.add_watch(home.WatchIn(asin="b07xnthhbp", marketplace="US", kind="competitor",
+                                        data_source="sorftime"), _user="test")
+    assert len(home.list_watch("sorftime", _user="test")) == 1
+    home.delete_watch(again["id"], _user="test")
+    assert home.list_watch("sellersprite", _user="test") == [] and home.list_watch("sorftime", _user="test") == []
 
 
 def test_keyword_watch_and_cache_are_source_isolated(tmp_path, monkeypatch):
@@ -190,7 +198,8 @@ def test_market_baseline_uses_sellersprite_without_sorftime_fallback(tmp_path, m
     assert created["id"].startswith("sellersprite:")
     assert seen == ["sellersprite"]
     assert len(home.list_market_watch("sellersprite", _user="test")) == 1
-    assert home.list_market_watch("sorftime", _user="test") == []
+    # 大盘词清单共享，走势数据仍按源隔离（下面 sorftime 的 market 是空的）
+    assert [m["query"] for m in home.list_market_watch("sorftime", _user="test")] == ["wireless earbuds"]
 
     series = home.market_series(
         "wireless earbuds", "US", "sellersprite", _user="test",

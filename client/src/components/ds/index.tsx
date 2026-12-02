@@ -8,6 +8,7 @@
  *   - 不靠边框和底色区分层级，靠留白、字阶和一层极淡的投影。
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { keepInView } from "../../lib/keepInView";
 import { Link } from "react-router-dom";
 import Icon from "../Icon";
 
@@ -129,7 +130,7 @@ export function Select<T extends string | number>({ value, onChange, options, ic
         <Icon name="chev-down" size={14} className="dsx-picker-chev" />
       </button>
       {open && (
-        <div className="dsx-pop dsx-menu" role="listbox">
+        <div ref={keepInView} className="dsx-pop dsx-menu" role="listbox">
           {options.map((o) => (
             <button key={String(o.value)} role="option" aria-selected={o.value === value}
                     className={"dsx-menu-item" + (o.value === value ? " on" : "")}
@@ -162,7 +163,7 @@ export function MultiSelect<T extends string | number>({ value, onChange, option
         <Icon name="chev-down" size={14} className="dsx-picker-chev" />
       </button>
       {open && (
-        <div className="dsx-pop dsx-menu">
+        <div ref={keepInView} className="dsx-pop dsx-menu">
           <button className={"dsx-menu-item" + (value.length === 0 ? " on" : "")} onClick={() => onChange([])}>
             <span className="dsx-menu-text">{allLabel}</span>
             {value.length === 0 && <Icon name="step-ok" size={14} />}
@@ -215,7 +216,7 @@ export function DateRangePicker({ presets, value, start, end, onChange, onCustom
         <Icon name="chev-down" size={14} className="dsx-picker-chev" />
       </button>
       {open && (
-        <div className="dsx-pop dsx-range-pop">
+        <div ref={keepInView} className="dsx-pop dsx-range-pop">
           <div className="dsx-range-presets">
             {presets.filter((p) => p.key !== "custom").map((p) => (
               <button key={p.key} className={"dsx-menu-item" + (p.key === value ? " on" : "")}

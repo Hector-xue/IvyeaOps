@@ -5,7 +5,7 @@ import {
   type MarketWatchItem, type MarketSeries,
 } from "../../../api/home";
 import { TrendPair, type TrendSeries } from "./TrendChart";
-import type { DataSourceId } from "../../../lib/dataSource";
+import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Segmented, Skeleton } from "../../../components/ds";
@@ -55,7 +55,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
   const [dailyMsg, setDailyMsg] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const notify = useToast();
-  const sourceName = dataSource === "sellersprite" ? "卖家精灵" : "Sorftime";
+  const sourceName = dataSourceMeta(dataSource).name;
 
   useEffect(() => { localStorage.setItem("ivyea-ops-mkt-view", view); }, [view]);
 

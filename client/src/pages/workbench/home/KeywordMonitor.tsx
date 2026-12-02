@@ -4,7 +4,7 @@ import {
   fetchKeywordExtendsCached, pulseKeywordExtends, deepKeywordExtendSales,
   type KeywordItem, type KeywordData, type KeywordExtendItem,
 } from "../../../api/home";
-import type { DataSourceId } from "../../../lib/dataSource";
+import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";
@@ -301,7 +301,7 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
   const comp   = compLevel(detail?.competition ?? null);
   const dir    = trendDir(trend);
   const busy   = state.kind === "loading";
-  const sourceName = dataSource === "sellersprite" ? "卖家精灵" : "Sorftime";
+  const sourceName = dataSourceMeta(dataSource).name;
 
   const [open, setOpen] = useState(false);
   const [ext, setExt] = useState<KeywordExtendItem[] | null>(null);
@@ -435,7 +435,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
   const [refreshing, setRefreshing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const notify = useToast();
-  const sourceName = dataSource === "sellersprite" ? "卖家精灵" : "Sorftime";
+  const sourceName = dataSourceMeta(dataSource).name;
 
   const keywords = items.filter(it => it.marketplace === marketplace).map(it => it.keyword);
   const idByKw = (kw: string) => items.find(it => it.keyword === kw && it.marketplace === marketplace)?.id;
