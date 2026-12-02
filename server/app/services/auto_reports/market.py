@@ -63,7 +63,10 @@ def serp_stats(rows: List[Dict[str, Any]], keyword: str = "") -> Dict[str, Any]:
     reviews = [x for x in (m.num(r.get("rating_count")) for r in top) if x is not None]
     share = [m.num(r.get("monthly_sales_volume_share_in_top100")) or 0 for r in top]
     prices = [x for x in (m.num(r.get("price")) for r in top) if x]
-    fresh = [r for r in top if (m.num(r.get("rating_count")) or 1e9) < LOW_REVIEWS and (m.num(r.get("monthly_sales_volume")) or 0) > 0]
+    def _few_reviews(r: Dict[str, Any]) -> bool:
+        rc = m.num(r.get("rating_count"))                  # 0 条评论是真的 0，不是没数据
+        return rc is not None and rc < LOW_REVIEWS
+    fresh = [r for r in top if _few_reviews(r) and (m.num(r.get("monthly_sales_volume")) or 0) > 0]
     words = {w for w in keyword.lower().split() if len(w) > 2}
     # 前排里有多少和这个词不是一回事（相机词下混进内存卡、安防灯），标题一个词都对不上就算
     off = sum(1 for r in top if words and not any(w.rstrip("s") in str(r.get("title") or "").lower() for w in words))
@@ -84,7 +87,8 @@ def score(c: Dict[str, Any]) -> float:
     gate = 12.5
     if s.get("n"):
         med = s["median_reviews"]
-        easy = 1 - min(1.0, math.log10((med or 0) + 1) / 3.7)
+        # 前排拿不到评论数时按中性算，不当成「0 条评论、门槛最低」
+        easy = 0.5 if med is None else 1 - min(1.0, math.log10(med + 1) / 3.7)
         gate = (easy * 0.5 + min(1.0, s["fresh"] / 6) * 0.35 + (1 - min(1.0, s["top3_sales"] / 60)) * 0.15) * 25
         gate *= 1 - min(0.8, s["off_topic"])          # 前排一半不相干，「门槛低」是假的
     acos = c["acos"]

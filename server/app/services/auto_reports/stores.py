@@ -12,6 +12,15 @@ _FIX_STORE = "到领星检查这个应用授权了哪些店铺；主力店不在
 WASTE_CLICKS = 8
 
 
+
+def _param(ctx, key: str, default: int) -> int:
+    """页面上的阈值。0 是有效值（比如安全库存 0 天），不能用 `or 默认值`。"""
+    v = (ctx.params or {}).get(key)
+    try:
+        return int(v) if v is not None and v != "" else default
+    except (TypeError, ValueError):
+        return default
+
 def _need_lingxing() -> None:
     from app.services import lingxing_openapi as lo
     from app.services import lingxing_service as gw
@@ -59,7 +68,7 @@ async def _waste_terms(sids: Dict[int, Dict[str, Any]], days: int, ctx, errors: 
 async def ad_patrol(ctx) -> Dict[str, Any]:
     from app.services import ads_board_service as ads
     _need_lingxing()
-    days = int(ctx.params.get("days") or 7)
+    days = _param(ctx, "days", 7)
     ctx.progress(f"取各店近 {days} 天的广告报表")
     b = await ads.board(days=days, top=500, caller="automation")
     stores, errs = b.get("by_store") or [], b.get("errors") or []
@@ -153,7 +162,7 @@ def _empty_stock(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def stock_alert(ctx) -> Dict[str, Any]:
-    warn = int(ctx.params.get("warn_days") or 21)
+    warn = _param(ctx, "warn_days", 21)
     d = await _inventory(ctx, 60, warn)
     live = [r for r in d["rows"] if not r["dormant"]]
     if not live:
@@ -188,8 +197,8 @@ async def stock_alert(ctx) -> Dict[str, Any]:
 
 async def restock(ctx) -> Dict[str, Any]:
     """该补多少、最晚哪天发。日均来自可售 ÷ 可售天数；推不出日均的不给建议，宁缺毋滥。"""
-    target, lead = int(ctx.params.get("target_days") or 60), int(ctx.params.get("lead_days") or 30)
-    safety = int(ctx.params.get("safety_days") or 7)
+    target, lead = _param(ctx, "target_days", 60), _param(ctx, "lead_days", 30)
+    safety = _param(ctx, "safety_days", 7)
     d = await _inventory(ctx, target, 21)
     live = [r for r in d["rows"] if not r["dormant"]]
     if not live:

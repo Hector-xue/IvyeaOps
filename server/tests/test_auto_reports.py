@@ -516,3 +516,22 @@ def test_scan_pick_keeps_its_marketplace(sorftime, monkeypatch):
     assert [i["title"] for i in kw] == ["cam no sub"]                           # 没写站点、两站都有的不认
     assert kw[0]["actions"][0]["args"]["marketplace"] == "UK"
     assert "marketplace=UK" in json.dumps(kw[0]["actions"][-1])                 # 「看这个词」也去英国站
+
+
+def test_restock_safety_zero_is_respected(lx, monkeypatch):
+    """安全库存页面上允许填 0：不能被 `or 7` 改回 7 天。"""
+    _inv(monkeypatch, [_row(fulfillable=450, inbound=0)])
+    rep = run(ar.run("restock", ar.Ctx(params={"target_days": 60, "lead_days": 30, "safety_days": 0})))
+    assert any("再留 0 天安全库存" in n for n in rep["notes"])
+
+
+def test_zero_review_sellers_count_as_fresh_and_missing_reviews_are_neutral():
+    rows = [_serp("Game Camera", 0, 300, "B0ZERO")] + [_serp("Game Camera", 900)] * 9
+    st = market.serp_stats(rows, "game camera")
+    assert st["fresh"] == 1 and st["fresh_rows"][0]["asin"] == "B0ZERO"       # 0 条评论是真的 0
+    blank = market.serp_stats([{**_serp("Game Camera", 0), "rating_count": None}] * 10, "game camera")
+    assert blank["median_reviews"] is None and blank["fresh"] == 0
+    c = market.candidate(_ext("game camera", 50000))
+    few = market.score({**c, "serp": market.serp_stats([_serp("Game Camera", 5)] * 10, "game camera")})
+    unknown = market.score({**c, "serp": blank})
+    assert unknown < few                                                         # 不知道评论数 ≠ 门槛最低
