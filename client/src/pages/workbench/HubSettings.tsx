@@ -115,12 +115,28 @@ function AutodetectPanel({ onApply }: {
 
 // ── Health panel (simplified) ─────────────────────────────────────────────────
 
+/**
+ * 系统状态 + 一键自检，合成一块。
+ *
+ * 以前是固定三列网格，每格要塞「状态 · 名称 · 说明 · 按钮」，宽度不够，按钮被切成
+ * 「重装/修」、说明被截成「已配…」；自检又是上面单独一张卡。现在一行一项：名称、状态、
+ * 完整说明（长了换行）、按钮各占一列，分「核心服务 / 外部 Agent」两组。
+ *
+ * 状态分三种颜色：没就绪且影响使用的红 / 橙，**可选项没装没配是灰色**（外部 Agent、
+ * 第二家市场数据源）——以前一律红叉，看着像系统坏了一半。
+ */
+type InstallableComponent = "ivyea-agent" | "legacy" | "hermes" | "codex" | "claude" | "all";
+type Need = "must" | "should" | "optional";
+
 function HealthPanel() {
   const [health, setHealth] = useState<HealthResp | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [installing, setInstalling] = useState<string | null>(null);
   const [installLog, setInstallLog] = useState<string[]>([]);
+  const [selfBusy, setSelfBusy] = useState(false);
+  const [selfRes, setSelfRes] = useState<SelfCheckResp | null>(null);
+  const [selfErr, setSelfErr] = useState("");
 
   const check = useCallback(async () => {
     setLoading(true); setErr("");
@@ -131,7 +147,12 @@ function HealthPanel() {
 
   useEffect(() => { check(); }, [check]);
 
-  type InstallableComponent = "ivyea-agent" | "legacy" | "hermes" | "codex" | "claude" | "all";
+  const runSelfCheck = async () => {
+    setSelfBusy(true); setSelfErr(""); setSelfRes(null);
+    try { setSelfRes(await selfCheckSettings()); }
+    catch (e: any) { setSelfErr(errText(e, "自检失败")); }
+    finally { setSelfBusy(false); }
+  };
 
   const installComponent = useCallback((component: InstallableComponent) => {
     if (installing) return;
@@ -160,29 +181,34 @@ function HealthPanel() {
     };
   }, [check, installing]);
 
-  const rows: Array<{ label: string; key: keyof HealthResp | string; nested?: string; install?: InstallableComponent }> = [
-    { label: "IvyeaAgent · 内置服务",      key: "ivyea_agent", install: "ivyea-agent" },
-    { label: "主脑",                      key: "ai_chain", nested: "text" },
-    { label: "看图",                      key: "ai_chain", nested: "vision" },
-    { label: "生图",                      key: "image" },
-    { label: "Sorftime · 市场数据",       key: "sorftime" },
-    { label: "外部 Agent · Hermes",       key: "runners", nested: "hermes", install: "hermes" },
-    { label: "外部 Agent · Codex",        key: "runners", nested: "codex", install: "codex" },
-    { label: "外部 Agent · Claude",       key: "runners", nested: "claude", install: "claude" },
-    { label: "外部 Agent · Kiro",         key: "runners", nested: "kiro" },
+  // 市场数据有一家就够：都没配才算「该配」，配了一家时另一家是可选
+  const anyMarket = !!(health?.sorftime?.ok || health?.sellersprite?.ok);
+  const groups: { title: string; rows: { label: string; key: string; nested?: string; install?: InstallableComponent; need: Need }[] }[] = [
+    { title: "核心服务", rows: [
+      { label: "IvyeaAgent 内置服务", key: "ivyea_agent", install: "ivyea-agent", need: "must" },
+      { label: "主脑", key: "ai_chain", nested: "text", need: "must" },
+      { label: "看图", key: "ai_chain", nested: "vision", need: "should" },
+      { label: "生图", key: "image", need: "should" },
+      { label: "Sorftime", key: "sorftime", need: anyMarket ? "optional" : "should" },
+      { label: "卖家精灵", key: "sellersprite", need: anyMarket ? "optional" : "should" },
+    ] },
+    { title: "外部 Agent（可选）", rows: [
+      { label: "Hermes", key: "runners", nested: "hermes", install: "hermes", need: "optional" },
+      { label: "Codex", key: "runners", nested: "codex", install: "codex", need: "optional" },
+      { label: "Claude", key: "runners", nested: "claude", install: "claude", need: "optional" },
+      { label: "Kiro", key: "runners", nested: "kiro", need: "optional" },
+    ] },
   ];
 
-  const get = (row: typeof rows[0]) => {
+  const get = (row: { key: string; nested?: string }) => {
     if (!health) return undefined;
-    const top = health[row.key as keyof HealthResp] as any;
-    if (row.nested) return top?.[row.nested];
-    return top;
+    const top = (health as any)[row.key];
+    return row.nested ? top?.[row.nested] : top;
   };
 
   const shortDetail = (detail: string): string => {
     if (!detail) return "";
-    // Abbreviate long absolute paths: show only the last segment
-    if (detail.startsWith("/") && detail.length > 32) {
+    if (detail.startsWith("/") && detail.length > 64) {
       const last = detail.split("/").filter(Boolean).pop() ?? detail;
       return "…/" + last;
     }
@@ -193,60 +219,102 @@ function HealthPanel() {
     return /(^|\s)(ERROR|Error|error|失败|中断|exited with code|Traceback)/.test(line);
   };
 
+  const all = groups.flatMap((g) => g.rows).filter((r) => get(r) !== undefined);
+  const ready = all.filter((r) => get(r)?.ok).length;
+  // 市场数据是「任意一家就行」：两家都没配只算一项要处理，不是两项
+  const isMarket = (r: { key: string }) => r.key === "sorftime" || r.key === "sellersprite";
+  const problems = all.filter((r) => !get(r)?.ok && r.need !== "optional" && !isMarket(r)).length
+    + (health && !anyMarket ? 1 : 0);
+  const pending = loading || (!health && !err);
+
   return (
-    <div className="hs-health" data-tour="settings-health">
-      <div className="hs-health-hd">
-        <div>
-          <div className="hs-section-title">系统状态</div>
-          <div className="hs-section-desc" style={{ marginTop: 4 }}>
-            <span style={{ color: "var(--acc)" }}>✓</span> 已就绪；
-            <span style={{ color: "var(--red)", marginLeft: 6 }}>✗</span> 未配置或检测失败。
-          </div>
+    <div className="hsx" data-tour="settings-health">
+      <div className="hsx-hd">
+        <div className="hsx-sum">
+          {pending ? <span className="hsx-muted">检测中…</span> : !health ? (
+            // 检测请求本身失败：别显示「0/0 项就绪 · 必需的都好了」，那等于说一切正常
+            <span className="hsx-bad">没检测成功，状态未知</span>
+          ) : (
+            <>
+              <b className="dsx-num">{ready}/{all.length}</b> 项就绪
+              {problems > 0 ? <span className="hsx-bad">{problems} 项要处理</span> : <span className="hsx-good">必需的都好了</span>}
+            </>
+          )}
         </div>
-        <button className="hs-refresh-btn" onClick={check} disabled={loading}>
-          {loading ? "检测中…" : "↻ 重新检测"}
-        </button>
+        <div className="hsx-acts">
+          <button type="button" className="hs-test-btn" onClick={check} disabled={loading}>{loading ? "检测中…" : "重新检测"}</button>
+          <button type="button" className="hs-test-btn" onClick={runSelfCheck} disabled={selfBusy}
+                  title="对每个已配置的项真实调用一次，查出「配了但用不了」的">
+            {selfBusy ? "测试中…（每项真实调用一次）" : "全部真实测一遍"}
+          </button>
+        </div>
       </div>
-      {err && <div className="hs-health-err">{err}</div>}
-      <div className="hs-health-grid">
-        {rows.map(row => {
-          const item = get(row);
-          const full = item?.detail || "";
-          return (
-            <div key={row.label} className="hs-health-row">
-              <Dot ok={item?.ok} loading={loading || (!health && !err)} />
-              <span className="hs-health-label">{row.label}</span>
-              {/* 视觉是三档链，光一个绿点说不清"能到什么程度"。档位徽标让用户
-                  一眼看出自己在 T1/T2/T3，detail 里再讲这一档少了什么。 */}
-              {typeof item?.tier === "number" && item.tier > 0 && (
-                <span
-                  className="hs-tier-chip"
-                  data-tier={item.tier}
-                  title={item.tier_label || ""}
-                >
-                  T{item.tier}
-                </span>
-              )}
-              <span className="hs-health-detail" title={full}>{shortDetail(full)}</span>
-              {row.install && (
-                <button
-                  className="hs-refresh-btn"
-                  style={{ padding: "2px 8px", fontSize: "var(--fs-10)" }}
-                  disabled={!!installing}
-                  // Always offer this, even when detected as installed: a broken /
-                  // incompatible build (e.g. an old GBrain v0.35) reports "ok" yet
-                  // still needs a clean reinstall, so hiding the button would trap
-                  // the user with no way to repair it.
-                  onClick={() => installComponent(row.install!)}
-                  title={item?.ok ? "已安装，可重装/修复以替换损坏或不兼容的版本" : undefined}
-                >
-                  {installing === row.install ? "安装中…" : (item?.ok ? "重装/修复" : "安装/修复")}
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {err && <div className="hsx-err">{err}</div>}
+
+      {groups.map((g) => (
+        <section key={g.title} className="hsx-group">
+          <h4>{g.title}</h4>
+          <ul>
+            {g.rows.map((row) => {
+              const item = get(row);
+              if (health && item === undefined) return null;   // 后端没有这一项（老版本）就不画
+              const ok = !!item?.ok;
+              const tone = pending ? "wait" : ok ? "ok" : row.need === "must" ? "bad" : row.need === "should" ? "warn" : "off";
+              const word = pending ? "…" : ok ? "就绪"
+                : row.need === "optional" ? (row.install || row.key === "runners" ? "未安装" : "未配置")
+                : "没就绪";
+              const full = item?.detail || "";
+              return (
+                <li key={row.label} className={"hsx-row is-" + tone}>
+                  <span className="hsx-name">
+                    {row.label}
+                    {/* 视觉是三档链：光一个「就绪」说不清能到什么程度，档位徽标补上 */}
+                    {typeof item?.tier === "number" && item.tier > 0 && (
+                      <span className="hs-tier-chip" data-tier={item.tier} title={item.tier_label || ""}>T{item.tier}</span>
+                    )}
+                  </span>
+                  <span className="hsx-state">{word}</span>
+                  {/* 说明和状态一个意思（「未安装」写两遍）时不重复 */}
+                  <span className="hsx-detail" title={full}>{full.trim() === word ? "" : shortDetail(full)}</span>
+                  <span className="hsx-act">
+                    {row.install && (
+                      <button type="button" className="hs-test-btn" disabled={!!installing}
+                        // 检测为已安装也给：版本坏了 / 不兼容时也报「就绪」，藏掉按钮就没处修了
+                        onClick={() => installComponent(row.install!)}
+                        title={ok ? "已安装，可重装/修复以替换损坏或不兼容的版本" : undefined}>
+                        {installing === row.install ? "安装中…" : ok ? "重装" : "安装"}
+                      </button>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+
+      {(selfRes || selfErr) && (
+        <section className="hsx-group hsx-self">
+          <h4>真实测试结果
+            {selfRes && <small>通过 {selfRes.ok} · 失败 {selfRes.err} · 未配置 {selfRes.skip}</small>}
+          </h4>
+          {selfErr && <div className="hsx-err">{selfErr}</div>}
+          {selfRes && (
+            <ul>
+              {/* 接口返回的格式不对时别把整个设置页带崩 */}
+              {(Array.isArray(selfRes.results) ? selfRes.results : []).map((r) => (
+                <li key={r.key} className={"hsx-row is-" + (r.status === "ok" ? "ok" : r.status === "err" ? "bad" : "off")}>
+                  <span className="hsx-name">{r.label}</span>
+                  <span className="hsx-state">{r.status === "ok" ? "通过" : r.status === "err" ? "失败" : "未配置"}</span>
+                  <span className="hsx-detail" title={r.detail}>{r.detail}</span>
+                  <span className="hsx-act" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {installLog.length > 0 && (
         <div className="hs-install-log" role="log" aria-live="polite">
           {installLog.slice(-80).map((line, i) => (
@@ -314,53 +382,6 @@ function ChangePassword() {
           {status === "saving" ? "保存中…" : status === "ok" ? "✓ 已更新" : status === "error" ? "× 失败" : "修改密码"}
         </button>
       </div>
-    </div>
-  );
-}
-
-// ── One-click self-check: test every configured item, show green/red ──────────
-function SelfCheckPanel() {
-  const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<SelfCheckResp | null>(null);
-  const [err, setErr] = useState("");
-  const run = async () => {
-    setBusy(true); setErr(""); setRes(null);
-    try { setRes(await selfCheckSettings()); }
-    catch (e: any) { setErr(errText(e, "自检失败")); }
-    finally { setBusy(false); }
-  };
-  return (
-    <div className="card" style={{ padding: 14, marginBottom: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-        <div>
-          <div style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--t)" }}>一键全部自检</div>
-          <div className="hs-inline-hint" style={{ fontSize: "var(--fs-11)", color: "var(--t3)", marginTop: 2 }}>
-            对每个已配置项做一次真实在线测试，一眼看清"配了但用不了"的项。
-          </div>
-        </div>
-        <button className="hs-test-btn" onClick={run} disabled={busy} type="button" style={{ whiteSpace: "nowrap" }}>
-          {busy ? "自检中…（每项真实调用一次）" : "开始自检"}
-        </button>
-      </div>
-      {err && <div className="hs-test-result err" style={{ marginTop: 8 }}>✗ {err}</div>}
-      {res && (
-        <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: "var(--fs-11)", color: "var(--t3)", marginBottom: 6 }}>
-            通过 {res.ok} · 失败 {res.err} · 未配置 {res.skip} · 共 {res.total}
-          </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-            {res.results.map((r) => (
-              <div key={r.key} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: "var(--fs-11)" }}>
-                <span style={{ width: 14, color: r.status === "ok" ? "var(--ok,#16a34a)" : r.status === "err" ? "var(--err,#dc2626)" : "var(--t3)" }}>
-                  {r.status === "ok" ? "✓" : r.status === "err" ? "✗" : "—"}
-                </span>
-                <span style={{ minWidth: 130, fontWeight: 600, color: "var(--t2)" }}>{r.label}</span>
-                <span style={{ color: r.status === "err" ? "var(--err,#dc2626)" : "var(--t3)" }}>{r.detail}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -1080,7 +1101,6 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
       <FoldGroup id="legacy" title="运维" nav>
         <Fold id="health" title="系统状态" nav={false} defaultOpen={at("health")}
           summary="各服务就绪情况 · 外部 Agent 安装与修复">
-          <SelfCheckPanel />
           <HealthPanel />
         </Fold>
         <Fold id="ops-paths" title="路径" nav={false} defaultOpen={at("ops-paths") || at("hermes")}

@@ -17,6 +17,16 @@ import { saveText } from "./saveBlob";
  * 流式对话里父组件每帧重渲染一次，不 memo 的话**每一轮**的整篇 markdown 都会
  * 跟着重新解析 —— 长报告下这是每秒几十次的整页重排。text 没变就别重算。
  */
+/** 多源交叉验证表的「一致性」一列按结论上色。只认这一列，别的表里碰巧出现「一致」两个字不受影响。 */
+function verdictTone(header: string | undefined, cell: string): string {
+  if ((header || "").trim() !== "一致性") return "";
+  const c = cell.trim();
+  if (c.startsWith("差异大")) return " md-v-bad";
+  if (c.startsWith("有出入")) return " md-v-warn";
+  if (c.startsWith("一致")) return " md-v-good";
+  return " md-v-muted";
+}
+
 function MarkdownReportImpl({ text }: { text: string }) {
   if (!text) return null;
   const lines = text.split("\n");
@@ -68,7 +78,7 @@ function MarkdownReportImpl({ text }: { text: string }) {
               {rows.map((row, ri) => (
                 <tr key={ri} className="md-tr">
                   {row.map((cell, ci) => (
-                    <td key={ci} className="md-td">
+                    <td key={ci} className={"md-td" + verdictTone(headers[ci], cell)}>
                       {renderInline(cell)}
                     </td>
                   ))}

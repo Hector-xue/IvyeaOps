@@ -95,11 +95,13 @@ export interface HealthResp {
   ivyea_agent: RunnerStatus;
   image: RunnerStatus;
   sorftime: RunnerStatus;
+  sellersprite?: RunnerStatus;
   brain_root: RunnerStatus;
   runners: {
     hermes: RunnerStatus;
     codex: RunnerStatus;
     claude: RunnerStatus;
+    kiro?: RunnerStatus;
   };
   integrations?: Record<string, RunnerStatus>;
 }

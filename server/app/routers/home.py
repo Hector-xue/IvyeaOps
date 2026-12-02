@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import json
+import re
 import math
 import sqlite3
 import time
@@ -207,6 +208,52 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         )
 
 
+# ── 监控清单与数据源无关 ─────────────────────────────────────────────────────
+#
+# 清单（盯哪些 ASIN / 关键词 / 大盘词）是「我关心什么」，换个数据源不该清空——以前
+# 每张清单都按 data_source 过滤，切到卖家精灵就得把 ASIN 重新加一遍。快照、走势这些
+# **数据**仍按数据源分开存（两家的数字本来就不一样），只有清单本身是共享的。
+#
+# 老数据里同一个 ASIN 可能在两个源下各有一行：列表按 (类型, 站点, ASIN) 去重，
+# 优先留当前数据源那一行（id 稳定）；删除时所有源下的同一项一起删。
+
+def _dedup_rows(rows: List[Any], key, source: str) -> List[dict]:
+    best: Dict[Any, dict] = {}
+    order: List[Any] = []
+    for r in rows:
+        r = dict(r)
+        k = key(r)
+        if k not in best:
+            best[k] = r
+            order.append(k)
+        elif r.get("data_source") == source and best[k].get("data_source") != source:
+            best[k] = r
+    return [best[k] for k in order]
+
+
+def _remember_watch_source(conn: sqlite3.Connection, asin: str, marketplace: str, kind: str,
+                           source: str, label: str = "") -> None:
+    """记一笔「这一项在这个数据源下也在用」。后台每天按每一行的数据源记录走势：只留最初那一行的话，
+    在另一家看过 / 加过的项，那一家的日线就断了。列表照样去重，删除照样一起删。"""
+    conn.execute(
+        "INSERT OR IGNORE INTO home_watch (id,asin,marketplace,data_source,kind,label,ts) VALUES (?,?,?,?,?,?,?)",
+        (_source_key(source, f"{kind}:{marketplace}:{asin}"), asin, marketplace, source, kind, label,
+         int(time.time() * 1000)),
+    )
+
+
+def _watch_key(r: dict) -> tuple:
+    return (r["kind"], r["marketplace"], str(r["asin"]).upper())
+
+
+def _market_key(r: dict) -> tuple:
+    return (r["marketplace"], str(r["query"]).strip().lower())
+
+
+def _kw_key(r: dict) -> tuple:
+    return (r["marketplace"], str(r["keyword"]).strip().lower())
+
+
 def _today_key() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
@@ -230,11 +277,10 @@ def list_watch(data_source: str = "sorftime", _user: str = Depends(require_user)
     source = _data_source(data_source)
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT id,asin,marketplace,data_source,kind,label,ts FROM home_watch "
-            "WHERE data_source=? ORDER BY ts ASC",
-            (source,),
+            "SELECT id,asin,marketplace,data_source,kind,label,ts FROM home_watch ORDER BY ts ASC",
         ).fetchall()
-    return [dict(r) for r in rows]
+    # 返回给界面的 data_source 是「现在按哪家取数」，不是这一项当初在哪家加的
+    return [{**r, "data_source": source} for r in _dedup_rows(rows, _watch_key, source)]
 
 
 @router.post("/watch")
@@ -247,6 +293,18 @@ def add_watch(item: WatchIn, _user: str = Depends(require_user)) -> dict:
         raise HTTPException(400, "kind must be competitor or own")
     wid = _source_key(source, f"{item.kind}:{item.marketplace}:{asin}")
     with _connect() as conn:
+        # 别的数据源下已经在盯：沿用那一行，不再复制一份（清单是共享的）
+        existing = conn.execute(
+            "SELECT id FROM home_watch WHERE asin=? AND marketplace=? AND kind=? "
+            "ORDER BY (data_source=?) DESC, ts ASC LIMIT 1",
+            (asin, item.marketplace, item.kind, source),
+        ).fetchone()
+        if existing:
+            if item.label.strip():
+                conn.execute("UPDATE home_watch SET label=? WHERE asin=? AND marketplace=? AND kind=?",
+                             (item.label.strip(), asin, item.marketplace, item.kind))
+            _remember_watch_source(conn, asin, item.marketplace, item.kind, source, item.label.strip())
+            return {"id": existing["id"]}
         conn.execute(
             "INSERT OR REPLACE INTO home_watch (id,asin,marketplace,data_source,kind,label,ts) "
             "VALUES (?,?,?,?,?,?,?)",
@@ -258,7 +316,12 @@ def add_watch(item: WatchIn, _user: str = Depends(require_user)) -> dict:
 @router.delete("/watch/{wid}")
 def delete_watch(wid: str, _user: str = Depends(require_user)) -> dict:
     with _connect() as conn:
-        conn.execute("DELETE FROM home_watch WHERE id=?", (wid,))
+        row = conn.execute("SELECT asin,marketplace,kind FROM home_watch WHERE id=?", (wid,)).fetchone()
+        if row:   # 所有数据源下的同一项一起删，不然换个源它又冒出来
+            conn.execute("DELETE FROM home_watch WHERE asin=? AND marketplace=? AND kind=?",
+                         (row["asin"], row["marketplace"], row["kind"]))
+        else:
+            conn.execute("DELETE FROM home_watch WHERE id=?", (wid,))
     return {"ok": True}
 
 
@@ -345,6 +408,10 @@ async def pulse(req: PulseReq, _user: str = Depends(require_user)) -> dict:
     prev_ts: Optional[int] = None
     if not pulse_data.get("error"):
         with _connect() as conn:
+            # 用这家成功拉过一次：清单里有这个 ASIN 的话，记下这家也要每天记录
+            for k in conn.execute("SELECT DISTINCT kind, label FROM home_watch WHERE asin=? AND marketplace=?",
+                                  (asin, req.marketplace)).fetchall():
+                _remember_watch_source(conn, asin, req.marketplace, k["kind"], source, k["label"] or "")
             prev = _latest_metrics(conn, asin, req.marketplace, source)
             delta = _compute_delta(metrics, prev)
             now = int(time.time() * 1000)
@@ -370,11 +437,9 @@ def watch_snapshots(data_source: str = "sorftime", _user: str = Depends(require_
     source = _data_source(data_source)
     out: List[dict] = []
     with _connect() as conn:
-        watch = conn.execute(
-            "SELECT id,asin,marketplace,data_source,kind,label FROM home_watch "
-            "WHERE data_source=? ORDER BY ts ASC",
-            (source,),
-        ).fetchall()
+        watch = _dedup_rows(conn.execute(
+            "SELECT id,asin,marketplace,data_source,kind,label,ts FROM home_watch ORDER BY ts ASC",
+        ).fetchall(), _watch_key, source)
         for w in watch:
             row = conn.execute(
                 "SELECT ts,metrics FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
@@ -418,10 +483,9 @@ def alerts(data_source: str = "sorftime", _user: str = Depends(require_user)) ->
     source = _data_source(data_source)
     out: List[dict] = []
     with _connect() as conn:
-        watch = conn.execute(
-            "SELECT asin,marketplace,kind,label FROM home_watch WHERE data_source=?",
-            (source,),
-        ).fetchall()
+        watch = _dedup_rows(conn.execute(
+            "SELECT asin,marketplace,kind,label,data_source FROM home_watch ORDER BY ts ASC",
+        ).fetchall(), _watch_key, source)
         for w in watch:
             rows = conn.execute(
                 "SELECT ts,metrics FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
@@ -590,11 +654,9 @@ def list_market_watch(data_source: str = "sorftime", _user: str = Depends(requir
     source = _data_source(data_source)
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT id,query,marketplace,data_source,label,ts FROM home_market_watch "
-            "WHERE data_source=? ORDER BY ts ASC",
-            (source,),
+            "SELECT id,query,marketplace,data_source,label,ts FROM home_market_watch ORDER BY ts ASC",
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [{**r, "data_source": source} for r in _dedup_rows(rows, _market_key, source)]
 
 
 @router.post("/market-watch")
@@ -604,6 +666,24 @@ async def add_market_watch(item: MarketWatchIn, _user: str = Depends(require_use
     if not query:
         raise HTTPException(400, "query cannot be empty")
     mid = _source_key(source, f"{item.marketplace}:{query.lower()}")
+    with _connect() as conn:
+        existing = conn.execute(
+            "SELECT id FROM home_market_watch WHERE marketplace=? AND lower(trim(query))=? "
+            "ORDER BY (data_source=?) DESC, ts ASC LIMIT 1",
+            (item.marketplace, query.lower(), source),
+        ).fetchone()
+    if existing:
+        # 已经在盯（可能是别的数据源下加的）：沿用；记下这家也要每天记录，并补一个今天的点
+        with _connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO home_market_watch (id,query,marketplace,data_source,label,ts) VALUES (?,?,?,?,?,?)",
+                (mid, query, item.marketplace, source, item.label.strip(), int(time.time() * 1000)),
+            )
+        try:
+            await _record_market_one(query, item.marketplace, source)
+        except Exception:
+            logger.debug("_record_market_one 失败（旁路，已忽略）", exc_info=True)
+        return {"id": existing["id"]}
     with _connect() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO home_market_watch "
@@ -621,7 +701,12 @@ async def add_market_watch(item: MarketWatchIn, _user: str = Depends(require_use
 @router.delete("/market-watch/{mid}")
 def delete_market_watch(mid: str, _user: str = Depends(require_user)) -> dict:
     with _connect() as conn:
-        conn.execute("DELETE FROM home_market_watch WHERE id=?", (mid,))
+        row = conn.execute("SELECT query,marketplace FROM home_market_watch WHERE id=?", (mid,)).fetchone()
+        if row:
+            conn.execute("DELETE FROM home_market_watch WHERE marketplace=? AND lower(trim(query))=?",
+                         (row["marketplace"], str(row["query"]).strip().lower()))
+        else:
+            conn.execute("DELETE FROM home_market_watch WHERE id=?", (mid,))
     return {"ok": True}
 
 
@@ -671,12 +756,12 @@ def market_series(
             (qk, marketplace, source),
         ).fetchall()
         own_asins = [r["asin"] for r in conn.execute(
-            "SELECT asin FROM home_watch WHERE kind='own' AND marketplace=? AND data_source=?",
-            (marketplace, source),
+            "SELECT DISTINCT asin FROM home_watch WHERE kind='own' AND marketplace=?",
+            (marketplace,),
         ).fetchall()]
         comp_asins = [r["asin"] for r in conn.execute(
-            "SELECT asin FROM home_watch WHERE kind='competitor' AND marketplace=? AND data_source=?",
-            (marketplace, source),
+            "SELECT DISTINCT asin FROM home_watch WHERE kind='competitor' AND marketplace=?",
+            (marketplace,),
         ).fetchall()]
         own = _asin_daily_series(conn, own_asins, marketplace, source)
         competitor = _asin_daily_series(conn, comp_asins, marketplace, source)
@@ -747,14 +832,26 @@ async def run_due_recordings(data_source: str | None = None) -> dict:
     selected_source = _data_source(data_source) if data_source is not None else None
     with _connect() as conn:
         if selected_source:
-            baselines = [(r["query"], r["marketplace"], r["data_source"]) for r in conn.execute(
-                "SELECT query,marketplace,data_source FROM home_market_watch WHERE data_source=?",
-                (selected_source,),
-            ).fetchall()]
-            watched = [(r["asin"], r["marketplace"], r["data_source"]) for r in conn.execute(
-                "SELECT asin,marketplace,data_source FROM home_watch WHERE data_source=?",
-                (selected_source,),
-            ).fetchall()]
+            # 手动「立即记录」按当前数据源记清单里的每一项（清单共享，记到哪家由这次选的源决定）
+            baselines = [(r["query"], r["marketplace"], selected_source) for r in _dedup_rows(conn.execute(
+                "SELECT query,marketplace,data_source FROM home_market_watch ORDER BY ts ASC",
+            ).fetchall(), _market_key, selected_source)]
+            watched = sorted({(str(r["asin"]).upper(), r["marketplace"], selected_source) for r in conn.execute(
+                "SELECT asin,marketplace FROM home_watch",
+            ).fetchall()})
+            # 在这家点了「立即记录」= 这家也要每天记：补上记录意图，后台循环才会接着记，日线不会只有这一个点
+            for r in _dedup_rows(conn.execute(
+                    "SELECT asin,marketplace,kind,label,data_source FROM home_watch ORDER BY ts ASC").fetchall(),
+                    _watch_key, selected_source):
+                _remember_watch_source(conn, str(r["asin"]).upper(), r["marketplace"], r["kind"],
+                                       selected_source, r["label"] or "")
+            for q, mkt, _src in baselines:
+                conn.execute(
+                    "INSERT OR IGNORE INTO home_market_watch (id,query,marketplace,data_source,label,ts) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (_source_key(selected_source, f"{mkt}:{q.strip().lower()}"), q, mkt, selected_source, "",
+                     int(time.time() * 1000)),
+                )
         else:
             baselines = [(r["query"], r["marketplace"], r["data_source"]) for r in
                          conn.execute("SELECT query,marketplace,data_source FROM home_market_watch").fetchall()]
@@ -839,8 +936,8 @@ async def backfill_history(
 
     with _connect() as conn:
         watched = [r["asin"] for r in conn.execute(
-            "SELECT asin FROM home_watch WHERE marketplace=? AND data_source=?",
-            (marketplace, source),
+            "SELECT DISTINCT asin FROM home_watch WHERE marketplace=?",
+            (marketplace,),
         ).fetchall()]
 
     start_today = _ts_for_day(today)
@@ -955,8 +1052,8 @@ async def market_daily_backfill(req: DailyBackfillReq, _user: str = Depends(requ
             # Watched ASINs (own + competitor) in this marketplace — we'll fill
             # their daily sales from the same per-day Top100 (no extra calls).
             watched = {r["asin"] for r in conn.execute(
-                "SELECT asin FROM home_watch WHERE marketplace=? AND data_source=?",
-                (req.marketplace, source),
+                "SELECT DISTINCT asin FROM home_watch WHERE marketplace=?",
+                (req.marketplace,),
             ).fetchall()}
         filled = 0
         asin_daily = 0
@@ -1029,11 +1126,12 @@ def list_keywords(data_source: str = "sorftime", _user: str = Depends(require_us
     out: List[dict] = []
     with _connect() as conn:
         rows = conn.execute(
-            "SELECT id,keyword,marketplace,data_source,label,ts,data,data_ts FROM home_keyword "
-            "WHERE data_source=? ORDER BY ts ASC",
-            (source,),
+            "SELECT id,keyword,marketplace,data_source,label,ts,data,data_ts FROM home_keyword ORDER BY ts ASC",
         ).fetchall()
-    for r in rows:
+    for r in _dedup_rows(rows, _kw_key, source):
+        # 缓存的数是哪家取的就只在哪家显示：当前源没有缓存时给空，界面会按当前源现取
+        if r["data_source"] != source:
+            r = {**r, "id": _kw_id(r["keyword"], r["marketplace"], source), "data": "", "data_ts": None}
         data = None
         if r["data"]:
             try:
@@ -1056,8 +1154,11 @@ def add_keyword(item: KeywordIn, _user: str = Depends(require_user)) -> dict:
         raise HTTPException(400, "keyword cannot be empty")
     kid = _kw_id(kw, item.marketplace, source)
     with _connect() as conn:
-        # Don't clobber existing cached data on re-add.
-        exists = conn.execute("SELECT 1 FROM home_keyword WHERE id=?", (kid,)).fetchone()
+        # Don't clobber existing cached data on re-add. 别的数据源下已经有这个词也算已加
+        exists = conn.execute(
+            "SELECT 1 FROM home_keyword WHERE marketplace=? AND lower(trim(keyword))=?",
+            (item.marketplace, kw.lower()),
+        ).fetchone()
         if not exists:
             conn.execute(
                 "INSERT INTO home_keyword (id,keyword,marketplace,data_source,label,ts,data,data_ts) "
@@ -1070,7 +1171,17 @@ def add_keyword(item: KeywordIn, _user: str = Depends(require_user)) -> dict:
 @router.delete("/keyword/{kid}")
 def delete_keyword(kid: str, _user: str = Depends(require_user)) -> dict:
     with _connect() as conn:
-        conn.execute("DELETE FROM home_keyword WHERE id=?", (kid,))
+        row = conn.execute("SELECT keyword,marketplace FROM home_keyword WHERE id=?", (kid,)).fetchone()
+        if row:
+            conn.execute("DELETE FROM home_keyword WHERE marketplace=? AND lower(trim(keyword))=?",
+                         (row["marketplace"], str(row["keyword"]).strip().lower()))
+        else:
+            # 界面拿到的可能是「当前源下还没缓存」时合成的 id（[源:]站点:词）：按里面的站点和词删
+            m = re.search(r"(?:^|:)([A-Z]{2,3}):(.+)$", kid)
+            if m:
+                conn.execute("DELETE FROM home_keyword WHERE marketplace=? AND lower(trim(keyword))=?",
+                             (m.group(1), m.group(2).strip().lower()))
+            conn.execute("DELETE FROM home_keyword WHERE id=?", (kid,))
     return {"ok": True}
 
 

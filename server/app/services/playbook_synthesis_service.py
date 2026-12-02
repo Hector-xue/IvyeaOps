@@ -261,7 +261,7 @@ def _native_prompt(mode: str, query: str, marketplace: str, price: str, cost: st
 
 def _fallback_prompt(
     mode: str, query: str, marketplace: str, price: str, cost: str, data: Dict[str, Any],
-    source: str = "Sorftime",
+    source: str = "Sorftime", extra: str = "",
 ) -> str:
     from app.services.sorftime_service import summarize_for_prompt
     # Per-source budget — see ai_synthesis_service._build_prompt.
@@ -271,7 +271,7 @@ def _fallback_prompt(
         f"请根据下方 {source} 原始数据，生成完整的白帽站内打法手册。\n\n"
     )
     body = _fill(_PLAYBOOK_TEMPLATE, query, marketplace, price, cost)
-    return f"{head}{body}\n\n---\n原始数据（来自{source}）：\n{data_summary}"
+    return f"{head}{body}\n\n---\n原始数据（来自{source}）：\n{data_summary}{extra}"
 
 
 async def synthesize_native(
@@ -307,8 +307,9 @@ async def synthesize(
     cost: str,
     data: Dict[str, Any],
     source: str = "Sorftime",
+    extra: str = "",
 ) -> AsyncGenerator[tuple[str, str], None]:
     """用已经取好的数据写打法手册。yield (provider, 文本)，失败 yield ('error', 原因)。"""
-    prompt = _fallback_prompt(mode, query, marketplace, price, cost, data, source=source)
+    prompt = _fallback_prompt(mode, query, marketplace, price, cost, data, source=source, extra=extra)
     async for prov, chunk in _stream_or_error(prompt):
         yield prov, chunk

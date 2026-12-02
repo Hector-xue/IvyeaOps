@@ -43,13 +43,18 @@ export interface ResearchReq {
   query: string;
   marketplace: string;
   data_source?: string;   // "sorftime" | "sellersprite"
+  /** 交叉验证再比哪几家（空 = 只用 data_source 一家） */
+  cross_sources?: string[];
 }
 
 export type SseEvent =
   | { type: "phase"; phase: string }
   | { type: "progress"; step: string; done: number; total: number }
   | { type: "attempt"; provider: string }    // sent when a new provider is about to be tried
-  | { type: "source"; requested: string; actual: string; label: string }
+  | { type: "source"; requested: string; actual: string; label: string; cross?: string[] }
+  | { type: "crosscheck"; phase: "start"; sources: string[] }
+  | { type: "crosscheck"; phase: "source"; source: string; ok: boolean; error?: string | null }
+  | { type: "crosscheck"; phase: "done"; counts: { agree: number; differ: number; diverge: number }; compared: number }
   | { type: "token"; text: string; provider: string }
   | { type: "warn"; detail: string }
   | { type: "error"; detail: string }

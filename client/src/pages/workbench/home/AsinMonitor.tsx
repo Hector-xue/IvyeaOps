@@ -6,7 +6,7 @@ import {
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, InfoTip } from "../../../components/ds";
 import AsinTable, { type AsinState } from "./AsinTable";
-import type { DataSourceId } from "../../../lib/dataSource";
+import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
 
@@ -37,7 +37,8 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   const inputRef = useRef<HTMLInputElement>(null);
   const notify = useToast();
 
-  const sourceName = dataSource === "sellersprite" ? "卖家精灵" : "Sorftime";
+  // 自定义源也要写对名字（以前只认两家，其它一律写成 Sorftime）
+  const sourceName = dataSourceMeta(dataSource).name;
 
   // Cache-first load: source-isolated snapshots, no provider call.
   const loadCache = async () => {

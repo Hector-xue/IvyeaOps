@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchCategory, fetchCategoryCached, type CategoryResult } from "../../../api/home";
 import { amazonDp } from "../../../lib/marketplaces";
-import type { DataSourceId } from "../../../lib/dataSource";
+import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Notice, Pill, ProductCell, Segmented, Skeleton } from "../../../components/ds";
 
@@ -27,7 +27,7 @@ export default function CategoryWatch({ marketplace, dataSource }: { marketplace
   const [cachedTs, setCachedTs] = useState<number | null>(null);
   const [errMsg, setErrMsg] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const sourceName = dataSource === "sellersprite" ? "卖家精灵" : "Sorftime";
+  const sourceName = dataSourceMeta(dataSource).name;
 
   // Live analysis (spends the selected provider quota) — explicit only.
   const run = async (q: string) => {

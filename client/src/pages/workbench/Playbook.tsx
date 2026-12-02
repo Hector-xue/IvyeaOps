@@ -22,6 +22,8 @@ import {
 } from "../../lib/reportFormat";
 import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
+import { useCrossCheck } from "../../components/CrossCheck";
+import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import { FLAG_URL } from "../../lib/marketplaces";
 import DeepAnalysisPanel, { type DeepAnalysisType } from "../../components/DeepAnalysisPanel";
 
@@ -103,6 +105,9 @@ export default function Playbook() {
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "playbook").ready;
+  const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name, mode);
+  const [cross, setCross] = useState<CrossState | null>(null);
+  const submitting = useRef(false);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState<ProgressItem | null>(null);
@@ -166,6 +171,13 @@ export default function Playbook() {
   const handleSubmit = async () => {
     if (!query.trim() || !price.trim() || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
+    // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成。
+    // 等待期间 phase 还没变，双击 / 连按回车会再进来一次：先同步上锁
+    if (submitting.current) return;
+    submitting.current = true;
+    let crossSources: string[] | null;
+    try { crossSources = await cc.resolve(); } finally { submitting.current = false; }
+    if (crossSources === null) return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -180,15 +192,19 @@ export default function Playbook() {
     setAttemptingProvider("");
     setElapsedS(null);
     setErrorMsg("");
+    setCross(null);
 
     try {
       await streamPlaybook(
-        { mode, query: query.trim(), marketplace, price: price.trim(), cost: cost.trim(), data_source: dataSource },
+        { mode, query: query.trim(), marketplace, price: price.trim(), cost: cost.trim(), data_source: dataSource,
+          cross_sources: crossSources },
         (evt: SseEvent) => {
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
           } else if (evt.type === "progress") {
             setProgress({ step: evt.step, done: evt.done, total: evt.total });
+          } else if (evt.type === "crosscheck") {
+            setCross((c) => crossReducer(c, evt));
           } else if (evt.type === "attempt") {
             setAttemptingProvider(evt.provider);
           } else if (evt.type === "source") {
@@ -325,6 +341,7 @@ export default function Playbook() {
 
   return (
     <div className="market-page mkx dsx-enter">
+      {cc.dialog}
       <PageHeader title="打法推荐"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>给一个产品和目标售价，生成纯白帽的站内打法手册</MetaItem>}
         actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{history.length > 0 && <span className="dsx-num"> {history.length}</span>}</Button>} />
@@ -374,8 +391,11 @@ export default function Playbook() {
           {isRunning ? (
             <Button kind="danger" onClick={handleStop}>停止</Button>
           ) : (
-            <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !price.trim() || !dsReady}
-                    title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用` : undefined}>生成打法</Button>
+            <>
+              {cc.chip}
+              <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !price.trim() || !dsReady}
+                      title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用` : undefined}>生成打法</Button>
+            </>
           )}
         </div>
         {phase === "idle" && !report && (
@@ -413,6 +433,7 @@ export default function Playbook() {
               style={{ width: `${progressPct}%` }}
             />
           </div>
+          {cross && <CrossProgress state={cross} />}
           {phase === "synthesizing" && !report && attemptingProvider && liveTimer >= 20 && (
             <div className="market-progress-hint">
               主脑正在写，整篇通常 2-6 分钟。已等待 {liveTimer}s

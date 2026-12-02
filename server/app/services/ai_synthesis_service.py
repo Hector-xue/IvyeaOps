@@ -639,7 +639,7 @@ def _build_mcp_native_prompt(mode: str, query: str, marketplace: str) -> str:
 
 
 def _build_prompt(mode: str, query: str, marketplace: str, data: Dict[str, Any],
-                  source: str = "Sorftime") -> str:
+                  source: str = "Sorftime", extra: str = "") -> str:
     """Build fallback prompt (codex / claude path) from the MCP-native template.
 
     Strips the tool-calling phase from the native prompt and appends the
@@ -678,7 +678,8 @@ def _build_prompt(mode: str, query: str, marketplace: str, data: Dict[str, Any],
         if mode == "keyword"
         else "你是亚马逊跨境电商市场分析专家，擅长从竞品数据中提炼选品策略和差异化机会。"
     )
-    return f"{role}\n\n{report_body}\n\n---\n原始数据（来自{source}）：\n{data_summary}"
+    # extra：多源交叉验证的对比表和用法（cross_source.prompt_block），没有就是空串
+    return f"{role}\n\n{report_body}\n\n---\n原始数据（来自{source}）：\n{data_summary}{extra}"
 
 
 async def generate_text(prompt: str,
@@ -1191,6 +1192,7 @@ async def synthesize(
     marketplace: str,
     data: Dict[str, Any],
     source: str = "Sorftime",
+    extra: str = "",
 ) -> AsyncGenerator[tuple[str, str], None]:
     """Async generator yielding (provider_name, text_chunk) tuples.
 
@@ -1198,7 +1200,7 @@ async def synthesize(
     主脑的用户从任务台永远出不了报告；而这条路本来就是 use_tools=False 的纯文本生成，
     它调不了工具，也就套不了娃。
     """
-    prompt = _build_prompt(mode, query, marketplace, data, source=source)
+    prompt = _build_prompt(mode, query, marketplace, data, source=source, extra=extra)
     async for prov, chunk in _stream_or_error(prompt):
         yield prov, chunk
 
