@@ -89,7 +89,7 @@ export default function AlertStrip({ reloadKey, dataSource, marketplace, onJump 
                 {a.kind === "own" && <span className="dsx-pill brand">自有</span>}
                 {a.marketplace !== marketplace && <span className="ads-mkt">{a.marketplace}</span>}
               </span>
-              <span className="mt-alert-text"><span className={"mt-alert-dir " + (up ? "up" : "down")}>{up ? "▲" : "▼"}</span>{text}</span>
+              <span className="mt-alert-text"><span className={"mt-alert-dir " + (up ? "up" : "down")}><Icon name={up ? "trend-up" : "trend-down"} size={13} strokeWidth={2} /></span>{text}</span>
             </button>
           );
         })}

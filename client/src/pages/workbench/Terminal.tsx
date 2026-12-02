@@ -691,7 +691,7 @@ export default function Terminal() {
           <span>✅ 已上传：</span>
           <code>{uploadedPath}</code>
           <span style={{ fontSize: "var(--fs-9)", color: "var(--t3)" }}>（点击复制）</span>
-          <button className="th-del" onClick={(e) => { e.stopPropagation(); setUploadedPath(null); }}>✕</button>
+          <button className="th-del" onClick={(e) => { e.stopPropagation(); setUploadedPath(null); }} aria-label="移除"><Icon name="x" size={13} /></button>
         </div>
       )}
 

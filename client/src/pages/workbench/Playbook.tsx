@@ -445,7 +445,7 @@ export default function Playbook() {
       {/* Warnings */}
       {warnings.length > 0 && (
         <div className="market-warnings">
-          {warnings.map((w, i) => <div key={i}>⚠ {w}</div>)}
+          {warnings.map((w, i) => <div key={i} className="rf-warn-line"><Icon name="alert" size={14} />{w}</div>)}
         </div>
       )}
 
@@ -475,7 +475,7 @@ export default function Playbook() {
                     className="market-btn market-btn-copy market-btn-dl"
                     onClick={() => setDlMenuOpen((o) => !o)}
                   >
-                    下载 <span className="market-dl-arrow">{dlMenuOpen ? "▴" : "▾"}</span>
+                    下载<span className="market-dl-arrow"><Icon name={dlMenuOpen ? "chev-up" : "chev-down"} size={14} /></span>
                   </button>
                   {dlMenuOpen && (
                     <div className="market-dl-menu">
@@ -542,7 +542,7 @@ export default function Playbook() {
           {history.length > 0 && (
             <button className="market-history-hd-clear" onClick={handleClearHistory}>清空</button>
           )}
-          <button className="market-history-hd-close" onClick={() => setHistoryOpen(false)}>✕</button>
+          <button className="market-history-hd-close" onClick={() => setHistoryOpen(false)} aria-label="关闭"><Icon name="x" size={15} /></button>
         </div>
         <div className="market-history-list">
           {history.length === 0 ? (
@@ -560,9 +560,9 @@ export default function Playbook() {
                     <button
                       className="market-history-item-del"
                       onClick={(e) => handleDeleteHistory(entry.id, e)}
-                      title="删除"
+                      title="删除" aria-label="删除"
                     >
-                      ✕
+                      <Icon name="x" size={13} />
                     </button>
                   </div>
                   <div className="market-history-item-meta">

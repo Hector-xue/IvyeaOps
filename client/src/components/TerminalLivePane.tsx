@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { TerminalSession, terminalWebSocketUrl } from "../api/terminalLive";
 import "@xterm/xterm/css/xterm.css";
@@ -506,7 +507,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
           ) : null}
         />
       </div>
-      {error && <div className="terminal-live-error">⚠ {error}</div>}
+      {error && <div className="terminal-live-error rf-warn-line"><Icon name="alert" size={14} />{error}</div>}
     </div>
   );
 }

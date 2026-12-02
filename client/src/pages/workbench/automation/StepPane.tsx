@@ -194,7 +194,7 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
               {s.running ? "正在跑…" : busy === "run" ? "启动中…" : enabled ? "立即跑一次" : "先试跑一次"}</Button>)}
         {canSet && <Button icon="settings" onClick={() => setSetting((v) => !v)}>时间和参数</Button>}
         {s.kind === "custom" && <Button kind="ghost" onClick={() => navigate("/automation?new=1")}>编辑 / 删除</Button>}
-        {s.link && <Button kind="ghost" onClick={() => navigate(s.link)}>去看 →</Button>}
+        {s.link && <Button kind="ghost" onClick={() => navigate(s.link)}>去看<Icon name="arrow-right" size={14} /></Button>}
         <span className="auto-bar-sp" />
         {s.runs.length > 1 && (
           <button type="button" className="auto-hist-btn" aria-expanded={history} onClick={() => setHistory((v) => !v)}>

@@ -1,3 +1,4 @@
+import Icon from "../Icon";
 /**
  * 侧边栏的「工作区 + 会话」区 —— 对标 MyLevis 左下角那块。
  *
@@ -386,7 +387,7 @@ export default function SessionRail({
                   className="sb-ws-pick-x"
                   title="不绑目录"
                   onClick={(e) => { e.stopPropagation(); setNewWsPath(""); }}
-                >✕</span>
+                ><Icon name="x" size={12} /></span>
               )}
             </button>
           ) : (
@@ -407,7 +408,7 @@ export default function SessionRail({
                 没有别的组可切，折叠它也没有意义。 */}
             {!onlyDefaultWorkspace && (
             <button className="sb-ws-title" onClick={() => toggle(ws.name)}>
-              <span className="sb-ws-caret">{isOpen ? "▾" : "▸"}</span>
+              <span className="sb-ws-caret"><Icon name={isOpen ? "chev-down" : "chev-right"} size={13} /></span>
               {/* 展开态用打开的文件夹 —— 折叠箭头本身很小，图标跟着换态，
                   扫一眼就知道哪个组是开的。 */}
               {isOpen ? <FolderOpen className="sb-ws-ico" size={14} />
@@ -422,7 +423,7 @@ export default function SessionRail({
                   className="sb-ws-del"
                   title="删除工作区（会话不会被删）"
                   onClick={(e) => { e.stopPropagation(); void dropWorkspace(ws.name); }}
-                >✕</span>
+                ><Icon name="x" size={12} /></span>
               )}
             </button>
             )}
@@ -491,7 +492,7 @@ export default function SessionRail({
                       className="sb-sess-del"
                       title="删除会话"
                       onClick={(e) => { e.stopPropagation(); void remove(r); }}
-                    >✕</span>
+                    ><Icon name="x" size={12} /></span>
                   </>
                 )}
               </div>

@@ -26,6 +26,8 @@ import "./styles/overhaul.css";
 import "./styles/ds.css";
 import "./styles/ds-craft.css";
 import "./styles/selection.css";
+// v4 常春藤精装层：只管 ivy-light，必须最后加载。见 refine.css 顶部说明与 ADR-0053。
+import "./styles/refine.css";
 import { applyAppearance } from "./lib/appearance";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
 

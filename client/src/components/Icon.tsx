@@ -8,6 +8,8 @@ import {
   ArrowUp, Cpu, Download, Eye, Paperclip, Square, ShieldCheck, Zap,
   Ban, Brain, Check, ChevronDown, ChevronUp, FilePen, GitBranch, Link2, Plug,
   RefreshCw, Copy, Wrench, ExternalLink, Undo2, Store, Bell, LineChart, Package, Wallet, PieChart, Mail,
+  ChevronRight, ChevronLeft, ArrowRight, ArrowUpRight, TrendingUp, Star, AlertTriangle, Info, Maximize2,
+  ArrowLeftRight, Leaf, Trash2, Pencil, ArrowDown, CircleCheck, CircleDot, Circle,
   type LucideIcon,
 } from "lucide-react";
 
@@ -133,6 +135,28 @@ const ICONS: Record<string, LucideIcon> = {
   regenerate: RefreshCw,
   external: ExternalLink,
   rewind: Undo2,
+  // ── v4 精装：替掉界面里残留的字符图标（▸ ▾ → ✕ ▲ ▼ ★ ⤢ ✓ ❦ ⇄ ‹）──
+  "chev-right": ChevronRight,
+  "chev-left": ChevronLeft,
+  "arrow-right": ArrowRight,
+  "arrow-up-right": ArrowUpRight,
+  "trend-up": TrendingUp,
+  "trend-down": TrendingDown,
+  star: Star,
+  check: Check,
+  alert: AlertTriangle,
+  info: Info,
+  maximize: Maximize2,
+  x: X,
+  swap: ArrowLeftRight,
+  trash: Trash2,
+  edit: Pencil,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
+  leaf: Leaf,
+  "circle-check": CircleCheck,
+  "circle-dot": CircleDot,
+  circle: Circle,
 };
 
 /** 认不出的名字用它。留空白比画错更难排查。 */

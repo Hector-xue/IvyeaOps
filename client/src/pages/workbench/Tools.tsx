@@ -492,7 +492,7 @@ function ResultPanel({ data, onCollapse }: { data: AuditFull; onCollapse: () => 
             marginBottom: 10,
           }}
         >
-          ⚠ 未能解析结构化数据，仅展示原始 markdown（可下载查看）
+          <Icon name="alert" size={13} className="rf-ic-inline" />未能解析结构化数据，仅展示原始 markdown（可下载查看）
         </div>
       ) : (
         <>
@@ -1242,7 +1242,7 @@ function RiskSignalBoard({ priorities }: { priorities: NonNullable<AuditStructur
   return (
     <div className="card" style={{ padding: "12px 14px", marginBottom: 12 }}>
       <div style={{ fontSize: "var(--fs-12)", color: "var(--t)", marginBottom: 8, fontWeight: 600 }}>
-        ⚠️ 风险信号看板
+        <Icon name="alert" size={13} className="rf-ic-inline" />风险信号看板
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 8 }}>
         {p0.length > 0 && <RiskColumn level="P0" color="var(--red)" items={p0} />}

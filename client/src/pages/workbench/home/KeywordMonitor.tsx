@@ -337,7 +337,7 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </button>
             <span className="kw-text">{keyword}</span>
-            {dir && dir !== "flat" && <span className={"kw-dir " + dir} title={dir === "up" ? "近几个月在涨" : "近几个月在跌"}>{dir === "up" ? "↑" : "↓"}</span>}
+            {dir && dir !== "flat" && <span className={"kw-dir " + dir} title={dir === "up" ? "近几个月在涨" : "近几个月在跌"}><Icon name={dir === "up" ? "trend-up" : "trend-down"} size={13} /></span>}
           </div>
         </td>
         {state.kind === "idle" ? (

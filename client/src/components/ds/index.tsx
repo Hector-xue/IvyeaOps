@@ -7,7 +7,7 @@
  *   - 颜色只表达状态：好 / 注意 / 问题；品牌绿只给选中、主按钮、链接、第一系列。
  *   - 不靠边框和底色区分层级，靠留白、字阶和一层极淡的投影。
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { isValidElement, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { keepInView } from "../../lib/keepInView";
 import { Link } from "react-router-dom";
 import Icon from "../Icon";
@@ -59,7 +59,11 @@ export function PageHeader<T extends string>({ title, meta, actions, tabs, tab, 
           {tabs.map((t) => (
             <button key={t.key} role="tab" aria-selected={tab === t.key}
                     className={"dsx-tab" + (tab === t.key ? " on" : "")} onClick={() => onTab?.(t.key)}>
-              {t.label}{t.badge != null && t.badge !== false && <span className="dsx-tab-badge">{t.badge}</span>}
+              {t.label}{t.badge != null && t.badge !== false && (
+                // 组件型徽标（如工单的 TicketBadge）自己决定画不画、画成什么样，这里不再套壳：
+                // 套壳的话它返回 null 时外壳照样画出来，就是标签后面一个没有数字的实心红圆。
+                isValidElement(t.badge) ? t.badge : <span className="dsx-tab-badge">{t.badge}</span>
+              )}
             </button>
           ))}
         </nav>

@@ -580,7 +580,7 @@ export default function MainLayout() {
                       {!railCollapsed && (
                         <>
                           <span className="ni-count">{toolCount}</span>
-                          <span className={"ni-caret" + (toolsExpanded ? " open" : "")}>›</span>
+                          <span className={"ni-caret" + (toolsExpanded ? " open" : "")}><Icon name="chev-right" size={14} /></span>
                         </>
                       )}
                     </button>

@@ -243,7 +243,7 @@ export default function AsinDetail() {
 
             {role === "admin" && (
               <Card title="我的库存与利润" desc={(data.store?.inventory_synced_at || data.store?.profit_synced_at) ? `领星数据 ${fmtWhen(data.store?.inventory_synced_at || data.store?.profit_synced_at || "")}` : "只读已缓存的领星数据"} flush
-                    actions={<Link className="dsx-btn ghost sm" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>经营分析 →</Link>}>
+                    actions={<Link className="dsx-btn ghost sm" to={`/bi?tab=detail&q=${encodeURIComponent(asin)}`}>经营分析<Icon name="arrow-right" size={14} /></Link>}>
                 {inv.length === 0 && prof.length === 0 ? (
                   <EmptyState compact icon="package" title="领星里没有它的库存或利润记录" desc="打开这一页不会去拉领星，只看已缓存的数据。" />
                 ) : (
@@ -277,7 +277,7 @@ export default function AsinDetail() {
               </Card>
             )}
 
-            <Card title="Listing" flush actions={<Link className="dsx-btn ghost sm" to="/listing">Listing 工作台 →</Link>}>
+            <Card title="Listing" flush actions={<Link className="dsx-btn ghost sm" to="/listing">Listing 工作台<Icon name="arrow-right" size={14} /></Link>}>
               {data.listing.length === 0 ? <EmptyState compact icon="listing" title="还没为它建过 Listing 项目" /> : (
                 <ul className="adx-list">
                   {data.listing.map((p) => (
@@ -291,7 +291,7 @@ export default function AsinDetail() {
               )}
             </Card>
 
-            <Card title="分析与审计" flush actions={<Link className="dsx-btn ghost sm" to="/tools">分析工具 →</Link>}>
+            <Card title="分析与审计" flush actions={<Link className="dsx-btn ghost sm" to="/tools">分析工具<Icon name="arrow-right" size={14} /></Link>}>
               {data.analyses.length === 0 && data.audits.length === 0 ? (
                 <EmptyState compact icon="report" title="还没有针对它的分析报告" desc={`可以在任务台说「审计 ${asin}」。`} />
               ) : (

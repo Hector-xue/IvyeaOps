@@ -70,6 +70,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0050](./0050-three-model-slots.md) | 模型只有三槽：主脑、看图、生图 | 2026-12-01 |
 | [0051](./0051-external-agents-only-driven.md) | 外部智能体只列有驱动的 | 2026-12-01 |
 | [0052](./0052-product-selection-sop.md) | 选品分析：SOP 每一步由程序取数打分，AI 只写解读 | 2026-12-02 |
+| [0053](./0053-visual-refine-layer.md) | v4 精装层：refine.css 收口字重、字体、圆角、按钮和图标 | 2026-12-02 |
 
 ## 模板
 

@@ -976,7 +976,7 @@ function AdResultPanel({ data, onReset }: { data: AdAuditFull; onReset: () => vo
               borderRadius: "var(--r)",
               marginBottom: 10,
             }}
-          >⚠ 未能解析结构化数据，仅展示原始 markdown（可下载查看）</div>
+          ><Icon name="alert" size={13} className="rf-ic-inline" />未能解析结构化数据，仅展示原始 markdown（可下载查看）</div>
         )
       ) : (
         <>
@@ -997,7 +997,7 @@ function AdResultPanel({ data, onReset }: { data: AdAuditFull; onReset: () => vo
             <AdKwTable title="🚀 高效词 Top-20" items={s.high_performers} />
           )}
           {s.low_performers && s.low_performers.length > 0 && (
-            <AdKwTable title="⚠ 低效词 Top-20" items={s.low_performers} />
+            <AdKwTable title="低效词 Top-20" items={s.low_performers} />
           )}
           {s.new_keyword_candidates && s.new_keyword_candidates.length > 0 && (
             <AdNewKwTable items={s.new_keyword_candidates} />

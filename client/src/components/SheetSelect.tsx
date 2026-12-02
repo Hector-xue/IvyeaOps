@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import {
   useCallback,
   useEffect,
@@ -181,7 +182,7 @@ export default function SheetSelect({
       <span className="xsel-label">
         {current ? current.label ?? current.value : placeholder}
       </span>
-      <span className="xsel-caret">{open ? "▴" : "▾"}</span>
+      <span className="xsel-caret"><Icon name={open ? "chev-up" : "chev-down"} size={14} /></span>
 
       {open && (
         <>

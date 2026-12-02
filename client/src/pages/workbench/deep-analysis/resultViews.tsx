@@ -1,3 +1,4 @@
+import Icon from "../../../components/Icon";
 /* 深度分析结构化结果视图 — 关键词/竞品/流量三个工具的结果渲染。
  * 面板（实时结果）与 DeepHistory（历史回看）共用，保证两处呈现一致。
  * 原则：不截断数据（长文本折行/滚动），嵌套结构可折叠，原始 JSON 兜底。 */
@@ -63,7 +64,7 @@ function ErrorList({ errors }: { errors?: string[] }) {
   if (!errors?.length) return null;
   return (
     <div style={{ marginBottom: 10, fontSize: "var(--fs-10)", color: "var(--amber)" }}>
-      {errors.map((e, i) => <div key={i}>⚠ {e}</div>)}
+      {errors.map((e, i) => <div key={i} className="rf-warn-line"><Icon name="alert" size={14} />{e}</div>)}
     </div>
   );
 }

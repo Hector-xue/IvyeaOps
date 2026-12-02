@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import { useState, useCallback, createContext, useContext } from "react";
 
 type ConfirmOptions = { title?: string; message: string; confirmText?: string; cancelText?: string; danger?: boolean; icon?: string };
@@ -26,7 +27,8 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           <div className="confirm-card" onClick={(e) => e.stopPropagation()}>
             <div className="confirm-body">
               <div className={`confirm-icon-ring ${state.danger ? "danger" : "normal"}`}>
-                {state.icon ?? (state.danger ? "🗑" : "?")}
+                {/* 调用方传的是旧的字符图标（⚠ / 🗑），统一映射成线性图标；字符本身不再上屏 */}
+                <Icon name={state.icon === "🗑" ? "trash" : state.danger || state.icon === "⚠" ? "alert" : "info"} size={20} />
               </div>
               {state.title && <div className="confirm-title">{state.title}</div>}
               <div className="confirm-msg">{state.message}</div>

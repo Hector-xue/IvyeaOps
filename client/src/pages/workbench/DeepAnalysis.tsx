@@ -40,7 +40,7 @@ export default function DeepAnalysis() {
               <i className="da-ic tlx-tool-ic"><Icon name={t.icon} size={17} /></i>
               <span className="tlx-tool-title">{t.title}</span>
               <span className="tlx-tool-desc">{t.desc}</span>
-              <span className="tlx-tool-go">打开 →</span>
+              <span className="tlx-tool-go">打开<Icon name="arrow-right" size={14} /></span>
             </button>
           ))}
         </div>

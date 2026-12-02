@@ -365,7 +365,7 @@ function FocusTab({ filter, tick, focus }: { filter: BiFilter; tick: number; foc
                      prevSeries={ov.data.prev?.series} currency={cur}
                      footnote={<>{cfg.note && <span>{cfg.note} </span>}<Incomplete ov={ov.data} /></>} />
       <Card title={cfg.table} desc={cfg.tableDesc} flush
-            actions={<Link className="dsx-btn ghost sm" to="/bi?tab=detail">全部明细 →</Link>}>
+            actions={<Link className="dsx-btn ghost sm" to="/bi?tab=detail">全部明细<Icon name="arrow-right" size={14} /></Link>}>
         {tb.err ? <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div>
           : tb.loading && !tb.data ? <div className="bi-pad"><Skeleton rows={5} /></div>
           : tb.data && (tb.data.rows.length === 0

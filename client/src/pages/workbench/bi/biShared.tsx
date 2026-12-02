@@ -1,3 +1,4 @@
+import Icon from "../../../components/Icon";
 // 经营分析各标签共用的件：指标定义、指标面板、可排序表格。
 import { useMemo, useState } from "react";
 import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
@@ -150,7 +151,7 @@ export function BiTableView({ rows, cols, dim, sort, desc, onSort, currency, com
   const head = (key: string, label: string, hint?: string, can = true) => (
     <th key={key} className={"num" + (can ? " sortable" : "") + (sort === key ? " on" : "")}
         title={hint} onClick={() => can && onSort(key)} aria-sort={sort === key ? (desc ? "descending" : "ascending") : undefined}>
-      {label}{sort === key && <span className="dsx-sort">{desc ? "↓" : "↑"}</span>}
+      {label}{sort === key && <span className="dsx-sort"><Icon name={desc ? "arrow-down" : "arrow-up"} size={12} strokeWidth={2} /></span>}
     </th>
   );
   return (

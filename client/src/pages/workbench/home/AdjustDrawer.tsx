@@ -1,3 +1,4 @@
+import Icon from "../../../components/Icon";
 import { useEffect, useRef, useState } from "react";
 import {
   confirmAdjust, createAdjust, fetchTicket, rejectAdjust,
@@ -92,7 +93,7 @@ export default function AdjustDrawer({ payload, onClose, onDone }: {
       <div className="cp-drawer" onClick={e => e.stopPropagation()}>
         <div className="cp-drawer-hd">
           <span className="cp-drawer-title">{payload.label || "调整广告"}</span>
-          <button className="cp-drawer-x" onClick={onClose}>×</button>
+          <button className="cp-drawer-x" onClick={onClose} aria-label="关闭"><Icon name="x" size={16} /></button>
         </div>
 
         <div className="cp-drawer-target">

@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 // 领星板块共享 UI 原语：按钮/输入样式/小节/状态标签/表格（排序+筛选+分页）/骨架屏
 // —— 之前 8 个 LingXing*.tsx 各自抄一份，这里收拢成唯一来源。
 import { useMemo, useState } from "react";
@@ -166,7 +167,7 @@ export function LxTable({ rows, cols, pageSize = 50, filterable = true, empty = 
               <th key={c.key} onClick={() => toggleSort(c.key)}
                   className={"sortable" + (c.num ? " num" : "") + (sort?.key === c.key ? " on" : "")}
                   aria-sort={sort?.key === c.key ? (sort.dir === "desc" ? "descending" : "ascending") : undefined}>
-                {c.label}{sort?.key === c.key && <span className="dsx-sort">{sort.dir === "desc" ? "↓" : "↑"}</span>}
+                {c.label}{sort?.key === c.key && <span className="dsx-sort"><Icon name={sort.dir === "desc" ? "arrow-down" : "arrow-up"} size={12} strokeWidth={2} /></span>}
               </th>
             ))}</tr>
           </thead>

@@ -2301,8 +2301,9 @@ body::after{
 .market-history-backdrop{position:fixed;inset:0;z-index:490;background:rgba(0,0,0,.35);backdrop-filter:blur(1px)}
 
 /* Drawer */
-.market-history-drawer{position:fixed;top:0;right:0;bottom:0;width:300px;background:var(--bg1);border-left:1px solid var(--b);z-index:491;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .22s ease;box-shadow:-8px 0 32px rgba(0,0,0,.25)}
-.market-history-drawer.open{transform:translateX(0)}
+/* 阴影只在打开时给：关着时抽屉平移到屏外，但 -8px 的投影还会探进视口，页面右边缘一直挂着一条灰影 */
+.market-history-drawer{position:fixed;top:0;right:0;bottom:0;width:300px;background:var(--bg1);border-left:1px solid var(--b);z-index:491;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .22s ease,box-shadow .22s ease;box-shadow:none}
+.market-history-drawer.open{transform:translateX(0);box-shadow:-8px 0 32px rgba(0,0,0,.18)}
 
 /* Drawer header */
 .market-history-hd{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--b);flex-shrink:0}

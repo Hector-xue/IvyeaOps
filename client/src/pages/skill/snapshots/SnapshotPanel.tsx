@@ -1,3 +1,4 @@
+import Icon from "../../../components/Icon";
 import { useCallback, useEffect, useState } from "react";
 import {
   createSnapshot,
@@ -137,7 +138,7 @@ export default function SnapshotPanel({ name, onRestored, onBack }: SnapshotPane
         </button>
       </div>
 
-      {err && <div className="sks-error">⚠ {err}</div>}
+      {err && <div className="sks-error rf-warn-line"><Icon name="alert" size={14} />{err}</div>}
 
       <div className="sks-snap-list">
         {!loading && items.length === 0 ? (

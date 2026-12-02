@@ -189,7 +189,7 @@ export default function FilePreview({ file, onClose }: { file: ConsoleFile; onCl
           >
             下载
           </a>
-          <button type="button" className="cc-rail-close" onClick={onClose} title="关闭">✕</button>
+          <button type="button" className="cc-rail-close" onClick={onClose} title="关闭" aria-label="关闭"><Icon name="x" size={15} /></button>
         </div>
         <div className="cfp-meta" title={file.path}>
           <code>{file.path}</code>

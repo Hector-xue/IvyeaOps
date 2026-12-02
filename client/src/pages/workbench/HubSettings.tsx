@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 import { MetaItem, PageHeader, Switch } from "../../components/ds";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -1093,7 +1094,7 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
           <span className="hsf-hd">
             <span className="hsf-title">Skill Studio 配置</span>
             <span className="hsf-sum">快照保留 · 编辑器主题 · Git 导入</span>
-            <span className="hsf-go">前往 →</span>
+            <span className="hsf-go">前往<Icon name="arrow-right" size={14} /></span>
           </span>
         </Link>
       </FoldGroup>
