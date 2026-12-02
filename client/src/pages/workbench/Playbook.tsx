@@ -107,6 +107,7 @@ export default function Playbook() {
   const dsReady = dataSourceMeta(dataSource, "playbook").ready;
   const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name, mode);
   const [cross, setCross] = useState<CrossState | null>(null);
+  const submitting = useRef(false);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState<ProgressItem | null>(null);
@@ -170,8 +171,12 @@ export default function Playbook() {
   const handleSubmit = async () => {
     if (!query.trim() || !price.trim() || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
-    // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成
-    const crossSources = await cc.resolve();
+    // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成。
+    // 等待期间 phase 还没变，双击 / 连按回车会再进来一次：先同步上锁
+    if (submitting.current) return;
+    submitting.current = true;
+    let crossSources: string[] | null;
+    try { crossSources = await cc.resolve(); } finally { submitting.current = false; }
     if (crossSources === null) return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
