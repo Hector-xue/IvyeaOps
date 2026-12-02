@@ -113,3 +113,40 @@ def test_login_terminal_works_without_a_project(monkeypatch, tmp_path):
     asyncio.run(sp.ShellConnection(WS())._init({"projectPath": "/workspace", "initialCommand": "claude /login", "isPlainShell": True}))
     assert seen == {"command": "claude /login", "cwd": str(tmp_path)}
     assert not any("Invalid project path" in str(m) for m in msgs)
+
+
+@pytest.mark.parametrize("args, hidden, kept", [
+    # 敏感开关后面单独一个短值：PR #174 评审指出的漏洞
+    (["--token", "abc123"], ["abc123"], ["--token"]),
+    (["--api-key", "k1"], ["k1"], ["--api-key"]),
+    (["--access_token", "tok-9f"], ["tok-9f"], []),
+    (["-p", "hunter2"], ["hunter2"], []),
+    (["--password", "x", "--port", "8080"], ["x"], ["--port", "8080"]),
+    # 同一个参数里带值
+    (["--token=abc"], ["abc"], []),
+    (["-H", "Authorization: Bearer abc"], ["abc"], ["-H"]),
+    # 不看长度也认得出的密钥
+    (["ghp_short"], ["ghp_short"], []),
+    (["sk-abc"], ["sk-abc"], []),
+    # URL 里的 user:pass@ 和查询串
+    (["https://u:pw@host/x?key=1"], ["pw", "key=1"], []),
+    # 正常参数原样保留
+    (["-y", "@modelcontextprotocol/server-filesystem", "/home/me/docs", "--keyword", "monkey"],
+     [], ["-y", "@modelcontextprotocol/server-filesystem", "/home/me/docs", "--keyword", "monkey"]),
+    # 开关后面紧跟另一个开关，不能把它藏掉
+    (["--token", "--verbose"], [], ["--token", "--verbose"]),
+])
+def test_mcp_args_redaction(args, hidden, kept):
+    out = ov._mask_args(args)
+    text = " ".join(out)
+    for h in hidden:
+        assert h not in text, (args, out)
+    for k in kept:
+        assert k in out, (args, out)
+    assert len(out) == len(args)
+
+
+def test_mcp_url_userinfo_hidden():
+    row = ov._server("x", {"url": "https://user:secret@mcp.example.com/sse?token=abc"}, "user")
+    assert "secret" not in row["url"] and "abc" not in row["url"]
+    assert row["url"].endswith("@mcp.example.com/sse")

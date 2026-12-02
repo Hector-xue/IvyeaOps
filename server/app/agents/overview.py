@@ -145,22 +145,47 @@ def all_status() -> List[Dict[str, Any]]:
 
 def _server(name: str, c: Dict[str, Any], scope: str, path: str = "") -> Dict[str, Any]:
     """env / headers 只给键名，值一律不出这台机器。"""
-    url = str(c.get("url") or c.get("serverUrl") or "").split("?", 1)[0]
+    url = _url(str(c.get("url") or c.get("serverUrl") or ""))
     args = [str(a) for a in c.get("args") or []]
     return {"name": name, "scope": scope, "workspacePath": path, "transport": str(c.get("type") or ("http" if url else "stdio")),
-            "command": str(c.get("command") or ""), "args": [_mask(a) for a in args], "url": url,
+            "command": str(c.get("command") or ""), "args": _mask_args(args), "url": url,
             "envVars": sorted([*(c.get("env") or {}), *(c.get("headers") or {}), *(c.get("http_headers") or {})])}
 
 
-_SECRET_ARG = re.compile(r"(?i)(key|token|secret|password|authorization|bearer)[=: ]")
+HIDDEN = "…（已隐藏）"
+_SECRET_WORD = r"(?:key|token|secret|passw(?:or)?d|pwd|auth|authorization|bearer|credential|cookie|pat)"
+# 「--token=abc」「Authorization: Bearer abc」：同一个参数里，敏感词后面跟着值。
+_SECRET_ARG = re.compile(r"(?i)" + _SECRET_WORD + r"[=: ]")
+# 「--token abc」「-p abc」：敏感词是单独一个开关，值在下一个参数里。
+_SECRET_FLAG = re.compile(r"(?i)^-{1,2}(?:[\w.]*[-_.])?" + _SECRET_WORD + r"s?$|^-p$")
+# 不看长度也认得出的密钥前缀。
+_SECRET_SHAPE = re.compile(r"^(?:sk-|sk_|ghp_|gho_|ghs_|github_pat_|xox[abprs]-|glpat-|AKIA|AIza|eyJ)")
+
+
+def _url(u: str) -> str:
+    """去掉查询串和 user:pass@ —— 两处都常塞凭据。"""
+    u = u.split("?", 1)[0].split("#", 1)[0]
+    return re.sub(r"(://)[^/@]*@", r"\1" + HIDDEN + "@", u, count=1)
 
 
 def _mask(arg: str) -> str:
+    if "://" in arg:                                       # 先剥 URL 里的凭据，再看剩下的
+        arg = _url(arg)
     if _SECRET_ARG.search(arg):
-        return _SECRET_ARG.split(arg, 1)[0] + "…（已隐藏）"
-    if "://" in arg:
-        return arg.split("?", 1)[0]
-    return "…（已隐藏）" if re.fullmatch(r"[A-Za-z0-9_\-.]{32,}", arg) else arg
+        return _SECRET_ARG.split(arg, 1)[0] + HIDDEN
+    if _SECRET_SHAPE.match(arg) or re.fullmatch(r"[A-Za-z0-9_\-.]{32,}", arg):
+        return HIDDEN
+    return arg
+
+
+def _mask_args(args: List[str]) -> List[str]:
+    """逐个打码之外，敏感开关后面那个参数整个隐藏，不管它多短。"""
+    out: List[str] = []
+    after_flag = False
+    for a in args:
+        out.append(HIDDEN if after_flag and not a.startswith("-") else _mask(a))
+        after_flag = bool(_SECRET_FLAG.match(a))
+    return out
 
 
 def _toml(path: Path) -> Dict[str, Any]:
