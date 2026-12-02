@@ -323,6 +323,8 @@ def _parse_review(text: str) -> Dict[str, Any]:
 # 可手动选择的 CLI 复核 agent。2026-08-06：ivyea-agent 走上面的 http/agent 分支，
 # 这里只列外部 CLI；hermes 保留为手动可选项，但已不是任何默认。
 _CLI_AGENTS = ("claude", "codex", "hermes")
+#: 已经下线的几个槽，老配置里还写着它们（以前的默认值就是）：都是主脑
+_LEGACY_REVIEWERS = {"assistant": "ivyea-agent", "deepseek": "ivyea-agent", "apimart": "ivyea-agent", "": "ivyea-agent"}
 
 
 def _custom_models() -> Dict[str, Dict[str, Any]]:
@@ -340,9 +342,6 @@ def available_providers() -> List[Dict[str, Any]]:
     ivyea_status = _ivyea.availability()
     out = [
         {"id": "ivyea-agent", "label": "IvyeaAgent", "kind": "agent", "ok": bool(ivyea_status.get("available"))},
-        {"id": "assistant", "label": "全局兜底大模型", "kind": "http", "ok": bool(_ai.assistant_text_cfg().get("api_key"))},
-        {"id": "deepseek", "label": "DeepSeek", "kind": "http", "ok": bool(_ai._deepseek_key())},
-        {"id": "apimart", "label": "Apimart(Claude)", "kind": "http", "ok": bool(_ai._apimart_key())},
     ]
     for a in _CLI_AGENTS:
         out.append({"id": a, "label": f"{a}(智能体)", "kind": "cli", "ok": bool(_find_bin(a))})
@@ -375,7 +374,7 @@ async def _run_cli_agent(runner: str, prompt: str) -> str:
 
 async def _review_generate(provider: str, prompt: str) -> str:
     """Route a review prompt to its provider: http builtin / CLI agent / custom."""
-    p = (provider or "").strip()
+    p = _LEGACY_REVIEWERS.get((provider or "").strip(), (provider or "").strip())
     if p in _CLI_AGENTS:
         return await _run_cli_agent(p, prompt)
     if p.startswith("custom:"):
@@ -387,7 +386,7 @@ async def _review_generate(provider: str, prompt: str) -> str:
 
 
 async def _one_review(persona: str, framing: str, intent: Dict[str, Any],
-                      provider: str = "deepseek") -> Dict[str, Any]:
+                      provider: str = "ivyea-agent") -> Dict[str, Any]:
     prompt = f"""{framing}
 
 待审操作（仅审核，不要执行）：
@@ -401,29 +400,23 @@ async def _one_review(persona: str, framing: str, intent: Dict[str, Any],
 
 只输出 JSON：{{"approve": true/false, "risk_score": 0~1, "reasons": "中文理由"}}
 approve=是否批准；risk_score=重大风险概率(越高越危险)；理由要具体、点名关键指标。"""
-    used = provider
+    used = _LEGACY_REVIEWERS.get(provider, provider)
     try:
-        raw = await _review_generate(provider, prompt)
-        r = _parse_review(raw)
-    except Exception:  # noqa: BLE001 — that provider unavailable → fall back to chain
-        try:
-            raw = await _ai.generate_text(prompt)
-            used = "fallback"
-            r = _parse_review(raw)
-        except Exception as e:  # noqa: BLE001
-            r = {"approve": False, "risk_score": 1.0, "reasons": f"复核模型不可用：{e}（fail-closed）"}
-            used = "none"
+        r = _parse_review(await _review_generate(provider, prompt))
+    except Exception as e:  # noqa: BLE001 —— 复核人不在就是没复核过，按不通过处理，不换别的模型顶替
+        r = {"approve": False, "risk_score": 1.0, "reasons": f"复核模型不可用：{e}（按不通过处理）"}
+        used = "none"
     r["reviewer"] = persona
     r["provider"] = used
     return r
 
 
 async def review_intent(intent: Dict[str, Any]) -> Dict[str, Any]:
-    provs = str(_hs.get("lingxing_review_providers") or "ivyea-agent,deepseek,assistant").replace("，", ",").split(",")
+    provs = str(_hs.get("lingxing_review_providers") or "ivyea-agent,ivyea-agent,ivyea-agent").replace("，", ",").split(",")
     # the three personas are independent by design — run them concurrently
     tasks = []
     for i, (persona, framing) in enumerate(_REVIEWERS):
-        prov = (provs[i].strip() if i < len(provs) and provs[i].strip() else "deepseek")
+        prov = (provs[i].strip() if i < len(provs) and provs[i].strip() else "ivyea-agent")
         tasks.append(_one_review(persona, framing, intent, prov))
     reviews = list(await asyncio.gather(*tasks))
     approved = all(r["approve"] for r in reviews) and max(r["risk_score"] for r in reviews) <= _RISK_THRESHOLD

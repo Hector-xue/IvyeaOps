@@ -47,10 +47,10 @@ _log = logging.getLogger(__name__)
 
 def _detect_capabilities() -> dict[str, bool]:
     """Return a snapshot of what the running environment supports."""
-    from app.services.ai_synthesis_service import _deepseek_key, _apimart_key, has_vision_capability
+    from app.services.ai_synthesis_service import has_text_provider, has_vision_capability
     from app.services.runners import _find_bin
     return {
-        "text_llm": bool(_deepseek_key() or _apimart_key()),
+        "text_llm": has_text_provider(),
         "vision_llm": has_vision_capability(),
         "mcp_hermes": bool(_find_bin("hermes")),
     }
@@ -64,7 +64,7 @@ def _capabilities_block() -> str:
 
     lines = ["【当前系统能力——生成 Skill 时必须严格遵守】"]
     lines.append(f"  · 文本生成（llm-only）：{'✓ 可用' if caps['text_llm'] else '✗ 不可用，禁止生成需要 LLM 的 Skill'}")
-    lines.append(f"  · 图片/视觉分析（file 类型参数）：{'✓ 可用，已配置提供商：' + vision_detail if caps['vision_llm'] else '✗ 不可用（未配置 Apimart/OpenAI/assistant），禁止生成需要上传图片的 Skill'}")
+    lines.append(f"  · 图片/视觉分析（file 类型参数）：{'✓ 可用，已配置提供商：' + vision_detail if caps['vision_llm'] else '✗ 不可用（IvyeaAgent 没连上），禁止生成需要上传图片的 Skill'}")
     lines.append(f"  · 实时市场数据（mcp）：{'✓ 可用（hermes + sorftime MCP）' if caps['mcp_hermes'] else '✗ 不可用，禁止把 runtime 设为 mcp'}")
     lines.append("  ⚠ 如果某项能力不可用，你必须：①改用可用能力替代，或②在 clarifications 中告知用户此需求当前无法实现。禁止生成依赖不可用能力的 Skill。")
     return "\n".join(lines)

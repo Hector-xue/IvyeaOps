@@ -247,13 +247,6 @@ a.asin-card-title{text-decoration:none;display:block}
 a.asin-card-title:hover{color:var(--acc)}
 
 /* ── 全局搜索（⌘K）里板块以外的命中：一行一条 ───────────────────────────── */
-.tv-rows{display:flex;flex-direction:column;gap:2px}
-.tv-row{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:8px;
-  background:transparent;color:var(--t2);text-align:left;cursor:pointer;font-family:inherit;font-size:var(--fs-13);min-width:0}
-.tv-row.cursor,.tv-row:hover{background:var(--bg3);color:var(--t)}
-.tv-row-label{color:var(--t);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
-.tv-row-sub{color:var(--t3);font-size:var(--fs-12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
-.tv-sec-title{font-size:var(--fs-12);letter-spacing:0}
 
 /* ── 定时任务模板 ─────────────────────────────────────────────────────────── */
 .sch-tpls{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:4px 0 16px}

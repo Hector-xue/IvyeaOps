@@ -259,27 +259,24 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
 
 async def _check_ai(deep: bool) -> Dict[str, Any]:
     from app.services import ivyea_agent_service as agent
-    cfg = _hs.load()
     avail = await asyncio.to_thread(agent.availability)
+    if await asyncio.to_thread(agent.adopt_legacy_brain, avail):     # 老用户只配过全局兜底：刚把它补给主脑
+        avail = await asyncio.to_thread(agent.availability)
+    cfg = _hs.load()
     health = avail.get("health") if isinstance(avail.get("health"), dict) else {}
     model = (health or {}).get("model") or {}
     key_status = str(model.get("key_status") or "")
     agent_ready = bool(avail.get("available")) and bool(model.get("model")) and not key_status.startswith("missing")
-    assistant_ready = bool(str(cfg.get("assistant_api_key") or "").strip())
 
     label = str(model.get("label") or model.get("provider") or "")
     name = str(model.get("model") or "")
     summary = " · ".join(x for x in (label, name) if x) if agent_ready else ""
-    if not summary and assistant_ready:
-        summary = " · ".join(x for x in (str(cfg.get("assistant_provider") or ""),
-                                         str(cfg.get("assistant_model") or "")) if x)
     extra = {"agent_available": bool(avail.get("available")), "agent_ready": agent_ready,
-             "agent_provider": str(model.get("provider") or ""), "agent_model": name,
-             "assistant_ready": assistant_ready}
+             "agent_provider": str(model.get("provider") or ""), "agent_model": name}
 
-    if not agent_ready and not assistant_ready:
+    if not agent_ready:
         if not avail.get("available"):
-            # agent 都没起来，ops 这边也没配兜底：算「没配」还是「坏了」？
+            # agent 没起来：算「没配」还是「坏了」？
             # ops 侧有填过主脑的话，那就是坏了（服务没起来）；否则就是还没配。
             if str(cfg.get("ivyea_agent_provider") or cfg.get("ivyea_agent_api_key") or "").strip():
                 return _fail("ai", f"IvyeaAgent 服务没启动：{avail.get('error') or ''}",

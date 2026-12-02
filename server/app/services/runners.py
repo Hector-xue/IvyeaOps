@@ -180,20 +180,19 @@ def runner_status() -> List[Dict[str, Any]]:
 def _audit_default_runner() -> str:
     """Configured default runner for audits (settings ``audit_default_runner``).
 
-    Defaults to ``hermes`` — the only runner IvyeaOps wires up with both the
-    skill (seeded to ~/.hermes/skills) and the data-source MCP (sorftime/sif_mcp
-    in ~/.hermes/config.yaml), so audits get skill guidance + real data and can
-    emit the structured JSON the UI parses. Falls back through RUNNER_ORDER.
+    默认 ivyea-agent：审计 skill 和数据源 MCP 都在它那边。旧配置里存的 hermes 按它处理 ——
+    以前广告审计的「自动」会先挑 Hermes，而 ASIN 审计不会，同一个设置两种结果。
     """
     try:
         from app.core import hub_settings as _hs
-        return (str(_hs.get("audit_default_runner") or "").strip().lower()) or "hermes"
+        name = str(_hs.get("audit_default_runner") or "").strip().lower()
     except Exception:
-        return "hermes"
+        name = ""
+    return "ivyea-agent" if name in ("", "hermes") else name
 
 
 def _resolve_auto() -> tuple[Optional[str], Optional[str]]:
-    """Auto-pick: configured default (hermes) first, then RUNNER_ORDER."""
+    """Auto-pick: configured default first, then RUNNER_ORDER."""
     default = _audit_default_runner()
     for cand in [default, *RUNNER_ORDER]:
         if not cand:

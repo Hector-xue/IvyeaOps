@@ -11,7 +11,6 @@ import {
   MessageSquarePlus,
   RefreshCw,
   Settings,
-  SunMoon,
   X,
 } from 'lucide-react';
 
@@ -26,9 +25,7 @@ import {
   DialogContent,
   DialogTitle,
 } from '../../shared/view/ui';
-import { useTheme } from '../../contexts/ThemeContext';
 import { usePaletteOps } from '../../contexts/PaletteOpsContext';
-import { SETTINGS_MAIN_TABS } from '../settings/constants/constants';
 import type { AppTab, Project } from '../../types/app';
 
 import { useSessionsSource } from './sources/useSessionsSource';
@@ -41,11 +38,11 @@ import { useGitActions } from './sources/useGitActions';
 type Page = 'actions' | 'files' | 'sessions' | 'commits' | 'branches';
 
 const PAGE_LABELS: Record<Page, string> = {
-  actions: 'Actions',
-  files: 'Files',
-  sessions: 'Sessions',
-  commits: 'Commits',
-  branches: 'Branches',
+  actions: '操作',
+  files: '文件',
+  sessions: '会话',
+  commits: '提交',
+  branches: '分支',
 };
 
 export type CommandPaletteProps = {
@@ -58,11 +55,10 @@ export type CommandPaletteProps = {
 };
 
 const NAV_TABS: Array<{ id: AppTab; label: string; keywords: string }> = [
-  { id: 'chat', label: 'Go to Chat', keywords: 'chat messages conversation' },
-  { id: 'files', label: 'Go to Files', keywords: 'files file tree explorer' },
-  { id: 'shell', label: 'Go to Shell', keywords: 'shell terminal console' },
-  { id: 'git', label: 'Go to Git', keywords: 'git diff branches' },
-  { id: 'tasks', label: 'Go to Tasks', keywords: 'tasks taskmaster' },
+  { id: 'chat', label: '去聊天', keywords: 'chat messages conversation' },
+  { id: 'files', label: '去文件', keywords: 'files file tree explorer' },
+  { id: 'shell', label: '去终端', keywords: 'shell terminal console' },
+  { id: 'git', label: '去源代码管理', keywords: 'git diff branches' },
 ];
 
 export default function CommandPalette({
@@ -75,7 +71,6 @@ export default function CommandPalette({
   const [open, setOpen] = React.useState(defaultOpen);
   const [search, setSearch] = React.useState('');
   const [pages, setPages] = React.useState<Page[]>([]);
-  const { toggleDarkMode } = useTheme();
   const navigate = useNavigate();
   const ops = usePaletteOps();
 
@@ -85,6 +80,9 @@ export default function CommandPalette({
     const handleKeyDown = (e: KeyboardEvent) => {
       const isCmdK = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k';
       if (!isCmdK) return;
+      // 这一页开过之后一直挂着：不在本页就别抢；在本页就只开自己这个，别和全局那个叠在一起
+      if (window.location.pathname !== '/agents') return;
+      e.stopPropagation();
       e.preventDefault();
       setOpen((prev) => !prev);
     };
@@ -169,8 +167,8 @@ export default function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-xl overflow-hidden p-0">
-        <DialogTitle>Command palette</DialogTitle>
-        <Command label="Command palette" onKeyDown={handleKeyDown}>
+        <DialogTitle>搜索</DialogTitle>
+        <Command label="搜索" onKeyDown={handleKeyDown}>
           {page && (
             <div className="flex items-center gap-2 border-b px-3 py-2">
               <span className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">
@@ -178,25 +176,25 @@ export default function CommandPalette({
                 <button
                   type="button"
                   onClick={popPage}
-                  aria-label="Back to all"
+                  aria-label="返回全部"
                   className="ml-0.5 rounded-sm opacity-70 hover:opacity-100"
                 >
                   <X className="h-3 w-3" />
                 </button>
               </span>
-              <span className="text-xs text-muted-foreground">Backspace to go back</span>
+              <span className="text-xs text-muted-foreground">按退格返回</span>
             </div>
           )}
           <CommandInput
-            placeholder={page ? `Search ${PAGE_LABELS[page].toLowerCase()}…` : 'Type to search anything…'}
+            placeholder={page ? `搜索${PAGE_LABELS[page]}` : '搜会话、文件、提交、分支'}
             value={search}
             onValueChange={setSearch}
           />
           <CommandList>
-            <CommandEmpty>No results.</CommandEmpty>
+            <CommandEmpty>没有结果</CommandEmpty>
 
             {showActions && (
-              <CommandGroup heading="Actions">
+              <CommandGroup heading="操作">
                 <CommandItem
                   value="Start new chat"
                   disabled={startNewChatDisabled}
@@ -206,24 +204,20 @@ export default function CommandPalette({
                   }}
                 >
                   <MessageSquarePlus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex-1">Start new chat</span>
+                  <span className="flex-1">新建会话</span>
                   {startNewChatDisabled && (
-                    <span className="text-xs text-muted-foreground">Select a project first</span>
+                    <span className="text-xs text-muted-foreground">先选一个文件夹</span>
                   )}
                 </CommandItem>
                 <CommandItem value="Open settings" onSelect={() => run(() => onOpenSettings())}>
                   <Settings className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex-1">Open settings</span>
-                </CommandItem>
-                <CommandItem value="Toggle theme dark light mode" onSelect={() => run(toggleDarkMode)}>
-                  <SunMoon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex-1">Toggle theme</span>
+                  <span className="flex-1">打开设置</span>
                 </CommandItem>
               </CommandGroup>
             )}
 
             {showActions && (
-              <CommandGroup heading="Navigate">
+              <CommandGroup heading="跳转">
                 {NAV_TABS.map((tab) => (
                   <CommandItem
                     key={tab.id as string}
@@ -237,48 +231,33 @@ export default function CommandPalette({
             )}
 
             {showActions && projectId && (
-              <CommandGroup heading="Git">
+              <CommandGroup heading="源代码管理">
                 <CommandItem
                   value="Git Fetch remote"
                   onSelect={() => run(() => { void git.fetch(); onShowTab?.('git'); })}
                 >
                   <RefreshCw className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex-1">Git: Fetch</span>
+                  <span className="flex-1">拉取远端信息</span>
                 </CommandItem>
                 <CommandItem
                   value="Git Pull merge upstream"
                   onSelect={() => run(() => { void git.pull(); onShowTab?.('git'); })}
                 >
                   <ArrowDownToLine className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex-1">Git: Pull</span>
+                  <span className="flex-1">拉取合并</span>
                 </CommandItem>
                 <CommandItem
                   value="Git Push origin remote"
                   onSelect={() => run(() => { void git.push(); onShowTab?.('git'); })}
                 >
                   <ArrowUpFromLine className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="flex-1">Git: Push</span>
+                  <span className="flex-1">推送</span>
                 </CommandItem>
               </CommandGroup>
             )}
 
-            {showActions && (
-              <CommandGroup heading="Settings">
-                {SETTINGS_MAIN_TABS.map(({ id, label, keywords, icon: Icon }) => (
-                  <CommandItem
-                    key={id}
-                    value={`Settings ${label} ${keywords}`}
-                    onSelect={() => run(() => onOpenSettings(id))}
-                  >
-                    <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="flex-1">Settings: {label}</span>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
-
             {showSessions && projectId && sessionsShown.length > 0 && (
-              <CommandGroup heading="Sessions">
+              <CommandGroup heading="会话">
                 {sessionsShown.map((s) => (
                   <CommandItem
                     key={s.id}
@@ -298,13 +277,13 @@ export default function CommandPalette({
                   </CommandItem>
                 ))}
                 {!page && sessionRows.length > browseLimit && (
-                  <BrowseAllItem label={`Browse all sessions (${sessionRows.length})`} onSelect={() => pushPage('sessions')} />
+                  <BrowseAllItem label={`全部会话 (${sessionRows.length})`} onSelect={() => pushPage('sessions')} />
                 )}
               </CommandGroup>
             )}
 
             {showFiles && projectId && filesShown.length > 0 && (
-              <CommandGroup heading="Files">
+              <CommandGroup heading="文件">
                 {filesShown.map((f) => (
                   <CommandItem
                     key={f.path}
@@ -317,13 +296,13 @@ export default function CommandPalette({
                   </CommandItem>
                 ))}
                 {!page && files.length > browseLimit && (
-                  <BrowseAllItem label={`Browse all files (${files.length})`} onSelect={() => pushPage('files')} />
+                  <BrowseAllItem label={`全部文件 (${files.length})`} onSelect={() => pushPage('files')} />
                 )}
               </CommandGroup>
             )}
 
             {showCommits && projectId && commitsShown.length > 0 && (
-              <CommandGroup heading="Commits">
+              <CommandGroup heading="提交">
                 {commitsShown.map((c) => (
                   <CommandItem
                     key={c.hash}
@@ -337,13 +316,13 @@ export default function CommandPalette({
                   </CommandItem>
                 ))}
                 {!page && commits.length > browseLimit && (
-                  <BrowseAllItem label={`Browse all commits (${commits.length})`} onSelect={() => pushPage('commits')} />
+                  <BrowseAllItem label={`全部提交 (${commits.length})`} onSelect={() => pushPage('commits')} />
                 )}
               </CommandGroup>
             )}
 
             {showBranches && projectId && branchesShown.length > 0 && (
-              <CommandGroup heading="Branches">
+              <CommandGroup heading="分支">
                 {branchesShown.map((b) => (
                   <CommandItem
                     key={`branch-${b.name}`}
@@ -351,11 +330,11 @@ export default function CommandPalette({
                     onSelect={() => run(() => { void git.checkout(b.name); onShowTab?.('git'); })}
                   >
                     <GitMerge className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="flex-1 truncate">Switch to: {b.name}</span>
+                    <span className="flex-1 truncate">切到 {b.name}</span>
                   </CommandItem>
                 ))}
                 {!page && branches.length > browseLimit && (
-                  <BrowseAllItem label={`Browse all branches (${branches.length})`} onSelect={() => pushPage('branches')} />
+                  <BrowseAllItem label={`全部分支 (${branches.length})`} onSelect={() => pushPage('branches')} />
                 )}
               </CommandGroup>
             )}

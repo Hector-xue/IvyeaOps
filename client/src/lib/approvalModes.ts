@@ -37,17 +37,17 @@ export const APPROVAL_MODES: ApprovalModeInfo[] = [
   {
     value: "readonly", wire: "none", tone: "calm",
     label: "只读",
-    hint: "只分析、只给方案，绝不改动任何数据",
+    hint: "只看、只给方案，什么都不改",
   },
   {
     value: "ask", wire: "remote", tone: "warn",
     label: "审批放行",
-    hint: "需要写入时停下来问你，确认一条执行一条",
+    hint: "要改之前先问你，点一条做一条",
   },
   {
     value: "full", wire: "auto", tone: "danger",
     label: "完全放行",
-    hint: "工作台内的改动直接执行；改广告、发邮件这类对外动作仍逐条确认",
+    hint: "工作台里直接改；改广告、发邮件仍逐条问你",
   },
 ];
 

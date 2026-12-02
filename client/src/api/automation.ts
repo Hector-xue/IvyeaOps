@@ -1,75 +1,111 @@
 import { api } from "./client";
 
-/** 自动化页。后端 services/automation.py。 */
 export type StepState = "normal" | "trial" | "off" | "stopped" | "error";
+export type Verdict = "act" | "ok" | "nodata" | "error";
 
-export interface StepRun { at: number; status: string; summary: string; trigger: string }
+export type ReportAction =
+  | { type: "call"; label: string; name: string; args: Record<string, unknown>; detail?: string; done_at?: number }
+  | { type: "ticket"; label: string; intent: Record<string, unknown>; done_at?: number }
+  | { type: "link"; label: string; to: string; done_at?: number };
 
-export interface AutoStep {
+export type ReportItem = {
+  id: string; title: string; level: "high" | "mid" | "low"; why: string; group: string; image: string;
+  facts: { label: string; value: string }[]; actions: ReportAction[]; streak?: number; is_new?: boolean;
+};
+
+export type Report = {
+  verdict: Verdict; headline: string; stats: { label: string; value: string; sub: string }[]; items: ReportItem[];
+  gone: string[]; notes: string[]; tables: { title: string; columns: string[]; rows: string[][] }[];
+  body: string; fix: string; fix_link: string; at: number; muted?: number; new_count?: number;
+};
+
+/** 一次运行的摘要；报告正文点开才取。 */
+export type AutoRun = {
+  id: string; at: number; status: "done" | "error" | "running" | "skipped" | "stopped"; trigger?: string; seconds?: number;
+  headline: string; verdict: Verdict; count: number; new: number; session_id?: string; live?: boolean; report?: Report | null;
+};
+export type AutoRunDetail = AutoRun & { report: Report | null; text: string; error: string };
+
+export type AutoParam = { key: string; label: string; value: number; min: number; max: number; unit: string };
+
+export type AutoStep = {
   id: string;
   lane: string;
-  kind: "schedule" | "flag" | "job" | "watch" | "neg" | "custom";
+  kind: "schedule" | "flag" | "neg" | "watch" | "custom";
   name: string;
   desc: string;
-  writes: boolean;
-  link: string;
-  when: string;
   state: StepState;
   state_word: string;
-  /** 近 7 天完成数；null = 这一项没有可数的「完成」。 */
   done: number | null;
   pending: number;
   last_at: number;
+  last: AutoRun | null;
+  when: string;
+  cron: string;
+  link: string;
   note: string;
-  /** 前置连接没连：「先连领星」。 */
   blocked: string;
-  toggle: boolean;
-  mode: "trial" | "normal" | null;
   error?: string;
-  running?: boolean;
+  toggle: boolean;
+  runnable: boolean;
+  running: boolean;
+  stoppable?: boolean;
+  progress: string;
+  writes: boolean;
+  mode: "trial" | "normal" | null;
   task_id?: string;
-  // 详情才有
-  runs: StepRun[];
   prompt?: string;
-  cron?: string;
+  runs: AutoRun[];
+  params?: AutoParam[];
+  muted?: { id: string; title: string }[];
   pending_items?: { title: string; link: string; at: number }[];
-}
+};
 
-export interface AutoOverview {
+export type AutoOverview = {
   lanes: { id: string; name: string }[];
   steps: AutoStep[];
   header: {
-    running: { label: string; link: string }[];
-    running_count: number;
-    done_today: number;
-    pending: number;
-    pending_by: Record<string, number>;
+    running: { label: string; link: string; progress: string }[];
+    running_count: number; enabled: number; done_today: number; act: number;
+    pending: number; pending_by: { approvals?: number; tickets?: number; mail?: number };
   };
-  funnels: Record<string, { label: string; value: number }[]>;
   generated_at: number;
-}
+};
 
-export async function getAutomation(force = false): Promise<AutoOverview> {
-  const { data } = await api.get<AutoOverview>("/automation/overview", { params: force ? { force: 1 } : {} });
-  return data;
-}
+const step = (id: string) => `/automation/steps/${encodeURIComponent(id)}`;
 
-export async function getStep(id: string): Promise<AutoStep> {
-  const { data } = await api.get<AutoStep>(`/automation/steps/${encodeURIComponent(id)}`);
-  return data;
+export async function getAutomation(force = false) {
+  return (await api.get<AutoOverview>("/automation/overview", { params: force ? { force: 1 } : {} })).data;
 }
-
-export async function enableStep(id: string, enabled: boolean): Promise<AutoStep> {
-  const { data } = await api.post<AutoStep>(`/automation/steps/${encodeURIComponent(id)}/enable`, { enabled });
-  return data;
+export async function getStep(id: string) {
+  return (await api.get<AutoStep>(step(id))).data;
 }
-
-export async function setStepMode(id: string, mode: "trial" | "normal"): Promise<AutoStep> {
-  const { data } = await api.post<AutoStep>(`/automation/steps/${encodeURIComponent(id)}/mode`, { mode });
-  return data;
+/** 常驻监控 / 同步类：打开就现读一份。 */
+export async function getLiveReport(id: string) {
+  return (await api.get<{ report: Report | null }>(`${step(id)}/live`)).data.report;
 }
-
-export async function runStep(id: string): Promise<{ ok: boolean }> {
-  const { data } = await api.post(`/automation/steps/${encodeURIComponent(id)}/run`);
-  return data;
+export async function getRun(id: string) {
+  return (await api.get<AutoRunDetail>(`/automation/runs/${encodeURIComponent(id)}`)).data;
+}
+export async function enableStep(id: string, enabled: boolean) {
+  return (await api.post<AutoStep>(`${step(id)}/enable`, { enabled })).data;
+}
+export async function setStepMode(id: string, mode: "trial" | "normal") {
+  return (await api.post<AutoStep>(`${step(id)}/mode`, { mode })).data;
+}
+export async function runStep(id: string) {
+  return (await api.post<{ ok: boolean }>(`${step(id)}/run`)).data;
+}
+export async function stopStep(id: string) {
+  return (await api.post<{ ok: boolean }>(`${step(id)}/stop`)).data;
+}
+export async function configStep(id: string, body: { at?: string; weekday?: number; params?: Record<string, number> }) {
+  return (await api.post<AutoStep>(`${step(id)}/config`, body)).data;
+}
+export async function muteItem(id: string, itemId: string, title: string, off = false) {
+  return (await api.post<{ ok: boolean }>(`${step(id)}/mute`, { item_id: itemId, title, off })).data;
+}
+export async function actOnRun(runId: string, itemId: string, index: number) {
+  return (await api.post<{ ok: boolean; message: string; link?: string; done_at: number }>(
+    `/automation/runs/${encodeURIComponent(runId)}/act`, { item_id: itemId, index }, { timeout: 120000 })).data;
 }

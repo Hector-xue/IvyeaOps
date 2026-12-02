@@ -94,36 +94,36 @@ def test_non_credential_fields_are_left_alone(name):
 # ── 落盘 ────────────────────────────────────────────────────────────────
 
 def test_saved_file_has_no_plaintext_secret(_isolated_data_dir):
-    hub_settings.save({"deepseek_api_key": SECRET, "hermes_base_url": "http://x"})
+    hub_settings.save({"sorftime_key": SECRET, "ivyea_agent_url": "http://x"})
 
     raw = (_isolated_data_dir / "hub_settings.json").read_text(encoding="utf-8")
     assert SECRET not in raw, "密钥明文落盘了"
     on_disk = json.loads(raw)
-    assert on_disk["deepseek_api_key"].startswith("enc:v1:")
+    assert on_disk["sorftime_key"].startswith("enc:v1:")
     # 非凭据字段保持明文，否则排障时配置文件完全没法读
-    assert on_disk["hermes_base_url"] == "http://x"
+    assert on_disk["ivyea_agent_url"] == "http://x"
 
 
 def test_reading_back_returns_plaintext(_isolated_data_dir):
-    hub_settings.save({"deepseek_api_key": SECRET})
-    assert hub_settings.get("deepseek_api_key") == SECRET
-    assert hub_settings.load()["deepseek_api_key"] == SECRET
+    hub_settings.save({"sorftime_key": SECRET})
+    assert hub_settings.get("sorftime_key") == SECRET
+    assert hub_settings.load()["sorftime_key"] == SECRET
 
 
 def test_save_returns_plaintext_to_the_caller(_isolated_data_dir):
     """保存后前端要回显、runner 配置同步要用真值 —— 返回值必须是明文。"""
-    out = hub_settings.save({"deepseek_api_key": SECRET})
-    assert out["deepseek_api_key"] == SECRET
+    out = hub_settings.save({"sorftime_key": SECRET})
+    assert out["sorftime_key"] == SECRET
 
 
 def test_legacy_plaintext_file_is_upgraded_on_next_save(_isolated_data_dir):
     """老装机升级上来：盘上是明文，读得出来，存一次之后变密文。"""
     (_isolated_data_dir / "hub_settings.json").write_text(
-        json.dumps({"deepseek_api_key": SECRET}), encoding="utf-8")
+        json.dumps({"sorftime_key": SECRET}), encoding="utf-8")
 
-    assert hub_settings.get("deepseek_api_key") == SECRET      # 照常能用
+    assert hub_settings.get("sorftime_key") == SECRET      # 照常能用
 
-    hub_settings.save({"hermes_base_url": "http://x"})          # 存别的字段
+    hub_settings.save({"ivyea_agent_url": "http://x"})          # 存别的字段
     raw = (_isolated_data_dir / "hub_settings.json").read_text(encoding="utf-8")
     assert SECRET not in raw, "保存一次之后就该是密文了"
 
@@ -134,12 +134,12 @@ def test_decrypt_all_escape_hatch_restores_plaintext(_isolated_data_dir):
     没有这个口子，回退后旧代码会把整串密文当 key 去调 API —— 表现为"所有集成
     突然全部鉴权失败"，而且几乎不会有人联想到是版本回退造成的。
     """
-    hub_settings.save({"deepseek_api_key": SECRET, "hermes_base_url": "http://x"})
+    hub_settings.save({"sorftime_key": SECRET, "ivyea_agent_url": "http://x"})
     assert secrets.decrypt_settings_file_in_place() == 1
 
     raw = json.loads((_isolated_data_dir / "hub_settings.json").read_text(encoding="utf-8"))
-    assert raw["deepseek_api_key"] == SECRET      # 旧版本能直接读
-    assert raw["hermes_base_url"] == "http://x"
+    assert raw["sorftime_key"] == SECRET      # 旧版本能直接读
+    assert raw["ivyea_agent_url"] == "http://x"
     assert secrets.decrypt_settings_file_in_place() == 0   # 幂等
 
 
@@ -147,7 +147,7 @@ def test_diagnostic_bundle_still_redacts_after_encryption(_isolated_data_dir):
     """诊断包读的是解密后的明文，脱敏那层不能因为加密而失效。"""
     from app.services import diagnostics
 
-    hub_settings.save({"deepseek_api_key": SECRET})
+    hub_settings.save({"sorftime_key": SECRET})
     payload = diagnostics.build_bundle(data_dir=_isolated_data_dir)
     assert SECRET.encode() not in payload
 

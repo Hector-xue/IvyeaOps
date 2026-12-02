@@ -78,6 +78,9 @@ async def lifespan(app: FastAPI):
     # "no such table"。
     skip_bg = os.environ.get("IVYEA_OPS_SKIP_STARTUP_TASKS", "").lower() in {"1", "true", "yes"}
 
+    from app.core import settings_migrate
+    settings_migrate.run()
+
     # Rebuild runner-side config from the authoritative IvyeaOps settings on
     # every boot. This is required on a fresh Windows installation where the
     # key may already exist in hub settings but ~/.hermes/config.yaml has not
@@ -257,6 +260,8 @@ async def lifespan(app: FastAPI):
         _console_sessions.init_db()
         from app.services import schedules as _schedules
         _schedules.init_db()
+        _schedules.recover_interrupted()
+        _schedules.bind_loop(asyncio.get_running_loop())
         if not skip_bg:
             agents = _agent_reg.discover_agents()
             ok = sum(1 for a in agents if a.get("enabled"))

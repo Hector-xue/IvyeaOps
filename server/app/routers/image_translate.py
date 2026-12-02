@@ -30,28 +30,24 @@ from pydantic import BaseModel
 
 from app.core.config import settings
 from app.core.security import require_user
-from app.services.ai_synthesis_service import _apimart_base, _apimart_key
+from app.services import image_model as _im
 
 logger = logging.getLogger("ivyea.routers.image_translate")
 
 router = APIRouter()
 
 
-# Image endpoint = the custom 生图接口 if configured, else Apimart. Keeps 图片翻译
-# on the same platform users pick in 系统配置 → 图片生成服务.
 def _img_base() -> str:
-    from app.core import hub_settings
-    return (str(hub_settings.get("image_base_url") or "").strip() or _apimart_base())
+    return _im.cfg()["base_url"]
 
 
 def _img_key() -> str:
-    from app.core import hub_settings
-    return (str(hub_settings.get("image_api_key") or "").strip() or _apimart_key())
+    return _im.cfg()["api_key"]
 
 
 def _img_model() -> str:
-    from app.core import hub_settings
-    return (str(hub_settings.get("image_model") or "").strip() or "gpt-image-2")
+    return _im.cfg()["model"]
+
 
 WORKSPACE_DIR = settings.data_dir / "image_workspace"
 WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
@@ -218,7 +214,7 @@ def _translate_prompt(lang: str, locale: str) -> str:
 
 
 async def _poll_task(client: httpx.AsyncClient, task_id: str, max_polls: int = 54, interval: float = 5.0) -> str:
-    """Poll the Apimart task until completed; return the result image URL.
+    """Poll the generation task until completed; return the result image URL.
     Budget 270s, under the nginx 300s proxy timeout."""
     last_status = "unknown"
     for _ in range(max_polls):
@@ -269,15 +265,18 @@ async def _translate_one(data_uri: str, size: str, code: str, parent_id: str, fo
                     break
             if resp is None or resp.status_code != 200:
                 return {"code": code, "error": f"提交失败: {resp.text[:200] if resp is not None else 'no response'}"}
-            task_id = resp.json().get("data", [{}])[0].get("task_id")
+            task_id = _im.task_of(resp.json())
             if not task_id:
-                return {"code": code, "error": "未返回 task_id"}
-            url = await _poll_task(client, task_id)
-            dl = await client.get(url)
-            if dl.status_code != 200 or not dl.content:
-                return {"code": code, "error": "结果图下载失败"}
+                return {"code": code, "error": "生图接口既没返回任务号也没返回图片"}
+            local = _im.sync_result(task_id)
+            raw, url = local if local is not None else (b"", await _poll_task(client, task_id))
+            if not raw:
+                dl = await client.get(url)
+                if dl.status_code != 200 or not dl.content:
+                    return {"code": code, "error": "结果图下载失败"}
+                raw = dl.content
         item = save_bytes_to_workspace(
-            dl.content, source="translation", lang=code, parent_id=parent_id, folder_id=folder_id,
+            raw, source="translation", lang=code, parent_id=parent_id, folder_id=folder_id,
         )
         return {"code": code, **item}
     except Exception as exc:  # noqa: BLE001
@@ -428,7 +427,7 @@ class TranslateReq(BaseModel):
 @router.post("/translate")
 async def translate_image(body: TranslateReq, _u: str = Depends(require_user)):
     if not _img_key():
-        raise HTTPException(400, "Apimart 密钥未配置 — 请在「系统配置 → AI 服务」填入有 gpt-image-2 权限的密钥。")
+        raise HTTPException(400, "还没配生图模型：到 系统配置 → 生图模型 填接口地址和密钥")
     if not body.target_langs:
         raise HTTPException(400, "请至少选择一个目标语言/站点")
 

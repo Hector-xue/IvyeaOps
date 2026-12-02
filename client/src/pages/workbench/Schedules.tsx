@@ -186,9 +186,7 @@ function TaskForm({
   );
 }
 
-function SchedulesInner({ embedded = false, exclude = [], onChanged }: {
-  /** 嵌在自动化页「自定义任务」里：不要页头、不要模板（模板在自动化页是一个个环节）。 */
-  embedded?: boolean;
+function SchedulesInner({ exclude = [], onChanged }: {
   /** 不列出这些名字的任务（模板建的那些，由自动化页按环节展示）。 */
   exclude?: string[];
   onChanged?: () => void;
@@ -200,20 +198,7 @@ function SchedulesInner({ embedded = false, exclude = [], onChanged }: {
   const [editing, setEditing] = useState<string>("");     // task id 或 "new"
   const [expanded, setExpanded] = useState("");
   const [running, setRunning] = useState("");
-  const [adding, setAdding] = useState("");
 
-  const addTemplate = async (tp: (typeof TEMPLATES)[number]) => {
-    setAdding(tp.name);
-    try {
-      await createSchedule({ name: tp.name, cron: tp.cron, prompt: tp.prompt });
-      notify("success", `已启用「${tp.name}」，${tp.when}自动跑，结果进收件箱。`);
-      await load();
-    } catch (e: any) {
-      notify("error", errText(e, "启用失败"));
-    } finally {
-      setAdding("");
-    }
-  };
   // 调度用的是**服务器**本地时区，不是浏览器的。不写出来，跨时区的人会按自己的
   // 钟去理解「每天 09:00」，然后发现报告在半夜到。
   const [tz, setTz] = useState("");
@@ -272,20 +257,12 @@ function SchedulesInner({ embedded = false, exclude = [], onChanged }: {
     }
   };
 
-  const tpls = embedded ? [] : tasks ? TEMPLATES.filter((tp) => !tasks.some((t) => t.name === tp.name)) : [];
   return (
-    <div className={"schx dsx-enter" + (embedded ? " schx-embedded" : "")}>
-      {embedded ? (
-        <div className="schx-embed-bar">
-          <span>自己写的定时任务：到点让 Agent 按你的话跑一轮。后台运行永远只读。{tz && `按服务器时区 ${tz} 触发。`}</span>
-          {editing !== "new" && <Button kind="primary" size="sm" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>}
-        </div>
-      ) : <PageHeader title="定时任务"
-        meta={<>
-          <MetaItem tone="good">只读：只巡检和出建议，不改线上数据</MetaItem>
-          {tz && <MetaItem>按服务器时区 {tz} 触发</MetaItem>}
-        </>}
-        actions={editing !== "new" && <Button kind="primary" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>} />}
+    <div className="schx dsx-enter schx-embedded">
+      <div className="schx-embed-bar">
+        <span>后台运行永远只读，改动会列成按钮等你点。{tz && `按服务器时区 ${tz} 触发。`}</span>
+        {editing !== "new" && <Button kind="primary" size="sm" icon="plus" onClick={() => setEditing("new")}>新建任务</Button>}
+      </div>
 
       {editing === "new" && (
         <Card title="新建定时任务" desc="跑完的结果进收件箱">
@@ -294,32 +271,10 @@ function SchedulesInner({ embedded = false, exclude = [], onChanged }: {
         </Card>
       )}
 
-      {tpls.length > 0 && (
-        <section className="schx-tpls-wrap">
-          <div className="dsx-section-label">常用模板<span className="schx-sub">点「启用」就建好一个，可以再改</span></div>
-          <div className="schx-tpls">
-            {tpls.map((tp) => (
-              <article className="dsx-card schx-tpl" key={tp.name}>
-                <span className="schx-tpl-ic"><Icon name={tp.icon} size={17} /></span>
-                <div className="schx-tpl-name">{tp.name}</div>
-                <div className="schx-tpl-desc">{tp.desc}</div>
-                <div className="schx-tpl-foot">
-                  <span className="schx-when"><Icon name="schedule" size={13} />{tp.when}</span>
-                  <Button size="sm" disabled={adding === tp.name} onClick={() => void addTemplate(tp)}>
-                    {adding === tp.name ? "添加中…" : "启用"}
-                  </Button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <Card flush title={embedded ? "自定义任务" : "我的任务"} desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个在跑，共 ${tasks.length} 个` : undefined}>
+      <Card flush title="已有的" desc={tasks && tasks.length ? `${tasks.filter((t) => t.enabled).length} 个在跑，共 ${tasks.length} 个` : undefined}>
         {tasks === null ? <div className="bi-pad"><Skeleton rows={3} /></div>
           : tasks.length === 0 ? (
-            <EmptyState icon="schedule" title={embedded ? "还没有自定义任务" : "还没有定时任务"}
-              desc={embedded ? "上面的环节点「启用」就能用；想让 Agent 按你的话定时跑，点右上角「新建任务」。" : "上面的模板点「启用」就能用，或者右上角新建一个。跑完的结果会进收件箱。"} />
+            <EmptyState icon="schedule" title="还没有" desc="比如「每天早上看看我的五个竞品有没有降价」。点右上角「新建任务」。" />
           ) : (
             <ul className="schx-list">
               {tasks.map((t) => (
@@ -365,30 +320,7 @@ function SchedulesInner({ embedded = false, exclude = [], onChanged }: {
   );
 }
 
-/**
- * 一键启用的模板。原来这一页空着只有一行说明，「常见用法」得自己照着写一遍 prompt。
- * 模板只是预填好的任务：建出来之后和手写的一模一样，可以改、可以停、可以删。
- * prompt 里都写明「只读」：定时任务本来就是只读的（见页头），这里再说一遍是给模型看的。
- */
-const TEMPLATES: { name: string; cron: string; when: string; desc: string; prompt: string; icon: string }[] = [
-  {
-    name: "每日广告巡检", cron: "0 9 * * *", when: "每天 09:00", icon: "ad-waste",
-    desc: "找出昨天花费高、没出单、超预算的活动和词，列出建议。",
-    prompt: "拉一下我所有店铺昨天的 SP 广告数据，找出：1）花费高但 0 单的关键词和搜索词；2）ACOS 明显高于目标的活动；3）今天上午就快烧完预算的活动。每一条给出可执行的调整建议（否词 / 降竞价 / 调预算）和依据。只读，不要改任何线上数据。",
-  },
-  {
-    name: "每日库存预警", cron: "30 8 * * *", when: "每天 08:30", icon: "package",
-    desc: "列出快断货、该补货、压库龄的 SKU。",
-    prompt: "检查我所有店铺的 FBA 库存：列出可撑天数不足 21 天的 SKU 和建议补货量，以及库龄超过 180 天、下月仓储费较高的 SKU。按紧急程度排序，每条一句话说明。只读，不要改任何线上数据。",
-  },
-  {
-    name: "每周类目周报", cron: "0 9 * * 1", when: "每周一 09:00", icon: "report",
-    desc: "我监控的关键词和竞品上周有什么变化。",
-    prompt: "根据市场看板里我监控的关键词和竞品 ASIN，总结上周的变化：搜索量和类目销量的走势、竞品的价格 / 排名 / 评论数变动、新出现的机会词。最后给出这周值得关注的三件事。只读。",
-  },
-];
-
-export default function Schedules(props: { embedded?: boolean; exclude?: string[]; onChanged?: () => void } = {}) {
+export default function Schedules(props: { exclude?: string[]; onChanged?: () => void } = {}) {
   return (
     <ToastProvider>
       <SchedulesInner {...props} />

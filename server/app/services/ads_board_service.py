@@ -38,6 +38,8 @@ logger = logging.getLogger("ivyea.services.ads_board")
 
 #: 历史日期的报表是不变量 —— 缓存一周。
 _PAST_TTL_S = 7 * 86400
+#: 归因窗口内（近 3 天）还会变 —— 6 小时。
+_RECENT_TTL_S = 6 * 3600
 #: 今天的数据一直在回填 —— 5 分钟。
 _TODAY_TTL_S = 300
 #: 小时数据单次最多拉多少个活动（保护限流）。
@@ -113,7 +115,7 @@ async def _stores(sids: Optional[List[int]]) -> tuple:
     return usable, skipped
 
 
-async def _campaign_config(sid: int, force: bool) -> Dict[str, Dict[str, Any]]:
+async def _campaign_config(sid: int, force: bool, errors: List[str]) -> Dict[str, Dict[str, Any]]:
     """campaign_id → 配置快照（预算 / 状态 / 投放状态）。无日期参数即实时。"""
     out: Dict[str, Dict[str, Any]] = {}
     for offset in range(0, 900, 300):
@@ -121,7 +123,8 @@ async def _campaign_config(sid: int, force: bool) -> Dict[str, Dict[str, Any]]:
             res = await _data.fetch_dataset(
                 "sp_campaigns", {"sid": sid, "length": 300, "offset": offset},
                 ttl=_TODAY_TTL_S, force=force, caller="ads_board")
-        except (_gw.LingXingError, ValueError):
+        except (_gw.LingXingError, ValueError) as exc:
+            errors.append(f"活动列表：{exc}")
             break
         rows = res.get("rows") or []
         for c in rows:
@@ -137,12 +140,22 @@ async def _campaign_config(sid: int, force: bool) -> Dict[str, Dict[str, Any]]:
     return out
 
 
-async def _daily_rows(sid: int, day: str, *, today: bool, force: bool) -> List[Dict[str, Any]]:
+def _report_ttl(age_days: int) -> int:
+    """一天的报表缓存多久：今天一直在回填；亚马逊归因窗口内（近 3 天）还会变；更早的不变。"""
+    if age_days <= 0:
+        return _TODAY_TTL_S
+    return _RECENT_TTL_S if age_days <= 3 else _PAST_TTL_S
+
+
+async def _daily_rows(sid: int, day: str, *, age: int, force: bool, errors: List[str]) -> List[Dict[str, Any]]:
+    # 强制刷新只对还会变的那几天有意义。以前预热每 30 分钟把两周历史全部强拉一遍，
+    # 一家没有广告的账号三个月打了 50 万次领星接口，拿回来的都是同一份空结果。
     try:
         res = await _data.fetch_dataset(
             "sp_campaign_report", {"sid": sid, "report_date": day, "length": 300},
-            ttl=_TODAY_TTL_S if today else _PAST_TTL_S, force=force, caller="ads_board")
-    except (_gw.LingXingError, ValueError):
+            ttl=_report_ttl(age), force=force and age <= 1, caller="ads_board")
+    except (_gw.LingXingError, ValueError) as exc:
+        errors.append(str(exc))
         return []
     return res.get("rows") or []
 
@@ -304,10 +317,13 @@ async def board(sids: Optional[List[int]] = None, *, days: int = 7,
     by_day: Dict[str, Dict[str, float]] = {}
     today_spend: Dict[str, float] = {}
     targets_by_store: Dict[int, Dict[str, Any]] = {}
-    errors: List[Dict[str, str]] = []
+    errors: List[Dict[str, Any]] = []
+    campaigns_by_store: Dict[int, int] = {}
 
     for sid, store in stores.items():
-        config = await _campaign_config(sid, force)
+        problems: List[str] = []
+        config = await _campaign_config(sid, force, problems)
+        campaigns_by_store[sid] = len(config)
         try:
             targets_by_store[sid] = await _targets_for(sid)
         except Exception as exc:  # noqa: BLE001
@@ -317,14 +333,14 @@ async def board(sids: Optional[List[int]] = None, *, days: int = 7,
         sb = by_store.setdefault(sid, _bucket())
 
         # 今日（用于预算进度）
-        for row in await _daily_rows(sid, today, today=True, force=force):
+        for row in await _daily_rows(sid, today, age=0, force=force, errors=problems):
             cid = str(row.get("campaign_id"))
             today_spend[f"{sid}:{cid}"] = today_spend.get(f"{sid}:{cid}", 0.0) + _f(row.get("cost"))
 
         # 本期 1..days（不含今天，今天数据不完整会把趋势拉歪）+ 上一等长周期
         for offset in range(1, 2 * days + 1):
             day = (now - timedelta(days=offset)).strftime("%Y-%m-%d")
-            rows = await _daily_rows(sid, day, today=False, force=force)
+            rows = await _daily_rows(sid, day, age=offset, force=force, errors=problems)
             if not rows:
                 continue
             if offset > days:
@@ -351,6 +367,10 @@ async def board(sids: Optional[List[int]] = None, *, days: int = 7,
                     **_bucket(),
                 })
                 _add(entry, row)
+
+        if problems:
+            # 取不到和没花钱是两回事：这家店的数字不完整，要说出来
+            errors.append({"sid": sid, "store": store["name"], "failed": len(problems), "error": problems[0][:200]})
 
     campaigns: List[Dict[str, Any]] = []
     all_anomalies: List[Dict[str, Any]] = []
@@ -412,6 +432,7 @@ async def board(sids: Optional[List[int]] = None, *, days: int = 7,
         "by_store": stores_out,
         "by_campaign": campaigns[:max(1, int(top))],
         "campaign_count": len(campaigns),
+        "configured_campaigns": sum(campaigns_by_store.values()),
         "trend": [{"date": d, **_derive(b)} for d, b in sorted(by_day.items())],
         "anomalies": all_anomalies,
         "errors": errors,

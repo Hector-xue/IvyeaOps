@@ -35,6 +35,8 @@ export type PrdFile = {
 };
 
 export type MainContentProps = {
+  projects: Project[];
+  onOpenProject: (project: Project) => void;
   selectedProject: Project | null;
   selectedSession: ProjectSession | null;
   activeTab: AppTab;
@@ -69,6 +71,8 @@ export type MainContentHeaderProps = {
 
 export type MainContentStateViewProps = {
   mode: 'loading' | 'empty';
+  projects: Project[];
+  onOpenProject: (project: Project) => void;
   isMobile: boolean;
   onMenuClick: () => void;
 };

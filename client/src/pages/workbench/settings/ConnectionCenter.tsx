@@ -4,7 +4,7 @@ import { checkConnection, getConnections, type ConnItem } from "../../../api/con
 import SubscriptionLogin from "../../../components/settings/SubscriptionLogin";
 import { errText } from "../../../lib/errText";
 import {
-  Field, LLMModelBlock, ModelNameInput, PROVIDERS, ProviderPicker, SecretInput, Section, Tag,
+  Field, ModelNameInput, PROVIDERS, ProviderPicker, SecretInput, Section, Tag,
   TestButton, TxtInput,
 } from "./fields";
 import Fold from "./Fold";
@@ -150,25 +150,19 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
 // ── AI 模型 ──────────────────────────────────────────────────────────────────
 
 /**
- * 首屏只问：厂商、API Key、模型（按厂商给默认值）。存进「全局兜底大模型」那一槽，
- * 勾着「主脑也用这个账号」时同时写进 IvyeaAgent 主脑那一槽。
+ * 主脑：全站 AI 唯一的出口。只问厂商、API Key、模型（按厂商给默认值）。
  *
- * 为什么默认不总是勾：主脑可能是在 IvyeaAgent 那边（命令行、订阅登录）配好的，
- * ops 这边的字段是空的 —— 这时候默认勾上，用户只想补个兜底模型，结果把主脑换掉了。
- * 所以只有「主脑还没配好」时才默认勾。
+ * 主脑也可能是在 IvyeaAgent 那边（命令行、订阅登录）配好的，这时 ops 这边的字段是空的：
+ * 表单照样空着，上面写明已经连着什么，填了才会换掉它。
  */
 function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
   vals: HubSettings; set: Setter; save: Saver; item: ConnItem; isAdmin: boolean;
   onCheck: (deep: boolean) => Promise<void>;
 }) {
-  const base = vals.assistant_provider
-    ? { provider: vals.assistant_provider, key: vals.assistant_api_key, model: vals.assistant_model, url: vals.assistant_base_url }
-    : { provider: vals.ivyea_agent_provider, key: vals.ivyea_agent_api_key, model: vals.ivyea_agent_model, url: vals.ivyea_agent_base_url };
-  const [provider, setProvider] = useState(base.provider || "");
-  const [apiKey, setApiKey] = useState(base.key || "");
-  const [model, setModel] = useState(base.model || "");
-  const [baseUrl, setBaseUrl] = useState(base.url || "");
-  const [toAgent, setToAgent] = useState(() => !vals.ivyea_agent_provider && item.state !== "ok");
+  const [provider, setProvider] = useState(vals.ivyea_agent_provider || "");
+  const [apiKey, setApiKey] = useState(vals.ivyea_agent_api_key || "");
+  const [model, setModel] = useState(vals.ivyea_agent_model || "");
+  const [baseUrl, setBaseUrl] = useState(vals.ivyea_agent_base_url || "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const info = PROVIDERS.find((p) => p.id === provider);
@@ -180,15 +174,9 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
     setBusy(true); setMsg(null);
     const m = model.trim() || info?.defaultModel || "";
     const next: Partial<HubSettings> = {
-      assistant_provider: provider, assistant_api_key: apiKey.trim(),
-      assistant_model: m, assistant_base_url: baseUrl.trim(),
+      ivyea_agent_provider: provider, ivyea_agent_api_key: apiKey.trim(),
+      ivyea_agent_model: m, ivyea_agent_base_url: baseUrl.trim(),
     };
-    if (toAgent) {
-      Object.assign(next, {
-        ivyea_agent_provider: provider, ivyea_agent_api_key: apiKey.trim(),
-        ivyea_agent_model: m, ivyea_agent_base_url: baseUrl.trim(),
-      });
-    }
     try {
       await save(Object.keys(next) as (keyof HubSettings)[], next);
       for (const [k, v] of Object.entries(next)) set(k as keyof HubSettings, v as never);
@@ -203,6 +191,11 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
 
   return (
     <div className="cnx-form">
+      {item.state === "ok" && !vals.ivyea_agent_provider && (
+        <div className="hs-hint" style={{ marginBottom: 10 }}>
+          主脑已经在 IvyeaAgent 里配好了{item.summary ? `（${item.summary}）` : ""}，不用再填。下面填了会换掉它。
+        </div>
+      )}
       <div className="hs-row2">
         <Field label={<><Tag kind="req">必填</Tag>模型厂商</>}>
           <ProviderPicker value={provider} onChange={(id, def) => { setProvider(id); setModel(def); if (id !== "custom") setBaseUrl(""); }} />
@@ -212,7 +205,7 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
         </Field>
         {provider && (
           <Field label="模型" hint={info?.defaultModel ? `不填就用 ${info.defaultModel}` : undefined}>
-            <ModelNameInput slot="assistant" provider={provider} baseUrl={baseUrl} apiKey={apiKey}
+            <ModelNameInput slot="agent" provider={provider} baseUrl={baseUrl} apiKey={apiKey}
               value={model} onChange={setModel} placeholder={info?.defaultModel || "模型名"} />
           </Field>
         )}
@@ -222,12 +215,9 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
           </Field>
         )}
       </div>
-      <label className="hs-toggle-line">
-        <input type="checkbox" checked={toAgent} onChange={(e) => setToAgent(e.target.checked)} />
-        <span>IvyeaAgent 主脑也用这个账号</span>
-      </label>
       <div className="hs-hint">
-        这个模型是全站 AI 的出口：任务台、市场调研、写文案都用它。国内服务器推荐 DeepSeek 或硅基流动（直连、便宜）。
+        任务台、市场调研、写文案、自动化都用它。它连不上时会直接告诉你哪里坏了，不会悄悄换成别的模型。
+        国内服务器推荐 DeepSeek 或硅基流动（直连、便宜）。
       </div>
       <div className="cnx-actions">
         <button className="dsx-btn sm primary" type="button" onClick={connect} disabled={busy}>
@@ -235,32 +225,6 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
         </button>
         {msg && <span className={"hs-test-result " + (msg.ok ? "ok" : "err")}>{msg.text}</span>}
       </div>
-
-      <Fold id="ai-split" title="主脑和兜底分开设置" summary="两槽用不同的厂商或模型" nav={false} sub>
-        <Section title="IvyeaAgent 主脑" keys={["ivyea_agent_provider", "ivyea_agent_model", "ivyea_agent_api_key", "ivyea_agent_base_url"]}
-          vals={vals} onSave={recheckAfter(save)}>
-          <LLMModelBlock title="IvyeaAgent 主脑" hint="任务台、对话、知识库推理优先走它。"
-            providerKey="ivyea_agent_provider" modelKey="ivyea_agent_model"
-            apiKeyKey="ivyea_agent_api_key" baseUrlKey="ivyea_agent_base_url" slot="agent" vals={vals} set={set} />
-        </Section>
-        <Section title="全局兜底大模型" dataTour="settings-fallback"
-          keys={["assistant_provider", "assistant_model", "assistant_api_key", "assistant_base_url"]}
-          vals={vals} onSave={recheckAfter(save)}>
-          <LLMModelBlock title="全局兜底大模型" hint="各板块的文本 AI 出口，主脑不可用时任务台也用它。"
-            providerKey="assistant_provider" modelKey="assistant_model"
-            apiKeyKey="assistant_api_key" baseUrlKey="assistant_base_url" slot="assistant"
-            inherit={[{
-              label: "沿用主脑账号",
-              title: "把 IvyeaAgent 主脑那套 Provider / 密钥 / 地址抄过来，只需再挑一个模型",
-              run: () => {
-                set("assistant_provider", vals.ivyea_agent_provider);
-                set("assistant_api_key", vals.ivyea_agent_api_key);
-                set("assistant_base_url", vals.ivyea_agent_base_url);
-              },
-            }]}
-            vals={vals} set={set} />
-        </Section>
-      </Fold>
 
       <Fold id="ai-agent" title="IvyeaAgent 服务" summary="服务地址 · 版本更新 · 自动启动" nav={false} sub>
         <Section title="IvyeaAgent 服务" keys={["ivyea_agent_url", "ivyea_agent_token", "ivyea_agent_auto_start"]}

@@ -2422,7 +2422,7 @@ body::after{
 .hs-save-btn.hs-save-error{color:var(--red);border-color:rgba(248,113,113,.4)}
 .hs-save-btn.hs-save-saving{opacity:.6}
 .hs-fields{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
-.hs-field-group-title{font-size:var(--fs-10);font-weight:600;color:var(--t3);letter-spacing:.08em;text-transform:uppercase;margin:6px 0 -2px;padding-top:4px;border-top:1px dashed var(--b)}
+.hs-field-group-title{font-size:var(--fs-10);font-weight:600;color:var(--t3);letter-spacing:.08em;text-transform:uppercase;margin:6px 0 10px;padding-top:14px;border-top:1px solid var(--b)}
 .hs-field-group-title:first-child{margin-top:0;padding-top:0;border-top:none}
 .hs-advanced{margin:0 0 2px}
 .hs-advanced-toggle{display:flex;align-items:center;gap:8px;width:100%;background:transparent;border:1px solid var(--b);border-radius:6px;padding:10px 16px;color:var(--t2);font-size:var(--fs-13);cursor:pointer;font-family:var(--font);transition:border-color .15s,background .15s;text-align:left}
@@ -3084,30 +3084,6 @@ body::after{
 /* 勾默认不出现：站点选择器那种一行一个国旗的列表加个勾只会更挤。
    任务台的档位浮层（.cc-sheet）才需要它 —— 那里的"当前选中"必须一眼看到。 */
 .xsel-option-check{display:none}
-
-/* ── .cc-sheet：任务台芯片的浮层 ───────────────────────────────────────────
- * 和站点选择器分开写，因为两边的 sub 根本不是一种东西：那边是"美国"（跟在代码后
- * 同一行才对），这边是一整句解释。上一版共用一套 nowrap 样式，结果档位说明被裁成
- * 「Agent 只分析和给方案，绝不改…」——最该说清的那半句永远看不到。 */
-.xsel-dropdown.cc-sheet{max-width:300px;padding:6px;border-radius:14px;border-color:var(--b);
-  box-shadow:0 14px 40px rgb(0 0 0 / .16), 0 2px 8px rgb(0 0 0 / .06)}
-.cc-sheet .xsel-option{display:grid;grid-template-columns:1fr auto;align-items:start;gap:2px 10px;
-  white-space:normal;padding:9px 11px;border-radius:10px}
-.cc-sheet .xsel-option-label{grid-column:1;grid-row:1;font-size:var(--fs-115);font-weight:600;color:var(--t)}
-.cc-sheet .xsel-option-sub{grid-column:1;grid-row:2;font-size:var(--fs-10);color:var(--t3);
-  line-height:1.6;white-space:normal;flex:none}
-.cc-sheet .xsel-option-check{grid-column:2;grid-row:1;display:inline-flex;color:var(--acc);
-  font-size:var(--fs-11);opacity:0}
-.cc-sheet .xsel-option:hover{background:var(--bg2)}
-.cc-sheet .xsel-option.active{background:color-mix(in srgb,var(--acc) 9%,transparent)}
-.cc-sheet .xsel-option.active .xsel-option-label{color:var(--acc)}
-.cc-sheet .xsel-option.active .xsel-option-sub{color:var(--t3)}
-.cc-sheet .xsel-option.active .xsel-option-check{opacity:1}
-/* 审批档位：越往下越危险，让选项自己说出这件事 */
-.cc-sheet-mode .xsel-option:nth-child(2) .xsel-option-label{color:var(--amber)}
-.cc-sheet-mode .xsel-option:nth-child(3) .xsel-option-label{color:var(--red)}
-.cc-sheet-mode .xsel-option.active:nth-child(2){background:color-mix(in srgb,var(--amber) 10%,transparent)}
-.cc-sheet-mode .xsel-option.active:nth-child(3){background:color-mix(in srgb,var(--red) 10%,transparent)}
 
 @media (max-width: 680px){
   /* 手机抽屉同理：它也是 portal 到 body 的，1000 会被 9000 的设置弹窗压住。 */
@@ -4860,79 +4836,6 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
   font-size:var(--fs-11);color:var(--t3)}
 
 /* ════════════════════════════════════════════════════════════════════════════
-   「全部工具」浮层（components/ToolsOverlay.tsx）
-
-   18 个板块的目录。改造前它是侧栏底部的折叠组，展开占 774px、把会话列表整个
-   挤到折叠线以下 —— 一个 18 项的目录塞不进 196px 宽的竖栏，折不折叠都一样。
-   这里给它一块自己的地方：搜索在最上、分类在左、卡片在右，⌘K 直接唤起。
-   ════════════════════════════════════════════════════════════════════════════ */
-.tv-backdrop{position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.42);
-  display:flex;align-items:flex-start;justify-content:center;padding:8vh 16px 16px;
-  animation:tv-fade .13s var(--ease,ease)}
-@keyframes tv-fade{from{opacity:0}to{opacity:1}}
-.tv-panel{width:min(880px,100%);max-height:76vh;display:flex;flex-direction:column;
-  background:var(--bg1);border:1px solid var(--b2);border-radius:12px;overflow:hidden;
-  box-shadow:0 18px 60px rgba(0,0,0,.42);animation:tv-rise .16s var(--ease,ease)}
-@keyframes tv-rise{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
-
-.tv-head{display:flex;align-items:center;gap:9px;padding:12px 14px;border-bottom:1px solid var(--b);
-  flex-shrink:0}
-.tv-search-ic{font-style:normal;color:var(--t3);flex-shrink:0;display:inline-flex;align-items:center}
-.tv-search{flex:1;min-width:0;border:none;background:transparent;outline:none;
-  color:var(--t);font-family:var(--font);font-size:var(--fs-13)}
-.tv-search::placeholder{color:var(--t3)}
-.tv-kbd{font-family:var(--font);font-size:var(--fs-9);color:var(--t3);padding:1px 5px;
-  border:1px solid var(--b);border-radius:4px;background:var(--bg2);white-space:nowrap}
-.tv-close{border:none;background:transparent;color:var(--t3);cursor:pointer;
-  font-size:var(--fs-12);padding:2px 4px;font-family:var(--font)}
-.tv-close:hover{color:var(--t)}
-
-.tv-body{flex:1;min-height:0;display:flex}
-.tv-cats{width:126px;flex-shrink:0;border-right:1px solid var(--b);padding:8px 6px;
-  overflow-y:auto;display:flex;flex-direction:column;gap:2px}
-.tv-cat{border:none;background:transparent;color:var(--t3);font-family:var(--font);
-  font-size:var(--fs-11);text-align:left;padding:6px 9px;border-radius:7px;cursor:pointer;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  transition:background-color var(--dur,.14s) var(--ease,ease),color var(--dur,.14s) var(--ease,ease)}
-.tv-cat:hover{background:var(--bg2);color:var(--t2)}
-.tv-cat.active{background:var(--bg3);color:var(--t)}
-
-.tv-list{flex:1;min-width:0;overflow-y:auto;padding:10px 12px 14px}
-.tv-sec + .tv-sec{margin-top:14px}
-.tv-sec-title{font-size:var(--fs-9);color:var(--t3);letter-spacing:.09em;padding:0 2px 6px}
-.tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:6px}
-.tv-card{position:relative;display:flex;align-items:center;gap:9px;padding:9px 10px;
-  border:1px solid transparent;border-radius:9px;background:var(--bg2);color:var(--t2);
-  font-family:var(--font);font-size:var(--fs-11);cursor:pointer;text-align:left;min-width:0;
-  transition:background-color var(--dur,.14s) var(--ease,ease),color var(--dur,.14s) var(--ease,ease),
-    border-color var(--dur,.14s) var(--ease,ease)}
-/* 键盘和鼠标共用同一个高亮 —— 两套视觉会让人分不清"现在按回车会打开哪个" */
-.tv-card.cursor{background:var(--bg3);color:var(--t);
-  border-color:color-mix(in srgb,var(--acc) 40%,transparent)}
-.tv-card-ic{font-style:normal;flex-shrink:0;width:18px;height:18px;color:var(--acc);
-  display:inline-flex;align-items:center;justify-content:center}
-.tv-card-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv-pin{flex-shrink:0;color:var(--t3);opacity:0;font-size:var(--fs-11);padding:0 2px;
-  transition:opacity var(--dur,.14s) var(--ease,ease),color var(--dur,.14s) var(--ease,ease)}
-.tv-card:hover .tv-pin{opacity:.65}
-.tv-pin:hover{color:var(--acc);opacity:1}
-/* 已钉住的常显 —— 它是状态，不是悬停才存在的动作 */
-.tv-pin.on{opacity:1;color:var(--acc)}
-.tv-empty{padding:26px 8px;color:var(--t3);font-size:var(--fs-11);line-height:1.8;text-align:center}
-
-.tv-foot{display:flex;align-items:center;gap:14px;padding:8px 14px;border-top:1px solid var(--b);
-  font-size:var(--fs-9);color:var(--t3);flex-shrink:0;flex-wrap:wrap}
-.tv-foot-spacer{flex:1}
-
-@media (max-width:640px){
-  .tv-backdrop{padding:4vh 8px 8px}
-  .tv-panel{max-height:88vh}
-  .tv-cats{width:96px}
-  .tv-grid{grid-template-columns:1fr}
-  .tv-foot span:not(.tv-foot-spacer):not(:last-child){display:none}
-}
-
-/* ════════════════════════════════════════════════════════════════════════════
    Markdown 报告正文（lib/reportFormat.tsx 的 MarkdownReport）
 
    这些样式原本是**内联 style**。内联样式的特异性压过任何选择器，也就是说
@@ -5021,55 +4924,7 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
   background:color-mix(in srgb,var(--acc) 8%,transparent)}
 .cc-chip-model.mp-overridden:hover{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 
-.mp-panel{display:flex;flex-direction:column;background:var(--bg1);border:1px solid var(--b);
-  border-radius:14px;box-shadow:0 12px 34px rgba(0,0,0,.28);z-index:10050;overflow:hidden;
-  animation:mkt-dd-in .15s ease-out}
-.mp-head{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:1px solid var(--b);
-  color:var(--t3);flex:0 0 auto}
-.mp-search{flex:1 1 auto;min-width:0;border:none;background:transparent;outline:none;
-  color:var(--t);font-size:var(--fs-12);font-family:var(--font)}
-.mp-search::placeholder{color:var(--t3)}
-.mp-x{border:none;background:transparent;color:var(--t3);cursor:pointer;display:inline-flex;
-  padding:2px;border-radius:6px}
-.mp-x:hover{background:var(--bg2);color:var(--t)}
 
-.mp-body{flex:1 1 auto;overflow-y:auto;padding:6px}
-.mp-group{margin-top:4px}
-.mp-group-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:6px 10px 4px;font-size:var(--fs-10);color:var(--t3);font-weight:600;
-  letter-spacing:.02em;position:sticky;top:0;background:var(--bg1);z-index:1}
-.mp-refresh{border:none;background:transparent;color:var(--t3);cursor:pointer;
-  display:inline-flex;padding:2px;border-radius:6px}
-.mp-refresh:hover:not(:disabled){background:var(--bg2);color:var(--t)}
-.mp-refresh:disabled{opacity:.5;cursor:default}
-
-.mp-row{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border-radius:8px;
-  border:none;background:transparent;color:var(--t2);cursor:pointer;text-align:left;
-  font-size:var(--fs-12);font-family:var(--font);transition:background .1s}
-.mp-row:hover,.mp-row.cursor{background:var(--bg2);color:var(--t)}
-.mp-row.active{background:color-mix(in srgb,var(--acc) 10%,transparent);color:var(--acc)}
-.mp-row-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-weight:600}
-.mp-row-sub{flex:0 0 auto;font-size:var(--fs-10);color:var(--t3)}
-.mp-check{flex:0 0 auto;color:var(--acc)}
-.mp-row-global{border:1px dashed var(--b)}
-.mp-row-off{opacity:.72}
-.mp-group-off .mp-row-name{font-weight:500}
-
-.mp-note{padding:6px 11px;font-size:var(--fs-10);color:var(--t3);line-height:1.5}
-.mp-note-err{color:var(--red)}
-
-.mp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;
-  padding:8px 11px;border-top:1px solid var(--b);flex:0 0 auto}
-.mp-link{display:inline-flex;align-items:center;gap:5px;border:none;background:transparent;
-  color:var(--t3);cursor:pointer;font-size:var(--fs-10);font-family:var(--font);padding:2px 4px;
-  border-radius:6px}
-.mp-link:hover{color:var(--acc)}
-.mp-default{border:1px solid var(--b);background:transparent;color:var(--t2);cursor:pointer;
-  font-size:var(--fs-10);font-family:var(--font);padding:4px 10px;border-radius:999px}
-.mp-default:hover:not(:disabled){border-color:var(--acc);color:var(--acc)}
-.mp-default.confirm{border-color:var(--amber);color:var(--amber);font-weight:600}
-.mp-default:disabled{opacity:.45;cursor:default}
 
 /* ── 系统配置：模型名可选清单 + 「沿用某某账号」 ──────────────────────────
    模型名此前是纯手输，用户得背 "Qwen/Qwen3-VL-30B-A3B-Instruct" 这种字符串。

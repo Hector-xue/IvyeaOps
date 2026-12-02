@@ -400,7 +400,7 @@ async def _run_llm_only(detail, params: dict):
     """Execute a runtime=llm-only skill.
 
     If any param value is a base64 data-URI image, routes to Claude Vision via
-    IvyeaAgent / 全局兜底 / DeepSeek. Otherwise uses the standard text chain.
+    the main brain. Otherwise plain text.
     """
     from app.services import ai_synthesis_service
 
@@ -440,7 +440,7 @@ async def run_tool(
     """Execute a skill with user-provided parameters.
 
     Runtime routing (from the Tool Spec `tool.runtime`):
-      · llm-only → stable embedded text chain (IvyeaAgent→全局兜底→DeepSeek), 纯文本
+      · llm-only → 主脑纯文本
       · mcp / unset → ivyea-agent 带工具执行（说明书注入 system，默认只读）
     Every run is recorded to the lightweight history store.
     """

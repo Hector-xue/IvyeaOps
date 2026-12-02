@@ -1,31 +1,17 @@
-"""AI synthesis with fallback chain.
-
-Priority:
-  1. deepseek  (DeepSeek-chat via HTTP streaming — true token-by-token)
-  2. apimart   (Claude via HTTP streaming)
-  3. Hermes CLI
-  4. Codex CLI
-  5. Claude CLI
-
-Exposes a single async generator ``synthesize(...)`` that yields text chunks.
-"""
+"""板块文本 AI 与看图的统一出口：全部走 IvyeaAgent 主脑，没有降级链。"""
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
-import os
 import re
 import time
 from collections import deque
 from datetime import datetime
-from pathlib import Path
 from typing import Any, AsyncGenerator, Dict
 
 import httpx
 
-from app.core.proc import no_window_kwargs
-from app.services.runners import _build_runner_cmd, _find_bin, build_child_env
 
 logger = logging.getLogger("ivyea.services.ai_synthesis_service")
 
@@ -52,99 +38,13 @@ def recent_ai_calls(limit: int = 50) -> list[dict[str, Any]]:
     return list(_AI_CALL_LOG)[:limit]
 
 
-def _apimart_key() -> str:
-    """Return the configured Apimart key, or '' if unset. No hardcoded
-    fallback — past attempts to ship a 'shared' key got banned upstream."""
-    from app.core import hub_settings
-    val = hub_settings.get("apimart_key")
-    return str(val) if val else ""
-
-
-def _apimart_base() -> str:
-    from app.core import hub_settings
-    val = hub_settings.get("apimart_base")
-    return str(val) if val else "https://api.apimart.ai/v1"
-
-
-def _read_hermes_env() -> Dict[str, str]:
-    """Parse ~/.hermes/.env and return its key=value pairs."""
-    result: Dict[str, str] = {}
-    try:
-        text = (Path.home() / ".hermes" / ".env").read_text(errors="replace")
-        for line in text.splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, _, v = line.partition("=")
-            result[k.strip()] = v.strip()
-    except Exception:
-        logger.debug("text = 失败（旁路，已忽略）", exc_info=True)
-    return result
-
-
-def _deepseek_key() -> str:
-    """Return DeepSeek API key from hub_settings, falling back to ~/.hermes/.env."""
-    from app.core import hub_settings
-    val = hub_settings.get("deepseek_api_key")
-    if val:
-        return str(val)
-    return _read_hermes_env().get("DEEPSEEK_API_KEY", "")
-
-
-# "assistant" == the global fallback text model (the AI 问答 slot, assistant_*).
-# It is a user-configured OpenAI-compatible / anthropic HTTP endpoint, so it is
-# safe for non-admin users and acts as the standard chain's fallback step.
-# NOTE: apimart is IMAGE-GEN ONLY (no text/chat endpoint) — it must NOT appear
-# in any text chain; calling its /v1/messages returns 403.
-# 2026-08-06：hermes 从文本链候选中移除。旧配置里残留的 "hermes" 会在
-# _text_provider_chain() 里被静默过滤掉，不会报错、也不会再被自动调用。
-_VALID_TEXT_PROVIDERS = ("ivyea-agent", "codex", "claude", "deepseek", "assistant")
-
-
-# Providers safe for non-admin users: pure HTTP APIs, no local CLI / shell / MCP.
-_HTTP_ONLY_PROVIDERS = ("ivyea-agent", "deepseek", "assistant")
-
-
 def _text_provider_chain() -> list[str]:
-    """Parse the comma-separated text_ai_providers setting and filter to
-    known names. Empty / malformed config falls back to the built-in-safe order.
+    """文本 AI 只有一个出口：IvyeaAgent 主脑。
 
-    SECURITY: for non-admin users, the chain is forced to HTTP-only providers
-    (deepseek / apimart) so a user request can NEVER spawn a local CLI agent
-    (codex/claude) with shell / MCP / filesystem access."""
-    from app.core import hub_settings
-    # Standard chain: IvyeaAgent first, then HTTP DeepSeek / global fallback,
-    # then optional external CLI agents. Hermes is no longer part of any
-    # automatic chain (2026-08-06) — it stays available only where the user
-    # picks a provider by hand in the /agents board.
-    raw = str(hub_settings.get("text_ai_providers") or "").strip()
-    if not raw:
-        chain = ["ivyea-agent", "deepseek", "assistant", "codex", "claude"]
-    else:
-        out: list[str] = []
-        for p in raw.split(","):
-            p = p.strip().lower()
-            if p in _VALID_TEXT_PROVIDERS and p not in out:
-                out.append(p)
-        chain = out or ["ivyea-agent", "deepseek", "assistant", "codex", "claude"]
-
-    # IvyeaAgent is the default brain everywhere: lead with it regardless of the
-    # configured order (graceful fallback to the rest if it's down). Text synthesis
-    # runs with use_tools=False, so calling it from inside an agent turn cannot recurse.
-    def _lead_with_agent(c: list[str]) -> list[str]:
-        return ["ivyea-agent"] + [p for p in c if p != "ivyea-agent"]
-
-    # Non-admin (and only when a request context is set) → HTTP-only, with the
-    # global fallback model after the agent (HTTP-safe, no local CLI/MCP/shell).
-    try:
-        from app.core.security import current_user
-        cu = current_user.get()
-        if cu is not None and cu.get("role") != "admin":
-            http = [p for p in chain if p in _HTTP_ONLY_PROVIDERS]
-            return _lead_with_agent(http or ["assistant", "deepseek"])
-    except Exception:
-        logger.debug("current_user.get 失败（旁路，已忽略）", exc_info=True)
-    return _lead_with_agent(chain)
+    以前是「主脑 → DeepSeek → 全局兜底 → Codex → Claude」的降级链。坏了会悄悄换一个模型顶上，
+    用户看到的是答案变差、花钱的账号对不上，却不知道主脑早就坏了。现在坏了就直说坏了、坏在哪。
+    """
+    return ["ivyea-agent"]
 
 _ANSI_RE = re.compile(r"\x1B\[[0-?]*[ -/]*[@-~]")
 
@@ -781,180 +681,35 @@ def _build_prompt(mode: str, query: str, marketplace: str, data: Dict[str, Any],
     return f"{role}\n\n{report_body}\n\n---\n原始数据（来自{source}）：\n{data_summary}"
 
 
-async def _stream_apimart(prompt: str) -> AsyncGenerator[str, None]:
-    """Stream text tokens from apimart (Claude HTTP streaming)."""
-    payload = {
-        "model": "claude-sonnet-4-6",
-        "max_tokens": 8192,
-        "messages": [{"role": "user", "content": prompt}],
-        "stream": True,
-    }
-    async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=30)) as client:
-        async with client.stream(
-            "POST",
-            f"{_apimart_base()}/messages",
-            json=payload,
-            headers={
-                "Authorization": f"Bearer {_apimart_key()}",
-                "Content-Type": "application/json",
-                "anthropic-version": "2023-06-01",
-            },
-        ) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw == "[DONE]":
-                    break
-                try:
-                    event = json.loads(raw)
-                except Exception:
-                    continue
-                evt_type = event.get("type", "")
-                if evt_type == "content_block_delta":
-                    delta = event.get("delta", {})
-                    if delta.get("type") == "text_delta":
-                        text = delta.get("text", "")
-                        if text:
-                            yield text
-                elif evt_type == "error":
-                    raise RuntimeError(f"apimart error: {event.get('error', event)}")
-
-
 async def generate_text(prompt: str,
                         inject_retrieval: bool = True) -> str:
     """Plain text-only LLM generation — NO tools, NO Sorftime MCP.
 
-    For tasks that just need the model to write text (e.g. authoring a
-    SKILL.md from a description). Tries IvyeaAgent / configured HTTP models first,
-    then legacy fallbacks. This is
-    deliberately separate from ``synthesize_native``, which injects sorftime
-    tool-calling templates and would (wrongly) try to fetch market data.
+    inject_retrieval=False 给的是**要被机器读的输出**（标题、JSON）：开着检索注入时 agent 会在正文后面
+    缀上 [K1] 之类的引用标记，一条 14 字的标题能被它顶掉三分之一。
     """
-    failures: list[str] = []
+    try:
+        parts: list[str] = []
+        async for chunk in _stream_ivyea_agent(prompt, inject_retrieval=inject_retrieval):
+            parts.append(chunk)
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(brain_error(exc)) from exc
+    text = "".join(parts).strip()
+    if not text:
+        raise RuntimeError(brain_error("模型返回了空内容"))
+    return text
 
-    if "ivyea-agent" in _text_provider_chain():
-        try:
-            parts: list[str] = []
-            # inject_retrieval=False 给的是**要被机器读的输出**（标题、JSON）：
-            # 开着检索注入时 agent 会在正文后面缀上 [K1] 之类的引用标记，
-            # 一条 14 字的标题能被它顶掉三分之一（实测起出来的名字末尾挂着 "[K2"）。
-            async for chunk in _stream_ivyea_agent(prompt, inject_retrieval=inject_retrieval):
-                parts.append(chunk)
-            text = "".join(parts).strip()
-            if text:
-                return text
-            failures.append("IvyeaAgent 返回空")
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"IvyeaAgent: {exc}")
 
-    if "assistant" in _text_provider_chain() and assistant_text_cfg().get("api_key"):
-        try:
-            parts = []
-            async for chunk in stream_assistant_prompt(prompt):
-                parts.append(chunk)
-            text = "".join(parts).strip()
-            if text:
-                return text
-            failures.append("全局兜底大模型返回空")
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"全局兜底大模型: {exc}")
-
-    dkey = _deepseek_key()
-    if dkey:
-        try:
-            parts: list[str] = []
-            async for chunk in _stream_openai_compat(
-                dkey, "https://api.deepseek.com", "deepseek-chat", prompt
-            ):
-                parts.append(chunk)
-            text = "".join(parts).strip()
-            if text:
-                return text
-            failures.append("DeepSeek 返回空")
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"DeepSeek: {exc}")
-
-    if _apimart_key():
-        try:
-            parts = []
-            async for chunk in _stream_apimart(prompt):
-                parts.append(chunk)
-            text = "".join(parts).strip()
-            if text:
-                return text
-            failures.append("Apimart 返回空")
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"Apimart: {exc}")
-
-    # Global fallback model (assistant slot) — last-resort HTTP provider so any
-    # text task degrades gracefully even when deepseek/apimart are unavailable.
-    if assistant_text_cfg().get("api_key"):
-        try:
-            parts = []
-            async for chunk in stream_assistant_prompt(prompt):
-                parts.append(chunk)
-            text = "".join(parts).strip()
-            if text:
-                return text
-            failures.append("全局兜底大模型返回空")
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"全局兜底大模型: {exc}")
-
-    raise RuntimeError(
-        "无可用文本模型。" + (" / ".join(failures) if failures else
-        "请在「系统配置」配置 IvyeaAgent / 全局兜底大模型 / DeepSeek。")
-    )
+def brain_error(exc: Any) -> str:
+    """主脑没回答：给用户看的一句话，说清坏在哪、去哪修。"""
+    return f"AI 没有回答：{str(exc)[:300]}。到 系统配置 → AI 模型 检查主脑"
 
 
 async def generate_text_provider(provider: str, prompt: str) -> str:
-    """Generate text via a SPECIFIC safe provider.
-
-    Raises if that provider isn't configured/usable — caller can fall back. Used
-    for heterogeneous multi-model review (different personas → different models).
-    """
-    provider = (provider or "").lower().strip()
-    if provider == "ivyea-agent":
-        parts: list[str] = []
-        async for chunk in _stream_ivyea_agent(prompt):
-            parts.append(chunk)
-        text = "".join(parts).strip()
-        if not text:
-            raise RuntimeError("IvyeaAgent 返回空")
-        return text
-    if provider == "assistant":
-        if not assistant_text_cfg().get("api_key"):
-            raise RuntimeError("全局兜底大模型未配置")
-        parts = []
-        async for chunk in stream_assistant_prompt(prompt):
-            parts.append(chunk)
-        text = "".join(parts).strip()
-        if not text:
-            raise RuntimeError("全局兜底大模型返回空")
-        return text
-    if provider == "deepseek":
-        dkey = _deepseek_key()
-        if not dkey:
-            raise RuntimeError("DeepSeek 未配置")
-        parts: list[str] = []
-        async for chunk in _stream_openai_compat(dkey, "https://api.deepseek.com", "deepseek-chat", prompt):
-            parts.append(chunk)
-        text = "".join(parts).strip()
-        if not text:
-            raise RuntimeError("DeepSeek 返回空")
-        return text
-    if provider == "apimart":
-        if not _apimart_key():
-            raise RuntimeError("Apimart 未配置")
-        parts = []
-        async for chunk in _stream_apimart(prompt):
-            parts.append(chunk)
-        text = "".join(parts).strip()
-        if not text:
-            raise RuntimeError("Apimart 返回空")
-        return text
-    raise RuntimeError(f"未知 provider: {provider}")
+    """用**指定**的 provider 生成（领星复核要几个不同的模型各看一遍）。没有就报错，不换别的顶替。"""
+    if (provider or "").lower().strip() != "ivyea-agent":
+        raise RuntimeError(f"未知 provider: {provider}")
+    return await generate_text(prompt)
 
 
 async def generate_openai_compat(base_url: str, api_key: str, model: str, prompt: str) -> str:
@@ -969,11 +724,6 @@ async def generate_openai_compat(base_url: str, api_key: str, model: str, prompt
         raise RuntimeError("自定义模型返回空")
     return text
 
-
-# ---------------------------------------------------------------------------
-# Global fallback text model ("assistant" slot) — also powers the AI 问答 panel.
-# This is the canonical home; app.routers.assistant imports from here (DRY).
-# ---------------------------------------------------------------------------
 
 # OpenAI-compatible base URLs per provider name, for when base_url is left blank.
 ASSISTANT_PROVIDER_BASE = {
@@ -997,114 +747,12 @@ ASSISTANT_PROVIDER_BASE = {
 
 
 def has_text_provider() -> bool:
-    """True when at least one text provider (IvyeaAgent / DeepSeek / Apimart / global
-    fallback model) is configured — i.e. ``generate_text`` can answer even when
-    no local agent CLI (IvyeaAgent/Codex/Claude) is installed."""
+    """主脑在不在线。"""
     try:
         from app.services import ivyea_agent_service as ivyea
-        return bool(
-            ivyea.availability().get("available")
-            or _deepseek_key()
-            or _apimart_key()
-            or assistant_text_cfg().get("api_key")
-        )
+        return bool(ivyea.availability().get("available"))
     except Exception:  # noqa: BLE001
         return False
-
-
-def assistant_text_cfg() -> dict:
-    """The global fallback text model (== AI 问答 assistant slot), or {} if the
-    user hasn't configured one. Keys: provider / model / api_key / base_url."""
-    from app.core import hub_settings
-    provider = str(hub_settings.get("assistant_provider") or "").strip()
-    if not provider:
-        return {}
-    return {
-        "provider": provider,
-        "model":    str(hub_settings.get("assistant_model") or "").strip(),
-        "api_key":  str(hub_settings.get("assistant_api_key") or "").strip(),
-        "base_url": str(hub_settings.get("assistant_base_url") or "").strip(),
-    }
-
-
-async def stream_assistant_prompt(prompt: str) -> AsyncGenerator[str, None]:
-    """Stream a single-prompt completion from the global fallback slot.
-
-    Handles anthropic-native and OpenAI-compatible providers, mirroring the
-    AI 问答 panel's behaviour so the two never diverge. Raises if unconfigured.
-    """
-    cfg = assistant_text_cfg()
-    if not cfg:
-        raise RuntimeError("全局兜底大模型未配置（系统配置 → 全局兜底大模型）")
-    provider = cfg["provider"]
-    key = cfg["api_key"]
-    if not key:
-        raise RuntimeError(f"{provider} key 未配置")
-
-    if provider == "anthropic":
-        base = (cfg["base_url"] or "https://api.anthropic.com/v1").rstrip("/")
-        payload = {
-            "model": cfg["model"] or "claude-sonnet-4-6",
-            "max_tokens": 8192,
-            "messages": [{"role": "user", "content": prompt}],
-            "stream": True,
-        }
-        async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=30)) as c:
-            async with c.stream(
-                "POST", f"{base}/messages", json=payload,
-                headers={"Authorization": f"Bearer {key}", "anthropic-version": "2023-06-01"},
-            ) as r:
-                r.raise_for_status()
-                async for line in r.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    try:
-                        ev = json.loads(line[5:].strip())
-                    except Exception:
-                        continue
-                    if ev.get("type") == "content_block_delta":
-                        t = ev.get("delta", {}).get("text", "")
-                        if t:
-                            yield t
-        return
-
-    base = cfg["base_url"] or ASSISTANT_PROVIDER_BASE.get(provider, "")
-    if not base:
-        raise RuntimeError(f"{provider} 需要填写 Base URL")
-    if not cfg["model"]:
-        raise RuntimeError(f"{provider} 需要填写模型名")
-    async for chunk in _stream_openai_compat(key, base.rstrip("/"), cfg["model"], prompt):
-        yield chunk
-
-
-async def _try_assistant(prompt: str, failures: list[str]) -> AsyncGenerator[tuple[str, str], None]:
-    """Chain step for the global fallback model — same contract as _try_deepseek."""
-    yield "_attempt", "assistant"
-    if not assistant_text_cfg().get("api_key"):
-        failures.append(
-            "全局兜底大模型未配置 — 在「系统配置 → 全局兜底大模型」填写 provider / model / key"
-        )
-        return
-    try:
-        got = False
-        async for chunk in stream_assistant_prompt(prompt):
-            got = True
-            yield "assistant", chunk
-        if not got:
-            failures.append("全局兜底大模型返回空")
-        return
-    except httpx.HTTPStatusError as exc:
-        code = exc.response.status_code if exc.response is not None else "?"
-        body = ""
-        try:
-            body = exc.response.text[:200] if exc.response is not None else ""
-        except Exception:
-            logger.debug("body = exc.response.text 失败（旁路，已忽略）", exc_info=True)
-        failures.append(f"全局兜底模型 HTTP {code}：{body or '请求失败'}")
-        _log.warning("assistant fallback failed: HTTP %s — %s", code, body)
-    except Exception as exc:  # noqa: BLE001
-        failures.append(f"全局兜底模型调用失败：{exc}")
-        _log.warning("assistant fallback failed: %s", exc)
 
 
 async def _stream_ivyea_agent(
@@ -1305,53 +953,6 @@ async def _try_ivyea_agent(
 # Vision provider helpers
 # ---------------------------------------------------------------------------
 
-def _openai_key() -> str:
-    from app.core import hub_settings
-    val = hub_settings.get("openai_api_key")
-    return str(val) if val else ""
-
-
-_VISION_CAPABLE_PROVIDERS = ("openai", "anthropic", "openrouter", "google", "together",
-                             "custom", "apimart", "deepseek",
-                             "siliconflow", "dashscope", "zhipu")
-
-
-def _assistant_vision_cfg() -> tuple[str, str, str, str] | None:
-    """Return (provider, key, base_url, model) for the configured vision
-    reviewer, or None.
-
-    独立视觉复核槽（vision_provider/vision_api_key/vision_base_url/vision_model）
-    优先——它与全局兜底彻底解耦，支持"文本兜底用 A 家、看图用 B 家"。
-    未配置时回退旧行为：全局兜底槽 + assistant_vision_model（或 assistant_model），
-    这样 2026-07 之前按 CONFIG.md 配置的用户无需迁移。
-    Base URL 为空时按 provider 预设解析（openrouter 等网关需要完整模型 slug，
-    不能再写死 gpt-4o）。"""
-    from app.core import hub_settings
-
-    def _resolve(provider: str, key: str, base: str, model: str):
-        provider = provider.lower().strip()
-        if not key or provider not in _VISION_CAPABLE_PROVIDERS:
-            return None
-        base = base.strip() or ASSISTANT_PROVIDER_BASE.get(provider, "")
-        return provider, key, base, model.strip()
-
-    independent = _resolve(
-        str(hub_settings.get("vision_provider") or ""),
-        str(hub_settings.get("vision_api_key") or ""),
-        str(hub_settings.get("vision_base_url") or ""),
-        str(hub_settings.get("vision_model") or ""),
-    )
-    if independent:
-        return independent
-    return _resolve(
-        str(hub_settings.get("assistant_provider") or ""),
-        str(hub_settings.get("assistant_api_key") or ""),
-        str(hub_settings.get("assistant_base_url") or ""),
-        str(hub_settings.get("assistant_vision_model")
-            or hub_settings.get("assistant_model") or ""),
-    )
-
-
 _VISION_CHAIN_CACHE: tuple[float, dict] = (0.0, {})
 # 缓存窗口。取 5 秒是因为它只需要覆盖**一次请求内部的扇出**：
 # _vision_provider_chain / vision_tier / vision_tier_label 会连环调这个函数，
@@ -1414,19 +1015,13 @@ def vision_tier() -> int:
     Listing 要靠它决定哪些分析做得了、哪些必须明说"跳过"——CV 能量化的
     （合规/比例/占比/配色/文字）照做，语义类的（版式逆向、审美）在 T3 下
     做不了就不要产出假结果。
-
-    只有 agent 那一档能自报档位；走 openai / assistant 直连视觉模型时，
-    那本来就是真视觉模型，等价于 T1。
     """
-    chain = _vision_provider_chain()
-    if not chain:
+    if not _vision_provider_chain():
         return 0
-    if chain[0] == "ivyea-agent":
-        tier = _agent_vision_chain().get("tier")
-        if isinstance(tier, int) and tier > 0:
-            return tier
-        return 1        # 老 serve：能进链就说明主脑有视觉
-    return 1
+    tier = _agent_vision_chain().get("tier")
+    if isinstance(tier, int) and tier > 0:
+        return tier
+    return 1        # 老 serve：能进链就说明主脑有视觉
 
 
 def vision_tier_label() -> str:
@@ -1443,122 +1038,13 @@ def vision_tier_label() -> str:
 
 
 def _vision_provider_chain() -> list[str]:
-    """Parse vision_ai_providers setting; filter to providers that actually
-    have a key configured in the current environment."""
-    from app.core import hub_settings
-    raw = str(hub_settings.get("vision_ai_providers") or "").strip()
-    # apimart is image-GEN only (no vision/analysis), so it is NOT a vision
-    # provider — image understanding needs a real vision model (ivyea-agent /
-    # openai / the vision-capable global fallback).
-    valid = ("ivyea-agent", "openai", "assistant")
-    order = [p.strip().lower() for p in (raw or "ivyea-agent,openai,assistant").split(",")
-             if p.strip().lower() in valid]
-    order = list(dict.fromkeys(order)) or ["ivyea-agent", "openai", "assistant"]
-    # 用户配置里没提 ivyea-agent 的旧配置也自动获得 agent 视觉（排最前，与文本链
-    # 一致：agent 是本产品的一等 provider）。
-    if "ivyea-agent" not in order:
-        order.insert(0, "ivyea-agent")
-
-    # Only keep providers that have credentials configured right now.
-    available = []
-    for p in order:
-        if p == "ivyea-agent" and _ivyea_agent_vision_available():
-            available.append(p)
-        elif p == "openai" and _openai_key():
-            available.append(p)
-        elif p == "assistant" and _assistant_vision_cfg():
-            available.append(p)
-
-    # agent 恒排第一是**文本链**的规矩，视觉链不能照抄：agent 只在 T3（本地 CV
-    # 量化）时，它给的是读数而不是画面，而 openai/assistant 槽里坐着的是真视觉
-    # 模型。让 T3 顶掉真视觉模型是纯粹的质量倒退，所以这里把"只有 T3 的 agent"
-    # 降到真视觉 provider 之后——它仍在链上，作为真视觉模型全挂时的兜底。
-    if len(available) > 1 and available[0] == "ivyea-agent":
-        if _agent_vision_chain().get("tier") == 3:
-            available = available[1:] + ["ivyea-agent"]
-    return available
+    """看图只走 IvyeaAgent：主脑能看就主脑看，不能就用「看图模型」槽（由 ops 推给 agent），再不行本地量化。"""
+    return ["ivyea-agent"] if _ivyea_agent_vision_available() else []
 
 
 def has_vision_capability() -> bool:
     """True if at least one vision provider is currently configured."""
     return bool(_vision_provider_chain())
-
-
-async def _stream_apimart_vision(prompt: str, images_b64: list[str]) -> AsyncGenerator[str, None]:
-    """Claude Vision via Apimart (Anthropic messages format)."""
-    content: list[dict] = []
-    for uri in images_b64[:4]:
-        try:
-            header, data = uri.split(",", 1)
-            media_type = header.split(":")[1].split(";")[0]
-        except (ValueError, IndexError):
-            continue
-        content.append({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}})
-    content.append({"type": "text", "text": prompt})
-
-    payload = {"model": "claude-sonnet-4-6", "max_tokens": 8192,
-               "messages": [{"role": "user", "content": content}], "stream": True}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=30)) as client:
-        async with client.stream(
-            "POST", f"{_apimart_base()}/messages", json=payload,
-            headers={"Authorization": f"Bearer {_apimart_key()}",
-                     "Content-Type": "application/json",
-                     "anthropic-version": "2023-06-01"},
-        ) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw == "[DONE]":
-                    break
-                try:
-                    ev = json.loads(raw)
-                except Exception:
-                    continue
-                if ev.get("type") == "content_block_delta":
-                    text = ev.get("delta", {}).get("text", "")
-                    if text:
-                        yield text
-                elif ev.get("type") == "error":
-                    raise RuntimeError(f"Apimart Vision 错误: {ev.get('error', ev)}")
-
-
-async def _stream_openai_vision(
-    prompt: str, images_b64: list[str],
-    api_key: str, base_url: str = "https://api.openai.com",
-    model: str = "gpt-4o",
-) -> AsyncGenerator[str, None]:
-    """GPT-4o / OpenAI-compatible vision (image_url content blocks)."""
-    content: list[dict] = []
-    for uri in images_b64[:4]:
-        content.append({"type": "image_url", "image_url": {"url": uri, "detail": "high"}})
-    content.append({"type": "text", "text": prompt})
-
-    payload = {"model": model, "max_tokens": 8192,
-               "messages": [{"role": "user", "content": content}], "stream": True}
-    # 与文本链同一约定：assistant_base_url 可能已含 /v1（openrouter 等），别重复拼。
-    base = base_url.rstrip("/")
-    url = f"{base}/chat/completions" if base.endswith("/v1") else f"{base}/v1/chat/completions"
-    async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=30)) as client:
-        async with client.stream(
-            "POST", url, json=payload,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-        ) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                if not line.startswith("data:"):
-                    continue
-                raw = line[5:].strip()
-                if raw == "[DONE]":
-                    break
-                try:
-                    ev = json.loads(raw)
-                except Exception:
-                    continue
-                text = (ev.get("choices") or [{}])[0].get("delta", {}).get("content", "")
-                if text:
-                    yield text
 
 
 async def _stream_ivyea_agent_vision(prompt: str, images_b64: list[str],
@@ -1628,134 +1114,39 @@ async def _stream_ivyea_agent_vision(prompt: str, images_b64: list[str],
 
 
 async def stream_vision(prompt: str, images_b64: list[str]) -> AsyncGenerator[tuple[str, str], None]:
-    """Vision fallback chain: tries each configured vision provider in order.
-
-    Each element of images_b64 should be a data-URI string like
-    'data:image/jpeg;base64,...' as produced by FileReader.readAsDataURL().
-    Yields (provider_name, text_chunk) tuples; on total failure yields ('error', detail).
-    """
-    chain = _vision_provider_chain()
-    if not chain:
-        # 走到这里说明连 agent 都不可达（agent 只要在线就至少有 T3 本地 CV）。
-        # 所以文案不能再说"没配视觉模型就做不了"——没配视觉模型是能做的，
-        # 前提是 agent 服务活着。
-        yield "error", (
-            "当前没有任何可用的视觉通道。\n"
-            "  · 首选：确认 IvyeaAgent 服务在线——它自带三档降级，"
-            "即使主脑不支持图片，也会用第三方视觉模型旁路或本地 CV+OCR 量化处理。\n"
-            "  · 或在「系统配置 → AI 服务」配置 OpenAI API key（GPT-4o）"
-            "或支持视觉的自定义 assistant provider。"
-        )
+    """看图。images_b64 是 data-URI；yield (标签, 文本)，失败 yield ('error', 原因)。"""
+    if not _vision_provider_chain():
+        yield "error", "现在看不了图：IvyeaAgent 没连上。到 系统配置 → AI 模型 检查"
         return
-
-    failures: list[str] = []
-    for provider in chain:
-        try:
-            got = False
-            observed: dict = {}      # agent 上报的本次实际档位，其余 provider 留空
-            if provider == "ivyea-agent":
-                # 标签带上档位：上层（Listing）要按档位决定哪些分析做得了，
-                # 前端也要显示"本次是哪一档的结果"。降级本身不是问题，
-                # 降级了却不说才是。
-                #
-                # 先用 /health 快照兜个底，拿到 agent 上报的 vision_tier 事件后
-                # 立刻换成**本次实测**的档位——旁路中途失败会就地降到 T3，
-                # 只信快照就会把编不出来的那一档报成"真看见了"。
-                snapshot = _agent_vision_chain().get("tier")
-                label = f"ivyea-agent/t{snapshot}" if isinstance(snapshot, int) and snapshot else "ivyea-agent"
-                gen = _stream_ivyea_agent_vision(prompt, images_b64, observed)
-            elif provider == "apimart":
-                label = "claude"
-                gen = _stream_apimart_vision(prompt, images_b64)
-            elif provider == "openai":
-                label = "gpt-4o"
-                gen = _stream_openai_vision(prompt, images_b64, _openai_key())
-            else:  # assistant
-                cfg = _assistant_vision_cfg()
-                if not cfg:
-                    continue
-                _, key, base, model = cfg
-                label = "assistant"
-                # Anthropic-format providers go through Apimart-style; others use OpenAI compat.
-                if "anthropic" in cfg[0] or "apimart" in cfg[0]:
-                    gen = _stream_apimart_vision(prompt, images_b64)
-                else:
-                    gen = _stream_openai_vision(prompt, images_b64, key,
-                                                base or "https://api.openai.com/v1",
-                                                model=model or "gpt-4o")
-
-            async for chunk in gen:
-                got = True
-                # vision_tier 事件在首个 token 之前到达，所以从第一段起标签就是真的。
-                live = observed.get("tier")
-                yield (f"ivyea-agent/t{live}" if isinstance(live, int) and live else label), chunk
-            if got:
-                return
-            failures.append(f"{provider}: 返回空")
-        except Exception as exc:  # noqa: BLE001
-            failures.append(f"{provider}: {exc}")
-            _log.warning("vision provider %s failed: %s", provider, exc)
-
-    yield "error", (
-        "所有视觉 AI 提供商均不可用：\n"
-        + "\n".join(f"  · {f}" for f in failures)
-        + "\n\n已尝试的提供商顺序：" + " → ".join(chain)
-    )
+    # 标签带上档位：上层（Listing）要按档位决定哪些分析做得了。先用 /health 快照兜底，拿到 agent 上报的
+    # vision_tier 事件后换成**本次实测**的档位——旁路中途失败会就地降到 T3，只信快照会把做不了的报成真看见了。
+    snapshot = _agent_vision_chain().get("tier")
+    label = f"ivyea-agent/t{snapshot}" if isinstance(snapshot, int) and snapshot else "ivyea-agent"
+    observed: dict = {}
+    got = False
+    try:
+        async for chunk in _stream_ivyea_agent_vision(prompt, images_b64, observed):
+            got = True
+            live = observed.get("tier")
+            yield (f"ivyea-agent/t{live}" if isinstance(live, int) and live else label), chunk
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("vision failed: %s", exc)
+        yield "error", brain_error(exc)
+        return
+    if not got:
+        yield "error", brain_error("模型返回了空内容")
 
 
 async def stream_text(prompt: str) -> AsyncGenerator[tuple[str, str], None]:
-    """Streaming counterpart of ``generate_text``: yields (provider, chunk).
-
-    For llm-only skill execution where we want token-by-token UX but NO tools /
-    MCP. Uses the configured safe text chain first. On total failure yields
-    ('error', detail).
-    """
+    """generate_text 的流式版：yield (provider, 文本)，失败 yield ('error', 原因)。"""
     failures: list[str] = []
-    tried: set[str] = set()
-
-    async def _run_provider(provider: str) -> AsyncGenerator[tuple[str, str], None]:
-        tried.add(provider)
-        if provider == "ivyea-agent":
-            gen = _try_ivyea_agent(prompt, failures)
-        elif provider == "assistant":
-            gen = _try_assistant(prompt, failures)
-        elif provider == "deepseek":
-            gen = _try_deepseek(prompt, failures)
-        elif provider == "apimart":
-            gen = _try_apimart(prompt, failures)
-        else:
-            return
-        async for prov, chunk in gen:
-            if prov == "_attempt":
-                continue
-            yield prov, chunk
-
-    for provider in [p for p in _text_provider_chain() if p in ("ivyea-agent", "assistant", "deepseek", "apimart")]:
-        if provider in tried:
-            continue
-        got = False
-        async for prov, chunk in _run_provider(provider):
+    got = False
+    async for prov, chunk in _try_ivyea_agent(prompt, failures):
+        if prov != "_attempt":
             got = True
             yield prov, chunk
-        if got:
-            return
-
-    # Legacy fallback: keep Apimart reachable for older configs that still
-    # expect it, even though it is no longer part of the default text chain.
-    for provider in ("ivyea-agent", "assistant", "deepseek", "apimart"):
-        if provider in tried:
-            continue
-        got = False
-        async for prov, chunk in _run_provider(provider):
-            got = True
-            yield prov, chunk
-        if got:
-            return
-
-    yield "error", (
-        "无可用文本模型。"
-        + (" / ".join(failures) if failures else "请在「系统配置」配置 IvyeaAgent / 全局兜底大模型 / DeepSeek。")
-    )
+    if not got:
+        yield "error", brain_error("；".join(failures) or "模型返回了空内容")
 
 
 async def _stream_openai_compat(
@@ -1794,220 +1185,6 @@ async def _stream_openai_compat(
                     yield text
 
 
-async def _try_deepseek(prompt: str, failures: list[str]) -> AsyncGenerator[tuple[str, str], None]:
-    """Stream market research synthesis via DeepSeek HTTP API (true streaming).
-
-    DeepSeek uses the OpenAI-compatible streaming format, so each token
-    arrives as a separate SSE event — no waiting for the full response.
-    Falls back gracefully by pushing a diagnostic to ``failures``.
-    """
-    yield "_attempt", "deepseek"
-    key = _deepseek_key()
-    if not key:
-        failures.append(
-            "DeepSeek API key 未配置 — 在「系统配置」中添加 deepseek_api_key，"
-            "或在 ~/.hermes/.env 中设置 DEEPSEEK_API_KEY=sk-..."
-        )
-        return
-    try:
-        async for chunk in _stream_openai_compat(
-            key, "https://api.deepseek.com", "deepseek-chat", prompt
-        ):
-            yield "deepseek", chunk
-        return
-    except httpx.HTTPStatusError as exc:
-        code = exc.response.status_code if exc.response is not None else "?"
-        body = ""
-        try:
-            body = exc.response.text[:200] if exc.response is not None else ""
-        except Exception:
-            logger.debug("body = exc.response.text 失败（旁路，已忽略）", exc_info=True)
-        failures.append(f"DeepSeek HTTP {code}：{body or '请求失败'}")
-        _log.warning("deepseek failed: HTTP %s — %s", code, body)
-    except Exception as exc:
-        failures.append(f"DeepSeek 调用失败：{exc}")
-        _log.warning("deepseek failed: %s", exc)
-
-
-_HERMES_STREAM_WRAPPER = str(
-    Path(__file__).parent / "hermes_stream_wrapper.py"
-)
-
-
-def _hermes_venv_python() -> "str | None":
-    """Path to hermes-agent's venv Python (token-by-token streaming wrapper),
-    platform-aware. Returns None if not present — caller then drives hermes via
-    its plain CLI, which works on Windows and any non-venv install layout."""
-    base = Path.home() / ".hermes" / "hermes-agent" / "venv"
-    cand = base / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    return str(cand) if cand.exists() else None
-
-
-async def _stream_cli_runner(runner: str, prompt: str) -> AsyncGenerator[str, None]:
-    """Stream stdout from a CLI runner as it produces output.
-
-    For hermes: invokes hermes_stream_wrapper.py via the hermes venv Python,
-    which calls AIAgent.chat() with a stream_callback — so each token arrives
-    on stdout immediately instead of after the full response is assembled.
-
-    For codex / claude: passes the prompt as a command-line argument (their
-    own --print / exec modes already stream stdout progressively).
-
-    Raises RuntimeError if the binary is missing, the 300 s deadline is
-    exceeded, or the process exits without producing any output.
-    """
-    binary = _find_bin(runner)
-    if not binary:
-        raise RuntimeError(f"{runner} CLI 不可用")
-
-    env = build_child_env(binary)
-    env.setdefault("TERM", "dumb")
-    env.setdefault("FORCE_COLOR", "0")
-    env.setdefault("NO_COLOR", "1")
-    env.setdefault("HERMES_ACCEPT_HOOKS", "1")
-
-    # hermes 分支：自动链路已不再走它（RUNNER_ORDER/文本链均已移除），
-    # 保留仅为兼容显式传入 runner="hermes" 的调用方。
-    hermes_py = _hermes_venv_python() if runner == "hermes" else None
-    if runner == "hermes" and hermes_py:
-        # Use the streaming wrapper: prompt delivered via stdin, no argv length
-        # limit, and the wrapper calls AIAgent.chat(stream_callback=...) which
-        # fires for every token rather than waiting for the full response.
-        argv = [hermes_py, _HERMES_STREAM_WRAPPER]
-        stdin_data = prompt.encode("utf-8")
-        stdin_mode = asyncio.subprocess.PIPE
-    else:
-        # codex / claude — and hermes on Windows / non-venv installs — via plain CLI.
-        argv = _build_runner_cmd(runner, binary, prompt)
-        stdin_data = None
-        stdin_mode = asyncio.subprocess.DEVNULL
-
-    proc = await asyncio.create_subprocess_exec(
-        *argv,
-        stdin=stdin_mode,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        cwd=str(Path.home()),
-        env=env,
-        **no_window_kwargs(),
-    )
-
-    if runner == "hermes" and stdin_data is not None:
-        # Write prompt to stdin then close the pipe so the wrapper sees EOF.
-        try:
-            proc.stdin.write(stdin_data)
-            await proc.stdin.drain()
-            proc.stdin.close()
-        except Exception:
-            logger.debug("proc.stdin.write 失败（旁路，已忽略）", exc_info=True)
-
-    total_chars = 0
-    timed_out = False
-    loop = asyncio.get_running_loop()
-    # 600 s for hermes: sorftime MCP calls during synthesis add latency on top
-    # of the generation time itself. Other CLIs keep 300 s.
-    timeout_s = 600 if runner == "hermes" else 300
-    deadline = loop.time() + timeout_s
-    # Use asyncio.wait() rather than wait_for() so we never cancel the reader
-    # coroutine mid-flight; cancelling StreamReader.read() can corrupt the
-    # internal buffer on Python < 3.12.
-    read_task: asyncio.Task[bytes] = asyncio.create_task(proc.stdout.read(4096))
-
-    try:
-        while True:
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                timed_out = True
-                break
-            done, _ = await asyncio.wait([read_task], timeout=min(remaining, 30))
-            if not done:
-                # 30 s of silence: if the process already exited, the pipe
-                # won't produce EOF until the read_task drains — break out.
-                if proc.returncode is not None:
-                    read_task.cancel()
-                    break
-                continue  # still running — keep waiting
-            chunk = read_task.result()
-            if not chunk:  # EOF
-                break
-            text = _ANSI_RE.sub("", chunk.decode("utf-8", errors="replace"))
-            if text:
-                total_chars += len(text)
-                yield text
-            read_task = asyncio.create_task(proc.stdout.read(4096))
-    finally:
-        if not read_task.done():
-            read_task.cancel()
-        if proc.returncode is None:
-            proc.kill()
-            try:
-                await asyncio.wait_for(proc.communicate(), timeout=5)
-            except Exception:
-                logger.debug("asyncio.wait_for 失败（旁路，已忽略）", exc_info=True)
-
-    if timed_out:
-        raise RuntimeError(f"{runner} CLI 超时（{timeout_s}s）")
-    if total_chars == 0:
-        raise RuntimeError(
-            f"{runner} CLI 返回空内容"
-            + (f"（退出码 {proc.returncode}）" if proc.returncode else "")
-        )
-    if proc.returncode and proc.returncode != 0:
-        _log.warning("%s exited %s after streaming %d chars", runner, proc.returncode, total_chars)
-
-
-async def _try_apimart(prompt: str, failures: list[str]) -> AsyncGenerator[tuple[str, str], None]:
-    """Yield (provider, chunk) tuples from Apimart streaming; on failure
-    push a human-readable reason into ``failures`` and return.
-
-    Emits a sentinel ('_attempt', 'apimart') *before* the real network call
-    so the UI can show 'trying apimart…' without waiting for a token.
-    """
-    yield "_attempt", "apimart"
-    if not _apimart_key():
-        failures.append("Apimart 密钥未配置（系统配置 → AI 服务）")
-        return
-    try:
-        async for chunk in _stream_apimart(prompt):
-            yield "claude", chunk
-        return
-    except httpx.HTTPStatusError as exc:
-        code = exc.response.status_code if exc.response is not None else "?"
-        body_preview = ""
-        try:
-            body_preview = exc.response.text[:200] if exc.response is not None else ""
-        except Exception:
-            logger.debug("body_preview = exc.response.text 失败（旁路，已忽略）", exc_info=True)
-        if code in (401, 403):
-            failures.append(
-                f"Apimart 密钥被拒（HTTP {code}）— 该密钥可能仅有图片权限，没买 Claude 文本。"
-                " 在「系统配置 → 文本 AI 提供商」把 apimart 从列表中删掉即可避免重试。"
-                + (f"  返回: {body_preview}" if body_preview else "")
-            )
-        elif code == 429:
-            failures.append("Apimart 限流（HTTP 429）— 稍后重试或升级套餐。")
-        else:
-            failures.append(f"Apimart HTTP {code}：{body_preview or '请求失败'}")
-        _log.warning("apimart failed: HTTP %s — %s", code, body_preview)
-    except Exception as exc:
-        failures.append(f"Apimart 调用失败：{exc}")
-        _log.warning("apimart failed: %s", exc)
-
-
-async def _try_cli(runner: str, prompt: str, failures: list[str]) -> AsyncGenerator[tuple[str, str], None]:
-    """Yield ('_attempt', runner) sentinel then stream chunks from the CLI."""
-    yield "_attempt", runner
-    if not _find_bin(runner):
-        failures.append(f"{runner} CLI 未安装（PATH 找不到 / 未在「系统配置 → 外部集成路径」配置）")
-        return
-    try:
-        async for chunk in _stream_cli_runner(runner, prompt):
-            yield runner, chunk
-    except Exception as exc:
-        failures.append(f"{runner} CLI 失败：{exc}")
-        _log.warning("%s failed: %s", runner, exc)
-
-
 async def synthesize(
     mode: str,
     query: str,
@@ -2017,50 +1194,24 @@ async def synthesize(
 ) -> AsyncGenerator[tuple[str, str], None]:
     """Async generator yielding (provider_name, text_chunk) tuples.
 
-    Provider order is read from hub_settings.text_ai_providers (default
-    'assistant,deepseek,codex,claude'). deepseek uses true HTTP streaming so
-    tokens arrive immediately; CLI runners buffer their output internally and
-    are kept as fallbacks. On total failure, yields ('error', diagnostic_text).
-
     任务台里的 agent 也走这里。以前会把 ivyea-agent 从链里摘掉防嵌套，结果只配了 agent
     主脑的用户从任务台永远出不了报告；而这条路本来就是 use_tools=False 的纯文本生成，
     它调不了工具，也就套不了娃。
     """
     prompt = _build_prompt(mode, query, marketplace, data, source=source)
+    async for prov, chunk in _stream_or_error(prompt):
+        yield prov, chunk
+
+
+async def _stream_or_error(prompt: str) -> AsyncGenerator[tuple[str, str], None]:
+    """synthesize 一类的公共出口：'_attempt' 是给界面看的，失败最后给一条 ('error', 原因)。"""
     failures: list[str] = []
-    chain = _text_provider_chain()
-
-    for provider in chain:
-        if provider == "ivyea-agent":
-            gen = _try_ivyea_agent(prompt, failures)
-        elif provider == "deepseek":
-            gen = _try_deepseek(prompt, failures)
-        elif provider == "apimart":
-            gen = _try_apimart(prompt, failures)
-        elif provider == "assistant":
-            gen = _try_assistant(prompt, failures)
-        else:
-            gen = _try_cli(provider, prompt, failures)
-        got_real_chunk = False
-        async for prov, chunk in gen:
-            # '_attempt' is a UI-only sentinel; propagate it but don't
-            # count it as a successful synthesis result.
-            yield prov, chunk
-            if prov != "_attempt":
-                got_real_chunk = True
-        if got_real_chunk:
-            return
-
-    detail = (
-        "所有文本 AI 提供商均不可用：\n"
-        + "\n".join(f"  • {f}" for f in failures)
-        + "\n\n常见修法："
-        + "\n  1. 在 ~/.hermes/.env 中设置 DEEPSEEK_API_KEY=sk-xxx（或在系统配置中添加）"
-        + "\n  2. 安装 ivyea/codex/claude 任一 CLI，并在「系统配置 → 外部集成路径」配置绝对路径"
-        + "\n  3. 或在「系统配置 → AI 服务」填入有 Claude 权限的 Apimart 密钥"
-        + f"\n\n当前提供商顺序：{', '.join(chain) or '（空）'}"
-    )
-    yield "error", detail
+    got = False
+    async for prov, chunk in _try_ivyea_agent(prompt, failures):
+        yield prov, chunk
+        got = got or prov != "_attempt"
+    if not got:
+        yield "error", brain_error("；".join(failures) or "模型返回了空内容")
 
 
 async def synthesize_native(
@@ -2097,53 +1248,12 @@ async def synthesize_native(
     yield "ivyea-agent", report
 
 
-async def run_text_chain(
-    prompt: str, *, order: list[str] | None = None, agent_retrieval: bool = True
-) -> tuple[str, str]:
-    """Canonical text generation over the standard fallback chain.
-
-    The single entry point every board should use for "write me text" tasks:
-    IvyeaAgent → DeepSeek → global fallback model → Codex → Claude
-    (or a custom ``order``).
-    Returns ``(provider, text)`` for the first provider that yields output.
-    Raises ``RuntimeError`` with a diagnostic if the whole chain fails.
-
-    This is the collected (non-streaming) sibling of ``synthesize()``; use
-    ``synthesize()`` directly when you need token-by-token streaming.
-    """
-    chain = order or _text_provider_chain()
-    failures: list[str] = []
-    for provider in chain:
-        if provider == "ivyea-agent":
-            gen = _try_ivyea_agent(prompt, failures, inject_retrieval=agent_retrieval)
-        elif provider == "deepseek":
-            gen = _try_deepseek(prompt, failures)
-        elif provider == "apimart":
-            gen = _try_apimart(prompt, failures)
-        elif provider == "assistant":
-            gen = _try_assistant(prompt, failures)
-        else:
-            gen = _try_cli(provider, prompt, failures)
-        parts: list[str] = []
-        async for prov, chunk in gen:
-            if prov != "_attempt":
-                parts.append(chunk)
-        text = "".join(parts).strip()
-        if text:
-            # Observability: record which provider in the chain actually answered
-            # (and how many earlier ones were skipped/failed) for ops debugging.
-            if failures:
-                _log.info(
-                    "run_text_chain: '%s' answered after %d failure(s): %s",
-                    provider, len(failures), " | ".join(failures)[:300],
-                )
-            else:
-                _log.info("run_text_chain: '%s' answered (%d chars)", provider, len(text))
-            record_ai_call(provider, True, chars=len(text), failures=failures)
-            return provider, text
-    record_ai_call("(none)", False, failures=failures)
-    raise RuntimeError(
-        "所有文本 AI 提供商均不可用：\n"
-        + "\n".join(f"  • {f}" for f in failures)
-        + f"\n\n当前提供商顺序：{', '.join(chain) or '（空）'}"
-    )
+async def run_text_chain(prompt: str, *, agent_retrieval: bool = True) -> tuple[str, str]:
+    """各板块「写一段文字」的统一入口，返回 (provider, text)；失败抛 RuntimeError，带原因和去处。"""
+    try:
+        text = await generate_text(prompt, inject_retrieval=agent_retrieval)
+    except RuntimeError as exc:
+        record_ai_call("(none)", False, failures=[str(exc)])
+        raise
+    record_ai_call("ivyea-agent", True, chars=len(text), failures=[])
+    return "ivyea-agent", text

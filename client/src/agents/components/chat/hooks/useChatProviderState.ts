@@ -1,3 +1,4 @@
+import { DRIVEN_PROVIDERS, drivenOr } from '../../../constants/providers';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { authenticatedFetch } from '../../../utils/api';
 import type { PendingPermissionRequest, PermissionMode } from '../types/types';
@@ -81,7 +82,7 @@ export function useChatProviderState({ selectedSession, selectedProject }: UseCh
   const [permissionMode, setPermissionMode] = useState<PermissionMode>('default');
   const [pendingPermissionRequests, setPendingPermissionRequests] = useState<PendingPermissionRequest[]>([]);
   const [provider, setProvider] = useState<LLMProvider>(() => {
-    return (localStorage.getItem('selected-provider') as LLMProvider) || 'claude';
+    return drivenOr(localStorage.getItem('selected-provider'));
   });
   const [cursorModel, setCursorModel] = useState<string>(() => {
     return localStorage.getItem('cursor-model') || FALLBACK_DEFAULT_MODEL.cursor;
@@ -182,7 +183,7 @@ export function useChatProviderState({ selectedSession, selectedProject }: UseCh
   }, []);
 
   const loadProviderModels = useCallback(async (options: { bypassCache?: boolean } = {}) => {
-    const providers: LLMProvider[] = ['claude', 'cursor', 'codex', 'gemini', 'opencode', 'hermes', 'agy', 'ivyea'];
+    const providers = DRIVEN_PROVIDERS;
     const requestId = providerModelsRequestIdRef.current + 1;
     providerModelsRequestIdRef.current = requestId;
     const isHardRefresh = options.bypassCache === true;
@@ -460,6 +461,8 @@ export function useChatProviderState({ selectedSession, selectedProject }: UseCh
       throw new Error('Unable to change the active model for this session.');
     }
 
+    // 模型是每条消息带过去的：不记下来，下一条还是老模型（以前这里说「已切换」其实没切）
+    setStoredProviderModel(targetProvider, body.data.model || model);
     return {
       scope: 'session' as const,
       changed: body.data.changed === true,

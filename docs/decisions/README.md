@@ -66,6 +66,9 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0046](./0046-console-capabilities-from-routes.md) | 任务台能力从业务接口自动生成 | 2026-11-30 |
 | [0047](./0047-console-evals-on-fixed-data.md) | 任务台评测：真模型 + 隔离环境 + 固定假数据 | 2026-11-30 |
 | [0048](./0048-result-cards-known-fields-only.md) | 结果卡片只画认识的字段 | 2026-11-30 |
+| [0049](./0049-automation-reports-engine.md) | 自动化：程序取数和判断，AI 只看算好的数 | 2026-12-01 |
+| [0050](./0050-three-model-slots.md) | 模型只有三槽：主脑、看图、生图 | 2026-12-01 |
+| [0051](./0051-external-agents-only-driven.md) | 外部智能体只列有驱动的 | 2026-12-01 |
 
 ## 模板
 

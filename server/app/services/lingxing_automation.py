@@ -24,7 +24,6 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from app.core import hub_settings as _hs
-from app.services import ai_synthesis_service as _ai
 from app.services import lingxing_data as _data
 from app.services import lingxing_service as _gw
 
@@ -90,7 +89,7 @@ def _f(v: Any) -> float:
         return 0.0
 
 
-async def _collect_store(sid: int, days: int) -> List[Dict[str, Any]]:
+async def _collect_store(sid: int, days: int, problems: List[str]) -> List[Dict[str, Any]]:
     """Aggregate per-campaign metrics for one store over the last ``days`` days."""
     # campaign base data (budget/state/name)
     camps = await _data.fetch_dataset("sp_campaigns", {"sid": sid, "length": 200})
@@ -107,8 +106,9 @@ async def _collect_store(sid: int, days: int) -> List[Dict[str, Any]]:
         try:
             rep = await _data.fetch_dataset(
                 "sp_campaign_report", {"sid": sid, "report_date": day, "length": 300},
-                ttl=7 * 86400)
-        except Exception:
+                ttl=7 * 86400 if d > 3 else 6 * 3600)
+        except Exception as exc:  # noqa: BLE001
+            problems.append(str(exc))
             continue
         for r in (rep.get("rows") or []):
             cid = str(r.get("campaign_id"))
@@ -137,12 +137,16 @@ async def _collect_store(sid: int, days: int) -> List[Dict[str, Any]]:
     return out
 
 
-async def _collect(sids: List[int], days: int, max_campaigns: int) -> List[Dict[str, Any]]:
+async def _collect(sids: List[int], days: int, max_campaigns: int,
+                   problems: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """problems 收集取数失败的原因：一家都没取到和「确实没有广告」必须分得开。"""
     rows: List[Dict[str, Any]] = []
+    problems = problems if problems is not None else []
     for sid in sids:
         try:
-            rows.extend(await _collect_store(sid, days))
-        except _gw.LingXingError:
+            rows.extend(await _collect_store(sid, days, problems))
+        except _gw.LingXingError as exc:
+            problems.append(str(exc))
             continue
     rows.sort(key=lambda x: x["spend"], reverse=True)
     return rows[:max_campaigns]
@@ -164,7 +168,7 @@ def _build_prompt(metrics: List[Dict[str, Any]], days: int, max_pct: int) -> str
 4. 给出量化依据（引用 ACOS/ROAS/CTR/CVR/花费/订单）与预期影响、置信度(0~1)、风险(low/medium/high)。
 5. **只输出 JSON**，不要任何额外文字，结构如下：
 {{
-  "summary": "一句话总体判断",
+  "summary": "一句话总体判断，40 字以内，不要引用编号",
   "proposals": [
     {{
       "sid": <int>, "campaign_id": "<str>", "campaign_name": "<str>",
@@ -235,11 +239,14 @@ async def run_once(trigger: str = "manual") -> Dict[str, Any]:
             max_pct = int(_hs.get("lingxing_max_change_pct") or 20)
             sids = await _resolve_sids()
             run["scope"] = {"sids": sids, "days": days, "max_campaigns": max_c}
-            metrics = await _collect(sids, days, max_c)
+            problems: List[str] = []
+            metrics = await _collect(sids, days, max_c, problems)
             run["metrics"] = metrics
             run["status"] = "analyzing"
             _save_run(run)
 
+            if not metrics and problems:
+                raise _gw.LingXingError(f"领星取数失败 {len(problems)} 次，一条广告数据都没拿到：{problems[0]}")
             if not metrics:
                 run.update(status="done", summary="窗口内无广告数据，无建议。",
                            proposals=[], finished_at=datetime.now(timezone.utc).isoformat())
@@ -250,10 +257,7 @@ async def run_once(trigger: str = "manual") -> Dict[str, Any]:
             from app.services import lingxing_operate as _op
             prompt = _build_prompt(metrics, days, max_pct)
             provider = _hs.get("lingxing_analysis_provider") or "ivyea-agent"
-            try:
-                raw = await _op._review_generate(provider, prompt)
-            except Exception:  # noqa: BLE001 — configured provider unavailable → default chain
-                raw = await _ai.generate_text(prompt)
+            raw = await _op._review_generate(provider, prompt)
             parsed = _parse_json(raw)
             proposals = _enforce_guardrails(parsed.get("proposals") or [], max_pct)
             run.update(status="done", summary=parsed.get("summary", ""),
@@ -297,21 +301,41 @@ def start_background_run(trigger: str = "manual") -> str:
 
 
 # --- scheduler --------------------------------------------------------------
+def _int_setting(key: str, default: int, lo: int, hi: int) -> int:
+    """0 是有效值（周一 / 0 点 / 整点），不能用 `or default` 兜底。"""
+    v = _hs.get(key)
+    try:
+        n = int(v) if v is not None and v != "" else default
+    except (TypeError, ValueError):
+        n = default
+    return n if lo <= n <= hi else default
+
+
+def advisory_time() -> "tuple[int, int, int]":
+    """(weekday 0=周一…6=周日, 时, 分)。"""
+    return (_int_setting("lingxing_auto_weekday", 0, 0, 6), _int_setting("lingxing_auto_hour", 9, 0, 23),
+            _int_setting("lingxing_auto_minute", 0, 0, 59))
+
+
+def due(now: datetime, last_fired_date: Optional[str]) -> bool:
+    """到了设定那天的设定时刻、这一小时内、今天还没跑过。每分钟醒一次检查，分钟才不会被错过。"""
+    wd, hr, mn = advisory_time()
+    return now.weekday() == wd and now.hour == hr and now.minute >= mn and last_fired_date != now.strftime("%Y-%m-%d")
+
+
 async def scheduler_loop() -> None:
-    """Weekly trigger: wakes every ~20 min, fires once on the configured
-    weekday+hour. Best-effort; gated by ``lingxing_auto_enabled``."""
+    """Weekly trigger: wakes every minute, fires once on the configured
+    weekday+hour:minute. Best-effort; gated by ``lingxing_auto_enabled``."""
     last_fired_date: Optional[str] = None
     while True:
         try:
             if _hs.get("lingxing_auto_enabled") and _gw.is_master_enabled():
                 now = datetime.now()
                 today = now.strftime("%Y-%m-%d")
-                wd = int(_hs.get("lingxing_auto_weekday") or 0)
-                hr = int(_hs.get("lingxing_auto_hour") or 9)
-                if now.weekday() == wd and now.hour == hr and last_fired_date != today:
+                if due(now, last_fired_date):
                     last_fired_date = today
                     logger.info("lingxing auto run firing (%s)", today)
                     await run_once(trigger="scheduled")
         except Exception as e:  # noqa: BLE001
             logger.warning("lingxing auto scheduler error: %s", e)
-        await asyncio.sleep(1200)
+        await asyncio.sleep(60)

@@ -100,9 +100,9 @@ export default function SidebarProjectSessions({
       </div>
 
       <Button
-        variant="default"
+        variant="ghost"
         size="sm"
-        className="hidden h-8 w-full justify-start gap-2 bg-primary text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 md:flex"
+        className="hidden h-8 w-full justify-start gap-2 text-xs font-medium text-primary transition-colors hover:bg-primary/10 md:flex"
         onClick={() => onNewSession(project)}
       >
         <Plus className="h-3 w-3" />

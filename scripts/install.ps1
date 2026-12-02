@@ -314,7 +314,7 @@ Write-Host "  如果需要查看启动日志/排错，可双击「启动 IvyeaOp
 Write-Host "  想让同一局域网（同 Wi-Fi/路由器）下的其他电脑、手机也能用？"
 Write-Host "    双击「启动 IvyeaOps (局域网共享).bat」——它会自动探测本机 IP、放行防火墙，"
 Write-Host "    并在窗口里显示让别人访问的网址，对方浏览器打开即可，无需安装任何东西。" -ForegroundColor Yellow
-Write-Host "  首次登录后会有向导，按提示填一个「全局兜底大模型」即可用全部 AI 功能。"
+Write-Host "  首次登录后会有向导，按提示连上 AI 模型即可用全部 AI 功能。"
 Write-Host "  注意：Windows 上终端(PTY)板块不可用，其余功能均正常。"
 Write-Host ""
 $go = Read-Host "现在就启动吗？(Y/n)"

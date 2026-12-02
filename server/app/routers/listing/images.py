@@ -20,8 +20,9 @@ from pydantic import BaseModel
 
 from app.core.security import require_user
 
+from app.services import image_model as _im
 from .common import (
-    _apimart_base, _apimart_key, _fetch_image_bytes, project_row,
+    _fetch_image_bytes, project_row,
 )
 from .jobs import JobHandle, start_job
 from .visuals import (
@@ -193,11 +194,7 @@ def _crop_safe_zone_note(target_size: str, provider_size: str) -> str:
 async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
                              slot: str) -> str:
     """提交生图任务，返回 task_id。"""
-    if not _apimart_key():
-        raise HTTPException(
-            400,
-            "Apimart 密钥未配置 — 请在「系统配置 → AI 服务」填入有 gpt-image-2 权限的密钥。",
-        )
+    ic = _im.require()
     from app.services.listing_image_compositor import parse_size
     target_w, target_h = parse_size(size)
     ratio = target_w / target_h if target_h else 1.0
@@ -216,7 +213,7 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
     crop_note = _crop_safe_zone_note(size, provider_size)
     if crop_note:
         prompt = f"{crop_note}\n\n{prompt}"
-    base_body = {"model": "gpt-image-2", "prompt": prompt, "n": 1, "size": provider_size}
+    base_body = {"model": ic["model"], "prompt": prompt, "n": 1, "size": provider_size}
     if ref_urls:
         base_body["image_urls"] = ref_urls[:2]
 
@@ -225,14 +222,15 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
     # first and gracefully fall back to a plain request if it is rejected.
     attempts = [{**base_body, "input_fidelity": "high"}, base_body] if ref_urls else [base_body]
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(45, connect=20)) as client:
+    # 同步出图的平台一次要 60~90 秒才回，45 秒会把已经付过钱的图掐掉
+    async with httpx.AsyncClient(timeout=httpx.Timeout(240, connect=20)) as client:
         logger.info("[generate-image] slot=%s ref_urls=%s fidelity=%s",
                     slot, len(ref_urls), "high" if ref_urls else "n/a")
         resp = None
         for idx, attempt in enumerate(attempts):
             resp = await client.post(
-                f"{_apimart_base()}/images/generations",
-                headers={"Authorization": f"Bearer {_apimart_key()}", "Content-Type": "application/json"},
+                f"{ic['base_url']}/images/generations",
+                headers=_im.headers(ic),
                 json=attempt,
             )
             if resp.status_code == 200:
@@ -246,11 +244,18 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
                 break
         if resp is None or resp.status_code != 200:
             raise HTTPException(502, f"图片生成提交失败: {resp.text[:300] if resp is not None else 'no response'}")
-        submit_data = resp.json()
-        task_id = submit_data.get("data", [{}])[0].get("task_id")
+        task_id = _im.task_of(resp.json())      # 同步返回图片的平台也归成一个任务号
         if not task_id:
-            raise HTTPException(502, f"未返回task_id: {resp.text[:300]}")
-        return str(task_id)
+            raise HTTPException(502, f"生图接口既没返回任务号也没返回图片：{resp.text[:300]}")
+        return task_id
+
+
+def _store_generated(raw: bytes, size: str, project_id: str, provider_url: str) -> dict:
+    from app.routers.image_translate import save_bytes_to_workspace
+    from app.services.listing_image_compositor import normalise_canvas, technical_quality
+    normalised = normalise_canvas(raw, size, mode="cover")
+    item = save_bytes_to_workspace(normalised, source="listing", project_id=project_id)
+    return {"url": item["url"], "provider_url": provider_url, "technical_qa": technical_quality(normalised, size)}
 
 
 async def _await_generation(project_id: str, task_id: str, size: str,
@@ -258,6 +263,14 @@ async def _await_generation(project_id: str, task_id: str, size: str,
     """服务端轮询直到任务完成，画布规范化后保存到工作区，返回 {url, technical_qa}。"""
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,160}", task_id):
         raise HTTPException(400, "无效的生图任务 ID")
+    local = _im.sync_result(task_id)
+    if local is not None:
+        raw, src = local
+        if not raw:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=20)) as client:
+                raw = await _fetch_image_bytes(client, src)
+        return _store_generated(raw, size, project_id, src)
+    ic = _im.require()
     loop = asyncio.get_event_loop()
     deadline = loop.time() + deadline_seconds
     tick = 0
@@ -269,8 +282,8 @@ async def _await_generation(project_id: str, task_id: str, size: str,
                 on_tick(tick)
             try:
                 poll = await client.get(
-                    f"{_apimart_base()}/tasks/{task_id}",
-                    headers={"Authorization": f"Bearer {_apimart_key()}"},
+                    f"{ic['base_url']}/tasks/{task_id}",
+                    headers=_im.headers(ic),
                 )
             except Exception:
                 continue  # transient network failure — keep waiting, task is paid
@@ -286,15 +299,7 @@ async def _await_generation(project_id: str, task_id: str, size: str,
                 continue
             # Providers may return a different aspect ratio. Normalise locally.
             raw = await _fetch_image_bytes(client, state["provider_url"])
-            from app.services.listing_image_compositor import normalise_canvas, technical_quality
-            normalised = normalise_canvas(raw, size, mode="cover")
-            from app.routers.image_translate import save_bytes_to_workspace
-            item = save_bytes_to_workspace(normalised, source="listing", project_id=project_id)
-            return {
-                "url": item["url"],
-                "provider_url": state["provider_url"],
-                "technical_qa": technical_quality(normalised, size),
-            }
+            return _store_generated(raw, size, project_id, state["provider_url"])
     raise HTTPException(504, "生图任务等待超过 8 分钟，请稍后在历史里重试（任务未重复提交）")
 
 

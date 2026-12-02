@@ -44,7 +44,7 @@ git -c credential.interactive=never clone https://gitee.com/hectorxue/IvyeaOps.g
 
 - 想强制开启：`IVYEA_CN=1 bash scripts/install.sh`
 - 想关闭（国际网络误判时）：`IVYEA_CN=0 bash scripts/install.sh`
-- **Hermes 慢**：这俩是境外官方安装器（下载 uv/Node 等），可选、可稍后单独重试；镜像只能加速它们内部的 Python 依赖，二进制下载绕不开。不想等就先跳过，配个「全局兜底大模型」先用起来。
+- **Hermes 慢**：这俩是境外官方安装器（下载 uv/Node 等），可选、可稍后单独重试；镜像只能加速它们内部的 Python 依赖，二进制下载绕不开。不想等就先跳过，在系统配置里连上 AI 模型先用起来。
 
 ---
 
@@ -159,14 +159,14 @@ npm run build
 
 **Listing 生成提示词 / 文案「Network Error」**
 长 AI 请求被提前掐断。最新版已把前端超时拉到 15 分钟、nginx 对应接口放宽到 900s，慢的 hermes 也能跑完。仍失败时：
-- 确认配了**至少一个可用文本模型**：hermes（已装），或在「系统配置 → AI 模型」卡里配一个 OpenAI 兼容模型（推荐 **DeepSeek**：快、便宜、国内直连）。
+- 到「系统配置 → AI 模型」点「检查」，确认主脑连得上（推荐 **DeepSeek**：快、便宜、国内直连）。
 - 看后端日志定位：`journalctl -u ivyea-ops -n 50`（systemd）或服务窗口输出。
 
-**`vision provider apimart failed: 403` / 图片分析失败**
-**apimart 只有图片生成功能，没有文本/视觉**（调 `/v1/messages` 必 403，这是预期、不是 key 失效）。要用「AI 图片分析（识别卖点）」需配 **openai key** 或一个**支持视觉的全局兜底模型**（如 GPT‑4o 系）。apimart 仅用于生图（任务台作图 / Listing 主图）。
+**图片分析失败 / 说没有视觉能力**
+看图需要一个支持图片输入的模型：主脑自己能看图就用主脑，不能就到「系统配置 → 更多设置 → 看图模型」配一个（硅基流动的 Qwen3-VL 有免费档）。只生图的平台不能拿来看图。
 
 **所有 AI 板块都失败**
-配一个「全局兜底大模型」即可全站可用——这是开箱即用的关键。首启向导有这一步。
+文字类 AI 只有一个出口：主脑。到「系统配置 → AI 模型」点「检查」，卡片会写明是 Key 不对、余额不足还是网络不通。
 
 ---
 

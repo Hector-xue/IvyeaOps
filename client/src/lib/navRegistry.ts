@@ -41,6 +41,8 @@ export type BoardEntry = {
    */
   icon: string;
   label: string;
+  /** 一句话说它是干什么的，板块目录里显示。 */
+  desc?: string;
   group: NavGroup;
   /** 顶栏面包屑文案（如 "~/首页"）；省略则显示 "~/"。 */
   pathLabel?: string;
@@ -98,11 +100,11 @@ export const BOARDS: BoardEntry[] = [
   {
     // 经营分析：生意整体怎么样、为什么（领星产品表现按天入本地仓）。只有管理员 ——
     // 和我的店铺一样是自家经营数据，后端 /api/bi 挂着 require_admin。
-    to: "/bi", icon: "bi", label: "经营分析", group: "tools", legacySection: "运营",
+    to: "/bi", icon: "bi", label: "经营分析", desc: "销售、广告、利润看板", group: "tools", legacySection: "运营",
     pathLabel: "~/经营分析", admin: true, ready: true,
   },
   {
-    to: "/dashboard", icon: "home", label: "市场看板", group: "tools", legacySection: "运营",
+    to: "/dashboard", icon: "home", label: "市场看板", desc: "大盘、关键词、竞品", group: "tools", legacySection: "运营",
     pathLabel: "~/市场看板", ready: true,
     // 原「领星 ERP」板块的场景芯片。板块并进来了，芯片就得跟过来 ——
     // sceneChips() 是从这张表派生的，跟着板块一起删掉的话，任务台首页会
@@ -115,11 +117,11 @@ export const BOARDS: BoardEntry[] = [
   {
     // 我的店铺：原驾驶舱的经营侧（领星）。只有管理员 —— 广告看板能发起会改线上
     // 投放的调整，后端 /api/cockpit 与 /api/lingxing 也有真闸。
-    to: "/store", icon: "store", label: "我的店铺", group: "tools", legacySection: "运营",
+    to: "/store", icon: "store", label: "我的店铺", desc: "广告、利润、库存、工单", group: "tools", legacySection: "运营",
     pathLabel: "~/我的店铺", admin: true, ready: true,
   },
   {
-    to: "/market", icon: "market", label: "市场调研", group: "tools", legacySection: "运营",
+    to: "/market", icon: "market", label: "市场调研", desc: "词和 ASIN 的调研", group: "tools", legacySection: "运营",
     pathLabel: "~/市场调研", keepAlive: true, ready: true,
     scene: {
       icon: "market", label: "市场调研",
@@ -127,7 +129,7 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
-    to: "/playbook", icon: "playbook", label: "打法推荐", group: "tools", legacySection: "运营",
+    to: "/playbook", icon: "playbook", label: "打法推荐", desc: "打法和投放节奏", group: "tools", legacySection: "运营",
     pathLabel: "~/打法推荐", keepAlive: true, ready: true,
     scene: {
       icon: "playbook", label: "打法推荐",
@@ -135,7 +137,7 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
-    to: "/listing", icon: "listing", label: "Listing 工作台", group: "tools", legacySection: "运营",
+    to: "/listing", icon: "listing", label: "Listing 工作台", desc: "采集、文案、整套主图", group: "tools", legacySection: "运营",
     pathLabel: "~/Listing 工作台", admin: true, key: "listing", ready: true,
     scene: {
       icon: "listing", label: "Listing 诊断",
@@ -143,11 +145,11 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
-    to: "/image-translate", icon: "translate", label: "图片翻译", group: "tools", legacySection: "运营",
+    to: "/image-translate", icon: "translate", label: "图片翻译", desc: "图里的字换成别的语言", group: "tools", legacySection: "运营",
     pathLabel: "~/图片翻译", admin: true, key: "image-translate", ready: true,
   },
   {
-    to: "/tools", icon: "analysis", label: "分析工具", group: "tools", legacySection: "运营",
+    to: "/tools", icon: "analysis", label: "分析工具", desc: "审计、流量、评论分析", group: "tools", legacySection: "运营",
     pathLabel: "~/分析工具", admin: true, key: "tools", keepAlive: true, ready: true,
     scene: {
       icon: "analysis", label: "关键词竞争",
@@ -165,20 +167,20 @@ export const BOARDS: BoardEntry[] = [
   // AI 问答 / AI 生图不再是独立板块 —— 问答就是任务台不带工具的那一档，作图由
   // 任务台的 image_generate 工具调同一条链路（两条路由重定向到 /console）。
   {
-    to: "/brain?tab=governance", path: "/brain", icon: "brain", label: "知识库",
+    to: "/brain?tab=governance", path: "/brain", icon: "brain", label: "知识库", desc: "资料、问答、记忆",
     group: "tools", legacySection: "知识",
     pathLabel: "~/知识库", admin: true, key: "brain", ready: true,
   },
   {
-    to: "/terminal", icon: "terminal", label: "服务器终端", group: "tools", legacySection: "系统",
+    to: "/terminal", icon: "terminal", label: "服务器终端", desc: "在网页里用命令行", group: "tools", legacySection: "系统",
     pathLabel: "~/服务器终端", admin: true, key: "terminal", persistent: true, ready: true,
   },
   {
-    to: "/servmon", icon: "monitor", label: "服务器监控", group: "tools", legacySection: "系统",
+    to: "/servmon", icon: "monitor", label: "服务器监控", desc: "进程、内存、用量", group: "tools", legacySection: "系统",
     pathLabel: "~/服务器监控", admin: true, key: "servmon", ready: true,
   },
   {
-    to: "/agents", icon: "agents", label: "外部智能体", group: "tools", legacySection: "系统",
+    to: "/agents", icon: "agents", label: "外部智能体", desc: "Claude Code、Codex 等", group: "tools", legacySection: "系统",
     pathLabel: "~/外部智能体", admin: true, key: "agents",
     persistent: true, fullPage: true, ready: true,
   },

@@ -35,7 +35,7 @@ class ReadRequest(BaseModel):
 
 
 _AUTO_CONFIG_KEYS = [
-    "lingxing_auto_enabled", "lingxing_auto_weekday", "lingxing_auto_hour",
+    "lingxing_auto_enabled", "lingxing_auto_weekday", "lingxing_auto_hour", "lingxing_auto_minute",
     "lingxing_auto_report_days", "lingxing_auto_stores", "lingxing_auto_max_campaigns",
     "lingxing_max_change_pct",
 ]
@@ -295,7 +295,7 @@ async def help_doc() -> Dict[str, Any]:
 async def review_providers() -> Dict[str, Any]:
     cfg = _hs.load()
     return {"available": lxo.available_providers(),
-            "review_providers": cfg.get("lingxing_review_providers") or "ivyea-agent,deepseek,assistant",
+            "review_providers": cfg.get("lingxing_review_providers") or "ivyea-agent,ivyea-agent,ivyea-agent",
             "analysis_provider": cfg.get("lingxing_analysis_provider") or "ivyea-agent",
             "personas": [p[0] for p in lxo._REVIEWERS],
             "rules_doc": _hs.get("lingxing_rules_doc") or "",

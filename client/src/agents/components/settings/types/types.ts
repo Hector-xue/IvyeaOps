@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { LLMProvider } from '../../../types/app';
 import type { ProviderAuthStatus } from '../../provider-auth/types';
 
-export type SettingsMainTab = 'agents' | 'plugins';
+export type SettingsMainTab = 'agents';
 export type AgentProvider = LLMProvider;
 export type AgentCategory = 'account' | 'permissions' | 'mcp';
 export type ProjectSortOrder = 'name' | 'date';
@@ -60,8 +60,6 @@ export type SettingsStoragePayload = {
 export type SettingsProps = {
   isOpen: boolean;
   onClose: () => void;
-  projects?: SettingsProject[];
-  initialTab?: string;
 };
 
 export type SetState<T> = Dispatch<SetStateAction<T>>;

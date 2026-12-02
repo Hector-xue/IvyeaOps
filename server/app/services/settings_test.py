@@ -56,48 +56,6 @@ def _hub_get(key: str) -> str:
 # Probe handlers
 # ---------------------------------------------------------------------------
 
-async def _probe_apimart(key: str) -> Dict[str, Any]:
-    if not key:
-        return _err("未填写")
-    base = (_hub_get("apimart_base") or "https://api.apimart.ai/v1").rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as c:
-            r = await c.get(f"{base}/models", headers={"Authorization": f"Bearer {key}"})
-        if r.status_code == 200:
-            try:
-                data = r.json()
-                models = data.get("data") or data.get("models") or []
-                n = len(models) if isinstance(models, list) else 0
-                return _ok(f"密钥有效（可见 {n} 个模型）" if n else "密钥有效")
-            except Exception:
-                return _ok("HTTP 200")
-        if r.status_code in (401, 403):
-            return _err(f"鉴权失败 (HTTP {r.status_code})，检查密钥是否过期或额度耗尽")
-        return _err(f"HTTP {r.status_code}：{r.text[:120]}")
-    except httpx.ConnectError:
-        return _err("连接失败（DNS / 网络 / 防火墙）")
-    except httpx.TimeoutException:
-        return _err(f"超时（>{_DEFAULT_TIMEOUT}s）")
-    except Exception as e:
-        return _err(f"异常：{e}")
-
-
-async def _probe_apimart_base(url: str) -> Dict[str, Any]:
-    if not url:
-        return _err("未填写")
-    if not url.startswith("http"):
-        return _err("应以 http(s):// 开头")
-    try:
-        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as c:
-            r = await c.get(url.rstrip("/") + "/models", headers={"Authorization": "Bearer test"})
-        # Even 401 means the endpoint is reachable and OpenAI-compatible.
-        if r.status_code in (200, 401, 403):
-            return _ok(f"端点可达 (HTTP {r.status_code})")
-        return _err(f"HTTP {r.status_code}")
-    except Exception as e:
-        return _err(f"无法连接：{e}")
-
-
 async def _probe_sorftime(key: str) -> Dict[str, Any]:
     if not key:
         return _err("未填写")
@@ -199,22 +157,6 @@ async def _probe_sellersprite(key: str) -> Dict[str, Any]:
         return _err("MCP 未返回工具，请检查 key 或开通的接口权限")
     except Exception as e:  # noqa: BLE001
         return _err(str(e)[:200])
-
-
-async def _probe_openai(key: str) -> Dict[str, Any]:
-    if not key:
-        return _err("未填写")
-    try:
-        async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as c:
-            r = await c.get("https://api.openai.com/v1/models",
-                            headers={"Authorization": f"Bearer {key}"})
-        if r.status_code == 200:
-            return _ok("密钥有效")
-        if r.status_code in (401, 403):
-            return _err(f"鉴权失败 (HTTP {r.status_code})")
-        return _err(f"HTTP {r.status_code}")
-    except Exception as e:
-        return _err(f"调用失败：{e}")
 
 
 async def _probe_url(url: str, *, label: str = "URL") -> Dict[str, Any]:
@@ -407,44 +349,14 @@ async def _probe_feishu_app() -> Dict[str, Any]:
 # Public dispatch
 # ---------------------------------------------------------------------------
 
-_KNOWN_TEXT_PROVIDERS = {"ivyea-agent", "assistant", "deepseek", "codex", "claude", "hermes", "apimart"}
-_KNOWN_VISION_PROVIDERS = {"openai", "assistant", "apimart"}
-
-
-async def _probe_text_provider(provider: str, label: str) -> Dict[str, Any]:
-    """Real round-trip through one configured text provider, so a wrong
-    key/model/base is caught here instead of at runtime in a panel."""
-    from app.services import ai_synthesis_service
-    try:
-        text = await asyncio.wait_for(
-            ai_synthesis_service.generate_text_provider(provider, "只回复两个字：可用"), timeout=40.0)
-        return _ok(f"{label} 可用（返回 {len(text)} 字）") if text.strip() else _err(f"{label} 返回空")
-    except asyncio.TimeoutError:
-        return _err(f"{label} 超时（>40s）")
-    except Exception as e:  # noqa: BLE001
-        return _err(f"{label} 不可用：{str(e)[:160]}")
-
-
-def _validate_provider_list(val: str, known: set, label: str) -> Dict[str, Any]:
-    items = [p.strip().lower() for p in (val or "").split(",") if p.strip()]
-    if not items:
-        return _err("未填写")
-    bad = [p for p in items if p not in known]
-    if bad:
-        return _err(f"未知 provider：{', '.join(bad)}（可用：{', '.join(sorted(known))}）")
-    return _ok(f"顺序合法：{' → '.join(items)}")
-
-
 async def _probe_image_gen(base: str = "") -> Dict[str, Any]:
-    """Lightweight reachability check for the image-gen endpoint (custom or
-    Apimart). Hits {base}/models — a real generation would cost money/time."""
-    base = (base or _hub_get("image_base_url") or _hub_get("apimart_base")
-            or "https://api.apimart.ai/v1").strip()
-    key = (_hub_get("image_api_key") or _hub_get("apimart_key")).strip()
+    """生图接口通不通：只查 {base}/models，不真出图（出一张要花钱、要一分钟）。"""
+    base = (base or _hub_get("image_base_url")).strip()
+    key = _hub_get("image_api_key").strip()
     if not base:
         return _err("未填写接口地址")
     if not key:
-        return _err("未填写 API Key（自定义留空时会复用 Apimart Key）")
+        return _err("未填写 API Key")
     try:
         async with httpx.AsyncClient(timeout=_DEFAULT_TIMEOUT) as c:
             r = await c.get(base.rstrip("/") + "/models",
@@ -464,43 +376,28 @@ async def test_value(key: str, value: Optional[str]) -> Dict[str, Any]:
     """Test one setting. `value` is the in-flight (unsaved) value; when
     None or empty, falls back to the persisted value.
 
-    Provider *bundles* (assistant_*, deepseek, …) are validated by a real
-    round-trip through the SAVED config — save the section first, then 测试."""
+    模型这类成组的配置走真实调用，用的是**已保存**的值：先保存再测。"""
     val = value.strip() if value else _hub_get(key)
 
     # Map keys to probes
-    if key == "apimart_key":
-        return await _probe_apimart(val)
-    if key == "apimart_base":
-        return await _probe_apimart_base(val)
     if key == "sorftime_key":
         return await _probe_sorftime(val)
     if key == "sif_key":
         return await _probe_sif(val)
     if key == "sellersprite_key":
         return await _probe_sellersprite(val)
-    if key == "openai_api_key":
-        return await _probe_openai(val)
     if key in ("ivyea_agent_url", "ivyea_agent_token"):
         return await _probe_ivyea_agent(_hub_get("ivyea_agent_url") or "http://127.0.0.1:8765")
 
     # Text-provider configs → real round-trip through the saved config.
-    if key == "deepseek_api_key":
-        return await _probe_text_provider("deepseek", "DeepSeek")
-    if key in ("assistant_provider", "assistant_model", "assistant_api_key", "assistant_base_url"):
-        return await _probe_text_provider("assistant", "全局兜底大模型")
     if key in ("ivyea_agent_provider", "ivyea_agent_model", "ivyea_agent_api_key", "ivyea_agent_base_url"):
         return await _probe_ivyea_agent(_hub_get("ivyea_agent_url") or "http://127.0.0.1:8765")
-    if key == "text_ai_providers":
-        return _validate_provider_list(val, _KNOWN_TEXT_PROVIDERS, "文本 provider 链")
-    if key == "vision_ai_providers":
-        return _validate_provider_list(val, _KNOWN_VISION_PROVIDERS, "视觉 provider 链")
     if key == "image_base_url":
         return await _probe_image_gen(base=val)
     if key in ("image_api_key", "image_model"):
         return await _probe_image_gen()
 
-    if key in ("dashboard_url", "terminal_url"):
+    if key == "terminal_url":
         return await _probe_url(val)
 
     if key == "alert_webhook":
@@ -526,15 +423,8 @@ async def test_value(key: str, value: Optional[str]) -> Dict[str, Any]:
 
 # 一键自检：对每个已配置项跑真实在线测试，让管理员一眼看清"配了但用不了"的项。
 _SELF_CHECK_KEYS = [
-    ("apimart_key", "图片生成 Apimart Key"),
-    ("apimart_base", "Apimart 地址"),
-    ("image_base_url", "自定义生图接口"),
-    ("text_ai_providers", "文本 provider 链"),
-    ("deepseek_api_key", "DeepSeek Key"),
-    ("assistant_api_key", "全局兜底大模型"),
+    ("image_base_url", "生图接口"),
     ("ivyea_agent_url", "IvyeaAgent 本地服务"),
-    ("vision_ai_providers", "视觉 provider 链"),
-    ("openai_api_key", "OpenAI 视觉 Key"),
     ("sorftime_key", "Sorftime Key"),
     ("sif_key", "SIF Key"),
     ("sellersprite_key", "卖家精灵 Key"),

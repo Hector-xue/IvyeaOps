@@ -1,10 +1,7 @@
 """视觉三档降级链在 IvyeaOps 侧的判定与排序。
 
-盯住三个具体故障：
-  1. 只看主脑 caps.vision → 主脑是纯文本模型时整条视觉链被判死，Listing 静默空转；
-  2. agent 恒排链首这条**文本链**的规矩被照抄到视觉链 → 只有 T3（本地 CV 读数）
-     的 agent 顶掉了真视觉模型，纯粹的质量倒退；
-  3. 视觉槽只读 vision_* → 只配了全局兜底槽的存量用户拿不到 T2。
+盯住的故障：只看主脑 caps.vision → 主脑是纯文本模型时整条视觉链被判死，Listing 静默空转。
+老的「OpenAI 视觉 key / 全局兜底槽」已搬进独立的看图槽（见 tests/test_settings_migrate.py）。
 """
 from __future__ import annotations
 
@@ -15,12 +12,8 @@ import pytest
 def ai(monkeypatch):
     from app.services import ai_synthesis_service as mod
     # 默认清干净：每个用例自己声明有哪些 provider，避免被本机真实配置带偏。
-    monkeypatch.setattr(mod, "_openai_key", lambda: "")
-    monkeypatch.setattr(mod, "_assistant_vision_cfg", lambda: None)
     monkeypatch.setattr(mod, "_agent_vision_chain", lambda: {})
     monkeypatch.setattr(mod, "_ivyea_agent_vision_available", lambda: False)
-    from app.core import hub_settings
-    monkeypatch.setattr(hub_settings, "get", lambda key, default=None: "" if key == "vision_ai_providers" else default)
     return mod
 
 
@@ -42,29 +35,12 @@ def test_text_only_main_brain_no_longer_kills_the_chain(ai, monkeypatch):
     assert "RapidOCR" in ai.vision_tier_label()
 
 
-def test_local_cv_agent_must_not_outrank_a_real_vision_model(ai, monkeypatch):
-    """核心排序规则：只有 T3 的 agent 要排到真视觉 provider **之后**。
-
-    agent 是本产品的一等 provider，文本链里恒第一；但视觉链里 T3 给的是读数
-    而不是画面，让它顶掉 openai/assistant 里坐着的真视觉模型是质量倒退。
-    """
-    monkeypatch.setattr(ai, "_agent_vision_chain", lambda: _agent_at(3))
-    monkeypatch.setattr(ai, "_ivyea_agent_vision_available", lambda: True)
-    monkeypatch.setattr(ai, "_openai_key", lambda: "sk-real")
-
-    chain = ai._vision_provider_chain()
-    assert chain == ["openai", "ivyea-agent"]      # 真视觉在前，T3 兜底在后
-    assert ai.vision_tier() == 1                   # 实际生效的是真视觉模型
-
-
 @pytest.mark.parametrize("tier", [1, 2])
 def test_agent_keeps_pole_position_when_it_really_sees(ai, monkeypatch, tier):
     """T1/T2 是真的看得见画面，agent 保持链首（与文本链一致）。"""
     monkeypatch.setattr(ai, "_agent_vision_chain", lambda: _agent_at(tier))
     monkeypatch.setattr(ai, "_ivyea_agent_vision_available", lambda: True)
-    monkeypatch.setattr(ai, "_openai_key", lambda: "sk-real")
-
-    assert ai._vision_provider_chain()[0] == "ivyea-agent"
+    assert ai._vision_provider_chain() == ["ivyea-agent"]
     assert ai.vision_tier() == tier
 
 
@@ -99,23 +75,6 @@ def test_vision_slot_push_prefers_the_dedicated_slot():
     })
     assert got["model"] == "Qwen/Qwen2.5-VL-72B"
     assert got["provider"] == "siliconflow"
-
-
-def test_vision_slot_push_falls_back_to_the_global_assistant_slot():
-    """只配了全局兜底槽的存量用户也要拿到 T2，不能停在 T3。"""
-    from app.services.ivyea_agent_service import _agent_vision_payload
-
-    got = _agent_vision_payload({
-        "assistant_provider": "openai", "assistant_api_key": "sk-a",
-        "assistant_vision_model": "gpt-4o",
-    })
-    assert got["model"] == "gpt-4o" and got["provider"] == "openai"
-
-    # 没有专门的视觉模型时退到 assistant_model
-    got2 = _agent_vision_payload({
-        "assistant_provider": "openai", "assistant_api_key": "sk-a", "assistant_model": "gpt-4o-mini",
-    })
-    assert got2["model"] == "gpt-4o-mini"
 
 
 def test_empty_slot_resolves_to_a_clear_payload():

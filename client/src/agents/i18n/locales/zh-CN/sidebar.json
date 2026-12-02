@@ -4,7 +4,7 @@
     "newProject": "新建项目",
     "deleteProject": "移除项目",
     "renameProject": "重命名项目",
-    "noProjects": "未找到项目",
+    "noProjects": "还没有文件夹",
     "loadingProjects": "加载项目中...",
     "searchPlaceholder": "搜索项目...",
     "projectNamePlaceholder": "项目名称",
@@ -17,7 +17,7 @@
     "projects": "项目",
     "noMatchingProjects": "未找到匹配的项目",
     "tryDifferentSearch": "尝试调整您的搜索词",
-    "runClaudeCli": "在项目目录中运行 Claude CLI 以开始使用"
+    "runClaudeCli": "点上面的 + 添加一个"
   },
   "app": {
     "title": "Agent",

@@ -799,15 +799,14 @@ def chat_model_status() -> dict[str, Any]:
             "hermes_bin": runner_bin,
             "mode": "ivyea-cli",
         }
-    # No CLI runner — the chat still works via the unified global text chain
-    # (IvyeaAgent / DeepSeek / 全局兜底大模型), the same chain every other panel uses.
+    # 没有命令行：走和其他板块一样的主脑文本接口
     from app.services import ai_synthesis_service as _ai
     if _ai.has_text_provider():
         return {
             "configured": True,
             "provider": "global",
             "base_url": "",
-            "model": "全局兜底大模型",
+            "model": "AI 主脑",
             "hermes_bin": "",
             "mode": "http-fallback",
         }
@@ -901,7 +900,7 @@ def _call_llm(messages: list[dict[str, str]]) -> str:
             logger.debug("_runner_chat_text 失败（旁路，已忽略）", exc_info=True)
     answer = _global_answer_sync(prompt)
     if not answer:
-        raise BrainChatError("未能生成回答：请确认 IvyeaAgent 服务在运行，或在「系统配置 → 全局兜底大模型」配置一个文本模型。")
+        raise BrainChatError("未能生成回答：到「系统配置 → AI 模型」点检查，看主脑哪里没通。")
     return answer
 
 
@@ -1097,8 +1096,8 @@ def hermes_available() -> bool:
 
 
 async def stream_global_answer(prompt: str) -> AsyncIterator[str]:
-    """Fallback answer via the unified text chain (DeepSeek → Apimart → 全局兜底
-    大模型), used when Hermes is unavailable or returns an empty response. Yields
+    """Answer via the main brain (plain text, no tools), used when the knowledge
+    chat path produced nothing. Yields
     the answer in small chunks so the SSE stream still renders incrementally."""
     from app.services import ai_synthesis_service as _ai
     text = (await _ai.generate_text(prompt)).strip()

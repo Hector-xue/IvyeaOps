@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -66,10 +66,78 @@ def mode(step_id: str, body: ModeBody, _a: str = Depends(require_admin)) -> Dict
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/steps/{step_id}/run")
-async def run(step_id: str, _a: str = Depends(require_admin)) -> Dict[str, Any]:
+class ConfigBody(BaseModel):
+    at: str = ""
+    weekday: Optional[int] = None
+    params: Dict[str, Any] = {}
+
+
+class MuteBody(BaseModel):
+    item_id: str
+    title: str = ""
+    off: bool = False
+
+
+class ActionBody(BaseModel):
+    item_id: str
+    index: int = 0
+
+
+def _guard(fn):
     try:
-        return await auto.run_now(step_id)
+        return fn()
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这一项") from exc
+    except (auto.StepError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/steps/{step_id}/live")
+async def live(step_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    if info.get("role") != "admin" and step_id != "asin_alert":
+        raise HTTPException(status_code=403, detail="只有管理员能看")
+    return {"report": await auto.live_report(step_id)}
+
+
+@router.get("/runs/{run_id}")
+def run_detail(run_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    who, admin = _who(info)
+    return _guard(lambda: auto.run_detail(run_id, principal=who, is_admin=admin))
+
+
+@router.post("/runs/{run_id}/act")
+async def act(run_id: str, body: ActionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    try:
+        return await auto.do_action(run_id, body.item_id, body.index, dict(info))
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个按钮，刷新一下再试") from exc
+    except auto.StepError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/steps/{step_id}/config")
+def config(step_id: str, body: ConfigBody, _a: str = Depends(require_admin),
+           info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return _guard(lambda: auto.configure(step_id, at=body.at, weekday=body.weekday, params=body.params,
+                                         principal=str(info.get("email") or ""), role=str(info.get("role") or "admin")))
+
+
+@router.post("/steps/{step_id}/mute")
+def mute(step_id: str, body: MuteBody, _a: str = Depends(require_admin)) -> Dict[str, Any]:
+    auto.mute(step_id, body.item_id, body.title, body.off)
+    return {"ok": True}
+
+
+@router.post("/steps/{step_id}/stop")
+def stop(step_id: str, _a: str = Depends(require_admin)) -> Dict[str, Any]:
+    return _guard(lambda: auto.stop(step_id))
+
+
+@router.post("/steps/{step_id}/run")
+async def run(step_id: str, _a: str = Depends(require_admin),
+              info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    try:
+        return await auto.run_now(step_id, principal=str(info.get("email") or ""), role=str(info.get("role") or "admin"))
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="没有这个环节") from exc
     except auto.StepError as exc:

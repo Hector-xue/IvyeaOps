@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../App";
-import { imageRef, streamChat, type ChatMsg } from "../../api/assistant";
+import { imageRef } from "../../api/assistant";
 import { restoreSession, type RestoredDoc } from "../../lib/sessionRestore";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { ToastProvider, useToast } from "../../components/toast";
@@ -39,6 +39,7 @@ import DockMeta from "../../components/console/DockMeta";
 import ApprovalCard, { ApprovalReceipt, groupApprovals } from "../../components/console/ApprovalCard";
 import QuestionCard from "../../components/console/QuestionCard";
 import GoalCard from "../../components/console/GoalCard";
+import FolderPicker from "../../components/console/FolderPicker";
 import Composer, { approvalPayload, type ApprovalMode, type ComposerDoc, type ComposerRef, type ComposerValue } from "../../components/console/Composer";
 import ArtifactRail, { type RailApproval, type RailTodo } from "../../components/console/ArtifactRail";
 import FollowUps from "../../components/console/FollowUps";
@@ -114,10 +115,6 @@ const PREFS_KEY = "ivyea-ops.console.prefs";
  */
 const QUEUE_KEY = "ivyea-ops.console.queue";
 
-/** 兜底通道（agent 掉线时）的人设。agent 在时人设由 serve 那边给。 */
-const FALLBACK_SYSTEM =
-  "你是亚马逊运营助手，用中文清晰作答；需要时用 Markdown（表格/列表/标题）写出可直接复制的文档。";
-
 /**
  * `have >= want` 吗（纯数字点分版本）。取不到版本一律当成"老的"，宁可走兼容分支。
  */
@@ -131,9 +128,6 @@ function atLeast(have: string, want: string): boolean {
   }
   return true;
 }
-
-/** 兜底那条注记的序号 —— 只要在同一轮里唯一即可，跟正常轮次的 noteSeq 互不相干。 */
-let noteSeqFallback = 0;
 
 /** 老 AI 问答页遗留在浏览器里的历史，任务台接手搬家（那页已并入任务台）。 */
 const LEGACY_ASSISTANT_KEY = "ivyea-ops-assistant-sessions";
@@ -418,7 +412,9 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
 
   const [skills, setSkills] = useState<IvyeaSkillInfo[]>([]);
   const [presets, setPresets] = useState<ConsolePreset[]>([]);
+  const isAdmin = role === "admin";
   const [workspaces, setWorkspaces] = useState<string[]>(["默认工作区"]);
+  const [wsPaths, setWsPaths] = useState<Record<string, string>>({});
   const [references, setReferences] = useState<ComposerRef[]>([]);
   const [picked, setPicked] = useState<ComposerRef[]>([]);
   const [images, setImages] = useState<string[]>([]);
@@ -522,6 +518,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
         if (!alive) return;
         const names = (d.workspaces || []).map((w) => w.name);
         if (names.length) setWorkspaces(names);
+        setWsPaths(Object.fromEntries((d.workspaces || []).map((w) => [w.name, w.path || ""])));
       })
       .catch(() => void 0);
     return () => { alive = false; };
@@ -585,25 +582,28 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   //
   // 放在这里而不是只留在左栏：用户想换工作区时点的是输入框那个 chip，
   // 在那儿给出路，比让他去左栏找一个「+」自然得多。
-  const newWorkspace = useCallback(async () => {
-    const name = window.prompt("工作区名称（例如：我的店铺资料）");
-    if (!name || !name.trim()) return;
-    const path = window.prompt(
-      "绑定目录的绝对路径（Agent 的文件读写就发生在这个目录里）。\n" +
-      "留空则不绑目录 —— 那样它只能在会话里工作，碰不到你的文件。", "") || "";
+  // 选一个目录就够了，名字取目录名 —— 原来连弹两个浏览器原生输入框，还要人手敲绝对路径。
+  const [pickingWs, setPickingWs] = useState(false);
+  const newWorkspace = useCallback(() => setPickingWs(true), []);
+  const createWorkspace = useCallback(async (path: string) => {
+    const base = path.split(/[\\/]/).filter(Boolean).pop() || "工作区";
+    let name = base;
+    for (let n = 2; workspaces.includes(name); n++) name = `${base} ${n}`;
     try {
-      await consoleWorkspaceCreate(name.trim(), path.trim());
+      await consoleWorkspaceCreate(name, path);
       const d = await consoleSessions();
-      const names = (d.workspaces || []).map((w) => w.name);
-      if (names.length) setWorkspaces(names);
-      patch({ workspace: name.trim() });
+      const rows = d.workspaces || [];
+      if (rows.length) setWorkspaces(rows.map((w) => w.name));
+      setWsPaths(Object.fromEntries(rows.map((w) => [w.name, w.path || ""])));
+      patch({ workspace: name });
       notifyConsoleSessionsChanged();
-      notify("success", path.trim() ? `已创建并切到「${name.trim()}」，目录：${path.trim()}`
-                               : `已创建并切到「${name.trim()}」（未绑目录）`);
+      notify("success", `已建好并切到「${name}」`);
     } catch (e) {
-      notify("error", errText(e, "工作区创建失败"));
+      notify("error", errText(e, "没有建成"));
     }
-  }, [notify]);
+    // patch 定义在后面，函数体里用得到、依赖数组里还取不到
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaces, notify]);
 
   // ── 侧边栏「新建任务」────────────────────────────────────────────────────
   const resetSession = useCallback(() => {
@@ -948,42 +948,6 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
     }
   }, []);
 
-  /**
-   * agent 掉线时的兜底：走 `/api/assistant/chat` 的多 provider 链纯聊一轮。
-   *
-   * 能做什么要说清楚：**没有工具、没有知识检索、不进会话库**。它的意义只有一个 ——
-   * agent 没起来的时候，别让整个任务台跟着躺下，写文案问概念这类事照样能干。
-   * 返回 true = 兜底真的出了字。
-   */
-  const fallbackChat = useCallback(async (
-    prior: Turn[], text: string, aiId: string, signal: AbortSignal,
-  ): Promise<boolean> => {
-    const msgs: ChatMsg[] = [
-      { role: "system", content: FALLBACK_SYSTEM },
-      ...prior
-        .filter((t) => t.text.trim() && !t.failed)
-        .slice(-10)                       // 兜底通道没有会话库，带太多只是白烧 token
-        .map((t) => ({ role: t.role, content: t.text } as ChatMsg)),
-      { role: "user", content: text },
-    ];
-    let got = "";
-    try {
-      patchTurn(aiId, {
-        failed: false,
-        steps: [noteStep("IvyeaAgent 未就绪，这一轮走备用通道（无工具、不入会话库）", noteSeqFallback++)],
-      });
-      await streamChat(msgs, (ev) => {
-        if (ev.type === "token") {
-          got += ev.text;
-          patchTurn(aiId, { text: got });
-        }
-      }, signal);
-    } catch {
-      return false;                       // 兜底也不通：交回上层按原来的错误报
-    }
-    return got.trim().length > 0;
-  }, [patchTurn]);
-
   // ── 发一轮 ───────────────────────────────────────────────────────────────
   const send = useCallback(async (raw?: string) => {
     const text = (raw ?? composer.text).trim();
@@ -1016,8 +980,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
     };
     // 顺手把这一轮之前的上下文抓下来 —— agent 掉线时兜底通道要靠它把对话接上。
     // 从更新函数里取而不是读 turns：send 的依赖里没有 turns，闭包读到的是旧值。
-    let priorTurns: Turn[] = [];
-    setTurns((prev) => { priorTurns = prev; return [...prev, userTurn, aiTurn]; });
+    setTurns((prev) => [...prev, userTurn, aiTurn]);
     setBusy(true);
     // **把刚发出的问题顶到视野上方**，答案在它下面生长 —— 这是主流对话产品的
     // 做法，也是"我发的问题看不到了"的正解：原先直接钉在最底部，长回答一出来
@@ -1211,13 +1174,10 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
           else patchTurn(aiId, { failed: true, text: "这轮时间较长，后台仍在处理；完成后可在会话历史里查看。" });
         }
       } else {
-        // 连会话都没建起来、一个字也没出来 —— 多半是 agent 没起。退回
-        // /api/assistant/chat 的多 provider 兜底链，纯聊这一档至少还能用。
-        // （这条退路原来挂在 AI 问答那一页上，那页收进任务台后搬到了这里。）
-        const served = await fallbackChat(priorTurns, text, aiId, ctrl.signal);
-        if (!served) {
-          patchTurn(aiId, { failed: true, running: false, text: String(e?.message || "请求失败") });
-        }
+        // 连会话都没建起来、一个字也没出来：把原因和去处写清楚，不悄悄换别的模型顶替。
+        const why = String(e?.message || "请求失败");
+        patchTurn(aiId, { failed: true, running: false, text: /fetch|network|HTTP 50[234]/i.test(why)
+          ? `IvyeaAgent 没连上，这句话没发出去。到 [系统配置 → AI 模型](/hub-settings#conn:ai) 看它的状态。\n\n（${why}）` : why });
       }
     } finally {
       stream.finish();         // 没落地的那一帧 + 最后一批思考，收尾时补进去
@@ -1533,7 +1493,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       attaching={attaching}
       skills={skills}
       workspaces={workspaces}
-      onNewWorkspace={newWorkspace}
+      workspacePaths={wsPaths}
+      onNewWorkspace={isAdmin ? newWorkspace : undefined}
       references={references}
       picked={picked}
       onPickedChange={setPicked}
@@ -1886,6 +1847,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       {/* 引用来源里的站内原文查看器。挂在这里而不是每条引用各自持有一个：
           一屏可能有十几条引用，浮层只该有一个。 */}
       <SourceViewer />
+
+      {pickingWs && <FolderPicker onClose={() => setPickingWs(false)} onPick={(p) => void createWorkspace(p)} />}
 
       {/* 产物预览抽屉。和引用查看器一样只该有一个：一屏可能有十几张文件卡片。 */}
       {previewFile && (

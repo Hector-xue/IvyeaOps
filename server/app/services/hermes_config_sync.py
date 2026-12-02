@@ -237,95 +237,12 @@ def _write_env_file(env: Dict[str, str]) -> None:
     tmp.replace(_HERMES_ENV)
 
 
-def sync_llm_model(
-    provider: str, model: str, api_key: str, base_url: str,
-    fallback_provider: str = "", fallback_model: str = "",
-    fallback_api_key: str = "", fallback_base_url: str = "",
-) -> None:
-    """Write primary + fallback model config into config.yaml and .env."""
-    provider = provider.strip()
-    model    = model.strip()
-    api_key  = api_key.strip()
-    base_url = base_url.strip()
-
-    if not provider:
-        return  # nothing to write
-
-    # ── 1. Write API key into ~/.hermes/.env ──────────────────────────────────
-    env_updates: Dict[str, str] = {}
-    env_info = _PROVIDER_ENV.get(provider, ("", ""))
-    env_var = env_info[0]
-    default_base = env_info[1]
-
-    if env_var and api_key:
-        env_updates[env_var] = api_key
-
-    # Fallback key
-    if fallback_provider:
-        fb_env_info = _PROVIDER_ENV.get(fallback_provider.strip(), ("", ""))
-        fb_env_var  = fb_env_info[0]
-        if fb_env_var and fallback_api_key.strip():
-            env_updates[fb_env_var] = fallback_api_key.strip()
-
-    if env_updates:
-        _write_env_file(env_updates)
-
-    # ── 2. Write model + base_url into config.yaml ────────────────────────────
-    cfg = _load()
-
-    # Primary model
-    effective_base = base_url or default_base
-    cfg["model"] = {
-        "default": model,
-        "provider": provider,
-        **({"base_url": effective_base} if effective_base else {}),
-    }
-
-    # Fallback providers list
-    if fallback_provider:
-        fb_info  = _PROVIDER_ENV.get(fallback_provider.strip(), ("", ""))
-        fb_base  = (fallback_base_url.strip() or fb_info[1])
-        fb_entry: Dict[str, str] = {
-            "provider": fallback_provider.strip(),
-            "model":    fallback_model.strip(),
-        }
-        if fb_base:
-            fb_entry["base_url"] = fb_base
-        cfg["fallback_providers"] = [fb_entry]
-    else:
-        cfg.setdefault("fallback_providers", [])
-
-    _save(cfg)
-
-
 # ── Public entry point ────────────────────────────────────────────────────────
-
-_LLM_KEYS = {
-    "hermes_provider", "hermes_model", "hermes_api_key", "hermes_base_url",
-    "hermes_fallback_provider", "hermes_fallback_model",
-    "hermes_fallback_api_key", "hermes_fallback_base_url",
-}
-
 
 def on_settings_saved(updates: Dict[str, Any]) -> None:
     """Called after hub_settings.save() with the full updated settings dict."""
     import logging
     _log = logging.getLogger(__name__)
-
-    if _LLM_KEYS & updates.keys():
-        try:
-            sync_llm_model(
-                provider         = updates.get("hermes_provider", ""),
-                model            = updates.get("hermes_model", ""),
-                api_key          = updates.get("hermes_api_key", ""),
-                base_url         = updates.get("hermes_base_url", ""),
-                fallback_provider = updates.get("hermes_fallback_provider", ""),
-                fallback_model   = updates.get("hermes_fallback_model", ""),
-                fallback_api_key = updates.get("hermes_fallback_api_key", ""),
-                fallback_base_url = updates.get("hermes_fallback_base_url", ""),
-            )
-        except Exception as exc:  # noqa: BLE001
-            _log.warning("hermes llm sync failed: %s", exc)
 
     if "sorftime_key" in updates:
         try:

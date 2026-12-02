@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useDeviceSettings } from '../../../hooks/useDeviceSettings';
@@ -6,7 +6,7 @@ import { useVersionCheck } from '../../../hooks/useVersionCheck';
 import { useUiPreferences } from '../../../hooks/useUiPreferences';
 import { useSidebarController } from '../hooks/useSidebarController';
 import { useTaskMaster } from '../../../contexts/TaskMasterContext';
-import { usePaletteOps } from '../../../contexts/PaletteOpsContext';
+import { usePaletteOps, usePaletteOpsRegister } from '../../../contexts/PaletteOpsContext';
 import { useTasksSettings } from '../../../contexts/TasksSettingsContext';
 import type { Project, LLMProvider } from '../../../types/app';
 import type { MCPServerStatus, SidebarProps } from '../types/types';
@@ -131,6 +131,9 @@ function Sidebar({
     sidebarVisible,
   });
 
+  const openCreate = useCallback(() => setShowNewProject(true), [setShowNewProject]);
+  usePaletteOpsRegister({ createProject: openCreate });
+
   useEffect(() => {
     if (typeof document === 'undefined') {
       return;
@@ -140,8 +143,13 @@ function Sidebar({
     document.body.classList.toggle('pwa-mode', isPWA);
   }, [isPWA]);
 
-  const handleProjectCreated = () => {
-    void paletteOps.refreshProjects();
+  // 加完就进去，不用再去列表里找一遍
+  const handleProjectCreated = (project?: Record<string, unknown>) => {
+    void Promise.resolve(paletteOps.refreshProjects()).then(() => {
+      const known = projects.find((x) => x.fullPath === project?.fullPath);
+      if (known) onProjectSelect(known);
+      else if (project?.projectId) onProjectSelect(project as unknown as Project);
+    });
   };
 
   const projectListProps: SidebarProjectListProps = {

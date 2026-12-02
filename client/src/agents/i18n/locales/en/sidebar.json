@@ -4,7 +4,7 @@
     "newProject": "New Project",
     "deleteProject": "Remove Project",
     "renameProject": "Rename Project",
-    "noProjects": "No projects found",
+    "noProjects": "No folders yet",
     "loadingProjects": "Loading projects...",
     "searchPlaceholder": "Search projects...",
     "projectNamePlaceholder": "Project name",
@@ -17,7 +17,7 @@
     "projects": "projects",
     "noMatchingProjects": "No matching projects",
     "tryDifferentSearch": "Try adjusting your search term",
-    "runClaudeCli": "Run Claude CLI in a project directory to get started"
+    "runClaudeCli": "Add one with the + button above"
   },
   "app": {
     "title": "Agent",

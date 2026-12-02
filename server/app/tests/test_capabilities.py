@@ -522,7 +522,7 @@ def test_scheduled_task_gets_readonly_bridge(monkeypatch):
     from app.services import ivyea_agent_service as svc, schedules as sc
     sent = {}
     monkeypatch.setattr(svc, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(svc, "chat", lambda p: sent.update(p) or {"ok": True, "text": "好"})
+    monkeypatch.setattr(svc, "chat_stream", lambda p: sent.update(p) or [b'event: final\ndata: {"text": "ok"}\n\n'])
     sc.init_db() if hasattr(sc, "init_db") else None
     monkeypatch.setattr(sc, "_start_run", lambda *a: "r")
     monkeypatch.setattr(sc, "_finish_run", lambda *a, **k: None)

@@ -186,6 +186,7 @@ def _alerts() -> List[Dict[str, Any]]:
 def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
     from app.services import schedules as sc
     from app.services.automation import TEMPLATE_NAMES as _TEMPLATE_STEPS
+    from app.services.automation import _run_view
     out = []
     cutoff = time.time() - _RECENT_S
     for task in sc.list_tasks(principal, is_admin):
@@ -197,11 +198,14 @@ def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
             if finished < cutoff:
                 continue
             failed = r.get("status") == "error"
+            v = _run_view(r)
+            if v["verdict"] == "nodata":
+                continue            # 没数据不是「要你看一眼的事」，自动化页上写着
             out.append({
                 "id": f"run:{r.get('id')}",
-                "kind": "schedule", "level": "warn" if failed else "info",
-                "title": f"定时任务「{task.get('name')}」{'跑失败了' if failed else '跑完了'}",
-                "body": str((r.get("error") if failed else r.get("output")) or "")[:160],
+                "kind": "schedule", "level": "warn" if failed or v["verdict"] == "act" else "info",
+                "title": f"{task.get('name')}：{'没跑成' if failed else v['headline'] or '跑完了'}"[:140],
+                "body": (v["headline"] if failed else f"{v['count']} 条" + (f"，{v['new']} 条是新的" if v["new"] else "") if v["count"] else "")[:160],
                 "ts": _ms(finished),
                 # 模板建的任务在自动化页是一个环节，自己建的在「自定义任务」那条线
                 "link": "/automation?step=" + (_TEMPLATE_STEPS.get(task.get("name") or "")

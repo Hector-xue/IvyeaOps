@@ -67,7 +67,7 @@ class Stack:
             "setup_done": True, "sorftime_key": "fake", "lingxing_enabled": True, "lingxing_openapi_host": self.upstream,
             "lingxing_openapi_appid": "ak_eval_00000001", "lingxing_openapi_secret": "fake", "lingxing_openapi_min_interval_ms": 1,
             "ivyea_agent_provider": provider, "ivyea_agent_model": model, "ivyea_agent_base_url": base,
-            "ivyea_agent_api_key": key, "text_ai_providers": "ivyea-agent"}), encoding="utf-8")
+            "ivyea_agent_api_key": key}), encoding="utf-8")
         os.chmod(self.data / "hub_settings.json", 0o600)
         path = os.environ.get("PATH", "/usr/bin:/bin")
         common = {"HOME": str(self.home), "PATH": path, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1",

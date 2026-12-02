@@ -239,6 +239,8 @@ function AppContentInner() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <MainContent
+          projects={sidebarSharedProps.projects}
+          onOpenProject={sidebarSharedProps.onProjectSelect}
           selectedProject={selectedProject}
           selectedSession={selectedSession}
           activeTab={activeTab}

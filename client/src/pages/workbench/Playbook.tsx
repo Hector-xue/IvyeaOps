@@ -415,11 +415,7 @@ export default function Playbook() {
           </div>
           {phase === "synthesizing" && !report && attemptingProvider && liveTimer >= 20 && (
             <div className="market-progress-hint">
-              ⏳ 正在调用 <code>{attemptingProvider}</code>
-              {attemptingProvider === "apimart"
-                ? "（API 流式，正常 5-15s 内会有首字）"
-                : "（本机 CLI，整段缓冲，单次通常 1-3 分钟；超时会自动回退下一个提供商）"}
-              ，已等待 {liveTimer}s …
+              主脑正在写，整篇通常 2-6 分钟。已等待 {liveTimer}s
             </div>
           )}
         </div>

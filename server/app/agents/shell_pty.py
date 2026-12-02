@@ -493,6 +493,9 @@ class ShellConnection:
 
     async def _init(self, data: dict) -> None:
         project_path = data.get("projectPath") or os.getcwd()
+        if project_path == "/workspace" and not os.path.isdir(project_path):
+            # 登录终端没有项目，前端给的是个占位目录；以前直接回「路径无效」，页面里永远登不上
+            project_path = os.path.expanduser("~")
         session_id = (data.get("sessionId") or "") or None
         has_session = bool(data.get("hasSession"))
         provider = data.get("provider") or "claude"
@@ -505,7 +508,8 @@ class ShellConnection:
             suffix = "_cmd_" + base64.b64encode(initial.encode()).decode()[:16]
         self.key = f"{project_path}_{session_id or 'default'}{suffix}"
 
-        is_login = bool(initial) and ("setup-token" in initial or "cursor-agent login" in initial or "auth login" in initial)
+        is_login = bool(initial) and ("setup-token" in initial or "cursor-agent login" in initial or "auth login" in initial
+                                         or "/login" in initial or "codex login" in initial)
         if is_login and self.key in _SESSIONS:
             _kill(self.key)
             _cleanup(self.key)

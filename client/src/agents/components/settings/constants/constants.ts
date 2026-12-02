@@ -6,7 +6,6 @@ import {
   KeyRound,
   ListChecks,
   Palette,
-  Plug,
 } from 'lucide-react';
 
 import type {
@@ -26,8 +25,7 @@ export type SettingsMainTabMeta = {
 };
 
 export const SETTINGS_MAIN_TABS: SettingsMainTabMeta[] = [
-  { id: 'agents', label: 'Agents', keywords: 'agents subagents claude code', icon: Bot },
-  { id: 'plugins', label: 'Plugins', keywords: 'plugins extensions integrations', icon: Plug },
+  { id: 'agents', label: '外部智能体', keywords: 'agents subagents claude code', icon: Bot },
 ];
 
 export const AGENT_PROVIDERS: AgentProvider[] = ['claude', 'cursor', 'codex', 'gemini', 'opencode'];

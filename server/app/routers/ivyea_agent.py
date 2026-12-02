@@ -332,8 +332,8 @@ def _host_capabilities() -> list[str]:
     """本机当前可用的高价值能力，给 agent 当提示。任何探测失败都当"不可用"。"""
     caps: list[str] = []
     try:
-        from app.routers.assistant import _image_cfg
-        if _image_cfg().get("api_key"):
+        from app.services import image_model
+        if image_model.ready():
             caps.append("AI 作图：用 ivyea_ops_call_tool 调 image_generate 提交、"
                         "image_status 查结果。用户要出图/画图/生成主图时直接用，"
                         "不要回答做不到。")

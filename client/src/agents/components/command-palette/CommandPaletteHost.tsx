@@ -22,6 +22,9 @@ export default function CommandPaletteHost(props: Omit<CommandPaletteProps, 'def
       const isCmdK =
         (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k';
       if (!isCmdK) return;
+      // 这一页开过之后一直挂着：不在本页就别抢；在本页就只开自己这个，别和全局那个叠在一起
+      if (window.location.pathname !== '/agents') return;
+      e.stopPropagation();
       e.preventDefault();
       setMounted(true);
     };

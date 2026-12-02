@@ -150,7 +150,7 @@ def _optimization_points(tot: Dict[str, Any], intent: Dict[str, Any]) -> List[st
 
 
 def _reviews_html(reviews: Dict[str, Any]) -> str:
-    pmap = {"deepseek": "DeepSeek", "apimart": "Claude", "fallback": "兜底", "none": "不可用"}
+    pmap = {"deepseek": "DeepSeek", "apimart": "Claude", "fallback": "IvyeaAgent", "none": "不可用"}
     rows = ""
     for r in (reviews or {}).get("reviews", []):
         ok = "通过" if r.get("approve") else "否决"
