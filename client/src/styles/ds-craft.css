@@ -2503,3 +2503,4 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .vs-img-miss-t { display: none; width: 58px; height: 48px; border: 1px dashed var(--x-line-2); border-radius: 5px;
   font-size: 11px; line-height: 1.3; color: var(--x-ink-3); text-align: center; padding: 6px 4px; box-sizing: border-box; }
 .vs-img-miss .vs-img-miss-t { display: inline-block; }
+.lxt-switch-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }

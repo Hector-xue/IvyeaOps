@@ -297,10 +297,16 @@ def is_operate_active() -> bool:
     exp = (_hs.get("lingxing_operate_expires_at") or "").strip()
     if exp:
         try:
-            if datetime.now(timezone.utc) >= datetime.fromisoformat(exp):
-                return False
+            expired = datetime.now(timezone.utc) >= datetime.fromisoformat(exp)
         except ValueError:
-            return False  # unparseable expiry => treat as expired (fail closed)
+            expired = True  # unparseable expiry => treat as expired (fail closed)
+        if expired:
+            # 到期了就把配置也改回关：以前只在判断时当成关，配置里一直写着「开」，看着像开着却被拦
+            try:
+                _hs.save({"lingxing_operate_enabled": False, "lingxing_operate_expires_at": ""})
+            except Exception:  # noqa: BLE001
+                logger.debug("写开关到期回写失败（判断仍按关闭）", exc_info=True)
+            return False
     return True
 
 
@@ -345,6 +351,8 @@ def status() -> Dict[str, Any]:
         "operate_active": is_operate_active(),
         "operate_expires_at": exp,
         "operate_remaining_seconds": remaining,
+        # 开着而且没有到期时间 = 选了「一直开着，直到手动关」
+        "operate_no_expiry": bool(cfg.get("lingxing_operate_enabled")) and not exp,
         "require_human": bool(cfg.get("lingxing_operate_require_human")),
         "circuit_reason": cfg.get("lingxing_circuit_reason") or "",
         "scope_stores": cfg.get("lingxing_scope_stores") or "",

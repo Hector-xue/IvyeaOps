@@ -561,16 +561,22 @@ function CapabilityBlock({ cap, spec, tools, outcome, sample, onChange, source }
     <div className="cds-map">
       <div className="cds-map-hd">{label}</div>
       <div className="cds-map-grid">
-        {names.map((name) => (
-          <label key={name} className="cds-map-row">
-            <code>{name}</code>
-            <input className="hs-input" spellCheck={false} placeholder="如 price 或 a||b"
-              value={(spec?.[key] as Record<string, string> | undefined)?.[name] || ""}
-              onChange={(e) => patch({
-                [key]: { ...(spec?.[key] || {}), [name]: e.target.value },
-              } as Partial<CapabilitySpec>)} />
-          </label>
-        ))}
+        {names.map((name) => {
+          // 值可能是路径字符串，也可能是 {path, scale}（口径换算，比如周搜索量 ×52/12 换成月搜索量）
+          const raw = (spec?.[key] as Record<string, unknown> | undefined)?.[name];
+          const obj = raw && typeof raw === "object" ? (raw as { path?: string; scale?: number }) : null;
+          return (
+            <label key={name} className="cds-map-row">
+              <code>{name}</code>
+              <input className="hs-input" spellCheck={false} placeholder="如 price 或 a||b"
+                value={obj ? obj.path || "" : (raw as string) || ""}
+                onChange={(e) => patch({
+                  [key]: { ...(spec?.[key] || {}), [name]: obj ? { ...obj, path: e.target.value } : e.target.value },
+                } as Partial<CapabilitySpec>)} />
+              {obj?.scale ? <small className="cds-map-scale" title="对方口径和这里不同，取到的数会乘上这个系数">×{obj.scale}</small> : null}
+            </label>
+          );
+        })}
       </div>
     </div>
   );

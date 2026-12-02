@@ -74,6 +74,13 @@ async def patch_settings(body: SettingsPatch, _u: str = Depends(require_user)):
             ivyea_agent_service.sync_model_settings(updated, force=True)
         except Exception:
             logger.debug("ivyea_agent_service.ensure_available 失败（旁路，已忽略）", exc_info=True)
+    if "sif_key" in body.settings:
+        # SIF 是一台 MCP 服务器：填了 Key 就在后台按自动配置把它接成数据源（清空就撤掉）
+        try:
+            from app.services import auto_wire_sources
+            auto_wire_sources.schedule_sif(str(_hs.get("sif_key") or ""))
+        except Exception:
+            logger.debug("SIF 自动接入调度失败（旁路，已忽略）", exc_info=True)
     if _FEISHU_SYNC_KEYS & body.settings.keys():
         try:
             from app.services import ivyea_agent_service

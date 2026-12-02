@@ -276,7 +276,7 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
 
 const MARKET: { key: "sorftime_key" | "sif_key" | "sellersprite_key"; label: string; hint: string }[] = [
   { key: "sorftime_key", label: "Sorftime", hint: "sorftime.com → 账户设置 → API" },
-  { key: "sif_key", label: "SIF", hint: "sif.com → 获取 API Key" },
+  { key: "sif_key", label: "SIF", hint: "sif.com → 账户 → MCP 密钥。填了会在后台自动接成数据源（一两分钟）" },
   { key: "sellersprite_key", label: "卖家精灵", hint: "sellersprite.com → 账户 → API Key" },
 ];
 

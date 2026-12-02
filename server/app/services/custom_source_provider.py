@@ -144,22 +144,29 @@ def map_fields(node: Any, spec: Any) -> Dict[str, Any]:
     路径可以写成 ``"price"``，也可以写成 ``{"path": "price", "type": "number"}``。
     ``type`` 省略时按目标字段名推断：数值型字段名（price/bsr/rating…）自动走 _num，
     免得用户为每个字段都写一遍类型。
+
+    ``scale``：对方口径和我们不同时换算，比如对方给周搜索量、我们要月搜索量（×52/12）。
+    不换算的话数字差四倍多，交叉验证会把它判成「差异大」。
     """
     out: Dict[str, Any] = {}
     if not isinstance(spec, dict):
         return out
     for target, rule in spec.items():
+        scale = None
         if isinstance(rule, dict):
             path = str(rule.get("path") or "")
             kind = str(rule.get("type") or "").lower()
             default = rule.get("default")
+            scale = _num(rule.get("scale"))
         else:
             path, kind, default = str(rule or ""), "", None
         value = resolve_path(node, path)
         if value is None:
             value = default
-        if kind == "number" or (not kind and _looks_numeric(target)):
+        if kind == "number" or (not kind and _looks_numeric(target)) or scale is not None:
             value = _num(value)
+            if value is not None and scale is not None:
+                value = round(value * scale, 2)
         elif kind == "string" and value is not None:
             value = str(value)
         out[target] = value

@@ -335,10 +335,17 @@ async def operate_tickets_batch(body: BatchAction) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
+class OperateEnableReq(BaseModel):
+    # None = 系统默认 2 小时；0 = 一直开着直到手动关；其余按分钟（最多 7 天）
+    ttl_minutes: Optional[int] = None
+
+
 @router.post("/operate/enable")
-async def operate_enable() -> Dict[str, Any]:
-    st = lxo.enable_operate()
-    await lxo.send_alert("🔓 操作开关已开启（进入可写态，写操作仍需三重复核+人工确认）")
+async def operate_enable(body: Optional[OperateEnableReq] = None) -> Dict[str, Any]:
+    ttl = body.ttl_minutes if body else None
+    st = lxo.enable_operate(ttl)
+    how = "一直开着，直到手动关闭" if ttl == 0 else f"{ttl} 分钟后自动关闭" if ttl else "默认时长后自动关闭"
+    await lxo.send_alert(f"🔓 操作开关已开启（{how}；写操作仍需三重复核+人工确认）")
     return {"status": st}
 
 
