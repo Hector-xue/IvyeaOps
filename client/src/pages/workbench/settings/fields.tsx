@@ -20,12 +20,14 @@ export function Dot({ ok, loading }: { ok?: boolean; loading?: boolean }) {
 }
 
 export function Section({
-  title, desc, children, keys, vals, onSave, dataTour,
+  title, desc, children, keys, vals, onSave, dataTour, actions,
 }: {
   title: React.ReactNode; desc?: React.ReactNode; children: React.ReactNode;
   keys: (keyof HubSettings)[]; vals: Partial<HubSettings>;
   onSave: (keys: (keyof HubSettings)[], vals: Partial<HubSettings>) => Promise<void>;
   dataTour?: string;
+  /** 和「保存」并排放在底部的次要按钮（「测试连通」这类）。 */
+  actions?: React.ReactNode;
 }) {
   const [status, setStatus] = useState<SaveStatus>("idle");
   const save = async () => {
@@ -40,12 +42,16 @@ export function Section({
           <div className="hs-section-title">{title}</div>
           {desc && <div className="hs-section-desc">{desc}</div>}
         </div>
-        <button className={"hs-save-btn" + (status !== "idle" ? " hs-save-" + status : "")}
+      </div>
+      <div className="hs-fields">{children}</div>
+      {/* 保存放在填完的地方：以前挂在说明文字右边，离字段一屏远，填完要回头找 */}
+      <div className="hs-section-ft">
+        {actions}
+        <button type="button" className={"hs-save-btn" + (status !== "idle" ? " hs-save-" + status : "")}
           onClick={save} disabled={status === "saving"}>
           {status === "saving" ? "保存中…" : status === "ok" ? "✓ 已保存" : status === "error" ? "× 失败" : "保存"}
         </button>
       </div>
-      <div className="hs-fields">{children}</div>
     </div>
   );
 }
@@ -54,8 +60,9 @@ export function Field({ label, hint, children }: { label: React.ReactNode; hint?
   return (
     <div className="hs-field">
       <label className="hs-label">{label}</label>
-      {hint && <div className="hs-hint">{hint}</div>}
       {children}
+      {/* 提示放在输入框下面：放上面时两栏里一边有长提示，两个输入框就上下错开 */}
+      {hint && <div className="hs-hint">{hint}</div>}
     </div>
   );
 }
@@ -255,7 +262,13 @@ export function ModelNameInput({
         <input className="hs-input" type="text" value={value} onChange={e => onChange(e.target.value)}
           placeholder={placeholder} spellCheck={false} autoComplete="off" />
         <button type="button" className="hs-model-btn" onClick={toggle}
-          title="列出这套账号支持的模型">{loading ? "…" : open ? "▴" : "▾"}</button>
+          title="列出这套账号支持的模型" aria-label="列出可用模型" aria-expanded={open}>
+          {loading ? "…" : (
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style={{ transform: open ? "rotate(180deg)" : undefined }}>
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+        </button>
       </div>
       {open && createPortal((
         <div className="hs-model-dd" ref={popRef} style={popStyle}>
@@ -350,30 +363,14 @@ export function ProviderPicker({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        style={{
-          width: "100%", display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "0 12px", minHeight: 32, borderRadius: 6,
-          border: open ? "1px solid var(--acc)" : "1px solid var(--b)",
-          background: "var(--bg2)",
-          color: selected ? "var(--t)" : "var(--t3)",
-          fontSize: "var(--fs-125)", fontFamily: "var(--font)", cursor: "pointer",
-          outline: "none", transition: "border .12s",
-        }}
-      >
-        <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-          <span style={{ fontWeight: selected ? 500 : 400 }}>
-            {selected ? selected.label : "选择 Provider"}
-          </span>
-          {selected?.hint && (
-            <span style={{ color: "var(--t3)", fontSize: "var(--fs-11)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {selected.hint}
-            </span>
-          )}
+      <button type="button" className={"hs-pp" + (open ? " open" : "") + (selected ? "" : " empty")} onClick={() => setOpen(true)}>
+        <span className="hs-pp-main">
+          <span className="hs-pp-name">{selected ? selected.label : "选择服务商"}</span>
+          {selected?.hint && <span className="hs-pp-hint">{selected.hint}</span>}
         </span>
-        <span style={{ color: "var(--t3)", fontSize: "var(--fs-9)", marginLeft: 8, flexShrink: 0 }}>▼</span>
+        <svg className="hs-pp-chev" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
       </button>
 
       {/* centered modal — overlay + dialog */}
@@ -401,7 +398,7 @@ export function ProviderPicker({
               display: "flex", alignItems: "center", justifyContent: "space-between",
               padding: "14px 16px", borderBottom: "1px solid var(--b)",
             }}>
-              <span style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--t)" }}>选择模型 Provider</span>
+              <span style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--t)" }}>选择服务商</span>
               <span onClick={() => setOpen(false)} style={{ cursor: "pointer", color: "var(--t3)", fontSize: "var(--fs-16)", lineHeight: 1 }}>✕</span>
             </div>
             <div style={{ overflowY: "auto", WebkitOverflowScrolling: "touch", padding: 6 }}>
@@ -455,7 +452,8 @@ export function LLMModelBlock({
   slot, hintKind, inherit,
   vals, set,
 }: {
-  title: string; hint?: string;
+  /** 一般不给：外层折叠已经有标题了，再写一遍就重复。 */
+  title?: string; hint?: string;
   providerKey: keyof HubSettings; modelKey: keyof HubSettings;
   apiKeyKey: keyof HubSettings; baseUrlKey: keyof HubSettings;
   /** 给了就把模型名换成可选清单（后端按 slot 解析去问哪个端点）。 */
@@ -473,11 +471,13 @@ export function LLMModelBlock({
   const info     = PROVIDERS.find(p => p.id === provider);
 
   return (
-    <div>
-      <div style={{ fontSize: "var(--fs-11)", color: "var(--t2)", fontWeight: 600, marginBottom: 10 }}>
-        {title}
-        {hint && <span className="hs-inline-hint" style={{ fontWeight: 400, color: "var(--t3)", marginLeft: 8 }}>{hint}</span>}
-      </div>
+    <div className="hs-llm">
+      {(title || hint) && (
+        <div className="hs-llm-hd">
+          {title && <b>{title}</b>}
+          {hint && <span className="hs-hint">{hint}</span>}
+        </div>
+      )}
 
       {inherit && inherit.length > 0 && (
         /*
@@ -493,7 +493,7 @@ export function LLMModelBlock({
         </div>
       )}
 
-      <div className="hs-label" style={{ marginBottom: 6 }}>选择 Provider</div>
+      <div className="hs-label" style={{ marginBottom: 6 }}>服务商</div>
       <ProviderPicker
         value={provider}
         onChange={(id, defaultModel) => {
@@ -508,7 +508,8 @@ export function LLMModelBlock({
            `@media(max-width:600px)` 收成单列的规则 —— 内联样式媒体查询管不着，
            手机上就会挤成一个 70px 宽的模型名输入框。 */
         <div className="hs-row2" style={{ marginTop: 10 }}>
-          <Field label="模型名称" hint={info?.examples ? `可用：${info.examples}` : (info?.defaultModel ? `推荐：${info.defaultModel}` : undefined)}>
+          {/* 有清单可挑时不再列「可用：……」——那串名字比输入框还长，右边的按钮就是清单 */}
+          <Field label="模型名称" hint={slot ? undefined : info?.examples ? `可用：${info.examples}` : (info?.defaultModel ? `推荐：${info.defaultModel}` : undefined)}>
             {slot ? (
               <ModelNameInput
                 slot={slot}
@@ -526,15 +527,15 @@ export function LLMModelBlock({
               />
             )}
           </Field>
-          <Field label={info?.envVar || "API Key"}>
+          <Field label="API Key">
             <SecretInput
               value={apiKey}
               onChange={v => set(apiKeyKey, v as HubSettings[typeof apiKeyKey])}
-              placeholder={info?.envVar || "API Key"}
+              placeholder={apiKey ? "" : "粘贴密钥"}
             />
           </Field>
           {(provider === "custom" || baseUrl) && (
-            <Field label="Base URL" hint="自定义地址才需填，其他 provider 留空">
+            <Field label="Base URL" hint="自定义地址才需要填，其他服务商留空">
               <TxtInput
                 value={baseUrl}
                 onChange={v => set(baseUrlKey, v as HubSettings[typeof baseUrlKey])}
@@ -542,11 +543,6 @@ export function LLMModelBlock({
               />
             </Field>
           )}
-        </div>
-      )}
-      {provider && apiKey && (
-        <div style={{ marginTop: 8 }}>
-          <TestButton settingKey={apiKeyKey} value={apiKey} label="测试连通（真实调用一次）" />
         </div>
       )}
     </div>
