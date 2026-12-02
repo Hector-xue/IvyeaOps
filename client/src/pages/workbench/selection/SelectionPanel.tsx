@@ -388,21 +388,21 @@ function PoolTable({ pool, picked, setPicked, keyword, setKeyword, estimate, sta
                 const on = picked.includes(c.node_id);
                 return (
                   <tr key={c.node_id} className={on ? "is-on" : ""} onClick={() => toggle(c.node_id)}>
-                    <td><input type="checkbox" checked={on} readOnly disabled={!on && picked.length >= MAX_PICK} aria-label={`选择 ${c.name}`} /></td>
-                    <td>
+                    <td className="c-pick"><input type="checkbox" checked={on} readOnly disabled={!on && picked.length >= MAX_PICK} aria-label={`选择 ${c.name}`} /></td>
+                    <td className="c-name">
                       <div className="sel-cat-line">
                         <span className="sel-cat">{c.name || c.node_id}</span>
                         {c.flags?.map((f) => <Pill key={f} tone="bad">{f}</Pill>)}
                       </div>
                       <div className="sel-muted sel-sub-wide">{[c.node_id, ...(c.notes ?? [])].join(" · ")}</div>
                     </td>
-                    <td className="num"><span className={"sel-score is-" + scoreTone(c.score)}>{c.score ?? "—"}</span></td>
-                    <td className="num">{fmtInt(c.top100_units)}</td>
-                    <td className="num">{fmtNum(c.avg_price)}</td>
-                    <td className="num">{fmtPct(c.top3_product_share)}</td>
-                    <td className="num">{fmtPct(c.amazon_share)}</td>
-                    <td className="num">{fmtPct(c.new3m_share)}</td>
-                    <td className="num">{fmtInt(c.avg_reviews)}</td>
+                    <td className="num c-score"><span className={"sel-score is-" + scoreTone(c.score)}>{c.score ?? "—"}</span></td>
+                    <td className="num c-meta"><span className="sel-mlbl">月销 </span>{fmtInt(c.top100_units)}</td>
+                    <td className="num c-meta"><span className="sel-mlbl">均价 </span>{fmtNum(c.avg_price)}</td>
+                    <td className="num c-meta"><span className="sel-mlbl">头部 3 品 </span>{fmtPct(c.top3_product_share)}</td>
+                    <td className="num c-meta"><span className="sel-mlbl">自营 </span>{fmtPct(c.amazon_share)}</td>
+                    <td className="num c-meta"><span className="sel-mlbl">新品 </span>{fmtPct(c.new3m_share)}</td>
+                    <td className="num c-meta"><span className="sel-mlbl">评论 </span>{fmtInt(c.avg_reviews)}</td>
                   </tr>
                 );
               })}
@@ -446,25 +446,26 @@ function History({ jobs, cmp, setCmp, onOpen, onDelete, onCompare }: {
       <div className="dsx-table-wrap">
         <table className="dsx-table sel-hist">
           <thead>
-            <tr><th aria-label="对比" /><th>细分市场</th><th>状态</th><th>结论</th><th className="num">总分</th><th className="num">扣点</th><th className="num">时间</th><th aria-label="操作" /></tr>
+            <tr><th aria-label="对比" /><th>细分市场</th><th>结论</th><th className="num">总分</th><th className="num">扣点</th><th className="num">时间</th><th aria-label="操作" /></tr>
           </thead>
           <tbody>
             {jobs.map((m) => {
               const done = m.status === "done";
               return (
                 <tr key={m.id} onClick={() => onOpen(m.id)}>
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td className="c-pick" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" checked={cmp.includes(m.id)} disabled={!done || (!cmp.includes(m.id) && cmp.length >= MAX_PICK)}
                            onChange={() => toggle(m.id)} aria-label={`对比 ${m.title}`} />
                   </td>
-                  <td><div className="sel-cat">{m.title}</div><div className="sel-muted sel-sub">{m.input.site} · {m.input.keyword || "自动选词"}</div></td>
-                  <td>{m.status === "running" || m.status === "queued" ? <StepDots steps={m.steps} /> : <JobStatusPill status={m.status} />}</td>
-                  <td>{done ? <VerdictPill verdict={m.verdict} />
-                    : m.status === "failed" ? <span className="sel-muted sel-err" title={m.error || ""}>{m.error || "失败"}</span> : null}</td>
-                  <td className="num">{m.total ?? "—"}</td>
-                  <td className="num">{m.spent || "—"}</td>
-                  <td className="num">{new Date(m.created_at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</td>
-                  <td onClick={(e) => e.stopPropagation()}>
+                  <td className="c-name"><div className="sel-cat">{m.title}</div><div className="sel-muted sel-sub">{m.input.site} · {m.input.keyword || "自动选词"}</div></td>
+                  {/* 状态和结论合一列：完成了只看结论，没完成看进度；失败原因悬停看、点开看全文 */}
+                  <td className="c-meta">{done ? <VerdictPill verdict={m.verdict} />
+                    : m.status === "running" || m.status === "queued" ? <StepDots steps={m.steps} />
+                    : <span title={m.error || undefined}><JobStatusPill status={m.status} /></span>}</td>
+                  <td className="num c-meta">{m.total != null && <span className="sel-mlbl">总分 </span>}{m.total ?? <span className="sel-dsk">—</span>}</td>
+                  <td className="num c-meta">{m.spent ? <><span className="sel-mlbl">扣 </span>{m.spent}<span className="sel-mlbl"> 点</span></> : <span className="sel-dsk">—</span>}</td>
+                  <td className="num c-meta sel-muted-m">{new Date(m.created_at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</td>
+                  <td className="c-act" onClick={(e) => e.stopPropagation()}>
                     <button type="button" className="sel-icon-btn" title="删除" aria-label={`删除 ${m.title}`} onClick={() => onDelete(m)}>
                       <Icon name="close" size={14} />
                     </button>

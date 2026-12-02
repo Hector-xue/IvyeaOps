@@ -253,7 +253,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       { key: "discover", label: "找细分市场（品类词 / 大类 / 条件海选）", ok: true },
       { key: "market", label: "类目报告、24 个月趋势、长尾分层", ok: true },
     ],
-    cross_sources: [], credit_left: 18432, running: 1,
+    cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sif", label: "西柚" }, { id: "sellersprite", label: "卖家精灵" }], credit_left: 241197, running: 1,
     profile: SEL_DONE.input.profile, estimate: 91,
     cost: { base: 23, voc_each: 1, patents: 60, discover_page: 1 },
     currencies: { US: "USD", UK: "GBP", DE: "EUR", JP: "JPY", CA: "CAD" },
