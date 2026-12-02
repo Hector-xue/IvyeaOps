@@ -7,6 +7,7 @@ import {
   Field, ModelNameInput, PROVIDERS, ProviderPicker, SecretInput, Section, Tag,
   TestButton, TxtInput,
 } from "./fields";
+import { loadCustomDataSources } from "../../../lib/dataSource";
 import Fold from "./Fold";
 import { ConnStatusBar, StatusPill, checkedLabel } from "./ConnStatus";
 import AgentUpdateRow from "./AgentUpdateRow";
@@ -292,6 +293,8 @@ function MarketPanel({ vals, set, save, item, onCheck }: {
     setBusy(true); setMsg("");
     try {
       await save(MARKET.map((m) => m.key), vals);
+      // Key 填了 / 删了，各板块的数据源下拉（哪家可用）要立刻跟上，不用整页刷新
+      void loadCustomDataSources(true);
       await onCheck();
     } catch (e: any) { setMsg(errText(e, "保存失败")); }
     finally { setBusy(false); }

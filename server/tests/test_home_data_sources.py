@@ -270,3 +270,25 @@ def test_scheduled_recording_follows_every_source_the_item_was_used_with(tmp_pat
     asyncio.run(home.run_due_recordings())
     assert set(recorded) == {("B07XNTHHBP", "sorftime"), ("B07XNTHHBP", "sellersprite"),
                              ("yoga mat", "sorftime"), ("yoga mat", "sellersprite")}
+
+
+def test_manual_record_under_another_source_keeps_recording_daily(tmp_path, monkeypatch):
+    _use_temp_home_db(tmp_path, monkeypatch)
+    recorded: list[tuple] = []
+
+    async def rec_asin(asin, marketplace, data_source="sorftime"):
+        recorded.append((asin, data_source))
+        return True
+
+    async def rec_market(query, marketplace, data_source="sorftime"):
+        recorded.append((query, data_source))
+        return True
+    monkeypatch.setattr(home, "_record_asin_one", rec_asin)
+    monkeypatch.setattr(home, "_record_market_one", rec_market)
+    home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="own", data_source="sorftime"), _user="t")
+    asyncio.run(home.add_market_watch(home.MarketWatchIn(query="yoga mat", marketplace="US", data_source="sorftime"), _user="t"))
+    asyncio.run(home.run_due_recordings("sellersprite"))          # 在卖家精灵下点了「立即记录」
+    recorded.clear()
+    asyncio.run(home.run_due_recordings())                        # 后台每日循环
+    assert ("B07XNTHHBP", "sellersprite") in recorded and ("yoga mat", "sellersprite") in recorded
+    assert len(home.list_watch("sorftime", _user="t")) == 1 and len(home.list_market_watch("sorftime", _user="t")) == 1

@@ -839,6 +839,19 @@ async def run_due_recordings(data_source: str | None = None) -> dict:
             watched = sorted({(str(r["asin"]).upper(), r["marketplace"], selected_source) for r in conn.execute(
                 "SELECT asin,marketplace FROM home_watch",
             ).fetchall()})
+            # 在这家点了「立即记录」= 这家也要每天记：补上记录意图，后台循环才会接着记，日线不会只有这一个点
+            for r in _dedup_rows(conn.execute(
+                    "SELECT asin,marketplace,kind,label,data_source FROM home_watch ORDER BY ts ASC").fetchall(),
+                    _watch_key, selected_source):
+                _remember_watch_source(conn, str(r["asin"]).upper(), r["marketplace"], r["kind"],
+                                       selected_source, r["label"] or "")
+            for q, mkt, _src in baselines:
+                conn.execute(
+                    "INSERT OR IGNORE INTO home_market_watch (id,query,marketplace,data_source,label,ts) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (_source_key(selected_source, f"{mkt}:{q.strip().lower()}"), q, mkt, selected_source, "",
+                     int(time.time() * 1000)),
+                )
         else:
             baselines = [(r["query"], r["marketplace"], r["data_source"]) for r in
                          conn.execute("SELECT query,marketplace,data_source FROM home_market_watch").fetchall()]
