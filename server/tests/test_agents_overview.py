@@ -133,8 +133,9 @@ def test_login_terminal_works_without_a_project(monkeypatch, tmp_path):
     # 正常参数原样保留
     (["-y", "@modelcontextprotocol/server-filesystem", "/home/me/docs", "--keyword", "monkey"],
      [], ["-y", "@modelcontextprotocol/server-filesystem", "/home/me/docs", "--keyword", "monkey"]),
-    # 开关后面紧跟另一个开关，不能把它藏掉
-    (["--token", "--verbose"], [], ["--token", "--verbose"]),
+    # 敏感开关后面的值以 - 开头也要藏（宁可多藏一个开关）
+    (["--token", "-abc"], ["-abc"], ["--token"]),
+    (["--password", "--x9", "--port", "80"], ["--x9"], ["--port", "80"]),
 ])
 def test_mcp_args_redaction(args, hidden, kept):
     out = ov._mask_args(args)
@@ -161,3 +162,12 @@ def test_ivyea_ready_needs_a_model(monkeypatch, health, ready):
     from app.services import ivyea_agent_service as svc
     monkeypatch.setattr(svc, "availability", lambda: {"available": True, "health": health})
     assert ov._ivyea_state()["ok"] is ready
+
+
+def test_mcp_command_and_url_path_hidden():
+    row = ov._server("z", {"command": "env API_KEY=k-123 node server.js",
+                           "url": "https://actions.zapier.com/mcp/sk-ak-0123/sse"}, "user")
+    assert "k-123" not in row["command"] and row["command"].startswith("env ") and row["command"].endswith("node server.js")
+    assert "sk-ak" not in row["url"] and row["url"].startswith("https://actions.zapier.com/mcp/") and row["url"].endswith("/sse")
+    plain = ov._server("p", {"command": "/usr/local/bin/mcp-server", "url": "https://h.example.com/v1/mcp"}, "user")
+    assert plain["command"] == "/usr/local/bin/mcp-server" and plain["url"] == "https://h.example.com/v1/mcp"

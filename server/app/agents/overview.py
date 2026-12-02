@@ -149,7 +149,7 @@ def _server(name: str, c: Dict[str, Any], scope: str, path: str = "") -> Dict[st
     url = _url(str(c.get("url") or c.get("serverUrl") or ""))
     args = [str(a) for a in c.get("args") or []]
     return {"name": name, "scope": scope, "workspacePath": path, "transport": str(c.get("type") or ("http" if url else "stdio")),
-            "command": str(c.get("command") or ""), "args": _mask_args(args), "url": url,
+            "command": " ".join(_mask_args(str(c.get("command") or "").split(" "))), "args": _mask_args(args), "url": url,
             "envVars": sorted([*(c.get("env") or {}), *(c.get("headers") or {}), *(c.get("http_headers") or {})])}
 
 
@@ -163,10 +163,20 @@ _SECRET_FLAG = re.compile(r"(?i)^-{1,2}(?:[\w.]*[-_.])?" + _SECRET_WORD + r"s?$|
 _SECRET_SHAPE = re.compile(r"^(?:sk-|sk_|ghp_|gho_|ghs_|github_pat_|xox[abprs]-|glpat-|AKIA|AIza|eyJ)")
 
 
+def _secret_like(x: str) -> bool:
+    return bool(_SECRET_SHAPE.match(x) or re.fullmatch(r"[A-Za-z0-9_\-.]{32,}", x))
+
+
 def _url(u: str) -> str:
-    """去掉查询串和 user:pass@ —— 两处都常塞凭据。"""
+    """去掉查询串和 user:pass@，路径里长得像密钥的段也藏掉（有的服务把 key 放在路径里）。"""
     u = u.split("?", 1)[0].split("#", 1)[0]
-    return re.sub(r"(://)[^/@]*@", r"\1" + HIDDEN + "@", u, count=1)
+    u = re.sub(r"(://)[^/@]*@", r"\1" + HIDDEN + "@", u, count=1)
+    head, sep, path = u.partition("://")
+    if sep:
+        host, slash, rest = path.partition("/")
+        if slash:
+            u = head + sep + host + "/" + "/".join(HIDDEN if _secret_like(x) else x for x in rest.split("/"))
+    return u
 
 
 def _mask(arg: str) -> str:
@@ -174,17 +184,20 @@ def _mask(arg: str) -> str:
         arg = _url(arg)
     if _SECRET_ARG.search(arg):
         return _SECRET_ARG.split(arg, 1)[0] + HIDDEN
-    if _SECRET_SHAPE.match(arg) or re.fullmatch(r"[A-Za-z0-9_\-.]{32,}", arg):
+    if _secret_like(arg):
         return HIDDEN
     return arg
 
 
 def _mask_args(args: List[str]) -> List[str]:
-    """逐个打码之外，敏感开关后面那个参数整个隐藏，不管它多短。"""
+    """逐个打码之外，敏感开关后面那个参数整个隐藏——不管多短、是不是 `-` 开头。
+
+    宁可把「--token --verbose」里的 --verbose 也藏了，也不能让「--token -abc」的密钥露出来。
+    """
     out: List[str] = []
     after_flag = False
     for a in args:
-        out.append(HIDDEN if after_flag and not a.startswith("-") else _mask(a))
+        out.append(HIDDEN if after_flag else _mask(a))
         after_flag = bool(_SECRET_FLAG.match(a))
     return out
 
