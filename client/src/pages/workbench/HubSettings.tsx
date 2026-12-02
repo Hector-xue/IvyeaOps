@@ -221,7 +221,10 @@ function HealthPanel() {
 
   const all = groups.flatMap((g) => g.rows).filter((r) => get(r) !== undefined);
   const ready = all.filter((r) => get(r)?.ok).length;
-  const problems = all.filter((r) => !get(r)?.ok && r.need !== "optional").length;
+  // 市场数据是「任意一家就行」：两家都没配只算一项要处理，不是两项
+  const isMarket = (r: { key: string }) => r.key === "sorftime" || r.key === "sellersprite";
+  const problems = all.filter((r) => !get(r)?.ok && r.need !== "optional" && !isMarket(r)).length
+    + (health && !anyMarket ? 1 : 0);
   const pending = loading || (!health && !err);
 
   return (
