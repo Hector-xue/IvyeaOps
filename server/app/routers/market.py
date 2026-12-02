@@ -226,10 +226,10 @@ def _source_label(data_source: str) -> str:
     return "卖家精灵" if value == "sellersprite" else "Sorftime"
 
 
-def _cross_list(primary: str, extra: List[str]) -> List[str]:
-    """主数据源排第一，其余去重、只留已配置好的；凑不够两家返回空（不做交叉验证）。"""
+def _cross_list(primary: str, extra: List[str], mode: str = "keyword") -> List[str]:
+    """主数据源排第一，其余去重、只留已配置好且这个模式下能出可比数的；凑不够两家返回空。"""
     from app.services import cross_source
-    ready = {s["id"] for s in cross_source.configured(_SURFACE)}
+    ready = {s["id"] for s in cross_source.configured(_SURFACE) if mode in s.get("modes", ["keyword", "asin"])}
     out = [primary]
     for raw in extra or []:
         try:
@@ -303,12 +303,17 @@ async def _run_research(req: ResearchReq) -> AsyncGenerator[str, None]:
     start = time.time()
     data_source = _normalize_data_source(req.data_source)
     source_label = _source_label(data_source)
-    cross = _cross_list(data_source, req.cross_sources)
+    cross = _cross_list(data_source, req.cross_sources, req.mode)
+    dropped = [s for s in (req.cross_sources or []) if s not in cross and s != data_source]
     from app.services import cross_source
     shown_label = source_label if not cross else (
         f"{source_label} · 交叉验证 " + "、".join(cross_source.label_of(s) for s in cross[1:]))
     yield _sse({"type": "source", "requested": data_source, "actual": data_source, "label": shown_label,
                 "cross": cross})
+    if dropped and req.cross_sources:
+        names = "、".join(cross_source.label_of(s) for s in dropped)
+        mode_word = "ASIN" if req.mode == "asin" else "关键词"
+        yield _sse({"type": "warn", "detail": f"{names} 没有{mode_word}的统一指标接口（或没配好），这次不参与交叉验证"})
     # Always collect market data through the server-side MCP client. It reads the
     # single IvyeaOps system setting and works for every signed-in user. Depending
     # on a per-OS/per-user Hermes config caused first-run Windows sessions to call
@@ -374,8 +379,10 @@ async def _run_research(req: ResearchReq) -> AsyncGenerator[str, None]:
 
     # 交叉验证和主采集同时跑：每家按统一口径取核心指标，取完一家报一次进度
     cross_task = None
+    cross_got: dict = {}
     if cross:
         async def on_cross(snap: dict) -> None:
+            cross_got[snap["source"]] = snap
             await progress_queue.put({"type": "crosscheck", "phase": "source", "source": snap["label"],
                                       "ok": not snap.get("error"), "error": snap.get("error")})
         cross_task = asyncio.create_task(
@@ -384,7 +391,15 @@ async def _run_research(req: ResearchReq) -> AsyncGenerator[str, None]:
                     "sources": [cross_source.label_of(s) for s in cross]})
 
     last_yield = time.time()
+    primary_done_at = None
     while not pipeline_task.done() or (cross_task is not None and not cross_task.done()):
+        # 主数据齐了以后，交叉验证最多再等一小会：某一家卡住不能把整份报告拖住
+        if pipeline_task.done():
+            if pipeline_task.cancelled() or pipeline_task.exception() is not None:
+                break   # 主采集失败就直接报错，不再陪交叉验证等
+            primary_done_at = primary_done_at or time.time()
+            if time.time() - primary_done_at > cross_source.GRACE_AFTER_PRIMARY_S:
+                break
         await asyncio.sleep(0.2)
         emitted = False
         async for chunk in drain_progress():
@@ -401,13 +416,15 @@ async def _run_research(req: ResearchReq) -> AsyncGenerator[str, None]:
     try:
         data, pipe_errors = pipeline_task.result()
     except Exception as exc:
+        if cross_task is not None and not cross_task.done():
+            cross_task.cancel()
         yield _sse({"type": "error", "detail": f"数据采集失败: {exc}"})
         return
 
     extra = ""
     if cross_task is not None and _has_collected_data(data):
         # 对比表放在报告最前面：它是报告正文的一部分，保存历史、下载文件都带着
-        result = cross_source.compare(cross_task.result(), req.mode)
+        result = cross_source.compare(cross_source.finish(cross_task, cross, cross_got), req.mode)
         yield _sse({"type": "token", "text": cross_source.to_markdown(result), "provider": "ivyea-ops"})
         yield _sse({"type": "crosscheck", "phase": "done", "counts": result["counts"],
                     "compared": result["compared"]})

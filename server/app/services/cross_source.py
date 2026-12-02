@@ -25,6 +25,12 @@ _KEYS = {"sorftime": "sorftime_key", "sellersprite": "sellersprite_key"}
 
 # 一家取核心指标最多等这么久。交叉验证是附加信息，不能因为某一家慢就把整份报告拖住。
 SNAPSHOT_TIMEOUT_S = 90.0
+# 主数据源采完以后，最多再等交叉验证这么久；没回的那家标「先不等了」，报告照常写
+GRACE_AFTER_PRIMARY_S = 20.0
+
+# 交叉验证要的是统一口径的核心指标。自定义源光有「调研流水线」不够：关键词要「大盘指标」或
+# 「关键词卡片」，ASIN 要「ASIN 卡片」，缺了就取不到可比的数，不该出现在可选项里。
+_MODE_CAPS = {"keyword": ("home_market_metrics", "home_keyword_pulse"), "asin": ("home_asin_pulse",)}
 
 # (key, 中文名, 种类)。种类决定「差多少算一致」：
 #   ratio —— 按相对差：(最大 − 最小) ÷ 中位数
@@ -82,9 +88,29 @@ def configured(surface: str = "market") -> List[Dict[str, str]]:
         if str(hub_settings.get(_KEYS[sid]) or "").strip():
             out.append({"id": sid, "label": label})
     for item in registry.list_all(redact=True):
-        if item.get("enabled", True) and surface in (item.get("surfaces") or []):
-            out.append({"id": registry.full_id(str(item.get("id"))), "label": str(item.get("name") or item.get("id"))})
+        if not (item.get("enabled", True) and surface in (item.get("surfaces") or [])):
+            continue
+        caps = set((item.get("capabilities") or {}).keys())
+        modes = [m for m, need in _MODE_CAPS.items() if caps & set(need)]
+        if modes:
+            out.append({"id": registry.full_id(str(item.get("id"))), "label": str(item.get("name") or item.get("id")),
+                        "modes": modes})
+    for row in out:
+        row.setdefault("modes", ["keyword", "asin"])   # 内置两家两种模式都有统一接口
     return out
+
+
+def finish(task: "asyncio.Task", sources: List[str], got: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """收尾：都回了就用完整结果；还有没回的就不等了，已回的照用、没回的标出来。"""
+    if task.done() and not task.cancelled():
+        try:
+            return task.result()
+        except Exception:  # noqa: BLE001
+            logger.debug("交叉验证收尾失败（旁路）", exc_info=True)
+    else:
+        task.cancel()
+    return [got.get(s) or {"source": s, "label": label_of(s), "metrics": {},
+                           "error": "主报告的数据已经齐了，这家还没回，这次先不等它"} for s in sources]
 
 
 def label_of(source: str) -> str:

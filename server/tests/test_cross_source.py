@@ -89,12 +89,13 @@ def test_configured_needs_a_key(monkeypatch):
     keys = {"sorftime_key": "k", "sellersprite_key": ""}
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: keys.get(k, d))
     monkeypatch.setattr(registry, "list_all", lambda redact=True: [
-        {"id": "erp", "name": "我的 ERP", "enabled": True, "surfaces": ["market"]},
+        {"id": "erp", "name": "我的 ERP", "enabled": True, "surfaces": ["market"],
+         "capabilities": {"keyword_pipeline": {}, "home_keyword_pulse": {}}},
         {"id": "off", "name": "停用的", "enabled": False, "surfaces": ["market"]},
         {"id": "home", "name": "只接首页", "enabled": True, "surfaces": ["home"]},
     ])
-    assert cs.configured("market") == [{"id": "sorftime", "label": "Sorftime"},
-                                       {"id": "custom:erp", "label": "我的 ERP"}]
+    assert cs.configured("market") == [{"id": "sorftime", "label": "Sorftime", "modes": ["keyword", "asin"]},
+                                       {"id": "custom:erp", "label": "我的 ERP", "modes": ["keyword"]}]
 
 
 @pytest.mark.parametrize("router_name", ["market", "playbook"])
@@ -234,3 +235,74 @@ def test_generic_keyword_reports_why_when_nothing_came_back():
             return {"detail": None, "detail_error": "卖家精灵 key 未配置"}
     got = asyncio.run(cs._generic_keyword(Down(), "x", "US"))
     assert "secret-key 无效" in got["error"] and "key 未配置" in got["error"]
+
+
+def test_configured_lists_modes_and_skips_customs_without_snapshot_caps(monkeypatch):
+    from app.core import hub_settings
+    from app.services import custom_source_registry as registry
+    monkeypatch.setattr(hub_settings, "get", lambda k, d=None: {"sorftime_key": "k"}.get(k, d))
+    monkeypatch.setattr(registry, "list_all", lambda redact=True: [
+        {"id": "kwonly", "name": "只有流水线", "enabled": True, "surfaces": ["market"], "capabilities": {"keyword_pipeline": {}}},
+        {"id": "xy", "name": "西柚", "enabled": True, "surfaces": ["market"],
+         "capabilities": {"keyword_pipeline": {}, "home_market_metrics": {}}},
+        {"id": "full", "name": "全的", "enabled": True, "surfaces": ["market"],
+         "capabilities": {"keyword_pipeline": {}, "home_keyword_pulse": {}, "home_asin_pulse": {}}},
+    ])
+    got = {s["id"]: s["modes"] for s in cs.configured("market")}
+    assert got == {"sorftime": ["keyword", "asin"], "custom:xy": ["keyword"], "custom:full": ["keyword", "asin"]}
+
+
+def test_cross_list_respects_mode(monkeypatch):
+    from app.routers import market
+    monkeypatch.setattr(cs, "configured", lambda surface="market": [
+        {"id": "sorftime", "label": "S", "modes": ["keyword", "asin"]},
+        {"id": "custom:xy", "label": "西柚", "modes": ["keyword"]}])
+    monkeypatch.setattr(market, "_normalize_data_source", lambda v: v)
+    assert market._cross_list("sorftime", ["custom:xy"], "keyword") == ["sorftime", "custom:xy"]
+    assert market._cross_list("sorftime", ["custom:xy"], "asin") == []
+
+
+def test_slow_source_does_not_hold_the_report(monkeypatch):
+    """主数据齐了以后只再等 GRACE 秒；没回的那家标出来，报告照常出。"""
+    from app.routers import market
+    from app.services import ai_synthesis_service
+    _fake_pipelines(monkeypatch)
+    monkeypatch.setattr(cs, "GRACE_AFTER_PRIMARY_S", 0.3)
+
+    async def snap(source, mode, query, marketplace):
+        if source == "sellersprite":
+            await asyncio.sleep(30)
+        return _snap(source, cs.label_of(source), search_volume=41200)
+    monkeypatch.setattr(cs, "snapshot", snap)
+
+    async def synth(mode, q, m, data, source="Sorftime", extra=""):
+        yield "ivyea-agent", "正文"
+    monkeypatch.setattr(ai_synthesis_service, "synthesize", synth)
+    t0 = __import__("time").time()
+    ev = _events(market._run_research(market.ResearchReq(query="x", data_source="sorftime", cross_sources=["sellersprite"])))
+    assert __import__("time").time() - t0 < 5
+    table = next(e for e in ev if e["type"] == "token")["text"]
+    assert "卖家精灵 这次没取到数据：主报告的数据已经齐了" in table
+    assert [e["text"] for e in ev if e["type"] == "token"][-1] == "正文"
+
+
+def test_dropped_source_is_explained(monkeypatch):
+    from app.routers import market
+    from app.services import ai_synthesis_service
+    _fake_pipelines(monkeypatch)
+    monkeypatch.setattr(cs, "configured", lambda surface="market": [
+        {"id": "sorftime", "label": "Sorftime", "modes": ["keyword", "asin"]},
+        {"id": "sellersprite", "label": "卖家精灵", "modes": ["keyword"]}])
+
+    async def synth(mode, q, m, data, source="Sorftime", extra=""):
+        yield "ivyea-agent", "正文"
+    monkeypatch.setattr(ai_synthesis_service, "synthesize", synth)
+
+    async def apipe(q, m, prog=None):
+        return {"product_detail": {"title": "x"}}, []
+    from app.services import sorftime_service
+    monkeypatch.setattr(sorftime_service, "asin_pipeline", apipe)
+    ev = _events(market._run_research(market.ResearchReq(mode="asin", query="B0X", data_source="sorftime",
+                                                          cross_sources=["sellersprite"])))
+    assert any(e["type"] == "warn" and "不参与交叉验证" in e["detail"] for e in ev)
+    assert not any(e["type"] == "crosscheck" for e in ev)
