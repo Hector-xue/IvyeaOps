@@ -261,6 +261,14 @@
   .dsx-metric.on::before { left: 14px; right: 14px; top: auto; bottom: 4px; width: auto; height: 2px; }
   .dsx-mboard-chart { padding: 14px 14px 12px; }
 }
+/* 手机：横滑一排时最右边那格被截断、也看不出能滑 → 两列网格，所有指标一屏看全 */
+@media (max-width: 640px) {
+  .dsx-mboard-rail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; gap: 4px; padding: 8px; }
+  .dsx-metric { min-width: 0; padding: 10px 12px 12px; }
+  .dsx-metric-value { font-size: 18px; }
+  .dsx-metric.on::before { left: 12px; right: 12px; bottom: 5px; }
+  .dsx-mboard-body.fill { min-height: 220px; }
+}
 
 .dsx-stats { display: grid; grid-template-columns: repeat(var(--dsx-cols, 4), minmax(0, 1fr)); overflow: hidden; }
 .dsx-stat { display: flex; flex-direction: column; gap: 6px; padding: 16px 20px 18px; box-shadow: 1px 0 0 var(--x-line), 0 1px 0 var(--x-line); min-width: 0; }
@@ -278,7 +286,8 @@
 .dsx-legend { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--x-ink-3); }
 .dsx-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .dsx-legend-item i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
-.dsx-legend-item i.dashed { height: 0; border-top: 2px dashed; background: none; }
+/* 虚线图例：用渐变画三段短线。原来是 0 高 + 2px 虚线边框，14px 只够画一段，再叠圆角就成了带圆头的一截 */
+.dsx-legend-item i.dashed { height: 2px; border: 0; border-radius: 0; background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); width: 18px; }
 
 /* ── 6. 建议 / 异常卡 ─────────────────────────────────────────────────── */
 .dsx-insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
@@ -341,6 +350,15 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* ── 8. 表格 ───────────────────────────────────────────────────────────── */
 .dsx-table-wrap { overflow-x: auto; }
+/* 卡片里最后一块是横滑表格时，滚动容器自己按卡片圆角裁切（否则末行的直角会从圆角里漏出来） */
+.dsx-card > .dsx-card-bd:last-child > .dsx-table-wrap:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.dsx-card.flush > .dsx-card-bd:last-child { border-radius: 0 0 12px 12px; }
+/* 能横滑时右缘给一道渐隐阴影提示（background-attachment: local 的滚动阴影写法，滑到头自动消失） */
+.dsx-table-wrap {
+  background:
+    linear-gradient(to left, var(--x-card, #fff) 40%, transparent) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, rgb(16 24 20 / .14), transparent) right center / 12px 100% no-repeat scroll;
+}
 .dsx-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .dsx-table th {
   position: sticky; top: 0; z-index: 1; text-align: left; white-space: nowrap;
@@ -439,6 +457,12 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 }
 .bi-store-name { font-weight: 500; }
 .bi-tbl td.bi-first { min-width: 280px; }
+/* 手机：首列 280 会把其余各列挤到屏外，只露半列「销售额」→ 首列收窄、名字省略 */
+@media (max-width: 640px) {
+  .bi-tbl td.bi-first { min-width: 0; width: 150px; max-width: 150px; }
+  .bi-tbl td.bi-first .bi-store-cell { min-width: 0; }
+  .bi-tbl td.bi-first .bi-store-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+}
 .bi-movers { list-style: none; margin: 0; padding: 0 0 6px; }
 .bi-movers li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 22px; border-top: 1px solid var(--x-line); }
 .bi-movers li:first-child { border-top: 0; }
@@ -540,6 +564,13 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .ads-store-link { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-weight: 500; color: var(--x-ink); }
 .ads-store-link:hover { color: var(--x-brand); }
 .ads-store-link .bi-store-mark { font-size: 11px; }
+/* 店名不换行（否则手机上列被压窄，中文一字一行竖排）；手机上限宽省略，悬停看全名 */
+.ads-store-link, .bi-store-cell { white-space: nowrap; }
+@media (max-width: 640px) {
+  .ads-store-link { max-width: 150px; }
+  .ads-store-link > :last-child, .ads-store-link { overflow: hidden; text-overflow: ellipsis; }
+  .ads-store-link .bi-store-mark { flex-shrink: 0; }
+}
 /* 店铺 / 看板外壳：页头之后的内容区继续用各自的滚动容器 */
 .home-cockpit > .dsx-head { flex-shrink: 0; }
 .dsx-vsep { width: 1px; height: 20px; background: var(--x-line-2); margin: 0 4px; flex-shrink: 0; }

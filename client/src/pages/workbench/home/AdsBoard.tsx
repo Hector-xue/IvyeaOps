@@ -367,8 +367,8 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
                   return (
                     <tr key={st.sid}>
                       <td>
-                        <button className="ads-store-link" onClick={() => setStore(st.sid)} title="只看这家店">
-                          <span className="bi-store-mark">{st.marketplace}</span>{st.store}
+                        <button className="ads-store-link" onClick={() => setStore(st.sid)} title={`只看 ${st.store}`}>
+                          <span className="bi-store-mark">{st.marketplace}</span><span className="rf-ellipsis">{st.store}</span>
                         </button>
                       </td>
                       <td className="num">{fmtMoney(st.spend, st.currency)}</td>

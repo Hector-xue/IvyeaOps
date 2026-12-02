@@ -347,7 +347,7 @@ export function Legend({ items }: { items: { label: string; color?: string; dash
     <div className="dsx-legend">
       {items.map((it) => (
         <span key={it.label} className="dsx-legend-item">
-          <i className={it.dashed ? "dashed" : ""} style={it.dashed ? { borderColor: it.color } : { background: it.color }} />
+          <i className={it.dashed ? "dashed" : ""} style={it.dashed ? { color: it.color } : { background: it.color }} />
           {it.label}
         </span>
       ))}

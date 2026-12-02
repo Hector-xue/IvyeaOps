@@ -160,12 +160,15 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
   const xAt = (i: number) => (n <= 1 ? L + PW / 2 : L + (i / (n - 1)) * PW);
   const dayIndex = new Map(days.map((d, i) => [d, i]));
 
-  const max = niceMax(Math.max(0, ...colored.flatMap((s) => s.points.map((p) => p.value))));
+  const dataMax = Math.max(0, ...colored.flatMap((s) => s.points.map((p) => p.value)));
+  const max = niceMax(dataMax);
+  // 整段全是 0：niceMax 兜底成 1，会标出「¥0.25 / ¥0.50」这种没意义的刻度 —— 只标 0，网格线照画
+  const allZero = !(dataMax > 0);
   const fmtAxis = colored[0]?.fmt;
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   // 刻度写法：调用方给了就用；量级很小（比率、单价）用系列自己的格式；其余按整条轴统一
   const tickFmt = axisFmt ?? (fmtAxis && max < 1000 ? fmtAxis : axisFormatter(max));
-  const tickLabels = ticks.map((t) => (t === 0 ? "0" : tickFmt(max * t)));
+  const tickLabels = ticks.map((t) => (t === 0 ? "0" : allZero ? "" : tickFmt(max * t)));
   // 左边距按最长的刻度字宽算（11.5px Inter 约 6.6px 一个字），不再写死 44 把「15,000」截掉
   const L = Math.max(30, Math.ceil(Math.max(...tickLabels.map((x) => [...x].reduce((a, ch) => a + (/[\u4e00-\u9fff]/.test(ch) ? 11.5 : 6.6), 0)))) + 12);
   const PW = Math.max(10, w - L - R), PH = height - T - B;

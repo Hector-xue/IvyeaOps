@@ -365,9 +365,9 @@ html[data-theme="ivy-light"] .content :is(.dsx-metric-value, .dsx-ftile-value):n
   font-size: 26px !important; line-height: 32px !important; font-weight: 500 !important; color: var(--rf-ink-1) !important; letter-spacing: -.01em !important;
 }
 
-/* 表格：表头无底色、13/500 浅色、下沿结构线；行 14/400 */
+/* 表格：表头和卡片同色（看着「无底色」，但必须不透明 —— 首列横向吸附、表头纵向吸顶，透明会让滑过的内容透出来叠字）、13/500 浅色、下沿结构线；行 14/400 */
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) thead th:not(#rf) {
-  background: transparent !important; font-size: 13px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important;
+  background: var(--rf-card) !important; font-size: 13px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important;
   border-bottom: 1px solid var(--rf-line-2) !important; letter-spacing: 0 !important; text-transform: none !important;
 }
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) thead:not(#rf) { background: transparent !important; }
