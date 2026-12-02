@@ -429,6 +429,9 @@ async def _run(req: PlaybookReq) -> AsyncGenerator[str, None]:
         extra = cross_source.prompt_block(result, source_label)
 
     if not _has_collected_data(data):
+        # 主数据没拿到就不出报告了：还在取的交叉验证一并取消，别白花接口额度
+        if cross_task is not None and not cross_task.done():
+            cross_task.cancel()
         detail = "; ".join(pipe_errors[:3]) or "未返回任何数据"
         yield _sse({"type": "error", "detail": f"{source_label} 数据采集失败：{detail}"})
         return

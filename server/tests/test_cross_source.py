@@ -306,3 +306,27 @@ def test_dropped_source_is_explained(monkeypatch):
                                                           cross_sources=["sellersprite"])))
     assert any(e["type"] == "warn" and "不参与交叉验证" in e["detail"] for e in ev)
     assert not any(e["type"] == "crosscheck" for e in ev)
+
+
+def test_empty_primary_cancels_cross_collection(monkeypatch):
+    from app.routers import market
+    from app.services import sorftime_service
+    _fake_pipelines(monkeypatch)
+    state = {"cancelled": False}
+
+    async def empty(q, m, prog=None):
+        return {}, ["接口没返回"]
+    monkeypatch.setattr(sorftime_service, "keyword_pipeline", empty)
+    monkeypatch.setattr(cs, "GRACE_AFTER_PRIMARY_S", 0.2)
+
+    async def snap(source, mode, query, marketplace):
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            state["cancelled"] = True
+            raise
+        return _snap(source, source)
+    monkeypatch.setattr(cs, "snapshot", snap)
+    ev = _events(market._run_research(market.ResearchReq(query="x", data_source="sorftime", cross_sources=["sellersprite"])))
+    assert ev[-1]["type"] == "error"
+    assert state["cancelled"]
