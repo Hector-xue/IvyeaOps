@@ -25,6 +25,7 @@ import "./styles/polish.css";
 import "./styles/overhaul.css";
 import "./styles/ds.css";
 import "./styles/ds-craft.css";
+import "./styles/selection.css";
 import { applyAppearance } from "./lib/appearance";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
 

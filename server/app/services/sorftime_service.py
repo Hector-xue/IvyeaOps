@@ -51,6 +51,11 @@ def _url() -> str:
 
 _CAMEL_RE = re.compile(r"(?<!^)(?=[A-Z])")
 
+# 站点参数：IvyeaOps 全仓库把英国写成 UK（领星、界面都是），Sorftime 只认 GB ——
+# 传 UK 直接报 "An error occurred invoking …"（2026-12-02 实测），英国站的市场调研一直取不到数。
+_SITE_KEYS = ("amz_site", "keyword_support_site", "site", "amz_seller_site")
+_SITE_ALIASES = {"UK": "GB"}
+
 
 def normalize_args(arguments: Dict[str, Any]) -> Dict[str, Any]:
     """Lower-snake-case every argument key.
@@ -63,7 +68,12 @@ def normalize_args(arguments: Dict[str, Any]) -> Dict[str, Any]:
     the tool blow up server-side.  Normalising here means no call site can
     reintroduce the bug.
     """
-    return {_CAMEL_RE.sub("_", k).lower(): v for k, v in (arguments or {}).items()}
+    out = {_CAMEL_RE.sub("_", k).lower(): v for k, v in (arguments or {}).items()}
+    for key in _SITE_KEYS:
+        value = out.get(key)
+        if isinstance(value, str) and value.strip().upper() in _SITE_ALIASES:
+            out[key] = _SITE_ALIASES[value.strip().upper()]
+    return out
 
 
 async def _call_tool(

@@ -51,6 +51,7 @@ from app.routers import projects as projects_router
 from app.routers import git as git_router
 from app.routers import setup as setup_router
 from app.routers import deep_analysis as deep_analysis_router
+from app.routers import selection as selection_router
 from app.routers import skill_tools as skill_tools_router
 from app.routers import autofix as autofix_router
 from app.routers import lingxing as lingxing_router
@@ -131,6 +132,15 @@ async def lifespan(app: FastAPI):
             logger.info("purged %s expired audit dirs", n)
     except Exception as e:
         logger.warning("audit sweep skipped: %s", e)
+
+    # 选品评估：上次进程里没跑完的任务（协程已经不在了）标成失败，免得界面永远转圈。
+    try:
+        from app.services.selection.engine import sweep_interrupted as _sweep_selection
+        n = _sweep_selection()
+        if n:
+            logger.warning("marked %s interrupted selection jobs as failed", n)
+    except Exception as e:
+        logger.warning("selection sweep skipped: %s", e)
 
     # Rescue ghost "running" jobs left behind by a prior crash/restart:
     # _live_jobs is empty on boot, so anything status=running on disk is stale.
@@ -676,6 +686,7 @@ app.include_router(agents_ws_router, prefix="/api/agents", tags=["agents-ws"])
 app.include_router(ivyea_agent.router, prefix="/api/ivyea-agent", tags=["ivyea-agent"], dependencies=[Depends(require_module("agents"))])
 app.include_router(ivyea_agent.bridge_router, prefix="/api/ivyea-agent-bridge", tags=["ivyea-agent-bridge"])
 app.include_router(deep_analysis_router.router, prefix="/api/deep-analysis", tags=["deep-analysis"], dependencies=[Depends(require_module("tools"))])
+app.include_router(selection_router.router, prefix="/api/selection", tags=["selection"], dependencies=[Depends(require_module("tools"))])
 app.include_router(skill_tools_router.router, prefix="/api/skill-tools", tags=["skill-tools"], dependencies=[Depends(require_module("tools"))])
 # 定时任务：与任务台同属 agents 模块授权（本质是"让 Agent 到点自己跑一轮"）。
 app.include_router(schedules_router.router, prefix="/api", tags=["schedules"], dependencies=[Depends(require_module("agents"))])

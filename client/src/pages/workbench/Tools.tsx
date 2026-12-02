@@ -23,6 +23,7 @@ import {
 } from "../../api/client";
 import AdAuditPanel from "./AdAuditPanel";
 import DeepAnalysis from "./DeepAnalysis";
+import SelectionPanel from "./selection/SelectionPanel";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
 import { errText } from "../../lib/errText";
 
@@ -43,6 +44,9 @@ export default function Tools() {
 
       {/* Primary tool: full-width ASIN audit */}
       <AsinAuditPanel />
+
+      {/* 选品分析：海选细分市场 → 深度评估 → 立项结论 */}
+      <SelectionPanel />
 
       {/* Secondary: ad search-term report audit */}
       <AdAuditPanel />

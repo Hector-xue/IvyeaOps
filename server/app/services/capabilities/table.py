@@ -35,6 +35,7 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "listing": ("Listing 工作台", "listing", "/listing"),
     "image_translate": ("图片翻译", "image-translate", "/image-translate"),
     "deep_analysis": ("分析工具", "tools", "/tools"),
+    "selection": ("选品分析", "tools", "/tools"),
     "schedules": ("定时任务", "agents", "/automation"),
     "hub_settings": ("系统配置", "admin", "/settings"),
     "data_sources": ("数据源", "admin", "/settings"),
@@ -193,6 +194,14 @@ POST /api/deep-analysis/competitor | analysis.competitor | R1 | 竞品反查 | �
 POST /api/deep-analysis/traffic | analysis.traffic | R1 | 流量诊断 | 流量下跌根因 | legacy=deep_traffic_diagnosis
 POST /api/deep-analysis/reviews | analysis.reviews | R1 | 评论分析 | 差评聚类、成因与修复建议 | L
 POST /api/deep-analysis/listing-rewrite | analysis.listing_rewrite | R1 | 批量改写 Listing | 多个 ASIN 的标题/五点/QA 批量改写 | L
+GET /api/selection/config | selection.config | R0 | 选品配置 | 选品能用的数据源、默认画像、海选预设、剩余额度
+POST /api/selection/discover | selection.discover | R1 | 选品海选 | 按品类词(mode=name)、大类词(top)、条件(filter)或 ASIN 找细分市场，给每个候选打机会分；每页扣 1 点
+POST /api/selection/jobs | selection.start | R1 | 发起选品评估 | 对一个细分市场(node_id)按选品 SOP 做深度评估（市场、竞争、关键词、买家痛点、利润、专利、评分结论），后台跑约 30~90 点，返回任务 id | L
+GET /api/selection/jobs | selection.list | R0 | 选品记录 | 列出选品评估任务和结论
+GET /api/selection/jobs/{job_id} | selection.get | R0 | 选品报告 | 查一条选品评估的进度、评分、红线和完整报告
+POST /api/selection/jobs/{job_id}/cancel | selection.cancel | R2 | 取消选品评估 | 停掉一条正在跑的选品评估
+DELETE /api/selection/jobs/{job_id} | selection.delete | R2 | 删选品记录 | 删除一条选品评估
+GET /api/selection/jobs/{job_id}/download | selection.download | R0 | 下载选品报告 | 导出选品报告（md/json/xlsx）
 GET /api/skill-tools/list | skill_tools.list | R0 | 可运行技能 | 列出可直接运行的技能 | legacy=skill_tools_list
 GET /api/skill-tools/pinned | skill_tools.pinned | R0 | 置顶技能 | 钉在侧栏的技能
 POST /api/skill-tools/pin | skill_tools.pin | R2 | 置顶/取消置顶 | 把技能钉到侧栏

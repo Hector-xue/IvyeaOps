@@ -11,6 +11,8 @@
 // ⚠️ 只在 vite.harness.config.ts 这个入口里被引用，**不进产物包**。
 import axios from "axios";
 import { api } from "../src/api/client";
+// 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
+import SEL_SAMPLE from "./selection-sample.json";
 
 type Canned = Record<string, unknown>;
 
@@ -215,7 +217,66 @@ const DEMO_PLAN = {
   set_qa: null,
 };
 
+/* ── 选品分析 ── */
+const SEL_DONE: any = SEL_SAMPLE.job;
+const selMeta = (j: any) => { const { result: _r, report_md: _m, ...meta } = j; return meta; };
+const SEL_RUNNING: any = {
+  ...selMeta(SEL_DONE), id: "selrun000001", status: "running", title: "Silicone Baking Sheets", verdict: null, total: null,
+  finished_at: null, spent: 17, created_at: ago(0.02),
+  input: { ...SEL_DONE.input, node_id: "3743561", name: "Silicone Baking Sheets", keyword: "" },
+  steps: SEL_DONE.steps.map((st: any, i: number) => ({ ...st, status: i < 3 ? "ok" : i === 3 ? "running" : "pending", note: i < 3 ? st.note : "" })),
+};
+const SEL_FAILED: any = {
+  ...selMeta(SEL_DONE), id: "selfail00001", status: "failed", title: "Pastry Boards", verdict: null, total: null, spent: 2,
+  error: "类目报告和竞品列表都没取到，没法评估：category_report: 超时；category_products 超时", created_at: ago(30),
+  input: { ...SEL_DONE.input, node_id: "3736941", name: "Pastry Boards" },
+  steps: SEL_DONE.steps.map((st: any, i: number) => ({ ...st, status: i === 0 ? "error" : "skipped", note: i === 0 ? "超时" : "" })),
+};
+const SEL_DONE2: any = {
+  ...SEL_DONE, id: "seldone00002", title: "Pastry Mats", created_at: ago(48),
+  input: { ...SEL_DONE.input, node_id: "3736931", name: "Pastry Mats" },
+  verdict: "no", total: 48,
+  result: { ...SEL_DONE.result, input: { ...SEL_DONE.result.input, node_id: "3736931", name: "Pastry Mats" },
+    competition: { ...SEL_DONE.result.competition, amazon_share: 56.2, top3_product_share: 61.5 },
+    profit: { ...SEL_DONE.result.profit, margin: 8.4, unit_profit: 1.02, payback_months: 9.5 },
+    score: { ...SEL_DONE.result.score, total: 48, verdict: "no", verdict_text: "踩到红线，不建议立项",
+      red_lines: [{ key: "amazon_share", label: "亚马逊自营占比", value: "56.2%", threshold: "> 50%" },
+                  { key: "margin", label: "基准毛利率", value: "8.4%", threshold: "< 10%" }],
+      dims: SEL_DONE.result.score.dims.map((d: any) => ({ ...d, score: d.score == null ? null : Math.max(0, d.score - 22) })) } },
+};
+const SEL_ALL: any[] = [SEL_RUNNING, SEL_DONE, SEL_FAILED, SEL_DONE2];
+
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
+  ["/selection/config", {
+    primary: "sorftime", primary_label: "Sorftime",
+    capabilities: [
+      { key: "discover", label: "找细分市场（品类词 / 大类 / 条件海选）", ok: true },
+      { key: "market", label: "类目报告、24 个月趋势、长尾分层", ok: true },
+    ],
+    cross_sources: [], credit_left: 18432, running: 1,
+    profile: SEL_DONE.input.profile, estimate: 91,
+    cost: { base: 23, voc_each: 1, patents: 60, discover_page: 1 },
+    currencies: { US: "USD", UK: "GBP", DE: "EUR", JP: "JPY", CA: "CAD" },
+    presets: [
+      { key: "steady", label: "稳健入门", desc: "价格适中、头部不垄断、自营少", filters: { price_min: 15, price_max: 60, top3_max: 50, amazon_max: 20, reviews_max: 1500, units_min: 3000 } },
+      { key: "newcomer", label: "新品友好", desc: "近 3 个月新品拿得到销量、评论门槛低", filters: { new_min: 10, reviews_max: 800, top3_max: 60 } },
+      { key: "bigmarket", label: "大盘资金型", desc: "体量大、客单高，适合有资金和供应链的团队", filters: { units_min: 50000, price_min: 30 } },
+    ],
+    filter_fields: [
+      { key: "price_min", label: "均价下限" }, { key: "price_max", label: "均价上限" },
+      { key: "units_min", label: "Top100 月销量下限" }, { key: "units_max", label: "Top100 月销量上限" },
+      { key: "top3_max", label: "头部 3 品销量占比上限 %" }, { key: "amazon_max", label: "自营占比上限 %" },
+      { key: "new_min", label: "近 3 个月新品销量占比下限 %" }, { key: "reviews_max", label: "平均评论数上限" },
+    ],
+    sites: ["US", "UK", "DE", "JP", "CA"],
+  }],
+  ["/selection/discover", { items: SEL_SAMPLE.candidates, warnings: [], spent: 1, source: "sorftime", keyword: "silicone baking mat" }],
+  ["/selection/jobs", () => SEL_ALL.map(selMeta)],
+  ["/selection/jobs/", (url: string) => {
+    const id = url.split("/")[3]?.split("?")[0];
+    const j = SEL_ALL.find((x) => x.id === id) ?? SEL_DONE;
+    return j.result ? j : { ...j, result: null, report_md: "" };
+  }],
   /* ── 运营驾驶舱 / 用户管理 ────────────────────────────────────────────────
      这几条以前没有，兜底的 `{}` 让 MarketTraffic 的 `items.filter` 直接把整页
      炸成「页面渲染出错」—— 于是驾驶舱和用户管理在验证台上根本画不出来，
@@ -2066,7 +2127,10 @@ export function installMockApi(): void {
     let body: any = {};
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
     return {
-      data: full.startsWith("/ivyea-agent/chat/inject")
+      data: full === "/selection/jobs" && String((config as any).method).toLowerCase() === "post"
+        ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
+            steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }
+        : full.startsWith("/ivyea-agent/chat/inject")
         ? (() => {
             const item = { id: "inj-" + (injected.length + 1), text: String(body.text || "") };
             injected.push(item);
