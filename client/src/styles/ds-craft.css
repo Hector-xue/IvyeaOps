@@ -2428,6 +2428,14 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .home-cockpit > .dsx-head:not(#ds-x) { margin-bottom: 16px; }
 /* 滚动框 overflow:auto 会把卡片左右的阴影裁掉：两边留出阴影的位置 */
 .home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-left: 2px; padding-right: 2px; margin-left: -2px; margin-right: -2px; }
+/* 手机（≤640）：整页一起滚，和经营分析一致。
+   电脑上外壳锁一屏高、标题和标签固定、只滚下面的内容区，切标签不用回顶；
+   手机上这块固定区要占 186~268px（约三分之一屏），所以放开外壳，让 .content 统一滚动。 */
+@media (max-width: 640px) {
+  .home-cockpit:not(#ds-x) { height: auto; min-height: 100%; overflow: visible; }
+  .home-cockpit > .home-tab-body:not(#ds-x) { flex: none; min-height: 0; }
+  .home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { flex: none; height: auto; overflow: visible; }
+}
 .image-translate-page:not(#ds-x) { padding-bottom: 20px; box-sizing: border-box; }
 @media (max-width: 760px) {
   .home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-bottom: 28px; }
