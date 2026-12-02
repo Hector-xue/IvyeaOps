@@ -1,0 +1,236 @@
+"""多源交叉验证：比对规则、报告里那张表、只在真配了两家以上时才做。
+
+钉住的是：
+  * 相对差 ≤10% 一致、≤30% 有出入、更大差异大；排名阈值放宽；评分按分差；
+  * 只有一家取到的指标标「只有一家」，不参与一致性计数；三家以上指出偏离最大的那家；
+  * 一家失败不拖垮其它家，表里写明哪家没取到；
+  * 主数据源排第一，未配置的源被剔掉，凑不够两家就不做；
+  * 市场调研流：对比表作为报告开头的一段推给前端，再把用法交给写报告的 AI；
+    不勾交叉验证时流程和以前一样。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from app.services import cross_source as cs
+
+
+def _snap(src, label, error=None, **metrics):
+    return {"source": src, "label": label, "metrics": metrics, "error": error}
+
+
+def test_levels_by_relative_gap():
+    r = cs.compare([
+        _snap("sorftime", "Sorftime", search_volume=41200, total_sales=12000, avg_price=25.0, cpc=1.0, competitors=500),
+        _snap("sellersprite", "卖家精灵", search_volume=39000, total_sales=9000, avg_price=40.0, cpc=None, competitors=None),
+    ], "keyword")
+    by = {row["key"]: row for row in r["rows"]}
+    assert by["search_volume"]["level"] == "agree"          # 差 5.5%
+    assert by["total_sales"]["level"] == "differ"           # 差 28.6%
+    assert by["avg_price"]["level"] == "diverge"            # 差 46%
+    assert by["cpc"]["level"] == "single"                   # 只有一家
+    assert r["counts"] == {"agree": 1, "differ": 1, "diverge": 1} and r["compared"] == 3
+
+
+def test_rating_uses_absolute_gap_and_rank_is_looser():
+    r = cs.compare([
+        _snap("a", "A", rating=4.3, bsr=1000, price=20.0),
+        _snap("b", "B", rating=4.5, bsr=1140, price=20.0),
+    ], "asin")
+    by = {row["key"]: row for row in r["rows"]}
+    assert by["rating"]["level"] == "differ" and abs(by["rating"]["gap"] - 0.2) < 1e-9
+    assert by["bsr"]["level"] == "agree"                    # 13% 在排名的 15% 以内
+    assert by["price"]["level"] == "agree"
+
+
+def test_three_sources_name_the_outlier():
+    r = cs.compare([
+        _snap("a", "A", price=20.0), _snap("b", "B", price=21.0), _snap("c", "C", price=35.0),
+    ], "asin")
+    price = next(row for row in r["rows"] if row["key"] == "price")
+    assert price["level"] == "diverge" and price["outlier"] == "c"
+
+
+def test_markdown_lists_every_source_and_failures():
+    r = cs.compare([
+        _snap("sorftime", "Sorftime", search_volume=41200, total_sales=12000),
+        _snap("sellersprite", "卖家精灵", error="secret-key 无效"),
+    ], "keyword")
+    md = cs.to_markdown(r)
+    assert md.startswith("## 多源交叉验证")
+    assert "| 指标 | Sorftime | 卖家精灵 | 一致性 |" in md
+    assert "| 月搜索量 | 41,200 | — | 只有一家 |" in md
+    assert "卖家精灵 这次没取到数据：secret-key 无效" in md
+    assert "没法交叉比对" in md                             # 能对上的不足两家
+    assert "都没取到" not in md                              # 两家都没有的指标不进表
+
+
+def test_prompt_block_tells_the_ai_how_to_use_it():
+    r = cs.compare([_snap("a", "A", price=20.0), _snap("b", "B", price=40.0)], "asin")
+    block = cs.prompt_block(r, "A")
+    assert "主体数据来自「A」" in block and "差异大」的必须把各家的数都写出来" in block
+    assert "## 多源交叉验证" not in block                   # 表已经在报告开头了，别让它再画一遍
+
+
+def test_snapshot_failure_is_contained(monkeypatch):
+    async def boom(*_a, **_k):
+        raise RuntimeError("连不上")
+    monkeypatch.setattr(cs, "_sorftime_keyword", boom)
+    snap = asyncio.run(cs.snapshot("sorftime", "keyword", "x", "US"))
+    assert snap["error"] == "连不上" and snap["label"] == "Sorftime"
+
+
+def test_configured_needs_a_key(monkeypatch):
+    from app.core import hub_settings
+    from app.services import custom_source_registry as registry
+    keys = {"sorftime_key": "k", "sellersprite_key": ""}
+    monkeypatch.setattr(hub_settings, "get", lambda k, d=None: keys.get(k, d))
+    monkeypatch.setattr(registry, "list_all", lambda redact=True: [
+        {"id": "erp", "name": "我的 ERP", "enabled": True, "surfaces": ["market"]},
+        {"id": "off", "name": "停用的", "enabled": False, "surfaces": ["market"]},
+        {"id": "home", "name": "只接首页", "enabled": True, "surfaces": ["home"]},
+    ])
+    assert cs.configured("market") == [{"id": "sorftime", "label": "Sorftime"},
+                                       {"id": "custom:erp", "label": "我的 ERP"}]
+
+
+@pytest.mark.parametrize("router_name", ["market", "playbook"])
+def test_cross_list_keeps_primary_first_and_drops_unconfigured(monkeypatch, router_name):
+    import importlib
+    router = importlib.import_module(f"app.routers.{router_name}")
+    monkeypatch.setattr(cs, "configured", lambda surface="market": [{"id": "sorftime", "label": "S"},
+                                                                   {"id": "sellersprite", "label": "卖家精灵"}])
+    assert router._cross_list("sellersprite", ["sorftime", "sellersprite", "nope"]) == ["sellersprite", "sorftime"]
+    assert router._cross_list("sorftime", []) == []
+    assert router._cross_list("sorftime", ["sorftime"]) == []
+
+
+def _events(gen):
+    async def run():
+        out = []
+        async for chunk in gen:
+            for line in chunk.splitlines():
+                if line.startswith("data: "):
+                    out.append(json.loads(line[6:]))
+        return out
+    return asyncio.run(run())
+
+
+def _fake_pipelines(monkeypatch):
+    from app.services import sellersprite_service, sorftime_service
+
+    async def kw(q, m, prog=None):
+        return {"keyword_detail": {"monthly_search_volume": 1}}, []
+    monkeypatch.setattr(sorftime_service, "keyword_pipeline", kw)
+    monkeypatch.setattr(sellersprite_service, "keyword_pipeline", kw)
+    monkeypatch.setattr(cs, "configured", lambda surface="market": [{"id": "sorftime", "label": "Sorftime"},
+                                                                   {"id": "sellersprite", "label": "卖家精灵"}])
+
+    async def snap(source, mode, query, marketplace):
+        v = {"sorftime": 41200, "sellersprite": 39000}[source]
+        return _snap(source, cs.label_of(source), search_volume=v)
+    monkeypatch.setattr(cs, "snapshot", snap)
+
+
+def test_market_research_stream_puts_the_table_first(monkeypatch):
+    from app.routers import market
+    from app.services import ai_synthesis_service
+    _fake_pipelines(monkeypatch)
+    seen = {}
+
+    async def synth(mode, q, m, data, source="Sorftime", extra=""):
+        seen["extra"], seen["source"] = extra, source
+        yield "ivyea-agent", "正文"
+    monkeypatch.setattr(ai_synthesis_service, "synthesize", synth)
+
+    req = market.ResearchReq(mode="keyword", query="yoga mat", marketplace="US", data_source="sorftime",
+                             cross_sources=["sellersprite"])
+    ev = _events(market._run_research(req))
+    src = next(e for e in ev if e["type"] == "source")
+    assert src["cross"] == ["sorftime", "sellersprite"] and "交叉验证 卖家精灵" in src["label"]
+    tokens = [e for e in ev if e["type"] == "token"]
+    assert tokens[0]["text"].startswith("## 多源交叉验证") and tokens[-1]["text"] == "正文"
+    assert [e["source"] for e in ev if e["type"] == "crosscheck" and e["phase"] == "source"] == ["Sorftime", "卖家精灵"]
+    assert seen["source"] == "Sorftime" and "主体数据来自「Sorftime」" in seen["extra"]
+    assert next(e for e in ev if e["type"] == "done")["cross"] == ["sorftime", "sellersprite"]
+
+
+def test_without_cross_the_stream_is_unchanged(monkeypatch):
+    from app.routers import market
+    from app.services import ai_synthesis_service
+    _fake_pipelines(monkeypatch)
+
+    async def synth(mode, q, m, data, source="Sorftime", extra=""):
+        assert extra == ""
+        yield "ivyea-agent", "正文"
+    monkeypatch.setattr(ai_synthesis_service, "synthesize", synth)
+    ev = _events(market._run_research(market.ResearchReq(mode="keyword", query="x", data_source="sorftime")))
+    assert [e["text"] for e in ev if e["type"] == "token"] == ["正文"]
+    assert not any(e["type"] == "crosscheck" for e in ev)
+
+
+def test_playbook_stream_passes_crosscheck(monkeypatch):
+    from app.routers import playbook
+    from app.services import playbook_synthesis_service
+    _fake_pipelines(monkeypatch)
+    seen = {}
+
+    async def synth(mode, q, m, price, cost, data, source="Sorftime", extra=""):
+        seen["extra"] = extra
+        yield "ivyea-agent", "手册"
+    monkeypatch.setattr(playbook_synthesis_service, "synthesize", synth)
+    req = playbook.PlaybookReq(mode="keyword", query="yoga mat", price="25", data_source="sellersprite",
+                               cross_sources=["sorftime"])
+    ev = _events(playbook._run(req))
+    assert next(e for e in ev if e["type"] == "token")["text"].startswith("## 多源交叉验证")
+    assert "主体数据来自「卖家精灵」" in seen["extra"]
+
+
+def test_sorftime_keyword_reads_the_live_shape(monkeypatch):
+    """Sorftime 真实返回是 {doc, data}，字段 snake_case、数字是字符串。"""
+    from contextlib import asynccontextmanager
+
+    from app.services import category_service, sorftime_service
+
+    @asynccontextmanager
+    async def client():
+        yield object()
+
+    async def call(_c, tool, args, _i=1):
+        return tool, {"doc": {}, "data": {"monthly_search_volume": "41,200", "recommended_cpc_bid": "1.25",
+                                          "search_result_competitor_count": "3500"}}, None
+
+    async def cat(q, m, *a, **k):
+        return {"summary": {"total_sales": 120000, "avg_price": 26.4}}
+    monkeypatch.setattr(sorftime_service, "_make_client", client)
+    monkeypatch.setattr(sorftime_service, "_safe_call", call)
+    monkeypatch.setattr(category_service, "fetch_category", cat)
+    got = asyncio.run(cs._sorftime_keyword("yoga mat", "US"))
+    assert got["error"] is None and got["metrics"] == {"search_volume": 41200.0, "cpc": 1.25, "competitors": 3500.0,
+                                                       "total_sales": 120000.0, "avg_price": 26.4}
+
+
+def test_sellersprite_keyword_reads_the_normalized_shape():
+    class Fake:
+        async def home_market_metrics(self, q, m):
+            return {"search_volume": 39000.0, "total_sales": 98000.0, "avg_price": 24.9, "error": None}
+
+        async def home_keyword_pulse(self, q, m):
+            return {"detail": {"searchVolume": 39000.0, "averageCpc": 1.1, "products": 4100}, "detail_error": None}
+    got = asyncio.run(cs._generic_keyword(Fake(), "yoga mat", "US"))
+    assert got["metrics"] == {"search_volume": 39000.0, "total_sales": 98000.0, "avg_price": 24.9,
+                              "cpc": 1.1, "competitors": 4100.0}
+
+
+def test_generic_keyword_reports_why_when_nothing_came_back():
+    class Down:
+        async def home_market_metrics(self, q, m):
+            raise RuntimeError("secret-key 无效")
+
+        async def home_keyword_pulse(self, q, m):
+            return {"detail": None, "detail_error": "卖家精灵 key 未配置"}
+    got = asyncio.run(cs._generic_keyword(Down(), "x", "US"))
+    assert "secret-key 无效" in got["error"] and "key 未配置" in got["error"]

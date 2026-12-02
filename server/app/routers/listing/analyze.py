@@ -101,7 +101,7 @@ def _fallback_analysis(row, scrape_data: dict, analysis_data: dict) -> dict:
             "sub6": "Close with scenarios, trust, or benefit summary.",
         },
         "cosmo_score": "local-fallback",
-        "optimization_suggestions": ["补充真实规格和卖点", "上传清晰参考图", "恢复 Hermes/Codex 后重新运行智能分析"],
+        "optimization_suggestions": ["补充真实规格和卖点", "上传清晰参考图", "主脑恢复后重新点一次 AI 分析"],
     }
 
 
@@ -130,7 +130,7 @@ async def run_analyze(project_id: str, handle: Optional[JobHandle] = None) -> di
     )
 
     # 1. Skill-enhanced AI analysis
-    progress("analyze", "AI 结构化分析中（走统一降级链）…", 0.65)
+    progress("analyze", "AI 结构化分析中…", 0.65)
     prompt = f"""你是Amazon产品分析专家。基于以下专业知识和产品信息，进行深度分析。
 
 ## 专业知识参考
@@ -172,8 +172,9 @@ async def run_analyze(project_id: str, handle: Optional[JobHandle] = None) -> di
         structured = _fallback_analysis(row, scrape_data, {})
         content = json.dumps(structured, ensure_ascii=False)
         fallback_used = True
-        from .ai import text_chain_label
-        warning = f"AI 当前不可用（{text_chain_label()} 均失败），已使用本地规则生成基础分析。原因：{str(e.detail)[:220]}"
+        # 写清楚这不是 AI 分析：只看到「完成」的人会以为下面那些卖点是模型读出来的
+        warning = (f"主脑这次没回答，下面是按采集到的标题和五点用规则拼的基础分析，不是 AI 分析。"
+                   f"修好主脑后重新点一次 AI 分析。原因：{str(e.detail)[:220]}")
 
     combined = {"ai_analysis": content, "image_insights": image_insights}
     if fallback_used:

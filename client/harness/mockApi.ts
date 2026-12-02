@@ -943,6 +943,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/settings/test", { ok: true, detail: "连通正常：img.example.com，模型 gpt-image-2 可用（耗时 1.2s）" }],
   // 自定义 MCP 数据源。**故意给一条"配了一半"的**：勾了首页板块、能力只配了
   // ASIN 卡片 —— 半配态才验得到"哪些板块还点不亮"的提示，全配的话那行永远不出现。
+  // 交叉验证要「真配了两家以上」才出现 —— 默认给两家，?xc=1 改成只有一家，验「什么都不问」那一档
+  ["/data-sources/configured", () => (new URLSearchParams(location.search).get("xc") === "1"
+    ? { sources: [{ id: "sorftime", label: "Sorftime" }] }
+    : { sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sellersprite", label: "卖家精灵" }] })],
   ["/data-sources", {
     sources: [{
       id: "myerp", name: "我的 ERP", enabled: true, transport: "http",
@@ -1819,6 +1823,16 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/help/doc/", (url: string) => ({
     markdown: `# ${url.split("/").pop()}\n\n这是验证台里的示例文档正文。\n\n- 一条\n- 两条\n`,
   })],
+  ["/settings/self-check", { ok: 5, err: 1, skip: 2, total: 8, results: [
+    { key: "ivyea_agent", label: "IvyeaAgent", status: "ok", detail: "127.0.0.1:8765 回复正常，用时 0.4 秒" },
+    { key: "brain", label: "主脑", status: "ok", detail: "deepseek-flash 回复正常" },
+    { key: "vision", label: "看图模型", status: "ok", detail: "Qwen3-VL 读图正常" },
+    { key: "image", label: "生图", status: "ok", detail: "接口可达" },
+    { key: "sorftime", label: "Sorftime", status: "ok", detail: "keyword_detail 返回正常" },
+    { key: "sellersprite", label: "卖家精灵", status: "err", detail: "secret-key 无效：到卖家精灵后台重新复制一份" },
+    { key: "feishu", label: "飞书告警", status: "skip", detail: "没配" },
+    { key: "search", label: "网页搜索", status: "skip", detail: "用内置的，不需要配" },
+  ] }],
   ["/settings/health", () => {
     const tier = Number(new URLSearchParams(location.search).get("vt") || 3) as 0 | 1 | 2 | 3;
     const label = { 1: "主脑直读", 2: "视觉旁路 · Qwen/Qwen3-VL-30B-A3B-Instruct",
@@ -1833,7 +1847,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       version: { ok: true, detail: "1.6.1" },
       ivyea_agent: { ok: true, detail: "127.0.0.1:8765" },
       image: { ok: true, detail: "已配置" },
-      sorftime: { ok: true, detail: "已配置" },
+      sorftime: { ok: true, detail: "已配置（API Key 已设置）" },
+      sellersprite: { ok: true, detail: "已配置（API Key 已设置）" },
       ollama: { ok: false, detail: "未安装" },
       brain_root: { ok: true, detail: "~/.ivyea/knowledge" },
       ai_chain: {
@@ -1841,9 +1856,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         vision: { ok: tier > 0, tier, tier_label: label, detail },
       },
       runners: {
-        hermes: { ok: false, detail: "未安装" },
-        codex: { ok: false, detail: "未安装" },
-        claude: { ok: false, detail: "未安装" },
+        hermes: { ok: true, detail: "/root/.local/bin/hermes" },
+        codex: { ok: true, detail: "/usr/local/lib/node_modules/@openai/codex/bin/codex.js" },
+        claude: { ok: true, detail: "/root/.local/share/claude/versions/2.1.332/claude" },
+        kiro: { ok: false, detail: "未安装" },
       },
     };
   }],
@@ -2480,6 +2496,46 @@ export function installMockApi(): void {
               `2026-${String(i + 1).padStart(2, "0")} search volume ${Math.round(40000 + Math.sin(i / 2 + seed) * 12000 + i * 900)}`) } },
           };
       return Promise.resolve(new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } }));
+    }
+    // 市场调研 / 打法推荐：一条会跑一阵的流，带交叉验证的进度和对比表（表的格式照抄 cross_source.to_markdown）
+    if (url.startsWith("/api/market/research") || url.startsWith("/api/playbook/generate")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      const cross: string[] = body.cross_sources || [];
+      const enc = new TextEncoder();
+      const beat = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      return Promise.resolve(new Response(new ReadableStream({
+        async start(ctrl) {
+          const send = (o: unknown) => ctrl.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
+          const labels = ["Sorftime", ...(cross.length ? ["卖家精灵"] : [])];
+          send({ type: "source", requested: body.data_source, actual: body.data_source,
+                 label: cross.length ? "Sorftime · 交叉验证 卖家精灵" : "Sorftime", cross: cross.length ? ["sorftime", ...cross] : [] });
+          send({ type: "phase", phase: "collecting" });
+          if (cross.length) send({ type: "crosscheck", phase: "start", sources: labels });
+          for (let i = 1; i <= 4; i++) {
+            await beat(500);
+            send({ type: "progress", step: ["keyword_detail", "keyword_trend", "keyword_extends", "category_report"][i - 1], done: i, total: 4 });
+            if (cross.length && i === 2) send({ type: "crosscheck", phase: "source", source: "卖家精灵", ok: true });
+            if (cross.length && i === 3) send({ type: "crosscheck", phase: "source", source: "Sorftime", ok: true });
+          }
+          if (cross.length) {
+            send({ type: "token", provider: "ivyea-ops", text:
+              "## 多源交叉验证\n\n同一组核心指标，2 家数据源各取一遍，程序直接比对（不经过 AI）。\n\n" +
+              "| 指标 | Sorftime | 卖家精灵 | 一致性 |\n|---|---:|---:|---|\n" +
+              "| 月搜索量 | 41,200 | 39,000 | 一致（差 6%） |\n| 类目月销量 | 120,000 | 92,000 | 有出入（差 26%） |\n" +
+              "| 类目均价 | 26.40 | 39.90 | 差异大（差 41%） |\n| 建议 CPC | 1.25 | 1.10 | 有出入（差 13%） |\n| 搜索结果竞品数 | 3,500 | — | 只有一家 |\n\n" +
+              "**结论**：能对上的 4 项里，1 项一致、2 项有出入、1 项差异大。差异大的指标下文会把各家的数都列出来，不只用一家。\n\n" +
+              "> 各家的统计口径和更新时间不同，10% 以内的出入属正常。\n\n---\n\n" });
+            send({ type: "crosscheck", phase: "done", counts: { agree: 1, differ: 2, diverge: 1 }, compared: 4 });
+          }
+          send({ type: "phase", phase: "synthesizing" });
+          for (const t of ["## 一、市场概况\n\n", "月搜索量约 4 万，两家数据一致；", "类目均价 Sorftime 26.4 美元、卖家精灵 39.9 美元，差异大，定价结论需谨慎。\n"]) {
+            await beat(400); send({ type: "token", provider: "ivyea-agent", text: t });
+          }
+          send({ type: "done", provider: "ivyea-agent", elapsed_s: 12.3, data_source: body.data_source,
+                 data_source_label: cross.length ? "Sorftime · 交叉验证 卖家精灵" : "Sorftime", cross });
+          ctrl.close();
+        },
+      }), { status: 200, headers: { "content-type": "text/event-stream" } }));
     }
     if (url.startsWith("/api/")) {
       return Promise.resolve(new Response(JSON.stringify(match(url.slice(4))), {

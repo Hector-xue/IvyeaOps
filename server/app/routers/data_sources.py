@@ -65,6 +65,18 @@ def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
     }
 
 
+@router.get("/data-sources/configured")
+def configured_sources(surface: str = "market", _u: str = Depends(require_user)) -> Dict[str, Any]:
+    """这个板块现在**真能取数**的数据源（内置的要填了密钥）。前端据此决定给不给「交叉验证」。
+
+    只回 id 和名字，不回任何密钥信息。
+    """
+    from app.services import cross_source
+    if surface not in ("market", "playbook", "home"):
+        raise HTTPException(400, "surface 只能是 market / playbook / home")
+    return {"sources": cross_source.configured(surface)}
+
+
 @router.post("/data-sources")
 def save_source(body: SourceBody, _u: str = Depends(require_user)) -> Dict[str, Any]:
     try:

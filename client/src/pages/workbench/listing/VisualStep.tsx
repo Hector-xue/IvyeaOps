@@ -520,7 +520,13 @@ export default function VisualStep({ state }: { state: ListingState }) {
                     <p>系统优先使用上传白底图，否则使用通过检测的采集主图。产品外形、比例、颜色、材质、Logo、接口、配件和数量必须不变。</p>
                     {(active.product_source_url || autoSource) && (
                       <div className="vs-bound-assets">
-                        <figure><img src={active.product_source_url || autoSource} alt="产品真值" /><figcaption>不可变产品真值</figcaption></figure>
+                        <figure>
+                          {/* 采集图在亚马逊图床上，国内网络偶尔加载不出来：别留一个破图图标 */}
+                          <img src={active.product_source_url || autoSource} alt=""
+                               onError={(e) => { e.currentTarget.style.display = "none"; e.currentTarget.parentElement?.classList.add("vs-img-miss"); }} />
+                          <span className="vs-img-miss-t">图片加载不出来</span>
+                          <figcaption>不可变产品真值</figcaption>
+                        </figure>
                       </div>
                     )}
                   </div>

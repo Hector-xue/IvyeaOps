@@ -16,6 +16,8 @@ import { MarkdownReport } from "../../lib/reportFormat";
 import { FLAG_URL, MARKETPLACES } from "../../lib/marketplaces";
 import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
+import { useCrossCheck } from "../../components/CrossCheck";
+import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
 import { saveText } from "../../lib/saveBlob";
 
@@ -84,6 +86,8 @@ export default function Market() {
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "market").ready;
+  const cc = useCrossCheck("market", dataSource, dataSourceMeta(dataSource, "market").name);
+  const [cross, setCross] = useState<CrossState | null>(null);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState<ProgressItem | null>(null);
@@ -155,6 +159,9 @@ export default function Market() {
   const handleSubmit = async () => {
     if (!query.trim() || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
+    // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成
+    const crossSources = await cc.resolve();
+    if (crossSources === null) return;
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -169,15 +176,18 @@ export default function Market() {
     setAttemptingProvider("");
     setElapsedS(null);
     setErrorMsg("");
+    setCross(null);
 
     try {
       await streamResearch(
-        { mode, query: query.trim(), marketplace, data_source: dataSource },
+        { mode, query: query.trim(), marketplace, data_source: dataSource, cross_sources: crossSources },
         (evt: SseEvent) => {
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
           } else if (evt.type === "progress") {
             setProgress({ step: evt.step, done: evt.done, total: evt.total });
+          } else if (evt.type === "crosscheck") {
+            setCross((c) => crossReducer(c, evt));
           } else if (evt.type === "attempt") {
             setAttemptingProvider(evt.provider);
           } else if (evt.type === "source") {
@@ -335,6 +345,7 @@ export default function Market() {
 
   return (
     <div className="market-page mkx dsx-enter">
+      {cc.dialog}
       <PageHeader title="市场调研"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>一个关键词或 ASIN，出一份多维度的市场调研报告</MetaItem>}
         actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{history.length > 0 && <span className="dsx-num"> {history.length}</span>}</Button>} />
@@ -365,8 +376,11 @@ export default function Market() {
           {isRunning ? (
             <Button kind="danger" onClick={handleStop}>停止</Button>
           ) : (
-            <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !dsReady}
-                    title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用` : undefined}>生成报告</Button>
+            <>
+              {cc.chip}
+              <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !dsReady}
+                      title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用` : undefined}>生成报告</Button>
+            </>
           )}
         </div>
         {phase === "idle" && !report && (
@@ -404,6 +418,7 @@ export default function Market() {
               style={{ width: `${progressPct}%` }}
             />
           </div>
+          {cross && <CrossProgress state={cross} />}
           {/* 超过 20 秒还没出字时说明在等什么 */}
           {phase === "synthesizing" && !report && attemptingProvider && liveTimer >= 20 && (
             <div className="market-progress-hint">

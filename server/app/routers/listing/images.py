@@ -191,6 +191,19 @@ def _crop_safe_zone_note(target_size: str, provider_size: str) -> str:
     )
 
 
+def _submit_error(resp, base_url: str) -> str:
+    """生图接口拒绝时的一句人话：是哪类问题、去哪修，后面附上平台原话。"""
+    if resp is None:
+        return f"生图接口 {base_url} 没有回应"
+    code = resp.status_code
+    hint = {
+        401: "API Key 不对或已失效", 403: "这把 Key 没有调用这个模型的权限",
+        402: "生图账户余额不足，充值后再试", 404: "接口地址不对：要写到 /v1 为止",
+        413: "参考图太大，换一张小一点的", 429: "请求太频繁或额度用完，稍后再试",
+    }.get(code) or ("平台那边出错了，稍后再试" if code >= 500 else "平台拒绝了这次请求")
+    return f"生图失败（HTTP {code}）：{hint}。平台原话：{resp.text[:200]}"
+
+
 async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
                              slot: str) -> str:
     """提交生图任务，返回 task_id。"""
@@ -228,11 +241,19 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
                     slot, len(ref_urls), "high" if ref_urls else "n/a")
         resp = None
         for idx, attempt in enumerate(attempts):
-            resp = await client.post(
-                f"{ic['base_url']}/images/generations",
-                headers=_im.headers(ic),
-                json=attempt,
-            )
+            try:
+                resp = await client.post(
+                    f"{ic['base_url']}/images/generations",
+                    headers=_im.headers(ic),
+                    json=attempt,
+                )
+            except httpx.TimeoutException:
+                raise HTTPException(502, f"生图接口 {ic['base_url']} 超时没回应。平台可能在排队，稍后再试；"
+                                         "一直这样就到 系统配置 → 生图模型 换个接口") from None
+            except httpx.HTTPError as exc:
+                # httpx 的原话是英文（All connection attempts failed），用户看不懂也不知道去哪修
+                raise HTTPException(502, f"连不上生图接口 {ic['base_url']}（{type(exc).__name__}）。"
+                                         "到 系统配置 → 生图模型 检查接口地址") from None
             if resp.status_code == 200:
                 break  # accepted (with or without high fidelity)
             logger.info("[generate-image] attempt %s -> HTTP %s: %s",
@@ -243,7 +264,7 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
             if not (idx == 0 and resp.status_code in {400, 422}):
                 break
         if resp is None or resp.status_code != 200:
-            raise HTTPException(502, f"图片生成提交失败: {resp.text[:300] if resp is not None else 'no response'}")
+            raise HTTPException(502, _submit_error(resp, ic["base_url"]))
         task_id = _im.task_of(resp.json())      # 同步返回图片的平台也归成一个任务号
         if not task_id:
             raise HTTPException(502, f"生图接口既没返回任务号也没返回图片：{resp.text[:300]}")

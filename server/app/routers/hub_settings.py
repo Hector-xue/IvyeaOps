@@ -447,6 +447,7 @@ async def settings_health(_u: str = Depends(require_user)):
         "ivyea_agent": ivyea_agent_result,
         "image":     {"ok": _image_ready(), "detail": "已配置" if _image_ready() else "没配：任务台作图、Listing 出图、图片翻译用不了"},
         "sorftime":  _check_key("sorftime_key", "API Key 已设置"),
+        "sellersprite": _check_key("sellersprite_key", "API Key 已设置"),
         "brain_root": {
             "ok": Path(brain_root).exists(),
             "detail": brain_root if Path(brain_root).exists() else f"目录不存在：{brain_root}",
