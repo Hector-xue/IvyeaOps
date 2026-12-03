@@ -44,6 +44,7 @@ import { TopbarSlotHost } from "../lib/uiSlots";
 import { BOARD_PREFS_EVENT, getPinnedBoards, pushRecentBoard } from "../lib/boardPrefs";
 import { TOURS, hasTour } from "../lib/tours";
 import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
+import { pageTone } from "../lib/pageTone";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
 // mounted after first visit and merely hidden when inactive — so an in-progress
@@ -686,7 +687,8 @@ export default function MainLayout() {
               自己再画一行工具条，把同一个板块名写两遍、白占 44px。 */}
           <TopbarSlotHost />
         </div>
-        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}>
+        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}
+             data-tone={pageTone(location.pathname) || undefined}>
           {/* Persistent boards (terminal / agents) are always mounted after their
               first visit but hidden when not active, so their WebSocket and
               session state survive board switches.

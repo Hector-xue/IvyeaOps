@@ -29,15 +29,15 @@
 :root[data-theme="ivy-light"] {
   /* 墨：纯灰（2026-12-02 v4.1）。原来带绿色相，配上偏绿的底，整屏发闷 —— 颜色只留给品牌和数据 */
   --rf-ink-1: #141414;
-  --rf-ink-2: #3d3d3b;
-  --rf-ink-3: #6b6b68;
-  --rf-ink-4: #9d9d9a;
-  --rf-line: #ebebe9;
-  --rf-line-2: #dededb;
-  --rf-line-3: #cdcdca;
-  --rf-canvas: #f7f7f5;
+  --rf-ink-2: #3a3d41;
+  --rf-ink-3: #565b61;
+  --rf-ink-4: #8d9298;
+  --rf-line: #e7eaee;
+  --rf-line-2: #dbdfe4;
+  --rf-line-3: #c9ced4;
+  --rf-canvas: #fafbfc;  /* v4.1d：从暖灰 #f7f7f5 换成近白冷色 —— 暖灰显旧、显闷 */
   --rf-card: #ffffff;
-  --rf-wash: #fafaf9;
+  --rf-wash: #f7f8fa;
   --rf-hover: rgb(20 20 20 / .045);
   --rf-press: rgb(20 20 20 / .08);
 
@@ -63,8 +63,8 @@
   --ds-series-2: #1a86e0;
   --ds-series-3: #e8682c;
   --ds-series-4: #7354f0;
-  --ds-series-prev: #a8a8a4;
-  --ds-grid: #efefed;
+  --ds-series-prev: #a3a8ae;
+  --ds-grid: #eef0f3;
   --viz-neg: #e5484d;
   --viz-neg-soft: #fde8e8;
   --viz-warn: #e8930c;
@@ -75,7 +75,7 @@
   --rf-warn: #a15c00;  --rf-warn-bg: #fdf6ea; --rf-warn-line: #f2e1c0;
   --rf-bad: #c2362c;   --rf-bad-bg: #fdf1f0;  --rf-bad-line: #f3cfcb;
   --rf-info: #2d6a7f;  --rf-info-bg: #edf4f6; --rf-info-line: #cfe1e7;
-  --rf-neutral-bg: #f0f0ee;
+  --rf-neutral-bg: #eef0f3;
 
   /* 阴影三档 */
   --rf-sh-xs: 0 1px 2px rgb(20 20 20 / .05);
@@ -83,21 +83,24 @@
   --rf-sh-pop: 0 2px 6px rgb(20 20 20 / .06), 0 16px 36px -10px rgb(20 20 20 / .18);
   --rf-sh-modal: 0 2px 8px rgb(20 20 20 / .06), 0 24px 64px -16px rgb(20 20 20 / .28);
 
-  /* 字体：Inter 出拉丁和数字，思源可变字体出汉字 —— 三个平台粗细一致 */
-  --rf-font: "Inter Web", "Noto Sans SC Web", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --rf-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Noto Sans SC Web", monospace;
+  /* 字体（v4.1d）：拉丁和数字用 Inter，汉字用**系统自带**的屏显字体（苹方 / 雅黑 / 安卓的思源）。
+     原来汉字用自带的「Noto Sans SC Web」可变字体：没有 hinting（只有 gasp，无 fpgm/cvt），
+     Windows 上 12–14px 笔画落在半像素上发虚；系统字体为各自屏幕调过，清楚得多，还省掉 2MB 下载。
+     Windows 上拉丁也换系统的 Segoe UI（见下面 html[data-os="win"]）。 */
+  --rf-font: "Inter Web", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --rf-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
 
   /* ── 接到既有变量上：老组件、琉璃、ds、ds-craft 全部吃到同一套值 ── */
   --font: var(--rf-font);
   --sans: var(--rf-font);
   --ui-weight: 400;
   --lc-c-ink: 20 20 20;
-  --lc-c-muted: 61 61 59;
-  --lc-c-faint: 107 107 104;
-  --lc-c-hair: 235 235 233;
-  --lc-c-rule: 222 222 219;
-  --lc-c-wash: 250 250 249;
-  --lc-c-sink: 238 238 236;
+  --lc-c-muted: 58 61 65;
+  --lc-c-faint: 86 91 97;
+  --lc-c-hair: 231 234 238;
+  --lc-c-rule: 219 223 228;
+  --lc-c-wash: 247 248 250;
+  --lc-c-sink: 236 238 241;
   --lc-c-brand: 0 135 60;
   --lc-c-brand-text: 0 135 60;
   --lc-c-ok: 0 135 60;
@@ -144,8 +147,9 @@
 html[data-theme="ivy-light"] body,
 html[data-theme="ivy-light"] #root {
   font-family: var(--font);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  /* 不用 antialiased：它在 macOS 上把笔画削细一圈，小字发灰（v4.1d） */
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
   text-rendering: optimizeLegibility;
   font-feature-settings: "cv11" 1; /* Inter 的单层 a，和思源的字面更搭 */
 }
@@ -197,10 +201,10 @@ html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .
 html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn, .tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .hs-save-btn, .hs-test-btn,
   .hs-refresh-btn, .hs-autodetect-btn, .ap-btn, .sl-btn, .drawer-btn, .market-history-btn, .fm-btn, .ds-btn, .cds-btn,
   .hs-model-btn, .rf-btn):not(#rf):not(#rf2):hover:not(:disabled) {
-  background: #fafaf9 !important; border-color: var(--rf-line-3) !important; color: var(--rf-ink-1) !important;
+  background: #f7f8fa !important; border-color: var(--rf-line-3) !important; color: var(--rf-ink-1) !important;
 }
 html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn, .tbtn, .cp-btn, .lst-btn, .market-btn, .mk-btn, .ds-btn, .rf-btn):not(#rf):not(#rf2):active:not(:disabled) {
-  background: #f3f3f1 !important; box-shadow: none !important;
+  background: #f2f4f6 !important; box-shadow: none !important;
 }
 html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn, .tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .hs-save-btn, .hs-test-btn,
   .ap-btn, .sl-btn, .drawer-btn, .fm-btn, .ds-btn, .cds-btn, .rf-btn):not(#rf):not(#rf2):disabled {
@@ -226,7 +230,7 @@ html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .
 /* 禁用主按钮：灰底灰字。原来是「淡绿底白字」，看着像正在加载。 */
 html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn.primary, .mk-btn-primary, .cs-btn-primary, .tbtn.primary, .tbtn-acc, .btn-acc, .market-btn-submit, .confirm-ok-normal, .cp-btn.primary, .lst-btn.primary, .ds-btn.primary, .market-btn.primary,
   .ap-btn.primary, .market-gen-btn, .hs-save-btn.primary, .mk-btn.primary, .mk-install, .rf-btn.primary):not(#rf):not(#rf2):disabled {
-  background: #ebebe9 !important; color: var(--rf-ink-4) !important; border-color: transparent !important; box-shadow: none !important; opacity: 1 !important;
+  background: #e7eaee !important; color: var(--rf-ink-4) !important; border-color: transparent !important; box-shadow: none !important; opacity: 1 !important;
 }
 
 /* 幽灵 */
@@ -288,7 +292,7 @@ html[data-theme="ivy-light"] .content :is(input, select, textarea):not([type=che
 html[data-theme="ivy-light"] .content select:not([multiple]):not(#rf):not(#rf2) {
   appearance: none; -webkit-appearance: none;
   padding-right: 32px !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b6b68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23565b61' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
   background-repeat: no-repeat !important;
   background-position: right 10px center !important;
   background-size: 14px 14px !important;
@@ -300,7 +304,7 @@ html[data-theme="ivy-light"] .content textarea:not(.xterm-helper-textarea):not(.
 html[data-theme="ivy-light"] :is(input[type=checkbox], input[type=radio]):not(#rf) {
   accent-color: var(--rf-g600); width: 16px; height: 16px; cursor: pointer;
 }
-html[data-theme="ivy-light"] .dsx-switch:not(#rf) { background: #dededb; }
+html[data-theme="ivy-light"] .dsx-switch:not(#rf) { background: #dbdfe4; }
 html[data-theme="ivy-light"] .dsx-switch.on:not(#rf) { background: var(--rf-g600); }
 
 /* 自绘下拉（dsx-picker）与次要按钮同一张脸 */
@@ -334,7 +338,7 @@ html[data-theme="ivy-light"] .content .dsx-tab-badge:empty:not(#rf) {
 /* 分段控件：中性灰槽 + 白色选中段。绿留给主按钮和选中下划线。 */
 html[data-theme="ivy-light"] .content .dsx-seg:not(#rf),
 html[data-theme="ivy-light"] .content :is(.itx-seg, .rf-seg):not(#rf) {
-  background: #ededeb !important; border: 0 !important; border-radius: 8px !important; padding: 2px !important; gap: 0 !important; box-shadow: none !important;
+  background: #eceef1 !important; border: 0 !important; border-radius: 8px !important; padding: 2px !important; gap: 0 !important; box-shadow: none !important;
 }
 html[data-theme="ivy-light"] .content .dsx-seg > button:not(#rf) {
   height: 28px !important; padding: 0 12px !important; border-radius: 6px !important; border: 0 !important;
@@ -401,7 +405,7 @@ html[data-theme="ivy-light"] .content :is(.dsx-table, table) thead:not(#rf) { ba
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) tbody td:not(#rf) {
   font-size: 14px; font-weight: 400; color: var(--rf-ink-1); border-bottom-color: var(--rf-line) !important;
 }
-html[data-theme="ivy-light"] .content :is(.dsx-table, table) tbody tr:not(#rf):hover > td { background: #fafaf9; }
+html[data-theme="ivy-light"] .content :is(.dsx-table, table) tbody tr:not(#rf):hover > td { background: #f7f8fa; }
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) td.num:not(#rf) { white-space: nowrap; }
 html[data-theme="ivy-light"] .content .dsx-prod-title:not(#rf) { font-weight: 500 !important; color: var(--rf-ink-1) !important; }
 html[data-theme="ivy-light"] .content .dsx-prod-sub:not(#rf) { color: var(--rf-ink-3) !important; font-size: 12px !important; }
@@ -457,7 +461,7 @@ html[data-theme="ivy-light"] .sb .ni.ni-action:not(#rf) {
   min-height: 36px; border-radius: 10px !important; border: 1px solid var(--rf-line-2) !important; background: #fff !important;
   color: var(--rf-ink-1) !important; font-weight: 500 !important; box-shadow: var(--rf-sh-xs) !important;
 }
-html[data-theme="ivy-light"] .sb .ni.ni-action:not(#rf):hover { border-color: var(--rf-line-3) !important; background: #fafaf9 !important; }
+html[data-theme="ivy-light"] .sb .ni.ni-action:not(#rf):hover { border-color: var(--rf-line-3) !important; background: #f7f8fa !important; }
 html[data-theme="ivy-light"] .sb .ni.ni-action:not(#rf) .ic svg { color: var(--rf-g600) !important; }
 /* 分组名：比导航项轻两档 */
 html[data-theme="ivy-light"] .sb .sb-tools-group:not(#rf) {
@@ -598,7 +602,7 @@ html[data-theme="ivy-light"] .login-box button[type=submit]:not(#rf) {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 1px 2px rgb(20 20 20 / .14) !important; transition: background-color .12s;
 }
 html[data-theme="ivy-light"] .login-box button[type=submit]:not(#rf):hover:not(:disabled) { background: var(--rf-g700) !important; }
-html[data-theme="ivy-light"] .login-box button[type=submit]:not(#rf):disabled { background: #ebebe9 !important; color: var(--rf-ink-4) !important; box-shadow: none !important; opacity: 1 !important; }
+html[data-theme="ivy-light"] .login-box button[type=submit]:not(#rf):disabled { background: #e7eaee !important; color: var(--rf-ink-4) !important; box-shadow: none !important; opacity: 1 !important; }
 html[data-theme="ivy-light"] .login-box .login-switch:not(#rf) { font-size: 13px; color: var(--rf-ink-3); margin-top: 20px; }
 html[data-theme="ivy-light"] .login-box .login-switch a:not(#rf) { color: var(--rf-g600); font-weight: 500; cursor: pointer; }
 
@@ -756,3 +760,36 @@ html[data-theme="ivy-light"] .sb .ni.active:not(#rf)::before {
 html[data-theme="ivy-light"] .sb .ni.active:not(#rf) .ic, html[data-theme="ivy-light"] .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
 html[data-theme="ivy-light"] .content .dsx-tab.on:not(#rf)::after { background: var(--rf-fill) !important; }
 html[data-theme="ivy-light"] :is(.dsx-pill.good, .dsx-pill.brand, .dsx-delta.good):not(#rf) { background: var(--rf-fill-soft) !important; }
+
+
+/* ── v4.1d Windows：拉丁和数字也用系统的 Segoe UI（有 hinting、按 ClearType 调过）──
+   Inter 在 Windows 上同样没有 hinting，13px 的数字和英文会发虚。Segoe UI 的数字默认就是等宽的，
+   表格对齐不受影响。data-os 由 main.tsx 启动时按 UA 写到 <html> 上。
+   用户在「外观」里自己选了字体时（inline --font）照用他选的：这里只改 --rf-font 这个默认值。 */
+html[data-os="win"][data-theme="ivy-light"] {
+  --rf-font: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --x-num: "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+html[data-os="win"][data-theme="ivy-light"] body,
+html[data-os="win"][data-theme="ivy-light"] #root { font-feature-settings: normal; }
+
+/* ── v4.1d 板块顶部色调（lib/pageTone.ts 决定每页用哪个色）─────────────────────
+   右上角一团淡色光 + 顶部 280px 内从 6% 渐变到底色；跟着内容滚走（attachment: local）。
+   只是底色的一抹，不做色带、不做深色；标题和标签页不变。 */
+/* 基础规则不能比下面各色调的规则更具体（曾多写一个 :not()，结果全站都成了绿色） */
+html[data-theme="ivy-light"] .content[data-tone] { --page-tone: var(--rf-fill); --page-a: 8%; --page-b: 18%; }
+html[data-theme="ivy-light"] .content[data-tone="sales"] { --page-tone: var(--viz-sales); }
+html[data-theme="ivy-light"] .content[data-tone="traffic"] { --page-tone: var(--viz-traffic); }
+html[data-theme="ivy-light"] .content[data-tone="ads"] { --page-tone: var(--viz-ads); }
+html[data-theme="ivy-light"] .content[data-tone="refund"] { --page-tone: var(--viz-refund); --page-a: 7%; --page-b: 14%; }
+html[data-theme="ivy-light"] .content[data-tone="brand"] { --page-a: 6%; --page-b: 13%; }
+html[data-theme="ivy-light"] .app .content[data-tone]:not(.content-terminal):not(#rf) {
+  /* !important：ds.css / ds-craft 的 `:root .content:not(.content-fullpage) { background: … !important }`
+     是简写，会把 background-image 一起清成 none */
+  background-color: var(--rf-canvas) !important;
+  background-image:
+    radial-gradient(760px 300px at 92% -120px, color-mix(in srgb, var(--page-tone) var(--page-b), transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--page-tone) var(--page-a), var(--rf-canvas)) 0, var(--rf-canvas) 280px) !important;
+  background-repeat: no-repeat !important;
+  background-attachment: local !important;
+}

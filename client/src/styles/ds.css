@@ -641,6 +641,6 @@
 .lc-ghost path { opacity: .14; }
 .lc-zero-note {
   position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
-  padding: 6px 12px; border-radius: 999px; font-size: 13px; color: var(--ds-ink-2, #3d3d3b);
-  background: var(--ds-card, #fff); box-shadow: 0 0 0 1px var(--ds-line, #ebebe9), 0 1px 2px rgb(20 20 20 / .06);
+  padding: 6px 12px; border-radius: 999px; font-size: 13px; color: var(--ds-ink-2, #3a3d41);
+  background: var(--ds-card, #fff); box-shadow: 0 0 0 1px var(--ds-line, #e7eaee), 0 1px 2px rgb(20 20 20 / .06);
 }

@@ -535,7 +535,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-picker-cap { color: var(--x-ink-3); font-weight: 400; margin-right: 6px; }
 .dsx-flag { width: 18px; height: auto; aspect-ratio: 4 / 3; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 .5px rgb(0 0 0 / .18); flex-shrink: 0; display: inline-block; vertical-align: -2px; }
 /* 认不出的站点：中性地球图标，不再退回字母 / 汉字缩写 */
-.dsx-flag.unknown { display: inline-flex; align-items: center; justify-content: center; box-shadow: none; color: var(--x-ink-4, #9d9d9a); }
+.dsx-flag.unknown { display: inline-flex; align-items: center; justify-content: center; box-shadow: none; color: var(--x-ink-4, #8d9298); }
 .dsx-flag-label { display: inline-flex; align-items: center; gap: 8px; }
 .dsx-flag-name { font-size: 13px; color: var(--x-ink-3); font-weight: 400; }
 .dsx-menu-item:disabled { opacity: .55; cursor: not-allowed; }
