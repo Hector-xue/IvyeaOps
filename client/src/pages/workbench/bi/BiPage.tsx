@@ -11,7 +11,7 @@ import {
   Button, Card, DateRangePicker, EmptyState, InfoTip, MetaItem, Meter, MultiSelect, Notice,
   PageHeader, ProductCell, Segmented, Skeleton, ShareBar,
 } from "../../../components/ds";
-import { BiMetricBoard, BiTableView, M, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
+import { BiMetricBoard, BiTableView, M, deltaOf, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
 import { seriesColor } from "../home/TrendChart";
 
 /**
@@ -274,6 +274,7 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
   const cur = ov.currency;
   return (
     <>
+      <OverviewHero ov={ov} />
       <BiMetricBoard groups={OVERVIEW_KPIS} cur={ov.totals} prev={ov.prev?.totals} series={ov.series}
                      prevSeries={ov.prev?.series} currency={cur} footnote={<Incomplete ov={ov} />} />
       {ov.movers && (ov.movers.up.length > 0 || ov.movers.down.length > 0) && (
@@ -290,6 +291,43 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
                        .map((d) => ({ key: d.key, label: d.label, def: d, sortable: false }))} />
       </Card>
     </>
+  );
+}
+
+/**
+ * 总览顶部的汇总条：全站唯一一块深墨绿（参照 Helium 10 首屏的深海军蓝，ADR-0054）。
+ * 只放这段时间最要紧的一个数（销售额）+ 环比 + 三个副数，右边一排按天的亮绿柱。
+ * 全是 0 时柱子换成浅色占位并说一句「还没有销售数据」，不画一排贴底的线。
+ */
+function OverviewHero({ ov }: { ov: BiOverview }) {
+  const cur = ov.currency, t = ov.totals, p = ov.prev?.totals;
+  const d = deltaOf(M.amount, t.amount, p?.amount);
+  const vals = ov.series.map((x) => (Number.isFinite(x.amount as number) ? (x.amount as number) : 0));
+  const max = Math.max(0, ...vals);
+  const empty = !(max > 0);
+  const subs: [string, MetricDef][] = [["订单", M.order_items], ["订单毛利", M.predict_gross_profit], ["毛利率", M.margin]];
+  return (
+    <section className="bi-hero" aria-label="本期汇总">
+      <div className="bi-hero-main">
+        <div className="bi-hero-label">销售额 · {ov.start.slice(5)} ~ {ov.end.slice(5)}</div>
+        <div className="bi-hero-row">
+          <span className="bi-hero-num dsx-num">{fmtHeadline(M.amount, t.amount, cur)}</span>
+          {d && <span className={"bi-hero-delta " + d.tone}>{d.tone !== "flat" && <Icon name={d.up ? "arrow-up" : "arrow-down"} size={13} />}{d.text}{d.tone !== "flat" && <small>比上一期</small>}</span>}
+        </div>
+        <div className="bi-hero-subs">
+          {subs.map(([label, def]) => (
+            <span key={def.key}><small>{label}</small><b className="dsx-num">{fmtHeadline(def, t[def.key as keyof typeof t] as number | null, cur)}</b></span>
+          ))}
+        </div>
+      </div>
+      <div className={"bi-hero-viz" + (empty ? " empty" : "")} aria-hidden>
+        {vals.map((v, i) => (
+          <i key={i} style={{ height: empty ? `${28 + 16 * Math.sin(i / 2.6) + 10 * Math.sin(i / 1.3 + 1)}%` : `${Math.max(3, (v / max) * 100)}%` }}
+             className={!empty && i === vals.length - 1 ? "last" : undefined} />
+        ))}
+        {empty && <span className="bi-hero-empty">这段时间还没有销售数据</span>}
+      </div>
+    </section>
   );
 }
 

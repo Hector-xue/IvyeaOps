@@ -175,7 +175,7 @@ function AsinAuditPanel() {
   return (
     <section className="dsx-card tlx-card">
       <div className="tlx-hd">
-        <span className="tlx-ic"><Icon name="report" size={18} /></span>
+        <span className="tlx-ic tone-ic" style={{ ["--tone" as string]: "var(--viz-sales)" }}><Icon name="report" size={18} /></span>
         <div className="tlx-titles">
           <h2>ASIN 深度审计 <span className="dsx-pill brand">主力工具</span></h2>
           <p>11 个板块的多维度体检 + 广告方案和改写稿 · 预计 5–15 分钟</p>

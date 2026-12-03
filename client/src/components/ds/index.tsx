@@ -318,7 +318,7 @@ export function Sparkline({ values, color, width = 64, height = 22 }: { values: 
   const y = (n: number) => (hi === lo ? height / 2 : pad + (1 - (n - lo) / (hi - lo)) * (height - pad * 2));
   const d = v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" ");
   return (
-    <svg className="dsx-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden style={{ color }}>
+    <svg className="dsx-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden style={{ color }}>
       <path d={`${d} L${x(v.length - 1).toFixed(1)},${height} L${x(0).toFixed(1)},${height} Z`} className="dsx-spark-area" />
       <path d={d} className="dsx-spark-line" />
       <circle cx={x(v.length - 1)} cy={y(v[v.length - 1])} r="2.25" className="dsx-spark-end" />
@@ -440,7 +440,7 @@ export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number 
           <div key={m.key} className={"dsx-stat has-ic" + (m.tone ? " is-" + m.tone : "")} title={m.hint}>
             <span className="dsx-metric-top">
               <span className="dsx-metric-label">{m.label}</span>
-              <span className="dsx-stat-ic"><Icon name={m.icon} size={15} /></span>
+              <span className={"dsx-stat-ic" + (m.color ? " tone-ic" : "")} style={m.color ? { ["--tone" as string]: m.color } : undefined}><Icon name={m.icon} size={15} /></span>
             </span>
             <span className="dsx-stat-row">
               <span className="dsx-metric-value dsx-num">{m.value}</span>

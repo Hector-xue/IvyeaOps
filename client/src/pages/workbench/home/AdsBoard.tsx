@@ -240,13 +240,13 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
   if (skipped.length) notes.push(`已跳过 ${skipped.map(s => `${s.name}（${s.reason}）`).join("、")}`);
 
   const kpis: MetricItem[] = [
-    { key: "spend", label: "广告花费", icon: "wallet", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
-    { key: "sales", label: "广告销售额", icon: "trend-up", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
-    { key: "orders", label: "订单", icon: "orders", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
-    { key: "acos", label: "ACOS", icon: "percent", value: pct(t?.acos), hint: target?.note || "",
+    { key: "spend", color: "var(--viz-ads)", label: "广告花费", icon: "wallet", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
+    { key: "sales", color: "var(--viz-sales)", label: "广告销售额", icon: "trend-up", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
+    { key: "orders", color: "var(--viz-sales)", label: "订单", icon: "orders", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
+    { key: "acos", color: "var(--viz-ads)", label: "ACOS", icon: "percent", value: pct(t?.acos), hint: target?.note || "",
       delta: deltaItem(board?.delta.acos_delta != null ? board.delta.acos_delta * 100 : null, true, " 个点") },
-    { key: "cpc", label: "CPC", icon: "coins", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
-    { key: "clicks", label: "点击", icon: "click", value: num(t?.clicks) },
+    { key: "cpc", color: "var(--viz-ads)", label: "CPC", icon: "coins", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
+    { key: "clicks", color: "var(--viz-traffic)", label: "点击", icon: "click", value: num(t?.clicks) },
   ];
   const issues = board?.anomalies ?? [];
   const shownIssues = allIssues ? issues : issues.slice(0, 3);

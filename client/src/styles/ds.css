@@ -636,3 +636,11 @@
 :root .content [style*="border-radius: 8px"]:not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
 :root .content .hs-agent-tools-hd > span { font-weight: 600 !important; }
 :root .content :is(code, .cds-id):not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
+
+/* 图表全零时的占位（v4.1b）：家族色 14% 的占位柱 + 居中一行说明 */
+.lc-ghost path { opacity: .14; }
+.lc-zero-note {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
+  padding: 6px 12px; border-radius: 999px; font-size: 13px; color: var(--ds-ink-2, #3d3d3b);
+  background: var(--ds-card, #fff); box-shadow: 0 0 0 1px var(--ds-line, #ebebe9), 0 1px 2px rgb(20 20 20 / .06);
+}

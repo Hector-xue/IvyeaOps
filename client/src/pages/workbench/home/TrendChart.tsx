@@ -230,7 +230,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
   // 窄到连 2px 柱都放不下（一年按天看）就退回成线 —— 糊成一片的柱比线更难读。
   const slot = n > 0 ? PW / n : PW;
   const barW = Math.min(20, slot - Math.max(2, slot * 0.45));
-  const asBar = kind === "bar" && n > 0 && slot - 2 >= 2;
+  const asBar = (kind === "bar" || allZero) && n > 0 && slot - 2 >= 2;
   const xAt = (i: number) => (asBar ? L + slot * (i + 0.5) : n <= 1 ? L + PW / 2 : L + (i / (n - 1)) * PW);
   const barIdx = asBar ? colored.findIndex((s) => !s.dashed) : -1;
 
@@ -248,7 +248,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
 
   const onMove = (clientX: number) => {
     const el = wrapRef.current;
-    if (!el || n === 0) return;
+    if (!el || n === 0 || allZero) return;
     const rect = el.getBoundingClientRect();
     const px = ((clientX - rect.left) / rect.width) * w;
     const i = asBar ? Math.floor((px - L) / slot) : Math.round(((px - L) / PW) * (n - 1));
@@ -299,12 +299,28 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
             );
           })}
 
+          {/* 整段全是 0（多半是还没同步到数据）：一排家族色的浅色占位柱，形状固定、明显不是真数据，
+              中间一行字说清楚。比一片空网格 + 一条贴底的线好认，也不会被读成「一直是零在波动」。 */}
+          {allZero && (() => {
+            const gs = slot, gw = Math.max(2, Math.min(20, gs - Math.max(2, gs * 0.45)));
+            const tone = colored.find((x) => !x.dashed)?.color || seriesColor(0);
+            return (
+              <g className="lc-ghost" style={{ fill: tone }}>
+                {days.map((d, i) => {
+                  const h = PH * (0.28 + 0.16 * Math.sin(i / 2.6) + 0.1 * Math.sin(i / 1.3 + 1));
+                  const cx = L + gs * (i + 0.5);
+                  return <path key={d} d={barPath(cx - gw / 2, gw, y0, y0 - h) || ""} />;
+                })}
+              </g>
+            );
+          })()}
+
           {/* 悬停槽：柱图整槽铺一层极浅的底，告诉读图的人「现在看的是这一天」 */}
           {asBar && hover != null && (
             <rect x={L + slot * hover} y={T} width={slot} height={PH} className="lc-band" />
           )}
 
-          {rendered.map(({ s, si, pts }) => {
+          {!allZero && rendered.map(({ s, si, pts }) => {
             if (pts.length === 0) return null;
             if (si === barIdx) {
               return (
@@ -333,7 +349,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
           })}
 
           {/* 线图主系列末端落点：告诉读图的人「最新在这儿」。悬停时让位给悬停点。 */}
-          {!asBar && hover == null && rendered[0] && rendered[0].pts.length > 1 && !rendered[0].s.dashed && (() => {
+          {!allZero && !asBar && hover == null && rendered[0] && rendered[0].pts.length > 1 && !rendered[0].s.dashed && (() => {
             const last = rendered[0].pts[rendered[0].pts.length - 1];
             return (
               <g className="lc-last">
@@ -364,6 +380,7 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
           ))}
         </svg>
       )}
+      {n > 0 && allZero && <div className="lc-zero-note">这段时间的数值都是 0</div>}
 
       {hover != null && hoverDay && (
         <div className="trendc-tip" style={{ left: `${tipLeftPct}%`, transform: `translateX(${tipLeftPct > 60 ? "calc(-100% - 12px)" : "12px"})` }}>

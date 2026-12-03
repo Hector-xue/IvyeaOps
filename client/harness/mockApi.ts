@@ -1757,8 +1757,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         acos: spend / adSales, tacos: spend / amount, roas: adSales / spend, ad_order_share: 0.4,
         margin: profit / amount, settled_margin: profit * 0.8 / amount, refund_rate: 0.028, buy_box: 0.94 };
     };
+    // ?bi=zero：同步开着但拉回来全是 0（生产上领星凭证失效时就是这样），比率类为 null
+    const zero = new URLSearchParams(location.search).get("bi") === "zero";
     const series = Array.from({ length: 30 }, (_, i) => {
-      const a = 9000 + Math.sin(i / 4) * 1400 + i * 60;
+      const a = zero ? 0 : 9000 + Math.sin(i / 4) * 1400 + i * 60;
       // ?bi=neg：每 6 天有一天亏钱（订单毛利为负），验柱图的负值画法
       const neg = new URLSearchParams(location.search).get("bi") === "neg" && i % 6 === 2
         ? { predict_gross_profit: -a * 0.12, margin: -0.12 } : {};
@@ -1773,6 +1775,13 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     const asinRow = (asin: string, name: string, amount: number, delta: number) => ({
       ...mk(amount), sid: 101, store: "Ivyea-US", country: "US", asin, item_name: name, image: "",
       amount_prev: amount - delta, amount_delta: delta, amount_change: delta / (amount - delta) });
+    if (zero) {
+      const nul = (o: any) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" && !Number.isFinite(v) ? null : v]));
+      const zs = series.map(nul), zp = prevSeries.map((d) => nul({ ...mk(0), day: d.day, complete: true, synced_stores: 2 }));
+      return { start: day(30), end: day(1), currency: "CNY", totals: nul(mk(0)), prev: { start: day(60), end: day(31), totals: nul(mk(0)), series: zp },
+        series: zs, complete_days: 29, days: 30, stores: [{ ...nul(mk(0)), sid: 101, store: "Ivyea-US", country: "", amount_prev: 0, amount_delta: 0, amount_change: null }],
+        movers: { up: [], down: [] } };
+    }
     return {
       start: day(30), end: day(1), currency: "CNY", totals: sum(series),
       prev: { start: day(60), end: day(31), totals: sum(prevSeries), series: prevSeries },

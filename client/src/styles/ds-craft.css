@@ -235,7 +235,8 @@
   transition: background-color .14s var(--x-ease), box-shadow .14s var(--x-ease);
 }
 .dsx-metric:hover:not(.on):not(.static) { background: var(--x-hover); }
-.dsx-metric.on { background: var(--x-card); box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .08), 0 0 0 1px var(--x-line); }
+/* 选中格整块铺它的家族色（8% 浅底 + 30% 描边）：一眼看出右边图画的是哪个、是什么颜色 */
+.dsx-metric.on { background: color-mix(in srgb, var(--m-color, var(--x-brand)) 8%, var(--x-card)); box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .06), 0 0 0 1px color-mix(in srgb, var(--m-color, var(--x-brand)) 30%, transparent); }
 .dsx-metric.on::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 6px; background: var(--m-color, var(--x-brand)); }
 .dsx-metric.static { cursor: default; }
 .dsx-metric-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
@@ -248,7 +249,7 @@
 .dsx-metric .dsx-metric-row { flex-wrap: nowrap; align-items: flex-end; }
 .dsx-spark { flex-shrink: 0; overflow: visible; margin-bottom: 3px; opacity: .5; transition: opacity .15s; }
 .dsx-metric.on .dsx-spark, .dsx-metric:hover .dsx-spark { opacity: 1; }
-.dsx-spark-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.dsx-spark-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .dsx-spark-area { fill: currentColor; opacity: .1; stroke: none; }
 .dsx-spark-end { fill: currentColor; }
 .dsx-legend-item i.sq { width: 8px; height: 8px; border-radius: 2px; }
@@ -276,7 +277,10 @@
   .dsx-metric { min-width: 0; padding: 10px 12px 12px; }
   .dsx-metric-value { font-size: 18px; }
   .dsx-metric.on::before { left: 12px; right: 12px; bottom: 5px; }
-  .dsx-spark { display: none; }
+  /* 手机两列放不下「数字 + 右侧走势」→ 走势放到数字下面、撑满格宽 */
+  .dsx-metric .dsx-metric-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .dsx-spark { width: 100%; height: 20px; margin-bottom: 4px; }
+  .dsx-spark-end { display: none; }
   .dsx-mboard-body.fill { min-height: 220px; }
 }
 
@@ -2593,8 +2597,8 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .heat-l4 { background: color-mix(in srgb, var(--viz-fill) 82%, var(--bg2)); }
 .heat-l5 { background: var(--viz-fill); }
 
-/* 指标卡的图标块（参照 HeliumOS）：右上角 28px 圆角方块、中性灰底 + 发丝线、灰色图标。
-   故意不着色 —— 一排六个都上色就成了色块拼盘；颜色留给图表和环比。 */
+/* 指标卡的图标块（参照 HeliumOS）：右上角 28px 圆角方块。传了 color 的按指标家族上色
+   （.tone-ic，见下），没传的保持中性灰。 */
 .dsx-stat.has-ic { gap: 10px; }
 .dsx-stat-ic {
   width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
@@ -2613,3 +2617,51 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .dsx-share-key { display: inline-flex; align-items: center; gap: 6px; }
 .dsx-share-key i { width: 8px; height: 8px; border-radius: 2px; }
 .dsx-share-key b { font-weight: 500; color: var(--x-ink); margin-left: 2px; }
+
+
+/* 37. 色调图标块（v4.1b）：--tone 是一个家族色（var(--viz-sales) 等），底 = 它的 13% 浅色，
+   图标 = 它压暗一档（对浅底 ≥3:1）。颜色跟着实体走：同一类指标 / 同一个工具在哪儿都是同一个色。 */
+.tone-ic, :root .content .da-ic.tlx-tool-ic.tone-ic {
+  background: color-mix(in srgb, var(--tone) 13%, var(--x-card, #fff)) !important;
+  color: color-mix(in oklab, var(--tone) 80%, #000) !important;
+  box-shadow: none !important;
+}
+
+/* 38. 经营总览汇总条（ADR-0054）：深墨绿。只有这一块是深色。 */
+.bi-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); gap: 28px; align-items: stretch;
+  padding: 22px 26px; border-radius: 14px; color: #fff; position: relative; overflow: hidden;
+  background:
+    radial-gradient(480px 260px at 100% 120%, rgb(18 161 80 / .42), transparent 70%),
+    radial-gradient(360px 200px at 0% -20%, rgb(255 255 255 / .07), transparent 70%),
+    linear-gradient(150deg, #0d6a37 0%, #073a20 55%, #05261a 100%);
+  box-shadow: 0 1px 2px rgb(5 38 26 / .18), 0 8px 24px -12px rgb(5 38 26 / .35);
+}
+.bi-hero-main { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
+.bi-hero-label { font-size: 13px; color: rgb(255 255 255 / .66); }
+.bi-hero-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bi-hero-num { font-size: 34px; line-height: 42px; font-weight: 600; letter-spacing: 0; color: #fff; }
+.bi-hero-delta { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.bi-hero-delta small { font-weight: 400; opacity: .75; font-size: 12px; }
+.bi-hero-delta.good { background: rgb(60 207 122 / .2); color: #8ff0b5; }
+.bi-hero-delta.bad { background: rgb(255 120 124 / .2); color: #ffb3b5; }
+.bi-hero-delta.flat { background: rgb(255 255 255 / .12); color: rgb(255 255 255 / .8); }
+.bi-hero-subs { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 8px; }
+.bi-hero-subs span { display: flex; flex-direction: column; gap: 2px; }
+.bi-hero-subs small { font-size: 12px; color: rgb(255 255 255 / .6); }
+.bi-hero-subs b { font-size: 16px; font-weight: 500; color: #fff; }
+.bi-hero-viz { position: relative; display: flex; align-items: flex-end; gap: 3px; min-height: 104px; }
+.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #3ccf7a, rgb(18 161 80 / .6)); }
+.bi-hero-viz i.last { background: linear-gradient(180deg, #8ff0b5, #3ccf7a); }
+.bi-hero-viz.empty i { background: rgb(255 255 255 / .1); }
+.bi-hero-empty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
+  font-size: 13px; color: rgb(255 255 255 / .85); padding: 5px 12px; border-radius: 999px; background: rgb(5 38 26 / .55);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12);
+}
+@media (max-width: 640px) {
+  .bi-hero { grid-template-columns: 1fr; gap: 16px; padding: 18px; border-radius: 12px; }
+  .bi-hero-num { font-size: 28px; line-height: 36px; }
+  .bi-hero-subs { gap: 20px; }
+  .bi-hero-viz { min-height: 64px; }
+}

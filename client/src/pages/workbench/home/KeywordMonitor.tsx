@@ -146,12 +146,12 @@ function SummaryBar({ keywords, states }: { keywords: string[]; states: Record<s
 
   return (
     <StatGroup cols={6} items={[
-      { key: "n", label: "监控词", icon: "hash", value: String(keywords.length) },
-      { key: "vol", label: "合计月搜索", icon: "search", value: loaded.length ? fmtVol(totVol || null) : "—" },
-      { key: "comp", label: "平均竞争指数", icon: "gauge", value: avgComp != null ? String(avgComp) : "—", hint: "0–100，越高越难做",
+      { key: "n", color: "var(--viz-sales)", label: "监控词", icon: "hash", value: String(keywords.length) },
+      { key: "vol", color: "var(--viz-traffic)", label: "合计月搜索", icon: "search", value: loaded.length ? fmtVol(totVol || null) : "—" },
+      { key: "comp", color: "var(--viz-refund)", label: "平均竞争指数", icon: "gauge", value: avgComp != null ? String(avgComp) : "—", hint: "0–100，越高越难做",
         tone: avgComp == null ? undefined : avgComp > 70 ? "bad" : avgComp >= 40 ? "warn" : "good" },
-      { key: "cpc", label: "平均 CPC", icon: "coins", value: avgCpc != null ? `$${avgCpc.toFixed(2)}` : "—" },
-      { key: "opp", label: "机会词", icon: "star", value: loaded.length ? String(opps) : "—", hint: "竞争指数 < 40 且月搜索 > 2,000", tone: opps ? "good" : undefined },
+      { key: "cpc", color: "var(--viz-ads)", label: "平均 CPC", icon: "coins", value: avgCpc != null ? `$${avgCpc.toFixed(2)}` : "—" },
+      { key: "opp", color: "var(--viz-sales)", label: "机会词", icon: "star", value: loaded.length ? String(opps) : "—", hint: "竞争指数 < 40 且月搜索 > 2,000", tone: opps ? "good" : undefined },
       { key: "loaded", label: loading > 0 ? "查询中" : "已加载", icon: "regenerate", value: loading > 0 ? String(loading) : `${loaded.length}/${keywords.length}` },
     ]} />
   );
