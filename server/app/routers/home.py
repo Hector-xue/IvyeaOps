@@ -150,6 +150,15 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS home_asin_image (
+                asin        TEXT NOT NULL,
+                marketplace TEXT NOT NULL,
+                image       TEXT NOT NULL,
+                ts          INTEGER NOT NULL,
+                PRIMARY KEY (asin, marketplace)
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS home_category_result (
                 query_key   TEXT NOT NULL,
                 marketplace TEXT NOT NULL,
@@ -353,6 +362,31 @@ def _known_image(asin: str, marketplace: str, data_source: str) -> Optional[str]
         return None
     img = (prev or {}).get("image")
     return str(img) if img else None
+
+
+def _remember_images(conn: sqlite3.Connection, items: List[Dict[str, Any]], marketplace: str) -> None:
+    """把拿到过的商品主图记下来（ASIN → 图）。搜索排行的接口不带图，靠它补；
+    图只跟 ASIN 走，不跟数据源走 —— 同一个 ASIN 的主图在哪个数据源都一样。"""
+    now = int(time.time() * 1000)
+    rows_ = [(str(p["asin"]).upper(), marketplace, p["image"], now)
+             for p in items if p.get("asin") and isinstance(p.get("image"), str) and p["image"].startswith("http")]
+    if rows_:
+        conn.executemany("INSERT OR REPLACE INTO home_asin_image (asin,marketplace,image,ts) VALUES (?,?,?,?)", rows_)
+
+
+def _fill_images(conn: sqlite3.Connection, items: List[Dict[str, Any]], marketplace: str) -> None:
+    """没带图的行，从本地记过的主图里补（不花数据源调用）。补不上就留空，前端显示占位。"""
+    need = [str(p.get("asin") or "").upper() for p in items if p.get("asin") and not p.get("image")]
+    if not need:
+        return
+    marks = ",".join("?" * len(need))
+    found = {r["asin"]: r["image"] for r in conn.execute(
+        f"SELECT asin,image FROM home_asin_image WHERE marketplace=? AND asin IN ({marks})", (marketplace, *need))}
+    for p in items:
+        if not p.get("image"):
+            img = found.get(str(p.get("asin") or "").upper())
+            if img:
+                p["image"] = img
 
 
 def _compute_delta(curr: Dict[str, Any], prev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -607,6 +641,28 @@ async def category(req: CategoryReq, _user: str = Depends(require_user)) -> dict
                 (node_id, req.marketplace, source, node_id, req.marketplace, source, _CAT_SNAPSHOT_MAX),
             )
 
+    pool = data.pop("image_pool", None) or []       # 全部商品的主图（不只前 30）：只记进本地，不进结果缓存
+    if not data.get("error") and (data.get("top") or pool):
+        top = data.get("top") or []
+        with _connect() as conn:
+            _remember_images(conn, [*pool, *top], req.marketplace)
+            _fill_images(conn, top, req.marketplace)
+        # 搜索排行的接口不带图：本地也没记过的，按 ASIN 补一次（Sorftime 每个 1 点，记下后不再花）
+        missing = [p["asin"] for p in top if p.get("asin") and not p.get("image")]
+        if missing and source == "sorftime":
+            try:
+                found = await category_service.fetch_images(missing, req.marketplace)
+            except Exception as exc:  # noqa: BLE001 —— 补图失败不影响榜单本身
+                logger.warning("TOP 榜补图失败: %s", exc)
+                found = {}
+            if found:
+                for p in top:
+                    img = found.get(str(p.get("asin") or "").upper())
+                    if img and not p.get("image"):
+                        p["image"] = img
+                with _connect() as conn:
+                    _remember_images(conn, [{"asin": a, "image": u} for a, u in found.items()], req.marketplace)
+
     result = {**data, "changes": changes}
     # Cache per (mode, query) so reopening shows it without re-analyzing.
     if not data.get("error"):
@@ -635,9 +691,17 @@ def category_result(
     if not row:
         return {"cached": None, "ts": None}
     try:
-        return {"cached": json.loads(row["data"]), "ts": row["ts"]}
+        cached = json.loads(row["data"])
     except Exception:
         return {"cached": None, "ts": None}
+    # 老缓存的 TOP 榜没存图（2026-12 之前类目榜不取图）：读出来时从本地记过的主图补一遍
+    if isinstance(cached, dict) and isinstance(cached.get("top"), list):
+        try:
+            with _connect() as conn:
+                _fill_images(conn, cached["top"], marketplace)
+        except sqlite3.Error:
+            pass
+    return {"cached": cached, "ts": row["ts"]}
 
 
 # ── Market (大盘) traffic: watchlist + daily series + recording ───────────────

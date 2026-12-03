@@ -55,6 +55,20 @@ export function amazonDp(asin: string, marketplace: string): string {
   return `https://${AMAZON_DOMAIN[marketplace] || AMAZON_DOMAIN.US}/dp/${asin}`;
 }
 
+/** 亚马逊按 ASIN 的老主图地址：不花数据源调用，但只有一部分商品取得到（实测约三成），
+ *  取不到时回 1×1 透明图，<Thumb> 会按尺寸识别成「没图」显示占位。只在数据源没给图时兜底用。 */
+export function amazonAsinImage(asin?: string | null): string | null {
+  return asin && /^[A-Z0-9]{10}$/i.test(asin) ? `https://m.media-amazon.com/images/P/${asin.toUpperCase()}.01._SCLZZZZZZZ_.jpg` : null;
+}
+
+/** 亚马逊商品图换成小尺寸：/images/I/<id>[._AC_SL1500_].jpg → /images/I/<id>._SL<px>_.jpg。
+ *  缩略图只有 34~48px，原图常常 1500px、近 200KB；实测 _SL80_ 回 80×80、2KB 多。
+ *  不是亚马逊图片地址的原样返回。 */
+export function amazonThumb(url: string, px: number): string {
+  const m = /^(https:\/\/m\.media-amazon\.com\/images\/(?:[^?#]*\/)?I\/)([A-Za-z0-9+%-]+)(?:\.[^/?#]*)?\.(jpe?g|png|webp)$/i.exec(url);
+  return m ? `${m[1]}${m[2]}._SL${Math.round(px)}_.${m[3]}` : url;
+}
+
 export interface Marketplace {
   code: string;
   name: string;

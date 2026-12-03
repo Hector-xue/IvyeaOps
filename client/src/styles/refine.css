@@ -582,11 +582,7 @@ html[data-theme="ivy-light"] .sb .sb-ws-count:not(#rf) { font-family: var(--x-nu
 a.dsx-btn svg, .dsx-btn svg { flex-shrink: 0; }
 
 /* ── 登录页（常春藤）──────────────────────────────────────────────────────── */
-html[data-theme="ivy-light"] .login-wrap:not(#rf) {
-  background: radial-gradient(900px 520px at 50% 30%, rgb(0 135 60 / .045), transparent 70%), #fff !important;
-}
 html[data-theme="ivy-light"] .login-wrap:not(#rf)::before, html[data-theme="ivy-light"] .login-wrap:not(#rf)::after { display: none !important; }
-html[data-theme="ivy-light"] .login-box:not(#rf) { width: 360px; max-width: calc(100vw - 48px); }
 html[data-theme="ivy-light"] .login-box .login-brand:not(#rf) { font-size: 15px; font-weight: 600; color: var(--rf-ink-1); gap: 8px; margin-bottom: 28px; }
 html[data-theme="ivy-light"] .login-box h1:not(#rf) { font-size: 24px !important; line-height: 32px !important; font-weight: 600 !important; letter-spacing: 0 !important; color: var(--rf-ink-1) !important; margin: 0 !important; }
 html[data-theme="ivy-light"] .login-box .login-sub:not(#rf) { font-size: 14px !important; color: var(--rf-ink-3) !important; margin: 4px 0 28px !important; font-weight: 400 !important; }
@@ -712,40 +708,112 @@ html[data-theme="ivy-light"] .heat-l3 { background: #5ec486; }
 html[data-theme="ivy-light"] .heat-l4 { background: #22a557; }
 html[data-theme="ivy-light"] .heat-l5 { background: #0b7d3e; }
 
-/* ── v4.1 登录页品牌区（参照 Helium 10 首屏的深海军蓝渐变，换成常春藤深墨绿）──────
-   全站唯一一块深色：只在登录页、只在宽屏。里面只有标语和一组装饰柱（亮绿，和图表同一支
-   填充色），不写功能介绍 —— 字少。其他主题不显示（默认 display:none 在下面）。 */
+/* ── v4.1f 登录页（亮色，维护者要求「用心设计、偏亮色」）──────────────────────
+   整页一层浅薄荷底 + 三团柔光（绿 / 薄荷 / 一点蓝）+ 渐隐的点阵；左边标语 + 四个能力标签 +
+   一组浮起来的白卡（工作台示意：销售额柱、ACOS 环、站点国旗、任务完成），右边白色表单卡。
+   手机上只留表单卡，底色一样。其他主题不显示品牌区（下面的 display:none）。 */
 .login-art { display: none; }
+html[data-theme="ivy-light"] .login-wrap:not(#rf) {
+  background:
+    radial-gradient(820px 560px at 0% 0%, rgb(18 161 80 / .17), transparent 62%),
+    radial-gradient(620px 480px at 46% 8%, rgb(110 231 160 / .20), transparent 68%),
+    radial-gradient(760px 560px at 100% 100%, rgb(26 134 224 / .10), transparent 64%),
+    #f6faf7 !important;
+  min-height: 100vh; padding: 24px 16px !important; box-sizing: border-box;
+}
+html[data-theme="ivy-light"] .login-wrap .login-box:not(#rf) {
+  width: min(400px, calc(100vw - 32px)); box-sizing: border-box; padding: 36px 36px 30px !important;
+  background: #fff !important; border: 0 !important; border-radius: 20px !important;
+  box-shadow: 0 0 0 1px rgb(16 60 36 / .06), 0 1px 2px rgb(16 60 36 / .05), 0 24px 60px -24px rgb(16 60 36 / .22) !important;
+}
+html[data-theme="ivy-light"] .login-wrap .login-box .login-brand:not(#rf) { display: flex; align-items: center; margin-bottom: 24px; }
+html[data-theme="ivy-light"] .login-wrap .login-box .login-brand img:not(#rf) { width: 26px; height: 26px; }
+@media (max-width: 480px) {
+  html[data-theme="ivy-light"] .login-wrap .login-box:not(#rf) { padding: 28px 22px 24px !important; border-radius: 18px !important; }
+}
 @media (min-width: 960px) {
   html[data-theme="ivy-light"] .login-wrap:not(#rf) {
-    display: grid !important; grid-template-columns: minmax(420px, 44%) 1fr; align-items: stretch !important;
-    justify-items: center; padding: 0 !important; min-height: 100vh;
-    background: #fff !important;
+    /* 两栏整体居中：超宽屏上不再一左一右隔出一大片空 */
+    display: grid !important; grid-template-columns: minmax(0, 700px) 400px; justify-content: center; column-gap: clamp(32px, 6vw, 120px);
+    align-items: stretch !important; padding: 0 24px !important;
   }
   html[data-theme="ivy-light"] .login-wrap .login-box:not(#rf) { align-self: center; }
-  /* 品牌区已经有标志，表单上方那个就不重复了 */
+  /* 品牌区已经有标志，表单卡里那个就不重复了 */
   html[data-theme="ivy-light"] .login-wrap .login-box .login-brand:not(#rf) { display: none; }
   html[data-theme="ivy-light"] .login-art {
-    display: flex; flex-direction: column; justify-content: space-between; width: 100%; box-sizing: border-box; justify-self: stretch; align-self: stretch;
-    padding: 40px 48px 0; overflow: hidden; position: relative; color: #fff;
-    background:
-      radial-gradient(520px 360px at 85% 110%, rgb(18 161 80 / .45), transparent 70%),
-      radial-gradient(420px 300px at 0% 0%, rgb(255 255 255 / .06), transparent 70%),
-      linear-gradient(155deg, #0d6a37 0%, #073a20 48%, #05261a 100%);
+    display: flex; flex-direction: column; width: 100%; max-width: 760px; box-sizing: border-box; justify-self: stretch; align-self: stretch;
+    padding: 40px 0 48px; position: relative; color: var(--rf-ink-1); isolation: isolate;
   }
-  html[data-theme="ivy-light"] .login-art-brand { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; letter-spacing: 0; }
-  html[data-theme="ivy-light"] .login-art-brand img { width: 26px; height: 26px; filter: brightness(1.25) saturate(1.1); }
-  html[data-theme="ivy-light"] .login-art-title { font-size: 34px; line-height: 44px; font-weight: 600; letter-spacing: 0; }
-  html[data-theme="ivy-light"] .login-art-sub { margin-top: 10px; font-size: 15px; color: rgb(255 255 255 / .62); }
-  html[data-theme="ivy-light"] .login-art-viz { display: flex; align-items: flex-end; gap: 10px; height: 34vh; max-height: 300px; }
-  html[data-theme="ivy-light"] .login-art-viz i {
-    flex: 1; border-radius: 6px 6px 0 0;
-    background: linear-gradient(180deg, #3ccf7a 0%, rgb(18 161 80 / .55) 100%);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / .25);
+  /* 点阵：左上最清楚，往右下渐隐 */
+  html[data-theme="ivy-light"] .login-art::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background-image: radial-gradient(rgb(16 60 36 / .10) 1px, transparent 1.2px); background-size: 22px 22px;
+    -webkit-mask-image: radial-gradient(120% 90% at 0% 0%, #000 20%, transparent 70%);
+            mask-image: radial-gradient(120% 90% at 0% 0%, #000 20%, transparent 70%);
   }
-  html[data-theme="ivy-light"] .login-art-viz i:nth-child(odd) { background: linear-gradient(180deg, rgb(255 255 255 / .22), rgb(255 255 255 / .06)); box-shadow: none; }
-  html[data-theme="ivy-light"] .login-art-viz i:last-child { background: linear-gradient(180deg, #6ee7a0 0%, #12a150 100%); }
+  html[data-theme="ivy-light"] .login-art-brand { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 600; }
+  html[data-theme="ivy-light"] .login-art-brand img { width: 28px; height: 28px; }
+  /* 标语 + 浮卡这一组在品牌区里竖直居中，标志钉在左上 */
+  html[data-theme="ivy-light"] .login-art-copy { margin-top: auto; padding-top: 32px; }
+  html[data-theme="ivy-light"] .login-art-title { font-size: 40px; line-height: 52px; font-weight: 700; letter-spacing: 0; color: #0f1a14; }
+  html[data-theme="ivy-light"] .login-art-title em {
+    font-style: normal; background: linear-gradient(100deg, #00873c 0%, #12a150 55%, #2fbf71 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  html[data-theme="ivy-light"] .login-art-sub { margin-top: 10px; font-size: 16px; color: var(--rf-ink-3); }
+  html[data-theme="ivy-light"] .login-art-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 0; padding: 0; list-style: none; }
+  html[data-theme="ivy-light"] .login-art-chips li {
+    display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px 0 6px; border-radius: 999px;
+    background: rgb(255 255 255 / .78); box-shadow: 0 0 0 1px rgb(16 60 36 / .07), 0 1px 2px rgb(16 60 36 / .05);
+    font-size: 13px; font-weight: 500; color: var(--rf-ink-2); backdrop-filter: blur(6px);
+  }
+  html[data-theme="ivy-light"] .login-art-chips li svg {
+    box-sizing: content-box; padding: 5px; border-radius: 999px; color: color-mix(in oklab, var(--tone) 82%, #000);
+    background: color-mix(in srgb, var(--tone) 14%, #fff);
+  }
+  /* 浮卡舞台 */
+  html[data-theme="ivy-light"] .login-art-stage { position: relative; flex: none; height: 330px; width: 600px; max-width: 100%; margin: 40px 0 auto; }
+  html[data-theme="ivy-light"] .la-card {
+    position: absolute; box-sizing: border-box; background: #fff; border-radius: 16px;
+    box-shadow: 0 0 0 1px rgb(16 60 36 / .06), 0 2px 4px rgb(16 60 36 / .04), 0 22px 48px -22px rgb(16 60 36 / .28);
+    animation: la-float 7s ease-in-out infinite;
+  }
+  html[data-theme="ivy-light"] .la-hd { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; color: var(--rf-ink-2); }
+  html[data-theme="ivy-light"] .la-sub { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--rf-ink-4); }
+  html[data-theme="ivy-light"] .la-ic { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px;
+    background: color-mix(in srgb, var(--viz-sales) 14%, #fff); color: color-mix(in oklab, var(--viz-sales) 82%, #000); }
+  html[data-theme="ivy-light"] .la-ic.ads { background: color-mix(in srgb, var(--viz-ads) 14%, #fff); color: color-mix(in oklab, var(--viz-ads) 82%, #000); }
+  html[data-theme="ivy-light"] .la-main { left: 0; top: 16px; width: 360px; padding: 18px 20px 0; z-index: 1; }
+  html[data-theme="ivy-light"] .la-num { display: flex; align-items: center; gap: 10px; margin-top: 12px;
+    font-family: var(--x-num); font-size: 28px; line-height: 34px; font-weight: 700; color: var(--rf-ink-1); font-variant-numeric: tabular-nums; }
+  html[data-theme="ivy-light"] .la-pill { display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 8px; border-radius: 999px;
+    background: #e3f4e9; color: #00753a; font-size: 12px; font-weight: 600; }
+  html[data-theme="ivy-light"] .la-bars { display: flex; align-items: flex-end; gap: 5px; height: 110px; margin-top: 16px; }
+  html[data-theme="ivy-light"] .la-bars i { flex: 1; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #2fbf71, #12a150); opacity: .9; }
+  html[data-theme="ivy-light"] .la-bars i:nth-child(-n+7) { background: color-mix(in srgb, #12a150 22%, #fff); opacity: 1; }
+  html[data-theme="ivy-light"] .la-ads { left: 388px; top: 0; width: 176px; padding: 16px 18px 18px; animation-delay: -2s; }
+  html[data-theme="ivy-light"] .la-ring { position: relative; width: 88px; height: 88px; margin: 12px auto 0; }
+  html[data-theme="ivy-light"] .la-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  html[data-theme="ivy-light"] .la-ring circle { fill: none; stroke-width: 8; stroke-linecap: round; }
+  html[data-theme="ivy-light"] .la-ring .trk { stroke: color-mix(in srgb, var(--viz-ads) 14%, #fff); }
+  html[data-theme="ivy-light"] .la-ring .val { stroke: var(--viz-ads); }
+  html[data-theme="ivy-light"] .la-ring b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--x-num); font-size: 17px; font-weight: 700; color: var(--rf-ink-1); }
+  html[data-theme="ivy-light"] .la-flags { left: 36px; top: 268px; display: flex; gap: 10px; padding: 14px 16px; border-radius: 14px; animation-delay: -4s; z-index: 2; }
+  html[data-theme="ivy-light"] .la-flags .dsx-flag { border-radius: 3px; }
+  html[data-theme="ivy-light"] .la-task { left: 300px; top: 206px; display: flex; align-items: center; gap: 12px; padding: 14px 18px 14px 14px; animation-delay: -5.5s; z-index: 2; }
+  html[data-theme="ivy-light"] .la-check { display: flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 999px; background: #12a150; }
+  html[data-theme="ivy-light"] .la-check svg { display: block; color: #fff !important; stroke-width: 2.6; }
+  html[data-theme="ivy-light"] .la-task div { white-space: nowrap; }
+  html[data-theme="ivy-light"] .la-task div > b { display: block; font-size: 14px; font-weight: 600; color: var(--rf-ink-1); }
+  html[data-theme="ivy-light"] .la-task div > span { display: block; margin-top: 2px; font-size: 12px; color: var(--rf-ink-3); }
 }
+/* 窄一点的电脑屏：示意卡整组等比缩小，不挤、不出界 */
+@media (min-width: 960px) and (max-width: 1239px) {
+  html[data-theme="ivy-light"] .login-art-stage { zoom: .78; }
+  html[data-theme="ivy-light"] .login-art-title { font-size: 34px; line-height: 44px; }
+}
+@keyframes la-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { html[data-theme="ivy-light"] .la-card { animation: none; } }
 
 /* v4.1 浅绿底上的绿字用深一档：#00873c 压 #eaf6ef 只有 4.18:1（12px 小字不够 4.5），
    #007533 是 5.27:1。白底上的绿字仍是 #00873c（4.63:1）。 */
@@ -794,65 +862,34 @@ html[data-theme="ivy-light"] .app .content[data-tone]:not(.content-terminal):not
   background-attachment: local !important;
 }
 
-/* ══ v4.1e 深墨绿侧栏（维护者选定；参照领星的深色侧栏，色和登录页 / 经营总览汇总条同一套）══
-   做法：在 .sb 作用域里把整套墨 / 线 / 底令牌换成「深底白字」版，原有侧栏规则全部吃到新值；
-   写死颜色的几处（新建任务按钮、选中态）单独覆盖。弹出菜单挂在侧栏里面时要把令牌还原成浅色。 */
+/* ══ v4.1f 浅薄荷侧栏 ══════════════════════════════════════════════════════
+   v4.1e 试过深墨绿侧栏（参照领星），维护者看了实物说「太暗、不搭，还是要亮色」→ 撤掉。
+   现在：侧栏是一层很浅的薄荷绿（和登录页同一套底色），和白色内容区靠色相分开、不靠明暗；
+   选中项是一张浮起来的白卡 + 左侧亮绿竖条 + 亮绿图标；「新建任务」是实心品牌绿。 */
 html[data-theme="ivy-light"] .app > .sb:not(#rf) {
-  --rf-ink-1: #ffffff;
-  --rf-ink-2: rgb(255 255 255 / .86);
-  --rf-ink-3: rgb(255 255 255 / .64);
-  --rf-ink-4: rgb(255 255 255 / .46);
-  --rf-line: rgb(255 255 255 / .1);
-  --rf-line-2: rgb(255 255 255 / .16);
-  --rf-line-3: rgb(255 255 255 / .24);
-  --rf-hover: rgb(255 255 255 / .08);
-  --rf-wash: rgb(255 255 255 / .06);
-  --rf-neutral-bg: rgb(255 255 255 / .12);
-  --x-ink: #fff; --x-ink-2: rgb(255 255 255 / .86); --x-ink-3: rgb(255 255 255 / .64);
-  --x-line: rgb(255 255 255 / .1); --x-line-2: rgb(255 255 255 / .16); --x-hover: rgb(255 255 255 / .08); --x-wash: rgb(255 255 255 / .06);
-  --t: #fff; --t2: rgb(255 255 255 / .82); --t3: rgb(255 255 255 / .58);
-  --b: rgb(255 255 255 / .1); --b2: rgb(255 255 255 / .18); --bg1: rgb(255 255 255 / .06); --bg2: rgb(255 255 255 / .1);
-  --lc-c-ink: 255 255 255; --lc-c-muted: 225 236 229; --lc-c-faint: 170 196 181;
-  --lc-c-hair: 40 92 64; --lc-c-rule: 52 104 76; --lc-c-wash: 16 70 42; --lc-c-sink: 12 60 36;
-  color: #fff;
   background:
-    radial-gradient(420px 320px at 0% 100%, rgb(18 161 80 / .28), transparent 70%),
-    radial-gradient(360px 240px at 100% 0%, rgb(255 255 255 / .05), transparent 70%),
-    linear-gradient(180deg, #0c4a29 0%, #073420 52%, #05271a 100%) !important;
-  border-right: 0 !important;
+    radial-gradient(420px 260px at 0% 0%, rgb(18 161 80 / .10), transparent 70%),
+    linear-gradient(180deg, #e8f4ec 0%, #eef6f1 55%, #f2f7f4 100%) !important;
+  border-right: 1px solid rgb(16 60 36 / .08) !important;
   box-shadow: none !important;
+  --rf-hover: rgb(255 255 255 / .7);
 }
-html[data-theme="ivy-light"] .app > .sb .sb-logo-text:not(#rf) { color: #fff !important; }
-/* 导航项 */
-html[data-theme="ivy-light"] .app > .sb .ni:not(#rf) { color: rgb(255 255 255 / .82) !important; }
-html[data-theme="ivy-light"] .app > .sb .ni:not(#rf) .ic svg { color: rgb(255 255 255 / .6) !important; }
-html[data-theme="ivy-light"] .app > .sb .ni:not(#rf):hover:not(.active) { background: rgb(255 255 255 / .08) !important; color: #fff !important; }
-html[data-theme="ivy-light"] .app > .sb .ni:not(#rf):hover:not(.active) .ic svg { color: #fff !important; }
-html[data-theme="ivy-light"] .app > .sb .ni.active:not(#rf) { background: rgb(255 255 255 / .12) !important; color: #fff !important; font-weight: 500 !important; }
-html[data-theme="ivy-light"] .app > .sb .ni.active:not(#rf)::before { background: #3ccf7a; }
+html[data-theme="ivy-light"] .app > .sb .ni:not(#rf):hover:not(.active) { background: rgb(255 255 255 / .7) !important; }
+html[data-theme="ivy-light"] .app > .sb .ni.active:not(#rf) {
+  background: #fff !important; color: var(--rf-ink-1) !important; font-weight: 600 !important;
+  box-shadow: 0 0 0 1px rgb(16 60 36 / .06), 0 1px 3px rgb(16 60 36 / .08) !important;
+}
 html[data-theme="ivy-light"] .app > .sb .ni.active:not(#rf) .ic,
-html[data-theme="ivy-light"] .app > .sb .ni.active:not(#rf) .ic svg { color: #6ee7a0 !important; }
-/* 「新建任务」：半透明白底 + 亮绿图标 */
+html[data-theme="ivy-light"] .app > .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
+/* 「新建任务」：侧栏唯一的主动作 → 实心品牌绿 */
 html[data-theme="ivy-light"] .app > .sb .ni.ni-action:not(#rf) {
-  background: rgb(255 255 255 / .1) !important; border: 1px solid rgb(255 255 255 / .16) !important; color: #fff !important; box-shadow: none !important;
+  background: var(--rf-g600) !important; border: 0 !important; color: #fff !important; font-weight: 600 !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .14), 0 1px 2px rgb(16 60 36 / .18) !important;
 }
-html[data-theme="ivy-light"] .app > .sb .ni.ni-action:not(#rf):hover { background: rgb(255 255 255 / .16) !important; border-color: rgb(255 255 255 / .24) !important; }
-html[data-theme="ivy-light"] .app > .sb .ni.ni-action:not(#rf) .ic svg { color: #6ee7a0 !important; }
-/* 计数、分组名、工作区、会话、账户 */
-html[data-theme="ivy-light"] .app > .sb .ni-count:not(#rf) { background: rgb(255 255 255 / .12) !important; color: rgb(255 255 255 / .8) !important; }
-html[data-theme="ivy-light"] .app > .sb .sb-tools-group:not(#rf) { color: rgb(255 255 255 / .46) !important; }
-html[data-theme="ivy-light"] .app > .sb :is(.sb-ws-head, .sb-ws-title, .sb-ws-count, .sb-sess-time):not(#rf) { color: rgb(255 255 255 / .5) !important; }
-html[data-theme="ivy-light"] .app > .sb :is(.sb-ws-name, .sb-sess-title):not(#rf) { color: rgb(255 255 255 / .82) !important; }
-html[data-theme="ivy-light"] .app > .sb .sb-acct:not(#rf):hover { background: rgb(255 255 255 / .08) !important; }
-/* 弹出菜单如果渲染在侧栏里面：还原成浅色令牌（菜单本身是白底） */
-html[data-theme="ivy-light"] .app > .sb :is(.sb-menu, .dsx-menu, .dsx-pop, [role="menu"], [role="dialog"]):not(#rf) {
-  --rf-ink-1: #141414; --rf-ink-2: #3a3d41; --rf-ink-3: #565b61; --rf-ink-4: #8d9298;
-  --rf-line: #e7eaee; --rf-line-2: #dbdfe4; --rf-hover: rgb(20 20 20 / .045); --rf-wash: #f7f8fa;
-  --x-ink: #141414; --x-ink-2: #3a3d41; --x-ink-3: #565b61; --x-line: rgb(20 20 20 / .085);
-  --t: #141414; --t2: #3a3d41; --t3: #565b61; --b: #e7eaee; --b2: #dbdfe4; --bg1: #fff; --bg2: #f7f8fa;
-  --lc-c-ink: 20 20 20; --lc-c-muted: 58 61 65; --lc-c-faint: 86 91 97; --lc-c-hair: 231 234 238; --lc-c-rule: 219 223 228; --lc-c-wash: 247 248 250; --lc-c-sink: 236 238 241;
-  color: #141414;
-}
+html[data-theme="ivy-light"] .app > .sb .ni.ni-action:not(#rf):hover { background: var(--rf-g700) !important; }
+html[data-theme="ivy-light"] .app > .sb .ni.ni-action:not(#rf) .ic svg { color: #fff !important; }
+html[data-theme="ivy-light"] .app > .sb .ni-count:not(#rf) { background: rgb(16 60 36 / .07) !important; }
+html[data-theme="ivy-light"] .app > .sb .sb-acct:not(#rf):hover { background: rgb(255 255 255 / .7) !important; }
 
 /* ══ v4.1e 数字和标题加粗（领星看着清楚的另一个原因：数字一律粗体）══
    Windows 的 Segoe UI 没有 500 这一档，500 会落回 400，所以指标数字直接用 600。 */

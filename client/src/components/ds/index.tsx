@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { keepInView } from "../../lib/keepInView";
 import { Link } from "react-router-dom";
 import Icon from "../Icon";
+import { amazonThumb } from "../../lib/marketplaces";
 
 /* ── 通用：点外面 / 按 Esc 关闭 ─────────────────────────────────────────── */
 
@@ -541,8 +542,10 @@ export function ProductCell({ image, title, asin, marketplace, sub, to, size = 4
 export function Thumb({ image, size = 40, label }: { image?: string | null; size?: number; label?: string }) {
   const [bad, setBad] = useState(false);
   if (image && !bad) {
-    return <img className="dsx-thumb" src={image} alt="" loading="lazy" width={size} height={size}
-                style={{ width: size, height: size }} onError={() => setBad(true)} />;
+    // 亚马逊按 ASIN 的老图片地址取不到图时回 200 + 1×1 透明 GIF，onError 不触发 —— 按实际尺寸判
+    return <img className="dsx-thumb" src={amazonThumb(image, size * 2)} alt="" loading="lazy" width={size} height={size}
+                style={{ width: size, height: size }} onError={() => setBad(true)}
+                onLoad={(e) => { if (e.currentTarget.naturalWidth <= 2) setBad(true); }} />;
   }
   return (
     <span className="dsx-thumb ph" style={{ width: size, height: size }} aria-label={label}>

@@ -130,6 +130,7 @@ export interface CategoryProduct {
   est_sales: number | null;
   rating: number | null;
   review_count: number | null;
+  image?: string | null;              // 主图（类目榜由数据源带；搜索排行从本地记过的主图补）
 }
 
 export interface CategoryBand {
