@@ -10,6 +10,7 @@ import {
   adAuditClearFailed,
   adAuditDelete,
   adAuditDownloadUrl,
+  adAuditCancel,
   adAuditGet,
   adAuditList,
   adAuditRemoveSource,
@@ -354,9 +355,12 @@ export default function AdAuditPanel() {
               ? "正在启动…"
               : state.data?.progress || "分析中…（预计 3-8 分钟）"}
           </div>
-          {state.kind === "polling" && state.data?.started_at && (
-            <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-              启动时间：{new Date(state.data.started_at).toLocaleTimeString("zh-CN")}
+          {state.kind === "polling" && (
+            <div style={{ display: "flex", alignItems: "center", fontSize: "var(--fs-10)", color: "var(--t3)" }}>
+              {state.data?.started_at && <>启动时间：{new Date(state.data.started_at).toLocaleTimeString("zh-CN")}</>}
+              <Button kind="ghost" size="sm" style={{ marginLeft: "auto" }} onClick={async () => {
+                try { await adAuditCancel(state.jobId); } catch (e: any) { alert(errText(e, "停止失败")); }
+              }}>停止</Button>
             </div>
           )}
         </div>
@@ -383,7 +387,15 @@ export default function AdAuditPanel() {
       {/* Failure */}
       {state.kind === "failed" && (
         <div
-          style={{
+          style={state.data?.status === "cancelled" ? {
+            marginTop: 12,
+            padding: 10,
+            background: "var(--bg3)",
+            border: "1px solid var(--b)",
+            borderRadius: "var(--r)",
+            color: "var(--t2)",
+            fontSize: "var(--fs-11)",
+          } : {
             marginTop: 12,
             padding: 10,
             background: "rgba(248,113,113,.08)",
@@ -393,7 +405,7 @@ export default function AdAuditPanel() {
             fontSize: "var(--fs-11)",
           }}
         >
-          ✗ {state.error}
+          {state.data?.status === "cancelled" ? "" : "✗ "}{state.error}
           <button className="tbtn" style={{ marginLeft: 10 }} onClick={reset}>重新上传</button>
         </div>
       )}

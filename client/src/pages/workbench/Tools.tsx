@@ -6,6 +6,7 @@ import SheetSelect from "../../components/SheetSelect";
 import { marketplaceOptions } from "../../lib/marketplaces";
 import {
   auditDownloadUrl,
+  auditCancel,
   auditGet,
   auditList,
   auditRunners,
@@ -330,7 +331,11 @@ function AsinAuditPanel() {
 
       {/* Status / progress */}
       {isRunning && (
-        <Notice tone="neutral" icon="schedule">
+        <Notice tone="neutral" icon="schedule" action={state.kind === "polling" ? (
+          <Button kind="ghost" size="sm" onClick={async () => {
+            try { await auditCancel(state.jobId); } catch (e: any) { alert(errText(e, "停止失败")); }
+          }}>停止</Button>
+        ) : undefined}>
           <span className="lx-spin-dot" />
           {state.kind === "starting" ? "正在启动…" : state.data?.progress || "分析中…"}
           {state.kind === "polling" && state.data?.started_at && (
@@ -340,7 +345,9 @@ function AsinAuditPanel() {
       )}
 
       {/* Failure */}
-      {state.kind === "failed" && <Notice tone="bad">{state.error}</Notice>}
+      {state.kind === "failed" && (
+        <Notice tone={state.data?.status === "cancelled" ? "neutral" : "bad"}>{state.error}</Notice>
+      )}
 
       {/* Result panel */}
       {currentData && state.kind === "done" && (

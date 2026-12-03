@@ -261,7 +261,28 @@ const INS_RUNNING: any = (() => {
 })();
 const insAll = () => (new URLSearchParams(location.search).get("insrun") === "1" ? [INS_RUNNING, ...INS_DONE] : INS_DONE);
 
+// 两个审计各一条「在跑」的历史：从历史打开就是运行态，点「停止」后下一拍轮询回 cancelled。
+const auditStop: Record<string, boolean> = {};
+const auditJob = (id: string, extra: Record<string, unknown>) => () => ({
+  job_id: id, marketplace: "US", created_at: "2026-12-03T10:51:20+00:00", started_at: "2026-12-03T10:51:21+00:00",
+  runner_pref: "auto", runner_used: "ivyea-agent", ...extra,
+  ...(auditStop[id]
+    ? { status: "cancelled", progress: "已停止", finished_at: "2026-12-03T10:52:00+00:00", error: "已手动停止（已经调用过的数据源点数不退）" }
+    : { status: "running", progress: "正在调用 mcp_call_tool…", finished_at: null, error: null }),
+});
+const ASIN_RUN = auditJob("audrun000001", { asin: "B07H9PZGSP", mode: "full" });
+const AD_RUN = auditJob("adrun0000001", { file_name: "sp_search_term_demo.xlsx", ad_type: "SP", date_range: "2026-11-01", row_count: 20,
+  goal: "profit", asin: "", protected_keywords: ["yoga mat"], product_notes: "", sources: [] });
+
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
+  ["/amazon/audit/runners", { runners: [{ name: "auto", label: "自动", available: true, auto_resolved_to: "ivyea-agent" },
+                                       { name: "ivyea-agent", label: "IvyeaAgent", available: true }] }],
+  ["/amazon/audit/list", () => ({ items: [ASIN_RUN()], busy: !auditStop.audrun000001 })],
+  ["/amazon/audit/audrun000001", ASIN_RUN],
+  ["/amazon/audit/audrun000001/cancel", () => ((auditStop.audrun000001 = true), { cancelling: true })],
+  ["/ad-audit/list", () => ({ items: [AD_RUN()], busy: !auditStop.adrun0000001 })],
+  ["/ad-audit/adrun0000001", AD_RUN],
+  ["/ad-audit/adrun0000001/cancel", () => ((auditStop.adrun0000001 = true), { cancelling: true })],
   ["/insight/kinds", { configured: true, kinds: [] }],
   ["/insight/jobs", (url: string) => {
     const q = new URLSearchParams(url.split("?")[1] || "");

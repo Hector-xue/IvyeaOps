@@ -276,6 +276,12 @@ export async function auditClearFailed() {
   return data;
 }
 
+/** 停止还在跑的审计（已经调用过的数据源点数不退） */
+export async function auditCancel(jobId: string) {
+  const { data } = await api.post<{ cancelling: boolean }>(`/amazon/audit/${jobId}/cancel`);
+  return data;
+}
+
 export async function auditDelete(jobId: string) {
   const { data } = await api.delete<{ deleted: boolean }>(`/amazon/audit/${jobId}`);
   return data;
@@ -568,6 +574,11 @@ export function adAuditDownloadUrl(
 
 export async function adAuditClearFailed() {
   const { data } = await api.post<{ removed: number }>("/ad-audit/clear-failed");
+  return data;
+}
+
+export async function adAuditCancel(jobId: string) {
+  const { data } = await api.post<{ cancelling: boolean }>(`/ad-audit/${jobId}/cancel`);
   return data;
 }
 

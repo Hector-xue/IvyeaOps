@@ -65,6 +65,7 @@ POST /api/amazon/audit/clear-failed | asin_audit.clear_failed | R2 | 清理失�
 DELETE /api/amazon/audit/{job_id} | asin_audit.delete | R2 | 删除 ASIN 审计 | 删除一条 ASIN 审计记录
 GET /api/amazon/audit/{job_id} | asin_audit.get | R0 | ASIN 审计结果 | 查一条 ASIN 审计的状态与结果 | legacy=asin_audit_status
 GET /api/amazon/audit/{job_id}/download | asin_audit.download | R0 | 下载 ASIN 审计 | 导出审计报告文件
+POST /api/amazon/audit/{job_id}/cancel | asin_audit.cancel | R2 | 停止 ASIN 审计 | 停掉一条正在跑的 ASIN 审计（叫执行器真停，不只是断开）
 GET /api/ad-audit/runners | ad_audit.runners | R0 | 广告审计执行器 | 看广告审计可用的执行器
 POST /api/ad-audit/upload | ad_audit.upload | R2 | 上传广告报表 | 上传一份搜索词报表，返回 job_id；带 job_id 则追加到同一个任务
 DELETE /api/ad-audit/{job_id}/source/{source_id} | ad_audit.remove_source | R2 | 移除报表 | 从未开始的广告审计里移除一份报表
@@ -76,6 +77,7 @@ DELETE /api/ad-audit/{job_id} | ad_audit.delete | R2 | 删除广告审计 | 删�
 GET /api/ad-audit/{job_id} | ad_audit.get | R0 | 广告审计结果 | 查一条广告审计的状态与结论 | legacy=ad_audit_status
 GET /api/ad-audit/{job_id}/evidence | ad_audit.evidence | R0 | 广告审计证据 | 看一条结论背后的原始数据行
 GET /api/ad-audit/{job_id}/download | ad_audit.download | R0 | 下载广告审计 | 导出广告审计文件
+POST /api/ad-audit/{job_id}/cancel | ad_audit.cancel | R2 | 停止广告审计 | 停掉一条正在跑的广告审计
 GET /api/monitor/snapshot | monitor.snapshot | R0 | 服务器快照 | CPU、内存、磁盘、网络 | legacy=monitor_snapshot
 GET /api/monitor/services | monitor.services | R0 | 服务状态 | systemd 服务状态 | legacy=monitor_services
 GET /api/monitor/logs | monitor.logs | R0 | 访问日志 | nginx 访问日志最近若干行

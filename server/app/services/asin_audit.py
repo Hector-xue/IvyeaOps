@@ -129,6 +129,40 @@ def _write_meta(job: Job) -> None:
         encoding="utf-8",
     )
 
+#: 用户点了「停止」的任务 id。不放进任务对象：AdJob 用 asdict 落 meta，标记不该写盘。
+_cancel_requested: set = set()
+
+#: ivyea-agent 路径：任务 id → serve 那边的会话 id。停止要叫 serve 真停 ——
+#: serve 设计成「调用方断开不打断轮次」，光断开连接它会接着跑接着扣数据源的点。
+_live_sessions: Dict[str, str] = {}
+
+
+class AuditCancelled(Exception):
+    """用户点了停止。"""
+
+
+def _stop_agent_session(session_id: str) -> None:
+    try:
+        ivyea_agent.chat_cancel({"session_id": session_id})
+    except Exception:  # noqa: BLE001 — 老 agent 没这个端点；循环里还会再断开连接
+        logger.warning("asin-audit: 叫 agent 停止会话 %s 失败", session_id, exc_info=True)
+
+
+def cancel_job(job_id: str) -> bool:
+    """请求停止一个还在跑的任务。运行循环最多 2 秒内看到，停掉子进程、状态记为 cancelled。
+    任务不在跑（已结束 / 不存在 / 是重启前留下的）返回 False。"""
+    job = _live_jobs.get(job_id)
+    if job is None or job.status not in ("queued", "running"):
+        return False
+    _cancel_requested.add(job_id)
+    job.progress = "正在停止…"
+    _write_meta(job)
+    sid = _live_sessions.get(job_id)
+    if sid:
+        _stop_agent_session(sid)
+    return True
+
+
 
 def _read_meta(job_id: str) -> Optional[Dict[str, Any]]:
     mp = _job_dir(job_id) / "meta.json"
@@ -433,6 +467,10 @@ async def _run_ivyea_agent(job: Job, prompt: str, stdout_log: Path) -> bool:
                 async for line in resp.aiter_lines():
                     if time.monotonic() - start > HARD_TIMEOUT_SEC:
                         raise RuntimeError(f"timeout after {HARD_TIMEOUT_SEC}s")
+                    # 停止：serve 每 15 秒一次心跳，最迟那时看到。会话 id 还没拿到就等下一行再停。
+                    if job.job_id in _cancel_requested and session_id:
+                        await asyncio.to_thread(_stop_agent_session, session_id)
+                        raise AuditCancelled()
                     line = line.strip()
                     if not line:
                         event = "message"
@@ -448,6 +486,7 @@ async def _run_ivyea_agent(job: Job, prompt: str, stdout_log: Path) -> bool:
                         continue
                     if isinstance(data, dict) and data.get("session_id"):
                         session_id = str(data["session_id"])
+                        _live_sessions[job.job_id] = session_id
                     if event == "token":
                         text = str(data.get("text") or "")
                         if not text:
@@ -468,6 +507,8 @@ async def _run_ivyea_agent(job: Job, prompt: str, stdout_log: Path) -> bool:
                             final_messages = data["messages"]
                     elif event == "error":
                         raise RuntimeError(str(data.get("detail") or data.get("error") or data))
+    if job.job_id in _cancel_requested:           # serve 先收到停止、自己把流收了
+        raise AuditCancelled()
     # The agent runs a multi-step loop; the live token stream is only the LAST
     # turn (often a short "已交付" wrap-up), while the full 11-section report +
     # trailing JSON was produced in an EARLIER turn. Recover the real report:
@@ -567,11 +608,20 @@ async def _run_claude(job: Job) -> None:
             job.status = "done"
             job.progress = "完成"
             _write_meta(job)
+        except AuditCancelled:
+            job.status = "cancelled"
+            job.progress = "已停止"
+            job.error = "已手动停止（已经调用过的数据源点数不退）"
+            job.finished_at = _now_iso()
+            _write_meta(job)
         except Exception as exc:  # noqa: BLE001
             job.status = "failed"
             job.error = f"IvyeaAgent 审计失败：{exc}"
             job.finished_at = _now_iso()
             _write_meta(job)
+        finally:
+            _cancel_requested.discard(job.job_id)
+            _live_sessions.pop(job.job_id, None)
         return
 
     if not runner_bin:
@@ -632,8 +682,20 @@ async def _run_claude(job: Job) -> None:
         buf_bytes = 0
 
     timed_out = False
+    cancelled = False
     try:
         while True:
+            # 用户点了「停止」：只停我们自己起的这个子进程（先 SIGTERM，5 秒不退再 kill）
+            if job.job_id in _cancel_requested:
+                cancelled = True
+                try:
+                    proc.send_signal(signal.SIGTERM)
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                break
             # 30-min guardrail.
             if time.monotonic() - start > HARD_TIMEOUT_SEC:
                 timed_out = True
@@ -670,6 +732,13 @@ async def _run_claude(job: Job) -> None:
         rc = await proc.wait()
         job.finished_at = _now_iso()
 
+        if cancelled:
+            _cancel_requested.discard(job.job_id)
+            job.status = "cancelled"
+            job.progress = "已停止"
+            job.error = "已手动停止（已经调用过的数据源点数不退）"
+            _write_meta(job)
+            return
         if timed_out:
             job.status = "failed"
             job.error = f"timeout after {HARD_TIMEOUT_SEC}s"
