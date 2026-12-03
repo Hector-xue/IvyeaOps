@@ -6,7 +6,7 @@ persisted to disk so we can serve historical results after restarts.
 
 Design:
 - One job at a time (asyncio.Lock) — user is a single-seat operator
-- Each job gets ~/.hermes/ivyea-ops-data/amazon-audits/<job_id>/
+- Each job gets {data_dir}/amazon-audits/<job_id>/（旧位置 ~/.hermes/ivyea-ops-data 见 app/core/audit_paths.py）
   - meta.json   (status, asin, marketplace, timestamps, error)
   - report.md   (raw claude markdown output — final)
   - report.json (parsed structured section, if claude complied)
@@ -16,6 +16,7 @@ Design:
 """
 from __future__ import annotations
 
+from app.core.audit_paths import audit_root
 from app.core.proc import no_window_kwargs
 
 import asyncio
@@ -50,9 +51,9 @@ from app.services.runners import (  # noqa: F401 — re-exported for tests
 
 logger = logging.getLogger("ivyea.services.asin_audit")
 
-# 同 ad_audit：~/.hermes/ivyea-ops-data 是 IvyeaOps 自己的历史落盘位置，
-# 与 hermes 程序无关，改名要搬数据，保持不动。
-AUDIT_ROOT = Path.home() / ".hermes" / "ivyea-ops-data" / "amazon-audits"
+# 任务目录在 {data_dir}/amazon-audits；旧位置 ~/.hermes/ivyea-ops-data 里的历史首次启动时复制过来
+# （旧目录保留），见 app/core/audit_paths.py。
+AUDIT_ROOT = audit_root("amazon-audits", "IVYEA_OPS_ASIN_AUDIT_ROOT")
 
 _log = logging.getLogger(__name__)
 AUDIT_ROOT.mkdir(parents=True, exist_ok=True)

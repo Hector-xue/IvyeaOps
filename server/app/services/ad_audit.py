@@ -18,7 +18,7 @@ Design
 ------
 - Single global lock **shared with ASIN audit** so only one heavy agent
   runs at a time (single-seat operator).
-- Each job dir: ``~/.hermes/ivyea-ops-data/ad-audits/<job_id>/``
+- Each job dir: ``{data_dir}/ad-audits/<job_id>/``（旧位置 ~/.hermes/ivyea-ops-data 见 app/core/audit_paths.py）
   - ``meta.json``       (full state + user context)
   - ``preview.json``    (detected ad_type / date range / columns)
   - ``raw.<ext>``       (uploaded report, kept for reproducibility)
@@ -30,6 +30,7 @@ Design
 """
 from __future__ import annotations
 
+from app.core.audit_paths import audit_root
 from app.core.proc import no_window_kwargs
 
 import asyncio
@@ -57,9 +58,9 @@ from app.services.runners import (
     resolve_with_pref,
 )
 
-# 路径沿用 ~/.hermes/ivyea-ops-data 只是历史落盘位置（存的是 IvyeaOps 自己的
-# job 数据），与 hermes 这个程序无关；改路径要搬历史数据，故保持不动。
-AD_AUDIT_ROOT = Path.home() / ".hermes" / "ivyea-ops-data" / "ad-audits"
+# 任务目录在 {data_dir}/ad-audits；旧位置 ~/.hermes/ivyea-ops-data 里的历史首次启动时复制过来
+# （旧目录保留），见 app/core/audit_paths.py。
+AD_AUDIT_ROOT = audit_root("ad-audits", "IVYEA_OPS_AD_AUDIT_ROOT")
 AD_AUDIT_ROOT.mkdir(parents=True, exist_ok=True)
 
 logger = logging.getLogger(__name__)
