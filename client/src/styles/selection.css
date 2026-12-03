@@ -186,6 +186,8 @@
 .sel-cmp-name:hover { color: var(--x-brand); }
 .sel-cmp-tbl td.num { text-align: left; }
 .sel-cmp-tbl td.is-best { color: var(--x-good); font-weight: 600; }
+/* 对比表里「踩到红线」那一格要红：单写 .sel-bad 权重不够，被表格单元格的通用颜色压住过（一直是黑的） */
+.sel-cmp-tbl td.sel-bad { color: var(--x-bad); font-weight: 500; }
 .sel-cmp-tbl tr.sel-cmp-group td { background: var(--x-wash); font-size: 12px; color: var(--x-ink-3); padding-top: 6px !important; padding-bottom: 6px !important; }
 .sel-cmp-tbl tr.is-total td { font-weight: 600; }
 

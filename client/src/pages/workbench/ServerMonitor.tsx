@@ -22,6 +22,12 @@ function color(v: number, warn: number, danger: number) {
   return v > danger ? "var(--red)" : v > warn ? "var(--amber)" : "var(--acc)";
 }
 
+/** 排行里每个模型 / 智能体一种颜色（分类色板：绿 → 蓝 → 橙 → 紫，蓝紫不相邻），一眼分得出谁是谁。
+ *  v4 曾统一成一种绿，丢了区分度，已恢复。 */
+const SERIES = ["var(--ds-series-1)", "var(--ds-series-2)", "var(--ds-series-3)", "var(--ds-series-4)"];
+/** 填充色 → 压白底能读的文字色（同色相加深一档）。 */
+const inkOf = (fill: string) => `color-mix(in oklab, ${fill} 78%, #000)`;
+
 /** 文字色 → 填充色：文字要深（压白底能读），条要亮（没有字压在上面）。 */
 const FILL: Record<string, string> = { "var(--acc)": "var(--viz-fill)", "var(--amber)": "var(--viz-warn)", "var(--red)": "var(--viz-neg)" };
 
@@ -559,7 +565,7 @@ function Gauge({
         <div className="gauge-fill" style={{ width: `${pct}%`, background: FILL[color] || color }} />
       </div>
       {/* 数字只在越线时带状态色；正常时用正文色，颜色留给进度条 */}
-      <div className="gauge-val dsx-num" style={{ color: color === "var(--acc)" ? "var(--t)" : color }}>
+      <div className="gauge-val dsx-num" style={{ color }}>
         {display || pct.toFixed(0) + "%"}
       </div>
     </div>
@@ -899,8 +905,8 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
                   <td className="num">
                     {fmtTokens((row.cache_read_tokens || 0) + (row.cache_write_tokens || 0))}
                   </td>
-                  <td className="num" style={{ fontWeight: 500 }}>{fmtTokens(row.total_tokens)}</td>
-                  <td className="num">${(row.cost_usd || 0).toFixed(2)}</td>
+                  <td className="num" style={{ fontWeight: 500, color: "var(--x-good, var(--acc))" }}>{fmtTokens(row.total_tokens)}</td>
+                  <td className="num" style={{ color: "var(--x-warn, var(--amber))" }}>${(row.cost_usd || 0).toFixed(2)}</td>
                   <td className="num">{row.sessions}</td>
                 </tr>
               ))}
@@ -915,15 +921,14 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
             <>
               {data.models.slice(0, 8).map((m, i) => {
                 const pct = Math.min(100, (m.total_tokens / (data.models[0]?.total_tokens || 1)) * 100);
-                // 同一个量的排行：单色，第一名满色，其余淡一档
-                const c = i === 0 ? "var(--viz-fill)" : "color-mix(in srgb, var(--viz-fill) 50%, transparent)";
+                                const c = SERIES[i % SERIES.length];
                 return (
                   <div className="gauge-row" key={i}>
                     <div className="gauge-label rf-ellipsis" style={{ width: 132 }} title={m.model}>{m.model}</div>
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
-                    <div className="gauge-val dsx-num" style={{ color: "var(--t)", width: 64 }}>{fmtTokens(m.total_tokens)}</div>
+                    <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 64 }}>{fmtTokens(m.total_tokens)}</div>
                   </div>
                 );
               })}
@@ -957,8 +962,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
           {data.today_agents && data.today_agents.length > 0 ? (
             data.today_agents.map((a, i) => {
               const pct = Math.min(100, (a.total_tokens / (data.today_agents[0]?.total_tokens || 1)) * 100);
-              // 同一个量（Token）的排行：一种颜色，第一名满格，其余按比例淡一点；数字用正文色
-              const c = i === 0 ? "var(--viz-fill)" : "color-mix(in srgb, var(--viz-fill) 50%, transparent)";
+                            const c = SERIES[i % SERIES.length];
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
@@ -966,7 +970,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
-                    <div className="gauge-val dsx-num" style={{ color: "var(--t)", width: 72 }}>{fmtTokens(a.total_tokens)}</div>
+                    <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 72 }}>{fmtTokens(a.total_tokens)}</div>
                   </div>
                   {a.credits > 0 && (
                     <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 90px" }}>
@@ -989,8 +993,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
           {data.agents && data.agents.length > 0 ? (
             data.agents.map((a, i) => {
               const pct = Math.min(100, (a.total_tokens / (data.agents[0]?.total_tokens || 1)) * 100);
-              // 同一个量（Token）的排行：一种颜色，第一名满格，其余按比例淡一点；数字用正文色
-              const c = i === 0 ? "var(--viz-fill)" : "color-mix(in srgb, var(--viz-fill) 50%, transparent)";
+                            const c = SERIES[i % SERIES.length];
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
@@ -998,7 +1001,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
-                    <div className="gauge-val dsx-num" style={{ color: "var(--t)", width: 72 }}>{fmtTokens(a.total_tokens)}</div>
+                    <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 72 }}>{fmtTokens(a.total_tokens)}</div>
                   </div>
                   {a.credits > 0 && (
                     <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 90px" }}>
@@ -1027,8 +1030,8 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
                   <td title={row.path}>{row.source}</td>
                   <td><CoverageStatus status={row.status} /></td>
                   <td className="num">{row.sessions}</td>
-                  <td className="num" style={{ color: row.total_tokens ? undefined : "var(--t3)" }}>{fmtTokens(row.total_tokens || 0)}</td>
-                  <td className="num" style={{ color: row.credits ? undefined : "var(--t3)" }}>{fmtCredits(row.credits)}</td>
+                  <td className="num" style={{ color: row.total_tokens ? "var(--x-good, var(--acc))" : "var(--t3)" }}>{fmtTokens(row.total_tokens || 0)}</td>
+                  <td className="num" style={{ color: row.credits ? "var(--x-warn, var(--amber))" : "var(--t3)" }}>{fmtCredits(row.credits)}</td>
                 </tr>
               ))}
             </tbody>

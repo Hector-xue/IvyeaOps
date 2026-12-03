@@ -250,6 +250,9 @@ html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .
 html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn.danger, .dsx-btn.tmx-danger, .rf-btn.danger, .tbtn.danger, .cds-btn-danger):not(#rf):not(#rf2):hover:not(:disabled) {
   background: var(--rf-bad-bg) !important; border-color: var(--rf-bad-line) !important; color: var(--rf-bad) !important;
 }
+/* 幽灵按钮里的破坏性动作（用户管理「删除」）保持红字：上面的幽灵按钮规则统一了颜色，这里再提一档 */
+html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .rf-scope) .dsx-btn.ghost.usx-del:not(#rf):not(#rf2):not(#rf3) { color: var(--rf-bad) !important; }
+html[data-theme="ivy-light"] :is(.content:not(.content-terminal), .app-dialog, .rf-scope) .dsx-btn.ghost.usx-del:not(#rf):not(#rf2):not(#rf3):hover:not(:disabled) { background: var(--rf-bad-bg) !important; color: var(--rf-bad) !important; }
 html[data-theme="ivy-light"] :is(.app-dialog, .confirm-card, .rf-dialog) :is(.dsx-btn.danger, .confirm-ok-danger):not(#rf):not(#rf2):not(#rf3) {
   background: var(--rf-bad) !important; color: #fff !important; border-color: transparent !important;
 }
@@ -395,6 +398,13 @@ html[data-theme="ivy-light"] .content :is(.dsx-metric-label, .dsx-ftile-label):n
 html[data-theme="ivy-light"] .content :is(.dsx-metric-value, .dsx-ftile-value):not(#rf) {
   font-size: 26px !important; line-height: 32px !important; font-weight: 500 !important; color: var(--rf-ink-1) !important; letter-spacing: -.01em !important;
 }
+/* 需要注意的数（断货、快断货、竞争指数、机会词…）自己着色：上面那条默认色带 !important，
+   不在这里同权重补回来，ds-craft 的 is-bad / is-warn 着色会被整片压成黑色（v4 的回退，已修）。 */
+html[data-theme="ivy-light"] .content :is(.dsx-stat, .dsx-ftile):is(.is-bad, .bad) :is(.dsx-metric-value, .dsx-ftile-value):not(#rf) { color: var(--rf-bad) !important; }
+html[data-theme="ivy-light"] .content :is(.dsx-stat, .dsx-ftile):is(.is-warn, .warn) :is(.dsx-metric-value, .dsx-ftile-value):not(#rf) { color: var(--rf-warn) !important; }
+html[data-theme="ivy-light"] .content :is(.dsx-stat, .dsx-ftile):is(.is-good, .good) :is(.dsx-metric-value, .dsx-ftile-value):not(#rf) { color: var(--rf-good) !important; }
+html[data-theme="ivy-light"] .content :is(.dsx-stat, .dsx-ftile):is(.is-brand, .brand) :is(.dsx-metric-value, .dsx-ftile-value):not(#rf) { color: var(--rf-g600) !important; }
+html[data-theme="ivy-light"] .content :is(.dsx-stat, .dsx-ftile):is(.is-info, .info) :is(.dsx-metric-value, .dsx-ftile-value):not(#rf) { color: var(--x-info) !important; }
 
 /* 表格：表头和卡片同色（看着「无底色」，但必须不透明 —— 首列横向吸附、表头纵向吸顶，透明会让滑过的内容透出来叠字）、13/500 浅色、下沿结构线；行 14/400 */
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) thead th:not(#rf) {
@@ -403,8 +413,12 @@ html[data-theme="ivy-light"] .content :is(.dsx-table, table) thead th:not(#rf) {
 }
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) thead:not(#rf) { background: transparent !important; }
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) tbody td:not(#rf) {
-  font-size: 14px; font-weight: 400; color: var(--rf-ink-1); border-bottom-color: var(--rf-line) !important;
+  font-size: 14px; border-bottom-color: var(--rf-line) !important;
 }
+/* 单元格的默认色和字重必须是零权重：上面那条带 :not(#rf)（ID 权重），颜色要是写在那里，
+   会压过所有用类名给单元格上色的规则 —— 涨绿跌红、负利润、选品红线、对比「最优」、
+   AI 报告表格的「一致 / 差异大」全被刷成黑色（v4 的回退，已修）。 */
+:where(html[data-theme="ivy-light"] .content) :where(.dsx-table, table) tbody td { font-weight: 400; color: var(--rf-ink-1); }
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) tbody tr:not(#rf):hover > td { background: #f7f8fa; }
 html[data-theme="ivy-light"] .content :is(.dsx-table, table) td.num:not(#rf) { white-space: nowrap; }
 html[data-theme="ivy-light"] .content .dsx-prod-title:not(#rf) { font-weight: 500 !important; color: var(--rf-ink-1) !important; }
@@ -602,16 +616,11 @@ html[data-theme="ivy-light"] .login-box button[type=submit]:not(#rf):disabled { 
 html[data-theme="ivy-light"] .login-box .login-switch:not(#rf) { font-size: 13px; color: var(--rf-ink-3); margin-top: 20px; }
 html[data-theme="ivy-light"] .login-box .login-switch a:not(#rf) { color: var(--rf-g600); font-weight: 500; cursor: pointer; }
 
-/* 系统配置：同一组设置合成一张卡，条目之间发丝线（原来一条一张带影卡片，竖着叠成一摞） */
-html[data-theme="ivy-light"] .hs-page .hsf-list:not(#rf) {
-  gap: 0; background: #fff; border: 1px solid rgb(20 20 20 / .07); border-radius: 12px; box-shadow: var(--rf-sh-xs); overflow: hidden;
-}
-html[data-theme="ivy-light"] .hs-page .hsf-list > .hsf:not(#rf) {
-  border: 0; border-radius: 0; box-shadow: none; background: transparent;
-}
-html[data-theme="ivy-light"] .hs-page .hsf-list > .hsf + .hsf:not(#rf) { border-top: 1px solid var(--rf-line); }
-html[data-theme="ivy-light"] .hs-page .hsf-list > .hsf.open:not(#rf) { background: #fff; }
-html[data-theme="ivy-light"] .hs-page .hsf-list > .hsf.open + .hsf:not(#rf) { border-top-color: var(--rf-line-2); }
+/* 系统配置：每一项一张独立的卡（维护者 2026-12-02 定：「看图模型、网页搜索这一行没做色块区分，
+   连起来看还是一张大卡片」→ 6d466c9 拆成每项一张卡）。卡片本身的样式在 ds-craft.css，这里只调标题栏。
+   v4 曾在这里把它们合回一张卡，是回退，已撤掉 —— 不要再合。 */
+html[data-theme="ivy-light"] .hs-page .hsf-list > .hsf:not(#rf) { border-color: rgb(20 20 20 / .08); box-shadow: var(--rf-sh-xs); }
+html[data-theme="ivy-light"] .hs-page .hsf-list > .hsf.open:not(#rf) { border-color: rgb(20 20 20 / .16); }
 html[data-theme="ivy-light"] .hs-page .hsf-hd:not(#rf) { padding: 14px 20px; min-height: 52px; }
 html[data-theme="ivy-light"] .hs-page .hsf-title:not(#rf) { font-weight: 500; color: var(--rf-ink-1); }
 html[data-theme="ivy-light"] .hs-page .hsf-chev:not(#rf) { color: var(--rf-ink-4); }
