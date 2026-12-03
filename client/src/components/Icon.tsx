@@ -1,4 +1,5 @@
 import {
+  Menu,
   Activity, ArrowUpCircle, BarChart3, Blocks, BookOpen, Bot, CirclePlus, ClipboardCheck,
   Database, FileDiff, FileText, FolderOpen, Globe, HelpCircle, Image as ImageIcon,
   Languages, LayoutGrid, LayoutPanelLeft, LayoutTemplate, ListChecks, LogOut,
@@ -37,6 +38,7 @@ const ICONS: Record<string, LucideIcon> = {
   // 和参考实现（DeepSeek Harness 的「新会话」）一致。
   "new-task": CirclePlus,
   console: MessageCircleQuestion,
+  menu: Menu,
   capability: Blocks,
   approval: ClipboardCheck,
   schedule: Timer,

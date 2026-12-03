@@ -106,7 +106,7 @@ export default function BiPage() {
   const showControls = !!status && hasData;
 
   return (
-    <div className="bi-page dsx-enter">
+    <div className="bi-page bi-fixed dsx-enter">
       <PageHeader<Tab>
         title="经营分析"
         meta={status && <SyncMeta status={status} />}
@@ -132,6 +132,8 @@ export default function BiPage() {
         )}
       />
 
+      {/* 电脑上页头（标题 + 标签 + 日期筛选）固定，只有这里滚动；手机上放开，整页滚（ds-craft §39） */}
+      <div className="bi-scroll">
       {statusErr && <Notice tone="bad">{statusErr}</Notice>}
       {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
       {status && !hasData ? (
@@ -145,6 +147,7 @@ export default function BiPage() {
           {tab === "detail" && <DetailTab filter={filter} tick={dataTick} />}
         </div>
       )}
+      </div>
     </div>
   );
 }

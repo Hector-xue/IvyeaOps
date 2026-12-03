@@ -2668,3 +2668,18 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   .bi-hero-viz { min-height: 64px; }
 }
 .cnx-mkt-name .dsx-flag { margin-right: 6px; }
+
+/* 39. 经营分析：电脑上页头固定（标题 + 标签 + 日期筛选），只滚下面的 .bi-scroll。
+   和市场看板 / 我的店铺同一套骨架（§45）：外壳锁一屏高，切标签不用回顶。
+   手机（≤640）放开外壳，整页一起滚 —— 固定区在手机上要占三分之一屏。 */
+.bi-page.bi-fixed { height: 100%; min-height: 0; overflow: hidden; gap: 0; }
+.bi-page.bi-fixed > .dsx-head { flex-shrink: 0; margin-bottom: 16px; }
+.bi-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px;
+  padding: 0 2px 40px; margin: 0 -2px; }
+:root .content:not(.content-fullpage):has(> .bi-page.bi-fixed):not(#ds-x) { padding-bottom: 0 !important; }
+@media (max-width: 640px) {
+  .bi-page.bi-fixed { height: auto; min-height: 100%; overflow: visible; gap: 16px; }
+  .bi-page.bi-fixed > .dsx-head { margin-bottom: 0; }
+  .bi-scroll { flex: none; overflow: visible; padding: 0 0 28px; margin: 0; }
+  :root .content:not(.content-fullpage):has(> .bi-page.bi-fixed):not(#ds-x) { padding-bottom: 40px !important; }
+}

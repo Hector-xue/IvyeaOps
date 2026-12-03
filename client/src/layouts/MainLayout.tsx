@@ -680,7 +680,7 @@ export default function MainLayout() {
         <div className="topbar">
           {isMobile && (
             <button className="tbtn" onClick={() => setMobileMenu(!mobileMenu)}
-                    style={{ marginRight: 4 }} aria-label="打开侧边栏">☰</button>
+                    style={{ marginRight: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }} aria-label="打开侧边栏"><Icon name="menu" size={20} /></button>
           )}
           {/* 属于当前这一页的动作挂这里（lib/uiSlots）。没人挂时是个空 div，不占位置。
               这条注释以前描述的 lib/topbarSlot 其实从没建起来 —— 于是各板块只能
