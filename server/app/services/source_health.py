@@ -150,8 +150,8 @@ def ok(source: str, tool: str) -> None:
                 return
             s.setdefault("ok", {})[tool] = time.time()
             _save(state)
-    except Exception:   # noqa: BLE001
-        pass
+    except Exception as exc:   # noqa: BLE001 —— 记「恢复」失败不能影响本次取数
+        logger.warning("记录 %s/%s 解析恢复失败：%s", source, tool, exc)
 
 
 # ── 通知 ─────────────────────────────────────────────────────────────────────
@@ -261,8 +261,8 @@ async def _samples(client: Any, site: str) -> Dict[str, str]:
             r = conn.execute("SELECT node_id FROM home_market_node WHERE data_source='sorftime' AND node_id!='' "
                              "ORDER BY ts DESC LIMIT 1").fetchone()
             node = r["node_id"] if r else ""
-    except Exception:   # noqa: BLE001
-        pass
+    except Exception as exc:   # noqa: BLE001 —— 本地缓存读不到就用下面的默认词 / 现搜
+        logger.debug("金丝雀取样本失败：%s", exc)
     kw = kw or "yoga mat"
     if not asin:
         _, res, _ = await _safe_call(client, "keyword_search_results", {"keyword": kw, "keyword_support_site": site}, 1)

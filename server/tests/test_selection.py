@@ -401,6 +401,14 @@ def test_job_runs_end_to_end_without_ai(iso, monkeypatch):
     assert "# 选品评估：Baking Mats（US）" in md and "## ⑤ 利润测算" in md and "没写成" in md
     xlsx = export.to_xlsx(r)
     assert xlsx[:2] == b"PK" and len(xlsx) > 5000
+    page = export.to_html(r)                                             # 离线 HTML：自带样式、不连外网
+    assert page.startswith("<!DOCTYPE html>") and '<meta charset="utf-8">' in page
+    assert "选品评估：Baking Mats" in page and "利润测算" in page and "这次没写成" in page
+    assert "<svg" in page and "http://" not in page.split("<body>")[0] and "<script" not in page
+    from app.routers import selection as router
+    resp = router.download(jid, fmt="html", _user="t")
+    assert resp.media_type.startswith("text/html") and resp.body.decode("utf-8") == page
+    assert "filename*=UTF-8''selection-Baking-Mats-US.html" in resp.headers["content-disposition"]
     assert [m["id"] for m in engine.list_jobs()] == [jid]
     assert engine.delete(jid) and engine.get(jid) is None
 

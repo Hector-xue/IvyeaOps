@@ -71,6 +71,7 @@ function Head({ job, r, onBack }: { job: JobFull; r: SelectionResult; onBack: ()
         <StepDots steps={job.steps} />
         <span className="sel-muted">{job.finished_at ? new Date(job.finished_at).toLocaleString("zh-CN", { hour12: false }) : ""}</span>
         <span className="sel-head-dl">
+          <a className="dsx-btn ghost sm" href={selectionDownloadUrl(job.id, "html")} download title="一个文件，浏览器直接打开就是这份报告（含图表），可打印"><Icon name="download" size={14} />HTML</a>
           <a className="dsx-btn ghost sm" href={selectionDownloadUrl(job.id, "md")} download><Icon name="download" size={14} />Markdown</a>
           <a className="dsx-btn ghost sm" href={selectionDownloadUrl(job.id, "xlsx")} download><Icon name="download" size={14} />Excel</a>
           <a className="dsx-btn ghost sm" href={selectionDownloadUrl(job.id, "json")} download><Icon name="download" size={14} />JSON</a>

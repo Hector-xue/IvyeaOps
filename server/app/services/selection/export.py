@@ -211,3 +211,197 @@ def to_xlsx(r: Dict[str, Any]) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ── HTML（离线打开就是和页面上同一份报告） ──────────────────────────────────
+
+_VERDICT = {"go": ("值得立项", "good"), "caution": ("谨慎", "warn"), "no": ("不建议", "bad"),
+            "insufficient": ("数据不足", None)}
+_BASIS_TONE = {"实测": "good", "估算": "warn", "用户": "brand"}
+
+
+def _score_tone(s: Optional[float]) -> Optional[str]:
+    if s is None:
+        return None
+    return "good" if s >= 70 else "warn" if s >= 50 else "bad"
+
+
+def to_html(r: Dict[str, Any]) -> str:
+    """选品报告的离线 HTML：结论 → 红线 → 五维评分 → AI 解读 → ①~⑦ → 数据声明，顺序和页面一致。"""
+    from app.services.insight import html_kit as k
+
+    inp, score = r["input"], r["score"]
+    cur = inp["currency"]
+    mk, comp, kw = r.get("market") or {}, r.get("competition") or {}, r.get("keywords") or {}
+    voc, profit, risk = r.get("voc") or {}, r.get("profit") or {}, r.get("risk") or {}
+    sourcing = r.get("sourcing") or {}
+    body: List[str] = []
+
+    if score.get("red_lines"):
+        body.append(k.note("踩到红线：" + "；".join(f"{x['label']} {x['value']}（红线 {x['threshold']}）"
+                                                for x in score["red_lines"]), "bad"))
+
+    dim_bars = k.bars([{"label": f"{d['label']}（权重 {d['weight']}%）", "value": d["score"] or 0,
+                        "text": "—" if d["score"] is None else f"{d['score']:.0f}", "tone": _score_tone(d["score"])}
+                       for d in score["dims"]], max_value=100)
+    rule_rows = [[d["label"], p["label"], p["value"],
+                  k.Cell("—" if p["score"] is None else f"{p['score']:.0f}", _score_tone(p["score"]), num=True),
+                  k.Cell(p["rule"], "muted")]
+                 for d in score["dims"] for p in d["parts"]]
+    body.append(k.section("五维评分", dim_bars,
+                          k.details("每个指标的数值、得分和规则", k.table(["维度", "指标", "数值", "得分", "规则"], rule_rows)),
+                          desc="满分 100；≥70 绿、50~69 橙、<50 红。"))
+
+    ai = r.get("ai") or {}
+    if ai.get("text"):
+        body.append(k.section("AI 解读", k.md(ai["text"]), desc="只引用上面程序算好的数"))
+    else:
+        body.append(k.section("AI 解读", k.note(f"这次没写成：{ai.get('error') or '未知原因'}。评分、红线和下面的数据不受影响。")))
+
+    new6 = mk.get("new6m") or {}
+    body.append(k.section(
+        "市场体检",
+        k.stats([("Top100 月销量", fmt_num(mk.get("top100_units"))),
+                 ("Top100 月销售额", _money(mk.get("top100_revenue"), cur)),
+                 ("近 3 个月同比", fmt_pct(mk.get("category_yoy"))),
+                 ("近 6 个月新品销量占比", fmt_pct(new6.get("share")), f"新品平均月销 {fmt_num(new6.get('avg_units'))}")]),
+        k.block("Top100 月销量走势", k.columns([(t["month"], t["units"]) for t in mk.get("trend") or []], unit=" 件"))
+        if len(mk.get("trend") or []) > 1 else "",
+        k.kv_table([("Top100 均价", _money(mk.get("avg_price"), cur)), ("类目退货率", fmt_pct(mk.get("return_rate"))),
+                    ("类目在售商品数", fmt_num(mk.get("product_total")))]),
+        n="①", desc="蛋糕多大、在长还是在缩"))
+
+    main_band = comp.get("main_band") or {}
+    band_rows = [{"label": f"{fmt_num(b['lo'], 2)}–{fmt_num(b['hi'], 2)}", "value": b.get("share") or 0,
+                  "text": fmt_pct(b.get("share")), "sub": f"{b['count']} 个商品 · 效率 {fmt_num(b.get('efficiency'), 2)}",
+                  "on": bool(main_band) and main_band.get("lo") == b["lo"] and main_band.get("hi") == b["hi"]}
+                 for b in comp.get("price_bands") or []]
+    brands = (comp.get("brands") or [])[:6]
+    brand_rows = [{"label": b.get("name") or "—", "value": b.get("share") or 0, "text": fmt_pct(b.get("share"))} for b in brands]
+    comps = r.get("competitors") or []
+    body.append(k.section(
+        "竞争格局",
+        k.stats([("头部 3 品销量占比", fmt_pct(comp.get("top3_product_share"))),
+                 ("亚马逊自营占比", fmt_pct(comp.get("amazon_share"))),
+                 ("评论 ≤300 的产品销量占比", fmt_pct(comp.get("low_review_share"))),
+                 ("中国卖家销量占比", fmt_pct(comp.get("china_share")))]),
+        k.two(k.block("价格带", k.bars(band_rows),
+                      k.para(f"主攻价格带 {fmt_num(main_band.get('lo'), 2)}–{fmt_num(main_band.get('hi'), 2)} {cur}，"
+                             f"FBA 费中位数 {_money(main_band.get('median_fba'), cur)}") if main_band else "",
+                      muted="Top100 按价格等分五档；效率 = 销量占比 ÷ 商品数占比"),
+              k.block("头部品牌", k.bars(brand_rows, max_value=max([10.0] + [float(b.get("share") or 0) for b in brands])))),
+        k.kv_table([("头部 3 品牌销量占比", fmt_pct(comp.get("top3_brand_share"))),
+                    ("头部 3 卖家销量占比", fmt_pct(comp.get("top3_seller_share"))),
+                    ("Top100 平均评论数", fmt_num(comp.get("avg_reviews"))),
+                    ("有 A+ 的比例", fmt_pct(comp.get("a_plus_share"))), ("有视频的比例", fmt_pct(comp.get("video_share")))]),
+        k.block("头部竞品", k.table(
+            ["#", "商品", "品牌", "价格", "月销", "评分", "评论", "FBA 费", "上架"],
+            [[p["rank"], k.raw(f'{k.esc((p.get("title") or "")[:80])}<br><span class="muted small">{k.esc(p["asin"])}</span>'),
+              p.get("brand"), fmt_num(p.get("price"), 2), fmt_num(p.get("units")), fmt_num(p.get("rating"), 1),
+              fmt_num(p.get("reviews")), fmt_num(p.get("fba_fee"), 2), p.get("online_date")] for p in comps[:15]],
+            num_cols=(0, 3, 4, 5, 6, 7, 8))),
+        n="②", desc="头部垄断多重、新品还有没有活路"))
+
+    season = kw.get("season") or {}
+    detail = kw.get("detail") or {}
+    peaks = season.get("peaks") or []
+    peak_text = "、".join(MONTH_ZH.get(str(m), str(m)) for m in peaks) or "无明显旺季"
+    body.append(k.section(
+        "需求与流量",
+        k.stats([("主关键词月搜索量", fmt_num(detail.get("search_volume")), kw.get("main") or ""),
+                 ("CPC", _money(detail.get("cpc"), cur)),
+                 ("货流值（CPC ÷ 均价）", fmt_pct(kw.get("flow_value")), "卖 100 块的货买一次点击要花多少，越低越好"),
+                 ("季节性峰谷比", "—" if season.get("ratio") is None else f"{season['ratio']:.1f} 倍", "旺季 " + peak_text)]),
+        k.block("搜索量走势（近 36 个月）", k.columns([(t["month"], t["volume"]) for t in kw.get("trend") or []],
+                                                highlight_months=peaks))
+        if len(kw.get("trend") or []) > 1 else "",
+        k.kv_table([("点击转化率（90 天）", fmt_pct(detail.get("click_conversion"))),
+                    ("关键词近 3 个月同比", fmt_pct(kw.get("keyword_yoy"))),
+                    ("长尾词搜索量占比", fmt_pct(kw.get("long_tail_share")))]),
+        k.block("类目核心词", k.table(
+            ["关键词", "中文", "月搜索", "CPC", "点击转化", "理论 ACoS"],
+            [[x["keyword"], k.Cell(x.get("keyword_cn") or "", "muted"), fmt_num(x.get("search_volume")),
+              fmt_num(x.get("cpc"), 2), fmt_pct(x.get("click_conversion")), fmt_pct(x.get("acos"))]
+             for x in (kw.get("category_keywords") or [])[:15]], num_cols=(2, 3, 4, 5)))
+        if kw.get("category_keywords") else "",
+        n="③", desc="买家怎么搜、广告贵不贵、季节性多强"))
+
+    pains, drivers = voc.get("pains") or [], voc.get("drivers") or []
+    if pains or drivers:
+        voc_body = k.two(
+            k.block("痛点（负面提及最多）", k.bars([{"label": x["topic"], "value": x.get("negative") or 0, "tone": "bad",
+                                              "text": fmt_num(x.get("negative")), "sub": f"负面率 {fmt_pct(x.get('neg_rate'), 0)}"}
+                                             for x in pains])),
+            k.block("卖点（正面提及最多）", k.bars([{"label": x["topic"], "value": x.get("positive") or 0, "tone": "good",
+                                              "text": fmt_num(x.get("positive"))} for x in drivers])))
+        quotes = k.table(["主题", "Amazon 摘要"], [[x["topic"], x["sample"]] for x in pains[:6] if x.get("sample")])
+        voc_body += k.details("痛点主题的 Amazon 摘要（摘要综合正反两面，不全是差评）", quotes) if any(x.get("sample") for x in pains) else ""
+    else:
+        voc_body = k.note("这次没取到买家声音。")
+    body.append(k.section("差异化机会", voc_body, n="④",
+                          desc=f"取了 {voc.get('asked', 0)} 个头部竞品，{voc.get('products_covered', 0)} 个有买家声音；骂得最多的就是改良方向"))
+
+    lines_rows = [[l["label"], k.Cell(("" if l.get("key") == "price" else "−") + fmt_num(l.get("value"), 2), num=True),
+                   k.pill(l["basis"], _BASIS_TONE.get(l["basis"])) if l.get("basis") else "", k.Cell(l.get("note") or "", "muted")]
+                  for l in profit.get("lines") or []]
+    lines_rows.append([k.Cell("单件利润", strong=True),
+                       k.Cell(fmt_num(profit.get("unit_profit"), 2), "bad" if (profit.get("unit_profit") or 0) < 0 else None,
+                              num=True, strong=True),
+                       "", f"毛利率 {fmt_pct(profit.get('margin'))}"])
+    scen = profit.get("scenarios") or []
+    fxi = sourcing.get("fx") or {}
+    src_items = sourcing.get("items") or []
+    payback = "—" if profit.get("payback_months") is None else f"{fmt_num(profit.get('payback_months'), 1)} 个月"
+    body.append(k.section(
+        "利润测算",
+        k.note("缺项：" + "；".join(profit["missing"]), "warn") if profit.get("missing") else "",
+        k.table(["项目", f"金额（{cur}）", "来源", "说明"], lines_rows),
+        k.block("三档月销（单品）", k.table(
+            ["情景", "月销", f"月销售额（{cur}）", f"月利润（{cur}）", "依据"],
+            [[s["label"], fmt_num(s.get("units")), fmt_num(s.get("revenue")),
+              k.Cell(fmt_num(s.get("monthly_profit")), "bad" if (s.get("monthly_profit") or 0) < 0 else None),
+              k.Cell(s.get("note") or "", "muted")] for s in scen], num_cols=(1, 2, 3))),
+        k.note(k.raw(
+            f"首批备货 {k.esc(fmt_num(profit.get('stock_months'), 1))} 个月约需 "
+            f"<b>{k.esc(_money(profit.get('first_batch_capital'), cur))}</b>，回本约 <b>{k.esc(payback)}</b>")),
+        k.para(f"汇率：1 {fxi['currency']} = {fxi['rate']:.4f} CNY（{fxi.get('updated') or ''}{'，旧汇率' if fxi.get('stale') else ''}）")
+        if fxi.get("rate") else "",
+        k.details(f"1688「{sourcing.get('term') or ''}」同款 {len(src_items)} 个，中位价 ¥{fmt_num(sourcing.get('median_cny'), 2)}",
+                  k.table(["标题", "价格（CNY）", "起订量", "店铺"],
+                          [[k.raw(f'<a href="{k.esc(i["url"])}" target="_blank" rel="noreferrer">{k.esc(i.get("title"))}</a>')
+                            if str(i.get("url") or "").startswith(("http://", "https://")) else i.get("title"),
+                            fmt_num(i.get("price_cny"), 2), fmt_num(i.get("moq")), i.get("store")] for i in src_items[:12]],
+                          num_cols=(1, 2))) if src_items else "",
+        n="⑤", desc="单件利润 = 售价 − 佣金 − FBA − 采购 − 头程 − 广告 − 退货"))
+
+    if risk.get("patents_checked"):
+        patents = risk.get("patents") or []
+        risk_body = k.table(["公开号", "标题", "申请人", "公开日"],
+                            [[p["publication_no"], p["title"], k.Cell(p.get("applicant"), "muted"), p.get("publication_date")]
+                             for p in patents[:15]], num_cols=(3,), nowrap_cols=(0,), empty="没查到相关专利")
+        risk_desc = f"相关专利 {len(patents)} 件，近 5 年 {risk.get('recent_patents') or 0} 件；命中不等于侵权，立项前逐一比对外观和结构"
+    else:
+        risk_body, risk_desc = k.note("这次没查专利。"), ""
+    body.append(k.section("风险排查", risk_body, n="⑥", desc=risk_desc))
+
+    if r.get("cross"):
+        from app.services import cross_source
+        body.append(cross_source.to_html(r["cross"], title="交叉验证", n="⑦"))
+
+    body.append(k.section("数据声明", k.bullets(
+        [f"数据来自 {r.get('source_label')}，金额为站点币种 {cur}；类目数据基于 Top100，长尾分层是每周快照。本次约扣 {r.get('spent', 0)} 点。",
+         "「实测」是数据源原值，「估算」按写明的规则推算，「用户」是你在画像里填的。评分规则写在每一行。"]
+        + [f"取数提示：{w}" for w in r.get("warnings") or []])))
+
+    verdict = _VERDICT.get(score.get("verdict") or "", (score.get("verdict_text") or "—", None))
+    vt = (score.get("verdict_text") or "")
+    vt = vt.split("：", 1)[1] if "：" in vt else ""
+    return k.page(
+        f"选品评估：{inp.get('name') or inp['node_id']}",
+        body,
+        kicker=f"{inp['site']} · 主关键词 {kw.get('main') or '—'} · 类目节点 {inp['node_id']}",
+        verdict=verdict, verdict_text=vt,
+        score=score.get("total") if score.get("total") is not None else "—",
+        score_tone=_score_tone(score.get("total")),
+        meta=f"数据源 {r.get('source_label')} · 生成于 {k.fmt_time(r.get('generated_at'))} · 本次约扣 {r.get('spent', 0)} 点",
+    )

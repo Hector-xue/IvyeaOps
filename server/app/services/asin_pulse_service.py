@@ -11,10 +11,13 @@ for the variant count.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from typing import Any, Dict, List, Optional
 
 from app.services.sorftime_service import _make_client, _safe_call, record, rows
+
+logger = logging.getLogger("ivyea.services.asin_pulse")
 
 _NOT_FOUND = ("未查询到", "请检查")
 
@@ -159,8 +162,8 @@ async def _image_for(client: Any, asin: str, marketplace: str, title: str) -> Op
                              (asin.upper(), marketplace)).fetchone()
         if r and r["image"]:
             return str(r["image"])
-    except Exception:   # noqa: BLE001 —— 缓存读不了就去现查
-        pass
+    except Exception as exc:   # noqa: BLE001 —— 缓存读不了就去现查
+        logger.debug("读商品图缓存失败 %s：%s", asin, exc)
     from app.services.category_service import _first_image
     _, res, err = await _safe_call(client, "product_content", {"asin": asin, "amz_site": marketplace}, 4)
     kv = {} if err else record(res)
@@ -173,8 +176,8 @@ async def _image_for(client: Any, asin: str, marketplace: str, title: str) -> Op
         try:
             with home._connect() as conn:
                 home._remember_images(conn, [{"asin": asin, "image": image}], marketplace)
-        except Exception:   # noqa: BLE001
-            pass
+        except Exception as exc:   # noqa: BLE001 —— 写缓存失败不影响这次返回，下次再现查
+            logger.warning("写商品图缓存失败 %s：%s", asin, exc)
     return image
 
 

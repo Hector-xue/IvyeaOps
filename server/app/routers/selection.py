@@ -210,8 +210,10 @@ def download(job_id: str, fmt: str = "md", _user: str = Depends(require_user)) -
     elif fmt == "xlsx":
         body, ext = export.to_xlsx(job["result"]), "xlsx"
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    elif fmt == "html":
+        body, media, ext = export.to_html(job["result"]).encode("utf-8"), "text/html; charset=utf-8", "html"
     else:
-        raise HTTPException(400, "fmt 只能是 md / json / xlsx")
+        raise HTTPException(400, "fmt 只能是 html / md / json / xlsx")
     name = f"{base}.{ext}"
     return Response(body, media_type=media, headers={
         "Content-Disposition": f"attachment; filename=\"selection.{ext}\"; filename*=UTF-8''{quote(name)}"})

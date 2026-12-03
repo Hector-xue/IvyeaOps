@@ -234,6 +234,6 @@ export async function selectionDelete(id: string): Promise<void> {
   await api.delete(`/selection/jobs/${encodeURIComponent(id)}`);
 }
 
-export function selectionDownloadUrl(id: string, fmt: "md" | "xlsx" | "json"): string {
+export function selectionDownloadUrl(id: string, fmt: "html" | "md" | "xlsx" | "json"): string {
   return `/api/selection/jobs/${encodeURIComponent(id)}/download?fmt=${fmt}`;
 }
