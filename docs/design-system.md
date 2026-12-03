@@ -203,3 +203,14 @@ v2 统一了样式，v3 统一了**结构**。新代码一律用 `client/src/com
 - 件：`page`（页头：结论标签 + 右上总分）、`section`（带 ①② 编号）、`stats`、`table`（`Cell` 着色、`num_cols` 右对齐、`nowrap_cols` 不折行）、`bars`、`columns`（按月柱图，首尾标签贴边对齐）、`note`、`md`（AI 正文：先转义再渲染，不放行原始 HTML；`- [ ]` 渲染成 ☐）。
 - 时间一律按北京时间显示并注明（生产机系统时区是美西）。
 - 下载按钮顺序：HTML → Markdown → Excel → JSON；手机上两列两行。
+
+## 13. 统一报告页（市场调研 / 打法推荐 / 深度分析，ADR-0056）
+
+- 页面渲染件在 `client/src/pages/workbench/insight/`：`DocView`（把后端文档结构摆成卡片，不算任何数）、`JobView`（进度 → 报告头 → 文档）、`DeepTool`（深度分析五个工具的表单 + 最近的报告）。样式在 `styles/insight.css`，类名 `ins-` 前缀，版式沿用选品报告的 `sel-*` 小件（报告头、步骤、两栏、横条、月度柱）。
+- 统计格说明文字**直接显示**在数字下面，不靠悬停（手机没有悬停，说明里常有对照数）。值是一句话时**整组**降到 15px，同一行字号一致；门槛按列数（≥5 列 9 个字、否则 14 个字）。
+- 表格超过 20 行先收起；长文本格（>40 字）最小 16em、手机 13em，宁可表格在框内横滑，也不挤成一词一行；首列最小 4.5em。
+- 月度量（销量、搜索量）用柱，价格 / 排名这类水平值用线（`columns(..., line=True)` → `TrendChart`）。
+- 「AI 解读」一节的 Markdown 标题压到 15px（静谧 / 琉璃主题把 `.md-h2` 放大到 21px 且带 `!important`，卡片里层级会倒挂，只能同样 `!important`）。
+- 报告头：结论标签 + 一句依据；右上「在任务台追问」；底部步骤点、数据来源和扣点、四种下载（HTML → Markdown → Excel → JSON）。没有返回键时手机上副标题顶格。
+- 金额一律按站点本币标注（`lib/marketplaces.ts` 的 `currencyOf`，与后端 `fx.SITE_CURRENCY` 一致），不写死 `$` / USD。
+- 验证台 mock 由 `client/harness/gen_insight_sample.py` 用真实引擎 + 录制的 Sorftime 返回生成（`?insrun=1` 多一份进行中的任务），后端改了报告结构就重新生成，不手写。
