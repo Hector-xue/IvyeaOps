@@ -136,6 +136,8 @@ async def _sorftime_keyword(query: str, marketplace: str) -> Dict[str, Any]:
     metrics = {
         "search_volume": _pick(row, "monthly_search_volume", "月搜索量", "searchVolume"),
         "cpc": _pick(row, "recommended_cpc_bid", "推荐cpc竞价", "cpc"),
+        # 2026-12 起 Sorftime 的关键词详情不再给搜索结果竞品数：取不到就是 None，交叉验证会显示「只有一家」，
+        # 不拿别的数顶替（口径不同的数放在一起比只会误导）。
         "competitors": _pick(row, "search_result_competitor_count", "搜索结果竞品数量"),
         "total_sales": _num(summary.get("total_sales")),
         "avg_price": _num(summary.get("avg_price")),

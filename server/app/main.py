@@ -389,6 +389,14 @@ async def lifespan(app: FastAPI):
         _mail_task = None
         logger.warning("mail scheduler skipped: %s", e)
 
+    # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；金丝雀每周一次（花点，默认关）。
+    try:
+        from app.services.source_health import scheduler_loop as _health_loop
+        _health_task = None if skip_bg else asyncio.create_task(_health_loop(), name="source-health")
+    except Exception as e:
+        _health_task = None
+        logger.warning("source health scheduler skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -425,7 +433,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task):
+                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):

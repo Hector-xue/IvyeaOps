@@ -19,7 +19,7 @@ import { JobStatusPill, StepDots, VerdictPill, fmtInt, fmtNum, fmtPct, scoreTone
 
 const MODES: { value: DiscoverMode; label: string; ph: string }[] = [
   { value: "name", label: "品类词", ph: "比如 silicone baking mat、yoga mat" },
-  { value: "top", label: "大类", ph: "大类英文名，比如 Kitchen & Dining" },
+  { value: "top", label: "大类", ph: "亚马逊大类名，比如 Kitchen & Dining、Sports & Outdoors" },
   { value: "filter", label: "条件海选", ph: "" },
   { value: "asin", label: "从 ASIN", ph: "输入一个竞品 ASIN，反查它所在的细分类目" },
 ];

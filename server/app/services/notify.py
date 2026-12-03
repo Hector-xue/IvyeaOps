@@ -32,7 +32,7 @@ EVENTS: Dict[str, str] = {
     "budget.exceeded": "AI 花费超出预算",
     "automation.report": "自动化跑出了新的要处理的事",
     "approval.needed": "有操作在等你确认",
-    "connection.failed": "数据源连接失败（如领星凭证失效）",
+    "connection.failed": "数据源连不上或接口变了（如领星凭证失效、Sorftime 改了返回格式）",
 }
 
 # 默认只发"需要你动手"的两类。见模块开头第二条。

@@ -289,6 +289,8 @@ GET /api/inbox | inbox.list | R0 | 收件箱 | 待处理事项：审批、任务
 POST /api/inbox/read | inbox.mark_read | R2 | 标记已读 | 把若干条标记已读
 POST /api/inbox/read-all | inbox.mark_all_read | R2 | 全部已读 | 全部标记已读
 GET /api/connections | connections.list | R0 | 连接状态 | 各外部服务通不通、失败原因、下一步
+GET /api/connections/source-health | connections.source_health | R0 | 数据源接口健康 | Sorftime 接口有没有变：契约比对、金丝雀、使用中发现的解析为空
+POST /api/connections/source-health/check | connections.source_health_check | R1 | 检查数据源接口 | 立刻比一次接口清单（不花点）；canary=true 再真调一遍（约 30 点） | L
 POST /api/connections/{cid}/check | connections.check | R1 | 检查连接 | 真测一个连接；cid: ai/lingxing/amazon/market/mail/feishu | L
 POST /api/mail/detect | mail.detect | R0 | 识别邮箱服务器 | 按地址推收发服务器
 POST /api/mail/sync | mail.sync | R1 | 收取买家来信 | 立即收一次邮件 | L

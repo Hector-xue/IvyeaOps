@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
@@ -45,7 +46,7 @@ COST = {
     "category_search_from_product_name": 1, "category_search_from_top_node": 1, "search_categories_broadly": 1,
     "product_detail": 1, "category_report": 2, "category_trend": 1, "category_products_extended_report": 2,
     "category_products": 10, "category_keywords": 1, "keyword_detail": 1, "keyword_trend": 5,
-    "product_customers_say": 1, "ali1688_similar_product": 1, "patent_search_from_keyword": 60,
+    "product_customers_say": 1, "ali1688_similar_product": 1, "patent_search_from_keyword": 60, "category_tree": 1,
 }
 
 #: 中立筛选项 → Sorftime 参数（百分数口径一致，实测 10 = 10%）
@@ -135,7 +136,10 @@ class SorftimeSelection:
         if mode == "name":
             tool, args["product_name"] = "category_search_from_product_name", query
         elif mode == "top":
-            tool, args["top_node"] = "category_search_from_top_node", query
+            slug, err = await self.top_node_id(query, site)
+            if err:
+                return [], [err]
+            tool, args["top_node"] = "category_search_from_top_node", slug
         else:
             tool = "search_categories_broadly"
         out: List[Dict[str, Any]] = []
@@ -157,6 +161,34 @@ class SorftimeSelection:
                 seen.add(c["node_id"])
                 uniq.append(c)
         return uniq, errors
+
+    async def top_node_id(self, query: str, site: str) -> Tuple[str, Optional[str]]:
+        """大类名 → category_search_from_top_node 要的标识（Kitchen & Dining → kitchen）。
+
+        这个接口只认 category_tree 里的标识；直接传名称**不报错、返回 0 条**，用户只会看到「没有机会」。
+        已经是标识就原样用；名称按不分大小写、去掉标点比对，也认包含关系（kitchen 能对上 Kitchen & Dining）。"""
+        q = query.strip()
+        data, err = await self._call("category_tree", {"amz_site": site})
+        if err:
+            return "", f"读不到大类清单：{err}"
+        tops = [(parse.text(r.get("category_name")), parse.text(r.get("node_id"))) for r in st.rows(data)]
+        tops = [(n, i) for n, i in tops if n and i]
+        if not tops:
+            from app.services import source_health
+            source_health.drift("sorftime", "category_tree", "类目树为空")
+            return "", "数据源的大类清单是空的"
+
+        def norm(x: str) -> str:
+            return re.sub(r"[^a-z0-9]+", "", x.lower())
+        nq = norm(q)
+        for name, slug in tops:
+            if q == slug or nq in (norm(name), norm(slug)):
+                return slug, None
+        hits = [(n, i) for n, i in tops if nq and (nq in norm(n) or norm(n) in nq)]
+        if len(hits) == 1:
+            return hits[0][1], None
+        names = "、".join(n for n, _ in (hits or tops))
+        return "", (f"「{q}」对上了好几个大类：{names}，写全一点" if hits else f"没有叫「{q}」的大类。可选：{names}")
 
     async def resolve_asin(self, asin: str, site: str) -> Tuple[str, str, Optional[str]]:
         data, err = await self._call("product_detail", {"asin": asin, "amz_site": site})

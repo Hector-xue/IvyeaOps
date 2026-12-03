@@ -149,6 +149,35 @@ async def _image_from_search(client: Any, asin: str, marketplace: str, title: st
     return None
 
 
+async def _image_for(client: Any, asin: str, marketplace: str, title: str) -> Optional[str]:
+    """product_detail 不带图时的补图顺序：本地记过的主图（不花点）→ product_content（1 点，按 ASIN
+    直接给主图，最准）→ 按标题搜（2 点，兜底）。拿到的图记进 home_asin_image，下次就不用再查。"""
+    from app.routers import home
+    try:
+        with home._connect() as conn:
+            r = conn.execute("SELECT image FROM home_asin_image WHERE asin=? AND marketplace=?",
+                             (asin.upper(), marketplace)).fetchone()
+        if r and r["image"]:
+            return str(r["image"])
+    except Exception:   # noqa: BLE001 —— 缓存读不了就去现查
+        pass
+    from app.services.category_service import _first_image
+    _, res, err = await _safe_call(client, "product_content", {"asin": asin, "amz_site": marketplace}, 4)
+    kv = {} if err else record(res)
+    # 回的是别的 ASIN（变体合并、数据源串了）就不用 —— 宁可占位，也不挂别人家的图
+    same = str(kv.get("asin") or asin).upper() == asin.upper()
+    image = _first_image(kv.get("main_image")) if same else None
+    if not image:
+        image = await _image_from_search(client, asin, marketplace, title)
+    if image:
+        try:
+            with home._connect() as conn:
+                home._remember_images(conn, [{"asin": asin, "image": image}], marketplace)
+        except Exception:   # noqa: BLE001
+            pass
+    return image
+
+
 async def fetch_asin_pulse(asin: str, marketplace: str, known_image: Optional[str] = None) -> Dict[str, Any]:
     """Fetch + normalize one ASIN. ``error`` is set (and metric fields None)
     when product_detail failed or the ASIN isn't in Sorftime's library.
@@ -161,7 +190,7 @@ async def fetch_asin_pulse(asin: str, marketplace: str, known_image: Optional[st
         norm_peek = None if detail_err else _normalize(detail, variations)
         image = known_image
         if not image and norm_peek and not norm_peek.get("image") and norm_peek.get("title"):
-            image = await _image_from_search(client, asin, marketplace, str(norm_peek["title"]))
+            image = await _image_for(client, asin, marketplace, str(norm_peek["title"]))
 
     empty = dict.fromkeys(("title", "brand", "image", "price", "bsr", "bsr_category", "sub_rank", "sub_category", "est_sales", "rating", "review_count", "variations", "coupon", "deal", "inventory"))
 

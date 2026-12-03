@@ -1952,10 +1952,31 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .hs-page .cnx-src-st { font-size: 12px; font-weight: 500; }
 .hs-page .cnx-src-st.ok { color: var(--x-good); }
 .hs-page .cnx-src-st.bad { color: var(--x-bad); }
+.hs-page .cnx-src-st.warn { color: var(--x-warn); }
 .hs-page .cnx-mkt-row:not(#ds-x) { display: flex; align-items: center; gap: 8px; grid-template-columns: none; }
 .hs-page .cnx-mkt-row > * { flex: 1 1 0; min-width: 0; }
 .hs-page .cnx-mkt-row > button { flex: 0 0 auto; }
 .hs-page .cnx-mkt-name { font-size: 13px; color: var(--x-ink-2); }
+
+/* 数据源接口健康（市场数据卡里）：接口清单每天比、金丝雀每周跑，有问题列在这里。 */
+.hs-page .cnx-card.is-drift .cnx-card-line { color: var(--x-warn); }
+.hs-page .cnx-health { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin: 4px 0 2px;
+  border: 1px solid var(--x-line); border-radius: var(--x-r-card); background: var(--x-wash); }
+.hs-page .cnx-health-hd { display: flex; align-items: center; gap: 10px; }
+.hs-page .cnx-health-title { font-size: 13px; font-weight: 600; color: var(--x-ink); }
+.hs-page .cnx-health-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hs-page .cnx-health-list li { display: grid; grid-template-columns: minmax(0, 220px) 1fr; column-gap: 12px; row-gap: 2px;
+  padding: 8px 10px; border-radius: var(--x-r-ctl); background: var(--x-card); border: 1px solid var(--x-line); font-size: 13px; }
+.hs-page .cnx-health-list b { font-weight: 600; color: var(--x-ink); font-family: var(--mono, ui-monospace, monospace); font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-page .cnx-health-list span { color: var(--x-warn); }
+.hs-page .cnx-health-list em { grid-column: 2; font-style: normal; font-size: 12px; color: var(--x-ink-3); }
+.hs-page .cnx-health-meta { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--x-ink-3); }
+.hs-page .cnx-health .hs-toggle-line { margin-left: 4px; font-size: 13px; }
+@media (max-width: 640px) {
+  .hs-page .cnx-health-list li { grid-template-columns: 1fr; }
+  .hs-page .cnx-health-list em { grid-column: 1; }
+}
 
 /* 折叠项：每一项一张独立的卡，卡和卡之间露出底色。
    以前整组共用一张白卡、项与项之间只有一条发丝线，展开以后正文和下一项的标题连成一片，

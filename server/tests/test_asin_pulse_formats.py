@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
 from app.main import app  # noqa: F401 —— 先于 asyncio.run 导入（py3.9 模块级 Lock 的坑）
 from app.services import asin_pulse_service as ap
 
@@ -43,6 +45,15 @@ class _Client:
     pass
 
 
+@pytest.fixture(autouse=True)
+def _no_image_cache():
+    """补图会先查本地 home_asin_image 缓存；每条测试从空缓存开始，免得上一条记下的图串过来。"""
+    from app.routers import home
+    with home._connect() as conn:
+        conn.execute("DELETE FROM home_asin_image")
+    yield
+
+
 def test_image_comes_from_search_only_when_asin_matches(monkeypatch):
     calls = []
 
@@ -52,6 +63,8 @@ def test_image_comes_from_search_only_when_asin_matches(monkeypatch):
             return tool, _detail(), None
         if tool == "product_variations":
             return tool, {"doc": {}, "data": []}, None
+        if tool == "product_content":      # 按 ASIN 取图失败 → 退到按标题搜
+            return tool, None, "not found"
         if tool == "product_search_from_name":
             return tool, {"doc": {}, "data": [
                 {"asin": "B0OTHER0001", "main_image": "https://m.media-amazon.com/images/I/other.jpg"},

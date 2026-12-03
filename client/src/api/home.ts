@@ -258,6 +258,7 @@ export async function recordMarketNow(dataSource: DataSourceId = "sorftime"): Pr
 
 export async function marketDailyBackfill(query: string, marketplace: string, category: string, days = 31, dataSource: DataSourceId = "sorftime"): Promise<{
   error: string | null; filled: number; node_id: string; category_name: string | null; days?: number;
+  asin_daily?: number; asins?: number; warnings?: string[]; range?: [string, string];
 }> {
   const r = await fetch("/api/home/market-daily-backfill", {
     method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include",

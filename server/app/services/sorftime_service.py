@@ -270,6 +270,32 @@ def summarize_for_prompt(data: Dict[str, Any], budget: int = 45000) -> str:
     return "{\n" + ",\n".join(parts) + "\n}"
 
 
+def flat_series(flat: Any) -> List[Tuple[str, float]]:
+    """Sorftime 的平铺时间序列 → [(日期, 值)]，按日期排序。
+
+    2026 年起趋势类接口（keyword_trend / product_trend / category_keywords）都改成
+    「期, 值, 期, 值…」交替的一维数组：期是 202507（月）或 20261101（日），可能是字符串
+    也可能是数字；值 -1 表示那一期没有数据，丢掉。
+    返回的日期统一成 YYYY-MM-01（月）或 YYYY-MM-DD（日）。认不出来的返回空列表 ——
+    调用方要把「拿到了数据却解析成空」当成格式变了来报（source_health.drift）。"""
+    out: List[Tuple[str, float]] = []
+    if not isinstance(flat, list):
+        return out
+    for i in range(0, len(flat) - 1, 2):
+        key = str(flat[i]).strip()
+        try:
+            value = float(str(flat[i + 1]).replace(",", ""))
+        except (TypeError, ValueError):
+            continue
+        if value < 0:
+            continue
+        if re.fullmatch(r"\d{6}", key):
+            out.append((f"{key[:4]}-{key[4:6]}-01", value))
+        elif re.fullmatch(r"\d{8}", key):
+            out.append((f"{key[:4]}-{key[4:6]}-{key[6:]}", value))
+    return sorted(out)
+
+
 def first_field(payload: Any, *names: str) -> str:
     """First non-empty value of ``names`` from a record or the first row."""
     for src in (record(payload), *rows(payload)[:1]):
@@ -448,8 +474,9 @@ async def asin_pipeline(
                        {"asin": asin, "amz_site": marketplace}, 2),
             _safe_call(client, "product_traffic_terms",
                        {"asin": asin, "amz_site": marketplace}, 3),
+            # 2026-12 起 page 必填，不传直接报参数错误
             _safe_call(client, "product_reviews",
-                       {"asin": asin, "amz_site": marketplace}, 4),
+                       {"asin": asin, "amz_site": marketplace, "page": 1}, 4),
             _safe_call(client, "product_variations",
                        {"asin": asin, "amz_site": marketplace}, 5),
         ]

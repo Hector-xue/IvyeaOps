@@ -43,6 +43,21 @@ function deriveCompetition(products: number | null, searches: number | null): nu
   return Math.max(0, Math.min(100, (100 * products) / Math.max(products + searches, 1)));
 }
 
+// Sorftime（2026-12 起）不再给搜索结果竞品数，改用「首页坑位竞争」：总坑位里平均每个位置有 r 个
+// ASIN 轮流占过，竞争度 = 100 × (1 − 1/r)。r=1 → 0（首页很稳），r=2.46 → 59，r=4 → 75。
+// 和服务端 source_health.fp_competition 同一个公式。
+function fpCompetition(arr: unknown): number | null {
+  if (!Array.isArray(arr)) return null;
+  for (const item of arr) {
+    const parts = String(item).split(",").map(x => x.trim());
+    if (parts.length >= 4 && (parts[0].includes("总") || parts[0].toLowerCase().startsWith("total"))) {
+      const r = parseFloat(parts[3]);
+      return r > 0 ? Math.max(0, Math.min(100, 100 * (1 - 1 / r))) : null;
+    }
+  }
+  return null;
+}
+
 function parseDetail(d: Record<string, any> | null) {
   if (!d) return null;
   // Live Sorftime wraps answers as { doc: {…field docs}, data: {…} }; keys are
@@ -57,6 +72,7 @@ function parseDetail(d: Record<string, any> | null) {
   // but exposes the competing-product count — derive the same index client-side
   // so the opportunity matrix / insight panels work on both providers.
   const competition = num(root.competitionIndex ?? root.competition_index ?? root.competition ?? null)
+    ?? fpCompetition(root.pit_competition_of_fp)
     ?? deriveCompetition(
       num(root.search_result_competitor_count ?? root["搜索结果竞品数量"] ?? root.products ?? null),
       searchVolume,
@@ -72,11 +88,21 @@ function parseDetail(d: Record<string, any> | null) {
 
 function parseTrend(t: Record<string, any> | null): number[] {
   if (!t) return [];
-  // Live keyword_trend → { data: { search_volume_trend: ["2024-05 search volume 144680", …] } }
-  // (older shape: { 搜索量趋势: ["2024年05月搜索量144680", …] }).
+  // 现在（2026-12）：{ data: { search_volume_trend: ["202103", "137797", "202104", "134854", …] } }
+  // ——「月份, 值」交替的平铺数组，-1 表示那个月没数据。更早是 "2024-05 search volume 144680" /
+  // "2024年05月搜索量144680" 这种一条一个月的字符串。三种都认，按月份排好取最近 12 个月。
   const root = t.data ?? t;
   const arr: any[] = root.search_volume_trend ?? root["搜索量趋势"] ?? root.trend
     ?? root.results ?? root.items ?? (Array.isArray(root) ? root : []);
+  if (!Array.isArray(arr)) return [];
+  if (arr.length >= 2 && /^\d{6}$/.test(String(arr[0]).trim())) {
+    const pairs: [string, number][] = [];
+    for (let i = 0; i + 1 < arr.length; i += 2) {
+      const k = String(arr[i]).trim(), v = parseFloat(String(arr[i + 1]));
+      if (/^\d{6}$/.test(k) && !isNaN(v) && v >= 0) pairs.push([k, v]);
+    }
+    return pairs.sort((a, b) => a[0].localeCompare(b[0])).map(p => p[1]).slice(-12);
+  }
   return arr
     .map((item: any) => {
       if (typeof item === "string") {

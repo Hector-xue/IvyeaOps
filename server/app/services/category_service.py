@@ -203,6 +203,7 @@ async def fetch_category(query: str, marketplace: str, mode: str = "category", t
                 client, "keyword_search_results", {"keyword": query, "keyword_support_site": marketplace}, 1)
             raw = res if isinstance(res, list) else _extract_list(res)
             products = [_normalize_product(p, i + 1) for i, p in enumerate(raw)]
+            _health("keyword_search_results", res, err, bool(products), "返回里读不出商品列表")
             if not products:
                 return _empty(query, marketplace, "keyword", err or "无搜索结果", source="keyword")
             prices = [p["price"] for p in products if isinstance(p.get("price"), (int, float))]
@@ -224,6 +225,7 @@ async def fetch_category(query: str, marketplace: str, mode: str = "category", t
         # category_report 从 2026 年起只回统计、不再带 top100_products，拿它出 TOP 榜会得到空榜；
         # 只在 category_products 失败时退回去试一次（老账号 / 自建网关可能还是旧形状）。
         _, report, report_err = await _safe_call(client, "category_products", {"node_id": node_id, "amz_site": marketplace}, 2)
+        _health("category_products", report, report_err, bool(_extract_list(report)), "返回里读不出商品清单")
         if report_err or not _extract_list(report):
             _, legacy, legacy_err = await _safe_call(client, "category_report", {"node_id": node_id, "amz_site": marketplace}, 1)
             if _extract_list(legacy):
@@ -249,6 +251,18 @@ async def fetch_category(query: str, marketplace: str, mode: str = "category", t
         "top": products[:top_n],
         "image_pool": [{"asin": p["asin"], "image": p["image"]} for p in products if p.get("image")],
     }
+
+
+def _health(tool: str, payload: Any, err: Optional[str], parsed: bool, what: str) -> None:
+    """回了东西却解析不出 → 报给数据源健康（格式变了）；解析出来了 → 之前的漂移算恢复。调用失败不算。"""
+    if err:
+        return
+    from app.services import source_health
+    from app.services.sorftime_service import unwrap
+    if parsed:
+        source_health.ok("sorftime", tool)
+    elif unwrap(payload) not in (None, "", [], {}):
+        source_health.drift("sorftime", tool, what)
 
 
 async def fetch_images(asins: List[str], marketplace: str, limit: int = 30) -> Dict[str, str]:
