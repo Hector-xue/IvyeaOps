@@ -94,6 +94,13 @@ import dotenv  # noqa: E402
 
 dotenv.load_dotenv = lambda *a, **k: False
 
+# 第十件：IvyeaAgent 的配置目录（~/.ivyea）也指到临时目录。
+# app/tests 每个测试都完整跑一遍 lifespan，启动时会把技能库根目录写进 agent 的 settings.json、
+# 保存系统配置时会把 Sorftime / 西柚 Key 同步进 agent 的 mcp.json —— 不隔离就是改生产 agent 的真配置。
+# 2026-12-03 查到：一个只隔离了 IVYEA_OPS_DATA_DIR 的端到端脚本，把 4 个 /tmp 下的临时技能目录
+# 写进了真 ~/.ivyea/settings.json。CI 上没有 ~/.ivyea，测试本来就不能依赖它。
+os.environ["IVYEA_HOME"] = tempfile.mkdtemp(prefix="ivyea-tests-agent-home-")
+
 _POPEN_INIT = subprocess.Popen.__init__
 
 

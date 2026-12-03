@@ -64,7 +64,15 @@ def register_roots() -> dict[str, Any]:
 
     # 自己这几条之外的保持原样；我们负责的那几个域，只保证"在里面"。
     ours = {str(Path(SKILLS_ROOT) / d) for d in EXPOSED_DOMAINS}
-    merged = [x for x in current if x not in ours] + wanted
+
+    def _stale_ours(x: str) -> bool:
+        # 别的数据目录挂进来的同形路径（…/skills/amazon）且目录已经不在：是我们以前写的，清掉。
+        # 2026-12-03：一个只隔离了数据目录的端到端脚本留下 4 条 /tmp/lx-e2e-*/skills/amazon。
+        # 用户自己挂的别的库不长这样，不碰（哪怕暂时不在，比如没挂上的盘）。
+        q = Path(x)
+        return len(q.parts) >= 2 and q.parts[-2] == "skills" and q.name in EXPOSED_DOMAINS and not q.is_dir()
+
+    merged = [x for x in current if x not in ours and not _stale_ours(x)] + wanted
 
     if merged == current:
         return {"changed": False, "roots": merged}
