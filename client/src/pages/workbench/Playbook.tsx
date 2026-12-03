@@ -24,8 +24,12 @@ import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from 
 import DataSourcePicker from "../../components/DataSourcePicker";
 import { useCrossCheck } from "../../components/CrossCheck";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
-import { FLAG_URL } from "../../lib/marketplaces";
+import { FLAG_URL, currencyOf } from "../../lib/marketplaces";
 import DeepAnalysisPanel, { type DeepAnalysisType } from "../../components/DeepAnalysisPanel";
+import {
+  insightDelete, insightError, insightJobs, insightKinds, insightStart, type InsightJob, type InsightJobMeta,
+} from "../../api/insight";
+import JobView from "./insight/JobView";
 
 interface LocalHistoryEntry {
   id: string;
@@ -125,6 +129,15 @@ export default function Playbook() {
   const [liveTimer, setLiveTimer] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<LocalHistoryEntry[]>([]);
+  // Sorftime 走统一报告任务：利润、ACoS、出价、预算全由程序按公式算（可在报告里逐行核对），AI 只解读
+  const [insightOn, setInsightOn] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobRunning, setJobRunning] = useState(false);
+  const [jobHist, setJobHist] = useState<InsightJobMeta[]>([]);
+  const viaInsight = insightOn && dataSource === "sorftime";
+  const cur = currencyOf(marketplace);
+  // 新流程售价可不填（程序按对标竞品现价 / 主流价格带中位价算）；老流程（AI 直接写）仍然必填
+  const priceOk = viaInsight ? (!price.trim() || Number(price) > 0) : !!price.trim();
 
   const abortRef = useRef<AbortController | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
@@ -169,15 +182,38 @@ export default function Playbook() {
   }, [dlMenuOpen]);
 
   const handleSubmit = async () => {
-    if (!query.trim() || !price.trim() || phase === "collecting" || phase === "synthesizing") return;
+    if (!query.trim() || !priceOk || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
     // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成。
     // 等待期间 phase 还没变，双击 / 连按回车会再进来一次：先同步上锁
     if (submitting.current) return;
     submitting.current = true;
     let crossSources: string[] | null;
-    try { crossSources = await cc.resolve(); } finally { submitting.current = false; }
+    // 新流程的利润 / 出价只来自一家，不做交叉验证（比对放在市场调研）：不弹「只用一家 / 交叉验证」
+    try { crossSources = viaInsight ? [] : await cc.resolve(); } finally { submitting.current = false; }
     if (crossSources === null) return;
+    if (viaInsight) {
+      setErrorMsg("");
+      setReport("");
+      setWarnings([]);
+      setPhase("idle");
+      try {
+        // 交叉验证在打法里不做：打法的数（利润 / 出价）只来自一家，比对放在市场调研
+        const meta = await insightStart("playbook", {
+          mode, query: query.trim(), site: marketplace,
+          price: price.trim() || null, cost: cost.trim() || null,
+        });
+        setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
+        setJobRunning(true);
+        setJobId(meta.id);
+      } catch (e) {
+        setJobId(null);
+        setErrorMsg(insightError(e, "没能开始生成"));
+        setPhase("error");
+      }
+      return;
+    }
+    setJobId(null);
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -274,7 +310,7 @@ export default function Playbook() {
         `🛠 ${query}`,
         `🌍 ${marketplace}`,
         `📊 ${actualSourceLabel}`,
-        `💲 目标价 ${price}`,
+        `💲 目标价 ${price} ${cur}`,
         ...(provider ? [`🤖 ${provider}`] : []),
         ...(elapsedS !== null ? [`⏱ ${elapsedS}s`] : []),
       ],
@@ -286,7 +322,36 @@ export default function Playbook() {
   // ── History ───────────────────────────────────────────────────────────────
   useEffect(() => {
     fetchHistory().then((entries) => setHistory(entries.map(toLocal))).catch(() => {});
+    insightKinds().then((k) => setInsightOn(!!k.configured)).catch(() => {});
+    insightJobs({ group: "playbook" }).then((list) => {
+      setJobHist(list);
+      const live = list.find((j) => j.status === "queued" || j.status === "running");
+      if (live) openJob(live);
+    }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const openJob = (j: InsightJobMeta) => {
+    const p = j.params as { mode?: string; query?: string; site?: string; price?: number | null; cost?: number | null };
+    setMode(p.mode === "asin" ? "asin" : "keyword");
+    setQuery(p.query || "");
+    if (p.site) setMarketplace(p.site);
+    setPrice(p.price != null ? String(p.price) : "");
+    setCost(p.cost != null ? String(p.cost) : "");
+    setReport("");
+    setPhase("idle");
+    setWarnings([]);
+    setErrorMsg("");
+    setJobRunning(j.status === "queued" || j.status === "running");
+    setJobId(j.id);
+    setHistoryOpen(false);
+  };
+
+  const onJobUpdate = (j: InsightJob) => {
+    setJobRunning(j.status === "queued" || j.status === "running");
+    setJobHist((prev) => prev.map((x) => (x.id === j.id
+      ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at, steps: j.steps } : x)));
+  };
 
   useEffect(() => {
     if (phase !== "done" || !report) return;
@@ -303,6 +368,7 @@ export default function Playbook() {
   }, [phase]);
 
   const handleLoadHistory = (entry: LocalHistoryEntry) => {
+    setJobId(null);
     setMode(entry.mode);
     setQuery(entry.query);
     setMarketplace(entry.marketplace);
@@ -331,7 +397,23 @@ export default function Playbook() {
   const handleClearHistory = () => {
     apiClearHistory().catch(() => {});
     setHistory([]);
+    const done = jobHist.filter((j) => j.status !== "queued" && j.status !== "running");
+    done.forEach((j) => { insightDelete(j.id).catch(() => {}); });
+    setJobHist((prev) => prev.filter((j) => j.status === "queued" || j.status === "running"));
+    if (jobId && done.some((j) => j.id === jobId)) setJobId(null);
   };
+
+  const handleDeleteJob = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    insightDelete(id).catch(() => {});
+    setJobHist((prev) => prev.filter((j) => j.id !== id));
+    if (jobId === id) setJobId(null);
+  };
+
+  const merged: ({ k: "job"; ts: number; j: InsightJobMeta } | { k: "old"; ts: number; e: LocalHistoryEntry })[] = [
+    ...jobHist.map((j) => ({ k: "job" as const, ts: new Date(j.created_at).getTime(), j })),
+    ...history.map((e) => ({ k: "old" as const, ts: e.ts, e })),
+  ].sort((a, b) => b.ts - a.ts);
 
   const isRunning = phase === "collecting" || phase === "synthesizing";
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace)!;
@@ -343,8 +425,8 @@ export default function Playbook() {
     <div className="market-page mkx dsx-enter">
       {cc.dialog}
       <PageHeader title="打法推荐"
-        meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>给一个产品和目标售价，生成纯白帽的站内打法手册</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{history.length > 0 && <span className="dsx-num"> {history.length}</span>}</Button>} />
+        meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>{viaInsight ? "给一个产品，算清利润、广告打不打得平、每个词出多少价" : "给一个产品和目标售价，生成纯白帽的站内打法手册"}</MetaItem>}
+        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -372,33 +454,38 @@ export default function Playbook() {
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-            placeholder="$ 必填"
+            placeholder={`${cur} ${viaInsight ? "选填" : "必填"}`}
             inputMode="decimal"
             disabled={isRunning}
             className="dsx-input dsx-num"
-            title="目标售价（必填，USD）"
+            title={viaInsight
+              ? `目标售价（${cur}，站点本币）。不填就按${mode === "asin" ? "这个竞品的现价" : "主流价格带的中位价"}算`
+              : `目标售价（必填，${cur}，站点本币）`}
           /></label>
-          <label className="mkx-num"><span>单件成本</span><input
+          <label className="mkx-num"><span>{viaInsight ? "采购+头程" : "单件成本"}</span><input
             value={cost}
             onChange={(e) => setCost(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-            placeholder="选填"
+            placeholder={`${cur} 选填`}
             inputMode="decimal"
             disabled={isRunning}
             className="dsx-input dsx-num"
-            title="单件成本估算（选填：采购+头程+FBA，用于利润/ACOS 测算）"
+            title={viaInsight
+              ? `单件采购 + 头程（${cur}，站点本币；FBA 费和佣金程序另算，别加进来）。不填就按 1688 同款中位价 + FBA 费 ×0.4 估`
+              : `单件成本估算（选填，${cur}：采购+头程+FBA，用于利润/ACOS 测算）`}
           /></label>
           {isRunning ? (
             <Button kind="danger" onClick={handleStop}>停止</Button>
           ) : (
             <>
-              {cc.chip}
-              <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !price.trim() || !dsReady}
-                      title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用` : undefined}>生成打法</Button>
+              {!viaInsight && cc.chip}
+              <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !priceOk || !dsReady || (viaInsight && jobRunning)}
+                      title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用`
+                        : viaInsight && jobRunning ? "上一份还在生成，等它跑完（或在下面停止）再开新的" : undefined}>生成打法</Button>
             </>
           )}
         </div>
-        {phase === "idle" && !report && (
+        {phase === "idle" && !report && !jobId && (
           <div className="mkx-ex">
             <span>试试</span>
             {EXAMPLE_QUERIES[mode].map((ex) => (
@@ -454,13 +541,18 @@ export default function Playbook() {
         <div className="market-error">{errorMsg || "发生未知错误"}</div>
       )}
 
+      {jobId && (
+        <JobView id={jobId} onUpdate={onJobUpdate}
+                 askPrompt={(j) => `附件是一份打法推荐报告「${j.title}」（利润、ACoS、出价、预算都由程序按公式算出）。请先读完，再回答我的问题：`} />
+      )}
+
       {/* Report */}
-      {(report || phase === "synthesizing") && (
+      {!jobId && (report || phase === "synthesizing") && (
         <div className="market-report-wrap wb-enter">
           <div className="market-report-toolbar">
             <span className="market-report-meta">
               {phase === "done" && elapsedS !== null
-                ? `数据：${actualSourceLabel} · AI：${provider} · ${elapsedS}s · ${query} · $${price}`
+                ? `数据：${actualSourceLabel} · AI：${provider} · ${elapsedS}s · ${query} · ${price} ${cur}`
                 : phase === "synthesizing"
                   ? `${provider || "AI"} 生成中…`
                   : ""}
@@ -518,7 +610,7 @@ export default function Playbook() {
       )}
 
       {/* Deep-analysis hand-off (report → native agents session) */}
-      {phase === "done" && report && (
+      {!jobId && phase === "done" && report && (
         <DeepAnalysisPanel
           types={PLAYBOOK_ANALYSIS_TYPES}
           query={query}
@@ -539,16 +631,42 @@ export default function Playbook() {
       <div className={"market-history-drawer" + (historyOpen ? " open" : "")}>
         <div className="market-history-hd">
           <span className="market-history-hd-title">历史记录</span>
-          {history.length > 0 && (
+          {merged.length > 0 && (
             <button className="market-history-hd-clear" onClick={handleClearHistory}>清空</button>
           )}
           <button className="market-history-hd-close" onClick={() => setHistoryOpen(false)} aria-label="关闭"><Icon name="x" size={15} /></button>
         </div>
         <div className="market-history-list">
-          {history.length === 0 ? (
+          {merged.length === 0 ? (
             <div className="market-history-empty">暂无历史记录</div>
           ) : (
-            history.map((entry) => {
+            merged.map((row) => {
+              if (row.k === "job") {
+                const j = row.j;
+                const p = j.params as { mode?: string; query?: string; site?: string; price?: number | null };
+                const live = j.status === "queued" || j.status === "running";
+                return (
+                  <div key={"j" + j.id} className={"market-history-item" + (j.id === jobId ? " is-on" : "")} onClick={() => openJob(j)}>
+                    <div className="market-history-item-top">
+                      <span className={"market-history-mode " + (p.mode === "asin" ? "asin" : "keyword")}>{p.mode === "asin" ? "ASIN" : "词"}</span>
+                      <span className="market-history-item-query" title={p.query}>{p.query}</span>
+                      {!live && (
+                        <button className="market-history-item-del" onClick={(e) => handleDeleteJob(j.id, e)} title="删除" aria-label="删除">
+                          <Icon name="x" size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="market-history-item-meta">
+                      <span><img src={FLAG_URL(p.site || "US")} alt="" style={{width:16,height:12,verticalAlign:"middle"}} /> {p.site}</span>
+                      {p.price != null && <span>{p.price} {currencyOf(p.site || "US")}</span>}
+                      <span>{live ? "生成中" : j.status === "done" ? (j.verdict?.label || "已完成") : j.status === "failed" ? "失败" : "已停止"}</span>
+                      {j.spent > 0 && <span>{j.spent} 点</span>}
+                      <span className="market-history-item-time">{relativeTime(row.ts)}</span>
+                    </div>
+                  </div>
+                );
+              }
+              const entry = row.e;
               const mkt = MARKETPLACES.find((m) => m.code === entry.marketplace);
               return (
                 <div key={entry.id} className="market-history-item" onClick={() => handleLoadHistory(entry)}>
@@ -567,7 +685,7 @@ export default function Playbook() {
                   </div>
                   <div className="market-history-item-meta">
                     <span><img src={FLAG_URL(mkt?.code || "US")} alt="" style={{width:16,height:12,verticalAlign:"middle"}} /> {entry.marketplace}</span>
-                    {entry.price && <span>${entry.price}</span>}
+                    {entry.price && <span>{entry.price} {currencyOf(entry.marketplace)}</span>}
                     {entry.provider && <span>{entry.provider}</span>}
                     <span>数据：{dataSourceMeta((entry.data_source || "sorftime") as DataSourceId, "playbook").name}</span>
                     <span className="market-history-item-time">{relativeTime(entry.ts)}</span>

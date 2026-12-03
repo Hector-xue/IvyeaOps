@@ -20,6 +20,10 @@ import { useCrossCheck } from "../../components/CrossCheck";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
 import { saveText } from "../../lib/saveBlob";
+import {
+  insightDelete, insightError, insightJobs, insightKinds, insightStart, type InsightJob, type InsightJobMeta,
+} from "../../api/insight";
+import JobView from "./insight/JobView";
 
 // Local display shape — uses camelCase; converted from the snake_case API type.
 interface LocalHistoryEntry {
@@ -108,6 +112,12 @@ export default function Market() {
   const [liveTimer, setLiveTimer] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [history, setHistory] = useState<LocalHistoryEntry[]>([]);
+  // Sorftime 走统一报告任务（程序算数、AI 只解读，后台跑、落盘）：当前打开的任务 + 它的历史
+  const [insightOn, setInsightOn] = useState(false);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobRunning, setJobRunning] = useState(false);
+  const [jobHist, setJobHist] = useState<InsightJobMeta[]>([]);
+  const viaInsight = insightOn && dataSource === "sorftime";
 
   const abortRef = useRef<AbortController | null>(null);
   const reportRef = useRef<HTMLDivElement>(null);
@@ -167,6 +177,25 @@ export default function Market() {
     let crossSources: string[] | null;
     try { crossSources = await cc.resolve(); } finally { submitting.current = false; }
     if (crossSources === null) return;
+    if (viaInsight) {
+      setErrorMsg("");
+      setReport("");
+      setWarnings([]);
+      setPhase("idle");
+      try {
+        const meta = await insightStart(mode === "asin" ? "market_asin" : "market_keyword",
+          { query: query.trim(), site: marketplace, cross_sources: crossSources });
+        setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
+        setJobRunning(true);
+        setJobId(meta.id);
+      } catch (e) {
+        setJobId(null);
+        setErrorMsg(insightError(e, "没能开始生成"));
+        setPhase("error");
+      }
+      return;
+    }
+    setJobId(null);
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
@@ -297,6 +326,37 @@ export default function Market() {
     }).then((entries) => setHistory(entries.map(toLocal))).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    insightKinds().then((k) => setInsightOn(!!k.configured)).catch(() => {});
+    insightJobs({ group: "market" }).then((list) => {
+      setJobHist(list);
+      // 上次离开时还在跑的那份：回来直接接着看进度（自动化带 ?q= 进来的不抢）
+      const live = list.find((j) => j.status === "queued" || j.status === "running");
+      if (live && !linked.get("q")) openJob(live);
+    }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openJob = (j: InsightJobMeta) => {
+    const p = j.params as { keyword?: string; asin?: string; site?: string };
+    setMode(j.kind === "market_asin" ? "asin" : "keyword");
+    setQuery(p.asin || p.keyword || "");
+    if (p.site) setMarketplace(p.site);
+    setReport("");
+    setPhase("idle");
+    setWarnings([]);
+    setErrorMsg("");
+    setJobRunning(j.status === "queued" || j.status === "running");
+    setJobId(j.id);
+    setHistoryOpen(false);
+  };
+
+  const onJobUpdate = (j: InsightJob) => {
+    setJobRunning(j.status === "queued" || j.status === "running");
+    setJobHist((prev) => prev.map((x) => (x.id === j.id
+      ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at, steps: j.steps } : x)));
+  };
+
   // Save when a report finishes
   useEffect(() => {
     if (phase !== "done" || !report) return;
@@ -313,6 +373,7 @@ export default function Market() {
   }, [phase]);
 
   const handleLoadHistory = (entry: LocalHistoryEntry) => {
+    setJobId(null);
     setMode(entry.mode);
     setQuery(entry.query);
     setMarketplace(entry.marketplace);
@@ -339,7 +400,25 @@ export default function Market() {
   const handleClearHistory = () => {
     apiClearHistory().catch(() => {});
     setHistory([]);
+    // 新报告逐份删（还在跑的留着，删了后台也停不下来）
+    const done = jobHist.filter((j) => j.status !== "queued" && j.status !== "running");
+    done.forEach((j) => { insightDelete(j.id).catch(() => {}); });
+    setJobHist((prev) => prev.filter((j) => j.status === "queued" || j.status === "running"));
+    if (jobId && done.some((j) => j.id === jobId)) setJobId(null);
   };
+
+  const handleDeleteJob = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    insightDelete(id).catch(() => {});
+    setJobHist((prev) => prev.filter((j) => j.id !== id));
+    if (jobId === id) setJobId(null);
+  };
+
+  // 抽屉里新报告和老记录按时间合成一列
+  const merged: ({ k: "job"; ts: number; j: InsightJobMeta } | { k: "old"; ts: number; e: LocalHistoryEntry })[] = [
+    ...jobHist.map((j) => ({ k: "job" as const, ts: new Date(j.created_at).getTime(), j })),
+    ...history.map((e) => ({ k: "old" as const, ts: e.ts, e })),
+  ].sort((a, b) => b.ts - a.ts);
 
   const isRunning = phase === "collecting" || phase === "synthesizing";
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace)!;
@@ -353,7 +432,7 @@ export default function Market() {
       {cc.dialog}
       <PageHeader title="市场调研"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>一个关键词或 ASIN，出一份多维度的市场调研报告</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{history.length > 0 && <span className="dsx-num"> {history.length}</span>}</Button>} />
+        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -383,12 +462,13 @@ export default function Market() {
           ) : (
             <>
               {cc.chip}
-              <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !dsReady}
-                      title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用` : undefined}>生成报告</Button>
+              <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !dsReady || (viaInsight && jobRunning)}
+                      title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用`
+                        : viaInsight && jobRunning ? "上一份还在生成，等它跑完（或在下面停止）再开新的" : undefined}>生成报告</Button>
             </>
           )}
         </div>
-        {phase === "idle" && !report && (
+        {phase === "idle" && !report && !jobId && (
           <div className="mkx-ex">
             <span>试试</span>
             {EXAMPLE_QUERIES[mode].map((ex) => (
@@ -445,8 +525,13 @@ export default function Market() {
         <div className="market-error">{errorMsg || "发生未知错误"}</div>
       )}
 
+      {jobId && (
+        <JobView id={jobId} onUpdate={onJobUpdate}
+                 askPrompt={(j) => `附件是一份市场调研报告「${j.title}」（数字都由程序从 Sorftime 算出）。请先读完，再回答我的问题：`} />
+      )}
+
       {/* Report */}
-      {(report || phase === "synthesizing") && (
+      {!jobId && (report || phase === "synthesizing") && (
         <div className="market-report-wrap wb-enter">
           <div className="market-report-toolbar">
             <span className="market-report-meta">
@@ -512,7 +597,7 @@ export default function Market() {
       {/* Empty state */}
 
       {/* Deep analysis panel — visible after report is done */}
-      {phase === "done" && report && (
+      {!jobId && phase === "done" && report && (
         <DeepAnalysisPanel types={ANALYSIS_TYPES} query={query} marketplace={marketplace} report={report} />
       )}
 
@@ -525,7 +610,7 @@ export default function Market() {
       <div className={"market-history-drawer" + (historyOpen ? " open" : "")}>
         <div className="market-history-hd">
           <span className="market-history-hd-title">历史记录</span>
-          {history.length > 0 && (
+          {merged.length > 0 && (
             <button className="market-history-hd-clear" onClick={handleClearHistory}>
               清空
             </button>
@@ -535,10 +620,36 @@ export default function Market() {
           </button>
         </div>
         <div className="market-history-list">
-          {history.length === 0 ? (
+          {merged.length === 0 ? (
             <div className="market-history-empty">暂无历史记录</div>
           ) : (
-            history.map((entry) => {
+            merged.map((row) => {
+              if (row.k === "job") {
+                const j = row.j;
+                const p = j.params as { keyword?: string; asin?: string; site?: string };
+                const asin = j.kind === "market_asin";
+                const live = j.status === "queued" || j.status === "running";
+                return (
+                  <div key={"j" + j.id} className={"market-history-item" + (j.id === jobId ? " is-on" : "")} onClick={() => openJob(j)}>
+                    <div className="market-history-item-top">
+                      <span className={"market-history-mode " + (asin ? "asin" : "keyword")}>{asin ? "ASIN" : "词"}</span>
+                      <span className="market-history-item-query" title={p.asin || p.keyword}>{p.asin || p.keyword}</span>
+                      {!live && (
+                        <button className="market-history-item-del" onClick={(e) => handleDeleteJob(j.id, e)} title="删除" aria-label="删除">
+                          <Icon name="x" size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="market-history-item-meta">
+                      <span><img src={FLAG_URL(p.site || "US")} alt="" style={{width:16,height:12,verticalAlign:"middle"}} /> {p.site}</span>
+                      <span>{live ? "生成中" : j.status === "done" ? (j.verdict?.label || "已完成") : j.status === "failed" ? "失败" : "已停止"}</span>
+                      {j.spent > 0 && <span>{j.spent} 点</span>}
+                      <span className="market-history-item-time">{relativeTime(row.ts)}</span>
+                    </div>
+                  </div>
+                );
+              }
+              const entry = row.e;
               const mkt = MARKETPLACES.find((m) => m.code === entry.marketplace);
               return (
                 <div

@@ -91,6 +91,7 @@ import { getSettings, patchSettings } from "../../api/settings";
 import { errText } from "../../lib/errText";
 import { openSettings } from "../../components/SettingsDialog";
 import { openLightbox } from "../../lib/lightbox";
+import { insightJob } from "../../api/insight";
 
 /** 老版本 agent 的自由文本叙述最多保留最近几行 —— 长任务的叙述能有几十条。 */
 const MAX_NOTES = 12;
@@ -1447,6 +1448,29 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       notify("error", errText(e, "收进知识库失败"));
     }
   }, [docs, notify]);
+
+  // 报告页「在任务台追问」带着 ?insight=<任务id> 进来：把那份报告的 Markdown 正文当成
+  // 一份会话附件挂上（和手动加附件同一条路：只给这一轮用，不进知识库）。地址栏参数在上面
+  // 那个预填 effect 里会被抹掉，所以首个渲染时就先记下来。
+  const [insightToAttach] = useState(() => (embedded ? "" : new URLSearchParams(location.search).get("insight") || ""));
+  useEffect(() => {
+    if (!insightToAttach) return;
+    let alive = true;
+    (async () => {
+      try {
+        const job = await insightJob(insightToAttach);
+        if (!alive) return;
+        if (!job.report_md) { notify("warn", "这份报告还没生成完，没能带过来"); return; }
+        const name = `${(job.title || "报告").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60)}.md`;
+        await attach(new File([job.report_md], name, { type: "text/markdown" }));
+      } catch (e: any) {
+        if (alive) notify("error", errText(e, "没能把报告带过来"));
+      }
+    })();
+    return () => { alive = false; };
+    // 只在进页面时挂一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /**
    * 把选中的模型写成**全局默认**（写 ops 的系统配置，再由后端下推给 agent）。

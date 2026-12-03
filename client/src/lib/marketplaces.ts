@@ -14,6 +14,16 @@ export const COUNTRY_NAME: Record<string, string> = {
   ES: "西班牙", NL: "荷兰", SE: "瑞典", PL: "波兰", BE: "比利时", TR: "土耳其", IE: "爱尔兰", AE: "阿联酋",
   SA: "沙特阿拉伯", EG: "埃及", IN: "印度", JP: "日本", AU: "澳大利亚", SG: "新加坡", ZA: "南非", EU: "欧洲",
 };
+/** 站点结算货币（与后端 server/app/services/selection/fx.py 的 SITE_CURRENCY 一致）。
+ *  Sorftime 给的金额一律是站点本币 —— 日本站填 1500 就是 1500 日元，不是美元。 */
+export const SITE_CURRENCY: Record<string, string> = {
+  US: "USD", CA: "CAD", MX: "MXN", BR: "BRL", UK: "GBP", GB: "GBP",
+  DE: "EUR", FR: "EUR", IT: "EUR", ES: "EUR", NL: "EUR", BE: "EUR", IE: "EUR",
+  SE: "SEK", PL: "PLN", TR: "TRY", JP: "JPY", AU: "AUD", SG: "SGD", IN: "INR",
+  AE: "AED", SA: "SAR", EG: "EGP",
+};
+export const currencyOf = (site: string) => SITE_CURRENCY[(site || "US").toUpperCase()] || "USD";
+
 const CODE_BY_NAME: Record<string, string> = Object.fromEntries(
   Object.entries(COUNTRY_NAME).filter(([c]) => c !== "GB").map(([c, n]) => [n, c]));
 CODE_BY_NAME["沙特"] = "SA";

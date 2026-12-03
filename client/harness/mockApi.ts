@@ -13,6 +13,9 @@ import axios from "axios";
 import { api } from "../src/api/client";
 // 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
 import SEL_SAMPLE from "./selection-sample.json";
+// 市场调研 / 打法推荐 / 深度分析：server 端真实统一报告引擎 + 录制的 Sorftime 返回跑出来的 9 份报告
+// （harness/gen_insight_sample.py 生成），字段形状和后端一致。
+import INS_SAMPLE from "./insight-sample.json";
 
 type Canned = Record<string, unknown>;
 
@@ -246,7 +249,30 @@ const SEL_DONE2: any = {
 };
 const SEL_ALL: any[] = [SEL_RUNNING, SEL_DONE, SEL_FAILED, SEL_DONE2];
 
+const INS_DONE: any[] = (INS_SAMPLE as any).jobs;
+const insMeta = (j: any) => { const { result: _r, report_md: _m, ...m } = j; return m; };
+// ?insrun=1：再加一份「还在跑」的市场调研（验进度视图 + 回到页面自动接上）
+const INS_RUNNING: any = (() => {
+  const base = INS_DONE.find((j) => j.kind === "market_keyword");
+  return { ...base, id: "insrun000001", status: "running", finished_at: null, verdict: null, spent: 9, title: "wireless earbuds · US",
+    params: { ...base.params, keyword: "wireless earbuds" }, created_at: "2026-12-02T09:30:00+00:00",
+    steps: base.steps.map((st: any, i: number) => ({ ...st, status: i < 2 ? "ok" : i === 2 ? "running" : "pending", note: i < 2 ? "已取到" : "" })),
+    result: null, report_md: "" };
+})();
+const insAll = () => (new URLSearchParams(location.search).get("insrun") === "1" ? [INS_RUNNING, ...INS_DONE] : INS_DONE);
+
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
+  ["/insight/kinds", { configured: true, kinds: [] }],
+  ["/insight/jobs", (url: string) => {
+    const q = new URLSearchParams(url.split("?")[1] || "");
+    const kinds = (q.get("kind") || "").split(",").filter(Boolean);
+    const group = q.get("group");
+    return insAll().filter((j) => (!kinds.length || kinds.includes(j.kind)) && (!group || j.group === group)).map(insMeta) as any;
+  }],
+  ["/insight/jobs/", (url: string) => {
+    const id = url.split("/")[3]?.split("?")[0];
+    return insAll().find((x) => x.id === id) ?? INS_DONE[0];
+  }],
   ["/selection/config", {
     primary: "sorftime", primary_label: "Sorftime",
     capabilities: [
@@ -2138,8 +2164,14 @@ export function installMockApi(): void {
     const full = base + (config.url || "");
     let body: any = {};
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
+    const post = String((config as any).method).toLowerCase() === "post";
     return {
-      data: full === "/selection/jobs" && String((config as any).method).toLowerCase() === "post"
+      data: full === "/insight/estimate"
+        ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
+        : full === "/insight/jobs" && post
+        // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）
+        ? insMeta(INS_DONE.find((j) => j.kind === body.kind && (body.kind !== "playbook" || j.params.mode === (body.params?.mode || "keyword"))) || INS_DONE[0])
+        : full === "/selection/jobs" && post
         ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
             steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }
         : full.startsWith("/ivyea-agent/chat/inject")
