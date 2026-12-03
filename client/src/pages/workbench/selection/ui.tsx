@@ -9,7 +9,9 @@ export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : Mat
 export const fmtNum = (v: number | null | undefined, d = 2) =>
   v == null ? "—" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 export const fmtPct = (v: number | null | undefined, d = 1) => (v == null ? "—" : `${v.toFixed(d)}%`);
-export const fmtMoney = (v: number | null | undefined, cur: string, d = 2) => (v == null ? "—" : `${fmtNum(v, d)} ${cur}`);
+/** 金额：不给位数就按币种（日元没有辅币，0 位；其余 2 位）。 */
+export const fmtMoney = (v: number | null | undefined, cur: string, d?: number) =>
+  (v == null ? "—" : `${fmtNum(v, d ?? (cur === "JPY" ? 0 : 2))} ${cur}`);
 export const fmtShort = (v: number | null | undefined) => {
   if (v == null) return "—";
   const a = Math.abs(v);

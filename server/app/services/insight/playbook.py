@@ -225,7 +225,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
     elif bench_price:
         price, pb, pn = bench_price, "实测", "对标竞品现价（没填目标售价）"
     elif main and main.get("median_price") is not None:
-        price, pb, pn = main["median_price"], "实测", f"主流价格带 {C.n2(main['lo'])}–{C.n2(main['hi'])} 的中位价（没填目标售价）"
+        price, pb, pn = main["median_price"], "实测", f"主流价格带 {C.amt(main['lo'], cur)}–{C.amt(main['hi'], cur)} 的中位价（没填目标售价）"
     else:
         price = M.median(r.get("price") for r in serp_rows)
         pb, pn = ("实测", "首页前 20 名的中位价（没填目标售价）") if price is not None else ("", "")
@@ -242,7 +242,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
     conv_txt = C.p1(econ["conversion"]) + ("（假设）" if assumed else "")
     if cpc and price and econ["conversion"]:
         acos_kw = round(cpc / (price * econ["conversion"] / 100) * 100, 1)
-        acos_how = f"CPC {C.n2(cpc)} ÷（售价 × 转化率 {conv_txt}）"
+        acos_how = f"CPC {C.amt(cpc, cur)} ÷（售价 × 转化率 {conv_txt}）"
     else:
         acos_kw, acos_how = acos_src, "数据源理论值（按前三页均价算）"
     ext_rows = M.extend_rows(ext)
@@ -302,10 +302,10 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
         D.note(f"程序结论：{verdict['label']}（{verdict['text']}）。规则：{rule}。", verdict["tone"]),
     ], key="verdict"))
 
-    lines = [[l["label"], D.cell(("" if l["key"] == "price" else "−") + C.n2(l["value"]), l["value"]),
+    lines = [[l["label"], D.cell(("" if l["key"] == "price" else "−") + C.amt(l["value"], cur), l["value"]),
               D.cell(l["basis"] or "—", tone={"用户": "brand", "实测": "good", "估算": "warn"}.get(l["basis"])),
               D.cell(l["note"], tone="muted")] for l in econ["lines"]]
-    lines.append([D.cell("广告前利润", strong=True), D.cell(C.n2(econ["pre_ad_profit"]), econ["pre_ad_profit"], strong=True,
+    lines.append([D.cell("广告前利润", strong=True), D.cell(C.amt(econ["pre_ad_profit"], cur), econ["pre_ad_profit"], strong=True,
                                                      tone="bad" if (econ["pre_ad_profit"] or 0) < 0 else None), "", ""])
     secs.append(D.section("单件经济", [
         D.note("缺：" + "；".join(econ["missing"]), "warn") if econ["missing"] else None,
@@ -326,10 +326,10 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
             D.note(f"可承受 CPC = 售价 × 该词点击转化率 × 目标 ACoS {C.p1(econ['target_acos'])}。没有转化率的词用主词的转化率（标 *）。"
                    "推荐出价不超过可承受线的按推荐出价；超出 50% 以内的压到可承受线；再贵的先不投。"),
             D.table(["关键词", "类型", "月搜索", "推荐出价", "转化率", "可承受 CPC", "建议出价", "处理"],
-                    [[b["keyword"], b["kind"] or "—", C.c_num(b["search_volume"]), C.c_num(b["bid"], 2),
+                    [[b["keyword"], b["kind"] or "—", C.c_num(b["search_volume"]), C.c_amt(b["bid"], cur),
                       D.cell(C.p1(b["conv_used"]) + ((" 假设" if assumed else " *") if b["conv_from_main"] else ""), b["conv_used"],
                              tone="warn" if assumed and b["conv_from_main"] else None),
-                      C.c_num(b["cap"], 2), C.c_num(b["suggest"], 2, tone="good" if b["suggest"] is not None else None),
+                      C.c_amt(b["cap"], cur), C.c_amt(b["suggest"], cur, tone="good" if b["suggest"] is not None else None),
                       D.cell(b["status"], tone={"按推荐出价": "good", "压到可承受线": "warn", "太贵，先不投": "bad"}.get(b["status"]))]
                      for b in bid_rows], num=[2, 3, 4, 5, 6], sheet="关键词出价"),
         ], key="bids"))
@@ -340,7 +340,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
          else f"首页第 11–20 名月销中位数 {C.n0(base_units)} ÷ 30（类目近 12 个月新品不足 3 个）"],
         ["其中靠广告", D.cell(C.n1(ad_orders), ad_orders), f"新品期按 {LAUNCH_AD_SHARE:.0%} 订单来自广告"],
         ["需要的日点击", D.cell(C.n0(clicks), clicks), f"广告单 ÷ 点击转化率 {conv_txt}"],
-        ["加权建议出价", D.cell(C.n2(avg_bid), avg_bid), "能投的词按搜索量加权"],
+        ["加权建议出价", D.cell(C.amt(avg_bid, cur), avg_bid), "能投的词按搜索量加权"],
         [D.cell("新品期日预算", strong=True), D.cell(C.money(budget, cur), budget, strong=True), "日点击 × 加权建议出价"],
     ]
     if pages.get("第1页") is not None:
@@ -371,7 +371,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
                  D.stat("首页均价", C.money(M.median(r.get("price") for r in serp_rows), cur)),
                  D.stat("评论 <300 的商品", f"{thr['low_count']} 个", f"拿走前 20 名销量的 {C.p1(thr['low_share'])}")]),
         D.table(["#", "商品", "品牌", "价格", "月销", "评分", "评论"],
-                [[r["rank"], C.c_product(r["title"], r["asin"], site), r["brand"], C.c_num(r["price"], 2), C.c_num(r["units"]),
+                [[r["rank"], C.c_product(r["title"], r["asin"], site), r["brand"], C.c_amt(r["price"], cur), C.c_num(r["units"]),
                   C.c_num(r["rating"], 1), C.c_num(r["reviews"])] for r in serp_rows[:10]], num=[0, 3, 4, 5, 6], sheet="首页对标"),
     ], desc=f"「{kw}」自然位前 10" + (f" · 类目 {cat_name}" if cat_name else ""), key="bench"))
 
@@ -391,11 +391,11 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
            "verdict": {"label": verdict["label"], "tone": verdict["tone"]}, "verdict_text": verdict["text"], "sections": secs}
     facts = {
         "主关键词": kw, "站点": site, "币种": cur, "程序结论": verdict["label"],
-        "单件经济": {l["label"]: f"{C.n2(l['value'])}（{l['basis'] or '缺'}：{l['note']}）" for l in econ["lines"]},
+        "单件经济": {l["label"]: f"{C.amt(l['value'], cur)}（{l['basis'] or '缺'}：{l['note']}）" for l in econ["lines"]},
         "广告前利润": econ["pre_ad_profit"], "盈亏平衡ACoS%": econ["breakeven_acos"], "目标ACoS%": econ["target_acos"],
         "主词ACoS%（按用户售价）": acos_kw, "数据源理论ACoS%（按前三页均价）": acos_src, "点击转化率%": econ["conversion"], "转化率是假设值": econ["conversion_assumed"],
         "主词最高可出CPC": econ["max_cpc"],
-        "关键词出价": [f"{b['keyword']}（{b['kind']}，月搜索 {C.n0(b['search_volume'])}）建议 {C.n2(b['suggest'])}：{b['status']}" for b in bid_rows[:15]],
+        "关键词出价": [f"{b['keyword']}（{b['kind']}，月搜索 {C.n0(b['search_volume'])}）建议 {C.amt(b['suggest'], cur)}：{b['status']}" for b in bid_rows[:15]],
         "新品期": {"目标日单量": daily_orders, "广告日单": ad_orders, "日点击": clicks, "日预算": budget,
                 "排进第1页需要日销": pages.get("第1页")},
         "时间线": [f"{t['label']} {t['date']}{'（已过）' if t['late'] else ''}" for t in timeline],

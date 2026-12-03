@@ -138,7 +138,7 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
 
     def term_table(rs: List[Dict[str, Any]], title: str, muted: str = "", sheet: str = "") -> Dict[str, Any]:
         return D.table(["关键词", "类型", "月搜索", "推荐出价", "自然位", "广告位", "最新月比 11 个月前"],
-                       [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_num(r["bid"], 2),
+                       [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_amt(r["bid"], cur),
                          D.cell(M.position_text(r["organic"]), tone="good" if r["organic"] and r["organic"]["page"] == 1 else None),
                          M.position_text(r["ad"]), C.c_pct(r["growth_12m"], True)] for r in rs],
                        title=title, muted=muted, num=[2, 3, 6], nowrap=[4, 5], sheet=sheet)
@@ -255,7 +255,7 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
                                    f"现在 {C.n0(recent_w)} 仍是中位数的 {recent_w / base:.1f} 倍：是回落，不是掉量"})
     pc = w_p.get("chg" + win)
     if pc is not None and pc >= 5:
-        causes.append({"cause": "涨价", "evidence": f"同期日均价格 {C.p1(pc, True)}（{C.n2(w_p['prev' + win])} → {C.n2(w_p['recent' + win])} {cur}）", "tone": "bad"})
+        causes.append({"cause": "涨价", "evidence": f"同期日均价格 {C.p1(pc, True)}（{C.amt(w_p['prev' + win], cur)} → {C.amt(w_p['recent' + win], cur)} {cur}）", "tone": "bad"})
     elif pc is not None and pc <= -5 and (chg or 0) <= -10:
         causes.append({"cause": "降价也没拉住", "evidence": f"同期日均价格 {C.p1(pc, True)}，销量仍在跌：多半是竞品或流量出了问题", "tone": "warn"})
     if zeros >= 3:

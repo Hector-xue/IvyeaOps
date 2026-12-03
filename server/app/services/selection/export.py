@@ -12,7 +12,9 @@ MONTH_ZH = {str(i): f"{i} 月" for i in range(1, 13)}
 
 
 def _money(value: Optional[float], cur: str) -> str:
-    return "—" if value is None else f"{value:,.2f} {cur}"
+    # 小数位按币种：日元没有辅币（2,980 JPY 而不是 2,980.00 JPY）
+    from app.services.insight.common import money
+    return money(value, cur)
 
 
 def _table(head: List[str], rows: List[List[Any]]) -> str:

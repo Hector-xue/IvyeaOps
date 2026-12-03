@@ -73,8 +73,23 @@ def p1(v: Optional[float], signed: bool = False) -> str:
     return f"{v:+.1f}%" if signed else f"{v:.1f}%"
 
 
-def money(v: Optional[float], cur: str, digits: int = 2) -> str:
-    return "—" if v is None else f"{v:,.{digits}f} {cur}"
+#: 没有辅币的币种：金额不带小数（日元 2,980 而不是 2,980.00）。亚马逊各站点里只有日元。
+ZERO_DECIMAL = {"JPY"}
+
+
+def dp(cur: str) -> int:
+    """这个币种的金额显示几位小数。"""
+    return 0 if (cur or "").upper() in ZERO_DECIMAL else 2
+
+
+def amt(v: Optional[float], cur: str) -> str:
+    """金额，不带币种后缀（表格里、括号里用）。"""
+    return "—" if v is None else f"{v:,.{dp(cur)}f}"
+
+
+def money(v: Optional[float], cur: str, digits: Optional[int] = None) -> str:
+    """金额带币种。digits 不给就按币种（日元 0 位，其余 2 位）。"""
+    return "—" if v is None else f"{v:,.{dp(cur) if digits is None else digits}f} {cur}"
 
 
 def short(v: Optional[float]) -> str:
@@ -99,6 +114,11 @@ def tone_signed(v: Optional[float], good_when_up: bool = True) -> Optional[str]:
 def c_num(v: Optional[float], digits: int = 0, tone: Optional[str] = None) -> Dict[str, Any]:
     text = "—" if v is None else f"{v:,.{digits}f}"
     return D.cell(text, v, tone=tone)
+
+
+def c_amt(v: Optional[float], cur: str, tone: Optional[str] = None) -> Dict[str, Any]:
+    """金额格子：小数位按币种。"""
+    return c_num(v, dp(cur), tone)
 
 
 def c_pct(v: Optional[float], signed: bool = False, tone: Optional[str] = None) -> Dict[str, Any]:

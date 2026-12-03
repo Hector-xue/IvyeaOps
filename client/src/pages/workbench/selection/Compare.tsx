@@ -4,7 +4,7 @@ import Icon from "../../../components/Icon";
 import { Notice, Skeleton } from "../../../components/ds";
 import { errText } from "../../../lib/errText";
 import { selectionJob, type JobFull, type SelectionResult } from "../../../api/selection";
-import { VerdictPill, fmtInt, fmtNum, fmtPct, scoreTone } from "./ui";
+import { VerdictPill, fmtInt, fmtMoney, fmtNum, fmtPct, scoreTone } from "./ui";
 
 type Row = { label: string; get: (r: SelectionResult) => number | null | undefined; fmt: (v: number | null | undefined, r: SelectionResult) => string; better?: "high" | "low" };
 
@@ -25,8 +25,8 @@ const ROWS: { group: string; rows: Row[] }[] = [
     { label: "季节性峰谷比", get: (r) => r.keywords.season?.ratio, fmt: (v) => (v == null ? "—" : `${v.toFixed(1)} 倍`), better: "low" },
   ] },
   { group: "利润", rows: [
-    { label: "售价", get: (r) => r.profit.price, fmt: (v, r) => (v == null ? "—" : `${fmtNum(v)} ${r.input.currency}`) },
-    { label: "单件利润", get: (r) => r.profit.unit_profit, fmt: (v, r) => (v == null ? "—" : `${fmtNum(v)} ${r.input.currency}`) },
+    { label: "售价", get: (r) => r.profit.price, fmt: (v, r) => fmtMoney(v, r.input.currency) },
+    { label: "单件利润", get: (r) => r.profit.unit_profit, fmt: (v, r) => fmtMoney(v, r.input.currency) },
     { label: "毛利率", get: (r) => r.profit.margin, fmt: (v) => fmtPct(v), better: "high" },
     { label: "回本月数", get: (r) => r.profit.payback_months, fmt: (v) => (v == null ? "—" : `${v} 个月`), better: "low" },
   ] },

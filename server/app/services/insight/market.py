@@ -231,7 +231,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
 
     serp_table = D.table(
         ["#", "商品", "品牌", "价格", "月销", "占这 20 个的销量", "评分", "评论"],
-        [[r["rank"], C.c_product(r["title"], r["asin"], site), r["brand"], C.c_num(r["price"], 2), C.c_num(r["units"]),
+        [[r["rank"], C.c_product(r["title"], r["asin"], site), r["brand"], C.c_amt(r["price"], cur), C.c_num(r["units"]),
           C.c_pct(r["share"]), C.c_num(r["rating"], 1), C.c_num(r["reviews"])] for r in serp_rows],
         title="自然位搜索结果（第 1 页前 20）", num=[0, 3, 4, 5, 6, 7], sheet="搜索结果")
     brands = M.brand_shares(serp_rows)
@@ -273,16 +273,16 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
                 D.stat("类目退货率", C.p1(cr.get("return_rate"))),
             ]),
             D.two(
-                [D.bars([{"label": f"{C.n2(b['lo'])}–{C.n2(b['hi'])}", "value": b["share"] or 0, "text": C.p1(b["share"]),
-                          "sub": f"{b['count']} 个商品 · 效率 {C.n2(b['efficiency'])} · FBA 费中位 {C.n2(b['median_fba'])}",
+                [D.bars([{"label": f"{C.amt(b['lo'], cur)}–{C.amt(b['hi'], cur)}", "value": b["share"] or 0, "text": C.p1(b["share"]),
+                          "sub": f"{b['count']} 个商品 · 效率 {C.n2(b['efficiency'])} · FBA 费中位 {C.amt(b['median_fba'], cur)}",
                           "on": main is not None and b is main} for b in bands],
                         title="价格带", muted="Top100 按价格等分五档；效率 = 销量占比 ÷ 商品数占比，>1 说明单品卖得好")] if bands
                 else [D.note("没取到 Top100 商品，价格带算不出来。")],
                 [D.bars([{"label": b.get("name") or "—", "value": b.get("share") or 0, "text": C.p1(b.get("share"))}
                          for b in brand_rows], title="品牌销量占比")] if brand_rows else []),
             D.table(["#", "商品", "品牌", "价格", "月销", "评分", "评论", "FBA 费", "上架"],
-                    [[x["rank"], C.c_product(x["title"], x["asin"], site), x["brand"], C.c_num(x["price"], 2),
-                      C.c_num(x["units"]), C.c_num(x["rating"], 1), C.c_num(x["reviews"]), C.c_num(x["fba_fee"], 2),
+                    [[x["rank"], C.c_product(x["title"], x["asin"], site), x["brand"], C.c_amt(x["price"], cur),
+                      C.c_num(x["units"]), C.c_num(x["rating"], 1), C.c_num(x["reviews"]), C.c_amt(x["fba_fee"], cur),
                       x["online_date"] or "—"] for x in products[:20]],
                     title="类目 Top20", num=[0, 3, 4, 5, 6, 7], nowrap=[8], sheet="类目Top100") if products else None,
         ], desc="蛋糕多大、价格带怎么分、新品还有没有活路", key="category"))
@@ -323,7 +323,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
                     for m in mix], title="词类型分布（按搜索量）"),
             D.note("点击转化 = 90 天成交 ÷ 90 天点击；数据源没公布点击的词显示「—」（不是 0%）。"),
             D.table(["关键词", "类型", "月搜索", "推荐出价", "点击转化", "理论 ACoS", "最新月比 11 个月前"],
-                    [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_num(r["bid"], 2),
+                    [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_amt(r["bid"], cur),
                       C.c_pct(r["click_conversion"]), C.c_pct(r["acos"]), C.c_pct(r["growth_12m"], True)] for r in ext_rows],
                     num=[2, 3, 4, 5, 6], sheet="长尾词"),
         ], desc="数据源给的关联词（前 20）", key="longtail"))
@@ -340,7 +340,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
     if pots:
         secs.append(D.section("潜力商品", [D.table(
             ["商品", "品牌", "价格", "月销", "评分", "评论", "上架"],
-            [[C.c_product(x["title"], x["asin"], site), x["brand"], C.c_num(x["price"], 2), C.c_num(x["units"]),
+            [[C.c_product(x["title"], x["asin"], site), x["brand"], C.c_amt(x["price"], cur), C.c_num(x["units"]),
               C.c_num(x["rating"], 1), C.c_num(x["reviews"]), x["online_date"] or "—"] for x in pots[:12]],
             num=[2, 3, 4, 5], nowrap=[6], sheet="潜力商品")], desc="数据源「隐赚指数」选出来的同类潜力商品", key="potential"))
 
@@ -522,7 +522,7 @@ def _build_asin(asin: str, site: str, cur: str, g: Dict[str, Any]) -> tuple:
     secs.append(D.section("销量与价格走势", [
         D.columns(M.last_n(sales, 24), title="月销量（完整月）", muted="当月还没过完，不画；近 30 天销量见上面「月销量」", unit=" 件")
         if len(sales) > 1 else D.note("没取到销量走势。"),
-        D.table(["月份", "价格"], [[m_, C.c_num(v_, 2)] for m_, v_ in M.last_n(prices, 12)],
+        D.table(["月份", "价格"], [[m_, C.c_amt(v_, cur)] for m_, v_ in M.last_n(prices, 12)],
                 title="价格（近 12 个月）", num=[1], sheet="价格走势") if prices else None,
     ], key="trend"))
 
@@ -546,7 +546,7 @@ def _build_asin(asin: str, site: str, cur: str, g: Dict[str, Any]) -> tuple:
                      D.stat("只有广告位", f"{ts['ad_only']} 个", "没有自然位，靠广告买来的"),
                      D.stat("大词自然位不在首页", f"{ts['gap_count']} 个", "月搜索 ≥1 万", "warn" if ts["gap_count"] else None)]),
             D.table(["关键词", "类型", "月搜索", "推荐出价", "自然位", "广告位", "最新月比 11 个月前"],
-                    [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_num(r["bid"], 2),
+                    [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_amt(r["bid"], cur),
                       D.cell(M.position_text(r["organic"]), tone="good" if r["organic"] and r["organic"]["page"] == 1 else None),
                       M.position_text(r["ad"]), C.c_pct(r["growth_12m"], True)] for r in terms],
                     num=[2, 3, 6], nowrap=[4, 5], sheet="流量词"),

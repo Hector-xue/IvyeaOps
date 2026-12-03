@@ -644,3 +644,24 @@ def test_bridge_raises_with_the_job_error(offline, monkeypatch):
     monkeypatch.setattr(FakeSession, "call", boom)
     with pytest.raises(RuntimeError, match="查不到这个 ASIN"):
         asyncio.run(bridge.run("deep_traffic", {"asin": "B07H9PZGSP"}))
+
+
+def test_yen_amounts_have_no_decimals():
+    """2026-12-03 日本站实跑：售价「2,980.00 JPY」、CPC「62.00」、出价表「102.00」—— 日元没有辅币。"""
+    from app.services.insight import common as C
+    assert C.money(2980, "JPY") == "2,980 JPY" and C.money(29.99, "USD") == "29.99 USD"
+    assert C.money(1234567, "JPY", 0) == "1,234,567 JPY"                      # 显式位数照旧
+    assert C.amt(62.0, "JPY") == "62" and C.amt(1.5, "USD") == "1.50" and C.amt(None, "JPY") == "—"
+    assert C.c_amt(102.0, "JPY")["v"] == "102" and C.c_amt(102.0, "JPY")["n"] == 102.0
+
+
+def test_jp_playbook_report_shows_whole_yen(offline):
+    import re
+    res = run_kind("playbook", {"query": "yoga mat", "site": "JP", "price": "2980", "cost": "900"})
+    text = json.dumps(res["doc"], ensure_ascii=False)
+    assert "JPY" in text
+    assert not re.search(r"\d\.\d\d JPY", text), re.findall(r".{20}\d\.\d\d JPY", text)[:3]
+    bids_rows = next(b for b in section(res["doc"], "bids")["blocks"] if b.get("t") == "table")["rows"]
+    assert all("." not in _cell_text(r[3]) for r in bids_rows)                  # 推荐出价
+    us = run_kind("playbook", {"query": "yoga mat", "site": "US", "price": "29.99", "cost": "6.5"})
+    assert "29.99 USD" in json.dumps(us["doc"], ensure_ascii=False)             # 美元不受影响
