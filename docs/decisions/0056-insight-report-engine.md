@@ -33,10 +33,16 @@
 - `product_variations` 实际字段是 `Asin / Property / SalesAmount`（文档写的是小写 + sales_volume），值是亚马逊页面上的「x+ bought past month」，−1 = 15 天内没更新。
 - `product_reviews` 按日期倒序分页，数据可能很旧（实测某 ASIN 最新一条在 14 个月前）：报告标出评论的时间跨度，超过 90 天提示。
 - `product_customers_say` 不支持 IN / BR / SA。
+- `product_trend` 每次 10 点（按月、按天都一样）；2026-12-02 记成 5 点，生产实跑时余额差对不上才查出来，逐个调用复测确认。
 - `product_detail.sub_category` 从大类到细类排，取**最后**一个（选品同一处的 bug 一并修了）。
 - `keyword_detail.click_conversion_rate_90d` 和销量 / 点击对不上，改为自己算「90 天成交 ÷ 90 天点击」；`theoretical_acos_90d` 是按前三页平均售价算的，打法推荐按**用户的售价**重算，数据源的只作参考。
+- 「3 / 6 / 12 个月复合增长率」（`search_volume_growth_rate_3m/6m/12m` 等）是**最新一个月 ÷ 2 / 5 / 11 个月前那一个月 − 1**，单月对单月，不是趋势（yoga mat 年搜索量逐年在涨，`12m` 却是 −24.3%）。只作参考展示、改名「最新月比 N 个月前」；趋势红绿灯只用自己从 `keyword_trend` 算的近 3 个月同比，没有去年同期就不判，不拿单月数兜底。
+- `keyword_search_results` 只回 20 个商品，`monthly_sales_volume_share_in_top100` 是这 20 个之间的占比，不是前 100。
+- 商品价格 −1 和 0 都表示「没有价格」，不参与均价、价格带（`selection.parse.sale_price`）。
+- 月度趋势可能有多年断档（日本站某词 2022-12 后直接跳到 2025-09）：季节性只用最后一段连续数据，不满 24 个月不判并写原因。
+- 审计（agent 写的报告）结尾的 JSON 常见毛病是中文里用 ASCII 双引号、末尾多逗号：`app/core/json_lenient` 先标准解析，失败只修这两类再解析一次，修不好就当没有结构化结果，绝不猜。
 
 ## 后果
-- 市场调研关键词模式约 28 点（原约 20 点），多出来的换来真实价格带、首页坑位和分页门槛；深度分析 3~17 点不等，都在开始前显示。
+- 市场调研关键词模式约 28 点（原约 20 点），多出来的换来真实价格带、首页坑位和分页门槛；ASIN 模式约 34 点；深度分析 3~32 点不等（流量异动要三条按天趋势，每条 10 点），都在开始前显示。
 - 同一份数据跑两次，除「AI 解读」外每个数都一样；用户可以照着表格里的算法逐行手算。
 - 测试：`tests/fixtures/insight` 是真调 Sorftime 录下来的返回（评论已去名），`tests/test_insight.py` 离线回放跑每种报告的全部渲染；验证台的 mock 由 `client/harness/gen_insight_sample.py` 用同一套引擎生成，不手写。
