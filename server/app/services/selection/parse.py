@@ -298,13 +298,16 @@ def products(payload: Any) -> List[Dict[str, Any]]:
 
 
 def node_of_product_detail(payload: Any) -> Tuple[str, str]:
-    """product_detail → (细分类目 node_id, 类目名)。sub_category 是 [[名称, 节点, 排名, 日期], …]。"""
+    """product_detail → (细分类目 node_id, 类目名)。sub_category 是 [[名称, 节点, 排名, 日期], …]，
+    从大类排到细类（实测：[["Sports & Outdoors", …, 3120], ["Yoga Mats", …, 8]] 这种多层的，最后一层最细），取最后一项 ——
+    之前取第一项，拿到的是上级大类，选品「从 ASIN 开始」和报告都按大类去查了。"""
     d = _record(payload)
     sub = d.get("sub_category") or d.get("subcategory")
     if isinstance(sub, list) and sub:
-        first = sub[0] if isinstance(sub[0], list) else sub
-        if isinstance(first, list) and len(first) >= 2:
-            return text(first[1]), text(first[0])
+        rows = [x for x in sub if isinstance(x, list) and len(x) >= 2] if isinstance(sub[0], list) else [sub]
+        if rows:
+            last = rows[-1]
+            return text(last[1]), text(last[0])
     return "", ""
 
 

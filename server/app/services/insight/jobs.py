@@ -1,0 +1,273 @@
+"""分析报告的后台任务：市场调研、打法推荐、深度分析五个工具共用。
+
+- 每个任务一个目录 ``<用户数据目录>/insight/<job_id>/``：meta.json（状态、逐步进度、扣点）、
+  result.json（文档结构 + 事实包 + AI 解读）、report.md。进程重启后从盘上读，进度不丢；
+  切走页面也不丢（老的市场调研靠前端在完成时保存，中途离开整份报告就没了）。
+- 同时最多跑 2 个。取消 = 取消协程，已经发出去的那次调用照常扣点，之后的不再发。
+- 每种报告（kind）在 ``register`` 里登记：标题、步骤、预计扣点、跑法。跑法拿到 ctx，
+  自己逐步取数、计算，返回 {"doc", "facts", "ai", "warnings"}；这里负责落盘和状态。
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import shutil
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+
+logger = logging.getLogger("ivyea.services.insight.jobs")
+
+MAX_CONCURRENT = 2
+HISTORY_MAX = 120
+
+
+@dataclass
+class Kind:
+    key: str
+    label: str                                   # 「市场调研 · 关键词」
+    group: str                                   # market / playbook / deep
+    steps: Sequence[tuple]                       # [(key, 标题), …]
+    run: Callable[["Ctx", Dict[str, Any]], Awaitable[Dict[str, Any]]]
+    estimate: Callable[[Dict[str, Any]], int]    # 预计扣点
+    title: Callable[[Dict[str, Any]], str]       # 任务标题（历史列表里显示）
+    validate: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None   # 清洗参数，非法抛 ValueError
+    extra: Dict[str, Any] = field(default_factory=dict)
+
+
+KINDS: Dict[str, Kind] = {}
+_tasks: Dict[str, asyncio.Task] = {}
+_sem: Optional[asyncio.Semaphore] = None
+
+
+def register(kind: Kind) -> Kind:
+    KINDS[kind.key] = kind
+    return kind
+
+
+def _semaphore() -> asyncio.Semaphore:
+    global _sem
+    if _sem is None:
+        _sem = asyncio.Semaphore(MAX_CONCURRENT)
+    return _sem
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def root_dir() -> Path:
+    from app.core.security import user_data_dir
+    path = Path(user_data_dir()) / "insight"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _read_json(path: Path) -> Optional[Dict[str, Any]]:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def valid_id(job_id: str) -> bool:
+    return bool(job_id) and len(job_id) <= 40 and job_id.isalnum()
+
+
+# ── 对外接口 ─────────────────────────────────────────────────────────────────
+
+def create(kind_key: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """建任务并立刻在后台开跑。kind 不认识 / 参数非法抛 ValueError。"""
+    kind = KINDS.get(kind_key)
+    if not kind:
+        raise ValueError(f"不认识的报告类型：{kind_key}")
+    if kind.validate:
+        params = kind.validate(dict(params or {}))
+    base = root_dir()
+    job_id = uuid.uuid4().hex[:12]
+    meta = {
+        "id": job_id, "kind": kind.key, "kind_label": kind.label, "group": kind.group,
+        "status": "queued", "created_at": _now(), "started_at": None, "finished_at": None, "error": None,
+        "title": kind.title(params), "params": params,
+        "steps": [{"key": k, "title": t, "status": "pending", "note": ""} for k, t in kind.steps],
+        "estimate": kind.estimate(params), "spent": 0, "verdict": None,
+    }
+    jd = base / job_id
+    _write_json(jd / "meta.json", meta)
+    _prune(base)
+    task = asyncio.create_task(_run(jd, meta, kind))
+    _tasks[job_id] = task
+    task.add_done_callback(lambda _t, jid=job_id: _tasks.pop(jid, None))
+    return meta
+
+
+async def wait(job_id: str) -> Optional[Dict[str, Any]]:
+    """等一个任务跑完（给智能体桥接用：同步拿报告）。"""
+    task = _tasks.get(job_id)
+    if task:
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            pass
+    return get(job_id)
+
+
+def list_jobs(kinds: Optional[Sequence[str]] = None, group: Optional[str] = None,
+              limit: int = HISTORY_MAX) -> List[Dict[str, Any]]:
+    base = root_dir()
+    out = []
+    for entry in base.iterdir():
+        if not entry.is_dir():
+            continue
+        meta = _read_json(entry / "meta.json")
+        if not meta:
+            continue
+        if kinds and meta.get("kind") not in kinds:
+            continue
+        if group and meta.get("group") != group:
+            continue
+        out.append(meta)
+    out.sort(key=lambda m: m.get("created_at") or "", reverse=True)
+    return out[:limit]
+
+
+def get(job_id: str) -> Optional[Dict[str, Any]]:
+    if not valid_id(job_id):
+        return None
+    jd = root_dir() / job_id
+    meta = _read_json(jd / "meta.json")
+    if not meta:
+        return None
+    result = _read_json(jd / "result.json")
+    report = ""
+    try:
+        report = (jd / "report.md").read_text(encoding="utf-8")
+    except OSError:
+        pass
+    return {**meta, "result": result, "report_md": report}
+
+
+def cancel(job_id: str) -> bool:
+    task = _tasks.get(job_id)
+    if task and not task.done():
+        task.cancel()
+        return True
+    return False
+
+
+def delete(job_id: str) -> bool:
+    if not valid_id(job_id):
+        return False
+    cancel(job_id)
+    jd = root_dir() / job_id
+    if not jd.is_dir():
+        return False
+    shutil.rmtree(jd, ignore_errors=True)
+    return True
+
+
+def _prune(base: Path) -> None:
+    metas = []
+    for entry in base.iterdir():
+        meta = _read_json(entry / "meta.json") if entry.is_dir() else None
+        if meta:
+            metas.append((meta.get("created_at") or "", entry, meta.get("status")))
+    metas.sort(reverse=True)
+    for _, entry, status in metas[HISTORY_MAX:]:
+        if status not in ("queued", "running"):
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def sweep_interrupted() -> int:
+    """启动时调用：上次进程里没跑完的任务一律标失败（协程已经不在了，永远不会再动）。"""
+    from app.core.config import settings
+    data_dir = Path(settings.data_dir)
+    roots = [data_dir / "insight"]
+    users = data_dir / "users"
+    if users.is_dir():
+        roots += [p / "insight" for p in users.iterdir() if p.is_dir()]
+    count = 0
+    for base in roots:
+        if not base.is_dir():
+            continue
+        for entry in base.iterdir():
+            meta = _read_json(entry / "meta.json") if entry.is_dir() else None
+            if meta and meta.get("status") in ("queued", "running"):
+                meta.update(status="failed", error="服务重启，任务中断了，重新发起即可", finished_at=_now())
+                for step in meta.get("steps") or []:
+                    if step.get("status") in ("pending", "running"):
+                        step["status"] = "skipped"
+                _write_json(entry / "meta.json", meta)
+                count += 1
+    return count
+
+
+# ── 跑任务 ───────────────────────────────────────────────────────────────────
+
+class Ctx:
+    """跑法拿到的上下文：报步骤进度、记扣点。"""
+
+    def __init__(self, jd: Path, meta: Dict[str, Any]) -> None:
+        self.jd, self.meta = jd, meta
+        self.warnings: List[str] = []
+
+    def step(self, key: str, status: str, note: str = "") -> None:
+        for s in self.meta["steps"]:
+            if s["key"] == key:
+                s["status"], s["note"] = status, note[:300]
+        _write_json(self.jd / "meta.json", self.meta)
+
+    def spent(self, points: int) -> None:
+        self.meta["spent"] = int(points)
+        _write_json(self.jd / "meta.json", self.meta)
+
+    def warn(self, text: str) -> None:
+        if text and text not in self.warnings:
+            self.warnings.append(text[:300])
+
+
+def _mark_rest(meta: Dict[str, Any], status: str = "skipped") -> None:
+    for s in meta["steps"]:
+        if s["status"] in ("pending", "running"):
+            s["status"] = status
+
+
+async def _run(jd: Path, meta: Dict[str, Any], kind: Kind) -> None:
+    ctx = Ctx(jd, meta)
+    try:
+        async with _semaphore():
+            meta.update(status="running", started_at=_now())
+            _write_json(jd / "meta.json", meta)
+            result = await kind.run(ctx, meta["params"])
+            from app.services.insight import doc as docmod
+            result.setdefault("warnings", ctx.warnings)
+            result["generated_at"] = _now()
+            _write_json(jd / "result.json", result)
+            (jd / "report.md").write_text(docmod.to_markdown(result["doc"]), encoding="utf-8")
+            verdict = (result.get("doc") or {}).get("verdict")
+            # 以报告自己算的实扣为准（过程中靠 on_spent 回调更新，回调漏了也不会显示 0）
+            spent = result.get("spent")
+            meta.update(status="done", finished_at=_now(), verdict=verdict,
+                        spent=int(spent) if spent is not None else meta.get("spent", 0))
+            _mark_rest(meta)
+            _write_json(jd / "meta.json", meta)
+    except asyncio.CancelledError:
+        meta.update(status="cancelled", finished_at=_now(), error="已取消")
+        _mark_rest(meta)
+        _write_json(jd / "meta.json", meta)
+        raise
+    except Exception as exc:  # noqa: BLE001 — 任务边界：任何异常都落成「失败 + 原因」，不能卡在 running
+        logger.exception("报告任务失败 %s %s", meta.get("kind"), meta.get("id"))
+        meta.update(status="failed", finished_at=_now(), error=str(exc)[:500] or type(exc).__name__)
+        _mark_rest(meta)
+        _write_json(jd / "meta.json", meta)

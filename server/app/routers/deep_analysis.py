@@ -1,4 +1,4 @@
-"""Deep Analysis router — 5 diagnostic tools backed by SIF MCP + AI agents.
+"""Deep Analysis router — 5 diagnostic tools backed by Sorftime（Sorftime 配好时走 insight 统一报告引擎）.
 
 Tools:
   1. keyword    — 关键词竞争分析 (market_get_keyword_competition)
@@ -97,12 +97,22 @@ async def generate_report(tool: str, query: str, country: str = "US") -> dict:
     Markdown narrative, persist it to the 分析工具 history, and return it. Used by
     the IvyeaAgent bridge. Synthesis skips ivyea-agent (anti-recursion)."""
     tool = (tool or "").strip().lower()
-    label = _DEEP_TOOLS.get(tool)
-    if not label:
-        raise ValueError(f"unsupported tool: {tool} (keyword/competitor/traffic)")
     if not (query or "").strip():
         raise ValueError("query (keyword or ASIN) is required")
     country = (country or "US").strip().upper()
+    # Sorftime 配好了就走统一报告引擎（程序算数、AI 只解读，报告进「分析工具」新历史，带 HTML/Excel 下载）
+    from app.services.insight import bridge
+    kind = {"keyword": "deep_keyword", "competitor": "deep_competitor", "traffic": "deep_traffic",
+            "reviews": "deep_reviews", "listing": "deep_listing"}.get(tool)
+    if kind and bridge.available():
+        key = "keyword" if tool == "keyword" else ("asins" if tool == "listing" else "asin")
+        res = await bridge.run(kind, {key: query.strip(), "site": country})
+        return {"id": res["id"], "tool": tool, "title": res["job"].get("kind_label") or tool, "query": query,
+                "country": country, "elapsed_s": res["elapsed_s"], "report": res["report"],
+                "saved_to": "insight_jobs", "verdict": res["job"].get("verdict")}
+    label = _DEEP_TOOLS.get(tool)
+    if not label:
+        raise ValueError(f"unsupported tool: {tool} (keyword/competitor/traffic/reviews/listing；后两个需要配好 Sorftime)")
     start = time.time()
     if tool == "keyword":
         data = await sif_service.keyword_competition(query, country, "")
@@ -196,7 +206,7 @@ async def keyword_competition(req: KeywordReq) -> dict:
                                  round(time.time() - start, 1), data)
         return {"ok": True, "data": data}
     except Exception as exc:
-        raise HTTPException(502, f"SIF MCP 调用失败: {exc}")
+        raise HTTPException(502, f"Sorftime 调用失败：{exc}")
 
 
 # ── 2. 竞品反查 ──────────────────────────────────────────────────────────
@@ -213,7 +223,7 @@ async def competitor_lookup(req: CompetitorReq) -> dict:
                                  round(time.time() - start, 1), data)
         return {"ok": True, "data": data}
     except Exception as exc:
-        raise HTTPException(502, f"SIF MCP 调用失败: {exc}")
+        raise HTTPException(502, f"Sorftime 调用失败：{exc}")
 
 
 # ── 3. 流量异动诊断 ─────────────────────────────────────────────────────
@@ -228,7 +238,7 @@ async def traffic_diagnosis(req: TrafficReq) -> dict:
                                  round(time.time() - start, 1), data)
         return {"ok": True, "data": data}
     except Exception as exc:
-        raise HTTPException(502, f"SIF MCP 调用失败: {exc}")
+        raise HTTPException(502, f"Sorftime 调用失败：{exc}")
 
 
 # ── 4. 评论聚类 ──────────────────────────────────────────────────────────

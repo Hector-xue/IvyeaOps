@@ -266,12 +266,12 @@ async def _market_generate_report(args: dict[str, Any]) -> Any:
     marketplace = str(args.get("marketplace") or "US").strip().upper()
     data_source = str(args.get("data_source") or "sorftime").strip().lower()
     res = await market.generate_report(mode, query, marketplace, data_source)
-    # 报告已落库到市场调研历史；正文截断，避免回灌爆上下文（agent 可再 read 历史拿全文）。
+    # 报告已落库（Sorftime 进统一报告任务 insight_jobs，其他源进市场调研历史）；正文截断，避免回灌爆上下文。
     return {"id": res["id"], "mode": res["mode"], "query": res["query"],
             "marketplace": res["marketplace"], "provider": res["provider"],
             "data_source": res["data_source"], "data_source_label": res["data_source_label"],
             "elapsed_s": res["elapsed_s"], "warnings": res.get("warnings") or [],
-            "saved_to": "market_history",
+            "saved_to": res.get("saved_to") or "market_history", "verdict": res.get("verdict"),
             "report": _limit(res["report"], 12000)}
 
 
@@ -395,7 +395,8 @@ async def _playbook_generate_report(args: dict[str, Any]) -> Any:
             "marketplace": res["marketplace"], "provider": res["provider"],
             "data_source": res["data_source"], "data_source_label": res["data_source_label"],
             "elapsed_s": res["elapsed_s"], "warnings": res.get("warnings") or [],
-            "saved_to": "playbook_history", "report": _limit(res["report"], 12000)}
+            "saved_to": res.get("saved_to") or "playbook_history", "verdict": res.get("verdict"),
+            "report": _limit(res["report"], 12000)}
 
 
 async def _asin_audit_start(args: dict[str, Any]) -> Any:
@@ -533,7 +534,8 @@ async def _deep_generate_report(args: dict[str, Any]) -> Any:
     res = await deep_analysis.generate_report(tool, query, str(args.get("country") or "US").strip().upper())
     return {"id": res["id"], "tool": res["tool"], "title": res["title"], "query": res["query"],
             "country": res["country"], "elapsed_s": res["elapsed_s"],
-            "saved_to": "deep_analysis_history", "report": _limit(res["report"], 12000)}
+            "saved_to": res.get("saved_to") or "deep_analysis_history", "verdict": res.get("verdict"),
+            "report": _limit(res["report"], 12000)}
 
 
 async def _monitor_snapshot(args: dict[str, Any]) -> Any:
@@ -833,10 +835,10 @@ TOOLS: tuple[OpsTool, ...] = (
     ), _deep_competitor, long_running=True),
     OpsTool("deep_analysis_history", "tools", "分析工具历史", "读取分析工具板块的历史分析报告。", _obj(), _deep_history),
     OpsTool("deep_generate_report", "tools", "生成分析报告",
-            "跑一项深度分析(关键词竞争/竞品反查/流量诊断)并 AI 合成 Markdown 报告，"
+            "跑一项深度分析(关键词竞争/竞品反查/流量诊断/评论聚类/Listing 改写)，程序取数计算、AI 解读，"
             "保存到「分析工具」板块历史。用户要做这类分析/出报告时用它。", _obj(
-                tool=_str("keyword(关键词竞争) / competitor(竞品反查) / traffic(流量诊断)"),
-                query=_str("关键词(keyword 时) 或 ASIN(competitor/traffic 时)"),
+                tool=_str("keyword(关键词竞争) / competitor(竞品反查) / traffic(流量诊断) / reviews(评论聚类) / listing(Listing 改写)"),
+                query=_str("关键词(keyword 时) 或 ASIN(其余；listing 可逗号分隔多个，最多 5 个)"),
                 country=_str("站点，如 US/UK", default="US")),
             _deep_generate_report, long_running=True),
     OpsTool("deep_traffic_diagnosis", "tools", "流量异动诊断", "调用深度分析工具箱诊断 ASIN 流量异常。", _obj(

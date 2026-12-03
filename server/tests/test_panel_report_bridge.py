@@ -5,8 +5,19 @@ import asyncio
 
 import app.routers.market as market
 import app.routers.playbook as playbook
+import pytest
+
 from app.services import (ai_synthesis_service, ivyea_ops_tools,
                           playbook_synthesis_service, sorftime_service)
+from app.services.insight import bridge as insight_bridge
+
+
+@pytest.fixture(autouse=True)
+def _old_flow(monkeypatch):
+    """这里测的是老路子（AI 直写 + 落老历史）。Sorftime 配好时市场 / 打法 / 深度分析改走统一报告引擎
+    （那条路在 test_insight 里测）；全量跑时别的测试会往系统配置写一个假 Sorftime key，
+    不钉住的话这几条会被分到新引擎、去连一个没人听的端口。"""
+    monkeypatch.setattr(insight_bridge, "available", lambda: False)
 
 
 def test_market_generate_report_persists_to_history(tmp_path, monkeypatch):

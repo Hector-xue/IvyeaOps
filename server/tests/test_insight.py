@@ -1,0 +1,539 @@
+"""统一报告引擎（insight）：纯函数口径、各报告离线端到端、任务生命周期、路由与智能体桥接。
+
+数据：tests/fixtures/insight 是 2026-12-02 真调 Sorftime 录下来的（关键词 yoga mat、ASIN B07H9PZGSP、US 站），
+评论只留 40 条且抹掉了买家名。假会话按「工具名 + 区分参数」回放，AI 用假的，日期固定在 2026-12-02。
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import json
+from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pytest
+
+from app.services import sorftime_service as st
+from app.services.insight import ai, bridge, doc as D, fetch, jobs, kinds, metrics as M
+
+kinds.load()
+from app.services.insight import deep, playbook  # noqa: E402  (load 之后再拿模块)
+
+FIX = Path(__file__).parent / "fixtures" / "insight"
+TODAY = date(2026, 12, 2)
+
+
+def fixture_key(tool: str, args: Dict[str, Any]) -> str:
+    parts = [tool]
+    if tool == "product_trend":
+        parts.append(("daily_" if args.get("period") == "Daily" else "") + str(args.get("type") or "SalesVolume"))
+    if args.get("review_type") and args["review_type"] != "Both":
+        parts.append(args["review_type"])
+    if int(args.get("page") or 1) > 1:
+        parts.append(f"p{args['page']}")
+    return "__".join(parts)
+
+
+class FakeSession(fetch.Session):
+    log: List[Dict[str, Any]] = []
+
+    def __init__(self) -> None:
+        super().__init__(None)
+
+    async def call(self, tool: str, args: Dict[str, Any]):
+        FakeSession.log.append({"tool": tool, "args": args})
+        path = FIX / f"{fixture_key(tool, args)}.json"
+        ok = path.exists()
+        self.calls.append({"tool": tool, "ok": ok, "cost": fetch.COST.get(tool, 0) if ok else 0,
+                           "error": None if ok else "no fixture"})
+        if not ok:
+            return None, f"{tool}: no fixture"
+        return st.unwrap(json.loads(path.read_text(encoding="utf-8"))), None
+
+
+async def fake_interpret(task, structure, facts, *, limit=900):
+    return {"text": "## 一句话结论\n测试解读", "provider": "fake", "error": None}
+
+
+async def fake_structured(task, schema, payload):
+    if "reviews" in payload:
+        rv = payload["reviews"]
+        neg = rv[0]["id"].startswith("n")
+        topics = ["耐用性", "异味", "太滑"] if neg else ["厚实舒适", "性价比"]
+        tags = {r["id"]: [topics[i % len(topics)]] for i, r in enumerate(rv)}
+        tags[rv[0]["id"]] = [topics[0], "AI 编出来的主题"]      # 不在 topics 里：必须丢掉
+        tags["n999" if neg else "p999"] = [topics[0]]           # 不存在的编号：必须丢掉
+        return {"data": {"topics": topics, "tags": tags}, "provider": "fake", "error": None}
+    return {"data": {"title": "Gaiam Thick Yoga Mat Non Slip Exercise Mat for Pilates & Workout, 72 x 24 x 2/5 Inch",
+                     "bullets": ["EXTRA THICK: cushions knees for yoga mat workouts"] * 5, "notes": "测试"},
+            "provider": "fake", "error": None}
+
+
+@pytest.fixture()
+def offline(monkeypatch, tmp_path):
+    """假会话 + 假 AI + 固定日期 + 独立的任务目录。"""
+    FakeSession.log = []
+
+    @asynccontextmanager
+    async def _open(cls=None, on_spent=None):
+        yield FakeSession()
+
+    monkeypatch.setattr(fetch.Session, "open", classmethod(lambda cls, on_spent=None: _open()))
+    monkeypatch.setattr(fetch, "configured", lambda: True)
+    monkeypatch.setattr(ai, "interpret", fake_interpret)
+    monkeypatch.setattr(ai, "structured", fake_structured)
+    monkeypatch.setattr(M, "beijing_today", lambda: TODAY)
+    monkeypatch.setattr(jobs, "root_dir", lambda: _mk(tmp_path / "insight"))
+
+    async def _fx(cur):
+        return {"rate": 6.675, "currency": cur, "updated": "2026-12-02", "stale": False}
+
+    from app.services.selection import fx
+    monkeypatch.setattr(fx, "cny_per", _fx)
+    return tmp_path
+
+
+def _mk(p: Path) -> Path:
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+class _Ctx(jobs.Ctx):
+    def __init__(self) -> None:
+        self.meta = {"steps": []}
+        self.warnings = []
+        self.steps: Dict[str, str] = {}
+
+    def step(self, key, status, note=""):
+        self.steps[key] = status
+
+    def spent(self, points):
+        pass
+
+
+def run_kind(key: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    kind = jobs.KINDS[key]
+    return asyncio.run(kind.run(_Ctx(), kind.validate(params)))
+
+
+def section(doc: Dict[str, Any], key: str) -> Dict[str, Any]:
+    return next(s for s in doc["sections"] if s.get("key") == key)
+
+
+def all_renders(doc: Dict[str, Any]) -> str:
+    md = D.to_markdown(doc)
+    html = D.to_html(doc)
+    xlsx = D.to_xlsx(doc)
+    assert "<script" not in html and html.startswith("<!DOCTYPE html>")
+    assert xlsx[:2] == b"PK"
+    return md
+
+
+# ── 测试环境本身：不许碰真的付费数据源 ────────────────────────────────────────
+
+def test_tests_never_reach_real_sorftime():
+    """conftest 第八件：开发机 .env 里有真 Key，测试里读不到；地址指到没人听的端口。
+
+    不断言「没配置」：别的测试会往（沙箱里的）系统配置写一个假 key，全量跑时 configured() 为真是正常的。
+    要守的是「就算配置了，也打不到真 Sorftime、用不上真 Key」。"""
+    assert st._SORFTIME_BASE.startswith("http://127.0.0.1:9")
+    assert not str(st._secret_env.get("SORFTIME_KEY", "") or "").strip()
+
+
+def test_reloading_config_does_not_pull_the_real_env_file(monkeypatch):
+    """conftest 第九件。2026-12-02 实测的漏法：harvest 把置空的变量摘走 → 别的测试 reload(config)
+    → load_dotenv 发现变量不在，把开发机 server/.env 里的真 Key 灌回来。"""
+    import dotenv
+
+    from app.core import config
+    monkeypatch.delenv("SORFTIME_KEY", raising=False)
+    dotenv.load_dotenv(config._ROOT / "server" / ".env")
+    assert "SORFTIME_KEY" not in os.environ
+
+
+# ── 取数失败要分清是哪一种 ─────────────────────────────────────────────────
+
+def _session_with(monkeypatch, behave):
+    import httpx
+
+    async def fake_call_tool(client, tool, args, call_id=1):
+        return behave(tool, httpx)
+    monkeypatch.setattr(st, "_call_tool", fake_call_tool)
+    return fetch.Session(None)
+
+
+def test_session_tells_unreachable_from_no_data(monkeypatch):
+    def behave(tool, httpx):
+        if tool == "keyword_detail":
+            raise httpx.ConnectError("All connection attempts failed")
+        if tool == "keyword_trend":
+            raise RuntimeError("MCP error: 积分不足")
+        if tool == "keyword_extends":
+            return "未查询到相关数据"
+        return {"ok": 1}
+    s = _session_with(monkeypatch, behave)
+    (d1, e1), (d2, e2), (d3, e3), (d4, e4) = asyncio.run(s.many(
+        [("keyword_detail", {}), ("keyword_trend", {}), ("keyword_extends", {}), ("keyword_search_results", {})]))
+    assert [c["kind"] for c in s.calls] == ["transport", "service", "nodata", None]
+    assert d4 == {"ok": 1} and e4 is None
+    assert s.unreachable(e1).startswith("连不上 Sorftime")
+    assert s.unreachable(e2, e3) is None           # 数据源报错 / 真没数据：交给调用方说「查不到」
+    assert s.spent() == fetch.COST["keyword_search_results"]
+
+
+def test_unreachable_sorftime_is_not_reported_as_no_data(offline, monkeypatch):
+    """连不上时说「没有这个词的数据，换个说法」是在误导人（2026-12-02 全量测试里看到的真实报错）。"""
+    @asynccontextmanager
+    async def _open(cls=None, on_spent=None):
+        yield fetch.Session(None)
+    monkeypatch.setattr(fetch.Session, "open", classmethod(lambda cls, on_spent=None: _open()))
+    _session_with(monkeypatch, lambda tool, httpx: (_ for _ in ()).throw(httpx.ConnectError("All connection attempts failed")))
+    with pytest.raises(RuntimeError) as ei:
+        run_kind("market_keyword", {"keyword": "yoga mat", "site": "US"})
+    assert "连不上 Sorftime" in str(ei.value) and "换一个" not in str(ei.value)
+
+
+# ── 纯函数口径 ───────────────────────────────────────────────────────────────
+
+def test_click_conversion_is_undefined_without_clicks():
+    assert M.click_conversion(80407, 968500) == 8.3
+    assert M.click_conversion(0, 0) is None          # 点击为 0：没有定义，不是 0%
+    assert M.click_conversion(5, -1) is None         # -1 = 没公布
+    assert M.click_conversion(0, 100) == 0.0         # 有点击没成交：真实的 0%
+
+
+def test_complete_months_drops_the_running_month():
+    s = [("2026-10", 1.0), ("2026-11", 2.0), ("2026-12", 3.0)]
+    assert M.complete_months(s, TODAY) == s[:2]
+    assert M.complete_months([("2026-12-01", 5.0)], TODAY) == [("2026-12-01", 5.0)]   # 日序列不动
+
+
+def test_review_span_flags_stale_reviews():
+    rows = [{"date": "2025-10-11"}, {"date": "2025-08-08"}, {"date": ""}]
+    span = M.review_span(rows, TODAY)
+    assert span["first"] == "2025-08-08" and span["last"] == "2025-10-11" and span["age_days"] == 417 and span["stale"]
+    assert M.review_span([], TODAY)["stale"] is False
+
+
+def test_traffic_summary_counts_all_gaps_not_the_truncated_list():
+    rows = [{"keyword": f"k{i}", "search_volume": 20000 + i, "organic": {"page": 2, "pos": 1, "of": 48}, "ad": None}
+            for i in range(21)]
+    ts = M.traffic_summary(rows)
+    assert ts["gap_count"] == 21 and len(ts["gaps"]) == 10
+
+
+def test_bsr_daily_and_bullets_and_zero_days():
+    data = [{"node_id": "1", "name": "Mats", "rank": [{"date": "2026-06-06", "value": 2}, {"date": "2026-06-07", "value": -1}]}]
+    assert M.bsr_daily(data) == [{"node": "1", "name": "Mats", "series": [("2026-06-06", 2.0)]}]
+    assert M.bullets_of("A : x<br>B : y<br/><b>C</b><br>") == ["A : x", "B : y", "C"]
+    assert M.zero_days([("d1", 0.0), ("d2", 3.0), ("d3", 0.0)]) == 2
+
+
+def test_weighted_growth_and_keyword_coverage():
+    rows = [{"search_volume": 100, "growth_3m": -20.0}, {"search_volume": 300, "growth_3m": 0.0},
+            {"search_volume": 50, "growth_3m": None}]
+    assert M.weighted_growth(rows) == -5.0
+    cov = M.keyword_coverage("Thick Yoga Mats for workout", ["yoga mat", "thick yoga mat", "pilates"])
+    assert cov["hit"] == ["yoga mat", "thick yoga mat"] and cov["miss"] == ["pilates"]
+
+
+def test_pit_competition_parses_the_documented_format():
+    assert M.pit_competition(["总坑位,1384,266,5.20", "坏数据"]) == [{"type": "总坑位", "asins": 1384.0, "slots": 266.0, "ratio": 5.2}]
+
+
+# ── 打法推荐的算术 ───────────────────────────────────────────────────────────
+
+def test_economics_hand_checked():
+    products = [{"price": 30.0 + i * 0.1, "fba_fee": 6.0} for i in range(6)]
+    e = playbook.economics(price=30.0, price_basis="用户", price_note="", products=products, cost=8.0, sourcing={},
+                           return_rate=None, conversion=10.0)
+    # 30 − 4.5（15%）− 6 − 8 = 11.5；11.5 / 30 = 38.3%；×0.7 = 26.8%；CPC 上限 30 × 10% × 26.8% = 0.80
+    assert e["pre_ad_profit"] == 11.5 and e["breakeven_acos"] == 38.3 and e["target_acos"] == 26.8 and e["max_cpc"] == 0.8
+    assert not e["conversion_assumed"]
+
+
+def test_economics_missing_cost_is_reported_not_guessed():
+    e = playbook.economics(price=30.0, price_basis="用户", price_note="", products=[], cost=None, sourcing={},
+                           return_rate=None, conversion=None)
+    assert e["ok"] is False and e["pre_ad_profit"] is None and e["conversion_assumed"]
+    assert any("FBA" in m for m in e["missing"]) and any("采购" in m for m in e["missing"])
+
+
+def test_bids_do_not_borrow_main_conversion_for_a_real_zero():
+    rows = [{"keyword": "a", "bid": 1.0, "click_conversion": 0.0}, {"keyword": "b", "bid": 1.0, "click_conversion": None}]
+    out = playbook.bids(rows, 30.0, 30.0, 10.0)
+    assert out[0]["conv_used"] == 0.0 and out[0]["cap"] == 0.0 and out[0]["suggest"] is None and not out[0]["conv_from_main"]
+    assert out[1]["conv_used"] == 10.0 and out[1]["cap"] == 0.9 and out[1]["conv_from_main"]
+
+
+def test_main_keyword_prefers_organic_page_one():
+    rows = [{"keyword": "mat", "search_volume": 222158, "organic": {"page": 1, "pos": 27}},
+            {"keyword": "yoga mat", "search_volume": 792588, "organic": {"page": 1, "pos": 2}},
+            {"keyword": "fitness", "search_volume": 999999, "organic": {"page": 3, "pos": 1}}]
+    assert playbook.main_keyword(rows) == "yoga mat"
+
+
+def test_review_tally_drops_invented_topics_and_ids():
+    rows = [{"star": 1.0, "title": "t", "content": "c" * 50}, {"star": 2.0, "title": "t2", "content": "d" * 50}]
+    data = {"topics": ["耐用性"], "tags": {"n0": ["耐用性", "编的"], "n1": "耐用性", "n7": ["耐用性"], "x": ["耐用性"]}}
+    out = deep.tally(rows, "n", data)
+    assert out == [{"topic": "耐用性", "count": 2, "share": 100.0, "avg_star": 1.5, "sample": out[0]["sample"]}]
+    assert deep.tally(rows, "n", "不是 JSON") == []
+
+
+# ── 各报告离线端到端（真实录制的数据）───────────────────────────────────────
+
+def test_market_keyword_report(offline):
+    res = run_kind("market_keyword", {"keyword": "yoga mat", "site": "US"})
+    doc = res["doc"]
+    assert doc["verdict"]["label"] == "进入难度高"
+    md = all_renders(doc)
+    assert "8.3%" in md                                   # 点击转化 80407 / 968500
+    assert "| mat yoga | 场景词 | 2,650 | 0.90 | — |" in md   # 没点击的词显示 —，不是 0%
+    assert "数据源标注 5月" in md
+    assert res["spent"] == fetch.cost_of(["keyword_detail", "keyword_trend", "keyword_extends", "keyword_search_results",
+                                          "category_search_from_product_name", "similar_product_feature", "potential_product",
+                                          "category_report", "category_products"])
+
+
+def test_market_asin_report(offline):
+    res = run_kind("market_asin", {"asin": "B07H9PZGSP", "site": "US"})
+    doc = res["doc"]
+    # 完整月：10 月 49,078 + 11 月 36,963 + 9 月 27,032 vs 6~8 月，当月（12 月，其实是近 30 天）不算
+    assert doc["verdict"]["label"] == "在涨" and "+60.5%" in doc["verdict_text"]
+    md = all_renders(doc)
+    assert "| 大词自然位不在首页 | 21 个 |" in md
+    assert "距今 417 天" in md                              # 评论偏旧要写出来
+    assert "近一个月购买（页面标的 x+）" in md
+    assert "所在类目：Mats" in md                          # 细分类目取最后一级
+
+
+def test_playbook_keyword_numbers_are_consistent(offline):
+    res = run_kind("playbook", {"query": "yoga mat", "site": "US", "price": "29.99"})
+    f, doc = res["facts"], res["doc"]
+    lines = {k: float(v.split("（")[0].replace(",", "")) for k, v in f["单件经济"].items()}
+    pre = round(lines["售价"] - lines["佣金"] - lines["FBA 配送费"] - lines["采购 + 头程"] - lines["退货损失"], 2)
+    assert abs(pre - f["广告前利润"]) <= 0.02
+    assert f["盈亏平衡ACoS%"] == round(f["广告前利润"] / 29.99 * 100, 1)
+    # 主词 ACoS 按用户售价算：1.51 ÷ (29.99 × 8.3%)
+    assert f["主词ACoS%（按用户售价）"] == round(1.51 / (29.99 * 0.083) * 100, 1)
+    bids = section(doc, "bids")["blocks"][1]["rows"]
+    main = next(r for r in bids if r[0] == "yoga mat")
+    if main[-1]["v"] == "太贵，先不投":                        # 结论不能和出价表打架
+        assert doc["verdict"]["label"] != "利润撑得起广告"
+    all_renders(doc)
+
+
+def test_playbook_asin_mode_uses_the_competitor(offline):
+    res = run_kind("playbook", {"mode": "asin", "query": "B07H9PZGSP", "site": "US"})
+    f = res["facts"]
+    assert f["主关键词"] == "yoga mat"
+    assert f["单件经济"]["售价"].startswith("26.13（实测：对标竞品现价")
+    assert f["单件经济"]["FBA 配送费"].startswith("14.69（实测：对标竞品自己的")
+    assert "12.2%" in f["单件经济"]["佣金"]
+
+
+def test_deep_keyword(offline):
+    res = run_kind("deep_keyword", {"keyword": "yoga mat", "site": "US", "asin": "B07H9PZGSP"})
+    keys = [s.get("key") for s in res["doc"]["sections"]]
+    assert "trend" not in keys and "category" not in keys and "mine" in keys
+    assert "第 1 页第 2 位" in all_renders(res["doc"])
+
+
+def test_deep_competitor(offline):
+    res = run_kind("deep_competitor", {"asin": "B07H9PZGSP", "site": "US"})
+    assert res["doc"]["verdict"]["label"] == "自然流量为主"
+    assert res["facts"]["流量词数"] == 60
+    all_renders(res["doc"])
+
+
+def test_deep_traffic_detects_rebound_after_a_spike(offline):
+    res = run_kind("deep_traffic", {"asin": "B07H9PZGSP", "site": "US"})
+    doc = res["doc"]
+    assert doc["verdict"]["label"] == "冲高后回落"
+    causes = section(doc, "causes")["blocks"][0]["rows"]
+    assert causes[0][0]["v"] == "对比基数偏高（前一段冲高）"
+    assert not any("子类排名" in r[0]["v"] for r in causes)   # 1 → 1.5 名不算排名下滑
+    assert [c for c in FakeSession.log if c["tool"] == "product_trend" and c["args"].get("type") == "ReviewCount"] == []
+    all_renders(doc)
+
+
+def test_deep_traffic_aligns_daily_series_to_last_sales_day(offline):
+    """Sorftime 按天趋势多给一个「明天」：销量那天是 -1，价格 / 排名却顺延了当天值。
+    价格、排名必须截到销量最后一个有效日，窗口才是同一段日子；价格涨跌不着色。"""
+    res = run_kind("deep_traffic", {"asin": "B07H9PZGSP", "site": "US"})
+    doc = res["doc"]
+    charts = [b for s in doc["sections"] for b in s["blocks"] if b["t"] == "columns"]
+    sales, price = charts[0]["points"], charts[1]["points"]
+    assert sales[-1][0] == "2026-12-02" and price[-1][0] == "2026-12-02"    # 原始价格到 12-03
+    assert price[0][0] == sales[0][0] and charts[1].get("line") is True and not charts[0].get("line")
+    win = section(doc, "windows")["blocks"][0]
+    price_row = next(r for r in win["rows"] if str(r[0]).startswith("价格"))
+    assert "tone" not in price_row[3] and "tone" not in price_row[6]
+    assert M.clip_to([("2026-12-01", 1.0), ("2026-12-03", 2.0)], "2026-12-02") == [("2026-12-01", 1.0)]
+    assert M.clip_to([("2026-12-01", 1.0)], None) == [("2026-12-01", 1.0)]
+
+
+def test_deep_reviews_counts_by_program(offline):
+    res = run_kind("deep_reviews", {"asin": "B07H9PZGSP", "site": "US"})
+    neg = section(res["doc"], "neg")["blocks"][0]["rows"]
+    assert sum(r[1]["n"] for r in neg) == 40                    # 40 条差评，编号外和编造的主题都没算进去
+    assert "AI 编出来的主题" not in all_renders(res["doc"])
+
+
+def test_deep_listing_flags_lost_keywords(offline):
+    res = run_kind("deep_listing", {"asins": "B07H9PZGSP", "site": "US"})
+    row = section(res["doc"], "verdict")["blocks"][0]["rows"][0]
+    assert row[-1]["v"].startswith("丢了原来覆盖的词")
+    assert res["doc"]["verdict"]["label"] == "1 个要人工看"
+
+
+def test_listing_validation():
+    with pytest.raises(ValueError):
+        deep._validate_listing({"asins": []})
+    with pytest.raises(ValueError):
+        deep._validate_listing({"asins": ["B07H9PZGSP"] * 1 + [f"B0000000{i:02d}" for i in range(5)]})
+    p = deep._validate_listing({"asins": "b07h9pzgsp, B07H9PZGSP", "fields": ["title", "nope"]})
+    assert p["asins"] == ["B07H9PZGSP"] and p["fields"] == ["title"] and p["site"] == "US"
+
+
+# ── 任务生命周期 ─────────────────────────────────────────────────────────────
+
+def test_job_lifecycle(offline):
+    async def main():
+        meta = jobs.create("deep_competitor", {"asin": "B07H9PZGSP", "site": "US"})
+        assert meta["status"] == "queued" and meta["estimate"] == 5      # 详情 1 + 流量词 3 页 + 核心词 1
+        done = await jobs.wait(meta["id"])
+        assert done["status"] == "done" and done["result"]["doc"] and done["report_md"].startswith("# 竞品反查")
+        assert done["verdict"]["label"] == "自然流量为主" and done["spent"] == 5
+        assert [m["id"] for m in jobs.list_jobs(group="deep")] == [meta["id"]]
+        assert jobs.list_jobs(group="market") == []
+        assert jobs.delete(meta["id"]) and jobs.get(meta["id"]) is None
+        assert jobs.get("../etc") is None
+
+    asyncio.run(main())
+
+
+def test_job_failure_is_recorded(offline, monkeypatch):
+    async def no_data(self, tool, args):
+        return None, "nope"
+    monkeypatch.setattr(FakeSession, "call", no_data)
+
+    async def main():
+        meta = jobs.create("market_asin", {"asin": "B07H9PZGSP", "site": "US"})
+        done = await jobs.wait(meta["id"])
+        assert done["status"] == "failed" and "查不到这个 ASIN" in done["error"]
+        assert done["result"] is None
+
+    asyncio.run(main())
+
+
+def test_sweep_marks_interrupted_jobs_failed(tmp_path, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    jd = tmp_path / "users" / "7" / "insight" / "abc123abc123"
+    jd.mkdir(parents=True)
+    (jd / "meta.json").write_text(json.dumps({"id": "abc123abc123", "status": "running",
+                                              "steps": [{"key": "a", "status": "running"}]}), encoding="utf-8")
+    assert jobs.sweep_interrupted() == 1
+    meta = json.loads((jd / "meta.json").read_text(encoding="utf-8"))
+    assert meta["status"] == "failed" and meta["steps"][0]["status"] == "skipped"
+
+
+def test_validation_errors():
+    with pytest.raises(ValueError):
+        jobs.create("nope", {})
+    with pytest.raises(ValueError):
+        jobs.KINDS["market_asin"].validate({"asin": "123"})
+    with pytest.raises(ValueError):
+        jobs.KINDS["playbook"].validate({"query": "x", "price": "abc"})
+    with pytest.raises(ValueError):
+        jobs.KINDS["playbook"].validate({"query": "x", "price": "0"})        # 售价 0 不合法
+    p = jobs.KINDS["playbook"].validate({"query": "x", "cost": "0", "marketplace": "gb"})
+    assert p["cost"] == 0.0 and p["price"] is None and p["site"] == "UK"     # 成本 0 是真实的 0，不能被吞
+
+
+# ── 路由：权限、下载 ─────────────────────────────────────────────────────────
+
+def _client(user: Dict[str, Any]):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.routers import insight as router_mod
+    app = FastAPI()
+    app.include_router(router_mod.router, prefix="/api/insight")
+    # 用路由模块自己握着的那个函数当键：别的测试会 reload(app.core.security)，那之后从 security 现取的
+    # require_user_info 已经是另一个对象，覆盖落空 → 401（全量跑才出现，见 test_cockpit_routes 同款注释）
+    app.dependency_overrides[router_mod.require_user_info] = lambda: user
+    return TestClient(app)
+
+
+def test_router_requires_sorftime(monkeypatch, tmp_path):
+    monkeypatch.setattr(jobs, "root_dir", lambda: _mk(tmp_path / "insight"))
+    # 显式造出「没配 Sorftime」：全量跑时别的测试会往系统配置里写假 key，不能指望全局状态是空的
+    from app.core import hub_settings, secret_env
+    real_get = hub_settings.get
+    monkeypatch.setattr(hub_settings, "get", lambda k, *a, **kw: "" if k == "sorftime_key" else real_get(k, *a, **kw))
+    real_secret = secret_env.get
+    monkeypatch.setattr(secret_env, "get", lambda k, d="": "" if k == "SORFTIME_KEY" else real_secret(k, d))
+    with _client({"role": "admin", "email": "a"}) as c:
+        r = c.post("/api/insight/jobs", json={"kind": "market_keyword", "params": {"keyword": "yoga mat"}})
+        assert r.status_code == 400 and "Sorftime" in r.json()["detail"]
+        assert c.get("/api/insight/kinds").json()["configured"] is False
+
+
+def test_router_end_to_end_and_downloads(offline):
+    with _client({"role": "admin", "email": "a"}) as c:
+        r = c.post("/api/insight/estimate", json={"kind": "deep_traffic", "params": {"asin": "B07H9PZGSP"}})
+        assert r.json() == {"estimate": 17}
+        r = c.post("/api/insight/jobs", json={"kind": "deep_traffic", "params": {"asin": "B07H9PZGSP", "site": "US"}})
+        assert r.status_code == 200, r.text
+        jid = r.json()["id"]
+        for _ in range(200):
+            job = c.get(f"/api/insight/jobs/{jid}").json()
+            if job["status"] in ("done", "failed"):
+                break
+            asyncio.run(asyncio.sleep(0.02))
+        assert job["status"] == "done", job.get("error")
+        for fmt, ctype in (("html", "text/html"), ("md", "text/markdown"), ("xlsx", "spreadsheetml"), ("json", "application/json")):
+            d = c.get(f"/api/insight/jobs/{jid}/download", params={"fmt": fmt})
+            assert d.status_code == 200 and ctype in d.headers["content-type"], fmt
+            assert "filename*=UTF-8''" in d.headers["content-disposition"]
+        assert c.get(f"/api/insight/jobs/{jid}/download", params={"fmt": "pdf"}).status_code == 400
+        assert c.get("/api/insight/jobs/zzzzzzzzzzzz").status_code == 404
+        assert c.get("/api/insight/jobs", params={"group": "deep"}).json()[0]["id"] == jid
+        assert c.post("/api/insight/jobs", json={"kind": "market_asin", "params": {"asin": "bad"}}).status_code == 400
+
+
+def test_router_deep_tools_need_the_tools_module(offline):
+    with _client({"role": "user", "email": "u", "permissions": []}) as c:
+        kinds_ = {k["key"] for k in c.get("/api/insight/kinds").json()["kinds"]}
+        assert "market_keyword" in kinds_ and "playbook" in kinds_ and "deep_traffic" not in kinds_
+        r = c.post("/api/insight/jobs", json={"kind": "deep_traffic", "params": {"asin": "B07H9PZGSP"}})
+        assert r.status_code == 403
+    with _client({"role": "user", "email": "u", "permissions": ["tools"]}) as c:
+        assert "deep_traffic" in {k["key"] for k in c.get("/api/insight/kinds").json()["kinds"]}
+
+
+# ── 智能体桥接：老接口返回的字段一个不少 ─────────────────────────────────────
+
+def test_bridge_keeps_the_old_contract(offline):
+    from app.routers import deep_analysis, market
+    from app.routers import playbook as pb_router
+    m = asyncio.run(market.generate_report("keyword", "yoga mat", "US", "sorftime"))
+    assert {"id", "mode", "query", "marketplace", "provider", "data_source", "data_source_label", "elapsed_s",
+            "warnings", "report"} <= set(m) and m["saved_to"] == "insight_jobs" and m["report"].startswith("# 市场调研")
+    p = asyncio.run(pb_router.generate_report("asin", "B07H9PZGSP", "US", "", "", "sorftime"))
+    assert {"id", "price", "cost", "report", "provider"} <= set(p) and p["report"].startswith("# 打法推荐")
+    d = asyncio.run(deep_analysis.generate_report("reviews", "B07H9PZGSP", "US"))
+    assert d["saved_to"] == "insight_jobs" and d["title"] == "评论聚类" and d["report"]
+
+
+def test_bridge_raises_with_the_job_error(offline, monkeypatch):
+    async def boom(self, tool, args):
+        return None, "nope"
+    monkeypatch.setattr(FakeSession, "call", boom)
+    with pytest.raises(RuntimeError, match="查不到这个 ASIN"):
+        asyncio.run(bridge.run("deep_traffic", {"asin": "B07H9PZGSP"}))

@@ -1,0 +1,6 @@
+"""把所有报告类型注册进 jobs.KINDS（各模块 import 时自注册）。路由和智能体桥接都先调 load()。"""
+from __future__ import annotations
+
+
+def load() -> None:
+    from app.services.insight import deep, market, playbook  # noqa: F401

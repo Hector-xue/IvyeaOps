@@ -1,0 +1,78 @@
+"""AI 解读：只拿程序算好的事实包写解读，主脑不在线 / 超时时报告照样成立。"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+from typing import Any, Dict, Optional
+
+AI_TIMEOUT_S = 300.0
+
+RULES = (
+    "规则：只引用下面给出的数字，没有的数不要编；不要承诺销量或利润；"
+    "结论必须与给定的程序结论一致，不许改判；不要写「好的」「我先」之类的过程话，直接写正文；"
+    "列表用 1. 2. 3. 或 -，不要用 [ ] 勾选框。"
+)
+
+
+async def interpret(task: str, structure: str, facts: Dict[str, Any], *, limit: int = 900) -> Dict[str, Any]:
+    """task：你是谁、要写给谁；structure：固定的小标题结构。返回 {text, provider, error}。"""
+    from app.services import ai_synthesis_service as ai
+    prompt = (f"{task}\n请用中文 Markdown 写，结构固定为：\n{structure}\n{RULES}总长不超过 {limit} 字。\n\n"
+              f"事实（JSON，数字由程序从数据源取得并计算）：\n{json.dumps(facts, ensure_ascii=False, indent=1, default=str)}")
+    try:
+        provider, text = await asyncio.wait_for(ai.run_text_chain(prompt, agent_retrieval=False), AI_TIMEOUT_S)
+        return {"text": _clean(text), "provider": provider, "error": None}
+    except asyncio.TimeoutError:
+        return {"text": "", "provider": None, "error": f"AI 超过 {int(AI_TIMEOUT_S)} 秒没写完，数据部分不受影响"}
+    except Exception as exc:  # noqa: BLE001 — 主脑不在线时报告照样成立
+        return {"text": "", "provider": None, "error": str(exc)[:300] or type(exc).__name__}
+
+
+async def structured(task: str, schema_hint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """要 AI 回一段 JSON（评论打标签、Listing 改写）。返回 {data, provider, error}；解析不了算失败。"""
+    from app.services import ai_synthesis_service as ai
+    prompt = (f"{task}\n只输出一个 JSON，不要任何解释、不要代码块标记。格式：\n{schema_hint}\n\n"
+              f"输入：\n{json.dumps(payload, ensure_ascii=False, default=str)}")
+    try:
+        provider, text = await asyncio.wait_for(ai.run_text_chain(prompt, agent_retrieval=False), AI_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        return {"data": None, "provider": None, "error": f"AI 超过 {int(AI_TIMEOUT_S)} 秒没回"}
+    except Exception as exc:  # noqa: BLE001
+        return {"data": None, "provider": None, "error": str(exc)[:300] or type(exc).__name__}
+    data = parse_json(text)
+    if data is None:
+        return {"data": None, "provider": provider, "error": "AI 回的不是可解析的 JSON：" + text.strip()[:120]}
+    return {"data": data, "provider": provider, "error": None}
+
+
+def parse_json(text: str) -> Optional[Any]:
+    """从 AI 回答里抠出 JSON：容忍 ```json 代码块和前后多余的字。"""
+    if not text:
+        return None
+    s = text.strip()
+    m = re.search(r"```(?:json)?\s*(.+?)```", s, re.S)
+    if m:
+        s = m.group(1).strip()
+    for opener, closer in (("{", "}"), ("[", "]")):
+        a, b = s.find(opener), s.rfind(closer)
+        if a != -1 and b > a:
+            try:
+                return json.loads(s[a:b + 1])
+            except ValueError:
+                continue
+    return None
+
+
+_PREAMBLE = re.compile(r"^\s*(好的|好|明白|收到|我(先|来|会|将))[^\n]{0,60}\n+", re.S)
+
+
+def _clean(text: str) -> str:
+    """去掉开头的过程话（「好的，我先…」），去掉包在外面的 ```markdown 代码块。"""
+    s = (text or "").strip()
+    m = re.fullmatch(r"```(?:markdown|md)?\s*(.+?)```", s, re.S)
+    if m:
+        s = m.group(1).strip()
+    for _ in range(2):
+        s = _PREAMBLE.sub("", s, count=1)
+    return s.strip()

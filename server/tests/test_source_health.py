@@ -48,30 +48,42 @@ def _fresh_state(monkeypatch):
 
 # ── 契约登记表 ───────────────────────────────────────────────────────────────
 
+def _dict_keys(node):
+    """字面量字典里写死的键。``{**a, "type": …}`` 只取看得见的 type —— 展开的那部分另有地方登记。"""
+    if not isinstance(node, ast.Dict):
+        return None
+    keys = {k.value for k in node.keys if isinstance(k, ast.Constant)}
+    return keys or None
+
+
 def _calls():
-    """扫 app/ 下所有 _safe_call / _call：(工具, 常量参数集合, 文件)。参数不是字面量字典的跳过参数比对。"""
-    names = {t["name"] for t in TOOLS}
+    """扫 app/ 下所有 Sorftime 调用：(工具, 常量参数集合, 文件)。参数不是字面量字典的跳过参数比对。
+
+    认三种写法：``_safe_call(client, "工具", {…})`` / ``_call(…)``、统一报告引擎的 ``s.call("工具", {…})``、
+    以及它批量调用时的 ``("工具", {…})`` 元组（``s.many([...])``）。只认工具名在 tools/list 或登记表里的，
+    所以别处同名的 call() / 二元组不会误报。"""
+    names = {t["name"] for t in TOOLS} | set(sh.CONTRACT)
     out = []
     for f in sorted((ROOT / "app").rglob("*.py")):
         if any(x in f.name for x in _OTHER_SOURCES):
             continue
+        rel = f.relative_to(ROOT).as_posix()
         for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(n, ast.Tuple) and len(n.elts) == 2 and isinstance(n.elts[0], ast.Constant) \
+                    and n.elts[0].value in names and isinstance(n.elts[1], ast.Dict):
+                out.append((n.elts[0].value, _dict_keys(n.elts[1]), rel))
+                continue
             if not isinstance(n, ast.Call):
                 continue
             fn = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
-            if fn not in ("_safe_call", "_call"):
+            if fn not in ("_safe_call", "_call", "call"):
                 continue
             idx = next((i for i, a in enumerate(n.args) if isinstance(a, ast.Constant) and isinstance(a.value, str)
-                        and (a.value in names or a.value in sh.CONTRACT)), None)
+                        and a.value in names), None)
             if idx is None:
                 continue
-            tool = n.args[idx].value
-            params = None
-            if idx + 1 < len(n.args) and isinstance(n.args[idx + 1], ast.Dict):
-                keys = n.args[idx + 1].keys
-                if all(isinstance(k, ast.Constant) for k in keys):
-                    params = {k.value for k in keys}
-            out.append((tool, params, f.relative_to(ROOT).as_posix()))
+            params = _dict_keys(n.args[idx + 1]) if idx + 1 < len(n.args) else None
+            out.append((n.args[idx].value, params, rel))
     return out
 
 

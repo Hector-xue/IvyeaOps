@@ -128,6 +128,16 @@ async def generate_report(mode: str, query: str, marketplace: str,
     marketplace = (marketplace or "US").strip().upper()
     data_source = _normalize_data_source(data_source)
 
+    # Sorftime 走统一报告引擎：程序算数、AI 只解读，报告进「市场调研」的新历史（同时有 HTML/Excel 下载）
+    from app.services.insight import bridge
+    if data_source == "sorftime" and bridge.available():
+        key = "market_asin" if mode == "asin" else "market_keyword"
+        res = await bridge.run(key, {"query": query, "marketplace": marketplace})
+        return {"id": res["id"], "mode": mode, "query": query, "marketplace": marketplace,
+                "provider": res["provider"], "data_source": data_source, "data_source_label": _source_label(data_source),
+                "elapsed_s": res["elapsed_s"], "warnings": res["warnings"], "report": res["report"],
+                "saved_to": "insight_jobs", "verdict": res["job"].get("verdict")}
+
     async def _noop(*_a) -> None:
         return None
 

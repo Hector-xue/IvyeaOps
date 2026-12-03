@@ -114,6 +114,10 @@ def test_product_detail_node():
     payload = {"doc": {}, "data": {"sub_category": [["Baking Mats", "3736921", 879, "20261031"]]}}
     assert parse.node_of_product_detail(payload) == ("3736921", "Baking Mats")
     assert parse.node_of_product_detail({"doc": {}, "data": {}}) == ("", "")
+    # 实测返回从大类排到细类：要的是最后那个细分类目，不是上级大类
+    two = {"doc": {}, "data": {"sub_category": [["Sports & Outdoors", "3375251", "3120", "20261202"],
+                                                ["Yoga Mats", "3422301", "8", "20261202"]]}}
+    assert parse.node_of_product_detail(two) == ("3422301", "Yoga Mats")
 
 
 def test_voc_aggregate():

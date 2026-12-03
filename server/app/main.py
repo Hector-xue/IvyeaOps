@@ -52,6 +52,7 @@ from app.routers import git as git_router
 from app.routers import setup as setup_router
 from app.routers import deep_analysis as deep_analysis_router
 from app.routers import selection as selection_router
+from app.routers import insight as insight_router
 from app.routers import skill_tools as skill_tools_router
 from app.routers import autofix as autofix_router
 from app.routers import lingxing as lingxing_router
@@ -141,6 +142,15 @@ async def lifespan(app: FastAPI):
             logger.warning("marked %s interrupted selection jobs as failed", n)
     except Exception as e:
         logger.warning("selection sweep skipped: %s", e)
+
+    # 统一报告任务（市场调研 / 打法推荐 / 深度分析）：同上，没跑完的标成失败。
+    try:
+        from app.services.insight.jobs import sweep_interrupted as _sweep_insight
+        n = _sweep_insight()
+        if n:
+            logger.warning("marked %s interrupted insight jobs as failed", n)
+    except Exception as e:
+        logger.warning("insight sweep skipped: %s", e)
 
     # Rescue ghost "running" jobs left behind by a prior crash/restart:
     # _live_jobs is empty on boot, so anything status=running on disk is stale.
@@ -721,6 +731,8 @@ app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])
 app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])
+# 统一报告任务：市场调研 / 打法推荐对所有注册用户开放；深度分析类型在路由里按 kind 再查「分析工具」权限
+app.include_router(insight_router.router, prefix="/api/insight", tags=["insight"])
 app.include_router(home_router.router, prefix="/api/home", tags=["home"])
 app.include_router(assistant_router.router, prefix="/api/assistant", tags=["assistant"])
 app.include_router(help_router.router, prefix="/api", tags=["help"])
