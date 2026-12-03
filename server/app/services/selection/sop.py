@@ -190,11 +190,30 @@ def yoy(series: Sequence[Tuple[str, float]], months: int = 3) -> Optional[float]
     return round((now - before) / before * 100.0, 1) if before > 0 else None
 
 
-def seasonality(series: Sequence[Tuple[str, float]], years: int = 3) -> Dict[str, Any]:
-    """按自然月取最近 years 年的平均，峰谷比 = 最旺月 ÷ 最淡月。≥3 判强季节。"""
-    recent = list(series)[-12 * years:]
-    if len(recent) < 12:
-        return {"ratio": None, "peaks": [], "troughs": [], "strong": False, "by_month": {}}
+def _latest_run(series: Sequence[Tuple[str, float]]) -> List[Tuple[str, float]]:
+    """序列末尾那一段**连续**的月份（中间断档的话，只要断档之后那一段）。"""
+    rows = sorted(series)
+    def idx(m: str) -> int:
+        return int(m[:4]) * 12 + int(m[5:7])
+    start = len(rows) - 1
+    while start > 0 and idx(rows[start][0]) - idx(rows[start - 1][0]) == 1:
+        start -= 1
+    return rows[start:] if rows else []
+
+
+def seasonality(series: Sequence[Tuple[str, float]], years: int = 3, min_months: int = 24) -> Dict[str, Any]:
+    """按自然月取最近 years 年的平均，峰谷比 = 最旺月 ÷ 最淡月。≥3 判强季节。
+
+    只用末尾连续的那一段，且至少 min_months 个月（两个周期才看得出是不是年年如此）。
+    2026-12-03 实跑：日本站「ヨガマット」的搜索趋势 2022-12 直接跳到 2025-09，断了快三年，前后量级差十几倍；
+    原来按「最后 36 个点」当连续月份平均，算出「峰谷比 10.2 倍、1~4 月和 8 月是旺季」，是假的。"""
+    run = _latest_run(series)
+    if len(run) < min_months:
+        why = (f"数据源给的月度数据中间断档，断档后只有连续 {len(run)} 个月" if len(run) < len(list(series))
+               else f"数据源只给了 {len(run)} 个月")
+        return {"ratio": None, "peaks": [], "troughs": [], "strong": False, "by_month": {},
+                "reason": f"{why}，不够 {min_months} 个月，不判季节"}
+    recent = run[-12 * years:]
     buckets: Dict[int, List[float]] = {}
     for month, value in recent:
         buckets.setdefault(int(month[5:]), []).append(value)

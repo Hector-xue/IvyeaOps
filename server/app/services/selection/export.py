@@ -93,7 +93,8 @@ def to_markdown(r: Dict[str, Any]) -> str:
         ["点击转化率（90 天）", fmt_pct(detail.get("click_conversion"))],
         ["关键词近 3 个月同比", fmt_pct(kw.get("keyword_yoy"))],
         ["季节性峰谷比", "—" if season.get("ratio") is None else f"{season['ratio']:.1f} 倍"],
-        ["旺季", "、".join(MONTH_ZH.get(str(m), str(m)) for m in season.get("peaks") or []) or "无明显旺季"],
+        ["旺季", "、".join(MONTH_ZH.get(str(m), str(m)) for m in season.get("peaks") or [])
+         or ("无明显旺季" if season.get("ratio") is not None else season.get("reason") or "—")],
         ["货流值（CPC ÷ 均价）", fmt_pct(kw.get("flow_value"))],
         ["长尾词搜索量占比", fmt_pct(kw.get("long_tail_share"))],
     ])]
@@ -305,13 +306,15 @@ def to_html(r: Dict[str, Any]) -> str:
     season = kw.get("season") or {}
     detail = kw.get("detail") or {}
     peaks = season.get("peaks") or []
-    peak_text = "、".join(MONTH_ZH.get(str(m), str(m)) for m in peaks) or "无明显旺季"
+    peak_text = "、".join(MONTH_ZH.get(str(m), str(m)) for m in peaks) or (
+        "无明显旺季" if season.get("ratio") is not None else season.get("reason") or "没判")
     body.append(kit.section(
         "需求与流量",
         kit.stats([("主关键词月搜索量", fmt_num(detail.get("search_volume")), kw.get("main") or ""),
                  ("CPC", _money(detail.get("cpc"), cur)),
                  ("货流值（CPC ÷ 均价）", fmt_pct(kw.get("flow_value")), "卖 100 块的货买一次点击要花多少，越低越好"),
-                 ("季节性峰谷比", "—" if season.get("ratio") is None else f"{season['ratio']:.1f} 倍", "旺季 " + peak_text)]),
+                 ("季节性峰谷比", "—" if season.get("ratio") is None else f"{season['ratio']:.1f} 倍",
+                  ("旺季 " + peak_text) if season.get("ratio") is not None else peak_text)]),
         kit.block("搜索量走势（近 36 个月）", kit.columns([(t["month"], t["volume"]) for t in kw.get("trend") or []],
                                                 highlight_months=peaks))
         if len(kw.get("trend") or []) > 1 else "",

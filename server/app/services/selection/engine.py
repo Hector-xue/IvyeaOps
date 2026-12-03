@@ -342,7 +342,10 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         errs = [e for e in [err1, *errs] if e]
         warnings += errs
         ctx.step("keywords", _status(sum(1 for x in (cat_kws, detail, kw_trend) if x), 3), "；".join(errs)[:300])
-        season = sop.seasonality(kw_trend if len(kw_trend) >= 24 else trend)
+        # 关键词趋势优先（年份长）；它断档或不够两年时退回类目趋势
+        season = sop.seasonality(kw_trend)
+        if season.get("ratio") is None:
+            season = sop.seasonality(trend)
         avg_price = (band or {}).get("median_price") or result["market"]["avg_price"]
         result["keywords"] = {
             "main": main_kw, "detail": detail,

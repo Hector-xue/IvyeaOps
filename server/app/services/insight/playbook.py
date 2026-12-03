@@ -5,6 +5,7 @@ AI 只在这些数上写打法正文。
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from app.services.insight import ai, common as C, doc as D, fetch, jobs, metrics as M
@@ -237,13 +238,17 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
                      bench_referral_rate=M.pct(fetch.val(bench["detail"].get("platform_fee")), bench_price) if bench else None)
     # 主词 ACoS 按你的售价重算：CPC ÷（售价 × 点击转化率）。数据源的理论 ACoS 用前三页均价，
     # 售价比均价低时会严重低估（yoga mat：数据源 35%，按 29.99 美元算是 60.7%）。
+    assumed = bool(econ["conversion_assumed"])
+    conv_txt = C.p1(econ["conversion"]) + ("（假设）" if assumed else "")
     if cpc and price and econ["conversion"]:
         acos_kw = round(cpc / (price * econ["conversion"] / 100) * 100, 1)
-        acos_how = f"CPC {C.n2(cpc)} ÷（售价 × 转化率 {C.p1(econ['conversion'])}）"
+        acos_how = f"CPC {C.n2(cpc)} ÷（售价 × 转化率 {conv_txt}）"
     else:
         acos_kw, acos_how = acos_src, "数据源理论值（按前三页均价算）"
     ext_rows = M.extend_rows(ext)
-    bid_rows = bids(ext_rows, price, econ["target_acos"], econ["conversion"] if not econ["conversion_assumed"] else None)
+    # 站点没有转化率（美国站以外都没有）时，结论和预算已经按假设值算了；出价表要用同一个数，不然
+    # 同一份报告里结论说「撑得起」、出价表却整张「缺转化率」、日预算「—」（2026-12-03 日本站实跑）
+    bid_rows = bids(ext_rows, price, econ["target_acos"], econ["conversion"])
     usable = [b for b in bid_rows if b["suggest"] is not None]
 
     # 预算：目标日单量 = 近 12 个月上架新品的月销中位数 ÷ 30；一半靠广告；点击 = 广告单 ÷ 转化率；预算 = 点击 × 加权出价
@@ -260,7 +265,10 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
     series = fetch.series(fetch.rec(trend).get("search_volume_trend"))
     season = sop.seasonality(series)
     peaks = season.get("peaks") if season.get("ratio") is not None else M.month_list(d.get("peak_season"))
-    timeline = M.launch_timeline(M.next_peak(peaks) if season.get("strong") or (season.get("ratio") or 0) >= 1.5 else None)
+    seasonal = bool(peaks) and (season.get("strong") or (season.get("ratio") or 0) >= 1.5)
+    target_peak, missed_peak = M.catchable_peak(peaks) if seasonal else (None, None)
+    # 最近的旺季赶不上时，按「今天下单」往后排、把下一个旺季放最后作参照 —— 不让人干等到明年再下单
+    timeline = M.launch_timeline(target_peak, from_today=bool(missed_peak))
     thr = M.review_threshold(serp_rows)
 
     # 结论：目标 ACoS 能不能盖过主词的理论 ACoS
@@ -278,6 +286,10 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
                    "text": f"盈亏平衡 {econ['breakeven_acos']}% ≥ 主词 ACoS {acos_kw}% > 目标 {econ['target_acos']}%"}
     else:
         verdict = {"label": "主词广告打不平", "tone": "bad", "text": f"盈亏平衡 {econ['breakeven_acos']}% < 主词 ACoS {acos_kw}%"}
+
+    if assumed and econ["ok"] and acos_kw is not None and verdict["tone"] != "bad" and verdict["label"] != "不投广告也亏":
+        verdict = {"label": verdict["label"] + "（估）", "tone": "warn",
+                   "text": f"转化率按 {ASSUMED_CONVERSION:g}% 假设：" + verdict["text"]}
 
     secs: List[Dict[str, Any]] = []
     secs.append(D.section("结论", [
@@ -309,11 +321,14 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
 
     if bid_rows:
         secs.append(D.section("关键词出价", [
+            D.note(f"该站点没有转化率数据，所有词按假设转化率 {ASSUMED_CONVERSION:g}% 算：建议出价只作开广告时的起步参考，"
+                   "跑 1~2 周后用广告报表里的真实转化率重算。", "warn") if assumed else None,
             D.note(f"可承受 CPC = 售价 × 该词点击转化率 × 目标 ACoS {C.p1(econ['target_acos'])}。没有转化率的词用主词的转化率（标 *）。"
                    "推荐出价不超过可承受线的按推荐出价；超出 50% 以内的压到可承受线；再贵的先不投。"),
             D.table(["关键词", "类型", "月搜索", "推荐出价", "转化率", "可承受 CPC", "建议出价", "处理"],
                     [[b["keyword"], b["kind"] or "—", C.c_num(b["search_volume"]), C.c_num(b["bid"], 2),
-                      D.cell(C.p1(b["conv_used"]) + (" *" if b["conv_from_main"] else ""), b["conv_used"]),
+                      D.cell(C.p1(b["conv_used"]) + ((" 假设" if assumed else " *") if b["conv_from_main"] else ""), b["conv_used"],
+                             tone="warn" if assumed and b["conv_from_main"] else None),
                       C.c_num(b["cap"], 2), C.c_num(b["suggest"], 2, tone="good" if b["suggest"] is not None else None),
                       D.cell(b["status"], tone={"按推荐出价": "good", "压到可承受线": "warn", "太贵，先不投": "bad"}.get(b["status"]))]
                      for b in bid_rows], num=[2, 3, 4, 5, 6], sheet="关键词出价"),
@@ -324,7 +339,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
          f"近 12 个月上架的 {fresh['count']} 个新品月销中位数 {C.n0(base_units)} ÷ 30" if fresh["count"] >= 3
          else f"首页第 11–20 名月销中位数 {C.n0(base_units)} ÷ 30（类目近 12 个月新品不足 3 个）"],
         ["其中靠广告", D.cell(C.n1(ad_orders), ad_orders), f"新品期按 {LAUNCH_AD_SHARE:.0%} 订单来自广告"],
-        ["需要的日点击", D.cell(C.n0(clicks), clicks), f"广告单 ÷ 点击转化率 {C.p1(econ['conversion'])}"],
+        ["需要的日点击", D.cell(C.n0(clicks), clicks), f"广告单 ÷ 点击转化率 {conv_txt}"],
         ["加权建议出价", D.cell(C.n2(avg_bid), avg_bid), "能投的词按搜索量加权"],
         [D.cell("新品期日预算", strong=True), D.cell(C.money(budget, cur), budget, strong=True), "日点击 × 加权建议出价"],
     ]
@@ -336,9 +351,19 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
         D.table(["节点", "日期", "说明"], [[t["label"], D.cell(t["date"] + ("（已过）" if t["late"] else ""),
                                                            tone="bad" if t["late"] else None), t["note"]] for t in timeline],
                 nowrap=[1], sheet="时间线"),
-        D.note("旺季：" + ("、".join(C.MONTH[m] for m in peaks) if peaks else "没有明显旺季")
-               + (f"，峰谷比 {season['ratio']:.1f} 倍" if season.get("ratio") else "")
-               + "。节点按生产 30 天、海运 45 天、入仓 14 天、旺季前 45 天开卖倒推；标「已过」的说明赶不上这一季。"),
+        D.note(f"赶不上 {missed_peak.year} 年 {missed_peak.month} 月开始的旺季（最晚要在 "
+               f"{(missed_peak - timedelta(days=M.LEAD_DAYS)).isoformat()} 下单）。上面按今天下单排"
+               + (f"，开卖时离下一个旺季（{target_peak.year} 年 {target_peak.month} 月）还有 "
+                  f"{(target_peak - date.fromisoformat(timeline[2]['date'])).days} 天，用来攒评论和转化。" if target_peak else "。"),
+               "warn") if missed_peak else None,
+        D.note(("季节：" + season["reason"] + (f"（数据源标注的旺季：{'、'.join(C.MONTH[m] for m in peaks)}，没拿来排期）" if peaks else "")
+                if season.get("reason") else
+                "旺季：" + ("、".join(C.MONTH[m] for m in peaks) if peaks else "没有明显旺季")
+                + (f"，峰谷比 {season['ratio']:.1f} 倍" if season.get("ratio") else ""))
+               + ("。节点按生产 30 天、海运 45 天、入仓 14 天、旺季前 45 天开卖倒推。" if target_peak and not missed_peak
+                  else "。节点按生产 30 天、海运 45 天、入仓 14 天往后排。" if target_peak
+                  else "。按今天下单往后排。" if not seasonal or season.get("reason")
+                  else "。往后两年都没有赶得上的旺季，按今天下单往后排。")),
     ], key="timeline"))
 
     secs.append(D.section("首页对标", [
@@ -374,6 +399,7 @@ def build(p: Dict[str, Any], kw: str, site: str, cur: str, detail: Any, trend: A
         "新品期": {"目标日单量": daily_orders, "广告日单": ad_orders, "日点击": clicks, "日预算": budget,
                 "排进第1页需要日销": pages.get("第1页")},
         "时间线": [f"{t['label']} {t['date']}{'（已过）' if t['late'] else ''}" for t in timeline],
+        "赶不上的旺季": missed_peak.isoformat() if missed_peak else None,
         "旺季": peaks, "首页前10评论最少": thr["min_top"], "首页前10评论中位数": thr["median_top"],
         "价格带": [{"区间": f"{b['lo']}-{b['hi']}", "销量占比%": b["share"]} for b in bands],
     }

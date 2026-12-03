@@ -177,7 +177,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
 
     signals = [
         M.demand_signal(sv),
-        M.trend_signal(yoy3, g12),
+        M.trend_signal(yoy3),
         M.competition_signal(st.get("top3_listing_sales_volume_share"), st.get("amazon_sales_volume_share"),
                              st.get("top3_brand_sales_volume_share")),
         M.threshold_signal(st.get("avg_ratings"), thr["min_top"]),
@@ -200,9 +200,9 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
             D.stat("每单广告成本", C.money(cpo, cur), f"理论 ACoS {C.p1(acos)}；仅美国站有"),
         ]),
         D.stats([
-            D.stat("3 个月复合增长", C.p1(g3, True), "数据源给的搜索量复合增长率", C.tone_signed(g3)),
-            D.stat("6 个月复合增长", C.p1(g6, True), tone=C.tone_signed(g6)),
-            D.stat("12 个月复合增长", C.p1(g12, True), tone=C.tone_signed(g12)),
+            D.stat("最新月比 2 个月前", C.p1(g3, True), "数据源叫「3 / 6 / 12 个月复合增长率」，实测是最新一个月和 2 / 5 / 11 个月前那一个月相比（单月对单月，受季节影响大）；看趋势请看「近 3 个月同比」", C.tone_signed(g3)),
+            D.stat("最新月比 5 个月前", C.p1(g6, True), tone=C.tone_signed(g6)),
+            D.stat("最新月比 11 个月前", C.p1(g12, True), tone=C.tone_signed(g12)),
             D.stat("Top3 商品点击 / 转化份额", f"{C.p1(fetch.num(d.get('share_click_rate')))} / {C.p1(fetch.num(d.get('share_conversion_rate')))}",
                    "点击和成交集中在前 3 个商品的程度"),
         ]),
@@ -217,9 +217,12 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
     secs.append(D.section("搜索趋势", [
         D.stats([
             D.stat("近 3 个月同比", C.p1(yoy3, True), "最近 3 个月合计 vs 去年同期", C.tone_signed(yoy3)),
-            D.stat("季节性峰谷比", "—" if season.get("ratio") is None else f"{season['ratio']:.1f} 倍", "≥3 倍算强季节"),
-            D.stat("旺季", "、".join(C.MONTH[m] for m in peaks) or "无明显旺季",
-                   "近 3 年同月平均 ≥ 全年均值 1.3 倍" + (f"；数据源标注 {src_peak}" if src_peak else "")),
+            D.stat("季节性峰谷比", "—" if season.get("ratio") is None else f"{season['ratio']:.1f} 倍",
+                   season.get("reason") or "≥3 倍算强季节"),
+            D.stat("旺季", "、".join(C.MONTH[m] for m in peaks) or ("—" if season.get("ratio") is None else "无明显旺季"),
+                   ("近 3 年同月平均 ≥ 全年均值 1.3 倍" + (f"；数据源标注 {src_peak}" if src_peak else ""))
+                   if season.get("ratio") is not None else
+                   ("程序没判（见左）；这是数据源的标注" if peaks else "程序没判（见左）")),
             D.stat("淡季", "、".join(C.MONTH[m] for m in season.get("troughs") or []) or "—"),
         ]),
         D.columns(last24, title="月搜索量（近 24 个月）", highlight=peaks) if len(last24) > 1 else
@@ -227,7 +230,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
     ], desc="缺的月份是数据源没给（-1），不当 0 画", key="trend"))
 
     serp_table = D.table(
-        ["#", "商品", "品牌", "价格", "月销", "Top100 份额", "评分", "评论"],
+        ["#", "商品", "品牌", "价格", "月销", "占这 20 个的销量", "评分", "评论"],
         [[r["rank"], C.c_product(r["title"], r["asin"], site), r["brand"], C.c_num(r["price"], 2), C.c_num(r["units"]),
           C.c_pct(r["share"]), C.c_num(r["rating"], 1), C.c_num(r["reviews"])] for r in serp_rows],
         title="自然位搜索结果（第 1 页前 20）", num=[0, 3, 4, 5, 6, 7], sheet="搜索结果")
@@ -314,11 +317,12 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
             D.stats([D.stat("长尾词搜索量占比", C.p1(lt), "3 个词及以上的词占这批词搜索量的比例"),
                      D.stat("词数", f"{len(ext_rows)} 个"),
                      D.stat("推荐出价中位数", C.money(M.median(r["bid"] for r in ext_rows), cur)),
-                     D.stat("12 个月在增长的词", f"{sum(1 for r in ext_rows if (r['growth_12m'] or 0) > 0)} 个")]),
+                     D.stat("最新月高于 11 个月前的词", f"{sum(1 for r in ext_rows if (r['growth_12m'] or 0) > 0)} 个",
+                            "单月对单月，受季节影响大")]),
             D.bars([{"label": m["kind"], "value": m["share"] or 0, "text": C.p1(m["share"]), "sub": f"{m['count']} 个词"}
                     for m in mix], title="词类型分布（按搜索量）"),
             D.note("点击转化 = 90 天成交 ÷ 90 天点击；数据源没公布点击的词显示「—」（不是 0%）。"),
-            D.table(["关键词", "类型", "月搜索", "推荐出价", "点击转化", "理论 ACoS", "12 个月复合增长"],
+            D.table(["关键词", "类型", "月搜索", "推荐出价", "点击转化", "理论 ACoS", "最新月比 11 个月前"],
                     [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_num(r["bid"], 2),
                       C.c_pct(r["click_conversion"]), C.c_pct(r["acos"]), C.c_pct(r["growth_12m"], True)] for r in ext_rows],
                     num=[2, 3, 4, 5, 6], sheet="长尾词"),
@@ -347,7 +351,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
     }
     facts = {
         "关键词": kw, "站点": site, "币种": cur, "程序结论": v["label"], "信号灯": {s["label"]: s["value"] + f"（{s['tone']}）" for s in signals},
-        "月搜索量": sv, "近3月同比%": yoy3, "复合增长率%": {"3个月": g3, "6个月": g6, "12个月": g12},
+        "月搜索量": sv, "近3月同比%": yoy3, "最新月比N个月前%（单月对单月，不是趋势）": {"2个月前": g3, "5个月前": g6, "11个月前": g12},
         "旺季（程序按3年同月平均算）": peaks, "数据源标注的旺季": src_peak, "季节峰谷比": season.get("ratio"),
         "排进各页需要的日销量": dict(pages), "首页坑位竞争": [f"{x['type']} 每坑 {x['ratio']} 个商品" for x in pits], "CPC": cpc, "每单广告成本": cpo, "理论ACoS%": acos, "点击转化率%": conv,
         "首页统计": {k: v_ for k, v_ in st.items() if v_ is not None},
@@ -357,7 +361,7 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
                "退货率%": cr.get("return_rate"), "近12月新品数": fresh["count"], "新品销量占比%": fresh["share"]},
         "价格带": [{"区间": f"{b['lo']}-{b['hi']}", "销量占比%": b["share"], "效率": b["efficiency"]} for b in bands],
         "长尾词": [{"词": r["keyword"], "类型": r["kind"], "月搜索": r["search_volume"], "出价": r["bid"],
-                 "12月增长%": r["growth_12m"]} for r in ext_rows[:12]],
+                 "最新月比11个月前%": r["growth_12m"]} for r in ext_rows[:12]],
         "卖点特征": [{"特征": f["feature"], "销量占比%": f["sales_share"], "溢价": f["premium"]} for f in feats[:8]],
     }
     return facts, doc
@@ -541,7 +545,7 @@ def _build_asin(asin: str, site: str, cur: str, g: Dict[str, Any]) -> tuple:
                      D.stat("自然位在首页", f"{ts['organic_p1']} 个", f"占这些词搜索量的 {C.p1(ts['organic_p1_volume_share'])}"),
                      D.stat("只有广告位", f"{ts['ad_only']} 个", "没有自然位，靠广告买来的"),
                      D.stat("大词自然位不在首页", f"{ts['gap_count']} 个", "月搜索 ≥1 万", "warn" if ts["gap_count"] else None)]),
-            D.table(["关键词", "类型", "月搜索", "推荐出价", "自然位", "广告位", "12 个月复合增长"],
+            D.table(["关键词", "类型", "月搜索", "推荐出价", "自然位", "广告位", "最新月比 11 个月前"],
                     [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_num(r["bid"], 2),
                       D.cell(M.position_text(r["organic"]), tone="good" if r["organic"] and r["organic"]["page"] == 1 else None),
                       M.position_text(r["ad"]), C.c_pct(r["growth_12m"], True)] for r in terms],

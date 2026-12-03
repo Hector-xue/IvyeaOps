@@ -111,7 +111,7 @@ def test_scan_gives_conclusion_numbers_and_buttons(sorftime, monkeypatch):
     kw = [i for i in rep["items"] if i["group"] == "机会词"]
     assert [i["title"] for i in kw] == ["trail camera no subscription"]          # 模型编的词进不来
     facts = {f["label"]: f["value"] for f in kw[0]["facts"]}
-    assert facts["月搜索"] == "7,156" and facts["近3月"] == "+428%" and facts["新面孔"] == "1 个"
+    assert facts["月搜索"] == "7,156" and facts["比2个月前"] == "+428%" and facts["新面孔"] == "1 个"
     assert kw[0]["actions"][0] == {"type": "call", "label": "加入关键词监控", "name": "home.add_keyword",
                                    "args": {"keyword": "trail camera no subscription", "marketplace": "US"}}
     fresh = [i for i in rep["items"] if i["group"] == "新面孔商品"]

@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services.insight.fetch import num, text, val
+from app.services.selection.parse import sale_price as _price
 
 
 def median(values: Iterable[Optional[float]]) -> Optional[float]:
@@ -122,8 +123,26 @@ def complete_months(series: Sequence[Tuple[str, float]], today: Optional[date] =
     return [(k, v) for k, v in series if k[:7] < cur or len(k) != 7]
 
 
+def _period(key: str) -> int:
+    """'YYYY-MM' → 月序号；'YYYY-MM-DD' → 日序号。"""
+    if len(key) >= 10:
+        return date.fromisoformat(key[:10]).toordinal()
+    return int(key[:4]) * 12 + int(key[5:7])
+
+
 def last_n(series: Sequence[Tuple[str, float]], n: int) -> List[Tuple[str, float]]:
-    return list(series)[-n:]
+    """最近 n 个**日历**周期（月度按月、按天按日）里有数的点。
+
+    不是「最后 n 个点」：数据源的序列可能中间断档（日本站某词 2022-12 直接跳到 2025-09），
+    取最后 n 个点会把断档前后拼成看似连续的一段。"""
+    rows = list(series)
+    if not rows:
+        return []
+    try:
+        end = _period(rows[-1][0])
+        return [r for r in rows if _period(r[0]) > end - n]
+    except (ValueError, IndexError):
+        return rows[-n:]
 
 
 def yoy_months(series: Sequence[Tuple[str, float]], months: int = 3) -> Optional[float]:
@@ -157,14 +176,14 @@ def demand_signal(search_volume: Optional[float]) -> Dict[str, str]:
     return signal("需求", f"月搜索 {search_volume:,.0f}", tone, rule)
 
 
-def trend_signal(yoy3: Optional[float], growth12: Optional[float]) -> Dict[str, str]:
-    rule = "近 3 个月搜索量同比 ≥+10% 在长、−10%~+10% 平稳、<−10% 在缩（没有同比时看 12 个月增长率）"
-    basis = yoy3 if yoy3 is not None else growth12
-    if basis is None:
-        return signal("趋势", "没取到", "muted", rule)
-    tone = "good" if basis >= 10 else "warn" if basis >= -10 else "bad"
-    label = "近 3 个月同比" if yoy3 is not None else "12 个月增长"
-    return signal("趋势", f"{label} {basis:+.1f}%", tone, rule)
+def trend_signal(yoy3: Optional[float]) -> Dict[str, str]:
+    """只看近 3 个月同比。不拿数据源的「12 个月复合增长率」兜底：2026-12-03 实测它是最新一个月比
+    11 个月前那一个月（单月对单月），yoga mat 年搜索量逐年在涨，它却是 −24.3%。"""
+    rule = "近 3 个月搜索量同比 ≥+10% 在长、−10%~+10% 平稳、<−10% 在缩（没有去年同期数据时不判）"
+    if yoy3 is None:
+        return signal("趋势", "没有去年同期数据", "muted", rule)
+    tone = "good" if yoy3 >= 10 else "warn" if yoy3 >= -10 else "bad"
+    return signal("趋势", f"近 3 个月同比 {yoy3:+.1f}%", tone, rule)
 
 
 def competition_signal(top3_share: Optional[float], amazon_share: Optional[float],
@@ -230,7 +249,8 @@ def search_rows(data: Any) -> List[Dict[str, Any]]:
             continue
         out.append({"rank": i + 1, "asin": text(r.get("asin")).upper(), "title": text(r.get("title")),
                     "brand": text(r.get("brand")), "seller": text(r.get("seller")),
-                    "price": val(r.get("price")), "units": val(r.get("monthly_sales_volume")),
+                    "price": _price(r.get("price")), "units": val(r.get("monthly_sales_volume")),
+                    # 字段名叫 in_top100，实测是「占返回的这 20 个商品月销合计」（20 行加起来正好 100%）
                     "share": num(r.get("monthly_sales_volume_share_in_top100")),
                     "rating": val(r.get("rating")), "reviews": val(r.get("rating_count"))})
     return out
@@ -456,24 +476,44 @@ def value_on(series: Sequence[Tuple[str, float]], day: str) -> Optional[float]:
 
 # ── 时间线 ───────────────────────────────────────────────────────────────────
 
-def next_peak(peaks: Sequence[int], today: Optional[date] = None) -> Optional[date]:
-    """离今天最近、还没开始的旺季月的 1 号（本月已经是旺季的话算明年同月）。"""
-    if not peaks:
-        return None
+def season_starts(peaks: Sequence[int]) -> List[int]:
+    """旺季窗口的起始月：1~4 月连着是一个窗口，只算 1 月；跨年的（11、12、1 月）从 11 月算。"""
+    ps = set(peaks)
+    if len(ps) == 12:
+        return []
+    return sorted(m for m in ps if (12 if m == 1 else m - 1) not in ps)
+
+
+#: 从下单到旺季开始要提前多少天：生产 30 + 海运 45 + 入仓 14 + 旺季前开卖 45
+LEAD_DAYS = 30 + 45 + 14 + 45
+
+
+def catchable_peak(peaks: Sequence[int], today: Optional[date] = None,
+                   lead_days: int = LEAD_DAYS) -> Tuple[Optional[date], Optional[date]]:
+    """(赶得上的最近一个旺季开始日, 赶不上而跳过的那个)。
+
+    按窗口起始月算；最近的窗口如果今天下单已经来不及（开始日 − lead_days < 今天），往后找下一个。"""
     t = today or beijing_today()
-    candidates = []
-    for m in peaks:
-        y = t.year if m > t.month else t.year + 1
-        candidates.append(date(y, m, 1))
-    return min(candidates)
+    starts = season_starts(peaks)
+    if not starts:
+        return None, None
+    cands = sorted(date(y, m, 1) for m in starts for y in (t.year, t.year + 1, t.year + 2) if date(y, m, 1) > t)
+    missed = None
+    for c in cands:
+        if c - timedelta(days=lead_days) >= t:
+            return c, missed
+        missed = missed or c
+    return None, missed
 
 
 def launch_timeline(peak: Optional[date], today: Optional[date] = None, *, production_days: int = 30,
-                    shipping_days: int = 45, inbound_days: int = 14, ramp_days: int = 45) -> List[Dict[str, Any]]:
+                    shipping_days: int = 45, inbound_days: int = 14, ramp_days: int = 45,
+                    from_today: bool = False) -> List[Dict[str, Any]]:
     """倒推：旺季前 ramp_days 天要已经在卖、开广告；再往前是入仓、海运、生产。
-    没有旺季就从今天往后排。返回每个节点的日期和说明；已经过了的节点标 late。"""
+    没有旺季、或 from_today（最近的旺季已经赶不上）就从今天往后排，旺季（有的话）放在最后作参照。
+    返回每个节点的日期和说明；已经过了的节点标 late。"""
     t = today or beijing_today()
-    if peak:
+    if peak and not from_today:
         sell = peak - timedelta(days=ramp_days)
         arrive = sell
         ship = arrive - timedelta(days=shipping_days + inbound_days)
@@ -486,7 +526,8 @@ def launch_timeline(peak: Optional[date], today: Optional[date] = None, *, produ
     nodes = [
         ("order", "下单生产", order, f"生产按 {production_days} 天"),
         ("ship", "发货（海运）", ship, f"海运 {shipping_days} 天 + 入仓 {inbound_days} 天"),
-        ("live", "到仓、上架、开广告", sell, "先开自动 + 精准长尾，攒评论和转化" + (f"，比旺季早 {ramp_days} 天" if peak else "")),
+        ("live", "到仓、上架、开广告", sell, "先开自动 + 精准长尾，攒评论和转化"
+         + (f"，比旺季早 {(peak - sell).days} 天" if peak and peak > sell else "")),
     ]
     if peak:
         nodes.append(("peak", "旺季开始", peak, "此前把主力词推到首页，旺季前 2 周加预算"))
@@ -500,6 +541,25 @@ def launch_timeline(peak: Optional[date], today: Optional[date] = None, *, produ
 
 TITLE_MAX = 200
 BULLET_MAX = 500
+DESCRIPTION_MAX = 2000
+
+_NUM = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def new_numbers(rewrite: str, source: str) -> List[str]:
+    """改写里出现、原始资料（标题 / 五点 / 描述 / 规格属性 / 详情）里没有的数字。
+
+    AI 被要求不编参数，但做不到百分之百；尺寸、重量、认证编号写错是上架合规问题。
+    换算出来的数（2/5 英寸 → 0.4 英寸）也会被列出来 —— 这是「待人工核对」，不算不通过。"""
+    norm = lambda x: x.replace(",", "")                                     # noqa: E731
+    have = {norm(n) for n in _NUM.findall(source or "")}
+    have |= {n.rstrip("0").rstrip(".") for n in have if "." in n}
+    out: List[str] = []
+    for n in _NUM.findall(rewrite or ""):
+        k = norm(n)
+        if k not in have and k.rstrip("0").rstrip(".") not in have and k not in out:
+            out.append(k)
+    return out
 
 
 def keyword_coverage(text_block: str, keywords: Sequence[str]) -> Dict[str, Any]:
@@ -513,7 +573,8 @@ def keyword_coverage(text_block: str, keywords: Sequence[str]) -> Dict[str, Any]
     return {"hit": hit, "miss": miss, "rate": pct(len(hit), len(hit) + len(miss))}
 
 
-def listing_check(title: str, bullets: Sequence[str], keywords: Sequence[str]) -> Dict[str, Any]:
+def listing_check(title: str, bullets: Sequence[str], keywords: Sequence[str],
+                  description: Optional[str] = None) -> Dict[str, Any]:
     t_len = len(title or "")
     lens = [len(b or "") for b in bullets]
     cov = keyword_coverage(" ".join([title or ""] + list(bullets)), keywords)
@@ -525,6 +586,8 @@ def listing_check(title: str, bullets: Sequence[str], keywords: Sequence[str]) -
         problems.append("第 " + "、".join(map(str, over)) + f" 条五点超过 {BULLET_MAX} 字符")
     if len(bullets) < 5:
         problems.append(f"五点只有 {len(bullets)} 条")
+    if description is not None and len(description) > DESCRIPTION_MAX:
+        problems.append(f"描述 {len(description)} 字符，超过 {DESCRIPTION_MAX}")
     return {"title_len": t_len, "bullet_lens": lens, "coverage": cov, "problems": problems}
 
 

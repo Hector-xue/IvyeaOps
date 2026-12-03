@@ -36,6 +36,12 @@ def val(value: Any) -> Optional[float]:
     return None if out is not None and out == -1 else out
 
 
+def sale_price(value: Any) -> Optional[float]:
+    """售价：-1 和 0 都是「没有价格」（缺货 / 下架时数据源给 0），不能当真实的 0 去算均价、画价格带。"""
+    out = val(value)
+    return out if out is not None and out > 0 else None
+
+
 def text(value: Any) -> str:
     return str(value).strip() if value not in (None, "") else ""
 
@@ -279,7 +285,7 @@ def products(payload: Any) -> List[Dict[str, Any]]:
             "title": text(r.get("title")),
             "brand": text(r.get("brand")),
             "image": _first_image(r.get("main_image")),
-            "price": val(r.get("price")),
+            "price": sale_price(r.get("price")),
             "units": val(r.get("monthly_sales_volume")),
             "revenue": val(r.get("monthly_sales_amount")),
             "rating": val(r.get("ratings")),

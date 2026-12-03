@@ -97,6 +97,8 @@ RUNS = [
     ("market_asin", {"asin": "B07H9PZGSP", "site": "US"}),
     ("playbook", {"mode": "keyword", "query": "yoga mat", "site": "US", "price": 29.99, "cost": 6.5}),
     ("playbook", {"mode": "asin", "query": "B07H9PZGSP", "site": "US"}),
+    # 站点没有转化率数据（日本站实跑的样子）：结论、出价表、预算都按 10% 假设，并处处标「假设」
+    ("playbook", {"mode": "keyword", "query": "yoga mat", "site": "US", "price": 60, "cost": 5}, "no_conversion"),
     ("deep_keyword", {"keyword": "yoga mat", "site": "US", "asin": "B07H9PZGSP"}),
     ("deep_competitor", {"asin": "B07H9PZGSP", "site": "US"}),
     ("deep_traffic", {"asin": "B07H9PZGSP", "site": "US"}),
@@ -107,9 +109,15 @@ RUNS = [
 
 async def main():
     done = []
-    for key, params in RUNS:
+    for key, params, *flags in RUNS:
+        saved = (M.click_conversion, M.extend_rows)
+        if "no_conversion" in flags:
+            real_extend = M.extend_rows
+            M.click_conversion = lambda *a, **k: None
+            M.extend_rows = lambda ext: [dict(r, click_conversion=None) for r in real_extend(ext)]
         meta = jobs.create(key, params)
         full = await jobs.wait(meta["id"])
+        M.click_conversion, M.extend_rows = saved
         assert full and full["status"] == "done", (key, full and full.get("error"))
         done.append(full)
         await asyncio.sleep(0.01)   # created_at 精度到秒也能分出先后（列表按它排序）

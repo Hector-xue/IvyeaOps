@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Dict, List, Optional
 
@@ -51,26 +52,28 @@ async def run_keyword(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     k = {"keyword": kw, "keyword_support_site": site}
     async with fetch.Session.open(on_spent=ctx.spent) as s:
         ctx.step("keyword", "running")
-        jobs_ = [("keyword_detail", k), ("keyword_search_results", k), ("keyword_extends", k)]
+        # keyword_trend（5 点）：趋势信号要用「近 3 个月同比」，和市场调研同一个口径。原来省掉它、拿数据源的
+        # 「12 个月复合增长」顶替，那其实是单月对单月（同一个词市场调研 2 个红灯、这里 3 个红灯）
+        jobs_ = [("keyword_detail", k), ("keyword_search_results", k), ("keyword_extends", k), ("keyword_trend", k)]
         if mine:
             jobs_.append(("product_traffic_terms", {"asin": mine, "amz_site": site}))
         res = await s.many(jobs_)
-        (detail, e1), (serp, e2), (ext, e3) = res[:3]
-        terms = res[3][0] if mine else None
+        (detail, e1), (serp, e2), (ext, e3), (trend, e4) = res[:4]
+        terms = res[4][0] if mine else None
         if not detail and not serp:
             raise RuntimeError(s.unreachable(e1, e2) or f"Sorftime 没有这个词的数据（{(e1 or e2 or '未返回数据')[:160]}），换一个更常见的说法试试")
-        ctx.step("keyword", "ok" if detail and serp else "partial", "；".join(x for x in (e1, e2, e3) if x)[:300])
+        ctx.step("keyword", "ok" if detail and serp else "partial", "；".join(x for x in (e1, e2, e3, e4) if x)[:300])
         calls, spent = list(s.calls), s.spent()
 
     ctx.step("compute", "running")
-    facts, doc = _build_keyword(kw, site, cur, detail, None, ext, serp, [], None, None, None, None, "", "")
-    # 只留竞争相关的几节；趋势、类目、卖点、潜力商品属于市场调研
-    doc["sections"] = [x for x in doc["sections"] if x.get("key") in ("verdict", "kw", "serp", "pages", "longtail")]
+    facts, doc = _build_keyword(kw, site, cur, detail, trend, ext, serp, [], None, None, None, None, "", "")
+    # 只留竞争相关的几节（趋势节留着：它是趋势信号的依据）；类目、卖点、潜力商品属于市场调研
+    doc["sections"] = [x for x in doc["sections"] if x.get("key") in ("verdict", "kw", "trend", "serp", "pages", "longtail")]
     for x in doc["sections"]:
         if x.get("key") == "verdict":
-            x["desc"] = "五个信号灯（趋势用数据源的 12 个月复合增长），每个都写了规则；结论按红绿灯个数机械判定"
+            x["desc"] = "五个信号灯，每个都写了规则；结论按红绿灯个数机械判定"
     doc["title"], doc["kicker"] = f"关键词竞争：{kw}", f"深度分析 · {site}"
-    for key in ("类目", "价格带", "卖点特征", "旺季（程序按3年同月平均算）", "季节峰谷比", "近3月同比%"):
+    for key in ("类目", "价格带", "卖点特征", "旺季（程序按3年同月平均算）", "季节峰谷比"):
         facts.pop(key, None)
     if mine:
         rows = M.traffic_rows(terms)
@@ -134,7 +137,7 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         v = {"label": "自然 + 广告混合", "tone": "brand"}
 
     def term_table(rs: List[Dict[str, Any]], title: str, muted: str = "", sheet: str = "") -> Dict[str, Any]:
-        return D.table(["关键词", "类型", "月搜索", "推荐出价", "自然位", "广告位", "12 个月复合增长"],
+        return D.table(["关键词", "类型", "月搜索", "推荐出价", "自然位", "广告位", "最新月比 11 个月前"],
                        [[r["keyword"], r["kind"] or "—", C.c_num(r["search_volume"]), C.c_num(r["bid"], 2),
                          D.cell(M.position_text(r["organic"]), tone="good" if r["organic"] and r["organic"]["page"] == 1 else None),
                          M.position_text(r["ad"]), C.c_pct(r["growth_12m"], True)] for r in rs],
@@ -258,7 +261,7 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     if zeros >= 3:
         causes.append({"cause": "疑似断货", "evidence": f"最近 30 天有 {zeros} 天日销量为 0", "tone": "bad"})
     if market is not None and market <= -10:
-        causes.append({"cause": "大盘在缩", "evidence": f"搜索量最大的 10 个流量词，近 3 个月搜索量加权复合增长 {C.p1(market, True)}", "tone": "warn"})
+        causes.append({"cause": "大盘在缩", "evidence": f"搜索量最大的 10 个流量词，最新月比 2 个月前（按搜索量加权）{C.p1(market, True)}", "tone": "warn"})
     if off_p1:
         causes.append({"cause": "大词自然位不在首页（现状）", "evidence": f"搜索量最大的 10 个流量词里有 {len(off_p1)} 个自然位不在第 1 页："
                        + "、".join(r["keyword"] for r in off_p1[:5]) + "。数据源没有历史排名，判断不了是不是最近掉的", "tone": "muted"})
@@ -269,7 +272,7 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     if v["tone"] in ("bad", "warn") and not [c for c in causes if c["tone"] in ("bad", "warn")]:
         causes.append({"cause": "数据里没找到直接原因", "evidence": "价格、断货、大盘、大词自然位都正常：查广告（预算 / 竞价被抢）、新竞品、差评、Listing 变动", "tone": "muted"})
     cause_rules = ("基数偏高：前一段 ≥ 半年日销中位数 × 1.3；涨价：同窗口日均价 ≥+5%；疑似断货：近 30 天 ≥3 天日销为 0；"
-                   "大盘在缩：前 10 大流量词 3 个月加权复合增长 ≤−10%；大词自然位：前 10 大流量词自然位不在第 1 页；"
+                   "大盘在缩：前 10 大流量词最新月比 2 个月前（加权）≤−10%；大词自然位：前 10 大流量词自然位不在第 1 页；"
                    "排名下滑：子类日均排名变差 ≥20% 且 ≥1 名")
 
     def wrow(label: str, w: Dict[str, Any], digits: int, worse_when_up: bool = False, toned: bool = True) -> List[Any]:
@@ -309,7 +312,7 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     ]
     if rows:
         secs.append(D.section("流量词现状", [D.table(
-            ["关键词", "月搜索", "自然位", "广告位", "3 个月复合增长"],
+            ["关键词", "月搜索", "自然位", "广告位", "最新月比 2 个月前"],
             [[r["keyword"], C.c_num(r["search_volume"]),
               D.cell(M.position_text(r["organic"]), tone="good" if r["organic"] and r["organic"]["page"] == 1 else "warn"),
               M.position_text(r["ad"]), C.c_pct(r["growth_3m"], True)] for r in top],
@@ -321,7 +324,7 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
              "日均销量": {"前7天": w_s["prev7"], "近7天": w_s["recent7"], "前30天": w_s["prev30"], "近30天": w_s["recent30"]},
              "价格变化%": {"7天": w_p.get("chg7"), "30天": w_p.get("chg30")},
              "子类排名": {"类目": main_bsr["name"] if main_bsr else None, "7天变化%": w_b.get("chg7"), "30天变化%": w_b.get("chg30")},
-             "跌得最多的一段": drop, "近30天日销为0的天数": zeros, "大盘3个月加权增长%": market,
+             "跌得最多的一段": drop, "近30天日销为0的天数": zeros, "大盘：前10大流量词最新月比2个月前%（按搜索量加权，单月对单月）": market,
              "近半年日销中位数": base, "冲高后回落": bool(rebound),
              "程序找到的可能原因": [f"{c_['cause']}：{c_['evidence']}" for c_ in causes]}
     ctx.step("compute", "ok")
@@ -525,17 +528,28 @@ async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         n_bullets = [str(b).strip() for b in (new.get("bullets") or []) if str(b).strip()] if "bullets" in want else bullets
         if "bullets" in want and not n_bullets:
             n_bullets = bullets
-        after = M.listing_check(n_title or title, n_bullets, kws)
+        n_desc = str(new.get("description") or "").strip() if "description" in want else None
+        after = M.listing_check(n_title or title, n_bullets, kws, n_desc)
+        # 改写里冒出来、原始资料里没有的数字：待人工核对（尺寸、重量、认证这些写错是合规问题）
+        changed = " ".join(([n_title] if "title" in want else []) + (n_bullets if "bullets" in want else []) + ([n_desc or ""]))
+        source = " ".join([title, " ".join(bullets), str(c.get("description") or ""), str(c.get("property") or ""),
+                           json.dumps(d, ensure_ascii=False, default=str)])
+        after["check_numbers"] = M.new_numbers(changed, source)
         lost = [k_ for k_ in before["coverage"]["hit"] if k_ not in after["coverage"]["hit"]]
         if lost:      # 改写把原来覆盖到的高搜索量词弄丢了：算问题，不能报「通过」
             after["problems"].append("丢了原来覆盖的词：" + "、".join(lost[:4]) + (" 等" if len(lost) > 4 else ""))
         summary_rows.append([D.cell(asin), C.c_pct(before["coverage"]["rate"]),
                              C.c_pct(after["coverage"]["rate"], tone="good" if (after["coverage"]["rate"] or 0) > (before["coverage"]["rate"] or 0) else None),
                              C.c_num(before["title_len"]), C.c_num(after["title_len"], tone="bad" if after["title_len"] > M.TITLE_MAX else None),
-                             D.cell("；".join(after["problems"]) or "通过", tone="bad" if after["problems"] else "good")])
+                             D.cell("；".join(after["problems"] + ([f"待核对数字 {'、'.join(after['check_numbers'][:6])}"]
+                                                                  if after["check_numbers"] else [])) or "通过",
+                                    tone="bad" if after["problems"] else "warn" if after["check_numbers"] else "good")])
         blocks: List[Optional[Dict[str, Any]]] = [
             D.note(f"这个 ASIN 没改写成：{r.get('error')}", "warn") if not new else None,
             D.note("改写说明：" + str(new.get("notes"))) if new.get("notes") else None,
+            D.note("改写里出现了原始资料里没有的数字：" + "、".join(after["check_numbers"])
+                   + "。可能是换算（比如 2/5 英寸写成 0.4 英寸），也可能是 AI 编的 —— 上架前逐个核对。", "warn")
+            if new and after["check_numbers"] else None,
         ]
         if "title" in want:
             blocks.append(D.table(["", "标题", "字符数"], [["现在", title, C.c_num(before["title_len"])],
@@ -559,7 +573,8 @@ async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
                                for x in top[:12]],
                               title="高搜索量词覆盖", muted="词里每个单词都出现在标题 + 五点里算覆盖（不要求连在一起）", num=[1], sheet=f"{asin}覆盖"))
         secs.append(D.section(f"{asin}", blocks, desc=title[:120], key=f"asin-{asin}"))
-        facts["商品"][asin] = {"覆盖率": [before["coverage"]["rate"], after["coverage"]["rate"]], "问题": after["problems"]}
+        facts["商品"][asin] = {"覆盖率": [before["coverage"]["rate"], after["coverage"]["rate"]], "问题": after["problems"],
+                              "原始资料里没有的数字": after["check_numbers"]}
     ctx.step("rewrite", "ok" if not rewrite_err else ("partial" if len(rewrite_err) < len(ok) else "error"), "；".join(rewrite_err)[:300])
 
     ctx.step("compute", "running")
@@ -568,7 +583,8 @@ async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
          {"label": f"{bad + len(rewrite_err)} 个要人工看", "tone": "warn"})
     secs.insert(0, D.section("结论", [
         D.table(["ASIN", "关键词覆盖（现在）", "改写后", "标题字符（现在）", "改写后", "校验"], summary_rows, num=[1, 2, 3, 4], nowrap=[0], sheet="汇总"),
-        D.note(f"校验规则：标题 ≤{M.TITLE_MAX} 字符、每条五点 ≤{M.BULLET_MAX} 字符、五点满 5 条、原来覆盖到的词不能丢；覆盖率按每个 ASIN 搜索量最大的 12 个流量词算。"
+        D.note(f"校验规则：标题 ≤{M.TITLE_MAX} 字符、每条五点 ≤{M.BULLET_MAX} 字符、五点满 5 条、描述 ≤{M.DESCRIPTION_MAX} 字符、原来覆盖到的词不能丢；"
+               "改写里出现原始资料没有的数字，列为待核对；覆盖率按每个 ASIN 搜索量最大的 12 个流量词算。"
                "文案是 AI 写的，上架前人工核对参数和合规。"),
     ], key="verdict"))
     ctx.step("compute", "ok")
@@ -589,7 +605,7 @@ def _steps_fetch() -> List[tuple]:
 jobs.register(jobs.Kind(
     key="deep_keyword", label="关键词竞争", group="deep", steps=[("keyword", "取数"), ("compute", "程序计算"), ("ai", "AI 解读")],
     run=run_keyword, validate=_validate_keyword,
-    estimate=lambda p: fetch.cost_of(["keyword_detail", "keyword_search_results", "keyword_extends"]
+    estimate=lambda p: fetch.cost_of(["keyword_detail", "keyword_search_results", "keyword_extends", "keyword_trend"]
                                      + (["product_traffic_terms"] if p.get("asin") else [])),
     title=lambda p: f"{p['keyword']} · {p['site']}", extra={"module": MODULE}))
 

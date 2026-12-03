@@ -4,7 +4,8 @@
 实测（ヨガマット 首位 price=1485、fba_fee=675、cpc=62、趋势价格 1631~2080）全是**站点本币**，文档是模板误写。
 报告一律按站点币种显示金额。
 
-扣点按 2026-12-02 用 common_usage_query 前后对比实测的单价记（见 COST）；同时段别的任务也在
+扣点按 common_usage_query 前后对比实测的单价记（见 COST；2026-12-02 测，2026-12-03 生产实跑发现
+product_trend 是 10 点不是 5 点 —— 按月、按天都是 10，逐个调用复测过，其余接口复测一致）；同时段别的任务也在
 调用时，账户余额差不准，所以不用余额差算「这次花了多少」。
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ _log = logging.getLogger("ivyea.services.insight.fetch")
 COST: Dict[str, int] = {
     "keyword_detail": 1, "keyword_trend": 5, "keyword_extends": 1, "keyword_search_results": 1,
     "category_search_from_product_name": 1, "similar_product_feature": 5, "potential_product": 2,
-    "product_detail": 1, "product_trend": 5, "product_traffic_terms": 1, "competitor_product_keywords": 1,
+    "product_detail": 1, "product_trend": 10, "product_traffic_terms": 1, "competitor_product_keywords": 1,
     "product_reviews": 5, "product_content": 1, "product_variations": 2, "category_report": 2,
     "category_products": 10, "product_customers_say": 1, "ali1688_similar_product": 1,
 }

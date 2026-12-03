@@ -1055,7 +1055,7 @@ async def market_daily_backfill(req: DailyBackfillReq, _user: str = Depends(requ
     """按日补近 N 天（≤31）的类目 Top100 月销 / 均价，以及监控 ASIN 的近 30 天销量。
 
     类目：每天一次 category_report（query_start~query_date 取截至这天的 3 天区间，约 2 点/天）；
-    ASIN：每个监控 ASIN 一次 product_trend(period=Daily)（约 5 点）。
+    ASIN：每个监控 ASIN 一次 product_trend(period=Daily)（10 点，2026-12-03 实测）。
     2026-12 起 Sorftime 下线了单日快照 category_report_from_history，改成这样。
     搜索量 Sorftime 只有月度，没有按日的点。"""
     source = _data_source(req.data_source)

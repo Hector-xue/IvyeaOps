@@ -10,6 +10,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.auto_reports import model as m
 
+
+def _cur(mk: str) -> str:
+    """站点币种。Sorftime 的金额都是站点本币（2026-12-02 用日本站实测），不能一律写 $。"""
+    from app.services.selection import fx
+    return fx.currency_of(mk or "US")
+
+
 MAX_SEEDS = 8          # 每次最多看几个监控关键词
 MAX_DEEP = 8           # 给几个候选词拉前排商品
 MIN_VOLUME = 1500      # 低于这个月搜索量的词不值得单独看
@@ -103,12 +110,12 @@ _JUDGE = """你是亚马逊选品运营。下面是从监控关键词拓展出�
 候选（JSON）：
 {cands}
 
-字段：mk 站点；vol 月搜索量；g3/g6/g12 近 3/6/12 个月增长%；top3 前三名点击占比%；acos 理论 ACOS%；cpc 竞价美元；
+字段：mk 站点；vol 月搜索量；g3/g6/g12 = 最新一个月比 2/5/11 个月前那一个月的变化%（数据源叫「复合增长率」，其实是单月对单月，受季节影响大，不是趋势）；top3 前三名点击占比%；acos 理论 ACOS%；cpc 竞价（各站点本币，不是美元）；
 median_reviews 前 20 名评论中位数；fresh 前 20 名里评论不到 100 且有销量的商品数；off_topic 前 20 名里和这个词不相干的比例。
 
-写理由时用中文名称（近3月、前三点击占比、新面孔……），不要出现 g3、top3、fresh 这些字段名。
+写理由时用中文名称（比2个月前、比11个月前、前三点击占比、新面孔……），不要出现 g3、top3、fresh 这些字段名。
 判断每个候选值不值得现在动手，只挑真正值得的，**最多 5 个，没有就一个不挑**。
-注意：旺季前后 3 个月增长高但 12 个月为负 = 季节回升不是增长；off_topic 高 = 门槛低是假象；
+注意：比 2 个月前涨很多但比 11 个月前是负的 = 季节回升不是增长；这两个都是单月比较，别说成「持续增长 / 持续下滑」；off_topic 高 = 门槛低是假象；
 和我的产品毫无关系、我做不了的词不要挑。
 
 只输出 JSON：
@@ -216,9 +223,9 @@ async def category_scan(ctx) -> Dict[str, Any]:
             why += f"　下一步：{p['do']}"
         items.append(m.item(m.key_of("kw", c["mk"], c["kw"]), c["kw"], level=str(p.get("level") or "mid"), why=why.strip(),
                             group="机会词", actions=acts, sort=score(c), facts=[
-                                ("月搜索", m.big(c["vol"])), ("近3月", m.pct(c["g3"], sign=True)), ("近12月", m.pct(c["g12"], sign=True)),
+                                ("月搜索", m.big(c["vol"])), ("比2个月前", m.pct(c["g3"], sign=True)), ("比11个月前", m.pct(c["g12"], sign=True)),
                                 ("前三点击占比", m.pct(c["top3"])), ("前20评论中位", m.big(s.get("median_reviews"))),
-                                ("新面孔", f"{s['fresh']} 个" if s.get("n") else ""), ("CPC", f"${c['cpc']:.2f}" if c["cpc"] else ""),
+                                ("新面孔", f"{s['fresh']} 个" if s.get("n") else ""), ("CPC", f"{c['cpc']:.2f} {_cur(c['mk'])}" if c["cpc"] else ""),
                                 ("理论ACOS", m.pct(c["acos"]))]))
     # 新面孔：评论很少却已经有销量的商品，值得盯着看它怎么起来的
     watched = {w["asin"] for w in _watch()}
@@ -240,7 +247,7 @@ async def category_scan(ctx) -> Dict[str, Any]:
         notes.append(f"有 {len(errors)} 次取数没成功，结果不完整：{errors[0][:120]}")
     if len(seeds) > MAX_SEEDS:
         notes.append(f"监控了 {len(seeds)} 个词，每次只看前 {MAX_SEEDS} 个")
-    table = {"title": "看过的候选词", "columns": ["关键词", "月搜索", "近3月", "近12月", "前三点击", "前20评论中位", "新面孔", "不相干", "评分"],
+    table = {"title": "看过的候选词", "columns": ["关键词", "月搜索", "比2个月前", "比11个月前", "前三点击", "前20评论中位", "新面孔", "不相干", "评分"],
              "rows": [[c["kw"], m.big(c["vol"]), m.pct(c["g3"], sign=True), m.pct(c["g12"], sign=True), m.pct(c["top3"]),
                        m.big((c.get("serp") or {}).get("median_reviews")), str((c.get("serp") or {}).get("fresh", "—")),
                        m.pct((c.get("serp") or {}).get("off_topic", 0), frac=True), f"{score(c):.0f}"] for c in deep]}

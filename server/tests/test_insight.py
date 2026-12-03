@@ -9,7 +9,7 @@ import asyncio
 import os
 import json
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -197,6 +197,15 @@ def test_unreachable_sorftime_is_not_reported_as_no_data(offline, monkeypatch):
 
 # ── 纯函数口径 ───────────────────────────────────────────────────────────────
 
+def test_zero_price_means_no_price():
+    """2026-12-03 生产实跑：潜力商品里两个缺货商品价格显示成 0.00。0 / -1 都是没有价格，不能进均价和价格带。"""
+    from app.services.selection.parse import sale_price
+    assert sale_price(0) is None and sale_price("-1") is None and sale_price("0.00") is None
+    assert sale_price("24.99") == 24.99
+    rows = M.search_rows([{"asin": "B0TEST0001", "price": 0, "monthly_sales_volume": 5}])
+    assert rows[0]["price"] is None
+
+
 def test_click_conversion_is_undefined_without_clicks():
     assert M.click_conversion(80407, 968500) == 8.3
     assert M.click_conversion(0, 0) is None          # 点击为 0：没有定义，不是 0%
@@ -326,6 +335,70 @@ def test_playbook_keyword_numbers_are_consistent(offline):
     all_renders(doc)
 
 
+def _cell_text(c):
+    return str(c.get("v")) if isinstance(c, dict) else str(c)
+
+
+def test_playbook_without_site_conversion_uses_one_labelled_assumption(offline, monkeypatch):
+    """2026-12-03 日本站实跑：没有转化率数据时，结论按假设 10% 判成绿色「撑得起广告」、不标假设；
+    出价表却不用假设值，整张「缺转化率」，日预算「—」。现在三处用同一个假设值，并且处处标出来。"""
+    from app.services.insight import playbook as PB
+    monkeypatch.setattr(PB.M, "click_conversion", lambda *a, **k: None)
+    real_extend = M.extend_rows
+    monkeypatch.setattr(PB.M, "extend_rows", lambda ext: [dict(r, click_conversion=None) for r in real_extend(ext)])
+    res = run_kind("playbook", {"query": "yoga mat", "site": "US", "price": "60", "cost": "5"})
+    doc = res["doc"]
+    assert doc["verdict"]["label"].endswith("（估）") and doc["verdict"]["tone"] == "warn"
+    verdict_note = section(doc, "verdict")["blocks"][-1]["text"]
+    assert "转化率按 10% 假设" in verdict_note
+    bids_sec = section(doc, "bids")
+    assert any(b.get("t") == "note" and "假设转化率" in b["text"] for b in bids_sec["blocks"])
+    rows = next(b for b in bids_sec["blocks"] if b.get("t") == "table")["rows"]
+    assert all(_cell_text(r[7]) != "缺转化率" for r in rows)
+    assert all(_cell_text(r[4]).endswith("假设") for r in rows)
+    budget = next(b for b in section(doc, "budget")["blocks"] if b.get("t") == "table")["rows"]
+    assert _cell_text(budget[-1 if len(budget) == 5 else 4][1]) != "—"           # 日预算算得出来了
+    assert "（假设）" in _cell_text(budget[2][2])
+
+
+def test_season_ignores_data_before_a_gap():
+    from app.services.selection import sop
+    # 日本站真实形状：2021-03~2022-12 一段，断档，2025-09~2026-10 一段
+    old = [(f"{y}-{m:02d}", 8000.0 + m * 900) for y in (2021, 2022) for m in range(1, 13) if (y, m) >= (2021, 3)]
+    new = [("2025-09", 12902.0), ("2025-10", 17244.0), ("2025-11", 5257.0), ("2025-12", 9048.0)] + \
+          [(f"2026-{m:02d}", v) for m, v in zip(range(1, 11), [133133, 123969, 154929, 177183, 5868, 4695, 2669, 145578, 145759, 130263])]
+    s = sop.seasonality(old + new)
+    assert s["ratio"] is None and s["peaks"] == [] and "断档" in s["reason"] and "14 个月" in s["reason"]
+    assert M.last_n(old + new, 24)[0][0] == "2025-09"                          # 不把断档前的拼进来
+    assert len(M.last_n([("2026-01-30", 1.0), ("2026-02-02", 2.0)], 2)) == 1     # 按天也按日历算
+
+
+def test_launch_targets_the_next_season_that_can_still_be_hit():
+    assert M.season_starts([1, 2, 3, 4, 8]) == [1, 8]
+    assert M.season_starts([11, 12, 1]) == [11]
+    assert M.season_starts(list(range(1, 13))) == []
+    today = date(2026, 12, 3)
+    target, missed = M.catchable_peak([1, 2, 3, 4, 8], today)
+    assert missed == date(2027, 1, 1) and target == date(2027, 8, 1)
+    assert target - timedelta(days=M.LEAD_DAYS) >= today
+    target, missed = M.catchable_peak([11, 12], date(2026, 3, 1))
+    assert target == date(2026, 11, 1) and missed is None
+    # 赶不上最近的旺季：按今天下单往后排，旺季放最后作参照（不让人干等到明年再下单）
+    tl = M.launch_timeline(date(2027, 8, 1), today, from_today=True)
+    assert [t["key"] for t in tl] == ["order", "ship", "live", "peak"]
+    assert tl[0]["date"] == "2026-12-03" and not any(t["late"] for t in tl)
+    assert tl[2]["date"] == (today + timedelta(days=30 + 45 + 14)).isoformat()
+    assert f"比旺季早 {(date(2027, 8, 1) - (today + timedelta(days=89))).days} 天" in tl[2]["note"]   # 152
+
+
+def test_playbook_timeline_when_the_nearest_season_is_missed(offline):
+    res = run_kind("playbook", {"mode": "asin", "query": "B07H9PZGSP", "site": "US"})
+    rows = next(b for b in section(res["doc"], "timeline")["blocks"] if b.get("t") == "table")["rows"]
+    notes = [b["text"] for b in section(res["doc"], "timeline")["blocks"] if b.get("t") == "note"]
+    assert _cell_text(rows[0][1]) == TODAY.isoformat()                 # 今天下单
+    assert any(n.startswith("赶不上 2027 年 1 月开始的旺季") and "还有" in n for n in notes)
+
+
 def test_playbook_asin_mode_uses_the_competitor(offline):
     res = run_kind("playbook", {"mode": "asin", "query": "B07H9PZGSP", "site": "US"})
     f = res["facts"]
@@ -335,10 +408,27 @@ def test_playbook_asin_mode_uses_the_competitor(offline):
     assert "12.2%" in f["单件经济"]["佣金"]
 
 
+def test_source_growth_rates_are_single_month_comparisons():
+    """数据源的「3/6/12 个月复合增长率」= 最新一个月 ÷ 2/5/11 个月前那一个月 − 1（2026-12-03 用录制数据反推，三个都对上）。
+    所以不能当趋势用，也不能叫「复合增长」。"""
+    trend = dict(fetch.series(fetch.rec(st.unwrap(json.loads((FIX / f"{fixture_key('keyword_trend', {'keyword': 'yoga mat', 'keyword_support_site': 'US'})}.json").read_text(encoding="utf-8")))).get("search_volume_trend")))
+    detail = fetch.rec(st.unwrap(json.loads((FIX / f"{fixture_key('keyword_detail', {'keyword': 'yoga mat', 'keyword_support_site': 'US'})}.json").read_text(encoding="utf-8"))))
+    last = trend["2026-10"]
+    for key, then in (("3m", "2026-08"), ("6m", "2026-05"), ("12m", "2025-11")):
+        assert round((last / trend[then] - 1) * 100, 1) == round(fetch.val(detail[f"search_volume_growth_rate_{key}"]), 1)
+    assert M.trend_signal(None)["tone"] == "muted"                         # 没有同比就不判，不拿单月比兜底
+
+
+def test_same_keyword_same_verdict_in_market_and_deep_keyword(offline):
+    a = run_kind("market_keyword", {"keyword": "yoga mat", "site": "US"})["doc"]["verdict"]
+    b = run_kind("deep_keyword", {"keyword": "yoga mat", "site": "US"})["doc"]["verdict"]
+    assert a == b
+
+
 def test_deep_keyword(offline):
     res = run_kind("deep_keyword", {"keyword": "yoga mat", "site": "US", "asin": "B07H9PZGSP"})
     keys = [s.get("key") for s in res["doc"]["sections"]]
-    assert "trend" not in keys and "category" not in keys and "mine" in keys
+    assert "trend" in keys and "category" not in keys and "mine" in keys
     assert "第 1 页第 2 位" in all_renders(res["doc"])
 
 
@@ -388,6 +478,23 @@ def test_deep_listing_flags_lost_keywords(offline):
     row = section(res["doc"], "verdict")["blocks"][0]["rows"][0]
     assert row[-1]["v"].startswith("丢了原来覆盖的词")
     assert res["doc"]["verdict"]["label"] == "1 个要人工看"
+
+
+def test_new_numbers_in_a_rewrite_are_listed_for_checking():
+    src = 'Gaiam Yoga Mat 72"L x 24"W, 2/5 Inch Thick, Item Weight 3.1 pounds, 1,000 reviews'
+    assert M.new_numbers('72" x 24" mat, 3.1 lb, 1000+ buyers', src) == []          # 千分位、原样出现的都不算
+    assert M.new_numbers("10mm thick, SGS certified No. 8841, 3.10 lb", src) == ["10", "8841"]
+
+
+def test_deep_listing_lists_numbers_the_source_does_not_have(offline, monkeypatch):
+    async def structured(task, schema, payload):
+        return {"data": {"title": payload["current_title"],
+                         "bullets": list(payload["current_bullets"][:4]) + ["CERTIFIED: passes SGS test 8841 for 9999 hours"],
+                         "notes": "测试"}, "provider": "fake", "error": None}
+    monkeypatch.setattr(ai, "structured", structured)
+    res = run_kind("deep_listing", {"asins": "B07H9PZGSP", "site": "US"})
+    row = section(res["doc"], "verdict")["blocks"][0]["rows"][0]
+    assert "待核对数字 8841、9999" in row[-1]["v"] and res["doc"]["verdict"]["tone"] == "warn"
 
 
 def test_listing_validation():
@@ -487,7 +594,7 @@ def test_router_requires_sorftime(monkeypatch, tmp_path):
 def test_router_end_to_end_and_downloads(offline):
     with _client({"role": "admin", "email": "a"}) as c:
         r = c.post("/api/insight/estimate", json={"kind": "deep_traffic", "params": {"asin": "B07H9PZGSP"}})
-        assert r.json() == {"estimate": 17}
+        assert r.json() == {"estimate": 32}          # product_trend 3 × 10 + detail + 流量词
         r = c.post("/api/insight/jobs", json={"kind": "deep_traffic", "params": {"asin": "B07H9PZGSP", "site": "US"}})
         assert r.status_code == 200, r.text
         jid = r.json()["id"]

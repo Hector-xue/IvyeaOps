@@ -201,7 +201,8 @@ function KeywordSection({ r, cur }: { r: SelectionResult; cur: string }) {
         { key: "cpc", label: "CPC", value: fmtMoney(k.detail?.cpc, cur) },
         { key: "fv", label: "货流值（CPC ÷ 均价）", value: fmtPct(k.flow_value), hint: "卖 100 块的货买一次点击要花多少，越低越好" },
         { key: "ss", label: "季节性峰谷比", value: season.ratio == null ? "—" : `${season.ratio.toFixed(1)} 倍`,
-          hint: season.peaks.length ? "旺季 " + season.peaks.map(MONTH).join("、") : "无明显旺季" },
+          hint: season.peaks.length ? "旺季 " + season.peaks.map(MONTH).join("、")
+            : season.ratio == null ? (season.reason || "没判") : "无明显旺季" },
       ]} />
       {k.trend.length > 1 && (
         <div className="sel-block">

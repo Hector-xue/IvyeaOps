@@ -171,7 +171,7 @@ export interface SelectionResult {
     detail: { search_volume?: number | null; cpc?: number | null; click_conversion?: number | null; keyword_cn?: string };
     trend: { month: string; volume: number }[];
     keyword_yoy: number | null;
-    season: { ratio: number | null; peaks: number[]; strong: boolean };
+    season: { ratio: number | null; peaks: number[]; strong: boolean; reason?: string };
     flow_value: number | null;
     long_tail_share: number | null;
     category_keywords: Keyword[];
