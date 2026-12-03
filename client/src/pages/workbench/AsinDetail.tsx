@@ -11,6 +11,7 @@ import Icon from "../../components/Icon";
 import {
   Button, Card, CopyCode, EmptyState, MetricBoard, Notice, Pill, Skeleton, StatGroup, Thumb, type MetricItem,
 } from "../../components/ds";
+import Flag from "../../components/Flag";
 
 /**
  * ASIN 详情：同一个 ASIN 散在各板块的东西收到一页。
@@ -177,7 +178,7 @@ export default function AsinDetail() {
           <div className="adx-meta">
             {watch && <Pill tone={watch.kind === "own" ? "brand" : "info"}>{watch.kind === "own" ? "自有" : "竞品"}</Pill>}
             <CopyCode text={asin} />
-            <span className="ads-mkt">{mkt}</span>
+            <Flag code={mkt} />
             {latest.brand && <span>{String(latest.brand)}</span>}
             {latest.sub_category && <span>{String(latest.sub_category)}</span>}
             {data?.monitor.latest?.ts && <span>行情 {fmtWhen(data.monitor.latest.ts)}</span>}
@@ -312,7 +313,7 @@ export default function AsinDetail() {
                     <li key={a.id}>
                       <span className="adx-when dsx-num">{fmtWhen(a.ts)}</span>
                       <span>{TOOL_LABEL[a.tool] || a.title || a.tool}</span>
-                      <span className="ads-mkt">{a.country}</span>
+                      <Flag code={a.country} />
                     </li>
                   ))}
                 </ul>

@@ -746,3 +746,13 @@ html[data-theme="ivy-light"] .heat-l5 { background: #0b7d3e; }
 /* v4.1 浅绿底上的绿字用深一档：#00873c 压 #eaf6ef 只有 4.18:1（12px 小字不够 4.5），
    #007533 是 5.27:1。白底上的绿字仍是 #00873c（4.63:1）。 */
 html[data-theme="ivy-light"] :is(.dsx-delta.good, .dsx-pill.good, .dsx-pill.brand, .sb .ni.active):not(#rf) { color: var(--rf-g700) !important; }
+
+/* v4.1c 选中态和标签用亮绿（当初的建议原文：亮绿用于柱、选中态、标签）。
+   字仍是深一档的 #007533：压在 #e3f4e9 上对比度 ≥4.5。 */
+html[data-theme="ivy-light"] .sb .ni.active:not(#rf) { background: var(--rf-fill-soft) !important; position: relative; }
+html[data-theme="ivy-light"] .sb .ni.active:not(#rf)::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rf-fill);
+}
+html[data-theme="ivy-light"] .sb .ni.active:not(#rf) .ic, html[data-theme="ivy-light"] .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
+html[data-theme="ivy-light"] .content .dsx-tab.on:not(#rf)::after { background: var(--rf-fill) !important; }
+html[data-theme="ivy-light"] :is(.dsx-pill.good, .dsx-pill.brand, .dsx-delta.good):not(#rf) { background: var(--rf-fill-soft) !important; }

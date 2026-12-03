@@ -135,7 +135,7 @@ v2 统一了样式，v3 统一了**结构**。新代码一律用 `client/src/com
 **圆角**：6 小件 · 8 控件与中等容器、图标底块 · 10 仅大号控件 · 12 卡片 · 16 弹层 · 999 胶囊。
 **阴影**：卡片 xs（0 1 2 / 5%）· 浮层 pop · 弹窗 modal。收起的抽屉不带阴影。
 
-**图标**：一律 `<Icon name=… />`（lucide，描边 1.75），不用字符。常用：`x` 关闭 · `chev-right` / `chev-down` 展开 · `arrow-right` 前往 · `alert` 警示 · `check` 完成 · `trend-up` / `trend-down` 涨跌 · `arrow-up` / `arrow-down` 排序 · `edit` · `trash`。国旗用 `/flags/*.png`。
+**图标**：一律 `<Icon name=… />`（lucide，描边 1.75），不用字符。常用：`x` 关闭 · `chev-right` / `chev-down` 展开 · `arrow-right` 前往 · `alert` 警示 · `check` 完成 · `trend-up` / `trend-down` 涨跌 · `arrow-up` / `arrow-down` 排序 · `edit` · `trash`。国旗一律用 `<Flag code=… />`（`components/Flag.tsx`，矢量 `/flags/*.svg`，来自 flag-icons，MIT），能认站点代码、领星中文国名和「欧洲-UK」这类店名；认不出时画地球图标，**不用字母或汉字缩写当国家标识**。
 正文里表示「A 变 B」的「→」和分隔点「·」保留为文字。
 
 **机器原文**（HTTP 报错、JSON、异常）不直接当正文：用 `.rf-err-line` 单行等宽浅色，悬停看全文。
@@ -178,6 +178,8 @@ v2 统一了样式，v3 统一了**结构**。新代码一律用 `client/src/com
 **占比条（ShareBar）**：28px 高、块间 2px、4px 圆角；块宽 ≥ 9% 时才在块里印占比；图例列名字和金额。颜色按实体固定，超过四块时合并成「其他」。
 
 **热力**：五档实色顺序绿 #D4F1DE · #9EDFB5 · #5EC486 · #22A557 · #0B7D3E。
+
+**选中态与标签**：侧栏选中 = 亮绿浅底 #E3F4E9 + 左侧 3px 亮绿竖条 + 亮绿图标；标签页下划线、品牌/好标签底色同用亮绿一支；字仍是 #007533（5.12:1）。
 
 **深色只用两处**：登录页宽屏左侧的品牌区，以及经营总览顶部的汇总条 `.bi-hero`。其他地方都是浅色。
 

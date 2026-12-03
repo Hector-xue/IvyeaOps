@@ -4,6 +4,7 @@ import { errText } from "../../../lib/errText";
 import LingXingGate from "./LingXingGate";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Meter, Notice, Pill, ProductCell, Segmented, Skeleton, StatGroup, Switch } from "../../../components/ds";
+import Flag from "../../../components/Flag";
 
 /**
  * 促销日历 —— 已报活动与优惠券的结束倒计时。
@@ -76,7 +77,7 @@ function PromoCard({ item, now }: { item: PromoItem; now: number }) {
         <div className="pr-title">
           <span className="pr-name" title={item.name}>{item.name}</span>
           <span className="pr-sub">
-            <span className="ads-mkt">{item.marketplace || item.country}</span>
+            <Flag code={[item.marketplace, item.country, item.store]} />
             <span>{item.store}</span>
           </span>
         </div>

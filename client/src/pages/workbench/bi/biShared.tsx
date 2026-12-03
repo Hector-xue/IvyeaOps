@@ -5,6 +5,7 @@ import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
 import TrendChart, { familyColor, prevColor, type TrendSeries, type VizFamily } from "../home/TrendChart";
 import { fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
 import { Legend, MetricBoard, ProductCell, type MetricItem, type DeltaTone } from "../../../components/ds";
+import Flag from "../../../components/Flag";
 
 export type MetricKey = keyof BiMetrics;
 
@@ -161,7 +162,7 @@ export function rowLabel(r: BiRow, dim: "asin" | "parent" | "store") {
   if (dim === "store") {
     return (
       <div className="bi-store-cell">
-        <span className="bi-store-mark">{(r.country || r.store || "?").slice(0, 2).toUpperCase()}</span>
+        <Flag code={[r.country as string | undefined, r.store as string | undefined]} />
         <span className="bi-store-name">{r.store}</span>
       </div>
     );

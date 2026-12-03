@@ -13,6 +13,7 @@ import {
   Button, Card, Delta as DsDelta, EmptyState, InsightCard, Meter, Notice, Pill, Segmented, Select, Skeleton, StatGroup,
   type InsightTone, type MetricItem,
 } from "../../../components/ds";
+import Flag from "../../../components/Flag";
 
 /**
  * 广告看板。
@@ -91,7 +92,7 @@ function CampaignRow({ c, onAdjust, onHourly }: {
             <div className="ads-camp-text">
               <span className="ads-camp-name" title={c.name}>{c.name}</span>
               <span className="ads-camp-sub">
-                <span className="ads-mkt">{c.marketplace}</span>
+                <Flag code={[c.marketplace, c.store]} />
                 <span>{c.store}</span>
                 {c.state !== "enabled" && <Pill>{c.state}</Pill>}
                 {c.serving_status?.includes("OUT_OF_BUDGET") && <Pill tone="warn">出预算</Pill>}
@@ -368,7 +369,7 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
                     <tr key={st.sid}>
                       <td>
                         <button className="ads-store-link" onClick={() => setStore(st.sid)} title={`只看 ${st.store}`}>
-                          <span className="bi-store-mark">{st.marketplace}</span><span className="rf-ellipsis">{st.store}</span>
+                          <Flag code={[st.marketplace, st.store]} /><span className="rf-ellipsis">{st.store}</span>
                         </button>
                       </td>
                       <td className="num">{fmtMoney(st.spend, st.currency)}</td>
