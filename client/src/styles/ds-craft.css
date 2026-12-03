@@ -2629,37 +2629,39 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   box-shadow: none !important;
 }
 
-/* 38. 经营总览汇总条（ADR-0054）：深墨绿。只有这一块是深色。 */
+/* 38. 经营总览汇总条（ADR-0054 §12，v4.1g）：浅薄荷 + 亮绿光。
+   原来是深墨绿（全站唯一深色），维护者要求亮一些 → 改浅：底是薄荷渐变 + 右下一团亮绿光 + 绿色发丝描边，
+   数字深墨色、柱子亮绿，靠色相和体量从页面上跳出来，不靠暗底。 */
 .bi-hero {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); gap: 28px; align-items: stretch;
-  padding: 22px 26px; border-radius: 14px; color: #fff; position: relative; overflow: hidden;
+  padding: 22px 26px; border-radius: 14px; color: #0f1a14; position: relative; overflow: hidden;
   background:
-    radial-gradient(480px 260px at 100% 120%, rgb(18 161 80 / .42), transparent 70%),
-    radial-gradient(360px 200px at 0% -20%, rgb(255 255 255 / .07), transparent 70%),
-    linear-gradient(150deg, #0d6a37 0%, #073a20 55%, #05261a 100%);
-  box-shadow: 0 1px 2px rgb(5 38 26 / .18), 0 8px 24px -12px rgb(5 38 26 / .35);
+    radial-gradient(520px 280px at 100% 120%, rgb(47 191 113 / .30), transparent 70%),
+    radial-gradient(360px 220px at 0% -30%, rgb(255 255 255 / .9), transparent 70%),
+    linear-gradient(135deg, #dcf2e4 0%, #eaf7ef 50%, #f5fbf7 100%);
+  box-shadow: inset 0 0 0 1px rgb(18 161 80 / .16), 0 1px 2px rgb(16 60 36 / .05), 0 10px 28px -16px rgb(16 60 36 / .22);
 }
 .bi-hero-main { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
-.bi-hero-label { font-size: 13px; color: rgb(255 255 255 / .66); }
+.bi-hero-label { font-size: 13px; font-weight: 500; color: #3a5a47; }
 .bi-hero-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.bi-hero-num { font-size: 34px; line-height: 42px; font-weight: 600; letter-spacing: 0; color: #fff; }
+.bi-hero-num { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: 0; color: #0f1a14; }
 .bi-hero-delta { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
-.bi-hero-delta small { font-weight: 400; opacity: .75; font-size: 12px; }
-.bi-hero-delta.good { background: rgb(60 207 122 / .2); color: #8ff0b5; }
-.bi-hero-delta.bad { background: rgb(255 120 124 / .2); color: #ffb3b5; }
-.bi-hero-delta.flat { background: rgb(255 255 255 / .12); color: rgb(255 255 255 / .8); }
+.bi-hero-delta small { font-weight: 400; opacity: .8; font-size: 12px; }
+.bi-hero-delta.good { background: #fff; color: #00753a; box-shadow: inset 0 0 0 1px rgb(18 161 80 / .22); }
+.bi-hero-delta.bad { background: #fff; color: #c4262c; box-shadow: inset 0 0 0 1px rgb(229 72 77 / .25); }
+.bi-hero-delta.flat { background: rgb(255 255 255 / .8); color: #565b61; box-shadow: inset 0 0 0 1px rgb(16 60 36 / .1); }
 .bi-hero-subs { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 8px; }
 .bi-hero-subs span { display: flex; flex-direction: column; gap: 2px; }
-.bi-hero-subs small { font-size: 12px; color: rgb(255 255 255 / .6); }
-.bi-hero-subs b { font-size: 16px; font-weight: 500; color: #fff; }
+.bi-hero-subs small { font-size: 12px; color: #4d6a58; }
+.bi-hero-subs b { font-size: 16px; font-weight: 600; color: #0f1a14; }
 .bi-hero-viz { position: relative; display: flex; align-items: flex-end; gap: 3px; min-height: 104px; }
-.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #3ccf7a, rgb(18 161 80 / .6)); }
-.bi-hero-viz i.last { background: linear-gradient(180deg, #8ff0b5, #3ccf7a); }
-.bi-hero-viz.empty i { background: rgb(255 255 255 / .1); }
+.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #2fbf71, #12a150); }
+.bi-hero-viz i.last { background: linear-gradient(180deg, #12a150, #00873c); }
+.bi-hero-viz.empty i { background: rgb(18 161 80 / .16); }
 .bi-hero-empty {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
-  font-size: 13px; color: rgb(255 255 255 / .85); padding: 5px 12px; border-radius: 999px; background: rgb(5 38 26 / .55);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12);
+  font-size: 13px; color: #3a3d41; padding: 5px 12px; border-radius: 999px; background: rgb(255 255 255 / .92);
+  box-shadow: 0 0 0 1px rgb(16 60 36 / .08), 0 2px 6px rgb(16 60 36 / .08);
 }
 @media (max-width: 640px) {
   .bi-hero { grid-template-columns: 1fr; gap: 16px; padding: 18px; border-radius: 12px; }
