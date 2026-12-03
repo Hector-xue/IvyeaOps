@@ -42,6 +42,23 @@ def test_split_report_and_json_extracts_tail_block():
     assert data["overview"]["asin"] == "B01"
 
 
+def test_split_report_and_json_repairs_quotes_and_keeps_text_after_the_block():
+    """2026-12-03 广告审计实跑：JSON 里一句「增长点就在"厚"这个属性上」让结构化结果整块丢掉
+    （xlsx / HTML / 交付物都下不了）；块后面「需要你拍板的点」也被切掉了。"""
+    from app.services.asin_audit import _split_report_and_json
+
+    raw = (
+        "# Report\n\nbody text\n\n"
+        "```json\n"
+        '{"findings": [{"reasoning": "增长点就在"厚"这个属性上"}],}\n'
+        "```\n\n"
+        "## 需要你拍板的点\n1. 要不要放开精准否定\n"
+    )
+    md, data = _split_report_and_json(raw)
+    assert data == {"findings": [{"reasoning": '增长点就在"厚"这个属性上'}]}
+    assert "```json" not in md and "body text" in md and "需要你拍板的点" in md
+
+
 def test_split_report_and_json_missing_returns_raw():
     from app.services.asin_audit import _split_report_and_json
 

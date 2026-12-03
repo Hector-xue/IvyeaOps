@@ -728,19 +728,22 @@ def _split_report_and_json(raw: str) -> tuple[str, Optional[Dict[str, Any]]]:
 
     Tolerates multiple json blocks (takes the LAST one, since the skill
     appends the structured summary at the very end of the report).
-    Tolerates trailing text after the fence.
+    Text after the fence is kept in the markdown (only the fence is removed).
     """
     matches = list(_JSON_FENCE_RE.finditer(raw))
     if not matches:
         return raw, None
     last = matches[-1]
-    md_part = raw[: last.start()].rstrip() + "\n"
+    # 只摘掉 JSON 代码块，前后正文都留着：模型常在块后面写「需要你拍板的点」和引用来源（2026-12-03 实跑）
+    tail = raw[last.end():].strip()
+    md_part = raw[: last.start()].rstrip() + ("\n\n" + tail if tail else "") + "\n"
     body = last.group("body").strip()
-    try:
-        data = json.loads(body)
-        return md_part, data
-    except Exception:
+    # 模型常在中文里用 ASCII 双引号（"厚"）把整块 JSON 弄坏 —— 修常见毛病再解析，修不好才放弃
+    from app.core import json_lenient
+    data = json_lenient.loads(body)
+    if data is None:
         return raw, None
+    return md_part, data
 
 
 async def start_job(

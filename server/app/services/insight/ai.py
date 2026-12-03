@@ -6,6 +6,8 @@ import json
 import re
 from typing import Any, Dict, Optional
 
+from app.core import json_lenient
+
 AI_TIMEOUT_S = 300.0
 
 RULES = (
@@ -57,10 +59,9 @@ def parse_json(text: str) -> Optional[Any]:
     for opener, closer in (("{", "}"), ("[", "]")):
         a, b = s.find(opener), s.rfind(closer)
         if a != -1 and b > a:
-            try:
-                return json.loads(s[a:b + 1])
-            except ValueError:
-                continue
+            got = json_lenient.loads(s[a:b + 1])      # 修一次常见毛病（中文里的 ASCII 引号、末尾逗号）
+            if got is not None:
+                return got
     return None
 
 
