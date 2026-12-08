@@ -214,3 +214,12 @@ v2 统一了样式，v3 统一了**结构**。新代码一律用 `client/src/com
 - 报告头：结论标签 + 一句依据；右上「在任务台追问」；底部步骤点、数据来源和扣点、四种下载（HTML → Markdown → Excel → JSON）。没有返回键时手机上副标题顶格。
 - 金额一律按站点本币标注（`lib/marketplaces.ts` 的 `currencyOf`，与后端 `fx.SITE_CURRENCY` 一致），不写死 `$` / USD。
 - 验证台 mock 由 `client/harness/gen_insight_sample.py` 用真实引擎 + 录制的 Sorftime 返回生成（`?insrun=1` 多一份进行中的任务），后端改了报告结构就重新生成，不手写。
+
+## 14. 页头一行与常春藤·白（2026-12-03，ADR-0060）
+
+- **全站只有一种页头**：`PageHeader`（`components/ds`）一行 56px，在内容区吸顶（`ds-craft.css §2`）。左：标题 18px/600 + 一行 12px 状态小字；中：标签（选中线压在整行底边）；右：`toolbar`（日期 / 店铺 / 视图）→ `toolbarEnd` → `actions`。页面其余部分整页滚，不再在页内另设固定区域。
+- **放不下逐级收紧，不折行**（`useHeaderFit`）：`fit-1` 日期选择器隐藏具体日期、状态行上限 300px；`fit-2` 页头按钮只留图标（文字自动进 `title`）、选择器标签截到 7em；`fit-3` 才允许折行。只在 ≥901px 生效；手机按原来的折行、不吸顶。新加页头控件时，带图标的按钮要能接受只剩图标。
+- 覆盖 refine.css 的按钮规则要 `!important` 且比它多一个 `:not(#…)`（它本身是 `:not(#rf):not(#rf2)`，同优先级时后加载的 refine.css 赢）。
+- **常春藤·白**（`ivy-white`，默认）与 **常春藤·绿**（`ivy-light`）共用形状层（lucent-tokens）和精装规则（refine.css 的选择器一律写 `html:is([data-theme="ivy-light"],[data-theme="ivy-white"])`），只差底色令牌：白 = 内容区、侧栏、页头都是 #fff，层次靠发丝线和选中态浅绿。新增针对常春藤的规则两套都要带上。
+- 经营分析表（`.bi-tbl`）：td 上下 5px、正文 13px、商品图 30px，一行约 45px。
+- 店铺选择器：选项带 `group`（`lib/storeGroups.ts` 的 `groupedStoreOptions`），`Select` / `MultiSelect` 画分组头，多选时分组头可整组勾选；多个 ERP 账号时分组名是「账号 · 卖家账号」。
