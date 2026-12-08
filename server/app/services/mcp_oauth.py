@@ -131,9 +131,29 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> Optional[Dict[str, A
     return body if isinstance(body, dict) else None
 
 
+def _https(url: Any, what: str) -> str:
+    """对方元数据里给的每个地址都必须是 https：授权地址会在浏览器里打开（javascript: 就是 XSS），
+    令牌 / 注册地址会被服务器请求（内网地址就是 SSRF），http 会把授权码明文送出去。"""
+    u = str(url or "").strip()
+    p = urlparse(u)
+    if p.scheme != "https" or not p.netloc:
+        raise OAuthError(f"对方给的{what}不是 https 地址（{u[:80] or '空'}），不安全，已停止登录")
+    return u
+
+
+async def _only_https(request: httpx.Request) -> None:
+    # 每一跳（含重定向）都查：https 地址 302 到 http://内网 也要拦住
+    if request.url.scheme != "https":
+        raise OAuthError(f"对方把请求转到了非 https 地址（{str(request.url)[:80]}），已停止登录")
+
+
+def _http() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=True, event_hooks={"request": [_only_https]})
+
+
 async def discover(url: str) -> Dict[str, Any]:
     """端点 → {resource, scopes, as_meta}。不需要 OAuth 的端点抛 OAuthError（消息说清楚）。"""
-    async with httpx.AsyncClient(timeout=_TIMEOUT, follow_redirects=True) as client:
+    async with _http() as client:
         meta_url = ""
         try:
             r = await client.post(url, headers={"Content-Type": "application/json",
@@ -148,7 +168,7 @@ async def discover(url: str) -> Dict[str, Any]:
                 raise OAuthError("这个端点不需要登录，直接点「自动配置」就行")
         except httpx.HTTPError as e:
             raise OAuthError(f"连不上端点：{e}") from e
-        candidates = [meta_url] if meta_url else []
+        candidates = [_https(meta_url, "资源元数据地址")] if meta_url else []
         candidates += [_wellknown(url, "oauth-protected-resource", insert=True),
                        _wellknown(url, "oauth-protected-resource", insert=False)]
         rm = None
@@ -158,7 +178,7 @@ async def discover(url: str) -> Dict[str, Any]:
                 break
         if not rm or not rm.get("authorization_servers"):
             raise OAuthError("对方没有公布 OAuth 授权信息（找不到受保护资源元数据），这个源只能用密钥接")
-        issuer = str(rm["authorization_servers"][0])
+        issuer = _https(rm["authorization_servers"][0], "授权服务器地址")
         as_meta = None
         for c in (_wellknown(issuer, "oauth-authorization-server", insert=True),
                   _wellknown(issuer, "oauth-authorization-server", insert=False),
@@ -170,6 +190,10 @@ async def discover(url: str) -> Dict[str, Any]:
             as_meta = None
         if as_meta is None:
             raise OAuthError(f"读不到授权服务器 {issuer} 的元数据")
+        _https(as_meta["authorization_endpoint"], "授权页地址")
+        _https(as_meta["token_endpoint"], "令牌地址")
+        if as_meta.get("registration_endpoint"):
+            _https(as_meta["registration_endpoint"], "客户端注册地址")
         methods = as_meta.get("code_challenge_methods_supported")
         if isinstance(methods, list) and methods and "S256" not in methods:
             raise OAuthError("对方的授权服务器不支持 PKCE S256，没法安全登录")
@@ -190,7 +214,7 @@ async def _client_for(as_meta: Dict[str, Any], issuer: str, redirect_uri: str) -
     body = {"client_name": "IvyeaOps", "redirect_uris": [redirect_uri],
             "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
             "token_endpoint_auth_method": "none"}
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    async with _http() as client:
         try:
             r = await client.post(str(reg), json=body)
         except httpx.HTTPError as e:
@@ -249,7 +273,7 @@ async def _token_request(endpoint: str, form: Dict[str, str], client: Dict[str, 
         auth = (client["client_id"], client["client_secret"])
     elif client.get("client_secret"):
         form = {**form, "client_secret": client["client_secret"]}
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as http:
+    async with _http() as http:
         try:
             r = await http.post(endpoint, data={**form, "client_id": client["client_id"]}, auth=auth,
                                 headers={"Accept": "application/json"})

@@ -28,3 +28,11 @@
 ## 后果
 - 新增接口：`POST /data-sources/oauth/start`、`GET /data-sources/oauth/callback`、`GET /data-sources/oauth/status`、`POST /data-sources/oauth/logout`。`origin` 只接受 https 或 http://localhost，防止把授权码回调到别处。
 - Helium 10 能提供哪些工具要登录后才列得出来，界面文案不写未核实的能力。
+
+## 安全约束（2026-12-08 发版前复核补上）
+
+- 对方元数据里给的每个地址（资源元数据、授权服务器、授权页、令牌、注册）都必须是 https；每一跳请求（含重定向）
+  也查 scheme。否则授权页地址可以是 `javascript:`（在本站同源的弹窗里执行），令牌 / 注册地址可以指向内网（SSRF）。
+- 回调页把结果嵌进 `<script>` 用 postMessage 传回：`error_description` 是任何人都能在链接里拼的，
+  JSON 里的 `< > &` 和 U+2028/2029 一律转成 `\u` 转义，防反射型 XSS。
+- 前端打开授权页前再校验一次 https。

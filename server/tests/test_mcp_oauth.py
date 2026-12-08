@@ -165,3 +165,54 @@ def test_registry_accepts_oauth_and_detect_auth_keeps_it():
     assert asyncio.run(mcp.detect_auth({"auth": {"mode": "oauth"}}, "x", {})) == {"mode": "oauth", "name": ""}
     with pytest.raises(reg.RegistryError, match="https"):
         reg.validate({"id": "x", "url": "http://a/mcp", "auth": {"mode": "oauth"}})
+
+
+def test_callback_page_cannot_be_used_for_xss():
+    from app.routers import data_sources as ds
+    evil = '</script><script>alert(1)</script> x'
+    body = ds._callback_page(False, f"对方返回：{evil}").body.decode()
+    script = body[body.index("<script>") + len("<script>"):body.rindex("</script>")]
+    assert "</script>" not in script and "<script>" not in script
+    assert " " not in script
+    assert "&lt;/script&gt;" in body          # 页面上显示的那份是 HTML 转义的
+    # JSON 仍能被解析回原文（只是换了转义写法）
+    import json
+    start = script.index("postMessage(") + len("postMessage(")
+    obj, _ = json.JSONDecoder().raw_decode(script[start:])
+    assert obj["message"].endswith(evil)
+
+
+@pytest.mark.parametrize("bad", ["javascript:alert(1)//", "http://auth.example.com/authorize", "http://169.254.169.254/x"])
+def test_discovered_endpoints_must_be_https(monkeypatch, bad):
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if url.startswith(MCP):
+            return httpx.Response(401, headers={"www-authenticate":
+                'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'})
+        if url == "https://mcp.example.com/.well-known/oauth-protected-resource/mcp":
+            return httpx.Response(200, json={"resource": MCP, "authorization_servers": [ISSUER]})
+        if url == "https://auth.example.com/.well-known/oauth-authorization-server/hub/mcp":
+            return httpx.Response(200, json={"issuer": ISSUER, "authorization_endpoint": bad,
+                                             "token_endpoint": "https://auth.example.com/token",
+                                             "registration_endpoint": "https://auth.example.com/register",
+                                             "code_challenge_methods_supported": ["S256"]})
+        return httpx.Response(404)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+    with pytest.raises(oa.OAuthError, match="https"):
+        asyncio.run(oa.start(MCP, "https://ops.example.com/api/data-sources/oauth/callback", user="u"))
+
+
+def test_redirect_to_plain_http_is_refused(monkeypatch):
+    def handler(req: httpx.Request) -> httpx.Response:
+        url = str(req.url)
+        if url.startswith(MCP):
+            return httpx.Response(401, headers={"www-authenticate":
+                'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource/mcp"'})
+        if url == "https://mcp.example.com/.well-known/oauth-protected-resource/mcp":
+            return httpx.Response(302, headers={"location": "http://10.0.0.5/meta"})
+        return httpx.Response(404)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
+    with pytest.raises(oa.OAuthError, match="非 https"):
+        asyncio.run(oa.discover(MCP))

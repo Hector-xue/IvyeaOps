@@ -255,7 +255,11 @@ def _callback_page(ok: bool, text: str) -> HTMLResponse:
     import html as _html
     import json as _json
     safe = _html.escape(text)
-    payload = _json.dumps({"type": "ivyea-mcp-oauth", "ok": ok, "message": text}, ensure_ascii=False)
+    # 要嵌进 <script>：message 里有对方回调参数原文（error_description 谁都能在链接里拼），
+    # json.dumps 不转义 "</script>"，不处理就是反射型 XSS。把 < > & 和两个 JS 换行符转成 \u 转义。
+    payload = (_json.dumps({"type": "ivyea-mcp-oauth", "ok": ok, "message": text}, ensure_ascii=False)
+               .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+               .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
     color = "#12a150" if ok else "#d64545"
     # 登录在新窗口里完成：通知打开它的数据源页面，然后自己关掉。被浏览器拦了关不掉就留一句话。
     return HTMLResponse(f"""<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">

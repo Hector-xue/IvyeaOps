@@ -49,7 +49,9 @@ class Session:
     def __init__(self, client: Any, on_spent: Optional[Any] = None) -> None:
         self._client = client
         self._ids = 100
-        self._gate = asyncio.Semaphore(PARALLEL)
+        # 惰性建：Python 3.9 的 Semaphore() 在构造时就去拿当前事件循环，在协程外建会抛
+        # 「There is no current event loop」（3.10+ 才改成首次使用时绑定）
+        self._gate: Optional[asyncio.Semaphore] = None
         self._on_spent = on_spent
         self.calls: List[Dict[str, Any]] = []
         self._transport: List[str] = []       # 「连不上 / 超时」的原始错误，见 unreachable()
@@ -69,6 +71,8 @@ class Session:
         service（Sorftime 回了错误）、nodata（回的是一句说明而不是数据）。上层报「查不到」之前先看
         是不是 transport —— 连不上时说「没有这个词的数据，换个说法」是在误导人。"""
         kind: Optional[str] = None
+        if self._gate is None:
+            self._gate = asyncio.Semaphore(PARALLEL)
         async with self._gate:
             self._ids += 1
             try:

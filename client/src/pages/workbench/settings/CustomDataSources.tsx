@@ -320,6 +320,8 @@ function Editor({ value, onChange, onSaved, onCancel }: {
     setOauthBusy(true);
     try {
       const out = await oauthStart(value.url.trim());
+      // 后端已校验过；这里再拦一次：javascript: 地址在同源的空白窗口里打开等于在本站执行脚本
+      if (!/^https:\/\//i.test(out.authorize_url)) throw new Error("授权地址不是 https，已停止登录");
       if (win) win.location.href = out.authorize_url;
       else window.location.assign(out.authorize_url);
     } catch (e: unknown) {
