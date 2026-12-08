@@ -201,9 +201,16 @@ async def send_alert(text: str) -> None:
 
 
 # --- operate switch ---------------------------------------------------------
-def enable_operate() -> Dict[str, Any]:
-    ttl = int(_hs.get("lingxing_operate_ttl_minutes") or 120)
-    exp = (datetime.now(timezone.utc) + timedelta(minutes=ttl)).isoformat()
+_MAX_TTL_MINUTES = 7 * 24 * 60
+
+
+def enable_operate(ttl_minutes: Optional[int] = None) -> Dict[str, Any]:
+    """打开写开关。ttl_minutes：None 用系统默认（2 小时）；0 = 一直开着直到手动关；其余按分钟。"""
+    if ttl_minutes is None:
+        ttl = int(_hs.get("lingxing_operate_ttl_minutes") or 120)
+    else:
+        ttl = max(0, min(int(ttl_minutes), _MAX_TTL_MINUTES))
+    exp = "" if ttl == 0 else (datetime.now(timezone.utc) + timedelta(minutes=ttl)).isoformat()
     # re-enabling acknowledges + clears any tripped circuit breaker
     _hs.save({"lingxing_operate_enabled": True, "lingxing_operate_expires_at": exp,
               "lingxing_circuit_reason": ""})

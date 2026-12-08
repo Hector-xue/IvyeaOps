@@ -25,8 +25,20 @@ import "./styles/polish.css";
 import "./styles/overhaul.css";
 import "./styles/ds.css";
 import "./styles/ds-craft.css";
+import "./styles/selection.css";
+import "./styles/insight.css";
+// v4 常春藤精装层：只管 ivy-light，必须最后加载。见 refine.css 顶部说明与 ADR-0053。
+import "./styles/refine.css";
 import { applyAppearance } from "./lib/appearance";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
+
+// 系统标记：Windows 上字体要换系统字体才清楚（refine.css 的 html[data-os="win"]）。
+// 必须在第一次渲染前写上，否则会先用 Inter 画一帧再跳字体。
+{
+  const ua = navigator.userAgent;
+  const os = /Windows/i.test(ua) ? "win" : /Android/i.test(ua) ? "android" : /iPhone|iPad|iPod/i.test(ua) ? "ios" : /Mac OS X/i.test(ua) ? "mac" : "other";
+  document.documentElement.setAttribute("data-os", os);
+}
 
 // 挂载前先把主题打上，避免先画错一帧再翻过来。
 //

@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../lib/storeGroups";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
@@ -174,7 +175,7 @@ function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSe
       )}
       {o.enabled && perStore && sellers.length > 0 && (
         <Select<string> icon="store" value={storeSid} onChange={setStoreSid}
-          options={sellers.map((x) => ({ value: String(x.sid), label: String(x.name || x.sid), sub: String(x.sid) }))} />
+          options={groupedStoreOptions(sellers, (x) => String(x.sid))} />
       )}
       <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>
     </div>

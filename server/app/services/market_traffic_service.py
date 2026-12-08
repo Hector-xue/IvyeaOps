@@ -10,7 +10,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services import category_service
-from app.services.sorftime_service import _make_client, _safe_call, record
+from app.services.sorftime_service import _make_client, _safe_call, flat_series, record
 
 # Sorftime writes months either as '2024年05月' (product_trend) or '2024-05'
 # (keyword_trend) depending on the tool — accept both.
@@ -86,13 +86,25 @@ def _month_day(s: str) -> Optional[str]:
     return f"{int(year):04d}-{int(month):02d}-01"
 
 
+def _report(tool: str, raw: Any, out: List[Tuple[str, float]], what: str) -> None:
+    """解析结果交给数据源健康：接口回了东西却解析成空 = 格式变了。"""
+    from app.services import source_health
+    from app.services.sorftime_service import unwrap
+    if out:
+        source_health.ok("sorftime", tool)
+    elif unwrap(raw) not in (None, "", [], {}):
+        source_health.drift("sorftime", tool, what)
+
+
 def parse_keyword_trend(detail: Any) -> List[Tuple[str, float]]:
-    """keyword_trend → [(YYYY-MM-01, search_volume)]. Entries look like
-    '2024-05 search volume 144680' (older responses: '2024年05月搜索量144680')."""
-    out: List[Tuple[str, float]] = []
+    """keyword_trend → [(YYYY-MM-01, search_volume)]。
+
+    现在（2026-12）是平铺数组 ``search_volume_trend: ["202103", "137797", …]``；
+    更早是 '2024-05 search volume 144680' / '2024年05月搜索量144680' 这种字符串 —— 三种都认。"""
     root = record(detail)
     arr = root.get("search_volume_trend") or root.get("搜索量趋势")
-    if isinstance(arr, list):
+    out: List[Tuple[str, float]] = flat_series(arr)
+    if not out and isinstance(arr, list):
         for s in arr:
             day = _month_day(s)
             v = (re.search(r"搜索量\s*(\d+)", str(s))
@@ -100,20 +112,29 @@ def parse_keyword_trend(detail: Any) -> List[Tuple[str, float]]:
                  or re.search(r"(\d+)\s*$", str(s)))
             if day and v:
                 out.append((day, float(v.group(1))))
+    _report("keyword_trend", detail, out, "搜索量走势解析为空")
     return out
 
 
-def parse_product_trend(text: Any) -> List[Tuple[str, float]]:
-    """product_trend → [(YYYY-MM-01, monthly_sales)]. Format:
-    '2024年05月=1802,2024年06月=1641,...'."""
+def parse_product_trend(payload: Any) -> List[Tuple[str, float]]:
+    """product_trend → [(YYYY-MM-01 或 YYYY-MM-DD, 销量)]。
+
+    现在（2026-12）是 ``{"asin", "type", "data": ["202507", -1, "202508", 182, …]}``（按日时期是
+    20261101 这种 8 位）；更早是纯文本 '2024年05月=1802,2024年06月=1641,…' —— 两种都认。"""
     out: List[Tuple[str, float]] = []
-    if not isinstance(text, str):
-        return out
-    for part in text.split(","):
-        day = _month_day(part)
-        v = re.search(r"=\s*(\d+)", part)
-        if day and v:
-            out.append((day, float(v.group(1))))
+    root = record(payload)
+    if isinstance(root.get("data"), list):
+        out = flat_series(root["data"])
+    else:
+        from app.services.sorftime_service import unwrap
+        text = unwrap(payload)
+        if isinstance(text, str):
+            for part in text.split(","):
+                day = _month_day(part)
+                v = re.search(r"=\s*(\d+)", part)
+                if day and v:
+                    out.append((day, float(v.group(1))))
+    _report("product_trend", payload, out, "销量走势解析为空")
     return out
 
 
@@ -121,11 +142,15 @@ async def fetch_keyword_trend_series(query: str, marketplace: str) -> Tuple[List
     async with _make_client() as client:
         _, detail, err = await _safe_call(
             client, "keyword_trend", {"keyword": query, "keyword_support_site": marketplace}, 1)
-    return parse_keyword_trend(detail), err
+    return ([] if err else parse_keyword_trend(detail)), err
 
 
-async def fetch_product_trend_series(asin: str, marketplace: str) -> Tuple[List[Tuple[str, float]], Optional[str]]:
+async def fetch_product_trend_series(asin: str, marketplace: str, daily_from: str = "",
+                                     daily_to: str = "") -> Tuple[List[Tuple[str, float]], Optional[str]]:
+    """月度（默认，近 24 个月）或按日（给 daily_from/daily_to：每天一点，值是截至当天的近 30 天销量）。"""
+    args: Dict[str, Any] = {"asin": asin, "amz_site": marketplace}
+    if daily_from:
+        args.update(period="Daily", query_start=daily_from, query_end=daily_to or daily_from)
     async with _make_client() as client:
-        _, text, err = await _safe_call(
-            client, "product_trend", {"asin": asin, "amz_site": marketplace}, 1)
-    return parse_product_trend(text), err
+        _, payload, err = await _safe_call(client, "product_trend", args, 1)
+    return ([] if err else parse_product_trend(payload)), err

@@ -11,6 +11,11 @@
 // ⚠️ 只在 vite.harness.config.ts 这个入口里被引用，**不进产物包**。
 import axios from "axios";
 import { api } from "../src/api/client";
+// 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
+import SEL_SAMPLE from "./selection-sample.json";
+// 市场调研 / 打法推荐 / 深度分析：server 端真实统一报告引擎 + 录制的 Sorftime 返回跑出来的 9 份报告
+// （harness/gen_insight_sample.py 生成），字段形状和后端一致。
+import INS_SAMPLE from "./insight-sample.json";
 
 type Canned = Record<string, unknown>;
 
@@ -215,7 +220,110 @@ const DEMO_PLAN = {
   set_qa: null,
 };
 
+/* ── 选品分析 ── */
+const SEL_DONE: any = SEL_SAMPLE.job;
+const selMeta = (j: any) => { const { result: _r, report_md: _m, ...meta } = j; return meta; };
+const SEL_RUNNING: any = {
+  ...selMeta(SEL_DONE), id: "selrun000001", status: "running", title: "Silicone Baking Sheets", verdict: null, total: null,
+  finished_at: null, spent: 17, created_at: ago(0.02),
+  input: { ...SEL_DONE.input, node_id: "3743561", name: "Silicone Baking Sheets", keyword: "" },
+  steps: SEL_DONE.steps.map((st: any, i: number) => ({ ...st, status: i < 3 ? "ok" : i === 3 ? "running" : "pending", note: i < 3 ? st.note : "" })),
+};
+const SEL_FAILED: any = {
+  ...selMeta(SEL_DONE), id: "selfail00001", status: "failed", title: "Pastry Boards", verdict: null, total: null, spent: 2,
+  error: "类目报告和竞品列表都没取到，没法评估：category_report: 超时；category_products 超时", created_at: ago(30),
+  input: { ...SEL_DONE.input, node_id: "3736941", name: "Pastry Boards" },
+  steps: SEL_DONE.steps.map((st: any, i: number) => ({ ...st, status: i === 0 ? "error" : "skipped", note: i === 0 ? "超时" : "" })),
+};
+const SEL_DONE2: any = {
+  ...SEL_DONE, id: "seldone00002", title: "Pastry Mats", created_at: ago(48),
+  input: { ...SEL_DONE.input, node_id: "3736931", name: "Pastry Mats" },
+  verdict: "no", total: 48,
+  result: { ...SEL_DONE.result, input: { ...SEL_DONE.result.input, node_id: "3736931", name: "Pastry Mats" },
+    competition: { ...SEL_DONE.result.competition, amazon_share: 56.2, top3_product_share: 61.5 },
+    profit: { ...SEL_DONE.result.profit, margin: 8.4, unit_profit: 1.02, payback_months: 9.5 },
+    score: { ...SEL_DONE.result.score, total: 48, verdict: "no", verdict_text: "踩到红线，不建议立项",
+      red_lines: [{ key: "amazon_share", label: "亚马逊自营占比", value: "56.2%", threshold: "> 50%" },
+                  { key: "margin", label: "基准毛利率", value: "8.4%", threshold: "< 10%" }],
+      dims: SEL_DONE.result.score.dims.map((d: any) => ({ ...d, score: d.score == null ? null : Math.max(0, d.score - 22) })) } },
+};
+const SEL_ALL: any[] = [SEL_RUNNING, SEL_DONE, SEL_FAILED, SEL_DONE2];
+
+const INS_DONE: any[] = (INS_SAMPLE as any).jobs;
+const insMeta = (j: any) => { const { result: _r, report_md: _m, ...m } = j; return m; };
+// ?insrun=1：再加一份「还在跑」的市场调研（验进度视图 + 回到页面自动接上）
+const INS_RUNNING: any = (() => {
+  const base = INS_DONE.find((j) => j.kind === "market_keyword");
+  return { ...base, id: "insrun000001", status: "running", finished_at: null, verdict: null, spent: 9, title: "wireless earbuds · US",
+    params: { ...base.params, keyword: "wireless earbuds" }, created_at: "2026-12-02T09:30:00+00:00",
+    steps: base.steps.map((st: any, i: number) => ({ ...st, status: i < 2 ? "ok" : i === 2 ? "running" : "pending", note: i < 2 ? "已取到" : "" })),
+    result: null, report_md: "" };
+})();
+const insAll = () => (new URLSearchParams(location.search).get("insrun") === "1" ? [INS_RUNNING, ...INS_DONE] : INS_DONE);
+
+// 两个审计各一条「在跑」的历史：从历史打开就是运行态，点「停止」后下一拍轮询回 cancelled。
+const auditStop: Record<string, boolean> = {};
+const auditJob = (id: string, extra: Record<string, unknown>) => () => ({
+  job_id: id, marketplace: "US", created_at: "2026-12-03T10:51:20+00:00", started_at: "2026-12-03T10:51:21+00:00",
+  runner_pref: "auto", runner_used: "ivyea-agent", ...extra,
+  ...(auditStop[id]
+    ? { status: "cancelled", progress: "已停止", finished_at: "2026-12-03T10:52:00+00:00", error: "已手动停止（已经调用过的数据源点数不退）" }
+    : { status: "running", progress: "正在调用 mcp_call_tool…", finished_at: null, error: null }),
+});
+const ASIN_RUN = auditJob("audrun000001", { asin: "B07H9PZGSP", mode: "full" });
+const AD_RUN = auditJob("adrun0000001", { file_name: "sp_search_term_demo.xlsx", ad_type: "SP", date_range: "2026-11-01", row_count: 20,
+  goal: "profit", asin: "", protected_keywords: ["yoga mat"], product_notes: "", sources: [] });
+
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
+  ["/amazon/audit/runners", { runners: [{ name: "auto", label: "自动", available: true, auto_resolved_to: "ivyea-agent" },
+                                       { name: "ivyea-agent", label: "IvyeaAgent", available: true }] }],
+  ["/amazon/audit/list", () => ({ items: [ASIN_RUN()], busy: !auditStop.audrun000001 })],
+  ["/amazon/audit/audrun000001", ASIN_RUN],
+  ["/amazon/audit/audrun000001/cancel", () => ((auditStop.audrun000001 = true), { cancelling: true })],
+  ["/ad-audit/list", () => ({ items: [AD_RUN()], busy: !auditStop.adrun0000001 })],
+  ["/ad-audit/adrun0000001", AD_RUN],
+  ["/ad-audit/adrun0000001/cancel", () => ((auditStop.adrun0000001 = true), { cancelling: true })],
+  ["/insight/kinds", { configured: true, kinds: [] }],
+  ["/insight/jobs", (url: string) => {
+    const q = new URLSearchParams(url.split("?")[1] || "");
+    const kinds = (q.get("kind") || "").split(",").filter(Boolean);
+    const group = q.get("group");
+    return insAll().filter((j) => (!kinds.length || kinds.includes(j.kind)) && (!group || j.group === group)).map(insMeta) as any;
+  }],
+  ["/insight/jobs/", (url: string) => {
+    const id = url.split("/")[3]?.split("?")[0];
+    return insAll().find((x) => x.id === id) ?? INS_DONE[0];
+  }],
+  ["/selection/config", {
+    primary: "sorftime", primary_label: "Sorftime",
+    capabilities: [
+      { key: "discover", label: "找细分市场（品类词 / 大类 / 条件海选）", ok: true },
+      { key: "market", label: "类目报告、24 个月趋势、长尾分层", ok: true },
+    ],
+    cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sif", label: "西柚" }, { id: "sellersprite", label: "卖家精灵" }], credit_left: 241197, running: 1,
+    profile: SEL_DONE.input.profile, estimate: 91,
+    cost: { base: 23, voc_each: 1, patents: 60, discover_page: 1 },
+    currencies: { US: "USD", UK: "GBP", DE: "EUR", JP: "JPY", CA: "CAD" },
+    presets: [
+      { key: "steady", label: "稳健入门", desc: "价格适中、头部不垄断、自营少", filters: { price_min: 15, price_max: 60, top3_max: 50, amazon_max: 20, reviews_max: 1500, units_min: 3000 } },
+      { key: "newcomer", label: "新品友好", desc: "近 3 个月新品拿得到销量、评论门槛低", filters: { new_min: 10, reviews_max: 800, top3_max: 60 } },
+      { key: "bigmarket", label: "大盘资金型", desc: "体量大、客单高，适合有资金和供应链的团队", filters: { units_min: 50000, price_min: 30 } },
+    ],
+    filter_fields: [
+      { key: "price_min", label: "均价下限" }, { key: "price_max", label: "均价上限" },
+      { key: "units_min", label: "Top100 月销量下限" }, { key: "units_max", label: "Top100 月销量上限" },
+      { key: "top3_max", label: "头部 3 品销量占比上限 %" }, { key: "amazon_max", label: "自营占比上限 %" },
+      { key: "new_min", label: "近 3 个月新品销量占比下限 %" }, { key: "reviews_max", label: "平均评论数上限" },
+    ],
+    sites: ["US", "UK", "DE", "JP", "CA"],
+  }],
+  ["/selection/discover", { items: SEL_SAMPLE.candidates, warnings: [], spent: 1, source: "sorftime", keyword: "silicone baking mat" }],
+  ["/selection/jobs", () => SEL_ALL.map(selMeta)],
+  ["/selection/jobs/", (url: string) => {
+    const id = url.split("/")[3]?.split("?")[0];
+    const j = SEL_ALL.find((x) => x.id === id) ?? SEL_DONE;
+    return j.result ? j : { ...j, result: null, report_md: "" };
+  }],
   /* ── 运营驾驶舱 / 用户管理 ────────────────────────────────────────────────
      这几条以前没有，兜底的 `{}` 让 MarketTraffic 的 `items.filter` 直接把整页
      炸成「页面渲染出错」—— 于是驾驶舱和用户管理在验证台上根本画不出来，
@@ -490,11 +598,34 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
           hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
       : { ok: true, error: "", checked_at: now / 1000, hint: "" },
   })],
-  ["/lingxing/read/sellers", { rows: [
+  // ?multi=1 —— 接了两个领星账号、每个账号底下几家店（卖家账号）× 多站点：验店铺选择器的分组
+  ["/lingxing/read/sellers", () => (new URLSearchParams(location.search).get("multi") === "1" ? { rows: [
+    { sid: 101, name: "Ivyea-US", account_name: "Ivyea", marketplace: "US", country: "US", currency: "USD", has_ads_setting: 1, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 102, name: "Ivyea-CA", account_name: "Ivyea", marketplace: "CA", country: "CA", currency: "CAD", has_ads_setting: 1, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 103, name: "欧洲-UK", account_name: "欧洲", marketplace: "UK", country: "UK", currency: "GBP", has_ads_setting: 1, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 104, name: "欧洲-DE", account_name: "欧洲", marketplace: "DE", country: "DE", currency: "EUR", has_ads_setting: 0, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 105, name: "欧洲-FR", account_name: "欧洲", marketplace: "FR", country: "FR", currency: "EUR", has_ads_setting: 0, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 100000201, name: "Northpeak-US", account_name: "Northpeak", marketplace: "US", country: "US", currency: "USD", has_ads_setting: 1, erp_account: "b2", erp_account_name: "二号公司" },
+    { sid: 100000202, name: "Northpeak-JP", account_name: "Northpeak", marketplace: "JP", country: "JP", currency: "JPY", has_ads_setting: 1, erp_account: "b2", erp_account_name: "二号公司" },
+  ], count: 7, cached: false, synced_at: new Date(now).toISOString() } : { rows: [
     { sid: 101, name: "Ivyea-US", marketplace: "US", currency: "USD", has_ads_setting: 1 },
     { sid: 102, name: "Ivyea-UK", marketplace: "UK", currency: "GBP", has_ads_setting: 1 },
     { sid: 103, name: "Ivyea-DE", marketplace: "DE", currency: "EUR", has_ads_setting: 0 },
-  ], count: 3, cached: false, synced_at: new Date(now).toISOString() }],
+  ], count: 3, cached: false, synced_at: new Date(now).toISOString() })],
+  ["/lingxing/accounts", () => {
+    const multi = new URLSearchParams(location.search).get("multi") === "1";
+    const conn = (ok: boolean | null, error = "") => ({ ok, error, hint: ok === false ? "AppId / AppSecret 不对或已在领星后台被重置。" : "", checked_at: now / 1000 });
+    return { multi, providers: ["lingxing"], accounts: [
+      { id: "main", index: 0, name: multi ? "主账号" : "", provider: "lingxing", host: "https://openapi.lingxing.com", appid: "ak_8Fq2…", has_secret: true, enabled: true, primary: true, configured: true, connection: conn(true) },
+      ...(multi ? [
+        { id: "b2", index: 1, name: "二号公司", provider: "lingxing", host: "https://openapi.lingxing.com", appid: "ak_Zt7m…", has_secret: true, enabled: true, primary: false, configured: true, connection: conn(true) },
+        { id: "b3", index: 2, name: "代运营客户 A", provider: "lingxing", host: "https://openapi.lingxing.com", appid: "ak_Q0pd…", has_secret: true, enabled: false, primary: false, configured: true, connection: conn(false, "令牌接口错误 2001013: app authentication failed") },
+      ] : []),
+    ] };
+  }],
+  ["/data-sources/oauth/status", () => (new URLSearchParams(location.search).get("h10") === "1"
+    ? { connected: true, issuer: "https://h10api.pacvue.com/authhub/api/scenarios/mcp", scope: "mcp:tools", expires_at: now / 1000 + 3000, can_refresh: true, expired: false }
+    : { connected: false })],
   ["/lingxing/datasets", { datasets: [
     { key: "sellers", label: "店铺列表", group: "基础", params: [], columns: [
       { key: "sid", label: "SID" }, { key: "name", label: "店铺" },
@@ -1679,8 +1810,14 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         stores: [{ sid: 101, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 },
                  { sid: 102, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 }],
         rows: 5400, currency: "CNY", last_error: null },
-      stores: [{ sid: 101, name: "Ivyea-US", country: "US", currency: "USD" },
-               { sid: 102, name: "Ivyea-UK", country: "UK", currency: "GBP" }],
+      stores: new URLSearchParams(location.search).get("multi") === "1" ? [
+        { sid: 101, name: "Ivyea-US", country: "US", currency: "USD", group_name: "Ivyea", erp_name: "主账号" },
+        { sid: 102, name: "Ivyea-CA", country: "CA", currency: "CAD", group_name: "Ivyea", erp_name: "主账号" },
+        { sid: 103, name: "欧洲-UK", country: "UK", currency: "GBP", group_name: "欧洲", erp_name: "主账号" },
+        { sid: 104, name: "欧洲-DE", country: "DE", currency: "EUR", group_name: "欧洲", erp_name: "主账号" },
+        { sid: 100000201, name: "Northpeak-US", country: "US", currency: "USD", group_name: "Northpeak", erp_name: "二号公司" },
+      ] : [{ sid: 101, name: "Ivyea-US", country: "US", currency: "USD" },
+           { sid: 102, name: "Ivyea-UK", country: "UK", currency: "GBP" }],
     };
   }],
   ["/bi/sync", { ok: true }],
@@ -1696,9 +1833,14 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         acos: spend / adSales, tacos: spend / amount, roas: adSales / spend, ad_order_share: 0.4,
         margin: profit / amount, settled_margin: profit * 0.8 / amount, refund_rate: 0.028, buy_box: 0.94 };
     };
+    // ?bi=zero：同步开着但拉回来全是 0（生产上领星凭证失效时就是这样），比率类为 null
+    const zero = new URLSearchParams(location.search).get("bi") === "zero";
     const series = Array.from({ length: 30 }, (_, i) => {
-      const a = 9000 + Math.sin(i / 4) * 1400 + i * 60;
-      return { ...mk(a), day: day(30 - i), complete: i < 29, synced_stores: i < 29 ? 2 : 1 };
+      const a = zero ? 0 : 9000 + Math.sin(i / 4) * 1400 + i * 60;
+      // ?bi=neg：每 6 天有一天亏钱（订单毛利为负），验柱图的负值画法
+      const neg = new URLSearchParams(location.search).get("bi") === "neg" && i % 6 === 2
+        ? { predict_gross_profit: -a * 0.12, margin: -0.12 } : {};
+      return { ...mk(a), ...neg, day: day(30 - i), complete: i < 29, synced_stores: i < 29 ? 2 : 1 };
     });
     const prevSeries = Array.from({ length: 30 }, (_, i) => ({ ...mk(8200 + Math.cos(i / 5) * 900), day: day(60 - i), complete: true, synced_stores: 2 }));
     const sum = (arr: any[]) => mk(arr.reduce((s, d) => s + d.amount, 0));
@@ -1709,6 +1851,13 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     const asinRow = (asin: string, name: string, amount: number, delta: number) => ({
       ...mk(amount), sid: 101, store: "Ivyea-US", country: "US", asin, item_name: name, image: "",
       amount_prev: amount - delta, amount_delta: delta, amount_change: delta / (amount - delta) });
+    if (zero) {
+      const nul = (o: any) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" && !Number.isFinite(v) ? null : v]));
+      const zs = series.map(nul), zp = prevSeries.map((d) => nul({ ...mk(0), day: d.day, complete: true, synced_stores: 2 }));
+      return { start: day(30), end: day(1), currency: "CNY", totals: nul(mk(0)), prev: { start: day(60), end: day(31), totals: nul(mk(0)), series: zp },
+        series: zs, complete_days: 29, days: 30, stores: [{ ...nul(mk(0)), sid: 101, store: "Ivyea-US", country: "", amount_prev: 0, amount_delta: 0, amount_change: null }],
+        movers: { up: [], down: [] } };
+    }
     return {
       start: day(30), end: day(1), currency: "CNY", totals: sum(series),
       prev: { start: day(60), end: day(31), totals: sum(prevSeries), series: prevSeries },
@@ -1739,6 +1888,18 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
           ...base(amt as number, k as number), sid: 101, store: "Ivyea-US", country: "US", asin, parent_asin: asin,
           item_name: name, image: "", avg_star: 4.4, reviews_count: 812, cate_rank: 1820, afn_fulfillable_quantity: 320,
           available_days: 41, amount_prev: (amt as number) * 0.9, amount_delta: (amt as number) * 0.1, amount_change: 0.111 }));
+    // ?bi=many：30 行、标题长度和真实 listing 一样长 —— 量「一屏能看几行」和长标题省略用
+    if (new URLSearchParams(location.search).get("bi") === "many" && dim !== "store") {
+      const names = ["Collapsible Silicone Food Storage Containers with Airtight Lids, 6 Pack", "折叠台灯 暖光 三档调光 USB 充电 护眼阅读灯",
+        "Portable Neck Fan, Hands Free Bladeless Personal Fan, 4000mAh", "硅胶厨房铲 耐高温 不粘锅专用 一体成型 5 件套"];
+      const many = Array.from({ length: 30 }, (_, i) => {
+        const amt = Math.round(52000 / (1 + i * 0.35)); const asin = `B0DEMO${String(100 + i).padStart(4, "0")}`;
+        return { ...base(amt, i % 7 === 6 ? 2.2 : 1), sid: 101 + (i % 3), store: ["欧洲-UK", "欧洲-DE", "日本-JP"][i % 3], country: ["UK", "DE", "JP"][i % 3],
+          asin, parent_asin: asin, item_name: names[i % 4], image: "", avg_star: 4.4, reviews_count: 812, cate_rank: 1820,
+          afn_fulfillable_quantity: 320 - i * 7, available_days: 41, amount_prev: amt * 0.9, amount_delta: amt * 0.1, amount_change: 0.111 };
+      });
+      return { dim, total: 30, rows: many, currency: "CNY", start: "", end: "" };
+    }
     return { dim, total: rows.length, rows, currency: "CNY", start: "", end: "" };
   }],
   ["/inbox/read", { ok: true, added: 1 }],
@@ -2065,8 +2226,17 @@ export function installMockApi(): void {
     const full = base + (config.url || "");
     let body: any = {};
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
+    const post = String((config as any).method).toLowerCase() === "post";
     return {
-      data: full.startsWith("/ivyea-agent/chat/inject")
+      data: full === "/insight/estimate"
+        ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
+        : full === "/insight/jobs" && post
+        // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）
+        ? insMeta(INS_DONE.find((j) => j.kind === body.kind && (body.kind !== "playbook" || j.params.mode === (body.params?.mode || "keyword"))) || INS_DONE[0])
+        : full === "/selection/jobs" && post
+        ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
+            steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }
+        : full.startsWith("/ivyea-agent/chat/inject")
         ? (() => {
             const item = { id: "inj-" + (injected.length + 1), text: String(body.text || "") };
             injected.push(item);

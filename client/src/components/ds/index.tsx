@@ -7,10 +7,12 @@
  *   - 颜色只表达状态：好 / 注意 / 问题；品牌绿只给选中、主按钮、链接、第一系列。
  *   - 不靠边框和底色区分层级，靠留白、字阶和一层极淡的投影。
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { keepInView } from "../../lib/keepInView";
 import { Link } from "react-router-dom";
 import Icon from "../Icon";
+import { amazonThumb } from "../../lib/marketplaces";
 
 /* ── 通用：点外面 / 按 Esc 关闭 ─────────────────────────────────────────── */
 
@@ -32,9 +34,71 @@ export function useDismiss(open: boolean, close: () => void) {
 export type HeaderTab<T extends string = string> = { key: T; label: string; badge?: ReactNode };
 
 /**
- * 页头三段式：标题行（标题 + 一句状态 + 右侧操作）→ 标签行 → 工具行。
- * 三段都可省；工具行放日期、店铺、视图切换这类「管全页」的控件，一页只有一行。
+ * 页头：**一行**，在内容区里吸顶（2026-12-03 起）。
+ *
+ *   [标题 / 下面一行小字状态]  [标签 标签 标签]  ……  [工具 · 筛选 · 操作]
+ *
+ * 以前是三段式（标题行 → 标签行 → 工具行），各页又各自决定固定几段：经营分析固定三行、
+ * 我的店铺固定两行加页内四行、其余整页滚 —— 同一个产品里顶部高度有三四种，而且光页头就吃掉
+ * 200px。现在全站只有一种：这一行吸顶，其余全部随内容滚。放不下时（窄屏）工具组整组换到
+ * 下一行，标题和标签不挤。
+ *
+ * `toolbar` / `toolbarEnd` 保留原来的含义（管全页的日期、店铺、视图切换），只是并进了这一行
+ * 的右侧，排在 `actions` 前面。
  */
+/**
+ * 页头一行放不下时逐级收紧，**而不是折成两行**（折行会让这一页的顶部比别的页高一截，
+ * 维护者要的是全站顶部同一个高度）：
+ *   fit-1  日期选择器只留「近 30 天」，不带具体日期（日期在弹层和页面首卡里都有）；状态行收窄
+ *   fit-2  页头操作按钮只留图标（文字进 title），选择器标签截短
+ *   fit-3  还是放不下才允许折行 —— 兜底，和以前一样
+ * 直接改 class、同步量（强制一次布局），不走 React state：量 → 改 → 再量 在同一帧里完成，不闪。
+ * 手机（≤900）本来就按折行排（见 ds-craft §2），这里不管。
+ */
+const FIT_LEVELS = ["fit-1", "fit-2", "fit-3"];
+
+function useHeaderFit(ref: React.RefObject<HTMLDivElement>) {
+  useLayoutEffect(() => {
+    const row = ref.current;
+    if (!row || typeof ResizeObserver === "undefined") return;
+    const narrow = window.matchMedia("(max-width: 900px)");
+    let busy = false;
+    const fit = () => {
+      if (busy) return;
+      busy = true;
+      row.classList.remove(...FIT_LEVELS);
+      if (!narrow.matches) {
+        const main = row.querySelector<HTMLElement>(".dsx-head-main");
+        const meta = row.querySelector<HTMLElement>(".dsx-head-meta");
+        // 标题区是可收缩的：挤到标题被盖住也算放不下
+        const tight = () => row.scrollWidth > row.clientWidth + 1
+          || (!!main && main.scrollWidth > main.clientWidth + 1);
+        // 状态小字被截：值得收紧右侧（fit-1/2），但不值得为它折行（fit-3）
+        const metaCut = () => !!meta && meta.scrollWidth > meta.clientWidth + 1;
+        for (const lv of FIT_LEVELS) {
+          if (!tight() && (lv === "fit-3" || !metaCut())) break;
+          row.classList.add(lv);
+        }
+        if (row.classList.contains("fit-2")) {
+          // 只剩图标的按钮：把原来的字放进悬停提示，别让人猜
+          row.querySelectorAll<HTMLElement>(".dsx-head-actions .dsx-btn").forEach((b) => {
+            if (!b.title && b.textContent?.trim()) b.title = b.textContent.trim();
+          });
+        }
+      }
+      busy = false;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(row);
+    // 右侧工具的宽度会变（选了店铺、日期换了），子树变了也要重量
+    const mo = new MutationObserver(fit);
+    mo.observe(row, { childList: true, subtree: true, characterData: true });
+    narrow.addEventListener?.("change", fit);
+    return () => { ro.disconnect(); mo.disconnect(); narrow.removeEventListener?.("change", fit); };
+  }, [ref]);
+}
+
 export function PageHeader<T extends string>({ title, meta, actions, tabs, tab, onTab, toolbar, toolbarEnd }: {
   title: ReactNode;
   meta?: ReactNode;
@@ -45,31 +109,39 @@ export function PageHeader<T extends string>({ title, meta, actions, tabs, tab, 
   toolbar?: ReactNode;
   toolbarEnd?: ReactNode;
 }) {
+  const hasTabs = !!tabs && tabs.length > 0;
+  const hasEnd = !!(toolbar || toolbarEnd || actions);
+  const rowRef = useRef<HTMLDivElement>(null);
+  useHeaderFit(rowRef);
   return (
-    <header className="dsx-head">
-      <div className="dsx-head-row">
+    <header className={"dsx-head" + (hasTabs ? " has-tabs" : "")}>
+      <div className="dsx-head-row" ref={rowRef}>
         <div className="dsx-head-main">
           <h1 className="dsx-title">{title}</h1>
           {meta && <div className="dsx-head-meta">{meta}</div>}
         </div>
-        {actions && <div className="dsx-head-actions">{actions}</div>}
+        {hasTabs && (
+          <nav className="dsx-tabs" role="tablist">
+            {tabs!.map((t) => (
+              <button key={t.key} role="tab" aria-selected={tab === t.key}
+                      className={"dsx-tab" + (tab === t.key ? " on" : "")} onClick={() => onTab?.(t.key)}>
+                {t.label}{t.badge != null && t.badge !== false && (
+                  // 组件型徽标（如工单的 TicketBadge）自己决定画不画、画成什么样，这里不再套壳：
+                  // 套壳的话它返回 null 时外壳照样画出来，就是标签后面一个没有数字的实心红圆。
+                  isValidElement(t.badge) ? t.badge : <span className="dsx-tab-badge">{t.badge}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+        )}
+        {hasEnd && (
+          <div className="dsx-head-end">
+            {toolbar && <div className="dsx-toolbar-start">{toolbar}</div>}
+            {toolbarEnd && <div className="dsx-toolbar-end">{toolbarEnd}</div>}
+            {actions && <div className="dsx-head-actions">{actions}</div>}
+          </div>
+        )}
       </div>
-      {tabs && tabs.length > 0 && (
-        <nav className="dsx-tabs" role="tablist">
-          {tabs.map((t) => (
-            <button key={t.key} role="tab" aria-selected={tab === t.key}
-                    className={"dsx-tab" + (tab === t.key ? " on" : "")} onClick={() => onTab?.(t.key)}>
-              {t.label}{t.badge != null && t.badge !== false && <span className="dsx-tab-badge">{t.badge}</span>}
-            </button>
-          ))}
-        </nav>
-      )}
-      {(toolbar || toolbarEnd) && (
-        <div className="dsx-toolbar">
-          <div className="dsx-toolbar-start">{toolbar}</div>
-          {toolbarEnd && <div className="dsx-toolbar-end">{toolbarEnd}</div>}
-        </div>
-      )}
     </header>
   );
 }
@@ -114,8 +186,16 @@ export function Segmented<T extends string>({ value, onChange, options, size }: 
 
 /* ── 下拉选择（菜单式，替代原生 select 的外观）────────────────────────────── */
 
+/** 选项分组：同一 group 的连续选项上方画一行组名（店铺选择器按「卖家账号 → 站点」分两层就靠它）。 */
+function groupStarts<O extends { group?: string }>(options: O[]): Set<number> {
+  const out = new Set<number>();
+  if (!options.some((o) => o.group)) return out;
+  options.forEach((o, i) => { if (i === 0 || options[i - 1].group !== o.group) out.add(i); });
+  return out;
+}
+
 export function Select<T extends string | number>({ value, onChange, options, icon, label, width }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; sub?: ReactNode }[];
+  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; sub?: ReactNode; group?: string }[];
   icon?: string; label?: ReactNode; width?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -126,19 +206,25 @@ export function Select<T extends string | number>({ value, onChange, options, ic
       <button type="button" className={"dsx-picker" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}
               style={width ? { minWidth: width } : undefined}>
         {icon && <Icon name={icon} size={15} />}
-        <span className="dsx-picker-label">{label ?? cur?.label}</span>
+        <span className="dsx-picker-label">{label ?? (cur?.group ? <>{cur.group} · {cur.label}</> : cur?.label)}</span>
         <Icon name="chev-down" size={14} className="dsx-picker-chev" />
       </button>
       {open && (
         <div ref={keepInView} className="dsx-pop dsx-menu" role="listbox">
-          {options.map((o) => (
-            <button key={String(o.value)} role="option" aria-selected={o.value === value}
-                    className={"dsx-menu-item" + (o.value === value ? " on" : "")}
-                    onClick={() => { onChange(o.value); setOpen(false); }}>
-              <span className="dsx-menu-text">{o.label}{o.sub && <small>{o.sub}</small>}</span>
-              {o.value === value && <Icon name="step-ok" size={14} />}
-            </button>
-          ))}
+          {(() => {
+            const starts = groupStarts(options);
+            return options.map((o, i) => (
+              <Fragment key={String(o.value)}>
+                {starts.has(i) && <div className="dsx-menu-group" role="presentation">{o.group || "其它"}</div>}
+                <button role="option" aria-selected={o.value === value}
+                        className={"dsx-menu-item" + (o.value === value ? " on" : "") + (o.group ? " in-group" : "")}
+                        onClick={() => { onChange(o.value); setOpen(false); }}>
+                  <span className="dsx-menu-text">{o.label}{o.sub && <small>{o.sub}</small>}</span>
+                  {o.value === value && <Icon name="step-ok" size={14} />}
+                </button>
+              </Fragment>
+            ));
+          })()}
         </div>
       )}
     </div>
@@ -147,13 +233,16 @@ export function Select<T extends string | number>({ value, onChange, options, ic
 
 /** 多选下拉（店铺这类）。空数组 = 全部。 */
 export function MultiSelect<T extends string | number>({ value, onChange, options, allLabel, icon, unit = "个" }: {
-  value: T[]; onChange: (v: T[]) => void; options: { value: T; label: string }[];
+  value: T[]; onChange: (v: T[]) => void; options: { value: T; label: string; group?: string }[];
   allLabel: string; icon?: string; unit?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const label = value.length === 0 ? allLabel
-    : value.length === 1 ? (options.find((o) => o.value === value[0])?.label ?? `1 ${unit}`) : `${value.length} ${unit}`;
+    : value.length === 1 ? (() => {
+        const o = options.find((x) => x.value === value[0]);
+        return o ? (o.group ? `${o.group} · ${o.label}` : o.label) : `1 ${unit}`;
+      })() : `${value.length} ${unit}`;
   const toggle = (v: T) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v]);
   return (
     <div className="dsx-pop-wrap" ref={ref}>
@@ -169,12 +258,30 @@ export function MultiSelect<T extends string | number>({ value, onChange, option
             {value.length === 0 && <Icon name="step-ok" size={14} />}
           </button>
           <div className="dsx-menu-sep" />
-          {options.map((o) => (
-            <label key={String(o.value)} className="dsx-menu-item check">
-              <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
-              <span className="dsx-menu-text">{o.label}</span>
-            </label>
-          ))}
+          {(() => {
+            const starts = groupStarts(options);
+            return options.map((o, i) => {
+              const members = starts.has(i) ? options.filter((x) => x.group === o.group).map((x) => x.value) : [];
+              const allOn = members.length > 0 && members.every((v) => value.includes(v));
+              return (
+                <Fragment key={String(o.value)}>
+                  {starts.has(i) && (
+                    // 点组名 = 整个店铺（这个卖家账号下的所有站点）一起勾 / 一起取消
+                    <label className="dsx-menu-item check dsx-menu-group-pick">
+                      <input type="checkbox" checked={allOn}
+                             onChange={() => onChange(allOn ? value.filter((v) => !members.includes(v))
+                                                            : [...value, ...members.filter((v) => !value.includes(v))])} />
+                      <span className="dsx-menu-text">{o.group || "其它"}<small>{members.length} 个站点</small></span>
+                    </label>
+                  )}
+                  <label className={"dsx-menu-item check" + (o.group ? " in-group" : "")}>
+                    <input type="checkbox" checked={value.includes(o.value)} onChange={() => toggle(o.value)} />
+                    <span className="dsx-menu-text">{o.label}</span>
+                  </label>
+                </Fragment>
+              );
+            });
+          })()}
         </div>
       )}
     </div>
@@ -209,7 +316,8 @@ export function DateRangePicker({ presets, value, start, end, onChange, onCustom
   const short = (d: string) => (d.length >= 10 ? d.slice(5) : d);
   return (
     <div className="dsx-pop-wrap" ref={ref}>
-      <button type="button" className={"dsx-picker dsx-range" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={"dsx-picker dsx-range" + (open ? " open" : "")} onClick={() => setOpen((o) => !o)}
+              title={start && end ? `${start} ~ ${end}` : undefined}>
         <Icon name="schedule" size={15} />
         <span className="dsx-picker-label">{cur?.label ?? "自定义"}</span>
         {start && end && <span className="dsx-range-dates dsx-num">{short(start)} ~ {short(end)}</span>}
@@ -286,7 +394,40 @@ export type MetricItem = {
   group?: string;
   /** 需要注意的数（断货、快到期……）：数字着色、格子铺一层淡底。是 0 的时候调用方别传。 */
   tone?: "good" | "warn" | "bad" | "brand" | "info";
+  /** 这个指标的家族色（CSS 变量，如 var(--viz-ads)）：选中条、迷你走势线用它。 */
+  color?: string;
+  /** 迷你走势（按天的值，十几个点就够）。指标面板里画在数字右边。 */
+  spark?: number[];
+  /** 统计组（StatGroup）里右上角的图标块（Icon 名）。给了图标，环比挪到数字后面。 */
+  icon?: string;
 };
+
+/**
+ * 迷你走势线：只表达「这段时间往哪走」，不标刻度、不能悬停。
+ * 纵向按自身的最小 / 最大值铺满（看形状不看绝对值），全平时画一条居中的线。
+ */
+export function Sparkline({ values, color, width = 64, height = 22 }: { values: number[]; color?: string; width?: number; height?: number }) {
+  const v = values.filter((x) => Number.isFinite(x));
+  // 全是 0（没同步到数据）不画：一排贴底的平线只是噪声，会被读成「一直是零」
+  if (v.length < 2 || v.every((x) => x === 0)) return null;
+  // 纵向范围至少是均值的 ±8%：比率类指标（转化率、ACOS）日常只抖零点几个点，
+  // 按自身最小最大铺满会把噪声画成大起伏 —— 「持平」的指标就该是一条近乎平的线。
+  const mean = v.reduce((a, b) => a + b, 0) / v.length;
+  const minSpan = Math.abs(mean) * 0.16;
+  let lo = Math.min(...v), hi = Math.max(...v);
+  if (hi - lo < minSpan) { const mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+  const pad = 2;
+  const x = (i: number) => (i / (v.length - 1)) * (width - pad * 2) + pad;
+  const y = (n: number) => (hi === lo ? height / 2 : pad + (1 - (n - lo) / (hi - lo)) * (height - pad * 2));
+  const d = v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(" ");
+  return (
+    <svg className="dsx-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden style={{ color }}>
+      <path d={`${d} L${x(v.length - 1).toFixed(1)},${height} L${x(0).toFixed(1)},${height} Z`} className="dsx-spark-area" />
+      <path d={d} className="dsx-spark-line" />
+      <circle cx={x(v.length - 1)} cy={y(v[v.length - 1])} r="2.25" className="dsx-spark-end" />
+    </svg>
+  );
+}
 
 /**
  * 指标面板：左列指标（数值 + 环比），选中哪个右边就画哪个。KPI 和图表是同一件东西，
@@ -313,12 +454,16 @@ export function MetricBoard({ items, selected, onSelect, chartTitle, chartAside,
           return [groupHead, (
             <button key={m.key} role="tab" aria-selected={selected === m.key} disabled={!can}
                     className={"dsx-metric" + (selected === m.key ? " on" : "") + (can ? "" : " static")}
+                    style={m.color ? { ["--m-color" as string]: m.color } : undefined}
                     title={m.hint} onClick={() => can && onSelect(m.key)}>
               <span className="dsx-metric-top">
                 <span className="dsx-metric-label">{m.label}</span>
                 {m.delta && <Delta {...m.delta} />}
               </span>
-              <span className="dsx-metric-value dsx-num">{m.value}</span>
+              <span className="dsx-metric-row">
+                <span className="dsx-metric-value dsx-num">{m.value}</span>
+                {m.spark && <Sparkline values={m.spark} color={m.color} />}
+              </span>
             </button>
           )];
         })}
@@ -338,15 +483,52 @@ export function MetricBoard({ items, selected, onSelect, chartTitle, chartAside,
 }
 
 /** 图例条：外层自己画（指标面板里）。 */
-export function Legend({ items }: { items: { label: string; color?: string; dashed?: boolean }[] }) {
+export function Legend({ items }: { items: { label: string; color?: string; dashed?: boolean; square?: boolean }[] }) {
   return (
     <div className="dsx-legend">
       {items.map((it) => (
         <span key={it.label} className="dsx-legend-item">
-          <i className={it.dashed ? "dashed" : ""} style={it.dashed ? { borderColor: it.color } : { background: it.color }} />
+          <i className={it.dashed ? "dashed" : it.square ? "sq" : ""} style={it.dashed ? { color: it.color } : { background: it.color }} />
           {it.label}
         </span>
       ))}
+    </div>
+  );
+}
+
+/**
+ * 占比条（dataviz 规范「高分段条」）：一个整体拆成几块，宽度按值。28px 高、块与块之间
+ * 2px 空隙、4px 圆角；块够宽才在里面印占比，太窄的不印（悬停和图例里都有）。
+ * 块里的字按底色亮度取白或近黑。图例按块的顺序列名字和金额，不重复块里印过的占比。
+ * 颜色由调用方按**实体**固定给（不按排名），排名变了颜色不跟着换。
+ */
+export function ShareBar({ parts, fmt, label }: {
+  parts: { key: string; label: string; value: number; color: string; ink?: "light" | "dark" }[];
+  fmt: (v: number) => string;
+  label: string;
+}) {
+  const shown = parts.filter((p) => p.value > 0);
+  const total = shown.reduce((a, p) => a + p.value, 0);
+  if (!(total > 0) || shown.length < 2) return null;
+  const pct = (v: number) => (v / total) * 100;
+  const name = `${label}：` + shown.map((p) => `${p.label} ${fmt(p.value)}（${pct(p.value).toFixed(0)}%）`).join("，");
+  return (
+    <div className="dsx-share">
+      <div className="dsx-share-bar" role="img" aria-label={name}>
+        {shown.map((p) => (
+          <span key={p.key} className={"dsx-share-part" + (p.ink === "light" ? " ink-light" : "")}
+                style={{ flexGrow: p.value, background: p.color }} title={`${p.label} · ${fmt(p.value)} · ${pct(p.value).toFixed(1)}%`}>
+            {pct(p.value) >= 9 && <b className="dsx-num">{pct(p.value).toFixed(0)}%</b>}
+          </span>
+        ))}
+      </div>
+      <div className="dsx-share-legend">
+        {shown.map((p) => (
+          <span key={p.key} className="dsx-share-key">
+            <i style={{ background: p.color }} />{p.label}<b className="dsx-num">{fmt(p.value)}</b>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
@@ -356,6 +538,19 @@ export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number 
   return (
     <section className="dsx-card dsx-stats" style={{ ["--dsx-cols" as string]: String(cols ?? Math.min(items.length, 6)) }}>
       {items.map((m) => (
+        m.icon ? (
+          // 参照 HeliumOS 的指标卡：标题 + 右上角图标块；数字和环比同一行
+          <div key={m.key} className={"dsx-stat has-ic" + (m.tone ? " is-" + m.tone : "")} title={m.hint}>
+            <span className="dsx-metric-top">
+              <span className="dsx-metric-label">{m.label}</span>
+              <span className={"dsx-stat-ic" + (m.color ? " tone-ic" : "")} style={m.color ? { ["--tone" as string]: m.color } : undefined}><Icon name={m.icon} size={15} /></span>
+            </span>
+            <span className="dsx-stat-row">
+              <span className="dsx-metric-value dsx-num">{m.value}</span>
+              {m.delta && <Delta {...m.delta} />}
+            </span>
+          </div>
+        ) : (
         <div key={m.key} className={"dsx-stat" + (m.tone ? " is-" + m.tone : "")} title={m.hint}>
           <span className="dsx-metric-top">
             <span className="dsx-metric-label">{m.label}</span>
@@ -363,6 +558,7 @@ export function StatGroup({ items, cols }: { items: MetricItem[]; cols?: number 
           </span>
           <span className="dsx-metric-value dsx-num">{m.value}</span>
         </div>
+        )
       ))}
     </section>
   );
@@ -448,8 +644,10 @@ export function ProductCell({ image, title, asin, marketplace, sub, to, size = 4
 export function Thumb({ image, size = 40, label }: { image?: string | null; size?: number; label?: string }) {
   const [bad, setBad] = useState(false);
   if (image && !bad) {
-    return <img className="dsx-thumb" src={image} alt="" loading="lazy" width={size} height={size}
-                style={{ width: size, height: size }} onError={() => setBad(true)} />;
+    // 亚马逊按 ASIN 的老图片地址取不到图时回 200 + 1×1 透明 GIF，onError 不触发 —— 按实际尺寸判
+    return <img className="dsx-thumb" src={amazonThumb(image, size * 2)} alt="" loading="lazy" width={size} height={size}
+                style={{ width: size, height: size }} onError={() => setBad(true)}
+                onLoad={(e) => { if (e.currentTarget.naturalWidth <= 2) setBad(true); }} />;
   }
   return (
     <span className="dsx-thumb ph" style={{ width: size, height: size }} aria-label={label}>
@@ -512,11 +710,37 @@ export function Notice({ tone = "neutral", children, action, icon }: {
 
 /** 「这个数是怎么算的」——问号图标 + 悬停说明。代替页面上一句句散落的口径说明。 */
 export function InfoTip({ children }: { children: ReactNode }) {
+  /*
+   * 说明浮层只在悬停 / 聚焦（平板上是点按）时渲染，挂到 body、固定定位，按图标位置算坐标并夹在屏幕内。
+   * 以前常驻在图标旁、只用 opacity 藏起来：图标靠右时这个 300px 的隐形浮层伸出内容区，
+   * 把整页撑宽、平板上能左右滑；真显示时也会被屏幕边缘截掉。
+   */
   const id = useId();
+  const anchor = useRef<HTMLSpanElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number; zoom: number } | null>(null);
+  const place = (el: HTMLSpanElement | null) => {
+    const a = anchor.current;
+    if (!el || !a) return;
+    const z = parseFloat(getComputedStyle(document.getElementById("root") || document.body).zoom) || 1;
+    const ar = a.getBoundingClientRect(), pr = el.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight, gap = 8;
+    const left = Math.min(Math.max(gap, ar.left + ar.width / 2 - pr.width / 2), vw - pr.width - gap);
+    const above = ar.top - pr.height - gap;
+    const top = above >= gap ? above : Math.min(ar.bottom + gap, vh - pr.height - gap);
+    if (!pos || Math.abs(pos.left - left / z) > 0.5 || Math.abs(pos.top - top / z) > 0.5) setPos({ left: left / z, top: top / z, zoom: z });
+  };
+  const show = () => setOpen(true);
+  const hide = () => { setOpen(false); setPos(null); };
   return (
-    <span className="dsx-infotip" tabIndex={0} aria-describedby={id}>
+    <span className="dsx-infotip" tabIndex={0} aria-describedby={open ? id : undefined} ref={anchor}
+          onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       <Icon name="help" size={14} />
-      <span className="dsx-infotip-pop" role="tooltip" id={id}>{children}</span>
+      {open && createPortal(
+        <span className="dsx-infotip-pop on" role="tooltip" id={id} ref={place}
+              style={pos ? { left: pos.left, top: pos.top, zoom: pos.zoom } : { left: 0, top: 0, visibility: "hidden" }}>
+          {children}
+        </span>, document.body)}
     </span>
   );
 }

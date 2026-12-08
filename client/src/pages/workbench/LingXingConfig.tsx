@@ -175,7 +175,7 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
           />
           <span style={{ fontSize: "var(--fs-10)", color: s.lingxing_operate_require_human === false ? "var(--amber)" : "var(--t3)" }}>
             {s.lingxing_operate_require_human === false
-              ? "⚠ 当前：在任务台让它改广告，它会直接改掉。真实账号请切回「逐项确认」。"
+              ? "当前：在任务台让它改广告，它会直接改掉。真实账号请切回「逐项确认」。"
               : "当前：在任务台让它改广告，它会建一张工单等你确认。"}
           </span>
         </div>

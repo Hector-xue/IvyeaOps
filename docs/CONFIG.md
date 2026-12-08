@@ -37,12 +37,15 @@ UI 的结构（ADR-0043）：
 
 - **连接卡**（首屏）：
   - **AI 模型** —— 主脑：厂商 + Key + 模型；卡内「IvyeaAgent 服务」「订阅登录」
-  - **领星** —— AppID + AppSecret；卡内「高级设置」是数据开关、执行档位、预热、优化参数、复核模型、规则文档
+  - **领星** —— AppID + AppSecret；卡内「高级设置」是数据开关、执行档位、预热、优化参数、复核模型、规则文档；
+    「更多领星账号」是另外的领星账号（`lingxing_accounts`，JSON 数组，AppSecret 加密落盘；删掉的编号记在
+    `lingxing_accounts_retired`，不复用；主账号显示名 `lingxing_primary_name`），见 ADR-0057
   - **亚马逊官方 API** —— 三样 LWA 凭据 + 站点；卡内「高级」是 Seller ID、SID 对应、广告档案
   - **市场数据** —— Sorftime / SIF / 卖家精灵的 Key（任填一家）；卡内「其他数据源」是
     **自定义数据源**：任意 MCP 数据源，端点 + 鉴权 + 工具名 + 字段映射，配好后与内置三家一样
     出现在各板块的数据源下拉里。配置存 `hub_settings.json` 的 `custom_data_sources`
-    （JSON 数组，其中的凭据加密落盘），设计取舍见 ADR-0034。
+    （JSON 数组，其中的凭据加密落盘），设计取舍见 ADR-0034。认证方式选「账号登录授权（OAuth）」的
+    （Helium 10 预选项就是），令牌不在这里：存 `data/mcp_oauth.json`（权限 600，令牌加密，自动续期），见 ADR-0058。
   - **邮箱** —— 邮箱地址 + 授权码（`mail_address` / `mail_password`），收发服务器自动识别；
     卡内「高级」可手填 IMAP / SMTP 服务器和端口（`mail_imap_*` / `mail_smtp_*`，端口 0 = 自动）、
     收信间隔（`mail_poll_minutes`，默认 5 分钟）、新邮件自动起草（`mail_auto_draft`，默认关）。

@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse as _urlparse
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from app.core.security import require_user
@@ -21,6 +23,7 @@ from app.services import custom_source_autoconfig as _auto
 from app.services import custom_source_mcp as _mcp
 from app.services import custom_source_provider as _provider
 from app.services import custom_source_registry as _registry
+from app.services import mcp_oauth as _oauth
 
 logger = logging.getLogger("ivyea.routers.data_sources")
 
@@ -221,3 +224,72 @@ def _preview(value: Any, limit: int = 20) -> Any:
     if isinstance(value, str) and len(value) > 2000:
         return value[:2000] + "…"
     return value
+
+
+# ── 登录授权（OAuth）：Helium 10 这类不发 key 的源 ──────────────────────────
+
+class OAuthStartBody(BaseModel):
+    url: str
+    # 浏览器当前的 origin（https://ops.example.com）。回调地址由它拼出来 —— 反代后面
+    # 服务端看到的 Host / 协议常常不对，用浏览器自己的最准。
+    origin: str
+
+
+_CALLBACK_PATH = "/api/data-sources/oauth/callback"
+
+
+@router.post("/data-sources/oauth/start")
+async def oauth_start(body: OAuthStartBody, user: str = Depends(require_user)) -> Dict[str, Any]:
+    origin = body.origin.strip().rstrip("/")
+    o = _urlparse(origin)
+    local = o.hostname in ("localhost", "127.0.0.1")
+    if o.scheme not in ("https", "http") or (o.scheme == "http" and not local) or o.path not in ("", "/"):
+        raise HTTPException(400, "回调地址必须是 https 的站点根地址（本机调试可用 http://localhost）")
+    try:
+        return await _oauth.start(body.url.strip(), origin + _CALLBACK_PATH, user=user)
+    except _oauth.OAuthError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _callback_page(ok: bool, text: str) -> HTMLResponse:
+    import html as _html
+    import json as _json
+    safe = _html.escape(text)
+    # 要嵌进 <script>：message 里有对方回调参数原文（error_description 谁都能在链接里拼），
+    # json.dumps 不转义 "</script>"，不处理就是反射型 XSS。把 < > & 和两个 JS 换行符转成 \u 转义。
+    payload = (_json.dumps({"type": "ivyea-mcp-oauth", "ok": ok, "message": text}, ensure_ascii=False)
+               .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+               .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
+    color = "#12a150" if ok else "#d64545"
+    # 登录在新窗口里完成：通知打开它的数据源页面，然后自己关掉。被浏览器拦了关不掉就留一句话。
+    return HTMLResponse(f"""<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>{'已授权' if ok else '授权失败'}</title>
+<style>body{{font:15px/1.7 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#1f2329;
+display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}}
+.b{{max-width:420px;padding:28px 32px;border:1px solid #e5e7eb;border-radius:12px}}
+.t{{font-size:18px;font-weight:600;color:{color};margin-bottom:6px}}</style></head>
+<body><div class="b"><div class="t">{'已授权' if ok else '授权失败'}</div><div>{safe}</div></div>
+<script>try{{if(window.opener){{window.opener.postMessage({payload},location.origin);setTimeout(function(){{window.close()}},{900 if ok else 6000});}}}}catch(e){{}}</script>
+</body></html>""", status_code=200 if ok else 400)
+
+
+@router.get("/data-sources/oauth/callback", response_class=HTMLResponse)
+async def oauth_callback(state: str = "", code: str = "", error: str = "", error_description: str = "",
+                         user: str = Depends(require_user)) -> HTMLResponse:
+    if error:
+        return _callback_page(False, f"对方返回：{error_description or error}。回到数据源页面可以重新登录。")
+    try:
+        await _oauth.finish(state, code, user=user)
+    except _oauth.OAuthError as exc:
+        return _callback_page(False, str(exc))
+    return _callback_page(True, "已经连上了。这个窗口会自动关闭，回到数据源页面点「自动配置」即可。")
+
+
+@router.get("/data-sources/oauth/status")
+def oauth_status(url: str, _u: str = Depends(require_user)) -> Dict[str, Any]:
+    return _oauth.status(url)
+
+
+@router.post("/data-sources/oauth/logout")
+def oauth_logout(body: OAuthStartBody, _u: str = Depends(require_user)) -> Dict[str, Any]:
+    return {"ok": _oauth.logout(body.url)}

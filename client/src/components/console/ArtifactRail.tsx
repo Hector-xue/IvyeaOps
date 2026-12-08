@@ -191,7 +191,7 @@ export default function ArtifactRail({
         <div className="cc-rail-panel scroll-thin">
           <div className="cc-rail-title">
             {TABS.find((t) => t.key === open)?.label}
-            <button type="button" className="cc-rail-close" onClick={() => setOpen(null)} title="收起">✕</button>
+            <button type="button" className="cc-rail-close" onClick={() => setOpen(null)} title="收起" aria-label="收起"><Icon name="x" size={15} /></button>
           </div>
 
           {open === "report" && (

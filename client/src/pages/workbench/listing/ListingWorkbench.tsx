@@ -13,6 +13,7 @@ import ProjectRail from "./ProjectRail";
 import { ToastProvider, useToast } from "./toast";
 import { useListingProject } from "./useListingProject";
 import VisualStep from "./VisualStep";
+import Flag from "../../../components/Flag";
 
 type StepKey = "product" | "copy" | "visual" | "delivery";
 
@@ -78,7 +79,7 @@ function WorkbenchInner() {
         meta={<MetaItem>从产品事实到文案、套图和交付，任务在后台跑，可以随时离开</MetaItem>}
         actions={project && (
           <div className="lsx-ctx">
-            <span className="ads-mkt">{project.marketplace || "US"}</span>
+            <Flag code={project.marketplace || "US"} />
             <CopyCode text={project.asin} />
           </div>
         )} />

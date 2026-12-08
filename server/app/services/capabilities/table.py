@@ -35,6 +35,7 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "listing": ("Listing 工作台", "listing", "/listing"),
     "image_translate": ("图片翻译", "image-translate", "/image-translate"),
     "deep_analysis": ("分析工具", "tools", "/tools"),
+    "selection": ("选品分析", "tools", "/tools"),
     "schedules": ("定时任务", "agents", "/automation"),
     "hub_settings": ("系统配置", "admin", "/settings"),
     "data_sources": ("数据源", "admin", "/settings"),
@@ -64,6 +65,7 @@ POST /api/amazon/audit/clear-failed | asin_audit.clear_failed | R2 | 清理失�
 DELETE /api/amazon/audit/{job_id} | asin_audit.delete | R2 | 删除 ASIN 审计 | 删除一条 ASIN 审计记录
 GET /api/amazon/audit/{job_id} | asin_audit.get | R0 | ASIN 审计结果 | 查一条 ASIN 审计的状态与结果 | legacy=asin_audit_status
 GET /api/amazon/audit/{job_id}/download | asin_audit.download | R0 | 下载 ASIN 审计 | 导出审计报告文件
+POST /api/amazon/audit/{job_id}/cancel | asin_audit.cancel | R2 | 停止 ASIN 审计 | 停掉一条正在跑的 ASIN 审计（叫执行器真停，不只是断开）
 GET /api/ad-audit/runners | ad_audit.runners | R0 | 广告审计执行器 | 看广告审计可用的执行器
 POST /api/ad-audit/upload | ad_audit.upload | R2 | 上传广告报表 | 上传一份搜索词报表，返回 job_id；带 job_id 则追加到同一个任务
 DELETE /api/ad-audit/{job_id}/source/{source_id} | ad_audit.remove_source | R2 | 移除报表 | 从未开始的广告审计里移除一份报表
@@ -75,6 +77,7 @@ DELETE /api/ad-audit/{job_id} | ad_audit.delete | R2 | 删除广告审计 | 删�
 GET /api/ad-audit/{job_id} | ad_audit.get | R0 | 广告审计结果 | 查一条广告审计的状态与结论 | legacy=ad_audit_status
 GET /api/ad-audit/{job_id}/evidence | ad_audit.evidence | R0 | 广告审计证据 | 看一条结论背后的原始数据行
 GET /api/ad-audit/{job_id}/download | ad_audit.download | R0 | 下载广告审计 | 导出广告审计文件
+POST /api/ad-audit/{job_id}/cancel | ad_audit.cancel | R2 | 停止广告审计 | 停掉一条正在跑的广告审计
 GET /api/monitor/snapshot | monitor.snapshot | R0 | 服务器快照 | CPU、内存、磁盘、网络 | legacy=monitor_snapshot
 GET /api/monitor/services | monitor.services | R0 | 服务状态 | systemd 服务状态 | legacy=monitor_services
 GET /api/monitor/logs | monitor.logs | R0 | 访问日志 | nginx 访问日志最近若干行
@@ -193,6 +196,14 @@ POST /api/deep-analysis/competitor | analysis.competitor | R1 | 竞品反查 | �
 POST /api/deep-analysis/traffic | analysis.traffic | R1 | 流量诊断 | 流量下跌根因 | legacy=deep_traffic_diagnosis
 POST /api/deep-analysis/reviews | analysis.reviews | R1 | 评论分析 | 差评聚类、成因与修复建议 | L
 POST /api/deep-analysis/listing-rewrite | analysis.listing_rewrite | R1 | 批量改写 Listing | 多个 ASIN 的标题/五点/QA 批量改写 | L
+GET /api/selection/config | selection.config | R0 | 选品配置 | 选品能用的数据源、默认画像、海选预设、剩余额度
+POST /api/selection/discover | selection.discover | R1 | 选品海选 | 按品类词(mode=name)、大类词(top)、条件(filter)或 ASIN 找细分市场，给每个候选打机会分；每页扣 1 点
+POST /api/selection/jobs | selection.start | R1 | 发起选品评估 | 对一个细分市场(node_id)按选品 SOP 做深度评估（市场、竞争、关键词、买家痛点、利润、专利、评分结论），后台跑约 30~90 点，返回任务 id | L
+GET /api/selection/jobs | selection.list | R0 | 选品记录 | 列出选品评估任务和结论
+GET /api/selection/jobs/{job_id} | selection.get | R0 | 选品报告 | 查一条选品评估的进度、评分、红线和完整报告
+POST /api/selection/jobs/{job_id}/cancel | selection.cancel | R2 | 取消选品评估 | 停掉一条正在跑的选品评估
+DELETE /api/selection/jobs/{job_id} | selection.delete | R2 | 删选品记录 | 删除一条选品评估
+GET /api/selection/jobs/{job_id}/download | selection.download | R0 | 下载选品报告 | 导出选品报告（md/json/xlsx）
 GET /api/skill-tools/list | skill_tools.list | R0 | 可运行技能 | 列出可直接运行的技能 | legacy=skill_tools_list
 GET /api/skill-tools/pinned | skill_tools.pinned | R0 | 置顶技能 | 钉在侧栏的技能
 POST /api/skill-tools/pin | skill_tools.pin | R2 | 置顶/取消置顶 | 把技能钉到侧栏
@@ -232,9 +243,18 @@ POST /api/data-sources/probe | data_sources.probe | R4 | 探测数据源 | 会�
 POST /api/data-sources/autoconfig | data_sources.autoconfig | R4 | 自动配置数据源 | 会连任意地址/起任意命令，只能由人操作
 POST /api/data-sources/remap | data_sources.remap | R4 | 重配数据源映射 | 会连任意地址/起任意命令，只能由人操作
 POST /api/data-sources/test | data_sources.test | R4 | 试跑数据源 | 会连任意地址/起任意命令，只能由人操作
+POST /api/data-sources/oauth/start | data_sources.oauth_start | R4 | 数据源登录授权 | 要人在浏览器新窗口里登录对方账号（如 Helium 10），只能在配置页由人操作
+GET /api/data-sources/oauth/callback | data_sources.oauth_callback | X | 授权回调 | 对方授权页跳回来的地址，不是工作台功能
+GET /api/data-sources/oauth/status | data_sources.oauth_status | R0 | 数据源登录状态 | 看一个需要登录的数据源是否已授权、何时过期
+POST /api/data-sources/oauth/logout | data_sources.oauth_logout | R2 | 退出数据源登录 | 删掉一个数据源已保存的授权令牌（重新登录即恢复）
 GET /api/lingxing/status | lingxing.status | R0 | 领星状态 | 领星集成状态 | legacy=lingxing_status
 POST /api/lingxing/probe | lingxing.probe | R1 | 领星连通测试 | 真打一次领星两条链路 | L
 GET /api/lingxing/audit | lingxing.audit | R0 | 领星调用流水 | 领星读写审计流水
+GET /api/lingxing/accounts | lingxing.accounts | R0 | 领星账号 | 列出接入的领星账号（主账号 + 另外加的公司/品牌）和各自的连接状态，不含密钥
+POST /api/lingxing/accounts | lingxing.account_save | R4 | 添加领星账号 | 要填 AppSecret，只能在「领星工具 → 配置 → 更多领星账号」由人操作
+POST /api/lingxing/accounts/{acc_id}/test | lingxing.account_test | R1 | 测试领星账号 | 对一个领星账号真换一次令牌并读店铺列表
+DELETE /api/lingxing/accounts/{acc_id} | lingxing.account_delete | R2 | 删除领星账号 | 删掉一个额外的领星账号，它的店铺从各板块消失（已同步的历史数据保留，重新添加即恢复）
+POST /api/lingxing/accounts/primary-name | lingxing.account_primary_name | R2 | 主账号显示名 | 改主领星账号在多账号界面里显示的名字
 GET /api/lingxing/optimizer/run | lingxing.optimizer_run_legacy | X | 旧版优化入口 | 已被后台任务版取代
 POST /api/lingxing/optimizer/run | lingxing.optimizer_run | R1 | 跑规则引擎 | 启动一次规则引擎 | legacy=lingxing_optimizer
 GET /api/lingxing/optimizer/runs | lingxing.optimizer_runs | R0 | 优化运行列表 | 规则引擎运行历史
@@ -280,6 +300,8 @@ GET /api/inbox | inbox.list | R0 | 收件箱 | 待处理事项：审批、任务
 POST /api/inbox/read | inbox.mark_read | R2 | 标记已读 | 把若干条标记已读
 POST /api/inbox/read-all | inbox.mark_all_read | R2 | 全部已读 | 全部标记已读
 GET /api/connections | connections.list | R0 | 连接状态 | 各外部服务通不通、失败原因、下一步
+GET /api/connections/source-health | connections.source_health | R0 | 数据源接口健康 | Sorftime 接口有没有变：契约比对、金丝雀、使用中发现的解析为空
+POST /api/connections/source-health/check | connections.source_health_check | R1 | 检查数据源接口 | 立刻比一次接口清单（不花点）；canary=true 再真调一遍（约 30 点） | L
 POST /api/connections/{cid}/check | connections.check | R1 | 检查连接 | 真测一个连接；cid: ai/lingxing/amazon/market/mail/feishu | L
 POST /api/mail/detect | mail.detect | R0 | 识别邮箱服务器 | 按地址推收发服务器
 POST /api/mail/sync | mail.sync | R1 | 收取买家来信 | 立即收一次邮件 | L
@@ -404,6 +426,7 @@ LEGACY_RISK: dict[str, str] = {
     "monitor_snapshot": "R0", "monitor_services": "R0", "monitor_token_usage": "R0",
     "skill_tools_list": "R0",
     "lingxing_status": "R0", "bi_query": "R0", "store_inventory": "R0", "store_profit": "R0",
+    "bi_margin_diagnosis": "R0", "keyword_strategy": "R1", "launch_check": "R1",
     "lingxing_dashboard": "R0", "lingxing_optimizer": "R1", "lingxing_datasets": "R0",
     "lingxing_read": "R0",
     # 它永远先建工单；当场执行只发生在用户自己把领星设成「自主执行」时，那道闸在里面。

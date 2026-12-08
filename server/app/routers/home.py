@@ -150,6 +150,15 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             )
         """)
         conn.execute("""
+            CREATE TABLE IF NOT EXISTS home_asin_image (
+                asin        TEXT NOT NULL,
+                marketplace TEXT NOT NULL,
+                image       TEXT NOT NULL,
+                ts          INTEGER NOT NULL,
+                PRIMARY KEY (asin, marketplace)
+            )
+        """)
+        conn.execute("""
             CREATE TABLE IF NOT EXISTS home_category_result (
                 query_key   TEXT NOT NULL,
                 marketplace TEXT NOT NULL,
@@ -353,6 +362,31 @@ def _known_image(asin: str, marketplace: str, data_source: str) -> Optional[str]
         return None
     img = (prev or {}).get("image")
     return str(img) if img else None
+
+
+def _remember_images(conn: sqlite3.Connection, items: List[Dict[str, Any]], marketplace: str) -> None:
+    """把拿到过的商品主图记下来（ASIN → 图）。搜索排行的接口不带图，靠它补；
+    图只跟 ASIN 走，不跟数据源走 —— 同一个 ASIN 的主图在哪个数据源都一样。"""
+    now = int(time.time() * 1000)
+    rows_ = [(str(p["asin"]).upper(), marketplace, p["image"], now)
+             for p in items if p.get("asin") and isinstance(p.get("image"), str) and p["image"].startswith("http")]
+    if rows_:
+        conn.executemany("INSERT OR REPLACE INTO home_asin_image (asin,marketplace,image,ts) VALUES (?,?,?,?)", rows_)
+
+
+def _fill_images(conn: sqlite3.Connection, items: List[Dict[str, Any]], marketplace: str) -> None:
+    """没带图的行，从本地记过的主图里补（不花数据源调用）。补不上就留空，前端显示占位。"""
+    need = [str(p.get("asin") or "").upper() for p in items if p.get("asin") and not p.get("image")]
+    if not need:
+        return
+    marks = ",".join("?" * len(need))
+    found = {r["asin"]: r["image"] for r in conn.execute(
+        f"SELECT asin,image FROM home_asin_image WHERE marketplace=? AND asin IN ({marks})", (marketplace, *need))}
+    for p in items:
+        if not p.get("image"):
+            img = found.get(str(p.get("asin") or "").upper())
+            if img:
+                p["image"] = img
 
 
 def _compute_delta(curr: Dict[str, Any], prev: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -607,6 +641,28 @@ async def category(req: CategoryReq, _user: str = Depends(require_user)) -> dict
                 (node_id, req.marketplace, source, node_id, req.marketplace, source, _CAT_SNAPSHOT_MAX),
             )
 
+    pool = data.pop("image_pool", None) or []       # 全部商品的主图（不只前 30）：只记进本地，不进结果缓存
+    if not data.get("error") and (data.get("top") or pool):
+        top = data.get("top") or []
+        with _connect() as conn:
+            _remember_images(conn, [*pool, *top], req.marketplace)
+            _fill_images(conn, top, req.marketplace)
+        # 搜索排行的接口不带图：本地也没记过的，按 ASIN 补一次（Sorftime 每个 1 点，记下后不再花）
+        missing = [p["asin"] for p in top if p.get("asin") and not p.get("image")]
+        if missing and source == "sorftime":
+            try:
+                found = await category_service.fetch_images(missing, req.marketplace)
+            except Exception as exc:  # noqa: BLE001 —— 补图失败不影响榜单本身
+                logger.warning("TOP 榜补图失败: %s", exc)
+                found = {}
+            if found:
+                for p in top:
+                    img = found.get(str(p.get("asin") or "").upper())
+                    if img and not p.get("image"):
+                        p["image"] = img
+                with _connect() as conn:
+                    _remember_images(conn, [{"asin": a, "image": u} for a, u in found.items()], req.marketplace)
+
     result = {**data, "changes": changes}
     # Cache per (mode, query) so reopening shows it without re-analyzing.
     if not data.get("error"):
@@ -635,9 +691,17 @@ def category_result(
     if not row:
         return {"cached": None, "ts": None}
     try:
-        return {"cached": json.loads(row["data"]), "ts": row["ts"]}
+        cached = json.loads(row["data"])
     except Exception:
         return {"cached": None, "ts": None}
+    # 老缓存的 TOP 榜没存图（2026-12 之前类目榜不取图）：读出来时从本地记过的主图补一遍
+    if isinstance(cached, dict) and isinstance(cached.get("top"), list):
+        try:
+            with _connect() as conn:
+                _fill_images(conn, cached["top"], marketplace)
+        except sqlite3.Error:
+            pass
+    return {"cached": cached, "ts": row["ts"]}
 
 
 # ── Market (大盘) traffic: watchlist + daily series + recording ───────────────
@@ -978,28 +1042,6 @@ class BackfillReq(BaseModel):
     data_source: str = "sorftime"
 
 
-def _hist_products(report: Any) -> List[dict]:
-    """Top-100 rows of a category_report_from_history answer."""
-    from app.services.sorftime_service import record
-    root = record(report)
-    lst = root.get("top100_products") or root.get("Top100产品") or []
-    return [p for p in lst if isinstance(p, dict)]
-
-
-def _hist_day_metrics(report: Any) -> tuple:
-    """From a single-day category_report_from_history → (total_sales, avg_price)."""
-    from app.services.sorftime_service import record
-    root = record(report)
-    rep = root.get("category_stats_report") or root.get("类目统计报告") or {}
-    total = _kx_num(
-        _kx_pick(rep, "top100_monthly_sales_volume", "top100产品月销量")
-    ) if isinstance(rep, dict) else None
-    prices = [_kx_num(_kx_pick(p, "price", "价格")) for p in _hist_products(report)]
-    prices = [x for x in prices if x]
-    avg = round(sum(prices) / len(prices), 2) if prices else None
-    return total, avg
-
-
 class DailyBackfillReq(BaseModel):
     query: str
     marketplace: str = "US"
@@ -1010,15 +1052,16 @@ class DailyBackfillReq(BaseModel):
 
 @router.post("/market-daily-backfill")
 async def market_daily_backfill(req: DailyBackfillReq, _user: str = Depends(require_user)) -> dict:
-    """Backfill the last N days (≤31) of *daily* category total-sales / avg-price
-    via category_report_from_history (per-day snapshots). Requires resolving the
-    category node from `category` (ASIN reverse-lookup recommended). Search volume
-    has no daily equivalent on Sorftime, so only sales/price get daily points."""
+    """按日补近 N 天（≤31）的类目 Top100 月销 / 均价，以及监控 ASIN 的近 30 天销量。
+
+    类目：每天一次 category_report（query_start~query_date 取截至这天的 3 天区间，约 2 点/天）；
+    ASIN：每个监控 ASIN 一次 product_trend(period=Daily)（10 点，2026-12-03 实测）。
+    2026-12 起 Sorftime 下线了单日快照 category_report_from_history，改成这样。
+    搜索量 Sorftime 只有月度，没有按日的点。"""
     source = _data_source(req.data_source)
     custom = _custom(source)
     if custom:
-        # 日粒度类目历史依赖 Sorftime 的 category_report_from_history 这一个专用工具，
-        # 没有通用等价物。自定义源走「导入历史」按月回填，不要在这里假装能填。
+        # 日粒度类目历史依赖 Sorftime 的类目报告区间查询，没有通用等价物。自定义源走「导入历史」按月回填，不要在这里假装能填。
         return {
             "error": f"「{custom.name}」不支持近 31 天类目日历史回填；请使用“导入历史”按月回填",
             "filled": 0, "asin_daily": 0, "node_id": "", "category_name": None,
@@ -1033,71 +1076,98 @@ async def market_daily_backfill(req: DailyBackfillReq, _user: str = Depends(requ
 
     from datetime import date, timedelta
     from app.services import category_service as CS
+    from app.services import market_traffic_service as MTS
+    from app.services import source_health
+    from app.services.selection import parse as SP
     from app.services.sorftime_service import _make_client, _safe_call
 
     qk = _source_key(source, req.query.strip().lower())
     days = max(1, min(req.days, 31))
+    # Sorftime 的历史数据最新只到「今天往前 2 天」；每天取「截至这天的 3 天区间」的类目报告
+    # （区间最短 3 天，2026-12 起没有单日快照了），值是这段时间折算的 Top100 月销，和原来单日快照同口径。
+    last = date.today() - timedelta(days=2)
+    day_list = [last - timedelta(days=i) for i in range(days)]
+    errors: List[str] = []
     async with _make_client() as client:
-        node, name, source, rerr = await CS._resolve_node(client, (req.category or req.query), req.marketplace)
+        node, name, source_kind, rerr = await CS._resolve_node(client, (req.category or req.query), req.marketplace)
         if not node:
             return {"error": rerr or "无法解析类目节点（请提供该品类真实 ASIN 或 nodeId）",
-                    "filled": 0, "node_id": "", "category_name": name}
+                    "filled": 0, "asin_daily": 0, "node_id": "", "category_name": name}
+        mid = _source_key(source, f"{req.marketplace}:{req.query.strip().lower()}")
         with _connect() as conn:
+            if not name:
+                # 直接给 nodeId 时解析不出类目名：沿用上次记下的，别把它覆盖成空
+                old = conn.execute("SELECT category_name FROM home_market_node WHERE mid=? AND node_id=?",
+                                   (mid, node)).fetchone()
+                name = (old["category_name"] if old else "") or None
             conn.execute(
                 "INSERT OR REPLACE INTO home_market_node "
                 "(mid,data_source,node_id,category_name,ts) VALUES (?,?,?,?,?)",
-                (_source_key(source, f"{req.marketplace}:{req.query.strip().lower()}"), source,
-                 node, name or "", int(time.time() * 1000)),
+                (mid, source, node, name or "", int(time.time() * 1000)),
             )
-            # Watched ASINs (own + competitor) in this marketplace — we'll fill
-            # their daily sales from the same per-day Top100 (no extra calls).
-            watched = {r["asin"] for r in conn.execute(
-                "SELECT DISTINCT asin FROM home_watch WHERE marketplace=?",
-                (req.marketplace,),
-            ).fetchall()}
-        filled = 0
-        asin_daily = 0
-        today = date.today()
-        for i in range(days):
-            d = (today - timedelta(days=i)).isoformat()
-            _, rep, e = await _safe_call(client, "category_report_from_history",
-                                         {"node_id": node, "start_date": d, "end_date": d, "amz_site": req.marketplace}, 1)
-            if e or not isinstance(rep, dict):
-                continue
-            total, avg = _hist_day_metrics(rep)
-            ts_d = _ts_for_day(d)
-            with _connect() as conn:
-                if total is not None or avg is not None:
-                    row = conn.execute(
-                        "SELECT search_volume FROM home_market_snapshot WHERE query_key=? AND marketplace=? "
-                        "AND data_source=? AND day=?",
-                        (qk, req.marketplace, source, d)).fetchone()
-                    sv = row["search_volume"] if row else None
-                    conn.execute(
-                        "INSERT OR REPLACE INTO home_market_snapshot "
-                        "(query_key,marketplace,data_source,day,ts,search_volume,total_sales,avg_price) "
-                        "VALUES (?,?,?,?,?,?,?,?)",
-                        (qk, req.marketplace, source, d, int(time.time() * 1000), sv, total, avg))
-                    filled += 1
-                # Per-ASIN daily sales for any watched ASIN present in the Top100.
-                if watched:
-                    for p in _hist_products(rep):
-                        a = p.get("ASIN") or p.get("asin")
-                        if a in watched:
-                            es = _kx_num(_kx_pick(p, "monthly_sales_volume", "月销量"))
-                            if es is not None:
-                                conn.execute(
-                                    "DELETE FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
-                                    "AND ts>=? AND ts<?",
-                                    (a, req.marketplace, source, ts_d, ts_d + 86400000))
-                                conn.execute(
-                                    "INSERT INTO home_snapshot (asin,marketplace,data_source,ts,metrics) "
-                                    "VALUES (?,?,?,?,?)",
-                                    (a, req.marketplace, source, ts_d,
-                                     json.dumps({"est_sales": es}, ensure_ascii=False)))
-                                asin_daily += 1
-    return {"error": None, "filled": filled, "asin_daily": asin_daily,
-            "node_id": node, "category_name": name, "days": days, "data_source": source}
+            watched = sorted({r["asin"] for r in conn.execute(
+                "SELECT DISTINCT asin FROM home_watch WHERE marketplace=? AND data_source=?",
+                (req.marketplace, source),
+            ).fetchall()})
+
+        gate = asyncio.Semaphore(4)
+
+        async def one_day(d: date):
+            async with gate:
+                _, rep, e = await _safe_call(client, "category_report", {
+                    "node_id": node, "amz_site": req.marketplace,
+                    "query_start": (d - timedelta(days=2)).isoformat(), "query_date": d.isoformat()}, 1)
+            return d, rep, e
+        reports = await asyncio.gather(*(one_day(d) for d in day_list))
+
+    filled = 0
+    for d, rep, e in reports:
+        if e:
+            errors.append(f"{d.isoformat()}：{e}")
+            continue
+        m = SP.category_report(rep)
+        total, avg = m.get("top100_units"), m.get("avg_price")
+        if total is None and avg is None:
+            source_health.drift("sorftime", "category_report", "历史区间报告读不出 Top100 月销 / 均价")
+            errors.append(f"{d.isoformat()}：返回里没有 Top100 月销")
+            continue
+        source_health.ok("sorftime", "category_report")
+        ds = d.isoformat()
+        with _connect() as conn:
+            row = conn.execute(
+                "SELECT search_volume FROM home_market_snapshot WHERE query_key=? AND marketplace=? "
+                "AND data_source=? AND day=?", (qk, req.marketplace, source, ds)).fetchone()
+            conn.execute(
+                "INSERT OR REPLACE INTO home_market_snapshot "
+                "(query_key,marketplace,data_source,day,ts,search_volume,total_sales,avg_price) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (qk, req.marketplace, source, ds, int(time.time() * 1000),
+                 row["search_volume"] if row else None, total, avg))
+        filled += 1
+
+    # 监控的 ASIN：按日销量走势一次拉回整段（每个 ASIN 一次调用），值是截至当天的近 30 天销量，
+    # 和监控快照里的「预估月销」同口径。原来靠单日类目快照里的 Top100 顺带拿，现在那个接口没了。
+    asin_daily = 0
+    start, end = day_list[-1].isoformat(), day_list[0].isoformat()
+    for a in watched:
+        series, e = await MTS.fetch_product_trend_series(a, req.marketplace, daily_from=start, daily_to=end)
+        if e:
+            errors.append(f"{a}：{e}")
+            continue
+        with _connect() as conn:
+            for ds, v in series:
+                ts_d = _ts_for_day(ds)
+                conn.execute("DELETE FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
+                             "AND ts>=? AND ts<?", (a, req.marketplace, source, ts_d, ts_d + 86400000))
+                conn.execute("INSERT INTO home_snapshot (asin,marketplace,data_source,ts,metrics) VALUES (?,?,?,?,?)",
+                             (a, req.marketplace, source, ts_d, json.dumps({"est_sales": v}, ensure_ascii=False)))
+                asin_daily += 1
+    error = None
+    if not filled:
+        error = "一天都没拉到：" + ("；".join(errors[:3]) if errors else "数据源没有返回数据")
+    return {"error": error, "filled": filled, "asin_daily": asin_daily, "asins": len(watched),
+            "warnings": errors[:10], "node_id": node, "category_name": name, "days": days,
+            "range": [start, end], "data_source": source}
 
 
 @router.post("/market-backfill")

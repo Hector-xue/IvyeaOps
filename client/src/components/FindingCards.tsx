@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 /**
  * 统一的结论卡片：证据 → 诊断 → 带阈值的动作。
  *
@@ -169,7 +170,7 @@ function FindingCard({ item, unsupported, traceUrl }: {
               padding: "2px 7px", borderRadius: 2,
             }}
           >
-            ⚠ 无证据
+            <Icon name="alert" size={13} className="rf-ic-inline" />无证据
           </span>
         )}
       </div>

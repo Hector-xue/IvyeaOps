@@ -10,6 +10,7 @@ import {
   adAuditClearFailed,
   adAuditDelete,
   adAuditDownloadUrl,
+  adAuditCancel,
   adAuditGet,
   adAuditList,
   adAuditRemoveSource,
@@ -253,7 +254,7 @@ export default function AdAuditPanel() {
   return (
     <section className="dsx-card tlx-card">
       <div className="tlx-hd">
-        <span className="tlx-ic"><Icon name="ad-waste" size={18} /></span>
+        <span className="tlx-ic tone-ic" style={{ ["--tone" as string]: "var(--viz-ads)" }}><Icon name="ad-waste" size={18} /></span>
         <div className="tlx-titles">
           <h2>广告搜索词诊断 <span className="dsx-pill brand">主力工具</span></h2>
           <p>上传 SP / SB / SD 的 search term report，找出烧钱不出单的根因</p>
@@ -354,9 +355,12 @@ export default function AdAuditPanel() {
               ? "正在启动…"
               : state.data?.progress || "分析中…（预计 3-8 分钟）"}
           </div>
-          {state.kind === "polling" && state.data?.started_at && (
-            <div style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-              启动时间：{new Date(state.data.started_at).toLocaleTimeString("zh-CN")}
+          {state.kind === "polling" && (
+            <div style={{ display: "flex", alignItems: "center", fontSize: "var(--fs-10)", color: "var(--t3)" }}>
+              {state.data?.started_at && <>启动时间：{new Date(state.data.started_at).toLocaleTimeString("zh-CN")}</>}
+              <Button kind="ghost" size="sm" style={{ marginLeft: "auto" }} onClick={async () => {
+                try { await adAuditCancel(state.jobId); } catch (e: any) { alert(errText(e, "停止失败")); }
+              }}>停止</Button>
             </div>
           )}
         </div>
@@ -383,7 +387,15 @@ export default function AdAuditPanel() {
       {/* Failure */}
       {state.kind === "failed" && (
         <div
-          style={{
+          style={state.data?.status === "cancelled" ? {
+            marginTop: 12,
+            padding: 10,
+            background: "var(--bg3)",
+            border: "1px solid var(--b)",
+            borderRadius: "var(--r)",
+            color: "var(--t2)",
+            fontSize: "var(--fs-11)",
+          } : {
             marginTop: 12,
             padding: 10,
             background: "rgba(248,113,113,.08)",
@@ -393,7 +405,7 @@ export default function AdAuditPanel() {
             fontSize: "var(--fs-11)",
           }}
         >
-          ✗ {state.error}
+          {state.data?.status === "cancelled" ? "" : "✗ "}{state.error}
           <button className="tbtn" style={{ marginLeft: 10 }} onClick={reset}>重新上传</button>
         </div>
       )}
@@ -976,7 +988,7 @@ function AdResultPanel({ data, onReset }: { data: AdAuditFull; onReset: () => vo
               borderRadius: "var(--r)",
               marginBottom: 10,
             }}
-          >⚠ 未能解析结构化数据，仅展示原始 markdown（可下载查看）</div>
+          ><Icon name="alert" size={13} className="rf-ic-inline" />未能解析结构化数据，仅展示原始 markdown（可下载查看）</div>
         )
       ) : (
         <>
@@ -997,7 +1009,7 @@ function AdResultPanel({ data, onReset }: { data: AdAuditFull; onReset: () => vo
             <AdKwTable title="🚀 高效词 Top-20" items={s.high_performers} />
           )}
           {s.low_performers && s.low_performers.length > 0 && (
-            <AdKwTable title="⚠ 低效词 Top-20" items={s.low_performers} />
+            <AdKwTable title="低效词 Top-20" items={s.low_performers} />
           )}
           {s.new_keyword_candidates && s.new_keyword_candidates.length > 0 && (
             <AdNewKwTable items={s.new_keyword_candidates} />

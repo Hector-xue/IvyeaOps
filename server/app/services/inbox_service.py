@@ -156,6 +156,33 @@ def _connections(is_admin: bool) -> List[Dict[str, Any]]:
     return out
 
 
+def _source_health() -> List[Dict[str, Any]]:
+    """数据源接口变了（契约比对 / 金丝雀 / 运行时解析为空，见 source_health）。一家一条，
+    id 跟着问题集合走：关掉以后又出了新问题会重新冒出来。"""
+    from app.services import source_health
+    out: List[Dict[str, Any]] = []
+    st = source_health.status("sorftime")
+    probs = st.get("problems") or []
+    if not st.get("configured") or not probs:
+        return out
+    lines = []
+    for p in probs[:4]:
+        where = f"（影响：{p['where']}）" if p.get("where") else ""
+        lines.append(f"{p.get('tool')}：{p.get('what')}{where}")
+    more = f"；另有 {len(probs) - 4} 处" if len(probs) > 4 else ""
+    out.append({
+        "id": f"srchealth:sorftime:{_h('|'.join(sorted(p.get('key') or '' for p in probs)))}",
+        "kind": "connection", "level": "warn",
+        "title": f"{st.get('label')} 接口变了：{len(probs)} 处" if len(probs) > 1
+        else f"{st.get('label')} 接口变了：{probs[0].get('what')}",
+        "body": "；".join(lines) + more + "。受影响的板块可能显示空数据或不准，需要更新解析；到连接中心看详情。",
+        "ts": _ms(max(float(p.get("ts") or 0) for p in probs)),
+        "link": "/hub-settings",
+        "sticky": False,
+    })
+    return out
+
+
 def _alerts() -> List[Dict[str, Any]]:
     from app.routers import home
     out = []
@@ -278,6 +305,8 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     run("approvals", lambda: _approvals(principal))
     run("connections", lambda: _connections(is_admin))
     run("alerts", _alerts)
+    if is_admin:
+        run("source_health", _source_health)
     run("schedules", lambda: _schedule_runs(principal, is_admin))
     if _can_see_mail(is_admin):
         run("mail", _mail)

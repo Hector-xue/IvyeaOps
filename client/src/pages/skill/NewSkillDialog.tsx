@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Modal from "./Modal";
@@ -66,7 +67,7 @@ export default function NewSkillDialog({ onClose }: NewSkillDialogProps) {
         </>
       }
     >
-      {err && <div className="sks-error" style={{ marginBottom: 10 }}>⚠ {err}</div>}
+      {err && <div className="sks-error rf-warn-line" style={{ marginBottom: 10 }}><Icon name="alert" size={14} />{err}</div>}
 
       <div className="sks-form-row">
         <label>名称<span className="req">*</span></label>

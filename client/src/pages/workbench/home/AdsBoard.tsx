@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchAdsBoard, fetchHourly,
@@ -13,6 +14,7 @@ import {
   Button, Card, Delta as DsDelta, EmptyState, InsightCard, Meter, Notice, Pill, Segmented, Select, Skeleton, StatGroup,
   type InsightTone, type MetricItem,
 } from "../../../components/ds";
+import Flag from "../../../components/Flag";
 
 /**
  * 广告看板。
@@ -91,7 +93,7 @@ function CampaignRow({ c, onAdjust, onHourly }: {
             <div className="ads-camp-text">
               <span className="ads-camp-name" title={c.name}>{c.name}</span>
               <span className="ads-camp-sub">
-                <span className="ads-mkt">{c.marketplace}</span>
+                <Flag code={[c.marketplace, c.store]} />
                 <span>{c.store}</span>
                 {c.state !== "enabled" && <Pill>{c.state}</Pill>}
                 {c.serving_status?.includes("OUT_OF_BUDGET") && <Pill tone="warn">出预算</Pill>}
@@ -240,13 +242,13 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
   if (skipped.length) notes.push(`已跳过 ${skipped.map(s => `${s.name}（${s.reason}）`).join("、")}`);
 
   const kpis: MetricItem[] = [
-    { key: "spend", label: "广告花费", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
-    { key: "sales", label: "广告销售额", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
-    { key: "orders", label: "订单", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
-    { key: "acos", label: "ACOS", value: pct(t?.acos), hint: target?.note || "",
+    { key: "spend", color: "var(--viz-ads)", label: "广告花费", icon: "wallet", value: fmtMoney(t?.spend, oneCur), delta: deltaItem(board?.delta.spend_pct, true), hint: mixedHint },
+    { key: "sales", color: "var(--viz-sales)", label: "广告销售额", icon: "trend-up", value: fmtMoney(t?.sales, oneCur), delta: deltaItem(board?.delta.sales_pct), hint: mixedHint },
+    { key: "orders", color: "var(--viz-sales)", label: "订单", icon: "orders", value: num(t?.orders), delta: deltaItem(board?.delta.orders_pct) },
+    { key: "acos", color: "var(--viz-ads)", label: "ACOS", icon: "percent", value: pct(t?.acos), hint: target?.note || "",
       delta: deltaItem(board?.delta.acos_delta != null ? board.delta.acos_delta * 100 : null, true, " 个点") },
-    { key: "cpc", label: "CPC", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
-    { key: "clicks", label: "点击", value: num(t?.clicks) },
+    { key: "cpc", color: "var(--viz-ads)", label: "CPC", icon: "coins", value: fmtMoney(t?.cpc, oneCur), hint: mixedHint },
+    { key: "clicks", color: "var(--viz-traffic)", label: "点击", icon: "click", value: num(t?.clicks) },
   ];
   const issues = board?.anomalies ?? [];
   const shownIssues = allIssues ? issues : issues.slice(0, 3);
@@ -262,7 +264,7 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
           ]} />
           {stores.length > 1 && (
             <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
-              options={[{ value: "all", label: "全部店铺" }, ...stores.map((x) => ({ value: String(x.sid), label: x.store, sub: x.marketplace }))]} />
+              options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores, (x) => String(x.sid))]} />
           )}
         </div>
         <div className="dsx-toolbar-end">
@@ -367,8 +369,8 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
                   return (
                     <tr key={st.sid}>
                       <td>
-                        <button className="ads-store-link" onClick={() => setStore(st.sid)} title="只看这家店">
-                          <span className="bi-store-mark">{st.marketplace}</span>{st.store}
+                        <button className="ads-store-link" onClick={() => setStore(st.sid)} title={`只看 ${st.store}`}>
+                          <Flag code={[st.marketplace, st.store]} /><span className="rf-ellipsis">{st.store}</span>
                         </button>
                       </td>
                       <td className="num">{fmtMoney(st.spend, st.currency)}</td>

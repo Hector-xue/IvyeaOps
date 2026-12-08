@@ -170,6 +170,17 @@ def audit_clear_failed(
     return {"removed": removed}
 
 
+@router.post("/audit/{job_id}/cancel")
+def audit_cancel(
+    job_id: str,
+    _user: str = Depends(require_user),
+) -> Dict[str, Any]:
+    """停止还在跑的审计（agent 一直在调付费数据源，要能停）。"""
+    if not asin_audit.cancel_job(job_id):
+        raise HTTPException(status_code=409, detail="这个任务没有在跑（已经结束，或服务重启前留下的）")
+    return {"cancelling": True}
+
+
 @router.delete("/audit/{job_id}")
 def audit_delete(
     job_id: str,

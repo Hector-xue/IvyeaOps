@@ -11,6 +11,7 @@ Two modes:
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -75,10 +76,13 @@ def _extract_list(report: Any) -> List[Dict[str, Any]]:
     return rows(report)
 
 
-def _cat_name_from_products(raw: List[Dict[str, Any]]) -> Optional[str]:
+def _cat_name_from_products(raw: List[Dict[str, Any]], node_id: str = "") -> Optional[str]:
     """Pull category name from a product's category_rank
     ('Category: Disposable Food Storage Bags, Rank: 1' / '类目：X，排名:1')."""
     for p in raw:
+        name, _ = _sub_category(p, node_id)
+        if name:
+            return name
         s = _pick(p, "category_rank", "所处类目排名")
         if s:
             m = (re.search(r"类目[:：]\s*([^，,]+)", str(s))
@@ -88,21 +92,46 @@ def _cat_name_from_products(raw: List[Dict[str, Any]]) -> Optional[str]:
     return None
 
 
-def _normalize_product(p: Dict[str, Any], rank: int) -> Dict[str, Any]:
+def _sub_category(p: Dict[str, Any], node_id: str = "") -> Tuple[Optional[str], Optional[float]]:
+    """category_products 的 sub_category 是 [[类目名, 节点号, 类目内排名], …]（一个商品可挂多个细分类目）。
+    优先取正在看的那个节点；subcategory_rank 是大类排名，不是这里要的。"""
+    sub = p.get("sub_category")
+    if isinstance(sub, str):
+        return (re.split(r"[（(]", sub)[0].strip() or None), None
+    if not isinstance(sub, list):
+        return None, None
+    entries = [e for e in sub if isinstance(e, (list, tuple)) and e]
+    pick = next((e for e in entries if len(e) > 1 and str(e[1]) == str(node_id)), entries[0] if entries else None)
+    if not pick:
+        return None, None
+    name = str(pick[0]).strip() or None
+    return name, (_num(pick[2]) if len(pick) > 2 else None)
+
+
+def _normalize_product(p: Dict[str, Any], rank: int, node_id: str = "") -> Dict[str, Any]:
+    _, sub_rank = _sub_category(p, node_id)
     return {
         "rank": rank,
         "asin": _pick(p, "ASIN", "asin") or "",
         "title": _pick(p, "标题", "title", "productName", "name"),
         "brand": _pick(p, "品牌", "brand", "brandName"),
         "price": _num(_pick(p, "价格", "price", "currentPrice")),
-        "bsr": (_rank_in(_pick(p, "category_rank", "所处类目排名"))
+        "bsr": (_rank_in(_pick(p, "category_rank", "所处类目排名")) or sub_rank
                 or _num(_pick(p, "bsr", "rank", "salesRank"))),
         "est_sales": _num(_pick(p, "月销量", "monthly_sales_volume", "monthlySales",
                                 "sales", "estimatedSales")),
-        "rating": _num(_pick(p, "星级", "star_rating", "rating", "star", "score")),
-        "review_count": _num(_pick(p, "评论数", "review_count", "reviewCount",
+        "rating": _num(_pick(p, "星级", "star_rating", "ratings", "rating", "star", "score")),
+        "review_count": _num(_pick(p, "评论数", "review_count", "rating_count", "reviewCount",
                                    "reviews", "ratingsTotal")),
+        # category_products 的 main_image 是一组图（第一张是主图）；keyword_search_results 不带图
+        "image": _first_image(_pick(p, "main_image", "image", "主图")),
     }
+
+
+def _first_image(v: Any) -> Optional[str]:
+    if isinstance(v, (list, tuple)):
+        v = next((x for x in v if isinstance(x, str) and x.startswith("http")), None)
+    return v if isinstance(v, str) and v.startswith("http") else None
 
 
 def _sum_sales(products: List[Dict[str, Any]]) -> Optional[float]:
@@ -174,6 +203,7 @@ async def fetch_category(query: str, marketplace: str, mode: str = "category", t
                 client, "keyword_search_results", {"keyword": query, "keyword_support_site": marketplace}, 1)
             raw = res if isinstance(res, list) else _extract_list(res)
             products = [_normalize_product(p, i + 1) for i, p in enumerate(raw)]
+            _health("keyword_search_results", res, err, bool(products), "返回里读不出商品列表")
             if not products:
                 return _empty(query, marketplace, "keyword", err or "无搜索结果", source="keyword")
             prices = [p["price"] for p in products if isinstance(p.get("price"), (int, float))]
@@ -191,15 +221,25 @@ async def fetch_category(query: str, marketplace: str, mode: str = "category", t
         node_id, cat_name, source, rerr = await _resolve_node(client, query, marketplace)
         if not node_id:
             return _empty(query, marketplace, "category", rerr, category_name=cat_name, source=source)
-        _, report, report_err = await _safe_call(client, "category_report", {"node_id": node_id, "amz_site": marketplace}, 2)
+        # 商品清单走 category_products（BestSeller Top100，带主图，每次 10 点）。
+        # category_report 从 2026 年起只回统计、不再带 top100_products，拿它出 TOP 榜会得到空榜；
+        # 只在 category_products 失败时退回去试一次（老账号 / 自建网关可能还是旧形状）。
+        _, report, report_err = await _safe_call(client, "category_products", {"node_id": node_id, "amz_site": marketplace}, 2)
+        _health("category_products", report, report_err, bool(_extract_list(report)), "返回里读不出商品清单")
+        if report_err or not _extract_list(report):
+            _, legacy, legacy_err = await _safe_call(client, "category_report", {"node_id": node_id, "amz_site": marketplace}, 1)
+            if _extract_list(legacy):
+                report, report_err = legacy, None
+            elif not report_err:
+                report_err = legacy_err or "数据源没有返回这个类目的商品清单"
 
     if report_err:
         return _empty(query, marketplace, "category", report_err, node_id=node_id, category_name=cat_name, source=source)
 
     raw_list = _extract_list(report)
-    products = [_normalize_product(p, i + 1) for i, p in enumerate(raw_list)]
+    products = [_normalize_product(p, i + 1, node_id) for i, p in enumerate(raw_list)]
     if not cat_name:
-        cat_name = _cat_name_from_products(raw_list)
+        cat_name = _cat_name_from_products(raw_list, node_id)
     prices = [p["price"] for p in products if isinstance(p.get("price"), (int, float))]
     return {
         "query": query, "marketplace": marketplace, "mode": "category", "error": None,
@@ -209,7 +249,41 @@ async def fetch_category(query: str, marketplace: str, mode: str = "category", t
                     "total_sales": _sum_sales(products)},
         "bands": _price_bands(products),
         "top": products[:top_n],
+        "image_pool": [{"asin": p["asin"], "image": p["image"]} for p in products if p.get("image")],
     }
+
+
+def _health(tool: str, payload: Any, err: Optional[str], parsed: bool, what: str) -> None:
+    """回了东西却解析不出 → 报给数据源健康（格式变了）；解析出来了 → 之前的漂移算恢复。调用失败不算。"""
+    if err:
+        return
+    from app.services import source_health
+    from app.services.sorftime_service import unwrap
+    if parsed:
+        source_health.ok("sorftime", tool)
+    elif unwrap(payload) not in (None, "", [], {}):
+        source_health.drift("sorftime", tool, what)
+
+
+async def fetch_images(asins: List[str], marketplace: str, limit: int = 30) -> Dict[str, str]:
+    """按 ASIN 取主图（Sorftime product_content，实测每个 1 点，2026-12-02）。
+    只给本地还没记过图的 ASIN 用 —— 路由层查到就记进 home_asin_image，同一个 ASIN 不花第二次。
+    取不到的就不在返回里，前端显示占位。"""
+    want = [a for a in dict.fromkeys(str(x or "").upper() for x in asins) if _ASIN_RE.match(a)][:limit]
+    if not want:
+        return {}
+    gate = asyncio.Semaphore(5)
+    out: Dict[str, str] = {}
+    async with _make_client() as client:
+        async def one(asin: str) -> None:
+            async with gate:
+                _, res, err = await _safe_call(client, "product_content", {"asin": asin, "amz_site": marketplace}, 1)
+            if not err:
+                img = _first_image(record(res).get("main_image"))
+                if img:
+                    out[asin] = img
+        await asyncio.gather(*(one(a) for a in want))
+    return out
 
 
 def rank_map(top: List[Dict[str, Any]]) -> Dict[str, int]:

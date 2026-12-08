@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -9,9 +10,10 @@ import { saveUrl } from "../../../lib/saveBlob";
 import Icon from "../../../components/Icon";
 import {
   Button, Card, DateRangePicker, EmptyState, InfoTip, MetaItem, Meter, MultiSelect, Notice,
-  PageHeader, ProductCell, Segmented, Skeleton,
+  PageHeader, ProductCell, Segmented, Skeleton, ShareBar,
 } from "../../../components/ds";
-import { BiMetricBoard, BiTableView, M, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
+import { BiMetricBoard, BiTableView, M, deltaOf, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
+import { seriesColor } from "../home/TrendChart";
 
 /**
  * 经营分析（BI）—— 生意整体怎么样、为什么这样。
@@ -108,7 +110,16 @@ export default function BiPage() {
     <div className="bi-page dsx-enter">
       <PageHeader<Tab>
         title="经营分析"
-        meta={status && <SyncMeta status={status} />}
+        meta={status && <>
+          <SyncMeta status={status} />
+          {showControls && (
+            // 金额单位是「这页数字怎么读」的状态，不是要操作的控件：放状态行，给页头那一行腾地方
+            <span className="bi-currency">
+              金额 {status.currency || status.coverage.currency || "CNY"}
+              <InfoTip>各店铺的金额由领星按它的汇率折算成同一币种后再相加。比率一律按「总和 ÷ 总和」重算，不是把每天的比率求平均。</InfoTip>
+            </span>
+          )}
+        </>}
         actions={status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
         tabs={showControls ? TABS : undefined} tab={tab} onTab={setTab}
         toolbar={showControls && (
@@ -119,18 +130,14 @@ export default function BiPage() {
                              compare={compare} onCompare={setCompare} />
             {storeList.length > 1 && (
               <MultiSelect<number> icon="store" allLabel="全部店铺" unit="个店铺" value={sids} onChange={setSids}
-                                   options={storeList.map((s) => ({ value: s.sid, label: s.name }))} />
+                                   options={groupedStoreOptions(storeList, (s) => Number(s.sid))} />
             )}
           </>
         )}
-        toolbarEnd={showControls && (
-          <span className="bi-currency">
-            金额单位 {status?.currency || status?.coverage.currency || "CNY"}
-            <InfoTip>各店铺的金额由领星按它的汇率折算成同一币种后再相加。比率一律按「总和 ÷ 总和」重算，不是把每天的比率求平均。</InfoTip>
-          </span>
-        )}
       />
 
+      {/* 页头一行吸顶，其余整页滚（ds-craft §2 / §39） */}
+      <div className="bi-scroll">
       {statusErr && <Notice tone="bad">{statusErr}</Notice>}
       {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
       {status && !hasData ? (
@@ -144,6 +151,7 @@ export default function BiPage() {
           {tab === "detail" && <DetailTab filter={filter} tick={dataTick} />}
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -177,9 +185,9 @@ function SyncButton({ status, onSync }: { status: BiStatus; onSync: () => Promis
   const [busy, setBusy] = useState(false);
   const running = status.progress.running;
   return (
-    <Button icon="regenerate" disabled={busy || running}
+    <Button icon="regenerate" disabled={busy || running} title="现在就从领星拉一轮（平时每 10 分钟自动跑）"
             onClick={async () => { setBusy(true); try { await onSync(); } finally { setBusy(false); } }}>
-      {running ? "同步中…" : "立即同步"}
+      {running ? "同步中…" : "同步"}
     </Button>
   );
 }
@@ -273,6 +281,7 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
   const cur = ov.currency;
   return (
     <>
+      <OverviewHero ov={ov} />
       <BiMetricBoard groups={OVERVIEW_KPIS} cur={ov.totals} prev={ov.prev?.totals} series={ov.series}
                      prevSeries={ov.prev?.series} currency={cur} footnote={<Incomplete ov={ov} />} />
       {ov.movers && (ov.movers.up.length > 0 || ov.movers.down.length > 0) && (
@@ -282,6 +291,7 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
         </div>
       )}
       <Card title="按店铺" desc="各店本期表现，金额已折算成同一币种" flush>
+        <ShareBar label="各店销售额占比" fmt={(v) => fmtHeadline(M.amount, v, cur)} parts={storeShare(ov.stores)} />
         <BiTableView rows={ov.stores} dim="store" sort="amount" desc onSort={() => undefined} currency={cur}
                      compare={filter.compare}
                      cols={[M.amount, M.order_items, M.cvr, M.spend, M.tacos, M.predict_gross_profit, M.margin, M.refund_rate]
@@ -289,6 +299,59 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
       </Card>
     </>
   );
+}
+
+/**
+ * 总览顶部的汇总条：全站唯一一块深墨绿（参照 Helium 10 首屏的深海军蓝，ADR-0054）。
+ * 只放这段时间最要紧的一个数（销售额）+ 环比 + 三个副数，右边一排按天的亮绿柱。
+ * 全是 0 时柱子换成浅色占位并说一句「还没有销售数据」，不画一排贴底的线。
+ */
+function OverviewHero({ ov }: { ov: BiOverview }) {
+  const cur = ov.currency, t = ov.totals, p = ov.prev?.totals;
+  const d = deltaOf(M.amount, t.amount, p?.amount);
+  const vals = ov.series.map((x) => (Number.isFinite(x.amount as number) ? (x.amount as number) : 0));
+  const max = Math.max(0, ...vals);
+  const empty = !(max > 0);
+  const subs: [string, MetricDef][] = [["订单", M.order_items], ["订单毛利", M.predict_gross_profit], ["毛利率", M.margin]];
+  return (
+    <section className="bi-hero" aria-label="本期汇总">
+      <div className="bi-hero-main">
+        <div className="bi-hero-label">销售额 · {ov.start.slice(5)} ~ {ov.end.slice(5)}</div>
+        <div className="bi-hero-row">
+          <span className="bi-hero-num dsx-num">{fmtHeadline(M.amount, t.amount, cur)}</span>
+          {d && <span className={"bi-hero-delta " + d.tone}>{d.tone !== "flat" && <Icon name={d.up ? "arrow-up" : "arrow-down"} size={13} />}{d.text}{d.tone !== "flat" && <small>比上一期</small>}</span>}
+        </div>
+        <div className="bi-hero-subs">
+          {subs.map(([label, def]) => (
+            <span key={def.key}><small>{label}</small><b className="dsx-num">{fmtHeadline(def, t[def.key as keyof typeof t] as number | null, cur)}</b></span>
+          ))}
+        </div>
+      </div>
+      <div className={"bi-hero-viz" + (empty ? " empty" : "")} aria-hidden>
+        {vals.map((v, i) => (
+          <i key={i} style={{ height: empty ? `${28 + 16 * Math.sin(i / 2.6) + 10 * Math.sin(i / 1.3 + 1)}%` : `${Math.max(3, (v / max) * 100)}%` }}
+             className={!empty && i === vals.length - 1 ? "last" : undefined} />
+        ))}
+        {empty && <span className="bi-hero-empty">这段时间还没有销售数据</span>}
+      </div>
+    </section>
+  );
+}
+
+/**
+ * 店铺占比条的块：颜色按店铺 ID 的固定顺序取（不按销售额排名 —— 排名变了颜色不能跟着换）。
+ * 分类色只有四个能保证彼此分得清：超过四家店时，销售额最小的几家并成「其他」（灰）。
+ */
+function storeShare(stores: BiRow[]) {
+  const bySid = [...stores].sort((a, b) => a.sid - b.sid);
+  const keep = new Set((stores.length > 4 ? [...stores].sort((a, b) => (b.amount || 0) - (a.amount || 0)).slice(0, 3) : stores).map((r) => r.sid));
+  const parts = bySid.filter((r) => keep.has(r.sid)).map((r, i) => ({
+    key: String(r.sid), label: r.store || String(r.sid), value: Math.max(0, r.amount || 0),
+    color: seriesColor(i), ink: (i === 3 ? "light" : "dark") as "light" | "dark",
+  }));
+  const rest = stores.filter((r) => !keep.has(r.sid)).reduce((a, r) => a + Math.max(0, r.amount || 0), 0);
+  if (rest > 0) parts.push({ key: "rest", label: "其他", value: rest, color: "var(--ds-series-prev)", ink: "dark" });
+  return parts;
 }
 
 function Movers({ title, desc, rows, currency }: { title: string; desc: string; rows: BiRow[]; currency: string }) {
@@ -365,7 +428,7 @@ function FocusTab({ filter, tick, focus }: { filter: BiFilter; tick: number; foc
                      prevSeries={ov.data.prev?.series} currency={cur}
                      footnote={<>{cfg.note && <span>{cfg.note} </span>}<Incomplete ov={ov.data} /></>} />
       <Card title={cfg.table} desc={cfg.tableDesc} flush
-            actions={<Link className="dsx-btn ghost sm" to="/bi?tab=detail">全部明细 →</Link>}>
+            actions={<Link className="dsx-btn ghost sm" to="/bi?tab=detail">全部明细<Icon name="arrow-right" size={14} /></Link>}>
         {tb.err ? <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div>
           : tb.loading && !tb.data ? <div className="bi-pad"><Skeleton rows={5} /></div>
           : tb.data && (tb.data.rows.length === 0

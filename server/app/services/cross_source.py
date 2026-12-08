@@ -136,6 +136,8 @@ async def _sorftime_keyword(query: str, marketplace: str) -> Dict[str, Any]:
     metrics = {
         "search_volume": _pick(row, "monthly_search_volume", "月搜索量", "searchVolume"),
         "cpc": _pick(row, "recommended_cpc_bid", "推荐cpc竞价", "cpc"),
+        # 2026-12 起 Sorftime 的关键词详情不再给搜索结果竞品数：取不到就是 None，交叉验证会显示「只有一家」，
+        # 不拿别的数顶替（口径不同的数放在一起比只会误导）。
         "competitors": _pick(row, "search_result_competitor_count", "搜索结果竞品数量"),
         "total_sales": _num(summary.get("total_sales")),
         "avg_price": _num(summary.get("avg_price")),
@@ -327,6 +329,45 @@ def to_markdown(result: Dict[str, Any]) -> str:
         lines.append(f"\n> {s['label']} 这次没取到数据：{str(s['error'])[:120]}")
     lines.append("\n> 各家的统计口径和更新时间不同，10% 以内的出入属正常。")
     return "\n".join(lines) + "\n\n---\n\n"
+
+
+_LEVEL_TONE = {"agree": "good", "differ": "warn", "diverge": "bad", "single": None}
+
+
+def to_html(result: Dict[str, Any], title: str = "多源交叉验证", n: str = "") -> str:
+    """下载 HTML 里的交叉验证区块：和 to_markdown 同一份内容，一致性列着色。"""
+    from app.services.insight import html_kit as k
+
+    sources = result["sources"]
+    rows = []
+    for row in result["rows"]:
+        if row["level"] == "none":
+            continue
+        verdict = LEVEL_ZH[row["level"]]
+        gap = _gap_text(row)
+        if gap:
+            verdict += f"（{gap}）"
+        if row.get("outlier"):
+            verdict += f"，{label_of(row['outlier'])} 偏离最大"
+        rows.append([row["label"]] + [_fmt(row["values"].get(s["id"]), row["key"]) for s in sources]
+                    + [k.Cell(verdict, _LEVEL_TONE.get(row["level"]))])
+    c = result["counts"]
+    if result["compared"]:
+        parts = [f"{c['agree']} 项一致"] + ([f"{c['differ']} 项有出入"] if c["differ"] else []) \
+            + ([f"{c['diverge']} 项差异大"] if c["diverge"] else [])
+        summary = f"能对上的 {result['compared']} 项里，" + "、".join(parts) + "。"
+    else:
+        summary = "各家能对上的指标不足两家，这次没法交叉比对。"
+    tail = [f"{s['label']} 这次没取到数据：{str(s['error'])[:120]}" for s in sources if s.get("error")]
+    tail.append("各家的统计口径和更新时间不同，10% 以内的出入属正常。")
+    return k.section(
+        title,
+        k.table(["指标"] + [s["label"] for s in sources] + ["一致性"], rows,
+                num_cols=tuple(range(1, len(sources) + 1))),
+        k.note(summary, "bad" if c.get("diverge") else None),
+        k.bullets(tail),
+        n=n, desc=f"同一组核心指标，{len(sources)} 家数据源各取一遍，程序直接比对（不经过 AI）。",
+    )
 
 
 def prompt_block(result: Dict[str, Any], primary_label: str) -> str:

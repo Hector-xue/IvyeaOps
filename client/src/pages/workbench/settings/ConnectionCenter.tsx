@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { HubSettings } from "../../../api/settings";
-import { checkConnection, getConnections, type ConnItem } from "../../../api/connections";
+import {
+  checkConnection, checkSourceHealth, getConnections, getSourceHealth, type ConnItem, type SourceHealth,
+} from "../../../api/connections";
 import SubscriptionLogin from "../../../components/settings/SubscriptionLogin";
 import { errText } from "../../../lib/errText";
 import {
@@ -100,13 +102,15 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
           {items.map((it) => {
             const b = !!busy[it.id];
             const state = b ? "unchecked" : it.state;
-            const line = state === "ok" ? it.summary || "已连接"
+            const drift = it.id === "market" && state === "ok" && (it.health_problems ?? 0) > 0;
+            const line = drift ? `${it.summary} · 接口变了 ${it.health_problems} 处`
+              : state === "ok" ? it.summary || "已连接"
               : state === "error" ? `${it.kind_label || "出错"}，点开看怎么修`
               : state === "unchecked" ? "正在检查…"
               : it.pitch;
             return (
               <button key={it.id} type="button"
-                className={"cnx-card is-" + state + (open === it.id ? " sel" : "")}
+                className={"cnx-card is-" + state + (drift ? " is-drift" : "") + (open === it.id ? " sel" : "")}
                 aria-expanded={open === it.id}
                 onClick={() => setOpen((o) => (o === it.id ? "" : it.id))}>
                 <span className="cnx-card-top">
@@ -276,7 +280,7 @@ function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
 
 const MARKET: { key: "sorftime_key" | "sif_key" | "sellersprite_key"; label: string; hint: string }[] = [
   { key: "sorftime_key", label: "Sorftime", hint: "sorftime.com → 账户设置 → API" },
-  { key: "sif_key", label: "SIF", hint: "sif.com → 获取 API Key" },
+  { key: "sif_key", label: "SIF", hint: "sif.com → 账户 → MCP 密钥。填了会在后台自动接成数据源（一两分钟）" },
   { key: "sellersprite_key", label: "卖家精灵", hint: "sellersprite.com → 账户 → API Key" },
 ];
 
@@ -324,11 +328,89 @@ function MarketPanel({ vals, set, save, item, onCheck }: {
         </button>
         {msg && <span className="hs-test-result err">{msg}</span>}
       </div>
+      {(vals.sorftime_key || "").trim() && <SourceHealthBlock vals={vals} set={set} save={save} />}
       <Fold id="market-custom" title="其他数据源" summary="接任意 MCP 数据源" nav={false} sub>
         <Suspense fallback={<div className="skeleton line lg" />}>
           <CustomDataSources />
         </Suspense>
       </Fold>
+    </div>
+  );
+}
+
+// ── 数据源健康 ────────────────────────────────────────────────────────────────
+
+const HEALTH_KIND: Record<string, string> = { contract: "接口清单", canary: "金丝雀", drift: "使用中发现" };
+
+function ago(ts: number | null | undefined): string {
+  if (!ts) return "还没查过";
+  return checkedLabel(ts);
+}
+
+/**
+ * Sorftime 改接口时第一时间知道：接口清单每天自动比一次（不花点），金丝雀每周真调一遍（约 30 点，可关），
+ * 各板块用的时候解析出空也会记一笔。有问题时这里列出来，收件箱和通知也会提醒。
+ */
+function SourceHealthBlock({ vals, set, save }: { vals: HubSettings; set: Setter; save: Saver }) {
+  const [h, setH] = useState<SourceHealth | null>(null);
+  const [busy, setBusy] = useState<"" | "contract" | "canary">("");
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => { getSourceHealth().then(setH).catch(() => setH(null)); }, []);
+
+  const run = async (canary: boolean) => {
+    setBusy(canary ? "canary" : "contract"); setMsg("");
+    try { setH(await checkSourceHealth(canary)); }
+    catch (e: any) { setMsg(errText(e, "检查失败")); }
+    finally { setBusy(""); }
+  };
+
+  const toggle = async (on: boolean) => {
+    set("source_canary_enabled", on);
+    try { await save(["source_canary_enabled"], { source_canary_enabled: on }); }
+    catch (e: any) { set("source_canary_enabled", !on); setMsg(errText(e, "保存失败")); }
+  };
+
+  const probs = h?.problems || [];
+  const canaryOn = !!vals.source_canary_enabled;
+  return (
+    <div className="cnx-health">
+      <div className="cnx-health-hd">
+        <span className="cnx-health-title">Sorftime 接口健康</span>
+        {h && <span className={"cnx-src-st " + (probs.length ? "warn" : "ok")}>
+          {probs.length ? `接口变了 ${probs.length} 处` : h.contract.checked_at ? "没发现变化" : "还没查过"}
+        </span>}
+      </div>
+      {probs.length > 0 && (
+        <ul className="cnx-health-list">
+          {probs.slice(0, 8).map((p) => (
+            <li key={p.key}>
+              <b>{p.tool}</b><span>{p.what}</span>
+              <em>{HEALTH_KIND[p.kind] || p.kind}{p.where ? ` · 影响：${p.where}` : ""}</em>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="cnx-health-meta">
+        <span>接口清单：{ago(h?.contract.checked_at)}{h?.contract.error ? `（${h.contract.error}）` : ""}，每天自动比一次，不花点</span>
+        <span>金丝雀：{canaryOn ? (h?.canary.checked_at
+          ? `${ago(h.canary.checked_at)}${h.canary.cost != null ? `，花了 ${h.canary.cost} 点` : ""}` : "还没跑过")
+          : "已关"}，每周用你监控的词和 ASIN 真调一遍</span>
+      </div>
+      <div className="cnx-actions">
+        <button className="dsx-btn sm" type="button" disabled={!!busy} onClick={() => void run(false)}>
+          {busy === "contract" ? "比对中…" : "现在比对接口"}
+        </button>
+        <button className="dsx-btn sm ghost" type="button" disabled={!!busy} onClick={() => void run(true)}
+          title="真调十几个接口并用我们的解析检查返回，约 30 点">
+          {busy === "canary" ? "金丝雀跑着…（约 1 分钟）" : "跑一次金丝雀（约 30 点）"}
+        </button>
+        <label className="hs-toggle-line">
+          <input type="checkbox" checked={canaryOn} onChange={(e) => void toggle(e.target.checked)} />
+          <span>每周自动跑金丝雀</span>
+        </label>
+        {msg && <span className="hs-test-result err">{msg}</span>}
+      </div>
     </div>
   );
 }

@@ -19,6 +19,8 @@ export interface HubSettings {
   image_base_url: string;
   // Market data
   sorftime_key: string;
+  /** 数据源金丝雀：每周真调一遍 Sorftime 检查返回格式（约 30 点/次），默认关。 */
+  source_canary_enabled: boolean;
   // GBrain
   brain_root: string;
   // Feishu alerts

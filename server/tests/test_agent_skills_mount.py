@@ -54,6 +54,23 @@ def test_other_peoples_roots_are_kept(_isolated):
     assert st["model"] == "deepseek"          # 别的设置一个字都不能动
 
 
+def test_stale_skill_roots_left_by_temp_runs_are_pruned(_isolated, tmp_path):
+    """2026-12-03：只隔离了数据目录的端到端脚本，把 4 条 /tmp/lx-e2e-*/skills/amazon 写进了真配置。
+    同形（…/skills/amazon）且目录已经不在的清掉；用户自己挂的、哪怕暂时不在的，不碰。"""
+    hub, home = _isolated
+    home.mkdir(parents=True, exist_ok=True)
+    gone = str(tmp_path / "lx-e2e-gone" / "skills" / "amazon")
+    alive = tmp_path / "other-install" / "skills" / "amazon"
+    alive.mkdir(parents=True)
+    (home / "settings.json").write_text(json.dumps(
+        {"skill_roots": [gone, str(alive), "/mnt/offline-disk/my-skills"]}), encoding="utf-8")
+
+    agent_skills.register_roots()
+    roots = _settings(home)["skill_roots"]
+    assert gone not in roots
+    assert str(alive) in roots and "/mnt/offline-disk/my-skills" in roots and str(hub / "amazon") in roots
+
+
 def test_a_corrupt_settings_file_does_not_lose_the_mount(_isolated):
     hub, home = _isolated
     home.mkdir(parents=True, exist_ok=True)

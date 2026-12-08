@@ -1,4 +1,5 @@
 import {
+  Menu,
   Activity, ArrowUpCircle, BarChart3, Blocks, BookOpen, Bot, CirclePlus, ClipboardCheck,
   Database, FileDiff, FileText, FolderOpen, Globe, HelpCircle, Image as ImageIcon,
   Languages, LayoutGrid, LayoutPanelLeft, LayoutTemplate, ListChecks, LogOut,
@@ -8,6 +9,9 @@ import {
   ArrowUp, Cpu, Download, Eye, Paperclip, Square, ShieldCheck, Zap,
   Ban, Brain, Check, ChevronDown, ChevronUp, FilePen, GitBranch, Link2, Plug,
   RefreshCw, Copy, Wrench, ExternalLink, Undo2, Store, Bell, LineChart, Package, Wallet, PieChart, Mail,
+  ChevronRight, ChevronLeft, ArrowRight, ArrowUpRight, TrendingUp, Star, AlertTriangle, Info, Maximize2,
+  ArrowLeftRight, Leaf, Trash2, Pencil, ArrowDown, CircleCheck, CircleDot, Circle,
+  MousePointerClick, Coins, Percent, Gauge, ShoppingBag, Hash,
   type LucideIcon,
 } from "lucide-react";
 
@@ -34,6 +38,7 @@ const ICONS: Record<string, LucideIcon> = {
   // 和参考实现（DeepSeek Harness 的「新会话」）一致。
   "new-task": CirclePlus,
   console: MessageCircleQuestion,
+  menu: Menu,
   capability: Blocks,
   approval: ClipboardCheck,
   schedule: Timer,
@@ -133,6 +138,35 @@ const ICONS: Record<string, LucideIcon> = {
   regenerate: RefreshCw,
   external: ExternalLink,
   rewind: Undo2,
+  // ── v4 精装：替掉界面里残留的字符图标（▸ ▾ → ✕ ▲ ▼ ★ ⤢ ✓ ❦ ⇄ ‹）──
+  "chev-right": ChevronRight,
+  "chev-left": ChevronLeft,
+  "arrow-right": ArrowRight,
+  "arrow-up-right": ArrowUpRight,
+  "trend-up": TrendingUp,
+  "trend-down": TrendingDown,
+  star: Star,
+  check: Check,
+  alert: AlertTriangle,
+  info: Info,
+  maximize: Maximize2,
+  x: X,
+  swap: ArrowLeftRight,
+  trash: Trash2,
+  edit: Pencil,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
+  leaf: Leaf,
+  "circle-check": CircleCheck,
+  "circle-dot": CircleDot,
+  circle: Circle,
+  // ── v4.1 KPI 卡右上角的图标块（数据语义）──
+  click: MousePointerClick,
+  coins: Coins,
+  percent: Percent,
+  gauge: Gauge,
+  orders: ShoppingBag,
+  hash: Hash,
 };
 
 /** 认不出的名字用它。留空白比画错更难排查。 */

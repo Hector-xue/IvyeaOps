@@ -1,0 +1,110 @@
+/* 统一报告页（pages/workbench/insight）：市场调研 / 打法推荐 / 深度分析共用。
+   版式沿用选品报告的 sel-* 小件，这里只补报告文档特有的：统计格（说明直接显示）、表格单元格色调、折叠。
+   类名统一 ins- 前缀。只用 ds-craft 的 --x-* 变量。 */
+
+.ins-report { display: flex; flex-direction: column; gap: 16px; }
+
+/* 卡片里的表格：和选品报告一样，首末列不再额外缩进、外面一圈细线 */
+.ins-report .dsx-table th:first-child, .ins-report .dsx-table td:first-child { padding-left: 10px; }
+.ins-report .dsx-table th:last-child, .ins-report .dsx-table td:last-child { padding-right: 10px; }
+.ins-report .dsx-table td { padding-top: 10px; padding-bottom: 10px; }
+.ins-report .sel-block > .dsx-table-wrap { border: 1px solid var(--x-line); border-radius: 10px; }
+.ins-report .dsx-table-wrap .dsx-table th { border-top: 0; }
+.ins-report .sel-block.is-first, .ins-report .ins-stats.is-first { margin-top: 0; }
+.ins-col { display: flex; flex-direction: column; min-width: 0; }
+.ins-col > .sel-block:first-child, .ins-col > .ins-stats:first-child { margin-top: 0; }
+
+/* 统计格：数字 + 说明。说明直接显示（里面常有对照数），不靠悬停 */
+.ins-stats { display: grid; grid-template-columns: repeat(var(--ins-cols, 4), minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.ins-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-card); }
+.ins-stat-label { font-size: 13px; color: var(--x-ink-2); }
+.ins-stat-value { font-size: 20px; font-weight: 600; color: var(--x-ink); line-height: 1.25; overflow-wrap: anywhere; }
+.ins-stat-hint { font-size: 12px; color: var(--x-ink-3); line-height: 1.5; overflow-wrap: anywhere; }
+.ins-stats.is-long .ins-stat-value { font-size: 15px; line-height: 1.45; }
+.ins-stat.is-good .ins-stat-value { color: var(--x-good); }
+.ins-stat.is-warn .ins-stat-value { color: var(--x-warn); }
+.ins-stat.is-bad .ins-stat-value { color: var(--x-bad); }
+.ins-stat.is-brand .ins-stat-value { color: var(--x-brand); }
+.ins-stat.is-info .ins-stat-value { color: var(--x-info); }
+.ins-stat.is-muted .ins-stat-value { color: var(--x-ink-3); }
+
+/* 表格 */
+.ins-tbl td { max-width: 560px; }
+.ins-tbl td:first-child { min-width: 4.5em; }
+.ins-tbl td.ins-long { min-width: 16em; }   /* 「耐用性」这类短名别被挤成一字一行 */
+.ins-tbl .ins-nowrap { white-space: nowrap; }
+.ins-tbl td.ins-t-good { color: var(--x-good); }
+.ins-tbl td.ins-t-warn { color: var(--x-warn); }
+.ins-tbl td.ins-t-bad { color: var(--x-bad); }
+.ins-tbl td.ins-t-brand { color: var(--x-brand); }
+.ins-tbl td.ins-t-info { color: var(--x-info); }
+.ins-tbl td.ins-t-muted { color: var(--x-ink-3); font-size: 13px; }
+.ins-tbl td a { color: var(--x-brand); text-decoration: none; }
+.ins-tbl td a:hover { text-decoration: underline; }
+.ins-tbl td b { font-weight: 600; }
+.ins-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--x-ink-3); font-family: var(--x-num); }
+.ins-muted { margin-left: 6px; font-weight: 400; color: var(--x-ink-3); }
+.ins-more { align-self: flex-start; margin-top: -2px; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--x-brand); cursor: pointer; }
+.ins-more:hover { text-decoration: underline; }
+
+/* 说明、列表、AI 解读 */
+.ins-note { margin-top: 12px; }
+.ins-note.is-muted { color: var(--x-ink-3); }
+.ins-gap { margin-top: 12px; }
+.ins-report :is(.ins-note, .ins-gap).is-first { margin-top: 0; }
+.ins-md { margin-top: 2px; }
+/* AI 解读在卡片里：标题降成小节标题。静谧主题放大到 1.15em、琉璃主题 !important 定成 21px，都比卡片标题大，
+   层级倒挂 —— 和选品报告（selection.css 同名注释）一样只能同样 !important 压回来。 */
+:root .ins-report .ins-md :is(.md-h1, .md-h2, .md-h3) { font-size: 15px !important; font-weight: 600 !important; margin: 18px 0 6px !important; padding: 0 !important; border: 0 !important; letter-spacing: 0 !important; color: var(--x-ink) !important; }
+:root .ins-report .ins-md :is(.md-h1, .md-h2, .md-h3):first-child { margin-top: 0 !important; }
+:root .ins-report .ins-md .md-gap { height: 6px !important; }
+:root .ins-report .ins-md :is(.md-p, .md-li) { font-size: 14px; line-height: 1.75; color: var(--x-ink-2); }
+.sel-hbar-track i.is-warn { background: var(--x-warn); }
+
+@media (max-width: 640px) {
+  .ins-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ins-stat { padding: 10px 12px; }
+  .ins-stat-value { font-size: 18px; }
+  .ins-tbl td { max-width: 320px; }
+  .ins-tbl td.ins-long { min-width: 13em; }
+  /* 报告头：「在任务台追问」挪到下一行占满，不和标题抢宽度 */
+  .ins-report .sel-head > .sel-head-main > .dsx-btn { grid-column: 1 / -1; grid-row: 4; justify-content: center; }
+  /* 没有返回键（市场调研 / 打法推荐直接显示报告）：副标题别给返回键空着那一格 */
+  .ins-report .sel-head > .sel-head-main:not(:has(.sel-back)) .sel-head-kicker { grid-column: 1 / -1; }
+}
+
+/* 市场调研 / 打法推荐历史抽屉：当前打开的那份 */
+.market-history-item.is-on { border-color: var(--x-brand-line); background: var(--x-brand-soft); }
+
+/* ── 深度分析五个工具（insight/DeepTool）+ 分析历史 ── */
+.ins-tool { display: flex; flex-direction: column; gap: 16px; }
+.ins-form { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.ins-hint { line-height: 1.6; }
+.ins-asins { width: 100%; min-height: 76px; resize: vertical; font-family: var(--x-num); letter-spacing: .02em; }
+.ins-asin-opt { flex: 0 1 190px; }
+.ins-go { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ins-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.ins-chip { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border: 1px solid var(--x-line); border-radius: 999px; background: var(--x-card); font: inherit; font-size: 13px; color: var(--x-ink-2); cursor: pointer; }
+.ins-chip:hover { border-color: var(--x-line-2); color: var(--x-ink); }
+.ins-chip.on { border-color: var(--x-brand-line); background: var(--x-brand-soft); color: var(--x-brand); font-weight: 500; }
+
+.ins-recent { padding: 16px 20px; display: flex; flex-direction: column; gap: 8px; }
+.ins-empty { padding: 4px 0 2px; }
+.ins-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ins-rows > li { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--x-line); }
+.ins-rows > li:last-child { border-bottom: 0; }
+.ins-row { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 4px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 6px; }
+.ins-row:hover { background: var(--x-hover); }
+.ins-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--x-ink); }
+.ins-row-kind { margin-right: 8px; font-size: 13px; color: var(--x-ink-3); }
+.ins-row-meta { flex-shrink: 0; display: inline-flex; align-items: center; gap: 10px; font-size: 13px; color: var(--x-ink-3); }
+.ins-row-del { flex-shrink: 0; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--x-ink-3); cursor: pointer; opacity: .6; }
+.ins-row-del:hover { opacity: 1; color: var(--x-bad); background: var(--x-bad-soft); }
+
+@media (max-width: 640px) {
+  .ins-form, .ins-recent { padding: 14px 14px; }
+  .ins-asin-opt { flex: 1 1 140px; }
+  .ins-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .ins-row-title { max-width: 100%; }
+  .ins-row-meta { flex-wrap: wrap; gap: 8px; }
+}

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   listDataSources, saveDataSource, deleteDataSource, probeDataSource, testDataSource,
-  autoconfigDataSource, remapCapability,
-  type CustomDataSource, type CapabilitySpec, type ProbeResult, type TestResult,
+  autoconfigDataSource, remapCapability, oauthStatus, oauthStart, oauthLogout, SOURCE_PRESETS,
+  type CustomDataSource, type OAuthStatus, type CapabilitySpec, type ProbeResult, type TestResult,
   type AutoReport, type CapabilityOutcome,
 } from "../../../api/dataSources";
 import { loadCustomDataSources } from "../../../lib/dataSource";
@@ -242,12 +242,31 @@ function Editor({ value, onChange, onSaved, onCancel }: {
 
   const changeUrl = (url: string) => {
     const slug = slugFromUrl(url);
+    // 粘的就是某个预设的端点（比如 Helium 10）：顺手把它的鉴权方式也带上，别让人再去高级里找
+    const preset = SOURCE_PRESETS.find((x) => x.url === url.trim());
     onChange({
       ...value, url,
-      id: idTouched ? value.id : slug,
-      name: nameTouched ? value.name : slug,
+      id: idTouched ? value.id : (preset?.id ?? slug),
+      name: nameTouched ? value.name : (preset?.name ?? slug),
+      auth: preset ? { ...value.auth, mode: preset.auth } : value.auth,
     });
   };
+
+  const applyPreset = (p: (typeof SOURCE_PRESETS)[number]) => {
+    setNameTouched(true); setIdTouched(true);
+    onChange({ ...value, url: p.url, id: p.id, name: p.name, auth: { mode: p.auth, name: "", value: "" } });
+  };
+  const preset = SOURCE_PRESETS.find((x) => x.url === value.url.trim());
+  const isOAuth = value.auth.mode === "oauth";
+
+  // 登录状态：只有 OAuth 源才查。登录窗口完成后会 postMessage 回来，收到就刷新并直接跑自动配置
+  const [oauth, setOauth] = useState<OAuthStatus | null>(null);
+  const [oauthBusy, setOauthBusy] = useState(false);
+  const loadOauth = useCallback(async () => {
+    if (!isOAuth || !value.url.trim().startsWith("https://")) { setOauth(null); return; }
+    try { setOauth(await oauthStatus(value.url.trim())); } catch { setOauth(null); }
+  }, [isOAuth, value.url]);
+  useEffect(() => { void loadOauth(); }, [loadOauth]);
 
   const setCap = (id: string, spec: CapabilitySpec | null) => {
     const next = { ...(value.capabilities || {}) };
@@ -283,12 +302,56 @@ function Editor({ value, onChange, onSaved, onCancel }: {
     finally { setSaving(false); }
   };
 
+  useEffect(() => {
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin || ev.data?.type !== "ivyea-mcp-oauth") return;
+      setOauthBusy(false);
+      if (ev.data.ok) { void loadOauth().then(() => runAuto()); }
+      else setErr(String(ev.data.message || "授权失败"));
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  });
+
+  const login = async () => {
+    setErr("");
+    // 先同步开一个空窗口再填地址：等接口回来再 window.open 会被浏览器当成弹窗拦掉
+    const win = window.open("about:blank", "ivyea-mcp-oauth", "width=520,height=720");
+    setOauthBusy(true);
+    try {
+      const out = await oauthStart(value.url.trim());
+      // 后端已校验过；这里再拦一次：javascript: 地址在同源的空白窗口里打开等于在本站执行脚本
+      if (!/^https:\/\//i.test(out.authorize_url)) throw new Error("授权地址不是 https，已停止登录");
+      if (win) win.location.href = out.authorize_url;
+      else window.location.assign(out.authorize_url);
+    } catch (e: unknown) {
+      win?.close();
+      setOauthBusy(false);
+      setErr(detail(e, "没法开始登录"));
+    }
+  };
+
+  const logout = async () => {
+    if (!window.confirm("退出登录？之后用到这个数据源的板块会取不到数，重新登录即可恢复。")) return;
+    await oauthLogout(value.url.trim());
+    await loadOauth();
+  };
+
   const toolNames = (probe?.tools || []).map((t) => t.name);
   // 只认端点。id 是自动填的，别再拿它挡住这个按钮。
-  const canAuto = !!value.url.trim();
+  const canAuto = !!value.url.trim() && (!isOAuth || !!oauth?.connected);
 
   return (
     <div className="cds-editor">
+      {!value.url.trim() && (
+        <div className="cds-presets">
+          <span className="cds-note">常用：</span>
+          {SOURCE_PRESETS.map((p) => (
+            <button key={p.id} type="button" className="cds-preset" onClick={() => applyPreset(p)}>{p.name}</button>
+          ))}
+        </div>
+      )}
+      {preset && <div className="cds-note cds-preset-note">{preset.note}</div>}
       <div className="cds-grid">
         <label className="cds-f cds-f-wide">
           <span>MCP 端点</span>
@@ -296,12 +359,33 @@ function Editor({ value, onChange, onSaved, onCancel }: {
             placeholder="https://mcp.example.com/mcp"
             onChange={(e) => changeUrl(e.target.value)} />
         </label>
-        <label className="cds-f">
-          <span>密钥<i>{value.auth.value_set && !value.auth.value ? "（已保存，留空不改）" : "（没有就留空）"}</i></span>
-          <input className="hs-input" type="password" autoComplete="new-password"
-            value={value.auth.value} placeholder={value.auth.value_set ? "••••••" : "粘贴密钥"}
-            onChange={(e) => set("auth", { ...value.auth, value: e.target.value })} />
-        </label>
+        {isOAuth ? (
+          <div className="cds-f">
+            <span>账号授权</span>
+            <div className="cds-oauth">
+              {oauth?.connected && !oauth.expired ? (
+                <>
+                  <span className="cds-ok">已登录{oauth.can_refresh ? "，会自动续期" : ""}</span>
+                  <button type="button" className="cds-link" onClick={() => void login()}>重新登录</button>
+                  <button type="button" className="cds-link" onClick={() => void logout()}>退出</button>
+                </>
+              ) : (
+                <button type="button" className="cds-primary" disabled={oauthBusy || !value.url.trim().startsWith("https://")}
+                  onClick={() => void login()}>
+                  {oauthBusy ? "等待授权…" : preset?.login || "登录授权"}
+                </button>
+              )}
+              {oauth?.expired && <span className="cds-err">登录已过期</span>}
+            </div>
+          </div>
+        ) : (
+          <label className="cds-f">
+            <span>密钥<i>{value.auth.value_set && !value.auth.value ? "（已保存，留空不改）" : "（没有就留空）"}</i></span>
+            <input className="hs-input" type="password" autoComplete="new-password"
+              value={value.auth.value} placeholder={value.auth.value_set ? "••••••" : "粘贴密钥"}
+              onChange={(e) => set("auth", { ...value.auth, value: e.target.value })} />
+          </label>
+        )}
         <label className="cds-f">
           <span>显示名称<i>（自动填，可改）</i></span>
           <input className="hs-input" value={value.name} placeholder="从端点自动填"
@@ -317,7 +401,7 @@ function Editor({ value, onChange, onSaved, onCancel }: {
         <button className="cds-link" onClick={() => setSampleOpen((o) => !o)}>
           {sampleOpen ? "收起样例" : "换个样例试"}
         </button>
-        {!canAuto && <span className="cds-note">填上 MCP 端点就能点</span>}
+        {!canAuto && <span className="cds-note">{isOAuth && value.url.trim() ? "先登录授权，再自动配置" : "填上 MCP 端点就能点"}</span>}
         {err && <span className="cds-err">{err}</span>}
       </div>
 
@@ -369,6 +453,7 @@ function Editor({ value, onChange, onSaved, onCancel }: {
                 <option value="query">URL 参数（?key=…）</option>
                 <option value="header">自定义 Header</option>
                 <option value="bearer">Authorization: Bearer</option>
+                <option value="oauth">账号登录授权（OAuth）</option>
                 <option value="none">不需要鉴权</option>
               </select>
             </label>
@@ -561,16 +646,22 @@ function CapabilityBlock({ cap, spec, tools, outcome, sample, onChange, source }
     <div className="cds-map">
       <div className="cds-map-hd">{label}</div>
       <div className="cds-map-grid">
-        {names.map((name) => (
-          <label key={name} className="cds-map-row">
-            <code>{name}</code>
-            <input className="hs-input" spellCheck={false} placeholder="如 price 或 a||b"
-              value={(spec?.[key] as Record<string, string> | undefined)?.[name] || ""}
-              onChange={(e) => patch({
-                [key]: { ...(spec?.[key] || {}), [name]: e.target.value },
-              } as Partial<CapabilitySpec>)} />
-          </label>
-        ))}
+        {names.map((name) => {
+          // 值可能是路径字符串，也可能是 {path, scale}（口径换算，比如周搜索量 ×52/12 换成月搜索量）
+          const raw = (spec?.[key] as Record<string, unknown> | undefined)?.[name];
+          const obj = raw && typeof raw === "object" ? (raw as { path?: string; scale?: number }) : null;
+          return (
+            <label key={name} className="cds-map-row">
+              <code>{name}</code>
+              <input className="hs-input" spellCheck={false} placeholder="如 price 或 a||b"
+                value={obj ? obj.path || "" : (raw as string) || ""}
+                onChange={(e) => patch({
+                  [key]: { ...(spec?.[key] || {}), [name]: obj ? { ...obj, path: e.target.value } : e.target.value },
+                } as Partial<CapabilitySpec>)} />
+              {obj?.scale ? <small className="cds-map-scale" title="对方口径和这里不同，取到的数会乘上这个系数">×{obj.scale}</small> : null}
+            </label>
+          );
+        })}
       </div>
     </div>
   );

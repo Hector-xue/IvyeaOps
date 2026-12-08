@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 import { Card, MetaItem, PageHeader, Skeleton } from "../../components/ds";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -20,6 +21,15 @@ import { errText } from "../../lib/errText";
 function color(v: number, warn: number, danger: number) {
   return v > danger ? "var(--red)" : v > warn ? "var(--amber)" : "var(--acc)";
 }
+
+/** 排行里每个模型 / 智能体一种颜色（分类色板：绿 → 蓝 → 橙 → 紫，蓝紫不相邻），一眼分得出谁是谁。
+ *  v4 曾统一成一种绿，丢了区分度，已恢复。 */
+const SERIES = ["var(--ds-series-1)", "var(--ds-series-2)", "var(--ds-series-3)", "var(--ds-series-4)"];
+/** 填充色 → 压白底能读的文字色（同色相加深一档）。 */
+const inkOf = (fill: string) => `color-mix(in oklab, ${fill} 78%, #000)`;
+
+/** 文字色 → 填充色：文字要深（压白底能读），条要亮（没有字压在上面）。 */
+const FILL: Record<string, string> = { "var(--acc)": "var(--viz-fill)", "var(--amber)": "var(--viz-warn)", "var(--red)": "var(--viz-neg)" };
 
 function fmtBytes(n: number): string {
   if (n < 1024) return `${n.toFixed(0)} B`;
@@ -275,7 +285,7 @@ export default function ServerMonitor() {
                   style={{ display: "flex", alignItems: "center", gap: 10, fontSize: "var(--fs-11)", flexWrap: "wrap" }}
                   title={c.failures?.length ? "之前失败：\n" + c.failures.join("\n") : ""}
                 >
-                  <span style={{ color: c.ok ? "var(--acc)" : "var(--red)", width: 12 }}>{c.ok ? "✓" : "✗"}</span>
+                  <span style={{ color: c.ok ? "var(--acc)" : "var(--red)", width: 14, display: "inline-grid" }}><Icon name={c.ok ? "check" : "x"} size={13} /></span>
                   <span style={{ color: "var(--t3)", minWidth: 120 }}>{c.ts.replace("T", " ")}</span>
                   <span style={{ fontWeight: 600, color: "var(--t)", minWidth: 80 }}>{c.provider}</span>
                   {c.failures && c.failures.length > 0 && (
@@ -315,9 +325,9 @@ export default function ServerMonitor() {
                   </div>
                   <div className="service-state">
                     {s.active ? (
-                      <span className="tag tg">● active</span>
+                      <span className="dsx-pill good"><i className="rf-dot good" />运行中</span>
                     ) : (
-                      <span className="tag tr">{s.sub_state || "inactive"}</span>
+                      <span className="dsx-pill bad"><i className="rf-dot bad" />{SUB_STATE_ZH[s.sub_state || "inactive"] || s.sub_state || "未运行"}</span>
                     )}
                   </div>
                   <div className="service-actions">
@@ -326,8 +336,7 @@ export default function ServerMonitor() {
                         <button className="tbtn" disabled title="核心服务运行中，不建议从面板停止">运行中</button>
                       ) : (
                         <button
-                          className="tbtn"
-                          style={{ color: "var(--amber)", borderColor: "rgba(251,191,36,.35)" }}
+                          className="tbtn danger"
                           onClick={() => handleStopService(s)}
                           disabled={procLoading}
                           title={`停止 ${s.name}`}
@@ -338,7 +347,6 @@ export default function ServerMonitor() {
                     ) : (
                       <button
                         className="tbtn"
-                        style={{ color: "var(--blue)" }}
                         onClick={() => handleStartService(s.name)}
                         disabled={procLoading}
                       >
@@ -380,13 +388,13 @@ export default function ServerMonitor() {
         const optionalMem = optional.reduce((s, p) => s + p.memory_mb, 0);
         const onDemandMem = onDemand.reduce((s, p) => s + p.memory_mb, 0);
         return (
-          <div className="card" style={{ marginBottom: 10, padding: "10px 12px", borderLeft: "3px solid var(--acc)" }}>
-            <div style={{ fontSize: "var(--fs-11)", fontWeight: 600, marginBottom: 6 }}>💡 内存优化建议</div>
-            <div style={{ fontSize: "var(--fs-10)", color: "var(--t2)", lineHeight: 1.8 }}>
-              <div>🟢 <b>可安全关闭</b>：{optional.length} 个进程，共占 <span style={{ color: "var(--acc)" }}>{optionalMem.toFixed(0)} MB</span> — 关闭无风险</div>
-              <div>🟡 <b>按需运行</b>：{onDemand.length} 个进程，共占 <span style={{ color: "var(--amber)" }}>{onDemandMem.toFixed(0)} MB</span> — 不用时可关，用时再开</div>
-              <div>🔴 <b>必须运行</b>：关闭会导致服务器/网站不可用，请勿操作</div>
-              <div style={{ marginTop: 4, color: "var(--t3)" }}>
+          <div className="card rf-memtip" style={{ marginBottom: 10 }}>
+            <div className="rf-memtip-hd"><Icon name="leaf" size={15} />内存优化建议</div>
+            <div className="rf-memtip-bd">
+              <div><i className="rf-dot good" /><b>可安全关闭</b>：{optional.length} 个进程，共占 <span className="dsx-num">{optionalMem.toFixed(0)} MB</span>，关闭无风险</div>
+              <div><i className="rf-dot warn" /><b>按需运行</b>：{onDemand.length} 个进程，共占 <span className="dsx-num">{onDemandMem.toFixed(0)} MB</span>，不用时可关，用时再开</div>
+              <div><i className="rf-dot bad" /><b>必须运行</b>：关闭会导致服务器或网站不可用，请勿操作</div>
+              <div className="rf-memtip-sum">
                 总可释放: 最多 <b>{(optionalMem + onDemandMem).toFixed(0)} MB</b>（当前已用 {snap ? fmtBytes(snap.memory.used) : "—"}）
               </div>
             </div>
@@ -554,9 +562,10 @@ function Gauge({
     <div className="gauge-row">
       <div className="gauge-label">{label}</div>
       <div className="gauge-bar">
-        <div className="gauge-fill" style={{ width: `${pct}%`, background: color }} />
+        <div className="gauge-fill" style={{ width: `${pct}%`, background: FILL[color] || color }} />
       </div>
-      <div className="gauge-val" style={{ color }}>
+      {/* 数字只在越线时带状态色；正常时用正文色，颜色留给进度条 */}
+      <div className="gauge-val dsx-num" style={{ color }}>
         {display || pct.toFixed(0) + "%"}
       </div>
     </div>
@@ -879,26 +888,26 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
             <thead>
               <tr>
                 <th>{tab === "daily" ? "日期" : tab === "weekly" ? "周" : "月份"}</th>
-                <th>输入</th>
-                <th>输出</th>
-                <th>缓存</th>
-                <th>总计</th>
-                <th>费用</th>
-                <th>会话</th>
+                <th className="num">输入</th>
+                <th className="num">输出</th>
+                <th className="num">缓存</th>
+                <th className="num">总计</th>
+                <th className="num">费用</th>
+                <th className="num">会话</th>
               </tr>
             </thead>
             <tbody>
               {list.slice(0, 10).map((row: any, i: number) => (
                 <tr key={i}>
-                  <td>{row[labelKey]}</td>
-                  <td>{fmtTokens(row.input_tokens)}</td>
-                  <td>{fmtTokens(row.output_tokens)}</td>
-                  <td className="neu">
+                  <td className="dsx-num" style={{ whiteSpace: "nowrap" }}>{row[labelKey]}</td>
+                  <td className="num">{fmtTokens(row.input_tokens)}</td>
+                  <td className="num">{fmtTokens(row.output_tokens)}</td>
+                  <td className="num">
                     {fmtTokens((row.cache_read_tokens || 0) + (row.cache_write_tokens || 0))}
                   </td>
-                  <td style={{ color: "var(--acc)", fontWeight: 500 }}>{fmtTokens(row.total_tokens)}</td>
-                  <td style={{ color: "var(--amber)" }}>${(row.cost_usd || 0).toFixed(2)}</td>
-                  <td>{row.sessions}</td>
+                  <td className="num" style={{ fontWeight: 500, color: "var(--x-good, var(--acc))" }}>{fmtTokens(row.total_tokens)}</td>
+                  <td className="num" style={{ color: "var(--x-warn, var(--amber))" }}>${(row.cost_usd || 0).toFixed(2)}</td>
+                  <td className="num">{row.sessions}</td>
                 </tr>
               ))}
             </tbody>
@@ -912,15 +921,14 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
             <>
               {data.models.slice(0, 8).map((m, i) => {
                 const pct = Math.min(100, (m.total_tokens / (data.models[0]?.total_tokens || 1)) * 100);
-                const colors = ["var(--acc)", "var(--blue)", "var(--purple)", "var(--amber)", "var(--cyan)", "var(--red)"];
-                const c = colors[i % colors.length];
+                                const c = SERIES[i % SERIES.length];
                 return (
                   <div className="gauge-row" key={i}>
-                    <div className="gauge-label" style={{ width: 100 }}>{m.model}</div>
+                    <div className="gauge-label rf-ellipsis" style={{ width: 132 }} title={m.model}>{m.model}</div>
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
-                    <div className="gauge-val" style={{ color: c, width: 50 }}>{fmtTokens(m.total_tokens)}</div>
+                    <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 64 }}>{fmtTokens(m.total_tokens)}</div>
                   </div>
                 );
               })}
@@ -954,8 +962,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
           {data.today_agents && data.today_agents.length > 0 ? (
             data.today_agents.map((a, i) => {
               const pct = Math.min(100, (a.total_tokens / (data.today_agents[0]?.total_tokens || 1)) * 100);
-              const colors = ["var(--acc)", "var(--blue)", "var(--purple)", "var(--amber)", "var(--cyan)"];
-              const c = colors[i % colors.length];
+                            const c = SERIES[i % SERIES.length];
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
@@ -963,7 +970,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
-                    <div className="gauge-val" style={{ color: c, width: 72 }}>{fmtTokens(a.total_tokens)}</div>
+                    <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 72 }}>{fmtTokens(a.total_tokens)}</div>
                   </div>
                   {a.credits > 0 && (
                     <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 90px" }}>
@@ -986,8 +993,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
           {data.agents && data.agents.length > 0 ? (
             data.agents.map((a, i) => {
               const pct = Math.min(100, (a.total_tokens / (data.agents[0]?.total_tokens || 1)) * 100);
-              const colors = ["var(--acc)", "var(--blue)", "var(--purple)", "var(--amber)", "var(--cyan)"];
-              const c = colors[i % colors.length];
+                            const c = SERIES[i % SERIES.length];
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
@@ -995,7 +1001,7 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
-                    <div className="gauge-val" style={{ color: c, width: 72 }}>{fmtTokens(a.total_tokens)}</div>
+                    <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 72 }}>{fmtTokens(a.total_tokens)}</div>
                   </div>
                   {a.credits > 0 && (
                     <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 90px" }}>
@@ -1016,16 +1022,16 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
           <div className="ct">统计数据源覆盖</div>
           <table className="tbl">
             <thead>
-              <tr><th>来源</th><th>状态</th><th>会话</th><th>Token</th><th>Credits</th></tr>
+              <tr><th>来源</th><th>状态</th><th className="num">会话</th><th className="num">Token</th><th className="num">Credits</th></tr>
             </thead>
             <tbody>
               {data.coverage.map((row) => (
                 <tr key={`${row.source}-${row.path}`}>
                   <td title={row.path}>{row.source}</td>
-                  <td>{row.status}</td>
-                  <td>{row.sessions}</td>
-                  <td style={{ color: row.total_tokens ? "var(--acc)" : "var(--t3)" }}>{fmtTokens(row.total_tokens || 0)}</td>
-                  <td style={{ color: row.credits ? "var(--amber)" : "var(--t3)" }}>{fmtCredits(row.credits)}</td>
+                  <td><CoverageStatus status={row.status} /></td>
+                  <td className="num">{row.sessions}</td>
+                  <td className="num" style={{ color: row.total_tokens ? "var(--x-good, var(--acc))" : "var(--t3)" }}>{fmtTokens(row.total_tokens || 0)}</td>
+                  <td className="num" style={{ color: row.credits ? "var(--x-warn, var(--amber))" : "var(--t3)" }}>{fmtCredits(row.credits)}</td>
                 </tr>
               ))}
             </tbody>
@@ -1035,3 +1041,21 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
     </>
   );
 }
+
+/** 用量统计数据源的覆盖状态：后端给的是英文枚举，这里翻成中文徽标。 */
+const COVERAGE_ZH: Record<string, { text: string; tone: "good" | "warn" | "bad" | "info" | "" }> = {
+  included: { text: "已统计", tone: "good" },
+  missing: { text: "未找到", tone: "" },
+  "from-archive": { text: "来自归档", tone: "info" },
+  "estimated-from-context-usage": { text: "按上下文估算", tone: "warn" },
+};
+
+function CoverageStatus({ status }: { status: string }) {
+  const m = COVERAGE_ZH[status];
+  return <span className={"dsx-pill" + (m?.tone ? " " + m.tone : "")} title={status}>{m?.text || status}</span>;
+}
+
+const SUB_STATE_ZH: Record<string, string> = {
+  inactive: "未运行", dead: "已停止", failed: "失败", exited: "已退出", activating: "启动中", deactivating: "停止中",
+};
+

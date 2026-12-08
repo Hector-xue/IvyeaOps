@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import { Component, ErrorInfo, ReactNode } from "react";
 
 type Props = { children: ReactNode };
@@ -62,7 +63,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             marginBottom: 10,
           }}
         >
-          ⚠
+          <Icon name="alert" size={28} />
         </div>
         <div style={{ fontSize: "var(--fs-13)", color: "var(--t)", marginBottom: 8 }}>
           页面渲染出错

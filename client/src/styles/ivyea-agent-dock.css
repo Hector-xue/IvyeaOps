@@ -798,3 +798,156 @@ a.ivyea-agent-mini-btn {
   z-index: 2;
 }
 .ivyea-agent-icon-btn.active { color: var(--acc); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   v4 重设计（2026-12-02，方案文档第九节）
+   电脑：贴右下角的 420 宽窗口（可展开到 720），非模态；手机：底部升起的面板 + 遮罩。
+   用 body > section / button 提权（皮肤里 html:is([data-skin]) 的规则权重与 body > .x 打平且后加载），压过上面的旧规则和 overhaul.css 里的悬浮钮尺寸。颜色只用主题变量。
+   ═══════════════════════════════════════════════════════════════════════════ */
+body > button.ivyea-agent-fab,
+body > section.ivyea-agent-panel {
+  --ag-ink: var(--x-ink, var(--t));
+  --ag-ink-2: var(--x-ink-2, var(--t2));
+  --ag-ink-3: var(--x-ink-3, var(--t3));
+  --ag-line: var(--x-line, var(--b));
+  --ag-surface: var(--x-card, var(--bg1));
+  --ag-hover: color-mix(in srgb, var(--ag-ink) 5%, transparent);
+  --ag-brand: var(--x-brand, var(--acc));
+  --ag-brand-soft: color-mix(in srgb, var(--ag-brand) 9%, var(--ag-surface));
+}
+
+/* ── 悬浮钮 ── */
+body > button.ivyea-agent-fab {
+  width: 44px; height: 44px; right: 20px; bottom: 20px; opacity: 1;
+  border: 1px solid color-mix(in srgb, var(--ag-ink) 8%, transparent);
+  background: var(--ag-surface);
+  box-shadow: 0 2px 6px rgb(16 24 20 / .06), 0 10px 24px -8px rgb(16 24 20 / .18);
+  transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+}
+body > button.ivyea-agent-fab:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgb(16 24 20 / .08), 0 14px 30px -8px rgb(16 24 20 / .24); }
+body > button.ivyea-agent-fab.is-hidden { opacity: 0; pointer-events: none; transform: scale(.9); }
+.ivyea-agent-fab-logo { width: 22px; height: 22px; object-fit: contain; pointer-events: none; }
+body > button.ivyea-agent-fab .ivyea-agent-fab-dot { right: 2px; top: 2px; width: 10px; height: 10px; border: 2px solid var(--ag-surface); background: var(--ag-ink-3); }
+body > button.ivyea-agent-fab.bad .ivyea-agent-fab-dot { background: var(--red); }
+
+/* ── 窗口（电脑）── */
+body > section.ivyea-agent-panel {
+  inset: auto 24px 24px auto; margin: 0;
+  width: min(420px, calc(100vw - 48px)); height: min(680px, calc(100vh - 48px)); min-height: 0;
+  border-radius: 16px; border: 1px solid color-mix(in srgb, var(--ag-ink) 8%, transparent);
+  background: var(--ag-surface); color: var(--ag-ink);
+  box-shadow: 0 2px 8px rgb(16 24 20 / .06), 0 24px 64px -16px rgb(16 24 20 / .28);
+  transform-origin: bottom right; animation: ivyeaAgentIn .18s cubic-bezier(.2, .8, .2, 1);
+  transition: width .2s ease, height .2s ease;
+}
+body > section.ivyea-agent-panel.is-wide { width: min(720px, calc(100vw - 48px)); height: min(860px, calc(100vh - 48px)); }
+@keyframes ivyeaAgentIn { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: none; } }
+.ivyea-agent-scrim, .ivyea-agent-grab, .ivyea-agent-panel .only-mobile { display: none; }
+
+/* 头部 */
+body > section.ivyea-agent-panel .ivyea-agent-head { height: 56px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--ag-line); gap: 8px; }
+.ivyea-agent-brand { gap: 10px; }
+.ivyea-agent-logo { width: 22px; height: 22px; object-fit: contain; flex-shrink: 0; }
+.ivyea-agent-brand-tx { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+body > section.ivyea-agent-panel .ivyea-agent-title { font-size: 15px; font-weight: 600; line-height: 20px; color: var(--ag-ink); letter-spacing: 0; }
+body > section.ivyea-agent-panel .ivyea-agent-sub { margin: 0; max-width: 200px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--ag-ink-3); }
+body > section.ivyea-agent-panel .ivyea-agent-sub span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ivyea-agent-sub-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ag-ink-3); flex-shrink: 0; opacity: .6; }
+.ivyea-agent-sub.ok .ivyea-agent-sub-dot { background: var(--ag-brand); opacity: 1; }
+.ivyea-agent-sub.bad .ivyea-agent-sub-dot { background: var(--red); opacity: 1; }
+body > section.ivyea-agent-panel .ivyea-agent-head-actions { gap: 2px; }
+body > section.ivyea-agent-panel .ivyea-agent-icon-btn {
+  width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--ag-ink-3);
+  display: grid; place-items: center; transition: background-color .12s, color .12s;
+}
+body > section.ivyea-agent-panel .ivyea-agent-icon-btn:hover { background: var(--ag-hover); color: var(--ag-ink); }
+body > section.ivyea-agent-panel .ivyea-agent-icon-btn.active { background: var(--ag-brand-soft); color: var(--ag-brand); }
+body > section.ivyea-agent-panel .ivyea-agent-icon-btn:focus-visible { outline: 2px solid var(--ag-brand); outline-offset: -2px; }
+
+/* 提示条（未连接 / 出错） */
+.ivyea-agent-note {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 16px; flex-shrink: 0;
+  font-size: 13px; line-height: 1.5; color: var(--x-warn, var(--amber));
+  background: color-mix(in srgb, var(--x-warn, var(--amber)) 8%, var(--ag-surface, #fff));
+  border-bottom: 1px solid color-mix(in srgb, var(--x-warn, var(--amber)) 18%, transparent);
+}
+.ivyea-agent-note.bad { color: var(--x-bad, var(--red)); background: color-mix(in srgb, var(--x-bad, var(--red)) 7%, var(--ag-surface, #fff)); border-bottom-color: color-mix(in srgb, var(--x-bad, var(--red)) 16%, transparent); }
+.ivyea-agent-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ivyea-agent-note button { flex-shrink: 0; border: 0; background: none; padding: 2px 4px; font: inherit; font-weight: 500; color: inherit; cursor: pointer; display: inline-grid; place-items: center; border-radius: 6px; }
+.ivyea-agent-note button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+
+/* 嵌入的任务台：问候 + 场景在上部居中，输入框固定在底部 */
+body > section.ivyea-agent-panel .cc-hero { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; padding: 0 12px 12px; height: 100%; min-height: 0; }
+body > section.ivyea-agent-panel .cc-hero-brand { order: 1; margin-top: auto; justify-content: center; text-align: center; }
+body > section.ivyea-agent-panel .cc-hero .cc-scenes { order: 2; margin: 16px 0 auto; justify-content: center; flex-wrap: wrap; gap: 8px; padding: 0 8px; }
+body > section.ivyea-agent-panel .cc-hero-composer { order: 3; margin-top: 16px; max-width: none; width: 100%; }
+body > section.ivyea-agent-panel .cc-hero-title { font-size: 17px !important; font-weight: 600 !important; line-height: 24px; letter-spacing: 0 !important; color: var(--ag-ink); margin: 0; }
+/* 任务台整页版的场景是无框文字链（皮肤里带 !important）；窗口里空间小、问候只有一句，要明确是「可点的芯片」 */
+body > section.ivyea-agent-panel .cc-scene {
+  height: 30px !important; padding: 0 12px !important; border-radius: 999px !important;
+  border: 1px solid var(--x-line-2, var(--b)) !important; background: var(--ag-surface) !important; box-shadow: none !important;
+  font-size: 13px !important; font-weight: 400 !important; color: var(--ag-ink-2) !important; gap: 6px; display: inline-flex; align-items: center;
+}
+body > section.ivyea-agent-panel .cc-scene:hover { border-color: color-mix(in srgb, var(--ag-ink) 24%, transparent) !important; color: var(--ag-ink) !important; }
+body > section.ivyea-agent-panel .cc-hero { background: none !important; }
+body > section.ivyea-agent-panel .cc-scene svg { color: var(--ag-brand); }
+body > section.ivyea-agent-panel .cc-thread { padding: 16px 16px 4px; }
+body > section.ivyea-agent-panel .cc-dock { padding: 8px 12px 12px; }
+body > section.ivyea-agent-panel .cc-composer { border-radius: 12px !important; }
+/* 窗口窄：工作区、目标模式只留图标；审批档位保留文字；模型名已经在头部，工具栏只留图标 */
+body > section.ivyea-agent-panel :is(.cc-chip-ws, .cc-chip-goal, .cc-chip-model) .cc-chip-label { display: none; }
+body > section.ivyea-agent-panel :is(.cc-chip-ws, .cc-chip-model) .cc-chip-chev { display: none; }
+body > section.ivyea-agent-panel.is-wide :is(.cc-chip-ws, .cc-chip-goal) .cc-chip-label { display: inline; }
+
+/* 历史会话 */
+body > section.ivyea-agent-panel .ivyea-agent-history-view { background: var(--ag-surface); }
+body > section.ivyea-agent-panel .ivyea-agent-history-head {
+  min-height: 48px; padding: 0 8px 0 16px; justify-content: space-between; border-bottom: 1px solid var(--ag-line);
+  font-size: 14px; font-weight: 600; color: var(--ag-ink);
+}
+body > section.ivyea-agent-panel .ivyea-agent-history-list { padding: 6px 8px 12px; }
+body > section.ivyea-agent-panel .ivyea-agent-history-row { gap: 0; align-items: center; border-radius: 8px; position: relative; }
+body > section.ivyea-agent-panel .ivyea-agent-history-row + .ivyea-agent-history-row { margin-top: 2px; }
+body > section.ivyea-agent-panel .ivyea-agent-history-row:hover { background: var(--ag-hover); }
+body > section.ivyea-agent-panel .ivyea-agent-history-row.active { background: var(--ag-brand-soft); }
+body > section.ivyea-agent-panel .ivyea-agent-history-item {
+  border: 0; background: transparent; box-shadow: none; min-height: 0; padding: 10px 40px 10px 12px; gap: 2px; border-radius: 8px;
+}
+body > section.ivyea-agent-panel .ivyea-agent-history-item:hover { background: transparent; }
+body > section.ivyea-agent-panel .ivyea-agent-history-item span { font-size: 14px; font-weight: 500; color: var(--ag-ink); }
+body > section.ivyea-agent-panel .ivyea-agent-history-row.active .ivyea-agent-history-item span { color: var(--x-brand-ink, var(--ag-brand)); }
+body > section.ivyea-agent-panel .ivyea-agent-history-item em { font-size: 12px; color: var(--ag-ink-3); font-family: var(--x-num, inherit); }
+body > section.ivyea-agent-panel .ivyea-agent-history-del {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px;
+  border: 0; background: transparent; border-radius: 6px; color: var(--ag-ink-3); opacity: 0; transition: opacity .12s;
+}
+body > section.ivyea-agent-panel .ivyea-agent-history-row:hover .ivyea-agent-history-del,
+body > section.ivyea-agent-panel .ivyea-agent-history-del:focus-visible { opacity: 1; }
+body > section.ivyea-agent-panel .ivyea-agent-history-del:hover { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); border: 0; }
+body > section.ivyea-agent-panel .ivyea-agent-history-empty { padding: 32px 12px; text-align: center; font-size: 13px; color: var(--ag-ink-3); }
+
+/* ── 手机（≤640）：底部升起的面板 ── */
+@media (max-width: 640px) {
+  body > button.ivyea-agent-fab { width: 48px; height: 48px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .ivyea-agent-scrim { display: block; position: fixed; inset: 0; z-index: 2398; background: rgb(17 23 20 / .32); animation: ivyeaAgentFade .2s ease; }
+  @keyframes ivyeaAgentFade { from { opacity: 0; } to { opacity: 1; } }
+  body > section.ivyea-agent-panel, body > section.ivyea-agent-panel.is-wide {
+    inset: max(12px, env(safe-area-inset-top)) 0 0 0; width: 100%; height: auto;
+    border-radius: 16px 16px 0 0; border: 0; box-shadow: 0 -8px 32px rgb(16 24 20 / .14);
+    transform-origin: bottom center; animation: ivyeaAgentUp .22s cubic-bezier(.2, .8, .2, 1);
+  }
+  @keyframes ivyeaAgentUp { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+  body > section.ivyea-agent-panel .ivyea-agent-grab { display: block; position: absolute; top: 6px; left: 50%; margin-left: -18px; width: 36px; height: 4px; border-radius: 2px; background: var(--x-line-2, var(--b)); }
+  body > section.ivyea-agent-panel .ivyea-agent-head { height: 60px; padding-top: 6px; }
+  body > section.ivyea-agent-panel .only-desk { display: none; }
+  body > section.ivyea-agent-panel .only-mobile { display: block; }
+  body > section.ivyea-agent-panel .ivyea-agent-sub { max-width: calc(100vw - 230px); }
+  body > section.ivyea-agent-panel .cc-dock, body > section.ivyea-agent-panel .cc-hero { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  /* iOS 输入框字号小于 16px 会在聚焦时自动放大整页 */
+  body > section.ivyea-agent-panel .cc-input { font-size: 16px !important; }
+  body > section.ivyea-agent-panel .ivyea-agent-history-del { opacity: 1; }
+  body > section.ivyea-agent-panel .cc-chip-mode .cc-chip-label { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body > section.ivyea-agent-panel, .ivyea-agent-scrim { animation: none; }
+}

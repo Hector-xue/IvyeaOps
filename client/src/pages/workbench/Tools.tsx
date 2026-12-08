@@ -6,6 +6,7 @@ import SheetSelect from "../../components/SheetSelect";
 import { marketplaceOptions } from "../../lib/marketplaces";
 import {
   auditDownloadUrl,
+  auditCancel,
   auditGet,
   auditList,
   auditRunners,
@@ -23,6 +24,7 @@ import {
 } from "../../api/client";
 import AdAuditPanel from "./AdAuditPanel";
 import DeepAnalysis from "./DeepAnalysis";
+import SelectionPanel from "./selection/SelectionPanel";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
 import { errText } from "../../lib/errText";
 
@@ -43,6 +45,9 @@ export default function Tools() {
 
       {/* Primary tool: full-width ASIN audit */}
       <AsinAuditPanel />
+
+      {/* 选品分析：海选细分市场 → 深度评估 → 立项结论 */}
+      <SelectionPanel />
 
       {/* Secondary: ad search-term report audit */}
       <AdAuditPanel />
@@ -171,7 +176,7 @@ function AsinAuditPanel() {
   return (
     <section className="dsx-card tlx-card">
       <div className="tlx-hd">
-        <span className="tlx-ic"><Icon name="report" size={18} /></span>
+        <span className="tlx-ic tone-ic" style={{ ["--tone" as string]: "var(--viz-sales)" }}><Icon name="report" size={18} /></span>
         <div className="tlx-titles">
           <h2>ASIN 深度审计 <span className="dsx-pill brand">主力工具</span></h2>
           <p>11 个板块的多维度体检 + 广告方案和改写稿 · 预计 5–15 分钟</p>
@@ -326,7 +331,11 @@ function AsinAuditPanel() {
 
       {/* Status / progress */}
       {isRunning && (
-        <Notice tone="neutral" icon="schedule">
+        <Notice tone="neutral" icon="schedule" action={state.kind === "polling" ? (
+          <Button kind="ghost" size="sm" onClick={async () => {
+            try { await auditCancel(state.jobId); } catch (e: any) { alert(errText(e, "停止失败")); }
+          }}>停止</Button>
+        ) : undefined}>
           <span className="lx-spin-dot" />
           {state.kind === "starting" ? "正在启动…" : state.data?.progress || "分析中…"}
           {state.kind === "polling" && state.data?.started_at && (
@@ -336,7 +345,9 @@ function AsinAuditPanel() {
       )}
 
       {/* Failure */}
-      {state.kind === "failed" && <Notice tone="bad">{state.error}</Notice>}
+      {state.kind === "failed" && (
+        <Notice tone={state.data?.status === "cancelled" ? "neutral" : "bad"}>{state.error}</Notice>
+      )}
 
       {/* Result panel */}
       {currentData && state.kind === "done" && (
@@ -488,7 +499,7 @@ function ResultPanel({ data, onCollapse }: { data: AuditFull; onCollapse: () => 
             marginBottom: 10,
           }}
         >
-          ⚠ 未能解析结构化数据，仅展示原始 markdown（可下载查看）
+          <Icon name="alert" size={13} className="rf-ic-inline" />未能解析结构化数据，仅展示原始 markdown（可下载查看）
         </div>
       ) : (
         <>
@@ -1238,7 +1249,7 @@ function RiskSignalBoard({ priorities }: { priorities: NonNullable<AuditStructur
   return (
     <div className="card" style={{ padding: "12px 14px", marginBottom: 12 }}>
       <div style={{ fontSize: "var(--fs-12)", color: "var(--t)", marginBottom: 8, fontWeight: 600 }}>
-        ⚠️ 风险信号看板
+        <Icon name="alert" size={13} className="rf-ic-inline" />风险信号看板
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 8 }}>
         {p0.length > 0 && <RiskColumn level="P0" color="var(--red)" items={p0} />}

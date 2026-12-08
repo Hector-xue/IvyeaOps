@@ -1,5 +1,6 @@
 import Icon from "../../components/Icon";
 import { Button, EmptyState, MetaItem, Notice, PageHeader } from "../../components/ds";
+import { FLAG_URL } from "../../lib/marketplaces";
 import { useEffect, useRef, useState } from "react";
 import {
   listLangs, listWorkspace, uploadToWorkspace, deleteWorkspaceImage, translateImage,
@@ -18,11 +19,13 @@ interface TResult { code: string; id?: string; url?: string; error?: string; }
 interface BatchGroup { sourceId: string; sourceUrl: string; results: TResult[]; }
 
 const ALL = "ALL", UNFILED = "UNFILED";
-const SOURCE_BADGE: Record<string, { text: string; bg: string }> = {
-  upload: { text: "上传", bg: "#3b82f6" },
-  listing: { text: "Listing", bg: "#16a34a" },
-  translation: { text: "翻译", bg: "#a855f7" },
-};
+// 来源角标：压在图片上，一律深色半透明小胶囊，靠文字区分来源。
+// 原来是蓝 / Tailwind 绿 / 紫三种实色块，每张图左上角一块大色斑，整片网格花成一团。
+const SOURCE_BADGE: Record<string, string> = { upload: "上传", listing: "Listing", translation: "翻译" };
+
+// 服务端的语言标签带国旗 emoji（「德国 🇩🇪」）—— Windows 不画国旗 emoji，只显示两个字母。
+// 这里剥掉 emoji，国旗改用本地打包的 PNG（lib/marketplaces 的 FLAG_URL）。
+const stripFlagEmoji = (label: string) => label.replace(/[\u{1F1E6}-\u{1F1FF}]/gu, "").trim();
 
 export default function ImageTranslate() {
   const [langs, setLangs] = useState<Lang[]>([]);
@@ -175,14 +178,12 @@ export default function ImageTranslate() {
     return (
       <div key={key} onClick={() => setActiveFolder(key)}
         {...(opts?.droppable ? dropProps(key, opts.f ? opts.f.id : "") : {})}
-        style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "var(--fs-11)", padding: "3px 8px", borderRadius: 13, cursor: "pointer",
-          border: hot ? "1px dashed var(--acc)" : on ? "1px solid var(--acc)" : "1px solid var(--b)",
-          background: hot ? "var(--acc)" : on ? "var(--acc)" : "var(--bg1)", color: (hot || on) ? "#fff" : "var(--t)", whiteSpace: "nowrap" }}>
-        <span>{label}</span><span style={{ opacity: .7 }}>{count}</span>
+        className={"itx-folder" + (on ? " on" : "") + (hot ? " hot" : "")}>
+        <span>{label}</span><span className="itx-folder-n">{count}</span>
         {opts?.f && (
           <>
-            <span onClick={(e) => onRenameFolder(opts.f!, e)} title="重命名" style={{ marginLeft: 2, opacity: .75 }}>✎</span>
-            <span onClick={(e) => onDeleteFolder(opts.f!, e)} title="删除" style={{ opacity: .75 }}>×</span>
+            <span className="itx-folder-act" onClick={(e) => onRenameFolder(opts.f!, e)} title="重命名"><Icon name="edit" size={12} /></span>
+            <span className="itx-folder-act" onClick={(e) => onDeleteFolder(opts.f!, e)} title="删除"><Icon name="x" size={12} /></span>
           </>
         )}
       </div>
@@ -210,7 +211,7 @@ export default function ImageTranslate() {
             {folderChip(UNFILED, "未分类", unfiledCount, { droppable: true })}
             {folders.map((f) => folderChip(f.id, f.name, f.count, { f, droppable: true }))}
             <button onClick={onNewFolder} title="新建文件夹"
-              className="itx-newfolder">＋ 文件夹</button>
+              className="itx-newfolder"><Icon name="plus" size={13} />文件夹</button>
             <span className="image-translate-drag-hint itx-hint">拖图到文件夹可以移动</span>
           </div>
 
@@ -222,22 +223,23 @@ export default function ImageTranslate() {
             ) : (
               <div className="itx-grid">
                 {visible.map((img) => {
-                  const badge = SOURCE_BADGE[img.source] || { text: img.source, bg: "#6b7280" };
+                  const badge = SOURCE_BADGE[img.source] || img.source;
                   const isSel = selectedIds.has(img.id);
                   return (
                     <div key={img.id} draggable onDragStart={() => setDragId(img.id)} onClick={() => toggleSelect(img.id)}
-                      title={img.source === "translation" ? `翻译结果（${langOf(img.lang)?.label || img.lang}）` : (img.original_name || "")}
-                      style={{ position: "relative", cursor: "pointer", borderRadius: 6, overflow: "hidden",
-                        border: isSel ? "2px solid var(--acc)" : "1px solid var(--b)", aspectRatio: "1", background: "var(--bg2)" }}>
-                      <img src={img.url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
-                      <span style={{ position: "absolute", top: 3, left: 3, fontSize: "var(--fs-9)", color: "#fff", background: badge.bg, padding: "1px 5px", borderRadius: 4 }}>
-                        {badge.text}{img.source === "translation" && img.lang ? ` ${img.lang}` : ""}
+                      title={img.source === "translation" ? `翻译结果（${stripFlagEmoji(langOf(img.lang)?.label || img.lang || "")}）` : (img.original_name || "")}
+                      className={"itx-tile" + (isSel ? " on" : "")}>
+                      <img src={img.url} alt="" loading="lazy" />
+                      <span className="itx-tile-tag">
+                        {badge}{img.source === "translation" && img.lang ? ` ${img.lang}` : ""}
                       </span>
-                      {isSel && <span style={{ position: "absolute", bottom: 3, left: 3, fontSize: "var(--fs-11)", color: "#fff", background: "var(--acc)", borderRadius: 10, width: 16, height: 16, lineHeight: "16px", textAlign: "center" }}>✓</span>}
-                      <button onClick={(e) => { e.stopPropagation(); setPreview(img.url); }} title="预览"
-                        style={{ position: "absolute", bottom: 2, right: 2, width: 18, height: 18, lineHeight: "16px", textAlign: "center", fontSize: "var(--fs-11)", color: "#fff", background: "rgba(0,0,0,.55)", border: "none", borderRadius: 4, cursor: "pointer" }}>⤢</button>
-                      <button onClick={(e) => onDelete(img.id, e)} title="删除"
-                        style={{ position: "absolute", top: 2, right: 2, width: 18, height: 18, lineHeight: "16px", textAlign: "center", fontSize: "var(--fs-12)", color: "#fff", background: "rgba(0,0,0,.55)", border: "none", borderRadius: 4, cursor: "pointer" }}>×</button>
+                      {isSel && <span className="itx-tile-check"><Icon name="check" size={12} strokeWidth={2.5} /></span>}
+                      <button className="itx-tile-act itx-tile-zoom" onClick={(e) => { e.stopPropagation(); setPreview(img.url); }} title="预览" aria-label="预览">
+                        <Icon name="maximize" size={13} />
+                      </button>
+                      <button className="itx-tile-act itx-tile-del" onClick={(e) => onDelete(img.id, e)} title="删除" aria-label="删除">
+                        <Icon name="x" size={13} />
+                      </button>
                     </div>
                   );
                 })}
@@ -276,7 +278,9 @@ export default function ImageTranslate() {
                   const on = picked.has(l.code);
                   return (
                     <button key={l.code} onClick={() => toggleLang(l.code)} className={"itx-lang" + (on ? " on" : "")} aria-pressed={on}>
-                      {on && <Icon name="step-ok" size={12} />}{l.label}
+                      <img className="rf-flag" src={FLAG_URL(l.code)} alt="" width={18} height={12} />
+                      {stripFlagEmoji(l.label)}
+                      {on && <Icon name="check" size={13} />}
                     </button>
                   );
                 })}
@@ -302,7 +306,7 @@ export default function ImageTranslate() {
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))", gap: 8 }}>
                   {g.results.map((r) => (
                     <div key={r.code} style={{ border: "1px solid var(--b)", borderRadius: 6, overflow: "hidden", background: "var(--bg2)" }}>
-                      <div style={{ fontSize: "var(--fs-10)", padding: "4px 6px", color: "var(--t)", borderBottom: "1px solid var(--b)" }}>{langOf(r.code)?.label || r.code}</div>
+                      <div style={{ fontSize: "var(--fs-10)", padding: "4px 6px", color: "var(--t)", borderBottom: "1px solid var(--b)" }}>{stripFlagEmoji(langOf(r.code)?.label || r.code)}</div>
                       {r.url ? (
                         <>
                           <img src={r.url} alt="" onClick={() => setPreview(r.url!)} style={{ width: "100%", display: "block", aspectRatio: "1", objectFit: "cover", cursor: "zoom-in" }} />
@@ -325,7 +329,7 @@ export default function ImageTranslate() {
         <div onClick={() => setPreview("")}
           style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
           <img src={preview} alt="" style={{ maxWidth: "92vw", maxHeight: "92vh", objectFit: "contain", borderRadius: 6, boxShadow: "0 8px 40px rgba(0,0,0,.5)" }} />
-          <button onClick={() => setPreview("")} style={{ position: "fixed", top: 16, right: 20, fontSize: 24, color: "#fff", background: "transparent", border: "none", cursor: "pointer" }}>×</button>
+          <button onClick={() => setPreview("")} aria-label="关闭" style={{ position: "fixed", top: 16, right: 20, color: "#fff", background: "rgb(0 0 0 / .35)", border: "none", borderRadius: 8, width: 36, height: 36, display: "grid", placeItems: "center", cursor: "pointer" }}><Icon name="x" size={20} /></button>
         </div>
       )}
     </div>

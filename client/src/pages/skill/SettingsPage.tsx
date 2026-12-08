@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 import "../../styles/skill-studio.css";
 import { useCallback, useEffect, useState } from "react";
 import { getSettings, updateSettings, StudioSettings } from "../../api/skill";
@@ -73,7 +74,7 @@ export default function SettingsPage() {
 
   return (
     <div className="sks-settings">
-      {err && <div className="sks-error">⚠ {err}</div>}
+      {err && <div className="sks-error rf-warn-line"><Icon name="alert" size={14} />{err}</div>}
 
       <section className="sks-set-section">
         <div className="ct">保留策略</div>

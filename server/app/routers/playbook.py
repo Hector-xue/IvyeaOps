@@ -134,6 +134,17 @@ async def generate_report(mode: str, query: str, marketplace: str,
     marketplace = (marketplace or "US").strip().upper()
     data_source = _normalize_data_source(data_source)
 
+    # Sorftime 走统一报告引擎：利润、ACoS、出价、预算、时间线由程序算，AI 只写打法正文
+    from app.services.insight import bridge
+    if data_source == "sorftime" and bridge.available():
+        res = await bridge.run("playbook", {"mode": mode, "query": query, "marketplace": marketplace,
+                                            "price": price, "cost": cost})
+        return {"id": res["id"], "mode": mode, "query": query, "marketplace": marketplace,
+                "price": price, "cost": cost, "provider": res["provider"], "elapsed_s": res["elapsed_s"],
+                "data_source": data_source, "data_source_label": _source_label(data_source),
+                "warnings": res["warnings"], "report": res["report"],
+                "saved_to": "insight_jobs", "verdict": res["job"].get("verdict")}
+
     async def _noop(*_a) -> None:
         return None
 

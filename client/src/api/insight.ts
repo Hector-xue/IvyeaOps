@@ -1,0 +1,111 @@
+/* 统一报告任务 API（市场调研 / 打法推荐 / 深度分析，Sorftime）。
+   字段逐字对应 server/app/services/insight（doc.py 的文档结构、jobs.py 的任务元数据）。 */
+import { api } from "./client";
+import { errText } from "../lib/errText";
+import type { JobStatus, StepStatus } from "./selection";
+
+export type Tone = "good" | "warn" | "bad" | "brand" | "info" | "muted";
+
+/** 表格单元格：v 显示文本，n 原始数值（Excel 用），可带色调、链接、副行。纯字符串等同 {v}。 */
+export type Cell = string | number | null | { v: string; n?: number | null; tone?: Tone; strong?: boolean; href?: string; sub?: string };
+
+export interface Stat { label: string; value: string; hint?: string; tone?: Tone }
+
+export type Block =
+  | { t: "stats"; items: Stat[]; cols: number }
+  | { t: "table"; head: string[]; rows: Cell[][]; num: number[]; nowrap: number[]; title?: string; muted?: string; sheet?: string; empty?: string }
+  | { t: "bars"; rows: { label: string; value: number; text: string; sub?: string; tone?: Tone; on?: boolean }[]; title?: string; muted?: string; max?: number }
+  | { t: "columns"; points: [string, number][]; unit: string; highlight: number[]; line?: boolean; title?: string; muted?: string }
+  | { t: "note"; text: string; tone?: Tone }
+  | { t: "md"; text: string }
+  | { t: "list"; items: string[] }
+  | { t: "two"; left: Block[]; right: Block[] };
+
+export interface Section { title: string; n?: string; desc?: string; key?: string; blocks: Block[] }
+
+export interface InsightDoc {
+  title: string;
+  kicker?: string;
+  verdict?: { label: string; tone: Tone } | null;
+  verdict_text?: string;
+  meta?: string;
+  sections: Section[];
+}
+
+export interface InsightStep { key: string; title: string; status: StepStatus; note: string }
+
+export interface InsightJobMeta {
+  id: string;
+  kind: string;
+  kind_label: string;
+  group: "market" | "playbook" | "deep";
+  status: JobStatus;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  error: string | null;
+  title: string;
+  params: Record<string, unknown>;
+  steps: InsightStep[];
+  estimate: number;
+  spent: number;
+  verdict: { label: string; tone: Tone } | null;
+}
+
+export interface InsightJob extends InsightJobMeta {
+  result: { doc: InsightDoc; warnings?: string[]; spent?: number; generated_at?: string } | null;
+  report_md: string;
+}
+
+export interface InsightKind { key: string; label: string; group: string; steps: { key: string; title: string }[] }
+
+export async function insightKinds(): Promise<{ configured: boolean; kinds: InsightKind[] }> {
+  const { data } = await api.get("/insight/kinds");
+  return data;
+}
+
+export async function insightEstimate(kind: string, params: Record<string, unknown>): Promise<number | null> {
+  try {
+    const { data } = await api.post("/insight/estimate", { kind, params });
+    return typeof data?.estimate === "number" ? data.estimate : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function insightStart(kind: string, params: Record<string, unknown>): Promise<InsightJobMeta> {
+  const { data } = await api.post("/insight/jobs", { kind, params });
+  return data;
+}
+
+export async function insightJobs(q: { group?: string; kind?: string[] } = {}): Promise<InsightJobMeta[]> {
+  const { data } = await api.get("/insight/jobs", {
+    params: { ...(q.group ? { group: q.group } : {}), ...(q.kind?.length ? { kind: q.kind.join(",") } : {}) },
+  });
+  return Array.isArray(data) ? data : [];
+}
+
+export async function insightJob(id: string): Promise<InsightJob> {
+  const { data } = await api.get(`/insight/jobs/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function insightCancel(id: string): Promise<void> {
+  await api.post(`/insight/jobs/${encodeURIComponent(id)}/cancel`);
+}
+
+export async function insightDelete(id: string): Promise<void> {
+  await api.delete(`/insight/jobs/${encodeURIComponent(id)}`);
+}
+
+export type InsightFormat = "html" | "md" | "xlsx" | "json";
+
+export function insightDownloadUrl(id: string, fmt: InsightFormat): string {
+  return `/api/insight/jobs/${encodeURIComponent(id)}/download?fmt=${fmt}`;
+}
+
+/** 后端 400/403/404 的 detail 拿出来给人看。 */
+export function insightError(e: unknown, fallback = "请求失败"): string {
+  // 走 errText：422 的 detail 是对象数组，自己读 detail 会漏掉真正的原因（门禁 check-errtext 也卡这条）
+  return errText(e, fallback);
+}

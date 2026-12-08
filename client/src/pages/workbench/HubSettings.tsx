@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 import { MetaItem, PageHeader, Switch } from "../../components/ds";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -393,7 +394,7 @@ const EMPTY: HubSettings = {
   ivyea_agent_url: "http://127.0.0.1:8765", ivyea_agent_token: "", ivyea_agent_auto_start: true,
   ivyea_agent_provider: "", ivyea_agent_model: "", ivyea_agent_api_key: "", ivyea_agent_base_url: "",
   image_model: "", image_api_key: "", image_base_url: "",
-  sorftime_key: "", sif_key: "", sellersprite_key: "",
+  sorftime_key: "", sif_key: "", sellersprite_key: "", source_canary_enabled: false,
   brain_root: "",
   alert_webhook: "", alert_app_id: "", alert_app_secret: "", alert_chat_id: "",
   alert_feishu_domain: "feishu",
@@ -1093,7 +1094,7 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
           <span className="hsf-hd">
             <span className="hsf-title">Skill Studio 配置</span>
             <span className="hsf-sum">快照保留 · 编辑器主题 · Git 导入</span>
-            <span className="hsf-go">前往 →</span>
+            <span className="hsf-go">前往<Icon name="arrow-right" size={14} /></span>
           </span>
         </Link>
       </FoldGroup>

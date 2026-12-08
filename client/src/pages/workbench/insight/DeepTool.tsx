@@ -1,0 +1,228 @@
+/* 深度分析的五个工具（关键词竞争 / 竞品反查 / 流量异动 / 评论聚类 / Listing 改写）共用一个外壳：
+   填参数 → 后台任务（显示预计扣点）→ 报告。下面是这个工具最近的报告，点开就看，跑着的可以切走再回来。
+   数字全由程序从 Sorftime 算出（server/app/services/insight/deep.py），这里只收参数、摆结果。 */
+import { useEffect, useMemo, useState } from "react";
+import { Button, Notice, Pill } from "../../../components/ds";
+import Icon from "../../../components/Icon";
+import SheetSelect from "../../../components/SheetSelect";
+import { marketplaceOptions } from "../../../lib/marketplaces";
+import { relativeTime } from "../../../lib/reportFormat";
+import {
+  insightDelete, insightError, insightEstimate, insightJobs, insightStart, type InsightJob, type InsightJobMeta,
+} from "../../../api/insight";
+import JobView, { pillTone } from "./JobView";
+
+export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing";
+
+const SITES = ["US", "UK", "DE", "FR", "IT", "ES", "CA", "MX", "JP", "AU", "IN", "AE"];
+const ASIN_RE = /^[A-Z0-9]{10}$/;
+const MAX_ASINS = 5;
+
+const FIELDS = [
+  { value: "title", label: "标题" },
+  { value: "bullets", label: "五点" },
+  { value: "description", label: "描述" },
+];
+const STYLES = [
+  { value: "professional", label: "专业可信" },
+  { value: "friendly", label: "亲切口语" },
+  { value: "premium", label: "高端质感" },
+  { value: "concise", label: "简洁直接" },
+];
+
+const STATUS_ZH: Record<string, string> = { queued: "排队中", running: "生成中", failed: "失败", cancelled: "已停止", done: "已完成" };
+
+export function asinList(text: string): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/[\s,，;；]+/)) {
+    const a = raw.trim().toUpperCase();
+    if (a && !out.includes(a)) out.push(a);
+  }
+  return out;
+}
+
+export default function DeepTool({ kind }: { kind: DeepKind }) {
+  const [site, setSite] = useState("US");
+  const [keyword, setKeyword] = useState("");
+  const [asin, setAsin] = useState("");
+  const [asinsText, setAsinsText] = useState("");
+  const [fields, setFields] = useState<string[]>(["title", "bullets"]);
+  const [style, setStyle] = useState("professional");
+  const [estimate, setEstimate] = useState<number | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState("");
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [recent, setRecent] = useState<InsightJobMeta[] | null>(null);
+
+  const asins = useMemo(() => asinList(asinsText), [asinsText]);
+  const params = useMemo<Record<string, unknown>>(() => {
+    if (kind === "deep_keyword") return { keyword: keyword.trim(), site, asin: asin.trim().toUpperCase() };
+    if (kind === "deep_listing") return { asins, site, fields, style };
+    return { asin: asin.trim().toUpperCase(), site };
+  }, [kind, keyword, asin, asins, site, fields, style]);
+
+  // 参数够了才能开始；不够时说清差什么
+  const missing = (() => {
+    if (kind === "deep_keyword") {
+      if (!keyword.trim()) return "填一个关键词";
+      if (asin.trim() && !ASIN_RE.test(asin.trim().toUpperCase())) return "ASIN 应为 10 位字母数字";
+      return "";
+    }
+    if (kind === "deep_listing") {
+      if (!asins.length) return "至少填一个 ASIN";
+      if (asins.length > MAX_ASINS) return `一次最多 ${MAX_ASINS} 个 ASIN`;
+      const bad = asins.find((a) => !ASIN_RE.test(a));
+      if (bad) return `「${bad}」不是 10 位 ASIN`;
+      if (!fields.length) return "至少选一个要改写的字段";
+      return "";
+    }
+    if (!asin.trim()) return "填一个 ASIN";
+    if (!ASIN_RE.test(asin.trim().toUpperCase())) return "ASIN 应为 10 位字母数字";
+    return "";
+  })();
+
+  // 预计扣点：参数齐了再问后端（扣点表只在后端一份）
+  useEffect(() => {
+    if (missing) { setEstimate(null); return; }
+    let alive = true;
+    const t = window.setTimeout(() => {
+      insightEstimate(kind, params).then((n) => { if (alive) setEstimate(n); });
+    }, 250);
+    return () => { alive = false; window.clearTimeout(t); };
+  }, [kind, params, missing]);
+
+  const loadRecent = () => {
+    insightJobs({ kind: [kind] }).then(setRecent).catch(() => setRecent([]));
+  };
+  useEffect(() => {
+    insightJobs({ kind: [kind] }).then((list) => {
+      setRecent(list);
+      const live = list.find((j) => j.status === "queued" || j.status === "running");
+      if (live) setJobId(live.id);
+    }).catch(() => setRecent([]));
+  }, [kind]);
+
+  const start = async () => {
+    if (missing || starting) return;
+    setStarting(true);
+    setError("");
+    try {
+      const meta = await insightStart(kind, params);
+      setRecent((prev) => [meta, ...(prev || []).filter((x) => x.id !== meta.id)]);
+      setJobId(meta.id);
+    } catch (e) {
+      setError(insightError(e, "没能开始分析"));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const onUpdate = (j: InsightJob) => {
+    setRecent((prev) => (prev || []).map((x) => (x.id === j.id
+      ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at } : x)));
+  };
+
+  const remove = async (id: string) => {
+    try {
+      await insightDelete(id);
+      setRecent((prev) => (prev || []).filter((x) => x.id !== id));
+      if (jobId === id) setJobId(null);
+    } catch (e) {
+      setError(insightError(e, "删除失败"));
+    }
+  };
+
+  if (jobId) {
+    return <JobView id={jobId} onBack={() => { setJobId(null); loadRecent(); }} onUpdate={onUpdate} />;
+  }
+
+  const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !missing) void start(); };
+  return (
+    <div className="ins-tool">
+      <section className="dsx-card ins-form">
+        {kind === "deep_listing" ? (
+          <>
+            <textarea className="inp ins-asins" value={asinsText} rows={3} onChange={(e) => setAsinsText(e.target.value)}
+                      placeholder={`ASIN，每行一个或逗号分隔，最多 ${MAX_ASINS} 个`} />
+            <div className="sel-find-row">
+              <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点" options={marketplaceOptions(SITES)} />
+              <span className="ins-chips" role="group" aria-label="改写字段">
+                {FIELDS.map((f) => {
+                  const on = fields.includes(f.value);
+                  return (
+                    <button key={f.value} type="button" className={"ins-chip" + (on ? " on" : "")} aria-pressed={on}
+                            onClick={() => setFields((prev) => (on ? prev.filter((x) => x !== f.value) : [...prev, f.value]))}>
+                      {on && <Icon name="check" size={13} />}{f.label}
+                    </button>
+                  );
+                })}
+              </span>
+              <SheetSelect className="inp" value={style} onChange={setStyle} style={{ width: 120 }} title="改写风格" options={STYLES} />
+            </div>
+          </>
+        ) : (
+          <div className="sel-find-row">
+            {kind === "deep_keyword" && (
+              <input className="inp sel-q" value={keyword} maxLength={120} onChange={(e) => setKeyword(e.target.value)} onKeyDown={enter}
+                     placeholder="关键词，如 yoga mat" />
+            )}
+            <input className={"inp tlx-asin " + (kind === "deep_keyword" ? "ins-asin-opt" : "sel-q")} value={asin} maxLength={10}
+                   onChange={(e) => setAsin(e.target.value.toUpperCase())} onKeyDown={enter}
+                   placeholder={kind === "deep_keyword" ? "自己的 ASIN（选填，看它排第几）" : kind === "deep_traffic" ? "自己的 ASIN" : "ASIN"} />
+            <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点" options={marketplaceOptions(SITES)} />
+          </div>
+        )}
+        <div className="ins-go">
+          <Button kind="primary" icon="search" onClick={start} disabled={!!missing || starting}>{starting ? "提交中…" : "开始分析"}</Button>
+          <span className="sel-muted">{missing || (estimate != null ? `预计约 ${estimate} 点（Sorftime）` : "")}</span>
+        </div>
+        {error && <Notice tone="bad">{error}</Notice>}
+      </section>
+
+      <RecentList rows={recent} onOpen={(j) => setJobId(j.id)} onDelete={remove} />
+    </div>
+  );
+}
+
+export function RecentList({ rows, onOpen, onDelete, title = "最近的报告", showKind }: {
+  rows: InsightJobMeta[] | null;
+  onOpen: (j: InsightJobMeta) => void;
+  onDelete: (id: string) => void;
+  title?: string;
+  showKind?: boolean;
+}) {
+  if (rows === null) return null;
+  return (
+    <section className="dsx-card ins-recent">
+      <div className="sel-block-hd">{title}{rows.length > 0 && <span className="ins-muted dsx-num">{rows.length}</span>}</div>
+      {rows.length === 0 ? (
+        <div className="sel-muted ins-empty">还没有。跑完的报告都留在这里，换台设备也看得到。</div>
+      ) : (
+        <ul className="ins-rows">
+          {rows.map((j) => {
+            const live = j.status === "queued" || j.status === "running";
+            return (
+              <li key={j.id}>
+                <button type="button" className="ins-row" onClick={() => onOpen(j)}>
+                  <span className="ins-row-title">{showKind && <span className="ins-row-kind">{j.kind_label}</span>}{j.title}</span>
+                  <span className="ins-row-meta">
+                    {j.status === "done" && j.verdict
+                      ? <Pill tone={pillTone(j.verdict.tone)}>{j.verdict.label}</Pill>
+                      : <Pill tone={live ? "info" : j.status === "failed" ? "bad" : "neutral"} dot={live}>{STATUS_ZH[j.status] || j.status}</Pill>}
+                    {j.spent > 0 && <span className="dsx-num">{j.spent} 点</span>}
+                    <span>{relativeTime(new Date(j.created_at).getTime())}</span>
+                  </span>
+                </button>
+                {!live && (
+                  <button type="button" className="ins-row-del" onClick={() => onDelete(j.id)} title="删除" aria-label="删除">
+                    <Icon name="x" size={14} />
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

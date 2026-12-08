@@ -243,3 +243,22 @@ def test_movers_and_export_see_rows_beyond_page_cap(monkeypatch):
     assert mv["down"] and mv["down"][0]["asin"] == "B0DROPDROP"
     lines = q.export_csv("asin", "2026-11-02", "2026-11-02", None).splitlines()
     assert len(lines) == 1 + n + 1                             # 表头 + 全部行
+
+
+# ── 毛利率变化拆解（bi/diagnose，Agent 工具 bi_margin_diagnosis）────────────
+
+def test_margin_diagnosis_effects_add_up_and_match_hand_math(monkeypatch):
+    from app.services.bi import diagnose
+    monkeypatch.setattr(sync, "currency", lambda: "CNY")
+    _seed()
+    r = diagnose.margin_diagnosis("2026-11-03", "2026-11-04")
+    # 手算：上期 A: 销售 200、毛利 40；B: 销售 100、毛利 -10 → 30/300 = 10%
+    #       本期 A: 销售 400、毛利 80；B: 销售 40、毛利 -4  → 76/440 = 17.27%
+    assert r["margin_prev"] == pytest.approx(10.0)
+    assert r["margin"] == pytest.approx(76 / 440 * 100, abs=0.01)
+    assert r["delta_pts"] == pytest.approx(76 / 440 * 100 - 10, abs=0.01)
+    # 两个品自己的毛利率都没变（A 20%、B −10%）：单品效应为 0，全部是结构效应（卖得多的换成了高毛利的 A）
+    assert r["rate_pts"] == pytest.approx(0, abs=0.001)
+    assert r["rate_pts"] + r["mix_pts"] == pytest.approx(r["delta_pts"], abs=0.01)
+    assert r["lifts"][0]["asin"] == "B0AAAAAAAA" and "占比" in r["lifts"][0]["why"]
+    assert any(c["metric"].startswith("TACoS") for c in r["co_movements"])

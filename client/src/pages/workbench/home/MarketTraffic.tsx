@@ -4,7 +4,7 @@ import {
   fetchMarketSeries, recordMarketNow, backfillMarket, marketDailyBackfill,
   type MarketWatchItem, type MarketSeries,
 } from "../../../api/home";
-import { TrendPair, type TrendSeries } from "./TrendChart";
+import { TrendPair, familyColor, type TrendSeries } from "./TrendChart";
 import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";
@@ -136,9 +136,12 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
     setDailyMsg("");
     try {
       const r = await marketDailyBackfill(selected, marketplace, catInput.trim(), 31, dataSource);
+      const asinPart = r.asins ? ` · ${r.asins} 个监控 ASIN 共 ${r.asin_daily ?? 0} 个日点` : "";
+      const missed = (r.days ?? 0) - r.filled;
       setDailyMsg(r.error
         ? `失败：${r.error}`
-        : `已拉 ${r.filled} 天日数据 · 类目：${r.category_name || r.node_id}`);
+        : `已拉 ${r.filled} 天（${r.range?.[0] ?? ""} ~ ${r.range?.[1] ?? ""}）· 类目：${r.category_name || r.node_id}${asinPart}`
+          + (missed > 0 ? ` · ${missed} 天没拉到` : ""));
       const s = await fetchMarketSeries(selected, marketplace, dataSource);
       setSeries(s);
     } catch (e: any) {
@@ -151,11 +154,11 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
 
   // 大盘：搜索量（需求）与类目总销量（出货）量纲不同 —— 并排两张小图，各自一条 Y 轴。
   const searchTrend: TrendSeries[] = series ? [
-    { name: "搜索量", fmt: fmtVol,
+    { name: "搜索量", fmt: fmtVol, color: familyColor("traffic"),
       points: B(series.market.filter(p => p.search_volume != null).map(p => ({ day: p.day, value: p.search_volume as number }))) },
   ].filter(s => s.points.length > 0) : [];
   const salesTrend: TrendSeries[] = series ? [
-    { name: "类目总销量", fmt: fmtVol,
+    { name: "类目总销量", fmt: fmtVol, color: familyColor("sales"),
       points: B(series.market.filter(p => p.total_sales != null).map(p => ({ day: p.day, value: p.total_sales as number }))) },
   ].filter(s => s.points.length > 0) : [];
 
@@ -168,7 +171,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
   // 归因：大盘一张；我的 vs 竞对同量纲放一张。以前是双轴叠在一起，两条线谁高谁低
   // 取决于随手选的比例尺，看起来同涨同跌其实可能只是轴刻度巧合。
   const baseTrend: TrendSeries[] = series && marketBaseline.length
-    ? [{ name: "大盘（类目总销量）", fmt: fmtVol, points: B(marketBaseline) }] : [];
+    ? [{ name: "大盘（类目总销量）", fmt: fmtVol, color: familyColor("sales"), points: B(marketBaseline) }] : [];
   const mineTrend: TrendSeries[] = series ? [
     { name: "我的销量", fmt: fmtVol, area: false, points: B(series.own.map(p => ({ day: p.day, value: p.value }))) },
     { name: "竞对销量", fmt: fmtVol, area: false, points: B(series.competitor.map(p => ({ day: p.day, value: p.value }))) },
@@ -231,7 +234,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
                     <input className="dsx-input" value={catInput} onChange={e => setCatInput(e.target.value)}
                            placeholder="这个品类的真实 ASIN 或 nodeId" />
                     <Button onClick={handleDailyBackfill} disabled={dailyBusy || !catInput.trim()}
-                            title="按日拉近 31 天类目合计月销 / 均价（约 31 次 Sorftime 调用）">{dailyBusy ? "拉取中…" : "拉近 31 天"}</Button>
+                            title="按日拉近 31 天类目 Top100 月销 / 均价（每天约 2 点），并拉监控 ASIN 的每日近 30 天销量（每个约 5 点）。数据最新到前天。">{dailyBusy ? "拉取中…" : "拉近 31 天"}</Button>
                     {dailyMsg && <span className="mt-daily-msg">{dailyMsg}</span>}
                   </div>
                 )}

@@ -188,6 +188,7 @@ AUTH_CANDIDATES: List[Dict[str, str]] = [
 ]
 
 AUTH_LABELS = {
+    "oauth": "账号登录授权（OAuth）",
     "none": "不需要鉴权",
     "query": "URL 参数",
     "bearer": "Authorization: Bearer",
@@ -213,6 +214,8 @@ async def detect_auth(cfg: Dict[str, Any], probe_tool: str,
     **不鉴权**，瞎填的 key 也能列出来。拿它当判据，八种写法会全部"成功"，
     等于什么都没测。
     """
+    if str((cfg.get("auth") or {}).get("mode") or "") == "oauth":
+        return {"mode": "oauth", "name": ""}
     value = str((cfg.get("auth") or {}).get("value") or "").strip()
     if not value:
         return {"mode": "none", "name": ""}
@@ -231,6 +234,14 @@ async def detect_auth(cfg: Dict[str, Any], probe_tool: str,
 async def session(cfg: Dict[str, Any]):
     """建连 + 可选握手。``handshake`` 关掉时直接发 tools/call（Sorftime 就是这样）。"""
     timeout = float(cfg.get("timeout") or 40.0)
+    if str((cfg.get("auth") or {}).get("mode") or "") == "oauth":
+        # 登录授权的源：令牌由 mcp_oauth 按端点保管（快过期自动续），这里换成 Bearer 头
+        from app.services import mcp_oauth
+        try:
+            token = await mcp_oauth.access_token(str(cfg.get("url") or ""))
+        except mcp_oauth.OAuthError as exc:
+            raise CustomSourceError(str(exc)) from exc
+        cfg = {**cfg, "auth": {"mode": "bearer", "name": "", "value": token}}
     state: Dict[str, Any] = {"cfg": cfg, "seq": 0, "session_id": ""}
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=_CONN_TIMEOUT)) as client:
         state["client"] = client

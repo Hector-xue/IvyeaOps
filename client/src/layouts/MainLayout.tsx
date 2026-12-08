@@ -25,6 +25,7 @@ const Terminal = lazy(() => import("../pages/workbench/Terminal"));
 const Agents = lazy(() => import("../pages/workbench/Agents"));
 const Market = lazy(() => import("../pages/workbench/Market"));
 const Playbook = lazy(() => import("../pages/workbench/Playbook"));
+const KeywordStrategy = lazy(() => import("../pages/workbench/KeywordStrategy"));
 const Tools = lazy(() => import("../pages/workbench/Tools"));
 
 function BoardFallback() {
@@ -44,6 +45,7 @@ import { TopbarSlotHost } from "../lib/uiSlots";
 import { BOARD_PREFS_EVENT, getPinnedBoards, pushRecentBoard } from "../lib/boardPrefs";
 import { TOURS, hasTour } from "../lib/tours";
 import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
+import { pageTone } from "../lib/pageTone";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
 // mounted after first visit and merely hidden when inactive — so an in-progress
@@ -56,6 +58,7 @@ import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
 const KEEP_ALIVE_BOARDS: Record<string, () => ReactElement> = {
   "/market": () => <Market />,
   "/playbook": () => <Playbook />,
+  "/keywords": () => <KeywordStrategy />,
   "/tools": () => <Tools />,
 };
 
@@ -580,7 +583,7 @@ export default function MainLayout() {
                       {!railCollapsed && (
                         <>
                           <span className="ni-count">{toolCount}</span>
-                          <span className={"ni-caret" + (toolsExpanded ? " open" : "")}>›</span>
+                          <span className={"ni-caret" + (toolsExpanded ? " open" : "")}><Icon name="chev-right" size={14} /></span>
                         </>
                       )}
                     </button>
@@ -679,14 +682,15 @@ export default function MainLayout() {
         <div className="topbar">
           {isMobile && (
             <button className="tbtn" onClick={() => setMobileMenu(!mobileMenu)}
-                    style={{ marginRight: 4 }} aria-label="打开侧边栏">☰</button>
+                    style={{ marginRight: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }} aria-label="打开侧边栏"><Icon name="menu" size={20} /></button>
           )}
           {/* 属于当前这一页的动作挂这里（lib/uiSlots）。没人挂时是个空 div，不占位置。
               这条注释以前描述的 lib/topbarSlot 其实从没建起来 —— 于是各板块只能
               自己再画一行工具条，把同一个板块名写两遍、白占 44px。 */}
           <TopbarSlotHost />
         </div>
-        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}>
+        <div className={"content" + (isFullPage(location.pathname) ? " content-fullpage" : "") + (location.pathname === "/terminal" ? " content-terminal" : "")}
+             data-tone={pageTone(location.pathname) || undefined}>
           {/* Persistent boards (terminal / agents) are always mounted after their
               first visit but hidden when not active, so their WebSocket and
               session state survive board switches.
@@ -738,9 +742,9 @@ export default function MainLayout() {
                       padding: "10px 12px", maxWidth: 420,
                       border: "1px solid var(--b)", background: "var(--bg1)",
                       color: "var(--t)", fontSize: "var(--fs-12)" }}>
-            <span>已换成新的默认主题「常春藤」。左下角账户菜单里可以随时换回「琉璃·浅」。</span>
-            <button className="tbtn" onClick={() => { selectTheme("dark"); setThemeMigrated(false); }}>
-              换回暗夜
+            <span>已换成新的默认主题「常春藤·白」。想要原来的绿色侧栏，左下角账户菜单里可以随时换回。</span>
+            <button className="tbtn" onClick={() => { selectTheme("ivy-light"); setThemeMigrated(false); }}>
+              换回绿色
             </button>
             <button className="tbtn" onClick={() => setThemeMigrated(false)}>知道了</button>
         </div>

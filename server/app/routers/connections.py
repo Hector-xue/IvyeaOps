@@ -23,8 +23,29 @@ async def list_connections(_u: str = Depends(require_user)) -> Dict[str, Any]:
     return {"items": snap["items"], "checking": conn.checking()}
 
 
+# ── 数据源健康（接口契约 / 金丝雀 / 运行时漂移，见 services/source_health.py）──
+
+@router.get("/connections/source-health")
+async def source_health_status(_u: str = Depends(require_user)) -> Dict[str, Any]:
+    from app.services import source_health
+    return source_health.status("sorftime")
+
+
+@router.post("/connections/source-health/check")
+async def source_health_check(canary: bool = False, _u: str = Depends(require_admin)) -> Dict[str, Any]:
+    """立刻比一次接口清单（不花点）；canary=true 时再跑一次金丝雀（约 30 点）。"""
+    from app.services import source_health
+    if not source_health.configured("sorftime"):
+        raise HTTPException(status_code=400, detail="还没配 Sorftime Key")
+    await source_health.check_contract("sorftime")
+    if canary:
+        await source_health.run_canary("sorftime")
+    return source_health.status("sorftime")
+
+
 @router.post("/connections/{cid}/check")
 async def check_connection(cid: str, deep: bool = True, _u: str = Depends(require_admin)) -> Dict[str, Any]:
     if cid not in conn.IDS:
         raise HTTPException(status_code=404, detail=f"没有这个连接：{cid}")
     return await conn.check(cid, deep=deep)
+

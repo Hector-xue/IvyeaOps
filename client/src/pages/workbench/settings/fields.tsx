@@ -1,3 +1,4 @@
+import Icon from "../../../components/Icon";
 /**
  * 系统配置的表单零件：分区、字段、密钥框、模型选择……
  *
@@ -399,7 +400,7 @@ export function ProviderPicker({
               padding: "14px 16px", borderBottom: "1px solid var(--b)",
             }}>
               <span style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--t)" }}>选择服务商</span>
-              <span onClick={() => setOpen(false)} style={{ cursor: "pointer", color: "var(--t3)", fontSize: "var(--fs-16)", lineHeight: 1 }}>✕</span>
+              <span onClick={() => setOpen(false)} style={{ cursor: "pointer", color: "var(--t3)", display: "inline-grid" }} aria-label="关闭"><Icon name="x" size={16} /></span>
             </div>
             <div style={{ overflowY: "auto", WebkitOverflowScrolling: "touch", padding: 6 }}>
               {PROVIDERS.map(p => {

@@ -1,3 +1,4 @@
+import Icon from "../../../components/Icon";
 import { useEffect, useState } from "react";
 import Modal from "../Modal";
 import { diffSnapshot, SnapshotDiff, SnapshotDiffFile } from "../../../api/skill";
@@ -63,7 +64,7 @@ export default function DiffViewer({ name, snapshotId, onClose }: DiffViewerProp
       footer={<button className="tbtn" onClick={onClose}>关闭</button>}
     >
       {loading && <div className="sks-loading">加载中…</div>}
-      {err && <div className="sks-error">⚠ {err}</div>}
+      {err && <div className="sks-error rf-warn-line"><Icon name="alert" size={14} />{err}</div>}
       {diff && (
         <div className="dv-files">
           {diff.files.length === 0 && <div className="sks-empty">没有文件变更</div>}
@@ -100,7 +101,7 @@ function FileSection({
   return (
     <div className="dv-file">
       <div className="dv-file-head" onClick={onToggle}>
-        <span className="arrow">{expanded ? "▾" : "▸"}</span>
+        <span className="arrow"><Icon name={expanded ? "chev-down" : "chev-right"} size={14} /></span>
         <span className={"dv-change " + badgeClass}>{badgeLabel}</span>
         <span className="path">{path}</span>
       </div>

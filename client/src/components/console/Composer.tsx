@@ -468,7 +468,7 @@ export default function Composer({
                    onClick={() => openLightbox(
                      images.map((u, j) => ({ src: u, alt: `图片 ${j + 1}` })), i)} />
               <button type="button" title="移除"
-                      onClick={() => onImagesChange?.(images.filter((_, j) => j !== i))}>✕</button>
+                      onClick={() => onImagesChange?.(images.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
             </span>
           ))}
           <span className="cc-img-note">看图会先由视觉模型读成文字；说要改图就把原图直接交给作图链路</span>
@@ -493,7 +493,7 @@ export default function Composer({
                         onClick={() => onDocToKnowledge(i)}>收进知识库</button>
               )}
               <button type="button" title="不带这份了"
-                      onClick={() => onDocsChange?.(docs.filter((_, j) => j !== i))}>✕</button>
+                      onClick={() => onDocsChange?.(docs.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
             </span>
           ))}
           <span className="cc-img-note">只用于这次对话，没有进知识库；下次对话不会自动还在</span>
@@ -505,7 +505,7 @@ export default function Composer({
           {picked.map((r) => (
             <span className="cc-ref" key={r.id} title={r.path}>
               <i>@</i>{r.title}
-              <button type="button" onClick={() => onPickedChange?.(picked.filter((p) => p.id !== r.id))}>✕</button>
+              <button type="button" onClick={() => onPickedChange?.(picked.filter((p) => p.id !== r.id))}><Icon name="x" size={12} /></button>
             </span>
           ))}
         </div>
@@ -525,7 +525,7 @@ export default function Composer({
                 : q.state === "queued" ? "本轮结束后发" : "正在送…"}</em>
               <span className="cc-queue-text">{q.text}</span>
               {q.state === "queued" && onQueueRemove && (
-                <button type="button" title="不发了" onClick={() => onQueueRemove(q.id)}>✕</button>
+                <button type="button" title="不发了" onClick={() => onQueueRemove(q.id)}><Icon name="x" size={12} /></button>
               )}
             </span>
           ))}
@@ -599,7 +599,7 @@ export default function Composer({
             onClick={toggleGoal}
           >
             <Icon name="goal" size={14} />
-            目标模式
+            <span className="cc-chip-label">目标模式</span>
           </button>
           {value.preset && (
             /*
@@ -615,7 +615,7 @@ export default function Composer({
                 className="cc-chip-x"
                 title="取消套用这个预设的人设"
                 onClick={() => onChange({ preset: "", system: "" })}
-              >✕</button>
+              ><Icon name="x" size={12} /></button>
             </span>
           )}
         </div>

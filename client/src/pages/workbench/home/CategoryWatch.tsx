@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchCategory, fetchCategoryCached, type CategoryResult } from "../../../api/home";
-import { amazonDp } from "../../../lib/marketplaces";
+import { amazonAsinImage, amazonDp } from "../../../lib/marketplaces";
 import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Notice, Pill, ProductCell, Segmented, Skeleton } from "../../../components/ds";
@@ -178,7 +178,7 @@ export default function CategoryWatch({ marketplace, dataSource }: { marketplace
                     <tr key={p.asin || p.rank}>
                       <td className="num cw-rk">{p.rank}</td>
                       <td>
-                        <ProductCell title={p.title || p.asin} asin={p.asin} marketplace={marketplace} size={34}
+                        <ProductCell image={p.image || amazonAsinImage(p.asin)} title={p.title || p.asin} asin={p.asin} marketplace={marketplace} size={34}
                                      sub={<>{p.brand}{p.brand ? " · " : ""}<a href={amazonDp(p.asin, marketplace)} target="_blank" rel="noreferrer" className="cw-amz">亚马逊</a></>} />
                       </td>
                       <td className="num">{fmtPrice(p.price)}</td>

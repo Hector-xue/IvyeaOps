@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../lib/storeGroups";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
@@ -13,6 +14,20 @@ const STATUS_FILTERS: [string, string][] = [
   ["awaiting_human", "待确认"], ["reviewing", "复核中"], ["executed", "已执行"],
   ["review_rejected", "复核否决"], ["guardrail_blocked", "护栏拦截"], ["failed", "失败"],
 ];
+
+/** 写开关开多久：2 小时 / 今天内 / 一直开着（0 = 不自动关）。 */
+type OpTtl = "2h" | "today" | "forever";
+const TTL_OPTIONS: { value: OpTtl; label: string }[] = [
+  { value: "2h", label: "开 2 小时" }, { value: "today", label: "开到今天 24 点" }, { value: "forever", label: "一直开着" },
+];
+function ttlMinutes(p: OpTtl): number {
+  if (p === "forever") return 0;
+  if (p === "today") {
+    const end = new Date(); end.setHours(24, 0, 0, 0);
+    return Math.max(30, Math.round((end.getTime() - Date.now()) / 60000));
+  }
+  return 120;
+}
 
 export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   focusTicket?: string; onFocusConsumed?: () => void;
@@ -76,10 +91,10 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTicket]);
 
-  async function toggleOperate(on: boolean) {
+  async function toggleOperate(on: boolean, ttlMinutes?: number) {
     setBusy(true);
     try {
-      await api.post(`/lingxing/operate/${on ? "enable" : "disable"}`);
+      await api.post(`/lingxing/operate/${on ? "enable" : "disable"}`, on ? { ttl_minutes: ttlMinutes } : undefined);
       await reloadLx();   // 写开关变了，顶栏那三个芯片也得跟着变
       toast(on ? "warn" : "success", on ? "操作开关已开启（可写态）" : "操作开关已关闭（恢复只读）");
     } catch (e: any) { toast("error", humanErr(e)); } finally { setBusy(false); }
@@ -124,6 +139,8 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
 
   const active = !!status?.operate_active;
   const remain = status?.operate_remaining_seconds || 0;
+  const noExpiry = !!status?.operate_no_expiry;
+  const [ttlPick, setTtlPick] = useState<OpTtl>("2h");
   const shown = filter ? tickets.filter((t) => t.status === filter) : tickets;
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -176,7 +193,9 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
           <div>
             <div className="lxt-switch-title">写操作开关 · {active ? "已开启，可以写入领星" : "关闭，只读"}</div>
             <div className="lxt-switch-desc">
-              {active ? <>剩余 <b className="dsx-num">{fmtDur(remain)}</b> 后自动关闭。</> : "要执行工单时再打开，开启后限时自动关闭。"}
+              {active
+                ? (noExpiry ? "一直开着，直到你手动关闭。" : <>剩余 <b className="dsx-num">{fmtDur(remain)}</b> 后自动关闭。</>)
+                : "要执行工单时再打开，可以选开多久。"}
               {!status?.master_enabled && " 注意：数据总开关没开，写操作仍会被拦截。"}
             </div>
           </div>
@@ -190,7 +209,16 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
         <div className="lxt-switch-act">
           {active
             ? <Button onClick={() => toggleOperate(false)} disabled={busy}>关闭</Button>
-            : <Button kind="danger" onClick={async () => { if (await confirm({ title: "开启操作开关", message: "开启后进入可写态（写操作仍需三重复核 + 护栏 + 人工确认）。确定开启？", confirmText: "开启", danger: true, icon: "⚠" })) toggleOperate(true); }} disabled={busy}>开启写操作</Button>}
+            : <>
+                <Select<OpTtl> value={ttlPick} onChange={setTtlPick} options={TTL_OPTIONS} />
+                <Button kind="danger" disabled={busy} onClick={async () => {
+                  const ttl = ttlMinutes(ttlPick);
+                  const how = ttl === 0 ? "一直开着，直到你手动关闭" : ttlPick === "today" ? "开到今天 24 点" : "开 2 小时后自动关闭";
+                  const extra = ttl === 0 ? "\n\n注意：一直开着期间，如果执行档位切到了「自主执行」，Agent 可以不经你确认直接执行工单。" : "";
+                  if (await confirm({ title: "开启操作开关", message: `${how}。写操作仍需三重复核 + 护栏 + 人工确认。确定开启？${extra}`,
+                                      confirmText: "开启", danger: true, icon: "⚠" })) toggleOperate(true, ttl);
+                }}>开启写操作</Button>
+              </>}
         </div>
       </section>
 
@@ -226,7 +254,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
               <label>店铺
                 <Select<string> value={String(mForm.sid ?? "")} onChange={(v) => mSet("sid", Number(v))}
                   label={storeName(mForm.sid) || "选择店铺"}
-                  options={sellers.map((x) => ({ value: String(x.sid), label: String(x.name || x.sid) }))} /></label>
+                  options={groupedStoreOptions(sellers, (x) => String(x.sid))} /></label>
               {(op?.fields || []).map((f: any) => (
                 <label key={f.name}>{f.label}{f.required && <span className="lxt-req">*</span>}
                   {f.type === "select"

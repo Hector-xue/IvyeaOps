@@ -285,6 +285,17 @@ def ad_clear_failed(_user: str = Depends(require_user)) -> Dict[str, Any]:
     return {"removed": ad_audit.clear_failed()}
 
 
+@router.post("/{job_id}/cancel")
+def ad_cancel(
+    job_id: str,
+    _user: str = Depends(require_user),
+) -> Dict[str, Any]:
+    """停止还在跑的审计。"""
+    if not ad_audit.cancel_job(job_id):
+        raise HTTPException(status_code=409, detail="这个任务没有在跑（已经结束，或服务重启前留下的）")
+    return {"cancelling": True}
+
+
 @router.delete("/{job_id}")
 def ad_delete(job_id: str, _user: str = Depends(require_user)) -> Dict[str, Any]:
     ok = ad_audit.delete_job(job_id)

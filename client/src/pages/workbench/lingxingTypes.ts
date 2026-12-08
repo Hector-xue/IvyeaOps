@@ -42,6 +42,8 @@ export type LingXingStatus = {
   operate_expires_at: string;
   /** 写开关自动失效的倒计时（秒）。 */
   operate_remaining_seconds: number;
+  /** 开着且没有到期时间：选了「一直开着」 */
+  operate_no_expiry?: boolean;
   require_human: boolean;
   /** 熔断原因；空串表示没熔断。 */
   circuit_reason: string;

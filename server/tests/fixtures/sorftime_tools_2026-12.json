@@ -1,0 +1,1886 @@
+[
+{
+"name": "patent_request",
+"inputSchema": {
+"properties": {
+"publication_no": {},
+"refresh": {}
+},
+"required": [
+"publication_no"
+]
+}
+},
+{
+"name": "walmart_product_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"page": {},
+"query_type": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "product_traffic_terms",
+"inputSchema": {
+"properties": {
+"asin": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "category_tree",
+"inputSchema": {
+"properties": {
+"amz_site": {},
+"node_id": {}
+},
+"required": []
+}
+},
+{
+"name": "seller_detail",
+"inputSchema": {
+"properties": {
+"name": {},
+"query_type": {},
+"amz_seller_site": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "category_trend",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"trend_index": {},
+"amz_site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "product_content",
+"inputSchema": {
+"properties": {
+"asin": {},
+"amz_site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "temu_product_search",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"brand": {},
+"seller_name": {},
+"cumulative_sale_count_min": {},
+"cumulative_sale_count_max": {},
+"sale_count_min": {},
+"sale_count_max": {},
+"sale_amount_min": {},
+"sale_amount_max": {},
+"sale_count_mom_min": {},
+"sale_count_mom_max": {},
+"price_min": {},
+"price_max": {},
+"manage_type": {},
+"comment_count_min": {},
+"comment_count_max": {},
+"star_min": {},
+"star_max": {},
+"sale_time_min": {},
+"sale_time_max": {},
+"site": {},
+"page": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "temu_shop_request",
+"inputSchema": {
+"properties": {
+"shop_id": {},
+"site": {}
+},
+"required": [
+"shop_id"
+]
+}
+},
+{
+"name": "product_customers_say",
+"inputSchema": {
+"properties": {
+"asin": {},
+"site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "walmart_get_favorite_keyword_dict",
+"inputSchema": {
+"properties": {
+"page": {}
+},
+"required": []
+}
+},
+{
+"name": "product_financial_analysis",
+"inputSchema": {
+"properties": {
+"product_name": {},
+"site": {}
+},
+"required": [
+"product_name"
+]
+}
+},
+{
+"name": "search_categories_broadly",
+"inputSchema": {
+"properties": {
+"month_sales_volume_min": {},
+"month_sales_volume_max": {},
+"ratings_min": {},
+"ratings_max": {},
+"ratings_count_min": {},
+"ratings_count_max": {},
+"price_min": {},
+"price_max": {},
+"seasonal_popular_product": {},
+"top3_product_sales_share_min": {},
+"top3_product_sales_share_max": {},
+"amazon_owned_sales_share_min": {},
+"amazon_owned_sales_share_max": {},
+"top100_top400_sales_share_min": {},
+"top100_top400_sales_share_max": {},
+"newproduct_sales_share_min": {},
+"newproduct_sales_share_max": {},
+"page": {},
+"amz_site": {}
+},
+"required": []
+}
+},
+{
+"name": "ali1688_product_search",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"supplier_type": {},
+"supplier_member_type": {},
+"rights": {},
+"dropshipping_price_range_min": {},
+"dropshipping_price_range_max": {},
+"cumulative_sale_count_min": {},
+"cumulative_sale_count_max": {},
+"recent_30_day_sale_min": {},
+"recent_30_day_sale_max": {},
+"repurchase_rate_min": {},
+"repurchase_rate_max": {},
+"service_score_min": {},
+"service_score_max": {},
+"sku_count_min": {},
+"sku_count_max": {},
+"stock_count_min": {},
+"stock_count_max": {},
+"online_date_range_min": {},
+"online_date_range_max": {},
+"page": {}
+},
+"required": []
+}
+},
+{
+"name": "tiktok_shop_request",
+"inputSchema": {
+"properties": {
+"shop_id": {},
+"site": {}
+},
+"required": [
+"shop_id"
+]
+}
+},
+{
+"name": "walmart_keyword_list",
+"inputSchema": {
+"properties": {
+"rank_min": {},
+"rank_max": {},
+"page": {}
+},
+"required": [
+"rank_min",
+"rank_max"
+]
+}
+},
+{
+"name": "shopee_shop_request",
+"inputSchema": {
+"properties": {
+"shop_id": {},
+"site": {}
+},
+"required": [
+"shop_id"
+]
+}
+},
+{
+"name": "quora_question_request",
+"inputSchema": {
+"properties": {
+"quora_id": {}
+},
+"required": [
+"quora_id"
+]
+}
+},
+{
+"name": "temu_product_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"site": {},
+"page": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "del_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"dict": {},
+"keyword_support_site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "product_trend",
+"inputSchema": {
+"properties": {
+"asin": {},
+"type": {},
+"period": {},
+"query_start": {},
+"query_end": {},
+"amz_site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "shopee_product_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"site": {},
+"page": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "shopee_keyword_relation_results",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "similar_product_feature",
+"inputSchema": {
+"properties": {
+"product_name": {},
+"amz_site": {}
+},
+"required": [
+"product_name"
+]
+}
+},
+{
+"name": "ali1688_category_tree",
+"inputSchema": {
+"properties": {
+"node_id": {}
+},
+"required": []
+}
+},
+{
+"name": "shopee_del_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"dict": {},
+"site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "patent_search_from_image",
+"inputSchema": {
+"properties": {
+"image": {},
+"query_mode": {},
+"country": {},
+"loc_class_no": {},
+"legal_status": {},
+"product_keyword": {},
+"applicant": {}
+},
+"required": [
+"image",
+"query_mode"
+]
+}
+},
+{
+"name": "temu_product_request",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "tiktok_shop_search_from_name",
+"inputSchema": {
+"properties": {
+"query_type": {},
+"name": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "shopee_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"dict": {},
+"site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "reddit_comment_request",
+"inputSchema": {
+"properties": {
+"reddit_id": {},
+"page": {}
+},
+"required": [
+"reddit_id"
+]
+}
+},
+{
+"name": "tiktok_video_tag_search",
+"inputSchema": {
+"properties": {
+"tag_name": {},
+"page": {},
+"site": {}
+},
+"required": [
+"tag_name"
+]
+}
+},
+{
+"name": "keyword_trend",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"type": {},
+"keyword_support_site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "walmart_category_tree",
+"inputSchema": {
+"properties": {
+"node_id": {}
+},
+"required": []
+}
+},
+{
+"name": "temu_category_tree",
+"inputSchema": {
+"properties": {
+"site": {},
+"node_id": {}
+},
+"required": []
+}
+},
+{
+"name": "walmart_product_content",
+"inputSchema": {
+"properties": {
+"product_id": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "walmart_product_variation_sales_by_product_id",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"begin_date": {},
+"end_date": {},
+"page": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "walmart_keyword_extends",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"page": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "product_ranking_trend_by_keyword",
+"inputSchema": {
+"properties": {
+"asin": {},
+"keyword": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"asin",
+"keyword"
+]
+}
+},
+{
+"name": "tiktok_category_search",
+"inputSchema": {
+"properties": {
+"page": {},
+"node_id": {},
+"avg_review_count_min": {},
+"avg_review_count_max": {},
+"avg_star_min": {},
+"avg_star_max": {},
+"source_shop_count_min": {},
+"source_shop_count_max": {},
+"top10_product_monthly_sale_count_share_ratio_min": {},
+"top10_product_monthly_sale_count_share_ratio_max": {},
+"top10_seller_monthly_sale_count_share_ratio_min": {},
+"top10_seller_monthly_sale_count_share_ratio_max": {},
+"top10_product_weekly_sale_count_share_ratio_min": {},
+"top10_product_weekly_sale_count_share_ratio_max": {},
+"monthly_sale_count_min": {},
+"monthly_sale_count_max": {},
+"monthly_sale_amount_min": {},
+"monthly_sale_amount_max": {},
+"cumulative_sale_count_min": {},
+"cumulative_sale_count_max": {},
+"avg_price_min": {},
+"avg_price_max": {},
+"new_product_count_min": {},
+"new_product_count_max": {},
+"new_product_monthly_sale_count_min": {},
+"new_product_monthly_sale_count_max": {},
+"new_product_monthly_sale_amount_min": {},
+"new_product_monthly_sale_amount_max": {},
+"new_product_monthly_sale_count_share_ratio_min": {},
+"new_product_monthly_sale_count_share_ratio_max": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "tiktok_category_tree",
+"inputSchema": {
+"properties": {
+"site": {},
+"node_id": {}
+},
+"required": []
+}
+},
+{
+"name": "reddit_post_search",
+"inputSchema": {
+"properties": {
+"search_name": {},
+"post_type": {},
+"main_sentiment": {},
+"page": {}
+},
+"required": [
+"search_name"
+]
+}
+},
+{
+"name": "keyword_search_results",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"keyword_support_site": {},
+"page": {},
+"position_type": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "category_voc_basedata",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"amz_site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "quora_question_search",
+"inputSchema": {
+"properties": {
+"search_name": {},
+"post_type": {},
+"main_sentiment": {},
+"page": {}
+},
+"required": [
+"search_name"
+]
+}
+},
+{
+"name": "shopee_change_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"to_dict": {},
+"from_dict": {},
+"site": {}
+},
+"required": [
+"keyword",
+"to_dict"
+]
+}
+},
+{
+"name": "walmart_get_favorite_keyword",
+"inputSchema": {
+"properties": {
+"dict": {},
+"page": {}
+},
+"required": []
+}
+},
+{
+"name": "ali1688_product_search_from_image",
+"inputSchema": {
+"properties": {
+"image_url": {},
+"page": {}
+},
+"required": [
+"image_url"
+]
+}
+},
+{
+"name": "shopee_product_search",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"price_range_min": {},
+"price_range_max": {},
+"month_sale_volume_range_min": {},
+"month_sale_volume_range_max": {},
+"online_date_range_min": {},
+"online_date_range_max": {},
+"star_range_min": {},
+"star_range_max": {},
+"comment_count_range_min": {},
+"comment_count_range_max": {},
+"variation_count_range_min": {},
+"variation_count_range_max": {},
+"shop_location": {},
+"shop_type": {},
+"site": {},
+"page": {}
+},
+"required": []
+}
+},
+{
+"name": "walmart_del_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"dict": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "product_variations",
+"inputSchema": {
+"properties": {
+"asin": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "category_search_from_top_node",
+"inputSchema": {
+"properties": {
+"top_node": {},
+"month_sales_volume_min": {},
+"month_sales_volume_max": {},
+"ratings_min": {},
+"ratings_max": {},
+"ratings_count_min": {},
+"ratings_count_max": {},
+"price_min": {},
+"price_max": {},
+"seasonal_popular_product": {},
+"top3_product_sales_share_min": {},
+"top3_product_sales_share_max": {},
+"amazon_owned_sales_share_min": {},
+"amazon_owned_sales_share_max": {},
+"top100_top400_sales_share_min": {},
+"top100_top400_sales_share_max": {},
+"newproduct_sales_share_min": {},
+"newproduct_sales_share_max": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"top_node"
+]
+}
+},
+{
+"name": "walmart_keyword_detail",
+"inputSchema": {
+"properties": {
+"keyword": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "common_usage_query",
+"inputSchema": {
+"properties": {},
+"required": []
+}
+},
+{
+"name": "walmart_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"dict": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "category_keywords",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"page": {},
+"amz_site": {},
+"keyword_category": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "walmart_category_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "walmart_category_report_by_node_id",
+"inputSchema": {
+"properties": {
+"node_id": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "ali1688_similar_product",
+"inputSchema": {
+"properties": {
+"search_name": {},
+"page": {}
+},
+"required": [
+"search_name"
+]
+}
+},
+{
+"name": "keyword_detail",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"keyword_support_site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "tiktok_product_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"page": {},
+"query_type": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "change_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"to_dict": {},
+"from_dict": {},
+"keyword_support_site": {}
+},
+"required": [
+"keyword",
+"to_dict"
+]
+}
+},
+{
+"name": "tiktok_category_request",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"page": {},
+"site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "tiktok_video_search_from_name",
+"inputSchema": {
+"properties": {
+"query_type": {},
+"name": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "shopee_product_request",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "shopee_product_trend",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"query_start": {},
+"query_end": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "shopee_category_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"site": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "product_detail",
+"inputSchema": {
+"properties": {
+"asin": {},
+"amz_site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "seller_search_from_name",
+"inputSchema": {
+"properties": {
+"query_type": {},
+"name": {},
+"page": {},
+"amz_seller_site": {}
+},
+"required": []
+}
+},
+{
+"name": "get_favorite_keyword",
+"inputSchema": {
+"properties": {
+"dict": {},
+"keyword_support_site": {},
+"page": {}
+},
+"required": []
+}
+},
+{
+"name": "seller_search",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"is_chinese_seller": {},
+"total_product_count_min": {},
+"total_product_count_max": {},
+"total_brand_count_min": {},
+"total_brand_count_max": {},
+"product_count_min": {},
+"product_count_max": {},
+"brand_count_min": {},
+"brand_count_max": {},
+"product_count_ratio_min": {},
+"product_count_ratio_max": {},
+"monthly_sale_count_min": {},
+"monthly_sale_count_max": {},
+"listing_monthly_sale_amount_min": {},
+"listing_monthly_sale_amount_max": {},
+"category_count_min": {},
+"category_count_max": {},
+"sub_category_count_min": {},
+"sub_category_count_max": {},
+"fbm_product_count_min": {},
+"fbm_product_count_max": {},
+"a_plus_product_count_min": {},
+"a_plus_product_count_max": {},
+"no_brand_product_count_min": {},
+"no_brand_product_count_max": {},
+"no_brand_product_count_ratio_min": {},
+"no_brand_product_count_ratio_max": {},
+"no_brand_product_monthly_sales_min": {},
+"no_brand_product_monthly_sales_max": {},
+"no_brand_product_sales_ratio_min": {},
+"no_brand_product_sales_ratio_max": {},
+"average_price_min": {},
+"average_price_max": {},
+"average_ratings_count_min": {},
+"average_ratings_count_max": {},
+"total_variation_count_min": {},
+"total_variation_count_max": {},
+"average_variation_count_min": {},
+"average_variation_count_max": {},
+"seller_online_date_start": {},
+"seller_online_date_end": {},
+"feedback_count_min": {},
+"feedback_count_max": {},
+"page": {},
+"amz_seller_site": {}
+},
+"required": []
+}
+},
+{
+"name": "competitor_product_keywords",
+"inputSchema": {
+"properties": {
+"asin": {},
+"page": {},
+"keyword_support_site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "category_report",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"query_start": {},
+"query_date": {},
+"amz_site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "tiktok_category_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"site": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "category_name_search",
+"inputSchema": {
+"properties": {
+"category_name": {},
+"amz_site": {}
+},
+"required": [
+"category_name"
+]
+}
+},
+{
+"name": "shopee_get_favorite_keyword_dict",
+"inputSchema": {
+"properties": {
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "tiktok_category_trend",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"trend_index": {},
+"site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "shopee_category_trend",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"trend_index": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "shopee_get_favorite_keyword",
+"inputSchema": {
+"properties": {
+"dict": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "product_search_from_history",
+"inputSchema": {
+"properties": {
+"search_time": {},
+"page": {},
+"asin": {},
+"node_id": {},
+"brand": {},
+"seller_name": {},
+"seller_id": {},
+"keyword": {},
+"attribute_name": {},
+"peak_selling_season": {},
+"shipping_type": {},
+"price_range_min": {},
+"price_range_max": {},
+"month_sale_volume_range_min": {},
+"month_sale_volume_range_max": {},
+"online_date_range_min": {},
+"online_date_range_max": {},
+"star_range_min": {},
+"star_range_max": {},
+"comment_count_range_min": {},
+"comment_count_range_max": {},
+"sub_category_rank_range_min": {},
+"sub_category_rank_range_max": {},
+"variation_count_range_min": {},
+"variation_count_range_max": {},
+"category_rank_range_min": {},
+"category_rank_range_max": {},
+"amz_site": {}
+},
+"required": []
+}
+},
+{
+"name": "patent_search_from_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"patent_type": {},
+"legal_status": {},
+"country": {},
+"applicant": {},
+"publication_no": {},
+"application_no": {},
+"class_type": {},
+"class_no": {},
+"page_index": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "keyword_search_from_name",
+"inputSchema": {
+"properties": {
+"keyword_support_site": {},
+"name": {},
+"page": {},
+"keyword_category": {}
+},
+"required": []
+}
+},
+{
+"name": "keyword_list_from_history",
+"inputSchema": {
+"properties": {
+"date": {},
+"keyword_support_site": {},
+"page": {},
+"rank_min": {},
+"rank_max": {},
+"search_volume_min": {},
+"search_volume_max": {},
+"keyword_category": {}
+},
+"required": [
+"date"
+]
+}
+},
+{
+"name": "product_search",
+"inputSchema": {
+"properties": {
+"amz_site": {},
+"keyword": {},
+"price_range_min": {},
+"price_range_max": {},
+"page": {},
+"asin": {},
+"node_id": {},
+"brand": {},
+"seller_name": {},
+"seller_id": {},
+"attribute_name": {},
+"peak_selling_season": {},
+"shipping_type": {},
+"month_sale_volume_range_min": {},
+"month_sale_volume_range_max": {},
+"online_date_range_min": {},
+"online_date_range_max": {},
+"star_range_min": {},
+"star_range_max": {},
+"comment_count_range_min": {},
+"comment_count_range_max": {},
+"sub_category_rank_range_min": {},
+"sub_category_rank_range_max": {},
+"variation_count_range_min": {},
+"variation_count_range_max": {},
+"category_rank_range_min": {},
+"category_rank_range_max": {}
+},
+"required": []
+}
+},
+{
+"name": "tiktok_shop_search",
+"inputSchema": {
+"properties": {
+"page": {},
+"node_id": {},
+"seller_product_count_min": {},
+"seller_product_count_max": {},
+"seller_cumulative_sale_count_min": {},
+"seller_cumulative_sale_count_max": {},
+"seller_review_count_min": {},
+"seller_review_count_max": {},
+"product_count_min": {},
+"product_count_max": {},
+"weekly_sale_count_min": {},
+"weekly_sale_count_max": {},
+"weekly_sale_amount_min": {},
+"weekly_sale_amount_max": {},
+"monthly_sale_count_min": {},
+"monthly_sale_count_max": {},
+"monthly_sale_amount_min": {},
+"monthly_sale_amount_max": {},
+"star_min": {},
+"star_max": {},
+"shop_type": {},
+"fans_count_min": {},
+"fans_count_max": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "temu_product_trend",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"query_start": {},
+"query_end": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "walmart_keyword_search_results",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"page": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "category_search_from_product_name",
+"inputSchema": {
+"properties": {
+"product_name": {},
+"month_sales_volume_min": {},
+"month_sales_volume_max": {},
+"ratings_min": {},
+"ratings_max": {},
+"ratings_count_min": {},
+"ratings_count_max": {},
+"price_min": {},
+"price_max": {},
+"seasonal_popular_product": {},
+"top3_product_sales_share_min": {},
+"top3_product_sales_share_max": {},
+"amazon_owned_sales_share_min": {},
+"amazon_owned_sales_share_max": {},
+"top100_top400_sales_share_min": {},
+"top100_top400_sales_share_max": {},
+"newproduct_sales_share_min": {},
+"newproduct_sales_share_max": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"product_name"
+]
+}
+},
+{
+"name": "category_products",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"query_start": {},
+"query_date": {},
+"amz_site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "category_low_price_search",
+"inputSchema": {
+"properties": {
+"amz_site": {},
+"page": {},
+"node_id": {},
+"low_price_category_product_count_min": {},
+"low_price_category_product_count_max": {},
+"low_price_category_monthly_sale_count_min": {},
+"low_price_category_monthly_sale_count_max": {},
+"low_price_category_monthly_sale_amount_min": {},
+"low_price_category_monthly_sale_amount_max": {},
+"category_monthly_sale_count_min": {},
+"category_monthly_sale_count_max": {},
+"category_monthly_sale_amount_min": {},
+"category_monthly_sale_amount_max": {},
+"average_ratings_count_min": {},
+"average_ratings_count_max": {},
+"average_star_min": {},
+"average_star_max": {},
+"average_price_min": {},
+"average_price_max": {},
+"average_weight_min": {},
+"average_weight_max": {},
+"average_volume_min": {},
+"average_volume_max": {},
+"average_online_days_min": {},
+"average_online_days_max": {},
+"amazon_owned_product_ratio_min": {},
+"amazon_owned_product_ratio_max": {},
+"third_party_seller_product_ratio_min": {},
+"third_party_seller_product_ratio_max": {},
+"three_month_new_product_ratio_min": {},
+"three_month_new_product_ratio_max": {},
+"three_month_new_product_sale_ratio_min": {},
+"three_month_new_product_sale_ratio_max": {}
+},
+"required": []
+}
+},
+{
+"name": "mercado_product_search_from_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"page": {},
+"site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "shopee_product_content",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "shopee_category_tree",
+"inputSchema": {
+"properties": {
+"site": {},
+"node_id": {}
+},
+"required": []
+}
+},
+{
+"name": "category_products_extended",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "walmart_keyword_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"page": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "get_favorite_keyword_dict",
+"inputSchema": {
+"properties": {
+"keyword_support_site": {},
+"page": {}
+},
+"required": []
+}
+},
+{
+"name": "keyword_list",
+"inputSchema": {
+"properties": {
+"keyword_category": {},
+"keyword_support_site": {},
+"page": {},
+"rank_min": {},
+"rank_max": {},
+"search_volume_min": {},
+"search_volume_max": {}
+},
+"required": []
+}
+},
+{
+"name": "temu_category_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"site": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "walmart_product_trend_by_product_id",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"trend_type": {},
+"begin_date": {},
+"end_date": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "reddit_post_request",
+"inputSchema": {
+"properties": {
+"reddit_id": {}
+},
+"required": [
+"reddit_id"
+]
+}
+},
+{
+"name": "product_reviews",
+"inputSchema": {
+"properties": {
+"asin": {},
+"page": {},
+"review_type": {},
+"amz_site": {}
+},
+"required": [
+"asin",
+"page"
+]
+}
+},
+{
+"name": "get_time",
+"inputSchema": {
+"properties": {},
+"required": []
+}
+},
+{
+"name": "tiktok_product_search",
+"inputSchema": {
+"properties": {
+"page": {},
+"node_id": {},
+"brand": {},
+"seller_name": {},
+"seller_id": {},
+"price_min": {},
+"price_max": {},
+"month_sale_count_min": {},
+"month_sale_count_max": {},
+"weekly_sale_count_min": {},
+"weekly_sale_count_max": {},
+"exposure_time_min": {},
+"exposure_time_max": {},
+"star_min": {},
+"star_max": {},
+"review_count_min": {},
+"review_count_max": {},
+"variation_count_min": {},
+"variation_count_max": {},
+"ship_location": {},
+"shop_type": {},
+"author_count_count_min": {},
+"author_count_count_max": {},
+"video_count_count_min": {},
+"video_count_count_max": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "tiktok_product_trend",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"type": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "category_voc",
+"inputSchema": {
+"properties": {
+"amz_site": {}
+},
+"required": []
+}
+},
+{
+"name": "keyword_extends",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"keyword_support_site": {},
+"page": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "product_sp_ad_structure",
+"inputSchema": {
+"properties": {
+"asin": {},
+"site": {}
+},
+"required": [
+"asin"
+]
+}
+},
+{
+"name": "walmart_change_favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"to_dict": {},
+"from_dict": {}
+},
+"required": [
+"keyword",
+"to_dict"
+]
+}
+},
+{
+"name": "tiktok_author_request",
+"inputSchema": {
+"properties": {
+"author_id": {},
+"site": {}
+},
+"required": [
+"author_id"
+]
+}
+},
+{
+"name": "ali1688_product_variations",
+"inputSchema": {
+"properties": {
+"product_id": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "potential_product",
+"inputSchema": {
+"properties": {
+"search_name": {},
+"price_min": {},
+"price_max": {},
+"month_sales_volume_min": {},
+"month_sales_volume_max": {},
+"delivery_type": {},
+"page": {},
+"amz_site": {}
+},
+"required": []
+}
+},
+{
+"name": "tiktok_brand_search_from_name",
+"inputSchema": {
+"properties": {
+"query_type": {},
+"name": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "category_products_extended_report",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"rank_range": {},
+"amz_site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "temu_category_search",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"sale_count_min": {},
+"sale_count_max": {},
+"sale_count_share_ratio_min": {},
+"sale_count_share_ratio_max": {},
+"sale_count_mom_min": {},
+"sale_count_mom_max": {},
+"sale_amount_min": {},
+"sale_amount_max": {},
+"price_min": {},
+"price_max": {},
+"avg_review_count_min": {},
+"avg_review_count_max": {},
+"avg_star_min": {},
+"avg_star_max": {},
+"seller_count_min": {},
+"seller_count_max": {},
+"brand_count_min": {},
+"brand_count_max": {},
+"top10_product_sale_count_share_ratio_min": {},
+"top10_product_sale_count_share_ratio_max": {},
+"top10_seller_sale_count_share_ratio_min": {},
+"top10_seller_sale_count_share_ratio_max": {},
+"semi_managed_shop_count_min": {},
+"semi_managed_shop_count_max": {},
+"semi_managed_shop_sale_count_min": {},
+"semi_managed_shop_sale_count_max": {},
+"semi_managed_shop_cumulative_sale_count_min": {},
+"semi_managed_shop_cumulative_sale_count_max": {},
+"star_seller_count_min": {},
+"star_seller_count_max": {},
+"star_seller_monthly_sale_count_min": {},
+"star_seller_monthly_sale_count_max": {},
+"new_product_count_min": {},
+"new_product_count_max": {},
+"new_product_sale_count_min": {},
+"new_product_sale_count_max": {},
+"new_product_sale_count_share_ratio_min": {},
+"new_product_sale_count_share_ratio_max": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "shopee_keyword_search",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"rank_min": {},
+"rank_max": {},
+"search_volume_min": {},
+"search_volume_max": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "product_search_from_name",
+"inputSchema": {
+"properties": {
+"name": {},
+"query_type": {},
+"page": {},
+"amz_site": {}
+},
+"required": [
+"name"
+]
+}
+},
+{
+"name": "shopee_category_request",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"query_date": {},
+"page": {},
+"site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "tiktok_video_request",
+"inputSchema": {
+"properties": {
+"video_id": {},
+"site": {}
+},
+"required": [
+"video_id"
+]
+}
+},
+{
+"name": "walmart_product_traffic_terms",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"page": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "ali1688_product_request",
+"inputSchema": {
+"properties": {
+"product_id": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "tiktok_product_request",
+"inputSchema": {
+"properties": {
+"product_id": {},
+"site": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "favorite_keyword",
+"inputSchema": {
+"properties": {
+"keyword": {},
+"dict": {},
+"keyword_support_site": {}
+},
+"required": [
+"keyword"
+]
+}
+},
+{
+"name": "temu_category_request",
+"inputSchema": {
+"properties": {
+"node_id": {},
+"page": {},
+"site": {}
+},
+"required": [
+"node_id"
+]
+}
+},
+{
+"name": "tiktok_author_search_from_name",
+"inputSchema": {
+"properties": {
+"query_type": {},
+"name": {},
+"page": {},
+"site": {}
+},
+"required": []
+}
+},
+{
+"name": "walmart_product_detail_by_product_id",
+"inputSchema": {
+"properties": {
+"product_id": {}
+},
+"required": [
+"product_id"
+]
+}
+},
+{
+"name": "quora_answer_request",
+"inputSchema": {
+"properties": {
+"quora_id": {},
+"page": {}
+},
+"required": [
+"quora_id"
+]
+}
+}
+]

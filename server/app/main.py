@@ -51,6 +51,8 @@ from app.routers import projects as projects_router
 from app.routers import git as git_router
 from app.routers import setup as setup_router
 from app.routers import deep_analysis as deep_analysis_router
+from app.routers import selection as selection_router
+from app.routers import insight as insight_router
 from app.routers import skill_tools as skill_tools_router
 from app.routers import autofix as autofix_router
 from app.routers import lingxing as lingxing_router
@@ -131,6 +133,24 @@ async def lifespan(app: FastAPI):
             logger.info("purged %s expired audit dirs", n)
     except Exception as e:
         logger.warning("audit sweep skipped: %s", e)
+
+    # 选品评估：上次进程里没跑完的任务（协程已经不在了）标成失败，免得界面永远转圈。
+    try:
+        from app.services.selection.engine import sweep_interrupted as _sweep_selection
+        n = _sweep_selection()
+        if n:
+            logger.warning("marked %s interrupted selection jobs as failed", n)
+    except Exception as e:
+        logger.warning("selection sweep skipped: %s", e)
+
+    # 统一报告任务（市场调研 / 打法推荐 / 深度分析）：同上，没跑完的标成失败。
+    try:
+        from app.services.insight.jobs import sweep_interrupted as _sweep_insight
+        n = _sweep_insight()
+        if n:
+            logger.warning("marked %s interrupted insight jobs as failed", n)
+    except Exception as e:
+        logger.warning("insight sweep skipped: %s", e)
 
     # Rescue ghost "running" jobs left behind by a prior crash/restart:
     # _live_jobs is empty on boot, so anything status=running on disk is stale.
@@ -379,6 +399,14 @@ async def lifespan(app: FastAPI):
         _mail_task = None
         logger.warning("mail scheduler skipped: %s", e)
 
+    # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；金丝雀每周一次（花点，默认关）。
+    try:
+        from app.services.source_health import scheduler_loop as _health_loop
+        _health_task = None if skip_bg else asyncio.create_task(_health_loop(), name="source-health")
+    except Exception as e:
+        _health_task = None
+        logger.warning("source health scheduler skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -415,7 +443,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task):
+                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):
@@ -676,6 +704,7 @@ app.include_router(agents_ws_router, prefix="/api/agents", tags=["agents-ws"])
 app.include_router(ivyea_agent.router, prefix="/api/ivyea-agent", tags=["ivyea-agent"], dependencies=[Depends(require_module("agents"))])
 app.include_router(ivyea_agent.bridge_router, prefix="/api/ivyea-agent-bridge", tags=["ivyea-agent-bridge"])
 app.include_router(deep_analysis_router.router, prefix="/api/deep-analysis", tags=["deep-analysis"], dependencies=[Depends(require_module("tools"))])
+app.include_router(selection_router.router, prefix="/api/selection", tags=["selection"], dependencies=[Depends(require_module("tools"))])
 app.include_router(skill_tools_router.router, prefix="/api/skill-tools", tags=["skill-tools"], dependencies=[Depends(require_module("tools"))])
 # 定时任务：与任务台同属 agents 模块授权（本质是"让 Agent 到点自己跑一轮"）。
 app.include_router(schedules_router.router, prefix="/api", tags=["schedules"], dependencies=[Depends(require_module("agents"))])
@@ -702,6 +731,8 @@ app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])
 app.include_router(playbook_router.router, prefix="/api/playbook", tags=["playbook"])
+# 统一报告任务：市场调研 / 打法推荐对所有注册用户开放；深度分析类型在路由里按 kind 再查「分析工具」权限
+app.include_router(insight_router.router, prefix="/api/insight", tags=["insight"])
 app.include_router(home_router.router, prefix="/api/home", tags=["home"])
 app.include_router(assistant_router.router, prefix="/api/assistant", tags=["assistant"])
 app.include_router(help_router.router, prefix="/api", tags=["help"])

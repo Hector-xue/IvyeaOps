@@ -22,7 +22,7 @@
 .cap-manage-actions{display:flex;gap:8px;margin-bottom:14px}
 
 /* ── 市场看板「大盘」：趋势 + 类目快照叠成一页，外层统一滚动 ─────────────── */
-.home-merged-scroll{flex:1;min-height:0;overflow-y:auto}
+.home-merged-scroll{flex:none}
 .home-merged-scroll > .pulse-page{height:auto;overflow:visible;flex:none}
 .home-section-divider{margin:8px 28px 0;padding-top:20px;border-top:1px solid var(--b);
   font-size:var(--fs-14);font-weight:600;color:var(--t)}

@@ -493,6 +493,13 @@ def _view(cid: str, cached: Dict[str, Any], is_configured: Optional[bool]) -> Di
     extra = cached.get("extra") or {}
     if cid == "market" and extra.get("sources"):
         view["sources"] = extra["sources"]
+    if cid == "market":
+        # 连得上不等于接口没变：数据源健康查出来的「接口变了」也挂在这张卡上（只读本地文件）
+        try:
+            from app.services import source_health
+            view["health_problems"] = len(source_health.status("sorftime").get("problems") or [])
+        except Exception:   # noqa: BLE001
+            view["health_problems"] = 0
     if cid == "amazon" and extra.get("steps"):
         view["steps"] = extra["steps"]
     return view

@@ -54,7 +54,7 @@ function Change({ v, kind }: { v?: number; kind: "price" | "rank" | "count" }) {
   const up = v > 0;
   const mag = kind === "price" ? Math.abs(v).toFixed(2) : fmtVol(Math.abs(v));
   const tone = kind === "price" ? "flat" : kind === "rank" ? (up ? "bad" : "good") : (up ? "good" : "bad");
-  return <span className={"amx-chg " + tone}>{up ? "▲" : "▼"} {mag}</span>;
+  return <span className={"amx-chg " + tone}><Icon name={up ? "trend-up" : "trend-down"} size={12} strokeWidth={2} />{mag}</span>;
 }
 
 /** data-label：手机上表头藏起来，每个数字前面靠它写「价格」「月销」。 */
@@ -128,7 +128,7 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove }: {
                       )}
                     </td>
                     <Num label="月销" change={<Change v={delta.est_sales} kind="count" />}>{fmtVol(pulse!.est_sales)}</Num>
-                    <Num label="评分">{pulse!.rating != null ? <>{pulse!.rating.toFixed(1)}<span className="amx-star">★</span></> : "—"}</Num>
+                    <Num label="评分">{pulse!.rating != null ? <>{pulse!.rating.toFixed(1)}<span className="amx-star"><Icon name="star" size={11} strokeWidth={0} /></span></> : "—"}</Num>
                     <Num label="评论" change={<Change v={delta.review_count} kind="count" />}>{fmtVol(pulse!.review_count)}</Num>
                     <Num label="变体">{pulse!.variations != null ? pulse!.variations : "—"}</Num>
                     <td className="amx-when" data-label="更新">

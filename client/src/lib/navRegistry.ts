@@ -137,6 +137,14 @@ export const BOARDS: BoardEntry[] = [
     },
   },
   {
+    to: "/keywords", icon: "hash", label: "关键词策略", desc: "广告分组、出价和否定词", group: "tools", legacySection: "运营",
+    pathLabel: "~/关键词策略", keepAlive: true, ready: true,
+    scene: {
+      icon: "hash", label: "关键词策略",
+      prompt: "帮我给 ASIN  出一套美国站的广告关键词策略：分组、出价和否定词。",
+    },
+  },
+  {
     to: "/listing", icon: "listing", label: "Listing 工作台", desc: "采集、文案、整套主图", group: "tools", legacySection: "运营",
     pathLabel: "~/Listing 工作台", admin: true, key: "listing", ready: true,
     scene: {

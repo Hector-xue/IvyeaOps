@@ -26,6 +26,13 @@ logger = logging.getLogger("ivyea.services.custom_source_autoconfig")
 
 _MAX_PIPELINE_STEPS = 5
 
+# 调研流程不该排进去的工具：查账户额度、翻译、上报需求、按小时回放这类——跟市场数据无关，
+# 有的还按次扣费、要等好几分钟
+_PIPELINE_SKIP = re.compile(r"(account|quota|credit|report_missing|translate|hourly|replay|insight_resource)", re.I)
+
+# 样例 ASIN 在对方库里可能没有（默认那个在有的服务里查不到）：换一个人人都有的长销款再试一次
+_ALT_SAMPLE_ASIN = "B0BDHWDR12"
+
 # 摊平返回 JSON 的最大深度。再深的嵌套里几乎不会是卡片要的主字段，
 # 继续钻只会让别名撞名的概率变高。
 _MAX_DEPTH = 4
@@ -44,7 +51,9 @@ _PARAM_ALIASES: List[Tuple[Tuple[str, ...], str]] = [
     (("month", "datemonth", "yearmonth"), "{month}"),
     (("startdate", "begindate", "datefrom"), "{days_ago_30}"),
     (("enddate", "dateto", "date", "day", "today"), "{today}"),
-    (("nodeid", "nodeidpath", "categoryid", "cid", "node", "category", "categorypath"), "{query}"),
+    # 类目「名称」可以拿查询词去填；类目「ID」不行——拿关键词当类目 ID 传过去，对方要么报错、
+    # 要么按一个不存在的类目跑（西柚有个工具单次扣 5 点、最长等 5 分钟，就是这样被误排进调研流程的）
+    (("category", "categorypath", "categoryname"), "{query}"),
     (("size", "pagesize", "limit", "topn", "top", "num", "count", "rows", "perpage"), "{top_n}"),
     (("page", "pageno", "pagenum", "pageindex", "currentpage"), 1),
 ]
@@ -70,7 +79,9 @@ _FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
     # 商品
     "title": ("title", "productname", "itemname", "name", "商品标题", "标题"),
     "brand": ("brand", "brandname", "品牌"),
-    "image": ("zoomimageurl", "imageurl", "mainimage", "image", "img", "picture", "主图", "图片"),
+    # 商品主图的专名排在通用的 imageurl 前面：西柚的返回里 imageUrl 是类目缩略图，bigPicUrl 才是商品主图
+    "image": ("zoomimageurl", "bigpicurl", "mainimage", "imageurl", "image", "img", "picture",
+              "smallpicurl", "主图", "图片"),
     "price": ("price", "currentprice", "sellprice", "amount", "avgprice", "价格", "售价"),
     "bsr": ("bsrrank", "bsr", "bigrank", "mainrank", "rank", "ranking", "大类排名", "排名"),
     "bsr_category": ("bsrlabel", "bsrcategory", "maincategory", "categoryname", "大类目", "类目"),
@@ -86,12 +97,16 @@ _FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
     "inventory": ("inventory", "stock", "quantity", "库存"),
     # 关键词
     "monthly_search_volume": ("searches", "searchvolume", "monthlysearches", "searchcount",
-                              "月搜索量", "搜索量"),
-    "recommended_cpc_bid": ("bid", "suggestedbid", "averagecpc", "cpc", "推荐cpc竞价", "竞价"),
+                              "月搜索量", "搜索量", "weeklysearchvolume"),
+    # 带点的别名按路径末两段匹配：costPerClick 是个对象，真正的数在 costPerClick.value
+    "recommended_cpc_bid": ("bid", "suggestedbid", "averagecpc", "cpc", "costperclick.value",
+                            "推荐cpc竞价", "竞价"),
     "purchase_rate": ("purchaserate", "buyrate", "conversionrate", "cvr", "购买率", "转化率"),
-    "competition_index": ("competitionindex", "competition", "competitiveness", "竞争度"),
+    "competition_index": ("competitionindex", "competition", "competitiveness", "competitivedifficulty",
+                          "竞争度", "竞争难度"),
     "keyword": ("keywords", "keyword", "word", "term", "searchterm", "关键词"),
-    "monthly_search": ("searches", "searchvolume", "monthlysearches", "月搜索量", "搜索量"),
+    "monthly_search": ("searches", "searchvolume", "monthlysearches", "月搜索量", "搜索量",
+                       "weeklysearchvolume"),
     "cpc": ("bid", "cpc", "averagecpc", "suggestedbid", "竞价"),
     "seasonality": ("marketperiod", "season", "seasonality", "季节性"),
     "evidence_sales": ("purchases", "monthlypurchases", "orders", "月购买量", "购买量"),
@@ -101,7 +116,7 @@ _FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
     "node_id_path": ("nodeidpath", "categorypath", "类目路径"),
     "avg_price": ("avgprice", "averageprice", "均价", "平均价格"),
     "total_sales": ("totalunits", "totalsales", "sales", "总销量", "销量"),
-    "search_volume": ("searches", "searchvolume", "monthlysearches", "搜索量"),
+    "search_volume": ("searches", "searchvolume", "monthlysearches", "搜索量", "weeklysearchvolume"),
     # 序列
     "day": ("date", "day", "time", "month", "dt", "datetime", "日期", "月份", "时间"),
     "value": ("searchvolume", "searches", "search", "parentunitsales", "childunitsales",
@@ -118,6 +133,11 @@ _NUMERIC_TARGETS = {
     "monthly_search", "cpc", "evidence_sales", "avg_price", "total_sales", "search_volume",
     "value", "purchase_evidence",
 }
+
+
+# 口径换算：对方给的是周量，我们的字段是月量。只在命中这个别名时换算（排在别名表最后，
+# 有真正的月量字段时优先用月量）。
+_ALIAS_SCALE: Dict[str, float] = {"weeklysearchvolume": round(52 / 12, 4)}
 
 
 # ── 能力 → 工具的挑选规则 ───────────────────────────────────────────────────
@@ -234,6 +254,10 @@ def build_args(schema: Any) -> Tuple[Dict[str, Any], List[str]]:
             unresolved.extend(inner_missing)
             continue
         value = _placeholder_for(name)
+        # 参数声明成数组（asins / keywords）就传数组：传成字符串，对方直接回「must be a string array」，
+        # 这项能力就被判成「没配成」——西柚的 ASIN 卡片、关键词卡片就是这么漏掉的
+        if value is not None and isinstance(spec, dict) and spec.get("type") == "array" and isinstance(value, str):
+            value = [value]
         if value is not None:
             args[name] = value
         elif name in required:
@@ -247,6 +271,8 @@ def _inputs_of(args: Dict[str, Any]) -> set:
     for value in args.values():
         if isinstance(value, dict):
             found |= _inputs_of(value)
+        elif isinstance(value, list):
+            found |= _inputs_of({str(i): v for i, v in enumerate(value)})
         elif isinstance(value, str):
             found |= set(re.findall(r"\{(\w+)\}", value))
     return found
@@ -299,26 +325,32 @@ def match_fields(sample: Any, targets: Tuple[str, ...]) -> Tuple[Dict[str, str],
     flat = flatten(sample)
     # 浅的优先：同名字段出现在多层时，外层几乎总是主字段。
     ordered = sorted(flat.items(), key=lambda kv: (kv[0].count("."), len(kv[0])))
-    mapping: Dict[str, str] = {}
+    mapping: Dict[str, Any] = {}
     missing: List[str] = []
     for target in targets:
         aliases = _FIELD_ALIASES.get(target, (target,))
         hit = None
+        hit_alias = ""
         for alias in aliases:          # 别名顺序即优先级，先命中先用
             for path, value in ordered:
-                leaf = _norm(path.split(".")[-1].split("[")[0])
-                if leaf != alias:
+                segs = [_norm(p.split("[")[0]) for p in path.split(".")]
+                if "." in alias:       # 按末两段匹配（costperclick.value）
+                    if ".".join(segs[-2:]) != alias:
+                        continue
+                elif segs[-1] != alias:
                     continue
                 if value is None or value == "":
                     continue
                 if target in _NUMERIC_TARGETS and not _is_number(value):
                     continue
                 hit = path
+                hit_alias = alias
                 break
             if hit:
                 break
         if hit:
-            mapping[target] = hit
+            scale = _ALIAS_SCALE.get(hit_alias)
+            mapping[target] = {"path": hit, "scale": scale} if scale else hit
         else:
             missing.append(target)
     return mapping, missing
@@ -424,14 +456,22 @@ async def _try_capability(
     # 只试前三名：再往下分数已经很低，每试一个都是一次真实调用（要花钱/配额）。
     for _score, tool, args in pool["scored"][:3]:
         name = str(tool.get("name"))
-        try:
-            payload = await _mcp.call_tool(state, name, _provider.render_args(args, variables))
-        except Exception as exc:              # noqa: BLE001 — 换下一个候选继续试
-            last_error = f"调用 {name} 失败：{exc}"
-            last_reason = "call_failed"
+        tries = [variables]
+        if rule["needs"] == "asin" and variables.get("asin") != _ALT_SAMPLE_ASIN:
+            tries.append({**variables, "asin": _ALT_SAMPLE_ASIN})
+        built = None
+        for vars_ in tries:
+            try:
+                payload = await _mcp.call_tool(state, name, _provider.render_args(args, vars_))
+            except Exception as exc:          # noqa: BLE001 — 换样例 / 换下一个候选继续试
+                last_error = f"调用 {name} 失败：{exc}"
+                last_reason = "call_failed"
+                continue
+            built = _build_spec(rule, payload, name, args, envelope)
+            if built["enough"]:
+                break
+        if built is None:
             continue
-
-        built = _build_spec(rule, payload, name, args, envelope)
         if not built["enough"]:
             last_error = (f"{name} 调通了，但返回里认不出"
                           + "、".join(built["must"] or ["需要的字段"]))
@@ -491,14 +531,18 @@ async def remap_capability(cfg: Dict[str, Any], cap_id: str, tool_name: str,
     }
 
 
-def _pipeline_steps(tools: List[Dict[str, Any]], want_input: str) -> List[Dict[str, Any]]:
+def _pipeline_steps(tools: List[Dict[str, Any]], want_input: str,
+                    limit: int = _MAX_PIPELINE_STEPS) -> List[Dict[str, Any]]:
     """采集管道：把所有"参数填得上、且吃这个输入"的工具排进去。
 
     这里不做字段映射 —— 采集结果是整包交给 AI 写报告的，AI 直接读原始 JSON。
     所以宁可多带几个工具，信息多一点报告就厚一点。
     """
-    steps = []
-    for tool in tools:
+    picked = []
+    for order, tool in enumerate(tools):
+        name = str(tool.get("name"))
+        if _PIPELINE_SKIP.search(name):
+            continue
         args, unresolved = build_args(tool.get("inputSchema"))
         if unresolved:
             continue
@@ -507,12 +551,15 @@ def _pipeline_steps(tools: List[Dict[str, Any]], want_input: str) -> List[Dict[s
             continue
         if want_input == "keyword" and ("asin" in inputs or not ({"keyword", "query"} & inputs)):
             continue
+        # 按相关度挑，而不是按工具清单的顺序挑前 5 个
+        low = name.lower()
+        score = (2 if want_input in low else 0) + (1 if any(w in low for w in ("info", "detail")) else 0) \
+            + (0.5 if any(w in low for w in ("trend", "traffic", "order", "sales")) else 0)
         description = str(tool.get("description") or "").strip()
-        label = re.split(r"[。\n.;；,，]", description)[0][:16] or str(tool.get("name"))
-        steps.append({"label": label, "tool": str(tool.get("name")), "args": args})
-        if len(steps) >= _MAX_PIPELINE_STEPS:
-            break
-    return steps
+        label = re.split(r"[。\n.;；,，：:]", description)[0][:16] or name
+        picked.append((-score, order, {"label": label, "tool": name, "args": args}))
+    picked.sort(key=lambda x: (x[0], x[1]))
+    return [step for _s, _o, step in picked[:limit]]
 
 
 def _pick_probe_tool(tools: List[Dict[str, Any]]) -> Optional[Tuple[str, Dict[str, Any]]]:
@@ -571,8 +618,25 @@ async def autoconfigure(cfg: Dict[str, Any], sample_keyword: str,
             if outcome.get("ok"):
                 capabilities[outcome["id"]] = outcome["spec"]
 
+        # 调研流程的每一步也真调一次，调不通的不收：以前只看参数能不能填就收进来，
+        # 缺必要参数的工具（比如要 cycleFilter）每次调研都白报一次错
+        pipelines: Dict[str, List[Dict[str, Any]]] = {}
+        for cap_id, want in (("keyword_pipeline", "keyword"), ("asin_pipeline", "asin")):
+            ok_steps: List[Dict[str, Any]] = []
+            for step in _pipeline_steps(tools, want, limit=_MAX_PIPELINE_STEPS + 3):
+                try:
+                    payload = await _mcp.call_tool(state, step["tool"], _provider.render_args(step["args"], variables))
+                except Exception:              # noqa: BLE001 — 调不通就不收
+                    continue
+                if _mcp.unwrap(payload, envelope) in (None, "", [], {}):
+                    continue
+                ok_steps.append(step)
+                if len(ok_steps) >= _MAX_PIPELINE_STEPS:
+                    break
+            pipelines[cap_id] = ok_steps
+
     for cap_id, want in (("keyword_pipeline", "keyword"), ("asin_pipeline", "asin")):
-        steps = _pipeline_steps(tools, want)
+        steps = pipelines.get(cap_id) or []
         if steps:
             capabilities[cap_id] = {"steps": steps}
             results.append({"id": cap_id, "label": _CAP_LABELS[cap_id], "ok": True,
@@ -580,7 +644,7 @@ async def autoconfigure(cfg: Dict[str, Any], sample_keyword: str,
                             "matched": len(steps), "missing": []})
         else:
             results.append({"id": cap_id, "label": _CAP_LABELS[cap_id], "ok": False,
-                            "error": "没有找到吃这类输入的工具"})
+                            "error": "没有找到吃这类输入、而且调得通的工具"})
 
     from app.services import custom_source_registry as _registry
     surfaces = _registry.derive_surfaces(capabilities)

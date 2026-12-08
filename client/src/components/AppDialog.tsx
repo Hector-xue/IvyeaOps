@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import { useEffect, useRef, type ReactNode } from "react";
 
 /**
@@ -76,7 +77,7 @@ export default function AppDialog({
         {nav && (
           <div className="app-dialog-nav">
             {dismissible && (
-              <button className="app-dialog-close" onClick={onClose} title="关闭（Esc）" aria-label="关闭">✕</button>
+              <button className="app-dialog-close" onClick={onClose} title="关闭（Esc）" aria-label="关闭"><Icon name="x" size={16} /></button>
             )}
             {nav}
           </div>
@@ -87,7 +88,7 @@ export default function AppDialog({
             <span className="app-dialog-title">{title}</span>
             {!nav && dismissible && (
               <button className="app-dialog-close app-dialog-close-inline" onClick={onClose}
-                      title="关闭（Esc）" aria-label="关闭">✕</button>
+                      title="关闭（Esc）" aria-label="关闭"><Icon name="x" size={16} /></button>
             )}
           </div>
           <div className="app-dialog-body">{children}</div>

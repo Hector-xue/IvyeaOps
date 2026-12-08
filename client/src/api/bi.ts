@@ -92,7 +92,7 @@ export interface BiStatus {
     currency: string;
     last_error: { sid: number; day: string; error: string; synced_at: number } | null;
   };
-  stores: { sid: number; name: string; country: string; currency: string }[];
+  stores: { sid: number; name: string; country: string; currency: string; group_key?: string; group_name?: string; erp_name?: string }[];
 }
 
 export type BiFilter = { start: string; end: string; sids: number[]; compare: boolean };

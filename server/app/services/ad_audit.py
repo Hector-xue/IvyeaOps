@@ -18,7 +18,7 @@ Design
 ------
 - Single global lock **shared with ASIN audit** so only one heavy agent
   runs at a time (single-seat operator).
-- Each job dir: ``~/.hermes/ivyea-ops-data/ad-audits/<job_id>/``
+- Each job dir: ``{data_dir}/ad-audits/<job_id>/``（旧位置 ~/.hermes/ivyea-ops-data 见 app/core/audit_paths.py）
   - ``meta.json``       (full state + user context)
   - ``preview.json``    (detected ad_type / date range / columns)
   - ``raw.<ext>``       (uploaded report, kept for reproducibility)
@@ -30,6 +30,7 @@ Design
 """
 from __future__ import annotations
 
+from app.core.audit_paths import audit_root
 from app.core.proc import no_window_kwargs
 
 import asyncio
@@ -57,9 +58,9 @@ from app.services.runners import (
     resolve_with_pref,
 )
 
-# 路径沿用 ~/.hermes/ivyea-ops-data 只是历史落盘位置（存的是 IvyeaOps 自己的
-# job 数据），与 hermes 这个程序无关；改路径要搬历史数据，故保持不动。
-AD_AUDIT_ROOT = Path.home() / ".hermes" / "ivyea-ops-data" / "ad-audits"
+# 任务目录在 {data_dir}/ad-audits；旧位置 ~/.hermes/ivyea-ops-data 里的历史首次启动时复制过来
+# （旧目录保留），见 app/core/audit_paths.py。
+AD_AUDIT_ROOT = audit_root("ad-audits", "IVYEA_OPS_AD_AUDIT_ROOT")
 AD_AUDIT_ROOT.mkdir(parents=True, exist_ok=True)
 
 logger = logging.getLogger(__name__)
@@ -164,6 +165,22 @@ def _write_meta(job: AdJob) -> None:
         json.dumps(job.to_meta(), ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+#: 用户点了「停止」的任务 id。不放进任务对象：AdJob 用 asdict 落 meta，标记不该写盘。
+_cancel_requested: set = set()
+
+
+def cancel_job(job_id: str) -> bool:
+    """请求停止一个还在跑的任务。运行循环最多 2 秒内看到，停掉子进程、状态记为 cancelled。
+    任务不在跑（已结束 / 不存在 / 是重启前留下的）返回 False。"""
+    job = _live_jobs.get(job_id)
+    if job is None or job.status not in ("queued", "running"):
+        return False
+    _cancel_requested.add(job_id)
+    job.progress = "正在停止…"
+    _write_meta(job)
+    return True
+
 
 
 def _read_meta(job_id: str) -> Optional[Dict[str, Any]]:
@@ -932,8 +949,20 @@ async def _run_agent(job: AdJob) -> None:
         buf_bytes = 0
 
     timed_out = False
+    cancelled = False
     try:
         while True:
+            # 用户点了「停止」：只停我们自己起的这个子进程（先 SIGTERM，5 秒不退再 kill）
+            if job.job_id in _cancel_requested:
+                cancelled = True
+                try:
+                    proc.send_signal(signal.SIGTERM)
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                break
             if time.monotonic() - start > HARD_TIMEOUT_SEC:
                 timed_out = True
                 try:
@@ -969,6 +998,13 @@ async def _run_agent(job: AdJob) -> None:
         rc = await proc.wait()
         job.finished_at = _now_iso()
 
+        if cancelled:
+            _cancel_requested.discard(job.job_id)
+            job.status = "cancelled"
+            job.progress = "已停止"
+            job.error = "已手动停止（已经调用过的数据源点数不退）"
+            _write_meta(job)
+            return
         if timed_out:
             job.status = "failed"
             job.error = f"timeout after {HARD_TIMEOUT_SEC}s"

@@ -46,6 +46,20 @@
   --ds-series-4: #7a5bc7;
   --ds-series-prev: #9aa394;
   --ds-grid: color-mix(in srgb, var(--t) 7%, transparent);
+
+  /* 图表的语义色（v4.1）：图表组件只认这几个名字，每套主题各自给值。
+     指标按「家族」取色 —— 同一类指标在哪张图里都是同一个颜色（颜色跟着实体走），
+     不同标签页的主色因此自然拉开：销售 = 绿、流量 = 蓝、广告 = 紫、退款 = 橙。 */
+  --viz-fill: var(--ds-series-1);
+  --viz-fill-soft: color-mix(in srgb, var(--viz-fill) 14%, transparent);
+  --viz-sales: var(--ds-series-1);
+  --viz-traffic: var(--ds-series-2);
+  --viz-refund: var(--ds-series-3);
+  --viz-ads: var(--ds-series-4);
+  --viz-neg: var(--ds-bad);
+  --viz-neg-soft: color-mix(in srgb, var(--viz-neg) 12%, transparent);
+  --viz-warn: var(--ds-warn);
+  --viz-warn-soft: color-mix(in srgb, var(--viz-warn) 14%, transparent);
 }
 :root[data-mode="dark"] {
   --ds-page: var(--bg);
@@ -63,7 +77,9 @@
    21px）。在内容区里把它们统一折到规范的三档：说明 13 / 正文 14 / 标题 16。 */
 :root .content:not(.content-fullpage) {
   background: var(--ds-page) !important;
-  padding: 28px 36px 56px !important;
+  /* 上 / 左右内边距写成变量：吸顶页头（ds-craft §2）要用负外边距吃掉它们，两处必须同值 */
+  --cpt: 28px; --cpx: 36px;
+  padding: var(--cpt) var(--cpx) 56px !important;
   --fs-7: 13px; --fs-75: 13px; --fs-8: 13px; --fs-85: 13px; --fs-9: 13px; --fs-95: 13px;
   --fs-10: 14px; --fs-105: 14px; --fs-11: 14px; --fs-115: 14px; --fs-12: 14px; --fs-125: 14px; --fs-13: 14px;
   --fs-135: 16px; --fs-14: 16px; --fs-15: 16px; --fs-16: 16px;
@@ -437,7 +453,7 @@
   .ds-grid.c3, .ds-grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  :root .content:not(.content-fullpage) { padding: 16px 16px 40px !important; }
+  :root .content:not(.content-fullpage) { --cpt: 16px; --cpx: 16px; padding: var(--cpt) var(--cpx) 40px !important; }
   .ds-grid.c2, .ds-grid.c3, .ds-grid.c4 { grid-template-columns: 1fr; }
   :root .content :is(.ptitle, .home-title, .market-title, .listing-page-title, .bi-title, .ib-title) { font-size: 18px !important; }
   :root .content :is(.bi-kpi-v, .ov-kpi-v, .cp-kpi-v, .kg-metric-value, .pulse-summary-val) { font-size: 20px !important; }
@@ -481,9 +497,18 @@
 .trendc .lc-axis { font-size: 12px; fill: var(--ds-ink-3); font-family: inherit; }
 .trendc .lc-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 8px; font-size: var(--ds-fs-cap); color: var(--ds-ink-2); }
 .trendc .lc-legend-item { display: inline-flex; align-items: center; gap: 6px; }
-.trendc .lc-dot { width: 10px; height: 3px; border-radius: 2px; display: inline-block; border: 0 solid; }
-.trendc .lc-dot.dashed { height: 0; border-top-width: 2px; border-top-style: dashed; width: 12px; }
+.trendc .lc-dot, .trendc-tip .lc-dot { width: 10px; height: 3px; border-radius: 2px; display: inline-block; border: 0 solid; flex-shrink: 0; }
+.trendc .lc-dot.dashed, .trendc-tip .lc-dot.dashed { height: 0; border-top-width: 2px; border-top-style: dashed; width: 12px; }
 .trendc .lc-empty { padding: 40px 0; text-align: center; color: var(--ds-ink-3); font-size: var(--ds-fs-cap); }
+/* v4.1 图表结构：网格是发丝实线（不用虚线，虚线会和「上一期」虚线混）；0 基线深一档，
+   有负数时读图的人一眼看到正负分界；柱图悬停时整槽铺一层浅底，其余柱淡出。 */
+.trendc .lc-grid { stroke: var(--ds-grid); stroke-width: 1; shape-rendering: crispEdges; }
+.trendc .lc-grid.zero { stroke: color-mix(in srgb, var(--ds-ink) 18%, transparent); }
+.trendc .lc-band { fill: color-mix(in srgb, var(--ds-ink) 4%, transparent); }
+.trendc .lc-bars path { transition: opacity .12s; }
+.trendc .lc-bars path.dim { opacity: .38; }
+.trendc .lc-cross { stroke: color-mix(in srgb, var(--ds-ink) 28%, transparent); stroke-width: 1; }
+.trendc .lc-dot.sq, .trendc-tip .lc-dot.sq { width: 8px; height: 8px; border-radius: 2px; }
 .trendc-tip {
   position: absolute; top: 28px; z-index: 5; pointer-events: none; min-width: 150px;
   background: var(--ds-card); border: 1px solid var(--ds-line); border-radius: 8px;
@@ -613,3 +638,11 @@
 :root .content [style*="border-radius: 8px"]:not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
 :root .content .hs-agent-tools-hd > span { font-weight: 600 !important; }
 :root .content :is(code, .cds-id):not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
+
+/* 图表全零时的占位（v4.1b）：家族色 14% 的占位柱 + 居中一行说明 */
+.lc-ghost path { opacity: .14; }
+.lc-zero-note {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
+  padding: 6px 12px; border-radius: 999px; font-size: 13px; color: var(--ds-ink-2, #3a3d41);
+  background: var(--ds-card, #fff); box-shadow: 0 0 0 1px var(--ds-line, #e7eaee), 0 1px 2px rgb(20 20 20 / .06);
+}

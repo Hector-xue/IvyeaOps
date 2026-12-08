@@ -1,9 +1,11 @@
+import Icon from "../../../components/Icon";
 // 经营分析各标签共用的件：指标定义、指标面板、可排序表格。
 import { useMemo, useState } from "react";
 import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
-import TrendChart, { prevColor, seriesColor, type TrendSeries } from "../home/TrendChart";
+import TrendChart, { familyColor, prevColor, type TrendSeries, type VizFamily } from "../home/TrendChart";
 import { fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
 import { Legend, MetricBoard, ProductCell, type MetricItem, type DeltaTone } from "../../../components/ds";
+import Flag from "../../../components/Flag";
 
 export type MetricKey = keyof BiMetrics;
 
@@ -34,6 +36,22 @@ export const M: Record<string, MetricDef> = {
   return_count: { key: "return_count", label: "退款量", kind: "num", good: "down" },
   refund_rate: { key: "refund_rate", label: "退款率", kind: "pct", good: "down", hint: "退款量 ÷ 销量" },
 };
+
+/**
+ * 指标家族（v4.1）：决定这个指标在图里用什么颜色。同一类指标在哪张图里都是同一个颜色，
+ * 于是「销售与流量」页是绿 + 蓝、「广告」页是紫 —— 颜色跟着指标走，不跟着位置走。
+ * 毛利归到销售（绿）；亏损的天由柱图自己换成珊瑚红。
+ */
+const FAMILY: Partial<Record<MetricKey, VizFamily>> = {
+  sessions_total: "traffic", page_views_total: "traffic", cvr: "traffic", buy_box: "traffic",
+  spend: "ads", ad_sales_amount: "ads", acos: "ads", tacos: "ads", roas: "ads", cpc: "ads", ctr: "ads", ad_order_share: "ads",
+  return_count: "refund", refund_rate: "refund",
+};
+export const metricColor = (def: MetricDef) => familyColor(FAMILY[def.key] || "sales");
+/** 累计类的量画柱（每天各是各的一份），比率 / 单价画线（连续变化的水平）。 */
+const BAR_KEYS = new Set<MetricKey>(["amount", "order_items", "volume", "sessions_total", "page_views_total", "spend",
+  "ad_sales_amount", "predict_gross_profit", "gross_profit", "return_count"]);
+export const chartKind = (def: MetricDef): "bar" | "line" => (BAR_KEYS.has(def.key) ? "bar" : "line");
 
 export function fmtMetric(def: MetricDef, v: number | null | undefined, currency: string): string {
   if (def.kind === "money") return fmtMoney(v ?? null, currency);
@@ -69,12 +87,23 @@ export function fmtHeadline(def: MetricDef, v: number | null | undefined, curren
 
 export type MetricGroup = { label?: string; defs: MetricDef[] };
 
-export function metricItems(groups: MetricGroup[], cur: BiMetrics, prev: BiMetrics | undefined, currency: string): MetricItem[] {
+export function metricItems(groups: MetricGroup[], cur: BiMetrics, prev: BiMetrics | undefined, currency: string, series?: BiDay[]): MetricItem[] {
   return groups.flatMap((g) => g.defs.map((d) => ({ d, group: g.label }))).map(({ d, group }) => ({
     key: d.key, label: d.label, hint: d.hint, group,
     value: fmtHeadline(d, cur[d.key] as number | null, currency),
     delta: prev ? deltaOf(d, cur[d.key] as number | null, prev[d.key] as number | null) : null,
+    color: metricColor(d),
+    spark: series ? sparkOf(series, d.key) : undefined,
   }));
+}
+
+/** 迷你走势：按天的点太密（90 天），按段取平均压到最多 16 个点，看形状就够。 */
+function sparkOf(series: BiDay[], key: MetricKey): number[] | undefined {
+  const v = pointsOf(series, key).map((p) => p.value);
+  if (v.length < 3) return undefined;
+  const k = Math.max(1, Math.ceil(v.length / 16)), out: number[] = [];
+  for (let i = 0; i < v.length; i += k) { const seg = v.slice(i, i + k); out.push(seg.reduce((a, b) => a + b, 0) / seg.length); }
+  return out.length >= 3 ? out : undefined;
 }
 
 /** 某个指标的按天点。没同步完的天不画 —— 画成 0 会让人以为那天没卖。 */
@@ -95,11 +124,13 @@ export function BiMetricBoard({ groups, cur, prev, series, prevSeries, currency,
   const defs = useMemo(() => groups.flatMap((g) => g.defs), [groups]);
   const [sel, setSel] = useState<string>(defs[0].key);
   const def = defs.find((d) => d.key === sel) || defs[0];
-  const items = useMemo(() => metricItems(groups.length > 1 ? groups : groups.map((g) => ({ defs: g.defs })), cur, prev, currency),
-    [groups, cur, prev, currency]);
+  const items = useMemo(() => metricItems(groups.length > 1 ? groups : groups.map((g) => ({ defs: g.defs })), cur, prev, currency, series),
+    [groups, cur, prev, currency, series]);
+  const color = metricColor(def);
+  const kind = chartKind(def);
   const chart: TrendSeries[] = useMemo(() => {
     const fmt = (n: number) => fmtMetric(def, n, currency);
-    const out: TrendSeries[] = [{ name: def.label, fmt, points: pointsOf(series, def.key), color: seriesColor(0) }];
+    const out: TrendSeries[] = [{ name: def.label, fmt, points: pointsOf(series, def.key), color: metricColor(def) }];
     // 上一期按「第几天」对齐到本期的日期上
     if (prevSeries && prevSeries.length === series.length) {
       out.push({
@@ -115,12 +146,12 @@ export function BiMetricBoard({ groups, cur, prev, series, prevSeries, currency,
       items={items} selected={def.key} onSelect={setSel}
       chartTitle={<>{def.label}<small>每日</small></>}
       chartAside={<Legend items={[
-        { label: "本期", color: seriesColor(0) },
+        { label: "本期", color, square: kind === "bar" },
         ...(hasPrev ? [{ label: "上一期", color: prevColor(), dashed: true }] : []),
       ]} />}
       footnote={footnote}
     >
-      {series.length ? <TrendChart series={chart} height={260} legend={false} fill /> : null}
+      {series.length ? <TrendChart series={chart} height={260} legend={false} fill kind={kind} /> : null}
     </MetricBoard>
   );
 }
@@ -131,14 +162,14 @@ export function rowLabel(r: BiRow, dim: "asin" | "parent" | "store") {
   if (dim === "store") {
     return (
       <div className="bi-store-cell">
-        <span className="bi-store-mark">{(r.country || r.store || "?").slice(0, 2).toUpperCase()}</span>
+        <Flag code={[r.country as string | undefined, r.store as string | undefined]} />
         <span className="bi-store-name">{r.store}</span>
       </div>
     );
   }
   const code = dim === "parent" ? r.parent_asin || "" : r.asin || "";
   return (
-    <ProductCell image={r.image} title={r.item_name || code} asin={code} sub={r.store}
+    <ProductCell size={30} image={r.image} title={r.item_name || code} asin={code} sub={r.store}
                  to={dim === "asin" && code ? `/asin/${encodeURIComponent(code)}` : null} />
   );
 }
@@ -150,7 +181,7 @@ export function BiTableView({ rows, cols, dim, sort, desc, onSort, currency, com
   const head = (key: string, label: string, hint?: string, can = true) => (
     <th key={key} className={"num" + (can ? " sortable" : "") + (sort === key ? " on" : "")}
         title={hint} onClick={() => can && onSort(key)} aria-sort={sort === key ? (desc ? "descending" : "ascending") : undefined}>
-      {label}{sort === key && <span className="dsx-sort">{desc ? "↓" : "↑"}</span>}
+      {label}{sort === key && <span className="dsx-sort"><Icon name={desc ? "arrow-down" : "arrow-up"} size={12} strokeWidth={2} /></span>}
     </th>
   );
   return (

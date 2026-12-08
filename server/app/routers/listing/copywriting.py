@@ -18,7 +18,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -229,6 +229,23 @@ async def _analyze_images_vision(image_paths: list[str], product_type: str) -> d
     return {"mode": mode, "features": [text[:500]], "raw": text, "vision_tier": vision_tier()}
 
 
+
+#: 竞品数据进文案 prompt 时只留这些字段。Sorftime 的返回带一大段 doc（字段说明），
+#: 原样 json.dumps 再截 3000 字，前 3000 字几乎全是说明，真正的竞品数据被截掉了。
+_DETAIL_KEEP = ("asin", "title", "brand", "price", "monthly_sales_volume", "star_rating", "review_count",
+                "sub_category", "variation_count", "badges", "sub_title")
+
+
+def _compact_competitor(tool: str, payload: Any) -> Any:
+    from app.services.sorftime_service import record, rows, unwrap
+    if tool == "product_detail":
+        kv = record(payload)
+        return {k: kv[k] for k in _DETAIL_KEEP if kv.get(k) not in (None, "", [])}
+    if tool == "competitor_product_keywords":
+        return [{"keyword": r.get("keyword"), "monthly_search_volume": r.get("monthly_search_volume")}
+                for r in rows(payload)[:15] if r.get("keyword")]
+    return unwrap(payload)
+
 async def _fetch_competitor_data(asins: list[str], marketplace: str) -> dict:
     """Fetch competitor product/keyword data via sorftime. Fails gracefully."""
     from app.services.sorftime_service import _make_client, _safe_call
@@ -253,10 +270,7 @@ async def _fetch_competitor_data(asins: list[str], marketplace: str) -> dict:
                     text = str(val)
                     if "请调用对应的工具" in text or text.strip().startswith("分析一个产品的方法"):
                         continue
-                    asin_key = name
-                    if asin_key not in results:
-                        results[asin_key] = []
-                    results[asin_key].append(val)
+                    results.setdefault(name, []).append(_compact_competitor(name, val))
     except Exception as exc:
         errors.append(str(exc))
     return {"data": results, "errors": errors, "available": bool(results)}

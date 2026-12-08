@@ -38,7 +38,7 @@
   --x-ease: cubic-bezier(.2, .7, .2, 1);
 }
 /* 常春藤（默认主题）：直接取 Kit 的纸与墨，比从旧变量混出来的更准 */
-:root[data-theme="ivy-light"] {
+:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
   --x-canvas: rgb(244 245 239);
   --x-card: #fff;
   --x-line: rgb(22 27 18 / .085);
@@ -68,13 +68,38 @@
 
 .dsx-num { font-family: var(--x-num); font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1, "cv11" 1; letter-spacing: 0; }
 
-/* ── 2. 页头三段式 ───────────────────────────────────────────────────────── */
-.dsx-head { margin: 0 0 20px; }
-.dsx-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; min-height: 36px; }
-.dsx-head-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; min-width: 0; }
-.dsx-title { font-size: 22px; font-weight: 600; line-height: 1.3; color: var(--x-ink); letter-spacing: 0; margin: 0; }
-.dsx-head-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--x-ink-3); }
+/* ── 2. 页头：一行、吸顶（2026-12-03，见 components/ds PageHeader 的注释）────────────
+   ┌ 标题 ┐  标签 标签 标签 ……………………………… 工具 · 操作
+   └ 状态 ┘
+   · 吸顶：在 .content 这个滚动容器里 sticky；用负外边距吃掉 .content 的上 / 左右内边距
+     （变量 --cpt / --cpx 定义在 ds.css），底色铺满整条，内容从它下面滚过去。
+   · 高度：一行 56px。全站所有板块同一个高度 —— 这是这次改版要的「一致」。
+   · 标签：和标题同一行；选中线压在整行底边的发丝线上。
+   · 窄屏（≤900）不吸顶：手机上一行放不下会折成两三行，吸住就常年占掉小半屏。 */
+.dsx-head { margin: 0 0 16px; }
+.content .dsx-head {
+  /* sticky 的吸附线是滚动容器的**内容框**（已扣掉 padding），top:0 会停在 28px 处 —— 所以要减回去 */
+  position: sticky; top: calc(-1 * var(--cpt, 28px)); z-index: 30;
+  margin: calc(-1 * var(--cpt, 28px)) calc(-1 * var(--cpx, 36px)) 18px;
+  padding: 0 var(--cpx, 36px);
+  background: color-mix(in srgb, var(--x-canvas, #fff) 90%, transparent);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.4) blur(14px);
+}
+.dsx-head-row {
+  display: flex; align-items: stretch; flex-wrap: wrap; gap: 0 28px;
+  min-height: 56px; border-bottom: 1px solid var(--x-line);
+}
+.dsx-head-main { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; flex: 0 1 auto; padding: 7px 0; }
+.dsx-title { font-size: 18px; font-weight: 600; line-height: 24px; color: var(--x-ink); letter-spacing: 0; margin: 0; white-space: nowrap; }
+.dsx-head-meta {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 0 12px; min-width: 0; max-width: 440px; overflow: hidden;
+  font-size: 12px; line-height: 17px; color: var(--x-ink-3);
+}
 .dsx-meta-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dsx-head-meta > .dsx-meta-item:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; }
+.dsx-head-meta > .dsx-meta-item:last-child > .dsx-dot { margin-right: 6px; vertical-align: 1px; }
+.dsx-head-end { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 9px 0; min-width: 0; }
 .dsx-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .dsx-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; background: var(--x-ink-3); }
 .dsx-dot.good { background: var(--x-good); box-shadow: 0 0 0 3px var(--x-good-soft); }
@@ -83,25 +108,50 @@
 .dsx-dot.idle { background: color-mix(in srgb, var(--x-ink-3) 60%, transparent); }
 .dsx-dot.brand { background: var(--x-brand); box-shadow: 0 0 0 3px var(--x-brand-soft); }
 .dsx-dot.info { background: var(--x-info); box-shadow: 0 0 0 3px var(--x-info-soft); }
-.dsx-dot.info { background: var(--x-info); box-shadow: 0 0 0 3px var(--x-info-soft); }
 
-.dsx-tabs { display: flex; gap: 28px; margin-top: 14px; border-bottom: 1px solid var(--x-line); overflow-x: auto; scrollbar-width: none; }
+/* 标签在页头那一行里：撑满行高，文字垂直居中，选中线贴底。
+   nav 是横滑容器（overflow 会连带裁掉 y 方向），所以选中线画在 bottom:0 而不是 -1px。 */
+.dsx-tabs { display: flex; align-items: stretch; gap: 24px; margin: 0; border: 0; overflow-x: auto; scrollbar-width: none; min-width: 0; flex: 0 1 auto; }
 .dsx-tabs::-webkit-scrollbar { display: none; }
 .dsx-tab {
   position: relative; display: inline-flex; align-items: center; gap: 6px;
-  padding: 10px 0 12px; border: 0; background: none; cursor: pointer; white-space: nowrap;
+  padding: 0 1px; border: 0; background: none; cursor: pointer; white-space: nowrap;
   font: inherit; font-size: 14px; font-weight: 500; color: var(--x-ink-3);
   transition: color .15s var(--x-ease);
 }
 .dsx-tab:hover { color: var(--x-ink); }
 .dsx-tab.on { color: var(--x-ink); font-weight: 600; }
-.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--x-brand); }
+.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--x-brand); }
 .dsx-tab-badge {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center;
   font-family: var(--x-num); font-size: 11px; font-weight: 600; color: #fff; background: var(--x-bad);
 }
-.dsx-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+/* 页内工具条（各标签自己的筛选行）仍然存在，只是不再属于页头 */
+.dsx-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 0; }
 .dsx-toolbar-start, .dsx-toolbar-end { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dsx-head-end .dsx-toolbar-end { color: var(--x-ink-3); font-size: 12px; }
+/* 一行放不下时逐级收紧（PageHeader 的 useHeaderFit 按实际宽度加 fit-1/2/3），不折行 */
+@media (min-width: 901px) {
+  .dsx-head-row { flex-wrap: nowrap; }
+  .dsx-head-row > .dsx-tabs, .dsx-head-row > .dsx-head-end { flex-shrink: 0; }
+  .dsx-head-end { flex-wrap: nowrap; }
+  .dsx-head-row.fit-1 .dsx-range-dates { display: none; }
+  .dsx-head-row.fit-1 .dsx-head-meta { max-width: 300px; }
+  .dsx-head-row.fit-1 { column-gap: 20px; }
+  /* refine.css 用 !important 钉了按钮字号（14px）：这里也得 !important，再多一个 :not(#…) 压过它（同优先级时 refine.css 后加载会赢） */
+  .dsx-head-row.fit-2 .dsx-head-actions .dsx-btn:has(> svg):not(#fit):not(#fit2):not(#fit3) { font-size: 0 !important; gap: 0 !important; padding-inline: 9px !important; }
+  .dsx-head-row.fit-2 .dsx-head-end .dsx-picker-label { max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dsx-head-row.fit-3 { flex-wrap: wrap; }
+  .dsx-head-row.fit-3 .dsx-head-end { flex-wrap: wrap; }
+}
+@media (max-width: 900px) {
+  .content .dsx-head { position: static; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; margin-bottom: 14px; }
+  .dsx-head-row { gap: 0 20px; }
+  .dsx-head-main { flex-basis: 100%; padding-bottom: 2px; }
+  .dsx-head-meta { max-width: 100%; }
+  .dsx-tabs { flex-basis: 100%; order: 3; min-height: 42px; }
+  .dsx-head-end { margin-left: 0; justify-content: flex-start; padding: 4px 0 10px; }
+}
 
 /* ── 3. 按钮 / 分段 / 选择器 / 开关 / 输入 ──────────────────────────────── */
 .dsx-btn {
@@ -169,6 +219,13 @@
 .dsx-menu-text { display: flex; flex-direction: column; min-width: 0; }
 .dsx-menu-text small { font-size: 12px; color: var(--x-ink-3); font-weight: 400; }
 .dsx-menu-sep { height: 1px; background: var(--x-line); margin: 4px 6px; }
+/* 分组（店铺 = 卖家账号，下面是它的站点）：组名一行小灰字，组内选项缩进 */
+.dsx-menu-group { padding: 8px 10px 3px; font-size: 12px; font-weight: 600; color: var(--x-ink-3); }
+.dsx-menu-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--x-line); padding-top: 9px; }
+.dsx-menu-group-pick { font-weight: 600; }
+.dsx-menu-group-pick:not(:nth-child(3)) { margin-top: 4px; border-top: 1px solid var(--x-line); border-radius: 0; }
+.dsx-menu-item.in-group { padding-left: 26px; }
+.dsx-menu-item.check.in-group { padding-left: 30px; }
 
 .dsx-range-pop { display: grid; grid-template-columns: 150px 210px; padding: 0; overflow: hidden; }
 .dsx-range-presets { padding: 6px; border-right: 1px solid var(--x-line); }
@@ -235,14 +292,24 @@
   transition: background-color .14s var(--x-ease), box-shadow .14s var(--x-ease);
 }
 .dsx-metric:hover:not(.on):not(.static) { background: var(--x-hover); }
-.dsx-metric.on { background: var(--x-card); box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .08), 0 0 0 1px var(--x-line); }
-.dsx-metric.on::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 6px; background: var(--x-brand); }
+/* 选中格整块铺它的家族色（8% 浅底 + 30% 描边）：一眼看出右边图画的是哪个、是什么颜色 */
+.dsx-metric.on { background: color-mix(in srgb, var(--m-color, var(--x-brand)) 8%, var(--x-card)); box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .06), 0 0 0 1px color-mix(in srgb, var(--m-color, var(--x-brand)) 30%, transparent); }
+.dsx-metric.on::before { content: ""; position: absolute; left: 6px; top: 12px; bottom: 12px; width: 3px; border-radius: 6px; background: var(--m-color, var(--x-brand)); }
 .dsx-metric.static { cursor: default; }
 .dsx-metric-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
 .dsx-metric-label { font-size: 13px; color: var(--x-ink-3); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dsx-metric.on .dsx-metric-label { color: var(--x-ink-2); font-weight: 500; }
 .dsx-metric-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .dsx-metric-value { font-size: 22px; font-weight: 500; line-height: 1.2; color: var(--x-ink); letter-spacing: -.01em; white-space: nowrap; }
+/* v4.1 迷你走势：数字右边一条小线，颜色是指标的家族色。没选中的淡一半，选中的满色 ——
+   左列八个指标一眼能扫出「谁在涨、谁在掉」，不用一个个点开。 */
+.dsx-metric .dsx-metric-row { flex-wrap: nowrap; align-items: flex-end; }
+.dsx-spark { flex-shrink: 0; overflow: visible; margin-bottom: 3px; opacity: .5; transition: opacity .15s; }
+.dsx-metric.on .dsx-spark, .dsx-metric:hover .dsx-spark { opacity: 1; }
+.dsx-spark-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.dsx-spark-area { fill: currentColor; opacity: .1; stroke: none; }
+.dsx-spark-end { fill: currentColor; }
+.dsx-legend-item i.sq { width: 8px; height: 8px; border-radius: 2px; }
 .dsx-mboard-chart { display: flex; flex-direction: column; min-width: 0; padding: 18px 22px 16px; }
 .dsx-mboard-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; min-height: 28px; }
 .dsx-mboard-title { font-size: 15px; font-weight: 600; color: var(--x-ink); display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -261,6 +328,18 @@
   .dsx-metric.on::before { left: 14px; right: 14px; top: auto; bottom: 4px; width: auto; height: 2px; }
   .dsx-mboard-chart { padding: 14px 14px 12px; }
 }
+/* 手机：横滑一排时最右边那格被截断、也看不出能滑 → 两列网格，所有指标一屏看全 */
+@media (max-width: 640px) {
+  .dsx-mboard-rail { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; gap: 4px; padding: 8px; }
+  .dsx-metric { min-width: 0; padding: 10px 12px 12px; }
+  .dsx-metric-value { font-size: 18px; }
+  .dsx-metric.on::before { left: 12px; right: 12px; bottom: 5px; }
+  /* 手机两列放不下「数字 + 右侧走势」→ 走势放到数字下面、撑满格宽 */
+  .dsx-metric .dsx-metric-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .dsx-spark { width: 100%; height: 20px; margin-bottom: 4px; }
+  .dsx-spark-end { display: none; }
+  .dsx-mboard-body.fill { min-height: 220px; }
+}
 
 .dsx-stats { display: grid; grid-template-columns: repeat(var(--dsx-cols, 4), minmax(0, 1fr)); overflow: hidden; }
 .dsx-stat { display: flex; flex-direction: column; gap: 6px; padding: 16px 20px 18px; box-shadow: 1px 0 0 var(--x-line), 0 1px 0 var(--x-line); min-width: 0; }
@@ -278,7 +357,8 @@
 .dsx-legend { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--x-ink-3); }
 .dsx-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .dsx-legend-item i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
-.dsx-legend-item i.dashed { height: 0; border-top: 2px dashed; background: none; }
+/* 虚线图例：用渐变画三段短线。原来是 0 高 + 2px 虚线边框，14px 只够画一段，再叠圆角就成了带圆头的一截 */
+.dsx-legend-item i.dashed { height: 2px; border: 0; border-radius: 0; background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 7px); width: 18px; }
 
 /* ── 6. 建议 / 异常卡 ─────────────────────────────────────────────────── */
 .dsx-insights { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
@@ -341,6 +421,15 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* ── 8. 表格 ───────────────────────────────────────────────────────────── */
 .dsx-table-wrap { overflow-x: auto; }
+/* 卡片里最后一块是横滑表格时，滚动容器自己按卡片圆角裁切（否则末行的直角会从圆角里漏出来） */
+.dsx-card > .dsx-card-bd:last-child > .dsx-table-wrap:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.dsx-card.flush > .dsx-card-bd:last-child { border-radius: 0 0 12px 12px; }
+/* 能横滑时右缘给一道渐隐阴影提示（background-attachment: local 的滚动阴影写法，滑到头自动消失） */
+.dsx-table-wrap {
+  background:
+    linear-gradient(to left, var(--x-card, #fff) 40%, transparent) right center / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, rgb(16 24 20 / .14), transparent) right center / 12px 100% no-repeat scroll;
+}
 .dsx-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .dsx-table th {
   position: sticky; top: 0; z-index: 1; text-align: left; white-space: nowrap;
@@ -395,13 +484,14 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-infotip { position: relative; display: inline-grid; place-items: center; color: var(--x-ink-3); cursor: help; vertical-align: middle; outline: none; }
 .dsx-infotip:hover, .dsx-infotip:focus-visible { color: var(--x-ink); }
 .dsx-infotip-pop {
-  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 70;
+  position: fixed; z-index: 1000; /* 挂在 body 下、由组件算坐标（夹在屏幕内），不再相对图标绝对定位 */
   width: max-content; max-width: 300px; padding: 9px 12px; border-radius: 10px;
   background: color-mix(in srgb, var(--x-ink) 92%, var(--x-card)); color: var(--x-card);
   font-size: 13px; font-weight: 400; line-height: 1.6; text-align: left; white-space: normal;
   box-shadow: var(--x-shadow-pop); opacity: 0; pointer-events: none; transition: opacity .12s;
 }
-.dsx-infotip:hover .dsx-infotip-pop, .dsx-infotip:focus-visible .dsx-infotip-pop { opacity: 1; }
+.dsx-infotip-pop.on { opacity: 1; animation: dsx-tip-in .12s ease-out; }
+@keyframes dsx-tip-in { from { opacity: 0; } to { opacity: 1; } }
 
 .dsx-skel { display: flex; flex-direction: column; gap: 12px; padding: 6px 0; }
 .dsx-skel i { display: block; border-radius: 6px; background: linear-gradient(90deg, var(--x-wash) 25%, color-mix(in srgb, var(--x-ink) 6%, var(--x-card)) 50%, var(--x-wash) 75%); background-size: 200% 100%; animation: dsx-shimmer 1.3s infinite linear; }
@@ -426,7 +516,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* ── 11. 经营分析 ───────────────────────────────────────────────────────── */
 .bi-page { display: flex; flex-direction: column; }
-.bi-currency { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--x-ink-3); }
+.bi-currency { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--x-ink-3); white-space: nowrap; }
 .bi-meta-link { color: var(--x-bad); text-decoration: underline; text-underline-offset: 3px; }
 .bi-pad { padding: 4px 22px 16px; }
 .bi-progress-wrap { width: 320px; max-width: 80vw; }
@@ -438,7 +528,27 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   font-family: var(--x-num); font-size: 11px; font-weight: 600; color: var(--x-brand); background: var(--x-brand-soft);
 }
 .bi-store-name { font-weight: 500; }
-.bi-tbl td.bi-first { min-width: 280px; }
+/* 经营分析的表：密排（2026-12-03，维护者：「表太高了，一屏都展示不完全」）。
+   原来一行 75px（46px 商品图 + 两行字 + 上下各 12px）、明细 15 列要横滑两屏。
+   现在一行 ≈44px：商品图 30px、标题一行省略、ASIN · 店铺一行 12px；单元格 6/10、数字 13px；
+   首列 240px、标题最长 260px。表头一行不换行，列名本身就短。 */
+.bi-tbl:not(#ds-x) th { padding: 8px 10px; font-size: 12px !important; line-height: 16px; }
+.bi-tbl:not(#ds-x) td { padding: 5px 10px; font-size: 13px !important; line-height: 18px; }
+.bi-tbl:not(#ds-x) th:first-child, .bi-tbl:not(#ds-x) td:first-child { padding-left: 18px; }
+.bi-tbl:not(#ds-x) th:last-child, .bi-tbl:not(#ds-x) td:last-child { padding-right: 18px; }
+.bi-tbl td.bi-first { min-width: 240px; max-width: 320px; }
+.bi-tbl .dsx-prod { gap: 10px; }
+.bi-tbl .dsx-prod-text { gap: 0; }
+.bi-tbl .dsx-prod-sub :is(.dsx-code, .dsx-code-copy) { height: 16px; line-height: 16px; font-size: 12px; }
+.bi-tbl .dsx-prod-title { font-size: 13px; max-width: 260px; line-height: 18px; }
+.bi-tbl .dsx-prod-sub { font-size: 12px; line-height: 16px; }
+.bi-tbl .bi-store-mark { width: 24px; height: 24px; border-radius: 6px; }
+/* 手机：首列 280 会把其余各列挤到屏外，只露半列「销售额」→ 首列收窄、名字省略 */
+@media (max-width: 640px) {
+  .bi-tbl td.bi-first { min-width: 0; width: 150px; max-width: 150px; }
+  .bi-tbl td.bi-first .bi-store-cell { min-width: 0; }
+  .bi-tbl td.bi-first .bi-store-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+}
 .bi-movers { list-style: none; margin: 0; padding: 0 0 6px; }
 .bi-movers li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 22px; border-top: 1px solid var(--x-line); }
 .bi-movers li:first-child { border-top: 0; }
@@ -465,15 +575,12 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .dsx-btn.sm:not(#ds-x) { border-radius: 8px !important; }
 
 /* 侧栏与内容区：常春藤下两者底色只差一点点，用一条发丝线分开，不再连成一片 */
-:root[data-theme="ivy-light"] .app > .sb { box-shadow: inset -1px 0 0 var(--x-line); }
+:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app > .sb { box-shadow: inset -1px 0 0 var(--x-line); }
 
 /* ── 12. 窄屏 ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  .dsx-head { margin-bottom: 16px; }
-  .dsx-title { font-size: 20px; }
-  .dsx-head-main { flex-direction: column; align-items: flex-start; gap: 4px; }
-  .dsx-tabs { gap: 22px; margin-top: 12px; }
-  .dsx-toolbar { margin-top: 12px; gap: 8px; }
+  .dsx-tabs { gap: 22px; }
+  .dsx-toolbar { gap: 8px; }
   .dsx-toolbar-end { width: 100%; }
   .dsx-range-dates { display: none; }
   .dsx-card-hd { flex-direction: column; align-items: stretch; gap: 10px; padding: 16px 16px 0; }
@@ -494,7 +601,9 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* 选择器里的小前缀（「数据源」）与国旗 */
 .dsx-picker-cap { color: var(--x-ink-3); font-weight: 400; margin-right: 6px; }
-.dsx-flag { width: 18px; height: 13px; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 .5px rgb(0 0 0 / .15); flex-shrink: 0; }
+.dsx-flag { width: 18px; height: auto; aspect-ratio: 4 / 3; border-radius: 2px; object-fit: cover; box-shadow: 0 0 0 .5px rgb(0 0 0 / .18); flex-shrink: 0; display: inline-block; vertical-align: -2px; }
+/* 认不出的站点：中性地球图标，不再退回字母 / 汉字缩写 */
+.dsx-flag.unknown { display: inline-flex; align-items: center; justify-content: center; box-shadow: none; color: var(--x-ink-4, #8d9298); }
 .dsx-flag-label { display: inline-flex; align-items: center; gap: 8px; }
 .dsx-flag-name { font-size: 13px; color: var(--x-ink-3); font-weight: 400; }
 .dsx-menu-item:disabled { opacity: .55; cursor: not-allowed; }
@@ -540,8 +649,13 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .ads-store-link { display: inline-flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-weight: 500; color: var(--x-ink); }
 .ads-store-link:hover { color: var(--x-brand); }
 .ads-store-link .bi-store-mark { font-size: 11px; }
-/* 店铺 / 看板外壳：页头之后的内容区继续用各自的滚动容器 */
-.home-cockpit > .dsx-head { flex-shrink: 0; }
+/* 店名不换行（否则手机上列被压窄，中文一字一行竖排）；手机上限宽省略，悬停看全名 */
+.ads-store-link, .bi-store-cell { white-space: nowrap; }
+@media (max-width: 640px) {
+  .ads-store-link { max-width: 150px; }
+  .ads-store-link > :last-child, .ads-store-link { overflow: hidden; text-overflow: ellipsis; }
+  .ads-store-link .bi-store-mark { flex-shrink: 0; }
+}
 .dsx-vsep { width: 1px; height: 20px; background: var(--x-line-2); margin: 0 4px; flex-shrink: 0; }
 
 /* ── 14. 优化建议 · 规则引擎 ───────────────────────────────────────────── */
@@ -1422,7 +1536,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
    一支更饱和的常春藤绿。只改 ivy-light 的颜色通道，其余主题不动；
    官网那套 Ivyea Kit 不从这里同步，也不受影响。
    新品牌绿 #188042 压白字对比度约 5:1；图表第一系列同步换成它（dataviz 校验器四色全过）。 */
-:root[data-theme="ivy-light"] {
+:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
   --lc-c-canvas: 255 255 255;
   --lc-c-paper:  255 255 255;
   --lc-c-wash:   243 245 244;
@@ -1432,8 +1546,8 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   --lc-c-ink:     13  18  16;
   --lc-c-muted:   66  74  70;
   --lc-c-faint:  104 112 108;
-  --lc-c-brand:      24 128  66;
-  --lc-c-brand-text: 24 128  66;
+  --lc-c-brand:      0 135  60;
+  --lc-c-brand-text: 0 135  60;
   --lc-c-shadow: 16  24  20;
 
   --x-canvas: rgb(240 242 241);
@@ -1445,23 +1559,23 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   --x-ink: rgb(13 18 16);
   --x-ink-2: rgb(66 74 70);
   --x-ink-3: rgb(104 112 108);
-  --x-brand: rgb(24 128 66);
-  --x-brand-soft: rgb(24 128 66 / .09);
-  --x-brand-line: rgb(24 128 66 / .32);
-  --x-good: #188042;
+  --x-brand: rgb(0 135 60);
+  --x-brand-soft: rgb(0 135 60 / .09);
+  --x-brand-line: rgb(0 135 60 / .32);
+  --x-good: #00873c;
   --x-shadow-rgb: 16 24 20;
   --x-shadow: 0 0 0 .5px rgb(16 24 20 / .02), 0 1px 2px rgb(16 24 20 / .05), 0 6px 16px -6px rgb(16 24 20 / .08);
   --x-shadow-pop: 0 2px 6px rgb(16 24 20 / .06), 0 18px 44px -10px rgb(16 24 20 / .2);
-  --ds-series-1: #188042;
+  --ds-series-1: #00873c;
 }
 
 /* 侧栏：纯白，和浅灰内容区之间一条极淡的线 —— 三层（侧栏 / 底 / 卡）一眼分得开 */
 @media (min-width: 901px) {
-  html[data-theme="ivy-light"] .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
+  html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
 }
-html[data-theme="ivy-light"] .sb .ni.active { background: rgb(24 128 66 / .09) !important; color: rgb(24 128 66) !important; font-weight: 600; }
-html[data-theme="ivy-light"] .sb .ni.active svg { color: rgb(24 128 66) !important; }
-html[data-theme="ivy-light"] .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active { background: rgb(0 135 60 / .09) !important; color: rgb(0 135 60) !important; font-weight: 600; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active svg { color: rgb(0 135 60) !important; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
 
 /* 按钮：次要按钮一律白底 + 细边 + 轻投影，不再有「贴在背景上的文字」。
    ghost 只在卡片里当文字按钮用；放在页头、工具行这些灰底上时自动变成次要按钮。 */
@@ -1533,7 +1647,7 @@ html[data-theme="ivy-light"] .sb .ni:hover:not(.active) { background: rgb(13 18 
 .lxd-audit-hint { flex: 1; font-size: 13px; color: var(--x-ink-3); }
 @media (max-width: 760px) { .lxd { grid-template-columns: 1fr; } .lxd-nav { position: static; flex-direction: row; overflow-x: auto; } }
 /* 弹窗本身：左侧导航和内容区同一套语言 */
-html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-brand-soft) !important; color: var(--x-brand) !important; font-weight: 600; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.active { background: var(--x-brand-soft) !important; color: var(--x-brand) !important; font-weight: 600; }
 .lx-tools-body { background: var(--x-canvas); }
 
 .lxc { display: flex; flex-direction: column; gap: 14px; }
@@ -1739,10 +1853,17 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
   .tlx-titles { display: contents; }
   .tlx-hd > .tlx-ic { grid-row: 1 / span 2; }
   .tlx-titles h2 { grid-column: 2; grid-row: 1; align-self: center; }
-  .tlx-hd > .dsx-btn { grid-column: 3; grid-row: 1; }
+  .tlx-hd > .dsx-btn { grid-column: 3; grid-row: 1; padding-left: 8px; padding-right: 8px; }
+  /* 标题词不从中间断开（「诊断」被拆成两行）；放不下时整个标签换行 */
+  .tlx-titles h2 { word-break: keep-all; }
   .tlx-titles p { grid-column: 2 / span 2; grid-row: 2; }
   .mkx-q { flex: 1 1 100%; min-width: 0; }
   .dsx-vsep { display: none; }
+}
+@media (max-width: 360px) {
+  /* 极窄屏：「历史」挪到说明下面，标题独占整行 */
+  .tlx-titles h2 { grid-column: 2 / -1; }
+  .tlx-hd > .dsx-btn { grid-column: 2 / -1; grid-row: 3; justify-self: start; margin-left: -8px; }
 }
 
 /* ── 42. 服务器终端 ───────────────────────────────────────────────────
@@ -1897,10 +2018,31 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .hs-page .cnx-src-st { font-size: 12px; font-weight: 500; }
 .hs-page .cnx-src-st.ok { color: var(--x-good); }
 .hs-page .cnx-src-st.bad { color: var(--x-bad); }
+.hs-page .cnx-src-st.warn { color: var(--x-warn); }
 .hs-page .cnx-mkt-row:not(#ds-x) { display: flex; align-items: center; gap: 8px; grid-template-columns: none; }
 .hs-page .cnx-mkt-row > * { flex: 1 1 0; min-width: 0; }
 .hs-page .cnx-mkt-row > button { flex: 0 0 auto; }
 .hs-page .cnx-mkt-name { font-size: 13px; color: var(--x-ink-2); }
+
+/* 数据源接口健康（市场数据卡里）：接口清单每天比、金丝雀每周跑，有问题列在这里。 */
+.hs-page .cnx-card.is-drift .cnx-card-line { color: var(--x-warn); }
+.hs-page .cnx-health { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin: 4px 0 2px;
+  border: 1px solid var(--x-line); border-radius: var(--x-r-card); background: var(--x-wash); }
+.hs-page .cnx-health-hd { display: flex; align-items: center; gap: 10px; }
+.hs-page .cnx-health-title { font-size: 13px; font-weight: 600; color: var(--x-ink); }
+.hs-page .cnx-health-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hs-page .cnx-health-list li { display: grid; grid-template-columns: minmax(0, 220px) 1fr; column-gap: 12px; row-gap: 2px;
+  padding: 8px 10px; border-radius: var(--x-r-ctl); background: var(--x-card); border: 1px solid var(--x-line); font-size: 13px; }
+.hs-page .cnx-health-list b { font-weight: 600; color: var(--x-ink); font-family: var(--mono, ui-monospace, monospace); font-size: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-page .cnx-health-list span { color: var(--x-warn); }
+.hs-page .cnx-health-list em { grid-column: 2; font-style: normal; font-size: 12px; color: var(--x-ink-3); }
+.hs-page .cnx-health-meta { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--x-ink-3); }
+.hs-page .cnx-health .hs-toggle-line { margin-left: 4px; font-size: 13px; }
+@media (max-width: 640px) {
+  .hs-page .cnx-health-list li { grid-template-columns: 1fr; }
+  .hs-page .cnx-health-list em { grid-column: 1; }
+}
 
 /* 折叠项：每一项一张独立的卡，卡和卡之间露出底色。
    以前整组共用一张白卡、项与项之间只有一条发丝线，展开以后正文和下一项的标题连成一片，
@@ -2379,21 +2521,13 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .cc-composer .cc-menu-hint { font-size: 12px; color: var(--x-ink-3); max-width: 46%; }
 @media (prefers-reduced-motion: reduce) { .pop, .pop-back, .dir-back, .cc-composer .cc-menu { animation: none; } }
 
-/* ── 45. 内部自己滚动的页面：滚动框铺到窗口底 ─────────────────────────────────
-   内容区（.content）底部 56px 的留白是给「整页滚动」的长页面在滚到底时喘口气用的。
-   我的店铺、市场看板、图片翻译是「页头固定 + 下面一个滚动框」，那 56px 就成了
-   滚动框下面一条永远空着的带子：内容在滚动框底边被切断，下面又空一截，看着像页面坏了。
-   这几页把底部留白挪进滚动框里面（滚到最底才看得到）。 */
-:root .content:not(.content-fullpage):has(> :is(.home-cockpit, .image-translate-page)):not(#ds-x) { padding-bottom: 0 !important; }
-.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-top: 0; padding-bottom: 40px; }
-/* 标签栏下面：页头自己留 16px 就够，滚动框顶上不再叠一层 20px */
-.home-cockpit > .dsx-head:not(#ds-x) { margin-bottom: 16px; }
-/* 滚动框 overflow:auto 会把卡片左右的阴影裁掉：两边留出阴影的位置 */
-.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-left: 2px; padding-right: 2px; margin-left: -2px; margin-right: -2px; }
+/* 我的店铺 / 市场看板：2026-12-03 起和其它板块一样整页滚动（页头一行吸顶，见 §2）。
+   以前电脑上外壳锁一屏高、页头固定、下面一个滚动框 —— 于是这两页固定了两三行，经营分析固定
+   三行，其余板块整页滚，全站顶部高度四五种。现在外壳不再锁高，滚动框只是普通的流内容器。 */
+:root .content:not(.content-fullpage):has(> .image-translate-page):not(#ds-x) { padding-bottom: 0 !important; }
+.home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { flex: none; height: auto; overflow: visible; padding: 0 0 8px; margin: 0; }
+.home-cockpit > .home-tab-body:not(#ds-x) { flex: none; min-height: 0; }
 .image-translate-page:not(#ds-x) { padding-bottom: 20px; box-sizing: border-box; }
-@media (max-width: 760px) {
-  .home-cockpit :is(.home-ops-scroll, .home-merged-scroll):not(#ds-x) { padding-bottom: 28px; }
-}
 
 /* 收件箱摘要里的时限 / 进度 */
 .ibx-tone { font-weight: 500; }
@@ -2503,3 +2637,148 @@ html[data-theme="ivy-light"] .app-dialog-nav-item.active { background: var(--x-b
 .vs-img-miss-t { display: none; width: 58px; height: 48px; border: 1px dashed var(--x-line-2); border-radius: 5px;
   font-size: 11px; line-height: 1.3; color: var(--x-ink-3); text-align: center; padding: 6px 4px; box-sizing: border-box; }
 .vs-img-miss .vs-img-miss-t { display: inline-block; }
+.lxt-switch-act { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* ── 36. v4.1 数据展示：条 / 进度 / 热力（ADR-0054）──────────────────────────
+   dataviz 规范：进度条的填充表达状态（正常 → 警告 → 危险），底槽是**同一色相的浅一档**
+   而不是灰 —— 「绿底槽 + 绿条」整条读起来就是绿的，状态一眼可见；原来灰槽配深绿细条，
+   放在一屏表格里几乎看不出颜色。条一律 6px 胶囊，填充用亮的 --viz-fill（文字用的
+   深绿留给文字）。排行（同一个量比大小）单色，第一名满色、其余淡一档。 */
+.dsx-meter-track { --meter-c: var(--viz-fill); height: 6px; background: color-mix(in srgb, var(--meter-c) 16%, transparent); }
+.dsx-meter-track i { background: var(--meter-c); }
+.dsx-meter-track.warn { --meter-c: var(--viz-warn); }
+.dsx-meter-track.bad { --meter-c: var(--viz-neg); }
+.dsx-meter-track.good, .dsx-meter-track.brand { --meter-c: var(--viz-fill); }
+.dsx-meter-track.warn i, .dsx-meter-track.bad i, .dsx-meter-track.good i { background: var(--meter-c); }
+
+.gauge-bar { height: 6px !important; border-radius: 999px !important; background: color-mix(in srgb, var(--viz-fill) 13%, transparent) !important; }
+.gauge-fill { border-radius: 999px !important; }
+
+.bi-mover-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--x-ink) 6%, transparent); }
+.bi-mover-bar i { border-radius: 999px; }
+.bi-mover-bar i.pos { background: var(--viz-fill); }
+.bi-mover-bar i.neg { background: var(--viz-neg); }
+
+.rc-bar-track i { background: var(--viz-fill); }
+.rc-bar-track i.neg { background: var(--viz-neg); }
+
+/* 热力：顺序色板 = 一个色相、由浅到深（不是同一个绿调透明度 —— 调透明度在灰底上
+   会发脏）。五档在常春藤里写成实色（refine.css），其余主题仍按 --viz-fill 混色。 */
+.heat-l1 { background: color-mix(in srgb, var(--viz-fill) 18%, var(--bg2)); }
+.heat-l2 { background: color-mix(in srgb, var(--viz-fill) 38%, var(--bg2)); }
+.heat-l3 { background: color-mix(in srgb, var(--viz-fill) 60%, var(--bg2)); }
+.heat-l4 { background: color-mix(in srgb, var(--viz-fill) 82%, var(--bg2)); }
+.heat-l5 { background: var(--viz-fill); }
+
+/* 指标卡的图标块（参照 HeliumOS）：右上角 28px 圆角方块。传了 color 的按指标家族上色
+   （.tone-ic，见下），没传的保持中性灰。 */
+.dsx-stat.has-ic { gap: 10px; }
+.dsx-stat-ic {
+  width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 8px; color: var(--x-ink-3); background: var(--x-wash); box-shadow: inset 0 0 0 1px var(--x-line);
+}
+.dsx-stat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dsx-stat.has-ic .dsx-metric-top { min-height: 28px; }
+
+/* 占比条（ShareBar） */
+.dsx-share { padding: 4px 20px 16px; display: flex; flex-direction: column; gap: 10px; }
+.dsx-share-bar { display: flex; gap: 2px; height: 28px; }
+.dsx-share-part { min-width: 3px; border-radius: 4px; display: flex; align-items: center; padding: 0 8px; overflow: hidden; }
+.dsx-share-part b { font-size: 12px; font-weight: 600; color: rgb(10 10 10 / .82); white-space: nowrap; }
+.dsx-share-part.ink-light b { color: #fff; }
+.dsx-share-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--x-ink-2); }
+.dsx-share-key { display: inline-flex; align-items: center; gap: 6px; }
+.dsx-share-key i { width: 8px; height: 8px; border-radius: 2px; }
+.dsx-share-key b { font-weight: 500; color: var(--x-ink); margin-left: 2px; }
+
+
+/* 37. 色调图标块（v4.1b）：--tone 是一个家族色（var(--viz-sales) 等），底 = 它的 13% 浅色，
+   图标 = 它压暗一档（对浅底 ≥3:1）。颜色跟着实体走：同一类指标 / 同一个工具在哪儿都是同一个色。 */
+.tone-ic, :root .content .da-ic.tlx-tool-ic.tone-ic {
+  background: color-mix(in srgb, var(--tone) 13%, var(--x-card, #fff)) !important;
+  color: color-mix(in oklab, var(--tone) 80%, #000) !important;
+  box-shadow: none !important;
+}
+
+/* 38. 经营总览汇总条（ADR-0054 §12，v4.1g）：浅薄荷 + 亮绿光。
+   原来是深墨绿（全站唯一深色），维护者要求亮一些 → 改浅：底是薄荷渐变 + 右下一团亮绿光 + 绿色发丝描边，
+   数字深墨色、柱子亮绿，靠色相和体量从页面上跳出来，不靠暗底。 */
+.bi-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46%); gap: 28px; align-items: stretch;
+  padding: 22px 26px; border-radius: 14px; color: #0f1a14; position: relative; overflow: hidden;
+  background:
+    radial-gradient(520px 280px at 100% 120%, rgb(47 191 113 / .30), transparent 70%),
+    radial-gradient(360px 220px at 0% -30%, rgb(255 255 255 / .9), transparent 70%),
+    linear-gradient(135deg, #dcf2e4 0%, #eaf7ef 50%, #f5fbf7 100%);
+  box-shadow: inset 0 0 0 1px rgb(18 161 80 / .16), 0 1px 2px rgb(16 60 36 / .05), 0 10px 28px -16px rgb(16 60 36 / .22);
+}
+.bi-hero-main { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
+.bi-hero-label { font-size: 13px; font-weight: 500; color: #3a5a47; }
+.bi-hero-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bi-hero-num { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: 0; color: #0f1a14; }
+.bi-hero-delta { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.bi-hero-delta small { font-weight: 400; opacity: .8; font-size: 12px; }
+.bi-hero-delta.good { background: #fff; color: #00753a; box-shadow: inset 0 0 0 1px rgb(18 161 80 / .22); }
+.bi-hero-delta.bad { background: #fff; color: #c4262c; box-shadow: inset 0 0 0 1px rgb(229 72 77 / .25); }
+.bi-hero-delta.flat { background: rgb(255 255 255 / .8); color: #565b61; box-shadow: inset 0 0 0 1px rgb(16 60 36 / .1); }
+.bi-hero-subs { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 8px; }
+.bi-hero-subs span { display: flex; flex-direction: column; gap: 2px; }
+.bi-hero-subs small { font-size: 12px; color: #4d6a58; }
+.bi-hero-subs b { font-size: 16px; font-weight: 600; color: #0f1a14; }
+.bi-hero-viz { position: relative; display: flex; align-items: flex-end; gap: 3px; min-height: 104px; }
+.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #2fbf71, #12a150); }
+.bi-hero-viz i.last { background: linear-gradient(180deg, #12a150, #00873c); }
+.bi-hero-viz.empty i { background: rgb(18 161 80 / .16); }
+.bi-hero-empty {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
+  font-size: 13px; color: #3a3d41; padding: 5px 12px; border-radius: 999px; background: rgb(255 255 255 / .92);
+  box-shadow: 0 0 0 1px rgb(16 60 36 / .08), 0 2px 6px rgb(16 60 36 / .08);
+}
+@media (max-width: 640px) {
+  .bi-hero { grid-template-columns: 1fr; gap: 16px; padding: 18px; border-radius: 12px; }
+  .bi-hero-num { font-size: 28px; line-height: 36px; }
+  .bi-hero-subs { gap: 20px; }
+  .bi-hero-viz { min-height: 64px; }
+}
+.cnx-mkt-name .dsx-flag { margin-right: 6px; }
+
+/* 39. 经营分析：2026-12-03 起整页滚动，页头一行吸顶（§2）。.bi-scroll 只剩排版作用。 */
+.bi-scroll { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* ── 多个领星账号（settings/LingxingAccounts，ADR-0057）───────────────── */
+.lxa { display: flex; flex-direction: column; gap: 12px; }
+.lxa-intro { margin: 0; }
+.lxa-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--x-line); border-radius: 10px; }
+.lxa-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
+.lxa-row + .lxa-row { border-top: 1px solid var(--x-line); }
+.lxa-row.off .lxa-title, .lxa-row.off .lxa-sub { color: var(--x-ink-3); }
+.lxa-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--x-ink-4, #c4c8cf); }
+.lxa-dot.ok { background: var(--x-good, #12a150); }
+.lxa-dot.err { background: var(--x-bad, #d64545); }
+.lxa-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.lxa-title { font-size: 14px; font-weight: 600; color: var(--x-ink); display: flex; align-items: center; gap: 8px; }
+.lxa-sub { font-size: 12px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lxa-err { color: var(--x-bad); }
+.lxa-off { font-size: 12px; font-weight: 400; color: var(--x-ink-3); padding: 0 6px; border: 1px solid var(--x-line); border-radius: 4px; }
+.lxa-name.hs-input { height: 28px; padding: 2px 8px; font-size: 14px; font-weight: 600; max-width: 240px; }
+.lxa-ops { display: flex; gap: 6px; flex: none; }
+.lxa-ops .lxa-del { color: var(--x-bad); }
+.lxa-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-hover); }
+.lxa-msg { display: block; }
+@media (max-width: 640px) {
+  .lxa-row { flex-wrap: wrap; }
+  .lxa-ops { width: 100%; justify-content: flex-end; }
+}
+
+/* ── 关键词策略（pages/workbench/KeywordStrategy，ADR-0059）────────────── */
+.kws-more { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.kws-more-btn { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none;
+  font: inherit; font-size: 13px; color: var(--x-ink-2); cursor: pointer; }
+.kws-more-btn:hover { color: var(--x-brand); }
+.kws-est { font-size: 12px; color: var(--x-ink-3); }
+.kws-more-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 20px; margin-top: 10px; }
+.kws-f { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.kws-f > span { font-size: 13px; font-weight: 600; color: var(--x-ink); }
+.kws-f > span i { font-style: normal; font-weight: 400; color: var(--x-ink-3); margin-left: 8px; font-size: 12px; }
+.kws-f .dsx-input { height: 36px; padding: 0 12px; border: 1px solid var(--x-line); border-radius: 8px; background: var(--x-card); font: inherit; font-size: 14px; }
+.kws-bad { font-style: normal; font-size: 12px; color: var(--x-bad); }

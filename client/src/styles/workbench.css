@@ -122,7 +122,7 @@
    "哪一步在做"这些真信息，不是装饰。换成 #5B9334 之后是 3.5:1（纯白底 3.7:1）。
    月岩自己那份 --ivy 留在下面的块里（同值），改动前后逐字一致。 */
 [data-theme=quiet-light],[data-theme=mendao-light],[data-theme=lucent-light]{--ivy:#5B9334}
-[data-theme=ivy-light]{--ivy:#3d5a2a}
+:is([data-theme="ivy-light"],[data-theme="ivy-white"]){--ivy:#3d5a2a}
 
 /* ── Moonstone (light) ── */
 [data-theme=light]{
@@ -445,7 +445,7 @@
  *    lucent-skin.css 按元素点名分配。
  * ═══════════════════════════════════════════════════════════════════════ */
 [data-theme="lucent-light"],
-[data-theme="ivy-light"],
+:is([data-theme="ivy-light"],[data-theme="ivy-white"]),
 [data-theme="lucent-dark"]{
   /* 四级表面：全部不透明（半透明只出现在材质那四档里，见 lucent-tokens.css） */
   --bg:var(--lc-canvas);--bg1:var(--lc-paper);--bg2:var(--lc-wash);--bg3:var(--lc-sink);
@@ -2301,8 +2301,9 @@ body::after{
 .market-history-backdrop{position:fixed;inset:0;z-index:490;background:rgba(0,0,0,.35);backdrop-filter:blur(1px)}
 
 /* Drawer */
-.market-history-drawer{position:fixed;top:0;right:0;bottom:0;width:300px;background:var(--bg1);border-left:1px solid var(--b);z-index:491;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .22s ease;box-shadow:-8px 0 32px rgba(0,0,0,.25)}
-.market-history-drawer.open{transform:translateX(0)}
+/* 阴影只在打开时给：关着时抽屉平移到屏外，但 -8px 的投影还会探进视口，页面右边缘一直挂着一条灰影 */
+.market-history-drawer{position:fixed;top:0;right:0;bottom:0;width:300px;background:var(--bg1);border-left:1px solid var(--b);z-index:491;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .22s ease,box-shadow .22s ease;box-shadow:none}
+.market-history-drawer.open{transform:translateX(0);box-shadow:-8px 0 32px rgba(0,0,0,.18)}
 
 /* Drawer header */
 .market-history-hd{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--b);flex-shrink:0}
@@ -2654,7 +2655,7 @@ body::after{
 }
 
 /* ─── Home cockpit shell ─────────────────────────────────────────────────────── */
-.home-cockpit{display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+.home-cockpit{display:flex;flex-direction:column;min-height:100%}
 .home-topbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;padding:14px 20px 10px}
 .home-title{font-size:var(--fs-13);font-weight:600;color:var(--t);letter-spacing:.06em;margin-right:auto;display:flex;align-items:center;gap:10px;white-space:nowrap}
 .home-date{font-size:var(--fs-10);color:var(--t3);font-weight:400;letter-spacing:.03em}
@@ -5807,3 +5808,9 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .cc-user:hover .cc-rewind,.cc-rewind:focus-visible{opacity:1}
 .cc-rewind:hover{color:var(--acc)}
 @media (hover:none){.cc-rewind{opacity:1}}
+/* 自定义数据源：常用预设 + 登录授权（ADR-0058） */
+.cds-presets{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.cds-preset{font:inherit;font-size:13px;padding:4px 12px;border:1px solid var(--x-line,#e5e7eb);border-radius:999px;background:var(--x-card,#fff);color:var(--x-ink,#1f2329);cursor:pointer}
+.cds-preset:hover{border-color:var(--x-brand,#188042);color:var(--x-brand,#188042)}
+.cds-preset-note{margin-bottom:10px}
+.cds-oauth{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}

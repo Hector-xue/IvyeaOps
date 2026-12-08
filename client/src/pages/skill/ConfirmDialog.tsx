@@ -1,3 +1,4 @@
+import Icon from "../../components/Icon";
 import { ReactNode, useState } from "react";
 import Modal from "./Modal";
 import { errText } from "../../lib/errText";
@@ -62,7 +63,7 @@ export default function ConfirmDialog({
         </>
       }
     >
-      {err && <div className="sks-error" style={{ marginBottom: 10 }}>⚠ {err}</div>}
+      {err && <div className="sks-error rf-warn-line" style={{ marginBottom: 10 }}><Icon name="alert" size={14} />{err}</div>}
       <div style={{ fontSize: "var(--fs-12)", color: "var(--t2)", lineHeight: 1.6 }}>{message}</div>
     </Modal>
   );

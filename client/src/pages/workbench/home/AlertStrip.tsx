@@ -4,6 +4,7 @@ import type { DataSourceId } from "../../../lib/dataSource";
 import { symOfMarketplace } from "../lingxingCurrency";
 import { useNavigate } from "react-router-dom";
 import Icon from "../../../components/Icon";
+import Flag from "../../../components/Flag";
 
 const METRIC_LABEL: Record<string, string> = {
   price: "价格", bsr: "BSR", est_sales: "月销", rating: "评分",
@@ -87,9 +88,9 @@ export default function AlertStrip({ reloadKey, dataSource, marketplace, onJump 
               <span className="mt-alert-name">
                 {a.label || a.asin}
                 {a.kind === "own" && <span className="dsx-pill brand">自有</span>}
-                {a.marketplace !== marketplace && <span className="ads-mkt">{a.marketplace}</span>}
+                {a.marketplace !== marketplace && <Flag code={a.marketplace} />}
               </span>
-              <span className="mt-alert-text"><span className={"mt-alert-dir " + (up ? "up" : "down")}>{up ? "▲" : "▼"}</span>{text}</span>
+              <span className="mt-alert-text"><span className={"mt-alert-dir " + (up ? "up" : "down")}><Icon name={up ? "trend-up" : "trend-down"} size={13} strokeWidth={2} /></span>{text}</span>
             </button>
           );
         })}

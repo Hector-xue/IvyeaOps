@@ -7,6 +7,7 @@ import {
 import { errText } from "../../../lib/errText";
 import { Field, SecretInput, Tag, TxtInput } from "./fields";
 import Fold from "./Fold";
+import Flag from "../../../components/Flag";
 
 /** 亚马逊官方 API（SP-API + Ads API）—— 连接中心「亚马逊官方 API」卡的表单。
  *
@@ -159,7 +160,7 @@ export default function AmazonSection({ onSaved }: { onSaved?: () => Promise<voi
         </div>
         {rows.map((r, i) => (
           <div key={i} className="hs-mkt-row cnx-mkt-row">
-            <span className="cnx-mkt-name">{(st?.catalog || []).find((c) => c.marketplace_id === r.marketplace_id)?.country || r.marketplace_id || "未选站点"}</span>
+            <span className="cnx-mkt-name">{(() => { const cty = (st?.catalog || []).find((c) => c.marketplace_id === r.marketplace_id)?.country; return <>{cty && <Flag code={cty} />}{cty || r.marketplace_id || "未选站点"}</>; })()}</span>
             <TxtInput value={r.sid} onChange={(v) => setRow(i, { sid: v })} placeholder="SID（与领星对应）" />
             <TxtInput value={r.ads_profile_id} onChange={(v) => setRow(i, { ads_profile_id: v })} placeholder="广告档案 ID" />
           </div>

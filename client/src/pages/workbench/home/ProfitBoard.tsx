@@ -3,6 +3,7 @@ import { fetchProfit, type ProfitResult } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
 import { FailedStores, StaleBanner, fmtMoney, fmtPct } from "../../../components/insights/ui";
 import { Button, Card, EmptyState, Notice, Pill, ProductCell, Segmented, Skeleton } from "../../../components/ds";
+import Flag from "../../../components/Flag";
 
 /**
  * 我的店铺 · 利润。
@@ -81,7 +82,7 @@ export default function ProfitBoard() {
                           onClick={() => setStore((cur) => (cur === String(x.sid) ? "" : String(x.sid)))}
                           aria-pressed={on} title={on ? "再点一次看全部店铺" : "只看这家店"}>
                     <span className="pf-store-hd">
-                      <span className="bi-store-mark">{String(x.store).slice(0, 2).toUpperCase()}</span>
+                      <Flag code={[x.country as string | undefined, x.marketplace as string | undefined, x.store]} />
                       <span className="pf-store-name">{x.store}</span>
                       {(x.losing || 0) > 0 && <Pill tone="bad">{x.losing} 个亏钱</Pill>}
                     </span>

@@ -93,7 +93,7 @@ export default function AccountMenu(props: AccountMenuProps) {
           {themesOpen ? (
             <>
               <button className="sb-menu-item sb-menu-back" onClick={() => setThemesOpen(false)}>
-                <i className="sb-menu-ic">‹</i><span>主题</span>
+                <i className="sb-menu-ic"><Icon name="chev-left" size={15} /></i><span>主题</span>
               </button>
               <div className="sb-menu-sep" />
               <div className="sb-menu-themes scroll-thin">
@@ -106,7 +106,7 @@ export default function AccountMenu(props: AccountMenuProps) {
                     <span className="theme-picker-dot" style={{ background: t.accent }} />
                     <span className="theme-picker-icon">{t.icon}</span>
                     <span className="sb-menu-label">{t.name}</span>
-                    {t.id === theme && <span className="sb-menu-tail">✓</span>}
+                    {t.id === theme && <span className="sb-menu-tail"><Icon name="check" size={14} /></span>}
                   </button>
                 ))}
               </div>
@@ -116,7 +116,7 @@ export default function AccountMenu(props: AccountMenuProps) {
               <button className="sb-menu-item" onClick={() => setThemesOpen(true)}>
                 <i className="sb-menu-ic"><Icon name="theme" size={15} /></i>
                 <span className="sb-menu-label">主题</span>
-                <span className="sb-menu-tail">{themeLabel(theme)} ›</span>
+                <span className="sb-menu-tail">{THEMES.find((t) => t.id === theme)?.name ?? themeLabel(theme)}<Icon name="chev-right" size={14} /></span>
               </button>
               {/* 直接落到外观区。**开对话框而不是跳页**：改字号是"顺手调一下"，
                   不该把人从当前工作里赶出去；而且只 navigate 到设置首页的话，
@@ -129,7 +129,7 @@ export default function AccountMenu(props: AccountMenuProps) {
               <button className="sb-menu-item" onClick={run(onToggleShell)}>
                 <i className="sb-menu-ic"><Icon name="layout" size={15} /></i>
                 <span className="sb-menu-label">布局</span>
-                <span className="sb-menu-tail">{isConsoleShell ? "任务台" : "经典"} ⇄</span>
+                <span className="sb-menu-tail">{isConsoleShell ? "任务台" : "经典"}<Icon name="swap" size={14} /></span>
               </button>
               {isAdmin && (
                 <button className="sb-menu-item" onClick={run(() => openSettings())}>

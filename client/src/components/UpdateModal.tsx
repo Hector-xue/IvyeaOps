@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { errText } from "../lib/errText";
@@ -140,7 +141,7 @@ export default function UpdateModal({
           </span>
           {!busy && (
             <button className="tbtn" onClick={onClose}
-              style={{ marginLeft: "auto", padding: "1px 8px", fontSize: "var(--fs-11)" }}>✕</button>
+              style={{ marginLeft: "auto", padding: "2px 6px", display: "inline-grid" }} aria-label="关闭"><Icon name="x" size={14} /></button>
           )}
         </div>
 
