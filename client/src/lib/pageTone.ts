@@ -14,6 +14,7 @@ const TONES: Record<string, string> = {
   "/store": "ads",
   "/market": "traffic",
   "/playbook": "refund",
+  "/keywords": "refund",
   "/listing": "ads",
   "/image-translate": "traffic",
   "/tools": "refund",

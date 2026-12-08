@@ -3,4 +3,4 @@ from __future__ import annotations
 
 
 def load() -> None:
-    from app.services.insight import deep, market, playbook  # noqa: F401
+    from app.services.insight import deep, keywords, market, playbook  # noqa: F401

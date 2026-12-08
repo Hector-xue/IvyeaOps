@@ -427,10 +427,10 @@ def test_operate_maps_value_state_reason(monkeypatch):
 
 def test_lingxing_token_is_bound_to_credentials(monkeypatch, tmp_path):
     from app.services import lingxing_openapi as lo
-    monkeypatch.setattr(lo, "_token_path", lambda: tmp_path / "t.json")
+    monkeypatch.setattr(lo, "_token_path", lambda acct=None: tmp_path / "t.json")
     cur = {"id": "A"}
-    monkeypatch.setattr(lo, "_appid", lambda: cur["id"])
-    monkeypatch.setattr(lo, "_secret", lambda: "s")
+    monkeypatch.setattr(lo, "_appid", lambda acct=None: cur["id"])
+    monkeypatch.setattr(lo, "_secret", lambda acct=None: "s")
     lo._save_token({"access_token": "旧"})
     assert lo._load_token()["access_token"] == "旧"
     cur["id"] = "B"

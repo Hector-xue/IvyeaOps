@@ -243,9 +243,18 @@ POST /api/data-sources/probe | data_sources.probe | R4 | 探测数据源 | 会�
 POST /api/data-sources/autoconfig | data_sources.autoconfig | R4 | 自动配置数据源 | 会连任意地址/起任意命令，只能由人操作
 POST /api/data-sources/remap | data_sources.remap | R4 | 重配数据源映射 | 会连任意地址/起任意命令，只能由人操作
 POST /api/data-sources/test | data_sources.test | R4 | 试跑数据源 | 会连任意地址/起任意命令，只能由人操作
+POST /api/data-sources/oauth/start | data_sources.oauth_start | R4 | 数据源登录授权 | 要人在浏览器新窗口里登录对方账号（如 Helium 10），只能在配置页由人操作
+GET /api/data-sources/oauth/callback | data_sources.oauth_callback | X | 授权回调 | 对方授权页跳回来的地址，不是工作台功能
+GET /api/data-sources/oauth/status | data_sources.oauth_status | R0 | 数据源登录状态 | 看一个需要登录的数据源是否已授权、何时过期
+POST /api/data-sources/oauth/logout | data_sources.oauth_logout | R2 | 退出数据源登录 | 删掉一个数据源已保存的授权令牌（重新登录即恢复）
 GET /api/lingxing/status | lingxing.status | R0 | 领星状态 | 领星集成状态 | legacy=lingxing_status
 POST /api/lingxing/probe | lingxing.probe | R1 | 领星连通测试 | 真打一次领星两条链路 | L
 GET /api/lingxing/audit | lingxing.audit | R0 | 领星调用流水 | 领星读写审计流水
+GET /api/lingxing/accounts | lingxing.accounts | R0 | 领星账号 | 列出接入的领星账号（主账号 + 另外加的公司/品牌）和各自的连接状态，不含密钥
+POST /api/lingxing/accounts | lingxing.account_save | R4 | 添加领星账号 | 要填 AppSecret，只能在「领星工具 → 配置 → 更多领星账号」由人操作
+POST /api/lingxing/accounts/{acc_id}/test | lingxing.account_test | R1 | 测试领星账号 | 对一个领星账号真换一次令牌并读店铺列表
+DELETE /api/lingxing/accounts/{acc_id} | lingxing.account_delete | R2 | 删除领星账号 | 删掉一个额外的领星账号，它的店铺从各板块消失（已同步的历史数据保留，重新添加即恢复）
+POST /api/lingxing/accounts/primary-name | lingxing.account_primary_name | R2 | 主账号显示名 | 改主领星账号在多账号界面里显示的名字
 GET /api/lingxing/optimizer/run | lingxing.optimizer_run_legacy | X | 旧版优化入口 | 已被后台任务版取代
 POST /api/lingxing/optimizer/run | lingxing.optimizer_run | R1 | 跑规则引擎 | 启动一次规则引擎 | legacy=lingxing_optimizer
 GET /api/lingxing/optimizer/runs | lingxing.optimizer_runs | R0 | 优化运行列表 | 规则引擎运行历史
@@ -417,6 +426,7 @@ LEGACY_RISK: dict[str, str] = {
     "monitor_snapshot": "R0", "monitor_services": "R0", "monitor_token_usage": "R0",
     "skill_tools_list": "R0",
     "lingxing_status": "R0", "bi_query": "R0", "store_inventory": "R0", "store_profit": "R0",
+    "bi_margin_diagnosis": "R0", "keyword_strategy": "R1", "launch_check": "R1",
     "lingxing_dashboard": "R0", "lingxing_optimizer": "R1", "lingxing_datasets": "R0",
     "lingxing_read": "R0",
     # 它永远先建工单；当场执行只发生在用户自己把领星设成「自主执行」时，那道闸在里面。

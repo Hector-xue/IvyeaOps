@@ -25,6 +25,7 @@ const Terminal = lazy(() => import("../pages/workbench/Terminal"));
 const Agents = lazy(() => import("../pages/workbench/Agents"));
 const Market = lazy(() => import("../pages/workbench/Market"));
 const Playbook = lazy(() => import("../pages/workbench/Playbook"));
+const KeywordStrategy = lazy(() => import("../pages/workbench/KeywordStrategy"));
 const Tools = lazy(() => import("../pages/workbench/Tools"));
 
 function BoardFallback() {
@@ -57,6 +58,7 @@ import { pageTone } from "../lib/pageTone";
 const KEEP_ALIVE_BOARDS: Record<string, () => ReactElement> = {
   "/market": () => <Market />,
   "/playbook": () => <Playbook />,
+  "/keywords": () => <KeywordStrategy />,
   "/tools": () => <Tools />,
 };
 
@@ -740,9 +742,9 @@ export default function MainLayout() {
                       padding: "10px 12px", maxWidth: 420,
                       border: "1px solid var(--b)", background: "var(--bg1)",
                       color: "var(--t)", fontSize: "var(--fs-12)" }}>
-            <span>已换成新的默认主题「常春藤」。左下角账户菜单里可以随时换回「琉璃·浅」。</span>
-            <button className="tbtn" onClick={() => { selectTheme("dark"); setThemeMigrated(false); }}>
-              换回暗夜
+            <span>已换成新的默认主题「常春藤·白」。想要原来的绿色侧栏，左下角账户菜单里可以随时换回。</span>
+            <button className="tbtn" onClick={() => { selectTheme("ivy-light"); setThemeMigrated(false); }}>
+              换回绿色
             </button>
             <button className="tbtn" onClick={() => setThemeMigrated(false)}>知道了</button>
         </div>

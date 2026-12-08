@@ -1,6 +1,7 @@
 /* 统一报告任务 API（市场调研 / 打法推荐 / 深度分析，Sorftime）。
    字段逐字对应 server/app/services/insight（doc.py 的文档结构、jobs.py 的任务元数据）。 */
 import { api } from "./client";
+import { errText } from "../lib/errText";
 import type { JobStatus, StepStatus } from "./selection";
 
 export type Tone = "good" | "warn" | "bad" | "brand" | "info" | "muted";
@@ -105,8 +106,6 @@ export function insightDownloadUrl(id: string, fmt: InsightFormat): string {
 
 /** 后端 400/403/404 的 detail 拿出来给人看。 */
 export function insightError(e: unknown, fallback = "请求失败"): string {
-  const d = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
-  if (typeof d === "string" && d) return d;
-  const m = (e as { message?: string })?.message;
-  return m || fallback;
+  // 走 errText：422 的 detail 是对象数组，自己读 detail 会漏掉真正的原因（门禁 check-errtext 也卡这条）
+  return errText(e, fallback);
 }

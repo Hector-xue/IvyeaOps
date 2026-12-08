@@ -624,6 +624,117 @@ async def _bi_query(args: dict[str, Any]) -> Any:
     return _limit(res)
 
 
+_WAIT_S = 240   # 见 _lingxing_optimizer 的说明：nginx 对 /api/ 读超时 300 秒，等得比它久代理会先断
+
+
+async def _wait_insight(job_id: str) -> dict[str, Any]:
+    import asyncio
+    import time as _time
+    from app.services.insight import jobs
+    deadline = _time.monotonic() + _WAIT_S
+    while True:
+        job = jobs.get(job_id) or {}
+        if job.get("status") in ("done", "failed", "cancelled") or _time.monotonic() >= deadline:
+            return job
+        await asyncio.sleep(2)
+
+
+async def _keyword_strategy(args: dict[str, Any]) -> Any:
+    """关键词策略：启动（或续查）一份后台报告，最多等 4 分钟。
+
+    用户问「该竞价哪些关键词」「帮我出一套广告关键词」「这个 ASIN 怎么建广告」时用。"""
+    from app.services.insight import jobs, kinds
+    kinds.load()
+    job_id = str(args.get("job_id") or "").strip()
+    if not job_id:
+        comps = args.get("competitors") or ""
+        meta = jobs.create("keyword_strategy", {
+            "mode": "asin" if str(args.get("mode") or "").lower() == "asin" or
+                    len(str(args.get("query") or "").strip()) == 10 and str(args.get("query")).strip().upper().startswith("B0")
+                    else "keyword",
+            "query": str(args.get("query") or ""), "site": str(args.get("marketplace") or "US"),
+            "competitors": comps, "price": args.get("price") or None,
+            "target_acos": args.get("target_acos") or None, "sid": args.get("sid") or None,
+        })
+        job_id = meta["id"]
+    job = await _wait_insight(job_id)
+    status = job.get("status")
+    out: dict[str, Any] = {"job_id": job_id, "status": status, "title": job.get("title"),
+                           "page": "/keywords", "spent_points": job.get("spent")}
+    if status == "done":
+        res = job.get("result") or {}
+        out.update(verdict=job.get("verdict"), facts=res.get("facts"),
+                   report=_limit(job.get("report_md") or "", 14000),
+                   note="完整分组、出价和广告批量表在「关键词策略」页，可导出 Excel。")
+    elif status in ("failed", "cancelled"):
+        out["error"] = job.get("error")
+    else:
+        out["steps"] = job.get("steps")
+        out["note"] = f"还在后台跑。稍后用 job_id={job_id} 再调用本工具取结果，不要重新启动。"
+    return out
+
+
+async def _bi_margin_diagnosis(args: dict[str, Any]) -> Any:
+    """毛利率为什么变了：经营分析数据仓里把本期 vs 上一期的毛利率变化拆到 ASIN。只读、不扣点。"""
+    from app.services.bi import diagnose
+    from app.services.bi import sync as bi_sync
+    if not bi_sync.status()["coverage"].get("rows"):
+        return {"empty": True, "note": "经营分析数据仓还是空的：到「经营分析」页开启自动同步，或领星连接失败（看 connection）。",
+                "connection": bi_sync.status()["connection"]}
+    sids = [int(x) for x in str(args.get("sids") or "").replace("，", ",").split(",") if x.strip().isdigit()] or None
+    res = diagnose.margin_diagnosis(str(args.get("start") or ""), str(args.get("end") or ""), sids,
+                                    top=int(args.get("top") or 8))
+    return _limit(res)
+
+
+async def _launch_check(args: dict[str, Any]) -> Any:
+    """新品值不值得做：按选品 SOP（市场 / 竞争 / 需求 / 利润 / 风险五维 + 红线）评估一个品类，最多等 4 分钟。"""
+    import asyncio
+    import time as _time
+    from app.services.insight import common as C, fetch
+    from app.services.selection import engine, sop
+    job_id = str(args.get("job_id") or "").strip()
+    if not job_id:
+        site = C.site(args.get("marketplace") or "US")
+        keyword = C.keyword(args.get("keyword") or args.get("query"))
+        node, name = str(args.get("node_id") or "").strip(), ""
+        if not node:
+            async with fetch.Session.open() as s:
+                data, err = await s.call("category_search_from_product_name", {"product_name": keyword, "amz_site": site})
+            rows = fetch.lst(data)
+            if not rows:
+                return {"error": f"Sorftime 没找到「{keyword}」对应的类目（{err or '空'}），换个更常见的产品名，或直接给 node_id"}
+            node, name = fetch.text(rows[0].get("node_id")), fetch.text(rows[0].get("category_name"))
+        profile = sop.merge_profile({
+            "price": args.get("price") or None, "purchase_cny": args.get("purchase_cny") or None,
+            "freight": args.get("freight") or None, "target_margin": args.get("target_margin") or None,
+            # 专利检索一次 60 点：对话里默认不查，明确要了再查
+            "patents": bool(args.get("patents")),
+        })
+        meta = engine.create(node_id=node, name=name or keyword, keyword=keyword, site=site, profile=profile)
+        job_id = meta["id"]
+    deadline = _time.monotonic() + _WAIT_S
+    while True:
+        job = engine.get(job_id) or {}
+        if job.get("status") in ("done", "failed", "cancelled") or _time.monotonic() >= deadline:
+            break
+        await asyncio.sleep(2)
+    status = job.get("status")
+    out: dict[str, Any] = {"job_id": job_id, "status": status, "title": job.get("title"), "page": "/tools",
+                           "spent_points": job.get("spent")}
+    if status == "done":
+        from app.services.selection.engine import _facts
+        res = job.get("result") or {}
+        out.update(facts=_facts(res) if res.get("score") else None, report=_limit(job.get("report_md") or "", 12000),
+                   note="完整报告在「分析工具 → 选品分析」，可导出。")
+    elif status in ("failed", "cancelled"):
+        out["error"] = job.get("error")
+    else:
+        out["steps"] = job.get("steps")
+        out["note"] = f"还在后台跑（选品评估约 30~90 点、几分钟）。稍后用 job_id={job_id} 再调用本工具取结果，不要重新启动。"
+    return out
+
+
 async def _lingxing_optimizer(args: dict[str, Any]) -> Any:
     """启动（或续查）一次领星规则引擎运行，就地等一会儿再返回。
 
@@ -850,6 +961,35 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("skill_tools_list", "skill-hub", "Skill 工具列表", "列出 Skill Tools 板块可运行工具。", _obj(query=_str("搜索词"), category=_str("分类"), limit=_int(default=30)), _skill_tools_list),
     OpsTool("lingxing_status", "lingxing", "领星状态", "读取领星集成开关和后端配置状态。", _obj(), _lingxing_status),
     OpsTool("bi_query", "lingxing", "经营分析查询", "查本地经营分析数据仓（领星产品表现按天入库）：view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。金额已统一折算币种。比率均为「总和÷总和」。", _obj(view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), q=_str("搜索 ASIN/标题")), _bi_query),
+    OpsTool("bi_margin_diagnosis", "lingxing", "毛利率变化拆解",
+            "回答「利润率 / 毛利率为什么降了（或涨了）」：用经营分析数据仓把本期与上一期（等长）的毛利率变化逐 ASIN 拆成"
+            "「单品毛利率效应」和「结构效应」（两者相加正好等于总变化），列出拖累 / 拉动最多的 ASIN 和店铺，"
+            "并给出同期 TACoS、退款率、促销折扣、客单价的变化。只读、不扣点。数字全部程序算，回答时直接引用。",
+            _obj(start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"),
+                 sids=_str("逗号分隔 SID，空=全部"), top=_int("列出几个拖累/拉动的 ASIN", default=8)),
+            _bi_margin_diagnosis),
+    OpsTool("keyword_strategy", "playbook", "关键词策略",
+            "回答「该竞价哪些关键词」「帮我出一套广告关键词」：给 ASIN 或种子词，自动判断市场定位（阶段 / 价格段），"
+            "从 Sorftime 反查本品和竞品流量词、拓展词，加上已配的卖家精灵 / 自定义源（如 Helium 10）和店铺真实搜索词，"
+            "程序分成精准核心 / 词组 / 广泛长尾 / 品牌防守 / 竞品品牌词 / 竞品 ASIN 定投，最多 150 个词 + 否定词 + 建议出价 + 广告批量表。"
+            "约扣 6~12 点 Sorftime。最多等 4 分钟，没跑完返回 job_id，带上再调即可。",
+            _obj(query=_str("ASIN 或种子关键词"), mode=_str("asin 或 keyword；不填按 query 自动判断"),
+                 marketplace=_str("站点，如 US/UK/DE/JP", default="US"),
+                 competitors=_str("竞品 ASIN，逗号分隔，最多 3 个；不填自动取首页月销最高的"),
+                 price=_str("售价（站点币种），和 target_acos 一起填才会按利润压出价"),
+                 target_acos=_str("目标 ACoS %"), sid=_int("店铺 SID：用它近 7 天真实搜索词出否定词"),
+                 job_id=_str("续查上一次没跑完的任务；填了就不再启动新任务")),
+            _keyword_strategy, long_running=True),
+    OpsTool("launch_check", "tools", "新品可行性评估",
+            "回答「这个产品值不值得做 / 能不能上」：按选品 SOP 评估产品所在类目的市场、竞争、需求、利润、风险五维和红线，"
+            "给出结论（建议做 / 谨慎 / 不建议）、总分、单件利润、三档月销下的月利润、首批资金和回本月数。"
+            "约扣 30~90 点 Sorftime（专利检索另加 60 点，默认不查）。最多等 4 分钟，没跑完返回 job_id，带上再调即可。",
+            _obj(keyword=_str("产品名 / 品类词，如 yoga mat"), marketplace=_str("站点", default="US"),
+                 node_id=_str("已知类目 node_id 可直接给，跳过类目查找"),
+                 price=_str("计划售价（站点币种），空=主流价格带中位价"), purchase_cny=_str("采购价（人民币/件），空=1688 同款中位价"),
+                 freight=_str("头程（站点币/件）"), target_margin=_str("目标毛利率 %，默认 30"),
+                 patents=_str("传 1 查专利（额外 60 点）"), job_id=_str("续查上一次没跑完的任务")),
+            _launch_check, long_running=True),
     OpsTool("store_inventory", "lingxing", "店铺库存与补货", "读取所有店铺的 FBA 库存：断货 / 快断货 / 冗余 SKU 和补货量估算（日均 = 可售 ÷ 可售天数）。连不上领星时返回最近一次缓存并在 stale 里写明原因。", _obj(sids=_str("逗号分隔 SID，空=全部"), target_days=_int("补到能撑多少天", default=60), warn_days=_int("低于多少天算快断货", default=21)), _store_inventory, long_running=True),
     OpsTool("store_profit", "lingxing", "店铺 ASIN 利润", "读取近 1~7 天按 ASIN 的毛利、毛利率、TACoS（领星利润报表口径），金额按各店币种、不跨币种相加。", _obj(sids=_str("逗号分隔 SID，空=全部"), days=_int("1~7", default=7)), _store_profit, long_running=True),
     OpsTool("lingxing_dashboard", "lingxing", "领星广告大盘", "读取领星广告数据大盘。", _obj(sids=_str("逗号分隔 SID，空=全部"), days=_int(default=7)), _lingxing_dashboard, long_running=True),
@@ -911,7 +1051,7 @@ def _public_tool(tool: OpsTool) -> dict[str, Any]:
         "risk": risk,
         "destructive": risk in ("R2", "R3"),
         "long_running": tool.long_running,
-        "page": board[2],
+        "page": _CARD_PAGE.get(tool.name) or board[2],
     }
 
 
@@ -924,7 +1064,8 @@ _KEEP_LISTED = frozenset({
     "asin_audit_start", "asin_audit_status", "ad_audit_start", "ad_audit_status",
     "lingxing_optimizer", "lingxing_read", "lingxing_datasets", "lingxing_dashboard",
     "lingxing_operate", "lingxing_operate_tickets", "lingxing_operate_disable",
-    "bi_query", "store_inventory", "store_profit", "deep_keyword_competition",
+    "bi_query", "bi_margin_diagnosis", "keyword_strategy", "launch_check",
+    "store_inventory", "store_profit", "deep_keyword_competition",
     "deep_competitor_lookup", "deep_traffic_diagnosis", "skill_tools_list",
 })
 
@@ -1018,7 +1159,7 @@ def _describe(name: str) -> tuple[str, str, str] | None:
         return cap.title, cap.board, cap.page
     tool = _TOOL_BY_NAME.get(name)
     if tool is not None:
-        return tool.title, tool.module, table.BOARDS.get(tool.module, ("", "", ""))[2]
+        return tool.title, tool.module, _CARD_PAGE.get(name) or table.BOARDS.get(tool.module, ("", "", ""))[2]
     return None
 
 
@@ -1103,8 +1244,10 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
 
 
 #: 老工具挂的模块是权限用的，和数据所属板块不是一回事
-_CARD_BOARD = {"bi_query": "bi", "store_inventory": "store_insights", "store_profit": "store_insights"}
-_CARD_PAGE = {"bi_query": "/bi", "store_inventory": "/store", "store_profit": "/store"}
+_CARD_BOARD = {"bi_query": "bi", "bi_margin_diagnosis": "bi", "store_inventory": "store_insights",
+               "store_profit": "store_insights", "keyword_strategy": "playbook", "launch_check": "selection"}
+_CARD_PAGE = {"bi_query": "/bi", "bi_margin_diagnosis": "/bi", "store_inventory": "/store", "store_profit": "/store",
+              "keyword_strategy": "/keywords", "launch_check": "/tools"}
 
 
 def _audit(name: str, risk: str, ctx_mode: str, principal: dict[str, Any], res: dict[str, Any]) -> None:

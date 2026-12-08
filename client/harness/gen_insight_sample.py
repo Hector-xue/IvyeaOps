@@ -91,6 +91,8 @@ M.beijing_today = lambda: T.TODAY
 jobs.root_dir = lambda: T._mk(tmp / "insight")
 from app.services.selection import fx  # noqa: E402
 fx.cny_per = _fx
+from app.services.insight import keywords as _kw  # noqa: E402
+_kw.extra_sources = lambda requested: []   # 不碰本机配置的卖家精灵 / 自定义源（会真的发请求）
 
 RUNS = [
     ("market_keyword", {"keyword": "yoga mat", "site": "US"}),
@@ -104,6 +106,8 @@ RUNS = [
     ("deep_traffic", {"asin": "B07H9PZGSP", "site": "US"}),
     ("deep_reviews", {"asin": "B07H9PZGSP", "site": "US"}),
     ("deep_listing", {"asins": ["B07H9PZGSP"], "site": "US", "fields": ["title", "bullets"], "style": "professional"}),
+    ("keyword_strategy", {"mode": "asin", "query": "B07H9PZGSP", "site": "US"}),
+    ("keyword_strategy", {"mode": "keyword", "query": "yoga mat", "site": "US", "price": 29.99, "target_acos": 25}),
 ]
 
 

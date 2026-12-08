@@ -20,6 +20,7 @@ const ListingWorkbench = lazy(() => import("./pages/workbench/listing/ListingWor
 const Agents = lazy(() => import("./pages/workbench/Agents"));
 const Market = lazy(() => import("./pages/workbench/Market"));
 const Playbook = lazy(() => import("./pages/workbench/Playbook"));
+const KeywordStrategy = lazy(() => import("./pages/workbench/KeywordStrategy"));
 const HubSettings = lazy(() => import("./pages/workbench/HubSettings"));
 const Users = lazy(() => import("./pages/workbench/Users"));
 const ImageTranslate = lazy(() => import("./pages/workbench/ImageTranslate"));
@@ -256,6 +257,7 @@ export default function App() {
             <Route path="freight" element={<Navigate to="/dashboard" replace />} />
             <Route path="market" element={<Market />} />
             <Route path="playbook" element={<Playbook />} />
+            <Route path="keywords" element={<KeywordStrategy />} />
             <Route path="users" element={<Users />} />
             {/* AI 问答 / AI 生图已并入任务台：问答就是任务台不带工具的那一档，
                 作图由任务台的 image_generate 工具直接调同一条链路。老书签和老会话
