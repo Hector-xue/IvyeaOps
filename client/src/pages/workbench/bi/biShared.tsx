@@ -169,7 +169,7 @@ export function rowLabel(r: BiRow, dim: "asin" | "parent" | "store") {
   }
   const code = dim === "parent" ? r.parent_asin || "" : r.asin || "";
   return (
-    <ProductCell image={r.image} title={r.item_name || code} asin={code} sub={r.store}
+    <ProductCell size={30} image={r.image} title={r.item_name || code} asin={code} sub={r.store}
                  to={dim === "asin" && code ? `/asin/${encodeURIComponent(code)}` : null} />
   );
 }

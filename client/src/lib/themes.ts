@@ -41,8 +41,11 @@ export const THEMES: readonly ThemeDef[] = [
   // 调色板继承门道（同一份 --md-c-*，只偏移了表面与线的几档），所以 accent
   // 和门道是同一个值：浅色 #4078f2、深色 #61afef。静谧与门道的区别不在颜色，
   // 在形状 —— 见 styles/quiet-skin.css。
-  // 常春藤：Ivyea Kit 的纸与墨，2026-11 起的默认。形状层与琉璃共用（见 lucent-tokens.css 末尾）。
-  { id: "ivy-light",     name: "常春藤", icon: "❦", accent: "#3d5a2a", mode: "light" },
+  // 常春藤两套：形状层与琉璃共用（见 lucent-tokens.css 末尾），精装规则（refine.css）两套共用。
+  // 「白」2026-12-03 起是默认：内容区和侧栏都是纯白，层次只靠发丝线和选中态的浅绿；
+  // 「绿」是之前的默认：浅薄荷侧栏 + 近白冷灰底 + 板块顶部色调。两套只差底色令牌。
+  { id: "ivy-white",     name: "常春藤·白", icon: "❧", accent: "#3d5a2a", mode: "light" },
+  { id: "ivy-light",     name: "常春藤·绿", icon: "❦", accent: "#3d5a2a", mode: "light" },
   { id: "quiet-light",   name: "静谧·浅", icon: "○", accent: "#16a34a", mode: "light" },
   { id: "quiet-dark",    name: "静谧·深", icon: "●", accent: "#4ade80", mode: "dark"  },
   // 门道两套：同一套调色板 + 线条直角风。
@@ -77,9 +80,10 @@ export const THEMES: readonly ThemeDef[] = [
  * 新用户（这台浏览器没存过主题）看到的第一套皮肤。
  *
  * **只影响没存过主题的浏览器。** 已经存过的人不受影响 —— 换默认值不会去改
- * 别人已经选好的东西，那是下面 migrateTheme 的职责，而这次没有推迁移版本号。
+ * 别人已经选好的东西，那是下面 migrateTheme 的职责。2026-12-03 换成常春藤·白时推了
+ * 迁移版本（v5）：只把停在上一个默认（常春藤·绿）上的浏览器换过来，并提示可以换回去。
  */
-export const DEFAULT_THEME = "ivy-light";
+export const DEFAULT_THEME = "ivy-white";
 
 /** localStorage 键。写在这里，免得四个启动路径各拼一遍字符串。 */
 export const THEME_KEY = "ivyea-ops.theme";
@@ -88,7 +92,7 @@ export const THEME_KEY = "ivyea-ops.theme";
  * 用户之后手动选的任何主题都不会再被覆盖。
  */
 const MIGRATION_KEY = "ivyea-ops.theme.v";
-const MIGRATION = "4";
+const MIGRATION = "5";
 
 /**
  * 历次换默认主题时，不粗暴对待存量用户。
@@ -115,9 +119,11 @@ export function migrateTheme(): boolean {
     const current = localStorage.getItem(THEME_KEY);
     // 没存过 = 新用户，直接吃默认值，不必提示
     if (!isThemeId(current)) return false;
-    // v4（常春藤）只换走停在**上一个默认值**上的人 —— 琉璃·浅是 v3 之后新装的默认，
-    // 停在它上面的绝大多数人从没打开过主题选择器。手动挑过别的主题的一律不动。
-    if (current !== "lucent-light") return false;
+    // 只换走停在**上一个默认值**上的人，手动挑过别的主题的一律不动：
+    //   v4（常春藤·绿）换走琉璃·浅 —— v3 之后新装的默认；
+    //   v5（常春藤·白，2026-12-03）换走常春藤·绿 —— v4 之后的默认。
+    // 一台从 v3 时代直接升上来的浏览器（存着琉璃·浅、没跑过 v4）也一并换到新默认。
+    if (current !== "ivy-light" && current !== "lucent-light") return false;
     localStorage.setItem(THEME_KEY, DEFAULT_THEME);
     return true;
   } catch {
@@ -171,7 +177,7 @@ export function themeSkin(id: string | null | undefined): "flat" | "quiet" | "lu
   const themeId = getTheme(id).id;
   if (themeId.startsWith("mendao-")) return "flat";
   if (themeId.startsWith("quiet-")) return "quiet";
-  if (themeId.startsWith("lucent-") || themeId === "ivy-light") return "lucent";
+  if (themeId.startsWith("lucent-") || themeId.startsWith("ivy-")) return "lucent";
   return "classic";
 }
 

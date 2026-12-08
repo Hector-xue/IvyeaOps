@@ -598,11 +598,34 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
           hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
       : { ok: true, error: "", checked_at: now / 1000, hint: "" },
   })],
-  ["/lingxing/read/sellers", { rows: [
+  // ?multi=1 —— 接了两个领星账号、每个账号底下几家店（卖家账号）× 多站点：验店铺选择器的分组
+  ["/lingxing/read/sellers", () => (new URLSearchParams(location.search).get("multi") === "1" ? { rows: [
+    { sid: 101, name: "Ivyea-US", account_name: "Ivyea", marketplace: "US", country: "US", currency: "USD", has_ads_setting: 1, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 102, name: "Ivyea-CA", account_name: "Ivyea", marketplace: "CA", country: "CA", currency: "CAD", has_ads_setting: 1, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 103, name: "欧洲-UK", account_name: "欧洲", marketplace: "UK", country: "UK", currency: "GBP", has_ads_setting: 1, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 104, name: "欧洲-DE", account_name: "欧洲", marketplace: "DE", country: "DE", currency: "EUR", has_ads_setting: 0, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 105, name: "欧洲-FR", account_name: "欧洲", marketplace: "FR", country: "FR", currency: "EUR", has_ads_setting: 0, erp_account: "main", erp_account_name: "主账号" },
+    { sid: 100000201, name: "Northpeak-US", account_name: "Northpeak", marketplace: "US", country: "US", currency: "USD", has_ads_setting: 1, erp_account: "b2", erp_account_name: "二号公司" },
+    { sid: 100000202, name: "Northpeak-JP", account_name: "Northpeak", marketplace: "JP", country: "JP", currency: "JPY", has_ads_setting: 1, erp_account: "b2", erp_account_name: "二号公司" },
+  ], count: 7, cached: false, synced_at: new Date(now).toISOString() } : { rows: [
     { sid: 101, name: "Ivyea-US", marketplace: "US", currency: "USD", has_ads_setting: 1 },
     { sid: 102, name: "Ivyea-UK", marketplace: "UK", currency: "GBP", has_ads_setting: 1 },
     { sid: 103, name: "Ivyea-DE", marketplace: "DE", currency: "EUR", has_ads_setting: 0 },
-  ], count: 3, cached: false, synced_at: new Date(now).toISOString() }],
+  ], count: 3, cached: false, synced_at: new Date(now).toISOString() })],
+  ["/lingxing/accounts", () => {
+    const multi = new URLSearchParams(location.search).get("multi") === "1";
+    const conn = (ok: boolean | null, error = "") => ({ ok, error, hint: ok === false ? "AppId / AppSecret 不对或已在领星后台被重置。" : "", checked_at: now / 1000 });
+    return { multi, providers: ["lingxing"], accounts: [
+      { id: "main", index: 0, name: multi ? "主账号" : "", provider: "lingxing", host: "https://openapi.lingxing.com", appid: "ak_8Fq2…", has_secret: true, enabled: true, primary: true, configured: true, connection: conn(true) },
+      ...(multi ? [
+        { id: "b2", index: 1, name: "二号公司", provider: "lingxing", host: "https://openapi.lingxing.com", appid: "ak_Zt7m…", has_secret: true, enabled: true, primary: false, configured: true, connection: conn(true) },
+        { id: "b3", index: 2, name: "代运营客户 A", provider: "lingxing", host: "https://openapi.lingxing.com", appid: "ak_Q0pd…", has_secret: true, enabled: false, primary: false, configured: true, connection: conn(false, "令牌接口错误 2001013: app authentication failed") },
+      ] : []),
+    ] };
+  }],
+  ["/data-sources/oauth/status", () => (new URLSearchParams(location.search).get("h10") === "1"
+    ? { connected: true, issuer: "https://h10api.pacvue.com/authhub/api/scenarios/mcp", scope: "mcp:tools", expires_at: now / 1000 + 3000, can_refresh: true, expired: false }
+    : { connected: false })],
   ["/lingxing/datasets", { datasets: [
     { key: "sellers", label: "店铺列表", group: "基础", params: [], columns: [
       { key: "sid", label: "SID" }, { key: "name", label: "店铺" },
@@ -1787,8 +1810,14 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         stores: [{ sid: 101, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 },
                  { sid: 102, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 }],
         rows: 5400, currency: "CNY", last_error: null },
-      stores: [{ sid: 101, name: "Ivyea-US", country: "US", currency: "USD" },
-               { sid: 102, name: "Ivyea-UK", country: "UK", currency: "GBP" }],
+      stores: new URLSearchParams(location.search).get("multi") === "1" ? [
+        { sid: 101, name: "Ivyea-US", country: "US", currency: "USD", group_name: "Ivyea", erp_name: "主账号" },
+        { sid: 102, name: "Ivyea-CA", country: "CA", currency: "CAD", group_name: "Ivyea", erp_name: "主账号" },
+        { sid: 103, name: "欧洲-UK", country: "UK", currency: "GBP", group_name: "欧洲", erp_name: "主账号" },
+        { sid: 104, name: "欧洲-DE", country: "DE", currency: "EUR", group_name: "欧洲", erp_name: "主账号" },
+        { sid: 100000201, name: "Northpeak-US", country: "US", currency: "USD", group_name: "Northpeak", erp_name: "二号公司" },
+      ] : [{ sid: 101, name: "Ivyea-US", country: "US", currency: "USD" },
+           { sid: 102, name: "Ivyea-UK", country: "UK", currency: "GBP" }],
     };
   }],
   ["/bi/sync", { ok: true }],
@@ -1859,6 +1888,18 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
           ...base(amt as number, k as number), sid: 101, store: "Ivyea-US", country: "US", asin, parent_asin: asin,
           item_name: name, image: "", avg_star: 4.4, reviews_count: 812, cate_rank: 1820, afn_fulfillable_quantity: 320,
           available_days: 41, amount_prev: (amt as number) * 0.9, amount_delta: (amt as number) * 0.1, amount_change: 0.111 }));
+    // ?bi=many：30 行、标题长度和真实 listing 一样长 —— 量「一屏能看几行」和长标题省略用
+    if (new URLSearchParams(location.search).get("bi") === "many" && dim !== "store") {
+      const names = ["Collapsible Silicone Food Storage Containers with Airtight Lids, 6 Pack", "折叠台灯 暖光 三档调光 USB 充电 护眼阅读灯",
+        "Portable Neck Fan, Hands Free Bladeless Personal Fan, 4000mAh", "硅胶厨房铲 耐高温 不粘锅专用 一体成型 5 件套"];
+      const many = Array.from({ length: 30 }, (_, i) => {
+        const amt = Math.round(52000 / (1 + i * 0.35)); const asin = `B0DEMO${String(100 + i).padStart(4, "0")}`;
+        return { ...base(amt, i % 7 === 6 ? 2.2 : 1), sid: 101 + (i % 3), store: ["欧洲-UK", "欧洲-DE", "日本-JP"][i % 3], country: ["UK", "DE", "JP"][i % 3],
+          asin, parent_asin: asin, item_name: names[i % 4], image: "", avg_star: 4.4, reviews_count: 812, cate_rank: 1820,
+          afn_fulfillable_quantity: 320 - i * 7, available_days: 41, amount_prev: amt * 0.9, amount_delta: amt * 0.1, amount_change: 0.111 };
+      });
+      return { dim, total: 30, rows: many, currency: "CNY", start: "", end: "" };
+    }
     return { dim, total: rows.length, rows, currency: "CNY", start: "", end: "" };
   }],
   ["/inbox/read", { ok: true, added: 1 }],

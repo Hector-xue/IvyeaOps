@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -106,10 +107,19 @@ export default function BiPage() {
   const showControls = !!status && hasData;
 
   return (
-    <div className="bi-page bi-fixed dsx-enter">
+    <div className="bi-page dsx-enter">
       <PageHeader<Tab>
         title="经营分析"
-        meta={status && <SyncMeta status={status} />}
+        meta={status && <>
+          <SyncMeta status={status} />
+          {showControls && (
+            // 金额单位是「这页数字怎么读」的状态，不是要操作的控件：放状态行，给页头那一行腾地方
+            <span className="bi-currency">
+              金额 {status.currency || status.coverage.currency || "CNY"}
+              <InfoTip>各店铺的金额由领星按它的汇率折算成同一币种后再相加。比率一律按「总和 ÷ 总和」重算，不是把每天的比率求平均。</InfoTip>
+            </span>
+          )}
+        </>}
         actions={status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
         tabs={showControls ? TABS : undefined} tab={tab} onTab={setTab}
         toolbar={showControls && (
@@ -120,19 +130,13 @@ export default function BiPage() {
                              compare={compare} onCompare={setCompare} />
             {storeList.length > 1 && (
               <MultiSelect<number> icon="store" allLabel="全部店铺" unit="个店铺" value={sids} onChange={setSids}
-                                   options={storeList.map((s) => ({ value: s.sid, label: s.name }))} />
+                                   options={groupedStoreOptions(storeList, (s) => Number(s.sid))} />
             )}
           </>
         )}
-        toolbarEnd={showControls && (
-          <span className="bi-currency">
-            金额单位 {status?.currency || status?.coverage.currency || "CNY"}
-            <InfoTip>各店铺的金额由领星按它的汇率折算成同一币种后再相加。比率一律按「总和 ÷ 总和」重算，不是把每天的比率求平均。</InfoTip>
-          </span>
-        )}
       />
 
-      {/* 电脑上页头（标题 + 标签 + 日期筛选）固定，只有这里滚动；手机上放开，整页滚（ds-craft §39） */}
+      {/* 页头一行吸顶，其余整页滚（ds-craft §2 / §39） */}
       <div className="bi-scroll">
       {statusErr && <Notice tone="bad">{statusErr}</Notice>}
       {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
@@ -181,9 +185,9 @@ function SyncButton({ status, onSync }: { status: BiStatus; onSync: () => Promis
   const [busy, setBusy] = useState(false);
   const running = status.progress.running;
   return (
-    <Button icon="regenerate" disabled={busy || running}
+    <Button icon="regenerate" disabled={busy || running} title="现在就从领星拉一轮（平时每 10 分钟自动跑）"
             onClick={async () => { setBusy(true); try { await onSync(); } finally { setBusy(false); } }}>
-      {running ? "同步中…" : "立即同步"}
+      {running ? "同步中…" : "同步"}
     </Button>
   );
 }

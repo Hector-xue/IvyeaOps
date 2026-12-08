@@ -77,7 +77,9 @@
    21px）。在内容区里把它们统一折到规范的三档：说明 13 / 正文 14 / 标题 16。 */
 :root .content:not(.content-fullpage) {
   background: var(--ds-page) !important;
-  padding: 28px 36px 56px !important;
+  /* 上 / 左右内边距写成变量：吸顶页头（ds-craft §2）要用负外边距吃掉它们，两处必须同值 */
+  --cpt: 28px; --cpx: 36px;
+  padding: var(--cpt) var(--cpx) 56px !important;
   --fs-7: 13px; --fs-75: 13px; --fs-8: 13px; --fs-85: 13px; --fs-9: 13px; --fs-95: 13px;
   --fs-10: 14px; --fs-105: 14px; --fs-11: 14px; --fs-115: 14px; --fs-12: 14px; --fs-125: 14px; --fs-13: 14px;
   --fs-135: 16px; --fs-14: 16px; --fs-15: 16px; --fs-16: 16px;
@@ -451,7 +453,7 @@
   .ds-grid.c3, .ds-grid.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
-  :root .content:not(.content-fullpage) { padding: 16px 16px 40px !important; }
+  :root .content:not(.content-fullpage) { --cpt: 16px; --cpx: 16px; padding: var(--cpt) var(--cpx) 40px !important; }
   .ds-grid.c2, .ds-grid.c3, .ds-grid.c4 { grid-template-columns: 1fr; }
   :root .content :is(.ptitle, .home-title, .market-title, .listing-page-title, .bi-title, .ib-title) { font-size: 18px !important; }
   :root .content :is(.bi-kpi-v, .ov-kpi-v, .cp-kpi-v, .kg-metric-value, .pulse-summary-val) { font-size: 20px !important; }
