@@ -110,6 +110,12 @@ _DEFAULTS: Dict[str, Any] = {
     "lingxing_openapi_host": "https://openapi.lingxing.com",
     "lingxing_openapi_appid": "",
     "lingxing_openapi_secret": "",
+    # 额外的领星账号（多家公司 / 多个品牌，见 services/store_accounts）。JSON 数组，
+    # 其中 secret 字段由 store_accounts 自己加密（这个键名不命中 secret 关键词）。
+    # 默认空 = 老装机升级后只有主账号，行为一字不变。
+    "lingxing_accounts": "",
+    "lingxing_accounts_retired": "",   # 删过的账号编号（号段只增不复用）
+    "lingxing_primary_name": "",       # 主账号在多账号界面里显示的名字，空 = 「主账号」
     "lingxing_openapi_min_interval_ms": 340,  # conservative pacing (~3/s) to avoid bans
     # MCP backbone (optional — AI-native tools for the analysis agent once an
     # X-Mcp-Key is generated in 领星后台).
@@ -335,7 +341,8 @@ def load() -> Dict[str, Any]:
 
 def visible() -> Dict[str, Any]:
     """给界面的那份：不含内部标记。"""
-    return {k: v for k, v in load().items() if k != "models_migrated"}
+    # lingxing_accounts 里是加密后的 AppSecret，界面走 /api/lingxing/accounts 拿脱敏的那份
+    return {k: v for k, v in load().items() if k not in ("models_migrated", "lingxing_accounts")}
 
 
 def legacy() -> Dict[str, Any]:

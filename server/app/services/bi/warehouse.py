@@ -92,6 +92,11 @@ def connect() -> Iterator[sqlite3.Connection]:
         if key not in _inited:
             for ddl in _SCHEMA:
                 conn.execute(ddl)
+            # 2026-12-03：店铺分组（卖家账号 / ERP 账号）。老库补列，旧行默认空 = 界面不分组
+            have = {r[1] for r in conn.execute("PRAGMA table_info(bi_stores)").fetchall()}
+            for col in ("group_key", "group_name", "erp_name"):
+                if col not in have:
+                    conn.execute(f"ALTER TABLE bi_stores ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             conn.commit()
             _inited.add(key)
         yield conn
@@ -147,9 +152,11 @@ def save_stores(stores: List[Dict[str, Any]]) -> None:
     with connect() as conn:
         for s in stores:
             conn.execute(
-                "INSERT OR REPLACE INTO bi_stores (sid, name, country, currency, updated) VALUES (?,?,?,?,?)",
+                "INSERT OR REPLACE INTO bi_stores (sid, name, country, currency, updated, group_key, group_name, erp_name)"
+                " VALUES (?,?,?,?,?,?,?,?)",
                 (int(s["sid"]), s.get("name") or "", s.get("country") or s.get("code") or "",
-                 s.get("currency") or "", time.time()))
+                 s.get("currency") or "", time.time(), s.get("group") or "",
+                 s.get("account_name") or "", s.get("erp_account_name") or ""))
         conn.commit()
 
 

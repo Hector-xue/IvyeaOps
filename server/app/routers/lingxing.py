@@ -92,6 +92,92 @@ async def probe() -> Dict[str, Any]:
     return out
 
 
+# ── 多个领星账号（services/store_accounts，ADR-0057）────────────────────────
+
+class AccountBody(BaseModel):
+    id: str = ""
+    name: str = ""
+    host: str = ""
+    appid: str = ""
+    secret: str = ""          # 编辑时留空 = 沿用原来的
+    enabled: bool = True
+    provider: str = "lingxing"
+
+
+class PrimaryNameBody(BaseModel):
+    name: str = ""
+
+
+def _accounts_view() -> Dict[str, Any]:
+    from app.services import lingxing_openapi as lo
+    from app.services import store_accounts as sa
+    rows = []
+    for a in sa.all_accounts():
+        st = lo.connection_state(a) if a.configured else {"ok": None, "error": "", "hint": "", "checked_at": 0}
+        rows.append({**a.public(), "connection": st})
+    return {"accounts": rows, "multi": sa.is_multi(), "providers": list(sa.PROVIDERS)}
+
+
+@router.get("/accounts")
+async def accounts() -> Dict[str, Any]:
+    return _accounts_view()
+
+
+@router.post("/accounts")
+async def save_account(body: AccountBody) -> Dict[str, Any]:
+    """新增 / 修改一个额外的领星账号，保存后立刻真换一次令牌，把结果一起带回去。"""
+    from app.services import lingxing_openapi as lo
+    from app.services import store_accounts as sa
+    try:
+        acct = sa.upsert(body.model_dump())
+    except sa.AccountError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    verify: Dict[str, Any]
+    try:
+        verify = await lo.verify(acct)
+    except lo.LingXingOpenAPIError as e:
+        verify = {"ok": False, "error": str(e), "hint": lo.connection_hint(str(e))}
+    except Exception as e:   # noqa: BLE001 — 网络层异常也要回给界面，而不是 500
+        verify = {"ok": False, "error": f"{type(e).__name__}: {e}", "hint": lo.connection_hint(str(e))}
+    # 店铺清单换了：清掉缓存，下次读就是合并后的
+    lxd.invalidate("sellers")   # 自己吞异常（旁路），不会让保存失败
+    return {**_accounts_view(), "saved": acct.public(), "verify": verify}
+
+
+@router.post("/accounts/{acc_id}/test")
+async def test_account(acc_id: str) -> Dict[str, Any]:
+    from app.services import lingxing_openapi as lo
+    from app.services import store_accounts as sa
+    acct = sa.by_id(acc_id)
+    if acct is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    try:
+        res = await lo.verify(acct)
+    except lo.LingXingOpenAPIError as e:
+        res = {"ok": False, "error": str(e), "hint": lo.connection_hint(str(e))}
+    except Exception as e:   # noqa: BLE001
+        res = {"ok": False, "error": f"{type(e).__name__}: {e}", "hint": lo.connection_hint(str(e))}
+    return {**_accounts_view(), "verify": res}
+
+
+@router.delete("/accounts/{acc_id}")
+async def delete_account(acc_id: str) -> Dict[str, Any]:
+    from app.services import store_accounts as sa
+    if acc_id == sa.PRIMARY_ID:
+        raise HTTPException(status_code=400, detail="主账号在「配置」里清空凭证即可，不能在这里删除")
+    if not sa.remove(acc_id):
+        raise HTTPException(status_code=404, detail="账号不存在")
+    lxd.invalidate("sellers")   # 自己吞异常（旁路），不会让保存失败
+    return _accounts_view()
+
+
+@router.post("/accounts/primary-name")
+async def primary_name(body: PrimaryNameBody) -> Dict[str, Any]:
+    from app.services import store_accounts as sa
+    sa.rename_primary(body.name)
+    return _accounts_view()
+
+
 @router.get("/audit")
 async def audit(limit: int = 100) -> Dict[str, Any]:
     return {"rows": lx.recent_audit(limit=max(1, min(limit, 500)))}

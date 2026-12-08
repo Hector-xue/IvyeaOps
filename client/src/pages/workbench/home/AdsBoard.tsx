@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchAdsBoard, fetchHourly,
@@ -263,7 +264,7 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
           ]} />
           {stores.length > 1 && (
             <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
-              options={[{ value: "all", label: "全部店铺" }, ...stores.map((x) => ({ value: String(x.sid), label: x.store, sub: x.marketplace }))]} />
+              options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores, (x) => String(x.sid))]} />
           )}
         </div>
         <div className="dsx-toolbar-end">

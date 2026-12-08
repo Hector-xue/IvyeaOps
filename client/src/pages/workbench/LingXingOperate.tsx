@@ -1,3 +1,4 @@
+import { groupedStoreOptions } from "../../lib/storeGroups";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api/client";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
@@ -253,7 +254,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
               <label>店铺
                 <Select<string> value={String(mForm.sid ?? "")} onChange={(v) => mSet("sid", Number(v))}
                   label={storeName(mForm.sid) || "选择店铺"}
-                  options={sellers.map((x) => ({ value: String(x.sid), label: String(x.name || x.sid) }))} /></label>
+                  options={groupedStoreOptions(sellers, (x) => String(x.sid))} /></label>
               {(op?.fields || []).map((f: any) => (
                 <label key={f.name}>{f.label}{f.required && <span className="lxt-req">*</span>}
                   {f.type === "select"

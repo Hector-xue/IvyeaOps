@@ -34,6 +34,7 @@ import httpx
 from app.core import hub_settings as _hs
 from app.core.config import settings
 from app.services import lingxing_openapi as _openapi
+from app.services import store_accounts as _accts
 
 logger = logging.getLogger("ivyea.services.lingxing_service")
 
@@ -575,6 +576,43 @@ async def call_read(tool: str, arguments: Optional[Dict[str, Any]] = None, *,
 
 
 # --- OpenAPI backend (data + write operations) ------------------------------
+def _openapi_limiter_for(acct_id: str) -> "_RateLimiter":
+    """每个领星账号一个节流器：领星的令牌桶按账号算，两家公司的账号互不占额度。
+    主账号沿用模块级的 _openapi_limiter（老代码、测试直接读它）。"""
+    if acct_id == _accts.PRIMARY_ID:
+        return _openapi_limiter
+    lim = _openapi_limiters.get(acct_id)
+    if lim is None:
+        lim = _openapi_limiters[acct_id] = _RateLimiter(_openapi_limiter._min)
+    return lim
+
+
+_openapi_limiters: Dict[str, "_RateLimiter"] = {}
+
+
+async def _call_one(route: str, params: Dict[str, Any], method: str, caller: str, kind: str,
+                    acct: "_accts.Account") -> Any:
+    try:
+        interval = max(0.05, float(_hs.get("lingxing_openapi_min_interval_ms")) / 1000.0)
+    except (TypeError, ValueError):
+        interval = _openapi_limiter._min
+        logger.debug("读 lingxing_openapi_min_interval_ms 失败，沿用当前节流间隔", exc_info=True)
+    lim = _openapi_limiter_for(acct.id)
+    lim._min = interval
+    await lim.acquire()
+    who = caller if acct.primary else f"{caller}@{acct.id}"
+    t0 = time.monotonic()
+    try:
+        result = await _openapi.call(route, params, method=method, acct=acct)
+    except _openapi.LingXingOpenAPIError as e:
+        _audit(who, route, kind, params, False, "error", str(e),
+               int((time.monotonic() - t0) * 1000))
+        raise LingXingError(str(e) if acct.primary or not _accts.is_multi() else f"[{acct.name}] {e}") from e
+    _audit(who, route, kind, params, True, "ok", "",
+           int((time.monotonic() - t0) * 1000))
+    return result
+
+
 async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
                        method: str = "POST", caller: str = "service",
                        allow_write: bool = False) -> Any:
@@ -582,7 +620,10 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
 
     Reads pass when the master switch is on; writes additionally require the
     operate switch active AND ``allow_write`` (set only by the P3 execution path
-    after triple-review + human confirmation)."""
+    after triple-review + human confirmation).
+
+    多账号（services/store_accounts）：参数里的 sid / sids 决定发给哪个账号；不带 sid 的
+    查询发给每个启用账号再合并。只有主账号时走原来的单账号路径，一个字节都不变。"""
     params = params or {}
     if not is_master_enabled():
         _audit(caller, route, "meta", params, False, "denied", "master disabled")
@@ -593,22 +634,38 @@ async def call_openapi(route: str, params: Optional[Dict[str, Any]] = None, *,
             _audit(caller, route, kind, params, False, "blocked",
                    "write blocked (operate switch off / not authorised)")
             raise LingXingError(f"写操作被拦截：{route}（操作开关未开启或未授权）")
-    # pace per configured OpenAPI interval
-    try:
-        _openapi_limiter._min = max(0.05, float(_hs.get("lingxing_openapi_min_interval_ms")) / 1000.0)
-    except (TypeError, ValueError):
-        logger.debug("_openapi_limiter._min = max 失败（旁路，已忽略）", exc_info=True)
-    await _openapi_limiter.acquire()
-    t0 = time.monotonic()
-    try:
-        result = await _openapi.call(route, params, method=method)
-    except _openapi.LingXingOpenAPIError as e:
-        _audit(caller, route, kind, params, False, "error", str(e),
-               int((time.monotonic() - t0) * 1000))
-        raise LingXingError(str(e)) from e
-    _audit(caller, route, kind, params, True, "ok", "",
-           int((time.monotonic() - t0) * 1000))
-    return result
+    if not _accts.is_multi():
+        return await _call_one(route, params, method, caller, kind, _accts.primary())
+
+    targets = _accts.plan(params, _accts.active())
+    if not targets:
+        raise LingXingError("这些店铺所属的领星账号已停用或删除")
+    if kind != "read" and len(targets) > 1:
+        # 写操作一次只许落一个账号：跨账号的批量写拆不出原子性，宁可拒绝
+        raise LingXingError("一次写操作不能同时改两个领星账号的店铺，请分开提交")
+    is_sellers = route.strip("/").endswith("seller/lists")
+    results: List[tuple] = []
+    errors: List[str] = []
+    for acct, p in targets:
+        try:
+            res = await _call_one(route, p, method, caller, kind, acct)
+        except LingXingError as e:
+            if len(targets) == 1:
+                raise
+            errors.append(str(e))
+            logger.warning("领星多账号调用 %s 在账号 %s 失败：%s", route, acct.id, e)
+            continue
+        if isinstance(res, dict):
+            _accts.rewrite_sids(res, acct)
+            if is_sellers:
+                _accts.tag_sellers(res, acct)
+        results.append((acct, res))
+    if not results:
+        raise LingXingError("；".join(errors) or "所有领星账号都调用失败")
+    merged = _accts.merge(results)
+    if errors and isinstance(merged, dict):
+        merged = {**merged, "_account_errors": errors}
+    return merged
 
 
 async def call_openapi_read(route: str, params: Optional[Dict[str, Any]] = None, *,

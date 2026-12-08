@@ -182,7 +182,7 @@ def test_read_ids_are_capped(inbox_dir):
 def test_connection_failure_notifies_once(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     sent = []
-    monkeypatch.setattr(lo, "_notify_failure", lambda err: sent.append(err))
+    monkeypatch.setattr(lo, "_notify_failure", lambda err, acct=None: sent.append(err))
     lo._conn_state.update(ok=None, error="", checked_at=0)
     lo._mark_connection(False, "e1")
     lo._mark_connection(False, "e1")    # 仍然失败：不是翻转，不推

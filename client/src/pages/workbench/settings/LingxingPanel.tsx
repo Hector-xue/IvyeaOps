@@ -7,6 +7,7 @@ import Fold from "./Fold";
 import { ConnStatusBar } from "./ConnStatus";
 
 const LingXingConfig = lazy(() => import("../LingXingConfig"));
+const LingxingAccounts = lazy(() => import("./LingxingAccounts"));
 
 /**
  * 领星连接：只问 AppID + AppSecret，点「连接」就真去读一次店铺列表。
@@ -102,6 +103,16 @@ export default function LingxingPanel({ item, onItem }: {
         </button>
         {msg && <span className={"hs-test-result " + (msg.ok ? "ok" : "err")}>{msg.text}</span>}
       </div>
+
+      {/* 多个领星账号：另一家公司 / 另一个品牌的领星。只有主账号配好之后才有意义 */}
+      {hasSecret && (
+        <Fold id="lingxing-accounts" title="更多领星账号" summary="另一家公司或品牌的领星，店铺会合并到各板块"
+          nav={false} sub>
+          <Suspense fallback={<div className="skeleton line lg" />}>
+            <LingxingAccounts />
+          </Suspense>
+        </Fold>
+      )}
 
       {/* 单独用（我的店铺齿轮弹窗）时默认展开：去那里的人多半就是来调执行档位、预热这些的 */}
       <Fold id="lingxing-advanced" title="高级设置" summary="数据开关 · 执行档位 · 预热 · 优化参数 · 复核模型"

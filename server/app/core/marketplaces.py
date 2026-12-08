@@ -118,4 +118,11 @@ def store_meta(row: Dict[str, Any]) -> Dict[str, Any]:
         "currency": meta["currency"],
         "seller_id": row.get("seller_id") or "",
         "has_ads": bool(row.get("has_ads_setting")),
+        # 「店铺」两层：卖家账号（领星的 account_name，如「欧洲」）→ 站点（UK / DE …）。
+        # 多个领星账号时再加一层 ERP 账号（store_accounts 打的 erp_account 标签）。
+        # group 是界面分组用的稳定键：同一个 ERP 账号下的同一个卖家账号算一个店铺。
+        "erp_account": row.get("erp_account") or "main",
+        "erp_account_name": row.get("erp_account_name") or "",
+        "account_name": row.get("account_name") or "",
+        "group": f"{row.get('erp_account') or 'main'}:{row.get('seller_account_id') or row.get('seller_id') or row.get('account_name') or ''}",
     }

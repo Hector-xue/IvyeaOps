@@ -31,8 +31,6 @@ import httpx
 from cryptography.hazmat.primitives import padding as _pad
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from app.core import hub_settings as _hs
-from app.core.config import settings
 
 logger = logging.getLogger("ivyea.services.lingxing_openapi")
 
@@ -153,64 +151,92 @@ def make_sign(params: Dict[str, Any], app_id: str) -> str:
 
 
 # --- config / token cache ---------------------------------------------------
-def _host() -> str:
-    return (_hs.get("lingxing_openapi_host") or "").strip().rstrip("/")
+#
+# 2026-12-03 起支持多个领星账号（services/store_accounts）。下面每个函数都多了一个可选的
+# ``acct``：不传 = 主账号，行为和以前完全一样（令牌文件、连接状态、通知去重文件的路径都没变）。
+# 额外账号各有一份令牌文件 ``lingxing_token.<id>.json`` 和一份连接状态。
+from app.services import store_accounts as _accts  # noqa: E402  —— 放这里免得循环导入的顺序问题
 
 
-def _appid() -> str:
-    return (_hs.get("lingxing_openapi_appid") or "").strip()
+def _acct(acct: "Optional[_accts.Account]" = None) -> "_accts.Account":
+    return acct or _accts.primary()
 
 
-def _secret() -> str:
-    return (_hs.get("lingxing_openapi_secret") or "").strip()
+def _host(acct: "Optional[_accts.Account]" = None) -> str:
+    return _acct(acct).host
+
+
+def _appid(acct: "Optional[_accts.Account]" = None) -> str:
+    return _acct(acct).appid
+
+
+def _secret(acct: "Optional[_accts.Account]" = None) -> str:
+    return _acct(acct).secret
 
 
 def is_configured() -> bool:
-    return bool(_host() and _appid() and _secret())
+    """有没有至少一个配好的领星账号（主账号或额外账号）。"""
+    return any(a.configured for a in _accts.all_accounts() if a.enabled)
 
 
-def _token_path() -> Path:
-    return settings.data_dir / "lingxing_token.json"
+def _data_dir() -> Path:
+    # 现取，不用模块级的 settings：有测试会 reload(config)，模块里攥着的旧对象会把文件写到别的目录
+    from app.core.config import settings as _s
+    return Path(_s.data_dir)
 
 
-def _load_token() -> Dict[str, Any]:
+def _token_path(acct: "Optional[_accts.Account]" = None) -> Path:
+    a = _acct(acct)
+    name = "lingxing_token.json" if a.primary else f"lingxing_token.{a.id}.json"
+    return _data_dir() / name
+
+
+def _load_token(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
     try:
-        tok = json.loads(_token_path().read_text("utf-8"))
+        tok = json.loads(_token_path(acct).read_text("utf-8"))
     except Exception:
         return {}
     # 令牌是跟着凭证走的：换了 AppId / AppSecret，旧令牌（连同它的 refresh_token）必须
     # 作废。以前不认这个，换完凭证还在用旧账号的令牌，直到它自己过期。
-    if not isinstance(tok, dict) or tok.get("cred") != _cred_tag():
+    if not isinstance(tok, dict) or tok.get("cred") != _cred_tag(acct):
         return {}
     return tok
 
 
-def _cred_tag() -> str:
+def _cred_tag(acct: "Optional[_accts.Account]" = None) -> str:
     """凭证指纹：只用来判断"是不是同一套"，不可逆。"""
-    return hashlib.sha256(f"{_host()}|{_appid()}|{_secret()}".encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(f"{_host(acct)}|{_appid(acct)}|{_secret(acct)}".encode("utf-8")).hexdigest()[:16]
 
 
-def _save_token(tok: Dict[str, Any]) -> None:
-    tok = {**tok, "cred": _cred_tag()}
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
-    p = _token_path()
+def _save_token(tok: Dict[str, Any], acct: "Optional[_accts.Account]" = None) -> None:
+    tok = {**tok, "cred": _cred_tag(acct)}
+    _data_dir().mkdir(parents=True, exist_ok=True)
+    p = _token_path(acct)
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(tok, ensure_ascii=False), "utf-8")
     tmp.replace(p)
 
 
-_token_lock = asyncio.Lock()
+_token_locks: Dict[str, asyncio.Lock] = {}
 
 
-async def _fetch_token(client: httpx.AsyncClient) -> Dict[str, Any]:
-    r = await client.post(f"{_host()}{_TOKEN_PATH_GET}",
-                          params={"appId": _appid(), "appSecret": _secret()})
+def _token_lock(acct: "_accts.Account") -> asyncio.Lock:
+    lock = _token_locks.get(acct.id)
+    if lock is None:
+        lock = _token_locks[acct.id] = asyncio.Lock()
+    return lock
+
+
+async def _fetch_token(client: httpx.AsyncClient, acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
+    r = await client.post(f"{_host(acct)}{_TOKEN_PATH_GET}",
+                          params={"appId": _appid(acct), "appSecret": _secret(acct)})
     return _unwrap_token(r)
 
 
-async def _refresh_token(client: httpx.AsyncClient, refresh_token: str) -> Dict[str, Any]:
-    r = await client.post(f"{_host()}{_TOKEN_PATH_REFRESH}",
-                          params={"appId": _appid(), "refreshToken": refresh_token})
+async def _refresh_token(client: httpx.AsyncClient, refresh_token: str,
+                         acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
+    r = await client.post(f"{_host(acct)}{_TOKEN_PATH_REFRESH}",
+                          params={"appId": _appid(acct), "refreshToken": refresh_token})
     return _unwrap_token(r)
 
 
@@ -239,37 +265,52 @@ def _unwrap_token(r: httpx.Response) -> Dict[str, Any]:
 # 以前状态灯只看「凭证填没填 + 开关开没开」，从不看「凭证还能不能用」。领星那边
 # 把 AppSecret 重置之后，驾驶舱右上角照样亮绿点「领星 · 只读」，而底下每个面板都在
 # 报 2001013 —— 状态灯在说谎。现在每次真去换令牌都记一笔结果，状态接口把它带出去。
+#
+# 多账号：每个账号一份。``_conn_state`` 仍是主账号那一份（老代码和测试直接读写它）。
 _conn_state: Dict[str, Any] = {"ok": None, "error": "", "checked_at": 0.0}
+_conn_states: Dict[str, Dict[str, Any]] = {_accts.PRIMARY_ID: _conn_state}
 
 
-def _mark_connection(ok: bool, error: str = "") -> None:
-    was = _conn_state.get("ok")
-    _conn_state.update(ok=ok, error=error[:300], checked_at=time.time())
+def _state_of(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
+    a = _acct(acct)
+    st = _conn_states.get(a.id)
+    if st is None:
+        st = _conn_states[a.id] = {"ok": None, "error": "", "checked_at": 0.0}
+    return st
+
+
+def _mark_connection(ok: bool, error: str = "", acct: "Optional[_accts.Account]" = None) -> None:
+    st = _state_of(acct)
+    was = st.get("ok")
+    st.update(ok=ok, error=error[:300], checked_at=time.time())
     if not ok and was is not False:
-        _notify_failure(error)
+        _notify_failure(error, acct)
     elif ok:
-        _notified_path().unlink(missing_ok=True)
+        _notified_path(acct).unlink(missing_ok=True)
 
 
-def _notified_path() -> Path:
-    return settings.data_dir / "lingxing_conn_notified.json"
+def _notified_path(acct: "Optional[_accts.Account]" = None) -> Path:
+    a = _acct(acct)
+    name = "lingxing_conn_notified.json" if a.primary else f"lingxing_conn_notified.{a.id}.json"
+    return _data_dir() / name
 
 
-def _notify_failure(error: str) -> None:
+def _notify_failure(error: str, acct: "Optional[_accts.Account]" = None) -> None:
     """连接从「正常 / 未知」变成「失败」时推一条通知。
 
     同一个错误只推一次（落盘去重）：服务重启后状态回到「未知」，再失败一次是同一件事，
     不该每次重启都响。恢复正常时清掉记录，下次再坏会重新推。
     """
     key = hashlib.sha1((error or "").encode("utf-8")).hexdigest()[:16]
+    path = _notified_path(acct)
     try:
-        if json.loads(_notified_path().read_text("utf-8")).get("key") == key:
+        if json.loads(path.read_text("utf-8")).get("key") == key:
             return
     except Exception:
         logger.debug("没有可用的去重记录，按首次失败处理", exc_info=True)
     try:
-        settings.data_dir.mkdir(parents=True, exist_ok=True)
-        _notified_path().write_text(json.dumps({"key": key, "at": time.time()}), "utf-8")
+        _data_dir().mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"key": key, "at": time.time()}), "utf-8")
     except Exception:
         logger.debug("写通知去重记录失败（不影响推送）", exc_info=True)
     try:
@@ -277,8 +318,10 @@ def _notify_failure(error: str) -> None:
     except RuntimeError:
         return   # 不在事件循环里（脚本 / 测试）：不推
     from app.services import notify
+    a = _acct(acct)
+    title = "领星连不上" if a.primary and not _accts.is_multi() else f"领星连不上（{a.name}）"
     loop.create_task(notify.send(
-        "connection.failed", "领星连不上",
+        "connection.failed", title,
         f"{error}\n{connection_hint(error)}", level="error"))
 
 
@@ -294,45 +337,68 @@ def connection_hint(error: str) -> str:
     return "到「领星工具 → 配置」点「测试连接」看具体原因。"
 
 
-def connection_state() -> Dict[str, Any]:
-    st = dict(_conn_state)
-    st["hint"] = connection_hint(st["error"]) if st["ok"] is False else ""
-    return st
+def connection_state(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
+    """连接状态。不传账号 = 所有启用账号合起来看（任何一个连不上就是连不上，报错带账号名）。
+
+    只有主账号时，和以前一字不差（老的状态灯、经营分析的「同步已暂停」都读这一份）。
+    """
+    if acct is not None or not _accts.is_multi():
+        st = dict(_state_of(acct))
+        st["hint"] = connection_hint(st["error"]) if st["ok"] is False else ""
+        return st
+    accounts = list(_accts.active())
+    states = [(a, _state_of(a)) for a in accounts]
+    bad = [(a, s) for a, s in states if s.get("ok") is False]
+    if bad:
+        a, s = bad[0]
+        err = "；".join(f"{x.name}：{y.get('error')}" for x, y in bad)
+        return {"ok": False, "error": err[:600], "checked_at": max(y.get("checked_at") or 0 for _, y in states),
+                "hint": connection_hint(s.get("error") or ""),
+                "accounts": [{"id": x.id, "name": x.name, **y} for x, y in states]}
+    known = [s for _, s in states if s.get("ok") is not None]
+    ok = True if known and len(known) == len(states) else (True if known else None)
+    return {"ok": ok, "error": "", "hint": "",
+            "checked_at": max([s.get("checked_at") or 0 for _, s in states] or [0]),
+            "accounts": [{"id": x.id, "name": x.name, **y} for x, y in states]}
 
 
-async def check_connection() -> Dict[str, Any]:
-    """只换一次令牌（有缓存就直接用缓存），结果记进 connection_state。"""
-    if not is_configured():
-        return connection_state()
-    try:
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S, verify=True) as client:
-            await _ensure_token(client)
-    except LingXingOpenAPIError:
-        pass   # _ensure_token 已经记过了
-    except Exception as e:   # 网络层异常：记下来，不往外抛（这是个后台探测）
-        _mark_connection(False, f"{type(e).__name__}: {e}")
-    return connection_state()
+async def check_connection(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
+    """只换一次令牌（有缓存就直接用缓存），结果记进 connection_state。不传账号 = 每个启用账号都查。"""
+    targets = [acct] if acct is not None else list(_accts.active())
+    for a in targets:
+        if not a.configured:
+            continue
+        try:
+            async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S, verify=True) as client:
+                await _ensure_token(client, a)
+        except LingXingOpenAPIError:
+            pass   # _ensure_token 已经记过了
+        except Exception as e:   # 网络层异常：记下来，不往外抛（这是个后台探测）
+            _mark_connection(False, f"{type(e).__name__}: {e}", a)
+    return connection_state(acct)
 
 
-async def _ensure_token(client: httpx.AsyncClient) -> str:
+async def _ensure_token(client: httpx.AsyncClient, acct: "Optional[_accts.Account]" = None) -> str:
     """Return a valid access_token, fetching/refreshing as needed (locked)."""
-    if not is_configured():
-        raise LingXingOpenAPIError("未配置领星 OpenAPI 凭证 (appid/secret/host)")
+    a = _acct(acct)
+    if not a.configured:
+        raise LingXingOpenAPIError("未配置领星 OpenAPI 凭证 (appid/secret/host)"
+                                   + ("" if a.primary else f"（账号「{a.name}」）"))
     try:
-        token = await _ensure_token_locked(client)
+        token = await _ensure_token_locked(client, a)
     except LingXingOpenAPIError as e:
-        _mark_connection(False, str(e))
+        _mark_connection(False, str(e), a)
         raise
     except httpx.HTTPError as e:
-        _mark_connection(False, f"{type(e).__name__}: {e}")
+        _mark_connection(False, f"{type(e).__name__}: {e}", a)
         raise
-    _mark_connection(True)
+    _mark_connection(True, "", a)
     return token
 
 
-async def _ensure_token_locked(client: httpx.AsyncClient) -> str:
-    async with _token_lock:
-        tok = _load_token()
+async def _ensure_token_locked(client: httpx.AsyncClient, acct: "_accts.Account") -> str:
+    async with _token_lock(acct):
+        tok = _load_token(acct)
         now = time.time()
         if tok.get("access_token") and float(tok.get("expire_at", 0)) - _TOKEN_SKEW_S > now:
             return tok["access_token"]
@@ -340,37 +406,39 @@ async def _ensure_token_locked(client: httpx.AsyncClient) -> str:
         new: Optional[Dict[str, Any]] = None
         if tok.get("refresh_token"):
             try:
-                new = await _refresh_token(client, tok["refresh_token"])
+                new = await _refresh_token(client, tok["refresh_token"], acct)
             except LingXingOpenAPIError:
                 new = None
         if new is None:
-            new = await _fetch_token(client)
-        _save_token(new)
+            new = await _fetch_token(client, acct)
+        _save_token(new, acct)
         return new["access_token"]
 
 
 # --- request ----------------------------------------------------------------
 async def call(route: str, params: Optional[Dict[str, Any]] = None, *,
-               method: str = "POST") -> Dict[str, Any]:
-    """Signed OpenAPI call. Transport only — gating/audit handled by the gateway.
+               method: str = "POST", acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
+    """Signed OpenAPI call against ONE account. Transport only — gating/audit/sid
+    routing are handled by the gateway (:func:`lingxing_service.call_openapi`).
 
     ``route`` is the business path, e.g. ``/erp/sc/data/seller/lists``.
     """
+    a = _acct(acct)
     params = dict(params or {})
     method = method.upper()
     async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S, verify=True) as client:
-        access_token = await _ensure_token(client)
+        access_token = await _ensure_token(client, a)
         common = {"access_token": access_token, "timestamp": int(time.time()),
-                  "app_key": _appid()}
+                  "app_key": a.appid}
         full = {**params, **common}
-        sign = make_sign(full, _appid())
+        sign = make_sign(full, a.appid)
         if method == "GET":
             query = {**full, "sign": sign}
             body = None
         else:
             query = {**common, "sign": sign}
             body = _php_json(full)
-        url = f"{_host()}/{route.strip('/')}"
+        url = f"{a.host}/{route.strip('/')}"
         headers = {"Content-Type": "application/json"}
         try:
             if method == "GET":
@@ -394,19 +462,21 @@ async def call(route: str, params: Optional[Dict[str, Any]] = None, *,
     return body_json
 
 
-async def verify() -> Dict[str, Any]:
+async def verify(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
     """End-to-end credential + signature check: fetch a token and make one cheap
     signed read call. Returns a small diagnostic. Used by the gateway probe."""
-    if not is_configured():
+    a = _acct(acct)
+    if not a.configured:
         raise LingXingOpenAPIError("未配置领星 OpenAPI 凭证")
     async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S) as client:
-        token = await _ensure_token(client)
+        token = await _ensure_token(client, a)
     # A canonical, side-effect-free read: Amazon seller (store) list.
-    res = await call("/erp/sc/data/seller/lists", {}, method="GET")
+    res = await call("/erp/sc/data/seller/lists", {}, method="GET", acct=a)
     data = res.get("data")
     n = len(data) if isinstance(data, list) else None
     return {
         "ok": True,
+        "account": a.id,
         "token_acquired": bool(token),
         "probe_route": "/erp/sc/data/seller/lists",
         "probe_code": str(res.get("code")),

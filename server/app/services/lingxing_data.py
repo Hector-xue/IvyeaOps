@@ -348,7 +348,27 @@ def _coerce(spec_params: List[Dict[str, Any]], given: Dict[str, Any]) -> Dict[st
 
 def _params_hash(dataset: str, params: Dict[str, Any]) -> str:
     raw = dataset + "|" + json.dumps(params, sort_keys=True, ensure_ascii=False, default=str)
+    # 多个领星账号时，同一组参数（比如不带 sid 的店铺列表）的结果取决于启用了哪些账号 ——
+    # 把账号集合算进缓存键，加 / 停用账号后不会读到旧的合并结果。只有主账号时哈希和以前一样。
+    from app.services import store_accounts as _accts
+    if _accts.is_multi():
+        raw += "|accts=" + ",".join(a.id for a in _accts.active())
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()
+
+
+def invalidate(dataset: str) -> int:
+    """删掉一个数据集的全部缓存（加 / 删领星账号后店铺清单要立刻重拉）。返回删掉的行数。"""
+    try:
+        conn = _gw.connect()
+        try:
+            cur = conn.execute("DELETE FROM lingxing_cache WHERE dataset=?", (dataset,))
+            conn.commit()
+            return cur.rowcount or 0
+        finally:
+            conn.close()
+    except Exception:
+        logger.debug("invalidate(%s) 失败（旁路，已忽略）", dataset, exc_info=True)
+        return 0
 
 
 def _cache_get(dataset: str, ph: str, ttl: int) -> Optional[Dict[str, Any]]:
