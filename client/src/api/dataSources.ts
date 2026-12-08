@@ -3,7 +3,7 @@ import { api } from "./client";
 // 自定义 MCP 数据源的增删改 / 探测 / 试跑。
 // 内置三家（Sorftime / 卖家精灵 / SIF）不走这里，它们的 key 仍在 settings.ts。
 
-export type AuthMode = "auto" | "none" | "query" | "header" | "bearer";
+export type AuthMode = "auto" | "none" | "query" | "header" | "bearer" | "oauth";
 
 export type CapabilitySpec = {
   tool?: string;
@@ -125,3 +125,36 @@ export async function testDataSource(
     { source, capability, query, marketplace }, SLOW);
   return r.data;
 }
+
+// ── 登录授权（OAuth）：Helium 10 这类不发 key、只能用账号登录的源 ──────────────
+
+export type OAuthStatus = {
+  connected: boolean; issuer?: string; scope?: string; expires_at?: number;
+  can_refresh?: boolean; expired?: boolean;
+};
+
+export async function oauthStatus(url: string): Promise<OAuthStatus> {
+  const r = await api.get("/data-sources/oauth/status", { params: { url } });
+  return r.data;
+}
+
+/** 开始登录：返回授权页地址，调用方在新窗口打开。回调落在本站，用浏览器自己的 origin 拼。 */
+export async function oauthStart(url: string): Promise<{ authorize_url: string; state: string; issuer: string }> {
+  const r = await api.post("/data-sources/oauth/start", { url, origin: window.location.origin }, SLOW);
+  return r.data;
+}
+
+export async function oauthLogout(url: string): Promise<void> {
+  await api.post("/data-sources/oauth/logout", { url, origin: window.location.origin });
+}
+
+/** 常用数据源预设：一键带出端点和鉴权方式。只放查证过真实端点的。 */
+export const SOURCE_PRESETS: {
+  id: string; name: string; url: string; auth: AuthMode; note: string; login?: string;
+}[] = [
+  {
+    id: "helium10", name: "Helium 10", url: "https://mcp.helium10.com/mcp", auth: "oauth",
+    login: "用 Helium 10 账号登录",
+    note: "Helium 10 官方 MCP。用 Helium 10 账号登录授权，不需要密钥；需要 Diamond 及以上套餐。登录后点「自动配置」，按它实际提供的工具对接。",
+  },
+];

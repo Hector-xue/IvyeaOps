@@ -32,7 +32,9 @@ TRANSPORTS = ("http", "sse")
 
 # "auto" 是**未解析**状态：自动配置会挨个试出真正管用的那种，然后写回具体值。
 # 用户界面上没有「鉴权方式」这个选项，就是靠这一档。
-AUTH_MODES = ("auto", "none", "query", "header", "bearer")
+# "oauth"：账号登录授权（Helium 10 这类不发 key 的源）。令牌不在这份配置里，
+# 由 services/mcp_oauth 按端点单独加密保存，建连时自动取 / 续期。
+AUTH_MODES = ("auto", "none", "query", "header", "bearer", "oauth")
 
 # 一个数据源能提供的能力。名字与 sellersprite_service 的同名函数逐字对齐 ——
 # 那组函数就是 ops 内部的事实契约，新源必须长成一样才能插进现有板块。
@@ -255,6 +257,8 @@ def validate(item: Dict[str, Any]) -> Dict[str, Any]:
         _require(bool(str(auth_in.get("name") or "").strip()), "URL 参数鉴权要填参数名（如 key）")
     if mode == "header":
         _require(bool(str(auth_in.get("name") or "").strip()), "Header 鉴权要填 Header 名")
+    if mode == "oauth":
+        _require(url.startswith("https://"), "登录授权（OAuth）只支持 https 端点")
 
     headers = item.get("headers") if isinstance(item.get("headers"), dict) else {}
     headers = {str(k).strip(): str(v or "") for k, v in headers.items() if str(k).strip()}
