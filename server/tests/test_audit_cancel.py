@@ -28,11 +28,12 @@ def _sp_xlsx() -> bytes:
 
 
 def _alive(pid: int) -> bool:
+    # 不用 os.kill(pid, 0)：Windows 上它不是「探测」而是 TerminateProcess，进程已退出时还抛 WinError 87
+    import psutil
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
         return False
-    return True
 
 
 async def _wait(pred, seconds=10.0):
