@@ -220,7 +220,7 @@ def test_discover_top_passes_slug(monkeypatch):
 # ── 文案的竞品数据 ───────────────────────────────────────────────────────────
 
 def test_copywriting_competitor_drops_doc():
-    from app.routers.listing import copywriting as cw
+    from app.services.listing import copywriting as cw
     detail = {"doc": {"title": "x" * 5000}, "data": {"asin": "B0X", "title": "Cam", "price": 9.9, "a_plus": "y" * 5000}}
     assert cw._compact_competitor("product_detail", detail) == {"asin": "B0X", "title": "Cam", "price": 9.9}
     kws = {"doc": {"k": "z" * 999}, "data": [{"keyword": f"k{i}", "monthly_search_volume": i, "exposure_position": 1}

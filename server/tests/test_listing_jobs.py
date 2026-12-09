@@ -3,8 +3,9 @@ import asyncio
 import json
 import time
 
-from app.routers.listing import jobs as J
-from app.routers.listing.common import _db
+from app.services.listing import jobs as J
+from app.routers.listing import jobs as JR
+from app.services.listing.common import _db
 
 
 def _cleanup(project_id: str) -> None:
@@ -124,7 +125,7 @@ def test_sse_stream_emits_progress_then_end():
             return {"ok": True}
 
         job = J.start_job("render_set", pid, {}, runner)
-        response = await J.job_events(job["id"], _user="t")
+        response = await JR.job_events(job["id"], _user="t")
         chunks: list[str] = []
 
         async def consume():

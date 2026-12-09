@@ -5,11 +5,12 @@ import time
 from io import BytesIO
 
 import pytest
-from fastapi import HTTPException
+from app.core.errors import ServiceError
 from PIL import Image
 
-from app.routers.listing import export as E
-from app.routers.listing.common import _db
+from app.routers.listing import export as R
+from app.services.listing import export as E
+from app.services.listing.common import _db
 
 PID = "psdtest01"
 
@@ -54,7 +55,7 @@ def fake_images(monkeypatch):
 def test_psd_download_has_both_layers(fake_images):
     _seed([{"slot": "main", "role": "主图", "final_url": "/api/image-translate/images/final.png",
             "product_source_url": "/api/image-translate/images/source.png"}])
-    resp = asyncio.run(E.download_psd(PID, deliverable="gallery", slot="main", index=-1,
+    resp = asyncio.run(R.download_psd(PID, deliverable="gallery", slot="main", index=-1,
                                       include_source=True, _user="t"))
     assert resp.media_type == "image/vnd.adobe.photoshop"
     assert ".psd" in resp.headers["content-disposition"]
@@ -73,22 +74,22 @@ def test_psd_download_has_both_layers(fake_images):
 def test_psd_without_source_layer(fake_images):
     _seed([{"slot": "main", "role": "主图", "final_url": "/api/image-translate/images/final.png",
             "product_source_url": "/api/image-translate/images/source.png"}])
-    resp = asyncio.run(E.download_psd(PID, deliverable="gallery", slot="main", index=-1,
+    resp = asyncio.run(R.download_psd(PID, deliverable="gallery", slot="main", index=-1,
                                       include_source=False, _user="t"))
     assert len(Image.open(BytesIO(resp.body)).layers) == 1
 
 
 def test_psd_rejects_unrendered_shot(fake_images):
     _seed([{"slot": "main", "role": "主图", "final_url": ""}])
-    with pytest.raises(HTTPException) as err:
-        asyncio.run(E.download_psd(PID, deliverable="gallery", slot="main", index=-1,
+    with pytest.raises(ServiceError) as err:
+        asyncio.run(R.download_psd(PID, deliverable="gallery", slot="main", index=-1,
                                    include_source=True, _user="t"))
     assert err.value.status_code == 400
 
 
 def test_psd_unknown_slot_is_404(fake_images):
     _seed([{"slot": "main", "role": "主图", "final_url": "/api/image-translate/images/final.png"}])
-    with pytest.raises(HTTPException) as err:
-        asyncio.run(E.download_psd(PID, deliverable="gallery", slot="nope", index=-1,
+    with pytest.raises(ServiceError) as err:
+        asyncio.run(R.download_psd(PID, deliverable="gallery", slot="nope", index=-1,
                                    include_source=True, _user="t"))
     assert err.value.status_code == 404

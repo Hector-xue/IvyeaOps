@@ -33,16 +33,8 @@ def _monitor(asin: str, marketplace: str) -> Dict[str, Any]:
 
 
 def _listing(asin: str) -> List[Dict[str, Any]]:
-    from app.routers.listing.common import _db
-    conn = _db()
-    try:
-        rows = conn.execute(
-            "SELECT id, asin, marketplace, status, title, created_at, updated_at "
-            "FROM listing_projects WHERE upper(asin)=? ORDER BY updated_at DESC LIMIT 20",
-            (asin,)).fetchall()
-    finally:
-        conn.close()
-    return [dict(r) for r in rows]
+    from app.services.listing import projects
+    return projects.projects_for_asin(asin)
 
 
 def _analyses(asin: str) -> List[Dict[str, Any]]:

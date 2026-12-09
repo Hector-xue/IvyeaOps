@@ -17,9 +17,17 @@
 """
 from __future__ import annotations
 
+import http
+
 
 class ServiceError(Exception):
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(self, status_code: int, detail: str | None = None) -> None:
+        # 不给 detail 时与 HTTPException 一样取标准短语（404 → "Not Found"）
+        if detail is None:
+            try:
+                detail = http.HTTPStatus(int(status_code)).phrase
+            except ValueError:
+                detail = ""
         super().__init__(detail)
         self.status_code = int(status_code)
         self.detail = detail

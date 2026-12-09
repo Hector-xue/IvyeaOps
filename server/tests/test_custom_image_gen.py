@@ -78,7 +78,7 @@ def test_sync_result_becomes_a_local_task(monkeypatch, tmp_path):
 def test_listing_images_use_the_configured_endpoint_and_model(monkeypatch, tmp_path):
     """以前 Listing 出图写死走 Apimart、写死 gpt-image-2，填了自定义接口对它没作用。"""
     from app.core import hub_settings as hs
-    from app.routers.listing import images
+    from app.services.listing import images
     from app.services import image_model as im
     monkeypatch.setattr(im.settings, "data_dir", tmp_path)
     monkeypatch.setattr(hs, "load", lambda: {"image_base_url": "https://my.relay/v1/", "image_api_key": "sk-mine", "image_model": "flux-pro"})

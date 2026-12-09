@@ -1,9 +1,8 @@
 """3C 套图设计系统：出场光谱、版式编译、配件排除、文案锚与复核降级。"""
 import asyncio
 
-from app.routers import listing as L
-from app.routers.listing import images as I
-from app.routers.listing import visuals as V
+from app.services.listing import images as I
+from app.services.listing import visuals as V
 
 
 def _plan(images, **extra):
@@ -98,7 +97,7 @@ def test_review_degrades_to_manual_when_vision_unavailable(monkeypatch):
 
     monkeypatch.setattr(V, "_fetch_image_bytes", fake_fetch)
     monkeypatch.setattr(V, "_render_vision_review", fake_review)
-    result = asyncio.run(V.review_render_core("p", L.ReviewRenderReq(
+    result = asyncio.run(V.review_render_core("p", V.ReviewRenderReq(
         url="candidate", source_url="source", show_product=True,
         product_presence="supporting",
     )))
@@ -129,10 +128,10 @@ def test_environmental_presence_lowers_fidelity_floor(monkeypatch):
     monkeypatch.setattr(V, "_fetch_image_bytes", fake_fetch)
     monkeypatch.setattr(V, "_render_vision_review", fake_review)
     # 85 分：supporting 卡（门槛 92）不通过，environmental 卡（门槛 80）通过
-    failed = asyncio.run(V.review_render_core("p", L.ReviewRenderReq(
+    failed = asyncio.run(V.review_render_core("p", V.ReviewRenderReq(
         url="c", source_url="s", show_product=True, product_presence="supporting")))
     assert any(i["code"] == "product_fidelity_failed" for i in failed["issues"])
-    passed = asyncio.run(V.review_render_core("p", L.ReviewRenderReq(
+    passed = asyncio.run(V.review_render_core("p", V.ReviewRenderReq(
         url="c", source_url="s", show_product=True, product_presence="environmental")))
     assert not any(i["code"] == "product_fidelity_failed" for i in passed["issues"])
 

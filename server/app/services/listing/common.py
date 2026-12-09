@@ -5,10 +5,10 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import base64
 import io
 import json
+import logging
 import mimetypes
 import re
 import sqlite3
@@ -20,7 +20,7 @@ import httpx
 
 from app.core.config import settings
 
-logger = logging.getLogger("ivyea.routers.listing.common")
+logger = logging.getLogger("ivyea.services.listing.common")
 
 DB_PATH = settings.data_dir / "listing.sqlite3"
 IMAGES_DIR = settings.data_dir / "listing_images"

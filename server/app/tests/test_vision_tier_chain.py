@@ -138,7 +138,7 @@ def test_reference_templates_skipped_loudly_without_semantic_vision(monkeypatch)
     旧行为 `if not has_vision(): return []` —— 用户拿到一份莫名其妙少了参考版式的
     方案，没有任何解释，也不知道配个视觉模型就能解锁。
     """
-    from app.routers.listing import visuals
+    from app.services.listing import visuals
 
     monkeypatch.setattr(visuals, "has_semantic_vision", lambda: False)
     monkeypatch.setattr(visuals, "vision_tier_label", lambda: "本地 CV 度量（OCR：RapidOCR）")
@@ -157,7 +157,7 @@ def test_reference_templates_skipped_loudly_without_semantic_vision(monkeypatch)
 def test_skip_notes_reach_the_plan_quality(monkeypatch):
     """跳过说明要走前端已有的 issues 通道，且 severity=info 不参与扣分——
     降级不是方案缺陷，标成 warning/error 会误导用户去改一个没问题的方案。"""
-    from app.routers.listing import visuals
+    from app.services.listing import visuals
 
     monkeypatch.setattr(visuals, "_cached_white_product_source", lambda d: "")
     monkeypatch.setattr(visuals, "_creative_plan_quality", lambda *a: {"score": 90, "ready": True, "issues": []})
@@ -182,7 +182,7 @@ def test_visual_profile_lists_are_deduped():
     实测 T3 出过 [白,白,红,红,黑]——生图的背景/承载面/辅助/强调/深中性五个槽位
     塌成三种颜色，整套图没了层次。
     """
-    from app.routers.listing import visuals
+    from app.services.listing import visuals
 
     fallback = {"supporting_palette": [], "product_colours": [], "materials_and_finish": [],
                 "fidelity_anchors": [], "natural_interactions": [], "scene_families": [],
@@ -195,7 +195,7 @@ def test_visual_profile_lists_are_deduped():
 
 def test_skip_notes_are_deduped():
     """同一步骤重复记录只留一条——一次生成里同一个原因不该刷屏。"""
-    from app.routers.listing import visuals
+    from app.services.listing import visuals
 
     scrape: dict = {}
     visuals._note_skipped_analysis(scrape, "reference_templates", "a", "第一次")

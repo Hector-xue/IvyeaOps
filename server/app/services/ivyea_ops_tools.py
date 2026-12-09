@@ -444,53 +444,53 @@ async def _ad_audit_start(args: dict[str, Any]) -> Any:
 
 
 async def _listing_projects(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return listing.list_projects(_user="bridge")
+    from app.services.listing import projects
+    return projects.list_projects()
 
 
 async def _listing_create_project(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return await listing.create_project(listing.CreateProjectReq(
+    from app.services.listing import projects
+    return await projects.create_project(projects.CreateProjectReq(
         asin=str(args.get("asin") or "").strip().upper(),
         marketplace=str(args.get("marketplace") or "US").strip().upper(),
         supplier_url=str(args.get("supplier_url") or "") or None,
-    ), _user="bridge")
+    ))
 
 
 async def _listing_get_project(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return listing.get_project(str(args.get("project_id") or ""), _user="bridge")
+    from app.services.listing import projects
+    return projects.get_project(str(args.get("project_id") or ""))
 
 
 async def _listing_scrape(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return await listing.scrape(str(args.get("project_id") or ""), _user="bridge")
+    from app.services.listing import scrape
+    return await scrape.scrape(str(args.get("project_id") or ""))
 
 
 async def _listing_copy_jobs(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return listing.list_copy_jobs(_user="bridge")
+    from app.services.listing import copywriting
+    return copywriting.list_copy_jobs()
 
 
 async def _listing_create_copy_job(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return await listing.create_copy_job(listing.CopyJobReq(
+    from app.services.listing import copywriting
+    return await copywriting.create_copy_job(copywriting.CopyJobReq(
         marketplace=str(args.get("marketplace") or "US").strip().upper(),
         product_type=str(args.get("product_type") or "").strip(),
         asins=list(args.get("asins") or []),
         product_notes=str(args.get("product_notes") or ""),
         project_id=str(args.get("project_id") or "") or None,
-    ), _user="bridge")
+    ))
 
 
 async def _listing_start_copy_job(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return await listing.start_copy_job(str(args.get("job_id") or ""), _user="bridge")
+    from app.services.listing import copywriting
+    return await copywriting.start_copy_job(str(args.get("job_id") or ""))
 
 
 async def _listing_get_copy_job(args: dict[str, Any]) -> Any:
-    from app.routers import listing
-    return listing.get_copy_job(str(args.get("job_id") or ""), _user="bridge")
+    from app.services.listing import copywriting
+    return copywriting.get_copy_job(str(args.get("job_id") or ""))
 
 
 async def _deep_keyword(args: dict[str, Any]) -> Any:
