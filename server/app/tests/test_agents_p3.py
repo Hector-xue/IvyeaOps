@@ -144,6 +144,21 @@ def test_create_folder(ctx):
     assert Path(target).is_dir()
 
 
+def test_create_folder_refuses_system_dirs(ctx):
+    """系统目录里不让建项目，挑位置用的建目录接口也拦。按平台取真实存在的系统目录。"""
+    import os
+    import sys
+    c, _proj, _root = ctx
+    if sys.platform.startswith("win"):
+        parent = os.environ.get("SystemRoot", r"C:\Windows")
+    else:
+        parent = "/etc"                     # macOS 上解析成 /private/etc，同样要拦
+    target = os.path.join(parent, "ivyea-ops-should-not-exist")
+    r = c.post("/api/agents/create-folder", json={"path": target}, headers=_HDR)
+    assert r.status_code == 400 and "system directory" in r.text
+    assert not os.path.exists(target)
+
+
 def test_workspace_root_in_blocklist_still_allows_subpaths(monkeypatch):
     """Regression: when the server runs as root, WORKSPACES_ROOT defaults to /root,
     which is also a system-critical dir in the blocklist. Project creation must

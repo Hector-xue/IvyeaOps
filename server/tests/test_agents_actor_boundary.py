@@ -15,6 +15,7 @@ main.py 用的是 ``require_module("agents")``，而 permissions.py 的「技术
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from app.agents import actor as actor_ctx
 from app.agents.routers import _actor
 from app.agents.routers import projects as projects_mod
 from app.agents import file_service as fsvc
+from app.core.errors import ServiceError
 from app.agents import project_service as psvc
 
 
@@ -150,12 +152,18 @@ def test_admin_can_still_create_projects_anywhere_but_system_dirs(monkeypatch, t
         # 这里要验的是管理员可以在根之外建，别顺手选个会被系统目录规则挡掉的路径。
         outside = str(Path(os.path.abspath(os.sep)) / "home" / "someone-else" / "p")
         assert Path(psvc._validate_workspace_path(outside)) == Path(outside)
-        # /etc 与根目录属于系统关键目录，管理员也不许在这儿建项目。
-        # （Windows 上没有 /etc 这层语义，_FORBIDDEN 是 POSIX 词表，跳过。）
-        if os.name != "nt":
-            for bad in ("/etc/passwd", "/"):
-                with pytest.raises(Exception):
-                    psvc._validate_workspace_path(bad)
+        # 系统关键目录管理员也不许在这儿建项目。按平台取真实路径：原来 Windows 上
+        # 没有任何拦截（_FORBIDDEN 只是 POSIX 词表），C:\Windows 里也能建。
+        if os.name == "nt":
+            bads = (os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "p"),
+                    os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "p"))
+        elif sys.platform == "darwin":
+            bads = ("/etc/passwd", "/", "/System/p", "/private/etc/p")
+        else:
+            bads = ("/etc/passwd", "/")
+        for bad in bads:
+            with pytest.raises(ServiceError):
+                psvc._validate_workspace_path(bad)
     finally:
         actor_ctx._actor_is_admin.reset(token)
 

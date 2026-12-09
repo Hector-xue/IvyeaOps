@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from app.agents import repos
 from app.agents.db import db_conn
 from app.agents.actor import actor_is_admin, require_admin_actor
+from app.core import system_paths
 from app.core.errors import ServiceError
 
 WORKSPACES_ROOT = os.getenv("WORKSPACES_ROOT") or os.path.expanduser("~")
@@ -312,6 +313,11 @@ async def create_folder(body: CreateFolderBody) -> dict:
     # 但仅限管理员 —— 否则普通成员能在机器上任意位置创建目录。
     require_admin_actor("在任意位置创建目录")
     target = os.path.abspath(_expand_workspace_path(body.path))
+    # 它是给「新建项目」挑位置用的，而系统目录里本来就不让建项目（project_service）——
+    # 这里也拦，免得在 /etc、C:\Windows 里留下一个建不成项目的空目录。按解析后的真实位置判。
+    hit = system_paths.system_dir_hit(os.path.realpath(target))
+    if hit:
+        raise ServiceError(400, f"Cannot create folder in system directory: {hit}")
     parent = os.path.dirname(target)
     if not os.path.exists(parent):
         raise ServiceError(404, "Parent directory does not exist")
