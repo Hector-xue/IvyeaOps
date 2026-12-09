@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from app.routers import monitor
+from app.services import system_monitor as monitor
 
 
 def _fake_show(states: dict[str, tuple[str, str]]):
@@ -49,7 +49,7 @@ def test_missing_units_are_hidden_and_stopped_units_shown(linux, monkeypatch):
         "warp-svc": ("loaded", "inactive"),
         # xray / agents-ui 等：not-found
     }))
-    rows = {r.name: r for r in monitor.services("admin")}
+    rows = {r.name: r for r in monitor.list_services()}
     assert set(rows) == {"ivyea-ops", "ivyea-agent", "nginx", "warp-svc"}
     assert rows["ivyea-ops"].active is True
     assert rows["ivyea-ops"].category == "critical"
@@ -64,7 +64,7 @@ def test_order_core_first(linux, monkeypatch):
         "nginx": ("loaded", "active"),
         "ivyea-ops": ("loaded", "active"),
     }))
-    assert [r.name for r in monitor.services("admin")] == ["ivyea-ops", "nginx", "xray"]
+    assert [r.name for r in monitor.list_services()] == ["ivyea-ops", "nginx", "xray"]
 
 
 def test_extra_services_from_env(linux, monkeypatch):
@@ -74,7 +74,7 @@ def test_extra_services_from_env(linux, monkeypatch):
     assert "redis" in names and "postgresql" in names
     assert not any(";" in n or " " in n for n in names)
     monkeypatch.setattr(proc, "run", _fake_show({"redis": ("loaded", "active")}))
-    rows = monitor.services("admin")
+    rows = monitor.list_services()
     assert [r.name for r in rows] == ["redis"]
     assert rows[0].description == "系统服务"
 
@@ -86,10 +86,10 @@ def test_systemctl_failure_returns_empty(linux, monkeypatch):
         raise FileNotFoundError("systemctl")
 
     monkeypatch.setattr(proc, "run", boom)
-    assert monitor.services("admin") == []
+    assert monitor.list_services() == []
 
 
 def test_start_stop_reject_bad_service_names():
-    bad = monitor.ProcessAction(service="nginx; rm -rf /")
-    assert monitor.start_process(bad, "admin")["ok"] is False
-    assert monitor.stop_process(bad, "admin")["ok"] is False
+    bad = "nginx; rm -rf /"
+    assert monitor.start_process(service=bad)["ok"] is False
+    assert monitor.stop_process(service=bad)["ok"] is False

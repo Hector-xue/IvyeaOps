@@ -188,6 +188,6 @@ def test_failed_notification_is_not_recorded_as_sent(monkeypatch):
 
 def test_spend_lookup_failure_does_not_raise(monkeypatch):
     """取不到花费就当没超，绝不能让预算检查把设置页打挂。"""
-    import app.routers.monitor as mon
-    monkeypatch.setattr(mon, "token_usage", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("挂了")))
+    import app.services.token_usage as mon
+    monkeypatch.setattr(mon, "summary", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("挂了")))
     assert budget.month_spend_usd() == 0.0

@@ -540,18 +540,18 @@ async def _deep_generate_report(args: dict[str, Any]) -> Any:
 
 
 async def _monitor_snapshot(args: dict[str, Any]) -> Any:
-    from app.routers import monitor
-    return monitor.snapshot(_user="bridge")
+    from app.services import system_monitor
+    return system_monitor.snapshot()
 
 
 async def _monitor_services(args: dict[str, Any]) -> Any:
-    from app.routers import monitor
-    return monitor.services(_user="bridge")
+    from app.services import system_monitor
+    return system_monitor.list_services()
 
 
 async def _monitor_token_usage(args: dict[str, Any]) -> Any:
-    from app.routers import monitor
-    return monitor.token_usage(_user="bridge")
+    from app.services import token_usage
+    return token_usage.summary()
 
 
 async def _skill_tools_list(args: dict[str, Any]) -> Any:

@@ -350,7 +350,7 @@ async def lifespan(app: FastAPI):
         # 先预热 Token 面板的会话文件缓存（冷读一遍 ~10 秒，放后台线程），之后归档和接口都只读增量。
         await asyncio.sleep(15)
         try:
-            from app.routers.monitor import warm_token_cache
+            from app.services.token_usage import warm_token_cache
             await asyncio.to_thread(warm_token_cache)
         except Exception as e:
             logger.warning("token cache warm-up error: %s", e)

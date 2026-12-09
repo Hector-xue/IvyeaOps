@@ -112,7 +112,7 @@ def archive_run(lookback_days: int = 7) -> Dict[str, Any]:
     init_db()
     # Import here to avoid a circular import at module load (monitor imports
     # this module's load_records).
-    from app.routers.monitor import iter_all_records
+    from app.services.token_usage import iter_all_records
 
     now = datetime.now(tz=_LOCAL_TZ)
     since_dt = now - timedelta(days=lookback_days)
