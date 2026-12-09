@@ -305,3 +305,47 @@ def asin_history(asin: str, marketplace: str = "") -> Dict[str, Any]:
             changes.append({"ts": cur["ts"], "metric": k, "from": a, "to": b})
     changes.reverse()
     return {"watch": watch, "history": history, "latest": latest, "changes": changes[:20]}
+
+
+#: 异动指标的中文名（收件箱、自动化页、报告引擎同一份）
+METRIC_ZH = {"price": "价格", "bsr": "大类排名", "est_sales": "预估月销",
+             "rating": "评分", "review_count": "评论数", "inventory": "库存"}
+
+
+def _ms(ts: Any) -> int:
+    """秒（float）或毫秒（int）统一成毫秒。"""
+    try:
+        x = float(ts)
+    except (TypeError, ValueError):
+        return 0
+    return int(x if x > 1e12 else x * 1000)
+
+
+def recent_alert_items(window_s: float = 7 * 86400) -> List[Dict[str, Any]]:
+    """近 ``window_s`` 秒的 ASIN 异动，整理成收件箱条目的形状（id / kind / level / title / body / ts / link）。
+
+    原是 inbox_service._alerts；自动化页和报告引擎也要同一份口径，却不该为此依赖收件箱
+    （收件箱聚合它们，反过来就绕成循环。2026-12-08 解耦整改，见 ADR-0062）。"""
+    out = []
+    cutoff = (time.time() - window_s) * 1000
+    for src in ("sorftime", "sellersprite"):
+        try:
+            rows = alerts(src)
+        except Exception:   # noqa: BLE001 — 某个数据源没配过，跳过即可
+            continue
+        for a in rows:
+            ts = _ms(a.get("ts"))
+            if ts and ts < cutoff:
+                continue
+            metric = str(a.get("metric") or "")
+            asin = str(a.get("asin") or "")
+            own = a.get("kind") == "own"
+            out.append({
+                "id": f"alert:{src}:{asin}:{a.get('marketplace')}:{metric}:{ts}",
+                "kind": "alert", "level": "warn" if own else "info",
+                "title": f"{'自有' if own else '竞品'} {a.get('label') or asin} · {METRIC_ZH.get(metric, metric)}变了",
+                "body": f"{a.get('from')} → {a.get('to')}（{a.get('marketplace')}）",
+                "ts": ts,
+                "link": f"/asin/{asin}?marketplace={a.get('marketplace') or ''}",
+            })
+    return out

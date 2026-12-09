@@ -460,8 +460,8 @@ async def category_weekly(ctx) -> Dict[str, Any]:
 
 async def asin_alert(ctx) -> Dict[str, Any]:
     """看板记录的异动（近 7 天）。只读库，随时可看。"""
-    from app.services import inbox_service
-    rows = inbox_service._alerts()      # noqa: SLF001 —— 与收件箱同一份口径
+    from app.services.watchlist import asins
+    rows = asins.recent_alert_items()      # 与收件箱同一份口径
     items = [m.item(m.key_of(r["id"]), r["title"], level="mid" if r["level"] == "warn" else "low", why=r["body"],
                     actions=[m.link("看这个 ASIN", r["link"])], sort=r["ts"], group="自有" if r["level"] == "warn" else "竞品") for r in rows]
     n = len(_watch())
