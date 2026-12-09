@@ -257,7 +257,37 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
 
 # ── 各连接的探测 ──────────────────────────────────────────────────────────────
 
+async def _check_external_agent(agent_id: str, deep: bool) -> Dict[str, Any]:
+    """全局智能体不是 IvyeaAgent 时，「AI」这张卡测的是它：装没装、登没登录，深查真让它回一句。"""
+    from app.services.agent_backends import registry
+    det = await asyncio.to_thread(lambda: registry.detect(agent_id, fresh=True))
+    extra = {"agent": agent_id, "agent_label": det.label, "agent_model": det.model or "",
+             "agent_version": det.version or ""}
+    summary = " · ".join(x for x in (det.label, det.model or det.account or "") if x)
+    if not det.installed:
+        return _fail("ai", f"全局智能体 {det.label} 没装。{det.fix or ''}".strip(), kind="other", **extra)
+    if not det.ready:
+        return _fail("ai", f"{det.label}：{det.problem or '不可用'}。{det.fix or ''}".strip(), kind="auth", **extra)
+    if not deep:
+        return _ok(summary, "", **extra)
+    from app.services import ai_synthesis_service as ai
+    t0 = time.monotonic()
+    try:
+        text = await asyncio.wait_for(ai.generate_text_provider(agent_id, "只回复两个字：可用"), timeout=120.0)
+    except asyncio.TimeoutError:
+        return _fail("ai", f"{det.label} 120 秒没回话（超时）", kind="network", summary=summary, **extra)
+    except Exception as exc:  # noqa: BLE001 —— 报错原文正是要给用户看的
+        return _fail("ai", str(exc), **extra)
+    if not (text or "").strip():
+        return _fail("ai", f"{det.label} 回了空内容", kind="other", **extra)
+    secs = time.monotonic() - t0
+    return _ok(summary, f"回复正常，用时 {secs:.1f} 秒", **extra, latency_s=round(secs, 1))
+
+
 async def _check_ai(deep: bool) -> Dict[str, Any]:
+    from app.services.agent_backends import registry
+    if registry.current_id() != "ivyea":
+        return await _check_external_agent(registry.current_id(), deep)
     from app.services import ivyea_agent_service as agent
     avail = await asyncio.to_thread(agent.availability)
     if await asyncio.to_thread(agent.adopt_legacy_brain, avail):     # 老用户只配过全局兜底：刚把它补给主脑

@@ -1102,6 +1102,23 @@ def knowledge_search(query: str, limit: int = 8) -> dict[str, Any]:
     return request_json("GET", f"/v1/knowledge/search?{params}")
 
 
+# ── 记忆：共享层（services/shared_layer）让所有 Agent 读写同一份 ──────────────
+
+def memory_list() -> dict[str, Any]:
+    return request_json("GET", "/v1/memory/list")
+
+
+def memory_get(name: str, category: str = "") -> dict[str, Any]:
+    params = urllib.parse.urlencode({"name": name, "category": category})
+    return request_json("GET", f"/v1/memory/get?{params}")
+
+
+def memory_write(payload: dict[str, Any]) -> dict[str, Any]:
+    """add / update / delete 一条记忆。agent 端按「人工写入」记账（满置信、反思不改它）——
+    走到这里的都是用户让 Agent 记下的话。"""
+    return request_json("POST", "/v1/memory/write", payload)
+
+
 def knowledge_card(card_id: str) -> dict[str, Any]:
     """按 id 取一张知识卡的原文。
 

@@ -38,9 +38,8 @@ logger = logging.getLogger("ivyea.services.autofix_service")
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SERVICE_UNIT = "ivyea-ops.service"
 
-# 修复用的 runner。2026-08-06 从 hermes 切到 ivyea-agent：hermes 不再是本机
-# 的默认智能体，ivyea 自带代码工具链且 argv 由 runners._build_runner_cmd 统一产出。
-_RUNNER = "ivyea-agent"
+# 修复由全局智能体来做（2026-12-09 起；此前固定 ivyea-agent）。Claude Code / Codex 这类
+# 本来就是写代码的智能体，选了它们修复质量只会更好。
 # Caps. Diagnosis is the only long-running step; keep a hard ceiling so a stuck
 # agent can never pin memory/CPU indefinitely.
 _DIAGNOSE_TIMEOUT_S = 900
@@ -146,9 +145,10 @@ async def start_diagnose(error: Dict[str, Any]) -> Dict[str, Any]:
     async with _lock:
         if _is_busy():
             raise RuntimeError("已有一个修复任务在进行中，请等待它完成")
-        from app.services.runners import _find_bin
-        if not _find_bin(_RUNNER):
-            raise RuntimeError("ivyea CLI 不可用，无法启动自动修复")
+        from app.services.agent_backends import registry
+        det = registry.detect(registry.current_id())
+        if not det.installed:
+            raise RuntimeError(f"全局智能体 {det.label} 没装，无法启动自动修复")
         job = Job(id=uuid.uuid4().hex[:12], error=error)
         _active = job
         _task = asyncio.create_task(_run_diagnose(job), name=f"autofix-{job.id}")
@@ -156,12 +156,8 @@ async def start_diagnose(error: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _run_diagnose(job: Job) -> None:
-    from app.services.runners import (
-        _build_runner_cmd,
-        _find_bin,
-        build_child_env,
-        extract_runner_output,
-    )
+    from app.services.agent_backends import registry
+    from app.services.agent_backends.protocol import AgentError, TaskRequest
 
     wt = _WORKTREE_PARENT / job.id
     job.branch = f"autofix/{job.id}"
@@ -173,39 +169,17 @@ async def _run_diagnose(job: Job) -> None:
             raise RuntimeError(f"创建隔离副本失败: {r.stderr.strip()[:300]}")
         job.worktree = str(wt)
 
-        binary = _find_bin(_RUNNER)
-        env = build_child_env(binary)
-        env.setdefault("TERM", "dumb")
-        env.setdefault("NO_COLOR", "1")
-
-        prompt = _build_prompt(job.error)
-        # _build_runner_cmd 已经带上 ivyea 的无人值守审批档（--approve-all /
-        # --permission-mode），修复必须能真正落笔改文件——安全边界是 worktree 隔离
+        # 修复必须能真正落笔改文件（write=True 放行写工具）——安全边界是 worktree 隔离
         # 加人工审核合并，不是靠工具审批拦。
-        cmd = _build_runner_cmd(_RUNNER, binary, prompt)
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            cwd=str(wt),
-            env=env,
-            **no_window_kwargs(),
-        )
+        backend = registry.current()
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout=_DIAGNOSE_TIMEOUT_S)
-        except asyncio.TimeoutError:
-            proc.kill()
-            try:
-                await asyncio.wait_for(proc.communicate(), timeout=5)
-            except Exception:
-                logger.debug("asyncio.wait_for 失败（旁路，已忽略）", exc_info=True)
-            raise RuntimeError(f"修复超时（>{_DIAGNOSE_TIMEOUT_S}s），已终止")
-
-        raw = (out or b"").decode("utf-8", errors="replace")
-        # ivyea 新版走 stream-json；取出最终答案而不是把 NDJSON 原文塞给用户看。
-        text = extract_runner_output(_RUNNER, raw).get("text") or raw
-        job.summary = text[-_LOG_TAIL_CHARS:].strip()
+            result = await backend.run_task(TaskRequest(
+                prompt=_build_prompt(job.error), cwd=str(wt), write=True, timeout=_DIAGNOSE_TIMEOUT_S))
+        except AgentError as exc:
+            if exc.kind == "timeout":
+                raise RuntimeError(f"修复超时（>{_DIAGNOSE_TIMEOUT_S}s），已终止") from exc
+            raise RuntimeError(f"{backend.label} 修复失败：{exc}") from exc
+        job.summary = (result.text or "")[-_LOG_TAIL_CHARS:].strip()
 
         # Collect what the agent changed in the isolated copy.
         _git("add", "-A", cwd=wt)

@@ -114,6 +114,18 @@ def verify(token: str, *, need: str = "read", ip: str = "") -> Optional[dict]:
         return dict(row)
 
 
+def peek(token: str) -> Optional[dict]:
+    """令牌还活着吗（没吊销、没过期）。不记使用、不看 scope —— 共享层判断要不要重签用。"""
+    if not token or not token.startswith(_PREFIX):
+        return None
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM mcp_tokens WHERE token_hash = ? AND revoked = 0",
+                           (_hash(token),)).fetchone()
+    if not row or (row["expires_at"] and row["expires_at"] < int(time.time())):
+        return None
+    return {k: v for k, v in dict(row).items() if k != "token_hash"}
+
+
 def listing() -> List[dict]:
     """列出令牌 —— **不含哈希**，那是密钥材料，界面上不需要也不该出现。"""
     with _connect() as conn:

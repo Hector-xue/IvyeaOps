@@ -318,8 +318,8 @@ async def help_doc() -> Dict[str, Any]:
 async def review_providers() -> Dict[str, Any]:
     cfg = _hs.load()
     return {"available": lxai.available_providers(),
-            "review_providers": cfg.get("lingxing_review_providers") or "ivyea-agent,ivyea-agent,ivyea-agent",
-            "analysis_provider": cfg.get("lingxing_analysis_provider") or "ivyea-agent",
+            "review_providers": cfg.get("lingxing_review_providers") or "global,global,global",
+            "analysis_provider": cfg.get("lingxing_analysis_provider") or "global",
             "personas": [p[0] for p in lxo._REVIEWERS],
             "rules_doc": _hs.get("lingxing_rules_doc") or "",
             "rules_doc_default": _hs._DEFAULTS.get("lingxing_rules_doc", "")}

@@ -10,26 +10,36 @@ import pytest
 
 @pytest.fixture
 def ai(monkeypatch):
+    """全局智能体 = IvyeaAgent、没配看图模型、agent 不在线；每个用例自己声明 agent 的 /health。"""
     from app.services import ai_synthesis_service as mod
-    # 默认清干净：每个用例自己声明有哪些 provider，避免被本机真实配置带偏。
-    monkeypatch.setattr(mod, "_agent_vision_chain", lambda: {})
-    monkeypatch.setattr(mod, "_ivyea_agent_vision_available", lambda: False)
+    from app.services import ivyea_agent_service
+    from app.services.agent_backends import registry, vision_slot
+    monkeypatch.setattr(registry, "current_id", lambda: "ivyea")
+    monkeypatch.setattr(vision_slot, "config", lambda: None)
+    monkeypatch.setattr(ivyea_agent_service, "availability", lambda: {"available": False})
+    monkeypatch.setattr(registry.get("ivyea"), "_vision_cache", (0.0, {}))
     return mod
 
 
-def _agent_at(tier: int) -> dict:
-    return {"tier": tier, "effective": tier > 0,
+def _serve_at(monkeypatch, tier: int, *, chain: bool = True, main_vision: bool = False) -> None:
+    from app.services import ivyea_agent_service
+    from app.services.agent_backends import registry
+    health = {"model": {"capabilities": {"vision": main_vision}}}
+    if chain:
+        health["vision_chain"] = {
+            "tier": tier, "effective": tier > 0,
             "main": {"vision": tier == 1}, "sidecar": {"model": "qwen2.5-vl-72b" if tier == 2 else ""},
             "local_cv": {"ocr_engine": "RapidOCR (ONNX) 1.4.4" if tier == 3 else ""}}
+    monkeypatch.setattr(ivyea_agent_service, "availability", lambda: {"available": True, "health": health})
+    monkeypatch.setattr(registry.get("ivyea"), "_vision_cache", (0.0, {}))
 
 
 def test_text_only_main_brain_no_longer_kills_the_chain(ai, monkeypatch):
     """主脑没视觉 ≠ 这条链没视觉。T3 也必须算"能接带图任务"。"""
-    monkeypatch.setattr(ai, "_agent_vision_chain", lambda: _agent_at(3))
-    monkeypatch.setattr(ai, "_ivyea_agent_vision_available", lambda: True)
-
+    from app.services.agent_backends import vision_router
+    _serve_at(monkeypatch, 3)
     assert ai.has_vision_capability() is True
-    assert ai._vision_provider_chain() == ["ivyea-agent"]
+    assert vision_router.route().kind == "ivyea"
     assert ai.vision_tier() == 3
     assert "本地 CV" in ai.vision_tier_label()
     assert "RapidOCR" in ai.vision_tier_label()
@@ -37,10 +47,8 @@ def test_text_only_main_brain_no_longer_kills_the_chain(ai, monkeypatch):
 
 @pytest.mark.parametrize("tier", [1, 2])
 def test_agent_keeps_pole_position_when_it_really_sees(ai, monkeypatch, tier):
-    """T1/T2 是真的看得见画面，agent 保持链首（与文本链一致）。"""
-    monkeypatch.setattr(ai, "_agent_vision_chain", lambda: _agent_at(tier))
-    monkeypatch.setattr(ai, "_ivyea_agent_vision_available", lambda: True)
-    assert ai._vision_provider_chain() == ["ivyea-agent"]
+    """T1/T2 是真的看得见画面。"""
+    _serve_at(monkeypatch, tier)
     assert ai.vision_tier() == tier
 
 
@@ -50,17 +58,57 @@ def test_no_provider_at_all_is_tier_zero(ai):
     assert ai.vision_tier_label() == "无视觉能力"
 
 
-def test_old_serve_without_vision_chain_keeps_old_behaviour(monkeypatch):
+def test_old_serve_without_vision_chain_keeps_old_behaviour(ai, monkeypatch):
     """老版本 agent 不回 vision_chain → 退回旧判据，绝不因为字段缺失就判它更强。"""
-    from app.services import ai_synthesis_service as mod
+    from app.services.agent_backends import registry
+    _serve_at(monkeypatch, 0, chain=False, main_vision=False)
+    assert registry.get("ivyea").can_see() is False
+    _serve_at(monkeypatch, 0, chain=False, main_vision=True)
+    assert registry.get("ivyea").can_see() is True
+    assert ai.vision_tier() == 1
 
-    monkeypatch.setattr(mod, "_agent_vision_chain", lambda: {})
-    fake = {"available": True, "health": {"model": {"capabilities": {"vision": False}}}}
-    monkeypatch.setattr("app.services.ivyea_agent_service.availability", lambda: fake)
-    assert mod._ivyea_agent_vision_available() is False
 
-    fake["health"]["model"]["capabilities"]["vision"] = True
-    assert mod._ivyea_agent_vision_available() is True
+# ── 全局智能体换成别家（2026-12-09）──────────────────────────────────────
+
+def test_global_agent_that_sees_reads_images_itself(ai, monkeypatch):
+    """全局智能体能看图（Claude）→ 直接它看，不用另配看图接口。"""
+    from app.services.agent_backends import registry, vision_router
+    monkeypatch.setattr(registry, "current_id", lambda: "claude")
+    r = vision_router.route()
+    assert (r.kind, r.tier) == ("agent", 1)
+    assert "Claude" in ai.vision_tier_label()
+
+
+def test_blind_global_agent_uses_the_vision_slot(ai, monkeypatch):
+    """全局智能体看不了图（Hermes）→ 配了看图模型就用它。"""
+    from app.services.agent_backends import registry, vision_router, vision_slot
+    monkeypatch.setattr(registry, "current_id", lambda: "hermes")
+    monkeypatch.setattr(vision_slot, "config", lambda: {"model": "Qwen/Qwen3-VL", "api_key": "k", "base_url": "u"})
+    r = vision_router.route()
+    assert (r.kind, r.tier) == ("slot", 2)
+    assert "Qwen/Qwen3-VL" in r.label
+
+
+def test_blind_global_agent_without_slot_borrows_ivyea(ai, monkeypatch):
+    """没配看图模型 → 装着 IvyeaAgent 就让它代看，标签写清楚是代看。"""
+    from app.services.agent_backends import registry, vision_router
+    monkeypatch.setattr(registry, "current_id", lambda: "hermes")
+    _serve_at(monkeypatch, 3)
+    r = vision_router.route()
+    assert (r.kind, r.tier) == ("ivyea", 3)
+    assert "代看" in r.label
+
+
+def test_blind_and_nothing_configured_says_where_to_go(ai, monkeypatch):
+    import asyncio
+
+    from app.services.agent_backends import registry, vision_router
+    monkeypatch.setattr(registry, "current_id", lambda: "hermes")
+
+    async def run():
+        return [x async for x in vision_router.see("看看", ["data:image/png;base64,AA=="])]
+    out = asyncio.run(run())
+    assert out[0][0] == "error" and "看图" in out[0][1] and "系统配置" in out[0][1]
 
 
 # ── 视觉槽下推 ────────────────────────────────────────────────────────────

@@ -256,7 +256,7 @@ async def run_once(trigger: str = "manual") -> Dict[str, Any]:
 
             from app.services import lingxing_ai
             prompt = _build_prompt(metrics, days, max_pct)
-            provider = _hs.get("lingxing_analysis_provider") or "ivyea-agent"
+            provider = _hs.get("lingxing_analysis_provider") or "global"
             raw = await lingxing_ai._review_generate(provider, prompt)
             parsed = _parse_json(raw)
             proposals = _enforce_guardrails(parsed.get("proposals") or [], max_pct)

@@ -57,6 +57,7 @@ from app.services.runners import (
     extract_runner_output,
     resolve_with_pref,
 )
+from app.services.runners import prepare as prepare_runner
 
 # 任务目录在 {data_dir}/ad-audits；旧位置 ~/.hermes/ivyea-ops-data 里的历史首次启动时复制过来
 # （旧目录保留），见 app/core/audit_paths.py。
@@ -904,11 +905,12 @@ async def _run_agent(job: AdJob) -> None:
     job.runner_used = runner
     child_env = build_child_env(runner_bin)
     prompt = _build_prompt(job, source_paths) if job.output_mode != "xlsx_plan" else _build_xlsx_plan_prompt(job, source_paths)
+    await prepare_runner(runner)
     cmd = _build_runner_cmd(runner, runner_bin, prompt)
 
     job.status = "running"
     job.started_at = _now_iso()
-    mcp_note = "（MCP: sorftime + sif_mcp）" if runner in ("ivyea-agent", "hermes") else ""
+    mcp_note = "（数据源经 IvyeaOps 共享层）" if runner != "ivyea-agent" else "（MCP: sorftime + sif_mcp）"
     job.progress = f"已启动 {runner} 解析报告{mcp_note}…"
     _write_meta(job)
 

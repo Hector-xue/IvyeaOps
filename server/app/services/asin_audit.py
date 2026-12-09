@@ -39,6 +39,8 @@ from app.services import ivyea_agent_service as ivyea_agent
 from app.services.runners import (  # noqa: F401 — re-exported for tests
     RUNNER_LABELS,
     RUNNER_ORDER,
+    SELECTABLE,
+    _audit_default_runner,
     _build_runner_cmd,
     _extra_paths,
     _find_bin,
@@ -48,6 +50,7 @@ from app.services.runners import (  # noqa: F401 — re-exported for tests
     resolve_with_pref,
     runner_status as _cli_runner_status,
 )
+from app.services.runners import prepare as prepare_runner
 
 logger = logging.getLogger("ivyea.services.asin_audit")
 
@@ -336,12 +339,8 @@ def _resolve_audit_runner(pref: str) -> tuple[Optional[str], Optional[str], str]
         # ~/.ivyea/mcp.json 里 sorftime / sellersprite / sif_mcp 均已 trusted，
         # 取证能力与当初的 hermes 对齐。未配数据源时 agent 会明说“未检测到数据源”
         # 而非臆造。可在设置 audit_default_runner 改；选定 runner 不可用时按下面顺序兜底。
-        from app.core import hub_settings as _hs
-        default = (str(_hs.get("audit_default_runner") or "").strip().lower()) or IVYEA_AGENT_RUNNER
-        # 旧配置里存的是 hermes 时，不再把它当默认——它已从 RUNNER_ORDER 移除，
-        # 继续沿用会让审计落到一个不再维护的路径上。
-        if default == "hermes":
-            default = IVYEA_AGENT_RUNNER
+        # 默认跟随全局智能体（系统配置 → 智能体），单独指定过 audit_default_runner 的照旧
+        default = _audit_default_runner()
         order: list[str] = []
         for r in [default, IVYEA_AGENT_RUNNER, *RUNNER_ORDER]:
             if r and r not in order:
@@ -361,7 +360,7 @@ def _resolve_audit_runner(pref: str) -> tuple[Optional[str], Optional[str], str]
     if pref == IVYEA_AGENT_RUNNER:
         ok, reason = _ivyea_agent_available()
         return (IVYEA_AGENT_RUNNER, None, "") if ok else (None, None, reason)
-    if pref in RUNNER_ORDER:
+    if pref in SELECTABLE:
         runner_bin = _find_bin(pref)
         return (pref, runner_bin, "") if runner_bin else (None, None, f"runner '{pref}' is not available")
     return None, None, f"unknown runner: {pref}"
@@ -530,49 +529,12 @@ async def _run_ivyea_agent(job: Job, prompt: str, stdout_log: Path) -> bool:
     return True
 
 
-def _agent_sessions_dir() -> Path:
-    """Locate the embedded agent's sessions dir (best-effort). Prefers the
-    data_dir reported by the agent health, falls back to ~/.ivyea."""
-    try:
-        data_dir = (ivyea_agent.availability().get("health") or {}).get("data_dir")
-        if data_dir:
-            return Path(data_dir) / "sessions"
-    except Exception:
-        logger.debug("data_dir = 失败（旁路，已忽略）", exc_info=True)
-    return Path.home() / ".ivyea" / "sessions"
-
-
-def _report_from_session(session_id: str) -> str:
-    """Read the FULL persisted agent session and pick the report message.
-    chat_stream saves the session before emitting `final`, so it's on disk by the
-    time the stream ends. Untruncated, so an early report turn is still found."""
-    try:
-        sp = _agent_sessions_dir() / f"{session_id}.json"
-        if not sp.is_file():
-            return ""
-        data = json.loads(sp.read_text(encoding="utf-8", errors="replace"))
-        return _best_report_from_messages(data.get("messages") or [])
-    except Exception:
-        return ""
-
-
-def _best_report_from_messages(messages: List[Dict[str, Any]]) -> str:
-    """From an agent turn's message list, return the assistant text that is the
-    actual audit report: prefer the last one containing a ```json``` block,
-    else the longest assistant text."""
-    texts: List[str] = []
-    for m in messages or []:
-        if not isinstance(m, dict) or m.get("role") != "assistant":
-            continue
-        c = m.get("content")
-        if isinstance(c, str) and c.strip():
-            texts.append(c)
-    if not texts:
-        return ""
-    with_json = [t for t in texts if _JSON_FENCE_RE.search(t)]
-    if with_json:
-        return max(with_json, key=len)
-    return max(texts, key=len)
+# 从会话里捞报告：搬到 agent_backends/ivyea_cli（IvyeaAgent 适配器也要用）
+from app.services.agent_backends.ivyea_cli import (  # noqa: E402
+    best_report_from_messages as _best_report_from_messages,
+    report_from_session as _report_from_session,
+    sessions_dir as _agent_sessions_dir,
+)
 
 
 async def _run_claude(job: Job) -> None:
@@ -641,11 +603,12 @@ async def _run_claude(job: Job) -> None:
     # hermes reads ~/.hermes/ — HOME may be missing under systemd.
     child_env.setdefault("HOME", str(Path.home()))
 
+    await prepare_runner(runner)
     cmd = _build_runner_cmd(runner, runner_bin, prompt)
 
     job.status = "running"
     job.started_at = _now_iso()
-    mcp_note = "（MCP: sorftime + sif_mcp）" if runner in ("ivyea-agent", "hermes") else ""
+    mcp_note = "（数据源经 IvyeaOps 共享层）" if runner != IVYEA_AGENT_RUNNER else "（MCP: sorftime + sif_mcp）"
     job.progress = f"已启动 {runner} 收集证据{mcp_note}…"
     _write_meta(job)
 

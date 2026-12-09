@@ -1,11 +1,14 @@
-"""板块文本 AI 与看图的统一出口：全部走 IvyeaAgent 主脑，没有降级链。"""
+"""板块文本 AI 与看图的统一出口：全部走「全局智能体」，没有降级链。
+
+全局智能体在 系统配置 → 智能体 里选（IvyeaAgent / Claude Code / Codex / Antigravity / Hermes），
+具体怎么调哪一家在 services/agent_backends 里，这里只认协议（2026-12-09，ADR-0063）。
+对外函数名一个没改：25 个调用方不用动，换智能体对它们透明。
+"""
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
-import time
 from collections import deque
 from datetime import datetime
 from typing import Any, AsyncGenerator, Dict
@@ -39,12 +42,13 @@ def recent_ai_calls(limit: int = 50) -> list[dict[str, Any]]:
 
 
 def _text_provider_chain() -> list[str]:
-    """文本 AI 只有一个出口：IvyeaAgent 主脑。
+    """文本 AI 只有一个出口：全局智能体。
 
     以前是「主脑 → DeepSeek → 全局兜底 → Codex → Claude」的降级链。坏了会悄悄换一个模型顶上，
     用户看到的是答案变差、花钱的账号对不上，却不知道主脑早就坏了。现在坏了就直说坏了、坏在哪。
     """
-    return ["ivyea-agent"]
+    from app.services.agent_backends import registry
+    return [registry.current_id()]
 
 _ANSI_RE = re.compile(r"\x1B\[[0-?]*[ -/]*[@-~]")
 
@@ -684,33 +688,64 @@ def _build_prompt(mode: str, query: str, marketplace: str, data: Dict[str, Any],
 
 async def generate_text(prompt: str,
                         inject_retrieval: bool = True) -> str:
-    """Plain text-only LLM generation — NO tools, NO Sorftime MCP.
+    """纯文本生成（不带工具）。
 
-    inject_retrieval=False 给的是**要被机器读的输出**（标题、JSON）：开着检索注入时 agent 会在正文后面
-    缀上 [K1] 之类的引用标记，一条 14 字的标题能被它顶掉三分之一。
+    inject_retrieval=False 给的是**要被机器读的输出**（标题、JSON）：开着知识库注入时模型会在正文
+    后面缀上 [K1] 之类的引用标记，一条 14 字的标题能被它顶掉三分之一。
     """
+    from app.services.agent_backends import registry
+    from app.services.agent_backends.protocol import TextRequest
+    backend = registry.current()
     try:
-        parts: list[str] = []
-        async for chunk in _stream_ivyea_agent(prompt, inject_retrieval=inject_retrieval):
-            parts.append(chunk)
+        parts = [chunk async for chunk in backend.generate(TextRequest(prompt=prompt, retrieval=inject_retrieval))]
     except Exception as exc:  # noqa: BLE001
         raise RuntimeError(brain_error(exc)) from exc
     text = "".join(parts).strip()
     if not text:
-        raise RuntimeError(brain_error("模型返回了空内容"))
+        raise RuntimeError(brain_error(f"{backend.label} 返回了空内容"))
     return text
 
 
+def generate_text_sync(prompt: str, *, inject_retrieval: bool = True, timeout: float = 300) -> str:
+    """同步代码里用的 generate_text（会话压缩、知识整理这些老的同步路径）。
+
+    调用方可能本身就跑在事件循环里（比如异步路由里同步调用了压缩），这时不能 asyncio.run，
+    就开一个线程给它自己的循环。失败抛 RuntimeError（同 generate_text）。
+    """
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run() -> str:
+        return asyncio.run(generate_text(prompt, inject_retrieval=inject_retrieval))
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return run()
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="text-sync") as pool:
+        return pool.submit(run).result(timeout=timeout)
+
+
 def brain_error(exc: Any) -> str:
-    """主脑没回答：给用户看的一句话，说清坏在哪、去哪修。"""
-    return f"AI 没有回答：{str(exc)[:300]}。到 系统配置 → AI 模型 检查主脑"
+    """全局智能体没回答：给用户看的一句话，说清坏在哪、去哪修。"""
+    return f"AI 没有回答：{str(exc)[:300]}。到 系统配置 → 智能体 检查"
 
 
 async def generate_text_provider(provider: str, prompt: str) -> str:
-    """用**指定**的 provider 生成（领星复核要几个不同的模型各看一遍）。没有就报错，不换别的顶替。"""
-    if (provider or "").lower().strip() != "ivyea-agent":
-        raise RuntimeError(f"未知 provider: {provider}")
-    return await generate_text(prompt)
+    """用**指定**的智能体生成（领星复核要几个不同的模型各看一遍）。没有就报错，不换别的顶替。"""
+    from app.services.agent_backends import registry
+    from app.services.agent_backends.protocol import AgentError, TextRequest
+    try:
+        backend = registry.get(provider)
+    except AgentError as exc:
+        raise RuntimeError(f"未知 provider: {provider}") from exc
+    try:
+        parts = [chunk async for chunk in backend.generate(TextRequest(prompt=prompt))]
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(brain_error(exc)) from exc
+    text = "".join(parts).strip()
+    if not text:
+        raise RuntimeError(brain_error(f"{backend.label} 返回了空内容"))
+    return text
 
 
 async def generate_openai_compat(base_url: str, api_key: str, model: str, prompt: str) -> str:
@@ -726,423 +761,91 @@ async def generate_openai_compat(base_url: str, api_key: str, model: str, prompt
     return text
 
 
-# OpenAI-compatible base URLs per provider name, for when base_url is left blank.
-ASSISTANT_PROVIDER_BASE = {
-    "deepseek":   "https://api.deepseek.com",
-    "openai":     "https://api.openai.com/v1",
-    "openrouter": "https://openrouter.ai/api/v1",
-    "siliconflow": "https://api.siliconflow.cn/v1",
-    "dashscope":  "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "zhipu":      "https://open.bigmodel.cn/api/paas/v4",
-    # GLM Coding Plan（订阅）走的是**另一个地址**：官方明确要求 coding 专用端点
-    # /api/coding/paas/v4，填成上面那个通用端点不通，而报错完全指不到"地址错了"上。
-    "zai-coding":  "https://api.z.ai/api/coding/paas/v4",
-    "glm-coding":  "https://open.bigmodel.cn/api/coding/paas/v4",
-    # Kimi Code 订阅（授权登录后用）。
-    "kimi-code":   "https://api.kimi.com/coding/v1",
-    "groq":       "https://api.groq.com/openai/v1",
-    "together":   "https://api.together.xyz/v1",
-    "xiaomi":     "https://token-plan-sgp.xiaomimimo.com/v1",
-    "kimi":       "https://api.kimi.com/coding/v1",
-}
-
-
 def has_text_provider() -> bool:
-    """主脑在不在线。"""
+    """全局智能体现在能不能干活（探测结果缓存 20 秒）。"""
     try:
-        from app.services import ivyea_agent_service as ivyea
-        return bool(ivyea.availability().get("available"))
+        from app.services.agent_backends import registry
+        return registry.detect(registry.current_id()).ready
     except Exception:  # noqa: BLE001
         return False
 
 
-async def _stream_ivyea_agent(
-    prompt: str,
-    *,
-    inject_retrieval: bool = True,
-    use_tools: bool = False,
-    plan_mode: bool = True,
-    max_steps: int = 3,
-    system: str | None = None,
-) -> AsyncGenerator[str, None]:
-    """Stream text from the embedded IvyeaAgent service.
-
-    ``inject_retrieval=False`` is for structured-output tasks (strict JSON):
-    retrieval injection makes the agent append 引用说明/[K1] citation markers
-    that corrupt machine-parsed responses.
-
-    ``use_tools=False`` (the default) runs the turn with no tool schemas at all.
-    Every caller here hands the agent the material it needs and wants prose or
-    JSON back — with tools attached the agent instead spends its steps hunting
-    for data (and in plan_mode it is refused anyway), and that narration streams
-    straight into the panel as if it were the report.
-
-    ``plan_mode=False`` + ``use_tools=True`` + a raised ``max_steps`` is the
-    MCP-native mode (市场调研 / 打法 的原生取数路径): plan mode refuses
-    ``mcp_call_tool``, so leaving it on means the agent can never reach sorftime
-    and silently writes from nothing. Same shape as asin_audit._run_ivyea_agent.
-    """
-    from app.services import ivyea_agent_service as ivyea
-
-    status = await asyncio.to_thread(ivyea.ensure_available)
-    if not status.get("available"):
-        raise RuntimeError(status.get("error") or "IvyeaAgent 服务未连接")
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    token = ivyea._token()  # same bridge auth path; secret never leaves backend
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    payload = {
-        "message": prompt,
-        "max_steps": max_steps,
-        "use_tools": use_tools,
-        "plan_mode": plan_mode,
-        # persist=False — this is IvyeaOps' internal text engine (report/analysis/
-        # ingest cleaning), not a user chat. Persisting would spam the shared
-        # agent session history that the dock and workbench chat now both read.
-        "persist": False,
-        "inject_retrieval": inject_retrieval,
-        # We consume the token stream and ignore the agent's `final` event, so a
-        # superseded draft can never be taken back. The citation gate makes the
-        # model rewrite the whole answer with [K#] markers — without this we
-        # streamed both copies and the panel showed the report twice.
-        "defer_citation_text": True,
-        "system": system or (
-            "你正在作为 IvyeaOps 的内置文本生成引擎。"
-            "直接基于输入数据生成最终成品，不要输出查数据/找工具一类的过程叙述。"
-        ),
-    }
-    got_token = False
-    final_text = ""
-    event = "message"
-    # 纯文本生成 300s 够用；带工具的原生取数要先跑一串 MCP 调用再写报告，
-    # 沿用 hermes 时代给这条路径的 600s（当时就是被 MCP 往返拖长才加的）。
-    read_timeout = 600 if use_tools else 300
-    async with httpx.AsyncClient(timeout=httpx.Timeout(read_timeout, connect=30)) as client:
-        async with client.stream("POST", f"{ivyea.base_url()}/v1/chat/stream", json=payload, headers=headers) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                line = line.strip()
-                if not line:
-                    event = "message"
-                    continue
-                if line.startswith("event:"):
-                    event = line[6:].strip() or "message"
-                    continue
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    data = json.loads(line[5:].strip() or "{}")
-                except Exception:
-                    continue
-                if event == "token":
-                    text = str(data.get("text") or "")
-                    if text:
-                        got_token = True
-                        yield text
-                elif event == "final":
-                    final_text = str(data.get("text") or "")
-                elif event == "error":
-                    raise RuntimeError(str(data.get("detail") or data.get("error") or data))
-    if not got_token and final_text:
-        yield final_text
-
-
 _NATIVE_SYSTEM = (
     "你正在作为 IvyeaOps 的{role}。"
-    "先用 mcp_list_tools 发现已配置的数据源工具，再用 mcp_call_tool 抓真实数据，"
-    "然后基于真实数据写{deliv}。抓不到数据时必须直说“未取到数据源数据”，不要编造数字。"
+    "先列出可用的数据工具（IvyeaAgent 用 mcp_list_tools；其它智能体看 ivyea-ops 这组 MCP 工具），"
+    "调用它们抓真实数据，然后基于真实数据写{deliv}。抓不到数据时必须直说“未取到数据源数据”，不要编造数字。"
     "把【完整{deliv}正文】作为你最后一条消息一次性完整输出——不要在正文之后再追加"
     "“已输出完毕/已交付”之类的收尾轮次，也不要说“{deliv}在上方”。"
 )
 
 
-async def run_ivyea_native(prompt: str, system: str, *, max_steps: int = 40) -> str:
-    """MCP-native turn: let the agent fetch its own data, return the FULL report.
+async def run_native(prompt: str, system: str, *, max_steps: int = 40) -> str:
+    """带工具的完整任务：智能体自己调数据源工具取数、写报告，返回**完整**正文。
 
-    为什么不复用 _stream_ivyea_agent 的 token 流：agent 是多步循环，token 流只
-    是**最后一轮**的内容，而正文往往产在更早一轮，最后一轮只剩一句「报告已输出
-    完毕」的收尾（实测 823s 只流回 159 字）。所以这里照搬 asin_audit 验证过的
-    做法——跑完后从落盘的完整会话里捞出真正的报告：
-      1) 完整持久化会话（未截断，正文可能在几十条之前）
-      2) final 事件带回的 messages（末 30 条）
-      3) final.text / token 流兜底
-    也刻意不边流边发：流出去的是收尾句，末尾再补全文会让面板出现两份内容
-    （这个双份渲染以前就踩过）。
+    各家怎么挂工具、怎么从多轮输出里捞出真正的正文（而不是最后那句「已输出完毕」）在适配器里。
     """
-    from app.services import ivyea_agent_service as ivyea
-
-    status = await asyncio.to_thread(ivyea.ensure_available)
-    if not status.get("available"):
-        raise RuntimeError(status.get("error") or "IvyeaAgent 服务未连接")
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    token = ivyea._token()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    payload = {
-        "message": prompt,
-        "max_steps": max_steps,
-        "use_tools": True,
-        "plan_mode": False,      # 计划模式会拒绝 mcp_call_tool，取不到真实数据
-        "persist": True,         # 必须落盘，否则下面捞不回正文
-        "inject_retrieval": False,
-        "system": system,
-    }
-    streamed: list[str] = []
-    final_text = ""
-    final_messages: list[dict] = []
-    session_id = ""
-    event = "message"
-    # 取数轮次多、单步可能几十秒，给足读超时（实测一次完整 10 步调研约 14 分钟）。
-    async with httpx.AsyncClient(timeout=httpx.Timeout(1800, connect=30)) as client:
-        async with client.stream("POST", f"{ivyea.base_url()}/v1/chat/stream",
-                                 json=payload, headers=headers) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                line = line.strip()
-                if not line:
-                    event = "message"
-                    continue
-                if line.startswith("event:"):
-                    event = line[6:].strip() or "message"
-                    continue
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    data = json.loads(line[5:].strip() or "{}")
-                except Exception:
-                    continue
-                if not session_id and data.get("session_id"):
-                    session_id = str(data["session_id"])
-                if event == "token":
-                    streamed.append(str(data.get("text") or ""))
-                elif event == "final":
-                    final_text = str(data.get("text") or "")
-                    if isinstance(data.get("messages"), list):
-                        final_messages = data["messages"]
-                elif event == "error":
-                    raise RuntimeError(str(data.get("detail") or data.get("error") or data))
-
-    from app.services.asin_audit import _best_report_from_messages, _report_from_session
-    candidates = [
-        _report_from_session(session_id) if session_id else "",
-        _best_report_from_messages(final_messages),
-        final_text,
-        "".join(streamed),
-    ]
-    # 取最长的那份：正文一定比「已输出完毕」的收尾句长得多。
-    return max((c or "" for c in candidates), key=len).strip()
+    from app.services.agent_backends import registry
+    from app.services.agent_backends.protocol import TaskRequest
+    result = await registry.current().run_task(TaskRequest(prompt=prompt, system=system, max_steps=max_steps))
+    return result.text
 
 
-async def _try_ivyea_agent(
+async def _try_agent(
     prompt: str, failures: list[str], *, inject_retrieval: bool = True
 ) -> AsyncGenerator[tuple[str, str], None]:
-    yield "_attempt", "ivyea-agent"
+    from app.services.agent_backends import registry
+    from app.services.agent_backends.protocol import TextRequest
+    backend = registry.current()
+    yield "_attempt", backend.id
     try:
         got = False
-        async for chunk in _stream_ivyea_agent(prompt, inject_retrieval=inject_retrieval):
+        async for chunk in backend.generate(TextRequest(prompt=prompt, retrieval=inject_retrieval)):
             got = True
-            yield "ivyea-agent", chunk
+            yield backend.id, chunk
         if not got:
-            failures.append("IvyeaAgent 返回空")
+            failures.append(f"{backend.label} 返回空")
         return
     except Exception as exc:  # noqa: BLE001
-        failures.append(f"IvyeaAgent 调用失败：{exc}")
-        _log.warning("ivyea-agent failed: %s", exc)
+        failures.append(f"{backend.label} 调用失败：{exc}")
+        _log.warning("%s failed: %s", backend.id, exc)
 
 
 # ---------------------------------------------------------------------------
-# Vision provider helpers
+# 看图：路由规则在 agent_backends.vision_router（全局智能体能看就它看，不能就看图模型槽）
 # ---------------------------------------------------------------------------
-
-_VISION_CHAIN_CACHE: tuple[float, dict] = (0.0, {})
-# 缓存窗口。取 5 秒是因为它只需要覆盖**一次请求内部的扇出**：
-# _vision_provider_chain / vision_tier / vision_tier_label 会连环调这个函数，
-# 不缓存的话一次设置页刷新就是五六个 HTTP 往返（每个还带 2 秒超时）。
-# 窗口再长就会让"刚配好视觉模型"的用户刷新后仍看到旧档位。
-_VISION_CHAIN_TTL = 5.0
-
-
-def _agent_vision_chain(*, fresh: bool = False) -> dict:
-    """agent 自报的视觉三档链状态（/health 的 vision_chain）。
-
-    老版本 serve 没有这个字段，回 {} —— 调用方要按"老行为"处理，
-    不能把缺字段当成"没有视觉"。
-    """
-    global _VISION_CHAIN_CACHE
-    now = time.monotonic()
-    if not fresh:
-        stamp, cached = _VISION_CHAIN_CACHE
-        if now - stamp < _VISION_CHAIN_TTL:
-            return cached
-    try:
-        from app.services import ivyea_agent_service as ivyea
-        avail = ivyea.availability()
-        chain = (avail.get("health") or {}).get("vision_chain") if avail.get("available") else None
-        result = chain if isinstance(chain, dict) else {}
-    except Exception:
-        result = {}
-    _VISION_CHAIN_CACHE = (now, result)
-    return result
-
-
-def _ivyea_agent_vision_available() -> bool:
-    """ivyea-agent 能不能接带图任务。
-
-    **看整条链，不是看主脑。** agent v1.13 起内部有三档降级：
-      T1 主脑自带视觉 / T2 第三方视觉模型旁路代读 / T3 本地 CV+OCR 量化。
-    此前这里只读 `model.capabilities.vision`（主脑那一档），于是用户主脑一旦是
-    DeepSeek 这类纯文本模型，整条视觉链就被判死，Listing 的图片分析静默空转。
-
-    老版本 serve 没有 vision_chain → 退回旧判据（只有主脑有视觉才算数），
-    行为与升级前完全一致，不会把老 agent 判成能力更强。
-    """
-    chain = _agent_vision_chain()
-    if chain:
-        return bool(chain.get("effective"))
-    try:
-        from app.services import ivyea_agent_service as ivyea
-        avail = ivyea.availability()
-        if not avail.get("available"):
-            return False
-        caps = (((avail.get("health") or {}).get("model") or {}).get("capabilities") or {})
-        return bool(caps.get("vision"))
-    except Exception:
-        return False
-
 
 def vision_tier() -> int:
-    """当前实际生效的视觉档位：1 主脑直读 / 2 旁路 / 3 本地 CV / 0 无。
+    """当前看图档位：1 直接看 / 2 另一个模型代看 / 3 本地 CV 度量 / 0 看不了。
 
-    Listing 要靠它决定哪些分析做得了、哪些必须明说"跳过"——CV 能量化的
-    （合规/比例/占比/配色/文字）照做，语义类的（版式逆向、审美）在 T3 下
-    做不了就不要产出假结果。
+    Listing 靠它决定哪些分析做得了、哪些必须明说「跳过」——CV 能量化的（合规/比例/占比/
+    配色/文字）照做，语义类的（版式逆向、审美）在 T3 下做不了就不要产出假结果。
     """
-    if not _vision_provider_chain():
-        return 0
-    tier = _agent_vision_chain().get("tier")
-    if isinstance(tier, int) and tier > 0:
-        return tier
-    return 1        # 老 serve：能进链就说明主脑有视觉
+    from app.services.agent_backends import vision_router
+    return vision_router.tier()
 
 
 def vision_tier_label() -> str:
-    labels = {1: "主脑直读", 2: "视觉旁路", 3: "本地 CV 度量", 0: "无视觉能力"}
-    tier = vision_tier()
-    base = labels.get(tier, "未知")
-    if tier == 2:
-        model = ((_agent_vision_chain().get("sidecar") or {}).get("model") or "").strip()
-        return f"{base} · {model}" if model else base
-    if tier == 3:
-        ocr = ((_agent_vision_chain().get("local_cv") or {}).get("ocr_engine") or "").strip()
-        return f"{base}（OCR：{ocr}）" if ocr else f"{base}（无 OCR）"
-    return base
-
-
-def _vision_provider_chain() -> list[str]:
-    """看图只走 IvyeaAgent：主脑能看就主脑看，不能就用「看图模型」槽（由 ops 推给 agent），再不行本地量化。"""
-    return ["ivyea-agent"] if _ivyea_agent_vision_available() else []
+    from app.services.agent_backends import vision_router
+    return vision_router.route().label
 
 
 def has_vision_capability() -> bool:
-    """True if at least one vision provider is currently configured."""
-    return bool(_vision_provider_chain())
-
-
-async def _stream_ivyea_agent_vision(prompt: str, images_b64: list[str],
-                                     observed: dict | None = None) -> AsyncGenerator[str, None]:
-    """ivyea-agent 作视觉 provider：serve /v1/chat/stream 带 images（v1.8.3+）。
-
-    persist=False —— 成图复核/图片分析属于内部管线调用，不进 agent 会话历史。
-    max_steps=1 —— 看图回答是单步任务，不需要 agent 工具循环。
-
-    `observed` 传进来时，会把 agent 上报的**本次请求实际档位**（vision_tier 事件）
-    写进去。用它而不是 /health 快照：旁路在请求中途失败会就地降到 T3，快照还停在
-    T2，标签就会虚报成"真看见了"。
-    """
-    from app.services import ivyea_agent_service as ivyea
-
-    status = await asyncio.to_thread(ivyea.ensure_available)
-    if not status.get("available"):
-        raise RuntimeError(status.get("error") or "IvyeaAgent 服务未连接")
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    token = ivyea._token()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    payload = {
-        "message": prompt,
-        "images": [uri for uri in images_b64[:4] if str(uri).startswith("data:image/")],
-        "max_steps": 1,
-        "plan_mode": True,
-        "persist": False,
-        "inject_retrieval": False,
-    }
-    got_token = False
-    final_text = ""
-    event = "message"
-    async with httpx.AsyncClient(timeout=httpx.Timeout(180, connect=15)) as client:
-        async with client.stream("POST", f"{ivyea.base_url()}/v1/chat/stream", json=payload, headers=headers) as resp:
-            resp.raise_for_status()
-            async for line in resp.aiter_lines():
-                line = line.strip()
-                if not line:
-                    event = "message"
-                    continue
-                if line.startswith("event:"):
-                    event = line[6:].strip() or "message"
-                    continue
-                if not line.startswith("data:"):
-                    continue
-                try:
-                    data = json.loads(line[5:].strip() or "{}")
-                except Exception:
-                    continue
-                if event == "token":
-                    text = str(data.get("text") or "")
-                    if text:
-                        got_token = True
-                        yield text
-                elif event == "vision_tier":
-                    if observed is not None and isinstance(data, dict):
-                        observed.update(data)
-                elif event == "final":
-                    final_text = str(data.get("text") or "")
-                    if observed is not None and isinstance(data.get("vision_tier"), dict):
-                        observed.update(data["vision_tier"])
-                elif event == "error":
-                    raise RuntimeError(str(data.get("detail") or data.get("error") or data))
-    if not got_token and final_text:
-        yield final_text
+    from app.services.agent_backends import vision_router
+    return vision_router.available()
 
 
 async def stream_vision(prompt: str, images_b64: list[str]) -> AsyncGenerator[tuple[str, str], None]:
-    """看图。images_b64 是 data-URI；yield (标签, 文本)，失败 yield ('error', 原因)。"""
-    if not _vision_provider_chain():
-        yield "error", "现在看不了图：IvyeaAgent 没连上。到 系统配置 → AI 模型 检查"
-        return
-    # 标签带上档位：上层（Listing）要按档位决定哪些分析做得了。先用 /health 快照兜底，拿到 agent 上报的
-    # vision_tier 事件后换成**本次实测**的档位——旁路中途失败会就地降到 T3，只信快照会把做不了的报成真看见了。
-    snapshot = _agent_vision_chain().get("tier")
-    label = f"ivyea-agent/t{snapshot}" if isinstance(snapshot, int) and snapshot else "ivyea-agent"
-    observed: dict = {}
-    got = False
-    try:
-        async for chunk in _stream_ivyea_agent_vision(prompt, images_b64, observed):
-            got = True
-            live = observed.get("tier")
-            yield (f"ivyea-agent/t{live}" if isinstance(live, int) and live else label), chunk
-    except Exception as exc:  # noqa: BLE001
-        _log.warning("vision failed: %s", exc)
-        yield "error", brain_error(exc)
-        return
-    if not got:
-        yield "error", brain_error("模型返回了空内容")
+    """看图。images_b64 是 data-URI；yield (来源标签, 文本)，失败 yield ('error', 原因)。"""
+    from app.services.agent_backends import vision_router
+    async for label, chunk in vision_router.see(prompt, images_b64):
+        yield label, chunk
 
 
 async def stream_text(prompt: str) -> AsyncGenerator[tuple[str, str], None]:
     """generate_text 的流式版：yield (provider, 文本)，失败 yield ('error', 原因)。"""
     failures: list[str] = []
     got = False
-    async for prov, chunk in _try_ivyea_agent(prompt, failures):
+    async for prov, chunk in _try_agent(prompt, failures):
         if prov != "_attempt":
             got = True
             yield prov, chunk
@@ -1209,7 +912,7 @@ async def _stream_or_error(prompt: str) -> AsyncGenerator[tuple[str, str], None]
     """synthesize 一类的公共出口：'_attempt' 是给界面看的，失败最后给一条 ('error', 原因)。"""
     failures: list[str] = []
     got = False
-    async for prov, chunk in _try_ivyea_agent(prompt, failures):
+    async for prov, chunk in _try_agent(prompt, failures):
         yield prov, chunk
         got = got or prov != "_attempt"
     if not got:
@@ -1222,40 +925,38 @@ async def synthesize_native(
     marketplace: str,
     prompt_override: str | None = None,
 ) -> AsyncGenerator[tuple[str, str], None]:
-    """MCP-native path: skip sorftime pre-fetch, hand the agent a tool-calling
-    prompt so it fetches the data through its own MCP servers and writes the
-    report from real numbers.
+    """带工具取数路径：不预取数据，让全局智能体自己调数据源工具取数、写报告。
 
-    Runs on ivyea-agent (2026-08-06; previously hermes). ~/.ivyea/mcp.json has
-    sorftime / sellersprite / sif_mcp registered as trusted, so the MCP access
-    that used to be hermes' exclusive advantage is now the agent's too.
-    Yields (provider, chunk) tuples; on failure yields ('error', detail).
-    Caller should fall back to standard ``synthesize()`` with pre-fetched data
-    if this generator yields an error.
+    IvyeaAgent 用它自己挂的数据源 MCP；别家经 ops 共享层的 ``ivyea_datasource_call`` 直通
+    （密钥不出 ops）。yield (智能体 id, 正文)；失败 yield ('error', 原因)，调用方可退回
+    「ops 先取数、再交给智能体写」的 ``synthesize()``。
 
-    ``prompt_override`` replaces the generic mode prompt with a task-specific
-    one (e.g. 评论聚类 / Listing 改写) while keeping the same agent+MCP path.
+    ``prompt_override`` 换成具体任务的提示词（评论聚类 / Listing 改写），走同一条路。
     """
+    from app.services.agent_backends import registry
+    backend = registry.current()
     prompt = prompt_override or _build_mcp_native_prompt(mode, query, marketplace)
+    yield "_attempt", backend.id
     try:
-        report = await run_ivyea_native(prompt, _NATIVE_SYSTEM.format(
-            role="市场调研智能体", deliv="报告"))
+        report = await run_native(prompt, _NATIVE_SYSTEM.format(role="市场调研智能体", deliv="报告"))
     except Exception as exc:  # noqa: BLE001
-        _log.warning("ivyea-agent native path failed: %s", exc)
-        yield "error", f"IvyeaAgent 原生取数失败：{exc}"
+        _log.warning("%s 原生取数失败: %s", backend.id, exc)
+        yield "error", f"{backend.label} 自己取数没成：{exc}"
         return
     if not report:
-        yield "error", "IvyeaAgent 无输出"
+        yield "error", f"{backend.label} 没有输出"
         return
-    yield "ivyea-agent", report
+    yield backend.id, report
 
 
 async def run_text_chain(prompt: str, *, agent_retrieval: bool = True) -> tuple[str, str]:
     """各板块「写一段文字」的统一入口，返回 (provider, text)；失败抛 RuntimeError，带原因和去处。"""
+    from app.services.agent_backends import registry
+    agent = registry.current_id()
     try:
         text = await generate_text(prompt, inject_retrieval=agent_retrieval)
     except RuntimeError as exc:
-        record_ai_call("(none)", False, failures=[str(exc)])
+        record_ai_call(agent, False, failures=[str(exc)])
         raise
-    record_ai_call("ivyea-agent", True, chars=len(text), failures=[])
-    return "ivyea-agent", text
+    record_ai_call(agent, True, chars=len(text), failures=[])
+    return agent, text

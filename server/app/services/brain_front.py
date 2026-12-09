@@ -453,7 +453,11 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
     # brain (its built-in Amazon knowledge base) when the local service is
     # up; skip the legacy GBrain citation retrieval in that case. Hermes /
     # the global text chain remain only as fallbacks when IvyeaAgent is down.
-    use_ivyea = bc.ivyea_chat_available()
+    # 全局智能体换成别家时，知识库对话也由它来答：ops 本地检索出引用片段拼进提示词，
+    # 交给全局智能体（第 3 步）。IvyeaAgent 专属的两条路（桥接流 / ivyea 命令行）只在它是全局时走。
+    from app.services.agent_backends import registry
+    ivyea_is_global = registry.current_id() == "ivyea"
+    use_ivyea = ivyea_is_global and bc.ivyea_chat_available()
     try:
         turn = bc.begin_chat_turn(
             session_id, content, regenerate=regenerate,
@@ -504,7 +508,7 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
             logger.debug("str 失败（旁路，已忽略）", exc_info=True)
 
     # 2) Hermes (only when IvyeaAgent is unavailable), token-by-token.
-    if not "".join(parts).strip() and not use_ivyea and bc.hermes_available():
+    if not "".join(parts).strip() and not use_ivyea and ivyea_is_global and bc.hermes_available():
         spec = bc.stream_spec(turn["prompt"])
         proc = None
         try:
@@ -570,7 +574,7 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
                 yield ({"type": "token", "text": chunk})
             timed_out = False
             if "".join(parts).strip():
-                engine = "global"
+                engine = "global" if ivyea_is_global else registry.current_id()
         except Exception as e:  # noqa: BLE001
             if not "".join(parts).strip():
                 yield ({"type": "error", "detail": f"对话失败：{e}"})

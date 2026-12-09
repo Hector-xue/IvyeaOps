@@ -52,7 +52,8 @@ def test_read_token_lists_only_read_tools(api):
     r = _rpc(client, "tools/list", token=t)
     assert r.status_code == 200
     names = {x["name"] for x in r.json()["result"]["tools"]}
-    read_only = {n for n, s in mcp.TOOLS.items() if s["scope"] == "read"}
+    from app.services.shared_layer import tools as shared_tools
+    read_only = {n for n, s in shared_tools.TOOLS.items() if s.scope == "read"}
     assert names == read_only
 
 
@@ -113,16 +114,20 @@ def test_listing_never_leaks_the_hash(api):
 
 def test_calling_a_tool_the_scope_forbids_is_rejected(api):
     """能不能调，看的是**工具自己声明的 scope**，不是入口处放行了就万事大吉。"""
-    client, tokens, mcp = api
+    client, tokens, _ = api
+    from app.services.shared_layer import tools as shared_tools
     t = tokens.issue("只读")["token"]
-    mcp.TOOLS["_test_write_tool"] = {
-        "description": "假的写工具", "inputSchema": {"type": "object"}, "scope": "write"}
+
+    async def never(_args):
+        raise AssertionError("scope 不够时不该执行到工具本体")
+    shared_tools.TOOLS["_test_write_tool"] = shared_tools.Tool(
+        "_test_write_tool", "假的写工具", {"type": "object"}, "write", never, "测试")
     try:
         r = _rpc(client, "tools/call", token=t,
                  params={"name": "_test_write_tool", "arguments": {}})
         assert r.status_code == 401
     finally:
-        mcp.TOOLS.pop("_test_write_tool", None)
+        shared_tools.TOOLS.pop("_test_write_tool", None)
 
 
 def test_unknown_tool_is_404_not_a_silent_success(api):
@@ -166,12 +171,15 @@ def test_no_call_home(api, monkeypatch):
 def test_tool_failure_becomes_an_mcp_error_not_a_500(api, monkeypatch):
     """工具炸了要变成 MCP 的错误结果。回 500 的话，对面的 Agent 只会当成
     传输故障反复重试，而不是把失败原因转述给用户。"""
-    client, tokens, mcp = api
+    client, tokens, _ = api
+    import dataclasses
+    from app.services.shared_layer import tools as shared_tools
     t = tokens.issue("只读")["token"]
 
-    async def boom(name, args):
+    async def boom(_args):
         raise RuntimeError("上游挂了")
-    monkeypatch.setattr(mcp, "_call_tool", boom)
+    monkeypatch.setitem(shared_tools.TOOLS, "ivyea_health",
+                        dataclasses.replace(shared_tools.TOOLS["ivyea_health"], handler=boom))
 
     r = _rpc(client, "tools/call", token=t,
              params={"name": "ivyea_health", "arguments": {}})

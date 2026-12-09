@@ -16,11 +16,14 @@ Design notes
 """
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger("ivyea.services.runners")
 
 def _extra_paths() -> list[str]:
     """PATH dirs that hold agent CLIs beyond systemd's minimal default.
@@ -39,46 +42,40 @@ def _extra_paths() -> list[str]:
         "/usr/bin",
     ]
 
-# Ordered runner preference (auto-pick walks this list). IvyeaAgent 首选（自托管、自带亚马逊域）。
-# 2026-08-06：hermes 从自动挑选序列里移除——它不再是任何板块的默认或兜底。
-# _find_bin("hermes") / _build_runner_cmd("hermes", …) 仍然保留，供 /agents 板块里
-# 用户手动选择 hermes provider 时使用；只是系统自己不会再走到它。
+# 全局智能体不可用时「自动」按这个顺序找替补。Hermes / Antigravity 不当替补（只在用户选了它时用），
+# 免得一个没人维护的路径悄悄接手审计。
 RUNNER_ORDER = ("ivyea-agent", "codex", "claude")
+# 用户能在审计选择器里手动选的（2026-12-09 起五家全部可选，跟系统配置 → 智能体 一致）。
+SELECTABLE = ("ivyea-agent", "claude", "codex", "antigravity", "hermes")
 
 # Human-friendly labels shown in the UI selector.
 RUNNER_LABELS = {
-    "ivyea-agent": "IvyeaAgent（推荐 · 自托管 · 亚马逊域 · 自带 MCP）",
-    "hermes": "Hermes（仅手动选择）",
-    "codex":  "Codex（OpenAI）",
+    "ivyea-agent": "IvyeaAgent（自托管 · 亚马逊域 · 自带 MCP）",
     "claude": "Claude Code",
+    "codex":  "Codex（OpenAI）",
+    "antigravity": "Antigravity（Google）",
+    "hermes": "Hermes",
 }
 
 
 def _find_bin(name: str) -> Optional[str]:
-    """Locate an executable for runner ``name`` even when systemd's PATH is thin."""
-    # First honor hub_settings explicit binary overrides.
+    """执行器的可执行文件。五家 Agent 统一问 agent_backends.locate（全仓库一份搜索规则）。"""
+    from app.services.agent_backends import catalog, locate
+    agent_id = catalog.agent_of(name)
+    if agent_id in catalog.AGENTS:
+        return locate.find(agent_id)
+    # 其余（kiro-cli）沿用老规则：显式路径 → PATH → 常见目录
     from app.core import integrations
-    direct_lookup = {
-        "hermes": integrations.hermes_bin,
-        "codex":  integrations.codex_bin,
-        "claude": integrations.claude_bin,
-        "kiro-cli": integrations.kiro_cli_bin,
-    }.get(name)
+    direct_lookup = {"kiro-cli": integrations.kiro_cli_bin}.get(name)
     if direct_lookup:
         configured = direct_lookup()
         if configured:
             return configured
-    # ivyea-agent 的可执行是 `ivyea`（launcher / venv / Scripts），runner 名与 exe 名不同。
-    exe = "ivyea" if name == "ivyea-agent" else name
-    p = shutil.which(exe)
+    p = shutil.which(name)
     if p:
         return p
-    # Fallback over known dirs. On Windows the executable is `exe.exe` (or .cmd/
-    # .bat) and os.access(..., X_OK) is unreliable — so try those suffixes and
-    # don't gate on the exec bit. This is why a freshly-installed hermes.exe was
-    # not detected (status stayed "需安装/修复") when it wasn't on PATH.
     win = sys.platform == "win32"
-    candidates = [exe, exe + ".exe", exe + ".cmd", exe + ".bat"] if win else [exe]
+    candidates = [name, name + ".exe", name + ".cmd", name + ".bat"] if win else [name]
     for root in _extra_paths():
         for n in candidates:
             cand = Path(root) / n
@@ -98,23 +95,10 @@ def _resolve_runner() -> tuple[Optional[str], Optional[str]]:
 
 # ivyea-agent ≥1.2.0 支持 `chat -p --output-format stream-json`（NDJSON 事件，对齐
 # Claude Code）。用 `chat --help` 探测一次并缓存，旧版自动回退纯文本 argv。
-_IVYEA_HELP_CACHE: Dict[str, str] = {}
-
-
 def _ivyea_chat_help(binary: str) -> str:
     """Return (cached) `ivyea chat --help` text; empty string on any failure."""
-    if binary in _IVYEA_HELP_CACHE:
-        return _IVYEA_HELP_CACHE[binary]
-    import subprocess
-    from app.core.proc import no_window_kwargs
-    try:
-        proc = subprocess.run([binary, "chat", "--help"], capture_output=True, text=True,
-                              timeout=30, env=build_child_env(binary), **no_window_kwargs())
-        text = (proc.stdout or "") + (proc.stderr or "")
-    except Exception:
-        text = ""
-    _IVYEA_HELP_CACHE[binary] = text
-    return text
+    from app.services.agent_backends import ivyea_cli
+    return ivyea_cli.chat_help(binary)
 
 
 def ivyea_stream_json_supported(binary: str) -> bool:
@@ -131,8 +115,28 @@ def _ivyea_permission_args(binary: str) -> List[str]:
     return ["--approve-all"]
 
 
+def _external_prompt(prompt: str) -> str:
+    """外部智能体的审计提示词：补一段共享层用法（数据源工具在 ivyea-ops 这组 MCP 里、记忆共享）。"""
+    from app.services.shared_layer.guide import for_external
+    return f"{for_external('')}\n\n---\n\n{prompt}"
+
+
+async def prepare(runner: str) -> None:
+    """跑外部智能体之前确保它接上了 ops 共享层（数据源直通 + 共享记忆）。接不上不挡任务，只记日志。"""
+    from app.services.agent_backends import catalog
+    agent_id = catalog.agent_of(runner)
+    if agent_id == "ivyea" or agent_id not in catalog.AGENTS:
+        return
+    from app.services.shared_layer import connect
+    state = await connect.ensure(agent_id)
+    if not state.get("connected"):
+        logger.warning("%s 没接上共享层，审计可能取不到数据：%s", runner, state.get("error"))
+
+
 def _build_runner_cmd(runner: str, binary: str, prompt: str) -> List[str]:
     """Build the subprocess argv for the given runner + prompt."""
+    if runner != "ivyea-agent":
+        prompt = _external_prompt(prompt)
     if runner == "ivyea-agent":
         # -p: 非交互一次性，结果打 stdout。新版走 stream-json 拿结构化过程事件。
         argv = [binary, "chat", "-p", prompt, *_ivyea_permission_args(binary)]
@@ -143,8 +147,11 @@ def _build_runner_cmd(runner: str, binary: str, prompt: str) -> List[str]:
         # -z: one-shot prompt, reply to stdout, no TUI.
         return [binary, "-z", prompt]
     if runner == "codex":
-        # exec: non-interactive mode.
-        return [binary, "exec", prompt]
+        # exec: 非交互。审计目录不是 git 仓库，不加 --skip-git-repo-check 会直接拒绝运行。
+        return [binary, "exec", "--skip-git-repo-check", prompt]
+    if runner == "antigravity":
+        # -p 必须用 = 连写（分开写会把下一个参数当成提示词）；无人值守要放行工具
+        return [binary, "--dangerously-skip-permissions", f"-p={prompt}"]
     # claude
     return [binary, "--print", "--permission-mode", "bypassPermissions", prompt]
 
@@ -156,7 +163,7 @@ def runner_status() -> List[Dict[str, Any]]:
     auto-pick would resolve to), followed by one row per canonical runner.
     """
     rows: List[Dict[str, Any]] = []
-    for name in RUNNER_ORDER:
+    for name in SELECTABLE:
         p = _find_bin(name)
         rows.append({
             "name": name,
@@ -178,17 +185,25 @@ def runner_status() -> List[Dict[str, Any]]:
 
 
 def _audit_default_runner() -> str:
-    """Configured default runner for audits (settings ``audit_default_runner``).
+    """审计「自动」用谁：系统配置里单独指定过（audit_default_runner）就用它，否则跟随全局智能体。
 
-    默认 ivyea-agent：审计 skill 和数据源 MCP 都在它那边。旧配置里存的 hermes 按它处理 ——
-    以前广告审计的「自动」会先挑 Hermes，而 ASIN 审计不会，同一个设置两种结果。
+    旧配置里存的 hermes 仍按 IvyeaAgent 处理：2026-08 起它一直被当作 IvyeaAgent，
+    不做设置的老用户升级后不能突然换到 Hermes 上跑。
     """
     try:
         from app.core import hub_settings as _hs
         name = str(_hs.get("audit_default_runner") or "").strip().lower()
     except Exception:
         name = ""
-    return "ivyea-agent" if name in ("", "hermes") else name
+    if name == "hermes":
+        return "ivyea-agent"
+    if name:
+        return name
+    try:
+        from app.services.agent_backends import catalog, registry
+        return catalog.runner_of(registry.current_id())
+    except Exception:  # noqa: BLE001
+        return "ivyea-agent"
 
 
 def _resolve_auto() -> tuple[Optional[str], Optional[str]]:
@@ -211,17 +226,12 @@ def resolve_with_pref(pref: str) -> tuple[Optional[str], Optional[str], Optional
     on failure.
     """
     pref = (pref or "auto").lower()
-    # 2026-08-06：hermes 已移出 RUNNER_ORDER。历史 job / 旧前端里存下来的
-    # runner_pref="hermes" 不该直接报 unknown runner 把任务打死，退回 auto
-    # （会落到 ivyea-agent）。
-    if pref == "hermes":
-        pref = "auto"
     if pref == "auto":
         name, path = _resolve_auto()
         if not name:
             return None, None, "no agent CLI is available on this host"
         return name, path, None
-    if pref in RUNNER_ORDER:
+    if pref in SELECTABLE:
         path = _find_bin(pref)
         if not path:
             return None, None, f"runner '{pref}' is not available"
@@ -251,87 +261,8 @@ def build_child_env(runner_bin: str) -> Dict[str, str]:
     return child_env
 
 
-# ---------------------------------------------------------------------------
-# ivyea-agent stream-json 解析：把 NDJSON 事件流还原成 最终文本 + 过程事件 + 花费。
-# 事件 schema 对齐 Claude Code：system/init → assistant(text/tool_use) →
-# user(tool_result) → result（费用字段是 total_cost_cny，人民币）。
-# 非 JSON 行（stderr 混入/旧版纯文本）一律跳过；没有 result 事件时降级为原文透传。
-# ---------------------------------------------------------------------------
-
-_TOOL_RESULT_KEEP = 2000   # steps 里工具结果保留的最大字符（防 steps.json 爆炸）
-
-
-class IvyeaStreamJsonParser:
-    """行缓冲增量解析器。feed() 喂原始 chunk，随时读 .events / .progress / .result_event。"""
-
-    def __init__(self) -> None:
-        self._buf = ""
-        self.events: List[Dict[str, Any]] = []   # 压缩后的过程事件（tool_use/tool_result/text）
-        self.progress: str = ""                  # 最近一次人读进度（"正在调用 xxx…"）
-        self.result_event: Optional[Dict[str, Any]] = None
-        self.session_id: str = ""
-        self.saw_json = False                    # 是否见过任何合法事件（判定新旧 CLI）
-
-    def feed(self, chunk: str) -> None:
-        self._buf += chunk
-        while "\n" in self._buf:
-            line, self._buf = self._buf.split("\n", 1)
-            self._handle_line(line.strip())
-
-    def close(self) -> None:
-        if self._buf.strip():
-            self._handle_line(self._buf.strip())
-        self._buf = ""
-
-    def _handle_line(self, line: str) -> None:
-        if not line.startswith("{"):
-            return
-        import json as _json
-        try:
-            ev = _json.loads(line)
-        except ValueError:
-            return
-        if not isinstance(ev, dict):
-            return
-        et = ev.get("type")
-        if et == "system" and ev.get("subtype") == "init":
-            self.saw_json = True
-            self.session_id = str(ev.get("session_id") or "")
-            return
-        if et == "assistant":
-            self.saw_json = True
-            for block in (ev.get("message") or {}).get("content") or []:
-                if block.get("type") == "tool_use":
-                    self.events.append({"type": "tool_use", "name": block.get("name") or "",
-                                        "input": block.get("input") or {}})
-                    self.progress = f"正在调用 {block.get('name') or '工具'}…"
-                elif block.get("type") == "text" and (block.get("text") or "").strip():
-                    self.events.append({"type": "text", "text": block["text"]})
-            return
-        if et == "user":
-            for block in (ev.get("message") or {}).get("content") or []:
-                if block.get("type") == "tool_result":
-                    self.events.append({
-                        "type": "tool_result", "tool_use_id": block.get("tool_use_id") or "",
-                        "is_error": bool(block.get("is_error")),
-                        "content": str(block.get("content") or "")[:_TOOL_RESULT_KEEP],
-                    })
-            return
-        if et == "result":
-            self.saw_json = True
-            self.result_event = ev
-
-    @property
-    def final_text(self) -> str:
-        return str((self.result_event or {}).get("result") or "")
-
-    @property
-    def cost_cny(self) -> Optional[float]:
-        v = (self.result_event or {}).get("total_cost_cny")
-        try:
-            return float(v) if v is not None else None
-        except (TypeError, ValueError):
-            return None
+# ivyea-agent stream-json 解析搬到了 agent_backends/ivyea_cli（适配器也要用，放这儿会绕成环）。
+from app.services.agent_backends.ivyea_cli import StreamJsonParser as IvyeaStreamJsonParser  # noqa: E402
 
 
 def extract_runner_output(runner: str, raw: str) -> Dict[str, Any]:
