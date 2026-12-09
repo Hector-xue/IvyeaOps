@@ -1,7 +1,7 @@
 """把服务层产出的事件流编码成 SSE —— 只有路由知道 SSE 这回事。
 
-服务层（market_research / playbook_report）产出事件字典，等得久时产出
-``report_sources.HEARTBEAT``；这里负责变成 ``data: {...}`` 和 ``:hb`` 注释行。
+服务层（market_research / playbook_report / brain_front）产出事件字典，等得久时产出
+``core.streaming.HEARTBEAT``；这里负责变成 ``data: {...}`` 和 ``:hb`` 注释行。
 """
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, AsyncGenerator
 
 from fastapi.responses import StreamingResponse
 
-from app.services.report_sources import HEARTBEAT
+from app.core.streaming import HEARTBEAT
 
 # SSE comment line; clients ignore it but it keeps proxy/browser idle
 # timers from killing the connection while we wait on slow CLI runners.

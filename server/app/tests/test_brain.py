@@ -29,13 +29,15 @@ def client(tmp_path: Path, monkeypatch):
     importlib.reload(bf_mod)
     from app.services import brain_chat_service as bc_mod
     importlib.reload(bc_mod)
+    from app.services import brain_front as brain_front_mod
+    importlib.reload(brain_front_mod)
     from app.routers import brain as brain_router_mod
     importlib.reload(brain_router_mod)
     from app import main as main_mod
     importlib.reload(main_mod)
 
     # 知识库的"前门"是 IvyeaAgent，只有本地 agent 服务不可达时才回退到 GBrain
-    # markdown 存储（见 routers/brain._ivyea_front_door）。这批测试写的是 GBrain
+    # markdown 存储（见 services/brain_front._ivyea_front_door）。这批测试写的是 GBrain
     # 那条路 —— 如果不钉死，结果就取决于**跑测试的机器上 8765 端口有没有 agent
     # 在跑**：开发机上走 agent 分支去读真实知识库，于是 `total` 对不上、文件也不是
     # 测试自己造的那份；CI 上没 agent 又能过。测试不该依赖某个服务恰好起着。
@@ -92,7 +94,7 @@ def test_write_file_allows_markdown_under_brain(client):
 def test_search_goes_through_the_agent(client, monkeypatch):
     """检索唯一后端是 IvyeaAgent —— 外部 GBrain 已摘除。"""
     c, _brain, _bf, bc = client
-    from app.routers import brain as B
+    from app.services import brain_front as B
 
     monkeypatch.setattr(B, "_ivyea_front_door", lambda: True)
     monkeypatch.setattr(bc, "ia_search", lambda q, m="search", limit=12: {
@@ -108,7 +110,7 @@ def test_search_reports_503_when_agent_is_down(client, monkeypatch):
     """没有第二个后端了 —— 如实报不可用，而不是悄悄返回空结果
     （那会让用户以为知识库里没有这些内容）。"""
     c, _brain, _bf, _bc = client
-    from app.routers import brain as B
+    from app.services import brain_front as B
 
     monkeypatch.setattr(B, "_ivyea_front_door", lambda: False)
     r = c.post("/api/brain/search", json={"query": "广告", "mode": "search"}, headers=_HDR)
@@ -317,8 +319,8 @@ def test_reindex_without_any_backend_is_not_a_failure(monkeypatch):
 def test_missing_page_is_a_404_not_a_gbrain_fallback(monkeypatch):
     """"卡片不存在"是 agent 的**正常答复**，不是故障 —— 不能拿它当理由去回退
     已被摘除的 GBrain。"""
-    from fastapi import HTTPException
-    from app.routers import brain as B
+    from app.core.errors import ServiceError
+    from app.services import brain_front as B
     from app.services import ivyea_agent_service as ia_mod
     monkeypatch.setattr(B, "_ivyea_front_door", lambda: True)
 
@@ -326,7 +328,7 @@ def test_missing_page_is_a_404_not_a_gbrain_fallback(monkeypatch):
         raise ia_mod.IvyeaAgentNotFound("IvyeaAgent HTTP 404: 知识卡不存在")
 
     monkeypatch.setattr(B, "_ia_page", not_found)
-    with pytest.raises(HTTPException) as ei:
+    with pytest.raises(ServiceError) as ei:
         B.get_page("nope")
     assert ei.value.status_code == 404
     assert "页面不存在" in str(ei.value.detail)   # 不透出 URL 编码的原始报错

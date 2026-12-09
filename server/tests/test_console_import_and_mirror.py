@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from app.routers import ivyea_agent as mod
-from app.routers import brain as br
+from app.services import brain_front as br
 from app.services import console_sessions as cs
 from app.services import schedules as sc
 

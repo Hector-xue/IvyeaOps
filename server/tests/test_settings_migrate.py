@@ -118,7 +118,8 @@ def test_old_reviewer_names_mean_the_main_brain(monkeypatch, old):
     async def gen(p, prompt):
         seen.append(p)
         return '{"approve": true, "risk_score": 0.1, "reasons": "ok"}'
-    monkeypatch.setattr(op._ai, "generate_text_provider", gen)
+    from app.services import ai_synthesis_service
+    monkeypatch.setattr(ai_synthesis_service, "generate_text_provider", gen)
     r = asyncio.new_event_loop().run_until_complete(op._one_review("风控", "看看", {}, old))
     assert seen == ["ivyea-agent"] and r["approve"] is True
 
@@ -130,6 +131,7 @@ def test_missing_reviewer_fails_closed_instead_of_being_replaced(monkeypatch):
 
     async def gen(p, prompt):
         raise RuntimeError("连不上")
-    monkeypatch.setattr(op._ai, "generate_text_provider", gen)
+    from app.services import ai_synthesis_service
+    monkeypatch.setattr(ai_synthesis_service, "generate_text_provider", gen)
     r = asyncio.new_event_loop().run_until_complete(op._one_review("风控", "看看", {}, "ivyea-agent"))
     assert r["approve"] is False and r["provider"] == "none"
