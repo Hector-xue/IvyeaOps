@@ -51,7 +51,7 @@ def test_agent_down_does_not_break_saving_settings(svc, monkeypatch):
 
 def test_sync_is_triggered_by_credential_keys():
     """凭据键在同步集合里，否则界面改了 agent 那边永远不知道。"""
-    from app.routers.hub_settings import _FEISHU_SYNC_KEYS
+    from app.services.settings_center import _FEISHU_SYNC_KEYS
 
     assert {"alert_app_id", "alert_app_secret", "alert_chat_id"} <= _FEISHU_SYNC_KEYS
     # 阈值只跟 CPU 告警有关，不该白白往 agent 推一次
@@ -71,7 +71,7 @@ def test_patrol_tiers_are_not_dropped_by_the_proxy():
     ops 这一层若逐个列字段，新增一档就会被 pydantic 静默丢掉 ——
     表现是「界面上勾了周报、保存成功、什么都没发生」，最难查的那种假开关。
     """
-    from app.routers.hub_settings import FeishuAction
+    from app.services.settings_center import FeishuAction
 
     body = FeishuAction(action="patrol", scope="all",
                         weekly={"enabled": True, "every_minutes": 10080},
