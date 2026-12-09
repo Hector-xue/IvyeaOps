@@ -38,7 +38,7 @@ def resolve_user_id(principal: dict[str, Any]) -> Any:
         return ADMIN_ID
     if isinstance(pid, int) or (isinstance(pid, str) and pid.isdigit()):
         return int(pid)
-    from app.services import users_service
+    from app.core import users as users_service
     for u in users_service.list_users():
         if u.get("email") in (pid, email):
             return u["id"]

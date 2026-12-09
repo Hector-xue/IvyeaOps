@@ -25,7 +25,6 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-import threading
 import time
 import uuid
 from pathlib import Path
@@ -163,34 +162,45 @@ def progress(job_id: str, pct: float, message: str = "",
         )
 
 
+#: 任务进入终态（成功 / 失败）时要告诉谁。签名 ``fn(event, title, body, level)``。
+#:
+#: **core 不认识具体的通知渠道**：services/notify 在被导入时把自己登记进来
+#: （2026-12-08 解耦整改，见 ADR-0062）。以前这里直接 import services.notify ——
+#: 底层的任务引擎反过来依赖上层的一个具体渠道。
+_TERMINAL_LISTENERS: list[Callable[[str, str, str, str], None]] = []
+
+
+def add_terminal_listener(fn: Callable[[str, str, str, str], None]) -> None:
+    """登记一个任务终态监听者。同一个函数重复登记只算一次。
+
+    监听者在任务记账的线程里被同步调用 —— **要做网络调用的自己起线程**，
+    不能让任务记账为了发一条提醒卡住。"""
+    if fn not in _TERMINAL_LISTENERS:
+        _TERMINAL_LISTENERS.append(fn)
+
+
 def _notify(job_id: str, event: str, title: str, body: str, level: str) -> None:
     """任务终态通知。**放在这里而不是各个板块里**：这是所有后台任务唯一的
     出口，接在这儿就不会漏掉某个板块，也不会有人新加一种任务时忘了接。
 
-    任何失败都吞掉 —— 通知发不出去，不能连带把任务标记成失败。
-
-    **发送放到后台线程**：webhook 是网络调用，超时最长 8 秒。任务记账不该为了
-    发一条提醒而卡在那儿等一个第三方服务器。"""
+    任何失败都吞掉 —— 通知发不出去，不能连带把任务标记成失败。"""
+    if not _TERMINAL_LISTENERS:
+        return
     try:
-        from app.services import notify
         name = ""
         with _connect() as conn:
             row = conn.execute("SELECT kind FROM jobs WHERE id=?", (job_id,)).fetchone()
             if row:
                 name = row["kind"] or ""
-        if not notify.webhook_url():
-            return          # 没配就别起线程了
         text = title.format(kind=name or "任务")
-
-        def _fire() -> None:
-            try:
-                notify.send_sync(event, text, body, level=level)
-            except Exception:  # noqa: BLE001
-                logger.debug("任务通知发送失败（旁路，已忽略）", exc_info=True)
-
-        threading.Thread(target=_fire, name=f"notify-{job_id}", daemon=True).start()
     except Exception:  # noqa: BLE001
         logger.debug("任务通知调度失败（旁路，已忽略）", exc_info=True)
+        return
+    for fn in list(_TERMINAL_LISTENERS):
+        try:
+            fn(event, text, body, level)
+        except Exception:  # noqa: BLE001
+            logger.debug("任务终态监听者出错（旁路，已忽略）", exc_info=True)
 
 
 def finish(job_id: str, *, result: Any = None) -> None:

@@ -457,7 +457,7 @@ def _task_principal(task: dict[str, Any]) -> dict[str, Any]:
         from app.core.security import ADMIN_ID
         role = task.get("role") or "user"
         return {"id": ADMIN_ID if role == "admin" else "", "email": email, "role": role, "permissions": []}
-    from app.services import users_service
+    from app.core import users as users_service
     try:
         row = next((u for u in users_service.list_users() if u.get("email") == email), None)
     except Exception:  # noqa: BLE001 —— 用户库读不到就按没有任何权限处理

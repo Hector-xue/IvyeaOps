@@ -224,7 +224,7 @@ async def lifespan(app: FastAPI):
 
     # Registered-users DB (multi-user mode).
     try:
-        from app.services import users_service
+        from app.core import users as users_service
         users_service.init_db()
         logger.info("users DB ready")
     except Exception as e:

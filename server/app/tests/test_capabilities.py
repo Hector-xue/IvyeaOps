@@ -276,7 +276,7 @@ def test_missing_tool_suggests_similar(app):
 
 @pytest.fixture()
 def users(app):
-    from app.services import users_service as us
+    from app.core import users as us
     us.init_db()
     u = next((x for x in us.list_users() if x["email"] == "op@example.com"), None)
     u = u or us.create_user("op@example.com", "Passw0rd!x")
@@ -302,7 +302,7 @@ def test_forged_admin_role_is_ignored(app, users):
 
 
 def test_permission_revoked_mid_turn_takes_effect(app, users):
-    from app.services import users_service as us
+    from app.core import users as us
     us.set_permissions(users["id"], "", [])
     with pytest.raises(inv.InvokeError) as e:
         run(inv.invoke(registry.get("listing.projects"), {}, users))
