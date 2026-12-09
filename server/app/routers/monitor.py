@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.core.security import require_user
-from app.services import system_monitor, token_usage as token_usage_svc
+from app.services import system_monitor, token_report
 from app.services.system_monitor import ProcessInfo, ServiceStatus, Snapshot
 
 router = APIRouter()
@@ -59,4 +59,4 @@ def start_process(body: ProcessAction, _user: str = Depends(require_user)) -> di
 @router.get("/token-usage")
 def token_usage(_user: str = Depends(require_user)) -> dict:
     """Token usage stats from ALL sources on this server."""
-    return token_usage_svc.summary()
+    return token_report.summary()

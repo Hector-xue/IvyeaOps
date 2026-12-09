@@ -23,6 +23,8 @@ from app.core import permissions as module_permissions
 from app.core.config import settings
 from app.core.errors import ServiceError
 from app.services.capabilities import cards, grants, policy, registry, results, table, tasks
+from app.services.agent_context import bound_workspace_roots as _show_image_roots
+from app.services.agent_context import current_principal as _principal
 from app.services.capabilities.invoke import InvokeError, invoke
 
 logger = logging.getLogger("ivyea.services.ops_tools")
@@ -44,20 +46,6 @@ class OpsTool:
     handler: Handler
     destructive: bool = False
     long_running: bool = False
-
-
-def _principal() -> dict[str, Any]:
-    from app.core.security import ADMIN_ID, current_user
-    cu = current_user.get()
-    if cu:
-        return {
-            "id": cu.get("id"),
-            "role": cu.get("role", "user"),
-            "email": cu.get("email", ""),
-            "permissions": list(cu.get("permissions") or []),
-            "position": cu.get("position", ""),
-        }
-    return {"id": ADMIN_ID, "role": "admin", "email": settings.admin_user, "permissions": []}
 
 
 def issue_bridge_token(mode: str = "none", principal: dict[str, Any] | None = None) -> str:
@@ -312,33 +300,6 @@ async def _image_status(args: dict[str, Any]) -> Any:
     return await assistant_media.image_status(task_id)
 
 
-def _show_image_roots() -> list[Path]:
-    """`show_image` 允许读取的目录。
-
-    **就是"工作区绑的目录"，不另发明一套授权。** 给工作区绑目录本来就是这套系统里
-    管 Agent 文件访问面的那个授权动作（仅限管理员，见 console_sessions.create_workspace
-    的注释：和 MCP 的 stdio command 是同一类）。这里复用它，等于"Agent 能读写的地方
-    就是它能给你看图的地方" —— 没有新增任何访问面。
-
-    没绑目录的工作区（比如默认工作区）不在这里面：那种情况下 Agent 用的是自己的
-    进程 cwd，而那是个 ops 无从知道、也从没被授权过的目录。宁可让工具报一句
-    "去给工作区绑个目录"，也不能自己猜一个路径就放行。
-    """
-    from app.services import console_sessions
-    principal = _principal()
-    email = str(principal.get("email") or principal.get("id") or "")
-    roots: list[Path] = []
-    for ws in console_sessions.list_workspaces(email, principal.get("role") == "admin"):
-        raw = str(ws.get("path") or "").strip()
-        if not raw:
-            continue
-        try:
-            roots.append(Path(raw).expanduser().resolve())
-        except OSError:
-            continue
-    return roots
-
-
 def _show_image(args: dict[str, Any]) -> Any:
     """把工作区里的一张图放进回答，让用户在网页上直接看见。
 
@@ -549,8 +510,8 @@ async def _monitor_services(args: dict[str, Any]) -> Any:
 
 
 async def _monitor_token_usage(args: dict[str, Any]) -> Any:
-    from app.services import token_usage
-    return token_usage.summary()
+    from app.services import token_report
+    return token_report.summary()
 
 
 async def _skill_tools_list(args: dict[str, Any]) -> Any:

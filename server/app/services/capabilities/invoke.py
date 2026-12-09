@@ -64,7 +64,7 @@ def _origin() -> str:
 # ── 文件参数 ────────────────────────────────────────────────────────────────
 
 def _read_file(ref: str) -> tuple[str, bytes]:
-    from app.services import ivyea_ops_tools
+    from app.services import agent_context
     ref = str(ref or "").strip()
     if not ref:
         raise InvokeError("文件参数为空")
@@ -77,7 +77,7 @@ def _read_file(ref: str) -> tuple[str, bytes]:
             raise InvokeError("这个附件不存在或已被清理")
         name, data = target.name, target.read_bytes()
     else:
-        roots = ivyea_ops_tools._show_image_roots()
+        roots = agent_context.bound_workspace_roots()
         try:
             target = Path(ref).expanduser().resolve()
         except OSError as exc:

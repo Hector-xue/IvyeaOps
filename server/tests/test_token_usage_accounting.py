@@ -28,7 +28,8 @@ def only_source(monkeypatch):
         monkeypatch.setattr(monitor, "_TOKEN_SOURCES", [("T", _fake_source(records))])
         from app.services import token_archive
         monkeypatch.setattr(token_archive, "load_records", lambda _since: [])
-        return monitor.summary()
+        from app.services import token_report
+        return token_report.summary()
     return install
 
 

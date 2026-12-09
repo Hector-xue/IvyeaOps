@@ -385,7 +385,8 @@ def test_upload_is_confined_to_bound_workspaces(app, tmp_path, monkeypatch):
     (root / "a.csv").write_text("x", encoding="utf-8")
     secret = tmp_path / "secret.txt"
     secret.write_text("s", encoding="utf-8")
-    monkeypatch.setattr(ops, "_show_image_roots", lambda: [root.resolve()])
+    from app.services import agent_context
+    monkeypatch.setattr(agent_context, "bound_workspace_roots", lambda: [root.resolve()])
     assert inv._read_file(str(root / "a.csv"))[1] == b"x"
     for bad in (str(secret), str(root / ".." / "secret.txt"), "/etc/passwd",
                 "/api/assistant/session-file/../../x"):

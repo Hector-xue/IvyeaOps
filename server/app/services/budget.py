@@ -111,8 +111,8 @@ def _compute() -> Dict[str, float]:
     分两次算不但慢一倍，还会因为两次扫描之间又跑了任务而对不上。"""
     out = {"cost_usd": 0.0, "total_tokens": 0.0}
     try:
-        from app.services import token_usage
-        data = token_usage.summary()
+        from app.services import token_report
+        data = token_report.summary()
         for row in (data.get("monthly") or []):
             if row.get("month") == _month_key():
                 out["cost_usd"] = float(row.get("cost_usd") or 0)
