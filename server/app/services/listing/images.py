@@ -273,7 +273,7 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
 
 
 def _store_generated(raw: bytes, size: str, project_id: str, provider_url: str) -> dict:
-    from app.routers.image_translate import save_bytes_to_workspace
+    from app.services.image_translate import save_bytes_to_workspace
     from app.services.listing_image_compositor import normalise_canvas, technical_quality
     normalised = normalise_canvas(raw, size, mode="cover")
     item = save_bytes_to_workspace(normalised, source="listing", project_id=project_id)

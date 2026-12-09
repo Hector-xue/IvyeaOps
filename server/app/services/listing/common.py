@@ -505,7 +505,7 @@ async def _detect_white_product_source(project_id: str, scrape_data: dict) -> tu
 
 async def _fetch_image_bytes(client: httpx.AsyncClient, url: str) -> bytes:
     """Load image bytes from a workspace url (file read) or an external url (http)."""
-    from app.routers.image_translate import WORKSPACE_DIR
+    from app.services.image_translate import WORKSPACE_DIR
     prefix = "/api/image-translate/images/"
     if prefix in url:
         fn = url.split(prefix, 1)[1].split("?")[0]
