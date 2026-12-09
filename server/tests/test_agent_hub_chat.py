@@ -12,6 +12,8 @@ import asyncio
 import json
 import shutil
 
+import sys
+
 import pytest
 
 from app.core.errors import ServiceError
@@ -89,12 +91,29 @@ def test_unknown_agent_is_400(monkeypatch, sid):
 
 # ── 文件管理（services/agent_files）：护栏与原来逐字一致 ────────────────────────
 
-def test_files_guard_and_roundtrip(tmp_path):
+def test_files_guard_prefixes():
+    """护栏按字符串前缀拦 Linux 系统目录（与原路由逐字一致）。用 POSIX 路径对象直接测，各平台都能跑。"""
+    from pathlib import PurePosixPath
+
+    from app.services import agent_files as F
+    for bad in ("/etc", "/proc/self", "/usr/bin", "/var/log/x"):
+        with pytest.raises(ServiceError) as e:
+            F._guard(PurePosixPath(bad))
+        assert e.value.status_code == 403 and e.value.detail == "禁止访问系统目录"
+    assert F._guard(PurePosixPath("/home/u/project")) == PurePosixPath("/home/u/project")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="护栏只列了 Linux 的目录布局（Windows 没有 /etc，macOS 的 /etc 解析成 /private/etc）")
+def test_files_guard_blocks_listing_system_dirs():
     from app.services import agent_files as F
     for bad in ("/etc", "/proc/self", "/usr/bin"):
         with pytest.raises(ServiceError) as e:
             F.list_dir(bad)
         assert e.value.status_code == 403 and e.value.detail == "禁止访问系统目录"
+
+
+def test_files_roundtrip(tmp_path):
+    from app.services import agent_files as F
     assert F.mkdir(str(tmp_path), "d")["ok"]
     with pytest.raises(ServiceError) as e:
         F.mkdir(str(tmp_path), "d")
