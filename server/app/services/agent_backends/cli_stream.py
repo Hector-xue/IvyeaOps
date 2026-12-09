@@ -98,7 +98,7 @@ class CliRun:
 
     def __init__(self, agent_id: str, label: str, argv: list[str], *, env: dict,
                  cwd: Optional[str] = None, stdin_data: Optional[bytes] = None,
-                 timeout: float = 300.0) -> None:
+                 timeout: float = 300.0, keep_stdin: bool = False) -> None:
         self.agent_id = agent_id
         self.label = label
         self.argv = argv
@@ -106,6 +106,10 @@ class CliRun:
         self.cwd = cwd
         self.stdin_data = stdin_data
         self.timeout = timeout
+        #: True = 写完 stdin_data 不关 stdin，之后还能 send()（控制协议、跑着时插话）。
+        #: 调用方负责在合适的时候 close_stdin()，否则进程会一直等输入，直到超时。
+        self.keep_stdin = keep_stdin
+        self._proc: Optional[asyncio.subprocess.Process] = None
         self.returncode: Optional[int] = None
         self._stderr: collections.deque[str] = collections.deque()
         self._stderr_len = 0
@@ -127,6 +131,28 @@ class CliRun:
                 return
             self._keep_stderr(chunk.decode("utf-8", errors="replace"))
 
+    def stdin_open(self) -> bool:
+        p = self._proc
+        return bool(p and p.stdin is not None and not p.stdin.is_closing() and p.returncode is None)
+
+    async def send(self, data: bytes) -> bool:
+        """往还开着的 stdin 写一段。进程没起来 / stdin 已关 / 写失败都回 False（不抛）。"""
+        if not self.stdin_open():
+            return False
+        try:
+            self._proc.stdin.write(data)  # type: ignore[union-attr]
+            await self._proc.stdin.drain()  # type: ignore[union-attr]
+            return True
+        except (BrokenPipeError, ConnectionResetError, RuntimeError):
+            return False
+
+    def close_stdin(self) -> None:
+        if self.stdin_open():
+            try:
+                self._proc.stdin.close()  # type: ignore[union-attr]
+            except (BrokenPipeError, ConnectionResetError, RuntimeError):
+                pass
+
     async def lines(self) -> AsyncIterator[str]:
         async with _limiter(self.agent_id):
             try:
@@ -145,6 +171,7 @@ class CliRun:
                 raise AgentError(self.agent_id, f"{self.label} 没装好：找不到 {self.argv[0]}", kind="unavailable") from exc
             except OSError as exc:
                 raise AgentError(self.agent_id, f"{self.label} 启动失败：{exc}", kind="unavailable") from exc
+            self._proc = proc
             stderr_task = asyncio.create_task(self._drain_stderr(proc.stderr))  # type: ignore[arg-type]
             deadline = time.monotonic() + self.timeout
             try:
@@ -153,7 +180,8 @@ class CliRun:
                         proc.stdin.write(self.stdin_data)
                         await proc.stdin.drain()
                     finally:
-                        proc.stdin.close()
+                        if not self.keep_stdin:
+                            proc.stdin.close()
                 assert proc.stdout is not None
                 while True:
                     left = deadline - time.monotonic()

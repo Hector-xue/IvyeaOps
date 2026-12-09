@@ -103,3 +103,11 @@ export function mergeRestoredQueue(cur: QueuedFollowUp[], saved: unknown, makeId
     .map((q: any) => ({ id: makeId(), text: q.text as string, state: "queued" as const }));
   return back.length ? [...cur, ...back] : cur;
 }
+
+/**
+ * 外部智能体（Claude Code / Codex …）跑的会话：ops 自己存，id 以 `ext-` 开头。
+ * 它们没有文件快照，「回到这里」那种按轮回退做不了，按钮就不摆出来。
+ */
+export function isExternalSession(sessionId: string | null | undefined): boolean {
+  return String(sessionId || "").startsWith("ext-");
+}

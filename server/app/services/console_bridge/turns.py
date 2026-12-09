@@ -1,0 +1,298 @@
+"""跑一轮外部智能体的任务台对话，翻成 SSE；能停、浏览器断开不打断、跑完落库。
+
+为什么生产者单独一个 task
+------------------------
+SSE 生成器跟着那个 HTTP 连接走：标签页一关它就被关掉。要是直接在生成器里迭代子进程，
+关页面就等于掐掉这一轮 —— 而 IvyeaAgent 那边早就定了「断开不打断」（回来能看到结果）。
+所以真正干活的是一个独立的 asyncio task，往队列里放帧；生成器只是在有人看的时候把队列
+吐出去。没人看了，task 照跑、照样落库。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, AsyncIterator, Callable, Optional
+
+from app.core.config import settings
+from app.core.streaming import HEARTBEAT
+from app.services.agent_backends import registry
+from app.services.agent_backends.protocol import AgentError, Capabilities, ChatRequest, TaskRequest
+
+from . import store
+from .asks import TurnAsks
+from .frames import TurnFrames, frame, history_prompt
+
+logger = logging.getLogger("ivyea.services.console_bridge.turns")
+
+_HEARTBEAT_S = 15.0
+_DONE = object()
+
+@dataclass
+class _Live:
+    """一轮正在跑。停止 / 插话要从线程池里的同步路由调过来，所以连事件循环一起记。"""
+    loop: asyncio.AbstractEventLoop
+    task: asyncio.Task
+    queue: asyncio.Queue
+    inbox: Optional[asyncio.Queue]
+
+
+#: 正在跑的轮次：会话 id → _Live
+_LIVE: dict[str, _Live] = {}
+_LIVE_LOCK = threading.Lock()
+
+
+@dataclass
+class Hooks:
+    """调用方（agent_console）的记账口：审批卡的归属 / 留痕 / 推送。桥自己不认识那些表。"""
+    on_permission: Callable[[str, str, str], None] = lambda rid, title, op: None
+    on_decision: Callable[[str, str], None] = lambda rid, decision: None
+
+
+def _attachments_text(payload: dict[str, Any]) -> str:
+    """附图（已由视觉读成文字）和会话附件（文档正文）并进这一轮的用户消息。"""
+    parts = []
+    for i, a in enumerate(payload.get("attachments") or [], 1):
+        text = str((a or {}).get("text") or "").strip()
+        if not text:
+            continue
+        if a.get("kind") == "document":
+            parts.append(f"[附件：{a.get('name') or '文档'}]\n{text[:30000]}")
+        else:
+            parts.append(f"[附图 {i}（看图结果）]\n{text}")
+    return "\n\n".join(parts)
+
+
+def mode_of(payload: dict[str, Any], caps: Capabilities) -> tuple[bool, bool, str]:
+    """(能不能写, 写之前要不要逐步问人, 要不要在开头说明一句)。
+
+    审批放行档：这家接得上逐步审批（capabilities.permissions，如 Claude 的 stdin 控制协议）
+    就真的逐步审批；接不上的（Codex / Antigravity / Hermes 的命令行没有这种回调）按只读跑，
+    并当场说清楚 —— 悄悄放开写是越权，悄悄挡掉用户会以为它坏了。
+    """
+    wire = str(payload.get("approval") or "none")
+    if wire == "auto" and not payload.get("plan_mode"):
+        return True, False, ""
+    if wire == "remote":
+        if caps.permissions:
+            return True, True, ""
+        return False, False, "这个智能体不支持逐步审批，这一轮按「只读」跑：只查数、不改东西。要它动手请切到「完全放行」。"
+    return False, False, ""
+
+
+def _session_dir(session_id: str) -> str:
+    d = Path(settings.data_dir) / "console_external" / session_id
+    d.mkdir(parents=True, exist_ok=True)
+    return str(d)
+
+
+async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: ChatRequest,
+                   session_id: str, turn: int) -> None:
+    failed = False
+    try:
+        if hasattr(backend, "chat"):
+            async for ev in backend.chat(req):
+                for chunk in frames.feed(ev):
+                    await q.put(chunk)
+            if frames.final is None:                   # 后端没给 done：拿累积的正文收尾
+                for chunk in frames.feed({"kind": "done", "text": ""}):
+                    await q.put(chunk)
+        else:
+            # 不能流式 / 不能原生续聊：之前几轮写进提示词，一次出整段
+            res = await backend.run_task(TaskRequest(
+                prompt=history_prompt(req.history, req.message), system=req.system,
+                cwd=req.cwd or None, write=req.write, timeout=req.timeout))
+            for ev in res.events or []:
+                if ev.get("type") == "tool_use":
+                    for chunk in frames.feed({"kind": "tool_start", "id": "", "name": ev.get("name"),
+                                              "input": ev.get("input")}):
+                        await q.put(chunk)
+            for chunk in [*frames.close_running_steps("ok"),
+                          *frames.feed({"kind": "text", "text": res.text}),
+                          *frames.feed({"kind": "done", "text": res.text, "cost_usd": res.cost_usd})]:
+                await q.put(chunk)
+            if res.session_id:
+                frames.native_id = res.session_id
+    except asyncio.CancelledError:
+        failed = True
+        for chunk in frames.close_running_steps("error"):
+            q.put_nowait(chunk)
+        q.put_nowait(frame("cancelled", {"session_id": session_id, "text": frames.text.strip()}))
+    except AgentError as exc:
+        failed = True
+        for chunk in frames.close_running_steps("error"):
+            await q.put(chunk)
+        await q.put(frame("error", {"error_label": f"{frames.agent_label} 没答上来", "detail": str(exc),
+                                  "hint": "系统配置 → 智能体 里点「实测」看看它的状态"}))
+    except Exception as exc:  # noqa: BLE001 —— 任何意外都要变成界面上的一句话，而不是一条断掉的流
+        failed = True
+        logger.exception("外部智能体任务台一轮出错")
+        for chunk in frames.close_running_steps("error"):
+            await q.put(chunk)
+        await q.put(frame("error", {"detail": f"{frames.agent_label} 这一轮出错了：{str(exc)[:300]}"}))
+    finally:
+        try:
+            store.finish_turn(session_id, turn, frames.answer(), frames.recorded_steps(),
+                              failed=failed, native_id=frames.native_id)
+        except Exception:  # noqa: BLE001
+            logger.exception("外部智能体会话落库失败")
+        with _LIVE_LOCK:
+            _LIVE.pop(session_id, None)
+        q.put_nowait(_DONE)
+
+
+@dataclass
+class Prepared:
+    session_id: str
+    backend: Any
+    req: ChatRequest
+    frames: TurnFrames
+    notice: str
+    user_text: str
+    #: 写之前逐步问人（审批放行档）/ 允许弹提问卡 / 能接跑着时的插话
+    approvals: bool = False
+    questions: bool = False
+    inject: bool = False
+    hooks: Hooks = field(default_factory=Hooks)
+
+
+def handles(session_id: str) -> bool:
+    """这一轮该不该走这里：续一条外部会话，或者新开一轮而全局智能体不是 IvyeaAgent。
+    续一条 IvyeaAgent 的老会话照旧回 IvyeaAgent —— 会话在哪家，就由哪家接着聊。"""
+    if session_id:
+        return store.is_external(session_id)
+    return registry.current_id() != "ivyea"
+
+
+def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = None) -> Prepared:
+    """定下会话、后端、这一轮的请求。抛 AgentError = 这一家现在用不了（路由转成 503 + 原因）。"""
+    sid = str(payload.get("session_id") or "")
+    if sid and store.is_external(sid):
+        row = store.session(sid)
+        if not row:
+            raise AgentError("console", "这条会话找不到了（可能被删了），新开一条吧", kind="unavailable")
+        agent_id = row["agent"]
+    else:
+        agent_id = registry.current_id()
+        sid = store.new_id(agent_id)
+    backend = registry.get(agent_id)
+    det = registry.detect(agent_id)
+    if not det.ready:
+        raise AgentError(agent_id, f"{det.label} 现在用不了：{det.problem or '未就绪'}"
+                         + (f"（{det.fix}）" if det.fix else ""), kind="unavailable")
+    with _LIVE_LOCK:
+        if sid in _LIVE:
+            raise AgentError(agent_id, "这条会话还有一轮没跑完，等它结束或先停掉", kind="failed")
+    cwd = str(payload.get("workspace") or "")
+    row = store.ensure_session(sid, agent_id, cwd or _session_dir(sid), principal)
+    caps = backend.capabilities() if hasattr(backend, "capabilities") else Capabilities()
+    write, approvals, notice = mode_of(payload, caps)
+    chat_native = hasattr(backend, "chat")
+    extra = _attachments_text(payload)
+    message = str(payload.get("message") or "") + (f"\n\n{extra}" if extra else "")
+    req = ChatRequest(
+        message=message, system=str(payload.get("system") or ""), resume=row.get("native_id") or "",
+        cwd=row["cwd"], write=write,
+        history=[] if chat_native else store.history(sid))
+    return Prepared(sid, backend, req, TurnFrames(sid, det.label), notice, str(payload.get("message") or ""),
+                    approvals=approvals and chat_native,
+                    questions=bool(payload.get("interactive")) and caps.questions and chat_native,
+                    inject=caps.inject and chat_native, hooks=hooks or Hooks())
+
+
+async def stream(p: Prepared) -> AsyncIterator[Any]:
+    """帧流（(事件名, 数据) 或 HEARTBEAT）。调用方先 prepare（失败要在开流之前报；拿到会话 id 好登记归属）。"""
+    sid, backend, req, frames, notice = p.session_id, p.backend, p.req, p.frames, p.notice
+    turn = store.begin_turn(sid, p.user_text)
+    loop = asyncio.get_running_loop()
+    q: asyncio.Queue = asyncio.Queue()
+    q.put_nowait(frames.start(read_only=not req.write))
+    if notice:
+        q.put_nowait(frames.notice(notice))
+    task_box: list[asyncio.Task] = []
+    if p.approvals or p.questions:
+        req.ask = TurnAsks(sid, emit=q.put, on_permission=p.hooks.on_permission,
+                           on_decision=p.hooks.on_decision,
+                           abort=lambda: task_box and task_box[0].cancel()).ask
+    req.approve_writes = p.approvals
+    req.questions = p.questions
+    inbox: Optional[asyncio.Queue] = asyncio.Queue() if p.inject else None
+    req.inbox = inbox
+    task = loop.create_task(_produce(q, frames, backend, req, sid, turn))
+    task_box.append(task)
+    with _LIVE_LOCK:
+        _LIVE[sid] = _Live(loop, task, q, inbox)
+    while True:
+        try:
+            item = await asyncio.wait_for(q.get(), timeout=_HEARTBEAT_S)
+        except asyncio.TimeoutError:
+            yield HEARTBEAT
+            continue
+        if item is _DONE:
+            return
+        yield item
+
+
+def cancel(session_id: str) -> bool:
+    """真的停：取消那个 task，CliRun 会把整棵进程树杀掉。返回这条会话当时有没有在跑。"""
+    with _LIVE_LOCK:
+        hit = _LIVE.get(session_id)
+    if not hit:
+        return False
+    hit.loop.call_soon_threadsafe(hit.task.cancel)
+    return True
+
+
+def inject(session_id: str, text: str, *, wait_s: float = 15.0) -> dict[str, Any]:
+    """跑着时插话（线程池里的同步路由调）。accepted=False 时前端把这句排到下一轮发。
+
+    只有后端真的把它写进了这一轮才回 accepted —— 「请求成功」不等于「它读到了」。
+    """
+    with _LIVE_LOCK:
+        hit = _LIVE.get(session_id)
+    if not hit:
+        return {"ok": True, "accepted": False, "reason": "no_live_turn"}
+    if hit.inbox is None:
+        return {"ok": True, "accepted": False, "reason": "no_input_channel"}
+    inbox, queue = hit.inbox, hit.queue
+    item = {"id": uuid.uuid4().hex[:12], "text": text, "ts": time.time()}
+
+    async def put() -> bool:
+        fut = asyncio.get_running_loop().create_future()
+
+        def ack(ok: bool) -> None:
+            # 在后端写进去的那一刻排帧：一定在模型对这句话的回应之前
+            if ok:
+                queue.put_nowait(frame("injected", {**item, "session_id": session_id}))
+            if not fut.done():
+                fut.set_result(ok)
+        await inbox.put((text, ack))
+        return await asyncio.wait_for(fut, wait_s)
+    try:
+        ok = asyncio.run_coroutine_threadsafe(put(), hit.loop).result(timeout=wait_s + 2)
+    except Exception:  # noqa: BLE001 —— 超时 / 循环已关：都按没接上
+        ok = False
+    if not ok:
+        return {"ok": True, "accepted": False, "reason": "no_live_turn"}
+    return {"ok": True, "accepted": True, "item": item}
+
+
+def running(session_id: str) -> bool:
+    with _LIVE_LOCK:
+        return session_id in _LIVE
+
+
+def live_ids() -> list[str]:
+    with _LIVE_LOCK:
+        return list(_LIVE)
+
+
+def detail(session_id: str, turns: int = 8, before: Optional[int] = None) -> Optional[dict[str, Any]]:
+    d = store.detail(session_id, turns, before)
+    if d is None:
+        return None
+    return {"ok": True, "session": d, "live": {"running": running(session_id)}}

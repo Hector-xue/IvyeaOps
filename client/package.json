@@ -21,7 +21,8 @@
     "test:live-turn": "node e2e/live-turn.mjs",
     "test:followups": "node e2e/followups.mjs",
     "test:citation": "node e2e/citation-restatement.mjs",
-    "test:reattach": "node e2e/live-reattach.mjs"
+    "test:reattach": "node e2e/live-reattach.mjs",
+    "test:external-session": "node e2e/external-session.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.10.3",

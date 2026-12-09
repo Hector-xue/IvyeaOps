@@ -68,7 +68,10 @@ from app.services.agent_console import (
 )
 
 
+from app.routers import _sse
 from app.services import agent_console as _svc
+from app.services.console_bridge import store as _ext_store
+from app.services.console_bridge import turns as _bridge
 
 logger = logging.getLogger("ivyea.routers.ivyea_agent")
 
@@ -156,6 +159,9 @@ def manifest() -> dict[str, Any]:
 @router.post("/chat")
 def chat(body: ChatBody, request: Request,
          user: str = Depends(require_user)) -> dict[str, Any]:
+    if not body.use_tools and not body.persist and _bridge.handles(body.session_id):
+        # 一次性的纯文本小活（跟进建议这类）：跟着全局智能体走
+        return _svc.one_shot_text(body)
     payload, _ = _resolve_workspace(body, user)
     return _call(svc.chat, _with_ops_bridge(payload, request))
 
@@ -163,6 +169,9 @@ def chat(body: ChatBody, request: Request,
 @router.post("/chat/stream")
 def chat_stream(body: ChatBody, request: Request,
                 user: str = Depends(require_user)) -> StreamingResponse:
+    if _bridge.handles(body.session_id):
+        # 全局智能体不是 IvyeaAgent（或续一条外部智能体的会话）：ops 自己跑，见 services/console_bridge
+        return _sse.streaming_response(_sse.encode_named(_svc.external_chat_stream(body, user)))
     status = svc.ensure_available()
     if not status.get("available"):
         raise HTTPException(status_code=503, detail=f"IvyeaAgent 不可用：{status.get('error') or '服务未连接'}")
@@ -256,13 +265,16 @@ def chat_sessions(limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
 @router.get("/chat/sessions/{session_id}")
 def chat_session(session_id: str,
                  turns: int = Query(8, ge=1, le=100),
-                 before: int | None = Query(None, ge=0)) -> dict[str, Any]:
+                 before: int | None = Query(None, ge=0),
+                 info: dict[str, Any] = Depends(require_user_info)) -> dict[str, Any]:
     """历史会话详情，**按轮**分页。
 
     按条分页是这个板块吃过的亏：一次提问能产生几十条消息，按条切必然把用户自己
     发的那句话挤出窗口（agent 侧此前固定末 30 条，413 条消息的会话刷新后 15 次
     提问只剩 1 次）。before 是"从第几轮往前取"，翻更早的对话时传上一页的 from。
     """
+    if _ext_store.is_external(session_id):
+        return _svc.external_session_detail(session_id, turns, before, info)
     return _call(svc.chat_session, session_id, turns, before)
 
 
@@ -281,6 +293,9 @@ def chat_session_live(session_id: str,
     principal, is_admin = _principal_info(info)
     if not console_sessions.can_access(session_id, principal, is_admin):
         raise HTTPException(status_code=403, detail="这条会话不属于你")
+    if _ext_store.is_external(session_id):
+        # 外部智能体的轮次没有可回放的活轮日志：404 让前端退回「等落盘的回答」
+        raise HTTPException(status_code=404, detail="外部智能体的会话不支持接进活轮")
     return StreamingResponse(
         # 记产物：发起那一轮的标签页可能早关了，那条 tee 已经停了（见 _tee_files_only）
         _tee_files_only(svc.chat_session_live(session_id, from_seq), principal),

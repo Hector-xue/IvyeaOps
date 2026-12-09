@@ -35,6 +35,23 @@ async def encode(events: AsyncGenerator[Any, None]) -> AsyncGenerator[str, None]
         await events.aclose()
 
 
+def named(event: str, data: Any) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+async def encode_named(events: AsyncGenerator[Any, None]) -> AsyncGenerator[str, None]:
+    """``(事件名, 数据)`` → 带 ``event:`` 行的 SSE（任务台那套流按事件名分派）。
+
+    同 encode：外层被关时显式关掉内层。内层自己决定关掉意味着什么 —— 任务台外部智能体那一轮
+    关掉的只是「有人在看」，干活的 task 照跑（见 services/console_bridge/turns）。
+    """
+    try:
+        async for ev in events:
+            yield SSE_HEARTBEAT if ev is HEARTBEAT else named(ev[0], ev[1])
+    finally:
+        await events.aclose()
+
+
 def streaming_response(body: AsyncGenerator[str, None]) -> StreamingResponse:
     return StreamingResponse(
         body,

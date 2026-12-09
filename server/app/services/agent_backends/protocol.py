@@ -23,8 +23,9 @@
 """
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict, dataclass, field
-from typing import Any, AsyncIterator, Optional, Protocol, runtime_checkable
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol, runtime_checkable
 
 
 class AgentError(RuntimeError):
@@ -93,6 +94,44 @@ class TaskRequest:
 
 
 @dataclass
+class ChatRequest:
+    """任务台的一轮对话（流式、可续聊）。
+
+    ``resume`` 是**那一家自己的**会话 id（上一轮 ``session`` 事件给的）；续聊必须在同一个
+    ``cwd`` 里（Claude Code 按目录存会话）。不能原生续聊的后端由调用方把之前的轮次放进
+    ``history``（[{role, content}]）。
+    """
+    message: str
+    system: str = ""
+    resume: str = ""
+    cwd: str = ""
+    #: 允许改文件、跑命令（任务台「完全放行」档）。False = 只开 ops 共享层的工具。
+    write: bool = False
+    history: list[dict[str, str]] = field(default_factory=list)
+    timeout: float = 1800.0
+    #: 逐步审批 / 提问卡的回调（任务台「审批放行」档、或开了提问卡时由调用方给）。
+    #: 入参 {kind: permission|question, id, tool, input, title}；
+    #: 回 {allow: bool, message: str} 或（提问）{answers: {问题原文: 选项}}。
+    ask: Optional[Callable[[dict], Awaitable[dict]]] = None
+    #: 审批放行档：write=True 时改文件、跑命令前每一步都经 ask 问人。False 的完全放行档直接做。
+    approve_writes: bool = False
+    #: 有人在看、画得出选项卡：允许模型拿不准时停下来问（需要 ask）。
+    questions: bool = False
+    #: 跑着时插话：调用方往里放 (text, ack)。后端写进这一轮后**当场**调 ack(True)，接不上调 ack(False)。
+    #: ack 是同步的：调用方在里面把「收到追加指令」那一帧排进去，顺序才一定在模型对它的回应之前。
+    inbox: Optional["asyncio.Queue[tuple[str, Callable[[bool], None]]]"] = None
+
+
+#: chat() 吐出的事件，各家翻译成这几种（kind 字段）：
+#:   session   {id}                     那一家的会话 id（下一轮 resume 用）
+#:   text      {text}                   正文增量
+#:   tool_start {id, name, input}       开始调一个工具
+#:   tool_end  {id, ok, content}        工具结果
+#:   done      {text, cost_usd, usage}  这一轮结束（text = 整段终稿）
+ChatEvent = dict
+
+
+@dataclass
 class TaskResult:
     text: str
     session_id: str = ""
@@ -144,3 +183,6 @@ class AgentBackend(Protocol):
     def see(self, req: VisionRequest, observed: Optional[dict] = None) -> AsyncIterator[str]: ...
 
     async def run_task(self, req: TaskRequest) -> TaskResult: ...
+
+    # 可选：``chat(req: ChatRequest) -> AsyncIterator[ChatEvent]``。实现了的后端在任务台里
+    # 流式出字、原生续聊；没实现的由 console_bridge 退回 run_task + 历史回放（一次出整段）。

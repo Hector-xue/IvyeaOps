@@ -91,6 +91,10 @@ const CLI_SESSIONS = [
   { id: "c2", title: "改名过的终端会话", preview: "看下 nginx 配置", turns: 3,
     updated: Math.floor((now - 27 * 3600_000) / 1000),
     workspace: "", owner: "admin", source: "cli", indexed: true, cwd: "/etc/nginx" },
+  // 外部智能体跑的任务台会话（ops 自己存，id 以 ext- 开头；字段照抄 agent_console._external_rows）
+  { id: "ext-claude-0a1b2c3d4e5f6789", title: "帮我看看这个 ASIN 的广告结构", preview: "帮我看看这个 ASIN 的广告结构",
+    turns: 2, updated: Math.floor((now - 2 * 3600_000) / 1000),
+    workspace: "", owner: "admin", source: "console", indexed: true, cwd: "", agent: "Claude Code" },
 ];
 
 /** 一轮真实形态的问答：有执行过程、有 markdown 正文、有表格和代码块。 */

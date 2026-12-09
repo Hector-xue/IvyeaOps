@@ -4370,6 +4370,8 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
    看着在、实际什么也没做（验证台读 computed 抓到的就是这个）。留着这个变量在
    最前面，是为了以后真定义了它能直接生效。Consolas 是 Windows 上的兜底。 */
 .sb-sess-src.src-cli{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}
+/* 外部智能体会话：只放短名（Claude / Codex），左栏窄，标题不能被它挤没 */
+.sb-sess-src.src-agent{max-width:5.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ── 定时任务（pages/workbench/Schedules.tsx）───────────────────────────── */
 .sch-notice{display:flex;gap:8px;align-items:flex-start;margin:10px 0 12px;padding:9px 12px;

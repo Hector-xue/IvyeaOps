@@ -67,6 +67,7 @@ import {
   rewindConfirmMessage,
   sessionStatsOf,
   withApprovalDecision,
+  isExternalSession,
 } from "./console/derive";
 import { useConsoleCatalog } from "./console/useConsoleCatalog";
 import { useFollowUps } from "./console/useFollowUps";
@@ -1066,7 +1067,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
                 {turns.map((t, ti) => {
                   if (t.role === "user") {
                     return <UserTurnView key={t.id} turn={t} onRewind={(x) => void rewindTo(x)}
-                                         canRewind={!!sessionId && !!t.text && !busy} />;
+                                         canRewind={!!sessionId && !isExternalSession(sessionId) && !!t.text && !busy} />;
                   }
                   // 重新生成 = 重发最近那条提问；正在跑、或恢复出来的半截会话找不到提问时不给
                   const q = busy ? null : previousQuestion(turns, ti);

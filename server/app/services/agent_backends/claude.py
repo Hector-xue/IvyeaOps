@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -21,12 +22,13 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, locate
+from . import catalog, claude_control, locate
 from .cli_stream import CliRun, build_env
 from .media import DATA_URI, MAX_IMAGES
 from .protocol import (
     AgentError,
     Capabilities,
+    ChatRequest,
     Detection,
     TaskRequest,
     TaskResult,
@@ -36,6 +38,8 @@ from .protocol import (
 
 logger = logging.getLogger("ivyea.services.agent_backends.claude")
 
+# 只声明 ops 里**真的接通了**的：续聊（--resume）、逐步审批 / 提问卡（stdin 控制协议）、
+# 跑着时插话都接上了（claude_control）。按轮回退没有：Claude 不记文件快照。
 _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=True,
                      questions=True, rewind=False, inject=True, native_skills=True)
 #: claude 要用的凭据变量（child_env 默认会剥掉所有像凭据的名字）
@@ -46,6 +50,10 @@ _ALLOW_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
 
 _TOOL_RESULT_KEEP = 2000
 SHARED_SERVER = "ivyea-ops"
+#: 任务台只读档追加的说明
+READONLY_NOTE = ("\n\n这一轮是只读模式：你只能用 ivyea-ops 的工具（取数、知识库、技能），没有读写文件、"
+                 "执行命令的工具。用户要你改文件或跑命令时，不要写出工具调用的样子，直接告诉用户："
+                 "需要在任务台把权限切到「完全放行」再发一次。")
 
 
 def claude_credentials() -> dict:
@@ -162,6 +170,34 @@ class _StreamJson:
             raise AgentError("claude", f"Claude Code 出错：{detail}", kind=kind)
 
 
+def chat_events(ev: dict) -> list[dict[str, Any]]:
+    """claude stream-json 的一个事件 → 任务台通用事件（protocol.ChatEvent）。纯函数，可单测。"""
+    et = ev.get("type")
+    if et == "system" and ev.get("subtype") == "init" and ev.get("session_id"):
+        return [{"kind": "session", "id": str(ev["session_id"])}]
+    if et == "stream_event":
+        inner = ev.get("event") or {}
+        delta = inner.get("delta") or {}
+        if inner.get("type") == "content_block_delta" and delta.get("type") == "text_delta" and delta.get("text"):
+            return [{"kind": "text", "text": str(delta["text"])}]
+        return []
+    out: list[dict[str, Any]] = []
+    if et == "assistant":
+        for block in (ev.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                out.append({"kind": "tool_start", "id": str(block.get("id") or ""),
+                            "name": str(block.get("name") or ""), "input": block.get("input") or {}})
+    elif et == "user":
+        for block in (ev.get("message") or {}).get("content") or []:
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                content = block.get("content")
+                if isinstance(content, list):
+                    content = "".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
+                out.append({"kind": "tool_end", "id": str(block.get("tool_use_id") or ""),
+                            "ok": not block.get("is_error"), "content": str(content or "")[:_TOOL_RESULT_KEEP]})
+    return out
+
+
 class ClaudeBackend:
     id = "claude"
     label = catalog.label("claude")
@@ -256,6 +292,120 @@ class ClaudeBackend:
                 final = str((parser.result or {}).get("result") or "\n".join(parser.blocks))
                 if final:
                     yield final
+
+    @staticmethod
+    def chat_mode_args(req: ChatRequest) -> tuple[list[str], bool]:
+        """任务台三档 → (权限参数, 要不要走 stdin 控制协议)。纯函数，可单测。
+
+        - 只读：只开共享层（取数/知识库/技能），碰不到本机文件；开了提问卡就额外留
+          AskUserQuestion（它不是写操作，是停下来问人）。
+        - 审批放行（write + ask）：工具全开，但改文件、跑命令前都发 can_use_tool 等人批。
+        - 完全放行（write，无 ask）：bypassPermissions，直接做。
+        """
+        shared = f"mcp__{SHARED_SERVER}"
+        asks = req.ask is not None
+        questions = asks and req.questions
+        if not req.write:
+            if questions:
+                return (["--tools", claude_control.QUESTION_TOOL, "--allowedTools", shared,
+                         "--permission-mode", "default", "--permission-prompt-tool", "stdio"], True)
+            return ["--tools", "", "--allowedTools", shared, "--permission-mode", "dontAsk"], False
+        no_q = [] if questions else ["--disallowedTools", claude_control.QUESTION_TOOL]
+        if asks and req.approve_writes:
+            return (["--allowedTools", shared, "--permission-mode", "default",
+                     "--permission-prompt-tool", "stdio", *no_q], True)
+        if questions:
+            # 完全放行但开了提问卡：写操作不问，只为 AskUserQuestion 开控制协议
+            return ["--permission-mode", "bypassPermissions", "--permission-prompt-tool", "stdio"], True
+        return ["--permission-mode", "bypassPermissions", *no_q], False
+
+    async def chat(self, req: ChatRequest) -> AsyncIterator[dict[str, Any]]:
+        """任务台一轮：流式出字、工具事件、逐步审批 / 提问卡、跑着时插话、原生续聊（--resume，同一个 cwd）。
+
+        stdin 全程开着（``--input-format stream-json``）：控制协议的回复、插话都从这里写进去；
+        第一个 ``result`` 到了就关（插话会并进当前这一轮，不会另起一轮 —— 实测，见 claude_control）。
+        """
+        from app.services.shared_layer.endpoint import local_url, token_for
+        from app.services.shared_layer.guide import for_external
+        binary = self._binary()
+        token = token_for(self.id, self.label)
+        mcp = {"mcpServers": {SHARED_SERVER: {"type": "http", "url": local_url(),
+                                              "headers": {"Authorization": f"Bearer {token}"}}}}
+        mode_args, controlled = self.chat_mode_args(req)
+        argv = [*self._base(binary), "--input-format", "stream-json", "--include-partial-messages",
+                "--strict-mcp-config", "--mcp-config", json.dumps(mcp), *mode_args]
+        if req.resume:
+            argv += ["--resume", req.resume]
+        system = for_external(req.system)
+        if not req.write:
+            # 不说清楚的话，模型会在正文里「演」一段工具调用的文本（实测），界面上就是一坨假代码
+            system += READONLY_NOTE
+        argv += ["--append-system-prompt", system]
+        first = (claude_control.initialize() if controlled else b"") + claude_control.user_message(req.message)
+        run = CliRun(self.id, self.label, argv, env=self._env(binary), cwd=req.cwd or None,
+                     stdin_data=first, timeout=req.timeout, keep_stdin=True)
+        closed = asyncio.Event()
+
+        async def pump_inbox() -> None:
+            """插话：这一轮还开着就写进去，否则告诉调用方没接上（它会排到下一轮）。"""
+            assert req.inbox is not None
+            while True:
+                text, ack = await req.inbox.get()
+                ok = (not closed.is_set()) and await run.send(claude_control.user_message(text))
+                ack(bool(ok))
+
+        pump = asyncio.create_task(pump_inbox()) if req.inbox is not None else None
+        parser = _StreamJson()          # 收尾判定（成没成、终稿、花费）沿用同一份解析
+        try:
+            async for line in run.lines():
+                parser.feed(line)
+                if not line.startswith("{"):
+                    continue
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                if ev.get("type") == "control_request":
+                    await run.send(await self._answer_control(ev, req))
+                    continue
+                if ev.get("type") == "result":
+                    closed.set()
+                    run.close_stdin()
+                for out in chat_events(ev):
+                    yield out
+        finally:
+            closed.set()
+            if pump is not None:
+                pump.cancel()
+                while req.inbox is not None and not req.inbox.empty():
+                    _, ack = req.inbox.get_nowait()
+                    ack(False)
+        parser.raise_if_failed(run)
+        res = parser.result or {}
+        cost = res.get("total_cost_usd")
+        yield {"kind": "done", "text": str(res.get("result") or "\n\n".join(parser.blocks)).strip(),
+               "cost_usd": float(cost) if isinstance(cost, (int, float)) else None,
+               "usage": res.get("usage") if isinstance(res.get("usage"), dict) else None}
+
+    @staticmethod
+    async def _answer_control(ev: dict, req: ChatRequest) -> bytes:
+        """一条控制请求 → 要写回 stdin 的回复。问人走 req.ask；没人可问就拒（方向安全）。"""
+        ask = claude_control.parse_can_use_tool(ev)
+        if ask is None:
+            return claude_control.unsupported(ev)
+        if ask["kind"] == "permission" and req.write and not req.approve_writes:
+            return claude_control.allow(ask)            # 完全放行档：不问
+        if req.ask is None or (ask["kind"] == "permission" and not req.write):
+            return claude_control.deny(ask, "这一档不允许这一步")
+        decision = await req.ask({"kind": ask["kind"], "id": ask["id"], "tool": ask["tool"],
+                                  "input": ask["input"], "title": ask["title"]})
+        if ask["kind"] == "question":
+            return claude_control.answer(ask, dict(decision.get("answers") or {}))
+        if decision.get("allow"):
+            return claude_control.allow(ask)
+        return claude_control.deny(ask, str(decision.get("message") or "用户拒绝了这一步"))
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
         from app.services.shared_layer.endpoint import local_url, token_for

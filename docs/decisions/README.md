@@ -80,6 +80,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0060](./0060-one-row-header-and-white-theme.md) | 页头全站一行吸顶、放不下逐级收紧不折行；默认主题改为常春藤·白；经营分析表格压缩 | 2026-12-03 |
 | [0061](./0061-chunk-load-resilience-and-delivery.md) | 分块加载失败自愈（lazyRetry + 自动刷新一次）；构建不清空 dist；/assets 强缓存 + nginx gzip；背景画只给 classic 皮肤 | 2026-12-08 |
 | [0062](./0062-layering-and-decoupling.md) | 分层解耦：路由只做传输层、业务层不认识 HTTP（ServiceError / ContractError）、前端只走 api 层、不留兼容转发；后端与前端分层守卫测试 | 2026-12-08 |
+| [0063](./0063-pluggable-global-agent.md) | 全局智能体可插拔：AgentBackend 协议 + 注册表；ops MCP 当共享层（知识库/记忆/技能对所有智能体通用）；能看图就由全局智能体看；任务台外部智能体桥（ops 自存 ext- 会话、流式 + 原生续聊、断开不打断；Claude 经 stdin 控制协议真审批 / 提问卡 / 插话，接不上的按只读并说明） | 2026-12-09 |
 
 ## 模板
 

@@ -18,6 +18,8 @@ export type ConsoleSessionRow = {
   running?: boolean;
   /** 终端会话开在哪个目录（agent 落盘的 cwd）。**只是展示标签，不是工作区**。 */
   cwd?: string;
+  /** 外部智能体（Claude Code / Codex …）跑的会话：那一家的名字。空 = IvyeaAgent。 */
+  agent?: string;
 };
 
 /**

@@ -83,5 +83,10 @@ assert.deepEqual(D.parseFollowUpLines(""), []);
   assert.equal(withServer.turns, 6);
 }
 
+// 外部智能体会话：ext- 前缀
+assert.equal(D.isExternalSession("ext-claude-abc"), true);
+assert.equal(D.isExternalSession("20261209-xyz"), false);
+assert.equal(D.isExternalSession(null), false);
+
 await rm(work, { recursive: true, force: true });
 console.log("console derive checks passed");
