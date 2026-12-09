@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from app.agents import repos, synchronizer
 from app.agents.db import db_conn
 from app.agents.actor import actor_is_admin
+from app.core import system_paths
 from app.core.errors import ServiceError
 
 logger = logging.getLogger("ivyea.agents.project_service")
@@ -113,7 +114,7 @@ def _validate_workspace_path(requested: str) -> str:
     # drives (D:\…) is a core need on Windows. The agents board is admin-only and
     # runs on the user's own machine (the terminal already grants full local
     # access), so home-containment isn't the boundary; the system-critical-dir
-    # block below still applies. (POSIX _FORBIDDEN dirs are unaffected on Windows.)
+    # block below still applies (Windows / macOS system dirs: see core/system_paths).
     if absolute == "/":
         raise ServiceError(400, "Cannot use system-critical directories as workspace locations")
     # Block system-critical dirs — but never the workspace root itself or its
@@ -127,6 +128,12 @@ def _validate_workspace_path(requested: str) -> str:
             if forbidden == "/var" and (absolute.startswith("/var/tmp") or absolute.startswith("/var/folders")):
                 continue
             raise ServiceError(400, f"Cannot create workspace in system directory: {forbidden}")
+    # 上面那张表只认 Linux 目录。Windows（C:\Windows、Program Files…）和 macOS（/System、
+    # /private/etc…）的系统目录由 core/system_paths 补上 —— 原来 Windows 上可以把项目建进 C:\Windows，
+    # 再借文件接口读写整棵树。Linux 名单传空：Linux 仍只按上面这张更严的表判。
+    hit = system_paths.system_dir_hit(absolute, posix_dirs=())
+    if hit:
+        raise ServiceError(400, f"Cannot create workspace in system directory: {hit}")
 
     # 上面这段"随便哪儿都行、只挡系统目录"是给**管理员**的（Windows 上要能在
     # 别的盘建项目）。普通成员即使被授予 agents 板块，也只能在工作区根之内建

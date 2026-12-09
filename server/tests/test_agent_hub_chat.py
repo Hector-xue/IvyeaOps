@@ -13,6 +13,7 @@ import json
 import shutil
 
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -89,27 +90,42 @@ def test_unknown_agent_is_400(monkeypatch, sid):
     assert e.value.status_code == 400
 
 
-# ── 文件管理（services/agent_files）：护栏与原来逐字一致 ────────────────────────
+# ── 文件管理（services/agent_files）：系统目录护栏（三个平台）与读写往返 ──────────────
 
-def test_files_guard_prefixes():
-    """护栏按字符串前缀拦 Linux 系统目录（与原路由逐字一致）。用 POSIX 路径对象直接测，各平台都能跑。"""
-    from pathlib import PurePosixPath
-
-    from app.services import agent_files as F
-    for bad in ("/etc", "/proc/self", "/usr/bin", "/var/log/x"):
-        with pytest.raises(ServiceError) as e:
-            F._guard(PurePosixPath(bad))
-        assert e.value.status_code == 403 and e.value.detail == "禁止访问系统目录"
-    assert F._guard(PurePosixPath("/home/u/project")) == PurePosixPath("/home/u/project")
+def _real_system_dirs():
+    """当前平台上真实存在的系统目录 —— CI 的 Linux / macOS / Windows 各跑一遍。"""
+    if sys.platform.startswith("win"):
+        import os
+        return [os.environ.get("SystemRoot", r"C:\Windows"), os.environ.get("ProgramFiles", r"C:\Program Files")]
+    if sys.platform == "darwin":
+        return ["/etc", "/System", "/usr/bin"]        # /etc 解析成 /private/etc
+    return ["/etc", "/proc/self", "/usr/bin"]
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="护栏只列了 Linux 的目录布局（Windows 没有 /etc，macOS 的 /etc 解析成 /private/etc）")
 def test_files_guard_blocks_listing_system_dirs():
     from app.services import agent_files as F
-    for bad in ("/etc", "/proc/self", "/usr/bin"):
+    for bad in _real_system_dirs():
         with pytest.raises(ServiceError) as e:
             F.list_dir(bad)
-        assert e.value.status_code == 403 and e.value.detail == "禁止访问系统目录"
+        assert e.value.status_code == 403 and e.value.detail == "禁止访问系统目录", bad
+
+
+def test_files_guard_lets_the_app_see_its_own_dirs(monkeypatch):
+    """程序自己的目录不算系统目录（万一被解压进了 Program Files 之类的地方）：
+    把一个真实的系统子目录当成程序目录，它能列；旁边的系统目录照样拦。"""
+    import os
+
+    from app.services import agent_files as F
+    if sys.platform.startswith("win"):
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        own, other = os.path.join(pf, "Common Files"), os.environ.get("SystemRoot", r"C:\Windows")
+    else:
+        own, other = "/usr/share", "/usr/bin"
+    monkeypatch.setattr(F, "_allowed_roots", lambda: (str(Path(own).resolve()),))
+    assert F.list_dir(own)["items"] is not None
+    with pytest.raises(ServiceError) as e:
+        F.list_dir(other)
+    assert e.value.status_code == 403
 
 
 def test_files_roundtrip(tmp_path):

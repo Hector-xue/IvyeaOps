@@ -1,8 +1,8 @@
 """多 agent 中心的简易文件管理（/api/agent-files）：列目录、读写文本、上传下载、建目录、改名、删除。
 
 原来整段写在 routers/agent_hub.py 里，「禁止碰系统目录」的同一段判断复制了九遍；
-现在收成 ``_guard`` 一处（2026-12-08 解耦整改，见 ADR-0062）。行为与原来逐字一致：
-同样的前缀表、同样的报错文字和状态码。
+现在收成 ``_guard`` 一处（2026-12-08 解耦整改，见 ADR-0062）。2026-12-09 起系统目录名单按平台分三套
+（Windows / macOS 原来拦不住），见 app/core/system_paths。
 """
 from __future__ import annotations
 
@@ -10,27 +10,22 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from app.core import system_paths
 from app.core.errors import ServiceError
 
-# Paths that must never be written to (or read from) via the agent file API.
-# Includes obvious kernel interfaces plus base OS directories that, even when
-# the process runs as root, should not be mutated through a web UI — moving
-# /etc/passwd is the canonical "oops" incident this list defends against.
-_FORBIDDEN_PREFIXES = (
-    "/proc", "/sys", "/dev", "/boot",
-    "/etc", "/usr", "/lib", "/lib64", "/sbin", "/bin",
-    "/var/lib", "/var/log",
-    # /run holds systemd state; touching it can wedge services.
-    "/run",
-)
+# 不许经这个接口读写的系统目录（内核接口、系统本体、全机配置 —— 挪走 /etc/passwd 是这张表要防的那类事故）。
+# 名单按平台分三套，见 app/core/system_paths；程序自己的目录（安装根、数据目录）不算。
+def _allowed_roots() -> tuple[str, ...]:
+    from app.core.config import _ROOT, settings
+    return (str(_ROOT), str(settings.data_dir))
+
 
 MAX_EDIT_BYTES = 1024 * 1024  # 1MB — files larger than this aren't editable inline
 
 
 def _guard(p: Path) -> Path:
-    for prefix in _FORBIDDEN_PREFIXES:
-        if str(p).startswith(prefix):
-            raise ServiceError(403, "禁止访问系统目录")
+    if system_paths.system_dir_hit(str(p), allow=_allowed_roots()):
+        raise ServiceError(403, "禁止访问系统目录")
     return p
 
 
