@@ -400,38 +400,38 @@ async def _playbook_generate_report(args: dict[str, Any]) -> Any:
 
 
 async def _asin_audit_start(args: dict[str, Any]) -> Any:
-    from app.routers import amazon
-    return await amazon.audit_start(amazon.AuditStartBody(
+    from app.services import asin_audit
+    return await asin_audit.start(
         asin=str(args.get("asin") or "").strip().upper(),
         marketplace=str(args.get("marketplace") or "US").strip().upper(),
         mode=str(args.get("mode") or "full").strip() or "full",
         runner=str(args.get("runner") or "auto").strip() or "auto",
-    ), _user="bridge")
+    )
 
 
 async def _asin_audit_list(args: dict[str, Any]) -> Any:
-    from app.routers import amazon
-    return amazon.audit_list(limit=int(args.get("limit") or 20), _user="bridge")
+    from app.services import asin_audit
+    return asin_audit.overview(int(args.get("limit") or 20))
 
 
 async def _asin_audit_status(args: dict[str, Any]) -> Any:
-    from app.routers import amazon
-    return amazon.audit_get(str(args.get("job_id") or ""), _user="bridge")
+    from app.services import asin_audit
+    return asin_audit.status_of(str(args.get("job_id") or ""))
 
 
 async def _ad_audit_list(args: dict[str, Any]) -> Any:
-    from app.routers import ad_audit
-    return ad_audit.ad_list(limit=int(args.get("limit") or 20), _user="bridge")
+    from app.services import ad_audit
+    return ad_audit.overview(int(args.get("limit") or 20))
 
 
 async def _ad_audit_status(args: dict[str, Any]) -> Any:
-    from app.routers import ad_audit
-    return ad_audit.ad_get(str(args.get("job_id") or ""), _user="bridge")
+    from app.services import ad_audit
+    return ad_audit.status_of(str(args.get("job_id") or ""))
 
 
 async def _ad_audit_start(args: dict[str, Any]) -> Any:
-    from app.routers import ad_audit
-    return await ad_audit.ad_start(ad_audit.AdStartBody(
+    from app.services import ad_audit
+    return await ad_audit.start(
         job_id=str(args.get("job_id") or ""),
         goal=str(args.get("goal") or "profit"),
         output_mode=str(args.get("output_mode") or "report"),
@@ -440,7 +440,7 @@ async def _ad_audit_start(args: dict[str, Any]) -> Any:
         protected_keywords=list(args.get("protected_keywords") or []),
         runner=str(args.get("runner") or "auto"),
         daily_budgets=dict(args.get("daily_budgets") or {}),
-    ), _user="bridge")
+    )
 
 
 async def _listing_projects(args: dict[str, Any]) -> Any:
