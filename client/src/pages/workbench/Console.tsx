@@ -14,47 +14,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../App";
 import { imageRef } from "../../api/assistant";
-import { restoreSession, type RestoredDoc } from "../../lib/sessionRestore";
+import { restoreSession } from "../../lib/sessionRestore";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { ToastProvider, useToast } from "../../components/toast";
 import { CONSOLE_NEW_EVENT, sceneChips } from "../../lib/navRegistry";
 import Icon from "../../components/Icon";
-import {
-  mergeStep,
-  noteStep,
-  primeOpsToolLabels,
-  stepFromEvent,
-  type ConsoleStep,
-} from "../../lib/stepLabels";
 import { useStickToBottom } from "../../lib/useStickToBottom";
-import { createTurnStream, type MatchedSkill } from "../../lib/turnStream";
-import { aggregateStats, clockText, fmtDuration, mergeStats, type ServerStats, type TurnMetrics } from "../../lib/turnStats";
-import { type Thought } from "../../components/console/ActivityFeed";
-import TurnBody from "../../components/console/TurnBody";
+import { createTurnStream } from "../../lib/turnStream";
+import type { ServerStats } from "../../lib/turnStats";
 import StatsBar from "../../components/console/StatsBar";
 import CollapseAllFeeds from "../../components/console/CollapseAllFeeds";
 import SourceViewer from "../../components/console/SourceViewer";
 import ContextMeter from "../../components/console/ContextMeter";
 import DockMeta from "../../components/console/DockMeta";
-import ApprovalCard, { ApprovalReceipt, groupApprovals } from "../../components/console/ApprovalCard";
-import QuestionCard from "../../components/console/QuestionCard";
-import GoalCard from "../../components/console/GoalCard";
 import FolderPicker from "../../components/console/FolderPicker";
-import Composer, { approvalPayload, type ApprovalMode, type ComposerDoc, type ComposerRef, type ComposerValue } from "../../components/console/Composer";
+import Composer, { approvalPayload, type ComposerRef, type ComposerValue } from "../../components/console/Composer";
 import ArtifactRail, { type RailApproval, type RailTodo } from "../../components/console/ArtifactRail";
 import FollowUps from "../../components/console/FollowUps";
-import AnswerActions from "../../components/console/AnswerActions";
-import AnswerFiles from "../../components/console/AnswerFiles";
 import FilePreview from "../../components/console/FilePreview";
 import LiveDock from "../../components/console/LiveDock";
 import {
-  answerResetDiscards,
-  ivyeaAgentChat,
   ivyeaAgentChatStream,
   ivyeaAgentSessionLive,
   ivyeaAwaitSessionAnswer,
   ivyeaChatCancel,
-  ivyeaChatInject,
   ivyeaChatPermission,
   ivyeaChatQuestion,
   ivyeaChatRewind,
@@ -62,55 +45,35 @@ import {
   type IvyeaChatAttachment,
   type IvyeaContextUsage,
   type IvyeaFileChange,
-  type IvyeaGoalState,
-  type IvyeaAutoDecision,
   type IvyeaPermissionRequest,
   type IvyeaQuestionRequest,
 } from "../../api/ivyeaAgent";
 import {
-  CONSOLE_PRESETS_CHANGED,
-  consolePresets,
-  consoleWorkspaceCreate,
   consoleSessionApprovals,
   consoleSessionFiles,
-  consoleSessionImport,
-  consoleSessions,
   notifyConsoleSessionsChanged,
   type ConsoleFile,
-  type ConsolePreset,
 } from "../../api/consoleSessions";
-import {
-  ivyeaAgentStatus,
-  ivyeaOpsTools,
-  ivyeaSkills,
-  visionDescribe,
-  type IvyeaSkillInfo,
-} from "../../api/ivyeaAgentAdmin";
-import {
-  ivyeaKnowledgeFile,
-  ivyeaKnowledgeFiles,
-  ivyeaKnowledgeUpload,
-  ivyeaSessionFile,
-} from "../../api/ivyeaKnowledge";
+import { visionDescribe } from "../../api/ivyeaAgentAdmin";
+import { ivyeaKnowledgeFile } from "../../api/ivyeaKnowledge";
 import { splitModelId } from "../../components/console/ModelPicker";
 import { getSettings, patchSettings } from "../../api/settings";
 import { errText } from "../../lib/errText";
 import { openSettings } from "../../lib/settingsNav";
-import { openLightbox } from "../../lib/lightbox";
-import { insightJob } from "../../api/insight";
+import { PREFS_KEY, loadPrefs, uid, type Prefs, type Turn } from "./consoleModel";
 import {
-  PREFS_KEY,
-  QUEUE_KEY,
-  atLeast,
-  LEGACY_ASSISTANT_KEY,
-  LEGACY_IMPORTED_KEY,
-  type Turn,
-  turnClockText,
-  type QueuedFollowUp,
-  type Prefs,
-  loadPrefs,
-  uid,
-} from "./consoleModel";
+  assignFilesToTurns,
+  previousQuestion,
+  rewindConfirmMessage,
+  sessionStatsOf,
+  withApprovalDecision,
+} from "./console/derive";
+import { useConsoleCatalog } from "./console/useConsoleCatalog";
+import { useFollowUps } from "./console/useFollowUps";
+import { useFollowUpQueue } from "./console/useFollowUpQueue";
+import { useSessionAttachments } from "./console/useSessionAttachments";
+import { useLegacyAssistantImport } from "./console/useLegacyAssistantImport";
+import { AssistantTurnView, UserTurnView } from "./console/TurnViews";
 
 /**
  * 嵌入模式（右下角悬浮球用）。
@@ -147,20 +110,15 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   const [composer, setComposer] = useState<ComposerValue>({ text: "", ...prefs.current });
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
-  // 轮次跑着的时候用户又说的话。空数组 = 没有待处理的追加指令。
-  const [queue, setQueue] = useState<QueuedFollowUp[]>([]);
-  // 队列落地：关标签页 / 刷新之后，还没发出去的那几句要还在。
-  // **只恢复"还没进 agent"的那些**：已经插进某一轮的（injected）属于那一轮，
-  // 恢复出来会让用户以为它还没发。
   // 正在请求 agent 停这一轮（按钮转成"正在停止…"，防连点）。
   const [stopping, setStopping] = useState(false);
   const stoppingRef = useRef(false);
   /** 这一轮是被停掉的 —— 收尾时据此跳过跟进建议。 */
   const cancelledRef = useRef(false);
-  /** 已经从盘上恢复过待发队列的那个会话格子。没恢复完不许写盘（见下面两个 effect）。 */
-  const restoredQueueRef = useRef<string>("");
   const [sessionId, setSessionId] = useState("");
-  const [model, setModel] = useState("");
+  // 技能 / 预设 / 主脑与 agent 版本能力 / @ 资料 / 工作区：见 console/useConsoleCatalog
+  const catalog = useConsoleCatalog(notify);
+  const { model, setModel, modelSwitchable, agentTakesAttachments, workspaces } = catalog;
   /**
    * 本会话选中的主脑（`provider:model`），逐轮下发。"" = 跟随 agent 的全局主脑。
    *
@@ -168,8 +126,6 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
    * 正在跑的定时任务一起换掉。想改全局走模型面板里的「设为默认」。
    */
   const [modelPick, setModelPick] = useState(prefs.current.model || "");
-  /** agent 认不认 payload.model（≥ v1.15.4）。老版本会忽略它 —— 那就别给假开关。 */
-  const [modelSwitchable, setModelSwitchable] = useState(false);
   const [readOnly, setReadOnly] = useState(true);
   const [usage, setUsage] = useState<any>(null);
   // 本会话的上下文占用。agent 每轮发两次（开跑前 + 收尾），老 agent 一次都不发 ——
@@ -190,10 +146,14 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   const [sessionFiles, setSessionFiles] = useState<ConsoleFile[]>([]);
   /** 点开预览的那个产物。抽屉只有一个，和 SourceViewer 同理。 */
   const [previewFile, setPreviewFile] = useState<ConsoleFile | null>(null);
-  const [followUps, setFollowUps] = useState<string[]>([]);
-  const [followLoading, setFollowLoading] = useState(false);
-  const [followEnabled, setFollowEnabled] = useState(prefs.current.followUps !== false);
-  const [attaching, setAttaching] = useState(false);
+  // 跟进建议（见 console/useFollowUps）
+  const follow = useFollowUps(prefs.current.followUps !== false);
+  const { setItems: setFollowUps } = follow;
+  // 会话附件；报告页「在任务台追问」带着 ?insight= 进来时那份报告也走这里。
+  // 地址栏参数在下面那个预填 effect 里会被抹掉，所以首个渲染时就先记下来。
+  const [insightToAttach] = useState(() => (embedded ? "" : new URLSearchParams(location.search).get("insight") || ""));
+  const attachments = useSessionAttachments(notify, insightToAttach);
+  const { docs, setDocs } = attachments;
 
   /**
    * 一有文件写出来就把服务端索引取回来（拿的是 id / 大小 / 还在不在 —— 下载按钮要用）。
@@ -212,52 +172,16 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
     return () => window.clearTimeout(t);
   }, [sessionId, fileChanges.length]);
 
-  /**
-   * 产物归到哪一轮 —— 按时间，不按 id。
-   *
-   * 库里虽然记了 turn_id，但页面上的轮次 id 是前端自己生成的（uid()），
-   * 恢复历史会话时更是重新缝出来的，两边对不上。而每一轮的结束时刻是有的：
-   * 一个文件属于**第一个"结束时刻不早于它"的回答**。正在跑的那一轮没有
-   * endedAt，于是刚写出来的文件自然落到它下面 —— 这正是最常见的那一幕：
-   * 跑完当场就想把东西拿走。
-   */
-  const filesByTurn = useMemo(() => {
-    const map = new Map<string, ConsoleFile[]>();
-    const answers = turns.filter((t) => t.role === "assistant");
-    if (!answers.length || !sessionFiles.length) return map;
-    const last = answers[answers.length - 1];
-    for (const f of [...sessionFiles].sort((a, b) => a.last_seen - b.last_seen)) {
-      const at = f.last_seen * 1000;
-      // 3 秒宽容：落库时刻和轮次结束时刻来自不同的时钟读数，卡死会把
-      // 收尾那一刻写出来的文件推到下一轮去。
-      const owner = answers.find((t) => (t.endedAt ?? Infinity) + 3000 >= at) || last;
-      const arr = map.get(owner.id);
-      if (arr) arr.push(f); else map.set(owner.id, [f]);
-    }
-    return map;
-  }, [turns, sessionFiles]);
+  /** 产物归到哪一轮（按时间，见 console/derive.assignFilesToTurns）。 */
+  const filesByTurn = useMemo(() => assignFilesToTurns(turns, sessionFiles), [turns, sessionFiles]);
 
   // 历史会话按轮分页：`from` 是本页最早的轮号，取更早一页时当游标传回去。
   const [earlier, setEarlier] = useState<{ hasMore: boolean; from: number; loading: boolean }>(
     { hasMore: false, from: 0, loading: false });
 
-  const [skills, setSkills] = useState<IvyeaSkillInfo[]>([]);
-  const [presets, setPresets] = useState<ConsolePreset[]>([]);
   const isAdmin = role === "admin";
-  const [workspaces, setWorkspaces] = useState<string[]>(["默认工作区"]);
-  const [wsPaths, setWsPaths] = useState<Record<string, string>>({});
-  const [references, setReferences] = useState<ComposerRef[]>([]);
   const [picked, setPicked] = useState<ComposerRef[]>([]);
   const [images, setImages] = useState<string[]>([]);
-  /** 这一轮要带下去的会话附件（文档）。**不入知识库**，发完就随轮次留在存档里。 */
-  const [docs, setDocs] = useState<ComposerDoc[]>([]);
-  /**
-   * 这台机器上的 agent 认不认识 `attachments`（≥ v1.15.3）。
-   *
-   * 认识：附图的文字版进 user 消息，跟着历史走；不认识（或问不到版本）：退回老路子
-   * 塞 system —— 那样只有贴图那一轮有效，但总好过整段丢掉。
-   */
-  const [agentTakesAttachments, setAgentTakesAttachments] = useState(false);
   const [loadingSession, setLoadingSession] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -272,16 +196,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
    * 存在过），把它们混进本地聚合只会让轮数和步数翻倍。所以本地只聚合 live 的轮，
    * 已落盘的那些由 serverStats 代表。老 agent 没有 stats 时行为与改动前一致。
    */
-  const sessionStats = useMemo(() => {
-    // 这条会话有没有落盘的累计账？**这次改动之前存下的会话一条都没有**，老 agent
-    // 也不回报。那时候必须退回改动前的算法（把恢复出来的轮也算上），否则打开一条
-    // 旧会话，统计条会从"几轮几步"直接变成空白 —— 为了新增一项而弄丢已有的那项，
-    // 是这次改动最容易犯的错。
-    const hasServer = !!serverStats && (serverStats.turns || 0) > 0;
-    const live = aggregateStats(
-      turns.filter((t) => t.role === "assistant" && (!hasServer || !t.restored)));
-    return hasServer ? mergeStats(serverStats, live) : live;
-  }, [turns, serverStats]);
+  const sessionStats = useMemo(() => sessionStatsOf(turns, serverStats), [turns, serverStats]);
   /** 正在跑的那一轮 —— 状态坞的数据源。流式期间它永远是最后一条。 */
   const liveTurn = useMemo(
     () => [...turns].reverse().find((t) => t.role === "assistant" && t.running),
@@ -297,94 +212,16 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       approval: composer.approval,
       skill: composer.skill,
       model: modelPick,
-      followUps: followEnabled,
+      followUps: follow.enabled,
       preset: composer.preset || "",
       system: composer.system || "",
     };
     prefs.current = next;
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
   }, [composer.workspace, composer.approval, composer.skill, composer.preset, composer.system,
-      modelPick, followEnabled]);
+      modelPick, follow.enabled]);
 
-  // ── 能力目录：板块工具的中文 title 是步骤芯片的文案来源 ────────────────────
-  useEffect(() => {
-    let alive = true;
-    ivyeaOpsTools()
-      .then((d) => { if (alive && d?.tools) primeOpsToolLabels(d.tools); })
-      .catch(() => void 0);   // 目录拿不到只是芯片显示英文名，不影响对话
-    ivyeaSkills()
-      .then((d) => { if (alive && Array.isArray(d?.skills)) setSkills(d.skills); })
-      .catch(() => void 0);   // /skills 代理是后续阶段的事，这里 404 属正常
-    consolePresets()
-      .then((d) => { if (alive) setPresets(d); })
-      .catch(() => void 0);   // 没有预设不影响开一轮
-    // 当前主脑模型 + agent 版本。agent ≥ v1.15.4 认 payload.model，所以那枚 chip
-    // 现在是**真的选择器**（逐轮下发，只影响这条会话）；更老的版本会忽略这个字段，
-    // 那时它退回信息位 + 去系统配置的入口。
-    ivyeaAgentStatus()
-      .then((d) => {
-        if (!alive) return;
-        const m = (d?.health as any)?.model || {};
-        setModel(String(m.model || m.label || ""));
-        const ver = String((d?.health as any)?.version || "");
-        setAgentTakesAttachments(atLeast(ver, "1.15.3"));
-        // 老 agent 收到 model 字段会直接忽略：那时给下拉框就是个假开关（选了别的
-        // 模型、跑的还是老模型，还没有任何提示）。所以按版本决定给不给。
-        setModelSwitchable(atLeast(ver, "1.15.4"));
-      })
-      .catch(() => void 0);
-    // @ 可引用的东西：知识卡 + 上传件。取不到就没有 @ 菜单，不影响别的。
-    ivyeaKnowledgeFiles(200)
-      .then((d) => {
-        if (!alive) return;
-        const cards = (d.cards || []).map((c) => ({
-          id: c.id, title: c.title || c.id, path: c.path || "",
-        })).filter((c) => c.path);
-        const ups = (d.uploads || []).map((u) => ({ id: u.path, title: u.name, path: u.path }));
-        setReferences([...cards, ...ups].slice(0, 300));
-      })
-      .catch(() => void 0);
-    consoleSessions()
-      .then((d) => {
-        if (!alive) return;
-        const names = (d.workspaces || []).map((w) => w.name);
-        if (names.length) setWorkspaces(names);
-        setWsPaths(Object.fromEntries((d.workspaces || []).map((w) => [w.name, w.path || ""])));
-      })
-      .catch(() => void 0);
-    return () => { alive = false; };
-  }, []);
-
-  // 老 AI 问答页留在 localStorage 里的历史，搬一次家进会话库。
-  //
-  // 这段原来长在 AI 问答页上，那页收进任务台后必须跟着搬 —— 否则谁的浏览器没在
-  // 那页删掉之前打开过它，那份记录就永远躺在 localStorage 里进不来了。
-  // **按 id 幂等**（服务端按 id 覆盖写），localStorage 标记只是省一次请求。
-  useEffect(() => {
-    if (localStorage.getItem(LEGACY_IMPORTED_KEY)) return;
-    let legacy: any[] = [];
-    try {
-      const raw = localStorage.getItem(LEGACY_ASSISTANT_KEY);
-      const v = raw ? JSON.parse(raw) : [];
-      legacy = (Array.isArray(v) ? v : []).filter((x) => x?.id && x.turns?.length);
-    } catch { return; }
-    if (!legacy.length) { localStorage.setItem(LEGACY_IMPORTED_KEY, "0"); return; }
-    void (async () => {
-      try {
-        const r = await consoleSessionImport("assistant", legacy.map((x) => ({
-          id: String(x.id).replace(/[^A-Za-z0-9_-]/g, ""),
-          created: Math.floor((x.updatedAt || Date.now()) / 1000),
-          messages: (x.turns || [])
-            .filter((t: any) => t?.content?.trim())
-            .map((t: any) => ({ role: t.role, content: t.content })),
-        })).filter((x) => x.id && x.messages.length));
-        localStorage.setItem(LEGACY_IMPORTED_KEY, String(r.count));
-        if (r.count) notifyConsoleSessionsChanged();
-      } catch {
-        // 不标记，下次进任务台再试
-      }
-    })();
-  }, []);
+  useLegacyAssistantImport();
 
   // ── 跟随滚动 ─────────────────────────────────────────────────────────────
   //
@@ -392,7 +229,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   // 位置判据在流式输出下必输 —— scroll 事件是异步派发的，每个 token 都会抢先把
   // scrollTop 拍回底部，用户往上翻的那一下永远量不到，手一松就被扯下来。
   const { atBottom, scrollToBottom, scrollTo, setFollow } =
-    useStickToBottom(bodyRef, [turns, followUps]);
+    useStickToBottom(bodyRef, [turns, follow.items]);
 
   // 新一轮发出后，把那条问题滚到视野顶端（只做一次）。
   const pendingTopRef = useRef<string>("");
@@ -416,25 +253,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   // 选一个目录就够了，名字取目录名 —— 原来连弹两个浏览器原生输入框，还要人手敲绝对路径。
   const [pickingWs, setPickingWs] = useState(false);
   const newWorkspace = useCallback(() => setPickingWs(true), []);
-  const createWorkspace = useCallback(async (path: string) => {
-    const base = path.split(/[\\/]/).filter(Boolean).pop() || "工作区";
-    let name = base;
-    for (let n = 2; workspaces.includes(name); n++) name = `${base} ${n}`;
-    try {
-      await consoleWorkspaceCreate(name, path);
-      const d = await consoleSessions();
-      const rows = d.workspaces || [];
-      if (rows.length) setWorkspaces(rows.map((w) => w.name));
-      setWsPaths(Object.fromEntries(rows.map((w) => [w.name, w.path || ""])));
-      patch({ workspace: name });
-      notifyConsoleSessionsChanged();
-      notify("success", `已建好并切到「${name}」`);
-    } catch (e) {
-      notify("error", errText(e, "没有建成"));
-    }
-    // patch 定义在后面，函数体里用得到、依赖数组里还取不到
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaces, notify]);
+  const createWorkspace = (path: string) =>
+    catalog.createWorkspace(path, (name) => setComposer((c) => ({ ...c, workspace: name })));
 
   // ── 侧边栏「新建任务」────────────────────────────────────────────────────
   const resetSession = useCallback(() => {
@@ -597,15 +417,9 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       if (!plan.ok) { notify("error", plan.detail || "没法回退"); return; }
       const restore = plan.restore || [];
       const bad = [...(plan.conflicts || []), ...(plan.skipped || [])];
-      const base = (p: string) => p.split(/[\\/]/).pop() || p;
-      const list = (rows: { path: string }[]) =>
-        rows.slice(0, 5).map((x) => base(x.path)).join("、") + (rows.length > 5 ? ` 等 ${rows.length} 个` : "");
       const go = await confirm({
         title: "回到这句话之前？",
-        message: "这句话和它后面的对话会删掉，这句话会放回输入框。"
-          + (restore.length ? `\n\n这些文件恢复到当时的样子：${list(restore)}。` : "")
-          + (bad.length ? `\n\n这些文件之后又被改过，**不会动**：${list(bad)}。`.replace(/\*\*/g, "") : "")
-          + "\n\n已经发出去的邮件、改过的广告、工作台里的数据不会跟着撤销。",
+        message: rewindConfirmMessage(restore, bad),
         confirmText: "回到这里", danger: true, icon: "↺",
       });
       if (!go) return;
@@ -721,9 +535,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   // ── 审批决策 ─────────────────────────────────────────────────────────────
   const decide = useCallback(async (turnId: string, req: IvyeaPermissionRequest, choice: string) => {
     // 先乐观落地，避免用户以为没点上；失败再回退成未决。
-    patchTurn(turnId, (t) => ({
-      approvals: (t.approvals || []).map((a) => (a.req.request_id === req.request_id ? { ...a, decision: choice } : a)),
-    }));
+    patchTurn(turnId, (t) => withApprovalDecision(t, req.request_id, choice));
     try {
       await ivyeaChatPermission({ request_id: req.request_id, session_id: req.session_id || sessionId, choice });
       setRailApprovals((prev) => [...prev, { title: req.title || req.op_type, decision: choice, at: Date.now() }]);
@@ -738,46 +550,14 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       }
       // 404 = 已超时失效或 ops 重启丢了登记。同样不该退回未决 —— 它永远不会成功了。
       if (status === 404) {
-        patchTurn(turnId, (t) => ({
-          approvals: (t.approvals || []).map((a) => (a.req.request_id === req.request_id ? { ...a, decision: "abort" } : a)),
-        }));
+        patchTurn(turnId, (t) => withApprovalDecision(t, req.request_id, "abort"));
         notify("error", "这条审批已失效（超时或服务重启），那一步没有执行。");
         return;
       }
-      patchTurn(turnId, (t) => ({
-        approvals: (t.approvals || []).map((a) => (a.req.request_id === req.request_id ? { ...a, decision: undefined } : a)),
-      }));
+      patchTurn(turnId, (t) => withApprovalDecision(t, req.request_id, undefined));
       notify("error", errText(e, "提交审批失败，请重试"));
     }
   }, [patchTurn, sessionId, notify]);
-
-  // ── 跟进建议：一次无工具的廉价文本轮次，失败静默 ─────────────────────────
-  const loadFollowUps = useCallback(async (question: string, answer: string) => {
-    if (!answer.trim() || !followEnabled) return;
-    setFollowLoading(true);
-    try {
-      const res = await ivyeaAgentChat({
-        message:
-          "下面是一轮亚马逊运营对话。请只输出 3 条用户接下来最可能想问的问题，" +
-          "每行一条、不要编号、不要解释，每条不超过 20 个字。\n\n" +
-          `【用户问】${question.slice(0, 500)}\n【回答摘要】${answer.slice(0, 1500)}`,
-        use_tools: false,
-        persist: false,
-        inject_retrieval: false,
-        plan_mode: true,
-      });
-      const lines = String(res?.text || "")
-        .split("\n")
-        .map((s) => s.replace(/^[\s\-*•\d.、)]+/, "").trim())
-        .filter((s) => s.length >= 4 && s.length <= 40)
-        .slice(0, 3);
-      setFollowUps(lines);
-    } catch {
-      setFollowUps([]);   // 跟进建议是锦上添花，出错绝不打扰用户
-    } finally {
-      setFollowLoading(false);
-    }
-  }, []);
 
   // ── 发一轮 ───────────────────────────────────────────────────────────────
   const send = useCallback(async (raw?: string) => {
@@ -1039,12 +819,12 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
     notifyConsoleSessionsChanged();     // 新会话进左栏 / 已有会话更新时间
     const answered = recovered || stream.text();
     // 被用户停掉的轮次不跑跟进建议：那是**又一次模型调用**，而他刚说的是"别做了"。
-    if (answered.trim() && !cancelledRef.current) void loadFollowUps(text, answered);
+    if (answered.trim() && !cancelledRef.current) void follow.load(text, answered);
     cancelledRef.current = false;
     // images / picked 必须在依赖里：send 里读了它们。漏掉的话这个回调会闭包住
     // 旧值 —— 贴完图不打字直接发，图就丢了（之前靠"总会先打字"侥幸没暴露）。
   }, [composer, busy, sessionId, images, docs, picked, agentTakesAttachments,
-      patchTurn, notify, loadFollowUps]);
+      patchTurn, notify, follow.load]);
 
   /**
    * 点正文里的图 → 收进输入框，作为下一轮的原图。
@@ -1066,104 +846,11 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
     });
   }, [notify]);
 
-  const toggleFollowUps = (next: boolean) => {
-    setFollowEnabled(next);
-    if (!next) setFollowUps([]);
-    try {
-      const raw = localStorage.getItem(PREFS_KEY);
-      const cur = raw ? JSON.parse(raw) : {};
-      localStorage.setItem(PREFS_KEY, JSON.stringify({ ...cur, followUps: next }));
-    } catch { /* 存不下就只影响这一次会话，不值得打扰用户 */ }
-  };
 
-  /**
-   * 轮次跑着的时候用户又说的话。
-   *
-   * 两条去处，界面上分得很清（用户必须知道自己那句话什么时候起作用）：
-   *   · 这条会话此刻有活轮 → agent 收下，在两个工具步之间插进**当前这一轮**，
-   *     模型下一步就看得见；
-   *   · 没有活轮（老 agent、或这一轮刚好收尾了）→ 排队，本轮一结束就当下一轮发出去。
-   *
-   * "说出去的话到底进没进去"必须有准信：`accepted` 才算送达，收到 agent 的
-   * `injected` 事件（带同一个 id）才算真被读到。没被读到的，收尾时一律补发 ——
-   * 宁可晚一轮，也不能无声吞掉一句用户说过的话。
-   */
-  const followUp = useCallback(async (raw: string) => {
-    const text = raw.trim();
-    if (!text) return;
-    const id = uid();
-    setQueue((q) => [...q, { id, text, state: "sending" }]);
-    if (!sessionId) {
-      setQueue((q) => q.map((it) => (it.id === id ? { ...it, state: "queued" } : it)));
-      return;
-    }
-    try {
-      const out = await ivyeaChatInject({ session_id: sessionId, text });
-      setQueue((q) => q.map((it) => (it.id === id
-        ? (out?.accepted
-            ? { ...it, state: "injected" as const, agentId: String(out?.item?.id || "") }
-            : { ...it, state: "queued" as const })
-        : it)));
-      if (!out?.accepted && out?.reason && out.reason !== "no_live_turn") {
-        notify("warn", `这句话没能插进当前这一轮（${out.reason}），已排到下一轮。`);
-      }
-    } catch (e: any) {
-      // 送不进去不等于这句话作废 —— 排队，本轮结束后照发。
-      setQueue((q) => q.map((it) => (it.id === id ? { ...it, state: "queued" } : it)));
-      notify("warn", errText(e, "追加指令没送进这一轮，已排到下一轮"));
-    }
-  }, [sessionId, notify]);
 
-  /**
-   * 一轮结束：把**没被这一轮读到的**追加指令当成下一轮发出去。
-   *
-   * 认领靠 agent 回的 id（`injected` 事件里的那个），不靠文本比对 —— 事件里的文本
-   * 经过脱敏，可能和用户打的字不完全一样，比文本会漏认，漏认就是重复发一遍。
-   */
-  useEffect(() => {
-    if (busy || !queue.length) return;
-    const consumed = new Set(
-      turns.flatMap((t) => (t.injected || []).map((i) => i.id).filter(Boolean)),
-    );
-    const leftovers = queue.filter((q) => !q.agentId || !consumed.has(q.agentId));
-    setQueue([]);
-    if (leftovers.length) void send(leftovers.map((q) => q.text).join("\n"));
-  }, [busy, queue, turns, send]);
-
-  // 读盘：打开/切到一条会话时，把上次没发出去的接回来。
-  // 放进队列即可 —— 补发那条 effect 会在不忙的时候把它们发出去。
-  useEffect(() => {
-    const key = QUEUE_KEY + ":" + (sessionId || "new");
-    let saved: QueuedFollowUp[] = [];
-    try { saved = JSON.parse(localStorage.getItem(key) || "[]"); } catch { /* 读不出就当没有 */ }
-    if (Array.isArray(saved) && saved.length) {
-      setQueue((cur) => {
-        const seen = new Set(cur.map((q) => q.text));
-        const back = saved
-          .filter((q) => q && typeof q.text === "string" && q.text.trim() && !seen.has(q.text))
-          .map((q) => ({ id: uid(), text: q.text, state: "queued" as const }));
-        return back.length ? [...cur, ...back] : cur;
-      });
-    }
-    // **恢复完才允许写盘。** 顺序反过来的话，挂载时那次"队列是空的"会先把盘上
-    // 那份删掉，紧接着才去读 —— 读到的自然是空的，于是关页面前排的那几句
-    // 每次都恰好在恢复前一刻被自己抹掉（这条是 E2E 当场抓出来的）。
-    restoredQueueRef.current = key;
-  }, [sessionId]);
-
-  // 写盘：队列一变就存（按会话分格；没有会话 id 时用一个通用格子，
-  // 因为那种情况下这句话本来就是要当成"下一轮"发出去的）。
-  useEffect(() => {
-    const key = QUEUE_KEY + ":" + (sessionId || "new");
-    if (restoredQueueRef.current !== key) return;      // 见上面那段：先恢复，后写盘
-    try {
-      // 已经被这一轮收下的（injected）属于那一轮，不进待发盘 —— 留着的话刷新之后
-      // 会被当成"还没发"再发一遍。
-      const keep = queue.filter((q) => q.state !== "injected");
-      if (keep.length) localStorage.setItem(key, JSON.stringify(keep));
-      else localStorage.removeItem(key);
-    } catch { /* 存不下就退回内存态，不该打扰用户 */ }
-  }, [queue, sessionId]);
+  // 轮次跑着的时候用户又说的话：插进当前这一轮或排到下一轮（见 console/useFollowUpQueue）
+  const followQueue = useFollowUpQueue({ sessionId, busy, turns, send, notify });
+  const { queue } = followQueue;
 
   /** 回答一张选项卡。答不上去（超时/已被别的页签答了）就照实说，别装作点成功了。 */
   const answerQuestion = useCallback(async (
@@ -1217,8 +904,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       const out = await ivyeaChatCancel({ session_id: sid });
       if (out?.cancelled) {
         // 排着的追加指令一并作废：任务都不想做了，那几句话更不该自己跑起来。
-        const dropped = queue.length;
-        setQueue([]);
+        const dropped = followQueue.clear();
         notify("info", dropped
           ? `已停止这一轮，${dropped} 条待发的追加指令也一并取消。已经跑出来的内容都留着。`
           : "已停止这一轮。已经跑出来的内容都留着。");
@@ -1240,67 +926,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       stoppingRef.current = false;
       setStopping(false);
     }
-  }, [sessionId, queue.length, notify]);
+  }, [sessionId, followQueue.clear, notify]);
 
-  /**
-   * 选了一份文档（非图片）。**默认只带进这一轮对话，不进知识库。**
-   *
-   * 此前这里无条件调 ivyeaKnowledgeUpload(confirm, rebuild)：任何文件一上传就进库
-   * 并重建索引，还往输入框里塞一句"已加进知识库"。用户的原话是「有些文件只是会话的
-   * 时候用，并不需要纳入知识库」—— 那条路根本没有出口。
-   *
-   * 现在默认是"用完就没"，想长期留着是附件胶囊上的一个**显式按钮**（docToKnowledge）。
-   * 也不再往输入框里代写文字了：那是用户的输入框，附件的状态该由附件栏自己表达。
-   */
-  const attach = useCallback(async (file: File) => {
-    setAttaching(true);
-    try {
-      const got = await ivyeaSessionFile(file);
-      setDocs((prev) => (prev.length >= 4
-        ? (notify("warn", "一轮最多带 4 份附件，先去掉一份再加。"), prev)
-        : [...prev, { ...got, file }]));
-    } catch (e: any) {
-      notify("error", errText(e, "读取文件失败"));
-    } finally {
-      setAttaching(false);
-    }
-  }, [notify]);
-
-  /** 附件胶囊上的「收进知识库」—— 显式动作才入库、才重建索引。 */
-  const docToKnowledge = useCallback(async (index: number) => {
-    const d = docs[index];
-    if (!d) return;
-    try {
-      await ivyeaKnowledgeUpload({ file: d.file, title: d.name, sourceType: "user",
-                                   tags: "", confirm: true, rebuild: true });
-      notify("success", `已把「${d.name}」收进知识库（这一轮照样带着它）`);
-    } catch (e: any) {
-      notify("error", errText(e, "收进知识库失败"));
-    }
-  }, [docs, notify]);
-
-  // 报告页「在任务台追问」带着 ?insight=<任务id> 进来：把那份报告的 Markdown 正文当成
-  // 一份会话附件挂上（和手动加附件同一条路：只给这一轮用，不进知识库）。地址栏参数在上面
-  // 那个预填 effect 里会被抹掉，所以首个渲染时就先记下来。
-  const [insightToAttach] = useState(() => (embedded ? "" : new URLSearchParams(location.search).get("insight") || ""));
-  useEffect(() => {
-    if (!insightToAttach) return;
-    let alive = true;
-    (async () => {
-      try {
-        const job = await insightJob(insightToAttach);
-        if (!alive) return;
-        if (!job.report_md) { notify("warn", "这份报告还没生成完，没能带过来"); return; }
-        const name = `${(job.title || "报告").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60)}.md`;
-        await attach(new File([job.report_md], name, { type: "text/markdown" }));
-      } catch (e: any) {
-        if (alive) notify("error", errText(e, "没能把报告带过来"));
-      }
-    })();
-    return () => { alive = false; };
-    // 只在进页面时挂一次
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   /**
    * 把选中的模型写成**全局默认**（写 ops 的系统配置，再由后端下推给 agent）。
@@ -1337,28 +964,28 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       value={composer}
       onChange={patch}
       onSubmit={() => void send()}
-      onFollowUp={(text) => void followUp(text)}
+      onFollowUp={(text) => void followQueue.followUp(text)}
       stopping={stopping}
       queue={queue}
-      onQueueRemove={(id) => setQueue((q) => q.filter((it) => it.id !== id))}
+      onQueueRemove={followQueue.remove}
       onStop={stop}
-      onAttach={attach}
+      onAttach={attachments.attach}
       busy={busy}
-      attaching={attaching}
-      skills={skills}
+      attaching={attachments.attaching}
+      skills={catalog.skills}
       workspaces={workspaces}
-      workspacePaths={wsPaths}
+      workspacePaths={catalog.wsPaths}
       onNewWorkspace={isAdmin ? newWorkspace : undefined}
-      references={references}
+      references={catalog.references}
       picked={picked}
       onPickedChange={setPicked}
       scenes={scenes}
-      presets={presets}
+      presets={catalog.presets}
       onNewTask={resetSession}
       images={images}
       docs={docs}
       onDocsChange={setDocs}
-      onDocToKnowledge={docToKnowledge}
+      onDocToKnowledge={attachments.toKnowledge}
       onImagesChange={setImages}
       modelLabel={model}
       modelValue={modelPick}
@@ -1436,229 +1063,33 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
                     </button>
                   </div>
                 )}
-                {turns.map((t, ti) =>
-                  t.role === "user" ? (
-                    <div className="cc-user" key={t.id} data-turn={t.id}>
-                      <div className="cc-user-col">
-                        {/* 我发的图。它在气泡**上面**：先看到发了什么图，再看到问了什么，
-                            和输入框里的排布一致。历史会话里取的是原图句柄，图被清理掉
-                            （只留最近 200 张）时不留一块碎图，直接把这一格摘掉。 */}
-                        {!!t.images?.length && (
-                          <div className="cc-user-imgs">
-                            {t.images.map((src, i) => (
-                              <img key={i} src={src} alt="附图" loading="lazy" title="点击查看原图"
-                                   onClick={() => openLightbox(
-                                     (t.images ?? []).map((u) => ({ src: u, alt: "附图" })), i)}
-                                   onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-                            ))}
-                          </div>
-                        )}
-                        {/* 我带的附件。和图一样放在气泡上面 —— 先看到带了什么，
-                            再看到问了什么。只显示文件名：正文是注入给模型的几万字，
-                            摆进气泡就是把整份 PDF 糊在自己脸上。 */}
-                        {!!t.docs?.length && (
-                          <div className="cc-user-docs">
-                            {t.docs.map((d, i) => (d.url ? (
-                              /* 有原件就能下回来。`download` 让浏览器存盘而不是打开 ——
-                                 出口那边也钉了 attachment，这里只是把文件名带上。 */
-                              <a key={i} className="cc-user-doc" href={`${d.url}?filename=${encodeURIComponent(d.name)}`}
-                                 download={d.name} title={`会话附件（未入知识库），点击下载：${d.name}`}>
-                                <Icon name="file" size={12} />{d.name}
-                              </a>
-                            ) : (
-                              /* 老会话没有原件句柄 —— 显示成纯文字，而不是一个点了 404 的链接。 */
-                              <span key={i} className="cc-user-doc" title={`会话附件（未入知识库）：${d.name}`}>
-                                <Icon name="file" size={12} />{d.name}
-                              </span>
-                            )))}
-                          </div>
-                        )}
-                        {!!t.text && <div className="cc-bubble">{t.text}</div>}
-                        {/* 发出这句话的时刻。一轮动辄几十分钟，"我是什么时候让它做
-                            这件事的"是回看会话时最先要找的坐标。 */}
-                        {(!!t.at || (!!sessionId && !!t.text && !busy)) && (
-                          <div className="cc-user-time">
-                            {!!sessionId && !!t.text && !busy && (
-                              <button type="button" className="cc-rewind" onClick={() => void rewindTo(t)}
-                                      title="回到这句话之前：后面的对话删掉，Agent 在那之后改过的文件恢复原样">
-                                <Icon name="rewind" size={12} /> 回到这里
-                              </button>
-                            )}
-                            {!!t.at && clockText(t.at, true)}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="cc-ai wb-enter" key={t.id}>
-                      {/*
-                        * 目标模式的验收清单摆在**这一轮的最上面** —— 它是这一轮的
-                        * 总纲（"什么时候才算完"），而不是收尾时的一份附录。跑着的时候
-                        * 用户最需要看的就是它：还剩几条、卡在哪一条。
-                        */}
-                      {!!t.goal?.criteria?.length && <GoalCard goal={t.goal} />}
-                      {/* 正文与执行过程按发生顺序交错 —— 说一段、做几件事、再说一段。
-                          见 components/console/TurnBody 顶部那段"为什么要交错"。 */}
-                      <TurnBody
-                        turnKey={t.id}
-                        text={t.text}
-                        segments={t.segments}
-                        steps={t.steps || []}
-                        thoughts={t.thoughts || []}
-                        skills={t.skills || []}
-                        memoryRecall={t.memoryRecall || []}
-                        elapsedMs={t.elapsedMs}
-                        running={t.running}
-                        failed={t.failed}
-                        liveThought={t.reasoning}
-                        stage={t.stage}
-                        onPickImage={pickAnswerImage}
-                      />
-                      {/* 这一轮跑出来的文件。跑的过程中就显示 —— 文件一落盘就该
-                          能拿走，不必等整轮说完。 */}
-                      <AnswerFiles
-                        files={filesByTurn.get(t.id) || []}
-                        onOpen={setPreviewFile}
-                      />
-                      {/*
-                        * 正文和输入框之间的收尾。跑的过程中不出现 —— 正在写的一段
-                        * 话底下挂一排"复制/重新生成"，等于请用户复制一份还没写完的
-                        * 东西。跑完了才给。
-                        */}
-                      {t.text && !t.running && !t.failed && (
-                        <AnswerActions
-                          text={t.text}
-                          meta={turnClockText(t)}
-                          onRegenerate={
-                            // 往回找**最近的**那条提问，不能只看前面一格：一次提问
-                            // 常常对应好几个 assistant 轮次（agent 边做边说，中间
-                            // 插着执行过程），那时候前一格是 assistant，按"前一格"
-                            // 判断的话最后一轮就没有这个按钮了 —— 用户截图里只剩
-                            // 一个"复制"就是这么来的。
-                            // 一条都找不到（恢复出来的半截会话只存了回答）就不给这
-                            // 个按钮，别放一个点了没反应的开关。
-                            (() => {
-                              if (busy) return undefined;
-                              for (let i = ti - 1; i >= 0; i--) {
-                                if (turns[i].role === "user") {
-                                  const q = turns[i].text;
-                                  return () => void send(q);
-                                }
-                              }
-                              return undefined;
-                            })()
-                          }
-                        />
-                      )}
-                      {/*
-                        * 这里原来还有一行「⟳ 正在处理 · 12.3s」。它和上面那条活动行
-                        * **说的是同一件事**：活动行左边在转、右边的 tail 就是同一个
-                        * 12.3s，两行叠在一起只是把同一个状态说了两遍，而且两行的左
-                        * 缩进还对不齐（活动行有 11px 内边距，这行没有）。运行态的
-                        * 唯一指示就是活动行。
-                        */}
-                      {/*
-                        * 只读档挡下了写操作 —— 这不是出错，也不会有待审批项。
-                        * 说清楚是哪一档挡的、去哪儿换，比让用户对着"被拦截"三个字
-                        * 猜半天强。按钮直接把档位换掉，换完他自己重发。
-                        */}
-                      {!!t.readonlyBlocked && (
-                        <div className="cc-blocked">
-                          <span className="cc-blocked-mark">⊘</span>
-                          <span>
-                            这一轮有 {t.readonlyBlocked} 个写操作被「只读」档挡下了。
-                            只读档只分析、不改动，**也不会产生待审批项** —— 待审批页看不到东西是正常的。
-                            要真执行，把档位换成「审批放行」（每次写入问你一下）再发一遍。
-                          </span>
-                          <button type="button" className="cc-blocked-btn"
-                                  onClick={() => patch({ approval: "ask" })}>
-                            换成「审批放行」
-                          </button>
-                        </div>
-                      )}
-                      {/* 已决策的回执合并成一行（见 groupApprovals）：一轮里连批
-                          十几次的话，一次一张卡会把整屏占满。 */}
-                      {groupApprovals(t.approvals || []).map((g) => (
-                        g.kind === "done"
-                          ? <ApprovalReceipt key={g.key} decision={g.decision}
-                                             label={g.label} count={g.count} />
-                          : <ApprovalCard
-                              key={g.key}
-                              request={g.req}
-                              onDecide={(choice) => void decide(t.id, g.req, choice)}
-                            />
-                      ))}
-                      {/*
-                        * 这一轮跑到一半时用户补的话。它**不是**执行步骤，所以不能只
-                        * 躺在执行过程里（那一栏只显示最近几行，长任务里它很快就被折进
-                        * "展开更早的 N 行"）。用户说过的话必须一直看得见。
-                        */}
-                      {!!t.injected?.length && (
-                        <div className="cc-injected">
-                          {t.injected.map((it) => (
-                            <div className="cc-injected-row" key={it.id || it.text}>
-                              <span className="cc-injected-mark">↳</span>
-                              <span className="cc-injected-text">{it.text}</span>
-                              <span className="cc-injected-meta">
-                                {it.ts ? `${clockText(it.ts * 1000, true)} · ` : ""}收到追加指令，已插入本轮
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                      {/* 选项卡：模型拿不准，把岔路摆出来让人点。没人点也不挂死 ——
-                          到点 agent 自己按推荐项继续。 */}
-                      {(t.questions || []).map(({ req, answers, auto }) => (
-                        <QuestionCard
-                          key={req.request_id}
-                          request={req}
-                          answered={answers}
-                          autoChosen={auto}
-                          onAnswer={(picked) => void answerQuestion(t.id, req, picked)}
-                        />
-                      ))}
-                      {/*
-                        * 这一轮有哪几项是**替用户定的**。界面自己说 —— 模型经常不在
-                        * 总结里提，而"我没选，它替我选了"恰恰是最该被看到的一件事。
-                        */}
-                      {!!t.autoDecisions?.length && (
-                        <div className="cc-autodec">
-                          <span className="cc-autodec-mark">⏱</span>
-                          <div>
-                            <b>这一轮有 {t.autoDecisions.length} 项是按推荐项自动定的</b>
-                            {/* 为什么自动定的，按 agent 给的 reason 分开说 —— 用户主动
-                                点了「跳过」却被告知"没人在超时前选"，那是冤枉他。 */}
-                            （{t.autoDecisions.every((d) => d.reason === "skipped")
-                                ? "你跳过了这几问，交给它按推荐项决定"
-                                : t.autoDecisions.some((d) => d.reason === "skipped")
-                                  ? "有的是你跳过的，有的是没人在超时前选"
-                                  : "弹了选项卡但没人在超时前选"}）：
-                            {t.autoDecisions.map((d) => (
-                              <div key={d.question} className="cc-autodec-row">
-                                {d.header ? `【${d.header}】` : ""}{d.question} → <b>{d.chosen}</b>
-                              </div>
-                            ))}
-                            <div className="cc-autodec-tip">想换一个做法，直接说一句就行。</div>
-                          </div>
-                        </div>
-                      )}
-                      {/*
-                        * 一轮的收尾时刻与时长。刷新之后也在（数来自 agent 的 turn_times）。
-                        * **正常情况下它在上面那排「复制 / 重新生成」里**，这里只兜没有
-                        * 那排按钮的两种轮次：回答失败的，和只有执行过程没有正文的。
-                        */}
-                      {!t.running && !(t.text && !t.failed) && (t.endedAt || t.elapsedMs) && (
-                        <div className="cc-turn-clock">{turnClockText(t)}</div>
-                      )}
-                    </div>
-                  ),
-                )}
+                {turns.map((t, ti) => {
+                  if (t.role === "user") {
+                    return <UserTurnView key={t.id} turn={t} onRewind={(x) => void rewindTo(x)}
+                                         canRewind={!!sessionId && !!t.text && !busy} />;
+                  }
+                  // 重新生成 = 重发最近那条提问；正在跑、或恢复出来的半截会话找不到提问时不给
+                  const q = busy ? null : previousQuestion(turns, ti);
+                  return (
+                    <AssistantTurnView
+                      key={t.id}
+                      turn={t}
+                      files={filesByTurn.get(t.id) || []}
+                      onRegenerate={q === null ? undefined : () => void send(q)}
+                      onPickImage={pickAnswerImage}
+                      onOpenFile={setPreviewFile}
+                      onDecide={(req, choice) => void decide(t.id, req, choice)}
+                      onAnswer={(req, picked) => void answerQuestion(t.id, req, picked)}
+                      onSwitchToAsk={() => patch({ approval: "ask" })}
+                    />
+                  );
+                })}
                 {!busy && (
                   <FollowUps
-                    items={followUps}
-                    loading={followLoading}
-                    enabled={followEnabled}
-                    onToggle={toggleFollowUps}
+                    items={follow.items}
+                    loading={follow.loading}
+                    enabled={follow.enabled}
+                    onToggle={follow.toggle}
                     onPick={(q) => void send(q)}
                   />
                 )}

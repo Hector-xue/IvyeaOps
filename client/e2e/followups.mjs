@@ -184,7 +184,8 @@ async function run() {
         auto: (auto?.textContent || "").trim(),
         clock: (clock?.textContent || "").trim(),
         inActions: !!clock?.closest(".cc-acts"),
-        userTime: (document.querySelector(".cc-user-time")?.textContent || "").trim(),
+        // 时刻单独一个元素：同一行左边还有「回到这里」按钮
+        userTime: (document.querySelector(".cc-user-time .cc-user-clock")?.textContent || "").trim(),
       };
     })()`);
     assert.ok(/自动定的/.test(wrap.auto),
