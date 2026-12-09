@@ -29,7 +29,7 @@ import {
   ivyeaMemoryWrite,
   type MemoryEntry,
   type MemoryStats,
-} from "../../api/ivyeaAgent";
+} from "../../api/ivyeaMemory";
 import { errText } from "../../lib/errText";
 import "../../styles/memory-panel.css";
 

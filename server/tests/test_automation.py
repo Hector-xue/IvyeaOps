@@ -34,8 +34,8 @@ def _clean(monkeypatch, tmp_path):
     conns = {"ai": "ok", "lingxing": "ok", "market": "ok", "mail": "off", "amazon": "off", "feishu": "off"}
     monkeypatch.setattr(auto, "_conn_states", lambda: dict(conns))
     monkeypatch.setattr(auto, "_tickets", lambda limit=300: [])
-    from app.services import inbox_service
-    monkeypatch.setattr(inbox_service, "_alerts", lambda: [])
+    from app.services.watchlist import asins
+    monkeypatch.setattr(asins, "recent_alert_items", lambda *a: [])
     yield conns
 
 

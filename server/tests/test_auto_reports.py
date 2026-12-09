@@ -19,8 +19,10 @@ from app.core.config import settings
 from app.main import app  # noqa: F401
 from app.services import auto_reports as ar
 from app.services import automation as auto
+from app.services import automation_steps as steps
 from app.services import schedules
 from app.services.auto_reports import market, model, stores
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 ADMIN = {"id": "1", "email": "admin@x", "role": "admin", "permissions": []}
 
@@ -47,8 +49,8 @@ def _clean(monkeypatch, tmp_path):
     auto.invalidate()
     monkeypatch.setattr(auto, "_conn_states", lambda: {"ai": "ok", "lingxing": "ok", "market": "ok", "mail": "off"})
     monkeypatch.setattr(auto, "_tickets", lambda limit=300: [])
-    from app.services import inbox_service
-    monkeypatch.setattr(inbox_service, "_alerts", lambda: [])
+    from app.services.watchlist import asins
+    monkeypatch.setattr(asins, "recent_alert_items", lambda *a: [])
     hs.save({"sorftime_key": "k"})
 
 
@@ -159,7 +161,6 @@ def test_listing_diff_thresholds():
 
 
 def test_listing_watch_compares_with_last_run_not_last_snapshot(monkeypatch):
-    from app.routers import home
     now = time.time()
     base = {"title": "T", "price": 20.0, "rating": 4.0}
     snaps = [{**base, "ts": (now - 86400) * 1000}, {**base, "price": 15.0, "ts": (now - 3600) * 1000}, {**base, "price": 15.0, "ts": now * 1000}]
@@ -168,13 +169,13 @@ def test_listing_watch_compares_with_last_run_not_last_snapshot(monkeypatch):
 
     async def rec(*a):
         return True
-    monkeypatch.setattr(home, "_record_asin_one", rec)
+    monkeypatch.setattr(watch_asins, "record_asin_one", rec)
     rep = run(ar.run("listing_watch", ar.Ctx(prev={"at": now - 86000, "items": []})))
     assert rep["verdict"] == "act" and "价格" in rep["items"][0]["title"]        # 中间看板刷过一次，照样报得出来
 
     async def fail(*a):
         return False
-    monkeypatch.setattr(home, "_record_asin_one", fail)
+    monkeypatch.setattr(watch_asins, "record_asin_one", fail)
     assert run(ar.run("listing_watch", ar.Ctx()))["verdict"] == "error"
 
 
@@ -330,7 +331,7 @@ def test_ticket_action_needs_admin_and_goes_through_the_ticket_flow(monkeypatch)
 def test_agent_written_actions_are_checked_and_labelled_truthfully():
     text = ('有 2 个竞品降价，最要紧的是 B01\n\n正文。\n```ivyea-actions\n[{"label": "看一眼", "name": "home.remove_watch", "args": {"wid": "x"}},'
             '{"label": "发信", "name": "mail.send", "args": {}}, {"label": "停服务", "name": "monitor.stop", "args": {}}, {"label":"编的","name":"no.such"}]\n```')
-    body, rep = auto.task_report(text, None)
+    body, rep = steps.task_report(text, None)
     assert "ivyea-actions" not in body and rep["headline"].startswith("有 2 个竞品降价")
     assert [a["name"] for i in rep["items"] for a in i["actions"]] == ["home.remove_watch"]     # 对外动作、不开放的、编的都不给按钮
     assert "取消" in rep["items"][0]["why"] and "看一眼" not in rep["items"][0]["why"]            # 说的是真正要执行什么
@@ -348,10 +349,10 @@ def _old_steps():
     return out.stdout if out.returncode == 0 else ""
 
 
-@pytest.mark.parametrize("name", list(auto._OLD_PROMPTS))
+@pytest.mark.parametrize("name", list(steps._OLD_PROMPTS))
 def test_untouched_old_task_uses_engine_and_edited_one_keeps_its_prompt(name):
     src = _old_steps()
-    prompt = auto._OLD_PROMPTS[name]
+    prompt = steps._OLD_PROMPTS[name]
     if src:
         ns: dict = {}
         body = src[src.index("_TOOLS_HINT ="):src.index("STEP_BY_ID =")].replace("List[Dict[str, str]]", "list").replace("List[Dict[str, Any]]", "list")
@@ -425,13 +426,13 @@ def test_notify_only_for_new_things_on_schedule(monkeypatch):
     monkeypatch.setattr(notify, "send_sync", lambda ev, title, body="", level="info": sent.append((ev, title, body)))
     mk = lambda prev: model.finish(model.report("act", "1 件", items=[model.item("a", "甲")]), prev, {})     # noqa: E731
     first = mk(None)
-    auto.after_report("stock_alert", "t", first, "manual")
+    steps.after_report("stock_alert", "t", first, "manual")
     assert sent == []
-    auto.after_report("stock_alert", "t", first, "scheduled")
-    auto.after_report("stock_alert", "t", mk(first), "scheduled")      # 昨天那条还在，不重复响
-    auto.after_report("stock_alert", "t", model.report("ok", "没事"), "scheduled")
+    steps.after_report("stock_alert", "t", first, "scheduled")
+    steps.after_report("stock_alert", "t", mk(first), "scheduled")      # 昨天那条还在，不重复响
+    steps.after_report("stock_alert", "t", model.report("ok", "没事"), "scheduled")
     assert [s[0] for s in sent] == ["automation.report"]
-    auto.after_report("stock_alert", "t", model.report("error", "没取到"), "scheduled")
+    steps.after_report("stock_alert", "t", model.report("error", "没取到"), "scheduled")
     assert sent[-1][0] == "job.failed"
 
 
@@ -454,7 +455,7 @@ def test_run_views_give_the_whole_conclusion(monkeypatch):
     t = schedules.create_task(name="长报告", cron="0 7 * * *", prompt="p", principal="admin@x", role="admin")
     rid = schedules._start_run(t["id"], "manual")
     text = "先说明引用口径：一堆话。\n\n主词在涨，值得看。\n" + "正文" * 3000
-    body, rep = auto.task_report(text, None)
+    body, rep = steps.task_report(text, None)
     schedules._finish_run(rid, t["id"], status="done", output=body, report=rep)
     v = auto.run_detail(rid, principal="admin@x")
     assert v["headline"] == "主词在涨，值得看。" and len(v["text"]) > 5000

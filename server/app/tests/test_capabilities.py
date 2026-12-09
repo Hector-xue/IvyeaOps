@@ -276,7 +276,7 @@ def test_missing_tool_suggests_similar(app):
 
 @pytest.fixture()
 def users(app):
-    from app.services import users_service as us
+    from app.core import users as us
     us.init_db()
     u = next((x for x in us.list_users() if x["email"] == "op@example.com"), None)
     u = u or us.create_user("op@example.com", "Passw0rd!x")
@@ -302,7 +302,7 @@ def test_forged_admin_role_is_ignored(app, users):
 
 
 def test_permission_revoked_mid_turn_takes_effect(app, users):
-    from app.services import users_service as us
+    from app.core import users as us
     us.set_permissions(users["id"], "", [])
     with pytest.raises(inv.InvokeError) as e:
         run(inv.invoke(registry.get("listing.projects"), {}, users))
@@ -385,7 +385,8 @@ def test_upload_is_confined_to_bound_workspaces(app, tmp_path, monkeypatch):
     (root / "a.csv").write_text("x", encoding="utf-8")
     secret = tmp_path / "secret.txt"
     secret.write_text("s", encoding="utf-8")
-    monkeypatch.setattr(ops, "_show_image_roots", lambda: [root.resolve()])
+    from app.services import agent_context
+    monkeypatch.setattr(agent_context, "bound_workspace_roots", lambda: [root.resolve()])
     assert inv._read_file(str(root / "a.csv"))[1] == b"x"
     for bad in (str(secret), str(root / ".." / "secret.txt"), "/etc/passwd",
                 "/api/assistant/session-file/../../x"):
@@ -413,7 +414,7 @@ def test_skill_tools_list_runs(app):
 
 
 def test_operate_maps_value_state_reason(monkeypatch):
-    from app.routers import lingxing
+    from app.services import lingxing_console as lingxing
     seen = {}
 
     async def fake(t):
@@ -553,6 +554,7 @@ def test_base_url_uses_loopback_for_local_agent(monkeypatch):
 # ── 结果卡片 ────────────────────────────────────────────────────────────────
 
 from app.services.capabilities import cards  # noqa: E402
+from app.core.errors import ServiceError
 
 
 def _card(value, board="bi"):
@@ -627,7 +629,7 @@ def test_rewind_route_checks_ownership_and_passes_conflicts_through(monkeypatch)
     from app.routers import ivyea_agent as r
     monkeypatch.setattr(r.console_sessions, "can_access", lambda sid, p, a: sid == "mine")
     info = {"id": "admin", "role": "admin", "email": "admin"}
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises((HTTPException, ServiceError)) as e:
         r.chat_rewind(r.ChatRewindBody(session_id="theirs", turn=0), info)
     assert e.value.status_code == 403
     err = r.svc.IvyeaAgentError("HTTP 409")

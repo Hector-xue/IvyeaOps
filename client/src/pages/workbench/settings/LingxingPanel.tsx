@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { lazyRetry } from "../../../lib/lazyRetry";
-import { api } from "../../../api/client";
+import { getSettings, patchSettings, type HubSettings } from "../../../api/settings";
 import { checkConnection, getConnections, type ConnItem } from "../../../api/connections";
 import { errText } from "../../../lib/errText";
 import { Field, SecretInput, Tag, TxtInput } from "./fields";
@@ -36,8 +36,7 @@ export default function LingxingPanel({ item, onItem }: {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const loadCfg = async () => {
-    const r = await api.get("/settings");
-    const s = r.data.settings || {};
+    const s = (await getSettings()).settings || {};
     setCfg(s);
     setAppid(s.lingxing_openapi_appid || "");
   };
@@ -57,13 +56,13 @@ export default function LingxingPanel({ item, onItem }: {
     if (!secret.trim() && !hasSecret) { setMsg({ ok: false, text: "先填 AppSecret" }); return; }
     setBusy("connect"); setMsg(null);
     try {
-      const patch: Record<string, unknown> = { lingxing_openapi_appid: appid.trim() };
+      const patch: Partial<HubSettings> = { lingxing_openapi_appid: appid.trim() };
       if (secret.trim()) patch.lingxing_openapi_secret = secret.trim();
-      await api.patch("/settings", { settings: patch });
+      await patchSettings(patch);
       setSecret("");
       let it = await checkConnection("lingxing", true);
       if (it.state === "ok" && !cfg?.lingxing_enabled) {
-        await api.patch("/settings", { settings: { lingxing_enabled: true } });
+        await patchSettings({ lingxing_enabled: true });
         it = await checkConnection("lingxing", false);
         setMsg({ ok: true, text: "已连上，并打开了只读数据。写操作仍然关着。" });
       }

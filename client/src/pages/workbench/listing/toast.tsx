@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
-import type { ToastTone } from "./types";
+import type { ToastTone } from "../../../types/listing";
 
 interface ToastItem {
   id: number;

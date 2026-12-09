@@ -18,10 +18,19 @@ from fastapi import HTTPException
 
 from app.routers import ivyea_agent as mod
 from app.services import console_sessions as cs
+from app.services import agent_console as ac
+from app.core.errors import ServiceError
 
 ALICE = {"email": "alice@x.com", "role": "user", "id": 2}
 BOB = {"email": "bob@x.com", "role": "user", "id": 3}
 ADMIN = {"email": "admin@x.com", "role": "admin", "id": "admin"}
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(ac, name, value, **kw)
+    if hasattr(mod, name):
+        mp.setattr(mod, name, value, **kw)
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +44,7 @@ def db(tmp_path, monkeypatch):
 
 def _principal(info: dict) -> str:
     """路由用 _principal_info 从 info 里推主体，测试里对齐同一套。"""
-    return mod._principal_info(info)[0]
+    return ac._principal_info(info)[0]
 
 
 # ── 落库 ────────────────────────────────────────────────────────────────────
@@ -115,7 +124,7 @@ def test_binary_is_listed_but_not_previewable(tmp_path):
 
 def test_other_peoples_session_list_is_403(tmp_path):
     cs.register_session("s-bob", _principal(BOB))
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.console_session_files("s-bob", info=ALICE)
     assert exc.value.status_code == 403
 
@@ -134,13 +143,13 @@ def test_other_peoples_file_is_404_not_403(tmp_path):
 
     for call in (lambda: mod.console_file_raw(fid, 1, info=ALICE),
                  lambda: mod.console_file_text(fid, info=ALICE)):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises((HTTPException, ServiceError)) as exc:
             call()
         assert exc.value.status_code == 404
         assert exc.value.detail == "文件不存在"
 
     # 不存在的 id 给出**同样**的回答
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.console_file_text("deadbeefdeadbeef", info=ALICE)
     assert exc.value.status_code == 404
     assert exc.value.detail == "文件不存在"
@@ -225,7 +234,7 @@ def test_missing_file_is_404(tmp_path):
     fid = cs._file_id("s1", p)
     for call in (lambda: mod.console_file_raw(fid, 1, info=ALICE),
                  lambda: mod.console_file_text(fid, info=ALICE)):
-        with pytest.raises(HTTPException) as exc:
+        with pytest.raises((HTTPException, ServiceError)) as exc:
             call()
         assert exc.value.status_code == 404
         assert "磁盘" in exc.value.detail
@@ -234,25 +243,25 @@ def test_missing_file_is_404(tmp_path):
 def test_text_preview_is_truncated(tmp_path):
     """预览有上限：一个 40MB 的 csv 不该把浏览器卡死，也不该整个读进内存。"""
     f = tmp_path / "大.log"
-    f.write_text("x" * (mod._PREVIEW_MAX_BYTES + 500), encoding="utf-8")
+    f.write_text("x" * (ac._PREVIEW_MAX_BYTES + 500), encoding="utf-8")
     cs.register_session("s1", _principal(ALICE))
     cs.record_file("s1", _principal(ALICE), str(f), "create")
     fid = cs._file_id("s1", str(f))
 
     d = mod.console_file_text(fid, info=ALICE)
     assert d["truncated"] is True
-    assert len(d["text"]) == mod._PREVIEW_MAX_BYTES
+    assert len(d["text"]) == ac._PREVIEW_MAX_BYTES
 
 
 def test_kind_classification():
-    assert mod._file_kind("a.md") == "markdown"
-    assert mod._file_kind("a.CSV") == "csv"
-    assert mod._file_kind("a.json") == "text"
-    assert mod._file_kind("a.html") == "html"
-    assert mod._file_kind("a.png") == "image"
-    assert mod._file_kind("a.pdf") == "pdf"
-    assert mod._file_kind("a.xlsx") == "binary"
-    assert mod._file_kind("Makefile") == "binary"
+    assert ac._file_kind("a.md") == "markdown"
+    assert ac._file_kind("a.CSV") == "csv"
+    assert ac._file_kind("a.json") == "text"
+    assert ac._file_kind("a.html") == "html"
+    assert ac._file_kind("a.png") == "image"
+    assert ac._file_kind("a.pdf") == "pdf"
+    assert ac._file_kind("a.xlsx") == "binary"
+    assert ac._file_kind("Makefile") == "binary"
 
 
 # ── 入口：SSE 流 ────────────────────────────────────────────────────────────
@@ -264,8 +273,8 @@ def test_tee_records_file_change(monkeypatch):
         b'event: file_change\ndata: {"session_id": "s9", "path": "/tmp/a.md", "action": "create"}\n\n',
         b'event: file_change\ndata: {"path": "/tmp/b.md", "action": "create"}\n\n',
     ]
-    monkeypatch.setattr(mod, "_auto_title_session", lambda *a, **k: None)
-    out = b"".join(mod._tee_session_events(iter(frames), "alice@x.com", "", "console", True))
+    _set_both(monkeypatch, "_auto_title_session", lambda *a, **k: None)
+    out = b"".join(ac._tee_session_events(iter(frames), "alice@x.com", "", "console", True))
     assert out == b"".join(frames)
     names = {r["name"] for r in cs.session_files("s9")}
     # 第二条没带 session_id，要退回本轮的 live_sid，否则这个文件就丢了
@@ -278,8 +287,8 @@ def test_tee_survives_broken_frames(monkeypatch):
         b'event: file_change\ndata: {"session_id": "s9", "path": \n\n',
         b'event: file_change\ndata: {"session_id": "s9", "path": "/tmp/ok.md"}\n\n',
     ]
-    monkeypatch.setattr(mod, "_auto_title_session", lambda *a, **k: None)
-    out = b"".join(mod._tee_session_events(iter(frames), "alice@x.com", "", "console", True))
+    _set_both(monkeypatch, "_auto_title_session", lambda *a, **k: None)
+    out = b"".join(ac._tee_session_events(iter(frames), "alice@x.com", "", "console", True))
     assert out == b"".join(frames)
 
 
@@ -287,7 +296,7 @@ def test_files_only_tee_records_without_registering():
     """接流时只记文件：不登记会话、不推审批、不起名 —— 那些是发起方那条流的责任，
     重复做会推两遍通知、起两次名。"""
     frames = [b'event: file_change\ndata: {"session_id": "s7", "path": "/tmp/c.md"}\n\n']
-    out = b"".join(mod._tee_files_only(iter(frames), "alice@x.com"))
+    out = b"".join(ac._tee_files_only(iter(frames), "alice@x.com"))
     assert out == frames[0]
     assert [r["name"] for r in cs.session_files("s7")] == ["c.md"]
     assert cs.session_row("s7") is None

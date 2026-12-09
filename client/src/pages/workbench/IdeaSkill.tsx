@@ -2,7 +2,7 @@ import Icon from "../../components/Icon";
 import { Button, Segmented, Select as DsSelect } from "../../components/ds";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../../api/client";
+import { createSkill } from "../../api/skill";
 import {
   architectPlan,
   architectGenerate,
@@ -183,11 +183,11 @@ export default function IdeaSkill({ embedded }: { embedded?: boolean } = {}) {
     setSaving(true);
     setError("");
     try {
-      await api.post("/skill/item", {
+      await createSkill({
         name: generated.category
           ? `${generated.category}/${generated.name}`
           : generated.name,
-        description: generated.frontmatter?.description || "",
+        description: String(generated.frontmatter?.description || ""),
         body: generated.body,
         frontmatter_extras: generated.frontmatter,
       });

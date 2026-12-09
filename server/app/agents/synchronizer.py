@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.agents import repos
-from app.agents.db import db_conn
+from app.agents.db import config_get, config_set, db_conn
 
 logger = logging.getLogger("agents.sync")
 
@@ -40,16 +40,6 @@ _HERMES_PROJECT_NAME = "Hermes 会话"
 _IVYEA_PROJECT = str(Path.home() / ".ivyea" / "sessions")
 _IVYEA_PROJECT_NAME = "Ivyea Agent"
 _UNTITLED = "Untitled Claude Session"
-
-
-def _config_get(conn, key: str, default: Optional[str] = None) -> Optional[str]:
-    row = conn.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
-    return row["value"] if row else default
-
-
-def _config_set(conn, key: str, value: str) -> None:
-    conn.execute("INSERT INTO app_config(key, value) VALUES(?, ?) "
-                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
 
 
 def _to_iso(value) -> Optional[str]:
@@ -556,11 +546,11 @@ def maybe_synchronize(min_interval: float = 3.0) -> int:
         # hermes sync spawns the hermes CLI (~1s), so throttle it separately (60s).
         try:
             with db_conn() as conn:
-                hlast = _config_get(conn, "hermes_last_scan", "0")
+                hlast = config_get("hermes_last_scan", "0", conn=conn)
             if now - float(hlast or 0) >= 60:
                 n += synchronize_hermes()
                 with db_conn() as conn:
-                    _config_set(conn, "hermes_last_scan", str(now))
+                    config_set("hermes_last_scan", str(now), conn=conn)
         except Exception:
             logger.exception("hermes sync failed")  # best-effort
     finally:

@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core import obs
 from app.core.config import settings
+from app.core.errors import ContractError, ServiceError
 from app.core.security import require_admin, require_module
 from app.core.skill_paths import (
     SKILLS_ROOT,
@@ -190,7 +191,7 @@ async def lifespan(app: FastAPI):
 
     # Market research history DB.
     try:
-        from app.routers.market import _init_history_db as _init_market_hist
+        from app.services.market_research import init_history_db as _init_market_hist
         _init_market_hist()
         logger.info("market history DB ready")
     except Exception as e:
@@ -207,7 +208,7 @@ async def lifespan(app: FastAPI):
 
     # Launch-playbook history DB.
     try:
-        from app.routers.playbook import _init_history_db as _init_playbook_hist
+        from app.services.playbook_report import init_history_db as _init_playbook_hist
         _init_playbook_hist()
         logger.info("playbook history DB ready")
     except Exception as e:
@@ -215,15 +216,15 @@ async def lifespan(app: FastAPI):
 
     # Home monitor (watchlist + snapshots) DB.
     try:
-        from app.routers.home import _init_db as _init_home_db
-        _init_home_db()
+        from app.services.watchlist import store as _watch_store
+        _watch_store.init_db()
         logger.info("home monitor DB ready")
     except Exception as e:
         logger.warning("home monitor DB init skipped: %s", e)
 
     # Registered-users DB (multi-user mode).
     try:
-        from app.services import users_service
+        from app.core import users as users_service
         users_service.init_db()
         logger.info("users DB ready")
     except Exception as e:
@@ -299,7 +300,8 @@ async def lifespan(app: FastAPI):
     # 「会话内容快照」连同它每 5 分钟一次的后台自动采集已于 2026-08-17 移除 ——
     # 终端会话的留存归「外部智能体」板块管，这里再存一份 tmux 面板截图既重复又没人看。
     try:
-        terminal.init_live_sessions()
+        from app.services import terminal_service
+        terminal_service.init_live_sessions()
         logger.info("live terminal sessions ready")
     except Exception as e:
         logger.warning("live terminal init skipped: %s", e)
@@ -318,7 +320,7 @@ async def lifespan(app: FastAPI):
     async def _market_daily_loop():
         while True:
             try:
-                from app.routers.home import run_due_recordings
+                from app.services.watchlist.market import run_due_recordings
                 summary = await run_due_recordings()
                 if summary.get("recorded_market") or summary.get("recorded_asin"):
                     logger.info("market recorder: %s", summary)
@@ -349,7 +351,7 @@ async def lifespan(app: FastAPI):
         # 先预热 Token 面板的会话文件缓存（冷读一遍 ~10 秒，放后台线程），之后归档和接口都只读增量。
         await asyncio.sleep(15)
         try:
-            from app.routers.monitor import warm_token_cache
+            from app.services.token_usage import warm_token_cache
             await asyncio.to_thread(warm_token_cache)
         except Exception as e:
             logger.warning("token cache warm-up error: %s", e)
@@ -401,7 +403,7 @@ async def lifespan(app: FastAPI):
 
     # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；金丝雀每周一次（花点，默认关）。
     try:
-        from app.services.source_health import scheduler_loop as _health_loop
+        from app.services.source_canary import scheduler_loop as _health_loop
         _health_task = None if skip_bg else asyncio.create_task(_health_loop(), name="source-health")
     except Exception as e:
         _health_task = None
@@ -454,7 +456,8 @@ async def lifespan(app: FastAPI):
         except (asyncio.CancelledError, Exception):
             logger.debug("_task 失败（旁路，已忽略）", exc_info=True)
     try:
-        await terminal.shutdown_live_sessions()
+        from app.services import terminal_service
+        await terminal_service.shutdown_live_sessions()
     except Exception as e:
         logger.warning("live terminal shutdown error: %s", e)
     try:
@@ -644,6 +647,19 @@ async def _http_exception_handler(request: Request, exc: StarletteHTTPException)
         content=_error_body(request, exc.status_code, message),
         headers=headers,
     )
+
+
+@app.exception_handler(ServiceError)
+async def _service_error_handler(request: Request, exc: ServiceError):
+    """服务层的业务异常：响应与 HTTPException 完全一致（见 app/core/errors.py）。"""
+    return await _http_exception_handler(
+        request, StarletteHTTPException(status_code=exc.status_code, detail=exc.detail))
+
+
+@app.exception_handler(ContractError)
+async def _contract_error_handler(request: Request, exc: ContractError):
+    """移植接口的固定错误格式：响应体原样给出（见 app/core/errors.py）。"""
+    return JSONResponse(status_code=exc.status_code, content=exc.body)
 
 
 @app.exception_handler(Exception)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../../../api/client";
+import { getSettings, patchSettings, type HubSettings } from "../../../api/settings";
 import { checkConnection, type ConnItem } from "../../../api/connections";
 import { detectMailProvider, syncMail, type MailProvider } from "../../../api/mail";
 import { errText } from "../../../lib/errText";
@@ -24,8 +24,7 @@ export default function MailPanel({ item, onItem }: { item: ConnItem; onItem: (i
   const seq = useRef(0);
 
   const load = async () => {
-    const r = await api.get("/settings");
-    const s = r.data.settings || {};
+    const s = (await getSettings()).settings || {};
     setCfg(s);
     setAddress(s.mail_address || "");
     setAdv({
@@ -66,19 +65,19 @@ export default function MailPanel({ item, onItem }: { item: ConnItem; onItem: (i
     }
     setBusy("connect"); setMsg(null);
     try {
-      const patch: Record<string, unknown> = {
+      const patch: Partial<HubSettings> = {
         mail_address: a,
         mail_imap_host: adv.imap_host.trim(), mail_imap_port: adv.imap_port || 0,
         mail_smtp_host: adv.smtp_host.trim(), mail_smtp_port: adv.smtp_port || 0,
         mail_poll_minutes: Math.max(2, adv.poll || 5), mail_auto_draft: adv.auto,
       };
       if (code.trim()) patch.mail_password = code.trim();
-      await api.patch("/settings", { settings: patch });
+      await patchSettings(patch);
       setCode("");
       let it = await checkConnection("mail", true);
       onItem(it);
       if (it.state === "ok") {
-        if (!enabled) await api.patch("/settings", { settings: { mail_enabled: true } });
+        if (!enabled) await patchSettings({ mail_enabled: true });
         setBusy("sync");
         setMsg({ ok: true, text: "已连上，正在收第一轮（回看 7 天）…" });
         try {
@@ -99,7 +98,7 @@ export default function MailPanel({ item, onItem }: { item: ConnItem; onItem: (i
   const toggle = async () => {
     setBusy("toggle");
     try {
-      await api.patch("/settings", { settings: { mail_enabled: !enabled } });
+      await patchSettings({ mail_enabled: !enabled });
       await load();
       onItem(await checkConnection("mail", false));
     } catch (e) { setMsg({ ok: false, text: errText(e, "操作失败") }); }
@@ -109,11 +108,11 @@ export default function MailPanel({ item, onItem }: { item: ConnItem; onItem: (i
   const saveAdv = async () => {
     setBusy("adv");
     try {
-      await api.patch("/settings", { settings: {
+      await patchSettings({
         mail_imap_host: adv.imap_host.trim(), mail_imap_port: adv.imap_port || 0,
         mail_smtp_host: adv.smtp_host.trim(), mail_smtp_port: adv.smtp_port || 0,
         mail_poll_minutes: Math.max(2, adv.poll || 5), mail_auto_draft: adv.auto,
-      } });
+      });
       await load();
       setMsg({ ok: true, text: "已保存" });
     } catch (e) { setMsg({ ok: false, text: errText(e, "保存失败") }); }

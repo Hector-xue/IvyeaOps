@@ -1876,3 +1876,117 @@ def build_xlsx(
     )
 
     wb.save(out_path)
+
+
+# ── 对外入口：路由与 Agent 工具共用（2026-12-08 解耦整改，见 docs/decisions/0062）──
+#
+# 启动参数校验和结果结构原来写在 routers/ad_audit.py 里，Agent 工具只能去调路由函数。
+
+from pydantic import BaseModel  # noqa: E402
+
+from app.core.errors import ServiceError  # noqa: E402
+
+RUNNER_CHOICES = ("auto", "hermes", "codex", "claude")
+
+
+class AdSourceInfo(BaseModel):
+    source_id: str
+    file_name: str
+    file_ext: str
+    file_size: int
+    ad_type: str
+    date_range: str
+    row_count: int
+    columns: List[str] = []
+    campaign_name: str
+    daily_budget_usd: Optional[float] = None
+    uploaded_at: str = ""
+
+
+class AdStartResult(BaseModel):
+    job_id: str
+    status: str
+    runner_used: Optional[str] = None
+
+
+class AdStatusResult(BaseModel):
+    job_id: str
+    status: str
+    progress: Optional[str] = None
+    file_name: str = ""
+    file_ext: str = ""
+    file_size: int = 0
+    ad_type: str = ""
+    marketplace: str = ""
+    date_range: str = ""
+    row_count: int = 0
+    columns: List[str] = []
+    sources: List[AdSourceInfo] = []
+    goal: str = ""
+    output_mode: str = "report"
+    asin: str = ""
+    product_notes: str = ""
+    protected_keywords: List[str] = []
+    daily_budgets: Dict[str, float] = {}
+    runner_pref: Optional[str] = None
+    runner_used: Optional[str] = None
+    created_at: str
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+    error: Optional[str] = None
+    raw_md: Optional[str] = None
+    structured: Optional[Dict[str, Any]] = None
+
+
+async def start(*, job_id: str, goal: str, output_mode: str = "report", asin: str = "",
+                product_notes: str = "", protected_keywords: Optional[List[str]] = None,
+                runner: str = "auto", daily_budgets: Optional[Dict[str, float]] = None) -> AdStartResult:
+    protected_keywords = list(protected_keywords or [])
+    if goal not in GOALS:
+        raise ServiceError(400, f"goal must be one of {list(GOALS)}")
+    if output_mode not in OUTPUT_MODES:
+        raise ServiceError(400, f"output_mode must be one of {list(OUTPUT_MODES)}")
+    runner_pref = (runner or "auto").lower()
+    if runner_pref not in RUNNER_CHOICES:
+        raise ServiceError(400, f"unknown runner: {runner_pref}")
+    if is_busy():
+        raise ServiceError(409, "另一个审计任务正在运行，请稍后")
+
+    try:
+        job = await start_job(
+            job_id=job_id,
+            goal=goal,
+            protected_keywords=protected_keywords,
+            asin=asin,
+            product_notes=product_notes,
+            runner_pref=runner_pref,
+            daily_budgets=daily_budgets or None,
+            output_mode=output_mode,
+        )
+    except KeyError:
+        raise ServiceError(404, "job not found")
+    except ValueError as e:
+        raise ServiceError(400, str(e))
+    except RuntimeError as e:
+        msg = str(e)
+        # 409 for busy/state mismatch, 400 for runner-not-available / bad input.
+        code = 400 if ("not available" in msg or "cannot start" in msg) else 409
+        raise ServiceError(code, msg)
+
+    return AdStartResult(
+        job_id=job.job_id,
+        status=job.status,
+        runner_used=job.runner_used,
+    )
+
+
+def overview(limit: int = 20) -> Dict[str, Any]:
+    limit = max(1, min(int(limit), 100))
+    return {"items": list_jobs(limit=limit), "busy": is_busy()}
+
+
+def status_of(job_id: str) -> AdStatusResult:
+    data = get_job(job_id)
+    if data is None:
+        raise ServiceError(404, "job not found")
+    return AdStatusResult(**data)

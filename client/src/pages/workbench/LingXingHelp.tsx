@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api } from "../../api/client";
+import { getHelpMarkdown } from "../../api/lingxing";
 
 export default function LingXingHelp() {
   const [md, setMd] = useState("");
   useEffect(() => {
-    api.get("/lingxing/help").then((r) => setMd(r.data.markdown || "")).catch(() => setMd("# 文档加载失败"));
+    getHelpMarkdown().then(setMd).catch(() => setMd("# 文档加载失败"));
   }, []);
   return (
     <div className="card" style={{ padding: "16px 22px", lineHeight: 1.7, fontSize: "var(--fs-13)", color: "var(--t2)" }}>

@@ -7,7 +7,7 @@ from app.services import ivyea_ops_tools as tools
 
 
 def _patch(monkeypatch, states):
-    from app.routers import lingxing
+    from app.services import lingxing_console as lingxing
     from app.services import lingxing_optimizer as lxopt
     started = []
 

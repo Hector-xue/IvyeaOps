@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from app.routers import ivyea_agent as router
 from app.services import console_sessions
+from app.services import agent_console as ac
 
 
 # 库路径不用在这里 patch：server/conftest.py 已经把 settings.data_dir 整个指向临时
@@ -38,7 +39,7 @@ def test_title_is_generated_when_empty(monkeypatch):
                         lambda sid, **kw: saved.update(kw))
     monkeypatch.setattr("app.services.ai_synthesis_service.generate_text",
                         _fake_generate("排查登录接口 500"))
-    router._auto_title_session("s1")
+    ac._auto_title_session("s1")
     assert saved["title"] == "排查登录接口 500"
 
 
@@ -50,7 +51,7 @@ def test_manual_title_is_never_overwritten(monkeypatch):
                         lambda sid, **kw: calls.append(kw))
     monkeypatch.setattr("app.services.ai_synthesis_service.generate_text",
                         _fake_generate("模型起的名字"))
-    router._auto_title_session("s2")
+    ac._auto_title_session("s2")
     assert calls == [], "用户手动改过的名字，模型不许动"
 
 
@@ -63,7 +64,7 @@ def test_citation_marker_and_wrapping_punctuation_are_stripped(monkeypatch):
     # 检索注入漏出来的引用标记（实测起出来过"…无法读取[K2"这种半截标题）
     monkeypatch.setattr("app.services.ai_synthesis_service.generate_text",
                         _fake_generate('「无法读取图片」 [K2]'))
-    router._auto_title_session("s3")
+    ac._auto_title_session("s3")
     assert saved["title"] == "无法读取图片"
 
 
@@ -76,7 +77,7 @@ def test_a_whole_paragraph_is_refused(monkeypatch):
     monkeypatch.setattr("app.services.ai_synthesis_service.generate_text",
                         _fake_generate("好的，这段对话主要在讨论如何排查一个登录接口返回 500 的问题，"
                                        "涉及日志、数据库连接与超时配置等多个方面。"))
-    router._auto_title_session("s4")
+    ac._auto_title_session("s4")
     assert saved == {}, "吐了一整段就不是标题 —— 宁可留着第一句话"
 
 
@@ -90,7 +91,7 @@ def test_model_failure_leaves_the_title_alone(monkeypatch):
     async def _boom(*a, **kw):
         raise RuntimeError("模型不可用")
     monkeypatch.setattr("app.services.ai_synthesis_service.generate_text", _boom)
-    router._auto_title_session("s5")
+    ac._auto_title_session("s5")
     assert saved == {}, "起名失败只是列表里显示第一句话，不该炸也不该写脏数据"
 
 

@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, CornerLeftUp, Folder, FolderPlus, Loader2, Pencil } from "lucide-react";
-import { browseFolders, createFolder, type FolderEntry } from "../../api/ivyeaAgent";
+import { browseFolders, createFolder, type FolderEntry } from "../../api/consoleSessions";
 import { errText } from "../../lib/errText";
 
 /**

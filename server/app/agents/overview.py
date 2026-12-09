@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -98,6 +99,46 @@ def _ivyea_state() -> Dict[str, Any]:
     return {"ok": ok, "up": bool(st.get("available")), "model": str(model.get("model") or "")}
 
 
+def _claude_credentials() -> dict:
+    """Mirror ClaudeProviderAuth.checkCredentials priority order.
+
+    原在 agents/routers/providers；概览要用、路由又要用概览，绕成循环，挪到这里
+    （2026-12-08 解耦整改，见 ADR-0062）。"""
+    if (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
+        return {"authenticated": True, "email": "API Key Auth", "method": "api_key"}
+    # ~/.claude/settings.json env block
+    try:
+        settings = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
+        if (env.get("ANTHROPIC_API_KEY") or "").strip():
+            return {"authenticated": True, "email": "API Key Auth", "method": "api_key"}
+        if (env.get("ANTHROPIC_AUTH_TOKEN") or "").strip():
+            return {"authenticated": True, "email": "Configured via settings.json", "method": "api_key"}
+    except (OSError, ValueError):
+        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
+    # ~/.claude/.credentials.json -> claudeAiOauth.accessToken
+    try:
+        creds = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
+        oauth = creds.get("claudeAiOauth") if isinstance(creds.get("claudeAiOauth"), dict) else {}
+        token = (oauth.get("accessToken") or "").strip()
+        if token:
+            expires_at = oauth.get("expiresAt")
+            email = creds.get("email") or creds.get("user")
+            if not isinstance(expires_at, (int, float)) or time.time() * 1000 < expires_at:
+                return {"authenticated": True, "email": email, "method": "credentials_file"}
+            return {"authenticated": False, "email": None, "method": None,
+                    "error": "Claude login has expired. Run claude /login again."}
+    except FileNotFoundError:
+        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
+    except ValueError:
+        return {"authenticated": False, "email": None, "method": None,
+                "error": "Claude credentials are unreadable. Run claude /login again."}
+    except OSError:
+        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
+    return {"authenticated": False, "email": None, "method": None,
+            "error": "Claude CLI is not authenticated. Run claude /login or configure ANTHROPIC_API_KEY."}
+
+
 def status(provider: str) -> Dict[str, Any]:
     """一家的状态。fix：install=去装 / login=去登录 / settings=去系统配置 / 空=不用管。"""
     name, desc = _META[provider]
@@ -110,7 +151,6 @@ def status(provider: str) -> Dict[str, Any]:
         return {**out, "problem": "没安装", "fix": "install"}
     out.update(installed=True, version=_version(path))
     if provider == "claude":
-        from app.agents.routers.providers import _claude_credentials
         c = _claude_credentials()
         if c["authenticated"]:
             out.update(ready=True, account="API Key" if c.get("method") == "api_key" else (c.get("email") or "Claude 账号"))

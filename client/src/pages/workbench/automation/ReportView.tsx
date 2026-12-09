@@ -9,7 +9,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { actOnRun, muteItem, type Report, type ReportAction, type ReportItem, type Verdict } from "../../../api/automation";
 import { Button } from "../../../components/ds";
 import Icon from "../../../components/Icon";
-import { openSettings } from "../../../components/SettingsDialog";
+import { openSettings } from "../../../lib/settingsNav";
 import { useToast } from "../../../components/toast";
 import { errText } from "../../../lib/errText";
 import { MarkdownReport } from "../../../lib/reportFormat";

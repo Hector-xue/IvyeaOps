@@ -4,7 +4,7 @@ import { Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { useConfirm } from "../../../components/ConfirmDialog";
 import SheetSelect from "../../../components/SheetSelect";
 import { marketplaceOptions } from "../../../lib/marketplaces";
-import type { ProjectSummary } from "./types";
+import type { ProjectSummary } from "../../../types/listing";
 
 const STATUS_LABEL: Record<string, string> = {
   created: "新建",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getBudgetSummary, type BudgetStatus } from "../api/notify";
-import { openSettings } from "./SettingsDialog";
+import { openSettings } from "../lib/settingsNav";
 
 /**
  * 顶栏常驻的「本月用量」。

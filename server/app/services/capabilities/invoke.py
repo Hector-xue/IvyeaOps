@@ -38,7 +38,7 @@ def resolve_user_id(principal: dict[str, Any]) -> Any:
         return ADMIN_ID
     if isinstance(pid, int) or (isinstance(pid, str) and pid.isdigit()):
         return int(pid)
-    from app.services import users_service
+    from app.core import users as users_service
     for u in users_service.list_users():
         if u.get("email") in (pid, email):
             return u["id"]
@@ -64,20 +64,20 @@ def _origin() -> str:
 # ── 文件参数 ────────────────────────────────────────────────────────────────
 
 def _read_file(ref: str) -> tuple[str, bytes]:
-    from app.services import ivyea_ops_tools
+    from app.services import agent_context
     ref = str(ref or "").strip()
     if not ref:
         raise InvokeError("文件参数为空")
     m = re.match(r"^/api/assistant/session-(image|file)/([\w.-]+)$", ref)
     if m:
-        from app.routers import assistant
-        base = assistant._SHOTS_DIR if m.group(1) == "image" else assistant._FILES_DIR
+        from app.services import assistant_media
+        base = assistant_media.media_dir(m.group(1))
         target = (base / m.group(2)).resolve()
         if base.resolve() not in target.parents or not target.is_file():
             raise InvokeError("这个附件不存在或已被清理")
         name, data = target.name, target.read_bytes()
     else:
-        roots = ivyea_ops_tools._show_image_roots()
+        roots = agent_context.bound_workspace_roots()
         try:
             target = Path(ref).expanduser().resolve()
         except OSError as exc:

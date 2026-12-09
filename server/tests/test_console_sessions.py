@@ -12,6 +12,15 @@ from fastapi import HTTPException
 
 from app.services import console_sessions as cs
 from app.routers import ivyea_agent as mod
+from app.services import agent_console as ac
+from app.core.errors import ServiceError
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(ac, name, value, **kw)
+    if hasattr(mod, name):
+        mp.setattr(mod, name, value, **kw)
 
 
 @pytest.fixture(autouse=True)
@@ -65,13 +74,13 @@ def test_can_access_rules():
 
 def test_patch_and_delete_reject_other_peoples_sessions(monkeypatch):
     cs.register_session("s1", "alice@x.com")
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.console_session_patch("s1", mod.ConsoleSessionPatch(title="改个名"), info=BOB)
     assert exc.value.status_code == 403
 
     called: list = []
     monkeypatch.setattr(mod.svc, "chat_session_delete", lambda sid: called.append(sid))
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.console_session_delete("s1", info=BOB)
     assert exc.value.status_code == 403
     assert not called          # 正文没被删
@@ -95,10 +104,10 @@ def test_delete_reports_failure_when_agent_is_unreachable(monkeypatch):
     cs.register_session("s1", "alice@x.com")
 
     def _down(sid):
-        raise HTTPException(status_code=503, detail="IvyeaAgent 不可用")
+        raise ServiceError(status_code=503, detail="IvyeaAgent 不可用")
 
     monkeypatch.setattr(mod.svc, "chat_session_delete", _down)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.console_session_delete("s1", info=ALICE)
     assert exc.value.status_code == 503
     assert "没有被删除" in str(exc.value.detail)
@@ -110,7 +119,7 @@ def test_delete_clears_index_even_when_agent_already_lost_it(monkeypatch):
     cs.register_session("s1", "alice@x.com")
 
     def _boom(sid):
-        raise HTTPException(status_code=404, detail="会话不存在")
+        raise ServiceError(status_code=404, detail="会话不存在")
 
     monkeypatch.setattr(mod.svc, "chat_session_delete", _boom)
     out = mod.console_session_delete("s1", info=ALICE)
@@ -121,7 +130,7 @@ def test_delete_clears_index_even_when_agent_already_lost_it(monkeypatch):
 def test_list_hides_unindexed_sessions_from_regular_users(monkeypatch):
     """未登记的历史会话：管理员看得到，普通用户看不到。"""
     cs.register_session("mine", "alice@x.com")
-    monkeypatch.setattr(mod, "_call", lambda fn, *a, **k: {"sessions": [
+    _set_both(monkeypatch, "_call", lambda fn, *a, **k: {"sessions": [
         {"id": "mine", "preview": "我的", "turns": 2, "updated": 200},
         {"id": "legacy", "preview": "别人的老会话", "turns": 1, "updated": 100},
     ]})
@@ -140,9 +149,9 @@ def test_list_survives_agent_being_down(monkeypatch):
     cs.register_session("s1", "alice@x.com")
 
     def _down(fn, *a, **k):
-        raise HTTPException(status_code=503, detail="IvyeaAgent 不可用")
+        raise ServiceError(status_code=503, detail="IvyeaAgent 不可用")
 
-    monkeypatch.setattr(mod, "_call", _down)
+    _set_both(monkeypatch, "_call", _down)
     out = mod.console_session_list(info=ALICE)
     assert out["ok"] is True
     assert out["sessions"] == []            # 没有正文摘要就列不出条目
@@ -152,7 +161,7 @@ def test_list_survives_agent_being_down(monkeypatch):
 def test_custom_title_wins_over_preview(monkeypatch):
     cs.register_session("s1", "alice@x.com")
     cs.update_session("s1", title="广告复盘")
-    monkeypatch.setattr(mod, "_call", lambda fn, *a, **k: {"sessions": [
+    _set_both(monkeypatch, "_call", lambda fn, *a, **k: {"sessions": [
         {"id": "s1", "preview": "原始第一句", "turns": 1, "updated": 1},
     ]})
     out = mod.console_session_list(info=ALICE)
@@ -219,7 +228,7 @@ def test_preview_drops_the_attached_image_readout():
 
 def test_list_uses_cleaned_preview(monkeypatch):
     cs.register_session("s1", "alice@x.com")
-    monkeypatch.setattr(mod, "_call", lambda fn, *a, **k: {"sessions": [
+    _set_both(monkeypatch, "_call", lambda fn, *a, **k: {"sessions": [
         {"id": "s1", "preview": "查广告\n\n[Ivyea Skill：本轮相关可复用流程]\nxxx",
          "turns": 1, "updated": 1},
     ]})
@@ -292,14 +301,14 @@ def test_router_translates_name_to_directory(tmp_path, monkeypatch):
     real.mkdir()
     cs.create_workspace("选品", "alice@x.com", str(real), is_admin=True)
 
-    payload, name = mod._resolve_workspace(
+    payload, name = ac._resolve_workspace(
         mod.ChatBody(message="hi", workspace="选品"), "alice@x.com")
     assert payload["workspace"] == str(real.resolve())    # 发给 agent 的是目录
     assert name == "选品"                                  # 记分组用的是名字
 
     # 没绑目录的工作区：workspace 直接从 payload 拿掉，让 agent 用默认 cwd
     cs.create_workspace("纯分组", "alice@x.com")
-    payload2, name2 = mod._resolve_workspace(
+    payload2, name2 = ac._resolve_workspace(
         mod.ChatBody(message="hi", workspace="纯分组"), "alice@x.com")
     assert "workspace" not in payload2 and name2 == "纯分组"
 
@@ -372,7 +381,7 @@ def test_list_endpoint_is_callable_without_query_args(monkeypatch):
     `_call` 必须打桩：不打的话，在 agent 没跑的机器上它会去**真的自动拉起 agent**。
     本机 agent 一直开着所以一直没暴露，到了 Windows CI 上直接把整个作业挂死。
     """
-    monkeypatch.setattr(mod, "_call", lambda fn, *a, **k: {"sessions": []})
+    _set_both(monkeypatch, "_call", lambda fn, *a, **k: {"sessions": []})
     cs.register_session("s1", "alice@x.com")
     out = mod.console_session_list(info=ALICE)     # 一个查询参数都不传
     assert out["ok"] is True
@@ -384,7 +393,7 @@ def test_search_and_paging(monkeypatch):
     "已经拿到的那一页"，搜早期会话会一无所获 —— 那比没有搜索更糟。"""
     for i in range(8):
         cs.register_session(f"s{i}", "alice@x.com")
-    monkeypatch.setattr(mod, "_call", lambda fn, *a, **k: {"sessions": [
+    _set_both(monkeypatch, "_call", lambda fn, *a, **k: {"sessions": [
         {"id": f"s{i}", "preview": ("广告复盘" if i < 3 else "选品调研"), "turns": 1, "updated": 100 - i}
         for i in range(8)
     ]})

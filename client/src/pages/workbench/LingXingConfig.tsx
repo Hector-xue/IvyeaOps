@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "../../api/client";
+import * as lx from "../../api/lingxing";
+import { getSettings, patchSettings, type HubSettings } from "../../api/settings";
 import SheetSelect from "../../components/SheetSelect";
 import LingXingHelp from "./LingXingHelp";
 import { errText } from "../../lib/errText";
@@ -63,15 +64,15 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
   useEffect(() => { void load(); }, []);
   async function load() {
     try {
-      const [stat, set, rp] = await Promise.all([api.get("/lingxing/status"), api.get("/settings"), api.get("/lingxing/review/providers")]);
-      setStatus(stat.data); setSecrets(set.data.secret_keys || []);
-      const cfg = set.data.settings || {}; setS(cfg);
+      const [stat, set, rp] = await Promise.all([lx.getStatus(), getSettings(), lx.getReviewProviders()]);
+      setStatus(stat); setSecrets(set.secret_keys || []);
+      const cfg = set.settings || {}; setS(cfg);
       setHost(cfg.lingxing_openapi_host || ""); setAppid(cfg.lingxing_openapi_appid || "");
-      setAvail(rp.data.available || []); setPersonas(rp.data.personas || []);
-      setProvs(String(rp.data.review_providers || "ivyea-agent,ivyea-agent,ivyea-agent").split(",").map((x: string) => ["assistant", "deepseek", "apimart", ""].includes(x.trim()) ? "ivyea-agent" : x.trim()));
-      setAnalysisProv(rp.data.analysis_provider || "ivyea-agent");
+      setAvail(rp.available || []); setPersonas(rp.personas || []);
+      setProvs(String(rp.review_providers || "ivyea-agent,ivyea-agent,ivyea-agent").split(",").map((x: string) => ["assistant", "deepseek", "apimart", ""].includes(x.trim()) ? "ivyea-agent" : x.trim()));
+      setAnalysisProv(rp.analysis_provider || "ivyea-agent");
       try { setModels(JSON.parse(cfg.lingxing_custom_models || "[]")); } catch { setModels([]); }
-      setRules(rp.data.rules_doc || ""); setRulesDefault(rp.data.rules_doc_default || "");
+      setRules(rp.rules_doc || ""); setRulesDefault(rp.rules_doc_default || "");
     } catch (e: any) { setMsg(humanErr(e)); }
     // 旁路：不进上面的 Promise.all，预热状态取不到不该把整个配置页判成加载失败。
     void loadCockpit();
@@ -89,13 +90,13 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
   }
   async function saveProvs(next: string[]) { setProvs(next); await patch({ lingxing_review_providers: next.join(",") }, "复核模型已保存"); }
   async function saveModels(next: any[]) { setModels(next); await patch({ lingxing_custom_models: JSON.stringify(next) }, "自定义模型已保存"); }
-  async function patch(updates: Record<string, any>, okMsg = "已保存") {
+  async function patch(updates: Partial<HubSettings>, okMsg = "已保存") {
     setBusy(true); setMsg("");
-    try { await api.patch("/settings", { settings: updates }); setMsg(okMsg); await load(); }
+    try { await patchSettings(updates); setMsg(okMsg); await load(); }
     catch (e: any) { setMsg(humanErr(e)); } finally { setBusy(false); }
   }
   async function saveCreds() {
-    const u: Record<string, any> = { lingxing_openapi_host: host, lingxing_openapi_appid: appid };
+    const u: Partial<HubSettings> = { lingxing_openapi_host: host, lingxing_openapi_appid: appid };
     if (secret) u.lingxing_openapi_secret = secret;
     if (mcp) u.lingxing_mcp_key = mcp;
     // 密钥不回显，保存后清空输入框；提示里要说明这不是没存上
@@ -105,7 +106,7 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
   }
   async function test() {
     setBusy(true); setMsg(""); setProbe(null);
-    try { setProbe((await api.post("/lingxing/probe")).data); setMsg("测试完成"); }
+    try { setProbe(await lx.probe()); setMsg("测试完成"); }
     catch (e: any) { setMsg(humanErr(e)); } finally { setBusy(false); }
   }
   const setN = (k: string, v: any) => setS((o) => ({ ...o, [k]: v }));

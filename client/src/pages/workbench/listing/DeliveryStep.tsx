@@ -2,7 +2,7 @@
 // + 交付就绪清单。
 import { useMemo, useState } from "react";
 import { Check, Copy, Download, FileStack, FileText, Loader2, X } from "lucide-react";
-import { extOfUrl, fetchPsd, listingFileName, messageOf } from "./api";
+import { extOfUrl, fetchPsd, listingFileName, messageOf } from "../../../api/listing";
 import { saveBlob, saveText, saveUrl } from "../../../lib/saveBlob";
 import { useToast } from "./toast";
 import type { ListingState } from "./useListingProject";

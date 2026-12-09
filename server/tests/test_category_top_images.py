@@ -13,6 +13,7 @@ import sqlite3
 from contextlib import asynccontextmanager
 
 from app.services import category_service
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 ROW = {"asin": "B0TEST0001", "title": "Trail cam", "brand": "Acme", "price": 93.64,
        "monthly_sales_volume": 10987, "ratings": 4.5, "rating_count": 658, "subcategory_rank": 3,
@@ -62,17 +63,16 @@ def test_empty_everywhere_is_an_error_not_an_empty_board(monkeypatch):
 
 
 def test_remembered_images_fill_rows_without_image():
-    from app.routers import home
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
-    home._ensure_schema(conn)
-    home._remember_images(conn, [{"asin": "b0test0001", "image": "https://x/1.jpg"},
+    store.ensure_schema(conn)
+    store.remember_images(conn, [{"asin": "b0test0001", "image": "https://x/1.jpg"},
                                  {"asin": "B0TEST0003", "image": None}], "US")
     rows = [{"asin": "B0TEST0001"}, {"asin": "B0TEST0003"}, {"asin": "B0TEST0004", "image": "https://keep"}]
-    home._fill_images(conn, rows, "US")
+    store.fill_images(conn, rows, "US")
     assert [r.get("image") for r in rows] == ["https://x/1.jpg", None, "https://keep"]
     other = [{"asin": "B0TEST0001"}]
-    home._fill_images(conn, other, "UK")          # 站点分开记
+    store.fill_images(conn, other, "UK")          # 站点分开记
     assert other[0].get("image") is None
 
 

@@ -29,10 +29,6 @@ _READ_CAP = 3000
 #: 异动和定时任务结果只看这么久以内的。
 _RECENT_S = 7 * 86400
 
-_METRIC_ZH = {"price": "价格", "bsr": "大类排名", "est_sales": "预估月销",
-              "rating": "评分", "review_count": "评论数", "inventory": "库存"}
-
-
 def _h(*parts: Any) -> str:
     return hashlib.sha1("|".join(str(p) for p in parts).encode("utf-8")).hexdigest()[:12]
 
@@ -184,30 +180,9 @@ def _source_health() -> List[Dict[str, Any]]:
 
 
 def _alerts() -> List[Dict[str, Any]]:
-    from app.routers import home
-    out = []
-    cutoff = (time.time() - _RECENT_S) * 1000
-    for src in ("sorftime", "sellersprite"):
-        try:
-            rows = home.alerts(data_source=src, _user="inbox")
-        except Exception:   # noqa: BLE001 — 某个数据源没配过，跳过即可
-            continue
-        for a in rows:
-            ts = _ms(a.get("ts"))
-            if ts and ts < cutoff:
-                continue
-            metric = str(a.get("metric") or "")
-            asin = str(a.get("asin") or "")
-            own = a.get("kind") == "own"
-            out.append({
-                "id": f"alert:{src}:{asin}:{a.get('marketplace')}:{metric}:{ts}",
-                "kind": "alert", "level": "warn" if own else "info",
-                "title": f"{'自有' if own else '竞品'} {a.get('label') or asin} · {_METRIC_ZH.get(metric, metric)}变了",
-                "body": f"{a.get('from')} → {a.get('to')}（{a.get('marketplace')}）",
-                "ts": ts,
-                "link": f"/asin/{asin}?marketplace={a.get('marketplace') or ''}",
-            })
-    return out
+    """近 7 天的 ASIN 异动（口径在 watchlist.asins.recent_alert_items，自动化页和报告引擎也用它）。"""
+    from app.services.watchlist import asins
+    return asins.recent_alert_items(_RECENT_S)
 
 
 def _schedule_runs(principal: str, is_admin: bool) -> List[Dict[str, Any]]:

@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { lazyRetry } from "../lib/lazyRetry";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { api, logout } from "../api/client";
+import { logout } from "../api/client";
 import { useAuth } from "../App";
 import { resetBodyScrollLock } from "../lib/scrollLock";
 import { DEFAULT_THEME, applyThemeAttrs, isThemeId } from "../lib/themes";
@@ -33,11 +33,12 @@ function BoardFallback() {
   return <div style={{ padding: 40, textAlign: "center", color: "var(--t3)", fontSize: "var(--fs-13)" }}>加载中…</div>;
 }
 import ManualModal from "../components/ManualModal";
-import SettingsDialog, { OPEN_SETTINGS_EVENT } from "../components/SettingsDialog";
+import SettingsDialog from "./SettingsDialog";
+import { OPEN_SETTINGS_EVENT } from "../lib/settingsNav";
 import UpdateModal from "../components/UpdateModal";
 import WhatsNew, { pendingRelease, type Release } from "../components/WhatsNew";
 import Tour from "../components/Tour";
-import IvyeaAgentDock from "../components/IvyeaAgentDock";
+import IvyeaAgentDock from "./IvyeaAgentDock";
 import AccountMenu from "../components/AccountMenu";
 import Icon from "../components/Icon";
 import ToolsOverlay from "../components/ToolsOverlay";
@@ -46,6 +47,8 @@ import { TopbarSlotHost } from "../lib/uiSlots";
 import { BOARD_PREFS_EVENT, getPinnedBoards, pushRecentBoard } from "../lib/boardPrefs";
 import { TOURS, hasTour } from "../lib/tours";
 import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
+import { getServerVersion } from "../api/settings";
+import { getUpdateInfo, type UpdateInfo } from "../api/setup";
 import { pageTone } from "../lib/pageTone";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
@@ -77,15 +80,6 @@ const TOOLS_OPEN_KEY = "ivyea-ops.sidebar.tools-open";
 
 const HIDDEN_STYLE: CSSProperties = {
   position: "absolute", width: 0, height: 0, overflow: "hidden", opacity: 0, pointerEvents: "none",
-};
-
-type UpdateInfo = {
-  current: string;
-  latest: string;
-  update_available: boolean;
-  release_url: string;
-  platform_update_supported: boolean;
-  detail: string;
 };
 
 export default function MainLayout() {
@@ -295,10 +289,9 @@ export default function MainLayout() {
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/health", { credentials: "include" })
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => {
-        if (alive && data?.version) setAppVersion(String(data.version));
+    getServerVersion()
+      .then((v) => {
+        if (alive && v) setAppVersion(v);
       })
       .catch(() => void 0);
     return () => { alive = false; };
@@ -309,7 +302,7 @@ export default function MainLayout() {
     let alive = true;
     const checkUpdate = async () => {
       try {
-        const { data } = await api.get<UpdateInfo>("/setup/update-info", { timeout: 8000 });
+        const data = await getUpdateInfo(8000);
         if (!alive) return;
         setUpdateInfo(data);
         if (data.current) setAppVersion(data.current);

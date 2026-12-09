@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from app.core.errors import ServiceError
 
 
 @pytest.fixture
@@ -72,7 +72,7 @@ def test_restore_refuses_when_target_exists(sandbox):
     # Recreate a skill with the same name before restoring.
     _make_skill(skills, "dogfood")
 
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         trash.restore_from_trash(entry.id)
     assert e.value.status_code == 409
 

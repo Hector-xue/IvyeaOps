@@ -9,10 +9,9 @@ ASIN 深度审计 / 深度分析历史 五个地方，再加上领星那边的�
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -23,90 +22,24 @@ router = APIRouter()
 
 ASIN_RE = re.compile(r"^[A-Z0-9]{10}$")
 
-#: 折线图要的指标。和 home 监控里 Sorftime 快照的字段名一致。
-_SERIES_KEYS = ("price", "bsr", "est_sales", "rating", "review_count")
-#: 视为「变化」的最小幅度（与 home 告警阈值同一口径）。
-_CHANGE_MIN = {"price": 0.01, "bsr": 1, "est_sales": 1, "review_count": 1, "rating": 0.1}
-
-
-def _num(v: Any) -> Optional[float]:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x
-
-
 def _is_admin() -> bool:
     cu = current_user.get()
     return bool(cu and cu.get("role") == "admin")
 
 
 def _monitor(asin: str, marketplace: str) -> Dict[str, Any]:
-    from app.routers import home as _home
-    with _home._connect() as conn:
-        watch = [dict(r) for r in conn.execute(
-            "SELECT id, asin, marketplace, data_source, kind, label, ts FROM home_watch "
-            "WHERE asin=? ORDER BY ts ASC", (asin,)).fetchall()]
-        params: List[Any] = [asin]
-        sql = ("SELECT ts, marketplace, data_source, metrics FROM home_snapshot WHERE asin=?")
-        if marketplace:
-            sql += " AND marketplace=?"
-            params.append(marketplace)
-        sql += " ORDER BY ts DESC LIMIT 180"
-        snaps = conn.execute(sql, params).fetchall()
-
-    history: List[Dict[str, Any]] = []
-    latest: Dict[str, Any] = {}
-    for row in reversed(snaps):
-        try:
-            m = json.loads(row["metrics"] or "{}")
-        except Exception:
-            m = {}
-        point = {"ts": row["ts"], "marketplace": row["marketplace"], "data_source": row["data_source"]}
-        for k in _SERIES_KEYS:
-            point[k] = _num(m.get(k))
-        history.append(point)
-        latest = {"ts": row["ts"], "marketplace": row["marketplace"],
-                  "data_source": row["data_source"], "metrics": m}
-
-    # 相邻两次快照之间的明显变化，最新的在前。
-    changes: List[Dict[str, Any]] = []
-    for prev, cur in zip(history, history[1:]):
-        if prev["marketplace"] != cur["marketplace"]:
-            continue
-        for k in _SERIES_KEYS:
-            a, b = prev.get(k), cur.get(k)
-            if a is None or b is None or abs(b - a) < _CHANGE_MIN[k]:
-                continue
-            changes.append({"ts": cur["ts"], "metric": k, "from": a, "to": b})
-    changes.reverse()
-    return {"watch": watch, "history": history, "latest": latest, "changes": changes[:20]}
+    from app.services.watchlist import asins
+    return asins.asin_history(asin, marketplace)
 
 
 def _listing(asin: str) -> List[Dict[str, Any]]:
-    from app.routers.listing.common import _db
-    conn = _db()
-    try:
-        rows = conn.execute(
-            "SELECT id, asin, marketplace, status, title, created_at, updated_at "
-            "FROM listing_projects WHERE upper(asin)=? ORDER BY updated_at DESC LIMIT 20",
-            (asin,)).fetchall()
-    finally:
-        conn.close()
-    return [dict(r) for r in rows]
+    from app.services.listing import projects
+    return projects.projects_for_asin(asin)
 
 
 def _analyses(asin: str) -> List[Dict[str, Any]]:
-    from app.routers import deep_analysis as _da
-    conn = _da._history_connect()
-    try:
-        rows = conn.execute(
-            "SELECT id, tool, title, query, country, ts FROM deep_history "
-            "WHERE upper(query) LIKE ? ORDER BY ts DESC LIMIT 20", (f"%{asin}%",)).fetchall()
-    finally:
-        conn.close()
-    return [dict(r) for r in rows]
+    from app.services import deep_analysis
+    return deep_analysis.history_mentioning(asin, limit=20)
 
 
 def _audits(asin: str) -> List[Dict[str, Any]]:

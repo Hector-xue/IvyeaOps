@@ -2,21 +2,12 @@ import { useEffect, useState } from "react";
 import { MarkdownReport, relativeTime, triggerDownload } from "../../../lib/reportFormat";
 import { KeywordResult, CompetitorResult, TrafficResult } from "./resultViews";
 import { insightDelete, insightJobs, type InsightJobMeta } from "../../../api/insight";
+import { deleteDeepHistory, listDeepHistory, type DeepHistoryEntry } from "../../../api/deepAnalysis";
 import JobView from "../insight/JobView";
 import { RecentList } from "../insight/DeepTool";
 import Icon from "../../../components/Icon";
 
-interface Entry {
-  id: string;
-  tool: string;
-  title: string;
-  query: string;
-  country: string;
-  provider: string;
-  elapsed_s: number;
-  ts: number;
-  report: string;
-}
+type Entry = DeepHistoryEntry;
 
 // 结构化条目（关键词/竞品/流量面板保存的原始 JSON 结果）→ 解析出数据；
 // 解析不出（agent 生成的 Markdown 叙述报告）返回 null 走 MarkdownReport。
@@ -45,19 +36,16 @@ export default function DeepHistory() {
 
   const load = () => {
     setLoading(true);
-    fetch("/api/deep-analysis/history", { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => setRows(Array.isArray(d) ? d : []))
+    listDeepHistory()
+      .then(setRows)
       .catch(() => setRows([]))
       .finally(() => setLoading(false));
   };
   useEffect(load, []);
 
   const del = async (id: string) => {
-    await fetch(`/api/deep-analysis/history/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      credentials: "include",
-    });
+    // 删失败（比如已被别处删掉）也照样关掉详情、刷新列表，和原来一致
+    try { await deleteDeepHistory(id); } catch { /* 刷新后列表会说明一切 */ }
     setActive(null);
     load();
   };

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from app.services.selection import engine, export, fx, parse, sop, sources
+from app.core.errors import ServiceError
 
 FIX = Path(__file__).parent / "fixtures" / "selection"
 
@@ -469,25 +470,26 @@ def test_job_without_market_and_competitors_fails_with_reason(iso, monkeypatch):
 def test_router_validation_and_candidate_cleaning(iso, monkeypatch):
     from fastapi import HTTPException
     from app.routers import selection as r
+    from app.services.selection import service as selsvc
 
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises((HTTPException, ServiceError)) as e:
         asyncio.run(r.discover(r.DiscoverReq(mode="filter", filters={}), _user="t"))
     assert e.value.status_code == 400
-    with pytest.raises(HTTPException):
+    with pytest.raises((HTTPException, ServiceError)):
         asyncio.run(r.discover(r.DiscoverReq(mode="name", query=""), _user="t"))
-    with pytest.raises(HTTPException):
-        r._site("XX")
-    assert r._site("gb") == "UK"
-    cleaned = r._clean_candidate({"node_id": "9", "name": "N", "amazon_share": "0", "score": 99, "evil": "x",
+    with pytest.raises((HTTPException, ServiceError)):
+        selsvc._site("XX")
+    assert selsvc._site("gb") == "UK"
+    cleaned = selsvc._clean_candidate({"node_id": "9", "name": "N", "amazon_share": "0", "score": 99, "evil": "x",
                                   "top100_units": "1,234"}, "9")
     assert cleaned["amazon_share"] == 0.0 and cleaned["top100_units"] == 1234.0
     assert "score" not in cleaned and "evil" not in cleaned
-    assert r._clean_candidate({"node_id": "8"}, "9") is None
+    assert selsvc._clean_candidate({"node_id": "8"}, "9") is None
     monkeypatch.setattr(sources, "primary", lambda: None)
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises((HTTPException, ServiceError)) as e:
         asyncio.run(r.create_job(r.JobReq(node_id="9"), _user="t"))
     assert "Sorftime" in e.value.detail
-    with pytest.raises(HTTPException):
+    with pytest.raises((HTTPException, ServiceError)):
         asyncio.run(r.create_job(r.JobReq(node_id="../etc"), _user="t"))
 
 

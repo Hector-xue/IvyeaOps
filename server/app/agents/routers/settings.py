@@ -9,35 +9,16 @@ and Web Push was dropped from this rewrite — so:
 """
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from app.agents.db import db_conn
+from app.agents.db import config_get_json as _cfg_get_json
+from app.agents.db import config_set_json as _cfg_set_json
 
 router = APIRouter()
-
-
-def _cfg_get_json(key: str, default):
-    with db_conn() as conn:
-        row = conn.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
-    if not row:
-        return default
-    try:
-        return json.loads(row["value"])
-    except (ValueError, TypeError):
-        return default
-
-
-def _cfg_set_json(key: str, value) -> None:
-    with db_conn() as conn:
-        conn.execute(
-            "INSERT INTO app_config(key, value) VALUES(?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, json.dumps(value, ensure_ascii=False)))
 
 
 # --- credentials (provider API keys; secrets are never returned) ------------

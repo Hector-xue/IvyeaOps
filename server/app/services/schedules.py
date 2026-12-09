@@ -6,7 +6,7 @@
    ``approval="none"``：Agent 可以巡检、分析、把要改的东西列清楚，但不会真的动
    线上数据。想落地就自己去看结果、去对应板块执行。这条不做成开关 —— 一个"自动
    批准写操作"的定时任务正是前几期花力气消灭的东西。
-2. **按创建者的身份跑。** 后台没有请求上下文时 ``ivyea_ops_tools._principal()``
+2. **按创建者的身份跑。** 后台没有请求上下文时 ``agent_context.current_principal()``
    会回落成管理员；照这么跑，普通用户建的定时任务会拿到管理员权限去调板块工具。
    所以执行前把 principal 上下文设成任务的所有者。
 3. **不给"追跑"。** 服务停了两天再起来，不该把这两天欠的几十次一口气补跑完。
@@ -389,9 +389,18 @@ def _on_main_loop(coro: Any, slot: dict[str, Any]) -> Any:
     return fut.result()
 
 
+def _task_name(task_id: str) -> str:
+    """跑完通知里要写任务名；automation_steps 不回查任务表，由这里查好交过去。"""
+    try:
+        return str((get_task(task_id) or {}).get("name") or "")
+    except Exception:  # noqa: BLE001 —— 查不到名字不能耽误记账，通知里写「定时任务」
+        return ""
+
+
 def run_engine(task_id: str, step_id: str, trigger: str, *, engine: Any = None) -> dict[str, Any]:
     """跑一个环节的引擎（阻塞），结论存进运行历史。在工作线程里调。"""
-    from app.services import auto_reports, automation
+    from app.services import auto_reports
+    from app.services import automation_steps as automation
     slot = _enter(task_id)
     run_id = ""
     try:
@@ -405,7 +414,7 @@ def run_engine(task_id: str, step_id: str, trigger: str, *, engine: Any = None) 
         failed = rep["verdict"] == "error"
         _finish_run(run_id, task_id, status="error" if failed else "done", output=rep["headline"],
                     error=rep["headline"] if failed else "", report=rep)
-        automation.after_report(step_id, task_id, rep, trigger)
+        automation.after_report(step_id, _task_name(task_id), rep, trigger)
     except AlreadyRunning:
         raise
     except BaseException as exc:  # noqa: BLE001 —— 含取消：怎么死的都要留下一条
@@ -415,7 +424,7 @@ def run_engine(task_id: str, step_id: str, trigger: str, *, engine: Any = None) 
                         error="你停掉了这次运行" if stopped else f"{type(exc).__name__}: {exc}"[:500])
         if not stopped:
             logger.warning("环节 %s 跑失败", step_id, exc_info=True)
-            automation.after_failure(step_id, task_id, str(exc), trigger)
+            automation.after_failure(step_id, _task_name(task_id), str(exc), trigger)
     finally:
         _leave(task_id)
     return get_run(run_id) or {"id": run_id, "status": "error"}
@@ -457,7 +466,7 @@ def _task_principal(task: dict[str, Any]) -> dict[str, Any]:
         from app.core.security import ADMIN_ID
         role = task.get("role") or "user"
         return {"id": ADMIN_ID if role == "admin" else "", "email": email, "role": role, "permissions": []}
-    from app.services import users_service
+    from app.core import users as users_service
     try:
         row = next((u for u in users_service.list_users() if u.get("email") == email), None)
     except Exception:  # noqa: BLE001 —— 用户库读不到就按没有任何权限处理
@@ -514,7 +523,7 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
     回落成管理员，照那么跑，普通用户建的定时任务会拿到管理员权限去调板块工具。
     """
     from app.core.security import current_user
-    from app.services import automation
+    from app.services import automation_steps as automation
     from app.services import ivyea_agent_service as svc
 
     # 模板任务走引擎（数据由代码算）。用户自己改过提示词的，原样交给 Agent。
@@ -580,15 +589,15 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
         elif not res.get("ok"):
             detail = str(res.get("hint") and f"{res.get('error_label')}：{res['hint']}" or res.get("detail") or res.get("error") or "执行失败")
             _finish_run(run_id, task["id"], status="error", error=detail)
-            automation.after_failure("", task["id"], detail, trigger)
+            automation.after_failure("", task.get("name") or "", detail, trigger)
         else:
             text, rep = automation.task_report(str(res.get("text") or ""), last_report(task["id"]))
             _finish_run(run_id, task["id"], status="done", output=text,
                         session_id=str(res.get("session_id") or ""), report=rep)
-            automation.after_report("", task["id"], rep, trigger)
+            automation.after_report("", task.get("name") or "", rep, trigger)
     except Exception as exc:  # noqa: BLE001 — 一个任务失败不该影响调度器和别的任务
         _finish_run(run_id, task["id"], status="error", error=str(exc))
-        automation.after_failure("", task["id"], str(exc), trigger)
+        automation.after_failure("", task.get("name") or "", str(exc), trigger)
     finally:
         _leave(task["id"])
         current_user.reset(token)

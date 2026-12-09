@@ -38,17 +38,6 @@
   --x-ease: cubic-bezier(.2, .7, .2, 1);
 }
 /* 常春藤（默认主题）：直接取 Kit 的纸与墨，比从旧变量混出来的更准 */
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
-  --x-canvas: rgb(244 245 239);
-  --x-card: #fff;
-  --x-line: rgb(22 27 18 / .085);
-  --x-line-2: rgb(22 27 18 / .14);
-  --x-wash: rgb(247 248 243);
-  --x-ink: rgb(22 27 18);
-  --x-ink-2: rgb(69 77 61);
-  --x-ink-3: rgb(104 112 96);
-  --x-brand: rgb(61 90 42);
-}
 :root[data-mode="dark"] {
   --x-line: rgb(255 255 255 / .08);
   --x-line-2: rgb(255 255 255 / .13);
@@ -120,8 +109,8 @@
   transition: color .15s var(--x-ease);
 }
 .dsx-tab:hover { color: var(--x-ink); }
-.dsx-tab.on { color: var(--x-ink); font-weight: 600; }
-.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--x-brand); }
+.dsx-tab.on { font-weight: 600; }
+.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2px 2px 0 0; background: var(--x-brand); }
 .dsx-tab-badge {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center;
   font-family: var(--x-num); font-size: 11px; font-weight: 600; color: #fff; background: var(--x-bad);
@@ -158,39 +147,34 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px;
   border-radius: var(--x-r-ctl); border: 1px solid var(--x-line-2); background: var(--x-card); color: var(--x-ink);
   font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap;
-  box-shadow: 0 1px 1px rgb(var(--x-shadow-rgb) / .04);
   transition: background-color .12s, border-color .12s, box-shadow .12s, transform .06s;
 }
-.dsx-btn:hover:not(:disabled) { background: var(--x-wash); border-color: color-mix(in srgb, var(--x-ink) 20%, transparent); }
 .dsx-btn:active:not(:disabled) { transform: translateY(.5px); }
-.dsx-btn:disabled { opacity: .5; cursor: not-allowed; }
+.dsx-btn:disabled { cursor: not-allowed; }
 .dsx-btn.sm { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
-.dsx-btn.primary { background: var(--x-brand); border-color: var(--x-brand); color: #fff; box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .18), inset 0 1px 0 rgb(255 255 255 / .12); }
-.dsx-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--x-brand) 88%, #000); border-color: transparent; }
+.dsx-btn.primary { color: #fff; }
+.dsx-btn.primary:hover:not(:disabled) { border-color: transparent; }
 .dsx-btn.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--x-ink-2); }
 .dsx-btn.ghost:hover:not(:disabled) { background: var(--x-hover); color: var(--x-ink); }
-.dsx-btn.danger { color: var(--x-bad); }
 .dsx-btn:focus-visible, .dsx-picker:focus-visible, .dsx-seg button:focus-visible, .dsx-tab:focus-visible, .dsx-metric:focus-visible {
   outline: 2px solid var(--x-brand-line); outline-offset: 2px;
 }
 
-.dsx-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: color-mix(in srgb, var(--x-ink) 5%, transparent); }
+.dsx-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; }
 .dsx-seg button {
   height: 28px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
-  font: inherit; font-size: 13px; font-weight: 500; color: var(--x-ink-2); white-space: nowrap;
+  font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap;
   display: inline-flex; align-items: center; gap: 6px; transition: background-color .12s, color .12s, box-shadow .12s;
 }
 .dsx-seg button:hover { color: var(--x-ink); }
-.dsx-seg button.on { background: var(--x-card); color: var(--x-ink); box-shadow: 0 1px 2px rgb(var(--x-shadow-rgb) / .1), 0 0 0 .5px var(--x-line-2); }
 .dsx-seg.sm button { height: 24px; padding: 0 10px; font-size: 13px; }
-.dsx-seg-n { font-family: var(--x-num); font-size: 11px; color: var(--x-ink-3); }
+.dsx-seg-n { font-family: var(--x-num); font-size: 11px; }
 
 .dsx-pop-wrap { position: relative; display: inline-flex; }
 .dsx-picker {
   display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px 0 12px;
   border-radius: var(--x-r-ctl); border: 1px solid var(--x-line-2); background: var(--x-card); color: var(--x-ink);
-  font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap;
-  box-shadow: 0 1px 1px rgb(var(--x-shadow-rgb) / .04); transition: border-color .12s, box-shadow .12s;
+  font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: border-color .12s, box-shadow .12s;
 }
 .dsx-picker > svg:first-child { color: var(--x-ink-3); }
 .dsx-picker:hover, .dsx-picker.open { border-color: color-mix(in srgb, var(--x-ink) 22%, transparent); }
@@ -410,7 +394,6 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-pill {
   display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px;
   font-size: 12px; font-weight: 500; white-space: nowrap; line-height: 1;
-  color: var(--x-ink-2); background: color-mix(in srgb, var(--x-ink) 6%, transparent);
 }
 .dsx-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .dsx-pill.good { color: var(--x-good); background: var(--x-good-soft); }
@@ -433,8 +416,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
 .dsx-table th {
   position: sticky; top: 0; z-index: 1; text-align: left; white-space: nowrap;
-  padding: 10px 14px; font-size: 13px; font-weight: 500; color: var(--x-ink-3);
-  background: var(--x-wash); border-top: 1px solid var(--x-line); border-bottom: 1px solid var(--x-line);
+  padding: 10px 14px; font-size: 13px; font-weight: 500; color: var(--x-ink-3); border-bottom: 1px solid var(--x-line);
 }
 .dsx-table th:first-child, .dsx-table td:first-child { padding-left: 22px; }
 .dsx-table th:last-child, .dsx-table td:last-child { padding-right: 22px; }
@@ -498,8 +480,8 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 @keyframes dsx-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 .dsx-meter { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
-.dsx-meter-track { position: relative; flex: 1; min-width: 60px; height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--x-ink) 7%, transparent); overflow: hidden; }
-.dsx-meter-track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--x-brand); transition: width .3s var(--x-ease); }
+.dsx-meter-track { position: relative; flex: 1; min-width: 60px; border-radius: 999px; overflow: hidden; }
+.dsx-meter-track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; transition: width .3s var(--x-ease); }
 .dsx-meter-track.warn i { background: var(--x-warn); }
 .dsx-meter-track.bad i { background: var(--x-bad); }
 .dsx-meter-track.good i { background: var(--x-good); }
@@ -560,10 +542,8 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .bi-mover-v .pos { color: var(--x-good); }
 .bi-mover-v .neg { color: var(--x-bad); }
 .bi-mover-v small { font-size: 12px; color: var(--x-ink-3); }
-.bi-mover-bar { width: 100%; height: 4px; border-radius: 6px; background: color-mix(in srgb, var(--x-ink) 6%, transparent); display: flex; justify-content: flex-end; overflow: hidden; }
-.bi-mover-bar i { display: block; height: 100%; border-radius: 6px; }
-.bi-mover-bar i.pos { background: color-mix(in srgb, var(--x-good) 70%, transparent); }
-.bi-mover-bar i.neg { background: color-mix(in srgb, var(--x-bad) 65%, transparent); }
+.bi-mover-bar { width: 100%; display: flex; justify-content: flex-end; overflow: hidden; }
+.bi-mover-bar i { display: block; height: 100%; }
 
 /* v2 收敛层对 input / table 用了 :not(#ds-x) + !important 的全局规则，精装组件要压回来 */
 :root .content .dsx-input:not(#ds-x) { background: var(--x-card) !important; border: 1px solid var(--x-line-2) !important; border-radius: var(--x-r-ctl) !important; height: 34px !important; box-shadow: none; }
@@ -691,7 +671,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 }
 
 /* ── 15. 优化建议 · AI 分析 ────────────────────────────────────────────── */
-.lxa { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.lxa { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
 .lxa-side { display: flex; flex-direction: column; gap: 18px; }
 @media (max-width: 1100px) { .lxa { grid-template-columns: 1fr; } }
 .lxa-tbl td { vertical-align: top; }
@@ -701,7 +681,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxa-expect { margin-top: 4px; color: var(--x-ink-3); }
 .lxa-keep td { color: var(--x-ink-3); }
 .lxa-flag { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--x-warn); }
-.lxa-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.lxa-form { grid-template-columns: 1fr 1fr; }
 .lxa-form label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--x-ink-3); min-width: 0; }
 .lxa-form label.wide { grid-column: 1 / -1; }
 .lxa-form .dsx-input { width: 100%; }
@@ -844,7 +824,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxt-fromto b { font-weight: 600; }
 .lxt-why { color: var(--x-ink-2); line-height: 1.6; }
 .lxt-block { display: flex; flex-direction: column; gap: 10px; }
-.lxt-block-hd { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--x-ink-2); }
+.lxt-block-hd { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .lxt-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .lxt-checks li { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
 .lxt-checks li svg { flex-shrink: 0; position: relative; top: 2px; }
@@ -889,21 +869,19 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxt-need { font-size: 13px; color: var(--x-warn); }
 
 /* ── 19. 市场看板 · 大盘 / 异动 ───────────────────────────────────────── */
-.mt-alerts { display: flex; align-items: center; gap: 12px; margin: -4px 0 18px; min-width: 0; }
+.mt-alerts { display: flex; align-items: center; min-width: 0; }
 .mt-alerts-label { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--x-ink-2); }
 .mt-alerts-label b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; color: var(--x-warn); background: var(--x-warn-soft); }
 .mt-alerts-none { font-size: 13px; color: var(--x-ink-3); }
-.mt-alerts-track { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px; }
+.mt-alerts-track { display: flex; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .mt-alerts-track::-webkit-scrollbar { display: none; }
 .mt-alert {
-  display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; padding: 8px 12px; border-radius: 10px; text-align: left;
-  border: 1px solid var(--x-line); background: var(--x-card); cursor: pointer; font: inherit; color: var(--x-ink);
-  box-shadow: 0 1px 1px rgb(var(--x-shadow-rgb) / .04); transition: border-color .12s, transform .12s var(--x-ease);
+  display: flex; flex-shrink: 0; text-align: left;
+  border: 1px solid var(--x-line); background: var(--x-card); cursor: pointer; font: inherit; color: var(--x-ink); transition: border-color .12s, transform .12s var(--x-ease);
 }
-.mt-alert:hover { border-color: var(--x-line-2); transform: translateY(-1px); }
-.mt-alert-name { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.mt-alert-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
 .mt-alert-name .dsx-pill { height: 18px; font-size: 11px; padding: 0 6px; }
-.mt-alert-text { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--x-ink-2); font-family: var(--x-num); white-space: nowrap; }
+.mt-alert-text { display: inline-flex; align-items: center; color: var(--x-ink-2); font-family: var(--x-num); white-space: nowrap; }
 .mt-alert-dir { font-size: 11px; color: var(--x-ink-3); margin-right: 2px; }
 /* 涨跌方向和经营分析的环比一个配色：涨绿、跌红。整句一样灰的时候，「评论 +2」和「月销 −13」读起来没有分别 */
 .mt-alert-dir.up { color: var(--x-good); }

@@ -36,9 +36,9 @@ from datetime import datetime
 from difflib import unified_diff
 from pathlib import Path
 
-from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.core.errors import ServiceError
 from app.core.skill_paths import SNAPSHOTS_DIR
 from app.services.skill_repo import (
     _is_under,
@@ -67,7 +67,7 @@ def _new_snapshot_id() -> str:
 
 def _validate_snapshot_id(sid: str) -> None:
     if not sid or not isinstance(sid, str) or not _SNAPSHOT_ID_RE.match(sid):
-        raise HTTPException(400, f"invalid snapshot id: {sid!r}")
+        raise ServiceError(400, f"invalid snapshot id: {sid!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -85,7 +85,7 @@ def _skill_snapshots_dir(name: str) -> Path:
     root = _resolved_snapshots_root()
     d = (root / name).resolve()
     if not _is_under(d, root):
-        raise HTTPException(403, "snapshot path escape detected")
+        raise ServiceError(403, "snapshot path escape detected")
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -95,9 +95,9 @@ def _snapshot_dir(name: str, snapshot_id: str) -> Path:
     base = _skill_snapshots_dir(name)
     d = (base / snapshot_id).resolve()
     if not _is_under(d, base):
-        raise HTTPException(403, "snapshot path escape detected")
+        raise ServiceError(403, "snapshot path escape detected")
     if not d.is_dir():
-        raise HTTPException(404, f"snapshot not found: {snapshot_id}")
+        raise ServiceError(404, f"snapshot not found: {snapshot_id}")
     return d
 
 
@@ -109,9 +109,9 @@ def _skill_dir(name: str) -> Path:
     root = _resolved_skills_root()
     d = (root / name).resolve()
     if not _is_under(d, root):
-        raise HTTPException(403, "skill path escape detected")
+        raise ServiceError(403, "skill path escape detected")
     if not d.is_dir():
-        raise HTTPException(404, f"skill not found: {name}")
+        raise ServiceError(404, f"skill not found: {name}")
     return d
 
 
@@ -180,7 +180,7 @@ def create_snapshot(name: str, label: str | None = None) -> SnapshotMeta:
             break
         sid = _new_snapshot_id()
     else:
-        raise HTTPException(500, "could not allocate snapshot id")
+        raise ServiceError(500, "could not allocate snapshot id")
 
     # symlinks=False collapses any symlink into its real target so the
     # snapshot is self-contained and can't reintroduce escapes on restore.
@@ -254,7 +254,7 @@ def prune(name: str, retention: int = _DEFAULT_RETENTION) -> int:
             d = _snapshot_dir(name, m.id)
             shutil.rmtree(d)
             deleted += 1
-        except HTTPException:
+        except ServiceError:
             continue  # already gone or invalid
         except OSError:
             continue
@@ -389,14 +389,14 @@ def restore_snapshot(
         shutil.copytree(snap, tmp_new, ignore=_ignore_sidecar, symlinks=False)
     except Exception as e:
         shutil.rmtree(tmp_new, ignore_errors=True)
-        raise HTTPException(500, f"restore staging failed: {e}") from e
+        raise ServiceError(500, f"restore staging failed: {e}") from e
 
     # Stage 2: swap directories atomically via rename.
     try:
         live.rename(tmp_old)
     except OSError as e:
         shutil.rmtree(tmp_new, ignore_errors=True)
-        raise HTTPException(500, f"restore swap failed (stage 2): {e}") from e
+        raise ServiceError(500, f"restore swap failed (stage 2): {e}") from e
 
     try:
         tmp_new.rename(live)
@@ -407,7 +407,7 @@ def restore_snapshot(
         except OSError:
             pass
         shutil.rmtree(tmp_new, ignore_errors=True)
-        raise HTTPException(500, f"restore swap failed (stage 3): {e}") from e
+        raise ServiceError(500, f"restore swap failed (stage 3): {e}") from e
 
     # Stage 3: discard the previous version.
     shutil.rmtree(tmp_old, ignore_errors=True)

@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import Icon from "../Icon";
-import { ivyeaKnowledgeCard, ivyeaKnowledgeFile } from "../../api/ivyeaAgent";
+import { ivyeaKnowledgeCard, ivyeaKnowledgeFile } from "../../api/ivyeaKnowledge";
 import {
   OPEN_SOURCE_EVENT,
   type CitationSource,

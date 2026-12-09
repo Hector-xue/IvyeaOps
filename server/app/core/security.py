@@ -2,7 +2,7 @@
 
 Multi-user scheme:
 - Admin: a single special account (env / hub_settings password). role='admin'.
-- Registered users: rows in users_service, role='user', must be status='active'.
+- Registered users: rows in core.users, role='user', must be status='active'.
 - On login we issue a signed cookie carrying {id, role}. ``require_user``
   decodes it, re-validates registered users against the DB (so suspend takes
   effect immediately), stashes the resolved user in a contextvar, and returns
@@ -48,7 +48,7 @@ def _resolve_session_principal(session: str) -> Dict[str, Any]:
     if uid == ADMIN_ID:
         return {"id": ADMIN_ID, "role": token_role or "admin", "email": settings.admin_user}
 
-    from app.services import users_service
+    from app.core import users as users_service
 
     u = users_service.get_by_id(int(uid)) if isinstance(uid, int) or str(uid).isdigit() else None
     if not u:
@@ -99,7 +99,7 @@ def verify_session(token: str) -> Optional[str]:
     uid = data["id"]
     if uid == ADMIN_ID:
         return settings.admin_user
-    from app.services import users_service
+    from app.core import users as users_service
     try:
         u = users_service.get_by_id(int(uid))
     except (ValueError, TypeError):

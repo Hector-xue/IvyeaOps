@@ -26,10 +26,10 @@ import Icon from "../Icon";
 import StepsMark from "./StepsMark";
 import ThinkingDots from "./ThinkingDots";
 import { formatMs, type ConsoleStep } from "../../lib/stepLabels";
-import { ivyeaMemoryIrrelevant } from "../../api/ivyeaAgent";
+import { ivyeaMemoryIrrelevant } from "../../api/ivyeaMemory";
 import { isFeedCollapsed, subscribeFeedCollapse, toggleFeed } from "../../lib/feedCollapse";
 
-export type MatchedSkill = { id: string; title: string; domain?: string; score?: number };
+import type { MatchedSkill } from "../../lib/turnStream";
 
 /** 一轮里模型的一段思考。seq = 它被冲刷时已经有多少步 —— 靠它和步骤穿插排序，
  *  不用时钟（两边的时间戳来自不同时刻，排出来会打架）。 */

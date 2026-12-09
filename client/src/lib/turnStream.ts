@@ -24,13 +24,23 @@ import {
   type IvyeaQuestionRequest,
   type IvyeaStreamHandlers,
 } from "../api/ivyeaAgent";
-import type { MatchedSkill } from "../components/console/ActivityFeed";
 import { mergeStep, noteStep, stepFromEvent, type ConsoleStep } from "./stepLabels";
+
+/** 这一轮命中的技能（检索结果），流里来、活动流里显示。 */
+export type MatchedSkill = { id: string; title: string; domain?: string; score?: number };
 
 /** 老版本 agent 的自由文本叙述最多保留最近几行 —— 长任务的叙述能有几十条。 */
 const MAX_NOTES = 12;
 /** 一轮里最多留多少段思考。再多界面上也翻不完，而 state 每次 patch 都要拷一遍。 */
 const THOUGHTS_MAX = 60;
+/**
+ * 还没成段的那一段思考，**只留开头**这么多字。
+ *
+ * 原来留的是尾部（滑动窗口）。那一行因此永远在变：字一多，开头就开始往前漂，
+ * 整行文字不停左移 —— 上下不跳了，一行之内照样在抖。留开头则前缀恒定，
+ * 后面的字进省略号，视觉上是静止的。
+ */
+const REASONING_HEAD = 400;
 
 /**
  * 正文被门禁打回重写时，在时间线上留一行 —— 气泡里那一稿被清掉了，
@@ -136,7 +146,7 @@ export function createTurnStream(deps: TurnStreamDeps): TurnStream {
     pending = "";
     pendingThink = "";
     if (add) deps.patch((t) => ({ text: t.text + add }));
-    if (think) deps.patch((t) => ({ reasoning: ((t.reasoning || "") + think).slice(0, 400) }));
+    if (think) deps.patch((t) => ({ reasoning: ((t.reasoning || "") + think).slice(0, REASONING_HEAD) }));
     if (add || think) deps.onTick?.();
   };
   const schedule = () => {

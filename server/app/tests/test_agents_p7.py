@@ -8,9 +8,19 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from app.agents import taskmaster_service as tsvc
 
 _ORIGIN = "https://test.example.com"
 _HDR = {"Origin": _ORIGIN}
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(tsvc, name, value, **kw)
+    import importlib
+    rmod = importlib.import_module("app.agents.routers.taskmaster")
+    if hasattr(rmod, name):
+        mp.setattr(rmod, name, value, **kw)
 
 
 @pytest.fixture
@@ -42,7 +52,7 @@ def ctx(tmp_path: Path, monkeypatch):
     from app.agents.routers import taskmaster as tm_mod
     importlib.reload(tm_mod)
     # Force "CLI not installed" deterministically regardless of host.
-    monkeypatch.setattr(tm_mod, "_which", lambda b: None)
+    _set_both(monkeypatch, "_which", lambda b: None)
     from app.agents import router as router_mod
     importlib.reload(router_mod)
     from app import main as main_mod

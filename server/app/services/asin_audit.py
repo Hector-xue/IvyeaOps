@@ -1571,3 +1571,85 @@ def delete_job(job_id: str) -> bool:
         return False
     shutil.rmtree(jd, ignore_errors=True)
     return True
+
+
+# ── 对外入口：路由与 Agent 工具共用（2026-12-08 解耦整改，见 docs/decisions/0062）──
+#
+# 参数校验和结果结构原来写在 routers/amazon.py 里，Agent 工具要启动审计只能去调路由
+# 函数、自己拼路由的请求模型。挪到这里以后两边走同一个入口、拿到同一个结构。
+
+from pydantic import BaseModel  # noqa: E402
+
+from app.core.errors import ServiceError  # noqa: E402
+
+ASIN_RE = re.compile(r"^[A-Z0-9]{10}$")
+MARKETPLACES = {"US", "UK", "DE", "FR", "CA", "JP", "ES", "IT", "MX", "AU", "AE", "BR", "SA"}
+RUNNER_CHOICES = ("auto", "ivyea-agent", "hermes", "codex", "claude")
+
+
+class AuditStartResult(BaseModel):
+    job_id: str
+    status: str
+    created_at: str
+    runner_used: Optional[str] = None
+
+
+class AuditStatusResult(BaseModel):
+    job_id: str
+    asin: str
+    marketplace: str
+    mode: str
+    status: str
+    progress: Optional[str] = None
+    created_at: str
+    started_at: Optional[str] = None
+    finished_at: Optional[str] = None
+    error: Optional[str] = None
+    raw_md: Optional[str] = None
+    structured: Optional[Dict[str, Any]] = None
+    runner_pref: Optional[str] = None
+    runner_used: Optional[str] = None
+
+
+async def start(asin: str, marketplace: str = "US", mode: str = "full", runner: str = "auto") -> AuditStartResult:
+    asin = asin.strip().upper()
+    if not ASIN_RE.match(asin):
+        raise ServiceError(400, "invalid ASIN")
+    market = marketplace.strip().upper() or "US"
+    if market not in MARKETPLACES:
+        raise ServiceError(400, f"unsupported marketplace {market}")
+    mode = mode if mode in ("full", "rewrite_only") else "full"
+    runner_pref = (runner or "auto").lower()
+    if runner_pref not in RUNNER_CHOICES:
+        raise ServiceError(400, f"unknown runner: {runner_pref}")
+
+    if is_busy():
+        raise ServiceError(409, "另一个 ASIN 审计任务正在运行，请稍后")
+
+    try:
+        job = await start_job(asin, market, mode, runner_pref=runner_pref)
+    except ValueError as e:
+        raise ServiceError(400, str(e))
+    except RuntimeError as e:
+        # 409 for busy, 400 for "runner not available".
+        msg = str(e)
+        code = 400 if "not available" in msg else 409
+        raise ServiceError(code, msg)
+    return AuditStartResult(
+        job_id=job.job_id,
+        status=job.status,
+        created_at=job.created_at,
+        runner_used=job.runner_used,
+    )
+
+
+def overview(limit: int = 20) -> Dict[str, Any]:
+    limit = max(1, min(int(limit), 100))
+    return {"items": list_jobs(limit=limit), "busy": is_busy()}
+
+
+def status_of(job_id: str) -> AuditStatusResult:
+    data = get_job(job_id)
+    if data is None:
+        raise ServiceError(404, "job not found")
+    return AuditStatusResult(**data)

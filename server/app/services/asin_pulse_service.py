@@ -155,9 +155,9 @@ async def _image_from_search(client: Any, asin: str, marketplace: str, title: st
 async def _image_for(client: Any, asin: str, marketplace: str, title: str) -> Optional[str]:
     """product_detail 不带图时的补图顺序：本地记过的主图（不花点）→ product_content（1 点，按 ASIN
     直接给主图，最准）→ 按标题搜（2 点，兜底）。拿到的图记进 home_asin_image，下次就不用再查。"""
-    from app.routers import home
+    from app.services.watchlist import store
     try:
-        with home._connect() as conn:
+        with store.connect() as conn:
             r = conn.execute("SELECT image FROM home_asin_image WHERE asin=? AND marketplace=?",
                              (asin.upper(), marketplace)).fetchone()
         if r and r["image"]:
@@ -174,8 +174,8 @@ async def _image_for(client: Any, asin: str, marketplace: str, title: str) -> Op
         image = await _image_from_search(client, asin, marketplace, title)
     if image:
         try:
-            with home._connect() as conn:
-                home._remember_images(conn, [{"asin": asin, "image": image}], marketplace)
+            with store.connect() as conn:
+                store.remember_images(conn, [{"asin": asin, "image": image}], marketplace)
         except Exception as exc:   # noqa: BLE001 —— 写缓存失败不影响这次返回，下次再现查
             logger.warning("写商品图缓存失败 %s：%s", asin, exc)
     return image

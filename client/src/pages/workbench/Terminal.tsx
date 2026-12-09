@@ -5,7 +5,6 @@ const ANSI_RE = /(\x9B|\x1B\[)[0-?]*[ -/]*[@-~]|\x1B(?:[^[\]]|\][^\x07\x1B]*(?:\
 function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, "").replace(/\r\n?/g, "\n");
 }
-import { api } from "../../api/client";
 import {
   LegacySnapshot,
   LegacyTtydStatus,
@@ -21,6 +20,7 @@ import {
   startLegacyTtyd,
   stopLegacyTtyd,
   updateTerminalSession,
+  uploadTerminalImage,
 } from "../../api/terminalLive";
 import TerminalLivePane from "../../components/TerminalLivePane";
 import TerminalToolbar from "../../components/TerminalToolbar";
@@ -326,11 +326,9 @@ export default function Terminal() {
   async function handleUpload(e: any) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const form = new FormData();
-    form.append("file", file);
     try {
-      const { data } = await api.post("/terminal/upload-image", form);
-      if (data.ok) setUploadedPath(data.path);
+      const data = await uploadTerminalImage(file);
+      if (data.ok) setUploadedPath(data.path || "");
       else alert(data.error || "上传失败");
     } catch {
       alert("上传请求失败");

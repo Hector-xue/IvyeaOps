@@ -17,10 +17,15 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ivyeaAuthStatus, ivyeaAuthStart, ivyeaAuthPoll, ivyeaAuthComplete, ivyeaAuthLogout,
+  ivyeaAuthStatus,
+  ivyeaAuthStart,
+  ivyeaAuthPoll,
+  ivyeaAuthComplete,
+  ivyeaAuthLogout,
   authStatusLabel,
-  type AuthProviderRow, type AuthStartResp,
-} from "../../api/ivyeaAgent";
+  type AuthProviderRow,
+  type AuthStartResp,
+} from "../../api/ivyeaAgentAdmin";
 import { errText } from "../../lib/errText";
 
 /** 正在进行中的一次登录。 */

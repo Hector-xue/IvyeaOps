@@ -42,8 +42,7 @@ def test_codex_installed_is_not_logged_in(_home, auth, ready):
 
 
 def test_claude_expired_login_says_so(monkeypatch):
-    from app.agents.routers import providers
-    monkeypatch.setattr(providers, "_claude_credentials",
+    monkeypatch.setattr(ov, "_claude_credentials",
                         lambda: {"authenticated": False, "email": None, "method": None, "error": "Claude login has expired."})
     st = ov.status("claude")
     assert st["fix"] == "login" and "过期" in st["problem"]

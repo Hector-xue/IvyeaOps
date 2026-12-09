@@ -112,7 +112,7 @@ def record(
             actor_id, actor_name = _current_actor()
 
         from app.core import obs
-        from app.services.diagnostics import redact
+        from app.core.redact import redact
 
         payload = None
         if detail is not None:

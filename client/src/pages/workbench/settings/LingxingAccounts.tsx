@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "../../../api/client";
+import * as lx from "../../../api/lingxing";
+import type { LxAccount as Account, LxAccountsView as View, LxConn as Conn, LxVerify as Verify } from "../../../api/lingxing";
 import { errText } from "../../../lib/errText";
 import { Field, SecretInput, Tag, TxtInput } from "./fields";
 
@@ -12,14 +13,6 @@ import { Field, SecretInput, Tag, TxtInput } from "./fields";
  *
  * 主账号就是上面那组 AppID / AppSecret，这里只能改它的显示名。
  */
-
-type Conn = { ok: boolean | null; error?: string; hint?: string; checked_at?: number };
-type Account = {
-  id: string; index: number; name: string; provider: string; host: string; appid: string;
-  has_secret: boolean; enabled: boolean; primary: boolean; configured: boolean; connection: Conn;
-};
-type View = { accounts: Account[]; multi: boolean };
-type Verify = { ok: boolean; error?: string; hint?: string; probe_seller_count?: number | null };
 
 const EMPTY = { id: "", name: "", appid: "", secret: "", host: "", enabled: true };
 
@@ -37,9 +30,9 @@ export default function LingxingAccounts() {
   const [primaryName, setPrimaryName] = useState("");
 
   const load = async () => {
-    const r = await api.get<View>("/lingxing/accounts");
-    setView(r.data);
-    setPrimaryName(r.data.accounts.find((a) => a.primary)?.name || "");
+    const v = await lx.getAccounts();
+    setView(v);
+    setPrimaryName(v.accounts.find((a) => a.primary)?.name || "");
   };
   useEffect(() => { void load().catch((e) => setMsg({ ok: false, text: errText(e, "读取账号失败") })); }, []);
 
@@ -53,9 +46,9 @@ export default function LingxingAccounts() {
     if (!form) return;
     setBusy("save"); setMsg(null);
     try {
-      const r = await api.post<View & { verify?: Verify }>("/lingxing/accounts", form);
-      setView(r.data); setForm(null);
-      report(r.data.verify, form.id ? "已保存并连上" : "已添加并连上");
+      const r = await lx.saveAccount(form);
+      setView(r); setForm(null);
+      report(r.verify, form.id ? "已保存并连上" : "已添加并连上");
     } catch (e: any) {
       setMsg({ ok: false, text: errText(e, "保存失败") });
     } finally { setBusy(""); }
@@ -64,8 +57,8 @@ export default function LingxingAccounts() {
   const test = async (a: Account) => {
     setBusy("test:" + a.id); setMsg(null);
     try {
-      const r = await api.post<View & { verify?: Verify }>(`/lingxing/accounts/${encodeURIComponent(a.id)}/test`);
-      setView(r.data); report(r.data.verify, `「${a.name}」连接正常`);
+      const r = await lx.testAccount(a.id);
+      setView(r); report(r.verify, `「${a.name}」连接正常`);
     } catch (e: any) {
       setMsg({ ok: false, text: errText(e, "测试失败") });
     } finally { setBusy(""); }
@@ -75,8 +68,7 @@ export default function LingxingAccounts() {
     if (!window.confirm(`删除领星账号「${a.name}」？\n\n它下面的店铺会从各板块消失；经营分析里已经同步的历史数据保留，重新添加后会接上。`)) return;
     setBusy("del:" + a.id); setMsg(null);
     try {
-      const r = await api.delete<View>(`/lingxing/accounts/${encodeURIComponent(a.id)}`);
-      setView(r.data); setMsg({ ok: true, text: `已删除「${a.name}」` });
+      setView(await lx.deleteAccount(a.id)); setMsg({ ok: true, text: `已删除「${a.name}」` });
     } catch (e: any) {
       setMsg({ ok: false, text: errText(e, "删除失败") });
     } finally { setBusy(""); }
@@ -85,9 +77,7 @@ export default function LingxingAccounts() {
   const toggle = async (a: Account) => {
     setBusy("tog:" + a.id); setMsg(null);
     try {
-      const r = await api.post<View & { verify?: Verify }>("/lingxing/accounts",
-        { id: a.id, name: a.name, appid: a.appid, host: a.host, secret: "", enabled: !a.enabled });
-      setView(r.data);
+      setView(await lx.saveAccount({ id: a.id, name: a.name, appid: a.appid, host: a.host, secret: "", enabled: !a.enabled }));
       setMsg({ ok: true, text: a.enabled ? `已停用「${a.name}」，它的店铺暂时不再出现` : `已启用「${a.name}」` });
     } catch (e: any) {
       setMsg({ ok: false, text: errText(e, "操作失败") });
@@ -97,8 +87,7 @@ export default function LingxingAccounts() {
   const savePrimaryName = async () => {
     setBusy("pname");
     try {
-      const r = await api.post<View>("/lingxing/accounts/primary-name", { name: primaryName });
-      setView(r.data);
+      setView(await lx.setPrimaryName(primaryName));
     } catch (e: any) {
       setMsg({ ok: false, text: errText(e, "保存失败") });
     } finally { setBusy(""); }

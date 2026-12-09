@@ -11,9 +11,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
+import { listConfiguredSources, type ConfiguredSource } from "../api/dataSources";
 
 export type CrossSurface = "market" | "playbook";
-type Src = { id: string; label: string; modes?: string[] };
+type Src = ConfiguredSource;
 type Plan = { cross: boolean; sources: string[] };
 
 const keyOf = (surface: CrossSurface) => `ivyea-ops.crosscheck.${surface}`;
@@ -46,10 +47,8 @@ export function useCrossCheck(surface: CrossSurface, primary: string, primaryLab
   const loading = useRef<Promise<Src[] | null> | null>(null);
 
   const load = useCallback((): Promise<Src[] | null> => {
-    const p = fetch(`/api/data-sources/configured?surface=${surface}`, { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d) => {
-        const list: Src[] = Array.isArray(d.sources) ? d.sources : [];
+    const p = listConfiguredSources(surface)
+      .then((list) => {
         setConfigured(list);
         return list;
       })

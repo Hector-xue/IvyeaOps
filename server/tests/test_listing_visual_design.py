@@ -1,13 +1,13 @@
 """3C 套图设计系统：出场光谱、版式编译、配件排除、文案锚与复核降级。"""
 import asyncio
 
-from app.routers import listing as L
-from app.routers.listing import images as I
-from app.routers.listing import visuals as V
+from app.services.listing import images as I
+from app.services.listing import visuals as V
+from app.services.listing import shot_plan as SP
 
 
 def _plan(images, **extra):
-    return V._normalize_shot_plan({"images": images, **extra}, 0)
+    return SP._normalize_shot_plan({"images": images, **extra}, 0)
 
 
 def test_presence_defaults_and_quota_rebalance():
@@ -34,7 +34,7 @@ def test_absent_card_has_no_product_and_layout_prompt():
     assert "does NOT appear" in prompt                      # 产品缺席指令
     assert "Two-panel comparison layout" in prompt          # 版式家族段落
     assert '"big_number": "0.1s"' in prompt                 # 大数字进文案合同
-    bound = V._bind_reference_templates(plan, "p", {"reference_images": ["https://img/w.jpg"],
+    bound = SP._bind_reference_templates(plan, "p", {"reference_images": ["https://img/w.jpg"],
                                                     "white_product_source": "https://img/w.jpg"}, "gallery")
     assert bound["images"][1]["product_source_url"] == ""   # absent 卡不绑产品真值
     assert bound["images"][0]["product_source_url"]         # 主图仍绑
@@ -74,7 +74,7 @@ def test_template_story_binds_dual_reference():
          "product_presence": "supporting", "layout": "poster_hero",
          "visual_structure": "标题带+产品右置", "role": "核心利益"},
     ])
-    bound = V._bind_reference_templates(plan, "p", {
+    bound = SP._bind_reference_templates(plan, "p", {
         "reference_images": ["https://img/w.jpg", "https://img/t2.jpg"],
         "white_product_source": "https://img/w.jpg",
     }, "gallery")
@@ -98,7 +98,7 @@ def test_review_degrades_to_manual_when_vision_unavailable(monkeypatch):
 
     monkeypatch.setattr(V, "_fetch_image_bytes", fake_fetch)
     monkeypatch.setattr(V, "_render_vision_review", fake_review)
-    result = asyncio.run(V.review_render_core("p", L.ReviewRenderReq(
+    result = asyncio.run(V.review_render_core("p", V.ReviewRenderReq(
         url="candidate", source_url="source", show_product=True,
         product_presence="supporting",
     )))
@@ -129,22 +129,22 @@ def test_environmental_presence_lowers_fidelity_floor(monkeypatch):
     monkeypatch.setattr(V, "_fetch_image_bytes", fake_fetch)
     monkeypatch.setattr(V, "_render_vision_review", fake_review)
     # 85 分：supporting 卡（门槛 92）不通过，environmental 卡（门槛 80）通过
-    failed = asyncio.run(V.review_render_core("p", L.ReviewRenderReq(
+    failed = asyncio.run(V.review_render_core("p", V.ReviewRenderReq(
         url="c", source_url="s", show_product=True, product_presence="supporting")))
     assert any(i["code"] == "product_fidelity_failed" for i in failed["issues"])
-    passed = asyncio.run(V.review_render_core("p", L.ReviewRenderReq(
+    passed = asyncio.run(V.review_render_core("p", V.ReviewRenderReq(
         url="c", source_url="s", show_product=True, product_presence="environmental")))
     assert not any(i["code"] == "product_fidelity_failed" for i in passed["issues"])
 
 
 def test_fallback_extracts_complete_headlines_not_fragments():
-    headline, subline, number = V._extract_fallback_copy(
+    headline, subline, number = SP._extract_fallback_copy(
         "[Quiet Night Coverage] [Night Vision]: Low-glow infrared LEDs record nocturnal movement up to 75 ft."
     )
     assert headline == "Quiet Night Coverage"
     assert not headline.endswith(":")
     assert number  # 75 ft 之类的规格锚
-    h2, s2, n2 = V._extract_fallback_copy("CATCH FAST MOVEMENT: A 0.1s motion response keeps you ready.")
+    h2, s2, n2 = SP._extract_fallback_copy("CATCH FAST MOVEMENT: A 0.1s motion response keeps you ready.")
     assert h2 == "Catch Fast Movement"
     assert n2 == "0.1s"
 
@@ -156,7 +156,7 @@ def test_fallback_plan_uses_varied_layouts_and_presences():
         def keys(self):
             return dict.keys(self)
     row = Row(asin="B0TEST", marketplace="US", copy_result=None, title=None, bullets=None)
-    plan = V._shot_plan_fallback(row, {"title": "Trail Camera", "bullets": [
+    plan = SP._shot_plan_fallback(row, {"title": "Trail Camera", "bullets": [
         "[Detailed Scouting]: Capture 36MP photos to review deer trails",
         "[Night Vision]: Low-glow infrared records movement up to 75 ft",
     ]}, {}, 7, "", "gallery")

@@ -5,6 +5,7 @@
 // 内置三家写死在这里（它们各有专用的后端服务模块）；用户自建的 MCP 数据源
 // 从 /api/data-sources 拉，id 一律带 `custom:` 前缀，与内置 id 永不撞名。
 import { useEffect, useSyncExternalStore } from "react";
+import { listConfiguredSources, listDataSources } from "../api/dataSources";
 
 export type BuiltinDataSourceId = "sorftime" | "sif" | "sellersprite";
 export type CustomDataSourceId = `custom:${string}`;
@@ -123,17 +124,11 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
   if (inflight && !force) return inflight;
   inflight = (async () => {
     try {
-      const r = await fetch("/api/data-sources", { credentials: "include" });
-      if (!r.ok) throw new Error(String(r.status));
-      const body = await r.json();
+      const body = await listDataSources();
       if (body.surface_requires && typeof body.surface_requires === "object") surfaceRequires = body.surface_requires;
       // 内置源有没有填 Key：没填的在下拉里灰掉并说明，而不是选了之后满屏报错
       try {
-        const c = await fetch("/api/data-sources/configured?surface=market", { credentials: "include" });
-        if (c.ok) {
-          const cb = await c.json();
-          builtinConfigured = new Set((cb.sources || []).map((x: { id: string }) => x.id));
-        }
+        builtinConfigured = new Set((await listConfiguredSources("market")).map((x) => x.id));
       } catch { /* 问不到就当都可用，别挡页面 */ }
       setCustomDataSources((body.sources || []).map(toMeta));
     } catch {

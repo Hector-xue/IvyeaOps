@@ -34,6 +34,8 @@ def client(tmp_path: Path, monkeypatch):
     importlib.reload(snap_mod)
     from app.services import trash as trash_mod
     importlib.reload(trash_mod)
+    from app.services import skill_studio as skill_studio_mod
+    importlib.reload(skill_studio_mod)
     from app.routers import skill as skill_router_mod
     importlib.reload(skill_router_mod)
     from app import main as main_mod

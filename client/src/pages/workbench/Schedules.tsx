@@ -23,7 +23,7 @@ import {
   type ScheduleRun,
   type ScheduleTask,
 } from "../../api/schedules";
-import { ivyeaSkills, type IvyeaSkillInfo } from "../../api/ivyeaAgent";
+import { ivyeaSkills, type IvyeaSkillInfo } from "../../api/ivyeaAgentAdmin";
 import { errText } from "../../lib/errText";
 import Icon from "../../components/Icon";
 import {

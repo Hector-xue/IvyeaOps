@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import HTTPException
+from app.core.errors import ServiceError
 
-logger = logging.getLogger("ivyea.routers.listing.ai")
+logger = logging.getLogger("ivyea.services.listing.ai")
 
 
 def text_chain_label() -> str:
@@ -39,7 +39,7 @@ async def _call_ai(prompt: str, web_search: bool = True) -> str:
         _provider, text = await ai_synthesis_service.run_text_chain(task_prompt)
         return text
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, str(e))
+        raise ServiceError(502, str(e))
 
 
 def has_vision() -> bool:

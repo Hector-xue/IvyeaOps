@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
-import { api } from "../../../api/client";
+import { configureSearch, getSearchStatus, type SearchChoice, type SearchStatus } from "../../../api/settings";
 import { errText } from "../../../lib/errText";
 import { Field, SecretInput, TxtInput } from "./fields";
 
-type Choice = { id: string; label: string };
-type Status = { ok: boolean; provider?: string; label?: string; configured?: boolean; detail?: string;
-  need_provider?: boolean; choices?: Choice[] };
+type Choice = SearchChoice;
+type Status = SearchStatus;
 
 /**
  * 网页搜索：只填一个密钥，是哪一家由 Agent 认（按密钥长相），并真打一次才算数。
@@ -22,7 +21,7 @@ export default function SearchSection({ onStatus }: { onStatus?: (s: Status) => 
 
   const load = async () => {
     try {
-      const { data } = await api.get<Status>("/settings/search");
+      const data = await getSearchStatus();
       setSt(data); onStatus?.(data);
     } catch (e) { setMsg({ ok: false, text: errText(e, "读取失败") }); }
   };
@@ -31,7 +30,7 @@ export default function SearchSection({ onStatus }: { onStatus?: (s: Status) => 
   const save = async (body: Record<string, unknown>) => {
     setBusy(true); setMsg(null);
     try {
-      const { data } = await api.post<Status>("/settings/search", body, { timeout: 60000 });
+      const data = await configureSearch(body);
       if (data.ok) {
         setKey(""); setBase(""); setChoices([]);
         setSt(data); onStatus?.(data);

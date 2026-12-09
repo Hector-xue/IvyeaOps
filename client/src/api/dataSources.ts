@@ -58,6 +58,14 @@ export async function listDataSources(): Promise<{
   return r.data;
 }
 
+/** 某个板块下哪些数据源已经能用（内置源要填了 Key、自定义源要配好）。 */
+export type ConfiguredSource = { id: string; label: string; modes?: string[] };
+
+export async function listConfiguredSources(surface: string): Promise<ConfiguredSource[]> {
+  const { data } = await api.get("/data-sources/configured", { params: { surface } });
+  return Array.isArray(data?.sources) ? data.sources : [];
+}
+
 export async function saveDataSource(source: CustomDataSource): Promise<CustomDataSource> {
   const r = await api.post("/data-sources", { source });
   return r.data.source;

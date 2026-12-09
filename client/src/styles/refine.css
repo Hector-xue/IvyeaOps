@@ -331,7 +331,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab:not
 }
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab:not(#rf):hover { color: var(--rf-ink-2) !important; }
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab.on:not(#rf) { color: var(--rf-ink-1) !important; font-weight: 600 !important; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab.on:not(#rf)::after { background: var(--rf-g600) !important; height: 2px !important; border-radius: 2px; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab.on::after { height: 2px !important; border-radius: 2px; }
 /* 标签上的计数：数字胶囊；只有存在感时（空内容）缩成 6px 红点 */
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab-badge:not(#rf) {
   min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px;
@@ -473,8 +473,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:not(#rf) {
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni .ic:not(#rf), html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni .ic svg:not(#rf) { color: var(--rf-ink-3) !important; }
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:not(#rf):hover:not(.active) { background: var(--rf-hover) !important; color: var(--rf-ink-1) !important; }
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:not(#rf):hover:not(.active) .ic svg { color: var(--rf-ink-2) !important; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) { background: var(--rf-g50) !important; color: var(--rf-g700) !important; font-weight: 500 !important; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) .ic, html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) .ic svg { color: var(--rf-g600) !important; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) { color: var(--rf-g700) !important; font-weight: 500 !important; }
 /* 「新建任务」：侧栏唯一的主动作 —— 白底细边，一号大一点 */
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.ni-action:not(#rf) {
   min-height: 36px; border-radius: 10px !important; border: 1px solid var(--rf-line-2) !important; background: #fff !important;
@@ -836,11 +835,11 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) :is(.dsx-delta.good, 
 /* v4.1c 选中态和标签用亮绿（当初的建议原文：亮绿用于柱、选中态、标签）。
    字仍是深一档的 #007533：压在 #e3f4e9 上对比度 ≥4.5。 */
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) { background: var(--rf-fill-soft) !important; position: relative; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf)::before {
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rf-fill);
 }
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) .ic, html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab.on:not(#rf)::after { background: var(--rf-fill) !important; }
+html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .content .dsx-tab.on::after { background: var(--rf-fill) !important; }
 html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) :is(.dsx-pill.good, .dsx-pill.brand, .dsx-delta.good):not(#rf) { background: var(--rf-fill-soft) !important; }
 
 

@@ -11,7 +11,7 @@
  */
 import Icon from "../Icon";
 import { fmtSize } from "./FilePreview";
-import { consoleFileRawUrl, type ConsoleFile } from "../../api/ivyeaAgent";
+import { consoleFileRawUrl, type ConsoleFile } from "../../api/consoleSessions";
 
 /** 每种产物给一个能一眼认出来的图标 + 中文类型。
  *  图标名只能取 components/Icon 里已有的（"file" 是文件夹图标，别拿来当文件用）。 */

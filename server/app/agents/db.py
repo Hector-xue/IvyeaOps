@@ -13,11 +13,12 @@ read from those JSONL files, not stored here.
 """
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator, Optional
 
 # --- Schema (mirrors claudecodeui modules/database/schema.ts) ---------------
 
@@ -97,6 +98,40 @@ def db_conn() -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
+
+
+# ── app_config 键值表 ─────────────────────────────────────────────────────────
+# 原来 routers/settings.py、routers/user.py、synchronizer.py 各写了一份同样的 SQL；
+# 收在数据层一处（2026-12-08 解耦整改，见 ADR-0062）。传 conn 时在调用方的事务里读写。
+
+def config_get(key: str, default: Optional[str] = None, *, conn: Optional[sqlite3.Connection] = None) -> Optional[str]:
+    if conn is None:
+        with db_conn() as c:
+            return config_get(key, default, conn=c)
+    row = conn.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def config_set(key: str, value: str, *, conn: Optional[sqlite3.Connection] = None) -> None:
+    if conn is None:
+        with db_conn() as c:
+            return config_set(key, value, conn=c)
+    conn.execute("INSERT INTO app_config(key, value) VALUES(?, ?) "
+                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+
+def config_get_json(key: str, default: Any = None) -> Any:
+    raw = config_get(key)
+    if raw is None:
+        return default
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        return default
+
+
+def config_set_json(key: str, value: Any) -> None:
+    config_set(key, json.dumps(value, ensure_ascii=False))
 
 
 # Versioned, append-only migrations for this DB. The baseline schema (_SCHEMA

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented, Select } from "../../components/ds";
 import Icon from "../../components/Icon";
-import { api } from "../../api/client";
+import { listSellers } from "../../api/lingxing";
 import {
   insightDelete, insightError, insightEstimate, insightJobs, insightKinds, insightStart,
   type InsightJob, type InsightJobMeta,
@@ -62,8 +62,8 @@ export default function KeywordStrategy() {
       if (live) { setJobId(live.id); setRunning(true); }
     }).catch(() => undefined);
     // 连了领星就能读店铺：选了店铺，否定词会用它近 7 天真实的「高点击 0 单」搜索词
-    api.post("/lingxing/read/sellers", { params: {} })
-      .then((r) => setSellers((r.data?.rows as Seller[]) || []))
+    listSellers<Seller>()
+      .then(setSellers)
       .catch(() => setSellers([]));
   }, []);
 

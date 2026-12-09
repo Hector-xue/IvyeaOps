@@ -616,12 +616,10 @@
 :root .content :is(.cp-freshness, .listing-page-context, .listing-workflow-tabs, .sl-warn, .sl-row, .cds-row, .hs-steps, .hs-agent-tools,
                    .kg-tabs button, .kg-view-tabs button):not(#ds-x) { border-radius: var(--ds-r-ctl) !important; }
 :root .content .ad-img:not(#ds-x) { border-radius: var(--ds-r-card) !important; }
-:root .content :is(code, .cds-id):not(#ds-x) { border-radius: 4px; }
 
 /* 零散的非规范字号 / 字重 */
 :root .content :is(.cp-kpi-value, .ad-kpi-v) { font-size: var(--ds-fs-num) !important; font-weight: 500 !important; }
 :root .content :is(.lx-badge, .hs-dot) { font-weight: 600 !important; }
-:root .content .lx-badge { font-size: 11px !important; }
 :root .content .hs-model-btn { font-size: var(--ds-fs-cap) !important; }
 :root .content .listing-workflow-tabs button { font-weight: 500 !important; }
 :root .content .listing-workflow-tabs button.active { font-weight: 600 !important; }

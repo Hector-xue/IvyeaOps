@@ -32,8 +32,8 @@ async def _cross(ctx: jobs.Ctx, mode: str, query: str, site: str, extra: List[st
     if not extra:
         return None
     from app.services import cross_source
-    from app.routers.market import _cross_list
-    ids = _cross_list("sorftime", extra, mode)
+    from app.services.report_sources import cross_list
+    ids = cross_list("sorftime", extra, mode, surface="market")
     if not ids:
         ctx.warn("交叉验证：能比对的数据源不足两家，这次没做")
         return None

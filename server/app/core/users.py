@@ -3,6 +3,9 @@
 The single admin (env / hub_settings password) is NOT stored here — it stays a
 special account. This table only holds *registered* users, who default to
 status='pending' until an admin approves them.
+
+原在 services/users_service；认证（core.security）离不开它，而它本身只依赖 core.config，
+是认证底座的一部分，所以挪进 core（2026-12-08 解耦整改，见 ADR-0062）。
 """
 from __future__ import annotations
 

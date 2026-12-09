@@ -12,20 +12,22 @@ import { useAuth } from "../../App";
 import FolderPicker, { shortPath } from "./FolderPicker";
 import RunningMark from "./RunningMark";
 import {
+  ivyeaLiveSessions,
+} from "../../api/ivyeaAgent";
+import {
   CONSOLE_SESSIONS_CHANGED,
   consoleSessionDelete,
   consoleSessionPatch,
   consoleSessions,
   consoleWorkspaceCreate,
   consoleWorkspaceDelete,
-  ivyeaLiveSessions,
   notifyConsoleSessionsChanged,
   SOURCE_LABEL,
   SOURCE_PATH,
   type ConsoleSessionRow,
   type ConsoleSource,
   type ConsoleWorkspace,
-} from "../../api/ivyeaAgent";
+} from "../../api/consoleSessions";
 import { errText } from "../../lib/errText";
 
 const DEFAULT_WS = "默认工作区";

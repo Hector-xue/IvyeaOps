@@ -21,6 +21,8 @@ from typing import Any, Dict, List
 
 from app.core.config import settings
 
+from app.services.token_usage import iter_all_records
+
 logger = logging.getLogger("ivyea.services.token_archive")
 
 _LOCAL_TZ = timezone(timedelta(hours=8))
@@ -110,9 +112,6 @@ def archive_run(lookback_days: int = 7) -> Dict[str, Any]:
     overwrites the day's rows with the latest complete figure.
     """
     init_db()
-    # Import here to avoid a circular import at module load (monitor imports
-    # this module's load_records).
-    from app.routers.monitor import iter_all_records
 
     now = datetime.now(tz=_LOCAL_TZ)
     since_dt = now - timedelta(days=lookback_days)

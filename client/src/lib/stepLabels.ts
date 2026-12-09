@@ -11,7 +11,8 @@
  *      与 ivyea_agent/ui.py 的 `_TOOL_VERBS` 保持一致。
  * 都没命中时退回工具原名，绝不显示空白。
  */
-import type { IvyeaStepEvent, OpsToolInfo, ResultCardData } from "../api/ivyeaAgent";
+import type { IvyeaStepEvent, ResultCardData } from "../api/ivyeaAgent";
+import type { OpsToolInfo } from "../api/ivyeaAgentAdmin";
 
 /** blocked = 被前置护栏拦下（流程纠偏），不是工具出错 —— 别画成红叉。 */
 export type StepStatus = "running" | "ok" | "error" | "blocked";

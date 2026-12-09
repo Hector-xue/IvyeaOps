@@ -40,6 +40,8 @@ def client(tmp_path: Path, monkeypatch):
     importlib.reload(trash_mod)
     from app.services import studio_audit as audit_mod
     importlib.reload(audit_mod)
+    from app.services import skill_studio as skill_studio_mod
+    importlib.reload(skill_studio_mod)
     from app.routers import skill as skill_router_mod
     importlib.reload(skill_router_mod)
     from app import main as main_mod

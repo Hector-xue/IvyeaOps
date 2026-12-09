@@ -21,9 +21,9 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyRetry } from "../lib/lazyRetry";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
 import { completeSetup, installAgentStreamUrl, type SetupChecks } from "../api/setup";
 import { patchSettings } from "../api/settings";
+import { ivyeaKnowledgeSearch } from "../api/ivyeaKnowledge";
 import { errText } from "../lib/errText";
 
 // ---------------------------------------------------------------------------
@@ -505,8 +505,7 @@ function StepTryIt({ onNext }: { onNext: () => void }) {
     setErr("");
     setRows(null);
     try {
-      const { data } = await api.get<{ ok: boolean; results: any[] }>(
-        "/ivyea-agent/knowledge/search", { params: { q: query, limit: 3 } });
+      const data = await ivyeaKnowledgeSearch(query, 3);
       setRows(data.results || []);
     } catch (e) {
       setErr(errText(e, "试跑失败"));

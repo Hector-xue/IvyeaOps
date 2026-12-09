@@ -11,26 +11,18 @@ import Icon from "./Icon";
  *    但"能点开核对"是这套契约存在的全部意义 —— 不能省。
  * 2. **证据还能再点进一层，看它依据的原始数据行**。用户真正想问的下一句永远是
  *    "你从哪儿看出来的"。做不到这一层，证据页上的数字和模型编的数字在界面上
- *    长得一模一样。需要调用方传 traceUrl 才会出现这个入口 —— 拿不到源数据的
+ *    长得一模一样。需要调用方传 loadTrace 才会出现这个入口 —— 拿不到源数据的
  *    板块不该显示一个点了没反应的按钮。
  * 3. **没有证据的结论显式标出来**，而不是悄悄混在里面。一条没有依据的建议
  *    和一条有 312 次点击零单撑着的建议，值不一样，用户有权知道。
  */
 import { useState } from "react";
 
-import { api } from "../api/client";
-import type { Finding, FindingList } from "../api/client";
+import type { EvidenceTrace, Finding, FindingList } from "../api/client";
 import { errText } from "../lib/errText";
 
-type TraceResult = {
-  ok: boolean;
-  reason?: string;
-  file?: string;
-  columns?: string[];
-  rows?: (string | number)[][];
-  total?: number;
-  truncated?: boolean;
-};
+/** 按证据的 target 取它依据的原始数据行。由调用方从 api 层给（组件不认识具体接口）。 */
+export type LoadTrace = (target: string) => Promise<EvidenceTrace>;
 
 const SEVERITY: Record<string, { label: string; color: string; bg: string }> = {
   critical: { label: "紧急", color: "var(--red)", bg: "color-mix(in srgb, var(--red) 12%, transparent)" },
@@ -39,8 +31,8 @@ const SEVERITY: Record<string, { label: string; color: string; bg: string }> = {
   low: { label: "低", color: "var(--t2)", bg: "var(--bg2)" },
 };
 
-function RawRows({ traceUrl, target }: { traceUrl: string; target: string }) {
-  const [res, setRes] = useState<TraceResult | null>(null);
+function RawRows({ loadTrace, target }: { loadTrace: LoadTrace; target: string }) {
+  const [res, setRes] = useState<EvidenceTrace | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -48,8 +40,7 @@ function RawRows({ traceUrl, target }: { traceUrl: string; target: string }) {
     setBusy(true);
     setErr("");
     try {
-      const { data } = await api.get<TraceResult>(traceUrl, { params: { target } });
-      setRes(data);
+      setRes(await loadTrace(target));
     } catch (e) {
       setErr(errText(e, "读不到原始数据"));
     } finally { setBusy(false); }
@@ -103,8 +94,8 @@ function RawRows({ traceUrl, target }: { traceUrl: string; target: string }) {
   );
 }
 
-function EvidenceRow({ e, traceUrl }: {
-  e: NonNullable<Finding["evidence"]>[number]; traceUrl?: string;
+function EvidenceRow({ e, loadTrace }: {
+  e: NonNullable<Finding["evidence"]>[number]; loadTrace?: LoadTrace;
 }) {
   const value = typeof e.value === "object" ? JSON.stringify(e.value) : String(e.value ?? "");
   return (
@@ -119,9 +110,9 @@ function EvidenceRow({ e, traceUrl }: {
       <td style={{ padding: "4px 10px 4px 0", color: "var(--t2)" }}>{e.target || "—"}</td>
       <td style={{ padding: "4px 0", color: "var(--t3)", fontSize: "var(--fs-12)" }}>
         {[e.source, e.as_of].filter(Boolean).join(" · ") || "—"}
-        {traceUrl && e.target ? (
+        {loadTrace && e.target ? (
           <div style={{ marginTop: 3 }}>
-            <RawRows traceUrl={traceUrl} target={String(e.target)} />
+            <RawRows loadTrace={loadTrace} target={String(e.target)} />
           </div>
         ) : null}
       </td>
@@ -129,8 +120,8 @@ function EvidenceRow({ e, traceUrl }: {
   );
 }
 
-function FindingCard({ item, unsupported, traceUrl }: {
-  item: Finding; unsupported: boolean; traceUrl?: string;
+function FindingCard({ item, unsupported, loadTrace }: {
+  item: Finding; unsupported: boolean; loadTrace?: LoadTrace;
 }) {
   const [open, setOpen] = useState(false);
   const sev = SEVERITY[item.severity || "medium"] || SEVERITY.medium;
@@ -219,7 +210,7 @@ function FindingCard({ item, unsupported, traceUrl }: {
               <table style={{ borderCollapse: "collapse", fontSize: "var(--fs-13)", minWidth: 420 }}>
                 <tbody>
                   {evidence.map((e, i) => (
-                    <EvidenceRow key={i} e={e} traceUrl={traceUrl} />
+                    <EvidenceRow key={i} e={e} loadTrace={loadTrace} />
                   ))}
                 </tbody>
               </table>
@@ -231,10 +222,10 @@ function FindingCard({ item, unsupported, traceUrl }: {
   );
 }
 
-export default function FindingCards({ data, traceUrl }: {
+export default function FindingCards({ data, loadTrace }: {
   data?: FindingList | null;
-  /** 溯源接口，例如 `/ad-audit/{job}/evidence`。不传就不显示"看原始数据"。 */
-  traceUrl?: string;
+  /** 取原始数据行，例如 `(t) => getAdAuditEvidence(job, t)`。不传就不显示"看原始数据"。 */
+  loadTrace?: LoadTrace;
 }) {
   const findings = data?.findings || [];
   if (findings.length === 0) return null;
@@ -255,7 +246,7 @@ export default function FindingCards({ data, traceUrl }: {
             key={f.id || i}
             item={f}
             unsupported={unsupported.has(f.id || f.title)}
-            traceUrl={traceUrl}
+            loadTrace={loadTrace}
           />
         ))}
       </div>

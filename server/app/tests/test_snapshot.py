@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from app.core.errors import ServiceError
 
 
 @pytest.fixture
@@ -123,6 +123,6 @@ def test_invalid_snapshot_id_is_rejected(sandbox):
     _make_skill(skills, "dogfood")
 
     for bad in ["", "abc", "../../../etc", "../x", "20260101_120000"]:
-        with pytest.raises(HTTPException) as e:
+        with pytest.raises(ServiceError) as e:
             snap._snapshot_dir("dogfood", bad)
         assert e.value.status_code in (400, 404)

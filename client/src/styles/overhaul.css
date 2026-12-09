@@ -24,7 +24,7 @@
 /* ── 市场看板「大盘」：趋势 + 类目快照叠成一页，外层统一滚动 ─────────────── */
 .home-merged-scroll{flex:none}
 .home-merged-scroll > .pulse-page{height:auto;overflow:visible;flex:none}
-.home-section-divider{margin:8px 28px 0;padding-top:20px;border-top:1px solid var(--b);
+.home-section-divider{padding-top:20px;border-top:1px solid var(--b);
   font-size:var(--fs-14);font-weight:600;color:var(--t)}
 @media (max-width: 640px){ .home-section-divider{margin:8px 12px 0} }
 
@@ -109,7 +109,7 @@
 .ov-stale-fix{margin-left:auto;color:var(--acc);font-weight:500;white-space:nowrap}
 .ov-skel{display:grid;gap:10px}
 
-.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:1px;background:var(--b);
+.ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));
   border:1px solid var(--b);border-radius:10px;overflow:hidden}
 .ov-kpi{background:var(--bg);padding:14px 16px}
 .ov-kpi-v{font-size:22px;font-weight:500;color:var(--t);line-height:1.2;font-variant-numeric:tabular-nums}
@@ -286,7 +286,7 @@ a.asin-card-title:hover{color:var(--acc)}
 .bi-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:28px 40px}
 .bi-mover-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t2)}
 
-.bi-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));border:1px solid var(--b);border-radius:12px;overflow:hidden;background:var(--bg)}
+.bi-kpis{display:grid;border:1px solid var(--b);border-radius:12px;overflow:hidden;background:var(--bg)}
 .bi-kpi{padding:14px 16px;box-shadow:1px 0 0 var(--b),0 1px 0 var(--b)}
 .bi-kpi-l{font-size:var(--fs-12);color:var(--t3)}
 .bi-kpi-v{font-size:22px;font-weight:500;color:var(--t);margin-top:4px;font-variant-numeric:tabular-nums;white-space:nowrap}

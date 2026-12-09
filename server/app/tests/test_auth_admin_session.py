@@ -51,7 +51,7 @@ def client(tmp_path: Path, monkeypatch):
     importlib.reload(config_mod)
     from app.core import security as security_mod
     importlib.reload(security_mod)
-    from app.services import users_service as users_service_mod
+    from app.core import users as users_service_mod
     importlib.reload(users_service_mod)
     from app.routers import auth as auth_mod
     importlib.reload(auth_mod)

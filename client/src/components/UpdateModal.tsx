@@ -1,6 +1,7 @@
 import Icon from "./Icon";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { getUpdateProgress, installUpdate, startUpdateDownload, type UpdateProgress } from "../api/setup";
+import { getServerVersion } from "../api/settings";
 import { errText } from "../lib/errText";
 
 /**
@@ -12,14 +13,7 @@ import { errText } from "../lib/errText";
 
 type Phase = "starting" | "downloading" | "installing" | "done" | "error";
 
-type Progress = {
-  phase: string;
-  percent: number;
-  downloaded: number;
-  total: number;
-  error: string;
-  target: string;
-};
+type Progress = UpdateProgress;
 
 function fmtMB(n: number): string {
   return n > 0 ? `${(n / 1024 / 1024).toFixed(1)}MB` : "—";
@@ -47,8 +41,7 @@ export default function UpdateModal({
     while (!stopped.current && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 2500));
       try {
-        const { data } = await api.get<{ version?: string }>("/health", { timeout: 2000 });
-        const v = data?.version || "";
+        const v = await getServerVersion(2000);
         if (v && v !== "dev" && v !== currentVersion) {
           setNewVersion(v);
           setPhase("done");
@@ -69,12 +62,12 @@ export default function UpdateModal({
     stopped.current = false;
     (async () => {
       try {
-        const { data: dl } = await api.post<{ target?: string }>("/setup/update/download");
+        const dl = await startUpdateDownload();
         if (dl?.target) setTarget(dl.target);
         setPhase("downloading");
         while (!stopped.current) {
           await new Promise((r) => setTimeout(r, 800));
-          const { data: p } = await api.get<Progress>("/setup/update/progress");
+          const p = await getUpdateProgress();
           if (p.target && !target) setTarget(p.target);
           if (p.phase === "error") {
             setError(p.error || "下载失败");
@@ -91,7 +84,7 @@ export default function UpdateModal({
         // 直接进健康轮询等新版本起来。只有带 detail 的真实业务错误（如"安装包尚未下载完成"）才算失败。
         setPhase("installing");
         try {
-          await api.post("/setup/update/install");
+          await installUpdate();
         } catch (e: any) {
           // 这里的判断是**服务端有没有明确报错** —— 有 detail 说明后端还活着
           // 并拒绝了这次更新；没有则多半是后端被更新器杀掉了（下面继续轮询健康）。

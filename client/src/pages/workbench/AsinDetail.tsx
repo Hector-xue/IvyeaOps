@@ -5,7 +5,7 @@ import { addWatch, pulseAsin } from "../../api/home";
 import { errText } from "../../lib/errText";
 import { amazonDp } from "../../lib/marketplaces";
 import { useAuth } from "../../App";
-import TrendChart, { seriesColor, type TrendSeries } from "./home/TrendChart";
+import TrendChart, { seriesColor, type TrendSeries } from "../../components/TrendChart";
 import { fmtMoney, fmtNum, fmtPct, fmtWhen } from "../../components/insights/ui";
 import Icon from "../../components/Icon";
 import {

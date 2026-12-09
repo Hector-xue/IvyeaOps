@@ -16,28 +16,14 @@ import re
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from app.agents.db import db_conn
+from app.agents.db import config_get as _config_get
+from app.agents.db import config_set as _config_set
 
 logger = logging.getLogger("ivyea.agents.routers.user")
 
 router = APIRouter()
 
 _EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-
-
-def _config_get(key: str, default: str | None = None) -> str | None:
-    with db_conn() as conn:
-        row = conn.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
-        return row["value"] if row else default
-
-
-def _config_set(key: str, value: str) -> None:
-    with db_conn() as conn:
-        conn.execute(
-            "INSERT INTO app_config(key, value) VALUES(?, ?) "
-            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (key, value),
-        )
 
 
 async def _git_global(field: str) -> str | None:

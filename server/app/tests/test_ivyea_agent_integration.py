@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from app.core.errors import ServiceError
 
 
 _ORIGIN = "https://test.example.com"
@@ -487,7 +488,7 @@ def test_unavailable_agent_maps_to_503(ctx, monkeypatch):
     svc, router = ctx
     monkeypatch.setattr(svc, "bootstrap", lambda: (_ for _ in ()).throw(svc.IvyeaAgentUnavailable("down")))
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         router.bootstrap()
     assert exc.value.status_code == 503
     assert "IvyeaAgent 不可用" in exc.value.detail
@@ -531,7 +532,7 @@ def test_inject_refuses_someone_elses_session(ctx, monkeypatch):
     svc, router = ctx
     monkeypatch.setattr(svc, "chat_inject", lambda payload: {"ok": True, "accepted": True})
     _own_session(router, monkeypatch, set())
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         router.chat_inject(router.ChatInjectBody(session_id="s1", text="x"),
                            info={"user": "u1", "is_admin": False})
     assert exc.value.status_code == 403
@@ -559,7 +560,7 @@ def test_question_ownership_is_judged_by_the_session_not_by_memory(ctx, monkeypa
     assert seen["p"] == {"request_id": "r1", "answers": {"投递语义": "真注入"}}
 
     _own_session(router, monkeypatch, set())
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         router.chat_question(router.ChatQuestionBody(request_id="r1", session_id="s1",
                                                      answers={"q": "a"}),
                              info={"user": "u2", "is_admin": False})
@@ -571,11 +572,11 @@ def test_question_double_answer_reads_as_conflict_not_server_error(ctx, monkeypa
     svc, router = ctx
 
     def boom(_payload):
-        raise HTTPException(status_code=502, detail="IvyeaAgent HTTP 404")
+        raise ServiceError(status_code=502, detail="IvyeaAgent HTTP 404")
 
     monkeypatch.setattr(svc, "chat_question", boom)
     _own_session(router, monkeypatch, {"s1"})
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         router.chat_question(router.ChatQuestionBody(request_id="r2", session_id="s1",
                                                      answers={"q": "a"}),
                              info={"user": "u1", "is_admin": False})
@@ -597,7 +598,7 @@ def test_live_sessions_says_unavailable_instead_of_empty(ctx, monkeypatch):
     svc, router = ctx
 
     def down():
-        raise HTTPException(status_code=503, detail="down")
+        raise ServiceError(status_code=503, detail="down")
 
     monkeypatch.setattr(svc, "chat_live_sessions", down)
     out = router.chat_live_sessions(info={"user": "u1", "is_admin": False})
@@ -640,7 +641,7 @@ def test_cancel_forwards_and_checks_ownership(ctx, monkeypatch):
     assert seen["p"] == {"session_id": "s1"}
 
     _own_session(router, monkeypatch, set())
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         router.chat_cancel(router.ChatCancelBody(session_id="s1"),
                            info={"user": "u1", "is_admin": False})
     assert exc.value.status_code == 403

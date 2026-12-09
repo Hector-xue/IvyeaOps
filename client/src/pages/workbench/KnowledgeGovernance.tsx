@@ -37,7 +37,7 @@ import {
   type KnowledgeEvidencePayload,
   type KnowledgeQuality,
   type KnowledgeReviewStatus,
-} from "../../api/ivyeaAgent";
+} from "../../api/ivyeaKnowledge";
 import "../../styles/knowledge-governance.css";
 import { errText } from "../../lib/errText";
 

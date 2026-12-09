@@ -18,6 +18,7 @@ import {
   adAuditStart,
   adAuditUpdateSource,
   adAuditUpload,
+  getAdAuditEvidence,
   type AdAuditFull,
   type AdAuditGoal,
   type AdAuditJobMeta,
@@ -998,7 +999,7 @@ function AdResultPanel({ data, onReset }: { data: AdAuditFull; onReset: () => vo
           )}
           {/* 统一结论卡片：证据可点开核对、无证据的显式标出。
               与下面的老面板并存 —— 老结构还有它自己的表格视图，不替换。 */}
-          <FindingCards data={data.findings} traceUrl={`/ad-audit/${data.job_id}/evidence`} />
+          <FindingCards data={data.findings} loadTrace={(t) => getAdAuditEvidence(data.job_id, t)} />
           {s.cross_campaign_insights && s.cross_campaign_insights.length > 0 && (
             <AdCrossCampaignPanel items={s.cross_campaign_insights} />
           )}

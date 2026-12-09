@@ -1,6 +1,6 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../../api/client";
+import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { useLingXing } from "./home/lingxingContext";
@@ -60,12 +60,12 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   async function load() {
     try {
       const [t, r, ot] = await Promise.all([
-        api.get("/lingxing/operate/tickets"), api.get("/lingxing/auto/runs"),
-        api.get("/lingxing/operate/op-types").catch(() => ({ data: { op_types: [] } })),
+        lx.listTickets(), lx.listAutoRuns(),
+        lx.listOpTypes().catch(() => []),
       ]);
-      setTickets(t.data.tickets || []); setRuns(r.data.runs || []);
-      setOpTypes(ot.data.op_types || []);
-      if (!runId && r.data.runs?.[0]) setRunId(r.data.runs[0].id);
+      setTickets(t); setRuns(r);
+      setOpTypes(ot);
+      if (!runId && r[0]) setRunId(r[0].id);
     } catch (e: any) { toast("error", humanErr(e)); }
   }
   // 手工建单的默认店铺跟着 provider 的店铺列表走（它可能比本组件先到）。
@@ -75,7 +75,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   }, [sellers]);
   async function refreshTickets() {
     try {
-      const t = (await api.get("/lingxing/operate/tickets")).data.tickets || [];
+      const t = await lx.listTickets();
       setTickets(t);
       // keep the open ticket in sync while its review pipeline finishes
       if (sel && ["reviewing", "executing"].includes(sel.status)) {
@@ -94,7 +94,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   async function toggleOperate(on: boolean, ttlMinutes?: number) {
     setBusy(true);
     try {
-      await api.post(`/lingxing/operate/${on ? "enable" : "disable"}`, on ? { ttl_minutes: ttlMinutes } : undefined);
+      await lx.setOperateSwitch(on, ttlMinutes);
       await reloadLx();   // 写开关变了，顶栏那三个芯片也得跟着变
       toast(on ? "warn" : "success", on ? "操作开关已开启（可写态）" : "操作开关已关闭（恢复只读）");
     } catch (e: any) { toast("error", humanErr(e)); } finally { setBusy(false); }
@@ -102,22 +102,21 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   async function genFromRun() {
     if (!runId) return;
     setBusy(true);
-    try { const r = await api.post(`/lingxing/operate/from-run/${runId}`); toast("success", `已生成 ${r.data.created} 张工单（后台复核中）`); await refreshTickets(); }
+    try { const r = await lx.ticketsFromRun(runId); toast("success", `已生成 ${r.created} 张工单（后台复核中）`); await refreshTickets(); }
     catch (e: any) { toast("error", humanErr(e)); } finally { setBusy(false); }
   }
   async function submitManual() {
     setBusy(true);
     try {
-      const r = await api.post("/lingxing/operate/manual", mForm);
-      toast("success", `工单 ${r.data.id} 已进入后台复核`);
-      setShowManual(false); await refreshTickets(); setSel(r.data);
+      const r = await lx.createManualTicket(mForm);
+      toast("success", `工单 ${r.id} 已进入后台复核`);
+      setShowManual(false); await refreshTickets(); setSel(r);
     } catch (e: any) { toast("error", humanErr(e)); } finally { setBusy(false); }
   }
   const mSet = (k: string, v: any) => setMForm((f: any) => ({ ...f, [k]: v }));
   async function report(tid: string, download: boolean) {
     try {
-      const r = await api.get(`/lingxing/operate/tickets/${tid}/report?download=${download ? 1 : 0}`, { responseType: "blob" });
-      const url = URL.createObjectURL(r.data as Blob);
+      const url = URL.createObjectURL(await lx.getTicketReport(tid, download));
       if (download) {
         const a = document.createElement("a"); a.href = url; a.download = `lingxing-op-${tid}.html`; a.click();
       } else { window.open(url, "_blank"); }
@@ -125,14 +124,13 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
     } catch (e: any) { toast("error", humanErr(e)); }
   }
   async function openTicket(id: string, silent = false) {
-    try { setSel((await api.get(`/lingxing/operate/tickets/${id}`)).data); }
+    try { setSel(await lx.getTicket(id)); }
     catch (e: any) { if (!silent) toast("error", humanErr(e)); }
   }
   async function act(id: string, action: string, body: any = {}, okMsg?: string) {
     setBusy(true);
     try {
-      const r = await api.post(`/lingxing/operate/tickets/${id}/${action}`, body);
-      setSel(r.data); await refreshTickets(); await reloadLx();
+      setSel(await lx.ticketAction(id, action, body)); await refreshTickets(); await reloadLx();
       if (okMsg) toast("success", okMsg);
     } catch (e: any) { toast("error", humanErr(e)); } finally { setBusy(false); }
   }
@@ -166,9 +164,9 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
     }
     setBusy(true);
     try {
-      const r = await api.post("/lingxing/operate/tickets/batch", { action, ids: chosenIds });
-      const fails = (r.data.results || []).filter((x: any) => !x.ok);
-      toast(fails.length ? "warn" : "success", `批量${action === "confirm" ? "执行" : "驳回"}：成功 ${r.data.done}/${r.data.total}`);
+      const r = await lx.batchTicketAction(action, chosenIds);
+      const fails = (r.results || []).filter((x: any) => !x.ok);
+      toast(fails.length ? "warn" : "success", `批量${action === "confirm" ? "执行" : "驳回"}：成功 ${r.done}/${r.total}`);
       for (const f of fails) toast("error", `${f.id}：${f.error}`);
       setChecked({}); await refreshTickets(); await reloadLx();
       if (sel) void openTicket(sel.id, true);
