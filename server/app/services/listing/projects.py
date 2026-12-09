@@ -81,7 +81,7 @@ def get_project(project_id: str):
     # Existing bad renders remain visible as history, but internal copy is
     # stripped and their missing render QA blocks commercial approval.
     if result.get("creative_sets"):
-        from app.services.listing.visuals import _bind_reference_templates, _normalize_shot_plan
+        from app.services.listing.shot_plan import _bind_reference_templates, _normalize_shot_plan
         try:
             sets = json.loads(result["creative_sets"])
             scrape_data = json.loads(result["scrape_data"]) if result.get("scrape_data") else {}

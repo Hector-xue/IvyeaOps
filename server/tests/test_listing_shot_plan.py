@@ -9,6 +9,10 @@ from PIL import Image, ImageDraw
 from app.services.listing import common as C
 from app.services.listing import images as I
 from app.services.listing import visuals as V
+from app.services.listing import render_prompt as RP
+from app.services.listing import shot_plan as SP
+from app.services.listing import visual_profile as VP
+from app.services.listing import visual_vocab as VV
 
 
 def test_strip_json_variants():
@@ -135,16 +139,16 @@ def test_cached_dense_first_gallery_image_migrates_without_redownload():
 
 
 def test_blueprint_selection_uses_product_facts_not_reference_claims():
-    assert V._infer_layout_blueprint({"headline": "Wi-Fi App Control"}, 2, "detail") == "connectivity_diagram"
-    assert V._infer_layout_blueprint({"headline": "No App Needed", "proof": "2.0 inch"}, 2, "detail") != "connectivity_diagram"
-    assert V._infer_layout_blueprint({"headline": "0.1s Trigger Speed"}, 4, "comparison") == "speed_comparison"
-    assert V._infer_layout_blueprint({"headline": "850nm Night Vision"}, 5, "lifestyle") == "day_night_split"
+    assert RP._infer_layout_blueprint({"headline": "Wi-Fi App Control"}, 2, "detail") == "connectivity_diagram"
+    assert RP._infer_layout_blueprint({"headline": "No App Needed", "proof": "2.0 inch"}, 2, "detail") != "connectivity_diagram"
+    assert RP._infer_layout_blueprint({"headline": "0.1s Trigger Speed"}, 4, "comparison") == "speed_comparison"
+    assert RP._infer_layout_blueprint({"headline": "850nm Night Vision"}, 5, "lifestyle") == "day_night_split"
 
 
 def test_product_visual_profiles_change_with_physical_category():
-    towel = V._fallback_product_visual_profile("Organic cotton bath towel set")
-    tent = V._fallback_product_visual_profile("4 person camping tent with rainfly")
-    camera = V._fallback_product_visual_profile("Trail camera with screen and mounting strap")
+    towel = VP._fallback_product_visual_profile("Organic cotton bath towel set")
+    tent = VP._fallback_product_visual_profile("4 person camping tent with rainfly")
+    camera = VP._fallback_product_visual_profile("Trail camera with screen and mounting strap")
     assert towel["object_behavior"] == "soft_goods"
     assert "folding" in towel["natural_interactions"]
     assert tent["object_behavior"] == "spatial_gear"
@@ -155,8 +159,8 @@ def test_product_visual_profiles_change_with_physical_category():
 
 
 def test_dynamic_prompt_inherits_category_fidelity_anchors_without_blueprint():
-    profile = V._fallback_product_visual_profile("Organic cotton bath towel set")
-    normalized = V._normalize_shot_plan({
+    profile = VP._fallback_product_visual_profile("Organic cotton bath towel set")
+    normalized = SP._normalize_shot_plan({
         "product_profile": profile,
         "images": [
             {"shot_type": "white_main", "render_prompt": "exact source on white"},
@@ -172,7 +176,7 @@ def test_dynamic_prompt_inherits_category_fidelity_anchors_without_blueprint():
 
 
 def test_legacy_blueprint_migrates_to_direct_generation_without_erasing_existing_render():
-    normalized = V._normalize_shot_plan({
+    normalized = SP._normalize_shot_plan({
         "product_lock": "trail camera with two lenses and mounting strap",
         "images": [
             {"shot_type": "white_main", "render_prompt": "white source"},
@@ -199,8 +203,8 @@ def test_fallback_art_direction_is_distinct_for_camera_towel_and_tent():
     prompts = []
     for title, behavior, expected_word in cases:
         scrape = {"title": title, "bullets": [f"Reliable {title}"]}
-        profile = V._fallback_product_visual_profile(title)
-        plan = V._shot_plan_fallback(row, scrape, {}, 5, "", "gallery", profile)
+        profile = VP._fallback_product_visual_profile(title)
+        plan = SP._shot_plan_fallback(row, scrape, {}, 5, "", "gallery", profile)
         generated = [image for image in plan["images"] if image["asset_mode"] == "generate"]
         assert generated and all(image["camera_direction"] for image in generated)
         assert len({image["visual_concept"] for image in generated}) == len(generated)
@@ -216,7 +220,7 @@ def test_normalize_main_first_no_text_and_clamp():
         {"callout": "Waterproof", "text_on_image": True, "render_prompt": "b"},
         {"render_prompt": ""},  # 无提示词：由编译器按结构字段编译，不再丢弃
     ]}
-    n = V._normalize_shot_plan(plan, 0)
+    n = SP._normalize_shot_plan(plan, 0)
     assert len(n["images"]) == 3
     assert all("[SHOT DESIGN]" in img["render_prompt"] for img in n["images"])
     m = n["images"][0]
@@ -228,9 +232,9 @@ def test_normalize_main_first_no_text_and_clamp():
     assert n["images"][1]["product_presence"] in ("hero", "supporting", "environmental", "absent")
     # explicit count clamps
     big = {"images": [{"render_prompt": str(i)} for i in range(12)]}
-    assert len(V._normalize_shot_plan(big, 5)["images"]) == 5
+    assert len(SP._normalize_shot_plan(big, 5)["images"]) == 5
     # adaptive caps at 8
-    assert len(V._normalize_shot_plan(big, 0)["images"]) == 8
+    assert len(SP._normalize_shot_plan(big, 0)["images"]) == 8
 
 
 def test_normalize_archetypes_and_product_is_not_forced_out_of_lifestyle():
@@ -239,7 +243,7 @@ def test_normalize_archetypes_and_product_is_not_forced_out_of_lifestyle():
         {"shot_type": "scene", "headline": "Beautiful Footage", "render_prompt": "a landscape"},
         {"shot_type": "bogus", "render_prompt": "q"},   # invalid → defaulted
     ]}
-    n = V._normalize_shot_plan(plan, 0)["images"]
+    n = SP._normalize_shot_plan(plan, 0)["images"]
     # main forced white_main, shows product, no text
     assert n[0]["shot_type"] == "white_main" and n[0]["show_product"] is True and n[0]["text_on_image"] is False
     # Legacy scene is upgraded to a real lifestyle shot.  The planner may choose
@@ -247,7 +251,7 @@ def test_normalize_archetypes_and_product_is_not_forced_out_of_lifestyle():
     assert n[1]["shot_type"] == "lifestyle" and n[1]["show_product"] is True
     assert n[1]["headline"] == "Beautiful Footage" and n[1]["text_on_image"] is True
     # invalid shot_type falls back to a valid one
-    assert n[2]["shot_type"] in V._SHOT_TYPES
+    assert n[2]["shot_type"] in VV._SHOT_TYPES
 
 
 def test_normalize_removes_known_ai_aesthetic_prompt_habits():
@@ -258,7 +262,7 @@ def test_normalize_removes_known_ai_aesthetic_prompt_habits():
         {"render_prompt": "Product in hand at correct scale.", "evidence": "real fact 3"},
         {"render_prompt": "Exact package contents on white.", "evidence": "real fact 4"},
     ]}
-    normalized = V._normalize_shot_plan(plan, 5)
+    normalized = SP._normalize_shot_plan(plan, 5)
     assert "neon" not in normalized["images"][0]["render_prompt"].lower()
     assert "floating glass" not in normalized["images"][0]["render_prompt"].lower()
     assert not any(i["code"] == "ai_aesthetic" for i in normalized["quality"]["issues"])
@@ -271,7 +275,7 @@ def test_evidence_dependent_generated_proof_blocks_strategy():
         "asset_mode": "generate",
         "evidence": "lab result",
     }]
-    quality = V._creative_plan_quality(images, "aplus")
+    quality = SP._creative_plan_quality(images, "aplus")
     assert quality["ready"] is False
     assert any(i["code"] == "missing_evidence" and i["severity"] == "error" for i in quality["issues"])
 
@@ -308,7 +312,7 @@ def test_internal_review_note_can_never_become_public_proof():
         {"shot_type": "hero_feature", "render_prompt": "real studio", "headline": "Sharp in Low Light",
          "proof": "8K/30fps", "evidence": "Native 8K video"},
     ]}
-    images = V._normalize_shot_plan(plan, 0)["images"]
+    images = SP._normalize_shot_plan(plan, 0)["images"]
     assert images[0]["proof"] is None
     assert images[1]["proof"] == "8K/30fps"
     assert images[1]["asset_mode"] == "generate"
@@ -316,7 +320,7 @@ def test_internal_review_note_can_never_become_public_proof():
 
 
 def test_adaptive_plan_does_not_inherit_collected_gallery_composition():
-    plan = V._normalize_shot_plan({"images": [
+    plan = SP._normalize_shot_plan({"images": [
         {"shot_type": "white_main", "render_prompt": "white product"},
         {"shot_type": "hero_feature", "render_prompt": "benefit scene", "evidence": "fact one",
          "asset_mode": "blueprint", "layout_blueprint": "use_case_mosaic",
@@ -330,7 +334,7 @@ def test_adaptive_plan_does_not_inherit_collected_gallery_composition():
          "buyer_question": "有哪些使用方式？", "visual_structure": "三栏场景网格", "text_zone": "top-center"},
     ]}, 3)
     refs = ["https://img/main.jpg", "https://img/benefit.jpg", "https://img/use.jpg"]
-    bound = V._bind_reference_templates(
+    bound = SP._bind_reference_templates(
         plan, "project-1", {"reference_images": refs, "white_product_source": refs[0]}, "gallery",
     )
     assert bound["planning_mode"] == "adaptive_direct_text"
@@ -352,13 +356,13 @@ def test_adaptive_plan_does_not_inherit_collected_gallery_composition():
 
 
 def test_scraped_first_image_never_becomes_product_source_and_existing_render_is_preserved():
-    plan = V._normalize_shot_plan({"images": [
+    plan = SP._normalize_shot_plan({"images": [
         {"shot_type": "white_main", "render_prompt": "white product", "source_url": "https://img/info.jpg",
          "final_url": "/old-info.png", "base_url": "/old-info.png"},
         {"shot_type": "hero_feature", "render_prompt": "benefit", "evidence": "fact",
          "asset_mode": "composite", "final_url": "/old-render.png", "base_url": "/old-render.png"},
     ]}, 2)
-    bound = V._bind_reference_templates(
+    bound = SP._bind_reference_templates(
         plan, "project-2", {"reference_images": ["https://img/info.jpg", "https://img/scene.jpg"]}, "gallery",
     )
     assert bound["product_source_url"] == ""
@@ -375,7 +379,7 @@ def test_direct_generation_uses_one_shared_product_led_colour_system_idempotentl
             "palette": "background #F5F1E8; surface #D7C9B8; supporting #7B6A58; accent #557A61; deep #252725",
             "lighting": "soft daylight from camera left",
         },
-        "product_profile": V._fallback_product_visual_profile("organic cotton bath towel set"),
+        "product_profile": VP._fallback_product_visual_profile("organic cotton bath towel set"),
         "images": [
             {"render_prompt": "exact towel set on white", "visual_concept": "folded set hero",
              "camera_direction": "eye-level", "product_treatment": "soft folded stack"},
@@ -384,8 +388,8 @@ def test_direct_generation_uses_one_shared_product_led_colour_system_idempotentl
              "camera_direction": "shoulder-height side view", "product_treatment": "naturally draped"},
         ],
     }
-    first = V._normalize_shot_plan(plan, 2)
-    second = V._normalize_shot_plan(first, 2)
+    first = SP._normalize_shot_plan(plan, 2)
+    second = SP._normalize_shot_plan(first, 2)
     assert all(image["asset_mode"] == "generate" and image["show_product"] is True for image in second["images"])
     assert all(image["render_prompt"].count("[SET COLOR SYSTEM]") == 1 for image in second["images"])
     assert all("#F5F1E8" in image["render_prompt"] and "#557A61" in image["render_prompt"] for image in second["images"])
@@ -396,13 +400,13 @@ def test_direct_generation_uses_one_shared_product_led_colour_system_idempotentl
 def test_only_verified_white_source_can_become_product_truth(tmp_path, monkeypatch):
     uploaded = tmp_path / "user-product.jpg"
     uploaded.write_bytes(b"user-selected")
-    monkeypatch.setattr(V, "IMAGES_DIR", tmp_path)
-    source = V._auto_product_source("p1", {
+    monkeypatch.setattr(VP, "IMAGES_DIR", tmp_path)
+    source = SP._auto_product_source("p1", {
         "uploaded_images": [str(uploaded)],
         "white_product_source": "https://img/scraped-white.jpg",
     })
     assert source == "https://img/scraped-white.jpg"
-    assert V._auto_product_source("p1", {"uploaded_images": [str(uploaded)]}) == ""
+    assert SP._auto_product_source("p1", {"uploaded_images": [str(uploaded)]}) == ""
 
 
 def _insert_project(pid: str):
@@ -447,7 +451,7 @@ def test_plan_image_set_structured(monkeypatch):
         return "```json\n" + good + "\n```"
 
     async def fake_identity(scrape_data, product_context, white_source):
-        return V._fallback_product_visual_profile("matte black rigid bottle")
+        return VP._fallback_product_visual_profile("matte black rigid bottle")
 
     async def fake_white_source(project_id, scrape_data):
         return "https://img/white-product.jpg", [{"url": "https://img/white-product.jpg", "ready": True}]
@@ -480,7 +484,7 @@ def test_plan_image_set_structured(monkeypatch):
 
 
 def test_final_artwork_prompt_compiles_exact_copy_and_removes_old_textless_rules():
-    plan = V._normalize_shot_plan({
+    plan = SP._normalize_shot_plan({
         "style": {"type_system": "modern geometric sans"},
         "creative_brief": "Warm outdoor family brand; avoid technology blue",
         "language": "en",
@@ -517,7 +521,7 @@ def test_final_artwork_prompt_compiles_exact_copy_and_removes_old_textless_rules
     # Re-normalizing after a manual edit replaces the copy section instead of
     # appending contradictory prompt instructions.
     feature["headline"] = "MADE FOR STORMS"
-    updated = V._normalize_shot_plan(plan, 2)["images"][1]["render_prompt"]
+    updated = SP._normalize_shot_plan(plan, 2)["images"][1]["render_prompt"]
     assert updated.count("[FINAL ARTWORK COPY]") == 1
     assert "MADE FOR STORMS" in updated and "BUILT FOR RAIN" not in updated
 
