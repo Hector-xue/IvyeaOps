@@ -10,7 +10,7 @@ rollup, top campaigns, and a per-day trend. Pure read; no writes.
 异常标注和小时曲线）。
 
 **那为什么不删**：``ivyea_ops_tools`` 的 ``lingxing_dashboard`` 工具直接 import
-路由函数 ``routers.lingxing.dashboard``，agent 拿到的是这里的返回形状。改成
+``services.lingxing_console.dashboard``（路由 ``/api/lingxing/dashboard`` 也走它），agent 拿到的是这里的返回形状。改成
 ``ads_board`` 的瘦封装等于悄悄换掉一个工具的输出 schema —— 那是 agent 侧的契约，
 不该被一次前端重构顺手改掉。所以原样留着，只在这里写清楚它现在服务谁。
 """

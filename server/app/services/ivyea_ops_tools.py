@@ -568,13 +568,13 @@ async def _skill_tools_list(args: dict[str, Any]) -> Any:
 
 
 async def _lingxing_status(args: dict[str, Any]) -> Any:
-    from app.routers import lingxing
-    return await lingxing.status()
+    from app.services import lingxing_console
+    return await lingxing_console.status()
 
 
 async def _lingxing_dashboard(args: dict[str, Any]) -> Any:
-    from app.routers import lingxing
-    return await lingxing.dashboard(
+    from app.services import lingxing_console
+    return await lingxing_console.dashboard(
         sids=str(args.get("sids") or ""),
         days=int(args.get("days") or 7),
     )
@@ -746,7 +746,7 @@ async def _lingxing_optimizer(args: dict[str, Any]) -> Any:
     """
     import asyncio
     import time as _time
-    from app.routers import lingxing
+    from app.services import lingxing_console
     from app.services import lingxing_optimizer as lxopt
     run_id = str(args.get("run_id") or "").strip()
     if run_id:
@@ -754,7 +754,7 @@ async def _lingxing_optimizer(args: dict[str, Any]) -> Any:
         if not run:
             return {"error": f"找不到优化运行 {run_id}"}
     else:
-        run = await lingxing.optimizer_run_start(
+        run = await lingxing_console.optimizer_run_start(
             sid=int(args.get("sid") or 0),
             days=int(args.get("days") or 0),
         )
@@ -773,23 +773,23 @@ async def _lingxing_optimizer(args: dict[str, Any]) -> Any:
 
 
 async def _lingxing_operate_tickets(args: dict[str, Any]) -> Any:
-    from app.routers import lingxing
-    return await lingxing.operate_tickets(limit=int(args.get("limit") or 50))
+    from app.services import lingxing_console
+    return lingxing_console.list_tickets(int(args.get("limit") or 50))
 
 
 async def _lingxing_operate_enable(args: dict[str, Any]) -> Any:
-    from app.routers import lingxing
-    return await lingxing.operate_enable()
+    from app.services import lingxing_console
+    return await lingxing_console.operate_enable()
 
 
 async def _lingxing_operate_disable(args: dict[str, Any]) -> Any:
-    from app.routers import lingxing
-    return await lingxing.operate_disable()
+    from app.services import lingxing_console
+    return await lingxing_console.operate_disable()
 
 
 async def _lingxing_datasets(args: dict[str, Any]) -> Any:
-    from app.routers import lingxing
-    return await lingxing.datasets()
+    from app.services import lingxing_console
+    return lingxing_console.datasets()
 
 
 async def _lingxing_read(args: dict[str, Any]) -> Any:
@@ -799,8 +799,8 @@ async def _lingxing_read(args: dict[str, Any]) -> Any:
     取不到原始数据 —— 用户在任务台问一句"UK 站上周哪个词最费钱"，它连数都取不出来。
     数据集清单和每个数据集要哪些参数，用 lingxing_datasets 查。
     """
-    from app.routers import lingxing
-    from app.routers.lingxing import ReadRequest
+    from app.services import lingxing_console
+    from app.services.lingxing_console import ReadRequest
 
     dataset = str(args.get("dataset") or "").strip()
     if not dataset:
@@ -808,7 +808,7 @@ async def _lingxing_read(args: dict[str, Any]) -> Any:
     params = args.get("params") or {}
     if isinstance(params, str):
         params = json.loads(params or "{}")
-    return await lingxing.read(dataset, ReadRequest(params=params, force=bool(args.get("force"))))
+    return await lingxing_console.read(dataset, ReadRequest(params=params, force=bool(args.get("force"))))
 
 
 _OPERATE_FIELDS = {"value": "new_value", "state": "new_state", "reason": "rationale"}
@@ -825,8 +825,8 @@ async def _lingxing_operate(args: dict[str, Any]) -> Any:
     也就是说这个工具不绕过任何一道闸 —— 它只是让 agent 能走完人走的那条路。
     """
     from app.core import hub_settings as _hs
-    from app.routers import lingxing
-    from app.routers.lingxing import ManualTicket
+    from app.services import lingxing_console
+    from app.services.lingxing_console import ManualTicket
     from app.services import lingxing_operate as lxo
 
     # 接口的字段名和这个工具的参数名不一样。以前原样传过去，pydantic 把不认识的
@@ -839,7 +839,7 @@ async def _lingxing_operate(args: dict[str, Any]) -> Any:
         if key not in ManualTicket.model_fields:
             raise ValueError(f"没有这个参数：{k}")
         payload[key] = v
-    ticket = await lingxing.operate_manual(ManualTicket(**payload))
+    ticket = await lingxing_console.operate_manual(ManualTicket(**payload))
     tid = (ticket or {}).get("id") or (ticket or {}).get("ticket_id")
     auto = not bool(_hs.get("lingxing_operate_require_human", True))
     if not (auto and tid):

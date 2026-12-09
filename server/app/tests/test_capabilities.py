@@ -413,7 +413,7 @@ def test_skill_tools_list_runs(app):
 
 
 def test_operate_maps_value_state_reason(monkeypatch):
-    from app.routers import lingxing
+    from app.services import lingxing_console as lingxing
     seen = {}
 
     async def fake(t):
