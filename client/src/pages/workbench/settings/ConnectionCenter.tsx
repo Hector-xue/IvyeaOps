@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazyRetry } from "../../../lib/lazyRetry";
 import type { HubSettings } from "../../../api/settings";
 import {
   checkConnection, checkSourceHealth, getConnections, getSourceHealth, type ConnItem, type SourceHealth,
@@ -18,7 +19,7 @@ import FeishuSection from "./FeishuSection";
 import LingxingPanel from "./LingxingPanel";
 import MailPanel from "./MailPanel";
 
-const CustomDataSources = lazy(() => import("./CustomDataSources"));
+const CustomDataSources = lazyRetry(() => import("./CustomDataSources"));
 
 type Setter = <K extends keyof HubSettings>(k: K, v: HubSettings[K]) => void;
 type Saver = (keys: (keyof HubSettings)[], vals: Partial<HubSettings>) => Promise<void>;

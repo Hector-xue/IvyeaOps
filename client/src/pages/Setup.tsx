@@ -18,7 +18,8 @@
  *
  * On completion calls POST /api/setup/complete, then navigates to /.
  */
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { lazyRetry } from "../lib/lazyRetry";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { completeSetup, installAgentStreamUrl, type SetupChecks } from "../api/setup";
@@ -375,7 +376,7 @@ function StepAgents({
 // 一次，连没连上当场看得到。懒加载，别把整套设置代码拖进首屏包。
 // ---------------------------------------------------------------------------
 
-const SetupConnect = lazy(() => import("./workbench/settings/SetupConnect"));
+const SetupConnect = lazyRetry(() => import("./workbench/settings/SetupConnect"));
 
 function StepConnect({ onNext }: { onNext: () => void }) {
   return (

@@ -1,5 +1,6 @@
 import Icon from "../../components/Icon";
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
+import { lazyRetry } from "../../lib/lazyRetry";
 import { useSearchParams } from "react-router-dom";
 import {
   getSkill,
@@ -16,8 +17,8 @@ import { errText } from "../../lib/errText";
 
 // Code-split the editor: CodeMirror6 + language packs weigh ~240KB gzip,
 // we only pay that on first skill open, not on stats/list pages.
-const CodeEditor = lazy(() => import("./CodeEditor"));
-const SnapshotPanel = lazy(() => import("./snapshots/SnapshotPanel"));
+const CodeEditor = lazyRetry(() => import("./CodeEditor"));
+const SnapshotPanel = lazyRetry(() => import("./snapshots/SnapshotPanel"));
 
 export type SkillEditorProps = {
   name: string;

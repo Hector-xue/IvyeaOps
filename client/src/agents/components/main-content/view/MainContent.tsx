@@ -1,13 +1,14 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
+import { lazyRetry } from '../../../../lib/lazyRetry';
 
 import ChatInterface from '../../chat/view/ChatInterface';
 // 文件树也是标签页（连带 jszip 的"打包下载"），切过去才需要。
-const FileTree = lazy(() => import('../../file-tree/view/FileTree'));
+const FileTree = lazyRetry(() => import('../../file-tree/view/FileTree'));
 import StandaloneShell from '../../standalone-shell/view/StandaloneShell';
 // 这两个是标签页，切过去才渲染。静态引入会把 Git 面板（约 90 kB）和插件页
 // 一起钉在首屏块里，而默认落在「对话」标签的用户永远用不到。
-const GitPanel = lazy(() => import('../../git-panel/view/GitPanel'));
-const PluginTabContent = lazy(() => import('../../plugins/view/PluginTabContent'));
+const GitPanel = lazyRetry(() => import('../../git-panel/view/GitPanel'));
+const PluginTabContent = lazyRetry(() => import('../../plugins/view/PluginTabContent'));
 import type { MainContentProps } from '../types/types';
 import { useTaskMaster } from '../../../contexts/TaskMasterContext';
 import { usePaletteOpsRegister } from '../../../contexts/PaletteOpsContext';
@@ -17,7 +18,7 @@ import { useEditorSidebar } from '../../code-editor/hooks/useEditorSidebar';
 import EditorSidebar from '../../code-editor/view/EditorSidebar';
 import type { Project } from '../../../types/app';
 // 任务面板同样是标签页，且只在项目启用了 TaskMaster 时才出现。
-const TaskMasterPanel = lazy(() =>
+const TaskMasterPanel = lazyRetry(() =>
   import('../../task-master').then((m) => ({ default: m.TaskMasterPanel })));
 
 import MainContentHeader from './subcomponents/MainContentHeader';

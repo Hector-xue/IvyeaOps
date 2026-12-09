@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazyRetry } from "../../../lib/lazyRetry";
 import { api } from "../../../api/client";
 import { checkConnection, getConnections, type ConnItem } from "../../../api/connections";
 import { errText } from "../../../lib/errText";
@@ -6,8 +7,8 @@ import { Field, SecretInput, Tag, TxtInput } from "./fields";
 import Fold from "./Fold";
 import { ConnStatusBar } from "./ConnStatus";
 
-const LingXingConfig = lazy(() => import("../LingXingConfig"));
-const LingxingAccounts = lazy(() => import("./LingxingAccounts"));
+const LingXingConfig = lazyRetry(() => import("../LingXingConfig"));
+const LingxingAccounts = lazyRetry(() => import("./LingxingAccounts"));
 
 /**
  * 领星连接：只问 AppID + AppSecret，点「连接」就真去读一次店铺列表。

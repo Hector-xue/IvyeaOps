@@ -1,5 +1,6 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { lazyRetry } from "../../lib/lazyRetry";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
@@ -43,16 +44,16 @@ import { useAuth } from "../../App";
  */
 
 // 经营侧：全部 lazy，理由见上。
-const PromoCalendar = lazy(() => import("./home/PromoCalendar"));
-const AdsBoard = lazy(() => import("./home/AdsBoard"));
-const LingXingSuggest = lazy(() => import("./LingXingSuggest"));
-const LingXingOperate = lazy(() => import("./LingXingOperate"));
-const LingXingBrowse = lazy(() => import("./LingXingBrowse"));
-const LingXingAudit = lazy(() => import("./LingXingAudit"));
+const PromoCalendar = lazyRetry(() => import("./home/PromoCalendar"));
+const AdsBoard = lazyRetry(() => import("./home/AdsBoard"));
+const LingXingSuggest = lazyRetry(() => import("./LingXingSuggest"));
+const LingXingOperate = lazyRetry(() => import("./LingXingOperate"));
+const LingXingBrowse = lazyRetry(() => import("./LingXingBrowse"));
+const LingXingAudit = lazyRetry(() => import("./LingXingAudit"));
 // 「配置」页和系统配置里的「领星」连接卡是同一个组件：凭据只有一处表单。
-const LingxingPanel = lazy(() => import("./settings/LingxingPanel"));
-const ProfitBoard = lazy(() => import("./home/ProfitBoard"));
-const InventoryBoard = lazy(() => import("./home/InventoryBoard"));
+const LingxingPanel = lazyRetry(() => import("./settings/LingxingPanel"));
+const ProfitBoard = lazyRetry(() => import("./home/ProfitBoard"));
+const InventoryBoard = lazyRetry(() => import("./home/InventoryBoard"));
 
 const STORAGE_MKT = "ivyea-ops-pulse-marketplace";
 const STORAGE_TAB = "ivyea-ops-home-tab";

@@ -1,5 +1,6 @@
 import { drivenOr } from '../../../constants/providers';
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyRetry } from '../../../../lib/lazyRetry';
 import { useTranslation } from 'react-i18next';
 
 import { useTasksSettings } from '../../../contexts/TasksSettingsContext';
@@ -17,7 +18,7 @@ import ChatMessagesPane from './subcomponents/ChatMessagesPane';
 import ChatComposer from './subcomponents/ChatComposer';
 // 斜杠命令的结果弹窗（/help、/models、/cost、/status）约 60 kB，只有真的敲了
 // 命令才会出现。它本来就靠 payload 是否为空决定显示，这里把这个判断提前到挂载。
-const CommandResultModal = lazy(() => import('./subcomponents/CommandResultModal'));
+const CommandResultModal = lazyRetry(() => import('./subcomponents/CommandResultModal'));
 
 
 type PendingViewSession = {

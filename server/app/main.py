@@ -761,10 +761,27 @@ mimetypes.add_type("font/woff2", ".woff2")
 mimetypes.add_type("font/woff", ".woff")
 
 
+class _HashedAssets(StaticFiles):
+    """/assets/* 的文件名带内容哈希（Vite 产物），内容变了名字就变，可以永久缓存。
+
+    以前这里不带 Cache-Control，浏览器每次打开页面都要把首屏十几个文件逐个拿去服务端
+    问一遍「变了没」（ETag → 304）。本机无所谓，部署在海外、从国内访问时每问一次就是
+    一个跨境往返，登录页明显发慢。
+    只给 200/304 加（304 带上它，老访客缓存里的条目也就顺势升级成长缓存）；
+    404 不能被缓存，否则构建中途被请求过一次的文件会一直坏下去。
+    """
+
+    async def get_response(self, path, scope):  # type: ignore[override]
+        response = await super().get_response(path, scope)
+        if response.status_code in (200, 304):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 if _CLIENT_DIST.exists():
     _ASSETS = _CLIENT_DIST / "assets"
     if _ASSETS.exists():
-        app.mount("/assets", StaticFiles(directory=_ASSETS), name="assets")
+        app.mount("/assets", _HashedAssets(directory=_ASSETS), name="assets")
 
     @app.get("/favicon.ico", include_in_schema=False)
     async def _favicon() -> FileResponse:

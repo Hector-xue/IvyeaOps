@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import { Suspense, useState, useEffect, useRef } from 'react';
+import { lazyRetry } from '../../../../lib/lazyRetry';
 import type { MouseEvent, MutableRefObject } from 'react';
 import type { CodeEditorFile } from '../types/types';
 
 // Lazy: CodeEditor pulls in the whole CodeMirror stack (~hundreds of KB). It only
 // mounts when a file is opened, so split it out of the main Agents chunk.
-const CodeEditor = lazy(() => import('./CodeEditor'));
+const CodeEditor = lazyRetry(() => import('./CodeEditor'));
 
 function EditorLoading() {
   return (

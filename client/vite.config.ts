@@ -16,6 +16,10 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
+    // 不清空 dist：新旧分块并存，开着旧页面的人点开新板块时还能拿到旧哈希文件，
+    // 不会报「Failed to fetch dynamically imported module」；构建过程中也不会有
+    // 一段「dist 是空的」窗口。过旧的文件由 scripts/prune-old-assets.mjs 在构建后清理。
+    emptyOutDir: false,
     sourcemap: false,
     rollupOptions: {
       output: {

@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazyRetry } from "../lib/lazyRetry";
 import AppDialog from "./AppDialog";
 import { HS_FOLD_OPEN_EVENT } from "../pages/workbench/settings/Fold";
 
 // 设置页很大（连接中心 + 健康检查、MCP、通知…），懒加载，别拖累首屏包。
-const HubSettings = lazy(() => import("../pages/workbench/HubSettings"));
+const HubSettings = lazyRetry(() => import("../pages/workbench/HubSettings"));
 
 /** 打开设置对话框的全局事件。detail.section 可选，用来直接落到某个分区。 */
 export const OPEN_SETTINGS_EVENT = "ivyea-ops:open-settings";
