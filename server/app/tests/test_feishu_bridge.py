@@ -93,7 +93,7 @@ def test_subscription_login_counts_as_ready():
     import re
     from pathlib import Path
 
-    src = Path(__file__).resolve().parents[3] / "client/src/api/ivyeaAgent.ts"
+    src = Path(__file__).resolve().parents[3] / "client/src/api/ivyeaAgentAdmin.ts"
     body = re.search(r"export function providerKeyReady[\s\S]*?\n}", src.read_text("utf-8"))
     assert body, "providerKeyReady 不见了？"
     for status in ("authenticated", "authenticated+refresh"):

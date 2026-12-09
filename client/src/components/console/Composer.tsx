@@ -16,7 +16,8 @@ import {
   approvalPayload,
   type ApprovalMode,
 } from "../../lib/approvalModes";
-import type { ConsolePreset, IvyeaSkillInfo } from "../../api/ivyeaAgent";
+import type { ConsolePreset } from "../../api/consoleSessions";
+import type { IvyeaSkillInfo } from "../../api/ivyeaAgentAdmin";
 import ModelPicker from "./ModelPicker";
 import { openLightbox } from "../../lib/lightbox";
 

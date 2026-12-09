@@ -62,7 +62,7 @@ const TITLES = [
 ];
 const HOURS = [3, 3, 3, 4, 6, 8, 22, 22, 23, 26, 30, 96, 97, 98, 99];
 
-/** 字段名照抄 api/ivyeaAgent.ts 的 ConsoleSessionRow —— 猜字段名就等于又验了一遍空列表。 */
+/** 字段名照抄 api/consoleSessions.ts 的 ConsoleSessionRow —— 猜字段名就等于又验了一遍空列表。 */
 const SESSIONS = TITLES.map((title, i) => ({
   id: "s" + (i + 1),
   title,

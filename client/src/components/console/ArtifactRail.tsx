@@ -14,7 +14,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import Icon from "../Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
 import FilePreview, { fmtSize, fmtTime } from "./FilePreview";
-import { consoleFileRawUrl, type ConsoleFile, type IvyeaFileChange } from "../../api/ivyeaAgent";
+import { type IvyeaFileChange } from "../../api/ivyeaAgent";
+import { consoleFileRawUrl, type ConsoleFile } from "../../api/consoleSessions";
 import { saveText } from "../../lib/saveBlob";
 
 export type RailTodo = { content?: string; status?: string; [k: string]: any };

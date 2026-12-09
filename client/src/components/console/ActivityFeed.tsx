@@ -26,7 +26,7 @@ import Icon from "../Icon";
 import StepsMark from "./StepsMark";
 import ThinkingDots from "./ThinkingDots";
 import { formatMs, type ConsoleStep } from "../../lib/stepLabels";
-import { ivyeaMemoryIrrelevant } from "../../api/ivyeaAgent";
+import { ivyeaMemoryIrrelevant } from "../../api/ivyeaMemory";
 import { isFeedCollapsed, subscribeFeedCollapse, toggleFeed } from "../../lib/feedCollapse";
 
 import type { MatchedSkill } from "../../lib/turnStream";

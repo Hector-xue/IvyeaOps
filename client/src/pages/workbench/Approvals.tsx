@@ -17,7 +17,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ivyeaChatPermission, ivyeaPendingApprovals, type PendingApproval,
+  ivyeaChatPermission,
+  ivyeaPendingApprovals,
+  type PendingApproval,
 } from "../../api/ivyeaAgent";
 import { listMail, type MailRow } from "../../api/mail";
 import { errText } from "../../lib/errText";

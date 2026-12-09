@@ -25,6 +25,9 @@ import {
   consolePresetSave,
   consoleWorkspaces,
   notifyConsolePresetsChanged,
+  type ConsolePreset,
+} from "../../api/consoleSessions";
+import {
   ivyeaMcpDelete,
   ivyeaMcpServers,
   ivyeaMcpUpsert,
@@ -33,9 +36,8 @@ import {
   providerKeyReady,
   providerModelId,
   type AgentMcpServer,
-  type ConsolePreset,
   type IvyeaSkillInfo,
-} from "../../api/ivyeaAgent";
+} from "../../api/ivyeaAgentAdmin";
 import { agentSyncRun, agentSyncStatus, type AgentSyncStatus } from "../../api/skill";
 import { getSettings, patchSettings } from "../../api/settings";
 import { marketBrowse, marketStatus, type MarketItem } from "../../api/client";

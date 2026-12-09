@@ -33,7 +33,7 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
 import { errText } from "../../lib/errText";
-import { consoleFileRawUrl, consoleFileText, type ConsoleFile } from "../../api/ivyeaAgent";
+import { consoleFileRawUrl, consoleFileText, type ConsoleFile } from "../../api/consoleSessions";
 
 /** 预览里的 HTML 一律断网：只允许内联样式与 data: 图片。 */
 const PREVIEW_CSP =

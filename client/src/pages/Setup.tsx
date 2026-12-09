@@ -23,7 +23,7 @@ import { lazyRetry } from "../lib/lazyRetry";
 import { useNavigate } from "react-router-dom";
 import { completeSetup, installAgentStreamUrl, type SetupChecks } from "../api/setup";
 import { patchSettings } from "../api/settings";
-import { ivyeaKnowledgeSearch } from "../api/ivyeaAgent";
+import { ivyeaKnowledgeSearch } from "../api/ivyeaKnowledge";
 import { errText } from "../lib/errText";
 
 // ---------------------------------------------------------------------------

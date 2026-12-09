@@ -15,9 +15,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import Pop from "../Pop";
 import {
-  ivyeaModelProviders, ivyeaProviderModels, providerKeyReady,
+  ivyeaModelProviders,
+  ivyeaProviderModels,
+  providerKeyReady,
   type IvyeaProvider,
-} from "../../api/ivyeaAgent";
+} from "../../api/ivyeaAgentAdmin";
 import { errText } from "../../lib/errText";
 
 /** `provider:model`。agent 的 models.by_id 认这个形态。 */

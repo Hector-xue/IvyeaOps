@@ -6,7 +6,7 @@ import Pop from "./Pop";
 import { boardPath, toolSections, type BoardEntry, type NavSection } from "../lib/navRegistry";
 import { getPinnedBoards, getRecentBoards, toggleBoardPin } from "../lib/boardPrefs";
 import { listKeywords, listWatch } from "../api/home";
-import { consoleSessions } from "../api/ivyeaAgent";
+import { consoleSessions } from "../api/consoleSessions";
 import { listTools } from "../api/skillTools";
 import { listProjects } from "../api/listing";
 

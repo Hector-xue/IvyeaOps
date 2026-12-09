@@ -22,13 +22,15 @@ import { createPortal } from "react-dom";
 import { ArrowUpRight, ChevronDown, History, Loader2, Maximize2, Minimize2, SquarePen, Trash2, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
-  ivyeaAgentStatus,
   ivyeaChatSessionDelete,
   ivyeaChatSessions,
-  ivyeaServiceStart,
-  type IvyeaAgentStatus,
   type IvyeaChatSession,
 } from "../api/ivyeaAgent";
+import {
+  ivyeaAgentStatus,
+  ivyeaServiceStart,
+  type IvyeaAgentStatus,
+} from "../api/ivyeaAgentAdmin";
 import Console from "../pages/workbench/Console";
 import "../styles/ivyea-agent-dock.css";
 import { errText } from "../lib/errText";
