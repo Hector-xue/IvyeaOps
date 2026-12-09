@@ -34,3 +34,17 @@ class ServiceError(Exception):
 
     def __repr__(self) -> str:  # pragma: no cover - 调试用
         return f"ServiceError({self.status_code}, {self.detail!r})"
+
+
+class ContractError(Exception):
+    """响应体**原样**给出的业务异常：给移植过来、错误格式已经定死的接口用。
+
+    比如 agents/git 照搬 claudecodeui 的 Node 接口，失败时回 ``{"error": ..., "details": ...}``，
+    前端按这个形状读；套用 ServiceError 的 ``{"detail": ...}`` 会把它读空。服务层抛它，
+    ``app.main`` 的处理器回 ``JSONResponse(status_code, body)``，服务层不用 import fastapi。
+    """
+
+    def __init__(self, status_code: int, body: dict) -> None:
+        super().__init__(str(body.get("error") or body))
+        self.status_code = int(status_code)
+        self.body = dict(body)

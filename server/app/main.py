@@ -22,7 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core import obs
 from app.core.config import settings
-from app.core.errors import ServiceError
+from app.core.errors import ContractError, ServiceError
 from app.core.security import require_admin, require_module
 from app.core.skill_paths import (
     SKILLS_ROOT,
@@ -654,6 +654,12 @@ async def _service_error_handler(request: Request, exc: ServiceError):
     """服务层的业务异常：响应与 HTTPException 完全一致（见 app/core/errors.py）。"""
     return await _http_exception_handler(
         request, StarletteHTTPException(status_code=exc.status_code, detail=exc.detail))
+
+
+@app.exception_handler(ContractError)
+async def _contract_error_handler(request: Request, exc: ContractError):
+    """移植接口的固定错误格式：响应体原样给出（见 app/core/errors.py）。"""
+    return JSONResponse(status_code=exc.status_code, content=exc.body)
 
 
 @app.exception_handler(Exception)

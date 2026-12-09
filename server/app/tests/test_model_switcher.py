@@ -94,7 +94,7 @@ def hub(monkeypatch):
 
 def _run(coro):
     import asyncio
-    return asyncio.get_event_loop().run_until_complete(coro)
+    return asyncio.run(coro)
 
 
 def _stub_agent(monkeypatch, sink: dict, result=None):
