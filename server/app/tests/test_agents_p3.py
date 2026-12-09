@@ -165,19 +165,19 @@ def test_workspace_root_in_blocklist_still_allows_subpaths(monkeypatch):
     # "必须在根之下"这条约束被有意放宽，它就红了 —— 而 app/tests 不在 CI 里，
     # 所以没人知道。现在这条边界按身份区分，两边都钉一下。
     # （完整的越权边界护栏在 tests/test_agents_actor_boundary.py，那批进 CI。）
-    from app.agents.routers import _actor
-    token = _actor._actor_is_admin.set(True)
+    from app.agents import actor as actor_ctx
+    token = actor_ctx._actor_is_admin.set(True)
     try:
         assert psvc._validate_workspace_path("/home/other/p") == "/home/other/p"
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
-    token = _actor._actor_is_admin.set(False)
+    token = actor_ctx._actor_is_admin.set(False)
     try:
         with pytest.raises(Exception):
             psvc._validate_workspace_path("/home/other/p")
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 def test_normalize_project_path_windows_backslashes():

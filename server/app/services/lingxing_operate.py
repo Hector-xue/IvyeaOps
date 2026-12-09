@@ -29,10 +29,7 @@ from typing import Any, Dict, List, Optional
 
 
 from app.core import hub_settings as _hs
-from app.services.lingxing_ai import (  # noqa: F401 —— 控制台与复核按原名取
-    _CLI_AGENTS, _LEGACY_REVIEWERS, _custom_models, _review_generate, _run_cli_agent,
-    available_providers, send_alert,
-)
+from app.services.lingxing_ai import _LEGACY_REVIEWERS, _review_generate, send_alert
 from app.services import lingxing_data as _data
 from app.services import lingxing_service as _gw
 

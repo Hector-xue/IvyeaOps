@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from fastapi import Depends
 
-from app.agents.actor import _actor_is_admin, actor_is_admin, require_admin_actor, set_actor  # noqa: F401 —— 原名再导出
+from app.agents.actor import set_actor
 from app.core.security import require_user_info
 
 

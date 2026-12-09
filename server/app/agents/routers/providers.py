@@ -16,7 +16,6 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.agents import overview as _ov
-from app.agents.overview import _claude_credentials  # noqa: F401 —— 认证状态接口按原名用
 
 logger = logging.getLogger("ivyea.agents.routers.providers")
 

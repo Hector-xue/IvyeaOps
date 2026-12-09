@@ -21,6 +21,7 @@ import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from app.agents import actor as actor_ctx
 from app.agents.routers import _actor
 from app.agents.routers import projects as projects_mod
 from app.agents import file_service as fsvc
@@ -49,7 +50,7 @@ def _client(as_admin: bool) -> TestClient:
 
     @app.get("/probe")
     async def probe(_bound: None = Depends(_actor.bind_actor)) -> dict:
-        return {"is_admin": _actor.actor_is_admin()}
+        return {"is_admin": actor_ctx.actor_is_admin()}
 
     role = "admin" if as_admin else "user"
     # override 的 key 必须是 **_actor 模块捕获的那个函数对象** —— bind_actor 的
@@ -73,7 +74,7 @@ def test_bind_actor_reports_role():
 
 def _with_actor(is_admin: bool):
     """直接设 ContextVar：这几条测的是解析函数本身，不必起 HTTP。"""
-    return _actor._actor_is_admin.set(is_admin)
+    return actor_ctx._actor_is_admin.set(is_admin)
 
 
 def test_member_cannot_read_absolute_paths_outside_project(project):
@@ -83,7 +84,7 @@ def test_member_cannot_read_absolute_paths_outside_project(project):
             fsvc._resolve_in_project(str(project), "/etc/shadow")
         assert "403" in str(exc.value) or "管理员" in str(exc.value)
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 def test_member_cannot_escape_with_dotdot(project):
@@ -92,7 +93,7 @@ def test_member_cannot_escape_with_dotdot(project):
         with pytest.raises(Exception):
             fsvc._resolve_in_project(str(project), "../outside.txt")
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 def test_member_can_still_use_paths_inside_the_project(project):
@@ -103,7 +104,7 @@ def test_member_can_still_use_paths_inside_the_project(project):
         assert got == os.path.abspath(str(project / "inside.txt"))
         assert fsvc._resolve_in_project(str(project), "sub") == os.path.abspath(str(project / "sub"))
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 def test_admin_keeps_browsing_outside_the_project(project):
@@ -118,7 +119,7 @@ def test_admin_keeps_browsing_outside_the_project(project):
         assert fsvc._resolve_in_project(str(project), "../outside.txt") == \
             os.path.abspath(str(project.parent / "outside.txt"))
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 # ── 工作区/项目创建边界 ──────────────────────────────────────────────────
@@ -138,7 +139,7 @@ def test_member_cannot_create_projects_outside_the_workspace_root(monkeypatch, t
         with pytest.raises(Exception):
             psvc._validate_workspace_path(outside)
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 def test_admin_can_still_create_projects_anywhere_but_system_dirs(monkeypatch, tmp_path):
@@ -156,7 +157,7 @@ def test_admin_can_still_create_projects_anywhere_but_system_dirs(monkeypatch, t
                 with pytest.raises(Exception):
                     psvc._validate_workspace_path(bad)
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 # ── 整机范围的动作 ───────────────────────────────────────────────────────
@@ -165,17 +166,17 @@ def test_whole_machine_actions_are_admin_only():
     token = _with_actor(False)
     try:
         with pytest.raises(Exception):
-            _actor.require_admin_actor("浏览文件系统")
+            actor_ctx.require_admin_actor("浏览文件系统")
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
     token = _with_actor(True)
     try:
-        _actor.require_admin_actor("浏览文件系统")  # 不该抛
+        actor_ctx.require_admin_actor("浏览文件系统")  # 不该抛
     finally:
-        _actor._actor_is_admin.reset(token)
+        actor_ctx._actor_is_admin.reset(token)
 
 
 def test_default_is_deny():
     """没绑定过身份时默认按普通成员算 —— 漏挂依赖时应该是关门而不是开门。"""
-    assert _actor.actor_is_admin() is False
+    assert actor_ctx.actor_is_admin() is False

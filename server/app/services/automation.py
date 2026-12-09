@@ -26,8 +26,20 @@ from typing import Any, Callable, Dict, List, Optional
 from app.core import hub_settings as _hs
 
 # 环节目录、状态文件、跑完之后的处理在 automation_steps（定时任务引擎也要用，放这里会绕成循环）。
-from app.services.automation_steps import (  # noqa: F401 —— 原名再导出，老调用方不用改
-    LANES, STEPS, STEP_BY_ID, TASK_FORMAT, TEMPLATE_NAMES, _OLD_PROMPTS, _OLD_TAIL, _cache, _headline, _load, _state_path, _t, _task_name, _update, after_failure, after_report, engine_for, invalidate, mode_of, muted_of, params_of, task_report,
+from app.services.automation_steps import (
+    LANES,
+    STEPS,
+    STEP_BY_ID,
+    TEMPLATE_NAMES,
+    _cache,
+    _headline,
+    _load,
+    _update,
+    engine_for,
+    invalidate,
+    mode_of,
+    muted_of,
+    params_of,
 )
 
 logger = logging.getLogger("ivyea.services.automation")
