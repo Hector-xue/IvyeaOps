@@ -2058,8 +2058,47 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return { ...(CONNS().find((c) => c.id === id) || CONNS()[0]), checked_at: Date.now() / 1000 };
   }],
   ["/connections", () => ({ items: CONNS(), checking: [] })],
+  // 系统配置 → 智能体。五家各给一种状态：全局就绪 / 就绪能看图 / 没登录 / 就绪但共享层没接 / 没装。
+  ["/global-agent/", (url: string) => {
+    const id = url.split("/global-agent/")[1]?.split("/")[0] || "";
+    if (url.includes("/shared")) return { connected: !!GA.shared[id], builtin: false };
+    if (url.includes("/probe")) {
+      return { agent: id, label: id, text: { ok: true, reply: "可用", seconds: 2.3 },
+               ...(id === "claude" || id === "antigravity" ? { vision: { ok: true, reply: "红色", seconds: 1.8 } } : {}) };
+    }
+    return {};
+  }],
+  ["/global-agent", () => GA_VIEW()],
   ["/health", { version: "1.6.1" }],
 ];
+
+/** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
+const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
+             models: {} as Record<string, string> };
+
+function GA_VIEW() {
+  const caps = (vision: boolean) => ({ text: true, vision, tools: true, sessions: true, permissions: true,
+    questions: false, rewind: false, inject: false, native_skills: false });
+  const row = (id: string, label: string, over: Record<string, unknown>) => ({
+    id, label, installed: true, path: `/usr/local/bin/${id}`, version: "", logged_in: true, account: "", model: "",
+    ready: true, problem: "", fix: "", capabilities: caps(true), selected: GA.current === id,
+    model_override: GA.models[id] || "", shared_layer: id === "ivyea" ? true : null, ...over,
+  });
+  const items = [
+    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash" }),
+    row("claude", "Claude Code", { version: "2.1.337", account: "Claude 账号" }),
+    row("codex", "Codex", { version: "0.142.5", logged_in: false, ready: false,
+                            problem: "装好了，还没登录", fix: "在服务器终端运行 codex login" }),
+    row("antigravity", "Antigravity", { version: "1.5.27" }),
+    row("hermes", "Hermes", { installed: false, ready: false, path: "", problem: "没安装", fix: "按 Hermes 官方说明安装",
+                              capabilities: caps(false) }),
+  ];
+  const cur = items.find((r) => r.selected)!;
+  const vision = cur.id === "ivyea"
+    ? { kind: "ivyea", tier: 2, label: "看图模型代看 · Qwen/Qwen3-VL-32B-Instruct", by: "IvyeaAgent" }
+    : { kind: "agent", tier: 1, label: `主脑直读 · ${cur.label}`, by: cur.label };
+  return { current: GA.current, items, vision };
+}
 
 function CONNS() {
   const t = Date.now() / 1000 - 600;
@@ -2236,6 +2275,14 @@ export function installMockApi(): void {
         : full === "/selection/jobs" && post
         ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
             steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }
+        : full === "/global-agent/select" && post
+        ? ((GA.current = String(body.agent || "ivyea")), (GA.shared[GA.current] = true), { selected: GA.current,
+            shared_layer: GA.current === "ivyea" ? null : { connected: true }, overview: GA_VIEW() })
+        : /^\/global-agent\/[a-z]+\/(connect|disconnect)$/.test(full) && post
+        ? (() => { const [, , id, act] = full.split("/"); GA.shared[id] = act === "connect";
+                   return { connected: GA.shared[id], builtin: false }; })()
+        : /^\/global-agent\/[a-z]+\/model$/.test(full) && post
+        ? (() => { const id = full.split("/")[2]; GA.models[id] = String(body.model || ""); return { agent: id, model: body.model }; })()
         : full.startsWith("/ivyea-agent/chat/inject")
         ? (() => {
             const item = { id: "inj-" + (injected.length + 1), text: String(body.text || "") };

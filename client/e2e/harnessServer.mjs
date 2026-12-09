@@ -7,12 +7,28 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-export const ORIGIN = "http://127.0.0.1:5199";
+/** 换端口：HARNESS_PORT=5299 node e2e/xxx.mjs（默认 5199 被别的目录的验证台占着时用）。 */
+const PORT = Number(process.env.HARNESS_PORT || 5199);
+export const ORIGIN = `http://127.0.0.1:${PORT}`;
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function answering() {
+  try {
+    return (await fetch(ORIGIN + "/", { signal: AbortSignal.timeout(1500) })).ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function startHarness() {
-  const vite = spawn("npx", ["vite", "--config", "vite.harness.config.ts"],
+  // 端口上已经有一个验证台 = 很可能是别的目录（主仓库 / 另一个 worktree）留下的。
+  // 以前这里会直接拿它来用，测的是另一份代码，结果却一路绿灯 —— 宁可直接报错。
+  if (await answering()) {
+    throw new Error(`${ORIGIN} 上已经有一个服务在跑（多半是别的目录留下的验证台），测出来不是这份代码。`
+      + "关掉它，或者换个端口：HARNESS_PORT=5299 node e2e/<用例>.mjs");
+  }
+  const vite = spawn("npx", ["vite", "--config", "vite.harness.config.ts", "--port", String(PORT), "--strictPort"],
                      { cwd: path.resolve("."), stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   vite.stdout.on("data", (c) => { log += c.toString("utf8"); });

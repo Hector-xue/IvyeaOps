@@ -6,6 +6,7 @@ import { deleteDeepHistory, listDeepHistory, type DeepHistoryEntry } from "../..
 import JobView from "../insight/JobView";
 import { RecentList } from "../insight/DeepTool";
 import Icon from "../../../components/Icon";
+import { agentLabel } from "../../../api/globalAgent";
 
 type Entry = DeepHistoryEntry;
 
@@ -108,7 +109,7 @@ export default function DeepHistory() {
             <span className="ins-row-title"><span className="ins-row-kind">{e.title}</span>{e.query}</span>
             <span className="ins-row-meta">
               <span>{e.country}</span>
-              <span>{e.provider || "ivyea-agent"}</span>
+              <span>{agentLabel(e.provider || "ivyea")}</span>
               <span>{relativeTime(e.ts * 1000)}</span>
             </span>
           </button>

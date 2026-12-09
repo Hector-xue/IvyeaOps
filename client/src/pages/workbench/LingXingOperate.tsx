@@ -9,6 +9,7 @@ import { Button, Card, EmptyState, Notice, Pill, Segmented, Select } from "../..
 import { useToast } from "../../components/toast";
 import { TicketStatus, TICKET_STATUS_ZH, fmtDur, fmtTs, humanErr } from "./lingxingUi";
 import { checkLabel, isNegativeMatch, matchLabel, optionLabel, riskTone } from "../../lib/lingxingLabels";
+import { agentLabel } from "../../api/globalAgent";
 
 const STATUS_FILTERS: [string, string][] = [
   ["awaiting_human", "待确认"], ["reviewing", "复核中"], ["executed", "已执行"],
@@ -399,7 +400,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                             <Pill tone={r.approve ? "good" : "bad"}>{r.approve ? "批准" : "否决"}</Pill>
                           </div>
                           <div className="lxt-review-meta">
-                            {r.provider && <span>{({ "ivyea-agent": "IvyeaAgent", fallback: "IvyeaAgent", none: "不可用" } as any)[r.provider] || r.provider}</span>}
+                            {r.provider && <span>{r.provider === "none" ? "不可用" : r.provider === "fallback" ? "IvyeaAgent" : agentLabel(r.provider)}</span>}
                             <span>风险 <b className={"dsx-num lxt-risk is-" + riskTone(r.risk_score)}>{Math.round((r.risk_score ?? 1) * 100)}%</b></span>
                           </div>
                           {r.reasons && <div className="lxt-review-why">{r.reasons}</div>}

@@ -1,0 +1,96 @@
+/**
+ * 系统配置 → 智能体：切全局、实测、接入共享层，在真实 <App/> 里点一遍。
+ *
+ * 钉住的事：
+ *   1. 本机五家都列出来，没装的不给「设为全局」，当前全局有标记
+ *   2. 点「设为全局」后标记真的挪过去，页头「全局」跟着变，看图路线跟着变（能看图的直接自己看）
+ *   3. 「实测」把文本和看图两段结果都写出来
+ *   4. 共享层没接的能一键接上，状态当场变
+ *   5. 手机宽度下没有横向溢出
+ *
+ * 跑：node e2e/global-agent.mjs
+ */
+import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import { WsCDP, chromeArgs, click, delay, evaluate, waitFor } from "./cdp.mjs";
+import { ORIGIN, startHarness } from "./harnessServer.mjs";
+
+// 选择器里只用单引号：cdp.click 把选择器放进双引号字符串里求值
+const row = (id) => `.agx-row[data-agent='${id}']`;
+const q = (sel) => JSON.stringify(sel);
+const text = (send, sel) => evaluate(send, `(document.querySelector(${q(sel)})?.innerText || "")`);
+
+async function run() {
+  const harness = await startHarness();
+  const profile = await mkdtemp(path.join(os.tmpdir(), "ivyea-global-agent-profile-"));
+  const { cdp, chrome } = await WsCDP.launch(chromeArgs(profile));
+  try {
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    const send = (method, params = {}) => cdp.send(method, params, sessionId);
+    const errors = [];
+    cdp.on("Runtime.exceptionThrown", (params, s) => {
+      if (s === sessionId) errors.push(params.exceptionDetails?.exception?.description || params.exceptionDetails?.text);
+    });
+    await Promise.all([send("Page.enable"), send("Runtime.enable")]);
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    // 真实入口：系统配置是个对话框，各处靠全局事件带分区打开（lib/settingsNav.openSettings）
+    await send("Page.navigate", { url: ORIGIN + "/?r=/console" });
+    await waitFor(send, `!!document.querySelector(".cc-input")`, "任务台加载", 20_000);
+    await evaluate(send, `window.dispatchEvent(new CustomEvent("ivyea-ops:open-settings", { detail: { section: "agents" } }))`);
+    await waitFor(send, `document.querySelectorAll(".agx-row").length === 5`, "五家智能体列出来", 20_000);
+
+    // 1
+    assert.equal(await evaluate(send, `document.querySelectorAll(".agx-row.is-on").length`), 1);
+    assert.ok((await text(send, row("ivyea"))).includes("全局"));
+    assert.equal(await evaluate(send, `!!document.querySelector(${q(row("hermes") + " [data-act='select']")})`), false,
+      "没装的不该有「设为全局」");
+    assert.ok((await text(send, row("hermes"))).includes("没装"));
+    assert.ok((await text(send, row("codex"))).includes("codex login"), "没登录要说去哪登录");
+    assert.ok((await text(send, ".agx-now")).includes("看图模型代看"));
+
+    // 2
+    await click(send, `${row("claude")} [data-act='select']`);
+    await waitFor(send, `document.querySelector(${q(row("claude"))}).classList.contains("is-on")`, "全局挪到 Claude");
+    assert.equal(await evaluate(send, `document.querySelectorAll(".agx-row.is-on").length`), 1);
+    const now = await text(send, ".agx-now");
+    assert.ok(now.includes("Claude Code") && now.includes("主脑直读"), now);
+    assert.ok((await text(send, ".agx-notice")).includes("已切到 Claude Code"));
+
+    // 3
+    await click(send, `${row("claude")} [data-act='probe']`);
+    await waitFor(send, `(document.querySelector(${q(row("claude") + " .agx-probe")})?.innerText || "").includes("看图：通过")`,
+      "实测结果写出来");
+    assert.ok((await text(send, `${row("claude")} .agx-probe`)).includes("文本：通过"));
+
+    // 4
+    await waitFor(send, `!!document.querySelector(${q(row("antigravity") + " [data-act='connect']")})`, "Antigravity 显示未接入");
+    await click(send, `${row("antigravity")} [data-act='connect']`);
+    await waitFor(send, `(document.querySelector(${q(row("antigravity") + " .agx-chip")})?.innerText || "").includes("已接入")`,
+      "接入后状态变");
+
+    const shot = await send("Page.captureScreenshot", { format: "png" });
+    await writeFile(path.join(process.env.SHOT_DIR || os.tmpdir(), "global-agent-desktop.png"), Buffer.from(shot.data, "base64"));
+
+    // 5
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await delay(400);
+    const overflow = await evaluate(send, `[...document.querySelectorAll(".agx, .agx *")]
+      .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1).map((el) => el.className).slice(0, 5)`);
+    assert.deepEqual(overflow, [], "手机宽度下智能体卡片有元素溢出：" + overflow.join(", "));
+    const mshot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    await writeFile(path.join(process.env.SHOT_DIR || os.tmpdir(), "global-agent-mobile.png"), Buffer.from(mshot.data, "base64"));
+
+    assert.deepEqual(errors, [], "页面报错：" + errors.join("\n"));
+    console.log("global-agent e2e ✓");
+  } finally {
+    chrome.kill("SIGKILL");
+    harness.kill("SIGTERM");
+    await rm(profile, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+run().catch((e) => { console.error(e); process.exit(1); });
