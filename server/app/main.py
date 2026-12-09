@@ -300,7 +300,8 @@ async def lifespan(app: FastAPI):
     # 「会话内容快照」连同它每 5 分钟一次的后台自动采集已于 2026-08-17 移除 ——
     # 终端会话的留存归「外部智能体」板块管，这里再存一份 tmux 面板截图既重复又没人看。
     try:
-        terminal.init_live_sessions()
+        from app.services import terminal_service
+        terminal_service.init_live_sessions()
         logger.info("live terminal sessions ready")
     except Exception as e:
         logger.warning("live terminal init skipped: %s", e)
@@ -455,7 +456,8 @@ async def lifespan(app: FastAPI):
         except (asyncio.CancelledError, Exception):
             logger.debug("_task 失败（旁路，已忽略）", exc_info=True)
     try:
-        await terminal.shutdown_live_sessions()
+        from app.services import terminal_service
+        await terminal_service.shutdown_live_sessions()
     except Exception as e:
         logger.warning("live terminal shutdown error: %s", e)
     try:
