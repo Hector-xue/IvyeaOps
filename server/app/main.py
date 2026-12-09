@@ -208,7 +208,7 @@ async def lifespan(app: FastAPI):
 
     # Launch-playbook history DB.
     try:
-        from app.routers.playbook import _init_history_db as _init_playbook_hist
+        from app.services.playbook_report import init_history_db as _init_playbook_hist
         _init_playbook_hist()
         logger.info("playbook history DB ready")
     except Exception as e:

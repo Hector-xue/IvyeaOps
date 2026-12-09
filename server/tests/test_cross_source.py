@@ -16,7 +16,7 @@ import json
 import pytest
 
 from app.services import cross_source as cs
-from app.services import market_research
+from app.services import market_research, report_sources
 
 
 def _snap(src, label, error=None, **metrics):
@@ -100,7 +100,7 @@ def test_configured_needs_a_key(monkeypatch):
 
 
 @pytest.mark.parametrize("module_name, attr", [("app.services.market_research", "cross_list"),
-                                               ("app.routers.playbook", "_cross_list")])
+                                               ("app.services.playbook_report", "cross_list")])
 def test_cross_list_keeps_primary_first_and_drops_unconfigured(monkeypatch, module_name, attr):
     import importlib
     cross_list = getattr(importlib.import_module(module_name), attr)
@@ -258,7 +258,7 @@ def test_cross_list_respects_mode(monkeypatch):
     monkeypatch.setattr(cs, "configured", lambda surface="market": [
         {"id": "sorftime", "label": "S", "modes": ["keyword", "asin"]},
         {"id": "custom:xy", "label": "西柚", "modes": ["keyword"]}])
-    monkeypatch.setattr(market_research, "normalize_data_source", lambda v: v)
+    monkeypatch.setattr(report_sources, "normalize_data_source", lambda v: v)
     assert market_research.cross_list("sorftime", ["custom:xy"], "keyword") == ["sorftime", "custom:xy"]
     assert market_research.cross_list("sorftime", ["custom:xy"], "asin") == []
 

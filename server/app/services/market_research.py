@@ -16,13 +16,16 @@ import time
 import uuid
 from typing import Any, AsyncGenerator, List
 
-from app.services import ai_synthesis_service, sorftime_service
+from app.services import ai_synthesis_service
+from app.services.report_sources import (  # noqa: F401 —— 对外接口，Agent 工具和测试按这个名字取
+    HEARTBEAT, HEARTBEAT_INTERVAL_S as _HEARTBEAT_INTERVAL_S, has_collected_data, normalize_data_source,
+    pipeline_for, source_label, stream_synthesis as _stream_synthesis,
+)
+from app.services import report_sources
 
 logger = logging.getLogger("ivyea.services.market_research")
 
-#: 调研流里「这会儿没有新事件，但连接还活着」的标记。路由把它编码成 SSE 注释行。
-HEARTBEAT = object()
-_HEARTBEAT_INTERVAL_S = 10.0
+_SURFACE = "market"
 
 
 # ── History DB ────────────────────────────────────────────────────────────────
@@ -118,68 +121,9 @@ def clear_history() -> dict:
 
 # ── 数据源 ────────────────────────────────────────────────────────────────────
 
-_DATA_SOURCES = {"sorftime", "sellersprite"}
-_SURFACE = "market"
-
-
-def normalize_data_source(data_source: str) -> str:
-    value = (data_source or "sorftime").strip().lower()
-    if value not in _DATA_SOURCES:
-        from app.services import custom_source_registry
-        if not custom_source_registry.is_custom(value):
-            raise ValueError(f"unsupported data source: {value}")
-    return value
-
-
-def pipeline_for(data_source: str):
-    """Data-collection service for the selected source. All expose
-    keyword_pipeline / asin_pipeline(query, marketplace, on_progress) -> (data, errors).
-
-    自定义源返回的是 CustomProvider 实例而不是模块 —— 方法名一致，调用方无感。"""
-    value = normalize_data_source(data_source)
-    from app.services import custom_source_provider
-    custom = custom_source_provider.provider_for(value)
-    if custom:
-        return custom
-    if value == "sellersprite":
-        from app.services import sellersprite_service
-        return sellersprite_service
-    return sorftime_service
-
-
-def source_label(data_source: str) -> str:
-    """Human name of the data source for the report's 数据声明."""
-    value = normalize_data_source(data_source)
-    from app.services import custom_source_registry
-    cfg = custom_source_registry.get(value)
-    if cfg:
-        # 报告的「数据声明」必须写真实来源名。挂个 "自定义" 等于把出处抹掉，
-        # 事后没人能回答这份报告的数字是哪来的。
-        return str(cfg.get("name") or value)
-    return "卖家精灵" if value == "sellersprite" else "Sorftime"
-
-
 def cross_list(primary: str, extra: List[str], mode: str = "keyword") -> List[str]:
-    """主数据源排第一，其余去重、只留已配置好且这个模式下能出可比数的；凑不够两家返回空。"""
-    from app.services import cross_source
-    ready = {s["id"] for s in cross_source.configured(_SURFACE) if mode in s.get("modes", ["keyword", "asin"])}
-    out = [primary]
-    for raw in extra or []:
-        try:
-            sid = normalize_data_source(raw)
-        except ValueError:
-            continue
-        if sid not in out and sid in ready:
-            out.append(sid)
-    return out if len(out) >= 2 else []
-
-
-def has_collected_data(data: object) -> bool:
-    if isinstance(data, dict):
-        return any(has_collected_data(value) for value in data.values())
-    if isinstance(data, (list, tuple)):
-        return any(has_collected_data(value) for value in data)
-    return data not in (None, "")
+    """主数据源排第一，其余去重、只留市场调研能用的；凑不够两家返回空。"""
+    return report_sources.cross_list(primary, extra, mode, surface=_SURFACE)
 
 
 # ── 报告（无 SSE，给 Agent 工具 / 面板桥用）──────────────────────────────────
@@ -239,46 +183,6 @@ async def generate_report(mode: str, query: str, marketplace: str,
 
 
 # ── 调研流程（事件流）──────────────────────────────────────────────────────────
-
-async def _stream_synthesis(
-    gen_factory,
-    heartbeat_interval: float = _HEARTBEAT_INTERVAL_S,
-) -> AsyncGenerator[tuple[str, str, str], None]:
-    """Drive an async synthesis generator via a queue, interleaving SSE
-    heartbeats.  Yields (kind, a, b) tuples where kind is 'chunk' or 'exc';
-    the sentinel is signalled by StopAsyncIteration on the outer loop."""
-    out_q: asyncio.Queue = asyncio.Queue()
-    _SENTINEL = object()
-
-    async def _producer() -> None:
-        try:
-            async for prov, chunk in gen_factory():
-                await out_q.put(("chunk", prov, chunk))
-        except Exception as exc:
-            await out_q.put(("exc", exc, None))
-        finally:
-            await out_q.put((_SENTINEL, None, None))
-
-    task = asyncio.create_task(_producer())
-    try:
-        while True:
-            try:
-                item = await asyncio.wait_for(out_q.get(), timeout=heartbeat_interval)
-            except asyncio.TimeoutError:
-                yield ("hb", None, None)
-                continue
-            kind, a, b = item
-            if kind is _SENTINEL:
-                return
-            yield (kind, a, b)
-    finally:
-        if not task.done():
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):
-                logger.debug("task 失败（旁路，已忽略）", exc_info=True)
-
 
 async def research_events(mode: str, query: str, marketplace: str, data_source: str,
                           cross_sources: List[str] | None = None) -> AsyncGenerator[Any, None]:

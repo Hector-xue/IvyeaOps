@@ -629,7 +629,7 @@ def test_router_deep_tools_need_the_tools_module(offline):
 def test_bridge_keeps_the_old_contract(offline):
     from app.routers import deep_analysis
     from app.services import market_research as market
-    from app.routers import playbook as pb_router
+    from app.services import playbook_report as pb_router
     m = asyncio.run(market.generate_report("keyword", "yoga mat", "US", "sorftime"))
     assert {"id", "mode", "query", "marketplace", "provider", "data_source", "data_source_label", "elapsed_s",
             "warnings", "report"} <= set(m) and m["saved_to"] == "insight_jobs" and m["report"].startswith("# 市场调研")

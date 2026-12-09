@@ -5,7 +5,7 @@ import asyncio
 
 import app.routers.market as market
 from app.services import market_research
-import app.routers.playbook as playbook
+from app.services import playbook_report
 import pytest
 
 from app.services import (ai_synthesis_service, ivyea_ops_tools,
@@ -43,7 +43,7 @@ def test_market_generate_report_persists_to_history(tmp_path, monkeypatch):
 
 
 def test_playbook_generate_report_persists_to_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(playbook, "_history_db_path", lambda: str(tmp_path / "pb.sqlite3"))
+    monkeypatch.setattr(playbook_report, "history_db_path", lambda: str(tmp_path / "pb.sqlite3"))
 
     async def fake_kw(q, m, prog):
         return ({"k": 1}, [])
@@ -60,7 +60,7 @@ def test_playbook_generate_report_persists_to_history(tmp_path, monkeypatch):
     res = asyncio.run(ivyea_ops_tools.call_tool("playbook_generate_report", {"query": "yoga mat"}))
     assert res["ok"] is True
     assert res["result"]["saved_to"] == "playbook_history"
-    hist = playbook.get_history(_user="bridge")
+    hist = playbook_report.list_history()
     assert len(hist) == 1 and hist[0]["data_source"] == "sorftime"
 
 
@@ -167,7 +167,7 @@ def test_market_data_source_dispatch(monkeypatch, tmp_path):
 
 
 def test_playbook_data_source_dispatch_and_prompt_label(monkeypatch, tmp_path):
-    monkeypatch.setattr(playbook, "_history_db_path", lambda: str(tmp_path / "pb-source.sqlite3"))
+    monkeypatch.setattr(playbook_report, "history_db_path", lambda: str(tmp_path / "pb-source.sqlite3"))
     from app.services import sellersprite_service
     seen = {"pipeline": None, "source": None}
 
@@ -187,12 +187,12 @@ def test_playbook_data_source_dispatch_and_prompt_label(monkeypatch, tmp_path):
     monkeypatch.setattr(sorftime_service, "keyword_pipeline", sf_kw)
     monkeypatch.setattr(playbook_synthesis_service, "synthesize", fake_synth)
 
-    result = asyncio.run(playbook.generate_report(
+    result = asyncio.run(playbook_report.generate_report(
         "keyword", "yoga mat", "US", "29.99", "8", "sellersprite",
     ))
     assert seen == {"pipeline": "sellersprite", "source": "卖家精灵"}
     assert result["data_source"] == "sellersprite"
-    assert playbook.get_history(_user="bridge")[0]["data_source"] == "sellersprite"
+    assert playbook_report.list_history()[0]["data_source"] == "sellersprite"
 
 
 def test_streams_report_actual_selected_data_source(monkeypatch):

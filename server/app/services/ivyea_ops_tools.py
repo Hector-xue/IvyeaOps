@@ -277,8 +277,8 @@ async def _market_generate_report(args: dict[str, Any]) -> Any:
 
 
 async def _playbook_history(args: dict[str, Any]) -> Any:
-    from app.routers import playbook
-    return playbook.get_history(_user="bridge")
+    from app.services import playbook_report
+    return playbook_report.list_history()
 
 
 async def _image_generate(args: dict[str, Any]) -> Any:
@@ -382,11 +382,11 @@ def _show_image(args: dict[str, Any]) -> Any:
 
 
 async def _playbook_generate_report(args: dict[str, Any]) -> Any:
-    from app.routers import playbook
+    from app.services import playbook_report
     query = str(args.get("query") or "").strip()
     if not query:
         raise ValueError("query is required")
-    res = await playbook.generate_report(
+    res = await playbook_report.generate_report(
         str(args.get("mode") or "keyword").strip().lower(),
         query, str(args.get("marketplace") or "US").strip().upper(),
         str(args.get("price") or ""), str(args.get("cost") or ""),
