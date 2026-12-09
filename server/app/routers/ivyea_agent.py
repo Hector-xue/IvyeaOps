@@ -2061,9 +2061,9 @@ async def session_file_extract(
     # 原件也留一份。抽出来的正文是给模型看的，但用户回头翻记录时要能把当初传的
     # 那份 PDF **下回来** —— 只留文字的话，"我上传过一份报价单"就剩一个点不开的
     # 文件名。存不下不算失败：正文已经拿到了，这一轮照样能用。
-    from app.routers import assistant as _assistant
+    from app.services import assistant_media
     try:
-        url = _assistant.store_session_file(data, file.filename or "upload")
+        url = assistant_media.store_session_file(data, file.filename or "upload")
     except Exception:  # noqa: BLE001
         logger.warning("会话附件原件没存下（不影响这一轮）", exc_info=True)
         url = ""

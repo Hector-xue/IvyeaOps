@@ -70,8 +70,8 @@ def _read_file(ref: str) -> tuple[str, bytes]:
         raise InvokeError("文件参数为空")
     m = re.match(r"^/api/assistant/session-(image|file)/([\w.-]+)$", ref)
     if m:
-        from app.routers import assistant
-        base = assistant._SHOTS_DIR if m.group(1) == "image" else assistant._FILES_DIR
+        from app.services import assistant_media
+        base = assistant_media.media_dir(m.group(1))
         target = (base / m.group(2)).resolve()
         if base.resolve() not in target.parents or not target.is_file():
             raise InvokeError("这个附件不存在或已被清理")

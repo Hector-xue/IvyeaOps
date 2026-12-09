@@ -289,28 +289,27 @@ async def _image_generate(args: dict[str, Any]) -> Any:
     agent 手里没有任何手段去调它，只能回一句"我做不到"。而这条链路本来就在
     这台机器上配好了。
     """
-    from app.routers import assistant
+    from app.services import assistant_media
 
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ValueError("prompt is required")
     refs = [u for u in (args.get("image_urls") or []) if isinstance(u, str) and u.strip()]
-    req = assistant.ImageReq(
-        prompt=prompt,
+    out = await assistant_media.submit_image(
+        prompt,
         size=str(args.get("size") or "1024x1024"),
         n=max(1, min(int(args.get("n") or 1), 4)),
         image_urls=refs or None,
     )
-    out = await assistant.image_submit(req)
     return {**out, "note": "已提交作图任务。用 image_status 查询进度，通常十几秒到一分钟。"}
 
 
 async def _image_status(args: dict[str, Any]) -> Any:
-    from app.routers import assistant
+    from app.services import assistant_media
     task_id = str(args.get("task_id") or "").strip()
     if not task_id:
         raise ValueError("task_id is required")
-    return await assistant.image_status(task_id)
+    return await assistant_media.image_status(task_id)
 
 
 def _show_image_roots() -> list[Path]:
@@ -346,7 +345,7 @@ def _show_image(args: dict[str, Any]) -> Any:
     图片本体**不进模型**（和用户贴图那条路一样）：ops 把文件复制进会话图库、换一个
     站内地址回给模型，模型只要把 `![](地址)` 写进正文，前端就渲染成图。
     """
-    from app.routers import assistant
+    from app.services import assistant_media
 
     raw_path = str(args.get("path") or "").strip()
     if not raw_path:
@@ -372,7 +371,7 @@ def _show_image(args: dict[str, Any]) -> Any:
         data = target.read_bytes()
     except OSError as exc:
         raise ValueError(f"读不了这个文件：{exc}") from exc
-    url, size = assistant.store_session_image(data)     # 大小/魔数校验都在里面
+    url, size = assistant_media.store_session_image(data)     # 大小/魔数校验都在里面
     return {
         "url": url,
         "bytes": size,
