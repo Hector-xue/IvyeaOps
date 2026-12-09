@@ -255,7 +255,6 @@ def test_configured_lists_modes_and_skips_customs_without_snapshot_caps(monkeypa
 
 
 def test_cross_list_respects_mode(monkeypatch):
-    from app.routers import market
     monkeypatch.setattr(cs, "configured", lambda surface="market": [
         {"id": "sorftime", "label": "S", "modes": ["keyword", "asin"]},
         {"id": "custom:xy", "label": "西柚", "modes": ["keyword"]}])
