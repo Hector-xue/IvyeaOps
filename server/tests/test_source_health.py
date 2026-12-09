@@ -21,6 +21,7 @@ import pytest
 
 from app.services import market_traffic_service as mts
 from app.services import source_health as sh
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOOLS = json.loads((ROOT / "tests/fixtures/sorftime_tools_2026-12.json").read_text(encoding="utf-8"))
@@ -346,7 +347,7 @@ def test_daily_backfill_uses_windows_and_daily_trend(monkeypatch):
     monkeypatch.setattr(st_mod, "_safe_call", call)
     monkeypatch.setattr(cs, "_resolve_node", resolve)
     monkeypatch.setattr(mts, "fetch_product_trend_series", trend)
-    with home._connect() as conn:
+    with store.connect() as conn:
         conn.execute("INSERT OR REPLACE INTO home_watch (id,asin,marketplace,kind,label,ts,data_source) "
                      "VALUES ('t1','B0WATCH001','US','own','',0,'sorftime')")
         conn.execute("INSERT OR REPLACE INTO home_market_node (mid,data_source,node_id,category_name,ts) "
@@ -357,14 +358,13 @@ def test_daily_backfill_uses_windows_and_daily_trend(monkeypatch):
     assert r["category_name"] == "Game & Trail Cameras"          # 沿用上次记下的名字，不覆盖成空
     windows = [a for t, a in seen if t == "category_report"]
     assert len(windows) == 3 and all(a["query_start"] < a["query_date"] for a in windows)
-    with home._connect() as conn:
+    with store.connect() as conn:
         rows = conn.execute("SELECT total_sales, avg_price FROM home_market_snapshot WHERE day=?",
                             (windows[0]["query_date"],)).fetchall()
     assert rows and rows[0]["total_sales"] == 84363 and rows[0]["avg_price"] == 82.14
 
 
 def test_asin_pulse_image_from_cache_then_product_content(monkeypatch):
-    from app.routers import home
     from app.services import asin_pulse_service as ap
     calls = []
 
@@ -376,5 +376,5 @@ def test_asin_pulse_image_from_cache_then_product_content(monkeypatch):
     assert img.endswith("9z.jpg") and calls == ["product_content"]
     img2 = asyncio.run(ap._image_for(object(), "B0IMG00001", "US", "title"))   # 第二次走本地缓存
     assert img2 == img and calls == ["product_content"]
-    with home._connect() as conn:
+    with store.connect() as conn:
         assert conn.execute("SELECT 1 FROM home_asin_image WHERE asin='B0IMG00001'").fetchone()

@@ -184,12 +184,12 @@ def _source_health() -> List[Dict[str, Any]]:
 
 
 def _alerts() -> List[Dict[str, Any]]:
-    from app.routers import home
+    from app.services.watchlist import asins
     out = []
     cutoff = (time.time() - _RECENT_S) * 1000
     for src in ("sorftime", "sellersprite"):
         try:
-            rows = home.alerts(data_source=src, _user="inbox")
+            rows = asins.alerts(src)
         except Exception:   # noqa: BLE001 — 某个数据源没配过，跳过即可
             continue
         for a in rows:

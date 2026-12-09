@@ -21,6 +21,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import permissions as module_permissions
 from app.core.config import settings
+from app.core.errors import ServiceError
 from app.services.capabilities import cards, grants, policy, registry, results, table, tasks
 from app.services.capabilities.invoke import InvokeError, invoke
 
@@ -207,26 +208,26 @@ def _arr(item: dict[str, Any], desc: str = "") -> dict[str, Any]:
 
 
 async def _home_list_watch(args: dict[str, Any]) -> Any:
-    from app.routers import home
-    return home.list_watch(_user="bridge")
+    from app.services.watchlist import asins
+    return asins.list_watch()
 
 
 async def _home_add_watch(args: dict[str, Any]) -> Any:
-    from app.routers import home
-    return home.add_watch(home.WatchIn(
+    from app.services.watchlist import asins
+    return asins.add_watch(
         asin=str(args.get("asin") or "").strip().upper(),
         marketplace=str(args.get("marketplace") or "US").strip().upper(),
         kind=str(args.get("kind") or "competitor").strip(),
         label=str(args.get("label") or "").strip(),
-    ), _user="bridge")
+    )
 
 
 async def _home_pulse(args: dict[str, Any]) -> Any:
-    from app.routers import home
-    return await home.pulse(home.PulseReq(
+    from app.services.watchlist import asins
+    return await asins.pulse(
         asin=str(args.get("asin") or "").strip().upper(),
         marketplace=str(args.get("marketplace") or "US").strip().upper(),
-    ), _user="bridge")
+    )
 
 
 async def _market_history(args: dict[str, Any]) -> Any:
@@ -1218,7 +1219,7 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
     except InvokeError as exc:
         return {"ok": False, "error": exc.code, "status_code": exc.status,
                 "detail": _jsonable(exc.detail), "tool": name}
-    except HTTPException as exc:
+    except (HTTPException, ServiceError) as exc:
         return {"ok": False, "error": "http_error", "status_code": exc.status_code,
                 "detail": exc.detail, "tool": name}
     except Exception as exc:  # noqa: BLE001 —— 一个工具坏了不能带崩这一轮对话

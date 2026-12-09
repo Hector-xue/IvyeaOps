@@ -17,6 +17,7 @@ import pytest
 
 import app.routers.home as home
 from app.services import custom_source_registry as registry
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
@@ -118,8 +119,8 @@ def _register(url: str, key: str = "right-key") -> None:
 
 def _use_temp_home_db(tmp_path, monkeypatch) -> None:
     path = str(tmp_path / "home.sqlite3")
-    monkeypatch.setattr(home, "_db_path", lambda: path)
-    home._INITED.discard(path)
+    monkeypatch.setattr(store, "db_path", lambda: path)
+    store.INITED.discard(path)
 
 
 def test_probe_lists_tools(mcp_server):
@@ -169,8 +170,8 @@ def test_wrong_key_surfaces_as_card_error(tmp_path, monkeypatch, mcp_server):
 
 def test_unknown_custom_source_is_rejected(tmp_path, monkeypatch):
     _use_temp_home_db(tmp_path, monkeypatch)
-    from fastapi import HTTPException
-    with pytest.raises(HTTPException) as exc:
+    from app.core.errors import ServiceError
+    with pytest.raises(ServiceError) as exc:
         asyncio.run(home.pulse(
             home.PulseReq(asin="B07XNTHHBP", marketplace="US", data_source="custom:nope"),
             _user="test",
@@ -229,8 +230,8 @@ def test_disabled_source_disappears_from_routing(tmp_path, monkeypatch, mcp_serv
     cfg = registry.get("custom:e2e")
     cfg["enabled"] = False
     registry.save({**cfg, "auth": {**cfg["auth"], "value": ""}})
-    from fastapi import HTTPException
-    with pytest.raises(HTTPException):
+    from app.core.errors import ServiceError
+    with pytest.raises(ServiceError):
         asyncio.run(home.pulse(
             home.PulseReq(asin="B0", marketplace="US", data_source="custom:e2e"), _user="test"))
 
@@ -239,5 +240,5 @@ def test_sqlite_cache_namespaces_by_source(tmp_path, monkeypatch, mcp_server):
     """自定义源的缓存键必须带前缀，不能和 sorftime 的历史混到一起。"""
     _use_temp_home_db(tmp_path, monkeypatch)
     _register(mcp_server)
-    assert home._source_key("sorftime", "ipad case") == "ipad case"
-    assert home._source_key("custom:e2e", "ipad case") == "custom:e2e:ipad case"
+    assert store.source_key("sorftime", "ipad case") == "ipad case"
+    assert store.source_key("custom:e2e", "ipad case") == "custom:e2e:ipad case"

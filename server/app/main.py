@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core import obs
 from app.core.config import settings
+from app.core.errors import ServiceError
 from app.core.security import require_admin, require_module
 from app.core.skill_paths import (
     SKILLS_ROOT,
@@ -215,8 +216,8 @@ async def lifespan(app: FastAPI):
 
     # Home monitor (watchlist + snapshots) DB.
     try:
-        from app.routers.home import _init_db as _init_home_db
-        _init_home_db()
+        from app.services.watchlist import store as _watch_store
+        _watch_store.init_db()
         logger.info("home monitor DB ready")
     except Exception as e:
         logger.warning("home monitor DB init skipped: %s", e)
@@ -318,7 +319,7 @@ async def lifespan(app: FastAPI):
     async def _market_daily_loop():
         while True:
             try:
-                from app.routers.home import run_due_recordings
+                from app.services.watchlist.market import run_due_recordings
                 summary = await run_due_recordings()
                 if summary.get("recorded_market") or summary.get("recorded_asin"):
                     logger.info("market recorder: %s", summary)
@@ -644,6 +645,13 @@ async def _http_exception_handler(request: Request, exc: StarletteHTTPException)
         content=_error_body(request, exc.status_code, message),
         headers=headers,
     )
+
+
+@app.exception_handler(ServiceError)
+async def _service_error_handler(request: Request, exc: ServiceError):
+    """服务层的业务异常：响应与 HTTPException 完全一致（见 app/core/errors.py）。"""
+    return await _http_exception_handler(
+        request, StarletteHTTPException(status_code=exc.status_code, detail=exc.detail))
 
 
 @app.exception_handler(Exception)

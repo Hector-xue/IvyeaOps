@@ -21,6 +21,7 @@ from app.services import auto_reports as ar
 from app.services import automation as auto
 from app.services import schedules
 from app.services.auto_reports import market, model, stores
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 ADMIN = {"id": "1", "email": "admin@x", "role": "admin", "permissions": []}
 
@@ -159,7 +160,6 @@ def test_listing_diff_thresholds():
 
 
 def test_listing_watch_compares_with_last_run_not_last_snapshot(monkeypatch):
-    from app.routers import home
     now = time.time()
     base = {"title": "T", "price": 20.0, "rating": 4.0}
     snaps = [{**base, "ts": (now - 86400) * 1000}, {**base, "price": 15.0, "ts": (now - 3600) * 1000}, {**base, "price": 15.0, "ts": now * 1000}]
@@ -168,13 +168,13 @@ def test_listing_watch_compares_with_last_run_not_last_snapshot(monkeypatch):
 
     async def rec(*a):
         return True
-    monkeypatch.setattr(home, "_record_asin_one", rec)
+    monkeypatch.setattr(watch_asins, "record_asin_one", rec)
     rep = run(ar.run("listing_watch", ar.Ctx(prev={"at": now - 86000, "items": []})))
     assert rep["verdict"] == "act" and "价格" in rep["items"][0]["title"]        # 中间看板刷过一次，照样报得出来
 
     async def fail(*a):
         return False
-    monkeypatch.setattr(home, "_record_asin_one", fail)
+    monkeypatch.setattr(watch_asins, "record_asin_one", fail)
     assert run(ar.run("listing_watch", ar.Ctx()))["verdict"] == "error"
 
 

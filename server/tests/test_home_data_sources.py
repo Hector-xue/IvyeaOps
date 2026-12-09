@@ -6,12 +6,13 @@ import sqlite3
 
 import app.routers.home as home
 from app.services import asin_pulse_service, sellersprite_service
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 
 def _use_temp_home_db(tmp_path, monkeypatch) -> None:
     path = str(tmp_path / "home.sqlite3")
-    monkeypatch.setattr(home, "_db_path", lambda: path)
-    home._INITED.discard(path)
+    monkeypatch.setattr(store, "db_path", lambda: path)
+    store.INITED.discard(path)
 
 
 def _pulse_payload(asin: str, marketplace: str, *, price: float, source: str) -> dict:
@@ -50,10 +51,10 @@ def test_legacy_home_database_migrates_existing_rows_to_sorftime(tmp_path, monke
             "INSERT INTO home_keyword (id,keyword,marketplace,label,ts,data,data_ts) "
             "VALUES ('US:yoga mat','yoga mat','US','',1,'',NULL)"
         )
-    monkeypatch.setattr(home, "_db_path", lambda: str(path))
-    home._INITED.discard(str(path))
+    monkeypatch.setattr(store, "db_path", lambda: str(path))
+    store.INITED.discard(str(path))
 
-    with home._connect() as conn:
+    with store.connect() as conn:
         row = conn.execute(
             "SELECT data_source FROM home_keyword WHERE id='US:yoga mat'",
         ).fetchone()
@@ -190,7 +191,7 @@ def test_market_baseline_uses_sellersprite_without_sorftime_fallback(tmp_path, m
         raise AssertionError("Sorftime must not run for a SellerSprite request")
 
     monkeypatch.setattr(sellersprite_service, "home_market_metrics", seller)
-    monkeypatch.setattr(home.market_traffic_service, "fetch_market_metrics", forbidden)
+    monkeypatch.setattr(watch_market.market_traffic_service, "fetch_market_metrics", forbidden)
 
     created = asyncio.run(home.add_market_watch(home.MarketWatchIn(
         query="wireless earbuds", marketplace="US", data_source="sellersprite",
@@ -257,8 +258,8 @@ def test_scheduled_recording_follows_every_source_the_item_was_used_with(tmp_pat
     async def rec_market(query, marketplace, data_source="sorftime"):
         recorded.append((query, data_source))
         return True
-    monkeypatch.setattr(home, "_record_asin_one", rec_asin)
-    monkeypatch.setattr(home, "_record_market_one", rec_market)
+    monkeypatch.setattr(watch_asins, "record_asin_one", rec_asin)
+    monkeypatch.setattr(watch_market, "record_market_one", rec_market)
 
     home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="competitor", data_source="sorftime"), _user="t")
     home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="competitor", data_source="sellersprite"), _user="t")
@@ -267,7 +268,7 @@ def test_scheduled_recording_follows_every_source_the_item_was_used_with(tmp_pat
     assert len(home.list_watch("sorftime", _user="t")) == 1 and len(home.list_market_watch("sorftime", _user="t")) == 1
 
     recorded.clear()
-    asyncio.run(home.run_due_recordings())
+    asyncio.run(watch_market.run_due_recordings())
     assert set(recorded) == {("B07XNTHHBP", "sorftime"), ("B07XNTHHBP", "sellersprite"),
                              ("yoga mat", "sorftime"), ("yoga mat", "sellersprite")}
 
@@ -283,12 +284,12 @@ def test_manual_record_under_another_source_keeps_recording_daily(tmp_path, monk
     async def rec_market(query, marketplace, data_source="sorftime"):
         recorded.append((query, data_source))
         return True
-    monkeypatch.setattr(home, "_record_asin_one", rec_asin)
-    monkeypatch.setattr(home, "_record_market_one", rec_market)
+    monkeypatch.setattr(watch_asins, "record_asin_one", rec_asin)
+    monkeypatch.setattr(watch_market, "record_market_one", rec_market)
     home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="own", data_source="sorftime"), _user="t")
     asyncio.run(home.add_market_watch(home.MarketWatchIn(query="yoga mat", marketplace="US", data_source="sorftime"), _user="t"))
-    asyncio.run(home.run_due_recordings("sellersprite"))          # 在卖家精灵下点了「立即记录」
+    asyncio.run(watch_market.run_due_recordings("sellersprite"))          # 在卖家精灵下点了「立即记录」
     recorded.clear()
-    asyncio.run(home.run_due_recordings())                        # 后台每日循环
+    asyncio.run(watch_market.run_due_recordings())                        # 后台每日循环
     assert ("B07XNTHHBP", "sellersprite") in recorded and ("yoga mat", "sellersprite") in recorded
     assert len(home.list_watch("sorftime", _user="t")) == 1 and len(home.list_market_watch("sorftime", _user="t")) == 1

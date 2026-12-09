@@ -24,14 +24,14 @@ LOW_REVIEWS = 100      # 评论少于它算「新面孔」
 
 
 def _keywords() -> List[Dict[str, Any]]:
-    from app.routers import home
-    rows = home.list_keywords(data_source="sorftime", _user="automation")
+    from app.services.watchlist import keywords
+    rows = keywords.list_keywords("sorftime")
     return [{"kw": r["keyword"], "mk": r["marketplace"], "data": r.get("data")} for r in rows]
 
 
 def _watch() -> List[Dict[str, Any]]:
-    from app.routers import home
-    return home.list_watch(data_source="sorftime", _user="automation")
+    from app.services.watchlist import asins
+    return asins.list_watch("sorftime")
 
 
 def _need_key() -> None:
@@ -256,10 +256,9 @@ async def category_scan(ctx) -> Dict[str, Any]:
 
 
 def _own_titles(own: List[Dict[str, Any]]) -> str:
-    from app.routers import home
     out = []
     for w in own[:5]:
-        snap = _latest(home, w["asin"], w["marketplace"])
+        snap = _latest(w["asin"], w["marketplace"])
         if snap and snap.get("title"):
             out.append(f"{w['asin']} {snap['title'][:80]}")
     return "；".join(out)
@@ -267,8 +266,9 @@ def _own_titles(own: List[Dict[str, Any]]) -> str:
 
 # ── 快照：市场看板每天自己记的，不花额度 ─────────────────────────────────────
 
-def _snaps(home: Any, asin: str, mk: str, since_ms: float) -> List[Dict[str, Any]]:
-    with home._connect() as conn:
+def _snaps(asin: str, mk: str, since_ms: float) -> List[Dict[str, Any]]:
+    from app.services.watchlist import store
+    with store.connect() as conn:
         rows = conn.execute("SELECT ts, metrics FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source='sorftime' "
                             "AND ts>=? ORDER BY ts", (asin, mk, since_ms)).fetchall()
     out = []
@@ -280,8 +280,8 @@ def _snaps(home: Any, asin: str, mk: str, since_ms: float) -> List[Dict[str, Any
     return out
 
 
-def _latest(home: Any, asin: str, mk: str) -> Optional[Dict[str, Any]]:
-    s = _snaps(home, asin, mk, 0)
+def _latest(asin: str, mk: str) -> Optional[Dict[str, Any]]:
+    s = _snaps(asin, mk, 0)
     return s[-1] if s else None
 
 
@@ -318,7 +318,7 @@ def diff_listing(old: Dict[str, Any], new: Dict[str, Any]) -> List[Dict[str, Any
 
 async def listing_watch(ctx) -> Dict[str, Any]:
     """自有 ASIN：今天的样子和上次检查时比。"""
-    from app.routers import home
+    from app.services.watchlist import asins
     own = [w for w in _watch() if w.get("kind") == "own"]
     if not own:
         return m.report("nodata", "没有标成「自有」的 ASIN，没有可盯的 Listing",
@@ -328,13 +328,13 @@ async def listing_watch(ctx) -> Dict[str, Any]:
     for n, w in enumerate(own, 1):
         a, mk = w["asin"], w["marketplace"]
         ctx.progress(f"检查 {n}/{len(own)}：{a}")
-        prev = _latest(home, a, mk)
+        prev = _latest(a, mk)
         try:
-            ok = await home._record_asin_one(a, mk, "sorftime")
+            ok = await asins.record_asin_one(a, mk, "sorftime")
         except Exception as exc:  # noqa: BLE001
             ok = False
             fails.append(f"{a}：{exc}")
-        snaps = _snaps(home, a, mk, 0)
+        snaps = _snaps(a, mk, 0)
         cur = snaps[-1] if snaps else None
         if not ok or not cur:
             if not any(f.startswith(a) for f in fails):
@@ -392,7 +392,6 @@ _WEEKLY = """你是亚马逊运营。下面是本周监控范围里的变化，�
 
 async def category_weekly(ctx) -> Dict[str, Any]:
     """关键词走势 + 竞品变化。竞品部分读看板每天自己记的快照，不花额度。"""
-    from app.routers import home
     from app.services.sorftime_service import _make_client, record
     kws, watch = _keywords(), _watch()
     if not kws and not watch:
@@ -424,7 +423,7 @@ async def category_weekly(ctx) -> Dict[str, Any]:
     ctx.progress("竞品和自有 ASIN 的一周变化")
     since = (time.time() - 8 * 86400) * 1000
     for w in watch:
-        s = _snaps(home, w["asin"], w["marketplace"], since)
+        s = _snaps(w["asin"], w["marketplace"], since)
         if len(s) < 2 or s[-1]["ts"] - s[0]["ts"] < 2 * 86400_000:
             continue
         name = w.get("label") or str(s[-1].get("title") or w["asin"])[:40]

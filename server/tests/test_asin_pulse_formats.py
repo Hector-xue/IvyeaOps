@@ -13,6 +13,7 @@ import pytest
 
 from app.main import app  # noqa: F401 —— 先于 asyncio.run 导入（py3.9 模块级 Lock 的坑）
 from app.services import asin_pulse_service as ap
+from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
 
 def _detail(**kw):
@@ -48,8 +49,7 @@ class _Client:
 @pytest.fixture(autouse=True)
 def _no_image_cache():
     """补图会先查本地 home_asin_image 缓存；每条测试从空缓存开始，免得上一条记下的图串过来。"""
-    from app.routers import home
-    with home._connect() as conn:
+    with store.connect() as conn:
         conn.execute("DELETE FROM home_asin_image")
     yield
 

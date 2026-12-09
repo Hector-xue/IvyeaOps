@@ -248,12 +248,12 @@ CheckFn = Callable[[Any], List[str]]
 async def _samples(client: Any, site: str) -> Dict[str, str]:
     """金丝雀用的样本：优先用用户自己监控的东西（数据一定是他关心、也一定存在的），
     一样都没有就从一个通用词起步现找。"""
-    from app.routers import home
     from app.services import category_service as cs
+    from app.services.watchlist import store
     from app.services.sorftime_service import _safe_call, rows
     kw = asin = node = ""
     try:
-        with home._connect() as conn:
+        with store.connect() as conn:
             r = conn.execute("SELECT keyword FROM home_keyword WHERE marketplace=? AND data_source='sorftime' "
                              "ORDER BY ts LIMIT 1", (site,)).fetchone()
             kw = r["keyword"] if r else ""
