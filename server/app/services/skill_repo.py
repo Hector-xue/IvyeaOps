@@ -36,9 +36,9 @@ from pathlib import Path
 from typing import Iterable
 
 import yaml
-from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.core.errors import ServiceError
 from app.core.skill_paths import SKILLS_ROOT
 
 
@@ -56,22 +56,22 @@ _BIN_SNIFF_BYTES = 8192
 def validate_skill_name(name: str) -> list[str]:
     """Validate a skill name and return its segments.
 
-    Raises HTTPException(400) with a human-readable message on failure.
+    Raises ServiceError(400) with a human-readable message on failure.
     """
     if not name or not isinstance(name, str):
-        raise HTTPException(400, "skill name must be a non-empty string")
+        raise ServiceError(400, "skill name must be a non-empty string")
     if name.startswith("/") or "\\" in name:
-        raise HTTPException(400, "skill name must not contain absolute/backslash paths")
+        raise ServiceError(400, "skill name must not contain absolute/backslash paths")
     segments = [s for s in name.split("/") if s != ""]
     if not segments:
-        raise HTTPException(400, "skill name is empty")
+        raise ServiceError(400, "skill name is empty")
     for seg in segments:
         if seg in (".", ".."):
-            raise HTTPException(400, f"skill name segment '{seg}' is not allowed")
+            raise ServiceError(400, f"skill name segment '{seg}' is not allowed")
         if seg.startswith("."):
-            raise HTTPException(400, f"hidden segment '{seg}' is not allowed")
+            raise ServiceError(400, f"hidden segment '{seg}' is not allowed")
         if not _SEGMENT_RE.match(seg):
-            raise HTTPException(
+            raise ServiceError(
                 400,
                 f"invalid skill name segment '{seg}'; must match ^[a-z][a-z0-9_-]{{1,63}}$",
             )
@@ -93,9 +93,9 @@ def _safe_skill_dir(name: str) -> Path:
     root = _resolved_skills_root()
     candidate = (root / name).resolve()
     if not _is_under(candidate, root):
-        raise HTTPException(403, "skill path escape detected")
+        raise ServiceError(403, "skill path escape detected")
     if not candidate.is_dir():
-        raise HTTPException(404, f"skill not found: {name}")
+        raise ServiceError(404, f"skill not found: {name}")
     return candidate
 
 
@@ -110,15 +110,15 @@ def _safe_path(name: str, rel_path: str | None) -> Path:
 
     # Reject obviously hostile inputs BEFORE any filesystem access.
     if rel_path.startswith("/") or "\\" in rel_path:
-        raise HTTPException(400, "rel_path must be relative with forward slashes")
+        raise ServiceError(400, "rel_path must be relative with forward slashes")
     parts = [p for p in rel_path.split("/") if p != ""]
     for p in parts:
         if p in (".", "..") or p.startswith("."):
-            raise HTTPException(400, f"rel_path segment '{p}' is not allowed")
+            raise ServiceError(400, f"rel_path segment '{p}' is not allowed")
 
     candidate = (skill_dir / "/".join(parts)).resolve()
     if not _is_under(candidate, skill_dir):
-        raise HTTPException(403, "path escape detected")
+        raise ServiceError(403, "path escape detected")
     return candidate
 
 
@@ -304,12 +304,12 @@ def get_skill(name: str) -> SkillDetail:
     skill_dir = _safe_skill_dir(name)
     skill_md = skill_dir / "SKILL.md"
     if not skill_md.is_file():
-        raise HTTPException(404, f"SKILL.md missing in {name}")
+        raise ServiceError(404, f"SKILL.md missing in {name}")
 
     try:
         text = skill_md.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
-        raise HTTPException(500, f"failed to read SKILL.md: {e}") from e
+        raise ServiceError(500, f"failed to read SKILL.md: {e}") from e
     fm, body = _parse_skill_md(text)
     size, count = _dir_stats(skill_dir)
 
@@ -394,9 +394,9 @@ def create_skill(
     root = _resolved_skills_root()
     target = (root / name).resolve()
     if not _is_under(target, root):
-        raise HTTPException(403, "skill path escape detected")
+        raise ServiceError(403, "skill path escape detected")
     if target.exists():
-        raise HTTPException(409, f"skill '{name}' already exists")
+        raise ServiceError(409, f"skill '{name}' already exists")
 
     fm: dict = {
         "name": name.split("/")[-1],
@@ -444,20 +444,20 @@ def write_file(name: str, rel_path: str, content: str) -> FileEntry:
     """Create or overwrite a file inside a skill. rel_path goes through _safe_path."""
     # SKILL.md must go through update_skill_md, not this generic writer.
     if rel_path in ("SKILL.md", "./SKILL.md"):
-        raise HTTPException(400, "use the update endpoint for SKILL.md")
+        raise ServiceError(400, "use the update endpoint for SKILL.md")
     target = _safe_path(name, rel_path)
 
     # Count existing files to enforce per-skill cap.
     skill_dir = _safe_skill_dir(name)
     existing = sum(1 for p in skill_dir.rglob("*") if p.is_file())
     if not target.exists() and existing >= _MAX_FILES_PER_SKILL:
-        raise HTTPException(
+        raise ServiceError(
             413, f"skill exceeds {_MAX_FILES_PER_SKILL} file limit"
         )
 
     data = content.encode("utf-8")
     if len(data) > _MAX_WRITE_BYTES:
-        raise HTTPException(413, f"content exceeds {_MAX_WRITE_BYTES} byte limit")
+        raise ServiceError(413, f"content exceeds {_MAX_WRITE_BYTES} byte limit")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write(target, data)
@@ -474,12 +474,12 @@ def write_file(name: str, rel_path: str, content: str) -> FileEntry:
 def delete_file(name: str, rel_path: str) -> None:
     """Delete a file inside a skill. Rejects SKILL.md deletion."""
     if rel_path in ("SKILL.md", "./SKILL.md"):
-        raise HTTPException(400, "cannot delete SKILL.md; delete the whole skill instead")
+        raise ServiceError(400, "cannot delete SKILL.md; delete the whole skill instead")
     target = _safe_path(name, rel_path)
     if target.is_dir():
-        raise HTTPException(400, "rel_path is a directory, not a file")
+        raise ServiceError(400, "rel_path is a directory, not a file")
     if not target.is_file():
-        raise HTTPException(404, f"file not found: {rel_path}")
+        raise ServiceError(404, f"file not found: {rel_path}")
     target.unlink()
 
 
@@ -488,20 +488,20 @@ def rename_skill(name: str, new_name: str) -> SkillMeta:
     src = _safe_skill_dir(name)
     validate_skill_name(new_name)
     if new_name == name:
-        raise HTTPException(400, "new name equals current name")
+        raise ServiceError(400, "new name equals current name")
 
     root = _resolved_skills_root()
     dst = (root / new_name).resolve()
     if not _is_under(dst, root):
-        raise HTTPException(403, "target path escape detected")
+        raise ServiceError(403, "target path escape detected")
     if dst.exists():
-        raise HTTPException(409, f"skill '{new_name}' already exists")
+        raise ServiceError(409, f"skill '{new_name}' already exists")
 
     dst.parent.mkdir(parents=True, exist_ok=True)
     try:
         src.rename(dst)
     except OSError as e:
-        raise HTTPException(500, f"rename failed: {e}") from e
+        raise ServiceError(500, f"rename failed: {e}") from e
 
     return _meta_from_candidate(_SkillCandidate(
         name=new_name, dir=dst, skill_md=dst / "SKILL.md",
@@ -527,4 +527,4 @@ def _atomic_write(target: Path, data: bytes) -> None:
             tmp.unlink()
         except OSError:
             pass
-        raise HTTPException(500, f"write failed: {e}") from e
+        raise ServiceError(500, f"write failed: {e}") from e

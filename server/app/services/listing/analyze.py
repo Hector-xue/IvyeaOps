@@ -5,7 +5,6 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import HTTPException
 
 from app.core.errors import ServiceError
 
@@ -172,7 +171,7 @@ async def run_analyze(project_id: str, handle: Optional[JobHandle] = None) -> di
     warning = None
     try:
         content = await _call_ai(prompt)
-    except (HTTPException, ServiceError) as e:
+    except ServiceError as e:
         structured = _fallback_analysis(row, scrape_data, {})
         content = json.dumps(structured, ensure_ascii=False)
         fallback_used = True

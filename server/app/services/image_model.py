@@ -11,8 +11,8 @@ import secrets
 from pathlib import Path
 from typing import Any, Dict
 
-from fastapi import HTTPException
 
+from app.core.errors import ServiceError
 from app.core import hub_settings as _hs
 from app.core.config import settings
 
@@ -34,7 +34,7 @@ def ready() -> bool:
 def require() -> Dict[str, str]:
     c = cfg()
     if not c["base_url"] or not c["api_key"]:
-        raise HTTPException(400, "还没配生图模型：到 系统配置 → 生图模型 填接口地址和密钥")
+        raise ServiceError(400, "还没配生图模型：到 系统配置 → 生图模型 填接口地址和密钥")
     return c
 
 
@@ -83,4 +83,4 @@ def sync_result(task_id: str) -> tuple[bytes, str] | None:
         return b.read_bytes(), ""
     if u.exists():
         return b"", u.read_text("utf-8")
-    raise HTTPException(404, "这次生成的图片已经清理了，重新生成一次")
+    raise ServiceError(404, "这次生成的图片已经清理了，重新生成一次")

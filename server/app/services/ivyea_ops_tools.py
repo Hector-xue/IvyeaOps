@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Union
 
-from fastapi import HTTPException
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from app.core import permissions as module_permissions
@@ -89,15 +88,15 @@ def bridge_context(token: str) -> BridgeContext:
     try:
         data = _serializer.loads(token, max_age=grants.TOKEN_MAX_AGE)
     except SignatureExpired as exc:
-        raise HTTPException(status_code=401, detail="IvyeaAgent bridge token expired") from exc
+        raise ServiceError(status_code=401, detail="IvyeaAgent bridge token expired") from exc
     except BadSignature as exc:
-        raise HTTPException(status_code=401, detail="IvyeaAgent bridge token invalid") from exc
+        raise ServiceError(status_code=401, detail="IvyeaAgent bridge token invalid") from exc
     principal = data.get("principal") if isinstance(data, dict) else None
     if not isinstance(principal, dict) or not principal.get("role"):
-        raise HTTPException(status_code=401, detail="IvyeaAgent bridge token missing principal")
+        raise ServiceError(status_code=401, detail="IvyeaAgent bridge token missing principal")
     jti = str(data.get("jti") or "")
     if grants.is_revoked(jti):
-        raise HTTPException(status_code=401, detail="这一轮已经结束，工具桥已收回")
+        raise ServiceError(status_code=401, detail="这一轮已经结束，工具桥已收回")
     mode = str(data.get("mode") or "none")
     return BridgeContext(
         principal={
@@ -1179,7 +1178,7 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
     except InvokeError as exc:
         return {"ok": False, "error": exc.code, "status_code": exc.status,
                 "detail": _jsonable(exc.detail), "tool": name}
-    except (HTTPException, ServiceError) as exc:
+    except ServiceError as exc:
         return {"ok": False, "error": "http_error", "status_code": exc.status_code,
                 "detail": exc.detail, "tool": name}
     except Exception as exc:  # noqa: BLE001 —— 一个工具坏了不能带崩这一轮对话

@@ -9,7 +9,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from app.core.errors import ServiceError
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ def test_parse_repo_rejects_bad(sandbox):
     _, gi = sandbox
     for bad in ["", "justone", "a/../b", "https://gitlab.com/x/y",
                 "owner/repo;rm -rf", "owner/repo/extra"]:
-        with pytest.raises(HTTPException):
+        with pytest.raises(ServiceError):
             gi._parse_repo(bad)
 
 
@@ -111,14 +111,14 @@ def test_validate_branch_and_subdir(sandbox):
     assert gi._validate_branch("release/1.0") == "release/1.0"
 
     for bad in ["", "../x", "x/..", "x;y", "/abs"]:
-        with pytest.raises(HTTPException):
+        with pytest.raises(ServiceError):
             gi._validate_branch(bad)
 
     assert gi._validate_subdir(None) == ""
     assert gi._validate_subdir("") == ""
     assert gi._validate_subdir("skills/foo") == "skills/foo"
     for bad in ["../x", "/abs", "x/../y", "x;y"]:
-        with pytest.raises(HTTPException):
+        with pytest.raises(ServiceError):
             gi._validate_subdir(bad)
 
 
@@ -133,7 +133,7 @@ def test_extract_rejects_symlink(sandbox, tmp_path):
         ("repo-main/", None, "dir"),
         ("repo-main/escape", b"/etc/passwd", "sym"),
     ])
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         gi._safe_extract(mal, tmp_path / "out")
     assert e.value.status_code == 400
     assert "symlink" in str(e.value.detail)
@@ -144,7 +144,7 @@ def test_extract_rejects_path_traversal(sandbox, tmp_path):
     mal = _build_tar_gz([
         ("repo-main/../../../etc/passwd", b"pwned", "file"),
     ])
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         gi._safe_extract(mal, tmp_path / "out")
     assert e.value.status_code == 400
 
@@ -154,7 +154,7 @@ def test_extract_rejects_absolute_path(sandbox, tmp_path):
     mal = _build_tar_gz([
         ("/etc/passwd", b"pwned", "file"),
     ])
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         gi._safe_extract(mal, tmp_path / "out")
     assert e.value.status_code == 400
 
@@ -166,7 +166,7 @@ def test_extract_rejects_oversized_file(sandbox, tmp_path):
         ("repo-main/", None, "dir"),
         ("repo-main/huge.bin", big, "file"),
     ])
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         gi._safe_extract(mal, tmp_path / "out")
     assert e.value.status_code == 413
 
@@ -218,7 +218,7 @@ def test_import_missing_skill_md_fails(sandbox):
         ("repo-main/README.md", b"no skill here\n", "file"),
     ])
     req = gi.GitHubImportRequest(repo="me/repo", branch="main")
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         gi.import_from_github(req, fetcher=lambda _url: tar)
     assert e.value.status_code == 400
     assert "SKILL.md" in str(e.value.detail)
@@ -233,7 +233,7 @@ def test_import_refuses_existing_target(sandbox):
 
     tar = _good_skill_tarball(repo_name="my-skill")
     req = gi.GitHubImportRequest(repo="me/my-skill", branch="main")
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         gi.import_from_github(req, fetcher=lambda _url: tar)
     assert e.value.status_code == 409
 

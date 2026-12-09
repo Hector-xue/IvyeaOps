@@ -15,7 +15,6 @@ import time
 from typing import Optional
 
 import httpx
-from fastapi import HTTPException
 from pydantic import BaseModel
 
 from app.core.errors import ServiceError
@@ -1732,7 +1731,7 @@ the rendering pipeline compiles final image prompts from these fields.
                 ), web_search=False),
                 timeout=240,
             )
-        except (HTTPException, ServiceError, asyncio.TimeoutError):
+        except (ServiceError, asyncio.TimeoutError):
             raw = ""
         parsed = _strip_json(raw)
         if parsed and isinstance(parsed.get("images"), list) and parsed["images"]:

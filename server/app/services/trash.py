@@ -24,9 +24,9 @@ import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import HTTPException
 from pydantic import BaseModel
 
+from app.core.errors import ServiceError
 from app.core.skill_paths import TRASH_DIR
 from app.services.skill_repo import (
     _is_under,
@@ -60,7 +60,7 @@ def _resolved_trash_root() -> Path:
 
 def _validate_trash_id(tid: str) -> None:
     if not tid or not isinstance(tid, str) or not _TRASH_ID_RE.match(tid):
-        raise HTTPException(400, f"invalid trash id: {tid!r}")
+        raise ServiceError(400, f"invalid trash id: {tid!r}")
 
 
 def _trash_entry_dir(trash_id: str) -> Path:
@@ -68,9 +68,9 @@ def _trash_entry_dir(trash_id: str) -> Path:
     root = _resolved_trash_root()
     d = (root / trash_id).resolve()
     if not _is_under(d, root):
-        raise HTTPException(403, "trash path escape detected")
+        raise ServiceError(403, "trash path escape detected")
     if not d.is_dir():
-        raise HTTPException(404, f"trash entry not found: {trash_id}")
+        raise ServiceError(404, f"trash entry not found: {trash_id}")
     return d
 
 
@@ -79,9 +79,9 @@ def _skill_dir(name: str) -> Path:
     root = _resolved_skills_root()
     d = (root / name).resolve()
     if not _is_under(d, root):
-        raise HTTPException(403, "skill path escape detected")
+        raise ServiceError(403, "skill path escape detected")
     if not d.is_dir():
-        raise HTTPException(404, f"skill not found: {name}")
+        raise ServiceError(404, f"skill not found: {name}")
     return d
 
 
@@ -192,15 +192,15 @@ def restore_from_trash(trash_id: str, target_name: str | None = None) -> str:
     sc = _read_sidecar(d)
     name = target_name or sc.get("original_name")
     if not name:
-        raise HTTPException(500, "trash entry missing original_name; pass target_name")
+        raise ServiceError(500, "trash entry missing original_name; pass target_name")
     validate_skill_name(name)
 
     root = _resolved_skills_root()
     target = (root / name).resolve()
     if not _is_under(target, root):
-        raise HTTPException(403, "restore target escape detected")
+        raise ServiceError(403, "restore target escape detected")
     if target.exists():
-        raise HTTPException(409, f"skill '{name}' already exists; pick another target_name")
+        raise ServiceError(409, f"skill '{name}' already exists; pick another target_name")
 
     target.parent.mkdir(parents=True, exist_ok=True)
 
@@ -234,7 +234,7 @@ def purge_expired(now: datetime | None = None) -> int:
             try:
                 delete_permanently(entry.id)
                 purged += 1
-            except HTTPException:
+            except ServiceError:
                 continue
             except OSError:
                 continue

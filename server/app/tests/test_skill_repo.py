@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from app.core.errors import ServiceError
 
 
 # IMPORTANT: point skill_paths to a sandbox BEFORE importing skill_repo,
@@ -64,20 +64,20 @@ def test_path_traversal_is_rejected(sandbox_skills):
     _make_skill(skills, "dogfood")
 
     # Classic traversal attempts — all must 403 or 400, never escape.
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         sr._safe_path("dogfood", "../../../etc/passwd")
     assert e.value.status_code in (400, 403)
 
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         sr._safe_path("dogfood", "/etc/passwd")
     assert e.value.status_code == 400
 
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         sr._safe_path("dogfood", "references/../../../../etc/passwd")
     assert e.value.status_code == 400
 
     # Hidden segment rejection.
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         sr._safe_path("dogfood", ".git/config")
     assert e.value.status_code == 400
 
@@ -93,7 +93,7 @@ def test_symlink_escape_is_rejected(sandbox_skills, tmp_path):
     os.symlink(outside, link)
 
     # Resolving through the symlink must detect the escape.
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         sr._safe_path("dogfood", "escape.txt")
     assert e.value.status_code == 403
 
@@ -112,7 +112,7 @@ def test_name_validation(sandbox_skills):
     for bad in ["", "UPPER", "bad name", "../x", "x/..", "x/./y",
                 ".hidden", "x/.hidden", "1leading-digit",
                 "/absolute", "x\\y", "x/" + "a" * 65]:
-        with pytest.raises(HTTPException):
+        with pytest.raises(ServiceError):
             sr.validate_skill_name(bad)
 
 
@@ -133,6 +133,6 @@ def test_get_skill_returns_frontmatter_and_body(sandbox_skills):
 
 def test_missing_skill_returns_404(sandbox_skills):
     _, sr = sandbox_skills
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises(ServiceError) as e:
         sr.get_skill("does-not-exist")
     assert e.value.status_code == 404

@@ -15,7 +15,6 @@ import re
 from typing import Optional
 
 import httpx
-from fastapi import HTTPException
 from pydantic import BaseModel
 
 from app.core.errors import ServiceError
@@ -482,7 +481,7 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
             else:
                 generated_history.append({"url": retried["url"], "base_url": retried["url"],
                                           "render_qa": retry_qa, "created_at": stamp})
-        except (HTTPException, ServiceError):
+        except ServiceError:
             pass  # 重画失败不吞掉首图 —— 保留第一次结果与其质检结论
 
     old_version = _now_version(image)
@@ -498,7 +497,7 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
             plan = latest
             images = plan["images"]
             image = images[index]
-    except (HTTPException, ServiceError):
+    except ServiceError:
         pass
     images[index] = {
         **image,
@@ -560,7 +559,7 @@ async def run_render_set(project_id: str, body: RenderSetReq,
                 progress_span=0.9 / max(1, total),
             )
             succeeded += 1
-        except (HTTPException, ServiceError) as exc:
+        except ServiceError as exc:
             failures.append(f"第 {index + 1} 张：{exc.detail}")
         except Exception as exc:  # noqa: BLE001
             failures.append(f"第 {index + 1} 张：{exc}")
