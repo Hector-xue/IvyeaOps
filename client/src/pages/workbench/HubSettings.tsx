@@ -1,6 +1,7 @@
 import Icon from "../../components/Icon";
 import { MetaItem, PageHeader, Switch } from "../../components/ds";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { lazyRetry } from "../../lib/lazyRetry";
 import { Link, useLocation } from "react-router-dom";
 import SheetSelect from "../../components/SheetSelect";
 import {
@@ -30,7 +31,7 @@ import {
 import Fold, { FoldGroup } from "./settings/Fold";
 import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
-const UsersPanel = lazy(() => import("./Users"));
+const UsersPanel = lazyRetry(() => import("./Users"));
 
 function AutodetectPanel({ onApply }: {
   onApply: (suggestions: Partial<Record<keyof HubSettings, string>>) => void;

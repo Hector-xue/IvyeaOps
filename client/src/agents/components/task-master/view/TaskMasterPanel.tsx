@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazyRetry } from '../../../../lib/lazyRetry';
 
 // Lazy: PRDEditor pulls in CodeMirror; it only mounts when the user opens a PRD,
 // so keep it out of the main Agents chunk.
-const PRDEditor = lazy(() => import('../../prd-editor'));
+const PRDEditor = lazyRetry(() => import('../../prd-editor'));
 import { useTaskMaster } from '../context/TaskMasterContext';
 import { useProjectPrdFiles } from '../hooks/useProjectPrdFiles';
 import type { PrdFile, TaskMasterTask, TaskSelection } from '../types';

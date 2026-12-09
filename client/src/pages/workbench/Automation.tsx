@@ -4,7 +4,8 @@
  * 原来是一墙卡片，卡片上只有「完成 1 · 待人工 0」，结论要点开、再点开、还只有前 300 字。
  * 现在打开就看得到每个环节这次说了什么，默认选中最该看的那个。
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazyRetry } from "../../lib/lazyRetry";
 import { Link, useSearchParams } from "react-router-dom";
 import { getAutomation, type AutoOverview, type AutoStep } from "../../api/automation";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Skeleton } from "../../components/ds";
@@ -14,7 +15,7 @@ import { errText } from "../../lib/errText";
 import { useAuth } from "../../App";
 import StepPane, { ago } from "./automation/StepPane";
 
-const Schedules = lazy(() => import("./Schedules"));
+const Schedules = lazyRetry(() => import("./Schedules"));
 
 const ON = (s: AutoStep) => s.state !== "off" && s.state !== "stopped";
 

@@ -40,6 +40,17 @@ server {
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Content-Security-Policy "frame-ancestors 'self'" always;
 
+    # --- 压缩 ---
+    # 首屏 JS+CSS 约 1.3MB，不压缩时从国内访问海外机房要好几秒（登录页最明显）。
+    # 只列静态资源和 JSON：**故意不含 text/event-stream** —— gzip 会攒够一块才往外吐，
+    # 流式输出（AI 对话、报告生成）会被憋住，看起来像卡死。text/html 是 nginx 默认就压的。
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml text/plain text/markdown application/manifest+json;
+
     # Internal auth check for protected subresources on this same origin.
     location = /_auth {
         internal;

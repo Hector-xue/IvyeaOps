@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5174",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/prune-old-assets.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
     "test:e2e:knowledge": "node e2e/knowledge-governance.mjs",

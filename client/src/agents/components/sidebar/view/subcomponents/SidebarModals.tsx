@@ -1,18 +1,19 @@
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
+import { lazyRetry } from '../../../../../lib/lazyRetry';
 import ReactDOM from 'react-dom';
 import { AlertTriangle, EyeOff, Trash2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { Button } from '../../../../shared/view/ui';
 // 设置面板（连带插件设置、Agent 设置几个大页）只在点开时才需要 —— 会话开着的
 // 全程可能一次都不打开。下同：新建项目向导。
-const Settings = lazy(() => import('../../../settings/view/Settings'));
+const Settings = lazyRetry(() => import('../../../settings/view/Settings'));
 // 升级弹窗只有检测到新版本、且用户点开时才出现。
-const VersionUpgradeModal = lazy(() => import('../../../version-upgrade/view'));
+const VersionUpgradeModal = lazyRetry(() => import('../../../version-upgrade/view'));
 import type { Project } from '../../../../types/app';
 import type { ReleaseInfo } from '../../../../types/sharedTypes';
 import type { InstallMode } from '../../../../hooks/useVersionCheck';
 import type { DeleteProjectConfirmation, SessionDeleteConfirmation } from '../../types/types';
-const ProjectCreationWizard = lazy(() => import('../../../project-creation-wizard'));
+const ProjectCreationWizard = lazyRetry(() => import('../../../project-creation-wizard'));
 
 type SidebarModalsProps = {
   projects: Project[];

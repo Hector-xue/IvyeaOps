@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { lazyRetry } from "../lib/lazyRetry";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, logout } from "../api/client";
 import { useAuth } from "../App";
@@ -21,12 +22,12 @@ import {
 // Lazy-loaded: these boards stay mounted (terminal/agents) or keep-alive
 // (market/playbook/tools), but their code is split into its own chunk
 // and only fetched on first visit — keeps the initial bundle small.
-const Terminal = lazy(() => import("../pages/workbench/Terminal"));
-const Agents = lazy(() => import("../pages/workbench/Agents"));
-const Market = lazy(() => import("../pages/workbench/Market"));
-const Playbook = lazy(() => import("../pages/workbench/Playbook"));
-const KeywordStrategy = lazy(() => import("../pages/workbench/KeywordStrategy"));
-const Tools = lazy(() => import("../pages/workbench/Tools"));
+const Terminal = lazyRetry(() => import("../pages/workbench/Terminal"));
+const Agents = lazyRetry(() => import("../pages/workbench/Agents"));
+const Market = lazyRetry(() => import("../pages/workbench/Market"));
+const Playbook = lazyRetry(() => import("../pages/workbench/Playbook"));
+const KeywordStrategy = lazyRetry(() => import("../pages/workbench/KeywordStrategy"));
+const Tools = lazyRetry(() => import("../pages/workbench/Tools"));
 
 function BoardFallback() {
   return <div style={{ padding: 40, textAlign: "center", color: "var(--t3)", fontSize: "var(--fs-13)" }}>加载中…</div>;

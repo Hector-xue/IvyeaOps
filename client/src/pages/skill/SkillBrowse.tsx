@@ -1,6 +1,7 @@
 import Icon from "../../components/Icon";
 import { EmptyState, Notice } from "../../components/ds";
-import { useCallback, useEffect, useMemo, useState, lazy, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
+import { lazyRetry } from "../../lib/lazyRetry";
 import { useSearchParams } from "react-router-dom";
 import { listSkills, SkillMeta } from "../../api/skill";
 import SheetSelect from "../../components/SheetSelect";
@@ -13,7 +14,7 @@ import "../../styles/skill-studio.css";
 import { errText } from "../../lib/errText";
 
 // SkillEditor brings in CodeMirror (~240KB gzip) — keep it off the list page.
-const SkillEditor = lazy(() => import("./SkillEditor"));
+const SkillEditor = lazyRetry(() => import("./SkillEditor"));
 
 function fmtDate(iso: string): string {
   try {

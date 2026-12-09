@@ -303,7 +303,7 @@
  * 三处和其余 16 套不一样的地方，都是有意的：
  *
  * ① **表面是不透明的。** 其余 16 套的 --bg/--bg1/--bg2/--bg3 是半透明 rgba，
- *    层次靠底下那张 /art/bg.png 叠出来。门道语汇里没有背景画的位置，所以
+ *    层次靠底下那张 /art/bg.webp 叠出来。门道语汇里没有背景画的位置，所以
  *    --bg-cover 设成不透明（把画完全盖住）、颗粒和暖角晕关掉，四级表面
  *    改用四支实色（canvas→paper→wash→sink）自己拉开层次。
  *
@@ -495,7 +495,7 @@
 /* ─────────────────────────────────────────────────────────────────
    GLOBAL BASE — painting faintly visible under theme color overlay
    Layer stack (back → front):
-     [bg.png]  ← painting at ~9% through --bg-cover
+     [bg.webp] ← painting at ~9% through --bg-cover
      [--bg-cover linear-gradient]  ← 91% opaque theme color
      body::before  ← warm corner vignette (lighten z-99)
      body::after   ← color-dodge fractalNoise grain (z-101)
@@ -503,8 +503,16 @@
 html{height:100%;background:var(--bg);color:var(--t);font-family:var(--font);font-size:var(--fs-13);overflow:hidden;
      -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
 body{height:100%;
-     background:linear-gradient(var(--bg-cover),var(--bg-cover)),url('/art/bg.png') center/cover no-repeat;
+     background:linear-gradient(var(--bg-cover),var(--bg-cover));
      color:var(--t);font-family:var(--font);font-size:var(--fs-13);overflow:hidden}
+/* 背景画只挂给 classic 皮肤（旧 16 套，层次靠这张画叠出来）。
+   **反过来写是故意的**：以前是默认就挂、各皮肤再用 background-image:none 摘掉。
+   可 data-skin 是 main.tsx 执行后才打上的，首屏 CSS 先到、JS 还在路上时，浏览器按
+   「无主题」算样式，图已经开始下了 —— 默认主题常春藤根本看不见它，却每个新访客
+   （包括登录页）都白拉一张（原 PNG 2.2MB，跨境 5 秒多）。现在没有 data-skin=classic
+   就不会请求它。 */
+html[data-skin="classic"] body{
+     background:linear-gradient(var(--bg-cover),var(--bg-cover)),url('/art/bg.webp') center/cover no-repeat}
 /* zoom: 全局字号缩放（用户在系统配置里调，见 lib/appearance.ts）。CSS zoom 清晰不糊，
    Chromium/Edge(Windows 默认浏览器)完美支持；覆盖主 UI + agents + cloudcli + 固定定位模态。 */
 /* 高度：① 用 dvh(动态视口高)而非 % —— 手机上 % 链会解析成"大视口"(比可见区大)，导致内部滚动

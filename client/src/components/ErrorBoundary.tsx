@@ -1,5 +1,6 @@
 import Icon from "./Icon";
 import { Component, ErrorInfo, ReactNode } from "react";
+import { isChunkLoadError } from "../lib/lazyRetry";
 
 type Props = { children: ReactNode };
 type State = { error: Error | null };
@@ -44,6 +45,10 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.error) return this.props.children;
+    // 分块没加载下来（刚发了新版本 / 网络断了一下）：lazyRetry 已经原地重试过、
+    // 也自动刷新过一次了，还落到这里说明网络确实不通。这时 reset 毫无用处 ——
+    // React.lazy 会把失败结果缓存死，重渲染只会立刻再抛一次 —— 唯一有效的是整页刷新。
+    const chunk = isChunkLoadError(this.state.error);
     return (
       <div
         style={{
@@ -66,8 +71,11 @@ export default class ErrorBoundary extends Component<Props, State> {
           <Icon name="alert" size={28} />
         </div>
         <div style={{ fontSize: "var(--fs-13)", color: "var(--t)", marginBottom: 8 }}>
-          页面渲染出错
+          {chunk ? "页面没加载完整" : "页面渲染出错"}
         </div>
+        {chunk && (
+          <div style={{ marginBottom: 8 }}>网络不稳或刚更新了版本，刷新一下即可。</div>
+        )}
         <pre
           style={{
             background: "var(--bg2)",
@@ -85,8 +93,11 @@ export default class ErrorBoundary extends Component<Props, State> {
           {this.state.error.message || String(this.state.error)}
         </pre>
         <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
-          <button className="tbtn" onClick={this.reset}>
-            ↻ 重试
+          <button
+            className="tbtn"
+            onClick={chunk ? () => window.location.reload() : this.reset}
+          >
+            ↻ {chunk ? "刷新页面" : "重试"}
           </button>
           <button
             className="tbtn"

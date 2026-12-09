@@ -1,9 +1,10 @@
-import { Suspense, lazy, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { lazyRetry } from '../../../../../lib/lazyRetry';
 import { Plus, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../../../lib/utils';
 // 同 StandaloneShell：xterm 按需加载，别钉在首屏块里。
-const Shell = lazy(() => import('../../../shell/view/Shell'));
+const Shell = lazyRetry(() => import('../../../shell/view/Shell'));
 import type { TaskMasterProject } from '../../types';
 
 type TaskMasterSetupModalProps = {
