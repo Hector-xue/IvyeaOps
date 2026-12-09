@@ -154,7 +154,7 @@
 .home-cockpit .cp-kpi-label{font-size:var(--fs-12);color:var(--t3);margin-bottom:6px}
 .home-cockpit .cp-kpi-value{
   font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.2;
-  display:flex;align-items:baseline;flex-wrap:wrap;gap:0 8px;
+  display:flex;flex-wrap:wrap;
 }
 .home-cockpit .cp-delta{font-size:var(--fs-12);font-weight:500;letter-spacing:0}
 
