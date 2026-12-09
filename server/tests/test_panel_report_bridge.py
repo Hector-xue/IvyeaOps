@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 
 import app.routers.market as market
+from app.services import market_research
 import app.routers.playbook as playbook
 import pytest
 
@@ -21,7 +22,7 @@ def _old_flow(monkeypatch):
 
 
 def test_market_generate_report_persists_to_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(market, "_history_db_path", lambda: str(tmp_path / "mh.sqlite3"))
+    monkeypatch.setattr(market_research, "history_db_path", lambda: str(tmp_path / "mh.sqlite3"))
 
     async def fake_kw(q, m, prog):
         return ({"k": 1}, [])
@@ -37,7 +38,7 @@ def test_market_generate_report_persists_to_history(tmp_path, monkeypatch):
     res = asyncio.run(ivyea_ops_tools.call_tool("market_generate_report", {"query": "yoga mat"}))
     assert res["ok"] is True
     assert res["result"]["saved_to"] == "market_history"
-    hist = market.get_history(_user="bridge")
+    hist = market_research.list_history()
     assert len(hist) == 1 and hist[0]["query"] == "yoga mat" and hist[0]["report"]
 
 
@@ -138,7 +139,7 @@ def test_default_text_chain_leads_with_ivyea_agent():
 
 
 def test_market_data_source_dispatch(monkeypatch, tmp_path):
-    monkeypatch.setattr(market, "_history_db_path", lambda: str(tmp_path / "mh.sqlite3"))
+    monkeypatch.setattr(market_research, "history_db_path", lambda: str(tmp_path / "mh.sqlite3"))
     from app.services import sellersprite_service
     seen = {"src": None}
 
@@ -158,10 +159,10 @@ def test_market_data_source_dispatch(monkeypatch, tmp_path):
 
     monkeypatch.setattr(ai_synthesis_service, "synthesize", fake_synth)
 
-    asyncio.run(market.generate_report("keyword", "yoga mat", "US", "sellersprite"))
+    asyncio.run(market_research.generate_report("keyword", "yoga mat", "US", "sellersprite"))
     assert seen["src"] == "sellersprite"
-    assert market.get_history(_user="bridge")[0]["data_source"] == "sellersprite"
-    asyncio.run(market.generate_report("keyword", "yoga mat", "US", "sorftime"))
+    assert market_research.list_history()[0]["data_source"] == "sellersprite"
+    asyncio.run(market_research.generate_report("keyword", "yoga mat", "US", "sorftime"))
     assert seen["src"] == "sorftime"
 
 

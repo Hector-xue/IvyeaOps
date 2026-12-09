@@ -191,7 +191,7 @@ async def lifespan(app: FastAPI):
 
     # Market research history DB.
     try:
-        from app.routers.market import _init_history_db as _init_market_hist
+        from app.services.market_research import init_history_db as _init_market_hist
         _init_market_hist()
         logger.info("market history DB ready")
     except Exception as e:

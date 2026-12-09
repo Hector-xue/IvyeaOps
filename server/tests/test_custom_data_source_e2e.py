@@ -214,14 +214,14 @@ def test_builtin_sources_unaffected_by_registered_custom(tmp_path, monkeypatch, 
 
 def test_market_pipeline_uses_custom_provider(mcp_server):
     """市场调研的 provider 解析：自定义源要能顶替模块被拿到。"""
-    import app.routers.market as market
+    import app.services.market_research as market
     _register(mcp_server)
-    provider = market._pipeline_for("custom:e2e")
+    provider = market.pipeline_for("custom:e2e")
     assert provider.__class__.__name__ == "CustomProvider"
-    assert market._source_label("custom:e2e") == "端到端源"
+    assert market.source_label("custom:e2e") == "端到端源"
     # 内置两家的解析结果不变
-    assert market._pipeline_for("sorftime").__name__.endswith("sorftime_service")
-    assert market._source_label("sellersprite") == "卖家精灵"
+    assert market.pipeline_for("sorftime").__name__.endswith("sorftime_service")
+    assert market.source_label("sellersprite") == "卖家精灵"
 
 
 def test_disabled_source_disappears_from_routing(tmp_path, monkeypatch, mcp_server):

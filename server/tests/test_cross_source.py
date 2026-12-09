@@ -16,6 +16,7 @@ import json
 import pytest
 
 from app.services import cross_source as cs
+from app.services import market_research
 
 
 def _snap(src, label, error=None, **metrics):
@@ -98,15 +99,16 @@ def test_configured_needs_a_key(monkeypatch):
                                        {"id": "custom:erp", "label": "我的 ERP", "modes": ["keyword"]}]
 
 
-@pytest.mark.parametrize("router_name", ["market", "playbook"])
-def test_cross_list_keeps_primary_first_and_drops_unconfigured(monkeypatch, router_name):
+@pytest.mark.parametrize("module_name, attr", [("app.services.market_research", "cross_list"),
+                                               ("app.routers.playbook", "_cross_list")])
+def test_cross_list_keeps_primary_first_and_drops_unconfigured(monkeypatch, module_name, attr):
     import importlib
-    router = importlib.import_module(f"app.routers.{router_name}")
+    cross_list = getattr(importlib.import_module(module_name), attr)
     monkeypatch.setattr(cs, "configured", lambda surface="market": [{"id": "sorftime", "label": "S"},
                                                                    {"id": "sellersprite", "label": "卖家精灵"}])
-    assert router._cross_list("sellersprite", ["sorftime", "sellersprite", "nope"]) == ["sellersprite", "sorftime"]
-    assert router._cross_list("sorftime", []) == []
-    assert router._cross_list("sorftime", ["sorftime"]) == []
+    assert cross_list("sellersprite", ["sorftime", "sellersprite", "nope"]) == ["sellersprite", "sorftime"]
+    assert cross_list("sorftime", []) == []
+    assert cross_list("sorftime", ["sorftime"]) == []
 
 
 def _events(gen):
@@ -257,9 +259,9 @@ def test_cross_list_respects_mode(monkeypatch):
     monkeypatch.setattr(cs, "configured", lambda surface="market": [
         {"id": "sorftime", "label": "S", "modes": ["keyword", "asin"]},
         {"id": "custom:xy", "label": "西柚", "modes": ["keyword"]}])
-    monkeypatch.setattr(market, "_normalize_data_source", lambda v: v)
-    assert market._cross_list("sorftime", ["custom:xy"], "keyword") == ["sorftime", "custom:xy"]
-    assert market._cross_list("sorftime", ["custom:xy"], "asin") == []
+    monkeypatch.setattr(market_research, "normalize_data_source", lambda v: v)
+    assert market_research.cross_list("sorftime", ["custom:xy"], "keyword") == ["sorftime", "custom:xy"]
+    assert market_research.cross_list("sorftime", ["custom:xy"], "asin") == []
 
 
 def test_slow_source_does_not_hold_the_report(monkeypatch):

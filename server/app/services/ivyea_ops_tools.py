@@ -231,12 +231,12 @@ async def _home_pulse(args: dict[str, Any]) -> Any:
 
 
 async def _market_history(args: dict[str, Any]) -> Any:
-    from app.routers import market
-    return market.get_history(_user="bridge")
+    from app.services import market_research
+    return market_research.list_history()
 
 
 async def _market_collect(args: dict[str, Any]) -> Any:
-    from app.routers import market
+    from app.services import market_research
     mode = str(args.get("mode") or "keyword").strip().lower()
     query = str(args.get("query") or "").strip()
     marketplace = str(args.get("marketplace") or "US").strip().upper()
@@ -247,26 +247,26 @@ async def _market_collect(args: dict[str, Any]) -> Any:
     async def _progress(_step: str, _done: int, _total: int) -> None:
         return None
 
-    service = market._pipeline_for(data_source)
+    service = market_research.pipeline_for(data_source)
     if mode == "asin":
         data, errors = await service.asin_pipeline(query, marketplace, _progress)
     else:
         mode = "keyword"
         data, errors = await service.keyword_pipeline(query, marketplace, _progress)
     return {"mode": mode, "query": query, "marketplace": marketplace,
-            "data_source": data_source, "data_source_label": market._source_label(data_source),
+            "data_source": data_source, "data_source_label": market_research.source_label(data_source),
             "data": _limit(data), "warnings": errors}
 
 
 async def _market_generate_report(args: dict[str, Any]) -> Any:
-    from app.routers import market
+    from app.services import market_research
     query = str(args.get("query") or "").strip()
     if not query:
         raise ValueError("query is required")
     mode = str(args.get("mode") or "keyword").strip().lower()
     marketplace = str(args.get("marketplace") or "US").strip().upper()
     data_source = str(args.get("data_source") or "sorftime").strip().lower()
-    res = await market.generate_report(mode, query, marketplace, data_source)
+    res = await market_research.generate_report(mode, query, marketplace, data_source)
     # 报告已落库（Sorftime 进统一报告任务 insight_jobs，其他源进市场调研历史）；正文截断，避免回灌爆上下文。
     return {"id": res["id"], "mode": res["mode"], "query": res["query"],
             "marketplace": res["marketplace"], "provider": res["provider"],
