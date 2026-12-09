@@ -5,11 +5,12 @@ import asyncio
 import json
 
 import app.routers.deep_analysis as da
+import app.services.deep_analysis as da_svc
 from app.services import ai_synthesis_service, sif_service
 
 
 def test_keyword_endpoint_saves_structured_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(da, "_history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
+    monkeypatch.setattr(da_svc, "history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
 
     async def fake_kw(q, c, a):
         assert a == "B0COMPARE1"          # 对标 ASIN 透传
@@ -30,7 +31,7 @@ def test_keyword_endpoint_saves_structured_history(tmp_path, monkeypatch):
 
 
 def test_traffic_endpoint_saves_structured_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(da, "_history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
+    monkeypatch.setattr(da_svc, "history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
 
     async def fake_traffic(asin, country):
         return {"trend": {"w1": 10}}
@@ -52,7 +53,7 @@ async def _drain_sse(resp) -> str:
 
 
 def test_reviews_sse_uses_custom_prompt_and_saves_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(da, "_history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
+    monkeypatch.setattr(da_svc, "history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
     seen = {}
 
     async def fake_native(mode, query, marketplace, prompt_override=None):
@@ -76,7 +77,7 @@ def test_reviews_sse_uses_custom_prompt_and_saves_history(tmp_path, monkeypatch)
 
 
 def test_listing_rewrite_sse_prompt_carries_fields_and_style(tmp_path, monkeypatch):
-    monkeypatch.setattr(da, "_history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
+    monkeypatch.setattr(da_svc, "history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
     seen = {}
 
     async def fake_native(mode, query, marketplace, prompt_override=None):
@@ -97,7 +98,7 @@ def test_listing_rewrite_sse_prompt_carries_fields_and_style(tmp_path, monkeypat
 
 
 def test_sse_error_does_not_save_history(tmp_path, monkeypatch):
-    monkeypatch.setattr(da, "_history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
+    monkeypatch.setattr(da_svc, "history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
 
     async def fake_native(mode, query, marketplace, prompt_override=None):
         yield ("error", "hermes 不可用")

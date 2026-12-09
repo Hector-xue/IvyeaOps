@@ -66,8 +66,9 @@ def test_playbook_generate_report_persists_to_history(tmp_path, monkeypatch):
 
 def test_deep_generate_report_persists_to_history(tmp_path, monkeypatch):
     import app.routers.deep_analysis as da
+    import app.services.deep_analysis as da_svc
     from app.services import sif_service
-    monkeypatch.setattr(da, "_history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
+    monkeypatch.setattr(da_svc, "history_db_path", lambda: str(tmp_path / "dh.sqlite3"))
 
     async def fake_kw(q, c, a):
         return {"top": [{"asin": "B0", "share": 0.1}]}

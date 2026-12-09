@@ -494,39 +494,39 @@ async def _listing_get_copy_job(args: dict[str, Any]) -> Any:
 
 
 async def _deep_keyword(args: dict[str, Any]) -> Any:
-    from app.routers import deep_analysis
-    return await deep_analysis.keyword_competition(deep_analysis.KeywordReq(
-        keyword=str(args.get("keyword") or ""),
-        country=str(args.get("country") or "US"),
-        asin=str(args.get("asin") or ""),
-    ))
+    from app.services import deep_analysis
+    keyword = str(args.get("keyword") or "")
+    if not keyword:
+        raise ValueError("keyword is required")
+    return await deep_analysis.keyword_competition(
+        keyword, str(args.get("country") or "US"), str(args.get("asin") or ""))
 
 
 async def _deep_competitor(args: dict[str, Any]) -> Any:
-    from app.routers import deep_analysis
-    return await deep_analysis.competitor_lookup(deep_analysis.CompetitorReq(
-        asin=str(args.get("asin") or ""),
-        country=str(args.get("country") or "US"),
-        time_type=str(args.get("time_type") or "lately"),
-        time_value=str(args.get("time_value") or "7"),
-    ))
+    from app.services import deep_analysis
+    asin = str(args.get("asin") or "")
+    if not asin:
+        raise ValueError("asin is required")
+    return await deep_analysis.competitor_lookup(
+        asin, str(args.get("country") or "US"),
+        str(args.get("time_type") or "lately"), str(args.get("time_value") or "7"))
 
 
 async def _deep_traffic(args: dict[str, Any]) -> Any:
-    from app.routers import deep_analysis
-    return await deep_analysis.traffic_diagnosis(deep_analysis.TrafficReq(
-        asin=str(args.get("asin") or ""),
-        country=str(args.get("country") or "US"),
-    ))
+    from app.services import deep_analysis
+    asin = str(args.get("asin") or "")
+    if not asin:
+        raise ValueError("asin is required")
+    return await deep_analysis.traffic_diagnosis(asin, str(args.get("country") or "US"))
 
 
 async def _deep_history(args: dict[str, Any]) -> Any:
-    from app.routers import deep_analysis
-    return deep_analysis.get_history(_user="bridge")
+    from app.services import deep_analysis
+    return deep_analysis.list_history()
 
 
 async def _deep_generate_report(args: dict[str, Any]) -> Any:
-    from app.routers import deep_analysis
+    from app.services import deep_analysis
     tool = str(args.get("tool") or "").strip().lower()
     query = str(args.get("query") or args.get("asin") or args.get("keyword") or "").strip()
     if not query:

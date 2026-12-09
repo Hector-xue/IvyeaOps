@@ -46,15 +46,8 @@ def _listing(asin: str) -> List[Dict[str, Any]]:
 
 
 def _analyses(asin: str) -> List[Dict[str, Any]]:
-    from app.routers import deep_analysis as _da
-    conn = _da._history_connect()
-    try:
-        rows = conn.execute(
-            "SELECT id, tool, title, query, country, ts FROM deep_history "
-            "WHERE upper(query) LIKE ? ORDER BY ts DESC LIMIT 20", (f"%{asin}%",)).fetchall()
-    finally:
-        conn.close()
-    return [dict(r) for r in rows]
+    from app.services import deep_analysis
+    return deep_analysis.history_mentioning(asin, limit=20)
 
 
 def _audits(asin: str) -> List[Dict[str, Any]]:
