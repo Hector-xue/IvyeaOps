@@ -141,6 +141,8 @@ def get_reference_images(project_id: str):
         raise ServiceError(404)
     data = json.loads(row["scrape_data"]) if row["scrape_data"] else {}
     recommended = _cached_white_product_source(data)
+    from . import product_truth
+    roles = {t["filename"]: t["role"] for t in product_truth.items(data, project_id)}
     uploaded_urls = []
     for p in data.get("uploaded_images", []):
         path_obj = Path(p)
@@ -149,10 +151,12 @@ def get_reference_images(project_id: str):
                 "filename": path_obj.name,
                 "url": f"/api/listing/images/{project_id}/{path_obj.name}",
                 "white_ready": f"/api/listing/images/{project_id}/{path_obj.name}" == recommended,
+                "role": roles.get(path_obj.name, "other"),
             })
     return {
         "scraped": data.get("reference_images", []),
         "uploaded": uploaded_urls,
+        "roles": product_truth.ROLES,
         "white_product_source": recommended,
         "white_product_source_check": data.get("white_product_source_check") or {},
     }
@@ -171,6 +175,7 @@ def delete_uploaded_image(project_id: str, filename: str):
         if str(data.get("white_product_source") or "").endswith(f"/{filename}"):
             data["white_product_source"] = ""
             data["white_product_source_check"] = {"ready": False, "reason": "deleted"}
+        (data.get("product_truth_roles") or {}).pop(filename, None)
         update_project(project_id, scrape_data=json.dumps(data, ensure_ascii=False))
     return {"ok": True}
 
@@ -206,13 +211,36 @@ def upload_product_image(project_id: str, filename: str, content: bytes) -> dict
     uploaded.append(str(dest))
     existing["uploaded_images"] = uploaded
     white_check = _white_background_score(content)
-    if white_check.get("ready"):
+    manual_primary = bool((existing.get("white_product_source_check") or {}).get("manual")) and existing.get("white_product_source")
+    roles = dict(existing.get("product_truth_roles") or {})
+    if white_check.get("ready") and not manual_primary:
+        # 白底图自动当主图；用户手动指定过主图的不顶替，新图当「角度」
         existing["white_product_source"] = f"/api/listing/images/{project_id}/{fname}"
         existing["white_product_source_check"] = {"url": existing["white_product_source"], **white_check}
+    else:
+        roles[fname] = "angle" if white_check.get("ready") else "other"
+    existing["product_truth_roles"] = roles
     update_project(project_id, scrape_data=json.dumps(existing, ensure_ascii=False))
     return {"path": str(dest), "filename": fname,
             "url": f"/api/listing/images/{project_id}/{fname}",
             "white_ready": bool(white_check.get("ready"))}
+
+
+def set_image_role(project_id: str, filename: str, role: str) -> dict:
+    """改一张产品图的角色（主图 / 角度 / 细节 / 包装 / 使用中 / 尺寸参照 / 其他）。"""
+    from . import product_truth
+    row = project_row(project_id, "scrape_data")
+    if not row:
+        raise ServiceError(404)
+    data = json.loads(row["scrape_data"]) if row["scrape_data"] else {}
+    if role not in product_truth.ROLES:
+        raise ServiceError(400, f"不认识的角色：{role}")
+    try:
+        data = product_truth.set_role(data, project_id, Path(filename).name, role)
+    except LookupError as exc:
+        raise ServiceError(404, str(exc)) from exc
+    update_project(project_id, scrape_data=json.dumps(data, ensure_ascii=False))
+    return get_reference_images(project_id)
 
 
 def project_image_path(project_id: str, filename: str) -> Path:

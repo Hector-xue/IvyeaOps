@@ -64,7 +64,7 @@ def listing_demo(_user: str = Depends(require_user)) -> ListingDemoResult:
         title_score=72,
         bullet_count=5,
         suggestions=[
-            "title too long, trim below 200 chars",
+            "title too long, trim to 75 chars or fewer",
             "bullet 3 lacks a benefit keyword",
             "missing material keyword in title",
         ],

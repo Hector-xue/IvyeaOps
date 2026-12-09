@@ -476,7 +476,8 @@ def test_deep_reviews_counts_by_program(offline):
 def test_deep_listing_flags_lost_keywords(offline):
     res = run_kind("deep_listing", {"asins": "B07H9PZGSP", "site": "US"})
     row = section(res["doc"], "verdict")["blocks"][0]["rows"][0]
-    assert row[-1]["v"].startswith("丢了原来覆盖的词")
+    # 假改写标题 84 字符：按 2026-07-27 新规（≤75）同时被标出来
+    assert "丢了原来覆盖的词" in row[-1]["v"] and "超过 75" in row[-1]["v"]
     assert res["doc"]["verdict"]["label"] == "1 个要人工看"
 
 

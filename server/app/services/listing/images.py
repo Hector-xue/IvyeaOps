@@ -71,9 +71,10 @@ async def _materialise_refs(ref_urls: list[str]) -> list[str]:
     """Browser-facing workspace URLs are not reachable by the external image
     provider. Materialise local references as data URIs while preserving list
     order (product truth first)."""
+    from .product_truth import MAX_TOTAL_REFS
     materialised: list[str] = []
     async with httpx.AsyncClient(timeout=60) as ref_client:
-        for url in ref_urls[:2]:
+        for url in ref_urls[:MAX_TOTAL_REFS]:
             value = str(url or "").strip()
             if value.startswith("/api/"):
                 try:
@@ -89,7 +90,7 @@ async def _materialise_refs(ref_urls: list[str]) -> list[str]:
 
 def _fidelity_preamble(prompt: str, ref_count: int, reference_mode: str,
                        presence: str = "supporting", product_scale: float = 0.32,
-                       include_accessories: bool = False) -> str:
+                       include_accessories: bool = False, product_refs: Optional[int] = None) -> str:
     """Deterministic product-fidelity preamble, graded by product presence.
 
     - hero/supporting：完整保真锁定，但默认只锁主产品本体——参考图常是"产品+
@@ -100,7 +101,10 @@ def _fidelity_preamble(prompt: str, ref_count: int, reference_mode: str,
     """
     if not ref_count:
         return prompt
-    if reference_mode == "template" and ref_count >= 2:
+    if product_refs is None:
+        product_refs = ref_count - 1 if reference_mode == "template" and ref_count >= 2 else 1
+    has_template = reference_mode == "template" and ref_count > product_refs
+    if has_template and product_refs <= 1:
         return (
             "CRITICAL REFERENCE ROLES — DO NOT MIX THEM. REFERENCE 1 is the ONLY PRODUCT TRUTH: reproduce its "
             "product identically, including shape, proportions, color, material, controls and ports. "
@@ -127,7 +131,8 @@ def _fidelity_preamble(prompt: str, ref_count: int, reference_mode: str,
             f"The product shares the stage, occupying roughly {int(product_scale * 100)}% of the frame as one element "
             "of a designed composition — not a full-frame hero close-up. "
         )
-    return (
+    from .product_truth import reference_roles_note
+    return reference_roles_note(product_refs, has_template) + (
         "CRITICAL — IMMUTABLE PRODUCT TRUTH: REFERENCE IMAGE 1 shows the EXACT sellable product. "
         "Reproduce it identically: same silhouette, geometry, proportions, colors, color blocking, materials, "
         "surface finish, seams, openings, lenses, controls, ports, logos, labels and printed product markings. "
@@ -228,7 +233,8 @@ async def _submit_generation(prompt: str, size: str, ref_urls: list[str],
         prompt = f"{crop_note}\n\n{prompt}"
     base_body = {"model": ic["model"], "prompt": prompt, "n": 1, "size": provider_size}
     if ref_urls:
-        base_body["image_urls"] = ref_urls[:2]
+        from .product_truth import MAX_TOTAL_REFS
+        base_body["image_urls"] = ref_urls[:MAX_TOTAL_REFS]
 
     # gpt-image's `input_fidelity:"high"` preserves details of the input image (the
     # real product). Apimart may or may not pass it through, so try high-fidelity
@@ -328,21 +334,37 @@ async def generate_image_core(project_id: str, prompt: str, slot: str, size: str
                               ref_urls: list[str], reference_mode: str = "product",
                               on_tick=None, presence: str = "supporting",
                               product_scale: float = 0.32,
-                              include_accessories: bool = False) -> dict:
+                              include_accessories: bool = False,
+                              product_refs: Optional[int] = None) -> dict:
     """一次完整生成：物化参考 → 按 presence 分级保真前置 → 提交 → 轮询 → 规范化。
 
-    presence="absent" 时调用方传空 ref_urls —— 无参考纯 prompt 生成（成果样片/
-    对比/规格面板等产品缺席画面）。
+    ``ref_urls`` = 产品真值（主图在前，后面是同一件产品的角度/细节图）+ 可选的版式模板（最后一张）；
+    ``product_refs`` 是其中产品图的张数（不给就按老规则：模板模式下除最后一张外都是产品）。
+    presence="absent" 时调用方传空 ref_urls —— 无参考纯 prompt 生成（成果样片/对比/规格面板等）。
+
+    有的生图平台一次只收两张参考：多图被拒（400/422）时自动退到「主图 + 模板（或最相关的一张）」再试一次，
+    不让多传的辅助图把整张图搞失败。
     """
     refs = await _materialise_refs(ref_urls)
-    if reference_mode != "template":
-        # Direct studio generation has one immutable product truth. Multiple
-        # angles/competitor images encourage the model to blend identities.
-        refs = refs[:1]
-    full_prompt = _fidelity_preamble(prompt, len(refs), reference_mode,
-                                     presence=presence, product_scale=product_scale,
-                                     include_accessories=include_accessories)
-    task_id = await _submit_generation(full_prompt, size, refs, slot)
+    if product_refs is None:
+        product_refs = max(len(refs) - 1, 1) if reference_mode == "template" and len(refs) >= 2 else len(refs)
+    product_refs = min(product_refs, len(refs))
+
+    async def submit(use: list[str], n_product: int) -> str:
+        full = _fidelity_preamble(prompt, len(use), reference_mode, presence=presence,
+                                  product_scale=product_scale, include_accessories=include_accessories,
+                                  product_refs=n_product)
+        return await _submit_generation(full, size, use, slot)
+
+    try:
+        task_id = await submit(refs, product_refs)
+    except ServiceError as exc:
+        if len(refs) <= 2 or not any(code in str(exc.detail) for code in ("400", "422")):
+            raise
+        has_template = len(refs) > product_refs
+        fallback = [refs[0], refs[-1]] if has_template else refs[:2]
+        logger.info("[generate-image] %s 张参考被拒，退到 2 张重试：%s", len(refs), exc.detail)
+        task_id = await submit(fallback, 1 if has_template else 2)
     return await _await_generation(project_id, task_id, size, on_tick=on_tick)
 
 
@@ -391,9 +413,12 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
     elif not product_source:
         raise ServiceError(400, f"「{image.get('role') or index + 1}」未找到产品真值素材，请先上传产品图或采集可用主图")
     template_url = str(image.get("template_url") or "")
-    # 双参考通路：产品真值 + 竞品版式模板（逆向学习绑定时才有）
-    ref_urls = ([product_source, template_url] if product_source and template_url
-                else [product_source] if product_source else [])
+    # 产品真值（主图 + 这张分镜最相关的角度/细节图，见 product_truth.refs_for_card）+ 可选的竞品版式模板
+    product_urls: list[str] = []
+    if product_source:
+        bound = [u for u in (image.get("product_refs") or []) if isinstance(u, str) and u]
+        product_urls = bound if bound and bound[0] == product_source else [product_source]
+    ref_urls = product_urls + ([template_url] if product_source and template_url else [])
     reference_mode = "template" if (product_source and template_url) else "product"
     product_scale = float(image.get("product_scale") or 0.32)
     include_accessories = str(image.get("shot_type")) in ("in_box", "white_main")
@@ -434,7 +459,7 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
         ref_urls, reference_mode,
         on_tick=lambda t: report(f"{role}：生成中（约 {t * 5} 秒）…", min(0.05 + t * 0.02, 0.5)),
         presence=presence, product_scale=product_scale,
-        include_accessories=include_accessories,
+        include_accessories=include_accessories, product_refs=len(product_urls),
     )
     base_url = generated["url"]
     final_url = base_url
@@ -465,7 +490,7 @@ async def _render_card(project_id: str, plan: dict, index: int, deliverable: str
                 ref_urls, reference_mode,
                 on_tick=lambda t: report(f"{role}：重画中（约 {t * 5} 秒）…", min(0.65 + t * 0.015, 0.9)),
                 presence=presence, product_scale=product_scale,
-                include_accessories=include_accessories,
+                include_accessories=include_accessories, product_refs=len(product_urls),
             )
             report(f"{role}：重画质检中…", 0.92)
             retry_qa = await review(retried["url"])

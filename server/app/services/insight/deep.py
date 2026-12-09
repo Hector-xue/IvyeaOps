@@ -511,7 +511,7 @@ async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         before = M.listing_check(title, bullets, kws)
         want = set(fields)
         schema = ("{" + ", ".join(
-            {"title": '"title": "新标题（≤200 字符，核心词前置）"',
+            {"title": '"title": "新标题（≤75 字符含空格，核心词放前 60 字符；次要词挪到五点）"',
              "bullets": '"bullets": ["五条，每条以大写短语开头再冒号，≤250 字符", …]',
              "description": '"description": "描述（纯文本，≤1500 字符）"'}[f] for f in fields) + ', "notes": "中文，一两句说明改了什么、为什么"}')
         r = await ai.structured(

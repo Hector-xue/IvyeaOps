@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services.insight.fetch import num, text, val
+from app.services.listing.copy_rules import TITLE_MAX
 from app.services.selection.parse import sale_price as _price
 
 
@@ -539,7 +540,8 @@ def launch_timeline(peak: Optional[date], today: Optional[date] = None, *, produ
 
 # ── Listing 校验 ─────────────────────────────────────────────────────────────
 
-TITLE_MAX = 200
+# 标题上限 TITLE_MAX 跟 Listing 生成用同一个数（亚马逊 2026-07-27 新规：所有品类 75 字符含空格），
+# 从 listing.copy_rules 导入，见文件头
 BULLET_MAX = 500
 DESCRIPTION_MAX = 2000
 

@@ -1,15 +1,22 @@
 // 第二步：Listing 文案 —— 一键后台生成（四阶段进度），结果带字符数硬校验与逐条复制。
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Copy, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import CompetitorTeardown from "./CompetitorTeardown";
 import JobProgress from "./JobProgress";
 import type { ListingState } from "./useListingProject";
 
 const STAGES: [string, string][] = [
   ["vision", "图片识别"],
-  ["competitor", "竞品数据"],
+  ["competitor", "竞品拆解"],
   ["generate", "文案生成"],
   ["done", "完成"],
 ];
+
+/** 「B0AAA, b0bbb」→ 去重、大写的 10 位 ASIN，最多 5 个（服务端同样只拆 5 家） */
+export function parseAsins(text: string): string[] {
+  const found = (text.toUpperCase().match(/\b[A-Z0-9]{10}\b/g) || []);
+  return Array.from(new Set(found)).slice(0, 5);
+}
 
 function CharMeter({ value, limit }: { value: string; limit: number }) {
   const n = value.length;
@@ -28,6 +35,12 @@ export default function CopyStep({ state }: { state: ListingState }) {
   const { project, productInfo, copyResult, jobs, runCopy } = state;
   const [copied, setCopied] = useState<string | null>(null);
   const [extraNotes, setExtraNotes] = useState("");
+  // 上次拆过的竞品默认带上，不用每次重填（换项目 / 新结果落库时跟着换）
+  const savedAsins = (copyResult?.competitor?.competitors || []).map((c) => c.asin).join(" ");
+  const [competitorText, setCompetitorText] = useState(savedAsins);
+  useEffect(() => { setCompetitorText(savedAsins); }, [savedAsins, project?.id]);
+  const competitorAsins = parseAsins(competitorText);
+  const generate = () => void runCopy(extraNotes, competitorAsins);
 
   const job = jobs.copy;
   const running = job?.status === "running";
@@ -54,7 +67,7 @@ export default function CopyStep({ state }: { state: ListingState }) {
             </p>
           </div>
           <div className="lst-section-actions">
-            <button className="lst-btn primary" onClick={() => void runCopy(extraNotes)} disabled={running}>
+            <button className="lst-btn primary" onClick={generate} disabled={running}>
               {running ? <Loader2 size={12} className="spin" /> : res ? <RefreshCw size={12} /> : <Sparkles size={12} />}
               {running ? "生成中…" : res ? "重新生成" : "生成文案"}
             </button>
@@ -65,6 +78,15 @@ export default function CopyStep({ state }: { state: ListingState }) {
           <span>补充要求（可选）</span>
           <input value={extraNotes} onChange={(e) => setExtraNotes(e.target.value)}
             placeholder="例如：突出防水性能；语气面向露营新手；避免提到电池容量" />
+        </label>
+        <label className="lst-extra-notes">
+          <span>竞品 ASIN（可选，最多 5 个）</span>
+          <input value={competitorText} onChange={(e) => setCompetitorText(e.target.value)}
+            data-testid="competitor-asins"
+            placeholder="空格或逗号分隔。会抓它们的标题、五点和主图逐家拆解，找出同质化的词和没人讲的点" />
+          {competitorText.trim() && competitorAsins.length === 0 && (
+            <em className="lst-ct-over">没认出 ASIN：要 10 位字母数字，比如 B0XXXXXXXX</em>
+          )}
         </label>
 
         {running && (
@@ -81,11 +103,11 @@ export default function CopyStep({ state }: { state: ListingState }) {
             })}
           </div>
         )}
-        <JobProgress job={job} onRetry={() => void runCopy(extraNotes)} />
+        <JobProgress job={job} onRetry={generate} />
 
         {!res && !running && (
           <div className="lst-empty-hint">
-            点「生成文案」。服务端会自动带上产品信息、素材图视觉识别与本 ASIN 的竞品数据，全程后台运行，可离开页面。
+            点「生成文案」。会带上产品信息、看图结果、填了的竞品拆解，全程后台运行，可离开页面。
           </div>
         )}
       </section>
@@ -93,6 +115,7 @@ export default function CopyStep({ state }: { state: ListingState }) {
       {res && !running && (
         <div className="lst-copy-results">
           {res.rationale && <div className="lst-callout info">{res.rationale}</div>}
+          {res.competitor && <CompetitorTeardown data={res.competitor} />}
 
           {(res.titles?.length ?? 0) > 0 && (
             <section className="card lst-copy-block">

@@ -318,6 +318,12 @@ def _build_listing_prompt(
         parts.append(json.dumps(comp_data, ensure_ascii=False)[:3000])
         parts.append("")
 
+    from . import competitor_teardown
+    block = competitor_teardown.prompt_block(competitor_result.get("teardown") or {})
+    if block:
+        parts.append(block)
+        parts.append("")
+
     parts.append(_AMAZON_LISTING_RULES)
     parts.append("")
     parts.append("Now generate the listing copy. Return ONLY valid JSON, no other text.")
@@ -325,9 +331,24 @@ def _build_listing_prompt(
     return "\n".join(parts)
 
 
+async def _enforce_lengths(result: dict, report) -> dict:
+    """75 / 125 / 249 字节硬规则：超长的交模型只改那几条（一次），还超的写进合规提示，不偷偷截断。"""
+    from . import copy_rules
+    over = copy_rules.violations(result)
+    if not over:
+        return result
+    report(2, f"有 {len(over)} 条超长，让 AI 改短…")
+    try:
+        fixed = _strip_json(await _call_ai(copy_rules.repair_prompt(over), web_search=False)) or {}
+        result = copy_rules.apply_fixes(result, fixed.get("fixes") or [])
+    except Exception:  # noqa: BLE001 —— 改短失败不影响主结果，下面照实标出
+        logger.info("文案超长改写失败", exc_info=True)
+    return copy_rules.note_remaining(result)
+
+
 async def run_copy_pipeline(*, marketplace: str, product_type: str, asins: list[str],
                             product_notes: str, image_paths: list[str],
-                            progress=None) -> dict:
+                            progress=None, competitor_asins: Optional[list[str]] = None) -> dict:
     """完整文案管线，返回 {result, vision_result, competitor_result}。
 
     progress(stage:int, message:str) —— stage 与前端四步进度条对齐：
@@ -345,6 +366,14 @@ async def run_copy_pipeline(*, marketplace: str, product_type: str, asins: list[
     competitor_result = await _fetch_competitor_data(asins, marketplace) if asins else {
         "data": {}, "errors": [], "available": False
     }
+    if competitor_asins:
+        # 真读竞品原文 + 主图并拆解（标题公式/共同打法/空白点），不只是销量 JSON
+        from . import competitor_teardown
+        teardown = await competitor_teardown.run(
+            competitor_asins, marketplace, product_type=product_type,
+            on_progress=lambda msg: report(1, msg))
+        competitor_result["teardown"] = teardown
+        competitor_result["errors"] = list(competitor_result.get("errors") or []) + teardown["errors"]
 
     from .ai import text_chain_label
     report(2, f"正在生成文案（{text_chain_label()}）…")
@@ -354,6 +383,7 @@ async def run_copy_pipeline(*, marketplace: str, product_type: str, asins: list[
         raise RuntimeError("AI 未返回内容，请稍后重试")
 
     parsed_result = _parse_copy_result(result_text) or {"raw": result_text}
+    parsed_result = await _enforce_lengths(parsed_result, report)
     report(3, "文案生成完成")
     return {
         "result": parsed_result,
@@ -410,10 +440,16 @@ async def run_project_copy(project_id: str, body: ProjectCopyReq,
         product_notes=notes,
         image_paths=image_paths,
         progress=progress,
+        competitor_asins=[a for a in asins if a != str(row["asin"] or "").strip().upper()],
     )
+    stored = dict(outcome["result"])
+    teardown = (outcome.get("competitor_result") or {}).get("teardown")
+    if teardown:
+        # 竞品拆解跟文案一起存：界面要显示「拆了谁、看出什么、哪一步失败」，下次也不用重填 ASIN
+        stored["competitor"] = teardown
     update_project(
         project_id,
-        copy_result=json.dumps(outcome["result"], ensure_ascii=False),
+        copy_result=json.dumps(stored, ensure_ascii=False),
         copy_job_id=handle.job_id if handle else None,
         status="copywritten",
     )

@@ -112,6 +112,8 @@
 
 /* ── 素材图上传 ───────────────────────────────────────────────────────── */
 .lst-upload-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:9px}
+.lst-upload-item{display:flex;flex-direction:column;gap:4px;width:76px}
+.lst-role{width:76px;height:24px;padding:0 4px;border:1px solid var(--b);border-radius:6px;background:var(--bg1,#fff);color:var(--t2);font:inherit;font-size:var(--fs-10,11px)}
 .lst-upload-thumb{position:relative}
 .lst-upload-thumb img{width:76px;height:76px;object-fit:cover;border:1px solid var(--b);border-radius:6px;cursor:zoom-in}
 .lst-upload-thumb button{position:absolute;top:-5px;right:-5px;display:grid;place-items:center;width:16px;height:16px;padding:0;border:0;border-radius:50%;background:var(--red);color:#fff;cursor:pointer}
@@ -180,3 +182,18 @@
   .lst-copy-stages{margin:8px 0}
   .lst-toasts{right:10px;bottom:10px}
 }
+
+/* ── 竞品拆解 ─────────────────────────────────────────────────────────── */
+.lst-ct-row{display:flex;flex-direction:column;gap:4px;padding:10px 0;border-bottom:1px solid var(--b)}
+.lst-ct-row:last-of-type{border-bottom:0}
+.lst-ct-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-size:var(--fs-10,12px)}
+.lst-ct-head code{font-weight:600;color:var(--t1)}
+.lst-ct-over{color:var(--red);font-style:normal;font-size:var(--fs-10,12px)}
+.lst-ct-title{color:var(--t1);line-height:1.5}
+.lst-ct-kv{display:flex;gap:8px;line-height:1.55;color:var(--t2);padding:2px 0}
+.lst-ct-kv em{flex:0 0 auto;min-width:5.5em;font-style:normal;color:var(--t3)}
+.lst-ct-list{display:flex;flex-direction:column;gap:2px;padding:6px 0;color:var(--t2);line-height:1.55}
+.lst-ct-list strong{color:var(--t1);font-weight:600}
+.lst-ct-errors{margin-top:8px}
+.lst-insights{margin:8px 0}
+.lst-insights summary{cursor:pointer;color:var(--t2);font-size:var(--fs-105,13px);padding:4px 0}

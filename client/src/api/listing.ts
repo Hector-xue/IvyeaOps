@@ -38,6 +38,9 @@ export const uploadImage = async (id: string, file: File) => {
   })).data;
 };
 
+export const setUploadedImageRole = async (id: string, filename: string, role: string): Promise<RefImages> =>
+  (await api.post(`/projects/${id}/uploaded-image/${encodeURIComponent(filename)}/role`, { role })).data;
+
 export const deleteUploadedImage = async (id: string, filename: string) =>
   (await api.delete(`/projects/${id}/uploaded-image/${encodeURIComponent(filename)}`)).data;
 

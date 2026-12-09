@@ -161,6 +161,7 @@ POST /api/listing/projects/{project_id}/product-info | listing.set_product_info 
 POST /api/listing/projects/{project_id}/upload-image | listing.upload_image | R2 | 上传产品图 | 给项目上传产品参考图
 GET /api/listing/projects/{project_id}/reference-images | listing.reference_images | R0 | 参考图列表 | 项目的所有参考图
 DELETE /api/listing/projects/{project_id}/uploaded-image/{filename} | listing.delete_image | R2 | 删参考图 | 删一张上传的参考图
+POST /api/listing/projects/{project_id}/uploaded-image/{filename}/role | listing.set_image_role | R2 | 设产品图角色 | 把上传的产品图标成主图/角度/细节/包装/使用中/尺寸，出图时按分镜挑着参考
 GET /api/listing/images/{project_id}/{filename} | listing.image_file | X | 取图片文件 | 取文件字节，图片地址本身可直接展示
 POST /api/listing/projects/{project_id}/scrape | listing.scrape | R1 | 采集 Listing | 采集亚马逊页面数据和主图 | legacy=listing_scrape
 POST /api/listing/projects/{project_id}/ai-analyze | listing.analyze | R1 | AI 分析产品 | 启动项目的 AI 分析，返回 job，用 listing.job 查

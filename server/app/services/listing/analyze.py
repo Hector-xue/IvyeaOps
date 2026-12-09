@@ -28,24 +28,35 @@ logger = logging.getLogger("ivyea.services.listing.analyze")
 _VISION_BATCH = 4
 
 
-async def _analyze_all_images(scrape_data: dict, on_progress=None) -> str:
+async def _analyze_all_images(scrape_data: dict, on_progress=None,
+                              errors: Optional[list[str]] = None) -> str:
     """Vision-analyze EVERY scraped + uploaded image and return an aggregated
     "图片卖点清单" used downstream by analysis / copy / image-prompt generation.
 
-    Returns "" when no images or no vision model is configured.
+    返回 "" 表示没图或看不了图；**为什么**写进 ``errors``（看不了图、哪几张没下载下来、
+    哪一批看图失败），界面照实显示，不再悄悄少一块。
     """
+    errors = errors if errors is not None else []
     if not has_vision():
+        errors.append("看不了图：全局智能体不能看图，也没配看图模型（系统配置 → 智能体 / 看图模型）")
         return ""
 
     images: list[str] = []
+    missing = 0
     for url in _reference_images(scrape_data):
         d = await _img_datauri_from_url(url)
         if d:
             images.append(d)
+        else:
+            missing += 1
     for path_str in scrape_data.get("uploaded_images", []) or []:
         d = _img_datauri_from_path(path_str)
         if d:
             images.append(d)
+        else:
+            missing += 1
+    if missing:
+        errors.append(f"{missing} 张图读取/下载失败，没参与看图")
     if not images:
         return ""
 
@@ -64,8 +75,9 @@ async def _analyze_all_images(scrape_data: dict, on_progress=None) -> str:
         )
         try:
             text = await _collect_vision(prompt, batch)
-        except Exception:
+        except Exception as exc:  # noqa: BLE001
             text = ""
+            errors.append(f"第 {lo}-{hi} 张看图失败：{str(getattr(exc, 'detail', exc))[:200]}")
         if text:
             batch_notes.append(f"【图 {lo}-{hi}】\n{text}")
 
@@ -125,11 +137,14 @@ async def run_analyze(project_id: str, handle: Optional[JobHandle] = None) -> di
 
     # 0. Vision-analyze EVERY scraped + uploaded image into a selling-point list,
     #    reused downstream by copy + image-prompt generation (stored on the project).
-    progress("vision", "视觉分析全部产品图…", 0.1)
+    from .ai import vision_tier_label
+    progress("vision", f"看全部产品图（{vision_tier_label()}）…", 0.1)
+    vision_errors: list[str] = []
     image_insights = await _analyze_all_images(
         scrape_data,
         on_progress=lambda lo, hi, total: progress(
-            "vision", f"视觉分析第 {lo}-{hi} 张（共 {total} 张）…", 0.1 + 0.4 * hi / total),
+            "vision", f"看第 {lo}-{hi} 张（共 {total} 张）…", 0.1 + 0.4 * hi / total),
+        errors=vision_errors,
     )
 
     # 1. Skill-enhanced AI analysis
@@ -143,7 +158,7 @@ async def run_analyze(project_id: str, handle: Optional[JobHandle] = None) -> di
 {product_context}
 
 ## 产品图片视觉分析（采集 + 上传的全部图片）
-{image_insights or "（未配置视觉模型或暂无图片）"}
+{image_insights or "（这次没有看图结果：" + ("；".join(vision_errors) or "没有图片") + "。不要编造图片内容）"}
 
 
 请输出结构化分析（JSON格式）：
@@ -179,7 +194,8 @@ async def run_analyze(project_id: str, handle: Optional[JobHandle] = None) -> di
         warning = (f"主脑这次没回答，下面是按采集到的标题和五点用规则拼的基础分析，不是 AI 分析。"
                    f"修好主脑后重新点一次 AI 分析。原因：{str(e.detail)[:220]}")
 
-    combined = {"ai_analysis": content, "image_insights": image_insights}
+    combined = {"ai_analysis": content, "image_insights": image_insights,
+                "vision_label": vision_tier_label(), "vision_errors": vision_errors}
     if fallback_used:
         combined["fallback"] = True
         combined["warning"] = warning

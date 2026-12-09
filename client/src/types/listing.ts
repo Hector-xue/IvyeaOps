@@ -59,12 +59,16 @@ export interface UploadedRef {
   filename: string;
   url: string;
   white_ready: boolean;
+  /** 产品真值角色：primary 主图 / angle / detail / package / in_use / scale / other */
+  role?: string;
 }
 
 export interface RefImages {
   scraped: string[];
   uploaded: UploadedRef[];
   white_product_source: string;
+  /** 角色 id → 显示名（后端 services/listing/product_truth.ROLES） */
+  roles?: Record<string, string>;
 }
 
 export interface CopyResult {
@@ -76,6 +80,32 @@ export interface CopyResult {
   search_terms?: string[];
   compliance_notes?: string[];
   raw?: string;
+  /** 竞品拆解（services/listing/competitor_teardown.run），随文案一起存 */
+  competitor?: CompetitorTeardown;
+}
+
+export interface CompetitorPage {
+  asin: string;
+  title: string;
+  bullets: string[];
+  image_notes?: string;
+  structure: { title_len: number; title_over_limit: boolean; bullet_count: number;
+               bullets_with_header: number; bullet_avg_len: number };
+}
+
+export interface CompetitorTeardown {
+  available: boolean;
+  competitors: CompetitorPage[];
+  common_terms: { term: string; competitors: number }[];
+  teardown: null | {
+    competitors?: { asin: string; title_formula?: string; angles?: string[]; hard_specs?: string[]; weaknesses?: string[] }[];
+    shared_playbook?: string[];
+    gaps?: string[];
+    title_advice?: string;
+    highlights_advice?: string;
+    image_angles?: string[];
+  };
+  errors: string[];
 }
 
 export interface RenderQa {

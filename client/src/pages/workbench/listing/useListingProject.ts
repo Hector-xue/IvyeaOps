@@ -13,6 +13,15 @@ import type {
 } from "../../../types/listing";
 
 const EMPTY_INFO: ProductInfo = { product_name: "", description: "", selling_points: "", target_audience: "" };
+/** AI 分析落库结果（services/listing/analyze.run_analyze）：看图结果单独列出，看图失败的原因照实给 */
+export interface ListingAnalysis {
+  text: string;
+  warning: string;
+  imageInsights: string;
+  visionLabel: string;
+  visionErrors: string[];
+}
+
 const EMPTY_REFS: RefImages = { scraped: [], uploaded: [], white_product_source: "" };
 
 function asList(value: unknown): string[] {
@@ -53,7 +62,7 @@ export interface ListingState {
   project: ProjectDetail | null;
   projectLoading: boolean;
   scrape: ReturnType<typeof parseScrape>;
-  analysis: { text: string; warning: string } ;
+  analysis: ListingAnalysis;
   copyResult: CopyResult | null;
   creativeSets: CreativeSets;
   refImages: RefImages;
@@ -70,7 +79,7 @@ export interface ListingState {
   removeProject: (id: string) => Promise<void>;
   runScrape: () => Promise<void>;
   runAnalyze: () => Promise<void>;
-  runCopy: (extraNotes?: string) => Promise<void>;
+  runCopy: (extraNotes?: string, competitorAsins?: string[]) => Promise<void>;
   runPlan: (params: { target_count: number; deliverable: string; visual_tone: string; language: string; brief: string; color_scheme?: string }) => Promise<void>;
   runRenderImage: (deliverable: string, index: number) => Promise<void>;
   runRenderSet: (deliverable: string, onlyMissing?: boolean) => Promise<void>;
@@ -79,6 +88,7 @@ export interface ListingState {
   persistPlan: (deliverable: "gallery" | "aplus", plan: Plan) => Promise<Plan>;
   uploadRefs: (files: FileList | File[]) => Promise<void>;
   deleteRef: (filename: string) => Promise<void>;
+  setRefRole: (filename: string, role: string) => Promise<void>;
 }
 
 export function useListingProject(notify: (tone: ToastTone, text: string) => void): ListingState {
@@ -130,6 +140,7 @@ export function useListingProject(notify: (tone: ToastTone, text: string) => voi
           scraped: refs.scraped || [],
           uploaded: refs.uploaded || [],
           white_product_source: refs.white_product_source || "",
+          roles: refs.roles,
         });
       }
     } catch { /* 项目可能刚被删 */ }
@@ -268,16 +279,20 @@ export function useListingProject(notify: (tone: ToastTone, text: string) => voi
 
   const scrape = useMemo(() => parseScrape(project), [project]);
 
-  const analysis = useMemo(() => {
-    if (!project?.analysis_data) return { text: "", warning: "" };
+  const analysis = useMemo<ListingAnalysis>(() => {
+    const empty: ListingAnalysis = { text: "", warning: "", imageInsights: "", visionLabel: "", visionErrors: [] };
+    if (!project?.analysis_data) return empty;
     try {
       const parsed = JSON.parse(project.analysis_data);
       return {
         text: String(parsed.analysis || parsed.ai_analysis || ""),
         warning: String(parsed.warning || ""),
+        imageInsights: String(parsed.image_insights || ""),
+        visionLabel: String(parsed.vision_label || ""),
+        visionErrors: Array.isArray(parsed.vision_errors) ? parsed.vision_errors.map(String) : [],
       };
     } catch {
-      return { text: "", warning: "" };
+      return empty;
     }
   }, [project]);
 
@@ -368,9 +383,9 @@ export function useListingProject(notify: (tone: ToastTone, text: string) => voi
     if (id) await startAction(() => api.startAnalyze(id), "AI 分析");
   }, [startAction]);
 
-  const runCopy = useCallback(async (extraNotes = "") => {
+  const runCopy = useCallback(async (extraNotes = "", competitorAsins: string[] = []) => {
     const id = activeRef.current;
-    if (id) await startAction(() => api.startCopy(id, extraNotes), "文案生成");
+    if (id) await startAction(() => api.startCopy(id, extraNotes, competitorAsins), "文案生成");
   }, [startAction]);
 
   const runPlan = useCallback(async (params: {
@@ -441,12 +456,26 @@ export function useListingProject(notify: (tone: ToastTone, text: string) => voi
     }
   }, [refreshRefs]);
 
+  const setRefRole = useCallback(async (filename: string, role: string) => {
+    const id = activeRef.current;
+    if (!id) return;
+    try {
+      const refs = await api.setUploadedImageRole(id, filename, role);
+      if (activeRef.current === id) {
+        setRefImages({ scraped: refs.scraped || [], uploaded: refs.uploaded || [],
+                       white_product_source: refs.white_product_source || "", roles: refs.roles });
+      }
+    } catch (error) {
+      notifyRef.current("error", `改角色失败：${messageOf(error)}`);
+    }
+  }, []);
+
   return {
     projects, activeId, project, projectLoading, scrape, analysis, copyResult,
     creativeSets, refImages, productInfo, saveState, jobs, renderJobs,
     setActiveId, setProductInfo, refreshProjects, refreshProject, refreshRefs,
     createProject: createProjectAction, removeProject,
     runScrape, runAnalyze, runCopy, runPlan, runRenderImage, runRenderSet,
-    runReviewSet, applyPlan, persistPlan, uploadRefs, deleteRef,
+    runReviewSet, applyPlan, persistPlan, uploadRefs, deleteRef, setRefRole,
   };
 }

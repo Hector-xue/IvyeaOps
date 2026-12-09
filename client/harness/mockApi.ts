@@ -1256,7 +1256,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 键是 "/listing/..."（见 reply()：按 baseURL+url 匹配）。
   // 这里只铺到"能打开视觉步骤并看到一份方案"为止——目的就是验降级横幅这类
   // 只在特定状态下才出现的界面，它们此前在验证台里根本渲染不出来。
-  ["/listing/projects/p-demo/reference-images", { uploaded: [], scraped: [] }],
+  // ?lst=full：多张产品真值（带角色）+ 分析里的看图失败原因 + 文案里的竞品拆解
+  ["/listing/projects/p-demo/reference-images", () => (lstFull() ? LST_REFS_VIEW() : { uploaded: [], scraped: [] })],
   ["/listing/projects/p-demo/jobs", { active: null, jobs: [] }],
   ["/listing/projects/p-demo", () => ({
     id: "p-demo", asin: "B0DEMO0001", marketplace: "US", status: "planned",
@@ -1268,7 +1269,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       reference_images: ["/art/bg.png"], scrape_source: "sorftime",
       full_images_available: false, browser_available: false,
     }),
-    analysis_data: null, copy_result: null, copy_job_id: null,
+    analysis_data: lstFull() ? JSON.stringify({
+      ai_analysis: "{\"usp\": [\"硬壳防摔\"]}", image_insights: "图 1：白底正面，硬壳 + 双拉链。\n图 2：侧面厚度约 9cm。",
+      vision_label: "Claude Code 直接看", vision_errors: ["1 张图读取/下载失败，没参与看图"],
+    }) : null,
+    copy_result: lstFull() ? JSON.stringify(LST_COPY) : null, copy_job_id: null,
     creative_sets: JSON.stringify({ gallery: DEMO_PLAN }),
   })],
   ["/listing/projects", [{
@@ -2255,6 +2260,45 @@ const injected: { id: string; text: string }[] = [];
  */
 const stopped = { at: 0 };
 
+// ── Listing ?lst=full ─────────────────────────────────────────────────────
+const lstFull = () => new URLSearchParams(location.search).get("lst") === "full";
+const LST_ROLES: Record<string, string> = {
+  primary: "主图", angle: "角度", detail: "细节", package: "包装",
+  in_use: "使用中", scale: "尺寸", other: "其他",
+};
+const LST = { roles: { "white.png": "primary", "side.png": "angle", "zip.png": "other" } as Record<string, string> };
+function LST_REFS_VIEW() {
+  return {
+    scraped: [], white_product_source: "/api/listing/images/p-demo/white.png", roles: LST_ROLES,
+    uploaded: Object.entries(LST.roles).map(([filename, role]) => ({
+      filename, url: "/art/bg.png", white_ready: role === "primary", role })),
+  };
+}
+const LST_COPY = {
+  rationale: "标题只写它是什么，防摔/扩容挪到商品亮点。",
+  titles: ["Hard Shell Travel Organizer Case, Expandable 8L Packing Cube for Carry-On"],
+  highlights: "Shockproof Hard Shell, Expands to 8L, Water-Resistant Zipper, Fits Carry-On, 2 Mesh Pockets",
+  bullets_a: ["[DROP-PROOF SHELL]: keeps chargers safe"], compliance_notes: [],
+  competitor: {
+    available: true,
+    competitors: [
+      { asin: "B0COMP0001", title: "Travel Organizer Bag Electronics Cable Organizer Case Waterproof Double Layer Portable Storage Bag for Cords Chargers Phone USB SD Card",
+        bullets: ["DOUBLE LAYER: lots of room"], image_notes: "图 1 白底；图 2 信息图标出 12 个格子；图 3 场景：背包里。",
+        structure: { title_len: 131, title_over_limit: true, bullet_count: 5, bullets_with_header: 5, bullet_avg_len: 210 } },
+      { asin: "B0COMP0002", title: "Hard Travel Case for Cables", bullets: ["fits all cables"],
+        structure: { title_len: 27, title_over_limit: false, bullet_count: 5, bullets_with_header: 0, bullet_avg_len: 96 } },
+    ],
+    common_terms: [{ term: "travel", competitors: 2 }, { term: "case", competitors: 2 }, { term: "cable", competitors: 2 }],
+    teardown: {
+      competitors: [{ asin: "B0COMP0001", title_formula: "品类+用途+材质+结构+适配清单", angles: ["容量大"], weaknesses: ["标题 131 字符，新规下会被截"] }],
+      shared_playbook: ["都在拼容量和格子数"], gaps: ["没人讲抗摔（硬壳 vs 软包）", "没人给出扩容后的尺寸"],
+      title_advice: "前 60 字符放 Hard Shell + Travel Organizer，别堆适配清单",
+      highlights_advice: "放 Shockproof / Expandable 8L / Water-Resistant 这些标题放不下的词",
+    },
+    errors: ["B0COMP0003 商品页没抓到（亚马逊反爬或页面结构变了），这一家的文案没拆"],
+  },
+};
+
 /** 装上假适配器。必须在 render 之前调用。 */
 export function installMockApi(): void {
   const reply = (config: { url?: string; baseURL?: string; data?: unknown }) => {
@@ -2275,6 +2319,14 @@ export function installMockApi(): void {
         : full === "/selection/jobs" && post
         ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
             steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }
+        : /^\/listing\/projects\/p-demo\/uploaded-image\/[^/]+\/role$/.test(full) && post
+        ? (() => {
+            const name = decodeURIComponent(full.split("/")[5]);
+            const role = String(body.role || "other");
+            if (role === "primary") for (const k of Object.keys(LST.roles)) if (LST.roles[k] === "primary") LST.roles[k] = "angle";
+            LST.roles[name] = role;
+            return LST_REFS_VIEW();
+          })()
         : full === "/global-agent/select" && post
         ? ((GA.current = String(body.agent || "ivyea")), (GA.shared[GA.current] = true), { selected: GA.current,
             shared_layer: GA.current === "ivyea" ? null : { connected: true }, overview: GA_VIEW() })

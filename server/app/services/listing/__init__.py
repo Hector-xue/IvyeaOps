@@ -8,6 +8,9 @@
 - scrape       ASIN 采集（curl 直连 → 本机无头浏览器 → sorftime，全程零 Docker）
 - analyze      AI 深度分析
 - copywriting  文案管线（项目 job + 兼容 copy-jobs）
+- copy_rules   文案长度硬规则（标题 75 / 商品亮点 125 / Search Terms 249 字节），纯函数
+- competitor_teardown  竞品拆解：抓竞品原文 + 主图，程序算结构、模型拆打法与空白点
+- product_truth  多张产品真值：角色 + 每张分镜挑哪几张参考，纯函数
 - visuals      套图策划 / 计划规范化 / 质检复核
 - images       生图执行（提交 / 轮询 / 质检 / 自动重画 / 批量）
 - export       成图导出（PSD 分层文件）
