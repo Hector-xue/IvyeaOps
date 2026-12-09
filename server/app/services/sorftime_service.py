@@ -41,9 +41,14 @@ _TOOL_TIMEOUT = 30.0
 _CONN_TIMEOUT = 10.0
 
 
-def _url() -> str:
+def api_key() -> str:
+    """当前生效的 Sorftime Key（系统配置优先，其次环境变量）；没配返回空串。"""
     from app.core import hub_settings
-    key = str(hub_settings.get("sorftime_key") or _secret_env.get("SORFTIME_KEY", "")).strip()
+    return str(hub_settings.get("sorftime_key") or _secret_env.get("SORFTIME_KEY", "")).strip()
+
+
+def _url() -> str:
+    key = api_key()
     if not key:
         raise RuntimeError("Sorftime Key 未配置，请在系统配置 → 市场数据中保存后重试")
     return f"{_SORFTIME_BASE}?key={key}"

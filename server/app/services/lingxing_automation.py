@@ -254,10 +254,10 @@ async def run_once(trigger: str = "manual") -> Dict[str, Any]:
                 await _notify_run(run)
                 return run
 
-            from app.services import lingxing_operate as _op
+            from app.services import lingxing_ai
             prompt = _build_prompt(metrics, days, max_pct)
             provider = _hs.get("lingxing_analysis_provider") or "ivyea-agent"
-            raw = await _op._review_generate(provider, prompt)
+            raw = await lingxing_ai._review_generate(provider, prompt)
             parsed = _parse_json(raw)
             proposals = _enforce_guardrails(parsed.get("proposals") or [], max_pct)
             run.update(status="done", summary=parsed.get("summary", ""),
@@ -277,7 +277,7 @@ async def _notify_run(run: Dict[str, Any]) -> None:
     """Best-effort webhook summary when an advisory run finishes (esp. the
     scheduled weekly run, which no one is watching)."""
     try:
-        from app.services import lingxing_operate as _op
+        from app.services import lingxing_ai as _op
         if run.get("status") == "failed":
             await _op.send_alert(f"自动化建议运行失败：{run.get('error', '')[:200]}")
         else:

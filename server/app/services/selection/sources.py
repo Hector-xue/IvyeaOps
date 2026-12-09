@@ -59,10 +59,8 @@ _SORFTIME_FILTERS = {
 
 
 def configured(source: str) -> bool:
-    from app.core import hub_settings
-    from app.core import secret_env
     if source == "sorftime":
-        return bool(str(hub_settings.get("sorftime_key") or secret_env.get("SORFTIME_KEY", "")).strip())
+        return bool(st.api_key())
     return False
 
 

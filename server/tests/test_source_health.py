@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from app.services import market_traffic_service as mts
+from app.services import source_canary as sc
 from app.services import source_health as sh
 from app.services.watchlist import asins as watch_asins, market as watch_market, store  # noqa: F401
 
@@ -118,10 +119,10 @@ def test_check_contract_records_and_notifies_once(monkeypatch, _fresh_state):
 
     async def fake(_s):
         return tools
-    monkeypatch.setattr(sh, "_tools_list", fake)
-    r = asyncio.run(sh.check_contract())
+    monkeypatch.setattr(sc, "_tools_list", fake)
+    r = asyncio.run(sc.check_contract())
     assert [p["tool"] for p in r["problems"]] == ["category_tree"]
-    asyncio.run(sh.check_contract())
+    asyncio.run(sc.check_contract())
     assert len(_fresh_state) == 1 and _fresh_state[0][0] == "connection.failed"
     assert "category_tree" in _fresh_state[0][2] and "按大类找" in _fresh_state[0][2]
     st = sh.status()
@@ -131,8 +132,8 @@ def test_check_contract_records_and_notifies_once(monkeypatch, _fresh_state):
 def test_contract_fetch_failure_is_error_not_problem(monkeypatch, _fresh_state):
     async def boom(_s):
         raise RuntimeError("401 key invalid")
-    monkeypatch.setattr(sh, "_tools_list", boom)
-    r = asyncio.run(sh.check_contract())
+    monkeypatch.setattr(sc, "_tools_list", boom)
+    r = asyncio.run(sc.check_contract())
     assert r["problems"] == [] and "401" in r["error"]
     assert _fresh_state == []
 
@@ -173,9 +174,9 @@ def test_empty_answer_is_not_drift():
 
 def test_fp_competition():
     d = {"doc": {}, "data": {"pit_competition_of_fp": ["总坑位,732,298,2.46", "自然位,439,184,2.39"]}}
-    assert sh.fp_competition(d) == 59.3
-    assert sh.fp_competition({"doc": {}, "data": {"pit_competition_of_fp": ["Total slots,10,10,1"]}}) == 0.0
-    assert sh.fp_competition({"doc": {}, "data": {}}) is None
+    assert sc.fp_competition(d) == 59.3
+    assert sc.fp_competition({"doc": {}, "data": {"pit_competition_of_fp": ["Total slots,10,10,1"]}}) == 0.0
+    assert sc.fp_competition({"doc": {}, "data": {}}) is None
 
 
 # ── 选品：大类名 → 标识 ──────────────────────────────────────────────────────
@@ -257,22 +258,22 @@ def test_tick_runs_contract_daily_canary_only_when_enabled(monkeypatch):
     async def canary(_s="sorftime"):
         ran.append("canary")
     monkeypatch.setattr(sh, "configured", lambda source="sorftime": True)
-    monkeypatch.setattr(sh, "check_contract", contract)
-    monkeypatch.setattr(sh, "run_canary", canary)
+    monkeypatch.setattr(sc, "check_contract", contract)
+    monkeypatch.setattr(sc, "run_canary", canary)
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: False if k == "source_canary_enabled" else d)
-    assert asyncio.run(sh.tick(now=T0)) == ["contract"]
-    assert asyncio.run(sh.tick(now=T0 + 3600)) == []                 # 一天内不重复
+    assert asyncio.run(sc.tick(now=T0)) == ["contract"]
+    assert asyncio.run(sc.tick(now=T0 + 3600)) == []                 # 一天内不重复
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: True if k == "source_canary_enabled" else d)
-    assert asyncio.run(sh.tick(now=T0 + sh.CONTRACT_EVERY_S + 1)) == ["contract", "canary"]
+    assert asyncio.run(sc.tick(now=T0 + sh.CONTRACT_EVERY_S + 1)) == ["contract", "canary"]
 
 
 def test_tick_does_nothing_without_key(monkeypatch):
     monkeypatch.setattr(sh, "configured", lambda source="sorftime": False)
-    assert asyncio.run(sh.tick()) == []
+    assert asyncio.run(sc.tick()) == []
 
 
 def test_canary_checks_cover_every_sample():
-    checks = sh._canary_checks({"asin": "B0X", "keyword": "k", "node": "1", "site": "US"})
+    checks = sc._canary_checks({"asin": "B0X", "keyword": "k", "node": "1", "site": "US"})
     tools = [t for t, _, _ in checks]
     assert {"product_trend", "keyword_trend", "keyword_detail", "category_products", "product_reviews"} <= set(tools)
     for tool, args, _ in checks:
@@ -312,11 +313,11 @@ def test_canary_end_to_end_with_fake_client(monkeypatch):
         return {"keyword": "k", "asin": "B0X", "node": "3413551", "site": site}
     monkeypatch.setattr(st_mod, "_make_client", client)
     monkeypatch.setattr(st_mod, "_safe_call", call)
-    monkeypatch.setattr(sh, "_samples", samples)
-    r = asyncio.run(sh.run_canary())
+    monkeypatch.setattr(sc, "_samples", samples)
+    r = asyncio.run(sc.run_canary())
     assert r["error"] is None and r["problems"] == [], r["problems"]
     answers["product_trend"] = {"doc": {}, "data": {"data": {"changed": True}}}
-    r = asyncio.run(sh.run_canary())
+    r = asyncio.run(sc.run_canary())
     assert [p["tool"] for p in r["problems"]] == ["product_trend"]
 
 

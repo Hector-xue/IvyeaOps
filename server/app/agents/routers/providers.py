@@ -8,18 +8,15 @@ claude / codex / hermes / ivyea。其余 provider 一律报「不支持」，前
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
-import os
-import time
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.agents import overview as _ov
+from app.agents.overview import _claude_credentials  # noqa: F401 —— 认证状态接口按原名用
 
 logger = logging.getLogger("ivyea.agents.routers.providers")
 
@@ -112,43 +109,6 @@ def _hermes_catalog() -> dict:
 
 def _ok(data) -> dict:
     return {"success": True, "data": data}
-
-
-def _claude_credentials() -> dict:
-    """Mirror ClaudeProviderAuth.checkCredentials priority order."""
-    if (os.environ.get("ANTHROPIC_API_KEY") or "").strip():
-        return {"authenticated": True, "email": "API Key Auth", "method": "api_key"}
-    # ~/.claude/settings.json env block
-    try:
-        settings = json.loads((Path.home() / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        env = settings.get("env") if isinstance(settings.get("env"), dict) else {}
-        if (env.get("ANTHROPIC_API_KEY") or "").strip():
-            return {"authenticated": True, "email": "API Key Auth", "method": "api_key"}
-        if (env.get("ANTHROPIC_AUTH_TOKEN") or "").strip():
-            return {"authenticated": True, "email": "Configured via settings.json", "method": "api_key"}
-    except (OSError, ValueError):
-        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
-    # ~/.claude/.credentials.json -> claudeAiOauth.accessToken
-    try:
-        creds = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
-        oauth = creds.get("claudeAiOauth") if isinstance(creds.get("claudeAiOauth"), dict) else {}
-        token = (oauth.get("accessToken") or "").strip()
-        if token:
-            expires_at = oauth.get("expiresAt")
-            email = creds.get("email") or creds.get("user")
-            if not isinstance(expires_at, (int, float)) or time.time() * 1000 < expires_at:
-                return {"authenticated": True, "email": email, "method": "credentials_file"}
-            return {"authenticated": False, "email": None, "method": None,
-                    "error": "Claude login has expired. Run claude /login again."}
-    except FileNotFoundError:
-        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
-    except ValueError:
-        return {"authenticated": False, "email": None, "method": None,
-                "error": "Claude credentials are unreadable. Run claude /login again."}
-    except OSError:
-        logger.debug("json.loads 失败（旁路，已忽略）", exc_info=True)
-    return {"authenticated": False, "email": None, "method": None,
-            "error": "Claude CLI is not authenticated. Run claude /login or configure ANTHROPIC_API_KEY."}
 
 
 @router.get("/overview")

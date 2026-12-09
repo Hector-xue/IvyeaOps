@@ -403,7 +403,7 @@ async def lifespan(app: FastAPI):
 
     # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；金丝雀每周一次（花点，默认关）。
     try:
-        from app.services.source_health import scheduler_loop as _health_loop
+        from app.services.source_canary import scheduler_loop as _health_loop
         _health_task = None if skip_bg else asyncio.create_task(_health_loop(), name="source-health")
     except Exception as e:
         _health_task = None
