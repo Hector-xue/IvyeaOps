@@ -79,6 +79,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0059](./0059-keyword-strategy-and-agent-tools.md) | 关键词策略（程序分组、否定词、出价压线、批量表）；Agent 毛利拆解 / 关键词策略 / 上架可行性三件工具 | 2026-12-03 |
 | [0060](./0060-one-row-header-and-white-theme.md) | 页头全站一行吸顶、放不下逐级收紧不折行；默认主题改为常春藤·白；经营分析表格压缩 | 2026-12-03 |
 | [0061](./0061-chunk-load-resilience-and-delivery.md) | 分块加载失败自愈（lazyRetry + 自动刷新一次）；构建不清空 dist；/assets 强缓存 + nginx gzip；背景画只给 classic 皮肤 | 2026-12-08 |
+| [0062](./0062-layering-and-decoupling.md) | 分层解耦：路由只做传输层、业务层不认识 HTTP（ServiceError / ContractError）、前端只走 api 层、不留兼容转发；后端与前端分层守卫测试 | 2026-12-08 |
 
 ## 模板
 
