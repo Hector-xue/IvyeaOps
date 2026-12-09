@@ -554,7 +554,7 @@ async def _monitor_token_usage(args: dict[str, Any]) -> Any:
 
 
 async def _skill_tools_list(args: dict[str, Any]) -> Any:
-    from app.routers import skill_tools
+    from app.services import skill_tools
     res = skill_tools.list_tools(
         q=str(args.get("query") or "") or None,
         category=str(args.get("category") or "") or None,

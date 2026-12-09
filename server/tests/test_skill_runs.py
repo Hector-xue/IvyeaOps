@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from app.services import skill_runs
-from app.routers import skill_tools as st
+from app.services import skill_tools as st
 
 
 def _rec(name="amazon/keyword-report", output="hello world", status="done"):

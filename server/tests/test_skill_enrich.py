@@ -75,12 +75,11 @@ def test_enrich_invalid_first_pass_gets_repaired(monkeypatch):
 
 
 def test_enrich_endpoint_404_for_missing_skill():
-    from fastapi import HTTPException
-
-    from app.routers import skill_tools as st
+    from app.core.errors import ServiceError
+    from app.services import skill_tools as st
 
     try:
         asyncio.run(st.enrich_tool(st.EnrichBody(skill_name="no/such-skill-xyz")))
         raise AssertionError("should have raised")
-    except HTTPException as e:
+    except ServiceError as e:
         assert e.status_code == 404

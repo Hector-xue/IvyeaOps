@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 
-from app.routers import skill_tools as st
+from app.services import skill_tools as st
 from app.services import ai_synthesis_service
 
 

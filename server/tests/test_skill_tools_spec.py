@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from app.routers import skill_tools as st
+from app.services import skill_tools as st
 
 
 def _detail(frontmatter, body, name="amazon/keyword-report"):
