@@ -1,7 +1,8 @@
 import {
   createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode,
 } from "react";
-import { api } from "../../../api/client";
+import * as lx from "../../../api/lingxing";
+import { patchSettings } from "../../../api/settings";
 import { errText } from "../../../lib/errText";
 import type { Dataset, LingXingStatus } from "../lingxingTypes";
 
@@ -81,8 +82,7 @@ export function LingXingProvider({ children }: { children: ReactNode }) {
 
   const loadSellers = useCallback(async () => {
     try {
-      const r = await api.post("/lingxing/read/sellers", { params: {} });
-      const list = r.data.rows || [];
+      const list = await lx.listSellers();
       if (!alive.current) return;
       setSellers(list);
       // 记住的那家店可能已经不在授权范围里了 —— 回落到第一家，而不是把选择器留空。
@@ -96,13 +96,13 @@ export function LingXingProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(async () => {
     try {
       const [st, dl] = await Promise.all([
-        api.get("/lingxing/status"), api.get("/lingxing/datasets"),
+        lx.getStatus<LingXingStatus>(), lx.listDatasets<Dataset>(),
       ]);
       if (!alive.current) return;
-      setStatus(st.data);
-      setDatasets(dl.data.datasets || []);
+      setStatus(st);
+      setDatasets(dl);
       setError("");
-      if (st.data.master_enabled) void loadSellers();
+      if (st.master_enabled) void loadSellers();
     } catch (e: any) {
       // 走 errText 而不是直接读 detail：FastAPI 的 422 里 detail 是**对象数组**，
       // 直接塞进 JSX 会让整页崩成"渲染失败"，而真正的原因一个字都不会露出来。
@@ -114,7 +114,7 @@ export function LingXingProvider({ children }: { children: ReactNode }) {
   }, [loadSellers]);
 
   const enableMaster = useCallback(async () => {
-    await api.patch("/settings", { settings: { lingxing_enabled: true } });
+    await patchSettings({ lingxing_enabled: true });
     await reload();
   }, [reload]);
 
@@ -123,8 +123,8 @@ export function LingXingProvider({ children }: { children: ReactNode }) {
     // 只刷 status：徽标和开关状态要新鲜，datasets/sellers 不会自己变。
     const t = setInterval(async () => {
       try {
-        const st = await api.get("/lingxing/status");
-        if (alive.current) setStatus(st.data);
+        const st = await lx.getStatus<LingXingStatus>();
+        if (alive.current) setStatus(st);
       } catch { /* 瞬时失败不打扰用户，下一轮会补上 */ }
     }, 10000);
     return () => clearInterval(t);

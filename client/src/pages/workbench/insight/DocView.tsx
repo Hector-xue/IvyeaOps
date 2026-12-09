@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Card, Notice } from "../../../components/ds";
 import { MarkdownReport } from "../../../lib/reportFormat";
 import type { Block, Cell, InsightDoc, Section, Stat, Tone } from "../../../api/insight";
-import TrendChart from "../home/TrendChart";
+import TrendChart from "../../../components/TrendChart";
 import { HBars, TrendLine, fmtNum } from "../selection/ui";
 
 /** 表格超过这么多行先收起，点开看全部（流量词一张表 60 行，全摊开整页太长）。 */

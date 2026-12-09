@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api/client";
+import { readDataset } from "../../api/lingxing";
 import { useToast } from "../../components/toast";
 import { Btn, LxTable, LxTableSkeleton, fmtTs, humanErr, inputStyle } from "./lingxingUi";
 import type { Dataset } from "./lingxingTypes";
@@ -46,9 +46,8 @@ export default function LingXingBrowse({ datasets, active, setActive, storeSid }
     const seq = ++reqSeq.current;
     setLoading(true); setErr("");
     try {
-      const r = await api.post(`/lingxing/read/${ds.key}`, { params: override || form, force });
+      const data = await readDataset(ds.key, override || form, force);
       if (seq !== reqSeq.current) return;  // 过期响应（已切数据集/翻页）丢弃
-      const data = r.data;
       setRows(Array.isArray(data.rows) ? data.rows : []);
       setMeta({ count: data.count, synced_at: data.synced_at, cached: data.cached });
     } catch (e: any) {

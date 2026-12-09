@@ -2,7 +2,7 @@ import Icon from "../../../components/Icon";
 // 经营分析各标签共用的件：指标定义、指标面板、可排序表格。
 import { useMemo, useState } from "react";
 import type { BiDay, BiMetrics, BiRow } from "../../../api/bi";
-import TrendChart, { familyColor, prevColor, type TrendSeries, type VizFamily } from "../home/TrendChart";
+import TrendChart, { familyColor, prevColor, type TrendSeries, type VizFamily } from "../../../components/TrendChart";
 import { fmtMoney, fmtNum, fmtPct } from "../../../components/insights/ui";
 import { Legend, MetricBoard, ProductCell, type MetricItem, type DeltaTone } from "../../../components/ds";
 import Flag from "../../../components/Flag";

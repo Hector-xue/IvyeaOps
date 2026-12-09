@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api/client";
+import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { Button, Card, EmptyState, Notice, Pill, Select, Switch } from "../../components/ds";
 import { useToast } from "../../components/toast";
@@ -42,27 +42,26 @@ export default function LingXingAutomation({ onGoTickets }: { onGoTickets?: (fir
   async function load() {
     try {
       const [c, r, sl] = await Promise.all([
-        api.get("/lingxing/auto/config"), api.get("/lingxing/auto/runs"),
-        api.post("/lingxing/read/sellers", { params: {} }).catch(() => ({ data: { rows: [] } })),
+        lx.getAutoConfig(), lx.listAutoRuns(),
+        lx.listSellers().catch(() => []),
       ]);
-      setCfg(c.data.config || {}); setRuns(r.data.runs || []); setSellers(sl.data.rows || []);
+      setCfg(c); setRuns(r); setSellers(sl);
     } catch (e: any) { toast("error", humanErr(e)); }
   }
   async function saveCfg() {
-    try { const r = await api.patch("/lingxing/auto/config", { config: cfg }); setCfg(r.data.config); toast("success", "配置已保存"); }
+    try { setCfg(await lx.saveAutoConfig(cfg)); toast("success", "配置已保存"); }
     catch (e: any) { toast("error", humanErr(e)); }
   }
   async function runNow() {
     setRunning(true);
     try {
-      const start = await api.post("/lingxing/auto/run", {});
-      const rid = start.data.run_id;
+      const rid = await lx.startAutoRun();
       toast("info", "AI 分析已在后台运行…");
       for (let i = 0; i < 60 && !stopRef.current; i++) {
         await new Promise((r) => setTimeout(r, 3000));
-        const r = await api.get("/lingxing/auto/runs");
-        setRuns(r.data.runs || []);
-        const mine = (r.data.runs || []).find((x: any) => x.id === rid) || (r.data.runs || [])[0];
+        const list = await lx.listAutoRuns();
+        setRuns(list);
+        const mine = list.find((x: any) => x.id === rid) || list[0];
         if (mine && mine.status !== "collecting" && mine.status !== "analyzing") {
           if (mine.status === "failed") toast("error", `分析失败：${mine.error || ""}`);
           else { toast("success", "AI 分析完成"); void openRun(mine.id); }
@@ -73,7 +72,7 @@ export default function LingXingAutomation({ onGoTickets }: { onGoTickets?: (fir
     finally { setRunning(false); }
   }
   async function openRun(id: string) {
-    try { const r = await api.get(`/lingxing/auto/runs/${id}`); setSel(r.data); setPicked({}); }
+    try { setSel(await lx.getAutoRun(id)); setPicked({}); }
     catch (e: any) { toast("error", humanErr(e)); }
   }
 
@@ -85,9 +84,9 @@ export default function LingXingAutomation({ onGoTickets }: { onGoTickets?: (fir
     if (!chosen.length) return;
     setBusy(true);
     try {
-      const r = await api.post("/lingxing/operate/batch-tickets", { payloads: chosen.map((i) => proposalPayload(proposals[i])) });
-      const ids: string[] = r.data.tickets || [];
-      for (const e of r.data.errors || []) toast("warn", `「${e.target || "?"}」创建失败：${e.error}`);
+      const r = await lx.createTickets(chosen.map((i) => proposalPayload(proposals[i])));
+      const ids: string[] = r.tickets || [];
+      for (const e of r.errors || []) toast("warn", `「${e.target || "?"}」创建失败：${e.error}`);
       if (ids.length) {
         toast("success", `已创建 ${ids.length} 张工单，三重复核后台进行中`);
         setPicked({});

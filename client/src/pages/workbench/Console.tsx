@@ -27,9 +27,9 @@ import {
   type ConsoleStep,
 } from "../../lib/stepLabels";
 import { useStickToBottom } from "../../lib/useStickToBottom";
-import { createTurnStream } from "../../lib/turnStream";
+import { createTurnStream, type MatchedSkill } from "../../lib/turnStream";
 import { aggregateStats, clockText, fmtDuration, mergeStats, type ServerStats, type TurnMetrics } from "../../lib/turnStats";
-import { type MatchedSkill, type Thought } from "../../components/console/ActivityFeed";
+import { type Thought } from "../../components/console/ActivityFeed";
 import TurnBody from "../../components/console/TurnBody";
 import StatsBar from "../../components/console/StatsBar";
 import CollapseAllFeeds from "../../components/console/CollapseAllFeeds";
@@ -89,7 +89,7 @@ import {
 import { splitModelId } from "../../components/console/ModelPicker";
 import { getSettings, patchSettings } from "../../api/settings";
 import { errText } from "../../lib/errText";
-import { openSettings } from "../../components/SettingsDialog";
+import { openSettings } from "../../lib/settingsNav";
 import { openLightbox } from "../../lib/lightbox";
 import { insightJob } from "../../api/insight";
 

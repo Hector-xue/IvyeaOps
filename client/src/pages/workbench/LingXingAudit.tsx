@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../../api/client";
+import { listAudit } from "../../api/lingxing";
 import { Btn, LxTable, LxTableSkeleton, fmtTs, type LxCol } from "./lingxingUi";
 import { errText } from "../../lib/errText";
 
@@ -18,7 +18,7 @@ export default function LingXingAudit() {
 
   useEffect(() => { void load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, []);
   async function load() {
-    try { setRows((await api.get("/lingxing/audit?limit=300")).data.rows || []); setMsg(""); }
+    try { setRows(await listAudit(300)); setMsg(""); }
     catch (e: any) { setMsg(errText(e, "加载失败")); }
     finally { setLoaded(true); }
   }

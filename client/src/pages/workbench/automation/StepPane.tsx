@@ -7,7 +7,7 @@ import {
 } from "../../../api/automation";
 import { Button, Notice, Segmented, Select, Skeleton, Switch } from "../../../components/ds";
 import Icon from "../../../components/Icon";
-import { openSettings } from "../../../components/SettingsDialog";
+import { openSettings } from "../../../lib/settingsNav";
 import { useToast } from "../../../components/toast";
 import { errText } from "../../../lib/errText";
 import { MarkdownReport } from "../../../lib/reportFormat";

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../../api/client";
+import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { Button, Card, EmptyState, Meter, Notice, Pill, Select, Skeleton } from "../../components/ds";
 import { useToast } from "../../components/toast";
@@ -27,16 +27,15 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   const cur: Cur | undefined = sidCurrencyMap(sellers)[sid];
 
   useEffect(() => {
-    api.post("/lingxing/read/sellers", { params: {} })
-      .then((r) => setSellers(r.data.rows || [])).catch(() => { /* */ });
+    lx.listSellers()
+      .then(setSellers).catch(() => { /* */ });
   }, []);
 
   /* 店铺切换：拉该店历史运行，默认打开最近一次（结果持久化，刷新不丢） */
   useEffect(() => {
     setRun(null); setRunId(""); setSel({}); setDone({}); setErr("");
     if (!sid) return;
-    api.get(`/lingxing/optimizer/runs?sid=${sid}&limit=10`).then((r) => {
-      const list = r.data.runs || [];
+    lx.listOptimizerRuns(sid, 10).then((list) => {
       setRuns(list);
       if (list[0]) setRunId(list[0].id);
     }).catch(() => setRuns([]));
@@ -49,7 +48,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
     stopRef.current = false;
     async function tick() {
       try {
-        const r = (await api.get(`/lingxing/optimizer/runs/${runId}`)).data;
+        const r = await lx.getOptimizerRun(runId);
         if (stopRef.current) return;
         setRun(r);
         if (r.status === "running") { setTimeout(tick, 2000); return; }
@@ -64,10 +63,10 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
     if (!sid) return;
     setBusy(true); setErr("");
     try {
-      const r = await api.post(`/lingxing/optimizer/run?sid=${sid}&days=${days}`);
+      const r = await lx.startOptimizerRun(sid, days);
       toast("info", "优化引擎已在后台运行，可随时切走");
-      setRuns((l) => [r.data, ...l]);
-      setRunId(r.data.id);
+      setRuns((l) => [r, ...l]);
+      setRunId(r.id);
     } catch (e: any) { toast("error", humanErr(e)); }
     finally { setBusy(false); }
   }
@@ -75,11 +74,11 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   async function loadDest() {
     try {
       const [cp, ag] = await Promise.all([
-        api.post("/lingxing/read/sp_campaigns", { params: { sid: Number(sid), length: 300 } }),
-        api.post("/lingxing/read/sp_adgroups", { params: { sid: Number(sid), length: 300 } }),
+        lx.readDataset("sp_campaigns", { sid: Number(sid), length: 300 }),
+        lx.readDataset("sp_adgroups", { sid: Number(sid), length: 300 }),
       ]);
-      setCampaigns((cp.data.rows || []).filter((c: any) => c.targeting_type === "manual"));
-      setAdgroups(ag.data.rows || []);
+      setCampaigns((cp.rows || []).filter((c: any) => c.targeting_type === "manual"));
+      setAdgroups(ag.rows || []);
     } catch { /* */ }
   }
 
@@ -92,11 +91,11 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
     if (!selected.length) return;
     setBusy(true);
     try {
-      const r = await api.post("/lingxing/operate/batch-tickets", { payloads: selected.map((i) => cands[i].payload) });
-      const ids: string[] = r.data.tickets || [];
+      const r = await lx.createTickets(selected.map((i) => cands[i].payload));
+      const ids: string[] = r.tickets || [];
       setDone((d) => { const n = { ...d }; selected.forEach((i, j) => { if (ids[j]) n[i] = ids[j]; }); return n; });
       setSel({});
-      for (const e of r.data.errors || []) toast("warn", `「${e.target || "?"}」创建失败：${e.error}`);
+      for (const e of r.errors || []) toast("warn", `「${e.target || "?"}」创建失败：${e.error}`);
       if (ids.length) {
         toast("success", `已创建 ${ids.length} 张工单，三重复核后台进行中`);
         onGoTickets?.(ids[0]);
@@ -107,23 +106,23 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
 
   async function makeOne(c: any, i: number) {
     try {
-      const r = await api.post("/lingxing/operate/manual", c.payload);
-      setDone((d) => ({ ...d, [i]: r.data.id }));
-      toast("success", `工单 ${r.data.id} 已进入后台复核`);
+      const r = await lx.createManualTicket(c.payload);
+      setDone((d) => ({ ...d, [i]: r.id }));
+      toast("success", `工单 ${r.id} 已进入后台复核`);
     } catch (e: any) { toast("error", humanErr(e)); }
   }
   async function makeHarvest(c: any, i: number) {
     const h = hForm[i] || {};
     if (!h.campaign_id || !h.ad_group_id) return;
     try {
-      const r = await api.post("/lingxing/operate/manual", {
+      const r = await lx.createManualTicket({
         op_type: "add_keyword", sid: Number(sid), campaign_id: h.campaign_id, ad_group_id: h.ad_group_id,
         keyword_text: c.harvest.query, match_type: "EXACT", bid: Number(h.bid ?? c.harvest.suggested_bid),
         rationale: `收割：搜索词「${c.harvest.query}」已 ${c.metrics?.orders} 单，加入精准活动，建议bid ${c.harvest.suggested_bid}`,
         opt: { lever: "收割", rule: c.rule, significance: c.significance, metrics: c.metrics, target_acos: c.opt_target, breakeven_acos: c.opt_breakeven },
       });
-      setDone((d) => ({ ...d, [i]: r.data.id }));
-      toast("success", `收割工单 ${r.data.id} 已进入后台复核`);
+      setDone((d) => ({ ...d, [i]: r.id }));
+      toast("success", `收割工单 ${r.id} 已进入后台复核`);
     } catch (e: any) { toast("error", humanErr(e)); }
   }
 

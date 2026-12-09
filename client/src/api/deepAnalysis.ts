@@ -114,3 +114,26 @@ export async function consumeSSE(
     }
   }
 }
+
+// ── 保存的深度分析报告 ────────────────────────────────────────────────────
+
+export interface DeepHistoryEntry {
+  id: string;
+  tool: string;
+  title: string;
+  query: string;
+  country: string;
+  provider: string;
+  elapsed_s: number;
+  ts: number;
+  report: string;
+}
+
+export async function listDeepHistory(): Promise<DeepHistoryEntry[]> {
+  const { data } = await api.get("/deep-analysis/history");
+  return Array.isArray(data) ? data : [];
+}
+
+export async function deleteDeepHistory(id: string): Promise<void> {
+  await api.delete(`/deep-analysis/history/${encodeURIComponent(id)}`);
+}

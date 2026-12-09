@@ -4,7 +4,7 @@ import {
   fetchMarketSeries, recordMarketNow, backfillMarket, marketDailyBackfill,
   type MarketWatchItem, type MarketSeries,
 } from "../../../api/home";
-import { TrendPair, familyColor, type TrendSeries } from "./TrendChart";
+import { TrendPair, familyColor, type TrendSeries } from "../../../components/TrendChart";
 import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";

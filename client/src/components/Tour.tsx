@@ -1,13 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export type TourStep = {
-  /** CSS selector of the element to highlight. Omit for a centered intro step. */
-  sel?: string;
-  title: string;
-  body: string;
-  /** Extra padding around the highlight box, px. */
-  pad?: number;
-};
+import type { TourStep } from "../lib/tours";
 
 /**
  * Lightweight interactive product tour: dims everything except the target

@@ -8,7 +8,7 @@ import { getPinnedBoards, getRecentBoards, toggleBoardPin } from "../lib/boardPr
 import { listKeywords, listWatch } from "../api/home";
 import { consoleSessions } from "../api/ivyeaAgent";
 import { listTools } from "../api/skillTools";
-import { listProjects } from "../pages/workbench/listing/api";
+import { listProjects } from "../api/listing";
 
 /**
  * 全局搜索结果（板块以外的东西）。2026-11 起 ⌘K 不只搜板块：输入 ASIN、关键词、

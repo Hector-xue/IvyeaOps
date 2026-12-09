@@ -10,7 +10,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { ResultCardData } from "../../api/ivyeaAgent";
-import TrendChart from "../../pages/workbench/home/TrendChart";
+import TrendChart from "../TrendChart";
 import Icon from "../Icon";
 
 type Col = ResultCardData["columns"][number];

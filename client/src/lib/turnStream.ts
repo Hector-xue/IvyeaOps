@@ -24,8 +24,10 @@ import {
   type IvyeaQuestionRequest,
   type IvyeaStreamHandlers,
 } from "../api/ivyeaAgent";
-import type { MatchedSkill } from "../components/console/ActivityFeed";
 import { mergeStep, noteStep, stepFromEvent, type ConsoleStep } from "./stepLabels";
+
+/** 这一轮命中的技能（检索结果），流里来、活动流里显示。 */
+export type MatchedSkill = { id: string; title: string; domain?: string; score?: number };
 
 /** 老版本 agent 的自由文本叙述最多保留最近几行 —— 长任务的叙述能有几十条。 */
 const MAX_NOTES = 12;

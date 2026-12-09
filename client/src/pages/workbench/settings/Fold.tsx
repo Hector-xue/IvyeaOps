@@ -1,7 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-
-/** 系统配置对话框左栏点了某一项时派发：对应的折叠块要先展开，滚动才有目标。 */
-export const HS_FOLD_OPEN_EVENT = "ivyea-ops:hs-fold-open";
+import { HS_FOLD_OPEN_EVENT } from "../../../lib/settingsNav";
 
 /**
  * 一行可展开的设置项。

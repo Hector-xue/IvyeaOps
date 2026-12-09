@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 
+// 用宿主的目录选择器而不是 agents 自己那个 Tailwind 的：这个弹窗经 createPortal 挂到 body 上，
+// 在 agents 子树（Tailwind 作用域限定在 #ccui-root 里）之外，子树的样式到不了这里。
 import FolderPicker from '../../../components/console/FolderPicker';
 import { api } from '../../utils/api';
 

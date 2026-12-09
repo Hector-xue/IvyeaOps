@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Icon from "./Icon";
-import { openSettings } from "./SettingsDialog";
+import { openSettings } from "../lib/settingsNav";
 import { THEMES, themeLabel } from "../lib/themes";
 
 /**

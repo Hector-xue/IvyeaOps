@@ -9,7 +9,7 @@ import AdjustDrawer from "./AdjustDrawer";
 import { errText } from "../../../lib/errText";
 import { fmtMoney } from "../lingxingCurrency";
 import LingXingGate from "./LingXingGate";
-import TrendChart from "./TrendChart";
+import TrendChart from "../../../components/TrendChart";
 import {
   Button, Card, Delta as DsDelta, EmptyState, InsightCard, Meter, Notice, Pill, Segmented, Select, Skeleton, StatGroup,
   type InsightTone, type MetricItem,

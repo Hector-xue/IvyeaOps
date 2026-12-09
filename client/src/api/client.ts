@@ -550,6 +550,22 @@ export async function adAuditStart(payload: {
   return data;
 }
 
+/** 一条审计证据依据的原始数据行（溯源）。 */
+export type EvidenceTrace = {
+  ok: boolean;
+  reason?: string;
+  file?: string;
+  columns?: string[];
+  rows?: (string | number)[][];
+  total?: number;
+  truncated?: boolean;
+};
+
+export async function getAdAuditEvidence(jobId: string, target: string): Promise<EvidenceTrace> {
+  const { data } = await api.get<EvidenceTrace>(`/ad-audit/${jobId}/evidence`, { params: { target } });
+  return data;
+}
+
 export async function adAuditGet(jobId: string) {
   const { data } = await api.get<AdAuditFull>(`/ad-audit/${jobId}`);
   return data;

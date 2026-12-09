@@ -2,7 +2,7 @@
    图是自绘 SVG/HTML：数据点不多（24~36 个月、5 档价格），不值得为此引图表库。 */
 import type { ReactNode } from "react";
 import { Legend, Pill } from "../../../components/ds";
-import TrendChart from "../home/TrendChart";
+import TrendChart from "../../../components/TrendChart";
 import type { JobStatus, StepStatus, Verdict } from "../../../api/selection";
 
 export const fmtInt = (v: number | null | undefined) => (v == null ? "—" : Math.round(v).toLocaleString("en-US"));

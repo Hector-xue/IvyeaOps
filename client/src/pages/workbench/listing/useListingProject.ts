@@ -5,12 +5,12 @@
 // - 长任务全部走后台 job，刷新/切项目后从 /projects/{id}/jobs 恢复订阅；
 // - 产品信息 debounce 自动保存，不再有"保存"按钮心智负担。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as api from "./api";
-import { messageOf } from "./api";
+import * as api from "../../../api/listing";
+import { messageOf } from "../../../api/listing";
 import type {
   CopyResult, CreativeSets, Job, Plan, ProductInfo, ProjectDetail,
   ProjectSummary, RefImages, ScrapeSummary, ToastTone,
-} from "./types";
+} from "../../../types/listing";
 
 const EMPTY_INFO: ProductInfo = { product_name: "", description: "", selling_points: "", target_audience: "" };
 const EMPTY_REFS: RefImages = { scraped: [], uploaded: [], white_product_source: "" };

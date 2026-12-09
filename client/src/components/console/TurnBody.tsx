@@ -15,7 +15,8 @@
  * 所以这里只需按 seq 把步骤切片摆到对应段的后面。
  */
 import { useMemo } from "react";
-import ActivityFeed, { type MatchedSkill, type Thought } from "./ActivityFeed";
+import ActivityFeed, { type Thought } from "./ActivityFeed";
+import type { MatchedSkill } from "../../lib/turnStream";
 import AnswerSources from "./AnswerSources";
 import ResultCard from "./ResultCard";
 import { MarkdownReport } from "../../lib/reportFormat";

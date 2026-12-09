@@ -1,4 +1,11 @@
-import type { TourStep } from "../components/Tour";
+export type TourStep = {
+  /** CSS selector of the element to highlight. Omit for a centered intro step. */
+  sel?: string;
+  title: string;
+  body: string;
+  /** Extra padding around the highlight box, px. */
+  pad?: number;
+};
 
 /**
  * Interactive tours, keyed by route pathname. Each board's tour auto-runs on the

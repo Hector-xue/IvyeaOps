@@ -6,12 +6,12 @@ import {
   AlertTriangle, Check, ChevronDown, Download, FileStack, Image as ImageIcon, Info,
   Layers3, Loader2, Maximize2, RefreshCw, ShieldCheck, Sparkles, WandSparkles,
 } from "lucide-react";
-import { extOfUrl, fetchPsd, listingFileName, messageOf } from "./api";
+import { extOfUrl, fetchPsd, listingFileName, messageOf } from "../../../api/listing";
 import { saveBlob, saveUrl } from "../../../lib/saveBlob";
 import JobProgress from "./JobProgress";
 import { useToast } from "./toast";
 import type { ListingState } from "./useListingProject";
-import type { Plan, PlanImage } from "./types";
+import type { Plan, PlanImage } from "../../../types/listing";
 
 const SHOT_LABELS: Record<string, string> = {
   white_main: "白底主图",

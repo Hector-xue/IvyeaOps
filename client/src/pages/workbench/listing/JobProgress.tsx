@@ -1,6 +1,6 @@
 // 后台任务进度条：阶段消息 + 百分比 + 批量计数，跨刷新恢复后同样渲染。
 import { Loader2, XCircle } from "lucide-react";
-import type { Job } from "./types";
+import type { Job } from "../../../types/listing";
 
 export default function JobProgress({ job, onRetry }: { job: Job | undefined; onRetry?: () => void }) {
   if (!job) return null;

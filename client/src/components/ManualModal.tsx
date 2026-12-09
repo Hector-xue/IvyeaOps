@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { getHelpDoc, listHelpDocs, type HelpDocMeta } from "../api/setup";
 import { MarkdownReport } from "../lib/reportFormat";
 import AppDialog from "./AppDialog";
 
@@ -9,7 +9,7 @@ import AppDialog from "./AppDialog";
  * 以前是铺满整屏的不透明浮层，看着和"跳到了另一个页面"没区别，看完还得找路回来。
  * 现在走统一的对话框外壳：左边是文档目录，右边是正文，背后那一页还在。
  */
-type DocMeta = { name: string; title: string };
+type DocMeta = HelpDocMeta;
 
 export default function ManualModal({ onClose }: { onClose: () => void }) {
   const [docs, setDocs] = useState<DocMeta[]>([]);
@@ -18,14 +18,13 @@ export default function ManualModal({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.get("/help/docs").then((r) => setDocs(r.data.docs || [])).catch(() => {});
+    listHelpDocs().then(setDocs).catch(() => {});
   }, []);
 
   useEffect(() => {
     setLoading(true);
-    api
-      .get(`/help/doc/${active}`)
-      .then((r) => setMd(r.data.markdown || ""))
+    getHelpDoc(active)
+      .then(setMd)
       .catch(() => setMd("文档加载失败，请稍后重试。"))
       .finally(() => setLoading(false));
   }, [active]);

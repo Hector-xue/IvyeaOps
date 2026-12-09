@@ -13,7 +13,7 @@ import {
   PageHeader, ProductCell, Segmented, Skeleton, ShareBar,
 } from "../../../components/ds";
 import { BiMetricBoard, BiTableView, M, deltaOf, fmtHeadline, type Col, type MetricDef, type MetricGroup } from "./biShared";
-import { seriesColor } from "../home/TrendChart";
+import { seriesColor } from "../../../components/TrendChart";
 
 /**
  * 经营分析（BI）—— 生意整体怎么样、为什么这样。
