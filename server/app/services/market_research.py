@@ -16,9 +16,10 @@ import time
 import uuid
 from typing import Any, AsyncGenerator, List
 
+from app.core.streaming import HEARTBEAT
 from app.services import ai_synthesis_service
 from app.services.report_sources import (  # noqa: F401 —— 对外接口，Agent 工具和测试按这个名字取
-    HEARTBEAT, HEARTBEAT_INTERVAL_S as _HEARTBEAT_INTERVAL_S, has_collected_data, normalize_data_source,
+    HEARTBEAT_INTERVAL_S as _HEARTBEAT_INTERVAL_S, has_collected_data, normalize_data_source,
     pipeline_for, source_label, stream_synthesis as _stream_synthesis,
 )
 from app.services import report_sources

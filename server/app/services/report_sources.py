@@ -14,7 +14,6 @@ from app.services import sorftime_service
 logger = logging.getLogger("ivyea.services.report_sources")
 
 #: 流式事件里「这会儿没有新事件，但连接还活着」的标记（定义在 core.streaming，各服务共用）。
-from app.core.streaming import HEARTBEAT  # noqa: E402,F401 —— 报告模块按原名取
 HEARTBEAT_INTERVAL_S = 10.0
 
 
