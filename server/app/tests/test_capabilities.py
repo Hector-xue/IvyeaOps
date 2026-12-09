@@ -554,6 +554,7 @@ def test_base_url_uses_loopback_for_local_agent(monkeypatch):
 # ── 结果卡片 ────────────────────────────────────────────────────────────────
 
 from app.services.capabilities import cards  # noqa: E402
+from app.core.errors import ServiceError
 
 
 def _card(value, board="bi"):
@@ -628,7 +629,7 @@ def test_rewind_route_checks_ownership_and_passes_conflicts_through(monkeypatch)
     from app.routers import ivyea_agent as r
     monkeypatch.setattr(r.console_sessions, "can_access", lambda sid, p, a: sid == "mine")
     info = {"id": "admin", "role": "admin", "email": "admin"}
-    with pytest.raises(HTTPException) as e:
+    with pytest.raises((HTTPException, ServiceError)) as e:
         r.chat_rewind(r.ChatRewindBody(session_id="theirs", turn=0), info)
     assert e.value.status_code == 403
     err = r.svc.IvyeaAgentError("HTTP 409")

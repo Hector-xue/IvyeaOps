@@ -10,15 +10,24 @@ import pytest
 from fastapi import HTTPException
 
 from app.routers import ivyea_agent as mod
+from app.services import agent_console as ac
+from app.core.errors import ServiceError
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(ac, name, value, **kw)
+    if hasattr(mod, name):
+        mp.setattr(mod, name, value, **kw)
 
 
 @pytest.fixture(autouse=True)
 def _clean_owners():
-    with mod._APPROVAL_OWNERS_LOCK:
-        mod._APPROVAL_OWNERS.clear()
+    with ac._APPROVAL_OWNERS_LOCK:
+        ac._APPROVAL_OWNERS.clear()
     yield
-    with mod._APPROVAL_OWNERS_LOCK:
-        mod._APPROVAL_OWNERS.clear()
+    with ac._APPROVAL_OWNERS_LOCK:
+        ac._APPROVAL_OWNERS.clear()
 
 
 def _sse(*frames: bytes):
@@ -34,9 +43,9 @@ def test_tee_records_owner_and_passes_bytes_through_untouched():
         b'event: permission_request\ndata: {"request_id": "r1", "op_type": "write_file"}\n\n',
         b"event: final\ndata: {\"ok\": true}\n\n",
     ]
-    out = list(mod._tee_session_events(_sse(*frames), "alice@example.com"))
+    out = list(ac._tee_session_events(_sse(*frames), "alice@example.com"))
     assert out == frames                       # 一个字节都没改
-    assert mod._approval_owner("r1") == "alice@example.com"
+    assert ac._approval_owner("r1") == "alice@example.com"
 
 
 def test_tee_handles_frame_split_across_chunks():
@@ -45,9 +54,9 @@ def test_tee_handles_frame_split_across_chunks():
         b'event: permission_request\ndata: {"request_i',
         b'd": "r2", "op_type": "run_command"}\n\n',
     ]
-    out = list(mod._tee_session_events(_sse(*frames), "bob@example.com"))
+    out = list(ac._tee_session_events(_sse(*frames), "bob@example.com"))
     assert b"".join(out) == b"".join(frames)
-    assert mod._approval_owner("r2") == "bob@example.com"
+    assert ac._approval_owner("r2") == "bob@example.com"
 
 
 def test_tee_survives_garbage_without_breaking_the_stream():
@@ -56,16 +65,16 @@ def test_tee_survives_garbage_without_breaking_the_stream():
         b"event: permission_request\ndata: {not valid json}\n\n",
         b"event: token\ndata: {\"text\": \"hi\"}\n\n",
     ]
-    out = list(mod._tee_session_events(_sse(*frames), "carol@example.com"))
+    out = list(ac._tee_session_events(_sse(*frames), "carol@example.com"))
     assert out == frames
-    assert mod._approval_owner("nope") is None
+    assert ac._approval_owner("nope") is None
 
 
 def test_owner_expires_after_ttl(monkeypatch):
-    mod._remember_approval_owner("r3", "dave@example.com")
-    assert mod._approval_owner("r3") == "dave@example.com"
-    monkeypatch.setattr(mod._time, "time", lambda: 10 ** 12)   # 远未来
-    assert mod._approval_owner("r3") is None
+    ac._remember_approval_owner("r3", "dave@example.com")
+    assert ac._approval_owner("r3") == "dave@example.com"
+    monkeypatch.setattr(ac._time, "time", lambda: 10 ** 12)   # 远未来
+    assert ac._approval_owner("r3") is None
 
 
 def _body(request_id="r1", choice="approve"):
@@ -76,9 +85,9 @@ def test_other_user_cannot_approve_someone_elses_write(monkeypatch):
     """核心：别人的审批请求，登录了也不能替他批。"""
     called: list = []
     monkeypatch.setattr(mod.svc, "chat_permission", lambda p: called.append(p) or {"ok": True})
-    mod._remember_approval_owner("r1", "alice@example.com")
+    ac._remember_approval_owner("r1", "alice@example.com")
 
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.chat_permission(_body(), user="mallory@example.com")
     assert exc.value.status_code == 403
     assert not called                     # 决策根本没被转发给 daemon
@@ -88,7 +97,7 @@ def test_unknown_request_is_rejected_not_forwarded(monkeypatch):
     """没登记过的 request_id 一律当失效 —— 失败方向必须是"不放行"。"""
     called: list = []
     monkeypatch.setattr(mod.svc, "chat_permission", lambda p: called.append(p) or {"ok": True})
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.chat_permission(_body(request_id="never-seen"), user="alice@example.com")
     assert exc.value.status_code == 404
     assert not called
@@ -97,7 +106,7 @@ def test_unknown_request_is_rejected_not_forwarded(monkeypatch):
 def test_owner_can_approve(monkeypatch):
     called: list = []
     monkeypatch.setattr(mod.svc, "chat_permission", lambda p: called.append(p) or {"ok": True})
-    mod._remember_approval_owner("r1", "alice@example.com")
+    ac._remember_approval_owner("r1", "alice@example.com")
     out = mod.chat_permission(_body(), user="alice@example.com")
     assert out == {"ok": True}
     assert called == [{"request_id": "r1", "choice": "approve"}]
@@ -115,7 +124,7 @@ def test_choice_is_restricted_to_known_decisions():
 def test_default_chat_payload_is_unchanged_by_the_new_fields():
     """新增的可选字段取默认值时必须从 payload 里消失 ——
     普通一轮对话发给 daemon 的东西要和加字段之前逐字一致。"""
-    payload = mod._chat_payload(mod.ChatBody(message="hi"))
+    payload = ac._chat_payload(mod.ChatBody(message="hi"))
     assert set(payload) == {
         "message", "session_id", "workspace", "asin", "ops_context",
         "persist", "plan_mode", "inject_retrieval",
@@ -123,7 +132,7 @@ def test_default_chat_payload_is_unchanged_by_the_new_fields():
 
 
 def test_opt_in_fields_reach_the_daemon_when_set():
-    payload = mod._chat_payload(mod.ChatBody(
+    payload = ac._chat_payload(mod.ChatBody(
         message="hi", skill="amazon.budget_pacing", auto_skill=True,
         approval="remote", plan_mode=False, use_tools=False))
     assert payload["skill"] == "amazon.budget_pacing"
@@ -136,9 +145,9 @@ def test_opt_in_fields_reach_the_daemon_when_set():
 def test_approval_tiers_pass_through_and_junk_is_rejected():
     """审批三档必须原样到达 daemon：none 剔除（只读是默认）、remote 逐项审批、
     auto 完全放行。**脏值要在入口就打回**——放行档位判错的方向不能是"多做"。"""
-    assert "approval" not in mod._chat_payload(mod.ChatBody(message="hi", approval="none"))
+    assert "approval" not in ac._chat_payload(mod.ChatBody(message="hi", approval="none"))
     for tier in ("remote", "auto"):
-        payload = mod._chat_payload(mod.ChatBody(message="hi", approval=tier, plan_mode=False))
+        payload = ac._chat_payload(mod.ChatBody(message="hi", approval=tier, plan_mode=False))
         assert payload["approval"] == tier and payload["plan_mode"] is False
     for bad in ("yolo", "AUTO", "approve-all", "bypass"):
         with pytest.raises(Exception):
@@ -151,8 +160,8 @@ def test_goal_mode_is_opt_in_and_actually_reaches_the_daemon():
 
     默认关同样要钉死：它会让 agent 自己接着干下去（步数预算 600、还能自动续期），
     默认开等于替所有调用方（定时任务、技能执行、知识库问答）做了这个决定。"""
-    assert "goal_mode" not in mod._chat_payload(mod.ChatBody(message="hi"))
-    payload = mod._chat_payload(mod.ChatBody(message="hi", goal_mode=True,
+    assert "goal_mode" not in ac._chat_payload(mod.ChatBody(message="hi"))
+    payload = ac._chat_payload(mod.ChatBody(message="hi", goal_mode=True,
                                              plan_mode=False, approval="auto"))
     assert payload["goal_mode"] is True
     assert payload["plan_mode"] is False and payload["approval"] == "auto"
@@ -164,8 +173,8 @@ def test_stream_reasoning_is_opt_in_and_actually_reaches_the_daemon():
 
     默认关同样要钉死：agent 侧默认也关（老前端会把未知事件当自由文本刷满屏），
     这里若变成默认开，等于替所有调用方做了这个决定。"""
-    assert "stream_reasoning" not in mod._chat_payload(mod.ChatBody(message="hi"))
-    payload = mod._chat_payload(mod.ChatBody(message="hi", stream_reasoning=True))
+    assert "stream_reasoning" not in ac._chat_payload(mod.ChatBody(message="hi"))
+    payload = ac._chat_payload(mod.ChatBody(message="hi", stream_reasoning=True))
     assert payload["stream_reasoning"] is True
 
 
@@ -177,12 +186,12 @@ def test_duplicate_click_reads_as_already_handled_not_a_server_error(monkeypatch
     两次确实一次 200 一次 502。
     """
     def already_answered(payload):
-        raise HTTPException(status_code=502,
+        raise ServiceError(status_code=502,
                             detail="IvyeaAgent HTTP 404: unknown_or_expired_request")
 
-    monkeypatch.setattr(mod, "_call", lambda fn, *a, **k: already_answered(a[0] if a else {}))
-    mod._remember_approval_owner("dup1", "alice@example.com")
-    with pytest.raises(HTTPException) as exc:
+    _set_both(monkeypatch, "_call", lambda fn, *a, **k: already_answered(a[0] if a else {}))
+    ac._remember_approval_owner("dup1", "alice@example.com")
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.chat_permission(_body(request_id="dup1"), user="alice@example.com")
     assert exc.value.status_code == 409
     assert "已经被处理" in str(exc.value.detail)
@@ -191,11 +200,11 @@ def test_duplicate_click_reads_as_already_handled_not_a_server_error(monkeypatch
 def test_real_gateway_errors_are_still_502(monkeypatch):
     """别把所有 502 都当成"已处理" —— agent 真的崩了要照实说。"""
     def boom(fn, *a, **k):
-        raise HTTPException(status_code=502, detail="IvyeaAgent HTTP 500: boom")
+        raise ServiceError(status_code=502, detail="IvyeaAgent HTTP 500: boom")
 
-    monkeypatch.setattr(mod, "_call", boom)
-    mod._remember_approval_owner("dup2", "alice@example.com")
-    with pytest.raises(HTTPException) as exc:
+    _set_both(monkeypatch, "_call", boom)
+    ac._remember_approval_owner("dup2", "alice@example.com")
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.chat_permission(_body(request_id="dup2"), user="alice@example.com")
     assert exc.value.status_code == 502
 
@@ -241,8 +250,8 @@ def test_attachments_reach_the_daemon_and_stay_out_of_a_plain_turn():
     ChatBody 是白名单：漏掉这个字段的表现是"前端明明读出了图，模型却说没收到图"，
     而且一句报错都没有。空列表则要消失 —— 不带图的一轮发给 daemon 的东西不能变。
     """
-    assert "attachments" not in mod._chat_payload(mod.ChatBody(message="hi"))
-    payload = mod._chat_payload(mod.ChatBody(message="这张图里面是什么？", attachments=[
+    assert "attachments" not in ac._chat_payload(mod.ChatBody(message="hi"))
+    payload = ac._chat_payload(mod.ChatBody(message="这张图里面是什么？", attachments=[
         {"kind": "image", "ref": "ivyea-ref://abc123", "by": "siliconflow · Qwen3-VL",
          "text": "一只红熊猫趴在树干上。"},
     ]))

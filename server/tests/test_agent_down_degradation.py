@@ -14,9 +14,18 @@ from fastapi import HTTPException
 
 from app.routers import ivyea_agent as mod
 from app.services import console_sessions as cs
+from app.services import agent_console as ac
+from app.core.errors import ServiceError
 
 
 ALICE = {"email": "alice@x.com", "role": "user", "id": 2}
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(ac, name, value, **kw)
+    if hasattr(mod, name):
+        mp.setattr(mod, name, value, **kw)
 
 
 @pytest.fixture(autouse=True)
@@ -28,9 +37,9 @@ def db(tmp_path, monkeypatch):
 
 def _agent_down(monkeypatch):
     def down(fn, *a, **k):
-        raise HTTPException(status_code=503, detail="IvyeaAgent 不可用")
+        raise ServiceError(status_code=503, detail="IvyeaAgent 不可用")
 
-    monkeypatch.setattr(mod, "_call", down)
+    _set_both(monkeypatch, "_call", down)
 
 
 def test_rail_says_agent_is_down_instead_of_pretending_zero(monkeypatch):
@@ -62,7 +71,7 @@ def test_stream_refuses_up_front_rather_than_dying_mid_stream(monkeypatch):
     """
     monkeypatch.setattr(mod.svc, "ensure_available",
                         lambda: {"available": False, "error": "Connection refused"})
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.chat_stream(mod.ChatBody(message="hi"), request=None, user="alice@x.com")
     assert exc.value.status_code == 503
     assert "不可用" in str(exc.value.detail)
@@ -73,7 +82,7 @@ def test_deleting_a_session_while_agent_is_down_does_not_lie(monkeypatch):
     之后还会在管理员列表里再冒出来。"""
     cs.register_session("s1", "alice@x.com")
     _agent_down(monkeypatch)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises((HTTPException, ServiceError)) as exc:
         mod.console_session_delete("s1", info=ALICE)
     assert exc.value.status_code == 503
     assert "s1" in cs.owned_sessions("alice@x.com", False)      # 索引保住，主人没丢
@@ -94,8 +103,8 @@ def test_non_persisted_turns_do_not_leave_index_rows():
     agent 实存的对得上），所以只增不减，谁也不会发现。
     """
     frame = (b'event: start\ndata: {"session_id": "20260808-000000-000-aaaa"}\n\n')
-    list(mod._tee_session_events(iter([frame]), "alice@x.com", "", "console", False))
+    list(ac._tee_session_events(iter([frame]), "alice@x.com", "", "console", False))
     assert cs.owned_sessions("alice@x.com", False) == {}
 
-    list(mod._tee_session_events(iter([frame]), "alice@x.com", "", "console", True))
+    list(ac._tee_session_events(iter([frame]), "alice@x.com", "", "console", True))
     assert list(cs.owned_sessions("alice@x.com", False)) == ["20260808-000000-000-aaaa"]
