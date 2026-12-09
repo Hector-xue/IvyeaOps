@@ -22,8 +22,16 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from app.agents.routers import _actor
-from app.agents.routers import files as files_mod
 from app.agents.routers import projects as projects_mod
+from app.agents import file_service as fsvc
+from app.agents import project_service as psvc
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(psvc, name, value, **kw)
+    if hasattr(projects_mod, name):
+        mp.setattr(projects_mod, name, value, **kw)
 
 
 @pytest.fixture()
@@ -72,7 +80,7 @@ def test_member_cannot_read_absolute_paths_outside_project(project):
     token = _with_actor(False)
     try:
         with pytest.raises(Exception) as exc:
-            files_mod._resolve_in_project(str(project), "/etc/shadow")
+            fsvc._resolve_in_project(str(project), "/etc/shadow")
         assert "403" in str(exc.value) or "管理员" in str(exc.value)
     finally:
         _actor._actor_is_admin.reset(token)
@@ -82,7 +90,7 @@ def test_member_cannot_escape_with_dotdot(project):
     token = _with_actor(False)
     try:
         with pytest.raises(Exception):
-            files_mod._resolve_in_project(str(project), "../outside.txt")
+            fsvc._resolve_in_project(str(project), "../outside.txt")
     finally:
         _actor._actor_is_admin.reset(token)
 
@@ -91,9 +99,9 @@ def test_member_can_still_use_paths_inside_the_project(project):
     """收紧不能把正常用法也收掉——普通成员在项目内该照常读写。"""
     token = _with_actor(False)
     try:
-        got = files_mod._resolve_in_project(str(project), "sub/../inside.txt")
+        got = fsvc._resolve_in_project(str(project), "sub/../inside.txt")
         assert got == os.path.abspath(str(project / "inside.txt"))
-        assert files_mod._resolve_in_project(str(project), "sub") == os.path.abspath(str(project / "sub"))
+        assert fsvc._resolve_in_project(str(project), "sub") == os.path.abspath(str(project / "sub"))
     finally:
         _actor._actor_is_admin.reset(token)
 
@@ -106,8 +114,8 @@ def test_admin_keeps_browsing_outside_the_project(project):
         # "/etc/hostname" 并断言原样返回 —— 在 Windows 上 abspath 会把它补成
         # "D:\etc\hostname"，断言必挂，但代码行为是对的。
         outside_abs = os.path.abspath(os.path.join(os.sep, "etc", "hostname"))
-        assert files_mod._resolve_in_project(str(project), outside_abs) == outside_abs
-        assert files_mod._resolve_in_project(str(project), "../outside.txt") == \
+        assert fsvc._resolve_in_project(str(project), outside_abs) == outside_abs
+        assert fsvc._resolve_in_project(str(project), "../outside.txt") == \
             os.path.abspath(str(project.parent / "outside.txt"))
     finally:
         _actor._actor_is_admin.reset(token)
@@ -116,37 +124,37 @@ def test_admin_keeps_browsing_outside_the_project(project):
 # ── 工作区/项目创建边界 ──────────────────────────────────────────────────
 
 def test_member_cannot_create_projects_outside_the_workspace_root(monkeypatch, tmp_path):
-    monkeypatch.setattr(projects_mod, "WORKSPACES_ROOT", str(tmp_path))
+    _set_both(monkeypatch, "WORKSPACES_ROOT", str(tmp_path))
     token = _with_actor(False)
     try:
         # 根之内可以。**比的是"指向同一个位置"而不是字符串相等** —— 这个函数
         # 会把路径分隔符统一成正斜杠（Windows 上必须这么做，否则包含检查里的
         # startswith(root + "/") 永远不成立），所以回来的串和传进去的不一样。
         inside = str(tmp_path / "my-project")
-        assert Path(projects_mod._validate_workspace_path(inside)) == Path(inside)
+        assert Path(psvc._validate_workspace_path(inside)) == Path(inside)
         # 根之外不行——否则他可以把项目建到任意目录，再借文件接口读写那整棵树，
         # 等于绕开 _resolve_in_project 的项目内包含检查。
         outside = str(Path(os.path.abspath(os.sep)) / "home" / "someone-else" / "p")
         with pytest.raises(Exception):
-            projects_mod._validate_workspace_path(outside)
+            psvc._validate_workspace_path(outside)
     finally:
         _actor._actor_is_admin.reset(token)
 
 
 def test_admin_can_still_create_projects_anywhere_but_system_dirs(monkeypatch, tmp_path):
-    monkeypatch.setattr(projects_mod, "WORKSPACES_ROOT", str(tmp_path))
+    _set_both(monkeypatch, "WORKSPACES_ROOT", str(tmp_path))
     token = _with_actor(True)
     try:
         # /home/... 既在工作区根之外，又不在 _FORBIDDEN 系统目录词表里 ——
         # 这里要验的是管理员可以在根之外建，别顺手选个会被系统目录规则挡掉的路径。
         outside = str(Path(os.path.abspath(os.sep)) / "home" / "someone-else" / "p")
-        assert Path(projects_mod._validate_workspace_path(outside)) == Path(outside)
+        assert Path(psvc._validate_workspace_path(outside)) == Path(outside)
         # /etc 与根目录属于系统关键目录，管理员也不许在这儿建项目。
         # （Windows 上没有 /etc 这层语义，_FORBIDDEN 是 POSIX 词表，跳过。）
         if os.name != "nt":
             for bad in ("/etc/passwd", "/"):
                 with pytest.raises(Exception):
-                    projects_mod._validate_workspace_path(bad)
+                    psvc._validate_workspace_path(bad)
     finally:
         _actor._actor_is_admin.reset(token)
 

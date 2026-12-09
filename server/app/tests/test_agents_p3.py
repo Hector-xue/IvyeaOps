@@ -7,9 +7,19 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from app.agents import project_service as psvc
 
 _ORIGIN = "https://test.example.com"
 _HDR = {"Origin": _ORIGIN}
+
+
+def _set_both(mp, name, value, **kw):
+    """服务层符号在路由模块里也有同名引用：两边一起打桩。"""
+    mp.setattr(psvc, name, value, **kw)
+    import importlib
+    rmod = importlib.import_module("app.agents.routers.projects")
+    if hasattr(rmod, name):
+        mp.setattr(rmod, name, value, **kw)
 
 
 @pytest.fixture
@@ -141,15 +151,14 @@ def test_workspace_root_in_blocklist_still_allows_subpaths(monkeypatch):
     real system dirs) stay rejected. Before the fix every /root/* path was a 400
     ("Cannot create workspace in system directory: /root") and no agent project
     could be created on a root install."""
-    from app.agents.routers import projects as P
-    monkeypatch.setattr(P, "WORKSPACES_ROOT", "/root")
-    assert P._validate_workspace_path("/root/my-project") == "/root/my-project"
-    assert P._validate_workspace_path("/root/agents/demo") == "/root/agents/demo"
+    _set_both(monkeypatch, "WORKSPACES_ROOT", "/root")
+    assert psvc._validate_workspace_path("/root/my-project") == "/root/my-project"
+    assert psvc._validate_workspace_path("/root/agents/demo") == "/root/agents/demo"
 
     # 系统关键目录仍然拒（工作区根自身及其子树除外，那正是上面两条要保住的）。
     for bad in ("/etc/passwd", "/tmp/x", "/"):
         with pytest.raises(Exception):
-            P._validate_workspace_path(bad)
+            psvc._validate_workspace_path(bad)
 
     # /home/other/p 这类"工作区根之外"的位置：**管理员**可以（Windows 上要能在
     # 别的盘打开项目），普通成员不行。原来的断言把它和系统目录混作一谈，后来
@@ -159,14 +168,14 @@ def test_workspace_root_in_blocklist_still_allows_subpaths(monkeypatch):
     from app.agents.routers import _actor
     token = _actor._actor_is_admin.set(True)
     try:
-        assert P._validate_workspace_path("/home/other/p") == "/home/other/p"
+        assert psvc._validate_workspace_path("/home/other/p") == "/home/other/p"
     finally:
         _actor._actor_is_admin.reset(token)
 
     token = _actor._actor_is_admin.set(False)
     try:
         with pytest.raises(Exception):
-            P._validate_workspace_path("/home/other/p")
+            psvc._validate_workspace_path("/home/other/p")
     finally:
         _actor._actor_is_admin.reset(token)
 
