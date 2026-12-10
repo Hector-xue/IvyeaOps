@@ -60,6 +60,8 @@ td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top;word-
 tr:last-child td{border-bottom:0}
 th.num,td.num{text-align:right;white-space:nowrap}
 td.nw{white-space:nowrap}
+.cbar{display:block;height:3px;margin-top:5px;border-radius:2px;background:var(--line);overflow:hidden;min-width:48px}
+.cbar i{display:block;height:100%;background:var(--brand,#188042);border-radius:2px}
 td.good{color:var(--good)}td.warn{color:var(--warn)}td.bad{color:var(--bad)}td.info{color:var(--info)}td.muted{color:var(--ink3)}
 td.strong,tr.strong td{font-weight:600}
 tr.hl td{background:#f6faf7}

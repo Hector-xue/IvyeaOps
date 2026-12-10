@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from app.core import json_lenient
 
@@ -17,13 +18,30 @@ RULES = (
 )
 
 
-async def interpret(task: str, structure: str, facts: Dict[str, Any], *, limit: int = 900) -> Dict[str, Any]:
-    """task：你是谁、要写给谁；structure：固定的小标题结构。返回 {text, provider, error}。"""
+# 这份报告用户选的智能体（jobs._run 在任务协程里设一次）。各报告里的 AI 调用不用逐个传 agent，
+# 显式传了 agent 的以显式的为准。"" = 跟随全局。
+job_agent: contextvars.ContextVar[str] = contextvars.ContextVar("insight_job_agent", default="")
+
+
+async def _generate(prompt: str, agent: str) -> Tuple[str, str]:
+    """agent 为空 = 跟随全局智能体；给了 = 指定那一家（用不了就报错，不换别家顶替 —— 用户选它是有理由的）。"""
     from app.services import ai_synthesis_service as ai
+    agent = agent or job_agent.get()
+    if agent:
+        return agent, await ai.generate_text_provider(agent, prompt)
+    return await ai.run_text_chain(prompt, agent_retrieval=False)
+
+
+generate = _generate     # 报告引擎以外（选品）也走这一个入口：同样的「跟随全局 / 指定一家」语义
+
+
+async def interpret(task: str, structure: str, facts: Dict[str, Any], *, limit: int = 900,
+                    agent: str = "") -> Dict[str, Any]:
+    """task：你是谁、要写给谁；structure：固定的小标题结构。返回 {text, provider, error}。"""
     prompt = (f"{task}\n请用中文 Markdown 写，结构固定为：\n{structure}\n{RULES}总长不超过 {limit} 字。\n\n"
               f"事实（JSON，数字由程序从数据源取得并计算）：\n{json.dumps(facts, ensure_ascii=False, indent=1, default=str)}")
     try:
-        provider, text = await asyncio.wait_for(ai.run_text_chain(prompt, agent_retrieval=False), AI_TIMEOUT_S)
+        provider, text = await asyncio.wait_for(_generate(prompt, agent), AI_TIMEOUT_S)
         return {"text": _clean(text), "provider": provider, "error": None}
     except asyncio.TimeoutError:
         return {"text": "", "provider": None, "error": f"AI 超过 {int(AI_TIMEOUT_S)} 秒没写完，数据部分不受影响"}
@@ -31,15 +49,15 @@ async def interpret(task: str, structure: str, facts: Dict[str, Any], *, limit: 
         return {"text": "", "provider": None, "error": str(exc)[:300] or type(exc).__name__}
 
 
-async def structured(task: str, schema_hint: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """要 AI 回一段 JSON（评论打标签、Listing 改写）。返回 {data, provider, error}；解析不了算失败。"""
-    from app.services import ai_synthesis_service as ai
+async def structured(task: str, schema_hint: str, payload: Dict[str, Any], *, agent: str = "",
+                     timeout: float = AI_TIMEOUT_S) -> Dict[str, Any]:
+    """要 AI 回一段 JSON（评论打标签、Listing 改写、产品画像）。返回 {data, provider, error}；解析不了算失败。"""
     prompt = (f"{task}\n只输出一个 JSON，不要任何解释、不要代码块标记。格式：\n{schema_hint}\n\n"
               f"输入：\n{json.dumps(payload, ensure_ascii=False, default=str)}")
     try:
-        provider, text = await asyncio.wait_for(ai.run_text_chain(prompt, agent_retrieval=False), AI_TIMEOUT_S)
+        provider, text = await asyncio.wait_for(_generate(prompt, agent), timeout)
     except asyncio.TimeoutError:
-        return {"data": None, "provider": None, "error": f"AI 超过 {int(AI_TIMEOUT_S)} 秒没回"}
+        return {"data": None, "provider": None, "error": f"AI 超过 {int(timeout)} 秒没回"}
     except Exception as exc:  # noqa: BLE001
         return {"data": None, "provider": None, "error": str(exc)[:300] or type(exc).__name__}
     data = parse_json(text)

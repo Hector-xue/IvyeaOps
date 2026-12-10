@@ -97,12 +97,14 @@ def test_text_has_one_outlet_and_failure_says_where_to_go(monkeypatch):
     import asyncio
 
     from app.services import ai_synthesis_service as ai
+    from app.services.agent_backends import registry
 
     async def dead(*a, **k):
         raise RuntimeError("HTTP 402 余额不足")
         yield ""
-    monkeypatch.setattr(ai, "_stream_ivyea_agent", dead)
-    assert ai._text_provider_chain() == ["ivyea-agent"]
+    monkeypatch.setattr(registry, "current_id", lambda: "ivyea")
+    monkeypatch.setattr(registry.get("ivyea"), "generate", dead)
+    assert ai._text_provider_chain() == ["ivyea"]
     with pytest.raises(RuntimeError, match="余额不足.*系统配置"):
         asyncio.new_event_loop().run_until_complete(ai.generate_text("x"))
 
@@ -119,9 +121,16 @@ def test_old_reviewer_names_mean_the_main_brain(monkeypatch, old):
         seen.append(p)
         return '{"approve": true, "risk_score": 0.1, "reasons": "ok"}'
     from app.services import ai_synthesis_service
+    from app.services.agent_backends import registry
     monkeypatch.setattr(ai_synthesis_service, "generate_text_provider", gen)
+    monkeypatch.setattr(registry, "current_id", lambda: "ivyea")
     r = asyncio.new_event_loop().run_until_complete(op._one_review("风控", "看看", {}, old))
-    assert seen == ["ivyea-agent"] and r["approve"] is True
+    assert seen == ["ivyea"] and r["approve"] is True
+    # 换了全局智能体，老配置（= 主脑）跟着走
+    seen.clear()
+    monkeypatch.setattr(registry, "current_id", lambda: "claude")
+    asyncio.new_event_loop().run_until_complete(op._one_review("风控", "看看", {}, old))
+    assert seen == ["claude"]
 
 
 def test_missing_reviewer_fails_closed_instead_of_being_replaced(monkeypatch):

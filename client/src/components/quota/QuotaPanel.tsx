@@ -1,0 +1,103 @@
+/**
+ * 服务器监控 → AI 额度：各家 AI 命令行（Claude Code / Codex / Antigravity / Grok）的订阅额度。
+ *
+ * 参照 VibeBar：左边一块 180° 仪表看「最紧的那一家」，右边每家一张卡列出每个窗口（5 小时 / 本周…）。
+ * 数据全由后端经各家官方命令行的本地接口读取（不碰登录凭据），这里只读缓存 + 手动刷新 + 两个设置。
+ */
+import { useEffect, useMemo, useState } from "react";
+import Icon from "../Icon";
+import ProviderCard from "./ProviderCard";
+import ProviderMark from "./ProviderMark";
+import QuotaGauge from "./QuotaGauge";
+import { ago, clock, levelOf, resetIn, tightest } from "./format";
+import { useQuota } from "./useQuota";
+import "../../styles/quota.css";
+
+export default function QuotaPanel() {
+  const { view, busy, err, refresh, save: saveRaw, live } = useQuota();
+  const [pick, setPick] = useState<string>("");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const save = async (body: { auto?: boolean; alert_pct?: number[] }) => { if (await saveRaw(body)) setEditing(false); };
+
+  // 从收件箱点过来（/servmon#quota）：读到数据后滚到这一块
+  const arrived = !!view;
+  useEffect(() => {
+    if (arrived && window.location.hash === "#quota") document.getElementById("quota")?.scrollIntoView({ block: "start" });
+  }, [arrived]);
+
+  const providers = view?.providers || [];
+  // 默认看最紧的那一家（live 已按剩余从少到多排好）；用户点了哪张卡就看哪家
+  const focus = useMemo(() => providers.find((p) => p.id === pick && p.status === "ok") || live[0] || null,
+    [providers, live, pick]);
+  const fw = focus ? tightest(focus.windows) : null;
+  const thr = view?.thresholds || [20, 10, 5];
+  const neverRead = !!view && !view.refreshed_at;
+
+  return (
+    <section className="qp" id="quota">
+      <div className="smx-section-hd qp-hd">
+        <div>
+          <h2>AI 额度</h2>
+          <p>经各家官方命令行读取订阅额度，不碰登录凭据、不花额度</p>
+        </div>
+        <div className="qp-actions">
+          <span className="qp-meta">
+            {view?.refreshed_at ? `${ago(view.refreshed_at)}更新` : "还没读过"}
+            {view?.auto && view.next_at ? ` · 下次约 ${clock(view.next_at).slice(6)}` : ""}
+          </span>
+          <button type="button" className={"qp-chip" + (view?.auto ? " on" : "")} disabled={!view}
+                  title={`开着时后台随机 ${view?.interval_min?.[0] ?? 20}–${view?.interval_min?.[1] ?? 40} 分钟读一次`}
+                  onClick={() => view && save({ auto: !view.auto })}>
+            自动刷新 {view?.auto ? "开" : "关"}
+          </button>
+          <button type="button" className="qp-btn" onClick={refresh} disabled={busy}>
+            <Icon name="regenerate" size={14} className={busy ? "qp-spin" : ""} />{busy ? "正在读…" : "刷新"}
+          </button>
+        </div>
+      </div>
+
+      {err && <div className="qp-alert">{err}</div>}
+
+      {!view ? <div className="qp-skel" /> : neverRead && !busy ? (
+        <div className="qp-empty">
+          <p>还没读过额度。服务启动后几分钟内会自动读一次，也可以现在就读。</p>
+          <button type="button" className="qp-btn primary" onClick={refresh}>现在读一次</button>
+        </div>
+      ) : (
+        <div className="qp-grid">
+          <div className="qp-focus">
+            <div className="qp-focus-hd">
+              <b>{focus && <ProviderMark id={focus.id} label={focus.label} size={24} />}{focus ? focus.label : "暂无可读的额度"}</b>
+              {fw && <span>{fw.label}</span>}
+            </div>
+            <QuotaGauge used={fw ? fw.used_pct : null} level={levelOf(fw?.left_pct, thr)}
+                        caption={fw ? `已用 · 剩 ${Math.round(fw.left_pct)}%` : "—"} sub={fw ? resetIn(fw.resets_at) : undefined} />
+            <div className="qp-thr">
+              <span>提醒阈值</span>
+              {editing ? (
+                <>
+                  <input className="qp-thr-in" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="20,10,5" autoFocus />
+                  <button type="button" className="qp-link" onClick={() => save({ alert_pct: draft.split(/[,，\s]+/).map(Number).filter((n) => n > 0 && n < 100) })}>保存</button>
+                  <button type="button" className="qp-link muted" onClick={() => setEditing(false)}>取消</button>
+                </>
+              ) : (
+                <>
+                  {thr.map((t) => <i key={t}>{t}%</i>)}
+                  <button type="button" className="qp-link" onClick={() => { setDraft(thr.join(",")); setEditing(true); }}>改</button>
+                </>
+              )}
+            </div>
+            <p className="qp-hint">剩余额度跌到这几档时进收件箱；想同时推到飞书等渠道，在「系统配置 → 通知与 AI 预算」里勾上「AI 命令行的订阅额度快用完了」。</p>
+          </div>
+          <div className="qp-list">
+            {providers.map((p) => (
+              <ProviderCard key={p.id} p={p} thresholds={thr} selected={focus?.id === p.id}
+                            onSelect={() => setPick(p.id)} />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

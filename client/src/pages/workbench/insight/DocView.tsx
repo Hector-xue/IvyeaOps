@@ -6,6 +6,7 @@ import { MarkdownReport } from "../../../lib/reportFormat";
 import type { Block, Cell, InsightDoc, Section, Stat, Tone } from "../../../api/insight";
 import TrendChart from "../../../components/TrendChart";
 import { HBars, TrendLine, fmtNum } from "../selection/ui";
+import { visibleTable, type TableBlock as TableB } from "./tableView";
 
 /** 表格超过这么多行先收起，点开看全部（流量词一张表 60 行，全摊开整页太长）。 */
 const FOLD_ROWS = 20;
@@ -108,14 +109,15 @@ function Stats({ items, cols, first }: { items: Stat[]; cols: number; first?: bo
   );
 }
 
-function cellOf(c: Cell): { v: string; tone?: Tone; strong?: boolean; href?: string; sub?: string } {
+function cellOf(c: Cell): { v: string; tone?: Tone; strong?: boolean; href?: string; sub?: string; bar?: number; tip?: string } {
   if (c == null) return { v: "—" };
   if (typeof c === "string" || typeof c === "number") return { v: String(c) };
   return c;
 }
 
-function TableBlock({ b, first }: { b: Extract<Block, { t: "table" }>; first?: boolean }) {
+function TableBlock({ b: full, first }: { b: TableB; first?: boolean }) {
   const [open, setOpen] = useState(false);
+  const b = visibleTable(full);
   const num = new Set(b.num);
   const nowrap = new Set(b.nowrap);
   const rows = open ? b.rows : b.rows.slice(0, FOLD_ROWS);
@@ -136,15 +138,16 @@ function TableBlock({ b, first }: { b: Extract<Block, { t: "table" }>; first?: b
                     const c = cellOf(raw);
                     // 长文本格（评论原文、五点）给个最小宽度：手机上宁可表格横滑，也别把一段话挤成一词一行
                     const cls = [num.has(ci) ? "num" : "", nowrap.has(ci) ? "ins-nowrap" : "", c.tone ? "ins-t-" + c.tone : "",
-                                 c.v.length > 40 ? "ins-long" : ""]
+                                 c.v.length > 40 ? "ins-long" : c.v.length > 10 ? "ins-mid" : ""]
                       .filter(Boolean).join(" ");
                     const body = c.href
                       ? <a href={c.href} target="_blank" rel="noreferrer noopener">{c.v}</a>
                       : c.v;
                     return (
-                      <td key={ci} className={cls || undefined}>
+                      <td key={ci} className={cls || undefined} title={c.tip}>
                         {c.strong ? <b>{body}</b> : body}
                         {c.sub && <span className="ins-sub">{c.sub}</span>}
+                        {c.bar != null && <span className="ins-bar" aria-hidden><i style={{ width: `${Math.round(c.bar * 1000) / 10}%` }} /></span>}
                       </td>
                     );
                   })}

@@ -115,6 +115,18 @@ class AgentDef:
     env: dict[str, str] = field(default_factory=dict)
     # Anything the renderer might want to know, surfaced in caps.
     caps_extra: dict[str, Any] = field(default_factory=dict)
+    # ── 每家不一样的地方写成字段，调用方不再 ``if adef.id == "xxx"``（2026-12-09 解耦复查）──
+    #: 指定模型的参数名（hermes 是 -m，其余 --model）
+    model_flag: str = "--model"
+    #: 恢复会话是子命令（``codex resume <id>``）而不是参数
+    resume_subcommand: str | None = None
+    #: 读它自己配置 / 命令行里真实可用的模型（空 = 读不到，用 static_models）。存函数名，在下面按名查，
+    #: 免得定义表在函数定义之前引用它们。
+    live_models: str = ""
+    #: live_models 给的是完整清单（True）还是只有当前主模型 + 兜底、要拼上 static_models（False）
+    live_models_complete: bool = True
+    #: 读登录状态的函数名（空 = 不报 caps.authenticated）
+    auth_probe: str = ""
 
 
 AGENT_DEFS: dict[str, AgentDef] = {
@@ -154,6 +166,8 @@ AGENT_DEFS: dict[str, AgentDef] = {
         resume_flag="--resume",
         prompt_regex=r"hermes ?[>›❯]\s*$",
         caps_extra={"supports_oneshot": True, "supports_resume": True},
+        model_flag="-m",
+        live_models="hermes", live_models_complete=False,
     ),
     # ---- Codex (OpenAI) -------------------------------------------------
     "codex": AgentDef(
@@ -177,6 +191,8 @@ AGENT_DEFS: dict[str, AgentDef] = {
         # and finally repeats the reply.  Extract just the first model reply.
         chat_extract_pattern=r"\ncodex(?:[^\n]*)?\n(?P<answer>.+?)(?:\ntokens used\n|\Z)",
         caps_extra={"supports_oneshot": True, "supports_resume": True},
+        resume_subcommand="resume",
+        live_models="codex",
     ),
     # ---- Claude Code ----------------------------------------------------
     # The binary is a multi-platform wrapper that picks the linux-x64 native
@@ -217,6 +233,7 @@ AGENT_DEFS: dict[str, AgentDef] = {
         prompt_regex=r"\n[>❯]\s*$",
         env={},
         caps_extra={"supports_oneshot": True, "supports_resume": True},
+        live_models="claude", auth_probe="claude",
     ),
     # ---- Kiro CLI -------------------------------------------------------
     "kiro": AgentDef(
@@ -243,6 +260,7 @@ AGENT_DEFS: dict[str, AgentDef] = {
             r"^>\s+",
         ],
         caps_extra={"supports_oneshot": True, "supports_resume": True},
+        live_models="kiro",
     ),
     # ---- Antigravity (agy) ----------------------------------------------
     "agy": AgentDef(
@@ -358,8 +376,9 @@ def discover_agents() -> list[dict[str, Any]]:
             "binary_found": bin_path is not None,
             **adef.caps_extra,
         }
-        if adef.id == "claude":
-            caps["authenticated"] = _claude_authenticated()
+        probe = _AUTH_PROBES.get(adef.auth_probe)
+        if probe is not None:
+            caps["authenticated"] = probe()
         svc.upsert_agent(
             agent_id=adef.id,
             display_name=adef.display_name,
@@ -387,32 +406,6 @@ def get_agent_def(agent_id: str) -> AgentDef:
     if agent_id not in AGENT_DEFS:
         raise KeyError(f"unknown agent: {agent_id}")
     return AGENT_DEFS[agent_id]
-
-
-def _read_hermes_models() -> list[str]:
-    """Read the actual model(s) hermes is configured to use from its own
-    config.yaml. Returns [primary, fallback, ...] with no duplicates."""
-    import yaml
-    config_path = os.path.join(os.path.expanduser("~"), ".hermes", "config.yaml")
-    try:
-        with open(config_path, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f) or {}
-    except Exception:
-        return []
-    models: list[str] = []
-    # Primary model
-    model_block = cfg.get("model") or {}
-    if isinstance(model_block, dict):
-        m = (model_block.get("default") or "").strip()
-        if m and m not in models:
-            models.append(m)
-    # Fallback providers
-    for fb in cfg.get("fallback_providers") or []:
-        if isinstance(fb, dict):
-            m = (fb.get("model") or "").strip()
-            if m and m not in models:
-                models.append(m)
-    return models
 
 
 def _read_claude_models() -> list[str]:
@@ -522,33 +515,34 @@ def _read_kiro_models() -> list[str]:
         return []
 
 
+def _hermes_models() -> list[str]:
+    from app.services.agent_backends.hermes import configured_models
+    return configured_models()
+
+
+#: AgentDef.live_models / auth_probe 的名字 → 读取函数。live_models_complete=True 的那几家
+#: （codex 模型缓存、kiro --list-models、claude 档位别名）读到的就是完整清单；hermes 只报当前
+#: 主模型 + 兜底，要拼上 static_models。
+_LIVE_MODELS = {"hermes": _hermes_models, "claude": _read_claude_models,
+                "codex": _read_codex_models, "kiro": _read_kiro_models}
+_AUTH_PROBES = {"claude": _claude_authenticated}
+
+
 def _live_models_for(agent_id: str) -> list[str]:
     """Return the agent's actually-configured/available models (live, from
     its own config or CLI). Empty when no live source or the read fails —
     callers fall back to the static list."""
-    if agent_id == "hermes":
-        return _read_hermes_models()
-    if agent_id == "claude":
-        return _read_claude_models()
-    if agent_id == "codex":
-        return _read_codex_models()
-    if agent_id == "kiro":
-        return _read_kiro_models()
-    return []
-
-
-# Agents whose live source is the COMPLETE, authoritative model list
-# (codex models cache, kiro --list-models, claude tier aliases). For these
-# we use the live list as-is. Hermes only reports its configured primary +
-# fallback, so we append its static "other selectable" models after them.
-_LIVE_IS_COMPLETE = {"codex", "kiro", "claude"}
+    adef = AGENT_DEFS.get(agent_id)
+    reader = _LIVE_MODELS.get(adef.live_models) if adef else None
+    return reader() if reader is not None else []
 
 
 def _merge_models(agent_id: str, live: list[str], static: list[str]) -> list[str]:
     """Combine live + static models per agent semantics."""
     if not live:
         return list(static)
-    if agent_id in _LIVE_IS_COMPLETE:
+    adef = AGENT_DEFS.get(agent_id)
+    if adef is None or adef.live_models_complete:
         return list(live)
     merged = list(live)
     for m in static:
@@ -615,23 +609,17 @@ def build_argv(
     else:
         raise ValueError(f"bad mode: {mode}")
 
-    if model and adef.id != "hermes":
-        # Most agents take --model; hermes uses -m and may already have one
-        # in argv (we let the user-side model flow win).
-        # In chat mode some agents must skip the model flag entirely.
-        if not (mode == "chat" and adef.chat_skip_model):
-            argv.extend(["--model", model])
-    elif model and adef.id == "hermes":
-        if not (mode == "chat" and adef.chat_skip_model):
-            argv.extend(["-m", model])
+    # 模型参数名每家不一样（AgentDef.model_flag）；chat 模式下有的家不能带（chat_skip_model）
+    if model and not (mode == "chat" and adef.chat_skip_model):
+        argv.extend([adef.model_flag, model])
 
     if resume_id and adef.resume_strategy == "flag" and adef.resume_flag:
-        if adef.id == "codex":
+        if adef.resume_subcommand:
             # `codex resume <id>` — subcommand form, not a flag. The
             # previous `--last` hardcode ignored the actual id; we now
             # pass the session id explicitly so users get the rollout
             # they picked from the sidebar.
-            argv = [bin_path, "resume", resume_id]
+            argv = [bin_path, adef.resume_subcommand, resume_id]
         else:
             argv.extend([adef.resume_flag, resume_id])
 

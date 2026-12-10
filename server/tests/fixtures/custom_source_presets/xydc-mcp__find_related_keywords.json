@@ -1,0 +1,177 @@
+{
+ "cost_credits": 2,
+ "data": {
+  "dateRange": {
+   "fromDate": "2026-11-29",
+   "toDate": "2026-12-05"
+  },
+  "list": [
+   {
+    "country": "US",
+    "matchType": "exactMatch",
+    "searchTerm": "yoga mat",
+    "searchTermInfo": {
+     "abaReport": {
+      "clickShare": "0.2689",
+      "conversionShare": "0.1755",
+      "reportFromDate": "2026-11-29",
+      "reportToDate": "2026-12-05",
+      "searchFrequencyRank": 312,
+      "topAsins": {
+       "asins": [
+        {
+         "asin": "B01LP0U5X0",
+         "clickShare": "0.1538",
+         "conversionShare": "0.1123"
+        },
+        {
+         "asin": "B0C7SFV8RH",
+         "clickShare": "0.0586",
+         "conversionShare": "0.0345"
+        },
+        {
+         "asin": "B07H9PDL2Y",
+         "clickShare": "0.0565",
+         "conversionShare": "0.0287"
+        }
+       ],
+       "reportFromDate": "2026-11-29",
+       "reportToDate": "2026-12-05"
+      },
+      "weeklySearchVolume": 147310
+     },
+     "adjustedClickConversionRate": "0.10691838",
+     "competitiveDifficulty": {
+      "tier": "normal",
+      "value": 78
+     },
+     "cpc": {
+      "maxSuggestedBid": "1.97",
+      "minSuggestedBid": "1.10",
+      "value": "1.57"
+     },
+     "organicRotationRate": {
+      "tier": "ultraHigh",
+      "value": "2.5"
+     },
+     "tags": []
+    },
+    "searchTermZh": "瑜伽垫"
+   },
+   {
+    "country": "US",
+    "matchType": "exactMatch",
+    "searchTerm": "yoga mats",
+    "searchTermInfo": {
+     "abaReport": {
+      "clickShare": "0.1897",
+      "conversionShare": "0.1074",
+      "reportFromDate": "2026-11-29",
+      "reportToDate": "2026-12-05",
+      "searchFrequencyRank": 29063,
+      "topAsins": {
+       "asins": [
+        {
+         "asin": "B01LP0U5X0",
+         "clickShare": "0.0852",
+         "conversionShare": "0.0599"
+        },
+        {
+         "asin": "B07H9PDL2Y",
+         "clickShare": "0.0556",
+         "conversionShare": "0.0227"
+        },
+        {
+         "asin": "B0C7SFV8RH",
+         "clickShare": "0.0489",
+         "conversionShare": "0.0248"
+        }
+       ],
+       "reportFromDate": "2026-11-29",
+       "reportToDate": "2026-12-05"
+      },
+      "weeklySearchVolume": 6827
+     },
+     "adjustedClickConversionRate": "0.101429425",
+     "competitiveDifficulty": {
+      "tier": "normal",
+      "value": 75
+     },
+     "cpc": {
+      "maxSuggestedBid": "1.86",
+      "minSuggestedBid": "1.15",
+      "value": "1.53"
+     },
+     "organicRotationRate": {
+      "tier": "ultraHigh",
+      "value": "2.6"
+     },
+     "tags": []
+    },
+    "searchTermZh": "瑜伽垫"
+   },
+   {
+    "country": "US",
+    "matchType": "exactMatch",
+    "searchTerm": "yoga mat'",
+    "searchTermInfo": {
+     "abaReport": {
+      "clickShare": "0.2598",
+      "conversionShare": "0.0769",
+      "reportFromDate": "2026-11-29",
+      "reportToDate": "2026-12-05",
+      "searchFrequencyRank": 733578,
+      "topAsins": {
+       "asins": [
+        {
+         "asin": "B01LP0U5X0",
+         "clickShare": "0.1181",
+         "conversionShare": "0.0769"
+        },
+        {
+         "asin": "B01LP0UX9G",
+         "clickShare": "0.0866",
+         "conversionShare": "0"
+        },
+        {
+         "asin": "B07JQCVBBZ",
+         "clickShare": "0.0551",
+         "conversionShare": "0"
+        }
+       ],
+       "reportFromDate": "2026-11-29",
+       "reportToDate": "2026-12-05"
+      },
+      "weeklySearchVolume": 244
+     },
+     "adjustedClickConversionRate": null,
+     "competitiveDifficulty": {
+      "tier": "normal",
+      "value": 69
+     },
+     "cpc": {
+      "maxSuggestedBid": "1.51",
+      "minSuggestedBid": "0.90",
+      "value": "1.25"
+     },
+     "organicRotationRate": {
+      "tier": "ultraHigh",
+      "value": "2.2"
+     },
+     "tags": []
+    },
+    "searchTermZh": "瑜伽垫"
+   }
+  ],
+  "page": 1,
+  "pageSize": 30,
+  "tagTotal": [
+   {
+    "count": 2,
+    "tag": "highPotentialSearchTerm"
+   }
+  ],
+  "total": 648
+ },
+ "status": 200
+}

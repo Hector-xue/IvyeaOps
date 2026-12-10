@@ -33,6 +33,8 @@ EVENTS: Dict[str, str] = {
     "automation.report": "自动化跑出了新的要处理的事",
     "approval.needed": "有操作在等你确认",
     "connection.failed": "数据源连不上或接口变了（如领星凭证失效、Sorftime 改了返回格式）",
+    # 不进 DEFAULT_EVENTS：不做设置的老用户和以前一样，想收就在通知设置里勾上
+    "quota.low": "AI 命令行的订阅额度快用完了（Claude Code / Codex 等，按服务器监控里设的阈值）",
 }
 
 # 默认只发"需要你动手"的两类。见模块开头第二条。

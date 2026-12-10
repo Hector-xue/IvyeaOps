@@ -47,6 +47,7 @@ from app.routers import schedules as schedules_router
 from app.routers import assistant as assistant_router
 from app.routers import help as help_router
 from app.routers import hub_settings as hub_settings_router
+from app.routers import global_agent as global_agent_router
 from app.routers import data_sources as data_sources_router
 from app.routers import projects as projects_router
 from app.routers import git as git_router
@@ -409,6 +410,14 @@ async def lifespan(app: FastAPI):
         _health_task = None
         logger.warning("source health scheduler skipped: %s", e)
 
+    # AI 命令行额度：随机 20–40 分钟读一次（服务器监控 → AI 额度），可在面板上关掉。
+    try:
+        from app.services.quota.service import scheduler_loop as _quota_loop
+        _quota_task = None if skip_bg else asyncio.create_task(_quota_loop(), name="quota-monitor")
+    except Exception as e:
+        _quota_task = None
+        logger.warning("quota scheduler skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -445,7 +454,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task):
+                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):
@@ -467,6 +476,12 @@ async def lifespan(app: FastAPI):
         logger.warning("pty manager shutdown error: %s", e)
     logger.info("stopped")
 
+
+# 组装根：把共享层（共享层接入点 / 外部智能体说明 / 知识库检索）装进 agent_backends 的端口。
+# 适配器只认端口、不 import 共享层 —— 依赖方向见 agent_backends/ops_port.py。
+from app.services.shared_layer import port as _shared_layer_port  # noqa: E402
+
+_shared_layer_port.install()
 
 app = FastAPI(
     title="IvyeaOps",
@@ -726,6 +741,7 @@ app.include_router(skill_tools_router.router, prefix="/api/skill-tools", tags=["
 app.include_router(schedules_router.router, prefix="/api", tags=["schedules"], dependencies=[Depends(require_module("agents"))])
 # --- Admin-only: config / other users / infra (never grantable) ---
 app.include_router(hub_settings_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
+app.include_router(global_agent_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
 app.include_router(data_sources_router.router, prefix="/api", tags=["data-sources"], dependencies=_ADMIN)
 app.include_router(projects_router.router, prefix="/api", tags=["projects"], dependencies=_ADMIN)
 app.include_router(git_router.router, prefix="/api", tags=["git"], dependencies=_ADMIN)

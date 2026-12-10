@@ -93,6 +93,8 @@ def test_report_from_the_console_uses_the_main_brain_without_tools(monkeypatch):
     sent = {}
 
     class Resp:
+        status_code = 200
+
         async def __aenter__(self):
             return self
 
@@ -122,21 +124,26 @@ def test_report_from_the_console_uses_the_main_brain_without_tools(monkeypatch):
 
     from app.services import ivyea_agent_service
     monkeypatch.setattr(ivyea_agent_service, "ensure_available", lambda: {"available": True})
-    monkeypatch.setattr(ai_synthesis_service.httpx, "AsyncClient", Client)
-    monkeypatch.setattr(ai_synthesis_service, "_text_provider_chain", lambda: ["ivyea-agent"])
+    from app.services.agent_backends import ivyea as ivyea_backend
+    from app.services.agent_backends import registry
+    monkeypatch.setattr(ivyea_backend.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(registry, "current_id", lambda: "ivyea")
     monkeypatch.setattr(ai_synthesis_service, "_build_prompt", lambda *a, **k: "p")
 
     async def run():
         return [(p, c) async for p, c in ai_synthesis_service.synthesize("keyword", "q", "US", {})]
 
     out = asyncio.run(run())
-    assert ("ivyea-agent", "# 报告") in out
+    assert ("ivyea", "# 报告") in out
     assert sent["use_tools"] is False and "ops_bridge" not in sent
 
 
-def test_default_text_chain_leads_with_ivyea_agent():
-    # Direction 1: panels default to IvyeaAgent (chain order), even with no config set.
-    assert ai_synthesis_service._text_provider_chain()[0] == "ivyea-agent"
+def test_default_text_chain_leads_with_ivyea_agent(monkeypatch):
+    # 没选过全局智能体（老用户/新装）就是 IvyeaAgent —— 改默认不能打断不做设置的人
+    from app.core import hub_settings
+    real = hub_settings.get
+    monkeypatch.setattr(hub_settings, "get", lambda k, d=None: "" if k == "global_agent" else real(k, d))
+    assert ai_synthesis_service._text_provider_chain()[0] == "ivyea"
 
 
 def test_market_data_source_dispatch(monkeypatch, tmp_path):

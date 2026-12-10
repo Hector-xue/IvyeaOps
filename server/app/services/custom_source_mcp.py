@@ -14,8 +14,12 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json as _json
 import logging
+import re
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode, urlparse, urlunparse
@@ -53,6 +57,65 @@ _META_KEYS = {
 
 class CustomSourceError(RuntimeError):
     """调用自定义源失败 —— 消息会原样显示给用户，写清楚是哪一步坏的。"""
+
+
+# ── 限速：不让用户填「每分钟多少次」，撞一次限流就自己学会 ─────────────────────
+#
+# Helium 10 官方 MCP 每分钟 60 次（自动配置一轮几十次调用、看板一次刷新十几个卡片，很容易撞上）。
+# 撞上时：按对方给的 Retry-After 等一会儿重试一次；同时记下「这个端点一分钟大概只让这么多」，
+# 之后对它的调用先排队、不再撞。按端点记，不按源的名字记；只在进程内存里（重启就重学，代价是撞一次）。
+
+_RATE_WINDOW = 60.0
+_RATE_WAIT_MAX = 60.0
+_RATE_TEXT = re.compile(r"rate.?limit|too many requests|\b429\b|请求过于频繁|调用过于频繁|限流", re.I)
+_recent: Dict[str, deque] = {}
+_learned_cap: Dict[str, int] = {}
+_pace_locks: Dict[str, asyncio.Lock] = {}
+
+
+class RateLimited(CustomSourceError):
+    def __init__(self, message: str, retry_after: Optional[float] = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _rate_key(cfg: Dict[str, Any]) -> str:
+    u = urlparse(str(cfg.get("url") or ""))
+    return f"{u.netloc}{u.path}".lower()
+
+
+def _window(key: str, now: float) -> deque:
+    q = _recent.setdefault(key, deque())
+    while q and now - q[0] > _RATE_WINDOW:
+        q.popleft()
+    return q
+
+
+async def _pace(key: str) -> None:
+    """学到上限的端点：一分钟内的调用到了上限就等最早那次滑出窗口。没学到的不排队。"""
+    lock = _pace_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        cap = _learned_cap.get(key)
+        q = _window(key, time.monotonic())
+        while cap and len(q) >= cap:
+            await asyncio.sleep(max(0.05, _RATE_WINDOW - (time.monotonic() - q[0]) + 0.05))
+            q = _window(key, time.monotonic())
+        q.append(time.monotonic())
+
+
+def _learn_limit(key: str) -> int:
+    """撞了限流：这一分钟里已经发了多少次，就把上限定在比它少一点。"""
+    used = len(_window(key, time.monotonic()))
+    cap = max(5, used - 2)
+    _learned_cap[key] = min(cap, _learned_cap.get(key, cap))
+    return _learned_cap[key]
+
+
+def _retry_after(value: Any) -> Optional[float]:
+    try:
+        return max(1.0, min(float(value), _RATE_WAIT_MAX))
+    except (TypeError, ValueError):
+        return None
 
 
 def _endpoint(cfg: Dict[str, Any]) -> str:
@@ -285,6 +348,8 @@ async def _rpc(state: Dict[str, Any], method: str, params: Dict[str, Any]) -> Di
         })
     except httpx.HTTPError as exc:
         raise CustomSourceError(f"连接失败：{exc}") from exc
+    if resp.status_code == 429:
+        raise RateLimited(f"HTTP 429：{resp.text[:160]}", _retry_after(resp.headers.get("Retry-After")))
     if resp.status_code >= 400:
         raise CustomSourceError(f"HTTP {resp.status_code}：{resp.text[:200]}")
     body = parse_body(resp.text)
@@ -293,6 +358,7 @@ async def _rpc(state: Dict[str, Any], method: str, params: Dict[str, Any]) -> Di
     if body.get("error"):
         error = body["error"]
         message = error.get("message") if isinstance(error, dict) else error
+        _raise_if_rate_limited(method, str(message or ""))
         raise CustomSourceError(f"服务器返回错误：{message}")
     return body.get("result") or {}
 
@@ -309,6 +375,29 @@ async def list_tools(state: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 async def call_tool(state: Dict[str, Any], tool: str, arguments: Dict[str, Any]) -> Any:
+    """调一个工具。撞了限流就按对方说的等一会儿重试一次，并记住这个端点的上限（见上面「限速」）。"""
+    key = _rate_key(state.get("cfg") or {})
+    for attempt in (1, 2):
+        await _pace(key)
+        try:
+            return await _call_tool_once(state, tool, arguments)
+        except RateLimited as exc:
+            cap = _learn_limit(key)
+            if attempt == 2:
+                raise CustomSourceError(f"{tool}：对方限流（每分钟约 {cap} 次），等一分钟再试") from exc
+            wait = exc.retry_after or 20.0
+            logger.info("自定义源 %s 限流，%.0f 秒后重试一次（之后每分钟最多 %d 次）", key, wait, cap)
+            await asyncio.sleep(wait)
+    raise AssertionError("unreachable")
+
+
+def _raise_if_rate_limited(tool: str, text: str) -> None:
+    if _RATE_TEXT.search(text or ""):
+        m = re.search(r"(?:retry|try again)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*s", text or "", re.I)
+        raise RateLimited(f"{tool}：{text.strip()[:160]}", _retry_after(m.group(1)) if m else None)
+
+
+async def _call_tool_once(state: Dict[str, Any], tool: str, arguments: Dict[str, Any]) -> Any:
     result = await _rpc(state, "tools/call", {"name": tool, "arguments": arguments or {}})
     content = result.get("content") or []
     text = ""
@@ -318,6 +407,7 @@ async def call_tool(state: Dict[str, Any], tool: str, arguments: Dict[str, Any])
                 text = part.get("text") or ""
                 break
     if result.get("isError"):
+        _raise_if_rate_limited(tool, text)
         raise CustomSourceError(f"{tool}：{(text or '工具返回错误')[:200]}")
     if not text:
         # 有的服务器把结构化结果放 structuredContent，没有 text 内容

@@ -817,7 +817,7 @@ body > section.ivyea-agent-panel {
 
 /* ── 悬浮钮 ── */
 body > button.ivyea-agent-fab {
-  width: 44px; height: 44px; right: 20px; bottom: 20px; opacity: 1;
+  width: 44px; height: 44px; right: 20px; bottom: calc(20px + var(--fab-lift, 0px)); opacity: 1;
   border: 1px solid color-mix(in srgb, var(--ag-ink) 8%, transparent);
   background: var(--ag-surface);
   box-shadow: 0 2px 6px rgb(16 24 20 / .06), 0 10px 24px -8px rgb(16 24 20 / .18);
@@ -927,7 +927,7 @@ body > section.ivyea-agent-panel .ivyea-agent-history-empty { padding: 32px 12px
 
 /* ── 手机（≤640）：底部升起的面板 ── */
 @media (max-width: 640px) {
-  body > button.ivyea-agent-fab { width: 48px; height: 48px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+  body > button.ivyea-agent-fab { width: 48px; height: 48px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom) + var(--fab-lift, 0px)); }
   .ivyea-agent-scrim { display: block; position: fixed; inset: 0; z-index: 2398; background: rgb(17 23 20 / .32); animation: ivyeaAgentFade .2s ease; }
   @keyframes ivyeaAgentFade { from { opacity: 0; } to { opacity: 1; } }
   body > section.ivyea-agent-panel, body > section.ivyea-agent-panel.is-wide {

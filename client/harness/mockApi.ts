@@ -91,6 +91,10 @@ const CLI_SESSIONS = [
   { id: "c2", title: "改名过的终端会话", preview: "看下 nginx 配置", turns: 3,
     updated: Math.floor((now - 27 * 3600_000) / 1000),
     workspace: "", owner: "admin", source: "cli", indexed: true, cwd: "/etc/nginx" },
+  // 外部智能体跑的任务台会话（ops 自己存，id 以 ext- 开头；字段照抄 agent_console._external_rows）
+  { id: "ext-claude-0a1b2c3d4e5f6789", title: "帮我看看这个 ASIN 的广告结构", preview: "帮我看看这个 ASIN 的广告结构",
+    turns: 2, updated: Math.floor((now - 2 * 3600_000) / 1000),
+    workspace: "", owner: "admin", source: "console", indexed: true, cwd: "", agent: "Claude Code" },
 ];
 
 /** 一轮真实形态的问答：有执行过程、有 markdown 正文、有表格和代码块。 */
@@ -283,7 +287,34 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/ad-audit/list", () => ({ items: [AD_RUN()], busy: !auditStop.adrun0000001 })],
   ["/ad-audit/adrun0000001", AD_RUN],
   ["/ad-audit/adrun0000001/cancel", () => ((auditStop.adrun0000001 = true), { cancelling: true })],
-  ["/insight/kinds", { configured: true, kinds: [] }],
+  // 深度分析的数据源选项：竞品反查 / Listing 改写三家都能选；其余只能 Sorftime，别家灰掉写原因
+  ["/insight/kinds", (() => {
+    const all = (only?: string) => [
+      { id: "sorftime", label: "Sorftime", unit: "点", ready: true, note: "" },
+      { id: "helium10", label: "Helium 10", unit: "次额度", ready: !only, note: only ? `这项分析${only}` : "" },
+      { id: "xiyou", label: "西柚", unit: "积分", ready: false,
+        note: only ? `这项分析${only}` : "到「系统配置 → 数据源」添加西柚（填 MCP Token）" },
+    ];
+    const k = (key: string, label: string, only?: string) => ({ key, label, group: "deep", steps: [], sources: all(only) });
+    return { configured: true, kinds: [
+      k("deep_keyword", "关键词竞争", "要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）"),
+      k("deep_competitor", "竞品反查"), k("deep_traffic", "流量异动", "要 Sorftime 的按天销量 / 价格 / 排名走势"),
+      k("deep_reviews", "评论聚类", "要 Sorftime 的评论原文"), k("deep_listing", "Listing 改写"),
+    ] };
+  })()],
+  // 报告表单的三个选择器：没就绪的也要列出来并灰掉（e2e/keyword-strategy-form.mjs 钉住）
+  ["/insight/options", {
+    sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "", unit: "点" },
+              { id: "helium10", label: "Helium 10", ready: true, note: "", unit: "次额度" },
+              { id: "xiyou", label: "西柚", ready: false, note: "到「系统配置 → 数据源」添加西柚（填 MCP Token）", unit: "积分" }],
+    default_source: "sorftime",
+    extra_sources: [{ id: "sif", label: "西柚", ready: true, note: "" },
+                    { id: "sellersprite", label: "卖家精灵", ready: false, note: "没配 API Key（系统配置 → 数据源）" }],
+    agents: [{ id: "ivyea", label: "Ivyea Agent", ready: true, note: "", current: true },
+             { id: "claude", label: "Claude Code", ready: true, note: "" },
+             { id: "codex", label: "Codex", ready: false, note: "本机没装 codex 命令" }],
+    current_agent: "ivyea",
+  }],
   ["/insight/jobs", (url: string) => {
     const q = new URLSearchParams(url.split("?")[1] || "");
     const kinds = (q.get("kind") || "").split(",").filter(Boolean);
@@ -1256,7 +1287,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 键是 "/listing/..."（见 reply()：按 baseURL+url 匹配）。
   // 这里只铺到"能打开视觉步骤并看到一份方案"为止——目的就是验降级横幅这类
   // 只在特定状态下才出现的界面，它们此前在验证台里根本渲染不出来。
-  ["/listing/projects/p-demo/reference-images", { uploaded: [], scraped: [] }],
+  // ?lst=full：多张产品真值（带角色）+ 分析里的看图失败原因 + 文案里的竞品拆解
+  ["/listing/projects/p-demo/reference-images", () => (lstFull() ? LST_REFS_VIEW() : { uploaded: [], scraped: [] })],
   ["/listing/projects/p-demo/jobs", { active: null, jobs: [] }],
   ["/listing/projects/p-demo", () => ({
     id: "p-demo", asin: "B0DEMO0001", marketplace: "US", status: "planned",
@@ -1267,8 +1299,13 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       title: "便携旅行收纳箱", bullets: ["硬壳防摔", "可扩容 8L"], images: [],
       reference_images: ["/art/bg.png"], scrape_source: "sorftime",
       full_images_available: false, browser_available: false,
+      scrape_notes: ["Amazon 直连 5 次都被反爬拦截", "本机没装 Chrome / Chromium，跳过浏览器渲染"],
     }),
-    analysis_data: null, copy_result: null, copy_job_id: null,
+    analysis_data: lstFull() ? JSON.stringify({
+      ai_analysis: "{\"usp\": [\"硬壳防摔\"]}", image_insights: "图 1：白底正面，硬壳 + 双拉链。\n图 2：侧面厚度约 9cm。",
+      vision_label: "Claude Code 直接看", vision_errors: ["1 张图读取/下载失败，没参与看图"],
+    }) : null,
+    copy_result: lstFull() ? JSON.stringify(LST_COPY) : null, copy_job_id: null,
     creative_sets: JSON.stringify({ gallery: DEMO_PLAN }),
   })],
   ["/listing/projects", [{
@@ -1316,11 +1353,40 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { path: "amazon/policy/eu-vat-jct-registration-and-filing-checklist.md", name: "欧盟 VAT / 日本 JCT 注册与申报核对清单", category: "policy", size: 6144, mtime: 1755321000, summary: "跨站点税务注册与申报" },
   ] }],
   ["/brain/uploads", { uploads: [] }],
-  ["/brain/chat/status", { configured: true, provider: "ivyea-agent", model: "deepseek-v4-pro" }],
+  // 与 brain_chat_service.chat_model_status 同形：home = 由知识库的家答，label 给人看
+  ["/brain/chat/status", { configured: true, home: true, label: "IvyeaAgent 内置知识库", provider: "ivyea-agent",
+                           model: "deepseek-v4-pro", mode: "native" }],
   ["/brain/overview", { ready: { db_ready: true, embed_ready: true, actions: [], hint: "" }, counts: {} }],
   // 服务器监控 / 资讯 / 分析工具：字段名照抄各自的 response model。
   // 这三个页面此前在验证台里整页崩溃 —— 那是 mock 缺字段，不是页面坏了；
   // 但也说明它们在真实降级场景下同样脆弱（见 CHANGELOG 的加固条目）。
+  // AI 额度（components/quota）。四家的状态照 2026-12-09 本机真跑的结果摆：
+  // Claude 正常两个窗口、Codex 登录失效、Antigravity 只有周窗口、Grok 没登录 —— 正常 / 出错两种卡都要看得到。
+  // 账号是虚构的（真实账号是用户的私人邮箱）。时间按「现在」往后推，倒计时才是活的。
+  ["/monitor/quota", () => {
+    const now = Date.now() / 1000;
+    const win = (key: string, label: string, used: number, inH: number, scope = "") =>
+      ({ key, label, used_pct: used, left_pct: Math.round((100 - used) * 100) / 100, resets_at: now + inH * 3600, scope });
+    return {
+      providers: [
+        { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17,
+          windows: [win("session", "当前会话（5 小时）", 83, 2.6), win("weekly", "本周（全部模型）", 56, 129, "全部模型")],
+          fetched_at: now - 420, took_ms: 4800 },
+        { id: "codex", label: "Codex", status: "error", windows: [], left_pct: null, error_kind: "auth_expired",
+          error: "Codex 的登录失效了", next_step: "在服务器终端运行 codex login 重新登录",
+          raw: "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; content-type=application/json; body={\"error\":{\"message\":\"Could not parse your authentication token. Please try signing in again.\"}}",
+          fetched_at: now - 420, took_ms: 2700 },
+        { id: "antigravity", label: "Antigravity", status: "ok", plan: "", account: "", left_pct: 45.11,
+          windows: [win("weekly:gemini models", "本周 · Gemini Models", 54.89, 150.8, "Gemini 4 Hydrogen")],
+          fetched_at: now - 420, took_ms: 5700 },
+        { id: "grok", label: "Grok", status: "error", windows: [], left_pct: null, error_kind: "not_logged_in",
+          error: "Grok 没登录", next_step: "在服务器终端运行 grok login", raw: "Authentication required",
+          fetched_at: now - 420, took_ms: 8300 },
+      ],
+      refreshed_at: now - 420, next_at: now + 23 * 60, auto: true, thresholds: [20, 10, 5], interval_min: [20, 40],
+      low: [{ provider: "claude", key: "session", threshold: 20 }],
+    };
+  }],
   ["/monitor/snapshot", {
     cpu: { percent: 12.5, count: 2, load_1m: 0.4, load_5m: 0.3, load_15m: 0.2 },
     memory: { total: 3999997952, used: 2200000000, available: 1700000000, percent: 55.1, percent_used_raw: 58.2 },
@@ -1920,6 +1986,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         body: "该词 ACOS 90% 纯烧钱，否定", ts: now - 3600000, link: "/store?tab=tickets&focus=t1", sticky: true, read: false },
       { id: "alert:1", kind: "alert", level: "warn", title: "自有 折叠台灯 · 大类排名变了", body: "1820 → 2540（US）",
         ts: now - 7200000, link: "/asin/B0DEMO0001?marketplace=US", read: false },
+      // 额度提醒：形状照 quota.service.inbox_items（剩 17% → 落在 20% 档）
+      { id: "quota:claude:session:556000:20", kind: "quota", level: "warn", title: "Claude Code 当前会话（5 小时）额度只剩 17%",
+        body: "约 2 小时 35 分后重置（12-10 01:30）。", ts: now - 420000, link: "/servmon#quota", sticky: false, read: false },
       { id: "run:1", kind: "schedule", level: "info", title: "定时任务「每日广告巡检」跑完了",
         body: "3 个活动 ACOS 超目标，建议降低 2 个关键词竞价。", ts: now - 86400000, link: "/schedules", read: false },
       { id: "alert:2", kind: "alert", level: "info", title: "竞品 B0DEMO0009 · 价格变了", body: "29.99 → 24.99（US）",
@@ -2058,8 +2127,56 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return { ...(CONNS().find((c) => c.id === id) || CONNS()[0]), checked_at: Date.now() / 1000 };
   }],
   ["/connections", () => ({ items: CONNS(), checking: [] })],
+  // 系统配置 → 智能体。五家各给一种状态：全局就绪 / 就绪能看图 / 没登录 / 就绪但共享层没接 / 没装。
+  ["/global-agent/", (url: string) => {
+    const id = url.split("/global-agent/")[1]?.split("/")[0] || "";
+    if (url.includes("/shared")) return { connected: !!GA.shared[id], builtin: false };
+    if (url.includes("/probe")) {
+      return { agent: id, label: id, text: { ok: true, reply: "可用", seconds: 2.3 },
+               ...(id === "claude" || id === "antigravity" ? { vision: { ok: true, reply: "红色", seconds: 1.8 } } : {}) };
+    }
+    return {};
+  }],
+  ["/global-agent", () => GA_VIEW()],
+  // 任务台模型位（与后端 global_agent.console_brief 同形）：跟着 GA.current 变，验「切了智能体模型位马上变」
+  ["/ivyea-agent/console/agent", () => {
+    const cur = GA_VIEW().items.find((r) => r.selected)!;
+    const model = GA.models[cur.id] || String(cur.model || "");
+    return { agent: cur.id, label: cur.label, chip: model || cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
+             per_turn_model: !!cur.capabilities.native_console, ready: cur.ready };
+  }],
   ["/health", { version: "1.6.1" }],
 ];
+
+/** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
+const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
+             models: {} as Record<string, string> };
+
+function GA_VIEW() {
+  // 与后端 Capabilities.to_dict() 同形：随 ops 打包的那一家自带共享层 / 知识库 / 视觉链、模型在 ops 的 AI 模型里配
+  const caps = (vision: boolean, builtin = false) => ({ text: true, vision, tools: true, sessions: true, permissions: true,
+    questions: builtin, rewind: builtin, inject: builtin, native_skills: builtin, builtin_shared: builtin,
+    model_override: !builtin, native_console: builtin, native_knowledge: builtin, vision_chain: builtin });
+  const row = (id: string, label: string, over: Record<string, unknown>) => ({
+    id, label, installed: true, path: `/usr/local/bin/${id}`, version: "", logged_in: true, account: "", model: "",
+    ready: true, problem: "", fix: "", capabilities: caps(true), selected: GA.current === id,
+    model_override: GA.models[id] || "", shared_layer: id === "ivyea" ? true : null, ...over,
+  });
+  const items = [
+    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash", capabilities: caps(true, true) }),
+    row("claude", "Claude Code", { version: "2.1.337", account: "Claude 账号" }),
+    row("codex", "Codex", { version: "0.142.5", logged_in: false, ready: false,
+                            problem: "装好了，还没登录", fix: "在服务器终端运行 codex login" }),
+    row("antigravity", "Antigravity", { version: "1.5.27" }),
+    row("hermes", "Hermes", { installed: false, ready: false, path: "", problem: "没安装", fix: "按 Hermes 官方说明安装",
+                              capabilities: caps(false) }),
+  ];
+  const cur = items.find((r) => r.selected)!;
+  const vision = cur.capabilities.vision_chain
+    ? { kind: "chain", tier: 2, label: "看图模型代看 · Qwen/Qwen3-VL-32B-Instruct", by: cur.label, agent: cur.id }
+    : { kind: "agent", tier: 1, label: `主脑直读 · ${cur.label}`, by: cur.label, agent: cur.id };
+  return { current: GA.current, items, vision };
+}
 
 function CONNS() {
   const t = Date.now() / 1000 - 600;
@@ -2216,6 +2333,45 @@ const injected: { id: string; text: string }[] = [];
  */
 const stopped = { at: 0 };
 
+// ── Listing ?lst=full ─────────────────────────────────────────────────────
+const lstFull = () => new URLSearchParams(location.search).get("lst") === "full";
+const LST_ROLES: Record<string, string> = {
+  primary: "主图", angle: "角度", detail: "细节", package: "包装",
+  in_use: "使用中", scale: "尺寸", other: "其他",
+};
+const LST = { roles: { "white.png": "primary", "side.png": "angle", "zip.png": "other" } as Record<string, string> };
+function LST_REFS_VIEW() {
+  return {
+    scraped: [], white_product_source: "/api/listing/images/p-demo/white.png", roles: LST_ROLES,
+    uploaded: Object.entries(LST.roles).map(([filename, role]) => ({
+      filename, url: "/art/bg.png", white_ready: role === "primary", role })),
+  };
+}
+const LST_COPY = {
+  rationale: "标题只写它是什么，防摔/扩容挪到商品亮点。",
+  titles: ["Hard Shell Travel Organizer Case, Expandable 8L Packing Cube for Carry-On"],
+  highlights: "Shockproof Hard Shell, Expands to 8L, Water-Resistant Zipper, Fits Carry-On, 2 Mesh Pockets",
+  bullets_a: ["[DROP-PROOF SHELL]: keeps chargers safe"], compliance_notes: [],
+  competitor: {
+    available: true,
+    competitors: [
+      { asin: "B0COMP0001", title: "Travel Organizer Bag Electronics Cable Organizer Case Waterproof Double Layer Portable Storage Bag for Cords Chargers Phone USB SD Card",
+        bullets: ["DOUBLE LAYER: lots of room"], image_notes: "图 1 白底；图 2 信息图标出 12 个格子；图 3 场景：背包里。",
+        structure: { title_len: 131, title_over_limit: true, bullet_count: 5, bullets_with_header: 5, bullet_avg_len: 210 } },
+      { asin: "B0COMP0002", title: "Hard Travel Case for Cables", bullets: ["fits all cables"],
+        structure: { title_len: 27, title_over_limit: false, bullet_count: 5, bullets_with_header: 0, bullet_avg_len: 96 } },
+    ],
+    common_terms: [{ term: "travel", competitors: 2 }, { term: "case", competitors: 2 }, { term: "cable", competitors: 2 }],
+    teardown: {
+      competitors: [{ asin: "B0COMP0001", title_formula: "品类+用途+材质+结构+适配清单", angles: ["容量大"], weaknesses: ["标题 131 字符，新规下会被截"] }],
+      shared_playbook: ["都在拼容量和格子数"], gaps: ["没人讲抗摔（硬壳 vs 软包）", "没人给出扩容后的尺寸"],
+      title_advice: "前 60 字符放 Hard Shell + Travel Organizer，别堆适配清单",
+      highlights_advice: "放 Shockproof / Expandable 8L / Water-Resistant 这些标题放不下的词",
+    },
+    errors: ["B0COMP0003 商品页没抓到（亚马逊反爬或页面结构变了），这一家的文案没拆"],
+  },
+};
+
 /** 装上假适配器。必须在 render 之前调用。 */
 export function installMockApi(): void {
   const reply = (config: { url?: string; baseURL?: string; data?: unknown }) => {
@@ -2231,11 +2387,27 @@ export function installMockApi(): void {
       data: full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
         : full === "/insight/jobs" && post
-        // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）
-        ? insMeta(INS_DONE.find((j) => j.kind === body.kind && (body.kind !== "playbook" || j.params.mode === (body.params?.mode || "keyword"))) || INS_DONE[0])
+        // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）；请求体留给 e2e 核对
+        ? ((window as any).__lastInsightStart = body, insMeta(INS_DONE.find((j) => j.kind === body.kind && (body.kind !== "playbook" || j.params.mode === (body.params?.mode || "keyword"))) || INS_DONE[0]))
         : full === "/selection/jobs" && post
         ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
             steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }
+        : /^\/listing\/projects\/p-demo\/uploaded-image\/[^/]+\/role$/.test(full) && post
+        ? (() => {
+            const name = decodeURIComponent(full.split("/")[5]);
+            const role = String(body.role || "other");
+            if (role === "primary") for (const k of Object.keys(LST.roles)) if (LST.roles[k] === "primary") LST.roles[k] = "angle";
+            LST.roles[name] = role;
+            return LST_REFS_VIEW();
+          })()
+        : full === "/global-agent/select" && post
+        ? ((GA.current = String(body.agent || "ivyea")), (GA.shared[GA.current] = true), { selected: GA.current,
+            shared_layer: GA.current === "ivyea" ? null : { connected: true }, overview: GA_VIEW() })
+        : /^\/global-agent\/[a-z]+\/(connect|disconnect)$/.test(full) && post
+        ? (() => { const [, , id, act] = full.split("/"); GA.shared[id] = act === "connect";
+                   return { connected: GA.shared[id], builtin: false }; })()
+        : /^\/global-agent\/[a-z]+\/model$/.test(full) && post
+        ? (() => { const id = full.split("/")[2]; GA.models[id] = String(body.model || ""); return { agent: id, model: body.model }; })()
         : full.startsWith("/ivyea-agent/chat/inject")
         ? (() => {
             const item = { id: "inj-" + (injected.length + 1), text: String(body.text || "") };

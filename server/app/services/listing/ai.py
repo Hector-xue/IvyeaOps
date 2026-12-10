@@ -1,9 +1,8 @@
-"""Listing 工作台的 AI 入口：统一文本降级链 + 统一视觉链。
+"""Listing 工作台的 AI 入口：文本走全局智能体，看图走看图路由（ai_synthesis_service）。
 
-规则（整改后）：任何文本生成走 run_text_chain（IvyeaAgent 恒为第一位，其余按
-text_ai_providers 配置逐级降级），任何看图任务走 stream_vision 统一视觉链。Apimart 只允许出现在生图
-提交里 —— 它的 /messages 端点对文本/视觉一律 403，历史上把复核与文案兜底接到
-它上面造成了"复核永远失败"的系统性故障，禁止回退到那种写法。
+全局智能体在 系统配置 → 智能体 里选；看图时它自己能看（Claude / Codex / Antigravity）就它看，
+不能看的走看图模型槽。Apimart 只允许出现在生图提交里 —— 它的 /messages 端点对文本/视觉一律 403，
+历史上把复核与文案兜底接到它上面造成了"复核永远失败"的系统性故障，禁止回退到那种写法。
 """
 from __future__ import annotations
 
@@ -15,12 +14,16 @@ logger = logging.getLogger("ivyea.services.listing.ai")
 
 
 def text_chain_label() -> str:
-    """进度条里写「谁在写」。只有主脑一个出口，不再有一串降级顺序。"""
-    return "AI 主脑"
+    """进度条里写「谁在写」：全局智能体的名字。"""
+    try:
+        from app.services.agent_backends import registry
+        return registry.current().label
+    except Exception:  # noqa: BLE001
+        return "AI"
 
 
 async def _call_ai(prompt: str, web_search: bool = True) -> str:
-    """Listing 的文案生成：纯文本、禁工具，走 IvyeaAgent 主脑。"""
+    """Listing 的文案生成：纯文本、禁工具，走全局智能体。"""
     from app.services import ai_synthesis_service
 
     task_prompt = (
@@ -69,13 +72,17 @@ def has_semantic_vision() -> bool:
 
 
 async def _collect_vision(prompt: str, images_b64: list[str]) -> str:
-    """看图，收集文字结果。"""
+    """看图，收集文字结果。看图失败抛 ServiceError（带原因）——以前静默返回空串，
+    调用方把「看图坏了」当成「没东西可看」，分析结果里那一块就悄悄没了。"""
     from app.services import ai_synthesis_service
     parts: list[str] = []
+    errors: list[str] = []
     async for prov, chunk in ai_synthesis_service.stream_vision(prompt, images_b64):
-        if prov != "error":
-            parts.append(chunk)
-    return "".join(parts).strip()
+        (errors if prov == "error" else parts).append(chunk)
+    text = "".join(parts).strip()
+    if not text and errors:
+        raise ServiceError(502, "；".join(errors)[:400])
+    return text
 
 
 def _load_skill_knowledge() -> str:

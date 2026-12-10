@@ -1,8 +1,8 @@
 """审计的「停止」：真的停掉在跑的东西，状态记成 cancelled（不是 done / failed）。
 
-两条路径都要管：
-- 子进程（广告审计 / ASIN 审计的 hermes·codex·claude）：SIGTERM 我们自己起的那个进程；
-- ASIN 审计的 ivyea-agent（HTTP 流）：叫 serve 的 /v1/chat/cancel —— serve 设计成调用方断开
+审计只经 audit_runner 调适配器的 run_task；停止 = 取消那个协程，**由适配器负责让那一家真停**：
+- 命令行那几家（CliRun）：杀掉起的那个进程树；
+- IvyeaAgent（serve 的 HTTP 流）：叫 serve 的 /v1/chat/cancel —— serve 设计成调用方断开
   不打断轮次，光断开连接它会接着跑、接着扣数据源的点。
 """
 from __future__ import annotations
@@ -44,104 +44,107 @@ async def _wait(pred, seconds=10.0):
     return False
 
 
+class _SleepyCli:
+    """假的一家命令行智能体：run_task 真起一个睡 60 秒的子进程（走真实的 CliRun，取消时杀进程树）。"""
+
+    id = "fake"
+    label = "假智能体"
+
+    def __init__(self):
+        self.pid = None
+        self.req = None
+
+    async def run_task(self, req):
+        from app.services.agent_backends.cli_stream import CliRun
+        self.req = req
+        run = CliRun(self.id, self.label, [sys.executable, "-u", "-c",
+                                           "import os,time; print(os.getpid(), flush=True); time.sleep(60)"],
+                     env=dict(os.environ), timeout=120)
+        async for line in run.lines():
+            if self.pid is None and line.strip().isdigit():
+                self.pid = int(line.strip())
+        raise AssertionError("不该跑完")
+
+
+def _use(monkeypatch, backend, agent_id="fake"):
+    from app.services import audit_runner
+    from app.services.agent_backends import catalog
+    who = audit_runner.Resolved(agent_id, getattr(backend, "label", agent_id), catalog.runner_of(agent_id))
+    monkeypatch.setattr(audit_runner, "resolve", lambda pref: (who, ""))
+    if backend is not None:
+        monkeypatch.setattr(audit_runner.registry, "get", lambda _id: backend)
+    monkeypatch.setattr(audit_runner, "POLL_SECONDS", 0.05)
+
+
 def test_ad_audit_cancel_kills_the_runner_and_records_cancelled(tmp_path, monkeypatch):
     from app.services import ad_audit
 
     monkeypatch.setattr(ad_audit, "AD_AUDIT_ROOT", tmp_path / "ad-audits")
     job = ad_audit.upload_report("sp.xlsx", _sp_xlsx(), marketplace="US")
     monkeypatch.setitem(ad_audit._live_jobs, job.job_id, job)
-    monkeypatch.setattr(ad_audit, "resolve_with_pref", lambda pref: ("claude", sys.executable, None))
-    monkeypatch.setattr(ad_audit, "build_child_env", lambda b: dict(os.environ))
-    monkeypatch.setattr(ad_audit, "_build_runner_cmd",
-                        lambda r, b, p: [sys.executable, "-c", "import time; time.sleep(60)"])
+    backend = _SleepyCli()
+    _use(monkeypatch, backend)
 
     assert ad_audit.cancel_job(job.job_id) is False          # 还没跑：没东西可停
 
     async def scenario():
         task = asyncio.create_task(ad_audit._run_agent(job))
-        assert await _wait(lambda: job.status == "running" and job.pid)
-        pid = job.pid
+        assert await _wait(lambda: job.status == "running" and backend.pid)
         assert ad_audit.cancel_job(job.job_id) is True
         await asyncio.wait_for(task, timeout=15)
-        return pid
 
-    pid = asyncio.run(scenario())
+    asyncio.run(scenario())
     assert job.status == "cancelled" and "停止" in (job.error or "")
-    assert not _alive(pid)
+    assert not _alive(backend.pid)
     assert job.job_id not in ad_audit._cancel_requested
     assert ad_audit.cancel_job(job.job_id) is False          # 已经停了
+    # 广告审计要读报告文件、xlsx 方案要写文件：许写，工作目录是任务目录
+    assert backend.req.write is True and backend.req.cwd == str(ad_audit._job_dir(job.job_id))
 
 
-class _FakeResp:
-    def __init__(self, lines):
-        self._lines = lines
-
-    def raise_for_status(self):
-        return None
-
-    async def aiter_lines(self):
-        async for line in self._lines():
-            yield line
-
-
-class _FakeStream:
-    def __init__(self, lines):
-        self._lines = lines
-
-    async def __aenter__(self):
-        return _FakeResp(self._lines)
-
-    async def __aexit__(self, *a):
-        return False
-
-
-def test_asin_audit_cancel_tells_the_agent_to_stop(tmp_path, monkeypatch):
+def test_asin_audit_cancel_tells_ivyea_serve_to_stop(tmp_path, monkeypatch):
+    """走真的 IvyeaAgent 适配器（serve 路径）：停止要调 serve 的停止接口，不只是断开连接。"""
     from app.services import asin_audit
+    from app.services import ivyea_agent_service as svc
+    from app.services.agent_backends import ivyea as ivyea_mod
+    from app.services.agent_backends import registry
 
     monkeypatch.setattr(asin_audit, "AUDIT_ROOT", tmp_path / "amazon-audits")
-    monkeypatch.setattr(asin_audit, "_resolve_audit_runner",
-                        lambda pref: (asin_audit.IVYEA_AGENT_RUNNER, None, ""))
-    monkeypatch.setattr(asin_audit.ivyea_agent, "_token", lambda: "")
-    monkeypatch.setattr(asin_audit.ivyea_agent, "base_url", lambda: "http://127.0.0.1:9")
-    stops = []
-    monkeypatch.setattr(asin_audit.ivyea_agent, "chat_cancel", lambda payload: stops.append(payload) or {"cancelled": True})
+    _use(monkeypatch, None, agent_id="ivyea")
+    stops, payloads = [], []
+    monkeypatch.setattr(svc, "chat_cancel", lambda payload: stops.append(payload) or {"cancelled": True})
 
-    async def lines():
-        yield "event: meta"
-        yield 'data: {"session_id": "s-123"}'
-        yield ""
+    async def ready():
+        return "http://127.0.0.1:9/v1/chat/stream", {}
+    monkeypatch.setattr(ivyea_mod.IvyeaBackend, "_ready", staticmethod(ready))
+
+    async def sse(client, url, payload, headers):
+        payloads.append(payload)
+        yield "meta", {"session_id": "s-123"}
+        yield "token", {"text": "# 报告\n"}
         while True:                     # serve 的心跳（真实是 15 秒一次）
             await asyncio.sleep(0.05)
-            yield ": ping"
-
-    class _Client:
-        def __init__(self, *a, **k):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-        def stream(self, *a, **k):
-            return _FakeStream(lines)
-
-    monkeypatch.setattr(asin_audit.httpx, "AsyncClient", _Client)
+            yield "ping", {}
+    monkeypatch.setattr(ivyea_mod, "_sse", sse)
+    assert isinstance(registry.get("ivyea"), ivyea_mod.IvyeaBackend)
 
     job = asin_audit.Job(job_id="cancel0001", asin="B000000001", marketplace="US", mode="full")
     monkeypatch.setitem(asin_audit._live_jobs, job.job_id, job)
+    live = asin_audit._job_dir(job.job_id) / "stdout.log"
 
     async def scenario():
-        task = asyncio.create_task(asin_audit._run_claude(job))
-        assert await _wait(lambda: asin_audit._live_sessions.get(job.job_id) == "s-123")
+        task = asyncio.create_task(asin_audit._run_job(job))
+        assert await _wait(lambda: live.is_file() and "# 报告" in live.read_text(encoding="utf-8"))
         assert asin_audit.cancel_job(job.job_id) is True
         await asyncio.wait_for(task, timeout=10)
 
     asyncio.run(scenario())
     assert job.status == "cancelled", (job.status, job.error)
     assert {"session_id": "s-123"} in stops                   # 叫了 serve 真停，不只是断开连接
-    assert job.job_id not in asin_audit._live_sessions and job.job_id not in asin_audit._cancel_requested
+    assert job.job_id not in asin_audit._cancel_requested
+    # 审计要求：只读 + 内置技能 + 知识检索
+    assert payloads[0]["skill"] == asin_audit.AUDIT_BUILTIN_SKILL and payloads[0]["inject_retrieval"] is True
+    assert job.runner_used == "ivyea-agent"           # 存老执行器名：老任务和前端都认它
 
 
 def test_cancel_routes_say_when_nothing_is_running(monkeypatch):

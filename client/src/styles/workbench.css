@@ -122,7 +122,7 @@
    "哪一步在做"这些真信息，不是装饰。换成 #5B9334 之后是 3.5:1（纯白底 3.7:1）。
    月岩自己那份 --ivy 留在下面的块里（同值），改动前后逐字一致。 */
 [data-theme=quiet-light],[data-theme=mendao-light],[data-theme=lucent-light]{--ivy:#5B9334}
-:is([data-theme="ivy-light"],[data-theme="ivy-white"]){--ivy:#3d5a2a}
+[data-family="ivy"]{--ivy:#3d5a2a}
 
 /* ── Moonstone (light) ── */
 [data-theme=light]{
@@ -445,7 +445,7 @@
  *    lucent-skin.css 按元素点名分配。
  * ═══════════════════════════════════════════════════════════════════════ */
 [data-theme="lucent-light"],
-:is([data-theme="ivy-light"],[data-theme="ivy-white"]),
+:is([data-family="ivy"], [data-family="zhumo"]),
 [data-theme="lucent-dark"]{
   /* 四级表面：全部不透明（半透明只出现在材质那四档里，见 lucent-tokens.css） */
   --bg:var(--lc-canvas);--bg1:var(--lc-paper);--bg2:var(--lc-wash);--bg3:var(--lc-sink);
@@ -3129,7 +3129,9 @@ body::after{
 .image-translate-page,
 .image-translate-layout,
 .image-translate-panel{min-width:0;max-width:100%}
-.image-translate-page{overflow-x:hidden}
+/* clip 而不是 hidden：hidden 会把外框变成滚动容器（另一轴也跟着变 auto），吸顶页头的 -28px 上沿被它裁掉，
+   标题只剩下半截（2026-12-10 用户截图）。clip 只裁横向、不成滚动容器 */
+.image-translate-page{overflow-x:clip}
 .image-translate-primary-action{white-space:normal;line-height:1.45}
 
 @media (max-width: 720px){
@@ -4370,6 +4372,8 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
    看着在、实际什么也没做（验证台读 computed 抓到的就是这个）。留着这个变量在
    最前面，是为了以后真定义了它能直接生效。Consolas 是 Windows 上的兜底。 */
 .sb-sess-src.src-cli{font-family:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace)}
+/* 外部智能体会话：只放短名（Claude / Codex），左栏窄，标题不能被它挤没 */
+.sb-sess-src.src-agent{max-width:5.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ── 定时任务（pages/workbench/Schedules.tsx）───────────────────────────── */
 .sch-notice{display:flex;gap:8px;align-items:flex-start;margin:10px 0 12px;padding:9px 12px;

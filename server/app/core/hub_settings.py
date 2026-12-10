@@ -141,11 +141,12 @@ _DEFAULTS: Dict[str, Any] = {
     # Heterogeneous triple review: provider per persona (data-rigour / devil's-
     # advocate / business-balance). Missing provider falls back to the default
     # embedded text chain.
-    "lingxing_review_providers": "ivyea-agent,ivyea-agent,ivyea-agent",
+    # global = 跟随全局智能体（系统配置 → 智能体）；也可填某家智能体 id 或 custom:<id>
+    "lingxing_review_providers": "global,global,global",
     # Model for the weekly advisory analysis (自动化建议). Same provider space as
     # review (ivyea-agent/claude/codex/custom:<id>);
     # empty/unavailable falls back to the default embedded text chain.
-    "lingxing_analysis_provider": "ivyea-agent",
+    "lingxing_analysis_provider": "global",
     # Custom review/analysis model slots: JSON list of
     # {"id","label","base_url","api_key","model"} (OpenAI-compatible). Reference
     # in lingxing_review_providers as "custom:<id>". CLI agents
@@ -185,6 +186,10 @@ _DEFAULTS: Dict[str, Any] = {
     # 数据源金丝雀：每周用自己监控的词/ASIN/类目真调一遍 Sorftime，检查我们解析得出该有的字段。
     # 每次约 30 点，所以默认关；接口清单比对（不花点）不受它控制，配了 Sorftime 就每天跑。
     "source_canary_enabled": False,
+    # AI 额度监控（服务器监控 → AI 额度）：后台随机 20–40 分钟读一次各家命令行的订阅额度；
+    # 剩余额度跌到这几档时进收件箱（逗号分隔的百分数）。
+    "quota_auto_refresh": True,
+    "quota_alert_pct": "20,10,5",
     "lingxing_auto_enabled": False,       # master enable for the scheduled run (default off)
     "lingxing_auto_weekday": 0,           # 0=Mon … 6=Sun
     "lingxing_auto_hour": 9,              # local hour to fire
@@ -265,8 +270,16 @@ _DEFAULTS: Dict[str, Any] = {
     "dsh_sessions_dir": "",      # /root/.dsh/sessions (DeepSeek Harness 会话)
     "hermes_node_bin": "",       # /root/.hermes/node/bin (PATH augment for spawns)
     "bun_bin": "",               # /root/.bun/bin (bun-based CLIs)
-    # ASIN/广告审计的默认执行智能体（选择器里 "auto" 解析到它）。老配置里的 hermes 等同 ivyea-agent。
-    "audit_default_runner": "ivyea-agent",
+    # ASIN/广告审计的默认执行智能体（选择器里 "auto" 解析到它）。空 = 跟随全局智能体。
+    "audit_default_runner": "",
+    # ── 全局智能体（2026-12-09，ADR-0063）─────────────────────────────────
+    # 空 = IvyeaAgent。所有板块的 AI（文本/看图/带工具取数）都跟随它。
+    "global_agent": "",
+    # 各家智能体用哪个模型：JSON {"claude": "sonnet", "codex": "gpt-5.5"}；空 = 用它自己的默认
+    "agent_models": "",
+    # 同时最多跑几个外部智能体命令行（每个都是一个子进程，吃内存）
+    "agent_cli_concurrency": 3,
+    "antigravity_bin": "",       # agy 可执行文件（自动探测找不到时手填）
 }
 
 _ENV_MAP: Dict[str, str] = {

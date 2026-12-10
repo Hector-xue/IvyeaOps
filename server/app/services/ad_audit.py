@@ -31,7 +31,6 @@ Design
 from __future__ import annotations
 
 from app.core.audit_paths import audit_root
-from app.core.proc import no_window_kwargs
 
 import asyncio
 import csv
@@ -40,7 +39,6 @@ import json
 import logging
 import re
 import shutil
-import signal
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -50,13 +48,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.services.asin_audit import _job_lock  # share single-job semaphore
 from app.services.asin_audit import _split_report_and_json
-from app.services.runners import (
-    IvyeaStreamJsonParser,
-    build_child_env,
-    _build_runner_cmd,
-    extract_runner_output,
-    resolve_with_pref,
-)
+from app.services import audit_runner
+from app.services.agent_backends.protocol import AgentError
 
 # 任务目录在 {data_dir}/ad-audits；旧位置 ~/.hermes/ivyea-ops-data 里的历史首次启动时复制过来
 # （旧目录保留），见 app/core/audit_paths.py。
@@ -168,6 +161,11 @@ def _write_meta(job: AdJob) -> None:
 
 #: 用户点了「停止」的任务 id。不放进任务对象：AdJob 用 asdict 落 meta，标记不该写盘。
 _cancel_requested: set = set()
+
+
+def runner_status() -> List[Dict[str, Any]]:
+    """执行器选择器：和真正开跑时的解析同源（audit_runner）。"""
+    return audit_runner.status()
 
 
 def cancel_job(job_id: str) -> bool:
@@ -893,174 +891,70 @@ async def _run_agent(job: AdJob) -> None:
         _write_meta(job)
         return
 
-    runner, runner_bin, err = resolve_with_pref(job.runner_pref)
-    if err or not runner or not runner_bin:
+    who, why = audit_runner.resolve(job.runner_pref or "auto")
+    if who is None:
         job.status = "failed"
-        job.error = err or "no runner resolved"
+        job.error = why
         job.finished_at = _now_iso()
         _write_meta(job)
         return
 
-    job.runner_used = runner
-    child_env = build_child_env(runner_bin)
-    prompt = _build_prompt(job, source_paths) if job.output_mode != "xlsx_plan" else _build_xlsx_plan_prompt(job, source_paths)
-    cmd = _build_runner_cmd(runner, runner_bin, prompt)
-
+    job.runner_used = who.runner
+    prompt = (_build_prompt(job, source_paths) if job.output_mode != "xlsx_plan"
+              else _build_xlsx_plan_prompt(job, source_paths))
     job.status = "running"
     job.started_at = _now_iso()
-    mcp_note = "（MCP: sorftime + sif_mcp）" if runner in ("ivyea-agent", "hermes") else ""
-    job.progress = f"已启动 {runner} 解析报告{mcp_note}…"
+    job.progress = f"已启动 {who.label} 解析报告…"
     _write_meta(job)
 
-    start = time.monotonic()
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=child_env,
-            **no_window_kwargs(),
-        )
-    except Exception as spawn_err:
-        job.status = "failed"
-        job.error = f"failed to spawn {runner}: {type(spawn_err).__name__}: {spawn_err}"
-        job.finished_at = _now_iso()
+    def on_status(text: str) -> None:
+        job.progress = text
+        job.stdout_bytes = stdout_log.stat().st_size if stdout_log.is_file() else 0
         _write_meta(job)
-        return
 
-    job.pid = proc.pid
-    _write_meta(job)
-
-    buf_bytes = 0
-    buf_chunks: List[bytes] = []
-    # ivyea-agent stream-json：增量解析事件流，把"正在调用 xxx 工具"实时写进 job.progress。
-    live_parser = IvyeaStreamJsonParser() if runner == "ivyea-agent" else None
-    last_live_progress = ""
-
-    async def _flush() -> None:
-        nonlocal buf_bytes
-        if not buf_chunks:
-            return
-        data = b"".join(buf_chunks)
-        buf_chunks.clear()
-        with stdout_log.open("ab") as f:
-            f.write(data)
-        job.stdout_bytes += len(data)
-        buf_bytes = 0
-
-    timed_out = False
-    cancelled = False
+    # 要读本机上的报告文件、xlsx 方案还要写文件：许写，工作目录就是这个任务的目录（产物留在这儿）
+    plan = audit_runner.Plan(prompt=prompt, write=True, cwd=str(jd), max_steps=80, timeout=HARD_TIMEOUT_SEC)
     try:
-        while True:
-            # 用户点了「停止」：只停我们自己起的这个子进程（先 SIGTERM，5 秒不退再 kill）
-            if job.job_id in _cancel_requested:
-                cancelled = True
-                try:
-                    proc.send_signal(signal.SIGTERM)
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-                break
-            if time.monotonic() - start > HARD_TIMEOUT_SEC:
-                timed_out = True
-                try:
-                    proc.send_signal(signal.SIGTERM)
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                break
-            try:
-                chunk = await asyncio.wait_for(proc.stdout.read(2048), timeout=2.0)
-            except asyncio.TimeoutError:
-                elapsed = int(time.monotonic() - start)
-                job.progress = f"分析中… {elapsed}s"
-                _write_meta(job)
-                continue
-            if not chunk:
-                break
-            buf_chunks.append(chunk)
-            buf_bytes += len(chunk)
-            if live_parser is not None:
-                live_parser.feed(chunk.decode("utf-8", errors="replace"))
-                if live_parser.progress and live_parser.progress != last_live_progress:
-                    last_live_progress = live_parser.progress
-                    job.progress = live_parser.progress
-                    _write_meta(job)
-            if buf_bytes >= FLUSH_EVERY_BYTES:
-                await _flush()
-                kb = job.stdout_bytes // 1024
-                job.progress = last_live_progress or f"已生成 ~{kb} KB…"
-                _write_meta(job)
-
-        await _flush()
-        rc = await proc.wait()
-        job.finished_at = _now_iso()
-
-        if cancelled:
-            _cancel_requested.discard(job.job_id)
-            job.status = "cancelled"
-            job.progress = "已停止"
-            job.error = "已手动停止（已经调用过的数据源点数不退）"
-            _write_meta(job)
-            return
-        if timed_out:
-            job.status = "failed"
-            job.error = f"timeout after {HARD_TIMEOUT_SEC}s"
-            _write_meta(job)
-            return
-        if rc != 0:
-            job.status = "failed"
-            tail = ""
-            if stdout_log.is_file():
-                tail = stdout_log.read_text(encoding="utf-8", errors="replace")[-800:]
-            job.error = f"{runner} exited with code {rc}: {tail.strip()[-400:]}"
-            _write_meta(job)
-            return
-
-        # Success — split markdown and structured JSON.
-        raw = stdout_log.read_text(encoding="utf-8", errors="replace")
-        # ivyea-agent stream-json：先把 NDJSON 还原成最终答案文本 + 过程事件；
-        # 其它 runner / 旧版 ivyea 原文透传。
-        parsed = extract_runner_output(runner, raw)
-        raw = parsed["text"]
-        if parsed["structured"]:
-            (jd / "steps.json").write_text(
-                json.dumps(parsed["events"], ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-            job.cost_cny = parsed["cost_cny"]
-            job.agent_session_id = parsed["session_id"]
-        md_text, structured = _split_report_and_json(raw)
-        (jd / "report.md").write_text(md_text, encoding="utf-8")
-        if structured is not None:
-            (jd / "report.json").write_text(
-                json.dumps(structured, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-
-        # For xlsx_plan mode, find the generated xlsx from agent output and
-        # copy it into the job directory so download_path can serve it.
-        if job.output_mode == "xlsx_plan":
-            xlsx_path = _extract_xlsx_path_from_output(raw)
-            if xlsx_path and xlsx_path.is_file():
-                dest = jd / "plan.xlsx"
-                shutil.copy2(str(xlsx_path), str(dest))
-
+        out = await audit_runner.run(who, plan, live_log=stdout_log,
+                                     should_cancel=lambda: job.job_id in _cancel_requested, on_status=on_status)
+    except audit_runner.Cancelled:
+        job.status = "cancelled"
+        job.progress = "已停止"
+        job.error = "已手动停止（已经调用过的数据源点数不退）"
+    except AgentError as exc:
+        job.status = "failed"
+        job.error = str(exc)
+    except Exception as exc:  # noqa: BLE001 —— 任何意外都要落成 failed，不能让任务永远停在 running
+        logger.exception("ad-audit: 任务 %s 意外失败", job.job_id)
+        job.status = "failed"
+        job.error = f"{type(exc).__name__}: {exc}"
+    else:
+        _save_report(job, jd, out)
         job.status = "done"
         job.progress = "完成"
-        _write_meta(job)
-    except Exception as e:  # pragma: no cover - defensive
-        job.status = "failed"
-        job.error = f"{type(e).__name__}: {e}"
-        job.finished_at = _now_iso()
-        _write_meta(job)
-        try:
-            if proc.returncode is None:
-                proc.kill()
-        except Exception:
-            logger.debug("proc.kill 失败（旁路，已忽略）", exc_info=True)
+    finally:
+        _cancel_requested.discard(job.job_id)
+    job.finished_at = _now_iso()
+    _write_meta(job)
+
+
+def _save_report(job: AdJob, jd: Path, out: "audit_runner.Outcome") -> None:
+    """完整正文覆盖实时日志 → 拆出 Markdown 报告和结尾 JSON；有过程事件存 steps.json；
+    xlsx 方案模式把智能体生成的表格复制进任务目录（下载接口从这里取）。"""
+    (jd / "stdout.log").write_text(out.text, encoding="utf-8")
+    job.stdout_bytes = len(out.text.encode("utf-8"))
+    if out.events:
+        (jd / "steps.json").write_text(json.dumps(out.events, ensure_ascii=False, indent=2), encoding="utf-8")
+    job.cost_cny = out.cost_cny
+    job.agent_session_id = out.session_id
+    md_text, structured = _split_report_and_json(out.text)
+    (jd / "report.md").write_text(md_text, encoding="utf-8")
+    if structured is not None:
+        (jd / "report.json").write_text(json.dumps(structured, ensure_ascii=False, indent=2), encoding="utf-8")
+    if job.output_mode == "xlsx_plan":
+        xlsx_path = _extract_xlsx_path_from_output(out.text)
+        if xlsx_path and xlsx_path.is_file() and xlsx_path.resolve() != (jd / "plan.xlsx").resolve():
+            shutil.copy2(str(xlsx_path), str(jd / "plan.xlsx"))
 
 
 async def start_job(
@@ -1112,9 +1006,7 @@ async def start_job(
 
     runner_pref = (runner_pref or "auto").lower()
     # Pre-flight runner availability check — fail fast with a 400.
-    _runner, _path, err = resolve_with_pref(runner_pref)
-    if err:
-        raise RuntimeError(err)
+    audit_runner.require(runner_pref)
 
     # Hydrate the full dataclass from disk meta, then overlay the new fields.
     job = AdJob(**{k: v for k, v in meta.items() if k in AdJob.__dataclass_fields__})
@@ -1886,8 +1778,6 @@ from pydantic import BaseModel  # noqa: E402
 
 from app.core.errors import ServiceError  # noqa: E402
 
-RUNNER_CHOICES = ("auto", "hermes", "codex", "claude")
-
 
 class AdSourceInfo(BaseModel):
     source_id: str
@@ -1947,7 +1837,7 @@ async def start(*, job_id: str, goal: str, output_mode: str = "report", asin: st
     if output_mode not in OUTPUT_MODES:
         raise ServiceError(400, f"output_mode must be one of {list(OUTPUT_MODES)}")
     runner_pref = (runner or "auto").lower()
-    if runner_pref not in RUNNER_CHOICES:
+    if not audit_runner.known(runner_pref):
         raise ServiceError(400, f"unknown runner: {runner_pref}")
     if is_busy():
         raise ServiceError(409, "另一个审计任务正在运行，请稍后")
@@ -1965,12 +1855,12 @@ async def start(*, job_id: str, goal: str, output_mode: str = "report", asin: st
         )
     except KeyError:
         raise ServiceError(404, "job not found")
-    except ValueError as e:
+    except (ValueError, audit_runner.Unavailable) as e:
         raise ServiceError(400, str(e))
     except RuntimeError as e:
         msg = str(e)
-        # 409 for busy/state mismatch, 400 for runner-not-available / bad input.
-        code = 400 if ("not available" in msg or "cannot start" in msg) else 409
+        # 409 for busy/state mismatch, 400 for bad input.
+        code = 400 if "cannot start" in msg else 409
         raise ServiceError(code, msg)
 
     return AdStartResult(

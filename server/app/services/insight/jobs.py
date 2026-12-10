@@ -14,10 +14,11 @@ import json
 import logging
 import shutil
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger("ivyea.services.insight.jobs")
 
@@ -36,11 +37,65 @@ class Kind:
     title: Callable[[Dict[str, Any]], str]       # 任务标题（历史列表里显示）
     validate: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None   # 清洗参数，非法抛 ValueError
     extra: Dict[str, Any] = field(default_factory=dict)
+    # 数据源配好没有：(能跑, 不能跑时给用户的下一步)。不给 = 要 Sorftime（大多数报告只用它）。
+    # 主数据源可选的报告（关键词策略）按自己选的数据源判，别被「没填 Sorftime Key」一刀切拦住。
+    ready: Optional[Callable[[Dict[str, Any]], Tuple[bool, str]]] = None
+    # 主数据源可选的报告：能跑它的数据源（keyword_sources 里的 id，第一个是默认）。引擎统一收 params["source"]、
+    # 校验、按所选的那家判「配好没有」；报告自己从 params["source"] 取。不给 = 只能用 Sorftime。
+    sources: Sequence[str] = ()
+    # 只能用 Sorftime 时，为什么（页面上把别的源灰掉时写这句）
+    source_note: str = ""
+
+
+def clean_params(kind: Kind, raw: Dict[str, Any]) -> Dict[str, Any]:
+    """所有报告共用的两样（谁来写解读 agent、主数据源 source）由引擎收；其余交给报告自己的 validate。
+    各报告的 validate 会丢掉不认识的键，所以先取出来、清洗完再放回去。非法抛 ValueError。"""
+    raw = dict(raw or {})
+    agent = clean_agent(raw.get("agent"))
+    source = source_of(kind, raw)
+    params = kind.validate(dict(raw)) if kind.validate else dict(raw)
+    return {**params, "agent": agent, **({"source": source} if source else {})}
+
+
+def source_options(kind: Kind) -> List[Dict[str, Any]]:
+    """页面上「数据源」的选项：这份报告能用的照实判配好没有；不能用的也列出来、灰掉、写明为什么。"""
+    from app.services.insight import keyword_sources
+    usable = list(kind.sources) or ["sorftime"]
+    out = []
+    for s in keyword_sources.SOURCES.values():
+        if s.id in usable:
+            ok, why = s.ready()
+            out.append({"id": s.id, "label": s.label, "unit": s.unit, "ready": ok, "note": why})
+        else:
+            out.append({"id": s.id, "label": s.label, "unit": s.unit, "ready": False,
+                        "note": f"这项分析{kind.source_note or '只能用 Sorftime'}"})
+    return out
+
+
+def source_of(kind: Kind, params: Dict[str, Any]) -> str:
+    """这份报告用哪家数据源：没选 = 默认那家；选了它不支持的直接拒（不悄悄换）。"""
+    if not kind.sources:
+        return ""
+    pick = str(params.get("source") or "").strip() or kind.sources[0]
+    if pick not in kind.sources:
+        raise ValueError(f"「{kind.label}」不能用数据源「{pick}」")
+    return pick
+
+
+def ready_for(kind: Kind, params: Dict[str, Any]) -> Tuple[bool, str]:
+    if kind.ready is not None:
+        return kind.ready(params)
+    if kind.sources:
+        from app.services.insight import keyword_sources
+        return keyword_sources.get(source_of(kind, params)).ready()
+    from app.services.insight import fetch
+    return (True, "") if fetch.configured() else (False, "这份报告需要 Sorftime 数据：到 系统配置 → 市场数据 填 Sorftime Key")
 
 
 KINDS: Dict[str, Kind] = {}
 _tasks: Dict[str, asyncio.Task] = {}
-_sem: Optional[asyncio.Semaphore] = None
+# 按事件循环各一个：3.9 的 Semaphore 建的时候就绑定当前循环，跨循环复用会报 attached to a different loop
+_sems: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 
 
 def register(kind: Kind) -> Kind:
@@ -49,10 +104,11 @@ def register(kind: Kind) -> Kind:
 
 
 def _semaphore() -> asyncio.Semaphore:
-    global _sem
-    if _sem is None:
-        _sem = asyncio.Semaphore(MAX_CONCURRENT)
-    return _sem
+    loop = asyncio.get_running_loop()
+    sem = _sems.get(loop)
+    if sem is None:
+        sem = _sems[loop] = asyncio.Semaphore(MAX_CONCURRENT)
+    return sem
 
 
 def _now() -> str:
@@ -80,6 +136,17 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
         return None
 
 
+def clean_agent(value: Any) -> str:
+    """"" = 跟随「系统配置 → 智能体」里的全局智能体；给了就必须是认识的那几家，不认识的直接拒（不悄悄换成别家）。"""
+    agent = str(value or "").strip()
+    if not agent:
+        return ""
+    from app.services.agent_backends import registry
+    if registry.normalize(agent) not in registry.ids():
+        raise ValueError(f"不认识的智能体：{agent}")
+    return registry.normalize(agent)
+
+
 def valid_id(job_id: str) -> bool:
     return bool(job_id) and len(job_id) <= 40 and job_id.isalnum()
 
@@ -91,8 +158,9 @@ def create(kind_key: str, params: Dict[str, Any]) -> Dict[str, Any]:
     kind = KINDS.get(kind_key)
     if not kind:
         raise ValueError(f"不认识的报告类型：{kind_key}")
-    if kind.validate:
-        params = kind.validate(dict(params or {}))
+    # 「谁来写解读」对所有报告都一样：引擎统一收、统一校验，跑的时候经 ai.job_agent 下发到每一次 AI 调用。
+    # 各报告的 validate 只管自己的参数（它们会丢掉不认识的键），所以这里先取出来、清洗完再放回去。
+    params = clean_params(kind, params)
     base = root_dir()
     job_id = uuid.uuid4().hex[:12]
     meta = {
@@ -248,6 +316,8 @@ async def _run(jd: Path, meta: Dict[str, Any], kind: Kind) -> None:
         async with _semaphore():
             meta.update(status="running", started_at=_now())
             _write_json(jd / "meta.json", meta)
+            from app.services.insight import ai as aimod
+            aimod.job_agent.set(str(meta["params"].get("agent") or ""))   # 只作用于这个任务自己的协程
             result = await kind.run(ctx, meta["params"])
             from app.services.insight import doc as docmod
             result.setdefault("warnings", ctx.warnings)

@@ -89,8 +89,8 @@ def _hermes_catalog() -> dict:
     provider/model in Hub Settings (枢纽设置), which writes config.yaml.
     """
     try:
-        from app.services.agent_registry import _read_hermes_models
-        configured = _read_hermes_models()
+        from app.services.agent_backends.hermes import configured_models
+        configured = configured_models()
     except Exception:
         configured = []
     if not configured:

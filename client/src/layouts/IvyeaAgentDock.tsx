@@ -14,10 +14,7 @@
  * 外壳自己只管三件事：悬浮球（可拖、记位置）、面板头（历史/新会话/展开/去任务台/收起）、
  * 历史会话列表。
  */
-import {
-  type CSSProperties, type PointerEvent as ReactPointerEvent,
-  useEffect, useRef, useState,
-} from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, ChevronDown, History, Loader2, Maximize2, Minimize2, SquarePen, Trash2, X } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -31,31 +28,15 @@ import {
   ivyeaServiceStart,
   type IvyeaAgentStatus,
 } from "../api/ivyeaAgentAdmin";
+import { getConsoleAgent, type ConsoleAgent } from "../api/globalAgent";
+import { onAgentChanged } from "../lib/agentEvents";
 import Console from "../pages/workbench/Console";
 import "../styles/ivyea-agent-dock.css";
 import { errText } from "../lib/errText";
+import { publishFabAnchor } from "../lib/fabAccessories";
+import { registerFabElement, useFabDrag, useFabPos } from "../lib/fabPosition";
 
-// 尺寸以样式为准（现在是 40px）。以前写死 52，样式改小后右边界多扣了 12px，
-// 圆标永远拖不到屏幕边上 —— 这里按实际渲染尺寸算，写死的只当兜底。
-const FAB_SIZE_FALLBACK = 40;
-const FAB_MARGIN = 8;
-const fabSize = () => (document.querySelector(".ivyea-agent-fab") as HTMLElement | null)?.offsetWidth || FAB_SIZE_FALLBACK;
-const FAB_POS_KEY = "ivyea-agent-fab-pos";
 const WIDE_KEY = "ivyea-agent-wide";
-
-type FabPosition = { x: number; y: number };
-
-function clampFabPosition(x: number, y: number): FabPosition {
-  if (typeof window === "undefined") return { x, y };
-  const size = fabSize();
-  // clientWidth 不含竖向滚动条；innerWidth 含，用它会把圆标推到滚动条底下
-  const maxX = Math.max(FAB_MARGIN, document.documentElement.clientWidth - size - FAB_MARGIN);
-  const maxY = Math.max(FAB_MARGIN, document.documentElement.clientHeight - size - FAB_MARGIN);
-  return {
-    x: Math.min(Math.max(FAB_MARGIN, x), maxX),
-    y: Math.min(Math.max(FAB_MARGIN, y), maxY),
-  };
-}
 
 function formatSessionTime(ts?: number): string {
   if (!ts) return "";
@@ -82,18 +63,9 @@ export default function IvyeaAgentDock() {
    * 一份启动时要拉技能、预设、能力目录，没人用的时候不该付这份钱。
    */
   const [mounted, setMounted] = useState(false);
-  const [fabPos, setFabPos] = useState<FabPosition | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const raw = window.localStorage.getItem(FAB_POS_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as Partial<FabPosition>;
-      if (!Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) return null;
-      return clampFabPosition(Number(parsed.x), Number(parsed.y));
-    } catch {
-      return null;
-    }
-  });
+  // 位置是公共的一份（lib/fabPosition）：额度小标也能拖，拖哪个都是挪整组
+  const fabPos = useFabPos();
+  const fabDrag = useFabDrag();
   const [status, setStatus] = useState<IvyeaAgentStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [sessionId, setSessionId] = useState("");
@@ -120,20 +92,28 @@ export default function IvyeaAgentDock() {
     void loadStatus();
   };
 
-  const fabDragRef = useRef({
-    dragging: false, moved: false, suppressClick: false,
-    startX: 0, startY: 0, originX: 0, originY: 0,
-  });
 
-  const online = !!status?.available;
-  const statusTone = status?.available ? "ok" : status?.ok === false ? "bad" : "idle";
-  const currentModel = status?.health?.model?.label || status?.health?.model?.model || "未连接";
+  /**
+   * 新开的任务由谁跑。全局是外部智能体时（不说任务台原生协议），头部显示那家和它的模型、
+   * 在不在线也看那家 —— 以前一律显示 IvyeaAgent 的主脑，换了智能体也不变。
+   */
+  const [brief, setBrief] = useState<ConsoleAgent | null>(null);
+  const external = !!brief && !brief.per_turn_model;
+  const online = external ? brief!.ready : !!status?.available;
+  const statusTone = external ? (brief!.ready ? "ok" : "bad")
+    : status?.available ? "ok" : status?.ok === false ? "bad" : "idle";
+  const currentModel = external ? brief!.display
+    : status?.health?.model?.label || status?.health?.model?.model || "未连接";
+  // 告诉挂在悬浮球旁边的小标（lib/fabAccessories）球在哪、藏没藏；挂了什么这里不管
+  useEffect(() => { publishFabAnchor(true, open); }, [open]);
+  useEffect(() => () => publishFabAnchor(false, false), []);
   const fabStyle: CSSProperties | undefined = fabPos
     ? { left: fabPos.x, top: fabPos.y, right: "auto", bottom: "auto" }
     : undefined;
 
   const loadStatus = async () => {
     setLoadingStatus(true);
+    getConsoleAgent().then(setBrief).catch(() => setBrief(null));   // 拿不到就按 IvyeaAgent 显示（老样子）
     try {
       setStatus(await ivyeaAgentStatus());
     } catch (e: any) {
@@ -157,6 +137,9 @@ export default function IvyeaAgentDock() {
   };
 
   useEffect(() => { void loadStatus(); }, []);
+  // 系统配置里换了智能体 / 改了模型：头部马上跟着变，不用等发消息
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onAgentChanged(() => void loadStatus()), []);
 
   useEffect(() => {
     if (!open) return;
@@ -166,58 +149,8 @@ export default function IvyeaAgentDock() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => {
-    const onResize = () => setFabPos((prev) => {
-      if (!prev) return prev;
-      const next = clampFabPosition(prev.x, prev.y);
-      try { window.localStorage.setItem(FAB_POS_KEY, JSON.stringify(next)); } catch { /* noop */ }
-      return next;
-    });
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
-  // ── 悬浮球拖拽 ────────────────────────────────────────────────────────────
-  const onFabPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    fabDragRef.current = {
-      dragging: true, moved: false, suppressClick: false,
-      startX: e.clientX, startY: e.clientY,
-      originX: fabPos?.x ?? rect.left, originY: fabPos?.y ?? rect.top,
-    };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const onFabPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = fabDragRef.current;
-    if (!drag.dragging) return;
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    if (Math.abs(dx) + Math.abs(dy) < 4 && !drag.moved) return;
-    drag.moved = true;
-    drag.suppressClick = true;
-    setFabPos(clampFabPosition(drag.originX + dx, drag.originY + dy));
-  };
-
-  const onFabPointerUp = (e: ReactPointerEvent<HTMLButtonElement>) => {
-    const drag = fabDragRef.current;
-    if (!drag.dragging) return;
-    drag.dragging = false;
-    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* 浏览器可能已释放 */ }
-    if (drag.moved) {
-      const next = clampFabPosition(e.currentTarget.getBoundingClientRect().left,
-                                    e.currentTarget.getBoundingClientRect().top);
-      setFabPos(next);
-      try { window.localStorage.setItem(FAB_POS_KEY, JSON.stringify(next)); } catch { /* noop */ }
-    }
-  };
 
   const onFabClick = () => {
-    if (fabDragRef.current.suppressClick) {
-      fabDragRef.current.suppressClick = false;
-      return;
-    }
     setOpen((v) => {
       if (!v) setMounted(true);
       return !v;
@@ -259,10 +192,8 @@ export default function IvyeaAgentDock() {
       <button
         className={`ivyea-agent-fab ${statusTone}${open ? " is-hidden" : ""}`}
         style={fabStyle}
-        onPointerDown={onFabPointerDown}
-        onPointerMove={onFabPointerMove}
-        onPointerUp={onFabPointerUp}
-        onPointerCancel={onFabPointerUp}
+        ref={registerFabElement}
+        {...fabDrag}
         onClick={onFabClick}
         title="Ivyea Agent"
         aria-label="Ivyea Agent"
@@ -320,7 +251,7 @@ export default function IvyeaAgentDock() {
           </header>
 
           {/* 未连接 / 出错：一条提示 + 重试，不再是一个红框 */}
-          {status && !online && !loadingStatus && (
+          {status && !online && !loadingStatus && !external && (
             <div className="ivyea-agent-note">
               <span>{status.error ? `连不上本地 Agent：${status.error}` : "本地 Agent 还没启动"}</span>
               <button type="button" onClick={retry}>重试</button>

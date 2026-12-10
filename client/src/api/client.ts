@@ -219,7 +219,7 @@ export type AuditFull = AuditJobMeta & {
   structured?: AuditStructured | null;
 };
 
-export type RunnerName = "auto" | "ivyea-agent" | "hermes" | "codex" | "claude";
+export type RunnerName = "auto" | "ivyea-agent" | "hermes" | "codex" | "claude" | "antigravity";
 
 export type RunnerStatus = {
   name: RunnerName;
@@ -889,6 +889,10 @@ export async function brainUploads(limit = 50) {
 
 export type BrainChatStatus = {
   configured: boolean;
+  /** 由知识库的家答（它自带知识库，在线或离线通道）；false = 回退到全局智能体纯文本 */
+  home?: boolean;
+  /** 给人看的引擎名（「IvyeaAgent 内置知识库」「全局智能体 Codex」） */
+  label?: string;
   provider: string;
   base_url: string;
   model: string;

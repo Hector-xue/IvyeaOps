@@ -136,8 +136,8 @@ def _slot_endpoint(body: ModelCatalogBody, cfg: Dict[str, Any]) -> Dict[str, Any
     api_key = (body.api_key or (cfg.get(keys.get("api_key", "")) or "")).strip()
     base_url = (body.base_url or (cfg.get(keys.get("base_url", "")) or "")).strip()
     if not base_url and provider:
-        from app.services.ai_synthesis_service import ASSISTANT_PROVIDER_BASE
-        base_url = str(ASSISTANT_PROVIDER_BASE.get(provider, "") or "").strip()
+        from app.services.model_endpoints import PROVIDER_BASE
+        base_url = str(PROVIDER_BASE.get(provider, "") or "").strip()
     return {"provider": provider, "base_url": base_url, "api_key": api_key,
             "refresh": bool(body.refresh)}
 
@@ -404,16 +404,21 @@ async def settings_health():
     # AI readiness: can the standard text chain / vision actually run? Gives a
     # fresh install an at-a-glance answer for "why is AI not working".
     from app.services import ai_synthesis_service as _ai
+    from app.services.agent_backends import registry as _agents
+    from app.services.agent_backends import vision_router as _vision
     ivyea_agent_result = _check_ivyea_agent()
-    _text_ok = bool(ivyea_agent_result.get("ok"))
-    # 「重新检测」必须真的重测：先强制刷一次 agent 视觉链，把 5 秒缓存顶掉，
+    # 「重新检测」必须真的重测：顶掉探测缓存和 IvyeaAgent 视觉链的 5 秒缓存，
     # 后面 has_vision_capability / vision_tier / vision_tier_label 复用这一次结果。
-    _ai._agent_vision_chain(fresh=True)
+    _global = _agents.detect(_agents.current_id(), fresh=True)
+    _vision.refresh()
+    _text_ok = _global.ready
     _vision_ok = _ai.has_vision_capability()
     ai_chain = {
         "text": {
             "ok": _text_ok,
-            "detail": "主脑可用" if _text_ok else "主脑没连上：到 AI 模型 检查",
+            "agent": _global.id,
+            "detail": (f"全局智能体 {_global.label} 可用" if _text_ok
+                       else f"全局智能体 {_global.label}：{_global.problem or '不可用'}。到 系统配置 → 智能体 检查"),
         },
         # 视觉不再是"有/无"两态，而是三档降级链——只报 ok 会让用户以为 T3
         # 等于没有，而 T3 其实能做全部可测量的分析（合规/比例/占比/配色/图上文字）。

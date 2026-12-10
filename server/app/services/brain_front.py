@@ -7,11 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import codecs
-import time
 from typing import Any, AsyncGenerator
 from pydantic import BaseModel, Field
-from app.core.proc import no_window_kwargs
 from app.core.streaming import HEARTBEAT
 from app.services import brain_chat_service as bc
 from app.services import brain_files as bf
@@ -406,39 +403,6 @@ def _mirror_to_agent(session_id: str, principal: str) -> None:
         return
 
 
-async def _bridge_ivyea_stream(question: str, session_id: str):
-    """Drive IvyeaAgent /v1/chat/stream (blocking, stdlib urllib) from a worker
-    thread and yield its (event, data) frames into the async SSE handler."""
-    q: asyncio.Queue = asyncio.Queue()
-    sentinel = object()
-    loop = asyncio.get_running_loop()
-
-    def _produce() -> None:
-        try:
-            payload = {
-                "message": question,
-                "session_id": session_id or "",
-                "plan_mode": True,   # read-only knowledge turn, no side effects
-                "persist": False,    # IvyeaOps owns session persistence
-            }
-            for event, data in ia.chat_stream_events(payload):
-                loop.call_soon_threadsafe(q.put_nowait, (event, data))
-        except Exception as exc:  # noqa: BLE001 — surface as an error frame
-            loop.call_soon_threadsafe(q.put_nowait, ("error", {"detail": str(exc)}))
-        finally:
-            loop.call_soon_threadsafe(q.put_nowait, sentinel)
-
-    task = loop.run_in_executor(None, _produce)
-    try:
-        while True:
-            item = await q.get()
-            if item is sentinel:
-                break
-            yield item
-    finally:
-        await task
-
-
 _STREAM_DEADLINE_S = int(__import__("os").environ.get("BRAIN_CHAT_HERMES_TIMEOUT", "180"))
 
 
@@ -447,17 +411,20 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
     """知识库对话的一轮，流式产出事件字典（等得久时产出 ``HEARTBEAT``）：
     start{user_message,citations} → token{text}* → done{assistant_message} | error{detail}。
 
-    引擎顺序：IvyeaAgent（主）→ hermes（仅 IvyeaAgent 不在时）→ 主脑纯文本兜底。
+    引擎顺序：知识库的家（在线 → 离线通道）→ 全局智能体纯文本兜底。
     SSE 编码在路由（routers/brain.py）。"""
-    # Front door: route the knowledge chat through the governed IvyeaAgent
-    # brain (its built-in Amazon knowledge base) when the local service is
-    # up; skip the legacy GBrain citation retrieval in that case. Hermes /
-    # the global text chain remain only as fallbacks when IvyeaAgent is down.
-    use_ivyea = bc.ivyea_chat_available()
+    # 知识库的家（全局智能体自己就住着知识库，capabilities().native_knowledge）在线：问题原样交给它，
+    # 它自己检索、自己答，ops 不再检索一遍。不在线但有离线通道：ops 检索出引用片段拼进提示词交给离线
+    # 通道。全局智能体不是知识库的家：ops 检索 + 交给全局智能体纯文本生成（下面第 3 步）。
+    # 这里只认能力，不认是哪一家（2026-12-09 解耦复查）。
+    from app.services.agent_backends import catalog, registry
+    from app.services.agent_backends.protocol import AgentError
+    home = registry.knowledge_home()
+    online = home is not None and await asyncio.to_thread(home.knowledge_online)
     try:
         turn = bc.begin_chat_turn(
             session_id, content, regenerate=regenerate,
-            category=category, retrieve=not use_ivyea,
+            category=category, retrieve=not online,
         )
     except (bf.BrainFilesError, bc.BrainChatError) as e:
         yield ({"type": "error", "detail": str(e)})
@@ -475,91 +442,30 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
 
     parts: list[str] = []
     timed_out = False
-    engine = ""  # which engine produced the answer: ivyea-agent | hermes | global
+    engine = ""  # 谁答的：知识库的家（在线 / 离线）| global | 全局智能体 id
 
-    # 1) IvyeaAgent brain (token-by-token over the local bridge).
-    if use_ivyea:
-        try:
-            async for event, data in _bridge_ivyea_stream(turn.get("question") or content, session_id):
-                if event == "token":
-                    text = str(data.get("text") or "")
-                    if text:
-                        parts.append(text)
-                        yield ({"type": "token", "text": text})
-                elif event == "event":
-                    # tool/thinking narration — keep the SSE connection warm
-                    # during a long agent turn without polluting the answer.
-                    yield HEARTBEAT
-                elif event == "final":
-                    full = str(data.get("text") or "")
-                    if full and not "".join(parts).strip():
-                        parts.append(full)
-                        yield ({"type": "token", "text": full})
-                elif event == "error":
-                    # degrade to the global chain below (do not surface yet)
-                    break
+    # 1) 知识库的家：在线逐字流；不在线就走它的离线通道（提示词里已带 ops 检索的引用片段）。
+    if home is not None:
+        offline = not online and await asyncio.to_thread(home.knowledge_offline)
+        frames = (home.knowledge_stream(turn.get("question") or content, session_id) if online
+                  else home.knowledge_offline_stream(turn["prompt"], timeout=_STREAM_DEADLINE_S) if offline
+                  else None)
+        if frames is not None:
+            try:
+                async for frame in frames:
+                    if frame.kind == "token" and frame.text:
+                        parts.append(frame.text)
+                        yield ({"type": "token", "text": frame.text})
+                    else:
+                        yield HEARTBEAT     # 在想 / 在调工具：只保活，不进正文
+            except AgentError as e:
+                # 已经出了半截字的超时：留着这半截，标记截断；一个字没出就退到下面的兜底
+                timed_out = e.kind == "timeout" and bool("".join(parts).strip())
+                logger.info("知识库的家没答完（%s），退到兜底：%s", "在线" if online else "离线", e)
+            except Exception:  # noqa: BLE001 — 退到下面的兜底
+                logger.debug("知识库的家出错（旁路，已退到兜底）", exc_info=True)
             if "".join(parts).strip():
-                engine = "ivyea-agent"
-        except Exception:  # noqa: BLE001 — degrade to fallbacks below
-            logger.debug("str 失败（旁路，已忽略）", exc_info=True)
-
-    # 2) Hermes (only when IvyeaAgent is unavailable), token-by-token.
-    if not "".join(parts).strip() and not use_ivyea and bc.hermes_available():
-        spec = bc.stream_spec(turn["prompt"])
-        proc = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *spec["argv"],
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                cwd=spec["cwd"],
-                env=spec["env"],
-                **no_window_kwargs(),  # no black console flash on Windows
-            )
-        except Exception:  # noqa: BLE001 — degrade to the global chain below
-            proc = None
-
-        if proc is not None:
-            try:
-                proc.stdin.write(spec["stdin"])
-                await proc.stdin.drain()
-                proc.stdin.close()
-            except Exception:
-                logger.debug("proc.stdin.write 失败（旁路，已忽略）", exc_info=True)
-
-            decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
-            deadline = time.monotonic() + _STREAM_DEADLINE_S
-            try:
-                while True:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        timed_out = True
-                        break
-                    try:
-                        data = await asyncio.wait_for(proc.stdout.read(1024), timeout=min(remaining, 15))
-                    except asyncio.TimeoutError:
-                        yield HEARTBEAT  # heartbeat keeps proxies from closing the stream
-                        continue
-                    if not data:
-                        break
-                    text = decoder.decode(data)
-                    if text:
-                        parts.append(text)
-                        yield ({"type": "token", "text": text})
-            finally:
-                if proc.returncode is None:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        logger.debug("proc.kill 失败（旁路，已忽略）", exc_info=True)
-                try:
-                    await proc.wait()
-                except Exception:
-                    logger.debug("proc.wait 失败（旁路，已忽略）", exc_info=True)
-
-    if not engine and "".join(parts).strip():
-        engine = "hermes"
+                engine = catalog.runner_of(home.id) if online else f"{catalog.runner_of(home.id)}-cli"
 
     # 知识库那条路没出字：用主脑的纯文本接口答一次。主脑也不通就把原因说出来。
     if not "".join(parts).strip():
@@ -570,7 +476,7 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
                 yield ({"type": "token", "text": chunk})
             timed_out = False
             if "".join(parts).strip():
-                engine = "global"
+                engine = "global" if home is not None else registry.current_id()
         except Exception as e:  # noqa: BLE001
             if not "".join(parts).strip():
                 yield ({"type": "error", "detail": f"对话失败：{e}"})

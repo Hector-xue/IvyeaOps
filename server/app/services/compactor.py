@@ -15,11 +15,7 @@ when the trail is already too big to fit in the agent's context window.
 """
 from __future__ import annotations
 
-from app.core.proc import no_window_kwargs
-
 import os
-import subprocess
-from pathlib import Path
 from typing import Any
 
 from app.services import agent_session_service as svc
@@ -28,10 +24,8 @@ from app.services import agent_session_service as svc
 # deployment via env. ~32k matches Claude/GPT context windows comfortably.
 AUTO_COMPACT_THRESHOLD = int(os.environ.get("IVYEA_OPS_AUTOCOMPACT_TOKENS", "32000"))
 
-# Runner used for the summarization step. 2026-08-06: hermes → ivyea-agent.
-# ivyea 用自己配置的主脑，不接受外部 --provider/-m 覆盖，所以下面两个 hermes
+# 摘要由全局智能体写（2026-12-09 起，此前固定 IvyeaAgent）。下面两个 hermes
 # 时代的模型覆盖常量仅为兼容旧 env 保留，代码路径已不再读取它们。
-_RUNNER = "ivyea-agent"
 SUMMARY_MODEL = os.environ.get("IVYEA_OPS_SUMMARY_MODEL", "gpt-5.4")          # legacy, unused
 SUMMARY_PROVIDER = os.environ.get("IVYEA_OPS_SUMMARY_PROVIDER", "openai-codex")  # legacy, unused
 SUMMARY_MAX_TOKENS = int(os.environ.get("IVYEA_OPS_SUMMARY_MAX_TOKENS", "1200"))
@@ -95,24 +89,6 @@ def _gather_messages(session_id: str) -> list[dict[str, str]]:
     return payload
 
 
-def _runner_bin() -> str:
-    """Locate the summarizer CLI. 2026-08-06: ivyea-agent replaced hermes here."""
-    from app.services.runners import _find_bin
-    resolved = _find_bin(_RUNNER)
-    if resolved:
-        return resolved
-    raise CompactorError("IvyeaAgent CLI 不可用：没有找到 ivyea 可执行文件。")
-
-
-def _runner_env() -> dict[str, str]:
-    from app.core import integrations
-    env = os.environ.copy()
-    extra_paths = [*integrations.extra_path_dirs(), "/usr/local/bin", "/usr/bin"]
-    env["PATH"] = os.pathsep.join(extra_paths + [env.get("PATH", "")])
-    env.setdefault("PYTHONUNBUFFERED", "1")
-    return env
-
-
 def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
     chunks = [SYSTEM_PROMPT.strip(), "", "下面是需要压缩的会话消息。请直接输出结构化 Markdown 摘要，不要解释：", ""]
     for msg in messages:
@@ -122,13 +98,8 @@ def _messages_to_prompt(messages: list[dict[str, str]]) -> str:
 
 
 def _strip_runner_output(output: str) -> str:
-    """Normalize the runner's stdout into the bare summary text.
-
-    ivyea 新版 `-p` 会输出 stream-json，先用统一的 extract_runner_output 取最终
-    答案；旧版纯文本原样透传。再滤掉 CLI 可能附带的 session_id: 行。"""
-    from app.services.runners import extract_runner_output
-    text = extract_runner_output(_RUNNER, output or "").get("text") or (output or "")
-    lines = [line for line in text.splitlines() if not line.strip().startswith("session_id:")]
+    """去掉模型偶尔附带的 session_id: 行；空了就报错。"""
+    lines = [line for line in (output or "").splitlines() if not line.strip().startswith("session_id:")]
     text = "\n".join(lines).strip()
     if not text:
         raise CompactorError("摘要模型返回了空响应")
@@ -136,35 +107,20 @@ def _strip_runner_output(output: str) -> str:
 
 
 def _call_summary_model(messages: list[dict[str, str]]) -> tuple[str, int]:
-    """Call the summarizer CLI and return (summary, token_estimate)."""
+    """交给全局智能体写摘要，返回 (摘要, token 估算)。
+
+    压缩是一次性纯文本任务：不带工具、不落进智能体的会话历史，也不注入知识库引用
+    （摘要里冒出 [K1] 之类的标记会被当成会话内容续下去）。
+    """
     if not messages:
         raise CompactorError("没有可压缩的消息")
-    prompt = _messages_to_prompt(messages)
-    # 压缩是一次性纯文本任务：`ivyea chat -p` 一轮出结果、不需要工具，也不该
-    # 落进 agent 的会话历史。SUMMARY_PROVIDER/SUMMARY_MODEL 是 hermes 时代的
-    # provider 覆盖参数，ivyea 用自身配置的主脑，故不再透传。
-    from app.services.runners import _build_runner_cmd
-    cmd = _build_runner_cmd(_RUNNER, _runner_bin(), prompt)
+    from app.services import ai_synthesis_service as _ai
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(Path.home()),
-            env=_runner_env(),
-            text=True,
-            capture_output=True,
-            timeout=180,
-            **no_window_kwargs(),
-        )
-    except subprocess.TimeoutExpired as e:
-        raise CompactorError("压缩请求超时") from e
-    except Exception as e:
-        raise CompactorError(f"压缩请求失败: {e}") from e
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()[-1200:]
-        raise CompactorError(f"压缩失败: {detail or '未知错误'}")
-    summary = _strip_runner_output(proc.stdout)
-    token_estimate = max(1, len(summary) // 4)
-    return summary, token_estimate
+        text = _ai.generate_text_sync(_messages_to_prompt(messages), inject_retrieval=False, timeout=180)
+    except Exception as e:  # noqa: BLE001
+        raise CompactorError(f"压缩失败: {e}") from e
+    summary = _strip_runner_output(text)
+    return summary, max(1, len(summary) // 4)
 
 
 def compact_session(session_id: str) -> dict[str, Any]:

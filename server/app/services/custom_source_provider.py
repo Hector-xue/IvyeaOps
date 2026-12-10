@@ -191,6 +191,12 @@ def _recent_month() -> str:
     return (datetime.date.today().replace(day=1) - datetime.timedelta(days=1)).strftime("%Y%m")
 
 
+def _months_back(yyyymm: str, n: int) -> str:
+    y, m = int(yyyymm[:4]), int(yyyymm[4:])
+    k = y * 12 + (m - 1) - n
+    return f"{k // 12:04d}-{k % 12 + 1:02d}"
+
+
 def template_vars(**kwargs: Any) -> Dict[str, Any]:
     today = datetime.date.today()
     month = _recent_month()
@@ -200,6 +206,9 @@ def template_vars(**kwargs: Any) -> Dict[str, Any]:
         "today": today.isoformat(),
         "days_ago_30": (today - datetime.timedelta(days=30)).isoformat(),
         "days_ago_7": (today - datetime.timedelta(days=7)).isoformat(),
+        "days_ago_365": (today - datetime.timedelta(days=365)).isoformat(),
+        # 最近完结月往前 11 个月（含两端共 12 个月），YYYY-MM
+        "month_ago_12": _months_back(month, 11),
     }
     base.update({k: v for k, v in kwargs.items() if v is not None})
     return base
@@ -245,7 +254,9 @@ class CustomProvider:
         return self.spec(capability) is not None
 
     def _missing(self, capability: str) -> str:
-        return f"「{self.name}」未配置 {capability} 能力（系统配置 → 数据源 → 自定义数据源）"
+        # 用户看得懂的名字（「类目大盘」），不是 home_category 这种内部标识；并说清下一步
+        return (f"「{self.name}」没有接上「{_registry.cap_label(capability)}」这一项"
+                "（到 系统配置 → 数据源 点它的「自动配置」重新识别；对方没有这类数据就只能换数据源）")
 
     async def _call(self, spec: Dict[str, Any], variables: Dict[str, Any]) -> Any:
         async with _mcp.session(self.cfg) as state:

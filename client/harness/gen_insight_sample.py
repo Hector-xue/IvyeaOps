@@ -42,7 +42,7 @@ AI_TEXT = """## 一句话结论
 旺季前后 CPC 会抬，按报告里的盈亏平衡 ACoS 设好出价上限，超了就停。"""
 
 
-async def interpret(task, structure, facts, *, limit=900):
+async def interpret(task, structure, facts, *, limit=900, agent=""):
     return {"text": AI_TEXT, "provider": "deepseek", "error": None}
 
 
@@ -59,7 +59,7 @@ REWRITE = {
 }
 
 
-async def structured(task, schema, payload):
+async def structured(task, schema, payload, **kw):
     if "reviews" in payload:
         return await T.fake_structured(task, schema, payload)
     return {"data": REWRITE, "provider": "deepseek", "error": None}
@@ -92,7 +92,7 @@ jobs.root_dir = lambda: T._mk(tmp / "insight")
 from app.services.selection import fx  # noqa: E402
 fx.cny_per = _fx
 from app.services.insight import keywords as _kw  # noqa: E402
-_kw.extra_sources = lambda requested: []   # 不碰本机配置的卖家精灵 / 自定义源（会真的发请求）
+_kw.extra_sources = lambda requested, host="": []   # 不碰本机配置的卖家精灵 / 自定义源（会真的发请求）
 
 RUNS = [
     ("market_keyword", {"keyword": "yoga mat", "site": "US"}),

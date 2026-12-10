@@ -31,6 +31,7 @@ import {
 import Fold, { FoldGroup } from "./settings/Fold";
 import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
+import AgentsSection from "./settings/AgentsSection";
 const UsersPanel = lazyRetry(() => import("./Users"));
 
 function AutodetectPanel({ onApply }: {
@@ -930,6 +931,13 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         } />
 
       <ConnectionCenter vals={vals} set={set} save={save} isAdmin={isAdmin} focus={target} />
+
+      {isAdmin && (
+        <Fold id="agents" title="智能体" defaultOpen={at("agents")}
+          summary="选全局智能体：各板块的 AI 都跟它走；知识库、记忆、技能所有智能体共用">
+          <AgentsSection />
+        </Fold>
+      )}
 
       <FoldGroup id="more" title="更多设置">
         <Fold id="vision" title="看图模型" defaultOpen={at("vision")}

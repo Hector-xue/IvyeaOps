@@ -36,6 +36,15 @@
   --x-r-ctl: 8px;
   --x-num: "Inter Web", var(--font);
   --x-ease: cubic-bezier(.2, .7, .2, 1);
+  /* 数据的视觉令牌（2026-12-09）：组件只认这几个，不去读某个主题家族的私有变量（--rf-* / --zm-*）。
+     --x-data 数据高亮（进度、仪表、最新一根柱）；--x-data-2 同一组里的第二条；
+     --x-solid 实心选中（分段选中项、选中的导航）；--x-hatch 空槽 / 次要数据的斜纹。 */
+  --x-data: var(--x-brand);
+  --x-data-2: var(--x-data);
+  --x-solid: var(--x-ink);
+  --x-hatch: repeating-linear-gradient(-45deg,
+      color-mix(in srgb, var(--x-ink) 13%, transparent) 0 2px,
+      color-mix(in srgb, var(--x-ink) 5%, transparent) 2px 6px);
 }
 /* 常春藤（默认主题）：直接取 Kit 的纸与墨，比从旧变量混出来的更准 */
 :root[data-mode="dark"] {
@@ -110,7 +119,7 @@
 }
 .dsx-tab:hover { color: var(--x-ink); }
 .dsx-tab.on { font-weight: 600; }
-.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2px 2px 0 0; background: var(--x-brand); }
+/* 选中态（浏览器标签的样子）在 browser-tabs.css，所有主题共用 */
 .dsx-tab-badge {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center;
   font-family: var(--x-num); font-size: 11px; font-weight: 600; color: #fff; background: var(--x-bad);
@@ -268,6 +277,12 @@
 /* ── 5. 指标面板（指标即图例）─────────────────────────────────────────── */
 .dsx-mboard { display: grid; grid-template-columns: 248px minmax(0, 1fr); overflow: hidden; }
 .dsx-mboard-rail { display: flex; flex-direction: column; padding: 8px; gap: 2px; border-right: 1px solid var(--x-line); background: var(--x-wash); }
+/* 指标多时左栏会把整块撑得比一屏还高，图表跟着拉到 700px（维护者：「图表太大，一屏装不下」）。
+   桌面上整块最高一屏（减去吸顶页头），左栏自己滚动；窄屏左栏横排，不受这条限制。 */
+@media (min-width: 901px) {
+  .dsx-mboard { max-height: max(380px, calc(100dvh - 150px)); }
+  .dsx-mboard-rail { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+}
 .dsx-mboard-group { padding: 10px 16px 4px; font-size: 12px; font-weight: 600; color: var(--x-ink-3); }
 .dsx-mboard-group:first-child { padding-top: 6px; }
 .dsx-metric {
@@ -555,11 +570,11 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .dsx-btn.sm:not(#ds-x) { border-radius: 8px !important; }
 
 /* 侧栏与内容区：常春藤下两者底色只差一点点，用一条发丝线分开，不再连成一片 */
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app > .sb { box-shadow: inset -1px 0 0 var(--x-line); }
+:root[data-family="ivy"] .app > .sb { box-shadow: inset -1px 0 0 var(--x-line); }
 
 /* ── 12. 窄屏 ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  .dsx-tabs { gap: 22px; }
+  .dsx-tabs { gap: 2px; }
   .dsx-toolbar { gap: 8px; }
   .dsx-toolbar-end { width: 100%; }
   .dsx-range-dates { display: none; }
@@ -1072,6 +1087,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .ibx-ic.connection { color: var(--x-bad); background: var(--x-bad-soft); }
 .ibx-ic.alert { color: var(--x-info); background: var(--x-info-soft); }
 .ibx-ic.schedule { color: var(--x-brand); background: var(--x-brand-soft); }
+.ibx-ic.quota { color: var(--x-warn); background: var(--x-warn-soft); }
 .ibx-item.crit .ibx-ic { color: var(--x-bad); background: var(--x-bad-soft); }
 .ibx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ibx-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1514,7 +1530,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
    一支更饱和的常春藤绿。只改 ivy-light 的颜色通道，其余主题不动；
    官网那套 Ivyea Kit 不从这里同步，也不受影响。
    新品牌绿 #188042 压白字对比度约 5:1；图表第一系列同步换成它（dataviz 校验器四色全过）。 */
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   --lc-c-canvas: 255 255 255;
   --lc-c-paper:  255 255 255;
   --lc-c-wash:   243 245 244;
@@ -1538,7 +1554,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   --x-ink-2: rgb(66 74 70);
   --x-ink-3: rgb(104 112 108);
   --x-brand: rgb(0 135 60);
-  --x-brand-soft: rgb(0 135 60 / .09);
+  --x-brand-soft: rgb(var(--lc-c-brand) / .09);
   --x-brand-line: rgb(0 135 60 / .32);
   --x-good: #00873c;
   --x-shadow-rgb: 16 24 20;
@@ -1549,11 +1565,11 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* 侧栏：纯白，和浅灰内容区之间一条极淡的线 —— 三层（侧栏 / 底 / 卡）一眼分得开 */
 @media (min-width: 901px) {
-  html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
+  html[data-family="ivy"] .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
 }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active { background: rgb(0 135 60 / .09) !important; color: rgb(0 135 60) !important; font-weight: 600; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active svg { color: rgb(0 135 60) !important; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
+html[data-family="ivy"] .sb .ni.active { background: rgb(var(--lc-c-brand) / .09) !important; color: rgb(var(--lc-c-brand)) !important; font-weight: 600; }
+html[data-family="ivy"] .sb .ni.active svg { color: rgb(var(--lc-c-brand)) !important; }
+html[data-family="ivy"] .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
 
 /* 按钮：次要按钮一律白底 + 细边 + 轻投影，不再有「贴在背景上的文字」。
    ghost 只在卡片里当文字按钮用；放在页头、工具行这些灰底上时自动变成次要按钮。 */
@@ -1585,7 +1601,6 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:hover:not(.ac
 
 /* 标签页：选中更实，未选中仍是三级字 */
 .dsx-tab.on { color: var(--x-ink); }
-.dsx-tab.on::after { height: 2.5px; }
 
 /* 胶囊与状态：中性胶囊在白卡上要看得见 */
 .dsx-pill { background: rgb(13 18 16 / .06); color: var(--x-ink-2); }
@@ -1625,7 +1640,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:hover:not(.ac
 .lxd-audit-hint { flex: 1; font-size: 13px; color: var(--x-ink-3); }
 @media (max-width: 760px) { .lxd { grid-template-columns: 1fr; } .lxd-nav { position: static; flex-direction: row; overflow-x: auto; } }
 /* 弹窗本身：左侧导航和内容区同一套语言 */
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.active { background: var(--x-brand-soft) !important; color: var(--x-brand) !important; font-weight: 600; }
+html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-soft) !important; color: var(--x-brand) !important; font-weight: 600; }
 .lx-tools-body { background: var(--x-canvas); }
 
 .lxc { display: flex; flex-direction: column; gap: 14px; }
@@ -2688,7 +2703,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
     radial-gradient(520px 280px at 100% 120%, rgb(47 191 113 / .30), transparent 70%),
     radial-gradient(360px 220px at 0% -30%, rgb(255 255 255 / .9), transparent 70%),
     linear-gradient(135deg, #dcf2e4 0%, #eaf7ef 50%, #f5fbf7 100%);
-  box-shadow: inset 0 0 0 1px rgb(18 161 80 / .16), 0 1px 2px rgb(16 60 36 / .05), 0 10px 28px -16px rgb(16 60 36 / .22);
+  box-shadow: inset 0 0 0 1px rgb(var(--rf-fill-rgb, 18 161 80) / .16), 0 1px 2px rgb(16 60 36 / .05), 0 10px 28px -16px rgb(16 60 36 / .22);
 }
 .bi-hero-main { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
 .bi-hero-label { font-size: 13px; font-weight: 500; color: #3a5a47; }
@@ -2696,7 +2711,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
 .bi-hero-num { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: 0; color: #0f1a14; }
 .bi-hero-delta { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .bi-hero-delta small { font-weight: 400; opacity: .8; font-size: 12px; }
-.bi-hero-delta.good { background: #fff; color: #00753a; box-shadow: inset 0 0 0 1px rgb(18 161 80 / .22); }
+.bi-hero-delta.good { background: #fff; color: var(--rf-on-soft, #00753a); box-shadow: inset 0 0 0 1px rgb(var(--rf-fill-rgb, 18 161 80) / .22); }
 .bi-hero-delta.bad { background: #fff; color: #c4262c; box-shadow: inset 0 0 0 1px rgb(229 72 77 / .25); }
 .bi-hero-delta.flat { background: rgb(255 255 255 / .8); color: #565b61; box-shadow: inset 0 0 0 1px rgb(16 60 36 / .1); }
 .bi-hero-subs { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 8px; }
@@ -2704,9 +2719,9 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
 .bi-hero-subs small { font-size: 12px; color: #4d6a58; }
 .bi-hero-subs b { font-size: 16px; font-weight: 600; color: #0f1a14; }
 .bi-hero-viz { position: relative; display: flex; align-items: flex-end; gap: 3px; min-height: 104px; }
-.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #2fbf71, #12a150); }
-.bi-hero-viz i.last { background: linear-gradient(180deg, #12a150, #00873c); }
-.bi-hero-viz.empty i { background: rgb(18 161 80 / .16); }
+.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--rf-fill-2, #2fbf71), var(--rf-fill, #12a150)); }
+.bi-hero-viz i.last { background: linear-gradient(180deg, var(--rf-fill, #12a150), var(--rf-g600, #00873c)); }
+.bi-hero-viz.empty i { background: rgb(var(--rf-fill-rgb, 18 161 80) / .16); }
 .bi-hero-empty {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
   font-size: 13px; color: #3a3d41; padding: 5px 12px; border-radius: 999px; background: rgb(255 255 255 / .92);
@@ -2760,3 +2775,52 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
 .kws-f > span i { font-style: normal; font-weight: 400; color: var(--x-ink-3); margin-left: 8px; font-size: 12px; }
 .kws-f .dsx-input { height: 36px; padding: 0 12px; border: 1px solid var(--x-line); border-radius: 8px; background: var(--x-card); font: inherit; font-size: 14px; }
 .kws-bad { font-style: normal; font-size: 12px; color: var(--x-bad); }
+
+/* ── 系统配置 → 智能体（settings/AgentsSection.tsx）─────────────────────── */
+.hs-page .agx { display: flex; flex-direction: column; gap: 12px; }
+.hs-page .agx-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hs-page .agx-now { display: flex; align-items: baseline; gap: 4px 20px; flex-wrap: wrap; font-size: 13px; color: var(--x-ink); }
+.hs-page .agx-kv { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.hs-page .agx-now-k { color: var(--x-ink-3); font-size: 12px; flex-shrink: 0; }
+.hs-page .agx-notice { font-size: 13px; color: var(--x-ink-2); padding: 8px 12px; border-radius: 8px; background: var(--x-wash); }
+.hs-page .agx-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--x-line); border-radius: 12px; background: var(--x-card); }
+.hs-page .agx-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.hs-page .agx-row + .agx-row { border-top: 1px solid var(--x-line); }
+.hs-page .agx-row.is-on { background: var(--x-brand-soft); }
+.hs-page .agx-row.is-missing .agx-name b { color: var(--x-ink-3); font-weight: 500; }
+.hs-page .agx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.hs-page .agx-name { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.hs-page .agx-name b { font-weight: 600; color: var(--x-ink); }
+.hs-page .agx-badge { font-size: 11px; font-weight: 600; color: var(--x-brand); border: 1px solid var(--x-brand-line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.hs-page .agx-meta { font-size: 12px; color: var(--x-ink-3); }
+.hs-page .agx-state { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; font-size: 12px; }
+.hs-page .agx-ok { color: var(--x-good); }
+.hs-page .agx-bad { color: var(--x-bad); }
+.hs-page .agx-muted { color: var(--x-ink-3); }
+.hs-page .agx-chip { display: inline-flex; align-items: center; gap: 6px; color: var(--x-ink-3); }
+.hs-page .agx-chip.is-on { color: var(--x-ink-2); }
+.hs-page .agx-link { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--x-brand); cursor: pointer; }
+.hs-page .agx-link:hover { text-decoration: underline; }
+.hs-page .agx-probe { display: flex; flex-direction: column; gap: 2px; font-size: 12px; line-height: 1.6; word-break: break-word; }
+.hs-page .agx-acts { display: flex; gap: 6px; flex-shrink: 0; }
+.hs-page .agx-models { display: flex; flex-direction: column; gap: 8px; }
+.hs-page .agx-model { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.hs-page .agx-loading, .hs-page .agx-err { font-size: 13px; color: var(--x-ink-3); padding: 8px 0; }
+.hs-page .agx-err { color: var(--x-bad); }
+@media (max-width: 640px) {
+  .hs-page .agx-row { flex-direction: column; align-items: stretch; }
+  .hs-page .agx-acts { justify-content: flex-end; }
+  .hs-page .agx-model { grid-template-columns: 1fr auto; }
+  .hs-page .agx-model > span { grid-column: 1 / -1; }
+}
+
+/* 关键词策略：产品规格整行、补充词源缺项说明（2026-12-09） */
+.kws-f-wide { grid-column: 1 / -1; }
+.kws-f .kws-textarea { height: auto; min-height: 84px; padding: 8px 12px; line-height: 1.55; resize: vertical; }
+.kws-src-miss { font-style: normal; font-size: 12px; color: var(--x-ink-3); line-height: 1.5; }
+.kws-muted { font-size: 13px; color: var(--x-ink-3); }
+/* 关键词策略顶栏多了「数据源」「AI 分析」两个选择器：窄屏换行、长名字省略，不被卡片裁掉 */
+.mkx-src { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.mkx-src .dsx-pop-wrap { min-width: 0; max-width: 100%; }
+.mkx-src .dsx-picker { max-width: 100%; }
+.mkx-src .dsx-picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

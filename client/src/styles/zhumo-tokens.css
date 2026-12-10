@@ -1,0 +1,110 @@
+/* 朱墨 —— 调色板（独立的一家，2026-12-09；参照 VibeBar 的 Alabaster + Vermilion + Obsidian）
+ * ============================================================================
+ * 维护者看了 VibeBar（NanmiCoder/VibeBar）说「这个风格很不错」，又明确说「别用常春藤家族，做一个全新的，
+ * 所有页面都要是这个风格」。所以朱墨不再借常春藤的精装层：
+ *   · 这里是全部颜色 / 字体 / 圆角令牌（琉璃形状底座要的通道值、设计系统 --x-*、/agents 的中性阶）；
+ *   · 全站外观在 zhumo-skin.css（选择器一律 [data-family="zhumo"]）。
+ *
+ * 四条用色纪律：
+ *   1. 底是冷浅灰 #f2f3f5（带一层极淡的点阵），内容放在纯白大圆角卡片里，层次靠极淡的影子；
+ *   2. 墨 #141518 当「选中 / 主动作」：选中的导航、分段选中项、主按钮都是实心墨胶囊；
+ *   3. 朱 #ff4522 只给数据和极少的记号（仪表、最新一根柱、进度、标题前那一小块），不当按钮色；
+ *   4. 次要数据用斜纹灰槽；小标签用等宽字，大数字重、标签轻。
+ * 整套是浅色：墨只出现在小面积选中态上，没有深色大块（维护者白天不看深色界面）。
+ *
+ * 对比度（对纯白）：墨 18.6 · 二级字 #4a4f58 8.4 · 三级字 #6b707a 4.9 · 朱字 #d9381a 4.63。
+ * 朱 #ff4522 本身对白只有 3.4:1，只当填充（柱 / 条 / 点），压字一律用 #d9381a。
+ * ============================================================================ */
+
+:root[data-theme="zhumo-light"] {
+  /* —— 琉璃形状底座要的通道值（旧组件、琉璃皮肤、--bg/--t 那套都从这里来）—— */
+  --lc-c-canvas: 242 243 245;
+  --lc-c-paper:  255 255 255;
+  --lc-c-wash:   246 247 248;
+  --lc-c-sink:   236 238 241;
+  --lc-c-hair:   232 234 237;
+  --lc-c-rule:   218 221 226;
+  --lc-c-ink:     17  18  21;
+  --lc-c-muted:   74  79  88;
+  --lc-c-faint:  107 112 122;
+  --lc-c-brand:      255 69 34;   /* 朱：--acc 跟着它 —— 进度、焦点、选中指示 */
+  --lc-c-brand-text: 217 56 26;
+  --lc-c-ok:      21 128 61;
+  --lc-c-shadow:  17 18 21;
+  --lc-c-info:    43 95 158;
+  --lc-c-hint:   108 92 231;
+  --lc-c-calm:    52 104 120;
+  --lc-c-warn:   180 83 9;
+  --lc-c-accent: 200 16 46;       /* 「需要你处理」的红：偏玫红，和朱分得开 */
+
+  /* —— 朱墨自己的原料 —— */
+  --zm-obsidian: #141518;
+  --zm-obsidian-2: #2a2c31;
+  --zm-vermilion: #ff4522;
+  --zm-vermilion-ink: #d9381a;
+  --zm-vermilion-soft: #fff1ed;
+  --zm-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --zm-dot: rgb(17 18 21 / .055);          /* 底上的点阵 */
+  --zm-sh-card: 0 1px 2px rgb(17 18 21 / .035), 0 10px 28px -14px rgb(17 18 21 / .10);
+  --zm-sh-lift: 0 2px 4px rgb(17 18 21 / .05), 0 16px 36px -14px rgb(17 18 21 / .16);
+  --zm-sh-pop: 0 4px 12px rgb(17 18 21 / .08), 0 24px 56px -16px rgb(17 18 21 / .24);
+  --zm-ring: 0 0 0 3px rgb(20 21 24 / .12);
+
+  /* —— 设计系统（ds / ds-craft 的 --x-*）—— */
+  --x-canvas: #f2f3f5;
+  --ds-page: #f2f3f5;
+  --x-card: #ffffff;
+  --ds-card: #ffffff;
+  --x-line: rgb(17 18 21 / .07);
+  --x-line-2: rgb(17 18 21 / .12);
+  --x-wash: #f6f7f8;
+  --x-hover: rgb(17 18 21 / .045);
+  --x-ink: #111215;
+  --x-ink-2: #4a4f58;
+  --x-ink-3: #6b707a;
+  --x-brand: #141518;                       /* 「品牌」那一支在朱墨里是墨：主按钮、选中 */
+  --x-brand-soft: #eceef1;
+  --x-brand-line: rgb(17 18 21 / .18);
+  --x-good: #15803d;
+  --x-warn: #b45309;
+  --x-bad: #c8102e;
+  --x-info: #2b5f9e;
+  --x-shadow-rgb: 17 18 21;
+  --x-shadow: var(--zm-sh-card);
+  --x-shadow-pop: var(--zm-sh-pop);
+  --x-r-card: 20px;
+  --x-r-ctl: 12px;                          /* 输入框、提示条这些；按钮在皮肤里单独改胶囊 */
+  --x-data: #ff4522;
+  --x-data-2: #141518;
+  --x-solid: #141518;
+  --x-hatch: repeating-linear-gradient(-45deg, #dadde3 0 2px, #ebedf1 2px 6px);
+
+  /* 圆角档（琉璃底座按元素分配这几档）：卡片 20、按钮输入 12（按钮另在皮肤里改胶囊）、浮层 18 */
+  --r-xs: 8px;
+  --r-sm: 12px;
+  --r-md: 20px;
+  --r-lg: 18px;
+  --r-xl: 24px;
+
+  /* 图表：朱打头、墨灰第二 —— 一个高亮色 + 中性色；第三四支只在多系列时出现 */
+  --ds-series-1: #ff4522;
+  --ds-series-2: #3b4048;
+  --ds-series-3: #2f7ae5;
+  --ds-series-4: #8b919d;
+  --ds-series-prev: #c8ccd4;
+  --ds-grid: #eef0f3;
+  --viz-traffic: #ff4522;
+  --viz-neg: #c8102e;
+  --viz-neg-soft: #fdecef;
+  --viz-warn: #d97706;
+  --viz-warn-soft: #fdf4e7;
+
+  /* 「正在思考 / 正在跑」的状态色（任务台、/agents 用这个名字） */
+  --ivy: #d9381a;
+
+  /* /agents（Tailwind 子树）：主按钮是墨（agents/utils/ivyeaOpsTheme.ts 读 --ag-primary），中性阶冷灰 */
+  --ag-primary: #141518;
+  --ag-n50: 255 255 255; --ag-n100: 244 245 247; --ag-n200: 229 231 235; --ag-n300: 212 215 221;
+  --ag-n400: 150 155 165; --ag-n500: 98 104 114; --ag-n600: 64 68 77; --ag-n700: 48 52 60;
+  --ag-n800: 34 37 43; --ag-n900: 24 26 31; --ag-n950: 15 16 19;
+}

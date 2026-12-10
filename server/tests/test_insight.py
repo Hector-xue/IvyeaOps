@@ -53,11 +53,11 @@ class FakeSession(fetch.Session):
         return st.unwrap(json.loads(path.read_text(encoding="utf-8"))), None
 
 
-async def fake_interpret(task, structure, facts, *, limit=900):
+async def fake_interpret(task, structure, facts, *, limit=900, agent=""):
     return {"text": "## 一句话结论\n测试解读", "provider": "fake", "error": None}
 
 
-async def fake_structured(task, schema, payload):
+async def fake_structured(task, schema, payload, **kw):
     if "reviews" in payload:
         rv = payload["reviews"]
         neg = rv[0]["id"].startswith("n")
@@ -476,7 +476,8 @@ def test_deep_reviews_counts_by_program(offline):
 def test_deep_listing_flags_lost_keywords(offline):
     res = run_kind("deep_listing", {"asins": "B07H9PZGSP", "site": "US"})
     row = section(res["doc"], "verdict")["blocks"][0]["rows"][0]
-    assert row[-1]["v"].startswith("丢了原来覆盖的词")
+    # 假改写标题 84 字符：按 2026-07-27 新规（≤75）同时被标出来
+    assert "丢了原来覆盖的词" in row[-1]["v"] and "超过 75" in row[-1]["v"]
     assert res["doc"]["verdict"]["label"] == "1 个要人工看"
 
 

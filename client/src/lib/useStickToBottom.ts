@@ -18,7 +18,7 @@
  *
  * 跟随本身用 rAF 合并：一帧最多写一次 scrollTop，长报告流式时省掉几十次布局。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 function bottomGap(el: HTMLElement) {
   return el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -94,9 +94,19 @@ export function useStickToBottom(
     jump();
   }, [jump, setFollow]);
 
+  // 容器节点本身作为状态：每次提交后核一下 ref 指向的真实节点，变了才换。
+  //
+  // 原来直接把渲染时读到的 `ref.current` 放进下面那个监听 effect 的依赖 —— 渲染时 ref
+  // 还没挂上，监听能不能补挂全看「容器出现之后恰好又有一次被提交的渲染」，时序一变就
+  // 永远挂不上：用户往上翻，下一个 token 又把他拽回底部（2026-12-09 拆 Console 时渲染
+  // 次数变了，e2e/live-dock 从 5/5 过变成 0/5，才把它照出来）。
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (ref.current !== el) setEl(ref.current);
+  });
+
   // ── 用户意图：同步派发的输入事件，抢在下一个 token 之前把跟随关掉 ──────────
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
 
     // 往上翻 = 立刻停跟随，**不看翻了多远**。这一下必须在这里做掉：它是同步
@@ -146,10 +156,9 @@ export function useStickToBottom(
       el.removeEventListener("keydown", onKeyDown);
       el.removeEventListener("scroll", onScroll);
     };
-    // ref.current 进依赖：容器可能被换掉（悬浮球在"对话/历史"两个 tab 各挂一个
-    // div 到同一个 ref）。只依赖 ref 的话监听会留在已经卸载的那个节点上。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref.current, setFollow, scrollToBottom]);
+    // 依赖真实节点：容器可能被换掉（悬浮球在"对话/历史"两个 tab 各挂一个 div 到同一个
+    // ref），监听要跟着搬，不能留在已经卸载的那个节点上。
+  }, [el, setFollow, scrollToBottom]);
 
   // ── 内容变了就跟一次（rAF 合并）────────────────────────────────────────────
   useEffect(() => {

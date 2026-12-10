@@ -395,10 +395,13 @@ def _bind_reference_templates(plan: dict, project_id: str, scrape_data: dict,
     - template_url：template_story 里 shot_type/layout 匹配的竞品图 → 渲染层走
       双参考（REFERENCE 2 = 仅版式模板）。absent 卡不绑（无产品真值可当 REF 1）。
     """
+    from . import product_truth
     product_source = _cached_white_product_source(scrape_data)
+    truth = product_truth.items(scrape_data, project_id)
     images = plan.get("images") if isinstance(plan.get("images"), list) else []
     story = plan.get("template_story") if isinstance(plan.get("template_story"), list) else []
     plan["product_source_url"] = product_source
+    plan["product_truth_count"] = len(truth)
     plan["template_images"] = [t.get("url") for t in story if t.get("url")]
     plan["template_mode"] = bool(plan["template_images"])
     used_template_indexes: set[int] = set()
@@ -440,6 +443,9 @@ def _bind_reference_templates(plan: dict, project_id: str, scrape_data: dict,
             "以上传图优先的产品真值为高保真参考；仅改变场景、镜头、构图、光线、辅助设计和指定图上文案"
         )
         image["product_source_url"] = "" if presence == "absent" else product_source
+        # 主图 + 这张分镜最相关的角度/细节图（产品不出场的卡不要）
+        image["product_refs"] = ([] if presence == "absent" else
+                                 product_truth.refs_for_card(truth, product_source, str(image.get("shot_type") or "")))
         template = None
         if presence != "absent" and str(image.get("shot_type")) != "white_main":
             template = _match_template(image)

@@ -29,7 +29,7 @@ from typing import Any, Dict, List, Optional
 
 
 from app.core import hub_settings as _hs
-from app.services.lingxing_ai import _LEGACY_REVIEWERS, _review_generate, send_alert
+from app.services.lingxing_ai import _review_generate, resolve, send_alert
 from app.services import lingxing_data as _data
 from app.services import lingxing_service as _gw
 
@@ -319,7 +319,7 @@ def _parse_review(text: str) -> Dict[str, Any]:
 
 
 async def _one_review(persona: str, framing: str, intent: Dict[str, Any],
-                      provider: str = "ivyea-agent") -> Dict[str, Any]:
+                      provider: str = "global") -> Dict[str, Any]:
     prompt = f"""{framing}
 
 待审操作（仅审核，不要执行）：
@@ -333,7 +333,7 @@ async def _one_review(persona: str, framing: str, intent: Dict[str, Any],
 
 只输出 JSON：{{"approve": true/false, "risk_score": 0~1, "reasons": "中文理由"}}
 approve=是否批准；risk_score=重大风险概率(越高越危险)；理由要具体、点名关键指标。"""
-    used = _LEGACY_REVIEWERS.get(provider, provider)
+    used = resolve(provider)
     try:
         r = _parse_review(await _review_generate(provider, prompt))
     except Exception as e:  # noqa: BLE001 —— 复核人不在就是没复核过，按不通过处理，不换别的模型顶替
@@ -345,11 +345,11 @@ approve=是否批准；risk_score=重大风险概率(越高越危险)；理由�
 
 
 async def review_intent(intent: Dict[str, Any]) -> Dict[str, Any]:
-    provs = str(_hs.get("lingxing_review_providers") or "ivyea-agent,ivyea-agent,ivyea-agent").replace("，", ",").split(",")
+    provs = str(_hs.get("lingxing_review_providers") or "global,global,global").replace("，", ",").split(",")
     # the three personas are independent by design — run them concurrently
     tasks = []
     for i, (persona, framing) in enumerate(_REVIEWERS):
-        prov = (provs[i].strip() if i < len(provs) and provs[i].strip() else "ivyea-agent")
+        prov = (provs[i].strip() if i < len(provs) and provs[i].strip() else "global")
         tasks.append(_one_review(persona, framing, intent, prov))
     reviews = list(await asyncio.gather(*tasks))
     approved = all(r["approve"] for r in reviews) and max(r["risk_score"] for r in reviews) <= _RISK_THRESHOLD

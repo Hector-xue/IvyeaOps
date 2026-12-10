@@ -20,7 +20,7 @@ from typing import Any, AsyncGenerator, Dict
 from app.services.ai_synthesis_service import (
     _NATIVE_SYSTEM,
     _stream_or_error,
-    run_ivyea_native,
+    run_native,
 )
 
 # ── Sorftime data-collection instructions (MCP-native path only) ──────────────
@@ -284,19 +284,20 @@ async def synthesize_native(
     """MCP-native path: the agent fetches Sorftime data via MCP, then writes the
     playbook. Yields (provider, chunk); on failure yields ('error', detail).
 
-    Runs on ivyea-agent (2026-08-06; previously hermes) — same MCP-native shape
-    as ``ai_synthesis_service.synthesize_native``."""
+    跑在全局智能体上，和 ``ai_synthesis_service.synthesize_native`` 同一条路。"""
+    from app.services.agent_backends import registry
+    backend = registry.current()
     prompt = _native_prompt(mode, query, marketplace, price, cost)
     try:
-        report = await run_ivyea_native(prompt, _NATIVE_SYSTEM.format(
+        report = await run_native(prompt, _NATIVE_SYSTEM.format(
             role="打法生成智能体", deliv="打法手册"))
     except Exception as exc:  # noqa: BLE001
-        yield "error", f"IvyeaAgent 原生取数失败：{exc}"
+        yield "error", f"{backend.label} 自己取数没成：{exc}"
         return
     if not report:
-        yield "error", "IvyeaAgent 无输出"
+        yield "error", f"{backend.label} 没有输出"
         return
-    yield "ivyea-agent", report
+    yield backend.id, report
 
 
 async def synthesize(

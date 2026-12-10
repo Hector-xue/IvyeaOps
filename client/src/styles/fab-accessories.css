@@ -1,0 +1,16 @@
+/* 悬浮球旁的小标挂位（lib/fabAccessories）。只管摆放，小标自己的样子各写各的。 */
+.fab-acc-host {
+  position: fixed;
+  z-index: 2400;                 /* 和悬浮球同层 */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;         /* 实际朝哪边对齐由 hostStyle 按球在屏幕哪半边定 */
+  gap: 6px;
+  pointer-events: none;          /* 空白处不挡页面；小标自己打开 */
+}
+.fab-acc-host > * { pointer-events: auto; }
+/* 小标的外框负责拖动（lib/fabPosition）：手机上不让浏览器把这一下当成滚动页面，不然拖不动 */
+.fab-acc-item { touch-action: none; display: flex; }
+/* 页面底部有自己的工具条（标了 data-fab-avoid，比如手机终端的「复制 / 粘贴 / 快捷键」）：
+   悬浮球和小标没被拖过时，默认位置整体往上让一条工具条的高度。拖过就按拖到的位置，不管这个 */
+body:has([data-fab-avoid]) { --fab-lift: 60px; }

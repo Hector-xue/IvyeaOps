@@ -10,18 +10,20 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from app.services.insight import ai, common as C, doc as D, fetch, jobs, metrics as M
-from app.services.insight.market import SOURCE, _build_keyword, _insert_ai
+from app.services.insight import ai, common as C, deep_inputs as DI, doc as D, fetch, jobs, keyword_sources, metrics as M
+from app.services.insight.market import _build_keyword, _insert_ai
 from app.services.selection import parse as SP
 
 MODULE = "tools"   # 深度分析属于「分析工具」板块，按这个权限放行
 
 
 def _finish(ctx: jobs.Ctx, doc: Dict[str, Any], facts: Dict[str, Any], res: Dict[str, Any], site: str,
-            calls: List[Dict[str, Any]], spent: int, after_key: str = "verdict", extra: Optional[List[str]] = None) -> Dict[str, Any]:
+            calls: List[Dict[str, Any]], spent: int, after_key: str = "verdict", extra: Optional[List[str]] = None,
+            source: str = "sorftime") -> Dict[str, Any]:
+    src = keyword_sources.get(source)
     _insert_ai(doc, res, after_key=after_key)
-    doc["sections"].append(C.declaration(SOURCE, spent, calls, extra))
-    doc["meta"] = f"数据源 {SOURCE} · 站点 {site} · 约扣 {spent} 点" + (f" · AI {res['provider']}" if res.get("provider") else "")
+    doc["sections"].append(C.declaration(src.label, spent, calls, extra, unit=src.unit))
+    doc["meta"] = f"数据源 {src.label} · 站点 {site} · 约扣 {spent} {src.unit}" + (f" · AI {res['provider']}" if res.get("provider") else "")
     return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
 
 
@@ -95,22 +97,19 @@ async def run_keyword(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
 # ── 2. 竞品反查 ──────────────────────────────────────────────────────────────
 
 async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
-    asin, site = p["asin"], p["site"]
+    asin, site, source = p["asin"], p["site"], p.get("source") or "sorftime"
     cur = C.currency(site)
-    a = {"asin": asin, "amz_site": site}
-    async with fetch.Session.open(on_spent=ctx.spent) as s:
-        ctx.step("fetch", "running")
-        (det, e1), (t1, e2), (t2, e3), (t3, e4), (org, e5) = await s.many([
-            ("product_detail", a), ("product_traffic_terms", a), ("product_traffic_terms", {**a, "page": 2}),
-            ("product_traffic_terms", {**a, "page": 3}), ("competitor_product_keywords", {"asin": asin, "keyword_support_site": site})])
-        if not det:
-            raise RuntimeError(s.unreachable(e1) or f"Sorftime 查不到这个 ASIN（{(e1 or '未返回数据')[:160]}），确认 ASIN 和站点对得上")
-        ctx.step("fetch", "ok" if t1 else "nodata", "；".join(x for x in (e2, e3, e4, e5) if x)[:300])
-        calls, spent = list(s.calls), s.spent()
+    ctx.step("fetch", "running")
+    try:
+        got = await DI.competitor(source, asin, site, on_spent=ctx.spent)
+    except DI.Unreachable as exc:
+        raise RuntimeError(str(exc)) from None
+    ctx.step("fetch", "ok" if got["rows"] else "nodata", "；".join(got["errors"])[:300])
+    calls, spent = got["calls"], got["spent"]
 
     ctx.step("compute", "running")
-    d = fetch.rec(det)
-    rows = M.traffic_rows((t1 or []) + (t2 or []) + (t3 or []))
+    d = got["detail"]
+    rows = got["rows"]
     seen, uniq = set(), []
     for r in rows:                                  # 翻页偶尔有重复词
         if r["keyword"].lower() not in seen:
@@ -124,9 +123,7 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     ad_only = [r for r in rows if r["ad"] and not r["organic"]]
     total_sv = sum(r.get("search_volume") or 0 for r in rows)
     ad_only_share = M.pct(sum(r.get("search_volume") or 0 for r in ad_only), total_sv)
-    organic = [{"keyword": fetch.text(r.get("keyword")), "kind": fetch.text(r.get("keyword_category")),
-                "search_volume": fetch.val(r.get("monthly_search_volume")), "pos": M.position(r.get("exposure_position"))}
-               for r in fetch.lst(org) if fetch.text(r.get("keyword"))]
+    organic = got["organic"]
     share = ts["organic_p1_volume_share"]
     rule = "自然位在首页的词占这批词搜索量 ≥50% 算「自然流量为主」；只有广告位的词占 ≥30% 算「靠广告撑」；其余算「自然 + 广告混合」"
     if share is not None and share >= 50:
@@ -186,7 +183,7 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     ctx.step("compute", "ok")
     res = await _interpret(ctx, "你是亚马逊运营顾问，给运营写一段竞品流量结构的解读。",
                            "## 结论\n（它靠什么拿流量，与程序结论一致）\n## 可以打的点\n（依据机会词、它在买的词）\n## 下一步\n（编号列表）", facts)
-    return _finish(ctx, doc, facts, res, site, calls, spent)
+    return _finish(ctx, doc, facts, res, site, calls, spent, source=source)
 
 
 # ── 3. 流量异动 ──────────────────────────────────────────────────────────────
@@ -480,21 +477,15 @@ def _validate_listing(p: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
-    site, asins, fields = p["site"], p["asins"], p["fields"]
-    async with fetch.Session.open(on_spent=ctx.spent) as s:
-        ctx.step("fetch", "running")
-        got: Dict[str, Dict[str, Any]] = {}
-        for asin in asins:
-            a = {"asin": asin, "amz_site": site}
-            (det, e1), (content, e2), (terms, e3) = await s.many([("product_detail", a), ("product_content", a), ("product_traffic_terms", a)])
-            got[asin] = {"detail": fetch.rec(det), "content": fetch.rec(content), "terms": M.traffic_rows(terms),
-                         "error": None if det and content else (e1 or e2 or "未返回数据")}
-        ok = [a for a in asins if not got[a]["error"]]
-        if not ok:
-            raise RuntimeError(s.unreachable() or "这些 ASIN 都取不到 Listing：" + "；".join(f"{a} {got[a]['error'][:80]}" for a in asins))
-        ctx.step("fetch", "ok" if len(ok) == len(asins) else "partial",
-                 "；".join(f"{a} 没取到" for a in asins if got[a]["error"]))
-        calls, spent = list(s.calls), s.spent()
+    site, asins, fields, data_source = p["site"], p["asins"], p["fields"], p.get("source") or "sorftime"
+    ctx.step("fetch", "running")
+    pulled = await DI.listing(data_source, asins, site, on_spent=ctx.spent)
+    got: Dict[str, Dict[str, Any]] = pulled["items"]
+    ok = [a for a in asins if not got[a]["error"]]
+    if not ok:
+        raise RuntimeError(pulled["unreachable"] or "这些 ASIN 都取不到 Listing：" + "；".join(f"{a} {got[a]['error'][:80]}" for a in asins))
+    ctx.step("fetch", "ok" if len(ok) == len(asins) else "partial", "；".join(DI.errors_of(got)))
+    calls, spent = pulled["calls"], pulled["spent"]
 
     ctx.step("rewrite", "running")
     secs: List[Dict[str, Any]] = []
@@ -511,7 +502,7 @@ async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         before = M.listing_check(title, bullets, kws)
         want = set(fields)
         schema = ("{" + ", ".join(
-            {"title": '"title": "新标题（≤200 字符，核心词前置）"',
+            {"title": '"title": "新标题（≤75 字符含空格，核心词放前 60 字符；次要词挪到五点）"',
              "bullets": '"bullets": ["五条，每条以大写短语开头再冒号，≤250 字符", …]',
              "description": '"description": "描述（纯文本，≤1500 字符）"'}[f] for f in fields) + ', "notes": "中文，一两句说明改了什么、为什么"}')
         r = await ai.structured(
@@ -591,8 +582,10 @@ async def run_listing(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     doc = {"title": "Listing 改写", "kicker": f"深度分析 · {site} · {len(ok)} 个 ASIN · {STYLES[p['style']]}",
            "verdict": v, "verdict_text": "、".join(FIELD_ZH[f] for f in fields), "sections": secs}
     res = {"text": "", "provider": None, "error": None}
-    doc["sections"].append(C.declaration(SOURCE, spent, calls, ["改写文案由 AI 生成（JSON 输出），长度和关键词覆盖由程序校验。"]))
-    doc["meta"] = f"数据源 {SOURCE} · 站点 {site} · 约扣 {spent} 点"
+    src = keyword_sources.get(data_source)
+    doc["sections"].append(C.declaration(src.label, spent, calls, ["改写文案由 AI 生成（JSON 输出），长度和关键词覆盖由程序校验。"],
+                                         unit=src.unit))
+    doc["meta"] = f"数据源 {src.label} · 站点 {site} · 约扣 {spent} {src.unit}"
     return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
 
 
@@ -605,17 +598,19 @@ def _steps_fetch() -> List[tuple]:
 jobs.register(jobs.Kind(
     key="deep_keyword", label="关键词竞争", group="deep", steps=[("keyword", "取数"), ("compute", "程序计算"), ("ai", "AI 解读")],
     run=run_keyword, validate=_validate_keyword,
+    source_note="要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）",
     estimate=lambda p: fetch.cost_of(["keyword_detail", "keyword_search_results", "keyword_extends", "keyword_trend"]
                                      + (["product_traffic_terms"] if p.get("asin") else [])),
     title=lambda p: f"{p['keyword']} · {p['site']}", extra={"module": MODULE}))
 
 jobs.register(jobs.Kind(
     key="deep_competitor", label="竞品反查", group="deep", steps=_steps_fetch(), run=run_competitor, validate=_asin_site,
-    estimate=lambda _p: fetch.cost_of(["product_detail"] + ["product_traffic_terms"] * 3 + ["competitor_product_keywords"]),
+    sources=DI.SOURCES, estimate=lambda p: DI.estimate_competitor(p.get("source") or "sorftime"),
     title=lambda p: f"{p['asin']} · {p['site']}", extra={"module": MODULE}))
 
 jobs.register(jobs.Kind(
     key="deep_traffic", label="流量异动", group="deep", steps=_steps_fetch(), run=run_traffic, validate=_asin_site,
+    source_note="要 Sorftime 的按天销量 / 价格 / 排名走势",
     estimate=lambda _p: fetch.cost_of(["product_detail", "product_traffic_terms"] + ["product_trend"] * 3),
     title=lambda p: f"{p['asin']} · {p['site']}", extra={"module": MODULE}))
 
@@ -623,12 +618,13 @@ jobs.register(jobs.Kind(
     key="deep_reviews", label="评论聚类", group="deep",
     steps=[("fetch", "取评论"), ("tag", "AI 打主题标签"), ("compute", "程序计数"), ("ai", "AI 写改法")],
     run=run_reviews, validate=_asin_site,
+    source_note="要 Sorftime 的评论原文（Helium 10 / 西柚只给评价主题汇总，数不出差评主题占比）",
     estimate=lambda _p: fetch.cost_of(["product_detail", "product_reviews", "product_reviews", "product_customers_say"]),
     title=lambda p: f"{p['asin']} · {p['site']}", extra={"module": MODULE}))
 
 jobs.register(jobs.Kind(
     key="deep_listing", label="Listing 改写", group="deep",
     steps=[("fetch", "取 Listing 和流量词"), ("rewrite", "AI 改写"), ("compute", "程序校验")],
-    run=run_listing, validate=_validate_listing,
-    estimate=lambda p: fetch.cost_of(["product_detail", "product_content", "product_traffic_terms"]) * len(p.get("asins") or []),
+    run=run_listing, validate=_validate_listing, sources=DI.SOURCES,
+    estimate=lambda p: DI.estimate_listing(p.get("source") or "sorftime", len(p.get("asins") or [])),
     title=lambda p: f"{'、'.join(p['asins'][:3])}{' 等' if len(p['asins']) > 3 else ''} · {p['site']}", extra={"module": MODULE}))

@@ -87,6 +87,36 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - 环境变量前缀是 `IVYEA_OPS_*`，迁移老部署时 `SECRET` 和 `PASSWORD_HASH` 的值要原样保留。
 - 生产机上**严禁宽泛的 `pkill -f`**，只杀精确 PID。
 - 新加的服务绑 `127.0.0.1`，通过主入口鉴权后代理。
+- **不按「是哪一家智能体」分叉**：全局智能体可插拔，调用方只问 `capabilities()` 上的旗子或可选协议
+  （`SharedConfigurable` / `KnowledgeHome` / `VisionChain`），每家的差异写进 `services/agent_backends/` 的适配器；
+  适配器要 ops 的东西走 `ops_port`，不 import 业务层。前后端都有守卫（`tests/test_architecture.py`、
+  `client/scripts/check-agent-neutral.mjs`），见 [ADR-0064](./docs/decisions/0064-agent-capabilities-not-identities.md)。
+- **Sorftime 的商品详情分两个接口**：`product_detail` 只有标题 / 品牌 / 价格 / 评分，**没有主图组和五点**；
+  主图组（`main_image`）、五点（`description`，`<br>` 分隔）、参数表在 `product_content`。`product_customers_say` 的站点参数叫
+  `site`（别的接口多是 `amz_site`）。返回体都包在 `{doc, data}` 里，测试桩也要照这个形状写（`sorftime_service.unwrap` 只认带 `doc` 的）。
+- **广告词要对着产品核**：关键词类功能不能只看字面相关度，先建产品画像（`insight/product_profile.py`）再逐词核对
+  （`insight/keyword_fit.py`），见 [ADR-0065](./docs/decisions/0065-keyword-strategy-reads-the-product.md)。
+- **同一套视觉层给几套主题共用，选择器写 `[data-family=…]`，不要逐个列主题 id**；家族里换了主色的成员
+  要把家族令牌块里所有带色相的变量重新定义一遍，CSS 里不许再写死颜色字面量（写成令牌）。两条都有守卫测试
+  （`test_theme_registry.py`），见 [ADR-0066](./docs/decisions/0066-theme-family-zhumo-and-quota-monitor.md)。
+- **一个主题家族的长相只写在自己的文件里**：朱墨（`[data-family="zhumo"]`）不读常春藤的 `--rf-*`；通用组件只认通用令牌
+  （`--x-data` / `--x-data-2` / `--x-solid` / `--x-hatch`），不读任何家族的私有变量。有守卫测试，见
+  [ADR-0067](./docs/decisions/0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md)。
+- **页头三栏等宽时，右栏装不下不会撑宽整行**：`useHeaderFit` 要量 `.dsx-head-end` 自己的溢出，右栏不许在栏内折行，
+  否则会悄悄变成两行而不触发逐级收紧。
+- **Helium 10 的单位**：`niche_products` 价格是美分、`get_listing_details` 是美元；建议出价只有美元（非美元站点留空）；
+  每分钟最多 60 次调用。**西柚**：搜索量是周量（×52/12），费用看返回里的 `cost_credits`。
+- **报告的 `agent` / `source` 别在各报告的 `validate` 里收**：引擎 `jobs.clean_params` 统一收、统一校验，各报告的
+  `validate` 会丢掉不认识的键。AI 调用不用逐个传 `agent`（`ai.job_agent` 已下发）；新报告想换源就声明 `Kind.sources`，
+  只能 Sorftime 的写 `source_note` 说为什么。
+- **自定义源的看板能力对不上时先补提示表**（`custom_source_presets.py`，按端点域名），别在自动配置代码里按名字分叉；
+  路径从返回最外层写起，单位差异用 `scale`。行字段路径里带 `[0]` = 整包被当成一行，只会取到一个点。
+- **页面外框别用 `overflow-x: hidden`，用 `clip`**：hidden 会让外框变成滚动容器，吸顶页头（负外边距贴顶）的上沿被裁掉。
+  吸顶改成 `position: relative` 时要把负 `top` 一起清掉，不然整块再往上挪。
+- **悬浮球的位置只有 `lib/fabPosition` 一份**：新挂件不要自己存位置；页面底部有工具条就标 `data-fab-avoid`，别去改球的样式。
+- **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
+- **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
+  起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
 
 ## 想了解这个项目怎么走到今天
 

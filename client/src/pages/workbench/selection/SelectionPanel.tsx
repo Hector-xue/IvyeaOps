@@ -9,6 +9,7 @@ import { useConfirm } from "../../../components/ConfirmDialog";
 import SheetSelect from "../../../components/SheetSelect";
 import { marketplaceOptions } from "../../../lib/marketplaces";
 import { errText } from "../../../lib/errText";
+import { AgentPicker, useInsightOptions } from "../../../components/insight/AnalysisPickers";
 import {
   selectionCancel, selectionConfig, selectionDelete, selectionDiscover, selectionJob, selectionJobs, selectionStart,
   type Candidate, type DiscoverMode, type DiscoverResp, type JobFull, type JobMeta, type Profile, type SelectionConfig,
@@ -73,6 +74,8 @@ export default function SelectionPanel() {
   const [pool, setPool] = useState<(DiscoverResp & { site: string }) | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
+  const [agent, setAgent] = useState("");              // 写解读的智能体；"" = 跟随全局
+  const agentOpts = useInsightOptions();
   const [starting, setStarting] = useState(false);
   const [startErr, setStartErr] = useState("");
   const [jobs, setJobs] = useState<JobMeta[]>([]);
@@ -171,7 +174,7 @@ export default function SelectionPanel() {
       const made: JobMeta[] = [];
       for (const c of rows) {
         made.push(await selectionStart({ node_id: c.node_id, name: c.name, keyword: keyword.trim(), site: pool.site,
-                                         profile: over, candidate: c }));
+                                         profile: over, candidate: c, agent }));
       }
       await loadJobs();
       setPicked([]);
@@ -254,6 +257,7 @@ export default function SelectionPanel() {
             <Segmented value={mode} onChange={(m) => { setMode(m); setFindErr(""); }} options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
             <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点"
                          options={marketplaceOptions(cfg?.sites ?? ["US"])} />
+            <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
           </div>
 
           {mode !== "filter" ? (

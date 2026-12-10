@@ -33,6 +33,10 @@
 .ins-tbl td:first-child { min-width: 4.5em; }
 .ins-tbl td.ins-long { min-width: 16em; }   /* 「耐用性」这类短名别被挤成一字一行 */
 .ins-tbl .ins-nowrap { white-space: nowrap; }
+/* 一张宽表里，「不折行」的长句子（出价依据）会把整行吃满，剩下的中等长度格（来源：「本品流量词 · 主词 · 拓展词」）
+   被挤成一字一行、行高拉到几百像素（2026-12-10 维护者截图）。长句子一律允许折行；中等长度的格给个下限。 */
+.ins-tbl td.ins-long.ins-nowrap { white-space: normal; }
+.ins-tbl td.ins-mid { min-width: 7em; }
 .ins-tbl td.ins-t-good { color: var(--x-good); }
 .ins-tbl td.ins-t-warn { color: var(--x-warn); }
 .ins-tbl td.ins-t-bad { color: var(--x-bad); }
@@ -43,6 +47,12 @@
 .ins-tbl td a:hover { text-decoration: underline; }
 .ins-tbl td b { font-weight: 600; }
 .ins-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--x-ink-3); font-family: var(--x-num); }
+/* 格内细条：同一列比大小（搜索量、相关度、覆盖率），数字照样在上面；右对齐列里条从右往左长 */
+.ins-bar { display: block; height: 3px; margin-top: 6px; min-width: 56px; border-radius: 2px; background: var(--x-line, #e6e8ea); overflow: hidden; }
+.ins-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--ins-bar, var(--x-brand)); }
+.ins-tbl td.num .ins-bar { margin-left: auto; display: flex; justify-content: flex-end; }
+.ins-tbl td.ins-t-warn .ins-bar > i { background: var(--x-warn); }
+.ins-tbl td[title] { cursor: help; }
 .ins-muted { margin-left: 6px; font-weight: 400; color: var(--x-ink-3); }
 .ins-more { align-self: flex-start; margin-top: -2px; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--x-brand); cursor: pointer; }
 .ins-more:hover { text-decoration: underline; }

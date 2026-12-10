@@ -14,10 +14,16 @@ function SaveBadge({ state }: { state: string }) {
   return <span className="lst-save-badge muted">修改后自动保存</span>;
 }
 
+/** 后端没回角色表时（老服务端）的兜底：和 services/listing/product_truth.ROLES 一致 */
+const ROLE_FALLBACK: Record<string, string> = {
+  primary: "主图", angle: "角度", detail: "细节", package: "包装",
+  in_use: "使用中", scale: "尺寸", other: "其他",
+};
+
 export default function ProductStep({ state }: { state: ListingState }) {
   const {
     scrape, analysis, productInfo, setProductInfo, saveState, jobs,
-    refImages, uploadRefs, deleteRef, runScrape, runAnalyze,
+    refImages, uploadRefs, deleteRef, setRefRole, runScrape, runAnalyze,
   } = state;
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -68,11 +74,16 @@ export default function ProductStep({ state }: { state: ListingState }) {
               {summary.description && <span className="tag tg">描述 1</span>}
               {summary.source && <span className="tag">来源 {summary.source}</span>}
             </div>
-            {summary.source === "sorftime" && (
+            {summary.source === "sorftime" && summary.images.length > 1 && summary.notes.length > 0 && (
+              <div className="lst-callout">
+                亚马逊页面没打开（{summary.notes.join("；")}），标题、五点和 {summary.images.length} 张主图是从 Sorftime 补的。
+              </div>
+            )}
+            {summary.source === "sorftime" && summary.images.length <= 1 && (
               <div className="lst-callout warn">
-                <strong>这次只采到 1 张白底主图。</strong>正常情况下系统先本机直连 Amazon 抓完整主图组（最多 7 张），
-                被拦截时再用本机浏览器渲染一次，两条都没过才会退到这张。多半是临时被反爬拦截——
-                <strong>点「重新采集」重试一两次</strong>通常就能拿到完整组。
+                <strong>这次只采到 {summary.images.length} 张图。</strong>正常情况下系统先本机直连 Amazon 抓完整主图组（最多 7 张），
+                被拦截时再用本机浏览器渲染一次，再不行用 Sorftime 补。{summary.notes.length > 0 && <>这次：{summary.notes.join("；")}。</>}
+                多半是临时被反爬拦截——<strong>点「重新采集」重试一两次</strong>通常就能拿到完整组。
                 {summary.browserMissing && (
                   <> 另外本机没检测到 Chrome / Edge / Chromium，浏览器兜底这一层是跳过的；装上任意一个可多一次机会。</>
                 )}
@@ -144,18 +155,26 @@ export default function ProductStep({ state }: { state: ListingState }) {
       <section className="card lst-section">
         <div className="lst-section-head">
           <div>
-            <h3>产品素材图</h3>
-            <p>上传真实产品图（白底优先）。生成套图时优先用它做产品真值，替代采集到的竞品图。</p>
+            <h3>产品真值</h3>
+            <p>可以传多张：白底主图，再加侧面、接口细节、包装、使用中、尺寸参照。出每张图时自动挑最相关的几张一起参考。</p>
           </div>
           <span className="lst-muted">{refImages.uploaded.length} 张已上传</span>
         </div>
         {refImages.uploaded.length > 0 && (
           <div className="lst-upload-row">
             {refImages.uploaded.map((img) => (
-              <div key={img.filename} className="lst-upload-thumb">
-                <img src={img.url} alt="" onClick={() => setPreview(img.url)} />
-                {img.white_ready && <span className="lst-white-badge" title="已通过白底检测，作为产品真值"><Check size={9} /> 白底真值</span>}
-                <button title="删除" onClick={() => void deleteRef(img.filename)}><X size={10} /></button>
+              <div key={img.filename} className="lst-upload-item" data-file={img.filename}>
+                <div className="lst-upload-thumb">
+                  <img src={img.url} alt="" onClick={() => setPreview(img.url)} />
+                  {img.role === "primary" && <span className="lst-white-badge" title="身份锚点：每张图都以它为准"><Check size={9} /> 主图</span>}
+                  <button title="删除" onClick={() => void deleteRef(img.filename)}><X size={10} /></button>
+                </div>
+                <select className="lst-role" aria-label="这张图是什么" title="主图=白底身份锚点；角度/细节/包装/使用中/尺寸会按分镜自动挑来一起参考" value={img.role || "other"}
+                  onChange={(e) => void setRefRole(img.filename, e.target.value)}>
+                  {Object.entries(refImages.roles || ROLE_FALLBACK).map(([id, label]) => (
+                    <option key={id} value={id}>{label}</option>
+                  ))}
+                </select>
               </div>
             ))}
           </div>
@@ -167,7 +186,7 @@ export default function ProductStep({ state }: { state: ListingState }) {
           onDrop={(e) => { e.preventDefault(); setDragOver(false); void handleUpload(e.dataTransfer.files); }}
           onClick={() => fileRef.current?.click()}>
           <ImagePlus size={15} />
-          <span>{uploading ? "上传中…" : "拖放或点击上传产品素材图（白底图、场景图、细节图）"}</span>
+          <span>{uploading ? "上传中…" : "拖放或点击上传，一次可选多张"}</span>
           <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }}
             onChange={(e) => { if (e.target.files) void handleUpload(e.target.files); e.target.value = ""; }} />
         </div>
@@ -189,6 +208,18 @@ export default function ProductStep({ state }: { state: ListingState }) {
         </div>
         <JobProgress job={jobs.analyze} onRetry={() => void runAnalyze()} />
         {analysis.warning && <div className="lst-callout warn">{analysis.warning}</div>}
+        {analysis.visionErrors.length > 0 && !analyzing && (
+          <div className="lst-callout warn" data-testid="vision-errors">
+            <strong>看图没做全{analysis.visionLabel ? `（${analysis.visionLabel}）` : ""}</strong>
+            {analysis.visionErrors.map((e, i) => <div key={i}>· {e}</div>)}
+          </div>
+        )}
+        {analysis.imageInsights && !analyzing && (
+          <details className="lst-insights">
+            <summary>看图结果{analysis.visionLabel ? ` · ${analysis.visionLabel}` : ""}</summary>
+            <pre className="lst-analysis">{analysis.imageInsights}</pre>
+          </details>
+        )}
         {analysis.text && !analyzing && (
           <pre className="lst-analysis">{analysis.text}</pre>
         )}

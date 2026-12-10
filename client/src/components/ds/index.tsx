@@ -70,9 +70,11 @@ function useHeaderFit(ref: React.RefObject<HTMLDivElement>) {
       if (!narrow.matches) {
         const main = row.querySelector<HTMLElement>(".dsx-head-main");
         const meta = row.querySelector<HTMLElement>(".dsx-head-meta");
-        // 标题区是可收缩的：挤到标题被盖住也算放不下
-        const tight = () => row.scrollWidth > row.clientWidth + 1
-          || (!!main && main.scrollWidth > main.clientWidth + 1);
+        const end = row.querySelector<HTMLElement>(":scope > .dsx-head-end");
+        // 标题区是可收缩的：挤到标题被盖住也算放不下；右侧工具栏在自己那一栏里溢出也算
+        // （带标签页时三栏等宽好让标签居中，右栏装不下不会撑宽整行，见 browser-tabs.css）
+        const over = (el: HTMLElement | null) => !!el && el.scrollWidth > el.clientWidth + 1;
+        const tight = () => row.scrollWidth > row.clientWidth + 1 || over(main) || over(end);
         // 状态小字被截：值得收紧右侧（fit-1/2），但不值得为它折行（fit-3）
         const metaCut = () => !!meta && meta.scrollWidth > meta.clientWidth + 1;
         for (const lv of FIT_LEVELS) {
@@ -95,7 +97,13 @@ function useHeaderFit(ref: React.RefObject<HTMLDivElement>) {
     const mo = new MutationObserver(fit);
     mo.observe(row, { childList: true, subtree: true, characterData: true });
     narrow.addEventListener?.("change", fit);
-    return () => { ro.disconnect(); mo.disconnect(); narrow.removeEventListener?.("change", fit); };
+    // 数字字体（Inter）晚到会把右侧工具撑宽，但行本身尺寸不变、子树也没变：上面两个观察者都不会响
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    fonts?.addEventListener?.("loadingdone", fit);
+    return () => {
+      ro.disconnect(); mo.disconnect(); narrow.removeEventListener?.("change", fit);
+      fonts?.removeEventListener?.("loadingdone", fit);
+    };
   }, [ref]);
 }
 
@@ -195,7 +203,9 @@ function groupStarts<O extends { group?: string }>(options: O[]): Set<number> {
 }
 
 export function Select<T extends string | number>({ value, onChange, options, icon, label, width }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; sub?: ReactNode; group?: string }[];
+  value: T; onChange: (v: T) => void;
+  /** disabled：列出来但不能选（没就绪的数据源 / 智能体），原因写在 sub 里 */
+  options: { value: T; label: ReactNode; sub?: ReactNode; group?: string; disabled?: boolean }[];
   icon?: string; label?: ReactNode; width?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -218,7 +228,8 @@ export function Select<T extends string | number>({ value, onChange, options, ic
                 {starts.has(i) && <div className="dsx-menu-group" role="presentation">{o.group || "其它"}</div>}
                 <button role="option" aria-selected={o.value === value}
                         className={"dsx-menu-item" + (o.value === value ? " on" : "") + (o.group ? " in-group" : "")}
-                        onClick={() => { onChange(o.value); setOpen(false); }}>
+                        disabled={o.disabled}
+                        onClick={() => { if (!o.disabled) { onChange(o.value); setOpen(false); } }}>
                   <span className="dsx-menu-text">{o.label}{o.sub && <small>{o.sub}</small>}</span>
                   {o.value === value && <Icon name="step-ok" size={14} />}
                 </button>

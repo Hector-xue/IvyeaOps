@@ -1,0 +1,106 @@
+"""共享层的数据源直通：任何 Agent 都能调 ops 里配好的数据源 MCP 的**原生工具**。
+
+为什么要直通而不只给几个封装好的工具：深度分析、打法报告的提示词是按 Sorftime 原生工具写的
+（「依次调用 keyword_detail、keyword_trend…」）。IvyeaAgent 自己挂着这些 MCP，换成 Claude /
+Codex 后它们手里没有 —— 而把 Sorftime / 卖家精灵的 key 抄进每家 Agent 的配置，等于把密钥撒得到处都是。
+
+所以 ops 做中转：Agent 只拿本机令牌，调 ``ivyea_datasource_call(source, tool, arguments)``，
+ops 用自己保管的 key 去调真正的数据源，原样把结果交回。参数规整（驼峰转下划线、英国站 UK→GB）
+沿用各数据源服务里已有的规则。
+"""
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Optional
+
+logger = logging.getLogger("ivyea.services.shared_layer.datasources")
+
+#: 交回给 Agent 的单次结果上限。Sorftime 的类目报告能有几百 KB，整包塞进上下文只会挤掉正事
+_RESULT_MAX = 60_000
+
+
+def _builtin(source: str) -> Optional[dict]:
+    """内置数据源的连接配置（custom_source_mcp.session 认的格式）；没配 key 返回 None。"""
+    from app.core import hub_settings
+    if source == "sorftime":
+        from app.services import sorftime_service
+        key = sorftime_service.api_key()
+        if not key:
+            return None
+        return {"url": sorftime_service._SORFTIME_BASE, "auth": {"mode": "query", "name": "key", "value": key},  # noqa: SLF001
+                "handshake": True, "timeout": 90}
+    if source == "sellersprite":
+        key = str(hub_settings.get("sellersprite_key") or "").strip()
+        if not key:
+            return None
+        from app.services import sellersprite_service
+        return {"url": sellersprite_service._BASE, "auth": {"mode": "query", "name": "secret-key", "value": key},  # noqa: SLF001
+                "handshake": True, "timeout": 90}
+    return None
+
+
+_LABELS = {"sorftime": "Sorftime", "sellersprite": "卖家精灵"}
+
+
+def sources() -> list[dict]:
+    """现在能用的数据源（只列配了 key 的）。"""
+    out = [{"id": sid, "label": label} for sid, label in _LABELS.items() if _builtin(sid)]
+    try:
+        from app.services import custom_source_registry
+        for item in custom_source_registry.list_all(redact=True):
+            if item.get("enabled", True):
+                out.append({"id": custom_source_registry.full_id(str(item.get("id"))),
+                            "label": str(item.get("name") or item.get("id"))})
+    except Exception:  # noqa: BLE001
+        logger.debug("读自建数据源失败（旁路）", exc_info=True)
+    return out
+
+
+def _config(source: str) -> dict:
+    cfg = _builtin(source)
+    if cfg:
+        return cfg
+    from app.services import custom_source_registry
+    custom = custom_source_registry.get(source)
+    if custom:
+        return custom
+    known = "、".join(s["id"] for s in sources()) or "（一个都没配）"
+    raise LookupError(f"没有可用的数据源 {source!r}。现在能用的：{known}")
+
+
+def _normalize(source: str, arguments: dict) -> dict:
+    if source == "sorftime":
+        from app.services import sorftime_service
+        return sorftime_service.normalize_args(arguments)
+    return arguments
+
+
+async def list_tools(source: str) -> list[dict]:
+    from app.services import custom_source_mcp
+    async with custom_source_mcp.session(_config(source)) as state:
+        tools = await custom_source_mcp.list_tools(state)
+    return [{"name": t.get("name"), "description": str(t.get("description") or "")[:400],
+             "inputSchema": t.get("inputSchema") or {}} for t in tools]
+
+
+async def call(source: str, tool: str, arguments: dict) -> Any:
+    from app.services import custom_source_mcp
+    if not tool:
+        raise ValueError("tool 不能为空")
+    async with custom_source_mcp.session(_config(source)) as state:
+        result = await custom_source_mcp.call_tool(state, tool, _normalize(source, arguments or {}))
+    text = json.dumps(result, ensure_ascii=False, default=str)
+    if len(text) > _RESULT_MAX:
+        return {"truncated": True, "chars": len(text), "head": text[:_RESULT_MAX],
+                "hint": "结果太长只给了前一段；需要更细的数据请换更具体的参数再调"}
+    return result
+
+
+def tool_name_hint() -> str:
+    """写给非 IvyeaAgent 的提示：老提示词里的 ``mcp_<源>_<工具>`` 该怎么调。"""
+    names = "、".join(s["id"] for s in sources()) or "（暂无）"
+    return ("数据源工具调用方式：提示词里写的 `mcp_sorftime_<工具名>` / `mcp_sellersprite_<工具名>` 这类名字，"
+            "在你这里统一用 ivyea-ops 的 `ivyea_datasource_call` 调用，参数 source=数据源 id（如 sorftime）、"
+            "tool=<工具名>（去掉前缀）、arguments=原参数。不确定参数时先用 `ivyea_datasource_tools` 看工具清单。"
+            f"当前可用数据源：{names}。")

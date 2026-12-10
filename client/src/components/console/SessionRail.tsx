@@ -484,6 +484,10 @@ export default function SessionRail({
                       <RunningMark className="sb-sess-live" title="正在执行" />
                     )}
                     <span className="sb-sess-title">{r.title}</span>
+                    {r.agent && (
+                      /* 外部智能体跑的会话：续聊也由那一家接着跑，标出来免得以为是 IvyeaAgent */
+                      <span className="sb-sess-src src-agent" title={`这条会话由 ${r.agent} 跑`}>{r.agent.split(" ")[0]}</span>
+                    )}
                     {r.source && r.source !== "console" && (
                       <span className={"sb-sess-src src-" + r.source}>
                         {SOURCE_LABEL[r.source as ConsoleSource]}

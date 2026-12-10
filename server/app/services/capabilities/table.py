@@ -85,6 +85,9 @@ GET /api/monitor/processes | monitor.processes | R0 | 进程列表 | 服务器�
 POST /api/monitor/processes/stop | monitor.stop | R4 | 停止进程/服务 | 会直接停掉线上服务，只能在服务器监控页由人操作
 POST /api/monitor/processes/start | monitor.start | R4 | 启动服务 | 启停服务只能在服务器监控页由人操作
 GET /api/monitor/token-usage | monitor.token_usage | R0 | Token 用量 | 各来源 Token 用量与费用 | legacy=monitor_token_usage
+GET /api/monitor/quota | monitor.quota | R0 | AI 额度 | 各家 AI 命令行（Claude Code / Codex / Antigravity / Grok）的订阅额度：每个窗口剩多少、多久后重置；读不到时给原因和下一步（读缓存，不起进程）
+POST /api/monitor/quota/refresh | monitor.quota_refresh | R1 | 刷新 AI 额度 | 马上起各家命令行重读一遍额度（不花额度；10 秒冷却，最慢约 1 分钟）
+POST /api/monitor/quota/settings | monitor.quota_settings | R2 | 改额度监控设置 | 开关后台自动刷新、改低额度提醒阈值（百分数列表）
 GET /api/skill/stats | skill.stats | R0 | 技能库概况 | 技能总数、分类、最近改动
 GET /api/skill/list | skill.list | R0 | 技能列表 | 列出/搜索技能库
 GET /api/skill/item/{name:path} | skill.get | R0 | 技能详情 | 读一个技能的全文与附属文件清单
@@ -161,6 +164,7 @@ POST /api/listing/projects/{project_id}/product-info | listing.set_product_info 
 POST /api/listing/projects/{project_id}/upload-image | listing.upload_image | R2 | 上传产品图 | 给项目上传产品参考图
 GET /api/listing/projects/{project_id}/reference-images | listing.reference_images | R0 | 参考图列表 | 项目的所有参考图
 DELETE /api/listing/projects/{project_id}/uploaded-image/{filename} | listing.delete_image | R2 | 删参考图 | 删一张上传的参考图
+POST /api/listing/projects/{project_id}/uploaded-image/{filename}/role | listing.set_image_role | R2 | 设产品图角色 | 把上传的产品图标成主图/角度/细节/包装/使用中/尺寸，出图时按分镜挑着参考
 GET /api/listing/images/{project_id}/{filename} | listing.image_file | X | 取图片文件 | 取文件字节，图片地址本身可直接展示
 POST /api/listing/projects/{project_id}/scrape | listing.scrape | R1 | 采集 Listing | 采集亚马逊页面数据和主图 | legacy=listing_scrape
 POST /api/listing/projects/{project_id}/ai-analyze | listing.analyze | R1 | AI 分析产品 | 启动项目的 AI 分析，返回 job，用 listing.job 查

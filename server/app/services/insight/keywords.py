@@ -1,16 +1,21 @@
 """关键词策略（对标 Helium 10 的「一次对话出完整广告关键词策略」）。
 
-输入一个 ASIN 或种子词（可选：竞品 ASIN、售价、目标 ACoS、自己的店铺）→
+输入一个 ASIN 或种子词（可选：竞品 ASIN、售价、目标 ACoS、自己的店铺、产品规格、数据源、分析用的智能体）→
+  0. 读懂产品（product_profile）：Listing 原文 + 买家评价 → 规格 / 有什么 / **没有什么** / 人群 / 场景，
+     AI 抽取、程序逐条核实出处（2026-12-09 加：之前只看标题做字面匹配，不带 Wi-Fi 的相机照样推 wifi 词）；
   1. 定位：主关键词、价格段、所处阶段（挑战者 / 追赶者 / 头部）—— 决定分组配额和打法；
-  2. 多源取词：Sorftime 反查本品流量词 + 竞品流量词 + 竞品核心词 + 拓展词；配了卖家精灵 / 自定义源
+  2. 多源取词：主数据源反查本品流量词 + 竞品流量词 + 竞品核心词 + 拓展词；配了卖家精灵 / 自定义源
      （如 Helium 10）的再各取一遍拓展词；连了领星的店铺再读近 7 天的 SP 搜索词报表；
+  2.5 逐词核对产品（keyword_fit）：程序按核实过的「没有」挡属性冲突，AI 分批判每个词该投 / 该否 / 观察；
+     冲突的、别的产品的进否定词（能否定词组就否定词组，会误伤要投的词时改否定精准）；
   3. 程序打分分组：精准核心 / 词组 / 广泛长尾 / 品牌防守 / 竞品品牌词（慎投）/ 竞品 ASIN 定投，
      共最多 150 个关键词，外加否定词（真实数据的高点击 0 单 + 意图不符 + 和产品无关）；
   4. 出价：有售价和目标 ACoS 时按「售价 × 转化率 × 目标 ACoS」压线（与打法推荐同一套规则），
      否则用推荐出价；广泛组按推荐出价 × 0.8 起步；
   5. 广告批量表：活动 / 广告组 / 匹配方式 / 词 / 出价，导出 Excel 后可直接整理上传。
 
-数字全部程序算，AI 只写解读（不改分组、不改出价）。
+数字全部程序算；AI 读产品、判词（结论经程序核实）、写上线说明，不改出价。
+主数据源走 keyword_sources 的协议（Sorftime / Helium 10 / 西柚，可选），报告渲染在 keywords_report。
 """
 from __future__ import annotations
 
@@ -19,59 +24,23 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
-from app.services.insight import ai, common as C, doc as D, fetch, jobs, metrics as M
-from app.services.insight.market import SOURCE, _insert_ai
+from app.services.insight import ai, common as C, fetch, jobs, keyword_fit as KF, keyword_sources, product_profile as PP
+from app.services.insight import metrics as M
+from app.services.insight.keyword_spec import BROAD_BID_FACTOR, GROUPS, HARVEST, OWN_ROLES, QUOTA, STAGE_ZH, label, role_of
+from app.services.insight.keyword_text import (
+    ACCESSORY_HEADS, INTENT_NEGATIVE, alien_script, has_phrase, head_noun, is_junk, joined_forms, near, norm, relevance, stem, tokens,
+)
 
 MAX_KEYWORDS = 150
-MAX_NEGATIVES = 40
+MAX_NEGATIVES = 80
+PRODUCT_TEXT_MAX = 4000
 MAX_ASIN_TARGETS = 15
 AUTO_COMPETITORS = 3
 EXTRA_SEEDS = 2                 # 主词之外再拓展几个种子词
-BROAD_BID_FACTOR = 0.8          # 广泛组起步出价 = 推荐出价 × 0.8（发现词用，出价低于精准）
 NEG_MIN_CLICKS = 15             # 与领星广告优化的否词门槛一致：≥15 点击 0 单
 HARVEST_MIN_ORDERS = 3          # ≥3 单的真实搜索词 = 已验证出单
 EXTRA_SOURCE_TIMEOUT_S = 60.0
 SEARCH_TERM_DAYS = 7
-
-# 分组配额：挑战者（评论不够、价格没优势）先打长尾和词组，精准大词少放
-QUOTA = {
-    "challenger": {"exact": 10, "phrase": 40},
-    "chaser": {"exact": 15, "phrase": 45},
-    "leader": {"exact": 25, "phrase": 45},
-}
-STAGE_ZH = {"challenger": "挑战者", "chaser": "追赶者", "leader": "头部"}
-
-# 意图不符：买这类词的人不是来买新品的。命中就整词否定（词组否定）。
-INTENT_NEGATIVE = {
-    "free", "used", "refurbished", "second hand", "secondhand", "diy", "how to", "tutorial", "pattern", "patterns",
-    "template", "repair", "replacement part", "replacement parts", "manual", "instructions", "coupon", "rental",
-    "wholesale lot", "pdf", "svg", "printable", "kostenlos", "gebraucht", "anleitung", "gratuit", "occasion",
-    "gratis", "usado", "usato", "中古", "無料",
-}
-# 「主词 + 这些词」通常是在找配件而不是本品（yoga mat towel / yoga mat bag / phone case cleaner）。
-# 只认词组的**中心词**（最后一个成分）落在这里、且主词本身的中心词不是它的情况
-ACCESSORY_HEADS = {
-    "strap", "straps", "bag", "bags", "towel", "towels", "holder", "holders", "cleaner", "spray", "case", "cases",
-    "cover", "covers", "rack", "racks", "hanger", "hangers", "carrier", "sling", "wipes", "wipe", "stand", "stands",
-    "mount", "mounts", "charger", "cable", "cord", "refill", "refills", "filter", "filters", "battery", "batteries",
-    "sticker", "stickers", "decal", "decals", "organizer", "storage", "pouch", "sleeve", "lid", "lids", "tray",
-    "replacement", "parts", "accessories", "accessory", "kit", "insert", "inserts", "pad", "pads",
-}
-_STOP = {
-    "for", "with", "and", "the", "a", "an", "of", "in", "to", "on", "by", "at", "or", "from", "&", "+", "-",
-    "für", "mit", "und", "der", "die", "das", "pour", "avec", "et", "le", "la", "les", "de", "des", "du",
-    "per", "con", "e", "il", "di", "da", "y", "el", "para", "con", "en", "の", "用",
-}
-_NOT_PLURAL = {"this", "plus", "less", "news", "lens", "gas", "bus", "yes", "glass", "series", "species", "chaos", "canvas", "atlas", "bias"}
-_TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
-
-GROUPS = [
-    ("exact", "精准核心", "Exact", "主词和最贴近的变体：转化最稳、出价最高的一组"),
-    ("phrase", "词组", "Phrase", "含主词核心成分的中等长度词：放量主力"),
-    ("broad", "广泛长尾", "Broad", "3 个词以上的长尾：便宜、发现新词，跑出单的再收进精准"),
-    ("brand", "品牌防守", "Exact", "自己的品牌词：守住搜你品牌的人，别被竞品截走"),
-    ("rival_brand", "竞品品牌词（慎投）", "Exact", "含其他品牌名的词：转化通常差，只在价格或评分有明显优势时小预算试"),
-]
 
 
 # ── 参数 ────────────────────────────────────────────────────────────────────
@@ -95,122 +64,32 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
         sid = int(sid) if sid not in (None, "", 0, "0") else None
     except (TypeError, ValueError):
         raise ValueError("店铺编号不对") from None
+    source = str(p.get("source") or keyword_sources.DEFAULT).strip()
+    keyword_sources.get(source)                        # 不认识的数据源直接拒，不悄悄换成别家
+    agent = jobs.clean_agent(p.get("agent"))
     return {"mode": mode, "query": query, "site": C.site(p.get("site") or p.get("marketplace")),
             "competitors": comps, "brand": str(p.get("brand") or "").strip()[:40],
             "price": C.opt_number(p.get("price"), "售价", 0.01, 100000),
             "target_acos": C.opt_number(p.get("target_acos"), "目标 ACoS", 1, 100),
-            "sid": sid, "cross_sources": [str(x) for x in (p.get("cross_sources") or []) if str(x).strip()][:4]}
-
-
-CALLS_KEYWORD = ["keyword_detail", "keyword_extends", "keyword_search_results"] + ["keyword_extends"] * EXTRA_SEEDS
-CALLS_ASIN = ["product_detail", "product_traffic_terms", "product_traffic_terms", "competitor_product_keywords"]
+            "sid": sid, "cross_sources": [str(x) for x in (p.get("cross_sources") or []) if str(x).strip()][:4],
+            "source": source, "agent": agent,
+            "product_text": str(p.get("product_text") or "").strip()[:PRODUCT_TEXT_MAX]}
 
 
 def _estimate(p: Dict[str, Any]) -> int:
-    total = fetch.cost_of(CALLS_KEYWORD) + fetch.cost_of(["product_traffic_terms"] * AUTO_COMPETITORS)
-    if p.get("mode") == "asin":
-        total += fetch.cost_of(CALLS_ASIN)
-    return total
-
-
-# ── 文本小工具 ──────────────────────────────────────────────────────────────
-
-def norm(kw: str) -> str:
-    # 词首尾的标点去掉（数据源里有 "yoga mat'" 这种），词中间的 ' - & 保留（women's、non-slip）
-    text = re.sub(r"\s+", " ", str(kw or "").strip().lower())
-    return " ".join(w for w in (re.sub(r"^[^\w&]+|[^\w&]+$", "", t) for t in text.split(" ")) if w)
-
-
-def _stem(t: str) -> str:
-    # 英文复数粗归一：mats → mat、boxes → box；3 个字母以下不动（yes、bus），几个常见非复数词例外
-    if len(t) >= 4 and t.isascii() and t not in _NOT_PLURAL:
-        if t.endswith("ies"):
-            return t[:-3] + "y"
-        if t.endswith(("ses", "xes", "zes", "ches", "shes")):
-            return t[:-2]
-        if t.endswith("s") and not t.endswith("ss"):
-            return t[:-1]
-    return t
-
-
-def tokens(text: str) -> List[str]:
-    return [_stem(t) for t in _TOKEN.findall(norm(text)) if t not in _STOP]
-
-
-def _has_phrase(kw_norm: str, phrase: str) -> bool:
-    return re.search(r"(?<![^\W_])" + re.escape(phrase) + r"(?![^\W_])", kw_norm) is not None
-
-
-def _near(t: str, c: str) -> bool:
-    """t 是不是 c 的一字之差（拼错 / 多一个字母：matt≈mat、yogo≈yoga）。短词（<3）不做模糊。"""
-    if t == c:
-        return True
-    if min(len(t), len(c)) < 3 or abs(len(t) - len(c)) > 1:
-        return False
-    if len(t) == len(c):
-        diff = [i for i in range(len(t)) if t[i] != c[i]]
-        # 一个字母不同（长度≥4 才算，免得 mat≈map）或相邻两个字母对调
-        return (len(diff) == 1 and len(t) >= 4) or (
-            len(diff) == 2 and diff[1] == diff[0] + 1 and t[diff[0]] == c[diff[1]] and t[diff[1]] == c[diff[0]])
-    a, b = (t, c) if len(t) > len(c) else (c, t)
-    return any(a[:i] + a[i + 1:] == b for i in range(len(a)))
-
-
-def _alien_script(kw: str, core: Set[str]) -> bool:
-    """主词是拉丁字母、这个词却是别的文字（美国站里冒出来的「瑜伽垫」）：判断不了相关性，既不投也不否。"""
-    return all(c.isascii() for c in core) and any(ord(ch) > 0x2E7F for ch in kw)
-
-
-_PREP = {"for", "with", "of", "in", "on", "to", "by", "from", "für", "mit", "pour", "avec", "de", "para", "con", "per"}
-
-
-def head_noun(kw: str) -> str:
-    """主词的中心词：英文名词短语的最后一个成分，介词前截断（led desk lamp → lamp；phone case for iphone → case）。"""
-    words = norm(kw).split()
-    for i, w in enumerate(words):
-        if w in _PREP and i > 0:
-            words = words[:i]
-            break
-    words = [w for w in words if w not in _STOP]
-    return _stem(words[-1]) if words else ""
-
-
-def _junk(kw: str) -> bool:
-    """数据源偶尔给出的垃圾词：纯数字、一个字母、没有任何字母的符号串。"""
-    letters = sum(ch.isalpha() for ch in kw)
-    return letters < 2
-
-
-def _joined(core: Set[str]) -> Set[str]:
-    """主词各成分连写的所有排列（集合丢了顺序；成分 ≤3 个才排，多了不做）。单成分不算连写。"""
-    from itertools import permutations
-    if not 2 <= len(core) <= 3:
-        return set()
-    return {"".join(x) for x in permutations(sorted(core))}
-
-
-def relevance(kw: str, core: Set[str], context: Set[str]) -> Tuple[float, float]:
-    """(相关度 0~1, 主词成分覆盖率)。相关度 = 0.7 × 主词成分覆盖 + 0.3 × 其余成分在产品语境里的比例。
-
-    「覆盖」容忍一字之差（matt≈mat）和连写（yogamat = yoga mat）：买家常这么搜，不能当成无关词去否定。"""
-    toks = set(tokens(kw))
-    if not toks or not core:
-        return 0.0, 0.0
-    joined = _joined(core)
-    glued = {t for t in toks if any(j in t for j in joined)}          # yogamat / yogamats
-    hit = set(core) if glued else {c for c in core if any(_near(t, c) for t in toks)}
-    cov = len(hit) / len(core)
-    rest = {t for t in toks - glued if not any(_near(t, c) for c in core)}
-    ctx = (len(rest & context) / len(rest)) if rest else 1.0
-    return round(0.7 * cov + 0.3 * ctx, 3), round(cov, 3)
+    return keyword_sources.get(p.get("source") or keyword_sources.DEFAULT).estimate(
+        p.get("mode") or "keyword", AUTO_COMPETITORS, EXTRA_SEEDS)
 
 
 # ── 取词 ────────────────────────────────────────────────────────────────────
 
 class Pool:
-    """所有来源的词汇总：同一个词（大小写 / 空格归一后）只留一行，记下每个来源给的数。"""
+    """所有来源的词汇总：同一个词（大小写 / 空格归一后）只留一行，记下每个来源给的数。
 
-    def __init__(self) -> None:
+    primary 是主数据源的名字：搜索量 / 出价优先用它的（同一口径），其它源只补空缺。"""
+
+    def __init__(self, primary: str = "Sorftime") -> None:
+        self.primary = primary
         self.rows: Dict[str, Dict[str, Any]] = {}
 
     def add(self, kw: str, source: str, *, volume: Optional[float] = None, bid: Optional[float] = None,
@@ -221,15 +100,16 @@ class Pool:
             return
         r = self.rows.get(key)
         if r is None:
-            r = self.rows[key] = {"keyword": key, "sources": [], "volume": None, "volume_src": "", "bid": None,
-                                  "conversion": None, "kind": "", "rivals_p1": set(), "rivals": set(),
+            r = self.rows[key] = {"keyword": key, "sources": [], "roles": set(), "volume": None, "volume_src": "",
+                                  "bid": None, "conversion": None, "kind": "", "rivals_p1": set(), "rivals": set(),
                                   "orders": None, "evidence_sales": None}
         if source not in r["sources"]:
             r["sources"].append(source)
-        # 搜索量 / 出价优先 Sorftime（同一口径），其它源只补空缺
-        if volume is not None and (r["volume"] is None or (source.startswith("Sorftime") and not r["volume_src"].startswith("Sorftime"))):
+        r["roles"].add(role_of(source))
+        mine = source.startswith(self.primary + " ")
+        if volume is not None and (r["volume"] is None or (mine and not r["volume_src"].startswith(self.primary + " "))):
             r["volume"], r["volume_src"] = volume, source
-        if bid is not None and r["bid"] is None:
+        if bid is not None and bid > 0 and r["bid"] is None:      # 0 = 数据源没有这个词的出价，不是「出价 0」
             r["bid"] = bid
         if conversion is not None and r["conversion"] is None:
             r["conversion"] = conversion
@@ -261,19 +141,40 @@ async def _extra_extends(sources: Sequence[str], kw: str, site: str) -> List[Dic
     return list(await asyncio.gather(*(one(s) for s in sources)))
 
 
-def extra_sources(requested: Sequence[str]) -> List[str]:
-    """要用哪些附加来源：指定了就用指定的（只认真能取拓展词的），没指定就用全部配好的。"""
+def extra_sources(requested: Sequence[str], primary_host: str = "") -> List[str]:
+    """要用哪些附加来源：指定了就用指定的（只认真能取拓展词的），没指定就用全部配好的。
+    primary_host：主数据源本身就是某个已接入的 MCP（如 Helium 10）时，它不再重复当附加来源。"""
+    from urllib.parse import urlparse
+
     from app.core import hub_settings
     from app.services import custom_source_registry as reg
     avail: List[str] = []
     if str(hub_settings.get("sellersprite_key") or "").strip():
         avail.append("sellersprite")
     for item in reg.list_all(redact=True):
+        host = (urlparse(str(item.get("url") or "")).hostname or "").lower()
+        if primary_host and (host == primary_host or host.endswith("." + primary_host)):
+            continue
         if item.get("enabled", True) and "home_keyword_extends" in (item.get("capabilities") or {}):
             avail.append(reg.full_id(str(item.get("id"))))
     if requested:
         return [s for s in requested if s in avail]
     return avail
+
+
+def extra_source_options() -> List[Dict[str, Any]]:
+    """页面上「补充词源」的选项：配好的能勾，没配好的照样列出来、写明缺什么（和 extra_sources 同一个口径）。"""
+    from app.core import hub_settings
+    from app.services import custom_source_registry as reg
+    out = [{"id": "sellersprite", "label": "卖家精灵",
+            "ready": bool(str(hub_settings.get("sellersprite_key") or "").strip()),
+            "note": "" if str(hub_settings.get("sellersprite_key") or "").strip() else "到「系统配置 → 市场数据」填卖家精灵 Key"}]
+    for item in reg.list_all(redact=True):
+        caps = item.get("capabilities") or {}
+        ok = item.get("enabled", True) and "home_keyword_extends" in caps
+        out.append({"id": reg.full_id(str(item.get("id"))), "label": str(item.get("name") or item.get("id")), "ready": bool(ok),
+                    "note": "" if ok else ("已停用" if not item.get("enabled", True) else "这个数据源没配「拓展词」能力")})
+    return out
 
 
 async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS) -> Dict[str, Any]:
@@ -308,71 +209,81 @@ async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS) -> Dict[str, Any]
 # ── 跑 ──────────────────────────────────────────────────────────────────────
 
 async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
+    from app.services.insight.keywords_report import render
+    from app.services.insight.market import _insert_ai
     site = p["site"]
     cur = C.currency(site)
-    pool = Pool()
+    agent = p.get("agent") or ""
+    src = keyword_sources.get(p.get("source") or keyword_sources.DEFAULT)
+    pool = Pool(src.label)
+    L = lambda role: label(src.label, role)   # noqa: E731 — 「Helium 10 拓展词」
     bench: Optional[Dict[str, Any]] = None
-    extras = extra_sources(p.get("cross_sources") or [])
+    extras = extra_sources(p.get("cross_sources") or [], getattr(src, "host", ""))
     extra_task = None
-    async with fetch.Session.open(on_spent=ctx.spent) as s:
-        # 1. 定位
-        ctx.step("position", "running")
+    profile_task: Optional[asyncio.Task] = None
+    listing = PP.listing_text({}, {}, p.get("product_text") or "")
+    themes: List[Dict[str, Any]] = []
+    async with src.open(on_spent=ctx.spent) as s:
+        # 0. 读懂产品（取 Listing 原文 + 买家评价；AI 画像和后面的取数并行跑）
+        ctx.step("product", "running")
         kw = p["query"]
+        category = ""
         if p["mode"] == "asin":
-            a = {"asin": p["query"], "amz_site": site}
-            (det, e1), (t1, _e2), (t2, _e3), (core_kw, _e4) = await s.many([
-                ("product_detail", a), ("product_traffic_terms", a), ("product_traffic_terms", {**a, "page": 2}),
-                ("competitor_product_keywords", {"asin": p["query"], "keyword_support_site": site})])
+            prod = await s.product(p["query"], site)
+            det = prod["detail"]
             if not det:
-                raise RuntimeError(s.unreachable(e1) or f"Sorftime 查不到这个 ASIN（{(e1 or '未返回数据')[:160]}），确认 ASIN 和站点对得上")
+                e1 = prod["errors"]["detail"]
+                raise RuntimeError(s.unreachable(e1) or f"{src.label} 查不到这个 ASIN（{(e1 or '未返回数据')[:160]}），确认 ASIN 和站点对得上")
+            listing = PP.listing_text(det, prod["content"], p.get("product_text") or "")
+            themes = PP.customer_themes(prod["customers_say"])
+            category = prod.get("category") or ""
+            own = await s.own_terms(p["query"], site)
             from app.services.insight.playbook import main_keyword
-            terms = _dedupe(M.traffic_rows((t1 or []) + (t2 or [])))
+            terms = _dedupe(own["terms"])
             kw = main_keyword(terms)
             if not kw:
                 raise RuntimeError("这个 ASIN 没有可用的流量词，没法定位主关键词；换成关键词模式，直接给一个种子词")
-            bench = {"detail": fetch.rec(det), "terms": terms}
+            bench = {"detail": det, "terms": terms, "content_ok": bool(prod["content"]),
+                     "content_error": prod["errors"]["content"]}
             for r in terms:
-                pool.add(r["keyword"], "Sorftime 本品流量词", volume=r["search_volume"], bid=r["bid"],
+                pool.add(r["keyword"], L("own"), volume=r["search_volume"], bid=r["bid"],
                          conversion=r["click_conversion"], kind=r["kind"])
-            for r in fetch.lst(core_kw):
-                if fetch.text(r.get("keyword")):
-                    pool.add(fetch.text(r.get("keyword")), "Sorftime 本品核心词",
-                             volume=fetch.val(r.get("monthly_search_volume")), kind=fetch.text(r.get("keyword_category")))
+            for r in own["core"]:
+                pool.add(r["keyword"], L("core"), volume=r["search_volume"], kind=r["kind"])
+        if listing["full"]:
+            profile_task = asyncio.create_task(PP.build(listing, themes, kw, category, agent=agent))
         if extras:
             extra_task = asyncio.create_task(_extra_extends(extras, kw, site))
 
-        k = {"keyword": kw, "keyword_support_site": site}
-        (detail, e1), (ext, e2), (serp, e3) = await s.many([
-            ("keyword_detail", k), ("keyword_extends", k), ("keyword_search_results", k)])
-        if not detail and not serp and not ext:
-            raise RuntimeError(s.unreachable(e1, e2, e3) or f"Sorftime 没有「{kw}」的数据（{(e1 or e3 or '未返回数据')[:160]}），换一个更常见的说法试试")
-        serp_rows = M.search_rows(serp)
-        d = fetch.rec(detail)
-        pool.add(kw, "Sorftime 主词", volume=fetch.val(d.get("monthly_search_volume")), bid=fetch.val(d.get("cpc")),
-                 conversion=M.click_conversion(d.get("sales_volume_90d"), d.get("click_90d")))
-        for r in M.extend_rows(ext):
-            pool.add(r["keyword"], "Sorftime 拓展词", volume=r["search_volume"], bid=r["bid"],
+        # 1. 定位
+        ctx.step("position", "running")
+        kd = await s.keyword(kw, site)
+        if kd["empty"]:
+            e1, _e2, e3 = kd["errors"]
+            raise RuntimeError(s.unreachable(*kd["errors"]) or f"{src.label} 没有「{kw}」的数据（{(e1 or e3 or '未返回数据')[:160]}），换一个更常见的说法试试")
+        serp_rows = kd["serp"]
+        m = kd["metrics"] or {}
+        pool.add(kw, L("main"), volume=m.get("search_volume"), bid=m.get("bid"), conversion=m.get("click_conversion"))
+        for r in kd["extends"]:
+            pool.add(r["keyword"], L("extend"), volume=r["search_volume"], bid=r["bid"],
                      conversion=r["click_conversion"], kind=r["kind"])
         position = locate(p, kw, bench, serp_rows, cur)
         ctx.step("position", "ok", f"主词「{kw}」· {position['price_label']} · {STAGE_ZH[position['stage']]}")
 
         # 2. 多源取词：竞品流量词 + 再拓展几个种子
         ctx.step("collect", "running")
-        own = p["query"] if p["mode"] == "asin" else ""
-        rivals = list(p["competitors"]) or _auto_rivals(serp_rows, own)
+        own_asin = p["query"] if p["mode"] == "asin" else ""
+        rivals = list(p["competitors"]) or _auto_rivals(serp_rows, own_asin)
         seeds = _next_seeds(pool, kw, EXTRA_SEEDS)
-        jobs_: List[Tuple[str, Dict[str, Any]]] = [("product_traffic_terms", {"asin": r, "amz_site": site}) for r in rivals]
-        jobs_ += [("keyword_extends", {"keyword": sd, "keyword_support_site": site}) for sd in seeds]
-        got = await s.many(jobs_)
-        for asin_, (data, _err) in zip(rivals, got[:len(rivals)]):
-            for r in _dedupe(M.traffic_rows(data or [])):
+        rival_rows = await s.rival_terms(rivals, site)
+        for asin_, rows in rival_rows.items():
+            for r in _dedupe(rows):
                 p1 = bool(r["organic"] and r["organic"]["page"] == 1)
-                pool.add(r["keyword"], "Sorftime 竞品流量词", volume=r["search_volume"], bid=r["bid"],
+                pool.add(r["keyword"], L("rival"), volume=r["search_volume"], bid=r["bid"],
                          conversion=r["click_conversion"], kind=r["kind"], organic_p1=p1, competitor=asin_)
-        for (data, _err) in got[len(rivals):]:
-            for r in M.extend_rows(data or []):
-                pool.add(r["keyword"], "Sorftime 拓展词", volume=r["search_volume"], bid=r["bid"],
-                         conversion=r["click_conversion"], kind=r["kind"])
+        for r in await s.extends(seeds, site):
+            pool.add(r["keyword"], L("extend"), volume=r["search_volume"], bid=r["bid"],
+                     conversion=r["click_conversion"], kind=r["kind"])
         calls, spent = list(s.calls), s.spent()
 
     extra_results: List[Dict[str, Any]] = []
@@ -393,22 +304,58 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         st = await search_terms(int(p["sid"]))
         for q, b in st["terms"].items():
             if b["orders"] >= HARVEST_MIN_ORDERS:
-                pool.add(q, "领星搜索词报表", orders=b["orders"])
+                pool.add(q, HARVEST, orders=b["orders"])
     n_src = 1 + len([r for r in extra_results if r["rows"]]) + (1 if st["days"] else 0)
     ctx.step("collect", "ok", f"{len(pool.rows)} 个候选词，来自 {n_src} 个数据源；竞品 {len(rivals)} 个")
 
+    # 0 收尾：等画像
+    prof: Dict[str, Any] = {"profile": None, "problems": [], "provider": None, "error": None, "ai": False}
+    if profile_task is not None:
+        prof = await profile_task
+    profile = prof["profile"]
+    if profile is None:
+        ctx.step("product", "skipped", "没有产品信息（种子词模式没填产品规格）：没法按产品属性筛词")
+    elif prof["ai"]:
+        lacks = "、".join(x["feature"] for x in profile["lacks"][:4])
+        ctx.step("product", "ok", f"{len(profile['specs'])} 项规格 · 没有：{lacks or '无'}"
+                 + (f" · 丢掉 {len(prof['problems'])} 条出处不实的说法" if prof["problems"] else ""))
+    else:
+        ctx.step("product", "error", f"AI 没读成产品（{(prof['error'] or '')[:120]}），只按原文里明说没有的功能筛词")
+
+    # 2.5 逐词核对产品
+    fit: Dict[str, Dict[str, Any]] = {}
+    fit_info: Dict[str, Any] = {"reviewed": 0, "total": 0, "errors": [], "provider": "", "ai": False}
+    if profile is not None:
+        ctx.step("fit", "running")
+        cands = [r for r in pool.rows.values() if not is_junk(r["keyword"])]
+        rules = {r["keyword"]: KF.rule_check(r["keyword"], profile) for r in cands}
+        ai_verdicts: Dict[str, Dict[str, Any]] = {}
+        if prof["ai"]:
+            rv = await KF.review(cands, profile, agent=agent, brand=position.get("brand") or "")
+            ai_verdicts = rv["verdicts"]
+            fit_info = {**rv, "ai": True}
+        fit = {k: KF.merge(rules.get(k) or {}, ai_verdicts.get(k)) for k in rules}
+        n_bad = sum(1 for v in fit.values() if v["verdict"] in KF.NEGATIVE_VERDICTS)
+        ctx.step("fit", "error" if fit_info["errors"] else "ok",
+                 f"AI 复核 {fit_info['reviewed']}/{len(cands)} 个词 · 判不该投 {n_bad} 个"
+                 + (f" · {len(fit_info['errors'])} 批没回：{fit_info['errors'][0][:80]}" if fit_info["errors"] else ""))
+    else:
+        ctx.step("fit", "skipped", "没有产品画像")
+
     # 3. 打分分组
     ctx.step("compute", "running")
-    plan = build_plan(pool, kw, position, bench, serp_rows, rivals, own, st, p)
+    plan = build_plan(pool, kw, position, bench, serp_rows, rivals, own_asin, st, p, fit=fit, profile=profile)
     ctx.step("compute", "ok", f"{plan['total']} 个关键词 · {len(plan['negatives'])} 个否定词 · {len(plan['asin_targets'])} 个 ASIN 定投")
 
-    facts, doc = render(p, kw, site, cur, position, plan, extra_results, st, rivals)
+    facts, doc = render(p, kw, site, cur, position, plan, extra_results, st, rivals, prof=prof, fit_info=fit_info,
+                        themes=themes, listing=listing, bench=bench)
     ctx.step("ai", "running")
     res = await ai.interpret(
-        "你是亚马逊广告负责人，给执行同事讲这份关键词策略怎么上线。分组、出价、否定词都是程序定好的，你只解释为什么这么分、先开哪几组、怎么调。",
-        "## 一句话策略\n（结合定位：阶段、价格段）\n## 上线顺序\n（编号列表：先开哪几个活动、日预算怎么分配）\n"
-        "## 否定词怎么用\n## 两周后怎么调\n（哪些指标到了就把广泛组跑出单的词收进精准、哪些词降价或暂停）",
-        facts, limit=1000)
+        "你是亚马逊广告负责人，给执行同事讲这份关键词策略怎么上线。产品画像、分组、出价、否定词都是程序定好、核实过的，"
+        "你只解释为什么这么分、先开哪几组、怎么调。要结合产品画像说：哪些卖点 / 场景的词值得重点投，没有的功能为什么必须否掉。",
+        "## 一句话策略\n（结合产品画像、阶段、价格段）\n## 上线顺序\n（编号列表：先开哪几个活动、日预算怎么分配）\n"
+        "## 否定词怎么用\n（属性冲突的词为什么第一天就要加上）\n## 两周后怎么调\n（哪些指标到了就把广泛组跑出单的词收进精准、哪些词降价或暂停）",
+        facts, limit=1200, agent=agent)
     ctx.step("ai", "ok" if res["text"] else "error", res.get("error") or "")
     _insert_ai(doc, res)
     extra_lines = [f"附加数据源「{r['label']}」：" + (f"取到 {len(r['rows'])} 个拓展词" if r["rows"] else f"没取到（{r['error'] or '空'}）")
@@ -416,13 +363,18 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     if p.get("sid"):
         extra_lines.append(f"领星 SP 搜索词报表：读到 {st['days']} 天（近 {SEARCH_TERM_DAYS} 天，跳过最近 2 天的归因延迟）"
                            + (f"，失败原因：{st['error']}" if st.get("error") else ""))
-    doc["sections"].append(C.declaration(SOURCE, spent, calls, extra_lines + [
-        "相关度 = 0.7 × 主词成分覆盖 + 0.3 × 其余成分在产品语境（标题和竞品流量词高频成分）里的比例；不含主词成分时：本品 / 竞品确实从它拿到流量的算相邻类目词（不否定），一个成分都不沾的才判无关；连写和一字之差算含主词；别的文字（美国站的中文词）不投也不否；中心词是配件（主词 + towel / bag / strap 等）或没有主词中心词（yoga mat 的 yoga blocks）的不进精准，本品没有这个流量的不投。",
-        f"否定词：领星真实数据里 ≥{NEG_MIN_CLICKS} 点击 0 单的搜索词（否定精准）；含免费 / 二手 / DIY / 教程等意图不符的词（否定词组）。",
+    providers = sorted({x for x in (prof.get("provider"), fit_info.get("provider"), res.get("provider")) if x})
+    doc["sections"].append(C.declaration(src.label, spent, calls, unit=src.unit, extra=extra_lines + [
+        "产品画像：AI 从 Listing 原文和买家评价里抽取；规格、功能、明说没有的功能都要能在原文里找到出处，找不到的丢掉；"
+        "「同类常见、Listing 没提」的功能要求 Listing 里一个字都没正面提到，提到了就判 AI 错、丢掉。",
+        "逐词核对：词里有核实过「没有」的功能 → 属性冲突（程序判，AI 说能投也不算）；词本身就说「没有」（non cellular）→ 匹配；"
+        "其余由 AI 按画像判。属性冲突的说法没出现在任何要投的词里才否定词组，否则逐个否定精准。",
+        "相关度 = 0.7 × 主词成分覆盖 + 0.3 × 其余成分在产品语境（标题和竞品流量词高频成分）里的比例；连写和一字之差算含主词；别的文字（美国站的中文词）不投也不否。",
+        f"否定词：属性冲突 / 别的产品 / 人群不符（上面那步）；领星真实数据里 ≥{NEG_MIN_CLICKS} 点击 0 单的搜索词（否定精准）；含免费 / 二手 / DIY / 教程等意图不符的词（否定词组）。",
         "金额单位是站点币种 " + cur + "。"]))
-    doc["meta"] = f"数据源 {SOURCE}" + "".join(f" + {r['label']}" for r in extra_results if r["rows"]) + \
-                  (" + 领星" if st["days"] else "") + f" · 站点 {site} · 约扣 {spent} 点" + \
-                  (f" · AI {res['provider']}" if res.get("provider") else "")
+    doc["meta"] = f"数据源 {src.label}" + "".join(f" + {r['label']}" for r in extra_results if r["rows"]) + \
+                  (" + 领星" if st["days"] else "") + f" · 站点 {site} · 约扣 {spent} {src.unit}" + \
+                  (f" · AI {' / '.join(providers)}" if providers else "")
     return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
 
 
@@ -519,9 +471,25 @@ def _bid_for(row: Dict[str, Any], group: str, price: Optional[float], target_aco
     return sug, why
 
 
+def _protected(k: str, kw: str, profile: Optional[Dict[str, Any]], orders: float) -> str:
+    """不许因为「逐词核对」被否掉的词：主词本身、产品的几种叫法、店里出过 ≥3 单的。返回原因（空 = 不保护）。"""
+    if norm(k) == norm(kw):
+        return "主词本身"
+    if profile and PP.canon(k) in set(profile.get("core_terms") or []):
+        return "产品的叫法"
+    if orders >= HARVEST_MIN_ORDERS:
+        return f"店里出过 {int(orders)} 单"
+    return ""
+
+
 def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Dict[str, Any]],
                serp_rows: Sequence[Dict[str, Any]], rivals: Sequence[str], own_asin: str,
-               st: Dict[str, Any], p: Dict[str, Any]) -> Dict[str, Any]:
+               st: Dict[str, Any], p: Dict[str, Any], *, fit: Optional[Dict[str, Dict[str, Any]]] = None,
+               profile: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """fit = 逐词核对的结论（keyword_fit.merge 的输出），profile = 核实过的产品画像；都没有就按老规则（只看字面）。"""
+    fit = fit or {}
+    rejected: Dict[str, Dict[str, Any]] = {}      # 判不该投、进否定的词
+    disputed: List[Dict[str, Any]] = []           # 判不该投、但受保护没否的词（报告里照实写出来）
     core = set(tokens(kw))
     title = fetch.text(bench["detail"].get("title")) if bench else ""
     # 产品语境：标题成分 + 竞品流量词里出现 ≥3 次的成分
@@ -557,24 +525,36 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
     skipped = {"alien": 0}
     for r in pool.rows.values():
         k = r["keyword"]
-        if _junk(k):
+        if is_junk(k):
+            continue
+        v = fit.get(k) or {}
+        verdict = v.get("verdict")
+        if verdict in KF.NEGATIVE_VERDICTS:
+            why_keep = _protected(k, kw, profile, r.get("orders") or 0)
+            if not why_keep:
+                rejected[k] = v
+                continue
+            disputed.append({"keyword": k, "volume": r["volume"], "verdict": verdict, "reason": v.get("reason") or "",
+                             "keep": why_keep})
+        if verdict == "accessory":
+            adjacent.append({"keyword": k, "volume": r["volume"], "why": f"找配件：{v.get('reason') or ''}；没投也没否"})
             continue
         rel, cov = relevance(k, core, context)
-        intent = next((w for w in sorted(INTENT_NEGATIVE, key=len, reverse=True) if _has_phrase(k, w)), "")
+        intent = next((w for w in sorted(INTENT_NEGATIVE, key=len, reverse=True) if has_phrase(k, w)), "")
         if intent:
             add_neg(intent, "否定词组", "意图不符", f"例：{k}")
             continue
         last = (k.split() or [""])[-1]
-        own_traffic = any(src in r["sources"] for src in ("Sorftime 本品流量词", "Sorftime 本品核心词", "领星搜索词报表"))
+        own_traffic = bool(r["roles"] & OWN_ROLES)
         sold = bool(r.get("orders") or 0)
         toks_k = set(tokens(k))
-        has_head = not head or any(_near(t, head) for t in toks_k) or any(j in t for t in toks_k for j in _joined(core))
+        has_head = not head or any(near(t, head) for t in toks_k) or any(j in t for t in toks_k for j in joined_forms(core))
         if cov > 0 and not has_head and not sold and not own_traffic:
             # 有主词的修饰成分、却没有中心词：yoga mat 的 yoga blocks / yoga towel —— 多半是别的产品
             adjacent.append({"keyword": k, "volume": r["volume"],
                              "why": f"没有中心词「{head}」，多半是别的产品；没投也没否，自动广告跑出单再收"})
             continue
-        if (cov > 0 and last in ACCESSORY_HEADS and last not in kw_words and _stem(last) not in core and not sold):
+        if (cov > 0 and last in ACCESSORY_HEADS and last not in kw_words and stem(last) not in core and not sold):
             if not own_traffic:
                 adjacent.append({"keyword": k, "volume": r["volume"],
                                  "why": f"中心词是「{last}」，多半在找配件；没投也没否，自动广告跑出单再收"})
@@ -582,25 +562,24 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
             accessory = True     # 本品确实从它拿到流量：可以投，但只进词组、不进精准
         else:
             accessory = not has_head   # 本品有流量 / 出过单但缺中心词：同样只进词组
-        if own_brand_n and _has_phrase(k, own_brand_n):
+        if own_brand_n and has_phrase(k, own_brand_n):
             group = "brand"
-        elif any(_has_phrase(k, b) for b in rival_brands):
+        elif any(has_phrase(k, b) for b in rival_brands) or verdict == "rival_brand":
             group = "rival_brand"
-        elif _alien_script(k, core):
+        elif alien_script(k, core):
             skipped["alien"] += 1
             continue
         elif cov == 0:
             # 不含主词成分。本品 / 竞品首页确实从它拿到流量、或店里出过单的，是相邻类目词，不能否；
             # 只有和主词、产品语境（标题 + 高频成分）一个成分都不沾的，才判无关
-            evidence = (r["orders"] or 0) > 0 or r["rivals"] or any(
-                src in r["sources"] for src in ("Sorftime 本品流量词", "Sorftime 本品核心词", "领星搜索词报表"))
+            evidence = (r["orders"] or 0) > 0 or r["rivals"] or bool(r["roles"] & OWN_ROLES)
             if evidence or rel > 0:
                 adjacent.append({"keyword": k, "volume": r["volume"], "why": (
-                    "本品流量词" if "Sorftime 本品流量词" in r["sources"] or "Sorftime 本品核心词" in r["sources"]
+                    "本品流量词" if r["roles"] & {"own", "core"}
                     else f"{len(r['rivals_p1'])} 个竞品自然位在首页" if r["rivals_p1"]
                     else f"{len(r['rivals'])} 个竞品的流量词" if r["rivals"]
                     else "店里出过单" if (r["orders"] or 0) > 0 else "成分在产品语境里")})
-            elif r["volume"] and "Sorftime 主词" not in r["sources"]:
+            elif r["volume"] and "main" not in r["roles"]:
                 add_neg(k, "否定精准", "和产品无关", f"不含主词「{kw}」的成分，也不沾标题和竞品流量词的高频成分")
             continue
         else:
@@ -608,10 +587,13 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
         verified = (r.get("orders") or 0) >= HARVEST_MIN_ORDERS
         vol = r["volume"] or 0
         cover = len(r["rivals_p1"])
-        # 排序分：搜索量 × 相关度 ×（1 + 0.3 × 竞品首页覆盖数）；已在店里出过单的直接置顶
-        score = (vol or 1) * max(rel, 0.05) * (1 + 0.3 * cover) * (100 if verified else 1)
+        # 排序分：搜索量 × 相关度 ×（1 + 0.3 × 竞品首页覆盖数）；已在店里出过单的直接置顶；
+        # 词本身说「没有」本品没有的功能（non cellular）= 精准对上本品，再 × 2；AI 拿不准的 × 0.5
+        boost = 2.0 if v.get("negated") else (0.5 if verdict == "unclear" and v.get("by") else 1.0)
+        score = (vol or 1) * max(rel, 0.05) * (1 + 0.3 * cover) * (100 if verified else 1) * boost
         scored.append({**r, "rel": rel, "cov": cov, "group": group, "verified": verified, "score": score,
-                       "accessory": accessory,
+                       "accessory": accessory, "theme": v.get("theme") or "", "fit": verdict or "",
+                       "fit_reason": v.get("reason") or "",
                        "words": len(k.split()), "rivals_p1": sorted(r["rivals_p1"]), "rivals": sorted(r["rivals"])})
     scored.sort(key=lambda x: x["score"], reverse=True)
 
@@ -660,6 +642,19 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
             if not put(r, "broad"):
                 break
 
+    # 逐词核对判掉的词 → 否定词（放最前：属性冲突是最确定的浪费）
+    placed = [r["keyword"] for rows in groups.values() for r in rows]
+    volumes = {k: (pool.rows.get(k) or {}).get("volume") for k in list(rejected) + placed}
+    fit_negs = KF.negatives(rejected, placed, volumes, limit=MAX_NEGATIVES)
+    merged: List[Dict[str, Any]] = []
+    seen_neg: Set[Tuple[str, str]] = set()
+    for n in fit_negs + negatives:
+        key = (n["keyword"], n["match"])
+        if key not in seen_neg:
+            seen_neg.add(key)
+            merged.append(n)
+    negatives[:] = merged[:MAX_NEGATIVES]
+
     main_conv = next((r["conversion"] for r in scored if r["keyword"] == norm(kw)), None)
     for g, rows in groups.items():
         for r in rows:
@@ -683,143 +678,17 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
     return {"groups": groups, "total": total, "negatives": negatives, "asin_targets": targets,
             "quota": quota, "core": sorted(core), "pool_size": len(pool.rows),
             "dropped": max(0, len(scored) - total), "rival_brands": sorted(rival_brands.values()),
-            "adjacent": sorted(adjacent, key=lambda x: -(x["volume"] or 0))[:20], "skipped_alien": skipped["alien"]}
-
-
-# ── 报告 ────────────────────────────────────────────────────────────────────
-
-def _src_short(sources: Sequence[str]) -> str:
-    """表里的「来源」列：去掉重复的「Sorftime 」前缀，一行放得下（Excel 里也一样）。"""
-    return " · ".join(x.replace("Sorftime ", "") for x in sources[:4])
-
-
-def _campaign(kw: str, group_zh: str) -> str:
-    return f"SP-{kw[:40]}-{group_zh}"
-
-
-def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any], plan: Dict[str, Any],
-           extra_results: List[Dict[str, Any]], st: Dict[str, Any], rivals: Sequence[str]) -> tuple:
-    G = plan["groups"]
-    stage_zh = STAGE_ZH[pos["stage"]]
-    secs: List[Dict[str, Any]] = []
-    counts = {g: len(G[g]) for g, *_ in GROUPS}
-    over = sum(1 for g, *_ in GROUPS for r in G[g] if r.get("over_cap"))
-    verdict = {"label": f"{stage_zh} · {plan['total']} 个词", "tone": "brand"}
-    strategy = {
-        "challenger": "评论和排名还拼不过首页：精准大词少放、出价压线，预算主要给词组和长尾，先拿便宜的单攒评论和权重。",
-        "chaser": "已经够得上首页：精准词正常投，词组放量，长尾继续找新词，重点盯住首页覆盖的竞品词。",
-        "leader": "已经是头部：精准核心和品牌词守住位置，词组和长尾只保留出过单的，预算向利润高的词集中。",
-    }[pos["stage"]]
-    secs.append(D.section("结论", [
-        D.stats([
-            D.stat("主关键词", kw, "ASIN 模式取它自然位在首页、搜索量最大的词" if p["mode"] == "asin" else "你给的种子词"),
-            D.stat("阶段", stage_zh, pos["stage_why"]),
-            D.stat("价格段", pos["price_label"].split("（")[0], pos["price_label"][len(pos["price_label"].split("（")[0]):].strip("（）") or "没有售价"),
-            D.stat("关键词", f"{plan['total']} 个", f"从 {plan['pool_size']} 个候选里选出；否定 {len(plan['negatives'])} 个"),
-        ]),
-        D.note(f"打法：{strategy}", "brand"),
-        D.note(f"按售价 {C.amt(p.get('price') or pos.get('price'), cur)}、目标 ACoS {p.get('target_acos'):g}% 算，{over} 个词的推荐出价超过可承受线 1.5 倍"
-               f"（主要是大词）。批量表里它们按可承受线出价，位置会靠后；想冲排名就短期放宽 ACoS，或先把售价 / 转化率做上去。", "warn")
-        if over else None,
-        D.table(["分组", "匹配方式", "词数", "用途"],
-                [[zh, match, D.cell(str(counts[g]), counts[g]), D.cell(use, tone="muted")] for g, zh, match, use in GROUPS if counts[g]]
-                + [["竞品 ASIN 定投", "商品定投", D.cell(str(len(plan["asin_targets"])), len(plan["asin_targets"])),
-                    D.cell("首页竞品详情页里截流，优先打价格或评分不如你的", tone="muted")],
-                   ["否定词", "否定精准 / 词组", D.cell(str(len(plan["negatives"])), len(plan["negatives"])),
-                    D.cell("开广告当天就加上，挡掉无效点击", tone="muted")]],
-                num=[2], sheet="分组概览"),
-    ], key="verdict"))
-
-    def kw_table(rows: List[Dict[str, Any]], sheet: str) -> Dict[str, Any]:
-        return D.table(["关键词", "月搜索", "相关度", "竞品首页覆盖", "推荐出价", "建议出价", "出价依据", "来源"],
-                       [[D.cell(r["keyword"] + (" ✓" if r.get("verified") else ""), strong=bool(r.get("verified"))),
-                         C.c_num(r["volume"]), D.cell(f"{r['rel']:.2f}", r["rel"]),
-                         D.cell(f"{len(r['rivals_p1'])}/{len(rivals)}" if rivals else "—", len(r["rivals_p1"])),
-                         C.c_amt(r["bid"], cur), C.c_amt(r["suggest"], cur, tone="good" if r["suggest"] is not None else None),
-                         D.cell(r["bid_rule"], tone="muted"), D.cell(_src_short(r["sources"]), tone="muted")]
-                        for r in rows], num=[1, 2, 3, 4, 5], nowrap=[0, 6], sheet=sheet)
-
-    for g, zh, match, use in GROUPS:
-        if G[g]:
-            secs.append(D.section(f"{zh}（{match}）", [
-                D.note("✓ = 店铺真实数据里已经出过 ≥3 单的词，排在最前。", "good") if any(r.get("verified") for r in G[g]) else None,
-                kw_table(G[g], zh)], desc=use, key=f"g_{g}"))
-
-    if plan["asin_targets"]:
-        secs.append(D.section("竞品 ASIN 定投", [
-            D.table(["商品", "价格", "月销", "评分", "评论", "为什么打它"],
-                    [[C.c_product(r["title"], r["asin"], site), C.c_amt(r["price"], cur), C.c_num(r["units"]),
-                      C.c_num(r["rating"], 1), C.c_num(r["reviews"]),
-                      D.cell(r["why"] or "体量大，先观察", tone="good" if r["attack"] else "muted")] for r in plan["asin_targets"]],
-                    num=[1, 2, 3, 4], sheet="ASIN定投"),
-        ], desc="首页自然位里的竞品（不含你自己）；价格比你贵或评分比你低的排前面", key="asins"))
-
-    if plan["negatives"]:
-        secs.append(D.section("否定词", [
-            D.table(["否定词", "匹配", "原因", "依据"],
-                    [[n["keyword"], n["match"], D.cell(n["reason"], tone="bad" if "真实" in n["reason"] else "warn"),
-                      D.cell(n["evidence"], tone="muted")] for n in plan["negatives"]], sheet="否定词"),
-        ], key="neg"))
-
-    if plan.get("adjacent"):
-        secs.append(D.section("没放进分组、也不否定的词", [
-            D.note("两类：不含主词但本品或竞品确实从它拿到流量的相邻类目词；中心词是配件的词（主词 + towel / bag / strap 这类）。"
-                   "自动广告会覆盖到它们，跑出单再收进手动组；现在否掉会误伤。"),
-            D.table(["关键词", "月搜索", "为什么不否定"],
-                    [[r["keyword"], C.c_num(r["volume"]), D.cell(r["why"], tone="muted")] for r in plan["adjacent"]],
-                    num=[1], sheet="相邻类目词"),
-        ], key="adjacent"))
-
-    bulk = []
-    for g, zh, match, _use in GROUPS:
-        for r in G[g]:
-            if r.get("over_cap") and r.get("cap"):
-                bid = r["cap"] * (BROAD_BID_FACTOR if g == "broad" else 1)
-                bulk.append([_campaign(kw, zh), zh, match, r["keyword"], C.c_amt(round(bid, 2), cur),
-                             D.cell("按可承受线出价，低于推荐出价，位置会靠后", tone="warn")])
-            else:
-                bulk.append([_campaign(kw, zh), zh, match, r["keyword"], C.c_amt(r["suggest"], cur),
-                             D.cell("" if r["suggest"] is not None else "数据源没给出价：用后台建议竞价起步", tone="muted")])
-    for t in plan["asin_targets"]:
-        bulk.append([_campaign(kw, "ASIN定投"), "ASIN定投", "商品定投", f'asin="{t["asin"]}"', "", ""])
-    for n in plan["negatives"]:
-        bulk.append([_campaign(kw, "全部活动"), "全部广告组", n["match"], n["keyword"], "", ""])
-    secs.append(D.section("广告批量表", [
-        D.note("导出 Excel 后这一页就是批量上传要的几列。按「售价 × 转化率 × 目标 ACoS」算过的词，出价不会超过可承受线。"),
-        D.table(["广告活动", "广告组", "匹配方式", "关键词 / 定投", f"出价（{cur}）", "备注"], bulk, num=[4], sheet="广告批量表"),
-    ], key="bulk"))
-
-    if extra_results:
-        secs.append(D.section("数据来源", [
-            D.table(["来源", "取到的词", "说明"],
-                    [[r["label"], D.cell(str(len(r["rows"])), len(r["rows"])), D.cell(r["error"] or "", tone="muted")] for r in extra_results],
-                    num=[1], sheet="数据来源"),
-        ], key="sources"))
-
-    doc = {"title": f"关键词策略：{kw}",
-           "kicker": f"{'ASIN ' + p['query'] + ' · ' if p['mode'] == 'asin' else ''}{site} · {stage_zh} · {pos['price_label'].split('（')[0]}",
-           "verdict": verdict, "verdict_text": strategy, "sections": secs}
-    facts = {
-        "主关键词": kw, "站点": site, "阶段": stage_zh, "阶段依据": pos["stage_why"], "价格段": pos["price_label"],
-        "打法": strategy, "候选词数": plan["pool_size"], "入选词数": plan["total"],
-        "分组": {zh: [f"{r['keyword']}（月搜索 {C.n0(r['volume'])}，建议出价 {C.amt(r['suggest'], cur)}）" for r in G[g][:12]]
-               for g, zh, *_ in GROUPS if G[g]},
-        "分组词数": {zh: counts[g] for g, zh, *_ in GROUPS},
-        "ASIN定投": [f"{t['asin']}（{t['why'] or '观察'}）" for t in plan["asin_targets"][:8]],
-        "否定词": [f"{n['keyword']}（{n['match']}：{n['reason']}）" for n in plan["negatives"][:15]],
-        "没放进分组也不否定": [r["keyword"] for r in (plan.get("adjacent") or [])[:10]],
-        "领星真实数据天数": st.get("days") or 0,
-        "附加数据源": {r["label"]: len(r["rows"]) for r in extra_results},
-        "出价规则": ("按售价 × 转化率 × 目标 ACoS 压线" if p.get("price") and p.get("target_acos") else "数据源推荐出价") +
-                f"；广泛组 × {BROAD_BID_FACTOR:g}",
-        "推荐出价超过可承受线的词数": over,
-    }
-    return facts, doc
+            "adjacent": sorted(adjacent, key=lambda x: -(x["volume"] or 0))[:20], "skipped_alien": skipped["alien"],
+            "rejected": sorted([{"keyword": k, "volume": (pool.rows.get(k) or {}).get("volume"), **v} for k, v in rejected.items()],
+                               key=lambda x: -(x["volume"] or 0)),
+            "disputed": disputed}
 
 
 jobs.register(jobs.Kind(
     key="keyword_strategy", label="关键词策略", group="keywords",
-    steps=[("position", "市场定位"), ("collect", "多源取词"), ("compute", "打分分组"), ("ai", "AI 写上线说明")],
+    steps=[("product", "读懂产品"), ("position", "市场定位"), ("collect", "多源取词"), ("fit", "逐词核对产品"),
+           ("compute", "打分分组"), ("ai", "AI 写上线说明")],
     run=run, estimate=_estimate, validate=_validate,
     title=lambda p: f"{p['query']} · {p['site']}" + (f" · 竞品 {len(p['competitors'])}" if p.get("competitors") else ""),
+    ready=lambda p: keyword_sources.get(p.get("source") or keyword_sources.DEFAULT).ready(),
 ))

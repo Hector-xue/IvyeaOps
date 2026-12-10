@@ -220,6 +220,10 @@ jobs:
         # 见 scripts/check-errtext.mjs：422 的 detail 是对象数组，直接渲染会把
         # 整页崩成「渲染失败」。清零之后靠这条挡回潮。
         run: node scripts/check-errtext.mjs
+      - name: 门禁：不许按智能体名字分叉 + 任务台组装根体量
+        working-directory: client
+        # 见 scripts/check-agent-neutral.mjs（ADR-0064）：界面只认能力旗子，不写 r.id === "ivyea"。
+        run: node scripts/check-agent-neutral.mjs
       - name: Build
         working-directory: client
         run: npm run build

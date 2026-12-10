@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from app.services import agent_mcp
 from app.services import console_sessions
+from app.services.console_bridge import store as _ext
 from app.services import ivyea_agent_service as svc
 from app.services import ivyea_ops_tools
 from app.core.errors import ServiceError
@@ -924,6 +925,14 @@ def chat_permission(body: ChatPermissionBody, user: str) -> dict[str, Any]:
         raise ServiceError(status_code=404, detail="该审批请求不存在或已失效")
     if owner != user:
         raise ServiceError(status_code=403, detail="无权处理他人会话的审批请求")
+    from app.services.console_bridge import asks as ext_asks
+    if ext_asks.is_external_request(body.request_id):
+        # 外部智能体那一轮挂着等这张卡（console_bridge/asks）
+        if not ext_asks.resolve_permission(body.request_id, body.session_id, body.choice):
+            raise ServiceError(status_code=409,
+                               detail="这条审批已经被处理过了（可能是另一个页签点的），或者已经超时失效。")
+        console_sessions.record_approval_decision(body.request_id, body.choice)
+        return {"ok": True}
     # 这张卡如果是一张工具凭据，**先在 ops 记账再告诉 agent**：反过来的话 agent 收到
     # 放行立刻来调，那一刻凭据还没生效，会被当成没批准打回去。
     from app.services.capabilities import grants
@@ -953,6 +962,8 @@ def chat_rewind(body: ChatRewindBody, info: dict[str, Any]) -> dict[str, Any]:
     principal, is_admin = _principal_info(info)
     if not console_sessions.can_access(body.session_id, principal, is_admin):
         raise ServiceError(status_code=403, detail="这条会话不属于你")
+    if _ext.is_external(body.session_id):
+        raise ServiceError(status_code=409, detail="这条会话是外部智能体跑的，不支持按轮回退（它不记文件快照）")
     try:
         return svc.chat_rewind(body.model_dump())
     except svc.IvyeaAgentError as exc:
@@ -974,6 +985,10 @@ def chat_inject(body: ChatInjectBody, info: dict[str, Any]) -> dict[str, Any]:
     principal, is_admin = _principal_info(info)
     if not console_sessions.can_access(body.session_id, principal, is_admin):
         raise ServiceError(status_code=403, detail="这条会话不属于你")
+    if _ext.is_external(body.session_id):
+        # 能接的（Claude：写进开着的 stdin）就插进这一轮；接不上的回 accepted=False，前端排到下一轮
+        from app.services.console_bridge import turns as bridge
+        return bridge.inject(body.session_id, body.text)
     return _call(svc.chat_inject, {"session_id": body.session_id, "text": body.text})
 
 
@@ -993,6 +1008,12 @@ def chat_question(body: ChatQuestionBody, info: dict[str, Any]) -> dict[str, Any
         raise ServiceError(status_code=400, detail="answers 不能为空")
     if not console_sessions.can_access(body.session_id, principal, is_admin):
         raise ServiceError(status_code=403, detail="无权回答他人会话的选项卡")
+    if _ext.is_external(body.session_id):
+        from app.services.console_bridge import asks as ext_asks
+        if not ext_asks.resolve_question(body.request_id, body.session_id, dict(body.answers)):
+            raise ServiceError(status_code=409,
+                               detail="这张选项卡已经被处理过了（可能是另一个页签选的），或者已经超时。")
+        return {"ok": True}
     try:
         return _call(svc.chat_question, {"request_id": body.request_id,
                                          "answers": dict(body.answers)})
@@ -1020,6 +1041,9 @@ def chat_cancel(body: ChatCancelBody, info: dict[str, Any]) -> dict[str, Any]:
     principal, is_admin = _principal_info(info)
     if not console_sessions.can_access(body.session_id, principal, is_admin):
         raise ServiceError(status_code=403, detail="这条会话不属于你")
+    if _ext.is_external(body.session_id):
+        from app.services.console_bridge import turns as bridge
+        return {"ok": True, "cancelled": bridge.cancel(body.session_id)}
     return _call(svc.chat_cancel, {"session_id": body.session_id})
 
 
@@ -1030,13 +1054,17 @@ def chat_live_sessions(info: dict[str, Any]) -> dict[str, Any]:
     "没有在跑的"**，前端据此不显示标记，而不是把正在执行的会话画成已停。
     """
     principal, is_admin = _principal_info(info)
+    from app.services.console_bridge import turns as bridge
+    ext = [{"id": sid} for sid in bridge.live_ids()
+           if console_sessions.can_access(sid, principal, is_admin)]
     try:
         rows = (_call(svc.chat_live_sessions) or {}).get("sessions") or []
     except ServiceError:
-        return {"ok": True, "available": False, "sessions": []}
+        # agent 不在：外部智能体那几条照样能说「在跑」，但整体仍算问不全
+        return {"ok": True, "available": bool(ext), "sessions": ext}
     mine = [r for r in rows
             if console_sessions.can_access(str(r.get("id") or ""), principal, is_admin)]
-    return {"ok": True, "available": True, "sessions": mine}
+    return {"ok": True, "available": True, "sessions": mine + ext}
 
 
 def skills_search(q: str = "", limit: int = 8) -> dict[str, Any]:
@@ -1108,6 +1136,7 @@ def console_session_list(info: dict[str, Any], workspace: str = "", source: str 
             # 而不是画成"已停"）。
             "running": bool(item.get("running")),
         })
+    rows += _external_rows(principal, is_admin, index, workspace, source)
     needle = q.strip().lower()
     if needle:
         # 标题（含用户自己改的名）和首句摘要都能搜到 —— 正文在 agent 那边，
@@ -1135,6 +1164,89 @@ def console_session_list(info: dict[str, Any], workspace: str = "", source: str 
             "workspaces": workspaces}
 
 
+def _external_rows(principal: str, is_admin: bool, index: dict[str, Any], workspace: str,
+                   source: str) -> list[dict[str, Any]]:
+    """外部智能体跑的会话（ops 自己存的那份）进左栏。和 agent 那边的一样按归属与筛选过滤。"""
+    from app.services.agent_backends import catalog
+    from app.services.console_bridge import turns as bridge
+    out = []
+    for r in _ext.listing(principal, is_admin):
+        sid = r["id"]
+        meta = index.get(sid)
+        if meta is None and not is_admin:
+            continue
+        meta = meta or {"workspace": "", "title": "", "principal": r.get("principal") or "", "source": "console"}
+        if workspace and (meta.get("workspace") or "") != workspace:
+            continue
+        if source and (meta.get("source") or "") != source:
+            continue
+        preview = console_sessions.clean_preview(r.get("preview") or "")
+        out.append({
+            "id": sid, "title": meta.get("title") or preview or sid, "preview": preview,
+            "turns": r.get("turns") or 0, "updated": r.get("updated") or 0,
+            "workspace": meta.get("workspace") or "", "owner": meta.get("principal") or "",
+            "source": meta.get("source") or "", "indexed": sid in index, "cwd": "",
+            # 以内存里的活轮为准：库里那一列在 ops 重启后会停在 1
+            "running": bridge.running(sid),
+            # 左栏据此标一下「这条是 Claude Code 跑的」
+            "agent": catalog.label(r.get("agent") or ""),
+        })
+    return out
+
+
+def external_chat_stream(body: ChatBody, user: str):
+    """全局智能体不是 IvyeaAgent 时任务台的一轮（见 services/console_bridge）。
+
+    先 prepare（那一家没装/没登录要在开流之前就报，用户看到的是一句人话，而不是一条
+    空流），再登记会话归属，最后交出帧流（编成 SSE 是路由的事）。
+    """
+    from app.services.agent_backends.protocol import AgentError
+    from app.services.console_bridge import turns as bridge
+    payload, ws_name = _resolve_workspace(body, user)
+    payload = {**payload, "plan_mode": body.plan_mode, "approval": body.approval,
+               "interactive": body.interactive}
+    holder: dict[str, str] = {}
+
+    def on_permission(rid: str, title: str, op_type: str) -> None:
+        # 和 IvyeaAgent 那条路同一套记账：归属（只有发起人能批）、留痕、推到用户配的渠道
+        _remember_approval_owner(rid, user)
+        console_sessions.record_approval_request(rid, holder.get("sid", ""), user, title, op_type)
+        _notify_approval(title, op_type)
+
+    hooks = bridge.Hooks(on_permission=on_permission,
+                         on_decision=console_sessions.record_approval_decision)
+    try:
+        prep = bridge.prepare(payload, user, hooks)
+    except AgentError as exc:
+        raise ServiceError(status_code=503 if exc.kind == "unavailable" else 409, detail=str(exc)) from exc
+    holder["sid"] = prep.session_id
+    if body.persist:
+        console_sessions.register_session(prep.session_id, user, ws_name, body.source)
+    return bridge.stream(prep)
+
+
+def one_shot_text(body: ChatBody) -> dict[str, Any]:
+    """一次性纯文本（不带工具、不落会话）：交给全局智能体。和 agent serve 的 /chat 同形回包。"""
+    from app.services import ai_synthesis_service
+    prompt = (f"{body.system}\n\n{body.message}" if body.system else body.message)
+    try:
+        text = ai_synthesis_service.generate_text_sync(prompt, inject_retrieval=body.inject_retrieval, timeout=180)
+    except Exception as exc:  # noqa: BLE001
+        raise ServiceError(status_code=502, detail=str(exc)[:300]) from exc
+    return {"ok": True, "text": text}
+
+
+def external_session_detail(session_id: str, turns: int, before: Any, info: dict[str, Any]) -> dict[str, Any]:
+    from app.services.console_bridge import turns as bridge
+    principal, is_admin = _principal_info(info)
+    if not console_sessions.can_access(session_id, principal, is_admin):
+        raise ServiceError(status_code=403, detail="这条会话不属于你")
+    d = bridge.detail(session_id, turns, before)
+    if d is None:
+        raise ServiceError(status_code=404, detail="会话不存在")
+    return d
+
+
 def console_session_patch(session_id: str, body: ConsoleSessionPatch, info: dict[str, Any]) -> dict[str, Any]:
     principal, is_admin = _principal_info(info)
     if not console_sessions.can_access(session_id, principal, is_admin):
@@ -1159,6 +1271,12 @@ def console_session_delete(session_id: str, info: dict[str, Any]) -> dict[str, A
     principal, is_admin = _principal_info(info)
     if not console_sessions.can_access(session_id, principal, is_admin):
         raise ServiceError(status_code=403, detail="无权删除他人的会话")
+    if _ext.is_external(session_id):
+        from app.services.console_bridge import turns as bridge
+        bridge.cancel(session_id)
+        _ext.delete(session_id)
+        console_sessions.forget_session(session_id)
+        return {"ok": True, "deleted": session_id}
     try:
         _call(svc.chat_session_delete, session_id)
     except ServiceError as exc:

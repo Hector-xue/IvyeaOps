@@ -13,6 +13,7 @@
     "test:e2e:scroll": "node e2e/stream-scroll.mjs",
     "test:e2e:activity": "node e2e/activity-line.mjs",
     "test:stats": "node e2e/turn-stats.mjs",
+    "test:console-derive": "node e2e/console-derive.mjs",
     "test:approval": "node e2e/approval-modes.mjs",
     "test:restore": "node e2e/session-restore.mjs",
     "test:session-url": "node e2e/session-url.mjs",
@@ -20,7 +21,8 @@
     "test:live-turn": "node e2e/live-turn.mjs",
     "test:followups": "node e2e/followups.mjs",
     "test:citation": "node e2e/citation-restatement.mjs",
-    "test:reattach": "node e2e/live-reattach.mjs"
+    "test:reattach": "node e2e/live-reattach.mjs",
+    "test:external-session": "node e2e/external-session.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.10.3",

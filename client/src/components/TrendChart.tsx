@@ -330,8 +330,13 @@ export default function TrendChart({ series, height: heightProp = 220, legend = 
                     const d = barPath(p.x - barW / 2, barW, y0, p.y);
                     if (!d) return null;
                     const neg = p.v < 0 && s.signed !== false;
-                    return <path key={p.day} d={d} style={{ fill: neg ? negColor : s.pointColor?.(p.day) || s.color }}
-                                 className={hover != null && hover !== i ? "dim" : undefined} />;
+                    const own = !neg && s.pointColor?.(p.day);
+                    // 语义类给主题用：last = 最新一天、neg = 负值、pc = 调用方单独上了色（比如峰值）。
+                    // 朱墨主题据此把普通柱压成浅灰、只让最新一天亮朱红；其余主题不认这几个类，样子不变。
+                    const cls = [hover != null && hover !== i ? "dim" : "", i === n - 1 ? "last" : "", neg ? "neg" : "", own ? "pc" : ""]
+                      .filter(Boolean).join(" ");
+                    return <path key={p.day} d={d} style={{ fill: neg ? negColor : own || s.color }}
+                                 className={cls || undefined} />;
                   })}
                 </g>
               );

@@ -1,8 +1,6 @@
 """Knowledge upload and persistent chat service for the GBrain UI."""
 from __future__ import annotations
 
-from app.core.proc import no_window_kwargs
-
 import csv
 import logging
 import io
@@ -10,7 +8,6 @@ import json
 import os
 import re
 import sqlite3
-import subprocess
 import textwrap
 import uuid
 from datetime import datetime, timezone
@@ -26,9 +23,6 @@ DB_PATH = Path(os.environ.get("IVYEA_OPS_BRAIN_CHAT_DB", str(settings.data_dir /
 MAX_UPLOAD_BYTES = int(os.environ.get("BRAIN_UPLOAD_MAX_BYTES", str(10 * 1024 * 1024)))
 ALLOWED_UPLOAD_EXTS = {".md", ".txt", ".csv", ".json", ".xlsx", ".pdf"}
 ALLOWED_CATEGORIES = {"inbox", "amazon", "products", "market", "ads", "compliance", "suppliers"}
-# CLI runner used when the in-process IvyeaAgent service isn't reachable.
-# 2026-08-06: hermes → ivyea-agent（hermes 不再是本机默认智能体）。
-_RUNNER = "ivyea-agent"
 MAX_CHAT_CHARS = 8000
 MAX_INGEST_TEXT_CHARS = int(os.environ.get("BRAIN_INGEST_TEXT_MAX_CHARS", "200000"))
 
@@ -306,26 +300,18 @@ def _extract_json_object(text: str) -> dict[str, Any] | None:
 
 
 def _call_runner_json(prompt: str, timeout: int = 90) -> dict[str, Any] | None:
+    """让全局智能体给出一段 JSON（上传整理用）。关掉了就返回 None，走规则兜底。"""
     # 旧环境变量名保留兼容，新名字与 runner 对齐。
     _off = {"1", "true", "yes"}
     if (os.environ.get("BRAIN_INGEST_DISABLE_AGENT", "").lower() in _off
             or os.environ.get("BRAIN_INGEST_DISABLE_HERMES", "").lower() in _off):
         return None
-    from app.services.runners import _build_runner_cmd
-    cmd = _build_runner_cmd(_RUNNER, _runner_bin(), prompt)
-    proc = subprocess.run(
-        cmd,
-        cwd=str(bf.BRAIN_ROOT),
-        env=_runner_env(),
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        **no_window_kwargs(),
-    )
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()[-800:]
-        raise BrainChatError(f"Hermes 分析失败：{detail or '未知错误'}")
-    return _extract_json_object(_strip_runner_output(proc.stdout))
+    from app.services import ai_synthesis_service as _ai
+    try:
+        text = _ai.generate_text_sync(prompt, inject_retrieval=False, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        raise BrainChatError(f"智能体分析失败：{e}") from e
+    return _extract_json_object(_strip_runner_output(text))
 
 
 def analyze_pasted_text(text: str) -> dict[str, Any]:
@@ -667,32 +653,6 @@ def list_uploads(limit: int = 50) -> dict[str, Any]:
     return {"uploads": items}
 
 
-def _runner_bin() -> str:
-    """Absolute path of the CLI runner (2026-08-06: ivyea, was hermes).
-
-    BRAIN_CHAT_RUNNER_BIN 是新的显式覆盖；旧的 BRAIN_CHAT_HERMES_BIN 不再读取——
-    它指向的是 hermes 可执行文件，继续认它会让本函数又跑回 hermes 去。"""
-    from app.services.runners import _find_bin
-    override = os.environ.get("BRAIN_CHAT_RUNNER_BIN", "").strip()
-    if override and Path(override).exists():
-        return override
-    resolved = _find_bin(_RUNNER)
-    if resolved:
-        return resolved
-    raise BrainChatError("IvyeaAgent CLI 不可用：没有找到 ivyea 可执行文件。")
-
-
-def _runner_env() -> dict[str, str]:
-    """Child env for the CLI runner. ivyea 读自己的 ~/.ivyea 配置，不需要再注入
-    ~/.hermes/.env 的 key，也不需要 HERMES_* 开关（2026-08-06 切换时移除）。"""
-    from app.core import integrations
-    env = os.environ.copy()
-    extra_paths = [*integrations.extra_path_dirs(), "/usr/local/bin", "/usr/bin"]
-    env["PATH"] = os.pathsep.join(extra_paths + [env.get("PATH", "")])
-    env.setdefault("PYTHONUNBUFFERED", "1")
-    return env
-
-
 def ivyea_chat_available() -> bool:
     """True when the local IvyeaAgent brain can answer knowledge chat turns."""
     try:
@@ -727,9 +687,9 @@ def _legacy_category(item: dict[str, Any]) -> str:
 def reindex_after_save() -> tuple[str, str]:
     """新文件落盘后重建检索索引，返回 (status, raw)。
 
-    前门是 IvyeaAgent 的 retrieval sync；GBrain 的 `import` 只在 agent 不可用
-    **且** 本机确实装了 GBrain 时才兜底。两个上传入口（文件、粘贴文本）此前各写了
-    一份一模一样的 try/except，都硬绑在 GBrain 上。
+    知识库住在 IvyeaAgent 服务里（共享层的 ivyea_knowledge_search、各板块的参考知识都查这一份），
+    **不管全局智能体选的是谁**都要重建 —— 以前这里只在全局是 IvyeaAgent 时才同步，换成别家后
+    新上传的知识进不了索引，外部智能体经共享层也就搜不到。
     """
     if ivyea_chat_available():
         try:
@@ -769,48 +729,28 @@ def ia_search(query: str, mode: str = "search", limit: int = 12) -> dict[str, An
 
 
 def chat_model_status() -> dict[str, Any]:
-    # Front door: the governed IvyeaAgent brain (built-in Amazon knowledge base).
-    if ivyea_chat_available():
-        try:
-            from app.services import ivyea_agent_service as _ia
-            health = _ia.availability().get("health") or {}
-            model = str((health.get("model") or {}).get("label") or "IvyeaAgent")
-        except Exception:  # noqa: BLE001
-            model = "IvyeaAgent"
-        return {
-            "configured": True,
-            "provider": "ivyea-agent",
-            "base_url": "",
-            "model": model,
-            "hermes_bin": "",
-            "mode": "ivyea-agent",
-        }
-    if hermes_available():
-        try:
-            runner_bin = _runner_bin()
-        except BrainChatError:
-            runner_bin = ""
-        return {
-            "configured": True,
-            "provider": "ivyea-agent",
-            "base_url": "",
-            "model": "IvyeaAgent CLI",
-            # 键名保持 hermes_bin：前端 chat_model_status 的既有契约，改名会断消费方。
-            "hermes_bin": runner_bin,
-            "mode": "ivyea-cli",
-        }
-    # 没有命令行：走和其他板块一样的主脑文本接口
+    """知识库对话现在由谁答。``home`` = 由知识库的家答（在线或它的离线通道），界面据此决定显示
+    「内置知识库」还是「回退」；``label`` 是给人看的名字。``provider`` / ``hermes_bin`` 是老字段，留着
+    不断老前端。只认能力，不认是哪一家。"""
+    from app.services.agent_backends import catalog, registry
+    home = registry.knowledge_home()
+    if home is not None and home.knowledge_online():
+        return {"configured": True, "home": True, "label": f"{home.label} 内置知识库",
+                "provider": catalog.runner_of(home.id), "base_url": "", "model": home.knowledge_label(),
+                "hermes_bin": "", "mode": "native"}
+    if home is not None and home.knowledge_offline():
+        return {"configured": True, "home": True, "label": f"{home.label} 命令行",
+                "provider": catalog.runner_of(home.id), "base_url": "", "model": f"{home.label} CLI",
+                "hermes_bin": "", "mode": "native-offline"}
+    # 全局智能体不是知识库的家（或家不在）：ops 检索 + 全局智能体纯文本回答
     from app.services import ai_synthesis_service as _ai
+    current = registry.current()
     if _ai.has_text_provider():
-        return {
-            "configured": True,
-            "provider": "global",
-            "base_url": "",
-            "model": "AI 主脑",
-            "hermes_bin": "",
-            "mode": "http-fallback",
-        }
-    return {"configured": False, "provider": "none", "base_url": "", "model": "", "hermes_bin": "", "mode": "none"}
+        return {"configured": True, "home": False, "label": f"全局智能体 {current.label}",
+                "provider": "global", "base_url": "", "model": current.label, "hermes_bin": "",
+                "mode": "http-fallback"}
+    return {"configured": False, "home": False, "label": "", "provider": "none", "base_url": "", "model": "",
+            "hermes_bin": "", "mode": "none"}
 
 
 def _messages_to_hermes_prompt(messages: list[dict[str, str]]) -> str:
@@ -830,9 +770,8 @@ def _messages_to_hermes_prompt(messages: list[dict[str, str]]) -> str:
 
 
 def _strip_runner_output(output: str) -> str:
-    """Runner stdout → 纯回答文本（stream-json 时取 result 事件，纯文本原样）。"""
-    from app.services.runners import extract_runner_output
-    text = extract_runner_output(_RUNNER, output or "").get("text") or (output or "")
+    """智能体回答 → 纯文本（去掉偶尔附带的 session_id: 行）。"""
+    text = output or ""
     lines = [line for line in text.splitlines() if not line.strip().startswith("session_id:")]
     text = "\n".join(lines).strip()
     if not text:
@@ -840,34 +779,10 @@ def _strip_runner_output(output: str) -> str:
     return text
 
 
-def _runner_chat_text(prompt: str) -> str:
-    from app.services.runners import _build_runner_cmd
-    cmd = _build_runner_cmd(_RUNNER, _runner_bin(), prompt)
-    try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(bf.BRAIN_ROOT),
-            env=_runner_env(),
-            text=True,
-            capture_output=True,
-            timeout=int(os.environ.get("BRAIN_CHAT_HERMES_TIMEOUT", "180")),
-            **no_window_kwargs(),
-        )
-    except subprocess.TimeoutExpired as e:
-        raise BrainChatError("Hermes 对话超时，请稍后重试或缩短问题。") from e
-    except Exception as e:
-        raise BrainChatError(f"Hermes 调用失败：{e}") from e
-    if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()[-1200:]
-        raise BrainChatError(f"Hermes 调用失败：{detail or '未知错误'}")
-    return _strip_runner_output(proc.stdout)
-
-
 def _global_answer_sync(prompt: str) -> str:
-    """Run the unified async text chain from sync code (send_message path)."""
-    import asyncio
+    """全局智能体纯文本回答（同步路径）。"""
     from app.services import ai_synthesis_service as _ai
-    return (asyncio.run(_ai.generate_text(prompt))).strip()
+    return _ai.generate_text_sync(prompt).strip()
 
 
 def _last_user_text(messages: list[dict[str, str]]) -> str:
@@ -878,26 +793,14 @@ def _last_user_text(messages: list[dict[str, str]]) -> str:
 
 
 def _call_llm(messages: list[dict[str, str]]) -> str:
-    # Front door: the governed IvyeaAgent brain grounds the answer in its own
-    # built-in Amazon knowledge base. Degrade to the ivyea CLI / the unified
-    # global text chain when the local IvyeaAgent service is unavailable or empty.
-    if ivyea_chat_available():
-        try:
-            from app.services import ivyea_agent_service as _ia
-            resp = _ia.chat({"message": _last_user_text(messages), "plan_mode": True, "persist": False})
-            text = str((resp or {}).get("text") or "").strip()
-            if text:
-                return text
-        except Exception:  # noqa: BLE001 — degrade to fallbacks below
-            logger.debug("_ia.chat 失败（旁路，已忽略）", exc_info=True)
+    # 知识库的家在线：问题原样交给它答（它自己检索）。不在 / 没答出来：全局智能体纯文本兜底。
+    from app.services.agent_backends import registry
+    home = registry.knowledge_home()
+    if home is not None and home.knowledge_online():
+        text = home.knowledge_answer(_last_user_text(messages))
+        if text:
+            return text
     prompt = _messages_to_hermes_prompt(messages)
-    if hermes_available():
-        try:
-            out = _runner_chat_text(prompt)
-            if out.strip():
-                return out
-        except BrainChatError:
-            logger.debug("_runner_chat_text 失败（旁路，已忽略）", exc_info=True)
     answer = _global_answer_sync(prompt)
     if not answer:
         raise BrainChatError("未能生成回答：到「系统配置 → AI 模型」点检查，看主脑哪里没通。")
@@ -980,8 +883,7 @@ def send_message(session_id: str, content: str) -> dict[str, Any]:
 
 
 # ── Streaming chat (SSE) ────────────────────────────────────────────────────
-# 2026-08-06：hermes venv 的 token 流 wrapper（brain_stream_wrapper.py）已停用，
-# 流式回答统一走 stream_spec() 里的 `ivyea chat -p`。
+# 流式回答的分流在 brain_front.chat_stream_events：知识库的家（在线 / 离线通道）→ 全局智能体兜底。
 
 
 def _row_to_message(row: sqlite3.Row) -> dict[str, Any]:
@@ -1063,46 +965,11 @@ def delete_message(message_id: str) -> dict[str, Any]:
     return {"deleted": (cur.rowcount or 0) > 0, "id": message_id}
 
 
-def _has_runner_cli() -> bool:
-    from app.services.runners import _find_bin
-    try:
-        return bool(_find_bin(_RUNNER))
-    except Exception:
-        return False
-
-
-def stream_spec(prompt: str) -> dict[str, Any]:
-    """Subprocess spec for a CLI-runner answer (2026-08-06: ivyea-agent).
-
-    刻意不走 _build_runner_cmd —— 它会给新版 ivyea 加 --output-format stream-json，
-    而这里的 stdout 是直接当作回答正文流给 SSE 的，NDJSON 会糊到用户脸上。
-    所以这里显式拼 `ivyea chat -p <prompt>` + 审批档，拿纯文本。"""
-    from app.services.runners import _ivyea_permission_args
-    binary = _runner_bin()
-    return {
-        "argv": [binary, "chat", "-p", prompt, *_ivyea_permission_args(binary)],
-        "stdin": b"",
-        "env": _runner_env(),
-        "cwd": str(bf.BRAIN_ROOT),
-    }
-
-
-def hermes_available() -> bool:
-    """True when GBrain chat can answer via the CLI runner (ivyea-agent).
-
-    名字保留是为了不动 routers/brain.py 的既有调用；语义已是「CLI 兜底可用吗」。
-    False 时 SSE 路由改用统一全局文本链，知识库对话照样能用。"""
-    return _has_runner_cli()
-
-
 async def stream_global_answer(prompt: str) -> AsyncIterator[str]:
-    """Answer via the main brain (plain text, no tools), used when the knowledge
-    chat path produced nothing. Yields
-    the answer in small chunks so the SSE stream still renders incrementally."""
+    """用全局智能体（纯文本、不带工具）回答，边出边给。出错抛 RuntimeError，带原因和去处。"""
     from app.services import ai_synthesis_service as _ai
-    text = (await _ai.generate_text(prompt)).strip()
-    if not text:
-        return
-    step = 48
-    for i in range(0, len(text), step):
-        yield text[i:i + step]
+    async for prov, chunk in _ai.stream_text(prompt):
+        if prov == "error":
+            raise RuntimeError(chunk)
+        if prov != "_attempt" and chunk:
+            yield chunk

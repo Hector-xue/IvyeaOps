@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from app.core.security import require_user
 from app.services.listing.projects import (
     CreateProjectReq,
@@ -52,6 +53,16 @@ async def upload_product_image(project_id: str, file: UploadFile = File(...), _u
 def get_reference_images(project_id: str, _user: str = Depends(require_user)):
     """Get all reference images (scraped URLs + uploaded files)."""
     return _svc.get_reference_images(project_id=project_id)
+
+
+class ImageRoleReq(BaseModel):
+    role: str
+
+
+@router.post("/projects/{project_id}/uploaded-image/{filename}/role")
+def set_image_role(project_id: str, filename: str, body: ImageRoleReq, _user: str = Depends(require_user)):
+    """改产品图的角色：主图（身份锚点）/ 角度 / 细节 / 包装 / 使用中 / 尺寸参照。"""
+    return _svc.set_image_role(project_id, filename, body.role)
 
 
 @router.delete("/projects/{project_id}/uploaded-image/{filename}")

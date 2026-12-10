@@ -1,3 +1,4 @@
+import ReportHistory, { toggleHistory } from "../../components/ReportHistory";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented } from "../../components/ds";
 import Icon from "../../components/Icon";
@@ -22,6 +23,7 @@ import {
 } from "../../lib/reportFormat";
 import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
+import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
 import { useCrossCheck } from "../../components/CrossCheck";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import { FLAG_URL, currencyOf } from "../../lib/marketplaces";
@@ -107,6 +109,8 @@ export default function Playbook() {
   const [cost, setCost] = useState("");
   const [marketplace, setMarketplace] = useState("US");
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const [agent, setAgent] = useState("");          // "" = 跟随全局智能体
+  const agentOpts = useInsightOptions();
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "playbook").ready;
   const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name, mode);
@@ -201,7 +205,7 @@ export default function Playbook() {
         // 交叉验证在打法里不做：打法的数（利润 / 出价）只来自一家，比对放在市场调研
         const meta = await insightStart("playbook", {
           mode, query: query.trim(), site: marketplace,
-          price: price.trim() || null, cost: cost.trim() || null,
+          price: price.trim() || null, cost: cost.trim() || null, agent,
         });
         setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
         setJobRunning(true);
@@ -233,7 +237,7 @@ export default function Playbook() {
     try {
       await streamPlaybook(
         { mode, query: query.trim(), marketplace, price: price.trim(), cost: cost.trim(), data_source: dataSource,
-          cross_sources: crossSources },
+          cross_sources: crossSources, agent },
         (evt: SseEvent) => {
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
@@ -416,6 +420,8 @@ export default function Playbook() {
   ].sort((a, b) => b.ts - a.ts);
 
   const isRunning = phase === "collecting" || phase === "synthesizing";
+  // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
+  const idle = !jobId && !report && !isRunning;
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace)!;
   const progressPct = progress
     ? Math.round((progress.done / progress.total) * 100)
@@ -426,7 +432,7 @@ export default function Playbook() {
       {cc.dialog}
       <PageHeader title="打法推荐"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>{viaInsight ? "给一个产品，算清利润、广告打不打得平、每个词出多少价" : "给一个产品和目标售价，生成纯白帽的站内打法手册"}</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
+        actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistoryOpen)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -435,6 +441,7 @@ export default function Playbook() {
           ]} />
           <div className="mkx-src">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="playbook" />
+            <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         </div>
@@ -620,27 +627,11 @@ export default function Playbook() {
         />
       )}
 
-      {/* Empty state */}
 
-      {/* History drawer backdrop */}
-      {historyOpen && (
-        <div className="market-history-backdrop" onClick={() => setHistoryOpen(false)} />
-      )}
-
-      {/* History drawer */}
-      <div className={"market-history-drawer" + (historyOpen ? " open" : "")}>
-        <div className="market-history-hd">
-          <span className="market-history-hd-title">历史记录</span>
-          {merged.length > 0 && (
-            <button className="market-history-hd-clear" onClick={handleClearHistory}>清空</button>
-          )}
-          <button className="market-history-hd-close" onClick={() => setHistoryOpen(false)} aria-label="关闭"><Icon name="x" size={15} /></button>
-        </div>
-        <div className="market-history-list">
-          {merged.length === 0 ? (
-            <div className="market-history-empty">暂无历史记录</div>
-          ) : (
-            merged.map((row) => {
+      {/* 历史：页面空着时摆在表单下面，看报告时收进右侧抽屉 */}
+      <ReportHistory inline={idle} open={historyOpen} onClose={() => setHistoryOpen(false)}
+                     onClear={merged.length ? handleClearHistory : undefined}>
+        {merged.map((row) => {
               if (row.k === "job") {
                 const j = row.j;
                 const p = j.params as { mode?: string; query?: string; site?: string; price?: number | null };
@@ -692,10 +683,8 @@ export default function Playbook() {
                   </div>
                 </div>
               );
-            })
-          )}
-        </div>
-      </div>
+        })}
+      </ReportHistory>
     </div>
   );
 }

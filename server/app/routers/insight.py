@@ -48,8 +48,25 @@ def _kind_or_403(cu: Dict[str, Any], key: str) -> jobs.Kind:
 async def list_kinds(cu: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     _enter(cu)
     return {"configured": fetch.configured(),
-            "kinds": [{"key": k.key, "label": k.label, "group": k.group, "steps": [{"key": a, "title": b} for a, b in k.steps]}
+            "kinds": [{"key": k.key, "label": k.label, "group": k.group, "steps": [{"key": a, "title": b} for a, b in k.steps],
+                       "sources": jobs.source_options(k)}
                       for k in jobs.KINDS.values() if _allowed(cu, k)]}
+
+
+@router.get("/options")
+async def options(cu: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """关键词策略表单的选项：主数据源、补充词源、谁来做分析（智能体）。普通用户也能读（不含路径、账号）。"""
+    import asyncio
+
+    from app.services.agent_backends import registry
+    from app.services.insight import keyword_sources, keywords
+    _enter(cu)
+    current = registry.current_id()
+    dets = await asyncio.to_thread(registry.detect_all)
+    agents = [{"id": d.id, "label": d.label, "ready": bool(d.ready), "note": "" if d.ready else (d.problem or "未就绪"),
+               "current": d.id == current} for d in dets if d.installed]
+    return {"sources": keyword_sources.options(), "default_source": keyword_sources.DEFAULT,
+            "extra_sources": keywords.extra_source_options(), "agents": agents, "current_agent": current}
 
 
 class JobReq(BaseModel):
@@ -62,7 +79,7 @@ async def estimate(req: JobReq, cu: Dict[str, Any] = Depends(require_user_info))
     _enter(cu)
     kind = _kind_or_403(cu, req.kind)
     try:
-        params = kind.validate(dict(req.params)) if kind.validate else dict(req.params)
+        params = jobs.clean_params(kind, req.params)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"estimate": kind.estimate(params)}
@@ -71,9 +88,14 @@ async def estimate(req: JobReq, cu: Dict[str, Any] = Depends(require_user_info))
 @router.post("/jobs")
 async def create_job(req: JobReq, cu: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     _enter(cu)
-    _kind_or_403(cu, req.kind)
-    if not fetch.configured():
-        raise HTTPException(400, "这份报告需要 Sorftime 数据：到 系统配置 → 市场数据 填 Sorftime Key")
+    kind = _kind_or_403(cu, req.kind)
+    try:
+        params = jobs.clean_params(kind, req.params)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    ok, why = jobs.ready_for(kind, params)
+    if not ok:
+        raise HTTPException(400, why)
     try:
         return jobs.create(req.kind, req.params)
     except ValueError as exc:

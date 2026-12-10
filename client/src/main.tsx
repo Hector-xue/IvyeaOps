@@ -29,7 +29,12 @@ import "./styles/selection.css";
 import "./styles/insight.css";
 // v4 常春藤精装层：只管 ivy-light，必须最后加载。见 refine.css 顶部说明与 ADR-0053。
 import "./styles/refine.css";
+// 朱墨（独立的一家，不借常春藤精装层）：调色板 + 全站外观，只认 [data-family="zhumo"]。见 zhumo-tokens.css 顶部。
+import "./styles/zhumo-tokens.css";
+import "./styles/zhumo-skin.css";
+import "./styles/browser-tabs.css";
 import { applyAppearance } from "./lib/appearance";
+import "./widgets";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
 
 // 系统标记：Windows 上字体要换系统字体才清楚（refine.css 的 html[data-os="win"]）。

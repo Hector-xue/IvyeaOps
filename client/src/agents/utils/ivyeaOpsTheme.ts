@@ -82,6 +82,8 @@ export function applyIvyeaOpsTheme(themeName: string, target?: HTMLElement): voi
   const fg     = readColor(cs, '--t',   '#e8e8e8');
   const fgMut  = readColor(cs, '--t2',  '#a8a8a8');
   const acc    = readColor(cs, '--acc', '#4ade80');
+  // 主按钮色：主题可以单独声明 --ag-primary（朱墨：主按钮是墨、--acc 是朱红数据色），没声明就跟 --acc
+  const primary = cs.getPropertyValue('--ag-primary').trim() ? readColor(cs, '--ag-primary', '#4ade80') : acc;
 
   const vars: Record<string, string> = {
     '--background':             bg,
@@ -90,7 +92,7 @@ export function applyIvyeaOpsTheme(themeName: string, target?: HTMLElement): voi
     '--card-foreground':        fg,
     '--popover':                bg1,
     '--popover-foreground':     fg,
-    '--primary':                acc,
+    '--primary':                primary,
     '--primary-foreground':     isLight ? '0 0% 100%' : bg,
     '--secondary':              bg2,
     '--secondary-foreground':   fg,

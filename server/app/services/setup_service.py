@@ -362,8 +362,8 @@ async def _install_stream(agent: str) -> AsyncGenerator[str, None]:
 
 def setup_status():
     """Return whether the first-run wizard needs to run and what's configured."""
-    from app.services.runners import _find_bin, RUNNER_ORDER
     from app.core.config import settings as _cfg
+    from app.services.agent_backends import catalog, locate
 
     cfg = _hs.load()
     setup_done: bool = bool(cfg.get("setup_done"))
@@ -373,10 +373,10 @@ def setup_status():
         cfg.get("password_hash") or _cfg.admin_password_hash
     )
 
-    agents_found = {name: bool(_find_bin(name)) for name in RUNNER_ORDER}
-    ivyea_found = bool(_ivyea_bin())
-    agents_found["ivyea-agent"] = ivyea_found
-    any_agent_found = ivyea_found or any(agents_found.get(name) for name in RUNNER_ORDER)
+    # 五家都探测（键沿用老的执行器名：前端按 ivyea-agent 认 IvyeaAgent）
+    agents_found = {catalog.runner_of(a): bool(locate.find(a)) for a in catalog.AGENTS}
+    agents_found["ivyea-agent"] = agents_found.get("ivyea-agent") or bool(_ivyea_bin())
+    any_agent_found = any(agents_found.values())
     from app.services import image_model
 
     # Trigger the wizard only for genuine fresh installs.

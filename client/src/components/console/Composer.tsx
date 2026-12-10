@@ -97,6 +97,7 @@ export default function Composer({
   onDocsChange,
   onDocToKnowledge,
   modelLabel,
+  modelLockedHint,
   modelValue = "",
   onModelChange,
   modelSwitchable = false,
@@ -162,6 +163,8 @@ export default function Composer({
    * modelSwitchable 为假（老 agent）时仍然只跳「系统配置」，不给假开关。
    */
   modelLabel: string;
+  /** 模型位只读时的原因（见 ModelPicker.lockedHint）。 */
+  modelLockedHint?: string;
   /** 本会话选中的模型 id（`provider:model`）；"" = 跟随全局。 */
   modelValue?: string;
   onModelChange?: (id: string) => void;
@@ -265,13 +268,13 @@ export default function Composer({
       key: "model",
       label: "模型 · 切换主脑",
       keywords: "model 模型 主脑 llm",
-      hint: modelSwitchable ? (modelValue ? modelValue : modelLabel) : "当前 Agent 版本不支持，去系统配置切换",
+      hint: modelSwitchable ? (modelValue ? modelValue : modelLabel) : (modelLockedHint || "当前 Agent 版本不支持，去系统配置切换"),
       run: () => (modelSwitchable ? setModelOpen((n) => n + 1) : onModelSettings()),
     });
     if (onNewTask) items.push({ key: "new", label: "新建任务", run: onNewTask });
     return items;
   }, [presets, skills, scenes, onNewTask, onChange,
-      modelSwitchable, modelValue, modelLabel, onModelSettings, value.goal]);
+      modelSwitchable, modelValue, modelLabel, modelLockedHint, onModelSettings, value.goal]);
 
   const matches = useMemo(() => {
     if (!menu) return [] as { key: string; label: string; hint?: string; run: () => void }[];
@@ -627,6 +630,7 @@ export default function Composer({
             value={modelValue}
             onChange={(id) => onModelChange?.(id)}
             switchable={modelSwitchable}
+            lockedHint={modelLockedHint}
             onOpenSettings={onModelSettings}
             onSetDefault={onModelDefault}
             openSignal={modelOpen}

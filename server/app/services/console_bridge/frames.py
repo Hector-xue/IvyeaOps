@@ -1,0 +1,125 @@
+"""各家统一后的事件（protocol.ChatEvent）→ 任务台认识的帧。纯函数 + 一个小状态机，可单测。
+
+帧是 ``(事件名, 数据)``；编成 SSE 文本是路由层的事（routers/_sse.encode_named，ADR-0062）。
+
+任务台前端（client/src/api/ivyeaAgent.ts 的 ivyeaAgentChatStream）认的事件名：
+``start`` ``token`` ``step`` ``final`` ``error`` ``stage``。这里只产出这几种 ——
+别的（审批、提问卡、插话回执）外部智能体没有。
+"""
+from __future__ import annotations
+
+import time
+from typing import Any, Optional
+
+#: 一帧：(事件名, 数据)
+Frame = tuple[str, dict]
+
+
+def frame(event: str, data: dict) -> Frame:
+    return (event, data)
+
+
+def split_tool_name(name: str) -> tuple[str, str, str]:
+    """``mcp__ivyea-ops__ivyea_datasource_call`` → ("mcp", "ivyea-ops", "ivyea_datasource_call")；
+    内置工具（Bash / Read / Edit …）→ ("tool", "", name)。"""
+    if name.startswith("mcp__"):
+        parts = name.split("__", 2)
+        if len(parts) == 3:
+            return "mcp", parts[1], parts[2]
+    return "tool", "", name
+
+
+class TurnFrames:
+    """一轮的翻译状态：步骤编号、工具起止时刻、累积正文。"""
+
+    def __init__(self, session_id: str, agent_label: str, model_label: str = "") -> None:
+        self.session_id = session_id
+        self.agent_label = agent_label
+        #: 开跑事件里的「模型」：和任务台模型位同一个来源（global_agent.model_chip）
+        self.model_label = model_label or agent_label
+        self.text = ""
+        self.steps: dict[str, dict[str, Any]] = {}
+        self._order: list[str] = []
+        self._started: dict[str, float] = {}
+        self.native_id = ""
+        self.final: Optional[dict[str, Any]] = None
+        #: 这一轮开头的说明（比如「审批放行档按只读跑」）。写进正文最前面并随回答落盘 ——
+        #: 只放在过程块头一行的话，第一个字一出来它就没了。
+        self.prefix = ""
+
+    def start(self, *, read_only: bool) -> Frame:
+        return frame("start", {"session_id": self.session_id, "model": self.model_label, "read_only": read_only})
+
+    def notice(self, text: str) -> Frame:
+        """在正文最前面写一句说明（引用块），收尾的终稿里也带着。"""
+        line = f"> {text}\n\n"
+        self.prefix += line
+        self.text += line
+        return frame("token", {"text": line})
+
+    def feed(self, ev: dict[str, Any]) -> list[Frame]:
+        kind = ev.get("kind")
+        if kind == "session":
+            self.native_id = str(ev.get("id") or "")
+            return []
+        if kind == "text":
+            chunk = str(ev.get("text") or "")
+            self.text += chunk
+            return [frame("token", {"text": chunk})] if chunk else []
+        if kind == "tool_start":
+            sid = str(ev.get("id") or f"t{len(self._order) + 1}")
+            phase, server, tool = split_tool_name(str(ev.get("name") or ""))
+            step = {"type": "step", "id": sid, "seq": len(self._order) + 1, "phase": phase,
+                    "name": tool, "tool": tool, "server": server,
+                    "args": ev.get("input") if isinstance(ev.get("input"), dict) else {},
+                    "status": "running", "ms": None, "session_id": self.session_id}
+            self.steps[sid] = step
+            self._order.append(sid)
+            self._started[sid] = time.monotonic()
+            return [frame("step", step)]
+        if kind == "tool_end":
+            sid = str(ev.get("id") or "")
+            step = self.steps.get(sid)
+            if not step:
+                return []
+            began = self._started.pop(sid, None)
+            step = {**step, "status": "ok" if ev.get("ok", True) else "error",
+                    "ms": int((time.monotonic() - began) * 1000) if began else None}
+            self.steps[sid] = step
+            return [frame("step", step)]
+        if kind == "done":
+            body = str(ev.get("text") or "").strip()
+            final_text = (self.prefix + body) if body else self.text.strip()
+            self.final = {"session_id": self.session_id, "text": final_text,
+                          **({"usage": ev["usage"]} if ev.get("usage") else {}),
+                          **({"cost_usd": ev["cost_usd"]} if ev.get("cost_usd") is not None else {})}
+            return [frame("final", self.final)]
+        return []
+
+    def close_running_steps(self, status: str = "error") -> list[Frame]:
+        """一轮中途断了（出错 / 被停）：还挂着「进行中」的步骤收成失败，别永远转圈。"""
+        out = []
+        for sid in self._order:
+            step = self.steps[sid]
+            if step["status"] == "running":
+                self.steps[sid] = {**step, "status": status}
+                out.append(frame("step", self.steps[sid]))
+        return out
+
+    def recorded_steps(self) -> list[dict[str, Any]]:
+        return [self.steps[sid] for sid in self._order]
+
+    def answer(self) -> str:
+        return (self.final or {}).get("text") or self.text.strip()
+
+
+def history_prompt(history: list[dict[str, str]], message: str) -> str:
+    """不能原生续聊的后端：把之前几轮当成上下文写进这一轮的提示词。"""
+    if not history:
+        return message
+    lines = ["下面是这段对话之前的内容（供你接着聊，不要复述）："]
+    for h in history:
+        who = "用户" if h.get("role") == "user" else "你"
+        lines.append(f"【{who}】{str(h.get('content') or '')[:4000]}")
+    lines += ["", "【用户现在说】" + message]
+    return "\n".join(lines)
