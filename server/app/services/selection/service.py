@@ -59,6 +59,8 @@ class JobReq(BaseModel):
     site: str = "US"
     profile: Dict[str, Any] = {}
     candidate: Optional[Dict[str, Any]] = None
+    agent: Optional[str] = None      # 写解读的智能体；"" / None = 跟随全局
+    agent: Optional[str] = None      # "" / None = 跟随全局智能体
 
 
 # ── 路由用的业务入口（路由函数体原样下沉）──────────────────────────────
@@ -153,8 +155,13 @@ async def create_job(req: JobReq) -> Dict[str, Any]:
         raise ServiceError(400, str(exc)) from exc
     candidate = _clean_candidate(req.candidate, node)
     try:
+        from app.services.insight.jobs import clean_agent
+        agent = clean_agent(req.agent)
+    except ValueError as exc:
+        raise ServiceError(400, str(exc)) from exc
+    try:
         return engine.create(node_id=node, name=(req.name or "").strip()[:120], keyword=(req.keyword or "").strip()[:120],
-                             site=site, profile=profile, candidate=candidate)
+                             site=site, profile=profile, candidate=candidate, agent=agent)
     except RuntimeError as exc:
         raise ServiceError(400, str(exc)) from exc
 

@@ -575,3 +575,47 @@ def test_try_capability_keeps_the_tool_with_most_fields(monkeypatch):
     assert out["ok"] and out["tool"] == "get_listing_details", out
     assert out["matched"] >= 8
     assert set(calls) == {"retrieve_listing_by_asin", "get_listing_details"}
+
+
+# ── 2026-12-10：看板换 Helium 10 / 西柚后类目、拓展词、趋势一直「—」——入参认不出、趋势只取 30 天 ──
+
+def test_build_args_fills_phrase_seed_keyword_and_month_week_ranges():
+    from app.services.custom_source_autoconfig import build_args
+    niche, miss = build_args({"type": "object", "required": ["phrase"],
+                              "properties": {"phrase": {"type": "string"}, "marketplace": {"type": "string"}}})
+    assert not miss and niche == {"phrase": "{keyword}", "marketplace": "{marketplace}"}
+    magnet, miss = build_args({"required": ["seed_keyword", "marketplace"],
+                               "properties": {"seed_keyword": {"type": "string"}, "marketplace": {"type": "string"}}})
+    assert not miss and magnet["seed_keyword"] == "{keyword}"
+    orders, miss = build_args({"required": ["asin", "start_month", "end_month", "country"],
+                               "properties": {k: {"type": "string"} for k in ("asin", "start_month", "end_month", "country")}})
+    assert not miss and orders["start_month"] == "{month_ago_12}" and orders["end_month"] == "{month_dash}"
+    aba, miss = build_args({"required": ["keywords", "start_week", "end_week", "country"],
+                            "properties": {"keywords": {"type": "array"}, "start_week": {"type": "string"},
+                                           "end_week": {"type": "string"}, "country": {"type": "string"}}})
+    assert not miss and aba["keywords"] == ["{keyword}"] and aba["end_week"] == "{today}"
+
+
+def test_series_capabilities_ask_for_a_year_not_thirty_days():
+    from app.services.custom_source_autoconfig import _CAP_RULES, _eligible_tools
+    from app.services.custom_source_provider import render_args, template_vars
+    rule = next(r for r in _CAP_RULES if r["id"] == "home_keyword_trend_series")
+    tool = {"name": "get_keywords_search_volume_history", "description": "search volume history",
+            "inputSchema": {"required": ["marketplace", "keyword"], "properties": {
+                "marketplace": {"type": "string"}, "keyword": {"type": "string"},
+                "start_date": {"type": "string"}, "end_date": {"type": "string"}}}}
+    args = _eligible_tools(rule, [tool])["scored"][0][2]
+    assert args["start_date"] == "{days_ago_365}"
+    v = template_vars(keyword="yoga mat", marketplace="US")
+    got = render_args(args, v)
+    import datetime
+    span = datetime.date.fromisoformat(got["end_date"]) - datetime.date.fromisoformat(got["start_date"])
+    assert span.days == 365
+    m12 = v["month_ago_12"]
+    assert len(m12) == 7 and m12[4] == "-" and v["month_dash"] > m12
+
+
+def test_missing_capability_message_uses_the_human_name():
+    from app.services.custom_source_provider import CustomProvider
+    msg = CustomProvider({"id": "h", "name": "Helium 10", "capabilities": {}})._missing("home_category")
+    assert "类目大盘" in msg and "home_category" not in msg

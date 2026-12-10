@@ -81,7 +81,8 @@ def _valid_id(job_id: str) -> bool:
 # ── 对外接口 ─────────────────────────────────────────────────────────────────
 
 def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[str, Any],
-           candidate: Optional[Dict[str, Any]] = None, source: Optional[str] = None) -> Dict[str, Any]:
+           candidate: Optional[Dict[str, Any]] = None, source: Optional[str] = None,
+           agent: str = "") -> Dict[str, Any]:
     """建任务并立刻在后台开跑。数据源没配抛 RuntimeError。"""
     source = source or sources.primary()
     if not source:
@@ -93,7 +94,8 @@ def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[st
         "error": None, "source": source, "source_label": sources.LABELS.get(source, source),
         "title": name or node_id,
         "input": {"node_id": node_id, "name": name, "keyword": keyword, "site": site,
-                  "currency": fx.currency_of(site), "profile": profile, "candidate": candidate},
+                  "currency": fx.currency_of(site), "profile": profile, "candidate": candidate,
+                  "agent": agent},
         "steps": [{"key": k, "title": t, "status": "pending", "note": ""} for k, t in STEPS],
         "spent": 0, "estimate": sources.estimate_cost(profile), "verdict": None, "total": None,
     }
@@ -446,7 +448,7 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
 
     # ⑨ AI 解读（失败不影响报告成立）
     ctx.step("ai", "running")
-    result["ai"] = await _ai(result)
+    result["ai"] = await _ai(result, str((meta.get("input") or {}).get("agent") or ""))
     ctx.step("ai", "ok" if result["ai"].get("text") else "error", result["ai"].get("error") or "")
 
     result["warnings"] = [w for w in dict.fromkeys(warnings) if w][:20]
@@ -486,8 +488,7 @@ def _facts(result: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-async def _ai(result: Dict[str, Any]) -> Dict[str, Any]:
-    from app.services import ai_synthesis_service as ai
+async def _ai(result: Dict[str, Any], agent: str = "") -> Dict[str, Any]:
     facts = json.dumps(_facts(result), ensure_ascii=False, indent=1)
     prompt = (
         "你是亚马逊选品顾问。下面是一个细分市场按选品 SOP 算好的事实（数字全部由程序从数据源取得并计算）。"
@@ -500,7 +501,9 @@ async def _ai(result: Dict[str, Any]) -> Dict[str, Any]:
         f"事实：\n{facts}"
     )
     try:
-        provider, text = await asyncio.wait_for(ai.run_text_chain(prompt, agent_retrieval=False), AI_TIMEOUT_S)
+        # agent 为空 = 跟随全局智能体；和报告引擎同一个入口（指定的那家用不了就报错，不换别家顶替）
+        from app.services.insight.ai import generate
+        provider, text = await asyncio.wait_for(generate(prompt, agent), AI_TIMEOUT_S)
         return {"text": text.strip(), "provider": provider, "error": None}
     except asyncio.TimeoutError:
         return {"text": "", "provider": None, "error": f"AI 超过 {int(AI_TIMEOUT_S)} 秒没写完，评分和数据不受影响"}

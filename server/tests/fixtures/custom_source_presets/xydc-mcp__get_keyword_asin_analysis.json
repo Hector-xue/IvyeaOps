@@ -1,0 +1,314 @@
+{
+ "cost_credits": 2,
+ "data": {
+  "list": [
+   {
+    "asin": "B01LP0U5X0",
+    "asinInfo": {
+     "amazonUrl": "https://www.amazon.com/dp/B01LP0U5X0",
+     "asin": "B01LP0U5X0",
+     "country": "US",
+     "currency": "USD",
+     "picUrl": "https://m.media-amazon.com/images/I/61WrjbRYC3L._AC_UY128_.jpg",
+     "price": 23.47,
+     "ratings": 71336,
+     "stars": 4.6,
+     "title": "Amazon Basics Extra Thick Exercise Yoga Mat with Carrying Strap"
+    },
+    "country": "US",
+    "ranks": [
+     {
+      "page": 1,
+      "pageRank": 1,
+      "position": "or",
+      "rankTime": "2026-12-10T00:01:50-08:00",
+      "totalRank": 1
+     }
+    ],
+    "sales": 10000,
+    "trafficSummary": {
+     "traffic": {
+      "advertising": 0,
+      "advertisingGrowthRate": "0.000000",
+      "organic": 206027,
+      "organicGrowthRate": "0.030315",
+      "total": 206027,
+      "totalGrowthRate": "0.030315"
+     },
+     "trafficAcquisitionRate": {
+      "advertising": "0.000000",
+      "advertisingGrowthRate": "0.000000",
+      "organic": "1.487676",
+      "organicGrowthRate": "0.011860",
+      "positions": [
+       {
+        "position": "or",
+        "value": "0.999580"
+       },
+       {
+        "position": "ac",
+        "value": "0.488095"
+       }
+      ],
+      "total": "1.487676",
+      "totalGrowthRate": "0.011860"
+     },
+     "trafficDistribution": {
+      "advertising": "0.000000",
+      "advertisingDistribution": null,
+      "organic": "1.000000",
+      "organicDistribution": [
+       {
+        "position": "or",
+        "value": "0.671849"
+       },
+       {
+        "position": "ac",
+        "value": "0.328151"
+       }
+      ],
+      "positionDistribution": [
+       {
+        "position": "or",
+        "value": "0.671849"
+       },
+       {
+        "position": "ac",
+        "value": "0.328151"
+       }
+      ]
+     },
+     "trafficRatio": {
+      "advertising": "0.000000",
+      "organic": "0.046796",
+      "total": "0.030094"
+     }
+    }
+   },
+   {
+    "asin": "B07H4G664R",
+    "asinInfo": {
+     "amazonUrl": "https://www.amazon.com/dp/B07H4G664R",
+     "asin": "B07H4G664R",
+     "country": "US",
+     "currency": "USD",
+     "picUrl": "https://m.media-amazon.com/images/I/614J8ffmseL._AC_UY128_.jpg",
+     "price": 27.99,
+     "ratings": 10905,
+     "stars": 4.4,
+     "title": "Gruper Yoga Mat Non Slip, Eco Friendly Exercise Mat with Carrying Strap"
+    },
+    "country": "US",
+    "ranks": [
+     {
+      "page": 2,
+      "position": "sb",
+      "rankTime": "2026-12-09T05:01:09-08:00"
+     },
+     {
+      "page": 2,
+      "position": "sor",
+      "rankTime": "2026-12-09T22:01:22-08:00"
+     },
+     {
+      "page": 1,
+      "pageRank": 9,
+      "position": "or",
+      "rankTime": "2026-12-10T00:01:50-08:00",
+      "totalRank": 9
+     }
+    ],
+    "sales": 5000,
+    "trafficSummary": {
+     "traffic": {
+      "advertising": 22206,
+      "advertisingGrowthRate": "-0.112718",
+      "organic": 94989,
+      "organicGrowthRate": "-0.134883",
+      "total": 117195,
+      "totalGrowthRate": "-0.130769"
+     },
+     "trafficAcquisitionRate": {
+      "advertising": "0.161142",
+      "advertisingGrowthRate": "-0.124405",
+      "organic": "0.686767",
+      "organicGrowthRate": "-0.149334",
+      "positions": [
+       {
+        "position": "sb",
+        "value": "0.133929"
+       },
+       {
+        "position": "sor",
+        "value": "0.017009"
+       },
+       {
+        "position": "or",
+        "value": "0.686767"
+       }
+      ],
+      "total": "0.847909",
+      "totalGrowthRate": "-0.144706"
+     },
+     "trafficDistribution": {
+      "advertising": "0.189479",
+      "advertisingDistribution": [
+       {
+        "position": "sb",
+        "value": "0.831937"
+       },
+       {
+        "position": "sor",
+        "value": "0.105017"
+       },
+       {
+        "position": "sp",
+        "value": "0.063046"
+       }
+      ],
+      "organic": "0.810521",
+      "organicDistribution": [
+       {
+        "position": "or",
+        "value": "1.000000"
+       }
+      ],
+      "positionDistribution": [
+       {
+        "position": "sb",
+        "value": "0.157635"
+       },
+       {
+        "position": "sor",
+        "value": "0.019898"
+       },
+       {
+        "position": "or",
+        "value": "0.810521"
+       }
+      ]
+     },
+     "trafficRatio": {
+      "advertising": "0.009088",
+      "organic": "0.021576",
+      "total": "0.017119"
+     }
+    }
+   },
+   {
+    "asin": "B07JQCVBBZ",
+    "asinInfo": {
+     "amazonUrl": "https://www.amazon.com/dp/B07JQCVBBZ",
+     "asin": "B07JQCVBBZ",
+     "country": "US",
+     "currency": "USD",
+     "picUrl": "https://m.media-amazon.com/images/I/71MQ8weHJOL._AC_UY128_.jpg",
+     "price": 25.19,
+     "ratings": 10905,
+     "stars": 4.4,
+     "title": "Gruper Yoga Mat Non Slip, Eco Friendly Exercise Mat with Carrying Strap"
+    },
+    "country": "US",
+    "ranks": [
+     {
+      "page": 2,
+      "position": "sb",
+      "rankTime": "2026-12-09T07:01:18-08:00"
+     },
+     {
+      "page": 1,
+      "pageRank": 21,
+      "position": "or",
+      "rankTime": "2026-12-10T00:01:50-08:00",
+      "totalRank": 21
+     },
+     {
+      "page": 2,
+      "pageRank": 6,
+      "position": "sp",
+      "rankTime": "2026-12-10T00:01:10-08:00",
+      "totalRank": 18
+     }
+    ],
+    "sales": 3000,
+    "trafficSummary": {
+     "traffic": {
+      "advertising": 19398,
+      "advertisingGrowthRate": "-0.657545",
+      "organic": 95227,
+      "organicGrowthRate": "0.018503",
+      "total": 114625,
+      "totalGrowthRate": "-0.236551"
+     },
+     "trafficAcquisitionRate": {
+      "advertising": "0.140649",
+      "advertisingGrowthRate": "-0.661929",
+      "organic": "0.688089",
+      "organicGrowthRate": "0.001000",
+      "positions": [
+       {
+        "position": "or",
+        "value": "0.688089"
+       },
+       {
+        "position": "sp",
+        "value": "0.004399"
+       },
+       {
+        "position": "sb",
+        "value": "0.131696"
+       }
+      ],
+      "total": "0.828738",
+      "totalGrowthRate": "-0.248947"
+     },
+     "trafficDistribution": {
+      "advertising": "0.169230",
+      "advertisingDistribution": [
+       {
+        "position": "sp",
+        "value": "0.031189"
+       },
+       {
+        "position": "sb",
+        "value": "0.936591"
+       },
+       {
+        "position": "sor",
+        "value": "0.032220"
+       }
+      ],
+      "organic": "0.830770",
+      "organicDistribution": [
+       {
+        "position": "or",
+        "value": "1.000000"
+       }
+      ],
+      "positionDistribution": [
+       {
+        "position": "sor",
+        "value": "0.005453"
+       },
+       {
+        "position": "or",
+        "value": "0.830770"
+       },
+       {
+        "position": "sp",
+        "value": "0.005278"
+       }
+      ]
+     },
+     "trafficRatio": {
+      "advertising": "0.007939",
+      "organic": "0.021630",
+      "total": "0.016743"
+     }
+    }
+   }
+  ],
+  "total": 1367
+ },
+ "status": 200
+}

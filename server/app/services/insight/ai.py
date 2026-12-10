@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
 from typing import Any, Dict, Optional, Tuple
@@ -17,12 +18,21 @@ RULES = (
 )
 
 
+# 这份报告用户选的智能体（jobs._run 在任务协程里设一次）。各报告里的 AI 调用不用逐个传 agent，
+# 显式传了 agent 的以显式的为准。"" = 跟随全局。
+job_agent: contextvars.ContextVar[str] = contextvars.ContextVar("insight_job_agent", default="")
+
+
 async def _generate(prompt: str, agent: str) -> Tuple[str, str]:
     """agent 为空 = 跟随全局智能体；给了 = 指定那一家（用不了就报错，不换别家顶替 —— 用户选它是有理由的）。"""
     from app.services import ai_synthesis_service as ai
+    agent = agent or job_agent.get()
     if agent:
         return agent, await ai.generate_text_provider(agent, prompt)
     return await ai.run_text_chain(prompt, agent_retrieval=False)
+
+
+generate = _generate     # 报告引擎以外（选品）也走这一个入口：同样的「跟随全局 / 指定一家」语义
 
 
 async def interpret(task: str, structure: str, facts: Dict[str, Any], *, limit: int = 900,

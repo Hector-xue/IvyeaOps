@@ -70,11 +70,12 @@ class PlaybookReq(BaseModel):
     data_source: str = "sorftime"   # "sorftime" | "sellersprite"
     # 交叉验证：另外再比对哪几家（含不含主数据源都行，去重后不足两家就不做）
     cross_sources: List[str] = []
+    agent: str = ""                 # 写报告的智能体；"" = 跟随全局（系统配置 → 智能体）
 
 
 def _run(req: PlaybookReq) -> AsyncGenerator[str, None]:
     return _encode(svc.playbook_events(req.mode, req.query, req.marketplace, req.price, req.cost,
-                                       req.data_source, req.cross_sources))
+                                       req.data_source, req.cross_sources, agent=req.agent))
 
 
 @router.post("/generate")
@@ -90,6 +91,8 @@ async def generate_playbook(
         raise HTTPException(400, "price cannot be empty")
     try:
         req.data_source = svc.normalize_data_source(req.data_source)
+        from app.services.insight.jobs import clean_agent
+        req.agent = clean_agent(req.agent)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

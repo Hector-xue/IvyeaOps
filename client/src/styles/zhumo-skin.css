@@ -92,7 +92,13 @@ html[data-family="zhumo"] .content .dsx-title:not(#zm)::before {
 }
 html[data-family="zhumo"] .content .dsx-head-meta:not(#zm) { font-size: 12px !important; color: var(--x-ink-3) !important; }
 /* 浏览器标签（browser-tabs.css）：标签条淡灰，选中的那张标签和白卡同色 */
-html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: #ffffff; --bt-strip: rgb(17 18 21 / .035); --bt-line: var(--x-line-2); --bt-r: 12px; }
+/* 页头是不透明的底色（不做淡灰标签条）：标签条一染色，它左端和侧栏白卡之间那一小块就露出一道接缝。
+   选中的标签和下面的页面同色（底色），靠描边 + 两只脚和底线接起来 —— 这才是「从页面里长出来」。 */
+html[data-family="zhumo"] .content .dsx-head:not(#zm) {
+  background: var(--x-canvas) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+}
+html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: var(--x-canvas); --bt-strip: var(--x-canvas); --bt-line: var(--x-line-2); --bt-r: 12px; }
+html[data-family="zhumo"] .content .dsx-head.has-tabs .dsx-tab.on:not(#zm) { box-shadow: 0 -2px 8px -2px rgb(17 18 21 / .08) !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm) { color: var(--x-ink-3) !important; font-weight: 500 !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm):hover { color: var(--x-ink) !important; }
 html[data-family="zhumo"] .content .dsx-tab.on:not(#zm) { color: var(--x-ink) !important; font-weight: 600 !important; }
@@ -172,10 +178,12 @@ html[data-family="zhumo"] .content :is(.ov-link-btn, .ds-link, .rf-link, .dsx-li
   color: var(--x-ink) !important; text-decoration: underline; text-decoration-color: var(--zm-vermilion);
   text-underline-offset: 3px; text-decoration-thickness: 1.5px;
 }
-/* 焦点：墨色光圈 */
-html[data-family="zhumo"] :is(button, a, [role=button], [role=tab], input, select, textarea):focus-visible:not(#zm) {
+/* 焦点：只给按钮 / 链接 / 标签画墨色外框（键盘导航用）。输入框有自己的聚焦样式，不再叠外框 ——
+   之前把输入框也算进来，任务台和浮标输入器里的文本框被套了一个黑色直角框。 */
+html[data-family="zhumo"] :is(button, a, [role=button], [role=tab]):focus-visible:not(#zm) {
   outline: 2px solid var(--zm-obsidian) !important; outline-offset: 2px !important;
 }
+html[data-family="zhumo"] :is(input, select, textarea):focus-visible:not(#zm) { outline: 0 !important; }
 
 /* ── 5. 输入：白底、圆角 12、细边；聚焦墨边 + 淡光圈 ────────────────────── */
 html[data-family="zhumo"] .content :is(input[type=text], input[type=search], input[type=number], input[type=email], input[type=password], input[type=url], input[type=date], input:not([type]), select, textarea):not(.xterm-helper-textarea):not(.cc-input):not(#zm):not(#zm2),
@@ -297,7 +305,11 @@ html[data-family="zhumo"] :is(.dsx-menu-item, .sb-menu-item):not(#zm):hover { ba
 html[data-family="zhumo"] .app-dialog-nav-item.active:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; border-radius: 10px !important; }
 html[data-family="zhumo"] .wb-toast:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; border-radius: 999px !important; border: 0 !important; }
 
-/* ── 11. 滚动条：细、圆、淡 ───────────────────────────────────────────────── */
+/* ── 11. 滚动条：细、圆、淡 ───────────────────────────────────────────────── *
+ * .scroll-thin 用的是标准属性 scrollbar-width: thin —— Windows 上的 Chrome 会画成带上下箭头的原生细条
+ * （侧栏右边那两个小三角）。标准属性一设，下面的 ::-webkit-scrollbar 就全被忽略，所以朱墨里把它退回 auto。 */
+html[data-family="zhumo"] .scroll-thin:not(#zm) { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+html[data-family="zhumo"] ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
 html[data-family="zhumo"] ::-webkit-scrollbar { width: 10px; height: 10px; }
 html[data-family="zhumo"] ::-webkit-scrollbar-thumb { background: rgb(17 18 21 / .14); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
 html[data-family="zhumo"] ::-webkit-scrollbar-thumb:hover { background-color: rgb(17 18 21 / .26); }
@@ -310,10 +322,18 @@ html[data-family="zhumo"] .cc-composer:not(#zm) {
   box-shadow: 0 0 0 1px var(--x-line-2), var(--zm-sh-card) !important;
 }
 html[data-family="zhumo"] .cc-hero-composer .cc-composer:not(#zm) { border-radius: 24px !important; box-shadow: 0 0 0 1px var(--x-line-2), var(--zm-sh-lift) !important; }
+/* 聚焦只把描边加深一点点、影子略重；不再套一圈 5px 光晕（维护者：「输入框线看着好突兀」）。
+   首屏这只一进页面就是聚焦态，所以聚焦和静止必须几乎一样。 */
 html[data-family="zhumo"] .cc-composer:not(#zm):focus-within,
 html[data-family="zhumo"] .cc-hero-composer .cc-composer:not(#zm):focus-within {
-  box-shadow: 0 0 0 1px rgb(17 18 21 / .28), 0 0 0 5px rgb(17 18 21 / .05), var(--zm-sh-lift) !important;
+  box-shadow: 0 0 0 1px rgb(17 18 21 / .16), var(--zm-sh-lift) !important;
 }
+/* 输入器里的文本框本身：无边、无底、无影（外面那张卡才是「框」） */
+html[data-family="zhumo"] .cc-composer :is(textarea, .cc-input):not(#zm):not(#zm2) {
+  border: 0 !important; background: transparent !important; box-shadow: none !important; outline: 0 !important; border-radius: 0 !important;
+}
+/* 浮标面板里的输入器：和任务台同一张白卡，圆角 18 */
+html[data-family="zhumo"] .ivyea-agent-panel .cc-composer:not(#zm) { border-radius: 18px !important; }
 html[data-family="zhumo"] .cc-send:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; box-shadow: 0 6px 14px -6px rgb(17 18 21 / .5) !important; }
 html[data-family="zhumo"] .cc-send:not(#zm):disabled { background: #e3e5e9 !important; color: #9a9fa8 !important; box-shadow: none !important; }
 

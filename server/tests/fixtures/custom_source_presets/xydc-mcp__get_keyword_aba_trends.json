@@ -1,0 +1,119 @@
+{
+ "cost_credits": 3,
+ "data": {
+  "dateRangeNotice": "get_keyword_aba_trends 的有效可用日期范围为 2021-07-11 至 2026-12-05，用户请求日期范围为 2025-12-07 至 2026-12-12，本次根据可用范围只返回 2025-12-07 至 2026-12-05 的数据。",
+  "entities": [
+   {
+    "country": "US",
+    "searchTerm": "yoga mat",
+    "searchTermZh": "瑜伽垫",
+    "trends": [
+     {
+      "competitiveDifficulty": 77,
+      "cpc": {
+       "max": "2.340000",
+       "min": "1.340000",
+       "value": "1.860000"
+      },
+      "marketMetricsPeriod": {
+       "endDate": "2025-12-13",
+       "startDate": "2025-12-07"
+      },
+      "organicRotationRate": "2.900000",
+      "reportFromDate": "2025-12-07",
+      "reportToDate": "2025-12-13",
+      "searchFrequencyRank": 404,
+      "topAsins": [
+       {
+        "asin": "B01LP0U5X0",
+        "clickShare": "0.264300",
+        "conversionShare": "0.186500"
+       },
+       {
+        "asin": "B01LP0UX9G",
+        "clickShare": "0.053400",
+        "conversionShare": "0.027500"
+       },
+       {
+        "asin": "B0DM6C7TZ3",
+        "clickShare": "0.041400",
+        "conversionShare": "0.030000"
+       }
+      ],
+      "weeklySearchVolume": 138950
+     },
+     {
+      "competitiveDifficulty": 74,
+      "cpc": {
+       "max": "2.320000",
+       "min": "1.360000",
+       "value": "1.850000"
+      },
+      "marketMetricsPeriod": {
+       "endDate": "2025-12-20",
+       "startDate": "2025-12-14"
+      },
+      "organicRotationRate": "2.800000",
+      "reportFromDate": "2025-12-14",
+      "reportToDate": "2025-12-20",
+      "searchFrequencyRank": 414,
+      "topAsins": [
+       {
+        "asin": "B01LP0U5X0",
+        "clickShare": "0.253500",
+        "conversionShare": "0.166400"
+       },
+       {
+        "asin": "B09WF656QY",
+        "clickShare": "0.080900",
+        "conversionShare": "0.048200"
+       },
+       {
+        "asin": "B01LP0UX9G",
+        "clickShare": "0.040300",
+        "conversionShare": "0.023900"
+       }
+      ],
+      "weeklySearchVolume": 138296
+     },
+     {
+      "competitiveDifficulty": 75,
+      "cpc": {
+       "max": "2.360000",
+       "min": "1.380000",
+       "value": "1.920000"
+      },
+      "marketMetricsPeriod": {
+       "endDate": "2025-12-27",
+       "startDate": "2025-12-21"
+      },
+      "organicRotationRate": "2.700000",
+      "reportFromDate": "2025-12-21",
+      "reportToDate": "2025-12-27",
+      "searchFrequencyRank": 372,
+      "topAsins": [
+       {
+        "asin": "B01LP0U5X0",
+        "clickShare": "0.269400",
+        "conversionShare": "0.205600"
+       },
+       {
+        "asin": "B09WF656QY",
+        "clickShare": "0.047300",
+        "conversionShare": "0.023700"
+       },
+       {
+        "asin": "B0C7SFV8RH",
+        "clickShare": "0.043100",
+        "conversionShare": "0.029400"
+       }
+      ],
+      "weeklySearchVolume": 141270
+     }
+    ]
+   }
+  ],
+  "warnings": []
+ },
+ "status": 200
+}

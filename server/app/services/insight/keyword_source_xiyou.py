@@ -208,6 +208,9 @@ class XiyouSource:
         est = 1 + 5 + 2 + rivals * per_asin + seeds * 5
         return est + (2 + per_asin if mode == "asin" else 0)
 
+    def estimate_asin(self, products: int, terms: int) -> int:
+        return 2 * products + (5 + TERMS_PAGE // 10) * terms   # 详情 2；反查 100 行 5 + 补词指标
+
     @asynccontextmanager
     async def open(self, on_spent: Optional[Callable[[int], None]] = None) -> AsyncIterator[XiyouSession]:
         async with open_session(HOST, self.label, cost, unwrap, on_spent) as s:

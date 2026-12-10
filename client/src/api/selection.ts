@@ -211,6 +211,8 @@ export async function selectionDiscover(req: {
 
 export async function selectionStart(req: {
   node_id: string; name: string; keyword: string; site: string; profile: Partial<Profile>; candidate: Candidate | null;
+  /** 写解读的智能体；"" = 跟随全局 */
+  agent?: string;
 }): Promise<JobMeta> {
   const { data } = await api.post("/selection/jobs", req);
   return data;

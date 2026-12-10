@@ -287,7 +287,21 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/ad-audit/list", () => ({ items: [AD_RUN()], busy: !auditStop.adrun0000001 })],
   ["/ad-audit/adrun0000001", AD_RUN],
   ["/ad-audit/adrun0000001/cancel", () => ((auditStop.adrun0000001 = true), { cancelling: true })],
-  ["/insight/kinds", { configured: true, kinds: [] }],
+  // 深度分析的数据源选项：竞品反查 / Listing 改写三家都能选；其余只能 Sorftime，别家灰掉写原因
+  ["/insight/kinds", (() => {
+    const all = (only?: string) => [
+      { id: "sorftime", label: "Sorftime", unit: "点", ready: true, note: "" },
+      { id: "helium10", label: "Helium 10", unit: "次额度", ready: !only, note: only ? `这项分析${only}` : "" },
+      { id: "xiyou", label: "西柚", unit: "积分", ready: false,
+        note: only ? `这项分析${only}` : "到「系统配置 → 数据源」添加西柚（填 MCP Token）" },
+    ];
+    const k = (key: string, label: string, only?: string) => ({ key, label, group: "deep", steps: [], sources: all(only) });
+    return { configured: true, kinds: [
+      k("deep_keyword", "关键词竞争", "要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）"),
+      k("deep_competitor", "竞品反查"), k("deep_traffic", "流量异动", "要 Sorftime 的按天销量 / 价格 / 排名走势"),
+      k("deep_reviews", "评论聚类", "要 Sorftime 的评论原文"), k("deep_listing", "Listing 改写"),
+    ] };
+  })()],
   // 报告表单的三个选择器：没就绪的也要列出来并灰掉（e2e/keyword-strategy-form.mjs 钉住）
   ["/insight/options", {
     sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "", unit: "点" },

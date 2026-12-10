@@ -2,8 +2,9 @@
  * 服务器监控 → AI 额度：在真实 <App/> 里看一遍（数据是验证台的 /monitor/quota 假接口，状态照本机真跑的结果摆）。
  *
  * 钉住的事（2026-12-09 用户：「服务器监控里面也加一个类似的配额监控，参考 VibeBar」）：
- *   1. 四家都列出来：读到的写剩余百分比和每个窗口；读不到的照实写原因 + 下一步，原文能展开
- *   2. 仪表默认看最紧的那一家（Claude 当前会话剩 17%），点别的卡切过去
+ *   1. 四家都列出来：读到的写每个窗口的「已用」（2026-12-10 用户：各家官方都显示已用，剩余显示看不惯），
+ *      剩余写在小字里；读不到的照实写原因 + 下一步，原文能展开；每家有自己的标志
+ *   2. 仪表默认看最紧的那一家（Claude 当前会话已用 83% / 剩 17%），点别的卡切过去
  *   3. 页面上不出现完整邮箱（只给打码后的账号）
  *   4. 朱墨主题：同一张卡第二条进度条是墨色、第一条是朱红；常春藤里两条同色（不受影响）
  *   5. 收件箱有额度提醒时多一个「AI 额度」筛选，点提醒跳回 /servmon#quota
@@ -41,13 +42,20 @@ async function run() {
 
     const open = async (theme) => {
       await send("Page.navigate", { url: `${ORIGIN}/?t=${theme}&r=/servmon` });
-      await waitFor(send, `${cards}.length === 4`, "四张额度卡", 60_000);
+      await waitFor(send, `${cards}.length === 4`, "四张额度卡", 120_000);   // 冷启动的验证台第一次编译要一会儿
     };
     await open("zhumo-light");
 
     // 1
     const claude = await evaluate(send, `${card("Claude Code")}.innerText`);
-    assert.ok(claude.includes("剩 17%") && claude.includes("当前会话（5 小时）") && claude.includes("本周（全部模型）"), claude);
+    assert.ok(claude.includes("已用 83%") && claude.includes("剩 17%") && claude.includes("当前会话（5 小时）")
+      && claude.includes("本周（全部模型）"), claude);
+    // 每家有标志（不是首字母方块）
+    const marks = await evaluate(send, `${cards}.map((c) => !!c.querySelector(".qp-mark img"))`);
+    assert.deepEqual(marks, [true, true, true, true], "额度卡缺标志：" + marks);
+    // 进度条宽度 = 已用
+    const w = await evaluate(send, `${card("Claude Code")}.querySelector(".qp-bar i").style.width`);
+    assert.equal(w, "83%", "进度条应按已用画：" + w);
     assert.match(claude, /小时 \d+ 分后重置/);
     const codex = await evaluate(send, `${card("Codex")}.innerText`);
     assert.ok(codex.includes("读不到") && codex.includes("登录失效") && codex.includes("codex login"), codex);
@@ -58,10 +66,10 @@ async function run() {
 
     // 2
     const focus = () => evaluate(send, `[document.querySelector("#quota .qp-focus-hd b").innerText, document.querySelector("#quota .qg-num").innerText.replace(/\\s/g, "")]`);
-    assert.deepEqual(await focus(), ["Claude Code", "17%"]);
+    assert.deepEqual(await focus(), ["Claude Code", "83%"]);
     await evaluate(send, `${card("Antigravity")}.click()`);
     await waitFor(send, `document.querySelector("#quota .qp-focus-hd b").innerText === "Antigravity"`, "切到 Antigravity");
-    assert.deepEqual(await focus(), ["Antigravity", "45%"]);
+    assert.deepEqual(await focus(), ["Antigravity", "55%"]);
 
     // 3
     const leak = await evaluate(send, `(document.querySelector("#quota").innerText.match(/[\\w.+-]{3,}@[\\w-]+\\.[\\w.]+/g) || [])`);

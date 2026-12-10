@@ -45,6 +45,8 @@ export interface ResearchReq {
   data_source?: string;   // "sorftime" | "sellersprite"
   /** 交叉验证再比哪几家（空 = 只用 data_source 一家） */
   cross_sources?: string[];
+  /** 写报告的智能体；"" = 跟随全局 */
+  agent?: string;
 }
 
 export type SseEvent =

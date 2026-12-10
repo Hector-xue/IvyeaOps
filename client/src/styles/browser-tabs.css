@@ -77,6 +77,10 @@
   }
   .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > :first-child { margin-left: auto; }
   .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > .dsx-toolbar-start { flex-wrap: nowrap; }
+  /* 里面的选择器和按钮都不许被挤窄：挤窄了内容会溢出盖住隔壁（店铺选择盖住「同步」），
+     而右栏自己量不到溢出，逐级收紧就不会触发 */
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end :is(.dsx-toolbar-start, .dsx-head-actions, .dsx-toolbar-end),
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end :is(.dsx-toolbar-start, .dsx-head-actions) > * { flex-shrink: 0; }
   .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-tabs { justify-self: center; align-self: stretch; }
   .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end { margin-left: 0; }
   /* 没有右侧工具时也要占住第三栏，标签才在正中 */

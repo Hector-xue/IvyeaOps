@@ -22,6 +22,7 @@ import {
 } from "../../lib/reportFormat";
 import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
+import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
 import { useCrossCheck } from "../../components/CrossCheck";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import { FLAG_URL, currencyOf } from "../../lib/marketplaces";
@@ -107,6 +108,8 @@ export default function Playbook() {
   const [cost, setCost] = useState("");
   const [marketplace, setMarketplace] = useState("US");
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const [agent, setAgent] = useState("");          // "" = 跟随全局智能体
+  const agentOpts = useInsightOptions();
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "playbook").ready;
   const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name, mode);
@@ -201,7 +204,7 @@ export default function Playbook() {
         // 交叉验证在打法里不做：打法的数（利润 / 出价）只来自一家，比对放在市场调研
         const meta = await insightStart("playbook", {
           mode, query: query.trim(), site: marketplace,
-          price: price.trim() || null, cost: cost.trim() || null,
+          price: price.trim() || null, cost: cost.trim() || null, agent,
         });
         setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
         setJobRunning(true);
@@ -233,7 +236,7 @@ export default function Playbook() {
     try {
       await streamPlaybook(
         { mode, query: query.trim(), marketplace, price: price.trim(), cost: cost.trim(), data_source: dataSource,
-          cross_sources: crossSources },
+          cross_sources: crossSources, agent },
         (evt: SseEvent) => {
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
@@ -435,6 +438,7 @@ export default function Playbook() {
           ]} />
           <div className="mkx-src">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="playbook" />
+            <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         </div>

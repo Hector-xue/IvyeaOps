@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from "react";
 import { MultiSelect, Select } from "../ds";
-import { insightOptions, type InsightOptions } from "../../api/insight";
+import { insightKinds, insightOptions, type InsightChoice, type InsightKind, type InsightOptions } from "../../api/insight";
 
 export function useInsightOptions(): InsightOptions | null {
   const [opts, setOpts] = useState<InsightOptions | null>(null);
@@ -18,11 +18,22 @@ export function useInsightOptions(): InsightOptions | null {
   return opts;
 }
 
-/** 主数据源（一份策略的指标从哪来）。 */
-export function SourcePicker({ opts, value, onChange }: {
-  opts: InsightOptions | null; value: string; onChange: (id: string) => void;
+/** 一种报告的定义（含它能选的数据源）；接口不通时返回 null。 */
+export function useInsightKind(key: string): InsightKind | null {
+  const [kind, setKind] = useState<InsightKind | null>(null);
+  useEffect(() => {
+    let alive = true;
+    insightKinds().then((r) => { if (alive) setKind(r.kinds.find((k) => k.key === key) || null); }).catch(() => undefined);
+    return () => { alive = false; };
+  }, [key]);
+  return kind;
+}
+
+/** 主数据源（一份报告的指标从哪来）。list 给了就用它（某一种报告自己能用的那几家，见 /insight/kinds）。 */
+export function SourcePicker({ opts, value, onChange, list: own }: {
+  opts: InsightOptions | null; value: string; onChange: (id: string) => void; list?: InsightChoice[];
 }) {
-  const list = opts?.sources || [{ id: "sorftime", label: "Sorftime", ready: true, note: "" }];
+  const list = own || opts?.sources || [{ id: "sorftime", label: "Sorftime", ready: true, note: "" }];
   return (
     <Select<string> icon="report" value={value} onChange={onChange}
       label={<><span className="dsx-picker-cap">数据源</span>{list.find((s) => s.id === value)?.label || value}</>}

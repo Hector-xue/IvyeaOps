@@ -183,8 +183,11 @@ async def generate_report(mode: str, query: str, marketplace: str,
 # ── 生成流程（事件流）──────────────────────────────────────────────────────────
 
 async def playbook_events(mode: str, query: str, marketplace: str, price: str, cost: str, data_source: str,
-                          cross_sources: List[str] | None = None) -> AsyncGenerator[Any, None]:
+                          cross_sources: List[str] | None = None, agent: str = "") -> AsyncGenerator[Any, None]:
     """连接断开（点了停止 / 关了页面）时，把还在跑的采集和交叉验证一起取消，别白花接口额度。"""
+    # 页面上「AI 分析」选的那家，只管这一次请求；"" = 跟随全局（调用方已用 insight.jobs.clean_agent 校验过）
+    from app.services.ai_synthesis_service import preferred_agent
+    preferred_agent.set(agent or "")
     tasks: list = []
     try:
         async for chunk in _playbook_inner(mode, query, marketplace, price, cost, data_source, list(cross_sources or []), tasks):

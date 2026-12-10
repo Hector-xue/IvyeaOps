@@ -1,6 +1,7 @@
 /* 深度分析的五个工具（关键词竞争 / 竞品反查 / 流量异动 / 评论聚类 / Listing 改写）共用一个外壳：
    填参数 → 后台任务（显示预计扣点）→ 报告。下面是这个工具最近的报告，点开就看，跑着的可以切走再回来。
-   数字全由程序从 Sorftime 算出（server/app/services/insight/deep.py），这里只收参数、摆结果。 */
+   数字全由程序从所选数据源算出（server/app/services/insight/deep.py），这里只收参数、摆结果。
+   数据源选项来自 /insight/kinds：每种分析自己声明能用哪几家，不能用的也列出来、灰掉、写明为什么。 */
 import { useEffect, useMemo, useState } from "react";
 import { Button, Notice, Pill } from "../../../components/ds";
 import Icon from "../../../components/Icon";
@@ -11,6 +12,7 @@ import {
   insightDelete, insightError, insightEstimate, insightJobs, insightStart, type InsightJob, type InsightJobMeta,
 } from "../../../api/insight";
 import JobView, { pillTone } from "./JobView";
+import { AgentPicker, SourcePicker, useInsightKind, useInsightOptions } from "../../../components/insight/AnalysisPickers";
 
 export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing";
 
@@ -53,13 +55,21 @@ export default function DeepTool({ kind }: { kind: DeepKind }) {
   const [error, setError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [recent, setRecent] = useState<InsightJobMeta[] | null>(null);
+  const [source, setSource] = useState("sorftime");
+  const [agent, setAgent] = useState("");                // "" = 跟随全局智能体
+  const opts = useInsightOptions();
+  const kindDef = useInsightKind(kind);
+  const sources = kindDef?.sources;
+  const unit = sources?.find((s) => s.id === source)?.unit || "点";
+  const sourceLabel = sources?.find((s) => s.id === source)?.label || "Sorftime";
 
   const asins = useMemo(() => asinList(asinsText), [asinsText]);
   const params = useMemo<Record<string, unknown>>(() => {
-    if (kind === "deep_keyword") return { keyword: keyword.trim(), site, asin: asin.trim().toUpperCase() };
-    if (kind === "deep_listing") return { asins, site, fields, style };
-    return { asin: asin.trim().toUpperCase(), site };
-  }, [kind, keyword, asin, asins, site, fields, style]);
+    const common = { site, source, agent };
+    if (kind === "deep_keyword") return { ...common, keyword: keyword.trim(), asin: asin.trim().toUpperCase() };
+    if (kind === "deep_listing") return { ...common, asins, fields, style };
+    return { ...common, asin: asin.trim().toUpperCase() };
+  }, [kind, keyword, asin, asins, site, fields, style, source, agent]);
 
   // 参数够了才能开始；不够时说清差什么
   const missing = (() => {
@@ -173,8 +183,10 @@ export default function DeepTool({ kind }: { kind: DeepKind }) {
           </div>
         )}
         <div className="ins-go">
+          <SourcePicker opts={opts} list={sources} value={source} onChange={setSource} />
+          <AgentPicker opts={opts} value={agent} onChange={setAgent} />
           <Button kind="primary" icon="search" onClick={start} disabled={!!missing || starting}>{starting ? "提交中…" : "开始分析"}</Button>
-          <span className="sel-muted">{missing || (estimate != null ? `预计约 ${estimate} 点（Sorftime）` : "")}</span>
+          <span className="sel-muted">{missing || (estimate != null ? `预计约 ${estimate} ${unit}（${sourceLabel}）` : "")}</span>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
       </section>

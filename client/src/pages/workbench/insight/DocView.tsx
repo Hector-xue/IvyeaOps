@@ -138,7 +138,7 @@ function TableBlock({ b: full, first }: { b: TableB; first?: boolean }) {
                     const c = cellOf(raw);
                     // 长文本格（评论原文、五点）给个最小宽度：手机上宁可表格横滑，也别把一段话挤成一词一行
                     const cls = [num.has(ci) ? "num" : "", nowrap.has(ci) ? "ins-nowrap" : "", c.tone ? "ins-t-" + c.tone : "",
-                                 c.v.length > 40 ? "ins-long" : ""]
+                                 c.v.length > 40 ? "ins-long" : c.v.length > 10 ? "ins-mid" : ""]
                       .filter(Boolean).join(" ");
                     const body = c.href
                       ? <a href={c.href} target="_blank" rel="noreferrer noopener">{c.v}</a>

@@ -57,7 +57,11 @@ export interface InsightJob extends InsightJobMeta {
   report_md: string;
 }
 
-export interface InsightKind { key: string; label: string; group: string; steps: { key: string; title: string }[] }
+export interface InsightKind {
+  key: string; label: string; group: string; steps: { key: string; title: string }[];
+  /** 这份报告能选的数据源：不能用的也在里面（ready=false + note 写为什么） */
+  sources?: InsightChoice[];
+}
 
 export async function insightKinds(): Promise<{ configured: boolean; kinds: InsightKind[] }> {
   const { data } = await api.get("/insight/kinds");

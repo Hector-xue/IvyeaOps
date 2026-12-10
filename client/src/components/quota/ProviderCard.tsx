@@ -1,7 +1,8 @@
 /** 一家命令行的额度卡：每个窗口一条（斜纹槽 + 实心条），读不到就照实写原因和下一步。 */
 import { useState } from "react";
 import type { QuotaProvider } from "../../api/quota";
-import { ago, clock, levelOf, resetIn } from "./format";
+import { ago, clock, levelOf, resetIn, usedText } from "./format";
+import ProviderMark from "./ProviderMark";
 
 export default function ProviderCard({ p, thresholds, selected, onSelect }: {
   p: QuotaProvider; thresholds: number[]; selected: boolean; onSelect: () => void;
@@ -12,12 +13,12 @@ export default function ProviderCard({ p, thresholds, selected, onSelect }: {
     <div className={"qp-card" + (selected ? " on" : "") + (p.status === "error" ? " is-err" : "")}
          role="button" tabIndex={0} onClick={onSelect} onKeyDown={(e) => e.key === "Enter" && onSelect()}>
       <div className="qp-head">
-        <span className="qp-mono" aria-hidden>{p.label.slice(0, 1)}</span>
+        <ProviderMark id={p.id} label={p.label} />
         <span className="qp-name">
           <b>{p.label}</b>
           <small>{[p.plan, p.account].filter(Boolean).join(" · ") || (p.status === "pending" ? "还没读过" : "")}</small>
         </span>
-        {p.status === "ok" && p.left_pct != null && <span className={"qp-left lv-" + lv}>剩 {Math.round(p.left_pct)}%</span>}
+        {p.status === "ok" && p.left_pct != null && <span className={"qp-left lv-" + lv}>已用 {Math.round(100 - p.left_pct)}%</span>}
         {p.status === "no_quota" && <span className="qp-tag">无订阅窗口</span>}
         {p.status === "error" && <span className="qp-tag bad">{p.error_kind === "not_installed" ? "没装" : "读不到"}</span>}
       </div>
@@ -28,11 +29,11 @@ export default function ProviderCard({ p, thresholds, selected, onSelect }: {
           <div className="qp-win" key={w.key}>
             <div className="qp-win-top">
               <span>{w.label}</span>
-              <b className={"lv-" + wl}>{w.left_pct.toFixed(w.left_pct % 1 ? 1 : 0)}%</b>
+              <b className={"lv-" + wl}>{usedText(w)}</b>
             </div>
-            <span className={"qp-bar lv-" + wl}><i style={{ width: `${Math.max(0, Math.min(100, w.left_pct))}%` }} /></span>
+            <span className={"qp-bar lv-" + wl}><i style={{ width: `${Math.max(0, Math.min(100, w.used_pct))}%` }} /></span>
             <div className="qp-win-foot">
-              <span>已用 {Math.round(w.used_pct)}%{w.scope && w.scope !== "全部模型" ? ` · ${w.scope}` : ""}</span>
+              <span>剩 {Math.round(w.left_pct)}%{w.scope && w.scope !== "全部模型" ? ` · ${w.scope}` : ""}</span>
               <span title={clock(w.resets_at)}>{resetIn(w.resets_at)}</span>
             </div>
           </div>

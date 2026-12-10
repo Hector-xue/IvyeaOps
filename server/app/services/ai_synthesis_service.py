@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+import contextvars
+
 import json
 import logging
 import re
@@ -24,6 +26,18 @@ _log = logging.getLogger(__name__)
 # 「最近 AI 调用」 so admins can see which provider answered without journald.
 _AI_CALL_LOG: "deque[dict[str, Any]]" = deque(maxlen=50)
 
+
+
+# 这一次请求指定的智能体（市场调研 / 打法推荐页面上「AI 分析」选的那家）。"" = 跟随全局。
+# 只作用于设置它的那个请求自己的协程，别的请求照旧用全局的。
+preferred_agent: contextvars.ContextVar[str] = contextvars.ContextVar("preferred_agent", default="")
+
+
+def _backend():
+    """这次该用哪家：请求里指定了就用它（用不了照实报错，不换别家），否则全局智能体。"""
+    from app.services.agent_backends import registry
+    pick = preferred_agent.get()
+    return registry.get(pick) if pick else registry.current()
 
 def record_ai_call(provider: str, ok: bool, *, chars: int = 0,
                    failures: list[str] | None = None, kind: str = "text") -> None:
@@ -693,9 +707,8 @@ async def generate_text(prompt: str,
     inject_retrieval=False 给的是**要被机器读的输出**（标题、JSON）：开着知识库注入时模型会在正文
     后面缀上 [K1] 之类的引用标记，一条 14 字的标题能被它顶掉三分之一。
     """
-    from app.services.agent_backends import registry
     from app.services.agent_backends.protocol import TextRequest
-    backend = registry.current()
+    backend = _backend()
     try:
         parts = [chunk async for chunk in backend.generate(TextRequest(prompt=prompt, retrieval=inject_retrieval))]
     except Exception as exc:  # noqa: BLE001
@@ -793,9 +806,8 @@ async def run_native(prompt: str, system: str, *, max_steps: int = 40) -> str:
 async def _try_agent(
     prompt: str, failures: list[str], *, inject_retrieval: bool = True
 ) -> AsyncGenerator[tuple[str, str], None]:
-    from app.services.agent_backends import registry
     from app.services.agent_backends.protocol import TextRequest
-    backend = registry.current()
+    backend = _backend()
     yield "_attempt", backend.id
     try:
         got = False
@@ -933,8 +945,7 @@ async def synthesize_native(
 
     ``prompt_override`` 换成具体任务的提示词（评论聚类 / Listing 改写），走同一条路。
     """
-    from app.services.agent_backends import registry
-    backend = registry.current()
+    backend = _backend()
     prompt = prompt_override or _build_mcp_native_prompt(mode, query, marketplace)
     yield "_attempt", backend.id
     try:
@@ -952,7 +963,7 @@ async def synthesize_native(
 async def run_text_chain(prompt: str, *, agent_retrieval: bool = True) -> tuple[str, str]:
     """各板块「写一段文字」的统一入口，返回 (provider, text)；失败抛 RuntimeError，带原因和去处。"""
     from app.services.agent_backends import registry
-    agent = registry.current_id()
+    agent = preferred_agent.get() or registry.current_id()
     try:
         text = await generate_text(prompt, inject_retrieval=agent_retrieval)
     except RuntimeError as exc:

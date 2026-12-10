@@ -20,6 +20,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.services import custom_source_mcp as _mcp
+from app.services import custom_source_presets as _presets
 from app.services import custom_source_provider as _provider
 
 logger = logging.getLogger("ivyea.services.custom_source_autoconfig")
@@ -46,13 +47,18 @@ _PARAM_ALIASES: List[Tuple[Tuple[str, ...], str]] = [
     # mainasin：Helium 10 get_listing_details 的入参叫 main_asin，认不出就把它当「填不上」跳过，
     # 结果只剩只有标题的 retrieve_listing_by_asin 可选（监控卡片全是「—」，2026-12-09）
     (("asin", "asins", "itemasin", "productasin", "childasin", "parentasin", "mainasin"), "{asin}"),
+    # phrase / seedkeyword：Helium 10 的 Niche 搜索、Magnet 拓词的入参名。认不出就整组跳过，
+    # 看板的类目大盘、拓展词在 Helium 10 下就一直是「—」（2026-12-10）
     (("keyword", "keywords", "kw", "query", "q", "word", "words", "term", "searchterm",
-      "searchword", "productname"), "{keyword}"),
+      "searchword", "productname", "phrase", "seedkeyword", "seedword"), "{keyword}"),
     (("marketplace", "site", "amzsite", "country", "countrycode", "region", "market",
       "keywordsupportsite", "station", "marketplaceid"), "{marketplace}"),
     (("month", "datemonth", "yearmonth"), "{month}"),
-    (("startdate", "begindate", "datefrom"), "{days_ago_30}"),
-    (("enddate", "dateto", "date", "day", "today"), "{today}"),
+    # 起止月份 / 起止周（西柚的 ASIN 月订单、ABA 周趋势）：YYYY-MM / 周内任一天 YYYY-MM-DD
+    (("startmonth", "beginmonth", "frommonth"), "{month_ago_12}"),
+    (("endmonth", "tomonth"), "{month_dash}"),
+    (("startdate", "begindate", "datefrom", "startweek", "beginweek"), "{days_ago_30}"),
+    (("enddate", "dateto", "date", "day", "today", "endweek"), "{today}"),
     # 类目「名称」可以拿查询词去填；类目「ID」不行——拿关键词当类目 ID 传过去，对方要么报错、
     # 要么按一个不存在的类目跑（西柚有个工具单次扣 5 点、最长等 5 分钟，就是这样被误排进调研流程的）
     (("category", "categorypath", "categoryname"), "{query}"),
@@ -124,7 +130,7 @@ _FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
     # 序列
     "day": ("date", "day", "time", "month", "dt", "datetime", "日期", "月份", "时间"),
     "value": ("searchvolume", "searches", "search", "parentunitsales", "childunitsales",
-              "units", "sales", "value", "数值"),
+              "units", "sales", "orders", "value", "数值", "weeklysearchvolume"),
     # 单值
     "purchase_evidence": ("purchases", "monthlypurchases", "orders", "月购买量"),
 }
@@ -197,8 +203,9 @@ _CAP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "home_category", "needs": "keyword",
-        "want": ("category", "node", "market", "top", "rank", "concentration", "report",
-                 "类目", "大盘", "排行"),
+        # niche / 商品：Helium 10 的 Niche 搜索、西柚的「关键词反查 ASIN」都是「这个词下有哪些商品」
+        "want": ("category", "node", "market", "top", "rank", "concentration", "report", "niche",
+                 "类目", "大盘", "排行", "商品"),
         "avoid": ("trend", "history", "keyword detail", "趋势"),
         "kind": "rows",
         "row_fields": ("asin", "title", "brand", "image", "price", "bsr", "est_sales",
@@ -208,7 +215,7 @@ _CAP_RULES: List[Dict[str, Any]] = [
     },
     {
         "id": "home_market_metrics", "needs": "keyword",
-        "want": ("market", "category", "overview", "stat", "report", "大盘", "概览"),
+        "want": ("market", "category", "overview", "stat", "report", "niche", "大盘", "概览"),
         "avoid": ("trend", "趋势"),
         "kind": "record",
         "fields": ("search_volume", "total_sales", "avg_price", "node_id", "node_id_path",
@@ -362,6 +369,15 @@ def match_fields(sample: Any, targets: Tuple[str, ...]) -> Tuple[Dict[str, str],
 
 # ── 主流程 ──────────────────────────────────────────────────────────────────
 
+def _widen(template: Any) -> Any:
+    """趋势类能力要一年的窗口：模板里「30 天前」换成「365 天前」（起止月份本来就是 12 个月）。"""
+    if isinstance(template, dict):
+        return {k: _widen(v) for k, v in template.items()}
+    if isinstance(template, list):
+        return [_widen(v) for v in template]
+    return "{days_ago_365}" if template == "{days_ago_30}" else template
+
+
 def _eligible_tools(rule: Dict[str, Any], tools: List[Dict[str, Any]]) -> Dict[str, Any]:
     """把工具按"为什么用不上"分好类。
 
@@ -378,6 +394,8 @@ def _eligible_tools(rule: Dict[str, Any], tools: List[Dict[str, Any]]) -> Dict[s
         if unresolved:
             unfillable.append(str(tool.get("name")))
             continue
+        if rule["kind"] == "series":
+            args = _widen(args)
         inputs = _inputs_of(args)
         if rule["needs"] == "asin" and "asin" not in inputs:
             continue
@@ -414,13 +432,39 @@ def _no_tool_reason(rule: Dict[str, Any], pool: Dict[str, Any]) -> Dict[str, Any
     return {"reason": "no_tool", "error": f"这台服务器没有吃「{what}」的工具", "candidates": []}
 
 
+def _at(payload: Any, envelope: str, path: str) -> Any:
+    """和 CustomProvider._at 同一个口径：先在拆完信封的节点里找，再在原始返回里找。"""
+    node = _provider.resolve_path(_mcp.unwrap(payload, envelope), path)
+    return node if node is not None else _provider.resolve_path(payload, path)
+
+
+def _overlay(mapping: Dict[str, Any], missing: List[str], sample: Any, fields: Dict[str, Any]) -> None:
+    """提示里写明的字段路径盖上去 —— 前提是样例里真取得到（数值型目标还得是数）。"""
+    for target, rule in (fields or {}).items():
+        path = rule.get("path") if isinstance(rule, dict) else rule
+        value = _provider.resolve_path(sample, str(path or ""))
+        if value in (None, "") or (target in _NUMERIC_TARGETS and not _is_number(value)):
+            continue
+        mapping[target] = rule
+        if target in missing:
+            missing.remove(target)
+
+
 def _build_spec(rule: Dict[str, Any], payload: Any, tool_name: str,
-                args: Dict[str, Any], envelope: str) -> Dict[str, Any]:
-    """按真实返回生成映射，并判断够不够用。"""
+                args: Dict[str, Any], envelope: str, hint: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """按真实返回生成映射，并判断够不够用。hint = custom_source_presets 里这项能力的提示（数据在哪层、哪几个字段）。"""
+    hint = hint or {}
     spec: Dict[str, Any] = {"tool": tool_name, "args": args}
     if rule["kind"] == "record":
-        sample = _mcp.record(payload, envelope)
+        if hint.get("record"):
+            node = _at(payload, envelope, hint["record"])
+            sample = node[0] if isinstance(node, list) and node and isinstance(node[0], dict) else node
+            sample = sample if isinstance(sample, dict) else {}
+            spec["record"] = hint["record"]
+        else:
+            sample = _mcp.record(payload, envelope)
         mapping, missing = match_fields(sample, rule["fields"])
+        _overlay(mapping, missing, sample, hint.get("fields") or {})
         for src, dst in (rule.get("rename") or {}).items():
             if src in mapping:
                 mapping[dst] = mapping.pop(src)
@@ -428,9 +472,20 @@ def _build_spec(rule: Dict[str, Any], payload: Any, tool_name: str,
         spec["fields"] = mapping
         matched = mapping
     else:
-        rows = _mcp.rows(payload, envelope)
+        if hint.get("rows"):
+            node = _at(payload, envelope, hint["rows"])
+            rows = [r for r in node if isinstance(r, dict)] if isinstance(node, list) else []
+            spec["rows"] = hint["rows"]
+        else:
+            rows = _mcp.rows(payload, envelope)
         sample = rows[0] if rows else {}
         mapping, missing = match_fields(sample, rule["row_fields"])
+        # 行内字段的路径里带下标（trends[0].orders）= 认成「行」的其实是整包、真正的行在更里面一层：
+        # 这样配出去只会取到第一个点（西柚 ASIN 月订单，2026-12-10）。不收，让它判成没对上
+        for target in [t for t, p in mapping.items() if "[" in str(p.get("path") if isinstance(p, dict) else p)]:
+            mapping.pop(target)
+            missing.append(target)
+        _overlay(mapping, missing, sample, hint.get("fields") or {})
         spec["row_fields"] = mapping
         matched = mapping
         if rule.get("summary_fields"):
@@ -450,6 +505,25 @@ def _good_enough(rule: Dict[str, Any], built: Dict[str, Any]) -> bool:
     return len(built["matched"]) >= max(1, round(len(targets) * 0.6))
 
 
+async def _try_hints(state: Dict[str, Any], rule: Dict[str, Any], tools: List[Dict[str, Any]],
+                     variables: Dict[str, Any], envelope: str) -> Optional[Dict[str, Any]]:
+    """认得的数据源先按提示试（见 custom_source_presets）。试不成返回 None，照常走通用挑选。"""
+    names = {str(t.get("name")) for t in tools}
+    for hint in _presets.candidates(str((state.get("cfg") or {}).get("url") or ""), rule["id"]):
+        if hint["tool"] not in names:
+            continue
+        try:
+            payload = await _mcp.call_tool(state, hint["tool"], _provider.render_args(hint["args"], variables))
+        except Exception:                      # noqa: BLE001 — 提示的工具调不通就回到通用挑选
+            logger.info("按提示试 %s 失败，回到通用挑选", hint["tool"], exc_info=True)
+            continue
+        built = _build_spec(rule, payload, hint["tool"], hint["args"], envelope, hint)
+        if built["enough"]:
+            return {"id": rule["id"], "label": _CAP_LABELS[rule["id"]], "ok": True, "tool": hint["tool"],
+                    "spec": built["spec"], "matched": len(built["matched"]), "missing": built["missing"]}
+    return None
+
+
 async def _try_capability(
     state: Dict[str, Any], rule: Dict[str, Any], tools: List[Dict[str, Any]],
     variables: Dict[str, Any], envelope: str,
@@ -457,6 +531,9 @@ async def _try_capability(
     """给一项能力挑工具、真调一次、按真实返回生成映射。"""
     cap_id = rule["id"]
     label = _CAP_LABELS[cap_id]
+    hinted = await _try_hints(state, rule, tools, variables, envelope)
+    if hinted:
+        return hinted
     pool = _eligible_tools(rule, tools)
     if not pool["scored"]:
         return {"id": cap_id, "label": label, "ok": False, **_no_tool_reason(rule, pool)}

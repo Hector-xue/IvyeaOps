@@ -49,6 +49,7 @@ class KeywordSource(Protocol):
 
     def ready(self) -> Tuple[bool, str]: ...
     def estimate(self, mode: str, rivals: int, seeds: int) -> int: ...
+    def estimate_asin(self, products: int, terms: int) -> int: ...      # 只按 ASIN 取数（深度分析）
     def open(self, on_spent: Optional[Callable[[int], None]] = None) -> Any: ...   # async context → KeywordSession
 
 

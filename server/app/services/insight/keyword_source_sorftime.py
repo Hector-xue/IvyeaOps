@@ -89,6 +89,10 @@ class SorftimeSource:
             calls += self.CALLS_PRODUCT + self.CALLS_OWN
         return fetch.cost_of(calls)
 
+    def estimate_asin(self, products: int, terms: int) -> int:
+        """只按 ASIN 取数（深度分析）：products 个 product()、terms 个 own_terms()。"""
+        return fetch.cost_of(self.CALLS_PRODUCT * products + self.CALLS_OWN * terms)
+
     @asynccontextmanager
     async def open(self, on_spent: Optional[Callable[[int], None]] = None) -> AsyncIterator[_SorftimeSession]:
         async with fetch.Session.open(on_spent=on_spent) as s:

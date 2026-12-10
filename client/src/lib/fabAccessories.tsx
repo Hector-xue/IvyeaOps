@@ -57,23 +57,35 @@ function subscribe(l: () => void) {
   return () => { listeners.delete(l); };
 }
 
-/** 小标放在悬浮球正上方；悬浮球贴着顶边时放到下方。纯函数，方便单测。 */
-export function hostStyle(pos: { x: number; y: number } | null): CSSProperties {
-  if (!pos) return { right: FAB_MARGIN, bottom: FAB_MARGIN + FAB_SIZE + GAP, width: FAB_SIZE };
-  const cx = pos.x + FAB_SIZE / 2;
+/**
+ * 小标放在悬浮球上方（悬浮球贴着顶边时放到下方）。横向不居中：小标可能比球宽（「5h 83% | 周 56%」），
+ * 居中会伸出屏幕边。球在屏幕右半边 → 小标右缘对齐球的右缘、往左长；左半边反过来。纯函数，方便单测。
+ */
+export function hostStyle(pos: { x: number; y: number } | null, vw: number): CSSProperties {
+  if (!pos) return { right: FAB_MARGIN, bottom: FAB_MARGIN + FAB_SIZE + GAP, alignItems: "flex-end" };
+  const rightSide = pos.x + FAB_SIZE / 2 > vw / 2;
+  const h: CSSProperties = rightSide
+    ? { right: Math.max(4, vw - pos.x - FAB_SIZE), alignItems: "flex-end" }
+    : { left: Math.max(4, pos.x), alignItems: "flex-start" };
   return pos.y < 64
-    ? { left: cx, top: pos.y + FAB_SIZE + GAP, transform: "translateX(-50%)" }
-    : { left: cx, top: pos.y - GAP, transform: "translate(-50%, -100%)" };
+    ? { ...h, top: pos.y + FAB_SIZE + GAP }
+    : { ...h, top: pos.y - GAP, transform: "translateY(-100%)" };
 }
 
 export function FabAccessoryHost({ ctx }: { ctx: FabContext }) {
   const a = useSyncExternalStore(subscribe, () => anchor);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const [vw, setVw] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
+  useEffect(() => {
+    const on = () => setVw(window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
   const list = fabAccessories(ctx);
   if (!mounted || !list.length || a.hidden) return null;
   return createPortal(
-    <div className="fab-acc-host" style={hostStyle(a.pos)}>
+    <div className="fab-acc-host" style={hostStyle(a.pos, vw)}>
       {list.map(({ id, Component }) => <Suspense key={id} fallback={null}><Component /></Suspense>)}
     </div>,
     document.body,

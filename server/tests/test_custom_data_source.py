@@ -299,7 +299,7 @@ def test_missing_capability_returns_contract_shape_not_500():
     cfg = registry.validate(_cfg(capabilities={"home_asin_pulse": {
         "tool": "t", "args": {}, "fields": {}}}))
     out = _run(provider.CustomProvider(cfg).home_market_metrics("kw", "US"))
-    assert out["error"] and "home_market_metrics" in out["error"]
+    assert out["error"] and "大盘指标" in out["error"] and "home_market_metrics" not in out["error"]   # 说人话，不露内部标识
     assert out["search_volume"] is None and out["data_source"] == "custom:myerp"
 
 

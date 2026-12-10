@@ -277,6 +277,12 @@
 /* ── 5. 指标面板（指标即图例）─────────────────────────────────────────── */
 .dsx-mboard { display: grid; grid-template-columns: 248px minmax(0, 1fr); overflow: hidden; }
 .dsx-mboard-rail { display: flex; flex-direction: column; padding: 8px; gap: 2px; border-right: 1px solid var(--x-line); background: var(--x-wash); }
+/* 指标多时左栏会把整块撑得比一屏还高，图表跟着拉到 700px（维护者：「图表太大，一屏装不下」）。
+   桌面上整块最高一屏（减去吸顶页头），左栏自己滚动；窄屏左栏横排，不受这条限制。 */
+@media (min-width: 901px) {
+  .dsx-mboard { max-height: max(380px, calc(100dvh - 150px)); }
+  .dsx-mboard-rail { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+}
 .dsx-mboard-group { padding: 10px 16px 4px; font-size: 12px; font-weight: 600; color: var(--x-ink-3); }
 .dsx-mboard-group:first-child { padding-top: 6px; }
 .dsx-metric {

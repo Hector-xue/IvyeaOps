@@ -106,6 +106,11 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   否则会悄悄变成两行而不触发逐级收紧。
 - **Helium 10 的单位**：`niche_products` 价格是美分、`get_listing_details` 是美元；建议出价只有美元（非美元站点留空）；
   每分钟最多 60 次调用。**西柚**：搜索量是周量（×52/12），费用看返回里的 `cost_credits`。
+- **报告的 `agent` / `source` 别在各报告的 `validate` 里收**：引擎 `jobs.clean_params` 统一收、统一校验，各报告的
+  `validate` 会丢掉不认识的键。AI 调用不用逐个传 `agent`（`ai.job_agent` 已下发）；新报告想换源就声明 `Kind.sources`，
+  只能 Sorftime 的写 `source_note` 说为什么。
+- **自定义源的看板能力对不上时先补提示表**（`custom_source_presets.py`，按端点域名），别在自动配置代码里按名字分叉；
+  路径从返回最外层写起，单位差异用 `scale`。行字段路径里带 `[0]` = 整包被当成一行，只会取到一个点。
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。

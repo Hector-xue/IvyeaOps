@@ -16,6 +16,7 @@ import { MarkdownReport } from "../../lib/reportFormat";
 import { FLAG_URL, MARKETPLACES } from "../../lib/marketplaces";
 import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
+import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
 import { useCrossCheck } from "../../components/CrossCheck";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
@@ -88,6 +89,8 @@ export default function Market() {
   const [query, setQuery] = useState(linked.get("q") || "");
   const [marketplace, setMarketplace] = useState("US");
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const [agent, setAgent] = useState("");          // "" = 跟随全局智能体
+  const agentOpts = useInsightOptions();
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
   const dsReady = dataSourceMeta(dataSource, "market").ready;
   const cc = useCrossCheck("market", dataSource, dataSourceMeta(dataSource, "market").name, mode);
@@ -184,7 +187,7 @@ export default function Market() {
       setPhase("idle");
       try {
         const meta = await insightStart(mode === "asin" ? "market_asin" : "market_keyword",
-          { query: query.trim(), site: marketplace, cross_sources: crossSources });
+          { query: query.trim(), site: marketplace, cross_sources: crossSources, agent });
         setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
         setJobRunning(true);
         setJobId(meta.id);
@@ -214,7 +217,7 @@ export default function Market() {
 
     try {
       await streamResearch(
-        { mode, query: query.trim(), marketplace, data_source: dataSource, cross_sources: crossSources },
+        { mode, query: query.trim(), marketplace, data_source: dataSource, cross_sources: crossSources, agent },
         (evt: SseEvent) => {
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
@@ -441,6 +444,7 @@ export default function Market() {
           ]} />
           <div className="mkx-src">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="market" />
+            <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         </div>

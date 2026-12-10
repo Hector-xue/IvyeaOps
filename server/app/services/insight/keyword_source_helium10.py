@@ -196,6 +196,9 @@ class Helium10Source:
     def estimate(self, mode: str, rivals: int, seeds: int) -> int:
         return self.CALLS_KEYWORD + rivals + seeds + (self.CALLS_PRODUCT if mode == "asin" else 0)
 
+    def estimate_asin(self, products: int, terms: int) -> int:
+        return 3 * products + terms             # product() 三次调用，own_terms() 一次
+
     @asynccontextmanager
     async def open(self, on_spent: Optional[Callable[[int], None]] = None) -> AsyncIterator[Helium10Session]:
         async with open_session(HOST, self.label, lambda _tool, _payload: 1, unwrap, on_spent) as s:

@@ -119,12 +119,22 @@ def resolve(pref: str) -> tuple[Optional[Resolved], str]:
     return _resolved(key), ""
 
 
+def _audit_pinned() -> bool:
+    """系统配置里单独给审计指定过智能体（audit_default_runner）。"""
+    try:
+        from app.core import hub_settings
+        return bool(str(hub_settings.get("audit_default_runner") or "").strip())
+    except Exception:  # noqa: BLE001 — 读不到按没指定处理，只影响一个标签
+        return False
+
+
 def status() -> list[dict[str, Any]]:
     """审计页执行器选择器：一行「自动（当前是谁）」+ 每家一行。和 :func:`resolve` 同源。"""
     auto, why = resolve("auto")
     rows: list[dict[str, Any]] = [{
         "name": "auto",
-        "label": f"自动（当前：{auto.label if auto else '无可用'}）",
+        # 没单独指定审计用谁时，「自动」就是跟随全局智能体 —— 写明，不让人猜「自动」是谁定的
+        "label": (f"{'跟随全局' if not _audit_pinned() else '自动'}（当前：{auto.label if auto else '无可用'}）"),
         "available": auto is not None,
         "path": None,
         "reason": None if auto else why,

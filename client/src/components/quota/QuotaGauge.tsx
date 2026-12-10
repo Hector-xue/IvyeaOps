@@ -1,17 +1,17 @@
-/** 180° 分段仪表（参照 VibeBar）：一排短刻度，点亮的数量 = 剩余比例。
+/** 180° 分段仪表（参照 VibeBar）：一排短刻度，点亮的数量 = 已用比例（和各家官方页面一样看「用了多少」）。
  *  颜色走 style 不走 SVG 属性：SVG 的 stroke 属性不认 var()。 */
 import type { Level } from "./format";
 
 const TICKS = 31;
 
-export default function QuotaGauge({ left, level, caption, sub }: {
-  left: number | null; level: Level; caption: string; sub?: string;
+export default function QuotaGauge({ used, level, caption, sub }: {
+  used: number | null; level: Level; caption: string; sub?: string;
 }) {
-  const on = left == null ? 0 : Math.round((Math.max(0, Math.min(100, left)) / 100) * TICKS);
+  const on = used == null ? 0 : Math.round((Math.max(0, Math.min(100, used)) / 100) * TICKS);
   const cx = 120, cy = 118, r1 = 84, r2 = 104;
   return (
     <div className={"qg qg-" + level}>
-      <svg viewBox="0 0 240 132" role="img" aria-label={`剩余 ${left ?? "—"}%`}>
+      <svg viewBox="0 0 240 132" role="img" aria-label={`已用 ${used ?? "—"}%`}>
         {Array.from({ length: TICKS }, (_, i) => {
           const a = Math.PI - (i / (TICKS - 1)) * Math.PI;
           const cos = Math.cos(a), sin = Math.sin(a);
@@ -22,7 +22,7 @@ export default function QuotaGauge({ left, level, caption, sub }: {
         })}
       </svg>
       <div className="qg-center">
-        <b className="qg-num">{left == null ? "—" : Math.round(left)}<small>%</small></b>
+        <b className="qg-num">{used == null ? "—" : Math.round(used)}<small>%</small></b>
         <span className="qg-cap">{caption}</span>
       </div>
       {sub && <span className="qg-sub">{sub}</span>}

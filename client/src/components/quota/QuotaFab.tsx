@@ -1,17 +1,18 @@
 /**
- * 悬浮球上方的 AI 额度小标：平时只显示「最紧的那一家还剩多少」，点开是一张小卡 ——
- * 每家一行（最紧的窗口 + 斜纹进度条 + 多久后重置），底下「刷新」和「看详情」。
- * 不用再专门打开服务器监控。数据和服务器监控那块是同一份（useQuota）。
+ * 悬浮球上方的 AI 额度小标：平时显示最紧的那一家「5 小时 / 本周」各用了多少（和官方一样看已用），
+ * 点开是一张小卡 —— 每家一块：标志 + 名字，下面每个窗口一条（已用 % + 斜纹进度条 + 多久后重置），
+ * 底下「刷新」和「看详情」。数据和服务器监控那块是同一份（useQuota）。
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import Icon from "../Icon";
-import { ago, levelOf, resetIn, tightest } from "./format";
+import { ago, levelOf, resetIn, sessionWindow, tightest, usedText, weeklyWindow } from "./format";
+import ProviderMark from "./ProviderMark";
 import { useQuota } from "./useQuota";
 import "../../styles/quota.css";
 
-const POP_W = 300;
+const POP_W = 320;
 
 /** 弹出卡的位置：优先开在小标上方、右边对齐；上方放不下就开在下方；不出左右边界。纯函数。 */
 export function popStyle(r: DOMRect, vw: number, vh: number): CSSProperties {
@@ -47,15 +48,23 @@ export default function QuotaFab() {
   const ww = worst ? tightest(worst.windows) : null;
   const level = levelOf(ww?.left_pct, q.thresholds);
   const providers = q.view?.providers || [];
+  // 小标上的两个数：这一家的 5 小时、本周；某一档没有就只显示另一档，都没有就显示最紧的那档
+  const sw = worst ? sessionWindow(worst.windows) : null;
+  const wk = worst ? weeklyWindow(worst.windows) : null;
+  const chips = [sw && { k: "5h", w: sw }, wk && { k: "周", w: wk }].filter(Boolean) as { k: string; w: typeof ww }[];
+  if (!chips.length && ww) chips.push({ k: "AI", w: ww });
 
   return (
     <>
       <button ref={btn} type="button" className={`qfab lv-${level}${open ? " on" : ""}`}
               onClick={() => setOpen((o) => !o)} aria-expanded={open}
-              title={worst && ww ? `AI 额度：${worst.label} ${ww.label}剩 ${Math.round(ww.left_pct)}%` : "AI 额度"}>
-        <i className="qfab-dot" />
-        <span className="qfab-k">AI</span>
-        <b>{ww ? `${Math.round(ww.left_pct)}%` : "—"}</b>
+              title={worst ? `AI 额度（已用）：${worst.label} ` + chips.map((c) => `${c.w!.label} ${usedText(c.w!)}`).join("，") : "AI 额度"}>
+        {worst ? <ProviderMark id={worst.id} label={worst.label} size={18} /> : <i className="qfab-dot" />}
+        {chips.length ? chips.map((c, i) => (
+          <span key={c.k} className={"qfab-chip lv-" + levelOf(c.w!.left_pct, q.thresholds)}>
+            {i > 0 && <i className="qfab-sep" />}<span className="qfab-k">{c.k}</span><b>{usedText(c.w!)}</b>
+          </span>
+        )) : <><span className="qfab-k">AI</span><b>—</b></>}
       </button>
       {/* 单独挂到 body：小标的容器带 transform，fixed 子元素会相对它定位，弹出卡就跑偏了 */}
       {open && createPortal(
@@ -67,20 +76,24 @@ export default function QuotaFab() {
           {q.err && <div className="qp-alert">{q.err}</div>}
           <ul className="qpop-list">
             {providers.map((p) => {
-              const w = p.status === "ok" ? tightest(p.windows) : null;
-              const lv = levelOf(w?.left_pct, q.thresholds);
+              const lv = levelOf(p.status === "ok" ? tightest(p.windows)?.left_pct : null, q.thresholds);
               return (
                 <li key={p.id} className={`qpop-row lv-${lv}`}>
                   <div className="qpop-row-hd">
+                    <ProviderMark id={p.id} label={p.label} size={20} />
                     <span className="qpop-name">{p.label}</span>
-                    <b className="qpop-pct">{w ? `${Math.round(w.left_pct)}%` : "—"}</b>
+                    {p.plan && <span className="qpop-plan">{p.plan}</span>}
                   </div>
-                  {w ? (
-                    <>
-                      <div className={`qp-bar lv-${lv}`}><i style={{ width: `${Math.max(0, Math.min(100, w.left_pct))}%` }} /></div>
-                      <div className="qpop-sub">{w.label} · {resetIn(w.resets_at)}</div>
-                    </>
-                  ) : (
+                  {p.status === "ok" && p.windows.length ? p.windows.map((w) => {
+                    const wl = levelOf(w.left_pct, q.thresholds);
+                    return (
+                      <div key={w.key} className={`qpop-win lv-${wl}`}>
+                        <div className="qpop-win-top"><span>{w.label}</span><b className="qpop-pct">{usedText(w)}</b></div>
+                        <div className={`qp-bar lv-${wl}`}><i style={{ width: `${Math.max(0, Math.min(100, w.used_pct))}%` }} /></div>
+                        <div className="qpop-sub">剩 {Math.round(w.left_pct)}% · {resetIn(w.resets_at)}</div>
+                      </div>
+                    );
+                  }) : (
                     <div className="qpop-sub">{p.status === "no_quota" ? "按量计费，没有订阅额度" : p.status === "pending" ? "还没读过" : (p.error || "没读到")}</div>
                   )}
                 </li>

@@ -66,12 +66,7 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("店铺编号不对") from None
     source = str(p.get("source") or keyword_sources.DEFAULT).strip()
     keyword_sources.get(source)                        # 不认识的数据源直接拒，不悄悄换成别家
-    agent = str(p.get("agent") or "").strip()
-    if agent:
-        from app.services.agent_backends import registry
-        if registry.normalize(agent) not in registry.ids():
-            raise ValueError(f"不认识的智能体：{agent}")
-        agent = registry.normalize(agent)
+    agent = jobs.clean_agent(p.get("agent"))
     return {"mode": mode, "query": query, "site": C.site(p.get("site") or p.get("marketplace")),
             "competitors": comps, "brand": str(p.get("brand") or "").strip()[:40],
             "price": C.opt_number(p.get("price"), "售价", 0.01, 100000),

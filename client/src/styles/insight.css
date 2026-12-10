@@ -33,6 +33,10 @@
 .ins-tbl td:first-child { min-width: 4.5em; }
 .ins-tbl td.ins-long { min-width: 16em; }   /* 「耐用性」这类短名别被挤成一字一行 */
 .ins-tbl .ins-nowrap { white-space: nowrap; }
+/* 一张宽表里，「不折行」的长句子（出价依据）会把整行吃满，剩下的中等长度格（来源：「本品流量词 · 主词 · 拓展词」）
+   被挤成一字一行、行高拉到几百像素（2026-12-10 维护者截图）。长句子一律允许折行；中等长度的格给个下限。 */
+.ins-tbl td.ins-long.ins-nowrap { white-space: normal; }
+.ins-tbl td.ins-mid { min-width: 7em; }
 .ins-tbl td.ins-t-good { color: var(--x-good); }
 .ins-tbl td.ins-t-warn { color: var(--x-warn); }
 .ins-tbl td.ins-t-bad { color: var(--x-bad); }

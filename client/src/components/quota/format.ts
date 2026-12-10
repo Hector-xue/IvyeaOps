@@ -34,6 +34,27 @@ export function ago(ts: number | null | undefined, now = Date.now() / 1000): str
   return s < 60 ? "刚刚" : s < 3600 ? `${Math.floor(s / 60)} 分钟前` : s < 86400 ? `${Math.floor(s / 3600)} 小时前` : `${Math.floor(s / 86400)} 天前`;
 }
 
+/** 显示一律用「已用」（和各家官方页面一致）；剩余只用来分档和提醒。 */
+export function usedText(w: { used_pct: number }): string {
+  const u = Math.max(0, Math.min(100, w.used_pct));
+  return `${u.toFixed(u % 1 && u < 10 ? 1 : 0)}%`;
+}
+
+/**
+ * 5 小时那一档（会话窗口）。后端窗口键是稳定契约：`session` / `session:<范围>` = 5 小时，`weekly…` = 本周。
+ * 一家可能有多个会话窗口（分模型），取用得最多的那个。
+ */
+export function sessionWindow(ws: QuotaWindow[]): QuotaWindow | null {
+  return ws.filter((w) => w.key === "session" || w.key.startsWith("session:"))
+    .reduce<QuotaWindow | null>((a, w) => (!a || w.used_pct > a.used_pct ? w : a), null);
+}
+
+/** 本周那一档里用得最多的。 */
+export function weeklyWindow(ws: QuotaWindow[]): QuotaWindow | null {
+  return ws.filter((w) => w.key === "weekly" || w.key.startsWith("weekly:"))
+    .reduce<QuotaWindow | null>((a, w) => (!a || w.used_pct > a.used_pct ? w : a), null);
+}
+
 /** 最紧的那个窗口（剩余最少）——仪表盘显示它。 */
 export function tightest(ws: QuotaWindow[]): QuotaWindow | null {
   return ws.reduce<QuotaWindow | null>((a, w) => (!a || w.left_pct < a.left_pct ? w : a), null);

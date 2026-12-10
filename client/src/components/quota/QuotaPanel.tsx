@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import ProviderCard from "./ProviderCard";
+import ProviderMark from "./ProviderMark";
 import QuotaGauge from "./QuotaGauge";
 import { ago, clock, levelOf, resetIn, tightest } from "./format";
 import { useQuota } from "./useQuota";
@@ -67,11 +68,11 @@ export default function QuotaPanel() {
         <div className="qp-grid">
           <div className="qp-focus">
             <div className="qp-focus-hd">
-              <b>{focus ? focus.label : "暂无可读的额度"}</b>
+              <b>{focus && <ProviderMark id={focus.id} label={focus.label} size={24} />}{focus ? focus.label : "暂无可读的额度"}</b>
               {fw && <span>{fw.label}</span>}
             </div>
-            <QuotaGauge left={fw ? fw.left_pct : null} level={levelOf(fw?.left_pct, thr)}
-                        caption={fw ? "剩余" : "—"} sub={fw ? resetIn(fw.resets_at) : undefined} />
+            <QuotaGauge used={fw ? fw.used_pct : null} level={levelOf(fw?.left_pct, thr)}
+                        caption={fw ? `已用 · 剩 ${Math.round(fw.left_pct)}%` : "—"} sub={fw ? resetIn(fw.resets_at) : undefined} />
             <div className="qp-thr">
               <span>提醒阈值</span>
               {editing ? (

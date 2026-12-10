@@ -114,7 +114,7 @@
 
 /* ── 悬浮球上方的小标 + 弹出卡（components/quota/QuotaFab）───────────────────── */
 .qfab {
-  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 8px;
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 5px;
   border-radius: 999px; border: 1px solid var(--x-line-2, var(--x-line)); background: var(--x-card, #fff);
   color: var(--x-ink); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
   box-shadow: 0 4px 14px rgba(15, 23, 20, .12); transition: transform .12s, box-shadow .12s;
@@ -126,7 +126,10 @@
 .qfab.lv-bad .qfab-dot { background: var(--x-bad); }
 .qfab-k { font-family: var(--x-mono, ui-monospace, monospace); font-size: 10.5px; letter-spacing: .06em; color: var(--x-ink-3); }
 .qfab b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.qfab.lv-bad b { color: var(--x-bad); }
+.qfab-chip { display: inline-flex; align-items: center; gap: 4px; }
+.qfab-chip.lv-warn b { color: var(--x-warn); }
+.qfab-chip.lv-bad b { color: var(--x-bad); }
+.qfab-sep { width: 1px; height: 12px; margin: 0 3px 0 1px; background: var(--x-line-2, var(--x-line)); }
 
 .qpop {
   position: fixed; z-index: 2410; width: 300px; max-height: min(70vh, 520px); overflow: auto; margin: 0;
@@ -141,11 +144,21 @@
 .qpop-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .qpop-row { display: flex; flex-direction: column; gap: 5px; padding-bottom: 10px; border-bottom: 1px solid var(--x-line); }
 .qpop-row:last-child { border-bottom: 0; padding-bottom: 0; }
-.qpop-row-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.qpop-row-hd { display: flex; align-items: center; gap: 8px; }
+.qpop-plan { margin-left: auto; font-size: 11px; color: var(--x-ink-3); }
+.qpop-win { display: flex; flex-direction: column; gap: 4px; }
+.qpop-win + .qpop-win { margin-top: 4px; }
+.qpop-win-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--x-ink-2); }
+.qpop-win.lv-warn .qpop-pct { color: var(--x-warn); }
+.qpop-win.lv-bad .qpop-pct { color: var(--x-bad); }
+/* 各家标志（ProviderMark）：白底圆角小方块，图在里面；没有标志的退回首字母 */
+.qp-mark { flex-shrink: 0; display: inline-grid; place-items: center; border-radius: 7px; background: var(--x-card, #fff);
+  box-shadow: inset 0 0 0 1px var(--x-line); overflow: hidden; }
+.qp-mark img { display: block; }
+.qp-mark-txt { font-size: 12px; font-weight: 700; color: var(--x-ink-2); }
+.qfab .qp-mark { border-radius: 50%; box-shadow: none; background: transparent; }
 .qpop-name { font-size: 13px; font-weight: 500; }
-.qpop-pct { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.qpop-row.lv-warn .qpop-pct { color: var(--x-warn); }
-.qpop-row.lv-bad .qpop-pct { color: var(--x-bad); }
+.qpop-pct { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .qpop .qp-bar { height: 6px; }
 .qpop-sub { font-size: 12px; color: var(--x-ink-3); line-height: 1.45; overflow-wrap: anywhere; }
 .qpop-ft { display: flex; justify-content: space-between; gap: 8px; }

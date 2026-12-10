@@ -1,0 +1,67 @@
+{
+ "data": {
+  "keywords": [
+   {
+    "phrase_id": 1199152,
+    "phrase": "yoga mat under 10 dollars",
+    "competing_products": 1000,
+    "search_volume": 12,
+    "title_density": 0,
+    "amazon_choice": "B07H9PZ42P",
+    "keyword_sales_weekly": 0,
+    "iq_score": 12,
+    "search_volume_trend_30d_pct": -46.0,
+    "sponsored_asins_count": 12,
+    "match_type": [
+     "contextual",
+     "section-sponsored-brand-header"
+    ],
+    "cpr": 8
+   },
+   {
+    "phrase_id": 1794032,
+    "phrase": "yoga mat under 5 dollars",
+    "competing_products": 245,
+    "search_volume": 207,
+    "title_density": 0,
+    "amazon_choice": "B07H9PZ42P",
+    "keyword_sales_weekly": 0,
+    "iq_score": 844.9,
+    "search_volume_trend_30d_pct": -20.0,
+    "sponsored_asins_count": 135,
+    "match_type": [
+     "contextual",
+     "lexical"
+    ],
+    "cpr": 8
+   },
+   {
+    "phrase_id": 1794130,
+    "phrase": "cheap yoga mats under 5 dollars",
+    "competing_products": 228,
+    "search_volume": 440,
+    "title_density": 0,
+    "amazon_choice": "N/A",
+    "keyword_sales_weekly": 0,
+    "iq_score": 1929.82,
+    "search_volume_trend_30d_pct": 63.0,
+    "sponsored_asins_count": 49,
+    "match_type": [
+     "contextual"
+    ],
+    "cpr": 8.14
+   }
+  ],
+  "pagination": {
+   "total_count": 9412,
+   "returned_count": 30,
+   "cumulative_count": 30,
+   "has_more": true,
+   "truncated": false,
+   "truncation_reason": null,
+   "consistency": "live"
+  },
+  "results_summary": "Showing rows 1-30 of 9412. More rows are available - call this tool again with cursor='eyJvIjozMCwiZiI6IjNlMTRkYjNiNjNjMyIsImUiOjE3OTY5MDAwNzQsInQiOjk0MTJ9' and the same query arguments to fetch the next batch, narrow the filters to reduce the result set, or set response_format='download' to export the full dataset as a file (for the user, or for you to analyze offline)."
+ },
+ "error": null
+}
