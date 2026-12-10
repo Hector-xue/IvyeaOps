@@ -125,3 +125,21 @@ def test_row_fields_that_index_into_a_list_are_rejected():
     assert not built["enough"]
     built = A._build_spec(rule, payload, "t", {}, "", {"rows": "data.trends"})
     assert built["enough"] and built["spec"]["rows"] == "data.trends"
+
+
+def test_helium10_keyword_pulse_gets_suggested_bid(monkeypatch):
+    payload = {"data": {"keywords": [{"phrase": "trail camera", "search_volume": 115116, "competing_products": 10000,
+                                      "suggested_bid_usd": 2.26}]}, "error": None}   # 2026-12-10 真实返回裁剪
+
+    async def _call(state, tool, args):
+        assert tool == "analyze_keywords"
+        return payload
+
+    monkeypatch.setattr(A._mcp, "call_tool", _call)
+    rule = next(r for r in A._CAP_RULES if r["id"] == "home_keyword_pulse")
+    v = P.template_vars(keyword="trail camera", marketplace="US")
+    res = asyncio.run(A._try_hints({"cfg": {"url": URLS["helium10"]}}, rule, [{"name": "analyze_keywords"}], v, ""))
+    assert res and res["ok"]
+    fields = res["spec"]["fields"]
+    assert fields["recommended_cpc_bid"] == "suggested_bid_usd"
+    assert "competition_index" not in fields                     # 竞品个数不是竞争指数

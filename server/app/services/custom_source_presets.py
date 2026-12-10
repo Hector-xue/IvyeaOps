@@ -23,6 +23,13 @@ _WEEK_TO_MONTH = round(52 / 12, 4)
 
 PRESETS: Dict[str, Dict[str, List[Dict[str, Any]]]] = {
     "mcp.helium10.com": {
+        # 关键词脉搏：建议出价叫 suggested_bid_usd，通用别名对不上（2026-12-10）。
+        # 没有 0-100 的竞争指数（competing_products 是竞品个数），不拿它硬凑
+        "home_keyword_pulse": [{
+            "tool": "analyze_keywords", "record": "data.keywords[0]",
+            "args": {"keywords": ["{keyword}"], "marketplace": "{marketplace}"},
+            "fields": {"monthly_search_volume": "search_volume", "recommended_cpc_bid": "suggested_bid_usd"},
+        }],
         "home_keyword_trend_series": [{
             "tool": "get_keywords_search_volume_history", "rows": "data.points",
             "args": {"marketplace": "{marketplace}", "keyword": "{keyword}",
