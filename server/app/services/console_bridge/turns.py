@@ -22,7 +22,7 @@ from app.core.config import settings
 from app.core.streaming import HEARTBEAT
 from app.services.agent_backends import registry
 from app.services.agent_backends.protocol import AgentError, Capabilities, ChatRequest, TaskRequest
-from app.services.global_agent import model_display
+from app.services.global_agent import model_chip
 
 from . import store
 from .asks import TurnAsks
@@ -199,7 +199,7 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
         message=message, system=str(payload.get("system") or ""), resume=row.get("native_id") or "",
         cwd=row["cwd"], write=write,
         history=[] if chat_native else store.history(sid))
-    return Prepared(sid, backend, req, TurnFrames(sid, det.label, model_display(det)), notice, str(payload.get("message") or ""),
+    return Prepared(sid, backend, req, TurnFrames(sid, det.label, model_chip(det)), notice, str(payload.get("message") or ""),
                     approvals=approvals and chat_native,
                     questions=bool(payload.get("interactive")) and caps.questions and chat_native,
                     inject=caps.inject and chat_native, hooks=hooks or Hooks())

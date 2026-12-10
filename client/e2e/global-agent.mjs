@@ -100,8 +100,10 @@ async function run() {
     await evaluate(send, `(() => { const box = ${claudeModel}.querySelector("input"); box.focus(); })()`);
     await send("Input.insertText", { text: "opus-x" });
     await evaluate(send, `${claudeModel}.querySelector("button").click()`);
-    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "Claude Code · opus-x"`,
+    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "opus-x"`,
       "在 ops 里给它指定的模型，模型位马上显示出来");
+    assert.ok((await evaluate(send, `document.querySelector(".cc-chip-model").title`)).includes("Claude Code · opus-x"),
+      "悬停提示写全「谁 · 模型」");
     await click(send, `${row("ivyea")} [data-act='select']`);
     await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "deepseek-v4-pro"`, "切回 IvyeaAgent 后模型位马上变回");
     assert.equal(await evaluate(send, `!!document.querySelector(".cc-chip-model .cc-chip-chev")`), true,

@@ -35,7 +35,7 @@ class TurnFrames:
     def __init__(self, session_id: str, agent_label: str, model_label: str = "") -> None:
         self.session_id = session_id
         self.agent_label = agent_label
-        #: 开跑事件里的「模型」：和任务台模型位同一个来源（global_agent.model_display）
+        #: 开跑事件里的「模型」：和任务台模型位同一个来源（global_agent.model_chip）
         self.model_label = model_label or agent_label
         self.text = ""
         self.steps: dict[str, dict[str, Any]] = {}

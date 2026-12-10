@@ -95,7 +95,14 @@ export async function setAgentModel(agent: AgentId, model: string): Promise<void
 }
 
 /** 任务台模型位：这条会话由谁跑、显示成什么、能不能逐轮选模型。普通用户也能读。 */
-export type ConsoleAgent = { agent: AgentId; label: string; display: string; per_turn_model: boolean; ready: boolean };
+export type ConsoleAgent = {
+  agent: AgentId; label: string;
+  /** 模型位上的字：模型名，不知道就是这家的名字。 */
+  chip: string;
+  /** 完整的「谁 · 模型」（悬停提示 / 悬浮球头部）。 */
+  display: string;
+  per_turn_model: boolean; ready: boolean;
+};
 
 /** sessionId 空 = 新开的任务（看全局智能体）；给了 = 这条会话归哪家。 */
 export async function getConsoleAgent(sessionId = ""): Promise<ConsoleAgent> {

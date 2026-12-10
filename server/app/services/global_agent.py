@@ -36,11 +36,21 @@ def overview(*, fresh: bool = False) -> dict[str, Any]:
     return {"current": current, "items": items, "vision": vision_router.describe()}
 
 
-def model_display(det: Detection) -> str:
-    """给人看的「谁 · 用什么模型」：在 ops 里单独指定过的优先，否则是探测到的它自己的默认。
-    任务台模型位、外部会话开跑事件都用这一个，免得发消息前后显示得不一样。"""
+def model_of(det: Detection) -> str:
+    """这一家实际用的模型：在 ops 里单独指定过的优先，否则是探测到的它自己的默认；都没有返回空。"""
     from app.services.agent_backends.settings import agent_model
-    model = agent_model(det.id) or det.model
+    return agent_model(det.id) or det.model
+
+
+def model_chip(det: Detection) -> str:
+    """任务台模型位上的字：模型名（和 IvyeaAgent 那枚一样只写模型，手机上才放得下），没有就写这家的名字。
+    任务台简报、外部会话开跑事件都用这一个，免得发消息前后显示得不一样。"""
+    return model_of(det) or det.label
+
+
+def model_display(det: Detection) -> str:
+    """完整的「谁 · 用什么模型」（悬停提示、悬浮球头部这种放得下的地方）。"""
+    model = model_of(det)
     return f"{det.label} · {model}" if model else det.label
 
 
@@ -62,7 +72,7 @@ def console_brief(session_id: str = "") -> dict[str, Any]:
         agent_id = next((i for i in registry.ids() if registry.get(i).capabilities().native_console), agent_id)
     det = registry.detect(agent_id)
     caps = registry.get(agent_id).capabilities()
-    return {"agent": agent_id, "label": det.label, "display": model_display(det),
+    return {"agent": agent_id, "label": det.label, "chip": model_chip(det), "display": model_display(det),
             "per_turn_model": bool(caps.native_console), "ready": det.ready}
 
 

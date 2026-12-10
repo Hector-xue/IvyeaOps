@@ -42,9 +42,9 @@ export function useConsoleModel(sessionId: string) {
     setAgentTakesAttachments(atLeast(ver, "1.15.3"));
     const b = brief.status === "fulfilled" ? brief.value : null;
     if (b && !b.per_turn_model) {
-      setModel(b.display || b.label);
+      setModel(b.chip || b.label);
       setModelSwitchable(false);
-      setModelLock({ hint: `这条由 ${b.label} 来跑，它用哪个模型在「系统配置 → 智能体」里指定`, section: "agents" });
+      setModelLock({ hint: `这条由 ${b.display} 来跑，它用哪个模型在「系统配置 → 智能体」里指定`, section: "agents" });
       return;
     }
     // 说原生协议的那家：显示它的主脑；≥ v1.15.4 认 payload.model，那枚 chip 才是真的选择器。

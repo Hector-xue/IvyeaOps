@@ -2084,7 +2084,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/ivyea-agent/console/agent", () => {
     const cur = GA_VIEW().items.find((r) => r.selected)!;
     const model = GA.models[cur.id] || String(cur.model || "");
-    return { agent: cur.id, label: cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
+    return { agent: cur.id, label: cur.label, chip: model || cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
              per_turn_model: !!cur.capabilities.native_console, ready: cur.ready };
   }],
   ["/health", { version: "1.6.1" }],
