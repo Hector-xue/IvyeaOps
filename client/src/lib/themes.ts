@@ -34,6 +34,12 @@ export type ThemeDef = {
    * 表现为「HSL 变量已经是浅色、`.dark` 还挂着」的撕裂。
    */
   mode: ThemeMode;
+  /**
+   * 主题家族：同一家族共用一整层精装规则（选择器写 `[data-family="x"]`），各自只换调色板。
+   * 常春藤的精装层（refine.css，近 300 条规则）以前把两个主题 id 写死在每条选择器里，
+   * 加一套同家族主题就得逐条加 id —— 现在加主题只要在这里标 family，再给自己一份调色板。
+   */
+  family?: "ivy";
 };
 
 export const THEMES: readonly ThemeDef[] = [
@@ -44,8 +50,10 @@ export const THEMES: readonly ThemeDef[] = [
   // 常春藤两套：形状层与琉璃共用（见 lucent-tokens.css 末尾），精装规则（refine.css）两套共用。
   // 「白」2026-12-03 起是默认：内容区和侧栏都是纯白，层次只靠发丝线和选中态的浅绿；
   // 「绿」是之前的默认：浅薄荷侧栏 + 近白冷灰底 + 板块顶部色调。两套只差底色令牌。
-  { id: "ivy-white",     name: "常春藤·白", icon: "❧", accent: "#3d5a2a", mode: "light" },
-  { id: "ivy-light",     name: "常春藤·绿", icon: "❦", accent: "#3d5a2a", mode: "light" },
+  { id: "ivy-white",     name: "常春藤·白", icon: "❧", accent: "#3d5a2a", mode: "light", family: "ivy" },
+  { id: "ivy-light",     name: "常春藤·绿", icon: "❦", accent: "#3d5a2a", mode: "light", family: "ivy" },
+  // 朱墨：常春藤家族（共用精装层），换成 VibeBar 那套冷灰底 + 墨色选中 + 朱色数据。浅色。见 zhumo-tokens.css。
+  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "ivy" },
   { id: "quiet-light",   name: "静谧·浅", icon: "○", accent: "#16a34a", mode: "light" },
   { id: "quiet-dark",    name: "静谧·深", icon: "●", accent: "#4ade80", mode: "dark"  },
   // 门道两套：同一套调色板 + 线条直角风。
@@ -177,7 +185,7 @@ export function themeSkin(id: string | null | undefined): "flat" | "quiet" | "lu
   const themeId = getTheme(id).id;
   if (themeId.startsWith("mendao-")) return "flat";
   if (themeId.startsWith("quiet-")) return "quiet";
-  if (themeId.startsWith("lucent-") || themeId.startsWith("ivy-")) return "lucent";
+  if (themeId.startsWith("lucent-") || getTheme(themeId).family === "ivy") return "lucent";
   return "classic";
 }
 
@@ -186,6 +194,10 @@ export function applyThemeAttrs(id: string): void {
   const root = document.documentElement;
   root.setAttribute("data-theme", id);
   root.setAttribute("data-skin", themeSkin(id));
+  // 家族：精装层按它挂规则（见 ThemeDef.family）。不属于任何家族的主题要摘掉，否则换主题后旧家族的规则还挂着
+  const family = getTheme(id).family;
+  if (family) root.setAttribute("data-family", family);
+  else root.removeAttribute("data-family");
   // 让浏览器自带控件（滚动条、表单、日期选择器）也跟着走。少了它，
   // 浅色主题上会冒出一条深色滚动条。
   root.style.colorScheme = themeMode(id);

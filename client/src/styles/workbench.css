@@ -122,7 +122,7 @@
    "哪一步在做"这些真信息，不是装饰。换成 #5B9334 之后是 3.5:1（纯白底 3.7:1）。
    月岩自己那份 --ivy 留在下面的块里（同值），改动前后逐字一致。 */
 [data-theme=quiet-light],[data-theme=mendao-light],[data-theme=lucent-light]{--ivy:#5B9334}
-:is([data-theme="ivy-light"],[data-theme="ivy-white"]){--ivy:#3d5a2a}
+[data-family="ivy"]{--ivy:#3d5a2a}
 
 /* ── Moonstone (light) ── */
 [data-theme=light]{
@@ -445,7 +445,7 @@
  *    lucent-skin.css 按元素点名分配。
  * ═══════════════════════════════════════════════════════════════════════ */
 [data-theme="lucent-light"],
-:is([data-theme="ivy-light"],[data-theme="ivy-white"]),
+[data-family="ivy"],
 [data-theme="lucent-dark"]{
   /* 四级表面：全部不透明（半透明只出现在材质那四档里，见 lucent-tokens.css） */
   --bg:var(--lc-canvas);--bg1:var(--lc-paper);--bg2:var(--lc-wash);--bg3:var(--lc-sink);

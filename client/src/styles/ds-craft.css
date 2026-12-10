@@ -555,7 +555,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .dsx-btn.sm:not(#ds-x) { border-radius: 8px !important; }
 
 /* 侧栏与内容区：常春藤下两者底色只差一点点，用一条发丝线分开，不再连成一片 */
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app > .sb { box-shadow: inset -1px 0 0 var(--x-line); }
+:root[data-family="ivy"] .app > .sb { box-shadow: inset -1px 0 0 var(--x-line); }
 
 /* ── 12. 窄屏 ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
@@ -1072,6 +1072,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .ibx-ic.connection { color: var(--x-bad); background: var(--x-bad-soft); }
 .ibx-ic.alert { color: var(--x-info); background: var(--x-info-soft); }
 .ibx-ic.schedule { color: var(--x-brand); background: var(--x-brand-soft); }
+.ibx-ic.quota { color: var(--x-warn); background: var(--x-warn-soft); }
 .ibx-item.crit .ibx-ic { color: var(--x-bad); background: var(--x-bad-soft); }
 .ibx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ibx-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1514,7 +1515,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
    一支更饱和的常春藤绿。只改 ivy-light 的颜色通道，其余主题不动；
    官网那套 Ivyea Kit 不从这里同步，也不受影响。
    新品牌绿 #188042 压白字对比度约 5:1；图表第一系列同步换成它（dataviz 校验器四色全过）。 */
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   --lc-c-canvas: 255 255 255;
   --lc-c-paper:  255 255 255;
   --lc-c-wash:   243 245 244;
@@ -1538,7 +1539,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
   --x-ink-2: rgb(66 74 70);
   --x-ink-3: rgb(104 112 108);
   --x-brand: rgb(0 135 60);
-  --x-brand-soft: rgb(0 135 60 / .09);
+  --x-brand-soft: rgb(var(--lc-c-brand) / .09);
   --x-brand-line: rgb(0 135 60 / .32);
   --x-good: #00873c;
   --x-shadow-rgb: 16 24 20;
@@ -1549,11 +1550,11 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* 侧栏：纯白，和浅灰内容区之间一条极淡的线 —— 三层（侧栏 / 底 / 卡）一眼分得开 */
 @media (min-width: 901px) {
-  html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
+  html[data-family="ivy"] .app > .sb { background: #fff !important; box-shadow: inset -1px 0 0 rgb(13 18 16 / .08) !important; }
 }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active { background: rgb(0 135 60 / .09) !important; color: rgb(0 135 60) !important; font-weight: 600; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni.active svg { color: rgb(0 135 60) !important; }
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
+html[data-family="ivy"] .sb .ni.active { background: rgb(var(--lc-c-brand) / .09) !important; color: rgb(var(--lc-c-brand)) !important; font-weight: 600; }
+html[data-family="ivy"] .sb .ni.active svg { color: rgb(var(--lc-c-brand)) !important; }
+html[data-family="ivy"] .sb .ni:hover:not(.active) { background: rgb(13 18 16 / .045) !important; }
 
 /* 按钮：次要按钮一律白底 + 细边 + 轻投影，不再有「贴在背景上的文字」。
    ghost 只在卡片里当文字按钮用；放在页头、工具行这些灰底上时自动变成次要按钮。 */
@@ -1625,7 +1626,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .sb .ni:hover:not(.ac
 .lxd-audit-hint { flex: 1; font-size: 13px; color: var(--x-ink-3); }
 @media (max-width: 760px) { .lxd { grid-template-columns: 1fr; } .lxd-nav { position: static; flex-direction: row; overflow-x: auto; } }
 /* 弹窗本身：左侧导航和内容区同一套语言 */
-html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.active { background: var(--x-brand-soft) !important; color: var(--x-brand) !important; font-weight: 600; }
+html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-soft) !important; color: var(--x-brand) !important; font-weight: 600; }
 .lx-tools-body { background: var(--x-canvas); }
 
 .lxc { display: flex; flex-direction: column; gap: 14px; }
@@ -2688,7 +2689,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
     radial-gradient(520px 280px at 100% 120%, rgb(47 191 113 / .30), transparent 70%),
     radial-gradient(360px 220px at 0% -30%, rgb(255 255 255 / .9), transparent 70%),
     linear-gradient(135deg, #dcf2e4 0%, #eaf7ef 50%, #f5fbf7 100%);
-  box-shadow: inset 0 0 0 1px rgb(18 161 80 / .16), 0 1px 2px rgb(16 60 36 / .05), 0 10px 28px -16px rgb(16 60 36 / .22);
+  box-shadow: inset 0 0 0 1px rgb(var(--rf-fill-rgb, 18 161 80) / .16), 0 1px 2px rgb(16 60 36 / .05), 0 10px 28px -16px rgb(16 60 36 / .22);
 }
 .bi-hero-main { display: flex; flex-direction: column; justify-content: center; gap: 6px; min-width: 0; }
 .bi-hero-label { font-size: 13px; font-weight: 500; color: #3a5a47; }
@@ -2696,7 +2697,7 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
 .bi-hero-num { font-size: 34px; line-height: 42px; font-weight: 700; letter-spacing: 0; color: #0f1a14; }
 .bi-hero-delta { font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 999px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .bi-hero-delta small { font-weight: 400; opacity: .8; font-size: 12px; }
-.bi-hero-delta.good { background: #fff; color: #00753a; box-shadow: inset 0 0 0 1px rgb(18 161 80 / .22); }
+.bi-hero-delta.good { background: #fff; color: var(--rf-on-soft, #00753a); box-shadow: inset 0 0 0 1px rgb(var(--rf-fill-rgb, 18 161 80) / .22); }
 .bi-hero-delta.bad { background: #fff; color: #c4262c; box-shadow: inset 0 0 0 1px rgb(229 72 77 / .25); }
 .bi-hero-delta.flat { background: rgb(255 255 255 / .8); color: #565b61; box-shadow: inset 0 0 0 1px rgb(16 60 36 / .1); }
 .bi-hero-subs { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 8px; }
@@ -2704,9 +2705,9 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
 .bi-hero-subs small { font-size: 12px; color: #4d6a58; }
 .bi-hero-subs b { font-size: 16px; font-weight: 600; color: #0f1a14; }
 .bi-hero-viz { position: relative; display: flex; align-items: flex-end; gap: 3px; min-height: 104px; }
-.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #2fbf71, #12a150); }
-.bi-hero-viz i.last { background: linear-gradient(180deg, #12a150, #00873c); }
-.bi-hero-viz.empty i { background: rgb(18 161 80 / .16); }
+.bi-hero-viz i { flex: 1; min-width: 2px; max-width: 14px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--rf-fill-2, #2fbf71), var(--rf-fill, #12a150)); }
+.bi-hero-viz i.last { background: linear-gradient(180deg, var(--rf-fill, #12a150), var(--rf-g600, #00873c)); }
+.bi-hero-viz.empty i { background: rgb(var(--rf-fill-rgb, 18 161 80) / .16); }
 .bi-hero-empty {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); white-space: nowrap;
   font-size: 13px; color: #3a3d41; padding: 5px 12px; border-radius: 999px; background: rgb(255 255 255 / .92);

@@ -33,7 +33,7 @@
  * ============================================================================ */
 
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   /* --- 四级表面：全部不透明。半透明只出现在材质那四档里 --- */
   --lc-c-canvas: 255 255 255;   /* 内容区：纸 */
   --lc-c-paper:  244 246 249;   /* 侧栏 / 浮层 / 底座的**底**（材质盖在它上面） */
@@ -123,7 +123,7 @@
  * 表面、50~200 当文字，不能因为是深色主题就把阶倒过来。
  */
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   --ag-n50:  255 255 255;   /* canvas */
   --ag-n100: 244 246 249;   /* paper */
   --ag-n200: 229 232 237;   /* hair */
@@ -153,7 +153,7 @@
 /* ── 可直接使用的 rgb() 别名 ─────────────────────────────────────────────
    两套共用这一份：它们引用的是 --lc-c-*，自动跟着深浅走。 */
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]),
+:root[data-family="ivy"],
 :root[data-theme="lucent-dark"] {
   --lc-canvas:     rgb(var(--lc-c-canvas));
   --lc-paper:      rgb(var(--lc-c-paper));
@@ -189,7 +189,7 @@
  * 看起来像蒙了层雾而不是透过玻璃。180% 是让底下的绿仍然是绿的下限。
  */
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   --lc-mat-thick:     rgb(var(--lc-c-paper) / .72);
   --lc-mat-regular:   rgb(var(--lc-c-paper) / .80);
   --lc-mat-thin:      rgb(var(--lc-c-sink) / .72);
@@ -205,7 +205,7 @@
   --lc-mat-edge:      inset 0 0 0 .5px rgb(255 255 255 / .10);
 }
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]),
+:root[data-family="ivy"],
 :root[data-theme="lucent-dark"] {
   --lc-blur-thick:     saturate(180%) blur(30px);
   --lc-blur-regular:   saturate(190%) blur(40px);
@@ -225,7 +225,7 @@
  *      浮起来的面的上沿会被照亮。这是深色 UI 里唯一可靠的"抬起"信号。
  */
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   --e0: none;
   --e1: 0 .5px 1px rgb(var(--lc-c-shadow) / .05), 0 1px 3px rgb(var(--lc-c-shadow) / .06);
   --e2: 0 1px 2px  rgb(var(--lc-c-shadow) / .06), 0 4px 12px rgb(var(--lc-c-shadow) / .08);
@@ -251,7 +251,7 @@
  * 三档时长对应三种尺度的位移距离 —— 时长该跟距离走，不是所有动画都 200ms。
  */
 :root[data-theme="lucent-light"],
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]),
+:root[data-family="ivy"],
 :root[data-theme="lucent-dark"] {
   --r-xs: 6px;    /* 芯片 / 标签 / 小徽标 */
   --r-sm: 8px;    /* 按钮 / 输入框 / 列表项 */
@@ -277,7 +277,7 @@
  *   ink 16.9 · muted 8.6 · faint 5.6（对内容面 #fcfdfa）。
  * 品牌色在白底上 7.6:1，填充和文字可以用同一支，不再需要压深一档的文字绿。
  * ========================================================================== */
-:root:is([data-theme="ivy-light"],[data-theme="ivy-white"]) {
+:root[data-family="ivy"] {
   --lc-c-canvas: 252 253 250;   /* 内容面 = Kit --ik-white */
   --lc-c-paper:  247 248 243;   /* 侧栏 / 浮层 = Kit --ik-paper */
   --lc-c-wash:   239 242 232;   /* 输入框底 / hover / 表头 = Kit --ik-paper-2 */

@@ -17,6 +17,7 @@ import {
 } from "../../api/client";
 import { getAiLog, type AiCall } from "../../api/settings";
 import { errText } from "../../lib/errText";
+import QuotaPanel from "../../components/quota/QuotaPanel";
 
 function color(v: number, warn: number, danger: number) {
   return v > danger ? "var(--red)" : v > warn ? "var(--amber)" : "var(--acc)";
@@ -477,6 +478,9 @@ export default function ServerMonitor() {
         )}
       </div>
 
+      {/* AI 命令行订阅额度（Claude Code / Codex / Antigravity / Grok）—— 独立组件，自己取数 */}
+      <QuotaPanel />
+
       {/* Token Usage */}
       {tokenUsage ? <TokenUsagePanel data={tokenUsage} /> : (
         <>
@@ -559,7 +563,8 @@ function Gauge({
   display?: string;
 }) {
   return (
-    <div className="gauge-row">
+    // is-warn / is-bad 给主题用（朱墨把常态条压成墨色、只让越线的条带状态色）；别的主题不认这两个类
+    <div className={"gauge-row" + (color === "var(--red)" ? " is-bad" : color === "var(--amber)" ? " is-warn" : "")}>
       <div className="gauge-label">{label}</div>
       <div className="gauge-bar">
         <div className="gauge-fill" style={{ width: `${pct}%`, background: FILL[color] || color }} />

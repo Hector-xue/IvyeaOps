@@ -33,10 +33,21 @@ _TS = _CLIENT / "src" / "lib" / "themes.ts"
 _TOKEN_FILES = [
     _CLIENT / "src" / "styles" / "mendao-tokens.css",   # 门道 + 静谧
     _CLIENT / "src" / "styles" / "lucent-tokens.css",   # 琉璃
+    _CLIENT / "src" / "styles" / "zhumo-tokens.css",    # 朱墨（常春藤家族）—— 放在 lucent 之后，覆盖家族的通道值
 ]
 
 # 选择器里的主题名：`[data-theme=light]` 和 `[data-theme="mendao-light"]` 都要认
 _SEL = re.compile(r"\[data-theme=\"?([\w-]+)\"?\]")
+# 主题家族：`[data-family="ivy"]` 等于点名了注册表里 family: "ivy" 的每一套
+_FAM = re.compile(r"\[data-family=\"?([\w-]+)\"?\]")
+
+
+def _families() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for tid, fields in _ts_themes().items():
+        if fields.get("family"):
+            out.setdefault(fields["family"], []).append(tid)
+    return out
 
 
 def _collect(text: str, into: dict[str, dict[str, str]]) -> None:
@@ -58,6 +69,10 @@ def _collect(text: str, into: dict[str, dict[str, str]]) -> None:
         if not decls:
             continue
         names = _SEL.findall(sel)
+        for fam in _FAM.findall(sel):
+            members = _families().get(fam)
+            assert members, f"CSS 里用了主题家族 {fam!r}，但 lib/themes.ts 里没有主题标 family: \"{fam}\""
+            names += members
         if ":root" in sel and not names:
             names = ["*"]          # `*` = 所有主题共享的底
         for n in names:
@@ -212,3 +227,80 @@ def test_migration_only_runs_once():
     assert set_v < set_theme, "必须先写迁移版本号，再改主题"
     # v4（常春藤）只迁停在上一个默认值（琉璃·浅）上的人；手动挑过别的主题的不碰。
     assert 'current !== "lucent-light"' in body, "只该迁移停在上一个默认主题上的用户"
+
+
+def test_family_rules_do_not_name_member_themes():
+    """家族共用的规则只许写 `[data-family=…]`，不许把成员主题的 id 逐个列进选择器。
+
+    常春藤精装层曾把两个 id 写死在近 300 条选择器里，加第三套同家族主题就得逐条改；
+    调色板块（`--lc-c-*` 这些变量）按主题点名是对的，规则不行。
+    """
+    fams = _families()
+    styles = _CLIENT / "src" / "styles"
+    bad = []
+    for f in sorted(styles.glob("*.css")):
+        text = re.sub(r"/\*.*?\*/", "", f.read_text(encoding="utf-8"), flags=re.S)
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", text, re.S):
+            sel, body = m.group(1), m.group(2)
+            named = set(_SEL.findall(sel))
+            # 只点名一套 = 那一套自己的特例（常春藤·白的纯白底），是对的；同一家族点名两套以上 = 在手抄家族
+            listing = any(len(named & set(ids)) >= 2 for ids in fams.values())
+            only_vars = all(d.strip().startswith("--") for d in body.split(";") if d.strip())
+            if listing and not only_vars:
+                bad.append(f"{f.name}: {sel.strip()[:80]}")
+    assert not bad, "这些规则把家族成员的 id 写进了选择器，改成 [data-family=…]：\n" + "\n".join(bad[:20])
+
+
+_LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b\d{1,3}\s+\d{1,3}\s+\d{1,3}\b|rgba?\(\s*\d")
+# 代码高亮的几种颜色与主题色相无关，家族成员共用
+_SHARED_OK = ("--lc-c-syn-",)
+
+
+def _chromatic(value: str) -> bool:
+    for h in re.findall(r"#([0-9a-fA-F]{6})\b", value):
+        r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+        if max(r, g, b) - min(r, g, b) > 12:
+            return True
+    for r, g, b in re.findall(r"\b(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\b", value):
+        if max(int(r), int(g), int(b)) - min(int(r), int(g), int(b)) > 12:
+            return True
+    return False
+
+
+def test_family_member_with_own_palette_overrides_every_tinted_token():
+    """家族成员如果换了主色（朱墨之于常春藤），家族块里每个写死成「带色相」颜色的变量都要自己再定义一遍。
+
+    漏一个就透出原家族的颜色：朱墨刚做出来时热力图、侧栏发丝线、登录页、/agents 的中性阶都还是绿的。
+    """
+    fams = _families()
+    ts = _ts_themes()
+    styles = _CLIENT / "src" / "styles"
+    family_vars: dict[str, dict[str, str]] = {}
+    own_vars: dict[str, set[str]] = {}
+    for f in sorted(styles.glob("*.css")):
+        text = re.sub(r"/\*.*?\*/", "", f.read_text(encoding="utf-8"), flags=re.S)
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", text, re.S):
+            sel = m.group(1).strip().splitlines()[-1].strip()
+            decls = {k.strip(): v.strip() for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+)", m.group(2))}
+            if not decls:
+                continue
+            fam = re.fullmatch(r"(?::root|html)?\[data-family=\"?([\w-]+)\"?\]", sel)
+            if fam:
+                family_vars.setdefault(fam.group(1), {}).update(decls)
+                continue
+            for part in sel.split(","):
+                own = re.fullmatch(r"\s*(?::root|html)?\[data-theme=\"?([\w-]+)\"?\]\s*", part)
+                if own:
+                    own_vars.setdefault(own.group(1), set()).update(decls)
+    problems = []
+    for fam, members in fams.items():
+        base = family_vars.get(fam, {})
+        base_acc = (ts[members[0]].get("accent") or "").lower()
+        tinted = {k for k, v in base.items() if _LITERAL.search(v) and _chromatic(v) and not k.startswith(_SHARED_OK)}
+        for tid in members:
+            if (ts[tid].get("accent") or "").lower() == base_acc:
+                continue            # 和家族同一主色：沿用家族的颜色就是对的
+            missing = sorted(tinted - own_vars.get(tid, set()))
+            if missing:
+                problems.append(f"{tid} 没覆盖：{', '.join(missing)}")
+    assert not problems, "\n".join(problems)

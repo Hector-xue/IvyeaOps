@@ -1,0 +1,113 @@
+/* 服务器监控 → AI 额度（components/quota）。
+   版式参照 VibeBar：左一块 180° 分段仪表看最紧的一家，右边每家一张卡、每个窗口一条斜纹槽进度条。
+   颜色全走主题令牌：数据高亮 = --rf-fill（常春藤是绿、朱墨是朱红，其余主题回落到品牌色），
+   槽 = --zm-hatch（朱墨的斜纹；其余主题回落到同色系的淡斜纹）。 */
+.qp {
+  --qp-hi: var(--rf-fill, var(--x-brand));
+  --qp-hi-2: var(--zm-obsidian, var(--qp-hi));   /* 同一张卡里第二条起（朱墨：墨色；其余主题同第一条） */
+  --qp-off: color-mix(in srgb, var(--x-ink) 11%, transparent);
+  --qp-track: var(--zm-hatch, repeating-linear-gradient(-45deg,
+      color-mix(in srgb, var(--x-ink) 13%, transparent) 0 2px,
+      color-mix(in srgb, var(--x-ink) 5%, transparent) 2px 6px));
+  margin-bottom: 14px;
+}
+.qp-hd { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.qp-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qp-meta { font-size: 12px; color: var(--x-ink-3); font-variant-numeric: tabular-nums; }
+.qp-btn, .qp-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid var(--x-line-2, var(--x-line)); background: var(--x-card);
+  color: var(--x-ink); font: inherit; font-size: 12.5px; cursor: pointer; transition: background-color .12s, border-color .12s;
+}
+.qp-btn:hover:not(:disabled), .qp-chip:hover:not(:disabled) { background: var(--x-hover); }
+.qp-btn:disabled, .qp-chip:disabled { opacity: .55; cursor: default; }
+.qp-btn.primary { background: var(--x-brand); border-color: var(--x-brand); color: #fff; }
+.qp-chip { color: var(--x-ink-2); }
+.qp-chip.on { color: var(--x-ink); }
+.qp-chip.on::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--x-good); }
+.qp-spin { animation: qp-spin .9s linear infinite; }
+@keyframes qp-spin { to { transform: rotate(360deg); } }
+.qp-alert { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--x-r-ctl, 8px); font-size: 12.5px;
+  color: var(--x-warn); background: var(--x-warn-soft); }
+.qp-skel { height: 220px; border-radius: var(--x-r-card, 14px); background: var(--x-wash); }
+.qp-empty { padding: 28px 22px; border-radius: var(--x-r-card, 14px); background: var(--x-card); border: 1px solid var(--x-line);
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.qp-empty p { margin: 0; color: var(--x-ink-2); font-size: 13px; }
+
+.qp-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.qp-focus, .qp-card {
+  background: var(--x-card); border: 1px solid var(--x-line); border-radius: var(--x-r-card, 14px);
+  box-shadow: var(--x-shadow, none);
+}
+.qp-focus { padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+.qp-focus-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.qp-focus-hd b { font-size: 14px; font-weight: 600; }
+.qp-focus-hd span { font-size: 12px; color: var(--x-ink-3); }
+
+/* 仪表 */
+.qg { position: relative; display: flex; flex-direction: column; align-items: center; }
+.qg svg { width: 100%; max-width: 260px; height: auto; display: block; }
+.qg-tick { stroke: var(--qp-off); stroke-width: 5; stroke-linecap: round; transition: stroke .3s; }
+.qg-tick.on { stroke: var(--qp-hi); }
+.qg-warn .qg-tick.on { stroke: var(--x-warn); }
+.qg-bad .qg-tick.on { stroke: var(--x-bad); }
+.qg-center { position: absolute; left: 0; right: 0; top: 44%; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.qg-num { font-size: 40px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--x-ink); }
+.qg-num small { font-size: 16px; font-weight: 500; margin-left: 2px; color: var(--x-ink-3); }
+.qg-cap { font-size: 12px; color: var(--x-ink-3); }
+.qg-sub { margin-top: 2px; font-size: 12.5px; color: var(--x-ink-2); font-variant-numeric: tabular-nums; }
+
+.qp-thr { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--x-line); font-size: 12.5px; color: var(--x-ink-2); }
+.qp-thr > span { margin-right: 4px; }
+.qp-thr i { font-style: normal; font-variant-numeric: tabular-nums; padding: 1px 8px; border-radius: 999px; background: var(--x-wash); color: var(--x-ink); }
+.qp-thr-in { width: 96px; height: 26px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--x-line-2, var(--x-line)); background: var(--x-card); color: var(--x-ink); font: inherit; font-size: 12.5px; }
+.qp-link { border: 0; background: none; padding: 0 2px; font: inherit; font-size: 12.5px; color: var(--x-brand); cursor: pointer; }
+.qp-link.muted { color: var(--x-ink-3); }
+.qp-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--x-ink-3); }
+
+/* 每家一张卡 */
+.qp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.qp-card { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; text-align: left;
+  transition: border-color .15s, box-shadow .15s; min-width: 0; }
+.qp-card:hover { border-color: var(--x-line-2, var(--x-line)); }
+.qp-card.on { border-color: color-mix(in srgb, var(--x-ink) 55%, transparent); }
+.qp-card:focus-visible { outline: 2px solid var(--x-brand); outline-offset: 2px; }
+.qp-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.qp-mono { width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center;
+  font-size: 13px; font-weight: 600; color: var(--x-ink); background: var(--x-wash); border: 1px solid var(--x-line); }
+.qp-card.on .qp-mono { background: var(--x-ink); color: var(--x-card); border-color: var(--x-ink); }
+.qp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.qp-name b { font-size: 13.5px; font-weight: 600; }
+.qp-name small { font-size: 11.5px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qp-left, .qp-tag { flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; padding: 2px 9px; border-radius: 999px; background: var(--x-wash); color: var(--x-ink-2); }
+.qp-left.lv-ok { color: var(--x-ink); }
+.qp-left.lv-warn { color: var(--x-warn); background: var(--x-warn-soft); }
+.qp-left.lv-bad, .qp-tag.bad { color: var(--x-bad); background: var(--x-bad-soft); }
+
+.qp-win { display: flex; flex-direction: column; gap: 5px; }
+.qp-win-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12.5px; color: var(--x-ink-2); }
+.qp-win-top b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--x-ink); }
+.qp-win-top b.lv-warn { color: var(--x-warn); }
+.qp-win-top b.lv-bad { color: var(--x-bad); }
+.qp-bar { display: block; height: 8px; border-radius: 999px; background: var(--qp-track); overflow: hidden; }
+.qp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--qp-hi); transition: width .4s var(--x-ease, ease); }
+.qp-win + .qp-win .qp-bar.lv-ok i { background: var(--qp-hi-2); }
+.qp-bar.lv-warn i { background: var(--x-warn); }
+.qp-bar.lv-bad i { background: var(--x-bad); }
+.qp-win-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--x-ink-3); font-variant-numeric: tabular-nums; }
+.qp-win-foot span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qp-win-foot span:last-child { flex-shrink: 0; }
+
+.qp-note, .qp-err p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--x-ink-2); }
+.qp-err p b { font-weight: 600; color: var(--x-ink); }
+.qp-err .qp-next { margin-top: 2px; color: var(--x-ink-3); }
+.qp-raw-btn { margin-top: 4px; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--x-ink-3); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.qp-raw { margin: 6px 0 0; padding: 8px 10px; max-height: 160px; overflow: auto; border-radius: 8px; background: var(--x-wash);
+  font-family: var(--mono, ui-monospace, monospace); font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; color: var(--x-ink-2); }
+.qp-time { font-size: 11px; color: var(--x-ink-3); margin-top: auto; }
+
+@media (max-width: 760px) {
+  .qp-grid { grid-template-columns: minmax(0, 1fr); }
+  .qp-list { grid-template-columns: minmax(0, 1fr); }
+  .qp-hd { align-items: flex-start; }
+}

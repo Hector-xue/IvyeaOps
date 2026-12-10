@@ -85,6 +85,9 @@ GET /api/monitor/processes | monitor.processes | R0 | 进程列表 | 服务器�
 POST /api/monitor/processes/stop | monitor.stop | R4 | 停止进程/服务 | 会直接停掉线上服务，只能在服务器监控页由人操作
 POST /api/monitor/processes/start | monitor.start | R4 | 启动服务 | 启停服务只能在服务器监控页由人操作
 GET /api/monitor/token-usage | monitor.token_usage | R0 | Token 用量 | 各来源 Token 用量与费用 | legacy=monitor_token_usage
+GET /api/monitor/quota | monitor.quota | R0 | AI 额度 | 各家 AI 命令行（Claude Code / Codex / Antigravity / Grok）的订阅额度：每个窗口剩多少、多久后重置；读不到时给原因和下一步（读缓存，不起进程）
+POST /api/monitor/quota/refresh | monitor.quota_refresh | R1 | 刷新 AI 额度 | 马上起各家命令行重读一遍额度（不花额度；10 秒冷却，最慢约 1 分钟）
+POST /api/monitor/quota/settings | monitor.quota_settings | R2 | 改额度监控设置 | 开关后台自动刷新、改低额度提醒阈值（百分数列表）
 GET /api/skill/stats | skill.stats | R0 | 技能库概况 | 技能总数、分类、最近改动
 GET /api/skill/list | skill.list | R0 | 技能列表 | 列出/搜索技能库
 GET /api/skill/item/{name:path} | skill.get | R0 | 技能详情 | 读一个技能的全文与附属文件清单

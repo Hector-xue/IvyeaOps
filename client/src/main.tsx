@@ -29,6 +29,9 @@ import "./styles/selection.css";
 import "./styles/insight.css";
 // v4 常春藤精装层：只管 ivy-light，必须最后加载。见 refine.css 顶部说明与 ADR-0053。
 import "./styles/refine.css";
+// 朱墨（常春藤家族的第三套调色板）：令牌 + 少量结构改写，必须在 refine.css 之后。见 zhumo-tokens.css 顶部。
+import "./styles/zhumo-tokens.css";
+import "./styles/zhumo-skin.css";
 import { applyAppearance } from "./lib/appearance";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
 

@@ -410,6 +410,14 @@ async def lifespan(app: FastAPI):
         _health_task = None
         logger.warning("source health scheduler skipped: %s", e)
 
+    # AI 命令行额度：随机 20–40 分钟读一次（服务器监控 → AI 额度），可在面板上关掉。
+    try:
+        from app.services.quota.service import scheduler_loop as _quota_loop
+        _quota_task = None if skip_bg else asyncio.create_task(_quota_loop(), name="quota-monitor")
+    except Exception as e:
+        _quota_task = None
+        logger.warning("quota scheduler skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -446,7 +454,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task):
+                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):

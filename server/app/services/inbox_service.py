@@ -7,6 +7,7 @@
 * ASIN 异动（价格 / 排名 / 评论数变了）—— 市场看板顶上那一条
 * 定时任务跑完或跑挂了 —— 定时任务页里点开历史才看得到
 * 数据源连不上（这次领星就是）—— 哪儿都不说，面板静静地空着
+* AI 命令行的订阅额度快用完了 —— 服务器监控 → AI 额度
 
 这里只做**聚合与已读**，不复制任何一份数据：每次打开都从各自的真相源现读。
 各来源读失败互不影响 —— 收件箱本身不能因为某一路坏了就打不开。
@@ -179,6 +180,12 @@ def _source_health() -> List[Dict[str, Any]]:
     return out
 
 
+def _quota() -> List[Dict[str, Any]]:
+    """AI 命令行额度跌到阈值（只读缓存，不起进程；口径在 quota.service.low_windows）。"""
+    from app.services.quota import service as quota
+    return quota.inbox_items()
+
+
 def _alerts() -> List[Dict[str, Any]]:
     """近 7 天的 ASIN 异动（口径在 watchlist.asins.recent_alert_items，自动化页和报告引擎也用它）。"""
     from app.services.watchlist import asins
@@ -282,6 +289,7 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     run("alerts", _alerts)
     if is_admin:
         run("source_health", _source_health)
+        run("quota", _quota)
     run("schedules", lambda: _schedule_runs(principal, is_admin))
     if _can_see_mail(is_admin):
         run("mail", _mail)

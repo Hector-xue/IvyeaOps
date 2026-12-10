@@ -1,0 +1,90 @@
+/* 朱墨 —— 只改常春藤精装层里写成「结构」的几处（颜色全在 zhumo-tokens.css）
+ * 提权与 ivy-white 那组同档（:not(#rf):not(#rw)），本文件在 refine.css 之后加载，同档时后者胜。
+ * 写注释别在正文里写星号紧跟斜杠（有测试拦）。 */
+
+/* ── 底：冷浅灰，关掉常春藤的板块色调光晕 ── */
+html[data-theme="zhumo-light"] .app .content:not(#rf):not(#rw),
+html[data-theme="zhumo-light"] .app .content[data-tone]:not(.content-terminal):not(#rf):not(#rw) {
+  background: var(--rf-canvas) !important;
+  background-image: none !important;
+}
+html[data-theme="zhumo-light"] .app .topbar:not(#rf):not(#rw) { background: var(--rf-canvas) !important; }
+
+/* ── 侧栏：纯白一条，和灰底靠色差分开；选中项是实心墨，「新建任务」是描边按钮 ── */
+html[data-theme="zhumo-light"] .app > .sb:not(#rf):not(#rw) {
+  background: #ffffff !important;
+  border-right: 1px solid var(--x-line) !important;
+  box-shadow: none !important;
+  --rf-hover: rgb(20 21 24 / .045);
+}
+html[data-theme="zhumo-light"] .app > .sb .ni:not(#rf):not(#rw):hover:not(.active),
+html[data-theme="zhumo-light"] .app > .sb .sb-acct:not(#rf):not(#rw):hover { background: rgb(20 21 24 / .045) !important; }
+html[data-theme="zhumo-light"] .app > .sb .ni.active:not(#rf):not(#rw) {
+  background: var(--zm-obsidian) !important; color: #ffffff !important; font-weight: 600 !important;
+  box-shadow: 0 4px 12px rgb(19 20 22 / .16) !important;
+}
+html[data-theme="zhumo-light"] .sb .ni.active::before { display: none !important; }
+html[data-theme="zhumo-light"] .app > .sb .ni.active:not(#rf):not(#rw) :is(.ic, .ic svg) { color: #ffffff !important; }
+html[data-theme="zhumo-light"] .app > .sb .ni.active:not(#rf):not(#rw) .ni-count { background: rgb(255 255 255 / .16) !important; color: #fff !important; }
+html[data-theme="zhumo-light"] .app > .sb .ni-count:not(#rf):not(#rw) { background: var(--rf-neutral-bg) !important; }
+html[data-theme="zhumo-light"] .app > .sb .ni.ni-action:not(#rf):not(#rw) {
+  background: #ffffff !important; color: var(--rf-ink-1) !important; font-weight: 600 !important;
+  box-shadow: inset 0 0 0 1px var(--x-line-2), 0 1px 3px rgb(15 23 42 / .06) !important;
+}
+html[data-theme="zhumo-light"] .app > .sb .ni.ni-action:not(#rf):not(#rw):hover { background: var(--rf-wash) !important; }
+html[data-theme="zhumo-light"] .app > .sb .ni.ni-action:not(#rf):not(#rw) .ic svg { color: var(--rf-fill) !important; }
+
+/* ── 卡片：大圆角、几乎无阴影、极淡描边 ── */
+html[data-theme="zhumo-light"] .content .dsx-card:not(#rf):not(#rw) {
+  border-radius: var(--x-r-card) !important;
+  border-color: var(--x-line) !important;
+  box-shadow: var(--rf-sh-xs) !important;
+}
+
+/* ── 分段控件：胶囊轨道，选中项实心墨 ── */
+html[data-theme="zhumo-light"] .content :is(.dsx-seg, .itx-seg, .rf-seg):not(#rf):not(#rw) {
+  background: #eceef2 !important; border-radius: 999px !important; padding: 3px !important;
+}
+html[data-theme="zhumo-light"] .content .dsx-seg > button:not(#rf):not(#rw) { border-radius: 999px !important; }
+html[data-theme="zhumo-light"] .content .dsx-seg > button.on:not(#rf):not(#rw) {
+  background: var(--zm-obsidian) !important; color: #ffffff !important;
+  box-shadow: 0 2px 6px rgb(19 20 22 / .18) !important;
+}
+html[data-theme="zhumo-light"] .content .dsx-seg > button.on .dsx-seg-n:not(#rf):not(#rw) { color: rgb(255 255 255 / .7) !important; }
+html[data-theme="zhumo-light"] .content .dsx-tab.on::after { background: var(--zm-obsidian) !important; }
+
+/* ── 标签：好 = 绿、品牌 = 朱，不再共用常春藤那一支 ── */
+html[data-theme="zhumo-light"] :is(.dsx-pill.good, .dsx-delta.good):not(#rf):not(#rw) { background: var(--rf-good-bg) !important; color: var(--rf-good) !important; }
+html[data-theme="zhumo-light"] .dsx-pill.brand:not(#rf):not(#rw) { background: var(--rf-fill-soft) !important; color: var(--rf-on-soft) !important; }
+
+/* ── 进度条：斜纹灰槽 + 墨条；告警 / 危险仍按色 ── */
+html[data-theme="zhumo-light"] .dsx-meter-track:not(#rf):not(#rw) { background: var(--zm-hatch) !important; }
+html[data-theme="zhumo-light"] .dsx-meter-track.brand:not(#rf):not(#rw),
+html[data-theme="zhumo-light"] .dsx-meter-track:not(.warn):not(.bad):not(.good):not(#rf):not(#rw) { --meter-c: var(--zm-obsidian); }
+
+/* ── 图表：照 VibeBar 的用色 —— 普通柱压成浅灰，只有「最新一天」亮朱红（一屏只亮一处）。
+   负值（--viz-neg）和调用方单独上了色的柱（.pc，比如选品的峰值）不动。类名由 TrendChart 给。 */
+html[data-theme="zhumo-light"] .trendc .lc-bars path:not(.neg):not(.pc) { fill: #cdd1d8 !important; }
+html[data-theme="zhumo-light"] .trendc .lc-bars path.last:not(.neg):not(.pc) { fill: var(--rf-fill) !important; }
+
+/* ── 经营总览汇总条：白卡 + 右下一点朱红暖光（原来是薄荷渐变 + 绿光，全主题共用、写死的）；
+   右侧小柱同上：斜纹灰，最新一天朱红 ── */
+html[data-theme="zhumo-light"] .bi-hero:not(#rf):not(#rw) {
+  color: var(--rf-ink-1);
+  background:
+    radial-gradient(520px 280px at 100% 120%, rgb(var(--rf-fill-rgb) / .10), transparent 70%),
+    #ffffff !important;
+  box-shadow: inset 0 0 0 1px var(--x-line), var(--rf-sh-xs) !important;
+}
+html[data-theme="zhumo-light"] .bi-hero :is(.bi-hero-label, .bi-hero-subs small) { color: var(--rf-ink-3) !important; }
+html[data-theme="zhumo-light"] .bi-hero :is(.bi-hero-num, .bi-hero-subs b) { color: var(--rf-ink-1) !important; }
+html[data-theme="zhumo-light"] .bi-hero-delta.flat { box-shadow: inset 0 0 0 1px var(--x-line) !important; }
+html[data-theme="zhumo-light"] .bi-hero-viz i { background: var(--zm-hatch) !important; }
+html[data-theme="zhumo-light"] .bi-hero-viz i.last { background: var(--rf-fill) !important; }
+html[data-theme="zhumo-light"] .bi-hero-viz.empty i { background: #e6e8ec !important; }
+
+/* ── 服务器监控的资源条：常态 = 斜纹槽 + 墨条、数字正文色（朱红在监控页读起来像告警）；越线才带状态色 ── */
+html[data-theme="zhumo-light"] .gauge-bar:not(#rf):not(#rw) { background: var(--zm-hatch) !important; }
+html[data-theme="zhumo-light"] .gauge-row:not(.is-warn):not(.is-bad) .gauge-fill { background: var(--zm-obsidian) !important; }
+html[data-theme="zhumo-light"] .gauge-row:not(.is-warn):not(.is-bad) .gauge-val { color: var(--rf-ink-1) !important; }
+html[data-theme="zhumo-light"] .bi-hero-delta.good { color: var(--rf-good) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rf-good) 24%, transparent) !important; }

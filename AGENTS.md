@@ -96,6 +96,12 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   `site`（别的接口多是 `amz_site`）。返回体都包在 `{doc, data}` 里，测试桩也要照这个形状写（`sorftime_service.unwrap` 只认带 `doc` 的）。
 - **广告词要对着产品核**：关键词类功能不能只看字面相关度，先建产品画像（`insight/product_profile.py`）再逐词核对
   （`insight/keyword_fit.py`），见 [ADR-0065](./docs/decisions/0065-keyword-strategy-reads-the-product.md)。
+- **同一套视觉层给几套主题共用，选择器写 `[data-family=…]`，不要逐个列主题 id**；家族里换了主色的成员
+  要把家族令牌块里所有带色相的变量重新定义一遍，CSS 里不许再写死颜色字面量（写成令牌）。两条都有守卫测试
+  （`test_theme_registry.py`），见 [ADR-0066](./docs/decisions/0066-theme-family-zhumo-and-quota-monitor.md)。
+- **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
+- **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
+  起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
 
 ## 想了解这个项目怎么走到今天
 

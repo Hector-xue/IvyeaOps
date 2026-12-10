@@ -70,8 +70,12 @@ def find(agent_id: str) -> Optional[str]:
     info = AGENTS.get(agent_id)
     if info is None:
         return None
-    exe, key = info.executable, info.path_setting
-    configured = _configured(key)
+    return find_executable(info.executable, info.path_setting)
+
+
+def find_executable(exe: str, setting_key: str = "") -> Optional[str]:
+    """按同一套搜索顺序找任意命令行（不在智能体目录里的也行，比如额度监控要找的 grok）。"""
+    configured = _configured(setting_key)
     if configured:
         return configured
     hit = shutil.which(exe)

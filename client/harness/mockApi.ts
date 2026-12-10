@@ -1343,6 +1343,33 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 服务器监控 / 资讯 / 分析工具：字段名照抄各自的 response model。
   // 这三个页面此前在验证台里整页崩溃 —— 那是 mock 缺字段，不是页面坏了；
   // 但也说明它们在真实降级场景下同样脆弱（见 CHANGELOG 的加固条目）。
+  // AI 额度（components/quota）。四家的状态照 2026-12-09 本机真跑的结果摆：
+  // Claude 正常两个窗口、Codex 登录失效、Antigravity 只有周窗口、Grok 没登录 —— 正常 / 出错两种卡都要看得到。
+  // 账号是虚构的（真实账号是用户的私人邮箱）。时间按「现在」往后推，倒计时才是活的。
+  ["/monitor/quota", () => {
+    const now = Date.now() / 1000;
+    const win = (key: string, label: string, used: number, inH: number, scope = "") =>
+      ({ key, label, used_pct: used, left_pct: Math.round((100 - used) * 100) / 100, resets_at: now + inH * 3600, scope });
+    return {
+      providers: [
+        { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17,
+          windows: [win("session", "当前会话（5 小时）", 83, 2.6), win("weekly", "本周（全部模型）", 56, 129, "全部模型")],
+          fetched_at: now - 420, took_ms: 4800 },
+        { id: "codex", label: "Codex", status: "error", windows: [], left_pct: null, error_kind: "auth_expired",
+          error: "Codex 的登录失效了", next_step: "在服务器终端运行 codex login 重新登录",
+          raw: "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; content-type=application/json; body={\"error\":{\"message\":\"Could not parse your authentication token. Please try signing in again.\"}}",
+          fetched_at: now - 420, took_ms: 2700 },
+        { id: "antigravity", label: "Antigravity", status: "ok", plan: "", account: "", left_pct: 45.11,
+          windows: [win("weekly:gemini models", "本周 · Gemini Models", 54.89, 150.8, "Gemini 4 Hydrogen")],
+          fetched_at: now - 420, took_ms: 5700 },
+        { id: "grok", label: "Grok", status: "error", windows: [], left_pct: null, error_kind: "not_logged_in",
+          error: "Grok 没登录", next_step: "在服务器终端运行 grok login", raw: "Authentication required",
+          fetched_at: now - 420, took_ms: 8300 },
+      ],
+      refreshed_at: now - 420, next_at: now + 23 * 60, auto: true, thresholds: [20, 10, 5], interval_min: [20, 40],
+      low: [{ provider: "claude", key: "session", threshold: 20 }],
+    };
+  }],
   ["/monitor/snapshot", {
     cpu: { percent: 12.5, count: 2, load_1m: 0.4, load_5m: 0.3, load_15m: 0.2 },
     memory: { total: 3999997952, used: 2200000000, available: 1700000000, percent: 55.1, percent_used_raw: 58.2 },
@@ -1942,6 +1969,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         body: "该词 ACOS 90% 纯烧钱，否定", ts: now - 3600000, link: "/store?tab=tickets&focus=t1", sticky: true, read: false },
       { id: "alert:1", kind: "alert", level: "warn", title: "自有 折叠台灯 · 大类排名变了", body: "1820 → 2540（US）",
         ts: now - 7200000, link: "/asin/B0DEMO0001?marketplace=US", read: false },
+      // 额度提醒：形状照 quota.service.inbox_items（剩 17% → 落在 20% 档）
+      { id: "quota:claude:session:556000:20", kind: "quota", level: "warn", title: "Claude Code 当前会话（5 小时）额度只剩 17%",
+        body: "约 2 小时 35 分后重置（12-10 01:30）。", ts: now - 420000, link: "/servmon#quota", sticky: false, read: false },
       { id: "run:1", kind: "schedule", level: "info", title: "定时任务「每日广告巡检」跑完了",
         body: "3 个活动 ACOS 超目标，建议降低 2 个关键词竞价。", ts: now - 86400000, link: "/schedules", read: false },
       { id: "alert:2", kind: "alert", level: "info", title: "竞品 B0DEMO0009 · 价格变了", body: "29.99 → 24.99（US）",
