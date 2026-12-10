@@ -257,85 +257,43 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
 
 # ── 各连接的探测 ──────────────────────────────────────────────────────────────
 
-async def _check_external_agent(agent_id: str, deep: bool) -> Dict[str, Any]:
-    """全局智能体不是 IvyeaAgent 时，「AI」这张卡测的是它：装没装、登没登录，深查真让它回一句。"""
+async def _check_ai(deep: bool) -> Dict[str, Any]:
+    """「AI」这张卡测的是全局智能体：装没装、配没配、最近一次真实调用成没成；深查真让它回一句。
+
+    只读探测结果（agent_backends 的 Detection），不认是哪一家 —— 每家怎么判断「没配 / 坏了 /
+    没登录」是它适配器的事（problem_kind / last_call 字段）。
+    """
     from app.services.agent_backends import registry
-    det = await asyncio.to_thread(lambda: registry.detect(agent_id, fresh=True))
-    extra = {"agent": agent_id, "agent_label": det.label, "agent_model": det.model or "",
-             "agent_version": det.version or ""}
-    summary = " · ".join(x for x in (det.label, det.model or det.account or "") if x)
+    det = await asyncio.to_thread(lambda: registry.detect(registry.current_id(), fresh=True))
+    extra = {"agent": det.id, "agent_label": det.label, "agent_model": det.model or "",
+             "agent_version": det.version or "", "agent_provider": det.provider or "",
+             "agent_available": det.installed and det.problem_kind != "network", "agent_ready": det.ready}
+    summary = " · ".join(x for x in (det.provider or det.label, det.model or det.account or "") if x)
     if not det.installed:
         return _fail("ai", f"全局智能体 {det.label} 没装。{det.fix or ''}".strip(), kind="other", **extra)
     if not det.ready:
-        return _fail("ai", f"{det.label}：{det.problem or '不可用'}。{det.fix or ''}".strip(), kind="auth", **extra)
+        if det.problem_kind == "setup":
+            # 还没配不算坏：卡片显示「未配置」，不报红
+            return {"ok": None, "configured": False, "extra": extra, "checked_at": time.time()}
+        kind = det.problem_kind if det.problem_kind in KIND_LABEL else "auth"
+        return _fail("ai", f"{det.label}：{det.problem or '不可用'}。{det.fix or ''}".strip(), kind=kind, **extra)
+    last = det.last_call or {}
+    if not deep and last.get("ok") is False:
+        kind = str(last.get("kind") or "")
+        return _fail("ai", str(last.get("error") or "最近一次调用失败"),
+                     **({"kind": kind} if kind in KIND_LABEL else {}), summary=summary, **extra)
     if not deep:
         return _ok(summary, "", **extra)
     from app.services import ai_synthesis_service as ai
     t0 = time.monotonic()
     try:
-        text = await asyncio.wait_for(ai.generate_text_provider(agent_id, "只回复两个字：可用"), timeout=120.0)
+        text = await asyncio.wait_for(ai.generate_text_provider(det.id, "只回复两个字：可用"), timeout=120.0)
     except asyncio.TimeoutError:
         return _fail("ai", f"{det.label} 120 秒没回话（超时）", kind="network", summary=summary, **extra)
     except Exception as exc:  # noqa: BLE001 —— 报错原文正是要给用户看的
         return _fail("ai", str(exc), **extra)
     if not (text or "").strip():
         return _fail("ai", f"{det.label} 回了空内容", kind="other", **extra)
-    secs = time.monotonic() - t0
-    return _ok(summary, f"回复正常，用时 {secs:.1f} 秒", **extra, latency_s=round(secs, 1))
-
-
-async def _check_ai(deep: bool) -> Dict[str, Any]:
-    from app.services.agent_backends import registry
-    if registry.current_id() != "ivyea":
-        return await _check_external_agent(registry.current_id(), deep)
-    from app.services import ivyea_agent_service as agent
-    avail = await asyncio.to_thread(agent.availability)
-    if await asyncio.to_thread(agent.adopt_legacy_brain, avail):     # 老用户只配过全局兜底：刚把它补给主脑
-        avail = await asyncio.to_thread(agent.availability)
-    cfg = _hs.load()
-    health = avail.get("health") if isinstance(avail.get("health"), dict) else {}
-    model = (health or {}).get("model") or {}
-    key_status = str(model.get("key_status") or "")
-    agent_ready = bool(avail.get("available")) and bool(model.get("model")) and not key_status.startswith("missing")
-
-    label = str(model.get("label") or model.get("provider") or "")
-    name = str(model.get("model") or "")
-    summary = " · ".join(x for x in (label, name) if x) if agent_ready else ""
-    extra = {"agent_available": bool(avail.get("available")), "agent_ready": agent_ready,
-             "agent_provider": str(model.get("provider") or ""), "agent_model": name}
-
-    if not agent_ready:
-        if not avail.get("available"):
-            # agent 没起来：算「没配」还是「坏了」？
-            # ops 侧有填过主脑的话，那就是坏了（服务没起来）；否则就是还没配。
-            if str(cfg.get("ivyea_agent_provider") or cfg.get("ivyea_agent_api_key") or "").strip():
-                return _fail("ai", f"IvyeaAgent 服务没启动：{avail.get('error') or ''}",
-                             kind="network", **extra)
-        return {"ok": None, "configured": False, "extra": extra, "checked_at": time.time()}
-
-    # 主脑**最近一次真实调用**的结果。以前只看密钥在不在，于是服务商和模型名对不上、
-    # 每次调用都 400 的状态，卡片上照样绿了一个多月。
-    last = (health or {}).get("model_health") or {}
-    if not deep and agent_ready and last.get("ok") is False:
-        msg = str(last.get("error") or last.get("label") or "最近一次调用失败")
-        kind = {"auth": "auth", "model": "model", "balance": "quota", "rate": "ratelimit", "forbidden": "permission",
-                "network": "network"}.get(str(last.get("kind") or ""))
-        return _fail("ai", msg, **({"kind": kind} if kind in KIND_LABEL else {}), summary=summary, **extra)
-    if not deep:
-        return _ok(summary, "", **extra)
-
-    # 深查：真让模型回一句话。主脑优先 —— 全站 AI 默认就走它。
-    from app.services import ai_synthesis_service as ai
-    provider = "ivyea-agent" if agent_ready else "assistant"
-    t0 = time.monotonic()
-    try:
-        text = await asyncio.wait_for(ai.generate_text_provider(provider, "只回复两个字：可用"), timeout=60.0)
-    except asyncio.TimeoutError:
-        return _fail("ai", "模型 60 秒没回话（超时）", kind="network", summary=summary, **extra)
-    except Exception as exc:  # noqa: BLE001 —— 报错原文正是要给用户看的
-        return _fail("ai", str(exc), **extra)
-    if not (text or "").strip():
-        return _fail("ai", "模型回了空内容", kind="other", **extra)
     secs = time.monotonic() - t0
     return _ok(summary, f"回复正常，用时 {secs:.1f} 秒", **extra, latency_s=round(secs, 1))
 

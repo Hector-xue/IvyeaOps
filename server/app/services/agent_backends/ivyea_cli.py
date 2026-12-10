@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -38,6 +39,40 @@ def chat_help(binary: str) -> str:
 
 def stream_json_supported(binary: str) -> bool:
     return "--output-format" in chat_help(binary)
+
+
+def permission_args(binary: str, *, write: bool) -> List[str]:
+    """``ivyea chat -p`` 的无人值守审批档。
+
+    - 不许写：``default``（写工具一出现就终止整轮），比 policy 更保守，不依赖用户配没配 policy.json；
+    - 许写：默认 ``approve-all``（广告审计的 xlsx 方案要写文件）。运维在 ~/.ivyea/policy.json 配好
+      写根 / 命令白名单后，可设环境变量 ``IVYEA_OPS_IVYEA_PERMISSION_MODE=policy`` 切到 policy 档
+      （单个工具被拒不终止整轮）；老版本命令行不认 ``--permission-mode`` 时退回 ``--approve-all``。
+    """
+    has_mode = "--permission-mode" in chat_help(binary)
+    if not write:
+        return ["--permission-mode", "default"] if has_mode else []
+    mode = (os.environ.get("IVYEA_OPS_IVYEA_PERMISSION_MODE") or "approve-all").strip().lower()
+    if mode == "policy" and has_mode:
+        return ["--permission-mode", "policy"]
+    return ["--approve-all"]
+
+
+def has_trusted_data_source() -> bool:
+    """IvyeaAgent 自己的 ~/.ivyea/mcp.json 里有没有至少一个 ``"trusted": true`` 的数据源。
+
+    无人值守取证（审计抓页面 / 评论）要它：没有的话每次调用都卡在审批上，最后只能写推断版。
+    同机读配置，读不了按没有处理。
+    """
+    try:
+        path = Path.home() / ".ivyea" / "mcp.json"
+        if not path.is_file():
+            return False
+        data = json.loads(path.read_text(encoding="utf-8"))
+        servers = (data or {}).get("mcpServers") or {}
+        return any(isinstance(s, dict) and s.get("trusted") for s in servers.values())
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 # ---------------------------------------------------------------------------

@@ -49,10 +49,10 @@ def test_claude_expired_login_says_so(monkeypatch):
 
 
 def test_hermes_without_model_is_not_ready(monkeypatch):
-    from app.services import agent_registry
-    monkeypatch.setattr(agent_registry, "_read_hermes_models", lambda: [])
+    from app.services.agent_backends import hermes
+    monkeypatch.setattr(hermes, "configured_models", lambda: [])
     assert ov.status("hermes")["ready"] is False
-    monkeypatch.setattr(agent_registry, "_read_hermes_models", lambda: ["m1", "m2"])
+    monkeypatch.setattr(hermes, "configured_models", lambda: ["m1", "m2"])
     st = ov.status("hermes")
     assert st["ready"] and st["model"] == "m1"
 

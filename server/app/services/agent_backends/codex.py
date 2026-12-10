@@ -18,16 +18,20 @@ import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, locate, media
-from .cli_stream import CliRun, build_env
+from . import catalog, locate, media, ops_port
+from .cli_stream import CliRun, build_env, run_sync
 from .protocol import (
     AgentError,
     Capabilities,
     Detection,
+    ProgressFn,
+    SharedServer,
+    SkillMount,
     TaskRequest,
     TaskResult,
     TextRequest,
     VisionRequest,
+    report_progress,
 )
 
 logger = logging.getLogger("ivyea.services.agent_backends.codex")
@@ -36,7 +40,6 @@ _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissi
                      questions=False, rewind=False, inject=False, native_skills=False)
 _ALLOW_ENV = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
 _TOKEN_ENV = "IVYEA_OPS_MCP_TOKEN"
-SHARED_SERVER = "ivyea-ops"
 
 
 def codex_account() -> dict:
@@ -62,6 +65,10 @@ def _model() -> str:
 
 def _with_system(system: str, prompt: str) -> str:
     return f"【要求】\n{system}\n\n【任务】\n{prompt}" if system else prompt
+
+
+def _config_file() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 
 
 class _Events:
@@ -154,13 +161,20 @@ class CodexBackend:
         return [*argv, *extra, "-"]
 
     async def _run(self, argv: list[str], prompt: str, cwd: str, timeout: float,
-                   env_extra: Optional[dict] = None) -> tuple[_Events, CliRun]:
+                   env_extra: Optional[dict] = None,
+                   on_progress: Optional[ProgressFn] = None) -> tuple[_Events, CliRun]:
         binary = argv[0]
         run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV, extra=env_extra),
                      cwd=cwd, stdin_data=prompt.encode("utf-8"), timeout=timeout)
         ev = _Events()
         async for line in run.lines():
-            ev.feed(line)
+            seen = len(ev.events)
+            text = ev.feed(line)
+            if text:
+                report_progress(on_progress, "text", text if len(ev.messages) == 1 else "\n\n" + text)
+            for item in ev.events[seen:]:
+                if item.get("type") == "tool_use":
+                    report_progress(on_progress, "step", f"正在调用 {item.get('name') or '工具'}…")
         ev.raise_if_failed(run)
         return ev, run
 
@@ -203,20 +217,64 @@ class CodexBackend:
                 yield text
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
-        from app.services.shared_layer.endpoint import local_url, token_for
         binary = self._binary()
-        token = token_for(self.id, self.label)
-        servers = f'mcp_servers={{{SHARED_SERVER}={{url="{local_url()}",bearer_token_env_var="{_TOKEN_ENV}"}}}}'
+        server = ops_port.shared_server(self.id, self.label)
+        # 整张 mcp_servers 表换成只有共享层一个（没有共享层时清空，不去连用户配的那一堆）
+        servers = ("mcp_servers={}" if server is None else
+                   f'mcp_servers={{{server.name}={{url="{server.url}",bearer_token_env_var="{_TOKEN_ENV}"}}}}')
         own = None if req.cwd else tempfile.TemporaryDirectory(prefix="ivyea-codex-task-")
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
             argv = self._argv(binary, sandbox="workspace-write" if req.write else "read-only",
                               extra=["-c", servers], cwd=cwd)
-            from app.services.shared_layer.guide import for_external
-            ev, _run = await self._run(argv, _with_system(for_external(req.system), req.prompt), cwd, req.timeout,
-                                       env_extra={_TOKEN_ENV: token})
+            ev, _run = await self._run(argv, _with_system(ops_port.guide(req.system, skill=req.skill), req.prompt),
+                                       cwd, req.timeout,
+                                       env_extra={_TOKEN_ENV: server.token} if server is not None else None,
+                                       on_progress=req.on_progress)
         finally:
             if own is not None:
                 own.cleanup()
         text = max(ev.messages or [""], key=len).strip()
         return TaskResult(text=text, session_id=ev.thread_id, events=ev.events)
+
+    # ── 共享层写进它自己的配置（SharedConfigurable）────────────────────────
+    def shared_status(self, server: SharedServer) -> dict:
+        proc = run_sync(self.id, self.label, locate.find(self.id) or "", ["mcp", "list", "--json"], allow=_ALLOW_ENV)
+        out = proc.stdout or ""
+        try:
+            rows = json.loads(out[out.find("["):]) if "[" in out else []
+        except ValueError:
+            rows = []
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and row.get("name") == server.name:
+                t = row.get("transport") or {}
+                auth = str((t.get("http_headers") or {}).get("Authorization") or "")
+                return {"connected": t.get("url") == server.url and auth.startswith("Bearer ")
+                        and row.get("enabled", True), "stale": t.get("url") != server.url}
+        return {"connected": False}
+
+    def shared_status_quick(self, server: SharedServer) -> Optional[bool]:
+        return None          # 要跑命令行才知道：交给详情接口单独查
+
+    def shared_connect(self, server: SharedServer, skills: list[SkillMount]) -> dict:
+        """``codex mcp add`` 不支持固定请求头：先用它自己的 remove 删旧的，再追加一段 TOML。"""
+        binary = locate.find(self.id) or ""
+        run_sync(self.id, self.label, binary, ["mcp", "remove", server.name], allow=_ALLOW_ENV)
+        cfg = _config_file()
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        existing = cfg.read_text(encoding="utf-8") if cfg.is_file() else ""
+        block = (f'\n# IvyeaOps 共享层（知识库 / 记忆 / 技能 / 数据源）。在 IvyeaOps 系统配置 → 智能体 里断开\n'
+                 f'[mcp_servers.{server.name}]\nurl = "{server.url}"\n'
+                 f'http_headers = {{ Authorization = "Bearer {server.token}" }}\n')
+        cfg.write_text(existing.rstrip("\n") + "\n" + block, encoding="utf-8")
+        try:
+            os.chmod(cfg, 0o600)
+        except OSError:
+            logger.debug("改 %s 权限失败（旁路）", cfg, exc_info=True)
+        state = self.shared_status(server)
+        if not state.get("connected"):
+            raise AgentError(self.id, f"写进 {cfg} 了，但 codex mcp list 读不回来")
+        return state
+
+    def shared_disconnect(self, name: str) -> None:
+        run_sync(self.id, self.label, locate.find(self.id) or "", ["mcp", "remove", name], allow=_ALLOW_ENV)

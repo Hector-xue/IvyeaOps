@@ -12,10 +12,26 @@ _SHARED = ("你接入了 IvyeaOps 共享层（ivyea-ops 这组 MCP 工具）：�
            "用户明确要你记住的事用 ivyea_memory_save 记下。这份记忆和知识库所有智能体共用。")
 
 
-def for_external(system: str) -> str:
+def for_external(system: str, *, skill: str = "") -> str:
+    """原要求 + 共享层用法 + 数据源工具叫法（+ 这次对应的技能：点名让它先读）。"""
     try:
         hint = tool_name_hint()
     except Exception:  # noqa: BLE001 —— 说明拼不出来也不能挡任务
         hint = ""
-    parts = [p for p in (system.strip(), _SHARED, hint) if p]
+    skill_line = (f"这次任务有现成的技能 {skill}：开始前先用 ivyea_skill_read 读它，按它的流程和输出格式做。"
+                  if skill and _shared_skill_exists(skill) else "")
+    parts = [p for p in (system.strip(), _SHARED, skill_line, hint) if p]
     return "\n\n".join(parts)
+
+
+def _shared_skill_exists(name: str) -> bool:
+    """只点名共享层真读得到的技能：点名一个不存在的，模型会先去调一次注定失败的工具。"""
+    try:
+        from app.services import skill_repo
+        from app.services.agent_skills import EXPOSED_DOMAINS
+        if name.split("/", 1)[0] not in EXPOSED_DOMAINS:
+            return False
+        skill_repo.get_skill(name)
+        return True
+    except Exception:  # noqa: BLE001 —— 不存在 / 读不了都按「没有」处理
+        return False

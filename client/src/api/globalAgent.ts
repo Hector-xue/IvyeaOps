@@ -2,11 +2,23 @@ import { api } from "./client";
 
 /** 全局智能体（系统配置 → 智能体）。后端：routers/global_agent.py。 */
 
-export type AgentId = "ivyea" | "claude" | "codex" | "antigravity" | "hermes";
+/** 智能体 id。不写成五家的联合类型：可插拔，加一家不该改前端（2026-12-09 解耦复查）。
+ *  界面只认 capabilities 上的能力旗子，不按 id 分叉。 */
+export type AgentId = string;
 
 export interface AgentCaps {
   text: boolean; vision: boolean; tools: boolean; sessions: boolean; permissions: boolean;
   questions: boolean; rewind: boolean; inject: boolean; native_skills: boolean;
+  /** 共享层（数据源 / 知识库 / 技能 / 记忆）是它自带的，不用接 */
+  builtin_shared: boolean;
+  /** 能在 ops 里单独指定它用哪个模型（不能的在它自己的配置里换） */
+  model_override: boolean;
+  /** 任务台对话走它自己的会话协议（不经外部会话桥） */
+  native_console: boolean;
+  /** 知识库住在它这儿 */
+  native_knowledge: boolean;
+  /** 自带视觉降级链（主脑不能看图时它自己旁路代看） */
+  vision_chain: boolean;
 }
 
 export interface AgentRow {
@@ -30,10 +42,13 @@ export interface AgentRow {
 }
 
 export interface VisionRoute {
-  kind: "agent" | "ivyea" | "slot" | "none";
+  /** agent = 全局智能体自己看；chain = 某家的视觉降级链代看；slot = 看图接口；none = 看不了 */
+  kind: "agent" | "chain" | "slot" | "none";
   tier: number;
   label: string;
   by: string;
+  /** 由哪一家看（kind 为 agent / chain 时） */
+  agent: string;
 }
 
 export interface GlobalAgentOverview {
@@ -48,7 +63,9 @@ export interface ProbePart { ok: boolean; reply?: string; error?: string; kind?:
 export interface ProbeResult { agent: AgentId; label: string; text: ProbePart; vision?: ProbePart }
 
 export async function getGlobalAgent(fresh = false): Promise<GlobalAgentOverview> {
-  return (await api.get("/global-agent", { params: fresh ? { fresh: true } : {} })).data;
+  const data: GlobalAgentOverview = (await api.get("/global-agent", { params: fresh ? { fresh: true } : {} })).data;
+  rememberLabels(data.items || []);
+  return data;
 }
 
 export async function selectGlobalAgent(agent: AgentId): Promise<{
@@ -78,11 +95,17 @@ export async function probeAgent(agent: AgentId, vision: boolean): Promise<Probe
   return (await api.post(`/global-agent/${agent}/probe`, { vision }, { timeout: 400_000 })).data;
 }
 
-/** 执行器 / provider 名 → 显示名（报告历史里存的是 id）。 */
+/** 执行器 / provider 名 → 显示名（报告历史里存的是 id）。
+ *  以后端 /global-agent 给的 label 为准（每次拉总览都记下）；这张表只是没拉过总览时的兜底，
+ *  外加老记录里的执行器名（ivyea-agent）。加一家不用改这里。 */
 const LABELS: Record<string, string> = {
   ivyea: "IvyeaAgent", "ivyea-agent": "IvyeaAgent", claude: "Claude Code", codex: "Codex",
   antigravity: "Antigravity", hermes: "Hermes", global: "全局智能体",
 };
+
+function rememberLabels(rows: { id: string; label: string }[]): void {
+  for (const r of rows) if (r.id && r.label) LABELS[r.id] = r.label;
+}
 
 export function agentLabel(id: string | undefined | null): string {
   if (!id) return "";

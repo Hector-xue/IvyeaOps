@@ -11,7 +11,10 @@ import logging
 
 logger = logging.getLogger("ivyea.services.agent_backends.settings")
 
-DEFAULT_AGENT = "ivyea"
+from .catalog import builtin_id
+
+#: 没选过全局智能体 = 随 ops 打包的那一家（老用户升级后行为不变）
+DEFAULT_AGENT = builtin_id()
 
 
 def selected() -> str:
@@ -22,6 +25,24 @@ def selected() -> str:
         logger.debug("读 global_agent 失败（旁路）", exc_info=True)
         value = ""
     return value or DEFAULT_AGENT
+
+
+def audit_default() -> str:
+    """审计「自动」的首选：系统配置里单独指定过（``audit_default_runner``）就用它，否则跟随全局 Agent。
+
+    老配置里存的 ``hermes`` 按随 ops 打包的那一家处理：2026-08 起它一直被当作 IvyeaAgent，不做
+    设置的老用户升级后不能突然换到 Hermes 上跑。返回的是还没规整的名字（可能是老执行器名
+    ``ivyea-agent``），由 registry.normalize 统一。
+    """
+    try:
+        from app.core import hub_settings
+        value = str(hub_settings.get("audit_default_runner") or "").strip().lower()
+    except Exception:  # noqa: BLE001
+        logger.debug("读 audit_default_runner 失败（旁路）", exc_info=True)
+        value = ""
+    if value == "hermes":
+        return DEFAULT_AGENT
+    return value or selected()
 
 
 def models() -> dict[str, str]:

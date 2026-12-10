@@ -161,11 +161,11 @@ class Prepared:
 
 
 def handles(session_id: str) -> bool:
-    """这一轮该不该走这里：续一条外部会话，或者新开一轮而全局智能体不是 IvyeaAgent。
-    续一条 IvyeaAgent 的老会话照旧回 IvyeaAgent —— 会话在哪家，就由哪家接着聊。"""
+    """这一轮该不该走这里：续一条外部会话，或者新开一轮而全局智能体说不了任务台的原生协议。
+    续一条原生会话照旧回原生那条路 —— 会话在哪家，就由哪家接着聊。"""
     if session_id:
         return store.is_external(session_id)
-    return registry.current_id() != "ivyea"
+    return not registry.current().capabilities().native_console
 
 
 def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = None) -> Prepared:

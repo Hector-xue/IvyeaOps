@@ -405,11 +405,12 @@ async def settings_health():
     # fresh install an at-a-glance answer for "why is AI not working".
     from app.services import ai_synthesis_service as _ai
     from app.services.agent_backends import registry as _agents
+    from app.services.agent_backends import vision_router as _vision
     ivyea_agent_result = _check_ivyea_agent()
     # 「重新检测」必须真的重测：顶掉探测缓存和 IvyeaAgent 视觉链的 5 秒缓存，
     # 后面 has_vision_capability / vision_tier / vision_tier_label 复用这一次结果。
     _global = _agents.detect(_agents.current_id(), fresh=True)
-    _agents.get("ivyea").vision_chain(fresh=True)
+    _vision.refresh()
     _text_ok = _global.ready
     _vision_ok = _ai.has_vision_capability()
     ai_chain = {

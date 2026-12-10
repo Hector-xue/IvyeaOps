@@ -469,6 +469,12 @@ async def lifespan(app: FastAPI):
     logger.info("stopped")
 
 
+# 组装根：把共享层（共享层接入点 / 外部智能体说明 / 知识库检索）装进 agent_backends 的端口。
+# 适配器只认端口、不 import 共享层 —— 依赖方向见 agent_backends/ops_port.py。
+from app.services.shared_layer import port as _shared_layer_port  # noqa: E402
+
+_shared_layer_port.install()
+
 app = FastAPI(
     title="IvyeaOps",
     description="Personal Amazon operations hub",

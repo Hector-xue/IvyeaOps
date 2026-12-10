@@ -1,15 +1,17 @@
 """ASIN audit job manager.
 
-Runs the `amazon-asin-cosmo-rufus-audit` skill via the `claude` CLI as a
-background subprocess. Jobs are tracked in-memory and their artifacts
-persisted to disk so we can serve historical results after restarts.
+Runs the `amazon-asin-cosmo-rufus-audit` skill through the selected agent
+(``services.audit_runner`` → the agent's adapter ``run_task``). Jobs are tracked
+in-memory and their artifacts persisted to disk so we can serve historical
+results after restarts.
 
 Design:
 - One job at a time (asyncio.Lock) — user is a single-seat operator
 - Each job gets {data_dir}/amazon-audits/<job_id>/（旧位置 ~/.hermes/ivyea-ops-data 见 app/core/audit_paths.py）
   - meta.json   (status, asin, marketplace, timestamps, error)
-  - report.md   (raw claude markdown output — final)
-  - report.json (parsed structured section, if claude complied)
+  - report.md   (the agent's markdown report — final)
+  - report.json (parsed structured section, if the agent complied)
+  - steps.json  (tool calls / results, when the agent reports them)
   - stdout.log  (live tail)
 - Hard timeout: 30 min
 - 30-day retention (swept on startup)
@@ -17,15 +19,12 @@ Design:
 from __future__ import annotations
 
 from app.core.audit_paths import audit_root
-from app.core.proc import no_window_kwargs
 
 import asyncio
 import json
 import logging
-import os
 import re
 import shutil
-import signal
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -33,24 +32,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import httpx
 
-from app.services import ivyea_agent_service as ivyea_agent
-from app.services.runners import (  # noqa: F401 — re-exported for tests
-    RUNNER_LABELS,
-    RUNNER_ORDER,
-    SELECTABLE,
-    _audit_default_runner,
-    _build_runner_cmd,
-    _extra_paths,
-    _find_bin,
-    _resolve_runner,
-    build_child_env,
-    extract_runner_output,
-    resolve_with_pref,
-    runner_status as _cli_runner_status,
-)
-from app.services.runners import prepare as prepare_runner
+from app.services import audit_runner
+from app.services.agent_backends.protocol import AgentError
 
 logger = logging.getLogger("ivyea.services.asin_audit")
 
@@ -61,10 +45,16 @@ AUDIT_ROOT = audit_root("amazon-audits", "IVYEA_OPS_ASIN_AUDIT_ROOT")
 _log = logging.getLogger(__name__)
 AUDIT_ROOT.mkdir(parents=True, exist_ok=True)
 
-IVYEA_AGENT_RUNNER = "ivyea-agent"
-# RUNNER_ORDER 自 2026-08-06 起已以 ivyea-agent 打头，这里去重后再拼，避免出现
-# 两个 ivyea-agent（历史上是靠 RUNNER_ORDER 里没有它才成立的）。
-VALID_RUNNERS = (IVYEA_AGENT_RUNNER,) + tuple(r for r in RUNNER_ORDER if r != IVYEA_AGENT_RUNNER)
+#: 这次审计对应的技能：Skill 中心里的名字（外部智能体经共享层读）/ 随 ops 打包那一家技能库里的 id
+AUDIT_SKILL = "amazon/amazon-asin-cosmo-rufus-audit"
+AUDIT_BUILTIN_SKILL = "amazon.asin_cosmo_rufus_audit"
+#: 审计的系统要求（不写任何一家的工具名：怎么找数据源工具是各家适配器 / 共享层说明的事）
+AUDIT_SYSTEM = (
+    "你正在作为 IvyeaOps 的 ASIN 深度审计智能体。按 ASIN 用已接好的数据源工具抓真实证据；"
+    "没有真实工具数据时必须标注推断建议，不要把猜测写成页面事实，也不要去扫本地文件系统找数据。"
+    "取证与分析完成后，把【完整 11 板块 Markdown 报告 + 结尾 JSON 代码块】作为你的最终输出一次性完整呈现，"
+    "这必须是你最后一条消息的正文；不要在报告之后再追加“已交付/交付概要”之类的收尾轮次，也不要说“报告已在上方”。"
+)
 
 
 # Hard kill after this many seconds.
@@ -135,34 +125,15 @@ def _write_meta(job: Job) -> None:
 #: 用户点了「停止」的任务 id。不放进任务对象：AdJob 用 asdict 落 meta，标记不该写盘。
 _cancel_requested: set = set()
 
-#: ivyea-agent 路径：任务 id → serve 那边的会话 id。停止要叫 serve 真停 ——
-#: serve 设计成「调用方断开不打断轮次」，光断开连接它会接着跑接着扣数据源的点。
-_live_sessions: Dict[str, str] = {}
-
-
-class AuditCancelled(Exception):
-    """用户点了停止。"""
-
-
-def _stop_agent_session(session_id: str) -> None:
-    try:
-        ivyea_agent.chat_cancel({"session_id": session_id})
-    except Exception:  # noqa: BLE001 — 老 agent 没这个端点；循环里还会再断开连接
-        logger.warning("asin-audit: 叫 agent 停止会话 %s 失败", session_id, exc_info=True)
-
-
 def cancel_job(job_id: str) -> bool:
-    """请求停止一个还在跑的任务。运行循环最多 2 秒内看到，停掉子进程、状态记为 cancelled。
-    任务不在跑（已结束 / 不存在 / 是重启前留下的）返回 False。"""
+    """请求停止一个还在跑的任务。执行循环最多 2 秒内看到，叫那一家真停（杀进程树 / 调它的停止接口，
+    见 audit_runner），状态记为 cancelled。任务不在跑（已结束 / 不存在 / 是重启前留下的）返回 False。"""
     job = _live_jobs.get(job_id)
     if job is None or job.status not in ("queued", "running"):
         return False
     _cancel_requested.add(job_id)
     job.progress = "正在停止…"
     _write_meta(job)
-    sid = _live_sessions.get(job_id)
-    if sid:
-        _stop_agent_session(sid)
     return True
 
 
@@ -321,432 +292,85 @@ def _build_prompt(asin: str, marketplace: str, mode: str) -> str:
 """
 
 
-def _ivyea_agent_available() -> tuple[bool, str]:
-    try:
-        status = ivyea_agent.ensure_available()
-    except Exception as exc:  # noqa: BLE001
-        return False, str(exc)
-    if status.get("available"):
-        return True, ""
-    return False, str(status.get("error") or "IvyeaAgent 服务不可用")
-
-
-def _resolve_audit_runner(pref: str) -> tuple[Optional[str], Optional[str], str]:
-    pref = (pref or "auto").lower()
-    if pref == "auto":
-        # 默认用 ivyea-agent（2026-08-06 从 hermes 切过来）：它已内置审计 skill
-        # (11 板块 + 结尾 JSON 结构指导)、放开步数、plan_mode=False 放行 MCP，且
-        # ~/.ivyea/mcp.json 里 sorftime / sellersprite / sif_mcp 均已 trusted，
-        # 取证能力与当初的 hermes 对齐。未配数据源时 agent 会明说“未检测到数据源”
-        # 而非臆造。可在设置 audit_default_runner 改；选定 runner 不可用时按下面顺序兜底。
-        # 默认跟随全局智能体（系统配置 → 智能体），单独指定过 audit_default_runner 的照旧
-        default = _audit_default_runner()
-        order: list[str] = []
-        for r in [default, IVYEA_AGENT_RUNNER, *RUNNER_ORDER]:
-            if r and r not in order:
-                order.append(r)
-        last_reason = ""
-        for cand in order:
-            if cand == IVYEA_AGENT_RUNNER:
-                ok, reason = _ivyea_agent_available()
-                if ok:
-                    return IVYEA_AGENT_RUNNER, None, ""
-                last_reason = reason
-            else:
-                rb = _find_bin(cand)
-                if rb:
-                    return cand, rb, ""
-        return None, None, last_reason or f"no runner available; tried {', '.join(order)}"
-    if pref == IVYEA_AGENT_RUNNER:
-        ok, reason = _ivyea_agent_available()
-        return (IVYEA_AGENT_RUNNER, None, "") if ok else (None, None, reason)
-    if pref in SELECTABLE:
-        runner_bin = _find_bin(pref)
-        return (pref, runner_bin, "") if runner_bin else (None, None, f"runner '{pref}' is not available")
-    return None, None, f"unknown runner: {pref}"
-
-
-def _agent_trusted_data_source() -> bool:
-    """Does the embedded IvyeaAgent have a trusted MCP data source configured?
-
-    ASIN audit via ivyea-agent needs at least one ``"trusted": true`` server in
-    ~/.ivyea/mcp.json to fetch page/review evidence unattended. Best-effort read
-    of the agent's local config (same host)."""
-    try:
-        mcp_path = Path.home() / ".ivyea" / "mcp.json"
-        if not mcp_path.is_file():
-            return False
-        data = json.loads(mcp_path.read_text(encoding="utf-8"))
-        servers = (data or {}).get("mcpServers") or {}
-        return any(isinstance(s, dict) and s.get("trusted") for s in servers.values())
-    except Exception:
-        return False
-
-
 def runner_status() -> List[Dict[str, Any]]:
-    """Report availability of the embedded IvyeaAgent plus legacy CLI runners."""
-    ivyea_ok, ivyea_reason = _ivyea_agent_available()
-    cli_rows = _cli_runner_status()
-    # auto 显示与真实解析一致（默认 hermes，见 _resolve_audit_runner）。
-    auto_target = _resolve_audit_runner("auto")[0]
-    return [
-        {
-            "name": "auto",
-            "label": f"自动（当前：{auto_target or '无'}）",
-            "available": bool(auto_target),
-            "path": None,
-            "reason": None if auto_target else "IvyeaAgent 和外部 CLI 均不可用",
-            "auto_resolved_to": auto_target,
-        },
-        {
-            "name": IVYEA_AGENT_RUNNER,
-            "label": "IvyeaAgent（内置）",
-            "available": ivyea_ok,
-            "path": ivyea_agent.base_url(),
-            "reason": None if ivyea_ok else ivyea_reason,
-            # ivyea-agent 现内置审计 skill，但取真实证据需要一个 trusted 数据源 MCP。
-            "data_source_ready": _agent_trusted_data_source(),
-            "data_source_hint": None if _agent_trusted_data_source() else
-            "未检测到 trusted 数据源 MCP：审计将无法抓真实页面/评论数据（会输出推断版）。"
-            "用 `ivyea mcp add` 配一个数据源并选“信任/免审批”。",
-        },
-        # ivyea-agent 上面已单列（内置 HTTP），从 CLI 行里剔除，避免选择器重复。
-        *[row for row in cli_rows if row.get("name") not in ("auto", IVYEA_AGENT_RUNNER)],
-    ]
+    """执行器选择器：和真正开跑时的解析同源（audit_runner）。"""
+    return audit_runner.status()
 
 
-async def _run_ivyea_agent(job: Job, prompt: str, stdout_log: Path) -> bool:
-    job.runner_used = IVYEA_AGENT_RUNNER
-    job.status = "running"
-    job.started_at = _now_iso()
-    job.progress = "已启动 IvyeaAgent 生成审计报告…"
-    _write_meta(job)
-
-    headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
-    token = ivyea_agent._token()
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
+def _audit_max_steps() -> int:
+    """审计要发现工具 + 逐项抓证据 + 写 11 板块报告，步数要给够；真正的兜底是 30 分钟硬超时。"""
     from app.core import hub_settings as _hs
     try:
-        max_steps = int(_hs.get("asin_audit_max_steps") or 80)
+        steps = int(_hs.get("asin_audit_max_steps") or 80)
     except (TypeError, ValueError):
-        max_steps = 80
-    payload = {
-        "message": prompt,
-        # 审计要发现 MCP 工具 + 逐项抓证据 + 写 11 板块报告，步数需要给够；
-        # 真正的兜底是 30 分钟硬超时（HARD_TIMEOUT_SEC），不是步数。
-        "max_steps": max(24, min(max_steps, 400)),
-        # plan_mode=False：放行 MCP 工具调用（计划模式会拒绝 mcp_call_tool，
-        # 导致 agent 抓不到真实数据）。写操作仍受 agent 自身审批/trusted 约束。
-        "plan_mode": False,
-        # 加载内置审计 skill（11 板块结构 + MCP 取证流程 + 结尾 JSON 契约）。
-        "skill": "amazon.asin_cosmo_rufus_audit",
-        "persist": True,
-        "inject_retrieval": True,
-        "system": (
-            "你正在作为 IvyeaOps 内置 ASIN 深度审计智能体。"
-            "先用 mcp_list_tools 发现已配置的数据源工具，再用 mcp_call_tool 按 ASIN 抓真实证据；"
-            "没有真实工具数据时必须标注推断建议，不要把猜测写成页面事实，也不要去扫本地文件系统找数据。"
-            "取证与分析完成后，把【完整 11 板块 Markdown 报告 + 结尾 JSON 代码块】作为你的最终输出一次性完整呈现，"
-            "这必须是你最后一条消息的正文；不要在报告之后再追加“已交付/交付概要”之类的收尾轮次，也不要说“报告已在上方”。"
-        ),
-    }
-    start = time.monotonic()
-    got_token = False
-    final_text = ""
-    final_messages: List[Dict[str, Any]] = []
-    session_id = ""
-    event = "message"
-    written = 0
-
-    async with httpx.AsyncClient(timeout=httpx.Timeout(HARD_TIMEOUT_SEC + 60, connect=10)) as client:
-        async with client.stream("POST", f"{ivyea_agent.base_url()}/v1/chat/stream", json=payload, headers=headers) as resp:
-            resp.raise_for_status()
-            with stdout_log.open("ab") as out:
-                async for line in resp.aiter_lines():
-                    if time.monotonic() - start > HARD_TIMEOUT_SEC:
-                        raise RuntimeError(f"timeout after {HARD_TIMEOUT_SEC}s")
-                    # 停止：serve 每 15 秒一次心跳，最迟那时看到。会话 id 还没拿到就等下一行再停。
-                    if job.job_id in _cancel_requested and session_id:
-                        await asyncio.to_thread(_stop_agent_session, session_id)
-                        raise AuditCancelled()
-                    line = line.strip()
-                    if not line:
-                        event = "message"
-                        continue
-                    if line.startswith("event:"):
-                        event = line[6:].strip() or "message"
-                        continue
-                    if not line.startswith("data:"):
-                        continue
-                    try:
-                        data = json.loads(line[5:].strip() or "{}")
-                    except Exception:
-                        continue
-                    if isinstance(data, dict) and data.get("session_id"):
-                        session_id = str(data["session_id"])
-                        _live_sessions[job.job_id] = session_id
-                    if event == "token":
-                        text = str(data.get("text") or "")
-                        if not text:
-                            continue
-                        raw = text.encode("utf-8")
-                        out.write(raw)
-                        out.flush()
-                        got_token = True
-                        written += len(raw)
-                        job.stdout_bytes += len(raw)
-                        if written >= FLUSH_EVERY_BYTES:
-                            written = 0
-                            job.progress = f"已生成 ~{job.stdout_bytes // 1024} KB…"
-                            _write_meta(job)
-                    elif event == "final":
-                        final_text = str(data.get("text") or "")
-                        if isinstance(data.get("messages"), list):
-                            final_messages = data["messages"]
-                    elif event == "error":
-                        raise RuntimeError(str(data.get("detail") or data.get("error") or data))
-    if job.job_id in _cancel_requested:           # serve 先收到停止、自己把流收了
-        raise AuditCancelled()
-    # The agent runs a multi-step loop; the live token stream is only the LAST
-    # turn (often a short "已交付" wrap-up), while the full 11-section report +
-    # trailing JSON was produced in an EARLIER turn. Recover the real report:
-    #   1) the full persisted session (untruncated — the report may be dozens of
-    #      messages back, beyond the final event's last-30 window);
-    #   2) the final event's message list (last 30);
-    #   3) the final text / token stream (already in stdout.log).
-    report_text = ""
-    if session_id:
-        report_text = _report_from_session(session_id)
-    if not report_text:
-        report_text = _best_report_from_messages(final_messages)
-    if not report_text and final_text:
-        report_text = final_text
-    if report_text:
-        raw = report_text.encode("utf-8")
-        stdout_log.write_bytes(raw)   # overwrite the live tail with the full report
-        job.stdout_bytes = len(raw)
-    return True
+        steps = 80
+    return max(24, min(steps, 400))
 
 
-# 从会话里捞报告：搬到 agent_backends/ivyea_cli（IvyeaAgent 适配器也要用）
-from app.services.agent_backends.ivyea_cli import (  # noqa: E402
-    best_report_from_messages as _best_report_from_messages,
-    report_from_session as _report_from_session,
-    sessions_dir as _agent_sessions_dir,
-)
-
-
-async def _run_claude(job: Job) -> None:
-    """Run the selected audit runner, stream to stdout.log, kill on timeout."""
+async def _run_job(job: Job) -> None:
+    """让选中的智能体跑一遍审计：正文实时写进 stdout.log，跑完拆出报告和结尾 JSON。"""
     jd = _job_dir(job.job_id)
     jd.mkdir(parents=True, exist_ok=True)
     stdout_log = jd / "stdout.log"
 
-    prompt = _build_prompt(job.asin, job.marketplace, job.mode)
-
-    pref = (job.runner_pref or "auto").lower()
-    runner, runner_bin, resolve_error = _resolve_audit_runner(pref)
-
-    if not runner:
+    who, why = audit_runner.resolve(job.runner_pref or "auto")
+    if who is None:
         job.status = "failed"
-        job.error = resolve_error or f"runner '{pref}' not available"
+        job.error = why
         job.finished_at = _now_iso()
         _write_meta(job)
         return
 
-    if runner == IVYEA_AGENT_RUNNER:
-        try:
-            await _run_ivyea_agent(job, prompt, stdout_log)
-            job.finished_at = _now_iso()
-            raw = stdout_log.read_text(encoding="utf-8", errors="replace")
-            md_text, structured = _split_report_and_json(raw)
-            (jd / "report.md").write_text(md_text, encoding="utf-8")
-            if structured is not None:
-                (jd / "report.json").write_text(
-                    json.dumps(structured, ensure_ascii=False, indent=2),
-                    encoding="utf-8",
-                )
-            job.status = "done"
-            job.progress = "完成"
-            _write_meta(job)
-        except AuditCancelled:
-            job.status = "cancelled"
-            job.progress = "已停止"
-            job.error = "已手动停止（已经调用过的数据源点数不退）"
-            job.finished_at = _now_iso()
-            _write_meta(job)
-        except Exception as exc:  # noqa: BLE001
-            job.status = "failed"
-            job.error = f"IvyeaAgent 审计失败：{exc}"
-            job.finished_at = _now_iso()
-            _write_meta(job)
-        finally:
-            _cancel_requested.discard(job.job_id)
-            _live_sessions.pop(job.job_id, None)
-        return
-
-    if not runner_bin:
-        job.status = "failed"
-        job.error = resolve_error or f"runner '{pref}' not available"
-        job.finished_at = _now_iso()
-        _write_meta(job)
-        return
-
-    job.runner_used = runner
-
-    # Make sure the runner's own dir is on PATH so it can spawn helpers.
-    child_env = {**os.environ}
-    bin_dir = str(Path(runner_bin).parent)
-    if bin_dir not in child_env.get("PATH", "").split(os.pathsep):
-        child_env["PATH"] = bin_dir + os.pathsep + child_env.get("PATH", "")
-    # hermes reads ~/.hermes/ — HOME may be missing under systemd.
-    child_env.setdefault("HOME", str(Path.home()))
-
-    await prepare_runner(runner)
-    cmd = _build_runner_cmd(runner, runner_bin, prompt)
-
+    job.runner_used = who.runner
     job.status = "running"
     job.started_at = _now_iso()
-    mcp_note = "（数据源经 IvyeaOps 共享层）" if runner != IVYEA_AGENT_RUNNER else "（MCP: sorftime + sif_mcp）"
-    job.progress = f"已启动 {runner} 收集证据{mcp_note}…"
+    job.progress = f"已启动 {who.label} 收集证据…"
     _write_meta(job)
 
-    start = time.monotonic()
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=child_env,
-            **no_window_kwargs(),
-        )
-    except Exception as spawn_err:
-        job.status = "failed"
-        job.error = f"failed to spawn {runner}: {type(spawn_err).__name__}: {spawn_err}"
-        job.finished_at = _now_iso()
+    def on_status(text: str) -> None:
+        job.progress = text
+        job.stdout_bytes = stdout_log.stat().st_size if stdout_log.is_file() else 0
         _write_meta(job)
-        return
-    job.pid = proc.pid
-    _write_meta(job)
 
-    buf_bytes = 0
-    buf_chunks: List[bytes] = []
-
-    async def _flush() -> None:
-        nonlocal buf_bytes
-        if not buf_chunks:
-            return
-        data = b"".join(buf_chunks)
-        buf_chunks.clear()
-        with stdout_log.open("ab") as f:
-            f.write(data)
-        job.stdout_bytes += len(data)
-        buf_bytes = 0
-
-    timed_out = False
-    cancelled = False
+    plan = audit_runner.Plan(
+        prompt=_build_prompt(job.asin, job.marketplace, job.mode), system=AUDIT_SYSTEM,
+        skill=AUDIT_SKILL, builtin_skill=AUDIT_BUILTIN_SKILL, retrieval=True,
+        max_steps=_audit_max_steps(), timeout=HARD_TIMEOUT_SEC,
+    )
     try:
-        while True:
-            # 用户点了「停止」：只停我们自己起的这个子进程（先 SIGTERM，5 秒不退再 kill）
-            if job.job_id in _cancel_requested:
-                cancelled = True
-                try:
-                    proc.send_signal(signal.SIGTERM)
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
-                break
-            # 30-min guardrail.
-            if time.monotonic() - start > HARD_TIMEOUT_SEC:
-                timed_out = True
-                try:
-                    proc.send_signal(signal.SIGTERM)
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                break
-
-            try:
-                chunk = await asyncio.wait_for(
-                    proc.stdout.read(2048), timeout=2.0
-                )
-            except asyncio.TimeoutError:
-                # Heartbeat update even when silent.
-                elapsed = int(time.monotonic() - start)
-                job.progress = f"分析中… {elapsed}s"
-                _write_meta(job)
-                continue
-
-            if not chunk:
-                break
-            buf_chunks.append(chunk)
-            buf_bytes += len(chunk)
-            if buf_bytes >= FLUSH_EVERY_BYTES:
-                await _flush()
-                # Give UI a rough text preview length.
-                kb = job.stdout_bytes // 1024
-                job.progress = f"已生成 ~{kb} KB…"
-                _write_meta(job)
-
-        await _flush()
-        rc = await proc.wait()
-        job.finished_at = _now_iso()
-
-        if cancelled:
-            _cancel_requested.discard(job.job_id)
-            job.status = "cancelled"
-            job.progress = "已停止"
-            job.error = "已手动停止（已经调用过的数据源点数不退）"
-            _write_meta(job)
-            return
-        if timed_out:
-            job.status = "failed"
-            job.error = f"timeout after {HARD_TIMEOUT_SEC}s"
-            _write_meta(job)
-            return
-
-        if rc != 0:
-            job.status = "failed"
-            tail = ""
-            if stdout_log.is_file():
-                tail = stdout_log.read_text(encoding="utf-8", errors="replace")[-800:]
-            job.error = f"claude exited with code {rc}: {tail.strip()[-400:]}"
-            _write_meta(job)
-            return
-
-        # Success — split markdown and structured JSON.
-        raw = stdout_log.read_text(encoding="utf-8", errors="replace")
-        # ivyea-agent CLI 走 stream-json 时先还原最终文本并留存过程事件；其它 runner 透传。
-        parsed = extract_runner_output(runner, raw)
-        raw = parsed["text"]
-        if parsed["structured"]:
-            (jd / "steps.json").write_text(
-                json.dumps(parsed["events"], ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        md_text, structured = _split_report_and_json(raw)
-        (jd / "report.md").write_text(md_text, encoding="utf-8")
-        if structured is not None:
-            (jd / "report.json").write_text(
-                json.dumps(structured, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+        out = await audit_runner.run(who, plan, live_log=stdout_log,
+                                     should_cancel=lambda: job.job_id in _cancel_requested, on_status=on_status)
+    except audit_runner.Cancelled:
+        job.status = "cancelled"
+        job.progress = "已停止"
+        job.error = "已手动停止（已经调用过的数据源点数不退）"
+    except AgentError as exc:
+        job.status = "failed"
+        job.error = str(exc)
+    except Exception as exc:  # noqa: BLE001 —— 任何意外都要落成 failed，不能让任务永远停在 running
+        logger.exception("asin-audit: 任务 %s 意外失败", job.job_id)
+        job.status = "failed"
+        job.error = f"{type(exc).__name__}: {exc}"
+    else:
+        _save_report(jd, out)
+        job.stdout_bytes = len(out.text.encode("utf-8"))
         job.status = "done"
         job.progress = "完成"
-        _write_meta(job)
-    except Exception as e:  # pragma: no cover - defensive
-        job.status = "failed"
-        job.error = f"{type(e).__name__}: {e}"
-        job.finished_at = _now_iso()
-        _write_meta(job)
-        try:
-            if proc.returncode is None:
-                proc.kill()
-        except Exception:
-            logger.debug("proc.kill 失败（旁路，已忽略）", exc_info=True)
+    finally:
+        _cancel_requested.discard(job.job_id)
+    job.finished_at = _now_iso()
+    _write_meta(job)
+
+
+def _save_report(jd: Path, out: "audit_runner.Outcome") -> None:
+    """完整正文覆盖实时日志（实时日志只是预览）→ 拆出 Markdown 报告和结尾 JSON；有过程事件就存 steps.json。"""
+    (jd / "stdout.log").write_text(out.text, encoding="utf-8")
+    if out.events:
+        (jd / "steps.json").write_text(json.dumps(out.events, ensure_ascii=False, indent=2), encoding="utf-8")
+    md_text, structured = _split_report_and_json(out.text)
+    (jd / "report.md").write_text(md_text, encoding="utf-8")
+    if structured is not None:
+        (jd / "report.json").write_text(json.dumps(structured, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 _JSON_FENCE_RE = re.compile(
@@ -789,14 +413,12 @@ async def start_job(
         raise RuntimeError("another audit is currently running")
 
     runner_pref = (runner_pref or "auto").lower()
-    if runner_pref not in ("auto",) + VALID_RUNNERS:
+    if not audit_runner.known(runner_pref):
         raise ValueError(f"unknown runner: {runner_pref}")
 
     # Pre-flight: refuse early if the requested runner isn't actually available,
     # so the user gets a 400 instead of a job that silently fails.
-    picked, _, reason = _resolve_audit_runner(runner_pref)
-    if not picked:
-        raise RuntimeError(reason or f"runner '{runner_pref}' is not available")
+    audit_runner.require(runner_pref)
 
     job_id = uuid.uuid4().hex[:12]
     job = Job(
@@ -812,7 +434,7 @@ async def start_job(
     async def _runner() -> None:
         async with _job_lock:
             try:
-                await _run_claude(job)
+                await _run_job(job)
             except Exception as e:
                 # Defensive — don't let the job silently hang on unexpected errors.
                 try:
@@ -1547,7 +1169,6 @@ from app.core.errors import ServiceError  # noqa: E402
 
 ASIN_RE = re.compile(r"^[A-Z0-9]{10}$")
 MARKETPLACES = {"US", "UK", "DE", "FR", "CA", "JP", "ES", "IT", "MX", "AU", "AE", "BR", "SA"}
-RUNNER_CHOICES = ("auto", "ivyea-agent", "hermes", "codex", "claude")
 
 
 class AuditStartResult(BaseModel):
@@ -1583,21 +1204,16 @@ async def start(asin: str, marketplace: str = "US", mode: str = "full", runner: 
         raise ServiceError(400, f"unsupported marketplace {market}")
     mode = mode if mode in ("full", "rewrite_only") else "full"
     runner_pref = (runner or "auto").lower()
-    if runner_pref not in RUNNER_CHOICES:
-        raise ServiceError(400, f"unknown runner: {runner_pref}")
 
     if is_busy():
         raise ServiceError(409, "另一个 ASIN 审计任务正在运行，请稍后")
 
     try:
         job = await start_job(asin, market, mode, runner_pref=runner_pref)
-    except ValueError as e:
+    except (ValueError, audit_runner.Unavailable) as e:
         raise ServiceError(400, str(e))
-    except RuntimeError as e:
-        # 409 for busy, 400 for "runner not available".
-        msg = str(e)
-        code = 400 if "not available" in msg else 409
-        raise ServiceError(code, msg)
+    except RuntimeError as e:          # 另一个审计正在跑
+        raise ServiceError(409, str(e))
     return AuditStartResult(
         job_id=job.job_id,
         status=job.status,

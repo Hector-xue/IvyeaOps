@@ -1,11 +1,14 @@
 """看图走哪条路。调用方只问这里，不用知道全局 Agent 是哪家。
 
 规则（2026-12-09 用户定的）：
-1. 全局 Agent 自己能看图（Claude / Codex / Antigravity）→ 直接用它看，不用另配第三方看图接口；
-2. 全局 Agent 是 IvyeaAgent → 走它内部的三档链（主脑直读 / 看图模型旁路 / 本地 CV+OCR 量化）；
+1. 全局 Agent 自带看图链（``vision_chain``，IvyeaAgent）→ 走它内部的三档链（主脑直读 / 看图模型旁路 /
+   本地 CV+OCR 量化）；
+2. 全局 Agent 自己能看图（``vision``：Claude / Codex / Antigravity）→ 直接用它看，不用另配第三方看图接口；
 3. 全局 Agent 看不了图（Hermes）→ 用「看图模型」槽直连；
-4. 没配看图模型 → 装着 IvyeaAgent 就让它代看（它至少有本地 CV 量化这一档，界面会写清楚只能量化）；
+4. 没配看图模型 → 随 ops 打包的那一家有看图链就让它代看（至少有本地 CV 量化这一档，界面写清楚只能量化）；
 5. 都没有 → 直说看不了、去哪配。
+
+只按能力判断，不认名字（2026-12-09 解耦复查）。
 
 档位（tier）沿用 Listing 已有的语义：1 真看见（模型直接看）/ 2 旁路看见（另一个模型代看）/
 3 只能量化（本地 CV，不懂语义）/ 0 看不了。Listing 按它决定哪些分析做得了。
@@ -17,7 +20,7 @@ from dataclasses import dataclass
 from typing import AsyncIterator
 
 from . import registry, vision_slot
-from .protocol import AgentError, VisionRequest
+from .protocol import AgentBackend, AgentError, VisionChain, VisionRequest
 
 logger = logging.getLogger("ivyea.services.agent_backends.vision_router")
 
@@ -26,36 +29,52 @@ _TIER_TEXT = {1: "主脑直读", 2: "看图模型代看", 3: "本地 CV 度量",
 
 @dataclass(frozen=True)
 class Route:
-    #: agent（全局 Agent 自己看）| ivyea（IvyeaAgent 三档链）| slot（看图模型直连）| none
+    #: agent（全局 Agent 自己看）| chain（某家的多档看图链）| slot（看图模型直连）| none
     kind: str
     tier: int
     label: str
     #: 展示用的「谁在看」
     by: str = ""
+    #: kind 是 agent / chain 时，由哪一家看（后端 id）
+    agent: str = ""
+
+
+def _has_chain(backend: AgentBackend) -> bool:
+    return backend.capabilities().vision_chain and isinstance(backend, VisionChain)
 
 
 def route() -> Route:
     backend = registry.current()
-    if backend.id == "ivyea":
-        return _ivyea_route(backend)
+    if _has_chain(backend):
+        return _chain_route(backend)
     if backend.capabilities().vision:
-        return Route("agent", 1, f"{_TIER_TEXT[1]} · {backend.label}", backend.label)
+        return Route("agent", 1, f"{_TIER_TEXT[1]} · {backend.label}", backend.label, backend.id)
     cfg = vision_slot.config()
     if cfg:
         return Route("slot", 2, f"{_TIER_TEXT[2]} · {cfg['model']}", cfg["model"])
-    return _ivyea_route(registry.get("ivyea"), fallback=True)
+    fallback = registry.builtin()
+    if _has_chain(fallback):
+        return _chain_route(fallback, fallback=True)
+    return Route("none", 0, _TIER_TEXT[0])
 
 
-def _ivyea_route(ivyea, *, fallback: bool = False) -> Route:
-    tier = ivyea.vision_tier()
+def _chain_route(backend, *, fallback: bool = False) -> Route:
+    tier = backend.vision_tier()
     if tier <= 0:
         return Route("none", 0, _TIER_TEXT[0])
-    detail = ivyea.vision_detail()
+    detail = backend.vision_detail()
     base = _TIER_TEXT.get(tier, "未知")
     label = f"{base} · {detail}" if tier == 2 and detail else (f"{base}（{detail}）" if detail else base)
     if fallback:
-        label += " · 由 IvyeaAgent 代看"
-    return Route("ivyea", tier, label, "IvyeaAgent")
+        label += f" · 由 {backend.label} 代看"
+    return Route("chain", tier, label, backend.label, backend.id)
+
+
+def refresh() -> None:
+    """「重新检测」用：顶掉全局 Agent 和兜底那一家看图链的缓存，接下来的 route() 是现测的。"""
+    for backend in {registry.current().id: registry.current(), registry.builtin().id: registry.builtin()}.values():
+        if _has_chain(backend):
+            backend.vision_refresh()
 
 
 def tier() -> int:
@@ -84,7 +103,7 @@ async def see(prompt: str, images: list[str]) -> AsyncIterator[tuple[str, str]]:
                 got = True
                 yield "vision-slot/t2", chunk
         else:
-            backend = registry.current() if r.kind == "agent" else registry.get("ivyea")
+            backend = registry.get(r.agent)
             observed: dict = {}
             async for chunk in backend.see(req, observed):
                 got = True
@@ -101,4 +120,4 @@ async def see(prompt: str, images: list[str]) -> AsyncIterator[tuple[str, str]]:
 def describe() -> dict:
     """给系统配置页：现在看图走哪、什么档位。"""
     r = route()
-    return {"kind": r.kind, "tier": r.tier, "label": r.label, "by": r.by}
+    return {"kind": r.kind, "tier": r.tier, "label": r.label, "by": r.by, "agent": r.agent}

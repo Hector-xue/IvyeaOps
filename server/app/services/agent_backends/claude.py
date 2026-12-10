@@ -22,18 +22,21 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, claude_control, locate
-from .cli_stream import CliRun, build_env
+from . import catalog, claude_control, locate, ops_port, skill_mount
+from .cli_stream import CliRun, build_env, check, run_sync
 from .media import DATA_URI, MAX_IMAGES
 from .protocol import (
     AgentError,
     Capabilities,
     ChatRequest,
     Detection,
+    SharedServer,
+    SkillMount,
     TaskRequest,
     TaskResult,
     TextRequest,
     VisionRequest,
+    report_progress,
 )
 
 logger = logging.getLogger("ivyea.services.agent_backends.claude")
@@ -49,7 +52,6 @@ _ALLOW_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
               "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "ANTHROPIC_VERTEX_PROJECT_ID")
 
 _TOOL_RESULT_KEEP = 2000
-SHARED_SERVER = "ivyea-ops"
 #: 任务台只读档追加的说明
 READONLY_NOTE = ("\n\n这一轮是只读模式：你只能用 ivyea-ops 的工具（取数、知识库、技能），没有读写文件、"
                  "执行命令的工具。用户要你改文件或跑命令时，不要写出工具调用的样子，直接告诉用户："
@@ -96,6 +98,28 @@ def claude_credentials() -> dict:
 def _model() -> str:
     from .settings import agent_model
     return agent_model("claude")
+
+
+def _config_dir() -> Path:
+    """Claude Code 的配置根（``CLAUDE_CONFIG_DIR`` 优先，否则家目录）。"""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home())
+
+
+def _skills_dir() -> Path:
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(base) if base else Path.home() / ".claude") / "skills"
+
+
+def _mcp_args(server: Optional[SharedServer]) -> list[str]:
+    """只挂 ops 共享层这一个 MCP（没有共享层可挂时一个都不挂）。"""
+    servers = {} if server is None else {server.name: {
+        "type": "http", "url": server.url, "headers": {"Authorization": f"Bearer {server.token}"}}}
+    return ["--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": servers})]
+
+
+def _shared_tools(server: Optional[SharedServer]) -> str:
+    """``--allowedTools`` 里放行共享层整组工具的写法；没共享层时放行一个不存在的名字（= 什么都不放行）。"""
+    return f"mcp__{server.name}" if server is not None else "mcp__none"
 
 
 def _image_blocks(images: list[str]) -> list[dict]:
@@ -294,7 +318,7 @@ class ClaudeBackend:
                     yield final
 
     @staticmethod
-    def chat_mode_args(req: ChatRequest) -> tuple[list[str], bool]:
+    def chat_mode_args(req: ChatRequest, shared: str = "mcp__ivyea-ops") -> tuple[list[str], bool]:
         """任务台三档 → (权限参数, 要不要走 stdin 控制协议)。纯函数，可单测。
 
         - 只读：只开共享层（取数/知识库/技能），碰不到本机文件；开了提问卡就额外留
@@ -302,7 +326,6 @@ class ClaudeBackend:
         - 审批放行（write + ask）：工具全开，但改文件、跑命令前都发 can_use_tool 等人批。
         - 完全放行（write，无 ask）：bypassPermissions，直接做。
         """
-        shared = f"mcp__{SHARED_SERVER}"
         asks = req.ask is not None
         questions = asks and req.questions
         if not req.write:
@@ -325,18 +348,14 @@ class ClaudeBackend:
         stdin 全程开着（``--input-format stream-json``）：控制协议的回复、插话都从这里写进去；
         第一个 ``result`` 到了就关（插话会并进当前这一轮，不会另起一轮 —— 实测，见 claude_control）。
         """
-        from app.services.shared_layer.endpoint import local_url, token_for
-        from app.services.shared_layer.guide import for_external
         binary = self._binary()
-        token = token_for(self.id, self.label)
-        mcp = {"mcpServers": {SHARED_SERVER: {"type": "http", "url": local_url(),
-                                              "headers": {"Authorization": f"Bearer {token}"}}}}
-        mode_args, controlled = self.chat_mode_args(req)
+        server = ops_port.shared_server(self.id, self.label)
+        mode_args, controlled = self.chat_mode_args(req, _shared_tools(server))
         argv = [*self._base(binary), "--input-format", "stream-json", "--include-partial-messages",
-                "--strict-mcp-config", "--mcp-config", json.dumps(mcp), *mode_args]
+                *_mcp_args(server), *mode_args]
         if req.resume:
             argv += ["--resume", req.resume]
-        system = for_external(req.system)
+        system = ops_port.guide(req.system)
         if not req.write:
             # 不说清楚的话，模型会在正文里「演」一段工具调用的文本（实测），界面上就是一坨假代码
             system += READONLY_NOTE
@@ -408,20 +427,17 @@ class ClaudeBackend:
         return claude_control.deny(ask, str(decision.get("message") or "用户拒绝了这一步"))
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
-        from app.services.shared_layer.endpoint import local_url, token_for
         binary = self._binary()
-        token = token_for(self.id, self.label)
-        mcp = {"mcpServers": {SHARED_SERVER: {"type": "http", "url": local_url(),
-                                              "headers": {"Authorization": f"Bearer {token}"}}}}
-        argv = [*self._base(binary), "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
-                "--allowedTools", f"mcp__{SHARED_SERVER}"]
+        server = ops_port.shared_server(self.id, self.label)
+        argv = [*self._base(binary), *_mcp_args(server), "--allowedTools", _shared_tools(server)]
+        if req.on_progress is not None:
+            argv.append("--include-partial-messages")     # 有人看进度才要逐字增量
         if req.write:
             argv += ["--permission-mode", "bypassPermissions"]
         else:
             # 只开 ops 共享层这一组工具：取数、查知识库、读技能，碰不到本机文件和命令
             argv += ["--tools", "", "--permission-mode", "dontAsk", "--no-session-persistence"]
-        from app.services.shared_layer.guide import for_external
-        argv += ["--append-system-prompt", for_external(req.system)]
+        argv += ["--append-system-prompt", ops_port.guide(req.system, skill=req.skill)]
         own_dir = None if req.cwd else tempfile.TemporaryDirectory(prefix="ivyea-claude-task-")
         cwd = req.cwd or own_dir.name  # type: ignore[union-attr]
         try:
@@ -429,7 +445,11 @@ class ClaudeBackend:
                          stdin_data=req.prompt.encode("utf-8"), timeout=req.timeout)
             parser = _StreamJson()
             async for line in run.lines():
-                parser.feed(line)
+                seen = len(parser.events)
+                report_progress(req.on_progress, "text", parser.feed(line) or "")
+                for ev in parser.events[seen:]:
+                    if ev.get("type") == "tool_use":
+                        report_progress(req.on_progress, "step", f"正在调用 {ev.get('name') or '工具'}…")
             parser.raise_if_failed(run)
         finally:
             if own_dir is not None:
@@ -442,3 +462,34 @@ class ClaudeBackend:
                           cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
                           events=parser.events)
 
+    # ── 共享层写进它自己的配置（SharedConfigurable）────────────────────────
+    def shared_status(self, server: SharedServer) -> dict:
+        """读 ``~/.claude.json`` 判断（不起进程）。"""
+        try:
+            data = json.loads((_config_dir() / ".claude.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"connected": False}
+        srv = ((data.get("mcpServers") or {}).get(server.name)) if isinstance(data, dict) else None
+        if not isinstance(srv, dict):
+            return {"connected": False}
+        auth = str((srv.get("headers") or {}).get("Authorization") or "")
+        return {"connected": srv.get("url") == server.url and auth.startswith("Bearer "),
+                "stale": srv.get("url") != server.url}
+
+    def shared_status_quick(self, server: SharedServer) -> Optional[bool]:
+        return bool(self.shared_status(server).get("connected"))
+
+    def shared_connect(self, server: SharedServer, skills: list[SkillMount]) -> dict:
+        binary = locate.find(self.id) or ""
+        run_sync(self.id, self.label, binary, ["mcp", "remove", server.name, "-s", "user"], allow=_ALLOW_ENV)
+        check(run_sync(self.id, self.label, binary,
+                       ["mcp", "add", "-s", "user", "--transport", "http", server.name, server.url,
+                        "--header", f"Authorization: Bearer {server.token}"], allow=_ALLOW_ENV),
+              self.id, "claude mcp add ")
+        # 原生技能目录：Skill 中心的技能挂进 ~/.claude/skills，用户自己开的会话里也能直接用
+        return {**self.shared_status(server), "skills": skill_mount.mount(_skills_dir(), skills)}
+
+    def shared_disconnect(self, name: str) -> None:
+        binary = locate.find(self.id) or ""
+        run_sync(self.id, self.label, binary, ["mcp", "remove", name, "-s", "user"], allow=_ALLOW_ENV)
+        skill_mount.unmount(_skills_dir())

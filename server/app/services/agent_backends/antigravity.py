@@ -20,16 +20,20 @@ import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, locate, media
-from .cli_stream import CliRun, build_env
+from . import catalog, locate, media, ops_port
+from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
     Capabilities,
     Detection,
+    ProgressFn,
+    SharedServer,
+    SkillMount,
     TaskRequest,
     TaskResult,
     TextRequest,
     VisionRequest,
+    report_progress,
 )
 
 logger = logging.getLogger("ivyea.services.agent_backends.antigravity")
@@ -71,22 +75,25 @@ class _Events:
         self.texts: dict[int, list[str]] = {}
         self.events: list[dict[str, Any]] = []
 
-    def feed(self, line: str) -> None:
+    def feed(self, line: str) -> Optional[str]:
+        """喂一行；返回这一行带来的正文增量（没有返回 None）。"""
         if not line.startswith("{"):
-            return
+            return None
         try:
             ev = json.loads(line)
         except ValueError:
-            return
+            return None
         if not isinstance(ev, dict):
-            return
+            return None
         kind = ev.get("event")
         if kind == "init":
             self.conversation_id = str(ev.get("conversation_id") or "")
         elif kind == "step_update":
             st = ev.get("step_update") or {}
             if st.get("step_type") == "agent_response" and st.get("text_delta"):
-                self.texts.setdefault(int(st.get("step_index") or 0), []).append(str(st["text_delta"]))
+                delta = str(st["text_delta"])
+                self.texts.setdefault(int(st.get("step_index") or 0), []).append(delta)
+                return delta
             elif st.get("step_type") == "tool" and st.get("state") == "DONE":
                 self.events.append({"type": "tool_use", "name": str(st.get("tool_name") or ""),
                                     "input": (st.get("tool_info") or {}).get("parameters") or {}})
@@ -97,6 +104,7 @@ class _Events:
             self.error = str(res.get("error") or "")
         elif kind == "error":
             self.error = str(ev.get("message") or ev.get("error") or "未知错误")
+        return None
 
     def raise_if_failed(self, run: CliRun) -> None:
         if self.status == "SUCCESS":
@@ -138,7 +146,8 @@ class AntigravityBackend:
             raise AgentError("antigravity", "本机没装 Antigravity（agy）", kind="unavailable")
         return binary
 
-    async def _run(self, prompt: str, *, cwd: str, timeout: float, extra: list[str]) -> _Events:
+    async def _run(self, prompt: str, *, cwd: str, timeout: float, extra: list[str],
+                   on_progress: Optional[ProgressFn] = None) -> _Events:
         binary = self._binary()
         argv = [binary, "--output-format", "stream-json", *extra]
         model = _model()
@@ -153,7 +162,10 @@ class AntigravityBackend:
         run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV), cwd=cwd, timeout=timeout)
         ev = _Events()
         async for line in run.lines():
-            ev.feed(line)
+            seen = len(ev.events)
+            report_progress(on_progress, "text", ev.feed(line) or "")
+            for item in ev.events[seen:]:
+                report_progress(on_progress, "step", f"调用了 {item.get('name') or '工具'}")
         ev.raise_if_failed(run)
         return ev
 
@@ -184,8 +196,7 @@ class AntigravityBackend:
             yield text
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
-        from app.services.shared_layer import connect
-        state = await connect.ensure(self.id)
+        state = await ops_port.ensure_shared(self.id)
         if not state.get("connected"):
             raise AgentError("antigravity", f"Antigravity 还没接上 ops 共享层，取不到数据：{state.get('error') or ''}",
                              kind="unavailable")
@@ -194,10 +205,29 @@ class AntigravityBackend:
         try:
             # 无人值守：-p 模式下一问权限就卡死。只读任务另加 --sandbox 限制终端命令
             extra = ["--dangerously-skip-permissions"] + ([] if req.write else ["--sandbox"])
-            from app.services.shared_layer.guide import for_external
-            ev = await self._run(_with_system(for_external(req.system), req.prompt), cwd=cwd, timeout=req.timeout,
-                                 extra=extra)
+            ev = await self._run(_with_system(ops_port.guide(req.system, skill=req.skill), req.prompt), cwd=cwd,
+                                 timeout=req.timeout, extra=extra, on_progress=req.on_progress)
         finally:
             if own is not None:
                 own.cleanup()
         return TaskResult(text=ev.longest_reply(), session_id=ev.conversation_id, events=ev.events)
+
+    # ── 共享层写进它自己的配置（SharedConfigurable）────────────────────────
+    def _mcp(self, args: list[str]):
+        return run_sync(self.id, self.label, locate.find(self.id) or "", ["mcp", *args], allow=_ALLOW_ENV)
+
+    def shared_status(self, server: SharedServer) -> dict:
+        out = self._mcp(["list"]).stdout or ""
+        return {"connected": server.name in out and server.url in out}
+
+    def shared_status_quick(self, server: SharedServer) -> Optional[bool]:
+        return None
+
+    def shared_connect(self, server: SharedServer, skills: list[SkillMount]) -> dict:
+        self._mcp(["remove", server.name])
+        check(self._mcp(["add", "--type", "http", "--header", f"Authorization: Bearer {server.token}",
+                         server.name, server.url]), self.id, "agy mcp add ")
+        return self.shared_status(server)
+
+    def shared_disconnect(self, name: str) -> None:
+        self._mcp(["remove", name])

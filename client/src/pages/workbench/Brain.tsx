@@ -259,7 +259,7 @@ export default function Brain() {
   const stats = overview?.stats;
   // The front door is IvyeaAgent; the legacy GBrain readiness/embedding notices
   // (Ollama, gbrain bin, version-compat) only matter when we've degraded to it.
-  const legacyGbrainMode = chatStatus?.provider !== "ivyea-agent";
+  const legacyGbrainMode = !chatStatus?.home;
 
   const openFile = useCallback(async (path: string) => {
     if (!path) return;
@@ -470,7 +470,7 @@ const copyMessage = (m: ChatMsg) => {
           <MetaItem><b className="dsx-num">{files.length}</b> 张知识卡</MetaItem>
           <MetaItem><b className="dsx-num">{catCount || "-"}</b> 个分类</MetaItem>
           <MetaItem tone={chatStatus?.configured ? "good" : "warn"}>
-            {chatStatus?.provider === "ivyea-agent" ? "IvyeaAgent" : (chatStatus?.provider || "引擎未知")}{chatStatus?.configured ? " 已接入" : " 不可用"}
+            {chatStatus?.label || chatStatus?.provider || "引擎未知"}{chatStatus?.configured ? " 已接入" : " 不可用"}
           </MetaItem>
         </>}
         actions={<>
@@ -678,9 +678,9 @@ const copyMessage = (m: ChatMsg) => {
       {tab === "settings" && (
         <div className="g2">
           <div className="card"><div className="ct">知识引擎</div><table className="dsx-table"><tbody>
-            <tr><td>前门</td><td>{chatStatus?.provider === "ivyea-agent"
-              ? <span className="cell-good">IvyeaAgent 内置知识库</span>
-              : <span className="cell-warn">回退：{chatStatus?.provider || "未就绪"}</span>}</td></tr>
+            <tr><td>前门</td><td>{chatStatus?.home
+              ? <span className="cell-good">{chatStatus.label || "内置知识库"}</span>
+              : <span className="cell-warn">回退：{chatStatus?.label || chatStatus?.provider || "未就绪"}</span>}</td></tr>
             <tr><td>对话 / 检索模型</td><td>{chatStatus?.model || "-"}</td></tr>
             <tr><td>知识卡片</td><td>{files.length} 张</td></tr>
             <tr><td>状态</td><td>{chatStatus?.configured ? <span className="cell-good">已接入</span> : <span className="cell-warn">不可用</span>}</td></tr>

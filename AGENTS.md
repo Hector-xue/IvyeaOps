@@ -87,6 +87,10 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - 环境变量前缀是 `IVYEA_OPS_*`，迁移老部署时 `SECRET` 和 `PASSWORD_HASH` 的值要原样保留。
 - 生产机上**严禁宽泛的 `pkill -f`**，只杀精确 PID。
 - 新加的服务绑 `127.0.0.1`，通过主入口鉴权后代理。
+- **不按「是哪一家智能体」分叉**：全局智能体可插拔，调用方只问 `capabilities()` 上的旗子或可选协议
+  （`SharedConfigurable` / `KnowledgeHome` / `VisionChain`），每家的差异写进 `services/agent_backends/` 的适配器；
+  适配器要 ops 的东西走 `ops_port`，不 import 业务层。前后端都有守卫（`tests/test_architecture.py`、
+  `client/scripts/check-agent-neutral.mjs`），见 [ADR-0064](./docs/decisions/0064-agent-capabilities-not-identities.md)。
 
 ## 想了解这个项目怎么走到今天
 

@@ -18,15 +18,17 @@ from typing import AsyncIterator, Optional
 
 import httpx
 
-from . import catalog
+from . import catalog, ivyea_knowledge
 from .protocol import (
     AgentError,
     Capabilities,
     Detection,
+    KnowledgeFrame,
     TaskRequest,
     TaskResult,
     TextRequest,
     VisionRequest,
+    report_progress,
 )
 
 logger = logging.getLogger("ivyea.services.agent_backends.ivyea")
@@ -34,8 +36,19 @@ logger = logging.getLogger("ivyea.services.agent_backends.ivyea")
 _TEXT_SYSTEM = ("你正在作为 IvyeaOps 的内置文本生成引擎。"
                 "直接基于输入数据生成最终成品，不要输出查数据/找工具一类的过程叙述。")
 
+# 它随 ops 打包：共享层是它自己的一部分（builtin_shared）、模型在「AI 模型 → 主脑」里管（不在智能体页
+# 单独选）、任务台直接说它的协议、知识库就住在它里面、自带三档看图链。
 _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=True,
-                     questions=True, rewind=True, inject=True, native_skills=True)
+                     questions=True, rewind=True, inject=True, native_skills=True,
+                     builtin_shared=True, model_override=False, native_console=True,
+                     native_knowledge=True, vision_chain=True)
+
+#: 带工具任务时告诉它怎么找数据源（它的 MCP 是两步：先列、再调）
+_TOOLS_HINT = ("数据源工具先用 mcp_list_tools 发现、再用 mcp_call_tool 调用；没有真实工具数据时标注为推断，"
+               "不要去扫本地文件系统找数据。")
+#: last_call 里服务端报的错误类别 → 连接中心的类别
+_CALL_KINDS = {"auth": "auth", "model": "model", "balance": "quota", "rate": "ratelimit",
+               "forbidden": "permission", "network": "network"}
 
 # vision_chain 缓存窗口只覆盖一次请求内部的扇出（vision_tier / label 会连环调）。
 # 再长会让「刚配好看图模型」的用户刷新后仍看到旧档位。
@@ -85,10 +98,14 @@ class IvyeaBackend:
         from app.services import ivyea_agent_service as svc
 
         from . import locate
+        from .ivyea_cli import has_trusted_data_source
         path = locate.find("ivyea") or ""
         det = Detection(id=self.id, label=self.label, installed=bool(path), path=path, capabilities=_CAPS)
         try:
             st = svc.availability()
+            # 老用户只配过「全局兜底」：把那套账号补给主脑（只发生一次，补完重读）
+            if svc.adopt_legacy_brain(st):
+                st = svc.availability()
         except Exception as exc:  # noqa: BLE001
             logger.debug("ivyea availability 失败（旁路）", exc_info=True)
             st = {"available": False, "error": str(exc)}
@@ -96,20 +113,41 @@ class IvyeaBackend:
         model = health.get("model") if isinstance(health.get("model"), dict) else {}
         det.version = str(health.get("version") or "") or (locate.version(path) if path else "")
         det.model = str(model.get("model") or "")
+        det.provider = str(model.get("label") or model.get("provider") or "")
         key_missing = str(model.get("key_status") or "").startswith("missing")
         det.logged_in = bool(det.model) and not key_missing if st.get("available") else None
         det.installed = det.installed or bool(st.get("available"))
+        last = health.get("model_health") if isinstance(health.get("model_health"), dict) else None
+        if last and last.get("ok") is False:
+            det.last_call = {"ok": False, "error": str(last.get("error") or last.get("label") or "最近一次调用失败"),
+                             "kind": _CALL_KINDS.get(str(last.get("kind") or ""), "")}
+        elif last:
+            det.last_call = {"ok": True, "error": "", "kind": ""}
         if not st.get("available"):
             det.problem = "IvyeaAgent 服务没连上" + (f"：{str(st.get('error'))[:160]}" if st.get("error") else "")
             det.fix = "系统配置 → 智能体 → IvyeaAgent「启动服务」"
+            # ops 这边填过主脑 = 坏了（服务没起来）；一项没填 = 还没配，不算坏
+            det.problem_kind = "network" if self._brain_configured_in_ops() else "setup"
         elif not det.model:
-            det.problem = "IvyeaAgent 还没配主脑模型"
+            det.problem, det.problem_kind = "IvyeaAgent 还没配主脑模型", "setup"
             det.fix = "系统配置 → AI 模型 → 主脑"
         elif key_missing:
-            det.problem = "IvyeaAgent 主脑缺 API Key"
+            det.problem, det.problem_kind = "IvyeaAgent 主脑缺 API Key", "setup"
             det.fix = "系统配置 → AI 模型 → 主脑"
         det.ready = not det.problem
+        if det.ready and not has_trusted_data_source():
+            det.notice = ("没有免审批（trusted）的数据源 MCP：审计抓不到真实页面 / 评论数据，会写成推断版。"
+                          "用 `ivyea mcp add` 配一个数据源并选「信任 / 免审批」。")
         return det
+
+    @staticmethod
+    def _brain_configured_in_ops() -> bool:
+        try:
+            from app.core import hub_settings
+            cfg = hub_settings.load()
+            return bool(str(cfg.get("ivyea_agent_provider") or cfg.get("ivyea_agent_api_key") or "").strip())
+        except Exception:  # noqa: BLE001
+            return False
 
     # ── 看图档位 ───────────────────────────────────────────────────────────
     def vision_chain(self, *, fresh: bool = False) -> dict:
@@ -144,6 +182,10 @@ class IvyeaBackend:
             return bool(caps.get("vision"))
         except Exception:  # noqa: BLE001
             return False
+
+    def vision_refresh(self) -> None:
+        """顶掉看图链的 5 秒缓存（「重新检测」要真的重测）。"""
+        self.vision_chain(fresh=True)
 
     def vision_tier(self) -> int:
         """1 主脑直读 / 2 旁路 / 3 本地 CV / 0 无。"""
@@ -240,8 +282,11 @@ class IvyeaBackend:
             "message": req.prompt, "max_steps": req.max_steps, "use_tools": True,
             "plan_mode": False,       # 计划模式拒绝 mcp_call_tool，取不到真实数据
             "persist": True,          # 必须落盘，下面才捞得回正文
-            "inject_retrieval": False, "system": req.system,
+            "inject_retrieval": req.retrieval,
+            "system": "\n\n".join(x for x in (req.system.strip(), _TOOLS_HINT) if x),
         }
+        if req.builtin_skill:
+            payload["skill"] = req.builtin_skill
         streamed: list[str] = []
         final_text, session_id = "", ""
         final_messages: list[dict] = []
@@ -251,11 +296,20 @@ class IvyeaBackend:
                     if not session_id and data.get("session_id"):
                         session_id = str(data["session_id"])
                     if event == "token":
-                        streamed.append(str(data.get("text") or ""))
+                        text = str(data.get("text") or "")
+                        streamed.append(text)
+                        report_progress(req.on_progress, "text", text)
+                    elif event == "step" and (data.get("name") or data.get("tool")):
+                        report_progress(req.on_progress, "step", f"正在调用 {data.get('name') or data.get('tool')}…")
                     elif event == "final":
                         final_text = str(data.get("text") or "")
                         if isinstance(data.get("messages"), list):
                             final_messages = data["messages"]
+        except asyncio.CancelledError:
+            # 断开连接不等于停：serve 断开后照跑（断链续跑是它的设计）。要它真停得调停止接口。
+            if session_id:
+                await asyncio.shield(asyncio.to_thread(self._cancel_session, session_id))
+            raise
         except httpx.HTTPError as exc:
             raise AgentError("ivyea", f"IvyeaAgent 连接中断：{type(exc).__name__} {exc}") from exc
         from .ivyea_cli import best_report_from_messages as _best_report_from_messages
@@ -269,32 +323,68 @@ class IvyeaBackend:
         # 取最长的：正文一定比「已输出完毕」的收尾句长得多
         return TaskResult(text=max((c or "" for c in candidates), key=len).strip(), session_id=session_id)
 
+    @staticmethod
+    def _cancel_session(session_id: str) -> None:
+        from app.services import ivyea_agent_service as svc
+        try:
+            svc.chat_cancel({"session_id": session_id})
+        except Exception:  # noqa: BLE001 —— 老 serve 没这个端点：连接已经断了，只能到此为止
+            logger.warning("叫 IvyeaAgent 停止会话 %s 失败", session_id, exc_info=True)
+
     async def _run_task_cli(self, req: TaskRequest) -> TaskResult:
         """要在某个目录里改文件（自动修复）：serve 没有工作目录概念，走 ``ivyea chat -p``。"""
-        from .ivyea_cli import StreamJsonParser as IvyeaStreamJsonParser
-        from .ivyea_cli import stream_json_supported as ivyea_stream_json_supported
-
         from . import locate
         from .cli_stream import CliRun, build_env
+        from .ivyea_cli import StreamJsonParser, permission_args, stream_json_supported
         binary = locate.find("ivyea")
         if not binary:
             raise AgentError("ivyea", "没找到 ivyea 命令", kind="unavailable")
-        # 不许写：default 档（写工具一出现就终止整轮），比 policy 更保守，不依赖用户配没配 policy.json
-        argv = [binary, "chat", "-p", f"{req.system}\n\n{req.prompt}" if req.system else req.prompt,
-                "--permission-mode", "approve-all" if req.write else "default"]
-        structured = await asyncio.to_thread(ivyea_stream_json_supported, binary)
+        system = "\n\n".join(x for x in (req.system.strip(), _TOOLS_HINT) if x)
+        prompt = f"{system}\n\n{req.prompt}"
+        if req.builtin_skill:
+            prompt = f"（这次任务对应内置技能 {req.builtin_skill}，先按它的流程做。）\n\n{prompt}"
+        argv = [binary, "chat", "-p", prompt, *await asyncio.to_thread(permission_args, binary, write=req.write)]
+        structured = await asyncio.to_thread(stream_json_supported, binary)
         if structured:
             argv += ["--output-format", "stream-json"]
         run = CliRun(self.id, self.label, argv, env=build_env(binary), cwd=req.cwd, timeout=req.timeout)
-        parser = IvyeaStreamJsonParser()
+        parser = StreamJsonParser()
         raw: list[str] = []
         async for line in run.lines():
             raw.append(line)
+            seen, progress = len(parser.events), parser.progress
             parser.feed(line + "\n")
+            for ev in parser.events[seen:]:
+                if ev.get("type") == "text":
+                    report_progress(req.on_progress, "text", str(ev.get("text") or "") + "\n\n")
+            if parser.progress != progress:
+                report_progress(req.on_progress, "step", parser.progress)
+            if not structured:
+                report_progress(req.on_progress, "text", line + "\n")
         parser.close()
         if parser.result_event is not None:
-            return TaskResult(text=parser.final_text, session_id=parser.session_id, events=parser.events)
+            return TaskResult(text=parser.final_text, session_id=parser.session_id, events=parser.events,
+                              cost_cny=parser.cost_cny)
         text = "\n".join(raw).strip()
         if run.returncode not in (0, None) and not text:
             raise AgentError("ivyea", f"IvyeaAgent 退出码 {run.returncode}：{run.stderr[-300:]}")
         return TaskResult(text=text)
+
+    # ── 知识库的家（KnowledgeHome）：实现在 ivyea_knowledge ────────────────
+    def knowledge_online(self) -> bool:
+        return ivyea_knowledge.online()
+
+    def knowledge_offline(self) -> bool:
+        return ivyea_knowledge.offline()
+
+    def knowledge_label(self) -> str:
+        return ivyea_knowledge.label()
+
+    def knowledge_stream(self, question: str, session_id: str = "") -> AsyncIterator[KnowledgeFrame]:
+        return ivyea_knowledge.stream(question, session_id)
+
+    def knowledge_offline_stream(self, prompt: str, *, timeout: float) -> AsyncIterator[KnowledgeFrame]:
+        return ivyea_knowledge.offline_stream(prompt, timeout=timeout)
+
+    def knowledge_answer(self, question: str) -> str:
+        return ivyea_knowledge.answer(question)

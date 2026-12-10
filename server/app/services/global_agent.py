@@ -12,7 +12,7 @@ import logging
 import struct
 import time
 import zlib
-from typing import Any
+from typing import Any, Optional
 
 from app.core.errors import ServiceError
 from app.services.agent_backends import registry, vision_router
@@ -42,10 +42,21 @@ def shared_status(agent_id: str) -> dict[str, Any]:
 
 
 def select(agent_id: str) -> dict[str, Any]:
+    """换全局智能体；共享层不是它自己一部分的，顺手接入一次（失败不挡选择，原因照实带回去）。"""
+    from app.services.shared_layer import connect
+    key = _known(agent_id)
     try:
-        result = registry.select(_known(agent_id))
+        result = registry.select(key)
     except AgentError as exc:
         raise ServiceError(400, str(exc)) from exc
+    shared: Optional[dict[str, Any]] = None
+    if not registry.get(key).capabilities().builtin_shared:
+        try:
+            shared = connect.connect(key)
+        except Exception as exc:  # noqa: BLE001 —— 那家命令行的原话正是要给用户看的
+            logger.warning("切到 %s 时接入共享层失败", key, exc_info=True)
+            shared = {"connected": False, "error": str(exc)[:300]}
+    result["shared_layer"] = shared
     result["overview"] = overview()
     return result
 
@@ -54,10 +65,7 @@ def connect_shared(agent_id: str) -> dict[str, Any]:
     from app.services.shared_layer import connect
     key = _known(agent_id)
     try:
-        state = connect.connect(key)
-        if key == "claude":
-            state["skills"] = connect.mount_claude_skills()
-        return state
+        return connect.connect(key)
     except Exception as exc:  # noqa: BLE001 —— 各家命令行的原话正是要给用户看的
         raise ServiceError(400, f"接入共享层失败：{str(exc)[:300]}") from exc
 
@@ -66,10 +74,7 @@ def disconnect_shared(agent_id: str) -> dict[str, Any]:
     from app.services.shared_layer import connect
     key = _known(agent_id)
     try:
-        state = connect.disconnect(key)
-        if key == "claude":
-            connect.unmount_claude_skills()
-        return state
+        return connect.disconnect(key)
     except Exception as exc:  # noqa: BLE001
         raise ServiceError(400, f"断开失败：{str(exc)[:300]}") from exc
 
@@ -78,6 +83,9 @@ def set_model(agent_id: str, model: str) -> dict[str, Any]:
     from app.core import hub_settings
     from app.services.agent_backends.settings import models
     key = _known(agent_id)
+    backend = registry.get(key)
+    if not backend.capabilities().model_override:
+        raise ServiceError(400, f"{backend.label} 的模型不在这里设置（到 系统配置 → AI 模型 改）")
     data = models()
     model = (model or "").strip()
     if model:

@@ -23,7 +23,7 @@ export default function AgentsSection() {
 
   const loadShared = useCallback((rows: AgentRow[]) => {
     for (const r of rows) {
-      if (!r.installed || r.id === "ivyea" || r.shared_layer !== null) continue;
+      if (!r.installed || r.capabilities.builtin_shared || r.shared_layer !== null) continue;
       setShared((s) => ({ ...s, [r.id]: "checking" }));
       getSharedState(r.id)
         .then((st) => setShared((s) => ({ ...s, [r.id]: st })))
@@ -100,7 +100,7 @@ export default function AgentsSection() {
       <ul className="agx-list">
         {data.items.map((r) => (
           <AgentItem key={r.id} r={r} busy={busy[r.id] || ""} probe={probes[r.id]}
-            shared={r.id === "ivyea" ? { connected: true, builtin: true } : (shared[r.id] ?? (r.shared_layer === null ? undefined : { connected: !!r.shared_layer }))}
+            shared={r.capabilities.builtin_shared ? { connected: true, builtin: true } : (shared[r.id] ?? (r.shared_layer === null ? undefined : { connected: !!r.shared_layer }))}
             onSelect={() => void select(r)} onProbe={() => void probe(r)}
             onShared={(on) => void toggleShared(r, on)} />
         ))}
@@ -108,7 +108,7 @@ export default function AgentsSection() {
 
       <Fold id="agent-models" title="各家用哪个模型" nav={false} sub
         summary={data.items.filter((r) => r.model_override).map((r) => `${r.label} ${r.model_override}`).join(" · ") || "都用它们自己的默认"}>
-        <ModelOverrides rows={data.items.filter((r) => r.installed && r.id !== "ivyea")} onSaved={() => void load(true)} />
+        <ModelOverrides rows={data.items.filter((r) => r.installed && r.capabilities.model_override)} onSaved={() => void load(true)} />
       </Fold>
     </div>
   );
@@ -131,7 +131,7 @@ function AgentItem({ r, busy, shared, probe, onSelect, onProbe, onShared }: {
           {!r.installed ? <span className="agx-muted">没装{r.fix ? ` · ${r.fix}` : ""}</span>
             : r.ready ? <span className="agx-ok">就绪{r.capabilities.vision ? " · 能看图" : " · 不能看图"}</span>
               : <span className="agx-bad">{r.problem}{r.fix ? ` · ${r.fix}` : ""}</span>}
-          {r.installed && <SharedChip state={shared} builtin={r.id === "ivyea"} busy={busy === "shared"} onToggle={onShared} />}
+          {r.installed && <SharedChip state={shared} builtin={r.capabilities.builtin_shared} busy={busy === "shared"} onToggle={onShared} />}
         </div>
         {probe && <ProbeLine p={probe} />}
       </div>
@@ -154,7 +154,7 @@ function AgentItem({ r, busy, shared, probe, onSelect, onProbe, onShared }: {
 function SharedChip({ state, builtin, busy, onToggle }: {
   state: SharedState | "checking" | undefined; builtin: boolean; busy: boolean; onToggle: (on: boolean) => void;
 }) {
-  if (builtin) return <span className="agx-chip is-on" title="IvyeaAgent 自己就是知识库和记忆的家">共享层 · 内置</span>;
+  if (builtin) return <span className="agx-chip is-on" title="数据源、知识库、技能和记忆是它自带的，不用接">共享层 · 内置</span>;
   if (state === undefined || state === "checking" || busy) return <span className="agx-chip">共享层 · 查询中</span>;
   return state.connected ? (
     <span className="agx-chip is-on">共享层 · 已接入
@@ -188,7 +188,7 @@ function ModelOverrides({ rows, onSaved }: { rows: AgentRow[]; onSaved: () => vo
     setSaving(id);
     try { await setAgentModel(id, vals[id] || ""); onSaved(); } finally { setSaving(""); }
   };
-  if (!rows.length) return <div className="agx-muted">本机没装别的智能体。</div>;
+  if (!rows.length) return <div className="agx-muted">本机没有能在这里单独指定模型的智能体。</div>;
   return (
     <div className="agx-models">
       {rows.map((r) => (

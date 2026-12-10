@@ -211,3 +211,32 @@ class CliRun:
                 except (asyncio.TimeoutError, asyncio.CancelledError):
                     stderr_task.cancel()
                 self.returncode = proc.returncode
+
+
+#: 写配置这类一次性命令（mcp add / config set）的超时
+CONFIG_TIMEOUT = 60.0
+
+
+def run_sync(agent_id: str, label: str, binary: str, args: list[str], *, allow: Iterable[str] = (),
+             timeout: float = CONFIG_TIMEOUT) -> subprocess.CompletedProcess:
+    """同步跑一次这家的命令行（写配置、列配置用）。找不到 / 起不来抛 AgentError，退出码不检查。"""
+    if not binary:
+        raise AgentError(agent_id, f"本机没装 {label}", kind="unavailable")
+    try:
+        return subprocess.run([binary, *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
+                              env=build_env(binary, allow=allow), **no_window_kwargs())
+    except FileNotFoundError as exc:
+        raise AgentError(agent_id, f"{label} 没装好：找不到 {binary}", kind="unavailable") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise AgentError(agent_id, f"{label} 的命令 {' '.join(args[:3])} 超过 {int(timeout)} 秒没返回",
+                         kind="timeout") from exc
+    except OSError as exc:
+        raise AgentError(agent_id, f"{label} 启动失败：{exc}", kind="unavailable") from exc
+
+
+def check(proc: subprocess.CompletedProcess, agent_id: str, what: str) -> None:
+    """退出码非 0 就抛：带上它自己的报错原文（那正是要给用户看的）。"""
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[-300:]
+        raise AgentError(agent_id, f"{what}失败（退出码 {proc.returncode}）：{detail}")

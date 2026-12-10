@@ -102,9 +102,9 @@ def test_non_secret_names_are_kept(name):
 
 def test_runner_child_env_is_scrubbed(loaded_secrets):
     """agents 跑的是 AI 自己决定的工具调用，是最不该看到签名密钥的地方。"""
-    from app.services.runners import build_child_env
+    from app.services.agent_backends.cli_stream import build_env
 
-    env = build_child_env(sys.executable)
+    env = build_env(sys.executable)
     assert "IVYEA_OPS_SECRET" not in env
     assert env.get("PATH"), "PATH 还得在，否则 runner 拉不起 node/MCP"
     assert env.get("HOME")

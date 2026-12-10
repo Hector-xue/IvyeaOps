@@ -83,9 +83,9 @@ def status(provider: str) -> Dict[str, Any]:
         c = _codex_account()
         out.update(ready=c["ok"], account=c["account"], **({} if c["ok"] else {"problem": "装好了，还没登录", "fix": "login"}))
     elif provider == "hermes":
-        from app.services.agent_registry import _read_hermes_models
+        from app.services.agent_backends.hermes import configured_models
         try:
-            models = _read_hermes_models()
+            models = configured_models()
         except Exception:  # noqa: BLE001
             models = []
         out.update(ready=bool(models), model=models[0] if models else "", account="~/.hermes/config.yaml" if models else "",

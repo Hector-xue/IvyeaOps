@@ -39,7 +39,8 @@ def test_text_only_main_brain_no_longer_kills_the_chain(ai, monkeypatch):
     from app.services.agent_backends import vision_router
     _serve_at(monkeypatch, 3)
     assert ai.has_vision_capability() is True
-    assert vision_router.route().kind == "ivyea"
+    r = vision_router.route()
+    assert (r.kind, r.agent) == ("chain", "ivyea")     # 种类按能力（降级链），是谁另放在 agent 字段
     assert ai.vision_tier() == 3
     assert "本地 CV" in ai.vision_tier_label()
     assert "RapidOCR" in ai.vision_tier_label()
@@ -95,7 +96,7 @@ def test_blind_global_agent_without_slot_borrows_ivyea(ai, monkeypatch):
     monkeypatch.setattr(registry, "current_id", lambda: "hermes")
     _serve_at(monkeypatch, 3)
     r = vision_router.route()
-    assert (r.kind, r.tier) == ("ivyea", 3)
+    assert (r.kind, r.tier, r.agent) == ("chain", 3, "ivyea")
     assert "代看" in r.label
 
 

@@ -1325,7 +1325,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { path: "amazon/policy/eu-vat-jct-registration-and-filing-checklist.md", name: "欧盟 VAT / 日本 JCT 注册与申报核对清单", category: "policy", size: 6144, mtime: 1755321000, summary: "跨站点税务注册与申报" },
   ] }],
   ["/brain/uploads", { uploads: [] }],
-  ["/brain/chat/status", { configured: true, provider: "ivyea-agent", model: "deepseek-v4-pro" }],
+  // 与 brain_chat_service.chat_model_status 同形：home = 由知识库的家答，label 给人看
+  ["/brain/chat/status", { configured: true, home: true, label: "IvyeaAgent 内置知识库", provider: "ivyea-agent",
+                           model: "deepseek-v4-pro", mode: "native" }],
   ["/brain/overview", { ready: { db_ready: true, embed_ready: true, actions: [], hint: "" }, counts: {} }],
   // 服务器监控 / 资讯 / 分析工具：字段名照抄各自的 response model。
   // 这三个页面此前在验证台里整页崩溃 —— 那是 mock 缺字段，不是页面坏了；
@@ -2086,15 +2088,17 @@ const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as R
              models: {} as Record<string, string> };
 
 function GA_VIEW() {
-  const caps = (vision: boolean) => ({ text: true, vision, tools: true, sessions: true, permissions: true,
-    questions: false, rewind: false, inject: false, native_skills: false });
+  // 与后端 Capabilities.to_dict() 同形：随 ops 打包的那一家自带共享层 / 知识库 / 视觉链、模型在 ops 的 AI 模型里配
+  const caps = (vision: boolean, builtin = false) => ({ text: true, vision, tools: true, sessions: true, permissions: true,
+    questions: builtin, rewind: builtin, inject: builtin, native_skills: builtin, builtin_shared: builtin,
+    model_override: !builtin, native_console: builtin, native_knowledge: builtin, vision_chain: builtin });
   const row = (id: string, label: string, over: Record<string, unknown>) => ({
     id, label, installed: true, path: `/usr/local/bin/${id}`, version: "", logged_in: true, account: "", model: "",
     ready: true, problem: "", fix: "", capabilities: caps(true), selected: GA.current === id,
     model_override: GA.models[id] || "", shared_layer: id === "ivyea" ? true : null, ...over,
   });
   const items = [
-    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash" }),
+    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash", capabilities: caps(true, true) }),
     row("claude", "Claude Code", { version: "2.1.337", account: "Claude 账号" }),
     row("codex", "Codex", { version: "0.142.5", logged_in: false, ready: false,
                             problem: "装好了，还没登录", fix: "在服务器终端运行 codex login" }),
@@ -2103,9 +2107,9 @@ function GA_VIEW() {
                               capabilities: caps(false) }),
   ];
   const cur = items.find((r) => r.selected)!;
-  const vision = cur.id === "ivyea"
-    ? { kind: "ivyea", tier: 2, label: "看图模型代看 · Qwen/Qwen3-VL-32B-Instruct", by: "IvyeaAgent" }
-    : { kind: "agent", tier: 1, label: `主脑直读 · ${cur.label}`, by: cur.label };
+  const vision = cur.capabilities.vision_chain
+    ? { kind: "chain", tier: 2, label: "看图模型代看 · Qwen/Qwen3-VL-32B-Instruct", by: cur.label, agent: cur.id }
+    : { kind: "agent", tier: 1, label: `主脑直读 · ${cur.label}`, by: cur.label, agent: cur.id };
   return { current: GA.current, items, vision };
 }
 

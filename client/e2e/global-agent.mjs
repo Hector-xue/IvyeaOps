@@ -7,6 +7,8 @@
  *   3. 「实测」把文本和看图两段结果都写出来
  *   4. 共享层没接的能一键接上，状态当场变
  *   5. 手机宽度下没有横向溢出
+ *   6. 界面只认能力旗子（2026-12-09 解耦复查）：自带共享层的那家显示「内置」、不给断开；
+ *      「各家用哪个模型」只列能在 ops 里指定模型的那几家
  *
  * 跑：node e2e/global-agent.mjs
  */
@@ -51,6 +53,17 @@ async function run() {
     assert.ok((await text(send, row("hermes"))).includes("没装"));
     assert.ok((await text(send, row("codex"))).includes("codex login"), "没登录要说去哪登录");
     assert.ok((await text(send, ".agx-now")).includes("看图模型代看"));
+
+    // 6（在切全局之前看：这时 IvyeaAgent 是全局）
+    assert.ok((await text(send, row("ivyea"))).includes("共享层 · 内置"), "自带共享层的那家要显示内置");
+    assert.equal(await evaluate(send, `!!document.querySelector(${q(row("ivyea") + " [data-act='disconnect']")})`), false,
+      "自带的共享层不该给「断开」");
+    assert.ok(!(await text(send, row("claude"))).includes("内置"), "外部智能体的共享层不是内置的");
+    await click(send, "#agent-models .hsf-hd");
+    await waitFor(send, `document.querySelectorAll("#agent-models .agx-model").length > 0`, "展开「各家用哪个模型」");
+    const modelRows = await evaluate(send, `[...document.querySelectorAll("#agent-models .agx-model > span")].map((el) => el.innerText)`);
+    assert.equal(modelRows.length, 3, "只列装了且能指定模型的三家：" + JSON.stringify(modelRows));
+    assert.ok(!modelRows.some((t) => t.includes("IvyeaAgent")), "IvyeaAgent 的模型在 AI 模型里配，不在这里");
 
     // 2
     await click(send, `${row("claude")} [data-act='select']`);

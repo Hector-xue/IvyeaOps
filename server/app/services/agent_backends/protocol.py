@@ -17,6 +17,13 @@
 - ``run_task``  带工具的完整任务：自己调 MCP 取数、写报告；或在指定目录里改代码。
 - ``detect``    装没装、什么版本、登录没有、能不能干活、差什么。
 
+调用方**只认能力，不认名字**（2026-12-09 解耦复查）：要分情况时问 :class:`Capabilities`
+里的标记位，或用 ``isinstance(backend, SharedConfigurable / KnowledgeHome)`` 看它实现了
+哪组可选方法。``registry.current_id() == "某家"`` 这种写法由 tests/test_architecture.py 拦下。
+
+ops 给智能体的东西（共享层地址和令牌、外部智能体用法说明、知识库检索）走 :mod:`.ops_port`
+注入，适配器不 import 共享层 —— 依赖只朝一个方向。
+
 失败一律抛 :class:`AgentError`，``message`` 是给用户看的一句人话（哪一家、坏在哪、去哪修）。
 **不悄悄换一家顶上** —— 去降级链时定下的原则（见 ai_synthesis_service 模块头）：
 坏了就直说坏了，用户才知道该修哪儿。
@@ -58,6 +65,16 @@ class Capabilities:
     inject: bool = False
     #: 原生读 SKILL.md 技能目录（不靠 MCP 也能用技能）
     native_skills: bool = False
+    #: ops 共享层（知识库 / 记忆 / 技能 / 数据源）是它自己的一部分，不用「接入」
+    builtin_shared: bool = False
+    #: 能在 系统配置 → 智能体 里单独指定模型（False = 模型在别处管，比如 AI 模型 → 主脑）
+    model_override: bool = True
+    #: 任务台直接说它自己的协议（ops 不用经 console_bridge 转一道）
+    native_console: bool = False
+    #: 它就是知识库的家：知识库对话直接交给它答，ops 不用先检索再拼提示词
+    native_knowledge: bool = False
+    #: 自带多档看图链（主脑直读 / 旁路 / 本地 OCR），全局智能体不能看图时可以由它代看
+    vision_chain: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return asdict(self)
@@ -81,6 +98,22 @@ class VisionRequest:
     timeout: float = 180.0
 
 
+#: 进度回调：``(kind, text)``。kind = ``text``（正文增量，给实时预览）| ``step``（一句人话进度，
+#: 比如「正在调用 sorftime.product…」）。回调里抛的异常一律吞掉 —— 看进度的人不能把活弄坏。
+ProgressFn = Callable[[str, str], None]
+
+
+def report_progress(fn: Optional[ProgressFn], kind: str, text: str) -> None:
+    """适配器统一用这个发进度：没有回调、文字为空、回调自己出错，都不影响任务本身。"""
+    if fn is None or not text:
+        return
+    try:
+        fn(kind, text)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger("ivyea.services.agent_backends.protocol").debug("进度回调出错（已忽略）", exc_info=True)
+
+
 @dataclass
 class TaskRequest:
     prompt: str
@@ -91,6 +124,17 @@ class TaskRequest:
     #: 允许改文件（自动修复这种）。False 时各家都只开只读 / 只开 ops 的 MCP 工具。
     write: bool = False
     timeout: float = 1800.0
+    #: 这次活对应的技能，Skill 中心里的名字（如 ``amazon/amazon-asin-cosmo-rufus-audit``）。外部
+    #: 智能体在说明里被点名、经共享层的技能工具去读（Skill 中心里没有这个技能就不点名）。
+    skill: str = ""
+    #: 同一个技能在「随 ops 打包那一家」自带技能库里的 id（如 ``amazon.asin_cosmo_rufus_audit``）。
+    #: 那一家直接加载它；别家不认识这个 id，忽略。
+    builtin_skill: str = ""
+    #: 开跑前让后端自己检索一遍知识库（IvyeaAgent 的 inject_retrieval）。别家经共享层自己查。
+    retrieval: bool = False
+    #: 进度回调（见 :data:`ProgressFn`）。取消：调用方 cancel 掉 run_task 所在的 asyncio 任务，
+    #: 适配器负责让那一家**真的停下**（杀进程树 / 调它的停止接口），不能只是不读了。
+    on_progress: Optional[ProgressFn] = None
 
 
 @dataclass
@@ -136,6 +180,8 @@ class TaskResult:
     text: str
     session_id: str = ""
     cost_usd: Optional[float] = None
+    #: 人民币计价的后端（IvyeaAgent）报的花费
+    cost_cny: Optional[float] = None
     #: 过程事件（工具调用 / 结果 / 中间文字），压缩过的，给审计页回放用
     events: list[dict[str, Any]] = field(default_factory=list)
 
@@ -159,6 +205,16 @@ class Detection:
     problem: str = ""
     #: 下一步怎么修（命令或去哪个页面）
     fix: str = ""
+    #: ready=False 的类别：``setup``（还没配，不算坏）| ``network``（服务没起来 / 连不上）|
+    #: ``auth``（没登录 / 缺凭据）| ``other``。连接中心按它挑卡片的颜色和说法。
+    problem_kind: str = ""
+    #: 模型服务商的显示名（「DeepSeek」这种）。空 = 用 label。
+    provider: str = ""
+    #: 它最近一次真实调用模型的结果 ``{ok, error, kind}``；不知道 = None。只看凭据在不在的话，
+    #: 「服务商和模型名对不上、每次都 400」的状态会一直显示成就绪。
+    last_call: Optional[dict] = None
+    #: 能用，但有一件事值得提醒（比如「没有免审批的数据源，审计会写成推断版」）。
+    notice: str = ""
     capabilities: Capabilities = field(default_factory=Capabilities)
 
     def to_dict(self) -> dict[str, Any]:
@@ -186,3 +242,77 @@ class AgentBackend(Protocol):
 
     # 可选：``chat(req: ChatRequest) -> AsyncIterator[ChatEvent]``。实现了的后端在任务台里
     # 流式出字、原生续聊；没实现的由 console_bridge 退回 run_task + 历史回放（一次出整段）。
+
+
+@dataclass(frozen=True)
+class SharedServer:
+    """ops 共享层的一个接入点：给某一家智能体用的 MCP 地址 + 它自己的令牌。"""
+
+    name: str
+    url: str
+    token: str
+
+
+@dataclass(frozen=True)
+class SkillMount:
+    """要挂进原生技能目录的一个技能：目录名 + 源目录绝对路径。"""
+
+    name: str
+    source: str
+
+
+@runtime_checkable
+class SharedConfigurable(Protocol):
+    """能把 ops 共享层**写进自己配置**的后端（用户自己开的会话也能用上同一份记忆和知识库）。
+
+    每家用它自己的命令行写配置。``skills`` 只有 ``capabilities().native_skills`` 的后端会用到。
+    """
+
+    def shared_status(self, server: SharedServer) -> dict: ...
+
+    def shared_connect(self, server: SharedServer, skills: list[SkillMount]) -> dict: ...
+
+    def shared_disconnect(self, name: str) -> None: ...
+
+    def shared_status_quick(self, server: SharedServer) -> Optional[bool]: ...
+
+
+@runtime_checkable
+class VisionChain(Protocol):
+    """自带多档看图链的后端（``capabilities().vision_chain``）：现在实际在哪一档、那一档是谁。"""
+
+    def vision_tier(self) -> int: ...
+
+    def vision_detail(self) -> str: ...
+
+    def vision_refresh(self) -> None: ...
+
+
+@dataclass
+class KnowledgeFrame:
+    """知识库对话的一帧：``token``（正文增量）| ``busy``（在想 / 在调工具，只用来保活）。"""
+
+    kind: str
+    text: str = ""
+
+
+@runtime_checkable
+class KnowledgeHome(Protocol):
+    """知识库就住在它里面的后端（``capabilities().native_knowledge``）。
+
+    - 在线（``knowledge_online``）：问题原样交给它，它自己检索、自己答；
+    - 不在线但有离线通道（``knowledge_offline``）：ops 先检索、拼好提示词，交给离线通道答；
+    - 都不行：调用方退回全局智能体的纯文本生成。
+    """
+
+    def knowledge_online(self) -> bool: ...
+
+    def knowledge_offline(self) -> bool: ...
+
+    def knowledge_label(self) -> str: ...
+
+    def knowledge_stream(self, question: str, session_id: str = "") -> AsyncIterator[KnowledgeFrame]: ...
+
+    def knowledge_offline_stream(self, prompt: str, *, timeout: float) -> AsyncIterator[KnowledgeFrame]: ...
+
+    def knowledge_answer(self, question: str) -> str: ...

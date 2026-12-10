@@ -4,7 +4,8 @@ IvyeaAgent 自己会在每轮前检索知识库（``inject_retrieval``）。换�
 板块的纯文本生成没有工具可调，知识库就够不着了 —— 「切换 Agent 不丢知识」在这条路上会落空。
 所以由 ops 先检索、把命中的条目作为参考材料放在提示词前面，效果对齐。
 
-失败不挡正事：知识库是增补材料，IvyeaAgent 没起来时照常生成，只记一条日志。
+失败不挡正事：知识库是增补材料，检索不到时照常生成，只记一条日志。检索经 ops_port（ops 注入），
+这里不认识知识库住在哪。
 """
 from __future__ import annotations
 
@@ -47,11 +48,11 @@ async def with_knowledge(req: TextRequest) -> str:
     query = _query_from(req.prompt)
     if len(query) < 4:
         return req.prompt
+    from . import ops_port
     try:
-        from app.services import ivyea_agent_service as ia
-        data = await asyncio.wait_for(asyncio.to_thread(ia.knowledge_search, query, _LIMIT), timeout=8)
+        rows = await asyncio.wait_for(asyncio.to_thread(ops_port.knowledge_search, query, _LIMIT), timeout=8)
     except Exception as exc:  # noqa: BLE001
         logger.info("知识库检索没成（这次不带参考知识生成）：%s", exc)
         return req.prompt
-    block = _block((data or {}).get("results") or [])
+    block = _block(rows)
     return f"{block}\n\n---\n\n{req.prompt}" if block else req.prompt

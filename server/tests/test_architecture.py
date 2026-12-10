@@ -203,3 +203,97 @@ def test_guard_actually_sees_the_codebase():
         layers[_layer(m)] += 1
     assert len(_MODS) > 200 and layers["router"] > 30 and layers["service"] > 100 and layers["core"] > 15
     assert "app.services.agent_console" in _IMPORTS and _IMPORTS["app.routers.ivyea_agent"]
+
+
+# ── 智能体可插拔边界（2026-12-09 解耦复查，ADR-0064）────────────────────────
+#
+# 全局智能体是可插拔的（agent_backends：协议 + 注册表 + 每家一个适配器）。调用方只认**能力**
+# （capabilities() 上的旗子、SharedConfigurable / KnowledgeHome / VisionChain 这些可选协议），
+# 不认**是哪一家**。以前「全局是不是 ivyea」散在知识库、连接中心、对话桥、审计里，换一家就有
+# 地方悄悄不对（知识库新上传的进不了索引就是这么来的）。
+
+_AGENT_LITERAL = r"[\"'](?:ivyea|ivyea-agent|claude|codex|hermes|antigravity|agy)[\"']"
+_ID_BRANCH = re.compile(
+    rf"(?:current_id\(\)|\.id|agent_id|agent|provider|runner)\s*(?:==|!=)\s*{_AGENT_LITERAL}"
+    rf"|registry\.get\(\s*{_AGENT_LITERAL}"
+    r"|current_id\(\)\s+(?:not\s+)?in\s")
+
+#: 允许按名字分叉的地方，以及理由
+_ID_BRANCH_OK = {
+    "app/services/agent_backends/": "适配器本身：每家的差异就该写在这里",
+    "app/agents/": "CloudCLI 原生移植的会话驱动：按 provider 分派到各家会话格式的读写器（另一套体系，见 ADR-0032）",
+}
+
+
+def _py_files_outside(allow: dict[str, str]):
+    root = APP.parent
+    for p in sorted(APP.rglob("*.py")):
+        rel = p.relative_to(root).as_posix()
+        if "/tests/" in rel or any(rel.startswith(k) for k in allow):
+            continue
+        yield rel, p
+
+
+def test_callers_never_branch_on_which_agent_it_is():
+    bad = []
+    for rel, p in _py_files_outside(_ID_BRANCH_OK):
+        for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if _ID_BRANCH.search(code):
+                bad.append(f"{rel}:{i}: {line.strip()}")
+    assert not bad, ("按智能体名字分叉了 —— 改成问能力（capabilities() / 可选协议），差异写进适配器：\n"
+                     + "\n".join(bad))
+
+
+#: agent_backends 往外只许依赖底座，以及下面这几个（理由）
+_BACKENDS_DEPS_OK = {
+    ("app.services.agent_backends.ivyea", "app.services.ivyea_agent_service"): "IvyeaAgent 适配器包的就是它自己的服务客户端",
+    ("app.services.agent_backends.ivyea_cli", "app.services.ivyea_agent_service"): "同上（命令行路径）",
+    ("app.services.agent_backends.ivyea_knowledge", "app.services.ivyea_agent_service"): "同上（知识库）",
+    ("app.services.agent_backends.vision_slot", "app.services.model_endpoints"): "只读服务商地址常量表",
+}
+
+
+def test_agent_backends_do_not_depend_upwards():
+    """适配器不许回头 import 业务层（共享层、审计、设置中心……）：要 ops 的东西走 ops_port，
+    由组装根（app.main）注入。以前 shared_layer.connect ↔ 适配器互相 import，就是这么绕成环的。"""
+    bad = []
+    for m, targets in _IMPORTS.items():
+        if not m.startswith("app.services.agent_backends"):
+            continue
+        for t, line in targets:
+            if (t.startswith("app.") and not t.startswith(("app.core", "app.services.agent_backends"))
+                    and (m, t) not in _BACKENDS_DEPS_OK):
+                bad.append(f"{m}:{line} → {t}")
+    assert not bad, "适配器往上依赖了（要什么走 ops_port）：\n" + "\n".join(bad)
+
+
+def test_backends_allowlist_is_not_stale():
+    for m, t in _BACKENDS_DEPS_OK:
+        assert any(x == t for x, _ in _IMPORTS.get(m, [])), f"白名单过期：{m} 已经不 import {t} 了，删掉这条"
+
+
+def test_agent_neutral_modules_name_no_agent():
+    """这几个模块整个都不该出现任何一家的名字：它们只经协议干活。"""
+    neutral = ["app/services/shared_layer/connect.py", "app/services/audit_runner.py",
+               "app/services/global_agent.py", "app/services/console_bridge/turns.py",
+               "app/services/connections.py"]
+    # brain_front 不在这里：知识库本身永远住在 IvyeaAgent 里（和全局选谁无关），它回的数据来源标签
+    # 就是 ivyea-agent；它只是不许按「全局是谁」分叉 —— 那条由上面的检查管。
+    lit = re.compile(_AGENT_LITERAL)
+    bad = []
+    for rel in neutral:
+        for i, line in enumerate((APP.parent / rel).read_text(encoding="utf-8").splitlines(), 1):
+            code = line.split("#", 1)[0]
+            if lit.search(code) and '"""' not in line:
+                bad.append(f"{rel}:{i}: {line.strip()}")
+    assert not bad, "智能体中立的模块里出现了某一家的名字：\n" + "\n".join(bad)
+
+
+def test_id_branch_guard_bites():
+    """守卫自己的正则得真能抓到老写法（抓不到等于没守）。"""
+    for code in ('if registry.current_id() == "ivyea":', "if agent_id != 'claude':",
+                 'b = registry.get("hermes")', 'if registry.current_id() in ("codex", "claude"):'):
+        assert _ID_BRANCH.search(code), code
+    for code in ('if caps.native_knowledge:', 'registry.get(det.id)', 'x = "ivyea-agent"'):
+        assert not _ID_BRANCH.search(code), code

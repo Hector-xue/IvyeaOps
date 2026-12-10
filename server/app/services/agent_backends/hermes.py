@@ -15,16 +15,19 @@ import tempfile
 from pathlib import Path
 from typing import AsyncIterator, Optional
 
-from . import catalog, locate
-from .cli_stream import CliRun, build_env
+from . import catalog, locate, ops_port
+from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
     Capabilities,
     Detection,
+    SharedServer,
+    SkillMount,
     TaskRequest,
     TaskResult,
     TextRequest,
     VisionRequest,
+    report_progress,
 )
 
 logger = logging.getLogger("ivyea.services.agent_backends.hermes")
@@ -48,13 +51,32 @@ def _model() -> str:
     return agent_model("hermes")
 
 
-def _configured_models() -> list[str]:
+def configured_models() -> list[str]:
+    """Hermes 自己 ``~/.hermes/config.yaml`` 里配的模型：[主模型, 兜底…]，去重。读不了返回 []。
+
+    /agents 页、外部智能体概览也用它 —— 全仓库只此一份（以前在 agent_registry 里，适配器反过来
+    依赖那个老模块）。
+    """
     try:
-        from app.services.agent_registry import _read_hermes_models
-        return _read_hermes_models()
-    except Exception:  # noqa: BLE001
+        import yaml
+        cfg = yaml.safe_load((Path.home() / ".hermes" / "config.yaml").read_text(encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001 —— 没装 / 没配 / 格式坏都按「没配模型」处理
         logger.debug("读 hermes 模型失败（旁路）", exc_info=True)
         return []
+    if not isinstance(cfg, dict):
+        return []
+    models: list[str] = []
+    block = cfg.get("model") or {}
+    if isinstance(block, dict):
+        m = str(block.get("default") or "").strip()
+        if m:
+            models.append(m)
+    for fb in cfg.get("fallback_providers") or []:
+        if isinstance(fb, dict):
+            m = str(fb.get("model") or "").strip()
+            if m and m not in models:
+                models.append(m)
+    return models
 
 
 def _with_system(system: str, prompt: str) -> str:
@@ -80,7 +102,7 @@ class HermesBackend:
             det.problem, det.fix = "没安装", "按 Hermes 官方说明安装"
             return det
         det.version = locate.version(path)
-        models = _configured_models()
+        models = configured_models()
         det.model = _model() or (models[0] if models else "")
         det.logged_in = bool(models) or None
         if not models:
@@ -127,18 +149,40 @@ class HermesBackend:
         yield ""  # pragma: no cover —— 让它在类型上是异步生成器
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
-        from app.services.shared_layer import connect
-        state = await connect.ensure(self.id)
+        state = await ops_port.ensure_shared(self.id)
         if not state.get("connected"):
             raise AgentError("hermes", f"Hermes 还没接上 ops 共享层，取不到数据：{state.get('error') or ''}",
                              kind="unavailable")
         own = None if req.cwd else tempfile.TemporaryDirectory(prefix="ivyea-hermes-task-")
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
-            from app.services.shared_layer.guide import for_external
-            text = await self._run(_with_system(for_external(req.system), req.prompt), cwd=cwd, timeout=req.timeout,
-                                   extra=["--yolo"])
+            text = await self._run(_with_system(ops_port.guide(req.system, skill=req.skill), req.prompt), cwd=cwd,
+                                   timeout=req.timeout, extra=["--yolo"])
         finally:
             if own is not None:
                 own.cleanup()
+        # 一次性模式只在最后打出整段：进度只能在收尾时给一次
+        report_progress(req.on_progress, "text", text)
         return TaskResult(text=text)
+
+    # ── 共享层写进它自己的配置（SharedConfigurable）────────────────────────
+    def _cfg(self, args: list[str]):
+        return run_sync(self.id, self.label, locate.find(self.id) or "", ["config", *args])
+
+    def shared_status(self, server: SharedServer) -> dict:
+        proc = self._cfg(["get", f"mcp_servers.{server.name}.url"])
+        got = ((proc.stdout or "").strip().splitlines()[-1:] or [""])[0].strip()
+        return {"connected": proc.returncode == 0 and got == server.url,
+                "stale": proc.returncode == 0 and bool(got) and got != server.url}
+
+    def shared_status_quick(self, server: SharedServer) -> Optional[bool]:
+        return None
+
+    def shared_connect(self, server: SharedServer, skills: list[SkillMount]) -> dict:
+        check(self._cfg(["set", "--force", f"mcp_servers.{server.name}.url", server.url]), self.id, "hermes config set ")
+        check(self._cfg(["set", "--force", f"mcp_servers.{server.name}.headers.Authorization",
+                         f"Bearer {server.token}"]), self.id, "hermes config set ")
+        return self.shared_status(server)
+
+    def shared_disconnect(self, name: str) -> None:
+        self._cfg(["unset", f"mcp_servers.{name}"])

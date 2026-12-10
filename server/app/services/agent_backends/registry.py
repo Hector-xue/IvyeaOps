@@ -3,8 +3,13 @@
 调用方只用这几个函数：
 - :func:`current` 全局 Agent（选的那家不可用时**不**偷换，调用它会抛出说清原因的 AgentError）
 - :func:`get`     按 id 取某一家（审计页可以单独指定）
+- :func:`builtin` 随 ops 打包的那一家（看图兜底等「不管全局选谁都由它来」的事）
+- :func:`knowledge_home` 全局 Agent 若是知识库的家就返回它，否则 None
 - :func:`detect_all` 五家的真实状态（缓存 20 秒；``fresh=True`` 强刷）
-- :func:`select`  改全局选择（校验 + 落配置 + 自动接入共享层）
+- :func:`select`  改全局选择（校验 + 落配置）。接入共享层是上层（services.global_agent）的事，
+  这里不碰 —— 注册表在最底下，不认识共享层。
+
+**别用 id 做判断**：``current_id() == "某家"`` 由架构守卫拦下，要分情况就问 ``capabilities()``。
 
 加一家 Agent：写一个实现 AgentBackend 协议的模块，在 ``_BACKENDS`` 里加一行，再在
 catalog.AGENTS 里登记显示名和可执行文件名。别的地方都不用改。
@@ -22,7 +27,8 @@ from .claude import ClaudeBackend
 from .codex import CodexBackend
 from .hermes import HermesBackend
 from .ivyea import IvyeaBackend
-from .protocol import AgentBackend, AgentError, Detection
+from .catalog import builtin_id
+from .protocol import AgentBackend, AgentError, Detection, KnowledgeHome
 from .settings import DEFAULT_AGENT, selected
 
 logger = logging.getLogger("ivyea.services.agent_backends.registry")
@@ -69,6 +75,18 @@ def current() -> AgentBackend:
     return _BACKENDS[current_id()]
 
 
+def builtin() -> AgentBackend:
+    return _BACKENDS[builtin_id()]
+
+
+def knowledge_home() -> Optional[KnowledgeHome]:
+    """全局 Agent 若是知识库的家（native_knowledge 且实现了 KnowledgeHome）就返回它。"""
+    backend = current()
+    if backend.capabilities().native_knowledge and isinstance(backend, KnowledgeHome):
+        return backend
+    return None
+
+
 def detect_all(*, fresh: bool = False) -> list[Detection]:
     """五家并行探测（每家都可能要跑一次 --version）。"""
     global _detect_cache
@@ -108,7 +126,7 @@ def invalidate() -> None:
 
 def select(agent_id: str) -> dict:
     """把全局 Agent 换成 ``agent_id``。没装的不让选；装了但没登录的允许选（用户可能马上去登录），
-    返回里带上问题，界面照实显示。选中非 IvyeaAgent 时顺手接入共享层（失败不挡选择）。"""
+    返回里带上问题，界面照实显示。"""
     from app.core import hub_settings
     key = normalize(agent_id)
     backend = get(key)
@@ -116,15 +134,7 @@ def select(agent_id: str) -> dict:
     if not det.installed:
         raise AgentError(key, f"{backend.label} 没装在这台机器上，装好后再选", kind="unavailable")
     hub_settings.save({"global_agent": key})
-    shared: Optional[dict] = None
-    if key != "ivyea":
-        from app.services.shared_layer import connect
-        try:
-            shared = connect.connect(key)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("切到 %s 时接入共享层失败", key, exc_info=True)
-            shared = {"connected": False, "error": str(exc)[:300]}
     from app.core import audit
     audit.record("agents", "global.select", target=key)
     invalidate()
-    return {"selected": key, "detection": det.to_dict(), "shared_layer": shared}
+    return {"selected": key, "detection": det.to_dict()}
