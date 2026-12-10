@@ -32,9 +32,11 @@ def split_tool_name(name: str) -> tuple[str, str, str]:
 class TurnFrames:
     """一轮的翻译状态：步骤编号、工具起止时刻、累积正文。"""
 
-    def __init__(self, session_id: str, agent_label: str) -> None:
+    def __init__(self, session_id: str, agent_label: str, model_label: str = "") -> None:
         self.session_id = session_id
         self.agent_label = agent_label
+        #: 开跑事件里的「模型」：和任务台模型位同一个来源（global_agent.model_display）
+        self.model_label = model_label or agent_label
         self.text = ""
         self.steps: dict[str, dict[str, Any]] = {}
         self._order: list[str] = []
@@ -46,7 +48,7 @@ class TurnFrames:
         self.prefix = ""
 
     def start(self, *, read_only: bool) -> Frame:
-        return frame("start", {"session_id": self.session_id, "model": self.agent_label, "read_only": read_only})
+        return frame("start", {"session_id": self.session_id, "model": self.model_label, "read_only": read_only})
 
     def notice(self, text: str) -> Frame:
         """在正文最前面写一句说明（引用块），收尾的终稿里也带着。"""

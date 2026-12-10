@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from app.core.errors import ServiceError
 from app.services.agent_backends import registry, vision_router
-from app.services.agent_backends.protocol import AgentError, TextRequest, VisionRequest
+from app.services.agent_backends.protocol import AgentError, Detection, TextRequest, VisionRequest
 
 logger = logging.getLogger("ivyea.services.global_agent")
 
@@ -34,6 +34,36 @@ def overview(*, fresh: bool = False) -> dict[str, Any]:
         row["shared_layer"] = connect.is_connected_quick(det.id) if det.installed else False
         items.append(row)
     return {"current": current, "items": items, "vision": vision_router.describe()}
+
+
+def model_display(det: Detection) -> str:
+    """给人看的「谁 · 用什么模型」：在 ops 里单独指定过的优先，否则是探测到的它自己的默认。
+    任务台模型位、外部会话开跑事件都用这一个，免得发消息前后显示得不一样。"""
+    from app.services.agent_backends.settings import agent_model
+    model = agent_model(det.id) or det.model
+    return f"{det.label} · {model}" if model else det.label
+
+
+def console_brief(session_id: str = "") -> dict[str, Any]:
+    """任务台模型位：这条会话（没给 = 新开的任务）由谁跑、显示成什么、能不能逐轮选模型。
+
+    会话在哪家就由哪家接着聊（见 console_bridge.turns.handles）：外部会话看它记下的那家，原生会话看
+    说任务台原生协议的那家，新开的看全局智能体。
+
+    ``per_turn_model`` 只在那一家自己就说任务台原生协议（``native_console``）时为 True —— 外部会话桥
+    不认逐轮的模型，那时候摆一个选择器就是点了没用的开关。为 True 时具体模型列表和版本门槛由那一家的
+    状态接口给（前端照旧读）。普通用户也能读（不含路径、账号）。
+    """
+    from app.services.console_bridge import store
+    agent_id = registry.current_id()
+    if session_id and store.is_external(session_id):
+        agent_id = registry.normalize((store.session(session_id) or {}).get("agent") or agent_id)
+    elif session_id:
+        agent_id = next((i for i in registry.ids() if registry.get(i).capabilities().native_console), agent_id)
+    det = registry.detect(agent_id)
+    caps = registry.get(agent_id).capabilities()
+    return {"agent": agent_id, "label": det.label, "display": model_display(det),
+            "per_turn_model": bool(caps.native_console), "ready": det.ready}
 
 
 def shared_status(agent_id: str) -> dict[str, Any]:

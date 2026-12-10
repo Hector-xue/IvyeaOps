@@ -7,6 +7,7 @@
  *   3. 「实测」把文本和看图两段结果都写出来
  *   4. 共享层没接的能一键接上，状态当场变
  *   5. 手机宽度下没有横向溢出
+ *   7. 换全局智能体 / 给它指定模型后，任务台的模型位**马上**跟着变（以前要发一条消息才变）
  *   6. 界面只认能力旗子（2026-12-09 解耦复查）：自带共享层的那家显示「内置」、不给断开；
  *      「各家用哪个模型」只列能在 ops 里指定模型的那几家
  *
@@ -65,6 +66,9 @@ async function run() {
     assert.equal(modelRows.length, 3, "只列装了且能指定模型的三家：" + JSON.stringify(modelRows));
     assert.ok(!modelRows.some((t) => t.includes("IvyeaAgent")), "IvyeaAgent 的模型在 AI 模型里配，不在这里");
 
+    const chip = ".cc-chip-model .cc-chip-label";
+    assert.equal(await text(send, chip), "deepseek-v4-pro", "IvyeaAgent 是全局时模型位显示它的主脑");
+
     // 2
     await click(send, `${row("claude")} [data-act='select']`);
     await waitFor(send, `document.querySelector(${q(row("claude"))}).classList.contains("is-on")`, "全局挪到 Claude");
@@ -84,6 +88,25 @@ async function run() {
     await click(send, `${row("antigravity")} [data-act='connect']`);
     await waitFor(send, `(document.querySelector(${q(row("antigravity") + " .agx-chip")})?.innerText || "").includes("已接入")`,
       "接入后状态变");
+
+    // 7 —— 不发消息，模型位自己跟着变
+    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "Claude Code"`, "切到 Claude 后模型位马上变");
+    assert.ok((await evaluate(send, `document.querySelector(".cc-chip-model").title`)).includes("系统配置 → 智能体"),
+      "外部智能体的模型位只读，提示去哪里指定");
+    assert.equal(await evaluate(send, `!!document.querySelector(".cc-chip-model .cc-chip-chev")`), false,
+      "外部智能体不认逐轮模型，不该给下拉");
+    // 在「各家用哪个模型」里给 Claude 指定一个：真输入框 + 真保存按钮
+    const claudeModel = `[...document.querySelectorAll("#agent-models .agx-model")].find((el) => el.innerText.startsWith("Claude Code"))`;
+    await evaluate(send, `(() => { const box = ${claudeModel}.querySelector("input"); box.focus(); })()`);
+    await send("Input.insertText", { text: "opus-x" });
+    await evaluate(send, `${claudeModel}.querySelector("button").click()`);
+    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "Claude Code · opus-x"`,
+      "在 ops 里给它指定的模型，模型位马上显示出来");
+    await click(send, `${row("ivyea")} [data-act='select']`);
+    await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "deepseek-v4-pro"`, "切回 IvyeaAgent 后模型位马上变回");
+    assert.equal(await evaluate(send, `!!document.querySelector(".cc-chip-model .cc-chip-chev")`), true,
+      "IvyeaAgent 认逐轮模型，下拉回来");
+    await click(send, `${row("claude")} [data-act='select']`);       // 后面几步按 Claude 是全局来看
 
     const shot = await send("Page.captureScreenshot", { format: "png" });
     await writeFile(path.join(process.env.SHOT_DIR || os.tmpdir(), "global-agent-desktop.png"), Buffer.from(shot.data, "base64"));

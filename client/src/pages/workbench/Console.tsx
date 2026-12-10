@@ -36,6 +36,7 @@ import FilePreview from "../../components/console/FilePreview";
 import type { ConsoleFile } from "../../api/consoleSessions";
 import { openSettings } from "../../lib/settingsNav";
 import { useConsoleCatalog } from "./console/useConsoleCatalog";
+import { useConsoleModel } from "./console/useConsoleModel";
 import { useFollowUps } from "./console/useFollowUps";
 import { useFollowUpQueue } from "./console/useFollowUpQueue";
 import { useSessionAttachments } from "./console/useSessionAttachments";
@@ -86,7 +87,9 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   const { turns, sessionId, busy } = session;
   // 技能 / 预设 / 主脑与 agent 版本能力 / @ 资料 / 工作区：见 console/useConsoleCatalog
   const catalog = useConsoleCatalog(notify);
-  const { model, setModel, modelSwitchable, agentTakesAttachments, workspaces } = catalog;
+  const { workspaces } = catalog;
+  const agentModel = useConsoleModel(sessionId);
+  const { model, setModel, modelSwitchable, agentTakesAttachments } = agentModel;
   const input = useComposerState(notify, setModel);
   const { composer, setComposer, patch } = input;
   // 跟进建议（见 console/useFollowUps）
@@ -170,10 +173,12 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       onDocToKnowledge={attachments.toKnowledge}
       onImagesChange={input.setImages}
       modelLabel={model}
-      modelValue={input.modelPick}
+      // 不能逐轮选模型时（全局是外部智能体 / 老版本）以前选过的那个不算数：发消息时也不带它
+      modelValue={modelSwitchable ? input.modelPick : ""}
+      modelLockedHint={agentModel.modelLock.hint}
       onModelChange={input.setModelPick}
       modelSwitchable={modelSwitchable}
-      onModelSettings={() => openSettings()}
+      onModelSettings={() => openSettings(agentModel.modelLock.section)}
       onModelDefault={input.setModelAsDefault}
       autoFocus={!compact}
       compact={compact}

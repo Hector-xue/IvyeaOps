@@ -31,6 +31,8 @@ import {
   ivyeaServiceStart,
   type IvyeaAgentStatus,
 } from "../api/ivyeaAgentAdmin";
+import { getConsoleAgent, type ConsoleAgent } from "../api/globalAgent";
+import { onAgentChanged } from "../lib/agentEvents";
 import Console from "../pages/workbench/Console";
 import "../styles/ivyea-agent-dock.css";
 import { errText } from "../lib/errText";
@@ -125,15 +127,24 @@ export default function IvyeaAgentDock() {
     startX: 0, startY: 0, originX: 0, originY: 0,
   });
 
-  const online = !!status?.available;
-  const statusTone = status?.available ? "ok" : status?.ok === false ? "bad" : "idle";
-  const currentModel = status?.health?.model?.label || status?.health?.model?.model || "未连接";
+  /**
+   * 新开的任务由谁跑。全局是外部智能体时（不说任务台原生协议），头部显示那家和它的模型、
+   * 在不在线也看那家 —— 以前一律显示 IvyeaAgent 的主脑，换了智能体也不变。
+   */
+  const [brief, setBrief] = useState<ConsoleAgent | null>(null);
+  const external = !!brief && !brief.per_turn_model;
+  const online = external ? brief!.ready : !!status?.available;
+  const statusTone = external ? (brief!.ready ? "ok" : "bad")
+    : status?.available ? "ok" : status?.ok === false ? "bad" : "idle";
+  const currentModel = external ? brief!.display
+    : status?.health?.model?.label || status?.health?.model?.model || "未连接";
   const fabStyle: CSSProperties | undefined = fabPos
     ? { left: fabPos.x, top: fabPos.y, right: "auto", bottom: "auto" }
     : undefined;
 
   const loadStatus = async () => {
     setLoadingStatus(true);
+    getConsoleAgent().then(setBrief).catch(() => setBrief(null));   // 拿不到就按 IvyeaAgent 显示（老样子）
     try {
       setStatus(await ivyeaAgentStatus());
     } catch (e: any) {
@@ -157,6 +168,9 @@ export default function IvyeaAgentDock() {
   };
 
   useEffect(() => { void loadStatus(); }, []);
+  // 系统配置里换了智能体 / 改了模型：头部马上跟着变，不用等发消息
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onAgentChanged(() => void loadStatus()), []);
 
   useEffect(() => {
     if (!open) return;
@@ -320,7 +334,7 @@ export default function IvyeaAgentDock() {
           </header>
 
           {/* 未连接 / 出错：一条提示 + 重试，不再是一个红框 */}
-          {status && !online && !loadingStatus && (
+          {status && !online && !loadingStatus && !external && (
             <div className="ivyea-agent-note">
               <span>{status.error ? `连不上本地 Agent：${status.error}` : "本地 Agent 还没启动"}</span>
               <button type="button" onClick={retry}>重试</button>

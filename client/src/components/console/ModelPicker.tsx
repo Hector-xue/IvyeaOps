@@ -68,6 +68,7 @@ export default function ModelPicker({
   onSetDefault,
   openSignal = 0,
   disabled,
+  lockedHint = "当前 IvyeaAgent 版本不支持按会话切换",
 }: {
   /** 当前**实际生效**的模型显示名（来自 /health 或本轮 start 事件）。 */
   currentLabel: string;
@@ -86,6 +87,8 @@ export default function ModelPicker({
   /** 外部要求打开面板（`/model` 命令）。数字变化即触发。 */
   openSignal?: number;
   disabled?: boolean;
+  /** switchable=false 时说明为什么不能在这里切（悬停提示里写给用户）。 */
+  lockedHint?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [providers, setProviders] = useState<IvyeaProvider[]>(providerCache || []);
@@ -235,7 +238,7 @@ export default function ModelPicker({
         onClick={() => { if (!disabled) (switchable ? setOpen((o) => !o) : onOpenSettings()); }}
         title={switchable
           ? "这条会话用哪个模型"
-          : "当前模型 · 点击去「系统配置」切换（当前 IvyeaAgent 版本不支持按会话切换）"}
+          : `当前模型 · 点击去「系统配置」切换（${lockedHint}）`}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}

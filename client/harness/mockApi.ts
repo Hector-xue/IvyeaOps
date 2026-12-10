@@ -2080,6 +2080,13 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return {};
   }],
   ["/global-agent", () => GA_VIEW()],
+  // 任务台模型位（与后端 global_agent.console_brief 同形）：跟着 GA.current 变，验「切了智能体模型位马上变」
+  ["/ivyea-agent/console/agent", () => {
+    const cur = GA_VIEW().items.find((r) => r.selected)!;
+    const model = GA.models[cur.id] || String(cur.model || "");
+    return { agent: cur.id, label: cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
+             per_turn_model: !!cur.capabilities.native_console, ready: cur.ready };
+  }],
   ["/health", { version: "1.6.1" }],
 ];
 

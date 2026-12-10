@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { announceAgentChanged, touchesAgentModel } from "../lib/agentEvents";
 
 export interface HubSettings {
   // 模型只有三槽：主脑 ivyea_agent_*、看图 vision_*、生图 image_*
@@ -177,6 +178,7 @@ export async function getSettings(): Promise<SettingsResp> {
 
 export async function patchSettings(updates: Partial<HubSettings>): Promise<SettingsResp> {
   const { data } = await api.patch<SettingsResp>("/settings", { settings: updates });
+  if (touchesAgentModel(Object.keys(updates))) announceAgentChanged();
   return data;
 }
 

@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { announceAgentChanged } from "../lib/agentEvents";
 
 /** 全局智能体（系统配置 → 智能体）。后端：routers/global_agent.py。 */
 
@@ -71,7 +72,9 @@ export async function getGlobalAgent(fresh = false): Promise<GlobalAgentOverview
 export async function selectGlobalAgent(agent: AgentId): Promise<{
   selected: AgentId; shared_layer: SharedState | null; overview: GlobalAgentOverview;
 }> {
-  return (await api.post("/global-agent/select", { agent })).data;
+  const data = (await api.post("/global-agent/select", { agent })).data;
+  announceAgentChanged();       // 任务台 / 悬浮球的模型位马上跟着换
+  return data;
 }
 
 export async function getSharedState(agent: AgentId): Promise<SharedState> {
@@ -88,6 +91,15 @@ export async function disconnectShared(agent: AgentId): Promise<SharedState> {
 
 export async function setAgentModel(agent: AgentId, model: string): Promise<void> {
   await api.post(`/global-agent/${agent}/model`, { model });
+  announceAgentChanged();
+}
+
+/** 任务台模型位：这条会话由谁跑、显示成什么、能不能逐轮选模型。普通用户也能读。 */
+export type ConsoleAgent = { agent: AgentId; label: string; display: string; per_turn_model: boolean; ready: boolean };
+
+/** sessionId 空 = 新开的任务（看全局智能体）；给了 = 这条会话归哪家。 */
+export async function getConsoleAgent(sessionId = ""): Promise<ConsoleAgent> {
+  return (await api.get("/ivyea-agent/console/agent", { params: sessionId ? { session_id: sessionId } : {} })).data;
 }
 
 export async function probeAgent(agent: AgentId, vision: boolean): Promise<ProbeResult> {

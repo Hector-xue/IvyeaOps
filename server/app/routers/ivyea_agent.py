@@ -1,6 +1,8 @@
 """IvyeaAgent integration endpoints for IvyeaOps."""
 from __future__ import annotations
 
+import asyncio
+
 import logging
 from pathlib import Path
 from typing import Annotated, Any
@@ -325,6 +327,17 @@ def skills_search(
     limit: int = Query(8, ge=1, le=50),
 ) -> dict[str, Any]:
     return _svc.skills_search(q=q, limit=limit)
+
+
+@router.get("/console/agent")
+async def console_agent(
+    session_id: Annotated[str, Query(max_length=200)] = "",
+    _user: str = Depends(require_user),
+) -> dict[str, Any]:
+    """任务台模型位：这条会话（空 = 新开的任务）由谁跑、显示成什么、能不能逐轮选模型
+    （见 global_agent.console_brief）。"""
+    from app.services import global_agent
+    return await asyncio.to_thread(global_agent.console_brief, session_id)
 
 
 # 用 Annotated 而不是 `x: str = Query("")`：后者的**默认值是 Query 对象本身**，

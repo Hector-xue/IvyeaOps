@@ -8,7 +8,7 @@ import pytest
 
 from app.core.streaming import HEARTBEAT
 from app.services.agent_backends.claude import chat_events
-from app.services.agent_backends.protocol import AgentError, TaskResult
+from app.services.agent_backends.protocol import AgentError, Capabilities, Detection, TaskResult
 from app.services.console_bridge import frames as F
 from app.services.console_bridge import store, turns
 
@@ -113,8 +113,9 @@ def _install(monkeypatch, backend, *, ready=True, current="claude"):
     reg = turns.registry
     monkeypatch.setattr(reg, "current_id", lambda: current)
     monkeypatch.setattr(reg, "get", lambda agent_id: backend)
-    monkeypatch.setattr(reg, "detect", lambda agent_id, **kw: SimpleNamespace(
-        ready=ready, label="Claude Code", problem="" if ready else "没登录", fix="claude /login"))
+    monkeypatch.setattr(reg, "detect", lambda agent_id, **kw: Detection(
+        id=agent_id, label="Claude Code", installed=True, ready=ready, model="claude-opus-4",
+        problem="" if ready else "没登录", fix="claude /login"))
 
 
 async def _collect(prep, stop_after: int | None = None) -> list[bytes]:
@@ -142,6 +143,8 @@ def test_stream_turn_then_resume_next_turn(monkeypatch):
     names = [n for n, _ in _frames(chunks)]
     assert names == ["start", "token", "token", "final"]       # 第一个 token 是「审批档按只读跑」的说明
     assert "逐步审批" in _frames(chunks)[1][1]["text"]
+    # 开跑事件里的模型和任务台模型位同源（global_agent.model_display）：发消息前后显示一致
+    assert _frames(chunks)[0][1]["model"] == "Claude Code · claude-opus-4"
     assert be.reqs[0].write is False and be.reqs[0].resume == ""
     assert be.reqs[1].resume == "native-7" and be.reqs[1].cwd == be.reqs[0].cwd   # 续聊：同一目录 + 那家的会话 id
     d = store.detail(prep.session_id)
@@ -317,8 +320,8 @@ def test_route_refuses_unready_agent_before_streaming(monkeypatch, tmp_path):
     from app.core.errors import ServiceError
     from app.services import agent_console as ac
     _route_env(monkeypatch, tmp_path, _StreamBackend([]))
-    monkeypatch.setattr(turns.registry, "detect", lambda agent_id, **kw: SimpleNamespace(
-        ready=False, label="Claude Code", problem="没登录", fix="claude /login"))
+    monkeypatch.setattr(turns.registry, "detect", lambda agent_id, **kw: Detection(
+        id=agent_id, label="Claude Code", installed=True, ready=False, problem="没登录", fix="claude /login"))
     with pytest.raises(ServiceError) as exc:
         ac.external_chat_stream(ac.ChatBody(message="x"), "alice@x.com")
     assert exc.value.status_code == 503 and "claude /login" in str(exc.value.detail)
@@ -575,3 +578,29 @@ def test_route_permission_for_external_card_checks_owner(monkeypatch, tmp_path):
     assert exc.value.status_code == 403 and seen == []
     assert ac.chat_permission(ac.ChatPermissionBody(request_id="ext-p-abc", choice="approve"), "alice@x.com") == {"ok": True}
     assert seen == [("ext-p-abc", "approve")]
+
+
+def test_console_brief_follows_the_session_owner(monkeypatch):
+    """任务台模型位：新开的看全局；外部会话看它记下的那家；原生会话看说原生协议的那家。
+    只有说原生协议的那家才给逐轮选模型（外部会话桥不认逐轮的模型）。"""
+    from app.services import global_agent
+    from app.services.agent_backends import registry
+
+    native = SimpleNamespace(capabilities=lambda: Capabilities(native_console=True))
+    external = SimpleNamespace(capabilities=lambda: Capabilities(native_console=False))
+    backends = {"home": native, "claude": external, "codex": external}
+    labels = {"home": "Home", "claude": "Claude Code", "codex": "Codex"}
+    monkeypatch.setattr(registry, "ids", lambda: list(backends))
+    monkeypatch.setattr(registry, "get", lambda i: backends[registry.normalize(i)])
+    monkeypatch.setattr(registry, "current_id", lambda: "claude")
+    monkeypatch.setattr(registry, "detect", lambda i, **kw: Detection(id=i, label=labels[i], ready=True, model=f"{i}-m"))
+    monkeypatch.setattr("app.services.agent_backends.settings.models", lambda: {"codex": "gpt-x"})
+    sid = store.new_id("codex")
+    store.ensure_session(sid, "codex", "/tmp", "alice")
+
+    new = global_agent.console_brief("")
+    assert (new["agent"], new["display"], new["per_turn_model"]) == ("claude", "Claude Code · claude-m", False)
+    ext = global_agent.console_brief(sid)
+    assert (ext["agent"], ext["display"]) == ("codex", "Codex · gpt-x")        # ops 里指定的模型优先
+    old = global_agent.console_brief("20261201-abc")                              # 原生会话
+    assert (old["agent"], old["per_turn_model"]) == ("home", True)
