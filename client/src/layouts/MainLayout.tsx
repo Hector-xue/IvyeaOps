@@ -747,9 +747,9 @@ export default function MainLayout() {
 
       {/* 任务台本身就是 Agent 的主入口，右下角再挂一个悬浮球等于同一件事摆两遍。
           其余板块保留 —— 在那儿它是"随手问一句"的快捷方式，仍然有用。 */}
-      {/* 悬浮助手：任务台本身就是 AI 入口；终端和外部智能体是整页工具、底部有自己的
-          工具栏，悬浮球会正好压在上面。这三页不挂。 */}
-      {!["/console", "/terminal", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
+      {/* 悬浮助手：任务台、外部智能体本身就是对话页，不挂。终端页挂（2026-12-10 用户：手机终端页「没有对话标」）——
+          以前怕压住终端底部的工具条，现在球和额度小标都能拖开、位置记住。 */}
+      {!["/console", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
       <FabAccessoryHost ctx={visibility} />
     </div>
   );

@@ -1,0 +1,35 @@
+/* 报告页历史记录内嵌在页面里的摆法（components/ReportHistory）。抽屉那一套仍在 workbench.css。
+   颜色只用 --x-* 通用令牌，所有主题自动对。条目沿用 .market-history-item，这里只改它在格子里的样子。 */
+.rh-inline { margin-top: 0; padding: 16px 18px 14px; }
+.rh-hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
+.rh-hd b { font-size: 14px; font-weight: 600; color: var(--x-ink); }
+.rh-hd .dsx-num { font-size: 12px; color: var(--x-ink-3); }
+.rh-clear {
+  margin-left: auto; border: 0; background: none; padding: 2px 6px; border-radius: 6px;
+  font-size: 12px; color: var(--x-ink-3); cursor: pointer;
+}
+.rh-clear:hover { color: var(--x-bad); background: color-mix(in srgb, var(--x-bad) 8%, transparent); }
+
+.rh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.rh-grid .market-history-item {
+  margin: 0; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--x-line); background: var(--x-card, transparent);
+}
+.rh-grid .market-history-item:hover { border-color: color-mix(in srgb, var(--x-ink) 22%, transparent); background: var(--x-card, transparent); }
+.rh-grid .market-history-item-query { font-size: 13px; font-weight: 500; }
+.rh-grid .market-history-item-meta { font-size: 11.5px; }
+.rh-grid .market-history-item-time { font-size: 11px; }
+/* 没有悬停的设备（手机）删除键常显，不然删不掉 */
+@media (hover: none) { .rh-grid .market-history-item-del { opacity: .55; } }
+
+.rh-more {
+  display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%;
+  margin-top: 10px; padding: 8px; border: 0; border-radius: 8px; background: none;
+  font-size: 12.5px; color: var(--x-ink-2); cursor: pointer;
+}
+.rh-more:hover { background: color-mix(in srgb, var(--x-ink) 5%, transparent); }
+
+@media (max-width: 640px) {
+  .rh-inline { padding: 14px 12px 10px; }
+  .rh-grid { grid-template-columns: 1fr; gap: 8px; }
+}

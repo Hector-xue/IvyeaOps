@@ -111,6 +111,9 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   只能 Sorftime 的写 `source_note` 说为什么。
 - **自定义源的看板能力对不上时先补提示表**（`custom_source_presets.py`，按端点域名），别在自动配置代码里按名字分叉；
   路径从返回最外层写起，单位差异用 `scale`。行字段路径里带 `[0]` = 整包被当成一行，只会取到一个点。
+- **页面外框别用 `overflow-x: hidden`，用 `clip`**：hidden 会让外框变成滚动容器，吸顶页头（负外边距贴顶）的上沿被裁掉。
+  吸顶改成 `position: relative` 时要把负 `top` 一起清掉，不然整块再往上挪。
+- **悬浮球的位置只有 `lib/fabPosition` 一份**：新挂件不要自己存位置；页面底部有工具条就标 `data-fab-avoid`，别去改球的样式。
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。

@@ -2,6 +2,7 @@
    给 ASIN 或种子词 → 后台报告任务：读懂产品 → 定位 → 多源取词 → 逐词核对产品 → 程序分组 + 否定词 + 出价 → 广告批量表。
    数据源、补充词源、谁来分析（智能体）都能选；种子词模式可以贴产品规格，没有就没法按产品属性筛词。
    跑在统一报告引擎里：可停止、切走不丢、历史可回看、导出 Excel 就是批量表。 */
+import ReportHistory, { toggleHistory } from "../../components/ReportHistory";
 import { useEffect, useState } from "react";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented, Select } from "../../components/ds";
@@ -136,6 +137,9 @@ export default function KeywordStrategy() {
     if (jobId === id) setJobId(null);
   };
 
+  // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
+  const idle = !jobId && !running;
+
   const storeOptions = [{ value: "", label: "不用店铺数据" },
     ...groupedStoreOptions(sellers, (s) => String(s.sid))];
 
@@ -143,7 +147,7 @@ export default function KeywordStrategy() {
     <div className="market-page mkx kws-page dsx-enter">
       <PageHeader title="关键词策略"
         meta={<MetaItem>给一个 ASIN 或种子词，出一套能直接建广告的关键词分组、出价和否定词</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => setHistOpen((o) => !o)}>历史{hist.length > 0 && <span className="dsx-num"> {hist.length}</span>}</Button>} />
+        actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistOpen)}>历史{hist.length > 0 && <span className="dsx-num"> {hist.length}</span>}</Button>} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -223,14 +227,8 @@ export default function KeywordStrategy() {
                  askPrompt={(j) => `附件是一份关键词策略「${j.title}」（分组、出价、否定词都由程序算出）。请先读完，再回答我的问题：`} />
       )}
 
-      {histOpen && <div className="market-history-backdrop" onClick={() => setHistOpen(false)} />}
-      <div className={"market-history-drawer" + (histOpen ? " open" : "")}>
-        <div className="market-history-hd">
-          <span className="market-history-hd-title">历史记录</span>
-          <button className="market-history-hd-close" onClick={() => setHistOpen(false)} aria-label="关闭"><Icon name="x" size={15} /></button>
-        </div>
-        <div className="market-history-list">
-          {hist.length === 0 ? <div className="market-history-empty">暂无历史记录</div> : hist.map((j) => {
+      <ReportHistory inline={idle} open={histOpen} onClose={() => setHistOpen(false)}>
+        {hist.map((j) => {
             const p = j.params as { mode?: string; query?: string; site?: string; source?: string };
             const live = j.status === "queued" || j.status === "running";
             return (
@@ -248,9 +246,8 @@ export default function KeywordStrategy() {
                 </div>
               </div>
             );
-          })}
-        </div>
-      </div>
+        })}
+      </ReportHistory>
     </div>
   );
 }

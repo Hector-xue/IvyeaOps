@@ -19,10 +19,12 @@
 }
 .content .dsx-head.has-tabs { background: color-mix(in srgb, var(--bt-strip) 92%, transparent); }
 
-/* 底线挂在整个页头（吸顶容器本身就是定位元素）而不是 .dsx-head-row 上：画在行上的话要伸出左右
-   内边距，行的 scrollWidth 就比宽度大 —— useHeaderFit 会误以为放不下，一路收紧到折行。 */
-.dsx-head.has-tabs .dsx-head-row { border-bottom: 0; }
-.dsx-head.has-tabs::after {
+/* 底线画在 .dsx-head-row 的 ::after 上：和没有标签的页头（行的 border-bottom）一样落在左右内边距以内，
+   不伸到侧栏边上（2026-12-10 用户：「带标签的页头横线顶到侧边栏的竖线」，以前画在整个页头上）。
+   不用 border：标签条是横滑容器会裁掉伸出去的部分，选中那张要盖住底线只能靠层级压。
+   绝对定位、left/right 0 不会撑大行的 scrollWidth（useHeaderFit 量的就是它）。 */
+.dsx-head.has-tabs .dsx-head-row { border-bottom: 0; position: relative; }
+.dsx-head.has-tabs .dsx-head-row::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0;
   height: 1px; background: var(--bt-line, var(--x-line)); pointer-events: none;
 }
@@ -91,6 +93,8 @@
   .dsx-head.has-tabs .dsx-tabs { padding-top: 6px; }
   .dsx-head.has-tabs .dsx-tab { height: 36px; padding: 0 13px; }
   .dsx-head.has-tabs .dsx-tab.on { height: 37px; }
-  .content .dsx-head.has-tabs { background: none; position: relative; }   /* 窄屏不吸顶：底线要有个定位容器 */
+  /* 窄屏不吸顶：底线要有个定位容器。top 必须清掉 —— 吸顶用的 top:-16px 在 relative 下会变成「再往上挪 16px」，
+     标题上半截被裁（2026-12-10 手机上带标签的五个页面） */
+  .content .dsx-head.has-tabs { background: none; position: relative; top: 0; }
   .dsx-head.has-tabs { --bt-page: var(--x-canvas, #fff); }
 }

@@ -1,3 +1,4 @@
+import ReportHistory, { toggleHistory } from "../../components/ReportHistory";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented } from "../../components/ds";
 import Icon from "../../components/Icon";
@@ -424,6 +425,8 @@ export default function Market() {
   ].sort((a, b) => b.ts - a.ts);
 
   const isRunning = phase === "collecting" || phase === "synthesizing";
+  // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
+  const idle = !jobId && !report && !isRunning;
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace)!;
 
   const progressPct = progress
@@ -435,7 +438,7 @@ export default function Market() {
       {cc.dialog}
       <PageHeader title="市场调研"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>一个关键词或 ASIN，出一份多维度的市场调研报告</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => setHistoryOpen((o) => !o)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
+        actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistoryOpen)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -598,36 +601,16 @@ export default function Market() {
         </div>
       )}
 
-      {/* Empty state */}
 
       {/* Deep analysis panel — visible after report is done */}
       {!jobId && phase === "done" && report && (
         <DeepAnalysisPanel types={ANALYSIS_TYPES} query={query} marketplace={marketplace} report={report} />
       )}
 
-      {/* History drawer backdrop */}
-      {historyOpen && (
-        <div className="market-history-backdrop" onClick={() => setHistoryOpen(false)} />
-      )}
-
-      {/* History drawer */}
-      <div className={"market-history-drawer" + (historyOpen ? " open" : "")}>
-        <div className="market-history-hd">
-          <span className="market-history-hd-title">历史记录</span>
-          {merged.length > 0 && (
-            <button className="market-history-hd-clear" onClick={handleClearHistory}>
-              清空
-            </button>
-          )}
-          <button className="market-history-hd-close" onClick={() => setHistoryOpen(false)} aria-label="关闭">
-            <Icon name="x" size={15} />
-          </button>
-        </div>
-        <div className="market-history-list">
-          {merged.length === 0 ? (
-            <div className="market-history-empty">暂无历史记录</div>
-          ) : (
-            merged.map((row) => {
+      {/* 历史：页面空着时摆在表单下面，看报告时收进右侧抽屉 */}
+      <ReportHistory inline={idle} open={historyOpen} onClose={() => setHistoryOpen(false)}
+                     onClear={merged.length ? handleClearHistory : undefined}>
+        {merged.map((row) => {
               if (row.k === "job") {
                 const j = row.j;
                 const p = j.params as { keyword?: string; asin?: string; site?: string };
@@ -685,10 +668,8 @@ export default function Market() {
                   </div>
                 </div>
               );
-            })
-          )}
-        </div>
-      </div>
+        })}
+      </ReportHistory>
     </div>
   );
 }

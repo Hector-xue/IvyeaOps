@@ -52,7 +52,8 @@ export default function XtermActionToolbar({
   }
 
   return (
-    <div className="xterm-mobile-tools">
+    // data-fab-avoid：悬浮球没被拖过时默认让到这条工具条上面（lib/fabPosition），不压住按钮
+    <div className="xterm-mobile-tools" data-fab-avoid="">
       <div className="xterm-action-row mobile-primary">
         <button
           className={"tbtn xterm-group-toggle" + (mobilePanel === "copy" ? " active" : "")}

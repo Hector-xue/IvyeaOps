@@ -3129,7 +3129,9 @@ body::after{
 .image-translate-page,
 .image-translate-layout,
 .image-translate-panel{min-width:0;max-width:100%}
-.image-translate-page{overflow-x:hidden}
+/* clip 而不是 hidden：hidden 会把外框变成滚动容器（另一轴也跟着变 auto），吸顶页头的 -28px 上沿被它裁掉，
+   标题只剩下半截（2026-12-10 用户截图）。clip 只裁横向、不成滚动容器 */
+.image-translate-page{overflow-x:clip}
 .image-translate-primary-action{white-space:normal;line-height:1.45}
 
 @media (max-width: 720px){
