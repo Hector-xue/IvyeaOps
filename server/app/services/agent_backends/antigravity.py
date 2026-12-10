@@ -50,6 +50,15 @@ def _model() -> str:
     return agent_model("antigravity")
 
 
+def own_default_model() -> str:
+    """它自己默认用哪个模型（``~/.gemini/antigravity-cli/settings.json`` 的 ``model``）；读不到返回空。只用于显示。"""
+    try:
+        data = json.loads((Path.home() / ".gemini" / "antigravity-cli" / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(data.get("model") or "").strip() if isinstance(data, dict) else ""
+
+
 def _with_system(system: str, prompt: str) -> str:
     return f"【要求】\n{system}\n\n【任务】\n{prompt}" if system else prompt
 
@@ -133,7 +142,7 @@ class AntigravityBackend:
             det.problem, det.fix = "没安装", "按 Antigravity 官方说明安装 agy 命令行"
             return det
         det.version = locate.version(path)
-        det.model = _model()
+        det.model = _model() or own_default_model()
         det.logged_in = _logged_in()
         if det.logged_in is False:
             det.problem, det.fix = "装好了，还没登录", "在服务器终端运行 agy 按提示登录"

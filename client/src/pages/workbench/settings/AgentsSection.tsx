@@ -195,7 +195,8 @@ function ModelOverrides({ rows, onSaved }: { rows: AgentRow[]; onSaved: () => vo
         <label key={r.id} className="agx-model">
           <span>{r.label}</span>
           <input className="hs-input" value={vals[r.id] || ""} spellCheck={false}
-            placeholder={r.model ? `默认：${r.model}` : "留空 = 用它自己的默认"}
+            // 指定过的话 r.model 就是指定的那个，不是它自己的默认 —— 那时别把它写成「默认」
+            placeholder={r.model && !r.model_override ? `默认：${r.model}` : "留空 = 用它自己的默认"}
             onChange={(e) => setVals((v) => ({ ...v, [r.id]: e.target.value }))} />
           <button type="button" className="dsx-btn sm" disabled={saving === r.id || (vals[r.id] || "") === r.model_override}
             onClick={() => void save(r.id)}>{saving === r.id ? "保存中…" : "保存"}</button>

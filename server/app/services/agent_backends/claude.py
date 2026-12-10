@@ -100,6 +100,17 @@ def _model() -> str:
     return agent_model("claude")
 
 
+def own_default_model() -> str:
+    """它自己默认用哪个模型（``settings.json`` 的 ``model``，如 opus）；读不到返回空。只用于显示。"""
+    base = os.environ.get("CLAUDE_CONFIG_DIR")
+    path = (Path(base) if base else Path.home() / ".claude") / "settings.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(data.get("model") or "").strip() if isinstance(data, dict) else ""
+
+
 def _config_dir() -> Path:
     """Claude Code 的配置根（``CLAUDE_CONFIG_DIR`` 优先，否则家目录）。"""
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home())
@@ -236,7 +247,7 @@ class ClaudeBackend:
             det.problem, det.fix = "没安装", "npm install -g @anthropic-ai/claude-code"
             return det
         det.version = locate.version(path)
-        det.model = _model()
+        det.model = _model() or own_default_model()
         c = claude_credentials()
         det.logged_in = bool(c.get("authenticated"))
         if det.logged_in:

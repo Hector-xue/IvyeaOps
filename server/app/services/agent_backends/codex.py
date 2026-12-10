@@ -63,6 +63,17 @@ def _model() -> str:
     return agent_model("codex")
 
 
+def own_default_model() -> str:
+    """它自己默认用哪个模型（``config.toml`` 顶层的 ``model``）；读不到返回空。只用于显示。"""
+    import tomllib
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        data = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):   # tomllib.TOMLDecodeError 是 ValueError
+        return ""
+    return str(data.get("model") or "").strip()
+
+
 def _with_system(system: str, prompt: str) -> str:
     return f"【要求】\n{system}\n\n【任务】\n{prompt}" if system else prompt
 
@@ -137,7 +148,7 @@ class CodexBackend:
             det.problem, det.fix = "没安装", "npm install -g @openai/codex"
             return det
         det.version = locate.version(path)
-        det.model = _model()
+        det.model = _model() or own_default_model()
         acct = codex_account()
         # 凭据文件在 ≠ 登录有效（refresh token 会过期），这里只能判「肯定没登录」
         det.logged_in = True if acct["ok"] else False
