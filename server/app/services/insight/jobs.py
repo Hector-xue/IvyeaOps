@@ -14,6 +14,7 @@ import json
 import logging
 import shutil
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,7 +94,8 @@ def ready_for(kind: Kind, params: Dict[str, Any]) -> Tuple[bool, str]:
 
 KINDS: Dict[str, Kind] = {}
 _tasks: Dict[str, asyncio.Task] = {}
-_sem: Optional[asyncio.Semaphore] = None
+# 按事件循环各一个：3.9 的 Semaphore 建的时候就绑定当前循环，跨循环复用会报 attached to a different loop
+_sems: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
 
 
 def register(kind: Kind) -> Kind:
@@ -102,10 +104,11 @@ def register(kind: Kind) -> Kind:
 
 
 def _semaphore() -> asyncio.Semaphore:
-    global _sem
-    if _sem is None:
-        _sem = asyncio.Semaphore(MAX_CONCURRENT)
-    return _sem
+    loop = asyncio.get_running_loop()
+    sem = _sems.get(loop)
+    if sem is None:
+        sem = _sems[loop] = asyncio.Semaphore(MAX_CONCURRENT)
+    return sem
 
 
 def _now() -> str:

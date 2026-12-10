@@ -65,10 +65,15 @@ def _model() -> str:
 
 def own_default_model() -> str:
     """它自己默认用哪个模型（``config.toml`` 顶层的 ``model``）；读不到返回空。只用于显示。"""
-    import tomllib
-    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     try:
-        data = tomllib.loads((home / "config.toml").read_text(encoding="utf-8"))
+        import tomllib                                     # 3.11+
+    except ModuleNotFoundError:
+        try:
+            import tomli as tomllib                        # type: ignore[no-redef]
+        except ModuleNotFoundError:
+            return ""
+    try:
+        data = tomllib.loads(_config_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):   # tomllib.TOMLDecodeError 是 ValueError
         return ""
     return str(data.get("model") or "").strip()

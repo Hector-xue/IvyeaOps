@@ -159,12 +159,12 @@ def test_full_access_mode_allows_writes(monkeypatch):
 
 
 def test_cancel_kills_the_turn_and_keeps_partial_text(monkeypatch):
-    gate = asyncio.Event()
     be = _StreamBackend([{"kind": "text", "text": "半截"},
-                         {"kind": "tool_start", "id": "t1", "name": "Bash", "input": {}}, "WAIT"], gate=gate)
+                         {"kind": "tool_start", "id": "t1", "name": "Bash", "input": {}}, "WAIT"])
     _install(monkeypatch, be)
 
     async def run():
+        be.gate = asyncio.Event()      # 在跑起来的事件循环里建：3.9 的 Event 建的时候就绑定循环
         prep = turns.prepare({"message": "跑"}, "a")
         got = []
 
@@ -187,11 +187,11 @@ def test_cancel_kills_the_turn_and_keeps_partial_text(monkeypatch):
 
 
 def test_browser_disconnect_does_not_stop_the_turn(monkeypatch):
-    gate = asyncio.Event()
-    be = _StreamBackend([{"kind": "text", "text": "a"}, "WAIT", {"kind": "done", "text": "完整回答"}], gate=gate)
+    be = _StreamBackend([{"kind": "text", "text": "a"}, "WAIT", {"kind": "done", "text": "完整回答"}])
     _install(monkeypatch, be)
 
     async def run():
+        gate = be.gate = asyncio.Event()
         prep = turns.prepare({"message": "跑"}, "a")
         gen = turns.stream(prep)
         await gen.__anext__()          # start
@@ -511,7 +511,6 @@ class _AskingBackend(_StreamBackend):
 
     def __init__(self):
         super().__init__([])
-        self.got_inject = asyncio.Event()
 
     async def chat(self, req):
         self.reqs.append(req)

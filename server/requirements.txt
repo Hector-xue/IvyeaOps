@@ -28,3 +28,5 @@ cryptography>=42.0.0
 # RHEL9/CentOS9/Rocky/Debian 11/Ubuntu 20.04). Without it a fresh venv crashes
 # at startup with "Unable to evaluate type annotation 'str | None'".
 eval_type_backport>=0.2.0; python_version < "3.10"
+# 读各家智能体的 config.toml（Codex 默认模型等）。3.11 起标准库自带 tomllib。
+tomli>=2.0.0; python_version < "3.11"

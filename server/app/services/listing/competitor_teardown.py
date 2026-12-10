@@ -132,7 +132,7 @@ async def _see_images(asin: str, urls: list[str]) -> tuple[str, str]:
 async def run(asins: list[str], marketplace: str, *, product_type: str = "", with_images: bool = True,
               on_progress=None) -> dict:
     """拆一组竞品。返回 {available, competitors:[...], common_terms, teardown, errors}。"""
-    asins = [a for a in dict.fromkeys(a.strip().upper() for a in asins if a and a.strip())][:_MAX_COMPETITORS]
+    asins = list(dict.fromkeys(a.strip().upper() for a in asins if a and a.strip()))[:_MAX_COMPETITORS]
     out: dict[str, Any] = {"available": False, "competitors": [], "common_terms": [], "teardown": None, "errors": []}
     if not asins:
         return out
