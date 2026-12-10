@@ -137,9 +137,10 @@ def c_product(title: str, asin_: str, site_: str) -> Dict[str, Any]:
     return D.cell((title or asin_)[:90], href=f"https://www.{dom}/dp/{asin_}" if dom else None, sub=asin_)
 
 
-def declaration(source: str, spent: int, calls: List[Dict[str, Any]], extra: Optional[List[str]] = None) -> Dict[str, Any]:
+def declaration(source: str, spent: int, calls: List[Dict[str, Any]], extra: Optional[List[str]] = None,
+                *, unit: str = "点") -> Dict[str, Any]:
     fails = [f"{c['tool']} 没取到：{c['error']}" for c in calls if not c.get("ok")]
-    lines = [f"数据来自 {source}，本次调用 {len(calls)} 次、约扣 {spent} 点（按实测单价计）。",
+    lines = [f"数据来自 {source}，本次调用 {len(calls)} 次、约扣 {spent} {unit}（按实测单价计）。",
              "表格和指标全部由程序从数据源原值计算；AI 解读只引用这些数，不改判。",
-             "「—」表示数据源没给（Sorftime 的 -1 也按没数据处理，不当 0 算）。"]
+             "「—」表示数据源没给（「没数据」的占位值如 -1 一律按没数据处理，不当 0 算）。"]
     return D.section("数据声明", [D.items(lines + (extra or []) + fails)], key="decl")

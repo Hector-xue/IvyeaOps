@@ -4,7 +4,7 @@
   0. 读懂产品（product_profile）：Listing 原文 + 买家评价 → 规格 / 有什么 / **没有什么** / 人群 / 场景，
      AI 抽取、程序逐条核实出处（2026-12-09 加：之前只看标题做字面匹配，不带 Wi-Fi 的相机照样推 wifi 词）；
   1. 定位：主关键词、价格段、所处阶段（挑战者 / 追赶者 / 头部）—— 决定分组配额和打法；
-  2. 多源取词：Sorftime 反查本品流量词 + 竞品流量词 + 竞品核心词 + 拓展词；配了卖家精灵 / 自定义源
+  2. 多源取词：主数据源反查本品流量词 + 竞品流量词 + 竞品核心词 + 拓展词；配了卖家精灵 / 自定义源
      （如 Helium 10）的再各取一遍拓展词；连了领星的店铺再读近 7 天的 SP 搜索词报表；
   2.5 逐词核对产品（keyword_fit）：程序按核实过的「没有」挡属性冲突，AI 分批判每个词该投 / 该否 / 观察；
      冲突的、别的产品的进否定词（能否定词组就否定词组，会误伤要投的词时改否定精准）；
@@ -15,7 +15,7 @@
   5. 广告批量表：活动 / 广告组 / 匹配方式 / 词 / 出价，导出 Excel 后可直接整理上传。
 
 数字全部程序算；AI 读产品、判词（结论经程序核实）、写上线说明，不改出价。
-主数据源走 keyword_sources 的协议（目前 Sorftime），报告渲染在 keywords_report。
+主数据源走 keyword_sources 的协议（Sorftime / Helium 10 / 西柚，可选），报告渲染在 keywords_report。
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.services.insight import ai, common as C, fetch, jobs, keyword_fit as KF, keyword_sources, product_profile as PP
 from app.services.insight import metrics as M
-from app.services.insight.keyword_spec import BROAD_BID_FACTOR, GROUPS, QUOTA, STAGE_ZH
+from app.services.insight.keyword_spec import BROAD_BID_FACTOR, GROUPS, HARVEST, OWN_ROLES, QUOTA, STAGE_ZH, label, role_of
 from app.services.insight.keyword_text import (
     ACCESSORY_HEADS, INTENT_NEGATIVE, alien_script, has_phrase, head_noun, is_junk, joined_forms, near, norm, relevance, stem, tokens,
 )
@@ -89,9 +89,12 @@ def _estimate(p: Dict[str, Any]) -> int:
 # ── 取词 ────────────────────────────────────────────────────────────────────
 
 class Pool:
-    """所有来源的词汇总：同一个词（大小写 / 空格归一后）只留一行，记下每个来源给的数。"""
+    """所有来源的词汇总：同一个词（大小写 / 空格归一后）只留一行，记下每个来源给的数。
 
-    def __init__(self) -> None:
+    primary 是主数据源的名字：搜索量 / 出价优先用它的（同一口径），其它源只补空缺。"""
+
+    def __init__(self, primary: str = "Sorftime") -> None:
+        self.primary = primary
         self.rows: Dict[str, Dict[str, Any]] = {}
 
     def add(self, kw: str, source: str, *, volume: Optional[float] = None, bid: Optional[float] = None,
@@ -102,13 +105,14 @@ class Pool:
             return
         r = self.rows.get(key)
         if r is None:
-            r = self.rows[key] = {"keyword": key, "sources": [], "volume": None, "volume_src": "", "bid": None,
-                                  "conversion": None, "kind": "", "rivals_p1": set(), "rivals": set(),
+            r = self.rows[key] = {"keyword": key, "sources": [], "roles": set(), "volume": None, "volume_src": "",
+                                  "bid": None, "conversion": None, "kind": "", "rivals_p1": set(), "rivals": set(),
                                   "orders": None, "evidence_sales": None}
         if source not in r["sources"]:
             r["sources"].append(source)
-        # 搜索量 / 出价优先 Sorftime（同一口径），其它源只补空缺
-        if volume is not None and (r["volume"] is None or (source.startswith("Sorftime") and not r["volume_src"].startswith("Sorftime"))):
+        r["roles"].add(role_of(source))
+        mine = source.startswith(self.primary + " ")
+        if volume is not None and (r["volume"] is None or (mine and not r["volume_src"].startswith(self.primary + " "))):
             r["volume"], r["volume_src"] = volume, source
         if bid is not None and bid > 0 and r["bid"] is None:      # 0 = 数据源没有这个词的出价，不是「出价 0」
             r["bid"] = bid
@@ -142,14 +146,20 @@ async def _extra_extends(sources: Sequence[str], kw: str, site: str) -> List[Dic
     return list(await asyncio.gather(*(one(s) for s in sources)))
 
 
-def extra_sources(requested: Sequence[str]) -> List[str]:
-    """要用哪些附加来源：指定了就用指定的（只认真能取拓展词的），没指定就用全部配好的。"""
+def extra_sources(requested: Sequence[str], primary_host: str = "") -> List[str]:
+    """要用哪些附加来源：指定了就用指定的（只认真能取拓展词的），没指定就用全部配好的。
+    primary_host：主数据源本身就是某个已接入的 MCP（如 Helium 10）时，它不再重复当附加来源。"""
+    from urllib.parse import urlparse
+
     from app.core import hub_settings
     from app.services import custom_source_registry as reg
     avail: List[str] = []
     if str(hub_settings.get("sellersprite_key") or "").strip():
         avail.append("sellersprite")
     for item in reg.list_all(redact=True):
+        host = (urlparse(str(item.get("url") or "")).hostname or "").lower()
+        if primary_host and (host == primary_host or host.endswith("." + primary_host)):
+            continue
         if item.get("enabled", True) and "home_keyword_extends" in (item.get("capabilities") or {}):
             avail.append(reg.full_id(str(item.get("id"))))
     if requested:
@@ -205,14 +215,15 @@ async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS) -> Dict[str, Any]
 
 async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     from app.services.insight.keywords_report import render
-    from app.services.insight.market import SOURCE, _insert_ai
+    from app.services.insight.market import _insert_ai
     site = p["site"]
     cur = C.currency(site)
     agent = p.get("agent") or ""
     src = keyword_sources.get(p.get("source") or keyword_sources.DEFAULT)
-    pool = Pool()
+    pool = Pool(src.label)
+    L = lambda role: label(src.label, role)   # noqa: E731 — 「Helium 10 拓展词」
     bench: Optional[Dict[str, Any]] = None
-    extras = extra_sources(p.get("cross_sources") or [])
+    extras = extra_sources(p.get("cross_sources") or [], getattr(src, "host", ""))
     extra_task = None
     profile_task: Optional[asyncio.Task] = None
     listing = PP.listing_text({}, {}, p.get("product_text") or "")
@@ -230,7 +241,7 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
                 raise RuntimeError(s.unreachable(e1) or f"{src.label} 查不到这个 ASIN（{(e1 or '未返回数据')[:160]}），确认 ASIN 和站点对得上")
             listing = PP.listing_text(det, prod["content"], p.get("product_text") or "")
             themes = PP.customer_themes(prod["customers_say"])
-            category = " > ".join(str(x[0]) for x in (det.get("sub_category") or []) if isinstance(x, list) and x)
+            category = prod.get("category") or ""
             own = await s.own_terms(p["query"], site)
             from app.services.insight.playbook import main_keyword
             terms = _dedupe(own["terms"])
@@ -240,10 +251,10 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
             bench = {"detail": det, "terms": terms, "content_ok": bool(prod["content"]),
                      "content_error": prod["errors"]["content"]}
             for r in terms:
-                pool.add(r["keyword"], "Sorftime 本品流量词", volume=r["search_volume"], bid=r["bid"],
+                pool.add(r["keyword"], L("own"), volume=r["search_volume"], bid=r["bid"],
                          conversion=r["click_conversion"], kind=r["kind"])
             for r in own["core"]:
-                pool.add(r["keyword"], "Sorftime 本品核心词", volume=r["search_volume"], kind=r["kind"])
+                pool.add(r["keyword"], L("core"), volume=r["search_volume"], kind=r["kind"])
         if listing["full"]:
             profile_task = asyncio.create_task(PP.build(listing, themes, kw, category, agent=agent))
         if extras:
@@ -257,9 +268,9 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
             raise RuntimeError(s.unreachable(*kd["errors"]) or f"{src.label} 没有「{kw}」的数据（{(e1 or e3 or '未返回数据')[:160]}），换一个更常见的说法试试")
         serp_rows = kd["serp"]
         m = kd["metrics"] or {}
-        pool.add(kw, "Sorftime 主词", volume=m.get("search_volume"), bid=m.get("bid"), conversion=m.get("click_conversion"))
+        pool.add(kw, L("main"), volume=m.get("search_volume"), bid=m.get("bid"), conversion=m.get("click_conversion"))
         for r in kd["extends"]:
-            pool.add(r["keyword"], "Sorftime 拓展词", volume=r["search_volume"], bid=r["bid"],
+            pool.add(r["keyword"], L("extend"), volume=r["search_volume"], bid=r["bid"],
                      conversion=r["click_conversion"], kind=r["kind"])
         position = locate(p, kw, bench, serp_rows, cur)
         ctx.step("position", "ok", f"主词「{kw}」· {position['price_label']} · {STAGE_ZH[position['stage']]}")
@@ -273,10 +284,10 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         for asin_, rows in rival_rows.items():
             for r in _dedupe(rows):
                 p1 = bool(r["organic"] and r["organic"]["page"] == 1)
-                pool.add(r["keyword"], "Sorftime 竞品流量词", volume=r["search_volume"], bid=r["bid"],
+                pool.add(r["keyword"], L("rival"), volume=r["search_volume"], bid=r["bid"],
                          conversion=r["click_conversion"], kind=r["kind"], organic_p1=p1, competitor=asin_)
         for r in await s.extends(seeds, site):
-            pool.add(r["keyword"], "Sorftime 拓展词", volume=r["search_volume"], bid=r["bid"],
+            pool.add(r["keyword"], L("extend"), volume=r["search_volume"], bid=r["bid"],
                      conversion=r["click_conversion"], kind=r["kind"])
         calls, spent = list(s.calls), s.spent()
 
@@ -298,7 +309,7 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         st = await search_terms(int(p["sid"]))
         for q, b in st["terms"].items():
             if b["orders"] >= HARVEST_MIN_ORDERS:
-                pool.add(q, "领星搜索词报表", orders=b["orders"])
+                pool.add(q, HARVEST, orders=b["orders"])
     n_src = 1 + len([r for r in extra_results if r["rows"]]) + (1 if st["days"] else 0)
     ctx.step("collect", "ok", f"{len(pool.rows)} 个候选词，来自 {n_src} 个数据源；竞品 {len(rivals)} 个")
 
@@ -358,7 +369,7 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         extra_lines.append(f"领星 SP 搜索词报表：读到 {st['days']} 天（近 {SEARCH_TERM_DAYS} 天，跳过最近 2 天的归因延迟）"
                            + (f"，失败原因：{st['error']}" if st.get("error") else ""))
     providers = sorted({x for x in (prof.get("provider"), fit_info.get("provider"), res.get("provider")) if x})
-    doc["sections"].append(C.declaration(SOURCE if src.id == "sorftime" else src.label, spent, calls, extra_lines + [
+    doc["sections"].append(C.declaration(src.label, spent, calls, unit=src.unit, extra=extra_lines + [
         "产品画像：AI 从 Listing 原文和买家评价里抽取；规格、功能、明说没有的功能都要能在原文里找到出处，找不到的丢掉；"
         "「同类常见、Listing 没提」的功能要求 Listing 里一个字都没正面提到，提到了就判 AI 错、丢掉。",
         "逐词核对：词里有核实过「没有」的功能 → 属性冲突（程序判，AI 说能投也不算）；词本身就说「没有」（non cellular）→ 匹配；"
@@ -367,7 +378,7 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         f"否定词：属性冲突 / 别的产品 / 人群不符（上面那步）；领星真实数据里 ≥{NEG_MIN_CLICKS} 点击 0 单的搜索词（否定精准）；含免费 / 二手 / DIY / 教程等意图不符的词（否定词组）。",
         "金额单位是站点币种 " + cur + "。"]))
     doc["meta"] = f"数据源 {src.label}" + "".join(f" + {r['label']}" for r in extra_results if r["rows"]) + \
-                  (" + 领星" if st["days"] else "") + f" · 站点 {site} · 约扣 {spent} 点" + \
+                  (" + 领星" if st["days"] else "") + f" · 站点 {site} · 约扣 {spent} {src.unit}" + \
                   (f" · AI {' / '.join(providers)}" if providers else "")
     return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
 
@@ -539,7 +550,7 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
             add_neg(intent, "否定词组", "意图不符", f"例：{k}")
             continue
         last = (k.split() or [""])[-1]
-        own_traffic = any(src in r["sources"] for src in ("Sorftime 本品流量词", "Sorftime 本品核心词", "领星搜索词报表"))
+        own_traffic = bool(r["roles"] & OWN_ROLES)
         sold = bool(r.get("orders") or 0)
         toks_k = set(tokens(k))
         has_head = not head or any(near(t, head) for t in toks_k) or any(j in t for t in toks_k for j in joined_forms(core))
@@ -566,15 +577,14 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
         elif cov == 0:
             # 不含主词成分。本品 / 竞品首页确实从它拿到流量、或店里出过单的，是相邻类目词，不能否；
             # 只有和主词、产品语境（标题 + 高频成分）一个成分都不沾的，才判无关
-            evidence = (r["orders"] or 0) > 0 or r["rivals"] or any(
-                src in r["sources"] for src in ("Sorftime 本品流量词", "Sorftime 本品核心词", "领星搜索词报表"))
+            evidence = (r["orders"] or 0) > 0 or r["rivals"] or bool(r["roles"] & OWN_ROLES)
             if evidence or rel > 0:
                 adjacent.append({"keyword": k, "volume": r["volume"], "why": (
-                    "本品流量词" if "Sorftime 本品流量词" in r["sources"] or "Sorftime 本品核心词" in r["sources"]
+                    "本品流量词" if r["roles"] & {"own", "core"}
                     else f"{len(r['rivals_p1'])} 个竞品自然位在首页" if r["rivals_p1"]
                     else f"{len(r['rivals'])} 个竞品的流量词" if r["rivals"]
                     else "店里出过单" if (r["orders"] or 0) > 0 else "成分在产品语境里")})
-            elif r["volume"] and "Sorftime 主词" not in r["sources"]:
+            elif r["volume"] and "main" not in r["roles"]:
                 add_neg(k, "否定精准", "和产品无关", f"不含主词「{kw}」的成分，也不沾标题和竞品流量词的高频成分")
             continue
         else:
@@ -685,4 +695,5 @@ jobs.register(jobs.Kind(
            ("compute", "打分分组"), ("ai", "AI 写上线说明")],
     run=run, estimate=_estimate, validate=_validate,
     title=lambda p: f"{p['query']} · {p['site']}" + (f" · 竞品 {len(p['competitors'])}" if p.get("competitors") else ""),
+    ready=lambda p: keyword_sources.get(p.get("source") or keyword_sources.DEFAULT).ready(),
 ))

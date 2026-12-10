@@ -445,7 +445,7 @@
  *    lucent-skin.css 按元素点名分配。
  * ═══════════════════════════════════════════════════════════════════════ */
 [data-theme="lucent-light"],
-[data-family="ivy"],
+:is([data-family="ivy"], [data-family="zhumo"]),
 [data-theme="lucent-dark"]{
   /* 四级表面：全部不透明（半透明只出现在材质那四档里，见 lucent-tokens.css） */
   --bg:var(--lc-canvas);--bg1:var(--lc-paper);--bg2:var(--lc-wash);--bg3:var(--lc-sink);

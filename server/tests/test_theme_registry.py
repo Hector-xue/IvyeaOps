@@ -304,3 +304,68 @@ def test_family_member_with_own_palette_overrides_every_tinted_token():
             if missing:
                 problems.append(f"{tid} 没覆盖：{', '.join(missing)}")
     assert not problems, "\n".join(problems)
+
+
+# ── 家族之间互不借用（2026-12-09：朱墨从常春藤里拆出来自成一家）─────────────────
+
+_STYLES = _CLIENT / "src" / "styles"
+
+
+def _rules(path: Path):
+    text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+    # 去掉 @media 外壳，只留里面的规则
+    text = re.sub(r"@media[^{]*\{", "", text)
+    for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", text, re.S):
+        yield m.group(1).strip(), m.group(2)
+
+
+def _top_level_parts(sel: str) -> list[str]:
+    """按顶层逗号拆选择器列表（:is(a, b) 里的逗号不算）。"""
+    parts, depth, cur = [], 0, ""
+    for ch in sel:
+        depth += ch == "("
+        depth -= ch == ")"
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [p.strip() for p in parts + [cur] if p.strip()]
+
+
+def test_every_family_has_its_own_rules():
+    """themes.ts 里出现的每个家族都要有自己的外观规则（`[data-family="x"]`）。
+
+    朱墨曾经是「常春藤家族的一套调色板」，维护者看了说其他页面感觉不到变化：家族没有自己的规则，
+    长相就全是别人的。
+    """
+    named = set()
+    for f in _STYLES.glob("*.css"):
+        named |= set(_FAM.findall(f.read_text(encoding="utf-8")))
+    missing = sorted(set(_families()) - named)
+    assert not missing, f"这些家族没有任何 [data-family=…] 规则：{missing}"
+
+
+def test_zhumo_skin_is_scoped_and_independent():
+    """朱墨的外观层：每条规则都只认 [data-family="zhumo"]，且不读常春藤精装层的变量（--rf-*）。"""
+    unscoped, borrowed = [], []
+    for f in ("zhumo-skin.css", "zhumo-tokens.css"):
+        for sel, body in _rules(_STYLES / f):
+            if sel.startswith("@"):
+                continue
+            for part in _top_level_parts(sel):
+                if 'data-family="zhumo"' not in part and 'data-theme="zhumo-light"' not in part:
+                    unscoped.append(f"{f}: {part[:80]}")
+            if re.search(r"var\(--rf-", body):
+                borrowed.append(f"{f}: {sel[:60]}")
+    assert not unscoped, "朱墨的规则漏了作用域（会改到别的主题）：\n" + "\n".join(unscoped[:20])
+    assert not borrowed, "朱墨读了常春藤精装层的变量（应该用自己的 --zm-* / 通用 --x-*）：\n" + "\n".join(borrowed[:20])
+
+
+@pytest.mark.parametrize("name", ["quota.css", "fab-accessories.css", "browser-tabs.css"])
+def test_shared_components_do_not_read_family_private_tokens(name):
+    """通用组件只认通用令牌（--x-*，含 --x-data / --x-data-2 / --x-hatch / --x-solid），
+    不许读某个主题家族的私有变量：读了就等于组件知道「有个叫朱墨 / 常春藤的主题」。"""
+    text = re.sub(r"/\*.*?\*/", "", (_STYLES / name).read_text(encoding="utf-8"), flags=re.S)
+    bad = sorted(set(re.findall(r"var\((--(?:rf|zm)-[\w-]+)", text)))
+    assert not bad, f"{name} 读了家族私有变量：{bad}"

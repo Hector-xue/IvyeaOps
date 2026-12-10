@@ -1,0 +1,11 @@
+/* 悬浮球旁的小标挂位（lib/fabAccessories）。只管摆放，小标自己的样子各写各的。 */
+.fab-acc-host {
+  position: fixed;
+  z-index: 2400;                 /* 和悬浮球同层 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;          /* 空白处不挡页面；小标自己打开 */
+}
+.fab-acc-host > * { pointer-events: auto; }

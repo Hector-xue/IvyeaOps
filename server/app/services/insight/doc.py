@@ -10,7 +10,9 @@
 块（"t" 区分类型）：
     stats    {"items": [{"label", "value", "hint", "tone"}], "cols"}
     table    {"title", "muted", "head": [...], "rows": [[格, …]], "num": [列号], "nowrap": [列号], "sheet"}
-             格 = 文本 / 数字 / None，或 {"v": 显示文本, "n": 原始数字, "tone", "strong", "href", "sub"}
+             格 = 文本 / 数字 / None，或 {"v": 显示文本, "n": 原始数字, "tone", "strong", "href", "sub",
+                                          "bar": 0–1 条长（页面 / HTML 画在数字下）, "tip": 悬停说明}
+             "hide": [列号] 只在页面 / HTML 收起的明细列 —— Excel 和 Markdown 照样有（可筛、可再算）
     bars     {"title", "muted", "rows": [{"label", "value", "text", "sub", "tone", "on"}], "max"}
     columns  {"title", "muted", "points": [[标签, 值], …], "unit", "highlight": [月份]}
     note     {"text", "tone"}
@@ -33,8 +35,10 @@ TONES = ("good", "warn", "bad", "info", "brand", "muted")
 # ── 构造 ─────────────────────────────────────────────────────────────────────
 
 def cell(v: Any, n: Optional[float] = None, *, tone: Optional[str] = None, strong: bool = False,
-         href: Optional[str] = None, sub: Optional[str] = None) -> Dict[str, Any]:
-    """一个带格式的表格格子。v 是显示文本，n 是写进 Excel 的原始数（可再算）。"""
+         href: Optional[str] = None, sub: Optional[str] = None, bar: Optional[float] = None,
+         tip: Optional[str] = None) -> Dict[str, Any]:
+    """一个带格式的表格格子。v 是显示文本，n 是写进 Excel 的原始数（可再算）。
+    bar：0–1 的条长，页面 / HTML 在数字下画一根细条（同列比大小一眼看出）；tip：悬停说明（手机上看不到，别放关键信息）。"""
     out: Dict[str, Any] = {"v": "—" if v is None or v == "" else str(v)}
     if n is not None:
         out["n"] = n
@@ -46,6 +50,10 @@ def cell(v: Any, n: Optional[float] = None, *, tone: Optional[str] = None, stron
         out["href"] = str(href)
     if sub:
         out["sub"] = str(sub)
+    if bar is not None:
+        out["bar"] = round(max(0.0, min(1.0, float(bar))), 3)
+    if tip:
+        out["tip"] = str(tip)
     return out
 
 
@@ -63,9 +71,13 @@ def stats(items: Sequence[Dict[str, Any]], cols: int = 4) -> Dict[str, Any]:
 
 
 def table(head: Sequence[str], rows: Sequence[Sequence[Any]], *, title: str = "", muted: str = "",
-          num: Sequence[int] = (), nowrap: Sequence[int] = (), sheet: str = "", empty: str = "") -> Dict[str, Any]:
+          num: Sequence[int] = (), nowrap: Sequence[int] = (), sheet: str = "", empty: str = "",
+          hide: Sequence[int] = ()) -> Dict[str, Any]:
+    """hide：只在页面 / HTML 收起的明细列（主表放不下、又要留给 Excel 筛选的数）。"""
     out: Dict[str, Any] = {"t": "table", "head": list(head), "rows": [list(r) for r in rows],
                            "num": list(num), "nowrap": list(nowrap)}
+    if hide:
+        out["hide"] = sorted({int(i) for i in hide})
     for key, value in (("title", title), ("muted", muted), ("sheet", sheet), ("empty", empty)):
         if value:
             out[key] = value
@@ -221,7 +233,24 @@ def _html_cell(k: Any, c: Any) -> Any:
         inner = f'<a href="{k.esc(c["href"])}" target="_blank" rel="noreferrer">{inner}</a>'
     if c.get("sub"):
         inner += f'<br><span class="muted small">{k.esc(c["sub"])}</span>'
+    if c.get("bar") is not None:
+        inner += f'<span class="cbar"><i style="width:{float(c["bar"]) * 100:.1f}%"></i></span>'
+    if c.get("tip"):
+        inner = f'<span title="{k.esc(c["tip"])}">{inner}</span>'
     return k.Cell(k.raw(inner), c.get("tone"), strong=bool(c.get("strong")))
+
+
+def _visible(b: Dict[str, Any]) -> Dict[str, Any]:
+    """页面 / HTML 看的那一份表：去掉 hide 列，num / nowrap 的列号跟着挪。"""
+    hide = set(b.get("hide") or ())
+    if not hide:
+        return b
+    keep = [i for i in range(len(b["head"])) if i not in hide]
+    pos = {old: new for new, old in enumerate(keep)}
+    return {**b, "head": [b["head"][i] for i in keep],
+            "rows": [[row[i] for i in keep if i < len(row)] for row in b["rows"]],
+            "num": [pos[i] for i in b.get("num") or () if i in pos],
+            "nowrap": [pos[i] for i in b.get("nowrap") or () if i in pos], "hide": []}
 
 
 def _html_block(k: Any, b: Dict[str, Any]) -> str:
@@ -230,6 +259,7 @@ def _html_block(k: Any, b: Dict[str, Any]) -> str:
         return k.stats([(s["label"], s["value"], s.get("hint", ""), s.get("tone")) for s in b["items"]],
                        cols=int(b.get("cols") or 4))
     if t == "table":
+        b = _visible(b)
         body = k.table(b["head"], [[_html_cell(k, c) for c in row] for row in b["rows"]],
                        num_cols=b.get("num") or (), nowrap_cols=b.get("nowrap") or (),
                        empty=b.get("empty") or "没有数据")

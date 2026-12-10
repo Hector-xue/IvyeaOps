@@ -6,14 +6,14 @@ import type { JobStatus, StepStatus } from "./selection";
 
 export type Tone = "good" | "warn" | "bad" | "brand" | "info" | "muted";
 
-/** 表格单元格：v 显示文本，n 原始数值（Excel 用），可带色调、链接、副行。纯字符串等同 {v}。 */
-export type Cell = string | number | null | { v: string; n?: number | null; tone?: Tone; strong?: boolean; href?: string; sub?: string };
+/** 表格单元格：v 显示文本，n 原始数值（Excel 用），可带色调、链接、副行；bar 0–1 画在数字下的细条，tip 悬停说明。纯字符串等同 {v}。 */
+export type Cell = string | number | null | { v: string; n?: number | null; tone?: Tone; strong?: boolean; href?: string; sub?: string; bar?: number; tip?: string };
 
 export interface Stat { label: string; value: string; hint?: string; tone?: Tone }
 
 export type Block =
   | { t: "stats"; items: Stat[]; cols: number }
-  | { t: "table"; head: string[]; rows: Cell[][]; num: number[]; nowrap: number[]; title?: string; muted?: string; sheet?: string; empty?: string }
+  | { t: "table"; head: string[]; rows: Cell[][]; num: number[]; nowrap: number[]; title?: string; muted?: string; sheet?: string; empty?: string; hide?: number[] }
   | { t: "bars"; rows: { label: string; value: number; text: string; sub?: string; tone?: Tone; on?: boolean }[]; title?: string; muted?: string; max?: number }
   | { t: "columns"; points: [string, number][]; unit: string; highlight: number[]; line?: boolean; title?: string; muted?: string }
   | { t: "note"; text: string; tone?: Tone }
@@ -65,7 +65,7 @@ export async function insightKinds(): Promise<{ configured: boolean; kinds: Insi
 }
 
 /** 报告表单的选项：主数据源、补充词源、谁来做分析。后端 GET /insight/options。 */
-export interface InsightChoice { id: string; label: string; ready: boolean; note: string; current?: boolean }
+export interface InsightChoice { id: string; label: string; ready: boolean; note: string; current?: boolean; unit?: string }
 export interface InsightOptions {
   sources: InsightChoice[]; default_source: string;
   extra_sources: InsightChoice[];

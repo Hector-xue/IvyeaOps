@@ -1,0 +1,92 @@
+/* 页头标签 = 浏览器标签（2026-12-09，所有主题共用；只管 components/ds PageHeader 的 .dsx-tabs）。
+ *
+ *   ┌ 标题 ┐            ╭──────╮                         工具 · 操作
+ *   └ 状态 ┘    标签   ╯ 选中 ╰   标签   标签
+ *   ━━━━━━━━━━━━━━━━━━━━┛      ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  ← 底线
+ *                         ↑ 选中的那张和下面的内容同一个底色、没有底边：像从页面里长出来的
+ *
+ * · 桌面（>900）：一行三栏 —— 标题靠左、标签居中、工具靠右。两侧栏按 1fr 平分，所以标签落在
+ *   整行正中；右侧工具太宽时那一栏按内容撑开，标签往左让，不会互相盖住（useHeaderFit 的收紧照旧）。
+ * · 底线画在页头的 ::after 上，不用 border：标签条是横滑容器，会把伸出去的部分裁掉，选中那张要
+ *   盖住底线只能靠层级压（标签条 z-index 1，选中那张 2）。
+ * · 页头整条是一层很淡的灰（标签条），选中那张是页面底色 —— 浏览器就是这么分「这页」和「别的页」的。
+ * · 颜色全走 --x-*，所以浅色 / 深色、每套主题自动对；主题想换底线色就给 --bt-line。 */
+
+.dsx-head.has-tabs {
+  --bt-strip: color-mix(in srgb, var(--x-ink) 3.5%, var(--x-canvas, #fff));
+  --bt-page: var(--x-canvas, #fff);
+  --bt-r: 10px;
+}
+.content .dsx-head.has-tabs { background: color-mix(in srgb, var(--bt-strip) 92%, transparent); }
+
+/* 底线挂在整个页头（吸顶容器本身就是定位元素）而不是 .dsx-head-row 上：画在行上的话要伸出左右
+   内边距，行的 scrollWidth 就比宽度大 —— useHeaderFit 会误以为放不下，一路收紧到折行。 */
+.dsx-head.has-tabs .dsx-head-row { border-bottom: 0; }
+.dsx-head.has-tabs::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 1px; background: var(--bt-line, var(--x-line)); pointer-events: none;
+}
+
+.dsx-head.has-tabs .dsx-tabs {
+  position: relative; z-index: 1; align-items: flex-end; gap: 2px;
+  padding: 0 var(--bt-r);                 /* 给选中那张的两只「脚」留地方，免得被横滑容器裁掉 */
+}
+.dsx-head.has-tabs .dsx-tab {
+  height: 38px; padding: 0 16px; align-self: flex-end;
+  border: 1px solid transparent; border-bottom: 0; border-radius: var(--bt-r) var(--bt-r) 0 0;
+  transition: color .15s var(--x-ease, ease), background-color .15s var(--x-ease, ease);
+}
+.dsx-head.has-tabs .dsx-tab:hover:not(.on) { background: color-mix(in srgb, var(--x-ink) 5%, transparent); }
+/* 相邻两张未选中的标签之间一根短竖线（浏览器的分隔），挨着选中那张就不画 */
+.dsx-head.has-tabs .dsx-tab:not(.on) + .dsx-tab:not(.on)::before {
+  content: ""; position: absolute; left: -2px; top: 11px; bottom: 11px; width: 1px;
+  background: color-mix(in srgb, var(--x-ink) 12%, transparent);
+}
+.dsx-head.has-tabs .dsx-tab:hover::before, .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab::before { opacity: 0; }
+
+.dsx-head.has-tabs .dsx-tab.on {
+  background: var(--bt-page); border-color: var(--bt-line, var(--x-line)); color: var(--x-ink);
+  height: 39px; margin-bottom: 0; z-index: 2;      /* 多 1px：盖住底线 */
+  box-shadow: 0 -1px 6px color-mix(in srgb, var(--x-ink) 5%, transparent);
+}
+/* 两只脚：外凹的圆角，把选中那张和底线接起来 */
+.dsx-head.has-tabs .dsx-tab.on::before,
+.dsx-head.has-tabs .dsx-tab.on::after {
+  content: ""; position: absolute; bottom: 0; width: var(--bt-r); height: var(--bt-r); pointer-events: none;
+}
+.dsx-head.has-tabs .dsx-tab.on::before {
+  left: calc(-1 * var(--bt-r) - 1px);
+  background: radial-gradient(circle at 0 0, transparent calc(var(--bt-r) - .5px),
+    var(--bt-line, var(--x-line)) calc(var(--bt-r) - .5px) calc(var(--bt-r) + .5px), var(--bt-page) calc(var(--bt-r) + .5px));
+}
+.dsx-head.has-tabs .dsx-tab.on::after {
+  right: calc(-1 * var(--bt-r) - 1px);
+  background: radial-gradient(circle at 100% 0, transparent calc(var(--bt-r) - .5px),
+    var(--bt-line, var(--x-line)) calc(var(--bt-r) - .5px) calc(var(--bt-r) + .5px), var(--bt-page) calc(var(--bt-r) + .5px));
+}
+
+@media (min-width: 901px) {
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) {
+    /* 左右两栏严格等宽，标签才在正中。右栏放不下时不许在栏内悄悄折成两行：
+       不折行、溢出朝右（第一个子元素 margin-left:auto 负责「放得下时靠右」，放不下时自动归零），
+       useHeaderFit 量到 .dsx-head-end 溢出就逐级收紧（先去掉具体日期，再把按钮收成图标），最后才折行。 */
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 20px;
+  }
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end {
+    justify-self: stretch; justify-content: flex-start; flex-wrap: nowrap; min-width: 0;
+  }
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > :first-child { margin-left: auto; }
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > .dsx-toolbar-start { flex-wrap: nowrap; }
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-tabs { justify-self: center; align-self: stretch; }
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end { margin-left: 0; }
+  /* 没有右侧工具时也要占住第三栏，标签才在正中 */
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3):not(:has(> .dsx-head-end))::before { content: ""; grid-column: 3; }
+}
+@media (max-width: 900px) {
+  /* 窄屏：标签自成一行，靠左排（居中会让第一张离开屏幕左边的手指） */
+  .dsx-head.has-tabs .dsx-tabs { padding-top: 6px; }
+  .dsx-head.has-tabs .dsx-tab { height: 36px; padding: 0 13px; }
+  .dsx-head.has-tabs .dsx-tab.on { height: 37px; }
+  .content .dsx-head.has-tabs { background: none; position: relative; }   /* 窄屏不吸顶：底线要有个定位容器 */
+  .dsx-head.has-tabs { --bt-page: var(--x-canvas, #fff); }
+}

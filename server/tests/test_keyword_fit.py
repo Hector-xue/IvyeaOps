@@ -194,7 +194,7 @@ class _FakeSession:
 
 
 class _FakeSource:
-    id, label = "fake", "假数据源"
+    id, label, unit, host = "fake", "假数据源", "点", ""
 
     def ready(self):
         return True, ""
@@ -224,7 +224,7 @@ def fake_run(monkeypatch, tmp_path):
     from app.services.insight import ai, jobs, kinds
     kinds.load()
     monkeypatch.setitem(keyword_sources.SOURCES, "fake", _FakeSource())
-    monkeypatch.setattr(K, "extra_sources", lambda req: [])
+    monkeypatch.setattr(K, "extra_sources", lambda req, host="": [])
     monkeypatch.setattr(ai, "structured", _fake_structured)
     monkeypatch.setattr(ai, "interpret", _fake_interpret)
     root = tmp_path / "insight"
@@ -263,7 +263,7 @@ def test_end_to_end_no_wifi_no_cellular_camera(fake_run):
     row = next(r for b in exact["blocks"] if b and b.get("t") == "table" for r in b["rows"] if r[0]["v"] == "trail camera")
     bulk = next(s for s in doc["sections"] if s["key"] == "bulk")
     brow = next(r for b in bulk["blocks"] if b and b.get("t") == "table" for r in b["rows"] if r[3] == "trail camera")
-    assert row[6]["v"] != "—" and row[6]["v"] == brow[4]["v"]
+    assert row[4]["v"] != "—" and row[4]["v"] == brow[4]["v"]
     facts = job["result"]["facts"]
     assert facts["产品画像"]["经过 AI 核对"] and facts["按推荐出价投主词需要的目标ACoS"]
 

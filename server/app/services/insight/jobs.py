@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
 logger = logging.getLogger("ivyea.services.insight.jobs")
 
@@ -36,6 +36,16 @@ class Kind:
     title: Callable[[Dict[str, Any]], str]       # 任务标题（历史列表里显示）
     validate: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None   # 清洗参数，非法抛 ValueError
     extra: Dict[str, Any] = field(default_factory=dict)
+    # 数据源配好没有：(能跑, 不能跑时给用户的下一步)。不给 = 要 Sorftime（大多数报告只用它）。
+    # 主数据源可选的报告（关键词策略）按自己选的数据源判，别被「没填 Sorftime Key」一刀切拦住。
+    ready: Optional[Callable[[Dict[str, Any]], Tuple[bool, str]]] = None
+
+
+def ready_for(kind: Kind, params: Dict[str, Any]) -> Tuple[bool, str]:
+    if kind.ready is not None:
+        return kind.ready(params)
+    from app.services.insight import fetch
+    return (True, "") if fetch.configured() else (False, "这份报告需要 Sorftime 数据：到 系统配置 → 市场数据 填 Sorftime Key")
 
 
 KINDS: Dict[str, Kind] = {}

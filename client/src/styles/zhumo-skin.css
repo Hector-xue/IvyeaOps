@@ -1,90 +1,350 @@
-/* 朱墨 —— 只改常春藤精装层里写成「结构」的几处（颜色全在 zhumo-tokens.css）
- * 提权与 ivy-white 那组同档（:not(#rf):not(#rw)），本文件在 refine.css 之后加载，同档时后者胜。
- * 写注释别在正文里写星号紧跟斜杠（有测试拦）。 */
+/* 朱墨 —— 全站外观（独立的一家，2026-12-09）
+ * ============================================================================
+ * 参照 VibeBar：浮起的白卡侧栏、墨色胶囊选中、朱红只给数据和极少的记号、等宽小标签、斜纹槽、
+ * 大圆角白卡浮在点阵灰底上。颜色全在 zhumo-tokens.css；这里只写「长什么样」。
+ *
+ * 作用域：只认 html[data-family="zhumo"]，家族外的主题一个像素都不动（有快照测试兜底）。
+ * 底座：琉璃的形状层（lucent-tokens.css / lucent-skin.css，data-skin="lucent"）照常生效，
+ *       这里在它之上改长相；不读、也不依赖常春藤精装层（refine.css）。
+ * 权重：琉璃皮肤和 ds / ds-craft 对控件写过 !important 的高权重规则，这一层是朱墨的最终裁决，
+ *       所以也用 !important，:not(#zm) 只用来抬权重、不匹配任何东西。
+ * 本文件在 refine.css 之后加载（main.tsx）。写注释别在正文里写星号紧跟斜杠（有测试拦）。
+ * ============================================================================ */
 
-/* ── 底：冷浅灰，关掉常春藤的板块色调光晕 ── */
-html[data-theme="zhumo-light"] .app .content:not(#rf):not(#rw),
-html[data-theme="zhumo-light"] .app .content[data-tone]:not(.content-terminal):not(#rf):not(#rw) {
-  background: var(--rf-canvas) !important;
-  background-image: none !important;
+/* ── 0. 外壳的底：冷灰 + 极淡点阵（整页唯一的「纹理」，卡片都是纯白）──────── */
+html[data-family="zhumo"] body,
+html[data-family="zhumo"] .app:not(#zm) {
+  background-color: var(--x-canvas) !important;
 }
-html[data-theme="zhumo-light"] .app .topbar:not(#rf):not(#rw) { background: var(--rf-canvas) !important; }
+html[data-family="zhumo"] .app .content:not(.content-terminal):not(#zm):not(#zm2),
+html[data-family="zhumo"] .app .content[data-tone]:not(.content-terminal):not(#zm):not(#zm2) {
+  background-color: var(--x-canvas) !important;
+  background-image: radial-gradient(var(--zm-dot) 1px, transparent 1.2px) !important;
+  background-size: 18px 18px !important;
+  background-attachment: local;
+}
+html[data-family="zhumo"] .app .topbar:not(#zm) { background: var(--x-canvas) !important; box-shadow: none !important; }
+html[data-family="zhumo"] .app .main:not(#zm) { background: transparent !important; }
+html[data-family="zhumo"] { -webkit-font-smoothing: antialiased; }
 
-/* ── 侧栏：纯白一条，和灰底靠色差分开；选中项是实心墨，「新建任务」是描边按钮 ── */
-html[data-theme="zhumo-light"] .app > .sb:not(#rf):not(#rw) {
-  background: #ffffff !important;
-  border-right: 1px solid var(--x-line) !important;
-  box-shadow: none !important;
-  --rf-hover: rgb(20 21 24 / .045);
+/* ── 1. 侧栏：浮起的白卡（桌面）——圆角 20、四周留 10px 灰边 ────────────────── */
+@media (min-width: 901px) {
+  html[data-family="zhumo"] .app > .sb:not(#zm):not(#zm2) {
+    margin: 10px 0 10px 10px !important;
+    height: calc(100% - 20px) !important;
+    border-radius: 20px !important;
+    background: #ffffff !important;
+    border: 0 !important;
+    box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-card) !important;
+  }
 }
-html[data-theme="zhumo-light"] .app > .sb .ni:not(#rf):not(#rw):hover:not(.active),
-html[data-theme="zhumo-light"] .app > .sb .sb-acct:not(#rf):not(#rw):hover { background: rgb(20 21 24 / .045) !important; }
-html[data-theme="zhumo-light"] .app > .sb .ni.active:not(#rf):not(#rw) {
+@media (max-width: 900px) {
+  html[data-family="zhumo"] .app > .sb:not(#zm):not(#zm2) { background: #ffffff !important; box-shadow: var(--zm-sh-pop) !important; }
+}
+html[data-family="zhumo"] .app > .sb .sb-logo-text:not(#zm) { font-weight: 700 !important; letter-spacing: 0 !important; color: var(--x-ink) !important; }
+
+/* 导航项：圆角 12 的块；hover 一层淡墨；选中 = 实心墨 + 白字 */
+html[data-family="zhumo"] .app > .sb .ni:not(#zm):not(#zm2) {
+  border-radius: 12px !important;
+  color: var(--x-ink-2) !important;
+  font-weight: 500 !important;
+}
+html[data-family="zhumo"] .app > .sb .ni:not(#zm):not(#zm2) :is(.ic, .ic svg) { color: var(--x-ink-3) !important; }
+html[data-family="zhumo"] .app > .sb .ni:not(.active):not(#zm):not(#zm2):hover,
+html[data-family="zhumo"] .app > .sb .sb-acct:not(#zm):not(#zm2):hover { background: var(--x-hover) !important; color: var(--x-ink) !important; }
+html[data-family="zhumo"] .app > .sb .ni.active:not(#zm):not(#zm2) {
   background: var(--zm-obsidian) !important; color: #ffffff !important; font-weight: 600 !important;
-  box-shadow: 0 4px 12px rgb(19 20 22 / .16) !important;
+  box-shadow: 0 6px 14px -4px rgb(17 18 21 / .35) !important;
 }
-html[data-theme="zhumo-light"] .sb .ni.active::before { display: none !important; }
-html[data-theme="zhumo-light"] .app > .sb .ni.active:not(#rf):not(#rw) :is(.ic, .ic svg) { color: #ffffff !important; }
-html[data-theme="zhumo-light"] .app > .sb .ni.active:not(#rf):not(#rw) .ni-count { background: rgb(255 255 255 / .16) !important; color: #fff !important; }
-html[data-theme="zhumo-light"] .app > .sb .ni-count:not(#rf):not(#rw) { background: var(--rf-neutral-bg) !important; }
-html[data-theme="zhumo-light"] .app > .sb .ni.ni-action:not(#rf):not(#rw) {
-  background: #ffffff !important; color: var(--rf-ink-1) !important; font-weight: 600 !important;
-  box-shadow: inset 0 0 0 1px var(--x-line-2), 0 1px 3px rgb(15 23 42 / .06) !important;
+html[data-family="zhumo"] .app > .sb .ni.active::before { display: none !important; }
+html[data-family="zhumo"] .app > .sb .ni.active:not(#zm):not(#zm2) :is(.ic, .ic svg) { color: #ffffff !important; }
+html[data-family="zhumo"] .app > .sb .ni-count:not(#zm) {
+  background: var(--x-brand-soft) !important; color: var(--x-ink-3) !important;
+  font-family: var(--zm-mono) !important; font-size: 10.5px !important; border-radius: 999px !important;
 }
-html[data-theme="zhumo-light"] .app > .sb .ni.ni-action:not(#rf):not(#rw):hover { background: var(--rf-wash) !important; }
-html[data-theme="zhumo-light"] .app > .sb .ni.ni-action:not(#rf):not(#rw) .ic svg { color: var(--rf-fill) !important; }
+html[data-family="zhumo"] .app > .sb .ni.active .ni-count:not(#zm) { background: rgb(255 255 255 / .16) !important; color: #fff !important; }
+html[data-family="zhumo"] .app > .sb .ni-badge:not(#zm) { background: var(--zm-vermilion) !important; color: #fff !important; border-radius: 999px !important; }
+/* 「新建任务」：描边胶囊，图标朱红 */
+html[data-family="zhumo"] .app > .sb .ni.ni-action:not(#zm):not(#zm2) {
+  background: #ffffff !important; color: var(--x-ink) !important; font-weight: 600 !important;
+  border-radius: 999px !important;
+  box-shadow: inset 0 0 0 1px var(--x-line-2), 0 1px 2px rgb(17 18 21 / .05) !important;
+}
+html[data-family="zhumo"] .app > .sb .ni.ni-action:not(#zm):not(#zm2):hover { background: var(--x-wash) !important; }
+html[data-family="zhumo"] .app > .sb .ni.ni-action:not(#zm):not(#zm2) :is(.ic, .ic svg) { color: var(--zm-vermilion) !important; }
+/* 分组标题：等宽、大写、加字距 —— VibeBar 的「OVERVIEW / SETTINGS」 */
+html[data-family="zhumo"] .app > .sb :is(.sb-tools-group, .sb-menu-label):not(#zm) {
+  font-family: var(--zm-mono) !important; font-size: 10.5px !important; font-weight: 500 !important;
+  letter-spacing: .12em !important; text-transform: uppercase; color: var(--x-ink-2) !important;
+}
+/* 小号等宽字要站得住（≥4.5:1）：不再叠半透明，直接用二级字色 */
+html[data-family="zhumo"] .app > .sb :is(.sb-sess-time, .sb-ws-count):not(#zm) {
+  font-family: var(--zm-mono) !important; font-size: 10.5px !important; color: var(--x-ink-2) !important; opacity: 1 !important;
+}
 
-/* ── 卡片：大圆角、几乎无阴影、极淡描边 ── */
-html[data-theme="zhumo-light"] .content .dsx-card:not(#rf):not(#rw) {
+/* ── 2. 页头：大标题 + 前面一小块朱红记号；元信息等宽 ─────────────────────── */
+html[data-family="zhumo"] .content :is(.dsx-title, .ptitle, .home-title, .market-title, .bi-title, .listing-page-title):not(#zm) {
+  font-size: 22px !important; font-weight: 700 !important; letter-spacing: 0 !important; color: var(--x-ink) !important;
+}
+html[data-family="zhumo"] .content .dsx-title:not(#zm)::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+  background: var(--zm-vermilion); margin-right: 10px; vertical-align: .18em;
+}
+html[data-family="zhumo"] .content .dsx-head-meta:not(#zm) { font-size: 12px !important; color: var(--x-ink-3) !important; }
+/* 浏览器标签（browser-tabs.css）：标签条淡灰，选中的那张标签和白卡同色 */
+html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: #ffffff; --bt-strip: rgb(17 18 21 / .035); --bt-line: var(--x-line-2); --bt-r: 12px; }
+html[data-family="zhumo"] .content .dsx-tab:not(#zm) { color: var(--x-ink-3) !important; font-weight: 500 !important; }
+html[data-family="zhumo"] .content .dsx-tab:not(#zm):hover { color: var(--x-ink) !important; }
+html[data-family="zhumo"] .content .dsx-tab.on:not(#zm) { color: var(--x-ink) !important; font-weight: 600 !important; }
+html[data-family="zhumo"] .content .dsx-tab-badge:not(#zm) {
+  background: var(--zm-vermilion) !important; color: #fff !important; border-radius: 999px !important;
+  font-family: var(--x-num) !important;
+}
+html[data-family="zhumo"] .content .dsx-tab-badge.soft:not(#zm) { background: var(--x-brand-soft) !important; color: var(--x-ink-2) !important; }
+
+/* ── 3. 卡片：纯白、圆角 20、无描边、影子很浅 ───────────────────────────────── */
+html[data-family="zhumo"] .content :is(.dsx-card, .card, .kg-card, .hs-agent-card, .sel-block, .lst-callout, .dsx-mboard):not(#zm):not(#zm2) {
+  background: #ffffff !important;
+  border: 0 !important;
   border-radius: var(--x-r-card) !important;
-  border-color: var(--x-line) !important;
-  box-shadow: var(--rf-sh-xs) !important;
+  box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-card) !important;
 }
+html[data-family="zhumo"] .content :is(.dsx-card, .card) :is(.dsx-card, .card):not(#zm):not(#zm2) {
+  background: var(--x-wash) !important; box-shadow: none !important; border-radius: 14px !important;
+}
+html[data-family="zhumo"] .content .dsx-card-hd:not(#zm) { border-bottom: 0 !important; }
+html[data-family="zhumo"] .content :is(.dsx-card-title, .dsx-mboard-title, .kg-card-head, .hs-agent-card-title):not(#zm) {
+  font-size: 15px !important; font-weight: 650 !important; color: var(--x-ink) !important; letter-spacing: 0 !important;
+}
+html[data-family="zhumo"] .content .dsx-card-desc:not(#zm) { color: var(--x-ink-3) !important; font-size: 12.5px !important; }
 
-/* ── 分段控件：胶囊轨道，选中项实心墨 ── */
-html[data-theme="zhumo-light"] .content :is(.dsx-seg, .itx-seg, .rf-seg):not(#rf):not(#rw) {
-  background: #eceef2 !important; border-radius: 999px !important; padding: 3px !important;
+/* 指标：标签等宽小字、数字大而重 */
+html[data-family="zhumo"] .content :is(.dsx-metric-label, .dsx-ftile-label, .met .ml, .bi-hero-label):not(#zm) {
+  font-family: var(--zm-mono) !important; font-size: 11px !important; font-weight: 500 !important;
+  letter-spacing: .08em !important; text-transform: uppercase; color: var(--x-ink-3) !important;
 }
-html[data-theme="zhumo-light"] .content .dsx-seg > button:not(#rf):not(#rw) { border-radius: 999px !important; }
-html[data-theme="zhumo-light"] .content .dsx-seg > button.on:not(#rf):not(#rw) {
+html[data-family="zhumo"] .content :is(.dsx-metric-value, .dsx-ftile-value, .met .mv):not(#zm) {
+  font-family: var(--x-num) !important; font-weight: 700 !important; color: var(--x-ink) !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-stat, .dsx-ftile):is(.is-bad, .bad) :is(.dsx-metric-value, .dsx-ftile-value):not(#zm) { color: var(--x-bad) !important; }
+html[data-family="zhumo"] .content :is(.dsx-stat, .dsx-ftile):is(.is-warn, .warn) :is(.dsx-metric-value, .dsx-ftile-value):not(#zm) { color: var(--x-warn) !important; }
+html[data-family="zhumo"] .content :is(.dsx-stat, .dsx-ftile):is(.is-good, .good) :is(.dsx-metric-value, .dsx-ftile-value):not(#zm) { color: var(--x-good) !important; }
+html[data-family="zhumo"] .content :is(.dsx-stat, .dsx-ftile):is(.is-brand, .brand) :is(.dsx-metric-value, .dsx-ftile-value):not(#zm) { color: var(--zm-vermilion-ink) !important; }
+
+/* ── 4. 按钮：一律胶囊。主按钮实心墨；次要白底细边；幽灵按钮无底 ─────────── */
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .qpop) :is(.dsx-btn, .tbtn, .cp-btn, .lst-btn, .market-btn, .mk-btn, .ds-btn, .cs-btn, .cds-btn, .hs-test-btn, .hs-save-btn, .ap-btn, .sl-btn, .drawer-btn, .fm-btn, .xc-btn, .hs-model-btn, .rf-btn):not(#zm):not(#zm2) {
+  border-radius: 999px !important;
+  background: #ffffff !important;
+  color: var(--x-ink) !important;
+  border: 0 !important;
+  box-shadow: inset 0 0 0 1px var(--x-line-2), 0 1px 2px rgb(17 18 21 / .05) !important;
+  font-weight: 550 !important;
+  transition: background .14s, box-shadow .14s, transform .14s !important;
+}
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .qpop) :is(.dsx-btn, .tbtn, .cp-btn, .lst-btn, .market-btn, .mk-btn, .ds-btn, .cs-btn, .cds-btn, .hs-test-btn, .hs-save-btn, .ap-btn, .sl-btn, .drawer-btn, .fm-btn, .xc-btn, .hs-model-btn, .rf-btn):not(#zm):not(#zm2):hover:not(:disabled) {
+  background: var(--x-wash) !important;
+  box-shadow: inset 0 0 0 1px rgb(17 18 21 / .2), 0 2px 6px -2px rgb(17 18 21 / .12) !important;
+}
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .qpop) :is(.dsx-btn, .tbtn, .cp-btn, .lst-btn, .market-btn, .mk-btn, .ds-btn, .cs-btn, .cds-btn, .ap-btn, .rf-btn):not(#zm):not(#zm2):active:not(:disabled) { transform: translateY(.5px) scale(.985); }
+/* 主按钮 */
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .qpop) :is(.dsx-btn.primary, .tbtn-acc, .lst-btn.primary, .cs-btn-primary, .cds-btn-primary, .mk-btn-primary, .mk-btn.primary, .mk-install, .ap-btn.primary, .market-gen-btn, .hs-save-btn.primary, .confirm-ok, .rf-btn.primary):not(#zm):not(#zm2) {
   background: var(--zm-obsidian) !important; color: #ffffff !important;
-  box-shadow: 0 2px 6px rgb(19 20 22 / .18) !important;
+  box-shadow: 0 1px 0 rgb(255 255 255 / .08) inset, 0 6px 14px -6px rgb(17 18 21 / .45) !important;
 }
-html[data-theme="zhumo-light"] .content .dsx-seg > button.on .dsx-seg-n:not(#rf):not(#rw) { color: rgb(255 255 255 / .7) !important; }
-html[data-theme="zhumo-light"] .content .dsx-tab.on::after { background: var(--zm-obsidian) !important; }
-
-/* ── 标签：好 = 绿、品牌 = 朱，不再共用常春藤那一支 ── */
-html[data-theme="zhumo-light"] :is(.dsx-pill.good, .dsx-delta.good):not(#rf):not(#rw) { background: var(--rf-good-bg) !important; color: var(--rf-good) !important; }
-html[data-theme="zhumo-light"] .dsx-pill.brand:not(#rf):not(#rw) { background: var(--rf-fill-soft) !important; color: var(--rf-on-soft) !important; }
-
-/* ── 进度条：斜纹灰槽 + 墨条；告警 / 危险仍按色 ── */
-html[data-theme="zhumo-light"] .dsx-meter-track:not(#rf):not(#rw) { background: var(--zm-hatch) !important; }
-html[data-theme="zhumo-light"] .dsx-meter-track.brand:not(#rf):not(#rw),
-html[data-theme="zhumo-light"] .dsx-meter-track:not(.warn):not(.bad):not(.good):not(#rf):not(#rw) { --meter-c: var(--zm-obsidian); }
-
-/* ── 图表：照 VibeBar 的用色 —— 普通柱压成浅灰，只有「最新一天」亮朱红（一屏只亮一处）。
-   负值（--viz-neg）和调用方单独上了色的柱（.pc，比如选品的峰值）不动。类名由 TrendChart 给。 */
-html[data-theme="zhumo-light"] .trendc .lc-bars path:not(.neg):not(.pc) { fill: #cdd1d8 !important; }
-html[data-theme="zhumo-light"] .trendc .lc-bars path.last:not(.neg):not(.pc) { fill: var(--rf-fill) !important; }
-
-/* ── 经营总览汇总条：白卡 + 右下一点朱红暖光（原来是薄荷渐变 + 绿光，全主题共用、写死的）；
-   右侧小柱同上：斜纹灰，最新一天朱红 ── */
-html[data-theme="zhumo-light"] .bi-hero:not(#rf):not(#rw) {
-  color: var(--rf-ink-1);
-  background:
-    radial-gradient(520px 280px at 100% 120%, rgb(var(--rf-fill-rgb) / .10), transparent 70%),
-    #ffffff !important;
-  box-shadow: inset 0 0 0 1px var(--x-line), var(--rf-sh-xs) !important;
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .qpop) :is(.dsx-btn.primary, .tbtn-acc, .lst-btn.primary, .cs-btn-primary, .cds-btn-primary, .mk-btn-primary, .mk-btn.primary, .mk-install, .ap-btn.primary, .market-gen-btn, .hs-save-btn.primary, .confirm-ok, .rf-btn.primary):not(#zm):not(#zm2):hover:not(:disabled) {
+  background: var(--zm-obsidian-2) !important;
+  box-shadow: 0 1px 0 rgb(255 255 255 / .08) inset, 0 8px 18px -6px rgb(17 18 21 / .5) !important;
 }
-html[data-theme="zhumo-light"] .bi-hero :is(.bi-hero-label, .bi-hero-subs small) { color: var(--rf-ink-3) !important; }
-html[data-theme="zhumo-light"] .bi-hero :is(.bi-hero-num, .bi-hero-subs b) { color: var(--rf-ink-1) !important; }
-html[data-theme="zhumo-light"] .bi-hero-delta.flat { box-shadow: inset 0 0 0 1px var(--x-line) !important; }
-html[data-theme="zhumo-light"] .bi-hero-viz i { background: var(--zm-hatch) !important; }
-html[data-theme="zhumo-light"] .bi-hero-viz i.last { background: var(--rf-fill) !important; }
-html[data-theme="zhumo-light"] .bi-hero-viz.empty i { background: #e6e8ec !important; }
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .qpop) :is(.dsx-btn.primary, .tbtn-acc, .lst-btn.primary, .cs-btn-primary, .cds-btn-primary, .mk-btn.primary, .ap-btn.primary, .market-gen-btn, .rf-btn.primary):not(#zm):not(#zm2) svg { color: #ffffff !important; }
+/* 幽灵按钮：在卡片里当文字按钮 */
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .qpop) .dsx-btn.ghost:not(.primary):not(#zm):not(#zm2) {
+  background: transparent !important; box-shadow: none !important; color: var(--x-ink-2) !important;
+}
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .qpop) .dsx-btn.ghost:not(.primary):not(#zm):not(#zm2):hover:not(:disabled) { background: var(--x-hover) !important; color: var(--x-ink) !important; box-shadow: none !important; }
+/* 危险 */
+html[data-family="zhumo"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card) :is(.dsx-btn.danger, .tbtn.danger, .cds-btn-danger, .rf-btn.danger):not(#zm):not(#zm2) {
+  color: var(--x-bad) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--x-bad) 30%, transparent) !important; background: #ffffff !important;
+}
+html[data-family="zhumo"] :is(.app-dialog, .confirm-card) :is(.dsx-btn.danger.primary, .confirm-ok-danger):not(#zm):not(#zm2) { background: var(--x-bad) !important; color: #fff !important; box-shadow: none !important; }
+html[data-family="zhumo"] :is(.content, .app-dialog, .confirm-card, .qpop) :is(.dsx-btn, .tbtn, .cp-btn, .lst-btn, .market-btn, .mk-btn, .cs-btn, .cds-btn, .ap-btn, .rf-btn):not(#zm):not(#zm2):disabled { opacity: .45 !important; }
+/* 文字链接：墨字 + 朱红下划线 */
+html[data-family="zhumo"] .content :is(.ov-link-btn, .ds-link, .rf-link, .dsx-link):not(#zm) {
+  color: var(--x-ink) !important; text-decoration: underline; text-decoration-color: var(--zm-vermilion);
+  text-underline-offset: 3px; text-decoration-thickness: 1.5px;
+}
+/* 焦点：墨色光圈 */
+html[data-family="zhumo"] :is(button, a, [role=button], [role=tab], input, select, textarea):focus-visible:not(#zm) {
+  outline: 2px solid var(--zm-obsidian) !important; outline-offset: 2px !important;
+}
 
-/* ── 服务器监控的资源条：常态 = 斜纹槽 + 墨条、数字正文色（朱红在监控页读起来像告警）；越线才带状态色 ── */
-html[data-theme="zhumo-light"] .gauge-bar:not(#rf):not(#rw) { background: var(--zm-hatch) !important; }
-html[data-theme="zhumo-light"] .gauge-row:not(.is-warn):not(.is-bad) .gauge-fill { background: var(--zm-obsidian) !important; }
-html[data-theme="zhumo-light"] .gauge-row:not(.is-warn):not(.is-bad) .gauge-val { color: var(--rf-ink-1) !important; }
-html[data-theme="zhumo-light"] .bi-hero-delta.good { color: var(--rf-good) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rf-good) 24%, transparent) !important; }
+/* ── 5. 输入：白底、圆角 12、细边；聚焦墨边 + 淡光圈 ────────────────────── */
+html[data-family="zhumo"] .content :is(input[type=text], input[type=search], input[type=number], input[type=email], input[type=password], input[type=url], input[type=date], input:not([type]), select, textarea):not(.xterm-helper-textarea):not(.cc-input):not(#zm):not(#zm2),
+html[data-family="zhumo"] .content :is(.dsx-input, .dsx-search, .inp, .hs-input, .sks-input, .market-query-input):not(#zm):not(#zm2) {
+  background: #ffffff !important;
+  border: 1px solid var(--x-line-2) !important;
+  border-radius: 12px !important;
+  color: var(--x-ink) !important;
+  box-shadow: 0 1px 2px rgb(17 18 21 / .04) !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-input, .dsx-search) :is(input, select):not(#zm):not(#zm2) { border: 0 !important; box-shadow: none !important; background: transparent !important; }
+html[data-family="zhumo"] .content :is(input, select, textarea):not([type=checkbox]):not([type=radio]):not([type=range]):not(.cc-input):not(#zm):not(#zm2):focus,
+html[data-family="zhumo"] .content :is(.dsx-input, .dsx-search):focus-within:not(#zm):not(#zm2) {
+  border-color: var(--zm-obsidian) !important; box-shadow: var(--zm-ring) !important; outline: 0 !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-input, .dsx-search) :is(input, select):focus:not(#zm):not(#zm2) { box-shadow: none !important; }
+html[data-family="zhumo"] .content :is(input, select, textarea):not(#zm):not(#zm2)::placeholder { color: #9a9fa8 !important; opacity: 1; }
+html[data-family="zhumo"] :is(input[type=checkbox], input[type=radio]):not(#zm) { accent-color: var(--zm-obsidian); }
+html[data-family="zhumo"] .dsx-switch:not(#zm) { background: #d6d9df !important; }
+html[data-family="zhumo"] .dsx-switch.on:not(#zm) { background: var(--zm-obsidian) !important; }
+html[data-family="zhumo"] .content .dsx-picker:not(#zm):not(#zm2) {
+  border-radius: 999px !important; background: #ffffff !important; border: 0 !important;
+  box-shadow: inset 0 0 0 1px var(--x-line-2), 0 1px 2px rgb(17 18 21 / .05) !important;
+}
+html[data-family="zhumo"] .content .dsx-picker-label:not(#zm) { font-family: var(--zm-mono); font-size: 11px; letter-spacing: .04em; color: var(--x-ink-3) !important; }
+
+/* ── 6. 分段控件 / 芯片 / 标签 ─────────────────────────────────────────────── */
+html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg):not(#zm):not(#zm2) {
+  background: #e9ebef !important; border: 0 !important; border-radius: 999px !important; padding: 3px !important;
+  box-shadow: inset 0 1px 2px rgb(17 18 21 / .06) !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg) > button:not(#zm):not(#zm2) {
+  border-radius: 999px !important; color: var(--x-ink-2) !important; background: transparent !important; box-shadow: none !important; font-weight: 550 !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg) > button:not(#zm):not(#zm2):hover:not(.on):not(.active) { color: var(--x-ink) !important; }
+html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg) > button:is(.on, .active):not(#zm):not(#zm2) {
+  background: var(--zm-obsidian) !important; color: #ffffff !important; box-shadow: 0 3px 8px -2px rgb(17 18 21 / .35) !important;
+}
+html[data-family="zhumo"] .content .dsx-seg > button.on .dsx-seg-n:not(#zm) { color: rgb(255 255 255 / .7) !important; }
+html[data-family="zhumo"] .content .dsx-seg-n:not(#zm) { font-family: var(--x-num); }
+html[data-family="zhumo"] .content :is(.cap-scope-btn, .ov-chip, .market-example-chip, .pulse-example-btn, .ds-chip, .rf-chip):not(#zm):not(#zm2) {
+  border-radius: 999px !important; background: #ffffff !important; border: 0 !important;
+  box-shadow: inset 0 0 0 1px var(--x-line-2) !important; color: var(--x-ink-2) !important;
+}
+html[data-family="zhumo"] .content :is(.cap-scope-btn.active, .ov-chip.active, .ds-chip.active, .rf-chip.on):not(#zm):not(#zm2) {
+  background: var(--zm-obsidian) !important; color: #fff !important; box-shadow: none !important;
+}
+html[data-family="zhumo"] :is(.dsx-pill, .tag, .cap-tag, .tlx-badge, .capx-src, .mk-src):not(#zm) { border-radius: 999px !important; }
+html[data-family="zhumo"] .dsx-pill:not(#zm) { background: var(--x-brand-soft) !important; color: var(--x-ink-2) !important; font-weight: 550; }
+html[data-family="zhumo"] :is(.dsx-pill.good, .dsx-delta.good):not(#zm) { background: #ecf8f0 !important; color: var(--x-good) !important; }
+html[data-family="zhumo"] :is(.dsx-pill.warn, .dsx-delta.warn):not(#zm) { background: #fdf4e7 !important; color: var(--x-warn) !important; }
+html[data-family="zhumo"] :is(.dsx-pill.bad, .dsx-delta.bad):not(#zm) { background: #fdecef !important; color: var(--x-bad) !important; }
+html[data-family="zhumo"] .dsx-pill.info:not(#zm) { background: #edf3fb !important; color: var(--x-info) !important; }
+html[data-family="zhumo"] .dsx-pill.brand:not(#zm) { background: var(--zm-vermilion-soft) !important; color: var(--zm-vermilion-ink) !important; }
+html[data-family="zhumo"] .dsx-dot.brand:not(#zm) { background: var(--zm-vermilion) !important; }
+
+/* ── 7. 表格：等宽大写表头、无竖线、行间发丝线、hover 一层淡灰 ─────────────── */
+html[data-family="zhumo"] .content :is(.dsx-table, .tbl, table) thead th:not(#zm):not(#zm2) {
+  background: transparent !important;
+  font-family: var(--zm-mono) !important; font-size: 10.5px !important; font-weight: 500 !important;
+  letter-spacing: .08em !important; text-transform: uppercase; color: var(--x-ink-3) !important;
+  border-bottom: 1px solid var(--x-line-2) !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-table, .tbl, table) tbody td:not(#zm):not(#zm2) {
+  border-bottom: 1px solid var(--x-line) !important; border-left: 0 !important; border-right: 0 !important;
+}
+html[data-family="zhumo"] .content :is(.dsx-table, .tbl, table) tbody tr:last-child > td:not(#zm):not(#zm2) { border-bottom: 0 !important; }
+html[data-family="zhumo"] .content :is(.dsx-table, .tbl, table) tbody tr:not(#zm):hover > td { background: #f7f8f9 !important; }
+
+/* ── 8. 提示条 / 骨架 ─────────────────────────────────────────────────────── */
+html[data-family="zhumo"] .content :is(.dsx-notice, .cds-note, .hs-hint):not(#zm):not(#zm2) { border-radius: 14px !important; }
+html[data-family="zhumo"] .content .dsx-notice:not(#zm):not(#zm2) {
+  background: #ffffff !important; border: 0 !important;
+  box-shadow: inset 3px 0 0 var(--x-ink-3), 0 0 0 1px var(--x-line) !important;
+}
+html[data-family="zhumo"] .content .dsx-notice.warn:not(#zm):not(#zm2) { background: #fffaf2 !important; box-shadow: inset 3px 0 0 var(--x-warn), 0 0 0 1px #f3dcb8 !important; }
+html[data-family="zhumo"] .content .dsx-notice.bad:not(#zm):not(#zm2) { background: #fff6f7 !important; box-shadow: inset 3px 0 0 var(--x-bad), 0 0 0 1px #f5c6cf !important; }
+html[data-family="zhumo"] .content .dsx-notice.good:not(#zm):not(#zm2) { background: #f5fbf7 !important; box-shadow: inset 3px 0 0 var(--x-good), 0 0 0 1px #c8ead5 !important; }
+html[data-family="zhumo"] .content .dsx-notice.info:not(#zm):not(#zm2) { background: #f6f9fd !important; box-shadow: inset 3px 0 0 var(--x-info), 0 0 0 1px #cddcf0 !important; }
+html[data-family="zhumo"] :is(.skeleton, .dsx-skel):not(#zm) {
+  background: linear-gradient(90deg, #eceef1 0, #f6f7f8 40%, #eceef1 80%) 0 0 / 200% 100% !important; border-radius: 10px !important;
+}
+
+/* ── 9. 进度 / 仪表 / 图表 ────────────────────────────────────────────────── */
+html[data-family="zhumo"] .dsx-meter-track:not(#zm):not(#zm2) { background: var(--x-hatch) !important; border-radius: 999px !important; }
+html[data-family="zhumo"] .dsx-meter-track:not(.warn):not(.bad):not(.good):not(#zm):not(#zm2) { --meter-c: var(--zm-obsidian); }
+/* 趋势柱：普通柱浅灰，只有「最新一天」亮朱红（一屏只亮一处）。负值、调用方单独上色的柱（.pc）不动 */
+html[data-family="zhumo"] .trendc .lc-bars path:not(.neg):not(.pc) { fill: #cdd1d8 !important; }
+html[data-family="zhumo"] .trendc .lc-bars path.last:not(.neg):not(.pc) { fill: var(--zm-vermilion) !important; }
+
+/* 经营总览汇总条：白卡 + 右下一点朱红暖光；右侧小柱斜纹灰，最新一天朱红 */
+html[data-family="zhumo"] .bi-hero:not(#zm):not(#zm2) {
+  color: var(--x-ink);
+  background: radial-gradient(520px 280px at 100% 120%, rgb(255 69 34 / .10), transparent 70%), #ffffff !important;
+  border-radius: var(--x-r-card) !important;
+  box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-card) !important;
+}
+html[data-family="zhumo"] .bi-hero .bi-hero-subs small:not(#zm) { color: var(--x-ink-3) !important; }
+html[data-family="zhumo"] .bi-hero :is(.bi-hero-num, .bi-hero-subs b):not(#zm) { color: var(--x-ink) !important; }
+html[data-family="zhumo"] .bi-hero-delta.flat:not(#zm) { box-shadow: inset 0 0 0 1px var(--x-line) !important; }
+html[data-family="zhumo"] .bi-hero-delta.good:not(#zm) { color: var(--x-good) !important; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--x-good) 24%, transparent) !important; }
+html[data-family="zhumo"] .bi-hero-viz i:not(#zm) { background: var(--x-hatch) !important; }
+html[data-family="zhumo"] .bi-hero-viz i.last:not(#zm) { background: var(--zm-vermilion) !important; }
+html[data-family="zhumo"] .bi-hero-viz.empty i:not(#zm) { background: #e6e8ec !important; }
+
+/* 服务器监控资源条：常态 = 斜纹槽 + 墨条、数字正文色（朱红在监控页读起来像告警）；越线才带状态色 */
+html[data-family="zhumo"] .gauge-bar:not(#zm) { background: var(--x-hatch) !important; border-radius: 999px !important; }
+html[data-family="zhumo"] .gauge-row:not(.is-warn):not(.is-bad) .gauge-fill { background: var(--zm-obsidian) !important; }
+html[data-family="zhumo"] .gauge-row:not(.is-warn):not(.is-bad) .gauge-val { color: var(--x-ink) !important; }
+
+/* ── 10. 弹层 / 菜单 / 对话框 / 提示 ─────────────────────────────────────── */
+html[data-family="zhumo"] :is(.dsx-pop, .dsx-menu, .app-dialog, .confirm-card, .sb-menu):not(#zm):not(#zm2) {
+  background: #ffffff !important; border: 0 !important; border-radius: 18px !important;
+  box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-pop) !important;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+html[data-family="zhumo"] :is(.dsx-menu-item, .sb-menu-item):not(#zm) { border-radius: 10px !important; }
+html[data-family="zhumo"] :is(.dsx-menu-item, .sb-menu-item):not(#zm):hover { background: var(--x-hover) !important; }
+html[data-family="zhumo"] .app-dialog-nav-item.active:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; border-radius: 10px !important; }
+html[data-family="zhumo"] .wb-toast:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; border-radius: 999px !important; border: 0 !important; }
+
+/* ── 11. 滚动条：细、圆、淡 ───────────────────────────────────────────────── */
+html[data-family="zhumo"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+html[data-family="zhumo"] ::-webkit-scrollbar-thumb { background: rgb(17 18 21 / .14); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+html[data-family="zhumo"] ::-webkit-scrollbar-thumb:hover { background-color: rgb(17 18 21 / .26); }
+html[data-family="zhumo"] ::-webkit-scrollbar-track { background: transparent; }
+
+/* ── 12. 任务台输入器：白卡、无边，聚焦是淡墨光圈（朱红框摆在首屏正中像报警）；发送键实心墨圆 ── */
+html[data-family="zhumo"] .cc-hero:not(#zm) { background-image: none !important; }
+html[data-family="zhumo"] .cc-composer:not(#zm) {
+  background: #ffffff !important; border: 0 !important;
+  box-shadow: 0 0 0 1px var(--x-line-2), var(--zm-sh-card) !important;
+}
+html[data-family="zhumo"] .cc-hero-composer .cc-composer:not(#zm) { border-radius: 24px !important; box-shadow: 0 0 0 1px var(--x-line-2), var(--zm-sh-lift) !important; }
+html[data-family="zhumo"] .cc-composer:not(#zm):focus-within,
+html[data-family="zhumo"] .cc-hero-composer .cc-composer:not(#zm):focus-within {
+  box-shadow: 0 0 0 1px rgb(17 18 21 / .28), 0 0 0 5px rgb(17 18 21 / .05), var(--zm-sh-lift) !important;
+}
+html[data-family="zhumo"] .cc-send:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; box-shadow: 0 6px 14px -6px rgb(17 18 21 / .5) !important; }
+html[data-family="zhumo"] .cc-send:not(#zm):disabled { background: #e3e5e9 !important; color: #9a9fa8 !important; box-shadow: none !important; }
+
+/* ── 13. 登录页：点阵灰底正中一张白卡；主按钮墨色胶囊 ─────────────────────── */
+html[data-family="zhumo"] .login-wrap:not(#zm) {
+  background-color: var(--x-canvas) !important;
+  background-image: radial-gradient(var(--zm-dot) 1px, transparent 1.2px) !important;
+  background-size: 18px 18px !important;
+}
+html[data-family="zhumo"] .login-wrap:not(#zm)::before, html[data-family="zhumo"] .login-wrap:not(#zm)::after { display: none !important; }
+html[data-family="zhumo"] .login-box:not(#zm) {
+  background: #ffffff !important; border: 0 !important; border-radius: 24px !important;
+  box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-lift) !important; backdrop-filter: none !important;
+}
+html[data-family="zhumo"] .login-box .login-brand:not(#zm) { font-weight: 700; color: var(--x-ink); gap: 8px; margin-bottom: 26px; }
+html[data-family="zhumo"] .login-box h1:not(#zm) { font-size: 24px !important; font-weight: 700 !important; letter-spacing: 0 !important; color: var(--x-ink) !important; margin: 0 !important; }
+html[data-family="zhumo"] .login-box .login-sub:not(#zm) { font-size: 13.5px !important; color: var(--x-ink-3) !important; margin: 4px 0 26px !important; }
+html[data-family="zhumo"] .login-box label:not(#zm) {
+  font-family: var(--zm-mono); font-size: 11px !important; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--x-ink-3) !important; margin: 0 0 6px !important; display: block;
+}
+html[data-family="zhumo"] .login-box .inp:not(#zm) {
+  height: 42px !important; border-radius: 12px !important; border: 1px solid var(--x-line-2) !important; background: #fff !important;
+  padding: 0 14px !important; font-size: 14px !important; color: var(--x-ink) !important; box-shadow: none !important; margin-bottom: 16px !important; width: 100%;
+}
+html[data-family="zhumo"] .login-box .inp:not(#zm):focus { border-color: var(--zm-obsidian) !important; box-shadow: var(--zm-ring) !important; outline: none !important; }
+html[data-family="zhumo"] .login-box button[type=submit]:not(#zm) {
+  width: 100%; height: 42px !important; border-radius: 999px !important; border: 0 !important; margin-top: 8px !important;
+  background: var(--zm-obsidian) !important; color: #fff !important; font-size: 15px !important; font-weight: 600 !important; letter-spacing: 0 !important;
+  box-shadow: 0 8px 18px -8px rgb(17 18 21 / .55) !important;
+}
+html[data-family="zhumo"] .login-box button[type=submit]:not(#zm):hover:not(:disabled) { background: var(--zm-obsidian-2) !important; }
+html[data-family="zhumo"] .login-box button[type=submit]:not(#zm):disabled { background: #e3e5e9 !important; color: #9a9fa8 !important; box-shadow: none !important; opacity: 1 !important; }
+html[data-family="zhumo"] .login-box .login-switch a:not(#zm) { color: var(--x-ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--zm-vermilion); text-underline-offset: 3px; }

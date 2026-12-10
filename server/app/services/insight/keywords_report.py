@@ -8,12 +8,19 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from app.services.insight import common as C, doc as D
 from app.services.insight.keyword_fit import VERDICT_ZH
-from app.services.insight.keyword_spec import BROAD_BID_FACTOR, GROUPS, STAGE_ZH
+from app.services.insight.keyword_spec import BROAD_BID_FACTOR, GROUPS, ROLE_SUFFIX, STAGE_ZH, role_of
 
 
 def _src_short(sources: Sequence[str]) -> str:
-    """表里的「来源」列：去掉重复的「Sorftime 」前缀，一行放得下（Excel 里也一样）。"""
-    return " · ".join(x.replace("Sorftime ", "") for x in sources[:4])
+    """来源一栏：主数据源的几步只写是哪一步（「本品流量词」），附加来源写全名；一行放得下（Excel 里也一样）。"""
+    return " · ".join(ROLE_SUFFIX.get(role_of(x), x) for x in sources[:4])
+
+
+def _sqrt_share(v: Optional[float], top: float) -> Optional[float]:
+    """搜索量条长：按平方根缩放 —— 主词 30 万、长尾几百，线性画长尾全是 0 长度。"""
+    if not v or not top:
+        return None
+    return (v / top) ** 0.5
 
 
 def _campaign(kw: str, group_zh: str) -> str:
@@ -153,19 +160,31 @@ def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any],
         secs.append(fs)
 
     def kw_table(rows: List[Dict[str, Any]], sheet: str, group: str) -> Dict[str, Any]:
+        """页面上 5 列：词（下一行是主题和来源）/ 月搜索 / 相关度 / 竞品首页 / 出价（下一行是推荐价）。
+        推荐出价、出价依据、主题、来源单独成列只进 Excel 和 Markdown（hide），方便筛选和再算。"""
+        top = max((r["volume"] or 0 for r in rows), default=0)
         out = []
         for r in rows:
             shown = bid_shown(r, group)
-            out.append([D.cell(r["keyword"] + (" ✓" if r.get("verified") else ""), strong=bool(r.get("verified"))),
-                        D.cell(r.get("theme") or "", tone="muted"),
-                        C.c_num(r["volume"]), D.cell(f"{r['rel']:.2f}", r["rel"]),
-                        D.cell(f"{len(r['rivals_p1'])}/{len(rivals)}" if rivals else "—", len(r["rivals_p1"])),
-                        C.c_amt(r["bid"], cur),
-                        C.c_amt(shown, cur, tone="warn" if r.get("over_cap") else ("good" if shown is not None else None)),
-                        D.cell("压到可承受线，位置会靠后（" + r["bid_rule"] + "）" if r.get("over_cap") else r["bid_rule"], tone="muted"),
-                        D.cell(_src_short(r["sources"]), tone="muted")])
-        return D.table(["关键词", "主题", "月搜索", "相关度", "竞品首页覆盖", "推荐出价", "建议出价", "出价依据", "来源"],
-                       out, num=[2, 3, 4, 5, 6], nowrap=[0, 7], sheet=sheet)
+            rule = ("压到可承受线，位置会靠后（" + r["bid_rule"] + "）") if r.get("over_cap") else r["bid_rule"]
+            src = _src_short(r["sources"])
+            sub = " · ".join(x for x in (r.get("theme") or "", src) if x)
+            differs = r["bid"] is not None and shown is not None and round(r["bid"], 2) != round(shown, 2)
+            n_cover = len(r["rivals_p1"])
+            out.append([
+                D.cell(r["keyword"] + (" ✓" if r.get("verified") else ""), strong=bool(r.get("verified")), sub=sub),
+                D.cell(C.c_num(r["volume"])["v"], r["volume"], bar=_sqrt_share(r["volume"], top)),
+                D.cell(f"{r['rel']:.2f}", r["rel"], bar=r["rel"]),
+                D.cell(f"{n_cover}/{len(rivals)}", n_cover, bar=n_cover / len(rivals)) if rivals else D.cell("—"),
+                D.cell(C.c_amt(shown, cur)["v"], shown, tone="warn" if r.get("over_cap") else None,
+                       strong=shown is not None,
+                       sub=(f"推荐 {C.c_amt(r['bid'], cur)['v']}" if differs else ""), tip=rule),
+                C.c_amt(r["bid"], cur),
+                D.cell(rule, tone="muted"),
+                D.cell(r.get("theme") or "", tone="muted"),
+                D.cell(src, tone="muted")])
+        return D.table(["关键词", "月搜索", "相关度", "竞品首页", "出价", "推荐出价", "出价依据", "主题", "来源"],
+                       out, num=[1, 2, 3, 4, 5], nowrap=[6], hide=[5, 6, 7, 8], sheet=sheet)
 
     for g, zh, match, use in GROUPS:
         if G[g]:

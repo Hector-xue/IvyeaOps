@@ -39,8 +39,18 @@ export type ThemeDef = {
    * 常春藤的精装层（refine.css，近 300 条规则）以前把两个主题 id 写死在每条选择器里，
    * 加一套同家族主题就得逐条加 id —— 现在加主题只要在这里标 family，再给自己一份调色板。
    */
-  family?: "ivy";
+  family?: ThemeFamily;
 };
+
+/**
+ * 主题家族。每个家族有自己的一整层外观规则（`[data-family="x"]`），互不借用：
+ *   · ivy   常春藤：refine.css（精装层）+ 各成员调色板
+ *   · zhumo 朱墨：zhumo-skin.css（2026-12-09 起独立成家，不再借常春藤的精装层）+ zhumo-tokens.css
+ * 两家都站在琉璃那层通用的「形状底座」上（圆角档、材质、高度、动效变量，lucent-tokens.css），
+ * 所以 data-skin 都是 lucent —— 底座是共用的基础设施，长相各写各的。
+ */
+export type ThemeFamily = "ivy" | "zhumo";
+const FAMILY_SKIN: Record<ThemeFamily, "lucent"> = { ivy: "lucent", zhumo: "lucent" };
 
 export const THEMES: readonly ThemeDef[] = [
   // 静谧两套排在最前 —— 它们是默认，选择器里第一眼要看到的就是它们。
@@ -52,8 +62,9 @@ export const THEMES: readonly ThemeDef[] = [
   // 「绿」是之前的默认：浅薄荷侧栏 + 近白冷灰底 + 板块顶部色调。两套只差底色令牌。
   { id: "ivy-white",     name: "常春藤·白", icon: "❧", accent: "#3d5a2a", mode: "light", family: "ivy" },
   { id: "ivy-light",     name: "常春藤·绿", icon: "❦", accent: "#3d5a2a", mode: "light", family: "ivy" },
-  // 朱墨：常春藤家族（共用精装层），换成 VibeBar 那套冷灰底 + 墨色选中 + 朱色数据。浅色。见 zhumo-tokens.css。
-  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "ivy" },
+  // 朱墨：独立的一家（参照 VibeBar：浮起的白卡侧栏、墨色胶囊选中、朱红只给数据、等宽小标签、斜纹槽）。
+  // 浅色。调色板 zhumo-tokens.css，全站外观 zhumo-skin.css。
+  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "zhumo" },
   { id: "quiet-light",   name: "静谧·浅", icon: "○", accent: "#16a34a", mode: "light" },
   { id: "quiet-dark",    name: "静谧·深", icon: "●", accent: "#4ade80", mode: "dark"  },
   // 门道两套：同一套调色板 + 线条直角风。
@@ -185,7 +196,9 @@ export function themeSkin(id: string | null | undefined): "flat" | "quiet" | "lu
   const themeId = getTheme(id).id;
   if (themeId.startsWith("mendao-")) return "flat";
   if (themeId.startsWith("quiet-")) return "quiet";
-  if (themeId.startsWith("lucent-") || getTheme(themeId).family === "ivy") return "lucent";
+  const family = getTheme(themeId).family;
+  if (family) return FAMILY_SKIN[family];
+  if (themeId.startsWith("lucent-")) return "lucent";
   return "classic";
 }
 

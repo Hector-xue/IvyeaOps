@@ -84,6 +84,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0064](./0064-agent-capabilities-not-identities.md) | 调用方只认能力不认是哪一家：Capabilities 加 builtin_shared / model_override / native_console / native_knowledge / vision_chain；审计统一执行器 audit_runner（只调 run_task，停止 = 取消协程由适配器真停）；适配器只经 ops_port 要 ops 的东西；前后端守卫（禁按 id 分叉、适配器不往上依赖、Console.tsx ≤400 行） | 2026-12-09 |
 | [0065](./0065-keyword-strategy-reads-the-product.md) | 关键词策略先读懂产品（画像：AI 抽取 + 程序核实出处）再逐词核对（程序挡属性冲突 + AI 判其余），冲突词进否定（词组 / 精准按是否误伤自动选）；数据源走 KeywordSource 协议、分析智能体可选；Listing 采集 Sorftime 兜底读 product_content、全空就失败并写明原因 | 2026-12-09 |
 | [0066](./0066-theme-family-zhumo-and-quota-monitor.md) | 主题家族（`family` + `[data-family]`，守卫测试防手抄成员 id 和透色）+ 朱墨主题（一屏只亮一处朱红）；AI 命令行额度监控只走各家官方命令行的本地接口（零 OAuth），后台随机 20–40 分钟、阈值进收件箱、通知默认不开 | 2026-12-09 |
+| [0067](./0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md) | 朱墨独立成家（`family: zhumo` + 自己的令牌和全站皮肤，不读 `--rf-*`，通用组件只认 `--x-data/--x-hatch` 等通用令牌）；页内标签做成居中的浏览器标签（右栏溢出要让 useHeaderFit 量得到）；悬浮标挂件槽（浮标发布位置、挂件注册、外壳渲染，三方互不认识）；关键词数据源 Sorftime / Helium 10 / 西柚可插拔；自动配置三个候选择优 | 2026-12-09 |
 
 ## 模板
 

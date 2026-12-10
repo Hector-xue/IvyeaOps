@@ -524,3 +524,54 @@ def test_remap_reports_when_the_picked_tool_has_no_usable_fields(vague_server):
     out = asyncio.run(auto.remap_capability(
         _cfg(vague_server), "home_asin_pulse", "f_002", "wireless earbuds", "B08N5WRWNW"))
     assert out["ok"] is False and out["error"]
+
+
+# ── 择优：不在第一个「够用」的工具上停（2026-12-09，Helium 10 监控卡片全是「—」）──
+
+# Helium 10 get_listing_details 的真实返回形状（2026-12-09 实测，删减到相关字段）
+_H10_DETAILS = {"data": {"seed_data": {
+    "title": "Echo Dot (5th gen)", "image_url": "https://m.media-amazon.com/images/I/x.jpg",
+    "sales_rank": 5, "price": 39.99, "review_count": 203346, "reviews_rating": 4.7,
+    "monthly_sales": 45915, "child_monthly_sales": 15796, "variation_count": 0,
+    "subcategories": [{"node_id": "3236451011", "node_name": "Bookshelf Speakers", "subcategory_bsr": 2}],
+    "subcategories_bsr": [{"node_id": "21579964011", "bsr": 2}],
+    "is_coupon_exists": False, "coupon_value": None, "stock": None,
+}}}
+# 同一家的 retrieve_listing_by_asin：只有标题和五点
+_H10_LISTING = {"data": {"asin": "B09B8V1LZ3", "product_name": "Echo Dot (5th gen)", "bullet_points": ["a"]}}
+
+
+def test_match_fields_reads_helium10_listing_details():
+    mapping, _ = auto.match_fields(_H10_DETAILS["data"], (
+        "title", "image", "price", "bsr", "sub_rank", "sub_category", "est_sales", "rating",
+        "review_count", "variations"))
+    assert mapping["bsr"] == "seed_data.sales_rank"            # 不是 subcategories_bsr[0].bsr（那是小类排名）
+    assert mapping["sub_rank"] == "seed_data.subcategories[0].subcategory_bsr"
+    assert mapping["sub_category"] == "seed_data.subcategories[0].node_name"
+    assert mapping["est_sales"] == "seed_data.child_monthly_sales"   # 这一个 ASIN 的，不是父体合计
+    assert mapping["rating"] == "seed_data.reviews_rating"
+    assert mapping["image"] == "seed_data.image_url"
+    assert mapping["price"] == "seed_data.price"
+
+
+def test_try_capability_keeps_the_tool_with_most_fields(monkeypatch):
+    from app.services import custom_source_mcp as mcp
+    tools = [  # 打分时只有标题的那个排第一
+        {"name": "retrieve_listing_by_asin", "description": "asin product listing",
+         "inputSchema": {"type": "object", "properties": {"asin": {"type": "string"}}, "required": ["asin"]}},
+        {"name": "get_listing_details", "description": "details",
+         "inputSchema": {"type": "object", "properties": {"main_asin": {"type": "string"}}, "required": ["main_asin"]}},
+    ]
+    calls = []
+
+    async def fake_call(state, tool, args):
+        calls.append(tool)
+        return _H10_LISTING if tool == "retrieve_listing_by_asin" else _H10_DETAILS
+
+    monkeypatch.setattr(mcp, "call_tool", fake_call)
+    rule = next(r for r in auto._CAP_RULES if r["id"] == "home_asin_pulse")
+    variables = provider.template_vars(asin="B09B8V1LZ3", marketplace="US")
+    out = asyncio.run(auto._try_capability({}, rule, tools, variables, ""))
+    assert out["ok"] and out["tool"] == "get_listing_details", out
+    assert out["matched"] >= 8
+    assert set(calls) == {"retrieve_listing_by_asin", "get_listing_details"}

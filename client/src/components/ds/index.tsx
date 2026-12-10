@@ -70,9 +70,11 @@ function useHeaderFit(ref: React.RefObject<HTMLDivElement>) {
       if (!narrow.matches) {
         const main = row.querySelector<HTMLElement>(".dsx-head-main");
         const meta = row.querySelector<HTMLElement>(".dsx-head-meta");
-        // 标题区是可收缩的：挤到标题被盖住也算放不下
-        const tight = () => row.scrollWidth > row.clientWidth + 1
-          || (!!main && main.scrollWidth > main.clientWidth + 1);
+        const end = row.querySelector<HTMLElement>(":scope > .dsx-head-end");
+        // 标题区是可收缩的：挤到标题被盖住也算放不下；右侧工具栏在自己那一栏里溢出也算
+        // （带标签页时三栏等宽好让标签居中，右栏装不下不会撑宽整行，见 browser-tabs.css）
+        const over = (el: HTMLElement | null) => !!el && el.scrollWidth > el.clientWidth + 1;
+        const tight = () => row.scrollWidth > row.clientWidth + 1 || over(main) || over(end);
         // 状态小字被截：值得收紧右侧（fit-1/2），但不值得为它折行（fit-3）
         const metaCut = () => !!meta && meta.scrollWidth > meta.clientWidth + 1;
         for (const lv of FIT_LEVELS) {
@@ -95,7 +97,13 @@ function useHeaderFit(ref: React.RefObject<HTMLDivElement>) {
     const mo = new MutationObserver(fit);
     mo.observe(row, { childList: true, subtree: true, characterData: true });
     narrow.addEventListener?.("change", fit);
-    return () => { ro.disconnect(); mo.disconnect(); narrow.removeEventListener?.("change", fit); };
+    // 数字字体（Inter）晚到会把右侧工具撑宽，但行本身尺寸不变、子树也没变：上面两个观察者都不会响
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    fonts?.addEventListener?.("loadingdone", fit);
+    return () => {
+      ro.disconnect(); mo.disconnect(); narrow.removeEventListener?.("change", fit);
+      fonts?.removeEventListener?.("loadingdone", fit);
+    };
   }, [ref]);
 }
 

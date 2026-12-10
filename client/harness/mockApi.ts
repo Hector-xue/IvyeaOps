@@ -290,7 +290,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/insight/kinds", { configured: true, kinds: [] }],
   // 报告表单的三个选择器：没就绪的也要列出来并灰掉（e2e/keyword-strategy-form.mjs 钉住）
   ["/insight/options", {
-    sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "" }], default_source: "sorftime",
+    sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "", unit: "点" },
+              { id: "helium10", label: "Helium 10", ready: true, note: "", unit: "次额度" },
+              { id: "xiyou", label: "西柚", ready: false, note: "到「系统配置 → 数据源」添加西柚（填 MCP Token）", unit: "积分" }],
+    default_source: "sorftime",
     extra_sources: [{ id: "sif", label: "西柚", ready: true, note: "" },
                     { id: "sellersprite", label: "卖家精灵", ready: false, note: "没配 API Key（系统配置 → 数据源）" }],
     agents: [{ id: "ivyea", label: "Ivyea Agent", ready: true, note: "", current: true },

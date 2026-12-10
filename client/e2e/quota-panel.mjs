@@ -69,7 +69,7 @@ async function run() {
 
     // 4
     const zm = await evaluate(send, barColors("Claude Code"));
-    assert.equal(zm[1], "rgb(19, 20, 22)", "朱墨第二条应是墨色：" + zm);
+    assert.equal(zm[1], "rgb(20, 21, 24)", "朱墨第二条应是墨色（--zm-obsidian #141518）：" + zm);
     assert.notEqual(zm[0], zm[1]);
     await evaluate(send, `document.getElementById("quota").scrollIntoView({ block: "start" })`);
     await delay(300);

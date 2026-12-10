@@ -43,6 +43,12 @@
 .ins-tbl td a:hover { text-decoration: underline; }
 .ins-tbl td b { font-weight: 600; }
 .ins-sub { display: block; margin-top: 2px; font-size: 12px; color: var(--x-ink-3); font-family: var(--x-num); }
+/* 格内细条：同一列比大小（搜索量、相关度、覆盖率），数字照样在上面；右对齐列里条从右往左长 */
+.ins-bar { display: block; height: 3px; margin-top: 6px; min-width: 56px; border-radius: 2px; background: var(--x-line, #e6e8ea); overflow: hidden; }
+.ins-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--ins-bar, var(--x-brand)); }
+.ins-tbl td.num .ins-bar { margin-left: auto; display: flex; justify-content: flex-end; }
+.ins-tbl td.ins-t-warn .ins-bar > i { background: var(--x-warn); }
+.ins-tbl td[title] { cursor: help; }
 .ins-muted { margin-left: 6px; font-weight: 400; color: var(--x-ink-3); }
 .ins-more { align-self: flex-start; margin-top: -2px; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--x-brand); cursor: pointer; }
 .ins-more:hover { text-decoration: underline; }

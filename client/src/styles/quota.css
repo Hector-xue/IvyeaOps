@@ -1,14 +1,12 @@
 /* 服务器监控 → AI 额度（components/quota）。
    版式参照 VibeBar：左一块 180° 分段仪表看最紧的一家，右边每家一张卡、每个窗口一条斜纹槽进度条。
-   颜色全走主题令牌：数据高亮 = --rf-fill（常春藤是绿、朱墨是朱红，其余主题回落到品牌色），
-   槽 = --zm-hatch（朱墨的斜纹；其余主题回落到同色系的淡斜纹）。 */
+   颜色只认通用的数据令牌（ds-craft.css 第 1 节）：--x-data 高亮（常春藤绿、朱墨朱红…）、
+   --x-data-2 同卡第二条、--x-hatch 斜纹槽。不读任何主题家族的私有变量。 */
 .qp {
-  --qp-hi: var(--rf-fill, var(--x-brand));
-  --qp-hi-2: var(--zm-obsidian, var(--qp-hi));   /* 同一张卡里第二条起（朱墨：墨色；其余主题同第一条） */
+  --qp-hi: var(--x-data);
+  --qp-hi-2: var(--x-data-2);
   --qp-off: color-mix(in srgb, var(--x-ink) 11%, transparent);
-  --qp-track: var(--zm-hatch, repeating-linear-gradient(-45deg,
-      color-mix(in srgb, var(--x-ink) 13%, transparent) 0 2px,
-      color-mix(in srgb, var(--x-ink) 5%, transparent) 2px 6px));
+  --qp-track: var(--x-hatch);
   margin-bottom: 14px;
 }
 .qp-hd { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -34,7 +32,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .qp-empty p { margin: 0; color: var(--x-ink-2); font-size: 13px; }
 
-.qp-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.qp-grid { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 12px; align-items: stretch; }
 .qp-focus, .qp-card {
   background: var(--x-card); border: 1px solid var(--x-line); border-radius: var(--x-r-card, 14px);
   box-shadow: var(--x-shadow, none);
@@ -66,7 +64,9 @@
 .qp-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--x-ink-3); }
 
 /* 每家一张卡 */
-.qp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.qp-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: 1fr; gap: 12px; }
+/* 左边仪表卡和右边卡片网格一样高：说明文字沉到底，仪表在中间（以前 align-items:start，左卡比右边矮一截） */
+.qp-focus > .qp-thr { margin-top: auto; }   /* 阈值和说明沉到底，仪表留在上面 */
 .qp-card { padding: 14px 16px 12px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; text-align: left;
   transition: border-color .15s, box-shadow .15s; min-width: 0; }
 .qp-card:hover { border-color: var(--x-line-2, var(--x-line)); }
@@ -111,3 +111,42 @@
   .qp-list { grid-template-columns: minmax(0, 1fr); }
   .qp-hd { align-items: flex-start; }
 }
+
+/* ── 悬浮球上方的小标 + 弹出卡（components/quota/QuotaFab）───────────────────── */
+.qfab {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 8px;
+  border-radius: 999px; border: 1px solid var(--x-line-2, var(--x-line)); background: var(--x-card, #fff);
+  color: var(--x-ink); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(15, 23, 20, .12); transition: transform .12s, box-shadow .12s;
+}
+.qfab:hover { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(15, 23, 20, .16); }
+.qfab.on { border-color: color-mix(in srgb, var(--x-ink) 45%, transparent); }
+.qfab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--x-data); }
+.qfab.lv-warn .qfab-dot { background: var(--x-warn); }
+.qfab.lv-bad .qfab-dot { background: var(--x-bad); }
+.qfab-k { font-family: var(--x-mono, ui-monospace, monospace); font-size: 10.5px; letter-spacing: .06em; color: var(--x-ink-3); }
+.qfab b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.qfab.lv-bad b { color: var(--x-bad); }
+
+.qpop {
+  position: fixed; z-index: 2410; width: 300px; max-height: min(70vh, 520px); overflow: auto; margin: 0;
+  padding: 14px 14px 12px; border-radius: var(--x-r-card, 14px); border: 1px solid var(--x-line);
+  background: var(--x-card, #fff); box-shadow: 0 18px 48px rgba(15, 23, 20, .18);
+  display: flex; flex-direction: column; gap: 10px; animation: qpop-in .14s ease-out;
+}
+@keyframes qpop-in { from { opacity: 0; transform: translateY(4px); } }
+.qpop-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.qpop-hd b { font-size: 14px; font-weight: 600; }
+.qpop-hd span { font-size: 12px; color: var(--x-ink-3); }
+.qpop-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.qpop-row { display: flex; flex-direction: column; gap: 5px; padding-bottom: 10px; border-bottom: 1px solid var(--x-line); }
+.qpop-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.qpop-row-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.qpop-name { font-size: 13px; font-weight: 500; }
+.qpop-pct { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qpop-row.lv-warn .qpop-pct { color: var(--x-warn); }
+.qpop-row.lv-bad .qpop-pct { color: var(--x-bad); }
+.qpop .qp-bar { height: 6px; }
+.qpop-sub { font-size: 12px; color: var(--x-ink-3); line-height: 1.45; overflow-wrap: anywhere; }
+.qpop-ft { display: flex; justify-content: space-between; gap: 8px; }
+.qpop-ft .qp-btn { height: 28px; }

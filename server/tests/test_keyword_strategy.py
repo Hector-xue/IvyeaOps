@@ -128,7 +128,7 @@ def _run(params):
 
 @pytest.mark.usefixtures("offline")
 def test_end_to_end_asin_mode_on_recorded_data(monkeypatch):
-    monkeypatch.setattr(K, "extra_sources", lambda req: [])     # 不碰本机配置的卖家精灵 / 自定义源
+    monkeypatch.setattr(K, "extra_sources", lambda req, host="": [])     # 不碰本机配置的卖家精灵 / 自定义源
     job = _run({"mode": "asin", "query": "B07H9PZGSP", "site": "US"})
     assert job["status"] == "done", job.get("error")
     res = job["result"]
@@ -153,7 +153,7 @@ def test_end_to_end_asin_mode_on_recorded_data(monkeypatch):
 
 @pytest.mark.usefixtures("offline")
 def test_end_to_end_keyword_mode_with_price_caps_bids(monkeypatch):
-    monkeypatch.setattr(K, "extra_sources", lambda req: [])
+    monkeypatch.setattr(K, "extra_sources", lambda req, host="": [])
     job = _run({"mode": "keyword", "query": "yoga mat", "site": "US", "price": 29.99, "target_acos": 25})
     assert job["status"] == "done", job.get("error")
     assert "压线" in job["result"]["facts"]["出价规则"]
@@ -202,7 +202,7 @@ def test_accessory_words_stay_out_of_exact():
 def test_agent_tool_detects_asin_and_returns_facts(monkeypatch):
     import asyncio
     from app.services import ivyea_ops_tools as T
-    monkeypatch.setattr(K, "extra_sources", lambda req: [])
+    monkeypatch.setattr(K, "extra_sources", lambda req, host="": [])
     out = asyncio.run(T._keyword_strategy({"query": "b07h9pzgsp", "marketplace": "us"}))
     assert out["status"] == "done", out
     assert out["facts"]["主关键词"] and out["page"] == "/keywords" and out["report"]

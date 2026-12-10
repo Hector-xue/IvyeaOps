@@ -99,6 +99,13 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **同一套视觉层给几套主题共用，选择器写 `[data-family=…]`，不要逐个列主题 id**；家族里换了主色的成员
   要把家族令牌块里所有带色相的变量重新定义一遍，CSS 里不许再写死颜色字面量（写成令牌）。两条都有守卫测试
   （`test_theme_registry.py`），见 [ADR-0066](./docs/decisions/0066-theme-family-zhumo-and-quota-monitor.md)。
+- **一个主题家族的长相只写在自己的文件里**：朱墨（`[data-family="zhumo"]`）不读常春藤的 `--rf-*`；通用组件只认通用令牌
+  （`--x-data` / `--x-data-2` / `--x-solid` / `--x-hatch`），不读任何家族的私有变量。有守卫测试，见
+  [ADR-0067](./docs/decisions/0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md)。
+- **页头三栏等宽时，右栏装不下不会撑宽整行**：`useHeaderFit` 要量 `.dsx-head-end` 自己的溢出，右栏不许在栏内折行，
+  否则会悄悄变成两行而不触发逐级收紧。
+- **Helium 10 的单位**：`niche_products` 价格是美分、`get_listing_details` 是美元；建议出价只有美元（非美元站点留空）；
+  每分钟最多 60 次调用。**西柚**：搜索量是周量（×52/12），费用看返回里的 `cost_credits`。
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。

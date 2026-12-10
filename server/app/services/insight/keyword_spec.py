@@ -21,3 +21,21 @@ GROUPS = [
     ("brand", "品牌防守", "Exact", "自己的品牌词：守住搜你品牌的人，别被竞品截走"),
     ("rival_brand", "竞品品牌词（慎投）", "Exact", "含其他品牌名的词：转化通常差，只在价格或评分有明显优势时小预算试"),
 ]
+
+
+# 一个词是从哪一步来的（角色），和是哪家给的（数据源）分开记：判定只看角色，不认数据源的名字。
+ROLE_SUFFIX = {"main": "主词", "own": "本品流量词", "core": "本品核心词", "extend": "拓展词",
+               "rival": "竞品流量词"}
+HARVEST = "领星搜索词报表"
+OWN_ROLES = frozenset({"own", "core", "harvest"})     # 本品确实从它拿到过流量 / 出过单
+
+
+def role_of(source: str) -> str:
+    """来源标签 →角色（「Helium 10 本品流量词」→ own）。附加数据源的标签对不上任何后缀，算 extra。"""
+    if source == HARVEST:
+        return "harvest"
+    return next((r for r, suf in ROLE_SUFFIX.items() if source.endswith(" " + suf)), "extra")
+
+
+def label(primary: str, role: str) -> str:
+    return f"{primary} {ROLE_SUFFIX[role]}"

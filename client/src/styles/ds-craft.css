@@ -36,6 +36,15 @@
   --x-r-ctl: 8px;
   --x-num: "Inter Web", var(--font);
   --x-ease: cubic-bezier(.2, .7, .2, 1);
+  /* 数据的视觉令牌（2026-12-09）：组件只认这几个，不去读某个主题家族的私有变量（--rf-* / --zm-*）。
+     --x-data 数据高亮（进度、仪表、最新一根柱）；--x-data-2 同一组里的第二条；
+     --x-solid 实心选中（分段选中项、选中的导航）；--x-hatch 空槽 / 次要数据的斜纹。 */
+  --x-data: var(--x-brand);
+  --x-data-2: var(--x-data);
+  --x-solid: var(--x-ink);
+  --x-hatch: repeating-linear-gradient(-45deg,
+      color-mix(in srgb, var(--x-ink) 13%, transparent) 0 2px,
+      color-mix(in srgb, var(--x-ink) 5%, transparent) 2px 6px);
 }
 /* 常春藤（默认主题）：直接取 Kit 的纸与墨，比从旧变量混出来的更准 */
 :root[data-mode="dark"] {
@@ -110,7 +119,7 @@
 }
 .dsx-tab:hover { color: var(--x-ink); }
 .dsx-tab.on { font-weight: 600; }
-.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2px 2px 0 0; background: var(--x-brand); }
+/* 选中态（浏览器标签的样子）在 browser-tabs.css，所有主题共用 */
 .dsx-tab-badge {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center;
   font-family: var(--x-num); font-size: 11px; font-weight: 600; color: #fff; background: var(--x-bad);
@@ -559,7 +568,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* ── 12. 窄屏 ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  .dsx-tabs { gap: 22px; }
+  .dsx-tabs { gap: 2px; }
   .dsx-toolbar { gap: 8px; }
   .dsx-toolbar-end { width: 100%; }
   .dsx-range-dates { display: none; }
@@ -1586,7 +1595,6 @@ html[data-family="ivy"] .sb .ni:hover:not(.active) { background: rgb(13 18 16 / 
 
 /* 标签页：选中更实，未选中仍是三级字 */
 .dsx-tab.on { color: var(--x-ink); }
-.dsx-tab.on::after { height: 2.5px; }
 
 /* 胶囊与状态：中性胶囊在白卡上要看得见 */
 .dsx-pill { background: rgb(13 18 16 / .06); color: var(--x-ink-2); }

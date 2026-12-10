@@ -36,6 +36,7 @@ import { onAgentChanged } from "../lib/agentEvents";
 import Console from "../pages/workbench/Console";
 import "../styles/ivyea-agent-dock.css";
 import { errText } from "../lib/errText";
+import { publishFabAnchor } from "../lib/fabAccessories";
 
 // 尺寸以样式为准（现在是 40px）。以前写死 52，样式改小后右边界多扣了 12px，
 // 圆标永远拖不到屏幕边上 —— 这里按实际渲染尺寸算，写死的只当兜底。
@@ -138,6 +139,9 @@ export default function IvyeaAgentDock() {
     : status?.available ? "ok" : status?.ok === false ? "bad" : "idle";
   const currentModel = external ? brief!.display
     : status?.health?.model?.label || status?.health?.model?.model || "未连接";
+  // 告诉挂在悬浮球旁边的小标（lib/fabAccessories）球在哪、藏没藏；挂了什么这里不管
+  useEffect(() => { publishFabAnchor(fabPos, open); }, [fabPos, open]);
+  useEffect(() => () => publishFabAnchor(null, false), []);
   const fabStyle: CSSProperties | undefined = fabPos
     ? { left: fabPos.x, top: fabPos.y, right: "auto", bottom: "auto" }
     : undefined;

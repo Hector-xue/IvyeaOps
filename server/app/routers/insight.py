@@ -87,9 +87,14 @@ async def estimate(req: JobReq, cu: Dict[str, Any] = Depends(require_user_info))
 @router.post("/jobs")
 async def create_job(req: JobReq, cu: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     _enter(cu)
-    _kind_or_403(cu, req.kind)
-    if not fetch.configured():
-        raise HTTPException(400, "这份报告需要 Sorftime 数据：到 系统配置 → 市场数据 填 Sorftime Key")
+    kind = _kind_or_403(cu, req.kind)
+    try:
+        params = kind.validate(dict(req.params)) if kind.validate else dict(req.params)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    ok, why = jobs.ready_for(kind, params)
+    if not ok:
+        raise HTTPException(400, why)
     try:
         return jobs.create(req.kind, req.params)
     except ValueError as exc:

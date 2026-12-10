@@ -5,7 +5,7 @@
  *
  * 这一层最后加载，只管「常春藤」家族（lib/themes.ts 里 family: "ivy" 的主题）：颜色、字体、字重、
  * 控件外观全部挂在 html[data-family="ivy"] 下，家族外的主题一个像素都不动。
- * 同家族的主题共用这一整层，各自只换调色板（例：zhumo-tokens.css）。
+ * 同家族的主题共用这一整层，各自只换调色板（例：ivy-white）。朱墨是另一家，有自己的 zhumo-skin.css。
  * 和所有主题都相关的结构修复（漏阴影、字符图标、国旗）不在这里，在各自源头。
  *
  * 为什么到处是 !important 和 :not(#rf)：琉璃皮肤（lucent-skin.css）对控件写了
@@ -134,6 +134,7 @@
   --x-ink-2: var(--rf-ink-2);
   --x-ink-3: var(--rf-ink-3);
   --x-brand: var(--rf-g600);
+  --x-data: var(--rf-fill);
   --x-brand-soft: var(--rf-g50);
   --x-brand-line: var(--rf-g100);
   --x-good: var(--rf-good);
@@ -337,14 +338,13 @@ html[data-family="ivy"] .content .dsx-picker-chev { color: var(--rf-ink-3); }
 html[data-family="ivy"] .content .dsx-range-dates { color: var(--rf-ink-3); font-weight: 400; }
 
 /* ── 6. 页内标签 / 分段 / 芯片 / 徽标 ───────────────────────────────────── */
-html[data-family="ivy"] .content .dsx-tabs:not(#rf) { gap: 24px; border-bottom: 0 !important; }
-html[data-family="ivy"] .content .dsx-head-row:not(#rf) { border-bottom: 1px solid var(--rf-line); }
+html[data-family="ivy"] .content .dsx-tabs:not(#rf) { border-bottom: 0 !important; }
+html[data-family="ivy"] .content .dsx-head-row:not(#rf) { --bt-line: var(--rf-line); }
 html[data-family="ivy"] .content .dsx-tab:not(#rf) {
   font-size: 14px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
 }
 html[data-family="ivy"] .content .dsx-tab:not(#rf):hover { color: var(--rf-ink-2) !important; }
 html[data-family="ivy"] .content .dsx-tab.on:not(#rf) { color: var(--rf-ink-1) !important; font-weight: 600 !important; }
-html[data-family="ivy"] .content .dsx-tab.on::after { height: 2px !important; border-radius: 2px; }
 /* 标签上的计数：数字胶囊；只有存在感时（空内容）缩成 6px 红点 */
 html[data-family="ivy"] .content .dsx-tab-badge:not(#rf) {
   min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px;
@@ -852,7 +852,6 @@ html[data-family="ivy"] .sb .ni.active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rf-fill);
 }
 html[data-family="ivy"] .sb .ni.active:not(#rf) .ic, html[data-family="ivy"] .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
-html[data-family="ivy"] .content .dsx-tab.on::after { background: var(--rf-fill) !important; }
 html[data-family="ivy"] :is(.dsx-pill.good, .dsx-pill.brand, .dsx-delta.good):not(#rf) { background: var(--rf-fill-soft) !important; }
 
 

@@ -55,6 +55,18 @@ export default function KeywordStrategy() {
   const [histOpen, setHistOpen] = useState(false);
   const [err, setErr] = useState("");
   const cur = currencyOf(site);
+  // 能不能跑看选中的那个数据源（Helium 10 / 西柚 接好了也能跑，不一定要 Sorftime）
+  const srcOpt = opts?.sources.find((x) => x.id === source);
+  const srcReady = srcOpt ? srcOpt.ready : ready;
+  const unitOf = (id?: string) => opts?.sources.find((x) => x.id === (id || "sorftime"))?.unit || "点";
+  // 选项到了、默认那家没接好而别家接好了：直接换成接好的那家，别让人对着灰按钮找原因
+  useEffect(() => {
+    if (!opts) return;
+    const now = opts.sources.find((x) => x.id === source);
+    const alt = opts.sources.find((x) => x.ready);
+    if (now && !now.ready && alt) setSource(alt.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts]);
 
   const q = mode === "asin" ? query.trim().toUpperCase() : query.trim();
   const rivalList = rivals.split(/[\s,，;；]+/).map((x) => x.trim().toUpperCase()).filter(Boolean);
@@ -157,14 +169,14 @@ export default function KeywordStrategy() {
           <label className="mkx-num"><span>目标 ACoS</span><input className="dsx-input dsx-num" value={acos} inputMode="decimal"
             disabled={running} onChange={(e) => setAcos(e.target.value)} placeholder="% 选填"
             title="目标 ACoS（%）。不填就用数据源的推荐出价" /></label>
-          <Button kind="primary" onClick={start} disabled={!qOk || !rivalsOk || running || ready === false}
+          <Button kind="primary" onClick={start} disabled={!qOk || !rivalsOk || running || srcReady === false}
                   title={running ? "上一份还在生成，等它跑完（或在下面停止）再开新的" : undefined}>生成策略</Button>
         </div>
         <div className="kws-more">
           <button type="button" className="kws-more-btn" onClick={() => setMore((o) => !o)}>
             <Icon name={more ? "chev-up" : "chev-down"} size={14} />产品规格、竞品、店铺和补充词源（选填）
           </button>
-          {estimate != null && <span className="kws-est">预计扣 {opts?.sources.find((x) => x.id === source)?.label || "Sorftime"} 约 {estimate} 点</span>}
+          {estimate != null && <span className="kws-est">预计扣 {srcOpt?.label || "Sorftime"} 约 {estimate} {unitOf(source)}</span>}
         </div>
         {mode === "keyword" && !productText.trim() && (
           <Notice tone="warn">种子词模式没有 Listing 可读：在「产品规格」里贴上标题和五点，才会按产品属性挡掉不该投的词（比如产品不带 Wi-Fi，就不会推 wifi 词）。</Notice>
@@ -202,7 +214,7 @@ export default function KeywordStrategy() {
             <span className="mkx-ex-hint">先读懂产品（规格、有什么、没有什么、卖给谁）再挑词，不该投的词直接进否定</span>
           </div>
         )}
-        {ready === false && <Notice tone="warn">关键词策略需要 Sorftime 数据：到「系统配置 → 市场数据」填 Sorftime Key。</Notice>}
+        {srcReady === false && <Notice tone="warn">{srcOpt ? `${srcOpt.label} 还没接好：${srcOpt.note}` : "关键词策略需要 Sorftime 数据：到「系统配置 → 市场数据」填 Sorftime Key。"}{opts?.sources.some((x) => x.ready && x.id !== source) ? "（也可以在「数据源」里换一家已接好的）" : ""}</Notice>}
         {err && <Notice tone="bad">{err}</Notice>}
       </section>
 
@@ -219,7 +231,7 @@ export default function KeywordStrategy() {
         </div>
         <div className="market-history-list">
           {hist.length === 0 ? <div className="market-history-empty">暂无历史记录</div> : hist.map((j) => {
-            const p = j.params as { mode?: string; query?: string; site?: string };
+            const p = j.params as { mode?: string; query?: string; site?: string; source?: string };
             const live = j.status === "queued" || j.status === "running";
             return (
               <div key={j.id} className={"market-history-item" + (j.id === jobId ? " is-on" : "")} onClick={() => open(j)}>
@@ -231,7 +243,7 @@ export default function KeywordStrategy() {
                 <div className="market-history-item-meta">
                   <span><img src={FLAG_URL(p.site || "US")} alt="" style={{ width: 16, height: 12, verticalAlign: "middle" }} /> {p.site}</span>
                   <span>{live ? "生成中" : j.status === "done" ? (j.verdict?.label || "已完成") : j.status === "failed" ? "失败" : "已停止"}</span>
-                  {j.spent > 0 && <span>{j.spent} 点</span>}
+                  {j.spent > 0 && <span>{j.spent} {unitOf(p.source)}</span>}
                   <span className="market-history-item-time">{relativeTime(new Date(j.created_at).getTime())}</span>
                 </div>
               </div>

@@ -39,6 +39,7 @@ import UpdateModal from "../components/UpdateModal";
 import WhatsNew, { pendingRelease, type Release } from "../components/WhatsNew";
 import Tour from "../components/Tour";
 import IvyeaAgentDock from "./IvyeaAgentDock";
+import { FabAccessoryHost } from "../lib/fabAccessories";
 import AccountMenu from "../components/AccountMenu";
 import Icon from "../components/Icon";
 import ToolsOverlay from "../components/ToolsOverlay";
@@ -749,6 +750,7 @@ export default function MainLayout() {
       {/* 悬浮助手：任务台本身就是 AI 入口；终端和外部智能体是整页工具、底部有自己的
           工具栏，悬浮球会正好压在上面。这三页不挂。 */}
       {!["/console", "/terminal", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
+      <FabAccessoryHost ctx={visibility} />
     </div>
   );
 }

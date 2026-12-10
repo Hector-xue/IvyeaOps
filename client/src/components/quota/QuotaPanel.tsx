@@ -4,41 +4,20 @@
  * 参照 VibeBar：左边一块 180° 仪表看「最紧的那一家」，右边每家一张卡列出每个窗口（5 小时 / 本周…）。
  * 数据全由后端经各家官方命令行的本地接口读取（不碰登录凭据），这里只读缓存 + 手动刷新 + 两个设置。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
-import { getQuota, refreshQuota, saveQuotaSettings, type QuotaView } from "../../api/quota";
-import { errText } from "../../lib/errText";
 import ProviderCard from "./ProviderCard";
 import QuotaGauge from "./QuotaGauge";
 import { ago, clock, levelOf, resetIn, tightest } from "./format";
+import { useQuota } from "./useQuota";
 import "../../styles/quota.css";
 
 export default function QuotaPanel() {
-  const [view, setView] = useState<QuotaView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
+  const { view, busy, err, refresh, save: saveRaw, live } = useQuota();
   const [pick, setPick] = useState<string>("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-
-  const load = useCallback(() => getQuota().then(setView).catch((e) => setErr(errText(e))), []);
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(load, 60_000);   // 只读缓存，便宜；真正去问命令行是后台 20–40 分钟一次
-    return () => window.clearInterval(t);
-  }, [load]);
-
-  const refresh = async () => {
-    setBusy(true); setErr("");
-    try {
-      const v = await refreshQuota();
-      setView(v);
-      if (v.cooldown) setErr(`刚刚刷新过，${Math.ceil(v.cooldown)} 秒后再试`);
-    } catch (e) { setErr(errText(e)); } finally { setBusy(false); }
-  };
-  const save = async (body: { auto?: boolean; alert_pct?: number[] }) => {
-    try { setView(await saveQuotaSettings(body)); setEditing(false); setErr(""); } catch (e) { setErr(errText(e)); }
-  };
+  const save = async (body: { auto?: boolean; alert_pct?: number[] }) => { if (await saveRaw(body)) setEditing(false); };
 
   // 从收件箱点过来（/servmon#quota）：读到数据后滚到这一块
   const arrived = !!view;
@@ -47,12 +26,9 @@ export default function QuotaPanel() {
   }, [arrived]);
 
   const providers = view?.providers || [];
-  const live = providers.filter((p) => p.status === "ok" && p.windows.length);
-  // 默认看最紧的那一家；用户点了哪张卡就看哪家
-  const focus = useMemo(() => {
-    const chosen = providers.find((p) => p.id === pick && p.status === "ok");
-    return chosen || [...live].sort((a, b) => (a.left_pct ?? 101) - (b.left_pct ?? 101))[0] || null;
-  }, [providers, live, pick]);
+  // 默认看最紧的那一家（live 已按剩余从少到多排好）；用户点了哪张卡就看哪家
+  const focus = useMemo(() => providers.find((p) => p.id === pick && p.status === "ok") || live[0] || null,
+    [providers, live, pick]);
   const fw = focus ? tightest(focus.windows) : null;
   const thr = view?.thresholds || [20, 10, 5];
   const neverRead = !!view && !view.refreshed_at;

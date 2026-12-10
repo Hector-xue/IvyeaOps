@@ -43,7 +43,9 @@ _MAX_DEPTH = 4
 # 键是**规范化后**的参数名（小写、去掉下划线和短横线）。
 
 _PARAM_ALIASES: List[Tuple[Tuple[str, ...], str]] = [
-    (("asin", "asins", "itemasin", "productasin", "childasin", "parentasin"), "{asin}"),
+    # mainasin：Helium 10 get_listing_details 的入参叫 main_asin，认不出就把它当「填不上」跳过，
+    # 结果只剩只有标题的 retrieve_listing_by_asin 可选（监控卡片全是「—」，2026-12-09）
+    (("asin", "asins", "itemasin", "productasin", "childasin", "parentasin", "mainasin"), "{asin}"),
     (("keyword", "keywords", "kw", "query", "q", "word", "words", "term", "searchterm",
       "searchword", "productname"), "{keyword}"),
     (("marketplace", "site", "amzsite", "country", "countrycode", "region", "market",
@@ -83,16 +85,18 @@ _FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
     "image": ("zoomimageurl", "bigpicurl", "mainimage", "imageurl", "image", "img", "picture",
               "smallpicurl", "主图", "图片"),
     "price": ("price", "currentprice", "sellprice", "amount", "avgprice", "价格", "售价"),
-    "bsr": ("bsrrank", "bsr", "bigrank", "mainrank", "rank", "ranking", "大类排名", "排名"),
+    # salesrank 排在 bsr 前：Helium 10 的大类排名叫 sales_rank，同一份返回里另有 subcategories_bsr[].bsr 是小类排名
+    "bsr": ("bsrrank", "salesrank", "bsr", "bigrank", "mainrank", "rank", "ranking", "大类排名", "排名"),
     "bsr_category": ("bsrlabel", "bsrcategory", "maincategory", "categoryname", "大类目", "类目"),
-    "sub_rank": ("subrank", "smallrank", "subcategoryrank", "小类排名"),
-    "sub_category": ("subcategory", "smallcategory", "sublabel", "小类目"),
-    "est_sales": ("monthlysales", "totalunits", "parentunitsales", "childunitsales",
+    "sub_rank": ("subrank", "smallrank", "subcategoryrank", "subcategorybsr", "小类排名"),
+    "sub_category": ("subcategory", "smallcategory", "sublabel", "小类目", "nodename"),
+    # 子体月销排最前：监控卡片看的是这一个 ASIN，Helium 10 的 monthly_sales 是父体合计
+    "est_sales": ("childmonthlysales", "monthlysales", "totalunits", "parentunitsales", "childunitsales",
                   "estimatedsales", "unitsales", "sales", "月销量", "销量"),
-    "rating": ("rating", "star", "stars", "avgrating", "score", "评分"),
+    "rating": ("rating", "reviewsrating", "star", "stars", "avgrating", "score", "评分"),
     "review_count": ("reviewcount", "reviewnum", "reviews", "ratings", "评论数", "评价数"),
     "variations": ("variations", "variantcount", "variationcount", "变体数"),
-    "coupon": ("coupon", "couponinfo", "优惠券"),
+    "coupon": ("coupon", "couponinfo", "couponvalue", "优惠券"),
     "deal": ("deal", "dealinfo", "promotion", "促销"),
     "inventory": ("inventory", "stock", "quantity", "库存"),
     # 关键词
@@ -440,6 +444,12 @@ def _build_spec(rule: Dict[str, Any], payload: Any, tool_name: str,
     return {"spec": spec, "matched": matched, "missing": missing, "must": must, "enough": enough}
 
 
+def _good_enough(rule: Dict[str, Any], built: Dict[str, Any]) -> bool:
+    """对上了大半目标字段：不值得再花一次调用去试下一个候选。"""
+    targets = rule.get("fields") or rule.get("row_fields") or ()
+    return len(built["matched"]) >= max(1, round(len(targets) * 0.6))
+
+
 async def _try_capability(
     state: Dict[str, Any], rule: Dict[str, Any], tools: List[Dict[str, Any]],
     variables: Dict[str, Any], envelope: str,
@@ -453,7 +463,11 @@ async def _try_capability(
 
     last_error = ""
     last_reason = "no_data"
+    best: Optional[Tuple[str, Dict[str, Any]]] = None
     # 只试前三名：再往下分数已经很低，每试一个都是一次真实调用（要花钱/配额）。
+    # 不在第一个「够用」的就停：Helium 10 的 retrieve_listing_by_asin 只有标题也算够用，
+    # 选了它，监控卡片的价格 / 排名 / 评分全是「—」，而 get_listing_details 什么都有。
+    # 所以三个都试、留字段对上最多的那个；已经对上大半就不再多花调用。
     for _score, tool, args in pool["scored"][:3]:
         name = str(tool.get("name"))
         tries = [variables]
@@ -478,6 +492,13 @@ async def _try_capability(
             last_reason = "no_data"
             continue
 
+        if best is None or len(built["matched"]) > len(best[1]["matched"]):
+            best = (name, built)
+        if _good_enough(rule, built):
+            break
+
+    if best:
+        name, built = best
         return {"id": cap_id, "label": label, "ok": True, "tool": name,
                 "spec": built["spec"], "matched": len(built["matched"]),
                 "missing": built["missing"]}
