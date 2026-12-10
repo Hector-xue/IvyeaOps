@@ -2798,3 +2798,14 @@ html:is([data-theme="ivy-light"],[data-theme="ivy-white"]) .app-dialog-nav-item.
   .hs-page .agx-model { grid-template-columns: 1fr auto; }
   .hs-page .agx-model > span { grid-column: 1 / -1; }
 }
+
+/* 关键词策略：产品规格整行、补充词源缺项说明（2026-12-09） */
+.kws-f-wide { grid-column: 1 / -1; }
+.kws-f .kws-textarea { height: auto; min-height: 84px; padding: 8px 12px; line-height: 1.55; resize: vertical; }
+.kws-src-miss { font-style: normal; font-size: 12px; color: var(--x-ink-3); line-height: 1.5; }
+.kws-muted { font-size: 13px; color: var(--x-ink-3); }
+/* 关键词策略顶栏多了「数据源」「AI 分析」两个选择器：窄屏换行、长名字省略，不被卡片裁掉 */
+.mkx-src { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.mkx-src .dsx-pop-wrap { min-width: 0; max-width: 100%; }
+.mkx-src .dsx-picker { max-width: 100%; }
+.mkx-src .dsx-picker-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -31,7 +31,7 @@ function asList(value: unknown): string[] {
 }
 
 export function parseScrape(project: ProjectDetail | null): { data: Record<string, unknown> | null; summary: ScrapeSummary } {
-  const empty: ScrapeSummary = { title: "", bullets: [], description: "", images: [], source: "", fullImagesAvailable: false, browserMissing: false };
+  const empty: ScrapeSummary = { title: "", bullets: [], description: "", images: [], source: "", fullImagesAvailable: false, browserMissing: false, notes: [] };
   if (!project?.scrape_data) return { data: null, summary: empty };
   try {
     const data = JSON.parse(project.scrape_data) as Record<string, unknown>;
@@ -47,6 +47,8 @@ export function parseScrape(project: ProjectDetail | null): { data: Record<strin
         fullImagesAvailable: Boolean(data.full_images_available),
         // 采集时后端探到本机有没有 Chrome/Edge/Chromium：没有就少了浏览器兜底那一层
         browserMissing: data.browser_available === false,
+        // 每一层为什么没拿到（亚马逊被拦 / 浏览器也被拦 / Sorftime 缺什么）
+        notes: asList(data.scrape_notes),
       },
     };
   } catch {

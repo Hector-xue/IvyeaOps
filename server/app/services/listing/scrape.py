@@ -292,8 +292,54 @@ async def _scrape_amazon_browser(asin: str, marketplace: str, on_progress=None) 
     return parsed if n_imgs else None
 
 
+async def _sorftime_listing(asin: str, marketplace: str) -> tuple[dict, str]:
+    """Sorftime 兜底：product_detail 给标题 / 品牌，product_content 给**整组主图**和五点描述。
+
+    以前只调 product_detail、却从它里面读 main_image / description —— 这两个字段只在 product_content 里有
+    （2026-12-02 契约审计记过），所以兜底永远只拿到一个标题，后面几步无米下锅。返回 (数据, 错误说明)。"""
+    from app.services import sorftime_service
+    out: dict = {}
+    errs: list[str] = []
+    a = {"asin": asin, "amz_site": marketplace}
+    try:
+        async with sorftime_service._make_client() as client:
+            _, det_raw, e1 = await sorftime_service._safe_call(client, "product_detail", a, 1)
+            _, con_raw, e2 = await sorftime_service._safe_call(client, "product_content", a, 2)
+    except Exception as exc:  # noqa: BLE001 — 没配 Key / 连不上：照实说
+        return {}, f"Sorftime 连不上：{str(exc)[:160]}"
+    det = sorftime_service.record(det_raw) if det_raw and not e1 else {}
+    con = sorftime_service.record(con_raw) if con_raw and not e2 else {}
+    if e1:
+        errs.append(f"product_detail：{str(e1)[:120]}")
+    if e2:
+        errs.append(f"product_content：{str(e2)[:120]}")
+    if con and str(con.get("asin") or "").strip('"').upper() not in ("", asin.upper()):
+        errs.append(f"product_content 回的是 {con.get('asin')} 的内容，没用")
+        con = {}
+    if det.get("title"):
+        out["title"] = str(det["title"]).strip()
+    if det.get("brand"):
+        out["brand"] = str(det["brand"]).strip()
+    imgs = con.get("main_image")
+    if isinstance(imgs, str):
+        imgs = [imgs]
+    imgs = [str(u).strip() for u in (imgs or []) if str(u).strip().startswith("http")]
+    if imgs:
+        out["imageUrls"] = imgs
+    desc = str(con.get("description") or "").strip()
+    if desc:
+        parts = [re.sub(r"<[^>]+>", " ", x).strip() for x in re.split(r"<br\s*/?>|\n", desc) if x.strip()]
+        if parts:
+            out["bullets"] = parts[:5]
+            out["description"] = desc
+    return out, "；".join(errs)
+
+
 async def run_scrape(project_id: str, handle: Optional[JobHandle] = None) -> dict:
-    """采集管线：curl 直连 → 本机无头浏览器 → sorftime，最后写回项目。
+    """采集管线：curl 直连 → 本机无头浏览器 → Sorftime（整组主图 + 五点），最后写回项目。
+
+    三层都没拿到任何商品信息就**失败并说明每一层为什么没拿到**，不再写一份空结果当「完成」——
+    后面的分析 / 文案 / 套图都靠这一步，空着往下走只会一路产出空话。
     可被 job 引擎或 agent 桥接直接 await。"""
 
     def progress(stage: str, message: str, value: float) -> None:
@@ -307,96 +353,78 @@ async def run_scrape(project_id: str, handle: Optional[JobHandle] = None) -> dic
     marketplace = row["marketplace"] or "US"
 
     data: dict = {}
+    notes: list[str] = []
 
     # 0) Native curl scrape — returns the FULL main-image set with no Docker.
     native_ok = False
+    attempts = 5
     try:
         nd = await _scrape_amazon_native(
-            asin, marketplace,
+            asin, marketplace, attempts=attempts,
             on_attempt=lambda i, n: progress(
                 "native", f"本机直连 Amazon 采集中（第 {i}/{n} 次尝试）…", 0.05 + 0.5 * i / n),
         )
         if nd and nd.get("imageUrls"):
             data = nd
             native_ok = True
-    except Exception:
-        logger.debug("nd = await _scrape_amazon_native 失败（旁路，已忽略）", exc_info=True)
+        else:
+            notes.append(f"Amazon 直连 {attempts} 次都被反爬拦截")
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("_scrape_amazon_native 失败", exc_info=True)
+        notes.append(f"Amazon 直连出错：{str(exc)[:120]}")
 
     # 1) Headless local browser — same full main-image set, no Docker. Only runs
     #    when the plain request was challenged, since it costs a few seconds.
     browser_ok = False
     if not native_ok:
-        progress("browser", "直连被拦截，改用本机浏览器渲染采集…", 0.6)
-        try:
-            bd = await _scrape_amazon_browser(
-                asin, marketplace,
-                on_progress=lambda exe: progress(
-                    "browser", f"本机浏览器渲染采集中（{Path(exe).name}）…", 0.65),
-            )
-            if bd and bd.get("imageUrls"):
-                data = bd
-                browser_ok = True
-        except Exception:
-            logger.debug("_scrape_amazon_browser 失败（旁路，已忽略）", exc_info=True)
-
-    # 2) If both returned nothing, fall back to sorftime product_detail.
-    #    NOTE: sorftime only carries ONE (white-background) main image, so this
-    #    path can never recover the full set — the UI surfaces a hint via
-    #    `scrape_source` below.
-    has_title = bool(data.get("title"))
-    has_bullets = bool(data.get("bullets"))
-    if not has_title and not has_bullets:
-        progress("sorftime", "尝试 Sorftime 数据兜底…", 0.8)
-        try:
-            from app.services import sorftime_service
-            async with sorftime_service._make_client() as client:
-                _, raw, err = await sorftime_service._safe_call(
-                    client, "product_detail",
-                    {"asin": asin, "amz_site": marketplace}, 1,
+        if not _browser_bin():
+            notes.append("本机没装 Chrome / Edge / Chromium，跳过浏览器渲染")
+        else:
+            progress("browser", "直连被拦截，改用本机浏览器渲染采集…", 0.6)
+            try:
+                bd = await _scrape_amazon_browser(
+                    asin, marketplace,
+                    on_progress=lambda exe: progress(
+                        "browser", f"本机浏览器渲染采集中（{Path(exe).name}）…", 0.65),
                 )
-                rec = sorftime_service.record(raw) if (raw and not err) else {}
-                if rec:
-                    # {"doc": …, "data": {"title", "main_image", "description"}}
-                    if rec.get("title"):
-                        data["title"] = str(rec["title"]).strip()
-                    if rec.get("main_image"):
-                        data["imageUrls"] = [str(rec["main_image"]).strip()]
-                    desc_text = str(rec.get("description") or "").strip()
-                    if desc_text:
-                        parts = [p.strip() for p in re.split(r'<br>|\n', desc_text) if p.strip()]
-                        if parts:
-                            data["bullets"] = parts[:5]
-                            data["description"] = desc_text
-                elif raw and not err and isinstance(raw, str):
-                    # Legacy plain text: "标题：xxx\n主图：xxx\n产品描述：xxx"
-                    title_m = re.search(r'标题[：:]\s*(.+)', raw)
-                    if title_m:
-                        data["title"] = title_m.group(1).strip()
-                    img_m = re.search(r'主图[：:]\s*(https?://\S+)', raw)
-                    if img_m:
-                        data["imageUrls"] = [img_m.group(1).strip()]
-                    desc_m = re.search(r'产品描述[：:]\s*(.+?)(?:\r?\n\r?\n|\r?\n[^\u4e00-\u9fff])', raw, re.DOTALL)
-                    if desc_m:
-                        desc_text = desc_m.group(1).strip()
-                        parts = re.split(r'<br>|\n', desc_text)
-                        parts = [p.strip() for p in parts if p.strip()]
-                        if parts:
-                            data["bullets"] = parts[:5]
-                            data["description"] = desc_text
-        except Exception:
-            logger.debug("_ 失败（旁路，已忽略）", exc_info=True)
+                if bd and bd.get("imageUrls"):
+                    data = bd
+                    browser_ok = True
+                else:
+                    notes.append("浏览器渲染拿到的页面没有商品信息（也被拦截了）")
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("_scrape_amazon_browser 失败", exc_info=True)
+                notes.append(f"浏览器渲染出错：{str(exc)[:120]}")
+
+    # 2) Sorftime：亚马逊两条都没过，或者过了但缺五点 —— 补上缺的那几样（亚马逊拿到的优先）
+    sorftime_used = False
+    if not (native_ok or browser_ok) or not data.get("bullets"):
+        progress("sorftime", "用 Sorftime 补商品信息（主图组 + 五点）…", 0.8)
+        sd, serr = await _sorftime_listing(asin, marketplace)
+        for key, value in sd.items():
+            if value and not data.get(key):
+                data[key] = value
+                sorftime_used = True
+        if serr:
+            notes.append(f"Sorftime：{serr}")
+        elif not sd:
+            notes.append("Sorftime 也没有这个 ASIN 的数据")
 
     image_urls = data.get("imageUrls") or data.get("images") or []
+    if not data.get("title") and not data.get("bullets") and not image_urls:
+        raise RuntimeError("没采到这个 ASIN 的任何商品信息：" + "；".join(notes or ["原因未知"])
+                           + "。确认 ASIN 和站点对得上后点「重新采集」；新品还没上架的话，直接在下面手动填标题、五点并上传产品图。")
     if image_urls:
         data["reference_images"] = image_urls
 
     data["scrape_source"] = (
         "native" if native_ok else
         "browser" if browser_ok else
-        "sorftime" if image_urls else "none"
+        "sorftime" if sorftime_used else "none"
     )
-    data["full_images_available"] = native_ok or browser_ok
+    data["full_images_available"] = native_ok or browser_ok or len(image_urls) >= 2
     data["browser_available"] = bool(_browser_bin())
+    data["scrape_notes"] = notes
 
     progress("save", "写入采集结果…", 0.95)
     # 保留 manual / uploaded_images / 白底检测等既有字段，采集只更新采集面。

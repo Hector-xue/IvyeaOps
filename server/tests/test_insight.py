@@ -53,11 +53,11 @@ class FakeSession(fetch.Session):
         return st.unwrap(json.loads(path.read_text(encoding="utf-8"))), None
 
 
-async def fake_interpret(task, structure, facts, *, limit=900):
+async def fake_interpret(task, structure, facts, *, limit=900, agent=""):
     return {"text": "## 一句话结论\n测试解读", "provider": "fake", "error": None}
 
 
-async def fake_structured(task, schema, payload):
+async def fake_structured(task, schema, payload, **kw):
     if "reviews" in payload:
         rv = payload["reviews"]
         neg = rv[0]["id"].startswith("n")

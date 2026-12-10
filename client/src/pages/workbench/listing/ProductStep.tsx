@@ -74,11 +74,16 @@ export default function ProductStep({ state }: { state: ListingState }) {
               {summary.description && <span className="tag tg">描述 1</span>}
               {summary.source && <span className="tag">来源 {summary.source}</span>}
             </div>
-            {summary.source === "sorftime" && (
+            {summary.source === "sorftime" && summary.images.length > 1 && summary.notes.length > 0 && (
+              <div className="lst-callout">
+                亚马逊页面没打开（{summary.notes.join("；")}），标题、五点和 {summary.images.length} 张主图是从 Sorftime 补的。
+              </div>
+            )}
+            {summary.source === "sorftime" && summary.images.length <= 1 && (
               <div className="lst-callout warn">
-                <strong>这次只采到 1 张白底主图。</strong>正常情况下系统先本机直连 Amazon 抓完整主图组（最多 7 张），
-                被拦截时再用本机浏览器渲染一次，两条都没过才会退到这张。多半是临时被反爬拦截——
-                <strong>点「重新采集」重试一两次</strong>通常就能拿到完整组。
+                <strong>这次只采到 {summary.images.length} 张图。</strong>正常情况下系统先本机直连 Amazon 抓完整主图组（最多 7 张），
+                被拦截时再用本机浏览器渲染一次，再不行用 Sorftime 补。{summary.notes.length > 0 && <>这次：{summary.notes.join("；")}。</>}
+                多半是临时被反爬拦截——<strong>点「重新采集」重试一两次</strong>通常就能拿到完整组。
                 {summary.browserMissing && (
                   <> 另外本机没检测到 Chrome / Edge / Chromium，浏览器兜底这一层是跳过的；装上任意一个可多一次机会。</>
                 )}

@@ -91,6 +91,11 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   （`SharedConfigurable` / `KnowledgeHome` / `VisionChain`），每家的差异写进 `services/agent_backends/` 的适配器；
   适配器要 ops 的东西走 `ops_port`，不 import 业务层。前后端都有守卫（`tests/test_architecture.py`、
   `client/scripts/check-agent-neutral.mjs`），见 [ADR-0064](./docs/decisions/0064-agent-capabilities-not-identities.md)。
+- **Sorftime 的商品详情分两个接口**：`product_detail` 只有标题 / 品牌 / 价格 / 评分，**没有主图组和五点**；
+  主图组（`main_image`）、五点（`description`，`<br>` 分隔）、参数表在 `product_content`。`product_customers_say` 的站点参数叫
+  `site`（别的接口多是 `amz_site`）。返回体都包在 `{doc, data}` 里，测试桩也要照这个形状写（`sorftime_service.unwrap` 只认带 `doc` 的）。
+- **广告词要对着产品核**：关键词类功能不能只看字面相关度，先建产品画像（`insight/product_profile.py`）再逐词核对
+  （`insight/keyword_fit.py`），见 [ADR-0065](./docs/decisions/0065-keyword-strategy-reads-the-product.md)。
 
 ## 想了解这个项目怎么走到今天
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from app.services.insight import keywords as K
+from app.services.insight import keyword_text as KT
 
 
 def _pool(rows):
@@ -165,7 +166,7 @@ def test_misspellings_glued_and_foreign_words_are_not_negated():
     assert K.relevance("yogo mat", core, set())[1] == 1.0
     assert K.relevance("yoga map", core, set())[1] == 0.5          # 3 个字母不做一字之差
     assert K.relevance("mattress", core, set())[1] == 0.0
-    assert K._alien_script("瑜伽垫", core) and not K._alien_script("yoga mat", core)
+    assert KT.alien_script("瑜伽垫", core) and not KT.alien_script("yoga mat", core)
 
 
 def test_traffic_evidence_turns_irrelevant_into_adjacent():
@@ -255,7 +256,8 @@ def test_over_cap_words_get_the_affordable_line_in_bulk_sheet():
     r = plan2["groups"]["exact"][0]
     # 可承受 = 30 × 10% × 20% = 0.6；推荐 3.0 > 0.9 → 超线
     assert r["over_cap"] and r["cap"] == 0.6 and r["suggest"] is None and "可承受 0.60" in r["bid_rule"]
-    facts, doc = K.render({"mode": "keyword", "query": "yoga mat", "price": 30.0, "target_acos": 20}, "yoga mat", "US", "USD",
+    from app.services.insight.keywords_report import render
+    facts, doc = render({"mode": "keyword", "query": "yoga mat", "price": 30.0, "target_acos": 20}, "yoga mat", "US", "USD",
                           {**POS, "stage_why": "x", "price_label": "主流价位（30）"}, plan2, [], {"days": 0}, [])
     bulk = next(s for s in doc["sections"] if s["key"] == "bulk")
     row0 = next(b for b in bulk["blocks"] if b.get("t") == "table")["rows"][0]

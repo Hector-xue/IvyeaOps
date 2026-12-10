@@ -288,6 +288,16 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/ad-audit/adrun0000001", AD_RUN],
   ["/ad-audit/adrun0000001/cancel", () => ((auditStop.adrun0000001 = true), { cancelling: true })],
   ["/insight/kinds", { configured: true, kinds: [] }],
+  // 报告表单的三个选择器：没就绪的也要列出来并灰掉（e2e/keyword-strategy-form.mjs 钉住）
+  ["/insight/options", {
+    sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "" }], default_source: "sorftime",
+    extra_sources: [{ id: "sif", label: "西柚", ready: true, note: "" },
+                    { id: "sellersprite", label: "卖家精灵", ready: false, note: "没配 API Key（系统配置 → 数据源）" }],
+    agents: [{ id: "ivyea", label: "Ivyea Agent", ready: true, note: "", current: true },
+             { id: "claude", label: "Claude Code", ready: true, note: "" },
+             { id: "codex", label: "Codex", ready: false, note: "本机没装 codex 命令" }],
+    current_agent: "ivyea",
+  }],
   ["/insight/jobs", (url: string) => {
     const q = new URLSearchParams(url.split("?")[1] || "");
     const kinds = (q.get("kind") || "").split(",").filter(Boolean);
@@ -1272,6 +1282,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       title: "便携旅行收纳箱", bullets: ["硬壳防摔", "可扩容 8L"], images: [],
       reference_images: ["/art/bg.png"], scrape_source: "sorftime",
       full_images_available: false, browser_available: false,
+      scrape_notes: ["Amazon 直连 5 次都被反爬拦截", "本机没装 Chrome / Chromium，跳过浏览器渲染"],
     }),
     analysis_data: lstFull() ? JSON.stringify({
       ai_analysis: "{\"usp\": [\"硬壳防摔\"]}", image_insights: "图 1：白底正面，硬壳 + 双拉链。\n图 2：侧面厚度约 9cm。",
@@ -2329,8 +2340,8 @@ export function installMockApi(): void {
       data: full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
         : full === "/insight/jobs" && post
-        // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）
-        ? insMeta(INS_DONE.find((j) => j.kind === body.kind && (body.kind !== "playbook" || j.params.mode === (body.params?.mode || "keyword"))) || INS_DONE[0])
+        // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）；请求体留给 e2e 核对
+        ? ((window as any).__lastInsightStart = body, insMeta(INS_DONE.find((j) => j.kind === body.kind && (body.kind !== "playbook" || j.params.mode === (body.params?.mode || "keyword"))) || INS_DONE[0]))
         : full === "/selection/jobs" && post
         ? { ...selMeta(SEL_RUNNING), id: "selnew000001", title: body.name || body.node_id, status: "queued",
             steps: SEL_RUNNING.steps.map((st: any) => ({ ...st, status: "pending", note: "" })) }

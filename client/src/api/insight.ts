@@ -64,6 +64,19 @@ export async function insightKinds(): Promise<{ configured: boolean; kinds: Insi
   return data;
 }
 
+/** 报告表单的选项：主数据源、补充词源、谁来做分析。后端 GET /insight/options。 */
+export interface InsightChoice { id: string; label: string; ready: boolean; note: string; current?: boolean }
+export interface InsightOptions {
+  sources: InsightChoice[]; default_source: string;
+  extra_sources: InsightChoice[];
+  agents: InsightChoice[]; current_agent: string;
+}
+
+export async function insightOptions(): Promise<InsightOptions> {
+  const { data } = await api.get("/insight/options");
+  return data;
+}
+
 export async function insightEstimate(kind: string, params: Record<string, unknown>): Promise<number | null> {
   try {
     const { data } = await api.post("/insight/estimate", { kind, params });

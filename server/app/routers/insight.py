@@ -52,6 +52,22 @@ async def list_kinds(cu: Dict[str, Any] = Depends(require_user_info)) -> Dict[st
                       for k in jobs.KINDS.values() if _allowed(cu, k)]}
 
 
+@router.get("/options")
+async def options(cu: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """关键词策略表单的选项：主数据源、补充词源、谁来做分析（智能体）。普通用户也能读（不含路径、账号）。"""
+    import asyncio
+
+    from app.services.agent_backends import registry
+    from app.services.insight import keyword_sources, keywords
+    _enter(cu)
+    current = registry.current_id()
+    dets = await asyncio.to_thread(registry.detect_all)
+    agents = [{"id": d.id, "label": d.label, "ready": bool(d.ready), "note": "" if d.ready else (d.problem or "未就绪"),
+               "current": d.id == current} for d in dets if d.installed]
+    return {"sources": keyword_sources.options(), "default_source": keyword_sources.DEFAULT,
+            "extra_sources": keywords.extra_source_options(), "agents": agents, "current_agent": current}
+
+
 class JobReq(BaseModel):
     kind: str
     params: Dict[str, Any] = {}

@@ -53,6 +53,8 @@ export interface ScrapeSummary {
   source: string;
   fullImagesAvailable: boolean;
   browserMissing: boolean;
+  /** 采集时每一层为什么没拿到（后端 scrape_notes）。 */
+  notes: string[];
 }
 
 export interface UploadedRef {

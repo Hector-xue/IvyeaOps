@@ -7,6 +7,7 @@
  *   3. AI 分析区把「看图没做全」的原因照实列出，看图结果可展开
  *   4. 文案页：竞品 ASIN 默认带上上次拆过的；拆解面板列出每家标题长度（超 75 标红）、空白点、没做成的部分
  *   5. 乱填 ASIN 有提示；手机宽度不横向溢出
+ *   0. 采集只拿到 1 张图时，提示里写出每一层失败的原因
  *
  * 跑：HARNESS_PORT=5299 node e2e/listing-truth.mjs
  */
@@ -41,6 +42,10 @@ async function run() {
     await waitFor(send, `!!document.querySelector(".lst-project-card")`, "项目列表", 20_000);
     await click(send, ".lst-project-card");
     await waitFor(send, `document.querySelectorAll(".lst-upload-item").length === 3`, "三张产品真值", 20_000);
+
+    // 0：采集只拿到 1 张图时，提示里照实写出每一层为什么没拿到（scrape_notes），不再只说一句「多半被拦了」
+    const callouts = await evaluate(send, `[...document.querySelectorAll(".lst-callout.warn")].map((e) => e.innerText).join("\\n")`);
+    assert.ok(callouts.includes("这次只采到 1 张图") && callouts.includes("Amazon 直连 5 次都被反爬拦截"), callouts);
 
     // 1
     assert.ok((await text(send, ".lst-step")).includes("产品真值"));

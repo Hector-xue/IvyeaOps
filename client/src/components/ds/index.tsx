@@ -195,7 +195,9 @@ function groupStarts<O extends { group?: string }>(options: O[]): Set<number> {
 }
 
 export function Select<T extends string | number>({ value, onChange, options, icon, label, width }: {
-  value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode; sub?: ReactNode; group?: string }[];
+  value: T; onChange: (v: T) => void;
+  /** disabled：列出来但不能选（没就绪的数据源 / 智能体），原因写在 sub 里 */
+  options: { value: T; label: ReactNode; sub?: ReactNode; group?: string; disabled?: boolean }[];
   icon?: string; label?: ReactNode; width?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -218,7 +220,8 @@ export function Select<T extends string | number>({ value, onChange, options, ic
                 {starts.has(i) && <div className="dsx-menu-group" role="presentation">{o.group || "其它"}</div>}
                 <button role="option" aria-selected={o.value === value}
                         className={"dsx-menu-item" + (o.value === value ? " on" : "") + (o.group ? " in-group" : "")}
-                        onClick={() => { onChange(o.value); setOpen(false); }}>
+                        disabled={o.disabled}
+                        onClick={() => { if (!o.disabled) { onChange(o.value); setOpen(false); } }}>
                   <span className="dsx-menu-text">{o.label}{o.sub && <small>{o.sub}</small>}</span>
                   {o.value === value && <Icon name="step-ok" size={14} />}
                 </button>
