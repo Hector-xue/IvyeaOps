@@ -35,6 +35,7 @@ export default function Report({ job, onBack }: { job: JobFull; onBack: () => vo
       </Card>
       <MarketSection r={r} cur={cur} />
       <CompetitionSection r={r} cur={cur} />
+      {r.category_insight && r.category_insight.rows.length > 0 && <InsightSection r={r} />}
       <KeywordSection r={r} cur={cur} />
       <VocSection r={r} />
       <ProfitSection r={r} cur={cur} />
@@ -42,7 +43,8 @@ export default function Report({ job, onBack }: { job: JobFull; onBack: () => vo
       {r.cross && <CrossSection r={r} />}
       <Card title="数据声明">
         <ul className="sel-decl">
-          <li>数据来自 {r.source_label}，金额为站点币种 {cur}；类目数据基于 Top100，长尾分层是每周快照。本次约扣 {r.spent} 点。</li>
+          <li>数据来自 {r.source_label}，金额为站点币种 {cur}；类目数据基于 Top100{r.source_notes?.length ? "" : "，长尾分层是每周快照"}。本次约扣 {r.spent} {r.unit || "点"}。</li>
+          {r.source_notes?.map((n) => <li key={n}>{r.source_label}：{n}</li>)}
           <li>「实测」是数据源原值，「估算」按写明的规则推算，「用户」是你在画像里填的。评分规则写在每一行。</li>
           {r.warnings.map((w, i) => <li key={i} className="sel-muted">取数提示：{w}</li>)}
         </ul>
@@ -187,6 +189,44 @@ function CompetitionSection({ r, cur }: { r: SelectionResult; cur: string }) {
           </table>
         </div>
       </div>
+    </Card>
+  );
+}
+
+/** 整个类目洞察（附加项解锁，例：西柚「类目洞察」）。行是服务端 category_insight.view 排好的，这里只按组摆。
+ *  口径是整个类目、和上面的 Top100 不同，所以单独一张卡、不进打分。 */
+function InsightSection({ r }: { r: SelectionResult }) {
+  const ins = r.category_insight!;
+  const groups = [...new Set(ins.rows.map((x) => x.group))];
+  const bands = ins.ratings.filter((b) => b.sales_share != null);
+  return (
+    <Card title={<SectionTitle n="②" title="整个类目洞察" tip="整个类目（不只 Top100）的集中度、新品、评分门槛和季节；口径和上面不同，不进打分" />}
+          desc={`${ins.month || "最近一个完结月"} · 数据来自 ${r.source_label}`}>
+      <div className="sel-ins-grid">
+        {groups.map((g) => (
+          <div key={g} className="sel-block sel-ins-group">
+            <div className="sel-block-hd">{g}</div>
+            <dl className="sel-ins-list">
+              {ins.rows.filter((x) => x.group === g).map((x) => (
+                <div key={x.label} className="sel-ins-row">
+                  <dt>{x.label}</dt>
+                  <dd><b className="dsx-num">{x.value}</b></dd>
+                  {x.note && <p className="sel-muted sel-ins-note">{x.note}</p>}
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+      {bands.length > 0 && (
+        <div className="sel-block">
+          <div className="sel-block-hd">按评分数分档的销量占比<InfoTip>每一档商品拿走了整个类目多少销量；右边小字是这一档的商品数占比。评论少的档位销量占比高，说明新链接也卖得动。</InfoTip></div>
+          <HBars rows={bands.map((b) => ({
+            key: `${b.lo}-${b.hi}`, label: b.hi == null ? `${fmtInt(b.lo)} 以上` : `${fmtInt(b.lo)}–${fmtInt(b.hi)}`,
+            value: b.sales_share, text: fmtPct(b.sales_share), sub: `商品 ${fmtPct(b.count_share)}`,
+          }))} />
+        </div>
+      )}
     </Card>
   );
 }
@@ -398,7 +438,7 @@ export function ReportPlaceholder({ job, onBack, onCancel }: { job: JobFull; onB
       <div className="sel-head-main">
         <button type="button" className="sel-back" onClick={onBack} aria-label="返回"><Icon name="chev-up" size={16} /></button>
         <div className="sel-head-titles">
-          <div className="sel-head-kicker">{job.input.site} · 节点 {job.input.node_id} · 预计约 {job.estimate} 点</div>
+          <div className="sel-head-kicker">{job.input.site} · 节点 {job.input.node_id} · 预计约 {job.estimate} {job.unit || "点"}</div>
           <h2>{job.title}</h2>
         </div>
         {running && <Button kind="ghost" icon="stop" onClick={onCancel}>停止</Button>}

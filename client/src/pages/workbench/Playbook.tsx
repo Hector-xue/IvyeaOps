@@ -21,10 +21,11 @@ import {
   extractCsvBlock,
   relativeTime,
 } from "../../lib/reportFormat";
-import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
+import { getDataSource, setDataSource, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
-import { useCrossCheck } from "../../components/CrossCheck";
+import { useAllSources } from "../../components/CrossCheck";
+import { allSourcesChoice } from "../../lib/sourceScope";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import { FLAG_URL, currencyOf } from "../../lib/marketplaces";
 import DeepAnalysisPanel, { type DeepAnalysisType } from "../../components/DeepAnalysisPanel";
@@ -108,14 +109,19 @@ export default function Playbook() {
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [marketplace, setMarketplace] = useState("US");
-  const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const [pickedSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const [agent, setAgent] = useState("");          // "" = 跟随全局智能体
   const agentOpts = useInsightOptions();
-  const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
+  // 数据源下拉第一项「全部已接的」（ADR-0072）：第一家能用的出报告，其余已接的一起核对核心数字；选某一家 = 只用它
+  const all = useAllSources("playbook", mode);
+  const sourceList = useDataSources();
+  const firstReady = sourceList.map((s) => dataSourceMeta(s.id, "playbook")).find((m) => m.ready)?.id;
+  const allChoice = allSourcesChoice(dataSourceMeta(firstReady ?? pickedSource, "playbook").name, all.usable.length);
+  const allOn = all.on && allChoice.ready && !!firstReady;
+  const dataSource: DataSourceId = allOn && firstReady ? firstReady : pickedSource;
+  const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); all.setOn(false); };
   const dsReady = dataSourceMeta(dataSource, "playbook").ready;
-  const cc = useCrossCheck("playbook", dataSource, dataSourceMeta(dataSource, "playbook").name, mode);
   const [cross, setCross] = useState<CrossState | null>(null);
-  const submitting = useRef(false);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState<ProgressItem | null>(null);
@@ -188,24 +194,18 @@ export default function Playbook() {
   const handleSubmit = async () => {
     if (!query.trim() || !priceOk || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
-    // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成。
-    // 等待期间 phase 还没变，双击 / 连按回车会再进来一次：先同步上锁
-    if (submitting.current) return;
-    submitting.current = true;
-    let crossSources: string[] | null;
-    // 新流程的利润 / 出价只来自一家，不做交叉验证（比对放在市场调研）：不弹「只用一家 / 交叉验证」
-    try { crossSources = viaInsight ? [] : await cc.resolve(); } finally { submitting.current = false; }
-    if (crossSources === null) return;
+    // 「全部已接的」= 其余已接的几家一起核对核心数字；选了某一家 = 只用它（ADR-0072）。
+    // 利润 / 出价仍只用出报告那一家算，交叉验证单列一节（以前新流程不做，用户在下拉里找不到「全部」以为没法比）
+    const crossSources = allOn ? all.crossFor(dataSource) : [];
     if (viaInsight) {
       setErrorMsg("");
       setReport("");
       setWarnings([]);
       setPhase("idle");
       try {
-        // 交叉验证在打法里不做：打法的数（利润 / 出价）只来自一家，比对放在市场调研
         const meta = await insightStart("playbook", {
           mode, query: query.trim(), site: marketplace,
-          price: price.trim() || null, cost: cost.trim() || null, agent,
+          price: price.trim() || null, cost: cost.trim() || null, agent, cross_sources: crossSources,
         });
         setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
         setJobRunning(true);
@@ -429,7 +429,6 @@ export default function Playbook() {
 
   return (
     <div className="market-page mkx dsx-enter">
-      {cc.dialog}
       <PageHeader title="打法推荐"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>{viaInsight ? "给一个产品，算清利润、广告打不打得平、每个词出多少价" : "给一个产品和目标售价，生成纯白帽的站内打法手册"}</MetaItem>}
         actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistoryOpen)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
@@ -440,7 +439,8 @@ export default function Playbook() {
             { value: "keyword", label: "产品名 / 类目词" }, { value: "asin", label: "竞品 ASIN" },
           ]} />
           <div className="mkx-src">
-            <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="playbook" />
+            <DataSourcePicker value={pickedSource} onChange={changeDataSource} disabled={isRunning} surface="playbook"
+                              all={{ on: allOn, choice: allChoice, onPick: () => all.setOn(true) }} />
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
@@ -485,7 +485,6 @@ export default function Playbook() {
             <Button kind="danger" onClick={handleStop}>停止</Button>
           ) : (
             <>
-              {!viaInsight && cc.chip}
               <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !priceOk || !dsReady || (viaInsight && jobRunning)}
                       title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "playbook").name}」当前不可用`
                         : viaInsight && jobRunning ? "上一份还在生成，等它跑完（或在下面停止）再开新的" : undefined}>生成打法</Button>

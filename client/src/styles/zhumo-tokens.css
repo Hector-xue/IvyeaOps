@@ -38,6 +38,8 @@
   --lc-c-accent: 200 16 46;       /* 「需要你处理」的红：偏玫红，和朱分得开 */
 
   /* —— 朱墨自己的原料 —— */
+  /* Logo：枯叶深棕（上亮下深，和原图的立体感一致）。朱留给数据和小记号，墨色的 Logo 维护者觉得怪（2026-12-10） */
+  --x-logo-tint: linear-gradient(150deg, #b08350, #5a3a1f 70%);
   --zm-obsidian: #141518;
   --zm-obsidian-2: #2a2c31;
   --zm-vermilion: #ff4522;

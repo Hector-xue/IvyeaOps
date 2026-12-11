@@ -5,11 +5,13 @@ AI 只在这些数上写打法正文。
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
 from app.services.insight import ai, common as C, doc as D, fetch, jobs, metrics as M
-from app.services.insight.market import SOURCE, _insert_ai
+from app.services.insight import cross as X
+from app.services.insight.market import SOURCE, _cross, _insert_ai
 from app.services.selection import parse as SP
 from app.services.selection import sop
 
@@ -28,7 +30,9 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
     query = C.asin(p.get("query") or p.get("asin")) if mode == "asin" else C.keyword(p.get("query") or p.get("keyword"))
     return {"mode": mode, "query": query, "site": C.site(p.get("site") or p.get("marketplace")),
             "price": C.opt_number(p.get("price"), "目标售价", 0.01, 100000),
-            "cost": C.opt_number(p.get("cost"), "单件采购 + 头程", 0, 100000)}
+            "cost": C.opt_number(p.get("cost"), "单件采购 + 头程", 0, 100000),
+            # 交叉验证（数据源选「全部已接的」时页面展开成这几家，ADR-0072）
+            "cross_sources": [str(x) for x in (p.get("cross_sources") or []) if str(x).strip()][:4]}
 
 
 def _estimate(p: Dict[str, Any]) -> int:
@@ -41,6 +45,16 @@ def _estimate(p: Dict[str, Any]) -> int:
 
 
 async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
+    """交叉验证和主取数并行（各家各取各的）；主流程出错 / 被停止就把它一起收掉。"""
+    task = asyncio.create_task(_cross(ctx, p["mode"], p["query"], p["site"], p.get("cross_sources") or []))
+    try:
+        return await _run(ctx, p, task)
+    finally:
+        if not task.done():
+            task.cancel()
+
+
+async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: "asyncio.Task") -> Dict[str, Any]:
     site = p["site"]
     cur = C.currency(site)
     async with fetch.Session.open(on_spent=ctx.spent) as s:
@@ -93,6 +107,9 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     facts, doc = build(p, kw, site, cur, detail, trend, ext, serp, report, prods, sourcing, bench,
                        fetch.text(cat_rows[0].get("category_name")) if cat_rows else "")
     ctx.step("compute", "ok")
+    cross = await cross_task
+    if cross:
+        facts["交叉验证"] = X.facts(cross)
     ctx.step("ai", "running")
     res = await ai.interpret(
         "你是亚马逊运营总监，给执行团队写一份纯白帽的新品打法。上面的利润、ACoS、出价、预算、时间线都是程序算好的，你负责把它们串成能执行的打法。",
@@ -102,12 +119,14 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         facts, limit=1200)
     ctx.step("ai", "ok" if res["text"] else "error", res.get("error") or "")
     _insert_ai(doc, res)
+    if cross:
+        doc["sections"].append(X.section(cross))
     doc["sections"].append(C.declaration(SOURCE, spent, calls, [
         f"佣金按 {REFERRAL_RATE:g}% 估（竞品模式用竞品的实际比例）；头程没填时按 FBA 费 × {FREIGHT_RATIO:g} 估；"
         f"目标 ACoS = 盈亏平衡 × {TARGET_OF_BREAKEVEN:g}。",
         "金额单位是站点币种 " + cur + "。"]))
     doc["meta"] = f"数据源 {SOURCE} · 站点 {site} · 约扣 {spent} 点" + (f" · AI {res['provider']}" if res.get("provider") else "")
-    return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
+    return {"doc": doc, "facts": facts, "ai": res, "cross": cross, "calls": calls, "spent": spent}
 
 
 def main_keyword(rows: List[Dict[str, Any]]) -> str:

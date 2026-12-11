@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from app.services.selection import fx, sop, sources
+from app.services.selection import category_insight, fx, sop, sources
 
 logger = logging.getLogger("ivyea.services.selection.engine")
 
@@ -25,9 +25,12 @@ MAX_CONCURRENT = 2
 HISTORY_MAX = 60
 AI_TIMEOUT_S = 300.0
 
+#: (key, 标题[, 要哪项能力])。带能力的步骤只在这次有这项能力时出现（例：勾了附加项才有的「类目洞察」），
+#: 免得每份报告都挂一行「跳过」。
 STEPS: List[tuple] = [
     ("market", "市场体检"),
     ("competition", "竞争格局"),
+    ("insight", "整个类目洞察", "category_insight"),
     ("keywords", "需求与流量"),
     ("voc", "差异化机会"),
     ("profit", "利润测算"),
@@ -80,24 +83,35 @@ def _valid_id(job_id: str) -> bool:
 
 # ── 对外接口 ─────────────────────────────────────────────────────────────────
 
+def steps_for(caps: Any) -> List[Dict[str, Any]]:
+    """这次任务的步骤：要某项能力的步骤只在有这项能力时出现。"""
+    have = set(caps or ())
+    return [{"key": st[0], "title": st[1], "status": "pending", "note": ""} for st in STEPS
+            if len(st) < 3 or st[2] in have]
+
+
 def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[str, Any],
            candidate: Optional[Dict[str, Any]] = None, source: Optional[str] = None,
-           agent: str = "") -> Dict[str, Any]:
-    """建任务并立刻在后台开跑。数据源没配抛 RuntimeError。"""
+           agent: str = "", cross: bool = True) -> Dict[str, Any]:
+    """建任务并立刻在后台开跑。数据源没配抛 RuntimeError。
+
+    cross：要不要拿其余已接的数据源交叉验证（页面选「全部已接的」= 要，选了某一家 = 只用那一家）。"""
     source = source or sources.primary()
     if not source:
-        raise RuntimeError("选品需要 Sorftime 的类目数据：到 系统配置 → 市场数据 填 Sorftime Key")
+        raise RuntimeError("选品需要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），"
+                           "或在「系统配置 → 数据源」接入 Helium 10 / 西柚")
+    caps = sources.capabilities_for(source, profile.get("options"))
     base = root_dir()
     job_id = uuid.uuid4().hex[:12]
     meta = {
         "id": job_id, "status": "queued", "created_at": _now(), "started_at": None, "finished_at": None,
-        "error": None, "source": source, "source_label": sources.LABELS.get(source, source),
+        "error": None, "source": source, "source_label": sources.LABELS.get(source, source), "cross": bool(cross),
         "title": name or node_id,
         "input": {"node_id": node_id, "name": name, "keyword": keyword, "site": site,
                   "currency": fx.currency_of(site), "profile": profile, "candidate": candidate,
                   "agent": agent},
-        "steps": [{"key": k, "title": t, "status": "pending", "note": ""} for k, t in STEPS],
-        "spent": 0, "estimate": sources.estimate_cost(profile), "verdict": None, "total": None,
+        "steps": steps_for(caps),
+        "spent": 0, "estimate": sources.estimate_cost(profile, source), "unit": sources.REGISTRY[source].unit, "verdict": None, "total": None,
     }
     jd = base / job_id
     _write_json(jd / "meta.json", meta)
@@ -257,6 +271,24 @@ def _recent_patents(items: List[Dict[str, Any]], years: int = 5) -> int:
     return count
 
 
+async def _cross_step(ctx: Any, meta: Dict[str, Any], result: Dict[str, Any], main_kw: str, site: str) -> None:
+    """⑦ 交叉验证：已接的每家按统一口径取一遍主关键词的核心指标，程序比对（主数据源那家排第一）。"""
+    ctx.step("cross", "running")
+    try:
+        from app.services import cross_source
+        ids = cross_source.all_ids("keyword", first_label=meta["source_label"])
+        if len(ids) >= 2 and main_kw:
+            snaps = await cross_source.collect(ids, "keyword", main_kw, site)
+            result["cross"] = cross_source.compare(snaps, "keyword")
+            ok = result["cross"]["ok_sources"]
+            ctx.step("cross", "ok" if ok >= 2 else "partial", f"{ok}/{len(ids)} 家取到数据")
+        else:
+            ctx.step("cross", "skipped", "只配了一个能比对的数据源")
+    except Exception as exc:  # noqa: BLE001 — 交叉验证是附加信息
+        logger.warning("选品交叉验证失败", exc_info=True)
+        ctx.step("cross", "error", str(exc)[:200])
+
+
 async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
     meta = ctx.meta
     inp = meta["input"]
@@ -264,9 +296,9 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
     warnings: List[str] = []
     result: Dict[str, Any] = {"version": 1, "input": inp, "source": meta["source"],
                               "source_label": meta["source_label"], "generated_at": None}
-    caps = set(sources.CAPABILITIES.get(meta["source"], ()))
+    caps = set(sources.capabilities_for(meta["source"], profile.get("options")))
 
-    async with sources.open_session(meta["source"]) as s:
+    async with sources.open_session(meta["source"], profile.get("options")) as s:
         candidate = inp.get("candidate") or None
         if not candidate and inp.get("name"):
             candidate = await s.candidate_for(node, inp["name"], site)
@@ -333,6 +365,17 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         }
         result["competitors"] = products
 
+        # ②½ 整个类目洞察（附加项解锁；口径和 Top100 不同，单独成一节、不进打分，见 category_insight.py）
+        result["category_insight"] = None
+        if "category_insight" in caps:
+            ctx.step("insight", "running")
+            data, errs = await s.category_insight(node, site)
+            warnings += errs
+            view = category_insight.view(data)
+            result["category_insight"] = view if view["rows"] else None
+            ctx.step("insight", "ok" if view["rows"] and not errs else ("partial" if view["rows"] else "error"),
+                     "；".join(errs)[:300])
+
         # ③ 需求与流量
         ctx.step("keywords", "running")
         cat_kws, err1 = await s.category_keywords(node, site)
@@ -364,7 +407,7 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         top_n = int(profile.get("voc_top") or 0)
         if top_n <= 0 or "voc" not in caps:
             result["voc"] = {"pains": [], "drivers": [], "products_covered": 0, "summaries": []}
-            ctx.step("voc", "skipped", "画像里关掉了买家声音" if top_n <= 0 else "数据源没有这项数据")
+            ctx.step("voc", "skipped", "画像里关掉了买家声音" if top_n <= 0 else f"{meta['source_label']} 没有这项数据")
         else:
             ranked = sorted((p for p in products if p.get("units") is not None), key=lambda p: p["units"], reverse=True)
             asins = [p["asin"] for p in ranked[:top_n]]
@@ -378,7 +421,10 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         # ⑤ 利润测算
         ctx.step("profit", "running")
         term = detail.get("keyword_cn") or main_kw
-        items, err = (await s.sourcing(term)) if (term and "sourcing" in caps) else ([], "没有可用的货源搜索词")
+        if "sourcing" not in caps:
+            items, err = [], f"{meta['source_label']} 没有 1688 货源价，采购价按画像里填的算"
+        else:
+            items, err = (await s.sourcing(term)) if term else ([], "没有可用的货源搜索词")
         if err:
             warnings.append(err)
         cny_market = sop.trimmed_median([i["price_cny"] for i in items])
@@ -386,7 +432,8 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         profit = sop.profit_model(
             profile=profile, band=band, all_products=products, purchase_cny_market=cny_market,
             fx_cny_per_unit=rate["rate"], keyword=detail, return_rate=report.get("return_rate"),
-            new6m_avg_units=new6m.get("avg_units"))
+            new6m_avg_units=new6m.get("avg_units"),
+            no_sourcing="" if "sourcing" in caps else f"{meta['source_label']} 没有 1688 货源价")
         result["sourcing"] = {"term": term, "items": items[:20], "median_cny": cny_market, "fx": rate}
         result["profit"] = profit
         note = "；".join(profit["missing"]) if profit["missing"] else ("用的是旧汇率" if rate["stale"] else "")
@@ -402,26 +449,16 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
             ctx.step("risk", "ok" if err is None else "error", err or f"{len(pats)} 件相关专利")
         else:
             result["risk"] = {"patents": [], "patents_checked": False, "recent_patents": None}
-            ctx.step("risk", "partial", "没查专利（画像里关掉了）" if not profile.get("patents") else "没查专利")
+            ctx.step("risk", "partial", "没查专利（画像里关掉了）" if not profile.get("patents")
+                     else ("没查专利" if "patents" in caps else f"{meta['source_label']} 没有专利检索"))
         meta["spent"] = s.spent()
 
     # ⑦ 交叉验证（各家统一口径的关键词指标）
-    ctx.step("cross", "running")
     result["cross"] = None
-    try:
-        from app.services import cross_source
-        ready = [x["id"] for x in cross_source.configured("market") if "keyword" in x.get("modes", [])]
-        ids = ([meta["source"]] if meta["source"] in ready else []) + [x for x in ready if x != meta["source"]]
-        if len(ids) >= 2 and main_kw:
-            snaps = await cross_source.collect(ids, "keyword", main_kw, site)
-            result["cross"] = cross_source.compare(snaps, "keyword")
-            ok = result["cross"]["ok_sources"]
-            ctx.step("cross", "ok" if ok >= 2 else "partial", f"{ok}/{len(ids)} 家取到数据")
-        else:
-            ctx.step("cross", "skipped", "只配了一个能比对的数据源")
-    except Exception as exc:  # noqa: BLE001 — 交叉验证是附加信息
-        logger.warning("选品交叉验证失败", exc_info=True)
-        ctx.step("cross", "error", str(exc)[:200])
+    if not meta.get("cross", True):          # 老任务没有这个字段：当时都做交叉验证
+        ctx.step("cross", "skipped", f"只用 {meta['source_label']}（数据源选「全部已接的」才做交叉验证）")
+    else:
+        await _cross_step(ctx, meta, result, main_kw, site)
 
     # ⑧ 评分结论
     ctx.step("score", "running")
@@ -454,6 +491,10 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
     result["warnings"] = [w for w in dict.fromkeys(warnings) if w][:20]
     result["generated_at"] = _now()
     result["spent"] = meta["spent"]
+    # 扣的是什么（点 / 次 / 积分）、这家和 Sorftime 口径不同的地方：报告页照实写
+    spec = sources.REGISTRY.get(meta["source"])
+    result["unit"] = spec.unit if spec else "点"
+    result["source_notes"] = list(spec.notes) if spec else []
     return result
 
 
@@ -483,6 +524,7 @@ def _facts(result: Dict[str, Any]) -> Dict[str, Any]:
                "三档月销": [f"{s['label']} {s['units']} 件/月，月利润 {s['monthly_profit']}" for s in result["profit"]["scenarios"]],
                "首批资金": result["profit"]["first_batch_capital"], "回本月数": result["profit"]["payback_months"],
                "缺项": result["profit"]["missing"]},
+        "整个类目洞察": category_insight.facts(result.get("category_insight")),
         "近5年相关专利": (result.get("risk") or {}).get("recent_patents"),
         "专利样例": [p["title"] for p in (result.get("risk") or {}).get("patents", [])[:5]],
     }
@@ -497,7 +539,8 @@ async def _ai(result: Dict[str, Any], agent: str = "") -> Dict[str, Any]:
         "## 差异化方向\n（3~5 条，每条对应一个具体的买家痛点或价格带空档，写清楚改什么、依据哪个数）\n"
         "## 定价与卖点\n## 主要风险与需要人工核实的事\n（专利、认证、季节、估算项）\n"
         "## 下一步行动\n（编号列表 1. 2. 3.，不要用 [ ] 勾选框：打样、测款数量、首批备货、需要补的数据）\n"
-        "规则：只引用下面给出的数字，没有的数不要编；不要承诺销量或利润；总长不超过 900 字。\n\n"
+        "规则：只引用下面给出的数字，没有的数不要编；不要承诺销量或利润；总长不超过 900 字。"
+        "「整个类目洞察」是整个类目的口径（不只 Top100），引用时写明，别和 Top100 的数混成一个口径。\n\n"
         f"事实：\n{facts}"
     )
     try:

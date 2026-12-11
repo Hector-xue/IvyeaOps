@@ -37,7 +37,7 @@ export function SourcePicker({ opts, value, onChange, list: own }: {
   return (
     <Select<string> icon="report" value={value} onChange={onChange}
       label={<><span className="dsx-picker-cap">数据源</span>{list.find((s) => s.id === value)?.label || value}</>}
-      options={list.map((s) => ({ value: s.id, label: s.label, disabled: !s.ready, sub: s.ready ? undefined : s.note }))} />
+      options={list.map((s) => ({ value: s.id, label: s.label, disabled: !s.ready, sub: s.ready ? s.sub : s.note }))} />
   );
 }
 

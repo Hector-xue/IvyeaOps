@@ -86,6 +86,10 @@ def to_markdown(r: Dict[str, Any]) -> str:
         [[p["rank"], p["asin"], p["brand"], fmt_num(p["price"], 2), fmt_num(p["units"]), fmt_num(p["rating"], 1),
           fmt_num(p["reviews"]), p["online_date"]] for p in (r.get("competitors") or [])[:15]])]
 
+    ins = r.get("category_insight") or {}
+    if ins.get("rows"):
+        lines += [f"## 整个类目洞察（{ins.get('month') or '最近一个完结月'}，整个类目口径，不进打分）", "",
+                  _table(["方面", "指标", "数值", "说明"], [[x["group"], x["label"], x["value"], x["note"]] for x in ins["rows"]]), ""]
     season = kw.get("season") or {}
     detail = kw.get("detail") or {}
     lines += ["## ③ 需求与流量", "", _table(["指标", "数值"], [
@@ -190,6 +194,11 @@ def to_xlsx(r: Dict[str, Any]) -> bytes:
     sheet("关键词", ["关键词", "中文", "类型", "月搜索", "CPC", "点击转化%", "理论ACoS%", "词数"],
           [[k["keyword"], k.get("keyword_cn"), k.get("kind"), k.get("search_volume"), k.get("cpc"),
             k.get("click_conversion"), k.get("acos"), k.get("words")] for k in kw.get("category_keywords") or []])
+    ins = r.get("category_insight") or {}
+    if ins.get("rows"):
+        sheet("类目洞察", ["方面", "指标", "数值", "说明"], [[x["group"], x["label"], x["value"], x["note"]] for x in ins["rows"]]
+              + [["评分数分档", f"{fmt_num(b['lo'])}~{fmt_num(b['hi']) if b['hi'] is not None else '以上'}",
+                  f"销量 {fmt_pct(b['sales_share'])}", f"商品 {fmt_pct(b['count_share'])}"] for b in ins.get("ratings") or []])
     sheet("关键词趋势", ["月份", "搜索量"], [[t["month"], t["volume"]] for t in kw.get("trend") or []])
     sheet("类目趋势", ["月份", "Top100月销量"], [[t["month"], t["units"]] for t in (r.get("market") or {}).get("trend") or []])
     voc = r.get("voc") or {}
@@ -310,6 +319,13 @@ def to_html(r: Dict[str, Any]) -> str:
     peaks = season.get("peaks") or []
     peak_text = "、".join(MONTH_ZH.get(str(m), str(m)) for m in peaks) or (
         "无明显旺季" if season.get("ratio") is not None else season.get("reason") or "没判")
+    ins = r.get("category_insight") or {}
+    if ins.get("rows"):
+        body.append(kit.section(
+            "整个类目洞察",
+            kit.table(["方面", "指标", "数值", "说明"],
+                      [[x["group"], x["label"], x["value"], kit.Cell(x["note"], "muted")] for x in ins["rows"]], num_cols=(2,)),
+            desc=f"{ins.get('month') or '最近一个完结月'} · 整个类目（不只 Top100），口径和上面的 Top100 不同，不进打分"))
     body.append(kit.section(
         "需求与流量",
         kit.stats([("主关键词月搜索量", fmt_num(detail.get("search_volume")), kw.get("main") or ""),

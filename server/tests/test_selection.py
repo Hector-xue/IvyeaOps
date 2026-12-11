@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.selection import engine, export, fx, parse, sop, sources
+from app.services.selection import engine, export, fx, parse, sop, source_sorftime, sources
 from app.core.errors import ServiceError
 
 FIX = Path(__file__).parent / "fixtures" / "selection"
@@ -289,7 +289,7 @@ def test_discover_maps_filters_and_stops_on_short_page(monkeypatch):
     calls = []
     page = _fx("candidates_broad")           # 4 行，不满 20 → 只翻一页
     monkeypatch.setattr(st, "_safe_call", _fake_safe_call(lambda t, a: page, calls))
-    s = sources.SorftimeSelection(client=None)
+    s = source_sorftime.SorftimeSelection(client=None)
     items, errors = asyncio.run(s.discover("filter", "", "UK", {"top3_max": 50.0, "price_min": 15.5}, pages=3))
     assert len(items) == 4 and errors == []
     tool, args = calls[0]
@@ -301,7 +301,7 @@ def test_discover_maps_filters_and_stops_on_short_page(monkeypatch):
 def test_prose_answer_is_not_data(monkeypatch):
     from app.services import sorftime_service as st
     monkeypatch.setattr(st, "_safe_call", _fake_safe_call(lambda t, a: "# 操作说明 …", []))
-    s = sources.SorftimeSelection(client=None)
+    s = source_sorftime.SorftimeSelection(client=None)
     data, err = asyncio.run(s._call("product_financial_analysis", {}))
     assert data is None and "不是数据" in err and s.spent() == 0
 
@@ -373,10 +373,40 @@ def iso(tmp_path, monkeypatch):
 
 def _use_session(monkeypatch, session):
     @asynccontextmanager
-    async def fake_open(source):
+    async def fake_open(source, picked=()):
         yield session
     monkeypatch.setattr(sources, "open_session", fake_open)
     monkeypatch.setattr(sources, "primary", lambda: "sorftime")
+
+
+def test_job_cross_only_when_all_sources(iso, monkeypatch):
+    """数据源选「全部已接的」（默认）才交叉验证，主数据源那家排第一；选了某一家就跳过、不去扣别家的额度（ADR-0072）。"""
+    from app.services import cross_source
+    _use_session(monkeypatch, FakeSession())
+    monkeypatch.setattr(cross_source, "configured", lambda surface="market": [
+        {"id": "custom:helium10", "label": "Helium 10", "modes": ["keyword"]},
+        {"id": "sorftime", "label": "Sorftime", "modes": ["keyword", "asin"]}])
+    asked = []
+
+    async def collect(ids, mode, query, site, on_done=None):
+        asked.append(ids)
+        return [{"source": i, "label": i, "metrics": {"search_volume": 1000}} for i in ids]
+    monkeypatch.setattr(cross_source, "collect", collect)
+
+    async def go(cross):
+        meta = engine.create(node_id="3736921", name="Baking Mats", keyword="silicone baking mat", site="US",
+                             profile=sop.merge_profile({}), candidate=None, cross=cross)
+        await engine._tasks[meta["id"]]
+        return engine.get(meta["id"])
+
+    one = asyncio.run(go(False))
+    step = next(s for s in one["steps"] if s["key"] == "cross")
+    assert step["status"] == "skipped" and "全部已接的" in step["note"] and asked == []
+    both = asyncio.run(go(True))
+    step = next(s for s in both["steps"] if s["key"] == "cross")
+    assert step["status"] == "ok" and asked == [["sorftime", "custom:helium10"]]
+    # 全量跑时任务目录可能被别的用例改到共用位置：建的两条删掉，别让后面数任务的用例多数出两条
+    assert engine.delete(one["id"]) and engine.delete(both["id"])
 
 
 def test_job_runs_end_to_end_without_ai(iso, monkeypatch):

@@ -80,6 +80,11 @@ const CAPS: {
     id: "home_product_trend_series", kind: "series", label: "ASIN 销量趋势",
     hint: "时间序列，同上。", testHint: "填一个 ASIN", rowFields: ["day", "value"],
   },
+  {
+    id: "home_market_sales_series", kind: "series", label: "市场销量走势",
+    hint: "类目 / 市场总销量的按月历史，看板「导入历史」用它填类目总销量。", testHint: "填一个关键词",
+    rowFields: ["day", "value"],
+  },
 ];
 
 const SURFACES: { id: string; label: string; requires: string }[] = [
@@ -88,7 +93,7 @@ const SURFACES: { id: string; label: string; requires: string }[] = [
   { id: "playbook", label: "打法推荐", requires: "keyword_pipeline" },
 ];
 
-const PLACEHOLDERS = "{keyword} {query} {asin} {marketplace} {month} {month_dash} {today} {top_n}";
+const PLACEHOLDERS = "{keyword} {query} {asin} {marketplace} {month} {month_dash} {month_first} {today} {top_n}";
 
 function blank(): CustomDataSource {
   return {

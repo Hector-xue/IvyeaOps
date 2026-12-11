@@ -61,6 +61,15 @@ export const WEIGHT_OPTIONS: WeightOption[] = [
   { id: "bold", label: "加粗", value: 600 },
 ];
 
+// Logo 配色：默认跟随主题（主题表里每套声明 brand / accent / ink，见 lib/themes 的 ThemeDef.logo）；
+// 想在任何主题下都看品牌原色就锁定。锁定 = <html data-logo-lock="brand">，styles/brand-logo.css 认它。
+export type LogoPref = "theme" | "brand";
+export const LOGO_OPTIONS: { id: LogoPref; label: string }[] = [
+  { id: "theme", label: "跟随主题（默认）" },
+  { id: "brand", label: "始终品牌原色" },
+];
+
+const LOGO_KEY = "ivyea-ops.ui.logo";
 const FONT_KEY = "ivyea-ops.ui.font";
 const ZOOM_KEY = "ivyea-ops.ui.zoom";
 const WEIGHT_KEY = "ivyea-ops.ui.weight";
@@ -114,9 +123,27 @@ export function applyWeight(value: number, persist = true): void {
   if (persist) emit();
 }
 
-/** render 之前调用（main.tsx），按持久化偏好设 --font / --ui-zoom / --ui-weight，防闪烁。 */
+export function getLogoPref(): LogoPref {
+  try {
+    return localStorage.getItem(LOGO_KEY) === "brand" ? "brand" : "theme";
+  } catch {
+    return "theme";
+  }
+}
+
+/** 应用 Logo 配色偏好。"theme" = 摘掉锁定，按主题声明的配色走。 */
+export function applyLogo(pref: LogoPref, persist = true): void {
+  const root = document.documentElement;
+  if (pref === "brand") root.setAttribute("data-logo-lock", "brand");
+  else root.removeAttribute("data-logo-lock");
+  if (persist) { try { localStorage.setItem(LOGO_KEY, pref); } catch { /* noop */ } }
+  if (persist) emit();
+}
+
+/** render 之前调用（main.tsx），按持久化偏好设 --font / --ui-zoom / --ui-weight / Logo 锁定，防闪烁。 */
 export function applyAppearance(): void {
   applyFont(getFontId(), false);
   applyZoom(getZoom(), false);
   applyWeight(getWeight(), false);
+  applyLogo(getLogoPref(), false);
 }

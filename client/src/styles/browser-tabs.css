@@ -9,15 +9,18 @@
  *   整行正中；右侧工具太宽时那一栏按内容撑开，标签往左让，不会互相盖住（useHeaderFit 的收紧照旧）。
  * · 底线画在页头的 ::after 上，不用 border：标签条是横滑容器，会把伸出去的部分裁掉，选中那张要
  *   盖住底线只能靠层级压（标签条 z-index 1，选中那张 2）。
- * · 页头整条是一层很淡的灰（标签条），选中那张是页面底色 —— 浏览器就是这么分「这页」和「别的页」的。
+ * · 页头底色**不改**：每套主题原来是什么颜色还是什么颜色（2026-12-10 用户：「颜色恢复就行」）。
+ *   灰底标签条只有朱墨有（朱墨自己的长相）；其它主题的标签条就是页头原来的底色，选中那张靠边线、顶部投影和两只脚区分。
+ *   守卫：test_theme_registry.test_tab_strip_color_only_in_zhumo。
  * · 颜色全走 --x-*，所以浅色 / 深色、每套主题自动对；主题想换底线色就给 --bt-line。 */
 
 .dsx-head.has-tabs {
-  --bt-strip: color-mix(in srgb, var(--x-ink) 3.5%, var(--x-canvas, #fff));
+  --bt-strip: var(--x-canvas, #fff);      /* = 页头原来的底色：脚下面垫的那层要和它一样 */
   --bt-page: var(--x-canvas, #fff);
   --bt-r: 10px;
 }
-.content .dsx-head.has-tabs { background: color-mix(in srgb, var(--bt-strip) 92%, transparent); }
+/* 灰底标签条：只有朱墨（2026-12-10 做朱墨时错写成了全主题，常春藤等页头变灰） */
+html[data-family="zhumo"] .content .dsx-head.has-tabs { background: color-mix(in srgb, var(--bt-strip) 92%, transparent); }
 
 /* 底线画在 .dsx-head-row 的 ::after 上：和没有标签的页头（行的 border-bottom）一样落在左右内边距以内，
    不伸到侧栏边上（2026-12-10 用户：「带标签的页头横线顶到侧边栏的竖线」，以前画在整个页头上）。
@@ -49,22 +52,35 @@
 .dsx-head.has-tabs .dsx-tab.on {
   background: var(--bt-page); border-color: var(--bt-line, var(--x-line)); color: var(--x-ink);
   height: 39px; margin-bottom: 0; z-index: 2;      /* 多 1px：盖住底线 */
+  /* 线色常是半透明（朱墨 12% 墨）：边框要和底线一样叠在标签条上，不能叠在白底上（不然边框比底线浅一截） */
+  background-clip: padding-box;
   box-shadow: 0 -1px 6px color-mix(in srgb, var(--x-ink) 5%, transparent);
 }
-/* 两只脚：外凹的圆角，把选中那张和底线接起来 */
+/* 两只脚：外凹的圆角，把选中那张的边框和底线接成一条线。
+   几何要严丝合缝：脚的右（左）缘贴着标签的内边距边，弧线画在半径 r-1 … r 之间 —— 这样弧在顶端的竖直切线
+   正好落在标签自己 1px 边框那一列上，两者是同一条线往外一弯。
+   以前弧线在 r±0.5、脚再往外挪 1px，弧顶的竖线和标签边框差了 1px，看上去每个下角都有两条并排的竖线
+   （Windows 125% 缩放下尤其明显，2026-12-10 用户截图放大确认）。整数停点也避免缩放时糊成两道。
+   弧线下面垫一层不透明的标签条底色：线色半透明时，弧线不然会叠在标签阴影上、和底线重叠处叠两层，比底线深。 */
 .dsx-head.has-tabs .dsx-tab.on::before,
 .dsx-head.has-tabs .dsx-tab.on::after {
   content: ""; position: absolute; bottom: 0; width: var(--bt-r); height: var(--bt-r); pointer-events: none;
 }
 .dsx-head.has-tabs .dsx-tab.on::before {
-  left: calc(-1 * var(--bt-r) - 1px);
-  background: radial-gradient(circle at 0 0, transparent calc(var(--bt-r) - .5px),
-    var(--bt-line, var(--x-line)) calc(var(--bt-r) - .5px) calc(var(--bt-r) + .5px), var(--bt-page) calc(var(--bt-r) + .5px));
+  left: calc(-1 * var(--bt-r));
+  background:
+    radial-gradient(circle at 0 0, transparent calc(var(--bt-r) - 1px),
+      var(--bt-line, var(--x-line)) calc(var(--bt-r) - 1px) var(--bt-r), var(--bt-page) var(--bt-r)),
+    radial-gradient(circle at 0 0, transparent calc(var(--bt-r) - 1px),
+      var(--bt-strip) calc(var(--bt-r) - 1px) var(--bt-r), transparent var(--bt-r));
 }
 .dsx-head.has-tabs .dsx-tab.on::after {
-  right: calc(-1 * var(--bt-r) - 1px);
-  background: radial-gradient(circle at 100% 0, transparent calc(var(--bt-r) - .5px),
-    var(--bt-line, var(--x-line)) calc(var(--bt-r) - .5px) calc(var(--bt-r) + .5px), var(--bt-page) calc(var(--bt-r) + .5px));
+  right: calc(-1 * var(--bt-r));
+  background:
+    radial-gradient(circle at 100% 0, transparent calc(var(--bt-r) - 1px),
+      var(--bt-line, var(--x-line)) calc(var(--bt-r) - 1px) var(--bt-r), var(--bt-page) var(--bt-r)),
+    radial-gradient(circle at 100% 0, transparent calc(var(--bt-r) - 1px),
+      var(--bt-strip) calc(var(--bt-r) - 1px) var(--bt-r), transparent var(--bt-r));
 }
 
 @media (min-width: 901px) {

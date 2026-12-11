@@ -33,6 +33,8 @@ import "./styles/refine.css";
 import "./styles/zhumo-tokens.css";
 import "./styles/zhumo-skin.css";
 import "./styles/browser-tabs.css";
+// Logo 跟主题配色（components/BrandLogo）
+import "./styles/brand-logo.css";
 import { applyAppearance } from "./lib/appearance";
 import "./widgets";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
@@ -61,8 +63,8 @@ const saved = localStorage.getItem(THEME_KEY);
 applyThemeAttrs(isThemeId(saved) ? saved : DEFAULT_THEME);
 if (migrated) {
   // 提示交给 React 那边渲染（此刻还没挂载）。用全局标记而不是事件：
-  // 事件在监听器注册之前发出去就丢了。
-  (window as unknown as { __ivyeaThemeMigrated?: boolean }).__ivyeaThemeMigrated = true;
+  // 事件在监听器注册之前发出去就丢了。值是换走的那套主题 id（提示里「换回某某」用）。
+  (window as unknown as { __ivyeaThemeMigrated?: string }).__ivyeaThemeMigrated = migrated;
 }
 
 // Apply persisted appearance (user font override + global zoom) before mount,

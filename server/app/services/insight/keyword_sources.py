@@ -67,6 +67,13 @@ def get(source_id: str) -> KeywordSource:
     return src
 
 
+def default_ready() -> str:
+    """「全部已接的」时谁出报告：默认那家配好了就是它，否则按登记顺序第一家配好的（都没配好仍回默认，让就绪检查去报缺什么）。"""
+    if SOURCES[DEFAULT].ready()[0]:
+        return DEFAULT
+    return next((s.id for s in SOURCES.values() if s.ready()[0]), DEFAULT)
+
+
 def options() -> List[Dict[str, Any]]:
     """页面上「主数据源」的选项。"""
     out = []

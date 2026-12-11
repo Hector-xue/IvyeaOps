@@ -1,5 +1,5 @@
 import { Button, Card, EmptyState, Notice, Skeleton } from "../../components/ds";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpenCheck,
@@ -135,6 +135,12 @@ export default function KnowledgeGovernancePanel() {
   const { role, username } = useAuth();
   const isAdmin = role === "admin";
   const [view, setView] = useState<View>("overview");
+  // 手机上视图切换是一行横滑：切到的那个（包括点徽标从别处跳过来的）要滚进视野，不然选中了也看不见
+  const viewsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = viewsRef.current?.querySelector<HTMLElement>("button.on");
+    if (on && typeof on.scrollIntoView === "function") on.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [view]);
   const [governance, setGovernance] = useState<KnowledgeGovernance | null>(null);
   const [changes, setChanges] = useState<KnowledgeChange[]>([]);
   const [changeSummary, setChangeSummary] = useState<Record<string, number>>({});
@@ -441,7 +447,7 @@ export default function KnowledgeGovernancePanel() {
     <div className="kg-root">
       {/* 页头已经写着「知识库 / 治理中心」，这里不再重复一行标题：视图切换和刷新放同一行工具栏 */}
       <div className="kgx-bar">
-        <div className="dsx-seg kgx-views" role="tablist">
+        <div className="dsx-seg kgx-views" role="tablist" ref={viewsRef}>
           {VIEWS.map(({ key, label, icon: Icon }) => (
             <button key={key} data-testid={`knowledge-view-${key}`} role="tab" aria-selected={view === key}
                     className={view === key ? "on" : ""} onClick={() => setView(key)}>

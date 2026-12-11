@@ -642,15 +642,6 @@ html[data-family="ivy"] .hs-page .hsf-hd:not(#rf) { padding: 14px 20px; min-heig
 html[data-family="ivy"] .hs-page .hsf-title:not(#rf) { font-weight: 500; color: var(--rf-ink-1); }
 html[data-family="ivy"] .hs-page .hsf-chev:not(#rf) { color: var(--rf-ink-4); }
 
-/* 「可交叉验证」：原来是虚线小框，像个占位符 → 小号次要按钮的脸 */
-html[data-family="ivy"] .content .xc-chip:not(#rf) {
-  height: 32px; padding: 0 12px; border-radius: 8px !important; border: 1px solid var(--rf-line-2) !important; border-style: solid !important;
-  background: #fff !important; color: var(--rf-ink-2) !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: var(--rf-sh-xs);
-  display: inline-flex; align-items: center; gap: 6px;
-}
-html[data-family="ivy"] .content .xc-chip:not(#rf):hover { border-color: var(--rf-line-3) !important; color: var(--rf-ink-1) !important; }
-html[data-family="ivy"] .content .xc-chip.on:not(#rf) { background: var(--rf-g50) !important; border-color: var(--rf-g100) !important; color: var(--rf-g700) !important; }
-
 /* ── 控件高度统一：中号 32；页面首要搜索（市场调研 / 打法推荐那一行）大号 40 ── */
 html[data-family="ivy"] .content :is(.dsx-input, .inp, .lst-input, .sks-input):not(textarea):not(#rf):not(#rf2),
 html[data-family="ivy"] .content :is(.cap-form, .cap-preset-form, .tlx-f) :is(.inp, input, select):not([type=checkbox]):not([type=radio]):not(#rf):not(#rf2),
@@ -664,7 +655,6 @@ html[data-family="ivy"] .content :is(.mkx-q, .mkx-num) input.dsx-input:not(#rf):
 html[data-family="ivy"] .content .mkx-row > .dsx-btn:not(#rf):not(#rf2) {
   height: 40px !important; min-height: 40px !important; padding: 0 18px !important; font-size: 15px !important; border-radius: 10px !important;
 }
-html[data-family="ivy"] .content .mkx-row .xc-chip:not(#rf) { height: 40px; border-radius: 10px !important; }
 .rf-warn-line { display: flex; align-items: flex-start; gap: 6px; }
 .rf-warn-line svg { flex-shrink: 0; margin-top: 3px; color: var(--x-warn, var(--amber)); }
 .confirm-icon-ring { display: grid; place-items: center; }

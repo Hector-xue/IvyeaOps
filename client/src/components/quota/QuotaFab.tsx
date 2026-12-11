@@ -10,14 +10,21 @@ import Icon from "../Icon";
 import { ago, levelOf, resetIn, sessionWindow, tightest, usedText, weeklyWindow } from "./format";
 import ProviderMark from "./ProviderMark";
 import { useQuota } from "./useQuota";
+import { useFabPos } from "../../lib/fabPosition";
 import "../../styles/quota.css";
 
 const POP_W = 320;
 
-/** 弹出卡的位置：优先开在小标上方、右边对齐；上方放不下就开在下方；不出左右边界。纯函数。 */
-export function popStyle(r: DOMRect, vw: number, vh: number): CSSProperties {
-  const right = Math.min(Math.max(8, vw - r.right), vw - POP_W - 8);
-  return r.top > 340 ? { right, bottom: vh - r.top + 8 } : { right, top: r.bottom + 8 };
+/** 弹出卡的位置（纯函数）：跟着小标走 —— 小标在屏幕右半边就和它右边对齐、往左展开，在左半边就左边对齐、
+ *  往右展开；优先开在上方，上方放不下就开在下方；不出左右边界。
+ *  以前永远右对齐、而且只在打开那一刻算一次：浮标拖到左边后弹窗还留在右边（2026-12-10 用户截图）。 */
+export function popStyle(r: Pick<DOMRect, "left" | "right" | "top" | "bottom">, vw: number, vh: number): CSSProperties {
+  const maxEdge = Math.max(8, vw - POP_W - 8);
+  const onRight = (r.left + r.right) / 2 >= vw / 2;
+  const x: CSSProperties = onRight
+    ? { right: Math.min(Math.max(8, vw - r.right), maxEdge) }
+    : { left: Math.min(Math.max(8, r.left), maxEdge) };
+  return r.top > 340 ? { ...x, bottom: vh - r.top + 8 } : { ...x, top: r.bottom + 8 };
 }
 
 export default function QuotaFab() {
@@ -27,10 +34,18 @@ export default function QuotaFab() {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  // 浮标的位置（球和小标共用一份）：打开着的时候拖走，弹窗跟着重新摆
+  const fabPos = useFabPos();
 
   useLayoutEffect(() => {
-    if (open && btn.current) setPos(popStyle(btn.current.getBoundingClientRect(), window.innerWidth, window.innerHeight));
-  }, [open]);
+    if (!open) return;
+    const place = () => { if (btn.current) setPos(popStyle(btn.current.getBoundingClientRect(), window.innerWidth, window.innerHeight)); };
+    place();
+    // 小标在上 / 在下的切换、窗口尺寸变化都会挪按钮：下一帧再量一次，量的是落定后的位置
+    const raf = requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", place); };
+  }, [open, fabPos]);
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {

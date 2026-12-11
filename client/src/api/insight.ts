@@ -69,9 +69,15 @@ export async function insightKinds(): Promise<{ configured: boolean; kinds: Insi
 }
 
 /** 报告表单的选项：主数据源、补充词源、谁来做分析。后端 GET /insight/options。 */
-export interface InsightChoice { id: string; label: string; ready: boolean; note: string; current?: boolean; unit?: string }
+export interface InsightChoice { id: string; label: string; ready: boolean; note: string; current?: boolean; unit?: string;
+  /** 能选时下拉里的一行小字（如「全部已接的」写谁出报告、几家核对） */
+  sub?: string }
 export interface InsightOptions {
   sources: InsightChoice[]; default_source: string;
+  /** 「全部已接的」时谁出报告 */
+  default_ready?: string;
+  /** 「全部已接的」会拿哪几家核对数字 */
+  cross_sources?: { id: string; label: string }[];
   extra_sources: InsightChoice[];
   agents: InsightChoice[]; current_agent: string;
 }

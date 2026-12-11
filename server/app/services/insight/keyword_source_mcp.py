@@ -43,18 +43,21 @@ class McpSession:
         self._transport: List[str] = []
         self.calls: List[Dict[str, Any]] = []
 
-    async def call(self, tool: str, args: Dict[str, Any]) -> Tuple[Any, Optional[str]]:
+    async def call(self, tool: str, args: Dict[str, Any],
+                   timeout: Optional[float] = None) -> Tuple[Any, Optional[str]]:
+        """``timeout``：这一次单独放宽（秒），默认 :data:`TOOL_TIMEOUT_S`。"""
         from app.services import custom_source_mcp as mcp
+        limit = timeout or TOOL_TIMEOUT_S
         if self._gate is None:
             self._gate = asyncio.Semaphore(PARALLEL)
         kind: Optional[str] = None
         payload: Any = None
         async with self._gate:
             try:
-                payload = await asyncio.wait_for(mcp.call_tool(self._state, tool, args), TOOL_TIMEOUT_S)
+                payload = await asyncio.wait_for(mcp.call_tool(self._state, tool, args, **({"timeout": timeout} if timeout else {})), limit)
                 err: Optional[str] = None
             except asyncio.TimeoutError:
-                err, kind = f"{tool} 超时（{int(TOOL_TIMEOUT_S)} 秒）", "transport"
+                err, kind = f"{tool} 超时（{int(limit)} 秒）", "transport"
             except mcp.CustomSourceError as exc:
                 msg = str(exc)
                 err, kind = f"{tool}：{msg[:200]}", ("transport" if msg.startswith("连接失败") else "service")

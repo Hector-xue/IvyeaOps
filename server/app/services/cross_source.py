@@ -76,6 +76,36 @@ def _pick(row: Dict[str, Any], *keys: str) -> Optional[float]:
     return None
 
 
+# ── 「全部已接的」──────────────────────────────────────────────────────────
+#
+# 各报告页「数据源」下拉的第一项（2026-12-10，ADR-0072）：默认那家出报告，其余已接的每家按统一口径取一遍核心指标，
+# 程序比对。选了某一家 = 只用那一家、不做交叉验证。选品、关键词策略在后端认这个值；市场调研 / 打法推荐在页面上把它
+# 展开成 cross_sources（那两页的后端本来就收 cross_sources）。
+
+ALL = "all"
+ALL_LABEL = "全部已接的"
+
+
+def is_all(value: Any) -> bool:
+    return str(value or "").strip().lower() == ALL
+
+
+def all_ids(mode: str = "keyword", surface: str = "market", first_label: str = "") -> List[str]:
+    """「全部已接的」这次要比对哪几家：这个板块已配好、这个模式下能出可比数的全部。
+
+    first_label：主数据源的名字，同名那家排第一（选品 / 关键词策略的数据源 id 和这里不是一套 —— 那边叫 helium10，
+    这里是 custom:helium10 —— 按名字对上，不按 id 写特例）。"""
+    rows = [s for s in configured(surface) if mode in s.get("modes", ["keyword", "asin"])]
+    if first_label:
+        rows.sort(key=lambda s: s.get("label") != first_label)
+    return [s["id"] for s in rows]
+
+
+def all_note(n: int) -> str:
+    """「全部已接的」用不了时给用户的原因（凑不够两家没法比）。"""
+    return "" if n >= 2 else f"能核对数字的数据源只接了 {n} 家，接两家以上才能交叉验证"
+
+
 # ── 哪些源配好了 ─────────────────────────────────────────────────────────────
 
 def configured(surface: str = "market") -> List[Dict[str, str]]:

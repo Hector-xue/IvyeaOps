@@ -225,8 +225,14 @@ def test_migration_only_runs_once():
     set_v = body.index("MIGRATION_KEY, MIGRATION")
     set_theme = body.index("THEME_KEY, DEFAULT_THEME")
     assert set_v < set_theme, "必须先写迁移版本号，再改主题"
-    # v4（常春藤）只迁停在上一个默认值（琉璃·浅）上的人；手动挑过别的主题的不碰。
-    assert 'current !== "lucent-light"' in body, "只该迁移停在上一个默认主题上的用户"
+    # 只迁停在历届默认值上的人（PREVIOUS_DEFAULTS 白名单）；手动挑过别的主题的不碰。
+    assert "PREVIOUS_DEFAULTS.includes(current)" in body, "只该迁移停在上一个默认主题上的用户"
+    prev = re.search(r"const PREVIOUS_DEFAULTS = \[([^\]]*)\]", src)
+    assert prev, "缺 PREVIOUS_DEFAULTS"
+    ids = re.findall(r'"([^"]+)"', prev.group(1))
+    default = re.search(r'export const DEFAULT_THEME = "([^"]+)"', src).group(1)
+    assert default not in ids, "新默认不能在「要换走的旧默认」里"
+    assert "ivy-white" in ids, "上一个默认（常春藤·白）要在白名单里"
 
 
 def test_family_rules_do_not_name_member_themes():
@@ -369,3 +375,51 @@ def test_shared_components_do_not_read_family_private_tokens(name):
     text = re.sub(r"/\*.*?\*/", "", (_STYLES / name).read_text(encoding="utf-8"), flags=re.S)
     bad = sorted(set(re.findall(r"var\((--(?:rf|zm)-[\w-]+)", text)))
     assert not bad, f"{name} 读了家族私有变量：{bad}"
+
+
+def test_table_headers_are_never_transparent():
+    """表头首列横向吸附、整行纵向吸顶：哪条规则把 thead th 的底色设成透明，横滑时滑过去的表头字就会
+    叠在冻结的那一列上（2026-12-10 朱墨「明细」表叠字，ADR-0069）。"""
+    bad = []
+    for f in sorted(_STYLES.glob("*.css")):
+        for sel, body in _rules(f):
+            # 只看落到 th 上的规则（thead 自身透明无妨，格子有自己的底色）
+            if not re.search(r"thead[^,{]*\bth\b", sel):
+                continue
+            if re.search(r"background(?:-color)?\s*:\s*(?:transparent|none)\b", body):
+                bad.append(f"{f.name}: {sel[:90]}")
+    assert not bad, "表头背景被设成透明：\n" + "\n".join(bad)
+
+
+def test_selected_browser_tab_differs_from_strip():
+    """浏览器式标签：选中那张（--bt-page）和标签条（--bt-strip）同色，就只剩边线和两只「脚」——
+    看上去是两条小竖线（2026-12-10 朱墨，ADR-0069）。同一条规则里两个都设时不许相同。
+    只管主题家族自己的规则：默认规则里两者都是页头原来的底色（ADR-0071，其它主题不改颜色），选中那张靠边线、投影和脚区分。"""
+    bad = []
+    for f in sorted(_STYLES.glob("*.css")):
+        for sel, body in _rules(f):
+            if not sel.startswith("html[data-family="):
+                continue
+            page = re.search(r"--bt-page\s*:\s*([^;]+);", body)
+            strip = re.search(r"--bt-strip\s*:\s*([^;]+);", body)
+            if page and strip and page.group(1).strip() == strip.group(1).strip():
+                bad.append(f"{f.name}: {sel[:90]}")
+    assert not bad, "--bt-page 和 --bt-strip 一样：\n" + "\n".join(bad)
+
+
+
+def test_tab_strip_color_only_in_zhumo():
+    """浏览器式标签全主题都有（居中 + 圆角脚），但**灰底标签条只有朱墨**：做朱墨时错写成全主题，常春藤等主题的页头
+    变成灰色（2026-12-10 用户：「颜色恢复就行」，ADR-0071）。给 .dsx-head.has-tabs 设底色的规则必须挂在朱墨下，
+    默认的 --bt-strip 不许往页头底色里掺墨。"""
+    bad = []
+    for sel, body in _rules(_STYLES / "browser-tabs.css"):
+        if not re.search(r"\.dsx-head\.has-tabs\s*$", sel.split(",")[-1].strip()):
+            continue
+        sets_bg = re.search(r"(?<![-\w])background(?:-color)?\s*:(?!\s*none)", body)
+        if sets_bg and not sel.startswith('html[data-family="zhumo"]'):
+            bad.append(f"底色没挂朱墨：{sel[:80]}")
+        strip = re.search(r"--bt-strip\s*:\s*([^;]+);", body)
+        if strip and "--x-ink" in strip.group(1) and not sel.startswith('html[data-family="zhumo"]'):
+            bad.append(f"默认标签条掺了墨：{strip.group(1).strip()}")
+    assert not bad, "\n".join(bad)

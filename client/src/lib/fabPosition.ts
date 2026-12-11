@@ -6,6 +6,10 @@
  * 而且小标自己拖不动 —— 2026-12-10 用户在手机终端页「没有对话标且拖不动」。
  *
  * null = 没拖过，停在默认的右下角（样式里的 right / bottom 决定）。
+ *
+ * **预留空间**（setFabReserve）：挂在球上 / 下方的小标要占一条高度。球贴顶时小标在球上面、贴底时在球下面，
+ * 都由小标挨着屏幕边 —— 所以球自己离顶 / 底边要多空出这么多（拖动夹边、默认位置都算上）。这里只认「要空多少像素」，
+ * 不认是什么小标。默认位置通过 CSS 变量 --fab-reserve 交给样式（球的 bottom 加上它）。
  */
 import { useMemo, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from "react";
 
@@ -20,6 +24,8 @@ const FALLBACK_SIZE = 44;
 const DRAG_THRESHOLD = 4;
 
 let ballEl: HTMLElement | null = null;
+/** 球离顶 / 底边要额外空出的高度（小标那一条 + 间距）。 */
+let reserve = 0;
 /** 悬浮球把自己的元素登记进来（ref 回调）。这里只量尺寸和位置，不认它的类名。 */
 export function registerFabElement(el: HTMLElement | null): void { ballEl = el; }
 
@@ -28,13 +34,16 @@ export function fabSize(): number {
   return ballEl?.offsetWidth || FALLBACK_SIZE;
 }
 
-/** 夹在视口里。用 clientWidth（不含竖向滚动条），不然会被推到滚动条底下。纯函数（视口尺寸可传入）。 */
+/** 夹在视口里，顶 / 底各多留 room（小标的位置）。用 clientWidth（不含竖向滚动条），不然会被推到滚动条底下。
+ *  纯函数（视口尺寸、预留都可传入）。 */
 export function clampFabPos(p: FabPos, size = fabSize(),
   vw = typeof document === "undefined" ? 1280 : document.documentElement.clientWidth,
-  vh = typeof document === "undefined" ? 800 : document.documentElement.clientHeight): FabPos {
+  vh = typeof document === "undefined" ? 800 : document.documentElement.clientHeight,
+  room = reserve): FabPos {
   const maxX = Math.max(MARGIN, vw - size - MARGIN);
-  const maxY = Math.max(MARGIN, vh - size - MARGIN);
-  return { x: Math.min(Math.max(MARGIN, p.x), maxX), y: Math.min(Math.max(MARGIN, p.y), maxY) };
+  const minY = MARGIN + room;
+  const maxY = Math.max(minY, vh - size - MARGIN - room);
+  return { x: Math.min(Math.max(MARGIN, p.x), maxX), y: Math.min(Math.max(minY, p.y), maxY) };
 }
 
 function load(): FabPos | null {
@@ -58,6 +67,16 @@ export function setFabPos(next: FabPos | null, persist = false): void {
     try { window.localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* 隐私模式写不了，只影响下次打开 */ }
   }
   listeners.forEach((l) => l());
+}
+
+/** 小标外壳报告要空出的高度（0 = 没有小标挂在球上下）。已经停在边上的球随之让开，但不写回本地（那是用户拖到的位置）。 */
+export function setFabReserve(px: number): void {
+  const next = Math.max(0, Math.round(px));
+  if (next === reserve) return;
+  reserve = next;
+  if (typeof document !== "undefined") document.documentElement.style.setProperty("--fab-reserve", `${next}px`);
+  if (pos) setFabPos(clampFabPos(pos));
+  else listeners.forEach((l) => l());
 }
 
 function onResize() {

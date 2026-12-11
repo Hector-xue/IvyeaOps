@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-from app.services import audit_runner
+from app.services import audit_runner, audit_sources
 from app.services.agent_backends.protocol import AgentError
 
 logger = logging.getLogger("ivyea.services.asin_audit")
@@ -96,6 +96,8 @@ class Job:
     # The actually-selected runner is stored in `runner_used` after start.
     runner_pref: str = "auto"
     runner_used: Optional[str] = None
+    # 取证优先用哪家数据源（audit_sources）："" = 全部已接的（加这个选项之前的行为）
+    source: str = ""
 
     def to_meta(self) -> Dict[str, Any]:
         return {
@@ -111,6 +113,7 @@ class Job:
             "error": self.error,
             "runner_pref": self.runner_pref,
             "runner_used": self.runner_used,
+            "source": self.source,
         }
 
 
@@ -333,7 +336,7 @@ async def _run_job(job: Job) -> None:
         _write_meta(job)
 
     plan = audit_runner.Plan(
-        prompt=_build_prompt(job.asin, job.marketplace, job.mode), system=AUDIT_SYSTEM,
+        prompt=_build_prompt(job.asin, job.marketplace, job.mode) + audit_sources.brief(job.source), system=AUDIT_SYSTEM,
         skill=AUDIT_SKILL, builtin_skill=AUDIT_BUILTIN_SKILL, retrieval=True,
         max_steps=_audit_max_steps(), timeout=HARD_TIMEOUT_SEC,
     )
@@ -407,6 +410,7 @@ async def start_job(
     marketplace: str,
     mode: str,
     runner_pref: str = "auto",
+    source: str = "",
 ) -> Job:
     """Create and launch a job. Raises RuntimeError if busy."""
     if _job_lock.locked():
@@ -419,6 +423,7 @@ async def start_job(
     # Pre-flight: refuse early if the requested runner isn't actually available,
     # so the user gets a 400 instead of a job that silently fails.
     audit_runner.require(runner_pref)
+    source = audit_sources.clean(source)
 
     job_id = uuid.uuid4().hex[:12]
     job = Job(
@@ -427,6 +432,7 @@ async def start_job(
         marketplace=marketplace.strip().upper() or "US",
         mode=mode,
         runner_pref=runner_pref,
+        source=source,
     )
     _live_jobs[job_id] = job
     _write_meta(job)
@@ -1193,9 +1199,11 @@ class AuditStatusResult(BaseModel):
     structured: Optional[Dict[str, Any]] = None
     runner_pref: Optional[str] = None
     runner_used: Optional[str] = None
+    source: Optional[str] = None
 
 
-async def start(asin: str, marketplace: str = "US", mode: str = "full", runner: str = "auto") -> AuditStartResult:
+async def start(asin: str, marketplace: str = "US", mode: str = "full", runner: str = "auto",
+                source: str = "") -> AuditStartResult:
     asin = asin.strip().upper()
     if not ASIN_RE.match(asin):
         raise ServiceError(400, "invalid ASIN")
@@ -1209,7 +1217,7 @@ async def start(asin: str, marketplace: str = "US", mode: str = "full", runner: 
         raise ServiceError(409, "另一个 ASIN 审计任务正在运行，请稍后")
 
     try:
-        job = await start_job(asin, market, mode, runner_pref=runner_pref)
+        job = await start_job(asin, market, mode, runner_pref=runner_pref, source=source)
     except (ValueError, audit_runner.Unavailable) as e:
         raise ServiceError(400, str(e))
     except RuntimeError as e:          # 另一个审计正在跑

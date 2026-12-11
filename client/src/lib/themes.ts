@@ -40,7 +40,20 @@ export type ThemeDef = {
    * 加一套同家族主题就得逐条加 id —— 现在加主题只要在这里标 family，再给自己一份调色板。
    */
   family?: ThemeFamily;
+  /**
+   * Logo 怎么配色（2026-12-10）。Logo 是一张绿色渐变的图（public/ivyea-logo.png），放在蓝 / 紫 / 橙 / 红 / 金
+   * 这些主题和朱墨里很跳。不给 = brand（原图）。
+   *   · brand  原图，品牌绿 —— 本身就是绿色系的主题
+   *   · accent 按 Logo 的形状用这套主题的强调色（--acc）重新上色
+   *   · ink    单色墨
+   *   · theme  这套主题自己给的 Logo 色（令牌 --x-logo-tint，写在主题的令牌文件里）。
+   *            朱墨用枯叶深棕（2026-12-10 维护者觉得墨色的 Logo 怪；朱只给数据和小记号，Logo 不再添一块红）
+   * 用户在「外观」里可以锁定成原图（lib/appearance 的 logo 偏好），样式见 styles/brand-logo.css。
+   */
+  logo?: LogoTone;
 };
+
+export type LogoTone = "brand" | "accent" | "ink" | "theme";
 
 /**
  * 主题家族。每个家族有自己的一整层外观规则（`[data-family="x"]`），互不借用：
@@ -64,7 +77,7 @@ export const THEMES: readonly ThemeDef[] = [
   { id: "ivy-light",     name: "常春藤·绿", icon: "❦", accent: "#3d5a2a", mode: "light", family: "ivy" },
   // 朱墨：独立的一家（参照 VibeBar：浮起的白卡侧栏、墨色胶囊选中、朱红只给数据、等宽小标签、斜纹槽）。
   // 浅色。调色板 zhumo-tokens.css，全站外观 zhumo-skin.css。
-  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "zhumo" },
+  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "zhumo", logo: "theme" },
   { id: "quiet-light",   name: "静谧·浅", icon: "○", accent: "#16a34a", mode: "light" },
   { id: "quiet-dark",    name: "静谧·深", icon: "●", accent: "#4ade80", mode: "dark"  },
   // 门道两套：同一套调色板 + 线条直角风。
@@ -78,21 +91,21 @@ export const THEMES: readonly ThemeDef[] = [
   { id: "lucent-light",  name: "琉璃·浅", icon: "◌", accent: "#16a34a", mode: "light" },
   { id: "lucent-dark",   name: "琉璃·深", icon: "◍", accent: "#4ade80", mode: "dark"  },
   { id: "dark",          name: "暗夜",   icon: "🌲", accent: "#4ade80", mode: "dark"  },
-  { id: "deep-space",    name: "星渊",   icon: "🌌", accent: "#4d8fff", mode: "dark"  },
-  { id: "smoke-gold",    name: "烟金",   icon: "✦",  accent: "#f0a030", mode: "dark"  },
-  { id: "catppuccin",    name: "紫幕",   icon: "🔮", accent: "#cba6f7", mode: "dark"  },
-  { id: "hermes",        name: "幽林",   icon: "◆",  accent: "#e8a84a", mode: "dark"  },
+  { id: "deep-space",    name: "星渊",   icon: "🌌", accent: "#4d8fff", mode: "dark", logo: "accent" },
+  { id: "smoke-gold",    name: "烟金",   icon: "✦",  accent: "#f0a030", mode: "dark", logo: "accent" },
+  { id: "catppuccin",    name: "紫幕",   icon: "🔮", accent: "#cba6f7", mode: "dark", logo: "accent" },
+  { id: "hermes",        name: "幽林",   icon: "◆",  accent: "#e8a84a", mode: "dark", logo: "accent" },
   { id: "light",         name: "月岩",   icon: "☀",  accent: "#16a34a", mode: "light" },
-  { id: "klein",         name: "克莱蓝", icon: "◈",  accent: "#4d7fff", mode: "dark"  },
+  { id: "klein",         name: "克莱蓝", icon: "◈",  accent: "#4d7fff", mode: "dark", logo: "accent" },
   { id: "mars",          name: "马尔绿", icon: "⬡",  accent: "#8aad3c", mode: "dark"  },
-  { id: "hermes-orange", name: "爱马橙", icon: "◉",  accent: "#f46020", mode: "dark"  },
-  { id: "burgundy",      name: "勃艮红", icon: "⊕",  accent: "#c03060", mode: "dark"  },
-  { id: "mummy",         name: "木乃棕", icon: "△",  accent: "#c87838", mode: "dark"  },
-  { id: "prussian",      name: "普鲁蓝", icon: "▣",  accent: "#2d8ab5", mode: "dark"  },
-  { id: "tiffany",       name: "蒂芙蓝", icon: "◇",  accent: "#50c0b8", mode: "dark"  },
-  { id: "titian",        name: "提香红", icon: "✦",  accent: "#c86030", mode: "dark"  },
-  { id: "schonbrunn",    name: "申布黄", icon: "⊙",  accent: "#e8b01a", mode: "dark"  },
-  { id: "bordeaux",      name: "波尔红", icon: "⊗",  accent: "#b03280", mode: "dark"  },
+  { id: "hermes-orange", name: "爱马橙", icon: "◉",  accent: "#f46020", mode: "dark", logo: "accent" },
+  { id: "burgundy",      name: "勃艮红", icon: "⊕",  accent: "#c03060", mode: "dark", logo: "accent" },
+  { id: "mummy",         name: "木乃棕", icon: "△",  accent: "#c87838", mode: "dark", logo: "accent" },
+  { id: "prussian",      name: "普鲁蓝", icon: "▣",  accent: "#2d8ab5", mode: "dark", logo: "accent" },
+  { id: "tiffany",       name: "蒂芙蓝", icon: "◇",  accent: "#50c0b8", mode: "dark", logo: "accent" },
+  { id: "titian",        name: "提香红", icon: "✦",  accent: "#c86030", mode: "dark", logo: "accent" },
+  { id: "schonbrunn",    name: "申布黄", icon: "⊙",  accent: "#e8b01a", mode: "dark", logo: "accent" },
+  { id: "bordeaux",      name: "波尔红", icon: "⊗",  accent: "#b03280", mode: "dark", logo: "accent" },
 ];
 
 /**
@@ -101,8 +114,9 @@ export const THEMES: readonly ThemeDef[] = [
  * **只影响没存过主题的浏览器。** 已经存过的人不受影响 —— 换默认值不会去改
  * 别人已经选好的东西，那是下面 migrateTheme 的职责。2026-12-03 换成常春藤·白时推了
  * 迁移版本（v5）：只把停在上一个默认（常春藤·绿）上的浏览器换过来，并提示可以换回去。
+ * 2026-12-10 换成朱墨（维护者要求），迁移 v6：只换走停在常春藤·白（v5 之后的默认）上的浏览器。
  */
-export const DEFAULT_THEME = "ivy-white";
+export const DEFAULT_THEME = "zhumo-light";
 
 /** localStorage 键。写在这里，免得四个启动路径各拼一遍字符串。 */
 export const THEME_KEY = "ivyea-ops.theme";
@@ -110,8 +124,14 @@ export const THEME_KEY = "ivyea-ops.theme";
  * 迁移版本号。**只有它缺席时才动用户已存的主题**，所以这次迁移一辈子只跑一次；
  * 用户之后手动选的任何主题都不会再被覆盖。
  */
-const MIGRATION_KEY = "ivyea-ops.theme.v";
-const MIGRATION = "5";
+export const MIGRATION_KEY = "ivyea-ops.theme.v";
+export const MIGRATION = "6";
+/**
+ * 每一版迁移要换走的「上一个默认」。手动挑过别的主题的一律不动。
+ *   v4（常春藤·绿）换走琉璃·浅；v5（常春藤·白）换走常春藤·绿；v6（朱墨）换走常春藤·白。
+ * 一台跳过了几版的浏览器（存着更早的默认、没跑过中间的迁移）也一并换到新默认。
+ */
+const PREVIOUS_DEFAULTS = ["ivy-white", "ivy-light", "lucent-light"];
 
 /**
  * 历次换默认主题时，不粗暴对待存量用户。
@@ -129,24 +149,20 @@ const MIGRATION = "5";
  * 折中：只在**这台浏览器从没跑过这次迁移**时切一次，并返回 true 让调用方
  * 提示一句"可以换回去"。
  *
- * @returns 是否发生了迁移（调用方据此决定要不要提示）
+ * @returns 换走的那套主题 id（调用方据此提示「可以换回某某」）；没迁移返回 null
  */
-export function migrateTheme(): boolean {
+export function migrateTheme(): string | null {
   try {
-    if (localStorage.getItem(MIGRATION_KEY) === MIGRATION) return false;
+    if (localStorage.getItem(MIGRATION_KEY) === MIGRATION) return null;
     localStorage.setItem(MIGRATION_KEY, MIGRATION);
     const current = localStorage.getItem(THEME_KEY);
     // 没存过 = 新用户，直接吃默认值，不必提示
-    if (!isThemeId(current)) return false;
-    // 只换走停在**上一个默认值**上的人，手动挑过别的主题的一律不动：
-    //   v4（常春藤·绿）换走琉璃·浅 —— v3 之后新装的默认；
-    //   v5（常春藤·白，2026-12-03）换走常春藤·绿 —— v4 之后的默认。
-    // 一台从 v3 时代直接升上来的浏览器（存着琉璃·浅、没跑过 v4）也一并换到新默认。
-    if (current !== "ivy-light" && current !== "lucent-light") return false;
+    if (!isThemeId(current)) return null;
+    if (!PREVIOUS_DEFAULTS.includes(current)) return null;
     localStorage.setItem(THEME_KEY, DEFAULT_THEME);
-    return true;
+    return current;
   } catch {
-    return false;   // 隐私模式下 localStorage 会抛，静默放弃即可
+    return null;   // 隐私模式下 localStorage 会抛，静默放弃即可
   }
 }
 
@@ -202,6 +218,11 @@ export function themeSkin(id: string | null | undefined): "flat" | "quiet" | "lu
   return "classic";
 }
 
+/** 这套主题的 Logo 配色（见 ThemeDef.logo）。 */
+export function themeLogo(id: string | null | undefined): LogoTone {
+  return getTheme(id).logo || "brand";
+}
+
 /** 把主题的两个维度一次打到 <html> 上。启动路径和切换路径共用，避免只改一半。 */
 export function applyThemeAttrs(id: string): void {
   const root = document.documentElement;
@@ -211,6 +232,8 @@ export function applyThemeAttrs(id: string): void {
   const family = getTheme(id).family;
   if (family) root.setAttribute("data-family", family);
   else root.removeAttribute("data-family");
+  // Logo 配色（styles/brand-logo.css 按它给 Logo 重新上色；用户锁定原图另有 data-logo-lock，见 lib/appearance）
+  root.setAttribute("data-logo", themeLogo(id));
   // 让浏览器自带控件（滚动条、表单、日期选择器）也跟着走。少了它，
   // 浅色主题上会冒出一条深色滚动条。
   root.style.colorScheme = themeMode(id);

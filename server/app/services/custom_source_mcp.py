@@ -336,7 +336,10 @@ async def _initialize(state: Dict[str, Any]) -> None:
         logger.debug("MCP initialize 失败（旁路，继续直接调用工具）", exc_info=True)
 
 
-async def _rpc(state: Dict[str, Any], method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+async def _rpc(state: Dict[str, Any], method: str, params: Dict[str, Any],
+               timeout: Optional[float] = None) -> Dict[str, Any]:
+    """``timeout``：这一次请求单独放宽的读超时（秒）。个别工具在服务端要等很久（西柚生成类目洞察资源最长 5 分钟），
+    不为它把整个会话的超时都拉长。"""
     cfg, client = state["cfg"], state["client"]
     state["seq"] += 1
     headers = _headers(cfg)
@@ -345,7 +348,7 @@ async def _rpc(state: Dict[str, Any], method: str, params: Dict[str, Any]) -> Di
     try:
         resp = await client.post(_endpoint(cfg), headers=headers, json={
             "jsonrpc": "2.0", "id": state["seq"], "method": method, "params": params,
-        })
+        }, timeout=httpx.Timeout(timeout, connect=_CONN_TIMEOUT) if timeout else httpx.USE_CLIENT_DEFAULT)
     except httpx.HTTPError as exc:
         raise CustomSourceError(f"连接失败：{exc}") from exc
     if resp.status_code == 429:
@@ -374,13 +377,14 @@ async def list_tools(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [t for t in tools if isinstance(t, dict)] if isinstance(tools, list) else []
 
 
-async def call_tool(state: Dict[str, Any], tool: str, arguments: Dict[str, Any]) -> Any:
+async def call_tool(state: Dict[str, Any], tool: str, arguments: Dict[str, Any],
+                    timeout: Optional[float] = None) -> Any:
     """调一个工具。撞了限流就按对方说的等一会儿重试一次，并记住这个端点的上限（见上面「限速」）。"""
     key = _rate_key(state.get("cfg") or {})
     for attempt in (1, 2):
         await _pace(key)
         try:
-            return await _call_tool_once(state, tool, arguments)
+            return await _call_tool_once(state, tool, arguments, *((timeout,) if timeout else ()))
         except RateLimited as exc:
             cap = _learn_limit(key)
             if attempt == 2:
@@ -397,8 +401,9 @@ def _raise_if_rate_limited(tool: str, text: str) -> None:
         raise RateLimited(f"{tool}：{text.strip()[:160]}", _retry_after(m.group(1)) if m else None)
 
 
-async def _call_tool_once(state: Dict[str, Any], tool: str, arguments: Dict[str, Any]) -> Any:
-    result = await _rpc(state, "tools/call", {"name": tool, "arguments": arguments or {}})
+async def _call_tool_once(state: Dict[str, Any], tool: str, arguments: Dict[str, Any],
+                          timeout: Optional[float] = None) -> Any:
+    result = await _rpc(state, "tools/call", {"name": tool, "arguments": arguments or {}}, *((timeout,) if timeout else ()))
     content = result.get("content") or []
     text = ""
     if isinstance(content, list):

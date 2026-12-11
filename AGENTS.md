@@ -102,6 +102,9 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **一个主题家族的长相只写在自己的文件里**：朱墨（`[data-family="zhumo"]`）不读常春藤的 `--rf-*`；通用组件只认通用令牌
   （`--x-data` / `--x-data-2` / `--x-solid` / `--x-hatch`），不读任何家族的私有变量。有守卫测试，见
   [ADR-0067](./docs/decisions/0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md)。
+- **表头 / 浏览器标签要不透明**：冻结列横滑时透明的 `thead th` 会透出底下的表头字；`--bt-page` 等于 `--bt-strip`
+  时选中的标签看不见。网格卡片列写 `minmax(0, 1fr)`，否则不换行的长标题会撑出容器。见
+  [ADR-0069](./docs/decisions/0069-audit-follows-global-sources-tool-glyphs-logo-tone.md)。
 - **页头三栏等宽时，右栏装不下不会撑宽整行**：`useHeaderFit` 要量 `.dsx-head-end` 自己的溢出，右栏不许在栏内折行，
   否则会悄悄变成两行而不触发逐级收紧。
 - **Helium 10 的单位**：`niche_products` 价格是美分、`get_listing_details` 是美元；建议出价只有美元（非美元站点留空）；
@@ -117,6 +120,19 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
+- **说某家「没有某项数据」之前先实调**：选品曾把 Helium 10 / 西柚灰掉写「没有这几项」，其实缺的是适配器（ADR-0070）。
+  选品新增数据源 = `selection/source_<id>.py` + `sources.REGISTRY` 一行；类目报告从 Top100 用 `selection/topn` 算，别另写一份。
+  Helium 10 销量取 `child_monthly_sales`（父体 `monthly_sales` 会重复计）、价格是美分；西柚一次评估约 150 积分，
+  生成类目洞察资源一次 500，只走「附加项」（`sources.Option`，勾上才花）。**西柚没有买家声音**（评价分析只有分布），
+  别再写成「花 500 就有」（ADR-0071）。要额外花钱的数据一律登记成附加项，别在引擎 / 界面里按数据源分叉。
+- **给某个主题做的样式只挂在那个家族下，撤的时候只撤维护者点名的那一项**：朱墨的灰底标签条曾漏到全主题（ADR-0071），
+  回收时又把全主题都要的标签居中 / 浏览器式样式一起撤了（ADR-0072：维护者只要颜色恢复）。`browser-tabs.css` 有守卫
+  （给页头上底色的规则必须挂朱墨）；新加「给 X 主题」的规则挂 `html[data-family="x"]`。
+  验收「其它主题没变」：拿改动前的提交起一个验证台，逐主题截同一块比像素 —— **先确认截到的真是那套主题**
+  （读 `data-theme`）：验证台曾把迁移版本号写死，被迁移名单覆盖的主题都被换成了新默认。
+- **「全部已接的」只定义一处**：后端 `cross_source.ALL / is_all / all_ids`，前端 `lib/sourceScope`。新报告页要支持就复用，
+  别各写一份文案或判定；选某一家 = 只用那一家，不许悄悄扣别家额度（ADR-0072）。
+- **改 `custom_source_presets` 的提示即对已接入的源生效**（`runtime_spec` 只加不改）；要修已存映射里错的那项得重新自动配置。
 
 ## 想了解这个项目怎么走到今天
 

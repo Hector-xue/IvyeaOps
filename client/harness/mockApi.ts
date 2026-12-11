@@ -225,6 +225,28 @@ const DEMO_PLAN = {
 };
 
 /* ── 选品分析 ── */
+const SEL_SOURCE_CFG: Record<string, any> = {
+  helium10: {
+    primary: "helium10", primary_label: "Helium 10", unit: "次", units_label: "搜到商品月销", credit_left: 846,
+    cost: { base: 4, voc_each: 1, patents: 0, discover_page: 1 }, estimate: 12,
+    capabilities: ["discover", "resolve_asin", "market", "competitors", "keywords", "voc", "sourcing", "patents"]
+      .map((key) => ({ key, label: key, ok: !["sourcing", "patents"].includes(key) })),
+    notes: ["机会池是把销量靠前的商品按所属类目归并出来的，月销只算搜到的那些商品",
+            "没有类目销量的按月历史：类目趋势 / 同比空着，季节性看关键词搜索量历史", "没有 1688 货源和专利检索"],
+  },
+  xiyou: {
+    primary: "xiyou", primary_label: "西柚", unit: "积分", units_label: "类目月销", credit_left: 9637,
+    cost: { base: 153, voc_each: 0, patents: 0, discover_page: 20 }, estimate: 153,
+    capabilities: ["discover", "resolve_asin", "market", "competitors", "keywords", "voc", "sourcing", "patents", "category_insight"]
+      .map((key) => ({ key, label: key, ok: !["voc", "sourcing", "patents", "category_insight"].includes(key),
+                       option: key === "category_insight" ? "category_insight" : null })),
+    notes: ["机会池的月销是整个类目的（不只 Top100）", "没有买家声音：西柚的评价分析只有星级 / 评分数分布，不含评论内容",
+            "没有 1688 货源和专利检索"],
+    // 文案与 server/app/services/selection/sources.py 登记的一字不差（手机端排版按真实长度验）
+    options: [{ key: "category_insight", label: "类目洞察", cost: 550,
+                desc: "整个类目（不只 Top100）的品牌 / 商品集中度、新品份额、评分门槛、季节性，类目关键词改用按类目相关度的那份。每个类目先生成一次洞察资源（500 积分），再查五项（约 50 积分）" }],
+  },
+};
 const SEL_DONE: any = SEL_SAMPLE.job;
 const selMeta = (j: any) => { const { result: _r, report_md: _m, ...meta } = j; return meta; };
 const SEL_RUNNING: any = {
@@ -251,7 +273,21 @@ const SEL_DONE2: any = {
                   { key: "margin", label: "基准毛利率", value: "8.4%", threshold: "< 10%" }],
       dims: SEL_DONE.result.score.dims.map((d: any) => ({ ...d, score: d.score == null ? null : Math.max(0, d.score - 22) })) } },
 };
-const SEL_ALL: any[] = [SEL_RUNNING, SEL_DONE, SEL_FAILED, SEL_DONE2];
+// 西柚 + 勾了「类目洞察」的一份：多一步「整个类目洞察」、报告多一张卡（数据由 gen_selection_sample.py 用真实函数排好）
+const SEL_XY: any = (() => {
+  const steps: any[] = [];
+  for (const st of SEL_DONE.steps) {
+    steps.push(st);
+    if (st.key === "competition") steps.push({ key: "insight", title: "整个类目洞察", status: "ok", note: "" });
+  }
+  return {
+    ...SEL_DONE, id: "selxiyou0001", title: "Baking Mats", source: "xiyou", source_label: "西柚", unit: "积分",
+    spent: 703, estimate: 703, created_at: ago(5), steps,
+    result: { ...SEL_DONE.result, source: "xiyou", source_label: "西柚", unit: "积分", spent: 703,
+      source_notes: SEL_SOURCE_CFG.xiyou.notes, category_insight: (SEL_SAMPLE as any).category_insight },
+  };
+})();
+const SEL_ALL: any[] = [SEL_RUNNING, SEL_XY, SEL_DONE, SEL_FAILED, SEL_DONE2];
 
 const INS_DONE: any[] = (INS_SAMPLE as any).jobs;
 const insMeta = (j: any) => { const { result: _r, report_md: _m, ...m } = j; return m; };
@@ -279,8 +315,16 @@ const AD_RUN = auditJob("adrun0000001", { file_name: "sp_search_term_demo.xlsx",
   goal: "profit", asin: "", protected_keywords: ["yoga mat"], product_notes: "", sources: [] });
 
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
-  ["/amazon/audit/runners", { runners: [{ name: "auto", label: "自动", available: true, auto_resolved_to: "ivyea-agent" },
+  // 「自动」= 跟随全局智能体（audit_runner._auto_label）；后端的标签原样显示
+  ["/amazon/audit/runners", { runners: [{ name: "auto", label: "跟随全局（IvyeaAgent）", available: true, auto_resolved_to: "ivyea-agent" },
                                        { name: "ivyea-agent", label: "IvyeaAgent", available: true }] }],
+  // 契约见 server/app/services/audit_sources.options()
+  ["/amazon/audit/sources", { sources: [
+    { id: "", label: "全部已接的", ready: true, note: "" },
+    { id: "sorftime", label: "Sorftime", ready: true, note: "" },
+    { id: "helium10", label: "Helium 10", ready: true, note: "" },
+    { id: "xiyou", label: "西柚", ready: false, note: "到「系统配置 → 数据源」添加西柚（填 MCP Token）" },
+  ] }],
   ["/amazon/audit/list", () => ({ items: [ASIN_RUN()], busy: !auditStop.audrun000001 })],
   ["/amazon/audit/audrun000001", ASIN_RUN],
   ["/amazon/audit/audrun000001/cancel", () => ((auditStop.audrun000001 = true), { cancelling: true })],
@@ -307,7 +351,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "", unit: "点" },
               { id: "helium10", label: "Helium 10", ready: true, note: "", unit: "次额度" },
               { id: "xiyou", label: "西柚", ready: false, note: "到「系统配置 → 数据源」添加西柚（填 MCP Token）", unit: "积分" }],
-    default_source: "sorftime",
+    default_source: "sorftime", default_ready: "sorftime",
+    // 「全部已接的」会拿来核对数字的几家（server/routers/insight.options，ADR-0072）
+    cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "custom:helium10", label: "Helium 10" }, { id: "custom:xydc-mcp", label: "西柚" }],
     extra_sources: [{ id: "sif", label: "西柚", ready: true, note: "" },
                     { id: "sellersprite", label: "卖家精灵", ready: false, note: "没配 API Key（系统配置 → 数据源）" }],
     agents: [{ id: "ivyea", label: "Ivyea Agent", ready: true, note: "", current: true },
@@ -325,13 +371,25 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     const id = url.split("/")[3]?.split("?")[0];
     return insAll().find((x) => x.id === id) ?? INS_DONE[0];
   }],
-  ["/selection/config", {
+  // 契约见 server/app/services/selection/service.config：换数据源（?source=）额度、单位、能力、口径说明都跟着变
+  ["/selection/config", (url: string) => {
+    const base = {
     primary: "sorftime", primary_label: "Sorftime",
     capabilities: [
       { key: "discover", label: "找细分市场（品类词 / 大类 / 条件海选）", ok: true },
       { key: "market", label: "类目报告、24 个月趋势、长尾分层", ok: true },
+      { key: "competitors", label: "Top100 竞品", ok: true }, { key: "keywords", label: "关键词", ok: true },
+      { key: "voc", label: "竞品买家声音", ok: true }, { key: "sourcing", label: "1688 同款货源价", ok: true },
+      { key: "patents", label: "专利检索", ok: true },
     ],
     cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sif", label: "西柚" }, { id: "sellersprite", label: "卖家精灵" }], credit_left: 241197, running: 1,
+    // 契约见 server/app/services/selection/source_choice：第一项「全部已接的」（all_option），其余 options()
+    sources: [
+      { id: "all", label: "全部已接的", ready: true, note: "", cross: 3, primary_label: "Sorftime" },
+      { id: "sorftime", label: "Sorftime", ready: true, note: "" },
+      { id: "helium10", label: "Helium 10", ready: true, note: "" },
+      { id: "xiyou", label: "西柚", ready: true, note: "" },
+    ],
     profile: SEL_DONE.input.profile, estimate: 91,
     cost: { base: 23, voc_each: 1, patents: 60, discover_page: 1 },
     currencies: { US: "USD", UK: "GBP", DE: "EUR", JP: "JPY", CA: "CAD" },
@@ -347,6 +405,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       { key: "new_min", label: "近 3 个月新品销量占比下限 %" }, { key: "reviews_max", label: "平均评论数上限" },
     ],
     sites: ["US", "UK", "DE", "JP", "CA"],
+  };
+    const src = new URL(url, "http://x").searchParams.get("source") || "sorftime";
+    return { ...base, ...(SEL_SOURCE_CFG[src] || {}) };
   }],
   ["/selection/discover", { items: SEL_SAMPLE.candidates, warnings: [], spent: 1, source: "sorftime", keyword: "silicone baking mat" }],
   ["/selection/jobs", () => SEL_ALL.map(selMeta)],
@@ -2287,6 +2348,8 @@ function MAILS() {
       body: "Where is my package? Tracking hasn't updated for 3 days.", buyer_text: "Where is my package? Tracking hasn't updated for 3 days." },
   ];
 }
+
+/** 选品换成 Helium 10 / 西柚时配置里变的那几项（数字照后端 sources.REGISTRY / cost_rules） */
 
 function match(url: string): Canned {
   const hit = ROUTES
