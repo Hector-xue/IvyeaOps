@@ -17,6 +17,7 @@ import {
 import Report, { ReportPlaceholder } from "./Report";
 import Compare from "./Compare";
 import { JobStatusPill, StepDots, VerdictPill, fmtInt, fmtNum, fmtPct, scoreTone } from "./ui";
+import { ALL_SOURCES, allSourcesChoice } from "../../../lib/sourceScope";
 
 const MODES: { value: DiscoverMode; label: string; ph: string }[] = [
   { value: "name", label: "品类词", ph: "比如 silicone baking mat、yoga mat" },
@@ -188,7 +189,8 @@ export default function SelectionPanel() {
       for (const c of rows) {
         made.push(await selectionStart({ node_id: c.node_id, name: c.name, keyword: keyword.trim(), site: pool.site,
                                          profile: { ...over, options: opts }, candidate: c, agent,
-                                         source: pool.source || undefined }));
+                                         // 「全部已接的」照传：后端据此决定做不做交叉验证（出报告的还是这一池的那家）
+                                         source: source === ALL_SOURCES ? ALL_SOURCES : (pool.source || undefined) }));
       }
       await loadJobs();
       setPicked([]);
@@ -243,8 +245,11 @@ export default function SelectionPanel() {
   const unit = cfg?.unit || "点";
   const canVoc = !!cfg?.capabilities.some((x) => x.key === "voc" && x.ok);
   const canPatents = !!cfg?.capabilities.some((x) => x.key === "patents" && x.ok);
-  // 没手动选过就用后端的默认那家；这一池机会是哪家出的，深度评估就用哪家（pool.source）
-  const source = sourcePick || cfg?.primary || "";
+  // 第一项「全部已接的」（默认那家出报告 + 其余已接的交叉验证，ADR-0072）。没手动选过：能选就是它 —— 和加这一项之前
+  // 「默认那家 + 自动交叉验证」完全一样；凑不够两家就是默认那家。这一池机会是哪家出的，深度评估就用哪家（pool.source）
+  const allRow = cfg?.sources?.find((s) => s.id === ALL_SOURCES);
+  const srcList = cfg?.sources?.map((s) => s.id === ALL_SOURCES ? allSourcesChoice(s.primary_label || "", s.cross ?? 0) : s);
+  const source = sourcePick || (allRow?.ready ? ALL_SOURCES : cfg?.primary) || "";
   const pickedRows = pool ? pool.items.filter((c) => picked.includes(c.node_id)) : [];
 
   return (
@@ -277,7 +282,7 @@ export default function SelectionPanel() {
             <Segmented value={mode} onChange={(m) => { setMode(m); setFindErr(""); }} options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
             <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点"
                          options={marketplaceOptions(cfg?.sites ?? ["US"])} />
-            {cfg?.sources && <SourcePicker opts={null} list={cfg.sources} value={source}
+            {srcList && <SourcePicker opts={null} list={srcList} value={source}
                                            onChange={(v) => { setSourcePick(v); setPool(null); setPicked([]); setOpts([]); }} />}
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
           </div>

@@ -37,13 +37,30 @@ def options() -> List[Dict[str, Any]]:
     return out
 
 
+def all_option() -> Dict[str, Any]:
+    """下拉第一项「全部已接的」：默认那家出报告，其余已接的按统一口径核对核心指标（cross_source，ADR-0072）。
+    凑不够两家能比的就灰掉、写明原因。"""
+    from app.services import cross_source
+    n = len(cross_source.all_ids("keyword"))
+    primary = sources.primary()
+    return {"id": cross_source.ALL, "label": cross_source.ALL_LABEL, "ready": n >= 2 and bool(primary),
+            "note": cross_source.all_note(n), "cross": n, "primary_label": sources.LABELS.get(primary or "", "")}
+
+
+def cross_wanted(source: Optional[str]) -> bool:
+    """这次要不要交叉验证：没选（老接口、老页面）和选了「全部已接的」要；选了某一家就只用那一家。"""
+    from app.services import cross_source
+    return not str(source or "").strip() or cross_source.is_all(source)
+
+
 def pick(source: Optional[str]) -> str:
-    """页面选的数据源 → 这次用哪家。没选 = ``sources.primary``；选了跑不了的直接拒（不悄悄换一家）。
+    """页面选的数据源 → 这次用哪家。没选 / 「全部已接的」= ``sources.primary``；选了跑不了的直接拒（不悄悄换一家）。
 
     抛 ValueError，信息给用户看。
     """
+    from app.services import cross_source
     value = str(source or "").strip().lower()
-    if not value:
+    if not value or cross_source.is_all(value):
         chosen = sources.primary()
         if not chosen:
             raise ValueError("选品需要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），"

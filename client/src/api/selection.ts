@@ -42,7 +42,8 @@ export interface SelectionConfig {
   capabilities: { key: string; label: string; ok: boolean; option?: string | null }[];
   cross_sources: { id: string; label: string }[];
   /** 「数据源」选择器：每家都列出来，跑不了完整选品的灰掉并写明缺什么（老后端没有这个字段） */
-  sources?: InsightChoice[];
+  /** 第一项是「全部已接的」（id "all"，带 cross = 能核对的家数、primary_label = 选它时谁出报告） */
+  sources?: (InsightChoice & { cross?: number; primary_label?: string })[];
   credit_left: number | null;
   /** 额度单位：Sorftime 点 / Helium 10 次 / 西柚 积分（老后端没有 = 点） */
   unit?: string;

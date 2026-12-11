@@ -92,8 +92,10 @@ def steps_for(caps: Any) -> List[Dict[str, Any]]:
 
 def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[str, Any],
            candidate: Optional[Dict[str, Any]] = None, source: Optional[str] = None,
-           agent: str = "") -> Dict[str, Any]:
-    """建任务并立刻在后台开跑。数据源没配抛 RuntimeError。"""
+           agent: str = "", cross: bool = True) -> Dict[str, Any]:
+    """建任务并立刻在后台开跑。数据源没配抛 RuntimeError。
+
+    cross：要不要拿其余已接的数据源交叉验证（页面选「全部已接的」= 要，选了某一家 = 只用那一家）。"""
     source = source or sources.primary()
     if not source:
         raise RuntimeError("选品需要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），"
@@ -103,7 +105,7 @@ def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[st
     job_id = uuid.uuid4().hex[:12]
     meta = {
         "id": job_id, "status": "queued", "created_at": _now(), "started_at": None, "finished_at": None,
-        "error": None, "source": source, "source_label": sources.LABELS.get(source, source),
+        "error": None, "source": source, "source_label": sources.LABELS.get(source, source), "cross": bool(cross),
         "title": name or node_id,
         "input": {"node_id": node_id, "name": name, "keyword": keyword, "site": site,
                   "currency": fx.currency_of(site), "profile": profile, "candidate": candidate,
@@ -267,6 +269,24 @@ def _recent_patents(items: List[Dict[str, Any]], years: int = 5) -> int:
         if len(date) >= 4 and date[:4].isdigit() and int(date[:4]) >= cutoff:
             count += 1
     return count
+
+
+async def _cross_step(ctx: Any, meta: Dict[str, Any], result: Dict[str, Any], main_kw: str, site: str) -> None:
+    """⑦ 交叉验证：已接的每家按统一口径取一遍主关键词的核心指标，程序比对（主数据源那家排第一）。"""
+    ctx.step("cross", "running")
+    try:
+        from app.services import cross_source
+        ids = cross_source.all_ids("keyword", first_label=meta["source_label"])
+        if len(ids) >= 2 and main_kw:
+            snaps = await cross_source.collect(ids, "keyword", main_kw, site)
+            result["cross"] = cross_source.compare(snaps, "keyword")
+            ok = result["cross"]["ok_sources"]
+            ctx.step("cross", "ok" if ok >= 2 else "partial", f"{ok}/{len(ids)} 家取到数据")
+        else:
+            ctx.step("cross", "skipped", "只配了一个能比对的数据源")
+    except Exception as exc:  # noqa: BLE001 — 交叉验证是附加信息
+        logger.warning("选品交叉验证失败", exc_info=True)
+        ctx.step("cross", "error", str(exc)[:200])
 
 
 async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
@@ -434,22 +454,11 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         meta["spent"] = s.spent()
 
     # ⑦ 交叉验证（各家统一口径的关键词指标）
-    ctx.step("cross", "running")
     result["cross"] = None
-    try:
-        from app.services import cross_source
-        ready = [x["id"] for x in cross_source.configured("market") if "keyword" in x.get("modes", [])]
-        ids = ([meta["source"]] if meta["source"] in ready else []) + [x for x in ready if x != meta["source"]]
-        if len(ids) >= 2 and main_kw:
-            snaps = await cross_source.collect(ids, "keyword", main_kw, site)
-            result["cross"] = cross_source.compare(snaps, "keyword")
-            ok = result["cross"]["ok_sources"]
-            ctx.step("cross", "ok" if ok >= 2 else "partial", f"{ok}/{len(ids)} 家取到数据")
-        else:
-            ctx.step("cross", "skipped", "只配了一个能比对的数据源")
-    except Exception as exc:  # noqa: BLE001 — 交叉验证是附加信息
-        logger.warning("选品交叉验证失败", exc_info=True)
-        ctx.step("cross", "error", str(exc)[:200])
+    if not meta.get("cross", True):          # 老任务没有这个字段：当时都做交叉验证
+        ctx.step("cross", "skipped", f"只用 {meta['source_label']}（数据源选「全部已接的」才做交叉验证）")
+    else:
+        await _cross_step(ctx, meta, result, main_kw, site)
 
     # ⑧ 评分结论
     ctx.step("score", "running")

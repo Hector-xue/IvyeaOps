@@ -96,7 +96,7 @@ async def config(source: Optional[str] = None) -> Dict[str, Any]:
         "notes": info["notes"] if info else [],
         "options": info["options"] if info else [],
         "cross_sources": [{"id": x["id"], "label": x["label"]} for x in cross],
-        "sources": source_choice.options(),
+        "sources": [source_choice.all_option()] + source_choice.options(),
         "credit_left": credit,
         "profile": sop.DEFAULT_PROFILE,
         "estimate": sources.estimate_cost(sop.DEFAULT_PROFILE, primary),
@@ -178,7 +178,8 @@ async def create_job(req: JobReq) -> Dict[str, Any]:
         raise ServiceError(400, str(exc)) from exc
     try:
         return engine.create(node_id=node, name=(req.name or "").strip()[:120], keyword=(req.keyword or "").strip()[:120],
-                             site=site, profile=profile, candidate=candidate, agent=agent, source=source)
+                             site=site, profile=profile, candidate=candidate, agent=agent, source=source,
+                             cross=source_choice.cross_wanted(req.source))
     except RuntimeError as exc:
         raise ServiceError(400, str(exc)) from exc
 

@@ -17,6 +17,7 @@ import { relativeTime } from "../../lib/reportFormat";
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import JobView from "./insight/JobView";
 import { AgentPicker, ExtraSourcePicker, SourcePicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
+import { ALL_SOURCES, allSourcesChoice } from "../../lib/sourceScope";
 
 type Mode = "asin" | "keyword";
 
@@ -56,9 +57,14 @@ export default function KeywordStrategy() {
   const [histOpen, setHistOpen] = useState(false);
   const [err, setErr] = useState("");
   const cur = currencyOf(site);
-  // 能不能跑看选中的那个数据源（Helium 10 / 西柚 接好了也能跑，不一定要 Sorftime）
-  const srcOpt = opts?.sources.find((x) => x.id === source);
-  const srcReady = srcOpt ? srcOpt.ready : ready;
+  // 「全部已接的」（ADR-0072）= 默认那家出报告 + 其余已接的交叉验证核心数字；primaryId 是这次真正出报告的那家
+  const isAll = source === ALL_SOURCES;
+  const primaryId = isAll ? (opts?.default_ready || opts?.default_source || "sorftime") : source;
+  // 能不能跑看出报告的那个数据源（Helium 10 / 西柚 接好了也能跑，不一定要 Sorftime）
+  const srcOpt = opts?.sources.find((x) => x.id === primaryId);
+  const allOpt = opts ? allSourcesChoice(srcOpt?.label || "", (opts.cross_sources || []).length) : null;
+  const srcList = opts && allOpt ? [allOpt, ...opts.sources] : undefined;
+  const srcReady = isAll ? (allOpt ? allOpt.ready && !!srcOpt?.ready : ready) : (srcOpt ? srcOpt.ready : ready);
   const unitOf = (id?: string) => opts?.sources.find((x) => x.id === (id || "sorftime"))?.unit || "点";
   // 选项到了、默认那家没接好而别家接好了：直接换成接好的那家，别让人对着灰按钮找原因
   useEffect(() => {
@@ -89,10 +95,11 @@ export default function KeywordStrategy() {
 
   useEffect(() => {
     let alive = true;
-    insightEstimate("keyword_strategy", { mode, query: qOk ? q : (mode === "asin" ? "B000000000" : "x"), site })
+    // 带上出报告的那家：以前没带，换成 Helium 10 / 西柚 时还按 Sorftime 的扣法估
+    insightEstimate("keyword_strategy", { mode, query: qOk ? q : (mode === "asin" ? "B000000000" : "x"), site, source: primaryId })
       .then((n) => { if (alive) setEstimate(n); }).catch(() => undefined);
     return () => { alive = false; };
-  }, [mode, site, qOk, q]);
+  }, [mode, site, qOk, q, primaryId]);
 
   const start = async () => {
     if (!qOk || !rivalsOk || running) return;
@@ -112,11 +119,11 @@ export default function KeywordStrategy() {
   };
 
   const open = (j: InsightJobMeta) => {
-    const p = j.params as { mode?: Mode; query?: string; site?: string; source?: string; agent?: string; product_text?: string };
+    const p = j.params as { mode?: Mode; query?: string; site?: string; source?: string; cross_all?: boolean; agent?: string; product_text?: string };
     setMode(p.mode === "keyword" ? "keyword" : "asin");
     setQuery(p.query || "");
     if (p.site) setSite(p.site);
-    setSource(p.source || "sorftime");
+    setSource(p.cross_all ? ALL_SOURCES : (p.source || "sorftime"));
     setAgent(p.agent || "");
     setProductText(p.product_text || "");
     setJobId(j.id);
@@ -155,7 +162,7 @@ export default function KeywordStrategy() {
             { value: "asin", label: "我的 ASIN" }, { value: "keyword", label: "种子词" },
           ]} />
           <div className="mkx-src">
-            <SourcePicker opts={opts} value={source} onChange={setSource} />
+            <SourcePicker opts={opts} list={srcList} value={source} onChange={setSource} />
             <AgentPicker opts={opts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={site} onChange={setSite} options={MARKETPLACES} />
           </div>
@@ -180,7 +187,7 @@ export default function KeywordStrategy() {
           <button type="button" className="kws-more-btn" onClick={() => setMore((o) => !o)}>
             <Icon name={more ? "chev-up" : "chev-down"} size={14} />产品规格、竞品、店铺和补充词源（选填）
           </button>
-          {estimate != null && <span className="kws-est">预计扣 {srcOpt?.label || "Sorftime"} 约 {estimate} {unitOf(source)}</span>}
+          {estimate != null && <span className="kws-est">预计扣 {srcOpt?.label || "Sorftime"} 约 {estimate} {unitOf(primaryId)}{isAll ? "（交叉验证另有几家各取一次核心指标）" : ""}</span>}
         </div>
         {mode === "keyword" && !productText.trim() && (
           <Notice tone="warn">种子词模式没有 Listing 可读：在「产品规格」里贴上标题和五点，才会按产品属性挡掉不该投的词（比如产品不带 Wi-Fi，就不会推 wifi 词）。</Notice>

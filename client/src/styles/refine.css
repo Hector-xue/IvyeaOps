@@ -338,14 +338,13 @@ html[data-family="ivy"] .content .dsx-picker-chev { color: var(--rf-ink-3); }
 html[data-family="ivy"] .content .dsx-range-dates { color: var(--rf-ink-3); font-weight: 400; }
 
 /* ── 6. 页内标签 / 分段 / 芯片 / 徽标 ───────────────────────────────────── */
-html[data-family="ivy"] .content .dsx-tabs:not(#rf) { gap: 24px; border-bottom: 0 !important; }
-html[data-family="ivy"] .content .dsx-head-row:not(#rf) { border-bottom: 1px solid var(--rf-line); }
+html[data-family="ivy"] .content .dsx-tabs:not(#rf) { border-bottom: 0 !important; }
+html[data-family="ivy"] .content .dsx-head-row:not(#rf) { --bt-line: var(--rf-line); }
 html[data-family="ivy"] .content .dsx-tab:not(#rf) {
   font-size: 14px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
 }
 html[data-family="ivy"] .content .dsx-tab:not(#rf):hover { color: var(--rf-ink-2) !important; }
 html[data-family="ivy"] .content .dsx-tab.on:not(#rf) { color: var(--rf-ink-1) !important; font-weight: 600 !important; }
-html[data-family="ivy"] .content .dsx-tab.on::after { height: 2px !important; border-radius: 2px; }
 /* 标签上的计数：数字胶囊；只有存在感时（空内容）缩成 6px 红点 */
 html[data-family="ivy"] .content .dsx-tab-badge:not(#rf) {
   min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px;
@@ -643,15 +642,6 @@ html[data-family="ivy"] .hs-page .hsf-hd:not(#rf) { padding: 14px 20px; min-heig
 html[data-family="ivy"] .hs-page .hsf-title:not(#rf) { font-weight: 500; color: var(--rf-ink-1); }
 html[data-family="ivy"] .hs-page .hsf-chev:not(#rf) { color: var(--rf-ink-4); }
 
-/* 「可交叉验证」：原来是虚线小框，像个占位符 → 小号次要按钮的脸 */
-html[data-family="ivy"] .content .xc-chip:not(#rf) {
-  height: 32px; padding: 0 12px; border-radius: 8px !important; border: 1px solid var(--rf-line-2) !important; border-style: solid !important;
-  background: #fff !important; color: var(--rf-ink-2) !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: var(--rf-sh-xs);
-  display: inline-flex; align-items: center; gap: 6px;
-}
-html[data-family="ivy"] .content .xc-chip:not(#rf):hover { border-color: var(--rf-line-3) !important; color: var(--rf-ink-1) !important; }
-html[data-family="ivy"] .content .xc-chip.on:not(#rf) { background: var(--rf-g50) !important; border-color: var(--rf-g100) !important; color: var(--rf-g700) !important; }
-
 /* ── 控件高度统一：中号 32；页面首要搜索（市场调研 / 打法推荐那一行）大号 40 ── */
 html[data-family="ivy"] .content :is(.dsx-input, .inp, .lst-input, .sks-input):not(textarea):not(#rf):not(#rf2),
 html[data-family="ivy"] .content :is(.cap-form, .cap-preset-form, .tlx-f) :is(.inp, input, select):not([type=checkbox]):not([type=radio]):not(#rf):not(#rf2),
@@ -665,7 +655,6 @@ html[data-family="ivy"] .content :is(.mkx-q, .mkx-num) input.dsx-input:not(#rf):
 html[data-family="ivy"] .content .mkx-row > .dsx-btn:not(#rf):not(#rf2) {
   height: 40px !important; min-height: 40px !important; padding: 0 18px !important; font-size: 15px !important; border-radius: 10px !important;
 }
-html[data-family="ivy"] .content .mkx-row .xc-chip:not(#rf) { height: 40px; border-radius: 10px !important; }
 .rf-warn-line { display: flex; align-items: flex-start; gap: 6px; }
 .rf-warn-line svg { flex-shrink: 0; margin-top: 3px; color: var(--x-warn, var(--amber)); }
 .confirm-icon-ring { display: grid; place-items: center; }
@@ -853,7 +842,6 @@ html[data-family="ivy"] .sb .ni.active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rf-fill);
 }
 html[data-family="ivy"] .sb .ni.active:not(#rf) .ic, html[data-family="ivy"] .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
-html[data-family="ivy"] .content .dsx-tab.on::after { background: var(--rf-fill) !important; }
 html[data-family="ivy"] :is(.dsx-pill.good, .dsx-pill.brand, .dsx-delta.good):not(#rf) { background: var(--rf-fill-soft) !important; }
 
 

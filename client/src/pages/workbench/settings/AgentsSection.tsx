@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   connectShared, disconnectShared, getGlobalAgent, getSharedState, probeAgent, selectGlobalAgent, setAgentModel,
   type AgentId, type AgentRow, type GlobalAgentOverview, type ProbeResult, type SharedState,
@@ -13,8 +13,15 @@ import Fold from "./Fold";
  * 本机装了哪几家（自动探测，不用填）、谁是全局（各板块的 AI 都跟它走）、接没接 ops 共享层
  * （知识库 / 共享记忆 / 技能 / 数据源，换智能体不丢记忆）、真能不能用（「实测」真让它答一句、看一张图）。
  */
-export default function AgentsSection() {
-  const [data, setData] = useState<GlobalAgentOverview | null>(null);
+export default function AgentsSection({ onOverview }: {
+  /** 概览每次变了（读到 / 切换全局 / 改模型）都报给外面：卡片标题行的摘要要写「现在用的是谁」 */
+  onOverview?: (d: GlobalAgentOverview) => void;
+} = {}) {
+  const [data, setDataState] = useState<GlobalAgentOverview | null>(null);
+  // 回调放 ref：外面传个内联函数也不会让 load 变身、反复重新拉取
+  const report = useRef(onOverview);
+  report.current = onOverview;
+  const setData = useCallback((d: GlobalAgentOverview) => { setDataState(d); report.current?.(d); }, []);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<Record<string, string>>({});
   const [shared, setShared] = useState<Record<string, SharedState | "checking">>({});
@@ -40,7 +47,7 @@ export default function AgentsSection() {
     } catch (e) {
       setErr(errText(e, "读取智能体失败"));
     }
-  }, [loadShared]);
+  }, [loadShared, setData]);
   useEffect(() => { void load(); }, [load]);
 
   const run = async (id: string, what: string, fn: () => Promise<void>) => {

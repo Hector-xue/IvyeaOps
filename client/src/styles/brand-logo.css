@@ -1,6 +1,6 @@
 /* Logo 跟主题配色（components/BrandLogo + lib/themes 的 ThemeDef.logo）。
  *
- * <html data-logo="brand | accent | ink">：主题声明的配色；<html data-logo-lock="brand">：用户在「外观」里锁定原色。
+ * <html data-logo="brand | accent | ink | theme">：主题声明的配色（theme = 主题令牌文件里的 --x-logo-tint）；<html data-logo-lock="brand">：用户在「外观」里锁定原色。
  * brand / 锁定 = 显示原图。accent / ink = 外层 span 按 Logo 的形状（图片的透明度）做蒙版，涂主题给的颜色，
  * 里面的原图透明掉但照样占位 —— 尺寸、对齐、alt 文字都还是原来那张图的。 */
 .brand-logo { display: inline-flex; flex-shrink: 0; line-height: 0; vertical-align: middle; }
@@ -10,12 +10,15 @@ html[data-logo="accent"] { --logo-tint: linear-gradient(150deg, color-mix(in srg
 /* 墨：从墨的浅一档渐到墨（朱墨的墨是 --x-ink） */
 html[data-logo="ink"] { --logo-tint: linear-gradient(150deg, color-mix(in srgb, var(--x-ink, var(--t)) 55%, white), var(--x-ink, var(--t)) 70%); }
 
-html:is([data-logo="accent"], [data-logo="ink"]):not([data-logo-lock]) .brand-logo {
+/* 主题自己给：令牌文件里定义 --x-logo-tint（没定义就退回墨） */
+html[data-logo="theme"] { --logo-tint: var(--x-logo-tint, linear-gradient(150deg, color-mix(in srgb, var(--x-ink, var(--t)) 55%, white), var(--x-ink, var(--t)) 70%)); }
+
+html:is([data-logo="accent"], [data-logo="ink"], [data-logo="theme"]):not([data-logo-lock]) .brand-logo {
   background: var(--logo-tint);
   -webkit-mask: url("/ivyea-logo.png") center / contain no-repeat;
   mask: url("/ivyea-logo.png") center / contain no-repeat;
 }
-html:is([data-logo="accent"], [data-logo="ink"]):not([data-logo-lock]) .brand-logo > img { opacity: 0; }
+html:is([data-logo="accent"], [data-logo="ink"], [data-logo="theme"]):not([data-logo-lock]) .brand-logo > img { opacity: 0; }
 
 /* 外观设置里的预览 */
 .hs-logo-preview { width: 28px; height: 28px; object-fit: contain; display: block; margin-right: 4px; }

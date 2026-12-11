@@ -15,10 +15,11 @@ import {
 } from "../../api/market";
 import { MarkdownReport } from "../../lib/reportFormat";
 import { FLAG_URL, MARKETPLACES } from "../../lib/marketplaces";
-import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
+import { getDataSource, setDataSource, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
-import { useCrossCheck } from "../../components/CrossCheck";
+import { useAllSources } from "../../components/CrossCheck";
+import { allSourcesChoice } from "../../lib/sourceScope";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
 import { saveText } from "../../lib/saveBlob";
@@ -89,14 +90,19 @@ export default function Market() {
   const [mode, setMode] = useState<ResearchMode>(linked.get("mode") === "asin" ? "asin" : "keyword");
   const [query, setQuery] = useState(linked.get("q") || "");
   const [marketplace, setMarketplace] = useState("US");
-  const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  const [pickedSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   const [agent, setAgent] = useState("");          // "" = 跟随全局智能体
   const agentOpts = useInsightOptions();
-  const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); };
+  // 数据源下拉第一项「全部已接的」（ADR-0072）：第一家能用的出报告，其余已接的一起核对核心数字；选某一家 = 只用它
+  const all = useAllSources("market", mode);
+  const sourceList = useDataSources();
+  const firstReady = sourceList.map((s) => dataSourceMeta(s.id, "market")).find((m) => m.ready)?.id;
+  const allChoice = allSourcesChoice(dataSourceMeta(firstReady ?? pickedSource, "market").name, all.usable.length);
+  const allOn = all.on && allChoice.ready && !!firstReady;
+  const dataSource: DataSourceId = allOn && firstReady ? firstReady : pickedSource;
+  const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); all.setOn(false); };
   const dsReady = dataSourceMeta(dataSource, "market").ready;
-  const cc = useCrossCheck("market", dataSource, dataSourceMeta(dataSource, "market").name, mode);
   const [cross, setCross] = useState<CrossState | null>(null);
-  const submitting = useRef(false);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState<ProgressItem | null>(null);
@@ -174,13 +180,8 @@ export default function Market() {
   const handleSubmit = async () => {
     if (!query.trim() || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
-    // 配了两家以上时先问「只用一家 / 交叉验证」（记住过就不问）；取消 = 不生成。
-    // 等待期间 phase 还没变，双击 / 连按回车会再进来一次：先同步上锁
-    if (submitting.current) return;
-    submitting.current = true;
-    let crossSources: string[] | null;
-    try { crossSources = await cc.resolve(); } finally { submitting.current = false; }
-    if (crossSources === null) return;
+    // 「全部已接的」= 其余已接的几家一起核对核心数字；选了某一家 = 只用它（ADR-0072）
+    const crossSources = allOn ? all.crossFor(dataSource) : [];
     if (viaInsight) {
       setErrorMsg("");
       setReport("");
@@ -435,7 +436,6 @@ export default function Market() {
 
   return (
     <div className="market-page mkx dsx-enter">
-      {cc.dialog}
       <PageHeader title="市场调研"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>一个关键词或 ASIN，出一份多维度的市场调研报告</MetaItem>}
         actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistoryOpen)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
@@ -446,7 +446,8 @@ export default function Market() {
             { value: "keyword", label: "关键词" }, { value: "asin", label: "ASIN" },
           ]} />
           <div className="mkx-src">
-            <DataSourcePicker value={dataSource} onChange={changeDataSource} disabled={isRunning} surface="market" />
+            <DataSourcePicker value={pickedSource} onChange={changeDataSource} disabled={isRunning} surface="market"
+                              all={{ on: allOn, choice: allChoice, onPick: () => all.setOn(true) }} />
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
@@ -468,7 +469,6 @@ export default function Market() {
             <Button kind="danger" onClick={handleStop}>停止</Button>
           ) : (
             <>
-              {cc.chip}
               <Button kind="primary" onClick={handleSubmit} disabled={!query.trim() || !dsReady || (viaInsight && jobRunning)}
                       title={!dsReady ? `数据源「${dataSourceMeta(dataSource, "market").name}」当前不可用`
                         : viaInsight && jobRunning ? "上一份还在生成，等它跑完（或在下面停止）再开新的" : undefined}>生成报告</Button>

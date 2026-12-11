@@ -64,7 +64,12 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
         sid = int(sid) if sid not in (None, "", 0, "0") else None
     except (TypeError, ValueError):
         raise ValueError("店铺编号不对") from None
+    from app.services import cross_source
     source = str(p.get("source") or keyword_sources.DEFAULT).strip()
+    # 「全部已接的」：默认那家出报告，其余已接的按统一口径核对核心指标（ADR-0072）
+    cross_all = cross_source.is_all(source)
+    if cross_all:
+        source = keyword_sources.default_ready()
     keyword_sources.get(source)                        # 不认识的数据源直接拒，不悄悄换成别家
     agent = jobs.clean_agent(p.get("agent"))
     return {"mode": mode, "query": query, "site": C.site(p.get("site") or p.get("marketplace")),
@@ -72,7 +77,7 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
             "price": C.opt_number(p.get("price"), "售价", 0.01, 100000),
             "target_acos": C.opt_number(p.get("target_acos"), "目标 ACoS", 1, 100),
             "sid": sid, "cross_sources": [str(x) for x in (p.get("cross_sources") or []) if str(x).strip()][:4],
-            "source": source, "agent": agent,
+            "source": source, "cross_all": cross_all, "agent": agent,
             "product_text": str(p.get("product_text") or "").strip()[:PRODUCT_TEXT_MAX]}
 
 
@@ -209,6 +214,25 @@ async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS) -> Dict[str, Any]
 # ── 跑 ──────────────────────────────────────────────────────────────────────
 
 async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
+    """选了「全部已接的」时，交叉验证和主流程并行跑（各家各取各的）；主流程出错 / 被停止就把它一起收掉。"""
+    from app.services import cross_source
+    from app.services.insight import cross as X
+    task: Optional[asyncio.Task] = None
+    if p.get("cross_all"):
+        src = keyword_sources.get(p.get("source") or keyword_sources.DEFAULT)
+        ctx.step("cross", "running")
+        task = asyncio.create_task(X.run(ctx, p["mode"], p["query"], p["site"], cross_source.all_ids(p["mode"], first_label=src.label)))
+    else:
+        ctx.step("cross", "skipped", "只用一家数据源（数据源选「全部已接的」才做交叉验证）")
+    try:
+        return await _run(ctx, p, task)
+    finally:
+        if task and not task.done():
+            task.cancel()
+
+
+async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Task]) -> Dict[str, Any]:
+    from app.services.insight import cross as X
     from app.services.insight.keywords_report import render
     from app.services.insight.market import _insert_ai
     site = p["site"]
@@ -349,6 +373,13 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
 
     facts, doc = render(p, kw, site, cur, position, plan, extra_results, st, rivals, prof=prof, fit_info=fit_info,
                         themes=themes, listing=listing, bench=bench)
+    cross = await cross_task if cross_task else None
+    if cross_task:
+        ok = cross["ok_sources"] if cross else 0
+        ctx.step("cross", "ok" if ok >= 2 else ("partial" if cross else "error"),
+                 f"{ok}/{len(cross['sources'])} 家取到数据" if cross else "没做成（原因见提醒）")
+    if cross:
+        facts["交叉验证"] = X.facts(cross)
     ctx.step("ai", "running")
     res = await ai.interpret(
         "你是亚马逊广告负责人，给执行同事讲这份关键词策略怎么上线。产品画像、分组、出价、否定词都是程序定好、核实过的，"
@@ -358,6 +389,8 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         facts, limit=1200, agent=agent)
     ctx.step("ai", "ok" if res["text"] else "error", res.get("error") or "")
     _insert_ai(doc, res)
+    if cross:
+        doc["sections"].append(X.section(cross))
     extra_lines = [f"附加数据源「{r['label']}」：" + (f"取到 {len(r['rows'])} 个拓展词" if r["rows"] else f"没取到（{r['error'] or '空'}）")
                    for r in extra_results]
     if p.get("sid"):
@@ -373,9 +406,9 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         f"否定词：属性冲突 / 别的产品 / 人群不符（上面那步）；领星真实数据里 ≥{NEG_MIN_CLICKS} 点击 0 单的搜索词（否定精准）；含免费 / 二手 / DIY / 教程等意图不符的词（否定词组）。",
         "金额单位是站点币种 " + cur + "。"]))
     doc["meta"] = f"数据源 {src.label}" + "".join(f" + {r['label']}" for r in extra_results if r["rows"]) + \
-                  (" + 领星" if st["days"] else "") + f" · 站点 {site} · 约扣 {spent} {src.unit}" + \
+                  (" + 领星" if st["days"] else "") + (f" · 交叉验证 {len(cross['sources'])} 家" if cross else "") + f" · 站点 {site} · 约扣 {spent} {src.unit}" + \
                   (f" · AI {' / '.join(providers)}" if providers else "")
-    return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
+    return {"doc": doc, "facts": facts, "ai": res, "cross": cross, "calls": calls, "spent": spent}
 
 
 def _dedupe(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -686,8 +719,8 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
 
 jobs.register(jobs.Kind(
     key="keyword_strategy", label="关键词策略", group="keywords",
-    steps=[("product", "读懂产品"), ("position", "市场定位"), ("collect", "多源取词"), ("fit", "逐词核对产品"),
-           ("compute", "打分分组"), ("ai", "AI 写上线说明")],
+    steps=[("product", "读懂产品"), ("position", "市场定位"), ("collect", "多源取词"), ("cross", "交叉验证"),
+           ("fit", "逐词核对产品"), ("compute", "打分分组"), ("ai", "AI 写上线说明")],
     run=run, estimate=_estimate, validate=_validate,
     title=lambda p: f"{p['query']} · {p['site']}" + (f" · 竞品 {len(p['competitors'])}" if p.get("competitors") else ""),
     ready=lambda p: keyword_sources.get(p.get("source") or keyword_sources.DEFAULT).ready(),

@@ -5,6 +5,10 @@
 部分取代 [0067](./0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md) 第二条（浏览器标签全主题）
 和 [0070](./0070-selection-adapters-h10-xiyou-dashboard-preset-layering-fab-stack.md) 里「西柚买家声音要 500 积分」那句。
 
+> **2026-12-10 更正（[0072](./0072-source-all-option-zhumo-default-tab-strip-color-only.md)）**：第一条撤多了 —— 维护者要撤的只是灰底，
+> 标签居中和浏览器式样式所有主题都要保留。另外下文「六套差异 0.00%」里常春藤（浅）和琉璃两套当时截到的其实是常春藤·白
+> （验证台把迁移版本号写死成 "3"，v5 迁移把这两套换走了），这两套没有真正验过。
+
 ## 背景
 维护者在生产上看到三件事：
 1. 常春藤等主题里，带标签的板块顶部成了灰底条，标签挤到中间 ——「之前不是这样的，朱墨独立了，其它主题却没复原」。

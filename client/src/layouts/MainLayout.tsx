@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { logout } from "../api/client";
 import { useAuth } from "../App";
 import { resetBodyScrollLock } from "../lib/scrollLock";
-import { DEFAULT_THEME, applyThemeAttrs, isThemeId } from "../lib/themes";
+import { DEFAULT_THEME, applyThemeAttrs, getTheme, isThemeId } from "../lib/themes";
 import {
   CONSOLE_NEW_EVENT,
   KEEP_ALIVE_PATHS,
@@ -163,8 +163,9 @@ export default function MainLayout() {
   // 它的开合状态和点外面收起也一并归那边管 —— 这里只留"当前是哪套"。
   // main.tsx 在挂载前跑完迁移，用全局标记传进来 —— 那时候还没有 React，
   // 发事件会在监听器注册之前就丢掉。
-  const [themeMigrated, setThemeMigrated] = useState(
-    () => !!(window as unknown as { __ivyeaThemeMigrated?: boolean }).__ivyeaThemeMigrated,
+  // 值 = 迁移换走的那套主题 id（提示里给「换回某某」）；没迁移是 null
+  const [themeMigrated, setThemeMigrated] = useState<string | null>(
+    () => (window as unknown as { __ivyeaThemeMigrated?: string }).__ivyeaThemeMigrated || null,
   );
 
   // 主题的两个维度（配色 data-theme + 形状 data-skin）一次打上，
@@ -738,11 +739,11 @@ export default function MainLayout() {
                       padding: "10px 12px", maxWidth: 420,
                       border: "1px solid var(--b)", background: "var(--bg1)",
                       color: "var(--t)", fontSize: "var(--fs-12)" }}>
-            <span>已换成新的默认主题「常春藤·白」。想要原来的绿色侧栏，左下角账户菜单里可以随时换回。</span>
-            <button className="tbtn" onClick={() => { selectTheme("ivy-light"); setThemeMigrated(false); }}>
-              换回绿色
+            <span>已换成新的默认主题「{getTheme(DEFAULT_THEME).name}」。想用原来的「{getTheme(themeMigrated).name}」，左下角账户菜单里可以随时换回。</span>
+            <button className="tbtn" onClick={() => { selectTheme(themeMigrated); setThemeMigrated(null); }}>
+              换回{getTheme(themeMigrated).name}
             </button>
-            <button className="tbtn" onClick={() => setThemeMigrated(false)}>知道了</button>
+            <button className="tbtn" onClick={() => setThemeMigrated(null)}>知道了</button>
         </div>
       )}
 

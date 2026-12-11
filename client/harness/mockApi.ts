@@ -351,7 +351,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     sources: [{ id: "sorftime", label: "Sorftime", ready: true, note: "", unit: "点" },
               { id: "helium10", label: "Helium 10", ready: true, note: "", unit: "次额度" },
               { id: "xiyou", label: "西柚", ready: false, note: "到「系统配置 → 数据源」添加西柚（填 MCP Token）", unit: "积分" }],
-    default_source: "sorftime",
+    default_source: "sorftime", default_ready: "sorftime",
+    // 「全部已接的」会拿来核对数字的几家（server/routers/insight.options，ADR-0072）
+    cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "custom:helium10", label: "Helium 10" }, { id: "custom:xydc-mcp", label: "西柚" }],
     extra_sources: [{ id: "sif", label: "西柚", ready: true, note: "" },
                     { id: "sellersprite", label: "卖家精灵", ready: false, note: "没配 API Key（系统配置 → 数据源）" }],
     agents: [{ id: "ivyea", label: "Ivyea Agent", ready: true, note: "", current: true },
@@ -381,8 +383,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       { key: "patents", label: "专利检索", ok: true },
     ],
     cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sif", label: "西柚" }, { id: "sellersprite", label: "卖家精灵" }], credit_left: 241197, running: 1,
-    // 契约见 server/app/services/selection/sources.source_options()
+    // 契约见 server/app/services/selection/source_choice：第一项「全部已接的」（all_option），其余 options()
     sources: [
+      { id: "all", label: "全部已接的", ready: true, note: "", cross: 3, primary_label: "Sorftime" },
       { id: "sorftime", label: "Sorftime", ready: true, note: "" },
       { id: "helium10", label: "Helium 10", ready: true, note: "" },
       { id: "xiyou", label: "西柚", ready: true, note: "" },

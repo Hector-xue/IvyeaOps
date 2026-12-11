@@ -34,6 +34,7 @@ import Fold, { FoldGroup } from "./settings/Fold";
 import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
 import AgentsSection from "./settings/AgentsSection";
+import { getGlobalAgent, type GlobalAgentOverview } from "../../api/globalAgent";
 const UsersPanel = lazyRetry(() => import("./Users"));
 
 function AutodetectPanel({ onApply }: {
@@ -889,6 +890,13 @@ function useHelpVisible(): [boolean, (v: boolean) => void] {
  */
 export default function HubSettings({ focusSection = "" }: { focusSection?: string } = {}) {
   const [helpOn, setHelpOn] = useHelpVisible();
+  // 「全局智能体」卡片标题行的摘要。卡片收着时里面的分区没挂载，所以这里自己读一次；展开后分区每次变了会报上来
+  const [agentSummary, setAgentSummary] = useState("");
+  const summarize = useCallback((d: GlobalAgentOverview) => {
+    const cur = d.items.find((r) => r.id === d.current);
+    const model = cur ? (cur.model_override || cur.model) : "";
+    setAgentSummary(cur ? `${cur.label}${cur.ready ? "" : "（没就绪）"}${model ? ` · ${model}` : ""}` : "");
+  }, []);
   // 订阅登录、通知、对外 MCP、用户管理只给管理员看：后端那几个端点也是 require_admin，
   // 这里只是别把一个按下去必然 403 的按钮摆在普通用户面前。
   const { role } = useAuth();
@@ -898,6 +906,10 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
   const [vals, setVals] = useState<HubSettings>(EMPTY);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
+
+  useEffect(() => {
+    if (isAdmin) getGlobalAgent().then(summarize).catch(() => undefined);   // 只是摘要，读不到就留默认那句
+  }, [isAdmin, summarize]);
 
   useEffect(() => {
     getSettings()
@@ -952,11 +964,15 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
 
       <ConnectionCenter vals={vals} set={set} save={save} isAdmin={isAdmin} focus={target} />
 
+      {/* 智能体单独一组、一张卡（和下面「更多设置」每项同一个样子）：以前是一行光秃秃的字夹在连接卡和更多设置之间
+          （2026-12-10 维护者点名）。卡片标题行直接写现在用的是谁 */}
       {isAdmin && (
-        <Fold id="agents" title="智能体" defaultOpen={at("agents")}
-          summary="选全局智能体：各板块的 AI 都跟它走；知识库、记忆、技能所有智能体共用">
-          <AgentsSection />
-        </Fold>
+        <FoldGroup id="agents-group" title="智能体">
+          <Fold id="agents" title="全局智能体" defaultOpen={at("agents")}
+            summary={agentSummary || "各板块的 AI 都跟它走；知识库、记忆、技能所有智能体共用"}>
+            <AgentsSection onOverview={summarize} />
+          </Fold>
+        </FoldGroup>
       )}
 
       <FoldGroup id="more" title="更多设置">

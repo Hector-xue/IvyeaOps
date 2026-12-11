@@ -119,8 +119,7 @@
 }
 .dsx-tab:hover { color: var(--x-ink); }
 .dsx-tab.on { font-weight: 600; }
-/* 选中态 = 标签下一条短线（所有主题的原样）。朱墨自己的浏览器标签样式在 browser-tabs.css，只作用于朱墨 */
-.dsx-tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2px 2px 0 0; background: var(--x-brand); }
+/* 选中态（浏览器标签的样子）在 browser-tabs.css，所有主题共用 */
 .dsx-tab-badge {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center;
   font-family: var(--x-num); font-size: 11px; font-weight: 600; color: #fff; background: var(--x-bad);
@@ -575,7 +574,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 
 /* ── 12. 窄屏 ─────────────────────────────────────────────────────────── */
 @media (max-width: 640px) {
-  .dsx-tabs { gap: 22px; }
+  .dsx-tabs { gap: 2px; }
   .dsx-toolbar { gap: 8px; }
   .dsx-toolbar-end { width: 100%; }
   .dsx-range-dates { display: none; }
@@ -1627,7 +1626,6 @@ html[data-family="ivy"] .sb .ni:hover:not(.active) { background: rgb(13 18 16 / 
 
 /* 标签页：选中更实，未选中仍是三级字 */
 .dsx-tab.on { color: var(--x-ink); }
-.dsx-tab.on::after { height: 2.5px; }
 
 /* 胶囊与状态：中性胶囊在白卡上要看得见 */
 .dsx-pill { background: rgb(13 18 16 / .06); color: var(--x-ink-2); }
@@ -2575,38 +2573,7 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .ibx-tone.good { color: var(--x-good); }
 .pf-warn, .pf-warn b { color: var(--x-warn) !important; font-weight: 600; }
 
-/* ── 46. 多源交叉验证：选择小窗、按钮旁的方式标签、生成时的进度行 ─────────────── */
-.xc-chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; flex-shrink: 0;
-  border: 1px dashed var(--x-line-2); border-radius: var(--x-r-ctl); background: transparent;
-  font: inherit; font-size: 13px; color: var(--x-ink-3); cursor: pointer; white-space: nowrap;
-}
-.xc-chip:hover { color: var(--x-ink); border-color: color-mix(in srgb, var(--x-ink) 28%, transparent); }
-.xc-chip.on { border-style: solid; border-color: color-mix(in srgb, var(--x-brand) 40%, transparent); background: var(--x-brand-soft); color: var(--x-brand); font-weight: 500; }
-.xc-bd { position: fixed; inset: 0; z-index: 1200; background: rgb(10 14 12 / .38); display: flex; align-items: center; justify-content: center; padding: 16px; animation: xc-in .14s ease-out; }
-.xc-card { width: min(460px, 100%); background: var(--x-card); border-radius: 14px; box-shadow: var(--x-shadow-pop); padding: 22px 22px 18px; display: flex; flex-direction: column; gap: 10px; }
-.xc-card h3 { margin: 0; font-size: 17px; font-weight: 600; color: var(--x-ink); }
-.xc-sub { margin: 0 0 4px; font-size: 13px; line-height: 1.6; color: var(--x-ink-3); }
-.xc-opt { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--x-line-2); border-radius: 10px; cursor: pointer; transition: border-color .15s, background-color .15s; }
-.xc-opt:hover { border-color: color-mix(in srgb, var(--x-ink) 24%, transparent); }
-.xc-opt.on { border-color: var(--x-brand); background: color-mix(in srgb, var(--x-brand) 5%, var(--x-card)); }
-.xc-opt input { margin-top: 3px; accent-color: var(--x-brand); }
-.xc-opt span { display: flex; flex-direction: column; gap: 3px; }
-.xc-opt b { font-size: 14px; font-weight: 600; color: var(--x-ink); }
-.xc-opt em { font-style: normal; font-size: 12px; line-height: 1.55; color: var(--x-ink-3); }
-.xc-srcs { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 0 26px; }
-.xc-src { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--x-line-2); background: var(--x-card); font: inherit; font-size: 13px; color: var(--x-ink-2); cursor: pointer; }
-.xc-src.on { border-color: color-mix(in srgb, var(--x-brand) 45%, transparent); background: var(--x-brand-soft); color: var(--x-brand); font-weight: 500; }
-.xc-src.fixed { cursor: default; border-color: transparent; background: var(--x-wash); color: var(--x-ink); font-weight: 500; }
-.xc-src small { font-size: 11px; color: var(--x-ink-3); margin-left: 2px; }
-.xc-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.xc-remember { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--x-ink-2); cursor: pointer; }
-.xc-remember input { accent-color: var(--x-brand); }
-.xc-btn { height: 34px; padding: 0 16px; border-radius: var(--x-r-ctl); border: 1px solid var(--x-line-2); background: var(--x-card); font: inherit; font-size: 14px; font-weight: 500; color: var(--x-ink); cursor: pointer; }
-.xc-btn.primary { background: var(--x-brand); border-color: var(--x-brand); color: var(--on-acc, #fff); }
-.xc-btn:disabled { opacity: .5; cursor: not-allowed; }
-.xc-warn { font-size: 12px; color: var(--x-warn); text-align: right; }
-@keyframes xc-in { from { opacity: 0; } to { opacity: 1; } }
+/* ── 46. 多源交叉验证：生成时的进度行（选择已并进数据源下拉「全部已接的」，ADR-0072，旧小窗 / 标签样式已删）── */
 .xc-prog { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; font-size: 13px; }
 .xc-prog-t { font-weight: 600; color: var(--x-ink-2); }
 .xc-prog-s { display: inline-flex; align-items: center; gap: 4px; color: var(--x-ink-3); }
@@ -2616,7 +2583,6 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 @keyframes xc-rot { to { transform: rotate(360deg); } }
 .xc-prog-sum { margin-left: auto; color: var(--x-ink-2); }
 .xc-prog-sum b { color: var(--x-bad); font-weight: 600; }
-@media (max-width: 640px) { .xc-chip { height: 30px; } .xc-foot { flex-wrap: wrap; } .xc-remember { width: 100%; } }
 .md-td.md-v-good { color: var(--x-good); font-weight: 500; }
 .md-td.md-v-warn { color: var(--x-warn); font-weight: 500; background: color-mix(in srgb, var(--x-warn) 6%, transparent); }
 .md-td.md-v-bad { color: var(--x-bad); font-weight: 600; background: color-mix(in srgb, var(--x-bad) 6%, transparent); }

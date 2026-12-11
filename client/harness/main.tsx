@@ -8,6 +8,7 @@
 // 和产品的唯一差别是 mockApi 换掉了 axios 适配器与 /api 的 fetch。
 // 组件树、路由、懒加载、样式引入顺序全部走 src/main.tsx 的真实路径。
 import { installMockApi } from "./mockApi";
+import { MIGRATION, MIGRATION_KEY } from "../src/lib/themes";
 
 installMockApi();
 
@@ -29,7 +30,8 @@ if (theme === "none") {
   localStorage.removeItem("ivyea-ops.theme.v");
 } else {
   localStorage.setItem("ivyea-ops.theme", theme);
-  localStorage.setItem("ivyea-ops.theme.v", "3");
+  // 写**当前**迁移版本号（以前写死 "3"：每推一版迁移，钉的 ?t=ivy-light 就被迁移换走，截到的其实是新默认）
+  localStorage.setItem(MIGRATION_KEY, MIGRATION);
 }
 // 侧栏默认展开，否则截图里全是收起态；?sb=collapsed 用来验收起态
 // （收起态有自己一套 .sb.collapsed 规则，点一下按钮再截图只会拍到动画中间帧）。
@@ -60,7 +62,7 @@ if (!fresh) {
   }
 }
 // 换主题提示条同理：一次性的，不该出现在每张截图里。
-if (theme !== "none") localStorage.setItem("ivyea-ops.theme.v", "3");
+if (theme !== "none") localStorage.setItem(MIGRATION_KEY, MIGRATION);
 
 // ?open=tools —— 页面稳定后按一下 ⌘K 把「全部工具」浮层打开。
 // 不做这个就只能验首页，而上一轮改坏的搜索框恰恰在浮层里。

@@ -217,7 +217,10 @@ html[data-family="zhumo"] .content .dsx-picker:not(#zm):not(#zm2) {
   border-radius: 999px !important; background: #ffffff !important; border: 0 !important;
   box-shadow: inset 0 0 0 1px var(--x-line-2), 0 1px 2px rgb(17 18 21 / .05) !important;
 }
-html[data-family="zhumo"] .content .dsx-picker-label:not(#zm) { font-family: var(--zm-mono); font-size: 11px; letter-spacing: .04em; color: var(--x-ink-3) !important; }
+/* 字和同页的下拉框（SheetSelect，深度审计那一排）一致：值是正文字体、14px、500、墨色；前面的「数据源 / AI 分析」是灰色小一号。
+ * 以前整段是 11px 灰色等宽，和深度审计那排放在同一页一深一浅、一粗一细（2026-12-10 维护者第二次点名） */
+html[data-family="zhumo"] .content .dsx-picker-label:not(#zm) { font-family: inherit; font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--x-ink) !important; }
+html[data-family="zhumo"] .content .dsx-picker-label .dsx-picker-cap:not(#zm) { font-family: inherit; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--x-ink-3) !important; }
 
 /* ── 6. 分段控件 / 芯片 / 标签 ─────────────────────────────────────────────── */
 html[data-family="zhumo"] .content :is(.dsx-seg, .itx-seg, .rf-seg):not(#zm):not(#zm2) {

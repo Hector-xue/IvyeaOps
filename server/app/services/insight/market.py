@@ -9,6 +9,7 @@ import asyncio
 from typing import Any, Dict, List, Optional
 
 from app.services.insight import ai, common as C, doc as D, fetch, jobs, metrics as M
+from app.services.insight import cross as X
 from app.services.selection import parse as SP
 from app.services.selection import sop
 
@@ -28,21 +29,11 @@ def _validate_kw(p: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _cross(ctx: jobs.Ctx, mode: str, query: str, site: str, extra: List[str]) -> Optional[Dict[str, Any]]:
-    """交叉验证：和老的市场调研同一套（cross_source），主数据源固定 Sorftime。"""
+    """交叉验证：和老的市场调研同一套（cross_source），主数据源固定 Sorftime；取数比对在 insight/cross。"""
     if not extra:
         return None
-    from app.services import cross_source
     from app.services.report_sources import cross_list
-    ids = cross_list("sorftime", extra, mode, surface="market")
-    if not ids:
-        ctx.warn("交叉验证：能比对的数据源不足两家，这次没做")
-        return None
-    try:
-        snaps = await cross_source.collect(ids, mode, query, site)
-        return cross_source.compare(snaps, mode)
-    except Exception as exc:  # noqa: BLE001 — 交叉验证失败不影响主报告
-        ctx.warn(f"交叉验证没做成：{str(exc)[:160]}")
-        return None
+    return await X.run(ctx, mode, query, site, cross_list("sorftime", extra, mode, surface="market"))
 
 
 async def run_keyword(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
@@ -98,7 +89,7 @@ async def _finish_keyword(ctx: jobs.Ctx, kw: str, site: str, cur: str, data: tup
     ctx.step("compute", "running")
     facts, doc = _build_keyword(kw, site, cur, *data)
     if cross:
-        facts["交叉验证"] = [f"{r['label']}：{r['level']}" for r in cross.get("rows") or [] if r["level"] != "none"]
+        facts["交叉验证"] = X.facts(cross)
     ctx.step("compute", "ok")
 
     ctx.step("ai", "running")
@@ -110,30 +101,10 @@ async def _finish_keyword(ctx: jobs.Ctx, kw: str, site: str, cur: str, data: tup
     ctx.step("ai", "ok" if res["text"] else "error", res.get("error") or "")
     _insert_ai(doc, res)
     if cross:
-        from app.services import cross_source
-        doc["sections"].insert(len(doc["sections"]), _cross_section(cross_source, cross))
+        doc["sections"].append(X.section(cross))
     doc["sections"].append(C.declaration(SOURCE, spent, calls))
     doc["meta"] = f"数据源 {SOURCE} · 站点 {site} · 约扣 {spent} 点" + (f" · AI {res['provider']}" if res.get("provider") else "")
     return {"doc": doc, "facts": facts, "ai": res, "cross": cross, "calls": calls, "spent": spent}
-
-
-def _cross_section(cross_source: Any, cross: Dict[str, Any]) -> Dict[str, Any]:
-    """交叉验证表（同一套比对逻辑）放进文档结构。"""
-    tone = {"agree": "good", "differ": "warn", "diverge": "bad"}
-    rows = []
-    for row in cross.get("rows") or []:
-        if row["level"] == "none":
-            continue
-        verdict = cross_source.LEVEL_ZH[row["level"]]
-        gap = cross_source._gap_text(row)
-        rows.append([row["label"]] + [cross_source._fmt(row["values"].get(x["id"]), row["key"]) for x in cross["sources"]]
-                    + [D.cell(verdict + (f"（{gap}）" if gap else ""), tone=tone.get(row["level"]))])
-    fails = [f"{x['label']} 没取到：{str(x['error'])[:120]}" for x in cross["sources"] if x.get("error")]
-    return D.section("交叉验证", [
-        D.table(["指标"] + [x["label"] for x in cross["sources"]] + ["一致性"], rows,
-                num=list(range(1, len(cross["sources"]) + 1)), sheet="交叉验证"),
-        D.items(fails + ["各家统计口径和更新时间不同，10% 以内的出入属正常。"]),
-    ], desc=f"同一组核心指标，{len(cross['sources'])} 家数据源各取一遍，程序直接比对（不经过 AI）", key="cross")
 
 
 def _insert_ai(doc: Dict[str, Any], res: Dict[str, Any], after_key: str = "verdict") -> None:
@@ -407,7 +378,7 @@ async def run_asin(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     ctx.step("compute", "running")
     facts, doc = _build_asin(asin, site, cur, got)
     if cross:
-        facts["交叉验证"] = [f"{r['label']}：{r['level']}" for r in cross.get("rows") or [] if r["level"] != "none"]
+        facts["交叉验证"] = X.facts(cross)
     ctx.step("compute", "ok")
     ctx.step("ai", "running")
     res = await ai.interpret(
@@ -419,8 +390,7 @@ async def run_asin(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     ctx.step("ai", "ok" if res["text"] else "error", res.get("error") or "")
     _insert_ai(doc, res, after_key="overview")
     if cross:
-        from app.services import cross_source
-        doc["sections"].append(_cross_section(cross_source, cross))
+        doc["sections"].append(X.section(cross))
     doc["sections"].append(C.declaration(SOURCE, got["spent"], got["calls"]))
     doc["meta"] = f"数据源 {SOURCE} · 站点 {site} · 约扣 {got['spent']} 点" + (f" · AI {res['provider']}" if res.get("provider") else "")
     return {"doc": doc, "facts": facts, "ai": res, "cross": cross, "calls": got["calls"], "spent": got["spent"]}
