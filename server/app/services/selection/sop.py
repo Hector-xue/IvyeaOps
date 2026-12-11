@@ -346,7 +346,8 @@ def _listed_within(online_date: Any, days: int, today: Optional[date] = None) ->
 def profit_model(*, profile: Dict[str, Any], band: Optional[Dict[str, Any]], all_products: Sequence[Dict[str, Any]],
                  purchase_cny_market: Optional[float], fx_cny_per_unit: Optional[float],
                  keyword: Dict[str, Any], return_rate: Optional[float],
-                 new6m_avg_units: Optional[float], today: Optional[date] = None) -> Dict[str, Any]:
+                 new6m_avg_units: Optional[float], today: Optional[date] = None,
+                 no_sourcing: str = "") -> Dict[str, Any]:
     """单件利润 = 售价 − 佣金 − FBA 配送费 − 采购 − 头程 − 广告 − 退货损失；再按三档月销算月利润和回本。
 
     每一行带 basis：实测（数据源原值）/ 估算（按规则推）/ 用户（画像里填的）。缺关键项时 ok=False 并说清缺什么。
@@ -385,7 +386,8 @@ def profit_model(*, profile: Dict[str, Any], band: Optional[Dict[str, Any]], all
         cny, cny_basis, cny_note = purchase_cny_market, "估算", "1688 同款报价去离群后的中位数，规格需核实"
     purchase = cny / fx_cny_per_unit if (cny is not None and fx_cny_per_unit) else None
     if cny is None:
-        missing.append("采购价（1688 没搜到同款，可在高级里填）")
+        # no_sourcing = 数据源压根没有货源价（不是「搜了没搜到」），照实说
+        missing.append(f"采购价（{no_sourcing or '1688 没搜到同款'}，可在高级里填）")
     elif not fx_cny_per_unit:
         missing.append("汇率（实时汇率取不到）")
     lines.append(_line("purchase", "采购价", purchase, cny_basis if purchase is not None else "",
@@ -478,6 +480,10 @@ def profit_model(*, profile: Dict[str, Any], band: Optional[Dict[str, Any]], all
 
 # ── 机会池打分（只用候选行自带的字段，海选时不额外扣点）──────────────────────
 
+#: 机会分至少要有这么多权重的维度有数据（满分 100）
+MIN_SCORE_WEIGHT = 50
+
+
 def candidate_score(c: Dict[str, Any], profile: Dict[str, Any]) -> Dict[str, Any]:
     parts = {
         "demand": log_score(c.get("top100_units"), 1000, 100000),
@@ -489,7 +495,8 @@ def candidate_score(c: Dict[str, Any], profile: Dict[str, Any]) -> Dict[str, Any
     weights = {"demand": 30, "concentration": 25, "amazon": 15, "reviews": 15, "newcomer": 15}
     got = {k: v for k, v in parts.items() if v is not None}
     total_w = sum(weights[k] for k in got)
-    score = round(sum(got[k] * weights[k] for k in got) / total_w) if total_w else None
+    # 一半以上的权重没数据就不打分：西柚的类目搜索只有销量，只靠「需求」一项打出来个个 100 分（2026-12-10 实跑）
+    score = round(sum(got[k] * weights[k] for k in got) / total_w) if total_w >= MIN_SCORE_WEIGHT else None
     flags = []
     if c.get("amazon_share") is not None and c["amazon_share"] > profile["red_amazon_share"]:
         flags.append(f"自营占比 {fmt_pct(c['amazon_share'])}")
@@ -504,6 +511,8 @@ def candidate_score(c: Dict[str, Any], profile: Dict[str, Any]) -> Dict[str, Any
         notes.append("均价不在你的售价区间")
     if c.get("china_share") is not None and c["china_share"] >= 80:
         notes.append(f"中国卖家占 {fmt_pct(c['china_share'], 0)}，易打价格战")
+    if score is None and got:
+        notes.append("数据源只给了销量等少数几项，不打机会分；勾选后深度评估会从 Top100 算全")
     return {"score": score, "parts": parts, "flags": flags, "notes": notes}
 
 

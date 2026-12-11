@@ -86,7 +86,8 @@ def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[st
     """建任务并立刻在后台开跑。数据源没配抛 RuntimeError。"""
     source = source or sources.primary()
     if not source:
-        raise RuntimeError("选品需要 Sorftime 的类目数据：到 系统配置 → 市场数据 填 Sorftime Key")
+        raise RuntimeError("选品需要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），"
+                           "或在「系统配置 → 数据源」接入 Helium 10 / 西柚")
     base = root_dir()
     job_id = uuid.uuid4().hex[:12]
     meta = {
@@ -97,7 +98,7 @@ def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[st
                   "currency": fx.currency_of(site), "profile": profile, "candidate": candidate,
                   "agent": agent},
         "steps": [{"key": k, "title": t, "status": "pending", "note": ""} for k, t in STEPS],
-        "spent": 0, "estimate": sources.estimate_cost(profile), "verdict": None, "total": None,
+        "spent": 0, "estimate": sources.estimate_cost(profile, source), "unit": sources.REGISTRY[source].unit, "verdict": None, "total": None,
     }
     jd = base / job_id
     _write_json(jd / "meta.json", meta)
@@ -364,7 +365,7 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         top_n = int(profile.get("voc_top") or 0)
         if top_n <= 0 or "voc" not in caps:
             result["voc"] = {"pains": [], "drivers": [], "products_covered": 0, "summaries": []}
-            ctx.step("voc", "skipped", "画像里关掉了买家声音" if top_n <= 0 else "数据源没有这项数据")
+            ctx.step("voc", "skipped", "画像里关掉了买家声音" if top_n <= 0 else f"{meta['source_label']} 没有这项数据")
         else:
             ranked = sorted((p for p in products if p.get("units") is not None), key=lambda p: p["units"], reverse=True)
             asins = [p["asin"] for p in ranked[:top_n]]
@@ -378,7 +379,10 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         # ⑤ 利润测算
         ctx.step("profit", "running")
         term = detail.get("keyword_cn") or main_kw
-        items, err = (await s.sourcing(term)) if (term and "sourcing" in caps) else ([], "没有可用的货源搜索词")
+        if "sourcing" not in caps:
+            items, err = [], f"{meta['source_label']} 没有 1688 货源价，采购价按画像里填的算"
+        else:
+            items, err = (await s.sourcing(term)) if term else ([], "没有可用的货源搜索词")
         if err:
             warnings.append(err)
         cny_market = sop.trimmed_median([i["price_cny"] for i in items])
@@ -386,7 +390,8 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
         profit = sop.profit_model(
             profile=profile, band=band, all_products=products, purchase_cny_market=cny_market,
             fx_cny_per_unit=rate["rate"], keyword=detail, return_rate=report.get("return_rate"),
-            new6m_avg_units=new6m.get("avg_units"))
+            new6m_avg_units=new6m.get("avg_units"),
+            no_sourcing="" if "sourcing" in caps else f"{meta['source_label']} 没有 1688 货源价")
         result["sourcing"] = {"term": term, "items": items[:20], "median_cny": cny_market, "fx": rate}
         result["profit"] = profit
         note = "；".join(profit["missing"]) if profit["missing"] else ("用的是旧汇率" if rate["stale"] else "")
@@ -402,7 +407,8 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
             ctx.step("risk", "ok" if err is None else "error", err or f"{len(pats)} 件相关专利")
         else:
             result["risk"] = {"patents": [], "patents_checked": False, "recent_patents": None}
-            ctx.step("risk", "partial", "没查专利（画像里关掉了）" if not profile.get("patents") else "没查专利")
+            ctx.step("risk", "partial", "没查专利（画像里关掉了）" if not profile.get("patents")
+                     else ("没查专利" if "patents" in caps else f"{meta['source_label']} 没有专利检索"))
         meta["spent"] = s.spent()
 
     # ⑦ 交叉验证（各家统一口径的关键词指标）
@@ -454,6 +460,10 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
     result["warnings"] = [w for w in dict.fromkeys(warnings) if w][:20]
     result["generated_at"] = _now()
     result["spent"] = meta["spent"]
+    # 扣的是什么（点 / 次 / 积分）、这家和 Sorftime 口径不同的地方：报告页照实写
+    spec = sources.REGISTRY.get(meta["source"])
+    result["unit"] = spec.unit if spec else "点"
+    result["source_notes"] = list(spec.notes) if spec else []
     return result
 
 

@@ -15,7 +15,7 @@ REQUIRED = ("discover", "market", "competitors")
 
 
 def _missing_note(label: str) -> str:
-    return f"选品要类目报告、Top100 竞品和 24 个月趋势，{label} 没有这几项"
+    return f"选品要找细分市场、类目报告和 Top100 竞品，{label} 的选品适配还没做"
 
 
 def options() -> List[Dict[str, Any]]:
@@ -46,7 +46,8 @@ def pick(source: Optional[str]) -> str:
     if not value:
         chosen = sources.primary()
         if not chosen:
-            raise ValueError("选品需要 Sorftime 的类目数据：到 系统配置 → 市场数据 填 Sorftime Key")
+            raise ValueError("选品需要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），"
+                             "或在「系统配置 → 数据源」接入 Helium 10 / 西柚")
         return chosen
     row = next((r for r in options() if r["id"] == value), None)
     if row is None:

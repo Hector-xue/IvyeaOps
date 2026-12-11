@@ -66,30 +66,40 @@ class JobReq(BaseModel):
 
 # ── 路由用的业务入口（路由函数体原样下沉）──────────────────────────────
 
-async def config() -> Dict[str, Any]:
-    """面板打开时取：主数据源在不在、能交叉验证的源、默认画像、海选预设、预计扣点、剩余额度。"""
+async def config(source: Optional[str] = None) -> Dict[str, Any]:
+    """面板打开 / 换数据源时取：这家在不在、它的能力和口径、默认画像、海选预设、预计扣费、剩余额度。
+
+    ``source`` = 页面选的那家（空 = 默认那家）；选了跑不了的，退回默认那家来描述，下拉里照样标着为什么不能选。"""
+    import asyncio
+
     from app.services import cross_source
-    primary = sources.primary()
+    try:
+        primary: Optional[str] = source_choice.pick(source)
+    except ValueError:
+        primary = sources.primary()
     credit: Optional[int] = None
-    if primary == "sorftime":
+    if primary:
         try:
-            import asyncio
             async with sources.open_session(primary) as s:
                 credit = await asyncio.wait_for(s.credit_left(), 10)
         except Exception:  # noqa: BLE001 — 额度只是提示，查不到不影响用
-            logger.info("Sorftime 额度查询失败（不影响使用）", exc_info=True)
+            logger.info("%s 额度查询失败（不影响使用）", primary, exc_info=True)
     cross = [x for x in cross_source.configured("market") if "keyword" in x.get("modes", [])]
+    info = sources.describe(primary) if primary else None
     return {
         "primary": primary,
         "primary_label": sources.LABELS.get(primary or "", ""),
-        "capabilities": [{"key": k, "label": v, "ok": k in sources.CAPABILITIES.get(primary or "", ())}
-                         for k, v in sources.CAPABILITY_LABELS.items()],
+        "capabilities": info["capabilities"] if info else [
+            {"key": k, "label": v, "ok": False} for k, v in sources.CAPABILITY_LABELS.items()],
+        "unit": info["unit"] if info else "点",
+        "units_label": info["units_label"] if info else "Top100 月销",
+        "notes": info["notes"] if info else [],
         "cross_sources": [{"id": x["id"], "label": x["label"]} for x in cross],
         "sources": source_choice.options(),
         "credit_left": credit,
         "profile": sop.DEFAULT_PROFILE,
-        "estimate": sources.estimate_cost(sop.DEFAULT_PROFILE),
-        "cost": sources.cost_rules(),
+        "estimate": sources.estimate_cost(sop.DEFAULT_PROFILE, primary),
+        "cost": sources.cost_rules(primary),
         "currencies": {site: fx.currency_of(site) for site in SITES},
         "presets": [{"key": k, **v} for k, v in sop.PRESETS.items()],
         "filter_fields": [{"key": k, "label": v[0]} for k, v in sop.FILTER_FIELDS.items()],
@@ -143,7 +153,9 @@ async def discover(req: DiscoverReq) -> Dict[str, Any]:
         scored = sop.candidate_score(c, profile)
         out.append({**c, **scored})
     out.sort(key=lambda c: (c.get("score") is None, -(c.get("score") or 0)))
+    spec = sources.REGISTRY[primary]
     return {"items": out, "warnings": warnings, "spent": spent, "source": primary,
+            "unit": spec.unit, "units_label": spec.units_label,
             "keyword": query if mode == "name" else ""}
 
 

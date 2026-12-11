@@ -257,7 +257,7 @@ export default function AdAuditPanel() {
       <div className="tlx-hd">
         <span className="tlx-ic"><Icon name="an-adterms" size={20} /></span>
         <div className="tlx-titles">
-          <h2>广告搜索词诊断 <span className="dsx-pill brand">主力工具</span></h2>
+          <h2>广告搜索词诊断</h2>
           <p>上传 SP / SB / SD 的 search term report，找出烧钱不出单的根因</p>
         </div>
         <Button kind="ghost" icon="history" onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }}>

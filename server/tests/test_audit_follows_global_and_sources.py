@@ -171,29 +171,60 @@ async def test_start_job_records_the_source_and_puts_it_in_the_prompt(tmp_path, 
 # ── 选品的数据源 ─────────────────────────────────────────────────────────────
 
 def test_selection_source_options_grey_out_sources_that_cannot_run_the_sop(monkeypatch):
+    """有选品适配器的家照实判配好没有；没有适配器的也列出来、灰掉、写明为什么（不让人以为没这个选项）。"""
     from app.services.insight import keyword_sources
     from app.services.selection import source_choice, sources
 
     monkeypatch.setattr(keyword_sources, "SOURCES", {
         "sorftime": _Src("sorftime", "Sorftime", True),
         "helium10": _Src("helium10", "Helium 10", True),
+        "acme": _Src("acme", "Acme", True),            # 关键词源有、选品适配器没有
     })
-    monkeypatch.setattr(sources, "configured", lambda s: s == "sorftime")
+    monkeypatch.setattr(sources, "configured", lambda s: s in ("sorftime", "helium10"))
     rows = {r["id"]: r for r in source_choice.options()}
-    assert rows["sorftime"]["ready"] is True
-    assert rows["helium10"]["ready"] is False and "Helium 10 没有这几项" in rows["helium10"]["note"]
+    assert rows["sorftime"]["ready"] is True and rows["helium10"]["ready"] is True
+    assert rows["acme"]["ready"] is False and "Acme 的选品适配还没做" in rows["acme"]["note"]
 
     assert source_choice.pick("") == "sorftime" and source_choice.pick(None) == "sorftime"
-    assert source_choice.pick("sorftime") == "sorftime"
-    with pytest.raises(ValueError, match="Helium 10 没有这几项"):
-        source_choice.pick("helium10")
+    assert source_choice.pick("helium10") == "helium10"
+    with pytest.raises(ValueError, match="选品适配还没做"):
+        source_choice.pick("acme")
     with pytest.raises(ValueError, match="不认识"):
         source_choice.pick("nope")
 
 
-def test_selection_pick_without_sorftime_key_explains_the_fix(monkeypatch):
+def test_selection_registry_has_an_adapter_for_every_registered_source():
+    """注册表里每一家都要真有适配器：configured / cost_rules / 会话类，会话类有 SOP 用到的方法。"""
+    from app.services.selection import sources
+
+    needed = {"discover": ("discover", "top_node_id"), "resolve_asin": ("resolve_asin", "candidate_for"),
+              "market": ("market",), "competitors": ("competitors",), "keywords": ("keyword", "category_keywords"),
+              "voc": ("voc",), "sourcing": ("sourcing",), "patents": ("patents",)}
+    for sid, spec in sources.REGISTRY.items():
+        mod = sources._module(sid)
+        assert callable(mod.configured) and set(mod.cost_rules()) >= {"base", "voc_each", "patents", "discover_page"}
+        cls = getattr(mod, spec.session_class)
+        for name in ("session", "spent", "credit_left", "market", "competitors", "keyword", "category_keywords"):
+            assert hasattr(cls, name), (sid, name)
+        for cap in spec.capabilities:
+            for name in needed[cap]:
+                assert hasattr(cls, name), (sid, cap, name)
+
+
+def test_selection_estimate_only_counts_what_the_source_can_do():
+    from app.services.selection import sources
+
+    profile = {"voc_top": 8, "patents": True}
+    assert sources.estimate_cost(profile, "sorftime") == 23 + 8 + 60
+    xy = sources.cost_rules("xiyou")
+    assert sources.estimate_cost(profile, "xiyou") == xy["base"]          # 西柚没有买家声音 / 专利，不算进去
+    h10 = sources.cost_rules("helium10")
+    assert sources.estimate_cost(profile, "helium10") == h10["base"] + 8 * h10["voc_each"]
+
+
+def test_selection_pick_without_any_source_explains_the_fix(monkeypatch):
     from app.services.selection import source_choice, sources
 
     monkeypatch.setattr(sources, "configured", lambda s: False)
-    with pytest.raises(ValueError, match="Sorftime Key"):
+    with pytest.raises(ValueError, match="Helium 10 / 西柚"):
         source_choice.pick("")

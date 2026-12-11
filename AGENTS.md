@@ -120,6 +120,11 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
+- **说某家「没有某项数据」之前先实调**：选品曾把 Helium 10 / 西柚灰掉写「没有这几项」，其实缺的是适配器（ADR-0070）。
+  选品新增数据源 = `selection/source_<id>.py` + `sources.REGISTRY` 一行；类目报告从 Top100 用 `selection/topn` 算，别另写一份。
+  Helium 10 销量取 `child_monthly_sales`（父体 `monthly_sales` 会重复计）、价格是美分；西柚一次评估约 150 积分，
+  生成类目洞察资源一次 500，别放进默认路径。
+- **改 `custom_source_presets` 的提示即对已接入的源生效**（`runtime_spec` 只加不改）；要修已存映射里错的那项得重新自动配置。
 
 ## 想了解这个项目怎么走到今天
 

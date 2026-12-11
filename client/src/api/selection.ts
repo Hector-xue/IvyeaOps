@@ -41,6 +41,12 @@ export interface SelectionConfig {
   /** 「数据源」选择器：每家都列出来，跑不了完整选品的灰掉并写明缺什么（老后端没有这个字段） */
   sources?: InsightChoice[];
   credit_left: number | null;
+  /** 额度单位：Sorftime 点 / Helium 10 次 / 西柚 积分（老后端没有 = 点） */
+  unit?: string;
+  /** 机会池「月销」那一列的口径（各家不同） */
+  units_label?: string;
+  /** 这家和 Sorftime 口径不同 / 没有的项，每条一句 */
+  notes?: string[];
   profile: Profile;
   estimate: number;
   cost: { base: number; voc_each: number; patents: number; discover_page: number };
@@ -77,6 +83,8 @@ export interface DiscoverResp {
   warnings: string[];
   spent: number;
   source: string;
+  unit?: string;
+  units_label?: string;
   keyword: string;
 }
 
@@ -101,6 +109,7 @@ export interface JobMeta {
   steps: JobStep[];
   spent: number;
   estimate: number;
+  unit?: string;
   verdict: Verdict | null;
   total: number | null;
 }
@@ -155,6 +164,8 @@ export interface SelectionResult {
   source_label: string;
   generated_at: string | null;
   spent: number;
+  unit?: string;
+  source_notes?: string[];
   market: {
     top100_units: number | null; top100_revenue: number | null; avg_price: number | null; return_rate: number | null;
     product_total: number | null; category_yoy: number | null;
@@ -200,8 +211,9 @@ export interface JobFull extends JobMeta {
   report_md: string;
 }
 
-export async function selectionConfig(): Promise<SelectionConfig> {
-  const { data } = await api.get("/selection/config", { timeout: 30000 });
+/** source = 页面选的数据源（换了要重取：额度、单位、扣费规则、能做哪几步都跟着这家） */
+export async function selectionConfig(source?: string): Promise<SelectionConfig> {
+  const { data } = await api.get("/selection/config", { timeout: 30000, params: source ? { source } : undefined });
   return data;
 }
 

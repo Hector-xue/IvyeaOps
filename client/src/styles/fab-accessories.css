@@ -11,14 +11,11 @@
 .fab-acc-host > * { pointer-events: auto; }
 /* 没拖过 = 默认右下角（lib/fabAccessories.hostPlacement 交给这里）。数值和悬浮球（ivyea-agent-dock.css 的
    body > button.ivyea-agent-fab）一一对应：桌面 44px 球、离右下 20px；手机 48px 球、离右下 16px + 安全区。
-   · beside：球在页面上 —— 小标站到球左边、底边和球对齐，一起贴着底（不悬在球上方挡内容）；
+   · below：球在页面上 —— 小标在球正下方、右缘和球对齐，挨着底边；球的 bottom 加了 --fab-reserve（小标高度 + 间距）让出位置；
    · solo：球不在这页（任务台 / 外部智能体）—— 小标站到球的位置上。 */
 .fab-acc-host.is-default { --fab-inset: 20px; --fab-ball: 44px; --fab-safe: 0px; align-items: flex-end; }
-.fab-acc-host.is-default.solo { right: var(--fab-inset); bottom: calc(var(--fab-inset) + var(--fab-safe) + var(--fab-lift, 0px)); }
-.fab-acc-host.is-default.beside {
-  right: calc(var(--fab-inset) + var(--fab-ball) + 8px);
-  bottom: calc(var(--fab-inset) + var(--fab-safe) + var(--fab-lift, 0px));
-}
+.fab-acc-host.is-default.solo,
+.fab-acc-host.is-default.below { right: var(--fab-inset); bottom: calc(var(--fab-inset) + var(--fab-safe) + var(--fab-lift, 0px)); }
 @media (max-width: 640px) {
   .fab-acc-host.is-default { --fab-inset: 16px; --fab-ball: 48px; --fab-safe: env(safe-area-inset-bottom); }
 }

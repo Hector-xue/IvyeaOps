@@ -24,19 +24,19 @@ const rect = (sel) => `(() => { const r = document.querySelector(${JSON.stringif
   return r ? { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) } : null; })()`;
 const center = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
-/** 小标在球旁边（右半边在左侧、左半边在右侧，隔 8px），顶边或底边和球对齐。 */
-function assertBeside(ball, badge, edge, what) {
+/**
+ * 小标和球上下叠（隔 8px），小标在靠屏幕边的一侧：where = "above" | "below"。
+ * 横向：球在右半边 → 右缘对齐；左半边 → 左缘对齐。edge 给了就再查小标挨着那条边（距离 gap 以内）。
+ */
+function assertStack(ball, badge, where, what, edge = null, vh = 0, gap = 8) {
   const info = `${what}：球 ${JSON.stringify(ball)} 小标 ${JSON.stringify(badge)}`;
-  const leftOf = Math.abs((badge.x + badge.w) - (ball.x - 8)) <= 3;
-  const rightOf = Math.abs(badge.x - (ball.x + ball.w + 8)) <= 3;
-  assert.ok(leftOf || rightOf, `小标不在球旁边（${info}）`);
-  if (edge === "bottom") assert.ok(Math.abs((badge.y + badge.h) - (ball.y + ball.h)) <= 3, `小标底边没和球对齐（${info}）`);
-  else assert.ok(Math.abs(badge.y - ball.y) <= 3, `小标顶边没和球对齐（${info}）`);
-}
-
-/** 球在中间：小标叠在球上方（隔 8px）。 */
-function assertAbove(ball, badge, what) {
-  assert.ok(Math.abs((badge.y + badge.h) - (ball.y - 8)) <= 3, `${what}：小标没在球上方：${JSON.stringify([ball, badge])}`);
+  if (where === "above") assert.ok(Math.abs((badge.y + badge.h) - (ball.y - 8)) <= 3, `小标没在球正上方（${info}）`);
+  else assert.ok(Math.abs(badge.y - (ball.y + ball.h + 8)) <= 3, `小标没在球正下方（${info}）`);
+  const rightAligned = Math.abs((badge.x + badge.w) - (ball.x + ball.w)) <= 3;
+  const leftAligned = Math.abs(badge.x - ball.x) <= 3;
+  assert.ok(rightAligned || leftAligned, `小标没和球的边对齐（${info}）`);
+  if (edge === "top") assert.ok(Math.abs(badge.y - gap) <= 3, `贴顶时小标没挨着顶边（${info}）`);
+  if (edge === "bottom") assert.ok(Math.abs(vh - gap - (badge.y + badge.h)) <= 3, `贴底时小标没挨着底边（${info}）`);
 }
 
 async function mouseDrag(send, from, dx, dy) {
@@ -84,12 +84,12 @@ async function run() {
     const ball0 = await evaluate(send, rect(".ivyea-agent-fab"));
     const badge0 = await evaluate(send, rect(".qfab"));
     assert.ok(ball0 && badge0, "球和小标都应在");
-    assertBeside(ball0, badge0, "bottom", "默认右下角");
+    assertStack(ball0, badge0, "below", "默认右下角", "bottom", 900, 20);
     await mouseDrag(send, center(ball0), -300, -200);
     const ball1 = await evaluate(send, rect(".ivyea-agent-fab"));
     const badge1 = await evaluate(send, rect(".qfab"));
     assert.ok(Math.abs(ball1.x - (ball0.x - 300)) <= 2 && Math.abs(ball1.y - (ball0.y - 200)) <= 2, `球没跟手：${JSON.stringify([ball0, ball1])}`);
-    assertAbove(ball1, badge1, "拖到中间");
+    assertStack(ball1, badge1, "below", "拖到下半屏");
     assert.equal(await evaluate(send, `!!document.querySelector(".ivyea-agent-fab.is-hidden")`), false, "拖完不该打开对话面板");
 
     //    拖小标 → 球跟着
@@ -126,18 +126,23 @@ async function run() {
     const ballLast = JSON.parse(await evaluate(send, `localStorage.getItem("ivyea-agent-fab-pos")`));
     assert.ok(Math.abs((badge4.y + badge4.h) - (ballLast.y + ball2.h)) <= 3, `小标没站到球的位置：${JSON.stringify([ballLast, badge4])}`);
 
-    // 6. 电脑：拖到贴顶 → 并排、顶边对齐；拖到贴底 → 并排、底边对齐
+    // 6. 电脑：上下叠不变，贴顶时小标在上、挨着顶边；贴底时小标在下、挨着底边；上半屏中间也是小标在上
     await go("/bi");
     const t0 = await evaluate(send, rect(".ivyea-agent-fab"));
     await mouseDrag(send, center(t0), 0, -2000);
-    assertBeside(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "top", "电脑贴顶");
+    assertStack(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "above", "电脑贴顶", "top");
+    const tm = await evaluate(send, rect(".ivyea-agent-fab"));
+    await mouseDrag(send, center(tm), 0, 200);
+    assertStack(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "above", "电脑上半屏");
     const t1 = await evaluate(send, rect(".ivyea-agent-fab"));
     await mouseDrag(send, center(t1), 0, 2000);
-    assertBeside(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "bottom", "电脑贴底");
-    //    球在左半边：小标在球右边
+    assertStack(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "below", "电脑贴底", "bottom", 900);
+    //    球在左半边：小标左缘和球对齐
     const t2 = await evaluate(send, rect(".ivyea-agent-fab"));
     await mouseDrag(send, center(t2), -1000, 0);
-    assertBeside(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "bottom", "电脑左下角");
+    const tl = await evaluate(send, rect(".ivyea-agent-fab")), bl = await evaluate(send, rect(".qfab"));
+    assertStack(tl, bl, "below", "电脑左下角", "bottom", 900);
+    assert.ok(Math.abs(bl.x - tl.x) <= 3, `左半边时小标应左缘对齐：${JSON.stringify([tl, bl])}`);
 
     // 5. 手机触摸拖小标
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
@@ -147,7 +152,8 @@ async function run() {
     const mb0 = await evaluate(send, rect(".qfab"));
     const mball0 = await evaluate(send, rect(".ivyea-agent-fab"));
     assert.ok(mball0, "手机终端页应有对话球");
-    assertBeside(mball0, mb0, "bottom", "手机默认右下角");
+    // 终端页底部有「复制 / 粘贴 / 快捷键」工具条（data-fab-avoid）：默认位置整组再上让 60px
+    assertStack(mball0, mb0, "below", "手机默认右下角", "bottom", 844, 16 + 60);
     await touchDrag(send, center(mb0), -150, -300);
     const mball1 = await evaluate(send, rect(".ivyea-agent-fab"));
     assert.ok(mball1.y < mball0.y - 250, `手机上拖小标没拖动：${JSON.stringify([mball0, mball1])}`);
@@ -158,12 +164,12 @@ async function run() {
     await touchDrag(send, center(mball2), 0, 200);
     const mball3 = await evaluate(send, rect(".ivyea-agent-fab"));
     assert.ok(mball3.y > mball2.y + 150, `手机上拖球没拖动：${JSON.stringify([mball2, mball3])}`);
-    //    手机：贴顶 / 贴底并排
+    //    手机：贴顶小标在上挨着顶，贴底小标在下挨着底
     await touchDrag(send, center(mball3), 0, -2000);
-    assertBeside(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "top", "手机贴顶");
+    assertStack(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "above", "手机贴顶", "top");
     const mball4 = await evaluate(send, rect(".ivyea-agent-fab"));
     await touchDrag(send, center(mball4), 0, 2000);
-    assertBeside(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "bottom", "手机贴底");
+    assertStack(await evaluate(send, rect(".ivyea-agent-fab")), await evaluate(send, rect(".qfab")), "below", "手机贴底", "bottom", 844);
 
     assert.deepEqual(errors, [], "页面报错：\n" + errors.join("\n"));
     console.log("fab-drag: ok");

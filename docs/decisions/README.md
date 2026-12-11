@@ -87,6 +87,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0067](./0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md) | 朱墨独立成家（`family: zhumo` + 自己的令牌和全站皮肤，不读 `--rf-*`，通用组件只认 `--x-data/--x-hatch` 等通用令牌）；页内标签做成居中的浏览器标签（右栏溢出要让 useHeaderFit 量得到）；悬浮标挂件槽（浮标发布位置、挂件注册、外壳渲染，三方互不认识）；关键词数据源 Sorftime / Helium 10 / 西柚可插拔；自动配置三个候选择优 | 2026-12-09 |
 | [0068](./0068-report-agent-and-source-pickers-dashboard-presets-quota-used.md) | 报告的「谁来写」「从哪取数」由引擎统一收（`jobs.clean_params`，智能体经 ContextVar 下发，`Kind.sources/source_note` 声明可用源）；竞品反查 / Listing 改写取数挪到 `deep_inputs`；看板认得的数据源 = 按域名的提示表 `custom_source_presets`（真调验证，不是写死）；自定义源限流自学；额度一律显示已用 + 各家标志注册表 | 2026-12-10 |
 | [0069](./0069-audit-follows-global-sources-tool-glyphs-logo-tone.md) | 审计「跟随全局」就是全局智能体（`audit_default_runner` 进 RETIRED）；ASIN 审计数据源 = 提示词里的偏好 + 标出处，选品数据源按 SOP 必需能力判定、缺的灰显；分析工具图标自绘注册进 Icon；Logo 色调是主题属性（mask 着色、可锁回品牌绿）；额度长条贴边横排 | 2026-12-10 |
+| [0070](./0070-selection-adapters-h10-xiyou-dashboard-preset-layering-fab-stack.md) | 选品数据源改注册表 + 每家一个适配器（Helium 10 / 西柚接上，类目报告由 Top100 现算 `selection/topn`，机会池口径照实标、只有销量不打分）；看板补数随提示表即时生效（`runtime_spec` 只加不改：`totals` / `also` / `per`、新能力 `home_market_sales_series`、导入历史按列 UPSERT）；额度长条贴边仍上下叠（球让出预留高度）；部分取代 0069 | 2026-12-10 |
 
 ## 模板
 

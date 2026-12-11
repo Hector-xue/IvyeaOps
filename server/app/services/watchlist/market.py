@@ -6,7 +6,7 @@ import json
 import logging
 import sqlite3
 import time
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 from app.core.errors import ServiceError
 from app.services import market_traffic_service, sellersprite_service
@@ -254,18 +254,25 @@ async def backfill_history(query: str, marketplace: str, source_value: str = "so
         sv_series, sv_err = await sellersprite_service.home_keyword_trend_series(query, marketplace)
     else:
         sv_series, sv_err = await market_traffic_service.fetch_keyword_trend_series(query, marketplace)
+    # 类目总销量的历史：只有声明了「市场销量走势」的源有（西柚的类目月度销量）；Sorftime 走 daily_backfill
+    sales_series: List[Tuple[str, float]] = []
+    if provider and provider.has("home_market_sales_series"):
+        sales_series, _ = await provider.home_market_sales_series(query, marketplace)
+
     market_points = 0
     with store.connect() as conn:
-        for day, sv in sv_series:
-            if day == today:
-                continue
-            conn.execute(
-                "INSERT OR REPLACE INTO home_market_snapshot "
-                "(query_key,marketplace,data_source,day,ts,search_volume,total_sales,avg_price) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (qk, marketplace, source, day, store.ts_for_day(day), sv, None, None),
-            )
-            market_points += 1
+        # 按列写（UPSERT），不用 INSERT OR REPLACE：后者会把同一天已经记下的类目总销量 / 均价整行清成空
+        for column, series in (("search_volume", sv_series), ("total_sales", sales_series)):
+            for day, value in series:
+                if day == today:
+                    continue
+                conn.execute(
+                    "INSERT INTO home_market_snapshot "
+                    f"(query_key,marketplace,data_source,day,ts,{column}) VALUES (?,?,?,?,?,?) "
+                    f"ON CONFLICT(query_key,marketplace,day) DO UPDATE SET {column}=excluded.{column}",
+                    (qk, marketplace, source, day, store.ts_for_day(day), value),
+                )
+                market_points += 1
 
     with store.connect() as conn:
         watched = [r["asin"] for r in conn.execute(

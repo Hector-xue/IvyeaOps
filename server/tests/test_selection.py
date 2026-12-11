@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.selection import engine, export, fx, parse, sop, sources
+from app.services.selection import engine, export, fx, parse, sop, source_sorftime, sources
 from app.core.errors import ServiceError
 
 FIX = Path(__file__).parent / "fixtures" / "selection"
@@ -289,7 +289,7 @@ def test_discover_maps_filters_and_stops_on_short_page(monkeypatch):
     calls = []
     page = _fx("candidates_broad")           # 4 行，不满 20 → 只翻一页
     monkeypatch.setattr(st, "_safe_call", _fake_safe_call(lambda t, a: page, calls))
-    s = sources.SorftimeSelection(client=None)
+    s = source_sorftime.SorftimeSelection(client=None)
     items, errors = asyncio.run(s.discover("filter", "", "UK", {"top3_max": 50.0, "price_min": 15.5}, pages=3))
     assert len(items) == 4 and errors == []
     tool, args = calls[0]
@@ -301,7 +301,7 @@ def test_discover_maps_filters_and_stops_on_short_page(monkeypatch):
 def test_prose_answer_is_not_data(monkeypatch):
     from app.services import sorftime_service as st
     monkeypatch.setattr(st, "_safe_call", _fake_safe_call(lambda t, a: "# 操作说明 …", []))
-    s = sources.SorftimeSelection(client=None)
+    s = source_sorftime.SorftimeSelection(client=None)
     data, err = asyncio.run(s._call("product_financial_analysis", {}))
     assert data is None and "不是数据" in err and s.spent() == 0
 

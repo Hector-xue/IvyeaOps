@@ -187,14 +187,14 @@ TREE = {"doc": {}, "data": [{"category_name": "Kitchen & Dining", "node_id": "ki
 
 
 def _selection(monkeypatch, answers):
-    from app.services.selection import sources
+    from app.services.selection import source_sorftime
     calls = []
 
     async def call(_c, tool, args, _i=1):
         calls.append((tool, dict(args)))
         return tool, answers.get(tool, {"doc": {}, "data": []}), None
-    monkeypatch.setattr(sources.st, "_safe_call", call)
-    return sources.SorftimeSelection(object()), calls
+    monkeypatch.setattr(source_sorftime.st, "_safe_call", call)
+    return source_sorftime.SorftimeSelection(object()), calls
 
 
 @pytest.mark.parametrize("q,slug", [("Kitchen & Dining", "kitchen"), ("kitchen & dining", "kitchen"),

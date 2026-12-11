@@ -13,7 +13,7 @@
  */
 import { Suspense, useEffect, useState, useSyncExternalStore, type ComponentType, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { fabSize, useFabDrag, useFabPos, type FabPos } from "./fabPosition";
+import { fabSize, setFabReserve, useFabDrag, useFabPos, type FabPos } from "./fabPosition";
 import "../styles/fab-accessories.css";
 
 export interface FabContext { isAdmin: boolean; permissions?: unknown }
@@ -59,49 +59,33 @@ function subscribe(l: () => void) {
   return () => { listeners.delete(l); };
 }
 
-/** 球离顶 / 底边不到这么多就算「贴边」。 */
-const EDGE = 64;
-
 export interface HostPlacement { className: string; style: CSSProperties }
 
 /**
  * 小标摆在哪。纯函数，方便单测。
  *
- * - **球贴着顶边或底边**（包括没拖过的默认右下角）：小标放到球**旁边**，和球的顶边 / 底边对齐 —— 一起贴着边，
- *   不悬在半空里挡内容（2026-12-10 用户：「贴底和贴顶的时候让长条标挨着底和顶不是更好吗」）。
- *   旁边放不下（窄屏上球拖到了中间）才退回上下叠。
- * - **球在中间**：叠在球上方。
+ * - **永远和球上下叠，小标在靠屏幕边的那一侧**：球在上半屏 → 小标在球上方；下半屏（含没拖过的默认右下角）→ 在球下方。
+ *   贴顶时小标挨着顶边、贴底时挨着底边 —— 用户要的是「贴顶贴底时依旧上下并排，贴顶横条在上，贴底横条在下」
+ *   （2026-12-10；上一版做成了贴边时横排在球旁，被否）。
+ *   挨得到边靠的是 lib/fabPosition 的预留：外壳把小标的高度报上去（setFabReserve），球夹边时多空这么多。
  * - **球不在这页**（任务台 / 外部智能体本身就是对话页）：小标自己站到球的位置上。
- * 横向不居中：小标比球宽（「5h 83% | 周 56%」），居中会伸出屏幕边 —— 球在右半边 → 右缘对齐、往左长；左半边反过来。
+ * 横向不居中：小标比球宽（「5h 83% | 周 56%」），居中会伸出屏幕边 —— 球在右半边 → 右缘和球对齐、往左长；左半边反过来。
  *
  * 没拖过时的默认位置交给 CSS（.fab-acc-host.is-default，见 fab-accessories.css）：球的大小和边距在手机上不一样，
  * 还要让开底部工具条和安全区，写死像素必然和球对不齐。
  */
 export function hostPlacement(pos: FabPos | null, vw: number, vh: number, present = true,
-                              size = FAB_SIZE, width = 0): HostPlacement {
-  if (!pos) return { className: present ? "is-default beside" : "is-default solo", style: {} };
+                              size = FAB_SIZE): HostPlacement {
+  if (!pos) return { className: present ? "is-default below" : "is-default solo", style: {} };
   const rightSide = pos.x + size / 2 > vw / 2;
   const h: CSSProperties = rightSide
     ? { right: Math.max(4, vw - pos.x - size), alignItems: "flex-end" }
     : { left: Math.max(4, pos.x), alignItems: "flex-start" };
   if (!present) return { className: "", style: { ...h, top: pos.y + size, transform: "translateY(-100%)" } };
-
-  const nearTop = pos.y < EDGE;
-  const nearBottom = pos.y + size > vh - EDGE;
-  if (nearTop || nearBottom) {
-    const room = rightSide ? pos.x - GAP - 4 : vw - (pos.x + size + GAP) - 4;
-    if (width <= room) {
-      const side: CSSProperties = rightSide
-        ? { right: vw - pos.x + GAP, alignItems: "flex-end" }
-        : { left: pos.x + size + GAP, alignItems: "flex-start" };
-      return nearTop
-        ? { className: "beside", style: { ...side, top: pos.y } }
-        : { className: "beside", style: { ...side, top: pos.y + size, transform: "translateY(-100%)" } };
-    }
-  }
-  return nearTop
-    ? { className: "", style: { ...h, top: pos.y + size + GAP } }
-    : { className: "", style: { ...h, top: pos.y - GAP, transform: "translateY(-100%)" } };
+  const upper = pos.y + size / 2 < vh / 2;
+  return upper
+    ? { className: "above", style: { ...h, top: pos.y - GAP, transform: "translateY(-100%)" } }
+    : { className: "below", style: { ...h, top: pos.y + size + GAP } };
 }
 
 export function FabAccessoryHost({ ctx }: { ctx: FabContext }) {
@@ -117,19 +101,23 @@ export function FabAccessoryHost({ ctx }: { ctx: FabContext }) {
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
-  // 小标自己多宽：放不放得进球旁边要靠它判断（宽度随额度数字变，量出来的才准）
-  const [width, setWidth] = useState(0);
+  // 小标多高：报给 lib/fabPosition，球贴顶 / 贴底时多空出这么多，小标才挨得到屏幕边。
+  // 只在球也在这页时预留（球不在时小标自己站在球的位置，不需要让）；面板打开时小标让开，也不预留。
   const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!hostEl || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setWidth(hostEl.offsetWidth));
-    ro.observe(hostEl);
-    setWidth(hostEl.offsetWidth);
-    return () => ro.disconnect();
-  }, [hostEl]);
   const list = fabAccessories(ctx);
-  if (!mounted || !list.length || a.hidden) return null;
-  const place = hostPlacement(pos, vw, vh, a.present, fabSize(), width);
+  const shown = mounted && list.length > 0 && !a.hidden;
+  const reserving = shown && a.present;
+  useEffect(() => {
+    if (!reserving || !hostEl) { setFabReserve(0); return; }
+    const report = () => setFabReserve(hostEl.offsetHeight + GAP);
+    report();
+    if (typeof ResizeObserver === "undefined") return () => setFabReserve(0);
+    const ro = new ResizeObserver(report);
+    ro.observe(hostEl);
+    return () => { ro.disconnect(); setFabReserve(0); };
+  }, [reserving, hostEl]);
+  if (!shown) return null;
+  const place = hostPlacement(pos, vw, vh, a.present, fabSize());
   return createPortal(
     <div ref={setHostEl} className={"fab-acc-host" + (place.className ? " " + place.className : "")} style={place.style}>
       {list.map(({ id, Component }) => (

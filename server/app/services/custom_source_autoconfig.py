@@ -186,6 +186,13 @@ _CAP_RULES: List[Dict[str, Any]] = [
         "kind": "series", "row_fields": ("day", "value"), "must": ("day", "value"),
     },
     {
+        # 类目 / 市场的总销量走势（看板「类目总销量」的历史，导入历史用）。西柚的类目搜索带完整月度销量趋势
+        "id": "home_market_sales_series", "needs": "keyword",
+        "want": ("category", "market", "sales", "trend", "history", "类目", "市场", "销量", "趋势"),
+        "avoid": ("asin", "keyword detail", "review", "评论"),
+        "kind": "series", "row_fields": ("day", "value"), "must": ("day", "value"),
+    },
+    {
         "id": "home_keyword_extends", "needs": "keyword",
         "want": ("extend", "related", "expand", "suggest", "similar", "research",
                  "拓展", "相关", "长尾"),
@@ -228,6 +235,7 @@ _CAP_RULES: List[Dict[str, Any]] = [
 _CAP_LABELS = {
     "home_asin_pulse": "ASIN 监控卡片",
     "home_product_trend_series": "ASIN 销量趋势",
+    "home_market_sales_series": "市场销量走势",
     "home_keyword_pulse": "关键词监控卡片",
     "home_keyword_trend_series": "关键词趋势",
     "home_keyword_extends": "拓展词",
@@ -490,6 +498,9 @@ def _build_spec(rule: Dict[str, Any], payload: Any, tool_name: str,
         matched = mapping
         if rule.get("summary_fields"):
             summary, _ = match_fields(_mcp.record(payload, envelope), rule["summary_fields"])
+            # 汇总字段落到某一行里（list[0].sales）= 那是第一个商品的数，不是汇总：不收（西柚曾被配成这样）
+            summary = {t: p for t, p in summary.items()
+                       if "[" not in str(p.get("path") if isinstance(p, dict) else p)}
             if summary:
                 spec["summary_fields"] = summary
 

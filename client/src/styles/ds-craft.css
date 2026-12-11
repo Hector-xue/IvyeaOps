@@ -1282,7 +1282,10 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .ivy-glyph .ivy-glyph-accent { stroke: var(--ic-accent, currentColor); }
 .ivy-glyph .ivy-glyph-dot { fill: var(--ic-accent, currentColor); }
 .tlx-titles { flex: 1; min-width: 0; }
-.tlx-titles h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: 0; display: flex; align-items: center; gap: 8px; }
+/* 字重 700 不是 600：Windows 上 600 会让拉丁走 Segoe UI Semibold、中文走微软雅黑 Bold（雅黑没有 600），
+   「ASIN 深度审计」里 ASIN 明显比中文细，和纯中文的「选品分析」看着不是一个粗细（2026-12-10 用户截图，量过像素：
+   中文部分墨色一样，差的就是拉丁）。700 两边都落在 Bold。Mac 的苹方没有 700，落到 Semibold，观感不变。 */
+.tlx-titles h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0; display: flex; align-items: center; gap: 8px; }
 .tlx-titles p { margin: 3px 0 0; font-size: 13px; color: var(--x-ink-3); }
 .tlx-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .tlx-f { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--x-ink-3); }
@@ -1868,7 +1871,12 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 /* 工具卡：标签放不下就整个换行，标题文字不拆 */
 .tlx-titles h2 { flex-wrap: wrap; row-gap: 4px; }
 @media (max-width: 640px) {
-  .dsx-meta-item { white-space: normal; }
+  /* 页头元信息：每一项（「149 张知识卡」）整体不断开，放不下就整项换到下一行；
+     以前单项允许折行，数字和文字是两个弹性子项，会折成「149 | 张知 / 识卡」两窄列（2026-12-10 用户手机截图）。
+     最后一项通常是一长句状态（「全局智能体 Antigravity 已接入」），单独占一行、可以折行。 */
+  .dsx-head-meta { flex-wrap: wrap; row-gap: 4px; }
+  .dsx-meta-item { white-space: nowrap; max-width: 100%; }
+  .dsx-head-meta > .dsx-meta-item:last-child:not(:first-child) { flex-basis: 100%; white-space: normal; }
   .dsx-notice { flex-wrap: wrap; }
   .dsx-notice-text { flex-basis: calc(100% - 25px); }
   .dsx-notice-action { align-self: flex-start; margin-left: 25px; }

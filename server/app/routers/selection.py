@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from app.core.security import require_user
@@ -23,9 +23,9 @@ router = APIRouter(dependencies=[Depends(require_user)])
 
 
 @router.get("/config")
-async def config(_user: str = Depends(require_user)) -> Dict[str, Any]:
-    """面板打开时取：主数据源在不在、能交叉验证的源、默认画像、海选预设、预计扣点、剩余额度。"""
-    return await _svc.config()
+async def config(source: Optional[str] = None, _user: str = Depends(require_user)) -> Dict[str, Any]:
+    """面板打开 / 换数据源时取：这家的能力和口径、默认画像、海选预设、预计扣费、剩余额度。"""
+    return await _svc.config(source)
 
 
 @router.post("/discover")

@@ -42,7 +42,8 @@ export default function Report({ job, onBack }: { job: JobFull; onBack: () => vo
       {r.cross && <CrossSection r={r} />}
       <Card title="数据声明">
         <ul className="sel-decl">
-          <li>数据来自 {r.source_label}，金额为站点币种 {cur}；类目数据基于 Top100，长尾分层是每周快照。本次约扣 {r.spent} 点。</li>
+          <li>数据来自 {r.source_label}，金额为站点币种 {cur}；类目数据基于 Top100{r.source_notes?.length ? "" : "，长尾分层是每周快照"}。本次约扣 {r.spent} {r.unit || "点"}。</li>
+          {r.source_notes?.map((n) => <li key={n}>{r.source_label}：{n}</li>)}
           <li>「实测」是数据源原值，「估算」按写明的规则推算，「用户」是你在画像里填的。评分规则写在每一行。</li>
           {r.warnings.map((w, i) => <li key={i} className="sel-muted">取数提示：{w}</li>)}
         </ul>
@@ -398,7 +399,7 @@ export function ReportPlaceholder({ job, onBack, onCancel }: { job: JobFull; onB
       <div className="sel-head-main">
         <button type="button" className="sel-back" onClick={onBack} aria-label="返回"><Icon name="chev-up" size={16} /></button>
         <div className="sel-head-titles">
-          <div className="sel-head-kicker">{job.input.site} · 节点 {job.input.node_id} · 预计约 {job.estimate} 点</div>
+          <div className="sel-head-kicker">{job.input.site} · 节点 {job.input.node_id} · 预计约 {job.estimate} {job.unit || "点"}</div>
           <h2>{job.title}</h2>
         </div>
         {running && <Button kind="ghost" icon="stop" onClick={onCancel}>停止</Button>}

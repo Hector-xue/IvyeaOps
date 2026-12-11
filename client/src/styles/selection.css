@@ -18,6 +18,8 @@
 /* 数据源小标签 */
 .sel-src-tag { align-self: center; font-size: 13px; color: var(--x-ink-3); white-space: nowrap; }
 .sel-src-tag b { color: var(--x-ink); font-weight: 600; }
+.sel-src-notes { margin: -2px 0 0; line-height: 1.6; }
+.sel-unit { color: var(--x-ink-3); font-size: 12px; }
 
 /* ── 找机会 ── */
 .sel-find { display: flex; flex-direction: column; gap: 12px; }

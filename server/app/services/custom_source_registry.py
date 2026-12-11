@@ -49,6 +49,7 @@ CAPABILITIES = (
     "home_market_metrics",
     "home_keyword_trend_series",
     "home_product_trend_series",
+    "home_market_sales_series",
 )
 
 # 板块要能用起来，至少得有这些能力。**这是推导规则，不是校验规则** ——
@@ -76,6 +77,7 @@ CAPABILITY_LABELS: Dict[str, str] = {
     "home_market_metrics": "大盘指标",
     "home_keyword_trend_series": "关键词趋势",
     "home_product_trend_series": "ASIN 销量趋势",
+    "home_market_sales_series": "市场销量走势",
 }
 
 

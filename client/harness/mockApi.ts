@@ -333,18 +333,23 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     const id = url.split("/")[3]?.split("?")[0];
     return insAll().find((x) => x.id === id) ?? INS_DONE[0];
   }],
-  ["/selection/config", {
+  // 契约见 server/app/services/selection/service.config：换数据源（?source=）额度、单位、能力、口径说明都跟着变
+  ["/selection/config", (url: string) => {
+    const base = {
     primary: "sorftime", primary_label: "Sorftime",
     capabilities: [
       { key: "discover", label: "找细分市场（品类词 / 大类 / 条件海选）", ok: true },
       { key: "market", label: "类目报告、24 个月趋势、长尾分层", ok: true },
+      { key: "competitors", label: "Top100 竞品", ok: true }, { key: "keywords", label: "关键词", ok: true },
+      { key: "voc", label: "竞品买家声音", ok: true }, { key: "sourcing", label: "1688 同款货源价", ok: true },
+      { key: "patents", label: "专利检索", ok: true },
     ],
     cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sif", label: "西柚" }, { id: "sellersprite", label: "卖家精灵" }], credit_left: 241197, running: 1,
     // 契约见 server/app/services/selection/sources.source_options()
     sources: [
       { id: "sorftime", label: "Sorftime", ready: true, note: "" },
-      { id: "helium10", label: "Helium 10", ready: false, note: "选品要类目报告、Top100 竞品和 24 个月趋势，Helium 10 没有这几项" },
-      { id: "xiyou", label: "西柚", ready: false, note: "选品要类目报告、Top100 竞品和 24 个月趋势，西柚 没有这几项" },
+      { id: "helium10", label: "Helium 10", ready: true, note: "" },
+      { id: "xiyou", label: "西柚", ready: true, note: "" },
     ],
     profile: SEL_DONE.input.profile, estimate: 91,
     cost: { base: 23, voc_each: 1, patents: 60, discover_page: 1 },
@@ -361,6 +366,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       { key: "new_min", label: "近 3 个月新品销量占比下限 %" }, { key: "reviews_max", label: "平均评论数上限" },
     ],
     sites: ["US", "UK", "DE", "JP", "CA"],
+  };
+    const src = new URL(url, "http://x").searchParams.get("source") || "sorftime";
+    return { ...base, ...(SEL_SOURCE_CFG[src] || {}) };
   }],
   ["/selection/discover", { items: SEL_SAMPLE.candidates, warnings: [], spent: 1, source: "sorftime", keyword: "silicone baking mat" }],
   ["/selection/jobs", () => SEL_ALL.map(selMeta)],
@@ -2301,6 +2309,26 @@ function MAILS() {
       body: "Where is my package? Tracking hasn't updated for 3 days.", buyer_text: "Where is my package? Tracking hasn't updated for 3 days." },
   ];
 }
+
+/** 选品换成 Helium 10 / 西柚时配置里变的那几项（数字照后端 sources.REGISTRY / cost_rules） */
+const SEL_SOURCE_CFG: Record<string, any> = {
+  helium10: {
+    primary: "helium10", primary_label: "Helium 10", unit: "次", units_label: "搜到商品月销", credit_left: 846,
+    cost: { base: 4, voc_each: 1, patents: 0, discover_page: 1 }, estimate: 12,
+    capabilities: ["discover", "resolve_asin", "market", "competitors", "keywords", "voc", "sourcing", "patents"]
+      .map((key) => ({ key, label: key, ok: !["sourcing", "patents"].includes(key) })),
+    notes: ["机会池是把销量靠前的商品按所属类目归并出来的，月销只算搜到的那些商品",
+            "没有类目销量的按月历史：类目趋势 / 同比空着，季节性看关键词搜索量历史", "没有 1688 货源和专利检索"],
+  },
+  xiyou: {
+    primary: "xiyou", primary_label: "西柚", unit: "积分", units_label: "类目月销", credit_left: 9637,
+    cost: { base: 153, voc_each: 0, patents: 0, discover_page: 20 }, estimate: 153,
+    capabilities: ["discover", "resolve_asin", "market", "competitors", "keywords", "voc", "sourcing", "patents"]
+      .map((key) => ({ key, label: key, ok: !["voc", "sourcing", "patents"].includes(key) })),
+    notes: ["机会池的月销是整个类目的（不只 Top100）", "买家声音要先生成类目洞察资源（每次 500 积分），默认不取",
+            "没有 1688 货源和专利检索"],
+  },
+};
 
 function match(url: string): Canned {
   const hit = ROUTES

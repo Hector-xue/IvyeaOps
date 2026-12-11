@@ -2,6 +2,8 @@
 
 日期：2026-12-10
 
+> 「选品只有 Sorftime 可选」「额度长条贴边横排」两条已被 [0070](./0070-selection-adapters-h10-xiyou-dashboard-preset-layering-fab-stack.md) 取代。
+
 ## 背景
 维护者在生产（朱墨主题，全局智能体 = Antigravity）上截图提了一串：
 1. 分析工具「交给谁跑」显示「自动（当前：IvyeaAgent）」，没跟全局走；ASIN 审计、选品分析都没有数据源选项。
