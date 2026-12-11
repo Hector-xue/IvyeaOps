@@ -318,6 +318,14 @@ html[data-family="zhumo"] :is(.dsx-menu-item, .sb-menu-item):not(#zm) { border-r
 html[data-family="zhumo"] :is(.dsx-menu-item, .sb-menu-item):not(#zm):hover { background: var(--x-hover) !important; }
 html[data-family="zhumo"] .app-dialog-nav-item.active:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; border-radius: 10px !important; }
 html[data-family="zhumo"] .wb-toast:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; border-radius: 999px !important; border: 0 !important; }
+/* 带按钮、会折行的提示条（换默认主题的一次性提示等）：胶囊圆角会把折行的字切到角外，按钮还是浅底灰字压在黑底上 */
+html[data-family="zhumo"] .wb-toast:has(.tbtn):not(#zm) { border-radius: 16px !important; padding: 14px 16px !important; }
+html[data-family="zhumo"] .wb-toast .tbtn:not(#zm) {
+  flex-shrink: 0; height: 30px; padding: 0 12px; border-radius: 999px !important; white-space: nowrap;
+  background: transparent !important; color: #fff !important; border: 1px solid rgb(255 255 255 / .28) !important; box-shadow: none !important;
+}
+html[data-family="zhumo"] .wb-toast .tbtn:not(#zm):first-of-type { background: #fff !important; color: var(--zm-obsidian) !important; border-color: #fff !important; }
+html[data-family="zhumo"] .wb-toast .tbtn:not(#zm):hover { border-color: rgb(255 255 255 / .6) !important; }
 
 /* ── 11. 滚动条：细、圆、淡 ───────────────────────────────────────────────── *
  * .scroll-thin 用的是标准属性 scrollbar-width: thin —— Windows 上的 Chrome 会画成带上下箭头的原生细条

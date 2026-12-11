@@ -25,7 +25,11 @@ if (location.pathname !== route) {
 // 「没存过就吃 DEFAULT_THEME」那条路。改默认主题时只有这样才验得到，钉死一个 id
 // 验的永远是"钉的那个"，不是默认值。
 const theme = q.get("t") || "ivy-light";
-if (theme === "none") {
+// ?t=mig:<主题> —— 装成停在某个旧默认上、还没跑过这次迁移的老用户：看换默认主题的一次性提示条
+if (theme.startsWith("mig:")) {
+  localStorage.setItem("ivyea-ops.theme", theme.slice(4));
+  localStorage.removeItem("ivyea-ops.theme.v");
+} else if (theme === "none") {
   localStorage.removeItem("ivyea-ops.theme");
   localStorage.removeItem("ivyea-ops.theme.v");
 } else {
@@ -62,7 +66,7 @@ if (!fresh) {
   }
 }
 // 换主题提示条同理：一次性的，不该出现在每张截图里。
-if (theme !== "none") localStorage.setItem(MIGRATION_KEY, MIGRATION);
+if (theme !== "none" && !theme.startsWith("mig:")) localStorage.setItem(MIGRATION_KEY, MIGRATION);
 
 // ?open=tools —— 页面稳定后按一下 ⌘K 把「全部工具」浮层打开。
 // 不做这个就只能验首页，而上一轮改坏的搜索框恰恰在浮层里。

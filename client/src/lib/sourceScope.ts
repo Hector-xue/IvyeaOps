@@ -16,6 +16,6 @@ export function allSourcesChoice(primaryLabel: string, n: number): InsightChoice
   return {
     id: ALL_SOURCES, label: ALL_SOURCES_LABEL, ready,
     note: ready ? "" : `能核对数字的数据源只接了 ${n} 家，接两家以上才能交叉验证`,
-    sub: ready ? `${primaryLabel || "默认那家"}出报告，${n} 家交叉验证核心数字` : undefined,
+    sub: ready ? `${primaryLabel || "默认那家"} 出报告，${n} 家交叉验证` : undefined,
   };
 }

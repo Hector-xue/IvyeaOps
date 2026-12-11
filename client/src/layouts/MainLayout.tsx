@@ -733,13 +733,14 @@ export default function MainLayout() {
       {/* 默认主题换成门道之后，给老用户的一次性告知。
           不用 toast：ToastProvider 是各页面自己挂的，外壳这一层拿不到。 */}
       {themeMigrated && (
-        <div className="wb-toast" role="status"
-             style={{ position: "fixed", right: 16, bottom: 16, zIndex: 200,
-                      display: "flex", alignItems: "center", gap: 10,
-                      padding: "10px 12px", maxWidth: 420,
+        // 底部居中（右下角是可拖的智能体球和额度条，会盖住它）；字一整行在上、按钮一行在下，不挤成窄窄一列
+        <div className="wb-toast theme-migrated-note" role="status"
+             style={{ position: "fixed", left: 0, right: 0, bottom: 16, margin: "0 auto", zIndex: 200,   // 不用 transform 居中：wb-toast 的入场动画会把它抹掉
+                      display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: 10,
+                      padding: "12px 14px", width: "max-content", maxWidth: "min(520px, calc(100vw - 32px))",
                       border: "1px solid var(--b)", background: "var(--bg1)",
                       color: "var(--t)", fontSize: "var(--fs-12)" }}>
-            <span>已换成新的默认主题「{getTheme(DEFAULT_THEME).name}」。想用原来的「{getTheme(themeMigrated).name}」，左下角账户菜单里可以随时换回。</span>
+            <span style={{ flex: "1 1 100%" }}>已换成新的默认主题「{getTheme(DEFAULT_THEME).name}」。想用原来的「{getTheme(themeMigrated).name}」，左下角账户菜单里随时可以换回。</span>
             <button className="tbtn" onClick={() => { selectTheme(themeMigrated); setThemeMigrated(null); }}>
               换回{getTheme(themeMigrated).name}
             </button>

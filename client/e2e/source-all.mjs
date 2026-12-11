@@ -114,7 +114,7 @@ async function run() {
     await evaluate(send, `${kp}.click()`);
     await waitFor(send, `${menuItems}.length >= 4`, "关键词策略数据源菜单");
     const kFirst = await evaluate(send, `${menuItems}[0].innerText.replace(/\\s+/g, " ")`);
-    assert.ok(kFirst.startsWith("全部已接的") && kFirst.includes("Sorftime出报告") && kFirst.includes("3 家交叉验证"), kFirst);
+    assert.ok(kFirst.startsWith("全部已接的") && kFirst.includes("Sorftime 出报告") && kFirst.includes("3 家交叉验证"), kFirst);
     await evaluate(send, `${menuItems}[0].click()`);
     await waitFor(send, `${kp}.innerText.includes("全部已接的")`, "关键词策略选中全部已接的");
     await setInput(send, ".mkx-q input", "B0TESTASIN");

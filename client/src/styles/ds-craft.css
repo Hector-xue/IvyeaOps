@@ -2849,3 +2849,8 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
   .mkx-src .dsx-pop-wrap > .dsx-picker { width: 100%; }
   .mkx-src .dsx-pop-wrap > .dsx-picker > .dsx-picker-label { flex: 1 1 auto; text-align: left; }
 }
+
+/* 换默认主题的一次性提示条（layouts/MainLayout）：手机上底部被可拖的智能体球和额度条盖住，挪到顶上 */
+@media (max-width: 640px) {
+  .theme-migrated-note { top: calc(env(safe-area-inset-top, 0px) + 12px) !important; bottom: auto !important; }
+}
