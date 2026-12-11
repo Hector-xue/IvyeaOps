@@ -113,6 +113,20 @@ async function run() {
     const c = center(badge2);
     for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: c.x, y: c.y, button: "left", clickCount: 1 });
     await waitFor(send, `!!document.querySelector(".qpop")`, "点小标打开额度卡");
+    //    开着额度卡拖小标：卡跟着走（2026-12-10 用户：「浮标都拖走了，弹窗怎么没动」）。
+    //    右半边时卡和小标右缘对齐，拖到左半边后改成左缘对齐；开在小标上方，隔 8px
+    const near = (pop, b, side) => {
+      const edge = side === "left" ? Math.abs(pop.x - b.x) : Math.abs((pop.x + pop.w) - (b.x + b.w));
+      return edge <= 3 && Math.abs((pop.y + pop.h) - (b.y - 8)) <= 3;
+    };
+    await delay(250);   // 弹出动画（上移 4px）播完再量
+    const pop0 = await evaluate(send, rect(".qpop"));
+    assert.ok(badge2.x + badge2.w / 2 > 720 && near(pop0, badge2, "right"), `额度卡应贴着小标开：${JSON.stringify([badge2, pop0])}`);
+    await mouseDrag(send, c, -(badge2.x - 200), -150);
+    await delay(150);
+    const badgeL = await evaluate(send, rect(".qfab")), popL = await evaluate(send, rect(".qpop"));
+    assert.ok(popL, "拖小标不该把额度卡关掉");
+    assert.ok(badgeL.x < 400 && near(popL, badgeL, "left"), `拖走后额度卡没跟着：${JSON.stringify([badgeL, popL])}`);
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
 
     // 3. 终端页有球

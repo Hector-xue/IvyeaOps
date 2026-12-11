@@ -373,7 +373,7 @@ def iso(tmp_path, monkeypatch):
 
 def _use_session(monkeypatch, session):
     @asynccontextmanager
-    async def fake_open(source):
+    async def fake_open(source, picked=()):
         yield session
     monkeypatch.setattr(sources, "open_session", fake_open)
     monkeypatch.setattr(sources, "primary", lambda: "sorftime")

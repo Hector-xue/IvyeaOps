@@ -125,7 +125,7 @@ class Helium10Selection:
 
     @classmethod
     @asynccontextmanager
-    async def session(cls) -> AsyncIterator["Helium10Selection"]:
+    async def session(cls, options: Tuple[str, ...] = ()) -> AsyncIterator["Helium10Selection"]:
         async with km.open_session(HOST, LABEL, lambda _t, _p: 1, kh.unwrap) as s:
             yield cls(s)
 

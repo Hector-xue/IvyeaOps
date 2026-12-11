@@ -396,3 +396,15 @@ def test_selected_browser_tab_differs_from_strip():
             if page and strip and page.group(1).strip() == strip.group(1).strip():
                 bad.append(f"{f.name}: {sel[:90]}")
     assert not bad, "--bt-page 和 --bt-strip 一样：\n" + "\n".join(bad)
+
+
+def test_browser_tabs_belong_to_zhumo_only():
+    """浏览器式页头标签（灰底条 + 居中 + 圆角脚）是朱墨的样式。曾错做成所有主题共用，常春藤等主题的页头
+    变成灰底条（2026-12-10 用户：「之前不是这样的」，ADR-0071）。browser-tabs.css 里每条规则都必须挂在朱墨下。"""
+    bad = []
+    for sel, _body in _rules(_STYLES / "browser-tabs.css"):
+        for part in _top_level_parts(sel):
+            part = part.strip()
+            if part and not part.startswith('html[data-family="zhumo"]'):
+                bad.append(part[:90])
+    assert not bad, "browser-tabs.css 有规则没挂在朱墨下（会改到别的主题）：\n" + "\n".join(bad)

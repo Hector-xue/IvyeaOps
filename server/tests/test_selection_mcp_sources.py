@@ -9,6 +9,8 @@ from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 
+from app.services.selection import category_insight as ci
+from app.services.selection import engine, sop, sources
 from app.services.selection import source_helium10 as h10
 from app.services.selection import source_xiyou as xy
 from app.services.selection import topn
@@ -114,8 +116,9 @@ class _FakeSession:
         self.answers, self.calls_made = answers, []
         self.calls: List[Dict[str, Any]] = []
 
-    async def call(self, tool: str, args: Dict[str, Any]) -> Tuple[Any, Optional[str]]:
+    async def call(self, tool: str, args: Dict[str, Any], timeout: Optional[float] = None) -> Tuple[Any, Optional[str]]:
         self.calls_made.append((tool, args))
+        self.timeouts = {**getattr(self, "timeouts", {}), tool: timeout}
         ans = self.answers.get(tool)
         return (ans, None) if ans is not None else (None, f"{tool} 没数据")
 
@@ -312,3 +315,164 @@ def test_backfill_writes_category_sales_without_wiping_search_volume(monkeypatch
             "SELECT day, search_volume, total_sales, avg_price FROM home_market_snapshot")}
     assert rows["2026-10-01"] == (5000.0, 90000.0, 42.0)          # 同一天三列都在，后写的没把先写的清掉
     assert rows["2026-11-01"] == (None, 80000.0, None)
+
+
+# ── 西柚「类目洞察」附加项（2026-12-10；形状照实调抄，数字编的）──────────────────────
+
+def _m(value, yoy_rate=None, yoy_amount=None):
+    return {"value": value, "mom": None, "yoy": {"rate": yoy_rate, "amount": yoy_amount}}
+
+
+XY_ASIN_COMP = {"summary": {"month": "2026-11", "activePrimaryAsinCount": _m(400, -0.25), "cr10": _m(0.3, None, 0.05),
+                            "k80": _m(60), "k80Share": _m(0.15)}, "trends": []}
+XY_BRAND_COMP = {"summary": {"month": "2026-11", "activeBrandCount": _m(80, 0.1), "cr5": _m(0.5, None, -0.02),
+                             "k80": _m(10), "k80Share": _m(0.125)}, "trends": []}
+XY_NEWREL = {"summary": {"asinCount": {"value": 20}, "asinCountRatio": {"value": "0.05"},
+                         "salesRatio": {"value": "0.04", "mom": {"amount": "-0.01"}}},
+             "list": [{"streetDate": "2026-06-01"}, {"streetDate": "2026-09-01"}, {"streetDate": ""}]}
+XY_REVIEW = {"ratingsTrends": [
+    {"ratings": {"min": 0, "max": 50}, "primaryAsinCount": {"ratio": "0.5"}, "sales": {"ratio": "0.2"}},
+    {"ratings": {"min": 50, "max": 100}, "primaryAsinCount": {"ratio": "0.2"}, "sales": {"ratio": "0.1"}},
+    {"ratings": {"min": 100, "max": None}, "primaryAsinCount": {"ratio": "0.3"}, "sales": {"ratio": "0.7"}}],
+    "starsTrends": [{"stars": "3.9", "sales": {"ratio": "0.1"}}, {"stars": "4.4", "sales": {"ratio": "0.5"}},
+                    {"stars": "4.5", "sales": {"ratio": "0.3"}}, {"stars": "5", "sales": {"ratio": "0.1"}}],
+    "distribution": []}
+XY_SEASON = {"isSeasonal": True, "avgMonthlySales": {"peakToOffRatio": "2.5"},
+             "monthInfos": [{"month": 1, "seasonType": "off"}, {"month": 7, "seasonType": "shoulder"},
+                            {"month": 11, "seasonType": "peak"}, {"month": 12, "seasonType": "peak"}]}
+XY_CAT_KW = {"list": [{"searchTerm": {"original": "desk lamp", "translated": "台灯"}, "searchVolume": 9000,
+                       "cpc": {"value": "1.20"}, "adjustedClickConversionRate": "0.1234"},
+                      {"searchTerm": {"original": "led desk lamp for office", "translated": ""}, "searchVolume": 30000,
+                       "cpc": {"value": "0.80"}, "adjustedClickConversionRate": None},
+                      {"searchTerm": {"original": ""}}]}
+XY_GEN = {"resourceId": "res01", "status": "success", "errorMessage": ""}
+
+
+def test_xiyou_insight_parses_real_shapes():
+    d = xy.insight_from(XY_ASIN_COMP, XY_BRAND_COMP, XY_NEWREL, XY_REVIEW, XY_SEASON, TODAY)
+    assert d["month"] == "2026-11"
+    assert d["product"] == {"count": 400, "count_yoy": -25.0, "cr10": 30.0, "cr10_yoy_pp": 5.0, "k80": 60, "k80_share": 15.0}
+    assert d["brand"] == {"count": 80, "count_yoy": 10.0, "cr5": 50.0, "cr5_yoy_pp": -2.0, "k80": 10}
+    nr = d["new_release"]
+    assert nr["sales_share"] == 4.0 and nr["count_share"] == 5.0 and nr["sales_share_mom_pp"] == -1.0
+    assert "3~6 个月" in nr["basis"]                              # 9-01→12-10 是 3 个月，6-01 是 6 个月；空日期不算
+    assert d["ratings"][2] == {"lo": 100, "hi": None, "count_share": 30.0, "sales_share": 70.0}
+    assert d["stars"] == {"ge45_sales_share": 40.0, "lt40_sales_share": 10.0}
+    assert d["season"] == {"seasonal": True, "peak_months": [11, 12], "off_months": [1], "peak_off_ratio": 2.5}
+
+
+def test_xiyou_insight_missing_parts_stay_empty_not_zero():
+    d = xy.insight_from(None, {}, None, {"ratingsTrends": []}, {"error": "x"}, TODAY)
+    assert d["product"] == {} and d["brand"] == {} and d["new_release"] == {} and d["stars"] == {} and d["season"] == {}
+    assert ci.view(d)["rows"] == []
+
+
+def test_insight_view_rows_and_rating_threshold():
+    d = xy.insight_from(XY_ASIN_COMP, XY_BRAND_COMP, XY_NEWREL, XY_REVIEW, XY_SEASON, TODAY)
+    rows = {r["label"]: r for r in ci.view(d)["rows"]}
+    assert rows["前 5 品牌销量占比（CR5）"]["value"] == "50.0%" and "-2.0 个百分点" in rows["前 5 品牌销量占比（CR5）"]["note"]
+    assert rows["评分数不到 100 的商品销量占比"]["value"] == "30.0%"     # 20% + 10%（分档上沿 ≤100 的两档）
+    assert rows["旺季"]["value"] == "11 月、12 月" and rows["旺季 / 淡季月均销量"]["value"] == "2.5 倍"
+    facts = ci.facts(ci.view(d))
+    assert facts["统计月份"] == "2026-11" and facts["品牌·活跃品牌数"].startswith("80")
+    # 分档里没有 100 这条线就不硬算
+    assert ci.low_rating_sales_share([{"lo": 0, "hi": 300, "sales_share": 40.0}]) is None
+    # 判不出季节性：照实写，不说成「全年平稳」
+    flat = ci.view({"season": {"seasonal": False}})["rows"]
+    assert flat[0]["value"] == "没判出明显季节性" and "不等于全年需求平稳" in flat[0]["note"]
+
+
+def test_xiyou_category_keyword_rows():
+    rows = xy.category_keyword_rows(XY_CAT_KW)
+    assert [r["keyword"] for r in rows] == ["desk lamp", "led desk lamp for office"]
+    assert rows[0]["keyword_cn"] == "台灯" and rows[0]["click_conversion"] == 12.34 and rows[0]["cpc"] == 1.2
+    assert rows[1]["words"] == 5.0 and rows[1]["click_conversion"] is None
+
+
+def _insight_fake(**over):
+    return _FakeSession({"generate_category_insight_resource": XY_GEN, "get_category_asin_competition": XY_ASIN_COMP,
+                         "get_category_brand_competition": XY_BRAND_COMP, "get_category_seasonality": XY_SEASON,
+                         "get_category_new_release_opportunity_trends": XY_NEWREL,
+                         "get_category_review_analysis": XY_REVIEW, "get_category_keywords": XY_CAT_KW, **over})
+
+
+def test_xiyou_insight_generates_resource_once_and_reuses_it():
+    fake = _insight_fake()
+    s = xy.XiyouSelection(fake, (xy.OPT_INSIGHT,))
+    data, errs = asyncio.run(s.category_insight("us_test01", "US"))
+    kws, kerr = asyncio.run(s.category_keywords("us_test01", "US"))
+    assert errs == [] and kerr is None and data["brand"]["cr5"] == 50.0
+    tools = [t for t, _ in fake.calls_made]
+    assert tools.count("generate_category_insight_resource") == 1          # 每次生成都扣 500：同一类目只生成一次
+    assert fake.timeouts["generate_category_insight_resource"] == xy.INSIGHT_TIMEOUT_S   # 服务端最长等 5 分钟
+    assert all(a.get("resourceId") == "res01" for t, a in fake.calls_made if t.startswith("get_category_"))
+    review = next(a for t, a in fake.calls_made if t == "get_category_review_analysis")["cycleFilter"]
+    assert review["startDate"][8:] == "01" and review["startDate"][:7] == review["endDate"][:7]   # 同一自然月
+    assert "get_category_price_segment_trends" not in tools                # 价格带按月数收费且 Top100 能算，不取
+    assert [k["keyword"] for k in kws] == ["led desk lamp for office", "desk lamp"]   # 按搜索量排
+    assert "find_related_keywords" not in tools
+
+
+def test_xiyou_insight_retries_previous_month_when_latest_not_ready():
+    fake = _insight_fake(get_category_review_analysis=None)
+    s = xy.XiyouSelection(fake, (xy.OPT_INSIGHT,))
+    data, errs = asyncio.run(s.category_insight("us_test01", "US"))
+    starts = [a["cycleFilter"]["startDate"] for t, a in fake.calls_made if t == "get_category_review_analysis"]
+    assert len(starts) == 2 and starts[1] < starts[0]                      # 退一个月再试一次就停
+    assert data["ratings"] == [] and data["brand"]["cr5"] == 50.0 and len(errs) == 1
+
+
+def test_xiyou_without_option_never_spends_on_insight():
+    fake = _insight_fake(find_related_keywords={"list": []})
+    s = xy.XiyouSelection(fake)
+    s._names["us_test01"] = "Desk Lamps"
+    data, errs = asyncio.run(s.category_insight("us_test01", "US"))
+    asyncio.run(s.category_keywords("us_test01", "US"))
+    tools = [t for t, _ in fake.calls_made]
+    assert data == {} and errs and "generate_category_insight_resource" not in tools
+    assert "find_related_keywords" in tools
+
+
+def test_xiyou_failed_resource_is_reported_and_keywords_fall_back():
+    fake = _insight_fake(generate_category_insight_resource={"resourceId": "", "status": "failed",
+                                                             "errorMessage": "类目不可用"},
+                         find_related_keywords={"list": []})
+    s = xy.XiyouSelection(fake, (xy.OPT_INSIGHT,))
+    s._names["us_test01"] = "Desk Lamps"
+    data, errs = asyncio.run(s.category_insight("us_test01", "US"))
+    asyncio.run(s.category_keywords("us_test01", "US"))
+    tools = [t for t, _ in fake.calls_made]
+    assert data == {} and "类目不可用" in errs[0]
+    assert tools.count("generate_category_insight_resource") == 1          # 失败也记住，不在同一次评估里重扣
+    assert "find_related_keywords" in tools and "get_category_keywords" not in tools
+
+
+# ── 附加项：注册表 / 估算 / 步骤 / 画像 ────────────────────────────────────────
+
+def test_options_unlock_capability_and_cost_only_when_ticked():
+    assert "category_insight" not in sources.capabilities_for("xiyou")
+    assert "category_insight" in sources.capabilities_for("xiyou", ["category_insight"])
+    # 别家没有这个附加项：勾了也不解锁、不加钱
+    assert "category_insight" not in sources.capabilities_for("sorftime", ["category_insight"])
+    base = sources.estimate_cost({}, "xiyou")
+    assert sources.estimate_cost({"options": ["category_insight"]}, "xiyou") == base + 550
+    assert sources.estimate_cost({"options": ["category_insight"]}, "sorftime") == sources.estimate_cost({}, "sorftime")
+    d = sources.describe("xiyou")
+    assert d["options"][0]["key"] == "category_insight" and d["options"][0]["cost"] == 550
+    cap = next(c for c in d["capabilities"] if c["key"] == "category_insight")
+    assert cap["ok"] is False and cap["option"] == "category_insight"
+    assert not any("买家声音要" in n for n in d["notes"])                   # 西柚没有评论内容，别再写能花钱买到
+
+
+def test_insight_step_only_when_capability_present():
+    keys = [s["key"] for s in engine.steps_for(sources.capabilities_for("xiyou"))]
+    assert "insight" not in keys and keys[0] == "market"
+    keys = [s["key"] for s in engine.steps_for(sources.capabilities_for("xiyou", ["category_insight"]))]
+    assert keys.index("insight") == keys.index("competition") + 1
+
+
+def test_profile_options_are_sanitized():
+    p = sop.merge_profile({"options": ["category_insight", "category_insight", 3, " ", "x" * 99]})
+    assert p["options"] == ["category_insight", "x" * 40]
+    assert sop.merge_profile({"options": "category_insight"})["options"] == []
+    assert sop.merge_profile({})["options"] == []

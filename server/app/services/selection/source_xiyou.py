@@ -1,13 +1,20 @@
 """选品数据源：西柚（市场洞察类目搜索 + 商品库 + 关键词周趋势）。
 
-用的都是**不用先生成类目洞察资源**的接口（生成一次 500 积分）：
+默认只用**不用先生成类目洞察资源**的接口（生成一次 500 积分）：
 - 找细分市场 / ASIN 反查类目：``search_market_insight_categories`` —— 按品类词或 ASIN 找类目，
   每行带整个类目的月销量、销售额、商品数和近三年的按月销量走势（2026-12-10 实调：
   一个品类词对上它的细分类目，带 35 个月）；
 - Top100 竞品：``search_products`` 按类目过滤，默认按销量从高到低（实调核对过顺序），每 5 条 5 积分；
 - 关键词：``get_keyword_info`` + ``get_keyword_aba_trends``（一次最多 52 周，两年分两段取）。
 
-做不到的如实说：买家声音（类目评论分析要先生成 500 积分的洞察资源，默认不花）、1688 货源、专利。
+附加项「类目洞察」（勾上才花，``sources.REGISTRY`` 里登记）：每个类目先 ``generate_category_insight_resource``
+（500 积分，服务端最长等 5 分钟，同一会话同一类目只生成一次），再拿资源 ID 查五项 —— 商品竞争（CR10 / K80）、
+品牌竞争（CR5 / K80）、新品机会、评价分析（评分数 / 星级分布）、季节性；类目关键词也换成按类目相关度的那份
+（``get_category_keywords``，每 20 个词 1 积分，和原来拓词差不多）。2026-12-10 实调：生成 500、竞争各 5、
+评价 5、季节 5、新品按历史月数每 6 个月 5（三年约 30）。价格带也是按月数收（约 30），Top100 已经能算，不取。
+
+做不到的如实说：买家声音（**西柚没有评论内容**：评价分析只有星级 / 评分数分布，对方指南原话
+「分布数据不能说明具体差评原因」）、1688 货源、专利。
 商品行是**父体**（primaryAsin，销量已含全部变体），直接加不会重复计。
 """
 from __future__ import annotations
@@ -33,6 +40,11 @@ FBA_TOP = 20
 COST = {"category_row": 1, "top100": 100, "fba": FBA_TOP * 2, "keyword": 1 + 3 * 2, "category_keywords": 5,
         "discover_page": 20}
 
+#: 生成类目洞察资源时单独放宽的超时（对方说内部最长等 5 分钟）
+INSIGHT_TIMEOUT_S = 330.0
+#: 附加项的 key（与 sources.REGISTRY 里登记的一致）
+OPT_INSIGHT = "category_insight"
+
 #: 中立筛选项 → 类目搜索的区间筛选（只有销量能直接交给对方）
 _RANGE_FILTERS = {"units_min": ("sales", "min"), "units_max": ("sales", "max")}
 #: 对方没有、但拿到的行里算得出来的：取回来再过滤
@@ -57,6 +69,126 @@ def _name(row: Dict[str, Any]) -> str:
     n = row.get("categoryName") or {}
     en, zh = parse.text(n.get("original")), parse.text(n.get("translated"))
     return f"{en}（{zh}）" if en and zh and zh != en else (en or zh)
+
+
+def _prev_month_first(first: str) -> str:
+    d = date.fromisoformat(first)
+    return (d - timedelta(days=1)).replace(day=1).isoformat()
+
+
+def _month_last(first: str) -> str:
+    d = date.fromisoformat(first)
+    nxt = (d.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return (nxt - timedelta(days=1)).isoformat()
+
+
+def _pct(v: Any) -> Optional[float]:
+    x = parse.num(v)
+    return round(x * 100, 1) if x is not None else None
+
+
+def competition_part(data: Any, count_key: str, share_key: str, share_name: str) -> Dict[str, Any]:
+    """商品 / 品牌竞争分析的 summary（实调：每项 {value, mom{amount,rate}, yoy{amount,rate}}，份额是 0~1 小数）。"""
+    s = (data or {}).get("summary") or {}
+    if not s:
+        return {}
+    cnt, sh, k, ks = (s.get(x) or {} for x in (count_key, share_key, "k80", "k80Share"))
+    return {"count": parse.num(cnt.get("value")), "count_yoy": _pct((cnt.get("yoy") or {}).get("rate")),
+            share_name: _pct(sh.get("value")), f"{share_name}_yoy_pp": _pct((sh.get("yoy") or {}).get("amount")),
+            "k80": parse.num(k.get("value")), "k80_share": _pct(ks.get("value")), "month": parse.text(s.get("month"))}
+
+
+def _age_months(street: str, today: date) -> Optional[int]:
+    try:
+        d = date.fromisoformat(street[:10])
+    except ValueError:
+        return None
+    return (today.year - d.year) * 12 + today.month - d.month - (1 if today.day < d.day else 0)
+
+
+def new_release_part(data: Any, today: date) -> Dict[str, Any]:
+    """新品机会（实调：summary.salesRatio / asinCountRatio 是字符串小数，list[] 带每个新品的 streetDate）。
+    对方没写「新品」怎么定义，就照这批新品的上架时长写口径。"""
+    s = (data or {}).get("summary") or {}
+    if not s:
+        return {}
+    sr, cr, cnt = (s.get(x) or {} for x in ("salesRatio", "asinCountRatio", "asinCount"))
+    ages = [a for a in (_age_months(parse.text(r.get("streetDate")), today)
+                        for r in (data or {}).get("list") or [] if isinstance(r, dict)) if a is not None]
+    basis = f"按西柚的新品口径（这批新品上架 {min(ages)}~{max(ages)} 个月）" if ages else "按西柚的新品口径"
+    return {"count": parse.num(cnt.get("value")), "count_share": _pct(cr.get("value")),
+            "sales_share": _pct(sr.get("value")), "sales_share_mom_pp": _pct((sr.get("mom") or {}).get("amount")),
+            "basis": basis}
+
+
+def ratings_part(data: Any) -> List[Dict[str, Any]]:
+    """评价分析的 ratingsTrends（实调：评分数分档 {ratings{min,max}, primaryAsinCount{ratio}, sales{ratio}}，max=None 表示以上）。"""
+    out = []
+    for r in (data or {}).get("ratingsTrends") or []:
+        if not isinstance(r, dict):
+            continue
+        band = r.get("ratings") or {}
+        out.append({"lo": parse.num(band.get("min")), "hi": parse.num(band.get("max")),
+                    "count_share": _pct((r.get("primaryAsinCount") or {}).get("ratio")),
+                    "sales_share": _pct((r.get("sales") or {}).get("ratio"))})
+    return out
+
+
+def stars_part(data: Any) -> Dict[str, Any]:
+    """星级分布（starsTrends：1.0~5.0 每 0.1 一档，sales.ratio）→ 高分 / 低分商品拿走的销量。"""
+    ge45 = lt40 = 0.0
+    seen = False
+    for r in (data or {}).get("starsTrends") or []:
+        if not isinstance(r, dict):
+            continue
+        star, share = parse.num(r.get("stars")), parse.num((r.get("sales") or {}).get("ratio"))
+        if star is None or share is None:
+            continue
+        seen = True
+        ge45 += share if star >= 4.5 else 0
+        lt40 += share if star < 4.0 else 0
+    return {"ge45_sales_share": round(ge45 * 100, 1), "lt40_sales_share": round(lt40 * 100, 1)} if seen else {}
+
+
+def season_part(data: Any) -> Dict[str, Any]:
+    """季节性（实调：isSeasonal、monthInfos[{month, seasonType: peak/shoulder/off}]、avgMonthlySales.peakToOffRatio）。"""
+    if not isinstance(data, dict) or "isSeasonal" not in data:
+        return {}
+    months = [m for m in data.get("monthInfos") or [] if isinstance(m, dict)]
+    pick = lambda kind: [int(m["month"]) for m in months if m.get("seasonType") == kind and parse.num(m.get("month"))]  # noqa: E731
+    return {"seasonal": bool(data.get("isSeasonal")), "peak_months": pick("peak"), "off_months": pick("off"),
+            "peak_off_ratio": parse.num((data.get("avgMonthlySales") or {}).get("peakToOffRatio"))}
+
+
+def insight_from(asin: Any, brand: Any, newrel: Any, review: Any, season: Any, today: date) -> Dict[str, Any]:
+    """五个返回 → ``category_insight`` 的中立形状。"""
+    product = competition_part(asin, "activePrimaryAsinCount", "cr10", "cr10")
+    br = competition_part(brand, "activeBrandCount", "cr5", "cr5")
+    month = product.pop("month", "") or br.pop("month", "")
+    br.pop("month", None)
+    br.pop("k80_share", None)
+    return {"month": month, "product": product, "brand": br, "new_release": new_release_part(newrel, today),
+            "ratings": ratings_part(review), "stars": stars_part(review), "season": season_part(season)}
+
+
+def category_keyword_rows(data: Any) -> List[Dict[str, Any]]:
+    """类目关键词列表（实调：searchTerm{original,translated}、searchVolume 月搜索量、cpc.value、
+    adjustedClickConversionRate 小数、categoryRelevance）→ ``category_keywords`` 的行。"""
+    out = []
+    for r in (data or {}).get("list") or []:
+        if not isinstance(r, dict):
+            continue
+        term = r.get("searchTerm") or {}
+        kw = parse.text(term.get("original") if isinstance(term, dict) else term)
+        if not kw:
+            continue
+        cv = parse.num(r.get("adjustedClickConversionRate"))
+        out.append({"keyword": kw, "keyword_cn": parse.text(term.get("translated")) if isinstance(term, dict) else "",
+                    "kind": "", "search_volume": parse.num(r.get("searchVolume")),
+                    "cpc": parse.num((r.get("cpc") or {}).get("value")),
+                    "click_conversion": round(cv * 100, 2) if cv is not None else None, "acos": None,
+                    "words": float(len(kw.split())), "product_count": None, "peak_season": ""})
+    return out
 
 
 def candidate_row(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -134,17 +266,19 @@ class XiyouSelection:
 
     source = "xiyou"
 
-    def __init__(self, s: km.McpSession) -> None:
+    def __init__(self, s: km.McpSession, options: Tuple[str, ...] = ()) -> None:
         self._s = s
+        self._options = set(options)
+        self._res: Dict[Tuple[str, str], Tuple[str, Optional[str]]] = {}
         self._rows: Dict[Tuple[str, str], Tuple[Dict[str, Any], Optional[str]]] = {}
         self._top: Dict[Tuple[str, str], Tuple[List[Dict[str, Any]], Optional[str]]] = {}
         self._names: Dict[str, str] = {}
 
     @classmethod
     @asynccontextmanager
-    async def session(cls) -> AsyncIterator["XiyouSelection"]:
+    async def session(cls, options: Tuple[str, ...] = ()) -> AsyncIterator["XiyouSelection"]:
         async with km.open_session(HOST, LABEL, kx.cost, kx.unwrap) as s:
-            yield cls(s)
+            yield cls(s, options)
 
     @property
     def calls(self) -> List[Dict[str, Any]]:
@@ -262,7 +396,58 @@ class XiyouSelection:
     async def competitors(self, node: str, site: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
         return await self._top100(node, site)
 
+    # ── 类目洞察（附加项，勾上才走）──
+    async def _resource(self, node: str, site: str) -> Tuple[str, Optional[str]]:
+        """生成（并在本会话里复用）类目洞察资源。每次成功生成都扣 500，所以同一类目只生成一次。"""
+        key = (node, site)
+        if key not in self._res:
+            data, err = await self._s.call("generate_category_insight_resource",
+                                           {"country": site, "categoryId": node, **_AUDIT}, timeout=INSIGHT_TIMEOUT_S)
+            rid = parse.text((data or {}).get("resourceId"))
+            status = parse.text((data or {}).get("status"))
+            if not err and (not rid or status not in ("", "success")):
+                err = "西柚没生成出类目洞察资源：" + (parse.text((data or {}).get("errorMessage")) or status or "没返回资源 ID")
+            self._res[key] = ("" if err else rid, err)
+        return self._res[key]
+
+    async def _monthly(self, tool: str, base: Dict[str, Any], with_end: bool) -> Tuple[Any, Optional[str]]:
+        """按最近一个完结月查；月初那个月对方可能还没出数，报错就退一个月再试一次。"""
+        first = _month_first()
+        data, err = None, None
+        for month in (first, _prev_month_first(first)):
+            cyc = {"cycle": "monthly", "startDate": month, **({"endDate": _month_last(month)} if with_end else {})}
+            data, err = await self._s.call(tool, {**base, "cycleFilter": cyc})
+            if not err:
+                break
+        return data, err
+
+    async def category_insight(self, node: str, site: str) -> Tuple[Dict[str, Any], List[str]]:
+        if OPT_INSIGHT not in self._options:
+            return {}, ["没勾选「类目洞察」"]
+        rid, err = await self._resource(node, site)
+        if err:
+            return {}, [err]
+        base = {"country": site, "categoryId": node, "resourceId": rid, **_AUDIT}
+        (asin, e1), (brand, e2), (season, e3) = await self._s.many([
+            ("get_category_asin_competition", base), ("get_category_brand_competition", base),
+            ("get_category_seasonality", base)])
+        newrel, e4 = await self._monthly("get_category_new_release_opportunity_trends", base, with_end=False)
+        review, e5 = await self._monthly("get_category_review_analysis", base, with_end=True)
+        data = insight_from(asin, brand, newrel, review, season, date.today())
+        return data, [e for e in (e1, e2, e3, e4, e5) if e]
+
     async def category_keywords(self, node: str, site: str) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        if OPT_INSIGHT in self._options:
+            # 勾了类目洞察：用按类目相关度的类目关键词（高 + 中相关），比拿类目名去拓词准；失败退回拓词
+            rid, err = await self._resource(node, site)
+            if not err:
+                data, err = await self._s.call("get_category_keywords", {
+                    "country": site, "categoryId": node, "resourceId": rid, "pageSize": 100, "includeTrend": False,
+                    "filters": {"correlationTypes": ["high", "medium"]}, **_AUDIT})
+                rows = category_keyword_rows(data)
+                if rows:
+                    rows.sort(key=lambda k: k["search_volume"] or 0, reverse=True)
+                    return rows, None
         seed = self._names.get(node) or ""
         if not seed:
             return [], "没拿到类目名，没法按类目拓词"

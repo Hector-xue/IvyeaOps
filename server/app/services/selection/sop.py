@@ -31,6 +31,7 @@ DEFAULT_PROFILE: Dict[str, Any] = {
     "stock_months": 2.0,      # 首批备货月数
     "voc_top": 8,             # 取多少个头部竞品的买家声音（每个 1 点）
     "patents": True,          # 查专利（60 点）
+    "options": [],            # 勾上的附加项（数据源登记的、要额外花钱的那些，见 sources.Option）
     # 红线（命中即「不建议」）
     "red_amazon_share": 50.0,
     "red_top3_share": 70.0,
@@ -91,11 +92,17 @@ def clean_filters(raw: Optional[Dict[str, Any]]) -> Dict[str, float]:
 def merge_profile(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """用户给的画像 + 默认值。非法值抛 ValueError（带中文原因）。"""
     out = dict(DEFAULT_PROFILE)
+    out["options"] = list(DEFAULT_PROFILE["options"])     # 列表别和默认值共用一份
     for key, value in (raw or {}).items():
         if key not in DEFAULT_PROFILE:
             continue
         if key == "patents":
             out[key] = bool(value)
+            continue
+        if key == "options":
+            # 只收短字符串；是不是这家数据源真有的附加项由 sources.chosen_options 判断（别家的 key 忽略）
+            items = value if isinstance(value, (list, tuple)) else []
+            out[key] = list(dict.fromkeys(str(x)[:40] for x in items if isinstance(x, str) and x.strip()))[:8]
             continue
         if value in (None, ""):
             out[key] = DEFAULT_PROFILE[key]

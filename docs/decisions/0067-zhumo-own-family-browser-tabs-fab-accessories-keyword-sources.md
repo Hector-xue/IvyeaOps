@@ -27,6 +27,9 @@
 - /agents 的主按钮色：`ivyeaOpsTheme.ts` 先读主题可选声明的 `--ag-primary`，没有再用 `--acc`（朱墨：主按钮墨、`--acc` 朱红）。
 
 **二、页内标签 = 浏览器标签（browser-tabs.css，全主题）。**
+
+> **已改（2026-12-10，[0071](./0071-zhumo-only-browser-tabs-quota-pop-follows-fab-xiyou-insight-option.md)）**：只属于朱墨。做成全主题共用让
+> 常春藤等主题的页头变成灰底条 + 居中标签，维护者没要过；其它主题已恢复原样。
 - 桌面三栏网格 `minmax(0,1fr) auto minmax(0,1fr)`，左右严格等宽，标签正中；选中标签和页面同色、带底脚圆弧接到下方。
 - 坑：右栏只给 `1fr` 时工具条会在栏内悄悄折成两行，而整行不溢出，`useHeaderFit` 量不出来。现在右栏不折行、溢出朝右
   （第一个子元素 `margin-left:auto` 负责放得下时靠右），`useHeaderFit` 也量 `.dsx-head-end` 的溢出，逐级收紧（去具体日期 →

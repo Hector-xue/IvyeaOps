@@ -76,6 +76,8 @@ export default function SelectionPanel() {
   const [keyword, setKeyword] = useState("");
   const [agent, setAgent] = useState("");              // 写解读的智能体；"" = 跟随全局
   const [sourcePick, setSourcePick] = useState("");    // 主数据源；"" = 后端默认那家（cfg.primary）
+  // 勾上的附加项（这家登记的、要额外花钱的数据，cfg.options）；换数据源清空 —— 附加项是各家自己的
+  const [opts, setOpts] = useState<string[]>([]);
   const agentOpts = useInsightOptions();
   const [starting, setStarting] = useState(false);
   const [startErr, setStartErr] = useState("");
@@ -143,9 +145,10 @@ export default function SelectionPanel() {
   const estimate = useMemo(() => {
     if (!cfg || !profile) return null;
     const can = (k: string) => cfg.capabilities.some((x) => x.key === k && x.ok);
-    return cfg.cost.base + (can("voc") ? (profile.voc_top || 0) * cfg.cost.voc_each : 0)
+    const extra = (cfg.options ?? []).filter((o) => opts.includes(o.key)).reduce((n, o) => n + o.cost, 0);
+    return cfg.cost.base + extra + (can("voc") ? (profile.voc_top || 0) * cfg.cost.voc_each : 0)
       + (profile.patents && can("patents") ? cfg.cost.patents : 0);
-  }, [cfg, profile]);
+  }, [cfg, profile, opts]);
   const cur = cfg?.currencies[site] || "";
   const changed = Object.keys(over).length;
 
@@ -184,7 +187,8 @@ export default function SelectionPanel() {
       const made: JobMeta[] = [];
       for (const c of rows) {
         made.push(await selectionStart({ node_id: c.node_id, name: c.name, keyword: keyword.trim(), site: pool.site,
-                                         profile: over, candidate: c, agent, source: pool.source || undefined }));
+                                         profile: { ...over, options: opts }, candidate: c, agent,
+                                         source: pool.source || undefined }));
       }
       await loadJobs();
       setPicked([]);
@@ -274,12 +278,27 @@ export default function SelectionPanel() {
             <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点"
                          options={marketplaceOptions(cfg?.sites ?? ["US"])} />
             {cfg?.sources && <SourcePicker opts={null} list={cfg.sources} value={source}
-                                           onChange={(v) => { setSourcePick(v); setPool(null); setPicked([]); }} />}
+                                           onChange={(v) => { setSourcePick(v); setPool(null); setPicked([]); setOpts([]); }} />}
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
           </div>
           {/* 换成 Helium 10 / 西柚时，和 Sorftime 口径不同、没有的项紧挨着下拉照实写（后端 sources.REGISTRY 的 notes） */}
           {cfg?.notes && cfg.notes.length > 0 && (
             <p className="sel-muted sel-src-notes">{cfg.primary_label}：{cfg.notes.join("；")}</p>
+          )}
+          {/* 附加项：这家要额外花钱、默认不取的数据（后端 sources.Option），勾上才算进估算、深度评估才取 */}
+          {cfg?.options && cfg.options.length > 0 && (
+            <div className="sel-src-opts">
+              {cfg.options.map((o) => (
+                <label key={o.key} className="sel-check sel-opt">
+                  <input type="checkbox" checked={opts.includes(o.key)}
+                         onChange={(e) => setOpts((cur) => e.target.checked ? [...cur, o.key] : cur.filter((k) => k !== o.key))} />
+                  <span className="sel-opt-text">
+                    <b>{o.label}</b><span className="sel-opt-cost">每个类目约 +{fmtInt(o.cost)} {unit}</span>
+                    <span className="sel-muted sel-opt-desc">{o.desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
           )}
 
           {mode !== "filter" ? (

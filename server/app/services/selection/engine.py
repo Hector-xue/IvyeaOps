@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from app.services.selection import fx, sop, sources
+from app.services.selection import category_insight, fx, sop, sources
 
 logger = logging.getLogger("ivyea.services.selection.engine")
 
@@ -25,9 +25,12 @@ MAX_CONCURRENT = 2
 HISTORY_MAX = 60
 AI_TIMEOUT_S = 300.0
 
+#: (key, 标题[, 要哪项能力])。带能力的步骤只在这次有这项能力时出现（例：勾了附加项才有的「类目洞察」），
+#: 免得每份报告都挂一行「跳过」。
 STEPS: List[tuple] = [
     ("market", "市场体检"),
     ("competition", "竞争格局"),
+    ("insight", "整个类目洞察", "category_insight"),
     ("keywords", "需求与流量"),
     ("voc", "差异化机会"),
     ("profit", "利润测算"),
@@ -80,6 +83,13 @@ def _valid_id(job_id: str) -> bool:
 
 # ── 对外接口 ─────────────────────────────────────────────────────────────────
 
+def steps_for(caps: Any) -> List[Dict[str, Any]]:
+    """这次任务的步骤：要某项能力的步骤只在有这项能力时出现。"""
+    have = set(caps or ())
+    return [{"key": st[0], "title": st[1], "status": "pending", "note": ""} for st in STEPS
+            if len(st) < 3 or st[2] in have]
+
+
 def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[str, Any],
            candidate: Optional[Dict[str, Any]] = None, source: Optional[str] = None,
            agent: str = "") -> Dict[str, Any]:
@@ -88,6 +98,7 @@ def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[st
     if not source:
         raise RuntimeError("选品需要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），"
                            "或在「系统配置 → 数据源」接入 Helium 10 / 西柚")
+    caps = sources.capabilities_for(source, profile.get("options"))
     base = root_dir()
     job_id = uuid.uuid4().hex[:12]
     meta = {
@@ -97,7 +108,7 @@ def create(*, node_id: str, name: str, keyword: str, site: str, profile: Dict[st
         "input": {"node_id": node_id, "name": name, "keyword": keyword, "site": site,
                   "currency": fx.currency_of(site), "profile": profile, "candidate": candidate,
                   "agent": agent},
-        "steps": [{"key": k, "title": t, "status": "pending", "note": ""} for k, t in STEPS],
+        "steps": steps_for(caps),
         "spent": 0, "estimate": sources.estimate_cost(profile, source), "unit": sources.REGISTRY[source].unit, "verdict": None, "total": None,
     }
     jd = base / job_id
@@ -265,9 +276,9 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
     warnings: List[str] = []
     result: Dict[str, Any] = {"version": 1, "input": inp, "source": meta["source"],
                               "source_label": meta["source_label"], "generated_at": None}
-    caps = set(sources.CAPABILITIES.get(meta["source"], ()))
+    caps = set(sources.capabilities_for(meta["source"], profile.get("options")))
 
-    async with sources.open_session(meta["source"]) as s:
+    async with sources.open_session(meta["source"], profile.get("options")) as s:
         candidate = inp.get("candidate") or None
         if not candidate and inp.get("name"):
             candidate = await s.candidate_for(node, inp["name"], site)
@@ -333,6 +344,17 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
             "video_share": round(sum(1 for p in products if p.get("video")) / len(products) * 100, 1) if products else None,
         }
         result["competitors"] = products
+
+        # ②½ 整个类目洞察（附加项解锁；口径和 Top100 不同，单独成一节、不进打分，见 category_insight.py）
+        result["category_insight"] = None
+        if "category_insight" in caps:
+            ctx.step("insight", "running")
+            data, errs = await s.category_insight(node, site)
+            warnings += errs
+            view = category_insight.view(data)
+            result["category_insight"] = view if view["rows"] else None
+            ctx.step("insight", "ok" if view["rows"] and not errs else ("partial" if view["rows"] else "error"),
+                     "；".join(errs)[:300])
 
         # ③ 需求与流量
         ctx.step("keywords", "running")
@@ -493,6 +515,7 @@ def _facts(result: Dict[str, Any]) -> Dict[str, Any]:
                "三档月销": [f"{s['label']} {s['units']} 件/月，月利润 {s['monthly_profit']}" for s in result["profit"]["scenarios"]],
                "首批资金": result["profit"]["first_batch_capital"], "回本月数": result["profit"]["payback_months"],
                "缺项": result["profit"]["missing"]},
+        "整个类目洞察": category_insight.facts(result.get("category_insight")),
         "近5年相关专利": (result.get("risk") or {}).get("recent_patents"),
         "专利样例": [p["title"] for p in (result.get("risk") or {}).get("patents", [])[:5]],
     }
@@ -507,7 +530,8 @@ async def _ai(result: Dict[str, Any], agent: str = "") -> Dict[str, Any]:
         "## 差异化方向\n（3~5 条，每条对应一个具体的买家痛点或价格带空档，写清楚改什么、依据哪个数）\n"
         "## 定价与卖点\n## 主要风险与需要人工核实的事\n（专利、认证、季节、估算项）\n"
         "## 下一步行动\n（编号列表 1. 2. 3.，不要用 [ ] 勾选框：打样、测款数量、首批备货、需要补的数据）\n"
-        "规则：只引用下面给出的数字，没有的数不要编；不要承诺销量或利润；总长不超过 900 字。\n\n"
+        "规则：只引用下面给出的数字，没有的数不要编；不要承诺销量或利润；总长不超过 900 字。"
+        "「整个类目洞察」是整个类目的口径（不只 Top100），引用时写明，别和 Top100 的数混成一个口径。\n\n"
         f"事实：\n{facts}"
     )
     try:

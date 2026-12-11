@@ -1,4 +1,9 @@
-/* 页头标签 = 浏览器标签（2026-12-09，所有主题共用；只管 components/ds PageHeader 的 .dsx-tabs）。
+/* 页头标签 = 浏览器标签（2026-12-09；**只属于朱墨**，只管 components/ds PageHeader 的 .dsx-tabs）。
+ *
+ * 2026-12-10 收回朱墨：这是给朱墨做的样式，当时错做成了所有主题共用 —— 常春藤等主题的页头变成灰底条 +
+ * 居中标签，用户：「之前不是这样的，朱墨独立了其它主题却没复原」。其它主题回到原样（标签紧跟标题、选中项
+ * 下一条短线，规则在 ds-craft.css / refine.css）。每条规则都挂在 html[data-family="zhumo"] 下，
+ * test_theme_registry 守着不许再漏出去。
  *
  *   ┌ 标题 ┐            ╭──────╮                         工具 · 操作
  *   └ 状态 ┘    标签   ╯ 选中 ╰   标签   标签
@@ -10,43 +15,43 @@
  * · 底线画在页头的 ::after 上，不用 border：标签条是横滑容器，会把伸出去的部分裁掉，选中那张要
  *   盖住底线只能靠层级压（标签条 z-index 1，选中那张 2）。
  * · 页头整条是一层很淡的灰（标签条），选中那张是页面底色 —— 浏览器就是这么分「这页」和「别的页」的。
- * · 颜色全走 --x-*，所以浅色 / 深色、每套主题自动对；主题想换底线色就给 --bt-line。 */
+ * · 颜色全走 --x-*；想换底线色就给 --bt-line。 */
 
-.dsx-head.has-tabs {
+html[data-family="zhumo"] .dsx-head.has-tabs {
   --bt-strip: color-mix(in srgb, var(--x-ink) 3.5%, var(--x-canvas, #fff));
   --bt-page: var(--x-canvas, #fff);
   --bt-r: 10px;
 }
-.content .dsx-head.has-tabs { background: color-mix(in srgb, var(--bt-strip) 92%, transparent); }
+html[data-family="zhumo"] .content .dsx-head.has-tabs { background: color-mix(in srgb, var(--bt-strip) 92%, transparent); }
 
 /* 底线画在 .dsx-head-row 的 ::after 上：和没有标签的页头（行的 border-bottom）一样落在左右内边距以内，
    不伸到侧栏边上（2026-12-10 用户：「带标签的页头横线顶到侧边栏的竖线」，以前画在整个页头上）。
    不用 border：标签条是横滑容器会裁掉伸出去的部分，选中那张要盖住底线只能靠层级压。
    绝对定位、left/right 0 不会撑大行的 scrollWidth（useHeaderFit 量的就是它）。 */
-.dsx-head.has-tabs .dsx-head-row { border-bottom: 0; position: relative; }
-.dsx-head.has-tabs .dsx-head-row::after {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row { border-bottom: 0; position: relative; }
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0;
   height: 1px; background: var(--bt-line, var(--x-line)); pointer-events: none;
 }
 
-.dsx-head.has-tabs .dsx-tabs {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tabs {
   position: relative; z-index: 1; align-items: flex-end; gap: 2px;
   padding: 0 var(--bt-r);                 /* 给选中那张的两只「脚」留地方，免得被横滑容器裁掉 */
 }
-.dsx-head.has-tabs .dsx-tab {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab {
   height: 38px; padding: 0 16px; align-self: flex-end;
   border: 1px solid transparent; border-bottom: 0; border-radius: var(--bt-r) var(--bt-r) 0 0;
   transition: color .15s var(--x-ease, ease), background-color .15s var(--x-ease, ease);
 }
-.dsx-head.has-tabs .dsx-tab:hover:not(.on) { background: color-mix(in srgb, var(--x-ink) 5%, transparent); }
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab:hover:not(.on) { background: color-mix(in srgb, var(--x-ink) 5%, transparent); }
 /* 相邻两张未选中的标签之间一根短竖线（浏览器的分隔），挨着选中那张就不画 */
-.dsx-head.has-tabs .dsx-tab:not(.on) + .dsx-tab:not(.on)::before {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab:not(.on) + .dsx-tab:not(.on)::before {
   content: ""; position: absolute; left: -2px; top: 11px; bottom: 11px; width: 1px;
   background: color-mix(in srgb, var(--x-ink) 12%, transparent);
 }
-.dsx-head.has-tabs .dsx-tab:hover::before, .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab::before { opacity: 0; }
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab:hover::before, html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab::before { opacity: 0; }
 
-.dsx-head.has-tabs .dsx-tab.on {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab.on {
   background: var(--bt-page); border-color: var(--bt-line, var(--x-line)); color: var(--x-ink);
   height: 39px; margin-bottom: 0; z-index: 2;      /* 多 1px：盖住底线 */
   /* 线色常是半透明（朱墨 12% 墨）：边框要和底线一样叠在标签条上，不能叠在白底上（不然边框比底线浅一截） */
@@ -59,11 +64,11 @@
    以前弧线在 r±0.5、脚再往外挪 1px，弧顶的竖线和标签边框差了 1px，看上去每个下角都有两条并排的竖线
    （Windows 125% 缩放下尤其明显，2026-12-10 用户截图放大确认）。整数停点也避免缩放时糊成两道。
    弧线下面垫一层不透明的标签条底色：线色半透明时，弧线不然会叠在标签阴影上、和底线重叠处叠两层，比底线深。 */
-.dsx-head.has-tabs .dsx-tab.on::before,
-.dsx-head.has-tabs .dsx-tab.on::after {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab.on::before,
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab.on::after {
   content: ""; position: absolute; bottom: 0; width: var(--bt-r); height: var(--bt-r); pointer-events: none;
 }
-.dsx-head.has-tabs .dsx-tab.on::before {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab.on::before {
   left: calc(-1 * var(--bt-r));
   background:
     radial-gradient(circle at 0 0, transparent calc(var(--bt-r) - 1px),
@@ -71,7 +76,10 @@
     radial-gradient(circle at 0 0, transparent calc(var(--bt-r) - 1px),
       var(--bt-strip) calc(var(--bt-r) - 1px) var(--bt-r), transparent var(--bt-r));
 }
-.dsx-head.has-tabs .dsx-tab.on::after {
+html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab.on::after {
+  /* 通用的选中短线（ds-craft）也画在 ::after 上、带 left:0：不清掉的话 left/right/width 三个都有值，right 被忽略，
+     右脚跑到标签左下角 */
+  left: auto; border-radius: 0;
   right: calc(-1 * var(--bt-r));
   background:
     radial-gradient(circle at 100% 0, transparent calc(var(--bt-r) - 1px),
@@ -81,33 +89,33 @@
 }
 
 @media (min-width: 901px) {
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) {
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) {
     /* 左右两栏严格等宽，标签才在正中。右栏放不下时不许在栏内悄悄折成两行：
        不折行、溢出朝右（第一个子元素 margin-left:auto 负责「放得下时靠右」，放不下时自动归零），
        useHeaderFit 量到 .dsx-head-end 溢出就逐级收紧（先去掉具体日期，再把按钮收成图标），最后才折行。 */
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 20px;
   }
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end {
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end {
     justify-self: stretch; justify-content: flex-start; flex-wrap: nowrap; min-width: 0;
   }
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > :first-child { margin-left: auto; }
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > .dsx-toolbar-start { flex-wrap: nowrap; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > :first-child { margin-left: auto; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end > .dsx-toolbar-start { flex-wrap: nowrap; }
   /* 里面的选择器和按钮都不许被挤窄：挤窄了内容会溢出盖住隔壁（店铺选择盖住「同步」），
      而右栏自己量不到溢出，逐级收紧就不会触发 */
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end :is(.dsx-toolbar-start, .dsx-head-actions, .dsx-toolbar-end),
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end :is(.dsx-toolbar-start, .dsx-head-actions) > * { flex-shrink: 0; }
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-tabs { justify-self: center; align-self: stretch; }
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end { margin-left: 0; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end :is(.dsx-toolbar-start, .dsx-head-actions, .dsx-toolbar-end),
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end :is(.dsx-toolbar-start, .dsx-head-actions) > * { flex-shrink: 0; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-tabs { justify-self: center; align-self: stretch; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end { margin-left: 0; }
   /* 没有右侧工具时也要占住第三栏，标签才在正中 */
-  .dsx-head.has-tabs .dsx-head-row:not(.fit-3):not(:has(> .dsx-head-end))::before { content: ""; grid-column: 3; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-head-row:not(.fit-3):not(:has(> .dsx-head-end))::before { content: ""; grid-column: 3; }
 }
 @media (max-width: 900px) {
   /* 窄屏：标签自成一行，靠左排（居中会让第一张离开屏幕左边的手指） */
-  .dsx-head.has-tabs .dsx-tabs { padding-top: 6px; }
-  .dsx-head.has-tabs .dsx-tab { height: 36px; padding: 0 13px; }
-  .dsx-head.has-tabs .dsx-tab.on { height: 37px; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tabs { padding-top: 6px; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab { height: 36px; padding: 0 13px; }
+  html[data-family="zhumo"] .dsx-head.has-tabs .dsx-tab.on { height: 37px; }
   /* 窄屏不吸顶：底线要有个定位容器。top 必须清掉 —— 吸顶用的 top:-16px 在 relative 下会变成「再往上挪 16px」，
      标题上半截被裁（2026-12-10 手机上带标签的五个页面） */
-  .content .dsx-head.has-tabs { background: none; position: relative; top: 0; }
-  .dsx-head.has-tabs { --bt-page: var(--x-canvas, #fff); }
+  html[data-family="zhumo"] .content .dsx-head.has-tabs { background: none; position: relative; top: 0; }
+  html[data-family="zhumo"] .dsx-head.has-tabs { --bt-page: var(--x-canvas, #fff); }
 }

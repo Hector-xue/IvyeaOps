@@ -38,7 +38,7 @@ AI = """**一句话结论**：需求稳、头部不垄断，但毛利只在及�
 async def brain(prompt, agent_retrieval=True): return "deepseek", AI
 ai.run_text_chain = brain
 @asynccontextmanager
-async def fake_open(source): yield T.FakeSession()
+async def fake_open(source, picked=()): yield T.FakeSession()
 sources.open_session = fake_open
 sources.primary = lambda: "sorftime"
 
@@ -56,6 +56,11 @@ for p in job["result"]["competitors"]:
 cands = [{**c, **sop.candidate_score(c, sop.DEFAULT_PROFILE)} for c in parse.candidates(T._fx("candidates_name"))]
 cands += [{**c, **sop.candidate_score(c, sop.DEFAULT_PROFILE)} for c in parse.candidates(T._fx("candidates_broad"))]
 cands.sort(key=lambda c: (c.get("score") is None, -(c.get("score") or 0)))
-out.write_text(json.dumps({"job": job, "candidates": cands}, ensure_ascii=False), encoding="utf-8")
+# 「整个类目洞察」（附加项解锁）：用真实的解析 + 排版函数，喂测试里照实调抄的形状（数字是编的）
+import test_selection_mcp_sources as TX
+from app.services.selection import category_insight, source_xiyou
+insight = category_insight.view(source_xiyou.insight_from(
+    TX.XY_ASIN_COMP, TX.XY_BRAND_COMP, TX.XY_NEWREL, TX.XY_REVIEW, TX.XY_SEASON, TX.TODAY))
+out.write_text(json.dumps({"job": job, "candidates": cands, "category_insight": insight}, ensure_ascii=False), encoding="utf-8")
 print(jid, job["result"]["score"]["verdict"], job["result"]["score"]["total"], len(cands), "candidates")
 print("ai:", job["result"]["ai"]["provider"], "profit ok:", job["result"]["profit"]["ok"], job["result"]["profit"]["margin"])

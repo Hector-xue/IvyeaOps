@@ -338,13 +338,14 @@ html[data-family="ivy"] .content .dsx-picker-chev { color: var(--rf-ink-3); }
 html[data-family="ivy"] .content .dsx-range-dates { color: var(--rf-ink-3); font-weight: 400; }
 
 /* ── 6. 页内标签 / 分段 / 芯片 / 徽标 ───────────────────────────────────── */
-html[data-family="ivy"] .content .dsx-tabs:not(#rf) { border-bottom: 0 !important; }
-html[data-family="ivy"] .content .dsx-head-row:not(#rf) { --bt-line: var(--rf-line); }
+html[data-family="ivy"] .content .dsx-tabs:not(#rf) { gap: 24px; border-bottom: 0 !important; }
+html[data-family="ivy"] .content .dsx-head-row:not(#rf) { border-bottom: 1px solid var(--rf-line); }
 html[data-family="ivy"] .content .dsx-tab:not(#rf) {
   font-size: 14px !important; font-weight: 500 !important; color: var(--rf-ink-3) !important; letter-spacing: 0;
 }
 html[data-family="ivy"] .content .dsx-tab:not(#rf):hover { color: var(--rf-ink-2) !important; }
 html[data-family="ivy"] .content .dsx-tab.on:not(#rf) { color: var(--rf-ink-1) !important; font-weight: 600 !important; }
+html[data-family="ivy"] .content .dsx-tab.on::after { height: 2px !important; border-radius: 2px; }
 /* 标签上的计数：数字胶囊；只有存在感时（空内容）缩成 6px 红点 */
 html[data-family="ivy"] .content .dsx-tab-badge:not(#rf) {
   min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px;
@@ -852,6 +853,7 @@ html[data-family="ivy"] .sb .ni.active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--rf-fill);
 }
 html[data-family="ivy"] .sb .ni.active:not(#rf) .ic, html[data-family="ivy"] .sb .ni.active:not(#rf) .ic svg { color: var(--rf-fill) !important; }
+html[data-family="ivy"] .content .dsx-tab.on::after { background: var(--rf-fill) !important; }
 html[data-family="ivy"] :is(.dsx-pill.good, .dsx-pill.brand, .dsx-delta.good):not(#rf) { background: var(--rf-fill-soft) !important; }
 
 

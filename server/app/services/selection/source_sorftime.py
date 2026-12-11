@@ -57,7 +57,7 @@ class SorftimeSelection:
 
     @classmethod
     @asynccontextmanager
-    async def session(cls) -> AsyncIterator["SorftimeSelection"]:
+    async def session(cls, options: Tuple[str, ...] = ()) -> AsyncIterator["SorftimeSelection"]:
         async with st._make_client() as client:
             yield cls(client)
 

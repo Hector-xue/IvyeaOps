@@ -88,6 +88,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0068](./0068-report-agent-and-source-pickers-dashboard-presets-quota-used.md) | 报告的「谁来写」「从哪取数」由引擎统一收（`jobs.clean_params`，智能体经 ContextVar 下发，`Kind.sources/source_note` 声明可用源）；竞品反查 / Listing 改写取数挪到 `deep_inputs`；看板认得的数据源 = 按域名的提示表 `custom_source_presets`（真调验证，不是写死）；自定义源限流自学；额度一律显示已用 + 各家标志注册表 | 2026-12-10 |
 | [0069](./0069-audit-follows-global-sources-tool-glyphs-logo-tone.md) | 审计「跟随全局」就是全局智能体（`audit_default_runner` 进 RETIRED）；ASIN 审计数据源 = 提示词里的偏好 + 标出处，选品数据源按 SOP 必需能力判定、缺的灰显；分析工具图标自绘注册进 Icon；Logo 色调是主题属性（mask 着色、可锁回品牌绿）；额度长条贴边横排 | 2026-12-10 |
 | [0070](./0070-selection-adapters-h10-xiyou-dashboard-preset-layering-fab-stack.md) | 选品数据源改注册表 + 每家一个适配器（Helium 10 / 西柚接上，类目报告由 Top100 现算 `selection/topn`，机会池口径照实标、只有销量不打分）；看板补数随提示表即时生效（`runtime_spec` 只加不改：`totals` / `also` / `per`、新能力 `home_market_sales_series`、导入历史按列 UPSERT）；额度长条贴边仍上下叠（球让出预留高度）；部分取代 0069 | 2026-12-10 |
+| [0071](./0071-zhumo-only-browser-tabs-quota-pop-follows-fab-xiyou-insight-option.md) | 浏览器式页头标签只属于朱墨（其它主题恢复原样、守卫测试）；额度弹窗订阅 `useFabPos` 跟着浮标、按半屏左右对齐；选品数据源可登记「附加项」`sources.Option`（勾上才解锁能力、计入估算、出现对应步骤），西柚「类目洞察」约 550 积分、整个类目口径单独成卡不进打分；更正 0070：西柚没有买家声音 | 2026-12-10 |
 
 ## 模板
 

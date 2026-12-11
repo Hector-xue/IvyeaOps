@@ -20,6 +20,8 @@ export interface Profile {
   stock_months: number;
   voc_top: number;
   patents: boolean;
+  /** 勾上的附加项（数据源登记的、要额外花钱的那些；老后端没有） */
+  options?: string[];
   red_amazon_share: number;
   red_top3_share: number;
   red_min_margin: number;
@@ -36,7 +38,8 @@ export interface Preset {
 export interface SelectionConfig {
   primary: string | null;
   primary_label: string;
-  capabilities: { key: string; label: string; ok: boolean }[];
+  /** option = 解锁这项能力的附加项（本来没有、勾上才有） */
+  capabilities: { key: string; label: string; ok: boolean; option?: string | null }[];
   cross_sources: { id: string; label: string }[];
   /** 「数据源」选择器：每家都列出来，跑不了完整选品的灰掉并写明缺什么（老后端没有这个字段） */
   sources?: InsightChoice[];
@@ -47,6 +50,8 @@ export interface SelectionConfig {
   units_label?: string;
   /** 这家和 Sorftime 口径不同 / 没有的项，每条一句 */
   notes?: string[];
+  /** 这家要额外花钱、默认不取的数据（例：西柚「类目洞察」），界面照登记画勾选框 */
+  options?: SourceOption[];
   profile: Profile;
   estimate: number;
   cost: { base: number; voc_each: number; patents: number; discover_page: number };
@@ -55,6 +60,15 @@ export interface SelectionConfig {
   filter_fields: { key: string; label: string }[];
   sites: string[];
   running: number;
+}
+
+export interface SourceOption { key: string; label: string; desc: string; cost: number }
+
+/** 整个类目的洞察（附加项解锁）：服务端 category_insight.view 排好的行，界面只管画 */
+export interface CategoryInsight {
+  month: string;
+  rows: { group: string; label: string; value: string; note: string }[];
+  ratings: { lo: number | null; hi: number | null; count_share: number | null; sales_share: number | null }[];
 }
 
 export interface Candidate {
@@ -180,6 +194,8 @@ export interface SelectionResult {
     price_bands: PriceBand[]; main_band: PriceBand | null; a_plus_share: number | null; video_share: number | null;
   };
   competitors: Product[];
+  /** 勾了「类目洞察」之类的附加项才有；老报告没有这个字段 */
+  category_insight?: CategoryInsight | null;
   keywords: {
     main: string;
     detail: { search_volume?: number | null; cpc?: number | null; click_conversion?: number | null; keyword_cn?: string };

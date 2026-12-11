@@ -94,6 +94,7 @@ async def config(source: Optional[str] = None) -> Dict[str, Any]:
         "unit": info["unit"] if info else "点",
         "units_label": info["units_label"] if info else "Top100 月销",
         "notes": info["notes"] if info else [],
+        "options": info["options"] if info else [],
         "cross_sources": [{"id": x["id"], "label": x["label"]} for x in cross],
         "sources": source_choice.options(),
         "credit_left": credit,
