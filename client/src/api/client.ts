@@ -239,18 +239,28 @@ export async function auditRunners() {
   return data.runners;
 }
 
+/** 审计「数据源」选项：id "" = 全部已接的；没配好的 ready=false、note 写缺什么。 */
+export type AuditSourceOption = { id: string; label: string; ready: boolean; note: string };
+
+export async function auditSources() {
+  const { data } = await api.get<{ sources: AuditSourceOption[] }>("/amazon/audit/sources");
+  return data.sources;
+}
+
 export async function auditStart(
   asin: string,
   marketplace = "US",
   mode = "full",
   runner: RunnerName = "auto",
+  /** 取证优先用哪家数据源；"" = 全部已接的 */
+  source = "",
 ) {
   const { data } = await api.post<{
     job_id: string;
     status: string;
     created_at: string;
     runner_used?: string | null;
-  }>("/amazon/audit/start", { asin, marketplace, mode, runner });
+  }>("/amazon/audit/start", { asin, marketplace, mode, runner, source });
   return data;
 }
 

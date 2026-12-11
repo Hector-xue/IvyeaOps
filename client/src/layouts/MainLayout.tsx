@@ -51,6 +51,7 @@ import { INBOX_CHANGED_EVENT, fetchInbox } from "../api/insights";
 import { getServerVersion } from "../api/settings";
 import { getUpdateInfo, type UpdateInfo } from "../api/setup";
 import { pageTone } from "../lib/pageTone";
+import BrandLogo from "../components/BrandLogo";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
 // mounted after first visit and merely hidden when inactive — so an in-progress
@@ -516,7 +517,7 @@ export default function MainLayout() {
       >
         <div className="sb-logo">
           <div className="sb-logo-name" title="IvyeaOps">
-            <img src="/ivyea-logo.png" alt="" className="sb-logo-img" />
+            <BrandLogo className="sb-logo-img" />
             <span className="sb-logo-text">IvyeaOps</span>
           </div>
           <button

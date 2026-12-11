@@ -102,6 +102,9 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **一个主题家族的长相只写在自己的文件里**：朱墨（`[data-family="zhumo"]`）不读常春藤的 `--rf-*`；通用组件只认通用令牌
   （`--x-data` / `--x-data-2` / `--x-solid` / `--x-hatch`），不读任何家族的私有变量。有守卫测试，见
   [ADR-0067](./docs/decisions/0067-zhumo-own-family-browser-tabs-fab-accessories-keyword-sources.md)。
+- **表头 / 浏览器标签要不透明**：冻结列横滑时透明的 `thead th` 会透出底下的表头字；`--bt-page` 等于 `--bt-strip`
+  时选中的标签看不见。网格卡片列写 `minmax(0, 1fr)`，否则不换行的长标题会撑出容器。见
+  [ADR-0069](./docs/decisions/0069-audit-follows-global-sources-tool-glyphs-logo-tone.md)。
 - **页头三栏等宽时，右栏装不下不会撑宽整行**：`useHeaderFit` 要量 `.dsx-head-end` 自己的溢出，右栏不许在栏内折行，
   否则会悄悄变成两行而不触发逐级收紧。
 - **Helium 10 的单位**：`niche_products` 价格是美分、`get_listing_details` 是美元；建议出价只有美元（非美元站点留空）；

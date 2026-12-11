@@ -12,7 +12,7 @@
   serve 设计成调用方断开不打断轮次，光断开它会接着跑、接着扣数据源的点）；
 - **进度**：适配器经 ``on_progress`` 送回正文增量（写进实时日志给页面预览）和一句话进度。
 
-选谁跑：``auto`` = 审计单独指定的那家 / 全局智能体；它不能干活时按目录里的替补顺序找。指定了某一家
+选谁跑：``auto`` = 全局智能体；它不能干活时按目录里的替补顺序找。指定了某一家
 就只用它，不能干活就把原因原样告诉用户，不悄悄换一家。
 """
 from __future__ import annotations
@@ -119,13 +119,14 @@ def resolve(pref: str) -> tuple[Optional[Resolved], str]:
     return _resolved(key), ""
 
 
-def _audit_pinned() -> bool:
-    """系统配置里单独给审计指定过智能体（audit_default_runner）。"""
-    try:
-        from app.core import hub_settings
-        return bool(str(hub_settings.get("audit_default_runner") or "").strip())
-    except Exception:  # noqa: BLE001 — 读不到按没指定处理，只影响一个标签
-        return False
+def _auto_label(auto: Optional[Resolved]) -> str:
+    """「自动」那一行写明跟的是谁；全局那家此刻不能干活、换了替补时也写明，不让人以为全局没生效。"""
+    if auto is None:
+        return "跟随全局（无可用）"
+    wanted = registry.normalize(audit_default())
+    if auto.agent_id == wanted or wanted not in registry.ids():
+        return f"跟随全局（{auto.label}）"
+    return f"跟随全局（{catalog.label(wanted)} 不可用，改用 {auto.label}）"
 
 
 def status() -> list[dict[str, Any]]:
@@ -133,8 +134,7 @@ def status() -> list[dict[str, Any]]:
     auto, why = resolve("auto")
     rows: list[dict[str, Any]] = [{
         "name": "auto",
-        # 没单独指定审计用谁时，「自动」就是跟随全局智能体 —— 写明，不让人猜「自动」是谁定的
-        "label": (f"{'跟随全局' if not _audit_pinned() else '自动'}（当前：{auto.label if auto else '无可用'}）"),
+        "label": _auto_label(auto),
         "available": auto is not None,
         "path": None,
         "reason": None if auto else why,

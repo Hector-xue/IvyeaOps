@@ -82,6 +82,8 @@ class AuditStartBody(BaseModel):
         default="auto",
         description="auto | ivyea-agent | hermes | codex | claude",
     )
+    source: str = Field(default="", max_length=40,
+                        description="取证优先用哪家数据源；空 = 全部已接的（见 GET /audit/sources）")
 
 
 @router.get("/audit/runners")
@@ -90,12 +92,19 @@ def audit_runners(_user: str = Depends(require_user)) -> Dict[str, Any]:
     return {"runners": asin_audit.runner_status()}
 
 
+@router.get("/audit/sources")
+def audit_sources_list(_user: str = Depends(require_user)) -> Dict[str, Any]:
+    """「数据源」选择器：全部已接的 + 每家（没配好的也列出来、灰掉、写明缺什么）。"""
+    from app.services import audit_sources
+    return {"sources": audit_sources.options()}
+
+
 @router.post("/audit/start", response_model=AuditStartResult)
 async def audit_start(
     body: AuditStartBody,
     _user: str = Depends(require_user),
 ) -> AuditStartResult:
-    return await asin_audit.start(body.asin, body.marketplace, body.mode, body.runner)
+    return await asin_audit.start(body.asin, body.marketplace, body.mode, body.runner, body.source)
 
 
 @router.get("/audit/list")

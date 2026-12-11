@@ -4,6 +4,7 @@ import { login, me, register } from "../api/client";
 import { errText } from "../lib/errText";
 import Icon from "../components/Icon";
 import Flag from "../components/Flag";
+import BrandLogo from "../components/BrandLogo";
 
 const ART_CHIPS = [
   { label: "经营分析", icon: "bi", tone: "var(--viz-sales)" },
@@ -61,7 +62,7 @@ export default function Login() {
       {/* 品牌区：只有常春藤主题、宽屏才显示（refine.css §v4.1f）。纯装饰，读屏跳过。
           右下那组浮卡是「工作台长什么样」的示意图，数字是示意，不对应任何真实店铺。 */}
       <aside className="login-art" aria-hidden>
-        <div className="login-art-brand"><img src="/ivyea-logo.png" alt="" />IvyeaOps</div>
+        <div className="login-art-brand"><BrandLogo />IvyeaOps</div>
         <div className="login-art-copy">
           <div className="login-art-title">意念所至，<em>行动随行</em></div>
           <div className="login-art-sub">亚马逊运营工作台</div>
@@ -96,7 +97,7 @@ export default function Login() {
       </aside>
       <form className="login-box" onSubmit={onSubmit}>
         <div className="login-brand">
-          <img src="/ivyea-logo.png" alt="" className="login-logo" />
+          <BrandLogo className="login-logo" />
           <span>IvyeaOps</span>
         </div>
         <h1>{isReg ? "注册账号" : "欢迎回来"}</h1>

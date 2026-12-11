@@ -255,7 +255,7 @@ export default function AdAuditPanel() {
   return (
     <section className="dsx-card tlx-card">
       <div className="tlx-hd">
-        <span className="tlx-ic tone-ic" style={{ ["--tone" as string]: "var(--viz-ads)" }}><Icon name="ad-waste" size={18} /></span>
+        <span className="tlx-ic"><Icon name="an-adterms" size={20} /></span>
         <div className="tlx-titles">
           <h2>广告搜索词诊断 <span className="dsx-pill brand">主力工具</span></h2>
           <p>上传 SP / SB / SD 的 search term report，找出烧钱不出单的根因</p>

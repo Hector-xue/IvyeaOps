@@ -35,6 +35,7 @@ import "../styles/ivyea-agent-dock.css";
 import { errText } from "../lib/errText";
 import { publishFabAnchor } from "../lib/fabAccessories";
 import { registerFabElement, useFabDrag, useFabPos } from "../lib/fabPosition";
+import BrandLogo from "../components/BrandLogo";
 
 const WIDE_KEY = "ivyea-agent-wide";
 
@@ -198,7 +199,7 @@ export default function IvyeaAgentDock() {
         title="Ivyea Agent"
         aria-label="Ivyea Agent"
       >
-        <img src="/ivyea-logo.png" alt="" className="ivyea-agent-fab-logo" draggable={false} />
+        <BrandLogo className="ivyea-agent-fab-logo" />
         {/* 状态点只在异常时出现：在线是常态，常驻一个绿点只是噪音 */}
         {statusTone !== "ok" && <span className="ivyea-agent-fab-dot" />}
       </button>
@@ -218,7 +219,7 @@ export default function IvyeaAgentDock() {
           <span className="ivyea-agent-grab" aria-hidden />
           <header className="ivyea-agent-head">
             <div className="ivyea-agent-brand">
-              <img src="/ivyea-logo.png" alt="" className="ivyea-agent-logo" />
+              <BrandLogo className="ivyea-agent-logo" />
               <div className="ivyea-agent-brand-tx">
                 <div className="ivyea-agent-title">Ivyea</div>
                 <div className={"ivyea-agent-sub " + statusTone}>

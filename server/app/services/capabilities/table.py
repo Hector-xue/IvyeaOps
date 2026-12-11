@@ -59,6 +59,7 @@ _TABLE = """
 POST /api/amazon/asin/inspect | asin.inspect | R1 | 抓取 ASIN 页面 | 抓一个 ASIN 的亚马逊页面信息（标题、五点、价格、评分等） | L
 GET /api/amazon/listing/demo | asin.demo | X | 示例数据 | 前端演示用的假数据
 GET /api/amazon/audit/runners | asin_audit.runners | R0 | 审计执行器 | 看 ASIN 审计可用的执行器
+GET /api/amazon/audit/sources | asin_audit.sources | R0 | 审计数据源 | 看 ASIN 审计可选的数据源（哪家已接入、没接入的原因）
 POST /api/amazon/audit/start | asin_audit.start | R1 | 启动 ASIN 审计 | 启动 ASIN 深度审计，返回 job_id | legacy=asin_audit_start
 GET /api/amazon/audit/list | asin_audit.list | R0 | ASIN 审计列表 | 列出最近的 ASIN 审计 | legacy=asin_audit_list
 POST /api/amazon/audit/clear-failed | asin_audit.clear_failed | R2 | 清理失败审计 | 清掉失败的 ASIN 审计记录

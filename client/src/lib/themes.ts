@@ -40,7 +40,18 @@ export type ThemeDef = {
    * 加一套同家族主题就得逐条加 id —— 现在加主题只要在这里标 family，再给自己一份调色板。
    */
   family?: ThemeFamily;
+  /**
+   * Logo 怎么配色（2026-12-10）。Logo 是一张绿色渐变的图（public/ivyea-logo.png），放在蓝 / 紫 / 橙 / 红 / 金
+   * 这些主题和朱墨里很跳。不给 = brand（原图）。
+   *   · brand  原图，品牌绿 —— 本身就是绿色系的主题
+   *   · accent 按 Logo 的形状用这套主题的强调色（--acc）重新上色
+   *   · ink    单色墨（朱墨：一屏只亮一处朱红，Logo 不该再来一块绿）
+   * 用户在「外观」里可以锁定成原图（lib/appearance 的 logo 偏好），样式见 styles/brand-logo.css。
+   */
+  logo?: LogoTone;
 };
+
+export type LogoTone = "brand" | "accent" | "ink";
 
 /**
  * 主题家族。每个家族有自己的一整层外观规则（`[data-family="x"]`），互不借用：
@@ -64,7 +75,7 @@ export const THEMES: readonly ThemeDef[] = [
   { id: "ivy-light",     name: "常春藤·绿", icon: "❦", accent: "#3d5a2a", mode: "light", family: "ivy" },
   // 朱墨：独立的一家（参照 VibeBar：浮起的白卡侧栏、墨色胶囊选中、朱红只给数据、等宽小标签、斜纹槽）。
   // 浅色。调色板 zhumo-tokens.css，全站外观 zhumo-skin.css。
-  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "zhumo" },
+  { id: "zhumo-light",   name: "朱墨",     icon: "◓", accent: "#ff4522", mode: "light", family: "zhumo", logo: "ink" },
   { id: "quiet-light",   name: "静谧·浅", icon: "○", accent: "#16a34a", mode: "light" },
   { id: "quiet-dark",    name: "静谧·深", icon: "●", accent: "#4ade80", mode: "dark"  },
   // 门道两套：同一套调色板 + 线条直角风。
@@ -78,21 +89,21 @@ export const THEMES: readonly ThemeDef[] = [
   { id: "lucent-light",  name: "琉璃·浅", icon: "◌", accent: "#16a34a", mode: "light" },
   { id: "lucent-dark",   name: "琉璃·深", icon: "◍", accent: "#4ade80", mode: "dark"  },
   { id: "dark",          name: "暗夜",   icon: "🌲", accent: "#4ade80", mode: "dark"  },
-  { id: "deep-space",    name: "星渊",   icon: "🌌", accent: "#4d8fff", mode: "dark"  },
-  { id: "smoke-gold",    name: "烟金",   icon: "✦",  accent: "#f0a030", mode: "dark"  },
-  { id: "catppuccin",    name: "紫幕",   icon: "🔮", accent: "#cba6f7", mode: "dark"  },
-  { id: "hermes",        name: "幽林",   icon: "◆",  accent: "#e8a84a", mode: "dark"  },
+  { id: "deep-space",    name: "星渊",   icon: "🌌", accent: "#4d8fff", mode: "dark", logo: "accent" },
+  { id: "smoke-gold",    name: "烟金",   icon: "✦",  accent: "#f0a030", mode: "dark", logo: "accent" },
+  { id: "catppuccin",    name: "紫幕",   icon: "🔮", accent: "#cba6f7", mode: "dark", logo: "accent" },
+  { id: "hermes",        name: "幽林",   icon: "◆",  accent: "#e8a84a", mode: "dark", logo: "accent" },
   { id: "light",         name: "月岩",   icon: "☀",  accent: "#16a34a", mode: "light" },
-  { id: "klein",         name: "克莱蓝", icon: "◈",  accent: "#4d7fff", mode: "dark"  },
+  { id: "klein",         name: "克莱蓝", icon: "◈",  accent: "#4d7fff", mode: "dark", logo: "accent" },
   { id: "mars",          name: "马尔绿", icon: "⬡",  accent: "#8aad3c", mode: "dark"  },
-  { id: "hermes-orange", name: "爱马橙", icon: "◉",  accent: "#f46020", mode: "dark"  },
-  { id: "burgundy",      name: "勃艮红", icon: "⊕",  accent: "#c03060", mode: "dark"  },
-  { id: "mummy",         name: "木乃棕", icon: "△",  accent: "#c87838", mode: "dark"  },
-  { id: "prussian",      name: "普鲁蓝", icon: "▣",  accent: "#2d8ab5", mode: "dark"  },
-  { id: "tiffany",       name: "蒂芙蓝", icon: "◇",  accent: "#50c0b8", mode: "dark"  },
-  { id: "titian",        name: "提香红", icon: "✦",  accent: "#c86030", mode: "dark"  },
-  { id: "schonbrunn",    name: "申布黄", icon: "⊙",  accent: "#e8b01a", mode: "dark"  },
-  { id: "bordeaux",      name: "波尔红", icon: "⊗",  accent: "#b03280", mode: "dark"  },
+  { id: "hermes-orange", name: "爱马橙", icon: "◉",  accent: "#f46020", mode: "dark", logo: "accent" },
+  { id: "burgundy",      name: "勃艮红", icon: "⊕",  accent: "#c03060", mode: "dark", logo: "accent" },
+  { id: "mummy",         name: "木乃棕", icon: "△",  accent: "#c87838", mode: "dark", logo: "accent" },
+  { id: "prussian",      name: "普鲁蓝", icon: "▣",  accent: "#2d8ab5", mode: "dark", logo: "accent" },
+  { id: "tiffany",       name: "蒂芙蓝", icon: "◇",  accent: "#50c0b8", mode: "dark", logo: "accent" },
+  { id: "titian",        name: "提香红", icon: "✦",  accent: "#c86030", mode: "dark", logo: "accent" },
+  { id: "schonbrunn",    name: "申布黄", icon: "⊙",  accent: "#e8b01a", mode: "dark", logo: "accent" },
+  { id: "bordeaux",      name: "波尔红", icon: "⊗",  accent: "#b03280", mode: "dark", logo: "accent" },
 ];
 
 /**
@@ -202,6 +213,11 @@ export function themeSkin(id: string | null | undefined): "flat" | "quiet" | "lu
   return "classic";
 }
 
+/** 这套主题的 Logo 配色（见 ThemeDef.logo）。 */
+export function themeLogo(id: string | null | undefined): LogoTone {
+  return getTheme(id).logo || "brand";
+}
+
 /** 把主题的两个维度一次打到 <html> 上。启动路径和切换路径共用，避免只改一半。 */
 export function applyThemeAttrs(id: string): void {
   const root = document.documentElement;
@@ -211,6 +227,8 @@ export function applyThemeAttrs(id: string): void {
   const family = getTheme(id).family;
   if (family) root.setAttribute("data-family", family);
   else root.removeAttribute("data-family");
+  // Logo 配色（styles/brand-logo.css 按它给 Logo 重新上色；用户锁定原图另有 data-logo-lock，见 lib/appearance）
+  root.setAttribute("data-logo", themeLogo(id));
   // 让浏览器自带控件（滚动条、表单、日期选择器）也跟着走。少了它，
   // 浅色主题上会冒出一条深色滚动条。
   root.style.colorScheme = themeMode(id);

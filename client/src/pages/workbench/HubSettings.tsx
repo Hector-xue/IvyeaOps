@@ -19,9 +19,11 @@ import {
   type NotifyConfig, type BudgetStatus,
 } from "../../api/notify";
 import {
-  FONT_OPTIONS, ZOOM_OPTIONS, WEIGHT_OPTIONS,
-  getFontId, getZoom, getWeight, applyFont, applyZoom, applyWeight,
+  FONT_OPTIONS, ZOOM_OPTIONS, WEIGHT_OPTIONS, LOGO_OPTIONS,
+  getFontId, getZoom, getWeight, getLogoPref, applyFont, applyZoom, applyWeight, applyLogo,
+  type LogoPref,
 } from "../../lib/appearance";
+import BrandLogo from "../../components/BrandLogo";
 import { useAuth } from "../../App";
 import { errText } from "../../lib/errText";
 import {
@@ -715,6 +717,7 @@ function AppearanceSection() {
   const [fontId, setFontId] = useState(getFontId());
   const [zoom, setZoom] = useState(getZoom());
   const [weight, setWeight] = useState(getWeight());
+  const [logo, setLogo] = useState<LogoPref>(getLogoPref());
 
   // 账户菜单里的「字体与字号」深链到这里（/hub-settings#appearance）。
   //
@@ -764,6 +767,7 @@ function AppearanceSection() {
   const onFont = (id: string) => { setFontId(id); applyFont(id); };
   const onZoom = (v: number) => { setZoom(v); applyZoom(v); };
   const onWeight = (v: number) => { setWeight(v); applyWeight(v); };
+  const onLogo = (v: LogoPref) => { setLogo(v); applyLogo(v); };
   return (
     <div className="hs-section">
       <div className="hs-section-hd">
@@ -818,6 +822,22 @@ function AppearanceSection() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          <div className="hs-agent-card">
+            <div className="hs-agent-card-title">Logo 颜色</div>
+            <div className="hs-agent-card-desc">
+              默认跟随主题：绿色系主题用品牌原色，蓝 / 紫 / 橙 / 红这些主题换成主题色，朱墨用墨色。想一直看原色就选「始终品牌原色」。
+            </div>
+            <div className="hs-test-row" style={{ marginTop: 8, gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+              <BrandLogo className="hs-logo-preview" />
+              {LOGO_OPTIONS.map((o) => (
+                <button key={o.id} type="button" className="hs-test-btn" onClick={() => onLogo(o.id)}
+                  style={logo === o.id ? { borderColor: "var(--acc)", color: "var(--acc)" } : undefined}>
+                  {o.label}
+                </button>
+              ))}
             </div>
           </div>
 

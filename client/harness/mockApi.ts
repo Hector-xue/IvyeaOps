@@ -279,8 +279,16 @@ const AD_RUN = auditJob("adrun0000001", { file_name: "sp_search_term_demo.xlsx",
   goal: "profit", asin: "", protected_keywords: ["yoga mat"], product_notes: "", sources: [] });
 
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
-  ["/amazon/audit/runners", { runners: [{ name: "auto", label: "自动", available: true, auto_resolved_to: "ivyea-agent" },
+  // 「自动」= 跟随全局智能体（audit_runner._auto_label）；后端的标签原样显示
+  ["/amazon/audit/runners", { runners: [{ name: "auto", label: "跟随全局（IvyeaAgent）", available: true, auto_resolved_to: "ivyea-agent" },
                                        { name: "ivyea-agent", label: "IvyeaAgent", available: true }] }],
+  // 契约见 server/app/services/audit_sources.options()
+  ["/amazon/audit/sources", { sources: [
+    { id: "", label: "全部已接的", ready: true, note: "" },
+    { id: "sorftime", label: "Sorftime", ready: true, note: "" },
+    { id: "helium10", label: "Helium 10", ready: true, note: "" },
+    { id: "xiyou", label: "西柚", ready: false, note: "到「系统配置 → 数据源」添加西柚（填 MCP Token）" },
+  ] }],
   ["/amazon/audit/list", () => ({ items: [ASIN_RUN()], busy: !auditStop.audrun000001 })],
   ["/amazon/audit/audrun000001", ASIN_RUN],
   ["/amazon/audit/audrun000001/cancel", () => ((auditStop.audrun000001 = true), { cancelling: true })],
@@ -332,6 +340,12 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       { key: "market", label: "类目报告、24 个月趋势、长尾分层", ok: true },
     ],
     cross_sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sif", label: "西柚" }, { id: "sellersprite", label: "卖家精灵" }], credit_left: 241197, running: 1,
+    // 契约见 server/app/services/selection/sources.source_options()
+    sources: [
+      { id: "sorftime", label: "Sorftime", ready: true, note: "" },
+      { id: "helium10", label: "Helium 10", ready: false, note: "选品要类目报告、Top100 竞品和 24 个月趋势，Helium 10 没有这几项" },
+      { id: "xiyou", label: "西柚", ready: false, note: "选品要类目报告、Top100 竞品和 24 个月趋势，西柚 没有这几项" },
+    ],
     profile: SEL_DONE.input.profile, estimate: 91,
     cost: { base: 23, voc_each: 1, patents: 60, discover_page: 1 },
     currencies: { US: "USD", UK: "GBP", DE: "EUR", JP: "JPY", CA: "CAD" },

@@ -10,7 +10,11 @@
 }
 .rh-clear:hover { color: var(--x-bad); background: color-mix(in srgb, var(--x-bad) 8%, transparent); }
 
-.rh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+/* 列宽下限必须是 0（minmax(0, 1fr)）而不是 1fr：1fr 的下限是内容的最小宽度，标题是不换行的一整串
+   （「亚马逊产品打法有哪些：高价高广告打法、活动打…」没有空格可断），会把卡片撑出外框、整页横向滚动
+   （2026-12-10 用户手机截图）。下限是 0，标题才会按 ellipsis 截断。 */
+.rh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+.rh-grid > * { min-width: 0; }
 .rh-grid .market-history-item {
   margin: 0; padding: 12px 14px; border-radius: 12px;
   border: 1px solid var(--x-line); background: var(--x-card, transparent);
@@ -31,5 +35,5 @@
 
 @media (max-width: 640px) {
   .rh-inline { padding: 14px 12px 10px; }
-  .rh-grid { grid-template-columns: 1fr; gap: 8px; }
+  .rh-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 }

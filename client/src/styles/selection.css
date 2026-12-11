@@ -227,7 +227,13 @@
   .sel-total span { font-size: 22px; }
 
   /* 页头：数据源标签不换行会把标题挤成一列竖字、把整页撑宽 → 单独一行，可换行 */
-  .sel > .tlx-hd > .sel-src-tag { grid-column: 2 / -1; grid-row: 3; white-space: normal; align-self: start; margin-top: 6px; }
+  .sel > .tlx-hd > .sel-src-tag { grid-column: 1 / -1; grid-row: 3; white-space: normal; align-self: start; margin-top: 2px; }
+  /* 输入框和「找机会」同一行（以前输入框 flex-basis 320px 比整行还宽，按钮被挤到下一行左边） */
+  .sel-q { flex: 1 1 160px; }
+  /* 数据源 / AI 分析两个下拉撑满所在的行，右边缘对齐（和市场调研那几页的 .mkx-src 一样） */
+  .sel-find-row > .dsx-pop-wrap { flex: 1 1 auto; min-width: 0; }
+  .sel-find-row > .dsx-pop-wrap > .dsx-picker { width: 100%; max-width: 100%; }
+  .sel-find-row > .dsx-pop-wrap > .dsx-picker > .dsx-picker-label { flex: 1 1 auto; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* 机会池 / 评估记录：窄屏不横滑（钉住的勾选列会盖住名称），每行变成两行的卡片：
      第一行 勾选 · 名称 · 分数/删除，第二行 指标带小标签 */
@@ -238,9 +244,12 @@
   }
   .sel-pool-tbl tbody tr:last-child, .sel-hist tbody tr:last-child { border-bottom: 0; }
   .sel-pool-tbl tbody tr::before, .sel-hist tbody tr::before { content: ""; order: 4; flex: 0 0 100%; height: 0; margin-top: -6px; }
+  /* 三个 :not(#…)：朱墨的表格规则（行间发丝线 border-bottom，带两个 :not(#zm) 和 !important）权重更高，
+     不压过它，卡片里每个格子底下都会多一道横线（2026-12-10 用户手机截图） */
   .sel .sel-pool-tbl td, .sel .sel-hist td {
     display: block; position: static !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: left; min-width: 0;
   }
+  .sel .sel-pool-tbl td:not(#sel):not(#sel2):not(#sel3), .sel .sel-hist td:not(#sel):not(#sel2):not(#sel3) { border: 0 !important; }
   .sel-pool-tbl tbody tr.is-on { background: var(--x-brand-soft); }
   .sel .sel-pool-tbl td.c-pick, .sel .sel-hist td.c-pick { position: absolute !important; left: 12px; top: 15px; display: flex; }
   td.c-name { order: 2; flex: 1 1 0; }

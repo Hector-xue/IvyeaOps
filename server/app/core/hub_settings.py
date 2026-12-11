@@ -17,6 +17,10 @@ RETIRED: Dict[str, Any] = {
     "assistant_provider": "", "assistant_model": "", "assistant_vision_model": "", "assistant_api_key": "", "assistant_base_url": "",
     "hermes_provider": "", "hermes_model": "", "hermes_api_key": "", "hermes_base_url": "",
     "hermes_fallback_provider": "", "hermes_fallback_model": "", "hermes_fallback_api_key": "", "hermes_fallback_base_url": "",
+    # 2026-12-10 下线：审计单独指定执行器。界面上从来没有这一项，存量值全是早年迁移脚本写的
+    # （hermes → ivyea-agent），不是用户选的；留着它，换了全局智能体审计也还跑在老的那家上。
+    # 现在审计「自动」一律跟随全局智能体；没换过全局的老装机全局就是 IvyeaAgent，行为不变。
+    "audit_default_runner": "",
 }
 
 _DEFAULTS: Dict[str, Any] = {
@@ -270,8 +274,8 @@ _DEFAULTS: Dict[str, Any] = {
     "dsh_sessions_dir": "",      # /root/.dsh/sessions (DeepSeek Harness 会话)
     "hermes_node_bin": "",       # /root/.hermes/node/bin (PATH augment for spawns)
     "bun_bin": "",               # /root/.bun/bin (bun-based CLIs)
-    # ASIN/广告审计的默认执行智能体（选择器里 "auto" 解析到它）。空 = 跟随全局智能体。
-    "audit_default_runner": "",
+    # ASIN/广告审计的「自动」= 全局智能体。以前另有一个 audit_default_runner 单独给审计指定，
+    # 已下线（见 RETIRED 的注释）。
     # ── 全局智能体（2026-12-09，ADR-0063）─────────────────────────────────
     # 空 = IvyeaAgent。所有板块的 AI（文本/看图/带工具取数）都跟随它。
     "global_agent": "",

@@ -9,7 +9,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
-from app.services.selection import engine, fx, sop, sources
+from app.services.selection import engine, fx, source_choice, sop, sources
 from app.core.errors import ServiceError
 
 logger = logging.getLogger("ivyea.services.selection.service")
@@ -34,6 +34,7 @@ class DiscoverReq(BaseModel):
     filters: Dict[str, Any] = {}
     pages: int = Field(1, ge=1, le=5)
     profile: Dict[str, Any] = {}
+    source: Optional[str] = None     # 主数据源；"" / None = 默认那家（sources.primary）
 
 
 _CANDIDATE_NUMS = ("top100_units", "top100_revenue", "avg_price", "avg_rating", "avg_reviews", "top3_product_share",
@@ -60,7 +61,7 @@ class JobReq(BaseModel):
     profile: Dict[str, Any] = {}
     candidate: Optional[Dict[str, Any]] = None
     agent: Optional[str] = None      # 写解读的智能体；"" / None = 跟随全局
-    agent: Optional[str] = None      # "" / None = 跟随全局智能体
+    source: Optional[str] = None     # 主数据源；"" / None = 默认那家（sources.primary）
 
 
 # ── 路由用的业务入口（路由函数体原样下沉）──────────────────────────────
@@ -84,6 +85,7 @@ async def config() -> Dict[str, Any]:
         "capabilities": [{"key": k, "label": v, "ok": k in sources.CAPABILITIES.get(primary or "", ())}
                          for k, v in sources.CAPABILITY_LABELS.items()],
         "cross_sources": [{"id": x["id"], "label": x["label"]} for x in cross],
+        "sources": source_choice.options(),
         "credit_left": credit,
         "profile": sop.DEFAULT_PROFILE,
         "estimate": sources.estimate_cost(sop.DEFAULT_PROFILE),
@@ -111,9 +113,10 @@ async def discover(req: DiscoverReq) -> Dict[str, Any]:
         raise ServiceError(400, str(exc)) from exc
     if mode == "filter" and not filters:
         raise ServiceError(400, "条件海选至少要设一个筛选条件（或选一个预设）")
-    primary = sources.primary()
-    if not primary:
-        raise ServiceError(400, "选品需要 Sorftime 的类目数据：到 系统配置 → 市场数据 填 Sorftime Key")
+    try:
+        primary = source_choice.pick(req.source)
+    except ValueError as exc:
+        raise ServiceError(400, str(exc)) from exc
 
     warnings: List[str] = []
     async with sources.open_session(primary) as s:
@@ -157,11 +160,12 @@ async def create_job(req: JobReq) -> Dict[str, Any]:
     try:
         from app.services.insight.jobs import clean_agent
         agent = clean_agent(req.agent)
+        source = source_choice.pick(req.source)
     except ValueError as exc:
         raise ServiceError(400, str(exc)) from exc
     try:
         return engine.create(node_id=node, name=(req.name or "").strip()[:120], keyword=(req.keyword or "").strip()[:120],
-                             site=site, profile=profile, candidate=candidate, agent=agent)
+                             site=site, profile=profile, candidate=candidate, agent=agent, source=source)
     except RuntimeError as exc:
         raise ServiceError(400, str(exc)) from exc
 

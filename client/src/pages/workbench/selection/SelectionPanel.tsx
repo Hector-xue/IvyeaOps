@@ -9,7 +9,7 @@ import { useConfirm } from "../../../components/ConfirmDialog";
 import SheetSelect from "../../../components/SheetSelect";
 import { marketplaceOptions } from "../../../lib/marketplaces";
 import { errText } from "../../../lib/errText";
-import { AgentPicker, useInsightOptions } from "../../../components/insight/AnalysisPickers";
+import { AgentPicker, SourcePicker, useInsightOptions } from "../../../components/insight/AnalysisPickers";
 import {
   selectionCancel, selectionConfig, selectionDelete, selectionDiscover, selectionJob, selectionJobs, selectionStart,
   type Candidate, type DiscoverMode, type DiscoverResp, type JobFull, type JobMeta, type Profile, type SelectionConfig,
@@ -75,6 +75,7 @@ export default function SelectionPanel() {
   const [picked, setPicked] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
   const [agent, setAgent] = useState("");              // 写解读的智能体；"" = 跟随全局
+  const [sourcePick, setSourcePick] = useState("");    // 主数据源；"" = 后端默认那家（cfg.primary）
   const agentOpts = useInsightOptions();
   const [starting, setStarting] = useState(false);
   const [startErr, setStartErr] = useState("");
@@ -155,7 +156,8 @@ export default function SelectionPanel() {
     setFinding(true);
     try {
       const r = await selectionDiscover({ mode, query: query.trim(), site, filters: mode === "filter" ? activeFilters() : {},
-                                          pages: mode === "filter" || mode === "top" ? pages : 1, profile: over });
+                                          pages: mode === "filter" || mode === "top" ? pages : 1, profile: over,
+                                          source: source || undefined });
       setPool({ ...r, site });
       setPicked(r.items.length === 1 ? [r.items[0].node_id] : []);
       setKeyword(r.keyword);
@@ -174,7 +176,7 @@ export default function SelectionPanel() {
       const made: JobMeta[] = [];
       for (const c of rows) {
         made.push(await selectionStart({ node_id: c.node_id, name: c.name, keyword: keyword.trim(), site: pool.site,
-                                         profile: over, candidate: c, agent }));
+                                         profile: over, candidate: c, agent, source: pool.source || undefined }));
       }
       await loadJobs();
       setPicked([]);
@@ -226,20 +228,23 @@ export default function SelectionPanel() {
   }
 
   const noSource = cfg && !cfg.primary;
+  // 没手动选过就用后端的默认那家；这一池机会是哪家出的，深度评估就用哪家（pool.source）
+  const source = sourcePick || cfg?.primary || "";
   const pickedRows = pool ? pool.items.filter((c) => picked.includes(c.node_id)) : [];
 
   return (
     <section className="dsx-card tlx-card sel" id="selection">
       <div className="tlx-hd">
-        <span className="tlx-ic"><Icon name="market" size={18} /></span>
+        <span className="tlx-ic"><Icon name="an-selection" size={20} /></span>
         <div className="tlx-titles">
           <h2>选品分析</h2>
           <p>从细分市场海选到立项结论：市场、竞争、需求、差异化、利润、风险逐项打分</p>
         </div>
-        {cfg?.primary && (
+        {cfg?.primary && (cfg.cross_sources.length > 1 || cfg.credit_left != null) && (
           <span className="sel-src-tag" title={cfg.capabilities.filter((x) => x.ok).map((x) => x.label).join("\n")}>
-            数据 {cfg.primary_label}{cfg.cross_sources.length > 1 ? ` · 交叉验证 ${cfg.cross_sources.length} 家` : ""}
-            {cfg.credit_left != null && <> · 剩 <b className="dsx-num">{fmtInt(cfg.credit_left)}</b> 点</>}
+            {[cfg.cross_sources.length > 1 ? `交叉验证 ${cfg.cross_sources.length} 家` : "",
+              cfg.credit_left != null ? `${cfg.primary_label} 剩` : ""].filter(Boolean).join(" · ")}
+            {cfg.credit_left != null && <> <b className="dsx-num">{fmtInt(cfg.credit_left)}</b> 点</>}
           </span>
         )}
       </div>
@@ -257,6 +262,7 @@ export default function SelectionPanel() {
             <Segmented value={mode} onChange={(m) => { setMode(m); setFindErr(""); }} options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
             <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点"
                          options={marketplaceOptions(cfg?.sites ?? ["US"])} />
+            {cfg?.sources && <SourcePicker opts={null} list={cfg.sources} value={source} onChange={setSourcePick} />}
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
           </div>
 

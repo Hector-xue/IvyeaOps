@@ -1,5 +1,6 @@
 /* 选品分析 API：字段名逐字对应 server/app/services/selection（parse / sop / engine）。 */
 import { api } from "./client";
+import type { InsightChoice } from "./insight";
 
 export type DiscoverMode = "name" | "top" | "filter" | "asin";
 export type Verdict = "go" | "caution" | "no" | "insufficient";
@@ -37,6 +38,8 @@ export interface SelectionConfig {
   primary_label: string;
   capabilities: { key: string; label: string; ok: boolean }[];
   cross_sources: { id: string; label: string }[];
+  /** 「数据源」选择器：每家都列出来，跑不了完整选品的灰掉并写明缺什么（老后端没有这个字段） */
+  sources?: InsightChoice[];
   credit_left: number | null;
   profile: Profile;
   estimate: number;
@@ -204,6 +207,8 @@ export async function selectionConfig(): Promise<SelectionConfig> {
 
 export async function selectionDiscover(req: {
   mode: DiscoverMode; query: string; site: string; filters?: Record<string, number>; pages?: number; profile?: Partial<Profile>;
+  /** 主数据源；"" / 不传 = 后端默认那家 */
+  source?: string;
 }): Promise<DiscoverResp> {
   const { data } = await api.post("/selection/discover", req, { timeout: 120000 });
   return data;
@@ -213,6 +218,8 @@ export async function selectionStart(req: {
   node_id: string; name: string; keyword: string; site: string; profile: Partial<Profile>; candidate: Candidate | null;
   /** 写解读的智能体；"" = 跟随全局 */
   agent?: string;
+  /** 主数据源：和出这一池机会时用的同一家 */
+  source?: string;
 }): Promise<JobMeta> {
   const { data } = await api.post("/selection/jobs", req);
   return data;

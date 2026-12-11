@@ -13,7 +13,7 @@
  */
 import { Suspense, useEffect, useState, useSyncExternalStore, type ComponentType, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { useFabDrag, useFabPos, type FabPos } from "./fabPosition";
+import { fabSize, useFabDrag, useFabPos, type FabPos } from "./fabPosition";
 import "../styles/fab-accessories.css";
 
 export interface FabContext { isAdmin: boolean; permissions?: unknown }
@@ -41,7 +41,6 @@ export function fabAccessories(ctx: FabContext): FabAccessory[] {
 // ── 悬浮球在不在、开没开（位置在 lib/fabPosition，球和小标共用一份）────────────────
 
 export const FAB_SIZE = 44;
-const FAB_INSET = 20;           // 没拖过时球离右下角的距离（和 ivyea-agent-dock.css 一致）
 const GAP = 8;
 
 interface Anchor { present: boolean; hidden: boolean }
@@ -60,25 +59,49 @@ function subscribe(l: () => void) {
   return () => { listeners.delete(l); };
 }
 
+/** 球离顶 / 底边不到这么多就算「贴边」。 */
+const EDGE = 64;
+
+export interface HostPlacement { className: string; style: CSSProperties }
+
 /**
- * 小标的位置。球在：放在球上方（球贴着顶边时放到下方）；球不在这页（任务台 / 外部智能体本身就是对话页）：
- * 小标自己站到球的位置上。横向不居中：小标可能比球宽（「5h 83% | 周 56%」），居中会伸出屏幕边 ——
- * 球在屏幕右半边 → 右缘对齐、往左长；左半边反过来。纯函数，方便单测。
+ * 小标摆在哪。纯函数，方便单测。
+ *
+ * - **球贴着顶边或底边**（包括没拖过的默认右下角）：小标放到球**旁边**，和球的顶边 / 底边对齐 —— 一起贴着边，
+ *   不悬在半空里挡内容（2026-12-10 用户：「贴底和贴顶的时候让长条标挨着底和顶不是更好吗」）。
+ *   旁边放不下（窄屏上球拖到了中间）才退回上下叠。
+ * - **球在中间**：叠在球上方。
+ * - **球不在这页**（任务台 / 外部智能体本身就是对话页）：小标自己站到球的位置上。
+ * 横向不居中：小标比球宽（「5h 83% | 周 56%」），居中会伸出屏幕边 —— 球在右半边 → 右缘对齐、往左长；左半边反过来。
+ *
+ * 没拖过时的默认位置交给 CSS（.fab-acc-host.is-default，见 fab-accessories.css）：球的大小和边距在手机上不一样，
+ * 还要让开底部工具条和安全区，写死像素必然和球对不齐。
  */
-export function hostStyle(pos: FabPos | null, vw: number, present = true, size = FAB_SIZE): CSSProperties {
-  if (!pos) {
-    // --fab-lift：页面底部有工具条时整体上让（fab-accessories.css），和球的默认位置一起让
-    const bottom = present ? FAB_INSET + size + GAP : FAB_INSET;
-    return { right: FAB_INSET, bottom: `calc(${bottom}px + var(--fab-lift, 0px))`, alignItems: "flex-end" };
-  }
+export function hostPlacement(pos: FabPos | null, vw: number, vh: number, present = true,
+                              size = FAB_SIZE, width = 0): HostPlacement {
+  if (!pos) return { className: present ? "is-default beside" : "is-default solo", style: {} };
   const rightSide = pos.x + size / 2 > vw / 2;
   const h: CSSProperties = rightSide
     ? { right: Math.max(4, vw - pos.x - size), alignItems: "flex-end" }
     : { left: Math.max(4, pos.x), alignItems: "flex-start" };
-  if (!present) return { ...h, top: pos.y + size, transform: "translateY(-100%)" };
-  return pos.y < 64
-    ? { ...h, top: pos.y + size + GAP }
-    : { ...h, top: pos.y - GAP, transform: "translateY(-100%)" };
+  if (!present) return { className: "", style: { ...h, top: pos.y + size, transform: "translateY(-100%)" } };
+
+  const nearTop = pos.y < EDGE;
+  const nearBottom = pos.y + size > vh - EDGE;
+  if (nearTop || nearBottom) {
+    const room = rightSide ? pos.x - GAP - 4 : vw - (pos.x + size + GAP) - 4;
+    if (width <= room) {
+      const side: CSSProperties = rightSide
+        ? { right: vw - pos.x + GAP, alignItems: "flex-end" }
+        : { left: pos.x + size + GAP, alignItems: "flex-start" };
+      return nearTop
+        ? { className: "beside", style: { ...side, top: pos.y } }
+        : { className: "beside", style: { ...side, top: pos.y + size, transform: "translateY(-100%)" } };
+    }
+  }
+  return nearTop
+    ? { className: "", style: { ...h, top: pos.y + size + GAP } }
+    : { className: "", style: { ...h, top: pos.y - GAP, transform: "translateY(-100%)" } };
 }
 
 export function FabAccessoryHost({ ctx }: { ctx: FabContext }) {
@@ -88,15 +111,27 @@ export function FabAccessoryHost({ ctx }: { ctx: FabContext }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const [vw, setVw] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
+  const [vh, setVh] = useState(() => (typeof window === "undefined" ? 800 : window.innerHeight));
   useEffect(() => {
-    const on = () => setVw(window.innerWidth);
+    const on = () => { setVw(window.innerWidth); setVh(window.innerHeight); };
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, []);
+  // 小标自己多宽：放不放得进球旁边要靠它判断（宽度随额度数字变，量出来的才准）
+  const [width, setWidth] = useState(0);
+  const [hostEl, setHostEl] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!hostEl || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setWidth(hostEl.offsetWidth));
+    ro.observe(hostEl);
+    setWidth(hostEl.offsetWidth);
+    return () => ro.disconnect();
+  }, [hostEl]);
   const list = fabAccessories(ctx);
   if (!mounted || !list.length || a.hidden) return null;
+  const place = hostPlacement(pos, vw, vh, a.present, fabSize(), width);
   return createPortal(
-    <div className="fab-acc-host" style={hostStyle(pos, vw, a.present)}>
+    <div ref={setHostEl} className={"fab-acc-host" + (place.className ? " " + place.className : "")} style={place.style}>
       {list.map(({ id, Component }) => (
         <div key={id} className="fab-acc-item" {...drag}>
           <Suspense fallback={null}><Component /></Suspense>

@@ -369,3 +369,30 @@ def test_shared_components_do_not_read_family_private_tokens(name):
     text = re.sub(r"/\*.*?\*/", "", (_STYLES / name).read_text(encoding="utf-8"), flags=re.S)
     bad = sorted(set(re.findall(r"var\((--(?:rf|zm)-[\w-]+)", text)))
     assert not bad, f"{name} 读了家族私有变量：{bad}"
+
+
+def test_table_headers_are_never_transparent():
+    """表头首列横向吸附、整行纵向吸顶：哪条规则把 thead th 的底色设成透明，横滑时滑过去的表头字就会
+    叠在冻结的那一列上（2026-12-10 朱墨「明细」表叠字，ADR-0069）。"""
+    bad = []
+    for f in sorted(_STYLES.glob("*.css")):
+        for sel, body in _rules(f):
+            # 只看落到 th 上的规则（thead 自身透明无妨，格子有自己的底色）
+            if not re.search(r"thead[^,{]*\bth\b", sel):
+                continue
+            if re.search(r"background(?:-color)?\s*:\s*(?:transparent|none)\b", body):
+                bad.append(f"{f.name}: {sel[:90]}")
+    assert not bad, "表头背景被设成透明：\n" + "\n".join(bad)
+
+
+def test_selected_browser_tab_differs_from_strip():
+    """浏览器式标签：选中那张（--bt-page）和标签条（--bt-strip）同色，就只剩边线和两只「脚」——
+    看上去是两条小竖线（2026-12-10 朱墨，ADR-0069）。同一条规则里两个都设时不许相同。"""
+    bad = []
+    for f in sorted(_STYLES.glob("*.css")):
+        for sel, body in _rules(f):
+            page = re.search(r"--bt-page\s*:\s*([^;]+);", body)
+            strip = re.search(r"--bt-strip\s*:\s*([^;]+);", body)
+            if page and strip and page.group(1).strip() == strip.group(1).strip():
+                bad.append(f"{f.name}: {sel[:90]}")
+    assert not bad, "--bt-page 和 --bt-strip 一样：\n" + "\n".join(bad)

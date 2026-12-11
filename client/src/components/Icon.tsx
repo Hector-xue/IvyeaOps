@@ -14,6 +14,14 @@ import {
   MousePointerClick, Coins, Percent, Gauge, ShoppingBag, Hash,
   type LucideIcon,
 } from "lucide-react";
+import type { ComponentType } from "react";
+import {
+  AdTermsGlyph, AuditGlyph, CompetitorGlyph, HistoryGlyph, KeywordGlyph, ReviewsGlyph, RewriteGlyph,
+  SelectionGlyph, TrafficGlyph, type GlyphProps,
+} from "./toolGlyphs";
+
+/** lucide 的图标和自己画的（components/toolGlyphs）都满足这个形状。 */
+type IconComponent = LucideIcon | ComponentType<GlyphProps>;
 
 /**
  * 全站图标表。
@@ -32,7 +40,7 @@ import {
  * 存进配置、传过 props、出现在 JSON 里。所以注册表里存**名字**，这里做唯一的
  * 名字→组件映射。认不出的名字回落到一个中性图标，绝不崩、也绝不留空白。
  */
-const ICONS: Record<string, LucideIcon> = {
+const ICONS: Record<string, IconComponent> = {
   // ── 一级项 ──
   // 「新建任务」是侧栏唯一的主动作，用⊕（"加一个新的"）比✎（"编辑"）更直白 ——
   // 和参考实现（DeepSeek Harness 的「新会话」）一致。
@@ -167,6 +175,16 @@ const ICONS: Record<string, LucideIcon> = {
   gauge: Gauge,
   orders: ShoppingBag,
   hash: Hash,
+  // ── 分析工具（自己画的一套，见 components/toolGlyphs：同一笔触、每个只有一处强调色）──
+  "an-audit": AuditGlyph,
+  "an-selection": SelectionGlyph,
+  "an-adterms": AdTermsGlyph,
+  "an-keyword": KeywordGlyph,
+  "an-competitor": CompetitorGlyph,
+  "an-traffic": TrafficGlyph,
+  "an-reviews": ReviewsGlyph,
+  "an-rewrite": RewriteGlyph,
+  "an-history": HistoryGlyph,
 };
 
 /** 认不出的名字用它。留空白比画错更难排查。 */

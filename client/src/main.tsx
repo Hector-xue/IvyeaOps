@@ -33,6 +33,8 @@ import "./styles/refine.css";
 import "./styles/zhumo-tokens.css";
 import "./styles/zhumo-skin.css";
 import "./styles/browser-tabs.css";
+// Logo 跟主题配色（components/BrandLogo）
+import "./styles/brand-logo.css";
 import { applyAppearance } from "./lib/appearance";
 import "./widgets";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";

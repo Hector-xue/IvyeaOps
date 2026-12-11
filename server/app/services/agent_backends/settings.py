@@ -28,21 +28,14 @@ def selected() -> str:
 
 
 def audit_default() -> str:
-    """审计「自动」的首选：系统配置里单独指定过（``audit_default_runner``）就用它，否则跟随全局 Agent。
+    """审计（ASIN / 广告）「自动」的首选 = 全局智能体。
 
-    老配置里存的 ``hermes`` 按随 ops 打包的那一家处理：2026-08 起它一直被当作 IvyeaAgent，不做
-    设置的老用户升级后不能突然换到 Hermes 上跑。返回的是还没规整的名字（可能是老执行器名
-    ``ivyea-agent``），由 registry.normalize 统一。
+    以前先看 ``audit_default_runner``（单独给审计指定），2026-12-10 起该键下线：界面上从没有过这一项，
+    生产里的值是早年迁移写进去的 ``ivyea-agent``，结果换了全局智能体审计还跑在 IvyeaAgent 上
+    （用户：「分析工具里的 agent 怎么还是显示 IvyeaAgent，没跟着全局走」）。没换过全局的老装机，
+    全局默认就是随包那一家，行为和以前一样。
     """
-    try:
-        from app.core import hub_settings
-        value = str(hub_settings.get("audit_default_runner") or "").strip().lower()
-    except Exception:  # noqa: BLE001
-        logger.debug("读 audit_default_runner 失败（旁路）", exc_info=True)
-        value = ""
-    if value == "hermes":
-        return DEFAULT_AGENT
-    return value or selected()
+    return selected()
 
 
 def models() -> dict[str, str]:

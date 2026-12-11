@@ -37,6 +37,15 @@ html[data-family="zhumo"] { -webkit-font-smoothing: antialiased; }
     border: 0 !important;
     box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-card) !important;
   }
+  /* 侧栏的描边是画在盒子外面的阴影（0 0 0 1px），右边紧挨着主区。吸顶页头用负外边距
+     一路铺到主区左沿、底色不透明、层级 30，会把那 1px 描边连同软阴影整段盖掉 ——
+     页头多高，侧栏右上角就缺多长一截框线。页头左边让出 12px（和侧栏四周的灰边同宽），
+     不去抬侧栏的层级：主区里有 z-index 25/26/30 的固定浮层，抬了会被侧栏压住。
+     主区左内边距 36px，滚动内容碰不到让出来的这一条。 */
+  html[data-family="zhumo"] .content .dsx-head:not(#zm) {
+    margin-left: calc(12px - var(--cpx, 36px));
+    padding-left: calc(var(--cpx, 36px) - 12px);
+  }
 }
 @media (max-width: 900px) {
   html[data-family="zhumo"] .app > .sb:not(#zm):not(#zm2) { background: #ffffff !important; box-shadow: var(--zm-sh-pop) !important; }
@@ -97,7 +106,7 @@ html[data-family="zhumo"] .content .dsx-head-meta:not(#zm) { font-size: 12px !im
 html[data-family="zhumo"] .content .dsx-head:not(#zm) {
   background: var(--x-canvas) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
-html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: var(--x-canvas); --bt-strip: var(--x-canvas); --bt-line: var(--x-line-2); --bt-r: 12px; }
+html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: var(--x-card); --bt-strip: var(--x-canvas); --bt-line: var(--x-line-2); --bt-r: 12px; }
 html[data-family="zhumo"] .content .dsx-head.has-tabs .dsx-tab.on:not(#zm) { box-shadow: 0 -2px 8px -2px rgb(17 18 21 / .08) !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm) { color: var(--x-ink-3) !important; font-weight: 500 !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm):hover { color: var(--x-ink) !important; }
@@ -241,8 +250,10 @@ html[data-family="zhumo"] .dsx-pill.brand:not(#zm) { background: var(--zm-vermil
 html[data-family="zhumo"] .dsx-dot.brand:not(#zm) { background: var(--zm-vermilion) !important; }
 
 /* ── 7. 表格：等宽大写表头、无竖线、行间发丝线、hover 一层淡灰 ─────────────── */
+/* 表头和卡片同色，看着「无底色」，但必须不透明：首列横向吸附、表头纵向吸顶，
+   透明会让滑过去的表头文字透到「商品」栏上叠字（常春藤踩过同一个坑，见 refine.css）。 */
 html[data-family="zhumo"] .content :is(.dsx-table, .tbl, table) thead th:not(#zm):not(#zm2) {
-  background: transparent !important;
+  background: var(--x-card) !important;
   font-family: var(--zm-mono) !important; font-size: 10.5px !important; font-weight: 500 !important;
   letter-spacing: .08em !important; text-transform: uppercase; color: var(--x-ink-3) !important;
   border-bottom: 1px solid var(--x-line-2) !important;
