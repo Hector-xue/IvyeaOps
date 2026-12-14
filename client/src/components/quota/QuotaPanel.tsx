@@ -2,19 +2,25 @@
  * 服务器监控 → AI 额度：各家 AI 命令行（Claude Code / Codex / Antigravity / Grok）的订阅额度。
  *
  * 参照 VibeBar：左边一块 180° 仪表看「最紧的那一家」，右边每家一张卡列出每个窗口（5 小时 / 本周…）。
- * 数据全由后端经各家官方命令行的本地接口读取（不碰登录凭据），这里只读缓存 + 手动刷新 + 两个设置。
+ * 数据全由后端经各家官方命令行的本地接口读取，这里只读缓存 + 手动刷新 + 两个设置。
+ * 下面接着是多账号（AccountsSection）：存几个订阅账号，额度用完一键切换（只给管理员）。
  */
 import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
+import AccountsSection from "./AccountsSection";
 import ProviderCard from "./ProviderCard";
 import ProviderMark from "./ProviderMark";
 import QuotaGauge from "./QuotaGauge";
 import { ago, clock, levelOf, resetIn, tightest } from "./format";
+import { useAccounts } from "./useAccounts";
 import { useQuota } from "./useQuota";
 import "../../styles/quota.css";
 
 export default function QuotaPanel() {
-  const { view, busy, err, refresh, save: saveRaw, live } = useQuota();
+  const { view, busy, err, refresh, save: saveRaw, reload, live } = useQuota();
+  const acc = useAccounts();
+  // 切换账号后：后端在重读当前账号的额度（几秒），先后拉两次缓存
+  const afterSwitch = () => { window.setTimeout(reload, 4000); window.setTimeout(reload, 12000); };
   const [pick, setPick] = useState<string>("");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -39,7 +45,7 @@ export default function QuotaPanel() {
       <div className="smx-section-hd qp-hd">
         <div>
           <h2>AI 额度</h2>
-          <p>经各家官方命令行读取订阅额度，不碰登录凭据、不花额度</p>
+          <p>经各家官方命令行读取订阅额度，不花额度</p>
         </div>
         <div className="qp-actions">
           <span className="qp-meta">
@@ -98,6 +104,8 @@ export default function QuotaPanel() {
           </div>
         </div>
       )}
+
+      {view && <AccountsSection acc={acc} thresholds={thr} onSwitched={afterSwitch} />}
     </section>
   );
 }

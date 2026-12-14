@@ -12,6 +12,8 @@ export interface QuotaState {
   err: string;
   refresh: () => Promise<void>;
   save: (body: { auto?: boolean; alert_pct?: number[] }) => Promise<boolean>;
+  /** 只重读后端缓存（不起命令行）。切换账号后后端会自己重读当前账号，过几秒拉一下就是新数 */
+  reload: () => void;
   /** 读到额度的几家，剩余最少的排前面 */
   live: QuotaProvider[];
   thresholds: number[];
@@ -47,5 +49,7 @@ export function useQuota(enabled = true): QuotaState {
     .filter((p) => p.status === "ok" && p.windows.length)
     .sort((a, b) => (a.left_pct ?? 101) - (b.left_pct ?? 101)), [view]);
 
-  return { view, busy, err, refresh, save, live, thresholds: view?.thresholds || [20, 10, 5] };
+  const reload = useCallback(() => { void load(); }, [load]);
+
+  return { view, busy, err, refresh, save, reload, live, thresholds: view?.thresholds || [20, 10, 5] };
 }

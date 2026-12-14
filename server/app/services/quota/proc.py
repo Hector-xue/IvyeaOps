@@ -43,9 +43,9 @@ def sandbox() -> Path:
     return d
 
 
-def _env(binary: str) -> dict:
+def _env(binary: str, extra: Optional[Dict[str, str]] = None) -> dict:
     from app.services.agent_backends import locate
-    return child_env(extra={"PATH": locate.path_env(binary), "NO_COLOR": "1", "TERM": "dumb"})
+    return child_env(extra={"PATH": locate.path_env(binary), "NO_COLOR": "1", "TERM": "dumb", **(extra or {})})
 
 
 def _spawn_kw() -> dict:
@@ -67,9 +67,11 @@ def _kill(p: asyncio.subprocess.Process) -> None:
         pass
 
 
-async def run(binary: str, args: Sequence[str], *, timeout: float) -> Result:
+async def run(binary: str, args: Sequence[str], *, timeout: float,
+              env: Optional[Dict[str, str]] = None) -> Result:
+    """env：额外注入的变量（比如多账号读非当前账号时的 CLAUDE_CONFIG_DIR）。"""
     p = await asyncio.create_subprocess_exec(
-        binary, *args, cwd=str(sandbox()), env=_env(binary),
+        binary, *args, cwd=str(sandbox()), env=_env(binary, env),
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         **_spawn_kw())
     try:

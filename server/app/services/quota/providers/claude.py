@@ -116,8 +116,10 @@ def _api_mode(auth: dict) -> bool:
 class Claude:
     id, label, agent, exe, login = "claude", "Claude Code", "claude", "claude", "claude auth login"
 
-    async def fetch(self, binary: str) -> Snapshot:
-        auth_r = await proc.run(binary, ["auth", "status"], timeout=12)
+    async def fetch(self, binary: str, config_dir: Optional[str] = None) -> Snapshot:
+        """config_dir：读另一份配置目录里的账号（多账号切换用，见 services/cli_accounts）；不给就读当前生效的。"""
+        env = {"CLAUDE_CONFIG_DIR": config_dir} if config_dir else None
+        auth_r = await proc.run(binary, ["auth", "status"], timeout=12, env=env)
         auth = proc.json_in(auth_r.out) if not auth_r.timed_out else None
         if isinstance(auth, dict):
             if auth.get("loggedIn") is False:
@@ -130,7 +132,7 @@ class Claude:
             return failure(self.id, self.label, "not_logged_in", login=self.login, raw=auth_r.text)
         else:
             account = ""
-        r = await proc.run(binary, USAGE_ARGS, timeout=40)
+        r = await proc.run(binary, USAGE_ARGS, timeout=40, env=env)
         if r.timed_out:
             return failure(self.id, self.label, "timeout")
         data = proc.json_in(r.out)
