@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -384,7 +385,6 @@ def _hook(hits: Path, stdin: dict, answer: dict | None, env: dict | None = None)
     t = threading.Thread(target=answer_it)
     t.start()
     try:
-        import os
         full = {k: v for k, v in os.environ.items() if k != "IVYEA_OPS_TASK"}
         full.update(env or {})
         return subprocess.run([sys.executable, str(script), str(hits), "claude"], input=json.dumps(stdin),
@@ -429,7 +429,8 @@ def test_hits_are_answered_through_files(home, monkeypatch):
     _run(resume._process_hits())
     assert json.loads((d / "x.ans").read_text())["note"] == "ok claude"
     assert not (d / "old.ans").exists() and not list(d.glob("*.req"))
-    assert oct(d.stat().st_mode & 0o777) == "0o700"
+    if os.name != "nt":                         # Windows 没有这套权限位
+        assert oct(d.stat().st_mode & 0o777) == "0o700"
 
 
 # ── Codex 账号 ───────────────────────────────────────────────────────────────
@@ -499,6 +500,7 @@ print("Successfully logged in")
 '''
 
 
+@pytest.mark.skipif(os.name == "nt", reason="假命令行用 shebang 脚本")
 def test_codex_device_login_polls_until_done_and_takes_over_when_logged_out(home, tmp_path, monkeypatch):
     p = tmp_path / "bin" / "codex"
     p.parent.mkdir()
