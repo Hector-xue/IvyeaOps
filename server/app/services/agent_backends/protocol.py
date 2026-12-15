@@ -38,11 +38,15 @@ from typing import Any, AsyncIterator, Awaitable, Callable, Optional, Protocol, 
 class AgentError(RuntimeError):
     """某一家 Agent 没把活干成。``str(exc)`` 就是给用户看的那句话。"""
 
-    def __init__(self, agent: str, message: str, *, kind: str = "failed") -> None:
+    def __init__(self, agent: str, message: str, *, kind: str = "failed",
+                 resets_at: Optional[float] = None) -> None:
         super().__init__(message)
         self.agent = agent
         #: unavailable（没装/没登录/服务没起） | failed（跑了但出错） | timeout | cancelled
+        #: | limit（订阅额度用完了，见 limits.py：切账号或等重置后能接着做）
         self.kind = kind
+        #: kind=limit 时：额度几点重置（秒级时间戳；那一家没说就是 None）
+        self.resets_at = resets_at
 
 
 @dataclass(frozen=True)

@@ -2213,6 +2213,48 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
 const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
              models: {} as Record<string, string> };
 
+// AI 命令行多账号（components/quota/AccountsSection）。三个虚构账号：当前在用的快见底、一个剩得多（会被建议切过去）、
+// 一个登录失效。切换 / 添加都会改这份状态，点下去能看到真实的界面变化。?accts=0 = 还没添加过账号。
+const ACCT = (() => {
+  const now = Date.now() / 1000;
+  const win = (key: string, label: string, used: number, inH: number) =>
+    ({ key, label, used_pct: used, left_pct: 100 - used, resets_at: now + inH * 3600, scope: key === "weekly" ? "全部模型" : "" });
+  const ok = (s: number, w: number, sh: number, wh: number) => ({ id: "claude", label: "Claude Code", status: "ok", plan: "Pro",
+    windows: [win("session", "当前会话（5 小时）", s, sh), win("weekly", "本周（全部模型）", w, wh)], left_pct: 100 - Math.max(s, w), fetched_at: now - 300 });
+  const left = (q: any) => q?.status === "ok" ? Math.min(...q.windows.map((w: any) => w.left_pct)) : null;
+  const rows = [
+    { id: "a1b2c3d4", name: "", label: "ab***@example.com", email: "ab***@example.com", quota: ok(97, 64, 1.8, 40), added_at: now - 86400 * 9 },
+    { id: "e5f6a7b8", name: "二号", label: "二号", email: "cd***@example.com", quota: ok(4, 22, 4.9, 101), added_at: now - 86400 * 3 },
+    { id: "c9d0e1f2", name: "", label: "ef***@example.net", email: "ef***@example.net", added_at: now - 86400,
+      quota: { id: "claude", label: "Claude Code", status: "error", error_kind: "not_logged_in", windows: [], left_pct: null,
+               error: "这个账号的登录失效了", next_step: "点「重新登录」再登一次", fetched_at: now - 300 } },
+  ].map((r) => ({ ...r, quota_at: now - 300, usable_left: left(r.quota), limited_until: null as number | null }));
+  // ?accts=limit：一号刚撞上限、自动换到二号的样子
+  const limit = new URLSearchParams(location.search).get("accts") === "limit";
+  if (limit) rows[0] = { ...rows[0], quota: ok(100, 64, 1.8, 40), usable_left: 0, limited_until: now + 1.8 * 3600 };
+  return { active: limit ? "e5f6a7b8" : "a1b2c3d4", rows, auto: false, at: 5, resume: true, hook: false,
+           last: (limit ? { from: "a1b2c3d4", to: "e5f6a7b8", at: now - 120, auto: true, reason: "ab***@example.com 额度用完了",
+                            from_label: "ab***@example.com", to_label: "二号", reverted: false } : {}) as any,
+           empty: new URLSearchParams(location.search).get("accts") === "0" };
+})();
+
+function ACCT_VIEW() {
+  const rows = ACCT.empty ? [] : ACCT.rows.map((r) => ({ ...r, active: r.id === ACCT.active }));
+  const act = rows.find((r) => r.active);
+  const others = rows.filter((r) => !r.active && r.usable_left != null && r.usable_left > 30);
+  const suggest = act && (act.usable_left ?? 100) <= 20 && others.length
+    ? others.sort((a, b) => (b.usable_left ?? 0) - (a.usable_left ?? 0))[0].id : null;
+  return {
+    providers: [{ id: "claude", label: "Claude Code", unsupported: "", live: { label: "ab***@example.com", managed: !ACCT.empty },
+                  accounts: rows.sort((a, b) => Number(b.active) - Number(a.active)), active: act?.id || null,
+                  last_switch: ACCT.last, suggest, login_kind: "code", terminal_hook: ACCT.hook },
+                { id: "codex", label: "Codex", unsupported: "", live: null, accounts: [], active: null,
+                  last_switch: {}, suggest: null, login_kind: "device", terminal_hook: null }],
+    auto_switch: ACCT.auto, switch_at: ACCT.at, resume: ACCT.resume,
+    refreshed_at: Date.now() / 1000 - 300, next_at: 0, logins_open: 0,
+  };
+}
+
 function GA_VIEW() {
   // 与后端 Capabilities.to_dict() 同形：随 ops 打包的那一家自带共享层 / 知识库 / 视觉链、模型在 ops 的 AI 模型里配
   const caps = (vision: boolean, builtin = false) => ({ text: true, vision, tools: true, sessions: true, permissions: true,
@@ -2463,6 +2505,33 @@ export function installMockApi(): void {
             LST.roles[name] = role;
             return LST_REFS_VIEW();
           })()
+        : /^\/monitor\/accounts\/[a-z]+\/[a-z0-9]+\/switch$/.test(full) && post
+        ? (() => {
+            const id = full.split("/")[4];
+            const from = ACCT.rows.find((r) => r.id === ACCT.active), to = ACCT.rows.find((r) => r.id === id);
+            ACCT.last = { from: ACCT.active, to: id, at: Date.now() / 1000, auto: false, reason: "",
+                          from_label: from?.label || "", to_label: to?.label || "", reverted: false };
+            ACCT.active = id;
+            return ACCT_VIEW();
+          })()
+        : /^\/monitor\/accounts\/[a-z]+\/terminal-hook$/.test(full) && post
+        ? ((ACCT.hook = !!body.on), ACCT_VIEW())
+        : /^\/monitor\/accounts\/codex\/login$/.test(full) && post
+        ? (body.login_id
+            ? { ...ACCT_VIEW(), pending: true }
+            : { login_id: "demo-device", kind: "device", url: "https://auth.openai.com/codex/device", user_code: "3H8O-7X9YU",
+                hint: "登录页说不支持设备码登录的话，先到 ChatGPT 的「设置 → 安全」里打开 Codex 的设备码授权。" })
+        : /^\/monitor\/accounts\/[a-z]+\/login$/.test(full) && post
+        ? (body.code
+            ? (() => { ACCT.empty = false; const id = "f3a4b5c6";
+                       ACCT.rows.push({ ...ACCT.rows[1], id, name: body.name || "", label: body.name || "gh***@example.com",
+                                        email: "gh***@example.com", added_at: Date.now() / 1000 });
+                       return { ...ACCT_VIEW(), added: id, same_as_live: false }; })()
+            : { login_id: "demo-login", url: "https://claude.ai/oauth/authorize?code=true&client_id=demo&state=demo" })
+        : full === "/monitor/accounts/settings" && post
+        ? ((ACCT.auto = body.auto ?? ACCT.auto), (ACCT.at = body.at_left ?? ACCT.at), (ACCT.resume = body.resume ?? ACCT.resume), ACCT_VIEW())
+        : full.startsWith("/monitor/accounts")
+        ? ACCT_VIEW()
         : full === "/global-agent/select" && post
         ? ((GA.current = String(body.agent || "ivyea")), (GA.shared[GA.current] = true), { selected: GA.current,
             shared_layer: GA.current === "ivyea" ? null : { connected: true }, overview: GA_VIEW() })

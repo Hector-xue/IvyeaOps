@@ -418,6 +418,25 @@ async def lifespan(app: FastAPI):
         _quota_task = None
         logger.warning("quota scheduler skipped: %s", e)
 
+    # AI 命令行多账号：库里有账号才读各账号额度；开了自动切换时 5 分钟一次（ADR-0073）。
+    try:
+        from app.services.cli_accounts.service import scheduler_loop as _accounts_loop
+        _accounts_task = None if skip_bg else asyncio.create_task(_accounts_loop(), name="cli-accounts")
+    except Exception as e:
+        _accounts_task = None
+        logger.warning("cli accounts scheduler skipped: %s", e)
+
+    # 撞上限后接着做（ADR-0074）：恢复策略登记给智能体层；任务台到点续跑 + 终端会话钩子各一个轮询。
+    try:
+        from app.services.cli_accounts import resume as _limit_resume
+        from app.services.console_bridge.turns import resume_loop as _console_resume_loop
+        _limit_resume.install()
+        _resume_task = None if skip_bg else asyncio.create_task(_console_resume_loop(), name="console-resume")
+        _hooks_task = None if skip_bg else asyncio.create_task(_limit_resume.hooks_loop(), name="limit-hooks")
+    except Exception as e:
+        _resume_task = _hooks_task = None
+        logger.warning("limit resume skipped: %s", e)
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -454,7 +473,7 @@ async def lifespan(app: FastAPI):
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
     for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task):
+                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
         if _task is not None:
             _task.cancel()
     for _task in (_watchdog_task, _market_task, _archive_task):

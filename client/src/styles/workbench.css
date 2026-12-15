@@ -872,6 +872,7 @@ body::after{
 /* --- LOGIN SCREEN --- */
 .login-wrap{min-height:100%;height:100%;display:grid;place-items:center;background:var(--bg);font-family:var(--font)}
 .login-box{background:var(--bg1);border:1px solid var(--b);border-radius:var(--r);padding:24px;width:340px}
+.login-fields{display:contents}
 .login-box .mark{font-size:var(--fs-9);color:var(--t3);letter-spacing:.14em;margin-bottom:6px}
 .login-box h1{font-size:var(--fs-15);color:var(--t);font-weight:400;margin-bottom:18px}
 .login-box h1 b{color:var(--acc);font-weight:400}

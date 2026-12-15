@@ -36,6 +36,29 @@ def test_claude_usage_text():
     assert ws[0].left_pct == 1.0 and ws[2].label == "本周 · Sonnet only"
 
 
+# 2026-12-13 本机 claude 2.1.346 的真实回答：used 和 resets 之间多了一段进度
+CLAUDE_TEXT_2_1_346 = (
+    "You are currently using your subscription to power your Claude Code usage\n\n"
+    "Current session: 2% used · 9m of 5h · resets Dec 13, 11:10pm (America/Los_Angeles)\n"
+    "Current week (all models): 97% used · day 6 of 7 · resets Dec 15, 8am (America/Los_Angeles)\n\n"
+    "What's contributing to your usage?\nApproximate · sessions on this machine only · shares overlap\n\n"
+    "Last 7d · 3910 requests · 22 sessions\n  84%  Start fresh when you switch tasks · run /clear"
+)
+
+
+def test_claude_usage_text_with_progress_segment():
+    now = _la(2026, 12, 13, 18, 0)
+    ws = claude.parse_usage(CLAUDE_TEXT_2_1_346, now)
+    assert [(w.key, w.used_pct) for w in ws] == [("session", 2.0), ("weekly", 97.0)]
+    assert ws[0].resets_at == _la(2026, 12, 13, 23, 10)
+    assert ws[1].resets_at == _la(2026, 12, 15, 8, 0)
+
+
+def test_claude_usage_line_without_reset():
+    (w,) = claude.parse_usage("Current session: 40% used · 1h of 5h", _la(2026, 12, 13, 18, 0))
+    assert w.used_pct == 40.0 and w.resets_at is None
+
+
 def test_claude_reset_phrases():
     now = _la(2026, 12, 30, 22, 0)
     assert claude.parse_reset("Jan 2, 9am (America/Los_Angeles)", now) == _la(2027, 1, 2, 9)     # 跨年

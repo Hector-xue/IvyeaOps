@@ -14,17 +14,17 @@ import logging
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
 
 from app.core.config import settings
 from app.core.streaming import HEARTBEAT
-from app.services.agent_backends import registry
+from app.services.agent_backends import limits, registry
 from app.services.agent_backends.protocol import AgentError, Capabilities, ChatRequest, TaskRequest
 from app.services.global_agent import model_chip
 
-from . import store
+from . import later, store
 from .asks import TurnAsks
 from .frames import TurnFrames, frame, history_prompt
 
@@ -32,6 +32,14 @@ logger = logging.getLogger("ivyea.services.console_bridge.turns")
 
 _HEARTBEAT_S = 15.0
 _DONE = object()
+
+
+class _LimitStop(Exception):
+    """撞上限且换不了号：带着原来的错误和恢复建议跳出重试。"""
+
+    def __init__(self, exc: AgentError, rec: "limits.Recovery") -> None:
+        super().__init__(str(exc))
+        self.exc, self.rec = exc, rec
 
 @dataclass
 class _Live:
@@ -91,33 +99,72 @@ def _session_dir(session_id: str) -> str:
     return str(d)
 
 
+async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: ChatRequest) -> None:
+    """跑一遍。撞上限抛 AgentError(kind=limit)，由 _produce 决定换号重来还是排队到重置。"""
+    if hasattr(backend, "chat"):
+        async for ev in backend.chat(req):
+            for chunk in frames.feed(ev):
+                await q.put(chunk)
+        if frames.final is None:                   # 后端没给 done：拿累积的正文收尾
+            for chunk in frames.feed({"kind": "done", "text": ""}):
+                await q.put(chunk)
+        return
+    # 不能流式 / 不能原生续聊：之前几轮写进提示词，一次出整段
+    res = await backend.run_task(TaskRequest(
+        prompt=history_prompt(req.history, req.message), system=req.system,
+        cwd=req.cwd or None, write=req.write, timeout=req.timeout))
+    for ev in res.events or []:
+        if ev.get("type") == "tool_use":
+            for chunk in frames.feed({"kind": "tool_start", "id": "", "name": ev.get("name"),
+                                      "input": ev.get("input")}):
+                await q.put(chunk)
+    for chunk in [*frames.close_running_steps("ok"),
+                  *frames.feed({"kind": "text", "text": res.text}),
+                  *frames.feed({"kind": "done", "text": res.text, "cost_usd": res.cost_usd})]:
+        await q.put(chunk)
+    if res.session_id:
+        frames.native_id = res.session_id
+
+
+def _again(req: ChatRequest, frames: TurnFrames) -> ChatRequest:
+    """换了账号之后再来一遍：能原生续聊的就在同一个会话里说「接着做」，不能的整段重跑。"""
+    if frames.native_id:
+        return replace(req, message=limits.CONTINUE_PROMPT, resume=frames.native_id)
+    if limits.RERUN_NOTE in req.message:
+        return req
+    return replace(req, message=req.message + limits.RERUN_NOTE)
+
+
 async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: ChatRequest,
-                   session_id: str, turn: int) -> None:
+                   session_id: str, turn: int, resume_ctx: Optional[dict] = None) -> None:
     failed = False
     try:
-        if hasattr(backend, "chat"):
-            async for ev in backend.chat(req):
-                for chunk in frames.feed(ev):
+        for attempt in range(limits.MAX_SWITCHES + 1):
+            try:
+                await _attempt(q, frames, backend, req)
+                break
+            except AgentError as exc:
+                if exc.kind != "limit" or attempt == limits.MAX_SWITCHES:
+                    raise
+                rec = await limits.recover(exc.agent, exc.resets_at)
+                if rec.action != "switched":
+                    raise _LimitStop(exc, rec) from exc
+                for chunk in frames.close_running_steps("error"):
                     await q.put(chunk)
-            if frames.final is None:                   # 后端没给 done：拿累积的正文收尾
-                for chunk in frames.feed({"kind": "done", "text": ""}):
-                    await q.put(chunk)
-        else:
-            # 不能流式 / 不能原生续聊：之前几轮写进提示词，一次出整段
-            res = await backend.run_task(TaskRequest(
-                prompt=history_prompt(req.history, req.message), system=req.system,
-                cwd=req.cwd or None, write=req.write, timeout=req.timeout))
-            for ev in res.events or []:
-                if ev.get("type") == "tool_use":
-                    for chunk in frames.feed({"kind": "tool_start", "id": "", "name": ev.get("name"),
-                                              "input": ev.get("input")}):
-                        await q.put(chunk)
-            for chunk in [*frames.close_running_steps("ok"),
-                          *frames.feed({"kind": "text", "text": res.text}),
-                          *frames.feed({"kind": "done", "text": res.text, "cost_usd": res.cost_usd})]:
-                await q.put(chunk)
-            if res.session_id:
-                frames.native_id = res.session_id
+                await q.put(frames.notice(rec.note or f"{frames.agent_label} 额度用完了，已换账号接着做"))
+                req = _again(req, frames)
+    except _LimitStop as stop:
+        failed = True
+        for chunk in frames.close_running_steps("error"):
+            await q.put(chunk)
+        until = stop.rec.until or stop.exc.resets_at
+        at = None
+        if until and resume_ctx is not None:
+            at = later.schedule(session_id, until, str(resume_ctx.get("principal") or ""), resume_ctx)
+        hint = (f"{limits.when(at)} 左右会在这条会话里自动接着做；在这之前你发新消息就以你的为准"
+                if at else "额度重置后在这条会话里说「继续」就能接着做")
+        await q.put(frame("error", {"error_label": f"{frames.agent_label} 额度用完了", "detail": str(stop.exc),
+                                  "hint": hint, "resume_at": at}))
     except asyncio.CancelledError:
         failed = True
         for chunk in frames.close_running_steps("error"):
@@ -159,6 +206,8 @@ class Prepared:
     questions: bool = False
     inject: bool = False
     hooks: Hooks = field(default_factory=Hooks)
+    #: 撞上限要排队到点续跑时用：谁的会话、这一轮的档位（later.MODE_KEYS）
+    resume_ctx: dict = field(default_factory=dict)
 
 
 def handles(session_id: str) -> bool:
@@ -188,6 +237,7 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
     with _LIVE_LOCK:
         if sid in _LIVE:
             raise AgentError(agent_id, "这条会话还有一轮没跑完，等它结束或先停掉", kind="failed")
+    later.cancel(sid)       # 排着「到点接着做」的会话，用户自己先开口了：以他的为准
     cwd = str(payload.get("workspace") or "")
     row = store.ensure_session(sid, agent_id, cwd or _session_dir(sid), principal)
     caps = backend.capabilities() if hasattr(backend, "capabilities") else Capabilities()
@@ -202,7 +252,8 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
     return Prepared(sid, backend, req, TurnFrames(sid, det.label, model_chip(det)), notice, str(payload.get("message") or ""),
                     approvals=approvals and chat_native,
                     questions=bool(payload.get("interactive")) and caps.questions and chat_native,
-                    inject=caps.inject and chat_native, hooks=hooks or Hooks())
+                    inject=caps.inject and chat_native, hooks=hooks or Hooks(),
+                    resume_ctx={"principal": principal, **{k: payload.get(k) for k in later.MODE_KEYS}})
 
 
 async def stream(p: Prepared) -> AsyncIterator[Any]:
@@ -223,7 +274,7 @@ async def stream(p: Prepared) -> AsyncIterator[Any]:
     req.questions = p.questions
     inbox: Optional[asyncio.Queue] = asyncio.Queue() if p.inject else None
     req.inbox = inbox
-    task = loop.create_task(_produce(q, frames, backend, req, sid, turn))
+    task = loop.create_task(_produce(q, frames, backend, req, sid, turn, p.resume_ctx))
     task_box.append(task)
     with _LIVE_LOCK:
         _LIVE[sid] = _Live(loop, task, q, inbox)
@@ -297,3 +348,36 @@ def detail(session_id: str, turns: int = 8, before: Optional[int] = None) -> Opt
     if d is None:
         return None
     return {"ok": True, "session": d, "live": {"running": running(session_id)}}
+
+
+# ── 撞上限排队的会话：到点自动接着做（ADR-0074）────────────────────────────
+
+_RESUME_TICK_S = 30
+_resuming: set[asyncio.Task] = set()
+
+
+async def _resume_one(session_id: str, row: dict[str, Any]) -> None:
+    if not store.is_external(session_id) or not store.session(session_id):
+        return
+    payload = {**(row.get("mode") or {}), "session_id": session_id, "message": limits.CONTINUE_PROMPT,
+               "interactive": False}
+    try:
+        prep = prepare(payload, str(row.get("principal") or ""))
+    except Exception as exc:  # noqa: BLE001 —— 那一家还没好 / 这条会话正在跑：这次算了
+        logger.info("到点续跑 %s 没开起来：%s", session_id, exc)
+        return
+    async for _ in stream(prep):
+        pass
+
+
+async def resume_loop() -> None:
+    """每 30 秒看一眼排队的会话，到点的各起一个后台轮次（没人看也照跑、照样落库）。"""
+    while True:
+        await asyncio.sleep(_RESUME_TICK_S)
+        try:
+            for sid, row in later.due():
+                t = asyncio.create_task(_resume_one(sid, row))
+                _resuming.add(t)
+                t.add_done_callback(_resuming.discard)
+        except Exception:  # noqa: BLE001
+            logger.exception("任务台到点续跑出错")

@@ -120,6 +120,13 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
+- **多账号切换（`services/cli_accounts/`）是唯一碰登录文件的地方**：只整份原子搬运、搬前校验是完整 JSON，认账号只读
+  标识字段（账号 UUID），不取令牌。切号只换「当前生效的登录」，不要改成每号一个 `CLAUDE_CONFIG_DIR`（对话历史会分家）；
+  **绝不拿当前账号的副本跑命令行**（续期会顶掉正在用的登录）；新账号在临时目录里登录，别先退出当前号（新版会作废它）。
+  测试必须用临时 HOME，见 [ADR-0073](./docs/decisions/0073-cli-subscription-accounts-switch.md)。
+  **`codex login` 一启动就删掉所在 CODEX_HOME 的现有登录**：想看它输出什么也只能在隔离的 CODEX_HOME 里跑（开发时踩过，把维护者登出了）。
+- **撞上限（`kind="limit"`）只在适配器里认、在 `agent_backends/limits.py` 里处理**：新调用方用 `limits.run_task`，
+  别在调用方自己 catch 后按「是哪一家」重试；ops 起的 Claude 带 `IVYEA_OPS_TASK=1`，用户装的终端钩子据此不重复处理（ADR-0074）。
 - **说某家「没有某项数据」之前先实调**：选品曾把 Helium 10 / 西柚灰掉写「没有这几项」，其实缺的是适配器（ADR-0070）。
   选品新增数据源 = `selection/source_<id>.py` + `sources.REGISTRY` 一行；类目报告从 Top100 用 `selection/topn` 算，别另写一份。
   Helium 10 销量取 `child_monthly_sales`（父体 `monthly_sales` 会重复计）、价格是美分；西柚一次评估约 150 积分，

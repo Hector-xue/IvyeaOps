@@ -112,6 +112,80 @@
   .qp-hd { align-items: flex-start; }
 }
 
+/* ── 多账号（components/quota/AccountsSection + AddAccountDialog）────────────────
+   和上面的额度卡同一套令牌；当前在用的账号用品牌色描边，建议切过去的那张用高亮数据色。 */
+.acx { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.acx-sec { background: var(--x-card); border: 1px solid var(--x-line); border-radius: var(--x-r-card, 14px);
+  box-shadow: var(--x-shadow, none); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.acx-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.acx-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.acx-title > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.acx-title b { font-size: 14px; font-weight: 600; }
+.acx-title small { font-size: 12px; color: var(--x-ink-3); }
+.acx-thr { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--x-ink-2); }
+.acx-thr-in { width: 44px; text-align: center; }
+.acx-empty { margin: 0; font-size: 13px; line-height: 1.7; color: var(--x-ink-2); }
+.acx-empty b { font-weight: 600; color: var(--x-ink); }
+.acx-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--x-ink-3); }
+.acx-done { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: var(--x-r-ctl, 8px);
+  font-size: 12.5px; line-height: 1.6; color: var(--x-ink); background: var(--x-good-soft, var(--x-wash)); }
+.acx-done svg { flex-shrink: 0; margin-top: 3px; color: var(--x-good); }
+.acx-suggest { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 8px 8px 8px 12px; border-radius: var(--x-r-ctl, 8px); font-size: 12.5px; color: var(--x-warn); background: var(--x-warn-soft); }
+.acx-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px; }
+.acx-card { min-width: 0; display: flex; flex-direction: column; gap: 9px; padding: 12px 14px 10px;
+  border: 1px solid var(--x-line); border-radius: var(--x-r-ctl, 10px); background: var(--x-card); }
+.acx-card.is-active { border-color: var(--x-brand); box-shadow: inset 0 0 0 1px var(--x-brand); }
+.acx-card-hd { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.acx-card-hd .qp-btn { height: 28px; padding: 0 10px; flex-shrink: 0; }
+.acx-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.acx-name b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acx-name small { font-size: 11.5px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acx-naming { flex-direction: row; align-items: center; gap: 6px; }
+.acx-badge { flex-shrink: 0; font-size: 11.5px; padding: 2px 9px; border-radius: 999px; color: var(--x-brand);
+  background: color-mix(in srgb, var(--x-brand) 10%, transparent); }
+.acx-q-note { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--x-ink-2); display: flex; flex-direction: column; gap: 2px; }
+.acx-q-note small { font-size: 12px; color: var(--x-ink-3); }
+.acx-card-ft { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto;
+  font-size: 11px; color: var(--x-ink-3); font-variant-numeric: tabular-nums; }
+.acx-tools { display: inline-flex; align-items: center; gap: 4px; }
+.acx-icon { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 6px;
+  background: none; color: var(--x-ink-3); cursor: pointer; }
+.acx-icon:hover { background: var(--x-hover); color: var(--x-ink); }
+.acx-in { width: 100%; height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--x-line-2, var(--x-line));
+  background: var(--x-card); color: var(--x-ink); font: inherit; font-size: 13px; }
+.acx-in:focus { outline: 2px solid color-mix(in srgb, var(--x-brand) 35%, transparent); outline-offset: 0; border-color: var(--x-brand); }
+.acx-in:disabled { background: var(--x-wash); color: var(--x-ink-3); }
+.acx-naming .acx-in { height: 28px; }
+
+.acx-dlg { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 20px; overflow: auto; min-height: 0; }
+.acx-steps { margin: 0; padding: 0; list-style: none; counter-reset: acx; display: flex; flex-direction: column; gap: 14px; }
+.acx-steps li { counter-increment: acx; position: relative; padding-left: 34px; display: flex; flex-direction: column; gap: 8px; }
+.acx-steps li::before { content: counter(acx); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--x-ink-3); background: var(--x-wash); }
+.acx-steps li.on::before { color: var(--x-card); background: var(--x-brand); }
+.acx-steps li.done::before { content: "✓"; color: var(--x-brand); background: color-mix(in srgb, var(--x-brand) 12%, transparent); }
+.acx-steps b { font-size: 13.5px; font-weight: 600; }
+.acx-steps p { margin: 0; font-size: 12.5px; line-height: 1.65; color: var(--x-ink-2); }
+.acx-steps strong { font-weight: 600; color: var(--x-ink); }
+.acx-open { align-self: flex-start; text-decoration: none; }
+.acx-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--x-ink-3); }
+.acx-foot { display: flex; justify-content: flex-end; gap: 8px; }
+/* 撞上限自动续（ADR-0074）：总开关一行、见底的账号一个小标、设备码登录的一次性码 */
+.acx-global { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 2px; }
+.acx-global small { font-size: 12px; color: var(--x-ink-3); }
+.acx-name small.acx-limited { color: var(--x-warn); font-variant-numeric: tabular-nums; }
+.acx-otc { display: flex; align-items: center; gap: 12px; }
+.acx-otc code { font: 600 20px/1.2 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); letter-spacing: .08em;
+  padding: 6px 12px; border-radius: 8px; background: var(--x-wash); color: var(--x-ink); }
+.acx-wait { display: flex; align-items: center; gap: 6px; }
+
+/* 悬浮球小卡里的「切到…」 */
+.qpop-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 6px 6px 6px 10px;
+  border-radius: 8px; font-size: 12px; color: var(--x-warn); background: var(--x-warn-soft); }
+.qpop-switch .qp-btn { height: 26px; padding: 0 10px; font-size: 12px; flex-shrink: 0; }
+.qpop-acct { font-size: 11.5px; color: var(--x-ink-3); }
+
 /* ── 悬浮球上方的小标 + 弹出卡（components/quota/QuotaFab）───────────────────── */
 .qfab {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 5px;

@@ -2,6 +2,7 @@
  * 悬浮球上方的 AI 额度小标：平时显示最紧的那一家「5 小时 / 本周」各用了多少（和官方一样看已用），
  * 点开是一张小卡 —— 每家一块：标志 + 名字，下面每个窗口一条（已用 % + 斜纹进度条 + 多久后重置），
  * 底下「刷新」和「看详情」。数据和服务器监控那块是同一份（useQuota）。
+ * 存了多个账号时（管理员）：那家的标题旁写当前是哪个号；快用完了直接给一个「切到 xx」，点一下就切。
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
@@ -9,6 +10,7 @@ import { useNavigate } from "react-router-dom";
 import Icon from "../Icon";
 import { ago, levelOf, resetIn, sessionWindow, tightest, usedText, weeklyWindow } from "./format";
 import ProviderMark from "./ProviderMark";
+import { useAccounts } from "./useAccounts";
 import { useQuota } from "./useQuota";
 import { useFabPos } from "../../lib/fabPosition";
 import "../../styles/quota.css";
@@ -30,6 +32,9 @@ export function popStyle(r: Pick<DOMRect, "left" | "right" | "top" | "bottom">, 
 export default function QuotaFab() {
   const q = useQuota();
   const [open, setOpen] = useState(false);
+  // 只在小卡打开时读账号（不是管理员时接口 403，hidden 后什么都不显示）
+  const acc = useAccounts(open);
+  const [switched, setSwitched] = useState("");
   const [pos, setPos] = useState<CSSProperties>({});
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -89,6 +94,8 @@ export default function QuotaFab() {
             <span>{q.view?.refreshed_at ? `${ago(q.view.refreshed_at)}更新` : "还没读过"}</span>
           </div>
           {q.err && <div className="qp-alert">{q.err}</div>}
+          {acc.err && !acc.hidden && <div className="qp-alert">{acc.err}</div>}
+          {switched && <div className="acx-done"><span>{switched}</span></div>}
           <ul className="qpop-list">
             {providers.map((p) => {
               const lv = levelOf(p.status === "ok" ? tightest(p.windows)?.left_pct : null, q.thresholds);
@@ -99,6 +106,31 @@ export default function QuotaFab() {
                     <span className="qpop-name">{p.label}</span>
                     {p.plan && <span className="qpop-plan">{p.plan}</span>}
                   </div>
+                  {(() => {
+                    const ap = acc.hidden ? null : acc.view?.providers.find((x) => x.id === p.id);
+                    if (!ap || ap.accounts.length < 2) return null;
+                    const cur = ap.accounts.find((a) => a.active);
+                    const sug = ap.accounts.find((a) => a.id === ap.suggest);
+                    return (
+                      <>
+                        {cur && <span className="qpop-acct">当前账号：{cur.label}</span>}
+                        {sug && (
+                          <div className="qpop-switch">
+                            <span>{sug.label} 还剩 {Math.round(sug.usable_left ?? 0)}%</span>
+                            <button type="button" className="qp-btn primary" disabled={!!acc.busy}
+                                    onClick={async () => {
+                                      if (await acc.switchTo(p.id, sug.id)) {
+                                        setSwitched(`已切到 ${sug.label}，正在跑的会话下一条消息起生效`);
+                                        window.setTimeout(q.reload, 4000); window.setTimeout(q.reload, 12000);
+                                      }
+                                    }}>
+                              {acc.busy === "switch:" + sug.id ? "切换中…" : `切到 ${sug.label}`}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                   {p.status === "ok" && p.windows.length ? p.windows.map((w) => {
                     const wl = levelOf(w.left_pct, q.thresholds);
                     return (

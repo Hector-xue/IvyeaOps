@@ -193,6 +193,13 @@ def _new_alerts() -> List[tuple]:
     return out
 
 
+def snapshot(pid: str) -> Optional[Dict[str, Any]]:
+    """最近一次读到的某一家额度（没读过回 None）。"""
+    _load()
+    snap = (_state.get("snapshots") or {}).get(pid)
+    return snap if isinstance(snap, dict) else None
+
+
 def title_of(it: Dict[str, Any]) -> str:
     return f"{it['label']} {it['window']['label']}额度只剩 {round(it['window']['left_pct'])}%"
 

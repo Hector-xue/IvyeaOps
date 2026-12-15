@@ -194,6 +194,11 @@ _DEFAULTS: Dict[str, Any] = {
     # 剩余额度跌到这几档时进收件箱（逗号分隔的百分数）。
     "quota_auto_refresh": True,
     "quota_alert_pct": "20,10,5",
+    # AI 命令行多账号（服务器监控 → AI 额度）：当前账号剩得 ≤ 这个百分数时自动切到剩得最多的账号。
+    # 默认关：不做设置的老用户和以前一样，只有手动切换。
+    "cli_accounts_auto_switch": False,
+    "cli_accounts_switch_at": 5,
+    "cli_accounts_resume": True,           # 撞上限后自动接着做（ADR-0074）
     "lingxing_auto_enabled": False,       # master enable for the scheduled run (default off)
     "lingxing_auto_weekday": 0,           # 0=Mon … 6=Sun
     "lingxing_auto_hour": 9,              # local hour to fire

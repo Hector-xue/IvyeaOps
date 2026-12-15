@@ -43,9 +43,9 @@ def sandbox() -> Path:
     return d
 
 
-def _env(binary: str) -> dict:
+def _env(binary: str, extra: Optional[Dict[str, str]] = None) -> dict:
     from app.services.agent_backends import locate
-    return child_env(extra={"PATH": locate.path_env(binary), "NO_COLOR": "1", "TERM": "dumb"})
+    return child_env(extra={"PATH": locate.path_env(binary), "NO_COLOR": "1", "TERM": "dumb", **(extra or {})})
 
 
 def _spawn_kw() -> dict:
@@ -67,9 +67,11 @@ def _kill(p: asyncio.subprocess.Process) -> None:
         pass
 
 
-async def run(binary: str, args: Sequence[str], *, timeout: float) -> Result:
+async def run(binary: str, args: Sequence[str], *, timeout: float,
+              env: Optional[Dict[str, str]] = None) -> Result:
+    """env：额外注入的变量（比如多账号读非当前账号时的 CLAUDE_CONFIG_DIR）。"""
     p = await asyncio.create_subprocess_exec(
-        binary, *args, cwd=str(sandbox()), env=_env(binary),
+        binary, *args, cwd=str(sandbox()), env=_env(binary, env),
         stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         **_spawn_kw())
     try:
@@ -85,7 +87,8 @@ async def run(binary: str, args: Sequence[str], *, timeout: float) -> Result:
 
 
 async def rpc(binary: str, args: Sequence[str], steps: List[dict], *, timeout: float,
-              stop_on_error: bool = True, soft: Optional[Dict[Any, float]] = None) -> Dict[Any, dict]:
+              stop_on_error: bool = True, soft: Optional[Dict[Any, float]] = None,
+              env: Optional[Dict[str, str]] = None) -> Dict[Any, dict]:
     """按顺序发 JSON-RPC：带 id 的请求等到同 id 的回答再发下一条；不带 id 的通知发了就走。
 
     回 {id: 回答}。某一条回了 error 且 stop_on_error 时提前收尾（后面的请求没意义了）。
@@ -94,7 +97,7 @@ async def rpc(binary: str, args: Sequence[str], steps: List[dict], *, timeout: f
     （grok 没登录时 authenticate 永远不回，但后面的 billing 会明确回「Authentication required」）。
     """
     p = await asyncio.create_subprocess_exec(
-        binary, *args, cwd=str(sandbox()), env=_env(binary),
+        binary, *args, cwd=str(sandbox()), env=_env(binary, env),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         limit=4 * 1024 * 1024, **_spawn_kw())
     got: Dict[Any, dict] = {}
