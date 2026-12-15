@@ -38,3 +38,31 @@ def pick(active: Optional[Dict[str, Any]], others: Iterable[Tuple[str, Optional[
         if best is None or left > best[0]:
             best = (left, aid)
     return best[1] if best else None
+
+
+def pick_spare(others: Iterable[Tuple[str, Optional[Dict[str, Any]], float]], now: float) -> Optional[str]:
+    """当前账号已经撞上限：挑一个还能用的号（剩得最多，且至少剩 MARGIN%）。
+
+    others  (账号编号, 额度快照, 上次撞上限后要等到几点 —— 没撞过是 0)
+    还在「撞上限等重置」里的号不选；读不到额度的号也不选（不知道它是不是也见底了）。
+    """
+    best: Optional[Tuple[float, str]] = None
+    for aid, snap, limited_until in others:
+        if limited_until and limited_until > now:
+            continue
+        left = usable_left(snap)
+        if left is None or left < MARGIN:
+            continue
+        if best is None or left > best[0]:
+            best = (left, aid)
+    return best[1] if best else None
+
+
+def reset_of(snap: Optional[Dict[str, Any]]) -> Optional[float]:
+    """见底的那个窗口几点重置（几个都见底取最晚的；都没见底取最早重置的那个）。"""
+    wins = [w for w in (snap or {}).get("windows") or []
+            if w.get("key") in ("session", "weekly") and w.get("resets_at")]
+    empty = [float(w["resets_at"]) for w in wins if float(w.get("left_pct", 100)) <= 1]
+    if empty:
+        return max(empty)
+    return min((float(w["resets_at"]) for w in wins), default=None)

@@ -34,6 +34,13 @@ export default function AccountsSection({ acc, thresholds, onSwitched }: {
 
   return (
     <div className="acx">
+      <div className="acx-global">
+        <button type="button" className={"qp-chip" + (view.resume ? " on" : "")}
+                onClick={() => void acc.saveSettings({ resume: !view.resume })}>
+          撞上限自动续 {view.resume ? "开" : "关"}
+        </button>
+        <small>额度用完时，有别的号就换号接着做，没有就等重置后接着做</small>
+      </div>
       {view.providers.map((p) => (
         <ProviderAccounts key={p.id} p={p} acc={acc} thresholds={thresholds}
                           onAdd={() => setDialog({ provider: p })}
@@ -50,6 +57,7 @@ export default function AccountsSection({ acc, thresholds, onSwitched }: {
                             const who = v.providers.find((x) => x.id === dialog.provider.id)?.accounts.find((a) => a.id === v.added);
                             after(v, v.same_as_live
                               ? `登录的就是当前在用的账号（${who?.label || ""}），已更新它的登录。要添加别的账号，浏览器里先退出这个号再登录。`
+                              : v.activated ? `已登录 ${who?.label || "新账号"}，现在就在用它。`
                               : dialog.relogin ? `${who?.label || "这个账号"} 已重新登录。` : `已添加 ${who?.label || "新账号"}，需要时点「切换」就能用它。`);
                           }} />
       )}
@@ -110,6 +118,13 @@ function ProviderAccounts({ p, acc, thresholds, onAdd, onRelogin, onDone, done, 
                   {acc.busy === "refresh" ? "正在读…" : "刷新账号"}
                 </button>
               </>
+            )}
+            {p.terminal_hook !== null && view.resume && (
+              <button type="button" className={"qp-chip" + (p.terminal_hook ? " on" : "")}
+                      title={`在服务器的 ${p.label} 设置里装一个钩子：终端里开的会话撞上限后，也会自动换号或等重置再接着做`}
+                      onClick={() => void acc.setHook(p.id, !p.terminal_hook)}>
+                终端会话也续 {p.terminal_hook ? "开" : "关"}
+              </button>
             )}
             <button type="button" className="qp-btn primary" onClick={onAdd}><Icon name="plus" size={14} />添加账号</button>
           </div>
@@ -192,7 +207,11 @@ function AccountCard({ p, a, acc, thresholds, suggested, onSwitch, onRelogin }: 
         {naming === null ? (
           <span className="acx-name">
             <b title={a.email || a.label}>{a.label}</b>
-            <small>{[q?.plan, a.name && a.email ? a.email : ""].filter(Boolean).join(" · ") || " "}</small>
+            {a.limited_until ? (
+              <small className="acx-limited" title="撞上限后先不换到它；到点或读到额度恢复就又能用">用完了 · {clock(a.limited_until)} 重置</small>
+            ) : (
+              <small>{[q?.plan, a.name && a.email ? a.email : ""].filter(Boolean).join(" · ") || " "}</small>
+            )}
           </span>
         ) : (
           <span className="acx-name acx-naming">

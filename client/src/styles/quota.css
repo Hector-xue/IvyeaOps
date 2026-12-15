@@ -171,6 +171,14 @@
 .acx-open { align-self: flex-start; text-decoration: none; }
 .acx-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--x-ink-3); }
 .acx-foot { display: flex; justify-content: flex-end; gap: 8px; }
+/* 撞上限自动续（ADR-0074）：总开关一行、见底的账号一个小标、设备码登录的一次性码 */
+.acx-global { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 2px; }
+.acx-global small { font-size: 12px; color: var(--x-ink-3); }
+.acx-name small.acx-limited { color: var(--x-warn); font-variant-numeric: tabular-nums; }
+.acx-otc { display: flex; align-items: center; gap: 12px; }
+.acx-otc code { font: 600 20px/1.2 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); letter-spacing: .08em;
+  padding: 6px 12px; border-radius: 8px; background: var(--x-wash); color: var(--x-ink); }
+.acx-wait { display: flex; align-items: center; gap: 6px; }
 
 /* 悬浮球小卡里的「切到…」 */
 .qpop-switch { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding: 6px 6px 6px 10px;

@@ -2,7 +2,8 @@
  *  只读后端缓存（60 秒拉一次）；接口只给管理员，不是管理员（403）就整块不露面。 */
 import { useCallback, useEffect, useState } from "react";
 import {
-  getAccounts, refreshAccounts, saveAccountSettings, switchAccount, type AccountsView,
+  getAccounts, refreshAccounts, saveAccountSettings, setTerminalHook, switchAccount,
+  type AccountSettingsBody, type AccountsView,
 } from "../../api/accounts";
 import { errText } from "../../lib/errText";
 
@@ -17,7 +18,9 @@ export interface AccountsState {
   busy: string;
   refresh: () => Promise<void>;
   switchTo: (provider: string, id: string) => Promise<AccountsView | null>;
-  saveSettings: (body: { auto?: boolean; at_left?: number }) => Promise<boolean>;
+  saveSettings: (body: AccountSettingsBody) => Promise<boolean>;
+  /** 终端会话撞上限也自动接着做：装 / 卸那一家的钩子 */
+  setHook: (provider: string, on: boolean) => Promise<boolean>;
   setView: (v: AccountsView) => void;
   setErr: (s: string) => void;
 }
@@ -56,9 +59,13 @@ export function useAccounts(enabled = true): AccountsState {
     finally { setBusy(""); }
   }, []);
 
-  const saveSettings = useCallback(async (body: { auto?: boolean; at_left?: number }) => {
+  const saveSettings = useCallback(async (body: AccountSettingsBody) => {
     try { setView(await saveAccountSettings(body)); setErr(""); return true; } catch (e) { setErr(errText(e)); return false; }
   }, []);
 
-  return { view, hidden, err, busy, refresh, switchTo, saveSettings, setView, setErr };
+  const setHook = useCallback(async (provider: string, on: boolean) => {
+    try { setView(await setTerminalHook(provider, on)); setErr(""); return true; } catch (e) { setErr(errText(e)); return false; }
+  }, []);
+
+  return { view, hidden, err, busy, refresh, switchTo, saveSettings, setHook, setView, setErr };
 }

@@ -156,7 +156,7 @@ async def start_diagnose(error: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _run_diagnose(job: Job) -> None:
-    from app.services.agent_backends import registry
+    from app.services.agent_backends import limits, registry
     from app.services.agent_backends.protocol import AgentError, TaskRequest
 
     wt = _WORKTREE_PARENT / job.id
@@ -173,7 +173,7 @@ async def _run_diagnose(job: Job) -> None:
         # 加人工审核合并，不是靠工具审批拦。
         backend = registry.current()
         try:
-            result = await backend.run_task(TaskRequest(
+            result = await limits.run_task(backend, TaskRequest(
                 prompt=_build_prompt(job.error), cwd=str(wt), write=True, timeout=_DIAGNOSE_TIMEOUT_S))
         except AgentError as exc:
             if exc.kind == "timeout":

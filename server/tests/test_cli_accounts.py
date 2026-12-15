@@ -18,6 +18,7 @@ import pytest
 from app.core.errors import ServiceError
 from app.services.cli_accounts import login, policy, registry, service, switcher, vault
 from app.services.cli_accounts.adapters import claude as claude_adapter
+from app.services.cli_accounts.adapters import codex as codex_adapter
 from app.services.cli_accounts.adapters.claude import ClaudeAccounts
 from app.services.cli_accounts.model import Account
 from app.services.quota.model import Snapshot, Window
@@ -42,12 +43,16 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("USERPROFILE", str(h))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("CODEX_API_KEY", raising=False)
     monkeypatch.setattr(sys, "platform", "linux")
     from app.core.config import settings
     monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
     # 硬隔离：适配器认的「当前生效」路径必须在临时目录里
     assert str(claude_adapter.live_dir()).startswith(str(tmp_path))
     assert str(claude_adapter.live_global()).startswith(str(tmp_path))
+    assert str(codex_adapter.live_dir()).startswith(str(tmp_path))
     return h
 
 
@@ -213,7 +218,7 @@ def test_vault_files_are_private(home):
 def test_view_without_accounts_copies_nothing(home):
     _set_live(home, A, "a1", "alice@example.com")
     v = service.view()
-    (p,) = v["providers"]
+    p = next(x for x in v["providers"] if x["id"] == "claude")
     assert p["accounts"] == [] and p["live"]["managed"] is False and p["live"]["label"] == "al***@example.com"
     assert not (vault.root() / "claude").exists() or not any((vault.root() / "claude").iterdir())
     assert v["auto_switch"] is False                       # 默认关：老用户和以前一样
@@ -223,7 +228,7 @@ def test_view_masks_email_and_marks_active(home):
     _set_live(home, A, "a1", "alice@example.com")
     _add_slot(A, "a0", "alice@example.com")
     _add_slot(B, "b1", "bob@example.com", name="备用号")
-    (p,) = service.view()["providers"]
+    p = next(x for x in service.view()["providers"] if x["id"] == "claude")
     assert [(r["label"], r["active"]) for r in p["accounts"]] == [("al***@example.com", True), ("备用号", False)]
     assert [r["email"] for r in p["accounts"]] == ["al***@example.com", "bo***@example.com"]
 
@@ -337,7 +342,7 @@ def test_web_login_adds_account_and_adopts_current(home, fake_cli):
         assert started["url"].startswith("https://claude.ai/oauth/authorize?")
         return await service.login_finish(started["login_id"], "good#state", name="二号")
     out = _run(go())
-    (p,) = out["providers"]
+    p = next(x for x in out["providers"] if x["id"] == "claude")
     labels = {r["label"]: r["active"] for r in p["accounts"]}
     assert labels == {"al***@example.com": True, "二号": False}
     # 当前生效的登录一个字节都没动

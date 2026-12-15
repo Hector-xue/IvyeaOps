@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from .. import proc
 from ..model import Snapshot, Window, failure, mask_account
@@ -59,9 +59,11 @@ def parse_limits(result: Dict[str, Any]) -> List[Window]:
 class Codex:
     id, label, agent, exe, login = "codex", "Codex", "codex", "codex", "codex login"
 
-    async def fetch(self, binary: str) -> Snapshot:
+    async def fetch(self, binary: str, codex_home: Optional[str] = None) -> Snapshot:
+        """codex_home：多账号读非当前账号时指向那份登录副本（CODEX_HOME）。"""
+        env = {"CODEX_HOME": codex_home} if codex_home else None
         try:
-            got = await proc.rpc(binary, ["app-server", "--stdio"], STEPS, timeout=30, stop_on_error=False)
+            got = await proc.rpc(binary, ["app-server", "--stdio"], STEPS, timeout=30, stop_on_error=False, env=env)
         except proc.RpcTimeout as e:
             if 1 not in e.got:
                 return failure(self.id, self.label, "unsupported", raw=e.stderr,

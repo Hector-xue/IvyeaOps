@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, locate, media, ops_port
+from . import catalog, limits, locate, media, ops_port
 from .cli_stream import CliRun, build_env, run_sync
 from .protocol import (
     AgentError,
@@ -131,6 +131,8 @@ class _Events:
 
     def raise_if_failed(self, run: CliRun) -> None:
         if self.error:
+            if limits.looks_like_limit(self.error):
+                raise limits.limit_error("codex", "Codex", self.error[:200])
             low = self.error.lower()
             kind = "unavailable" if any(k in low for k in ("sign in", "log in", "login", "token", "api key")) else "failed"
             hint = "（在服务器终端运行 codex login 重新登录）" if kind == "unavailable" else ""

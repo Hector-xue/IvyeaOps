@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from app.services.agent_backends import catalog, registry
+from app.services.agent_backends import catalog, limits, registry
 from app.services.agent_backends.protocol import AgentError, TaskRequest, TaskResult
 from app.services.agent_backends.settings import audit_default
 
@@ -177,7 +177,7 @@ async def run(who: Resolved, plan: Plan, *, live_log: Path, should_cancel: Calla
     req = TaskRequest(prompt=plan.prompt, system=plan.system, max_steps=plan.max_steps, cwd=plan.cwd,
                       write=plan.write, timeout=plan.timeout, skill=plan.skill, builtin_skill=plan.builtin_skill,
                       retrieval=plan.retrieval, on_progress=progress)
-    task: asyncio.Task[TaskResult] = asyncio.create_task(backend.run_task(req))
+    task: asyncio.Task[TaskResult] = asyncio.create_task(limits.run_task(backend, req))
     start = time.monotonic()
     try:
         while True:

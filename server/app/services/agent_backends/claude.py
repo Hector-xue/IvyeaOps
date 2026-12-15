@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, claude_control, locate, ops_port, skill_mount
+from . import catalog, claude_control, limits, locate, ops_port, skill_mount
 from .cli_stream import CliRun, build_env, check, run_sync
 from .media import DATA_URI, MAX_IMAGES
 from .protocol import (
@@ -152,6 +152,9 @@ class _StreamJson:
         self.events: list[dict[str, Any]] = []
         self.result: Optional[dict] = None
         self.session_id = ""
+        #: 那一家说额度见底了（rate_limit_event 的 status=rejected）：几点重置；没撞上是 None
+        self.limited = False
+        self.resets_at: Optional[float] = None
 
     def feed(self, line: str) -> Optional[str]:
         """喂一行，返回这一行带来的新文字（增量）；没有返回 None。"""
@@ -189,12 +192,24 @@ class _StreamJson:
                         content = "".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
                     self.events.append({"type": "tool_result", "is_error": bool(block.get("is_error")),
                                         "content": str(content or "")[:_TOOL_RESULT_KEEP]})
+        elif et == "rate_limit_event":
+            info = ev.get("rate_limit_info") or {}
+            if isinstance(info, dict) and info.get("status") == "rejected":
+                self.limited = True
+                at = info.get("resetsAt")
+                self.resets_at = float(at) if isinstance(at, (int, float)) and at > 0 else self.resets_at
         elif et == "result":
             self.result = ev
         return None
 
     def raise_if_failed(self, run: CliRun) -> None:
         res = self.result
+        failed = res is None or res.get("is_error") or res.get("subtype") not in (None, "success")
+        if failed:
+            detail = str((res or {}).get("result") or run.stderr.strip()[-400:] or "")
+            if self.limited or limits.looks_like_limit(detail):
+                raise limits.limit_error("claude", "Claude Code", "" if self.limited else detail[:200],
+                                         resets_at=self.resets_at)
         if res is None:
             tail = run.stderr.strip()[-400:]
             raise AgentError("claude", f"Claude Code 没给出结果（退出码 {run.returncode}）"
@@ -275,7 +290,8 @@ class ClaudeBackend:
 
     def _env(self, binary: str, extra: Optional[dict] = None) -> dict:
         # 以 root 跑 bypassPermissions 时 claude 要求 IS_SANDBOX=1
-        return build_env(binary, allow=_ALLOW_ENV, extra={"IS_SANDBOX": "1", **(extra or {})})
+        # IVYEA_OPS_TASK：告诉用户装的「终端撞上限自动续」钩子这一轮由 ops 自己管（limits.py），别重复处理
+        return build_env(binary, allow=_ALLOW_ENV, extra={"IS_SANDBOX": "1", "IVYEA_OPS_TASK": "1", **(extra or {})})
 
     def _binary(self) -> str:
         binary = locate.find("claude")

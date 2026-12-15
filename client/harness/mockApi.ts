@@ -2228,8 +2228,14 @@ const ACCT = (() => {
     { id: "c9d0e1f2", name: "", label: "ef***@example.net", email: "ef***@example.net", added_at: now - 86400,
       quota: { id: "claude", label: "Claude Code", status: "error", error_kind: "not_logged_in", windows: [], left_pct: null,
                error: "这个账号的登录失效了", next_step: "点「重新登录」再登一次", fetched_at: now - 300 } },
-  ].map((r) => ({ ...r, quota_at: now - 300, usable_left: left(r.quota) }));
-  return { active: "a1b2c3d4", rows, auto: false, at: 5, last: {} as any, empty: new URLSearchParams(location.search).get("accts") === "0" };
+  ].map((r) => ({ ...r, quota_at: now - 300, usable_left: left(r.quota), limited_until: null as number | null }));
+  // ?accts=limit：一号刚撞上限、自动换到二号的样子
+  const limit = new URLSearchParams(location.search).get("accts") === "limit";
+  if (limit) rows[0] = { ...rows[0], quota: ok(100, 64, 1.8, 40), usable_left: 0, limited_until: now + 1.8 * 3600 };
+  return { active: limit ? "e5f6a7b8" : "a1b2c3d4", rows, auto: false, at: 5, resume: true, hook: false,
+           last: (limit ? { from: "a1b2c3d4", to: "e5f6a7b8", at: now - 120, auto: true, reason: "ab***@example.com 额度用完了",
+                            from_label: "ab***@example.com", to_label: "二号", reverted: false } : {}) as any,
+           empty: new URLSearchParams(location.search).get("accts") === "0" };
 })();
 
 function ACCT_VIEW() {
@@ -2241,8 +2247,11 @@ function ACCT_VIEW() {
   return {
     providers: [{ id: "claude", label: "Claude Code", unsupported: "", live: { label: "ab***@example.com", managed: !ACCT.empty },
                   accounts: rows.sort((a, b) => Number(b.active) - Number(a.active)), active: act?.id || null,
-                  last_switch: ACCT.last, suggest }],
-    auto_switch: ACCT.auto, switch_at: ACCT.at, refreshed_at: Date.now() / 1000 - 300, next_at: 0, logins_open: 0,
+                  last_switch: ACCT.last, suggest, login_kind: "code", terminal_hook: ACCT.hook },
+                { id: "codex", label: "Codex", unsupported: "", live: null, accounts: [], active: null,
+                  last_switch: {}, suggest: null, login_kind: "device", terminal_hook: null }],
+    auto_switch: ACCT.auto, switch_at: ACCT.at, resume: ACCT.resume,
+    refreshed_at: Date.now() / 1000 - 300, next_at: 0, logins_open: 0,
   };
 }
 
@@ -2505,6 +2514,13 @@ export function installMockApi(): void {
             ACCT.active = id;
             return ACCT_VIEW();
           })()
+        : /^\/monitor\/accounts\/[a-z]+\/terminal-hook$/.test(full) && post
+        ? ((ACCT.hook = !!body.on), ACCT_VIEW())
+        : /^\/monitor\/accounts\/codex\/login$/.test(full) && post
+        ? (body.login_id
+            ? { ...ACCT_VIEW(), pending: true }
+            : { login_id: "demo-device", kind: "device", url: "https://auth.openai.com/codex/device", user_code: "3H8O-7X9YU",
+                hint: "登录页说不支持设备码登录的话，先到 ChatGPT 的「设置 → 安全」里打开 Codex 的设备码授权。" })
         : /^\/monitor\/accounts\/[a-z]+\/login$/.test(full) && post
         ? (body.code
             ? (() => { ACCT.empty = false; const id = "f3a4b5c6";
@@ -2513,7 +2529,7 @@ export function installMockApi(): void {
                        return { ...ACCT_VIEW(), added: id, same_as_live: false }; })()
             : { login_id: "demo-login", url: "https://claude.ai/oauth/authorize?code=true&client_id=demo&state=demo" })
         : full === "/monitor/accounts/settings" && post
-        ? ((ACCT.auto = body.auto ?? ACCT.auto), (ACCT.at = body.at_left ?? ACCT.at), ACCT_VIEW())
+        ? ((ACCT.auto = body.auto ?? ACCT.auto), (ACCT.at = body.at_left ?? ACCT.at), (ACCT.resume = body.resume ?? ACCT.resume), ACCT_VIEW())
         : full.startsWith("/monitor/accounts")
         ? ACCT_VIEW()
         : full === "/global-agent/select" && post

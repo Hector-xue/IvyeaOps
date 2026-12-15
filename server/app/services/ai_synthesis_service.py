@@ -797,9 +797,9 @@ async def run_native(prompt: str, system: str, *, max_steps: int = 40) -> str:
 
     各家怎么挂工具、怎么从多轮输出里捞出真正的正文（而不是最后那句「已输出完毕」）在适配器里。
     """
-    from app.services.agent_backends import registry
+    from app.services.agent_backends import limits, registry
     from app.services.agent_backends.protocol import TaskRequest
-    result = await registry.current().run_task(TaskRequest(prompt=prompt, system=system, max_steps=max_steps))
+    result = await limits.run_task(registry.current(), TaskRequest(prompt=prompt, system=system, max_steps=max_steps))
     return result.text
 
 

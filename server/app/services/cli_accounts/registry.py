@@ -6,8 +6,9 @@ from typing import Dict, List, Optional
 from ..quota import registry as quota_registry
 from .adapters.base import AccountAdapter
 from .adapters.claude import ClaudeAccounts
+from .adapters.codex import CodexAccounts
 
-ADAPTERS: Dict[str, AccountAdapter] = {a.id: a for a in (ClaudeAccounts(),)}
+ADAPTERS: Dict[str, AccountAdapter] = {a.id: a for a in (ClaudeAccounts(), CodexAccounts())}
 
 
 def ids() -> List[str]:

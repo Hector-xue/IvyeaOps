@@ -11,7 +11,14 @@ Claude Code 2.1.346 本机核实过的行为（管道、非终端也一样）::
 （「That code wasn't accepted…」），进程已经退出，要重新拿一次链接。
 
 登录在**单独的临时目录**里做，当前生效的账号完全不碰 —— 先退出再登录的话，新版 Claude Code
-会把要离开的那个账号的登录作废。
+会把要离开的那个账号的登录作废；Codex 的 ``codex login`` 一启动就删掉所在目录里现有的登录
+（0.177 实测），所以更不能在生效目录里跑。
+
+两种登录方式（适配器的 ``login_kind``）：
+
+* code   —— 打开链接登录，页面给一串验证码，贴回来喂给命令行（Claude Code）。
+* device —— 打开链接、输入命令行打印的一次性码，命令行自己轮询等登录完成（Codex 的
+  ``codex login --device-auth``）。网页这边隔几秒问一次 :func:`wait`。
 """
 from __future__ import annotations
 
@@ -37,8 +44,8 @@ logger = logging.getLogger("ivyea.services.cli_accounts")
 URL_WAIT_S = 30
 CODE_WAIT_S = 60
 EXPIRE_S = 15 * 60
-#: 授权链接：https://…/oauth/authorize?…
-_URL = re.compile(r"https://[^\s\"'<>]+/oauth/authorize\?[^\s\"'<>]+")
+#: 设备码登录：网页每次来问最多等这么久（不让一个请求挂太久）
+POLL_WAIT_S = 20
 
 
 @dataclass
@@ -48,6 +55,7 @@ class Pending:
     dir: Path
     proc: asyncio.subprocess.Process
     url: str = ""
+    kind: str = "code"
     started: float = field(default_factory=time.time)
     out: List[str] = field(default_factory=list)
     reader: Optional[asyncio.Task] = None
@@ -62,7 +70,8 @@ _pending: Dict[str, Pending] = {}
 def _clean_output(text: str) -> str:
     """去掉终端控制符，只留最后几行给人看（链接里的一次性参数不往外带）。"""
     text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\a]*\a", "", text).replace("\r", "\n")
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "oauth/authorize" not in ln]
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "oauth/authorize" not in ln
+             and not ln.strip().startswith("WARNING: proceeding")]
     return " ".join(lines[-3:])[:300]
 
 
@@ -121,15 +130,15 @@ async def start(adapter: AccountAdapter, binary: str) -> Dict[str, str]:
     proc = await asyncio.create_subprocess_exec(
         *adapter.login_argv(binary), cwd=str(d), env=env, stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **kw)
-    p = Pending(token=token, provider=adapter.id, dir=d, proc=proc)
+    p = Pending(token=token, provider=adapter.id, dir=d, proc=proc, kind=adapter.login_kind)
     p.reader = asyncio.create_task(_drain(p))
     _pending[token] = p
     deadline = time.time() + URL_WAIT_S
     while time.time() < deadline:
-        m = _URL.search(p.text())
-        if m:
-            p.url = m.group(0)
-            return {"login_id": token, "url": p.url}
+        got = adapter.parse_login(p.text())
+        if got and got.get("url"):
+            p.url = got["url"]
+            return {"login_id": token, "kind": p.kind, "hint": getattr(adapter, "login_hint", ""), **got}
         if proc.returncode is not None:
             break
         await asyncio.sleep(0.2)
@@ -171,6 +180,34 @@ async def submit(token: str, code: str) -> Path:
         raise ServiceError(400, "登录没成功" + (f"：{detail}" if detail else f"（退出码 {rc}）")
                            + "。验证码只能用一次，重新获取登录链接")
     return p.dir
+
+
+async def wait(token: str, timeout: Optional[float] = None) -> Optional[Path]:
+    """设备码登录：等命令行自己登录完成。完成回临时目录；还在等回 None；失败抛 ServiceError。"""
+    p = _pending.get(token)
+    if p is None:
+        raise ServiceError(410, "这次登录已经过期或结束了，重新获取登录链接")
+    try:
+        rc = await asyncio.wait_for(asyncio.shield(p.proc.wait()), POLL_WAIT_S if timeout is None else timeout)
+    except asyncio.TimeoutError:
+        if time.time() - p.started > EXPIRE_S:
+            await _drop(token)
+            raise ServiceError(410, "一次性码已经过期了，重新获取登录链接") from None
+        return None
+    if p.reader:
+        with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
+            await asyncio.wait_for(p.reader, 2)
+    _pending.pop(token, None)
+    if rc != 0:
+        detail = _clean_output(p.text())
+        vault.remove_tree(p.dir)
+        raise ServiceError(400, "登录没成功" + (f"：{detail}" if detail else f"（退出码 {rc}）") + "。重新获取登录链接再试")
+    return p.dir
+
+
+def kind_of(token: str) -> Optional[str]:
+    p = _pending.get(token)
+    return p.kind if p else None
 
 
 async def cancel(token: str) -> None:
