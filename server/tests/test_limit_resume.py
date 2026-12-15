@@ -203,10 +203,10 @@ class _ChatBackend:
 
 
 def _collect(backend, req, ctx=None):
-    q: asyncio.Queue = asyncio.Queue()
     fr = frames_mod.TurnFrames("s1", "Claude Code")
 
     async def go():
+        q: asyncio.Queue = asyncio.Queue()       # 要在事件循环里建（Python 3.9 的 Queue 建时就绑定循环）
         await turns._produce(q, fr, backend, req, "s1", 1, ctx)
         out = []
         while not q.empty():

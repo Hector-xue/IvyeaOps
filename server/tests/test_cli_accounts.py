@@ -320,7 +320,7 @@ FAKE_CLI = textwrap.dedent('''\
 
 @pytest.fixture()
 def fake_cli(tmp_path, monkeypatch):
-    if sys.platform == "win32":
+    if os.name == "nt":          # 不能看 sys.platform：home 夹具为了测适配器把它改成了 linux
         pytest.skip("假命令行用 shebang 脚本")
     p = tmp_path / "bin" / "claude"
     p.parent.mkdir()
