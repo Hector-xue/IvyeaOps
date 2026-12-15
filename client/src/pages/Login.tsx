@@ -103,6 +103,8 @@ export default function Login() {
         <h1>{isReg ? "注册账号" : "欢迎回来"}</h1>
         <p className="login-sub">{isReg ? "注册后需要管理员审批才能登录。" : "亚马逊运营工作台"}</p>
 
+        {/* 字段这一组：只有朱墨的手机版把它排成贴底的白色面板；其他主题 display: contents，等于没有这层 */}
+        <div className="login-fields">
         <label htmlFor="login-user">{isReg ? "邮箱" : "账号或邮箱"}</label>
         <input
           id="login-user"
@@ -139,6 +141,7 @@ export default function Login() {
           ) : (
             <>没有账号？<a role="button" tabIndex={0} onClick={() => { setMode("register"); setError(null); setNotice(null); }}>注册一个</a></>
           )}
+        </div>
         </div>
       </form>
     </div>
