@@ -111,7 +111,7 @@ export default function QuotaPanel() {
         </div>
       )}
 
-      {view && <AccountsSection acc={acc} thresholds={thr} onSwitched={afterSwitch} />}
+      {view && <AccountsSection acc={acc} thresholds={thr} quota={view.providers} onSwitched={afterSwitch} />}
     </section>
   );
 }

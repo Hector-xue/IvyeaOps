@@ -55,6 +55,21 @@ export function weeklyWindow(ws: QuotaWindow[]): QuotaWindow | null {
     .reduce<QuotaWindow | null>((a, w) => (!a || w.used_pct > a.used_pct ? w : a), null);
 }
 
+/** 一个账号卡上列哪几个窗口：管整个号的（键名不带「:」：5 小时、本周、Codex 免费版的 30 天……），按 5 小时、本周、其他排；
+ *  一个都没有（Antigravity 全按模型分组）就列最紧的两个。和后端 cli_accounts/policy.usable_left 是同一条规矩。
+ *  以前只认 5 小时 / 本周，免费版 Codex 的 30 天窗口用到 100% 也显示成「没读到额度」（2026-12-15）。 */
+export function accountWindows(ws: QuotaWindow[]): QuotaWindow[] {
+  const whole = ws.filter((w) => !w.key.includes(":"));
+  if (!whole.length) return [...ws].sort((a, b) => a.left_pct - b.left_pct).slice(0, 2);
+  const rank = (w: QuotaWindow) => (w.key === "session" ? 0 : w.key === "weekly" ? 1 : 2);
+  return [...whole].sort((a, b) => rank(a) - rank(b));
+}
+
+/** 窗口在小卡上的短名：5 小时 / 本周，其他照它自己的名字。 */
+export function windowShort(w: QuotaWindow): string {
+  return w.key === "session" ? "5 小时" : w.key === "weekly" ? "本周" : w.label;
+}
+
 /** 最紧的那个窗口（剩余最少）——仪表盘显示它。 */
 export function tightest(ws: QuotaWindow[]): QuotaWindow | null {
   return ws.reduce<QuotaWindow | null>((a, w) => (!a || w.left_pct < a.left_pct ? w : a), null);

@@ -10,27 +10,31 @@ import Icon from "../Icon";
 import { useConfirm } from "../ConfirmDialog";
 import AddAccountDialog from "./AddAccountDialog";
 import ProviderMark from "./ProviderMark";
-import { ago, clock, levelOf, resetIn, sessionWindow, usedText, weeklyWindow } from "./format";
+import { accountWindows, ago, clock, levelOf, resetIn, usedText, windowShort } from "./format";
 import type { AccountsState } from "./useAccounts";
 import { removeAccount, renameAccount, type AccountProvider, type AccountsView, type CliAccount } from "../../api/accounts";
 import { errText } from "../../lib/errText";
+import type { QuotaProvider } from "../../api/quota";
 
 const switchedNote = (label: string) => `正在跑的 ${label} 会话下一条消息起用新账号，对话、记忆和任务进度都还在。`;
 
-export default function AccountsSection({ acc, thresholds, onSwitched }: {
+export default function AccountsSection({ acc, thresholds, quota = [], onSwitched }: {
   acc: AccountsState;
   thresholds: number[];
+  /** 额度监控读到的各家当前登录的额度：终端里登录、还没存进账号库的那个号，卡片上的数从这里来 */
+  quota?: QuotaProvider[];
   /** 切换成功后（额度面板那张卡要重读当前账号的数） */
   onSwitched?: () => void;
 }) {
   const { view } = acc;
   const [dialog, setDialog] = useState<{ provider: AccountProvider; relogin?: CliAccount } | null>(null);
-  const [done, setDone] = useState("");
+  // 登录 / 切换成功的那句话只属于那一家：以前是一份共用的，在三家各显示一遍（2026-12-15）
+  const [done, setDone] = useState<{ pid: string; msg: string } | null>(null);
   const [thrEdit, setThrEdit] = useState<string | null>(null);
 
   if (acc.hidden || !view) return null;
 
-  const after = (v: AccountsView, msg: string) => { acc.setView(v); setDone(msg); };
+  const after = (pid: string, v: AccountsView, msg: string) => { acc.setView(v); setDone({ pid, msg }); };
 
   return (
     <div className="acx">
@@ -41,11 +45,14 @@ export default function AccountsSection({ acc, thresholds, onSwitched }: {
         </button>
         <small>额度用完时，有别的号就换号接着做，没有就等重置后接着做</small>
       </div>
+      {/* 出错只说一次（以前在每一家下面各显示一遍） */}
+      {acc.err && <div className="qp-alert">{acc.err}</div>}
       {view.providers.map((p) => (
-        <ProviderAccounts key={p.id} p={p} acc={acc} thresholds={thresholds}
+        <ProviderAccounts key={p.id} p={p} acc={acc} thresholds={thresholds} liveQuota={quota.find((q) => q.id === p.id) || null}
                           onAdd={() => setDialog({ provider: p })}
                           onRelogin={(a) => setDialog({ provider: p, relogin: a })}
-                          onDone={(msg) => { setDone(msg); onSwitched?.(); }} done={done}
+                          onDone={(msg) => { setDone({ pid: p.id, msg }); onSwitched?.(); }}
+                          done={done?.pid === p.id ? done.msg : ""}
                           thrEdit={thrEdit} setThrEdit={setThrEdit} />
       ))}
       {dialog && (
@@ -55,7 +62,7 @@ export default function AccountsSection({ acc, thresholds, onSwitched }: {
                           onDone={(v) => {
                             setDialog(null);
                             const who = v.providers.find((x) => x.id === dialog.provider.id)?.accounts.find((a) => a.id === v.added);
-                            after(v, v.same_as_live
+                            after(dialog.provider.id, v, v.same_as_live
                               ? `登录的就是当前在用的账号（${who?.label || ""}），已更新它的登录。要添加别的账号，浏览器里先退出这个号再登录。`
                               : v.activated ? `已登录 ${who?.label || "新账号"}，现在就在用它。`
                               : dialog.relogin ? `${who?.label || "这个账号"} 已重新登录。` : `已添加 ${who?.label || "新账号"}，需要时点「切换」就能用它。`);
@@ -65,8 +72,8 @@ export default function AccountsSection({ acc, thresholds, onSwitched }: {
   );
 }
 
-function ProviderAccounts({ p, acc, thresholds, onAdd, onRelogin, onDone, done, thrEdit, setThrEdit }: {
-  p: AccountProvider; acc: AccountsState; thresholds: number[];
+function ProviderAccounts({ p, acc, thresholds, liveQuota, onAdd, onRelogin, onDone, done, thrEdit, setThrEdit }: {
+  p: AccountProvider; acc: AccountsState; thresholds: number[]; liveQuota: QuotaProvider | null;
   onAdd: () => void; onRelogin: (a: CliAccount) => void; onDone: (msg: string) => void; done: string;
   thrEdit: string | null; setThrEdit: (v: string | null) => void;
 }) {
@@ -133,7 +140,6 @@ function ProviderAccounts({ p, acc, thresholds, onAdd, onRelogin, onDone, done, 
 
       {p.unsupported ? <p className="acx-empty">{p.unsupported}</p> : (
         <>
-          {acc.err && <div className="qp-alert">{acc.err}</div>}
           {done && <div className="acx-done"><Icon name="circle-check" size={14} /><span>{done}</span></div>}
           {last?.reverted && active && (
             <div className="qp-alert">
@@ -150,21 +156,25 @@ function ProviderAccounts({ p, acc, thresholds, onAdd, onRelogin, onDone, done, 
             </div>
           )}
 
-          {p.accounts.length === 0 ? (
-            <p className="acx-empty">
-              {p.live ? <>现在登录的是 <b>{p.live.label}</b>。</> : <>{p.label} 现在没有登录。</>}
-              添加一个账号后{p.live ? "，当前这个也会一起存进来，" : "，"}之后点一下就能在它们之间切换。
-            </p>
+          {/* 当前登录着、但还没存进账号库的号（在终端里登录的）也是一张卡，和存进来的一样标「当前在用」，
+              额度取额度监控读到的；不复制任何登录文件。三家看起来一个样（2026-12-15）。 */}
+          {p.accounts.length === 0 && !p.live ? (
+            <p className="acx-empty">{p.label} 现在没有登录。添加一个账号后，之后点一下就能在几个账号之间切换。</p>
           ) : (
             <div className="acx-list">
+              {p.live && !p.live.managed && <LiveCard label={p.live.label} q={liveQuota} thresholds={thresholds} />}
               {p.accounts.map((a) => (
                 <AccountCard key={a.id} p={p} a={a} acc={acc} thresholds={thresholds} suggested={a.id === p.suggest}
                              onSwitch={() => void doSwitch(a)} onRelogin={() => onRelogin(a)} />
               ))}
             </div>
           )}
-          {p.accounts.length > 0 && p.live && !p.live.managed && (
-            <p className="acx-hint">现在登录的 {p.live.label} 不在列表里（可能是在终端里登录的），下次读额度时会自动收进来。</p>
+          {p.live && !p.live.managed && (
+            <p className="acx-hint">
+              {p.accounts.length === 0
+                ? `再添加一个账号时，${p.live.label} 会一起存进来，之后点一下就能在它们之间切换。`
+                : `${p.live.label} 是在终端里登录的，还不在账号库里，下次读额度时会自动收进来。`}
+            </p>
           )}
           {last && !last.reverted && (
             <p className="acx-hint">
@@ -184,7 +194,6 @@ function AccountCard({ p, a, acc, thresholds, suggested, onSwitch, onRelogin }: 
   const confirm = useConfirm();
   const [naming, setNaming] = useState<string | null>(null);
   const q = a.quota;
-  const ws = q?.status === "ok" ? [sessionWindow(q.windows), weeklyWindow(q.windows)].filter(Boolean) : [];
   const switching = acc.busy === "switch:" + a.id;
   const needLogin = q?.status === "error" && q.error_kind === "not_logged_in";
 
@@ -229,21 +238,7 @@ function AccountCard({ p, a, acc, thresholds, suggested, onSwitch, onRelogin }: 
         )}
       </div>
 
-      {ws.length ? ws.map((w) => {
-        const lv = levelOf(w!.left_pct, thresholds);
-        return (
-          <div className="qp-win" key={w!.key}>
-            <div className="qp-win-top"><span>{w!.key === "session" ? "5 小时" : "本周"}</span><b className={"lv-" + lv}>{usedText(w!)}</b></div>
-            <span className={"qp-bar lv-" + lv}><i style={{ width: `${Math.max(0, Math.min(100, w!.used_pct))}%` }} /></span>
-            <div className="qp-win-foot"><span>剩 {Math.round(w!.left_pct)}%</span><span title={clock(w!.resets_at)}>{resetIn(w!.resets_at)}</span></div>
-          </div>
-        );
-      }) : (
-        <p className="acx-q-note">
-          {!q ? "还没读过额度" : q.status === "no_quota" ? "按量计费，没有订阅额度" : (q.error || "没读到额度")}
-          {q?.next_step && q.status === "error" && !needLogin ? <small>{q.next_step}</small> : null}
-        </p>
-      )}
+      <QuotaLines q={q} thresholds={thresholds} needLogin={needLogin} />
 
       <div className="acx-card-ft">
         <span>{a.quota_at ? `${ago(a.quota_at)}读取` : ""}</span>
@@ -260,6 +255,53 @@ function AccountCard({ p, a, acc, thresholds, suggested, onSwitch, onRelogin }: 
             </button>
           )}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** 卡片上的额度：管整个号的那几个窗口（format.accountWindows），读不到就照实写原因。存进来的号和终端里登录的号共用。 */
+function QuotaLines({ q, thresholds, needLogin = false }: { q: QuotaProvider | null; thresholds: number[]; needLogin?: boolean }) {
+  const ws = q?.status === "ok" ? accountWindows(q.windows) : [];
+  if (!ws.length) {
+    return (
+      <p className="acx-q-note">
+        {!q ? "还没读过额度" : q.status === "no_quota" ? "按量计费，没有订阅额度" : (q.error || "没读到额度")}
+        {q?.next_step && q.status === "error" && !needLogin ? <small>{q.next_step}</small> : null}
+      </p>
+    );
+  }
+  return (
+    <>
+      {ws.map((w) => {
+        const lv = levelOf(w.left_pct, thresholds);
+        return (
+          <div className="qp-win" key={w.key}>
+            <div className="qp-win-top"><span>{windowShort(w)}</span><b className={"lv-" + lv}>{usedText(w)}</b></div>
+            <span className={"qp-bar lv-" + lv}><i style={{ width: `${Math.max(0, Math.min(100, w.used_pct))}%` }} /></span>
+            <div className="qp-win-foot"><span>剩 {Math.round(w.left_pct)}%</span><span title={clock(w.resets_at)}>{resetIn(w.resets_at)}</span></div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** 当前登录着、还没存进账号库的号（在终端里登录的）：只读，额度来自额度监控，不能改名 / 移除（库里没有它）。 */
+function LiveCard({ label, q, thresholds }: { label: string; q: QuotaProvider | null; thresholds: number[] }) {
+  return (
+    <div className="acx-card is-active">
+      <div className="acx-card-hd">
+        <span className="acx-name">
+          <b>{label}</b>
+          <small>{[q?.plan, "终端里登录的"].filter(Boolean).join(" · ")}</small>
+        </span>
+        <span className="acx-badge">当前在用</span>
+      </div>
+      <QuotaLines q={q} thresholds={thresholds} needLogin={q?.status === "error" && q.error_kind === "not_logged_in"} />
+      <div className="acx-card-ft">
+        <span>{q?.fetched_at ? `${ago(q.fetched_at)}读取` : ""}</span>
+        <span className="acx-tools"><small>还没存进账号库</small></span>
       </div>
     </div>
   );

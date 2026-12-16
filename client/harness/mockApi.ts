@@ -2247,7 +2247,10 @@ const ACCT = (() => {
   return { active: limit ? "e5f6a7b8" : "a1b2c3d4", rows, auto: false, at: 5, resume: true, hook: false,
            last: (limit ? { from: "a1b2c3d4", to: "e5f6a7b8", at: now - 120, auto: true, reason: "ab***@example.com 额度用完了",
                             from_label: "ab***@example.com", to_label: "二号", reverted: false } : {}) as any,
-           empty: new URLSearchParams(location.search).get("accts") === "0" };
+           empty: ["0", "real"].includes(new URLSearchParams(location.search).get("accts") || ""),
+           // ?accts=real：2026-12-15 维护者截图的样子 —— Claude、Antigravity 都是终端里登录的、库里没有号；
+           // Codex 原来没登录，在这里添加账号（设备码，第一次轮询就登录完），登上的是免费版，只有一个用完了的 30 天窗口
+           real: new URLSearchParams(location.search).get("accts") === "real", codex: [] as any[] };
 })();
 
 function ACCT_VIEW() {
@@ -2260,8 +2263,11 @@ function ACCT_VIEW() {
     providers: [{ id: "claude", label: "Claude Code", unsupported: "", live: { label: "ab***@example.com", managed: !ACCT.empty },
                   accounts: rows.sort((a, b) => Number(b.active) - Number(a.active)), active: act?.id || null,
                   last_switch: ACCT.last, suggest, login_kind: "code", terminal_hook: ACCT.hook },
-                { id: "codex", label: "Codex", unsupported: "", live: null, accounts: [], active: null,
-                  last_switch: {}, suggest: null, login_kind: "device", terminal_hook: null }],
+                { id: "codex", label: "Codex", unsupported: "", live: ACCT.codex.length ? { label: ACCT.codex[0].label, managed: true } : null,
+                  accounts: ACCT.codex, active: ACCT.codex[0]?.id || null,
+                  last_switch: {}, suggest: null, login_kind: "device", terminal_hook: null },
+                ...(ACCT.real ? [{ id: "antigravity", label: "Antigravity", unsupported: "", live: { label: "lx***@example.com", managed: false },
+                                   accounts: [], active: null, last_switch: {}, suggest: null, login_kind: "code", terminal_hook: null }] : [])],
     auto_switch: ACCT.auto, switch_at: ACCT.at, resume: ACCT.resume,
     refreshed_at: Date.now() / 1000 - 300, next_at: 0, logins_open: 0,
   };
@@ -2535,7 +2541,14 @@ export function installMockApi(): void {
         ? ((ACCT.hook = !!body.on), ACCT_VIEW())
         : /^\/monitor\/accounts\/codex\/login$/.test(full) && post
         ? (body.login_id
-            ? { ...ACCT_VIEW(), pending: true }
+            ? (ACCT.real
+                ? (() => { const now = Date.now() / 1000;
+                           ACCT.codex = [{ id: "c0de0001", name: "", label: "cr***@example.com", email: "cr***@example.com", active: true,
+                                           added_at: now, quota_at: now, usable_left: 0, limited_until: null,
+                                           quota: { id: "codex", label: "Codex", status: "ok", plan: "Free", left_pct: 0, fetched_at: now,
+                                                    windows: [{ key: "d30", label: "30 天窗口", used_pct: 100, left_pct: 0, resets_at: now + 86400 * 20, scope: "" }] } }];
+                           return { ...ACCT_VIEW(), added: "c0de0001", same_as_live: false, activated: true }; })()
+                : { ...ACCT_VIEW(), pending: true })
             : { login_id: "demo-device", kind: "device", url: "https://auth.openai.com/codex/device", user_code: "3H8O-7X9YU",
                 hint: "登录页说不支持设备码登录的话，先到 ChatGPT 的「设置 → 安全」里打开 Codex 的设备码授权。" })
         : /^\/monitor\/accounts\/[a-z]+\/login$/.test(full) && post
