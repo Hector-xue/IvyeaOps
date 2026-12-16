@@ -109,21 +109,56 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
             for chunk in frames.feed({"kind": "done", "text": ""}):
                 await q.put(chunk)
         return
-    # 不能流式 / 不能原生续聊：之前几轮写进提示词，一次出整段
+    # 不能原生续聊：之前几轮写进提示词。正文和「在调哪个工具」走 run_task 的进度回调**边跑边推**
+    # —— 以前这里不给回调，Codex / Grok / Antigravity 的命令行明明在逐字吐，界面却要等整轮跑完才一次
+    # 蹦出整段（2026-12-15 维护者：「首字慢、没有流式输出」）。进度是这一家逐字（Grok / Antigravity）
+    # 还是逐条消息（Codex）、或者只有收尾一次（Hermes），由各适配器决定；收尾的 final 照旧带规范终稿。
+    progress = _ProgressPump(q, frames)
     res = await backend.run_task(TaskRequest(
         prompt=history_prompt(req.history, req.message), system=req.system,
-        cwd=req.cwd or None, write=req.write, timeout=req.timeout))
+        cwd=req.cwd or None, write=req.write, timeout=req.timeout, on_progress=progress))
     for ev in res.events or []:
         if ev.get("type") == "tool_use":
             for chunk in frames.feed({"kind": "tool_start", "id": "", "name": ev.get("name"),
                                       "input": ev.get("input")}):
                 await q.put(chunk)
-    for chunk in [*frames.close_running_steps("ok"),
-                  *frames.feed({"kind": "text", "text": res.text}),
+    tail = [] if progress.streamed else frames.feed({"kind": "text", "text": res.text})
+    for chunk in [*frames.close_running_steps("ok"), *tail,
                   *frames.feed({"kind": "done", "text": res.text, "cost_usd": res.cost_usd})]:
         await q.put(chunk)
     if res.session_id:
         frames.native_id = res.session_id
+
+
+class _ProgressPump:
+    """run_task 的进度回调 → 任务台的帧：正文增量是 token，「调用了 X」是 stage（过程块头一行）。
+
+    适配器在事件循环里（读子进程输出的协程中）回调，直接 put_nowait；万一哪家从别的线程回调，
+    改走 call_soon_threadsafe，不在别的线程里动队列和 frames。"""
+
+    def __init__(self, q: asyncio.Queue, frames: TurnFrames) -> None:
+        self.q = q
+        self.frames = frames
+        self.streamed = False
+        self._loop = asyncio.get_running_loop()
+
+    def __call__(self, kind: str, text: str) -> None:
+        try:
+            on_loop = asyncio.get_running_loop() is self._loop
+        except RuntimeError:
+            on_loop = False
+        if on_loop:
+            self._push(kind, text)
+        else:
+            self._loop.call_soon_threadsafe(self._push, kind, text)
+
+    def _push(self, kind: str, text: str) -> None:
+        if kind == "text":
+            self.streamed = True
+            for chunk in self.frames.feed({"kind": "text", "text": text}):
+                self.q.put_nowait(chunk)
+        elif kind == "step":
+            self.q.put_nowait(frame("stage", {"label": text}))
 
 
 def _again(req: ChatRequest, frames: TurnFrames) -> ChatRequest:

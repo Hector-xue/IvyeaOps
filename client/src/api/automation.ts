@@ -59,6 +59,8 @@ export type AutoStep = {
   params?: AutoParam[];
   muted?: { id: string; title: string }[];
   pending_items?: { title: string; link: string; at: number }[];
+  /** 最近几次各几条（清单那一行的小走势） */
+  trend?: { count: number; verdict: Verdict }[];
 };
 
 export type AutoOverview = {
@@ -108,4 +110,36 @@ export async function muteItem(id: string, itemId: string, title: string, off = 
 export async function actOnRun(runId: string, itemId: string, index: number) {
   return (await api.post<{ ok: boolean; message: string; link?: string; done_at: number }>(
     `/automation/runs/${encodeURIComponent(runId)}/act`, { item_id: itemId, index }, { timeout: 120000 })).data;
+}
+
+// ── 往深里看（automation_insight）────────────────────────────────────────────
+
+export type TrendPoint = { id: string; at: number; status: string; verdict: Verdict; count: number; new: number; gone: number; seconds: number };
+export type Health = {
+  runs: number; done: number; failed: number; skipped: number; success_rate: number | null; avg_seconds: number | null;
+  fail_streak: number; last_error: { at: number; message: string } | null;
+};
+export type LedgerRow = {
+  id: string; title: string; level: "high" | "mid" | "low"; group: string; why: string; first_at: number; last_at: number;
+  times: number; run_id: string; streak?: number; resolved_at?: number;
+};
+export type Ledger = { runs: number; since: number | null; open: LedgerRow[]; resolved: LedgerRow[]; resolved_total?: number; muted: number };
+export type StepInsight = { has_runs: false } | { has_runs: true; trend: TrendPoint[]; health: Health; ledger: Ledger };
+
+export type Digest = {
+  todo: { step: string; step_name: string; run_id: string; id: string; title: string; level: "high" | "mid";
+          why: string; streak: number; is_new: boolean; actions: number; at: number; stale: boolean }[];
+  live: { step: string; step_name: string; headline: string; count: number }[];
+  upcoming: { step: string; name: string; at: number }[];
+  continuous: { step: string; name: string; when: string }[];
+  health: ({ step: string; name: string; trend: { count: number; verdict: Verdict }[] } & Health)[];
+  idle: { step: string; name: string; desc: string; lane: string; blocked: string }[];
+  generated_at: number;
+};
+
+export async function getStepInsight(id: string) {
+  return (await api.get<StepInsight>(`${step(id)}/insight`)).data;
+}
+export async function getDigest() {
+  return (await api.get<Digest>("/automation/digest")).data;
 }

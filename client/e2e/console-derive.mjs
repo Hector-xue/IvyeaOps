@@ -90,3 +90,25 @@ assert.equal(D.isExternalSession(null), false);
 
 await rm(work, { recursive: true, force: true });
 console.log("console derive checks passed");
+
+// ── 一问一答：一问对应多条 assistant 时只取最后一段非空正文；用时 / 步数 / 首字按问归拢 ──
+{
+  const step = (phase = "tool") => ({ phase });
+  const turns = [
+    { id: "x0", role: "assistant", text: "开场白" },                                  // 没有提问的不成一问
+    { id: "u1", role: "user", text: "第一问", at: 1_000 },
+    { id: "a1", role: "assistant", text: "我先查一下", restored: true, steps: [step(), step("plan")] },
+    { id: "a2", role: "assistant", text: "最终答案一", restored: true, steps: [step()], endedAt: 61_000 },
+    { id: "u2", role: "user", text: "第二问", at: 70_000 },
+    { id: "a3", role: "assistant", text: "答二", elapsedMs: 9_000, steps: [step(), step("note")],
+      metrics: { startedAt: 70_000, firstTokenAt: 72_500 } },
+    { id: "a4", role: "assistant", text: "", failed: true },
+  ];
+  const r = D.roundsOf(turns);
+  assert.equal(r.length, 2);
+  assert.deepEqual([r[0].n, r[0].id, r[0].answer, r[0].steps, r[0].ms], [1, "u1", "最终答案一", 2, 60_000]);
+  assert.equal(r[0].firstTokenMs, undefined);
+  assert.deepEqual([r[1].answer, r[1].steps, r[1].ms, r[1].firstTokenMs, r[1].failed], ["答二", 1, 9_000, 2_500, true]);
+  assert.deepEqual(D.roundsOf([]), []);
+}
+console.log("console-derive rounds ok");

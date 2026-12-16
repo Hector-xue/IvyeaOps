@@ -134,7 +134,8 @@
   .dsx-head-row > .dsx-tabs, .dsx-head-row > .dsx-head-end { flex-shrink: 0; }
   .dsx-head-end { flex-wrap: nowrap; }
   .dsx-head-row.fit-1 .dsx-range-dates { display: none; }
-  .dsx-head-row.fit-1 .dsx-head-meta { max-width: 300px; }
+  .dsx-head-row.fit-1:not(.fit-3) .dsx-head-meta { max-width: 300px; }
+  .dsx-head-row.fit-3 .dsx-head-meta { max-width: 100%; } /* 已经折行了，状态小字不必再截 */
   .dsx-head-row.fit-1 { column-gap: 20px; }
   /* refine.css 用 !important 钉了按钮字号（14px）：这里也得 !important，再多一个 :not(#…) 压过它（同优先级时 refine.css 后加载会赢） */
   .dsx-head-row.fit-2 .dsx-head-actions .dsx-btn:has(> svg):not(#fit):not(#fit2):not(#fit3) { font-size: 0 !important; gap: 0 !important; padding-inline: 9px !important; }

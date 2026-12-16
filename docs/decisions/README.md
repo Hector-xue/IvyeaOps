@@ -94,6 +94,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0074](./0074-resume-after-usage-limit.md) | 撞到额度上限后自动接着做：适配器只认出来（kind=limit），换号 / 等重置由账号库登记进智能体层；任务台同一轮换号续跑、没号就排到重置后自动续一轮；后台报告换号重跑；终端会话靠 Claude Code 的 StopFailure 异步唤醒钩子（默认不装，走文件不走 HTTP）；Codex 进多账号（只换 auth.json、设备码登录、codex login 会删现有登录） | 2026-12-15 |
 | [0075](./0075-global-agent-card-own-settings-quota-ranking.md) | 全局智能体卡只管选谁，各家自己的设置（IvyeaAgent 的模型 / 服务 / 订阅登录）放自己的卡（探测结果给 settings_panel，界面按注册表取）；连接卡缓存按「查的是哪一家」作废；额度浮标优先显示在用且有额度的那家、列表能用的在前没登录的沉底；DeepSeek 余额 + 峰谷（唯一不走命令行的，只调官方余额接口）；Grok 进全局智能体；Antigravity 多账号（HOME 指到副本、DBUS 置空只走文件） | 2026-12-15 |
 | [0076](./0076-deep-analysis-sources-by-capability-header-card.md) | 深度分析按能力（CAPS：keyword_trend / asin_daily）接数据源：关键词竞争接上 Helium 10 / 西柚、流量异动接上西柚（主序列可以是日流量，多自然 / 广告两条原因），评论聚类仍只 Sorftime；专项分析内嵌两列、打开报告撑满整行；朱墨页头整行一张白卡、标签透明朱砂短线；圆角 bug = 悬停规则没排除选中标签的左脚；AI 分析空白 = .lxa 类名撞名（加守卫） | 2026-12-15 |
+| [0077](./0077-automation-depth-console-progress-stream-rail.md) | 自动化往深做：总览（要处理 / 接下来一周 / 稳不稳 / 没开的）+ 环节四页（结论 / 走势 / 问题追踪 / 运行记录），全从已有运行报告算（automation_insight 纯函数），旧结论标日期；外部智能体 run_task 的进度回调当流（Grok 整条回声要吞）；任务台右侧栏按「问」重做；页头 fit-1 状态小字被截、排行名字压条 | 2026-12-15 |
 
 ## 模板
 

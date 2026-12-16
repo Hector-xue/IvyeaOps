@@ -119,8 +119,11 @@ class _Events:
             st = ev.get("step_update") or {}
             if st.get("step_type") == "agent_response" and st.get("text_delta"):
                 delta = str(st["text_delta"])
-                self.texts.setdefault(int(st.get("step_index") or 0), []).append(delta)
-                return delta
+                idx = int(st.get("step_index") or 0)
+                # 新的一段回答（中间隔着工具调用）：推给界面时前面补个空行，别和上一段粘成一句
+                sep = "\n\n" if idx not in self.texts and self.texts else ""
+                self.texts.setdefault(idx, []).append(delta)
+                return sep + delta
             elif st.get("step_type") == "tool" and st.get("state") == "DONE":
                 self.events.append({"type": "tool_use", "name": str(st.get("tool_name") or ""),
                                     "input": (st.get("tool_info") or {}).get("parameters") or {}})

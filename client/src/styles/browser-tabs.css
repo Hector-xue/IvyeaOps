@@ -93,6 +93,11 @@ html[data-family="zhumo"] .content .dsx-head.has-tabs { background: color-mix(in
        useHeaderFit 量到 .dsx-head-end 溢出就逐级收紧（先去掉具体日期，再把按钮收成图标），最后才折行。 */
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 20px;
   }
+  /* 状态小字（数据到 / 店铺数 / 金额 CNY ⓘ）跟着左栏走，不再另设 440 / 300 的上限：
+     以前 fit-1 把它压到 300px，金额那项连同 ⓘ 被截（2026-12-15 维护者点名）。
+     收紧（fit-1）时左栏按内容宽、标签紧随其后，宁可标签不在正中也不截字；右栏照样溢出就继续 fit-2 / fit-3。 */
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) .dsx-head-meta { max-width: 100%; }
+  .dsx-head.has-tabs .dsx-head-row.fit-1:not(.fit-3) { grid-template-columns: max-content auto minmax(0, 1fr); }
   .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end {
     justify-self: stretch; justify-content: flex-start; flex-wrap: nowrap; min-width: 0;
   }

@@ -158,3 +158,8 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 ## 想了解这个项目怎么走到今天
 
 - [docs/decisions/](./docs/decisions/) —— 14 份 ADR，为什么这么选
+- **任务台桥调 `run_task` 必须传 `on_progress`**：只有它让走「一次性任务」的外部智能体在任务台逐字出（`console_bridge/turns._ProgressPump`）。
+  新适配器要流式就在 `run_task` 里调 `on_progress("text", 增量)`，别在桥里按智能体分叉。**Grok 的 `--include-partial-messages`
+  给完增量会把整条消息用同一形状再发一遍**，不吞掉就重复（`grok._Events(partial=True)`），见 [ADR-0077](./docs/decisions/0077-automation-depth-console-progress-stream-rail.md)。
+- **自动化的走势 / 台账 / 总览只从 `scheduled_runs.report` 算**（`services/automation_insight.py` 纯函数），别另建历史表；
+  台账只用跑完且有结论的运行，没跑成 / 没数据的那几次不能算问题「没了」；旧结论要带日期，别当成「现在」（ADR-0077）。

@@ -35,6 +35,23 @@ def overview(force: bool = False, info: Dict[str, Any] = Depends(require_user_in
     return auto.overview(principal=who, force=force, is_admin=admin)
 
 
+@router.get("/digest")
+def digest(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """自动化首页：要处理的、接下来什么时候跑、跑得稳不稳、还没开的。"""
+    who, admin = _who(info)
+    return auto.digest(principal=who, is_admin=admin)
+
+
+@router.get("/steps/{step_id}/insight")
+def insight(step_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """一个环节跨多次运行的走势、问题台账、运行健康。"""
+    who, admin = _who(info)
+    try:
+        return auto.step_insight(step_id, principal=who, is_admin=admin)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="没有这个环节") from exc
+
+
 @router.get("/steps/{step_id}")
 def step(step_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     who, admin = _who(info)

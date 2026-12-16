@@ -7,6 +7,9 @@
 import { aggregateStats, mergeStats, type ServerStats } from "../../../lib/turnStats";
 import type { ConsoleFile } from "../../../api/consoleSessions";
 import type { Turn, QueuedFollowUp } from "../consoleModel";
+import type { Round } from "../../../components/console/ArtifactRail";
+
+export type { Round };
 
 /**
  * 产物归到哪一轮 —— 按时间，不按 id。
@@ -110,4 +113,41 @@ export function mergeRestoredQueue(cur: QueuedFollowUp[], saved: unknown, makeId
  */
 export function isExternalSession(sessionId: string | null | undefined): boolean {
   return String(sessionId || "").startsWith("ext-");
+}
+
+
+/**
+ * 轮次 → 一问一答。存档恢复的会话里一问常常对应好几条 assistant（每次调工具前说的那段话
+ * 各算一条）：以前右侧「报告」把它们全拼起来，一条会话数出 17 份「报告」，其实只问了两句。
+ */
+export function roundsOf(turns: Turn[]): Round[] {
+  const out: Round[] = [];
+  let cur: (Round & { _at?: number; _end?: number; _ms: number; _timed: boolean }) | null = null;
+  const close = () => {
+    if (!cur) return;
+    const { _at, _end, _ms, _timed, ...r } = cur;
+    r.ms = _timed ? _ms : (_at && _end && _end > _at ? _end - _at : undefined);
+    out.push(r);
+  };
+  for (const t of turns) {
+    if (t.role === "user") {
+      close();
+      cur = { n: out.length + 1, id: t.id, question: t.text, answer: "", steps: 0, running: false, failed: false,
+              _at: t.at, _ms: 0, _timed: false };
+      continue;
+    }
+    if (!cur) continue;                       // 开头没有提问的回答（老会话的开场白）不成一问
+    if (t.text?.trim() && !t.failed) cur.answer = t.text;
+    cur.steps += (t.steps || []).filter((s) => s.phase !== "note" && s.phase !== "plan").length;
+    if (typeof t.elapsedMs === "number" && t.elapsedMs > 0) { cur._ms += t.elapsedMs; cur._timed = true; }
+    if (t.endedAt) cur._end = t.endedAt;
+    const m = t.metrics;
+    if (cur.firstTokenMs === undefined && m && Number.isFinite(m.firstTokenAt) && Number.isFinite(m.startedAt)) {
+      cur.firstTokenMs = Math.max(0, (m.firstTokenAt as number) - m.startedAt);
+    }
+    if (t.running) cur.running = true;
+    if (t.failed) cur.failed = true;
+  }
+  close();
+  return out;
 }

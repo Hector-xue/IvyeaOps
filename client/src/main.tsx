@@ -36,6 +36,7 @@ import "./styles/zhumo-login.css";
 import "./styles/browser-tabs.css";
 // 朱墨的页头卡片（整行一张白卡、标签透明）：要排在浏览器式标签后面
 import "./styles/zhumo-head.css";
+import "./styles/automation.css";
 // Logo 跟主题配色（components/BrandLogo）
 import "./styles/brand-logo.css";
 import { applyAppearance } from "./lib/appearance";

@@ -3,7 +3,8 @@
 实测（2026-12-15，本机 grok 1.0.112，grok.com 订阅登录）：
 - 事件：``{"type":"system","subtype":"init","session_id",…}`` → 若干 ``thinking`` 增量 →
   ``{"type":"assistant","message":{"content":[{"type":"text","text":…}]}}``（一轮里可能有好几条，
-  先说「我先读一下」再给答案）→ ``tool_call``（``subtype`` started / completed，
+  先说「我先读一下」再给答案）；加 ``--include-partial-messages`` 时每条先逐字来一串 assistant 增量、
+  再把整条原样回显一遍（同样的 type，靠「和攒下的增量相同」认出回显）→ ``tool_call``（``subtype`` started / completed，
   ``tool_call`` 里是 ``{"<名字>ToolCall": {args, result}}``）→ ``{"type":"result","subtype":"success",
   "is_error":false,"result":<所有 assistant 文字连起来>,"session_id"}``。
 - 提示词用 ``--prompt-file`` 给（命令行参数有长度上限，ps 也看得见）；系统要求用 ``--rules``
@@ -84,16 +85,26 @@ def _logged_in() -> Optional[bool]:
 
 
 class _Events:
-    def __init__(self) -> None:
+    def __init__(self, partial: bool = False) -> None:
+        #: 开了 --include-partial-messages（逐字增量 + 整条回显）；没开时每个 assistant 事件就是一整条
+        self.partial = partial
         self.session_id = ""
         self.messages: list[str] = []
         self.result = ""
         self.ok: Optional[bool] = None
         self.error = ""
         self.events: list[dict[str, Any]] = []
+        #: 这条消息到目前为止的正文（逐字增量攒起来的；不开增量时就是整条消息）
+        self._pending = ""
+
+    def _flush(self) -> None:
+        """一条消息到头了（整条回显到了 / 开始调工具 / 收尾）：攒的正文记成一条消息。"""
+        if self._pending.strip():
+            self.messages.append(self._pending)
+        self._pending = ""
 
     def feed(self, line: str) -> Optional[str]:
-        """喂一行；返回这一行带来的正文（没有返回 None）。"""
+        """喂一行；返回这一行带来的正文增量（没有返回 None）。逐条消息之间补一个空行。"""
         if not line.startswith("{"):
             return None
         try:
@@ -109,16 +120,28 @@ class _Events:
             content = (ev.get("message") or {}).get("content") or []
             text = "".join(str(c.get("text") or "") for c in content
                            if isinstance(c, dict) and c.get("type") == "text")
-            if text.strip():
-                self.messages.append(text)
-                return text
+            if not text:
+                return None
+            # --include-partial-messages 下先来一串增量、再把**整条消息原样再发一遍**，两种长得一模一样
+            # （都是 {"type":"assistant"}，没有区分字段，2026-12-15 实测 grok 1.0.112）。
+            # 判别：和上一个边界以来攒下的增量完全相同的，就是整条回显 —— 收进 messages，不再往外推。
+            if self.partial and self._pending and text == self._pending:
+                self._flush()
+                return None
+            sep = "\n\n" if not self._pending and self.messages else ""
+            self._pending += text
+            if not self.partial:
+                self._flush()
+            return sep + text
         elif kind == "tool_call" and ev.get("subtype") == "started":
+            self._flush()
             call = ev.get("tool_call") or {}
             name = next((k for k in call if k.endswith("ToolCall")), "")
             body = call.get(name) if isinstance(call.get(name), dict) else {}
             self.events.append({"type": "tool_use", "name": name[:-len("ToolCall")] if name else "工具",
                                 "input": body.get("args") or {}})
         elif kind == "result":
+            self._flush()
             self.ok = not ev.get("is_error") and ev.get("subtype") == "success"
             self.result = str(ev.get("result") or "")
             self.session_id = str(ev.get("session_id") or self.session_id)
@@ -143,7 +166,8 @@ class _Events:
         return (self.messages[-1] if self.messages else self.result).strip()
 
     def full(self) -> str:
-        return (self.result or "\n\n".join(self.messages)).strip()
+        """整轮正文：逐条消息之间空一行（和任务台逐字推出去的样子一致）；result 把几条直接粘在一起，只作兜底。"""
+        return ("\n\n".join(self.messages) or self.result).strip()
 
 
 class GrokBackend:
@@ -180,13 +204,15 @@ class GrokBackend:
         brief = Path(cwd) / ".ivyea-prompt.md"
         brief.write_text(prompt, encoding="utf-8")
         argv = [binary, "--prompt-file", str(brief), "--output-format", "stream-json", "--no-memory", *extra]
+        if on_progress is not None:
+            argv.append("--include-partial-messages")      # 有人看着才要逐字增量（任务台）
         model = _model()
         if model:
             argv += ["--model", model]
         if rules:
             argv += ["--rules", rules]
         run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV), cwd=cwd, timeout=timeout)
-        ev = _Events()
+        ev = _Events(partial=on_progress is not None)
         try:
             async for line in run.lines():
                 seen = len(ev.events)

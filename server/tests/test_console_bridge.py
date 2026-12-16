@@ -238,6 +238,47 @@ def test_backend_without_chat_replays_history(monkeypatch):
     assert "【用户】第一句" in be.prompts[1] and "【你】答1" in be.prompts[1]
 
 
+def test_task_only_backend_streams_progress_as_it_runs(monkeypatch):
+    """Codex / Grok / Antigravity 走 run_task：进度回调里的正文要当场变成 token（2026-12-15 首字慢根因），
+    「调用了 X」变成 stage；收尾不再把整段正文重复推一遍，final 带规范终稿。"""
+    seen_before_return: list[str] = []
+
+    class _Progress:
+        id = "grok"
+
+        async def run_task(self, req):
+            req.on_progress("text", "我先")
+            req.on_progress("text", "看一下。")
+            req.on_progress("step", "调用了 shell")
+            req.on_progress("text", "\n\n只有一个文件。")
+            seen_before_return.append("ran")
+            return TaskResult(text="我先看一下。\n\n只有一个文件。")
+    _install(monkeypatch, _Progress(), current="grok")
+    fr = _frames(asyncio.run(_collect(turns.prepare({"message": "看看"}, "a"))))
+    names = [n for n, _ in fr]
+    assert names == ["start", "token", "token", "stage", "token", "final"], names
+    assert fr[3][1]["label"] == "调用了 shell"
+    streamed = "".join(d["text"] for n, d in fr if n == "token")
+    assert streamed == "我先看一下。\n\n只有一个文件。"          # 没有重复整段
+    assert fr[-1][1]["text"] == "我先看一下。\n\n只有一个文件。"
+
+
+def test_progress_from_another_thread_is_marshalled_to_the_loop(monkeypatch):
+    import threading
+
+    class _Threaded:
+        id = "hermes"
+
+        async def run_task(self, req):
+            t = threading.Thread(target=lambda: req.on_progress("text", "整段"))
+            t.start(); t.join()
+            await asyncio.sleep(0)                     # 让 call_soon_threadsafe 排进来的那一下跑掉
+            return TaskResult(text="整段")
+    _install(monkeypatch, _Threaded(), current="hermes")
+    fr = _frames(asyncio.run(_collect(turns.prepare({"message": "x"}, "a"))))
+    assert [n for n, _ in fr] == ["start", "token", "final"]
+
+
 def test_unready_agent_is_refused_before_streaming(monkeypatch):
     _install(monkeypatch, _StreamBackend([]), ready=False)
     with pytest.raises(AgentError) as exc:

@@ -259,10 +259,11 @@ def test_grok_events_take_last_message_as_answer():
     from app.services.agent_backends.grok import _Events
     ev = _Events()
     deltas = [ev.feed(json.dumps(x)) for x in GROK_LINES]
-    assert [d for d in deltas if d] == ["我先读取这张图片。", "红色"]
+    # 两条消息之间隔一个空行（流里和 full() 一样），不然「我先读取这张图片。红色」连成一句（ADR-0077）
+    assert [d for d in deltas if d] == ["我先读取这张图片。", "\n\n红色"]
     assert ev.ok and ev.session_id == "s-1"
     assert ev.answer() == "红色"
-    assert ev.full() == "我先读取这张图片。红色"
+    assert ev.full() == "我先读取这张图片。\n\n红色"
     assert ev.events == [{"type": "tool_use", "name": "read", "input": {"path": "/tmp/red.png"}}]
 
 

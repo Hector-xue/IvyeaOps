@@ -2187,9 +2187,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/automation/steps/", (url: string) => {
     const id = decodeURIComponent(url.split("/automation/steps/")[1]?.split(/[/?]/)[0] || "");
     if (url.includes("/live")) return { report: AUTO_REPORT };
+    if (url.includes("/insight")) return AUTO_INSIGHT(id);
     return AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
   }],
   ["/automation/overview", () => AUTO()],
+  ["/automation/digest", () => AUTO_DIGEST()],
   // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
   // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。
   // ?cx=off：全新安装，五张全是「未连接」。
@@ -2359,6 +2361,12 @@ function AUTO() {
     params: [], muted: [], pending_items: [], ...extra,
   });
   const scan = run("r1", "act", AUTO_REPORT.headline, 3 * 3600, 2, AUTO_REPORT);
+  // 类目扫描给一串历史：清单上的小走势、运行记录页、走势页都要有东西可画（数量起伏 + 两次失败）
+  const SCAN_COUNTS = [5, 6, 4, -1, 7, 8, 6, 3, -1, 4, 3, 2];
+  const scanRuns = [scan, ...SCAN_COUNTS.slice(1).map((c, i) => c < 0
+    ? run("r1-" + i, "error", "没跑成：Sorftime 超时", (i + 1) * 86400 + 3 * 3600)
+    : run("r1-" + i, "act", `${c} 个词值得看`, (i + 1) * 86400 + 3 * 3600, c))];
+  const trendOf = (rs: any[]) => [...rs].reverse().map((r) => ({ count: r.count, verdict: r.verdict }));
   const patrol = run("r2", "nodata", "领星这几个店铺昨天没有广告数据", 5 * 3600);
   const bad = run("r3", "error", "没跑成：领星凭证错误", 6 * 3600);
   return {
@@ -2366,20 +2374,84 @@ function AUTO() {
       { id: "service", name: "售后" }, { id: "custom", name: "自己写的" }, { id: "sync", name: "数据同步" }],
     steps: [
       st("category_scan", "market", "schedule", "每日类目机会扫描", "在你监控的关键词里找搜索量涨、竞争还不高的细分词和新品。", "normal",
-        { when: "每天 08:00", cron: "0 8 * * *", last: scan, runs: [scan], task_id: "t0", params: [{ key: "min_volume", label: "月搜索量至少", value: 5000, min: 0, max: 1000000, unit: "" }] }),
+        { when: "每天 08:00", cron: "0 8 * * *", last: scan, runs: scanRuns, trend: trendOf(scanRuns.slice(0, 8)), task_id: "t0", params: [{ key: "min_volume", label: "月搜索量至少", value: 5000, min: 0, max: 1000000, unit: "" }] }),
       st("category_weekly", "market", "schedule", "每周类目周报", "监控的关键词和竞品上周有什么变化。", "normal", { when: "每周一 09:00", running: true, stoppable: true, progress: "正在看第 2 / 3 个词" }),
       st("listing_watch", "market", "schedule", "自有 Listing 变动监控", "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", "off", { when: "每天 10:00" }),
-      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "normal", { when: "每天 09:00", last: patrol, runs: [patrol] }),
+      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "normal", { when: "每天 09:00", last: patrol, runs: [patrol, run("r2b", "act", "3 个活动 ACOS 破位", 29 * 3600, 3), run("r2c", "act", "5 个活动 ACOS 破位", 53 * 3600, 5)],
+        trend: [{ count: 5, verdict: "act" }, { count: 3, verdict: "act" }, { count: 0, verdict: "nodata" }] }),
       st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", pending: 3,
         pending_items: [{ title: "否词 · cheap folding stool", link: "/store?tab=tickets", at: t - 3600 }] }),
       st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00" }),
-      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "error", { when: "每天 08:30", last: bad, runs: [bad], error: "领星凭证错误" }),
+      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "error", { when: "每天 08:30", last: bad, runs: [bad], error: "领星凭证错误",
+        trend: [{ count: 2, verdict: "act" }, { count: 0, verdict: "error" }, { count: 0, verdict: "error" }] }),
       st("mail_sync", "service", "flag", "买家来信分类", "收亚马逊买家消息并分类。", "normal", { when: "每 5 分钟", pending: 2, last_at: t - 120 }),
       st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false, runnable: false }),
     ],
     header: { running: [{ label: "每周类目周报", link: "/automation?step=category_weekly", progress: "正在看第 2 / 3 个词" }], running_count: 1,
       enabled: 6, act: 1, done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
     generated_at: t,
+  };
+}
+
+/** 自动化总览（/automation/digest）：四块都给内容，空态另由 ?digest=empty 验 */
+function AUTO_DIGEST() {
+  const t = Date.now() / 1000;
+  const empty = new URLSearchParams(location.search).get("digest") === "empty";
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+  const at = (d: number, h: number, m = 0) => day0.getTime() / 1000 + d * 86400 + h * 3600 + m * 60;
+  return {
+    todo: empty ? [] : [
+      { step: "category_scan", step_name: "每日类目机会扫描", run_id: "r1", id: "i1", title: "camping chair lightweight：搜索量 30 天涨 42%，头部只有 3 个品牌",
+        level: "high", why: "", streak: 4, is_new: false, actions: 1, at: t - 3 * 3600, stale: false },
+      { step: "ad_patrol", step_name: "每日广告巡检", run_id: "r2b", id: "i2", title: "露营椅自动-宽泛：花费 $86 零成交", level: "high", why: "", streak: 1, is_new: true, actions: 1, at: t - 14 * 86400, stale: true },
+      { step: "category_scan", step_name: "每日类目机会扫描", run_id: "r1", id: "i3", title: "新面孔 B0NEWASIN1：上架 40 天，评论 12 条，BSR 进前 500", level: "mid", why: "", streak: 2, is_new: false, actions: 1, at: t - 3 * 3600, stale: false },
+    ],
+    live: empty ? [] : [{ step: "asin_alert", step_name: "ASIN 异动", headline: "近 7 天 17 处异动，3 处是自有", count: 17 }],
+    upcoming: empty ? [] : [
+      { step: "stock_alert", name: "每日库存预警", at: at(1, 8, 30) }, { step: "category_scan", name: "每日类目机会扫描", at: at(1, 8) },
+      { step: "ad_patrol", name: "每日广告巡检", at: at(1, 9) }, { step: "category_scan", name: "每日类目机会扫描", at: at(2, 8) },
+      { step: "ad_patrol", name: "每日广告巡检", at: at(2, 9) }, { step: "neg_cleanup", name: "否词周清理", at: at(6, 10) },
+    ].sort((a, b) => a.at - b.at),
+    continuous: empty ? [] : [{ step: "mail_sync", name: "买家来信分类", when: "每 5 分钟" }],
+    health: empty ? [] : [
+      { step: "category_scan", name: "每日类目机会扫描", runs: 12, done: 10, failed: 2, skipped: 0, success_rate: 0.833, avg_seconds: 48, fail_streak: 0, last_error: null,
+        trend: [4, 3, 2, -1, 4, 3, 6, 8, 7, -1, 4, 6].map((c) => ({ count: Math.max(c, 0), verdict: c < 0 ? "error" : "act" })) },
+      { step: "stock_alert", name: "每日库存预警", runs: 3, done: 1, failed: 2, skipped: 0, success_rate: 0.333, avg_seconds: 12, fail_streak: 2,
+        last_error: { at: t - 6 * 3600, message: "领星凭证错误" }, trend: [{ count: 2, verdict: "act" }, { count: 0, verdict: "error" }, { count: 0, verdict: "error" }] },
+    ],
+    idle: [
+      { step: "listing_watch", name: "自有 Listing 变动监控", desc: "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", lane: "market", blocked: "" },
+      { step: "lx_advisory", name: "领星自动建议", desc: "每周按广告数据出调预算 / 暂停建议。", lane: "ads", blocked: "" },
+      { step: "bi_sync", name: "经营分析同步", desc: "每天把领星的销售、广告、利润存到本机。", lane: "sync", blocked: "先连领星" },
+    ],
+    generated_at: t,
+  };
+}
+
+/** 一个环节的走势 / 台账 / 健康（/automation/steps/{id}/insight）：拿 AUTO() 里它的运行记录现算 */
+function AUTO_INSIGHT(id: string) {
+  const s: any = AUTO().steps.find((x: any) => x.id === id);
+  if (!s || !s.runs?.length) return { has_runs: false };
+  const rs = [...s.runs].reverse();
+  const done = rs.filter((r: any) => r.status === "done"), failed = rs.filter((r: any) => r.status === "error");
+  const day = 86400, now = Date.now() / 1000;
+  return {
+    has_runs: true,
+    trend: rs.map((r: any, i: number) => ({ id: r.id, at: r.at, status: r.status, verdict: r.verdict, count: r.count, new: r.count ? (i % 3) : 0, gone: i % 4 === 1 ? 2 : 0, seconds: 30 + i * 3 })),
+    health: { runs: rs.length, done: done.length, failed: failed.length, skipped: 0, success_rate: rs.length ? done.length / (done.length + failed.length) : null,
+              avg_seconds: 48, fail_streak: rs[rs.length - 1]?.status === "error" ? 1 : 0, last_error: failed.length ? { at: failed[failed.length - 1].at, message: "Sorftime 超时" } : null },
+    ledger: {
+      runs: done.length, since: rs[0].at, muted: 1, resolved_total: 4,
+      open: [
+        { id: "i1", title: "camping chair lightweight：搜索量 30 天涨 42%，头部只有 3 个品牌", level: "high", group: "", why: "", first_at: now - 9 * day, last_at: now - 3 * 3600, times: 7, streak: 4, run_id: "r1" },
+        { id: "i3", title: "新面孔 B0NEWASIN1：上架 40 天，评论 12 条，BSR 进前 500", level: "mid", group: "", why: "", first_at: now - 2 * day, last_at: now - 3 * 3600, times: 2, streak: 2, run_id: "r1" },
+        { id: "i4", title: "folding stool for camping：竞价两周涨 18%", level: "low", group: "", why: "", first_at: now - 3 * 3600, last_at: now - 3 * 3600, times: 1, streak: 1, run_id: "r1" },
+      ],
+      resolved: [
+        { id: "i5", title: "beach chair heavy duty：头部集中度降到 38%", level: "mid", group: "", why: "", first_at: now - 11 * day, last_at: now - 4 * day, times: 5, run_id: "r1-2", resolved_at: now - 3 * day },
+        { id: "i6", title: "camping table：月搜索量回落到 1.2 万", level: "low", group: "", why: "", first_at: now - 8 * day, last_at: now - 6 * day, times: 2, run_id: "r1-5", resolved_at: now - 5 * day },
+      ],
+    },
   };
 }
 

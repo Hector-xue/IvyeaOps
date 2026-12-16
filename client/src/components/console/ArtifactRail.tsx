@@ -1,36 +1,85 @@
 /**
- * 右侧产物栏 —— 对标 MyLevis 右边那条竖排图标（待办 / 文档 / 文件 / diff / 浏览器）。
+ * 任务台右侧栏 —— 关着是一枚竖排的小卡片（只列真有东西的几格），点开是一张和页面其余卡片
+ * 同一套圆角 / 描边 / 影子的面板，顶上一排文字标签切换。
  *
- * 默认是一条 40px 的图标条，点开才占宽度，所以不抢会话区。
- * 只放**真的有数据**的格：报告、待办、审批记录、会话信息。
+ * 2026-12-15 重做（维护者：「任务台页面对话的右侧边栏看看怎么设计优化」）：
+ * - 新增「概览」替掉原来的「会话」：原来只有四行键值，用量那行还一直是 0 in / 0 out（读的是最后一个
+ *   final 的 usage，存档恢复的会话没有）。现在读底部统计条同一份数（sessionStats），外加一问一答的
+ *   时间线：每问用时、步数、首字多快，点一下滚到那一问。
+ * - 「报告」按问归拢（derive.roundsOf）：一问常常对应好几段回答（每次调工具前说的那段话各算一条），
+ *   以前全拼在一起，一条只问了两句的会话数出 17 份。现在每问只取最终答案，一问一张卡，可单独复制。
+ * - 外观：从「一条贴边的竖栏 + 灰底面板」改成浮在会话区右边的卡片，跟着主题的卡片变量走。
  *
- * 「浏览器」仍然缺：agent 只有 web_fetch / web_search，没有浏览器自动化 ——
- * 那一格要先有那个能力，不是补个端点的事。
- *
- * 「文件 / diff」的数据源是 Agent 发来的 file_change 事件（write_file / edit_file
+ * 「文件 / 改动」的数据源是 Agent 发来的 file_change 事件（write_file / edit_file
  * 落盘成功后才发），所以这里列的都是**真的改到磁盘上**的东西。
  */
 import { useMemo, useState, type ReactNode } from "react";
 import Icon from "../Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
 import FilePreview, { fmtSize, fmtTime } from "./FilePreview";
+import { fmtTok } from "./ContextMeter";
 import { type IvyeaFileChange } from "../../api/ivyeaAgent";
 import { consoleFileRawUrl, type ConsoleFile } from "../../api/consoleSessions";
 import { saveText } from "../../lib/saveBlob";
+import { fmtDuration, type TurnStats } from "../../lib/turnStats";
 
 export type RailTodo = { content?: string; status?: string; [k: string]: any };
 export type RailApproval = { title: string; decision: string; at: number };
 
-type TabKey = "report" | "file" | "diff" | "todo" | "approval" | "session";
+/** 一次提问和它引出的回答（pages/workbench/console/derive.roundsOf 算）：右侧栏「概览」的时间线、「报告」的逐轮答案都按它排。 */
+export type Round = {
+  /** 第几问（从 1 数） */
+  n: number;
+  /** 提问那一格的 id —— 页面上是 `[data-turn=id]`，点时间线滚过去 */
+  id: string;
+  question: string;
+  /** 这一问的最终答案：最后一段非空回答（前面几段多是「我先查一下」这种过程话） */
+  answer: string;
+  /** 用时：各段回答的计时相加（存档恢复的轮次也带，来自 turn_times，和回答末尾那行同一个数）；都没有才退回「收尾 − 提问」 */
+  ms?: number;
+  /** 执行步数（不算规划 / 汇报，口径和底部统计条一致） */
+  steps: number;
+  /** 首字：从发出到第一个正文字（只有本页跑过的轮次有） */
+  firstTokenMs?: number;
+  running: boolean;
+  failed: boolean;
+};
+
+
+type TabKey = "overview" | "report" | "file" | "diff" | "todo" | "approval";
 
 const TABS: { key: TabKey; icon: string; label: string }[] = [
+  { key: "overview", icon: "gauge", label: "概览" },
   { key: "report", icon: "report", label: "报告" },
   { key: "file", icon: "file", label: "文件" },
   { key: "diff", icon: "diff", label: "改动" },
   { key: "todo", icon: "todo", label: "待办" },
   { key: "approval", icon: "flag", label: "审批" },
-  { key: "session", icon: "history", label: "会话" },
 ];
+
+/** 秒数的短写法：时间线一行里放不下「1分23秒」那种长格式时用 */
+function shortMs(ms?: number): string {
+  if (ms === undefined || !Number.isFinite(ms)) return "";
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
+  const m = Math.floor(ms / 60_000);
+  return m < 60 ? `${m}m${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}s` : `${Math.floor(m / 60)}h${m % 60}m`;
+}
+
+/** 点时间线 / 报告卡上的「定位」：把那一问滚到会话区顶上，闪一下好认 */
+function jumpTo(id: string) {
+  const el = document.querySelector<HTMLElement>(`[data-turn="${CSS.escape(id)}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "start" });
+  el.classList.remove("cr-flash");
+  void el.offsetWidth;                         // 重新触发动画
+  el.classList.add("cr-flash");
+  window.setTimeout(() => el.classList.remove("cr-flash"), 1600);
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
 
 const ACTION_LABEL: Record<string, string> = {
   create: "新建", overwrite: "覆盖", edit: "编辑",
@@ -68,7 +117,8 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 export default function ArtifactRail({
-  answers,
+  rounds,
+  stats,
   todos,
   fileChanges = [],
   files: serverFiles = [],
@@ -76,10 +126,11 @@ export default function ArtifactRail({
   sessionId,
   model,
   readOnly,
-  usage,
 }: {
-  /** 本会话里 Agent 给出的正文，按先后顺序。 */
-  answers: string[];
+  /** 一问一答（derive.roundsOf） */
+  rounds: Round[];
+  /** 整条会话的累计（和底部统计条同一份：服务端落盘的 + 本页跑的） */
+  stats: TurnStats;
   todos: RailTodo[];
   /** Agent 本会话改过的文件（含 diff）。实时事件，页面一刷新就没了。 */
   fileChanges?: IvyeaFileChange[];
@@ -92,26 +143,24 @@ export default function ArtifactRail({
   sessionId: string;
   model?: string;
   readOnly?: boolean;
-  usage?: { prompt_tokens?: number; completion_tokens?: number; [k: string]: any } | null;
 }) {
   const [open, setOpen] = useState<TabKey | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string>("");
   const [preview, setPreview] = useState<ConsoleFile | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
-  // 本会话的正文拼成一份报告：多轮之间用分隔线断开，便于整段带走。
+  const answered = useMemo(() => rounds.filter((r) => r.answer.trim()), [rounds]);
+  // 整份报告：每问一节（问题做小标题），带走就是一份能读的文档，而不是一串过程话
   const report = useMemo(
-    () => answers.filter((a) => a.trim()).join("\n\n---\n\n"),
-    [answers],
+    () => answered.map((r) => `## ${r.n}. ${r.question.trim().split("\n")[0].slice(0, 80)}\n\n${r.answer.trim()}`)
+      .join("\n\n---\n\n"),
+    [answered],
   );
 
   /*
    * 「文件」按路径去重（同一个文件改三次算一个文件）；「改动」数的是改动次数。
-   *
-   * 两个数据源要**并起来**，缺一不可：
-   * - 实时的 `file_change`：这一轮刚写的，服务端可能还没落库；
-   * - 服务端索引 `serverFiles`：历史会话、刷新之后**唯一**还在的那份，
-   *   而且只有它带得出大小 / 修改时间 / 文件还在不在，以及下载要用的 id。
-   * 只用前者，刷新就空；只用后者，刚写完那一下要等一次请求才出现。
+   * 两个数据源要**并起来**：实时的 file_change（这一轮刚写的，服务端可能还没落库）+ 服务端索引
+   * （历史会话、刷新之后唯一还在的那份，带大小 / 时间 / 还在不在 / 下载 id）。
    */
   const files = useMemo(() => {
     const by = new Map<string, { path: string; list: IvyeaFileChange[]; meta?: ConsoleFile }>();
@@ -129,85 +178,163 @@ export default function ArtifactRail({
   }, [fileChanges, serverFiles]);
 
   const counts: Record<TabKey, number> = {
-    report: answers.filter((a) => a.trim()).length,
+    overview: 0,
+    report: answered.length,
     file: files.length,
     diff: fileChanges.length,
     todo: todos.length,
     approval: approvals.length,
-    session: 0,
   };
+  // 只列真有东西的格；概览永远在（有会话就有得看）
+  const tabs = TABS.filter((t) => t.key === "overview" || counts[t.key] > 0);
 
-  const copyReport = async () => {
-    try {
-      await navigator.clipboard.writeText(report);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // 非 HTTPS / 无剪贴板权限时退回选中，让用户自己复制
-      const el = document.querySelector<HTMLElement>(".cc-rail-report");
-      if (el) {
-        const r = document.createRange();
-        r.selectNodeContents(el);
-        const sel = window.getSelection();
-        sel?.removeAllRanges();
-        sel?.addRange(r);
-      }
-    }
-  };
+  const flash = (key: string) => { setCopied(key); window.setTimeout(() => setCopied(""), 1600); };
+  const copy = async (key: string, text: string) => { if (await copyText(text)) flash(key); };
+  const downloadReport = () => saveText(report, `ivyea-${sessionId || "console"}.md`, "text/markdown;charset=utf-8");
 
-  const downloadReport = () => {
-    saveText(report, `ivyea-${sessionId || "console"}.md`, "text/markdown;charset=utf-8");
-  };
-
-  // 一条产物都没有时整条栏不渲染。
-  //
-  // 它原本无条件常驻：首页（还没开始对话）右边就挂着一条 40px 的空图标竖条，
-  // 六个格子点进去全是"还没有产出"。参考图里那块位置是纯留白 —— 一个永远
-  // 有六个入口、但九成时间六个都是空的侧栏，占的是注意力不是空间。
-  const hasAnything =
-    !!report || fileChanges.length > 0 || todos.length > 0 || approvals.length > 0 || !!sessionId;
+  // 一条产物都没有、也还没开始对话时整条栏不渲染（首页右边不挂一条空竖条）
+  const hasAnything = !!sessionId || rounds.length > 0 || fileChanges.length > 0 || todos.length > 0 || approvals.length > 0;
   if (!hasAnything) return null;
+
+  const todoDone = todos.filter((t) => t.status === "completed").length;
+  const firstTokens = rounds.map((r) => r.firstTokenMs).filter((x): x is number => x !== undefined);
+  const lastFirst = firstTokens.length ? firstTokens[firstTokens.length - 1] : stats.firstTokenMs;
 
   return (
     <aside className={"cc-rail" + (open ? " open" : "")}>
-      <div className="cc-rail-tabs">
-        {/* **只显示真有东西的那几个。**
-            原来六个图标常驻，空会话里就是右边一竖排点不出内容的按钮 —— 看着像
-            界面没做完。会话（session）没有计数但永远有内容，所以恒显示。 */}
-        {TABS.filter((t) => t.key === "session" || counts[t.key] > 0).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={"cc-rail-tab" + (open === t.key ? " active" : "")}
-            title={t.label}
-            onClick={() => setOpen((v) => (v === t.key ? null : t.key))}
-          >
-            <Icon name={t.icon} size={16} />
-            {counts[t.key] > 0 && <em className="cc-rail-badge">{counts[t.key]}</em>}
-          </button>
-        ))}
-      </div>
+      {!open && (
+        <div className="cc-rail-tabs" role="toolbar" aria-label="会话侧栏">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              className="cc-rail-tab"
+              title={t.label + (counts[t.key] ? ` · ${counts[t.key]}` : "")}
+              aria-label={t.label}
+              onClick={() => setOpen(t.key)}
+            >
+              <Icon name={t.icon} size={16} />
+              {counts[t.key] > 0 && <em className="cc-rail-badge">{counts[t.key]}</em>}
+            </button>
+          ))}
+        </div>
+      )}
 
       {open && (
-        <div className="cc-rail-panel scroll-thin">
-          <div className="cc-rail-title">
-            {TABS.find((t) => t.key === open)?.label}
-            <button type="button" className="cc-rail-close" onClick={() => setOpen(null)} title="收起" aria-label="收起"><Icon name="x" size={15} /></button>
+        <div className="cc-rail-panel">
+          <div className="cc-rail-head">
+            <nav className="cc-rail-nav" role="tablist">
+              {tabs.map((t) => (
+                <button key={t.key} type="button" role="tab" aria-selected={open === t.key}
+                        className={"cc-rail-navtab" + (open === t.key ? " on" : "")} onClick={() => setOpen(t.key)}>
+                  {t.label}{counts[t.key] > 0 && <em>{counts[t.key]}</em>}
+                </button>
+              ))}
+            </nav>
+            <button type="button" className="cc-rail-close" onClick={() => setOpen(null)} title="收起" aria-label="收起">
+              <Icon name="x" size={15} />
+            </button>
           </div>
 
+          <div className="cc-rail-body scroll-thin">
+          {open === "overview" && (
+            <div className="cr-ov">
+              <div className="cr-ov-chips">
+                {model && <span className="cr-chip"><Icon name="model" size={12} />{model}</span>}
+                {/* 只读与否由 start 事件回报（read_only），是**服务端的事实** —— 输入框上那枚芯片是「我想怎么跑」 */}
+                <span className={"cr-chip" + (readOnly === false ? " is-write" : "")}>
+                  <Icon name={readOnly === false ? "mode-full" : "mode-readonly"} size={12} />
+                  {readOnly === false ? "可写" : "只读"}
+                </span>
+                {todos.length > 0 && <span className="cr-chip">待办 {todoDone}/{todos.length}</span>}
+              </div>
+
+              <div className="cr-ov-grid">
+                <div><span>提问</span><b>{rounds.length || stats.turns}</b></div>
+                <div><span>步数</span><b>{stats.steps}</b></div>
+                <div><span>总用时</span><b>{stats.elapsedMs ? shortMs(stats.elapsedMs) : "—"}</b></div>
+                <div title="从发出到第一个字（最近一问）。外部智能体要先起命令行，会比 IvyeaAgent 慢一两秒">
+                  <span>首字</span><b>{lastFirst !== undefined ? shortMs(lastFirst) : "—"}</b>
+                </div>
+                <div><span>模型用时</span><b>{stats.llmMs ? shortMs(stats.llmMs) : "—"}</b></div>
+                <div><span>缓存命中</span><b>{stats.cacheHitRate !== undefined ? `${Math.round(stats.cacheHitRate * 100)}%` : "—"}</b></div>
+              </div>
+              {(stats.promptTokens || stats.completionTokens) ? (
+                <div className="cr-ov-tok">
+                  <span>输入 <b>{fmtTok(stats.promptTokens || 0)}</b></span>
+                  <span>输出 <b>{fmtTok(stats.completionTokens || 0)}</b></span>
+                  {stats.tokensPerSec ? <span>{Math.round(stats.tokensPerSec)} 字/秒</span> : null}
+                </div>
+              ) : null}
+
+              {rounds.length > 0 && (
+                <>
+                  <div className="cr-sec">这次会话</div>
+                  <ol className="cr-tl">
+                    {rounds.map((r) => (
+                      <li key={r.id} className={r.running ? "is-run" : r.failed && !r.answer ? "is-fail" : ""}>
+                        <button type="button" onClick={() => jumpTo(r.id)} title="滚到这一问">
+                          <i>{r.n}</i>
+                          <span className="cr-tl-q">{r.question.trim() || "（只发了附件）"}</span>
+                          <span className="cr-tl-meta">
+                            {r.running ? "进行中" : r.failed && !r.answer ? "没答完" : [
+                              r.ms !== undefined ? shortMs(r.ms) : "",
+                              r.steps ? `${r.steps} 步` : "",
+                              r.firstTokenMs !== undefined ? `首字 ${shortMs(r.firstTokenMs)}` : "",
+                            ].filter(Boolean).join(" · ") || "已答"}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+
+              {sessionId && (
+                <button type="button" className="cr-sid" onClick={() => void copy("sid", sessionId)} title="复制会话编号">
+                  <span>会话编号</span><code>{sessionId}</code>
+                  <Icon name={copied === "sid" ? "check" : "copy"} size={12} />
+                </button>
+              )}
+            </div>
+          )}
+
           {open === "report" && (
-            !report
-              ? <Empty>这一会话还没有产出正文。Agent 回答之后，整段结论会汇总到这里，可以直接复制或下载。</Empty>
+            !answered.length
+              ? <Empty>这一会话还没有答案。每问的最终答案会收在这里，可以单独复制，也可以整份下载。</Empty>
               : (
                 <>
                   <div className="cc-rail-actions">
-                    <button className="cs-btn" onClick={() => void copyReport()}>
-                      {copied ? "已复制" : "复制全文"}
-                    </button>
+                    <button className="cs-btn" onClick={() => void copy("all", report)}>{copied === "all" ? "已复制" : "复制全部"}</button>
                     <button className="cs-btn" onClick={downloadReport}>下载 .md</button>
                   </div>
-                  <div className="cc-rail-report">
-                    <MarkdownReport text={report} />
+                  <div className="cr-reports">
+                    {answered.map((r) => {
+                      const long = r.answer.length > 600;
+                      const isOpen = !!expanded[r.id];
+                      return (
+                        <article key={r.id} className="cr-report">
+                          <header>
+                            <i>{r.n}</i>
+                            <b title={r.question}>{r.question.trim().split("\n")[0]}</b>
+                            <button type="button" title="复制这一问的答案" onClick={() => void copy(r.id, r.answer)}>
+                              <Icon name={copied === r.id ? "check" : "copy"} size={13} />
+                            </button>
+                            <button type="button" title="滚到这一问" onClick={() => jumpTo(r.id)}>
+                              <Icon name="arrow-up-right" size={13} />
+                            </button>
+                          </header>
+                          <div className={"cc-rail-report" + (long && !isOpen ? " is-clamped" : "")}>
+                            <MarkdownReport text={r.answer} />
+                          </div>
+                          {long && (
+                            <button type="button" className="cr-more" onClick={() => setExpanded((m) => ({ ...m, [r.id]: !isOpen }))}>
+                              {isOpen ? "收起" : "展开全文"}
+                            </button>
+                          )}
+                        </article>
+                      );
+                    })}
                   </div>
                 </>
               )
@@ -358,21 +485,7 @@ export default function ArtifactRail({
               )
           )}
 
-          {open === "session" && (
-            <dl className="cc-rail-meta">
-              <dt>会话</dt><dd>{sessionId || "未开始"}</dd>
-              <dt>模型</dt><dd>{model || "—"}</dd>
-              {/* 只读与否由 start 事件回报（read_only），它是**服务端的事实**，
-                  比输入框上那枚芯片更可信 —— 芯片是"我想怎么跑"，这里是"实际怎么跑的"。 */}
-              <dt>模式</dt><dd>{readOnly === false ? "可写（审批放行 / 完全放行）" : "只读"}</dd>
-              {usage && (
-                <>
-                  <dt>用量</dt>
-                  <dd>{(usage.prompt_tokens ?? 0)} in / {(usage.completion_tokens ?? 0)} out</dd>
-                </>
-              )}
-            </dl>
-          )}
+          </div>
         </div>
       )}
       {preview && <FilePreview file={preview} onClose={() => setPreview(null)} />}

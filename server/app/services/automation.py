@@ -42,6 +42,8 @@ from app.services.automation_steps import (
     params_of,
 )
 
+from app.services import automation_insight as _insight
+
 logger = logging.getLogger("ivyea.services.automation")
 
 STATE_WORD = {"normal": "正常", "trial": "试运行", "off": "未启用", "stopped": "已停用", "error": "异常"}
@@ -363,6 +365,8 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
         v["stoppable"] = bool(lv)
         if detail:
             v["runs"] = [_run_view(r) for r in runs]
+        # 清单那一行的小走势：最近几次各几条（automation_insight.trend 的瘦身版）
+        v["trend"] = [{"count": p["count"], "verdict": p["verdict"]} for p in _insight.trend(runs, 8)]
     if detail:
         v["params"] = [{"key": pk, "label": s[0], "value": params_of(sid)[pk], "min": s[2], "max": s[3], "unit": s[4]}
                        for pk, s in (auto_reports.PARAMS.get(sid) or {}).items()]
@@ -410,6 +414,7 @@ def _custom_views(ctx: Dict[str, Any], detail: str = "") -> List[Dict[str, Any]]
             "state": state, "state_word": STATE_WORD[state], "error": last["headline"] if state == "error" and last else "",
             "running": bool(lv), "progress": (lv or {}).get("progress", ""), "stoppable": bool(lv), "runnable": True,
             "runs": [_run_view(r) for r in runs] if detail == t["id"] else [], "params": [], "muted": [],
+            "trend": [{"count": p["count"], "verdict": p["verdict"]} for p in _insight.trend(runs, 8)],
         })
     return out
 
@@ -482,6 +487,111 @@ async def live_report(step_id: str) -> Optional[Dict[str, Any]]:
     if step_id in auto_reports.LIVE:
         return await auto_reports.run(step_id, auto_reports.Ctx(), muted_of(step_id))
     return _facts_report(step_id, _hs.load())
+
+
+# ── 往深里看：一个环节跨多次运行的走势 / 台账 / 健康，和全板块的总览 ─────────────────
+
+def _lx_runs_full(limit: int) -> List[Dict[str, Any]]:
+    """每周广告建议的运行，每次都带上统一结论（_lx_runs 只给最近一次的，台账要每一次的）。"""
+    from app.services import lingxing_automation as la
+    out = []
+    for r in _lx_runs(limit):
+        if r.get("report") is None and r["status"] == "done":
+            raw = _safe(lambda r=r: la.get_run(r["id"][3:]) or {}, {})
+            r = {**r, "report": _safe(lambda raw=raw: _lx_report(raw), None)}
+        out.append(r)
+    return out
+
+
+def _raw_runs(step_id: str, ctx: Dict[str, Any], limit: int) -> Optional[List[Dict[str, Any]]]:
+    """这个环节的运行记录（带报告）。没有「运行」这回事的环节（常驻监控、同步开关）回 None。"""
+    if step_id.startswith("task:"):
+        tid = step_id[5:]
+        return _runs(tid, limit) if any(t["id"] == tid for t in ctx["tasks"]) else None
+    step = STEP_BY_ID.get(step_id)
+    if not step:
+        raise KeyError(step_id)
+    if step["kind"] in ("flag", "neg") and not ctx["admin"]:
+        return []                                  # 全店数据只给管理员（和 _step_view 同一道门）
+    if step["kind"] == "schedule":
+        t = _task_for(step, ctx["tasks"])
+        return _runs(t["id"], limit) if t else []
+    if step["kind"] == "neg":
+        return _runs("step:" + step_id, limit)
+    if step_id == "lx_advisory":
+        return _lx_runs_full(limit)
+    return None
+
+
+def step_insight(step_id: str, principal: str = "", is_admin: bool = True, limit: int = 30) -> Dict[str, Any]:
+    """一个环节的走势、问题台账、运行健康。"""
+    ctx = _context(principal, is_admin)
+    runs = _raw_runs(step_id, ctx, limit)
+    if runs is None:
+        return {"has_runs": False}
+    return {"has_runs": True, "trend": _insight.trend(runs, limit), "health": _insight.health(runs),
+            "ledger": _insight.ledger(runs, {} if step_id.startswith("task:") else muted_of(step_id))}
+
+
+def _cron_of(v: Dict[str, Any]) -> str:
+    """启用中的环节按什么节奏跑（cron）；持续在跑 / 没有固定时刻的回空。"""
+    if v["state"] not in ("normal", "trial", "error"):
+        return ""
+    if v["kind"] in ("schedule", "custom"):
+        return v.get("cron") or ""
+    if v["id"] == "lx_advisory":
+        from app.services.lingxing_automation import advisory_time
+        wd, hh, mm = advisory_time()
+        return f"{mm} {hh} * * {(wd + 1) % 7}"
+    if v["kind"] == "neg":
+        return f"0 {NEG_HOUR} * * 1"
+    return ""
+
+
+def _latest_report(v: Dict[str, Any], ctx: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], str]:
+    last = v.get("last") or {}
+    if last.get("live") or not last.get("id"):
+        return None, ""
+    if str(last["id"]).startswith("lx:"):
+        rows = _lx_runs_full(1)
+        return ((rows[0].get("report"), rows[0]["id"]) if rows else (None, ""))
+    from app.services import schedules
+    r = _safe(lambda: schedules.get_run(last["id"]), None)
+    return ((r or {}).get("report"), last["id"])
+
+
+def digest(principal: str = "", is_admin: bool = True) -> Dict[str, Any]:
+    """自动化首页：现在要处理什么、接下来谁什么时候跑、各环节跑得稳不稳、还有哪些没开。"""
+    from app.services import schedules
+    data = overview(principal=principal, is_admin=is_admin)
+    views = data["steps"]
+    ctx = _context(principal, is_admin)
+    acting = [v for v in views if (v.get("last") or {}).get("verdict") == "act"]
+    latest = []
+    for v in acting:
+        rep, rid = _latest_report(v, ctx)
+        latest.append((v, rep, rid))
+    live = [{"step": v["id"], "step_name": v["name"], "headline": v["last"]["headline"], "count": v["last"].get("count") or 0}
+            for v in acting if (v.get("last") or {}).get("live")]
+    cron = [(v["id"], v["name"], c) for v in views for c in [_cron_of(v)] if c]
+    rows = []
+    for v in views:
+        if v["state"] not in ("normal", "trial", "error") or v["kind"] in ("watch", "flag") and v["id"] != "lx_advisory":
+            continue
+        runs = _safe(lambda v=v: _raw_runs(v["id"], ctx, 14), None)
+        if runs:
+            rows.append({"step": v["id"], "name": v["name"], **_insight.health(runs),
+                         "trend": [{"count": p["count"], "verdict": p["verdict"]} for p in _insight.trend(runs, 14)]})
+    return {
+        "todo": _insight.todo(latest), "live": live,
+        "upcoming": _insight.upcoming(cron, schedules.next_fire, time.time()),
+        "continuous": [{"step": v["id"], "name": v["name"], "when": v["when"]} for v in views
+                       if v["state"] in ("normal", "trial") and not _cron_of(v) and v["kind"] != "watch"],
+        "health": rows,
+        "idle": [{"step": v["id"], "name": v["name"], "desc": v["desc"], "lane": v["lane"], "blocked": v.get("blocked") or ""}
+                 for v in views if v["state"] in ("off", "stopped") and v["kind"] != "custom"],
+        "generated_at": time.time(),
+    }
 
 
 def _may_see(task_id: str, principal: str, is_admin: bool) -> bool:
