@@ -6,6 +6,7 @@
  *   4. 「清空」要点两下：第一下只变成「确认清空 N 份」
  *   5. 搜索：搜不到给一句话，清掉恢复
  *   6. 分析工具（ASIN 深度审计、广告搜索词诊断）的历史也是同一套条目：点整行查看，删除在条目里，没有挤在一起的「查看 / 删除」按钮
+ *   7. 选品分析的评估记录是卡片：勾两份出「对比 2 份」，点勾选框不会打开报告；专项分析的最近报告也是卡片
  *
  * 跑：HARNESS_PORT=5298 node e2e/report-back.mjs
  */
@@ -81,10 +82,19 @@ async function run() {
     const t = await page(cdp, "/tools");
     await waitFor(t.send, `document.querySelectorAll(".rh-btn").length >= 2`, "分析工具历史按钮", 30_000);
     await evaluate(t.send, `(() => { document.querySelectorAll(".rh-btn").forEach((b) => b.click()); return 1; })()`);
-    await waitFor(t.send, `document.querySelectorAll(".rh-panel").length === 2 && document.querySelectorAll(".rh-panel .rh-row").length >= 2`, "两块历史面板", 15_000);
+    await waitFor(t.send, `document.querySelectorAll(".rh-panel").length === 3 && document.querySelectorAll(".rh-panel .rh-row").length >= 4`, "审计 + 搜索词诊断 + 选品评估三块历史面板", 15_000);
     const bad = await evaluate(t.send, `[...document.querySelectorAll(".rh-panel button")].filter((b) => /^(查看|删除|✕)$/.test(b.textContent.trim())).length`);
     assert.equal(bad, 0, "历史面板里不该再有单独的「查看 / 删除」按钮");
     assert.equal(await evaluate(t.send, `[...document.querySelectorAll(".rh-btn")].every((b) => b.getAttribute("aria-pressed") === "true")`), true, "历史按钮是按下的");
+
+    // 7：选品评估记录
+    const selRows = `[...document.querySelectorAll(".rh-panel")].find((x) => x.textContent.includes("评估记录"))`;
+    await waitFor(t.send, `!!(${selRows}) && (${selRows}).querySelectorAll(".rh-pick:not(:disabled)").length >= 2`, "评估记录卡片", 15_000);
+    assert.equal(await evaluate(t.send, `!!document.querySelector(".sel-hist")`), false, "评估记录不该还是表格");
+    await evaluate(t.send, `(() => { const p = ${selRows}; const c = p.querySelectorAll(".rh-pick:not(:disabled)"); c[0].click(); c[1].click(); return 1; })()`);
+    await waitFor(t.send, `[...(${selRows}).querySelectorAll("button")].some((b) => b.textContent.includes("对比 2 份"))`, "勾两份出对比", 5_000);
+    assert.equal(await evaluate(t.send, `!!(${selRows})`), true, "点勾选框不该打开报告（面板还在）");
+    assert.ok(await evaluate(t.send, `document.querySelectorAll(".rh-list .rh-row").length`) >= 3, "专项分析的最近报告是卡片");
     await t.close();
     console.log("report-back OK");
   } finally {

@@ -16,8 +16,12 @@ export interface HistoryRow {
   title: string;
   /** 站点代码（US / DE …），没有就不显示国旗 */
   site?: string;
-  /** 结论或状态：「在涨」「失败」「生成中」 */
-  status?: { label: string; tone: HistoryTone };
+  /** 结论或状态：「在涨」「失败」「生成中」；title = 悬停说明（失败原因） */
+  status?: { label: string; tone: HistoryTone; title?: string };
+  /** 醒目的一个数（选品的「总分 69」），放在第二行最右 */
+  metric?: { label: string; value: string; tone?: HistoryTone };
+  /** 勾选（选品分析勾 2~3 份并排对比） */
+  select?: { checked: boolean; disabled: boolean; label: string; onToggle: () => void };
   /** 次要信息：价格、花费、智能体、数据源、用时 —— 一行写不下省略 */
   facts: string[];
   /** 毫秒 */
@@ -50,6 +54,12 @@ export function taskStatus(status: string): { label: string; tone: HistoryTone }
     cancelled: { label: "已取消", tone: "muted" }, uploaded: { label: "待启动", tone: "muted" },
   };
   return map[status] || { label: status, tone: "plain" };
+}
+
+/** 分步任务的进度：「评估中 3/9」（完成、部分取到、没取到、出错、跳过都算走过了） */
+export function stepProgress(label: string, steps: { status: string }[]): { label: string; tone: HistoryTone } {
+  const done = steps.filter((s) => s.status !== "pending" && s.status !== "running").length;
+  return { label: steps.length ? `${label} ${done}/${steps.length}` : label, tone: "live" };
 }
 
 /** 失败 / 已取消的份数（「清空失败」用） */

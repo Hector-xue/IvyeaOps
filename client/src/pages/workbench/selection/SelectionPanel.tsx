@@ -16,7 +16,9 @@ import {
 } from "../../../api/selection";
 import Report, { ReportPlaceholder } from "./Report";
 import Compare from "./Compare";
-import { JobStatusPill, StepDots, VerdictPill, fmtInt, fmtNum, fmtPct, scoreTone } from "./ui";
+import { StepDots, VERDICT, fmtInt, fmtNum, fmtPct, scoreTone } from "./ui";
+import { HistoryPanel, type HistoryRow } from "../../../components/ReportHistory";
+import { stepProgress, taskStatus } from "../../../lib/reportHistory";
 import { ALL_SOURCES, allSourcesChoice } from "../../../lib/sourceScope";
 
 const MODES: { value: DiscoverMode; label: string; ph: string }[] = [
@@ -488,46 +490,26 @@ function History({ jobs, cmp, setCmp, onOpen, onDelete, onCompare }: {
     if (cmp.includes(id)) setCmp(cmp.filter((x) => x !== id));
     else if (cmp.length < MAX_PICK) setCmp([...cmp, id]);
   };
+  // 一份一张小卡片（和其它工具的历史一样：components/ReportHistory），勾选框在卡片左上角，总分在右下
   return (
-    <div className="sel-pool">
-      <div className="sel-pool-hd">
-        <b>评估记录</b>
-        <span className="sel-muted">勾 2~{MAX_PICK} 份完成的报告可以并排对比</span>
-        {cmp.length >= 2 && <Button kind="secondary" size="sm" icon="diff" onClick={onCompare}>对比 {cmp.length} 份</Button>}
-      </div>
-      <div className="dsx-table-wrap">
-        <table className="dsx-table sel-hist">
-          <thead>
-            <tr><th aria-label="对比" /><th>细分市场</th><th>结论</th><th className="num">总分</th><th className="num">花费</th><th className="num">时间</th><th aria-label="操作" /></tr>
-          </thead>
-          <tbody>
-            {jobs.map((m) => {
-              const done = m.status === "done";
-              return (
-                <tr key={m.id} onClick={() => onOpen(m.id)}>
-                  <td className="c-pick" onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={cmp.includes(m.id)} disabled={!done || (!cmp.includes(m.id) && cmp.length >= MAX_PICK)}
-                           onChange={() => toggle(m.id)} aria-label={`对比 ${m.title}`} />
-                  </td>
-                  <td className="c-name"><div className="sel-cat">{m.title}</div><div className="sel-muted sel-sub">{m.input.site} · {m.input.keyword || "自动选词"}</div></td>
-                  {/* 状态和结论合一列：完成了只看结论，没完成看进度；失败原因悬停看、点开看全文 */}
-                  <td className="c-meta">{done ? <VerdictPill verdict={m.verdict} />
-                    : m.status === "running" || m.status === "queued" ? <StepDots steps={m.steps} />
-                    : <span title={m.error || undefined}><JobStatusPill status={m.status} /></span>}</td>
-                  <td className="num c-meta">{m.total != null && <span className="sel-mlbl">总分 </span>}{m.total ?? <span className="sel-dsk">—</span>}</td>
-                  <td className="num c-meta">{m.spent ? <><span className="sel-mlbl">扣 </span>{m.spent}<small className="sel-unit"> {m.unit || "点"}</small></> : <span className="sel-dsk">—</span>}</td>
-                  <td className="num c-meta sel-muted-m">{new Date(m.created_at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</td>
-                  <td className="c-act" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" className="sel-icon-btn" title="删除" aria-label={`删除 ${m.title}`} onClick={() => onDelete(m)}>
-                      <Icon name="close" size={14} />
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <HistoryPanel
+      placeholder="搜细分市场、关键词、结论"
+      summary={<><b>评估记录</b><span className="rh-panel-hint">勾 2~{MAX_PICK} 份完成的报告可以并排对比</span></>}
+      actions={cmp.length >= 2 && <Button kind="secondary" size="sm" icon="diff" onClick={onCompare}>对比 {cmp.length} 份</Button>}
+      rows={jobs.map((m): HistoryRow => {
+        const done = m.status === "done";
+        const v = done && m.verdict ? VERDICT[m.verdict] : null;
+        return {
+          key: m.id, title: m.title, site: m.input.site, ts: Date.parse(m.created_at),
+          status: v ? { label: v.label, tone: v.tone === "neutral" ? "muted" : v.tone }
+            : m.status === "running" || m.status === "queued" ? stepProgress(m.status === "queued" ? "排队中" : "评估中", m.steps)
+            : { ...taskStatus(m.status), title: m.error || undefined },
+          facts: [m.input.keyword || "自动选词", m.spent ? `扣 ${m.spent} ${m.unit || "点"}` : ""].filter(Boolean),
+          metric: m.total != null ? { label: "总分", value: String(m.total), tone: scoreTone(m.total) as "good" | "warn" | "bad" } : undefined,
+          select: { checked: cmp.includes(m.id), disabled: !done || (!cmp.includes(m.id) && cmp.length >= MAX_PICK), label: `对比 ${m.title}`, onToggle: () => toggle(m.id) },
+          onOpen: () => onOpen(m.id), onDelete: () => onDelete(m),
+        };
+      })}
+    />
   );
 }

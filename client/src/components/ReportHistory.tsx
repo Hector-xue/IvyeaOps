@@ -151,9 +151,9 @@ export function HistoryPanel({ rows, summary, actions, placeholder }: {
   );
 }
 
-/** 只要条目、不要外框（专项分析卡片里的「最近的报告」「分析历史」：标题和展开按钮各卡片自己有） */
+/** 只要条目、不要外框（专项分析卡片里的「最近的报告」「分析历史」：标题和展开按钮各卡片自己有）；一份一张小卡片 */
 export function HistoryList({ rows }: { rows: HistoryRow[] }) {
-  return <div className="rh-list">{rows.map((r) => <Row key={r.key} r={r} grouped={false} />)}</div>;
+  return <div className="rh-grid rh-list">{rows.map((r) => <Row key={r.key} r={r} grouped={false} />)}</div>;
 }
 
 function Row({ r, grouped = true }: { r: HistoryRow; grouped?: boolean }) {
@@ -162,14 +162,19 @@ function Row({ r, grouped = true }: { r: HistoryRow; grouped?: boolean }) {
          aria-current={r.active || undefined} onClick={r.onOpen}
          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.onOpen(); } }}>
       <div className="rh-r1">
+        {r.select && (
+          <input type="checkbox" className="rh-pick" checked={r.select.checked} disabled={r.select.disabled} aria-label={r.select.label}
+                 onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onChange={r.select.onToggle} />
+        )}
         {(r.badge || r.mode) && <span className={"rh-mode " + (r.mode || "tag")}>{r.badge || (r.mode === "asin" ? "ASIN" : "词")}</span>}
         <b title={r.title}>{r.title}</b>
         <time dateTime={new Date(r.ts).toISOString()} title={new Date(r.ts).toLocaleString()}>{timeLabel(r.ts, Date.now(), grouped)}</time>
       </div>
       <div className="rh-r2">
         {r.site && <span className="rh-site"><img src={FLAG_URL(r.site)} alt="" />{r.site}</span>}
-        {r.status && <span className={"rh-st t-" + r.status.tone}>{r.status.label}</span>}
-        {r.facts.length > 0 && <span className="rh-facts" title={r.facts.join(" · ")}>{r.facts.join(" · ")}</span>}
+        {r.status && <span className={"rh-st t-" + r.status.tone} title={r.status.title}>{r.status.label}</span>}
+        <span className="rh-facts" title={r.facts.join(" · ") || undefined}>{r.facts.join(" · ")}</span>
+        {r.metric && <span className={"rh-metric t-" + (r.metric.tone || "plain")}><small>{r.metric.label}</small>{r.metric.value}</span>}
         {r.onDelete && !r.live && (
           <button type="button" className="rh-del" aria-label={`删除「${r.title}」`} title="删除"
                   onClick={(e) => { e.stopPropagation(); r.onDelete!(); }} onKeyDown={(e) => e.stopPropagation()}>
