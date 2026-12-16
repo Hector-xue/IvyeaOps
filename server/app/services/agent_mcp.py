@@ -21,12 +21,15 @@ from typing import Any
 
 # 与 hermes_config_sync 用同一个解析规则，两处不能对同一个文件有不同理解。
 from app.services.hermes_config_sync import _agent_mcp_file  # noqa: PLC2701
+from app.services.shared_layer.endpoint import SERVER_NAME as _RELAY
+from app.services.source_builtins import MANAGED_SERVERS as _SYNCED
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
-# 这几台由「系统配置 → 数据源」的密钥自动同步进来（sync_agent_mcp）。删掉后
-# 下次保存设置又会回来 —— UI 得把这件事说清楚，否则用户会以为删除失败。
-MANAGED_SERVERS = {"sorftime", "sif_mcp", "sellersprite"}
+# 这几台由「系统配置 → 数据源」的密钥自动同步进来（sync_agent_mcp），外加接了自定义数据源时
+# 同步进来的数据源中转（ivyea-ops，sync_agent_relay）。删掉后下次保存设置又会回来 ——
+# UI 得把这件事说清楚，否则用户会以为删除失败。名单只在 source_catalog 登记一处。
+MANAGED_SERVERS = set(_SYNCED) | {_RELAY}
 
 TRANSPORTS = ("http", "sse", "stdio")
 

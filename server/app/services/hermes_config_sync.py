@@ -237,6 +237,64 @@ def _write_env_file(env: Dict[str, str]) -> None:
     tmp.replace(_HERMES_ENV)
 
 
+RELAY_AGENT_ID = "ivyea-relay"
+
+
+def sync_agent_relay() -> bool:
+    """接了自定义数据源（Helium 10、西柚这类）时，把 ops 的数据源中转挂进 IvyeaAgent 的 MCP。
+
+    别家智能体经 ops 共享层（``ivyea_datasource_call``）用得到自定义源；IvyeaAgent 的共享层是
+    「内置」的，只挂了 Sorftime / 卖家精灵 / SIF 这几台直连 —— 自定义源它一直调不到（2026-12-16 发现）。
+    密钥（含 Helium 10 会过期续期的登录令牌）都留在 ops，这里只写一个本机只读令牌。
+
+    - 没有启用着的自定义源：不挂；之前我们挂过的就撤掉。**没接自定义源的老用户什么都不变。**
+    - 用户自己配了同名的 ``ivyea-ops``（没带我们的标记）：不碰。
+    返回这次有没有改文件。
+    """
+    from app.services import custom_source_registry
+    from app.services.shared_layer import endpoint
+
+    path = _agent_mcp_file()
+    try:
+        cfg = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    except Exception:
+        cfg = {}
+    if not isinstance(cfg, dict):
+        cfg = {}
+    servers = cfg.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        servers = cfg["mcpServers"] = {}
+    name = endpoint.SERVER_NAME
+    current = servers.get(name)
+    ours = isinstance(current, dict) and current.get("managedBy") == "ivyea-ops"
+    need = any(item.get("enabled", True) for item in custom_source_registry.list_all(redact=True))
+
+    if not need:
+        if not ours:
+            return False
+        del servers[name]
+        endpoint.forget(RELAY_AGENT_ID)
+    else:
+        if current is not None and not ours:
+            return False
+        token = endpoint.token_for(RELAY_AGENT_ID, "IvyeaAgent 数据源中转", scopes=("read",))
+        want = {"transport": "http", "url": endpoint.local_url(),
+                "headers": {"Authorization": f"Bearer {token}"},
+                "trusted": True, "readOnly": True, "managedBy": "ivyea-ops"}
+        if current == want:
+            return False
+        servers[name] = want
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), "utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    tmp.replace(path)
+    return True
+
+
 # ── Public entry point ────────────────────────────────────────────────────────
 
 def on_settings_saved(updates: Dict[str, Any]) -> None:
@@ -267,3 +325,9 @@ def on_settings_saved(updates: Dict[str, Any]) -> None:
         sync_agent_mcp(updates)
     except Exception as exc:  # noqa: BLE001
         _log.warning("ivyea-agent mcp sync failed: %s", exc)
+
+    # 自定义数据源（存在 custom_data_sources 里）经 ops 中转给 IvyeaAgent。开机重放时也走这里。
+    try:
+        sync_agent_relay()
+    except Exception as exc:  # noqa: BLE001
+        _log.warning("ivyea-agent 数据源中转同步失败: %s", exc)

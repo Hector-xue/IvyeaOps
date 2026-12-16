@@ -84,3 +84,27 @@ export async function fixSourceProblem(key: string): Promise<AutofixJob> {
   const { data } = await api.post<AutofixJob>("/connections/source-health/fix", { key }, { timeout: 120000 });
   return data;
 }
+
+/** 一个数据源（内置的几家 + 自己接的 Helium 10 / 西柚等）。后端 services/source_catalog.py 是唯一来源。 */
+export interface DataSource {
+  id: string;
+  label: string;
+  kind: "builtin" | "custom";
+  use: string;
+  /** 授权方式，人话：API Key / 账号登录授权 / 请求头令牌 … */
+  auth: string;
+  /** null = 光看本地配置判断不了（亚马逊：凭据在 IvyeaAgent 那边） */
+  configured: boolean | null;
+  enabled: boolean;
+  status: "ok" | "bad" | "unset" | "set" | "unknown" | "off";
+  status_label: string;
+  detail?: string;
+  checked_at?: number;
+  /** 智能体怎么用得到：IvyeaAgent 是 direct:<MCP 服务器名> / native（自带）/ relay（经 ivyea-ops 中转）/ none；别家只有 relay / none */
+  agent: { ivyea: string; others: "relay" | "none" };
+}
+
+export async function listDataSources(): Promise<{ items: DataSource[]; checking: string[] }> {
+  const { data } = await api.get<{ items: DataSource[]; checking: string[] }>("/connections/sources");
+  return data;
+}

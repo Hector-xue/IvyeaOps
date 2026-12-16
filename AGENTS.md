@@ -155,6 +155,9 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   别各写一份文案或判定；选某一家 = 只用那一家，不许悄悄扣别家额度（ADR-0072）。
 - **Sorftime 返回里的 `doc` 说明会过期，以 `data` 的实际形状为准**：`category_trend` 换成扁平数组后 doc 还写「yyyyMM=N」
   （ADR-0078）。接口变了先在连接中心点「让智能体修」，它会带上真实返回；修完点「重新检查」只查那一条。
+- **「有哪些数据源」只认 `source_builtins`（名单）+ `source_catalog`（汇总）**：别在页面或服务里再写一份数据源名单
+  （授权页写死四家，后来接的 Helium 10、西柚哪儿都不出现，ADR-0079）。自己接的数据源 IvyeaAgent 经 `ivyea-ops` 只读中转用，
+  密钥不抄进 `mcp.json`。朱墨把表头转等宽大写：表头别放英文产品名。
 - **懒加载的大块内容 + 改滚动位置 = 小心浏览器滚动锚定**：技能编辑器长高时页面被原生锚定推走 1777 像素，脚本里一次滚动都没有
   （ADR-0078）。排查时给 scrollTop / scrollBy / scrollIntoView / focus 打桩，全无调用就是锚定；用 `overflow-anchor: none` 收口。
 - **改 `custom_source_presets` 的提示即对已接入的源生效**（`runtime_spec` 只加不改）；要修已存映射里错的那项得重新自动配置。

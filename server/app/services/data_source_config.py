@@ -96,16 +96,28 @@ def configured_sources(surface: str = "market") -> Dict[str, Any]:
     return {"sources": cross_source.configured(surface)}
 
 
+def _sync_relay() -> None:
+    """自定义源增删 / 启停后，IvyeaAgent 的数据源中转跟着挂上或撤掉（旁路，失败不影响保存）。"""
+    try:
+        from app.services.hermes_config_sync import sync_agent_relay
+        sync_agent_relay()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).warning("IvyeaAgent 数据源中转同步失败", exc_info=True)
+
+
 def save_source(body: SourceBody) -> Dict[str, Any]:
     try:
-        return {"source": _registry.save(body.source)}
+        saved = _registry.save(body.source)
     except _registry.RegistryError as exc:
         raise ServiceError(400, str(exc)) from exc
+    _sync_relay()
+    return {"source": saved}
 
 
 def delete_source(slug: str) -> Dict[str, Any]:
     if not _registry.delete(slug):
         raise ServiceError(404, "该数据源不存在")
+    _sync_relay()
     return {"ok": True}
 
 

@@ -24,6 +24,18 @@ async def list_connections(_u: str = Depends(require_user)) -> Dict[str, Any]:
     return {"items": snap["items"], "checking": conn.checking()}
 
 
+@router.get("/connections/sources")
+async def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
+    """全部数据源（内置 + 自己接的）：填没填、上次检查好不好、智能体怎么用得到。不含密钥。"""
+    import asyncio
+
+    from app.services import source_catalog
+    # 和 /connections 一样：检查结果过期了就在后台浅查（市场数据只列工具清单，不花点），前端过几秒再拉
+    stale = [c for c in conn.snapshot()["stale"] if c in ("market", "lingxing", "amazon")]
+    conn.start_background_refresh(stale)
+    return {"items": await asyncio.to_thread(source_catalog.catalog), "checking": conn.checking()}
+
+
 # ── 数据源健康（接口契约 / 实测 / 运行时漂移，见 services/source_health.py、source_canary.py）──
 
 def _health_view() -> Dict[str, Any]:

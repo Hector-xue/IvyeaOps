@@ -337,6 +337,29 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/connections/source-health/fix", () => FIX_JOB("running")],
   ["/connections/source-health/recheck", () => ((SH.fixed = true), { ...SH_VIEW(), result: { tool: "category_trend", ok: true } })],
   ["/connections/source-health", SH_VIEW],
+  // 智能体的 MCP（server/app/services/agent_mcp.list_servers）：地址长的那台在手机上要能在卡片里横滑，页面本身不横向溢出
+  ["/ivyea-agent/mcp/servers", { ok: true, managed: ["ivyea-ops", "sorftime", "sif_mcp", "sellersprite"], claude_servers: [{ name: "ivyea-ops", transport: "http", spec: {} }], servers: [
+    { name: "ivyea-ops", transport: "http", trusted: true, managed: true, has_data_source: false, spec: { url: "http://127.0.0.1:8001/api/mcp" } },
+    { name: "lingxing", transport: "http", trusted: false, managed: false, has_data_source: false, spec: { url: "https://openmcp.lingxing.com/mcp-servers/lingxing-mcp" } },
+    { name: "sorftime", transport: "http", trusted: true, managed: true, has_data_source: false, spec: { url: "https://mcp.sorftime.com?key=***" } },
+  ] }],
+  // 数据源总清单（server/app/services/source_catalog.py）：内置几家 + 自己接的 Helium 10 / 西柚
+  ["/connections/sources", { checking: [], items: [
+    { id: "sorftime", label: "Sorftime", kind: "builtin", use: "市场调研、关键词、类目、评论", auth: "API Key", configured: true, enabled: true,
+      status: "ok", status_label: "可用", agent: { ivyea: "direct:sorftime", others: "relay" } },
+    { id: "sellersprite", label: "卖家精灵", kind: "builtin", use: "选品与流量词", auth: "API Key", configured: true, enabled: true,
+      status: "bad", status_label: "凭证错误", detail: "密钥不合法（卖家精灵 MCP 拒绝该 key）", agent: { ivyea: "direct:sellersprite", others: "relay" } },
+    { id: "sif", label: "SIF", kind: "builtin", use: "关键词与流量补充数据", auth: "MCP 密钥", configured: false, enabled: true,
+      status: "unset", status_label: "未配置", agent: { ivyea: "none", others: "none" } },
+    { id: "lingxing", label: "领星 ERP", kind: "builtin", use: "店铺、广告、利润数据（写操作另有开关）", auth: "OpenAPI 应用凭证", configured: true, enabled: true,
+      status: "ok", status_label: "可用", agent: { ivyea: "direct:lingxing", others: "none" } },
+    { id: "amazon", label: "亚马逊官方 API", kind: "builtin", use: "店铺订单、库存、广告（实时）", auth: "卖家授权", configured: null, enabled: true,
+      status: "unknown", status_label: "还没检查过", agent: { ivyea: "native", others: "none" } },
+    { id: "custom:helium10", label: "Helium 10", kind: "custom", use: "ASIN 监控卡片、关键词监控卡片、关键词采集、ASIN 采集 等 8 项", auth: "账号登录授权",
+      configured: true, enabled: true, status: "ok", status_label: "可用", agent: { ivyea: "relay", others: "relay" } },
+    { id: "custom:xydc-mcp", label: "西柚", kind: "custom", use: "ASIN 监控卡片、关键词监控卡片、关键词采集、ASIN 采集 等 9 项", auth: "请求头令牌",
+      configured: true, enabled: true, status: "ok", status_label: "可用", agent: { ivyea: "relay", others: "relay" } },
+  ] }],
   ["/autofix/status", { enabled: false, job: null }],
   ["/autofix/fx0000000001", () => FIX_JOB("diagnosed")],
   // 「自动」= 跟随全局智能体（audit_runner._auto_label）；后端的标签原样显示

@@ -422,7 +422,11 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-table-wrap { overflow-x: auto; }
 /* 卡片里最后一块是横滑表格时，滚动容器自己按卡片圆角裁切（否则末行的直角会从圆角里漏出来） */
 .dsx-card > .dsx-card-bd:last-child > .dsx-table-wrap:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-.dsx-card.flush > .dsx-card-bd:last-child { border-radius: 0 0 12px 12px; }
+.dsx-card.flush > .dsx-card-bd:last-child { border-radius: 0 0 var(--x-r-card) var(--x-r-card); }
+/* 卡片里最后一块是没包横滑容器的表格：首列为了横滑固定带了卡片底色（直角），会从卡片圆角里漏出一个角
+   （能力市场「数据源授权」左下角，2026-12-16）。末行两头的格子跟着卡片圆角走（表格是 border-collapse: separate，格子能圆角）。 */
+.dsx-card > .dsx-card-bd:last-child > .dsx-table:last-child > tbody > tr:last-child > td:first-child { border-bottom-left-radius: var(--x-r-card); }
+.dsx-card > .dsx-card-bd:last-child > .dsx-table:last-child > tbody > tr:last-child > td:last-child { border-bottom-right-radius: var(--x-r-card); }
 /* 能横滑时右缘给一道渐隐阴影提示（background-attachment: local 的滚动阴影写法，滑到头自动消失） */
 .dsx-table-wrap {
   background:
@@ -1174,9 +1178,31 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .capx-segrow { display: flex; align-items: center; gap: 12px; }
 .capx-seg-hint { font-size: 13px; color: var(--x-ink-3); }
 .capx-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; font-style: normal; color: var(--x-brand); background: var(--x-brand-soft); }
-.capx-tcard { background: var(--x-card); border: 1px solid var(--x-line) !important; border-radius: var(--x-r-card); box-shadow: var(--x-shadow); overflow: hidden; }
-.capx-tcard > thead > tr > th:first-child { border-top-left-radius: var(--x-r-card); }
-.capx-tcard > thead > tr > th { border-top: 0; }
+.capx-src-detail { margin-top: 4px; font-size: 12px; color: var(--x-ink-3); max-width: 340px; line-height: 1.5; }
+.capx-checking { color: var(--x-ink-3); }
+.capx-src-table td { vertical-align: top; }
+.capx-src-table td:nth-child(2) { min-width: 220px; }
+.capx-tcard { background: var(--x-card); border: 1px solid var(--x-line) !important; border-radius: var(--x-r-card); box-shadow: var(--x-shadow); overflow-x: auto; overscroll-behavior-x: contain; }
+.capx-tcard > table > thead > tr > th { border-top: 0; }
+.capx-tcard > table > tbody > tr:last-child > td { border-bottom: 0; }
+/* 手机上「数据源授权」每行叠成两行（名字 + 状态 / 能做什么 · 授权方式），不再四列挤成一条一屏高的窄缝 */
+@media (max-width: 640px) {
+  .capx-src-table thead { display: none; }
+  .capx-src-table, .capx-src-table tbody { display: block; }
+  .capx-src-table tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--x-line); }
+  .capx-src-table tr:last-child { border-bottom: 0; }
+  /* 三个 id 级：压过各主题给 td 的发丝线 / 悬停底色（朱墨是 :not(#zm):not(#zm2)），叠起来以后线和底色归到整行 */
+  :root .content .capx-src-table td:not(#a):not(#b):not(#c) { display: block; padding: 0 !important; border: 0 !important; position: static !important; background: none !important; min-width: 0 !important; }
+  .capx-src-table tr:hover { background: color-mix(in srgb, var(--x-ink) 3%, transparent); }
+  .capx-src-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  /* 状态格拆开：胶囊在右上，出错说明占满整行放最下面 */
+  :root .content .capx-src-table td:nth-child(4):not(#a):not(#b):not(#c) { display: contents; }
+  .capx-src-table td:nth-child(4) > .dsx-pill { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; }
+  .capx-src-table td:nth-child(2) { grid-column: 1; grid-row: 2; margin-top: 4px; font-size: 13px; }
+  .capx-src-table td:nth-child(3) { grid-column: 1; grid-row: 3; margin-top: 2px; font-size: 12px; }
+  .capx-src-table td:nth-child(3)::before { content: "授权：" ; }
+  .capx-src-detail { grid-column: 1 / -1; grid-row: 4; max-width: none; color: var(--x-bad); }
+}
 
 /* 卡片：内置技能 / provider（cap-card）、社区技能（mk-card）、技能商店（skx-card）统一一个样子 */
 :root .content :is(.cap-grid, .mk-grid, .skx-grid) { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)) !important; gap: 14px !important; }
@@ -1256,7 +1282,9 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .idx-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .idx-hd h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: 0; }
 .idx-steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--x-ink-3); counter-reset: idx; }
-.idx-steps li { counter-increment: idx; display: inline-flex; align-items: center; gap: 5px; }
+.idx-steps li { counter-increment: idx; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+/* 窄屏四步排不下一行就两两一行，别把「理解需求」挤成一字一行 */
+.idx-steps { flex-wrap: wrap; row-gap: 6px; }
 .idx-steps li::before { content: counter(idx); width: 17px; height: 17px; border-radius: 50%; display: inline-grid; place-items: center; font-family: var(--x-num); font-size: 11px; font-weight: 600; color: var(--x-brand); background: var(--x-brand-soft); }
 .idx-steps li + li::before { margin-left: 8px; }
 :root .content .idx-input:not(#ds-x) { width: 100%; min-height: 128px; border-radius: 10px !important; border: 1px solid var(--x-line-2) !important; background: var(--x-card) !important; font: inherit; font-size: 15px !important; padding: 12px 14px !important; }

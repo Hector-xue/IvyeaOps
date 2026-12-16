@@ -212,7 +212,9 @@ async def _datasource_list(_args: dict) -> Any:
 
 async def _datasource_tools(args: dict) -> Any:
     from . import datasources
-    return {"source": args.get("source"), "tools": await datasources.list_tools(str(args.get("source") or ""))}
+    names = [n.strip() for n in str(args.get("tool") or "").split(",") if n.strip()]
+    return {"source": args.get("source"),
+            **await datasources.list_tools(str(args.get("source") or ""), str(args.get("query") or ""), names or None)}
 
 
 async def _datasource_call(args: dict) -> Any:
@@ -268,8 +270,13 @@ _TOOLS: tuple[Tool, ...] = (
          "read", _keyword_research, "数据"),
     Tool("ivyea_datasource_list", "列出 IvyeaOps 里已配好的数据源（Sorftime、卖家精灵、自建 MCP 等）。",
          _schema(), "read", _datasource_list, "数据"),
-    Tool("ivyea_datasource_tools", "列某个数据源的原生工具清单和参数说明（source 来自 ivyea_datasource_list）。",
-         _schema({"source": {"type": "string"}}, ["source"]), "read", _datasource_tools, "数据"),
+    Tool("ivyea_datasource_tools",
+         "列某个数据源的原生工具（source 来自 ivyea_datasource_list）：默认只给名字、一句说明和参数名（必填带 *），"
+         "可用 query 按词筛；要调某个工具前传 tool=<工具名> 看它的完整参数说明。",
+         _schema({"source": {"type": "string"},
+                  "query": {"type": "string", "description": "按工具名 / 说明里的词筛，空格分隔表示都要有"},
+                  "tool": {"type": "string", "description": "只看这几个工具的完整参数说明，逗号分隔"}}, ["source"]),
+         "read", _datasource_tools, "数据"),
     Tool("ivyea_datasource_call",
          "调用数据源的原生工具取真实数据（密钥由 IvyeaOps 保管，不经过你）。"
          "例：source=sorftime, tool=keyword_detail, arguments={keyword, keyword_support_site}。",

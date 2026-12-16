@@ -242,7 +242,8 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
     if cid == "mail":
         return bool(str(cfg.get("mail_address") or "").strip() and str(_hs.get("mail_password") or "").strip())
     if cid == "market":
-        return any(str(_hs.get(k) or "").strip() for k in ("sorftime_key", "sif_key", "sellersprite_key"))
+        from app.services.source_builtins import MARKET_KEYS
+        return any(str(_hs.get(k) or "").strip() for k in MARKET_KEYS) or bool(_custom_sources())
     if cid == "feishu":
         app = bool(str(cfg.get("alert_app_id") or "").strip() and str(_hs.get("alert_app_secret") or "").strip())
         if app or str(_hs.get("alert_webhook") or "").strip():
@@ -360,24 +361,52 @@ async def _check_amazon(deep: bool) -> Dict[str, Any]:
     return _ok(summary, "；".join(f"{s.get('step')} ✓" for s in steps)[:300], deep=True, steps=steps, **extra)
 
 
-_MARKET_LABEL = {"sorftime_key": "Sorftime", "sif_key": "SIF", "sellersprite_key": "卖家精灵"}
+def _custom_sources() -> List[Dict[str, Any]]:
+    """启用着的自定义数据源（Helium 10、西柚这类）—— 连接配置，含密钥，只在本模块里探测用。"""
+    try:
+        from app.services import custom_source_registry
+        from app.services.source_builtins import BUILTINS
+        merged = {b.custom_id for b in BUILTINS if b.custom_id}   # SIF 自动接成的那条：和内置那家是同一台
+        return [item for item in custom_source_registry.list_all(redact=False)
+                if item.get("enabled", True) and str(item.get("id")) not in merged]
+    except Exception:  # noqa: BLE001 —— 配置读不出来就当没有，内置几家照样查
+        logger.debug("读自定义数据源失败", exc_info=True)
+        return []
+
+
+async def _probe_custom(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """只拉工具清单（不花点数）。账号登录授权的没登录 / 过期了直接说，不去撞 401。"""
+    from app.services import custom_source_mcp
+    if str((cfg.get("auth") or {}).get("mode") or "") == "oauth":
+        from app.services import mcp_oauth
+        st = mcp_oauth.status(str(cfg.get("url") or ""))
+        if not st.get("connected"):
+            return {"ok": False, "detail": "还没登录授权：到系统配置 → 数据源点「登录」"}
+        if st.get("expired"):
+            return {"ok": False, "detail": "登录已过期（401）：到系统配置 → 数据源重新登录一次"}
+    r = await custom_source_mcp.probe(cfg)
+    return {"ok": bool(r.get("count")), "detail": f"能用（{r.get('count')} 个工具）" if r.get("count") else "连上了但一个工具都没列出来"}
 
 
 async def _check_market(deep: bool) -> Dict[str, Any]:
     from app.services import settings_test
-    keys = [k for k in _MARKET_LABEL if str(_hs.get(k) or "").strip()]
-    if not keys:
+    from app.services.custom_source_registry import full_id
+    from app.services.source_builtins import MARKET_KEYS
+    keys = [k for k in MARKET_KEYS if str(_hs.get(k) or "").strip()]
+    customs = _custom_sources()
+    if not keys and not customs:
         return {"ok": None, "configured": False, "checked_at": time.time(), "extra": {}}
     probes = {"sorftime_key": settings_test._probe_sorftime, "sif_key": settings_test._probe_sif,
               "sellersprite_key": settings_test._probe_sellersprite}
-    results = await asyncio.gather(*[probes[k](str(_hs.get(k) or "").strip()) for k in keys],
-                                   return_exceptions=True)
+    jobs = [probes[k](str(_hs.get(k) or "").strip()) for k in keys] + [_probe_custom(c) for c in customs]
+    labels = [(k, MARKET_KEYS[k]) for k in keys] + [(full_id(str(c.get("id"))), str(c.get("name") or c.get("id"))) for c in customs]
+    results = await asyncio.gather(*jobs, return_exceptions=True)
     sources: List[Dict[str, Any]] = []
-    for k, r in zip(keys, results):
+    for (k, label), r in zip(labels, results):
         if isinstance(r, BaseException):
-            r = {"ok": False, "detail": str(r)}
+            r = {"ok": False, "detail": str(r) or type(r).__name__}
         detail = _scrub(r.get("detail") or "")
-        item = {"key": k, "label": _MARKET_LABEL[k], "ok": bool(r.get("ok")), "detail": detail}
+        item = {"key": k, "label": label, "ok": bool(r.get("ok")), "detail": detail}
         if not item["ok"]:
             item["kind"] = classify(detail)
             item["kind_label"] = KIND_LABEL[item["kind"]]
