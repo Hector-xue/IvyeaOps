@@ -1215,7 +1215,8 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .mk-note { font-size: 13px; color: var(--x-warn); }
 .skx-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .skx-group { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
-.skx-groups-title { font-size: 15px; font-weight: 600; margin: 8px 0 12px; }
+.skx-groups-title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin: 8px 0 12px; }
+.skx-groups-title .skx-fold-all { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .skx-n { margin-left: 6px; font-family: var(--x-num); font-size: 12px; font-weight: 500; color: var(--x-ink-3); }
 .skx-cat { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--x-ink-2); }
 .skx-hd { display: flex; align-items: flex-start; gap: 10px; }
@@ -1767,6 +1768,26 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 :root .content .sks-list--grouped { display: block !important; align-self: start; }
 :root .content .sks-cat-group:not(#ds-x) { border: 0 !important; background: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 0 4px !important; min-height: 0 !important; height: auto !important; }
 :root .content .sks-browse-split { align-items: start !important; }
+/* 选中技能后两栏各自滚：左栏列表、右栏编辑器都是一屏高的窗口，点第 40 行编辑器也就在眼前
+   （以前列表跟整页滚、编辑器停在分栏顶上，滚下去点开等于看不见）。手机上一栏放不下两样，选中后只留编辑器。 */
+@media (min-width: 900px) {
+  :root .content .sks-browse-split.has-sel { scroll-margin-top: 88px; }
+  :root .content .sks-browse-split.has-sel > .sks-list,
+  :root .content .sks-browse-split.has-sel > .sks-detail { max-height: calc(100dvh - 112px); overflow-y: auto; overscroll-behavior: contain; }
+  :root .content .sks-browse-split.has-sel > .sks-detail { display: flex; flex-direction: column; }
+}
+@media (max-width: 899px) {
+  :root .content .sks-browse-split.has-sel > .sks-list { display: none !important; }
+  /* 手机上列表收起了，标题栏右边的关闭（×）是唯一的回路：按钮换行，别挤出屏幕 */
+  :root .content .sks-detail-head { flex-wrap: wrap; row-gap: 8px; }
+  :root .content .sks-detail-head .sks-head-right { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+  :root .content .sks-detail-head .n { min-width: 0; overflow-wrap: anywhere; }
+}
+:root .content .sks-fold-all { display: inline-flex; align-items: center; gap: 4px; }
+/* 编辑器是懒加载的，从「加载中」长到两千多像素：浏览器的滚动锚定挑了编辑器下面的元素当锚，把页面往下推同样多
+   （手机上点开后编辑器顶端在屏幕上方 1500 像素，2026-12-16 生产实测：没有任何脚本滚动，纯原生锚定）。
+   选中技能期间整个滚动区不锚定，点开时 SkillBrowse 自己把它拉到眼前。 */
+:root .content:has(.sks-browse-split.has-sel) { overflow-anchor: none; }
 
 /* ── 40. Listing · 视觉套图（vs-*） ─────────────────────────────────── */
 .visual-studio { --vs-radius: 12px; display: flex; flex-direction: column; gap: 16px; }
@@ -2059,7 +2080,7 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .cnx-mkt-row > button { flex: 0 0 auto; }
 .hs-page .cnx-mkt-name { font-size: 13px; color: var(--x-ink-2); }
 
-/* 数据源接口健康（市场数据卡里）：接口清单每天比、金丝雀每周跑，有问题列在这里。 */
+/* 数据源接口健康（市场数据卡里）：接口清单每天比、实测每周跑，有问题列在这里。 */
 .hs-page .cnx-card.is-drift .cnx-card-line { color: var(--x-warn); }
 .hs-page .cnx-health { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin: 4px 0 2px;
   border: 1px solid var(--x-line); border-radius: var(--x-r-card); background: var(--x-wash); }
@@ -2072,11 +2093,14 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-page .cnx-health-list span { color: var(--x-warn); }
 .hs-page .cnx-health-list em { grid-column: 2; font-style: normal; font-size: 12px; color: var(--x-ink-3); }
+.hs-page .cnx-health-acts { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.hs-page .cnx-health-list .cnx-health-note { font-size: 12px; color: var(--x-good); }
+.hs-page .cnx-health-list .cnx-health-note.err { color: var(--x-bad); }
 .hs-page .cnx-health-meta { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--x-ink-3); }
 .hs-page .cnx-health .hs-toggle-line { margin-left: 4px; font-size: 13px; }
 @media (max-width: 640px) {
   .hs-page .cnx-health-list li { grid-template-columns: 1fr; }
-  .hs-page .cnx-health-list em { grid-column: 1; }
+  .hs-page .cnx-health-list em, .hs-page .cnx-health-acts { grid-column: 1; }
 }
 
 /* 折叠项：每一项一张独立的卡，卡和卡之间露出底色。

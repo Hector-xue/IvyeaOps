@@ -1,6 +1,6 @@
 import Icon from "../../components/Icon";
 import { EmptyState, Notice } from "../../components/ds";
-import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { useSearchParams } from "react-router-dom";
 import { listSkills, SkillMeta } from "../../api/skill";
@@ -12,6 +12,7 @@ import SheetSelect from "../../components/SheetSelect";
 // safe even when SkillStudio also imports the same file.
 import "../../styles/skill-studio.css";
 import { errText } from "../../lib/errText";
+import { revealTop } from "../../lib/scrollParent";
 
 // SkillEditor brings in CodeMirror (~240KB gzip) — keep it off the list page.
 const SkillEditor = lazyRetry(() => import("./SkillEditor"));
@@ -95,6 +96,44 @@ export default function SkillBrowse() {
       return next;
     });
 
+  const allCollapsed = grouped.length > 0 && grouped.every(([cat]) => collapsed.has(cat));
+  const toggleAll = () => setCollapsed(allCollapsed ? new Set() : new Set(grouped.map(([cat]) => cat)));
+
+  // 选中一个技能后：两栏各自滚（样式里 .has-sel），把整块拉到可视区顶部，再把左栏滚到选中的那一行。
+  // 以前列表跟着整页滚、编辑器在分栏顶上 —— 列表滚到第 40 行点开，编辑器在屏幕上方三千多像素外，
+  // 看起来像什么都没发生（2026-12-16）。
+  const splitRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selected) return;
+    const narrow = window.matchMedia("(max-width: 899px)").matches;
+    // 手机上选中后列表收起、只剩编辑器，等于换了一页：总是顶到页头下面
+    const reveal = () => revealTop(splitRef.current, 88, narrow);
+    const id = requestAnimationFrame(() => {
+      reveal();
+      const list = listRef.current;
+      const row = list?.querySelector<HTMLElement>(".sks-list-row.active");
+      if (list && row && list.scrollHeight > list.clientHeight) {
+        const r = row.getBoundingClientRect(), l = list.getBoundingClientRect();
+        if (r.top < l.top || r.bottom > l.bottom) list.scrollTop += r.top - l.top - list.clientHeight / 3;
+      }
+    });
+    // 编辑器是懒加载的：「加载中」时页面还短，滚不到位；它长出来后再对齐一次。用户自己动了就不再管
+    const until = Date.now() + 3000;
+    let touched = false;
+    const stop = () => { touched = true; };
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchstart", stop, { passive: true });
+    const ro = new ResizeObserver(() => { if (!touched && Date.now() < until) reveal(); });
+    if (splitRef.current) ro.observe(splitRef.current);
+    return () => {
+      cancelAnimationFrame(id);
+      ro.disconnect();
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchstart", stop);
+    };
+  }, [selected]);
+
   const pickSkill = (name: string) => {
     const next = new URLSearchParams(params);
     next.set("name", name);
@@ -136,14 +175,19 @@ export default function SkillBrowse() {
             ...categories.map((c) => ({ value: c, label: c || "(顶层)" })),
           ]}
         />
+        {grouped.length > 1 && (
+          <button type="button" className="dsx-btn sm ghost sks-fold-all" onClick={toggleAll} aria-pressed={allCollapsed}>
+            <Icon name={allCollapsed ? "chev-down" : "chev-up"} size={13} />{allCollapsed ? "全部展开" : "全部收起"}
+          </button>
+        )}
         <span className="sksx-count">{loading ? "加载中…" : <>共 <b className="dsx-num">{skills.length}</b> 个</>}</span>
       </div>
 
       {err && <Notice tone="bad">{err}</Notice>}
 
       {/* Two-column layout: list + detail */}
-      <div className={"sks-browse-split" + (selected ? " has-sel" : "")}>
-        <div className="sks-list sks-list--grouped">
+      <div ref={splitRef} className={"sks-browse-split" + (selected ? " has-sel" : "")}>
+        <div ref={listRef} className="sks-list sks-list--grouped">
           {!loading && skills.length === 0 ? (
             <EmptyState compact icon="skill" title="没有符合条件的技能" desc="换个关键词，或者清掉分类筛选。" />
           ) : (

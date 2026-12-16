@@ -153,6 +153,10 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   （读 `data-theme`）：验证台曾把迁移版本号写死，被迁移名单覆盖的主题都被换成了新默认。
 - **「全部已接的」只定义一处**：后端 `cross_source.ALL / is_all / all_ids`，前端 `lib/sourceScope`。新报告页要支持就复用，
   别各写一份文案或判定；选某一家 = 只用那一家，不许悄悄扣别家额度（ADR-0072）。
+- **Sorftime 返回里的 `doc` 说明会过期，以 `data` 的实际形状为准**：`category_trend` 换成扁平数组后 doc 还写「yyyyMM=N」
+  （ADR-0078）。接口变了先在连接中心点「让智能体修」，它会带上真实返回；修完点「重新检查」只查那一条。
+- **懒加载的大块内容 + 改滚动位置 = 小心浏览器滚动锚定**：技能编辑器长高时页面被原生锚定推走 1777 像素，脚本里一次滚动都没有
+  （ADR-0078）。排查时给 scrollTop / scrollBy / scrollIntoView / focus 打桩，全无调用就是锚定；用 `overflow-anchor: none` 收口。
 - **改 `custom_source_presets` 的提示即对已接入的源生效**（`runtime_spec` 只加不改）；要修已存映射里错的那项得重新自动配置。
 
 ## 想了解这个项目怎么走到今天

@@ -11,7 +11,7 @@
 1. **接口契约（每天，不花点数）**：拉 ``tools/list``，和 ``CONTRACT`` 登记表比 —— 我们用的接口
    还在不在、我们传的参数它还认不认、有没有新增必填参数。``CONTRACT`` 由守卫测试
    （tests/test_source_health.py）保证和代码里的真实调用一致：新加调用不登记，测试就红。
-2. **金丝雀（每周，约 30 点，默认关）**：用你自己监控的关键词 / ASIN / 类目真调一遍，把结果
+2. **实测（每周，约 30 点，默认关）**：用你自己监控的关键词 / ASIN / 类目真调一遍，把结果
    交给**我们自己的解析函数**，检查该有值的字段是不是有值。返回格式一变当周就知道。
    要花数据源的点数，所以默认关，在连接中心里打开。
 3. **运行时漂移（随时）**：解析函数遇到「接口回了东西，却解析出空」时调 ``drift()`` 记一笔；
@@ -96,7 +96,7 @@ CONTRACT: Dict[str, Dict[str, Any]] = {
     "similar_product_feature": {"params": {"product_name", "amz_site"}, "where": "市场调研"},
     "ali1688_similar_product": {"params": {"search_name"}, "where": "选品的 1688 货源、打法推荐没填成本时的采购价"},
     "patent_search_from_keyword": {"params": {"keyword"}, "where": "选品的专利风险"},
-    "common_usage_query": {"params": set(), "where": "选品的余额显示、金丝雀扣点统计"},
+    "common_usage_query": {"params": set(), "where": "选品的余额显示、实测扣点统计"},
 }
 
 

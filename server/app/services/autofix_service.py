@@ -64,6 +64,7 @@ class Job:
     pre_sha: str = ""             # repo HEAD before apply (for rollback)
     worktree: str = ""
     branch: str = ""
+    prompt: str = ""              # 调用方自己拼好的任务（如数据源接口变了）；空 = 按报错现拼
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -139,8 +140,11 @@ def _build_prompt(err: Dict[str, Any]) -> str:
 
 
 # ── diagnose ───────────────────────────────────────────────────────────────
-async def start_diagnose(error: Dict[str, Any]) -> Dict[str, Any]:
-    """Launch an isolated diagnosis. Refuses if a job is already active."""
+async def start_diagnose(error: Dict[str, Any], prompt: str = "") -> Dict[str, Any]:
+    """Launch an isolated diagnosis. Refuses if a job is already active.
+
+    ``prompt`` 给了就用它（调用方比「接口报错」知道得多，比如数据源健康会带上接口的原始返回），
+    不给就按 ``error`` 现拼通用的排查任务。"""
     global _active, _task
     async with _lock:
         if _is_busy():
@@ -149,7 +153,7 @@ async def start_diagnose(error: Dict[str, Any]) -> Dict[str, Any]:
         det = registry.detect(registry.current_id())
         if not det.installed:
             raise RuntimeError(f"全局智能体 {det.label} 没装，无法启动自动修复")
-        job = Job(id=uuid.uuid4().hex[:12], error=error)
+        job = Job(id=uuid.uuid4().hex[:12], error=error, prompt=prompt)
         _active = job
         _task = asyncio.create_task(_run_diagnose(job), name=f"autofix-{job.id}")
     return job.public()
@@ -174,7 +178,7 @@ async def _run_diagnose(job: Job) -> None:
         backend = registry.current()
         try:
             result = await limits.run_task(backend, TaskRequest(
-                prompt=_build_prompt(job.error), cwd=str(wt), write=True, timeout=_DIAGNOSE_TIMEOUT_S))
+                prompt=job.prompt or _build_prompt(job.error), cwd=str(wt), write=True, timeout=_DIAGNOSE_TIMEOUT_S))
         except AgentError as exc:
             if exc.kind == "timeout":
                 raise RuntimeError(f"修复超时（>{_DIAGNOSE_TIMEOUT_S}s），已终止") from exc

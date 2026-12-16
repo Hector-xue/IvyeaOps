@@ -667,3 +667,77 @@ def test_jp_playbook_report_shows_whole_yen(offline):
     assert all("." not in _cell_text(r[3]) for r in bids_rows)                  # 推荐出价
     us = run_kind("playbook", {"query": "yoga mat", "site": "US", "price": "29.99", "cost": "6.5"})
     assert "29.99 USD" in json.dumps(us["doc"], ensure_ascii=False)             # 美元不受影响
+
+
+# ── 评论聚类三种模式（2026-12-16）────────────────────────────────────────────
+
+def test_reviews_mode_is_inferred_from_old_and_agent_params():
+    from app.services.insight import reviews as RV
+    assert RV.validate({"asin": "B07H9PZGSP", "site": "US"})["mode"] == "single"          # 老参数照旧
+    assert RV.validate({"query": "B07H9PZGSP, b08xyz1234"}) == {"mode": "multi", "asins": ["B07H9PZGSP", "B08XYZ1234"], "site": "US"}
+    assert RV.validate({"query": "yoga mat", "site": "uk"}) == {"mode": "category", "query": "yoga mat", "top": 8, "site": "UK"}
+    assert RV.validate({"mode": "category", "query": "3413551", "top": "5"})["top"] == 5
+    assert RV.validate({"mode": "category", "query": "3413551", "top": 7})["top"] == 8    # 只认 5 / 8 / 10
+    with pytest.raises(ValueError, match="至少填 2 个"):
+        RV.validate({"mode": "multi", "asins": ["B07H9PZGSP"]})
+    with pytest.raises(ValueError, match="最多对比 5 个"):
+        RV.validate({"mode": "multi", "asins": [f"B0000000{i:02d}" for i in range(6)]})
+    with pytest.raises(ValueError, match="品类词"):
+        RV.validate({"mode": "category", "query": "  "})
+
+
+def test_reviews_estimate_per_mode():
+    from app.services.insight import reviews as RV
+    assert RV.estimate({"asin": "B07H9PZGSP"}) == 1 + 5 + 5 + 1
+    assert RV.estimate({"asin": "B07H9PZGSP", "site": "IN"}) == 1 + 5 + 5                  # 印度站没有买家声音
+    assert RV.estimate({"mode": "multi", "asins": ["B07H9PZGSP", "B08XYZ1234", "B09XYZ1234"]}) == 3 * 12
+    assert RV.estimate({"mode": "category", "query": "yoga mat", "top": 8}) == 1 + 10 + 8 * (5 + 1)
+    assert RV.estimate({"mode": "category", "query": "3413551", "top": 5}) == 10 + 5 * 6     # nodeId 不用找类目
+
+
+def test_reviews_spread_samples_every_product():
+    from app.services.insight import reviews as RV
+    owners = ["a"] * 5 + ["b"] + ["c"] * 2
+    got = RV.spread(owners, 4)
+    assert len(got) == 4 and {owners[i] for i in got} == {"a", "b", "c"}
+    assert RV.spread(owners, 99) == list(range(8))
+
+
+def test_reviews_matrix_counts_per_product_and_width():
+    from app.services.insight import reviews as RV
+    rows = [{"star": 1.0, "title": "", "content": ""}] * 6
+    owners = ["A", "A", "A", "B", "B", "C"]
+    data = {"topics": ["滑", "味"], "tags": {"n0": ["滑"], "n1": ["滑"], "n2": ["味"], "n3": ["滑"], "n4": ["滑", "味"], "n5": ["编的"]}}
+    mx = RV.matrix(rows, owners, "n", data, ["A", "B", "C"])
+    slide = next(t for t in mx if t["topic"] == "滑")
+    assert slide["count"] == 4 and slide["wide"] == 2                                   # A、B 各 2 条，C 没有
+    assert slide["per"]["A"] == {"count": 2, "share": 66.7} and slide["per"]["C"] == {"count": 0, "share": 0.0}
+    assert mx[0]["topic"] == "滑"                                                        # 波及广的排前面
+
+
+def test_deep_reviews_multi_compares_on_one_topic_set(offline):
+    res = run_kind("deep_reviews", {"mode": "multi", "asins": ["B07H9PZGSP", "B08XYZ1234", "B09XYZ1234"], "site": "US"})
+    doc = res["doc"]
+    rows = section(doc, "neg")["blocks"][0]["rows"]
+    # 3 × 40 条 > 一批：先归纳主题再分批标；每个 ASIN 一列，每列条数加起来就是它的 40 条差评
+    def count(c):                                         # 格子下面写着「N 条」，没有就是 0
+        return int(c["sub"].split()[0]) if c.get("sub") else 0
+    for col in (2, 3, 4):                                 # 0 主题、1 波及、2~4 三个 ASIN
+        assert sum(count(r[col]) for r in rows) == 40
+    assert doc["verdict"]["label"].startswith("共性差评") and res["spent"] == 36
+    assert "AI 编出来的主题" not in all_renders(doc)
+    assert sum(1 for x in FakeSession.log if x["tool"] == "product_reviews") == 6
+
+
+def test_deep_reviews_category_maps_pain_points_across_top_products(offline):
+    res = run_kind("deep_reviews", {"mode": "category", "query": "yoga mat", "top": 5, "site": "US"})
+    doc = res["doc"]
+    goods = section(doc, "goods")["blocks"][0]["rows"]
+    assert 2 <= len(goods) <= 5
+    tools = [x["tool"] for x in FakeSession.log]
+    assert tools.count("category_products") == 1 and tools.count("category_search_from_product_name") == 1
+    assert sum(1 for x in FakeSession.log if x["tool"] == "product_reviews" and x["args"]["review_type"] == "Negative") == len(goods)
+    assert all(x["args"].get("review_type") != "Positive" for x in FakeSession.log if x["tool"] == "product_reviews")
+    pain = section(doc, "pain")["blocks"][0]["rows"]
+    assert pain and all(r[1]["v"].endswith(f"/{len(goods)}") for r in pain)
+    assert doc["title"].startswith("类目痛点：") and "AI 编出来的主题" not in all_renders(doc)

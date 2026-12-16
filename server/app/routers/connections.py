@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from app.core.security import require_admin, require_user
 from app.services import connections as conn
@@ -23,24 +24,63 @@ async def list_connections(_u: str = Depends(require_user)) -> Dict[str, Any]:
     return {"items": snap["items"], "checking": conn.checking()}
 
 
-# ── 数据源健康（接口契约 / 金丝雀 / 运行时漂移，见 services/source_health.py、source_canary.py）──
+# ── 数据源健康（接口契约 / 实测 / 运行时漂移，见 services/source_health.py、source_canary.py）──
+
+def _health_view() -> Dict[str, Any]:
+    """状态 + 每条问题能不能单独重新检查（接口清单类重比清单；每周实测覆盖到的接口只调它一个）。"""
+    from app.services import source_canary, source_health
+    st = source_health.status("sorftime")
+    tools = source_canary.check_tools()
+    for p in st["problems"]:
+        p["recheck"] = p.get("kind") == "contract" or p.get("tool") in tools
+    return st
+
 
 @router.get("/connections/source-health")
 async def source_health_status(_u: str = Depends(require_user)) -> Dict[str, Any]:
-    from app.services import source_health
-    return source_health.status("sorftime")
+    return _health_view()
 
 
 @router.post("/connections/source-health/check")
 async def source_health_check(canary: bool = False, _u: str = Depends(require_admin)) -> Dict[str, Any]:
-    """立刻比一次接口清单（不花点）；canary=true 时再跑一次金丝雀（约 30 点）。"""
+    """立刻比一次接口清单（不花点）；canary=true 时再跑一次每周实测（约 30 点）。"""
     from app.services import source_canary, source_health
     if not source_health.configured("sorftime"):
         raise HTTPException(status_code=400, detail="还没配 Sorftime Key")
     await source_canary.check_contract("sorftime")
     if canary:
         await source_canary.run_canary("sorftime")
-    return source_health.status("sorftime")
+    return _health_view()
+
+
+class _ProblemKey(BaseModel):
+    key: str
+
+
+@router.post("/connections/source-health/recheck")
+async def source_health_recheck(body: _ProblemKey, _u: str = Depends(require_admin)) -> Dict[str, Any]:
+    """只重新检查一条（修完确认用）：接口清单类不花点，其余只真调这一个接口。"""
+    from app.services import source_canary, source_health
+    if not source_health.configured("sorftime"):
+        raise HTTPException(status_code=400, detail="还没配 Sorftime Key")
+    try:
+        res = await source_canary.recheck("sorftime", body.key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {**_health_view(), "result": res}
+
+
+@router.post("/connections/source-health/fix")
+async def source_health_fix(body: _ProblemKey, _u: str = Depends(require_admin)) -> Dict[str, Any]:
+    """让全局智能体改解析：备齐接口的真实返回和调用点，交给自动修复（隔离副本里改，人看过再合并）。
+    这是用户自己点的，不受「报错时自动弹出修复」那个开关管。"""
+    from app.services import source_fix
+    try:
+        return await source_fix.start(body.key)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
 
 
 @router.post("/connections/{cid}/check")

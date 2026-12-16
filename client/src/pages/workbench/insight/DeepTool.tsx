@@ -5,7 +5,7 @@
    数字全由程序从所选数据源算出（server/app/services/insight/deep.py），这里只收参数、摆结果。
    数据源选项来自 /insight/kinds：每种分析自己声明能用哪几家，不能用的也列出来、灰掉、写明为什么。 */
 import { useEffect, useMemo, useState } from "react";
-import { Button, Notice } from "../../../components/ds";
+import { Button, Notice, Segmented } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import SheetSelect from "../../../components/SheetSelect";
 import { marketplaceOptions } from "../../../lib/marketplaces";
@@ -36,6 +36,15 @@ const STYLES = [
 ];
 
 
+/** 评论聚类的三种模式：一个 ASIN 看自己；几个 ASIN 同一套主题横向比；类目 TOP 商品的痛点地图（服务端 insight/reviews.py）。 */
+type ReviewMode = "single" | "multi" | "category";
+const REVIEW_MODES: { value: ReviewMode; label: string; hint: string }[] = [
+  { value: "single", label: "单个 ASIN", hint: "差评、好评各一页，分主题数占比" },
+  { value: "multi", label: "多个 ASIN", hint: "自己的 + 竞品，同一套主题横向比谁的问题更突出" },
+  { value: "category", label: "类目", hint: "取类目 BestSeller 前几名的差评，看哪些痛点是品类通病" },
+];
+const TOPS = [5, 8, 10];
+
 export function asinList(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/[\s,，;；]+/)) {
@@ -59,6 +68,9 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
   const [recent, setRecent] = useState<InsightJobMeta[] | null>(null);
   const [source, setSource] = useState("sorftime");
   const [agent, setAgent] = useState("");                // "" = 跟随全局智能体
+  const [reviewMode, setReviewMode] = useState<ReviewMode>("single");
+  const [catQuery, setCatQuery] = useState("");
+  const [top, setTop] = useState("8");
   const opts = useInsightOptions();
   const kindDef = useInsightKind(kind);
   const sources = kindDef?.sources;
@@ -72,8 +84,10 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
     const common = { site, source, agent };
     if (kind === "deep_keyword") return { ...common, keyword: keyword.trim(), asin: asin.trim().toUpperCase() };
     if (kind === "deep_listing") return { ...common, asins, fields, style };
+    if (kind === "deep_reviews" && reviewMode === "multi") return { ...common, mode: "multi", asins };
+    if (kind === "deep_reviews" && reviewMode === "category") return { ...common, mode: "category", query: catQuery.trim(), top: Number(top) };
     return { ...common, asin: asin.trim().toUpperCase() };
-  }, [kind, keyword, asin, asins, site, fields, style, source, agent]);
+  }, [kind, keyword, asin, asins, site, fields, style, source, agent, reviewMode, catQuery, top]);
 
   // 参数够了才能开始；不够时说清差什么
   const missing = (() => {
@@ -90,6 +104,13 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
       if (!fields.length) return "至少选一个要改写的字段";
       return "";
     }
+    if (kind === "deep_reviews" && reviewMode === "multi") {
+      if (asins.length < 2) return "至少填 2 个 ASIN";
+      if (asins.length > MAX_ASINS) return `一次最多 ${MAX_ASINS} 个 ASIN`;
+      const bad = asins.find((a) => !ASIN_RE.test(a));
+      return bad ? `「${bad}」不是 10 位 ASIN` : "";
+    }
+    if (kind === "deep_reviews" && reviewMode === "category") return catQuery.trim() ? "" : "填品类词、类目 nodeId 或一个 ASIN";
     if (!asin.trim()) return "填一个 ASIN";
     if (!ASIN_RE.test(asin.trim().toUpperCase())) return "ASIN 应为 10 位字母数字";
     return "";
@@ -154,6 +175,13 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
   return (
     <div className="ins-tool">
       <div className="ins-form">
+        {kind === "deep_reviews" && (
+          <div className="ins-mode">
+            <Segmented<ReviewMode> size="sm" value={reviewMode} onChange={setReviewMode}
+              options={REVIEW_MODES.map((m) => ({ value: m.value, label: m.label }))} />
+            <span className="sel-muted">{REVIEW_MODES.find((m) => m.value === reviewMode)?.hint}</span>
+          </div>
+        )}
         {kind === "deep_listing" ? (
           <>
             <textarea className="inp ins-asins" value={asinsText} rows={3} onChange={(e) => setAsinsText(e.target.value)}
@@ -174,6 +202,24 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
               <SheetSelect className="inp" value={style} onChange={setStyle} style={{ width: 120 }} title="改写风格" options={STYLES} />
             </div>
           </>
+        ) : kind === "deep_reviews" && reviewMode !== "single" ? (
+          reviewMode === "multi" ? (
+            <>
+              <textarea className="inp ins-asins" value={asinsText} rows={3} onChange={(e) => setAsinsText(e.target.value)}
+                        placeholder={`2~${MAX_ASINS} 个 ASIN（自己的 + 竞品），每行一个或逗号分隔`} />
+              <div className="sel-find-row">
+                <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点" options={marketplaceOptions(SITES)} />
+              </div>
+            </>
+          ) : (
+            <div className="sel-find-row">
+              <input className="inp sel-q" value={catQuery} maxLength={120} onChange={(e) => setCatQuery(e.target.value)} onKeyDown={enter}
+                     placeholder="品类词（yoga mat）、类目 nodeId，或一个 ASIN 用它的类目" />
+              <SheetSelect className="inp" value={top} onChange={setTop} style={{ width: 120 }} title="取 BestSeller 前几名"
+                           options={TOPS.map((n) => ({ value: String(n), label: `前 ${n} 名` }))} />
+              <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点" options={marketplaceOptions(SITES)} />
+            </div>
+          )
         ) : (
           <div className="sel-find-row">
             {kind === "deep_keyword" && (

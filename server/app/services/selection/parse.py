@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, List, Optional, Tuple
+from datetime import date
 
 from app.services.sorftime_service import rows as _rows, record as _record, unwrap as _unwrap
 
@@ -184,17 +185,29 @@ def extended_report(payload: Any) -> Dict[str, Any]:
     }
 
 
-def category_trend(payload: Any) -> List[Tuple[str, float]]:
-    """["2024-12=306590", …] → [("2024-12", 306590.0), …]，按月份排序。"""
+def category_trend(payload: Any, today: Optional[date] = None) -> List[Tuple[str, float]]:
+    """类目 Top100 月销走势 → [("2024-12", 306590.0), …]，按月份排序，**去掉还没过完的当月**。
+
+    Sorftime 返回过两种形状（2026-12 发现它悄悄换了，自己的 doc 还写着旧的「yyyyMM=N」）：
+      · 旧：["2024-12=306590", …]（也认 "202412=306590"）
+      · 新：扁平数组 [202412, 113552, 202501, 46626, …]（数字或字符串，月份和值交替）
+    当月只有半个月的量（12/16 取到的 12 月是去年同月的四成），留着会把「最近 3 个月同比」算低一大截。
+    """
     data = _unwrap(payload)
+    if not isinstance(data, list):
+        return []
     out: List[Tuple[str, float]] = []
-    for item in data if isinstance(data, list) else []:
-        m = re.match(r"^\s*(\d{4})-(\d{2})\s*=\s*(-?[\d.]+)\s*$", str(item))
-        if m:
-            v = float(m.group(3))
-            if v >= 0:
-                out.append((f"{m.group(1)}-{m.group(2)}", v))
-    return sorted(out)
+    if any("=" in str(x) for x in data):
+        for item in data:
+            m = re.match(r"^\s*(\d{4})-?(\d{2})\s*=\s*(-?[\d.]+)\s*$", str(item))
+            if m:
+                v = float(m.group(3))
+                if v >= 0:
+                    out.append((f"{m.group(1)}-{m.group(2)}", v))
+    else:
+        out = flat_month_series(data)
+    cur = (today or date.today()).strftime("%Y-%m")
+    return sorted(x for x in out if x[0] < cur)
 
 
 def flat_month_series(flat: Any) -> List[Tuple[str, float]]:

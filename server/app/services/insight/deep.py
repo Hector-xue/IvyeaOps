@@ -11,27 +11,10 @@ import re
 from typing import Any, Dict, List, Optional
 
 from app.services.insight import ai, common as C, deep_inputs as DI, doc as D, fetch, jobs, keyword_sources, metrics as M
-from app.services.insight.market import _build_keyword, _insert_ai
-from app.services.selection import parse as SP
+from app.services.insight.market import _build_keyword
+from app.services.insight.deep_shared import finish as _finish, interpret as _interpret
 
 MODULE = "tools"   # 深度分析属于「分析工具」板块，按这个权限放行
-
-
-def _finish(ctx: jobs.Ctx, doc: Dict[str, Any], facts: Dict[str, Any], res: Dict[str, Any], site: str,
-            calls: List[Dict[str, Any]], spent: int, after_key: str = "verdict", extra: Optional[List[str]] = None,
-            source: str = "sorftime") -> Dict[str, Any]:
-    src = keyword_sources.get(source)
-    _insert_ai(doc, res, after_key=after_key)
-    doc["sections"].append(C.declaration(src.label, spent, calls, extra, unit=src.unit))
-    doc["meta"] = f"数据源 {src.label} · 站点 {site} · 约扣 {spent} {src.unit}" + (f" · AI {res['provider']}" if res.get("provider") else "")
-    return {"doc": doc, "facts": facts, "ai": res, "calls": calls, "spent": spent}
-
-
-async def _interpret(ctx: jobs.Ctx, task: str, structure: str, facts: Dict[str, Any], limit: int = 700) -> Dict[str, Any]:
-    ctx.step("ai", "running")
-    res = await ai.interpret(task, structure, facts, limit=limit)
-    ctx.step("ai", "ok" if res["text"] else "error", res.get("error") or "")
-    return res
 
 
 def _asin_site(p: Dict[str, Any]) -> Dict[str, Any]:
@@ -344,121 +327,9 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ── 4. 评论聚类 ──────────────────────────────────────────────────────────────
-
-TAG_SCHEMA = ('{"topics": ["主题名（中文，2~8 个字）", …], "tags": {"评论编号": ["主题名", …], …}}\n'
-              "主题 3~8 个，概括这批评论在说什么问题（或优点）；每条评论标 0~2 个主题，主题名必须来自 topics。")
-
-
-def _tag_input(rows: List[Dict[str, Any]], prefix: str) -> List[Dict[str, Any]]:
-    return [{"id": f"{prefix}{i}", "star": r["star"], "title": r["title"][:120], "text": r["content"][:280]} for i, r in enumerate(rows)]
-
-
-def tally(rows: List[Dict[str, Any]], prefix: str, data: Any) -> List[Dict[str, Any]]:
-    """AI 只打标签，这里数：每个主题几条、占比、平均星级、一条代表评论。AI 编的主题名 / 不存在的编号都丢掉。"""
-    if not isinstance(data, dict):
-        return []
-    topics = [str(t).strip() for t in data.get("topics") or [] if str(t).strip()][:8]
-    tags = data.get("tags") if isinstance(data.get("tags"), dict) else {}
-    hits: Dict[str, List[int]] = {t: [] for t in topics}
-    for key, names in tags.items():
-        m = re.fullmatch(rf"{prefix}(\d+)", str(key).strip())
-        if not m or int(m.group(1)) >= len(rows):
-            continue
-        for n in (names if isinstance(names, list) else [names])[:2]:
-            n = str(n).strip()
-            if n in hits and int(m.group(1)) not in hits[n]:
-                hits[n].append(int(m.group(1)))
-    out = []
-    for t, idx in hits.items():
-        if not idx:
-            continue
-        stars = [rows[i]["star"] for i in idx if rows[i]["star"] is not None]
-        sample = min((rows[i] for i in idx), key=lambda r: abs(len(r["content"]) - 160))
-        out.append({"topic": t, "count": len(idx), "share": M.pct(len(idx), len(rows)),
-                    "avg_star": round(sum(stars) / len(stars), 1) if stars else None,
-                    "sample": f"{sample['title']}：{sample['content'][:200]}"})
-    out.sort(key=lambda x: x["count"], reverse=True)
-    return out
-
-
-async def run_reviews(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
-    asin, site = p["asin"], p["site"]
-    a = {"asin": asin, "amz_site": site}
-    from app.services.insight.market import NO_CUSTOMERS_SAY
-    async with fetch.Session.open(on_spent=ctx.spent) as s:
-        ctx.step("fetch", "running")
-        jobs_ = [("product_detail", a), ("product_reviews", {**a, "page": 1, "review_type": "Negative"}),
-                 ("product_reviews", {**a, "page": 1, "review_type": "Positive"})]
-        if site not in NO_CUSTOMERS_SAY:
-            jobs_.append(("product_customers_say", {"asin": asin, "site": site}))
-        res_ = await s.many(jobs_)
-        (det, e1), (neg_raw, e2), (pos_raw, e3) = res_[:3]
-        says = res_[3][0] if len(res_) > 3 else None
-        if not det:
-            raise RuntimeError(s.unreachable(e1) or f"Sorftime 查不到这个 ASIN（{(e1 or '未返回数据')[:160]}），确认 ASIN 和站点对得上")
-        if not neg_raw and not pos_raw:
-            raise RuntimeError(s.unreachable(e2, e3) or f"Sorftime 没有这个 ASIN 的评论（{(e2 or e3 or '未返回数据')[:160]}）")
-        ctx.step("fetch", "ok", "；".join(x for x in (e2, e3) if x)[:300])
-        calls, spent = list(s.calls), s.spent()
-
-    d = fetch.rec(det)
-    neg, pos = M.review_rows(neg_raw), M.review_rows(pos_raw)
-    ctx.step("tag", "running")
-    tagged_neg = await ai.structured("你是亚马逊评论分析师。给下面每条差评（1~3 星）打主题标签。", TAG_SCHEMA, {"reviews": _tag_input(neg, "n")}) if neg else {"data": None, "error": "没有差评"}
-    tagged_pos = await ai.structured("你是亚马逊评论分析师。给下面每条好评（4~5 星）打主题标签。", TAG_SCHEMA, {"reviews": _tag_input(pos, "p")}) if pos else {"data": None, "error": "没有好评"}
-    neg_t, pos_t = tally(neg, "n", tagged_neg.get("data")), tally(pos, "p", tagged_pos.get("data"))
-    tag_err = [f"{lbl}打标签没成：{r.get('error')}" for lbl, r, t in (("差评", tagged_neg, neg_t), ("好评", tagged_pos, pos_t)) if not t and r.get("error")]
-    ctx.step("tag", "ok" if neg_t or pos_t else "error", "；".join(tag_err)[:300])
-
-    ctx.step("compute", "running")
-    say = SP.customers_say(says) if says else {"summary": "", "topics": []}
-    span_n, span_p = M.review_span(neg), M.review_span(pos)
-    top_neg = neg_t[0] if neg_t else None
-    v = ({"label": f"头号差评：{top_neg['topic']}", "tone": "bad"} if top_neg else {"label": "差评主题没分出来", "tone": "muted"})
-    months = M.by_month(neg)
-
-    def topic_table(ts: List[Dict[str, Any]], total: int, sheet: str) -> Dict[str, Any]:
-        return D.table(["主题", "条数", f"占这 {total} 条的比例", "平均星级", "代表评论"],
-                       [[D.cell(t["topic"], strong=True), C.c_num(t["count"]), C.c_pct(t["share"]), C.c_num(t["avg_star"], 1),
-                         D.cell(t["sample"], tone="muted")] for t in ts], num=[1, 2, 3], sheet=sheet)
-
-    stale = [x for x in (span_n, span_p) if x["stale"]]
-    secs = [
-        D.section("结论", [
-            D.stats([D.stat("评分 / 评论数", f"{C.n1(fetch.val(d.get('star_rating')))} / {C.n0(fetch.val(d.get('review_count')))}"),
-                     D.stat("分析的差评", f"{len(neg)} 条", f"{span_n['first']} ~ {span_n['last']}" if neg else ""),
-                     D.stat("分析的好评", f"{len(pos)} 条", f"{span_p['first']} ~ {span_p['last']}" if pos else ""),
-                     D.stat("头号差评占比", C.p1(top_neg["share"]) if top_neg else "—", top_neg["topic"] if top_neg else "", "bad" if top_neg else None)]),
-            D.note(f"评论最晚到 {max(x['last'] for x in stale)}，距今 {min(x['age_days'] for x in stale)} 天：近期口碑不在其中。", "warn") if stale else None,
-            D.note("；".join(tag_err) + "。下面的星级和 Amazon 汇总不受影响。", "warn") if tag_err else None,
-        ], desc="主题由 AI 给每条评论打标签，条数和比例由程序数；一条评论最多算两个主题，所以比例相加可能超过 100%", key="verdict"),
-    ]
-    if neg_t:
-        secs.append(D.section("差评主题", [topic_table(neg_t, len(neg), "差评主题"),
-                                         D.columns(months, title="差评按月条数", unit=" 条") if len(months) > 1 else None], key="neg"))
-    if pos_t:
-        secs.append(D.section("好评主题", [topic_table(pos_t, len(pos), "好评主题")], desc="买家买单的点：Listing 和广告要放大的卖点", key="pos"))
-    if say["topics"] or say.get("summary"):
-        secs.append(D.section("Amazon 汇总的买家声音", [
-            D.note(say["summary"]) if say.get("summary") else None,
-            D.table(["主题", "提及", "正面", "负面", "负面占比"],
-                    [[t["topic"], C.c_num(t["mention"]), C.c_num(t["positive"]), C.c_num(t["negative"]),
-                      C.c_pct(M.pct(t["negative"], (t["positive"] or 0) + (t["negative"] or 0)))]
-                     for t in sorted(say["topics"], key=lambda t: t["negative"], reverse=True)], num=[1, 2, 3, 4], sheet="Amazon汇总"),
-        ], desc="Amazon 基于全部评论归纳的（不是上面那 200 条），两者对照看", key="say"))
-
-    doc = {"title": f"评论聚类：{asin}", "kicker": f"深度分析 · {site} · {fetch.text(d.get('brand'))}",
-           "verdict": v, "verdict_text": f"占 {len(neg)} 条差评的 {C.p1(top_neg['share'])}" if top_neg else "", "sections": secs}
-    facts = {"ASIN": asin, "标题": fetch.text(d.get("title"))[:120], "评分": fetch.val(d.get("star_rating")),
-             "差评主题": [f"{t['topic']} {t['count']} 条（{t['share']}%），平均 {t['avg_star']} 星；例：{t['sample'][:120]}" for t in neg_t],
-             "好评主题": [f"{t['topic']} {t['count']} 条（{t['share']}%）" for t in pos_t],
-             "Amazon汇总负面": [f"{t['topic']} 负面 {t['negative']} / 正面 {t['positive']}" for t in sorted(say["topics"], key=lambda t: t["negative"], reverse=True)[:6]],
-             "评论日期范围": {"差评": f"{span_n['first']}~{span_n['last']}", "好评": f"{span_p['first']}~{span_p['last']}"}}
-    ctx.step("compute", "ok")
-    res = await _interpret(ctx, "你是亚马逊产品经理，看评论主题写改进方案。",
-                           "## 差评成因与改法\n（逐个差评主题：成因判断 + 产品改进 / Listing 预期管理 / 售后话术，分别写）\n"
-                           "## 要放大的卖点\n（依据好评主题）\n## 优先级\n（编号列表，先改影响最大的）", facts, limit=1100)
-    return _finish(ctx, doc, facts, res, site, calls, spent)
+# 单个 / 多个 ASIN / 类目三种模式，整块在 reviews.py；这里只登记。
+from app.services.insight import reviews as RV  # noqa: E402
+from app.services.insight.reviews import TAG_SCHEMA, tally  # noqa: E402,F401 —— 老测试 / 调用方从这里拿
 
 
 # ── 5. Listing 改写 ──────────────────────────────────────────────────────────
@@ -628,10 +499,9 @@ jobs.register(jobs.Kind(
 jobs.register(jobs.Kind(
     key="deep_reviews", label="评论聚类", group="deep",
     steps=[("fetch", "取评论"), ("tag", "AI 打主题标签"), ("compute", "程序计数"), ("ai", "AI 写改法")],
-    run=run_reviews, validate=_asin_site,
+    run=RV.run, validate=RV.validate,
     source_note="要评论原文，只有 Sorftime 给（Helium 10 只有评价主题汇总、西柚没有评论，数不出差评主题占比）",
-    estimate=lambda _p: fetch.cost_of(["product_detail", "product_reviews", "product_reviews", "product_customers_say"]),
-    title=lambda p: f"{p['asin']} · {p['site']}", extra={"module": MODULE}))
+    estimate=RV.estimate, title=RV.title, extra={"module": MODULE}))
 
 jobs.register(jobs.Kind(
     key="deep_listing", label="Listing 改写", group="deep",

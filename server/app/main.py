@@ -402,7 +402,7 @@ async def lifespan(app: FastAPI):
         _mail_task = None
         logger.warning("mail scheduler skipped: %s", e)
 
-    # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；金丝雀每周一次（花点，默认关）。
+    # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；实测每周一次（花点，默认关）。
     try:
         from app.services.source_canary import scheduler_loop as _health_loop
         _health_task = None if skip_bg else asyncio.create_task(_health_loop(), name="source-health")

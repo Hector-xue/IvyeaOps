@@ -14,7 +14,7 @@ const TOOLS: Tool[] = [
   { key: "keyword", icon: "an-keyword", title: "关键词竞争分析", desc: "首页被谁占着、新品还有没有位置、长尾词", kind: "deep_keyword" },
   { key: "competitor", icon: "an-competitor", title: "竞品反查", desc: "竞品的流量词：哪些自然位强、哪些靠广告撑", kind: "deep_competitor" },
   { key: "traffic", icon: "an-traffic", title: "流量异动诊断", desc: "按天对比销量（或流量）、价格、排名，逐条排查掉量原因", kind: "deep_traffic" },
-  { key: "reviews", icon: "an-reviews", title: "评论聚类", desc: "差评主题占比（程序计数）和改法", kind: "deep_reviews" },
+  { key: "reviews", icon: "an-reviews", title: "评论聚类", desc: "单品、几个 ASIN 对比或整个类目：差评主题占比（程序计数）和改法", kind: "deep_reviews" },
   { key: "listing", icon: "an-rewrite", title: "Listing 批量改写", desc: "多 ASIN 标题 / 五点 / 描述改写，程序校验关键词覆盖", kind: "deep_listing" },
   { key: "history", icon: "an-history", title: "分析历史", desc: "这几个工具和任务台生成的报告都在这里" },
 ];

@@ -2,9 +2,11 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyRetry } from "../../../lib/lazyRetry";
 import type { HubSettings } from "../../../api/settings";
 import {
-  checkConnection, checkSourceHealth, getConnections, getSourceHealth, type ConnItem, type SourceHealth,
+  checkConnection, checkSourceHealth, fixSourceProblem, getConnections, getSourceHealth, recheckSourceProblem,
+  type ConnItem, type SourceHealth,
 } from "../../../api/connections";
 import { errText } from "../../../lib/errText";
+import { followAutofixJob } from "../../../api/autofix";
 import { SecretInput } from "./fields";
 import { loadCustomDataSources } from "../../../lib/dataSource";
 import Fold from "./Fold";
@@ -227,7 +229,7 @@ function MarketPanel({ vals, set, save, item, onCheck }: {
 
 // ── 数据源健康 ────────────────────────────────────────────────────────────────
 
-const HEALTH_KIND: Record<string, string> = { contract: "接口清单", canary: "金丝雀", drift: "使用中发现" };
+const HEALTH_KIND: Record<string, string> = { contract: "接口清单比对", canary: "每周实测", drift: "使用中发现" };
 
 function ago(ts: number | null | undefined): string {
   if (!ts) return "还没查过";
@@ -235,13 +237,16 @@ function ago(ts: number | null | undefined): string {
 }
 
 /**
- * Sorftime 改接口时第一时间知道：接口清单每天自动比一次（不花点），金丝雀每周真调一遍（约 30 点，可关），
+ * Sorftime 改接口时第一时间知道：接口清单每天自动比一次（不花点），实测每周真调一遍（约 30 点，可关），
  * 各板块用的时候解析出空也会记一笔。有问题时这里列出来，收件箱和通知也会提醒。
  */
 function SourceHealthBlock({ vals, set, save }: { vals: HubSettings; set: Setter; save: Saver }) {
   const [h, setH] = useState<SourceHealth | null>(null);
   const [busy, setBusy] = useState<"" | "contract" | "canary">("");
   const [msg, setMsg] = useState("");
+  // 单条问题的动作：key → 进行中的动作 / 结果提示
+  const [rowBusy, setRowBusy] = useState<Record<string, "fix" | "recheck">>({});
+  const [rowMsg, setRowMsg] = useState<Record<string, { text: string; ok: boolean }>>({});
 
   useEffect(() => { getSourceHealth().then(setH).catch(() => setH(null)); }, []);
 
@@ -250,6 +255,26 @@ function SourceHealthBlock({ vals, set, save }: { vals: HubSettings; set: Setter
     try { setH(await checkSourceHealth(canary)); }
     catch (e: any) { setMsg(errText(e, "检查失败")); }
     finally { setBusy(""); }
+  };
+
+  const rowRun = async (key: string, act: "fix" | "recheck") => {
+    setRowBusy((b) => ({ ...b, [key]: act }));
+    setRowMsg((m) => { const n = { ...m }; delete n[key]; return n; });
+    try {
+      if (act === "recheck") {
+        const r = await recheckSourceProblem(key);
+        setH(r);
+        if (!r.result.ok) setRowMsg((m) => ({ ...m, [key]: { text: "还是有问题", ok: false } }));
+      } else {
+        const job = await fixSourceProblem(key);
+        const shown = followAutofixJob(job);
+        setRowMsg((m) => ({ ...m, [key]: { text: shown ? "智能体在修，进度在弹窗里" : "智能体在修，完成后到这里重新检查", ok: true } }));
+      }
+    } catch (e: any) {
+      setRowMsg((m) => ({ ...m, [key]: { text: errText(e, act === "fix" ? "没能启动修复" : "检查失败"), ok: false } }));
+    } finally {
+      setRowBusy((b) => { const n = { ...b }; delete n[key]; return n; });
+    }
   };
 
   const toggle = async (on: boolean) => {
@@ -270,19 +295,38 @@ function SourceHealthBlock({ vals, set, save }: { vals: HubSettings; set: Setter
       </div>
       {probs.length > 0 && (
         <ul className="cnx-health-list">
-          {probs.slice(0, 8).map((p) => (
-            <li key={p.key}>
-              <b>{p.tool}</b><span>{p.what}</span>
-              <em>{HEALTH_KIND[p.kind] || p.kind}{p.where ? ` · 影响：${p.where}` : ""}</em>
-            </li>
-          ))}
+          {probs.slice(0, 8).map((p) => {
+            const rb = rowBusy[p.key];
+            const rm = rowMsg[p.key];
+            return (
+              <li key={p.key}>
+                <b>{p.tool}</b><span>{p.what}</span>
+                <em>{HEALTH_KIND[p.kind] || p.kind}{p.where ? ` · 影响：${p.where}` : ""}</em>
+                <div className="cnx-health-acts">
+                  <button className="dsx-btn sm" type="button" disabled={!!rb}
+                    title="把这个接口现在的真实返回和我们调用它的代码交给全局智能体，在隔离副本里改解析；改完你看过再合并"
+                    onClick={() => void rowRun(p.key, "fix")}>
+                    {rb === "fix" ? "取接口样本…" : "让智能体修"}
+                  </button>
+                  {p.recheck && (
+                    <button className="dsx-btn sm ghost" type="button" disabled={!!rb}
+                      title={p.kind === "contract" ? "重新比一次接口清单，不花点" : "只真调这一个接口，花它一次的点数"}
+                      onClick={() => void rowRun(p.key, "recheck")}>
+                      {rb === "recheck" ? "检查中…" : "重新检查"}
+                    </button>
+                  )}
+                  {rm && <span className={"cnx-health-note" + (rm.ok ? "" : " err")}>{rm.text}</span>}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className="cnx-health-meta">
         <span>接口清单：{ago(h?.contract.checked_at)}{h?.contract.error ? `（${h.contract.error}）` : ""}，每天自动比一次，不花点</span>
-        <span>金丝雀：{canaryOn ? (h?.canary.checked_at
+        <span>实测：{canaryOn ? (h?.canary.checked_at
           ? `${ago(h.canary.checked_at)}${h.canary.cost != null ? `，花了 ${h.canary.cost} 点` : ""}` : "还没跑过")
-          : "已关"}，每周用你监控的词和 ASIN 真调一遍</span>
+          : "已关"}，每周用你监控的词和 ASIN 真调一遍，看我们还读不读得出数据</span>
       </div>
       <div className="cnx-actions">
         <button className="dsx-btn sm" type="button" disabled={!!busy} onClick={() => void run(false)}>
@@ -290,11 +334,11 @@ function SourceHealthBlock({ vals, set, save }: { vals: HubSettings; set: Setter
         </button>
         <button className="dsx-btn sm ghost" type="button" disabled={!!busy} onClick={() => void run(true)}
           title="真调十几个接口并用我们的解析检查返回，约 30 点">
-          {busy === "canary" ? "金丝雀跑着…（约 1 分钟）" : "跑一次金丝雀（约 30 点）"}
+          {busy === "canary" ? "实测中…（约 1 分钟）" : "现在实测一遍（约 30 点）"}
         </button>
         <label className="hs-toggle-line">
           <input type="checkbox" checked={canaryOn} onChange={(e) => void toggle(e.target.checked)} />
-          <span>每周自动跑金丝雀</span>
+          <span>每周自动实测</span>
         </label>
         {msg && <span className="hs-test-result err">{msg}</span>}
       </div>

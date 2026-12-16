@@ -154,7 +154,7 @@ def _connections(is_admin: bool) -> List[Dict[str, Any]]:
 
 
 def _source_health() -> List[Dict[str, Any]]:
-    """数据源接口变了（契约比对 / 金丝雀 / 运行时解析为空，见 source_health）。一家一条，
+    """数据源接口变了（契约比对 / 实测 / 运行时解析为空，见 source_health）。一家一条，
     id 跟着问题集合走：关掉以后又出了新问题会重新冒出来。"""
     from app.services import source_health
     out: List[Dict[str, Any]] = []

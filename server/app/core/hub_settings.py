@@ -187,7 +187,7 @@ _DEFAULTS: Dict[str, Any] = {
     "lingxing_max_ops_per_run": 10,       # max write ops a single automation run may propose
     "lingxing_max_change_pct": 20,        # max +/- % change a single op may make (bid/budget)
     # Weekly advisory automation (P2 — analyse + recommend, never writes).
-    # 数据源金丝雀：每周用自己监控的词/ASIN/类目真调一遍 Sorftime，检查我们解析得出该有的字段。
+    # 数据源每周实测：每周用自己监控的词/ASIN/类目真调一遍 Sorftime，检查我们解析得出该有的字段。
     # 每次约 30 点，所以默认关；接口清单比对（不花点）不受它控制，配了 Sorftime 就每天跑。
     "source_canary_enabled": False,
     # AI 额度监控（服务器监控 → AI 额度）：后台随机 20–40 分钟读一次各家命令行的订阅额度；

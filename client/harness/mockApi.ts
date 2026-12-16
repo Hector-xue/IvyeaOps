@@ -314,7 +314,31 @@ const ASIN_RUN = auditJob("audrun000001", { asin: "B07H9PZGSP", mode: "full" });
 const AD_RUN = auditJob("adrun0000001", { file_name: "sp_search_term_demo.xlsx", ad_type: "SP", date_range: "2026-11-01", row_count: 20,
   goal: "profit", asin: "", protected_keywords: ["yoga mat"], product_notes: "", sources: [] });
 
+// 数据源接口健康（server/app/routers/connections.py _health_view）：一条每周实测发现的问题，能单独重新检查；
+// 「让智能体修」起一个修复任务（契约同 autofix_service.Job.public），第一次轮询就排查完给出 diff。
+const SH = { fixed: false };
+const SH_VIEW = () => ({
+  source: "sorftime", label: "Sorftime", configured: true,
+  problems: SH.fixed ? [] : [{ key: "canary:category_trend:类目走势解析为空", tool: "category_trend", what: "类目走势解析为空",
+                               ts: 1796877843, kind: "canary", where: "选品分析", recheck: true }],
+  contract: { checked_at: 1797407046, error: null, tools: 133 },
+  canary: { checked_at: 1796877843, error: null, checks: 13, cost: 60 }, canary_enabled: true,
+});
+const FIX_JOB = (status: string) => ({
+  id: "fx0000000001", status, needs_restart: true, needs_rebuild: false, error_detail: "",
+  summary: status === "diagnosed" ? "Sorftime 把 category_trend 从 [\"2024-12=306590\"] 换成了扁平数组 [202412, 113552, …]，解析改成两种都认，补了测试。" : "",
+  diff: status === "diagnosed" ? "--- a/server/app/services/selection/parse.py\n+++ b/server/app/services/selection/parse.py\n@@ -187,3 +187,6 @@\n-    for item in data:\n+    if not any(\"=\" in str(x) for x in data):\n+        return flat_month_series(data)\n" : "",
+  changed_files: status === "diagnosed" ? ["server/app/services/selection/parse.py", "server/tests/test_selection.py"] : [],
+  error: { feature: "Sorftime 接口 category_trend", endpoint: "sorftime:category_trend", method: "", status: null, detail: "类目走势解析为空" },
+  created_at: 1797408000, updated_at: 1797408060,
+});
+
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
+  ["/connections/source-health/fix", () => FIX_JOB("running")],
+  ["/connections/source-health/recheck", () => ((SH.fixed = true), { ...SH_VIEW(), result: { tool: "category_trend", ok: true } })],
+  ["/connections/source-health", SH_VIEW],
+  ["/autofix/status", { enabled: false, job: null }],
+  ["/autofix/fx0000000001", () => FIX_JOB("diagnosed")],
   // 「自动」= 跟随全局智能体（audit_runner._auto_label）；后端的标签原样显示
   ["/amazon/audit/runners", { runners: [{ name: "auto", label: "跟随全局（IvyeaAgent）", available: true, auto_resolved_to: "ivyea-agent" },
                                        { name: "ivyea-agent", label: "IvyeaAgent", available: true }] }],
@@ -1140,6 +1164,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       ...(new URLSearchParams(location.search).get("nocred") === "1"
         ? { alert_app_id: "", alert_app_secret: "" }
         : { alert_app_id: "cli_demo0336427e785d", alert_app_secret: "demo-secret" }),
+      // ?sorftime=1 —— 填了 Sorftime Key：连接中心才出「数据源接口健康」那块（e2e/source-health-fix.mjs）
+      ...(new URLSearchParams(location.search).get("sorftime") === "1" ? { sorftime_key: "••••", source_canary_enabled: true } : {}),
       alert_chat_id: "oc_demo7a0933a4af7e82980367a", alert_feishu_domain: "feishu",
       alert_webhook: "", alert_threshold: 80, alert_sustain: 5, alert_cooldown: 30,
       // 领星：凭证已配（secret 非空 = 界面显示"已配置，留空不改"）

@@ -909,7 +909,8 @@ TOOLS: tuple[OpsTool, ...] = (
             "跑一项深度分析(关键词竞争/竞品反查/流量诊断/评论聚类/Listing 改写)，程序取数计算、AI 解读，"
             "保存到「分析工具」板块历史。用户要做这类分析/出报告时用它。", _obj(
                 tool=_str("keyword(关键词竞争) / competitor(竞品反查) / traffic(流量诊断) / reviews(评论聚类) / listing(Listing 改写)"),
-                query=_str("关键词(keyword 时) 或 ASIN(其余；listing 可逗号分隔多个，最多 5 个)"),
+                query=_str("关键词(keyword 时) 或 ASIN(其余；listing 可逗号分隔多个，最多 5 个)。"
+                           "reviews：一个 ASIN=单品评论聚类；逗号分隔 2~5 个 ASIN=多品对比；品类词或类目 nodeId=类目 TOP8 痛点地图"),
                 country=_str("站点，如 US/UK", default="US")),
             _deep_generate_report, long_running=True),
     OpsTool("deep_traffic_diagnosis", "tools", "流量异动诊断", "调用深度分析工具箱诊断 ASIN 流量异常。", _obj(

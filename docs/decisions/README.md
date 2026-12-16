@@ -95,6 +95,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0075](./0075-global-agent-card-own-settings-quota-ranking.md) | 全局智能体卡只管选谁，各家自己的设置（IvyeaAgent 的模型 / 服务 / 订阅登录）放自己的卡（探测结果给 settings_panel，界面按注册表取）；连接卡缓存按「查的是哪一家」作废；额度浮标优先显示在用且有额度的那家、列表能用的在前没登录的沉底；DeepSeek 余额 + 峰谷（唯一不走命令行的，只调官方余额接口）；Grok 进全局智能体；Antigravity 多账号（HOME 指到副本、DBUS 置空只走文件） | 2026-12-15 |
 | [0076](./0076-deep-analysis-sources-by-capability-header-card.md) | 深度分析按能力（CAPS：keyword_trend / asin_daily）接数据源：关键词竞争接上 Helium 10 / 西柚、流量异动接上西柚（主序列可以是日流量，多自然 / 广告两条原因），评论聚类仍只 Sorftime；专项分析内嵌两列、打开报告撑满整行；朱墨页头整行一张白卡、标签透明朱砂短线；圆角 bug = 悬停规则没排除选中标签的左脚；AI 分析空白 = .lxa 类名撞名（加守卫） | 2026-12-15 |
 | [0077](./0077-automation-depth-console-progress-stream-rail.md) | 自动化往深做：总览（要处理 / 接下来一周 / 稳不稳 / 没开的）+ 环节四页（结论 / 走势 / 问题追踪 / 运行记录），全从已有运行报告算（automation_insight 纯函数），旧结论标日期；外部智能体 run_task 的进度回调当流（Grok 整条回声要吞）；任务台右侧栏按「问」重做；页头 fit-1 状态小字被截、排行名字压条 | 2026-12-15 |
+| [0078](./0078-source-fix-agent-review-modes-skill-scroll.md) | 数据源接口变了 → 「让智能体修」（source_fix 备齐真实返回 + 调用点交 autofix，不受报错自动修复开关管）+ 单条重新检查；「金丝雀」改名「每周实测」；评论聚类单个 / 多个 ASIN / 类目三模式（同一套主题、分批标、程序数波及）；技能管理两栏各自滚（滚动锚定坑） | 2026-12-16 |
 
 ## 模板
 

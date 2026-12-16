@@ -1,4 +1,4 @@
-"""数据源健康的主动检查：接口契约（每天）、金丝雀（每周，默认关）和定时任务。
+"""数据源健康的主动检查：接口契约（每天）、实测（每周，默认关）和定时任务。
 
 说明见 ``source_health`` 模块头。状态读写都在 ``source_health``，这里只负责去拉、去调、
 把结果交回去 —— 检查器要用各个数据层的解析函数，而数据层又要往健康状态里报漂移，
@@ -49,12 +49,12 @@ async def check_contract(source: str = "sorftime") -> Dict[str, Any]:
     return result
 
 
-# ── 2. 金丝雀 ────────────────────────────────────────────────────────────────
+# ── 2. 实测 ────────────────────────────────────────────────────────────────
 CheckFn = Callable[[Any], List[str]]
 
 
 async def _samples(client: Any, site: str) -> Dict[str, str]:
-    """金丝雀用的样本：优先用用户自己监控的东西（数据一定是他关心、也一定存在的），
+    """实测用的样本：优先用用户自己监控的东西（数据一定是他关心、也一定存在的），
     一样都没有就从一个通用词起步现找。"""
     from app.services import category_service as cs
     from app.services.watchlist import store
@@ -72,7 +72,7 @@ async def _samples(client: Any, site: str) -> Dict[str, str]:
                              "ORDER BY ts DESC LIMIT 1").fetchone()
             node = r["node_id"] if r else ""
     except Exception as exc:   # noqa: BLE001 —— 本地缓存读不到就用下面的默认词 / 现搜
-        logger.debug("金丝雀取样本失败：%s", exc)
+        logger.debug("实测取样本失败：%s", exc)
     kw = kw or "yoga mat"
     if not asin:
         _, res, _ = await _safe_call(client, "keyword_search_results", {"keyword": kw, "keyword_support_site": site}, 1)
@@ -205,6 +205,66 @@ async def run_canary(source: str = "sorftime", site: str = "US") -> Dict[str, An
         _health._save(state)
     _health._notify_new(source, problems)
     return result
+
+
+# ── 单项：重新检查 / 取样本（「让智能体修」和「重新检查这一项」用）────────────────
+def check_tools() -> frozenset:
+    """每周实测覆盖到的接口（建检查表只拼参数，不调接口；用时才建，免得导入时拉起各数据层）。"""
+    return frozenset(t for t, _, _ in _canary_checks({"asin": "-", "keyword": "-", "node": "-", "site": "US"}))
+
+
+async def _sample_args(source: str, tool: str, client: Any, site: str = "US") -> Optional[Tuple[Dict[str, Any], CheckFn]]:
+    """这个接口用什么参数实测：先用上次实测记下的样本（不用再现找），没有才现找。"""
+    samples = dict((_health._load().get(source) or {}).get("canary", {}).get("samples") or {})
+    if not samples.get("site"):
+        samples = await _samples(client, site)
+    for t, args, fn in _canary_checks(samples):
+        if t == tool:
+            return args, fn
+    return None
+
+
+async def sample(source: str, tool: str) -> Dict[str, Any]:
+    """真调一次这个接口，原样带回返回（给修复的智能体看「现在到底长什么样」）。花这一个接口的点数。"""
+    from app.services.sorftime_service import _make_client, _safe_call
+    async with _make_client() as client:
+        hit = await _sample_args(source, tool, client)
+        if not hit:
+            return {"args": None, "raw": None, "error": "每周实测没覆盖这个接口，取不到样本"}
+        args, fn = hit
+        _, res, err = await _safe_call(client, tool, args, 1)
+    problems: List[str] = []
+    if not err:
+        try:
+            problems = fn(res)
+        except Exception as exc:   # noqa: BLE001
+            problems = [f"解析出错：{exc}"[:160]]
+    return {"args": args, "raw": res, "error": str(err)[:300] if err else None, "problems": problems}
+
+
+async def recheck(source: str, key: str) -> Dict[str, Any]:
+    """只重新检查一条问题（修完以后确认用），不用花 30 点再跑整轮实测。
+    接口清单类：重比一次清单（不花点）；实测 / 使用中发现：只真调这一个接口。"""
+    kind, _, rest = key.partition(":")
+    tool = rest.split(":", 1)[0]
+    if kind == "contract":
+        await check_contract(source)
+        return {"tool": tool, "ok": not any(p["key"] == key for p in _health.status(source)["problems"])}
+    if tool not in check_tools():
+        raise ValueError("每周实测没覆盖这个接口，等下次用到它时自动确认")
+    got = await sample(source, tool)
+    found = ([{"key": f"canary:{tool}:error", "tool": tool, "what": f"调用失败：{got['error'][:120]}"}] if got["error"]
+             else [{"key": f"canary:{tool}:{w}", "tool": tool, "what": w} for w in got.get("problems") or []])
+    with _health._LOCK:
+        state = _health._load()
+        s = _health._src(state, source)
+        canary = s.setdefault("canary", {})
+        canary["problems"] = sorted([p for p in canary.get("problems") or [] if p.get("tool") != tool] + found,
+                                    key=lambda p: p["key"])
+        if not found:
+            s.setdefault("ok", {})[tool] = time.time()   # 使用中发现的同一接口问题也一起算恢复
+        _health._save(state)
+    return {"tool": tool, "ok": not found, "problems": found}
 
 
 # ── 后台定时 ─────────────────────────────────────────────────────────────────

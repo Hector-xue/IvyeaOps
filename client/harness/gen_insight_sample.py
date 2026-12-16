@@ -105,6 +105,9 @@ RUNS = [
     ("deep_competitor", {"asin": "B07H9PZGSP", "site": "US"}),
     ("deep_traffic", {"asin": "B07H9PZGSP", "site": "US"}),
     ("deep_reviews", {"asin": "B07H9PZGSP", "site": "US"}),
+    # 多个 ASIN 对比 / 类目痛点：录制数据不分 ASIN，三个 ASIN 拿到的是同一批评论（形状和真实一致，数字只作样子）
+    ("deep_reviews", {"mode": "multi", "asins": ["B07H9PZGSP", "B0CXYZ1234", "B0DXYZ5678"], "site": "US"}),
+    ("deep_reviews", {"mode": "category", "query": "yoga mat", "top": 5, "site": "US"}),
     ("deep_listing", {"asins": ["B07H9PZGSP"], "site": "US", "fields": ["title", "bullets"], "style": "professional"}),
     ("keyword_strategy", {"mode": "asin", "query": "B07H9PZGSP", "site": "US"}),
     ("keyword_strategy", {"mode": "keyword", "query": "yoga mat", "site": "US", "price": 29.99, "target_acos": 25}),

@@ -89,6 +89,8 @@
 /* 2026-12-15 起直接摆在专项分析的卡片里（DeepAnalysis 的 .tlx-mini），自己不再是卡片：没有内边距 */
 .ins-tool { display: flex; flex-direction: column; gap: 14px; }
 .ins-form { display: flex; flex-direction: column; gap: 12px; }
+.ins-mode { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ins-mode .sel-muted { font-size: 12.5px; }
 .ins-hint { line-height: 1.6; }
 .ins-asins { width: 100%; min-height: 76px; resize: vertical; font-family: var(--x-num); letter-spacing: .02em; }
 .ins-asin-opt { flex: 1 1 190px; }
