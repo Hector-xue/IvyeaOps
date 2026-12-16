@@ -1,5 +1,7 @@
 /* 深度分析的五个工具（关键词竞争 / 竞品反查 / 流量异动 / 评论聚类 / Listing 改写）共用一个外壳：
    填参数 → 后台任务（显示预计扣点）→ 报告。下面是这个工具最近的报告，点开就看，跑着的可以切走再回来。
+   2026-12-15 起直接摆在「专项分析」的卡片里（DeepAnalysis），不再点开 / 返回：这里不再套自己的卡片，
+   打开报告时 onOpen(true) 让外面那张卡片撑满整行。
    数字全由程序从所选数据源算出（server/app/services/insight/deep.py），这里只收参数、摆结果。
    数据源选项来自 /insight/kinds：每种分析自己声明能用哪几家，不能用的也列出来、灰掉、写明为什么。 */
 import { useEffect, useMemo, useState } from "react";
@@ -43,7 +45,7 @@ export function asinList(text: string): string[] {
   return out;
 }
 
-export default function DeepTool({ kind }: { kind: DeepKind }) {
+export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (open: boolean) => void }) {
   const [site, setSite] = useState("US");
   const [keyword, setKeyword] = useState("");
   const [asin, setAsin] = useState("");
@@ -62,6 +64,8 @@ export default function DeepTool({ kind }: { kind: DeepKind }) {
   const sources = kindDef?.sources;
   const unit = sources?.find((s) => s.id === source)?.unit || "点";
   const sourceLabel = sources?.find((s) => s.id === source)?.label || "Sorftime";
+
+  useEffect(() => { onOpen?.(!!jobId); }, [jobId, onOpen]);
 
   const asins = useMemo(() => asinList(asinsText), [asinsText]);
   const params = useMemo<Record<string, unknown>>(() => {
@@ -149,7 +153,7 @@ export default function DeepTool({ kind }: { kind: DeepKind }) {
   const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && !missing) void start(); };
   return (
     <div className="ins-tool">
-      <section className="dsx-card ins-form">
+      <div className="ins-form">
         {kind === "deep_listing" ? (
           <>
             <textarea className="inp ins-asins" value={asinsText} rows={3} onChange={(e) => setAsinsText(e.target.value)}
@@ -178,7 +182,7 @@ export default function DeepTool({ kind }: { kind: DeepKind }) {
             )}
             <input className={"inp tlx-asin " + (kind === "deep_keyword" ? "ins-asin-opt" : "sel-q")} value={asin} maxLength={10}
                    onChange={(e) => setAsin(e.target.value.toUpperCase())} onKeyDown={enter}
-                   placeholder={kind === "deep_keyword" ? "自己的 ASIN（选填，看它排第几）" : kind === "deep_traffic" ? "自己的 ASIN" : "ASIN"} />
+                   placeholder={kind === "deep_keyword" ? "自己的 ASIN（选填）" : kind === "deep_traffic" ? "自己的 ASIN" : "ASIN"} />
             <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点" options={marketplaceOptions(SITES)} />
           </div>
         )}
@@ -189,29 +193,40 @@ export default function DeepTool({ kind }: { kind: DeepKind }) {
           <span className="sel-muted">{missing || (estimate != null ? `预计约 ${estimate} ${unit}（${sourceLabel}）` : "")}</span>
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
-      </section>
+      </div>
 
       <RecentList rows={recent} onOpen={(j) => setJobId(j.id)} onDelete={remove} />
     </div>
   );
 }
 
-export function RecentList({ rows, onOpen, onDelete, title = "最近的报告", showKind }: {
+export function RecentList({ rows, onOpen, onDelete, title = "最近的报告", showKind, limit = 3 }: {
   rows: InsightJobMeta[] | null;
   onOpen: (j: InsightJobMeta) => void;
   onDelete: (id: string) => void;
   title?: string;
   showKind?: boolean;
+  limit?: number;          // 卡片里先露几条，其余点「全部」展开
 }) {
+  const [all, setAll] = useState(false);
   if (rows === null) return null;
+  const shown = all ? rows : rows.slice(0, limit);
   return (
-    <section className="dsx-card ins-recent">
-      <div className="sel-block-hd">{title}{rows.length > 0 && <span className="ins-muted dsx-num">{rows.length}</span>}</div>
+    <div className="ins-recent">
+      <div className="ins-recent-hd">
+        <span>{title}</span>
+        {rows.length > 0 && <span className="ins-muted dsx-num">{rows.length}</span>}
+        {rows.length > limit && (
+          <button type="button" className="ins-more" onClick={() => setAll((v) => !v)} aria-expanded={all}>
+            {all ? "收起" : `全部 ${rows.length} 份`}<Icon name={all ? "chev-up" : "chev-down"} size={13} />
+          </button>
+        )}
+      </div>
       {rows.length === 0 ? (
         <div className="sel-muted ins-empty">还没有。跑完的报告都留在这里，换台设备也看得到。</div>
       ) : (
         <ul className="ins-rows">
-          {rows.map((j) => {
+          {shown.map((j) => {
             const live = j.status === "queued" || j.status === "running";
             return (
               <li key={j.id}>
@@ -221,7 +236,7 @@ export function RecentList({ rows, onOpen, onDelete, title = "最近的报告", 
                     {j.status === "done" && j.verdict
                       ? <Pill tone={pillTone(j.verdict.tone)}>{j.verdict.label}</Pill>
                       : <Pill tone={live ? "info" : j.status === "failed" ? "bad" : "neutral"} dot={live}>{STATUS_ZH[j.status] || j.status}</Pill>}
-                    {j.spent > 0 && <span className="dsx-num">{j.spent} 点</span>}
+                    {j.spent > 0 && <span className="dsx-num">{j.spent} {j.unit || "点"}</span>}
                     <span>{relativeTime(new Date(j.created_at).getTime())}</span>
                   </span>
                 </button>
@@ -235,6 +250,6 @@ export function RecentList({ rows, onOpen, onDelete, title = "最近的报告", 
           })}
         </ul>
       )}
-    </section>
+    </div>
   );
 }

@@ -93,7 +93,7 @@ export default function JobView({ id, onBack, onUpdate, askPrompt }: {
         <div className="sel-head-main">
           {onBack && <button type="button" className="sel-back" onClick={onBack} aria-label="返回"><Icon name="chev-up" size={16} /></button>}
           <div className="sel-head-titles">
-            <div className="sel-head-kicker">{job.kind_label} · 预计约 {job.estimate} 点{job.spent ? ` · 已扣 ${job.spent} 点` : ""}</div>
+            <div className="sel-head-kicker">{job.kind_label} · 预计约 {job.estimate} {job.unit || "点"}{job.spent ? ` · 已扣 ${job.spent} ${job.unit || "点"}` : ""}</div>
             <h2>{job.title}</h2>
           </div>
           {running && <Button kind="ghost" icon="stop" onClick={stop} disabled={stopping}>停止</Button>}

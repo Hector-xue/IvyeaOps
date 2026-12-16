@@ -1,57 +1,59 @@
-import { Button } from "../../components/ds";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import DeepHistory from "./deep-analysis/DeepHistory";
 import Icon from "../../components/Icon";
-import DeepTool from "./insight/DeepTool";
+import DeepTool, { type DeepKind } from "./insight/DeepTool";
 
-// 五个工具都是同一个外壳（DeepTool）：填参数 → 后台任务 → 报告，数字由程序从 Sorftime 算出
-const KeywordCompetition = () => <DeepTool kind="deep_keyword" />;
-const CompetitorLookup = () => <DeepTool kind="deep_competitor" />;
-const TrafficDiagnosis = () => <DeepTool kind="deep_traffic" />;
-const ReviewClustering = () => <DeepTool kind="deep_reviews" />;
-const ListingRewrite = () => <DeepTool kind="deep_listing" />;
+/* 专项分析：五个工具 + 分析历史，两列三行，每张卡片里直接填参数、看最近的报告（2026-12-15）。
+   以前是一行四张小卡片，点开才能用、用完还要点「返回工具列表」，不如上面三个大卡片顺手（维护者原话）。
+   打开一份报告时那张卡片撑满整行（报告表格窄了没法看），关掉回到两列。
+   五个工具共用 DeepTool：数字由程序从所选数据源算出（server/app/services/insight/deep.py）。 */
 
-const TOOLS = [
-  { key: "keyword", icon: "an-keyword", title: "关键词竞争分析", desc: "首页被谁占着、新品还有没有位置、长尾词", component: KeywordCompetition },
-  { key: "competitor", icon: "an-competitor", title: "竞品反查", desc: "竞品的流量词：哪些自然位强、哪些靠广告撑", component: CompetitorLookup },
-  { key: "traffic", icon: "an-traffic", title: "流量异动诊断", desc: "按天对比销量 / 价格 / 排名，逐条排查掉量原因", component: TrafficDiagnosis },
-  { key: "reviews", icon: "an-reviews", title: "评论聚类", desc: "差评主题占比（程序计数）和改法", component: ReviewClustering },
-  { key: "listing", icon: "an-rewrite", title: "Listing 批量改写", desc: "多 ASIN 标题 / 五点 / 描述改写，程序校验关键词覆盖", component: ListingRewrite },
-  { key: "history", icon: "an-history", title: "分析历史", desc: "这几个工具和任务台生成的报告都在这里", component: DeepHistory },
-] as const;
+type Tool = { key: string; icon: string; title: string; desc: string; kind?: DeepKind };
 
-type ToolKey = (typeof TOOLS)[number]["key"];
+const TOOLS: Tool[] = [
+  { key: "keyword", icon: "an-keyword", title: "关键词竞争分析", desc: "首页被谁占着、新品还有没有位置、长尾词", kind: "deep_keyword" },
+  { key: "competitor", icon: "an-competitor", title: "竞品反查", desc: "竞品的流量词：哪些自然位强、哪些靠广告撑", kind: "deep_competitor" },
+  { key: "traffic", icon: "an-traffic", title: "流量异动诊断", desc: "按天对比销量（或流量）、价格、排名，逐条排查掉量原因", kind: "deep_traffic" },
+  { key: "reviews", icon: "an-reviews", title: "评论聚类", desc: "差评主题占比（程序计数）和改法", kind: "deep_reviews" },
+  { key: "listing", icon: "an-rewrite", title: "Listing 批量改写", desc: "多 ASIN 标题 / 五点 / 描述改写，程序校验关键词覆盖", kind: "deep_listing" },
+  { key: "history", icon: "an-history", title: "分析历史", desc: "这几个工具和任务台生成的报告都在这里" },
+];
+
+function ToolCard({ tool }: { tool: Tool }) {
+  const [wide, setWide] = useState(false);
+  const ref = useRef<HTMLElement>(null);
+  const onOpen = useCallback((open: boolean) => setWide(open), []);
+  // 撑满整行后报告从卡片顶上开始：卡片顶不在视口里就滚过去（关掉时不动，免得跳）
+  useEffect(() => {
+    const el = ref.current;
+    if (wide && el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [wide]);
+  return (
+    <section ref={ref} className={"dsx-card tlx-card tlx-mini" + (wide ? " is-wide" : "")} data-tool={tool.key}>
+      <div className="tlx-hd">
+        <span className="tlx-ic"><Icon name={tool.icon} size={19} /></span>
+        <div className="tlx-titles">
+          <h2>{tool.title}</h2>
+          <p>{tool.desc}</p>
+        </div>
+      </div>
+      {tool.kind ? <DeepTool kind={tool.kind} onOpen={onOpen} /> : <DeepHistory onOpen={onOpen} />}
+    </section>
+  );
+}
 
 export default function DeepAnalysis() {
-  const [active, setActive] = useState<ToolKey | null>(null);
-  const activeTool = TOOLS.find((t) => t.key === active);
-
   return (
     <section className="tlx-deep">
       <div className="capx-section-hd">
         <div>
-          <h2>{activeTool ? activeTool.title : "专项分析"}</h2>
-          <p>{activeTool ? activeTool.desc : "针对一个问题深挖：关键词、竞品、流量异动、评论和批量改写"}</p>
+          <h2>专项分析</h2>
+          <p>针对一个问题深挖：关键词、竞品、流量异动、评论和批量改写</p>
         </div>
-        {activeTool && <Button kind="ghost" onClick={() => setActive(null)}>← 返回工具列表</Button>}
       </div>
-
-      {!active || !activeTool ? (
-        <div className="tlx-grid">
-          {TOOLS.map((t) => (
-            <button key={t.key} className="dsx-card tlx-tool" onClick={() => setActive(t.key)}>
-              <i className="da-ic tlx-tool-ic"><Icon name={t.icon} size={19} /></i>
-              <span className="tlx-tool-title">{t.title}</span>
-              <span className="tlx-tool-desc">{t.desc}</span>
-              <span className="tlx-tool-go">打开<Icon name="arrow-right" size={14} /></span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="dsx-enter">
-          <activeTool.component />
-        </div>
-      )}
+      <div className="tlx-pair">
+        {TOOLS.map((t) => <ToolCard key={t.key} tool={t} />)}
+      </div>
     </section>
   );
 }

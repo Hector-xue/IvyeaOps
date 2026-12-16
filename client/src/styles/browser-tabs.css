@@ -47,7 +47,10 @@ html[data-family="zhumo"] .content .dsx-head.has-tabs { background: color-mix(in
   content: ""; position: absolute; left: -2px; top: 11px; bottom: 11px; width: 1px;
   background: color-mix(in srgb, var(--x-ink) 12%, transparent);
 }
-.dsx-head.has-tabs .dsx-tab:hover::before, .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab::before { opacity: 0; }
+/* 悬停时藏的只是未选中标签之间的分隔竖线。选中那张的 ::before 是它的左脚：以前这条规则没排除它，
+   鼠标放到选中的标签上（手机上点过之后悬停状态一直留着）左下角就从圆角变成直线，
+   悬停在它左边那张上也一样（2026-12-15 用户：「切换之后左侧是竖直的，开关一次侧栏又恢复」）。 */
+.dsx-head.has-tabs .dsx-tab:not(.on):hover::before, .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab:not(.on)::before { opacity: 0; }
 
 .dsx-head.has-tabs .dsx-tab.on {
   background: var(--bt-page); border-color: var(--bt-line, var(--x-line)); color: var(--x-ink);

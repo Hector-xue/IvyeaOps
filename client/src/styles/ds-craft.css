@@ -686,7 +686,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 }
 
 /* ── 15. 优化建议 · AI 分析 ────────────────────────────────────────────── */
-.lxa { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.lxa { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .lxa-side { display: flex; flex-direction: column; gap: 18px; }
 @media (max-width: 1100px) { .lxa { grid-template-columns: 1fr; } }
 .lxa-tbl td { vertical-align: top; }
@@ -696,7 +696,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxa-expect { margin-top: 4px; color: var(--x-ink-3); }
 .lxa-keep td { color: var(--x-ink-3); }
 .lxa-flag { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--x-warn); }
-.lxa-form { grid-template-columns: 1fr 1fr; }
+.lxa-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .lxa-form label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--x-ink-3); min-width: 0; }
 .lxa-form label.wide { grid-column: 1 / -1; }
 .lxa-form .dsx-input { width: 100%; }
@@ -1303,14 +1303,13 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .tlx-drop-sub { font-size: 13px; color: var(--x-ink-3); }
 .tlx-drop-mkt { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--x-ink-3); cursor: default; }
 .tlx-deep { display: flex; flex-direction: column; gap: 12px; }
-.tlx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-.tlx-tool { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 18px 18px 16px; text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color .14s, transform .14s var(--x-ease); }
-.tlx-tool:hover { border-color: var(--x-line-2); transform: translateY(-1px); }
-.tlx-tool-ic { width: 38px; height: 38px; border-radius: 11px; display: grid !important; margin-bottom: 4px; }
-.tlx-tool-title { font-weight: 600; font-size: 15px; }
-.tlx-tool-desc { font-size: 13px; color: var(--x-ink-3); line-height: 1.55; }
-.tlx-tool-go { margin-top: 6px; font-size: 13px; font-weight: 500; color: var(--x-brand); opacity: 0; transition: opacity .12s; }
-.tlx-tool:hover .tlx-tool-go { opacity: 1; }
+/* 专项分析（DeepAnalysis，2026-12-15）：两列，每张卡片里直接填参数、看最近的报告；打开报告的那张撑满整行 */
+.tlx-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.tlx-mini { min-width: 0; }
+.tlx-mini.is-wide { grid-column: 1 / -1; }
+.tlx-mini > .ins-tool { flex: 1; }
+.tlx-mini .tlx-ic { width: 38px; height: 38px; border-radius: 11px; }
+@media (max-width: 1100px) { .tlx-pair { grid-template-columns: minmax(0, 1fr); } }
 /* 手机：审计表单两列网格、每格撑满（以前 ASIN 框 150px、站点 100px 写死，半边空着）；
    「交给谁跑」（最后一个字段，标签长）独占一行，提示和按钮占满整行。 */
 @media (max-width: 640px) {
@@ -2750,29 +2749,31 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 /* 39. 经营分析：2026-12-03 起整页滚动，页头一行吸顶（§2）。.bi-scroll 只剩排版作用。 */
 .bi-scroll { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-/* ── 多个领星账号（settings/LingxingAccounts，ADR-0057）───────────────── */
-.lxa { display: flex; flex-direction: column; gap: 12px; }
-.lxa-intro { margin: 0; }
-.lxa-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--x-line); border-radius: 10px; }
-.lxa-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
-.lxa-row + .lxa-row { border-top: 1px solid var(--x-line); }
-.lxa-row.off .lxa-title, .lxa-row.off .lxa-sub { color: var(--x-ink-3); }
-.lxa-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--x-ink-4, #c4c8cf); }
-.lxa-dot.ok { background: var(--x-good, #12a150); }
-.lxa-dot.err { background: var(--x-bad, #d64545); }
-.lxa-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.lxa-title { font-size: 14px; font-weight: 600; color: var(--x-ink); display: flex; align-items: center; gap: 8px; }
-.lxa-sub { font-size: 12px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lxa-err { color: var(--x-bad); }
-.lxa-off { font-size: 12px; font-weight: 400; color: var(--x-ink-3); padding: 0 6px; border: 1px solid var(--x-line); border-radius: 4px; }
-.lxa-name.hs-input { height: 28px; padding: 2px 8px; font-size: 14px; font-weight: 600; max-width: 240px; }
-.lxa-ops { display: flex; gap: 6px; flex: none; }
-.lxa-ops .lxa-del { color: var(--x-bad); }
-.lxa-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-hover); }
-.lxa-msg { display: block; }
+/* ── 多个领星账号（settings/LingxingAccounts，ADR-0057）
+   类名用 lxacc-：以前用 lxa-，和「优化建议 · AI 分析」（§15 .lxa / .lxa-form）撞名，
+   它的 display:flex 把 AI 分析的两栏压成了一列、表单成了灰盒子（2026-12-15）。───────────────── */
+.lxacc { display: flex; flex-direction: column; gap: 12px; }
+.lxacc-intro { margin: 0; }
+.lxacc-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--x-line); border-radius: 10px; }
+.lxacc-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
+.lxacc-row + .lxacc-row { border-top: 1px solid var(--x-line); }
+.lxacc-row.off .lxacc-title, .lxacc-row.off .lxacc-sub { color: var(--x-ink-3); }
+.lxacc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--x-ink-4, #c4c8cf); }
+.lxacc-dot.ok { background: var(--x-good, #12a150); }
+.lxacc-dot.err { background: var(--x-bad, #d64545); }
+.lxacc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.lxacc-title { font-size: 14px; font-weight: 600; color: var(--x-ink); display: flex; align-items: center; gap: 8px; }
+.lxacc-sub { font-size: 12px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lxacc-err { color: var(--x-bad); }
+.lxacc-off { font-size: 12px; font-weight: 400; color: var(--x-ink-3); padding: 0 6px; border: 1px solid var(--x-line); border-radius: 4px; }
+.lxacc-name.hs-input { height: 28px; padding: 2px 8px; font-size: 14px; font-weight: 600; max-width: 240px; }
+.lxacc-ops { display: flex; gap: 6px; flex: none; }
+.lxacc-ops .lxacc-del { color: var(--x-bad); }
+.lxacc-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-hover); }
+.lxacc-msg { display: block; }
 @media (max-width: 640px) {
-  .lxa-row { flex-wrap: wrap; }
-  .lxa-ops { width: 100%; justify-content: flex-end; }
+  .lxacc-row { flex-wrap: wrap; }
+  .lxacc-ops { width: 100%; justify-content: flex-end; }
 }
 
 /* ── 关键词策略（pages/workbench/KeywordStrategy，ADR-0059）────────────── */

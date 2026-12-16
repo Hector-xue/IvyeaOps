@@ -609,7 +609,7 @@ html[data-family="ivy"] .sb .sb-ws-count:not(#rf) { font-family: var(--x-num); f
 /* 从字符换成图标后的对齐 */
 :is(.xsel-caret, .market-dl-arrow, .sb-ws-caret, .ni-caret) { display: inline-grid !important; place-items: center; line-height: 0; }
 .market-dl-arrow { margin-left: 2px; }
-:is(.hsf-go, .tlx-tool-go) { display: inline-flex; align-items: center; gap: 3px; }
+:is(.hsf-go) { display: inline-flex; align-items: center; gap: 3px; }
 a.dsx-btn svg, .dsx-btn svg { flex-shrink: 0; }
 
 /* ── 登录页（常春藤）──────────────────────────────────────────────────────── */

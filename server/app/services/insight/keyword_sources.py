@@ -46,6 +46,9 @@ class KeywordSource(Protocol):
     label: str
     unit: str
     host: str        # 主数据源本身是哪个 MCP 端点（Sorftime 走自己的 Key，空）
+    # 深度分析的可选能力（会话上多出来的方法）：keyword_trend(kw) → {series: [(YYYY-MM, 月搜索量)], error}；
+    # asin_daily(asin) → {metric, series, organic, ad, prices, bsr, errors, error}。没有的能力页面上把那项分析灰掉。
+    CAPS: frozenset
 
     def ready(self) -> Tuple[bool, str]: ...
     def estimate(self, mode: str, rivals: int, seeds: int) -> int: ...
@@ -72,6 +75,11 @@ def default_ready() -> str:
     if SOURCES[DEFAULT].ready()[0]:
         return DEFAULT
     return next((s.id for s in SOURCES.values() if s.ready()[0]), DEFAULT)
+
+
+def with_cap(cap: str) -> List[str]:
+    """会某项深度分析能力的数据源（按登记顺序）。"""
+    return [s.id for s in SOURCES.values() if cap in s.CAPS]
 
 
 def options() -> List[Dict[str, Any]]:

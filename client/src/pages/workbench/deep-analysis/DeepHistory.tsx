@@ -25,13 +25,15 @@ function StructuredView({ entry, data }: { entry: Entry; data: any }) {
   return <TrafficResult data={data} asin={entry.query} />;
 }
 
-export default function DeepHistory() {
+// 摆在「专项分析」的卡片里（DeepAnalysis）：打开一份报告时 onOpen(true)，外面那张卡片撑满整行
+export default function DeepHistory({ onOpen }: { onOpen?: (open: boolean) => void }) {
   const [rows, setRows] = useState<Entry[]>([]);
   const [active, setActive] = useState<Entry | null>(null);
   const [loading, setLoading] = useState(true);
   // 新报告（统一报告任务，含任务台 deep_generate_report 生成的）；老记录照旧在下面
   const [jobs, setJobs] = useState<InsightJobMeta[] | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [oldOpen, setOldOpen] = useState(false);
   const loadJobs = () => { insightJobs({ group: "deep" }).then(setJobs).catch(() => setJobs([])); };
   useEffect(loadJobs, []);
 
@@ -43,6 +45,7 @@ export default function DeepHistory() {
       .finally(() => setLoading(false));
   };
   useEffect(load, []);
+  useEffect(() => { onOpen?.(!!openId || !!active); }, [openId, active, onOpen]);
 
   const del = async (id: string) => {
     // 删失败（比如已被别处删掉）也照样关掉详情、刷新列表，和原来一致
@@ -58,7 +61,7 @@ export default function DeepHistory() {
   const removeJob = (id: string) => {
     insightDelete(id).then(() => setJobs((prev) => (prev || []).filter((j) => j.id !== id))).catch(() => {});
   };
-  const newList = <RecentList rows={jobs} onOpen={(j) => setOpenId(j.id)} onDelete={removeJob} title="报告" showKind />;
+  const newList = <RecentList rows={jobs} onOpen={(j) => setOpenId(j.id)} onDelete={removeJob} title="全部报告" showKind limit={6} />;
 
   if (active) {
     const structured = parseStructured(active);
@@ -100,8 +103,14 @@ export default function DeepHistory() {
   return (
     <div className="ins-tool">
     {newList}
-    <section className="dsx-card ins-recent">
-    <div className="sel-block-hd">早期记录<span className="ins-muted">改版前的格式，只读</span></div>
+    <div className="ins-recent">
+    <div className="ins-recent-hd">
+      <span>早期记录</span><span className="ins-muted">改版前的格式，只读</span>
+      <button type="button" className="ins-more" onClick={() => setOldOpen((v) => !v)} aria-expanded={oldOpen}>
+        {oldOpen ? "收起" : `${rows.length} 条`}<Icon name={oldOpen ? "chev-up" : "chev-down"} size={13} />
+      </button>
+    </div>
+    {oldOpen && (
     <ul className="ins-rows">
       {rows.map((e) => (
         <li key={e.id}>
@@ -119,7 +128,8 @@ export default function DeepHistory() {
         </li>
       ))}
     </ul>
-    </section>
+    )}
+    </div>
     </div>
   );
 }

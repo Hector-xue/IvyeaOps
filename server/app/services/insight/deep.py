@@ -1,4 +1,4 @@
-"""分析工具 → 深度分析的五个工具（Sorftime）。程序取数和计算，AI 只解读或只做它擅长的那一步
+"""分析工具 → 深度分析的五个工具。取数换数据源在 deep_inputs（评论聚类只有 Sorftime 有评论原文）。程序取数和计算，AI 只解读或只做它擅长的那一步
 （评论打主题标签、写 Listing 文案），比例和校验都由程序做。
 
 老版本：关键词竞争 / 竞品反查 / 流量异动把原始返回铺成键值表，三列读的是不存在的字段永远是「-」；
@@ -49,26 +49,19 @@ def _validate_keyword(p: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def run_keyword(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
-    kw, site, mine = p["keyword"], p["site"], p.get("asin") or ""
+    kw, site, mine, source = p["keyword"], p["site"], p.get("asin") or "", p.get("source") or "sorftime"
     cur = C.currency(site)
-    k = {"keyword": kw, "keyword_support_site": site}
-    async with fetch.Session.open(on_spent=ctx.spent) as s:
-        ctx.step("keyword", "running")
-        # keyword_trend（5 点）：趋势信号要用「近 3 个月同比」，和市场调研同一个口径。原来省掉它、拿数据源的
-        # 「12 个月复合增长」顶替，那其实是单月对单月（同一个词市场调研 2 个红灯、这里 3 个红灯）
-        jobs_ = [("keyword_detail", k), ("keyword_search_results", k), ("keyword_extends", k), ("keyword_trend", k)]
-        if mine:
-            jobs_.append(("product_traffic_terms", {"asin": mine, "amz_site": site}))
-        res = await s.many(jobs_)
-        (detail, e1), (serp, e2), (ext, e3), (trend, e4) = res[:4]
-        terms = res[4][0] if mine else None
-        if not detail and not serp:
-            raise RuntimeError(s.unreachable(e1, e2) or f"Sorftime 没有这个词的数据（{(e1 or e2 or '未返回数据')[:160]}），换一个更常见的说法试试")
-        ctx.step("keyword", "ok" if detail and serp else "partial", "；".join(x for x in (e1, e2, e3, e4) if x)[:300])
-        calls, spent = list(s.calls), s.spent()
+    ctx.step("keyword", "running")
+    try:
+        got = await DI.keyword_market(source, kw, site, mine, on_spent=ctx.spent)
+    except DI.Unreachable as exc:
+        raise RuntimeError(str(exc)) from None
+    ctx.step("keyword", "ok" if got["complete"] else "partial", "；".join(got["errors"])[:300])
+    calls, spent, norm = got["calls"], got["spent"], got["norm"]
 
     ctx.step("compute", "running")
-    facts, doc = _build_keyword(kw, site, cur, detail, trend, ext, serp, [], None, None, None, None, "", "")
+    facts, doc = _build_keyword(kw, site, cur, got["detail"], got["trend"], got["ext"], got["serp"],
+                                [], None, None, None, None, "", "", norm=norm)
     # 只留竞争相关的几节（趋势节留着：它是趋势信号的依据）；类目、卖点、潜力商品属于市场调研
     doc["sections"] = [x for x in doc["sections"] if x.get("key") in ("verdict", "kw", "trend", "serp", "pages", "longtail")]
     for x in doc["sections"]:
@@ -78,20 +71,24 @@ async def run_keyword(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("类目", "价格带", "卖点特征", "旺季（程序按3年同月平均算）", "季节峰谷比"):
         facts.pop(key, None)
     if mine:
-        rows = M.traffic_rows(terms)
+        rows = got["terms"]
+        serp_rows = norm["serp"] if norm else M.search_rows(got["serp"])
         hit = next((r for r in rows if r["keyword"].lower() == kw.lower()), None)
-        serp_hit = next((r for r in M.search_rows(serp) if r["asin"] == mine), None)
-        pos = [["自然位", M.position_text(hit["organic"]) if hit else "—"], ["广告位", M.position_text(hit["ad"]) if hit else "—"],
-               ["首页前 20 名次", f"第 {serp_hit['rank']} 名" if serp_hit else "不在前 20"]]
+        serp_hit = next((r for r in serp_rows if r["asin"] == mine), None)
+        # 流量词表里没有这个词、首页商品里却有它（流量词表只取了一部分）：自然位按首页名次写，不写成「—」
+        organic = (M.position_text(hit["organic"]) if hit and hit["organic"] else
+                   f"第 1 页（首页商品第 {serp_hit['rank']} 个）" if serp_hit else "—")
+        pos = [["自然位", organic], ["广告位", M.position_text(hit["ad"]) if hit else "—"],
+               [f"首页前 {len(serp_rows) or 20} 名次", f"第 {serp_hit['rank']} 名" if serp_hit else f"不在前 {len(serp_rows) or 20}"]]
         doc["sections"].insert(1, D.section(f"你的商品 {mine} 在这个词下", [
             D.table(["位置", "现在"], pos),
-            D.note("这个词不在它最近出现过的流量词里（前 3 页都没有它）。", "warn") if not hit else None,
+            D.note("这个词不在它最近出现过的流量词里，首页前 20 也没有它。", "warn") if not hit and not serp_hit else None,
         ], key="mine"))
         facts["你的商品在这个词下"] = dict(pos)
     ctx.step("compute", "ok")
     res = await _interpret(ctx, "你是亚马逊运营顾问，给运营写一段关键词竞争判断。",
                            "## 结论\n（能不能打、怎么打，必须与程序结论一致）\n## 依据\n（3 条，每条带数字）\n## 切入建议\n（编号列表）", facts)
-    return _finish(ctx, doc, facts, res, site, calls, spent)
+    return _finish(ctx, doc, facts, res, site, calls, spent, source=source)
 
 
 # ── 2. 竞品反查 ──────────────────────────────────────────────────────────────
@@ -189,50 +186,51 @@ async def run_competitor(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
 # ── 3. 流量异动 ──────────────────────────────────────────────────────────────
 
 async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
-    asin, site = p["asin"], p["site"]
+    asin, site, source = p["asin"], p["site"], p.get("source") or "sorftime"
     cur = C.currency(site)
-    a = {"asin": asin, "amz_site": site}
-    daily = {**a, "period": "Daily"}
-    async with fetch.Session.open(on_spent=ctx.spent) as s:
-        ctx.step("fetch", "running")
-        (det, e1), (units, e2), (price, e3), (bsr, e4), (terms, e5) = await s.many([
-            ("product_detail", a), ("product_trend", {**daily, "type": "DailySalesVolume"}),
-            ("product_trend", {**daily, "type": "Price"}), ("product_trend", {**daily, "type": "BsrRank"}),
-            ("product_traffic_terms", a)])
-        if not det:
-            raise RuntimeError(s.unreachable(e1) or f"Sorftime 查不到这个 ASIN（{(e1 or '未返回数据')[:160]}），确认 ASIN 和站点对得上")
-        ctx.step("fetch", "ok" if units else "partial", "；".join(x for x in (e2, e3, e4, e5) if x)[:300])
-        calls, spent = list(s.calls), s.spent()
+    ctx.step("fetch", "running")
+    try:
+        got = await DI.daily(source, asin, site, on_spent=ctx.spent)
+    except DI.Unreachable as exc:
+        raise RuntimeError(str(exc)) from None
+    ctx.step("fetch", "ok" if got["series"] else "partial", "；".join(got["errors"])[:300])
+    calls, spent = got["calls"], got["spent"]
 
     ctx.step("compute", "running")
-    d = fetch.rec(det)
-    sales = fetch.series(fetch.rec(units).get("data"))
-    end = sales[-1][0] if sales else None              # 价格 / 排名截到销量最后一个有效日（见 M.clip_to）
-    prices = M.clip_to(fetch.series(fetch.rec(price).get("data")), end)
-    bsrs = [{**g, "series": M.clip_to(g["series"], end)} for g in M.bsr_daily(fetch.rec(bsr).get("data"))]
+    d = got["detail"]
+    met = got["metric"]                                # 主序列：Sorftime 是日销量，西柚是日流量（自然 + 广告）
+    lb, unit = met["label"], met["unit"]
+    sales = got["series"]
+    end = sales[-1][0] if sales else None              # 价格 / 排名截到主序列最后一个有效日（见 M.clip_to）
+    prices = M.clip_to(got["prices"], end)
+    bsrs = [{**g, "series": M.clip_to(g["series"], end)} for g in got["bsr"]]
     bsrs = [g for g in bsrs if g["series"]]
     main_bsr = bsrs[-1] if bsrs else None              # 最后一组是最细的子类
-    rows = M.traffic_rows(terms)
+    rows = got["terms"]
+    split = bool(got["organic"]) and bool(got["ad"])   # 能拆自然 / 广告的数据源（西柚）多两条原因
     if len(sales) < 14:
-        raise RuntimeError(f"数据源只给了 {len(sales)} 天的日销量，不够做 7 天对比（至少 14 天）")
+        raise RuntimeError(f"数据源只给了 {len(sales)} 天的日{lb}，不够做 7 天对比（至少 14 天）")
     w_s = M.windows(sales)
     w_p = M.windows(prices)
     w_b = M.windows(main_bsr["series"]) if main_bsr else {}
     drop = M.biggest_drop(sales)
     zeros = M.zero_days(sales)
-    market = M.weighted_growth(rows, "growth_3m")
+    market = M.weighted_growth(rows, "growth_3m") if got.get("terms_growth") else None
+    w_o = M.windows(M.clip_to(got["organic"], end)) if split else {}
+    w_a = M.windows(M.clip_to(got["ad"], end)) if split else {}
     top = sorted(rows, key=lambda r: r.get("search_volume") or 0, reverse=True)[:10]
     off_p1 = [r for r in top if not (r["organic"] and r["organic"]["page"] == 1)]
 
     # 判定：哪个窗口在跌，跌多少
     chg = min((c for c in (w_s["chg7"], w_s["chg30"]) if c is not None), default=None)
     win = "7" if w_s["chg7"] is not None and chg == w_s["chg7"] else "30"
-    base = M.median(x for _, x in sales)               # 数据源给的近半年日销中位数 = 常态
+    base = M.median(x for _, x in sales)               # 数据源给的这段日数据的中位数 = 常态
+    span = f"近 {len(sales)} 天"
     prev_w, recent_w = w_s["prev" + win], w_s["recent" + win]
     rebound = (chg is not None and chg <= -10 and base and prev_w is not None and recent_w is not None
                and prev_w >= base * 1.3 and recent_w >= base * 0.9)
-    rule = ("近 7 天 vs 前 7 天、近 30 天 vs 前 30 天的日均销量，取跌得多的那个：≤−20% 明显下跌，−20%~−10% 轻微下跌，否则没有明显下跌；"
-            "前一段 ≥ 半年日销中位数 × 1.3 且现在仍 ≥ 中位数 × 0.9 的，算冲高后回落")
+    rule = (f"近 7 天 vs 前 7 天、近 30 天 vs 前 30 天的日均{lb}，取跌得多的那个：≤−20% 明显下跌，−20%~−10% 轻微下跌，否则没有明显下跌；"
+            f"前一段 ≥ {span}日{lb}中位数 × 1.3 且现在仍 ≥ 中位数 × 0.9 的，算冲高后回落")
     if chg is None:
         v = {"label": "数据不足", "tone": "muted"}
     elif rebound:
@@ -248,15 +246,22 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     causes: List[Dict[str, Any]] = []
     if rebound:
         causes.append({"cause": "对比基数偏高（前一段冲高）", "tone": "warn",
-                       "evidence": f"前 {win} 天日均 {C.n0(prev_w)}，是近半年日销中位数 {C.n0(base)} 的 {prev_w / base:.1f} 倍（大促 / 促销 / 秒杀）；"
+                       "evidence": f"前 {win} 天日均 {C.n0(prev_w)}，是{span}日{lb}中位数 {C.n0(base)} 的 {prev_w / base:.1f} 倍（大促 / 促销 / 秒杀）；"
                                    f"现在 {C.n0(recent_w)} 仍是中位数的 {recent_w / base:.1f} 倍：是回落，不是掉量"})
     pc = w_p.get("chg" + win)
     if pc is not None and pc >= 5:
         causes.append({"cause": "涨价", "evidence": f"同期日均价格 {C.p1(pc, True)}（{C.amt(w_p['prev' + win], cur)} → {C.amt(w_p['recent' + win], cur)} {cur}）", "tone": "bad"})
     elif pc is not None and pc <= -5 and (chg or 0) <= -10:
-        causes.append({"cause": "降价也没拉住", "evidence": f"同期日均价格 {C.p1(pc, True)}，销量仍在跌：多半是竞品或流量出了问题", "tone": "warn"})
+        causes.append({"cause": "降价也没拉住", "evidence": f"同期日均价格 {C.p1(pc, True)}，{lb}仍在跌：多半是竞品或流量出了问题", "tone": "warn"})
     if zeros >= 3:
-        causes.append({"cause": "疑似断货", "evidence": f"最近 30 天有 {zeros} 天日销量为 0", "tone": "bad"})
+        causes.append({"cause": "疑似断货", "evidence": f"最近 30 天有 {zeros} 天日{lb}为 0", "tone": "bad"})
+    oc, ac = w_o.get("chg" + win), w_a.get("chg" + win)
+    if oc is not None and oc <= -15:
+        causes.append({"cause": "自然流量在掉", "tone": "bad",
+                       "evidence": f"同期日均自然流量 {C.n0(w_o['prev' + win])} → {C.n0(w_o['recent' + win])}（{C.p1(oc, True)}）：排名 / 转化 / Listing 的问题，广告补不回来"})
+    if ac is not None and ac <= -30 and (w_a.get("prev" + win) or 0) >= 0.1 * (prev_w or 0):
+        causes.append({"cause": "广告流量减少", "tone": "warn",
+                       "evidence": f"同期日均广告流量 {C.n0(w_a['prev' + win])} → {C.n0(w_a['recent' + win])}（{C.p1(ac, True)}）：预算花完 / 竞价被抢 / 广告停了"})
     if market is not None and market <= -10:
         causes.append({"cause": "大盘在缩", "evidence": f"搜索量最大的 10 个流量词，最新月比 2 个月前（按搜索量加权）{C.p1(market, True)}", "tone": "warn"})
     if off_p1:
@@ -268,8 +273,9 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
                        "evidence": f"{main_bsr['name']} 日均排名 {C.n1(w_b['prev' + win])} → {C.n1(w_b['recent' + win])}"})
     if v["tone"] in ("bad", "warn") and not [c for c in causes if c["tone"] in ("bad", "warn")]:
         causes.append({"cause": "数据里没找到直接原因", "evidence": "价格、断货、大盘、大词自然位都正常：查广告（预算 / 竞价被抢）、新竞品、差评、Listing 变动", "tone": "muted"})
-    cause_rules = ("基数偏高：前一段 ≥ 半年日销中位数 × 1.3；涨价：同窗口日均价 ≥+5%；疑似断货：近 30 天 ≥3 天日销为 0；"
-                   "大盘在缩：前 10 大流量词最新月比 2 个月前（加权）≤−10%；大词自然位：前 10 大流量词自然位不在第 1 页；"
+    cause_rules = (f"基数偏高：前一段 ≥ {span}日{lb}中位数 × 1.3；涨价：同窗口日均价 ≥+5%；疑似断货：近 30 天 ≥3 天日{lb}为 0；"
+                   + ("自然流量在掉：同窗口日均自然流量 ≤−15%；广告流量减少：同窗口日均广告流量 ≤−30% 且原来占总流量 ≥10%；" if split else "")
+                   + "大盘在缩：前 10 大流量词最新月比 2 个月前（加权）≤−10%；大词自然位：前 10 大流量词自然位不在第 1 页；"
                    "排名下滑：子类日均排名变差 ≥20% 且 ≥1 名")
 
     def wrow(label: str, w: Dict[str, Any], digits: int, worse_when_up: bool = False, toned: bool = True) -> List[Any]:
@@ -281,14 +287,17 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
                 C.c_num(w.get("prev30"), digits), C.c_num(w.get("recent30"), digits), c(w.get("chg30"))]
 
     # 价格涨跌本身不分好坏（涨价可能是掉量的原因，也可能是该涨），不着色；判断在「可能原因」里按规则给
-    win_rows = [wrow("日销量", w_s, 0), wrow(f"价格（{cur}）", w_p, 2, toned=False)]
+    win_rows = [wrow(f"日{lb}", w_s, 0)]
+    if split:
+        win_rows += [wrow("　其中自然流量", w_o, 0), wrow("　其中广告流量", w_a, 0)]
+    win_rows.append(wrow(f"价格（{cur}）", w_p, 2, toned=False))
     if main_bsr:
         win_rows.append(wrow(f"子类排名（{main_bsr['name']}）", w_b, 1, worse_when_up=True))
     secs = [
         D.section("结论", [
-            D.stats([D.stat("近 7 天日均销量", C.n0(w_s["recent7"]), f"前 7 天 {C.n0(w_s['prev7'])}"),
+            D.stats([D.stat(f"近 7 天日均{lb}", C.n0(w_s["recent7"]), f"前 7 天 {C.n0(w_s['prev7'])}"),
                      D.stat("7 天变化", C.p1(w_s["chg7"], True), tone=C.tone_signed(w_s["chg7"])),
-                     D.stat("近 30 天日均销量", C.n0(w_s["recent30"]), f"前 30 天 {C.n0(w_s['prev30'])}"),
+                     D.stat(f"近 30 天日均{lb}", C.n0(w_s["recent30"]), f"前 30 天 {C.n0(w_s['prev30'])}"),
                      D.stat("30 天变化", C.p1(w_s["chg30"], True), tone=C.tone_signed(w_s["chg30"]))]),
             D.note(f"程序结论：{v['label']}。规则：{rule}。", v["tone"]),
         ], key="verdict"),
@@ -296,16 +305,17 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
             D.table(["原因", "证据"], [[D.cell(c_["cause"], tone=c_["tone"]), c_["evidence"]] for c_ in causes],
                     empty="没有触发任何规则", sheet="可能原因"),
             D.note("规则：" + cause_rules + "。程序只列出数据里有证据的项，不猜。"),
-        ], desc=f"按{'近 7 天' if win == '7' else '近 30 天'}这个窗口对照价格、断货、大盘、自然位、排名", key="causes"),
+        ], desc=f"按{'近 7 天' if win == '7' else '近 30 天'}这个窗口对照价格、断货、{'自然 / 广告流量、' if split else ''}大盘、自然位、排名", key="causes"),
         D.section("窗口对比", [
             D.table(["指标", "前 7 天", "近 7 天", "变化", "前 30 天", "近 30 天", "变化"], win_rows, num=[1, 2, 3, 4, 5, 6], sheet="窗口对比"),
             D.note(f"跌得最多的一段：{drop['from']} → {drop['to']}，7 天日均 {C.n0(drop['before'])} → {C.n0(drop['after'])}（{C.p1(drop['change'], True)}）。"
-                   if drop and drop["change"] < 0 else "近半年没有出现 7 天均值下跌的区间。"),
+                   if drop and drop["change"] < 0 else f"{span}没有出现 7 天均值下跌的区间。"),
         ], key="windows"),
-        D.section("日销量走势", [
-            D.columns(M.last_n(sales, 60), title="日销量（近 60 天）", unit=" 件"),
-            D.columns(M.last_n(prices, 60), title=f"价格（近 60 天，{cur}）", line=True),
-        ], desc="数据源给的是每天当天的销量（不是近 30 天累计）", key="series"),
+        D.section(f"日{lb}走势", [
+            D.columns(M.last_n(sales, 60), title=f"日{lb}（近 60 天）", unit=f" {unit}"),
+            D.columns(M.last_n(got["organic"], 60), title="其中自然流量（近 60 天）", unit=f" {unit}") if split else None,
+            D.columns(M.last_n(prices, 60), title=f"价格（近 60 天，{cur}）", line=True) if prices else None,
+        ], desc=met["what"], key="series"),
     ]
     if rows:
         secs.append(D.section("流量词现状", [D.table(
@@ -315,19 +325,22 @@ async def run_traffic(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
               M.position_text(r["ad"]), C.c_pct(r["growth_3m"], True)] for r in top],
             num=[1, 4], nowrap=[2, 3], sheet="流量词")], desc="搜索量最大的 10 个流量词。数据源只给当前位置，没有历史排名", key="terms"))
 
-    doc = {"title": f"流量异动：{asin}", "kicker": f"深度分析 · {site} · {fetch.text(d.get('brand'))}",
+    doc = {"title": f"流量异动：{asin}", "kicker": f"深度分析 · {site}" + (f" · {d['brand']}" if d.get("brand") else ""),
            "verdict": v, "verdict_text": f"近 {win} 天 vs 前 {win} 天 {C.p1(chg, True)}", "sections": secs}
     facts = {"ASIN": asin, "站点": site, "程序结论": v["label"], "7天变化%": w_s["chg7"], "30天变化%": w_s["chg30"],
-             "日均销量": {"前7天": w_s["prev7"], "近7天": w_s["recent7"], "前30天": w_s["prev30"], "近30天": w_s["recent30"]},
+             "看的指标": f"日{lb}（{met['what']}）",
+             f"日均{lb}": {"前7天": w_s["prev7"], "近7天": w_s["recent7"], "前30天": w_s["prev30"], "近30天": w_s["recent30"]},
+             **({"自然流量变化%": {"7天": w_o.get("chg7"), "30天": w_o.get("chg30")},
+                 "广告流量变化%": {"7天": w_a.get("chg7"), "30天": w_a.get("chg30")}} if split else {}),
              "价格变化%": {"7天": w_p.get("chg7"), "30天": w_p.get("chg30")},
              "子类排名": {"类目": main_bsr["name"] if main_bsr else None, "7天变化%": w_b.get("chg7"), "30天变化%": w_b.get("chg30")},
-             "跌得最多的一段": drop, "近30天日销为0的天数": zeros, "大盘：前10大流量词最新月比2个月前%（按搜索量加权，单月对单月）": market,
-             "近半年日销中位数": base, "冲高后回落": bool(rebound),
+             "跌得最多的一段": drop, f"近30天日{lb}为0的天数": zeros, "大盘：前10大流量词最新月比2个月前%（按搜索量加权，单月对单月）": market,
+             f"{span}日{lb}中位数": base, "冲高后回落": bool(rebound),
              "程序找到的可能原因": [f"{c_['cause']}：{c_['evidence']}" for c_ in causes]}
     ctx.step("compute", "ok")
     res = await _interpret(ctx, "你是亚马逊运营顾问，给运营写一段流量异动诊断。可能原因是程序按规则找出来的，你只解释和给处理办法，不新增没证据的原因。",
                            "## 结论\n## 原因解读\n（逐条对应程序列出的原因）\n## 处理办法\n（编号列表，先做什么后做什么）\n## 要补查的\n（数据源看不到的：广告报表、库存、竞品动作）", facts)
-    return _finish(ctx, doc, facts, res, site, calls, spent)
+    return _finish(ctx, doc, facts, res, site, calls, spent, source=source)
 
 
 # ── 4. 评论聚类 ──────────────────────────────────────────────────────────────
@@ -597,10 +610,8 @@ def _steps_fetch() -> List[tuple]:
 
 jobs.register(jobs.Kind(
     key="deep_keyword", label="关键词竞争", group="deep", steps=[("keyword", "取数"), ("compute", "程序计算"), ("ai", "AI 解读")],
-    run=run_keyword, validate=_validate_keyword,
-    source_note="要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）",
-    estimate=lambda p: fetch.cost_of(["keyword_detail", "keyword_search_results", "keyword_extends", "keyword_trend"]
-                                     + (["product_traffic_terms"] if p.get("asin") else [])),
+    run=run_keyword, validate=_validate_keyword, sources=DI.KEYWORD_SOURCES,
+    estimate=lambda p: DI.estimate_keyword(p.get("source") or "sorftime", bool(p.get("asin"))),
     title=lambda p: f"{p['keyword']} · {p['site']}", extra={"module": MODULE}))
 
 jobs.register(jobs.Kind(
@@ -610,15 +621,15 @@ jobs.register(jobs.Kind(
 
 jobs.register(jobs.Kind(
     key="deep_traffic", label="流量异动", group="deep", steps=_steps_fetch(), run=run_traffic, validate=_asin_site,
-    source_note="要 Sorftime 的按天销量 / 价格 / 排名走势",
-    estimate=lambda _p: fetch.cost_of(["product_detail", "product_traffic_terms"] + ["product_trend"] * 3),
+    sources=DI.DAILY_SOURCES, source_notes=DI.NO_CAP["deep_traffic"],
+    estimate=lambda p: DI.estimate_daily(p.get("source") or "sorftime"),
     title=lambda p: f"{p['asin']} · {p['site']}", extra={"module": MODULE}))
 
 jobs.register(jobs.Kind(
     key="deep_reviews", label="评论聚类", group="deep",
     steps=[("fetch", "取评论"), ("tag", "AI 打主题标签"), ("compute", "程序计数"), ("ai", "AI 写改法")],
     run=run_reviews, validate=_asin_site,
-    source_note="要 Sorftime 的评论原文（Helium 10 / 西柚只给评价主题汇总，数不出差评主题占比）",
+    source_note="要评论原文，只有 Sorftime 给（Helium 10 只有评价主题汇总、西柚没有评论，数不出差评主题占比）",
     estimate=lambda _p: fetch.cost_of(["product_detail", "product_reviews", "product_reviews", "product_customers_say"]),
     title=lambda p: f"{p['asin']} · {p['site']}", extra={"module": MODULE}))
 

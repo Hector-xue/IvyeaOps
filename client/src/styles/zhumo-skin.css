@@ -100,14 +100,11 @@ html[data-family="zhumo"] .content .dsx-title:not(#zm)::before {
   background: var(--zm-vermilion); margin-right: 10px; vertical-align: .18em;
 }
 html[data-family="zhumo"] .content .dsx-head-meta:not(#zm) { font-size: 12px !important; color: var(--x-ink-3) !important; }
-/* 浏览器标签（browser-tabs.css）：标签条淡灰，选中的那张标签和白卡同色 */
-/* 页头是不透明的底色（不做淡灰标签条）：标签条一染色，它左端和侧栏白卡之间那一小块就露出一道接缝。
-   选中的标签和下面的页面同色（底色），靠描边 + 两只脚和底线接起来 —— 这才是「从页面里长出来」。 */
+/* 页头整行是一张白卡、标签透明：在 zhumo-head.css（2026-12-15，取代浏览器式标签在朱墨里的样子）。
+   这里只留页头吸顶那一条的底色：不透明的点阵灰，滚上去的内容不会从卡片四周透出来。 */
 html[data-family="zhumo"] .content .dsx-head:not(#zm) {
   background: var(--x-canvas) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
-html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: var(--x-card); --bt-strip: var(--x-canvas); --bt-line: var(--x-line-2); --bt-r: 12px; }
-html[data-family="zhumo"] .content .dsx-head.has-tabs .dsx-tab.on:not(#zm) { box-shadow: 0 -2px 8px -2px rgb(17 18 21 / .08) !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm) { color: var(--x-ink-3) !important; font-weight: 500 !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm):hover { color: var(--x-ink) !important; }
 html[data-family="zhumo"] .content .dsx-tab.on:not(#zm) { color: var(--x-ink) !important; font-weight: 600 !important; }

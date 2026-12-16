@@ -650,7 +650,7 @@ export default function Playbook() {
                       <span><img src={FLAG_URL(p.site || "US")} alt="" style={{width:16,height:12,verticalAlign:"middle"}} /> {p.site}</span>
                       {p.price != null && <span>{p.price} {currencyOf(p.site || "US")}</span>}
                       <span>{live ? "生成中" : j.status === "done" ? (j.verdict?.label || "已完成") : j.status === "failed" ? "失败" : "已停止"}</span>
-                      {j.spent > 0 && <span>{j.spent} 点</span>}
+                      {j.spent > 0 && <span>{j.spent} {j.unit || "点"}</span>}
                       <span className="market-history-item-time">{relativeTime(row.ts)}</span>
                     </div>
                   </div>

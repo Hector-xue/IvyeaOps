@@ -125,6 +125,12 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   的 `pickChip / rankProviders` 里定（ADR-0075）。
 - **解析命令行输出前先去掉颜色控制符**（`cli_accounts/login.plain`）：Codex 0.177 不认 `NO_COLOR`，链接和一次性码两边都粘着
   `\x1b[94m…\x1b[0m`，不去掉就认不出来。测试里的假输出要照真实的带上颜色码，干净的假输出会让测试一直绿。
+- **组件的根类名别撞名**：两个组件都写 `.lxa`，后写的 `display:flex` 压掉了前一个的两栏网格，清死声明时又把对的那条删了
+  （AI 分析右边空白）。新组件起类名先 grep；守卫 `tests/test_css_root_collisions.py`：同一个根类名在两处定义不同的
+  `display` 会挂（ADR-0076）。
+- **深度分析换数据源按能力登记**：适配器会话加方法、`CAPS` 声明（`keyword_trend` / `asin_daily`），`deep_inputs` 自动收进
+  能跑的数据源；某家不能跑写 `Kind.source_notes`，别在报告里按数据源 id 分叉。Helium 10 Cerebro 反查不按搜索量排，
+  要取多了自己排（ADR-0076）。
 - **只属于某一家智能体的设置不放进「全局智能体」卡**：适配器在探测结果里给 `settings_panel`，界面从
   `pages/workbench/settings/agents/registry.ts` 按名字取面板（放设置页目录：`lib/` 不许引用页面）。连接卡缓存记着查的是哪一家，
   对不上现在的全局智能体就作废（ADR-0075）。

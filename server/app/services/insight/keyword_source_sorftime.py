@@ -79,6 +79,8 @@ class SorftimeSource:
     CALLS_PRODUCT = ["product_detail", "product_content", "product_customers_say"]
     CALLS_OWN = ["product_traffic_terms", "product_traffic_terms", "competitor_product_keywords"]
     CALLS_KEYWORD = ["keyword_detail", "keyword_extends", "keyword_search_results"]
+    # 深度分析的关键词竞争 / 流量异动走 Sorftime 自己更全的取法（deep_inputs._OWN），不走这几个通用能力
+    CAPS: frozenset = frozenset()
 
     def ready(self) -> Tuple[bool, str]:
         return (True, "") if fetch.configured() else (False, "到「系统配置 → 市场数据」填 Sorftime Key")
