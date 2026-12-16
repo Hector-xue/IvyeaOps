@@ -2191,6 +2191,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
   }],
   ["/automation/overview", () => AUTO()],
+  // 旧格式（流式生成、存整段 Markdown）的历史记录各给一条：点开走的是另一套报告视图，要有收起按钮
+  ["/market/history", () => [{ id: "old1", mode: "keyword", query: "folding camping chair", marketplace: "US", provider: "deepseek", data_source: "sorftime",
+    elapsed_s: 48, ts: 1796000000000, report: "## 市场概况\n\n月搜索量约 12 万，头部 3 个品牌占 41%。\n\n## 竞争\n\n- 新品 90 天内进前 50 的有 6 个" }]],
+  ["/playbook/history", () => [{ id: "old2", mode: "keyword", query: "folding camping chair", marketplace: "US", price: "39.99", cost: "12", provider: "deepseek",
+    data_source: "sorftime", elapsed_s: 52, ts: 1796000000000, report: "## 推荐打法\n\n先打精准长尾，再放宽泛。" }]],
   ["/automation/digest", () => AUTO_DIGEST()],
   // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
   // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。

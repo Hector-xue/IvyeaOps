@@ -145,7 +145,8 @@ export default function KeywordStrategy() {
   };
 
   // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
-  const idle = !jobId && !running;
+  // 没打开报告就把历史摆在表单下面（收起一份还在跑的也一样：它在历史里，能再点开）
+  const idle = !jobId;
 
   const storeOptions = [{ value: "", label: "不用店铺数据" },
     ...groupedStoreOptions(sellers, (s) => String(s.sid))];
@@ -230,7 +231,7 @@ export default function KeywordStrategy() {
       </section>
 
       {jobId && (
-        <JobView id={jobId} onUpdate={onUpdate}
+        <JobView id={jobId} onBack={() => { setJobId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} onUpdate={onUpdate}
                  askPrompt={(j) => `附件是一份关键词策略「${j.title}」（分组、出价、否定词都由程序算出）。请先读完，再回答我的问题：`} />
       )}
 

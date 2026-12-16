@@ -91,7 +91,7 @@ export default function JobView({ id, onBack, onUpdate, askPrompt }: {
     return (
       <section className="dsx-card sel-wait dsx-enter">
         <div className="sel-head-main">
-          {onBack && <button type="button" className="sel-back" onClick={onBack} aria-label="返回"><Icon name="chev-up" size={16} /></button>}
+          {onBack && <button type="button" className="sel-back" onClick={onBack} aria-label="收起报告" title="收起报告，回到列表"><Icon name="chev-up" size={16} /></button>}
           <div className="sel-head-titles">
             <div className="sel-head-kicker">{job.kind_label} · 预计约 {job.estimate} {job.unit || "点"}{job.spent ? ` · 已扣 ${job.spent} ${job.unit || "点"}` : ""}</div>
             <h2>{job.title}</h2>
@@ -129,7 +129,7 @@ function Head({ job, onBack, askPrompt }: { job: InsightJob; onBack?: () => void
   return (
     <section className="dsx-card sel-head">
       <div className="sel-head-main">
-        {onBack && <button type="button" className="sel-back" onClick={onBack} aria-label="返回"><Icon name="chev-up" size={16} /></button>}
+        {onBack && <button type="button" className="sel-back" onClick={onBack} aria-label="收起报告" title="收起报告，回到列表"><Icon name="chev-up" size={16} /></button>}
         <div className="sel-head-titles">
           {doc.kicker && <div className="sel-head-kicker">{doc.kicker}</div>}
           <h2>{doc.title}</h2>

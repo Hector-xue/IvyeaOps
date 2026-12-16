@@ -5884,3 +5884,7 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .cds-preset:hover{border-color:var(--x-brand,#188042);color:var(--x-brand,#188042)}
 .cds-preset-note{margin-bottom:10px}
 .cds-oauth{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}
+
+/* 旧格式报告（市场调研 / 打法推荐）工具条左边的收起按钮：说明紧跟它，操作按钮仍靠右 */
+.market-report-toolbar > .sel-back { margin-right: 10px; }
+.market-report-toolbar > .sel-back + .market-report-meta { margin-right: auto; }

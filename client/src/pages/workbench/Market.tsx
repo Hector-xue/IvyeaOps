@@ -356,6 +356,16 @@ export default function Market() {
     setHistoryOpen(false);
   };
 
+  // 收起报告回到表单 + 历史列表（还在生成的任务后台照跑，历史里能再点开）
+  const closeReport = () => {
+    setJobId(null);
+    setReport("");
+    setPhase("idle");
+    setWarnings([]);
+    setErrorMsg("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const onJobUpdate = (j: InsightJob) => {
     setJobRunning(j.status === "queued" || j.status === "running");
     setJobHist((prev) => prev.map((x) => (x.id === j.id
@@ -533,7 +543,7 @@ export default function Market() {
       )}
 
       {jobId && (
-        <JobView id={jobId} onUpdate={onJobUpdate}
+        <JobView id={jobId} onBack={closeReport} onUpdate={onJobUpdate}
                  askPrompt={(j) => `附件是一份市场调研报告「${j.title}」（数字都由程序从 Sorftime 算出）。请先读完，再回答我的问题：`} />
       )}
 
@@ -541,6 +551,7 @@ export default function Market() {
       {!jobId && (report || phase === "synthesizing") && (
         <div className="market-report-wrap wb-enter">
           <div className="market-report-toolbar">
+            {phase === "done" && <button type="button" className="sel-back" onClick={closeReport} aria-label="收起报告" title="收起报告，回到历史列表"><Icon name="chev-up" size={16} /></button>}
             <span className="market-report-meta">
               {phase === "done" && elapsedS !== null
                 ? `数据：${actualSourceLabel} · AI：${provider} · ${elapsedS}s · ${query}`
