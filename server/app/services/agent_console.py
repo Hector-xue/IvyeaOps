@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from app.services import agent_mcp
 from app.services import console_sessions
+from app.services import file_preview
 from app.services.console_bridge import store as _ext
 from app.services import ivyea_agent_service as svc
 from app.services import ivyea_ops_tools
@@ -711,40 +712,13 @@ class ConsolePresetBody(BaseModel):
 # HTML 预览走前端的沙箱 iframe（见 client 的 FilePreview）。
 # inline 响应统一带 `Content-Security-Policy: sandbox` 与 `nosniff` 兜底。
 
-# 预览能读多少字。超了截断并标记 —— 一个 40MB 的 csv 不该把浏览器卡死。
-_PREVIEW_MAX_BYTES = 512 * 1024
-
-# 扩展名 → 前端用哪个渲染器。**判定只写在服务端这一份**，
-# 前端只按 kind 分发；两边各写一张表迟早会长歪。
-_KIND_BY_EXT: dict[str, str] = {
-    "md": "markdown", "markdown": "markdown",
-    "csv": "csv", "tsv": "csv",
-    "json": "text", "yaml": "text", "yml": "text", "toml": "text", "ini": "text",
-    "txt": "text", "log": "text", "text": "text",
-    "py": "text", "js": "text", "ts": "text", "tsx": "text", "jsx": "text",
-    "sh": "text", "sql": "text", "css": "text", "xml": "text", "conf": "text",
-    "html": "html", "htm": "html",
-    "png": "image", "jpg": "image", "jpeg": "image", "gif": "image",
-    "webp": "image", "bmp": "image", "svg": "image",
-    "pdf": "pdf",
-}
-
-# inline 放行的类型。**没有 text/html** —— 见上面那段。
-#
-# svg 在这里面，理由值得写清楚：svg 能带 <script>，但**它只在被当作文档加载时才跑**
-# （直接输入网址、<object>/<embed>）；`<img src>` 里的 svg 按规范一律不执行脚本，
-# 而预览器用的就是 <img>。再叠一层 `CSP: sandbox`（不给 allow-scripts），
-# 连"有人把 raw 地址粘到地址栏"那条路也堵上了。
-_INLINE_MIME: dict[str, str] = {
-    "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
-    "webp": "image/webp", "bmp": "image/bmp", "svg": "image/svg+xml",
-    "pdf": "application/pdf",
-}
+# 类型判定、inline 放行表、预览内容都在 file_preview（任务台和 Bot 工作单共用一份）。
+_PREVIEW_MAX_BYTES = file_preview.MAX_TEXT_BYTES
+_INLINE_MIME = file_preview.INLINE_MIME
 
 
 def _file_kind(name: str) -> str:
-    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-    return _KIND_BY_EXT.get(ext, "binary")
+    return file_preview.kind_of(name)
 
 
 def _file_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -1373,14 +1347,12 @@ def console_file_text(file_id: str, info: dict[str, Any]) -> dict[str, Any]:
     if not path.is_file():
         raise ServiceError(status_code=404, detail="文件已不在磁盘上")
     try:
-        raw = path.open("rb").read(_PREVIEW_MAX_BYTES + 1)
+        data = file_preview.payload(path, str(row.get("name") or path.name))
+    except file_preview.PreviewError as exc:
+        raise ServiceError(status_code=422, detail=str(exc)) from exc
     except OSError as exc:
         raise ServiceError(status_code=404, detail=f"读不到这个文件：{exc}") from exc
-    truncated = len(raw) > _PREVIEW_MAX_BYTES
-    text = raw[:_PREVIEW_MAX_BYTES].decode("utf-8", "replace")
-    return {"ok": True, "name": row.get("name"), "path": str(path),
-            "kind": _file_kind(str(row.get("name") or path.name)),
-            "text": text, "truncated": truncated, "size": path.stat().st_size}
+    return {"ok": True, "name": row.get("name"), "path": str(path), "text": "", "truncated": False, **data}
 
 
 def console_preset_list(info: dict[str, Any]) -> dict[str, Any]:

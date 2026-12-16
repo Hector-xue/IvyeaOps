@@ -75,6 +75,12 @@ export const BOARDS: BoardEntry[] = [
     pathLabel: "~/任务台", fullPage: true, ready: true,
   },
   {
+    // Bot 中控台：一句目标拆成任务白板，自动派给本机各家智能体 / ops 程序，验收、找人、汇报。
+    // 进去之后侧栏整条换成它自己的（layouts/sidebarSlots）。旧壳不加 —— 旧壳要和改造前一模一样。
+    to: "/bots", icon: "bots", label: "Bot 中控台", desc: "一句目标拆成任务白板，自动派给各家智能体干完再汇报",
+    group: "console", pathLabel: "~/Bot 中控台", admin: false, key: "agents", ready: true,
+  },
+  {
     to: "/capabilities", icon: "capability", label: "能力市场", group: "capability",
     pathLabel: "~/能力市场", ready: true,
   },

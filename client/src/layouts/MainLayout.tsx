@@ -52,6 +52,9 @@ import { getServerVersion } from "../api/settings";
 import { getUpdateInfo, type UpdateInfo } from "../api/setup";
 import { pageTone } from "../lib/pageTone";
 import BrandLogo from "../components/BrandLogo";
+import PreviewHost from "../components/preview/PreviewHost";
+import { sidebarSlotFor } from "./sidebarSlots";
+import { rememberWorkbenchPath } from "../lib/sidebarSlot";
 
 // Boards with long-running tasks (research / generation / audit). These are kept
 // mounted after first visit and merely hidden when inactive — so an in-progress
@@ -86,6 +89,11 @@ const HIDDEN_STYLE: CSSProperties = {
 
 export default function MainLayout() {
   const location = useLocation();
+  // 进了带自己侧栏的板块（Bot 中控台）：整条侧栏换成它的。登记在 layouts/sidebarSlots。
+  const slot = sidebarSlotFor(location.pathname);
+  useEffect(() => {
+    if (!slot) rememberWorkbenchPath(location.pathname + location.search);
+  }, [slot, location.pathname, location.search]);
   const navigate = useNavigate();
   const { role, username, permissions } = useAuth();
   const isAdmin = role === "admin";
@@ -530,8 +538,12 @@ export default function MainLayout() {
             <Icon name={collapsed ? "panel-open" : "panel-close"} size={15} />
           </button>
         </div>
-        <nav data-tour="sidebar" className={isConsoleShell ? "sb-nav-console" : undefined}>
-          {isConsoleShell ? (
+        <nav data-tour="sidebar" className={isConsoleShell || slot ? "sb-nav-console" : undefined}>
+          {slot ? (
+            <Suspense fallback={null}>
+              <slot.Component collapsed={railCollapsed} onNavigate={() => isMobile && setMobileMenu(false)} />
+            </Suspense>
+          ) : isConsoleShell ? (
             <>
               {/*
                * 两段式：**只冻结「新建任务」这一栏，其余全在同一条滚动里**
@@ -754,6 +766,8 @@ export default function MainLayout() {
           以前怕压住终端底部的工具条，现在球和额度小标都能拖开、位置记住。 */}
       {!["/console", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
       <FabAccessoryHost ctx={visibility} />
+      {/* 产物预览（对话里的代码块 / 表格、Bot 工作单的产出）：全局一份，见 lib/artifactPreview */}
+      <PreviewHost />
     </div>
   );
 }

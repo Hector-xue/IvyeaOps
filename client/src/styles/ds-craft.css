@@ -1173,6 +1173,12 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .capx-section { display: flex; flex-direction: column; gap: 12px; margin: 0 !important; }
 .capx-section-hd { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .capx-section-hd h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--x-ink); }
+/* 能力市场 → 智能体：默认折叠的「主脑可接的模型服务商」 */
+.capx-fold{display:flex;align-items:baseline;gap:8px;width:100%;flex-wrap:wrap;padding:10px 0;border:none;border-top:1px solid var(--b);background:none;
+  font:inherit;text-align:left;cursor:pointer;color:var(--t)}
+.capx-fold span{font-size:var(--fs-12);font-weight:600}
+.capx-fold em{font-style:normal;font-size:var(--fs-10);color:var(--t3)}
+.capx-fold svg{align-self:center;color:var(--t3)}
 .capx-section-hd p { margin: 2px 0 0; font-size: 13px; color: var(--x-ink-3); }
 .capx-section-act { flex-shrink: 0; }
 .capx-segrow { display: flex; align-items: center; gap: 12px; }

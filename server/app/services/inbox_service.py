@@ -93,6 +93,12 @@ def _approvals(principal: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _bots(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
+    """Bot 工作单里等你的卡（批准写文件、返工用尽、额度用完…）。处理掉就自己消失。"""
+    from app.services.bots import service as bots
+    return bots.inbox_items(principal, is_admin)
+
+
 def _tickets() -> List[Dict[str, Any]]:
     from app.services import lingxing_operate
     out = []
@@ -295,6 +301,7 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
         run("mail", _mail)
     if is_admin:
         run("tickets", _tickets)
+    run("bots", lambda: _bots(principal, is_admin))
 
     read = set(_read_ids())
     for it in items:

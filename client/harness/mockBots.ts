@@ -1,0 +1,214 @@
+/**
+ * Bot 中控台的假后端（server/app/services/bots）。有状态：批准、再做一次、开始、追加都真的改数据，
+ * 验证台里点完能看到卡片换列 —— 只回固定 JSON 的话，验的只是按钮长什么样。
+ *
+ * 一个工作单把白板的每一列都占上（需要你 ×2 / 待执行 / 执行中 / 待验收 / 完成 / 失败），
+ * 另有一个已完成带汇报的、一个待确认的、一个正在拆的。
+ */
+const now = () => Date.now() / 1000;
+const T0 = now() - 1800;
+
+const ROSTER = [
+  { id: "ops", label: "IvyeaOps 程序", kind: "program", ready: true, problem: "", caps: {}, primary: false,
+    role: "直接调 ops 已有功能取数据：类目、竞品、关键词、店铺报表", enabled: true },
+  { id: "ivyea", label: "IvyeaAgent", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: true,
+    role: "亚马逊运营分析、报告撰写", enabled: true, model: "deepseek-chat" },
+  { id: "claude", label: "Claude Code", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: false,
+    role: "写代码、做网页和表格", enabled: true },
+  { id: "codex", label: "Codex", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true }, primary: false,
+    role: "", enabled: true },
+  { id: "gemini", label: "Gemini CLI", kind: "agent", ready: false, problem: "没登录", fix: "在终端里跑 gemini 登录一次", caps: { text: true, tools: true },
+    primary: false, role: "", enabled: true },
+];
+
+let seq = 0;
+const card = (o: Record<string, unknown>) => ({
+  id: "c" + String(++seq).padStart(10, "0"), title: "", goal: "", accept: [], deps: [], assignee: "ivyea", assign_reason: "角色匹配「运营分析」",
+  program: null, write: false, write_ok: false, status: "ready", attempts: 0, outputs: [], summary: "", reviews: [], needs: null, notes: [],
+  cost_usd: 0, cost_cny: 0, runs: 0, started_at: null, finished_at: null, updated_at: T0, last_step: "", ...o,
+});
+
+const REVIEW_OK = (by: string) => ({ pass: true, reason: "三条标准都满足，数据来源写清楚了", fix: "", by, at: T0 + 600,
+  checks: [{ criterion: "列出前 20 个 ASIN", ok: true, why: "表里 20 行" }, { criterion: "含价格与月销", ok: true, why: "" }] });
+
+function mkMain() {
+  const c1 = card({ title: "拉露营椅类目 TOP 榜", goal: "用 Sorftime 取美国站 Camping Chairs 类目前 20 个 ASIN", assignee: "ops", assign_reason: "程序卡只交给 ops",
+    program: { tool: "sorftime_category_products", args: { node_id: "3400371", site: "US" } }, status: "done", attempts: 1,
+    accept: ["列出前 20 个 ASIN", "含价格与月销"], summary: "| ASIN | 价格 | 月销 |\n|---|---|---|\n| B0CHAIR001 | 39.99 | 8200 |\n| B0CHAIR002 | 54.99 | 6100 |\n| B0CHAIR003 | 29.99 | 5400 |",
+    outputs: [{ name: "结果.json", rel: "结果.json", kind: "json", size: 18342, mtime: T0 + 400 }, { name: "TOP20.xlsx", rel: "TOP20.xlsx", kind: "sheet", size: 9120, mtime: T0 + 400 }],
+    reviews: [REVIEW_OK("claude")], started_at: T0 + 60, finished_at: T0 + 610 });
+  const c2 = card({ title: "挑 5 个竞品拆卖点", goal: "从 TOP 榜里挑价格带 30-60 美元的 5 个，读五点和差评，归纳卖点和痛点", deps: [c1.id], assignee: "claude",
+    status: "running", attempts: 2, runs: 1, last_step: "读 B0CHAIR002 的差评", started_at: T0 + 700,
+    accept: ["5 个竞品各有卖点 3 条", "痛点有出处"],
+    reviews: [{ pass: false, reason: "第 4 个竞品不在价格带里", fix: "换成 30-60 美元之间的", by: "codex", at: T0 + 900, checks: [{ criterion: "价格带 30-60", ok: false, why: "B0CHAIR009 是 89.99" }] }] });
+  const c3 = card({ title: "画价格带分布图", goal: "把 TOP 20 的价格做成分布图网页", deps: [c1.id], assignee: "claude", write: true, write_ok: false, status: "needs_you",
+    needs: { kind: "approve_write", text: "这张卡要在磁盘上生成文件（网页、图片），开始前要你点一下批准。", at: now() - 120 } });
+  const c4 = card({ title: "查竞品类目的退货率", goal: "到领星看同类目退货率", assignee: "ops", program: { tool: "lingxing_return_rate", args: {} }, status: "needs_you",
+    needs: { kind: "denied", text: "这一步会改领星的设置，Bot 不能自己做。请到页面上做完再回来点「我做完了」。", link: "/lingxing", at: now() - 60 } });
+  const c5 = card({ title: "写一页进场建议", goal: "基于前面几张卡写进场建议", deps: [c2.id, c3.id], assignee: "ivyea", accept: ["给出进不进的结论", "列 3 条风险"] });
+  const c6 = card({ title: "核对关键词搜索量", goal: "用 SIF 查 camping chair 的搜索量", assignee: "codex", status: "review", attempts: 1, runs: 1, started_at: T0 + 800,
+    summary: "camping chair 月搜索量约 41 万；folding camping chair 约 12 万。" });
+  const c7 = card({ title: "抓 1688 同款价格", goal: "找供应链价格", assignee: "ivyea", status: "failed", attempts: 3,
+    last_step: "1688 打不开", needs: { kind: "failed", text: "试了 3 次都没成：网络超时", at: now() - 300 } });
+  return {
+    id: "m0000000001", title: "露营椅市场调研", goal: "调研美国站露营椅市场：拉类目数据、挑 5 个竞品拆卖点，最后给我一页进场建议",
+    owner: "ad***@example.com", status: "needs_you", error: "", plan_note: "拆成 7 张：先拉数据，再并行分析，最后汇总。",
+    cards: [c1, c2, c3, c4, c5, c6, c7], report: null, followups: [], budget: { max_runs: 18, runs: 6 }, needs: null,
+    created_at: T0, updated_at: now() - 60, started_at: T0 + 30, finished_at: null,
+    live: { [c2.id]: { step: "读 B0CHAIR002 的差评", text: "B0CHAIR001：卖点 = 承重 300 磅、带杯架、收纳袋……\nB0CHAIR002：差评集中在扶手松动（23 条里 9 条）" },
+            [c6.id]: { step: "Codex 在验收", text: "" } },
+  };
+}
+
+const REPORT = `## 结论
+可以进，但只进 **30-60 美元** 价格带，主打「承重 + 扶手稳」。
+
+## 数据
+| 指标 | 数值 |
+|---|---|
+| TOP20 中位价 | $44.99 |
+| TOP20 月销合计 | 86,400 |
+
+## 风险
+1. 头部 3 家占了 41% 销量
+2. 扶手松动是普遍差评，做不好会一样被骂
+3. 旺季在 4-7 月，现在备货偏晚`;
+
+function mkDone() {
+  const a = card({ title: "拉键盘类目数据", status: "done", assignee: "ops", program: { tool: "sorftime_category_products", args: {} },
+    summary: "已取 20 个 ASIN", reviews: [REVIEW_OK("ivyea")], started_at: T0, finished_at: T0 + 200 });
+  const b = card({ title: "写结论", status: "done", deps: [a.id], summary: "见汇报", reviews: [REVIEW_OK("claude")], started_at: T0 + 200, finished_at: T0 + 500 });
+  return { id: "m0000000002", title: "机械键盘进场评估", goal: "评估机械键盘能不能做", owner: "ad***@example.com", status: "done", error: "", plan_note: "",
+    cards: [a, b], report: { text: REPORT, at: T0 + 520, partial: false, by: "ivyea" }, followups: [], budget: { max_runs: 6, runs: 4 }, needs: null,
+    created_at: T0 - 86400, updated_at: T0 + 520, started_at: T0, finished_at: T0 + 520, live: {} };
+}
+
+function mkDraft() {
+  const a = card({ title: "拉上周广告报表", assignee: "ops", program: { tool: "lingxing_ad_report", args: { days: 7 } }, accept: ["含花费、销售额、ACOS"] });
+  const b = card({ title: "找浪费的词", deps: [a.id], accept: ["列出点击≥15 且 0 单的词"] });
+  const c = card({ title: "整理成表", deps: [b.id], assignee: "claude", write: true, accept: ["Excel 一张"] });
+  return { id: "m0000000003", title: "广告浪费词排查", goal: "把上周广告数据过一遍，找出浪费最多的词和该加价的词，整理成表", owner: "ad***@example.com",
+    status: "draft", error: "", plan_note: "拆成 3 张。", cards: [a, b, c], report: null, followups: [], budget: { max_runs: 0, runs: 0 }, needs: null,
+    created_at: now() - 600, updated_at: now() - 600, started_at: null, finished_at: null, live: {} };
+}
+
+const S: { missions: any[]; events: Record<string, any[]> } = { missions: [], events: {} };
+function reset() {
+  seq = 0;
+  S.missions = [mkMain(), mkDone(), mkDraft()];
+  const m = S.missions[0];
+  S.events = {
+    [m.id]: [
+      { seq: 1, ts: T0, kind: "plan", text: "拆好了 7 张卡" },
+      { seq: 2, ts: T0 + 60, kind: "start", text: "IvyeaOps 程序 开始「拉露营椅类目 TOP 榜」", card: m.cards[0].id, bot: "ops" },
+      { seq: 3, ts: T0 + 610, kind: "pass", text: "Claude Code 验收通过", card: m.cards[0].id, bot: "claude" },
+      { seq: 4, ts: T0 + 900, kind: "rework", text: "Codex 验收没通过：第 4 个竞品不在价格带里", card: m.cards[1].id, bot: "codex" },
+      { seq: 5, ts: now() - 120, kind: "needs", text: "「画价格带分布图」要写文件，等你批准", card: m.cards[2].id },
+    ],
+  };
+}
+reset();
+
+const progress = (m: any) => {
+  const p: any = { total: m.cards.length, ready: 0, running: 0, review: 0, needs_you: 0, done: 0, failed: 0, skipped: 0 };
+  for (const c of m.cards) p[c.status] += 1;
+  return p;
+};
+const view = (m: any) => ({ ...m, progress: progress(m), estimate: m.cards.length * 2, looping: m.status === "running", seq: (S.events[m.id] || []).length });
+const summary = (m: any) => ({ id: m.id, title: m.title, status: m.status, goal: m.goal, progress: progress(m),
+  needs: m.cards.filter((c: any) => c.status === "needs_you").length, created_at: m.created_at, updated_at: m.updated_at, error: m.error, owner: m.owner });
+
+const SHEET = { sheets: [{ name: "TOP20", total_rows: 4, truncated: false, cols: 3, cols_truncated: false,
+  rows: [["ASIN", "价格", "月销"], ["B0CHAIR001", "39.99", "8200"], ["B0CHAIR002", "54.99", "6100"], ["B0CHAIR003", "29.99", "5400"]] }] };
+
+function event(m: any, text: string, cid?: string) {
+  const list = (S.events[m.id] ||= []);
+  list.push({ seq: list.length + 1, ts: now(), kind: "note", text, card: cid });
+}
+
+/** 返回 undefined = 不归这里管 */
+export function botsMock(full: string, method: string, body: any): unknown {
+  if (!full.startsWith("/bots/")) return undefined;
+  const [path, qs] = full.split("?");
+  const q = new URLSearchParams(qs || "");
+  const parts = path.split("/").filter(Boolean); // bots, missions, mid, cards, cid, x
+  if (parts[1] === "roster") {
+    const busy: Record<string, number> = {};
+    const doing: Record<string, any[]> = {};
+    for (const m of S.missions) for (const c of m.cards) if (c.status === "running" || c.status === "review") {
+      busy[c.assignee] = (busy[c.assignee] || 0) + 1;
+      (doing[c.assignee] ||= []).push({ mission: m.id, mission_title: m.title, card: c.id, card_title: c.title, status: c.status });
+    }
+    return { bots: ROSTER.map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [] })) };
+  }
+  if (parts[1] !== "missions") return {};
+  if (parts.length === 2) {
+    if (method === "post") {
+      const m = { ...mkDraft(), id: "m" + String(Date.now()).slice(-10), title: String(body.goal).slice(0, 14), goal: body.goal, status: "planning", cards: [] };
+      S.missions.unshift(m);
+      setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = body.auto_start ? "running" : "draft"; event(m, "拆好了 3 张卡"); }, 1500);
+      return view(m);
+    }
+    return { items: S.missions.map(summary) };
+  }
+  const m = S.missions.find((x) => x.id === parts[2]);
+  if (!m) return {};
+  const touch = () => { m.updated_at = now(); return view(m); };
+  if (parts.length === 3) {
+    if (method === "delete") { S.missions = S.missions.filter((x) => x !== m); return { ok: true }; }
+    return view(m);
+  }
+  const sub = parts[3];
+  if (sub === "events") {
+    const after = Number(q.get("after") || 0);
+    const list = S.events[m.id] || [];
+    return { events: list.filter((e) => e.seq > after), seq: list.length, live: m.live };
+  }
+  if (sub === "followup") {
+    const c = card({ title: "补：" + String(body.text).slice(0, 12), goal: body.text });
+    m.cards.push(c);
+    m.followups.push({ text: body.text, at: now(), cards: [c.id] });
+    if (m.status === "done") m.status = "draft";
+    event(m, "追加了 1 张卡");
+    return touch();
+  }
+  if (sub === "cards" && parts.length === 4) { m.cards.push(card({ title: body.title || "新任务", goal: body.goal || "" })); return touch(); }
+  if (sub === "cards") {
+    const c = m.cards.find((x: any) => x.id === parts[4]);
+    if (!c) return {};
+    const act = parts[5];
+    if (!act) {
+      if (method === "delete") { m.cards = m.cards.filter((x: any) => x !== c); return touch(); }
+      Object.assign(c, body);
+      return touch();
+    }
+    if (act === "approve") { c.write_ok = true; c.status = "ready"; c.needs = null; event(m, "你批准了写文件", c.id); return touch(); }
+    if (act === "reply") {
+      if (body.text) c.notes.push({ text: body.text, at: now() });
+      c.needs = null;
+      if (body.action === "skip") c.status = "skipped";
+      else if (body.action === "pass") { c.status = "done"; c.reviews.push({ pass: true, reason: "你判定通过", fix: "", by: "you", at: now(), checks: [] }); }
+      else { c.status = "ready"; if (body.action === "reassign") c.assignee = body.bot; }
+      event(m, `你选了：${body.action}`, c.id);
+      return touch();
+    }
+    if (act === "files") return { files: c.outputs };
+    if (act === "preview") {
+      const rel = q.get("rel") || "";
+      return rel.endsWith(".xlsx") ? { kind: "sheet", size: 9120, ...SHEET } : { kind: "json", size: 100, text: '{"items": 20}', truncated: false };
+    }
+    return {};
+  }
+  // /{action}
+  if (sub === "start") m.status = "running";
+  else if (sub === "pause") m.status = "paused";
+  else if (sub === "cancel") m.status = "cancelled";
+  else if (sub === "continue") { m.budget.max_runs += 6; m.status = "running"; }
+  else if (sub === "report") m.report = { text: REPORT, at: now(), partial: true, by: "ivyea" };
+  else if (sub === "replan") m.status = "draft";
+  event(m, `你点了：${sub}`);
+  return touch();
+}
+
+/** e2e 之间重置 */
+(window as any).__resetBots = reset;

@@ -97,6 +97,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0077](./0077-automation-depth-console-progress-stream-rail.md) | 自动化往深做：总览（要处理 / 接下来一周 / 稳不稳 / 没开的）+ 环节四页（结论 / 走势 / 问题追踪 / 运行记录），全从已有运行报告算（automation_insight 纯函数），旧结论标日期；外部智能体 run_task 的进度回调当流（Grok 整条回声要吞）；任务台右侧栏按「问」重做；页头 fit-1 状态小字被截、排行名字压条 | 2026-12-15 |
 | [0078](./0078-source-fix-agent-review-modes-skill-scroll.md) | 数据源接口变了 → 「让智能体修」（source_fix 备齐真实返回 + 调用点交 autofix，不受报错自动修复开关管）+ 单条重新检查；「金丝雀」改名「每周实测」；评论聚类单个 / 多个 ASIN / 类目三模式（同一套主题、分批标、程序数波及）；技能管理两栏各自滚（滚动锚定坑） | 2026-12-16 |
 | [0079](./0079-source-catalog-and-ivyea-relay.md) | 数据源名单一处（source_builtins 底层）+ 总清单（source_catalog：填没填 / 上次检查 / 智能体怎么用得到）；授权页、MCP 页、连接中心都认自己接的源；IvyeaAgent 经 ivyea-ops 只读中转用自定义源（没自定义源不挂）；数据源工具清单两段式（H10 1MB）；能力市场表格卡片横滑 / 圆角 / 手机叠行 | 2026-12-16 |
+| [0080](./0080-bot-control-center-and-artifact-preview.md) | Bot 中控台：一句目标拆成任务白板，按能力派给本机各家智能体 + 只读的 ops 程序 Bot，另一家逐条验收、返工、卡住进收件箱 / 飞书、做完汇报，可追加；进 /bots 侧栏整条换（侧栏插槽）；能力市场智能体页改 Bot 名册、模型服务商折叠；产物预览一个预览器三处用（Excel / PPT / Word / 网页两档沙箱 / mermaid / 音视频） | 2026-12-16 |
 
 ## 模板
 

@@ -9,6 +9,7 @@ import React from "react";
 import { openLightbox } from "./lightbox";
 import { citationSourceLabel, parseCitationSource, requestOpenSource } from "./citationSource";
 import { saveText } from "./saveBlob";
+import { codePreviewKind, openArtifact } from "./artifactPreview";
 
 // ─── Markdown → React ─────────────────────────────────────────────────────────
 
@@ -27,11 +28,40 @@ function verdictTone(header: string | undefined, cell: string): string {
   return " md-v-muted";
 }
 
-function MarkdownReportImpl({ text }: { text: string }) {
+/** 短哈希：同一段内容再点一次预览不重开（openArtifact 的 key 用） */
+function shortHash(s: string): string {
+  let h = 0;
+  for (let k = 0; k < s.length; k++) h = (h * 31 + s.charCodeAt(k)) | 0;
+  return (h >>> 0).toString(36) + s.length.toString(36);
+}
+
+const VIDEO_RE = /\.(mp4|webm|mov|m4v)(\?[^\s)]*)?$/i;
+const AUDIO_RE = /\.(mp3|wav|m4a|ogg|aac|flac)(\?[^\s)]*)?$/i;
+
+/** 整行只有一个音视频链接（裸地址或 [名字](地址)）→ 地址；否则空。 */
+function soleMedia(line: string): string {
+  const t = line.trim();
+  const m = /^\[[^\]]*\]\((\S+?)\)$/.exec(t) || /^<?(https?:\/\/\S+?|\/api\/\S+?)>?$/.exec(t);
+  const url = m?.[1] || "";
+  return url && (VIDEO_RE.test(url) || AUDIO_RE.test(url)) ? url : "";
+}
+
+/** markdown 表格的一格 → 纯文字（下载 / 放大看用）：去掉加粗、行内代码、链接语法。 */
+function plainCell(c: string): string {
+  return c.replace(/\*\*|`/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
+}
+
+/**
+ * `artifacts`：对话 / Bot 产出里打开「预览」能力 —— html / svg / mermaid 代码块旁边出「预览」，
+ * 表格上方出「放大看」（里面能下载 Excel），整行音视频链接直接给播放器。报告页不开：那里的表格和代码
+ * 是报告正文的一部分，多一排按钮是噪音。
+ */
+function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifacts?: boolean }) {
   if (!text) return null;
   const lines = text.split("\n");
   const elements: React.ReactNode[] = [];
   let i = 0;
+  let lastHeading = "";
 
   while (i < lines.length) {
     const line = lines[i];
@@ -44,10 +74,27 @@ function MarkdownReportImpl({ text }: { text: string }) {
         codeLines.push(lines[i]);
         i++;
       }
+      const code = codeLines.join("\n");
+      // 流式输出时代码块还没收尾（没有结束的 ```）就先不给预览：半截 HTML 画出来只会误导
+      const closed = i < lines.length;
+      const pkind = artifacts && closed ? codePreviewKind(lang, code) : "";
+      const label = pkind === "mermaid" ? "流程图" : pkind === "svg" ? "SVG 图" : "网页";
+      // 先取出来：lastHeading 是循环里一直在变的 let，闭包里读到的会是最后一个标题
+      const pvName = lastHeading || label;
       elements.push(
-        <pre key={i} className="md-pre">
-          {lang && <div className="md-pre-lang">{lang}</div>}
-          <code className="md-code">{codeLines.join("\n")}</code>
+        <pre key={i} className={"md-pre" + (pkind ? " md-pre-pv" : "")}>
+          {(lang || pkind) && (
+            <div className="md-pre-lang">
+              {lang}
+              {pkind && (
+                <button type="button" className="md-pv-btn"
+                  onClick={() => openArtifact({ key: `md:${pkind}:${shortHash(code)}`, name: pvName, kind: pkind, inline: { text: code } })}>
+                  预览{label}
+                </button>
+              )}
+            </div>
+          )}
+          <code className="md-code">{code}</code>
         </pre>
       );
       i++;
@@ -62,8 +109,18 @@ function MarkdownReportImpl({ text }: { text: string }) {
         rows.push(parseCells(lines[i]));
         i++;
       }
+      const tableName = lastHeading || "表格";
       elements.push(
-        <div key={i} className="md-table-wrap">
+        <div key={i} className={"md-table-wrap" + (artifacts ? " md-table-pv" : "")}>
+          {artifacts && (
+            <button type="button" className="md-pv-btn md-pv-table"
+              onClick={() => {
+                const all = [headers, ...rows].map((r) => r.map(plainCell));
+                openArtifact({ key: `md:table:${shortHash(all.join("\n"))}`, name: tableName, kind: "table", inline: { rows: all } });
+              }}>
+              放大看 · 下载 Excel
+            </button>
+          )}
           <table className="md-table">
             <thead>
               <tr>
@@ -91,6 +148,18 @@ function MarkdownReportImpl({ text }: { text: string }) {
       continue;
     }
 
+    const media = artifacts ? soleMedia(line) : "";
+    if (media) {
+      elements.push(
+        VIDEO_RE.test(media)
+          // preload=none：不点播放就不下载，也不在打开对话时就去碰别人的服务器
+          ? <video key={i} className="md-video" src={media} controls preload="none" playsInline />
+          : <audio key={i} className="md-audio" src={media} controls preload="none" />,
+      );
+      i++;
+      continue;
+    }
+
     const only = soleImage(line);
     if (only) {
       elements.push(mdImage(only.src, only.alt, i, true));
@@ -98,6 +167,8 @@ function MarkdownReportImpl({ text }: { text: string }) {
       continue;
     }
 
+    const hm = /^#{1,3} (.+)$/.exec(line);
+    if (hm) lastHeading = plainCell(hm[1]).slice(0, 40);
     if (line.startsWith("# ")) {
       elements.push(<h1 key={i} className="md-h1">{line.slice(2)}</h1>);
     } else if (line.startsWith("## ")) {

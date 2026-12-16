@@ -16,6 +16,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Icon from "../Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
+import { extractInlineArtifacts, inlineKindLabel, openArtifact } from "../../lib/artifactPreview";
 import FilePreview, { fmtSize, fmtTime } from "./FilePreview";
 import { fmtTok } from "./ContextMeter";
 import { type IvyeaFileChange } from "../../api/ivyeaAgent";
@@ -177,10 +178,16 @@ export default function ArtifactRail({
     return [...by.values()].sort((a, b) => (b.meta?.last_seen || 0) - (a.meta?.last_seen || 0));
   }, [fileChanges, serverFiles]);
 
+  // 回答里能预览的东西（表格 / 网页 / 流程图 / SVG），和 Agent 写出的文件列在同一格 —— 对标 Claude 的 Artifacts 面板
+  const inlineArts = useMemo(
+    () => answered.flatMap((r) => extractInlineArtifacts(r.answer, r.id).map((a) => ({ ...a, round: r.n }))),
+    [answered],
+  );
+
   const counts: Record<TabKey, number> = {
     overview: 0,
     report: answered.length,
-    file: files.length,
+    file: files.length + inlineArts.length,
     diff: fileChanges.length,
     todo: todos.length,
     approval: approvals.length,
@@ -325,7 +332,7 @@ export default function ArtifactRail({
                             </button>
                           </header>
                           <div className={"cc-rail-report" + (long && !isOpen ? " is-clamped" : "")}>
-                            <MarkdownReport text={r.answer} />
+                            <MarkdownReport text={r.answer} artifacts />
                           </div>
                           {long && (
                             <button type="button" className="cr-more" onClick={() => setExpanded((m) => ({ ...m, [r.id]: !isOpen }))}>
@@ -340,9 +347,28 @@ export default function ArtifactRail({
               )
           )}
 
+          {open === "file" && inlineArts.length > 0 && (
+            <>
+              <div className="cr-sub">对话里的</div>
+              <ul className="cr-files cr-inline-arts">
+                {inlineArts.map((a) => (
+                  <li key={a.key}>
+                    <span className="cr-file-act act-inline">{inlineKindLabel(a.kind)}</span>
+                    <span className="cr-file-name"><b className="cr-file-label">{a.name}</b><em>第 {a.round} 问</em></span>
+                    <span className="cr-file-acts">
+                      <button type="button" className="cr-file-btn" title="预览" onClick={() => openArtifact(a)}>
+                        <Icon name="preview" size={13} />
+                      </button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {files.length > 0 && <div className="cr-sub">Agent 写出的文件</div>}
+            </>
+          )}
           {open === "file" && (
             files.length === 0
-              ? <Empty>这一会话 Agent 还没有写出文件。写入或编辑之后，文件会列在这里，可以直接预览或下载。</Empty>
+              ? (inlineArts.length ? null : <Empty>这一会话 Agent 还没有写出文件。写入或编辑之后，文件会列在这里，可以直接预览或下载。</Empty>)
               : (
                 <ul className="cr-files">
                   {files.map((f) => {

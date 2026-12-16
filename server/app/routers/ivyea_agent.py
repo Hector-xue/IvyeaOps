@@ -14,6 +14,7 @@ from app.services import agent_mcp
 from app.services import console_sessions
 from app.services import ivyea_agent_service as svc
 from app.services import ivyea_ops_tools
+from app.services import file_preview as _file_preview
 from app.services.agent_console import (
     _host_capabilities,
     CodeBundleBody,
@@ -449,15 +450,9 @@ def console_file_raw(file_id: str, download: int = Query(1),
         return FileResponse(
             path, media_type=inline_mime,
             headers={
-                # 沙箱化：即便哪天误放行了一个能执行的类型，它也跑不了脚本、
-                # 拿不到我们的同源身份。nosniff 挡住"按内容猜类型"那条老路。
-                # sandbox 不带 allow-scripts = 就算被人直接粘到地址栏当文档打开，
-                # 里面的脚本也一行都跑不了，而且拿不到我们的同源身份。
-                # style-src 留着 unsafe-inline：svg/pdf 直开时样式还得在，
-                # 挡脚本靠的是 sandbox，不是把样式一起砍掉。
-                "Content-Security-Policy":
-                    "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
-                "X-Content-Type-Options": "nosniff",
+                # 沙箱化 + nosniff：即便哪天误放行了一个能执行的类型，它也跑不了脚本、拿不到同源身份
+                # （头的内容只在 file_preview.INLINE_HEADERS 定一份，Bot 的产出下载共用）。
+                **_file_preview.INLINE_HEADERS,
                 "Content-Disposition": f"inline; filename*=UTF-8''{quote(name)}",
             },
         )

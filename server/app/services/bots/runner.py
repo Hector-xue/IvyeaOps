@@ -1,0 +1,84 @@
+"""真去干活的地方：调智能体写字 / 执行任务、调 ops 程序功能。**整个 bots 包里只有这里碰
+``agent_backends`` 和 ``ivyea_ops_tools``**，其余模块拿结果、不关心是哪一家。
+
+* 智能体执行：``limits.run_task``（撞额度自动换号的唯一收口，ADR-0074），进度回调转成卡片动态；
+* 智能体写字（拆解 / 验收 / 汇报）：``backend.generate``，关掉知识库注入（要被机器读的输出）；
+* 程序：``ivyea_ops_tools.call_tool``，档位固定 ``none``（只读 + 生成类），改动类一律不做 ——
+  权限、审计、结果截断都在 call_tool 里收口，这里不另判。
+"""
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+from app.services.agent_backends import limits, registry
+from app.services.agent_backends.protocol import AgentError, TaskRequest, TextRequest
+
+#: 程序 Bot 的档位：只读 + 生成类（R0/R1），R2/R3 拒绝 —— 无人值守不做改动
+PROGRAM_MODE = "none"
+PROGRAM_TIMEOUT = 1800.0
+TASK_TIMEOUT = 1800.0
+TEXT_TIMEOUT = 300.0
+TASK_MAX_STEPS = 60
+
+
+@dataclass
+class RunOutcome:
+    text: str
+    cost_usd: float = 0.0
+    cost_cny: float = 0.0
+
+
+def program_tools(principal: dict[str, Any]) -> list[dict[str, Any]]:
+    """程序 Bot 能做的 ops 功能（只读 + 生成类），给拆解用的精简目录。"""
+    from app.services import ivyea_ops_tools
+    try:
+        rows = ivyea_ops_tools.list_tools(principal=principal, brief=True, limit=0).get("tools") or []
+    except Exception:  # noqa: BLE001 —— 目录拿不到就只用智能体，不拦住拆解
+        return []
+    return [{"name": r["name"], "title": r.get("title") or r["name"], "risk": r.get("risk")}
+            for r in rows if r.get("risk") in ("R0", "R1")]
+
+
+async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_TIMEOUT) -> str:
+    """让一家智能体写一段字。失败抛 AgentError（str 是给人看的原因）。"""
+    backend = registry.get(bot_id)
+
+    async def go() -> str:
+        parts = [c async for c in backend.generate(TextRequest(prompt=prompt, system=system, retrieval=False, timeout=timeout))]
+        return "".join(parts).strip()
+    try:
+        text = await asyncio.wait_for(go(), timeout + 30)
+    except asyncio.TimeoutError as exc:
+        raise AgentError(bot_id, f"{backend.label} 超过 {int(timeout)} 秒没回答", kind="timeout") from exc
+    if not text:
+        raise AgentError(bot_id, f"{backend.label} 返回了空内容", kind="failed")
+    return text
+
+
+async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: bool,
+                    on_progress: Optional[Callable[[str, str], None]] = None) -> RunOutcome:
+    """让一家智能体带工具干一张卡的活。撞额度时 limits 先自己换号；换不了照旧抛 AgentError(kind=limit)。"""
+    backend = registry.get(bot_id)
+    req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
+                      timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress)
+    res = await limits.run_task(backend, req)
+    return RunOutcome(text=res.text or "", cost_usd=float(res.cost_usd or 0), cost_cny=float(res.cost_cny or 0))
+
+
+async def run_program(principal: dict[str, Any], tool: str, args: dict[str, Any], *, jti: str) -> dict[str, Any]:
+    """调一个 ops 功能。返回 call_tool 的原样结果（``{ok, result, …}`` 或 ``{ok: False, error, detail, page}``）。"""
+    from app.services import ivyea_ops_tools
+    ctx = ivyea_ops_tools.BridgeContext(principal=principal, mode=PROGRAM_MODE, jti=jti)
+    try:
+        return await asyncio.wait_for(ivyea_ops_tools.call_tool(tool, args, ctx=ctx), PROGRAM_TIMEOUT)
+    except asyncio.TimeoutError:
+        return {"ok": False, "error": "timeout", "detail": f"超过 {int(PROGRAM_TIMEOUT)} 秒没跑完"}
+
+
+def label(bot_id: str) -> str:
+    try:
+        return registry.get(bot_id).label
+    except AgentError:
+        return bot_id

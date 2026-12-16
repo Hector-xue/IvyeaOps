@@ -43,6 +43,7 @@ import { marketBrowse, marketStatus, type MarketItem } from "../../api/client";
 import { errText } from "../../lib/errText";
 import { APPROVAL_MODES, approvalLabel, type ApprovalWire } from "../../lib/approvalModes";
 import CommunityMarket from "./CommunityMarket";
+import RosterTable from "../bots/RosterTable";
 import { AuthTab, SourceRoutes, TableCard } from "./capabilities/DataSources";
 
 // Skill 中心那三块并进来了。**懒加载**：它们加起来 1500+ 行（还带代码编辑器和文件树），
@@ -65,7 +66,7 @@ const TABS: { key: Tab; icon: string; label: string; hint: string }[] = [
   { key: "community", icon: "⬢", label: "社区市场", hint: "别人做好的方法，装过来就能用" },
   { key: "skills", icon: "✦", label: "技能", hint: "把好方法固化成可复用的流程" },
   { key: "mcp", icon: "⚑", label: "MCP", hint: "让 Agent 连得上工具和数据" },
-  { key: "agents", icon: "◉", label: "智能体", hint: "预设打法与可选 provider" },
+  { key: "agents", icon: "◉", label: "智能体", hint: "Bot 名册、预设打法、主脑可接的模型" },
   { key: "auth", icon: "🔑", label: "授权", hint: "数据源密钥的接入状态" },
 ];
 
@@ -586,24 +587,42 @@ function PresetsSection() {
   );
 }
 
-function AgentsTab() {
+/**
+ * 智能体 tab：① Bot 名册（本机能干活的每一家，中控台按它派活）② 预设打法 ③ 主脑可接的模型服务商。
+ *
+ * ③ 原来是这一页的主体（二十多张卡），但它们**不是**一个个智能体，只是 IvyeaAgent 主脑能切换的
+ * 模型来源，用户看了不知道拿它干嘛 —— 收进默认折叠的一块，标题直接说清是什么。
+ */
+function AgentsTab({ isAdmin }: { isAdmin: boolean }) {
   const [providers, setProviders] = useState<any[]>([]);
   const [active, setActive] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [showProviders, setShowProviders] = useState(false);
 
   useEffect(() => {
+    if (!showProviders) return;
     let alive = true;
     ivyeaModelProviders()
       .then((d) => { if (alive) { setProviders(d?.providers || []); setActive(d?.active || null); } })
       .catch(() => void 0)
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, []);
+  }, [showProviders]);
 
   return (
     <>
+      <Section title="Bot 名册" sub="本机能干活的每一家智能体，加上直接调 ops 功能的程序 Bot。Bot 中控台按这里的状态和角色派活">
+        <RosterTable isAdmin={isAdmin} />
+      </Section>
       <PresetsSection />
-      {loading ? <div className="skeleton line lg" /> : (
+      <section className="capx-section">
+        <button type="button" className="capx-fold" aria-expanded={showProviders} onClick={() => setShowProviders(!showProviders)}>
+          <Icon name={showProviders ? "chev-down" : "chev-right"} size={14} />
+          <span>IvyeaAgent 主脑可以接的模型服务商</span>
+          <em>不是独立的智能体，是 IvyeaAgent 换「大脑」时能选的来源；切换和填密钥在「系统配置」</em>
+        </button>
+      </section>
+      {showProviders && (loading ? <div className="skeleton line lg" /> : (
       <Section title="主脑与可选 provider" sub={`${providers.length} 个 provider · 在「系统配置」里切换和填密钥`}>
       {active && (
         <div className="cap-active">
@@ -641,7 +660,7 @@ function AgentsTab() {
         })}
       </div>
       </Section>
-      )}
+      ))}
     </>
   );
 }
@@ -678,7 +697,7 @@ function CapabilitiesInner() {
         {active === "community" && <CommunityMarket embedded />}
         {active === "skills" && <SkillsTab canRunSkillHub={canMarket} />}
         {active === "mcp" && <McpTab isAdmin={isAdmin} />}
-        {active === "agents" && <AgentsTab />}
+        {active === "agents" && <AgentsTab isAdmin={isAdmin} />}
         {active === "auth" && <AuthTab />}
       </div>
     </div>

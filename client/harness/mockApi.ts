@@ -9,6 +9,7 @@
 // 懒加载、主题启动顺序全都是真的，所以真实页面里长什么样，这里就长什么样。
 //
 // ⚠️ 只在 vite.harness.config.ts 这个入口里被引用，**不进产物包**。
+import { botsMock } from "./mockBots";
 import axios from "axios";
 import { api } from "../src/api/client";
 // 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
@@ -128,6 +129,28 @@ const TURNS = [
       + "\n单价表：A 项 12 美元，B 项 340 美元……\n"
       + "第 2 份（供应商清单.xlsx）：\n深圳 XX 电子、东莞 YY 五金……" },
   { role: "assistant", content: "最贵的三项是 B 项（340 美元）、……（依据你这次带的报价单，它没有进知识库）。" },
+  // 产物预览：回答里的表格 / HTML / 流程图都该出「预览」，右侧栏「文件」里列在「对话里的」
+  { role: "user", content: "把三组词根的花费做成表，再画个看板和流程图" },
+  { role: "assistant", content: [
+    "## 词根花费",
+    "",
+    "| 词根 | 花费 | 订单 |",
+    "|---|---|---|",
+    "| folding chair | 1,284 | 0 |",
+    "| camping chair | 920 | 31 |",
+    "",
+    "## 看板",
+    "",
+    "```html",
+    "<!doctype html><html><body><h1 id=t>静态</h1><script>var m='脚本跑了:'+(()=>{try{return document.cookie===''?'无cookie':'有cookie'}catch(e){return '读不到cookie'}})()+':'+(()=>{try{return parent.document?'能碰父页面':'x'}catch(e){return '碰不到父页面'}})();document.getElementById('t').textContent=m;parent.postMessage(m,'*')</script></body></html>",
+    "```",
+    "",
+    "## 流程",
+    "",
+    "```mermaid",
+    "graph TD; A[拉报表] --> B[算浪费]; B --> C[否词]",
+    "```",
+  ].join("\n") },
   { role: "user", content: "帮我跑一下广告巡检" },
   {
     role: "assistant",
@@ -865,8 +888,17 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         changes: 1, last_seen: Date.now() / 1000 - 180, kind: "image",
         exists: true, size: 220_133, mtime: Date.now() / 1000 - 180, previewable: true },
       { id: "f4", name: "明细.xlsx", path: "/root/工作区/明细.xlsx", action: "create",
-        changes: 1, last_seen: Date.now() / 1000 - 240, kind: "binary",
-        exists: true, size: 1_402_331, mtime: Date.now() / 1000 - 240, previewable: false },
+        changes: 1, last_seen: Date.now() / 1000 - 240, kind: "sheet",
+        exists: true, size: 1_402_331, mtime: Date.now() / 1000 - 240, previewable: true },
+      { id: "f6", name: "汇报.pptx", path: "/root/工作区/汇报.pptx", action: "create",
+        changes: 1, last_seen: Date.now() / 1000 - 250, kind: "slides",
+        exists: true, size: 40_331, mtime: Date.now() / 1000 - 250, previewable: true },
+      { id: "f7", name: "看板.html", path: "/root/工作区/看板.html", action: "create",
+        changes: 1, last_seen: Date.now() / 1000 - 260, kind: "html",
+        exists: true, size: 1_331, mtime: Date.now() / 1000 - 260, previewable: true },
+      { id: "f8", name: "压缩包.zip", path: "/root/工作区/压缩包.zip", action: "create",
+        changes: 1, last_seen: Date.now() / 1000 - 270, kind: "binary",
+        exists: true, size: 9_331, mtime: Date.now() / 1000 - 270, previewable: false },
       { id: "f5", name: "草稿.md", path: "/root/工作区/草稿.md", action: "overwrite",
         changes: 3, last_seen: Date.now() / 1000 - 300, kind: "markdown",
         exists: false, size: 0, mtime: 0, previewable: false },
@@ -874,6 +906,24 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   ["/ivyea-agent/console/files/", (url: string) => {
     const id = (url.split("/ivyea-agent/console/files/")[1] || "").split("/")[0];
+    // 字段照抄 services/file_preview.payload
+    if (id === "f4") {
+      return { ok: true, name: "明细.xlsx", path: "/root/工作区/明细.xlsx", kind: "sheet", text: "", truncated: false, size: 1_402_331,
+        sheets: [
+          { name: "销量", rows: [["ASIN", "月销", "日期"], ["B0X1", 1234, "2026-12-01"], ["B0X2", 98.5, "2026-12-02"]],
+            total_rows: 1200, truncated: true, cols: 3, cols_truncated: false },
+          { name: "汇总", rows: [["合计", 1332.5]], total_rows: 1, truncated: false, cols: 2, cols_truncated: false },
+        ] };
+    }
+    if (id === "f6") {
+      return { ok: true, name: "汇报.pptx", path: "/root/工作区/汇报.pptx", kind: "slides", text: "", truncated: false, size: 40_331,
+        slides: [{ index: 1, title: "结论", texts: ["ACOS 降到 24%", "  否词 15 个"], notes: "讲 2 分钟" },
+                 { index: 2, title: "", texts: [], notes: "" }] };
+    }
+    if (id === "f7") {
+      const html = "<!doctype html><html><body><h1 id=t>静态</h1><script>document.getElementById('t').textContent='脚本跑了'</script></body></html>";
+      return { ok: true, name: "看板.html", path: "/root/工作区/看板.html", kind: "html", text: html, truncated: false, size: html.length };
+    }
     const text = id === "f2"
       ? "关键词,搜索量,转化率\ncamping chair,12800,4.1%\nfolding chair,9400,3.2%"
       : "# 广告复盘\n\n本周只动出价，不动结构。\n\n- ACOS 从 31% 降到 24%\n- 否掉 15 次点击 0 单的词\n";
@@ -2756,6 +2806,16 @@ export function installMockApi(): void {
             detail: lxOff ? "领星集成未启用（总开关关闭）" : "领星接口超时（504 upstream）" } },
         });
       }
+    }
+    if (full.startsWith("/bots/")) {
+      // Bot 中控台：有状态的假后端（harness/mockBots.ts）
+      let body: any = {};
+      try { body = JSON.parse(String((config as any).data || "{}")); } catch { /* 非 JSON */ }
+      const params = (config as any).params;
+      const url = full + (params ? "?" + new URLSearchParams(Object.entries(params)
+        .filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString() : "");
+      return { data: botsMock(url, String((config as any).method || "get").toLowerCase(), body),
+               status: 200, statusText: "OK", headers: {}, config } as never;
     }
     return reply(config);
   };

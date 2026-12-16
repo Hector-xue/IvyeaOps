@@ -109,8 +109,8 @@ def test_list_reports_live_stat(tmp_path):
 
 
 def test_binary_is_listed_but_not_previewable(tmp_path):
-    """看不了不等于拿不走：xlsx 没有预览器，下载照给。"""
-    f = tmp_path / "明细.xlsx"
+    """看不了不等于拿不走：压缩包没有预览器，下载照给。"""
+    f = tmp_path / "明细.zip"
     f.write_bytes(b"PK\x03\x04" + b"0" * 64)
     cs.register_session("s1", _principal(ALICE))
     cs.record_file("s1", _principal(ALICE), str(f), "create")
@@ -260,7 +260,9 @@ def test_kind_classification():
     assert ac._file_kind("a.html") == "html"
     assert ac._file_kind("a.png") == "image"
     assert ac._file_kind("a.pdf") == "pdf"
-    assert ac._file_kind("a.xlsx") == "binary"
+    assert ac._file_kind("a.xlsx") == "sheet"
+    assert ac._file_kind("a.mp4") == "video"
+    assert ac._file_kind("a.xls") == "binary"
     assert ac._file_kind("Makefile") == "binary"
 
 

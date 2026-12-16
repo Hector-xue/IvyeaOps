@@ -161,6 +161,12 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **懒加载的大块内容 + 改滚动位置 = 小心浏览器滚动锚定**：技能编辑器长高时页面被原生锚定推走 1777 像素，脚本里一次滚动都没有
   （ADR-0078）。排查时给 scrollTop / scrollBy / scrollIntoView / focus 打桩，全无调用就是锚定；用 `overflow-anchor: none` 收口。
 - **改 `custom_source_presets` 的提示即对已接入的源生效**（`runtime_spec` 只加不改）；要修已存映射里错的那项得重新自动配置。
+- **Bot 中控台的程序 Bot 只读**：`bots/runner.run_program` 以 `mode="none"` 调 `call_tool`，只放 R0/R1；别为了「让它能做完」放宽档位，
+  会改东西的步骤就该停下叫人（ADR-0080）。`routers/bots.py` 里通配的 `/{action}` 路由必须最后注册。智能体执行 `write=False`
+  时读不了文件，上游结果要内联进提示词。
+- **验证台路由带查询串时以 `&` 结尾**：验证台会在后面拼 `?t=主题`，`/console?session=s3` 会被读成 `s3?t=…`（ADR-0080）。
+- **新板块要「进去换侧栏」走 `layouts/sidebarSlots.tsx` 登记**，别在 MainLayout 里按路径写分支；预览文件走 `components/preview`
+  一个预览器（`openArtifact`），HTML 永远不 inline、两档 sandbox 不能同时给。
 
 ## 想了解这个项目怎么走到今天
 
