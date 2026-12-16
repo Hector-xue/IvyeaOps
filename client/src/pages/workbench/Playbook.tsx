@@ -1,8 +1,9 @@
-import ReportHistory, { toggleHistory } from "../../components/ReportHistory";
+import ReportHistory, { HistoryButton, toggleHistory, type HistoryRow } from "../../components/ReportHistory";
+import { jobStatus } from "../../lib/reportHistory";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented } from "../../components/ds";
 import Icon from "../../components/Icon";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   streamPlaybook,
   fetchHistory,
@@ -19,7 +20,6 @@ import {
   markdownToCsv,
   markdownToHtmlPage,
   extractCsvBlock,
-  relativeTime,
 } from "../../lib/reportFormat";
 import { getDataSource, setDataSource, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
@@ -27,7 +27,7 @@ import { AgentPicker, useInsightOptions } from "../../components/insight/Analysi
 import { useAllSources } from "../../components/CrossCheck";
 import { allSourcesChoice } from "../../lib/sourceScope";
 import CrossProgress, { type CrossState, crossReducer } from "../../components/CrossProgress";
-import { FLAG_URL, currencyOf } from "../../lib/marketplaces";
+import { currencyOf } from "../../lib/marketplaces";
 import DeepAnalysisPanel, { type DeepAnalysisType } from "../../components/DeepAnalysisPanel";
 import {
   insightDelete, insightError, insightJobs, insightKinds, insightStart, type InsightJob, type InsightJobMeta,
@@ -138,6 +138,8 @@ export default function Playbook() {
   const [dlMenuOpen, setDlMenuOpen] = useState(false);
   const [liveTimer, setLiveTimer] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // 从历史里打开的那份旧格式报告：它已经存过，不能因为 phase 变成 done 再存一份（以前每点开一次就多一条重复记录）
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [history, setHistory] = useState<LocalHistoryEntry[]>([]);
   // Sorftime 走统一报告任务：利润、ACoS、出价、预算全由程序按公式算（可在报告里逐行核对），AI 只解读
   const [insightOn, setInsightOn] = useState(false);
@@ -192,6 +194,7 @@ export default function Playbook() {
   }, [dlMenuOpen]);
 
   const handleSubmit = async () => {
+    setLoadedId(null);
     if (!query.trim() || !priceOk || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
     // 「全部已接的」= 其余已接的几家一起核对核心数字；选了某一家 = 只用它（ADR-0072）。
@@ -347,12 +350,14 @@ export default function Playbook() {
     setWarnings([]);
     setErrorMsg("");
     setJobRunning(j.status === "queued" || j.status === "running");
+    setLoadedId(null);
     setJobId(j.id);
     setHistoryOpen(false);
   };
 
   // 收起报告回到表单 + 历史列表（还在生成的任务后台照跑，历史里能再点开）
   const closeReport = () => {
+    setLoadedId(null);
     setJobId(null);
     setReport("");
     setPhase("idle");
@@ -368,7 +373,7 @@ export default function Playbook() {
   };
 
   useEffect(() => {
-    if (phase !== "done" || !report) return;
+    if (phase !== "done" || !report || loadedId) return;
     const ts = Date.now();
     const apiEntry: HistoryEntry = {
       id: ts.toString(),
@@ -382,6 +387,7 @@ export default function Playbook() {
   }, [phase]);
 
   const handleLoadHistory = (entry: LocalHistoryEntry) => {
+    setLoadedId(entry.id);
     setJobId(null);
     setMode(entry.mode);
     setQuery(entry.query);
@@ -402,8 +408,7 @@ export default function Playbook() {
     setHistoryOpen(false);
   };
 
-  const handleDeleteHistory = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteHistory = (id: string) => {
     deleteHistoryEntry(id).catch(() => {});
     setHistory((prev) => prev.filter((h) => h.id !== id));
   };
@@ -417,8 +422,7 @@ export default function Playbook() {
     if (jobId && done.some((j) => j.id === jobId)) setJobId(null);
   };
 
-  const handleDeleteJob = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleDeleteJob = (id: string) => {
     insightDelete(id).catch(() => {});
     setJobHist((prev) => prev.filter((j) => j.id !== id));
     if (jobId === id) setJobId(null);
@@ -428,6 +432,26 @@ export default function Playbook() {
     ...jobHist.map((j) => ({ k: "job" as const, ts: new Date(j.created_at).getTime(), j })),
     ...history.map((e) => ({ k: "old" as const, ts: e.ts, e })),
   ].sort((a, b) => b.ts - a.ts);
+
+  // 历史的每一行（components/ReportHistory 画）：新报告任务 + 老的流式记录
+  const historyRows: HistoryRow[] = merged.map((row) => {
+    if (row.k === "job") {
+      const j = row.j;
+      const p = j.params as { mode?: string; query?: string; site?: string; price?: number | null };
+      const live = j.status === "queued" || j.status === "running";
+      return { key: "j" + j.id, mode: p.mode === "asin" ? "asin" : "keyword", title: p.query || j.title, site: p.site || "US",
+               status: jobStatus(j.status, j.verdict), ts: row.ts,
+               facts: [p.price != null ? `${p.price} ${currencyOf(p.site || "US")}` : "", j.spent > 0 ? `${j.spent} ${j.unit || "点"}` : ""].filter(Boolean),
+               active: j.id === jobId, live, onOpen: () => openJob(j), onDelete: () => handleDeleteJob(j.id) };
+    }
+    const e = row.e;
+    return { key: e.id, mode: e.mode === "asin" ? "asin" : "keyword", title: e.query, site: e.marketplace, ts: e.ts,
+             facts: [e.price ? `${e.price} ${currencyOf(e.marketplace)}` : "", e.provider,
+                     dataSourceMeta((e.data_source || "sorftime") as DataSourceId, "playbook").name].filter(Boolean),
+             active: !jobId && loadedId === e.id, onOpen: () => handleLoadHistory(e), onDelete: () => handleDeleteHistory(e.id) };
+  });
+  const liveJobs = jobHist.filter((j) => j.status === "queued" || j.status === "running").length;
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   const isRunning = phase === "collecting" || phase === "synthesizing";
   // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
@@ -441,7 +465,7 @@ export default function Playbook() {
     <div className="market-page mkx dsx-enter">
       <PageHeader title="打法推荐"
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>{viaInsight ? "给一个产品，算清利润、广告打不打得平、每个词出多少价" : "给一个产品和目标售价，生成纯白帽的站内打法手册"}</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistoryOpen)}>历史{merged.length > 0 && <span className="dsx-num"> {merged.length}</span>}</Button>} />
+        actions={<HistoryButton count={merged.length} live={liveJobs} pressed={!idle && historyOpen} onClick={() => toggleHistory(idle, setHistoryOpen)} />} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -639,62 +663,8 @@ export default function Playbook() {
 
 
       {/* 历史：页面空着时摆在表单下面，看报告时收进右侧抽屉 */}
-      <ReportHistory inline={idle} open={historyOpen} onClose={() => setHistoryOpen(false)}
-                     onClear={merged.length ? handleClearHistory : undefined}>
-        {merged.map((row) => {
-              if (row.k === "job") {
-                const j = row.j;
-                const p = j.params as { mode?: string; query?: string; site?: string; price?: number | null };
-                const live = j.status === "queued" || j.status === "running";
-                return (
-                  <div key={"j" + j.id} className={"market-history-item" + (j.id === jobId ? " is-on" : "")} onClick={() => openJob(j)}>
-                    <div className="market-history-item-top">
-                      <span className={"market-history-mode " + (p.mode === "asin" ? "asin" : "keyword")}>{p.mode === "asin" ? "ASIN" : "词"}</span>
-                      <span className="market-history-item-query" title={p.query}>{p.query}</span>
-                      {!live && (
-                        <button className="market-history-item-del" onClick={(e) => handleDeleteJob(j.id, e)} title="删除" aria-label="删除">
-                          <Icon name="x" size={13} />
-                        </button>
-                      )}
-                    </div>
-                    <div className="market-history-item-meta">
-                      <span><img src={FLAG_URL(p.site || "US")} alt="" style={{width:16,height:12,verticalAlign:"middle"}} /> {p.site}</span>
-                      {p.price != null && <span>{p.price} {currencyOf(p.site || "US")}</span>}
-                      <span>{live ? "生成中" : j.status === "done" ? (j.verdict?.label || "已完成") : j.status === "failed" ? "失败" : "已停止"}</span>
-                      {j.spent > 0 && <span>{j.spent} {j.unit || "点"}</span>}
-                      <span className="market-history-item-time">{relativeTime(row.ts)}</span>
-                    </div>
-                  </div>
-                );
-              }
-              const entry = row.e;
-              const mkt = MARKETPLACES.find((m) => m.code === entry.marketplace);
-              return (
-                <div key={entry.id} className="market-history-item" onClick={() => handleLoadHistory(entry)}>
-                  <div className="market-history-item-top">
-                    <span className={"market-history-mode " + entry.mode}>
-                      {entry.mode === "keyword" ? "词" : "ASIN"}
-                    </span>
-                    <span className="market-history-item-query" title={entry.query}>{entry.query}</span>
-                    <button
-                      className="market-history-item-del"
-                      onClick={(e) => handleDeleteHistory(entry.id, e)}
-                      title="删除" aria-label="删除"
-                    >
-                      <Icon name="x" size={13} />
-                    </button>
-                  </div>
-                  <div className="market-history-item-meta">
-                    <span><img src={FLAG_URL(mkt?.code || "US")} alt="" style={{width:16,height:12,verticalAlign:"middle"}} /> {entry.marketplace}</span>
-                    {entry.price && <span>{entry.price} {currencyOf(entry.marketplace)}</span>}
-                    {entry.provider && <span>{entry.provider}</span>}
-                    <span>数据：{dataSourceMeta((entry.data_source || "sorftime") as DataSourceId, "playbook").name}</span>
-                    <span className="market-history-item-time">{relativeTime(entry.ts)}</span>
-                  </div>
-                </div>
-              );
-        })}
-      </ReportHistory>
+      <ReportHistory inline={idle} open={historyOpen} onClose={closeHistory}
+                     onClear={merged.length ? handleClearHistory : undefined} rows={historyRows} />
     </div>
   );
 }

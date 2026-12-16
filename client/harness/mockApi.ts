@@ -2192,7 +2192,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   ["/automation/overview", () => AUTO()],
   // 旧格式（流式生成、存整段 Markdown）的历史记录各给一条：点开走的是另一套报告视图，要有收起按钮
-  ["/market/history", () => [{ id: "old1", mode: "keyword", query: "folding camping chair", marketplace: "US", provider: "deepseek", data_source: "sorftime",
+  ["/market/history", () => [...[["wireless earbuds", 0.3], ["led desk lamp", 26], ["B0D1TM82LK", 50], ["air fryer liners", 72], ["yoga block", 200], ["camping lantern", 900]]
+    .map(([q, h], i) => ({ id: "oldx" + i, mode: String(q).startsWith("B0") ? "asin" : "keyword", query: q, marketplace: i % 3 ? "US" : "DE", provider: "deepseek",
+      data_source: i % 2 ? "xiyou" : "sorftime", elapsed_s: 30 + i * 7, ts: Date.now() - Number(h) * 3600_000, report: `## ${q}\n\n示例报告。` })), { id: "old1", mode: "keyword", query: "folding camping chair", marketplace: "US", provider: "deepseek", data_source: "sorftime",
     elapsed_s: 48, ts: 1796000000000, report: "## 市场概况\n\n月搜索量约 12 万，头部 3 个品牌占 41%。\n\n## 竞争\n\n- 新品 90 天内进前 50 的有 6 个" }]],
   ["/playbook/history", () => [{ id: "old2", mode: "keyword", query: "folding camping chair", marketplace: "US", price: "39.99", cost: "12", provider: "deepseek",
     data_source: "sorftime", elapsed_s: 52, ts: 1796000000000, report: "## 推荐打法\n\n先打精准长尾，再放宽泛。" }]],

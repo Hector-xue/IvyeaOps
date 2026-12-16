@@ -163,3 +163,7 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   给完增量会把整条消息用同一形状再发一遍**，不吞掉就重复（`grok._Events(partial=True)`），见 [ADR-0077](./docs/decisions/0077-automation-depth-console-progress-stream-rail.md)。
 - **自动化的走势 / 台账 / 总览只从 `scheduled_runs.report` 算**（`services/automation_insight.py` 纯函数），别另建历史表；
   台账只用跑完且有结论的运行，没跑成 / 没数据的那几次不能算问题「没了」；旧结论要带日期，别当成「现在」（ADR-0077）。
+- **报告页的历史记录只交数据**：三页把记录整理成 `HistoryRow`（`lib/reportHistory.ts`）交给 `components/ReportHistory`，
+  别在页面里再写条目 JSX。「报告完成就存一份」的副作用要排除从历史打开的那份（`loadedId`），不然每点开一次多一条重复记录。
+- **框里再放输入框用设计系统的 `.dsx-search` + `.dsx-input`**：各主题对 `input` 有 `!important` 的边框 / 圆角规则，
+  自己画外框再放个裸 `input` 必然框里套框；`.dsx-search` 里的 input 各主题都已归零。

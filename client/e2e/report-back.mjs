@@ -1,5 +1,10 @@
 /**
- * 市场调研 / 打法推荐 / 关键词策略：点开一份历史报告后有「收起报告」，点了回到表单 + 历史列表（2026-12-15 维护者：找不到收起返回的按钮）。
+ * 市场调研 / 打法推荐 / 关键词策略的历史记录（2026-12-15 维护者：找不到收起返回的按钮；历史按钮和侧边栏也优化一下）：
+ *   1. 点开一份历史报告后有「收起报告」，点了回到表单 + 历史列表
+ *   2. 点开旧格式（流式）的历史报告不会再多存一份（以前每点开一次多一条重复记录）
+ *   3. 看报告时页头「历史」按钮打开抽屉：正在看的那份高亮且只有一份，按钮是按下的；Esc 关
+ *   4. 「清空」要点两下：第一下只变成「确认清空 N 份」
+ *   5. 搜索：搜不到给一句话，清掉恢复
  *
  * 跑：HARNESS_PORT=5298 node e2e/report-back.mjs
  */
@@ -33,14 +38,43 @@ async function run() {
       const p = await page(cdp, route);
       const rows = `document.querySelectorAll(".rh-inline .rh-grid > *")`;
       await waitFor(p.send, `${rows}.length > 0`, `${route} 历史列表`, 30_000);
+      const before = await evaluate(p.send, `${rows}.length`);
       await evaluate(p.send, `(() => { const rs = ${rows}; const r = rs[${k} < 0 ? rs.length + ${k} : ${k}]; (r.matches("button") ? r : (r.querySelector(".ins-row, .rh-row") || r)).click(); return 1; })()`);
       await waitFor(p.send, `!!document.querySelector(".sel-back")`, `${route} 打开报告后有收起按钮`, 20_000);
       assert.equal(await evaluate(p.send, `${rows}.length`), 0, `${route} 打开报告时历史收进抽屉`);
       await evaluate(p.send, `(() => { document.querySelector(".sel-back").click(); return 1; })()`);
       await waitFor(p.send, `${rows}.length > 0 && !document.querySelector(".sel-back")`, `${route} 收起后回到历史列表`, 10_000);
+      assert.equal(await evaluate(p.send, `${rows}.length`), before, `${route} 打开再收起，历史条数不该变（旧格式报告被重复保存）`);
+
+      // 抽屉：重新打开同一份 → 历史按钮 → 抽屉里高亮的就是它
+      await evaluate(p.send, `(() => { const rs = ${rows}; rs[${k} < 0 ? rs.length + ${k} : ${k}].click(); return 1; })()`);
+      await waitFor(p.send, `!!document.querySelector(".sel-back")`, `${route} 再打开`, 20_000);
+      await evaluate(p.send, `(() => { document.querySelector(".rh-btn").click(); return 1; })()`);
+      await waitFor(p.send, `document.querySelector(".rh-drawer.open") && document.querySelector(".rh-btn").getAttribute("aria-pressed") === "true"`, `${route} 抽屉打开`, 5_000);
+      assert.equal(await evaluate(p.send, `document.querySelectorAll(".rh-drawer .rh-row.is-on").length`), 1, `${route} 抽屉里正在看的那份高亮且只有一份`);
+      if (await evaluate(p.send, `!!document.querySelector(".rh-drawer .rh-clear")`)) {
+        await evaluate(p.send, `(() => { document.querySelector(".rh-drawer .rh-clear").click(); return 1; })()`);
+        assert.match(await evaluate(p.send, `document.querySelector(".rh-drawer .rh-clear").textContent`), /^确认清空 \d+ 份$/, `${route} 清空要确认`);
+        assert.equal(await evaluate(p.send, `document.querySelectorAll(".rh-drawer .rh-row").length`), before, `${route} 点一下清空不该删`);
+      }
+      await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      await waitFor(p.send, `!document.querySelector(".rh-drawer.open")`, `${route} Esc 关抽屉`, 5_000);
       await p.close();
       console.log("ok", route, k);
     }
+    // 5：搜索（市场调研的演示数据有 9 条，够出搜索框）
+    const p = await page(cdp, "/market");
+    await waitFor(p.send, `!!document.querySelector(".rh-inline .rh-search input")`, "搜索框", 30_000);
+    const type = (v) => evaluate(p.send, `(() => { const i = document.querySelector(".rh-inline .rh-search input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(i, ${JSON.stringify(v)}); i.dispatchEvent(new Event("input", { bubbles: true })); return 1; })()`);
+    const all = await evaluate(p.send, `document.querySelectorAll(".rh-inline .rh-row").length`);
+    await type("yoga");
+    await waitFor(p.send, `[...document.querySelectorAll(".rh-inline .rh-row b")].every((b) => /yoga/i.test(b.textContent)) && document.querySelectorAll(".rh-inline .rh-row").length > 0`, "搜 yoga", 5_000);
+    await type("zzz-none");
+    await waitFor(p.send, `!!document.querySelector(".rh-inline .rh-empty")`, "搜不到", 5_000);
+    await type("");
+    await waitFor(p.send, `document.querySelectorAll(".rh-inline .rh-row").length === ${all}`, "清掉恢复", 5_000);
+    await p.close();
     console.log("report-back OK");
   } finally {
     chrome.kill("SIGKILL");

@@ -84,7 +84,6 @@
 }
 
 /* 市场调研 / 打法推荐历史抽屉：当前打开的那份 */
-.market-history-item.is-on { border-color: var(--x-brand-line); background: var(--x-brand-soft); }
 
 /* ── 深度分析五个工具（insight/DeepTool）+ 分析历史 ── */
 /* 2026-12-15 起直接摆在专项分析的卡片里（DeepAnalysis 的 .tlx-mini），自己不再是卡片：没有内边距 */
