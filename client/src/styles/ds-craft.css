@@ -2823,6 +2823,17 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .agx-model { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
 .hs-page .agx-loading, .hs-page .agx-err { font-size: 13px; color: var(--x-ink-3); padding: 8px 0; }
 .hs-page .agx-err { color: var(--x-bad); }
+/* 全局智能体卡（settings/GlobalAgentPanel）+ 各家自己的设置卡（settings/AgentSettingsGroup，2026-12-15） */
+.hs-page .gap { display: flex; flex-direction: column; gap: 14px; }
+.hs-page .gap-own { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--x-line); border-radius: 12px; background: var(--x-card); }
+.hs-page .gap-own-hd { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; }
+.hs-page .gap-own-hd b { font-weight: 600; color: var(--x-ink); }
+.hs-page .gap-own-hd span { color: var(--x-ink-3); font-size: 12px; }
+.hs-page .gap-link { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; }
+.hs-page .agp { display: flex; flex-direction: column; gap: 10px; }
+.hs-page .agp-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--x-wash); }
+.hs-page .agp-use { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 600; color: var(--x-ink-3); border: 1px solid var(--x-line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.hs-page .agp-use.on { color: var(--x-brand); border-color: var(--x-brand-line); }
 @media (max-width: 640px) {
   .hs-page .agx-row { flex-direction: column; align-items: stretch; }
   .hs-page .agx-acts { justify-content: flex-end; }

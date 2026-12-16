@@ -36,7 +36,7 @@ logger = logging.getLogger("ivyea.services.agent_backends.ivyea")
 _TEXT_SYSTEM = ("你正在作为 IvyeaOps 的内置文本生成引擎。"
                 "直接基于输入数据生成最终成品，不要输出查数据/找工具一类的过程叙述。")
 
-# 它随 ops 打包：共享层是它自己的一部分（builtin_shared）、模型在「AI 模型 → 主脑」里管（不在智能体页
+# 它随 ops 打包：共享层是它自己的一部分（builtin_shared）、模型在它自己的「IvyeaAgent 设置」里管（不在智能体页
 # 单独选）、任务台直接说它的协议、知识库就住在它里面、自带三档看图链。
 _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=True,
                      questions=True, rewind=True, inject=True, native_skills=True,
@@ -100,7 +100,8 @@ class IvyeaBackend:
         from . import locate
         from .ivyea_cli import has_trusted_data_source
         path = locate.find("ivyea") or ""
-        det = Detection(id=self.id, label=self.label, installed=bool(path), path=path, capabilities=_CAPS)
+        det = Detection(id=self.id, label=self.label, installed=bool(path), path=path, capabilities=_CAPS,
+                        settings_panel="ivyea-agent")
         try:
             st = svc.availability()
             # 老用户只配过「全局兜底」：把那套账号补给主脑（只发生一次，补完重读）
@@ -125,15 +126,15 @@ class IvyeaBackend:
             det.last_call = {"ok": True, "error": "", "kind": ""}
         if not st.get("available"):
             det.problem = "IvyeaAgent 服务没连上" + (f"：{str(st.get('error'))[:160]}" if st.get("error") else "")
-            det.fix = "系统配置 → 智能体 → IvyeaAgent「启动服务」"
+            det.fix = "系统配置 → IvyeaAgent 设置 → 服务"
             # ops 这边填过主脑 = 坏了（服务没起来）；一项没填 = 还没配，不算坏
             det.problem_kind = "network" if self._brain_configured_in_ops() else "setup"
         elif not det.model:
             det.problem, det.problem_kind = "IvyeaAgent 还没配主脑模型", "setup"
-            det.fix = "系统配置 → AI 模型 → 主脑"
+            det.fix = "系统配置 → IvyeaAgent 设置 → 模型"
         elif key_missing:
             det.problem, det.problem_kind = "IvyeaAgent 主脑缺 API Key", "setup"
-            det.fix = "系统配置 → AI 模型 → 主脑"
+            det.fix = "系统配置 → IvyeaAgent 设置 → 模型"
         det.ready = not det.problem
         if det.ready and not has_trusted_data_source():
             det.notice = ("没有免审批（trusted）的数据源 MCP：审计抓不到真实页面 / 评论数据，会写成推断版。"

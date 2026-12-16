@@ -41,7 +41,7 @@ export default function AccountContent({ agent: id }: { agent: AgentProvider }) 
           </div>
         )}
         {a.ready && id === 'hermes' && <p className="mt-3 text-sm text-muted-foreground">换模型：在终端里运行 hermes model。</p>}
-        {a.ready && id === 'ivyea' && <p className="mt-3 text-sm text-muted-foreground">换模型：系统配置 → AI 模型。</p>}
+        {a.ready && id === 'ivyea' && <p className="mt-3 text-sm text-muted-foreground">换模型：系统配置 → IvyeaAgent 设置 → 模型。</p>}
       </div>
       <ProviderLoginModal isOpen={relogin} provider={id} onClose={() => { setRelogin(false); void refresh(); }} onComplete={() => void refresh()} />
     </div>

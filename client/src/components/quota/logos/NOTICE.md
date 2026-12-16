@@ -1,7 +1,7 @@
 # 各家 AI 命令行的标志
 
 来自 [LobeHub Icons](https://github.com/lobehub/lobe-icons)（npm `@lobehub/icons-static-svg` 1.107.0，MIT 许可）：
-`claude-color.svg` → claude.svg、`codex-color.svg` → codex.svg、`antigravity-color.svg` → antigravity.svg、`grok.svg` → grok.svg，
+`claude-color.svg` → claude.svg、`codex-color.svg` → codex.svg、`antigravity-color.svg` → antigravity.svg、`grok.svg` → grok.svg、`deepseek-color.svg` → deepseek.svg，
 原样复制、未修改。标志的商标归各自公司所有，这里只用来在 AI 额度面板上指认是哪一家命令行。
 
 ---

@@ -1421,8 +1421,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 服务器监控 / 资讯 / 分析工具：字段名照抄各自的 response model。
   // 这三个页面此前在验证台里整页崩溃 —— 那是 mock 缺字段，不是页面坏了；
   // 但也说明它们在真实降级场景下同样脆弱（见 CHANGELOG 的加固条目）。
-  // AI 额度（components/quota）。四家的状态照 2026-12-09 本机真跑的结果摆：
-  // Claude 正常两个窗口、Codex 登录失效、Antigravity 只有周窗口、Grok 没登录 —— 正常 / 出错两种卡都要看得到。
+  // AI 额度（components/quota）。照 2026-12-15 本机真跑的结果摆：Claude 是全局智能体在用、有额度；Antigravity
+  // 周额度用完（以前它会霸着浮标）；DeepSeek 按量计费给余额和峰谷；Codex 登录失效、Grok 没登录（沉底）。
   // 账号是虚构的（真实账号是用户的私人邮箱）。时间按「现在」往后推，倒计时才是活的。
   ["/monitor/quota", () => {
     const now = Date.now() / 1000;
@@ -1430,19 +1430,29 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       ({ key, label, used_pct: used, left_pct: Math.round((100 - used) * 100) / 100, resets_at: now + inH * 3600, scope });
     return {
       providers: [
-        { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17,
+        { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17, in_use: true,
           windows: [win("session", "当前会话（5 小时）", 83, 2.6), win("weekly", "本周（全部模型）", 56, 129, "全部模型")],
           fetched_at: now - 420, took_ms: 4800 },
         { id: "codex", label: "Codex", status: "error", windows: [], left_pct: null, error_kind: "auth_expired",
           error: "Codex 的登录失效了", next_step: "在服务器终端运行 codex login 重新登录",
           raw: "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; content-type=application/json; body={\"error\":{\"message\":\"Could not parse your authentication token. Please try signing in again.\"}}",
           fetched_at: now - 420, took_ms: 2700 },
-        { id: "antigravity", label: "Antigravity", status: "ok", plan: "", account: "", left_pct: 45.11,
-          windows: [win("weekly:gemini models", "本周 · Gemini Models", 54.89, 150.8, "Gemini 4 Hydrogen")],
+        { id: "antigravity", label: "Antigravity", status: "ok", plan: "", account: "", left_pct: 0,
+          windows: [win("weekly:gemini models", "本周 · Gemini Models", 100, 9.4, "Gemini 4 Hydrogen")],
           fetched_at: now - 420, took_ms: 5700 },
         { id: "grok", label: "Grok", status: "error", windows: [], left_pct: null, error_kind: "not_logged_in",
           error: "Grok 没登录", next_step: "在服务器终端运行 grok login", raw: "Authentication required",
           fetched_at: now - 420, took_ms: 8300 },
+        // 与 quota/providers/deepseek.py 同形（余额是数字、峰谷表照官方定价页）
+        { id: "deepseek", label: "DeepSeek", status: "no_quota", plan: "按量计费", windows: [], left_pct: null,
+          balance: [{ currency: "CNY", total: 3.4, granted: 0, topped_up: 3.4 }], balance_ok: true,
+          tariff: { tz_offset_h: 8, tz_label: "北京时间", weekdays: [0, 1, 2, 3, 4], peak: [[540, 720], [840, 1080]],
+                    peak_label: "高峰", off_label: "空闲", off_note: "半价",
+                    note: "北京时间工作日 9–12 点、14–18 点是高峰，其余时间（含周末）空闲、半价。法定节假日全天也是空闲价，这里没排节假日。" },
+          fetched_at: now - 420, took_ms: 600 },
+        // 没装的不显示
+        { id: "nowhere", label: "Nowhere", status: "error", windows: [], left_pct: null, error_kind: "not_installed",
+          error: "本机没装 Nowhere", fetched_at: now - 420, took_ms: 1 },
       ],
       refreshed_at: now - 420, next_at: now + 23 * 60, auto: true, thresholds: [20, 10, 5], interval_min: [20, 40],
       low: [{ provider: "claude", key: "session", threshold: 20 }],
@@ -2211,7 +2221,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
 
 /** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
 const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
-             models: {} as Record<string, string> };
+             models: {} as Record<string, string>,
+             // ?ga=unready：IvyeaAgent 还没配模型（新用户 / 首启向导的样子），全局智能体卡里就地展开它的设置
+             ivyeaUnready: new URLSearchParams(location.search).get("ga") === "unready" };
 
 // AI 命令行多账号（components/quota/AccountsSection）。三个虚构账号：当前在用的快见底、一个剩得多（会被建议切过去）、
 // 一个登录失效。切换 / 添加都会改这份状态，点下去能看到真实的界面变化。?accts=0 = 还没添加过账号。
@@ -2266,11 +2278,15 @@ function GA_VIEW() {
     model_override: GA.models[id] || "", shared_layer: id === "ivyea" ? true : null, ...over,
   });
   const items = [
-    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash", capabilities: caps(true, true) }),
+    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash", provider: "DeepSeek",
+                                 settings_panel: "ivyea-agent", capabilities: caps(true, true),
+                                 ...(GA.ivyeaUnready ? { ready: false, problem: "IvyeaAgent 还没配主脑模型", problem_kind: "setup",
+                                                         model: "", provider: "", fix: "系统配置 → IvyeaAgent 设置 → 模型" } : {}) }),
     row("claude", "Claude Code", { version: "2.1.337", account: "Claude 账号" }),
     row("codex", "Codex", { version: "0.142.5", logged_in: false, ready: false,
                             problem: "装好了，还没登录", fix: "在服务器终端运行 codex login" }),
     row("antigravity", "Antigravity", { version: "1.5.27" }),
+    row("grok", "Grok", { version: "1.0.112", model: "grok-4.7" }),
     row("hermes", "Hermes", { installed: false, ready: false, path: "", problem: "没安装", fix: "按 Hermes 官方说明安装",
                               capabilities: caps(false) }),
   ];
@@ -2288,7 +2304,7 @@ function CONNS() {
     id, name, pitch, state: "off", summary: "", detail: "", kind: "", kind_label: "", next: "", checked_at: 0,
   });
   const items = [
-    base("ai", "AI 模型", "全站 AI 都靠它：任务台、分析、写文案"),
+    base("ai", "全局智能体", "全站 AI 都跟它走：任务台、分析、写文案"),
     base("lingxing", "领星", "广告、利润、库存数据从这里来"),
     base("amazon", "亚马逊官方 API", "库存、订单、广告的一手数据"),
     base("market", "市场数据", "Sorftime / SIF / 卖家精灵，做选品和调研"),
@@ -2296,7 +2312,8 @@ function CONNS() {
     base("feishu", "飞书", "告警、巡检卡片、在飞书里点按钮审批"),
   ] as Record<string, unknown>[];
   if (fresh) return items;
-  Object.assign(items[0], { state: "ok", summary: "DeepSeek · deepseek-v4-flash", detail: "回复正常，用时 1.4 秒", checked_at: t });
+  const cur = GA_VIEW().items.find((r) => r.selected)!;
+  Object.assign(items[0], { state: "ok", summary: [cur.label, cur.model].filter(Boolean).join(" · "), detail: "回复正常，用时 1.4 秒", checked_at: t });
   Object.assign(items[1], { state: "error", kind: "auth", kind_label: "凭证错误", checked_at: t,
     next: "AppID / AppSecret 不对或已在领星后台被重置：到领星 ERP → 设置 → 开放接口核对后重新填。",
     detail: "令牌接口错误 2001013: authentication failed" });

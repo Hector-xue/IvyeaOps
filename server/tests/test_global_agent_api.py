@@ -42,7 +42,7 @@ def test_overview_lists_every_agent_and_marks_the_default(admin_client):
     c, _ = admin_client
     data = c.get("/api/global-agent").json()
     assert data["current"] == "ivyea"
-    assert [r["id"] for r in data["items"]] == ["ivyea", "claude", "codex", "antigravity", "hermes"]
+    assert [r["id"] for r in data["items"]] == ["ivyea", "claude", "codex", "antigravity", "grok", "hermes"]
     assert [r["selected"] for r in data["items"]].count(True) == 1
     assert data["vision"]["kind"] in ("agent", "ivyea", "slot", "none")
 

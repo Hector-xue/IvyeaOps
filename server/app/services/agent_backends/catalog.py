@@ -1,4 +1,4 @@
-"""五家 Agent 的静态资料：id、显示名、可执行文件名、系统配置里的路径键。纯数据，不依赖任何模块。
+"""各家 Agent 的静态资料：id、显示名、可执行文件名、系统配置里的路径键。纯数据，不依赖任何模块。
 
 为什么单独一个文件：locate（找可执行文件）、shared_layer.connect（接入共享层）、各适配器都要
 用到「这家叫什么」，若从 registry 取就会绕成环（registry → 适配器 → connect → registry）。
@@ -27,6 +27,7 @@ AGENTS: dict[str, AgentInfo] = {a.id: a for a in (
     AgentInfo("codex", "Codex", "codex", "codex_bin", fallback_rank=2),
     AgentInfo("antigravity", "Antigravity", "agy", "antigravity_bin"),
     AgentInfo("hermes", "Hermes", "hermes", "hermes_bin"),
+    AgentInfo("grok", "Grok", "grok", "grok_bin"),
 )}
 
 

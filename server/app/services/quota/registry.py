@@ -9,9 +9,10 @@ from .providers.antigravity import Antigravity
 from .providers.base import QuotaProvider
 from .providers.claude import Claude
 from .providers.codex import Codex
+from .providers.deepseek import DeepSeek
 from .providers.grok import Grok
 
-PROVIDERS: Dict[str, QuotaProvider] = {p.id: p for p in (Claude(), Codex(), Antigravity(), Grok())}
+PROVIDERS: Dict[str, QuotaProvider] = {p.id: p for p in (Claude(), Codex(), Antigravity(), Grok(), DeepSeek())}
 
 
 def ids() -> List[str]:
@@ -23,5 +24,7 @@ def get(pid: str) -> Optional[QuotaProvider]:
 
 
 def binary_of(p: QuotaProvider) -> Optional[str]:
-    """尊重「系统配置」里给智能体填的路径；不在智能体目录里的按可执行文件名找。"""
+    """没有命令行的（exe 为空）回 None。尊重「系统配置」里给智能体填的路径；不在智能体目录里的按可执行文件名找。"""
+    if not p.exe:
+        return None
     return locate.find(p.agent) if p.agent else locate.find_executable(p.exe)

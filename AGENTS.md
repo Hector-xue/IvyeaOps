@@ -120,6 +120,12 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
+  例外只有按量计费、没有命令行的（DeepSeek）：只调厂商**公开**的余额接口，Key 从 `quota/keys.py` 按「哪个槽选了这家」取，
+  不落盘不进日志；没配 Key 就 `status: off`（界面不显示）。浮标显示谁、列表怎么排只在 `components/quota/format.ts`
+  的 `pickChip / rankProviders` 里定（ADR-0075）。
+- **只属于某一家智能体的设置不放进「全局智能体」卡**：适配器在探测结果里给 `settings_panel`，界面从
+  `pages/workbench/settings/agents/registry.ts` 按名字取面板（放设置页目录：`lib/` 不许引用页面）。连接卡缓存记着查的是哪一家，
+  对不上现在的全局智能体就作废（ADR-0075）。
 - **多账号切换（`services/cli_accounts/`）是唯一碰登录文件的地方**：只整份原子搬运、搬前校验是完整 JSON，认账号只读
   标识字段（账号 UUID），不取令牌。切号只换「当前生效的登录」，不要改成每号一个 `CLAUDE_CONFIG_DIR`（对话历史会分家）；
   **绝不拿当前账号的副本跑命令行**（续期会顶掉正在用的登录）；新账号在临时目录里登录，别先退出当前号（新版会作废它）。

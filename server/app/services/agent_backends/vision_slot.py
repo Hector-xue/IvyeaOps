@@ -1,6 +1,6 @@
 """「看图模型」槽直连：全局 Agent 自己看不了图（Hermes），且没交给 IvyeaAgent 代看时用。
 
-配置项在 系统配置 → AI 模型 → 看图（hub_settings 的 vision_*），OpenAI 兼容的
+配置项在 系统配置 → 更多设置 → 看图模型（hub_settings 的 vision_*），OpenAI 兼容的
 ``/chat/completions``，图片按 ``image_url`` 块传 data URI（硅基流动 Qwen-VL、DashScope、
 智谱 GLM-4V、OpenRouter 都认这个格式）。
 """

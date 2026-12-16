@@ -177,7 +177,7 @@ export function useSendTurn(d: SendDeps) {
         // 连会话都没建起来、一个字也没出来：把原因和去处写清楚，不悄悄换别的模型顶替。
         const why = String(e?.message || "请求失败");
         patchTurn(aiId, { failed: true, running: false, text: /fetch|network|HTTP 50[234]/i.test(why)
-          ? `IvyeaAgent 没连上，这句话没发出去。到 [系统配置 → AI 模型](/hub-settings#conn:ai) 看它的状态。\n\n（${why}）` : why });
+          ? `IvyeaAgent 没连上，这句话没发出去。到 [系统配置 → IvyeaAgent 设置](/hub-settings#agent-ivyea-agent) 看它的状态。\n\n（${why}）` : why });
       }
     } finally {
       stream.finish();         // 没落地的那一帧 + 最后一批思考，收尾时补进去

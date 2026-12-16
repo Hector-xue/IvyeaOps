@@ -289,6 +289,7 @@ _DEFAULTS: Dict[str, Any] = {
     # 同时最多跑几个外部智能体命令行（每个都是一个子进程，吃内存）
     "agent_cli_concurrency": 3,
     "antigravity_bin": "",       # agy 可执行文件（自动探测找不到时手填）
+    "grok_bin": "",              # grok 可执行文件（自动探测找不到时手填）
 }
 
 _ENV_MAP: Dict[str, str] = {

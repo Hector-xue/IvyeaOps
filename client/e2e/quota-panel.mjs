@@ -4,7 +4,7 @@
  * 钉住的事（2026-12-09 用户：「服务器监控里面也加一个类似的配额监控，参考 VibeBar」）：
  *   1. 四家都列出来：读到的写每个窗口的「已用」（2026-12-10 用户：各家官方都显示已用，剩余显示看不惯），
  *      剩余写在小字里；读不到的照实写原因 + 下一步，原文能展开；每家有自己的标志
- *   2. 仪表默认看最紧的那一家（Claude 当前会话已用 83% / 剩 17%），点别的卡切过去
+ *   2. 仪表默认看在用且有额度的那一家（Claude 当前会话已用 83% / 剩 17%；用完的 Antigravity 不抢），点别的卡切过去
  *   3. 页面上不出现完整邮箱（只给打码后的账号）
  *   4. 朱墨主题：同一张卡第二条进度条是墨色、第一条是朱红；常春藤里两条同色（不受影响）
  *   5. 收件箱有额度提醒时多一个「AI 额度」筛选，点提醒跳回 /servmon#quota
@@ -42,7 +42,7 @@ async function run() {
 
     const open = async (theme) => {
       await send("Page.navigate", { url: `${ORIGIN}/?t=${theme}&r=/servmon` });
-      await waitFor(send, `${cards}.length === 4`, "四张额度卡", 120_000);   // 冷启动的验证台第一次编译要一会儿
+      await waitFor(send, `${cards}.length === 5`, "五张额度卡（没装的那家不列）", 120_000);   // 冷启动的验证台第一次编译要一会儿
     };
     await open("zhumo-light");
 
@@ -52,7 +52,13 @@ async function run() {
       && claude.includes("本周（全部模型）"), claude);
     // 每家有标志（不是首字母方块）
     const marks = await evaluate(send, `${cards}.map((c) => !!c.querySelector(".qp-mark img"))`);
-    assert.deepEqual(marks, [true, true, true, true], "额度卡缺标志：" + marks);
+    assert.deepEqual(marks, [true, true, true, true, true], "额度卡缺标志：" + marks);
+    // 顺序：在用且有额度的打头、按量计费的余额、用完的、读不到的沉底（2026-12-15）
+    const order = await evaluate(send, `${cards}.map((c) => c.querySelector(".qp-name b").innerText)`);
+    assert.deepEqual(order, ["Claude Code", "DeepSeek", "Antigravity", "Codex", "Grok"], "额度卡顺序：" + order);
+    const ds = await evaluate(send, `${card("DeepSeek")}.innerText`);
+    assert.ok(ds.includes("余额 ¥3.40") && /(高峰|空闲)时段/.test(ds) && ds.includes("法定节假日"), ds);
+    assert.ok((await evaluate(send, `${card("Claude Code")}.innerText`)).includes("在用"));
     // 进度条宽度 = 已用
     const w = await evaluate(send, `${card("Claude Code")}.querySelector(".qp-bar i").style.width`);
     assert.equal(w, "83%", "进度条应按已用画：" + w);
@@ -69,7 +75,7 @@ async function run() {
     assert.deepEqual(await focus(), ["Claude Code", "83%"]);
     await evaluate(send, `${card("Antigravity")}.click()`);
     await waitFor(send, `document.querySelector("#quota .qp-focus-hd b").innerText === "Antigravity"`, "切到 Antigravity");
-    assert.deepEqual(await focus(), ["Antigravity", "55%"]);
+    assert.deepEqual(await focus(), ["Antigravity", "100%"]);
 
     // 3
     const leak = await evaluate(send, `(document.querySelector("#quota").innerText.match(/[\\w.+-]{3,}@[\\w-]+\\.[\\w.]+/g) || [])`);
@@ -95,7 +101,7 @@ async function run() {
     await waitFor(send, `document.querySelectorAll(".ibx-item").length === 1 && document.querySelector(".ibx-kind").innerText === "AI 额度"`, "只剩额度提醒");
     await evaluate(send, `document.querySelector(".ibx-item").click()`);
     await waitFor(send, `location.pathname === "/servmon" || new URLSearchParams(location.search).get("r") === "/servmon" || location.href.includes("servmon")`, "跳到服务器监控", 15_000);
-    await waitFor(send, `${cards}.length === 4`, "额度卡出现", 30_000);
+    await waitFor(send, `${cards}.length === 5`, "额度卡出现", 30_000);
 
     // 6
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });

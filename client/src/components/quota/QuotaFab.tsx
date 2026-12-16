@@ -3,12 +3,17 @@
  * 点开是一张小卡 —— 每家一块：标志 + 名字，下面每个窗口一条（已用 % + 斜纹进度条 + 多久后重置），
  * 底下「刷新」和「看详情」。数据和服务器监控那块是同一份（useQuota）。
  * 存了多个账号时（管理员）：那家的标题旁写当前是哪个号；快用完了直接给一个「切到 xx」，点一下就切。
+ *
+ * 小标显示谁见 format.pickChip（全局智能体在用且有额度的优先，用完的那家不霸着小标）；列表顺序见
+ * format.rankProviders（能用的在上，没登录 / 登录失效的收成一行一家沉到最下面，没装没配的不列）。
+ * 按量计费的（DeepSeek）没有窗口，写余额和现在是高峰还是空闲时段。
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import Icon from "../Icon";
-import { ago, levelOf, resetIn, sessionWindow, tightest, usedText, weeklyWindow } from "./format";
+import type { QuotaProvider } from "../../api/quota";
+import { ago, levelOf, money, resetIn, sessionWindow, tariffText, tightest, usedText, weeklyWindow } from "./format";
 import ProviderMark from "./ProviderMark";
 import { useAccounts } from "./useAccounts";
 import { useQuota } from "./useQuota";
@@ -64,10 +69,11 @@ export default function QuotaFab() {
 
   // 接口不通（比如不是管理员、或后端没这个接口）就不露面：小标不该变成一个报错按钮
   if (!q.view && q.err) return null;
-  const worst = q.live[0] || null;
+  const worst = q.chip;
   const ww = worst ? tightest(worst.windows) : null;
   const level = levelOf(ww?.left_pct, q.thresholds);
-  const providers = q.view?.providers || [];
+  const providers = q.ranked.filter((p) => p.status !== "error");
+  const broken = q.ranked.filter((p) => p.status === "error");
   // 小标上的两个数：这一家的 5 小时、本周；某一档没有就只显示另一档，都没有就显示最紧的那档
   const sw = worst ? sessionWindow(worst.windows) : null;
   const wk = worst ? weeklyWindow(worst.windows) : null;
@@ -104,6 +110,7 @@ export default function QuotaFab() {
                   <div className="qpop-row-hd">
                     <ProviderMark id={p.id} label={p.label} size={20} />
                     <span className="qpop-name">{p.label}</span>
+                    {p.in_use && <span className="qpop-use" title="全局智能体现在用的就是它">在用</span>}
                     {p.plan && <span className="qpop-plan">{p.plan}</span>}
                   </div>
                   {(() => {
@@ -140,14 +147,25 @@ export default function QuotaFab() {
                         <div className="qpop-sub">剩 {Math.round(w.left_pct)}% · {resetIn(w.resets_at)}</div>
                       </div>
                     );
-                  }) : (
+                  }) : p.balance?.length ? <BalanceLines p={p} /> : (
                     <div className="qpop-sub">{p.status === "no_quota" ? "按量计费，没有订阅额度" : p.status === "pending" ? "还没读过" : (p.error || "没读到")}</div>
                   )}
                 </li>
               );
             })}
-            {!providers.length && <li className="qpop-sub">{q.view ? "没检测到 AI 命令行" : "读取中…"}</li>}
+            {!providers.length && !broken.length && <li className="qpop-sub">{q.view ? "没检测到 AI 命令行" : "读取中…"}</li>}
           </ul>
+          {broken.length > 0 && (
+            <ul className="qpop-broken" aria-label="没登录或读不到的">
+              {broken.map((p) => (
+                <li key={p.id} title={p.next_step || p.error || ""}>
+                  <ProviderMark id={p.id} label={p.label} size={16} />
+                  <span className="qpop-name">{p.label}</span>
+                  <span className="qpop-why">{shortWhy(p)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="qpop-ft">
             <button type="button" className="qp-btn" onClick={() => void q.refresh()} disabled={q.busy}>
               <Icon name="regenerate" size={13} className={q.busy ? "qp-spin" : ""} />{q.busy ? "正在读…" : "刷新"}
@@ -161,4 +179,32 @@ export default function QuotaFab() {
       )}
     </>
   );
+}
+
+/** 按量计费那几家：余额（多币种各一行）+ 现在是高峰还是空闲时段。 */
+function BalanceLines({ p }: { p: QuotaProvider }) {
+  const t = p.tariff ? tariffText(p.tariff) : null;
+  return (
+    <div className={"qpop-bal" + (p.balance_ok === false ? " lv-bad" : "")}>
+      <div className="qpop-win-top">
+        <span>余额</span>
+        <b className="qpop-pct">{(p.balance || []).map(money).join(" · ")}</b>
+      </div>
+      {p.balance_ok === false && <div className="qpop-sub">余额不够调用了，先去充值</div>}
+      {t && <div className={"qpop-sub qpop-tariff" + (t.peak ? " is-peak" : "")} title={p.tariff?.note || ""}>{t.text}</div>}
+    </div>
+  );
+}
+
+/** 一行说清是哪种问题（细节在悬停提示里）。 */
+function shortWhy(p: QuotaProvider): string {
+  switch (p.error_kind) {
+    case "not_logged_in": return "没登录";
+    case "auth_expired": return "登录失效";
+    case "bad_key": return "Key 失效";
+    case "timeout": return "没回答";
+    case "unsupported": return "版本读不了额度";
+    case "network": return "连不上";
+    default: return "读不到";
+  }
 }

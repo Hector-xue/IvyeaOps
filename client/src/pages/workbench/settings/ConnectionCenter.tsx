@@ -4,16 +4,13 @@ import type { HubSettings } from "../../../api/settings";
 import {
   checkConnection, checkSourceHealth, getConnections, getSourceHealth, type ConnItem, type SourceHealth,
 } from "../../../api/connections";
-import SubscriptionLogin from "../../../components/settings/SubscriptionLogin";
 import { errText } from "../../../lib/errText";
-import {
-  Field, ModelNameInput, PROVIDERS, ProviderPicker, SecretInput, Section, Tag,
-  TestButton, TxtInput,
-} from "./fields";
+import { SecretInput } from "./fields";
 import { loadCustomDataSources } from "../../../lib/dataSource";
 import Fold from "./Fold";
 import { ConnStatusBar, StatusPill, checkedLabel } from "./ConnStatus";
-import AgentUpdateRow from "./AgentUpdateRow";
+import GlobalAgentPanel from "./GlobalAgentPanel";
+import { HS_FOLD_OPEN_EVENT } from "../../../lib/settingsNav";
 import AmazonSection from "./AmazonSection";
 import FeishuSection from "./FeishuSection";
 import LingxingPanel from "./LingxingPanel";
@@ -25,7 +22,7 @@ type Setter = <K extends keyof HubSettings>(k: K, v: HubSettings[K]) => void;
 type Saver = (keys: (keyof HubSettings)[], vals: Partial<HubSettings>) => Promise<void>;
 
 /**
- * 连接中心：系统配置的首屏（AI 模型 / 领星 / 亚马逊 / 市场数据 / 邮箱 / 飞书）。
+ * 连接中心：系统配置的首屏（全局智能体 / 领星 / 亚马逊 / 市场数据 / 邮箱 / 飞书）。
  *
  * 一排卡片，每张只说三件事 —— 连没连上、连上了是什么（或者出了哪一类错）、什么时候查的。
  * 点卡片在下面展开它的表单：只问机器推断不出来的那两三项，点「连接」就保存并真查一次。
@@ -38,12 +35,13 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
   vals: HubSettings; set: Setter; save: Saver; isAdmin: boolean;
   /** 深链：`conn:lingxing` 这种形式会直接展开那张卡。 */
   focus?: string;
-  /** 只显示这几张（首启向导只放 AI 模型、领星、市场数据）。 */
+  /** 只显示这几张（首启向导只放全局智能体、领星、市场数据）。 */
   only?: string[];
 }) {
   const [items, setItems] = useState<ConnItem[] | null>(null);
   const [err, setErr] = useState("");
-  const [open, setOpen] = useState(() => (focus?.startsWith("conn:") ? focus.slice(5) : ""));
+  // 「agents」是老深链（全局智能体以前是单独一个折叠项），现在就是 ai 这张卡
+  const [open, setOpen] = useState(() => (focus === "agents" ? "ai" : focus?.startsWith("conn:") ? focus.slice(5) : ""));
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const polls = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -76,9 +74,21 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
     } finally { setBusy((b) => ({ ...b, [id]: false })); }
   }, []);
 
+  const checkAi = useCallback((deep: boolean) => check("ai", deep), [check]);
+
   const checkAll = () => {
     for (const it of items || []) if (it.state !== "off") void check(it.id);
   };
+
+  // 目录 / 深链点「全局智能体」（老 id agents）：展开这张卡
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id === "agents" || id === "conn:ai") setOpen("ai");
+    };
+    window.addEventListener(HS_FOLD_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(HS_FOLD_OPEN_EVENT, onOpen);
+  }, []);
 
   useEffect(() => {
     if (open) panelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -137,8 +147,8 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
           </div>
           {sel.state !== "off" && <ConnStatusBar item={sel} busy={!!busy[sel.id]} onCheck={() => void check(sel.id)} />}
           <div className="cnx-panel-bd">
-            {sel.id === "ai" && <AiPanel vals={vals} set={set} save={save} item={sel} isAdmin={isAdmin}
-              onCheck={(deep) => check("ai", deep)} />}
+            {sel.id === "ai" && <GlobalAgentPanel vals={vals} set={set} save={save} isAdmin={isAdmin}
+              inWizard={!!only} onCheck={checkAi} />}
             {sel.id === "lingxing" && <LingxingPanel item={sel} onItem={upd} />}
             {sel.id === "amazon" && <AmazonSection onSaved={() => check("amazon")} />}
             {sel.id === "market" && <MarketPanel vals={vals} set={set} save={save} item={sel}
@@ -150,130 +160,6 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
         </div>
       )}
     </section>
-  );
-}
-
-// ── AI 模型 ──────────────────────────────────────────────────────────────────
-
-/**
- * 主脑：全站 AI 唯一的出口。只问厂商、API Key、模型（按厂商给默认值）。
- *
- * 主脑也可能是在 IvyeaAgent 那边（命令行、订阅登录）配好的，这时 ops 这边的字段是空的：
- * 表单照样空着，上面写明已经连着什么，填了才会换掉它。
- */
-function AiPanel({ vals, set, save, item, isAdmin, onCheck }: {
-  vals: HubSettings; set: Setter; save: Saver; item: ConnItem; isAdmin: boolean;
-  onCheck: (deep: boolean) => Promise<void>;
-}) {
-  const [provider, setProvider] = useState(vals.ivyea_agent_provider || "");
-  const [apiKey, setApiKey] = useState(vals.ivyea_agent_api_key || "");
-  const [model, setModel] = useState(vals.ivyea_agent_model || "");
-  const [baseUrl, setBaseUrl] = useState(vals.ivyea_agent_base_url || "");
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const info = PROVIDERS.find((p) => p.id === provider);
-
-  const connect = async () => {
-    if (!provider) { setMsg({ ok: false, text: "先选一家模型厂商" }); return; }
-    if (!apiKey.trim()) { setMsg({ ok: false, text: "先填 API Key" }); return; }
-    if (provider === "custom" && !baseUrl.trim()) { setMsg({ ok: false, text: "自定义接口要填地址" }); return; }
-    setBusy(true); setMsg(null);
-    const m = model.trim() || info?.defaultModel || "";
-    const next: Partial<HubSettings> = {
-      ivyea_agent_provider: provider, ivyea_agent_api_key: apiKey.trim(),
-      ivyea_agent_model: m, ivyea_agent_base_url: baseUrl.trim(),
-    };
-    try {
-      await save(Object.keys(next) as (keyof HubSettings)[], next);
-      for (const [k, v] of Object.entries(next)) set(k as keyof HubSettings, v as never);
-      setModel(m);
-      await onCheck(true);
-    } catch (e: any) {
-      setMsg({ ok: false, text: errText(e, "保存失败") });
-    } finally { setBusy(false); }
-  };
-
-  const recheckAfter = (fn: Saver): Saver => async (k, v) => { await fn(k, v); await onCheck(false); };
-
-  return (
-    <div className="cnx-form">
-      {item.state === "ok" && !vals.ivyea_agent_provider && (
-        <div className="hs-hint" style={{ marginBottom: 10 }}>
-          主脑已经在 IvyeaAgent 里配好了{item.summary ? `（${item.summary}）` : ""}，不用再填。下面填了会换掉它。
-        </div>
-      )}
-      <div className="hs-row2">
-        <Field label={<><Tag kind="req">必填</Tag>模型厂商</>}>
-          <ProviderPicker value={provider} onChange={(id, def) => { setProvider(id); setModel(def); if (id !== "custom") setBaseUrl(""); }} />
-        </Field>
-        <Field label={<><Tag kind="req">必填</Tag>API Key</>}>
-          <SecretInput value={apiKey} onChange={setApiKey} placeholder={info?.envVar || "API Key"} />
-        </Field>
-        {provider && (
-          <Field label="模型" hint={info?.defaultModel ? `不填就用 ${info.defaultModel}` : undefined}>
-            <ModelNameInput slot="agent" provider={provider} baseUrl={baseUrl} apiKey={apiKey}
-              value={model} onChange={setModel} placeholder={info?.defaultModel || "模型名"} />
-          </Field>
-        )}
-        {(provider === "custom" || baseUrl) && (
-          <Field label="接口地址" hint="OpenAI 兼容接口，到 /v1 为止">
-            <TxtInput value={baseUrl} onChange={setBaseUrl} placeholder="https://api.example.com/v1" />
-          </Field>
-        )}
-      </div>
-      <div className="hs-hint">
-        任务台、市场调研、写文案、自动化都用它。它连不上时会直接告诉你哪里坏了，不会悄悄换成别的模型。
-        国内服务器推荐 DeepSeek 或硅基流动（直连、便宜）。
-      </div>
-      <div className="cnx-actions">
-        <button className="dsx-btn sm primary" type="button" onClick={connect} disabled={busy}>
-          {busy ? "连接中…（真让模型回一句话）" : "连接"}
-        </button>
-        {msg && <span className={"hs-test-result " + (msg.ok ? "ok" : "err")}>{msg.text}</span>}
-      </div>
-
-      <Fold id="ai-agent" title="IvyeaAgent 服务" summary="服务地址 · 版本更新 · 自动启动" nav={false} sub>
-        <Section title="IvyeaAgent 服务" keys={["ivyea_agent_url", "ivyea_agent_token", "ivyea_agent_auto_start"]}
-          vals={vals} onSave={recheckAfter(save)}>
-          <div className="hs-agent-grid">
-            <div className="hs-agent-card hs-agent-card-main">
-              <div className="hs-agent-card-title">服务地址</div>
-              <div className="hs-agent-card-desc">本机服务默认地址即可；远程部署时再修改。</div>
-              <Field label="服务地址">
-                <TxtInput value={vals.ivyea_agent_url} onChange={(v) => set("ivyea_agent_url", v)} placeholder="http://127.0.0.1:8765" />
-                <TestButton settingKey="ivyea_agent_url" value={vals.ivyea_agent_url} label="测试" />
-              </Field>
-            </div>
-            <AgentUpdateRow />
-            <div className="hs-agent-card">
-              <div className="hs-agent-card-title">运行方式</div>
-              <div className="hs-agent-card-desc">服务未启动时，IvyeaOps 自动拉起本机 IvyeaAgent。</div>
-              <label className="hs-toggle-line">
-                <input type="checkbox" checked={!!vals.ivyea_agent_auto_start}
-                  onChange={(e) => set("ivyea_agent_auto_start", e.target.checked)} />
-                <span>{vals.ivyea_agent_auto_start ? "自动启动已开启" : "自动启动已关闭"}</span>
-              </label>
-            </div>
-            <div className="hs-agent-card">
-              <div className="hs-agent-card-title">访问认证</div>
-              <div className="hs-agent-card-desc">本机 127.0.0.1 不需要；远程部署或开启认证时填写。</div>
-              <Field label="IvyeaAgent Token">
-                <SecretInput value={vals.ivyea_agent_token} onChange={(v) => set("ivyea_agent_token", v)} placeholder="留空 = 不带 Token" />
-              </Field>
-            </div>
-          </div>
-        </Section>
-      </Fold>
-
-      {isAdmin && (
-        <Fold id="ai-oauth" title="订阅登录" summary="Claude 订阅 · Codex · Gemini · Qwen · Copilot" nav={false} sub>
-          <div className="hs-hint" style={{ marginBottom: 10 }}>
-            这几家不是填 API Key，而是走一次授权登录。登录后它们出现在任务台模型选择器的「已配置」分组里。
-          </div>
-          <SubscriptionLogin />
-        </Fold>
-      )}
-    </div>
   );
 }
 

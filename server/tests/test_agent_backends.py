@@ -202,7 +202,7 @@ def test_registry_defaults_to_ivyea_and_knows_old_names(monkeypatch):
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: "" if k == "global_agent" else real(k, d))
     assert registry.current_id() == "ivyea"
     assert registry.normalize("ivyea-agent") == "ivyea" and registry.normalize("agy") == "antigravity"
-    assert registry.ids() == ["ivyea", "claude", "codex", "antigravity", "hermes"]
+    assert registry.ids() == ["ivyea", "claude", "codex", "antigravity", "grok", "hermes"]
     # 配置里存了一个不认识的（手改坏了/老版本留下的）：退回 IvyeaAgent，不让全站 AI 挂掉
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: "gemini" if k == "global_agent" else real(k, d))
     assert registry.current_id() == "ivyea"

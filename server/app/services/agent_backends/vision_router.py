@@ -93,7 +93,7 @@ async def see(prompt: str, images: list[str]) -> AsyncIterator[tuple[str, str]]:
     """
     r = route()
     if r.kind == "none":
-        yield "error", "现在看不了图：全局智能体不能看图，也没配看图模型。到 系统配置 → AI 模型 → 看图 配一个"
+        yield "error", "现在看不了图：全局智能体不能看图，也没配看图模型。到 系统配置 → 更多设置 → 看图模型 配一个"
         return
     req = VisionRequest(prompt=prompt, images=list(images))
     got = False
@@ -111,7 +111,7 @@ async def see(prompt: str, images: list[str]) -> AsyncIterator[tuple[str, str]]:
                 yield f"{backend.id}/t{live if isinstance(live, int) and live else r.tier}", chunk
     except AgentError as exc:
         logger.warning("看图失败（%s）：%s", r.kind, exc)
-        yield "error", f"{exc}。到 系统配置 → 智能体 / AI 模型 检查"
+        yield "error", f"{exc}。到 系统配置 → 全局智能体 / 看图模型 检查"
         return
     if not got:
         yield "error", f"看图没有回答（{r.label}）"

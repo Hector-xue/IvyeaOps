@@ -484,7 +484,7 @@ async def chat_stream_events(session_id: str, content: str, *, regenerate: bool 
 
     answer = "".join(parts)
     if not answer.strip():
-        yield ({"type": "error", "detail": "未能生成回答：到「系统配置 → AI 模型」点检查，看主脑哪里没通。"})
+        yield ({"type": "error", "detail": "未能生成回答：到「系统配置 → 全局智能体」点检查，看哪里没通。"})
         return
     try:
         assistant = bc.commit_chat_answer(session_id, answer, turn["citations"])

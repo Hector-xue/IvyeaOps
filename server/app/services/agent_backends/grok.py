@@ -1,0 +1,273 @@
+"""Grok 适配器：``grok --prompt-file … --output-format stream-json``（xAI 的 Grok Build 命令行）。
+
+实测（2026-12-15，本机 grok 1.0.112，grok.com 订阅登录）：
+- 事件：``{"type":"system","subtype":"init","session_id",…}`` → 若干 ``thinking`` 增量 →
+  ``{"type":"assistant","message":{"content":[{"type":"text","text":…}]}}``（一轮里可能有好几条，
+  先说「我先读一下」再给答案）→ ``tool_call``（``subtype`` started / completed，
+  ``tool_call`` 里是 ``{"<名字>ToolCall": {args, result}}``）→ ``{"type":"result","subtype":"success",
+  "is_error":false,"result":<所有 assistant 文字连起来>,"session_id"}``。
+- 提示词用 ``--prompt-file`` 给（命令行参数有长度上限，ps 也看得见）；系统要求用 ``--rules``
+  追加在它自己的系统提示后面（不覆盖，工具说明还在）。
+- 看图：没有图片参数，但它会用读文件工具自己读图片（实测认出纯红图）：把图落成临时文件、提示词里给路径。
+- 共享层：``grok mcp add --transport http <名> <地址> --header "Authorization: Bearer …"`` 写进
+  ``~/.grok/config.toml``；``grok mcp list`` 一行一个「名: 地址」。
+- 无人值守：``--always-approve``（不然一问权限就卡住）；只读任务另加 ``--sandbox enabled``。
+- ``--no-memory``：ops 的活不往它的跨会话记忆里写（记忆走 ops 共享层）。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+from pathlib import Path
+from typing import Any, AsyncIterator, Optional
+
+from . import catalog, limits, locate, media, ops_port
+from .cli_stream import CliRun, build_env, check, run_sync
+from .protocol import (
+    AgentError,
+    Capabilities,
+    Detection,
+    ProgressFn,
+    SharedServer,
+    SkillMount,
+    TaskRequest,
+    TaskResult,
+    TextRequest,
+    VisionRequest,
+    report_progress,
+)
+
+logger = logging.getLogger("ivyea.services.agent_backends.grok")
+
+AGENT_ID = "grok"
+_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False,
+                     questions=False, rewind=False, inject=False, native_skills=False)
+_ALLOW_ENV = ("XAI_API_KEY", "GROK_API_KEY")
+_TEXT_RULES = "你是文本生成引擎。直接输出成品，不要创建文件、不要运行命令、不要写计划，也不要先说你打算怎么做。"
+
+
+def _home() -> Path:
+    return Path.home() / ".grok"
+
+
+def _model() -> str:
+    from .settings import agent_model
+    return agent_model(AGENT_ID)
+
+
+def own_default_model() -> str:
+    """它自己默认用哪个模型（``~/.grok/config.toml`` 的 ``[models] default``）；读不到返回空。只用于显示。"""
+    try:
+        import tomllib                                     # 3.11+
+    except ModuleNotFoundError:
+        try:
+            import tomli as tomllib                        # type: ignore[no-redef]
+        except ModuleNotFoundError:
+            return ""
+    try:
+        data = tomllib.loads((_home() / "config.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    models = data.get("models") if isinstance(data.get("models"), dict) else {}
+    return str(models.get("default") or "").strip()
+
+
+def _logged_in() -> Optional[bool]:
+    """只看登录文件在不在（不读内容）；配了 API Key 环境变量也算。"""
+    if any((os.environ.get(k) or "").strip() for k in _ALLOW_ENV):
+        return True
+    if not _home().is_dir():
+        return False
+    return True if (_home() / "auth.json").is_file() else None
+
+
+class _Events:
+    def __init__(self) -> None:
+        self.session_id = ""
+        self.messages: list[str] = []
+        self.result = ""
+        self.ok: Optional[bool] = None
+        self.error = ""
+        self.events: list[dict[str, Any]] = []
+
+    def feed(self, line: str) -> Optional[str]:
+        """喂一行；返回这一行带来的正文（没有返回 None）。"""
+        if not line.startswith("{"):
+            return None
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            return None
+        if not isinstance(ev, dict):
+            return None
+        kind = ev.get("type")
+        if kind == "system" and ev.get("subtype") == "init":
+            self.session_id = str(ev.get("session_id") or "")
+        elif kind == "assistant":
+            content = (ev.get("message") or {}).get("content") or []
+            text = "".join(str(c.get("text") or "") for c in content
+                           if isinstance(c, dict) and c.get("type") == "text")
+            if text.strip():
+                self.messages.append(text)
+                return text
+        elif kind == "tool_call" and ev.get("subtype") == "started":
+            call = ev.get("tool_call") or {}
+            name = next((k for k in call if k.endswith("ToolCall")), "")
+            body = call.get(name) if isinstance(call.get(name), dict) else {}
+            self.events.append({"type": "tool_use", "name": name[:-len("ToolCall")] if name else "工具",
+                                "input": body.get("args") or {}})
+        elif kind == "result":
+            self.ok = not ev.get("is_error") and ev.get("subtype") == "success"
+            self.result = str(ev.get("result") or "")
+            self.session_id = str(ev.get("session_id") or self.session_id)
+            if not self.ok:
+                self.error = self.result or str(ev.get("subtype") or "")
+        elif kind == "error":
+            self.error = str(ev.get("message") or ev.get("error") or "未知错误")
+        return None
+
+    def raise_if_failed(self, run: CliRun) -> None:
+        if self.ok:
+            return
+        detail = self.error or run.stderr.strip()[-400:] or f"退出码 {run.returncode}"
+        if limits.looks_like_limit(detail) or "credits" in detail.lower():
+            raise limits.limit_error(AGENT_ID, "Grok", detail[:200])
+        low = detail.lower()
+        kind = "unavailable" if any(k in low for k in ("login", "auth", "sign in", "unauthorized")) else "failed"
+        raise AgentError(AGENT_ID, f"Grok 出错：{detail[:400]}", kind=kind)
+
+    def answer(self) -> str:
+        """一轮的最终答案：最后一条 assistant 文字（前面几条多是「我先读一下」这种过程话）。"""
+        return (self.messages[-1] if self.messages else self.result).strip()
+
+    def full(self) -> str:
+        return (self.result or "\n\n".join(self.messages)).strip()
+
+
+class GrokBackend:
+    id = AGENT_ID
+    label = catalog.label(AGENT_ID)
+
+    def capabilities(self) -> Capabilities:
+        return _CAPS
+
+    def detect(self) -> Detection:
+        path = locate.find(self.id) or ""
+        det = Detection(id=self.id, label=self.label, installed=bool(path), path=path, capabilities=_CAPS)
+        if not path:
+            det.problem, det.fix = "没安装", "按 xAI 官方说明安装 grok 命令行"
+            return det
+        det.version = locate.version(path)
+        det.model = _model() or own_default_model()
+        det.logged_in = _logged_in()
+        if det.logged_in is False:
+            det.problem, det.problem_kind = "装好了，还没登录", "auth"
+            det.fix = "在服务器终端运行 grok login"
+        det.ready = not det.problem
+        return det
+
+    def _binary(self) -> str:
+        binary = locate.find(self.id)
+        if not binary:
+            raise AgentError(self.id, "本机没装 Grok（grok）", kind="unavailable")
+        return binary
+
+    async def _run(self, prompt: str, *, cwd: str, timeout: float, extra: list[str], rules: str = "",
+                   on_progress: Optional[ProgressFn] = None) -> _Events:
+        binary = self._binary()
+        brief = Path(cwd) / ".ivyea-prompt.md"
+        brief.write_text(prompt, encoding="utf-8")
+        argv = [binary, "--prompt-file", str(brief), "--output-format", "stream-json", "--no-memory", *extra]
+        model = _model()
+        if model:
+            argv += ["--model", model]
+        if rules:
+            argv += ["--rules", rules]
+        run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV), cwd=cwd, timeout=timeout)
+        ev = _Events()
+        try:
+            async for line in run.lines():
+                seen = len(ev.events)
+                report_progress(on_progress, "text", ev.feed(line) or "")
+                for item in ev.events[seen:]:
+                    report_progress(on_progress, "step", f"调用了 {item.get('name') or '工具'}")
+        finally:
+            brief.unlink(missing_ok=True)
+        ev.raise_if_failed(run)
+        return ev
+
+    async def generate(self, req: TextRequest) -> AsyncIterator[str]:
+        from .context import with_knowledge
+        prompt = await with_knowledge(req)
+        rules = "\n".join(x for x in (_TEXT_RULES, req.system) if x)
+        with tempfile.TemporaryDirectory(prefix="ivyea-grok-") as cwd:
+            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, rules=rules,
+                                 extra=["--sandbox", "enabled", "--disable-web-search", "--no-subagents"])
+        text = ev.answer()
+        if text:
+            yield text
+
+    async def see(self, req: VisionRequest, observed: Optional[dict] = None) -> AsyncIterator[str]:
+        with tempfile.TemporaryDirectory(prefix="ivyea-grok-") as cwd:
+            paths = media.write_all(req.images, cwd)
+            if not paths:
+                raise AgentError(self.id, "没有可识别的图片（只收 data:image/...;base64 格式）")
+            listing = "\n".join(f"- 图 {i}：{p}" for i, p in enumerate(paths, start=1))
+            prompt = (f"下面 {len(paths)} 张图片已经放在本机文件里，用读取文件工具逐张查看后回答。"
+                      "只描述图里真实看到的东西，看不清就说看不清。\n"
+                      f"{listing}\n\n问题：{req.prompt}")
+            if observed is not None:
+                observed.update({"tier": 1, "by": self.label})
+            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout,
+                                 rules="不要创建或修改任何文件，最后只给答案。",
+                                 extra=["--sandbox", "enabled", "--always-approve", "--disable-web-search"])
+        text = ev.answer()
+        if text:
+            yield text
+
+    async def run_task(self, req: TaskRequest) -> TaskResult:
+        state = await ops_port.ensure_shared(self.id)
+        if not state.get("connected"):
+            raise AgentError(self.id, f"Grok 还没接上 ops 共享层，取不到数据：{state.get('error') or ''}",
+                             kind="unavailable")
+        own = None if req.cwd else tempfile.TemporaryDirectory(prefix="ivyea-grok-task-")
+        cwd = req.cwd or own.name  # type: ignore[union-attr]
+        try:
+            # 无人值守：一问权限就卡死，全部放行；只读任务另加沙箱限制文件和命令
+            extra = ["--always-approve", "--max-turns", str(max(1, req.max_steps))]
+            if not req.write:
+                extra += ["--sandbox", "enabled"]
+            ev = await self._run(req.prompt, cwd=cwd, timeout=req.timeout, extra=extra,
+                                 rules=ops_port.guide(req.system, skill=req.skill), on_progress=req.on_progress)
+        finally:
+            if own is not None:
+                own.cleanup()
+        return TaskResult(text=ev.full(), session_id=ev.session_id, events=ev.events)
+
+    # ── 共享层写进它自己的配置（SharedConfigurable）────────────────────────
+    def _mcp(self, args: list[str]):
+        return run_sync(self.id, self.label, locate.find(self.id) or "", ["mcp", *args], allow=_ALLOW_ENV)
+
+    def shared_status(self, server: SharedServer) -> dict:
+        out = self._mcp(["list"]).stdout or ""
+        return {"connected": any(ln.strip().startswith(f"{server.name}:") and server.url in ln
+                                 for ln in out.splitlines())}
+
+    def shared_status_quick(self, server: SharedServer) -> Optional[bool]:
+        """直接读 ``~/.grok/config.toml`` 看登记没有（不起命令行）；读不了回 None。"""
+        try:
+            text = (_home() / "config.toml").read_text(encoding="utf-8")
+        except OSError:
+            return None
+        return f'[mcp_servers.{server.name}]' in text or f'[mcp_servers."{server.name}"]' in text
+
+    def shared_connect(self, server: SharedServer, skills: list[SkillMount]) -> dict:
+        self._mcp(["remove", server.name])
+        check(self._mcp(["add", "--transport", "http", server.name, server.url,
+                         "--header", f"Authorization: Bearer {server.token}"]), self.id, "grok mcp add ")
+        return self.shared_status(server)
+
+    def shared_disconnect(self, name: str) -> None:
+        self._mcp(["remove", name])

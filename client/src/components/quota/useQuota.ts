@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getQuota, refreshQuota, saveQuotaSettings, type QuotaProvider, type QuotaView } from "../../api/quota";
 import { errText } from "../../lib/errText";
+import { pickChip, rankProviders } from "./format";
 
 const POLL_MS = 60_000;
 
@@ -14,8 +15,10 @@ export interface QuotaState {
   save: (body: { auto?: boolean; alert_pct?: number[] }) => Promise<boolean>;
   /** 只重读后端缓存（不起命令行）。切换账号后后端会自己重读当前账号，过几秒拉一下就是新数 */
   reload: () => void;
-  /** 读到额度的几家，剩余最少的排前面 */
-  live: QuotaProvider[];
+  /** 列表顺序（format.rankProviders）：能用的在前、没登录 / 读不到的沉底，没装没配的不在里面 */
+  ranked: QuotaProvider[];
+  /** 浮标 / 仪表盘默认显示的那一家（format.pickChip） */
+  chip: QuotaProvider | null;
   thresholds: number[];
 }
 
@@ -45,11 +48,10 @@ export function useQuota(enabled = true): QuotaState {
     try { setView(await saveQuotaSettings(body)); setErr(""); return true; } catch (e) { setErr(errText(e)); return false; }
   }, []);
 
-  const live = useMemo(() => (view?.providers || [])
-    .filter((p) => p.status === "ok" && p.windows.length)
-    .sort((a, b) => (a.left_pct ?? 101) - (b.left_pct ?? 101)), [view]);
+  const ranked = useMemo(() => rankProviders(view?.providers || []), [view]);
+  const chip = useMemo(() => pickChip(view?.providers || []), [view]);
 
   const reload = useCallback(() => { void load(); }, [load]);
 
-  return { view, busy, err, refresh, save, reload, live, thresholds: view?.thresholds || [20, 10, 5] };
+  return { view, busy, err, refresh, save, reload, ranked, chip, thresholds: view?.thresholds || [20, 10, 5] };
 }

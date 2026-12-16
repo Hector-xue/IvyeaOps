@@ -803,7 +803,7 @@ def _call_llm(messages: list[dict[str, str]]) -> str:
     prompt = _messages_to_hermes_prompt(messages)
     answer = _global_answer_sync(prompt)
     if not answer:
-        raise BrainChatError("未能生成回答：到「系统配置 → AI 模型」点检查，看主脑哪里没通。")
+        raise BrainChatError("未能生成回答：到「系统配置 → 全局智能体」点检查，看哪里没通。")
     return answer
 
 

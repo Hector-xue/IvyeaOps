@@ -16,7 +16,8 @@ Claude Code 2.1.346 本机核实过的行为（管道、非终端也一样）::
 
 两种登录方式（适配器的 ``login_kind``）：
 
-* code   —— 打开链接登录，页面给一串验证码，贴回来喂给命令行（Claude Code）。
+* code   —— 打开链接登录，页面给一串验证码，贴回来喂给命令行（Claude Code；Antigravity 的
+  ``agy login --no-browser`` 一样：Google 授权后把授权码或整条回调地址贴回来）。
 * device —— 打开链接、输入命令行打印的一次性码，命令行自己轮询等登录完成（Codex 的
   ``codex login --device-auth``）。网页这边隔几秒问一次 :func:`wait`。
 """
@@ -70,7 +71,7 @@ _pending: Dict[str, Pending] = {}
 def _clean_output(text: str) -> str:
     """去掉终端控制符，只留最后几行给人看（链接里的一次性参数不往外带）。"""
     text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\a]*\a", "", text).replace("\r", "\n")
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "oauth/authorize" not in ln
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "oauth/authorize" not in ln and "oauth2/auth" not in ln
              and not ln.strip().startswith("WARNING: proceeding")]
     return " ".join(lines[-3:])[:300]
 

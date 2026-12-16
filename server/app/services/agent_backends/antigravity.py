@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import time
 import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, locate, media, ops_port
+from . import catalog, limits, locate, media, ops_port
 from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
@@ -41,6 +43,22 @@ logger = logging.getLogger("ivyea.services.agent_backends.antigravity")
 _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False,
                      questions=False, rewind=False, inject=False, native_skills=False)
 _ALLOW_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_PROJECT")
+#: 额度用完（2026-12-15 实测原文）：「Individual quota reached. Please upgrade your subscription to increase
+#: your limits. Resets in 9h28m3s.」，同一行 AGY_ERROR 里 status=RESOURCE_EXHAUSTED、code 429
+_QUOTA_HIT = re.compile(r"quota reached|usage limit|out of (?:extra )?usage", re.I)
+_RESETS_IN = re.compile(r"resets? in\s+((?:\d+\s*[dhms]\s*)+)", re.I)
+
+
+def resets_at(text: str, now: Optional[float] = None) -> Optional[float]:
+    """「Resets in 9h28m3s」→ 重置时刻（秒级时间戳）；没写就 None。"""
+    m = _RESETS_IN.search(text or "")
+    if not m:
+        return None
+    unit = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+    secs = sum(int(n) * unit[u.lower()] for n, u in re.findall(r"(\d+)\s*([dhms])", m.group(1), re.I))
+    return (time.time() if now is None else now) + secs if secs else None
+
+
 #: 超过这个长度就改成「读文件」：Windows 整条命令行 32K，留足余量
 _ARGV_PROMPT_MAX = 16_000
 
@@ -119,6 +137,8 @@ class _Events:
         if self.status == "SUCCESS":
             return
         detail = self.error or self.status or (run.stderr.strip()[-400:]) or f"退出码 {run.returncode}"
+        if _QUOTA_HIT.search(detail):
+            raise limits.limit_error("antigravity", "Antigravity", detail[:200], resets_at=resets_at(detail))
         low = detail.lower()
         kind = "unavailable" if any(k in low for k in ("login", "auth", "sign in", "credential", "quota")) else "failed"
         raise AgentError("antigravity", f"Antigravity 出错：{detail[:400]}", kind=kind)

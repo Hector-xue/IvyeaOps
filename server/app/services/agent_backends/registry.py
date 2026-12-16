@@ -25,6 +25,7 @@ from typing import Optional
 from .antigravity import AntigravityBackend
 from .claude import ClaudeBackend
 from .codex import CodexBackend
+from .grok import GrokBackend
 from .hermes import HermesBackend
 from .ivyea import IvyeaBackend
 from .catalog import builtin_id
@@ -35,7 +36,7 @@ logger = logging.getLogger("ivyea.services.agent_backends.registry")
 
 #: 顺序 = 界面上的顺序。IvyeaAgent 排第一：它随 ops 打包，也是知识库和记忆的家。
 _BACKENDS: dict[str, AgentBackend] = {
-    b.id: b for b in (IvyeaBackend(), ClaudeBackend(), CodexBackend(), AntigravityBackend(), HermesBackend())
+    b.id: b for b in (IvyeaBackend(), ClaudeBackend(), CodexBackend(), AntigravityBackend(), GrokBackend(), HermesBackend())
 }
 
 #: 老 id → 新 id。审计任务表、旧前端里存的是 runner 名（ivyea-agent），读进来统一转。
