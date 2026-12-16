@@ -330,6 +330,8 @@ POST /api/mail/messages/{mid}/draft | mail.draft | R1 | 起草回复 | AI 起草
 POST /api/mail/messages/{mid}/send | mail.send | R3 | 发送回复 | 真的把回复发给买家
 GET /api/automation/overview | automation.overview | R0 | 自动化总览 | 各业务线环节的状态
 GET /api/automation/steps/{step_id} | automation.step | R0 | 自动化环节 | 一个环节的详情和运行记录
+GET /api/automation/digest | automation.digest | R0 | 自动化首页 | 要处理的、接下来什么时候跑、跑得稳不稳、还没开的
+GET /api/automation/steps/{step_id}/insight | automation.insight | R0 | 环节走势 | 一个环节跨多次运行的走势、问题台账、运行健康
 POST /api/automation/steps/{step_id}/enable | automation.enable | R3 | 启停自动化环节 | 打开后会无人值守运行
 POST /api/automation/steps/{step_id}/mode | automation.mode | R3 | 改环节档位 | 改成自动执行会影响真实店铺
 POST /api/automation/steps/{step_id}/run | automation.run | R1 | 立即跑环节 | 手动跑一次 | L

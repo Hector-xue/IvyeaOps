@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import stat
+import sys
 
 import pytest
 
@@ -10,6 +11,10 @@ from app.core import hub_settings
 from app.services import custom_agents
 from app.services.agent_backends import custom_cli, registry
 from app.services.agent_backends.protocol import AgentError, TaskRequest, TextRequest
+
+
+#: 假命令行是 sh 脚本（带 shebang），Windows 上跑不起来；参数模板 / 解析这类纯函数用例照常在 Windows 上跑
+needs_sh = pytest.mark.skipif(sys.platform == "win32", reason="假命令行是 sh 脚本，Windows 上不能直接执行")
 
 
 def _fake_cli(tmp_path, body: str):
@@ -49,6 +54,7 @@ def test_argv_and_spec_parsing():
     assert custom_cli.help_ok(spec, "  -p, --prompt <text>") and not custom_cli.help_ok(spec, "usage: gemini")
 
 
+@needs_sh
 def test_probe_and_real_run(tmp_path):
     bin_ = _fake_cli(tmp_path, HELP_BODY)
     spec = custom_cli.Spec("fake", "假智能体", bin_, ("--ask", "{prompt}"), ("--yes",), "--ask")
@@ -74,6 +80,7 @@ def test_probe_and_real_run(tmp_path):
     assert custom_cli.PROMPT_FILE in res.text
 
 
+@needs_sh
 def test_failure_says_why(tmp_path):
     bin_ = _fake_cli(tmp_path, 'echo "You have hit your usage limit" >&2; exit 1\n')
     b = custom_cli.CustomCliBackend(custom_cli.Spec("fake", "假", bin_, ("{prompt}",)))
@@ -82,6 +89,7 @@ def test_failure_says_why(tmp_path):
     assert e.value.kind == "limit"
 
 
+@needs_sh
 def test_registry_picks_up_configured(tmp_path):
     bin_ = _fake_cli(tmp_path, HELP_BODY)
     assert "x-mine" not in registry.ids()
