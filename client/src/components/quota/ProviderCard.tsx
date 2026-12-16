@@ -1,7 +1,7 @@
 /** 一家命令行的额度卡：每个窗口一条（斜纹槽 + 实心条），读不到就照实写原因和下一步。 */
 import { useState } from "react";
 import type { QuotaProvider } from "../../api/quota";
-import { ago, clock, levelOf, money, resetIn, tariffText, usedText } from "./format";
+import { ago, clock, levelOf, money, resetIn, shortWhy, tariffText, usedText } from "./format";
 import ProviderMark from "./ProviderMark";
 
 export default function ProviderCard({ p, thresholds, selected, onSelect }: {
@@ -24,7 +24,7 @@ export default function ProviderCard({ p, thresholds, selected, onSelect }: {
         {p.status === "no_quota" && !!p.balance?.length && (
           <span className={"qp-left lv-" + (p.balance_ok === false ? "bad" : "ok")}>余额 {p.balance.map(money).join(" · ")}</span>
         )}
-        {p.status === "error" && <span className="qp-tag bad">{p.error_kind === "not_installed" ? "没装" : "读不到"}</span>}
+        {p.status === "error" && <span className="qp-tag bad">{p.error_kind === "not_installed" ? "没装" : shortWhy(p)}</span>}
       </div>
 
       {p.status === "ok" && p.windows.map((w) => {

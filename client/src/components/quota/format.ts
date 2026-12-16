@@ -140,3 +140,16 @@ export function tariffText(t: QuotaTariff, now = Date.now() / 1000): { peak: boo
   const name = r.peak ? `${t.peak_label}时段` : `${t.off_label}时段${t.off_note ? `（${t.off_note}）` : ""}`;
   return { peak: r.peak, text: `${name} · ${whenLocal(r.until, now)} 转${r.peak ? t.off_label : t.peak_label}` };
 }
+
+/** 一行说清是哪种问题（细节在悬停提示 / 卡片正文里）：浮标和服务器监控的额度卡共用，别各写一份。 */
+export function shortWhy(p: QuotaProvider): string {
+  switch (p.error_kind) {
+    case "not_logged_in": return "没登录";
+    case "auth_expired": return "登录失效";
+    case "bad_key": return "Key 失效";
+    case "timeout": return "没回答";
+    case "unsupported": return "版本读不了额度";
+    case "network": return "连不上";
+    default: return "读不到";
+  }
+}

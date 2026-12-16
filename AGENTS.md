@@ -123,6 +123,8 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   例外只有按量计费、没有命令行的（DeepSeek）：只调厂商**公开**的余额接口，Key 从 `quota/keys.py` 按「哪个槽选了这家」取，
   不落盘不进日志；没配 Key 就 `status: off`（界面不显示）。浮标显示谁、列表怎么排只在 `components/quota/format.ts`
   的 `pickChip / rankProviders` 里定（ADR-0075）。
+- **解析命令行输出前先去掉颜色控制符**（`cli_accounts/login.plain`）：Codex 0.177 不认 `NO_COLOR`，链接和一次性码两边都粘着
+  `\x1b[94m…\x1b[0m`，不去掉就认不出来。测试里的假输出要照真实的带上颜色码，干净的假输出会让测试一直绿。
 - **只属于某一家智能体的设置不放进「全局智能体」卡**：适配器在探测结果里给 `settings_panel`，界面从
   `pages/workbench/settings/agents/registry.ts` 按名字取面板（放设置页目录：`lib/` 不许引用页面）。连接卡缓存记着查的是哪一家，
   对不上现在的全局智能体就作废（ADR-0075）。

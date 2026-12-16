@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import Icon from "../Icon";
 import type { QuotaProvider } from "../../api/quota";
-import { ago, levelOf, money, resetIn, sessionWindow, tariffText, tightest, usedText, weeklyWindow } from "./format";
+import { ago, levelOf, money, resetIn, sessionWindow, shortWhy, tariffText, tightest, usedText, weeklyWindow } from "./format";
 import ProviderMark from "./ProviderMark";
 import { useAccounts } from "./useAccounts";
 import { useQuota } from "./useQuota";
@@ -194,17 +194,4 @@ function BalanceLines({ p }: { p: QuotaProvider }) {
       {t && <div className={"qpop-sub qpop-tariff" + (t.peak ? " is-peak" : "")} title={p.tariff?.note || ""}>{t.text}</div>}
     </div>
   );
-}
-
-/** 一行说清是哪种问题（细节在悬停提示里）。 */
-function shortWhy(p: QuotaProvider): string {
-  switch (p.error_kind) {
-    case "not_logged_in": return "没登录";
-    case "auth_expired": return "登录失效";
-    case "bad_key": return "Key 失效";
-    case "timeout": return "没回答";
-    case "unsupported": return "版本读不了额度";
-    case "network": return "连不上";
-    default: return "读不到";
-  }
 }

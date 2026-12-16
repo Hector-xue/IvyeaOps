@@ -64,7 +64,7 @@ async function run() {
     assert.equal(w, "83%", "进度条应按已用画：" + w);
     assert.match(claude, /小时 \d+ 分后重置/);
     const codex = await evaluate(send, `${card("Codex")}.innerText`);
-    assert.ok(codex.includes("读不到") && codex.includes("登录失效") && codex.includes("codex login"), codex);
+    assert.ok(!codex.includes("读不到") && codex.includes("登录失效") && codex.includes("codex login"), codex);
     assert.equal(await evaluate(send, `!!${card("Codex")}.querySelector(".qp-raw")`), false);
     await evaluate(send, `${card("Codex")}.querySelector(".qp-raw-btn").click()`);
     await waitFor(send, `${card("Codex")}.querySelector(".qp-raw")?.innerText.includes("401")`, "展开原文");
