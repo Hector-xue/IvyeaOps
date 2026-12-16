@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from .. import proc
 from ..model import Snapshot, Window, failure
@@ -43,8 +43,9 @@ def parse_usage(data: Any) -> List[Window]:
 class Antigravity:
     id, label, agent, exe, login = "antigravity", "Antigravity", "antigravity", "agy", "agy（按提示登录）"
 
-    async def fetch(self, binary: str) -> Snapshot:
-        r = await proc.run(binary, ["usage", "--json"], timeout=25)
+    async def fetch(self, binary: str, env: Optional[Dict[str, str]] = None) -> Snapshot:
+        """env：多账号读非当前账号时，把 HOME 指到那份副本（见 cli_accounts/adapters/antigravity）。"""
+        r = await proc.run(binary, ["usage", "--json"], timeout=25, env=env)
         if r.timed_out:
             return failure(self.id, self.label, "timeout")
         data = proc.json_in(r.out)

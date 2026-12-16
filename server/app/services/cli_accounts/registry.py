@@ -4,11 +4,12 @@ from __future__ import annotations
 from typing import Dict, List, Optional
 
 from ..quota import registry as quota_registry
+from .adapters.antigravity import AntigravityAccounts
 from .adapters.base import AccountAdapter
 from .adapters.claude import ClaudeAccounts
 from .adapters.codex import CodexAccounts
 
-ADAPTERS: Dict[str, AccountAdapter] = {a.id: a for a in (ClaudeAccounts(), CodexAccounts())}
+ADAPTERS: Dict[str, AccountAdapter] = {a.id: a for a in (ClaudeAccounts(), CodexAccounts(), AntigravityAccounts())}
 
 
 def ids() -> List[str]:

@@ -2,8 +2,9 @@
    给 ASIN 或种子词 → 后台报告任务：读懂产品 → 定位 → 多源取词 → 逐词核对产品 → 程序分组 + 否定词 + 出价 → 广告批量表。
    数据源、补充词源、谁来分析（智能体）都能选；种子词模式可以贴产品规格，没有就没法按产品属性筛词。
    跑在统一报告引擎里：可停止、切走不丢、历史可回看、导出 Excel 就是批量表。 */
-import ReportHistory, { toggleHistory } from "../../components/ReportHistory";
-import { useEffect, useState } from "react";
+import ReportHistory, { HistoryButton, toggleHistory, type HistoryRow } from "../../components/ReportHistory";
+import { jobStatus } from "../../lib/reportHistory";
+import { useCallback, useEffect, useState } from "react";
 import MarketplacePicker from "../../components/MarketplacePicker";
 import { Button, MetaItem, Notice, PageHeader, Segmented, Select } from "../../components/ds";
 import Icon from "../../components/Icon";
@@ -12,8 +13,7 @@ import {
   insightDelete, insightError, insightEstimate, insightJobs, insightKinds, insightStart,
   type InsightJob, type InsightJobMeta,
 } from "../../api/insight";
-import { FLAG_URL, currencyOf } from "../../lib/marketplaces";
-import { relativeTime } from "../../lib/reportFormat";
+import { currencyOf } from "../../lib/marketplaces";
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import JobView from "./insight/JobView";
 import { AgentPicker, ExtraSourcePicker, SourcePicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
@@ -137,15 +137,24 @@ export default function KeywordStrategy() {
       ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at, steps: j.steps } : x)));
   };
 
-  const remove = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const remove = (id: string) => {
     insightDelete(id).catch(() => undefined);
     setHist((prev) => prev.filter((j) => j.id !== id));
     if (jobId === id) setJobId(null);
   };
 
   // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
-  const idle = !jobId && !running;
+  // 没打开报告就把历史摆在表单下面（收起一份还在跑的也一样：它在历史里，能再点开）
+  const idle = !jobId;
+  const historyRows: HistoryRow[] = hist.map((j) => {
+    const p = j.params as { mode?: string; query?: string; site?: string; source?: string };
+    const live = j.status === "queued" || j.status === "running";
+    return { key: j.id, mode: p.mode === "asin" ? "asin" : "keyword", title: p.query || j.title, site: p.site || "US",
+             status: jobStatus(j.status, j.verdict), facts: j.spent > 0 ? [`${j.spent} ${unitOf(p.source)}`] : [],
+             ts: new Date(j.created_at).getTime(), active: j.id === jobId, live, onOpen: () => open(j), onDelete: () => remove(j.id) };
+  });
+  const liveJobs = hist.filter((j) => j.status === "queued" || j.status === "running").length;
+  const closeHistory = useCallback(() => setHistOpen(false), []);
 
   const storeOptions = [{ value: "", label: "不用店铺数据" },
     ...groupedStoreOptions(sellers, (s) => String(s.sid))];
@@ -154,7 +163,7 @@ export default function KeywordStrategy() {
     <div className="market-page mkx kws-page dsx-enter">
       <PageHeader title="关键词策略"
         meta={<MetaItem>给一个 ASIN 或种子词，出一套能直接建广告的关键词分组、出价和否定词</MetaItem>}
-        actions={<Button kind="ghost" icon="history" onClick={() => toggleHistory(idle, setHistOpen)}>历史{hist.length > 0 && <span className="dsx-num"> {hist.length}</span>}</Button>} />
+        actions={<HistoryButton count={hist.length} live={liveJobs} pressed={!idle && histOpen} onClick={() => toggleHistory(idle, setHistOpen)} />} />
 
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
@@ -230,31 +239,11 @@ export default function KeywordStrategy() {
       </section>
 
       {jobId && (
-        <JobView id={jobId} onUpdate={onUpdate}
+        <JobView id={jobId} onBack={() => { setJobId(null); window.scrollTo({ top: 0, behavior: "smooth" }); }} onUpdate={onUpdate}
                  askPrompt={(j) => `附件是一份关键词策略「${j.title}」（分组、出价、否定词都由程序算出）。请先读完，再回答我的问题：`} />
       )}
 
-      <ReportHistory inline={idle} open={histOpen} onClose={() => setHistOpen(false)}>
-        {hist.map((j) => {
-            const p = j.params as { mode?: string; query?: string; site?: string; source?: string };
-            const live = j.status === "queued" || j.status === "running";
-            return (
-              <div key={j.id} className={"market-history-item" + (j.id === jobId ? " is-on" : "")} onClick={() => open(j)}>
-                <div className="market-history-item-top">
-                  <span className={"market-history-mode " + (p.mode === "asin" ? "asin" : "keyword")}>{p.mode === "asin" ? "ASIN" : "词"}</span>
-                  <span className="market-history-item-query" title={p.query}>{p.query}</span>
-                  {!live && <button className="market-history-item-del" onClick={(e) => remove(j.id, e)} title="删除" aria-label="删除"><Icon name="x" size={13} /></button>}
-                </div>
-                <div className="market-history-item-meta">
-                  <span><img src={FLAG_URL(p.site || "US")} alt="" style={{ width: 16, height: 12, verticalAlign: "middle" }} /> {p.site}</span>
-                  <span>{live ? "生成中" : j.status === "done" ? (j.verdict?.label || "已完成") : j.status === "failed" ? "失败" : "已停止"}</span>
-                  {j.spent > 0 && <span>{j.spent} {unitOf(p.source)}</span>}
-                  <span className="market-history-item-time">{relativeTime(new Date(j.created_at).getTime())}</span>
-                </div>
-              </div>
-            );
-        })}
-      </ReportHistory>
+      <ReportHistory inline={idle} open={histOpen} onClose={closeHistory} rows={historyRows} />
     </div>
   );
 }

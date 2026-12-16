@@ -1,0 +1,82 @@
+/* 产物预览（components/preview）+ 对话里的「预览」按钮（lib/reportFormat 的 artifacts 模式）。
+ * 抽屉外壳沿用 workbench.css 的 .cfp-*，这里只加新东西。颜色一律走令牌。 */
+
+/* 全屏：铺满视口，左边的遮罩不再露出来 */
+.apv-drawer.full{width:100vw;border-left:none;box-shadow:none}
+.apv-drawer .m-head{flex-wrap:nowrap}
+.apv-body{display:flex;flex-direction:column}
+.apv-body > .apv-frame{flex:1 1 auto}
+
+.apv-note{padding:24px 8px;text-align:center;color:var(--t3);font-size:var(--fs-11);line-height:1.9}
+.apv-err{color:var(--red)}
+.apv-pad{display:flex;flex-direction:column;gap:10px}
+.apv-pre{margin:0;white-space:pre-wrap;word-break:break-word;
+  font-family:'JetBrains Mono','Fira Code','SF Mono',Consolas,monospace;
+  font-size:var(--fs-105);line-height:1.6;color:var(--t2)}
+.apv-center{display:flex;align-items:flex-start;justify-content:center;min-height:0}
+.apv-img{max-width:100%;height:auto;display:block;border-radius:6px}
+/* HTML / PDF 要一块够大的地方才看得出内容：抽屉里铺满正文区，最少 60vh */
+.apv-frame{width:100%;min-height:60vh;border:1px solid var(--b);border-radius:6px;background:var(--x-paper,#fff)}
+.apv-video{max-width:100%;max-height:calc(100dvh - 160px);border-radius:8px;background:var(--bg3)}
+.apv-audio-wrap{padding:28px 0}
+.apv-audio{width:min(520px,100%)}
+.apv-md{font-size:var(--fs-12)}
+
+/* HTML 的两档切换 */
+.apv-seg{display:inline-flex;border:1px solid var(--b);border-radius:7px;overflow:hidden;flex:none}
+.apv-seg button{border:none;background:none;padding:3px 10px;font:inherit;font-size:var(--fs-11);
+  color:var(--t3);cursor:pointer}
+.apv-seg button + button{border-left:1px solid var(--b)}
+.apv-seg button.on{background:var(--bg2);color:var(--t);font-weight:600}
+.apv-runnote{flex:0 0 auto;padding:6px 16px;border-bottom:1px solid var(--b);font-size:var(--fs-10);
+  color:var(--t2);background:var(--bg2)}
+.apv-runnote.apv-err{color:var(--red)}
+
+/* 表格（csv / Excel / 对话里的表格） */
+.apv-grid-wrap{overflow:auto;max-width:100%;max-height:100%;border:1px solid var(--b);border-radius:6px}
+.apv-grid{border-collapse:separate;border-spacing:0;font-size:var(--fs-105)}
+.apv-grid th,.apv-grid td{border-right:1px solid var(--b);border-bottom:1px solid var(--b);padding:4px 9px;
+  white-space:nowrap;color:var(--t2);text-align:left;max-width:360px;overflow:hidden;text-overflow:ellipsis}
+.apv-grid th{background:var(--bg2);color:var(--t);font-weight:600;position:sticky;top:0;z-index:1}
+.apv-grid td.num{text-align:right;font-variant-numeric:tabular-nums}
+.apv-grid .apv-rn{color:var(--t3);text-align:right;background:var(--bg2);position:sticky;left:0;font-weight:400}
+.apv-sheet{display:flex;flex-direction:column;gap:8px;min-height:0;flex:1 1 auto}
+.apv-tabs{display:flex;gap:4px;overflow-x:auto;flex:none}
+.apv-tab{border:1px solid var(--b);background:none;border-radius:6px;padding:3px 10px;font:inherit;
+  font-size:var(--fs-11);color:var(--t3);cursor:pointer;white-space:nowrap}
+.apv-tab.on{background:var(--bg2);color:var(--t);border-color:var(--b2)}
+.apv-trunc{font-size:var(--fs-10);color:var(--amber)}
+
+/* PPT：一页一张小卡 */
+.apv-slides{display:flex;flex-direction:column;gap:10px}
+.apv-slide{display:flex;gap:12px;border:1px solid var(--b);border-radius:8px;padding:12px 14px;background:var(--bg1,var(--bg))}
+.apv-slide-no{flex:none;width:26px;height:26px;border-radius:6px;background:var(--bg2);color:var(--t3);
+  display:flex;align-items:center;justify-content:center;font-size:var(--fs-10);font-variant-numeric:tabular-nums}
+.apv-slide-main{min-width:0;flex:1}
+.apv-slide-title{margin:2px 0 6px;font-size:var(--fs-13);color:var(--t);font-weight:600}
+.apv-slide-line{margin:0;font-size:var(--fs-11);line-height:1.75;color:var(--t2);white-space:pre-wrap}
+.apv-slide-line.muted{color:var(--t3)}
+.apv-slide-notes{margin-top:8px;padding-top:8px;border-top:1px dashed var(--b);font-size:var(--fs-10);
+  color:var(--t3);white-space:pre-wrap}
+.apv-slide-notes b{font-weight:600;margin-right:6px;color:var(--t2)}
+
+/* 对话里的「预览」按钮：代码块语言标记那一行的右边、表格的右上角 */
+.md-pre-pv .md-pre-lang{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.md-pv-btn{border:1px solid var(--b);background:var(--bg1,var(--bg));border-radius:6px;padding:2px 9px;
+  font:inherit;font-size:var(--fs-10);letter-spacing:0;color:var(--t2);cursor:pointer;white-space:nowrap;
+  transition:border-color .12s,color .12s}
+.md-pv-btn:hover{border-color:var(--acc);color:var(--acc)}
+.md-table-pv{position:relative}
+.md-pv-table{display:block;margin:0 0 6px auto}
+.md-video{display:block;max-width:100%;max-height:420px;margin:10px 0;border-radius:8px;background:var(--bg3)}
+.md-audio{display:block;width:min(420px,100%);margin:10px 0}
+
+/* 任务台右侧栏：「对话里的」小标题 */
+.cr-sub{margin:4px 0 6px;font-size:var(--fs-10);color:var(--t3);font-weight:600}
+.cr-sub ~ .cr-sub{margin-top:14px}
+.cr-file-act.act-inline{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue)}
+
+@media (max-width:640px){
+  .apv-seg button{padding:3px 8px}
+  .apv-grid th,.apv-grid td{max-width:220px}
+}

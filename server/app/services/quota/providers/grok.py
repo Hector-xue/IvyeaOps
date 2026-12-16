@@ -39,7 +39,7 @@ def parse_billing(result: Dict[str, Any]) -> Optional[Window]:
 
 
 class Grok:
-    id, label, agent, exe, login = "grok", "Grok", "", "grok", "grok login"
+    id, label, agent, exe, login = "grok", "Grok", "grok", "grok", "grok login"
 
     async def fetch(self, binary: str) -> Snapshot:
         try:

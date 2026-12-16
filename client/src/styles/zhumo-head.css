@@ -1,0 +1,95 @@
+/* ══ 朱墨 · 页头卡片（2026-12-15）═══════════════════════════════════════════════
+ *
+ * 维护者：「顶部栏设计一下，个性一点，也做成卡片样式，和其余卡片一样的样式，标签做成全透明或者半透明的，
+ * 这样卡片的背景是白色的，标签就和背景色一样，对比也出来了，也更自然了。」
+ *
+ *   ╭──────────────────────────────────────────────────────────────────────────╮
+ *   │ ■ 我的店铺            广告   利润   库存   促销   工单        店铺 ▾  领星工具 │
+ *   │   领星 · 只读         ━━                                                  │
+ *   ╰──────────────────────────────────────────────────────────────────────────╯
+ *
+ * · 整行（.dsx-head-row）就是一张白卡：圆角、描边、影子和内容卡片（zhumo-skin §3）同一套；
+ *   吸顶那一条（.dsx-head）是不透明的点阵灰，卡片上方留 10px，和侧栏白卡四周的灰边一样宽。
+ * · 标签全透明，就是白卡本身的颜色；悬停一层淡墨；选中的那张字变墨色加粗，底下一笔朱砂短线（和标题前的朱红记号、
+ *   登录页的朱批是一家），切过来时从中间展开。
+ * · 浏览器式标签（browser-tabs.css，其它主题还在用）在朱墨里整个不要：没有标签条、底线和选中那张的两只「脚」——
+ *   以前「切换 / 悬停后左下角变成直线」就是脚出的问题，这里根本没有脚。
+ * · 没有标签的页头也是同一张卡。手机（≤ 900px）上卡片里标题一行、工具一行、标签一行（能横滑）。
+ * · 吸顶那一条只有卡片上方 10px 是不透明的点阵灰（屏幕最顶上干净），卡片两侧和下沿透明：滚上去的内容一路连到卡边，
+ *   不再被一条灰带硬截断（2026-12-15 维护者：「这个地方做成透明的或者半透明的」）。卡片本身 72% 白 + 模糊，
+ *   滚到它下面的内容隐约透出来；不滚的时候盖在灰底上看着还是白卡。 */
+
+/* ── 吸顶那一条：卡片上方留灰边，其余透明 ───────────────────────────────── */
+html[data-family="zhumo"] .content .dsx-head:not(#zm) { padding-top: 10px; padding-bottom: 2px; }
+html[data-family="zhumo"] .content .dsx-head:not(#zm):not(#zm2) {
+  background: linear-gradient(var(--x-canvas) 0 10px, transparent 10px) !important;
+}
+
+/* ── 卡片 ─────────────────────────────────────────────────────────────────── */
+html[data-family="zhumo"] .content .dsx-head .dsx-head-row:not(#zm):not(#zm2) {
+  background: rgb(255 255 255 / .72);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
+  border: 0 !important; border-bottom: 0 !important;
+  border-radius: var(--x-r-card);
+  box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-card);
+  min-height: 64px; padding: 0 14px 0 22px; box-sizing: border-box;
+}
+/* 浏览器式标签的底线（画在行的 ::after 上） */
+html[data-family="zhumo"] .content .dsx-head.has-tabs .dsx-head-row:not(#zm)::after { display: none !important; }
+
+/* ── 标签：透明，选中一笔朱砂 ─────────────────────────────────────────────── */
+html[data-family="zhumo"] .content .dsx-head .dsx-tabs:not(#zm) {
+  padding: 0 !important; gap: 2px !important; align-items: center !important; align-self: center !important;
+}
+html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):not(#zm2) {
+  position: relative; align-self: center !important;
+  height: 38px !important; margin: 0 !important; padding: 0 15px !important;
+  border: 0 !important; border-radius: 12px !important;
+  background: transparent !important; box-shadow: none !important; background-clip: border-box !important;
+  color: var(--x-ink-3) !important; font-weight: 500 !important;
+  transition: color .18s, background-color .18s;
+}
+html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(.on):not(#zm):not(#zm2):hover {
+  background: var(--x-hover) !important; color: var(--x-ink) !important;
+}
+/* 浏览器式标签的分隔竖线、选中那张的两只脚：都不要 */
+html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):not(#zm2)::before { display: none !important; }
+html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(.on):not(#zm):not(#zm2)::after { display: none !important; }
+html[data-family="zhumo"] .content .dsx-head .dsx-tab.on:not(#zm):not(#zm2) {
+  color: var(--x-ink) !important; font-weight: 650 !important; z-index: auto;
+}
+html[data-family="zhumo"] .content .dsx-head .dsx-tab.on:not(#zm):not(#zm2)::after {
+  content: "" !important; display: block !important; position: absolute !important;
+  left: 50% !important; right: auto !important; top: auto !important; bottom: 3px !important;
+  width: 18px !important; height: 3px !important; margin-left: -9px;
+  border-radius: 2px !important; background: var(--zm-vermilion) !important;
+  animation: zm-tab-ink .38s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes zm-tab-ink { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):focus-visible {
+  outline: 2px solid var(--zm-vermilion) !important; outline-offset: -2px;
+}
+
+/* ── 手机 / 窄屏：卡片里标题、工具、标签各一行 ──────────────────────────────── */
+@media (max-width: 900px) {
+  html[data-family="zhumo"] .content .dsx-head:not(#zm) { padding-top: 0; }
+  html[data-family="zhumo"] .content .dsx-head .dsx-head-row:not(#zm):not(#zm2) {
+    padding: 12px 14px 6px 16px; row-gap: 6px; min-height: 0;
+  }
+  html[data-family="zhumo"] .content .dsx-head .dsx-head-main:not(#zm) { padding: 2px 0; }
+  html[data-family="zhumo"] .content .dsx-head .dsx-head-end:not(#zm) { padding: 2px 0; margin-left: 0; }
+  /* 标签自成一行、能横滑；两头和卡片内边距齐，滑出去的从卡片边上淡出 */
+  html[data-family="zhumo"] .content .dsx-head .dsx-tabs:not(#zm) {
+    order: 3; flex: 1 0 100%; max-width: none;
+    margin: 2px -14px 0 -16px !important; padding: 0 8px !important;
+    overflow-x: auto; scrollbar-width: none;
+    border-top: 1px solid var(--x-line);
+    padding-top: 6px !important;
+  }
+  html[data-family="zhumo"] .content .dsx-head .dsx-tabs:not(#zm)::-webkit-scrollbar { display: none; }
+  html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):not(#zm2) { height: 40px !important; padding: 0 14px !important; flex: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-family="zhumo"] .content .dsx-head .dsx-tab.on:not(#zm):not(#zm2)::after { animation: none; }
+}

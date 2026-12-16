@@ -487,13 +487,23 @@ def test_codex_device_login_output_is_parsed():
     assert CodexAccounts().parse_login(out.split("2.")[0]) is None      # 码还没打印出来
 
 
+def test_codex_device_login_colored_output_is_parsed():
+    # 0.177.4 真实输出：不认 NO_COLOR，链接和码两边粘着颜色码（2026-12-15 用户点「添加账号」报「没拿到登录链接」）
+    from app.services.cli_accounts.login import plain
+    out = ("Follow these steps to sign in with ChatGPT using device code authorization:\n\n"
+           "1. Open this link in your browser and sign in to your account\n   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m\n\n"
+           "2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m\n   \x1b[94m4B8T-L9LS6\x1b[0m\n\n"
+           "\x1b[90mContinue only if you started this login in Codex.\x1b[0m\n")
+    assert CodexAccounts().parse_login(plain(out)) == {"url": "https://auth.openai.com/codex/device", "user_code": "4B8T-L9LS6"}
+
+
 FAKE_CODEX = '''#!{py}
 import json, os, sys, time
 d = os.environ["CODEX_HOME"]
 print("1. Open this link in your browser and sign in to your account")
-print("   https://auth.openai.com/codex/device")
-print("2. Enter this one-time code (expires in 15 minutes)")
-print("   AB12-CD34E", flush=True)
+print("   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m")
+print("2. Enter this one-time code \x1b[90m(expires in 15 minutes)\x1b[0m")
+print("   \x1b[94mAB12-CD34E\x1b[0m", flush=True)
 time.sleep(0.6)
 json.dump({auth}, open(os.path.join(d, "auth.json"), "w"))
 print("Successfully logged in")

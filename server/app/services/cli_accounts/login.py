@@ -16,7 +16,8 @@ Claude Code 2.1.346 本机核实过的行为（管道、非终端也一样）::
 
 两种登录方式（适配器的 ``login_kind``）：
 
-* code   —— 打开链接登录，页面给一串验证码，贴回来喂给命令行（Claude Code）。
+* code   —— 打开链接登录，页面给一串验证码，贴回来喂给命令行（Claude Code；Antigravity 的
+  ``agy login --no-browser`` 一样：Google 授权后把授权码或整条回调地址贴回来）。
 * device —— 打开链接、输入命令行打印的一次性码，命令行自己轮询等登录完成（Codex 的
   ``codex login --device-auth``）。网页这边隔几秒问一次 :func:`wait`。
 """
@@ -67,10 +68,20 @@ class Pending:
 _pending: Dict[str, Pending] = {}
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\a]*\a")
+
+
+def plain(text: str) -> str:
+    """去掉终端颜色 / 控制符。Codex 0.177 不认 NO_COLOR，链接和一次性码两边都粘着颜色码
+    （``…/codex/device\x1b[0m``、``\x1b[94m4B8T-L9LS6``）：不先去掉，链接会带上尾巴、一次性码前面
+    没有词边界认不出来，表现是「没拿到登录链接」（2026-12-15）。"""
+    return _ANSI.sub("", text or "").replace("\r", "\n")
+
+
 def _clean_output(text: str) -> str:
     """去掉终端控制符，只留最后几行给人看（链接里的一次性参数不往外带）。"""
-    text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\a]*\a", "", text).replace("\r", "\n")
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "oauth/authorize" not in ln
+    text = plain(text)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "oauth/authorize" not in ln and "oauth2/auth" not in ln
              and not ln.strip().startswith("WARNING: proceeding")]
     return " ".join(lines[-3:])[:300]
 
@@ -135,7 +146,7 @@ async def start(adapter: AccountAdapter, binary: str) -> Dict[str, str]:
     _pending[token] = p
     deadline = time.time() + URL_WAIT_S
     while time.time() < deadline:
-        got = adapter.parse_login(p.text())
+        got = adapter.parse_login(plain(p.text()))
         if got and got.get("url"):
             p.url = got["url"]
             return {"login_id": token, "kind": p.kind, "hint": getattr(adapter, "login_hint", ""), **got}

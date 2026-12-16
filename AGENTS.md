@@ -120,6 +120,20 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **SVG 的 `fill` / `stroke` 属性不认 `var()`**，主题色一律写进 `style` 或 CSS 类。
 - **AI 额度只走各家命令行自己的本地接口**（`services/quota/`），不读各家的登录凭据、不直接调它们的后端；
   起子进程要用 `quota/proc.py`（沙箱 cwd、摘凭据、超时整组杀）。账号邮箱进页面和日志前要打码。
+  例外只有按量计费、没有命令行的（DeepSeek）：只调厂商**公开**的余额接口，Key 从 `quota/keys.py` 按「哪个槽选了这家」取，
+  不落盘不进日志；没配 Key 就 `status: off`（界面不显示）。浮标显示谁、列表怎么排只在 `components/quota/format.ts`
+  的 `pickChip / rankProviders` 里定（ADR-0075）。
+- **解析命令行输出前先去掉颜色控制符**（`cli_accounts/login.plain`）：Codex 0.177 不认 `NO_COLOR`，链接和一次性码两边都粘着
+  `\x1b[94m…\x1b[0m`，不去掉就认不出来。测试里的假输出要照真实的带上颜色码，干净的假输出会让测试一直绿。
+- **组件的根类名别撞名**：两个组件都写 `.lxa`，后写的 `display:flex` 压掉了前一个的两栏网格，清死声明时又把对的那条删了
+  （AI 分析右边空白）。新组件起类名先 grep；守卫 `tests/test_css_root_collisions.py`：同一个根类名在两处定义不同的
+  `display` 会挂（ADR-0076）。
+- **深度分析换数据源按能力登记**：适配器会话加方法、`CAPS` 声明（`keyword_trend` / `asin_daily`），`deep_inputs` 自动收进
+  能跑的数据源；某家不能跑写 `Kind.source_notes`，别在报告里按数据源 id 分叉。Helium 10 Cerebro 反查不按搜索量排，
+  要取多了自己排（ADR-0076）。
+- **只属于某一家智能体的设置不放进「全局智能体」卡**：适配器在探测结果里给 `settings_panel`，界面从
+  `pages/workbench/settings/agents/registry.ts` 按名字取面板（放设置页目录：`lib/` 不许引用页面）。连接卡缓存记着查的是哪一家，
+  对不上现在的全局智能体就作废（ADR-0075）。
 - **多账号切换（`services/cli_accounts/`）是唯一碰登录文件的地方**：只整份原子搬运、搬前校验是完整 JSON，认账号只读
   标识字段（账号 UUID），不取令牌。切号只换「当前生效的登录」，不要改成每号一个 `CLAUDE_CONFIG_DIR`（对话历史会分家）；
   **绝不拿当前账号的副本跑命令行**（续期会顶掉正在用的登录）；新账号在临时目录里登录，别先退出当前号（新版会作废它）。
@@ -139,8 +153,39 @@ systemctl restart ivyea-ops     # 改后端后重启生效
   （读 `data-theme`）：验证台曾把迁移版本号写死，被迁移名单覆盖的主题都被换成了新默认。
 - **「全部已接的」只定义一处**：后端 `cross_source.ALL / is_all / all_ids`，前端 `lib/sourceScope`。新报告页要支持就复用，
   别各写一份文案或判定；选某一家 = 只用那一家，不许悄悄扣别家额度（ADR-0072）。
+- **Sorftime 返回里的 `doc` 说明会过期，以 `data` 的实际形状为准**：`category_trend` 换成扁平数组后 doc 还写「yyyyMM=N」
+  （ADR-0078）。接口变了先在连接中心点「让智能体修」，它会带上真实返回；修完点「重新检查」只查那一条。
+- **「有哪些数据源」只认 `source_builtins`（名单）+ `source_catalog`（汇总）**：别在页面或服务里再写一份数据源名单
+  （授权页写死四家，后来接的 Helium 10、西柚哪儿都不出现，ADR-0079）。自己接的数据源 IvyeaAgent 经 `ivyea-ops` 只读中转用，
+  密钥不抄进 `mcp.json`。朱墨把表头转等宽大写：表头别放英文产品名。
+- **懒加载的大块内容 + 改滚动位置 = 小心浏览器滚动锚定**：技能编辑器长高时页面被原生锚定推走 1777 像素，脚本里一次滚动都没有
+  （ADR-0078）。排查时给 scrollTop / scrollBy / scrollIntoView / focus 打桩，全无调用就是锚定；用 `overflow-anchor: none` 收口。
 - **改 `custom_source_presets` 的提示即对已接入的源生效**（`runtime_spec` 只加不改）；要修已存映射里错的那项得重新自动配置。
+- **Bot 中控台的程序 Bot 只读**：`bots/runner.run_program` 以 `mode="none"` 调 `call_tool`，只放 R0/R1；别为了「让它能做完」放宽档位，
+  会改东西的步骤就该停下叫人（ADR-0080）。`routers/bots.py` 里通配的 `/{action}` 路由必须最后注册。智能体执行 `write=False`
+  时读不了文件，上游结果要内联进提示词。
+- **同一父元素下的兄弟组件别用同一个 key**：Bot 卡片抽屉里四个面板都写了 `key={card.id}`，React 把「此刻」复制成两三份，
+  点批准 / 输入插话都落在看不见的那份上（ADR-0081）。要「换卡就重置状态」就给 key 加前缀：`"live-" + card.id`。
+- **Bot 的跑着时能力按 `Capabilities.inject / permissions / questions` 判**，别按智能体名字分叉；新接一家支持了就在它的
+  `capabilities()` 里打开、实现 `chat()`（ADR-0081）。`/api/bot-hooks/` 是唯一免登录 + CSRF 豁免的前缀，令牌只存哈希。
+- **Bot 代码卡的自动提交只收真改动**（`gitwork.JUNK_PATHSPECS`）：生产真跑时 `__pycache__/*.pyc` 被 `git add -A` 提交过。
+  要多排除什么加在那一处，别在调用方再过滤一遍；「有没有要提交的」按暂存区判，不按 `status`（ADR-0081）。
+- **名册 `caps` 是声明，`live_caps` 才是跑着时真能做的**（要有 `chat()`）：界面上说「支持插话 / 逐步审批」只认后者。
+- **视频走「档案文字」不走「直接给模型看」**（`services/video_digest.py`）：换了全局智能体也不失明；生产要有 ffmpeg
+  （`imageio-ffmpeg` / `IVYEA_FFMPEG`），没有时接口回 501 说清楚，别改成假装成功。
+- **验证台路由带查询串时以 `&` 结尾**：验证台会在后面拼 `?t=主题`，`/console?session=s3` 会被读成 `s3?t=…`（ADR-0080）。
+- **新板块要「进去换侧栏」走 `layouts/sidebarSlots.tsx` 登记**，别在 MainLayout 里按路径写分支；预览文件走 `components/preview`
+  一个预览器（`openArtifact`），HTML 永远不 inline、两档 sandbox 不能同时给。
 
 ## 想了解这个项目怎么走到今天
 
 - [docs/decisions/](./docs/decisions/) —— 14 份 ADR，为什么这么选
+- **任务台桥调 `run_task` 必须传 `on_progress`**：只有它让走「一次性任务」的外部智能体在任务台逐字出（`console_bridge/turns._ProgressPump`）。
+  新适配器要流式就在 `run_task` 里调 `on_progress("text", 增量)`，别在桥里按智能体分叉。**Grok 的 `--include-partial-messages`
+  给完增量会把整条消息用同一形状再发一遍**，不吞掉就重复（`grok._Events(partial=True)`），见 [ADR-0077](./docs/decisions/0077-automation-depth-console-progress-stream-rail.md)。
+- **自动化的走势 / 台账 / 总览只从 `scheduled_runs.report` 算**（`services/automation_insight.py` 纯函数），别另建历史表；
+  台账只用跑完且有结论的运行，没跑成 / 没数据的那几次不能算问题「没了」；旧结论要带日期，别当成「现在」（ADR-0077）。
+- **报告页的历史记录只交数据**：三页把记录整理成 `HistoryRow`（`lib/reportHistory.ts`）交给 `components/ReportHistory`，
+  别在页面里再写条目 JSX。「报告完成就存一份」的副作用要排除从历史打开的那份（`loadedId`），不然每点开一次多一条重复记录。
+- **框里再放输入框用设计系统的 `.dsx-search` + `.dsx-input`**：各主题对 `input` 有 `!important` 的边框 / 圆角规则，
+  自己画外框再放个裸 `input` 必然框里套框；`.dsx-search` 里的 input 各主题都已归零。

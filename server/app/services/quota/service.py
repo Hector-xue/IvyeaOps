@@ -111,8 +111,9 @@ async def _one(pid: str) -> Dict[str, Any]:
     p = registry.get(pid)
     assert p is not None
     started = time.time()
-    binary = registry.binary_of(p)
-    if not binary:
+    # 没有命令行的（按量计费、问厂商公开接口的那几家）不用找可执行文件
+    binary = registry.binary_of(p) if p.exe else ""
+    if p.exe and not binary:
         snap = failure(p.id, p.label, "not_installed")
     else:
         try:
@@ -227,11 +228,15 @@ async def _notify(title: str, body: str, level: str) -> None:
 def view() -> Dict[str, Any]:
     _load()
     snaps = _state["snapshots"]
+    in_use = _agent_in_use()
     providers = []
     for pid in registry.ids():
         p = registry.get(pid)
-        providers.append(snaps.get(pid) or {"id": pid, "label": p.label if p else pid, "status": "pending",
-                                            "windows": [], "left_pct": None})
+        row = dict(snaps.get(pid) or {"id": pid, "label": p.label if p else pid, "status": "pending",
+                                      "windows": [], "left_pct": None})
+        # 现在全局智能体用的就是这一家命令行：浮标优先显示它（有额度时），列表里标「在用」
+        row["in_use"] = bool(p and p.agent and p.agent == in_use)
+        providers.append(row)
     return {
         "providers": providers,
         "refreshed_at": _state["refreshed_at"],
@@ -241,6 +246,14 @@ def view() -> Dict[str, Any]:
         "interval_min": list(INTERVAL_MIN),
         "low": [{"provider": x["provider"], "key": x["window"]["key"], "threshold": x["threshold"]} for x in low_windows()],
     }
+
+
+def _agent_in_use() -> str:
+    try:
+        from app.services.agent_backends import registry as agents
+        return agents.current_id()
+    except Exception:  # noqa: BLE001 —— 读不到就不标
+        return ""
 
 
 def inbox_items() -> List[Dict[str, Any]]:
@@ -277,7 +290,7 @@ async def scheduler_loop() -> None:
         try:
             v = await refresh()
             ok = [p for p in v["providers"] if p.get("status") in ("ok", "no_quota")]
-            tried = [p for p in v["providers"] if p.get("error_kind") != "not_installed"]
+            tried = [p for p in v["providers"] if p.get("error_kind") != "not_installed" and p.get("status") != "off"]
             streak = 0 if ok or not tried else streak + 1
         except Exception:  # noqa: BLE001
             logger.warning("额度后台刷新出错", exc_info=True)

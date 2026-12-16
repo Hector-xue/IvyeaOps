@@ -2,7 +2,7 @@
  * 系统配置 → 智能体：切全局、实测、接入共享层，在真实 <App/> 里点一遍。
  *
  * 钉住的事：
- *   1. 本机五家都列出来，没装的不给「设为全局」，当前全局有标记
+ *   1. 本机六家都列出来（2026-12-15 加了 Grok），没装的不给「设为全局」，当前全局有标记
  *   2. 点「设为全局」后标记真的挪过去，页头「全局」跟着变，看图路线跟着变（能看图的直接自己看）
  *   3. 「实测」把文本和看图两段结果都写出来
  *   4. 共享层没接的能一键接上，状态当场变
@@ -24,6 +24,12 @@ import { ORIGIN, startHarness } from "./harnessServer.mjs";
 // 选择器里只用单引号：cdp.click 把选择器放进双引号字符串里求值
 const row = (id) => `.agx-row[data-agent='${id}']`;
 const q = (sel) => JSON.stringify(sel);
+// 真鼠标点：先滚进视口（2026-12-15 起智能体列表在连接卡里，位置更靠下，视口外的坐标点不到东西）
+const tap = async (send, sel) => {
+  await evaluate(send, `document.querySelector(${q(sel)})?.scrollIntoView({ block: "center" })`);
+  await delay(150);
+  await click(send, sel);
+};
 const text = (send, sel) => evaluate(send, `(document.querySelector(${q(sel)})?.innerText || "")`);
 
 async function run() {
@@ -44,7 +50,9 @@ async function run() {
     await send("Page.navigate", { url: ORIGIN + "/?r=/console" });
     await waitFor(send, `!!document.querySelector(".cc-input")`, "任务台加载", 20_000);
     await evaluate(send, `window.dispatchEvent(new CustomEvent("ivyea-ops:open-settings", { detail: { section: "agents" } }))`);
-    await waitFor(send, `document.querySelectorAll(".agx-row").length === 5`, "五家智能体列出来", 20_000);
+    // 老深链 section=agents：现在落到「全局智能体」连接卡（2026-12-15 起选谁在连接卡里）
+    await waitFor(send, `document.querySelectorAll(".agx-row").length === 6`, "六家智能体列出来", 20_000);
+    assert.equal(await evaluate(send, `document.querySelector(".cnx-card.sel .cnx-name")?.innerText`), "全局智能体");
 
     // 1
     assert.equal(await evaluate(send, `document.querySelectorAll(".agx-row.is-on").length`), 1);
@@ -60,17 +68,17 @@ async function run() {
     assert.equal(await evaluate(send, `!!document.querySelector(${q(row("ivyea") + " [data-act='disconnect']")})`), false,
       "自带的共享层不该给「断开」");
     assert.ok(!(await text(send, row("claude"))).includes("内置"), "外部智能体的共享层不是内置的");
-    await click(send, "#agent-models .hsf-hd");
+    await tap(send, "#agent-models .hsf-hd");
     await waitFor(send, `document.querySelectorAll("#agent-models .agx-model").length > 0`, "展开「各家用哪个模型」");
     const modelRows = await evaluate(send, `[...document.querySelectorAll("#agent-models .agx-model > span")].map((el) => el.innerText)`);
-    assert.equal(modelRows.length, 3, "只列装了且能指定模型的三家：" + JSON.stringify(modelRows));
-    assert.ok(!modelRows.some((t) => t.includes("IvyeaAgent")), "IvyeaAgent 的模型在 AI 模型里配，不在这里");
+    assert.equal(modelRows.length, 4, "只列装了且能指定模型的四家：" + JSON.stringify(modelRows));
+    assert.ok(!modelRows.some((t) => t.includes("IvyeaAgent")), "IvyeaAgent 的模型在「IvyeaAgent 设置」里配，不在这里");
 
     const chip = ".cc-chip-model .cc-chip-label";
     assert.equal(await text(send, chip), "deepseek-v4-pro", "IvyeaAgent 是全局时模型位显示它的主脑");
 
     // 2
-    await click(send, `${row("claude")} [data-act='select']`);
+    await tap(send, `${row("claude")} [data-act='select']`);
     await waitFor(send, `document.querySelector(${q(row("claude"))}).classList.contains("is-on")`, "全局挪到 Claude");
     assert.equal(await evaluate(send, `document.querySelectorAll(".agx-row.is-on").length`), 1);
     const now = await text(send, ".agx-now");
@@ -78,20 +86,20 @@ async function run() {
     assert.ok((await text(send, ".agx-notice")).includes("已切到 Claude Code"));
 
     // 3
-    await click(send, `${row("claude")} [data-act='probe']`);
+    await tap(send, `${row("claude")} [data-act='probe']`);
     await waitFor(send, `(document.querySelector(${q(row("claude") + " .agx-probe")})?.innerText || "").includes("看图：通过")`,
       "实测结果写出来");
     assert.ok((await text(send, `${row("claude")} .agx-probe`)).includes("文本：通过"));
 
     // 4
     await waitFor(send, `!!document.querySelector(${q(row("antigravity") + " [data-act='connect']")})`, "Antigravity 显示未接入");
-    await click(send, `${row("antigravity")} [data-act='connect']`);
+    await tap(send, `${row("antigravity")} [data-act='connect']`);
     await waitFor(send, `(document.querySelector(${q(row("antigravity") + " .agx-chip")})?.innerText || "").includes("已接入")`,
       "接入后状态变");
 
     // 7 —— 不发消息，模型位自己跟着变
     await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "Claude Code"`, "切到 Claude 后模型位马上变");
-    assert.ok((await evaluate(send, `document.querySelector(".cc-chip-model").title`)).includes("系统配置 → 智能体"),
+    assert.ok((await evaluate(send, `document.querySelector(".cc-chip-model").title`)).includes("系统配置 → 全局智能体"),
       "外部智能体的模型位只读，提示去哪里指定");
     assert.equal(await evaluate(send, `!!document.querySelector(".cc-chip-model .cc-chip-chev")`), false,
       "外部智能体不认逐轮模型，不该给下拉");
@@ -104,11 +112,11 @@ async function run() {
       "在 ops 里给它指定的模型，模型位马上显示出来");
     assert.ok((await evaluate(send, `document.querySelector(".cc-chip-model").title`)).includes("Claude Code · opus-x"),
       "悬停提示写全「谁 · 模型」");
-    await click(send, `${row("ivyea")} [data-act='select']`);
+    await tap(send, `${row("ivyea")} [data-act='select']`);
     await waitFor(send, `(document.querySelector(${q(chip)})?.innerText || "") === "deepseek-v4-pro"`, "切回 IvyeaAgent 后模型位马上变回");
     assert.equal(await evaluate(send, `!!document.querySelector(".cc-chip-model .cc-chip-chev")`), true,
       "IvyeaAgent 认逐轮模型，下拉回来");
-    await click(send, `${row("claude")} [data-act='select']`);       // 后面几步按 Claude 是全局来看
+    await tap(send, `${row("claude")} [data-act='select']`);       // 后面几步按 Claude 是全局来看
 
     const shot = await send("Page.captureScreenshot", { format: "png" });
     await writeFile(path.join(process.env.SHOT_DIR || os.tmpdir(), "global-agent-desktop.png"), Buffer.from(shot.data, "base64"));

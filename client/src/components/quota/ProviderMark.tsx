@@ -6,9 +6,10 @@
 import antigravity from "./logos/antigravity.svg";
 import claude from "./logos/claude.svg";
 import codex from "./logos/codex.svg";
+import deepseek from "./logos/deepseek.svg";
 import grok from "./logos/grok.svg";
 
-const LOGOS: Record<string, string> = { claude, codex, antigravity, grok };
+const LOGOS: Record<string, string> = { claude, codex, antigravity, grok, deepseek };
 
 export default function ProviderMark({ id, label, size = 22 }: { id: string; label: string; size?: number }) {
   const src = LOGOS[id];

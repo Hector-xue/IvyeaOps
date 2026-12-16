@@ -49,6 +49,7 @@ export interface InsightJobMeta {
   steps: InsightStep[];
   estimate: number;
   spent: number;
+  unit?: string;               // 花费单位（点 / 次额度 / 积分）；2026-12-15 之前的任务没有，按「点」
   verdict: { label: string; tone: Tone } | null;
 }
 

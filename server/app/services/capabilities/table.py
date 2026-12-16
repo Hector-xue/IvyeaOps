@@ -314,8 +314,11 @@ GET /api/inbox | inbox.list | R0 | 收件箱 | 待处理事项：审批、任务
 POST /api/inbox/read | inbox.mark_read | R2 | 标记已读 | 把若干条标记已读
 POST /api/inbox/read-all | inbox.mark_all_read | R2 | 全部已读 | 全部标记已读
 GET /api/connections | connections.list | R0 | 连接状态 | 各外部服务通不通、失败原因、下一步
-GET /api/connections/source-health | connections.source_health | R0 | 数据源接口健康 | Sorftime 接口有没有变：契约比对、金丝雀、使用中发现的解析为空
+GET /api/connections/sources | connections.sources | R0 | 数据源清单 | 全部数据源（内置 + 自己接的 Helium 10 / 西柚等）：填没填、上次检查好不好、智能体怎么用得到
+GET /api/connections/source-health | connections.source_health | R0 | 数据源接口健康 | Sorftime 接口有没有变：契约比对、实测、使用中发现的解析为空
 POST /api/connections/source-health/check | connections.source_health_check | R1 | 检查数据源接口 | 立刻比一次接口清单（不花点）；canary=true 再真调一遍（约 30 点） | L
+POST /api/connections/source-health/recheck | connections.source_health_recheck | R1 | 重新检查一条接口问题 | 只查这一条：接口清单类不花点，其余只真调这一个接口 | L
+POST /api/connections/source-health/fix | connections.source_health_fix | R2 | 让智能体修接口 | 带上接口真实返回和调用点，交给自动修复在隔离副本里改；人看过 diff 再合并 | L
 POST /api/connections/{cid}/check | connections.check | R1 | 检查连接 | 真测一个连接；cid: ai/lingxing/amazon/market/mail/feishu | L
 POST /api/mail/detect | mail.detect | R0 | 识别邮箱服务器 | 按地址推收发服务器
 POST /api/mail/sync | mail.sync | R1 | 收取买家来信 | 立即收一次邮件 | L
@@ -327,6 +330,8 @@ POST /api/mail/messages/{mid}/draft | mail.draft | R1 | 起草回复 | AI 起草
 POST /api/mail/messages/{mid}/send | mail.send | R3 | 发送回复 | 真的把回复发给买家
 GET /api/automation/overview | automation.overview | R0 | 自动化总览 | 各业务线环节的状态
 GET /api/automation/steps/{step_id} | automation.step | R0 | 自动化环节 | 一个环节的详情和运行记录
+GET /api/automation/digest | automation.digest | R0 | 自动化首页 | 要处理的、接下来什么时候跑、跑得稳不稳、还没开的
+GET /api/automation/steps/{step_id}/insight | automation.insight | R0 | 环节走势 | 一个环节跨多次运行的走势、问题台账、运行健康
 POST /api/automation/steps/{step_id}/enable | automation.enable | R3 | 启停自动化环节 | 打开后会无人值守运行
 POST /api/automation/steps/{step_id}/mode | automation.mode | R3 | 改环节档位 | 改成自动执行会影响真实店铺
 POST /api/automation/steps/{step_id}/run | automation.run | R1 | 立即跑环节 | 手动跑一次 | L

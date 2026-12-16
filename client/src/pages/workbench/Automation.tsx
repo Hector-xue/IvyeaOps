@@ -1,8 +1,9 @@
 /**
- * 自动化：左边一列环节、直接写着各自的结论；右边是选中那个的完整报告。
+ * 自动化：左边一张卡片列着各环节（各自的结论 + 最近几次的小走势）；右边默认是「总览」，
+ * 选了环节就是它的结论 / 走势 / 问题追踪 / 运行记录。
  *
- * 原来是一墙卡片，卡片上只有「完成 1 · 待人工 0」，结论要点开、再点开、还只有前 300 字。
- * 现在打开就看得到每个环节这次说了什么，默认选中最该看的那个。
+ * 原来是一墙卡片，卡片上只有「完成 1 · 待人工 0」，结论要点开、再点开、还只有前 300 字；后来改成
+ * 左清单右报告，但只看得到每个环节最近一次。2026-12-15 加了跨多次运行的那一层（ADR-0077）。
  */
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
@@ -14,6 +15,8 @@ import { ToastProvider } from "../../components/toast";
 import { errText } from "../../lib/errText";
 import { useAuth } from "../../App";
 import StepPane, { ago } from "./automation/StepPane";
+import Overview from "./automation/Overview";
+import RunBars from "./automation/RunBars";
 
 const Schedules = lazyRetry(() => import("./Schedules"));
 
@@ -41,14 +44,12 @@ function Row({ s, on, onClick }: { s: AutoStep; on: boolean; onClick: () => void
         </span>
         <span className={"auto-row-line" + (said ? " said" : "") + (v === "error" && !s.running ? " bad" : "")}>{line(s)}</span>
       </span>
-      {v === "act" && !s.running && !!s.last?.count && <span className="auto-n">{s.last.new || s.last.count}</span>}
+      <span className="auto-row-end">
+        {v === "act" && !s.running && !!s.last?.count && <span className="auto-n">{s.last.new || s.last.count}</span>}
+        {(s.trend?.length || 0) >= 2 && <RunBars points={s.trend!} height={14} bar={3} />}
+      </span>
     </button>
   );
-}
-
-function pick(steps: AutoStep[]): string {
-  const rank = (s: AutoStep) => (s.running && s.lane !== "sync" ? 0 : s.last?.verdict === "act" ? 1 : s.state === "error" ? 2 : s.last ? 3 : ON(s) ? 4 : s.blocked ? 9 : 6);
-  return [...steps].sort((a, b) => rank(a) - rank(b) || (b.last?.at || 0) - (a.last?.at || 0))[0]?.id || "";
 }
 
 function AutomationInner() {
@@ -59,13 +60,15 @@ function AutomationInner() {
   const [params, setParams] = useSearchParams();
   const want = params.get("step") || "";
   const writing = params.get("new") === "1";
-  const [auto, setAuto] = useState("");
+  /** 手机上清单和右边二选一：点了「总览」也算选了 */
+  const home = params.get("home") === "1";
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(async (force = false) => {
     try {
       const d = await getAutomation(force);
       setData(d); setErr("");
-      setAuto((x) => x || pick(d.steps));
+      if (force) setRefreshKey((k) => k + 1);
     } catch (e) { setErr(errText(e, "读不到自动化状态")); }
   }, []);
 
@@ -98,12 +101,12 @@ function AutomationInner() {
   }
 
   const h = data.header;
-  const cur = data.steps.find((s) => s.id === (want || auto));
+  const cur = want ? data.steps.find((s) => s.id === want) : undefined;
   const templateNames = data.steps.filter((s) => s.kind === "schedule").map((s) => s.name);
   const waiting = h.pending_by?.mail && !h.pending_by?.approvals && !h.pending_by?.tickets ? "/inbox" : h.pending_by?.tickets && !h.pending_by?.approvals ? "/store?tab=tickets" : "/approvals";
 
   return (
-    <div className={"auto dsx-enter" + (want || writing ? " has-pick" : "")}>
+    <div className={"auto dsx-enter" + (want || writing || home ? " has-pick" : "")}>
       <PageHeader title="自动化"
         meta={<>
           <MetaItem>启用 {h.enabled} 项</MetaItem>
@@ -116,6 +119,14 @@ function AutomationInner() {
 
       <div className="auto-split">
         <nav className="auto-list" aria-label="环节">
+          <button type="button" className={"auto-row auto-home" + (!writing && !cur ? " on" : "")} aria-current={!writing && !cur}
+                  onClick={() => set({ step: "" , home: "1" })}>
+            <Icon name="gauge" size={16} />
+            <span className="auto-row-main">
+              <span className="auto-row-hd"><b>总览</b></span>
+              <span className="auto-row-line said">{h.act ? `${h.act} 项有事要处理` : "要处理的、接下来什么时候跑、跑得稳不稳"}</span>
+            </span>
+          </button>
           {data.lanes.map((l) => {
             const rows = lanes[l.id] || [];
             if (!rows.length) return null;
@@ -140,7 +151,8 @@ function AutomationInner() {
             </div>
           ) : cur ? (
             <StepPane key={cur.id} base={cur} isAdmin={isAdmin} reload={() => load(true)} onBack={() => set({})} />
-          ) : <EmptyState title="选一个环节" />}
+          ) : want ? <EmptyState title="没有这个环节" desc="它可能已经被删掉了。" />
+            : <Overview open={(id) => set({ step: id })} refreshKey={refreshKey} onBack={() => set({})} />}
         </div>
       </div>
     </div>

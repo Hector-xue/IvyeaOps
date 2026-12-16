@@ -71,7 +71,7 @@ class Capabilities:
     native_skills: bool = False
     #: ops 共享层（知识库 / 记忆 / 技能 / 数据源）是它自己的一部分，不用「接入」
     builtin_shared: bool = False
-    #: 能在 系统配置 → 智能体 里单独指定模型（False = 模型在别处管，比如 AI 模型 → 主脑）
+    #: 能在 系统配置 → 智能体 里单独指定模型（False = 模型在别处管，比如 IvyeaAgent 的模型在「IvyeaAgent 设置」里管）
     model_override: bool = True
     #: 任务台直接说它自己的协议（ops 不用经 console_bridge 转一道）
     native_console: bool = False
@@ -219,6 +219,10 @@ class Detection:
     last_call: Optional[dict] = None
     #: 能用，但有一件事值得提醒（比如「没有免审批的数据源，审计会写成推断版」）。
     notice: str = ""
+    #: 它在 ops 里有自己的一块设置（模型 / API Key / 服务地址这类只属于它的东西）时，那块设置的名字；
+    #: 界面按名字从设置面板注册表里取（client/src/lib/agentSettingsPanels），没有就空。
+    #: 「全局智能体」卡只管选谁、实测、共享层，这一家自己的设置在它自己的卡里。
+    settings_panel: str = ""
     capabilities: Capabilities = field(default_factory=Capabilities)
 
     def to_dict(self) -> dict[str, Any]:

@@ -125,7 +125,7 @@ def set_model(agent_id: str, model: str) -> dict[str, Any]:
     key = _known(agent_id)
     backend = registry.get(key)
     if not backend.capabilities().model_override:
-        raise ServiceError(400, f"{backend.label} 的模型不在这里设置（到 系统配置 → AI 模型 改）")
+        raise ServiceError(400, f"{backend.label} 的模型不在这里设置（在它自己的设置卡里改）")
     data = models()
     model = (model or "").strip()
     if model:

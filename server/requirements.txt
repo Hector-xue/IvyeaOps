@@ -13,6 +13,8 @@ openpyxl>=3.1.0
 # PDF **刻意不加依赖**：它走 headless chrome，有就用、没有就告诉用户可以从
 # HTML 报告里 Ctrl+P —— 为一个导出格式要求每台机器装 chrome 不划算。
 python-pptx>=1.0.0
+# 视频给智能体看：抽帧 / 抽音轨（包里自带各平台的 ffmpeg，ADR-0081）
+imageio-ffmpeg>=0.5.1
 pypdf>=4.0.0
 psd-tools==1.10.2
 Pillow>=11.0.0

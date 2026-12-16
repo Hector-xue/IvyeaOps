@@ -20,10 +20,10 @@ import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented
 type Filter = "all" | "todo" | InboxKind;
 
 const KIND_ZH: Record<InboxKind, string> = {
-  approval: "审批", ticket: "工单", connection: "连接", alert: "异动", schedule: "定时任务", mail: "买家来信", quota: "AI 额度",
+  approval: "审批", ticket: "工单", connection: "连接", alert: "异动", schedule: "定时任务", mail: "买家来信", quota: "AI 额度", bot: "Bot",
 };
 const KIND_ICON: Record<InboxKind, string> = {
-  approval: "approval", ticket: "todo", connection: "lingxing", alert: "bell", schedule: "schedule", mail: "mail", quota: "gauge",
+  approval: "approval", ticket: "todo", connection: "lingxing", alert: "bell", schedule: "schedule", mail: "mail", quota: "gauge", bot: "bots",
 };
 
 /** 看起来像机器原文的报错：HTTP 状态行、JSON、Python 异常。 */

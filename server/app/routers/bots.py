@@ -1,0 +1,312 @@
+"""Bot 中控台接口。逻辑在 services/bots（见 ADR-0080）。门和自动化页一样：「智能体会话」板块。"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from app.core.security import require_user_info
+from app.services import file_preview
+from app.services.bots import service as svc
+
+router = APIRouter()
+
+
+class AttachmentBody(BaseModel):
+    kind: str = Field(default="doc", max_length=10)
+    name: str = Field(default="", max_length=200)
+    text: str = Field(default="", max_length=80_000)
+    video: str = Field(default="", max_length=20)
+
+
+class MissionBody(BaseModel):
+    goal: str = Field(min_length=1, max_length=6000)
+    auto_start: bool = False
+    attachments: List[AttachmentBody] = Field(default_factory=list, max_length=6)
+    workspace: str = Field(default="", max_length=500)
+
+
+class CardBody(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    goal: Optional[str] = Field(default=None, max_length=6000)
+    accept: Optional[List[str]] = Field(default=None, max_length=20)
+    deps: Optional[List[str]] = Field(default=None, max_length=30)
+    assignee: Optional[str] = Field(default=None, max_length=40)
+    write: Optional[bool] = None
+    race: Optional[List[str]] = Field(default=None, max_length=3)
+    step_approve: Optional[bool] = None
+
+
+class PermissionBody(BaseModel):
+    id: str = Field(max_length=80)
+    decision: str = Field(max_length=10)
+
+
+class LineComment(BaseModel):
+    file: str = Field(default="", max_length=400)
+    line: int = 0
+    text: str = Field(default="", max_length=1000)
+
+
+class CommentsBody(BaseModel):
+    comments: List[LineComment] = Field(default_factory=list, max_length=60)
+    text: str = Field(default="", max_length=2000)
+
+
+class TriggerBody(BaseModel):
+    kind: str = Field(max_length=10)
+    name: str = Field(default="", max_length=60)
+    goal: str = Field(default="", max_length=6000)
+    cron: str = Field(default="", max_length=100)
+    auto_start: bool = True
+    workspace: str = Field(default="", max_length=500)
+
+
+class TriggerPatch(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=60)
+    goal: Optional[str] = Field(default=None, max_length=6000)
+    cron: Optional[str] = Field(default=None, max_length=100)
+    enabled: Optional[bool] = None
+    auto_start: Optional[bool] = None
+
+
+class ReplyBody(BaseModel):
+    action: str = Field(max_length=20)
+    text: str = Field(default="", max_length=2000)
+    bot: str = Field(default="", max_length=40)
+
+
+class TextBody(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class RosterBody(BaseModel):
+    role: Optional[str] = Field(default=None, max_length=60)
+    enabled: Optional[bool] = None
+
+
+# ── 名册 ─────────────────────────────────────────────────────────────────────
+
+@router.get("/roster")
+def roster(fresh: int = Query(0), info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.get_roster(fresh=bool(fresh), principal=info)
+
+
+@router.put("/roster/{bot_id}")
+def roster_set(bot_id: str, body: RosterBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    if info.get("role") != "admin":
+        from app.core.errors import ServiceError
+        raise ServiceError(status_code=403, detail="只有管理员能改名册")
+    return {"ok": True, "pref": svc.set_roster(bot_id, body.role, body.enabled)}
+
+
+# ── 工作单 ───────────────────────────────────────────────────────────────────
+
+@router.get("/missions")
+def missions(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.list_missions(info)
+
+
+@router.post("/missions")
+async def mission_create(body: MissionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.create(body.goal, info, auto_start=body.auto_start,
+                            attachments=[a.model_dump() for a in body.attachments], workspace=body.workspace)
+
+
+@router.get("/missions/{mid}")
+def mission_get(mid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.get(mid, info)
+
+
+@router.get("/missions/{mid}/events")
+async def mission_events(mid: str, after: int = Query(0, ge=0), wait: float = Query(0, ge=0, le=25),
+                         card: str = Query("", max_length=20),
+                         info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.events(mid, info, after, wait, card)
+
+
+@router.delete("/missions/{mid}")
+async def mission_delete(mid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.delete(mid, info)
+
+
+@router.post("/missions/{mid}/followup")
+async def mission_followup(mid: str, body: TextBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.followup(mid, body.text, info)
+
+
+# ── 卡片 ─────────────────────────────────────────────────────────────────────
+
+@router.post("/missions/{mid}/cards")
+async def card_add(mid: str, body: CardBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.add_card(mid, body.model_dump(exclude_none=True), info)
+
+
+@router.patch("/missions/{mid}/cards/{cid}")
+async def card_edit(mid: str, cid: str, body: CardBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.edit_card(mid, cid, body.model_dump(exclude_none=True), info)
+
+
+@router.delete("/missions/{mid}/cards/{cid}")
+async def card_delete(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.delete_card(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/approve")
+async def card_approve(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.approve_write(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/reply")
+async def card_reply(mid: str, cid: str, body: ReplyBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.reply(mid, cid, body.text, body.action, info, bot=body.bot)
+
+
+@router.post("/missions/{mid}/cards/{cid}/steer")
+async def card_steer(mid: str, cid: str, body: TextBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """跑着的时候插一句：能当场送进去就送，不能就停下带着这句重做。"""
+    return await svc.steer(mid, cid, body.text, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/permission")
+def card_permission(mid: str, cid: str, body: PermissionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """逐步审批：approve / session（这张卡都批准）/ deny / abort（拒绝并停下）。"""
+    return svc.resolve_permission(mid, cid, body.id, body.decision, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/split")
+async def card_split(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.split(mid, cid, info)
+
+
+@router.get("/missions/{mid}/cards/{cid}/diff")
+def card_diff(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.diff(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/merge")
+async def card_merge(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.merge(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/pr")
+async def card_pr(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """推分支并开 PR —— 外部动作，只在用户点按钮时调。"""
+    return await svc.open_pr(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/comments")
+async def card_comments(mid: str, cid: str, body: CommentsBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.review_comments(mid, cid, [c.model_dump() for c in body.comments], body.text, info)
+
+
+# ── 触发器（定时 / Webhook / 飞书）────────────────────────────────────────────
+
+def _trig_call(fn, *a, **kw):
+    from app.core.errors import ServiceError
+    from app.services.bots import triggers
+    try:
+        return fn(*a, **kw)
+    except triggers.TriggerError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/triggers")
+def trigger_list(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import triggers
+    return {"items": triggers.list_for(info), "hook_path": "/api/bot-hooks/"}
+
+
+@router.post("/triggers")
+def trigger_create(body: TriggerBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import triggers
+    ws = svc._workspace(body.workspace, info) if body.workspace else ""
+    t, token = _trig_call(triggers.create, info, kind=body.kind, name=body.name, goal=body.goal, cron=body.cron,
+                          auto_start=body.auto_start, workspace=ws)
+    return {"trigger": t, "token": token, "feishu": _push_feishu(t, token)}
+
+
+def _push_feishu(t: Dict[str, Any], token: str) -> Dict[str, Any]:
+    """「飞书」触发器：把带令牌的本机地址推给 IvyeaAgent 的飞书 relay（/bot 命令转到这里）。推不过去照实说。"""
+    if t.get("kind") != "feishu" or not token:
+        return {}
+    from app.core.config import settings
+    from app.services import ivyea_agent_service
+    url = f"http://127.0.0.1:{settings.port}/api/bot-hooks/{token}"
+    try:
+        ivyea_agent_service.configure_feishu({"bot_hook": url})
+    except Exception as exc:  # noqa: BLE001 —— 推不过去不影响触发器本身，页面上给出手动接的办法
+        return {"pushed": False, "error": str(getattr(exc, "detail", exc))[:200]}
+    return {"pushed": True}
+
+
+@router.patch("/triggers/{tid}")
+def trigger_edit(tid: str, body: TriggerPatch, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import triggers
+    return {"trigger": _trig_call(triggers.update, tid, info, body.model_dump(exclude_none=True))}
+
+
+@router.post("/triggers/{tid}/token")
+def trigger_token(tid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import triggers
+    t, token = _trig_call(triggers.reset_token, tid, info)
+    return {"trigger": t, "token": token, "feishu": _push_feishu(t, token)}
+
+
+@router.post("/triggers/{tid}/fire")
+async def trigger_fire(tid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """「现在跑一次」：和定时到点一样建工作单。"""
+    from app.core.errors import ServiceError
+    from app.services.bots import triggers
+    t = next((x for x in triggers._load() if x["id"] == tid and triggers._owns(x, info)), None)
+    if t is None:
+        raise ServiceError(status_code=404, detail="没有这个触发器")
+    m = await triggers.fire(t)
+    return {"mission": m["id"]}
+
+
+@router.delete("/triggers/{tid}")
+def trigger_delete(tid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import triggers
+    _trig_call(triggers.delete, tid, info)
+    return {"ok": True}
+
+
+@router.get("/missions/{mid}/cards/{cid}/files")
+def card_files(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.outputs(mid, cid, info)
+
+
+@router.get("/missions/{mid}/cards/{cid}/preview")
+def card_file_preview(mid: str, cid: str, rel: str = Query(..., max_length=500),
+                      info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.output_preview(mid, cid, rel, info)
+
+
+@router.get("/missions/{mid}/cards/{cid}/raw")
+def card_file_raw(mid: str, cid: str, rel: str = Query(..., max_length=500), download: int = Query(1),
+                  info: Dict[str, Any] = Depends(require_user_info)) -> FileResponse:
+    """产出文件本体。download=0 只对图片 / PDF / 音视频 inline（同任务台那条规矩：不在自己的域上打开 HTML）。"""
+    path = svc.output_file(mid, cid, rel, info)
+    mime = file_preview.inline_mime(path.name) if not download else None
+    if mime:
+        return FileResponse(path, media_type=mime, headers={
+            **file_preview.INLINE_HEADERS, "Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name)}"})
+    return FileResponse(path, media_type="application/octet-stream", filename=path.name[:200])
+
+
+# 放最后：通配的 /{action} 要排在 /followup、/cards 这些具体路径后面，否则会先被它截走
+_ACTIONS = {"start": svc.start, "pause": svc.pause, "cancel": svc.cancel, "replan": svc.replan,
+            "continue": svc.continue_budget, "report": svc.report_now}
+
+
+@router.post("/missions/{mid}/{action}")
+async def mission_action(mid: str, action: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    fn = _ACTIONS.get(action)
+    if fn is None:
+        from app.core.errors import ServiceError
+        raise ServiceError(status_code=404, detail="不认识的操作")
+    return await fn(mid, info)

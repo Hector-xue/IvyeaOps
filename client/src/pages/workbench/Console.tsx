@@ -32,6 +32,7 @@ import SourceViewer from "../../components/console/SourceViewer";
 import FolderPicker from "../../components/console/FolderPicker";
 import Composer from "../../components/console/Composer";
 import ArtifactRail from "../../components/console/ArtifactRail";
+import { roundsOf } from "./console/derive";
 import FilePreview from "../../components/console/FilePreview";
 import type { ConsoleFile } from "../../api/consoleSessions";
 import { openSettings } from "../../lib/settingsNav";
@@ -85,6 +86,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
 
   const session = useSessionState();
   const { turns, sessionId, busy } = session;
+  const rounds = useMemo(() => roundsOf(turns), [turns]);
   // 技能 / 预设 / 主脑与 agent 版本能力 / @ 资料 / 工作区：见 console/useConsoleCatalog
   const catalog = useConsoleCatalog(notify);
   const { workspaces } = catalog;
@@ -228,7 +230,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       {/* 产物栏在悬浮球里放不下，也不该放：面板的价值是"不离开当前页面问一句"，
           真要看产物/待办/审批留痕，点开任务台。 */}
       {!embedded && <ArtifactRail
-        answers={turns.filter((t) => t.role === "assistant" && !t.failed).map((t) => t.text)}
+        rounds={rounds}
+        stats={session.sessionStats}
         todos={session.todos}
         fileChanges={session.fileChanges}
         files={session.sessionFiles}
@@ -236,7 +239,6 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
         sessionId={sessionId}
         model={model}
         readOnly={session.readOnly}
-        usage={session.usage}
       />}
     </div>
   );

@@ -92,6 +92,13 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0072](./0072-source-all-option-zhumo-default-tab-strip-color-only.md) | 数据源下拉第一项「全部已接的」统一选品 / 市场调研 / 打法推荐 / 关键词策略（默认那家出报告 + 其余已接的交叉验证；选一家只用一家；定义只在 `cross_source.ALL` + `lib/sourceScope`），删掉问询小窗，打法新流程补交叉验证；灰底标签条只给朱墨、标签样式全主题保留（部分取代 0071）；朱墨设为默认（迁移 v6 白名单）、Logo 枯叶深棕（`logo: theme`）；朱墨胶囊选择器字对齐 SheetSelect；系统配置智能体成卡；验证台迁移版本号不再写死 | 2026-12-10 |
 | [0073](./0073-cli-subscription-accounts-switch.md) | AI 命令行多账号：存几个订阅账号、额度用完一键切换（只换当前生效的登录，对话 / 记忆 / 正在跑的任务不动）；新账号在临时目录里网页登录（不先退出当前号）；切换先存回续期后的登录、核对不上就回滚；当前账号只认生效登录里的账号 UUID；默认什么都不做、自动切换默认关；细化 0066 的凭据边界（整份原子搬运、只读标识字段） | 2026-12-13 |
 | [0074](./0074-resume-after-usage-limit.md) | 撞到额度上限后自动接着做：适配器只认出来（kind=limit），换号 / 等重置由账号库登记进智能体层；任务台同一轮换号续跑、没号就排到重置后自动续一轮；后台报告换号重跑；终端会话靠 Claude Code 的 StopFailure 异步唤醒钩子（默认不装，走文件不走 HTTP）；Codex 进多账号（只换 auth.json、设备码登录、codex login 会删现有登录） | 2026-12-15 |
+| [0075](./0075-global-agent-card-own-settings-quota-ranking.md) | 全局智能体卡只管选谁，各家自己的设置（IvyeaAgent 的模型 / 服务 / 订阅登录）放自己的卡（探测结果给 settings_panel，界面按注册表取）；连接卡缓存按「查的是哪一家」作废；额度浮标优先显示在用且有额度的那家、列表能用的在前没登录的沉底；DeepSeek 余额 + 峰谷（唯一不走命令行的，只调官方余额接口）；Grok 进全局智能体；Antigravity 多账号（HOME 指到副本、DBUS 置空只走文件） | 2026-12-15 |
+| [0076](./0076-deep-analysis-sources-by-capability-header-card.md) | 深度分析按能力（CAPS：keyword_trend / asin_daily）接数据源：关键词竞争接上 Helium 10 / 西柚、流量异动接上西柚（主序列可以是日流量，多自然 / 广告两条原因），评论聚类仍只 Sorftime；专项分析内嵌两列、打开报告撑满整行；朱墨页头整行一张白卡、标签透明朱砂短线；圆角 bug = 悬停规则没排除选中标签的左脚；AI 分析空白 = .lxa 类名撞名（加守卫） | 2026-12-15 |
+| [0077](./0077-automation-depth-console-progress-stream-rail.md) | 自动化往深做：总览（要处理 / 接下来一周 / 稳不稳 / 没开的）+ 环节四页（结论 / 走势 / 问题追踪 / 运行记录），全从已有运行报告算（automation_insight 纯函数），旧结论标日期；外部智能体 run_task 的进度回调当流（Grok 整条回声要吞）；任务台右侧栏按「问」重做；页头 fit-1 状态小字被截、排行名字压条 | 2026-12-15 |
+| [0078](./0078-source-fix-agent-review-modes-skill-scroll.md) | 数据源接口变了 → 「让智能体修」（source_fix 备齐真实返回 + 调用点交 autofix，不受报错自动修复开关管）+ 单条重新检查；「金丝雀」改名「每周实测」；评论聚类单个 / 多个 ASIN / 类目三模式（同一套主题、分批标、程序数波及）；技能管理两栏各自滚（滚动锚定坑） | 2026-12-16 |
+| [0079](./0079-source-catalog-and-ivyea-relay.md) | 数据源名单一处（source_builtins 底层）+ 总清单（source_catalog：填没填 / 上次检查 / 智能体怎么用得到）；授权页、MCP 页、连接中心都认自己接的源；IvyeaAgent 经 ivyea-ops 只读中转用自定义源（没自定义源不挂）；数据源工具清单两段式（H10 1MB）；能力市场表格卡片横滑 / 圆角 / 手机叠行 | 2026-12-16 |
+| [0080](./0080-bot-control-center-and-artifact-preview.md) | Bot 中控台：一句目标拆成任务白板，按能力派给本机各家智能体 + 只读的 ops 程序 Bot，另一家逐条验收、返工、卡住进收件箱 / 飞书、做完汇报，可追加；进 /bots 侧栏整条换（侧栏插槽）；能力市场智能体页改 Bot 名册、模型服务商折叠；产物预览一个预览器三处用（Excel / PPT / Word / 网页两档沙箱 / mermaid / 音视频） | 2026-12-16 |
+| [0081](./0081-bot-orca-parity-and-video-understanding.md) | Bot 补齐 Orca 差距：跑着时插话（能接话的当场送、不能的带着话重来）/ 它反问你 / 逐步审批（按能力）/ 拆细成子卡 / 2～3 家同做评委挑 / 定时·Webhook·飞书自动开单 / 通用命令行智能体适配器 + 预设 / 代码任务 git worktree + diff 逐行意见 + 合并 + PR / 网页快照（防重绑定）/ PWA；视频抽帧 + 看画面 + 转写成「视频档案」给任何一家 | 2026-12-16 |
 
 ## 模板
 

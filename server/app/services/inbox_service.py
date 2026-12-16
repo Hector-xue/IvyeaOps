@@ -93,6 +93,12 @@ def _approvals(principal: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _bots(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
+    """Bot 工作单里等你的卡（批准写文件、返工用尽、额度用完…）。处理掉就自己消失。"""
+    from app.services.bots import service as bots
+    return bots.inbox_items(principal, is_admin)
+
+
 def _tickets() -> List[Dict[str, Any]]:
     from app.services import lingxing_operate
     out = []
@@ -154,7 +160,7 @@ def _connections(is_admin: bool) -> List[Dict[str, Any]]:
 
 
 def _source_health() -> List[Dict[str, Any]]:
-    """数据源接口变了（契约比对 / 金丝雀 / 运行时解析为空，见 source_health）。一家一条，
+    """数据源接口变了（契约比对 / 实测 / 运行时解析为空，见 source_health）。一家一条，
     id 跟着问题集合走：关掉以后又出了新问题会重新冒出来。"""
     from app.services import source_health
     out: List[Dict[str, Any]] = []
@@ -295,6 +301,7 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
         run("mail", _mail)
     if is_admin:
         run("tickets", _tickets)
+    run("bots", lambda: _bots(principal, is_admin))
 
     read = set(_read_ids())
     for it in items:

@@ -353,12 +353,17 @@ def test_every_family_has_its_own_rules():
 
 
 def test_zhumo_skin_is_scoped_and_independent():
-    """朱墨的外观层：每条规则都只认 [data-family="zhumo"]，且不读常春藤精装层的变量（--rf-*）。"""
+    """朱墨的外观层：每条规则都只认 [data-family="zhumo"]，且不读常春藤精装层的变量（--rf-*）。
+    所有 zhumo-*.css 都算（2026-12-15 加了 zhumo-head.css 页头卡片，之前还有 zhumo-login.css）。"""
     unscoped, borrowed = [], []
-    for f in ("zhumo-skin.css", "zhumo-tokens.css"):
+    files = sorted(p.name for p in _STYLES.glob("zhumo-*.css"))
+    assert {"zhumo-skin.css", "zhumo-tokens.css", "zhumo-head.css"} <= set(files)
+    for f in files:
         for sel, body in _rules(_STYLES / f):
-            if sel.startswith("@"):
-                continue
+            if sel.startswith("@") or re.fullmatch(r"(from|to|[\d.]+%)(\s*,\s*(from|to|[\d.]+%))*", sel):
+                continue           # @keyframes 里的帧
+            if re.fullmatch(r"\s*display\s*:\s*none\s*;?\s*", body):
+                continue           # 朱墨专属的元素在别的主题里默认藏起来（zhumo-login 的 .ink-stage）：不会改到别人
             for part in _top_level_parts(sel):
                 if 'data-family="zhumo"' not in part and 'data-theme="zhumo-light"' not in part:
                     unscoped.append(f"{f}: {part[:80]}")

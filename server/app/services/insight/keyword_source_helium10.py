@@ -13,18 +13,24 @@
   · retrieve_listing_by_asin → data：product_name、bullet_points[]、item_highlight。
   · get_asin_review_analysis → data.topics_mentions.topics.{positiveTopics, negativeTopics}[]：
     topic、asinMetrics.numberOfMentions、reviewSnippets[]。
+  · get_keywords_search_volume_history（2026-12-15 实调）→ data.points[]：date（周六）、search_volume
+    （**截至那天的近 30 天搜索量**，不是周量）；start_date / end_date 要成对给、最远 3 年。
   · 每次成功调用扣一次 MCP 额度（官方说明），所以花费按「次」记。
 """
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Sequence, Tuple
 
-from app.services.insight import common as C, fetch
+from app.services.insight import common as C, fetch, metrics as M
 from app.services.insight.keyword_source_mcp import McpSession, find_config, open_session
 
 HOST = "mcp.helium10.com"
 TERMS_LIMIT = 150        # 和 Sorftime 两页流量词的量级相当
+# Cerebro 回的行**不按搜索量排**（2026-12-15 实调：前几行月搜索几十到几百，主词 silicone baking mat 不在前 150）。
+# 一次多取（仍是 1 次额度，≤1000 行内联返回），再按搜索量留前 TERMS_LIMIT 个
+TERMS_FETCH = 1000
 EXTEND_LIMIT = 100
 SERP_LIMIT = 20
 
@@ -68,6 +74,11 @@ def term_rows(data: Any, site: str) -> List[Dict[str, Any]]:
                     "organic_time": "", "ad_time": "", "growth_12m": None, "growth_3m": None,
                     "click_conversion": None, "acos": None})
     return out
+
+
+def top_terms(rows: List[Dict[str, Any]], n: int = TERMS_LIMIT) -> List[Dict[str, Any]]:
+    """按月搜索量从大到小留前 n 个（没有搜索量的排最后）。"""
+    return sorted(rows, key=lambda r: r.get("search_volume") or 0, reverse=True)[:n]
 
 
 def extend_rows(data: Any, site: str) -> List[Dict[str, Any]]:
@@ -155,8 +166,8 @@ class Helium10Session:
                 "errors": {"detail": e1, "content": e2, "customers_say": e3}}
 
     async def own_terms(self, asin: str, site: str) -> Dict[str, Any]:
-        data, err = await self._s.call("get_keywords_by_asin", {"asin": asin, "marketplace": site, "limit": TERMS_LIMIT})
-        return {"terms": term_rows(data, site), "core": [], "error": err}
+        data, err = await self._s.call("get_keywords_by_asin", {"asin": asin, "marketplace": site, "limit": TERMS_FETCH})
+        return {"terms": top_terms(term_rows(data, site)), "core": [], "error": err}
 
     async def keyword(self, kw: str, site: str) -> Dict[str, Any]:
         (det, e1), (ext, e2), (niche, e3) = await self._s.many([
@@ -171,10 +182,19 @@ class Helium10Session:
                 "extends": extends, "serp": serp, "errors": (e1, e2, e3),
                 "empty": row is None and not extends and not serp}
 
+    async def keyword_trend(self, kw: str, site: str) -> Dict[str, Any]:
+        """月搜索量走势（深度分析 · 关键词竞争）：近 2 年多，够算「近 3 个月同比」。一个月里几个点取平均。"""
+        end = date.today()
+        data, err = await self._s.call("get_keywords_search_volume_history", {
+            "marketplace": site, "keyword": kw, "start_date": (end - timedelta(days=800)).isoformat(), "end_date": end.isoformat()})
+        pts = [(fetch.text(p.get("date")), fetch.val(p.get("search_volume")))
+               for p in (data or {}).get("points") or [] if isinstance(p, dict)]
+        return {"series": M.monthly_mean(pts), "error": err}
+
     async def rival_terms(self, asins: Sequence[str], site: str) -> Dict[str, List[Dict[str, Any]]]:
-        got = await self._s.many([("get_keywords_by_asin", {"asin": a, "marketplace": site, "limit": TERMS_LIMIT})
+        got = await self._s.many([("get_keywords_by_asin", {"asin": a, "marketplace": site, "limit": TERMS_FETCH})
                                   for a in asins])
-        return {a: term_rows(data, site) for a, (data, _err) in zip(asins, got)}
+        return {a: top_terms(term_rows(data, site)) for a, (data, _err) in zip(asins, got)}
 
     async def extends(self, seeds: Sequence[str], site: str) -> List[Dict[str, Any]]:
         got = await self._s.many([("get_keywords_by_keyword", {"seed_keyword": sd, "marketplace": site,
@@ -189,6 +209,9 @@ class Helium10Source:
     unit = "次额度"
     CALLS_PRODUCT = 3 + 1      # 详情 + Listing 原文 + 评价主题 + 反查本品
     CALLS_KEYWORD = 3          # 词指标 + 拓展词 + 首页商品
+    CALLS_TREND = 1
+    # 深度分析里除了 product / own_terms / keyword 还能做的（deep_inputs 按这个登记能跑哪几项）
+    CAPS = frozenset({"keyword_trend"})
 
     def ready(self) -> Tuple[bool, str]:
         return (True, "") if find_config(HOST) else (False, "到「系统配置 → 数据源」添加 Helium 10（登录授权）")
@@ -198,6 +221,9 @@ class Helium10Source:
 
     def estimate_asin(self, products: int, terms: int) -> int:
         return 3 * products + terms             # product() 三次调用，own_terms() 一次
+
+    def estimate_trend(self) -> int:
+        return self.CALLS_TREND
 
     @asynccontextmanager
     async def open(self, on_spent: Optional[Callable[[int], None]] = None) -> AsyncIterator[Helium10Session]:

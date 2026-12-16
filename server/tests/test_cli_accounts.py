@@ -95,6 +95,16 @@ def test_usable_left_takes_the_tighter_of_session_and_weekly():
     assert policy.usable_left(None) is None
 
 
+def test_usable_left_counts_any_whole_account_window_and_falls_back_to_model_groups():
+    # Codex 免费版只有一个 30 天窗口（2026-12-15 真实数据，用到 100%）：以前算成「不知道」
+    free = Snapshot("codex", "Codex", plan="Free", windows=[Window("d30", "30 天窗口", 100)]).to_dict()
+    assert policy.usable_left(free) == 0
+    # Antigravity 全按模型分组、没有整号窗口：看最紧的那个
+    agy = Snapshot("antigravity", "Antigravity", windows=[Window("weekly:gemini models", "本周 · Gemini", 100),
+                                                          Window("weekly:claude models", "本周 · Claude", 20)]).to_dict()
+    assert policy.usable_left(agy) == 0
+
+
 def test_pick_only_when_low_and_a_clearly_better_account_exists():
     assert policy.pick(_snap(50, 50), [("b", _snap(90, 90))], 5) is None          # 还够用，不切
     assert policy.pick(_snap(3, 50), [("b", _snap(90, 90)), ("c", _snap(95, 60))], 5) == "b"

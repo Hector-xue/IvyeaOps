@@ -70,8 +70,11 @@ def _alive(token: str) -> bool:
     return mcp_tokens.peek(token) is not None
 
 
-def token_for(agent_id: str, label: str) -> str:
-    """这家 Agent 的共享层令牌（明文）。没有或已失效就签一个新的。"""
+def token_for(agent_id: str, label: str, scopes: tuple[str, ...] = ("read", "write")) -> str:
+    """这家 Agent 的共享层令牌（明文）。没有或已失效就签一个新的。
+
+    ``scopes`` 只在新签时用：IvyeaAgent 的数据源中转只要 ``read``（它自己的记忆、知识库本来就在手里）。
+    """
     from app.core import secrets as _secrets
     from app.services import mcp_tokens
     with _LOCK:
@@ -80,7 +83,7 @@ def token_for(agent_id: str, label: str) -> str:
         token = _secrets.decrypt(row.get("token") or "") if row else ""
         if isinstance(token, str) and token and _alive(token):
             return token
-        issued = mcp_tokens.issue(f"本机 {label} · 共享层", scopes=["read", "write"])
+        issued = mcp_tokens.issue(f"本机 {label} · 共享层", scopes=list(scopes))
         data[agent_id] = {"token_id": issued["id"], "token": _secrets.encrypt(issued["token"])}
         _save(data)
         logger.info("给 %s 签了共享层令牌 %s", label, issued["id"])

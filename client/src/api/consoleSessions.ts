@@ -1,5 +1,6 @@
 // 任务台：会话列表与工作区、文件夹选择、预设、审批记录、产物文件。
 import { api } from "./client";
+import type { SheetData, SlideData } from "../lib/artifactPreview";
 
 // ── 任务台会话与工作区 ──────────────────────────────────────────────────────
 export type ConsoleSessionRow = {
@@ -211,7 +212,8 @@ export type ConsoleFile = {
   action: string;
   changes: number;
   last_seen: number;
-  /** 渲染器选择：markdown | csv | text | html | image | pdf | binary。服务端判定。 */
+  /** 渲染器选择（服务端 file_preview.KIND_BY_EXT 判定）：markdown | csv | text | html | mermaid | image | pdf |
+   *  video | audio | sheet | slides | doc | binary。 */
   kind: string;
   /** 现场 stat 的结果 —— 文件后来被删了这里就是 false。 */
   exists: boolean;
@@ -230,6 +232,7 @@ export async function consoleFileText(fileId: string) {
   const { data } = await api.get<{
     ok: boolean; name: string; path: string; kind: string;
     text: string; truncated: boolean; size: number;
+    sheets?: SheetData[]; slides?: SlideData[];
   }>(`/ivyea-agent/console/files/${encodeURIComponent(fileId)}/text`);
   return data;
 }

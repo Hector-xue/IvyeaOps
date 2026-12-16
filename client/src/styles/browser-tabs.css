@@ -47,7 +47,10 @@ html[data-family="zhumo"] .content .dsx-head.has-tabs { background: color-mix(in
   content: ""; position: absolute; left: -2px; top: 11px; bottom: 11px; width: 1px;
   background: color-mix(in srgb, var(--x-ink) 12%, transparent);
 }
-.dsx-head.has-tabs .dsx-tab:hover::before, .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab::before { opacity: 0; }
+/* 悬停时藏的只是未选中标签之间的分隔竖线。选中那张的 ::before 是它的左脚：以前这条规则没排除它，
+   鼠标放到选中的标签上（手机上点过之后悬停状态一直留着）左下角就从圆角变成直线，
+   悬停在它左边那张上也一样（2026-12-15 用户：「切换之后左侧是竖直的，开关一次侧栏又恢复」）。 */
+.dsx-head.has-tabs .dsx-tab:not(.on):hover::before, .dsx-head.has-tabs .dsx-tab:hover + .dsx-tab:not(.on)::before { opacity: 0; }
 
 .dsx-head.has-tabs .dsx-tab.on {
   background: var(--bt-page); border-color: var(--bt-line, var(--x-line)); color: var(--x-ink);
@@ -90,6 +93,11 @@ html[data-family="zhumo"] .content .dsx-head.has-tabs { background: color-mix(in
        useHeaderFit 量到 .dsx-head-end 溢出就逐级收紧（先去掉具体日期，再把按钮收成图标），最后才折行。 */
     display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 20px;
   }
+  /* 状态小字（数据到 / 店铺数 / 金额 CNY ⓘ）跟着左栏走，不再另设 440 / 300 的上限：
+     以前 fit-1 把它压到 300px，金额那项连同 ⓘ 被截（2026-12-15 维护者点名）。
+     收紧（fit-1）时左栏按内容宽、标签紧随其后，宁可标签不在正中也不截字；右栏照样溢出就继续 fit-2 / fit-3。 */
+  .dsx-head.has-tabs .dsx-head-row:not(.fit-3) .dsx-head-meta { max-width: 100%; }
+  .dsx-head.has-tabs .dsx-head-row.fit-1:not(.fit-3) { grid-template-columns: max-content auto minmax(0, 1fr); }
   .dsx-head.has-tabs .dsx-head-row:not(.fit-3) > .dsx-head-end {
     justify-self: stretch; justify-content: flex-start; flex-wrap: nowrap; min-width: 0;
   }

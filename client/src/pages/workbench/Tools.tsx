@@ -29,6 +29,16 @@ import DeepAnalysis from "./DeepAnalysis";
 import SelectionPanel from "./selection/SelectionPanel";
 import DeepAnalysisPanel from "../../components/DeepAnalysisPanel";
 import { errText } from "../../lib/errText";
+import { HistoryButton, HistoryPanel, type HistoryRow } from "../../components/ReportHistory";
+import { failedCount, taskStatus } from "../../lib/reportHistory";
+
+/** 审计历史里「分析模式」那一项的写法（和上面的下拉选项同一套字） */
+const AUDIT_MODE_LABEL: Record<string, string> = { full: "完整 11 板块", rewrite_only: "精简 + 改写稿" };
+
+/** 用时：48 秒 / 6 分 12 秒 */
+function fmtSecs(s: number): string {
+  return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分${s % 60 ? ` ${s % 60} 秒` : ""}`;
+}
 
 const MARKETPLACES = ["US", "UK", "DE", "FR", "CA", "JP", "ES", "IT", "MX", "AU", "AE", "BR", "SA"];
 
@@ -195,9 +205,8 @@ function AsinAuditPanel() {
           <h2>ASIN 深度审计</h2>
           <p>11 个板块的多维度体检 + 广告方案和改写稿 · 预计 5–15 分钟</p>
         </div>
-        <Button kind="ghost" icon="history" onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }}>
-          历史 {history.length > 0 && <span className="dsx-num">{history.length}</span>}
-        </Button>
+        <HistoryButton count={history.length} live={history.filter((h) => h.status === "queued" || h.status === "running").length}
+                       pressed={historyOpen} onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }} />
       </div>
 
       {/* Input row */}
@@ -283,81 +292,38 @@ function AsinAuditPanel() {
         </Button>
       </div>
 
-      {/* History dropdown */}
+      {/* 历史：卡片里一块面板，点整行查看，删除悬停才出现（components/ReportHistory 的 HistoryPanel） */}
       {historyOpen && (
-        <div className="tlx-history">
-          {history.length === 0 ? (
-            <div style={{ padding: 12, fontSize: "var(--fs-10)", color: "var(--t3)" }}>暂无历史任务</div>
-          ) : (
-            <>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                padding: "6px 8px",
-                borderBottom: "1px solid var(--b)",
-                background: "var(--bg3)",
-                position: "sticky",
-                top: 0,
-                zIndex: 1,
-              }}
-            >
-              <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-                共 {history.length} 条，失败 {history.filter((h) => h.status === "failed" || h.status === "cancelled").length} 条
-              </span>
-              <button
-                className="tbtn"
-                style={{ marginLeft: "auto" }}
-                disabled={!history.some((h) => h.status === "failed" || h.status === "cancelled")}
-                onClick={async () => {
-                  if (!await confirm({ title: "清空记录", message: "确定清空所有失败/已取消的任务记录？此操作不可撤销。", confirmText: "清空", danger: true })) return;
-                  try {
-                    const r = await auditClearFailed();
-                    await loadHistory();
-                    alert(`已清除 ${r.removed} 条失败记录`);
-                  } catch (e: any) {
-                    alert(errText(e, "清除失败"));
-                  }
-                }}
-              >
-                清空失败
-              </button>
-            </div>
-            <table className="dsx-table">
-              <thead>
-                <tr>
-                  <th>ASIN</th>
-                  <th>站点</th>
-                  <th>状态</th>
-                  <th>时间</th>
-                  <th style={{ width: 60 }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((h) => (
-                  <tr key={h.job_id}>
-                    <td className="dsx-num">{h.asin}</td>
-                    <td>{h.marketplace}</td>
-                    <td><StatusTag status={h.status} /></td>
-                    <td className="muted dsx-num">
-                      {new Date(h.created_at).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                    </td>
-                    <td>
-                      <button className="tbtn" onClick={() => openHistoryItem(h.job_id)}>
-                        查看
-                      </button>
-                      <button className="tbtn" style={{ marginLeft: 4, color: "var(--red)" }} onClick={async () => {
-                        if (!await confirm({ title: "删除记录", message: `删除 ${h.asin} 的审计记录？`, confirmText: "删除", danger: true })) return;
-                        try { await auditDelete(h.job_id); loadHistory(); } catch { alert("删除失败"); }
-                      }}>删除</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </>
+        <HistoryPanel
+          placeholder="搜 ASIN、站点"
+          summary={<>共 <b className="dsx-num">{history.length}</b> 份{failedCount(history.map((h) => h.status)) > 0 && <>，失败 <b className="dsx-num">{failedCount(history.map((h) => h.status))}</b> 份</>}</>}
+          actions={failedCount(history.map((h) => h.status)) > 0 && (
+            <Button kind="ghost" size="sm" onClick={async () => {
+              if (!await confirm({ title: "清空记录", message: "确定清空所有失败/已取消的任务记录？此操作不可撤销。", confirmText: "清空", danger: true })) return;
+              try {
+                const r = await auditClearFailed();
+                await loadHistory();
+                alert(`已清除 ${r.removed} 条失败记录`);
+              } catch (e: any) {
+                alert(errText(e, "清除失败"));
+              }
+            }}>清空失败</Button>
           )}
-        </div>
+          rows={history.map((h): HistoryRow => {
+            const live = h.status === "queued" || h.status === "running";
+            const secs = h.started_at && h.finished_at ? Math.round((Date.parse(h.finished_at) - Date.parse(h.started_at)) / 1000) : 0;
+            return {
+              key: h.job_id, mode: "asin", title: h.asin, site: h.marketplace, status: taskStatus(h.status),
+              facts: [AUDIT_MODE_LABEL[h.mode] || "", h.runner_used || "", secs > 0 ? fmtSecs(secs) : ""].filter(Boolean),
+              ts: Date.parse(h.created_at), active: viewingJobId === h.job_id, live,
+              onOpen: () => openHistoryItem(h.job_id),
+              onDelete: async () => {
+                if (!await confirm({ title: "删除记录", message: `删除 ${h.asin} 的审计记录？`, confirmText: "删除", danger: true })) return;
+                try { await auditDelete(h.job_id); loadHistory(); } catch { alert("删除失败"); }
+              },
+            };
+          })}
+        />
       )}
 
       {/* Status / progress */}
@@ -1010,21 +976,6 @@ function ListBlock({
 }
 
 /* ===================== Small UI atoms ===================== */
-
-function StatusTag({ status }: { status: string }) {
-  const cls =
-    status === "done" ? "tg" :
-    status === "failed" ? "tr" :
-    status === "running" ? "tb-tag" :
-    status === "queued" ? "tp" : "ta";
-  const label =
-    status === "done" ? "完成" :
-    status === "failed" ? "失败" :
-    status === "running" ? "运行中" :
-    status === "queued" ? "排队" :
-    status === "cancelled" ? "已取消" : status;
-  return <span className={"tag " + cls}>{label}</span>;
-}
 
 /* ===================== 5 Visualization Components ===================== */
 

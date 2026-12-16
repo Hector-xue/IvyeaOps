@@ -650,3 +650,40 @@ def weighted_growth(rows: Sequence[Dict[str, Any]], key: str = "growth_3m", top:
     if not total:
         return None
     return round(sum(r[key] * r["search_volume"] for r in pool) / total, 1)
+
+
+# ── 非 Sorftime 数据源的序列 / 首页统计（深度分析换数据源用，2026-12-15）─────────────
+
+def monthly_mean(points: Iterable[Tuple[str, Optional[float]]], scale: float = 1.0) -> List[Tuple[str, float]]:
+    """按天 / 按周的点 → 按月：同一个月的点取平均再乘 scale（周搜索量 × 52/12 = 月搜索量；
+    「截至这天的近 30 天搜索量」scale 1）。缺值不算进平均；一个点都没有的月份不出现（不当 0 画）。"""
+    agg: Dict[str, List[float]] = {}
+    for day, v in points:
+        d = str(day or "")[:7]
+        if v is None or not re.fullmatch(r"\d{4}-\d{2}", d):
+            continue
+        agg.setdefault(d, []).append(float(v))
+    return [(m, round(sum(vs) / len(vs) * scale)) for m, vs in sorted(agg.items())]
+
+
+def serp_stats(rows: Sequence[Dict[str, Any]]) -> Dict[str, Optional[float]]:
+    """首页前 N 个自然位商品（search_rows 那套字段）→ 关键词报告「首页统计」里能从商品本身算出来的几项。
+    数据源自己没给整页统计（Helium 10 / 西柚）时用；只算得出这些，其余（亚马逊自营、FBM、新品占比）留空。"""
+    if not rows:
+        return {}
+    units = [r.get("units") or 0 for r in rows]
+    total = sum(units)
+    top3 = sum(sorted(units, reverse=True)[:3])
+    brands = [r for r in rows if r.get("brand")]
+    out: Dict[str, Optional[float]] = {
+        "sales_volume_of_month": total or None,
+        "avg_price": round(statistics.mean(p), 2) if (p := [r["price"] for r in rows if r.get("price")]) else None,
+        "avg_rating": round(statistics.mean(s), 2) if (s := [r["rating"] for r in rows if r.get("rating")]) else None,
+        "avg_ratings": round(statistics.mean(c)) if (c := [r["reviews"] for r in rows if r.get("reviews") is not None]) else None,
+        "top3_listing_sales_volume_share": pct(top3, total) if total else None,
+    }
+    if len(brands) == len(rows):           # 品牌全有才算品牌集中度（缺一半的话算出来的比例没意义）
+        shares = brand_shares(rows, top=3)
+        out["top3_brand_sales_volume_share"] = round(sum(b["share"] or 0 for b in shares), 1)
+        out["brand_count"] = len({r["brand"] for r in rows})
+    return out

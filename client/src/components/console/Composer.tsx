@@ -7,6 +7,7 @@
  * 包括最右那枚模型芯片：它下发 payload.model，只对这条会话生效。
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { fmtClock } from "../../api/media";
 import Icon from "../Icon";
 import ChipMenu from "./ChipMenu";
 import {
@@ -30,7 +31,12 @@ import { openLightbox } from "../../lib/lightbox";
  * 那个按钮就只能让他重新选一次文件。
  */
 export type ComposerDoc = { name: string; text: string; chars: number;
-                            truncated: boolean; url: string; file: File };
+                            truncated: boolean; url: string; file: File;
+                            /** 视频附件：处理进度和关键帧（处理完 text 才是那份「视频档案」） */
+                            video?: { id: string; status: string; step: string; duration: number;
+                                      frames: { t: number; url: string }[]; transcriptChars: number; note: string };
+                            /** 前端自己认这条附件用的（视频处理中要原地更新它） */
+                            _key?: string };
 
 export type ComposerRef = { id: string; title: string; path: string };
 
@@ -487,7 +493,21 @@ export default function Composer({
         */}
       {docs.length > 0 && (
         <div className="cc-docs">
-          {docs.map((d, i) => (
+          {docs.map((d, i) => d.video ? (
+            <span className={"cc-doc cc-video" + (d.video.status === "done" ? "" : " busy")} key={i}
+                  title={d.video.status === "done" ? `${d.name}\n${d.video.note}` : d.video.step}>
+              {d.video.frames.slice(0, 3).map((f) => <img key={f.url} className="cc-video-thumb" src={f.url} alt="" />)}
+              {!d.video.frames.length && <Icon name="video" size={13} />}
+              <em className="cc-doc-name">{d.name}</em>
+              <span className="cc-doc-size">
+                {d.video.status === "done"
+                  ? `${fmtClock(d.video.duration)} · 看了 ${d.video.frames.length} 帧${d.video.transcriptChars ? ` · 转写 ${d.video.transcriptChars} 字` : " · 没有转写"}`
+                  : <><span className="spin" />{d.video.step}</>}
+              </span>
+              <button type="button" title="不带这段了"
+                      onClick={() => onDocsChange?.(docs.filter((_, j) => j !== i))}><Icon name="x" size={12} /></button>
+            </span>
+          ) : (
             <span className="cc-doc" key={i} title={`${d.name} · ${d.chars} 字${d.truncated ? "（已截断）" : ""}`}>
               <Icon name="file" size={13} />
               <em className="cc-doc-name">{d.name}</em>

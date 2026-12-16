@@ -45,6 +45,8 @@ class Kind:
     sources: Sequence[str] = ()
     # 只能用 Sorftime 时，为什么（页面上把别的源灰掉时写这句）
     source_note: str = ""
+    # 能用几家、但某一家不行时，那一家为什么不行（{数据源 id: 原因}）；没写的退回 source_note
+    source_notes: Dict[str, str] = field(default_factory=dict)
 
 
 def clean_params(kind: Kind, raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -68,7 +70,7 @@ def source_options(kind: Kind) -> List[Dict[str, Any]]:
             out.append({"id": s.id, "label": s.label, "unit": s.unit, "ready": ok, "note": why})
         else:
             out.append({"id": s.id, "label": s.label, "unit": s.unit, "ready": False,
-                        "note": f"这项分析{kind.source_note or '只能用 Sorftime'}"})
+                        "note": kind.source_notes.get(s.id) or f"这项分析{kind.source_note or '只能用 Sorftime'}"})
     return out
 
 
@@ -169,6 +171,7 @@ def create(kind_key: str, params: Dict[str, Any]) -> Dict[str, Any]:
         "title": kind.title(params), "params": params,
         "steps": [{"key": k, "title": t, "status": "pending", "note": ""} for k, t in kind.steps],
         "estimate": kind.estimate(params), "spent": 0, "verdict": None,
+        "unit": _unit(params),         # 花费的单位跟着所选数据源（点 / 次额度 / 积分），列表上照这个写
     }
     jd = base / job_id
     _write_json(jd / "meta.json", meta)
@@ -177,6 +180,12 @@ def create(kind_key: str, params: Dict[str, Any]) -> Dict[str, Any]:
     _tasks[job_id] = task
     task.add_done_callback(lambda _t, jid=job_id: _tasks.pop(jid, None))
     return meta
+
+
+def _unit(params: Dict[str, Any]) -> str:
+    from app.services.insight import keyword_sources
+    src = keyword_sources.SOURCES.get(str(params.get("source") or keyword_sources.DEFAULT))
+    return src.unit if src else "点"
 
 
 async def wait(job_id: str) -> Optional[Dict[str, Any]]:

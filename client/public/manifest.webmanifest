@@ -1,0 +1,20 @@
+{
+  "name": "Ivyea · 运营工作台",
+  "short_name": "Ivyea",
+  "description": "IvyeaOps 运营工作台：Bot 中控、任务台、收件箱",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {"src": "/pwa-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/pwa-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/pwa-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Bot 中控台", "url": "/bots", "icons": [{"src": "/pwa-192.png", "sizes": "192x192"}]},
+    {"name": "收件箱", "url": "/inbox", "icons": [{"src": "/pwa-192.png", "sizes": "192x192"}]}
+  ]
+}

@@ -65,6 +65,24 @@ def test_low_review_share_and_new_listing_stats_by_hand():
     assert s["avg_units"] == pytest.approx(157883 / 12, abs=0.1) and s["products"] == 12
 
 
+def test_category_trend_reads_the_flat_shape_sorftime_switched_to():
+    """2026-12 Sorftime 把 category_trend 从 ["2024-12=306590", …] 换成扁平数组 [202412, 113552, …]（doc 没改），
+    旧解析一条都认不出 → 选品分析的类目走势 / 同比一直空着（每周试调报「类目走势解析为空」）。样本是 12/16 真调的。"""
+    from datetime import date
+    trend = parse.category_trend(_fx("category_trend_flat"), today=date(2026, 12, 16))
+    assert trend[0] == ("2024-12", 113552.0) and trend[-1] == ("2026-11", 90860.0)
+    assert len(trend) == 24                                   # 2026-12 只过了半个月，去掉
+    assert sop.yoy(trend) == round(((86727 + 90860 + 70390) - (93324 + 116916 + 109434)) / (93324 + 116916 + 109434) * 100, 1)
+
+
+def test_category_trend_keeps_reading_the_old_string_shapes_and_drops_the_current_month():
+    from datetime import date
+    old = {"doc": {}, "data": ["2026-10=10", "202611=20", "2026-12=3", "bad", "2026-09=-1"]}
+    assert parse.category_trend(old, today=date(2026, 12, 16)) == [("2026-10", 10.0), ("2026-11", 20.0)]
+    assert parse.category_trend({"doc": {}, "data": ["2026-12=3"]}, today=date(2027, 1, 2)) == [("2026-12", 3.0)]
+    assert parse.category_trend({"doc": {}, "data": {}}) == []
+
+
 def test_trend_yoy_and_seasonality():
     trend = parse.category_trend(_fx("category_trend"))
     assert len(trend) == 24 and trend[0] == ("2024-12", 306590.0)

@@ -13,6 +13,8 @@ ERRORS: Dict[str, tuple[str, str]] = {
     "unsupported": ("这个版本的 {label} 读不了额度", "升级 {label} 后再刷新"),
     "timeout": ("{label} 没在规定时间内回答", "稍后再刷新；一直这样就在终端里手动跑一下看卡在哪"),
     "failed": ("读 {label} 的额度失败", "看下面的原文；处理不了就在终端里手动跑一下"),
+    "bad_key": ("{label} 的 API Key 不对或已失效", "到 {login} 换一个 Key"),
+    "network": ("连不上 {label} 的接口", "稍后再刷新；一直这样就检查服务器能不能访问它"),
 }
 
 
@@ -34,10 +36,17 @@ class Window:
 class Snapshot:
     id: str
     label: str
-    status: str = "ok"            # ok / no_quota（API Key 计费，没有订阅窗口）/ error
+    #: ok / no_quota（API Key 计费，没有订阅窗口）/ error / off（没配这一家，界面不显示）
+    status: str = "ok"
     plan: str = ""
     account: str = ""             # 已打码
     windows: List[Window] = field(default_factory=list)
+    #: 按量计费那几家的账户余额：[{currency, total, granted, topped_up}]（金额是数字）
+    balance: List[Dict[str, Any]] = field(default_factory=list)
+    #: 余额是否还能调用（厂商说的 is_available）；None = 没这一项
+    balance_ok: Optional[bool] = None
+    #: 分时计价表（界面按它算「现在是高峰还是空闲、几点切换」）：见 quota/tariff.py
+    tariff: Optional[Dict[str, Any]] = None
     error_kind: str = ""
     error: str = ""
     next_step: str = ""

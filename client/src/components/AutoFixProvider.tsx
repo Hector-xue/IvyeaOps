@@ -6,6 +6,7 @@ import {
   autofixReject,
   autofixRestart,
   autofixStatus,
+  registerAutofixFollow,
   registerAutofixSink,
   setAutofixEnabled,
   type AutofixErrorCtx,
@@ -58,6 +59,9 @@ export default function AutoFixProvider({ children }: { children: React.ReactNod
   uiRef.current = ui;
   const lastSig = useRef<{ sig: string; at: number } | null>(null);
   const pollRef = useRef<number | null>(null);
+  const followRef = useRef<((id: string) => void) | null>(null);   // 注册回调在 poll 定义之前，经它转一手
+  // 别处起的任务（连接中心「让智能体修」）重试要回原处起（那边会重新取接口样本），这里不给「重试」
+  const [followed, setFollowed] = useState(false);
 
   // ── enable + sink registration ───────────────────────────────────────────
   useEffect(() => {
@@ -66,11 +70,13 @@ export default function AutoFixProvider({ children }: { children: React.ReactNod
       .then((s) => {
         if (!alive) return;
         setAutofixEnabled(!!s.enabled);
-        // Resume a job left mid-flight (e.g. page reload during review).
-        if (s.enabled && s.job && s.job.status === "diagnosed") {
+        // Resume a job left mid-flight (e.g. page reload during review). 任务只会是有人主动起的
+        // （报错弹窗点了修复，或连接中心点了「让智能体修」），所以不看开关，有就接着显示。
+        if (s.job && (s.job.status === "diagnosed" || s.job.status === "running")) {
           setJob(s.job);
           setCtx(s.job.error);
-          setUi("review");
+          if (s.job.status === "diagnosed") setUi("review");
+          else { setUi("diagnosing"); followRef.current?.(s.job.id); }
         }
       })
       .catch(() => setAutofixEnabled(false)); // non-admin / off → disabled
@@ -84,11 +90,21 @@ export default function AutoFixProvider({ children }: { children: React.ReactNod
       lastSig.current = { sig, at: Date.now() };
       setCtx({ ...c, feature: featureOf(c.endpoint || "") });
       setErr("");
+      setFollowed(false);
       setUi("prompt");
+    });
+    registerAutofixFollow((j: AutofixJob) => {
+      setFollowed(true);
+      setJob(j);
+      setCtx(j.error);
+      setErr("");
+      setUi("diagnosing");
+      followRef.current?.(j.id);
     });
     return () => {
       alive = false;
       registerAutofixSink(null);
+      registerAutofixFollow(null);
     };
   }, []);
 
@@ -129,6 +145,8 @@ export default function AutoFixProvider({ children }: { children: React.ReactNod
       }
     }, 2000);
   }, []);
+
+  followRef.current = poll;
 
   const startFix = useCallback(async () => {
     if (!ctx) return;
@@ -321,7 +339,7 @@ export default function AutoFixProvider({ children }: { children: React.ReactNod
               <Body style={{ color: "var(--amber)" }}>{err || "未能完成修复"}</Body>
               {job?.summary && <Detail>{job.summary}</Detail>}
               <Row>
-                {job?.error?.endpoint && (
+                {job?.error?.endpoint && !followed && (
                   <button className="tbtn" onClick={startFix}>
                     ↻ 重试
                   </button>

@@ -87,6 +87,21 @@ export function registerAutofixSink(fn: ((ctx: AutofixErrorCtx) => void) | null)
   _sink = fn;
 }
 
+// 别处主动起的修复任务（如连接中心「让智能体修」）交给修复弹窗接管：排查中 → 审核 diff → 合并 / 重启。
+// 和上面的报错 sink 不同，它不看「报错时自动弹出修复」开关：用户自己点的就是同意。
+let _follow: ((job: AutofixJob) => void) | null = null;
+
+export function registerAutofixFollow(fn: ((job: AutofixJob) => void) | null) {
+  _follow = fn;
+}
+
+/** 返回 false = 弹窗没挂上（不在工作台里），调用方自己提示。 */
+export function followAutofixJob(job: AutofixJob): boolean {
+  if (!_follow) return false;
+  _follow(job);
+  return true;
+}
+
 export function reportApiError(ctx: AutofixErrorCtx) {
   if (!_enabled || !_sink) return;
   // Don't let the repair API's own calls trigger a repair loop.

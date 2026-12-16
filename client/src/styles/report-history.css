@@ -1,39 +1,165 @@
-/* 报告页历史记录内嵌在页面里的摆法（components/ReportHistory）。抽屉那一套仍在 workbench.css。
-   颜色只用 --x-* 通用令牌，所有主题自动对。条目沿用 .market-history-item，这里只改它在格子里的样子。 */
-.rh-inline { margin-top: 0; padding: 16px 18px 14px; }
-.rh-hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 12px; }
-.rh-hd b { font-size: 14px; font-weight: 600; color: var(--x-ink); }
-.rh-hd .dsx-num { font-size: 12px; color: var(--x-ink-3); }
-.rh-clear {
-  margin-left: auto; border: 0; background: none; padding: 2px 6px; border-radius: 6px;
-  font-size: 12px; color: var(--x-ink-3); cursor: pointer;
-}
-.rh-clear:hover { color: var(--x-bad); background: color-mix(in srgb, var(--x-bad) 8%, transparent); }
+/* 报告页历史记录（components/ReportHistory）：内嵌一块 + 右侧浮出的卡片抽屉 + 页头「历史」按钮。
+   颜色只用 --x-* 通用令牌，所有主题自动对。2026-12-15 重做：条目统一成两行（标题 + 时间 / 站点 · 结论 · 花费），
+   按天分组，搜索 + 词/ASIN 筛选，抽屉从贴边的整块改成浮出的卡片（背后不再整页糊掉），清空要点两下。 */
 
-/* 列宽下限必须是 0（minmax(0, 1fr)）而不是 1fr：1fr 的下限是内容的最小宽度，标题是不换行的一整串
-   （「亚马逊产品打法有哪些：高价高广告打法、活动打…」没有空格可断），会把卡片撑出外框、整页横向滚动
-   （2026-12-10 用户手机截图）。下限是 0，标题才会按 ellipsis 截断。 */
-.rh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 10px; }
+/* ── 页头按钮 ───────────────────────────────────────── */
+.rh-btn { position: relative; }
+.rh-btn-n { margin-left: 2px; padding: 0 6px; min-width: 18px; height: 18px; line-height: 18px; border-radius: 9px;
+  font-size: 11px; text-align: center; background: var(--x-wash); color: var(--x-ink-2); }
+.rh-btn.on { background: var(--x-wash); color: var(--x-ink); }
+.rh-btn.on .rh-btn-n { background: var(--x-card); }
+.rh-btn-live { width: 7px; height: 7px; border-radius: 50%; background: var(--x-good); flex-shrink: 0;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--x-good) 50%, transparent); animation: rh-pulse 1.6s ease-out infinite; }
+@keyframes rh-pulse { 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+/* ── 内嵌 ───────────────────────────────────────────── */
+.rh-inline { margin-top: 0; padding: 16px 18px 14px; }
+.rh-hd { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.rh-hd > b, .rh-drawer-hd > b { font-size: 14px; font-weight: 600; color: var(--x-ink); }
+.rh-hd > .dsx-num, .rh-drawer-hd > .dsx-num { font-size: 12px; color: var(--x-ink-3); }
+.rh-hd .rh-tools { margin-left: auto; }
+.rh-hd .rh-tools + .rh-clear { margin-left: 0; }
+
+.rh-group { margin-top: 10px; }
+.rh-group-hd { font-size: 11.5px; font-weight: 500; color: var(--x-ink-3); margin: 0 2px 6px; letter-spacing: .02em; }
+
+/* 列宽下限必须是 0（minmax(0, 1fr)）：标题不换行，1fr 的下限是内容最小宽度，会把卡片撑出外框（2026-12-10 手机截图） */
+.rh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 8px; }
 .rh-grid > * { min-width: 0; }
-.rh-grid .market-history-item {
-  margin: 0; padding: 12px 14px; border-radius: 12px;
-  border: 1px solid var(--x-line); background: var(--x-card, transparent);
-}
-.rh-grid .market-history-item:hover { border-color: color-mix(in srgb, var(--x-ink) 22%, transparent); background: var(--x-card, transparent); }
-.rh-grid .market-history-item-query { font-size: 13px; font-weight: 500; }
-.rh-grid .market-history-item-meta { font-size: 11.5px; }
-.rh-grid .market-history-item-time { font-size: 11px; }
-/* 没有悬停的设备（手机）删除键常显，不然删不掉 */
-@media (hover: none) { .rh-grid .market-history-item-del { opacity: .55; } }
+.rh-grid .rh-row { border: 1px solid var(--x-line); }
 
 .rh-more {
   display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%;
   margin-top: 10px; padding: 8px; border: 0; border-radius: 8px; background: none;
   font-size: 12.5px; color: var(--x-ink-2); cursor: pointer;
 }
-.rh-more:hover { background: color-mix(in srgb, var(--x-ink) 5%, transparent); }
+.rh-more:hover { background: var(--x-hover); }
+
+/* ── 工具卡片里的面板（HistoryPanel：ASIN 深度审计、广告搜索词诊断）──────── */
+.rh-panel { margin-top: 14px; padding: 12px; border: 1px solid var(--x-line); border-radius: 12px; background: var(--x-wash); }
+.rh-panel-hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 10px; }
+.rh-panel-sum { font-size: 12.5px; color: var(--x-ink-3); }
+.rh-panel-sum b { color: var(--x-ink); font-weight: 600; }
+.rh-panel-sum > b:first-child:not(.dsx-num) { font-size: 14px; }
+.rh-panel-hint { margin-left: 8px; font-size: 12.5px; color: var(--x-ink-3); }
+.rh-panel-hd .rh-tools { margin-left: auto; }
+.rh-panel-act { display: inline-flex; gap: 6px; margin-left: auto; }
+.rh-panel-hd .rh-tools + .rh-panel-act { margin-left: 0; }
+.rh-panel .rh-grid { max-height: 360px; overflow-y: auto; padding: 1px; }
+.rh-panel .rh-row { border: 1px solid var(--x-line); }
+.rh-panel .rh-row:hover { background: var(--x-card); border-color: var(--x-line-2); }
+.rh-panel .rh-row.is-on { background: var(--x-brand-soft); }
+.rh-panel .rh-empty { padding: 18px 12px; }
+
+/* ── 只要条目的卡片格子（HistoryList：专项分析卡片里，半宽卡片里通常一列） */
+.rh-list { margin-top: 2px; }
+
+/* ── 搜索 + 筛选 ───────────────────────────────────── */
+.rh-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 搜索框用设计系统的 .dsx-search + .dsx-input（各主题已配好），这里只定宽、压矮一点、给清除键留位 */
+.rh-search { width: 220px; min-width: 0; }
+.rh-search .dsx-input { width: 100%; height: 30px; min-height: 30px; font-size: 12.5px; padding-right: 28px; }
+.rh-search-x { position: absolute; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--x-wash); color: var(--x-ink-2); cursor: pointer; }
+.rh-modes { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--x-wash); flex-shrink: 0; }
+.rh-modes button { border: 0; background: none; padding: 3px 9px; border-radius: 6px; font-size: 12px; color: var(--x-ink-2); cursor: pointer; }
+.rh-modes button.on { background: var(--x-card); color: var(--x-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .06); font-weight: 500; }
+
+.rh-clear {
+  margin-left: auto; border: 0; background: none; padding: 4px 8px; border-radius: 6px;
+  font-size: 12px; color: var(--x-ink-3); cursor: pointer; white-space: nowrap;
+}
+.rh-clear:hover { color: var(--x-bad); background: var(--x-bad-soft); }
+.rh-clear.armed { color: var(--x-bad); background: var(--x-bad-soft); font-weight: 500; }
+
+.rh-empty { padding: 28px 12px; text-align: center; font-size: 12.5px; color: var(--x-ink-3); }
+
+/* ── 一条 ───────────────────────────────────────────── */
+.rh-row { position: relative; display: block; padding: 10px 12px; border-radius: 10px; background: var(--x-card);
+  cursor: pointer; transition: background .15s var(--x-ease, ease), border-color .15s var(--x-ease, ease); outline: none; }
+.rh-row:hover { background: var(--x-hover); }
+.rh-grid .rh-row:hover { border-color: var(--x-line-2); }
+.rh-row:focus-visible { box-shadow: 0 0 0 2px var(--x-brand-soft), 0 0 0 1px var(--x-brand); }
+.rh-row.is-on { background: var(--x-brand-soft); }
+.rh-grid .rh-row.is-on { border-color: color-mix(in srgb, var(--x-brand) 35%, transparent); }
+.rh-row.is-on::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--x-brand); }
+
+.rh-r1 { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.rh-r1 b { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--x-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-r1 time { flex-shrink: 0; font-size: 11.5px; color: var(--x-ink-3); font-variant-numeric: tabular-nums; }
+.rh-mode { flex-shrink: 0; font-size: 10.5px; line-height: 1; padding: 3px 5px; border-radius: 4px; font-weight: 600; letter-spacing: .02em; }
+.rh-mode.keyword { background: var(--x-brand-soft); color: var(--x-brand); }
+.rh-mode.asin, .rh-mode.tag { background: var(--x-wash); color: var(--x-ink-2); }
+.rh-panel .rh-mode.asin, .rh-panel .rh-mode.tag { background: color-mix(in srgb, var(--x-ink) 7%, transparent); }
+
+.rh-r2 { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 5px; font-size: 12px; color: var(--x-ink-3); }
+.rh-site { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.rh-site img { width: 15px; height: 11px; border-radius: 2px; object-fit: cover; }
+.rh-st { flex-shrink: 0; padding: 1px 6px; border-radius: 4px; font-size: 11.5px; color: var(--x-ink-2); background: var(--x-wash); }
+.rh-st.t-good { color: var(--x-good); background: var(--x-good-soft); }
+.rh-st.t-warn { color: var(--x-warn); background: var(--x-warn-soft); }
+.rh-st.t-bad { color: var(--x-bad); background: var(--x-bad-soft); }
+.rh-st.t-muted { color: var(--x-ink-3); }
+.rh-st.t-live { color: var(--x-good); background: var(--x-good-soft); display: inline-flex; align-items: center; gap: 4px; }
+.rh-st.t-live::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: rh-blink 1.2s ease-in-out infinite; }
+@keyframes rh-blink { 50% { opacity: .25; } }
+.rh-facts { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rh-metric { flex-shrink: 0; display: inline-flex; align-items: baseline; gap: 3px; font-size: 14px; font-weight: 600; color: var(--x-ink);
+  font-variant-numeric: tabular-nums; }
+.rh-metric small { font-size: 11px; font-weight: 400; color: var(--x-ink-3); }
+.rh-metric.t-good { color: var(--x-good); }
+.rh-metric.t-warn { color: var(--x-warn); }
+.rh-metric.t-bad { color: var(--x-bad); }
+/* 有删除键时：数字靠右，删除键跟在后面 */
+.rh-metric + .rh-del { margin-left: 2px; }
+.rh-pick { flex-shrink: 0; width: 15px; height: 15px; margin: 0 2px 0 0; accent-color: var(--x-brand); cursor: pointer; }
+.rh-pick:disabled { cursor: not-allowed; opacity: .4; }
+
+.rh-del { flex-shrink: 0; margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--x-ink-3); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.rh-row:hover .rh-del, .rh-row:focus-within .rh-del { opacity: 1; }
+.rh-del:hover { color: var(--x-bad); background: var(--x-bad-soft); }
+/* 触屏（手机 / 平板）没有悬停，删除键常显，不然删不掉。只认 hover:none 会把某些带鼠标的电脑也算进来 */
+@media (hover: none) and (pointer: coarse) { .rh-del { opacity: .6; } }
+
+/* ── 抽屉：右侧浮出的卡片 ───────────────────────────── */
+/* 层级压过悬浮球（2400）和额度弹卡（2410）：抽屉开着时它们会盖住最底下几条；低于终端选择菜单（2499） */
+.rh-scrim { position: fixed; inset: 0; z-index: 2440; background: color-mix(in srgb, var(--x-ink) 12%, transparent);
+  opacity: 0; pointer-events: none; transition: opacity .2s var(--x-ease, ease); }
+.rh-scrim.open { opacity: 1; pointer-events: auto; }
+.rh-drawer {
+  position: fixed; top: 12px; right: 12px; bottom: 12px; z-index: 2450; width: 360px; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; background: var(--x-card); border: 1px solid var(--x-line);
+  border-radius: var(--x-r-card, 16px); box-shadow: 0 18px 48px rgba(15, 23, 42, .16), 0 2px 6px rgba(15, 23, 42, .06);
+  transform: translateX(calc(100% + 24px)); visibility: hidden;
+  transition: transform .26s var(--x-ease, cubic-bezier(.2, .8, .2, 1)), visibility 0s linear .26s;
+}
+.rh-drawer.open { transform: none; visibility: visible; transition: transform .26s var(--x-ease, cubic-bezier(.2, .8, .2, 1)), visibility 0s; }
+.rh-drawer-hd { display: flex; align-items: center; gap: 8px; padding: 14px 14px 10px 18px; }
+.rh-drawer-hd .rh-clear { margin-left: auto; }
+.rh-drawer-hd .rh-clear + .rh-close { margin-left: 0; }
+.rh-close { margin-left: auto; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px;
+  background: none; color: var(--x-ink-3); cursor: pointer; }
+.rh-close:hover { background: var(--x-hover); color: var(--x-ink); }
+.rh-drawer > .rh-tools { padding: 0 14px 10px; }
+.rh-drawer > .rh-tools .rh-search { flex: 1; width: auto; }
+.rh-drawer-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; border-top: 1px solid var(--x-line); }
+.rh-drawer-list .rh-group { margin-top: 12px; }
+.rh-drawer-list .rh-group-hd { margin-left: 10px; }
+.rh-drawer-list .rh-row + .rh-row { margin-top: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rh-drawer, .rh-drawer.open, .rh-scrim { transition: none; }
+  .rh-btn-live, .rh-st.t-live::before { animation: none; }
+}
 
 @media (max-width: 640px) {
   .rh-inline { padding: 14px 12px 10px; }
-  .rh-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .rh-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rh-hd .rh-tools { order: 3; width: 100%; margin-left: 0; }
+  .rh-hd .rh-tools .rh-search { flex: 1; width: auto; }
+  .rh-hd .rh-tools + .rh-clear { margin-left: auto; }     /* 工具条折到第二行后，清空回到标题行最右 */
+  .rh-panel .rh-grid { max-height: none; overflow: visible; }   /* 手机上不要面板里再套一层滚动 */
+  .rh-drawer { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; height: 78vh;
+    transform: translateY(calc(100% + 16px)); }
 }

@@ -134,7 +134,8 @@
   .dsx-head-row > .dsx-tabs, .dsx-head-row > .dsx-head-end { flex-shrink: 0; }
   .dsx-head-end { flex-wrap: nowrap; }
   .dsx-head-row.fit-1 .dsx-range-dates { display: none; }
-  .dsx-head-row.fit-1 .dsx-head-meta { max-width: 300px; }
+  .dsx-head-row.fit-1:not(.fit-3) .dsx-head-meta { max-width: 300px; }
+  .dsx-head-row.fit-3 .dsx-head-meta { max-width: 100%; } /* 已经折行了，状态小字不必再截 */
   .dsx-head-row.fit-1 { column-gap: 20px; }
   /* refine.css 用 !important 钉了按钮字号（14px）：这里也得 !important，再多一个 :not(#…) 压过它（同优先级时 refine.css 后加载会赢） */
   .dsx-head-row.fit-2 .dsx-head-actions .dsx-btn:has(> svg):not(#fit):not(#fit2):not(#fit3) { font-size: 0 !important; gap: 0 !important; padding-inline: 9px !important; }
@@ -421,7 +422,11 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .dsx-table-wrap { overflow-x: auto; }
 /* 卡片里最后一块是横滑表格时，滚动容器自己按卡片圆角裁切（否则末行的直角会从圆角里漏出来） */
 .dsx-card > .dsx-card-bd:last-child > .dsx-table-wrap:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
-.dsx-card.flush > .dsx-card-bd:last-child { border-radius: 0 0 12px 12px; }
+.dsx-card.flush > .dsx-card-bd:last-child { border-radius: 0 0 var(--x-r-card) var(--x-r-card); }
+/* 卡片里最后一块是没包横滑容器的表格：首列为了横滑固定带了卡片底色（直角），会从卡片圆角里漏出一个角
+   （能力市场「数据源授权」左下角，2026-12-16）。末行两头的格子跟着卡片圆角走（表格是 border-collapse: separate，格子能圆角）。 */
+.dsx-card > .dsx-card-bd:last-child > .dsx-table:last-child > tbody > tr:last-child > td:first-child { border-bottom-left-radius: var(--x-r-card); }
+.dsx-card > .dsx-card-bd:last-child > .dsx-table:last-child > tbody > tr:last-child > td:last-child { border-bottom-right-radius: var(--x-r-card); }
 /* 能横滑时右缘给一道渐隐阴影提示（background-attachment: local 的滚动阴影写法，滑到头自动消失） */
 .dsx-table-wrap {
   background:
@@ -686,7 +691,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 }
 
 /* ── 15. 优化建议 · AI 分析 ────────────────────────────────────────────── */
-.lxa { grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+.lxa { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .lxa-side { display: flex; flex-direction: column; gap: 18px; }
 @media (max-width: 1100px) { .lxa { grid-template-columns: 1fr; } }
 .lxa-tbl td { vertical-align: top; }
@@ -696,7 +701,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .lxa-expect { margin-top: 4px; color: var(--x-ink-3); }
 .lxa-keep td { color: var(--x-ink-3); }
 .lxa-flag { margin-left: 6px; font-size: 12px; font-weight: 600; color: var(--x-warn); }
-.lxa-form { grid-template-columns: 1fr 1fr; }
+.lxa-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .lxa-form label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--x-ink-3); min-width: 0; }
 .lxa-form label.wide { grid-column: 1 / -1; }
 .lxa-form .dsx-input { width: 100%; }
@@ -1168,14 +1173,42 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .capx-section { display: flex; flex-direction: column; gap: 12px; margin: 0 !important; }
 .capx-section-hd { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .capx-section-hd h2 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--x-ink); }
+/* 能力市场 → 智能体：默认折叠的「主脑可接的模型服务商」 */
+.capx-fold{display:flex;align-items:baseline;gap:8px;width:100%;flex-wrap:wrap;padding:10px 0;border:none;border-top:1px solid var(--b);background:none;
+  font:inherit;text-align:left;cursor:pointer;color:var(--t)}
+.capx-fold span{font-size:var(--fs-12);font-weight:600}
+.capx-fold em{font-style:normal;font-size:var(--fs-10);color:var(--t3)}
+.capx-fold svg{align-self:center;color:var(--t3)}
 .capx-section-hd p { margin: 2px 0 0; font-size: 13px; color: var(--x-ink-3); }
 .capx-section-act { flex-shrink: 0; }
 .capx-segrow { display: flex; align-items: center; gap: 12px; }
 .capx-seg-hint { font-size: 13px; color: var(--x-ink-3); }
 .capx-ic { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; font-style: normal; color: var(--x-brand); background: var(--x-brand-soft); }
-.capx-tcard { background: var(--x-card); border: 1px solid var(--x-line) !important; border-radius: var(--x-r-card); box-shadow: var(--x-shadow); overflow: hidden; }
-.capx-tcard > thead > tr > th:first-child { border-top-left-radius: var(--x-r-card); }
-.capx-tcard > thead > tr > th { border-top: 0; }
+.capx-src-detail { margin-top: 4px; font-size: 12px; color: var(--x-ink-3); max-width: 340px; line-height: 1.5; }
+.capx-checking { color: var(--x-ink-3); }
+.capx-src-table td { vertical-align: top; }
+.capx-src-table td:nth-child(2) { min-width: 220px; }
+.capx-tcard { background: var(--x-card); border: 1px solid var(--x-line) !important; border-radius: var(--x-r-card); box-shadow: var(--x-shadow); overflow-x: auto; overscroll-behavior-x: contain; }
+.capx-tcard > table > thead > tr > th { border-top: 0; }
+.capx-tcard > table > tbody > tr:last-child > td { border-bottom: 0; }
+/* 手机上「数据源授权」每行叠成两行（名字 + 状态 / 能做什么 · 授权方式），不再四列挤成一条一屏高的窄缝 */
+@media (max-width: 640px) {
+  .capx-src-table thead { display: none; }
+  .capx-src-table, .capx-src-table tbody { display: block; }
+  .capx-src-table tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--x-line); }
+  .capx-src-table tr:last-child { border-bottom: 0; }
+  /* 三个 id 级：压过各主题给 td 的发丝线 / 悬停底色（朱墨是 :not(#zm):not(#zm2)），叠起来以后线和底色归到整行 */
+  :root .content .capx-src-table td:not(#a):not(#b):not(#c) { display: block; padding: 0 !important; border: 0 !important; position: static !important; background: none !important; min-width: 0 !important; }
+  .capx-src-table tr:hover { background: color-mix(in srgb, var(--x-ink) 3%, transparent); }
+  .capx-src-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  /* 状态格拆开：胶囊在右上，出错说明占满整行放最下面 */
+  :root .content .capx-src-table td:nth-child(4):not(#a):not(#b):not(#c) { display: contents; }
+  .capx-src-table td:nth-child(4) > .dsx-pill { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; }
+  .capx-src-table td:nth-child(2) { grid-column: 1; grid-row: 2; margin-top: 4px; font-size: 13px; }
+  .capx-src-table td:nth-child(3) { grid-column: 1; grid-row: 3; margin-top: 2px; font-size: 12px; }
+  .capx-src-table td:nth-child(3)::before { content: "授权：" ; }
+  .capx-src-detail { grid-column: 1 / -1; grid-row: 4; max-width: none; color: var(--x-bad); }
+}
 
 /* 卡片：内置技能 / provider（cap-card）、社区技能（mk-card）、技能商店（skx-card）统一一个样子 */
 :root .content :is(.cap-grid, .mk-grid, .skx-grid) { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)) !important; gap: 14px !important; }
@@ -1214,7 +1247,8 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .mk-note { font-size: 13px; color: var(--x-warn); }
 .skx-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .skx-group { display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px; }
-.skx-groups-title { font-size: 15px; font-weight: 600; margin: 8px 0 12px; }
+.skx-groups-title { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin: 8px 0 12px; }
+.skx-groups-title .skx-fold-all { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .skx-n { margin-left: 6px; font-family: var(--x-num); font-size: 12px; font-weight: 500; color: var(--x-ink-3); }
 .skx-cat { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--x-ink-2); }
 .skx-hd { display: flex; align-items: flex-start; gap: 10px; }
@@ -1254,7 +1288,9 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .idx-hd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .idx-hd h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: 0; }
 .idx-steps { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--x-ink-3); counter-reset: idx; }
-.idx-steps li { counter-increment: idx; display: inline-flex; align-items: center; gap: 5px; }
+.idx-steps li { counter-increment: idx; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+/* 窄屏四步排不下一行就两两一行，别把「理解需求」挤成一字一行 */
+.idx-steps { flex-wrap: wrap; row-gap: 6px; }
 .idx-steps li::before { content: counter(idx); width: 17px; height: 17px; border-radius: 50%; display: inline-grid; place-items: center; font-family: var(--x-num); font-size: 11px; font-weight: 600; color: var(--x-brand); background: var(--x-brand-soft); }
 .idx-steps li + li::before { margin-left: 8px; }
 :root .content .idx-input:not(#ds-x) { width: 100%; min-height: 128px; border-radius: 10px !important; border: 1px solid var(--x-line-2) !important; background: var(--x-card) !important; font: inherit; font-size: 15px !important; padding: 12px 14px !important; }
@@ -1293,8 +1329,6 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .tlx-asin:not(#ds-x) { width: 150px; font-family: var(--x-num) !important; letter-spacing: .04em; text-transform: uppercase; }
 .tlx-warn { font-size: 13px; color: var(--x-warn); max-width: 280px; line-height: 1.45; align-self: center; }
 .tlx-dim { color: var(--x-ink-3); }
-.tlx-history { border: 1px solid var(--x-line); border-radius: 10px; max-height: 280px; overflow: auto; }
-.tlx-history > div:first-child { background: var(--x-wash) !important; padding: 8px 14px !important; font-size: 13px; }
 :root .content .ad-audit-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 30px 20px !important; border-radius: 12px !important; border: 1.5px dashed var(--x-line-2) !important; background: var(--x-wash) !important; transition: border-color .15s, background-color .15s; }
 :root .content .ad-audit-drop:hover { border-color: var(--x-brand) !important; }
 :root .content .ad-audit-drop.over { border-color: var(--x-brand) !important; background: var(--x-brand-soft) !important; }
@@ -1303,14 +1337,13 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 .tlx-drop-sub { font-size: 13px; color: var(--x-ink-3); }
 .tlx-drop-mkt { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--x-ink-3); cursor: default; }
 .tlx-deep { display: flex; flex-direction: column; gap: 12px; }
-.tlx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-.tlx-tool { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 18px 18px 16px; text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color .14s, transform .14s var(--x-ease); }
-.tlx-tool:hover { border-color: var(--x-line-2); transform: translateY(-1px); }
-.tlx-tool-ic { width: 38px; height: 38px; border-radius: 11px; display: grid !important; margin-bottom: 4px; }
-.tlx-tool-title { font-weight: 600; font-size: 15px; }
-.tlx-tool-desc { font-size: 13px; color: var(--x-ink-3); line-height: 1.55; }
-.tlx-tool-go { margin-top: 6px; font-size: 13px; font-weight: 500; color: var(--x-brand); opacity: 0; transition: opacity .12s; }
-.tlx-tool:hover .tlx-tool-go { opacity: 1; }
+/* 专项分析（DeepAnalysis，2026-12-15）：两列，每张卡片里直接填参数、看最近的报告；打开报告的那张撑满整行 */
+.tlx-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.tlx-mini { min-width: 0; }
+.tlx-mini.is-wide { grid-column: 1 / -1; }
+.tlx-mini > .ins-tool { flex: 1; }
+.tlx-mini .tlx-ic { width: 38px; height: 38px; border-radius: 11px; }
+@media (max-width: 1100px) { .tlx-pair { grid-template-columns: minmax(0, 1fr); } }
 /* 手机：审计表单两列网格、每格撑满（以前 ASIN 框 150px、站点 100px 写死，半边空着）；
    「交给谁跑」（最后一个字段，标签长）独占一行，提示和按钮占满整行。 */
 @media (max-width: 640px) {
@@ -1769,6 +1802,28 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 :root .content .sks-list--grouped { display: block !important; align-self: start; }
 :root .content .sks-cat-group:not(#ds-x) { border: 0 !important; background: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 0 4px !important; min-height: 0 !important; height: auto !important; }
 :root .content .sks-browse-split { align-items: start !important; }
+/* 选中技能后两栏各自滚：左栏列表、右栏编辑器都是一屏高的窗口，点第 40 行编辑器也就在眼前
+   （以前列表跟整页滚、编辑器停在分栏顶上，滚下去点开等于看不见）。手机上一栏放不下两样，选中后只留编辑器。 */
+@media (min-width: 900px) {
+  :root .content .sks-browse-split.has-sel { scroll-margin-top: 88px; }
+  /* :not(#ds-x) 是为了压过上面 .sks-list 卡片那条（同样带 :not(#ds-x) 的 overflow: hidden）——没压过时左栏 7309 像素的
+     列表被裁在一屏里完全滚不动（2026-12-16 用户反馈）。不加 overscroll-behavior: contain：一栏滚到头要能接着滚整页。 */
+  :root .content .sks-browse-split.has-sel > .sks-list:not(#ds-x),
+  :root .content .sks-browse-split.has-sel > .sks-detail:not(#ds-x) { max-height: calc(100dvh - 112px); overflow-y: auto; }
+  :root .content .sks-browse-split.has-sel > .sks-detail { display: flex; flex-direction: column; }
+}
+@media (max-width: 899px) {
+  :root .content .sks-browse-split.has-sel > .sks-list { display: none !important; }
+  /* 手机上列表收起了，标题栏右边的关闭（×）是唯一的回路：按钮换行，别挤出屏幕 */
+  :root .content .sks-detail-head { flex-wrap: wrap; row-gap: 8px; }
+  :root .content .sks-detail-head .sks-head-right { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+  :root .content .sks-detail-head .n { min-width: 0; overflow-wrap: anywhere; }
+}
+:root .content .sks-fold-all { display: inline-flex; align-items: center; gap: 4px; }
+/* 编辑器是懒加载的，从「加载中」长到两千多像素：浏览器的滚动锚定挑了编辑器下面的元素当锚，把页面往下推同样多
+   （手机上点开后编辑器顶端在屏幕上方 1500 像素，2026-12-16 生产实测：没有任何脚本滚动，纯原生锚定）。
+   选中技能期间整个滚动区不锚定，点开时 SkillBrowse 自己把它拉到眼前。 */
+:root .content:has(.sks-browse-split.has-sel) { overflow-anchor: none; }
 
 /* ── 40. Listing · 视觉套图（vs-*） ─────────────────────────────────── */
 .visual-studio { --vs-radius: 12px; display: flex; flex-direction: column; gap: 16px; }
@@ -2061,7 +2116,7 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .cnx-mkt-row > button { flex: 0 0 auto; }
 .hs-page .cnx-mkt-name { font-size: 13px; color: var(--x-ink-2); }
 
-/* 数据源接口健康（市场数据卡里）：接口清单每天比、金丝雀每周跑，有问题列在这里。 */
+/* 数据源接口健康（市场数据卡里）：接口清单每天比、实测每周跑，有问题列在这里。 */
 .hs-page .cnx-card.is-drift .cnx-card-line { color: var(--x-warn); }
 .hs-page .cnx-health { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin: 4px 0 2px;
   border: 1px solid var(--x-line); border-radius: var(--x-r-card); background: var(--x-wash); }
@@ -2074,11 +2129,14 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hs-page .cnx-health-list span { color: var(--x-warn); }
 .hs-page .cnx-health-list em { grid-column: 2; font-style: normal; font-size: 12px; color: var(--x-ink-3); }
+.hs-page .cnx-health-acts { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.hs-page .cnx-health-list .cnx-health-note { font-size: 12px; color: var(--x-good); }
+.hs-page .cnx-health-list .cnx-health-note.err { color: var(--x-bad); }
 .hs-page .cnx-health-meta { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--x-ink-3); }
 .hs-page .cnx-health .hs-toggle-line { margin-left: 4px; font-size: 13px; }
 @media (max-width: 640px) {
   .hs-page .cnx-health-list li { grid-template-columns: 1fr; }
-  .hs-page .cnx-health-list em { grid-column: 1; }
+  .hs-page .cnx-health-list em, .hs-page .cnx-health-acts { grid-column: 1; }
 }
 
 /* 折叠项：每一项一张独立的卡，卡和卡之间露出底色。
@@ -2750,29 +2808,31 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 /* 39. 经营分析：2026-12-03 起整页滚动，页头一行吸顶（§2）。.bi-scroll 只剩排版作用。 */
 .bi-scroll { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 
-/* ── 多个领星账号（settings/LingxingAccounts，ADR-0057）───────────────── */
-.lxa { display: flex; flex-direction: column; gap: 12px; }
-.lxa-intro { margin: 0; }
-.lxa-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--x-line); border-radius: 10px; }
-.lxa-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
-.lxa-row + .lxa-row { border-top: 1px solid var(--x-line); }
-.lxa-row.off .lxa-title, .lxa-row.off .lxa-sub { color: var(--x-ink-3); }
-.lxa-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--x-ink-4, #c4c8cf); }
-.lxa-dot.ok { background: var(--x-good, #12a150); }
-.lxa-dot.err { background: var(--x-bad, #d64545); }
-.lxa-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.lxa-title { font-size: 14px; font-weight: 600; color: var(--x-ink); display: flex; align-items: center; gap: 8px; }
-.lxa-sub { font-size: 12px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lxa-err { color: var(--x-bad); }
-.lxa-off { font-size: 12px; font-weight: 400; color: var(--x-ink-3); padding: 0 6px; border: 1px solid var(--x-line); border-radius: 4px; }
-.lxa-name.hs-input { height: 28px; padding: 2px 8px; font-size: 14px; font-weight: 600; max-width: 240px; }
-.lxa-ops { display: flex; gap: 6px; flex: none; }
-.lxa-ops .lxa-del { color: var(--x-bad); }
-.lxa-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-hover); }
-.lxa-msg { display: block; }
+/* ── 多个领星账号（settings/LingxingAccounts，ADR-0057）
+   类名用 lxacc-：以前用 lxa-，和「优化建议 · AI 分析」（§15 .lxa / .lxa-form）撞名，
+   它的 display:flex 把 AI 分析的两栏压成了一列、表单成了灰盒子（2026-12-15）。───────────────── */
+.lxacc { display: flex; flex-direction: column; gap: 12px; }
+.lxacc-intro { margin: 0; }
+.lxacc-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--x-line); border-radius: 10px; }
+.lxacc-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
+.lxacc-row + .lxacc-row { border-top: 1px solid var(--x-line); }
+.lxacc-row.off .lxacc-title, .lxacc-row.off .lxacc-sub { color: var(--x-ink-3); }
+.lxacc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--x-ink-4, #c4c8cf); }
+.lxacc-dot.ok { background: var(--x-good, #12a150); }
+.lxacc-dot.err { background: var(--x-bad, #d64545); }
+.lxacc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.lxacc-title { font-size: 14px; font-weight: 600; color: var(--x-ink); display: flex; align-items: center; gap: 8px; }
+.lxacc-sub { font-size: 12px; color: var(--x-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lxacc-err { color: var(--x-bad); }
+.lxacc-off { font-size: 12px; font-weight: 400; color: var(--x-ink-3); padding: 0 6px; border: 1px solid var(--x-line); border-radius: 4px; }
+.lxacc-name.hs-input { height: 28px; padding: 2px 8px; font-size: 14px; font-weight: 600; max-width: 240px; }
+.lxacc-ops { display: flex; gap: 6px; flex: none; }
+.lxacc-ops .lxacc-del { color: var(--x-bad); }
+.lxacc-form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--x-line); border-radius: 10px; background: var(--x-hover); }
+.lxacc-msg { display: block; }
 @media (max-width: 640px) {
-  .lxa-row { flex-wrap: wrap; }
-  .lxa-ops { width: 100%; justify-content: flex-end; }
+  .lxacc-row { flex-wrap: wrap; }
+  .lxacc-ops { width: 100%; justify-content: flex-end; }
 }
 
 /* ── 关键词策略（pages/workbench/KeywordStrategy，ADR-0059）────────────── */
@@ -2823,6 +2883,17 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .agx-model { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
 .hs-page .agx-loading, .hs-page .agx-err { font-size: 13px; color: var(--x-ink-3); padding: 8px 0; }
 .hs-page .agx-err { color: var(--x-bad); }
+/* 全局智能体卡（settings/GlobalAgentPanel）+ 各家自己的设置卡（settings/AgentSettingsGroup，2026-12-15） */
+.hs-page .gap { display: flex; flex-direction: column; gap: 14px; }
+.hs-page .gap-own { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--x-line); border-radius: 12px; background: var(--x-card); }
+.hs-page .gap-own-hd { display: flex; align-items: baseline; gap: 4px 12px; flex-wrap: wrap; font-size: 13px; }
+.hs-page .gap-own-hd b { font-weight: 600; color: var(--x-ink); }
+.hs-page .gap-own-hd span { color: var(--x-ink-3); font-size: 12px; }
+.hs-page .gap-link { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; }
+.hs-page .agp { display: flex; flex-direction: column; gap: 10px; }
+.hs-page .agp-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--x-wash); }
+.hs-page .agp-use { display: inline-block; margin-right: 8px; font-size: 11px; font-weight: 600; color: var(--x-ink-3); border: 1px solid var(--x-line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.hs-page .agp-use.on { color: var(--x-brand); border-color: var(--x-brand-line); }
 @media (max-width: 640px) {
   .hs-page .agx-row { flex-direction: column; align-items: stretch; }
   .hs-page .agx-acts { justify-content: flex-end; }
@@ -2854,3 +2925,14 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 @media (max-width: 640px) {
   .theme-migrated-note { top: calc(env(safe-area-inset-top, 0px) + 12px) !important; bottom: auto !important; }
 }
+
+/* 系统配置 → 智能体 → 更多命令行智能体（ADR-0081） */
+.hs-page .agx-cli { display: flex; flex-direction: column; gap: 10px; }
+.hs-page .agx-cli-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hs-page .agx-cli-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; }
+.hs-page .agx-cli-list li + li { border-top: 1px solid var(--x-line); }
+.hs-page .agx-cli-list li > .dsx-btn { margin-left: auto; }
+.hs-page .agx-cli-list li .agx-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-page .agx-cli-missing { font-size: 12px; line-height: 1.7; }
+.hs-page .agx-cli-missing a { color: var(--x-brand); }
+.hs-page .agx-cli-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; align-items: center; }

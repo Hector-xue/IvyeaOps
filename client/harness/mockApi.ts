@@ -9,6 +9,7 @@
 // 懒加载、主题启动顺序全都是真的，所以真实页面里长什么样，这里就长什么样。
 //
 // ⚠️ 只在 vite.harness.config.ts 这个入口里被引用，**不进产物包**。
+import { botsExtraMock, botsMock } from "./mockBots";
 import axios from "axios";
 import { api } from "../src/api/client";
 // 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
@@ -128,6 +129,28 @@ const TURNS = [
       + "\n单价表：A 项 12 美元，B 项 340 美元……\n"
       + "第 2 份（供应商清单.xlsx）：\n深圳 XX 电子、东莞 YY 五金……" },
   { role: "assistant", content: "最贵的三项是 B 项（340 美元）、……（依据你这次带的报价单，它没有进知识库）。" },
+  // 产物预览：回答里的表格 / HTML / 流程图都该出「预览」，右侧栏「文件」里列在「对话里的」
+  { role: "user", content: "把三组词根的花费做成表，再画个看板和流程图" },
+  { role: "assistant", content: [
+    "## 词根花费",
+    "",
+    "| 词根 | 花费 | 订单 |",
+    "|---|---|---|",
+    "| folding chair | 1,284 | 0 |",
+    "| camping chair | 920 | 31 |",
+    "",
+    "## 看板",
+    "",
+    "```html",
+    "<!doctype html><html><body><h1 id=t>静态</h1><script>var m='脚本跑了:'+(()=>{try{return document.cookie===''?'无cookie':'有cookie'}catch(e){return '读不到cookie'}})()+':'+(()=>{try{return parent.document?'能碰父页面':'x'}catch(e){return '碰不到父页面'}})();document.getElementById('t').textContent=m;parent.postMessage(m,'*')</script></body></html>",
+    "```",
+    "",
+    "## 流程",
+    "",
+    "```mermaid",
+    "graph TD; A[拉报表] --> B[算浪费]; B --> C[否词]",
+    "```",
+  ].join("\n") },
   { role: "user", content: "帮我跑一下广告巡检" },
   {
     role: "assistant",
@@ -314,7 +337,54 @@ const ASIN_RUN = auditJob("audrun000001", { asin: "B07H9PZGSP", mode: "full" });
 const AD_RUN = auditJob("adrun0000001", { file_name: "sp_search_term_demo.xlsx", ad_type: "SP", date_range: "2026-11-01", row_count: 20,
   goal: "profit", asin: "", protected_keywords: ["yoga mat"], product_notes: "", sources: [] });
 
+// 数据源接口健康（server/app/routers/connections.py _health_view）：一条每周实测发现的问题，能单独重新检查；
+// 「让智能体修」起一个修复任务（契约同 autofix_service.Job.public），第一次轮询就排查完给出 diff。
+const SH = { fixed: false };
+const SH_VIEW = () => ({
+  source: "sorftime", label: "Sorftime", configured: true,
+  problems: SH.fixed ? [] : [{ key: "canary:category_trend:类目走势解析为空", tool: "category_trend", what: "类目走势解析为空",
+                               ts: 1796877843, kind: "canary", where: "选品分析", recheck: true }],
+  contract: { checked_at: 1797407046, error: null, tools: 133 },
+  canary: { checked_at: 1796877843, error: null, checks: 13, cost: 60 }, canary_enabled: true,
+});
+const FIX_JOB = (status: string) => ({
+  id: "fx0000000001", status, needs_restart: true, needs_rebuild: false, error_detail: "",
+  summary: status === "diagnosed" ? "Sorftime 把 category_trend 从 [\"2024-12=306590\"] 换成了扁平数组 [202412, 113552, …]，解析改成两种都认，补了测试。" : "",
+  diff: status === "diagnosed" ? "--- a/server/app/services/selection/parse.py\n+++ b/server/app/services/selection/parse.py\n@@ -187,3 +187,6 @@\n-    for item in data:\n+    if not any(\"=\" in str(x) for x in data):\n+        return flat_month_series(data)\n" : "",
+  changed_files: status === "diagnosed" ? ["server/app/services/selection/parse.py", "server/tests/test_selection.py"] : [],
+  error: { feature: "Sorftime 接口 category_trend", endpoint: "sorftime:category_trend", method: "", status: null, detail: "类目走势解析为空" },
+  created_at: 1797408000, updated_at: 1797408060,
+});
+
 const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
+  ["/connections/source-health/fix", () => FIX_JOB("running")],
+  ["/connections/source-health/recheck", () => ((SH.fixed = true), { ...SH_VIEW(), result: { tool: "category_trend", ok: true } })],
+  ["/connections/source-health", SH_VIEW],
+  // 智能体的 MCP（server/app/services/agent_mcp.list_servers）：地址长的那台在手机上要能在卡片里横滑，页面本身不横向溢出
+  ["/ivyea-agent/mcp/servers", { ok: true, managed: ["ivyea-ops", "sorftime", "sif_mcp", "sellersprite"], claude_servers: [{ name: "ivyea-ops", transport: "http", spec: {} }], servers: [
+    { name: "ivyea-ops", transport: "http", trusted: true, managed: true, has_data_source: false, spec: { url: "http://127.0.0.1:8001/api/mcp" } },
+    { name: "lingxing", transport: "http", trusted: false, managed: false, has_data_source: false, spec: { url: "https://openmcp.lingxing.com/mcp-servers/lingxing-mcp" } },
+    { name: "sorftime", transport: "http", trusted: true, managed: true, has_data_source: false, spec: { url: "https://mcp.sorftime.com?key=***" } },
+  ] }],
+  // 数据源总清单（server/app/services/source_catalog.py）：内置几家 + 自己接的 Helium 10 / 西柚
+  ["/connections/sources", { checking: [], items: [
+    { id: "sorftime", label: "Sorftime", kind: "builtin", use: "市场调研、关键词、类目、评论", auth: "API Key", configured: true, enabled: true,
+      status: "ok", status_label: "可用", agent: { ivyea: "direct:sorftime", others: "relay" } },
+    { id: "sellersprite", label: "卖家精灵", kind: "builtin", use: "选品与流量词", auth: "API Key", configured: true, enabled: true,
+      status: "bad", status_label: "凭证错误", detail: "密钥不合法（卖家精灵 MCP 拒绝该 key）", agent: { ivyea: "direct:sellersprite", others: "relay" } },
+    { id: "sif", label: "SIF", kind: "builtin", use: "关键词与流量补充数据", auth: "MCP 密钥", configured: false, enabled: true,
+      status: "unset", status_label: "未配置", agent: { ivyea: "none", others: "none" } },
+    { id: "lingxing", label: "领星 ERP", kind: "builtin", use: "店铺、广告、利润数据（写操作另有开关）", auth: "OpenAPI 应用凭证", configured: true, enabled: true,
+      status: "ok", status_label: "可用", agent: { ivyea: "direct:lingxing", others: "none" } },
+    { id: "amazon", label: "亚马逊官方 API", kind: "builtin", use: "店铺订单、库存、广告（实时）", auth: "卖家授权", configured: null, enabled: true,
+      status: "unknown", status_label: "还没检查过", agent: { ivyea: "native", others: "none" } },
+    { id: "custom:helium10", label: "Helium 10", kind: "custom", use: "ASIN 监控卡片、关键词监控卡片、关键词采集、ASIN 采集 等 8 项", auth: "账号登录授权",
+      configured: true, enabled: true, status: "ok", status_label: "可用", agent: { ivyea: "relay", others: "relay" } },
+    { id: "custom:xydc-mcp", label: "西柚", kind: "custom", use: "ASIN 监控卡片、关键词监控卡片、关键词采集、ASIN 采集 等 9 项", auth: "请求头令牌",
+      configured: true, enabled: true, status: "ok", status_label: "可用", agent: { ivyea: "relay", others: "relay" } },
+  ] }],
+  ["/autofix/status", { enabled: false, job: null }],
+  ["/autofix/fx0000000001", () => FIX_JOB("diagnosed")],
   // 「自动」= 跟随全局智能体（audit_runner._auto_label）；后端的标签原样显示
   ["/amazon/audit/runners", { runners: [{ name: "auto", label: "跟随全局（IvyeaAgent）", available: true, auto_resolved_to: "ivyea-agent" },
                                        { name: "ivyea-agent", label: "IvyeaAgent", available: true }] }],
@@ -795,6 +865,17 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 两个工作区 + count，才验得到"折叠了不该冒加载更多"和"计数不是本页条数"这两条。
   // count 是**真实**条数（服务端分页前数的），故意和 SESSIONS 的长度不一致。
   // 会话附件：抽正文、**不进知识库**。字段照抄 routers/ivyea_agent.session_file_extract。
+  // 视频给智能体看（routers/media.py）：上传回 queued，之后每问一次往前走一步，第 4 次 done
+  ["/media/video/", (url: string) => {
+    const id = url.split("/media/video/")[1]?.split(/[/?]/)[0] || "";
+    const n = (VIDEO_POLLS[id] = (VIDEO_POLLS[id] || 0) + 1);
+    const steps = ["抽关键帧", "看画面（第 1/2 批）", "转写语音"];
+    const done = n >= 4;
+    return { ...VIDEO_JOB(id), status: done ? "done" : "running", step: done ? "看完了" : steps[n - 1],
+             frames: done || n >= 2 ? VIDEO_JOB(id).frames : [], transcript_chars: done ? 1834 : 0,
+             dossier: done ? "【视频档案】复现录屏.mp4，时长 01:12\n[00:00.5] 商品详情页，价格显示 $NaN\n…\n【语音转写】点进去以后价格就不对了……" : "" };
+  }],
+  ["/media/video", () => VIDEO_JOB("v" + String(Date.now()).slice(-12))],
   ["/ivyea-agent/session-files", {
     ok: true, name: "2026Q1 报价单.pdf", text: "单价表：A 项 12 美元……",
     chars: 8421, truncated: false, warnings: [],
@@ -818,8 +899,17 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         changes: 1, last_seen: Date.now() / 1000 - 180, kind: "image",
         exists: true, size: 220_133, mtime: Date.now() / 1000 - 180, previewable: true },
       { id: "f4", name: "明细.xlsx", path: "/root/工作区/明细.xlsx", action: "create",
-        changes: 1, last_seen: Date.now() / 1000 - 240, kind: "binary",
-        exists: true, size: 1_402_331, mtime: Date.now() / 1000 - 240, previewable: false },
+        changes: 1, last_seen: Date.now() / 1000 - 240, kind: "sheet",
+        exists: true, size: 1_402_331, mtime: Date.now() / 1000 - 240, previewable: true },
+      { id: "f6", name: "汇报.pptx", path: "/root/工作区/汇报.pptx", action: "create",
+        changes: 1, last_seen: Date.now() / 1000 - 250, kind: "slides",
+        exists: true, size: 40_331, mtime: Date.now() / 1000 - 250, previewable: true },
+      { id: "f7", name: "看板.html", path: "/root/工作区/看板.html", action: "create",
+        changes: 1, last_seen: Date.now() / 1000 - 260, kind: "html",
+        exists: true, size: 1_331, mtime: Date.now() / 1000 - 260, previewable: true },
+      { id: "f8", name: "压缩包.zip", path: "/root/工作区/压缩包.zip", action: "create",
+        changes: 1, last_seen: Date.now() / 1000 - 270, kind: "binary",
+        exists: true, size: 9_331, mtime: Date.now() / 1000 - 270, previewable: false },
       { id: "f5", name: "草稿.md", path: "/root/工作区/草稿.md", action: "overwrite",
         changes: 3, last_seen: Date.now() / 1000 - 300, kind: "markdown",
         exists: false, size: 0, mtime: 0, previewable: false },
@@ -827,6 +917,24 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   ["/ivyea-agent/console/files/", (url: string) => {
     const id = (url.split("/ivyea-agent/console/files/")[1] || "").split("/")[0];
+    // 字段照抄 services/file_preview.payload
+    if (id === "f4") {
+      return { ok: true, name: "明细.xlsx", path: "/root/工作区/明细.xlsx", kind: "sheet", text: "", truncated: false, size: 1_402_331,
+        sheets: [
+          { name: "销量", rows: [["ASIN", "月销", "日期"], ["B0X1", 1234, "2026-12-01"], ["B0X2", 98.5, "2026-12-02"]],
+            total_rows: 1200, truncated: true, cols: 3, cols_truncated: false },
+          { name: "汇总", rows: [["合计", 1332.5]], total_rows: 1, truncated: false, cols: 2, cols_truncated: false },
+        ] };
+    }
+    if (id === "f6") {
+      return { ok: true, name: "汇报.pptx", path: "/root/工作区/汇报.pptx", kind: "slides", text: "", truncated: false, size: 40_331,
+        slides: [{ index: 1, title: "结论", texts: ["ACOS 降到 24%", "  否词 15 个"], notes: "讲 2 分钟" },
+                 { index: 2, title: "", texts: [], notes: "" }] };
+    }
+    if (id === "f7") {
+      const html = "<!doctype html><html><body><h1 id=t>静态</h1><script>document.getElementById('t').textContent='脚本跑了'</script></body></html>";
+      return { ok: true, name: "看板.html", path: "/root/工作区/看板.html", kind: "html", text: html, truncated: false, size: html.length };
+    }
     const text = id === "f2"
       ? "关键词,搜索量,转化率\ncamping chair,12800,4.1%\nfolding chair,9400,3.2%"
       : "# 广告复盘\n\n本周只动出价，不动结构。\n\n- ACOS 从 31% 降到 24%\n- 否掉 15 次点击 0 单的词\n";
@@ -1140,6 +1248,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       ...(new URLSearchParams(location.search).get("nocred") === "1"
         ? { alert_app_id: "", alert_app_secret: "" }
         : { alert_app_id: "cli_demo0336427e785d", alert_app_secret: "demo-secret" }),
+      // ?sorftime=1 —— 填了 Sorftime Key：连接中心才出「数据源接口健康」那块（e2e/source-health-fix.mjs）
+      ...(new URLSearchParams(location.search).get("sorftime") === "1" ? { sorftime_key: "••••", source_canary_enabled: true } : {}),
       alert_chat_id: "oc_demo7a0933a4af7e82980367a", alert_feishu_domain: "feishu",
       alert_webhook: "", alert_threshold: 80, alert_sustain: 5, alert_cooldown: 30,
       // 领星：凭证已配（secret 非空 = 界面显示"已配置，留空不改"）
@@ -1421,8 +1531,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 服务器监控 / 资讯 / 分析工具：字段名照抄各自的 response model。
   // 这三个页面此前在验证台里整页崩溃 —— 那是 mock 缺字段，不是页面坏了；
   // 但也说明它们在真实降级场景下同样脆弱（见 CHANGELOG 的加固条目）。
-  // AI 额度（components/quota）。四家的状态照 2026-12-09 本机真跑的结果摆：
-  // Claude 正常两个窗口、Codex 登录失效、Antigravity 只有周窗口、Grok 没登录 —— 正常 / 出错两种卡都要看得到。
+  // AI 额度（components/quota）。照 2026-12-15 本机真跑的结果摆：Claude 是全局智能体在用、有额度；Antigravity
+  // 周额度用完（以前它会霸着浮标）；DeepSeek 按量计费给余额和峰谷；Codex 登录失效、Grok 没登录（沉底）。
   // 账号是虚构的（真实账号是用户的私人邮箱）。时间按「现在」往后推，倒计时才是活的。
   ["/monitor/quota", () => {
     const now = Date.now() / 1000;
@@ -1430,19 +1540,29 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       ({ key, label, used_pct: used, left_pct: Math.round((100 - used) * 100) / 100, resets_at: now + inH * 3600, scope });
     return {
       providers: [
-        { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17,
+        { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17, in_use: true,
           windows: [win("session", "当前会话（5 小时）", 83, 2.6), win("weekly", "本周（全部模型）", 56, 129, "全部模型")],
           fetched_at: now - 420, took_ms: 4800 },
         { id: "codex", label: "Codex", status: "error", windows: [], left_pct: null, error_kind: "auth_expired",
           error: "Codex 的登录失效了", next_step: "在服务器终端运行 codex login 重新登录",
           raw: "failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; content-type=application/json; body={\"error\":{\"message\":\"Could not parse your authentication token. Please try signing in again.\"}}",
           fetched_at: now - 420, took_ms: 2700 },
-        { id: "antigravity", label: "Antigravity", status: "ok", plan: "", account: "", left_pct: 45.11,
-          windows: [win("weekly:gemini models", "本周 · Gemini Models", 54.89, 150.8, "Gemini 4 Hydrogen")],
+        { id: "antigravity", label: "Antigravity", status: "ok", plan: "", account: "", left_pct: 0,
+          windows: [win("weekly:gemini models", "本周 · Gemini Models", 100, 9.4, "Gemini 4 Hydrogen")],
           fetched_at: now - 420, took_ms: 5700 },
         { id: "grok", label: "Grok", status: "error", windows: [], left_pct: null, error_kind: "not_logged_in",
           error: "Grok 没登录", next_step: "在服务器终端运行 grok login", raw: "Authentication required",
           fetched_at: now - 420, took_ms: 8300 },
+        // 与 quota/providers/deepseek.py 同形（余额是数字、峰谷表照官方定价页）
+        { id: "deepseek", label: "DeepSeek", status: "no_quota", plan: "按量计费", windows: [], left_pct: null,
+          balance: [{ currency: "CNY", total: 3.4, granted: 0, topped_up: 3.4 }], balance_ok: true,
+          tariff: { tz_offset_h: 8, tz_label: "北京时间", weekdays: [0, 1, 2, 3, 4], peak: [[540, 720], [840, 1080]],
+                    peak_label: "高峰", off_label: "空闲", off_note: "半价",
+                    note: "北京时间工作日 9–12 点、14–18 点是高峰，其余时间（含周末）空闲、半价。法定节假日全天也是空闲价，这里没排节假日。" },
+          fetched_at: now - 420, took_ms: 600 },
+        // 没装的不显示
+        { id: "nowhere", label: "Nowhere", status: "error", windows: [], left_pct: null, error_kind: "not_installed",
+          error: "本机没装 Nowhere", fetched_at: now - 420, took_ms: 1 },
       ],
       refreshed_at: now - 420, next_at: now + 23 * 60, auto: true, thresholds: [20, 10, 5], interval_min: [20, 40],
       low: [{ provider: "claude", key: "session", threshold: 20 }],
@@ -2177,9 +2297,18 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/automation/steps/", (url: string) => {
     const id = decodeURIComponent(url.split("/automation/steps/")[1]?.split(/[/?]/)[0] || "");
     if (url.includes("/live")) return { report: AUTO_REPORT };
+    if (url.includes("/insight")) return AUTO_INSIGHT(id);
     return AUTO().steps.find((x) => x.id === id) || AUTO().steps[0];
   }],
   ["/automation/overview", () => AUTO()],
+  // 旧格式（流式生成、存整段 Markdown）的历史记录各给一条：点开走的是另一套报告视图，要有收起按钮
+  ["/market/history", () => [...[["wireless earbuds", 0.3], ["led desk lamp", 26], ["B0D1TM82LK", 50], ["air fryer liners", 72], ["yoga block", 200], ["camping lantern", 900]]
+    .map(([q, h], i) => ({ id: "oldx" + i, mode: String(q).startsWith("B0") ? "asin" : "keyword", query: q, marketplace: i % 3 ? "US" : "DE", provider: "deepseek",
+      data_source: i % 2 ? "xiyou" : "sorftime", elapsed_s: 30 + i * 7, ts: Date.now() - Number(h) * 3600_000, report: `## ${q}\n\n示例报告。` })), { id: "old1", mode: "keyword", query: "folding camping chair", marketplace: "US", provider: "deepseek", data_source: "sorftime",
+    elapsed_s: 48, ts: 1796000000000, report: "## 市场概况\n\n月搜索量约 12 万，头部 3 个品牌占 41%。\n\n## 竞争\n\n- 新品 90 天内进前 50 的有 6 个" }]],
+  ["/playbook/history", () => [{ id: "old2", mode: "keyword", query: "folding camping chair", marketplace: "US", price: "39.99", cost: "12", provider: "deepseek",
+    data_source: "sorftime", elapsed_s: 52, ts: 1796000000000, report: "## 推荐打法\n\n先打精准长尾，再放宽泛。" }]],
+  ["/automation/digest", () => AUTO_DIGEST()],
   // 连接中心。**五张卡故意各给一种状态**：已连接 / 出错（附下一步）/ 未连接 / 部分可用 /
   // 未选群 —— 全绿的话，出错条、未连接的引导语、市场数据每一家的结果都渲染不到。
   // ?cx=off：全新安装，五张全是「未连接」。
@@ -2199,6 +2328,12 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return {};
   }],
   ["/global-agent", () => GA_VIEW()],
+  // 更多命令行智能体（ADR-0081）：预设里装了两家（一家已接入），一家没装
+  ["/global-agent-custom", { presets: [
+    { key: "gemini", id: "cli-gemini", label: "Gemini CLI", bin: "gemini", home: "https://github.com/google-gemini/gemini-cli", installed: true, enabled: true },
+    { key: "qwen", id: "cli-qwen", label: "Qwen Code", bin: "qwen", home: "https://github.com/QwenLM/qwen-code", installed: true, enabled: false },
+    { key: "opencode", id: "cli-opencode", label: "opencode", bin: "opencode", home: "https://opencode.ai", installed: false, enabled: false },
+  ], custom: [] }],
   // 任务台模型位（与后端 global_agent.console_brief 同形）：跟着 GA.current 变，验「切了智能体模型位马上变」
   ["/ivyea-agent/console/agent", () => {
     const cur = GA_VIEW().items.find((r) => r.selected)!;
@@ -2209,9 +2344,18 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/health", { version: "1.6.1" }],
 ];
 
+const VIDEO_POLLS: Record<string, number> = {};
+const VIDEO_JOB = (id: string) => ({
+  id, name: "复现录屏.mp4", status: "queued", step: "排队", error: "", duration: 72, width: 1280, height: 720, has_audio: true,
+  frames: [0.5, 9.3, 31.0, 58.2].map((t) => ({ t, url: "/ivyea-logo.png?f=" + t })), transcript_chars: 0,
+  transcriber: "siliconflow", asr_note: "", look_error: "", dossier: "", source_url: `/api/media/video/${id}/source`,
+});
+
 /** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
 const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
-             models: {} as Record<string, string> };
+             models: {} as Record<string, string>,
+             // ?ga=unready：IvyeaAgent 还没配模型（新用户 / 首启向导的样子），全局智能体卡里就地展开它的设置
+             ivyeaUnready: new URLSearchParams(location.search).get("ga") === "unready" };
 
 // AI 命令行多账号（components/quota/AccountsSection）。三个虚构账号：当前在用的快见底、一个剩得多（会被建议切过去）、
 // 一个登录失效。切换 / 添加都会改这份状态，点下去能看到真实的界面变化。?accts=0 = 还没添加过账号。
@@ -2235,7 +2379,10 @@ const ACCT = (() => {
   return { active: limit ? "e5f6a7b8" : "a1b2c3d4", rows, auto: false, at: 5, resume: true, hook: false,
            last: (limit ? { from: "a1b2c3d4", to: "e5f6a7b8", at: now - 120, auto: true, reason: "ab***@example.com 额度用完了",
                             from_label: "ab***@example.com", to_label: "二号", reverted: false } : {}) as any,
-           empty: new URLSearchParams(location.search).get("accts") === "0" };
+           empty: ["0", "real"].includes(new URLSearchParams(location.search).get("accts") || ""),
+           // ?accts=real：2026-12-15 维护者截图的样子 —— Claude、Antigravity 都是终端里登录的、库里没有号；
+           // Codex 原来没登录，在这里添加账号（设备码，第一次轮询就登录完），登上的是免费版，只有一个用完了的 30 天窗口
+           real: new URLSearchParams(location.search).get("accts") === "real", codex: [] as any[] };
 })();
 
 function ACCT_VIEW() {
@@ -2248,8 +2395,11 @@ function ACCT_VIEW() {
     providers: [{ id: "claude", label: "Claude Code", unsupported: "", live: { label: "ab***@example.com", managed: !ACCT.empty },
                   accounts: rows.sort((a, b) => Number(b.active) - Number(a.active)), active: act?.id || null,
                   last_switch: ACCT.last, suggest, login_kind: "code", terminal_hook: ACCT.hook },
-                { id: "codex", label: "Codex", unsupported: "", live: null, accounts: [], active: null,
-                  last_switch: {}, suggest: null, login_kind: "device", terminal_hook: null }],
+                { id: "codex", label: "Codex", unsupported: "", live: ACCT.codex.length ? { label: ACCT.codex[0].label, managed: true } : null,
+                  accounts: ACCT.codex, active: ACCT.codex[0]?.id || null,
+                  last_switch: {}, suggest: null, login_kind: "device", terminal_hook: null },
+                ...(ACCT.real ? [{ id: "antigravity", label: "Antigravity", unsupported: "", live: { label: "lx***@example.com", managed: false },
+                                   accounts: [], active: null, last_switch: {}, suggest: null, login_kind: "code", terminal_hook: null }] : [])],
     auto_switch: ACCT.auto, switch_at: ACCT.at, resume: ACCT.resume,
     refreshed_at: Date.now() / 1000 - 300, next_at: 0, logins_open: 0,
   };
@@ -2266,11 +2416,15 @@ function GA_VIEW() {
     model_override: GA.models[id] || "", shared_layer: id === "ivyea" ? true : null, ...over,
   });
   const items = [
-    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash", capabilities: caps(true, true) }),
+    row("ivyea", "IvyeaAgent", { version: "1.16.12", model: "deepseek-flash", provider: "DeepSeek",
+                                 settings_panel: "ivyea-agent", capabilities: caps(true, true),
+                                 ...(GA.ivyeaUnready ? { ready: false, problem: "IvyeaAgent 还没配主脑模型", problem_kind: "setup",
+                                                         model: "", provider: "", fix: "系统配置 → IvyeaAgent 设置 → 模型" } : {}) }),
     row("claude", "Claude Code", { version: "2.1.337", account: "Claude 账号" }),
     row("codex", "Codex", { version: "0.142.5", logged_in: false, ready: false,
                             problem: "装好了，还没登录", fix: "在服务器终端运行 codex login" }),
     row("antigravity", "Antigravity", { version: "1.5.27" }),
+    row("grok", "Grok", { version: "1.0.112", model: "grok-4.7" }),
     row("hermes", "Hermes", { installed: false, ready: false, path: "", problem: "没安装", fix: "按 Hermes 官方说明安装",
                               capabilities: caps(false) }),
   ];
@@ -2288,7 +2442,7 @@ function CONNS() {
     id, name, pitch, state: "off", summary: "", detail: "", kind: "", kind_label: "", next: "", checked_at: 0,
   });
   const items = [
-    base("ai", "AI 模型", "全站 AI 都靠它：任务台、分析、写文案"),
+    base("ai", "全局智能体", "全站 AI 都跟它走：任务台、分析、写文案"),
     base("lingxing", "领星", "广告、利润、库存数据从这里来"),
     base("amazon", "亚马逊官方 API", "库存、订单、广告的一手数据"),
     base("market", "市场数据", "Sorftime / SIF / 卖家精灵，做选品和调研"),
@@ -2296,7 +2450,8 @@ function CONNS() {
     base("feishu", "飞书", "告警、巡检卡片、在飞书里点按钮审批"),
   ] as Record<string, unknown>[];
   if (fresh) return items;
-  Object.assign(items[0], { state: "ok", summary: "DeepSeek · deepseek-v4-flash", detail: "回复正常，用时 1.4 秒", checked_at: t });
+  const cur = GA_VIEW().items.find((r) => r.selected)!;
+  Object.assign(items[0], { state: "ok", summary: [cur.label, cur.model].filter(Boolean).join(" · "), detail: "回复正常，用时 1.4 秒", checked_at: t });
   Object.assign(items[1], { state: "error", kind: "auth", kind_label: "凭证错误", checked_at: t,
     next: "AppID / AppSecret 不对或已在领星后台被重置：到领星 ERP → 设置 → 开放接口核对后重新填。",
     detail: "令牌接口错误 2001013: authentication failed" });
@@ -2336,6 +2491,12 @@ function AUTO() {
     params: [], muted: [], pending_items: [], ...extra,
   });
   const scan = run("r1", "act", AUTO_REPORT.headline, 3 * 3600, 2, AUTO_REPORT);
+  // 类目扫描给一串历史：清单上的小走势、运行记录页、走势页都要有东西可画（数量起伏 + 两次失败）
+  const SCAN_COUNTS = [5, 6, 4, -1, 7, 8, 6, 3, -1, 4, 3, 2];
+  const scanRuns = [scan, ...SCAN_COUNTS.slice(1).map((c, i) => c < 0
+    ? run("r1-" + i, "error", "没跑成：Sorftime 超时", (i + 1) * 86400 + 3 * 3600)
+    : run("r1-" + i, "act", `${c} 个词值得看`, (i + 1) * 86400 + 3 * 3600, c))];
+  const trendOf = (rs: any[]) => [...rs].reverse().map((r) => ({ count: r.count, verdict: r.verdict }));
   const patrol = run("r2", "nodata", "领星这几个店铺昨天没有广告数据", 5 * 3600);
   const bad = run("r3", "error", "没跑成：领星凭证错误", 6 * 3600);
   return {
@@ -2343,20 +2504,84 @@ function AUTO() {
       { id: "service", name: "售后" }, { id: "custom", name: "自己写的" }, { id: "sync", name: "数据同步" }],
     steps: [
       st("category_scan", "market", "schedule", "每日类目机会扫描", "在你监控的关键词里找搜索量涨、竞争还不高的细分词和新品。", "normal",
-        { when: "每天 08:00", cron: "0 8 * * *", last: scan, runs: [scan], task_id: "t0", params: [{ key: "min_volume", label: "月搜索量至少", value: 5000, min: 0, max: 1000000, unit: "" }] }),
+        { when: "每天 08:00", cron: "0 8 * * *", last: scan, runs: scanRuns, trend: trendOf(scanRuns.slice(0, 8)), task_id: "t0", params: [{ key: "min_volume", label: "月搜索量至少", value: 5000, min: 0, max: 1000000, unit: "" }] }),
       st("category_weekly", "market", "schedule", "每周类目周报", "监控的关键词和竞品上周有什么变化。", "normal", { when: "每周一 09:00", running: true, stoppable: true, progress: "正在看第 2 / 3 个词" }),
       st("listing_watch", "market", "schedule", "自有 Listing 变动监控", "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", "off", { when: "每天 10:00" }),
-      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "normal", { when: "每天 09:00", last: patrol, runs: [patrol] }),
+      st("ad_patrol", "ads", "schedule", "每日广告巡检", "找出昨天花费高、没出单、超预算的活动和词。", "normal", { when: "每天 09:00", last: patrol, runs: [patrol, run("r2b", "act", "3 个活动 ACOS 破位", 29 * 3600, 3), run("r2c", "act", "5 个活动 ACOS 破位", 53 * 3600, 5)],
+        trend: [{ count: 5, verdict: "act" }, { count: 3, verdict: "act" }, { count: 0, verdict: "nodata" }] }),
       st("neg_cleanup", "ads", "neg", "否词周清理", "规则引擎找出点击够多却 0 单的词，建否词工单。", "trial", { writes: true, mode: "trial", when: "每周一 10:00", pending: 3,
         pending_items: [{ title: "否词 · cheap folding stool", link: "/store?tab=tickets", at: t - 3600 }] }),
       st("lx_advisory", "ads", "flag", "领星自动建议", "每周按广告数据出调预算 / 暂停建议。", "stopped", { when: "每周一 09:00" }),
-      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "error", { when: "每天 08:30", last: bad, runs: [bad], error: "领星凭证错误" }),
+      st("stock_alert", "inventory", "schedule", "每日库存预警", "快断货、该补货、压库龄的 SKU。", "error", { when: "每天 08:30", last: bad, runs: [bad], error: "领星凭证错误",
+        trend: [{ count: 2, verdict: "act" }, { count: 0, verdict: "error" }, { count: 0, verdict: "error" }] }),
       st("mail_sync", "service", "flag", "买家来信分类", "收亚马逊买家消息并分类。", "normal", { when: "每 5 分钟", pending: 2, last_at: t - 120 }),
       st("bi_sync", "sync", "flag", "经营分析同步", "每天把领星的销售、广告、利润存到本机。", "off", { blocked: "先连领星", toggle: false, runnable: false }),
     ],
     header: { running: [{ label: "每周类目周报", link: "/automation?step=category_weekly", progress: "正在看第 2 / 3 个词" }], running_count: 1,
       enabled: 6, act: 1, done_today: 9, pending: 6, pending_by: { approvals: 1, tickets: 3, mail: 2 } },
     generated_at: t,
+  };
+}
+
+/** 自动化总览（/automation/digest）：四块都给内容，空态另由 ?digest=empty 验 */
+function AUTO_DIGEST() {
+  const t = Date.now() / 1000;
+  const empty = new URLSearchParams(location.search).get("digest") === "empty";
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0);
+  const at = (d: number, h: number, m = 0) => day0.getTime() / 1000 + d * 86400 + h * 3600 + m * 60;
+  return {
+    todo: empty ? [] : [
+      { step: "category_scan", step_name: "每日类目机会扫描", run_id: "r1", id: "i1", title: "camping chair lightweight：搜索量 30 天涨 42%，头部只有 3 个品牌",
+        level: "high", why: "", streak: 4, is_new: false, actions: 1, at: t - 3 * 3600, stale: false },
+      { step: "ad_patrol", step_name: "每日广告巡检", run_id: "r2b", id: "i2", title: "露营椅自动-宽泛：花费 $86 零成交", level: "high", why: "", streak: 1, is_new: true, actions: 1, at: t - 14 * 86400, stale: true },
+      { step: "category_scan", step_name: "每日类目机会扫描", run_id: "r1", id: "i3", title: "新面孔 B0NEWASIN1：上架 40 天，评论 12 条，BSR 进前 500", level: "mid", why: "", streak: 2, is_new: false, actions: 1, at: t - 3 * 3600, stale: false },
+    ],
+    live: empty ? [] : [{ step: "asin_alert", step_name: "ASIN 异动", headline: "近 7 天 17 处异动，3 处是自有", count: 17 }],
+    upcoming: empty ? [] : [
+      { step: "stock_alert", name: "每日库存预警", at: at(1, 8, 30) }, { step: "category_scan", name: "每日类目机会扫描", at: at(1, 8) },
+      { step: "ad_patrol", name: "每日广告巡检", at: at(1, 9) }, { step: "category_scan", name: "每日类目机会扫描", at: at(2, 8) },
+      { step: "ad_patrol", name: "每日广告巡检", at: at(2, 9) }, { step: "neg_cleanup", name: "否词周清理", at: at(6, 10) },
+    ].sort((a, b) => a.at - b.at),
+    continuous: empty ? [] : [{ step: "mail_sync", name: "买家来信分类", when: "每 5 分钟" }],
+    health: empty ? [] : [
+      { step: "category_scan", name: "每日类目机会扫描", runs: 12, done: 10, failed: 2, skipped: 0, success_rate: 0.833, avg_seconds: 48, fail_streak: 0, last_error: null,
+        trend: [4, 3, 2, -1, 4, 3, 6, 8, 7, -1, 4, 6].map((c) => ({ count: Math.max(c, 0), verdict: c < 0 ? "error" : "act" })) },
+      { step: "stock_alert", name: "每日库存预警", runs: 3, done: 1, failed: 2, skipped: 0, success_rate: 0.333, avg_seconds: 12, fail_streak: 2,
+        last_error: { at: t - 6 * 3600, message: "领星凭证错误" }, trend: [{ count: 2, verdict: "act" }, { count: 0, verdict: "error" }, { count: 0, verdict: "error" }] },
+    ],
+    idle: [
+      { step: "listing_watch", name: "自有 Listing 变动监控", desc: "标题、主图、价格、Buy Box 被改或被跟卖时提醒。", lane: "market", blocked: "" },
+      { step: "lx_advisory", name: "领星自动建议", desc: "每周按广告数据出调预算 / 暂停建议。", lane: "ads", blocked: "" },
+      { step: "bi_sync", name: "经营分析同步", desc: "每天把领星的销售、广告、利润存到本机。", lane: "sync", blocked: "先连领星" },
+    ],
+    generated_at: t,
+  };
+}
+
+/** 一个环节的走势 / 台账 / 健康（/automation/steps/{id}/insight）：拿 AUTO() 里它的运行记录现算 */
+function AUTO_INSIGHT(id: string) {
+  const s: any = AUTO().steps.find((x: any) => x.id === id);
+  if (!s || !s.runs?.length) return { has_runs: false };
+  const rs = [...s.runs].reverse();
+  const done = rs.filter((r: any) => r.status === "done"), failed = rs.filter((r: any) => r.status === "error");
+  const day = 86400, now = Date.now() / 1000;
+  return {
+    has_runs: true,
+    trend: rs.map((r: any, i: number) => ({ id: r.id, at: r.at, status: r.status, verdict: r.verdict, count: r.count, new: r.count ? (i % 3) : 0, gone: i % 4 === 1 ? 2 : 0, seconds: 30 + i * 3 })),
+    health: { runs: rs.length, done: done.length, failed: failed.length, skipped: 0, success_rate: rs.length ? done.length / (done.length + failed.length) : null,
+              avg_seconds: 48, fail_streak: rs[rs.length - 1]?.status === "error" ? 1 : 0, last_error: failed.length ? { at: failed[failed.length - 1].at, message: "Sorftime 超时" } : null },
+    ledger: {
+      runs: done.length, since: rs[0].at, muted: 1, resolved_total: 4,
+      open: [
+        { id: "i1", title: "camping chair lightweight：搜索量 30 天涨 42%，头部只有 3 个品牌", level: "high", group: "", why: "", first_at: now - 9 * day, last_at: now - 3 * 3600, times: 7, streak: 4, run_id: "r1" },
+        { id: "i3", title: "新面孔 B0NEWASIN1：上架 40 天，评论 12 条，BSR 进前 500", level: "mid", group: "", why: "", first_at: now - 2 * day, last_at: now - 3 * 3600, times: 2, streak: 2, run_id: "r1" },
+        { id: "i4", title: "folding stool for camping：竞价两周涨 18%", level: "low", group: "", why: "", first_at: now - 3 * 3600, last_at: now - 3 * 3600, times: 1, streak: 1, run_id: "r1" },
+      ],
+      resolved: [
+        { id: "i5", title: "beach chair heavy duty：头部集中度降到 38%", level: "mid", group: "", why: "", first_at: now - 11 * day, last_at: now - 4 * day, times: 5, run_id: "r1-2", resolved_at: now - 3 * day },
+        { id: "i6", title: "camping table：月搜索量回落到 1.2 万", level: "low", group: "", why: "", first_at: now - 8 * day, last_at: now - 6 * day, times: 2, run_id: "r1-5", resolved_at: now - 5 * day },
+      ],
+    },
   };
 }
 
@@ -2518,7 +2743,14 @@ export function installMockApi(): void {
         ? ((ACCT.hook = !!body.on), ACCT_VIEW())
         : /^\/monitor\/accounts\/codex\/login$/.test(full) && post
         ? (body.login_id
-            ? { ...ACCT_VIEW(), pending: true }
+            ? (ACCT.real
+                ? (() => { const now = Date.now() / 1000;
+                           ACCT.codex = [{ id: "c0de0001", name: "", label: "cr***@example.com", email: "cr***@example.com", active: true,
+                                           added_at: now, quota_at: now, usable_left: 0, limited_until: null,
+                                           quota: { id: "codex", label: "Codex", status: "ok", plan: "Free", left_pct: 0, fetched_at: now,
+                                                    windows: [{ key: "d30", label: "30 天窗口", used_pct: 100, left_pct: 0, resets_at: now + 86400 * 20, scope: "" }] } }];
+                           return { ...ACCT_VIEW(), added: "c0de0001", same_as_live: false, activated: true }; })()
+                : { ...ACCT_VIEW(), pending: true })
             : { login_id: "demo-device", kind: "device", url: "https://auth.openai.com/codex/device", user_code: "3H8O-7X9YU",
                 hint: "登录页说不支持设备码登录的话，先到 ChatGPT 的「设置 → 安全」里打开 Codex 的设备码授权。" })
         : /^\/monitor\/accounts\/[a-z]+\/login$/.test(full) && post
@@ -2598,6 +2830,22 @@ export function installMockApi(): void {
             detail: lxOff ? "领星集成未启用（总开关关闭）" : "领星接口超时（504 upstream）" } },
         });
       }
+    }
+    if (full.startsWith("/preview/web")) {
+      let body: any = {};
+      try { body = JSON.parse(String((config as any).data || "{}")); } catch { /* 非 JSON */ }
+      return { data: botsExtraMock(full, String((config as any).method || "get").toLowerCase(), body),
+               status: 200, statusText: "OK", headers: {}, config } as never;
+    }
+    if (full.startsWith("/bots/")) {
+      // Bot 中控台：有状态的假后端（harness/mockBots.ts）
+      let body: any = {};
+      try { body = JSON.parse(String((config as any).data || "{}")); } catch { /* 非 JSON */ }
+      const params = (config as any).params;
+      const url = full + (params ? "?" + new URLSearchParams(Object.entries(params)
+        .filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString() : "");
+      return { data: botsMock(url, String((config as any).method || "get").toLowerCase(), body),
+               status: 200, statusText: "OK", headers: {}, config } as never;
     }
     return reply(config);
   };

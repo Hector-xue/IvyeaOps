@@ -12,7 +12,7 @@
  * 这一页把两边都标明来源分区列出，不再让人以为只有一套。
  */
 import Icon from "../../components/Icon";
-import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented, Skeleton } from "../../components/ds";
+import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -39,12 +39,12 @@ import {
   type IvyeaSkillInfo,
 } from "../../api/ivyeaAgentAdmin";
 import { agentSyncRun, agentSyncStatus, type AgentSyncStatus } from "../../api/skill";
-import { getSettings, patchSettings } from "../../api/settings";
 import { marketBrowse, marketStatus, type MarketItem } from "../../api/client";
 import { errText } from "../../lib/errText";
 import { APPROVAL_MODES, approvalLabel, type ApprovalWire } from "../../lib/approvalModes";
 import CommunityMarket from "./CommunityMarket";
-import { openSettings } from "../../lib/settingsNav";
+import RosterTable from "../bots/RosterTable";
+import { AuthTab, SourceRoutes, TableCard } from "./capabilities/DataSources";
 
 // Skill 中心那三块并进来了。**懒加载**：它们加起来 1500+ 行（还带代码编辑器和文件树），
 // 直接 import 会把能力市场的首屏包一起拖大，而多数人打开这一页是去看社区市场的。
@@ -66,7 +66,7 @@ const TABS: { key: Tab; icon: string; label: string; hint: string }[] = [
   { key: "community", icon: "⬢", label: "社区市场", hint: "别人做好的方法，装过来就能用" },
   { key: "skills", icon: "✦", label: "技能", hint: "把好方法固化成可复用的流程" },
   { key: "mcp", icon: "⚑", label: "MCP", hint: "让 Agent 连得上工具和数据" },
-  { key: "agents", icon: "◉", label: "智能体", hint: "预设打法与可选 provider" },
+  { key: "agents", icon: "◉", label: "智能体", hint: "Bot 名册、预设打法、主脑可接的模型" },
   { key: "auth", icon: "🔑", label: "授权", hint: "数据源密钥的接入状态" },
 ];
 
@@ -380,7 +380,7 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
         {loading ? <div className="skeleton line lg" /> : rows.length === 0 ? (
           <Empty>还没有配置 MCP 服务器。在「系统配置 → 数据源」填好密钥会自动同步进来，也可以在这里手动加。</Empty>
         ) : (
-          <table className="dsx-table capx-tcard">
+          <TableCard>
             <thead>
               <tr><th>名称</th><th>传输</th><th>地址 / 命令</th><th>免审批</th><th>来源</th><th /></tr>
             </thead>
@@ -398,7 +398,7 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </TableCard>
         )}
 
         {isAdmin && (
@@ -445,6 +445,11 @@ function McpTab({ isAdmin }: { isAdmin: boolean }) {
             <Button icon="plus" onClick={() => setOpen(true)}>添加 MCP 服务器</Button>
           )
         )}
+      </Section>
+
+      <Section title="数据源怎么到智能体手里"
+               sub="在「系统配置 → 数据源」接好的都在这里，包括自己接的（Helium 10、西柚等）。内置智能体就是 IvyeaAgent。密钥都留在 IvyeaOps，自己接的数据源经上面那台 ivyea-ops 中转，不抄进各家智能体的配置">
+        <SourceRoutes />
       </Section>
 
       <Section title="Claude Code 的 MCP" sub="~/.claude.json · 只读展示，供对照；在「外部智能体」板块里管理">
@@ -521,7 +526,7 @@ function PresetsSection() {
         <Card><EmptyState compact icon="goal" title="还没有预设" desc="把常跑的活存成一条：技能 + 审批档位 + 工作区 + 人设，下次在任务台点一下就位。" /></Card>
       )}
       {rows.length > 0 && (
-        <table className="dsx-table capx-tcard">
+        <TableCard>
           <thead><tr><th>名称</th><th>人设</th><th>技能</th><th>审批</th><th>工作区</th><th /></tr></thead>
           <tbody>
             {rows.map((r) => (
@@ -537,7 +542,7 @@ function PresetsSection() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </TableCard>
       )}
 
       {adding ? (
@@ -582,24 +587,42 @@ function PresetsSection() {
   );
 }
 
-function AgentsTab() {
+/**
+ * 智能体 tab：① Bot 名册（本机能干活的每一家，中控台按它派活）② 预设打法 ③ 主脑可接的模型服务商。
+ *
+ * ③ 原来是这一页的主体（二十多张卡），但它们**不是**一个个智能体，只是 IvyeaAgent 主脑能切换的
+ * 模型来源，用户看了不知道拿它干嘛 —— 收进默认折叠的一块，标题直接说清是什么。
+ */
+function AgentsTab({ isAdmin }: { isAdmin: boolean }) {
   const [providers, setProviders] = useState<any[]>([]);
   const [active, setActive] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [showProviders, setShowProviders] = useState(false);
 
   useEffect(() => {
+    if (!showProviders) return;
     let alive = true;
     ivyeaModelProviders()
       .then((d) => { if (alive) { setProviders(d?.providers || []); setActive(d?.active || null); } })
       .catch(() => void 0)
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, []);
+  }, [showProviders]);
 
   return (
     <>
+      <Section title="Bot 名册" sub="本机能干活的每一家智能体，加上直接调 ops 功能的程序 Bot。Bot 中控台按这里的状态和角色派活">
+        <RosterTable isAdmin={isAdmin} />
+      </Section>
       <PresetsSection />
-      {loading ? <div className="skeleton line lg" /> : (
+      <section className="capx-section">
+        <button type="button" className="capx-fold" aria-expanded={showProviders} onClick={() => setShowProviders(!showProviders)}>
+          <Icon name={showProviders ? "chev-down" : "chev-right"} size={14} />
+          <span>IvyeaAgent 主脑可以接的模型服务商</span>
+          <em>不是独立的智能体，是 IvyeaAgent 换「大脑」时能选的来源；切换和填密钥在「系统配置」</em>
+        </button>
+      </section>
+      {showProviders && (loading ? <div className="skeleton line lg" /> : (
       <Section title="主脑与可选 provider" sub={`${providers.length} 个 provider · 在「系统配置」里切换和填密钥`}>
       {active && (
         <div className="cap-active">
@@ -637,57 +660,8 @@ function AgentsTab() {
         })}
       </div>
       </Section>
-      )}
+      ))}
     </>
-  );
-}
-
-// ── 授权 ─────────────────────────────────────────────────────────────────────
-const DATA_SOURCES: { key: string; label: string; note: string }[] = [
-  { key: "sorftime_key", label: "Sorftime", note: "市场调研 / 关键词 / 类目数据" },
-  { key: "sellersprite_key", label: "卖家精灵", note: "选品与流量词数据" },
-  { key: "sif_key", label: "SIF", note: "补充数据源" },
-  { key: "lingxing_mcp_key", label: "领星 ERP", note: "店铺与广告数据（写操作另有开关）" },
-];
-
-function AuthTab() {
-  const navigate = useNavigate();
-  const [settings, setSettings] = useState<Record<string, any> | null>(null);
-  const [secretKeys, setSecretKeys] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let alive = true;
-    getSettings()
-      .then((d) => { if (alive) { setSettings(d.settings as any); setSecretKeys(d.secret_keys || []); } })
-      .catch(() => void 0)
-      .finally(() => alive && setLoading(false));
-    return () => { alive = false; };
-  }, []);
-
-  if (loading) return <Card><Skeleton rows={4} /></Card>;
-
-  return (
-    <Card flush title="数据源授权" desc="只读状态。密钥统一在「系统配置 → 数据源」填写，避免两处都能改"
-          actions={<Button icon="settings" onClick={() => openSettings()}>去系统配置填密钥</Button>}>
-      <table className="dsx-table">
-        <thead><tr><th>数据源</th><th>用途</th><th>状态</th></tr></thead>
-        <tbody>
-          {DATA_SOURCES.map((d) => {
-            // 后端把已设置的密钥列在 secret_keys 里（值本身不回传）；
-            // 老版本没有这个字段时退回看 settings 里有没有非空值。
-            const configured = secretKeys.includes(d.key) || !!String((settings || {})[d.key] || "").trim();
-            return (
-              <tr key={d.key}>
-                <td><b>{d.label}</b></td>
-                <td className="muted">{d.note}</td>
-                <td>{configured ? <Pill tone="good" dot>已接入</Pill> : <Pill>未配置</Pill>}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Card>
   );
 }
 
@@ -723,7 +697,7 @@ function CapabilitiesInner() {
         {active === "community" && <CommunityMarket embedded />}
         {active === "skills" && <SkillsTab canRunSkillHub={canMarket} />}
         {active === "mcp" && <McpTab isAdmin={isAdmin} />}
-        {active === "agents" && <AgentsTab />}
+        {active === "agents" && <AgentsTab isAdmin={isAdmin} />}
         {active === "auth" && <AuthTab />}
       </div>
     </div>

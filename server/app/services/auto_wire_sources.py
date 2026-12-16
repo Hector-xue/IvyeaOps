@@ -14,11 +14,22 @@ import asyncio
 import logging
 from typing import Any, Dict, Optional
 
+# 自动接成的 id 只在总清单登记一处
+from app.services.source_builtins import BY_ID as _CATALOG
+
 logger = logging.getLogger("ivyea.services.auto_wire_sources")
 
-SIF = {"id": "sif-mcp", "name": "SIF", "url": "https://mcp.sif.com/mcp", "transport": "http"}
+SIF = {"id": _CATALOG["sif"].custom_id, "name": "SIF", "url": "https://mcp.sif.com/mcp", "transport": "http"}
 _SAMPLE = {"sample_keyword": "yoga mat", "sample_asin": "B0BDHWDR12", "marketplace": "US"}
 _running: Dict[str, "asyncio.Task"] = {}
+
+
+def _sync_relay() -> None:
+    try:
+        from app.services.hermes_config_sync import sync_agent_relay
+        sync_agent_relay()
+    except Exception:  # noqa: BLE001 —— 旁路
+        logger.warning("IvyeaAgent 数据源中转同步失败", exc_info=True)
 
 
 def _summary(report: Dict[str, Any]) -> str:
@@ -37,7 +48,8 @@ async def wire_sif(key: str) -> Optional[Dict[str, Any]]:
 
     key = (key or "").strip()
     if not key:
-        registry.delete(registry.full_id(SIF["id"]))
+        if registry.delete(registry.full_id(SIF["id"])):
+            _sync_relay()
         return None
     cfg = registry.hydrate({**SIF, "enabled": True, "auth": {"mode": "auto", "value": key}})
     try:
@@ -53,6 +65,7 @@ async def wire_sif(key: str) -> Optional[Dict[str, Any]]:
     source = {**out["source"], "note": _summary(report)}
     if source.get("capabilities"):
         registry.save(source)
+        _sync_relay()
     logger.info("SIF 自动接入：%s", source["note"])
     return report
 

@@ -100,14 +100,11 @@ html[data-family="zhumo"] .content .dsx-title:not(#zm)::before {
   background: var(--zm-vermilion); margin-right: 10px; vertical-align: .18em;
 }
 html[data-family="zhumo"] .content .dsx-head-meta:not(#zm) { font-size: 12px !important; color: var(--x-ink-3) !important; }
-/* 浏览器标签（browser-tabs.css）：标签条淡灰，选中的那张标签和白卡同色 */
-/* 页头是不透明的底色（不做淡灰标签条）：标签条一染色，它左端和侧栏白卡之间那一小块就露出一道接缝。
-   选中的标签和下面的页面同色（底色），靠描边 + 两只脚和底线接起来 —— 这才是「从页面里长出来」。 */
+/* 页头整行是一张白卡、标签透明：在 zhumo-head.css（2026-12-15，取代浏览器式标签在朱墨里的样子）。
+   这里只留页头吸顶那一条的底色：不透明的点阵灰，滚上去的内容不会从卡片四周透出来。 */
 html[data-family="zhumo"] .content .dsx-head:not(#zm) {
   background: var(--x-canvas) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
 }
-html[data-family="zhumo"] .content .dsx-head.has-tabs:not(#zm) { --bt-page: var(--x-card); --bt-strip: var(--x-canvas); --bt-line: var(--x-line-2); --bt-r: 12px; }
-html[data-family="zhumo"] .content .dsx-head.has-tabs .dsx-tab.on:not(#zm) { box-shadow: 0 -2px 8px -2px rgb(17 18 21 / .08) !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm) { color: var(--x-ink-3) !important; font-weight: 500 !important; }
 html[data-family="zhumo"] .content .dsx-tab:not(#zm):hover { color: var(--x-ink) !important; }
 html[data-family="zhumo"] .content .dsx-tab.on:not(#zm) { color: var(--x-ink) !important; font-weight: 600 !important; }
@@ -359,71 +356,4 @@ html[data-family="zhumo"] .ivyea-agent-panel .cc-composer:not(#zm) { border-radi
 html[data-family="zhumo"] .cc-send:not(#zm) { background: var(--zm-obsidian) !important; color: #fff !important; box-shadow: 0 6px 14px -6px rgb(17 18 21 / .5) !important; }
 html[data-family="zhumo"] .cc-send:not(#zm):disabled { background: #e3e5e9 !important; color: #9a9fa8 !important; box-shadow: none !important; }
 
-/* ── 13. 登录页 ──────────────────────────────────────────────────────────────
-   桌面：点阵灰底正中一张白卡；主按钮墨色胶囊。
-   手机（≤ 560px）：不缩一张卡悬在中间 —— 上半屏是点阵底上的品牌和标题，字段排成一块贴底的白色面板
-   （.login-fields，其他主题里它是 display: contents），输入框 48 高、16px 字（iOS 不放大页面）。
-   12-09 朱墨独立成家时尺寸 / 内边距留在了常春藤的 refine.css 里，这里自己写全。 */
-html[data-family="zhumo"] .login-wrap:not(#zm) {
-  background-color: var(--x-canvas) !important;
-  background-image: radial-gradient(var(--zm-dot) 1px, transparent 1.2px) !important;
-  background-size: 18px 18px !important;
-  min-height: 100vh; min-height: 100dvh; padding: 24px 16px !important; box-sizing: border-box;
-}
-html[data-family="zhumo"] .login-wrap:not(#zm)::before, html[data-family="zhumo"] .login-wrap:not(#zm)::after { display: none !important; }
-html[data-family="zhumo"] .login-box:not(#zm) {
-  width: min(400px, calc(100vw - 32px)); box-sizing: border-box; padding: 36px 36px 30px !important;
-  background: #ffffff !important; border: 0 !important; border-radius: 24px !important;
-  box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-lift) !important; backdrop-filter: none !important;
-}
-html[data-family="zhumo"] .login-box .login-brand:not(#zm) {
-  display: flex; align-items: center; font-size: 15px; font-weight: 700; color: var(--x-ink); gap: 8px; margin-bottom: 26px;
-}
-html[data-family="zhumo"] .login-box .login-brand img:not(#zm), html[data-family="zhumo"] .login-box .login-brand svg:not(#zm) { width: 24px; height: 24px; }
-html[data-family="zhumo"] .login-box h1:not(#zm) { font-size: 24px !important; line-height: 1.3 !important; font-weight: 700 !important; letter-spacing: 0 !important; color: var(--x-ink) !important; margin: 0 !important; }
-html[data-family="zhumo"] .login-box .login-sub:not(#zm) { font-size: 13.5px !important; color: var(--x-ink-3) !important; margin: 6px 0 26px !important; }
-html[data-family="zhumo"] .login-box label:not(#zm) {
-  font-family: var(--zm-mono); font-size: 11px !important; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--x-ink-3) !important; margin: 0 0 6px !important; display: block;
-}
-html[data-family="zhumo"] .login-box .inp:not(#zm) {
-  height: 42px !important; border-radius: 12px !important; border: 1px solid var(--x-line-2) !important; background: #fff !important;
-  padding: 0 14px !important; font-size: 14px !important; color: var(--x-ink) !important; box-shadow: none !important; margin-bottom: 16px !important;
-  width: 100%; box-sizing: border-box;
-}
-html[data-family="zhumo"] .login-box .inp:not(#zm):focus { border-color: var(--zm-obsidian) !important; box-shadow: var(--zm-ring) !important; outline: none !important; }
-html[data-family="zhumo"] .login-box button[type=submit]:not(#zm) {
-  width: 100%; height: 42px !important; border-radius: 999px !important; border: 0 !important; margin-top: 8px !important;
-  background: var(--zm-obsidian) !important; color: #fff !important; font-size: 15px !important; font-weight: 600 !important; letter-spacing: 0 !important;
-  box-shadow: 0 8px 18px -8px rgb(17 18 21 / .55) !important; display: inline-flex; align-items: center; justify-content: center;
-}
-html[data-family="zhumo"] .login-box button[type=submit]:not(#zm):hover:not(:disabled) { background: var(--zm-obsidian-2) !important; }
-html[data-family="zhumo"] .login-box button[type=submit]:not(#zm):disabled { background: #e3e5e9 !important; color: #9a9fa8 !important; box-shadow: none !important; opacity: 1 !important; }
-html[data-family="zhumo"] .login-box .err:not(#zm), html[data-family="zhumo"] .login-box .login-notice:not(#zm) {
-  margin: 0 0 12px !important; padding: 9px 12px !important; border-radius: 10px !important; font-size: 13px !important; line-height: 1.55;
-}
-html[data-family="zhumo"] .login-box .err:not(#zm) { color: var(--zm-vermilion-ink) !important; background: var(--zm-vermilion-soft) !important; border: 0 !important; }
-html[data-family="zhumo"] .login-box .login-switch:not(#zm) { margin-top: 18px; text-align: center; font-size: 13.5px; color: var(--x-ink-3); }
-html[data-family="zhumo"] .login-box .login-switch a:not(#zm) { color: var(--x-ink); font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: var(--zm-vermilion); text-underline-offset: 3px; }
-
-@media (max-width: 560px) {
-  html[data-family="zhumo"] .login-wrap:not(#zm) { display: flex !important; flex-direction: column; padding: 0 !important; }
-  html[data-family="zhumo"] .login-box:not(#zm) {
-    flex: 1; width: 100%; display: flex; flex-direction: column; padding: 0 !important;
-    background: transparent !important; border-radius: 0 !important; box-shadow: none !important;
-  }
-  html[data-family="zhumo"] .login-box .login-brand:not(#zm) { padding: calc(22px + env(safe-area-inset-top, 0px)) 24px 0; margin: 0; }
-  /* 标题和面板一起沉到下半屏，拇指够得着；上面留出点阵底 */
-  html[data-family="zhumo"] .login-box h1:not(#zm) { margin: auto 0 0 !important; padding: 40px 24px 0; font-size: 30px !important; }
-  html[data-family="zhumo"] .login-box .login-sub:not(#zm) { margin: 8px 0 0 !important; padding: 0 24px; font-size: 14px !important; }
-  html[data-family="zhumo"] .login-box .login-sub:not(#zm)::after {
-    content: ""; display: block; width: 24px; height: 3px; margin-top: 18px; border-radius: 2px; background: var(--zm-vermilion);
-  }
-  html[data-family="zhumo"] .login-box .login-fields:not(#zm) {
-    display: block; margin-top: 28px; padding: 28px 22px calc(26px + env(safe-area-inset-bottom, 0px));
-    background: #ffffff; border-radius: 28px 28px 0 0;
-    box-shadow: 0 0 0 1px var(--x-line), 0 -18px 40px -26px rgb(17 18 21 / .22);
-  }
-  html[data-family="zhumo"] .login-box .inp:not(#zm) { height: 48px !important; font-size: 16px !important; border-radius: 14px !important; }
-  html[data-family="zhumo"] .login-box button[type=submit]:not(#zm) { height: 50px !important; font-size: 16px !important; margin-top: 10px !important; }
-}
+/* ── 13. 登录页：搬到 zhumo-login.css（2026-12-15 重做，带动效，一整页自成一体）。 */

@@ -1,7 +1,8 @@
 """该不该切、切到谁 —— 纯函数，只看额度快照（quota.model.Snapshot.to_dict() 的形状）。
 
-「还能用多少」= 5 小时和本周（全部模型）两个窗口里剩得少的那个：哪个先见底，哪个说了算。
-只限某个模型的周窗口（如「本周 · Sonnet」）不算，它见底了换个模型还能用。
+「还能用多少」= 管整个号的窗口（5 小时、本周、Codex 免费版的 30 天……）里剩得少的那个：哪个先见底，哪个说了算。
+只限某个模型的周窗口（如「本周 · Sonnet」）不算，它见底了换个模型还能用；一个整号窗口都没有（Antigravity）就看最紧的。
+前端 components/quota/format.ts 的 accountWindows 是同一条规矩。
 """
 from __future__ import annotations
 
@@ -14,8 +15,12 @@ MARGIN = 10.0
 def usable_left(snap: Optional[Dict[str, Any]]) -> Optional[float]:
     if not snap or snap.get("status") != "ok":
         return None
-    lefts = [float(w.get("left_pct", 0)) for w in snap.get("windows") or []
-             if w.get("key") in ("session", "weekly")]
+    ws = [w for w in snap.get("windows") or [] if isinstance(w, dict)]
+    # 管整个号的窗口（键名不带「:」：5 小时、本周、Codex 免费版的 30 天……）用完了这个号就用不了；
+    # 只管某个模型的（weekly:sonnet only）不算。一个整号窗口都没有（Antigravity 全按模型分组）就看最紧的那个。
+    # 以前只认 session / weekly 两个名字：免费版 Codex 只有 30 天窗口，算成「不知道」，自动换号跳过它（2026-12-15）。
+    whole = [w for w in ws if ":" not in str(w.get("key") or "")]
+    lefts = [float(w.get("left_pct", 0)) for w in (whole or ws)]
     return min(lefts) if lefts else None
 
 

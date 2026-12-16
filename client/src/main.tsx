@@ -32,9 +32,16 @@ import "./styles/refine.css";
 // 朱墨（独立的一家，不借常春藤精装层）：调色板 + 全站外观，只认 [data-family="zhumo"]。见 zhumo-tokens.css 顶部。
 import "./styles/zhumo-tokens.css";
 import "./styles/zhumo-skin.css";
+import "./styles/zhumo-login.css";
 import "./styles/browser-tabs.css";
+// 朱墨的页头卡片（整行一张白卡、标签透明）：要排在浏览器式标签后面
+import "./styles/zhumo-head.css";
+import "./styles/automation.css";
 // Logo 跟主题配色（components/BrandLogo）
 import "./styles/brand-logo.css";
+// 产物预览（对话里的表格 / 网页 / 流程图，任务台和 Bot 的产出文件）
+import "./styles/artifact-preview.css";
+import "./styles/bots.css";
 import { applyAppearance } from "./lib/appearance";
 import "./widgets";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";
@@ -70,6 +77,11 @@ if (migrated) {
 // Apply persisted appearance (user font override + global zoom) before mount,
 // same reason as theme — avoid a flash of the wrong font/size.
 applyAppearance();
+
+// 能装到手机桌面（PWA，ADR-0081）。sw.js 不缓存任何东西，只为满足「可安装」；开发 / 验证台不注册。
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => { /* 注册不上只是不能装到桌面，不影响使用 */ });
+}
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

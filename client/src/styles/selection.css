@@ -62,10 +62,9 @@
 .sel-pool-hd b { font-size: 14px; font-weight: 600; }
 .sel-pool-hd .dsx-btn { margin-left: auto; align-self: center; }
 .sel-pool > .dsx-table-wrap { border: 1px solid var(--x-line); border-radius: 10px; max-height: 520px; overflow: auto; }
-.sel-pool-tbl tbody tr, .sel-hist tbody tr { cursor: pointer; }
+.sel-pool-tbl tbody tr { cursor: pointer; }
 .sel-pool-tbl tbody tr.is-on > td { background: var(--x-brand-soft); }
-.sel-pool-tbl input[type="checkbox"], .sel-hist input[type="checkbox"] { pointer-events: none; accent-color: var(--x-brand); }
-.sel-hist input[type="checkbox"] { pointer-events: auto; cursor: pointer; }
+.sel-pool-tbl input[type="checkbox"] { pointer-events: none; accent-color: var(--x-brand); }
 .sel-cat { font-weight: 500; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sel-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
 .sel-cat-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -80,8 +79,6 @@
 .sel-go .tlx-f .inp { width: 100%; }
 .sel-go > .sel-muted { align-self: flex-end; padding-bottom: 9px; }
 .sel-mlbl { display: none; }
-.sel-icon-btn { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--x-ink-3); cursor: pointer; }
-.sel-icon-btn:hover { background: var(--x-bad-soft); color: var(--x-bad); }
 
 /* 进度点 */
 .sel-dots { display: inline-flex; gap: 4px; align-items: center; }
@@ -203,10 +200,10 @@
 
 /* 中屏横滑时：勾选列和名称列一起钉住（只钉勾选列会把名称滑到它底下盖住） */
 @media (min-width: 641px) {
-  .sel-pool-tbl > * > tr > :first-child, .sel-hist > * > tr > :first-child { width: 40px; min-width: 40px; max-width: 40px; box-sizing: border-box; padding-right: 6px !important; }
-  .sel-pool-tbl > tbody > tr > td:nth-child(2), .sel-hist > tbody > tr > td:nth-child(2) { position: sticky; left: 40px; z-index: 2; background: var(--x-card); }
-  .sel-pool-tbl > thead > tr > th:nth-child(2), .sel-hist > thead > tr > th:nth-child(2) { position: sticky; left: 40px; z-index: 3; background: var(--x-wash); }
-  .sel-pool-tbl > tbody > tr:hover > td:nth-child(2), .sel-hist > tbody > tr:hover > td:nth-child(2) { background: color-mix(in srgb, var(--x-brand) 3%, var(--x-card)); }
+  .sel-pool-tbl > * > tr > :first-child { width: 40px; min-width: 40px; max-width: 40px; box-sizing: border-box; padding-right: 6px !important; }
+  .sel-pool-tbl > tbody > tr > td:nth-child(2) { position: sticky; left: 40px; z-index: 2; background: var(--x-card); }
+  .sel-pool-tbl > thead > tr > th:nth-child(2) { position: sticky; left: 40px; z-index: 3; background: var(--x-wash); }
+  .sel-pool-tbl > tbody > tr:hover > td:nth-child(2) { background: color-mix(in srgb, var(--x-brand) 3%, var(--x-card)); }
   .sel-pool-tbl > tbody > tr.is-on > td { background: var(--x-brand-soft); }
 }
 
@@ -247,31 +244,29 @@
 
   /* 机会池 / 评估记录：窄屏不横滑（钉住的勾选列会盖住名称），每行变成两行的卡片：
      第一行 勾选 · 名称 · 分数/删除，第二行 指标带小标签 */
-  .sel-pool-tbl thead, .sel-hist thead { display: none; }
-  .sel-pool-tbl, .sel-pool-tbl tbody, .sel-hist, .sel-hist tbody { display: block; width: 100%; }
-  .sel-pool-tbl tbody tr, .sel-hist tbody tr {
+  .sel-pool-tbl thead { display: none; }
+  .sel-pool-tbl, .sel-pool-tbl tbody { display: block; width: 100%; }
+  .sel-pool-tbl tbody tr {
     position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 12px 12px 40px; border-bottom: 1px solid var(--x-line);
   }
-  .sel-pool-tbl tbody tr:last-child, .sel-hist tbody tr:last-child { border-bottom: 0; }
-  .sel-pool-tbl tbody tr::before, .sel-hist tbody tr::before { content: ""; order: 4; flex: 0 0 100%; height: 0; margin-top: -6px; }
+  .sel-pool-tbl tbody tr:last-child { border-bottom: 0; }
+  .sel-pool-tbl tbody tr::before { content: ""; order: 4; flex: 0 0 100%; height: 0; margin-top: -6px; }
   /* 三个 :not(#…)：朱墨的表格规则（行间发丝线 border-bottom，带两个 :not(#zm) 和 !important）权重更高，
      不压过它，卡片里每个格子底下都会多一道横线（2026-12-10 用户手机截图） */
-  .sel .sel-pool-tbl td, .sel .sel-hist td {
+  .sel .sel-pool-tbl td {
     display: block; position: static !important; padding: 0 !important; border: 0 !important; background: none !important; text-align: left; min-width: 0;
   }
-  .sel .sel-pool-tbl td:not(#sel):not(#sel2):not(#sel3), .sel .sel-hist td:not(#sel):not(#sel2):not(#sel3) { border: 0 !important; }
+  .sel .sel-pool-tbl td:not(#sel):not(#sel2):not(#sel3) { border: 0 !important; }
   .sel-pool-tbl tbody tr.is-on { background: var(--x-brand-soft); }
-  .sel .sel-pool-tbl td.c-pick, .sel .sel-hist td.c-pick { position: absolute !important; left: 12px; top: 15px; display: flex; }
+  .sel .sel-pool-tbl td.c-pick { position: absolute !important; left: 12px; top: 15px; display: flex; }
   td.c-name { order: 2; flex: 1 1 0; }
   td.c-score, td.c-act { order: 3; flex: 0 0 auto; align-self: flex-start; }
   /* 空格子（运行中没有结论/总分）不占位，否则一串空 gap 把指标推开 */
-  .sel-hist td.c-meta:empty, .sel-hist td.c-meta:has(> .sel-dsk:only-child) { display: none; }
   .sel-pool > .dsx-table-wrap { max-height: 70vh; }
   td.c-meta { order: 6; font-size: 13px; }
   .sel-pool-tbl td.c-meta { color: var(--x-ink-2); }
   .sel-mlbl { display: inline; color: var(--x-ink-3); }
   .sel-dsk { display: none; }
-  .sel-hist td.sel-muted-m { color: var(--x-ink-3); }
   .sel-cat, .sel-sub, .sel-sub-wide { max-width: 100%; }
   /* 四个模式按钮等分整行，不横滑截字 */
   .sel-find .dsx-seg { width: 100%; }

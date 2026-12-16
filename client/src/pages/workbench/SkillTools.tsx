@@ -11,6 +11,7 @@ import { useConfirm } from "../../components/ConfirmDialog";
 import { errText } from "../../lib/errText";
 import { saveText } from "../../lib/saveBlob";
 import Icon from "../../components/Icon";
+import { revealTop, scrollParent } from "../../lib/scrollParent";
 
 // ── Design tokens re-used below ──────────────────────────────────────────────
 const S = {
@@ -116,6 +117,24 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
   const routerLoc = useLocation();
   const confirm   = useConfirm();
 
+  // 点开一个技能：面板顶端拉到眼前；返回：回到点开前列表滚到的位置（面板比列表短时浏览器自己记不住）。
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const listScroll = useRef<number | null>(null);
+  const openTool = (t: SkillToolMeta) => {
+    listScroll.current = scrollParent(wrapRef.current).scrollTop;
+    setActiveTool(t);
+  };
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      if (activeTool) { revealTop(wrapRef.current); return; }
+      if (listScroll.current != null) {
+        scrollParent(wrapRef.current).scrollTop = listScroll.current;
+        listScroll.current = null;
+      }
+    });
+    return () => cancelAnimationFrame(id);
+  }, [activeTool]);
+
   // Debounce search → each keystroke used to trigger a full backend rescan
   // (list = 90 × SKILL.md read+parse per request).
   useEffect(() => {
@@ -182,7 +201,7 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
   // ── Active tool: panel view ──
   if (activeTool) {
     return (
-      <div>
+      <div ref={wrapRef}>
         {/* Topbar row */}
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
           <button className="tbtn" onClick={() => setActiveTool(null)}>← 返回</button>
@@ -220,8 +239,12 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
     grouped[cat].push(t);
   }
 
+  const cats = Object.keys(grouped);
+  const allCollapsed = cats.length > 0 && cats.every((c) => collapsedCats[c]);
+  const toggleAll = () => setCollapsedCats(allCollapsed ? {} : Object.fromEntries(cats.map((c) => [c, true])));
+
   return (
-    <div>
+    <div ref={wrapRef}>
       {!embedded && <div className="ptitle">运营商店</div>}
 
       <div className="skx-toolbar">
@@ -268,7 +291,7 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
           <div className="dsx-section-label">填参数就能跑<span className="skx-n">{paramTools.length}</span></div>
           <div className="skx-grid">
             {paramTools.map((t) => (
-              <ToolCard key={t.name} tool={t} onOpen={() => setActiveTool(t)} onDelete={(e) => handleDelete(t, e)} />
+              <ToolCard key={t.name} tool={t} onOpen={() => openTool(t)} onDelete={(e) => handleDelete(t, e)} />
             ))}
           </div>
         </div>
@@ -276,7 +299,14 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
 
       {/* ── Agent 技能（文档型，描述任务交给 Agent 执行）── */}
       {!loading && agentSkills.length > 0 && (
-        <div className="skx-groups-title">说需求让 Agent 执行</div>
+        <div className="skx-groups-title">
+          说需求让 Agent 执行
+          {cats.length > 1 && (
+            <button type="button" className="dsx-btn sm ghost skx-fold-all" onClick={toggleAll} aria-pressed={allCollapsed}>
+              <Icon name={allCollapsed ? "chev-down" : "chev-up"} size={13} />{allCollapsed ? "全部展开" : "全部收起"}
+            </button>
+          )}
+        </div>
       )}
       {!loading && Object.entries(grouped).map(([cat, items]) => {
         const collapsed = !!collapsedCats[cat];
@@ -291,7 +321,7 @@ export default function SkillTools({ embedded }: { embedded?: boolean } = {}) {
             {!collapsed && (
               <div className="skx-grid">
                 {items.map((t) => (
-                  <ToolCard key={t.name} tool={t} onOpen={() => setActiveTool(t)} onDelete={(e) => handleDelete(t, e)} />
+                  <ToolCard key={t.name} tool={t} onOpen={() => openTool(t)} onDelete={(e) => handleDelete(t, e)} />
                 ))}
               </div>
             )}

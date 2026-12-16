@@ -11,7 +11,15 @@ import { openSettings } from "../../../lib/settingsNav";
 import { useToast } from "../../../components/toast";
 import { errText } from "../../../lib/errText";
 import { MarkdownReport } from "../../../lib/reportFormat";
-import ReportView, { VerdictMark } from "./ReportView";
+import ReportView from "./ReportView";
+import { getStepInsight, type StepInsight } from "../../../api/automation";
+import { LedgerView, RunsView, TrendView } from "./StepInsight";
+
+/** 有运行记录的环节，右边分四页：这次的结论 / 走势 / 问题追踪 / 运行记录 */
+type View = "report" | "trend" | "ledger" | "runs";
+const VIEWS: { key: View; label: string }[] = [
+  { key: "report", label: "结论" }, { key: "trend", label: "走势" }, { key: "ledger", label: "问题追踪" }, { key: "runs", label: "运行记录" },
+];
 
 export function ago(ts: number): string {
   if (!ts) return "";
@@ -93,7 +101,8 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
   const [s, setS] = useState<AutoStep>(base);
   const [busy, setBusy] = useState("");
   const [setting, setSetting] = useState(false);
-  const [history, setHistory] = useState(false);
+  const [view, setView] = useState<View>("report");
+  const [insight, setInsight] = useState<StepInsight | null>(null);
   const [runId, setRunId] = useState("");
   const [run, setRun] = useState<AutoRunDetail | null>(null);
   const [live, setLive] = useState<Report | null>(null);
@@ -150,6 +159,19 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
     wasRunning.current = s.running;
   }, [s, liveKind, reload, show]);
 
+  // 走势 / 问题追踪 要跨多次运行算，切过去才取；跑完一次之后作废重取
+  useEffect(() => {
+    if (view === "report" || view === "runs" || insight) return;
+    let alive = true;
+    getStepInsight(s.id).then((d) => { if (alive) setInsight(d); })
+      .catch((e) => notify("error", errText(e, "读不到这个环节的历史")));
+    return () => { alive = false; };
+  }, [view, insight, s.id, notify]);
+  useEffect(() => { if (!s.running) setInsight(null); }, [s.running, s.runs.length]);
+
+  /** 从走势 / 追踪 / 记录里点某一次：切回「结论」看那一次 */
+  const openRun = (id: string) => { if (!id) return; void show(id); setView("report"); };
+
   const act = async (name: string, fn: () => Promise<AutoStep | unknown>, ok?: string) => {
     setBusy(name);
     try {
@@ -168,6 +190,8 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
     else setRun((r) => (r && r.report ? { ...r, report: fn(r.report) } : r));
   };
   const cur: AutoRun | undefined = s.runs.find((r) => r.id === runId);
+  // 有运行记录（定时 / 否词 / 周建议 / 自己写的）才有走势和台账；常驻监控、同步开关只有「现在」
+  const deep = !liveKind && s.runs.some((r) => r.status !== "running");
   const canSet = isAdmin && (s.kind === "schedule" || s.id === "lx_advisory" || s.kind === "custom" || !!s.muted?.length);
 
   return (
@@ -196,26 +220,18 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
         {s.kind === "custom" && <Button kind="ghost" onClick={() => navigate("/automation?new=1")}>编辑 / 删除</Button>}
         {s.link && <Button kind="ghost" onClick={() => navigate(s.link)}>去看<Icon name="arrow-right" size={14} /></Button>}
         <span className="auto-bar-sp" />
-        {s.runs.length > 1 && (
-          <button type="button" className="auto-hist-btn" aria-expanded={history} onClick={() => setHistory((v) => !v)}>
-            <Icon name="history" size={14} />{cur ? ago(cur.at) : "历史"}<Icon name={history ? "chev-up" : "chev-down"} size={12} />
-          </button>
-        )}
-        {s.runs.length === 1 && cur && <span className="auto-when">{ago(cur.at)}{cur.seconds ? ` · 用时 ${cur.seconds < 90 ? `${cur.seconds} 秒` : `${Math.round(cur.seconds / 60)} 分钟`}` : ""}</span>}
+        {cur && view === "report" && <span className="auto-when">{s.runs[0]?.id === cur.id ? "最近一次 · " : ""}{ago(cur.at)}{cur.seconds ? ` · 用时 ${cur.seconds < 90 ? `${cur.seconds} 秒` : `${Math.round(cur.seconds / 60)} 分钟`}` : ""}</span>}
       </div>
 
-      {history && (
-        <ul className="auto-hist">
-          {s.runs.filter((r) => r.status !== "running").map((r) => (
-            <li key={r.id}>
-              <button type="button" className={r.id === runId ? "on" : ""} onClick={() => { void show(r.id); setHistory(false); }}>
-                <span className="auto-hist-t">{ago(r.at)}</span>
-                <VerdictMark v={r.status === "stopped" || r.status === "skipped" ? "nodata" : r.verdict} />
-                <span className="auto-hist-h">{r.headline || "（老记录，点开看全文）"}</span>
-              </button>
-            </li>
+      {deep && (
+        <nav className="auto-views" role="tablist" aria-label="看哪一面">
+          {VIEWS.map((v) => (
+            <button key={v.key} type="button" role="tab" aria-selected={view === v.key} className={view === v.key ? "on" : ""}
+                    onClick={() => setView(v.key)}>
+              {v.label}{v.key === "runs" && <em>{s.runs.filter((r) => r.status !== "running").length}</em>}
+            </button>
           ))}
-        </ul>
+        </nav>
       )}
 
       {setting && <Settings s={s} onSaved={(d) => { setS(d); void reload(); }} onClose={() => setSetting(false)} />}
@@ -243,7 +259,13 @@ export default function StepPane({ base, isAdmin, reload, onBack }: {
         </section>
       )}
 
-      {loading ? <Skeleton rows={5} height={20} /> : rep ? (
+      {deep && view !== "report" ? (
+        view === "runs" ? <RunsView runs={s.runs} current={runId} onOpen={openRun} />
+          : !insight ? <Skeleton rows={5} height={20} />
+          : !insight.has_runs ? null
+          : view === "trend" ? <TrendView trend={insight.trend} health={insight.health} />
+          : <LedgerView ledger={insight.ledger} onOpen={openRun} />
+      ) : loading ? <Skeleton rows={5} height={20} /> : rep ? (
         <ReportView rep={rep} text={run?.text} runId={liveKind ? "" : runId} stepId={s.id} stepName={s.name} sessionId={run?.session_id}
                     live={liveKind} isAdmin={isAdmin} onChanged={patch} />
       ) : run ? (

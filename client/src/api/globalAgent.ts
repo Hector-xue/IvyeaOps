@@ -40,6 +40,12 @@ export interface AgentRow {
   model_override: string;
   /** null = 要跑它的命令行才知道，单独查 */
   shared_layer: boolean | null;
+  /** 模型服务商的显示名（「DeepSeek」）；空 = 没有这一层 */
+  provider?: string;
+  /** 它在 ops 里有自己的一块设置时，那块设置的名字（settings/agents/registry 里登记的键）；没有就空 */
+  settings_panel?: string;
+  /** 没就绪的类别：setup（还没配，不算坏）| network | auth | other */
+  problem_kind?: string;
 }
 
 export interface VisionRoute {
@@ -129,4 +135,20 @@ function rememberLabels(rows: { id: string; label: string }[]): void {
 export function agentLabel(id: string | undefined | null): string {
   if (!id) return "";
   return LABELS[id] || id;
+}
+
+// ── 命令行智能体（ADR-0081）：常见几家的预设 + 自己填的 ──────────────────────────
+export type CustomPreset = { key: string; id: string; label: string; bin: string; home: string; installed: boolean; enabled: boolean };
+export type CustomAgentRow = { key: string; id: string; label: string; bin: string; args: string[]; write_args: string[]; check: string; enabled: boolean };
+export type CustomAgentsOverview = { presets: CustomPreset[]; custom: CustomAgentRow[] };
+export type CustomAgentItem = { preset: string; enabled: boolean } | Omit<CustomAgentRow, "id">;
+
+export async function getCustomAgents(): Promise<CustomAgentsOverview> {
+  const { data } = await api.get<CustomAgentsOverview>("/global-agent-custom");
+  return data;
+}
+
+export async function saveCustomAgents(items: CustomAgentItem[]): Promise<CustomAgentsOverview> {
+  const { data } = await api.put<CustomAgentsOverview>("/global-agent-custom", { items });
+  return data;
 }

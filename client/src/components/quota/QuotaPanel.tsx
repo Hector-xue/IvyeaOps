@@ -1,5 +1,6 @@
 /**
- * 服务器监控 → AI 额度：各家 AI 命令行（Claude Code / Codex / Antigravity / Grok）的订阅额度。
+ * 服务器监控 → AI 额度：各家 AI 命令行（Claude Code / Codex / Antigravity / Grok）的订阅额度，
+ * 和按量计费那几家（DeepSeek）的余额、峰谷时段。
  *
  * 参照 VibeBar：左边一块 180° 仪表看「最紧的那一家」，右边每家一张卡列出每个窗口（5 小时 / 本周…）。
  * 数据全由后端经各家官方命令行的本地接口读取，这里只读缓存 + 手动刷新 + 两个设置。
@@ -17,7 +18,7 @@ import { useQuota } from "./useQuota";
 import "../../styles/quota.css";
 
 export default function QuotaPanel() {
-  const { view, busy, err, refresh, save: saveRaw, reload, live } = useQuota();
+  const { view, busy, err, refresh, save: saveRaw, reload, ranked, chip } = useQuota();
   const acc = useAccounts();
   // 切换账号后：后端在重读当前账号的额度（几秒），先后拉两次缓存
   const afterSwitch = () => { window.setTimeout(reload, 4000); window.setTimeout(reload, 12000); };
@@ -32,10 +33,12 @@ export default function QuotaPanel() {
     if (arrived && window.location.hash === "#quota") document.getElementById("quota")?.scrollIntoView({ block: "start" });
   }, [arrived]);
 
-  const providers = view?.providers || [];
-  // 默认看最紧的那一家（live 已按剩余从少到多排好）；用户点了哪张卡就看哪家
-  const focus = useMemo(() => providers.find((p) => p.id === pick && p.status === "ok") || live[0] || null,
-    [providers, live, pick]);
+  // 能用的在前、没登录 / 读不到的沉底，没装没配的不列（format.rankProviders）
+  const providers = ranked;
+  const absent = (view?.providers || []).filter((p) => !ranked.includes(p) && p.status !== "off");
+  // 默认看浮标上那一家（format.pickChip：在用且有额度的优先）；用户点了哪张卡就看哪家
+  const focus = useMemo(() => providers.find((p) => p.id === pick && p.status === "ok") || chip,
+    [providers, chip, pick]);
   const fw = focus ? tightest(focus.windows) : null;
   const thr = view?.thresholds || [20, 10, 5];
   const neverRead = !!view && !view.refreshed_at;
@@ -45,7 +48,7 @@ export default function QuotaPanel() {
       <div className="smx-section-hd qp-hd">
         <div>
           <h2>AI 额度</h2>
-          <p>经各家官方命令行读取订阅额度，不花额度</p>
+          <p>经各家官方命令行读取订阅额度，不花额度；按量计费的读官方余额接口</p>
         </div>
         <div className="qp-actions">
           <span className="qp-meta">
@@ -101,11 +104,14 @@ export default function QuotaPanel() {
               <ProviderCard key={p.id} p={p} thresholds={thr} selected={focus?.id === p.id}
                             onSelect={() => setPick(p.id)} />
             ))}
+            {absent.length > 0 && (
+              <p className="qp-absent">本机没装：{absent.map((p) => p.label).join("、")}（装好并登录后点「刷新」就会出现）</p>
+            )}
           </div>
         </div>
       )}
 
-      {view && <AccountsSection acc={acc} thresholds={thr} onSwitched={afterSwitch} />}
+      {view && <AccountsSection acc={acc} thresholds={thr} quota={view.providers} onSwitched={afterSwitch} />}
     </section>
   );
 }

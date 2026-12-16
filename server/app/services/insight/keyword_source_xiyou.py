@@ -14,19 +14,29 @@
     **没有品牌**。
   · get_asin_info → data.entities[]：title、brand、price、stars、ratings、bulletPoint[]（字符串数字）。
   · 没有评价主题工具：买家评价这一块空着，报告里照实写。
+  · （2026-12-15 实调）get_keyword_aba_trends → data.entities[].trends[]：reportFromDate、weeklySearchVolume（周）；
+    **一次最多 52 周**，52 周约 3 积分。
+  · get_asin_traffic_trends → data.trends[]：date、summaryTraffic.{organic, advertising}（当天流量，次）；
+    25 天约 3 积分，越长越贵。
+  · get_asin_info_trends → data.trends[]：date、priceDistribution.display（字符串价格，空串 = 没拿到）、ratings、stars；
+    4 天 1 积分。
 
 周搜索量 × 52/12 折成月搜索量，和其它数据源的「月搜索」放在同一列可比。
 """
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from typing import Any, AsyncIterator, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from app.services.insight import fetch
+from app.services.insight import fetch, metrics as M
 from app.services.insight.keyword_source_mcp import McpSession, find_config, open_session
 
 HOST = "mcp.xydc.com"
 WEEK_TO_MONTH = 52 / 12
+TREND_WEEKS = 52          # get_keyword_aba_trends 一次最多 52 周
+DAILY_DAYS = 120          # 流量异动：近 30 天 vs 前 30 天 + 半年常态的大半，按天越长越贵
+PRICE_DAYS = 60           # 价格只用在两个对比窗口和近 60 天的图上（4 天 1 积分，不多取）
 TERMS_PAGE = 100
 INFO_BATCH = 100
 SERP_PAGE = 40
@@ -180,6 +190,44 @@ class XiyouSession:
         return {"metrics": m, "extends": extends, "serp": srows, "errors": (e1, e2, e3),
                 "empty": m is None and not extends and not srows}
 
+    async def keyword_trend(self, kw: str, site: str) -> Dict[str, Any]:
+        """月搜索量走势：两段各 52 周（约 2 年，够算「近 3 个月同比」）；周量取月内平均 × 52/12。"""
+        end = date.today()
+        mid = end - timedelta(weeks=TREND_WEEKS)
+        start = mid - timedelta(weeks=TREND_WEEKS - 1)
+        got = await self._s.many([
+            ("get_keyword_aba_trends", {"keywords": [kw], "start_week": a.isoformat(), "end_week": b.isoformat(), "country": site, **_AUDIT})
+            for a, b in ((start, mid - timedelta(days=7)), (mid, end))])
+        pts = [(fetch.text(t.get("reportFromDate")), fetch.val(t.get("weeklySearchVolume")))
+               for data, _e in got for e in (data or {}).get("entities") or [] if isinstance(e, dict)
+               for t in e.get("trends") or [] if isinstance(t, dict)]
+        return {"series": M.monthly_mean(pts, WEEK_TO_MONTH), "error": next((e for _d, e in got if e), None)}
+
+    async def asin_daily(self, asin: str, site: str) -> Dict[str, Any]:
+        """流量异动的主序列：每天的自然 + 广告流量（次），外加当天展示价。西柚没有竞品的日销量。"""
+        end = date.today()
+        a = {"asin": asin, "start_date": (end - timedelta(days=DAILY_DAYS)).isoformat(), "end_date": end.isoformat(),
+             "country": site, **_AUDIT}
+        p = {**a, "start_date": (end - timedelta(days=PRICE_DAYS)).isoformat()}
+        (tr, e1), (info, e2) = await self._s.many([("get_asin_traffic_trends", a), ("get_asin_info_trends", p)])
+        organic, ad, total = [], [], []
+        for t in (tr or {}).get("trends") or []:
+            if not isinstance(t, dict) or not fetch.text(t.get("date")):
+                continue
+            s_ = t.get("summaryTraffic") or {}
+            o, d_ = fetch.val(s_.get("organic")), fetch.val(s_.get("advertising"))
+            if o is None and d_ is None:
+                continue
+            day = fetch.text(t.get("date"))
+            organic.append((day, o or 0))
+            ad.append((day, d_ or 0))
+            total.append((day, (o or 0) + (d_ or 0)))
+        prices = [(fetch.text(t.get("date")), p) for t in (info or {}).get("trends") or [] if isinstance(t, dict)
+                  if (p := fetch.val((t.get("priceDistribution") or {}).get("display")))]
+        return {"metric": {"label": "流量", "unit": "次", "what": "每天的自然 + 广告流量（西柚按展示位估算的访问量）"},
+                "series": total, "organic": organic, "ad": ad, "prices": prices, "bsr": [],
+                "errors": [x for x in (e1, e2) if x], "error": e1}
+
     async def rival_terms(self, asins: Sequence[str], site: str) -> Dict[str, List[Dict[str, Any]]]:
         data, _errs = await self._asin_terms(asins, site)
         words = [fetch.text(r.get("searchTerm")) for d in data.values() for r in (d or {}).get("list") or []
@@ -198,6 +246,7 @@ class XiyouSource:
     host = HOST
     label = "西柚"
     unit = "积分"
+    CAPS = frozenset({"keyword_trend", "asin_daily"})
 
     def ready(self) -> Tuple[bool, str]:
         return (True, "") if find_config(HOST) else (False, "到「系统配置 → 数据源」添加西柚（填 MCP Token）")
@@ -210,6 +259,13 @@ class XiyouSource:
 
     def estimate_asin(self, products: int, terms: int) -> int:
         return 2 * products + (5 + TERMS_PAGE // 10) * terms   # 详情 2；反查 100 行 5 + 补词指标
+
+    def estimate_trend(self) -> int:
+        return 6                                 # 两段 52 周，各约 3
+
+    def estimate_daily(self) -> int:
+        # 实测（2026-12-15）：日流量 120 天 12 积分、价格 60 天 6 积分，都是约 10 天 1 积分
+        return round(DAILY_DAYS / 10) + round(PRICE_DAYS / 10)
 
     @asynccontextmanager
     async def open(self, on_spent: Optional[Callable[[int], None]] = None) -> AsyncIterator[XiyouSession]:

@@ -971,14 +971,14 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
-                    <div className="gauge-label" style={{ width: 90 }}>{a.agent}</div>
+                    <div className="gauge-label rf-ellipsis" style={{ width: 132 }} title={a.agent}>{a.agent}</div>
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
                     <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 72 }}>{fmtTokens(a.total_tokens)}</div>
                   </div>
                   {a.credits > 0 && (
-                    <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 90px" }}>
+                    <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 142px" }}>
                       {fmtCredits(a.credits)} credits
                     </div>
                   )}
@@ -1002,14 +1002,14 @@ function TokenUsagePanel({ data }: { data: TokenUsageData }) {
               return (
                 <div key={a.agent}>
                   <div className="gauge-row">
-                    <div className="gauge-label" style={{ width: 90 }}>{a.agent}</div>
+                    <div className="gauge-label rf-ellipsis" style={{ width: 132 }} title={a.agent}>{a.agent}</div>
                     <div className="gauge-bar">
                       <div className="gauge-fill" style={{ width: `${pct}%`, background: c }} />
                     </div>
                     <div className="gauge-val dsx-num" style={{ color: inkOf(c), width: 72 }}>{fmtTokens(a.total_tokens)}</div>
                   </div>
                   {a.credits > 0 && (
-                    <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 90px" }}>
+                    <div style={{ color: "var(--t3)", fontSize: "var(--fs-10)", margin: "-2px 0 5px 142px" }}>
                       {fmtCredits(a.credits)} credits
                     </div>
                   )}

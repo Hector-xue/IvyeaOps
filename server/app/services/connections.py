@@ -44,7 +44,7 @@ logger = logging.getLogger("ivyea.services.connections")
 IDS: tuple[str, ...] = ("ai", "lingxing", "amazon", "market", "mail", "feishu")
 
 NAMES: Dict[str, str] = {
-    "ai": "AI 模型",
+    "ai": "全局智能体",
     "lingxing": "领星",
     "amazon": "亚马逊官方 API",
     "market": "市场数据",
@@ -54,7 +54,7 @@ NAMES: Dict[str, str] = {
 
 # 没配的时候卡片上那一句：这张卡能带来什么。
 PITCH: Dict[str, str] = {
-    "ai": "全站 AI 都靠它：任务台、分析、写文案",
+    "ai": "全站 AI 都跟它走：任务台、分析、写文案",
     "lingxing": "广告、利润、库存数据从这里来",
     "amazon": "库存、订单、广告的一手数据",
     "market": "Sorftime / SIF / 卖家精灵，做选品和调研",
@@ -122,14 +122,14 @@ def classify(text: str) -> str:
 # 每张卡 × 每类错误的下一步。认不出来就退到这张卡的通用建议。
 _NEXT: Dict[str, Dict[str, str]] = {
     "ai": {
-        "auth": "API Key 不对或已失效：到模型厂商控制台重新复制一个 Key 填进来。",
-        "quota": "账户余额不足：到模型厂商控制台充值，或换一家有余额的。",
+        "auth": "登录失效或 API Key 不对：命令行类智能体在服务器终端重新登录；用 API Key 的到它自己的设置里换一个 Key。",
+        "quota": "额度或余额用完了：等额度重置、到厂商控制台充值，或者在这张卡里换一家智能体。",
         "ratelimit": "被厂商限流了：稍等一会再试，或换一个并发更高的套餐。",
         "network": "连不上模型接口：国内服务器访问 OpenAI / Anthropic / Google 需要代理，"
                    "可以改用 DeepSeek、硅基流动这类国内直连的。",
         "permission": "这个 Key 没有调用该模型的权限：换一个模型，或到厂商控制台开通。",
-        "model": "这家厂商没有这个模型名：点开 AI 模型卡，从模型下拉里重新挑一个（下拉列的是这个账号真能用的）。",
-        "other": "点「管理」看完整报错；换个模型名试试。",
+        "model": "这家厂商没有这个模型名：到这家智能体的设置里从模型下拉重新挑一个（下拉列的是这个账号真能用的）。",
+        "other": "点「管理」看完整报错；可以先点「实测」，或者换一家智能体。",
     },
     "lingxing": {
         "auth": "AppID / AppSecret 不对或已在领星后台被重置：到领星 ERP → 设置 → 开放接口核对后重新填。",
@@ -242,7 +242,8 @@ def configured(cid: str, cfg: Optional[Dict[str, Any]] = None) -> Optional[bool]
     if cid == "mail":
         return bool(str(cfg.get("mail_address") or "").strip() and str(_hs.get("mail_password") or "").strip())
     if cid == "market":
-        return any(str(_hs.get(k) or "").strip() for k in ("sorftime_key", "sif_key", "sellersprite_key"))
+        from app.services.source_builtins import MARKET_KEYS
+        return any(str(_hs.get(k) or "").strip() for k in MARKET_KEYS) or bool(_custom_sources())
     if cid == "feishu":
         app = bool(str(cfg.get("alert_app_id") or "").strip() and str(_hs.get("alert_app_secret") or "").strip())
         if app or str(_hs.get("alert_webhook") or "").strip():
@@ -360,24 +361,52 @@ async def _check_amazon(deep: bool) -> Dict[str, Any]:
     return _ok(summary, "；".join(f"{s.get('step')} ✓" for s in steps)[:300], deep=True, steps=steps, **extra)
 
 
-_MARKET_LABEL = {"sorftime_key": "Sorftime", "sif_key": "SIF", "sellersprite_key": "卖家精灵"}
+def _custom_sources() -> List[Dict[str, Any]]:
+    """启用着的自定义数据源（Helium 10、西柚这类）—— 连接配置，含密钥，只在本模块里探测用。"""
+    try:
+        from app.services import custom_source_registry
+        from app.services.source_builtins import BUILTINS
+        merged = {b.custom_id for b in BUILTINS if b.custom_id}   # SIF 自动接成的那条：和内置那家是同一台
+        return [item for item in custom_source_registry.list_all(redact=False)
+                if item.get("enabled", True) and str(item.get("id")) not in merged]
+    except Exception:  # noqa: BLE001 —— 配置读不出来就当没有，内置几家照样查
+        logger.debug("读自定义数据源失败", exc_info=True)
+        return []
+
+
+async def _probe_custom(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """只拉工具清单（不花点数）。账号登录授权的没登录 / 过期了直接说，不去撞 401。"""
+    from app.services import custom_source_mcp
+    if str((cfg.get("auth") or {}).get("mode") or "") == "oauth":
+        from app.services import mcp_oauth
+        st = mcp_oauth.status(str(cfg.get("url") or ""))
+        if not st.get("connected"):
+            return {"ok": False, "detail": "还没登录授权：到系统配置 → 数据源点「登录」"}
+        if st.get("expired"):
+            return {"ok": False, "detail": "登录已过期（401）：到系统配置 → 数据源重新登录一次"}
+    r = await custom_source_mcp.probe(cfg)
+    return {"ok": bool(r.get("count")), "detail": f"能用（{r.get('count')} 个工具）" if r.get("count") else "连上了但一个工具都没列出来"}
 
 
 async def _check_market(deep: bool) -> Dict[str, Any]:
     from app.services import settings_test
-    keys = [k for k in _MARKET_LABEL if str(_hs.get(k) or "").strip()]
-    if not keys:
+    from app.services.custom_source_registry import full_id
+    from app.services.source_builtins import MARKET_KEYS
+    keys = [k for k in MARKET_KEYS if str(_hs.get(k) or "").strip()]
+    customs = _custom_sources()
+    if not keys and not customs:
         return {"ok": None, "configured": False, "checked_at": time.time(), "extra": {}}
     probes = {"sorftime_key": settings_test._probe_sorftime, "sif_key": settings_test._probe_sif,
               "sellersprite_key": settings_test._probe_sellersprite}
-    results = await asyncio.gather(*[probes[k](str(_hs.get(k) or "").strip()) for k in keys],
-                                   return_exceptions=True)
+    jobs = [probes[k](str(_hs.get(k) or "").strip()) for k in keys] + [_probe_custom(c) for c in customs]
+    labels = [(k, MARKET_KEYS[k]) for k in keys] + [(full_id(str(c.get("id"))), str(c.get("name") or c.get("id"))) for c in customs]
+    results = await asyncio.gather(*jobs, return_exceptions=True)
     sources: List[Dict[str, Any]] = []
-    for k, r in zip(keys, results):
+    for (k, label), r in zip(labels, results):
         if isinstance(r, BaseException):
-            r = {"ok": False, "detail": str(r)}
+            r = {"ok": False, "detail": str(r) or type(r).__name__}
         detail = _scrub(r.get("detail") or "")
-        item = {"key": k, "label": _MARKET_LABEL[k], "ok": bool(r.get("ok")), "detail": detail}
+        item = {"key": k, "label": label, "ok": bool(r.get("ok")), "detail": detail}
         if not item["ok"]:
             item["kind"] = classify(detail)
             item["kind_label"] = KIND_LABEL[item["kind"]]
@@ -493,6 +522,19 @@ def _view(cid: str, cached: Dict[str, Any], is_configured: Optional[bool]) -> Di
     return view
 
 
+def _cache_current(cid: str, cached: Dict[str, Any]) -> bool:
+    """缓存说的还是不是现在这个对象。「全局智能体」卡查的是当时选的那一家：换了一家之后，旧结果
+    （「已连接 Antigravity · …」）不能再挂在卡上，当作没查过，打开页面就在后台重查一次。"""
+    agent = (cached.get("extra") or {}).get("agent")
+    if cid != "ai" or not agent:
+        return True
+    try:
+        from app.services.agent_backends import registry
+        return agent == registry.current_id()
+    except Exception:  # noqa: BLE001 —— 判断不了就照旧显示缓存
+        return True
+
+
 def snapshot() -> Dict[str, Any]:
     """只读缓存和本地配置，不出网。返回卡片列表 + 哪些该在后台补查。"""
     cfg = _hs.load()
@@ -515,6 +557,8 @@ def snapshot() -> Dict[str, Any]:
                 else:
                     cached = _fail("lingxing", str(live.get("error") or ""))
                     cached["checked_at"] = live["checked_at"]
+        if not _cache_current(cid, cached):
+            cached = {}
         view = _view(cid, cached, is_conf)
         items.append(view)
         if is_conf is False:

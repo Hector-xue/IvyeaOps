@@ -202,7 +202,7 @@ def test_registry_defaults_to_ivyea_and_knows_old_names(monkeypatch):
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: "" if k == "global_agent" else real(k, d))
     assert registry.current_id() == "ivyea"
     assert registry.normalize("ivyea-agent") == "ivyea" and registry.normalize("agy") == "antigravity"
-    assert registry.ids() == ["ivyea", "claude", "codex", "antigravity", "hermes"]
+    assert registry.ids() == ["ivyea", "claude", "codex", "antigravity", "grok", "hermes"]
     # 配置里存了一个不认识的（手改坏了/老版本留下的）：退回 IvyeaAgent，不让全站 AI 挂掉
     monkeypatch.setattr(hub_settings, "get", lambda k, d=None: "gemini" if k == "global_agent" else real(k, d))
     assert registry.current_id() == "ivyea"
@@ -225,3 +225,30 @@ def test_every_backend_honours_the_protocol():
         assert b.id == agent_id and b.label
         for name in ("generate", "see", "run_task", "detect", "capabilities"):
             assert callable(getattr(b, name)), (agent_id, name)
+
+
+def test_grok_partial_messages_stream_once_and_keep_whole_messages():
+    """grok --include-partial-messages：逐字增量后整条回显（同样的 type）。增量照推，回显不再推；
+    两条消息之间补空行；answer() 还是最后一条整消息（2026-12-15 实测事件序列）。"""
+    import json as _j
+    from app.services.agent_backends.grok import _Events
+
+    def a(t):
+        return _j.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": t}]}})
+    lines = [_j.dumps({"type": "system", "subtype": "init", "session_id": "s1"}),
+             a("我"), a("先看一下"), a("。"), a("我先看一下。"),
+             _j.dumps({"type": "tool_call", "subtype": "started", "tool_call": {"shellToolCall": {"args": {"command": "ls"}}}}),
+             _j.dumps({"type": "tool_call", "subtype": "completed", "tool_call": {"shellToolCall": {}}}),
+             a("只有"), a("一个文件。"), a("只有一个文件。"),
+             _j.dumps({"type": "result", "subtype": "success", "is_error": False,
+                       "result": "我先看一下。只有一个文件。", "session_id": "s1"})]
+    ev = _Events(partial=True)
+    out = [x for x in (ev.feed(ln) for ln in lines) if x]
+    assert "".join(out) == "我先看一下。\n\n只有一个文件。"
+    assert ev.messages == ["我先看一下。", "只有一个文件。"] and ev.answer() == "只有一个文件。"
+    assert ev.ok and ev.events and ev.events[0]["name"] == "shell"
+
+    # 不开增量：每个 assistant 就是一整条，挨着的两条不会被拼成一条
+    ev2 = _Events(partial=False)
+    out2 = [x for x in (ev2.feed(ln) for ln in [a("第一条"), a("第二条")]) if x]
+    assert out2 == ["第一条", "\n\n第二条"] and ev2.messages == ["第一条", "第二条"]

@@ -14,6 +14,8 @@ import Setup from "./pages/Setup";
 // Suspense boundary lives in MainLayout (around <Outlet/> and the persistent /
 // keep-alive boards). Home / Login / NotFound / Setup stay eager (shell).
 const Tools = lazyRetry(() => import("./pages/workbench/Tools"));
+const BotsHome = lazyRetry(() => import("./pages/bots/BotsHome"));
+const MissionPage = lazyRetry(() => import("./pages/bots/MissionPage"));
 const Terminal = lazyRetry(() => import("./pages/workbench/Terminal"));
 const ServerMonitor = lazyRetry(() => import("./pages/workbench/ServerMonitor"));
 const Brain = lazyRetry(() => import("./pages/workbench/Brain"));
@@ -228,6 +230,8 @@ export default function App() {
                 "/" 也还是会被送到该去的地方。 */}
             <Route index element={<Navigate to={landingPath()} replace />} />
             <Route path="console" element={<Console />} />
+            <Route path="bots" element={<BotsHome />} />
+            <Route path="bots/:id" element={<MissionPage />} />
             <Route path="capabilities" element={<Capabilities />} />
             <Route path="approvals" element={<Approvals />} />
             {/* 社区市场已并入「能力市场」的第一个 tab。这条老路径保留，

@@ -117,12 +117,14 @@ def _insert_ai(doc: Dict[str, Any], res: Dict[str, Any], after_key: str = "verdi
 
 def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: Any, serp: Any,
                    cat_rows: List[Dict[str, Any]], report: Any, prods: Any, feat: Any, pot: Any,
-                   node: str, cat_name: str) -> tuple:
+                   node: str, cat_name: str, norm: Optional[Dict[str, Any]] = None) -> tuple:
+    """norm：数据源不是 Sorftime 时（深度分析 · 关键词竞争），首页商品 / 拓展词 / 月搜索量走势 / 点击转化已经是统一字段，
+    detail 只带 monthly_search_volume / cpc / search_result_product_stats 这几个规范字段（deep_inputs._keyword_session）。"""
     d = fetch.rec(detail)
     sv = fetch.val(d.get("monthly_search_volume"))
     stats_ = d.get("search_result_product_stats") if isinstance(d.get("search_result_product_stats"), dict) else {}
     st = {k: fetch.val(v) for k, v in stats_.items()}
-    series = fetch.series(fetch.rec(trend).get("search_volume_trend"))
+    series = norm["series"] if norm else fetch.series(fetch.rec(trend).get("search_volume_trend"))
     last24 = M.last_n(series, 24)
     season = sop.seasonality(series)
     src_peak = fetch.text(d.get("peak_season"))
@@ -131,11 +133,11 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
     yoy3 = M.yoy_months(series, 3)
     g3, g6, g12 = (fetch.val(d.get(f"search_volume_growth_rate_{k}")) for k in ("3m", "6m", "12m"))
     cpc, acos = fetch.val(d.get("cpc")), fetch.val(d.get("theoretical_acos_90d"))
-    conv = M.click_conversion(d.get("sales_volume_90d"), d.get("click_90d"))
+    conv = norm.get("conv") if norm else M.click_conversion(d.get("sales_volume_90d"), d.get("click_90d"))
     cpo = fetch.val(d.get("cpo"))
-    serp_rows = M.search_rows(serp)
+    serp_rows = norm["serp"] if norm else M.search_rows(serp)
     thr = M.review_threshold(serp_rows)
-    ext_rows = M.extend_rows(ext)
+    ext_rows = norm["ext"] if norm else M.extend_rows(ext)
     cr = SP.category_report(report) if report else {}
     products = SP.products(prods) if prods else []
     bands = sop.price_bands(products)
@@ -230,7 +232,8 @@ def _build_keyword(kw: str, site: str, cur: str, detail: Any, trend: Any, ext: A
                   D.stat("评论 <300 的商品", f"{thr['low_count']} 个", f"拿走前 20 名销量的 {C.p1(thr['low_share'])}"),
               ], cols=1)]) if serp_rows else None,
         serp_table if serp_rows else D.note("没取到搜索结果。"),
-    ], desc="数据源统计的第一页（自然位 + 广告位）", key="serp"))
+    ], desc=("数据源统计的第一页（自然位 + 广告位）" if not norm else
+             "这家数据源没给整页统计：上面几项由自然位前 20 个商品算出，亚马逊自营 / FBM / 新品占比算不出来"), key="serp"))
 
     if cr or products:
         brand_rows = (cr.get("brands") or [])[:8]

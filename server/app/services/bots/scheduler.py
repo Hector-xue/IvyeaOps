@@ -1,0 +1,362 @@
+"""调度：拆解、挨个 / 并行执行、找人、汇报、重启恢复。一张卡怎么执行、验收、交互在 ``execution``。
+
+* 每个「进行中」的工作单一个调度循环（``_loop``）：挑能开始的卡 → 派人 → 起执行任务 → 等任一张做完或有人操作 → 再挑；
+* 同一家智能体（同一个登录）同时只跑一张卡：命令行订阅会互相挤；程序 Bot 同时两张；赛跑的卡占参赛的每一家；
+* 状态全部落盘（store），进程重启后 ``recover()`` 把「执行中」的卡放回待执行、接着跑。
+
+改工作单一律走 ``state.update(mid, fn)``；此刻的内存状态（在跑的卡、占用、尾巴）在 ``state``。
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+from app.services.agent_backends.protocol import AgentError
+from app.services.bots import assign, execution, prompts, roster, runner, state, store
+from app.services.bots.model import (
+    MAX_DEPTH, PROGRAM_BOT, blocked_by_write, budget_for, card_by_id, card_code, clean_deps,
+    deps_dead, mission_settled, now, runnable, waiting_on_you,
+)
+
+logger = logging.getLogger("ivyea.services.bots")
+
+#: 一个工作单同时最多跑几张卡
+MISSION_PARALLEL = 3
+#: 每家同时跑几张（程序 Bot 例外，见 _slots）
+AGENT_SLOTS = 1
+PROGRAM_SLOTS = 2
+#: 调度循环没事时多久醒一次（兜底：正常是被事件叫醒）
+TICK = 5.0
+
+# 给 service / 路由用的此刻状态（同一份对象）
+_busy = state.busy
+_update = state.update
+_spawn = state.spawn
+live = state.live
+running_cards = state.running_cards
+is_looping = state.is_looping
+wait_change = state.wait_change
+
+
+def _slots(bot_id: str) -> int:
+    return PROGRAM_SLOTS if bot_id == PROGRAM_BOT else AGENT_SLOTS
+
+
+def _primary_ready(rs: list[dict[str, Any]]) -> str:
+    agents = [b for b in rs if b["kind"] == "agent" and b["ready"] and b.get("enabled", True)
+              and (b.get("caps") or {}).get("text")]
+    pick = next((b for b in agents if b.get("primary")), None) or (agents[0] if agents else None)
+    return pick["id"] if pick else ""
+
+
+def _needs_line(m: dict[str, Any], cid: str, text: str) -> str:
+    code = card_code(m, cid) if cid else ""
+    return f"{text}（卡 {code}）" if code else text
+
+
+# ── 拆解 ─────────────────────────────────────────────────────────────────────
+
+async def plan(mid: str) -> None:
+    """拆成白板（status: planning → draft / failed）。"""
+    m = store.load(mid)
+    if m is None:
+        return
+    rs = await asyncio.to_thread(roster.build)
+    tools = await asyncio.to_thread(runner.program_tools, m["owner"])
+    planner = _primary_ready(rs)
+    if not planner:
+        await state.update(mid, lambda x: x.update(status="failed", error="没有能用的智能体来拆任务：到 系统配置 → 智能体 先接好一家"))
+        return
+    state.event(mid, "plan", f"{runner.label(planner)} 正在拆任务…")
+    ids = {b["id"] for b in rs if b.get("ready") and b.get("enabled", True)}
+    names = {t["name"] for t in tools}
+    cards: list[dict[str, Any]] = []
+    data: dict[str, Any] = {}
+    complaint, error, used = "", "", 0
+    for _ in range(2):
+        system, prompt = prompts.plan_prompt(m["goal"], rs, tools, complaint=complaint,
+                                             attachments=m.get("attachments") or [], workspace=m.get("workspace") or "")
+        try:
+            text = await runner.generate(planner, system, prompt)
+            used += 1
+        except AgentError as exc:
+            error = str(exc)
+            break
+        data = prompts.parse_plan(text) or {}
+        cards, complaint = prompts.parse_cards(data.get("cards"), ids, names)
+        if not data:
+            complaint = "回答不是合法的 JSON"
+        if cards and not complaint:
+            break
+    if not cards:
+        reason = error or f"拆出来的结果用不了（{complaint}）"
+        await state.update(mid, lambda x: x.update(status="failed", error=reason, budget={**x["budget"], "runs": x["budget"]["runs"] + used}))
+        state.event(mid, "error", f"拆任务失败：{reason}")
+        return
+    clean_deps(cards)
+    busy: dict[str, int] = {}
+    for c in cards:
+        c["assignee"], c["assign_reason"] = assign.choose(c, rs, busy, suggested=c.pop("suggested", ""))
+        if complaint and not c["accept"]:
+            c["accept"] = ["交回的结果直接完成了「要做什么」里写的事"]
+
+    def apply(x: dict[str, Any]) -> None:
+        x["cards"] = cards
+        x["title"] = str(data.get("title") or x["title"])[:60]
+        x["plan_note"] = str(data.get("note") or "")[:600]
+        x["status"] = "draft"
+        x["error"] = ""
+        x["budget"] = {"max_runs": budget_for(cards), "runs": x["budget"]["runs"] + used}
+    await state.update(mid, apply)
+    state.event(mid, "plan", f"拆成了 {len(cards)} 张卡，等你看一眼再开始")
+
+
+# ── 调度循环 ─────────────────────────────────────────────────────────────────
+
+def ensure_loop(mid: str) -> None:
+    if is_looping(mid):
+        state.poke(mid)
+        return
+    state.loops[mid] = state.spawn(_loop(mid))
+
+
+async def _loop(mid: str) -> None:
+    wake = state.wake.setdefault(mid, asyncio.Event())
+    try:
+        while True:
+            wake.clear()
+            m = store.load(mid)
+            if m is None or m["status"] != "running":
+                return
+            rs = await asyncio.to_thread(roster.build)
+            started = await _tick(mid, rs)
+            mine = [k for k in state.card_tasks if k[0] == mid]
+            if not mine and not started:
+                m = store.load(mid)
+                if m is None or m["status"] != "running":
+                    return
+                if mission_settled(m):
+                    await _finish(mid)
+                    return
+                await _park(mid)
+                return
+            try:
+                await asyncio.wait_for(wake.wait(), TICK)
+            except asyncio.TimeoutError:
+                pass
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 —— 调度自己出错要落在工作单上，不能静默停住
+        logger.exception("Bot 调度出错 %s", mid)
+        msg = f"调度出错，已暂停：{exc}"
+        try:
+            await state.update(mid, lambda x: x.update(status="paused", error=msg))
+            state.event(mid, "error", msg)
+        except KeyError:
+            pass
+    finally:
+        if state.loops.get(mid) is asyncio.current_task():
+            state.loops.pop(mid, None)
+
+
+async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
+    """一轮：把该找人的放进「需要你」、预算检查、起能开始的卡。返回这轮起了几张。"""
+    to_start: list[str] = []
+    notices: list[tuple[str, str]] = []
+
+    def step(m: dict[str, Any]) -> None:
+        for c in blocked_by_write(m):
+            state.mark_needs(m, c, "approve_write", "这张卡要在磁盘上写文件（表格、网页、图片），你批准后才开始。")
+            notices.append((c["id"], f"「{c['title']}」要写文件，等你批准"))
+        for c in m["cards"]:
+            if c["status"] == "ready" and deps_dead(m, c):
+                dead = [card_by_id(m, d)["title"] for d in deps_dead(m, c)]
+                state.mark_needs(m, c, "upstream_failed", f"它要用的「{'、'.join(dead)}」失败了。可以让它不等上游直接做，或者跳过。")
+                notices.append((c["id"], f"「{c['title']}」的上游失败了"))
+        b = m["budget"]
+        if b.get("max_runs") and b.get("runs", 0) >= b["max_runs"] and runnable(m):
+            if not m.get("needs"):
+                m["needs"] = {"kind": "budget", "at": now(),
+                              "text": f"已经调用智能体 {b['runs']} 次，到了这个工作单的上限（预估的两倍）。要继续就点「继续」。"}
+                notices.append(("", "调用次数到上限了，等你决定要不要继续"))
+            return
+        running_here = sum(1 for k in state.card_tasks if k[0] == mid)
+        busy = dict(state.busy)
+        for c in runnable(m):
+            if running_here >= MISSION_PARALLEL:
+                break
+            usable = {b["id"] for b in rs if assign.can_do(b, c)[0]}
+            if c.get("assignee") not in usable:
+                old = c.get("assignee")
+                c["assignee"], c["assign_reason"] = assign.choose(c, rs, busy)
+                if not c["assignee"]:
+                    state.mark_needs(m, c, "no_bot", c["assign_reason"])
+                    notices.append((c["id"], f"「{c['title']}」没人能接"))
+                    continue
+                if old:
+                    state.event(mid, "assign", f"{roster.label_of(old, rs)} 现在用不了，改派给 {roster.label_of(c['assignee'], rs)}", card=c["id"])
+            racers = execution.bots_of(c)
+            if len(racers) >= 2:
+                usable_all = {b["id"] for b in rs if b.get("ready") and b.get("enabled", True)}
+                gone = [r for r in racers if r not in usable_all]
+                if gone:
+                    state.mark_needs(m, c, "no_bot", f"参赛的 {'、'.join(roster.label_of(r, rs) for r in gone)} 现在用不了：改一下参赛名单")
+                    notices.append((c["id"], f"「{c['title']}」有参赛的智能体用不了"))
+                    continue
+            if any(busy.get(r, 0) >= _slots(r) for r in racers):
+                continue
+            for r in racers:
+                busy[r] = busy.get(r, 0) + 1
+            c["status"] = "running"
+            c["attempts"] = int(c.get("attempts") or 0) + 1
+            c["runs"] = int(c.get("runs") or 0) + 1
+            c["started_at"] = now()
+            c["needs"] = None
+            c["last_step"] = ""
+            if c["assignee"] != PROGRAM_BOT:
+                m["budget"]["runs"] = m["budget"].get("runs", 0) + len(execution.bots_of(c))
+            to_start.append(c["id"])
+            running_here += 1
+    m, _ = await state.update(mid, step)
+    for cid, text in notices:
+        state.event(mid, "needs", text, card=cid)
+    if notices:
+        await state.notify("bot.needs_you", f"Bot 工作单「{m['title']}」需要你",
+                           "；".join(_needs_line(m, cid, t) for cid, t in notices), "warn")
+    for cid in to_start:
+        c = card_by_id(m, cid)
+        bots = execution.bots_of(c)
+        for b in bots:
+            state.busy[b] = state.busy.get(b, 0) + 1
+        state.card_bots[(mid, cid)] = bots
+        nth = f"（第 {c['attempts']} 次）" if c["attempts"] > 1 else ""
+        who = "、".join(roster.label_of(b, rs) for b in bots)
+        state.event(mid, "start", f"{who} 开始做{nth}", card=cid, bot=bots[0])
+        state.card_tasks[(mid, cid)] = state.spawn(execution.run_card(mid, cid, rs))
+    return len(to_start)
+
+
+async def _park(mid: str) -> None:
+    """没有能做的了、也没在跑的：有卡等人 → 工作单进「需要你」；什么都没有 → 也算等人（说清楚）。"""
+    def park(m: dict[str, Any]) -> None:
+        if m["status"] == "running":
+            m["status"] = "needs_you"
+    m, _ = await state.update(mid, park)
+    if not waiting_on_you(m) and not m.get("needs"):
+        state.event(mid, "needs", "没有能开始的卡了（依赖没满足或都在等你），看一下白板")
+
+
+async def _finish(mid: str) -> None:
+    await state.update(mid, lambda x: x.update(status="reporting"))
+    state.event(mid, "report", "全部做完了，正在写汇报…")
+    await write_report(mid, partial=False)
+
+    def done(m: dict[str, Any]) -> None:
+        m["status"] = "done"
+        m["finished_at"] = now()
+    m, _ = await state.update(mid, done)
+    n = {s: sum(1 for c in m["cards"] if c["status"] == s) for s in ("done", "failed", "skipped")}
+    body = f"完成 {n['done']} 张" + (f"，失败 {n['failed']} 张" if n["failed"] else "") + (f"，跳过 {n['skipped']} 张" if n["skipped"] else "")
+    state.event(mid, "report", f"汇报写好了：{body}")
+    await state.notify("bot.report", f"Bot 工作单「{m['title']}」做完了", body, "warn" if n["failed"] else "info")
+
+
+# ── 拆细（用户点的）─────────────────────────────────────────────────────────
+
+async def split_card(mid: str, cid: str) -> int:
+    """中控把一张卡拆成子卡。返回拆出几张。失败抛 AgentError / ValueError（给人看的原因）。"""
+    m = store.load(mid)
+    c = card_by_id(m, cid) if m else None
+    if c is None:
+        raise ValueError("没有这张卡")
+    if int(c.get("depth") or 0) >= MAX_DEPTH:
+        raise ValueError(f"已经拆到第 {MAX_DEPTH} 层了，不能再拆")
+    rs = await asyncio.to_thread(roster.build)
+    tools = await asyncio.to_thread(runner.program_tools, m["owner"])
+    who = _primary_ready(rs)
+    if not who:
+        raise ValueError("没有能用的智能体来拆")
+    state.event(mid, "plan", f"{runner.label(who)} 正在把这张拆细…", card=cid)
+    system, prompt = prompts.split_prompt(m, c, rs, tools)
+    text = await runner.generate(who, system, prompt)
+    await state.update(mid, lambda x: x["budget"].__setitem__("runs", x["budget"].get("runs", 0) + 1))
+    data = prompts.parse_plan(text) or {}
+    raw = data.get("cards") if isinstance(data.get("cards"), list) else []
+    n = await execution.split_into(mid, cid, raw, rs, by="you")
+    if not n:
+        raise ValueError("拆出来的结果用不了（至少要两张有效的子卡）")
+    return n
+
+
+# ── 汇报 ─────────────────────────────────────────────────────────────────────
+
+async def write_report(mid: str, *, partial: bool) -> None:
+    m = store.load(mid)
+    if m is None:
+        return
+    rs = await asyncio.to_thread(roster.build)
+    facts = prompts.facts_table(m, lambda b: roster.label_of(b, rs))
+    who = _primary_ready(rs)
+    body, used = "", 0
+    if who:
+        system, prompt = prompts.report_prompt(m)
+        try:
+            body = await runner.generate(who, system, prompt)
+            used = 1
+        except AgentError as exc:
+            body = f"> AI 没写出汇报：{exc}。上面这张表是记录里的事实。"
+    else:
+        body = "> 没有能写汇报的智能体。上面这张表是记录里的事实。"
+    head = "> 这是进行到一半时的汇报，后面的卡还在跑。\n\n" if partial else ""
+    text = f"{head}## 各任务状态（程序按记录生成）\n\n{facts}\n\n{body}"
+    try:
+        (store.mission_dir(mid) / "汇报.md").write_text(text, encoding="utf-8")
+    except OSError:
+        pass
+
+    def apply(x: dict[str, Any]) -> None:
+        x["report"] = {"text": text, "at": now(), "partial": partial, "by": who}
+        x["budget"]["runs"] = x["budget"].get("runs", 0) + used
+    await state.update(mid, apply)
+
+
+# ── 停 / 取消 / 恢复 ─────────────────────────────────────────────────────────
+
+async def stop_cards(mid: str) -> None:
+    """停掉这个工作单正在跑的卡（等它们收完尾）。"""
+    tasks = [t for (m, _), t in list(state.card_tasks.items()) if m == mid]
+    for t in tasks:
+        t.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    loop = state.loops.get(mid)
+    if loop and not loop.done():
+        loop.cancel()
+        await asyncio.gather(loop, return_exceptions=True)
+
+
+def recover() -> list[str]:
+    """进程刚起来：上次没跑完的接着跑。返回要恢复调度的工作单 id（调用方决定要不要真的起循环）。"""
+    resume: list[str] = []
+    for m in store.all_missions():
+        changed = False
+        if m["status"] == "planning":
+            m["status"] = "failed"
+            m["error"] = "拆任务时服务重启了，点「重新拆」再来一次"
+            changed = True
+        if m["status"] in ("running", "reporting", "needs_you"):
+            for c in m["cards"]:
+                if c["status"] in ("running", "review"):
+                    c["status"] = "ready"
+                    c["attempts"] = max(0, int(c.get("attempts") or 1) - 1)
+                    changed = True
+                    store.append_event(m["id"], "note", "服务重启了，这张卡重新开始", card=c["id"])
+            if m["status"] == "reporting":
+                m["status"] = "running"
+                changed = True
+            if m["status"] == "running":
+                resume.append(m["id"])
+        if changed:
+            store.save(m)
+    return resume

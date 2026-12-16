@@ -76,12 +76,40 @@ def _normalize(source: str, arguments: dict) -> dict:
     return arguments
 
 
-async def list_tools(source: str) -> list[dict]:
+def _params(schema: Any) -> list[str]:
+    """参数名，必填的带 *。"""
+    if not isinstance(schema, dict):
+        return []
+    req = set(schema.get("required") or [])
+    return [f"{k}*" if k in req else k for k in (schema.get("properties") or {})]
+
+
+async def list_tools(source: str, query: str = "", names: Optional[list[str]] = None) -> dict:
+    """工具清单，两段式（2026-12-16：Helium 10 有 214 个工具，整份带参数说明 1MB，一调就把上下文撑爆）。
+
+    - 默认：每个工具只给名字、一句说明、参数名（必填带 *）；``query`` 按名字 / 说明里的词筛。
+    - ``names``：只给这几个工具的完整 inputSchema（调用前看参数用）。
+    """
     from app.services import custom_source_mcp
     async with custom_source_mcp.session(_config(source)) as state:
         tools = await custom_source_mcp.list_tools(state)
-    return [{"name": t.get("name"), "description": str(t.get("description") or "")[:400],
-             "inputSchema": t.get("inputSchema") or {}} for t in tools]
+    if names:
+        wanted = set(names)
+        found = [{"name": t.get("name"), "description": str(t.get("description") or "")[:1500],
+                  "inputSchema": t.get("inputSchema") or {}} for t in tools if t.get("name") in wanted]
+        missing = sorted(wanted - {t["name"] for t in found})
+        return {"tools": found, **({"missing": missing} if missing else {})}
+    words = [w for w in str(query or "").lower().split() if w]
+    rows = []
+    for t in tools:
+        desc = str(t.get("description") or "")
+        hay = f"{t.get('name')} {desc}".lower()
+        if words and not all(w in hay for w in words):
+            continue
+        rows.append({"name": t.get("name"), "description": desc.split("\n")[0][:160],
+                     "params": _params(t.get("inputSchema"))})
+    return {"total": len(tools), "matched": len(rows), "tools": rows,
+            "hint": "要某个工具的完整参数说明：再调一次并传 tool=<工具名>（多个用逗号）"}
 
 
 async def call(source: str, tool: str, arguments: dict) -> Any:

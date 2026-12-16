@@ -34,6 +34,10 @@ from app.routers import cockpit as cockpit_router
 from app.routers import store_insights as store_insights_router
 from app.routers import asin as asin_router
 from app.routers import inbox as inbox_router
+from app.routers import preview as preview_router
+from app.routers import media as media_router
+from app.routers import bots as bots_router
+from app.routers import bot_hooks as bot_hooks_router
 from app.routers import connections as connections_router
 from app.routers import mail as mail_router
 from app.routers import automation as automation_router
@@ -153,6 +157,20 @@ async def lifespan(app: FastAPI):
             logger.warning("marked %s interrupted insight jobs as failed", n)
     except Exception as e:
         logger.warning("insight sweep skipped: %s", e)
+
+    # Bot 工作单：上次没跑完的卡放回待执行；后台任务开着时接着跑（测试里不起，免得去调真的智能体）。
+    try:
+        from app.services.bots import scheduler as _bot_scheduler
+        _bot_resume = _bot_scheduler.recover()
+        if _bot_resume and not skip_bg:
+            for _mid in _bot_resume:
+                _bot_scheduler.ensure_loop(_mid)
+            logger.warning("resumed %s bot missions", len(_bot_resume))
+        if not skip_bg:
+            from app.services.bots import triggers as _bot_triggers
+            _bot_triggers.start()
+    except Exception as e:
+        logger.warning("bot mission recovery skipped: %s", e)
 
     # Rescue ghost "running" jobs left behind by a prior crash/restart:
     # _live_jobs is empty on boot, so anything status=running on disk is stale.
@@ -402,7 +420,7 @@ async def lifespan(app: FastAPI):
         _mail_task = None
         logger.warning("mail scheduler skipped: %s", e)
 
-    # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；金丝雀每周一次（花点，默认关）。
+    # 数据源健康：每天比一次 Sorftime 的接口清单（不花点）；实测每周一次（花点，默认关）。
     try:
         from app.services.source_canary import scheduler_loop as _health_loop
         _health_task = None if skip_bg else asyncio.create_task(_health_loop(), name="source-health")
@@ -562,6 +580,10 @@ async def _origin_guard(request: Request, call_next):
         # Cookie 会话 —— 浏览器没法在跨站请求上凭空加一个 Bearer 头，
         # 所以这条路径本来就不在 CSRF 的攻击面里。不豁免的话整个功能直接 403。
         if request.url.path == "/api/mcp" or request.url.path.startswith("/api/mcp/"):
+            return await call_next(request)
+
+        # Bot 的 Webhook / 飞书入口：URL 里的令牌就是凭据，不认 Cookie（ADR-0081）。
+        if request.url.path.startswith("/api/bot-hooks/"):
             return await call_next(request)
 
         # Native app requests (no browser CSRF risk) — skip origin check.
@@ -772,12 +794,19 @@ app.include_router(cockpit_router.router, prefix="/api/cockpit", tags=["cockpit"
 app.include_router(store_insights_router.router, prefix="/api/store", tags=["store"])
 app.include_router(asin_router.router, prefix="/api/asin", tags=["asin"])
 app.include_router(inbox_router.router, prefix="/api/inbox", tags=["inbox"])
+# 产物预览的小工具（对话里的表格存成 xlsx）：只做格式转换，登录即可用。
+app.include_router(preview_router.router, prefix="/api/preview", tags=["preview"])
+app.include_router(media_router.router, prefix="/api/media", tags=["media"])
 # 连接中心：读状态所有登录用户可用（自动化页页头），探测在路由里单独要求管理员。
 app.include_router(connections_router.router, prefix="/api", tags=["connections"])
 app.include_router(mail_router.router, prefix="/api/mail", tags=["mail"], dependencies=[Depends(require_module("mail"))])
 # 自动化页：和原来的定时任务页同一道门（「智能体会话」板块），改动在路由里另要管理员。
 app.include_router(automation_router.router, prefix="/api/automation", tags=["automation"],
                    dependencies=[Depends(require_module("agents"))])
+# Bot 中控台：同一道门（「智能体会话」板块）。见 ADR-0080。
+app.include_router(bots_router.router, prefix="/api/bots", tags=["bots"], dependencies=[Depends(require_module("agents"))])
+# 不挂登录：令牌即凭据（ADR-0081）
+app.include_router(bot_hooks_router.router, prefix="/api/bot-hooks", tags=["bots"])
 app.include_router(bi_router.router, prefix="/api/bi", tags=["bi"])
 # --- Open to all registered users (analytical; AI forced HTTP-only) ---
 app.include_router(market_router.router, prefix="/api/market", tags=["market"])

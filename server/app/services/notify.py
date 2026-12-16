@@ -36,12 +36,16 @@ EVENTS: Dict[str, str] = {
     # 不进 DEFAULT_EVENTS：不做设置的老用户和以前一样，想收就在通知设置里勾上
     "quota.low": "AI 命令行的订阅额度快用完了（Claude Code / Codex 等，按服务器监控里设的阈值）",
     "accounts.switched": "AI 命令行的账号自动切换了（服务器监控 → AI 额度里开了自动切换时）",
+    "bot.needs_you": "Bot 工作单卡住了，需要你（批准写文件、返工用尽、额度用完…）",
+    "bot.report": "Bot 工作单做完了，汇报写好了",
 }
 
 # 默认只发"需要你动手"的两类。见模块开头第二条。
 # 「数据源连不上」同样是要你动手的事（凭证过期、被重置），而且不推的话只能等你
 # 自己发现面板空了 —— 这次领星失效就是这样过了两周才被体检翻出来。
-DEFAULT_EVENTS = ["job.failed", "budget.exceeded", "approval.needed", "connection.failed", "automation.report"]
+# bot.* 是 Bot 中控台自己的事件：不用 Bot 的人永远收不到，所以放进默认不改变任何老用户的体验
+DEFAULT_EVENTS = ["job.failed", "budget.exceeded", "approval.needed", "connection.failed", "automation.report",
+                  "bot.needs_you", "bot.report"]
 
 _LEVEL_MARK = {"error": "🔴", "warn": "🟠", "info": "🟢"}
 

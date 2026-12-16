@@ -5,7 +5,7 @@
  * Six steps:
  *   0. Welcome
  *   1. Agent Detection + install
- *   2. 连接 —— 和系统配置首屏同一套连接卡（AI 模型 / 领星 / 市场数据）
+ *   2. 连接 —— 和系统配置首屏同一套连接卡（全局智能体 / 领星 / 市场数据）
  *   3. 生图模型（可跳过）
  *   4. 试跑一次 —— 让用户在离开向导之前**看到一个真实产出**
  *   5. Done
@@ -354,7 +354,7 @@ function StepAgents({
       ))}
       <div style={{ ...S.hint, marginTop: 4 }}>
         旧版 Hermes / GBrain / Ollama 链路保留为兼容组件；新部署无需额外配置。
-        需要云模型时，下一步连上「AI 模型」即可。
+        下一步在「全局智能体」里选一家智能体；用 IvyeaAgent 的话填上模型厂商和 API Key。
       </div>
       <div style={S.row}>
         <button style={S.btnSecondary} onClick={onNext}>
@@ -369,7 +369,7 @@ function StepAgents({
 }
 
 // ---------------------------------------------------------------------------
-// Step 2 — 连接：和系统配置首屏同一套连接卡（AI 模型 / 领星 / 市场数据）
+// Step 2 — 连接：和系统配置首屏同一套连接卡（全局智能体 / 领星 / 市场数据）
 //
 // 以前这一步是一份单独的模型表单，下一步再填 Sorftime。两处和系统配置
 // 各写一遍，措辞、默认值、测试方式都不一样。现在直接用连接卡：点「连接」就保存并真查
@@ -383,7 +383,7 @@ function StepConnect({ onNext }: { onNext: () => void }) {
     <>
       <div style={S.title}>连接</div>
       <div style={S.sub}>
-        先连 <b>AI 模型</b>：全站 AI 都靠它。领星和市场数据有就连，没有可以跳过，以后在系统配置里补。
+        先选 <b>全局智能体</b>：全站 AI 都跟它走。领星和市场数据有就连，没有可以跳过，以后在系统配置里补。
       </div>
       <Suspense fallback={<div style={S.sub}>加载中…</div>}>
         <SetupConnect />

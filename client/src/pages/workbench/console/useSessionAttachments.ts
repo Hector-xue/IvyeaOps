@@ -9,6 +9,7 @@ import { insightJob } from "../../../api/insight";
 import { ivyeaKnowledgeUpload, ivyeaSessionFile } from "../../../api/ivyeaKnowledge";
 import type { ComposerDoc } from "../../../components/console/Composer";
 import { errText } from "../../../lib/errText";
+import { isVideoFile, uploadVideo, waitVideo } from "../../../api/media";
 import type { Notify } from "./useConsoleCatalog";
 
 const MAX_DOCS = 4;
@@ -17,7 +18,37 @@ export function useSessionAttachments(notify: Notify, insightJobId: string) {
   const [docs, setDocs] = useState<ComposerDoc[]>([]);
   const [attaching, setAttaching] = useState(false);
 
+  /** 视频：先挂一个「处理中」的胶囊，传完、看完再换成档案正文（几十秒到几分钟，期间可以接着打字）。 */
+  const attachVideo = useCallback(async (file: File) => {
+    const key = `${file.name}-${file.size}-${Date.now()}`;
+    const patch = (fn: (d: ComposerDoc) => ComposerDoc | null) =>
+      setDocs((prev) => prev.flatMap((d) => (d._key === key ? (fn(d) ? [fn(d) as ComposerDoc] : []) : [d])));
+    setDocs((prev) => (prev.length >= MAX_DOCS
+      ? (notify("warn", `一轮最多带 ${MAX_DOCS} 份附件，先去掉一份再加。`), prev)
+      : [...prev, { name: file.name, text: "", chars: 0, truncated: false, url: "", file, _key: key,
+                    video: { id: "", status: "queued", step: "上传中", duration: 0, frames: [], transcriptChars: 0, note: "" } }]));
+    try {
+      const job = await uploadVideo(file, (pct) =>
+        patch((d) => ({ ...d, video: { ...d.video!, step: pct < 100 ? `上传中 ${pct}%` : "上传完了，开始看" } })));
+      const done = await waitVideo(job.id, (j) => patch((d) => ({ ...d, url: j.source_url, video: {
+        id: j.id, status: j.status, step: j.step, duration: j.duration, frames: j.frames,
+        transcriptChars: j.transcript_chars, note: [j.look_error && `画面：${j.look_error}`, j.asr_note && `声音：${j.asr_note}`].filter(Boolean).join("\n"),
+      } })));
+      if (done.status === "failed") {
+        patch(() => null);
+        notify("error", done.error || "视频没看成");
+        return;
+      }
+      patch((d) => ({ ...d, text: done.dossier, chars: done.dossier.length }));
+      if (done.look_error) notify("warn", `画面没看成：${done.look_error}`);
+    } catch (e: any) {
+      patch(() => null);
+      notify("error", errText(e, "视频没传上去"));
+    }
+  }, [notify]);
+
   const attach = useCallback(async (file: File) => {
+    if (isVideoFile(file)) return attachVideo(file);
     setAttaching(true);
     try {
       const got = await ivyeaSessionFile(file);
@@ -29,7 +60,7 @@ export function useSessionAttachments(notify: Notify, insightJobId: string) {
     } finally {
       setAttaching(false);
     }
-  }, [notify]);
+  }, [notify, attachVideo]);
 
   const toKnowledge = useCallback(async (index: number) => {
     const d = docs[index];

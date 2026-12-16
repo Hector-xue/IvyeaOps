@@ -1,4 +1,4 @@
-/** IvyeaAgent 版本与一键更新。从 HubSettings 拆出，连接中心「AI 模型」卡里用。 */
+/** IvyeaAgent 版本与一键更新。从 HubSettings 拆出，「IvyeaAgent 设置 → 服务」里用。 */
 import { useEffect, useRef, useState } from "react";
 import {
   getAgentVersion, startAgentUpgrade, getAgentUpgradeProgress, type AgentVersionResp,

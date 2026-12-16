@@ -5,6 +5,7 @@ import { errText } from "../lib/errText";
 import Icon from "../components/Icon";
 import Flag from "../components/Flag";
 import BrandLogo from "../components/BrandLogo";
+import { InkSeal, InkStage } from "./LoginInk";
 
 const ART_CHIPS = [
   { label: "经营分析", icon: "bi", tone: "var(--viz-sales)" },
@@ -59,7 +60,7 @@ export default function Login() {
 
   return (
     <div className="login-wrap">
-      {/* 品牌区：只有常春藤主题、宽屏才显示（refine.css §v4.1f）。纯装饰，读屏跳过。
+      {/* 品牌区：常春藤、朱墨两家宽屏才显示（refine.css §v4.1f / zhumo-login.css），各显示各的那组。纯装饰，读屏跳过。
           右下那组浮卡是「工作台长什么样」的示意图，数字是示意，不对应任何真实店铺。 */}
       <aside className="login-art" aria-hidden>
         <div className="login-art-brand"><BrandLogo />IvyeaOps</div>
@@ -94,12 +95,14 @@ export default function Login() {
             <div><b>广告浪费诊断</b><span>已完成 · 3 条建议</span></div>
           </div>
         </div>
+        <InkStage />
       </aside>
       <form className="login-box" onSubmit={onSubmit}>
         <div className="login-brand">
           <BrandLogo className="login-logo" />
           <span>IvyeaOps</span>
         </div>
+        <InkSeal className="login-seal" />
         <h1>{isReg ? "注册账号" : "欢迎回来"}</h1>
         <p className="login-sub">{isReg ? "注册后需要管理员审批才能登录。" : "亚马逊运营工作台"}</p>
 

@@ -187,7 +187,7 @@ _DEFAULTS: Dict[str, Any] = {
     "lingxing_max_ops_per_run": 10,       # max write ops a single automation run may propose
     "lingxing_max_change_pct": 20,        # max +/- % change a single op may make (bid/budget)
     # Weekly advisory automation (P2 — analyse + recommend, never writes).
-    # 数据源金丝雀：每周用自己监控的词/ASIN/类目真调一遍 Sorftime，检查我们解析得出该有的字段。
+    # 数据源每周实测：每周用自己监控的词/ASIN/类目真调一遍 Sorftime，检查我们解析得出该有的字段。
     # 每次约 30 点，所以默认关；接口清单比对（不花点）不受它控制，配了 Sorftime 就每天跑。
     "source_canary_enabled": False,
     # AI 额度监控（服务器监控 → AI 额度）：后台随机 20–40 分钟读一次各家命令行的订阅额度；
@@ -284,11 +284,14 @@ _DEFAULTS: Dict[str, Any] = {
     # ── 全局智能体（2026-12-09，ADR-0063）─────────────────────────────────
     # 空 = IvyeaAgent。所有板块的 AI（文本/看图/带工具取数）都跟随它。
     "global_agent": "",
+    # 通用命令行智能体（ADR-0081）：[{preset: "gemini", enabled: true}] 或自定义 {key, label, bin, args, write_args, check}
+    "custom_agents": [],
     # 各家智能体用哪个模型：JSON {"claude": "sonnet", "codex": "gpt-5.5"}；空 = 用它自己的默认
     "agent_models": "",
     # 同时最多跑几个外部智能体命令行（每个都是一个子进程，吃内存）
     "agent_cli_concurrency": 3,
     "antigravity_bin": "",       # agy 可执行文件（自动探测找不到时手填）
+    "grok_bin": "",              # grok 可执行文件（自动探测找不到时手填）
 }
 
 _ENV_MAP: Dict[str, str] = {

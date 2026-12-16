@@ -5,17 +5,20 @@ import {
 } from "../../../api/globalAgent";
 import { errText } from "../../../lib/errText";
 import { HS_FOLD_OPEN_EVENT } from "../../../lib/settingsNav";
+import CustomCliAgents from "./CustomCliAgents";
 import Fold from "./Fold";
 
 /**
- * 系统配置 → 智能体。
+ * 系统配置 → 全局智能体（连接卡里）。
  *
  * 本机装了哪几家（自动探测，不用填）、谁是全局（各板块的 AI 都跟它走）、接没接 ops 共享层
  * （知识库 / 共享记忆 / 技能 / 数据源，换智能体不丢记忆）、真能不能用（「实测」真让它答一句、看一张图）。
  */
-export default function AgentsSection({ onOverview }: {
+export default function AgentsSection({ onOverview, refresh = 0 }: {
   /** 概览每次变了（读到 / 切换全局 / 改模型）都报给外面：卡片标题行的摘要要写「现在用的是谁」 */
   onOverview?: (d: GlobalAgentOverview) => void;
+  /** 外面改了会影响探测结果的设置（某一家的模型 / Key）后加一：重新探测 */
+  refresh?: number;
 } = {}) {
   const [data, setDataState] = useState<GlobalAgentOverview | null>(null);
   // 回调放 ref：外面传个内联函数也不会让 load 变身、反复重新拉取
@@ -49,6 +52,8 @@ export default function AgentsSection({ onOverview }: {
     }
   }, [loadShared, setData]);
   useEffect(() => { void load(); }, [load]);
+  const firstRefresh = useRef(refresh);
+  useEffect(() => { if (refresh !== firstRefresh.current) void load(true); }, [refresh, load]);
 
   const run = async (id: string, what: string, fn: () => Promise<void>) => {
     setBusy((b) => ({ ...b, [id]: what }));
@@ -116,6 +121,10 @@ export default function AgentsSection({ onOverview }: {
       <Fold id="agent-models" title="各家用哪个模型" nav={false} sub
         summary={data.items.filter((r) => r.model_override).map((r) => `${r.label} ${r.model_override}`).join(" · ") || "都用它们自己的默认"}>
         <ModelOverrides rows={data.items.filter((r) => r.installed && r.capabilities.model_override)} onSaved={() => void load(true)} />
+      </Fold>
+      <Fold id="agent-cli-more" title="更多命令行智能体" nav={false} sub
+        summary="Gemini CLI、Qwen Code、opencode、Cursor Agent 等：本机装了的一键接入">
+        <CustomCliAgents onChanged={() => void load(true)} />
       </Fold>
     </div>
   );

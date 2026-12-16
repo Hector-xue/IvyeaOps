@@ -19,7 +19,7 @@ const EMPTY = { id: "", name: "", appid: "", secret: "", host: "", enabled: true
 function Dot({ c }: { c: Conn }) {
   const cls = c.ok === true ? "ok" : c.ok === false ? "err" : "idle";
   const title = c.ok === true ? "连接正常" : c.ok === false ? (c.error || "连不上") : "还没检查过";
-  return <span className={"lxa-dot " + cls} title={title} />;
+  return <span className={"lxacc-dot " + cls} title={title} />;
 }
 
 export default function LingxingAccounts() {
@@ -98,36 +98,36 @@ export default function LingxingAccounts() {
   const prim = view.accounts.find((a) => a.primary);
 
   return (
-    <div className="lxa">
-      <div className="hs-hint lxa-intro">
+    <div className="lxacc">
+      <div className="hs-hint lxacc-intro">
         另一家公司、或者另外注册的领星账号，加在这里。所有板块的店铺会合在一起，选择器按账号和店铺分组。
         同一个领星账号下的多个店铺、多个站点不用加，上面那组凭证已经全部包含。
       </div>
 
       {extras.length > 0 && (
-        <ul className="lxa-list">
+        <ul className="lxacc-list">
           {prim && (
-            <li className="lxa-row">
+            <li className="lxacc-row">
               <Dot c={prim.connection} />
-              <div className="lxa-main">
-                <input className="hs-input lxa-name" value={primaryName} placeholder="主账号"
+              <div className="lxacc-main">
+                <input className="hs-input lxacc-name" value={primaryName} placeholder="主账号"
                        onChange={(e) => setPrimaryName(e.target.value)}
                        onBlur={() => { if (primaryName !== prim.name) void savePrimaryName(); }} />
-                <span className="lxa-sub">主账号 · AppID {prim.appid || "未填"}</span>
+                <span className="lxacc-sub">主账号 · AppID {prim.appid || "未填"}</span>
               </div>
             </li>
           )}
           {extras.map((a) => (
-            <li key={a.id} className={"lxa-row" + (a.enabled ? "" : " off")}>
+            <li key={a.id} className={"lxacc-row" + (a.enabled ? "" : " off")}>
               <Dot c={a.enabled ? a.connection : { ok: null }} />
-              <div className="lxa-main">
-                <span className="lxa-title">{a.name}{!a.enabled && <span className="lxa-off">已停用</span>}</span>
-                <span className="lxa-sub">
+              <div className="lxacc-main">
+                <span className="lxacc-title">{a.name}{!a.enabled && <span className="lxacc-off">已停用</span>}</span>
+                <span className="lxacc-sub">
                   AppID {a.appid}
-                  {a.enabled && a.connection.ok === false && <> · <span className="lxa-err">{a.connection.error}</span></>}
+                  {a.enabled && a.connection.ok === false && <> · <span className="lxacc-err">{a.connection.error}</span></>}
                 </span>
               </div>
-              <div className="lxa-ops">
+              <div className="lxacc-ops">
                 <button type="button" className="dsx-btn sm" disabled={!!busy || !a.enabled} onClick={() => test(a)}>
                   {busy === "test:" + a.id ? "测试中…" : "测试"}
                 </button>
@@ -138,7 +138,7 @@ export default function LingxingAccounts() {
                 <button type="button" className="dsx-btn sm" disabled={!!busy} onClick={() => toggle(a)}>
                   {a.enabled ? "停用" : "启用"}
                 </button>
-                <button type="button" className="dsx-btn sm lxa-del" disabled={!!busy} onClick={() => remove(a)}>删除</button>
+                <button type="button" className="dsx-btn sm lxacc-del" disabled={!!busy} onClick={() => remove(a)}>删除</button>
               </div>
             </li>
           ))}
@@ -146,7 +146,7 @@ export default function LingxingAccounts() {
       )}
 
       {form ? (
-        <div className="lxa-form">
+        <div className="lxacc-form">
           <Field label={<><Tag kind="req">必填</Tag>账号名称</>} hint="界面上用来区分，比如公司名或品牌名">
             <TxtInput value={form.name} onChange={(v) => setForm({ ...form, name: v })} placeholder="例如：二号公司" />
           </Field>
@@ -174,7 +174,7 @@ export default function LingxingAccounts() {
           </button>
         </div>
       )}
-      {msg && <div className={"hs-test-result lxa-msg " + (msg.ok ? "ok" : "err")}>{msg.text}</div>}
+      {msg && <div className={"hs-test-result lxacc-msg " + (msg.ok ? "ok" : "err")}>{msg.text}</div>}
     </div>
   );
 }
