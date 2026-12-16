@@ -1772,8 +1772,10 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
    （以前列表跟整页滚、编辑器停在分栏顶上，滚下去点开等于看不见）。手机上一栏放不下两样，选中后只留编辑器。 */
 @media (min-width: 900px) {
   :root .content .sks-browse-split.has-sel { scroll-margin-top: 88px; }
-  :root .content .sks-browse-split.has-sel > .sks-list,
-  :root .content .sks-browse-split.has-sel > .sks-detail { max-height: calc(100dvh - 112px); overflow-y: auto; overscroll-behavior: contain; }
+  /* :not(#ds-x) 是为了压过上面 .sks-list 卡片那条（同样带 :not(#ds-x) 的 overflow: hidden）——没压过时左栏 7309 像素的
+     列表被裁在一屏里完全滚不动（2026-12-16 用户反馈）。不加 overscroll-behavior: contain：一栏滚到头要能接着滚整页。 */
+  :root .content .sks-browse-split.has-sel > .sks-list:not(#ds-x),
+  :root .content .sks-browse-split.has-sel > .sks-detail:not(#ds-x) { max-height: calc(100dvh - 112px); overflow-y: auto; }
   :root .content .sks-browse-split.has-sel > .sks-detail { display: flex; flex-direction: column; }
 }
 @media (max-width: 899px) {
