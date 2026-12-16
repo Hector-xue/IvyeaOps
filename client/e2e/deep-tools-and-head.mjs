@@ -4,7 +4,7 @@
  * 钉住的事（2026-12-15 维护者）：
  *   1. 专项分析的五个工具 + 分析历史两列摆开，每张卡片里直接有表单和最近的报告（不用点开、点返回）
  *   2. 点开一份报告那张卡片撑满整行，点返回回到半宽
- *   3. 朱墨页头整行是一张白卡，标签透明（背景 = 卡片的白），选中的标签底下一笔朱砂；
+ *   3. 朱墨页头整行是一张半透明磨砂白卡（吸顶条只有卡片上方 10px 是灰底），标签透明（背景 = 卡片的白），选中的标签底下一笔朱砂；
  *      浏览器式标签的两只「脚」不画（以前悬停 / 手机点过后左下角变成直线就是脚的问题）
  *   4. 其它主题（常春藤）的浏览器式标签：悬停选中的标签时左脚还在（:not(.on) 修过的那条）
  *   5. 手机宽度不横向溢出
@@ -64,14 +64,17 @@ async function run() {
       const tabs = [...document.querySelectorAll(".content .dsx-head .dsx-tab")];
       const on = document.querySelector(".content .dsx-head .dsx-tab.on");
       const cs = getComputedStyle(row);
-      return { bg: cs.backgroundColor, radius: cs.borderTopLeftRadius,
+      return { bg: cs.backgroundColor, blur: cs.backdropFilter, radius: cs.borderTopLeftRadius,
+               band: getComputedStyle(document.querySelector(".content .dsx-head")).backgroundImage,
                tabBg: tabs.filter((t) => !t.classList.contains("on")).map((t) => getComputedStyle(t).backgroundColor),
                onBg: getComputedStyle(on).backgroundColor,
                onBefore: getComputedStyle(on, "::before").display,
                onAfterBg: getComputedStyle(on, "::after").backgroundColor,
                onAfterW: getComputedStyle(on, "::after").width };
     })())`));
-    assert.equal(head.bg, "rgb(255, 255, 255)", "页头是白卡");
+    assert.equal(head.bg, "rgba(255, 255, 255, 0.72)", "页头是半透明白卡");
+    assert.ok(head.blur.includes("blur"), `卡片磨砂：${head.blur}`);
+    assert.ok(head.band.includes("linear-gradient") && head.band.includes("rgba(0, 0, 0, 0)"), `吸顶条只有上沿是灰底：${head.band}`);
     assert.ok(parseFloat(head.radius) >= 16, `页头圆角：${head.radius}`);
     assert.ok(head.tabBg.every((c) => c === "rgba(0, 0, 0, 0)"), `标签透明：${head.tabBg}`);
     assert.equal(head.onBg, "rgba(0, 0, 0, 0)", "选中的标签也不另起底色");

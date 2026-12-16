@@ -14,14 +14,21 @@
  *   登录页的朱批是一家），切过来时从中间展开。
  * · 浏览器式标签（browser-tabs.css，其它主题还在用）在朱墨里整个不要：没有标签条、底线和选中那张的两只「脚」——
  *   以前「切换 / 悬停后左下角变成直线」就是脚出的问题，这里根本没有脚。
- * · 没有标签的页头也是同一张卡。手机（≤ 900px）上卡片里标题一行、工具一行、标签一行（能横滑）。 */
+ * · 没有标签的页头也是同一张卡。手机（≤ 900px）上卡片里标题一行、工具一行、标签一行（能横滑）。
+ * · 吸顶那一条只有卡片上方 10px 是不透明的点阵灰（屏幕最顶上干净），卡片两侧和下沿透明：滚上去的内容一路连到卡边，
+ *   不再被一条灰带硬截断（2026-12-15 维护者：「这个地方做成透明的或者半透明的」）。卡片本身 72% 白 + 模糊，
+ *   滚到它下面的内容隐约透出来；不滚的时候盖在灰底上看着还是白卡。 */
 
-/* ── 吸顶那一条：卡片上方留灰边 ─────────────────────────────────────────── */
+/* ── 吸顶那一条：卡片上方留灰边，其余透明 ───────────────────────────────── */
 html[data-family="zhumo"] .content .dsx-head:not(#zm) { padding-top: 10px; padding-bottom: 2px; }
+html[data-family="zhumo"] .content .dsx-head:not(#zm):not(#zm2) {
+  background: linear-gradient(var(--x-canvas) 0 10px, transparent 10px) !important;
+}
 
 /* ── 卡片 ─────────────────────────────────────────────────────────────────── */
 html[data-family="zhumo"] .content .dsx-head .dsx-head-row:not(#zm):not(#zm2) {
-  background: #ffffff;
+  background: rgb(255 255 255 / .72);
+  -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px);
   border: 0 !important; border-bottom: 0 !important;
   border-radius: var(--x-r-card);
   box-shadow: 0 0 0 1px var(--x-line), var(--zm-sh-card);
