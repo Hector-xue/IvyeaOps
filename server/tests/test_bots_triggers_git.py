@@ -258,6 +258,38 @@ def test_transcriber_picks_first_configured(monkeypatch):
         asyncio.run(vd.transcribe(Path("x.mp3")))
 
 
+def test_transcribe_falls_through_bad_key(monkeypatch, tmp_path):
+    """生产实测：排第一的硅基流动 Key 失效（401），以前直接「没有转写」，后面配好的几家没试。"""
+    from app.services.quota import keys
+    monkeypatch.setattr(keys, "api_keys", lambda v: ["k"] if v in ("siliconflow", "groq") else [])
+    tried: list[str] = []
+
+    async def fake(audio, vendor, model, label, key):
+        tried.append(vendor)
+        if vendor == "siliconflow":
+            raise vd.VideoError("硅基流动 转写失败（HTTP 401）")
+        return "你好", f"{label} {model}"
+    monkeypatch.setattr(vd, "_transcribe_with", fake)
+    text, by = asyncio.run(vd.transcribe(tmp_path / "a.mp3"))
+    assert text == "你好" and tried == ["siliconflow", "groq"] and "Groq" in by
+
+    async def all_bad(audio, vendor, model, label, key):
+        raise vd.VideoError(f"{vendor} 坏了")
+    monkeypatch.setattr(vd, "_transcribe_with", all_bad)
+    with pytest.raises(vd.VideoError, match="siliconflow 坏了；groq 坏了"):
+        asyncio.run(vd.transcribe(tmp_path / "a.mp3"))
+
+
+def test_short_video_clock_has_tenths_and_batches_follow_backend_cap():
+    """几秒的片子按整秒写会有两个「00:02」；一批几帧跟后端一次最多收几张图走（写死 6 时实测只到了 4 张）。"""
+    from app.services.agent_backends.media import MAX_IMAGES
+    assert vd.clock(2.0, fine=True) == "00:02.0" and vd.clock(2.5, fine=True) == "00:02.5"
+    assert vd.clock(65.44, fine=True) == "01:05.4"
+    text = vd.dossier_text("短.mp4", {"duration": 6, "frames": [{"t": 2.0, "i": 0}, {"t": 2.6, "i": 1}], "look": "x"})
+    assert "00:02.0、00:02.6" in text
+    assert vd.FRAMES_PER_LOOK == MAX_IMAGES
+
+
 @pytest.mark.skipif(not vd.ffmpeg_exe(), reason="这台机器没有 ffmpeg")
 def test_real_ffmpeg_end_to_end(tmp_path, monkeypatch):
     """有 ffmpeg 时用它现生成一段 3 秒带声音的测试片，走一遍抽帧 / 抽音轨（看图和转写换成假的）。"""
@@ -268,7 +300,7 @@ def test_real_ffmpeg_end_to_end(tmp_path, monkeypatch):
                     "-f", "lavfi", "-i", "sine=frequency=440", "-t", "3", "-shortest", "-pix_fmt", "yuv420p", "-y", str(src)],
                    check=True, timeout=60)
 
-    async def look(vid, frames):
+    async def look(vid, frames, duration=0.0):
         return "\n".join(f"[{vd.clock(f['t'])}] 彩条" for f in frames)
 
     async def transcribe(audio):

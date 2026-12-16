@@ -85,36 +85,65 @@ def available() -> bool:
     return route().kind != "none"
 
 
+def fallbacks(r: Route) -> list[Route]:
+    """这条路失败了（额度用完、登录失效、连不上）而且一个字都没回时，按顺序再试的路：看图模型槽 → 随 ops 打包那一家的看图链。
+
+    生产实测（2026-12-16）：全局智能体是 Grok、免费额度用完，视频档案「没看成画面」，可看图模型 / IvyeaAgent 的链都还能用。
+    成功时走哪条路不变（2026-12-09 定的规则），只在失败时往下接。
+    """
+    out: list[Route] = []
+    cfg = vision_slot.config()
+    if r.kind != "slot" and cfg:
+        out.append(Route("slot", 2, f"{_TIER_TEXT[2]} · {cfg['model']}", cfg["model"]))
+    fb = registry.builtin()
+    if r.agent != fb.id and _has_chain(fb):
+        cr = _chain_route(fb, fallback=True)
+        if cr.kind != "none":
+            out.append(cr)
+    return out
+
+
+async def _see_on(r: Route, prompt: str, images: list[str]) -> AsyncIterator[tuple[str, str]]:
+    if r.kind == "slot":
+        async for chunk in vision_slot.see(prompt, images):
+            yield "vision-slot/t2", chunk
+        return
+    backend = registry.get(r.agent)
+    observed: dict = {}
+    async for chunk in backend.see(VisionRequest(prompt=prompt, images=list(images)), observed):
+        live = observed.get("tier")
+        yield f"{backend.id}/t{live if isinstance(live, int) and live else r.tier}", chunk
+
+
 async def see(prompt: str, images: list[str]) -> AsyncIterator[tuple[str, str]]:
     """yield (来源标签, 文字)；失败 yield ('error', 原因) —— 与老 stream_vision 的契约一致。
 
     来源标签格式 ``<agent id>/t<档位>``：ivyea 的档位以它这次请求实际上报的为准（旁路中途失败
     会就地降到 T3，只信 /health 快照会把做不了的报成真看见了）。
+    首选那条路一个字没回就失败时，按 ``fallbacks`` 往下接；已经回了一半再失败不换（换了会拼出两份描述）。
     """
     r = route()
     if r.kind == "none":
         yield "error", "现在看不了图：全局智能体不能看图，也没配看图模型。到 系统配置 → 更多设置 → 看图模型 配一个"
         return
-    req = VisionRequest(prompt=prompt, images=list(images))
-    got = False
-    try:
-        if r.kind == "slot":
-            async for chunk in vision_slot.see(prompt, images):
+    errors: list[str] = []
+    for cur in [r, *fallbacks(r)]:
+        got = False
+        try:
+            async for src, chunk in _see_on(cur, prompt, images):
                 got = True
-                yield "vision-slot/t2", chunk
-        else:
-            backend = registry.get(r.agent)
-            observed: dict = {}
-            async for chunk in backend.see(req, observed):
-                got = True
-                live = observed.get("tier")
-                yield f"{backend.id}/t{live if isinstance(live, int) and live else r.tier}", chunk
-    except AgentError as exc:
-        logger.warning("看图失败（%s）：%s", r.kind, exc)
-        yield "error", f"{exc}。到 系统配置 → 全局智能体 / 看图模型 检查"
-        return
-    if not got:
-        yield "error", f"看图没有回答（{r.label}）"
+                yield src, chunk
+        except AgentError as exc:
+            logger.warning("看图失败（%s %s）：%s", cur.kind, cur.label, exc)
+            if got:
+                yield "error", f"{exc}。到 系统配置 → 全局智能体 / 看图模型 检查"
+                return
+            errors.append(f"{cur.by or cur.label}：{exc}")
+            continue
+        if got:
+            return
+        errors.append(f"{cur.by or cur.label}：没有回答")
+    yield "error", "；".join(errors) + "。到 系统配置 → 全局智能体 / 看图模型 检查"
 
 
 def describe() -> dict:

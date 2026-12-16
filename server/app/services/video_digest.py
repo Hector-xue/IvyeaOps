@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app.services.agent_backends.media import MAX_IMAGES
+
 logger = logging.getLogger("ivyea.services.video_digest")
 
 VIDEO_EXT = {"mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "ogv", "flv", "wmv", "mpeg", "mpg"}
@@ -38,8 +40,11 @@ FRAME_WIDTH = 768
 SCENE_SCAN_MAX_S = 15 * 60
 #: 转写最多送多长的音频（超出部分在档案里写明没转）
 ASR_MAX_S = 30 * 60
-#: 一次看图最多几帧（太多帧一次送，看图模型容易漏说）
-FRAMES_PER_LOOK = 6
+#: 一次看图最多几帧：跟各家后端一次最多收几张图走（agent_backends.media.MAX_IMAGES）。
+#: 写死 6 时生产实测每批只到了 4 张，模型说「时间点对不上」。
+FRAMES_PER_LOOK = MAX_IMAGES
+#: 短于这个长度的视频，时间点写到十分之一秒（几秒的片子按整秒写会出现两个「00:02」）
+FINE_CLOCK_S = 120
 KEEP_DAYS = 7
 
 #: 会转写的厂商（OpenAI 兼容 /audio/transcriptions），按顺序挑第一家配了 Key 的
@@ -145,7 +150,10 @@ def pick_times(duration: float, scenes: list[float], n: int = MAX_FRAMES) -> lis
     return sorted(chosen)[:n]
 
 
-def clock(t: float) -> str:
+def clock(t: float, fine: bool = False) -> str:
+    if fine:
+        t = max(0.0, round(t, 1))
+        return f"{int(t) // 60:02d}:{t % 60:04.1f}"
     t = max(0, int(round(t)))
     return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60:02d}:{t % 60:02d}"
 
@@ -157,8 +165,9 @@ def dossier_text(name: str, meta: dict[str, Any]) -> str:
              + (f"，画面 {meta['width']}×{meta['height']}" if meta.get("width") else "")
              + ("，有声音" if meta.get("has_audio") else "，没有音轨")]
     frames = meta.get("frames") or []
+    fine = (meta.get("duration") or 0) < FINE_CLOCK_S
     if frames:
-        lines.append(f"抽了 {len(frames)} 帧，时间点：" + "、".join(clock(f["t"]) for f in frames))
+        lines.append(f"抽了 {len(frames)} 帧，时间点：" + "、".join(clock(f["t"], fine) for f in frames))
     lines.append("")
     lines.append("## 画面（按时间）")
     lines.append(meta.get("look") or f"（没看成画面：{meta.get('look_error') or '原因未知'}）")
@@ -300,24 +309,43 @@ def extract_audio(path: Path, vid: str, duration: float) -> tuple[Optional[Path]
     return dst, cut
 
 
-def transcriber() -> Optional[tuple[str, str, str, str]]:
-    """(厂商, 模型, 显示名, Key)：系统配置里第一家配了 Key 的会转写的厂商。"""
+def transcribers() -> list[tuple[str, str, str, str]]:
+    """[(厂商, 模型, 显示名, Key)]：系统配置里配了 Key 的会转写的厂商，按 TRANSCRIBERS 顺序。"""
     from app.services.quota.keys import api_keys
 
+    out = []
     for vendor, model, label in TRANSCRIBERS:
         keys = api_keys(vendor)
         if keys:
-            return vendor, model, label, keys[0]
-    return None
+            out.append((vendor, model, label, keys[0]))
+    return out
+
+
+def transcriber() -> Optional[tuple[str, str, str, str]]:
+    """排在最前的那一家（给界面 / 测试看）。"""
+    got = transcribers()
+    return got[0] if got else None
 
 
 async def transcribe(audio: Path) -> tuple[str, str]:
-    """(文字, 用的哪家)。没配转写 / 失败抛 VideoError（一句人话）。"""
-    picked = transcriber()
+    """(文字, 用的哪家)。一家失败（Key 失效、余额不足、连不上）换下一家；都不行抛 VideoError，列出每家的原因。
+
+    生产实测：排第一的硅基流动 Key 失效（401），以前就直接「没有转写」，后面配好的几家根本没试。
+    """
+    picked = transcribers()
     if not picked:
         names = "、".join(t[2] for t in TRANSCRIBERS)
         raise VideoError(f"系统配置里没有能转写语音的厂商 Key（{names} 任意一家）")
-    vendor, model, label, key = picked
+    errors: list[str] = []
+    for vendor, model, label, key in picked:
+        try:
+            return await _transcribe_with(audio, vendor, model, label, key)
+        except VideoError as exc:
+            errors.append(str(exc))
+    raise VideoError("；".join(errors))
+
+
+async def _transcribe_with(audio: Path, vendor: str, model: str, label: str, key: str) -> tuple[str, str]:
     from app.services.model_endpoints import PROVIDER_BASE
     import httpx
 
@@ -344,14 +372,15 @@ def _data_uri(p: Path) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode("ascii")
 
 
-async def look(vid: str, frames: list[dict[str, Any]]) -> str:
+async def look(vid: str, frames: list[dict[str, Any]], duration: float = 0.0) -> str:
     """把帧分批交给看图链，按时间点出画面描述。"""
+    fine = duration < FINE_CLOCK_S
     from app.services.agent_backends import vision_router
 
     parts: list[str] = []
     for start in range(0, len(frames), FRAMES_PER_LOOK):
         batch = frames[start:start + FRAMES_PER_LOOK]
-        stamps = "、".join(clock(f["t"]) for f in batch)
+        stamps = "、".join(clock(f["t"], fine) for f in batch)
         prompt = (f"这是一段视频按时间顺序抽出的 {len(batch)} 帧，时间点依次是：{stamps}。"
                   "逐帧用一两句话说画面里有什么：人物和动作、屏幕或画面里的文字（照抄）、商品、场景、和上一帧比变了什么。"
                   "每帧一行，格式「[时间点] 描述」。只写看得到的，看不清就说看不清，不要猜。")
@@ -396,7 +425,7 @@ async def run(job: Job, step: Optional[StepFn] = None) -> Job:
         if meta["frames"]:
             say(f"看 {len(meta['frames'])} 帧画面")
             try:
-                meta["look"] = await look(job.id, meta["frames"])
+                meta["look"] = await look(job.id, meta["frames"], meta.get("duration") or 0.0)
             except VideoError as exc:
                 meta["look_error"] = str(exc)
         if meta["has_audio"]:

@@ -87,3 +87,8 @@
   已改为 `gitwork.JUNK_PATHSPECS` 排除缓存 / 依赖目录（含软链 node_modules）/ 超长任务文件，并只按暂存区判断要不要提交。
 - 名册里的 `caps` 是「声明」，跑着时能不能接话 / 逐步审批要看 `runner.live_caps`（还得实现 `chat()`）：IvyeaAgent 声明了
   inject / permissions 但没有 `chat()`，界面按声明说「支持」就会骗人。`view` 现在给每一家都算 `live_caps`，前端只读它。
+- 装上 ffmpeg 后生产实测视频（合成测试片）又暴露三处，已修：一批 6 帧但各家后端一次最多收 4 张（`agent_backends.media.MAX_IMAGES`），
+  模型说「时间点对不上」→ 批大小改为跟这个常量走；几秒的片子按整秒写出两个「00:02」→ 两分钟以内写到十分之一秒；
+  转写只试第一家（硅基流动 Key 失效 401）→ 按顺序逐家试。
+- 同一次实测：全局智能体 Grok 免费额度用完，`vision_router.see` 直接报错。改为首选路一个字没回就失败时依次接
+  看图模型槽 → 打包那一家的看图链（`vision_router.fallbacks`）；成功时的路由不变（2026-12-09 规则），回了一半再失败不换。
