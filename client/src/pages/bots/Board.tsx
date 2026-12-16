@@ -17,7 +17,11 @@ function CardTile({ card, mission, label, onOpen, active }: {
   const lastReview = card.reviews[card.reviews.length - 1];
   let line = "";
   let tone = "";
-  if (card.status === "running") line = live?.step || card.last_step || "开始了…";
+  const asks = live?.asks?.length || 0;
+  if (card.status === "running" && asks) {
+    line = `等你批准：${live!.asks![0].title}`;
+    tone = "warn";
+  } else if (card.status === "running") line = live?.step || card.last_step || "开始了…";
   else if (card.status === "review") line = live?.step || "等验收";
   else if (card.status === "needs_you") {
     line = NEEDS_LABEL[card.needs?.kind || ""] || card.needs?.text || "等你处理";
@@ -34,14 +38,19 @@ function CardTile({ card, mission, label, onOpen, active }: {
   }
   return (
     <button type="button" className={"bx-tile st-" + card.status + (active ? " on" : "")} onClick={onOpen}>
-      <div className="bx-tile-title">{card.title}</div>
+      <div className="bx-tile-title">
+        {card.parent && <span className="bx-tile-sub" title={`「${byId(card.parent)?.title || ""}」拆出来的子卡`}>↳</span>}
+        {card.title}
+      </div>
       <div className="bx-tile-meta">
         <span className={"bx-who" + (card.program ? " prog" : "")}>
           <Icon name={card.program ? "all-tools" : "agents"} size={12} />
-          {card.assignee ? label(card.assignee) : "未分派"}
+          {(card.race?.length || 0) >= 2 ? card.race!.map(label).join(" vs ") : card.assignee ? label(card.assignee) : "未分派"}
         </span>
+        {card.integrator && <span className="bx-tag">汇总</span>}
+        {card.git?.changed && <span className="bx-tag">改了 {card.git.files.length} 个文件</span>}
         {card.attempts > 1 && <span className="bx-tag">第 {card.attempts} 次</span>}
-        {card.write && <span className="bx-tag">写文件</span>}
+        {card.write && !card.git && <span className="bx-tag">写文件</span>}
         {card.outputs.length > 1 && <span className="bx-tag">{card.outputs.length} 个文件</span>}
       </div>
       {line && <div className={"bx-tile-line " + tone}>{card.status === "running" && <i className="bxs-dot info pulse" />}{line}</div>}

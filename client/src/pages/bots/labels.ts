@@ -46,6 +46,9 @@ export const NEEDS_LABEL: Record<string, string> = {
   review: "没人能验收",
   no_bot: "没人能接",
   budget: "调用次数到上限",
+  question: "它在问你",
+  race_pick: "几家都交回了，等你挑",
+  aborted: "你让它停下了",
 };
 
 /** 工作单是否「在动」：侧栏、监控墙上的活动标记。 */

@@ -10,7 +10,7 @@ import re
 from typing import Any, Iterable, Optional
 
 from app.core import json_lenient
-from app.services.bots.model import MAX_CARDS, PROGRAM_BOT, new_card
+from app.services.bots.model import MAX_ASKS, MAX_CARDS, MAX_DEPTH, PROGRAM_BOT, new_card
 
 #: 上游结果塞进下游提示词时，每张最多这么多字
 UPSTREAM_CHARS = 6000
@@ -18,6 +18,13 @@ UPSTREAM_CHARS = 6000
 REVIEW_CHARS = 14000
 #: 汇报时每张卡的结果最多这么多字
 REPORT_CHARS = 3000
+#: 用户给的材料：拆任务时每份最多这么多字、执行时每份最多这么多字
+MATERIAL_PLAN_CHARS = 6000
+MATERIAL_EXEC_CHARS = 16000
+#: 交给验收 / 评选的改动（diff）最多这么多字
+DIFF_CHARS = 12000
+#: 拆细一次最多几张子卡
+SPLIT_MAX = 6
 
 
 def _clip(text: str, n: int) -> str:
@@ -58,8 +65,17 @@ _CARD_FIELDS = """每张卡的字段：
 
 
 
+def materials_block(attachments: Iterable[dict[str, Any]], per: int) -> str:
+    """用户给的材料（文档原文、视频档案）。视频档案本身就是带时间点的画面描述 + 转写。"""
+    parts = []
+    for a in attachments or []:
+        kind = "视频（下面是逐时间点的画面描述和语音转写）" if a.get("kind") == "video" else "文档"
+        parts.append(f"### {a.get('name') or '材料'}（{kind}）\n{_clip(a.get('text') or '', per)}")
+    return "\n\n".join(parts)
+
+
 def plan_prompt(goal: str, roster: list[dict[str, Any]], tools: list[dict[str, Any]],
-                *, complaint: str = "") -> tuple[str, str]:
+                *, complaint: str = "", attachments: Iterable[dict[str, Any]] = (), workspace: str = "") -> tuple[str, str]:
     system = (
         "你是 IvyeaOps 的 Bot 中控，负责把一个目标拆成任务白板，交给不同的执行者去做。"
         "只输出 JSON，不要任何别的文字。"
@@ -85,9 +101,80 @@ ops 功能（交给 ops 程序的活只能从这里挑，结果由程序算，�
 
 输出格式（只输出这一个 JSON）：
 {{"title": "工作单标题（20 字内）", "note": "一两句话说你怎么拆的、有什么没拆进来", "cards": [{_CARD_SCHEMA}]}}"""
+    mats = materials_block(attachments, MATERIAL_PLAN_CHARS)
+    if mats:
+        prompt += f"\n\n用户给的材料（拆的时候以它为准，执行者也会拿到全文）：\n{mats}"
+    if workspace:
+        prompt += (f"\n\n这是一个代码类工作单，工作区是 git 仓库 {workspace}。要改代码 / 文件的卡 write 写 true："
+                   "它会在独立的副本（git worktree）里做、自动提交，做完你和用户都能看改动、再决定合不合并。"
+                   "只读分析的卡 write 写 false。")
     if complaint:
         prompt += f"\n\n上一次的回答有问题：{complaint}。请按格式重新给出完整 JSON。"
     return system, prompt
+
+
+def split_prompt(mission: dict[str, Any], card: dict[str, Any], roster: list[dict[str, Any]],
+                 tools: list[dict[str, Any]]) -> tuple[str, str]:
+    """「拆细」：把一张卡拆成几张子卡（原卡之后会等子卡做完再汇总）。"""
+    system = "你是 IvyeaOps 的 Bot 中控。把一张太大的任务卡拆成几张子卡。只输出 JSON。"
+    accept = "\n".join(f"- {a}" for a in card.get("accept") or []) or "（没写）"
+    prompt = f"""工作单目标：{mission['goal']}
+
+要拆的卡：{card['title']}
+要做什么：{card.get('goal') or card['title']}
+它的验收标准（子卡合起来要能满足）：
+{accept}
+
+能干活的：
+{roster_lines(roster)}
+
+ops 功能：
+{tool_lines(tools)}
+
+拆成 2–{SPLIT_MAX} 张子卡，每张能独立交回结果、有可核对的验收标准；子卡之间有先后就写 deps（用子卡的 key）。
+原卡会在子卡都做完以后把它们汇总，不用再拆一张「汇总」卡。
+{_CARD_FIELDS}
+
+输出（只输出这一个 JSON）：
+{{"note": "一句话说怎么拆的", "cards": [{_CARD_SCHEMA}]}}"""
+    return system, prompt
+
+
+# ── 执行中的标记：提问 / 拆细 ────────────────────────────────────────────────
+
+ASK_MARK = "[[ASK]]"
+SPLIT_MARK = "[[SPLIT]]"
+
+
+def _marked(text: str, mark: str) -> Optional[Any]:
+    """回答里有标记 → 读标记后面的 JSON。标记要在正文开头附近（前 400 字内）才算，避免引用到别处的同名字样。"""
+    s = (text or "").strip()
+    i = s.find(mark)
+    if i == -1 or i > 400:
+        return None
+    return loads(s[i + len(mark):])
+
+
+def parse_ask(text: str) -> Optional[dict[str, Any]]:
+    """执行者停下来问：``[[ASK]]{"question": "", "options": [""]}``。不是提问返回 None。"""
+    data = _marked(text, ASK_MARK)
+    if not isinstance(data, dict):
+        return None
+    q = str(data.get("question") or "").strip()
+    if not q:
+        return None
+    opts = [str(o).strip()[:120] for o in (data.get("options") or []) if str(o).strip()][:6]
+    return {"question": q[:800], "options": opts}
+
+
+def parse_split(text: str) -> Optional[list[Any]]:
+    """执行者说这张太大要拆：``[[SPLIT]]{"cards": [...]}``。返回原始卡片列表（交给 parse_cards）。"""
+    data = _marked(text, SPLIT_MARK)
+    if isinstance(data, list):
+        return data or None
+    if isinstance(data, dict) and isinstance(data.get("cards"), list) and data["cards"]:
+        return data["cards"]
+    return None
 
 
 def parse_cards(raw: Any, roster_ids: set[str], tool_names: set[str], existing: Iterable[str] = ()) -> tuple[list[dict[str, Any]], str]:
@@ -176,6 +263,22 @@ def exec_prompt(mission: dict[str, Any], card: dict[str, Any], upstream: list[di
         system += f"这张卡允许写文件：产出文件一律写在当前目录（{workdir}）里，结果里写明每个文件是什么。"
     else:
         system += "这张卡不写文件，结果全部写在回答正文里（表格用 markdown 表格）。"
+    if card.get("git"):
+        system += ("这是代码仓库的一个独立副本（git worktree，分支 " + str(card["git"].get("branch") or "") + "），"
+                   "直接在当前目录里改代码；不要 git push、不要切分支，提交由系统做。结果里写清改了什么、怎么验证的。")
+    asks = len(card.get("qa") or [])
+    if card.get("race"):
+        system += "这张卡是几家同时做、最后评选的：不要提问、不要拆，按最合理的假设做完，在结果里写明假设。"
+    elif asks < MAX_ASKS:
+        system += (f"如果缺一个只有用户知道、你用工具也查不到、猜错会让结果没用的关键信息，可以停下来问：整段回答只写 "
+                   f'{ASK_MARK}{{"question": "问什么", "options": ["选项1", "选项2"]}}（options 可空）。能合理假设的就别问，'
+                   "在结果里写明假设。")
+    else:
+        system += "这张卡已经问过好几次了，不要再提问：按最合理的假设做完，在结果里写明假设。"
+    if int(card.get("depth") or 0) < MAX_DEPTH and not card.get("integrator") and not card.get("race"):
+        system += (f"如果这张卡明显太大、一次做不好，可以不做而是拆开：整段回答只写 {SPLIT_MARK}"
+                   '{"cards": [{"key": "s1", "title": "", "goal": "", "accept": [""], "deps": []}]}'
+                   f"（2–{SPLIT_MAX} 张，各有可核对的验收标准）；你这张卡之后会拿到子卡的结果再汇总。不大的卡不要拆。")
     notes = "\n".join(f"- {n['text']}" for n in card.get("notes") or [])
     last_review = (card.get("reviews") or [None])[-1]
     rework = ""
@@ -196,8 +299,20 @@ def exec_prompt(mission: dict[str, Any], card: dict[str, Any], upstream: list[di
     up = upstream_block(upstream)
     if up:
         prompt += f"\n可以直接用的上游结果：\n{up}\n"
+    if card.get("integrator"):
+        prompt += "\n这张卡已经拆成了子卡（就是上面的上游结果）。现在把它们汇总成这张卡要交的结果，不要再拆、也不要重做子卡的活。\n"
+    mats = materials_block(mission.get("attachments") or [], MATERIAL_EXEC_CHARS)
+    if mats:
+        prompt += f"\n用户给的材料：\n{mats}\n"
+    qa = card.get("qa") or []
+    if qa:
+        prompt += "\n你之前问过、用户已经回答的：\n" + "\n".join(
+            f"- 问：{x.get('q', '')}\n  答：{x.get('a') or '（用户没回答，按最合理的假设做）'}" for x in qa) + "\n"
     if notes:
         prompt += f"\n用户补充的话（优先照这个来）：\n{notes}\n"
+    if card.get("partial"):
+        prompt += (f"\n上一次做到一半被用户打断了（用户插了话，见上面「用户补充的话」的最后一条）。"
+                   f"这是当时已经写出来的部分，能用的接着用：\n{_clip(card['partial'], 6000)}\n")
     return system, prompt + rework
 
 
@@ -219,8 +334,45 @@ def program_result_text(result: Any) -> str:
 
 # ── 验收 ─────────────────────────────────────────────────────────────────────
 
+def judge_prompt(mission: dict[str, Any], card: dict[str, Any], entries: list[dict[str, Any]],
+                 label_of) -> tuple[str, str]:
+    """赛跑评选：几家对同一张卡交回的结果，按验收标准挑最好的一份。"""
+    system = ("你是 IvyeaOps Bot 工作单的评委。几个执行者做了同一张任务卡，你按验收标准挑出最好的一份。"
+              "只输出 JSON，不要别的文字。")
+    accept = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(card.get("accept") or [])) or "1. 结果直接回答了「要做什么」"
+    per = max(3000, REVIEW_CHARS // max(1, len(entries)))
+    body = "\n\n".join(f"### 方案 {e['bot']}（{label_of(e['bot'])}）\n{_clip(e.get('text') or '', per)}" for e in entries)
+    ids = "、".join(e["bot"] for e in entries)
+    prompt = f"""工作单目标：{mission['goal']}
+
+任务卡：{card['title']}
+要做什么：{card.get('goal') or card['title']}
+
+验收标准：
+{accept}
+
+各家交回的结果：
+{body}
+
+逐条按验收标准比较，挑出最好的一份（winner 写方案的 id，只能是 {ids} 之一）；
+pass 表示这份最好的是否满足全部标准；reason 一句话说为什么选它、别的差在哪；fix 写最好的那份还要改什么（满足了就留空）。
+只输出这一个 JSON：
+{{"winner": "", "pass": true, "reason": "", "fix": "", "ranking": ["按好坏排的 id"]}}"""
+    return system, prompt
+
+
+def parse_judge(text: str, ids: Iterable[str]) -> Optional[dict[str, Any]]:
+    data = loads(text)
+    ids = list(ids)
+    if not isinstance(data, dict) or str(data.get("winner") or "") not in ids:
+        return None
+    ranking = [str(x) for x in data.get("ranking") or [] if str(x) in ids]
+    return {"winner": str(data["winner"]), "pass": bool(data.get("pass")), "reason": str(data.get("reason") or "")[:600],
+            "fix": str(data.get("fix") or "")[:1200], "ranking": ranking or [str(data["winner"])], "checks": []}
+
+
 def review_prompt(mission: dict[str, Any], card: dict[str, Any], result: str, outputs: list[dict[str, Any]],
-                  file_texts: dict[str, str]) -> tuple[str, str]:
+                  file_texts: dict[str, str], diff: str = "") -> tuple[str, str]:
     system = ("你是 IvyeaOps Bot 工作单的验收员。只按验收标准逐条核对交回的结果，不替执行者补做。"
               "只输出 JSON，不要别的文字。")
     accept = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(card.get("accept") or [])) or "1. 结果直接回答了「要做什么」"
@@ -229,6 +381,7 @@ def review_prompt(mission: dict[str, Any], card: dict[str, Any], result: str, ou
         files = "\n\n产出文件：\n" + "\n".join(f"- {o['rel']}（{o['kind']}，{o['size']} 字节）" for o in outputs[:30])
         for rel, txt in file_texts.items():
             files += f"\n\n### 文件 {rel} 的开头\n{_clip(txt, 3000)}"
+    diff_block = f"\n\n代码改动（git diff）：\n```diff\n{_clip(diff, DIFF_CHARS)}\n```" if diff.strip() else ""
     prompt = f"""工作单目标：{mission['goal']}
 
 任务卡：{card['title']}
@@ -238,7 +391,7 @@ def review_prompt(mission: dict[str, Any], card: dict[str, Any], result: str, ou
 {accept}
 
 执行者交回的结果：
-{_clip(result, REVIEW_CHARS)}{files}
+{_clip(result, REVIEW_CHARS)}{files}{diff_block}
 
 逐条核对。pass 只有每条标准都满足才是 true；why 引用结果里的原话或数字作依据；
 fix 写不通过时具体要改什么（执行者照着能改）。只输出这一个 JSON：

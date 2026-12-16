@@ -7,6 +7,8 @@ POST /api/global-agent/{id}/connect       把 ops 共享层写进它的配置
 POST /api/global-agent/{id}/disconnect
 POST /api/global-agent/{id}/model         {model} 这家用哪个模型（空 = 它自己的默认）
 POST /api/global-agent/{id}/probe         {vision} 真让它答一句 / 看一张图
+GET  /api/global-agent-custom             命令行智能体：预设（装没装）+ 自己填的（ADR-0081）
+PUT  /api/global-agent-custom             {items} 启用 / 停用 / 自己填
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ import asyncio
 from typing import Any, Dict
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.services import global_agent as svc
 
@@ -31,6 +33,22 @@ class ModelBody(BaseModel):
 
 class ProbeBody(BaseModel):
     vision: bool = False
+
+
+class CustomBody(BaseModel):
+    items: list[Dict[str, Any]] = Field(default_factory=list, max_length=40)
+
+
+@router.get("/global-agent-custom")
+async def custom_list() -> Dict[str, Any]:
+    from app.services import custom_agents
+    return await asyncio.to_thread(custom_agents.overview)
+
+
+@router.put("/global-agent-custom")
+async def custom_save(body: CustomBody) -> Dict[str, Any]:
+    from app.services import custom_agents
+    return await asyncio.to_thread(custom_agents.save, body.items)
 
 
 @router.get("/global-agent")

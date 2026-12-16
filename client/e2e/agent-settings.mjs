@@ -65,7 +65,7 @@ async function run() {
     assert.ok(!pop.includes("Nowhere"), "没装的不该列出来");
     assert.ok((await text(send, ".qpop-row:first-child")).includes("在用"), "在用的那家要标出来");
     const ds = await evaluate(send, `[...document.querySelectorAll(".qpop-row")].find((r) => r.innerText.includes("DeepSeek")).innerText`);
-    assert.ok(ds.includes("¥3.40") && /(高峰|空闲)时段 · .+ 转(空闲|高峰)/.test(ds), "DeepSeek 写余额和峰谷：" + ds);
+    assert.ok(ds.includes("¥3.40") && /(高峰|空闲)时段(（[^）]+）)? · .+ 转(空闲|高峰)/.test(ds), "DeepSeek 写余额和峰谷：" + ds);
     await writeFile(path.join(shots, "quota-fab-pop.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
     await evaluate(send, `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
 

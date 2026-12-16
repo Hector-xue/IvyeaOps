@@ -38,6 +38,14 @@ MAX_CARDS = 12
 
 #: 程序 Bot 的 id：ops 自己的业务功能（市场调研、店铺数据…），不是智能体
 PROGRAM_BOT = "ops"
+#: 拆细最多几层（顶层是 0）
+MAX_DEPTH = 2
+#: 一个工作单加上拆细出来的子卡最多几张
+MAX_CARDS_NESTED = 24
+#: 一张卡最多问几次话（再多就让它按最合理的假设做完、在结果里写明假设）
+MAX_ASKS = 3
+#: 赛跑最多几家
+MAX_RACERS = 3
 
 
 def now() -> float:
@@ -71,6 +79,16 @@ def new_card(title: str, goal: str = "", accept: Optional[Iterable[str]] = None,
         "cost_usd": 0.0, "cost_cny": 0.0, "runs": 0,
         "started_at": None, "finished_at": None, "updated_at": now(),
         "last_step": "",
+        # ── 跑着的时候的交互（ADR-0081）──
+        "parent": "",                        # 拆细出来的子卡：父卡 id
+        "depth": 0,                          # 第几层（顶层 0），拆细最多到 MAX_DEPTH
+        "integrator": False,                 # 父卡拆细以后变成「等子卡做完再汇总」
+        "race": [],                          # 几家同时做（bot id），空 = 一家做
+        "race_entries": [],                  # [{bot, ok, text, error, outputs_dir, cost}]
+        "step_approve": False,               # 逐步审批：每个改东西的操作都停下来问
+        "qa": [],                            # 执行者问过的话 [{q, options, a, at}]
+        "partial": "",                       # 被插话打断时已经写出来的那段（重跑时带上）
+        "git": None,                         # 代码类：{branch, base, files, commit, merged, pr}
     }
 
 
@@ -90,6 +108,9 @@ def new_mission(goal: str, owner: dict[str, Any], *, title: str = "") -> dict[st
         "budget": {"max_runs": 0, "runs": 0},
         "needs": None,                        # 工作单级别的「需要你」（预算用完）
         "created_at": t, "updated_at": t, "started_at": None, "finished_at": None,
+        "attachments": [],                    # 用户给的材料 [{name, kind, text, video}]，拆任务和每张卡都带着
+        "workspace": "",                      # 代码类：git 仓库路径，写文件的卡在独立 worktree 里做
+        "trigger": None,                      # 谁触发的：{kind: schedule|webhook|feishu, id, name}
     }
 
 
@@ -174,7 +195,10 @@ def estimate_runs(cards: list[dict[str, Any]]) -> int:
     """预计要调几次智能体：每张卡执行一次 + 验收一次，外加汇报一次。程序卡执行不算智能体调用。"""
     n = 1
     for c in cards:
-        n += 1 + (0 if c.get("program") else 1)
+        if c.get("program"):
+            n += 1
+        else:
+            n += max(1, len(c.get("race") or [])) + 1     # 赛跑：每家各执行一次 + 评选一次
     return n
 
 
@@ -191,3 +215,31 @@ def clean_deps(cards: list[dict[str, Any]]) -> None:
     if has_cycle(cards):
         for c in cards:
             c["deps"] = []
+
+
+def card_code(mission: dict[str, Any], cid: str) -> str:
+    """卡片短编号（飞书里回复用）：工作单 id 末 4 位 + 白板上第几张，例如 ``3a7f-2``。"""
+    for i, c in enumerate(mission.get("cards", [])):
+        if c["id"] == cid:
+            return f"{mission['id'][-4:]}-{i + 1}"
+    return ""
+
+
+def find_code(missions: Iterable[dict[str, Any]], code: str) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
+    """短编号 → (工作单, 卡)。对不上返回 (None, None)。"""
+    code = (code or "").strip().lower()
+    if "-" not in code:
+        return None, None
+    tail, _, n = code.rpartition("-")
+    if not n.isdigit():
+        return None, None
+    for m in missions:
+        if m["id"].endswith(tail):
+            idx = int(n) - 1
+            cards = m.get("cards", [])
+            return (m, cards[idx]) if 0 <= idx < len(cards) else (m, None)
+    return None, None
+
+
+def children(mission: dict[str, Any], cid: str) -> list[dict[str, Any]]:
+    return [c for c in mission.get("cards", []) if c.get("parent") == cid]

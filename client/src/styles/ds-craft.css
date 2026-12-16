@@ -2925,3 +2925,14 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 @media (max-width: 640px) {
   .theme-migrated-note { top: calc(env(safe-area-inset-top, 0px) + 12px) !important; bottom: auto !important; }
 }
+
+/* 系统配置 → 智能体 → 更多命令行智能体（ADR-0081） */
+.hs-page .agx-cli { display: flex; flex-direction: column; gap: 10px; }
+.hs-page .agx-cli-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.hs-page .agx-cli-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 13px; }
+.hs-page .agx-cli-list li + li { border-top: 1px solid var(--x-line); }
+.hs-page .agx-cli-list li > .dsx-btn { margin-left: auto; }
+.hs-page .agx-cli-list li .agx-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-page .agx-cli-missing { font-size: 12px; line-height: 1.7; }
+.hs-page .agx-cli-missing a { color: var(--x-brand); }
+.hs-page .agx-cli-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; align-items: center; }

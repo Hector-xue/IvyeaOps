@@ -2,6 +2,8 @@
 ``agent_backends`` 和 ``ivyea_ops_tools``**，其余模块拿结果、不关心是哪一家。
 
 * 智能体执行：``limits.run_task``（撞额度自动换号的唯一收口，ADR-0074），进度回调转成卡片动态；
+  要跑着插话 / 逐步审批、且那一家有 ``chat()`` 并声明了能力（caps.inject / caps.permissions）时，
+  改走 ``chat()``（ADR-0081）—— 按能力分，不按是哪一家；
 * 智能体写字（拆解 / 验收 / 汇报）：``backend.generate``，关掉知识库注入（要被机器读的输出）；
 * 程序：``ivyea_ops_tools.call_tool``，档位固定 ``none``（只读 + 生成类），改动类一律不做 ——
   权限、审计、结果截断都在 call_tool 里收口，这里不另判。
@@ -9,11 +11,11 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from app.services.agent_backends import limits, registry
-from app.services.agent_backends.protocol import AgentError, TaskRequest, TextRequest
+from app.services.agent_backends.protocol import AgentError, ChatRequest, TaskRequest, TextRequest
 
 #: 程序 Bot 的档位：只读 + 生成类（R0/R1），R2/R3 拒绝 —— 无人值守不做改动
 PROGRAM_MODE = "none"
@@ -57,10 +59,73 @@ async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_
     return text
 
 
+def live_caps(bot_id: str) -> dict[str, bool]:
+    """这一家跑着的时候能做什么：插话（inject）、逐步审批（permissions）。都要它有 chat()。"""
+    try:
+        backend = registry.get(bot_id)
+    except AgentError:
+        return {"inject": False, "permissions": False}
+    caps = backend.capabilities()
+    has_chat = hasattr(backend, "chat")
+    return {"inject": bool(has_chat and caps.inject), "permissions": bool(has_chat and caps.permissions)}
+
+
+def all_live_caps() -> dict[str, dict[str, bool]]:
+    """本机每一家智能体的 live_caps（纯读 capabilities，不探测、不起进程）。"""
+    return {bid: live_caps(bid) for bid in registry.ids()}
+
+
+async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Callable[[str, str], None]]) -> RunOutcome:
+    parts: list[str] = []
+    final: Optional[str] = None
+    cost = 0.0
+    async for ev in backend.chat(req):
+        kind = ev.get("kind")
+        if kind == "text":
+            parts.append(str(ev.get("text") or ""))
+            if on_progress:
+                on_progress("text", str(ev.get("text") or ""))
+        elif kind == "tool_start" and on_progress:
+            on_progress("step", f"调用 {ev.get('name') or '工具'}")
+        elif kind == "done":
+            final = str(ev.get("text") or "")
+            cost = float(ev.get("cost_usd") or 0)
+    text = final if final else "".join(parts)
+    return RunOutcome(text=text.strip(), cost_usd=cost)
+
+
+async def _chat_with_limits(backend: Any, req: ChatRequest,
+                            on_progress: Optional[Callable[[str, str], None]]) -> RunOutcome:
+    """chat 路径撞额度：和 limits.run_task 一样先换号重跑，换不了照旧抛。"""
+    for attempt in range(limits.MAX_SWITCHES + 1):
+        try:
+            return await _chat_once(backend, req, on_progress)
+        except AgentError as exc:
+            if exc.kind != "limit" or attempt == limits.MAX_SWITCHES:
+                raise
+            rec = await limits.recover(exc.agent, exc.resets_at)
+            if rec.action != "switched":
+                raise
+            if on_progress:
+                on_progress("step", rec.note or "额度用完了，已换账号接着做…")
+            if req.write and limits.RERUN_NOTE not in req.message:
+                req = replace(req, message=req.message + limits.RERUN_NOTE)
+    raise AssertionError("unreachable")
+
+
 async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: bool,
-                    on_progress: Optional[Callable[[str, str], None]] = None) -> RunOutcome:
-    """让一家智能体带工具干一张卡的活。撞额度时 limits 先自己换号；换不了照旧抛 AgentError(kind=limit)。"""
+                    on_progress: Optional[Callable[[str, str], None]] = None,
+                    ask: Optional[Callable[[dict], Any]] = None, approve_writes: bool = False,
+                    inbox: Any = None) -> RunOutcome:
+    """让一家智能体带工具干一张卡的活。撞额度时先自己换号；换不了照旧抛 AgentError(kind=limit)。
+
+    ``inbox`` / ``approve_writes``：调用方先用 :func:`live_caps` 看过这一家支持才给；给了就走 chat()。
+    """
     backend = registry.get(bot_id)
+    if (inbox is not None or approve_writes) and hasattr(backend, "chat"):
+        req_c = ChatRequest(message=prompt, system=system, cwd=cwd, write=write, timeout=TASK_TIMEOUT,
+                            ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox)
+        return await _chat_with_limits(backend, req_c, on_progress)
     req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
                       timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress)
     res = await limits.run_task(backend, req)

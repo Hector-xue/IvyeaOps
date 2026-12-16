@@ -284,6 +284,8 @@ _DEFAULTS: Dict[str, Any] = {
     # ── 全局智能体（2026-12-09，ADR-0063）─────────────────────────────────
     # 空 = IvyeaAgent。所有板块的 AI（文本/看图/带工具取数）都跟随它。
     "global_agent": "",
+    # 通用命令行智能体（ADR-0081）：[{preset: "gemini", enabled: true}] 或自定义 {key, label, bin, args, write_args, check}
+    "custom_agents": [],
     # 各家智能体用哪个模型：JSON {"claude": "sonnet", "codex": "gpt-5.5"}；空 = 用它自己的默认
     "agent_models": "",
     # 同时最多跑几个外部智能体命令行（每个都是一个子进程，吃内存）

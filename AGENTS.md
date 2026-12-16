@@ -164,6 +164,15 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **Bot 中控台的程序 Bot 只读**：`bots/runner.run_program` 以 `mode="none"` 调 `call_tool`，只放 R0/R1；别为了「让它能做完」放宽档位，
   会改东西的步骤就该停下叫人（ADR-0080）。`routers/bots.py` 里通配的 `/{action}` 路由必须最后注册。智能体执行 `write=False`
   时读不了文件，上游结果要内联进提示词。
+- **同一父元素下的兄弟组件别用同一个 key**：Bot 卡片抽屉里四个面板都写了 `key={card.id}`，React 把「此刻」复制成两三份，
+  点批准 / 输入插话都落在看不见的那份上（ADR-0081）。要「换卡就重置状态」就给 key 加前缀：`"live-" + card.id`。
+- **Bot 的跑着时能力按 `Capabilities.inject / permissions / questions` 判**，别按智能体名字分叉；新接一家支持了就在它的
+  `capabilities()` 里打开、实现 `chat()`（ADR-0081）。`/api/bot-hooks/` 是唯一免登录 + CSRF 豁免的前缀，令牌只存哈希。
+- **Bot 代码卡的自动提交只收真改动**（`gitwork.JUNK_PATHSPECS`）：生产真跑时 `__pycache__/*.pyc` 被 `git add -A` 提交过。
+  要多排除什么加在那一处，别在调用方再过滤一遍；「有没有要提交的」按暂存区判，不按 `status`（ADR-0081）。
+- **名册 `caps` 是声明，`live_caps` 才是跑着时真能做的**（要有 `chat()`）：界面上说「支持插话 / 逐步审批」只认后者。
+- **视频走「档案文字」不走「直接给模型看」**（`services/video_digest.py`）：换了全局智能体也不失明；生产要有 ffmpeg
+  （`imageio-ffmpeg` / `IVYEA_FFMPEG`），没有时接口回 501 说清楚，别改成假装成功。
 - **验证台路由带查询串时以 `&` 结尾**：验证台会在后面拼 `?t=主题`，`/console?session=s3` 会被读成 `s3?t=…`（ADR-0080）。
 - **新板块要「进去换侧栏」走 `layouts/sidebarSlots.tsx` 登记**，别在 MainLayout 里按路径写分支；预览文件走 `components/preview`
   一个预览器（`openArtifact`），HTML 永远不 inline、两档 sandbox 不能同时给。

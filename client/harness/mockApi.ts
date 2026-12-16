@@ -9,7 +9,7 @@
 // 懒加载、主题启动顺序全都是真的，所以真实页面里长什么样，这里就长什么样。
 //
 // ⚠️ 只在 vite.harness.config.ts 这个入口里被引用，**不进产物包**。
-import { botsMock } from "./mockBots";
+import { botsExtraMock, botsMock } from "./mockBots";
 import axios from "axios";
 import { api } from "../src/api/client";
 // 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
@@ -865,6 +865,17 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 两个工作区 + count，才验得到"折叠了不该冒加载更多"和"计数不是本页条数"这两条。
   // count 是**真实**条数（服务端分页前数的），故意和 SESSIONS 的长度不一致。
   // 会话附件：抽正文、**不进知识库**。字段照抄 routers/ivyea_agent.session_file_extract。
+  // 视频给智能体看（routers/media.py）：上传回 queued，之后每问一次往前走一步，第 4 次 done
+  ["/media/video/", (url: string) => {
+    const id = url.split("/media/video/")[1]?.split(/[/?]/)[0] || "";
+    const n = (VIDEO_POLLS[id] = (VIDEO_POLLS[id] || 0) + 1);
+    const steps = ["抽关键帧", "看画面（第 1/2 批）", "转写语音"];
+    const done = n >= 4;
+    return { ...VIDEO_JOB(id), status: done ? "done" : "running", step: done ? "看完了" : steps[n - 1],
+             frames: done || n >= 2 ? VIDEO_JOB(id).frames : [], transcript_chars: done ? 1834 : 0,
+             dossier: done ? "【视频档案】复现录屏.mp4，时长 01:12\n[00:00.5] 商品详情页，价格显示 $NaN\n…\n【语音转写】点进去以后价格就不对了……" : "" };
+  }],
+  ["/media/video", () => VIDEO_JOB("v" + String(Date.now()).slice(-12))],
   ["/ivyea-agent/session-files", {
     ok: true, name: "2026Q1 报价单.pdf", text: "单价表：A 项 12 美元……",
     chars: 8421, truncated: false, warnings: [],
@@ -2317,6 +2328,12 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return {};
   }],
   ["/global-agent", () => GA_VIEW()],
+  // 更多命令行智能体（ADR-0081）：预设里装了两家（一家已接入），一家没装
+  ["/global-agent-custom", { presets: [
+    { key: "gemini", id: "cli-gemini", label: "Gemini CLI", bin: "gemini", home: "https://github.com/google-gemini/gemini-cli", installed: true, enabled: true },
+    { key: "qwen", id: "cli-qwen", label: "Qwen Code", bin: "qwen", home: "https://github.com/QwenLM/qwen-code", installed: true, enabled: false },
+    { key: "opencode", id: "cli-opencode", label: "opencode", bin: "opencode", home: "https://opencode.ai", installed: false, enabled: false },
+  ], custom: [] }],
   // 任务台模型位（与后端 global_agent.console_brief 同形）：跟着 GA.current 变，验「切了智能体模型位马上变」
   ["/ivyea-agent/console/agent", () => {
     const cur = GA_VIEW().items.find((r) => r.selected)!;
@@ -2326,6 +2343,13 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   ["/health", { version: "1.6.1" }],
 ];
+
+const VIDEO_POLLS: Record<string, number> = {};
+const VIDEO_JOB = (id: string) => ({
+  id, name: "复现录屏.mp4", status: "queued", step: "排队", error: "", duration: 72, width: 1280, height: 720, has_audio: true,
+  frames: [0.5, 9.3, 31.0, 58.2].map((t) => ({ t, url: "/ivyea-logo.png?f=" + t })), transcript_chars: 0,
+  transcriber: "siliconflow", asr_note: "", look_error: "", dossier: "", source_url: `/api/media/video/${id}/source`,
+});
 
 /** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
 const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
@@ -2806,6 +2830,12 @@ export function installMockApi(): void {
             detail: lxOff ? "领星集成未启用（总开关关闭）" : "领星接口超时（504 upstream）" } },
         });
       }
+    }
+    if (full.startsWith("/preview/web")) {
+      let body: any = {};
+      try { body = JSON.parse(String((config as any).data || "{}")); } catch { /* 非 JSON */ }
+      return { data: botsExtraMock(full, String((config as any).method || "get").toLowerCase(), body),
+               status: 200, statusText: "OK", headers: {}, config } as never;
     }
     if (full.startsWith("/bots/")) {
       // Bot 中控台：有状态的假后端（harness/mockBots.ts）

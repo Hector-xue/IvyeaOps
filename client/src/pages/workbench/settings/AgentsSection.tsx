@@ -5,6 +5,7 @@ import {
 } from "../../../api/globalAgent";
 import { errText } from "../../../lib/errText";
 import { HS_FOLD_OPEN_EVENT } from "../../../lib/settingsNav";
+import CustomCliAgents from "./CustomCliAgents";
 import Fold from "./Fold";
 
 /**
@@ -120,6 +121,10 @@ export default function AgentsSection({ onOverview, refresh = 0 }: {
       <Fold id="agent-models" title="各家用哪个模型" nav={false} sub
         summary={data.items.filter((r) => r.model_override).map((r) => `${r.label} ${r.model_override}`).join(" · ") || "都用它们自己的默认"}>
         <ModelOverrides rows={data.items.filter((r) => r.installed && r.capabilities.model_override)} onSaved={() => void load(true)} />
+      </Fold>
+      <Fold id="agent-cli-more" title="更多命令行智能体" nav={false} sub
+        summary="Gemini CLI、Qwen Code、opencode、Cursor Agent 等：本机装了的一键接入">
+        <CustomCliAgents onChanged={() => void load(true)} />
       </Fold>
     </div>
   );

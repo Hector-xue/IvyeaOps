@@ -1,6 +1,7 @@
 /**
- * 任务卡详情（右侧抽屉）：卡住时该你做的决定在最上面；然后是此刻在写什么、交回的结果、产出文件（点开即预览，
- * 和任务台同一个预览器）、验收记录、卡片说明（没在跑时能改）、这张卡的动态。
+ * 任务卡详情（右侧抽屉）：卡住时该你做的决定在最上面；然后是此刻（在写什么、等你批准的那一步、插话）、
+ * 交回的结果、几家同时做的各份结果、代码改动（看 diff / 逐行意见 / 合并 / 开 PR）、结果里的网页快照、
+ * 产出文件（点开即预览，和任务台同一个预览器）、验收记录、卡片说明（没在跑时能改）、这张卡的动态。
  */
 import { useEffect, useMemo, useState } from "react";
 import { Button, Notice, Pill, Select, Switch } from "../../components/ds";
@@ -8,10 +9,15 @@ import Icon from "../../components/Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
 import { openArtifact } from "../../lib/artifactPreview";
 import { fmtSize } from "../../components/preview/ArtifactDrawer";
+import { errText } from "../../lib/errText";
 import {
-  approveCard, cardFilePreview, cardFileRawUrl, deleteCard, editCard, replyCard,
+  approveCard, cardFilePreview, cardFileRawUrl, deleteCard, editCard, replyCard, splitCard,
   type Bot, type Mission, type MissionCard, type MissionEvent, type ReplyAction,
 } from "../../api/bots";
+import GitPanel from "./GitPanel";
+import LivePanel from "./LivePanel";
+import RacePanel from "./RacePanel";
+import WebLinks from "./WebLinks";
 import { CARD_STATUS, NEEDS_LABEL, ago } from "./labels";
 
 type Act = (fn: () => Promise<Mission>) => Promise<void>;
@@ -23,16 +29,37 @@ function NeedsBox({ mission, card, roster, act }: { mission: Mission; card: Miss
   const reply = (a: ReplyAction, b = "") => act(() => replyCard(mission.id, card.id, a, text, b)).then(() => setText(""));
   const others = roster.filter((b) => b.enabled && b.ready && (card.program ? b.kind === "program" : b.kind === "agent") && b.id !== card.assignee);
   const hasResult = !!(card.summary || card.outputs.length);
+  if (kind === "question") {
+    const answer = (a: string) => act(() => replyCard(mission.id, card.id, "answer", a)).then(() => setText(""));
+    return (
+      <div className="bx-needs">
+        <div className="bx-needs-hd"><Icon name="flag" size={14} />{NEEDS_LABEL[kind]}</div>
+        <p className="bx-needs-text bx-question">{card.needs?.text}</p>
+        {!!card.needs?.options?.length && (
+          <div className="bx-options">
+            {card.needs.options.map((o) => <Button key={o} size="sm" onClick={() => void answer(o)}>{o}</Button>)}
+          </div>
+        )}
+        <textarea className="bx-reply" rows={2} value={text} maxLength={2000} placeholder="或者自己写回答"
+          onChange={(e) => setText(e.target.value)} />
+        <div className="bx-needs-acts">
+          <Button kind="primary" disabled={!text.trim()} onClick={() => void answer(text.trim())}>回答，让它接着做</Button>
+          <Button kind="ghost" onClick={() => void answer("你按最合理的假设做，在结果里写明假设")}>你自己定</Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="bx-needs">
       <div className="bx-needs-hd"><Icon name="flag" size={14} />{NEEDS_LABEL[kind] || "需要你"}</div>
       <p className="bx-needs-text">{card.needs?.text}</p>
+      {kind === "race_pick" && <p className="bx-muted">在下面「几家的结果」里挑一份点「用这一份」。</p>}
       <textarea className="bx-reply" rows={2} value={text} maxLength={2000} placeholder="补一句话给它（可不填）：怎么改、注意什么"
         onChange={(e) => setText(e.target.value)} />
       <div className="bx-needs-acts">
         {kind === "approve_write" && <Button kind="primary" icon="step-ok" onClick={() => void act(() => approveCard(mission.id, card.id))}>批准写文件</Button>}
         {kind === "upstream_failed" && <Button kind="primary" onClick={() => void reply("retry")}>不等上游，直接做</Button>}
-        {["rework", "failed", "limit", "no_bot", "review"].includes(kind) && <Button kind="primary" onClick={() => void reply("retry")}>再做一次</Button>}
+        {["rework", "failed", "limit", "no_bot", "review", "aborted", "race_pick"].includes(kind) && <Button kind="primary" onClick={() => void reply("retry")}>再做一次</Button>}
         {["rework", "review", "denied"].includes(kind) && hasResult && <Button onClick={() => void reply("pass")}>结果可以，算通过</Button>}
         {kind === "denied" && card.needs?.link && <a className="dsx-btn secondary" href={card.needs.link}>去页面上做</a>}
         {kind === "denied" && <Button onClick={() => void reply("pass")} disabled={!hasResult} title={hasResult ? "" : "没有结果可判"}>我做完了</Button>}
@@ -58,16 +85,24 @@ function Editor({ mission, card, roster, act, onDeleted }: {
   const [deps, setDeps] = useState<string[]>(card.deps);
   const [assignee, setAssignee] = useState(card.assignee);
   const [write, setWrite] = useState(card.write);
+  const [race, setRace] = useState<string[]>(card.race || []);
+  const [stepOk, setStepOk] = useState(!!card.step_approve);
   useEffect(() => {
     setTitle(card.title); setGoal(card.goal); setAccept(card.accept.join("\n"));
     setDeps(card.deps); setAssignee(card.assignee); setWrite(card.write);
+    setRace(card.race || []); setStepOk(!!card.step_approve);
   }, [card.id, card.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const candidates = roster.filter((b) => (card.program ? b.kind === "program" : b.kind === "agent"));
+  const racers = candidates.filter((b) => b.ready && b.enabled);
   const dirty = title !== card.title || goal !== card.goal || accept !== card.accept.join("\n")
-    || deps.join() !== card.deps.join() || assignee !== card.assignee || write !== card.write;
+    || deps.join() !== card.deps.join() || assignee !== card.assignee || write !== card.write
+    || race.join() !== (card.race || []).join() || stepOk !== !!card.step_approve;
   const save = () => act(() => editCard(mission.id, card.id, {
     title, goal, accept: accept.split("\n").map((x) => x.trim()).filter(Boolean), deps, assignee, write,
+    race: race.length >= 2 ? race : [], step_approve: stepOk,
   }));
+  // 按「跑着时」的能力判（要实现 chat()），不按名册里声明的 caps：声明了但接不进来的那家，说「支持」就是骗人
+  const stepCapable = mission.live_caps?.[race[0] || assignee]?.permissions;
   return (
     <div className="bx-edit">
       <label className="bx-field"><span>标题</span><input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -97,7 +132,26 @@ function Editor({ mission, card, roster, act, onDeleted }: {
       )}
       {!card.program && (
         <label className="bx-field bx-inline"><Switch checked={write} onChange={setWrite} />
-          <span>要在磁盘上生成文件（表格、网页、图片）—— 开始前会先问你</span></label>
+          <span>{mission.workspace ? "要改代码 / 文件 —— 在独立副本（git worktree）里做，开始前会先问你" : "要在磁盘上生成文件（表格、网页、图片）—— 开始前会先问你"}</span></label>
+      )}
+      {!card.program && write && (
+        <label className="bx-field bx-inline"><Switch checked={stepOk} onChange={setStepOk} />
+          <span>逐步审批：每个改东西的操作都停下来等你点
+            {stepOk && stepCapable === false && <em className="bx-muted">（这一家不支持，会在隔离目录里做完再给你看）</em>}</span></label>
+      )}
+      {!card.program && racers.length >= 2 && (
+        <div className="bx-field"><span>几家同时做（选 2～3 家，另一家当评委挑最好的；不选 = 一家做）</span>
+          <div className="bx-deps">
+            {racers.map((b) => (
+              <label key={b.id} className="bx-dep">
+                <input type="checkbox" checked={race.includes(b.id)} disabled={!race.includes(b.id) && race.length >= 3}
+                  onChange={(e) => setRace(e.target.checked ? [...race, b.id] : race.filter((x) => x !== b.id))} />
+                {b.label}
+              </label>
+            ))}
+          </div>
+          {race.length === 1 && <em className="bx-muted">再选一家才算同时做</em>}
+        </div>
       )}
       <div className="bx-edit-acts">
         <Button kind="primary" disabled={!dirty} onClick={() => void save()}>保存</Button>
@@ -112,7 +166,6 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
   label: (id: string) => string; act: Act; onClose: () => void;
 }) {
   const st = CARD_STATUS[card.status];
-  const live = mission.live[card.id];
   const running = card.status === "running" || card.status === "review";
   const mine = useMemo(() => events.filter((e) => e.card === card.id).slice(-60).reverse(), [events, card.id]);
   const [editing, setEditing] = useState(mission.status === "draft");
@@ -129,6 +182,22 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
     load: () => cardFilePreview(mission.id, card.id, rel),
   });
   const deps = card.deps.map((d) => mission.cards.find((c) => c.id === d)).filter(Boolean) as MissionCard[];
+  const parent = card.parent ? mission.cards.find((c) => c.id === card.parent) : null;
+  const kids = mission.cards.filter((c) => c.parent === card.id);
+  const code = mission.codes?.[card.id];
+  const [splitting, setSplitting] = useState(false);
+  const [splitErr, setSplitErr] = useState("");
+  const canSplit = !card.program && !card.integrator && (card.depth || 0) < 2 && ["ready", "needs_you", "failed"].includes(card.status);
+  const split = async () => {
+    setSplitting(true);
+    setSplitErr("");
+    try {
+      await act(async () => (await splitCard(mission.id, card.id)).mission);
+    } catch (e) {
+      setSplitErr(errText(e, "没拆成"));
+    }
+    setSplitting(false);
+  };
   return (
     <aside className="bx-drawer" aria-label={`任务卡：${card.title}`}>
       <div className="bx-drawer-hd">
@@ -142,18 +211,21 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
           {card.assign_reason && <span className="bx-muted">{card.assign_reason}</span>}
           {card.attempts > 0 && <span>第 {card.attempts} 次</span>}
           {(card.cost_usd > 0 || card.cost_cny > 0) && <span>{card.cost_usd > 0 ? `$${card.cost_usd.toFixed(2)}` : ""}{card.cost_cny > 0 ? ` ¥${card.cost_cny.toFixed(2)}` : ""}</span>}
-          {deps.length > 0 && <span>等：{deps.map((d) => d.title).join("、")}</span>}
+          {deps.length > 0 && !card.integrator && <span>等：{deps.map((d) => d.title).join("、")}</span>}
+          {(card.race?.length || 0) >= 2 && <span>同时做：{card.race!.map(label).join("、")}</span>}
+          {card.step_approve && <span>逐步审批</span>}
+          {code && <span className="bx-muted" title="飞书里用 /bot 回 编号 … 处理这张卡">编号 {code}</span>}
         </div>
+        {(parent || kids.length > 0) && (
+          <div className="bx-family">
+            {parent && <span>属于「{parent.title}」拆出来的子卡</span>}
+            {kids.length > 0 && <span>拆成了 {kids.length} 张子卡：{kids.map((k) => `${k.title}（${CARD_STATUS[k.status].label}）`).join("、")}，都做完它再汇总</span>}
+          </div>
+        )}
 
         {card.status === "needs_you" && <NeedsBox mission={mission} card={card} roster={roster} act={act} />}
 
-        {running && (
-          <section className="bx-sec">
-            <h3>此刻</h3>
-            <div className="bx-live-step"><i className="bxs-dot info pulse" />{live?.step || card.last_step || "开始了…"}</div>
-            {live?.text && <pre className="bx-live scroll-thin">{live.text}</pre>}
-          </section>
-        )}
+        {running && <LivePanel key={"live-" + card.id} mission={mission} card={card} act={act} />}
 
         {card.summary && (
           <section className="bx-sec">
@@ -163,6 +235,10 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
             <div className={"bx-result" + (full ? " full" : "")}><MarkdownReport text={card.summary} artifacts /></div>
           </section>
         )}
+
+        <RacePanel key={"race-" + card.id} mission={mission} card={card} label={label} act={act} />
+        {card.git && <GitPanel key={"git-" + card.id} mission={mission} card={card} act={act} />}
+        {card.summary && <WebLinks key={"web-" + card.id} text={card.summary} />}
 
         {card.outputs.length > 0 && (
           <section className="bx-sec">
@@ -220,9 +296,18 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
               {card.accept.length > 0 && <ol>{card.accept.map((a, i) => <li key={i}>{a}</li>)}</ol>}
               {card.program && <code className="bx-code">ops 功能：{card.program.tool}</code>}
               {card.notes.length > 0 && <div className="bx-notes">{card.notes.map((n, i) => <p key={i}>你说：{n.text}</p>)}</div>}
+              {!!card.qa?.length && <div className="bx-notes">{card.qa.map((x, i) => <p key={i}>它问：{x.q}<br />你答：{x.a || "（还没答）"}</p>)}</div>}
             </div>
           )}
-          {running && <Notice>正在跑，停下来之后才能改。</Notice>}
+          {running && <Notice>正在跑，停下来之后才能改（要改方向就用上面的「插话」）。</Notice>}
+          {canSplit && (
+            <div className="bx-split">
+              <Button size="sm" icon="regenerate" disabled={splitting} onClick={() => void split()}>
+                {splitting ? "正在拆…" : "拆细"}</Button>
+              <span className="bx-muted">太大了？让中控把它拆成几张子卡，子卡做完它再汇总</span>
+              {splitErr && <p className="bx-err">{splitErr}</p>}
+            </div>
+          )}
         </section>
 
         {mine.length > 0 && (

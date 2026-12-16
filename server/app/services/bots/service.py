@@ -9,16 +9,20 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.errors import ServiceError
+from app.services.agent_backends.protocol import AgentError
 from app.services import file_preview
-from app.services.bots import assign, prompts, roster, runner, scheduler, store
+from app.services.bots import assign, execution, gitwork, prompts, roster, runner, scheduler, state, store
 from app.services.bots.model import (
-    MAX_CARDS, MISSION_ACTIVE, TERMINAL, budget_for, card_by_id, clean_deps, estimate_runs,
-    new_card, new_mission, now, progress, waiting_on_you,
+    MAX_CARDS, MAX_RACERS, MISSION_ACTIVE, TERMINAL, budget_for, card_by_id, card_code, clean_deps,
+    estimate_runs, new_card, new_mission, now, progress, waiting_on_you,
 )
 
 #: 每个人同时进行中的工作单上限（防止一句话起十个把额度烧光）
 MAX_ACTIVE_PER_USER = 3
-EDITABLE = ("title", "goal", "accept", "deps", "assignee", "write")
+EDITABLE = ("title", "goal", "accept", "deps", "assignee", "write", "race", "step_approve")
+#: 工作单最多带几份材料、每份最多多少字
+MAX_ATTACHMENTS = 6
+ATTACHMENT_CHARS = 60_000
 
 
 def _who(principal: dict[str, Any]) -> str:
@@ -68,6 +72,9 @@ def view(m: dict[str, Any]) -> dict[str, Any]:
     out["live"] = scheduler.live(m["id"])
     out["looping"] = scheduler.is_looping(m["id"])
     out["seq"] = store.last_seq(m["id"])
+    out["codes"] = {c["id"]: card_code(m, c["id"]) for c in m["cards"]}
+    # 每一家都给：卡片编辑里选「逐步审批 / 几家同时做」时要提前说清楚这一家支不支持，不只是已经分派到的
+    out["live_caps"] = runner.all_live_caps()
     return out
 
 
@@ -110,7 +117,43 @@ def list_missions(principal: dict[str, Any]) -> dict[str, Any]:
     return {"items": items}
 
 
-async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = False) -> dict[str, Any]:
+def _attachments(items: list[dict[str, Any]], principal: dict[str, Any]) -> list[dict[str, Any]]:
+    """新工作单带的材料：视频按编号取「视频档案」（只认上传的人自己的），文档用前端抽好的正文。"""
+    from app.services import video_digest as vd
+
+    out = []
+    for a in (items or [])[:MAX_ATTACHMENTS]:
+        if a.get("kind") == "video":
+            job = vd.load(str(a.get("video") or ""))
+            if job is None or (principal.get("role") != "admin" and job.owner != _who(principal)):
+                raise ServiceError(status_code=404, detail="附的视频找不到了（超过 7 天会自动清掉）")
+            if job.status != "done":
+                raise ServiceError(status_code=409, detail=f"视频「{job.name}」还没看完，等它处理好再建")
+            out.append({"name": job.name, "kind": "video", "video": job.id,
+                        "text": (job.meta or {}).get("dossier", "")[:ATTACHMENT_CHARS]})
+        else:
+            text = str(a.get("text") or "").strip()
+            if text:
+                out.append({"name": str(a.get("name") or "文档")[:160], "kind": "doc", "text": text[:ATTACHMENT_CHARS]})
+    return out
+
+
+def _workspace(path: str, principal: dict[str, Any]) -> str:
+    """代码类工作单的工作区：只给管理员（它能在这台机器的仓库里开分支、改代码），而且必须是 git 仓库。"""
+    path = (path or "").strip()
+    if not path:
+        return ""
+    if principal.get("role") != "admin":
+        raise ServiceError(status_code=403, detail="只有管理员能让 Bot 在本机代码仓库里干活")
+    try:
+        return gitwork.repo_root(path)
+    except gitwork.GitError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+
+
+async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = False,
+                 attachments: Optional[list[dict[str, Any]]] = None, workspace: str = "",
+                 trigger: Optional[dict[str, Any]] = None) -> dict[str, Any]:
     goal = (goal or "").strip()
     if len(goal) < 4:
         raise ServiceError(status_code=400, detail="目标写具体一点（至少一句话）")
@@ -118,8 +161,13 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
               and m["status"] in MISSION_ACTIVE | {"planning"}]
     if len(active) >= MAX_ACTIVE_PER_USER:
         raise ServiceError(status_code=409, detail=f"你已经有 {len(active)} 个工作单在跑了，等它们做完或暂停一个再开新的")
+    mats = _attachments(attachments or [], principal)
+    ws = _workspace(workspace, principal)
     m = new_mission(goal, principal)
     m["auto_start"] = bool(auto_start)
+    m["attachments"] = mats
+    m["workspace"] = ws
+    m["trigger"] = trigger
     store.save(m)
     store.append_event(m["id"], "plan", "收到目标，准备拆任务")
     scheduler._spawn(_plan_then(m["id"]))
@@ -208,6 +256,8 @@ async def delete(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
     m = _get(mid, principal)
     if m["status"] in MISSION_ACTIVE | {"planning"}:
         raise ServiceError(status_code=409, detail="还在跑，先暂停或取消再删")
+    if m.get("workspace"):
+        await asyncio.to_thread(gitwork.cleanup, m["workspace"], store.mission_dir(mid), mid)
     store.delete(mid)
     return {"ok": True}
 
@@ -246,6 +296,13 @@ def _clean_patch(patch: dict[str, Any]) -> dict[str, Any]:
         out["deps"] = [str(d) for d in out["deps"]]
     if "write" in out:
         out["write"] = bool(out["write"])
+    if "step_approve" in out:
+        out["step_approve"] = bool(out["step_approve"])
+    if "race" in out:
+        race = [str(b) for b in dict.fromkeys(out["race"] or []) if str(b)][:MAX_RACERS]
+        out["race"] = race if len(race) >= 2 else []
+        if out["race"]:
+            out["assignee"] = race[0]
     return out
 
 
@@ -255,6 +312,14 @@ async def edit_card(mid: str, cid: str, patch: dict[str, Any], principal: dict[s
     if c["status"] in ("running", "review"):
         raise ServiceError(status_code=409, detail="这张卡正在跑，等它停下再改")
     p = _clean_patch(patch)
+    if p.get("race"):
+        if c.get("program"):
+            raise ServiceError(status_code=400, detail="程序卡不用赛跑：程序算的结果每次都一样")
+        rs = roster.build()
+        for b in p["race"]:
+            ok, why = next(((assign.can_do(x, {**c, **p})) for x in rs if x["id"] == b), (False, "名册里没有它"))
+            if not ok:
+                raise ServiceError(status_code=400, detail=f"{runner.label(b)} 不能参赛：{why}")
     if "assignee" in p:
         rs = roster.build()
         trial = {**c, **p}
@@ -328,7 +393,7 @@ async def approve_write(mid: str, cid: str, principal: dict[str, Any]) -> dict[s
     return view(store.load(mid))
 
 
-REPLY_ACTIONS = ("retry", "skip", "pass", "reassign")
+REPLY_ACTIONS = ("retry", "skip", "pass", "reassign", "answer", "pick")
 
 
 async def reply(mid: str, cid: str, text: str, action: str, principal: dict[str, Any], bot: str = "") -> dict[str, Any]:
@@ -346,6 +411,29 @@ async def reply(mid: str, cid: str, text: str, action: str, principal: dict[str,
     if c["status"] in ("running", "review"):
         raise ServiceError(status_code=409, detail="这张卡正在跑，等它停下")
     text = (text or "").strip()[:2000]
+    if action == "pick":
+        if not any(e["bot"] == bot and e.get("ok") for e in c.get("race_entries") or []):
+            raise ServiceError(status_code=400, detail="这一家没有交回能用的结果")
+        await execution.adopt_entry(mid, cid, bot, by_user=True)
+        await _resume_if_waiting(mid)
+        return view(store.load(mid))
+    if action == "answer":
+        if not text:
+            raise ServiceError(status_code=400, detail="写一句回答（或点一个选项）")
+        if (c.get("needs") or {}).get("kind") != "question":
+            raise ServiceError(status_code=409, detail="它现在没在问你")
+
+        def ans(x: dict[str, Any]) -> None:
+            cc = card_by_id(x, cid)
+            if cc.get("qa"):
+                cc["qa"][-1]["a"] = text
+            cc["needs"] = None
+            cc["status"] = "ready"
+            cc["updated_at"] = now()
+        await _upd(mid, ans)
+        store.append_event(mid, "note", f"你回答了：{text}", card=cid)
+        await _resume_if_waiting(mid)
+        return view(store.load(mid))
     if action == "reassign":
         rs = roster.build()
         ok, why = next((assign.can_do(b, c) for b in rs if b["id"] == bot), (False, "名册里没有它"))
@@ -382,6 +470,127 @@ async def reply(mid: str, cid: str, text: str, action: str, principal: dict[str,
     verb = {"retry": "让它再做一次", "skip": "跳过了这张", "pass": "人工判定通过", "reassign": f"改派给 {runner.label(bot)}"}[action]
     store.append_event(mid, "note", f"你{verb}" + (f"：{text}" if text else ""), card=cid)
     await _resume_if_waiting(mid)
+    return view(store.load(mid))
+
+
+# ── 跑着的时候：插话 / 逐步审批 / 拆细 ───────────────────────────────────────
+
+async def steer(mid: str, cid: str, text: str, principal: dict[str, Any]) -> dict[str, Any]:
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    text = (text or "").strip()[:2000]
+    if not text:
+        raise ServiceError(status_code=400, detail="写一句要补充的话")
+    if c["status"] in TERMINAL:
+        raise ServiceError(status_code=409, detail="这张卡已经结束了。要接着改就在汇报上提意见（追加任务）")
+    how = await execution.steer(mid, cid, text)
+    if how == "noted":
+        await _resume_if_waiting(mid)
+    return {"how": how, "mission": view(store.load(mid))}
+
+
+def resolve_permission(mid: str, cid: str, pid: str, decision: str, principal: dict[str, Any]) -> dict[str, Any]:
+    _card(_get(mid, principal), cid)
+    if not execution.resolve_ask(mid, cid, pid, decision):
+        raise ServiceError(status_code=409, detail="这一步已经处理过了（或者超时、卡片停了）")
+    return {"ok": True}
+
+
+async def split(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    if c["status"] in ("running", "review") or c["status"] in TERMINAL:
+        raise ServiceError(status_code=409, detail="只能拆还没做 / 卡住的卡")
+    if c.get("program"):
+        raise ServiceError(status_code=400, detail="程序卡不用拆")
+    try:
+        n = await scheduler.split_card(mid, cid)
+    except ValueError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+    except AgentError as exc:
+        raise ServiceError(status_code=502, detail=f"拆细失败：{exc}") from exc
+    await _resume_if_waiting(mid)
+    return {"n": n, "mission": view(store.load(mid))}
+
+
+# ── 代码类：看改动 / 合并 / 开 PR ─────────────────────────────────────────────
+
+def diff(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    if not c.get("git"):
+        raise ServiceError(status_code=404, detail="这张卡没有代码改动")
+    return {"git": c["git"], "diff": execution.card_diff(mid, c)}
+
+
+async def merge(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    g = c.get("git") or {}
+    if not g.get("branch"):
+        raise ServiceError(status_code=404, detail="这张卡没有代码改动")
+    if g.get("merged"):
+        raise ServiceError(status_code=409, detail="已经合并过了")
+    if c["status"] in ("running", "review"):
+        raise ServiceError(status_code=409, detail="还在跑，等它做完")
+    try:
+        head = await asyncio.to_thread(gitwork.merge, m["workspace"], g["branch"], f"合并 Bot 卡「{c['title']}」（{g['branch']}）")
+    except gitwork.GitError as exc:
+        raise ServiceError(status_code=409, detail=str(exc)) from exc
+    await _upd(mid, lambda x: card_by_id(x, cid)["git"].update(merged=head))
+    store.append_event(mid, "note", f"你把改动合进了工作区（{head[:8]}）", card=cid)
+    return view(store.load(mid))
+
+
+async def open_pr(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    g = c.get("git") or {}
+    if not g.get("branch"):
+        raise ServiceError(status_code=404, detail="这张卡没有代码改动")
+    if g.get("pr"):
+        return {"url": g["pr"], "mission": view(m)}
+    body = f"{c.get('goal') or c['title']}\n\n---\n{(c.get('summary') or '')[:4000]}\n\n（IvyeaOps Bot 工作单 {mid}）"
+    try:
+        url = await asyncio.to_thread(gitwork.push_pr, m["workspace"], g["branch"], c["title"], body)
+    except gitwork.GitError as exc:
+        raise ServiceError(status_code=409, detail=str(exc)) from exc
+    await _upd(mid, lambda x: card_by_id(x, cid)["git"].update(pr=url))
+    store.append_event(mid, "note", f"推上去开了 PR：{url}", card=cid)
+    return {"url": url, "mission": view(store.load(mid))}
+
+
+async def review_comments(mid: str, cid: str, comments: list[dict[str, Any]], text: str,
+                          principal: dict[str, Any]) -> dict[str, Any]:
+    """对着改动逐行写的意见 → 返工。"""
+    lines = [f"- {str(c.get('file') or '')[:200]} 第 {int(c.get('line') or 0)} 行：{str(c.get('text') or '')[:500]}"
+             for c in comments[:40] if str(c.get("text") or "").strip()]
+    if not lines and not (text or "").strip():
+        raise ServiceError(status_code=400, detail="至少写一条意见")
+    msg = "对改动的意见（照着改）：\n" + "\n".join(lines) + (f"\n{text.strip()}" if (text or "").strip() else "")
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    if c["status"] in ("running", "review"):
+        raise ServiceError(status_code=409, detail="还在跑，等它做完")
+    if (c.get("git") or {}).get("merged"):
+        raise ServiceError(status_code=409, detail="已经合并了。要再改就加一张卡")
+
+    def back(x: dict[str, Any]) -> None:
+        cc = card_by_id(x, cid)
+        cc["notes"].append({"text": msg[:4000], "at": now()})
+        cc["needs"] = None
+        if int(cc.get("attempts") or 0) >= 3:
+            cc["attempts"] = 2
+        cc["status"] = "ready"
+        cc["updated_at"] = now()
+    await _upd(mid, back)
+    store.append_event(mid, "rework", f"你对改动提了 {len(lines) or 1} 条意见，让它照着改", card=cid)
+    m = store.load(mid)
+    if m["status"] in ("done", "cancelled", "failed"):
+        await _upd(mid, lambda x: x.update(status="running", finished_at=None))
+        scheduler.ensure_loop(mid)
+    else:
+        await _resume_if_waiting(mid)
     return view(store.load(mid))
 
 
@@ -478,6 +687,12 @@ def inbox_items(principal_email: str, is_admin: bool) -> list[dict[str, Any]]:
             continue
         if m["status"] not in ("running", "needs_you"):
             continue
+        for cid, lv in state.live(m["id"]).items():
+            for a in lv.get("asks") or []:
+                c = card_by_id(m, cid) or {"title": cid}
+                out.append({"id": f"bot:{m['id']}:{cid}:ask:{a['id']}", "kind": "bot", "level": "warn",
+                            "title": f"「{c['title']}」等你批准一步操作（{m['title']}）", "body": a["title"],
+                            "ts": int(float(a["at"]) * 1000), "link": f"/bots/{m['id']}?card={cid}", "sticky": True})
         if m.get("needs"):
             out.append({"id": f"bot:{m['id']}:budget", "kind": "bot", "level": "warn",
                         "title": f"Bot 工作单「{m['title']}」等你决定", "body": m["needs"].get("text", ""),

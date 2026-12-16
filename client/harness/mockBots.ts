@@ -92,10 +92,82 @@ function mkDraft() {
     created_at: now() - 600, updated_at: now() - 600, started_at: null, finished_at: null, live: {} };
 }
 
+const DIFF = `diff --git a/src/price.ts b/src/price.ts
+index 1a2b3c4..5d6e7f8 100644
+--- a/src/price.ts
++++ b/src/price.ts
+@@ -1,6 +1,9 @@
+ export function band(price: number): string {
+-  if (price < 30) return "low";
++  if (!Number.isFinite(price)) return "unknown";
++  if (price < 30) return "low";
+   if (price <= 60) return "mid";
+   return "high";
+ }
++
++export const BANDS = ["low", "mid", "high"] as const;
+diff --git a/README.md b/README.md
+index 0000001..0000002 100644
+--- a/README.md
++++ b/README.md
+@@ -3,3 +3,4 @@
+ ## 价格带
+ 
+ low / mid / high
++unknown：价格不是数字
+`;
+
+/** 代码类工作单（ADR-0081）：等你回答的提问、几家同时做、代码改动、跑着时等你批准的一步。 */
+function mkCode() {
+  const q = card({ title: "确认价格带口径", goal: "按什么划价格带", assignee: "codex", status: "needs_you", attempts: 1,
+    needs: { kind: "question", text: "价格带按含税价还是不含税价划？两种算出来第 2 档差 4 个 ASIN。", options: ["含税价", "不含税价"], at: now() - 90 } });
+  const race = card({ title: "写价格带函数", goal: "实现 band(price)", assignee: "claude", race: ["claude", "codex"], status: "done", attempts: 1,
+    race_winner: "claude", summary: "加了非数字保护，见改动。",
+    race_entries: [{ bot: "claude", ok: true, text: "加了 `Number.isFinite` 保护，非数字返回 unknown。", error: "" },
+                   { bot: "codex", ok: true, text: "直接 `parseFloat` 后比较，没处理 NaN。", error: "" }],
+    reviews: [{ pass: true, reason: "Claude Code 那份处理了非数字，Codex 那份没有", fix: "", by: "ivyea", at: T0 + 700, checks: [], ranking: ["claude", "codex"] }],
+    write: true, write_ok: true,
+    git: { branch: "bot/m0000000004/c-race", base: "main", path: "/tmp/wt/c-race", commit: "a1b2c3d4e5", changed: true, merged: "", pr: "",
+           files: [{ path: "src/price.ts", add: 4, del: 1, binary: false }, { path: "README.md", add: 1, del: 0, binary: false }] } });
+  const run = card({ title: "补单测", goal: "给 band 写单测", deps: [race.id], assignee: "claude", status: "running", attempts: 1, runs: 1,
+    write: true, write_ok: true, step_approve: true, last_step: "写 tests/price.test.ts", started_at: now() - 200,
+    summary: "参考：https://vitest.dev/guide/ 的写法" });
+  const kid = card({ title: "边界值用例", goal: "0、30、60、NaN", parent: run.id, depth: 1, assignee: "codex", status: "ready" });
+  return { id: "m0000000004", title: "价格带函数修复", goal: "修 src/price.ts 的价格带划分，补单测", owner: "ad***@example.com",
+    status: "needs_you", error: "", plan_note: "", workspace: "/root/demo-repo", attachments: [{ name: "复现录屏.mp4", kind: "video", video: "v000000000001" }],
+    trigger: null, cards: [q, race, run, kid], report: null, followups: [], budget: { max_runs: 12, runs: 4 }, needs: null,
+    created_at: T0 - 3600, updated_at: now() - 900, started_at: T0 - 3500, finished_at: null,
+    codes: { [q.id]: "0004-1", [race.id]: "0004-2", [run.id]: "0004-3", [kid.id]: "0004-4" },
+    live_caps: { claude: { inject: true, permissions: true, questions: true }, codex: { inject: false, permissions: false, questions: false } },
+    live: { [run.id]: { step: "写 tests/price.test.ts", text: "import { band } from \"../src/price\";\n…",
+      asks: [{ id: "p1", tool: "Bash", title: "运行 npx vitest run tests/price.test.ts", input: { command: "npx vitest run tests/price.test.ts" }, at: now() - 20 }] } } };
+}
+
+const TRIGGERS: any[] = [];
+function resetTriggers() {
+  TRIGGERS.length = 0;
+  TRIGGERS.push(
+    { id: "t1", kind: "schedule", name: "每日销量早报", goal: "整理昨天各店铺销量和广告花费，标出异常", cron: "0 9 * * *", cron_text: "每天 09:00",
+      auto_start: true, enabled: true, owner: "ad***@example.com", created_at: T0, last_fired: now() - 3600 * 5, last_mission: "m0000000002",
+      fired: 12, last_error: "", next_at: now() + 3600 * 19 },
+    { id: "t2", kind: "feishu", name: "飞书", goal: "", cron: "", auto_start: true, enabled: true, owner: "ad***@example.com", created_at: T0,
+      last_fired: null, last_mission: "", fired: 0, last_error: "", next_at: null, token_tail: "x9Qa" },
+  );
+}
+
+/** 不在 /bots/ 下、但 Bot 页面会用到的：网页快照 */
+export function botsExtraMock(full: string, method: string, body: any): unknown {
+  if (full.startsWith("/preview/web") && method === "post") {
+    return { id: "s000000000001", url: body.url, title: "Vitest 指南", image: "/ivyea-logo.png" };
+  }
+  return undefined;
+}
+
 const S: { missions: any[]; events: Record<string, any[]> } = { missions: [], events: {} };
 function reset() {
   seq = 0;
-  S.missions = [mkMain(), mkDone(), mkDraft()];
+  S.missions = [mkMain(), mkDone(), mkDraft(), mkCode()];
+  resetTriggers();
   const m = S.missions[0];
   S.events = {
     [m.id]: [
@@ -141,6 +213,22 @@ export function botsMock(full: string, method: string, body: any): unknown {
     }
     return { bots: ROSTER.map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [] })) };
   }
+  if (parts[1] === "triggers") {
+    const t = TRIGGERS.find((x) => x.id === parts[2]);
+    if (parts.length === 2 && method === "post") {
+      const n = { id: "t" + Date.now(), owner: "ad***@example.com", created_at: now(), last_fired: null, last_mission: "", fired: 0, last_error: "",
+        next_at: body.kind === "schedule" ? now() + 3600 : null, enabled: true, cron_text: body.cron ? "按 " + body.cron : "", token_tail: body.kind === "schedule" ? "" : "Ab12", ...body };
+      TRIGGERS.push(n);
+      return { trigger: n, token: n.kind === "schedule" ? "" : "tok_demo_Ab12", feishu: n.kind === "feishu" ? { pushed: true } : {} };
+    }
+    if (parts.length === 2) return { items: TRIGGERS, hook_path: "/api/bot-hooks/" };
+    if (!t) return {};
+    if (parts[3] === "token") return { trigger: t, token: "tok_new_Zz99", feishu: t.kind === "feishu" ? { pushed: true } : {} };
+    if (parts[3] === "fire") { t.fired += 1; t.last_fired = now(); t.last_mission = "m0000000003"; return { mission: "m0000000003" }; }
+    if (method === "delete") { TRIGGERS.splice(TRIGGERS.indexOf(t), 1); return { ok: true }; }
+    Object.assign(t, body);
+    return { trigger: t };
+  }
   if (parts[1] !== "missions") return {};
   if (parts.length === 2) {
     if (method === "post") {
@@ -184,12 +272,46 @@ export function botsMock(full: string, method: string, body: any): unknown {
     }
     if (act === "approve") { c.write_ok = true; c.status = "ready"; c.needs = null; event(m, "你批准了写文件", c.id); return touch(); }
     if (act === "reply") {
-      if (body.text) c.notes.push({ text: body.text, at: now() });
+      if (body.text && body.action !== "answer") c.notes.push({ text: body.text, at: now() });
+      const asked = c.needs?.text || "";
       c.needs = null;
       if (body.action === "skip") c.status = "skipped";
+      else if (body.action === "answer") { c.qa = [...(c.qa || []), { q: asked, a: body.text }]; c.status = "ready"; }
+      else if (body.action === "pick") { c.race_winner = body.bot; c.status = "done"; }
       else if (body.action === "pass") { c.status = "done"; c.reviews.push({ pass: true, reason: "你判定通过", fix: "", by: "you", at: now(), checks: [] }); }
       else { c.status = "ready"; if (body.action === "reassign") c.assignee = body.bot; }
       event(m, `你选了：${body.action}`, c.id);
+      return touch();
+    }
+    if (act === "steer") {
+      const how = m.live_caps?.[c.assignee]?.inject ? "injected" : "restarted";
+      c.notes.push({ text: body.text, at: now() });
+      event(m, how === "injected" ? "插话已送进去" : "停下来带着你的话重做", c.id);
+      return { how, mission: touch() };
+    }
+    if (act === "permission") {
+      const lv = m.live[c.id];
+      if (lv?.asks) lv.asks = lv.asks.filter((a: any) => a.id !== body.id);
+      event(m, `你对一步操作选了：${body.decision}`, c.id);
+      touch();
+      return { ok: true };
+    }
+    if (act === "split") {
+      const kids = ["拆出来的一", "拆出来的二"].map((t) => card({ title: t, parent: c.id, depth: (c.depth || 0) + 1, assignee: c.assignee }));
+      m.cards.push(...kids);
+      c.integrator = true;
+      c.deps = [...c.deps, ...kids.map((k: any) => k.id)];
+      c.status = "ready";
+      c.needs = null;
+      return { n: kids.length, mission: touch() };
+    }
+    if (act === "diff") return { git: c.git, diff: DIFF };
+    if (act === "merge") { c.git.merged = "f00dbabe12"; event(m, "合并进工作区", c.id); return touch(); }
+    if (act === "pr") { c.git.pr = "https://github.com/example/demo-repo/pull/7"; return { url: c.git.pr, mission: touch() }; }
+    if (act === "comments") {
+      c.status = "ready";
+      c.notes.push({ text: body.comments.map((x: any) => `${x.file}:${x.line} ${x.text}`).join("\n"), at: now() });
+      event(m, `你写了 ${body.comments.length} 条意见，发回去改`, c.id);
       return touch();
     }
     if (act === "files") return { files: c.outputs };

@@ -7,6 +7,9 @@
  *   3. 批准写文件 → 那张卡离开「需要你」列；产出文件点开走同一个预览器（Excel 能看）
  *   4. 待确认的工作单「确认，开始」→ 进行中；汇报页签有正文和「接着做」
  *   5. 手机宽：白板竖排、不横向溢出，详情全屏
+ *   7. ADR-0081：跑着时等你批准的一步（批准后消失）、插话（看智能体能不能接话给不同说明）、
+ *      它问你的问题（点选项回答）、几家同时做（并排看、改选）、代码改动（diff 逐行意见 / 合并）、
+ *      结果里网页的快照、子卡标记、自动触发面板、更多命令行智能体
  *
  * 跑：HARNESS_PORT=5297 node e2e/bots.mjs   （截图写到 SHOTS 目录，缺省不截）
  */
@@ -39,6 +42,9 @@ async function page(cdp, w, h, theme, route, ready, mobile = false) {
 const click = (sel, text) => `(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})]
   .find((x) => !${JSON.stringify(text || "")} || x.textContent.includes(${JSON.stringify(text || "")})); el && el.click(); return !!el; })()`;
 const skipTour = `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "跳过"); b && b.click(); return 1; })()`;
+const typeInto = (sel, value) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false;
+  const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set; set.call(el, ${JSON.stringify(value)});
+  el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`;
 const texts = (sel) => `JSON.stringify([...document.querySelectorAll(${JSON.stringify(sel)})].map((x) => x.textContent.trim()))`;
 
 async function run() {
@@ -114,6 +120,78 @@ async function run() {
     await evaluate(p.send, click(".bxs-back"));
     await waitFor(p.send, `!document.querySelector(".bxs") && !!document.querySelector(".sb .ni")`, "主侧栏回来了", 10_000);
     assert.ok(await evaluate(p.send, `location.pathname === "/inbox"`), "回到进 Bot 之前的页面");
+    await p.close();
+
+    // 7. 代码类工作单（ADR-0081）
+    p = await page(cdp, 1440, 900, "ivy-light", "/bots/m0000000004", `!!document.querySelector(".bx-tile")`);
+    await evaluate(p.send, skipTour);
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-tile")].some((t) => t.textContent.includes("等你批准"))`), "白板上看得到等批准");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-tile")].some((t) => t.textContent.includes("Claude Code vs Codex"))`), "同时做的卡标出几家");
+    assert.ok(await evaluate(p.send, `!!document.querySelector(".bx-tile-sub")`), "子卡有标记");
+    // 7a. 跑着的卡：批准一步 + 插话
+    await evaluate(p.send, click(".bx-tile", "补单测"));
+    await waitFor(p.send, `!!document.querySelector(".bx-drawer .bx-ask")`, "等批准的一步", 10_000);
+    assert.ok(await evaluate(p.send, `document.querySelector(".bx-ask").textContent.includes("npx vitest")`));
+    assert.ok(await evaluate(p.send, `document.querySelector(".bx-steer").textContent.includes("会当场送进去")`), "Claude 能跑着接话");
+    await p.shot("bots-ask.png");
+    assert.equal(await evaluate(p.send, `document.querySelectorAll(".bx-drawer .bx-steer").length`), 1, "此刻只有一份");
+    await evaluate(p.send, click(".bx-ask .dsx-btn", "批准"));
+    await waitFor(p.send, `!document.querySelector(".bx-drawer .bx-ask")`, "批准后那一步消失", 15_000);
+    await evaluate(p.send, typeInto(".bx-steer textarea", "边界值也要测 NaN"));
+    await evaluate(p.send, click(".bx-steer .dsx-btn", "插话"));
+    await waitFor(p.send, `document.querySelector(".bx-steer-note")?.textContent.length > 0`, "插话结果", 10_000);
+    // 结果里的网页：快照进预览器
+    await evaluate(p.send, click(".bx-links .bx-link", "快照"));
+    await waitFor(p.send, `!!document.querySelector(".apv-drawer img")`, "网页快照打开", 10_000);
+    await evaluate(p.send, click(".apv-drawer .cc-rail-close[aria-label='关闭']"));
+    // 7b. 它问你：点选项回答 → 离开「需要你」
+    await evaluate(p.send, click(".bx-tile", "确认价格带口径"));
+    await waitFor(p.send, `!!document.querySelector(".bx-drawer .bx-options")`, "提问的选项", 10_000);
+    await p.shot("bots-question.png");
+    await evaluate(p.send, click(".bx-options .dsx-btn", "不含税价"));
+    await waitFor(p.send, `![...document.querySelectorAll(".bx-col.col-needs .bx-tile")].some((t) => t.textContent.includes("确认价格带口径"))`, "回答后离开需要你", 10_000);
+    // 7c. 几家同时做 + 代码改动
+    await evaluate(p.send, click(".bx-tile", "写价格带函数"));
+    await waitFor(p.send, `document.querySelectorAll(".bx-race-tab").length === 2`, "两家的结果", 10_000);
+    assert.ok(await evaluate(p.send, `document.querySelector(".bx-race-tab.on").textContent.includes("选中")`), "评委选的那份默认打开");
+    await evaluate(p.send, click(".bx-git-file", "src/price.ts"));
+    await waitFor(p.send, `document.querySelectorAll(".bx-dl.add").length >= 3`, "diff 行", 10_000);
+    await evaluate(p.send, `(() => { const b = [...document.querySelectorAll(".bx-dl.add")][0].querySelector(".bx-dl-cm"); b.click(); return 1; })()`);
+    await waitFor(p.send, `!!document.querySelector(".bx-dl-draft textarea")`, "写意见框", 5_000);
+    await evaluate(p.send, typeInto(".bx-dl-draft textarea", "unknown 换成 null"));
+    await evaluate(p.send, click(".bx-dl-draft .dsx-btn", "记下"));
+    await waitFor(p.send, `!!document.querySelector(".bx-dl-comment")`, "意见记在行下", 5_000);
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-git-acts .dsx-btn")].some((b) => b.textContent.includes("1 条意见"))`));
+    await p.shot("bots-git.png");
+    await evaluate(p.send, click(".bx-git-acts .dsx-btn", "1 条意见"));
+    await waitFor(p.send, `![...document.querySelectorAll(".bx-git-acts .dsx-btn")].some((b) => b.textContent.includes("条意见"))`, "意见发回去", 10_000);
+    await p.close();
+
+    // 7d. 合并（单独开：上一步把卡打回待执行了）
+    p = await page(cdp, 1440, 900, "ivy-light", "/bots/m0000000004", `!!document.querySelector(".bx-tile")`);
+    await evaluate(p.send, `window.__resetBots && window.__resetBots(); 1`);
+    await evaluate(p.send, skipTour);
+    await evaluate(p.send, click(".bx-tile", "写价格带函数"));
+    await waitFor(p.send, `[...document.querySelectorAll(".bx-git-acts .dsx-btn")].some((b) => b.textContent.includes("合并进工作区"))`, "合并按钮", 10_000);
+    await evaluate(p.send, click(".bx-git-acts .dsx-btn", "合并进工作区"));
+    await waitFor(p.send, `[...document.querySelectorAll(".confirm-foot button")].some((b) => b.textContent.trim() === "合并")`, "确认合并", 5_000);
+    await evaluate(p.send, `(() => { const b = [...document.querySelectorAll(".confirm-foot button")].find((x) => x.textContent.trim() === "合并"); b.click(); return 1; })()`);
+    await waitFor(p.send, `document.querySelector(".bx-drawer")?.textContent.includes("已合并进工作区")`, "合并后", 10_000);
+    await p.close();
+
+    // 7e. 自动触发 + 新工作单可附材料
+    p = await page(cdp, 1440, 900, "ivy-light", "/bots", `document.querySelectorAll(".bx-trig").length >= 2`);
+    await evaluate(p.send, skipTour);
+    assert.ok(await evaluate(p.send, `document.querySelector(".bx-trig").textContent.includes("每天 09:00")`));
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-composer .dsx-btn")].some((b) => b.textContent.includes("附材料"))`), "附材料");
+    await evaluate(p.send, click(".dsx-btn", "加一个"));
+    await waitFor(p.send, `!!document.querySelector(".bx-trig-new")`, "新建触发器", 5_000);
+    await evaluate(p.send, click(".bx-seg button", "Webhook"));
+    await evaluate(p.send, typeInto(".bx-trig-new input", "GitHub 新 issue"));
+    await evaluate(p.send, click(".bx-trig-new .dsx-btn", "建好"));
+    await waitFor(p.send, `!!document.querySelector(".bx-hook-url")`, "地址只显示一次", 10_000);
+    assert.ok(await evaluate(p.send, `document.querySelector(".bx-hook-url").textContent.includes("/api/bot-hooks/tok_demo_Ab12")`));
+    await p.shot("bots-triggers.png");
     await p.close();
 
     // 6. 能力市场 → 智能体：名册在最前，模型服务商默认折叠

@@ -13,6 +13,9 @@
 
 加一家 Agent：写一个实现 AgentBackend 协议的模块，在 ``_BACKENDS`` 里加一行，再在
 catalog.AGENTS 里登记显示名和可执行文件名。别的地方都不用改。
+
+另有一类不用写代码的：系统配置里启用的「命令行智能体」（``custom_cli``，id 前缀 ``x-``），
+由 :func:`_all` 按配置动态加进来（ADR-0081）。
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from .codex import CodexBackend
 from .grok import GrokBackend
 from .hermes import HermesBackend
 from .ivyea import IvyeaBackend
+from . import custom_cli
 from .catalog import builtin_id
 from .protocol import AgentBackend, AgentError, Detection, KnowledgeHome
 from .settings import DEFAULT_AGENT, selected
@@ -39,6 +43,28 @@ _BACKENDS: dict[str, AgentBackend] = {
     b.id: b for b in (IvyeaBackend(), ClaudeBackend(), CodexBackend(), AntigravityBackend(), GrokBackend(), HermesBackend())
 }
 
+_custom: tuple[str, dict[str, AgentBackend]] = ("", {})
+_custom_lock = threading.Lock()
+
+
+def _all() -> dict[str, AgentBackend]:
+    """内置几家 + 系统配置里启用的命令行智能体（配置没变就复用同一批对象）。"""
+    global _custom
+    import json as _json
+
+    from app.core import hub_settings
+    try:
+        raw = hub_settings.get("custom_agents") or []
+    except Exception:  # noqa: BLE001 —— 配置读坏了也不能拖垮注册表
+        raw = []
+    sig = _json.dumps(raw, sort_keys=True, ensure_ascii=False, default=str)
+    with _custom_lock:
+        if sig != _custom[0]:
+            _custom = (sig, {s.id: custom_cli.CustomCliBackend(s) for s in custom_cli.configured(raw)})
+        extra = _custom[1]
+    return {**_BACKENDS, **extra} if extra else _BACKENDS
+
+
 #: 老 id → 新 id。审计任务表、旧前端里存的是 runner 名（ivyea-agent），读进来统一转。
 ALIASES = {"ivyea-agent": "ivyea", "agy": "antigravity", "claude-code": "claude"}
 
@@ -48,7 +74,7 @@ _detect_lock = threading.Lock()
 
 
 def ids() -> list[str]:
-    return list(_BACKENDS)
+    return list(_all())
 
 
 def normalize(agent_id: str) -> str:
@@ -58,7 +84,7 @@ def normalize(agent_id: str) -> str:
 
 def get(agent_id: str) -> AgentBackend:
     key = normalize(agent_id)
-    backend = _BACKENDS.get(key)
+    backend = _all().get(key)
     if backend is None:
         raise AgentError(key or "?", f"不认识的智能体：{agent_id}", kind="unavailable")
     return backend
@@ -66,14 +92,14 @@ def get(agent_id: str) -> AgentBackend:
 
 def current_id() -> str:
     key = normalize(selected())
-    if key not in _BACKENDS:
+    if key not in _all():
         logger.warning("配置里的全局智能体 %r 不认识，按 %s 处理", key, DEFAULT_AGENT)
         return DEFAULT_AGENT
     return key
 
 
 def current() -> AgentBackend:
-    return _BACKENDS[current_id()]
+    return _all()[current_id()]
 
 
 def builtin() -> AgentBackend:
@@ -104,8 +130,9 @@ def detect_all(*, fresh: bool = False) -> list[Detection]:
             return Detection(id=backend.id, label=backend.label, problem=f"探测失败：{exc}",
                              capabilities=backend.capabilities())
 
-    with ThreadPoolExecutor(max_workers=len(_BACKENDS), thread_name_prefix="agent-detect") as pool:
-        result = list(pool.map(one, _BACKENDS.values()))
+    backends = _all()
+    with ThreadPoolExecutor(max_workers=len(backends), thread_name_prefix="agent-detect") as pool:
+        result = list(pool.map(one, backends.values()))
     with _detect_lock:
         _detect_cache = (time.monotonic(), result)
     return result

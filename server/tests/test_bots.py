@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from typing import Any, Optional
 
 import pytest
 
 from app.services.agent_backends.protocol import AgentError
-from app.services.bots import assign, model, prompts, roster, runner, scheduler, service, store
+from app.services.bots import assign, model, prompts, roster, runner, scheduler, service, state, store
 
 OWNER = {"email": "alice@x", "id": 7, "role": "user", "permissions": ["agents"]}
 OTHER = {"email": "bob@x", "id": 8, "role": "user"}
@@ -153,6 +153,13 @@ class Fake:
         self.agent_calls: list[tuple[str, str]] = []
         self.limit_for: set[str] = set()
         self.program: dict[str, Any] = {"ok": True, "result": {"report_md": "## 市场\n月销 1234"}}
+        #: 按家排好的回答（用完了回默认结果）：测提问 / 拆细标记
+        self.scripted: dict[str, list[str]] = {}
+        self.judge: dict[str, Any] = {}
+        self.split: dict[str, Any] = {}
+        self.kw: list[dict[str, Any]] = []
+        self.hold: Optional[asyncio.Event] = None
+        self.caps: dict[str, dict[str, bool]] = {}
 
     async def generate(self, bot, system, prompt, timeout=0):
         if "拆成任务白板" in system or "追加的任务卡" in system:
@@ -163,10 +170,19 @@ class Fake:
                                "reason": "好" if ok else "少了数据", "fix": "" if ok else "补上月销"})
         if "汇报" in system:
             return "## 结论\n做完了"
+        if "评委" in system:
+            return json.dumps(self.judge, ensure_ascii=False)
+        if "拆成几张子卡" in system:
+            return json.dumps(self.split, ensure_ascii=False)
         raise AssertionError(system)
 
-    async def run_agent(self, bot, system, prompt, *, cwd, write, on_progress=None):
+    async def run_agent(self, bot, system, prompt, *, cwd, write, on_progress=None, **kw):
         self.agent_calls.append((bot, prompt))
+        self.kw.append(kw)
+        if self.hold is not None:
+            await self.hold.wait()
+        if self.scripted.get(bot):
+            return runner.RunOutcome(text=self.scripted[bot].pop(0))
         if bot in self.limit_for:
             raise AgentError(bot, f"{bot} 额度用完了", kind="limit")
         if on_progress:
@@ -189,12 +205,13 @@ def fake(monkeypatch):
     monkeypatch.setattr(runner, "run_program", f.run_program)
     monkeypatch.setattr(runner, "program_tools", lambda p: [{"name": "market_x", "title": "市场", "risk": "R1"}])
     monkeypatch.setattr(runner, "label", lambda b: b)
+    monkeypatch.setattr(runner, "live_caps", lambda b: f.caps.get(b, {"inject": False, "permissions": False}))
     monkeypatch.setattr(roster, "build", lambda fresh=False: [dict(b) for b in ROSTER])
     sent: list[tuple[str, str]] = []
 
     async def notify(event, title, body, level="info"):
         sent.append((event, title))
-    monkeypatch.setattr(scheduler, "_notify", notify)
+    monkeypatch.setattr(state, "notify", notify)
     monkeypatch.setattr(scheduler, "TICK", 0.05)
     f.sent = sent
     return f
@@ -407,3 +424,224 @@ def test_routes_order_and_gate():
         app.dependency_overrides.pop(sec.require_user, None)
     gated = [r for r in app.routes if getattr(r, "path", "").startswith("/api/bots")]
     assert gated
+
+
+# ── 跑着的时候的交互（ADR-0081）──────────────────────────────────────────────
+
+def test_ask_marker_parks_then_answer_resumes(fake):
+    fake.plan = _plan({"key": "c1", "title": "写文案", "bot": "ivyea", "accept": ["x"]})
+    fake.scripted = {"ivyea": ['[[ASK]]{"question": "卖美国站还是英国站？", "options": ["美国", "英国"]}']}
+
+    async def go():
+        m = await service.create("写一段文案", OWNER, auto_start=True)
+        m = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        c = m["cards"][0]
+        assert c["needs"]["kind"] == "question" and c["needs"]["options"] == ["美国", "英国"]
+        assert c["attempts"] == 0                                   # 问话不算一次返工
+        assert any("在问你" in t for _, t in fake.sent)
+        with pytest.raises(Exception):
+            await service.reply(m["id"], c["id"], "", "answer", OWNER)   # 空回答不行
+        await service.reply(m["id"], c["id"], "美国", "answer", OWNER)
+        return await _until(m["id"], lambda x: x["status"] == "done")
+    m = asyncio.run(go())
+    c = m["cards"][0]
+    assert c["qa"][0]["a"] == "美国"
+    assert "答：美国" in fake.agent_calls[-1][1]
+
+
+def test_split_marker_makes_children_and_integrator(fake):
+    fake.plan = _plan({"key": "c1", "title": "全站分析", "bot": "ivyea", "accept": ["x"]})
+    fake.scripted = {"ivyea": ['[[SPLIT]]{"cards": [{"key": "s1", "title": "美国站", "goal": "g", "accept": ["a"]},'
+                               ' {"key": "s2", "title": "英国站", "goal": "g", "accept": ["a"], "deps": ["s1"]}]}']}
+
+    async def go():
+        m = await service.create("分析全部站点", OWNER, auto_start=True)
+        return await _until(m["id"], lambda x: x["status"] == "done")
+    m = asyncio.run(go())
+    parent, s1, s2 = m["cards"]
+    assert parent["integrator"] and set(parent["deps"]) == {s1["id"], s2["id"]}
+    assert s1["parent"] == parent["id"] and s1["depth"] == 1 and s2["deps"] == [s1["id"]]
+    assert all(c["status"] == "done" for c in m["cards"])
+    last = [p for b, p in fake.agent_calls if "全站分析" in p][-1]
+    assert "汇总" in last and "美国站" in last                     # 父卡最后带着子卡结果汇总
+
+
+def test_user_split_runs_planner(fake):
+    fake.plan = _plan({"key": "c1", "title": "大活", "bot": "ivyea", "accept": ["x"]})
+    fake.split = {"cards": [{"key": "a", "title": "一", "accept": ["x"]}, {"key": "b", "title": "二", "accept": ["x"]}]}
+
+    async def go():
+        m = await service.create("一件大活", OWNER)
+        m = await _until(m["id"], lambda x: x["status"] == "draft")
+        r = await service.split(m["id"], m["cards"][0]["id"], OWNER)
+        return r
+    r = asyncio.run(go())
+    assert r["n"] == 2 and [c["title"] for c in r["mission"]["cards"]] == ["大活", "一", "二"]
+
+
+def test_race_judge_picks_winner(fake):
+    fake.plan = _plan({"key": "c1", "title": "起标题", "bot": "ivyea", "accept": ["x"]})
+    fake.judge = {"winner": "claude", "pass": True, "reason": "更贴合", "fix": "", "ranking": ["claude", "ivyea"]}
+    roster_more = [*ROSTER, {"id": "grok", "label": "Grok", "kind": "agent", "ready": True, "primary": False, "role": "",
+                             "enabled": True, "caps": {"text": True, "tools": True}}]
+
+    async def go():
+        roster.build = lambda fresh=False: [dict(b) for b in roster_more]
+        m = await service.create("起三个标题", OWNER)
+        m = await _until(m["id"], lambda x: x["status"] == "draft")
+        cid = m["cards"][0]["id"]
+        await service.edit_card(m["id"], cid, {"race": ["ivyea", "claude"]}, OWNER)
+        await service.start(m["id"], OWNER)
+        return await _until(m["id"], lambda x: x["status"] == "done")
+    m = asyncio.run(go())
+    c = m["cards"][0]
+    assert {b for b, _ in fake.agent_calls if "起标题" in _} == {"ivyea", "claude"}
+    assert c["race_winner"] == "claude" and c["summary"].startswith("claude")
+    assert c["reviews"][-1]["by"] == "grok"                     # 评委不在参赛名单里
+    assert len(c["race_entries"]) == 2
+
+
+def test_race_user_pick_when_no_judge(fake):
+    fake.plan = _plan({"key": "c1", "title": "起标题", "bot": "ivyea", "accept": ["x"]})
+
+    async def go():
+        m = await service.create("起三个标题", OWNER)
+        m = await _until(m["id"], lambda x: x["status"] == "draft")
+        cid = m["cards"][0]["id"]
+        await service.edit_card(m["id"], cid, {"race": ["ivyea", "claude"]}, OWNER)
+        await service.start(m["id"], OWNER)
+        m = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        assert m["cards"][0]["needs"]["kind"] == "race_pick"
+        await service.reply(m["id"], cid, "", "pick", OWNER, bot="ivyea")
+        return await _until(m["id"], lambda x: x["status"] == "done")
+    m = asyncio.run(go())
+    assert m["cards"][0]["race_winner"] == "ivyea" and m["cards"][0]["reviews"][-1]["by"] == "you"
+
+
+def test_steer_restarts_when_agent_cannot_inject(fake):
+    fake.plan = _plan({"key": "c1", "title": "写报告", "bot": "ivyea", "accept": ["x"]})
+
+    async def go():
+        fake.hold = asyncio.Event()
+        m = await service.create("写一份报告", OWNER, auto_start=True)
+        mid = m["id"]
+        m = await _until(mid, lambda x: x["cards"] and x["cards"][0]["status"] == "running")
+        cid = m["cards"][0]["id"]
+        await asyncio.sleep(0.05)
+        r = await service.steer(mid, cid, "只写美国站", OWNER)
+        assert r["how"] == "restarted"
+        fake.hold.set()
+        return await _until(mid, lambda x: x["status"] == "done")
+    m = asyncio.run(go())
+    assert "只写美国站" in fake.agent_calls[-1][1] and len(fake.agent_calls) == 2
+    assert m["cards"][0]["attempts"] == 1                       # 插话重跑不算返工
+
+
+def test_steer_injects_when_supported(fake):
+    fake.plan = _plan({"key": "c1", "title": "写报告", "bot": "claude", "accept": ["x"]})
+    fake.caps = {"claude": {"inject": True, "permissions": False}}
+    got: list[str] = []
+
+    async def go():
+        fake.hold = asyncio.Event()
+        m = await service.create("写一份报告", OWNER, auto_start=True)
+        mid = m["id"]
+        m = await _until(mid, lambda x: x["cards"] and x["cards"][0]["status"] == "running")
+        cid = m["cards"][0]["id"]
+        for _ in range(100):
+            if fake.kw and fake.kw[-1].get("inbox") is not None:
+                break
+            await asyncio.sleep(0.01)
+        inbox = fake.kw[-1]["inbox"]
+
+        async def drain():
+            text, ack = await inbox.get()
+            got.append(text)
+            ack(True)
+        t = asyncio.ensure_future(drain())
+        r = await service.steer(mid, cid, "加上英国站", OWNER)
+        await t
+        assert r["how"] == "injected"
+        fake.hold.set()
+        return await _until(mid, lambda x: x["status"] == "done")
+    asyncio.run(go())
+    assert got == ["加上英国站"] and len(fake.agent_calls) == 1
+
+
+def test_step_approval_waits_and_resolves(fake):
+    fake.plan = _plan({"key": "c1", "title": "改网页", "bot": "claude", "accept": ["x"], "write": True})
+    fake.caps = {"claude": {"inject": False, "permissions": True}}
+    seen: list[dict] = []
+    orig = fake.run_agent
+
+    async def run_agent(bot, system, prompt, *, cwd, write, on_progress=None, **kw):
+        if kw.get("ask"):
+            seen.append(await kw["ask"]({"kind": "permission", "id": "p1", "tool": "Write", "title": "写 index.html", "input": {}}))
+        return await orig(bot, system, prompt, cwd=cwd, write=write, on_progress=on_progress, **kw)
+    runner.run_agent = run_agent
+
+    async def go():
+        m = await service.create("改个网页", OWNER)
+        mid = m["id"]
+        m = await _until(mid, lambda x: x["status"] == "draft")
+        cid = m["cards"][0]["id"]
+        await service.edit_card(mid, cid, {"step_approve": True}, OWNER)
+        await service.approve_write(mid, cid, OWNER)
+        await service.start(mid, OWNER)
+        for _ in range(300):
+            if state.live(mid).get(cid, {}).get("asks"):
+                break
+            await asyncio.sleep(0.02)
+        assert state.live(mid)[cid]["asks"][0]["title"] == "写 index.html"
+        assert any("批准一步操作" in it["title"] for it in service.inbox_items(OWNER["email"], False))
+        service.resolve_permission(mid, cid, "p1", "approve", OWNER)
+        return await _until(mid, lambda x: x["status"] == "done")
+    asyncio.run(go())
+    assert seen == [{"allow": True, "message": ""}]
+    assert fake.kw[-1]["approve_writes"] is True
+
+
+def test_attachments_go_into_prompts(fake, tmp_path, monkeypatch):
+    from app.services import video_digest as vd
+    fake.plan = _plan({"key": "c1", "title": "看视频", "bot": "ivyea", "accept": ["x"]})
+    monkeypatch.setattr(vd, "root", lambda: tmp_path)
+    job = vd.new_job("开箱.mp4", OWNER["email"])
+    job.status, job.meta = "done", {"dossier": "【视频档案】开箱.mp4\n[00:03] 打开盒子"}
+    job.save()
+
+    async def go():
+        m = await service.create("看看这段视频讲了啥", OWNER, auto_start=True,
+                                 attachments=[{"kind": "video", "video": job.id}, {"kind": "doc", "name": "说明.txt", "text": "卖点：防水"}])
+        return await _until(m["id"], lambda x: x["status"] == "done")
+    m = asyncio.run(go())
+    assert [a["kind"] for a in m["attachments"]] == ["video", "doc"]
+    p = fake.agent_calls[-1][1]
+    assert "[00:03] 打开盒子" in p and "卖点：防水" in p
+
+
+def test_attachment_video_of_someone_else_refused(fake, tmp_path, monkeypatch):
+    from app.core.errors import ServiceError
+    from app.services import video_digest as vd
+    monkeypatch.setattr(vd, "root", lambda: tmp_path)
+    job = vd.new_job("x.mp4", OTHER["email"])
+
+    async def go():
+        await service.create("看看这段视频讲了啥", OWNER, attachments=[{"kind": "video", "video": job.id}])
+    with pytest.raises(ServiceError):
+        asyncio.run(go())
+
+
+def test_card_codes_roundtrip():
+    m = {"id": "m0123456789", "cards": [{"id": "c1"}, {"id": "c2"}]}
+    assert model.card_code(m, "c2") == "6789-2"
+    assert model.find_code([m], "6789-2")[1]["id"] == "c2"
+    assert model.find_code([m], "6789-9") == (m, None)
+    assert model.find_code([m], "zz") == (None, None)
+
+
+def test_marker_parsers():
+    assert prompts.parse_ask('[[ASK]]{"question": "哪个站？"}') == {"question": "哪个站？", "options": []}
+    assert prompts.parse_ask("结论……" + "字" * 500 + '[[ASK]]{"question": "x"}') is None   # 不在开头附近不算
+    assert prompts.parse_ask("普通结果") is None
+    assert len(prompts.parse_split('[[SPLIT]]{"cards": [{"title": "a"}, {"title": "b"}]}')) == 2
+    assert prompts.parse_judge('{"winner": "x", "pass": true}', ["a"]) is None

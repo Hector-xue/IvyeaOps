@@ -78,6 +78,11 @@ if (migrated) {
 // same reason as theme — avoid a flash of the wrong font/size.
 applyAppearance();
 
+// 能装到手机桌面（PWA，ADR-0081）。sw.js 不缓存任何东西，只为满足「可安装」；开发 / 验证台不注册。
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => { /* 注册不上只是不能装到桌面，不影响使用 */ });
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

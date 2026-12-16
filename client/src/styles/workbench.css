@@ -4488,6 +4488,11 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
   color:var(--acc);font-size:var(--fs-9);text-decoration:underline}
 .cc-doc>button:last-child{border:none;background:none;padding:0 1px;cursor:pointer;
   color:var(--t3);font-size:var(--fs-9);flex-shrink:0}
+/* 视频附件：前三帧小缩略图 + 时长 / 帧数 / 转写字数；处理中转圈写进度 */
+.cc-video .cc-video-thumb{width:34px;height:22px;object-fit:cover;border-radius:3px;flex-shrink:0;background:var(--bg3)}
+.cc-video .cc-video-thumb + .cc-video-thumb{margin-left:-4px}
+.cc-video.busy .cc-doc-size{display:inline-flex;align-items:center;gap:5px;color:var(--t2)}
+.cc-video .cc-doc-size .spin{width:10px;height:10px}
 
 /* ── 智能体预设（pages/workbench/Capabilities.tsx · PresetsSection）────────── */
 .cap-dim{color:var(--t3)}

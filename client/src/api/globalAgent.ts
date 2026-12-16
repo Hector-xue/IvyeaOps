@@ -136,3 +136,19 @@ export function agentLabel(id: string | undefined | null): string {
   if (!id) return "";
   return LABELS[id] || id;
 }
+
+// ── 命令行智能体（ADR-0081）：常见几家的预设 + 自己填的 ──────────────────────────
+export type CustomPreset = { key: string; id: string; label: string; bin: string; home: string; installed: boolean; enabled: boolean };
+export type CustomAgentRow = { key: string; id: string; label: string; bin: string; args: string[]; write_args: string[]; check: string; enabled: boolean };
+export type CustomAgentsOverview = { presets: CustomPreset[]; custom: CustomAgentRow[] };
+export type CustomAgentItem = { preset: string; enabled: boolean } | Omit<CustomAgentRow, "id">;
+
+export async function getCustomAgents(): Promise<CustomAgentsOverview> {
+  const { data } = await api.get<CustomAgentsOverview>("/global-agent-custom");
+  return data;
+}
+
+export async function saveCustomAgents(items: CustomAgentItem[]): Promise<CustomAgentsOverview> {
+  const { data } = await api.put<CustomAgentsOverview>("/global-agent-custom", { items });
+  return data;
+}
