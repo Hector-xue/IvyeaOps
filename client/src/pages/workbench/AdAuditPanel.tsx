@@ -31,6 +31,8 @@ import {
   type RunnerStatus,
 } from "../../api/client";
 import { errText } from "../../lib/errText";
+import { HistoryButton, HistoryPanel, type HistoryRow } from "../../components/ReportHistory";
+import { failedCount, taskStatus } from "../../lib/reportHistory";
 
 const MARKETPLACES = ["US", "UK", "DE", "FR", "CA", "JP", "ES", "IT", "MX", "AU", "AE", "BR", "SA"];
 
@@ -260,9 +262,8 @@ export default function AdAuditPanel() {
           <h2>广告搜索词诊断</h2>
           <p>上传 SP / SB / SD 的 search term report，找出烧钱不出单的根因</p>
         </div>
-        <Button kind="ghost" icon="history" onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }}>
-          历史 {history.length > 0 && <span className="dsx-num">{history.length}</span>}
-        </Button>
+        <HistoryButton count={history.length} live={history.filter((h) => h.status === "queued" || h.status === "running").length}
+                       pressed={historyOpen} onClick={() => { setHistoryOpen((v) => !v); if (!historyOpen) loadHistory(); }} />
       </div>
 
       {/* Stage 1: upload */}
@@ -367,21 +368,34 @@ export default function AdAuditPanel() {
         </div>
       )}
 
-      {/* History */}
+      {/* 历史：卡片里一块面板，点整行查看，删除悬停才出现（components/ReportHistory 的 HistoryPanel） */}
       {historyOpen && (
-        <HistoryList
-          items={history}
-          onOpen={openHistoryItem}
-          onClearFailed={async () => {
-            if (!await confirm({ title: "清空记录", message: "清空所有失败/已取消的任务记录？此操作不可撤销。", confirmText: "清空", danger: true })) return;
-            try {
-              const r = await adAuditClearFailed();
-              await loadHistory();
-              alert(`已清除 ${r.removed} 条失败记录`);
-            } catch (e: any) {
-              alert(errText(e, "清除失败"));
-            }
-          }}
+        <HistoryPanel
+          placeholder="搜文件名、类型、目标"
+          summary={<>共 <b className="dsx-num">{history.length}</b> 份{failedCount(history.map((h) => h.status)) > 0 && <>，失败 <b className="dsx-num">{failedCount(history.map((h) => h.status))}</b> 份</>}</>}
+          actions={failedCount(history.map((h) => h.status)) > 0 && (
+            <Button kind="ghost" size="sm" onClick={async () => {
+              if (!await confirm({ title: "清空记录", message: "清空所有失败/已取消的任务记录？此操作不可撤销。", confirmText: "清空", danger: true })) return;
+              try {
+                const r = await adAuditClearFailed();
+                await loadHistory();
+                alert(`已清除 ${r.removed} 条失败记录`);
+              } catch (e: any) {
+                alert(errText(e, "清除失败"));
+              }
+            }}>清空失败</Button>
+          )}
+          rows={history.map((h): HistoryRow => ({
+            key: h.job_id, badge: h.ad_type || "—", title: h.file_name, site: h.marketplace || undefined, status: taskStatus(h.status),
+            facts: [GOAL_OPTIONS.find((g) => g.value === h.goal)?.label || "", h.row_count ? `${h.row_count} 行` : "", h.date_range || ""].filter(Boolean),
+            ts: Date.parse(h.created_at), active: "jobId" in state && state.jobId === h.job_id,
+            live: h.status === "queued" || h.status === "running",
+            onOpen: () => openHistoryItem(h.job_id),
+            onDelete: async () => {
+              if (!await confirm({ title: "删除记录", message: `删除「${h.file_name}」的诊断记录？`, confirmText: "删除", danger: true })) return;
+              try { await adAuditDelete(h.job_id); await loadHistory(); } catch { alert("删除失败"); }
+            },
+          }))}
         />
       )}
 
@@ -768,107 +782,6 @@ function SourceRow({
       </td>
     </tr>
   );
-}
-
-/* ===================== History ===================== */
-
-function HistoryList({
-  items, onOpen, onClearFailed,
-}: {
-  items: AdAuditJobMeta[];
-  onOpen: (id: string) => void;
-  onClearFailed: () => void;
-}) {
-  const confirm = useConfirm();
-  return (
-    <div
-      style={{
-        marginTop: 10,
-        border: "1px solid var(--b)",
-        borderRadius: "var(--r)",
-        maxHeight: 240,
-        overflowY: "auto",
-      }}
-    >
-      {items.length === 0 ? (
-        <div style={{ padding: 12, fontSize: "var(--fs-10)", color: "var(--t3)" }}>暂无历史任务</div>
-      ) : (
-        <>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "6px 8px",
-              borderBottom: "1px solid var(--b)",
-              background: "var(--bg3)",
-              position: "sticky",
-              top: 0,
-              zIndex: 1,
-            }}
-          >
-            <span style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-              共 {items.length} 条，失败 {items.filter((h) => h.status === "failed" || h.status === "cancelled").length} 条
-            </span>
-            <button
-              className="tbtn"
-              style={{ marginLeft: "auto" }}
-              disabled={!items.some((h) => h.status === "failed" || h.status === "cancelled")}
-              onClick={onClearFailed}
-            >🗑 清空失败</button>
-          </div>
-          <table className="tbl">
-            <thead>
-              <tr>
-                <th>文件</th>
-                <th>类型</th>
-                <th>目标</th>
-                <th>状态</th>
-                <th>时间</th>
-                <th style={{ width: 60 }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((h) => (
-                <tr key={h.job_id}>
-                  <td style={{ fontSize: "var(--fs-10)" }}>{h.file_name}</td>
-                  <td>{h.ad_type || "—"}</td>
-                  <td style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>{h.goal || "—"}</td>
-                  <td><AdStatusTag status={h.status} /></td>
-                  <td style={{ fontSize: "var(--fs-10)", color: "var(--t3)" }}>
-                    {new Date(h.created_at).toLocaleString("zh-CN")}
-                  </td>
-                  <td>
-                    <button className="tbtn" onClick={() => onOpen(h.job_id)}>查看</button>
-                    <button className="tbtn" style={{ marginLeft: 4, color: "var(--red)" }} onClick={async () => {
-                      if (!await confirm({ title: "删除记录", message: "确定删除此条记录？", confirmText: "删除", danger: true })) return;
-                      try { await adAuditDelete(h.job_id); onClearFailed(); } catch { alert("删除失败"); }
-                    }}>✕</button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      )}
-    </div>
-  );
-}
-
-function AdStatusTag({ status }: { status: string }) {
-  const cls =
-    status === "done"      ? "tg" :
-    status === "failed"    ? "tr" :
-    status === "running"   ? "tb-tag" :
-    status === "queued"    ? "tp" :
-    status === "uploaded"  ? "ta" : "ta";
-  const label =
-    status === "done"      ? "完成" :
-    status === "failed"    ? "失败" :
-    status === "running"   ? "运行中" :
-    status === "queued"    ? "排队" :
-    status === "uploaded"  ? "待启动" :
-    status === "cancelled" ? "已取消" : status;
-  return <span className={"tag " + cls}>{label}</span>;
 }
 
 /* ===================== Deep analysis panel ===================== */

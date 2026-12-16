@@ -9,10 +9,13 @@ export type HistoryTone = "live" | "good" | "warn" | "bad" | "muted" | "plain";
 
 export interface HistoryRow {
   key: string;
-  mode: "keyword" | "asin";
+  /** 词 / ASIN：决定左边的小标签和「词 / ASIN」筛选；都不是（比如广告报告文件）就不给，用 badge */
+  mode?: "keyword" | "asin";
+  /** 自定义小标签（SP / SB / SD …），不给就按 mode 写「词」「ASIN」 */
+  badge?: string;
   title: string;
-  /** 站点代码（US / DE …） */
-  site: string;
+  /** 站点代码（US / DE …），没有就不显示国旗 */
+  site?: string;
   /** 结论或状态：「在涨」「失败」「生成中」 */
   status?: { label: string; tone: HistoryTone };
   /** 次要信息：价格、花费、智能体、数据源、用时 —— 一行写不下省略 */
@@ -39,11 +42,26 @@ export function jobStatus(status: string, verdict?: { label: string; tone: strin
   return { label: verdict.label, tone };
 }
 
+/** 后台任务（审计、广告诊断）的状态 → 一行的状态标记 */
+export function taskStatus(status: string): { label: string; tone: HistoryTone } {
+  const map: Record<string, { label: string; tone: HistoryTone }> = {
+    queued: { label: "排队", tone: "live" }, running: { label: "运行中", tone: "live" },
+    done: { label: "完成", tone: "plain" }, failed: { label: "失败", tone: "bad" },
+    cancelled: { label: "已取消", tone: "muted" }, uploaded: { label: "待启动", tone: "muted" },
+  };
+  return map[status] || { label: status, tone: "plain" };
+}
+
+/** 失败 / 已取消的份数（「清空失败」用） */
+export function failedCount(statuses: string[]): number {
+  return statuses.filter((s) => s === "failed" || s === "cancelled").length;
+}
+
 /** 按搜索词（标题、站点、次要信息里任一处，不分大小写）和「词 / ASIN」筛 */
 export function filterRows(rows: HistoryRow[], q: string, mode: ModeFilter): HistoryRow[] {
   const needle = q.trim().toLowerCase();
   return rows.filter((r) => (mode === "all" || r.mode === mode)
-    && (!needle || [r.title, r.site, r.status?.label || "", ...r.facts].some((s) => s.toLowerCase().includes(needle))));
+    && (!needle || [r.title, r.site || "", r.badge || "", r.status?.label || "", ...r.facts].some((s) => s.toLowerCase().includes(needle))));
 }
 
 const DAY = 86_400_000;

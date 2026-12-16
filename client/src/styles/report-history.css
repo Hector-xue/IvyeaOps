@@ -35,6 +35,23 @@
 }
 .rh-more:hover { background: var(--x-hover); }
 
+/* ── 工具卡片里的面板（HistoryPanel：ASIN 深度审计、广告搜索词诊断）──────── */
+.rh-panel { margin-top: 14px; padding: 12px; border: 1px solid var(--x-line); border-radius: 12px; background: var(--x-wash); }
+.rh-panel-hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 10px; }
+.rh-panel-sum { font-size: 12.5px; color: var(--x-ink-3); }
+.rh-panel-sum b { color: var(--x-ink); font-weight: 600; }
+.rh-panel-hd .rh-tools { margin-left: auto; }
+.rh-panel-act { display: inline-flex; gap: 6px; margin-left: auto; }
+.rh-panel-hd .rh-tools + .rh-panel-act { margin-left: 0; }
+.rh-panel .rh-grid { max-height: 360px; overflow-y: auto; padding: 1px; }
+.rh-panel .rh-row { border: 1px solid var(--x-line); }
+.rh-panel .rh-row:hover { background: var(--x-card); border-color: var(--x-line-2); }
+.rh-panel .rh-row.is-on { background: var(--x-brand-soft); }
+.rh-panel .rh-empty { padding: 18px 12px; }
+
+/* ── 只要条目的单列列表（HistoryList：专项分析卡片里）：条目左右各让出内边距，字和卡片标题对齐 */
+.rh-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -12px; }
+
 /* ── 搜索 + 筛选 ───────────────────────────────────── */
 .rh-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* 搜索框用设计系统的 .dsx-search + .dsx-input（各主题已配好），这里只定宽、压矮一点、给清除键留位 */
@@ -70,7 +87,8 @@
 .rh-r1 time { flex-shrink: 0; font-size: 11.5px; color: var(--x-ink-3); font-variant-numeric: tabular-nums; }
 .rh-mode { flex-shrink: 0; font-size: 10.5px; line-height: 1; padding: 3px 5px; border-radius: 4px; font-weight: 600; letter-spacing: .02em; }
 .rh-mode.keyword { background: var(--x-brand-soft); color: var(--x-brand); }
-.rh-mode.asin { background: var(--x-wash); color: var(--x-ink-2); }
+.rh-mode.asin, .rh-mode.tag { background: var(--x-wash); color: var(--x-ink-2); }
+.rh-panel .rh-mode.asin, .rh-panel .rh-mode.tag { background: color-mix(in srgb, var(--x-ink) 7%, transparent); }
 
 .rh-r2 { display: flex; align-items: center; gap: 8px; min-width: 0; margin-top: 5px; font-size: 12px; color: var(--x-ink-3); }
 .rh-site { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }

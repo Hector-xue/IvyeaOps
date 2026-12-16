@@ -7,6 +7,7 @@ import JobView from "../insight/JobView";
 import { RecentList } from "../insight/DeepTool";
 import Icon from "../../../components/Icon";
 import { agentLabel } from "../../../api/globalAgent";
+import { HistoryList, type HistoryRow } from "../../../components/ReportHistory";
 
 type Entry = DeepHistoryEntry;
 
@@ -111,23 +112,10 @@ export default function DeepHistory({ onOpen }: { onOpen?: (open: boolean) => vo
       </button>
     </div>
     {oldOpen && (
-    <ul className="ins-rows">
-      {rows.map((e) => (
-        <li key={e.id}>
-          <button type="button" className="ins-row" onClick={() => setActive(e)}>
-            <span className="ins-row-title"><span className="ins-row-kind">{e.title}</span>{e.query}</span>
-            <span className="ins-row-meta">
-              <span>{e.country}</span>
-              <span>{agentLabel(e.provider || "ivyea")}</span>
-              <span>{relativeTime(e.ts * 1000)}</span>
-            </span>
-          </button>
-          <button type="button" className="ins-row-del" onClick={() => del(e.id)} title="删除" aria-label="删除">
-            <Icon name="x" size={14} />
-          </button>
-        </li>
-      ))}
-    </ul>
+    <HistoryList rows={rows.map((e): HistoryRow => ({
+      key: e.id, badge: e.title, title: e.query, site: e.country || undefined, facts: [agentLabel(e.provider || "ivyea")],
+      ts: e.ts * 1000, onOpen: () => setActive(e), onDelete: () => del(e.id),
+    }))} />
     )}
     </div>
     </div>

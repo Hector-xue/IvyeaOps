@@ -1294,8 +1294,6 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 :root .content .tlx-asin:not(#ds-x) { width: 150px; font-family: var(--x-num) !important; letter-spacing: .04em; text-transform: uppercase; }
 .tlx-warn { font-size: 13px; color: var(--x-warn); max-width: 280px; line-height: 1.45; align-self: center; }
 .tlx-dim { color: var(--x-ink-3); }
-.tlx-history { border: 1px solid var(--x-line); border-radius: 10px; max-height: 280px; overflow: auto; }
-.tlx-history > div:first-child { background: var(--x-wash) !important; padding: 8px 14px !important; font-size: 13px; }
 :root .content .ad-audit-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 30px 20px !important; border-radius: 12px !important; border: 1.5px dashed var(--x-line-2) !important; background: var(--x-wash) !important; transition: border-color .15s, background-color .15s; }
 :root .content .ad-audit-drop:hover { border-color: var(--x-brand) !important; }
 :root .content .ad-audit-drop.over { border-color: var(--x-brand) !important; background: var(--x-brand-soft) !important; }

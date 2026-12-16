@@ -5,6 +5,7 @@
  *   3. 看报告时页头「历史」按钮打开抽屉：正在看的那份高亮且只有一份，按钮是按下的；Esc 关
  *   4. 「清空」要点两下：第一下只变成「确认清空 N 份」
  *   5. 搜索：搜不到给一句话，清掉恢复
+ *   6. 分析工具（ASIN 深度审计、广告搜索词诊断）的历史也是同一套条目：点整行查看，删除在条目里，没有挤在一起的「查看 / 删除」按钮
  *
  * 跑：HARNESS_PORT=5298 node e2e/report-back.mjs
  */
@@ -39,7 +40,7 @@ async function run() {
       const rows = `document.querySelectorAll(".rh-inline .rh-grid > *")`;
       await waitFor(p.send, `${rows}.length > 0`, `${route} 历史列表`, 30_000);
       const before = await evaluate(p.send, `${rows}.length`);
-      await evaluate(p.send, `(() => { const rs = ${rows}; const r = rs[${k} < 0 ? rs.length + ${k} : ${k}]; (r.matches("button") ? r : (r.querySelector(".ins-row, .rh-row") || r)).click(); return 1; })()`);
+      await evaluate(p.send, `(() => { const rs = ${rows}; const r = rs[${k} < 0 ? rs.length + ${k} : ${k}]; (r.matches("button") ? r : (r.querySelector(".rh-row") || r)).click(); return 1; })()`);
       await waitFor(p.send, `!!document.querySelector(".sel-back")`, `${route} 打开报告后有收起按钮`, 20_000);
       assert.equal(await evaluate(p.send, `${rows}.length`), 0, `${route} 打开报告时历史收进抽屉`);
       await evaluate(p.send, `(() => { document.querySelector(".sel-back").click(); return 1; })()`);
@@ -75,6 +76,16 @@ async function run() {
     await type("");
     await waitFor(p.send, `document.querySelectorAll(".rh-inline .rh-row").length === ${all}`, "清掉恢复", 5_000);
     await p.close();
+
+    // 6：分析工具的两处历史
+    const t = await page(cdp, "/tools");
+    await waitFor(t.send, `document.querySelectorAll(".rh-btn").length >= 2`, "分析工具历史按钮", 30_000);
+    await evaluate(t.send, `(() => { document.querySelectorAll(".rh-btn").forEach((b) => b.click()); return 1; })()`);
+    await waitFor(t.send, `document.querySelectorAll(".rh-panel").length === 2 && document.querySelectorAll(".rh-panel .rh-row").length >= 2`, "两块历史面板", 15_000);
+    const bad = await evaluate(t.send, `[...document.querySelectorAll(".rh-panel button")].filter((b) => /^(查看|删除|✕)$/.test(b.textContent.trim())).length`);
+    assert.equal(bad, 0, "历史面板里不该再有单独的「查看 / 删除」按钮");
+    assert.equal(await evaluate(t.send, `[...document.querySelectorAll(".rh-btn")].every((b) => b.getAttribute("aria-pressed") === "true")`), true, "历史按钮是按下的");
+    await t.close();
     console.log("report-back OK");
   } finally {
     chrome.kill("SIGKILL");

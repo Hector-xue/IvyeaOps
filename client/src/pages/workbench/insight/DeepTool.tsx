@@ -5,16 +5,17 @@
    数字全由程序从所选数据源算出（server/app/services/insight/deep.py），这里只收参数、摆结果。
    数据源选项来自 /insight/kinds：每种分析自己声明能用哪几家，不能用的也列出来、灰掉、写明为什么。 */
 import { useEffect, useMemo, useState } from "react";
-import { Button, Notice, Pill } from "../../../components/ds";
+import { Button, Notice } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import SheetSelect from "../../../components/SheetSelect";
 import { marketplaceOptions } from "../../../lib/marketplaces";
-import { relativeTime } from "../../../lib/reportFormat";
 import {
   insightDelete, insightError, insightEstimate, insightJobs, insightStart, type InsightJob, type InsightJobMeta,
 } from "../../../api/insight";
-import JobView, { pillTone } from "./JobView";
+import JobView from "./JobView";
 import { AgentPicker, SourcePicker, useInsightKind, useInsightOptions } from "../../../components/insight/AnalysisPickers";
+import { HistoryList, type HistoryRow } from "../../../components/ReportHistory";
+import { jobStatus } from "../../../lib/reportHistory";
 
 export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing";
 
@@ -34,7 +35,6 @@ const STYLES = [
   { value: "concise", label: "简洁直接" },
 ];
 
-const STATUS_ZH: Record<string, string> = { queued: "排队中", running: "生成中", failed: "失败", cancelled: "已停止", done: "已完成" };
 
 export function asinList(text: string): string[] {
   const out: string[] = [];
@@ -225,30 +225,11 @@ export function RecentList({ rows, onOpen, onDelete, title = "最近的报告", 
       {rows.length === 0 ? (
         <div className="sel-muted ins-empty">还没有。跑完的报告都留在这里，换台设备也看得到。</div>
       ) : (
-        <ul className="ins-rows">
-          {shown.map((j) => {
-            const live = j.status === "queued" || j.status === "running";
-            return (
-              <li key={j.id}>
-                <button type="button" className="ins-row" onClick={() => onOpen(j)}>
-                  <span className="ins-row-title">{showKind && <span className="ins-row-kind">{j.kind_label}</span>}{j.title}</span>
-                  <span className="ins-row-meta">
-                    {j.status === "done" && j.verdict
-                      ? <Pill tone={pillTone(j.verdict.tone)}>{j.verdict.label}</Pill>
-                      : <Pill tone={live ? "info" : j.status === "failed" ? "bad" : "neutral"} dot={live}>{STATUS_ZH[j.status] || j.status}</Pill>}
-                    {j.spent > 0 && <span className="dsx-num">{j.spent} {j.unit || "点"}</span>}
-                    <span>{relativeTime(new Date(j.created_at).getTime())}</span>
-                  </span>
-                </button>
-                {!live && (
-                  <button type="button" className="ins-row-del" onClick={() => onDelete(j.id)} title="删除" aria-label="删除">
-                    <Icon name="x" size={14} />
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <HistoryList rows={shown.map((j): HistoryRow => ({
+          key: j.id, badge: showKind ? j.kind_label : undefined, title: j.title, status: jobStatus(j.status, j.verdict),
+          facts: j.spent > 0 ? [`${j.spent} ${j.unit || "点"}`] : [], ts: new Date(j.created_at).getTime(),
+          live: j.status === "queued" || j.status === "running", onOpen: () => onOpen(j), onDelete: () => onDelete(j.id),
+        }))} />
       )}
     </div>
   );

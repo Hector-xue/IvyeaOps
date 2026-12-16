@@ -49,7 +49,7 @@ async function run() {
     assert.ok(grid.every((g) => g.form), "每张卡片里直接有表单 / 报告列表");
     assert.equal(await evaluate(p.send, `!!document.querySelector(".tlx-deep .dsx-btn") && [...document.querySelectorAll(".tlx-deep .dsx-btn")].some((b) => b.textContent.includes("返回工具列表"))`), false,
       "不再有「返回工具列表」");
-    await evaluate(p.send, `(() => { document.querySelector("[data-tool=competitor] .ins-row").click(); return true; })()`);
+    await evaluate(p.send, `(() => { document.querySelector("[data-tool=competitor] .rh-row").click(); return true; })()`);
     await waitFor(p.send, `document.querySelector("[data-tool=competitor]").classList.contains("is-wide")`, "打开报告撑满整行", 20_000);
     const wide = await evaluate(p.send, `Math.round(document.querySelector("[data-tool=competitor]").getBoundingClientRect().width)`);
     assert.ok(wide > grid[0].w * 1.8, `撑满整行：${wide} vs ${grid[0].w}`);
