@@ -34,6 +34,15 @@ def _clean():
     wipe()
 
 
+@pytest.fixture(autouse=True)
+def _users(monkeypatch):
+    """触发时按建它的账号**现在**的身份跑（triggers.current_owner 现查用户库）：测试账号在库里不存在，
+    按 OWNER / OTHER 给一条「在用」的记录。"""
+    from app.core import users
+    rows = {p["id"]: {**p, "status": "active", "permissions": p.get("permissions") or []} for p in (OWNER, OTHER)}
+    monkeypatch.setattr(users, "get_by_id", lambda uid: rows.get(uid))
+
+
 @pytest.fixture
 def repo(tmp_path):
     r = tmp_path / "repo"

@@ -10,6 +10,7 @@
 //
 // ⚠️ 只在 vite.harness.config.ts 这个入口里被引用，**不进产物包**。
 import { botsExtraMock, botsMock } from "./mockBots";
+import PROVIDERS_SAMPLE from "./providers-sample.json";
 import axios from "axios";
 import { api } from "../src/api/client";
 // 选品分析：由 server 端真实引擎 + 测试样本跑出来的一份报告（harness/gen_selection_sample.py 生成），字段形状和后端一致。
@@ -1211,24 +1212,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     if (action === "poll") return { ok: true, status: "pending", interval: 2, note: "" };
     return { ok: true };
   }],
-  ["/ivyea-agent/model/providers", {
-    ok: true,
-    providers: [
-      { id: "deepseek", label: "DeepSeek", key_status: "configured", default_model: "deepseek-v4-flash",
-        models: ["deepseek-v4-flash", "deepseek-v4-pro", "deepseek-v4-flash-vision-exp"], model_count: 3 },
-      { id: "openrouter", label: "OpenRouter", key_status: "configured", default_model: "x-ai/grok-4.6",
-        models: ["x-ai/grok-4.6", "anthropic/claude-sonnet-4-6", "google/gemini-3.7-flash",
-                 "deepseek/deepseek-v4-pro-0813", "qwen/qwen3.8-27b"], model_count: 5 },
-      { id: "ollama", label: "Ollama / Local OpenAI-compatible", key_status: "none",
-        models: ["qwen3:8b", "llama3.3:70b"], model_count: 2 },
-      { id: "anthropic", label: "Anthropic Claude API", key_status: "missing:ANTHROPIC_API_KEY",
-        models: ["claude-sonnet-4-6"], model_count: 1 },
-      { id: "openai", label: "OpenAI API", key_status: "missing:OPENAI_API_KEY",
-        models: ["gpt-5.6"], model_count: 1 },
-      { id: "gemini", label: "Google Gemini API", key_status: "missing:GEMINI_API_KEY",
-        models: ["gemini-3.7-flash"], model_count: 1 },
-    ],
-  }],
+  // 主脑可选的服务商：本机 IvyeaAgent 真实返回的能力矩阵（只有分组 / 能力 / key 状态，没有密钥），
+  // 前 6 家的模型与 key 状态沿用原来的假数据（别的用例按它断言）。重生成见 harness/providers-sample.json。
+  ["/ivyea-agent/model/providers", PROVIDERS_SAMPLE],
   ["/ivyea-agent/model/providers/", (url: string) => {
     const pid = (url.split("/ivyea-agent/model/providers/")[1] || "").split("/")[0];
     return { ok: true, catalog: { ok: true, provider_id: pid, label: pid, source: "live",

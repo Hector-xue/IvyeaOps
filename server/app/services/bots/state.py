@@ -34,6 +34,8 @@ live_tail: dict[tuple[str, str], dict[str, Any]] = {}
 bg: set[asyncio.Task] = set()
 #: 用户插话没送进去、要「停下重来」的卡：取消时不当成暂停
 restarting: set[tuple[str, str]] = set()
+#: 在排队等别的工作单让出引擎的卡 → 在等哪几家（页面上卡片写「排队 · 等 X」；动态只写一次）
+queued: dict[tuple[str, str], str] = {}
 ix = interact.Registry()
 
 
@@ -87,6 +89,13 @@ def live(mid: str) -> dict[str, dict[str, Any]]:
         if m == mid:
             out[cid] = {**v, "asks": ix.pending((m, cid))}
     return out
+
+
+def poke_all() -> None:
+    """一张卡做完、让出了引擎：叫醒所有在调度的工作单（别的工作单可能有卡在排队等这一家）。"""
+    for mid, t in list(loops.items()):
+        if not t.done():
+            poke(mid)
 
 
 def running_cards() -> list[tuple[str, str]]:

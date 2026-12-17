@@ -102,8 +102,16 @@ async def plan(mid: str) -> None:
             break
     if not cards:
         reason = error or f"拆出来的结果用不了（{complaint}）"
-        await state.update(mid, lambda x: x.update(status="failed", error=reason, budget={**x["budget"], "runs": x["budget"]["runs"] + used}))
-        state.event(mid, "error", f"拆任务失败：{reason}")
+
+        def fail(x: dict[str, Any]) -> bool:
+            x["budget"] = {**x["budget"], "runs": x["budget"]["runs"] + used}
+            if x["status"] != "planning":          # 拆的时候被取消了：保持取消
+                return False
+            x.update(status="failed", error=reason)
+            return True
+        _, applied = await state.update(mid, fail)
+        if applied:
+            state.event(mid, "error", f"拆任务失败：{reason}")
         return
     clean_deps(cards)
     busy: dict[str, int] = {}
@@ -112,14 +120,21 @@ async def plan(mid: str) -> None:
         if complaint and not c["accept"]:
             c["accept"] = ["交回的结果直接完成了「要做什么」里写的事"]
 
-    def apply(x: dict[str, Any]) -> None:
+    def apply(x: dict[str, Any]) -> bool:
+        x["budget"] = {**x["budget"], "runs": x["budget"]["runs"] + used}
+        if x["status"] != "planning":              # 拆的时候被取消了：拆好的白板不要了，状态保持取消
+            return False
         x["cards"] = cards
         x["title"] = str(data.get("title") or x["title"])[:60]
         x["plan_note"] = str(data.get("note") or "")[:600]
         x["status"] = "draft"
         x["error"] = ""
-        x["budget"] = {"max_runs": budget_for(cards), "runs": x["budget"]["runs"] + used}
-    await state.update(mid, apply)
+        x["budget"]["max_runs"] = budget_for(cards)
+        return True
+    _, applied = await state.update(mid, apply)
+    if not applied:
+        state.event(mid, "note", "拆完的时候工作单已经取消了，拆好的卡没放上白板")
+        return
     if made:
         state.event(mid, "plan", f"{runner.label(planner)} 给自己建了分身：" + "、".join(made) + "（能力市场 → 智能体 里能改、能删）")
     state.event(mid, "plan", f"拆成了 {len(cards)} 张卡，等你看一眼再开始")
@@ -143,9 +158,9 @@ async def _loop(mid: str) -> None:
             if m is None or m["status"] != "running":
                 return
             rs = await asyncio.to_thread(roster.build)
-            started = await _tick(mid, rs)
+            started, queued = await _tick(mid, rs)
             mine = [k for k in state.card_tasks if k[0] == mid]
-            if not mine and not started:
+            if not mine and not started and not queued:
                 m = store.load(mid)
                 if m is None or m["status"] != "running":
                     return
@@ -171,14 +186,26 @@ async def _loop(mid: str) -> None:
     finally:
         if state.loops.get(mid) is asyncio.current_task():
             state.loops.pop(mid, None)
+        for k in [k for k in state.queued if k[0] == mid]:      # 不调度了就不算在排队
+            state.queued.pop(k, None)
 
 
-async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
-    """一轮：把该找人的放进「需要你」、预算检查、起能开始的卡。返回这轮起了几张。"""
+async def _tick(mid: str, rs: list[dict[str, Any]]) -> tuple[int, int]:
+    """一轮：把该找人的放进「需要你」、预算检查、起能开始的卡、接上没人管的验收。
+
+    返回 ``(这轮起了几张, 几张在排队等别的工作单让出引擎)``。排队的不算「没事可做」：调度循环
+    接着等（别的工作单的卡做完会叫醒它），不把工作单挂成「需要你」。
+    """
     to_start: list[str] = []
+    to_review: list[str] = []
     notices: list[tuple[str, str]] = []
+    waits: list[tuple[str, str]] = []
 
     def step(m: dict[str, Any]) -> None:
+        # 验收做到一半被停下（暂停 / 服务重启）的卡：结果还在，只把验收补上，不重新执行
+        for c in m["cards"]:
+            if c["status"] == "review" and (mid, c["id"]) not in state.card_tasks:
+                to_review.append(c["id"])
         for c in blocked_by_write(m):
             state.mark_needs(m, c, "approve_write", "这张卡要在磁盘上写文件（表格、网页、图片），你批准后才开始。")
             notices.append((c["id"], f"「{c['title']}」要写文件，等你批准"))
@@ -218,7 +245,11 @@ async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
                     notices.append((c["id"], f"「{c['title']}」有参赛的智能体用不了"))
                     continue
             seats = [roster.engine_of(r, rs) for r in racers]     # 占位按引擎算（分身和引擎共用一个登录）
-            if any(busy.get(e, 0) >= _slots(e) for e in seats):
+            full = [e for e in seats if busy.get(e, 0) >= _slots(e)]
+            if full:
+                # 被占着：是被这个工作单自己的卡占的，等它做完就行；被别的工作单占的要说一声在排队
+                if not to_start and not any(k[0] == mid for k in state.card_tasks):
+                    waits.append((c["id"], "、".join(roster.label_of(e, rs) for e in full)))
                 continue
             for e in seats:
                 busy[e] = busy.get(e, 0) + 1
@@ -233,6 +264,10 @@ async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
             to_start.append(c["id"])
             running_here += 1
     m, _ = await state.update(mid, step)
+    for cid, who in waits:
+        if (mid, cid) not in state.queued:
+            state.event(mid, "wait", f"排队：{who} 正在做别的工作单的卡，空出来就接着做", card=cid)
+        state.queued[(mid, cid)] = who
     for cid, text in notices:
         state.event(mid, "needs", text, card=cid)
     if notices:
@@ -247,9 +282,15 @@ async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
         state.card_bots[(mid, cid)] = seats
         nth = f"（第 {c['attempts']} 次）" if c["attempts"] > 1 else ""
         who = "、".join(roster.label_of(b, rs) for b in bots)
+        state.queued.pop((mid, cid), None)
         state.event(mid, "start", f"{who} 开始做{nth}", card=cid, bot=bots[0])
         state.card_tasks[(mid, cid)] = state.spawn(execution.run_card(mid, cid, rs))
-    return len(to_start)
+    for cid in to_review:
+        if (mid, cid) in state.card_tasks:
+            continue
+        state.event(mid, "review", "接着验收（上次验收到一半停下了，结果还在，不重新做）", card=cid)
+        state.card_tasks[(mid, cid)] = state.spawn(execution.review_card(mid, cid, rs))
+    return len(to_start) + len(to_review), len(waits)
 
 
 async def _park(mid: str) -> None:
@@ -362,12 +403,14 @@ def recover() -> list[str]:
             changed = True
         if m["status"] in ("running", "reporting", "needs_you"):
             for c in m["cards"]:
-                if c["status"] in ("running", "review"):
+                if c["status"] == "running":
                     c["status"] = "ready"
                     c["attempts"] = max(0, int(c.get("attempts") or 1) - 1)
                     changed = True
                     store.append_event(m["id"], "note", "服务重启了，这张卡重新开始", card=c["id"])
-            if m["status"] == "reporting":
+            # 验收中的卡：结果已经交回来了，留在「等验收」，调度起来后只补验收（_tick 的 to_review）
+            reviewing = any(c["status"] == "review" for c in m["cards"])
+            if m["status"] == "reporting" or (m["status"] == "needs_you" and reviewing):
                 m["status"] = "running"
                 changed = True
             if m["status"] == "running":

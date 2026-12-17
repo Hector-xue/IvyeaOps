@@ -47,6 +47,11 @@ def _card(m: dict[str, Any], cid: str) -> dict[str, Any]:
     return c
 
 
+def _working(m: dict[str, Any], c: dict[str, Any]) -> bool:
+    """这张卡此刻有任务在跑（执行或验收）。暂停后留在「等验收」的卡没人在跑：可以改、可以人工判定通过。"""
+    return c["status"] == "running" or (m["id"], c["id"]) in state.card_tasks
+
+
 async def _upd(mid: str, fn) -> dict[str, Any]:
     try:
         m, _ = await scheduler._update(mid, fn)
@@ -89,6 +94,9 @@ def view(m: dict[str, Any]) -> dict[str, Any]:
     out["looping"] = scheduler.is_looping(m["id"])
     out["seq"] = store.last_seq(m["id"])
     out["codes"] = {c["id"]: card_code(m, c["id"]) for c in m["cards"]}
+    # 在排队等别的工作单让出引擎的卡：{卡 id: 在等哪几家}（卡片上写「排队 · 等 X」，不然看着像卡死了）
+    out["queued"] = {cid: who for (mm, cid), who in state.queued.items()
+                     if mm == m["id"] and (card_by_id(m, cid) or {}).get("status") == "ready"}
     # 每一家都给：卡片编辑里选「逐步审批 / 几家同时做」时要提前说清楚这一家支不支持，不只是已经分派到的
     out["live_caps"] = runner.all_live_caps()
     return out
@@ -382,7 +390,7 @@ def _clean_patch(patch: dict[str, Any]) -> dict[str, Any]:
 async def edit_card(mid: str, cid: str, patch: dict[str, Any], principal: dict[str, Any]) -> dict[str, Any]:
     m = _get(mid, principal)
     c = _card(m, cid)
-    if c["status"] in ("running", "review"):
+    if _working(m, c):
         raise ServiceError(status_code=409, detail="这张卡正在跑，等它停下再改")
     p = _clean_patch(patch)
     if p.get("race"):
@@ -440,7 +448,7 @@ async def add_card(mid: str, data: dict[str, Any], principal: dict[str, Any]) ->
 async def delete_card(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
     m = _get(mid, principal)
     c = _card(m, cid)
-    if c["status"] in ("running", "review"):
+    if _working(m, c):
         raise ServiceError(status_code=409, detail="这张卡正在跑，先暂停")
 
     def apply(x: dict[str, Any]) -> None:
@@ -484,7 +492,7 @@ async def reply(mid: str, cid: str, text: str, action: str, principal: dict[str,
         raise ServiceError(status_code=400, detail="不认识的操作")
     m = _get(mid, principal)
     c = _card(m, cid)
-    if c["status"] in ("running", "review"):
+    if _working(m, c):
         raise ServiceError(status_code=409, detail="这张卡正在跑，等它停下")
     text = (text or "").strip()[:2000]
     if action == "pick":
@@ -584,7 +592,7 @@ def resolve_permission(mid: str, cid: str, pid: str, decision: str, principal: d
 async def split(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
     m = _get(mid, principal)
     c = _card(m, cid)
-    if c["status"] in ("running", "review") or c["status"] in TERMINAL:
+    if _working(m, c) or c["status"] in TERMINAL:
         raise ServiceError(status_code=409, detail="只能拆还没做 / 卡住的卡")
     if c.get("program"):
         raise ServiceError(status_code=400, detail="程序卡不用拆")
@@ -616,7 +624,7 @@ async def merge(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]
         raise ServiceError(status_code=404, detail="这张卡没有代码改动")
     if g.get("merged"):
         raise ServiceError(status_code=409, detail="已经合并过了")
-    if c["status"] in ("running", "review"):
+    if _working(m, c):
         raise ServiceError(status_code=409, detail="还在跑，等它做完")
     try:
         head = await asyncio.to_thread(gitwork.merge, m["workspace"], g["branch"], f"合并 Bot 卡「{c['title']}」（{g['branch']}）")
@@ -655,7 +663,7 @@ async def review_comments(mid: str, cid: str, comments: list[dict[str, Any]], te
     msg = "对改动的意见（照着改）：\n" + "\n".join(lines) + (f"\n{text.strip()}" if (text or "").strip() else "")
     m = _get(mid, principal)
     c = _card(m, cid)
-    if c["status"] in ("running", "review"):
+    if _working(m, c):
         raise ServiceError(status_code=409, detail="还在跑，等它做完")
     if (c.get("git") or {}).get("merged"):
         raise ServiceError(status_code=409, detail="已经合并了。要再改就加一张卡")

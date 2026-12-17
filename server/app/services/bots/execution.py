@@ -65,7 +65,9 @@ async def run_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
 
         def back(x: dict[str, Any]) -> None:
             cc = card_by_id(x, cid)
-            if cc and cc["status"] in ("running", "review"):
+            # 验收中（结果已交回）被暂停：留在「等验收」，继续时只补验收；插话 / 转派要带着新话重做，照旧放回
+            back_from = ("running", "review") if restart else ("running",)
+            if cc and cc["status"] in back_from:
                 cc["status"] = "ready"
                 cc["attempts"] = max(0, int(cc.get("attempts") or 1) - 1)
                 if restart:
@@ -90,12 +92,36 @@ async def run_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
                 await asyncio.shield(state.update(mid, lambda x: _keep_trace(x, cid, tr)))
             except Exception:  # noqa: BLE001 —— 工作单已被删之类：步骤记录丢了不要紧
                 logger.debug("步骤记录没落上", exc_info=True)
-        for b in state.card_bots.pop(key, []):
-            state.busy[b] = max(0, state.busy.get(b, 1) - 1)
-        state.card_tasks.pop(key, None)
-        state.live_tail.pop(key, None)
-        state.ix.close(key)
-        state.poke(mid)
+        _release(mid, cid)
+
+
+def _release(mid: str, cid: str) -> None:
+    """一张卡的任务收尾：让出引擎、清掉内存状态，叫醒所有调度（别的工作单可能在排队等这一家）。"""
+    key = (mid, cid)
+    for b in state.card_bots.pop(key, []):
+        state.busy[b] = max(0, state.busy.get(b, 1) - 1)
+    state.card_tasks.pop(key, None)
+    state.live_tail.pop(key, None)
+    state.ix.close(key)
+    state.poke(mid)
+    state.poke_all()
+
+
+async def review_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
+    """只补验收：结果已经交回、验收做到一半被停下（暂停 / 服务重启）的卡。不占执行者的位置。"""
+    key = (mid, cid)
+    state.live_tail[key] = {"text": "", "step": "", "trace": []}
+    try:
+        await _review(mid, cid, rs)
+    except asyncio.CancelledError:
+        raise                                   # 又被暂停：卡还在「等验收」，下次继续再补
+    except Exception as exc:  # noqa: BLE001 —— 验收出意外交给人看，不能拖垮调度
+        logger.exception("Bot 补验收出错 %s/%s", mid, cid)
+        msg = f"验收出了意外：{exc}"
+        await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, cid), "review", f"{msg}：你看一下结果，满意就点「通过」"))
+        state.event(mid, "error", msg, card=cid)
+    finally:
+        _release(mid, cid)
 
 
 def _keep_trace(m: dict[str, Any], cid: str, tr: list[dict[str, Any]]) -> None:
@@ -240,8 +266,7 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         cc["summary"] = out.text[:20000]
         cc["outputs"] = outputs
         cc["partial"] = ""
-        cc["cost_usd"] = round(float(cc.get("cost_usd") or 0) + out.cost_usd, 4)
-        cc["cost_cny"] = round(float(cc.get("cost_cny") or 0) + out.cost_cny, 4)
+        _add_cost(cc, (out.cost_usd, out.cost_cny))
         if git:
             cc["git"] = git
         cc["status"] = "review"
@@ -263,7 +288,7 @@ async def _handle_marks(mid: str, cid: str, bot: str, text: str, rs, *, cost: tu
             cc = card_by_id(x, cid)
             cc["qa"] = [*(cc.get("qa") or []), {"q": ask["question"], "options": ask["options"], "a": "", "at": now()}]
             cc["attempts"] = max(0, int(cc.get("attempts") or 1) - 1)     # 问话不算一次返工
-            cc["cost_usd"] = round(float(cc.get("cost_usd") or 0) + cost[0], 4)
+            _add_cost(cc, cost)
             state.mark_needs(x, cc, "question", ask["question"], options=ask["options"])
         m, _ = await state.update(mid, park)
         state.event(mid, "needs", f"{runner.label(bot)} 在问：{ask['question']}", card=cid)
@@ -272,8 +297,17 @@ async def _handle_marks(mid: str, cid: str, bot: str, text: str, rs, *, cost: tu
     raw = prompts.parse_split(text)
     if raw:
         made = await split_into(mid, cid, raw, rs, by=bot)
+        if made:
+            await state.update(mid, lambda x: _add_cost(card_by_id(x, cid), cost))
         return made > 0
     return False
+
+
+def _add_cost(cc: Optional[dict[str, Any]], cost: tuple[float, float]) -> None:
+    if cc is None:
+        return
+    cc["cost_usd"] = round(float(cc.get("cost_usd") or 0) + float(cost[0] or 0), 4)
+    cc["cost_cny"] = round(float(cc.get("cost_cny") or 0) + float(cost[1] or 0), 4)
 
 
 async def split_into(mid: str, cid: str, raw: list[Any], rs: list[dict[str, Any]], *, by: str) -> int:
@@ -572,7 +606,9 @@ async def find_reviewer(mid: str, cid: str, executor: str, rs: list[dict[str, An
 async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
     m = store.load(mid)
     c = card_by_id(m, cid)
-    who, note = await find_reviewer(mid, cid, c.get("assignee") or "", rs)
+    # 赛跑只有一家做成时，交结果的是胜出那家（不一定是 assignee）：验收要避开它
+    executor = c.get("race_winner") or c.get("assignee") or ""
+    who, note = await find_reviewer(mid, cid, executor, rs)
     if not who:
         await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, cid), "review", f"{note}：你看一下结果，满意就点「通过」"))
         state.event(mid, "needs", note, card=cid)

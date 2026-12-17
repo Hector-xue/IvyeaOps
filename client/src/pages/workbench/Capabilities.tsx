@@ -31,10 +31,7 @@ import {
   ivyeaMcpDelete,
   ivyeaMcpServers,
   ivyeaMcpUpsert,
-  ivyeaModelProviders,
   ivyeaSkills,
-  providerKeyReady,
-  providerModelId,
   type AgentMcpServer,
   type IvyeaSkillInfo,
 } from "../../api/ivyeaAgentAdmin";
@@ -45,6 +42,7 @@ import { APPROVAL_MODES, approvalLabel, type ApprovalWire } from "../../lib/appr
 import CommunityMarket from "./CommunityMarket";
 import RosterTable from "../bots/RosterTable";
 import { AuthTab, SourceRoutes, TableCard } from "./capabilities/DataSources";
+import BrainProviders from "./capabilities/BrainProviders";
 
 // Skill 中心那三块并进来了。**懒加载**：它们加起来 1500+ 行（还带代码编辑器和文件树），
 // 直接 import 会把能力市场的首屏包一起拖大，而多数人打开这一页是去看社区市场的。
@@ -588,79 +586,19 @@ function PresetsSection() {
 }
 
 /**
- * 智能体 tab：① Bot 名册（本机能干活的每一家，中控台按它派活）② 预设打法 ③ 主脑可接的模型服务商。
+ * 智能体 tab：① Bot 名册（本机能干活的每一家，中控台按它派活）② 预设打法 ③ IvyeaAgent 的主脑能换成谁。
  *
- * ③ 原来是这一页的主体（二十多张卡），但它们**不是**一个个智能体，只是 IvyeaAgent 主脑能切换的
- * 模型来源，用户看了不知道拿它干嘛 —— 收进默认折叠的一块，标题直接说清是什么。
+ * ③ 不是一个个智能体，是 IvyeaAgent 换「大脑」时能选的模型来源：默认折叠，标题一行就写清现在用的是哪家；
+ * 展开后能直接切换（管理员）或去系统配置填密钥。见 capabilities/BrainProviders。
  */
 function AgentsTab({ isAdmin }: { isAdmin: boolean }) {
-  const [providers, setProviders] = useState<any[]>([]);
-  const [active, setActive] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [showProviders, setShowProviders] = useState(false);
-
-  useEffect(() => {
-    if (!showProviders) return;
-    let alive = true;
-    ivyeaModelProviders()
-      .then((d) => { if (alive) { setProviders(d?.providers || []); setActive(d?.active || null); } })
-      .catch(() => void 0)
-      .finally(() => alive && setLoading(false));
-    return () => { alive = false; };
-  }, [showProviders]);
-
   return (
     <>
       <Section title="Bot 名册" sub="本机能干活的每一家智能体，加上直接调 ops 功能的程序 Bot。Bot 中控台按这里的状态和角色派活">
         <RosterTable isAdmin={isAdmin} />
       </Section>
       <PresetsSection />
-      <section className="capx-section">
-        <button type="button" className="capx-fold" aria-expanded={showProviders} onClick={() => setShowProviders(!showProviders)}>
-          <Icon name={showProviders ? "chev-down" : "chev-right"} size={14} />
-          <span>IvyeaAgent 主脑可以接的模型服务商</span>
-          <em>不是独立的智能体，是 IvyeaAgent 换「大脑」时能选的来源；切换和填密钥在「系统配置」</em>
-        </button>
-      </section>
-      {showProviders && (loading ? <div className="skeleton line lg" /> : (
-      <Section title="主脑与可选 provider" sub={`${providers.length} 个 provider · 在「系统配置」里切换和填密钥`}>
-      {active && (
-        <div className="cap-active">
-          当前主脑：<b>{active.label || active.provider || "—"}</b>
-          {active.model && <code>{active.model}</code>}
-        </div>
-      )}
-      <div className="cap-grid">
-        {providers.map((p: any) => {
-          // models 是字符串数组，不是对象数组。
-          const models = (p.models || []).map(providerModelId).filter(Boolean);
-          const shown = models.slice(0, 3);
-          const more = models.length - shown.length;
-          return (
-            <div className="cap-card" key={p.id}>
-              <div className="cap-card-head">
-                <i className="capx-ic"><Icon name="model" size={15} /></i>
-                <b>{p.label || p.id}</b>
-                {/* 订阅登录（Codex / Claude 订阅 / Gemini CLI…）的取值是
-                    authenticated[+refresh]，不是 configured。只认后者的话，
-                    明明登录好了这里却不打标。 */}
-                {providerKeyReady(String(p.key_status || "")) && <span className="cap-tag">已配置</span>}
-              </div>
-              <div className="cap-card-desc">
-                {shown.length
-                  ? shown.join(" · ") + (more > 0 ? ` … 等 ${models.length} 个` : "")
-                  : "未列出模型"}
-              </div>
-              <div className="cap-card-foot">
-                <code>{p.id}</code>
-                {p.default_model && <span className="cap-tag">默认 {p.default_model}</span>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      </Section>
-      ))}
+      <BrainProviders isAdmin={isAdmin} />
     </>
   );
 }

@@ -198,8 +198,32 @@ def _mark(tid: str, **kw: Any) -> None:
     _save(items)
 
 
+def current_owner(t: dict[str, Any]) -> dict[str, Any]:
+    """建这个触发器的账号**现在**的身份（角色 / 权限从用户库现读）。
+
+    触发器里存的 owner 是建它那一刻的快照：账号后来被停用、删掉或降成普通用户，照快照跑就等于
+    越权（比如普通用户的定时单还能动本机代码仓库）。内置管理员没有用户库记录，原样用。
+    停用 / 删掉抛 :class:`TriggerError`（给人看的一句话）。
+    """
+    from app.core import security, users
+
+    owner = dict(t.get("owner") or {})
+    uid = owner.get("id")
+    if uid == security.ADMIN_ID:
+        return owner
+    u = users.get_by_id(int(uid)) if isinstance(uid, int) or str(uid or "").isdigit() else None
+    if not u:
+        raise TriggerError("建这个触发器的账号已经删了，它不再触发")
+    if u.get("status") != "active":
+        raise TriggerError("建这个触发器的账号已停用，它不再触发")
+    return {"email": u.get("email") or owner.get("email"), "id": u["id"], "role": u.get("role") or "user",
+            "permissions": list(u.get("permissions") or [])}
+
+
 async def fire(t: dict[str, Any], extra: str = "") -> dict[str, Any]:
-    """触发一次：用触发器的目标（+ 这次带来的内容）建工作单。返回工作单视图。"""
+    """触发一次：用触发器的目标（+ 这次带来的内容）建工作单。返回工作单视图。
+
+    按建它的账号**现在**的身份建（:func:`current_owner`），不按建触发器时存下的快照。"""
     from app.services.bots import service
 
     goal = t.get("goal") or ""
@@ -207,7 +231,8 @@ async def fire(t: dict[str, Any], extra: str = "") -> dict[str, Any]:
         goal = (goal + "\n\n这次触发带来的内容：\n" + extra.strip()[:4000]).strip() if goal else extra.strip()[:6000]
     trig = {"kind": t["kind"], "id": t["id"], "name": t.get("name") or ""}
     try:
-        m = await service.create(goal, t["owner"], auto_start=bool(t.get("auto_start", True)),
+        owner = current_owner(t)
+        m = await service.create(goal, owner, auto_start=bool(t.get("auto_start", True)),
                                  workspace=t.get("workspace") or "", trigger=trig)
     except Exception as exc:  # noqa: BLE001 —— 记在触发器上，页面能看到为什么没触发成
         _mark(t["id"], last_error=str(getattr(exc, "detail", exc))[:300], last_fired=round(time.time(), 3))

@@ -59,6 +59,9 @@ export function cardLine(m: Mission, c: MissionCard): { text: string; tone: Tone
   if (waiting.length) return { text: `等「${waiting.map((w) => w.title).join("」「")}」`, tone: "" };
   if (c.write && !c.write_ok) return { text: "要写文件，开始前会问你", tone: "" };
   if (lastReview && !lastReview.pass) return { text: `返工：${lastReview.reason}`, tone: "warn" };
+  // 引擎被别的工作单占着：说清在等谁，不然「排队中」一直不动看着像卡死了
+  const queued = m.queued?.[c.id];
+  if (queued) return { text: `排队 · 等 ${queued} 做完别的工作单`, tone: "info" };
   return { text: "排队中", tone: "" };
 }
 

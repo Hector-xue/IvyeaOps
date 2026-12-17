@@ -51,6 +51,28 @@ function plainCell(c: string): string {
   return c.replace(/\*\*|`/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
 }
 
+/** 显示宽度：中文、全角算 2，其余算 1。 */
+function textWidth(s: string): number {
+  let n = 0;
+  for (const ch of s) n += /[\u2e80-\uffef]/.test(ch) ? 2 : 1;
+  return n;
+}
+
+/**
+ * 每一列按内容给个宽窄档，窄地方（任务台右侧栏）的样式据此决定谁不换行、谁有最小宽度。
+ * 以前窄栏里四列表格一律按字折行，「暂停后观察7天」被拆成四行、一格一两个字（2026-12-16）。
+ * - `md-col-s`：这一列最长的格也不超过 20 个半角宽（约 10 个汉字）—— 一行放得下，别折；
+ * - `md-col-l`：有格超过 28 个半角宽 —— 是句子，给最小宽度让它成段折行；
+ * - 中间的不标，按浏览器默认分。宽地方（报告页、对话正文）不认这两个类，排版不变。
+ */
+export function columnSizes(headers: string[], rows: string[][]): string[] {
+  return headers.map((h, ci) => {
+    let max = 0;
+    for (const c of [h, ...rows.map((r) => r[ci] ?? "")]) max = Math.max(max, textWidth(plainCell(c)));
+    return max <= 20 ? " md-col-s" : max > 28 ? " md-col-l" : "";
+  });
+}
+
 /**
  * `artifacts`：对话 / Bot 产出里打开「预览」能力 —— html / svg / mermaid 代码块旁边出「预览」，
  * 表格上方出「放大看」（里面能下载 Excel），整行音视频链接直接给播放器。报告页不开：那里的表格和代码
@@ -110,6 +132,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
         i++;
       }
       const tableName = lastHeading || "表格";
+      const sizes = columnSizes(headers, rows);
       elements.push(
         <div key={i} className={"md-table-wrap" + (artifacts ? " md-table-pv" : "")}>
           {artifacts && (
@@ -125,7 +148,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
             <thead>
               <tr>
                 {headers.map((h, hi) => (
-                  <th key={hi} className="md-th">
+                  <th key={hi} className={"md-th" + sizes[hi]}>
                     {renderInline(h)}
                   </th>
                 ))}
@@ -135,7 +158,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
               {rows.map((row, ri) => (
                 <tr key={ri} className="md-tr">
                   {row.map((cell, ci) => (
-                    <td key={ci} className={"md-td" + verdictTone(headers[ci], cell)}>
+                    <td key={ci} className={"md-td" + (sizes[ci] || "") + verdictTone(headers[ci], cell)}>
                       {renderInline(cell)}
                     </td>
                   ))}

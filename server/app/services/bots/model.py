@@ -231,14 +231,16 @@ def find_code(missions: Iterable[dict[str, Any]], code: str) -> tuple[Optional[d
     if "-" not in code:
         return None, None
     tail, _, n = code.rpartition("-")
-    if not n.isdigit():
+    if not n.isdigit() or not tail:
         return None, None
-    for m in missions:
-        if m["id"].endswith(tail):
-            idx = int(n) - 1
-            cards = m.get("cards", [])
-            return (m, cards[idx]) if 0 <= idx < len(cards) else (m, None)
-    return None, None
+    # 编号只用了工作单 id 末 4 位，几百个工作单里会撞：先认进行中的（飞书里回的多半是正在等你的那单），再认最近动过的
+    hits = [m for m in missions if m["id"].endswith(tail)]
+    if not hits:
+        return None, None
+    m = max(hits, key=lambda x: (x.get("status") in MISSION_ACTIVE, float(x.get("updated_at") or 0)))
+    idx = int(n) - 1
+    cards = m.get("cards", [])
+    return (m, cards[idx]) if 0 <= idx < len(cards) else (m, None)
 
 
 def children(mission: dict[str, Any], cid: str) -> list[dict[str, Any]]:

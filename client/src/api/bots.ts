@@ -154,6 +154,8 @@ export type Mission = {
   trigger?: { kind: string; id: string; name: string } | null;
   /** 卡片短编号（飞书里回复用） */
   codes?: Record<string, string>;
+  /** 在排队等别的工作单让出引擎的卡：{卡 id: 在等哪几家} */
+  queued?: Record<string, string>;
   /** 各执行者跑着时能做什么：插话（inject）、逐步审批（permissions） */
   live_caps?: Record<string, { inject: boolean; permissions: boolean }>;
 };

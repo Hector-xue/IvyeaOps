@@ -83,6 +83,27 @@ async function run() {
     const panel = JSON.parse(await evaluate(p.send, `JSON.stringify((() => { const cs = getComputedStyle(document.querySelector(".cc-rail-panel"));
       return { bg: cs.backgroundColor, r: parseFloat(cs.borderTopLeftRadius) }; })())`));
     assert.ok(panel.r >= 12 && panel.bg === "rgb(255, 255, 255)", `面板是卡片：${JSON.stringify(panel)}`);
+
+    // 报告里的四列表格（2026-12-16「表格在右侧栏展开的显示效果不好」）：窄栏里一行最多折成两行
+    // （以前三四行、一格一两个字），小节标题是侧栏尺度；点「加宽」后整行放得下、记在本机
+    await evaluate(p.send, `(() => { [...document.querySelectorAll(".cc-rail-navtab")].find((t) => t.textContent.startsWith("报告")).click(); return 1; })()`);
+    await waitFor(p.send, `[...document.querySelectorAll(".cc-rail-report .md-table-wrap")].some((w) => w.textContent.includes("建议"))`, "报告里的表格", 10_000);
+    await evaluate(p.send, `(() => { document.querySelectorAll(".cr-more").forEach((b) => b.textContent.includes("展开") && b.click()); return 1; })()`);
+    await delay(300);
+    const tableIn = `[...document.querySelectorAll(".cc-rail-report .md-table-wrap")].find((w) => w.textContent.includes("建议"))`;
+    const narrow = JSON.parse(await evaluate(p.send, `JSON.stringify((() => { const w = ${tableIn};
+      const line = parseFloat(getComputedStyle(w.querySelector("td")).lineHeight);
+      return { rows: [...w.querySelectorAll("tbody tr")].map((r) => Math.round((r.getBoundingClientRect().height - 12) / line)),
+        h: parseFloat(getComputedStyle(document.querySelector(".cc-rail-report :is(.md-h2,.md-h3)")).fontSize) }; })())`));
+    assert.ok(narrow.rows.every((n) => n <= 2), `窄栏表格一行折太多：${JSON.stringify(narrow)}`);
+    assert.ok(narrow.h <= 14, `侧栏小节标题太大：${JSON.stringify(narrow)}`);
+    await evaluate(p.send, `(() => { document.querySelector(".cc-rail-widen").click(); return 1; })()`);
+    await delay(300);
+    const wide = JSON.parse(await evaluate(p.send, `JSON.stringify((() => { const w = ${tableIn};
+      return { panel: document.querySelector(".cc-rail-panel").offsetWidth, over: w.scrollWidth - w.clientWidth,
+        saved: localStorage.getItem("ivyea-ops:console-rail-wide") }; })())`));
+    assert.ok(wide.panel >= 560 && wide.over <= 1 && wide.saved === "1", `加宽后整表放得下：${JSON.stringify(wide)}`);
+    await evaluate(p.send, `(() => { document.querySelector(".cc-rail-widen").click(); localStorage.removeItem("ivyea-ops:console-rail-wide"); return 1; })()`);
     await p.close();
 
     // 4：经营分析状态小字不截

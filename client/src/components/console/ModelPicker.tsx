@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
+import ProviderMark from "../quota/ProviderMark";
 import Pop from "../Pop";
 import {
   ivyeaModelProviders,
@@ -269,7 +270,7 @@ export default function ModelPicker({
           {groups.ready.map((g) => (
             <div key={g.p.id} className="pop-group">
               <div className="pop-hd">
-                <span>{g.p.label || g.p.id}</span>
+                <span className="pop-hd-name"><ProviderMark id={g.p.id} label={String(g.p.label || g.p.id)} size={16} />{g.p.label || g.p.id}</span>
                 <button type="button" title="重新拉取这家的模型清单" aria-label="重新拉取模型清单" disabled={refreshing === g.p.id}
                         className={refreshing === g.p.id ? "spin" : ""} onClick={() => void refreshProvider(g.p.id)}>
                   <Icon name="regenerate" size={13} />

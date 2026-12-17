@@ -816,7 +816,22 @@ def skills_search(query: str, limit: int = 8) -> dict[str, Any]:
 
 
 def model_providers() -> dict[str, Any]:
-    return request_json("GET", "/v1/model/providers")
+    """主脑可选的模型服务商清单，外加 ``active``：它**现在**用的是哪家、哪个模型。
+
+    agent 的 /v1/model/providers 只给能力矩阵、不带 active（能力市场「当前主脑」那行因此一直空着），
+    现在用的那家在 /health 的 ``model`` 里 —— 这里补上。/health 取不到不影响清单本身。
+    """
+    data = request_json("GET", "/v1/model/providers")
+    if isinstance(data, dict) and not data.get("active"):
+        try:
+            health = request_json("GET", "/health", timeout=2.0)
+        except IvyeaAgentError:
+            health = None
+        cur = health.get("model") if isinstance(health, dict) and isinstance(health.get("model"), dict) else {}
+        if cur.get("provider"):
+            data["active"] = {"provider": str(cur.get("provider") or ""), "label": str(cur.get("label") or ""),
+                              "model": str(cur.get("model") or ""), "key_status": str(cur.get("key_status") or "")}
+    return data
 
 
 def provider_models(provider_id: str, refresh: bool = False) -> dict[str, Any]:

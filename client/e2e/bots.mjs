@@ -251,11 +251,22 @@ async function run() {
     await evaluate(p.send, skipTour);
     const h2 = JSON.parse(await evaluate(p.send, texts(".capx-section h2")));
     assert.equal(h2[0], "Bot 名册", JSON.stringify(h2));
-    assert.ok(!h2.includes("主脑与可选 provider"), "模型服务商默认折叠");
+    assert.ok(await evaluate(p.send, `!document.querySelector(".bp-card")`), "主脑服务商默认折叠");
     assert.ok(await evaluate(p.send, `!!document.querySelector(".bxr-role")`), "管理员能改角色");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bxr-table tr.sub")].some((r) => r.textContent.includes("审查员") && r.textContent.includes("中控自建"))`), "名册里有分身");
-    await evaluate(p.send, click(".capx-fold"));
-    await waitFor(p.send, `[...document.querySelectorAll(".capx-section h2")].some((h) => h.textContent.includes("主脑与可选 provider"))`, "展开模型服务商", 15_000);
+    // 折叠着也看得出现在的主脑是谁（标题行）
+    await waitFor(p.send, `(document.querySelector(".bp-fold")?.textContent || "").includes("DeepSeek")`, "标题行写出当前主脑", 15_000);
+    await evaluate(p.send, click(".bp-fold"));
+    await waitFor(p.send, `document.querySelectorAll(".bp-card").length >= 20`, "展开模型服务商", 15_000);
+    const bp = JSON.parse(await evaluate(p.send, `JSON.stringify({
+      logos: [...document.querySelectorAll(".bp-card .qp-mark img")].length,
+      cards: document.querySelectorAll(".bp-card").length,
+      current: [...document.querySelectorAll(".bp-card.st-current b")].map((b) => b.textContent),
+      pick: [...document.querySelectorAll(".bp-card")].filter((c) => [...c.querySelectorAll("button")].some((b) => b.textContent === "设为主脑")).length,
+      setup: document.querySelectorAll(".bp-card.st-setup").length })`));
+    assert.deepEqual(bp.current, ["DeepSeek"], `正在用的只有一家：${JSON.stringify(bp)}`);
+    assert.ok(bp.logos >= bp.cards - 2, `各家用自己的标志（只许自定义这类没有标志的退回首字）：${JSON.stringify(bp)}`);
+    assert.ok(bp.pick >= 3 && bp.setup >= 10, `配好的能设为主脑、没配的去配置：${JSON.stringify(bp)}`);
     await p.shot("bots-roster.png");
     await p.close();
 

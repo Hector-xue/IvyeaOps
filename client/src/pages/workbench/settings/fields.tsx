@@ -1,4 +1,5 @@
 import Icon from "../../../components/Icon";
+import ProviderMark from "../../../components/quota/ProviderMark";
 /**
  * 系统配置的表单零件：分区、字段、密钥框、模型选择……
  *
@@ -365,6 +366,7 @@ export function ProviderPicker({
   return (
     <>
       <button type="button" className={"hs-pp" + (open ? " open" : "") + (selected ? "" : " empty")} onClick={() => setOpen(true)}>
+        {selected && <ProviderMark id={selected.id} label={selected.label} size={20} />}
         <span className="hs-pp-main">
           <span className="hs-pp-name">{selected ? selected.label : "选择服务商"}</span>
           {selected?.hint && <span className="hs-pp-hint">{selected.hint}</span>}
@@ -427,6 +429,7 @@ export function ProviderPicker({
                       userSelect: "none", transition: "background .1s",
                     }}
                   >
+                    <ProviderMark id={p.id} label={p.label} size={22} />
                     <span style={{ flex: 1, fontWeight: isSel ? 500 : 400 }}>{p.label}</span>
                     {p.hint && (
                       <span style={{ color: isSel ? "color-mix(in srgb, var(--acc) 70%, var(--t3))" : "var(--t3)", fontSize: "var(--fs-11)" }}>

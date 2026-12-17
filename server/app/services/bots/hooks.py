@@ -67,7 +67,11 @@ def _listing(owner: dict[str, Any]) -> str:
 
 
 async def handle(t: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
-    owner = t["owner"]
+    from app.services.bots import triggers
+    try:
+        owner = triggers.current_owner(t)       # 按建它那个账号**现在**的身份：停用了不认、降级了按新身份
+    except triggers.TriggerError as exc:
+        raise ServiceError(status_code=403, detail=str(exc)) from exc
     action = str(body.get("action") or "create")
     if action == "help":
         return {"ok": True, "text": HELP}
@@ -77,7 +81,6 @@ async def handle(t: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         text = str(body.get("text") or body.get("goal") or "").strip()
         if not text and not t.get("goal"):
             raise ServiceError(status_code=400, detail="没有目标：带上 text，或者给这个触发器写好默认目标")
-        from app.services.bots import triggers
         m = await triggers.fire(t, text)
         return {"ok": True, "mission": m["id"], "text": f"建好了：「{m['title']}」，拆完会{'直接开始' if t.get('auto_start', True) else '等你在页面上点开始'}"}
     if action == "reply":
