@@ -30,7 +30,14 @@ BACKOFF, BACKOFF_MAX_MIN = 1.8, 150
 DEFAULT_THRESHOLDS = (20, 10, 5)
 NOTIFY_EVENT = "quota.low"
 
-_lock = asyncio.Lock()
+_lock: Optional[asyncio.Lock] = None  # 第一次用时再建：py3.9 的 Lock() 在模块导入时要拿事件循环，前面 asyncio.run 过就报错
+
+
+def _get_lock() -> asyncio.Lock:
+    global _lock
+    if _lock is None:
+        _lock = asyncio.Lock()
+    return _lock
 _state: Dict[str, Any] = {"snapshots": {}, "refreshed_at": 0.0, "next_at": 0.0, "alerted": {}, "history": {},
                           "loaded": False}
 #: 落盘的键（history = 额度预估用的样本，见 forecast.py）
@@ -140,7 +147,7 @@ async def refresh(ids: Optional[List[str]] = None, *, manual: bool = False) -> D
             return {**view(), "cooldown": round(left, 1)}
         _last_manual = time.time()
     targets = [i for i in (ids or registry.ids()) if registry.get(i)]
-    async with _lock:
+    async with _get_lock():
         results = await asyncio.gather(*(_one(i) for i in targets))
         for snap in results:
             _state["snapshots"][snap["id"]] = snap
