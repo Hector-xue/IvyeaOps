@@ -33,3 +33,15 @@
   汇报页签宽屏去掉给悬浮球留的 72px 底边、条本身 `margin-bottom:-42px`。
 - 坑：皮肤给所有输入框套了 `!important` 边框和高度（两个 id 级权重），条里的裸输入要三个 `:not(#…)` 才压得过；
   长高也不能写内联 height（被 `!important` 压掉），写 `--fh` 变量由那条规则读。
+
+## 补充（2026-12-17）：手机右边留白多一截
+
+用户安卓截图：内容区左 16px、右约 27px。根因是朱墨给全站设了 `::-webkit-scrollbar { width: 10px }` 且没限定鼠标设备——安卓 Chrome 一旦自定义滚动条，就从浮层变成占宽的经典滚动条（截图右缘那条细竖条就是它）。上一轮没复现：无头浏览器 `any-pointer` 不算 fine、手机模拟又是浮层滚动条，加上 e2e 特意「扣掉滚动条」量，正好把它量没了。
+
+改法：
+- 朱墨滚动条规则、`.content` 的 3px 滚动条都包进 `@media (any-pointer: fine)`（与 workbench.css 全局细滚动条同一约定），触屏用系统浮层滚动条。
+- `.content:not(.content-fullpage) { scrollbar-gutter: stable both-edges }`：有经典滚动条时左边留同宽的槽，电脑上也左右对称。
+- e2e「左右留白一样」改按 `.content` 外框量（滚动条算进留白）。
+
+以后新加自定义滚动条：要么限定 `any-pointer: fine`，要么只给内层小容器，别给页面级滚动容器。
+

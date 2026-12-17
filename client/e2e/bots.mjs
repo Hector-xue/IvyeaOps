@@ -169,8 +169,8 @@ async function run() {
       return !!t && getComputedStyle(f).position === "sticky" && getComputedStyle(t).borderTopWidth === "0px" && f.getBoundingClientRect().height < 60; })()`),
       "接着做 = 钉在底部的一条矮输入条，里面不再套一层框");
     assert.ok(await evaluate(p.send, `(() => { const el = document.querySelector(".content"); const c = el.getBoundingClientRect(); const g = document.querySelector(".bx-page").getBoundingClientRect();
-      const right = c.left + el.clientLeft + el.clientWidth;  /* 扣掉滚动条 */
-      return Math.abs((g.left - c.left) - (right - g.right)) <= 1; })()`), "内容区左右留白一样");
+      /* 按肉眼量：从 .content 外框算，滚动条占的宽也算进留白（之前扣掉滚动条量，安卓上右边多 10px 没量出来） */
+      return Math.abs((g.left - c.left) - (c.right - g.right)) <= 1; })()`), "内容区左右留白一样（含滚动条）");
     await p.shot("bots-report.png");
     // 动态：卡片里的时间线
     await evaluate(p.send, click(".dsx-tab", "动态"));
