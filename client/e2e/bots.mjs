@@ -341,6 +341,18 @@ async function run() {
     await waitFor(p.send, `location.pathname.startsWith("/bots/m") && location.pathname !== "/bots/m0000000002"`, "讨论结论变工作单", 10_000);
     await p.close();
 
+    // 9e'. 手机宽（朱墨）：开讨论的表单不伸出卡片，「几轮」分段控件没被挤成一条缝，标签在字段上面
+    p = await page(cdp, 390, 844, "zhumo-light", "/bots?tab=discuss&", `!!document.querySelector(".bxe-form .dsx-seg")`, true);
+    await evaluate(p.send, skipTour);
+    assert.ok(await evaluate(p.send, `(() => { const form = document.querySelector(".bxe-form"); const c = form.closest(".dsx-card").getBoundingClientRect();
+      const out = [...form.querySelectorAll("*")].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > c.right + 0.5 || r.left < c.left - 0.5); });
+      const seg = form.querySelector(".dsx-seg").getBoundingClientRect(); const lb = form.querySelector(".bxe-lb").getBoundingClientRect();
+      const checks = form.querySelector(".bxe-checks").getBoundingClientRect();
+      return !out && seg.width > 100 && checks.top >= lb.bottom - 1 && document.documentElement.scrollWidth <= 390; })()`),
+      "手机上开讨论表单：不出卡片、几轮没挤扁、标签在上");
+    await p.shot("bots-discuss-mobile.png");
+    await p.close();
+
     // 9f. 名册：记下的 + 对话；目标框的「派活前先给我看」；额度预估
     p = await page(cdp, 1440, 900, "ivy-light", "/bots", `!!document.querySelector('[aria-label="IvyeaAgent 记下的"]')`);
     await evaluate(p.send, skipTour);
