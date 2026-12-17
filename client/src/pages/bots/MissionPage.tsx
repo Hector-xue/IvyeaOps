@@ -5,7 +5,7 @@
  *
  * 数据全来自服务端：每来一批动态就重取整份工作单，前端不重放状态机。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -41,7 +41,15 @@ function ReportTab({ mission, act }: { mission: Mission; act: (fn: () => Promise
     await act(() => missionFollowup(mission.id, text.trim()));
     setBusy(false);
     setText("");
+    box.current?.style.removeProperty("--fh");
   };
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  /** 输入条随内容长高，最多 6 行，再多就在框里滚。皮肤给输入框钉了 !important 高度，所以写变量、由 bots.css 那条读 */
+  const fit = (el: HTMLTextAreaElement) => {
+    el.style.removeProperty("--fh");
+    el.style.setProperty("--fh", Math.min(Math.max(el.scrollHeight, 32), 150) + "px");
+  };
+  const grow = (el: HTMLTextAreaElement | null) => { box.current = el; };
   return (
     <div className="bx-report">
       {mission.report ? (
@@ -57,22 +65,26 @@ function ReportTab({ mission, act }: { mission: Mission; act: (fn: () => Promise
         <EmptyState icon="report" compact title="还没有汇报"
           desc={isActive(mission.status) ? "全部卡片做完会自动写；等不及可以点页头的「先汇报」。" : "开始之后，全部做完会自动写汇报。"} />
       )}
-      <section className="bx-followup dsx-card">
-        <h3>接着做</h3>
-        <p className="bx-muted">看完觉得哪里不够？写下来，中控会把它拆成新的任务卡接到这张白板后面（不改已经完成的）。</p>
-        <textarea rows={3} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)}
-          placeholder="比如：第二个竞品的价格带再细分一下；结论里补一句风险" />
-        <div className="bx-followup-acts">
-          <Button kind="primary" disabled={!text.trim() || busy} onClick={() => void send()}>{busy ? "正在拆…" : "追加任务"}</Button>
-        </div>
-        {mission.followups.length > 0 && (
+      {mission.followups.length > 0 && (
+        <section className="bx-followups-log">
+          <h4>已追加 {mission.followups.length} 次</h4>
           <ul className="bx-followups">
             {[...mission.followups].reverse().map((f, i) => (
               <li key={i}><span>{f.text}</span><em>{f.note || (f.cards?.length ? `加了 ${f.cards.length} 张卡` : "")} · {ago(f.at)}</em></li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
+      {/* 接着做：一条矮的输入条，钉在底部；写了多行才长高。说明收进 title，不占一行 */}
+      <form className="bx-followup dsx-card" onSubmit={(e) => { e.preventDefault(); void send(); }}
+        title="看完觉得哪里不够？写下来，中控会把它拆成新的任务卡接到这张白板后面（不改已经完成的）">
+        <span className="bx-followup-lab"><Icon name="plus" size={13} />接着做</span>
+        <textarea ref={grow} rows={1} value={text} maxLength={4000}
+          onChange={(e) => { setText(e.target.value); fit(e.currentTarget); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
+          placeholder="哪里不够就写下来，中控拆成新卡接着做。比如：第二个竞品的价格带再细分一下" aria-label="接着做" />
+        <Button kind="primary" size="sm" type="submit" disabled={!text.trim() || busy}>{busy ? "正在拆…" : "追加任务"}</Button>
+      </form>
     </div>
   );
 }

@@ -3,7 +3,7 @@
  * 卡片上只放决定「要不要点开」的信息：谁在做、第几次、此刻在干什么 / 卡在哪、产出几个文件、在等谁。
  */
 import type { Bot, Mission, MissionCard } from "../../api/bots";
-import BotMark from "./BotMark";
+import CardMark from "./CardMark";
 import { cardLine } from "./flow/model";
 import { COLUMNS } from "./labels";
 
@@ -23,7 +23,7 @@ function CardTile({ card, mission, label, bot, onOpen, active }: {
       </div>
       <div className="bx-tile-meta">
         <span className={"bx-who" + (card.program ? " prog" : "")}>
-          {who.map((b) => <BotMark key={b} bot={bot(b)} id={b} size={16} />)}
+          <CardMark card={card} who={who} bot={bot} size={16} />
           {who.length ? who.map(label).join(" vs ") : "未分派"}
         </span>
         {card.integrator && <span className="bx-tag">汇总</span>}

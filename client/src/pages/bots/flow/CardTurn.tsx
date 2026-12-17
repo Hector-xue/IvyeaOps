@@ -19,7 +19,7 @@ import Icon from "../../../components/Icon";
 import { MarkdownReport } from "../../../lib/reportFormat";
 import { errText } from "../../../lib/errText";
 import { approveCard, replyCard, steerCard, type Bot, type Mission, type MissionCard } from "../../../api/bots";
-import BotMark from "../BotMark";
+import CardMark from "../CardMark";
 import MentionInput from "../MentionInput";
 import StepList from "../StepList";
 import { CARD_STATUS, NEEDS_LABEL, STEER_HOW } from "../labels";
@@ -104,7 +104,7 @@ export default function CardTurn({ mission, card, roster, bot, label, act, onOpe
     <article id={"turn-" + card.id} className={"bw-turn st-" + card.status + (active ? " on" : "") + (card.parent ? " child" : "")}>
       <header className="bw-turn-hd">
         <span className="bw-turn-who">
-          {who.length ? who.map((b) => <BotMark key={b} bot={bot(b)} id={b} size={24} />) : <span className="bw-mark empty" />}
+          {who.length || card.program ? <CardMark card={card} who={who} bot={bot} size={24} /> : <span className="bw-mark empty" />}
           <b>{who.length ? who.map(label).join(" vs ") : "未分派"}</b>
           {first?.persona && <em>分身 · {first.persona.engine_label}</em>}
           {who.length === 1 && !first?.persona && first?.model && <em>{first.model}</em>}

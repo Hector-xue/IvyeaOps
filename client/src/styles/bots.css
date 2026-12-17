@@ -315,7 +315,7 @@
 /* 1 · 右栏 */
 .bx-home-side{position:sticky;top:var(--bx-stick,12px);max-height:var(--bx-side-h,none);display:flex;flex-direction:column;min-width:0}
 .bx-home-side > .dsx-card{display:flex;flex-direction:column;min-height:0;max-height:100%}
-.bx-home-side > .dsx-card > .dsx-card-bd{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-top:6px}
+.bx-home-side > .dsx-card > .dsx-card-bd{flex:1 1 auto;min-height:0;overflow-y:auto;padding-top:6px}
 @media (max-width:1100px){
   .bx-home-side{position:static;max-height:none}
   .bx-home-side > .dsx-card > .dsx-card-bd{overflow:visible}
@@ -432,4 +432,31 @@
   .bx-evlog-list{padding:4px 12px 12px}
   .bx-ev-row{grid-template-columns:54px 16px minmax(0,1fr)}
   .bx-ev-row::before{left:62px}
+}
+
+/* ── 2026-12-17 第二轮：接着做 = 钉在底部的一条矮输入条（ADR-0086）──────────────── */
+.bx-followups-log h4{margin:0 0 8px;font-size:var(--fs-10);font-weight:600;color:var(--x-ink-3)}
+/* sticky 的吸附线不算滚动容器的下内边距（ds.css 的 56px），要减回去，才是离窗口底边 14px */
+.bx-followup.dsx-card{position:sticky;bottom:calc(14px - 56px);z-index:6;display:flex;align-items:flex-end;gap:10px;
+  margin-top:2px;padding:7px 7px 7px 14px;border-radius:16px;box-shadow:var(--x-shadow-pop);
+  transition:box-shadow .16s var(--x-ease),border-color .16s var(--x-ease)}
+.bx-followup.dsx-card:focus-within{border-color:var(--x-brand-line)}
+.bx-followup-lab{flex:none;display:inline-flex;align-items:center;gap:5px;height:32px;font-size:var(--fs-10);font-weight:600;color:var(--x-ink);white-space:nowrap}
+.bx-followup-lab .ic{color:var(--x-hue-blue)}
+/* 各主题皮肤给所有输入框套了边框（!important + 两个 id），这里是条里的裸输入：三个 id 压过去，只作用于这一个 */
+:root .content .bx-followup.dsx-card textarea:not(#bx):not(#bx2):not(#bx3){flex:1 1 auto;min-width:0;height:var(--fh,32px) !important;min-height:32px !important;max-height:150px !important;margin:0;
+  padding:6px 4px !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;outline:none !important;
+  resize:none;line-height:20px !important;font-size:var(--fs-10) !important;color:var(--x-ink) !important}
+.bx-followup.dsx-card .dsx-btn{flex:none;height:32px}
+@media (max-width:760px){
+  .bx-followup.dsx-card{position:static;flex-wrap:wrap;padding:8px 8px 8px 12px}
+  :root .content .bx-followup.dsx-card textarea:not(#bx):not(#bx2):not(#bx3){flex-basis:100%;order:3}
+  .bx-followup-lab{order:1;margin-right:auto}
+  .bx-followup.dsx-card .dsx-btn{order:2}
+}
+/* 汇报页签宽屏：输入条是最后一样东西、在中间栏（悬浮球在右栏那边压不着它），去掉给悬浮球留的底边，
+   再往下吃掉滚动容器的 42px —— 滚到底时它停的位置 = 钉住时的位置，不会最后一下往上跳 */
+@media (min-width:761px){
+  .bx-mission-page:has(.bx-followup){padding-bottom:0}
+  .bx-followup.dsx-card{margin-bottom:-42px}
 }

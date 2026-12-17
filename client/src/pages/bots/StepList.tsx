@@ -12,6 +12,11 @@ const VERB_ICON: Record<string, string> = {
   read: "tool-read", edit: "edit", write: "tool-write", run: "tool-shell", search: "tool-grep",
   web: "tool-fetch", plan: "step-plan", data: "step-mcp", tool: "step-tool", account: "swap",
 };
+/** 每类动作一个色位：读是蓝、改 / 写是橙、跑命令是紫、搜和上网是青、取数是绿（真颜色在 CSS 里由数据色令牌调） */
+const VERB_TONE: Record<string, string> = {
+  read: "blue", edit: "orange", write: "orange", run: "violet", search: "teal", web: "teal",
+  plan: "blue", data: "green", tool: "green", account: "rose",
+};
 
 function Glyph({ s, live }: { s: TraceStep; live: boolean }) {
   if (s.status === "error") return <span className="bw-step-g bad"><Icon name="x" size={11} strokeWidth={2.2} /></span>;
@@ -40,7 +45,7 @@ export default function StepList({ steps, live = false, keep = 6, label }: {
       ) : (
         <li key={hidden + i} className={"bw-step st-" + s.status}>
           <Glyph s={s} live={live} />
-          <Icon name={VERB_ICON[s.verb] || "step-tool"} size={13} className="bw-step-ic" />
+          <span className={"bw-step-ic t-" + (VERB_TONE[s.verb] || "green")}><Icon name={VERB_ICON[s.verb] || "step-tool"} size={12} /></span>
           <span className="bw-step-verb">{s.label}</span>
           <code className="bw-step-target" title={s.target}>{s.target}</code>
           {(s.add > 0 || s.del > 0) && (

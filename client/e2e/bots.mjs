@@ -104,6 +104,9 @@ async function run() {
     await waitFor(p.send, `document.querySelectorAll(".bw-map .bw-node").length === 7`, "委派图", 15_000);
     assert.equal(await evaluate(p.send, `document.querySelectorAll(".bw-turn").length`), 7);
     assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-hub.warn")`), "有卡等你时中控是提醒色");
+    assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-hub .bw-orb-ring") && getComputedStyle(document.querySelector(".bw-hub .bw-orb-ring")).animationName !== "none"`), "中控外圈在转");
+    assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-map .bw-tool") && getComputedStyle(document.querySelector(".bw-map .bw-tool")).color !== getComputedStyle(document.querySelector(".bw-map .bw-node b")).color`),
+      "程序卡是带颜色的功能图标");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-step.account")].some((x) => x.textContent.includes("个人账号"))`), "换号卡片");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-turn.st-running .bw-step.st-run")].length >= 1`), "在跑的那一步");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-rail-sec.warn li")].length === 2`), "右栏等你 2 件");
@@ -162,6 +165,12 @@ async function run() {
       && ![...document.querySelectorAll(".bx-report-body .md-p")].some((x) => /^\\s*-\\s/.test(x.textContent))`), "缩进子列表渲染成列表，不露「- 」");
     assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-flow.has-rail > .bx-report + .bw-rail")`), "汇报和右栏两栏");
     assert.ok(await evaluate(p.send, `document.querySelector(".bx-report-body").classList.contains("dsx-card")`), "汇报正文在卡片上");
+    assert.ok(await evaluate(p.send, `(() => { const f = document.querySelector(".bx-followup"); const t = f && f.querySelector("textarea");
+      return !!t && getComputedStyle(f).position === "sticky" && getComputedStyle(t).borderTopWidth === "0px" && f.getBoundingClientRect().height < 60; })()`),
+      "接着做 = 钉在底部的一条矮输入条，里面不再套一层框");
+    assert.ok(await evaluate(p.send, `(() => { const el = document.querySelector(".content"); const c = el.getBoundingClientRect(); const g = document.querySelector(".bx-page").getBoundingClientRect();
+      const right = c.left + el.clientLeft + el.clientWidth;  /* 扣掉滚动条 */
+      return Math.abs((g.left - c.left) - (right - g.right)) <= 1; })()`), "内容区左右留白一样");
     await p.shot("bots-report.png");
     // 动态：卡片里的时间线
     await evaluate(p.send, click(".dsx-tab", "动态"));
