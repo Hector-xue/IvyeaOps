@@ -63,9 +63,9 @@ class Grok:
         win = parse_billing(res)
         snap = Snapshot(self.id, self.label, plan=plan, account=mask_account(str(meta.get("email") or "")))
         if plan.lower() == "free":
-            # 2026-12-17 实测：周额度 3% 时连着调两次，第二次就说用完了；轻用约 1.5 分钟放行，连着用能挡 6 分钟以上。
+            # 2026-12-17 实测：周额度 3% 时连着调两次，第二次就说用完了；轻用约 1.5 分钟放行，连着用能挡将近 20 分钟。
             # 这个限制计费接口不给（撞上之后还是 3%）。
-            snap.note = "免费档另有一个这里读不到的短时限流：轻用一两分钟恢复，连着用能挡好几分钟"
+            snap.note = "免费档另有一个这里读不到的短时限流：轻用一两分钟恢复，连着用能挡十几二十分钟"
         if win:
             snap.windows = [win]
         else:

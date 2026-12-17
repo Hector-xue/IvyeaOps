@@ -13,7 +13,7 @@
 ## 实测（2026-12-17，grok 1.0.112，免费档）
 - 计费接口（`_x.ai/billing`，额度面板读的就是它）报周额度 `creditUsagePercent: 3.0`，**撞上之后再读还是 3%**。
 - 真调用：`你好` 第一次成功、紧接着第二次就回 `You’ve reached your free Grok Build usage limit for now`（stderr，前面还有一行与此无关的
-  `Hooks loaded with 2 errors…`）。轻用时约 1.5 分钟放行；连着用狠了能挡 6 分钟以上。每次调用自带约 1.7 万 token 的系统提示。
+  `Hooks loaded with 2 errors…`）。轻用时约 1.5 分钟放行；连着用狠了能挡将近 20 分钟。每次调用自带约 1.7 万 token 的系统提示。
 - `grok usage --json` 不可用（「Run /usage inside grok instead」）；二进制里没有别的额度接口。**这个限制本机读不到**，只能在真撞上时知道。
 
 ## 决定
