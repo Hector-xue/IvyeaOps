@@ -1527,7 +1527,9 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return {
       providers: [
         { id: "claude", label: "Claude Code", status: "ok", plan: "Pro", account: "ab***@example.com", left_pct: 17, in_use: true,
-          windows: [win("session", "当前会话（5 小时）", 83, 2.6), win("weekly", "本周（全部模型）", 56, 129, "全部模型")],
+          // ADR-0084 预估：照现在每小时 9% 的速度，会话窗口约 1.9 小时后用完（重置还要 2.6 小时）
+          windows: [{ ...win("session", "当前会话（5 小时）", 83, 2.6), forecast: { rate_per_h: 9, exhaust_at: now + 1.9 * 3600, enough: false } },
+                    { ...win("weekly", "本周（全部模型）", 56, 129, "全部模型"), forecast: { rate_per_h: 0.3, exhaust_at: now + 146 * 3600, enough: true } }],
           fetched_at: now - 420, took_ms: 4800 },
         { id: "codex", label: "Codex", status: "error", windows: [], left_pct: null, error_kind: "auth_expired",
           error: "Codex 的登录失效了", next_step: "在服务器终端运行 codex login 重新登录",

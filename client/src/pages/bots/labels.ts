@@ -49,6 +49,8 @@ export const NEEDS_LABEL: Record<string, string> = {
   question: "它在问你",
   race_pick: "几家都交回了，等你挑",
   aborted: "你让它停下了",
+  prompt: "派活前先给你看",
+  ci: "PR 要处理",
 };
 
 /** 工作单是否「在动」：侧栏、监控墙上的活动标记。 */
@@ -80,3 +82,21 @@ export const STEER_HOW: Record<string, string> = {
   noted: "记在卡上了，下次做时带上",
   handed: "已经转过去了，接手的带着已写的部分接着做",
 };
+
+const REQUESTED_KIND: Record<string, string> = {
+  feishu: "飞书", webhook: "Webhook", schedule: "定时", github: "GitHub", bitable: "飞书多维表格",
+  patrol: "巡视", console: "任务台", manual: "手动",
+};
+
+/** 「谁要的」一句话：「飞书 · 张三」（ADR-0084） */
+export function requestedByText(rb: { kind: string; name: string; id?: string }): string {
+  return `应 ${REQUESTED_KIND[rb.kind] || rb.kind} · ${rb.name || rb.id || ""} 要求`;
+}
+
+/** 时间戳 → 「14:30」（今天）/「12 月 17 日 09:00」 */
+export function clockText(ts: number): string {
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === now.toDateString() ? hm : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${hm}`;
+}

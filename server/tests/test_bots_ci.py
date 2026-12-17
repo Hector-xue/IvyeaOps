@@ -10,7 +10,7 @@ import shutil
 
 import pytest
 
-from app.services.bots import ci, gitwork, service, state, store
+from app.services.bots import ci, external, gitwork, service, state, store
 from app.services.bots.model import new_card, new_mission
 from test_bots import OWNER, _until
 import test_bots
@@ -61,6 +61,8 @@ class FakeGh:
     def __init__(self):
         self.checks: list[dict] = [{"name": "test", "bucket": "pending", "link": ""}]
         self.calls: list[tuple] = []
+        self.view: dict = {"state": "OPEN", "author": {"login": "bot-account"}, "reviews": [], "comments": []}
+        self.inline: list[dict] = []
 
     def __call__(self, workspace, *args, timeout=120):
         self.calls.append(args)
@@ -68,6 +70,10 @@ class FakeGh:
             return (8 if any(c["bucket"] != "pass" for c in self.checks) else 0), json.dumps(self.checks), ""
         if args[:2] == ("run", "view"):
             return 0, "AssertionError: 导出的 CSV 少了一列", ""
+        if args[:2] == ("pr", "view"):
+            return 0, json.dumps(self.view), ""
+        if args[0] == "api" and args[1].endswith("/pulls/5/comments"):
+            return 0, json.dumps(self.inline), ""
         return 0, "", ""
 
 
@@ -111,7 +117,62 @@ def test_failed_check_parks_card_then_fix_pushes_and_rewatches(fake, monkeypatch
         gh.checks = [{"name": "test", "bucket": "pass", "link": ""}]
         await ci.sweep()
         assert store.load(mid)["cards"][0]["git"]["ci"]["state"] == "passed"
-        assert await ci.sweep() == 0                                                    # 过了就不盯了
+        assert await ci.sweep() == 1                                                    # 检查过了还看评审
+        gh.view["state"] = "MERGED"
+        await ci.sweep()
+        assert store.load(mid)["cards"][0]["git"]["ci"]["state"] == "closed"
+        assert await ci.sweep() == 0                                                    # 合并了就不盯了
+    asyncio.run(go())
+
+
+def test_feedback_of_filters_author_old_and_bare_approvals():
+    view = {"author": {"login": "me"}, "reviews": [
+        {"author": {"login": "amy"}, "state": "CHANGES_REQUESTED", "body": "", "submittedAt": "2026-12-16T10:00:00Z"},
+        {"author": {"login": "bob"}, "state": "APPROVED", "body": "", "submittedAt": "2026-12-16T10:01:00Z"},
+        {"author": {"login": "me"}, "state": "COMMENTED", "body": "我自己说的", "submittedAt": "2026-12-16T10:02:00Z"},
+        {"author": {"login": "amy"}, "state": "COMMENTED", "body": "旧的", "submittedAt": "2026-12-01T10:00:00Z"}],
+        "comments": [{"author": {"login": "cat"}, "body": "导出要带表头", "createdAt": "2026-12-16T10:03:00Z"}]}
+    inline = [{"user": {"login": "amy"}, "body": "这里少判空", "path": "src/a.ts", "line": 12, "created_at": "2026-12-16T10:04:00Z"}]
+    since = ci._ts("2026-12-15T00:00:00Z")
+    got = ci.feedback_of(view, inline, since)
+    assert [(x["who"], x["kind"]) for x in got] == [("amy", "changes"), ("cat", "comment"), ("amy", "line")]
+    assert got[0]["text"] == "要求修改" and got[2]["where"] == "src/a.ts:12"
+    txt = ci.fix_note({"state": "changes", "feedback": got})
+    assert "src/a.ts:12" in txt and "导出要带表头" in txt and external.OPEN in txt         # 意见按外来内容包起来
+    assert ci.feedback_of(view, inline, ci._ts("2026-12-17T00:00:00Z")) == []
+
+
+def test_review_feedback_parks_card_and_fix_hands_it_over(fake, monkeypatch):
+    gh = FakeGh()
+    gh.checks = [{"name": "test", "bucket": "pass", "link": ""}]
+    monkeypatch.setattr(gitwork, "gh", gh)
+    monkeypatch.setattr(gitwork, "push", lambda ws, br: None)
+    mid, cid = _mission_with_pr()
+
+    async def go():
+        await ci.sweep()
+        assert store.load(mid)["cards"][0]["git"]["ci"]["state"] == "passed"
+        gh.inline = [{"user": {"login": "amy"}, "body": "金额要保留两位小数", "path": "src/x.ts", "line": 3,
+                      "created_at": "2099-01-01T00:00:00Z"}]
+        gh.view["comments"] = [{"author": {"login": "bot-account"}, "body": "我自己的评论不算", "createdAt": "2099-01-01T00:00:00Z"}]
+        await ci.sweep()
+        m = store.load(mid)
+        c = m["cards"][0]
+        assert c["status"] == "needs_you" and c["needs"]["kind"] == "ci" and "1 条新的评审意见" in c["needs"]["text"]
+        assert c["git"]["ci"]["state"] == "changes" and [x["who"] for x in c["git"]["ci"]["feedback"]] == ["amy"]
+        await ci.sweep()                                                                 # 看过的不再算新的
+        assert len(store.load(mid)["cards"][0]["git"]["ci"]["feedback"]) == 1
+
+        async def commit(mid_, c_, g, workdir):
+            return {**g, "commit": "c2", "files": [], "changed": True, "merged": "", "pr": ""}
+        monkeypatch.setattr("app.services.bots.execution._git_commit", commit)
+
+        async def git_dir(mid_, m_, c_, suffix=""):
+            return {"path": "/tmp", "branch": "bot/m/c", "base": "b0"}
+        monkeypatch.setattr("app.services.bots.execution._git_dir", git_dir)
+        await service.ci_fix(mid, cid, OWNER)
+        await _until(mid, lambda x: x["status"] == "done")
+        assert "金额要保留两位小数" in fake.agent_calls[-1][1] and "src/x.ts:3" in fake.agent_calls[-1][1]
     asyncio.run(go())
 
 

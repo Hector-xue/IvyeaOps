@@ -36,13 +36,14 @@ function NewTrigger({ onDone }: { onDone: (t: Trigger, token: string, feishu: { 
   const [goal, setGoal] = useState("");
   const [cron, setCron] = useState("0 9 * * *");
   const [auto, setAuto] = useState(true);
+  const [confirmPrompts, setConfirmPrompts] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     setErr("");
     try {
-      const r = await createTrigger({ kind, name, goal, cron: kind === "schedule" ? cron : "", auto_start: auto });
+      const r = await createTrigger({ kind, name, goal, cron: kind === "schedule" ? cron : "", auto_start: auto, confirm_prompts: confirmPrompts });
       onDone(r.trigger, r.token, r.feishu || {});
     } catch (e) {
       setErr(errText(e, "没建成"));
@@ -72,6 +73,8 @@ function NewTrigger({ onDone }: { onDone: (t: Trigger, token: string, feishu: { 
         </div>
       )}
       <label className="bx-field bx-inline"><Switch checked={auto} onChange={setAuto} /><span>拆完直接开始（关掉的话停在白板等你点开始）</span></label>
+      <label className="bx-field bx-inline"><Switch checked={confirmPrompts} onChange={setConfirmPrompts} />
+        <span>派活前先给我看（每张交给智能体的卡，发出去之前停下等你看过）</span></label>
       {err && <Notice tone="bad">{err}</Notice>}
       <div className="bx-edit-acts"><Button kind="primary" disabled={busy} onClick={() => void save()}>建好</Button></div>
     </div>
@@ -132,6 +135,12 @@ export default function TriggersPanel() {
               <Switch checked={t.enabled} onChange={(v) => void run(() => editTrigger(t.id, { enabled: v }))} />
             </div>
             {t.goal && <p className="bx-trig-goal">{t.goal}</p>}
+            {t.kind === "schedule" && (
+              <p className="bx-muted bxe-trig-note">
+                和「自动化」用同一个调度（预算暂停也管它），在 <button type="button" className="bx-link" onClick={() => nav("/automation")}>自动化 → 自己写的</button> 里也能看到运行记录、停掉它。
+                {t.confirm_prompts && " · 派活前先给我看"}
+              </p>
+            )}
             <div className="bx-trig-ft">
               <span className="bx-muted">{t.fired ? `触发过 ${t.fired} 次 · 上次 ${ago(t.last_fired || 0)}` : "还没触发过"}</span>
               {t.last_mission && <button type="button" className="bx-link" onClick={() => nav(`/bots/${t.last_mission}`)}>看上一单</button>}

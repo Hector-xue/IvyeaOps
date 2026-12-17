@@ -1,0 +1,132 @@
+/* Bot 工作台借鉴清单（ADR-0084）：巡视 / 任务来源 / 群聊讨论 / 记忆 / 派活前确认 / 等额度重置 / PR 检查 /
+   结果去处；任务台「这段对话 → 工作单 / Bot」；额度预估。前缀 bxe-（Bot 页）、cce-（任务台）、qp-forecast（额度）。
+   只用浅色，颜色一律走令牌，靠发丝线和留白分层；中文标题不用负字距。 */
+
+/* ── 通用排版 ─────────────────────────────────────────────────────────── */
+.bxe-stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+.bxe-form{display:flex;flex-direction:column;gap:10px;min-width:0}
+.bxe-form textarea,.bxe-form input:not([type=checkbox]),.bxe-mem-add input{width:100%;min-width:0;padding:7px 10px;border:1px solid var(--x-line-2);
+  border-radius:8px;background:var(--x-card);font:inherit;font-size:var(--fs-11);color:var(--t);resize:vertical}
+.bxe-form textarea:focus,.bxe-form input:focus,.bxe-mem-add input:focus{outline:none;border-color:var(--x-brand-line);box-shadow:0 0 0 3px var(--x-brand-soft)}
+.bxe-row{display:flex;align-items:center;gap:10px;min-width:0;font-size:var(--fs-11);color:var(--t2)}
+.bxe-row.top{align-items:flex-start}
+.bxe-row > input,.bxe-row > textarea{flex:1}
+.bxe-lb{flex:none;width:84px;color:var(--t3);font-size:var(--fs-10)}
+.bxe-row.top .bxe-lb{padding-top:7px}
+.bxe-row .bxe-lb + .dsx-select,.bxe-row .bxe-lb ~ .bxe-lb{flex:none}
+.bxe-cron{max-width:200px;font-family:var(--mono,ui-monospace,monospace)}
+.bxe-checks{display:flex;flex-wrap:wrap;gap:6px 16px;padding-top:6px;min-width:0}
+.bxe-checks .bx-dep.off{color:var(--t3)}
+.bxe-checks .bx-dep em{font-style:normal}
+.bxe-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--fs-10)}
+.bxe-foot{margin:10px 0 0;font-size:var(--fs-9)}
+.bxe-add .bxe-lb{width:128px}
+.bxe-add{padding:12px;margin-bottom:12px;border:1px solid var(--x-line);border-radius:var(--x-r-card,10px);background:var(--x-wash)}
+
+/* ── 巡视 ─────────────────────────────────────────────────────────────── */
+.bxe-run{display:flex;flex-direction:column;gap:8px;min-width:0}
+.bxe-run + .bxe-run{margin-top:14px;padding-top:14px;border-top:1px solid var(--x-line)}
+.bxe-run-hd{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:var(--fs-11)}
+.bxe-run-hd b{font-weight:600;margin-right:4px;font-variant-numeric:tabular-nums}
+.bxe-run-sum{margin:0;font-size:var(--fs-11);line-height:1.7;color:var(--t)}
+.bxe-sugs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.bxe-sug{display:flex;flex-direction:column;gap:5px;padding:10px 0;min-width:0}
+.bxe-sug + .bxe-sug{border-top:1px solid var(--x-line)}
+.bxe-sug.dismissed{opacity:.55}
+.bxe-sug.focus{margin:0 -10px;padding:10px;border-radius:8px;background:var(--x-brand-soft)}
+.bxe-sug-hd{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-11)}
+.bxe-sug-hd b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bxe-sug-hd > :last-child:not(b){margin-left:auto}
+.bxe-sug p{margin:0;font-size:var(--fs-10);line-height:1.7;color:var(--t2)}
+.bxe-sug-acts{display:flex;align-items:center;gap:8px;min-width:0}
+.bxe-sug-acts .bx-muted{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-9)}
+.bxe-older{margin-top:12px;padding-top:10px;border-top:1px dashed var(--x-line-2)}
+.bxe-older .bxe-run:first-of-type{margin-top:12px}
+
+/* ── 任务来源 ─────────────────────────────────────────────────────────── */
+.bxe-srcs{list-style:none;margin:0;padding:0}
+.bxe-src{display:flex;flex-direction:column;gap:6px;padding:12px 0;min-width:0}
+.bxe-src + .bxe-src{border-top:1px solid var(--x-line)}
+.bxe-src p{margin:0;font-size:var(--fs-10)}
+.bxe-src-hd{display:flex;align-items:center;gap:8px;min-width:0;font-size:var(--fs-11)}
+.bxe-src-hd b{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bxe-src-meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:var(--fs-9);color:var(--t3);font-variant-numeric:tabular-nums}
+.bxe-ledger{list-style:none;margin:4px 0 0;padding:6px 10px;border-radius:8px;background:var(--x-wash)}
+.bxe-ledger li{display:flex;align-items:center;gap:8px;min-width:0;padding:4px 0;font-size:var(--fs-10)}
+.bxe-ledger li + li{border-top:1px solid var(--x-line)}
+.bxe-ledger code{flex:none;font-family:var(--mono,ui-monospace,monospace);font-size:var(--fs-9);color:var(--t3);background:none;padding:0}
+.bxe-ledger .bx-link{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.bxe-ledger em{margin-left:auto;flex:none;font-style:normal;font-size:var(--fs-9);color:var(--t3)}
+
+/* ── 群聊讨论 ─────────────────────────────────────────────────────────── */
+.bxe-disc-list{list-style:none;margin:0;padding:0}
+.bxe-disc-list li{display:flex;align-items:center;gap:6px;padding:0 10px 0 0}
+.bxe-disc-list li + li{border-top:1px solid var(--x-line)}
+.bxe-disc-row{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:11px 14px;border:none;background:none;font:inherit;
+  font-size:var(--fs-11);color:var(--t);text-align:left;cursor:pointer}
+.bxe-disc-row:hover{background:var(--x-hover)}
+.bxe-disc-row b{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bxe-disc-row em{margin-left:auto;flex:none;font-style:normal;font-size:var(--fs-9);color:var(--t3)}
+.bxe-disc{display:flex;flex-direction:column;gap:12px;min-width:0}
+.bxe-disc-hd{display:flex;align-items:center;gap:10px;font-size:var(--fs-10)}
+.bxe-disc-hd .bx-link{display:inline-flex;align-items:center;gap:4px}
+.bxe-disc-topic{margin:0;font-size:var(--fs-13,15px);font-weight:600;line-height:1.5;color:var(--t)}
+.bxe-turns{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.bxe-turns li{display:flex;gap:10px;padding:10px 0;min-width:0}
+.bxe-turns li + li{border-top:1px solid var(--x-line)}
+.bxe-turns li > div{min-width:0;flex:1}
+.bxe-turns p{margin:3px 0 0;font-size:var(--fs-11);line-height:1.75;color:var(--t);white-space:pre-wrap;overflow-wrap:anywhere}
+.bxe-turn-hd{display:flex;align-items:baseline;gap:8px;font-size:var(--fs-11)}
+.bxe-turn-hd b{font-weight:600}
+.bxe-turn-hd em{font-style:normal;font-size:var(--fs-9);color:var(--t3)}
+.bxe-turn-wait{align-items:center;font-size:var(--fs-10);color:var(--t3)}
+.bxe-sum{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--x-brand-line);border-radius:var(--x-r-card,10px);background:var(--x-brand-soft)}
+.bxe-sum h4{margin:0;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
+.bxe-sum p,.bxe-sum ul{margin:0;font-size:var(--fs-11);line-height:1.75;color:var(--t)}
+.bxe-sum ul{padding-left:18px}
+.bxe-sum .bxe-form textarea{background:var(--x-card)}
+
+/* ── 记忆弹窗 / 名册行按钮 ────────────────────────────────────────────── */
+.bxe-mem{display:flex;flex-direction:column;gap:12px;padding:16px 22px 20px;min-height:0}   /* AppDialog 不给内容区留白 */
+.bxe-mem-add{display:flex;gap:8px;align-items:center}
+.bxe-mem-list{list-style:none;margin:0;padding:0;max-height:min(46vh,420px);overflow:auto;border-top:1px solid var(--x-line)}
+.bxe-mem-list li{display:flex;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid var(--x-line);min-width:0}
+.bxe-mem-text{flex:1;min-width:0;font-size:var(--fs-11);line-height:1.6;color:var(--t);overflow-wrap:anywhere}
+.bxe-mem-list em{flex:none;font-style:normal;font-size:var(--fs-9);color:var(--t3);white-space:nowrap}
+.bxe-who-acts{display:inline-flex;align-items:center;gap:2px;margin-left:auto;flex:none}
+.bxe-who-acts + .bw-who-st{margin-left:4px}
+.bxe-who-acts .bw-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:auto;min-width:22px;padding:0 4px;gap:2px}
+.bxe-who-acts .bw-icon-btn em{font-style:normal;font-size:var(--fs-9);font-variant-numeric:tabular-nums}
+
+/* ── 卡片抽屉：派活前确认 / 等额度 / PR 检查 / 结果去处 ─────────────────── */
+.bxe-prompt-text{width:100%;font-family:var(--mono,ui-monospace,monospace);font-size:var(--fs-10);line-height:1.6}
+.bxe-wait{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;padding:8px 11px;border-radius:8px;background:var(--x-info-soft);
+  font-size:var(--fs-10);color:var(--x-info)}
+.bxe-wait > span{flex:1;min-width:0}
+.bxe-wait b{font-weight:600;font-variant-numeric:tabular-nums}
+.bxe-log{max-height:260px;overflow:auto;margin:6px 0 0;padding:8px 10px;border-radius:8px;background:var(--x-wash);
+  font-family:var(--mono,ui-monospace,monospace);font-size:var(--fs-9);line-height:1.55;color:var(--t2);white-space:pre-wrap;overflow-wrap:anywhere}
+.bx-needs > .bx-link{align-self:flex-start}
+.bxe-fb{list-style:none;margin:0;padding:0 10px;border-radius:8px;background:var(--x-card);max-height:280px;overflow:auto}
+.bxe-fb li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0;font-size:var(--fs-10)}
+.bxe-fb li + li{border-top:1px solid var(--x-line)}
+.bxe-fb b{font-weight:600}
+.bxe-fb code{font-family:var(--mono,ui-monospace,monospace);font-size:var(--fs-9);color:var(--t3);background:none;padding:0}
+.bxe-fb p{flex-basis:100%;margin:0;line-height:1.65;color:var(--t);white-space:pre-wrap;overflow-wrap:anywhere}
+.bxe-ci{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:var(--fs-10);color:var(--t2)}
+.bxe-share{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--x-line);font-size:var(--fs-10)}
+.bxe-trig-note{margin:2px 0 0;font-size:var(--fs-9);line-height:1.6}
+.bxe-trig-note .bx-link{font-size:inherit}
+
+/* ── 任务台：这段对话 → 工作单 / Bot ──────────────────────────────────── */
+.cce-tobots{display:flex;align-items:center;justify-content:flex-end;gap:4px;padding:6px 0 2px;font-size:11.5px;color:var(--x-ink-3,var(--t3))}
+.cce-tobots > span{margin-right:2px}
+.cce-tobots button{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border:1px solid var(--x-line,var(--b));border-radius:999px;
+  background:var(--x-card,var(--bg1));font:inherit;font-size:11.5px;color:var(--t2);cursor:pointer}
+.cce-tobots button:hover:not(:disabled){border-color:var(--x-brand-line,var(--b2));color:var(--x-brand,var(--t))}
+.cce-tobots button:disabled{opacity:.5;cursor:default}
+
+/* ── 额度预估 ─────────────────────────────────────────────────────────── */
+.qp-forecast{margin-top:3px;font-size:11px;color:var(--x-ink-3);line-height:1.5}
+.qp-forecast.warn{color:var(--x-warn)}
+.bw-ql-win.short b{color:var(--x-warn)}

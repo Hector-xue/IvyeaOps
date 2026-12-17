@@ -168,3 +168,15 @@ export function shortWhy(p: QuotaProvider): string {
     default: return "读不到";
   }
 }
+
+/** 额度预估一句话（ADR-0084）：「照现在的用法 约 14:30 用完，重置前不够」。没有预估返回空串。 */
+export function forecastText(w: Pick<QuotaWindow, "forecast" | "used_pct">, now = Date.now() / 1000): string {
+  const f = w.forecast;
+  if (!f || w.used_pct >= 100) return "";
+  const left = f.exhaust_at - now;
+  if (left <= 0) return "";
+  if (f.enough === true) return `照现在的用法（每小时约 ${f.rate_per_h.toFixed(0)}%），重置前够用`;
+  const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60);
+  const span = h >= 24 ? `${Math.floor(h / 24)} 天后` : h ? `${h} 小时 ${m} 分后` : `${Math.max(1, m)} 分钟后`;
+  return `照现在的用法约 ${span}用完（${clock(f.exhaust_at).slice(6)}）${f.enough === false ? "，重置前不够" : ""}`;
+}

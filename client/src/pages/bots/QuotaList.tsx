@@ -6,7 +6,7 @@
 import { Link } from "react-router-dom";
 import ProviderMark from "../../components/quota/ProviderMark";
 import { useQuota } from "../../components/quota/useQuota";
-import { accountWindows, levelOf, money, windowShort } from "../../components/quota/format";
+import { accountWindows, forecastText, levelOf, money, windowShort } from "../../components/quota/format";
 import type { QuotaWindow } from "../../api/quota";
 
 /** 窗口名压短：「本周 · Gemini Models」→「本周」（全名放悬停提示里） */
@@ -26,7 +26,8 @@ export default function QuotaList({ max = 6 }: { max?: number }) {
             <span className="bw-ql-name">{p.label}</span>
             <span className="bw-ql-wins">
               {p.status === "ok" ? accountWindows(p.windows).slice(0, 2).map((w) => (
-                <span key={w.key} className={"bw-ql-win " + levelOf(w.left_pct, thresholds)} title={`${windowShort(w)} 已用 ${Math.round(w.used_pct)}%`}>
+                <span key={w.key} className={"bw-ql-win " + levelOf(w.left_pct, thresholds) + (w.forecast?.enough === false ? " short" : "")}
+                  title={`${windowShort(w)} 已用 ${Math.round(w.used_pct)}%` + (forecastText(w) ? `\n${forecastText(w)}` : "")}>
                   <em>{short(w)}</em>
                   <span className="bw-ql-bar"><i style={{ width: `${Math.min(100, Math.max(0, w.used_pct))}%` }} /></span>
                   <b>{Math.round(w.used_pct)}%</b>

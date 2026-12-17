@@ -43,6 +43,7 @@ import "./styles/brand-logo.css";
 import "./styles/artifact-preview.css";
 import "./styles/bots.css";
 import "./styles/bots-flow.css";
+import "./styles/bots-extras.css";
 import "./styles/brain-providers.css";
 import "./styles/console-rail-report.css";
 import { applyAppearance } from "./lib/appearance";

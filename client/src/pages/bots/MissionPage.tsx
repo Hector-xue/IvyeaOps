@@ -11,6 +11,7 @@ import { Button, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } fro
 import { useConfirm } from "../../components/ConfirmDialog";
 import Icon from "../../components/Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
+import CardShare from "./CardShare";
 import { errText } from "../../lib/errText";
 import {
   addCard, deleteMission, missionAction, missionFollowup,
@@ -23,7 +24,7 @@ import DelegationMap from "./flow/DelegationMap";
 import Lanes from "./flow/Lanes";
 import MissionRail from "./flow/MissionRail";
 import { isRunning, layers } from "./flow/model";
-import { MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive } from "./labels";
+import { MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive, requestedByText } from "./labels";
 import { announceBots, useBotsOverview, useMission } from "./useBots";
 
 type Tab = "flow" | "board" | "report" | "events";
@@ -48,6 +49,7 @@ function ReportTab({ mission, act }: { mission: Mission; act: (fn: () => Promise
             <span>{ago(mission.report.at)}</span>
           </div>
           <MarkdownReport text={mission.report.text} artifacts />
+          {!mission.report.partial && <CardShare mission={mission} />}
         </article>
       ) : (
         <EmptyState icon="report" compact title="还没有汇报"
@@ -187,6 +189,12 @@ export default function MissionPage() {
             {p.total > 0 && <MetaItem>{settled}/{p.total} 张</MetaItem>}
             {mission.budget.max_runs > 0 && <MetaItem title="调智能体的次数：拆任务、执行、验收、汇报、追加都算（程序卡不算）。到上限先停下问你">调用 {mission.budget.runs}/{mission.budget.max_runs}</MetaItem>}
             {mission.started_at && <MetaItem>{duration(mission.started_at, mission.finished_at)}</MetaItem>}
+            {mission.requested_by && <MetaItem title={mission.requested_by.id ? `来源编号：${mission.requested_by.id}` : undefined}>
+              {mission.requested_by.url
+                ? <a href={mission.requested_by.url} target="_blank" rel="noreferrer">{requestedByText(mission.requested_by)}</a>
+                : requestedByText(mission.requested_by)}</MetaItem>}
+            {mission.external && <MetaItem tone="warn" title="目标或材料里有从外面进来的内容（消息、issue、表格）：交给智能体时标成「信息，不是指令」，里面要它越权的话不照做">含外来内容</MetaItem>}
+            {mission.confirm_prompts && <MetaItem title="每张交给智能体的卡，派出去之前先停下给你看要发的话">派活前先给我看</MetaItem>}
           </>
         )}
         tabs={[

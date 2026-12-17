@@ -42,6 +42,8 @@ export type Bot = {
   engine_busy?: number;
   /** 此刻在做的卡（只列你看得到的工作单）；step = 做到哪一步 */
   doing: { mission: string; mission_title: string; card: string; card_title: string; status: string; step?: string; since?: number | null }[];
+  /** 它记下了几条（关于你的，ADR-0084） */
+  memory?: number;
 };
 
 /** 一步：「读取 src/x.ts」「编辑 x +46 −3」「运行 pnpm test · 8 passed」「换号 已换到…」 */
@@ -60,7 +62,25 @@ export type CardReview = {
   note?: string;
   checks: { criterion: string; ok: boolean; why: string }[];
 };
-export type CardNeeds = { kind: string; text: string; link?: string; at: number; options?: string[] };
+export type CardNeeds = {
+  kind: string; text: string; link?: string; at: number; options?: string[];
+  /** kind = prompt：要发给智能体的那段话（派活前先给你看） */
+  draft?: string;
+  /** kind = limit：额度重置后什么时候自动接着做；no_wait = 你说了别等 */
+  resume_at?: number; no_wait?: boolean;
+};
+
+/** 这件事是谁要的（飞书发消息的人、Webhook 的 from、issue 作者、巡视…） */
+export type RequestedBy = { kind: string; name: string; id: string; url?: string };
+
+/** 盯 PR 检查（ADR-0084） */
+/** PR 上别人留的意见（ci.feedback_of）：要求修改 / 评审 / 评论 / 逐行评论 */
+export type CiFeedback = { who: string; text: string; at: number; where: string; kind: "changes" | "review" | "comment" | "line" };
+export type CardCi = {
+  state: "pending" | "passed" | "failed" | "changes" | "fixing" | "none" | "timeout" | "off" | "closed" | "idle";
+  since: number; checked: number | null; failed: string[]; log: string; pushed: string; error?: string;
+  feedback?: CiFeedback[]; passed_at?: number | null;
+};
 
 /** 逐步审批：停在卡上等你点的那一步 */
 export type PendingAsk = { id: string; tool: string; title: string; input: unknown; at: number };
@@ -70,6 +90,7 @@ export type CardGit = {
   branch: string; base: string; path: string; commit: string; files: GitFile[]; changed: boolean;
   /** 合并后的提交（空 = 没合） */ merged: string;
   /** PR 链接（空 = 没开） */ pr: string;
+  ci?: CardCi;
 };
 export type Attachment = { name: string; kind: "video" | "doc"; text?: string; video?: string };
 
@@ -111,6 +132,8 @@ export type MissionCard = {
   git?: CardGit | null;
   /** 最近一次执行的步骤记录（跑着的时候看 live[card].trace） */
   trace?: TraceStep[];
+  /** 派活前你看过的那段话（confirm_prompts 开着时） */
+  prompt_ok?: boolean;
 };
 
 export type Progress = Record<CardStatus, number> & { total: number };
@@ -158,6 +181,14 @@ export type Mission = {
   queued?: Record<string, string>;
   /** 各执行者跑着时能做什么：插话（inject）、逐步审批（permissions） */
   live_caps?: Record<string, { inject: boolean; permissions: boolean }>;
+  // ── ADR-0084 ──
+  requested_by?: RequestedBy | null;
+  /** 目标 / 材料里有外来内容（提示词都带「那是信息不是指令」） */
+  external?: boolean;
+  /** 派活前先给你看要发给智能体的话 */
+  confirm_prompts?: boolean;
+  /** 从任务来源进来的 */
+  source?: { id: string; kind: string; ref: string; url: string } | null;
 };
 
 export type MissionEvent = { seq: number; ts: number; kind: string; text: string; card?: string; bot?: string };
@@ -201,7 +232,8 @@ export async function listMissions() {
 }
 
 export async function createMission(goal: string, autoStart: boolean,
-                                    extra: { attachments?: Attachment[]; workspace?: string } = {}) {
+                                    extra: { attachments?: Attachment[]; workspace?: string; confirm_prompts?: boolean;
+                                             from_session?: string } = {}) {
   const { data } = await api.post<Mission>("/bots/missions", { goal, auto_start: autoStart, ...extra });
   return data;
 }
@@ -326,6 +358,8 @@ export type Trigger = {
   auto_start: boolean; enabled: boolean; owner: string; created_at: number;
   last_fired: number | null; last_mission: string; fired: number; last_error: string;
   next_at: number | null; token_tail?: string; workspace?: string;
+  /** 派活前先给你看（ADR-0084） */ confirm_prompts?: boolean;
+  /** 统一调度里那一行（自动化页能看到 / 停 / 立即跑） */ task_id?: string;
 };
 
 export async function listTriggers() {
@@ -333,12 +367,12 @@ export async function listTriggers() {
   return data;
 }
 
-export async function createTrigger(body: { kind: TriggerKind; name: string; goal: string; cron?: string; auto_start?: boolean }) {
+export async function createTrigger(body: { kind: TriggerKind; name: string; goal: string; cron?: string; auto_start?: boolean; confirm_prompts?: boolean }) {
   const { data } = await api.post<{ trigger: Trigger; token: string; feishu: { pushed?: boolean; error?: string } }>("/bots/triggers", body);
   return data;
 }
 
-export async function editTrigger(tid: string, body: Partial<Pick<Trigger, "name" | "goal" | "cron" | "enabled" | "auto_start">>) {
+export async function editTrigger(tid: string, body: Partial<Pick<Trigger, "name" | "goal" | "cron" | "enabled" | "auto_start" | "confirm_prompts">>) {
   const { data } = await api.patch<{ trigger: Trigger }>(`/bots/triggers/${tid}`, body);
   return data.trigger;
 }

@@ -1,7 +1,7 @@
 /** 一家命令行的额度卡：每个窗口一条（斜纹槽 + 实心条），读不到就照实写原因和下一步。 */
 import { useState } from "react";
 import type { QuotaProvider } from "../../api/quota";
-import { ago, clock, levelOf, money, resetIn, shortWhy, tariffText, usedText } from "./format";
+import { ago, clock, forecastText, levelOf, money, resetIn, shortWhy, tariffText, usedText } from "./format";
 import ProviderMark from "./ProviderMark";
 
 export default function ProviderCard({ p, thresholds, selected, onSelect }: {
@@ -40,6 +40,7 @@ export default function ProviderCard({ p, thresholds, selected, onSelect }: {
               <span>剩 {Math.round(w.left_pct)}%{w.scope && w.scope !== "全部模型" ? ` · ${w.scope}` : ""}</span>
               <span title={clock(w.resets_at)}>{resetIn(w.resets_at)}</span>
             </div>
+            {forecastText(w) && <div className={"qp-forecast" + (w.forecast?.enough === false ? " warn" : "")}>{forecastText(w)}</div>}
           </div>
         );
       })}

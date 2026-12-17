@@ -2,21 +2,27 @@
  * Bot 中控台总览：说一句目标开新工作单（可附视频 / 文档、可指定代码仓库、可 @ 点名谁来做）·
  * 全部工作单（卡片：进度环、此刻在做的那一步、等你几件）· 右边「此刻」每家 Bot 在干什么（分身挂在它的引擎下面）·
  * 自动触发（定时 / Webhook / 飞书）· 底部各家额度。
+ * 页签（ADR-0084）：工作单 · 巡视 · 任务来源 · 群聊讨论；「此刻」每家 Bot 可以看它记下的、和它对话。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Switch } from "../../components/ds";
 import Icon from "../../components/Icon";
 import { createMission, type Attachment, type Bot, type MissionSummary } from "../../api/bots";
+import { openBotHome } from "../../api/botsExtras";
 import { fmtClock, isVideoFile, uploadVideo, waitVideo } from "../../api/media";
 import { ivyeaSessionFile } from "../../api/ivyeaKnowledge";
 import { useAuth } from "../../App";
 import { errText } from "../../lib/errText";
 import BotMark from "./BotMark";
 import MentionInput, { type MentionInputHandle } from "./MentionInput";
+import DiscussPanel from "./DiscussPanel";
+import MemoryDialog from "./MemoryDialog";
+import PatrolPanel from "./PatrolPanel";
 import PersonaDialog from "./PersonaDialog";
 import QuotaList from "./QuotaList";
 import Ring from "./Ring";
+import SourcesPanel from "./SourcesPanel";
 import TriggersPanel from "./TriggersPanel";
 import { MISSION_STATUS, ago, duration, isActive } from "./labels";
 import { botState, rosterTree } from "./rosterOrder";
@@ -35,6 +41,7 @@ function Composer({ roster }: { roster: Bot[] }) {
   const [params, setParams] = useSearchParams();
   const [goal, setGoal] = useState("");
   const [auto, setAuto] = useState(false);
+  const [confirmPrompts, setConfirmPrompts] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [mats, setMats] = useState<Mat[]>([]);
@@ -78,7 +85,7 @@ function Composer({ roster }: { roster: Bot[] }) {
     try {
       const attachments: Attachment[] = mats.map((m) => (m.kind === "video"
         ? { kind: "video", name: m.name, video: m.video } : { kind: "doc", name: m.name, text: m.text }));
-      const m = await createMission(goal.trim(), auto, { attachments, workspace: workspace.trim() });
+      const m = await createMission(goal.trim(), auto, { attachments, workspace: workspace.trim(), confirm_prompts: confirmPrompts });
       announceBots();
       if (wantNew) setParams({}, { replace: true });
       nav(`/bots/${m.id}`);
@@ -136,6 +143,10 @@ function Composer({ roster }: { roster: Bot[] }) {
           <Switch checked={auto} onChange={setAuto} />
           <span>拆完直接开始（不用我先看白板）</span>
         </label>
+        <label className="bx-auto" title="每张交给智能体的卡，派出去之前先停下给你看要发的那段话，可以改了再发">
+          <Switch checked={confirmPrompts} onChange={setConfirmPrompts} />
+          <span>派活前先给我看</span>
+        </label>
         <Button kind="primary" icon="bots" disabled={busy || pending || goal.trim().length < 4} onClick={() => void submit()}
           title={pending ? "材料还在处理，等它好了再开" : ""}>
           {busy ? "正在开…" : "拆任务"}
@@ -146,8 +157,20 @@ function Composer({ roster }: { roster: Bot[] }) {
 }
 
 /** 「此刻」：每家 Bot 一行 —— 头像、名字、在做哪张卡的哪一步、做了多久；分身缩进挂在引擎下面 */
-function BotWall({ roster, isAdmin, onPersona }: { roster: Bot[]; isAdmin: boolean; onPersona: (b: Bot | null) => void }) {
+function BotWall({ roster, isAdmin, onPersona, onMemory }: {
+  roster: Bot[]; isAdmin: boolean; onPersona: (b: Bot | null) => void; onMemory: (b: Bot) => void;
+}) {
   const nav = useNavigate();
+  const [homeErr, setHomeErr] = useState("");
+  const chat = async (b: Bot) => {
+    setHomeErr("");
+    try {
+      const h = await openBotHome(b.id);
+      nav(`/console?session=${encodeURIComponent(h.session_id)}`);
+    } catch (e) {
+      setHomeErr(errText(e, "开不了对话"));
+    }
+  };
   const agents = roster.filter((b) => b.kind === "agent" && !b.persona && b.enabled && b.ready);
   return (
     <div className="bw-wall">
@@ -166,6 +189,16 @@ function BotWall({ roster, isAdmin, onPersona }: { roster: Bot[]; isAdmin: boole
                   <button type="button" className="bw-icon-btn" aria-label={`改分身 ${b.label}`} onClick={() => onPersona(b)}>
                     <Icon name="edit" size={12} />
                   </button>
+                )}
+                {b.kind === "agent" && (
+                  <span className="bxe-who-acts">
+                    <button type="button" className="bw-icon-btn" aria-label={`${b.label} 记下的`} title={`记下的（${b.memory || 0} 条）`}
+                      onClick={() => onMemory(b)}><Icon name="brain" size={12} />{b.memory ? <em>{b.memory}</em> : null}</button>
+                    {b.ready && b.enabled && (
+                      <button type="button" className="bw-icon-btn" aria-label={`和 ${b.label} 对话`} title="和它对话（任务台里你和它的固定会话）"
+                        onClick={() => void chat(b)}><Icon name="comment" size={12} /></button>
+                    )}
+                  </span>
                 )}
                 <span className={"bw-who-st " + state}>
                   {state === "busy" ? <i className="bxs-dot info pulse" /> : <i className={"bxs-dot " + (state === "idle" ? "good" : state === "bad" ? "bad" : "neutral")} />}
@@ -187,6 +220,7 @@ function BotWall({ roster, isAdmin, onPersona }: { roster: Bot[]; isAdmin: boole
           </article>
         );
       })}
+      {homeErr && <Notice tone="bad">{homeErr}</Notice>}
       {agents.length < 2 && (
         <p className="bw-wall-note">
           {agents.length === 1 ? `只有 ${agents[0].label} 一家能用：拆任务时它会按需建分身分工，验收换个角色、新开上下文做，不算另一家独立验收。`
@@ -242,10 +276,20 @@ function MissionGrid({ items }: { items: MissionSummary[] }) {
   );
 }
 
+type HomeTab = "work" | "patrol" | "sources" | "discuss";
+const TAB_OF: Record<string, HomeTab> = { patrol: "patrol", sources: "sources", discuss: "discuss", auto: "work", work: "work" };
+
 export default function BotsHome() {
   const { missions, roster, err } = useBotsOverview(5000);
   const { role } = useAuth();
   const [persona, setPersona] = useState<Bot | null | undefined>(undefined);
+  const [memBot, setMemBot] = useState<Bot | null>(null);
+  const [params, setParams] = useSearchParams();
+  const tab: HomeTab = TAB_OF[params.get("tab") || ""] || "work";
+  const setTab = (t: HomeTab) => setParams(t === "work" ? {} : { tab: t }, { replace: true });
+  useEffect(() => {
+    if (params.get("tab") === "auto") document.getElementById("bot-triggers")?.scrollIntoView({ block: "start" });
+  }, [params, missions]);
   const stats = useMemo(() => {
     const ms = missions || [];
     return {
@@ -269,22 +313,38 @@ export default function BotsHome() {
             <MetaItem tone={stats.ready ? "good" : "bad"}>{stats.ready} 家智能体可用</MetaItem>
           </>
         )}
+        tabs={[
+          { key: "work", label: "工作单", badge: stats.needs || undefined },
+          { key: "patrol", label: "巡视" },
+          { key: "sources", label: "任务来源" },
+          { key: "discuss", label: "群聊讨论" },
+        ]}
+        tab={tab}
+        onTab={setTab}
       />
       {err && <Notice tone="bad">{err}</Notice>}
       <div className="bx-home">
         <div className="bx-home-main">
-          <Composer roster={roster || []} />
-          <Card title="工作单" flush>
-            {missions ? <MissionGrid items={missions} /> : <div className="bx-loading">读取中…</div>}
-          </Card>
-          <TriggersPanel />
+          {tab === "work" && (
+            <>
+              <Composer roster={roster || []} />
+              <Card title="工作单" flush>
+                {missions ? <MissionGrid items={missions} /> : <div className="bx-loading">读取中…</div>}
+              </Card>
+              <div id="bot-triggers"><TriggersPanel /></div>
+            </>
+          )}
+          {tab === "patrol" && <PatrolPanel roster={roster || []} focus={params.get("s") || ""} />}
+          {tab === "sources" && <SourcesPanel />}
+          {tab === "discuss" && <DiscussPanel roster={roster || []} />}
         </div>
         <Card className="bx-home-side" title="此刻">
-          {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} /> : <div className="bx-loading">读取中…</div>}
+          {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : <div className="bx-loading">读取中…</div>}
           <div className="bw-side-quota"><QuotaList /></div>
         </Card>
       </div>
       {persona !== undefined && roster && <PersonaDialog bot={persona} roster={roster} onClose={() => setPersona(undefined)} />}
+      {memBot && <MemoryDialog bot={memBot} onClose={() => setMemBot(null)} />}
     </div>
   );
 }

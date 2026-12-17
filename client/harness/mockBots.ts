@@ -8,6 +8,8 @@
  * 工作台重设计（ADR-0082）：名册带两个分身（中控自建的「审查员」、你建的「文案」，都跑在 IvyeaAgent 上）；
  * 卡片带步骤记录（trace），在跑的两张同时出步骤（并排视图），其中一张中途换过号。
  */
+import { botsExtrasMock, memoryCount, resetExtras } from "./mockBotsExtras";
+
 const now = () => Date.now() / 1000;
 const T0 = now() - 1800;
 
@@ -47,6 +49,8 @@ const TEMPLATES = [
   { key: "tester", name: "测试验证员", role: "跑测试、复现问题、核对改动", brief: "先跑再说，报告里写清命令和输出" },
   { key: "researcher", name: "调研员", role: "查资料、取数据、整理出处", brief: "每条结论带出处；查不到就说查不到" },
   { key: "writer", name: "文案", role: "写结论、报告和对外文字", brief: "短句，先结论后依据" },
+  { key: "rootcause", name: "根因分析员", role: "从现象倒推原因，给能验证的假设", brief: "先列证据再下判断；每个假设写怎么验证" },
+  { key: "patroller", name: "运营巡检员", role: "定时看店铺和广告数据，挑出该处理的", brief: "只报异常和变化，附数字；不改任何东西" },
 ];
 
 /** 一步（和后端 agent_backends/steps.describe 一个形状） */
@@ -197,6 +201,34 @@ function mkCode() {
       asks: [{ id: "p1", tool: "Bash", title: "运行 npx vitest run tests/price.test.ts", input: { command: "npx vitest run tests/price.test.ts" }, at: now() - 20 }] } } };
 }
 
+/** ADR-0084：派活前先给你看 / 撞额度等重置 / PR 检查没过 */
+function mkExtras() {
+  const prompt = card({ title: "写否词清单", goal: "按搜索词报告列出该否的词", assignee: "claude", status: "needs_you",
+    needs: { kind: "prompt", text: "这张要交给 Claude Code 了。下面是要发给它的话，看过可以照原样发，也可以改了再发。", at: now() - 60,
+      draft: "你在 Bot 工作台里做一张任务卡。\n\n## 目标\n按搜索词报告列出该否的词\n\n## 验收标准\n- 点击 ≥15 且 0 单\n- 附花费" } });
+  const wait = card({ title: "汇总竞品价格", goal: "把 5 个竞品价格整理成表", assignee: "codex", status: "needs_you", attempts: 1,
+    needs: { kind: "limit", text: "Codex 撞到额度上限了（5 小时窗口）。", at: now() - 300, resume_at: now() + 5400 } });
+  const ci = card({ title: "修价格带边界", goal: "band(60) 应返回 mid", assignee: "claude", status: "needs_you", attempts: 1, write: true, write_ok: true,
+    git: { branch: "bot/m0000000005/c-ci", base: "main", path: "/tmp/wt/c-ci", commit: "c0ffee1234", changed: true, merged: "",
+      pr: "https://github.com/example/demo-repo/pull/9", files: [{ path: "src/price.ts", add: 1, del: 1, binary: false }],
+      ci: { state: "failed", since: now() - 900, checked: now() - 60, failed: ["test (ubuntu)"], pushed: "c0ffee1234",
+        log: "FAIL tests/price.test.ts > band > 60 是 mid\nAssertionError: expected 'high' to be 'mid'" } },
+    needs: { kind: "ci", text: "PR 的检查没过：test (ubuntu)。", at: now() - 60, link: "https://github.com/example/demo-repo/pull/9" },
+    summary: "改了 band 的边界判断。" });
+  const rv = card({ title: "导出带表头", goal: "CSV 导出加表头", assignee: "codex", status: "needs_you", attempts: 1, write: true, write_ok: true,
+    git: { branch: "bot/m0000000005/c-rv", base: "main", path: "/tmp/wt/c-rv", commit: "beef5678", changed: true, merged: "",
+      pr: "https://github.com/example/demo-repo/pull/10", files: [{ path: "src/export.ts", add: 6, del: 0, binary: false }],
+      ci: { state: "changes", since: now() - 7200, checked: now() - 60, failed: [], pushed: "beef5678", log: "", passed_at: now() - 3600,
+        feedback: [{ who: "amy", text: "", at: now() - 600, where: "", kind: "changes" },
+                   { who: "amy", text: "金额列要保留两位小数", at: now() - 590, where: "src/export.ts:42", kind: "line" }] } },
+    needs: { kind: "ci", text: "PR 上有 2 条新的评审意见（amy）。可以让它照意见改好再推，或者自己去看。", at: now() - 60,
+      link: "https://github.com/example/demo-repo/pull/10" }, summary: "导出加了表头。" });
+  return { id: "m0000000005", title: "广告否词与价格带", goal: "排查否词、修价格带边界", owner: "ad***@example.com", status: "needs_you", error: "", plan_note: "",
+    cards: [prompt, wait, ci, rv], report: null, followups: [], budget: { max_runs: 12, runs: 3 }, needs: null, confirm_prompts: true, external: true,
+    requested_by: { kind: "github", name: "octocat", id: "42", url: "https://github.com/example/demo-repo/issues/42" },
+    created_at: T0 - 600, updated_at: T0 - 400, started_at: T0 - 500, finished_at: null, live: {} };
+}
+
 const TRIGGERS: any[] = [];
 function resetTriggers() {
   TRIGGERS.length = 0;
@@ -220,8 +252,9 @@ export function botsExtraMock(full: string, method: string, body: any): unknown 
 const S: { missions: any[]; events: Record<string, any[]> } = { missions: [], events: {} };
 function reset() {
   seq = 0;
-  S.missions = [mkMain(), mkDone(), mkDraft(), mkCode()];
+  S.missions = [mkMain(), mkDone(), mkDraft(), mkCode(), mkExtras()];
   resetTriggers();
+  resetExtras();
   resetPersonas();
   const m = S.missions[0];
   S.events = {
@@ -265,12 +298,22 @@ function event(m: any, text: string, cid?: string) {
   list.push({ seq: list.length + 1, ts: now(), kind: "note", text, card: cid });
 }
 
+/** 新建一张工作单（目标框、巡视建议、讨论结论都走这里）：1.5 秒后拆好 */
+function newMission(goal: string, extra: any = {}, autoStart = false) {
+  const m: any = { ...mkDraft(), id: "m" + String(Date.now()).slice(-10), title: String(goal).slice(0, 14), goal, status: "planning", cards: [], ...extra };
+  S.missions.unshift(m);
+  setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = autoStart ? "running" : "draft"; event(m, "拆好了 3 张卡"); }, 1500);
+  return view(m);
+}
+
 /** 返回 undefined = 不归这里管 */
 export function botsMock(full: string, method: string, body: any): unknown {
   if (!full.startsWith("/bots/")) return undefined;
   const [path, qs] = full.split("?");
   const q = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean); // bots, missions, mid, cards, cid, x
+  const ex = botsExtrasMock(path, method, body, newMission);
+  if (ex !== undefined) return ex;
   if (parts[1] === "roster") {
     const busy: Record<string, number> = {};
     const doing: Record<string, any[]> = {};
@@ -281,11 +324,18 @@ export function botsMock(full: string, method: string, body: any): unknown {
       (doing[c.assignee] ||= []).push({ mission: m.id, mission_title: m.title, card: c.id, card_title: c.title, status: c.status,
         step: last ? `${last.label} ${last.target}` : m.live?.[c.id]?.step || "", since: c.started_at });
     }
-    return { bots: [...ROSTER, ...personaRows()].map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [] })) };
+    return { bots: [...ROSTER, ...personaRows()].map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [],
+      memory: b.kind === "agent" ? memoryCount(b.id) : 0 })) };
   }
   if (parts[1] === "personas") {
     if (parts[2] === "templates") return { templates: TEMPLATES, max: 12 };
     const pp = PERSONAS.find((x) => x.id === parts[2]);
+    if (parts[2] === "from-draft") {
+      const n = { id: "p-" + Date.now().toString(36), label: body.name, role: body.role || "", brief: body.brief || "", engine: body.engine || "",
+        created_by: "you", auto: false, created_at: now() };
+      PERSONAS.push(n);
+      return { persona: { ...n, name: n.label } };  // 后端分身记录叫 name（personas.create）
+    }
     if (method === "post") {
       const n = { id: "p-" + Date.now().toString(36), label: body.name, role: body.role || "", brief: body.brief || "", engine: body.engine || "",
         created_by: "you", auto: false, created_at: now() };
@@ -316,10 +366,8 @@ export function botsMock(full: string, method: string, body: any): unknown {
   if (parts[1] !== "missions") return {};
   if (parts.length === 2) {
     if (method === "post") {
-      const m = { ...mkDraft(), id: "m" + String(Date.now()).slice(-10), title: String(body.goal).slice(0, 14), goal: body.goal, status: "planning", cards: [] };
-      S.missions.unshift(m);
-      setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = body.auto_start ? "running" : "draft"; event(m, "拆好了 3 张卡"); }, 1500);
-      return view(m);
+      return newMission(body.goal, { confirm_prompts: !!body.confirm_prompts, attachments: body.attachments || [],
+        requested_by: body.from_session ? { kind: "console", name: "任务台" } : null }, !!body.auto_start);
     }
     return { items: S.missions.map(summary) };
   }
@@ -331,6 +379,7 @@ export function botsMock(full: string, method: string, body: any): unknown {
     return view(m);
   }
   const sub = parts[3];
+  if (sub === "knowledge") return { ok: true, title: `Bot 工作单：${m.title}` };
   if (sub === "events") {
     const after = Number(q.get("after") || 0);
     const list = S.events[m.id] || [];
@@ -354,6 +403,10 @@ export function botsMock(full: string, method: string, body: any): unknown {
       Object.assign(c, body);
       return touch();
     }
+    if (act === "prompt") { c.needs = null; c.status = "ready"; c.prompt_ok = true; event(m, body.text ? "你改了要发的话，派出去了" : "你看过，照原样派出去了", c.id); return touch(); }
+    if (act === "stop-waiting") { c.needs = { ...c.needs, no_wait: true, resume_at: null }; event(m, "你说别等额度了", c.id); return touch(); }
+    if (act === "ci-fix") { c.needs = null; c.status = "ready"; c.git.ci = { ...c.git.ci, state: "fixing" }; event(m, "照失败日志修", c.id); return touch(); }
+    if (act === "ci-stop") { c.needs = null; c.status = "done"; c.git.ci = { ...c.git.ci, state: "off" }; return touch(); }
     if (act === "approve") { c.write_ok = true; c.status = "ready"; c.needs = null; event(m, "你批准了写文件", c.id); return touch(); }
     if (act === "reply") {
       if (body.text && body.action !== "answer") c.notes.push({ text: body.text, at: now() });

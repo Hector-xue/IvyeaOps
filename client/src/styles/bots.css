@@ -134,7 +134,7 @@
 .bx-live{margin:7px 0 0;max-height:220px;overflow:auto;padding:8px 10px;border-radius:6px;background:var(--bg2);
   font-family:'JetBrains Mono',Consolas,monospace;font-size:var(--fs-10);line-height:1.6;color:var(--t2);white-space:pre-wrap;word-break:break-word}
 .bx-result{max-height:260px;overflow:hidden;position:relative;font-size:var(--fs-11)}
-.bx-result:not(.full)::after{content:"";position:absolute;inset:auto 0 0 0;height:48px;background:linear-gradient(transparent,var(--bg))}
+.bx-result.clipped:not(.full)::after{content:"";position:absolute;inset:auto 0 0 0;height:48px;background:linear-gradient(transparent,var(--bg))}
 .bx-result.full{max-height:none}
 
 .bx-files{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
