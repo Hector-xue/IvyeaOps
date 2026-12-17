@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core.errors import ServiceError
 
-from . import registry
+from . import forecast, registry
 from .model import failure
 
 logger = logging.getLogger("ivyea.services.quota")
@@ -31,7 +31,10 @@ DEFAULT_THRESHOLDS = (20, 10, 5)
 NOTIFY_EVENT = "quota.low"
 
 _lock = asyncio.Lock()
-_state: Dict[str, Any] = {"snapshots": {}, "refreshed_at": 0.0, "next_at": 0.0, "alerted": {}, "loaded": False}
+_state: Dict[str, Any] = {"snapshots": {}, "refreshed_at": 0.0, "next_at": 0.0, "alerted": {}, "history": {},
+                          "loaded": False}
+#: 落盘的键（history = 额度预估用的样本，见 forecast.py）
+_PERSIST = ("snapshots", "refreshed_at", "alerted", "history")
 _last_manual = 0.0
 
 
@@ -86,7 +89,7 @@ def _load() -> None:
     _state["loaded"] = True
     try:
         data = json.loads(_path().read_text(encoding="utf-8"))
-        for k in ("snapshots", "refreshed_at", "alerted"):
+        for k in _PERSIST:
             if k in data:
                 _state[k] = data[k]
     except FileNotFoundError:
@@ -98,7 +101,7 @@ def _load() -> None:
 def _save() -> None:
     try:
         tmp = _path().with_suffix(".tmp")
-        tmp.write_text(json.dumps({k: _state[k] for k in ("snapshots", "refreshed_at", "alerted")}, ensure_ascii=False),
+        tmp.write_text(json.dumps({k: _state[k] for k in _PERSIST}, ensure_ascii=False),
                        encoding="utf-8")
         tmp.replace(_path())
     except OSError as exc:
@@ -141,12 +144,37 @@ async def refresh(ids: Optional[List[str]] = None, *, manual: bool = False) -> D
         results = await asyncio.gather(*(_one(i) for i in targets))
         for snap in results:
             _state["snapshots"][snap["id"]] = snap
+            _remember(snap)
         _state["refreshed_at"] = time.time()
         fresh = _new_alerts()
         _save()
     for title, body, level in fresh:
         await _notify(title, body, level)
     return view()
+
+
+def _remember(snap: Dict[str, Any]) -> None:
+    """额度预估的样本：每个窗口记一笔（读失败的不记）。"""
+    if snap.get("status") != "ok":
+        return
+    hist = _state.setdefault("history", {})
+    for w in snap.get("windows") or []:
+        k = forecast.key(snap["id"], w["key"])
+        hist[k] = forecast.record(hist.get(k), float(w.get("used_pct") or 0), w.get("resets_at"),
+                                  float(snap.get("fetched_at") or time.time()))
+
+
+def _with_forecast(row: Dict[str, Any]) -> Dict[str, Any]:
+    if not row.get("windows"):
+        return row
+    hist = _state.get("history") or {}
+    at = float(row.get("fetched_at") or time.time())
+    wins = []
+    for w in row["windows"]:
+        f = forecast.predict(hist.get(forecast.key(row["id"], w["key"])), float(w.get("used_pct") or 0),
+                             w.get("resets_at"), at)
+        wins.append({**w, "forecast": f})
+    return {**row, "windows": wins}
 
 
 def _crossed(left: float, levels: List[int]) -> Optional[int]:
@@ -236,7 +264,7 @@ def view() -> Dict[str, Any]:
                                       "windows": [], "left_pct": None})
         # 现在全局智能体用的就是这一家命令行：浮标优先显示它（有额度时），列表里标「在用」
         row["in_use"] = bool(p and p.agent and p.agent == in_use)
-        providers.append(row)
+        providers.append(_with_forecast(row))
     return {
         "providers": providers,
         "refreshed_at": _state["refreshed_at"],
@@ -246,6 +274,21 @@ def view() -> Dict[str, Any]:
         "interval_min": list(INTERVAL_MIN),
         "low": [{"provider": x["provider"], "key": x["window"]["key"], "threshold": x["threshold"]} for x in low_windows()],
     }
+
+
+def reset_at_for_agent(agent_id: str) -> Optional[float]:
+    """这家智能体用满了的窗口什么时候重置（取最晚的那个）。没有用满的 / 不知道返回 None。"""
+    _load()
+    for pid in registry.ids():
+        p = registry.get(pid)
+        if not p or p.agent != agent_id:
+            continue
+        snap = _state["snapshots"].get(pid) or {}
+        full = [float(w["resets_at"]) for w in snap.get("windows") or []
+                if float(w.get("used_pct") or 0) >= 99 and w.get("resets_at")]
+        if full:
+            return max(full)
+    return None
 
 
 def _agent_in_use() -> str:

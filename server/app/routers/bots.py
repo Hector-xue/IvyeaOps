@@ -27,6 +27,7 @@ class MissionBody(BaseModel):
     auto_start: bool = False
     attachments: List[AttachmentBody] = Field(default_factory=list, max_length=6)
     workspace: str = Field(default="", max_length=500)
+    confirm_prompts: bool = False
 
 
 class CardBody(BaseModel):
@@ -63,6 +64,7 @@ class TriggerBody(BaseModel):
     cron: str = Field(default="", max_length=100)
     auto_start: bool = True
     workspace: str = Field(default="", max_length=500)
+    confirm_prompts: bool = False
 
 
 class TriggerPatch(BaseModel):
@@ -71,6 +73,7 @@ class TriggerPatch(BaseModel):
     cron: Optional[str] = Field(default=None, max_length=100)
     enabled: Optional[bool] = None
     auto_start: Optional[bool] = None
+    confirm_prompts: Optional[bool] = None
 
 
 class ReplyBody(BaseModel):
@@ -101,6 +104,41 @@ def roster_set(bot_id: str, body: RosterBody, info: Dict[str, Any] = Depends(req
         from app.core.errors import ServiceError
         raise ServiceError(status_code=403, detail="只有管理员能改名册")
     return {"ok": True, "pref": svc.set_roster(bot_id, body.role, body.enabled)}
+
+
+class MemoryBody(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+
+
+@router.get("/roster/{bot_id}/memory")
+def memory_list(bot_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.memory_list(bot_id, info)
+
+
+@router.post("/roster/{bot_id}/memory")
+def memory_add(bot_id: str, body: MemoryBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.memory_add(bot_id, body.text, info)
+
+
+@router.post("/roster/{bot_id}/memory/tidy")
+def memory_tidy(bot_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.memory_tidy(bot_id, info)
+
+
+@router.delete("/roster/{bot_id}/memory")
+def memory_clear(bot_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.memory_clear(bot_id, info)
+
+
+@router.delete("/roster/{bot_id}/memory/{item_id}")
+def memory_remove(bot_id: str, item_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.memory_remove(bot_id, item_id, info)
+
+
+@router.post("/roster/{bot_id}/home")
+def open_home(bot_id: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """这个人和这个 Bot 的固定对话（任务台里的一条会话）：没有就开一条。"""
+    return svc.open_home(bot_id, info)
 
 
 class PersonaBody(BaseModel):
@@ -149,7 +187,8 @@ def missions(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any
 @router.post("/missions")
 async def mission_create(body: MissionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     return await svc.create(body.goal, info, auto_start=body.auto_start,
-                            attachments=[a.model_dump() for a in body.attachments], workspace=body.workspace)
+                            attachments=[a.model_dump() for a in body.attachments], workspace=body.workspace,
+                            confirm_prompts=body.confirm_prompts)
 
 
 @router.get("/missions/{mid}")
@@ -194,6 +233,22 @@ async def card_delete(mid: str, cid: str, info: Dict[str, Any] = Depends(require
 @router.post("/missions/{mid}/cards/{cid}/approve")
 async def card_approve(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     return await svc.approve_write(mid, cid, info)
+
+
+class PromptBody(BaseModel):
+    text: str = Field(default="", max_length=20000)
+
+
+@router.post("/missions/{mid}/cards/{cid}/prompt")
+async def card_prompt(mid: str, cid: str, body: PromptBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """派活前先给你看的那段话：放行（可带改过的版本）。"""
+    return await svc.approve_prompt(mid, cid, body.text, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/stop-waiting")
+async def card_stop_waiting(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """撞额度在等重置的卡：别等了。"""
+    return await svc.stop_waiting(mid, cid, info)
 
 
 @router.post("/missions/{mid}/cards/{cid}/reply")
@@ -261,7 +316,7 @@ def trigger_create(body: TriggerBody, info: Dict[str, Any] = Depends(require_use
     from app.services.bots import triggers
     ws = svc._workspace(body.workspace, info) if body.workspace else ""
     t, token = _trig_call(triggers.create, info, kind=body.kind, name=body.name, goal=body.goal, cron=body.cron,
-                          auto_start=body.auto_start, workspace=ws)
+                          auto_start=body.auto_start, workspace=ws, confirm_prompts=body.confirm_prompts)
     return {"trigger": t, "token": token, "feishu": _push_feishu(t, token)}
 
 
@@ -332,6 +387,59 @@ def card_file_raw(mid: str, cid: str, rel: str = Query(..., max_length=500), dow
         return FileResponse(path, media_type=mime, headers={
             **file_preview.INLINE_HEADERS, "Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name)}"})
     return FileResponse(path, media_type="application/octet-stream", filename=path.name[:200])
+
+
+# ── 巡视（ADR-0084）──────────────────────────────────────────────────────────
+
+class PatrolBody(BaseModel):
+    enabled: Optional[bool] = None
+    cron: Optional[str] = Field(default=None, max_length=100)
+    bot: Optional[str] = Field(default=None, max_length=40)
+    focus: Optional[str] = Field(default=None, max_length=600)
+    sensors: Optional[List[str]] = Field(default=None, max_length=20)
+
+
+async def _patrol_call(fn, *a):
+    import inspect
+
+    from app.core.errors import ServiceError
+    from app.services.bots import patrol
+    try:
+        r = fn(*a)
+        return await r if inspect.isawaitable(r) else r
+    except patrol.PatrolError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/patrol")
+async def patrol_view(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import patrol
+    return await _patrol_call(patrol.view, info)
+
+
+@router.put("/patrol")
+async def patrol_save(body: PatrolBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import patrol
+    await _patrol_call(patrol.save_settings, info, body.model_dump(exclude_none=True))
+    return await _patrol_call(patrol.view, info)
+
+
+@router.post("/patrol/run")
+async def patrol_run(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import patrol
+    return await _patrol_call(patrol.run_now, info)
+
+
+@router.post("/patrol/suggestions/{sid}/mission")
+async def patrol_to_mission(sid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import patrol
+    return await _patrol_call(patrol.to_mission, info, sid)
+
+
+@router.post("/patrol/suggestions/{sid}/dismiss")
+async def patrol_dismiss(sid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import patrol
+    return await _patrol_call(patrol.dismiss, info, sid)
 
 
 # 放最后：通配的 /{action} 要排在 /followup、/cards 这些具体路径后面，否则会先被它截走

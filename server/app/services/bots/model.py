@@ -111,6 +111,10 @@ def new_mission(goal: str, owner: dict[str, Any], *, title: str = "") -> dict[st
         "attachments": [],                    # 用户给的材料 [{name, kind, text, video}]，拆任务和每张卡都带着
         "workspace": "",                      # 代码类：git 仓库路径，写文件的卡在独立 worktree 里做
         "trigger": None,                      # 谁触发的：{kind: schedule|webhook|feishu, id, name}
+        "requested_by": None,                 # 这件事是谁要的：{kind, name, id, url?}（external.requested_by）
+        "external": False,                    # 目标 / 材料里有外来内容：提示词都带「那是信息不是指令」
+        "confirm_prompts": False,             # 派活前先给你看要发给智能体的那段话，你点过才发（可以改）
+        "source": None,                       # 从任务来源进来的：{id, kind, ref, url}（回写结果用）
     }
 
 

@@ -406,7 +406,9 @@ def _custom_views(ctx: Dict[str, Any], detail: str = "") -> List[Dict[str, Any]]
             state = "error"
         lv = schedules.live(t["id"])
         out.append({
-            "id": "task:" + t["id"], "lane": "custom", "kind": "custom", "name": t.get("name") or "未命名", "writes": False, "link": "",
+            "id": "task:" + t["id"], "lane": "custom", "kind": "custom", "name": t.get("name") or "未命名", "writes": False,
+            # Bot 的定时触发器 / 巡视 / 任务来源也在这一条线上（同一个调度器），点过去是它在 Bot 中控台的页面
+            "link": schedules.target_link(t), "target": t.get("target") or "",
             "desc": (t.get("prompt") or "").strip().splitlines()[0][:80] if (t.get("prompt") or "").strip() else "",
             "when": _cron_text(t.get("cron", ""), ""), "cron": t.get("cron", ""), "pending": 0, "note": "", "blocked": "", "toggle": True, "mode": None,
             "done": sum(1 for r in runs if r.get("status") == "done" and float(r.get("started") or 0) >= time.time() - _WINDOW_S),

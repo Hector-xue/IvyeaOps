@@ -21,7 +21,9 @@ from typing import Any, Callable, Optional
 from app.services import file_preview
 from app.services.agent_backends.protocol import AgentError
 from app.services.agent_backends import steps as tool_steps
-from app.services.bots import assign, gitwork, interact, personas, prompts, roster, runner, state, store, trace
+from app.services.bots import (
+    assign, external, gitwork, interact, memory, personas, prompts, roster, runner, state, store, trace, waits,
+)
 from app.services.bots.model import (
     MAX_ATTEMPTS, MAX_CARDS_NESTED, MAX_DEPTH, after_review, card_by_id, card_code, clean_deps, now,
 )
@@ -185,7 +187,9 @@ async def _git_dir(mid: str, m: dict[str, Any], c: dict[str, Any], suffix: str =
 
 
 async def _git_commit(mid: str, c: dict[str, Any], g: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    res = await asyncio.to_thread(gitwork.commit, g["path"], g["base"], f"{c['title']}（IvyeaOps Bot 工作单 {mid}）")
+    m = store.load(mid) or {}
+    msg = f"{c['title']}（IvyeaOps Bot 工作单 {mid}）{external.commit_suffix(m.get('requested_by'))}"
+    res = await asyncio.to_thread(gitwork.commit, g["path"], g["base"], msg)
     try:
         (workdir / "改动.diff").write_text(res["diff"][:gitwork.DIFF_KEEP], encoding="utf-8")
     except OSError:
@@ -236,6 +240,11 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
     if g:
         c = {**c, "git": g}
     system, prompt = prompts.exec_prompt(m, c, _upstream(m, c), workdir=str(cwd))
+    ov = c.get("prompt_override") or {}
+    if ov.get("text") and int(ov.get("attempt") or 0) == int(c.get("attempts") or 0):
+        prompt = ov["text"]                       # 派活前你看过、改过的那一版（只管那一次；返工按新情况重拼）
+    owner = m.get("owner") or {}
+    system += memory.for_prompt(owner, bot)      # 它之前记下的 + 怎么记（ADR-0084）
     asks, inbox = await _interaction(mid, c, bot)
     kw: dict[str, Any] = {}
     if asks is not None:
@@ -257,6 +266,12 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         return False
     if await _handle_marks(mid, c["id"], bot, out.text, rs, cost=(out.cost_usd, out.cost_cny)):
         return False
+    body, learned = await asyncio.to_thread(memory.absorb, owner, bot, out.text,
+                                            {"kind": "card", "mission": mid, "card": c["id"]})
+    out = runner.RunOutcome(text=body, cost_usd=out.cost_usd, cost_cny=out.cost_cny)
+    if learned:
+        state.event(mid, "note", f"{runner.label(bot)} 记下了 {len(learned)} 条：" + "；".join(x["text"][:40] for x in learned),
+                    card=c["id"])
     _save_result(workdir, out.text)
     git = await _git_commit(mid, c, g, workdir) if g else None
     outputs = store.list_outputs(mid, c["id"])
@@ -376,10 +391,16 @@ async def _agent_failed(mid: str, cid: str, bot: str, exc: AgentError, rs: list[
                 cc["status"] = "ready"
                 holder["to"] = other
             else:
-                state.mark_needs(x, cc, "limit", f"{reason}。别的智能体也接不了：{why}")
+                at = waits.plan_resume(exc.resets_at or waits.reset_from_quota(dead))
+                tail = (f"{waits.when(at)} 左右额度重置后自动接着做（不想等就改派 / 跳过）" if at
+                        else f"别的智能体也接不了：{why}")
+                state.mark_needs(x, cc, "limit", f"{reason}。{tail}", **({"resume_at": at} if at else {}))
+                holder["at"] = at
         await state.update(mid, swap)
         if holder.get("to"):
             state.event(mid, "assign", f"{roster.label_of(bot, rs)} 额度用完了，改派给 {roster.label_of(holder['to'], rs)}", card=cid)
+        elif holder.get("at"):
+            state.event(mid, "wait", f"额度用完了，{waits.when(holder['at'])} 左右重置后自动接着做", card=cid)
         else:
             state.event(mid, "needs", f"额度用完了：{reason}", card=cid)
         return

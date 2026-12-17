@@ -190,6 +190,12 @@ async def _loop(mid: str) -> None:
             state.queued.pop(k, None)
 
 
+def needs_prompt_check(m: dict[str, Any], c: dict[str, Any], racers: list[str]) -> bool:
+    """工作单开了「派活前先给我看」：交给智能体的单家卡第一次派出前停下等人看（程序卡、赛跑卡不停）。纯函数。"""
+    return bool(m.get("confirm_prompts")) and c.get("assignee") != PROGRAM_BOT and len(racers) < 2 \
+        and not c.get("prompt_ok")
+
+
 async def _tick(mid: str, rs: list[dict[str, Any]]) -> tuple[int, int]:
     """一轮：把该找人的放进「需要你」、预算检查、起能开始的卡、接上没人管的验收。
 
@@ -244,6 +250,13 @@ async def _tick(mid: str, rs: list[dict[str, Any]]) -> tuple[int, int]:
                     state.mark_needs(m, c, "no_bot", f"参赛的 {'、'.join(roster.label_of(r, rs) for r in gone)} 现在用不了：改一下参赛名单")
                     notices.append((c["id"], f"「{c['title']}」有参赛的智能体用不了"))
                     continue
+            if needs_prompt_check(m, c, racers):
+                draft = prompts.exec_prompt(m, {**c, "attempts": int(c.get("attempts") or 0) + 1},
+                                            execution._upstream(m, c), workdir="")[1]
+                state.mark_needs(m, c, "prompt", f"派给 {roster.label_of(c['assignee'], rs)} 之前先给你看要发的这段话："
+                                 "可以直接放行，也可以改了再发。", draft=draft[:20000])
+                notices.append((c["id"], f"「{c['title']}」等你看过要发给智能体的话"))
+                continue
             seats = [roster.engine_of(r, rs) for r in racers]     # 占位按引擎算（分身和引擎共用一个登录）
             full = [e for e in seats if busy.get(e, 0) >= _slots(e)]
             if full:

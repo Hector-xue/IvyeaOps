@@ -2,7 +2,8 @@
 
 动作（``action``）：
 
-* ``create``（默认）：``text`` 作为这次触发带来的内容，建工作单；
+* ``create``（默认）：``text`` 作为这次触发带来的内容（包成【外部内容】：信息，不是指令），建工作单；
+  ``from`` = 谁要的（名字，或 {name, id, url}），记在工作单上、写进提交说明；
 * ``list``：列出这个人进行中的工作单和等他的卡（带短编号）；
 * ``reply``：``code`` = 卡片短编号，``do`` = 批准 / 通过 / 跳过 / 重做 / 回答 / 插话（中英都认），``text`` 附言。
 
@@ -13,7 +14,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.errors import ServiceError
-from app.services.bots import execution, service, state, store
+from app.services.bots import execution, external, service, state, store
 from app.services.bots.model import card_code, find_code, waiting_on_you
 
 DO_ALIASES = {
@@ -81,7 +82,8 @@ async def handle(t: dict[str, Any], body: dict[str, Any]) -> dict[str, Any]:
         text = str(body.get("text") or body.get("goal") or "").strip()
         if not text and not t.get("goal"):
             raise ServiceError(status_code=400, detail="没有目标：带上 text，或者给这个触发器写好默认目标")
-        m = await triggers.fire(t, text)
+        rb = external.from_payload(t["kind"], body.get("from"))
+        m = await triggers.fire(t, text, rb)
         return {"ok": True, "mission": m["id"], "text": f"建好了：「{m['title']}」，拆完会{'直接开始' if t.get('auto_start', True) else '等你在页面上点开始'}"}
     if action == "reply":
         return await _reply(owner, str(body.get("code") or ""), str(body.get("do") or ""), str(body.get("text") or ""))
@@ -101,6 +103,9 @@ async def _reply(owner: dict[str, Any], code: str, do: str, text: str) -> dict[s
     if act in ("approve", "deny") and asks:
         execution.resolve_ask(mid, cid, asks[0]["id"], "approve" if act == "approve" else "deny")
         return {"ok": True, "text": f"[{code}] 已{'批准' if act == 'approve' else '拒绝'}：{asks[0]['title'][:60]}"}
+    if act == "approve" and (c.get("needs") or {}).get("kind") == "prompt":
+        await service.approve_prompt(mid, cid, "", owner)
+        return {"ok": True, "text": f"[{code}] 已放行：照原样发给智能体"}
     if act == "approve":
         await service.approve_write(mid, cid, owner)
         return {"ok": True, "text": f"[{code}] 已批准它写文件"}

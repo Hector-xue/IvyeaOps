@@ -35,12 +35,19 @@ CLAUDE = {"id": "claude", "label": "Claude Code", "kind": "agent", "ready": True
 @pytest.fixture(autouse=True)
 def _fresh_personas():
     """分身存在数据目录的一个文件里：每条测试从空的开始。"""
+    import shutil
+    from app.services.bots import store
+
+    def wipe_missions():            # 留下进行中的工作单会挡住后面文件的建单（每人进行中有上限）
+        for d in store.root().iterdir():
+            shutil.rmtree(d, ignore_errors=True)
     path = personas._path()
     path.unlink(missing_ok=True)
     personas._resolved.clear()
     yield
     path.unlink(missing_ok=True)
     personas._resolved.clear()
+    wipe_missions()
 
 
 def twin(pid: str, name: str, engine: str = "ivyea", role: str = "") -> dict[str, Any]:

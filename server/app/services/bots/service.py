@@ -5,17 +5,23 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from typing import Any, Optional
 
 from app.core.errors import ServiceError
 from app.services.agent_backends.protocol import AgentError
 from app.services import file_preview
-from app.services.bots import assign, execution, gitwork, personas, prompts, roster, runner, scheduler, state, store
+from app.services.bots import (
+    assign, execution, external, gitwork, home, memory, patrol, personas, prompts, roster, runner, scheduler, state, store,
+    waits,
+)
 from app.services.bots.model import (
     MAX_CARDS, MAX_RACERS, MISSION_ACTIVE, TERMINAL, budget_for, card_by_id, card_code, clean_deps,
     estimate_runs, new_card, new_mission, now, progress, waiting_on_you,
 )
+
+logger = logging.getLogger("ivyea.services.bots")
 
 #: 每个人同时进行中的工作单上限（防止一句话起十个把额度烧光）
 MAX_ACTIVE_PER_USER = 3
@@ -134,11 +140,57 @@ def get_roster(fresh: bool = False, principal: Optional[dict[str, Any]] = None) 
             doing.setdefault(b, []).append({"mission": mid, "mission_title": m["title"], "card": cid,
                                             "card_title": c["title"], "status": c["status"], "step": step[:120],
                                             "since": c.get("started_at")})
+    mem = memory.counts(principal, [b["id"] for b in rs]) if principal is not None else {}
     for b in rs:
         b["busy"] = count.get(b["id"], 0)
         b["engine_busy"] = seats.get(b.get("engine") or b["id"], 0)
         b["doing"] = doing.get(b["id"], [])
+        b["memory"] = mem.get(b["id"], 0)
     return {"bots": rs}
+
+
+# ── 记忆 / 家会话（ADR-0084）──────────────────────────────────────────────────
+
+def _known_bot(bot: str) -> None:
+    if bot not in {b["id"] for b in roster.build()}:
+        raise ServiceError(status_code=404, detail="名册里没有这一家")
+
+
+def memory_list(bot: str, principal: dict[str, Any]) -> dict[str, Any]:
+    _known_bot(bot)
+    rows = sorted(memory.items(principal, bot), key=lambda x: -float(x.get("at") or 0))
+    return {"bot": bot, "items": rows, "max": memory.MAX_ITEMS}
+
+
+def memory_add(bot: str, text: str, principal: dict[str, Any]) -> dict[str, Any]:
+    _known_bot(bot)
+    if not memory.clean(text):
+        raise ServiceError(status_code=400, detail="写一句要它记住的话")
+    memory.add(principal, bot, [text], {"kind": "manual"})
+    return memory_list(bot, principal)
+
+
+def memory_remove(bot: str, item_id: str, principal: dict[str, Any]) -> dict[str, Any]:
+    if not memory.remove(principal, bot, item_id):
+        raise ServiceError(status_code=404, detail="没有这一条")
+    return memory_list(bot, principal)
+
+
+def memory_clear(bot: str, principal: dict[str, Any]) -> dict[str, Any]:
+    memory.clear(principal, bot)
+    return memory_list(bot, principal)
+
+
+def memory_tidy(bot: str, principal: dict[str, Any]) -> dict[str, Any]:
+    before, after = memory.tidy(principal, bot)
+    return {**memory_list(bot, principal), "removed": before - after}
+
+
+def open_home(bot: str, principal: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return home.open_home(bot, principal, roster.build())
+    except home.HomeError as e:
+        raise ServiceError(status_code=400, detail=str(e)) from e
 
 
 def set_roster(bot_id: str, role: Optional[str], enabled: Optional[bool]) -> dict[str, Any]:
@@ -234,7 +286,9 @@ def _workspace(path: str, principal: dict[str, Any]) -> str:
 
 async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = False,
                  attachments: Optional[list[dict[str, Any]]] = None, workspace: str = "",
-                 trigger: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+                 trigger: Optional[dict[str, Any]] = None, requested_by: Optional[dict[str, Any]] = None,
+                 confirm_prompts: bool = False, source: Optional[dict[str, Any]] = None,
+                 title: str = "") -> dict[str, Any]:
     goal = (goal or "").strip()
     if len(goal) < 4:
         raise ServiceError(status_code=400, detail="目标写具体一点（至少一句话）")
@@ -244,11 +298,15 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
         raise ServiceError(status_code=409, detail=f"你已经有 {len(active)} 个工作单在跑了，等它们做完或暂停一个再开新的")
     mats = _attachments(attachments or [], principal)
     ws = _workspace(workspace, principal)
-    m = new_mission(goal, principal)
+    m = new_mission(goal, principal, title=title)
     m["auto_start"] = bool(auto_start)
     m["attachments"] = mats
     m["workspace"] = ws
     m["trigger"] = trigger
+    m["requested_by"] = requested_by
+    m["external"] = external.has_external(goal) or any(external.has_external(a.get("text") or "") for a in mats)
+    m["confirm_prompts"] = bool(confirm_prompts)
+    m["source"] = source
     store.save(m)
     store.append_event(m["id"], "plan", "收到目标，准备拆任务")
     scheduler._spawn(_plan_then(m["id"]))
@@ -477,6 +535,41 @@ async def approve_write(mid: str, cid: str, principal: dict[str, Any]) -> dict[s
     return view(store.load(mid))
 
 
+async def approve_prompt(mid: str, cid: str, text: str, principal: dict[str, Any]) -> dict[str, Any]:
+    """「派活前先给我看」：放行（``text`` 空 = 照原样发；不空 = 发你改过的这版）。"""
+    m = _get(mid, principal)
+    c = _card(m, cid)
+    need = c.get("needs") or {}
+    if need.get("kind") != "prompt":
+        raise ServiceError(status_code=409, detail="这张卡现在不在等你看提示词")
+    text = (text or "").strip()[:20000]
+    edited = bool(text) and text != (need.get("draft") or "").strip()
+
+    def apply(x: dict[str, Any]) -> None:
+        cc = card_by_id(x, cid)
+        cc["prompt_ok"] = True
+        if edited:
+            cc["prompt_override"] = {"attempt": int(cc.get("attempts") or 0) + 1, "text": text, "at": now()}
+        cc["needs"] = None
+        cc["status"] = "ready"
+        cc["updated_at"] = now()
+    await _upd(mid, apply)
+    store.append_event(mid, "note", "你看过要发的话，" + ("改了再发" if edited else "照原样放行"), card=cid)
+    await _resume_if_waiting(mid)
+    return view(store.load(mid))
+
+
+async def stop_waiting(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    """「别等了」：撞额度在等重置的卡，不自动接了，留给你改派 / 跳过。"""
+    _get(mid, principal)
+    hit: dict[str, bool] = {}
+    await _upd(mid, lambda x: hit.update(ok=waits.stop_waiting(x, cid)))
+    if not hit.get("ok"):
+        raise ServiceError(status_code=409, detail="这张卡没在等额度重置")
+    store.append_event(mid, "note", "你说别等额度重置了", card=cid)
+    return view(store.load(mid))
+
+
 REPLY_ACTIONS = ("retry", "skip", "pass", "reassign", "answer", "pick")
 
 
@@ -643,7 +736,9 @@ async def open_pr(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, An
         raise ServiceError(status_code=404, detail="这张卡没有代码改动")
     if g.get("pr"):
         return {"url": g["pr"], "mission": view(m)}
-    body = f"{c.get('goal') or c['title']}\n\n---\n{(c.get('summary') or '')[:4000]}\n\n（IvyeaOps Bot 工作单 {mid}）"
+    who = external.label(m.get("requested_by"))
+    body = (f"{c.get('goal') or c['title']}\n\n---\n{(c.get('summary') or '')[:4000]}\n\n（IvyeaOps Bot 工作单 {mid}"
+            + (f"；应 {who} 要求" if who else "") + "）")
     try:
         url = await asyncio.to_thread(gitwork.push_pr, m["workspace"], g["branch"], c["title"], body)
     except gitwork.GitError as exc:
@@ -796,5 +891,9 @@ def inbox_items(principal_email: str, is_admin: bool) -> list[dict[str, Any]]:
                         "title": f"「{c['title']}」需要你（{m['title']}）", "body": need.get("text", ""),
                         "ts": int(float(need.get("at") or c["updated_at"]) * 1000),
                         "link": f"/bots/{m['id']}?card={c['id']}", "sticky": True})
+    try:
+        out.extend(patrol.inbox_items(principal_email))        # 巡视提的建议（只给自己看）
+    except Exception:  # noqa: BLE001 —— 巡视结果读坏了不拖垮收件箱
+        logger.warning("巡视建议进收件箱失败", exc_info=True)
     return out
 

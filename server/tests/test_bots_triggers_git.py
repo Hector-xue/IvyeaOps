@@ -26,9 +26,13 @@ def _clean():
     import shutil
 
     def wipe():
+        from app.services import schedules
         for d in store.root().iterdir():
             shutil.rmtree(d, ignore_errors=True)
         triggers._path().unlink(missing_ok=True)
+        schedules.init_db()
+        with schedules._conn() as c:
+            c.execute("DELETE FROM scheduled_tasks WHERE target LIKE 'bot.%'")
     wipe()
     yield
     wipe()
@@ -133,14 +137,19 @@ def test_numstat_parse():
 
 # ── 触发器 ───────────────────────────────────────────────────────────────────
 
-def test_schedule_no_catch_up_and_skip_when_busy(monkeypatch):
+def test_schedule_lives_in_unified_scheduler(monkeypatch):
+    """定时触发器是统一调度里的一行（ADR-0084）：自动化页上停 / 开它触发器这边看得到；上一次没做完就跳过。"""
+    from app.services import schedules
+    from app.services.bots import jobs
+    jobs.register()
     t, token = triggers.create(OWNER, kind="schedule", name="早报", goal="每天整理昨天的销量", cron="0 9 * * *")
-    assert token == "" and t["next_at"] > time.time() and t["cron_text"]
-    items = triggers._load()
-    items[0]["next_at"] = time.time() - 86400 * 3                   # 停了三天
-    triggers._save(items)
-    triggers.resync()
-    assert triggers._load()[0]["next_at"] > time.time()             # 不追跑
+    assert token == "" and t["next_at"] > time.time() and t["cron_text"] and t["task_id"]
+    row = schedules.get_task(t["task_id"])
+    assert row["target"] == f"bot.trigger:{t['id']}" and row["principal"] == OWNER["email"] and row["enabled"]
+    assert schedules.target_link(row) == "/bots?tab=auto"
+    schedules.update_task(row["id"], enabled=False)                 # 自动化页上停掉
+    assert triggers.list_for(OWNER)[0]["enabled"] is False and triggers.list_for(OWNER)[0]["next_at"] is None
+    schedules.update_task(row["id"], enabled=True)
     fired: list[str] = []
 
     async def fake_create(goal, owner, **kw):
@@ -150,17 +159,30 @@ def test_schedule_no_catch_up_and_skip_when_busy(monkeypatch):
         fired.append(goal)
         return service.view(m)
     monkeypatch.setattr(service, "create", fake_create)
-    now = triggers._load()[0]["next_at"] + 1
-    assert asyncio.run(triggers.tick(now)) == 1
-    assert triggers._load()[0]["next_at"] > now                     # 先排好下一次
-    # 上一次的还在跑：这次跳过
-    items = triggers._load()
-    items[0]["next_at"] = now
-    triggers._save(items)
-    assert asyncio.run(triggers.tick(now + 2)) == 0
-    assert "没做完" in triggers._load()[0]["last_error"] and len(fired) == 1
+    r = schedules.run_task_now(schedules.get_task(row["id"]), "scheduled")
+    assert r["status"] == "done" and "建了工作单" in r["output"] and len(fired) == 1
+    r2 = schedules.run_task_now(schedules.get_task(row["id"]), "scheduled")   # 上一次的还在跑
+    assert r2["status"] == "skipped" and "没做完" in triggers._load()[0]["last_error"] and len(fired) == 1
+    triggers.update(t["id"], OWNER, {"cron": "30 8 * * *"})
+    assert schedules.get_task(row["id"])["cron"] == "30 8 * * *"
+    triggers.delete(t["id"], OWNER)
+    assert schedules.get_task(row["id"]) is None
     with pytest.raises(triggers.TriggerError):
         triggers.create(OWNER, kind="schedule", name="x", goal="每天做点事", cron="99 * * * *")
+
+
+def test_old_schedule_triggers_migrate_once():
+    """老版本自己存 cron 的定时触发器：启动时补登记进统一调度，只补一次。"""
+    from app.services import schedules
+    from app.services.bots import jobs
+    old = {"id": "t_old1", "kind": "schedule", "name": "老早报", "goal": "看昨天销量", "cron": "0 9 * * *",
+           "auto_start": True, "workspace": "", "enabled": True, "owner": OWNER, "created_at": 1.0,
+           "last_fired": None, "last_mission": "", "fired": 0, "last_error": "", "next_at": 123.0}
+    triggers._save([old])
+    assert triggers.start() == 1 and triggers.start() == 0
+    row = jobs.row(jobs.TRIGGER, "t_old1")
+    assert row and row["cron"] == "0 9 * * *" and row["enabled"] and row["next_run"] > time.time()
+    assert schedules.get_task(row["id"])["name"] == "Bot 定时：老早报"
 
 
 def test_webhook_token_only_hash_and_route(monkeypatch):
@@ -172,7 +194,7 @@ def test_webhook_token_only_hash_and_route(monkeypatch):
     assert token and token not in raw and t["token_tail"] == token[-4:]
     got: list[str] = []
 
-    async def fake_fire(trig, extra=""):
+    async def fake_fire(trig, extra="", requested_by=None):
         got.append(extra)
         return {"id": "m0000000009", "title": "x"}
     monkeypatch.setattr(triggers, "fire", fake_fire)
