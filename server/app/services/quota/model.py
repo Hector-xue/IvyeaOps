@@ -50,6 +50,8 @@ class Snapshot:
     error_kind: str = ""
     error: str = ""
     next_step: str = ""
+    #: 正常读到了、但要补一句的（比如「免费档另有读不到的短时限流」）
+    note: str = ""
     raw: str = ""                 # 失败时的原文片段（截断），方便判断
     version: str = ""
     fetched_at: float = field(default_factory=time.time)

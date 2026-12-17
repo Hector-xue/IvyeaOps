@@ -293,16 +293,20 @@ const summary = (m: any) => ({ id: m.id, title: m.title, status: m.status, goal:
 const SHEET = { sheets: [{ name: "TOP20", total_rows: 4, truncated: false, cols: 3, cols_truncated: false,
   rows: [["ASIN", "价格", "月销"], ["B0CHAIR001", "39.99", "8200"], ["B0CHAIR002", "54.99", "6100"], ["B0CHAIR003", "29.99", "5400"]] }] };
 
-function event(m: any, text: string, cid?: string) {
+function event(m: any, text: string, cid?: string, kind = "note") {
   const list = (S.events[m.id] ||= []);
-  list.push({ seq: list.length + 1, ts: now(), kind: "note", text, card: cid });
+  list.push({ seq: list.length + 1, ts: now(), kind, text, card: cid });
 }
 
 /** 新建一张工作单（目标框、巡视建议、讨论结论都走这里）：1.5 秒后拆好 */
 function newMission(goal: string, extra: any = {}, autoStart = false) {
   const m: any = { ...mkDraft(), id: "m" + String(Date.now()).slice(-10), title: String(goal).slice(0, 14), goal, status: "planning", cards: [], ...extra };
   S.missions.unshift(m);
-  setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = autoStart ? "running" : "draft"; event(m, "拆好了 3 张卡"); }, 1500);
+  event(m, "收到目标，准备拆任务", undefined, "plan");
+  event(m, "IvyeaAgent 正在拆任务…", undefined, "plan");
+  // 目标里带「【慢】」：一直停在拆任务中（截拆任务画面用）
+  if (String(goal).includes("【慢】")) return view(m);
+  setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = autoStart ? "running" : "draft"; event(m, "拆好了 3 张卡", undefined, "plan"); }, 1500);
   return view(m);
 }
 

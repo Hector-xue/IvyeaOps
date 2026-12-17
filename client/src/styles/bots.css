@@ -5,9 +5,7 @@
 .bxs .bxs-back{color:var(--t2)}
 .bxs-sec{padding:12px 16px 4px;font-size:var(--fs-9);color:var(--t3);letter-spacing:.08em}
 .bxs-empty{padding:4px 16px 8px;font-size:var(--fs-10);color:var(--t3)}
-.bxs-mission .ni-label,.bxs-bot .ni-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bxs-bot{cursor:default}
-.bxs-bot:hover{background:none}
+.bxs-mission .ni-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bxs-dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:var(--t3);vertical-align:middle}
 .ic.bxs-dot{width:8px;height:8px;margin:0 7px 0 6px}
 .bxs-dot.good{background:var(--x-good,var(--green))}
@@ -306,3 +304,159 @@
 .bx-trig-goal{margin:0;font-size:var(--fs-10);color:var(--t2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bx-trig-ft{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-10)}
 .bx-trig-acts{margin-left:auto;display:inline-flex;gap:4px}
+
+/* ── 2026-12-17 页面重设计 ───────────────────────────────────────────────
+   1. 右栏钉住：吸顶页头下停住、自己滚（高度由 useStickySide 量好写进 --bx-stick / --bx-side-h），
+      页面长度只由中间决定，两边都不会滚出一片空白。
+   2. 举例弱化成一行小字链接，输入框才是这张卡的重心；开始打字就收起。
+   3. 拆任务期间：谁在拆 + 计时 + 目标原话 + 真实动态 + 白板轮廓。
+   4. 白板 / 汇报 / 动态：内容放在卡片上，列底与卡片拉开层次，不再字贴背景、卡色贴底色。 */
+
+/* 1 · 右栏 */
+.bx-home-side{position:sticky;top:var(--bx-stick,12px);max-height:var(--bx-side-h,none);display:flex;flex-direction:column;min-width:0}
+.bx-home-side > .dsx-card{display:flex;flex-direction:column;min-height:0;max-height:100%}
+.bx-home-side > .dsx-card > .dsx-card-bd{flex:1 1 auto;min-height:0;overflow-y:auto;padding-top:6px}
+@media (max-width:1100px){
+  .bx-home-side{position:static;max-height:none}
+  .bx-home-side > .dsx-card > .dsx-card-bd{overflow:visible}
+}
+
+/* 2 · 举例 */
+.bx-examples{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;margin-top:10px;font-size:var(--fs-10);color:var(--x-ink-3)}
+.bx-examples > span{color:var(--x-ink-3);opacity:.8}
+.bx-ex{border:0;background:none;padding:0;font:inherit;color:var(--x-ink-3);cursor:pointer;text-decoration:underline;
+  text-decoration-color:color-mix(in srgb,var(--x-ink-3) 35%,transparent);text-underline-offset:3px}
+.bx-ex:hover{color:var(--x-brand);text-decoration-color:currentColor}
+
+/* 3 · 拆任务中 */
+.bx-plan{padding:26px 30px 22px;display:flex;flex-direction:column;gap:18px}
+.bx-plan-hd{display:flex;align-items:center;gap:14px}
+.bx-plan-orb{position:relative;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;flex:none;
+  background:var(--x-brand-soft);box-shadow:0 0 0 1px var(--x-brand-line)}
+.bx-plan-orb::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid transparent;
+  border-top-color:var(--x-brand);animation:bx-orbit 1.4s linear infinite}
+@keyframes bx-orbit{to{transform:rotate(360deg)}}
+.bx-plan-title{display:flex;flex-direction:column;gap:3px;min-width:0}
+.bx-plan-title b{font-size:16px;font-weight:600;color:var(--x-ink)}
+.bx-plan-title > span{font-size:var(--fs-10);color:var(--x-ink-3);font-variant-numeric:tabular-nums}
+.bx-plan-dots{display:inline-flex;gap:3px;margin-left:6px;vertical-align:middle}
+.bx-plan-dots i{width:4px;height:4px;border-radius:50%;background:var(--x-brand);animation:bx-dot 1.2s ease-in-out infinite}
+.bx-plan-dots i:nth-child(2){animation-delay:.2s}
+.bx-plan-dots i:nth-child(3){animation-delay:.4s}
+@keyframes bx-dot{0%,80%,100%{opacity:.25}40%{opacity:1}}
+.bx-plan-goal{margin:0;padding:12px 16px;border-left:3px solid var(--x-brand);border-radius:0 8px 8px 0;background:var(--x-wash);
+  font-size:var(--fs-12);line-height:1.7;color:var(--x-ink)}
+.bx-plan-log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:var(--fs-10);color:var(--x-ink-2)}
+.bx-plan-log li{display:flex;gap:12px;align-items:baseline}
+.bx-plan-log time{flex:none;color:var(--x-ink-3);font-variant-numeric:tabular-nums}
+.bx-plan-log li.bad{color:var(--x-bad)}
+.bx-plan-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px;border-radius:10px;
+  border:1px dashed var(--x-line-2);background:var(--x-wash)}
+.bx-plan-col{display:flex;flex-direction:column;gap:8px;min-width:0}
+.bx-plan-col > span{font-size:var(--fs-9);color:var(--x-ink-3);padding:0 2px}
+.bx-plan-ghost{display:block;height:46px;border-radius:8px;background:var(--x-card);box-shadow:0 0 0 1px var(--x-line);
+  position:relative;overflow:hidden;animation:bx-ghost-in .5s ease-out both}
+.bx-plan-ghost.faint{opacity:.45}
+.bx-plan-ghost::after{content:"";position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--x-brand) 9%,transparent),transparent);animation:bx-shimmer 1.8s ease-in-out infinite}
+@keyframes bx-shimmer{to{transform:translateX(100%)}}
+@keyframes bx-ghost-in{from{opacity:0;transform:translateY(6px)}}
+.bx-plan-foot{margin:0;font-size:var(--fs-10);color:var(--x-ink-3)}
+@media (prefers-reduced-motion:reduce){
+  .bx-plan-orb::after,.bx-plan-dots i,.bx-plan-ghost,.bx-plan-ghost::after{animation:none}
+}
+
+/* 目标条：一条带标签的浅卡，进度在右 */
+.bx-goalbar{padding:10px 16px;border-radius:var(--x-r-card);background:var(--x-card);box-shadow:0 0 0 1px var(--x-line)}
+.bx-goal-lab{flex:none;padding:1px 8px;border-radius:999px;font-size:var(--fs-9);color:var(--x-brand);background:var(--x-brand-soft)}
+.bx-goalbar .bx-goal-text{flex:1;color:var(--x-ink-2)}
+.bx-goal-prog{display:inline-flex;align-items:center;gap:8px;flex:none;font-size:var(--fs-10);color:var(--x-ink-2);font-variant-numeric:tabular-nums}
+.bx-goalbar .bx-bar{width:120px;background:var(--x-line)}
+
+/* 4a · 白板：列是浅底槽，卡片是白卡 */
+.bx-board{gap:12px}
+.bx-col{background:color-mix(in srgb,var(--x-ink) 4%,var(--x-card));border:1px solid var(--x-line);border-radius:var(--x-r-card);padding:10px}
+.bx-col-hd{padding:2px 4px 10px;font-size:var(--fs-10);color:var(--x-ink-2)}
+.bx-col-hd::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--x-line-2);flex:none}
+.bx-col.col-running .bx-col-hd::before{background:var(--x-info)}
+.bx-col.col-review .bx-col-hd::before{background:var(--x-brand)}
+.bx-col.col-done .bx-col-hd::before{background:var(--x-good)}
+.bx-col.col-needs .bx-col-hd::before{background:var(--x-warn)}
+.bx-col.col-off .bx-col-hd::before{background:var(--x-bad)}
+.bx-col-hd em{margin-left:auto;padding:0 7px;border-radius:999px;background:var(--x-card);box-shadow:0 0 0 1px var(--x-line);font-size:var(--fs-9);line-height:18px}
+.bx-col.col-needs{background:color-mix(in srgb,var(--x-warn) 7%,var(--x-card));border-color:color-mix(in srgb,var(--x-warn) 30%,transparent)}
+.bx-col-body{gap:8px}
+.bx-col-empty{padding:18px 10px;border:1px dashed var(--x-line-2);border-radius:8px;color:var(--x-ink-3)}
+.bx-tile{background:var(--x-card);border-color:var(--x-line);box-shadow:var(--x-shadow);padding:10px 12px}
+.bx-tile:hover{border-color:var(--x-line-2);box-shadow:var(--x-shadow-pop)}
+.bx-tile-title{color:var(--x-ink)}
+
+/* 4b · 汇报：正文是一张纸，接着做是另一张卡 */
+.bx-report{gap:14px}
+.bx-report-body.dsx-card{padding:24px 32px 28px}
+.bx-followup.dsx-card{padding:18px 22px 20px}
+.bx-followup h3{font-size:var(--fs-12);color:var(--x-ink)}
+
+/* 4c · 动态：卡片里的时间线 */
+.bx-evlog{padding:0}
+.bx-evlog-hd{display:flex;align-items:baseline;gap:8px;padding:16px 22px 10px;border-bottom:1px solid var(--x-line)}
+.bx-evlog-hd b{font-size:15px;font-weight:600;color:var(--x-ink)}
+.bx-evlog-hd em{font-style:normal;font-size:var(--fs-10);color:var(--x-ink-3)}
+.bx-evlog-hd span{margin-left:auto;font-size:var(--fs-9);color:var(--x-ink-3)}
+.bx-evlog-list{list-style:none;margin:0;padding:6px 22px 16px}
+.bx-ev-day{margin:12px 0 4px;font-size:var(--fs-9);color:var(--x-ink-3);letter-spacing:.04em}
+.bx-ev-row{display:grid;grid-template-columns:64px 18px minmax(0,1fr);align-items:start;position:relative}
+.bx-ev-row time{padding-top:7px;font-size:var(--fs-9);color:var(--x-ink-3);font-variant-numeric:tabular-nums}
+.bx-ev-dot{position:relative;justify-self:center;width:7px;height:7px;margin-top:11px;border-radius:50%;background:var(--x-line-2);
+  box-shadow:0 0 0 3px var(--x-card);z-index:1}
+.bx-ev-row::before{content:"";position:absolute;left:73px;top:0;bottom:0;border-left:1px solid var(--x-line)}
+.bx-ev.brand .bx-ev-dot{background:var(--x-brand)}
+.bx-ev.info .bx-ev-dot{background:var(--x-info)}
+.bx-ev.good .bx-ev-dot{background:var(--x-good)}
+.bx-ev.warn .bx-ev-dot{background:var(--x-warn)}
+.bx-ev.bad .bx-ev-dot{background:var(--x-bad)}
+.bx-ev.bad .bx-ev-text{color:var(--x-bad)}
+.bx-ev-body{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:5px 0 5px 4px;min-width:0;font-size:var(--fs-11);line-height:1.6;color:var(--x-ink)}
+.bx-ev-text{min-width:0;word-break:break-word}
+.bx-ev-card{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;border-radius:999px;padding:0 8px;
+  background:var(--x-wash);box-shadow:0 0 0 1px var(--x-line);font:inherit;font-size:var(--fs-9);line-height:18px;color:var(--x-ink-2);cursor:pointer}
+.bx-ev-card:hover{color:var(--x-brand);box-shadow:0 0 0 1px var(--x-brand-line)}
+.bx-evlog-empty{display:flex;align-items:center;gap:6px;padding:22px;color:var(--x-ink-3);font-size:var(--fs-11)}
+
+@media (max-width:760px){
+  .bx-plan{padding:18px 16px}
+  .bx-plan-board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bx-goalbar{flex-wrap:wrap;padding:9px 12px}
+  .bx-goalbar .bx-goal-text{flex-basis:100%;order:3;white-space:normal}
+  .bx-report-body.dsx-card{padding:16px}
+  .bx-evlog-list{padding:4px 12px 12px}
+  .bx-ev-row{grid-template-columns:54px 16px minmax(0,1fr)}
+  .bx-ev-row::before{left:62px}
+}
+
+/* ── 2026-12-17 第二轮：接着做 = 钉在底部的一条矮输入条（ADR-0086）──────────────── */
+.bx-followups-log h4{margin:0 0 8px;font-size:var(--fs-10);font-weight:600;color:var(--x-ink-3)}
+/* sticky 的吸附线不算滚动容器的下内边距（ds.css 的 56px），要减回去，才是离窗口底边 14px */
+.bx-followup.dsx-card{position:sticky;bottom:calc(14px - 56px);z-index:6;display:flex;align-items:flex-end;gap:10px;
+  margin-top:2px;padding:7px 7px 7px 14px;border-radius:16px;box-shadow:var(--x-shadow-pop);
+  transition:box-shadow .16s var(--x-ease),border-color .16s var(--x-ease)}
+.bx-followup.dsx-card:focus-within{border-color:var(--x-brand-line)}
+.bx-followup-lab{flex:none;display:inline-flex;align-items:center;gap:5px;height:32px;font-size:var(--fs-10);font-weight:600;color:var(--x-ink);white-space:nowrap}
+.bx-followup-lab .ic{color:var(--x-hue-blue)}
+/* 各主题皮肤给所有输入框套了边框（!important + 两个 id），这里是条里的裸输入：三个 id 压过去，只作用于这一个 */
+:root .content .bx-followup.dsx-card textarea:not(#bx):not(#bx2):not(#bx3){flex:1 1 auto;min-width:0;height:var(--fh,32px) !important;min-height:32px !important;max-height:150px !important;margin:0;
+  padding:6px 4px !important;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;outline:none !important;
+  resize:none;line-height:20px !important;font-size:var(--fs-10) !important;color:var(--x-ink) !important}
+.bx-followup.dsx-card .dsx-btn{flex:none;height:32px}
+@media (max-width:760px){
+  .bx-followup.dsx-card{position:static;flex-wrap:wrap;padding:8px 8px 8px 12px}
+  :root .content .bx-followup.dsx-card textarea:not(#bx):not(#bx2):not(#bx3){flex-basis:100%;order:3}
+  .bx-followup-lab{order:1;margin-right:auto}
+  .bx-followup.dsx-card .dsx-btn{order:2}
+}
+/* 汇报页签宽屏：输入条是最后一样东西、在中间栏（悬浮球在右栏那边压不着它），去掉给悬浮球留的底边，
+   再往下吃掉滚动容器的 42px —— 滚到底时它停的位置 = 钉住时的位置，不会最后一下往上跳 */
+@media (min-width:761px){
+  .bx-mission-page:has(.bx-followup){padding-bottom:0}
+  .bx-followup.dsx-card{margin-bottom:-42px}
+}

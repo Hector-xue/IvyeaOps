@@ -326,13 +326,17 @@ html[data-family="zhumo"] .wb-toast .tbtn:not(#zm):hover { border-color: rgb(255
 
 /* ── 11. 滚动条：细、圆、淡 ───────────────────────────────────────────────── *
  * .scroll-thin 用的是标准属性 scrollbar-width: thin —— Windows 上的 Chrome 会画成带上下箭头的原生细条
- * （侧栏右边那两个小三角）。标准属性一设，下面的 ::-webkit-scrollbar 就全被忽略，所以朱墨里把它退回 auto。 */
-html[data-family="zhumo"] .scroll-thin:not(#zm) { scrollbar-width: auto !important; scrollbar-color: auto !important; }
-html[data-family="zhumo"] ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-html[data-family="zhumo"] ::-webkit-scrollbar { width: 10px; height: 10px; }
-html[data-family="zhumo"] ::-webkit-scrollbar-thumb { background: rgb(17 18 21 / .14); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
-html[data-family="zhumo"] ::-webkit-scrollbar-thumb:hover { background-color: rgb(17 18 21 / .26); }
-html[data-family="zhumo"] ::-webkit-scrollbar-track { background: transparent; }
+ * （侧栏右边那两个小三角）。标准属性一设，下面的 ::-webkit-scrollbar 就全被忽略，所以朱墨里把它退回 auto。
+ * 只给有鼠标的设备：安卓上一旦自定义 ::-webkit-scrollbar，滚动条就从「浮在内容上」变成实打实占 10px，
+ * 右边留白比左边多一截（2026-12-17 手机截图，ADR-0086 补）。手机保留系统自带的浮层滚动条。 */
+@media (any-pointer: fine) {
+  html[data-family="zhumo"] .scroll-thin:not(#zm) { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+  html[data-family="zhumo"] ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  html[data-family="zhumo"] ::-webkit-scrollbar { width: 10px; height: 10px; }
+  html[data-family="zhumo"] ::-webkit-scrollbar-thumb { background: rgb(17 18 21 / .14); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+  html[data-family="zhumo"] ::-webkit-scrollbar-thumb:hover { background-color: rgb(17 18 21 / .26); }
+  html[data-family="zhumo"] ::-webkit-scrollbar-track { background: transparent; }
+}
 
 /* ── 12. 任务台输入器：白卡、无边，聚焦是淡墨光圈（朱红框摆在首屏正中像报警）；发送键实心墨圆 ── */
 html[data-family="zhumo"] .cc-hero:not(#zm) { background-image: none !important; }

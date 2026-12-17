@@ -25,6 +25,13 @@
   --x-warn: #a35c00;
   --x-bad: #c2362c;
   --x-info: #2f6fb5;
+  /* 图标色位（2026-12-17，ADR-0086）：只给图标 / 小标点颜色用，不表示好坏；各主题共用，深色另有一套 */
+  --x-hue-blue: #2f6fd0;
+  --x-hue-green: #1f9254;
+  --x-hue-orange: #d9701f;
+  --x-hue-violet: #7a52d1;
+  --x-hue-teal: #138a8a;
+  --x-hue-rose: #d0457a;
   --x-good-soft: color-mix(in srgb, var(--x-good) 10%, transparent);
   --x-warn-soft: color-mix(in srgb, var(--x-warn) 11%, transparent);
   --x-bad-soft: color-mix(in srgb, var(--x-bad) 9%, transparent);
@@ -56,6 +63,12 @@
   --x-warn: #e0a043;
   --x-bad: #f0716a;
   --x-info: #6aa6ec;
+  --x-hue-blue: #78a8f0;
+  --x-hue-green: #5fc58a;
+  --x-hue-orange: #f0a05a;
+  --x-hue-violet: #a98cf0;
+  --x-hue-teal: #4fc4c0;
+  --x-hue-rose: #f080a8;
   --x-shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 8px 24px -12px rgb(0 0 0 / .5);
   --x-shadow-pop: 0 16px 40px -8px rgb(0 0 0 / .6);
 }

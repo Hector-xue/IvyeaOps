@@ -22,6 +22,24 @@
 .bxe-foot{margin:10px 0 0;font-size:var(--fs-9)}
 .bxe-add .bxe-lb{width:128px}
 .bxe-add{padding:12px;margin-bottom:12px;border:1px solid var(--x-line);border-radius:var(--x-r-card,10px);background:var(--x-wash)}
+/* 一行里放分段控件 / 下拉框：分段控件不许被挤扁（它自带 overflow-x 会缩成一条缝），下拉框不许顶出卡片（2026-12-17 手机截图） */
+.bxe-row > .dsx-seg{flex:none}
+.bxe-row > .dsx-pop-wrap{min-width:0;max-width:100%}
+/* 勾选项做成整块可点的小胶囊，选中带品牌浅底；手指好点，换行也整齐 */
+.bxe-checks{gap:8px}
+.bxe-checks .bx-dep{padding:5px 12px 5px 9px;border:1px solid var(--x-line-2);border-radius:999px;background:var(--x-card);cursor:pointer;
+  transition:background .12s,border-color .12s}
+.bxe-checks .bx-dep:hover{border-color:var(--x-brand-line)}
+.bxe-checks .bx-dep:has(input:checked){border-color:var(--x-brand-line);background:var(--x-brand-soft)}
+.bxe-checks .bx-dep:has(input:disabled){opacity:.55;cursor:not-allowed}
+/* 窄屏：标签放到字段上面，一行放不下就换行（「几轮」「主持人」各占一段） */
+@media (max-width:680px){
+  .bxe-form .bxe-row{flex-wrap:wrap;row-gap:6px}
+  .bxe-form .bxe-row .bxe-lb{width:100%;padding-top:0}
+  .bxe-form .bxe-row .bxe-lb ~ .bxe-lb{margin-top:6px}
+  .bxe-form .bxe-checks{padding-top:0}
+  .bxe-form .bxe-acts{justify-content:flex-end}
+}
 
 /* ── 巡视 ─────────────────────────────────────────────────────────────── */
 .bxe-run{display:flex;flex-direction:column;gap:8px;min-width:0}

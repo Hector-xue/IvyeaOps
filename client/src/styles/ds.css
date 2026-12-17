@@ -88,6 +88,8 @@
   color: var(--ds-ink);
 }
 :root .content:not(.content-fullpage) > * { max-width: 1360px; }
+/* 宽屏上内容到了最大宽度就居中，左右留白一样（2026-12-17 之前靠左，右边多出一大块，ADR-0086） */
+:root .content:not(.content-fullpage) > :not(.dsx-head) { margin-left: auto; margin-right: auto; }
 :root .content :is(*) { font-variant-numeric: tabular-nums; }
 
 /* ── 3. 页头：九种写法收成一种 ───────────────────────────────────────────── */

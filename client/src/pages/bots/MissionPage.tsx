@@ -5,7 +5,7 @@
  *
  * 数据全来自服务端：每来一批动态就重取整份工作单，前端不重放状态机。
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -15,7 +15,7 @@ import CardShare from "./CardShare";
 import { errText } from "../../lib/errText";
 import {
   addCard, deleteMission, missionAction, missionFollowup,
-  type Mission, type MissionAction,
+  type Mission, type MissionAction, type MissionEvent,
 } from "../../api/bots";
 import Board from "./Board";
 import CardDrawer from "./CardDrawer";
@@ -26,6 +26,8 @@ import MissionRail from "./flow/MissionRail";
 import { isRunning, layers } from "./flow/model";
 import { MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive, requestedByText } from "./labels";
 import { announceBots, useBotsOverview, useMission } from "./useBots";
+import PlanningStage from "./PlanningStage";
+import { useStickySide } from "./useStickySide";
 
 type Tab = "flow" | "board" | "report" | "events";
 type FlowMode = "turns" | "lanes";
@@ -39,11 +41,19 @@ function ReportTab({ mission, act }: { mission: Mission; act: (fn: () => Promise
     await act(() => missionFollowup(mission.id, text.trim()));
     setBusy(false);
     setText("");
+    box.current?.style.removeProperty("--fh");
   };
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  /** 输入条随内容长高，最多 6 行，再多就在框里滚。皮肤给输入框钉了 !important 高度，所以写变量、由 bots.css 那条读 */
+  const fit = (el: HTMLTextAreaElement) => {
+    el.style.removeProperty("--fh");
+    el.style.setProperty("--fh", Math.min(Math.max(el.scrollHeight, 32), 150) + "px");
+  };
+  const grow = (el: HTMLTextAreaElement | null) => { box.current = el; };
   return (
     <div className="bx-report">
       {mission.report ? (
-        <article className="bx-report-body">
+        <article className="bx-report-body dsx-card">
           <div className="bx-report-meta">
             {mission.report.partial && <Pill tone="warn">阶段汇报（还没全部做完）</Pill>}
             <span>{ago(mission.report.at)}</span>
@@ -55,23 +65,67 @@ function ReportTab({ mission, act }: { mission: Mission; act: (fn: () => Promise
         <EmptyState icon="report" compact title="还没有汇报"
           desc={isActive(mission.status) ? "全部卡片做完会自动写；等不及可以点页头的「先汇报」。" : "开始之后，全部做完会自动写汇报。"} />
       )}
-      <section className="bx-followup">
-        <h3>接着做</h3>
-        <p className="bx-muted">看完觉得哪里不够？写下来，中控会把它拆成新的任务卡接到这张白板后面（不改已经完成的）。</p>
-        <textarea rows={3} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)}
-          placeholder="比如：第二个竞品的价格带再细分一下；结论里补一句风险" />
-        <div className="bx-followup-acts">
-          <Button kind="primary" disabled={!text.trim() || busy} onClick={() => void send()}>{busy ? "正在拆…" : "追加任务"}</Button>
-        </div>
-        {mission.followups.length > 0 && (
+      {mission.followups.length > 0 && (
+        <section className="bx-followups-log">
+          <h4>已追加 {mission.followups.length} 次</h4>
           <ul className="bx-followups">
             {[...mission.followups].reverse().map((f, i) => (
               <li key={i}><span>{f.text}</span><em>{f.note || (f.cards?.length ? `加了 ${f.cards.length} 张卡` : "")} · {ago(f.at)}</em></li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
+      {/* 接着做：一条矮的输入条，钉在底部；写了多行才长高。说明收进 title，不占一行 */}
+      <form className="bx-followup dsx-card" onSubmit={(e) => { e.preventDefault(); void send(); }}
+        title="看完觉得哪里不够？写下来，中控会把它拆成新的任务卡接到这张白板后面（不改已经完成的）">
+        <span className="bx-followup-lab"><Icon name="plus" size={13} />接着做</span>
+        <textarea ref={grow} rows={1} value={text} maxLength={4000}
+          onChange={(e) => { setText(e.target.value); fit(e.currentTarget); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
+          placeholder="哪里不够就写下来，中控拆成新卡接着做。比如：第二个竞品的价格带再细分一下" aria-label="接着做" />
+        <Button kind="primary" size="sm" type="submit" disabled={!text.trim() || busy}>{busy ? "正在拆…" : "追加任务"}</Button>
+      </form>
     </div>
+  );
+}
+
+/** 事件类别 → 时间线上的点用什么色（其余中性） */
+const EVENT_TONE: Record<string, string> = {
+  error: "bad", needs: "warn", wait: "warn", report: "good", done: "good", plan: "brand", assign: "brand", review: "info",
+};
+
+/** 动态：一张卡里的时间线，按天分组，新的在上；卡片名是小标签，点了回到流程里那张卡 */
+function EventLog({ events, mission, onCard }: { events: MissionEvent[]; mission: Mission; onCard: (cid: string) => void }) {
+  const list = [...events].reverse();
+  const day = (ts: number) => new Date(ts * 1000).toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "short" });
+  const hms = (ts: number) => new Date(ts * 1000).toLocaleTimeString("zh-CN", { hour12: false });
+  return (
+    <section className="bx-evlog dsx-card">
+      <header className="bx-evlog-hd"><b>动态</b><em>{events.length} 条</em><span>新的在上面</span></header>
+      {list.length ? (
+        <ol className="bx-evlog-list">
+          {list.map((e, i) => {
+            const c = e.card ? mission.cards.find((x) => x.id === e.card) : null;
+            const head = i === 0 || day(list[i - 1].ts) !== day(e.ts);
+            return (
+              <li key={e.seq} className={"bx-ev " + (EVENT_TONE[e.kind] || "")}>
+                {head && <div className="bx-ev-day">{day(e.ts)}</div>}
+                <div className="bx-ev-row">
+                  <time>{hms(e.ts)}</time>
+                  <i className="bx-ev-dot" aria-hidden />
+                  <div className="bx-ev-body">
+                    <span className="bx-ev-text">{e.text}</span>
+                    {c && <button type="button" className="bx-ev-card" onClick={() => onCard(c.id)} title="回到流程里这张卡">{c.title}</button>}
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      ) : (
+        <div className="bx-evlog-empty"><Icon name="history" size={14} />还没有动态</div>
+      )}
+    </section>
   );
 }
 
@@ -86,6 +140,7 @@ export default function MissionPage() {
   const [mode, setMode] = useState<FlowMode>("turns");
   const [msg, setMsg] = useState("");
   const current = params.get("card") || "";
+  const rail = useStickySide();
   const open = useCallback((cid: string) => {
     const p = new URLSearchParams(params);
     if (cid) p.set("card", cid); else p.delete("card");
@@ -212,10 +267,17 @@ export default function MissionPage() {
         ) : undefined}
         actions={actions}
       />
-      <div className="bx-goalbar">
-        <span className="bx-bar" aria-hidden><i style={{ width: `${pct}%` }} /></span>
+      {/* 拆任务时目标原话在下面那块里大字放着，这条就不重复了 */}
+      {s !== "planning" && <div className="bx-goalbar">
+        <span className="bx-goal-lab">目标</span>
         <p className="bx-goal-text" title={mission.goal}>{mission.goal}</p>
-      </div>
+        {p.total > 0 && (
+          <span className="bx-goal-prog" title={`${settled}/${p.total} 张卡已经有结果`}>
+            <span className="bx-bar" aria-hidden><i style={{ width: `${pct}%` }} /></span>
+            <b>{pct}%</b>
+          </span>
+        )}
+      </div>}
       {msg && <Notice tone="bad">{msg}</Notice>}
       {mission.error && <Notice tone="bad">{mission.error}</Notice>}
       {mission.needs && (
@@ -228,7 +290,7 @@ export default function MissionPage() {
       )}
 
       {s === "planning" ? (
-        <div className="bx-planning"><i className="bxs-dot info pulse" />正在把目标拆成任务卡…（一般 20～60 秒）</div>
+        <PlanningStage mission={mission} events={events} roster={roster || []} />
       ) : tab === "flow" ? (
         mission.cards.length ? (
           <div className="bw-flow has-rail">
@@ -246,7 +308,7 @@ export default function MissionPage() {
                 </div>
               )}
             </div>
-            <MissionRail mission={mission} onOpen={open} />
+            <MissionRail railRef={rail} mission={mission} onOpen={open} />
             {card && (
               <CardDrawer mission={mission} card={card} roster={roster || []} events={events} label={label} act={act}
                 onClose={() => open("")} />
@@ -271,22 +333,10 @@ export default function MissionPage() {
         // 和流程页同一套两栏：汇报在左，右栏放等你处理的 / 产出 / 用量 / 额度（宽屏右边不再空一大块）
         <div className="bw-flow has-rail">
           <ReportTab mission={mission} act={act} />
-          <MissionRail mission={mission} onOpen={(id) => { setTab("flow"); open(id); }} />
+          <MissionRail railRef={rail} mission={mission} onOpen={(id) => { setTab("flow"); open(id); }} />
         </div>
       ) : (
-        <ul className="bx-events bx-events-all">
-          {[...events].reverse().map((e) => {
-            const c = e.card ? mission.cards.find((x) => x.id === e.card) : null;
-            return (
-              <li key={e.seq}>
-                <time>{new Date(e.ts * 1000).toLocaleString()}</time>
-                {c && <button type="button" className="bx-link" onClick={() => { setTab("flow"); open(c.id); }}>{c.title}</button>}
-                <span>{e.text}</span>
-              </li>
-            );
-          })}
-          {!events.length && <li className="bx-muted"><Icon name="history" size={13} />还没有动态</li>}
-        </ul>
+        <EventLog events={events} mission={mission} onCard={(cid) => { setTab("flow"); open(cid); }} />
       )}
     </div>
   );

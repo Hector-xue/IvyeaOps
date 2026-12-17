@@ -52,12 +52,43 @@ def when(ts: Optional[float]) -> str:
     return time.strftime("%m-%d %H:%M", time.localtime(ts)) if ts else ""
 
 
-def limit_error(agent_id: str, label: str, detail: str = "", resets_at: Optional[float] = None) -> AgentError:
-    msg = f"{label} 的额度用完了" + (f"，{when(resets_at)} 重置" if resets_at else "")
+def limit_error(agent_id: str, label: str, detail: str = "", resets_at: Optional[float] = None,
+                what: str = "额度用完了") -> AgentError:
+    """统一措辞的「撞上限」错误；同时记一笔「刚撞过」（:func:`recent_hit`，额度面板拿它和自己读到的窗口对照）。"""
+    msg = f"{label} 的{what}" + (f"，{when(resets_at)} 重置" if resets_at else "")
     detail = (detail or "").strip()
     if detail:
         msg += f"（{detail[:200]}）"
+    _note_hit(agent_id, what, resets_at)
     return AgentError(agent_id, msg, kind="limit", resets_at=resets_at)
+
+
+# ── 刚撞过上限（给额度面板看）────────────────────────────────────────────────
+# 有的限制命令行的额度接口读不到（Grok 免费档的短时限流：计费接口只报周额度 3%，跑起来却说用完了）。
+# 面板只看接口会显示「有额度」，和任务台 / Bot 的报错对不上：这里记下最近一次真撞上的，面板照实标出来。
+
+#: 没给重置时间的，标多久（之后不知道恢复没有，就不再挂着）
+HIT_TTL = 15 * 60
+_hits: dict[str, dict[str, Any]] = {}
+
+
+def _note_hit(agent_id: str, what: str, resets_at: Optional[float]) -> None:
+    _hits[agent_id] = {"at": time.time(), "what": what, "until": resets_at}
+
+
+def recent_hit(agent_id: str, now: Optional[float] = None) -> Optional[dict[str, Any]]:
+    """这家最近一次撞上限：``{at, what, until}``；已经过了重置时间（没给就 :data:`HIT_TTL`）返回 None。"""
+    hit = _hits.get(agent_id)
+    if not hit:
+        return None
+    now = time.time() if now is None else now
+    end = hit["until"] or hit["at"] + HIT_TTL
+    return dict(hit) if now < end else None
+
+
+def clear_hit(agent_id: str) -> None:
+    """这家刚刚成功跑完一次：之前记的「撞过」作废。"""
+    _hits.pop(agent_id, None)
 
 
 @dataclass(frozen=True)
@@ -93,7 +124,9 @@ async def run_task(backend: Any, req: Any) -> TaskResult:
     """``backend.run_task(req)``，撞上限时切账号重跑（最多 :data:`MAX_SWITCHES` 次）。切不了照旧抛。"""
     for attempt in range(MAX_SWITCHES + 1):
         try:
-            return await backend.run_task(req)
+            result = await backend.run_task(req)
+            clear_hit(getattr(backend, "id", ""))
+            return result
         except AgentError as exc:
             if exc.kind != "limit" or attempt == MAX_SWITCHES:
                 raise

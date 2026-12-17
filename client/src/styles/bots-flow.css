@@ -202,8 +202,8 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-lane-bd .bw-turn-live{max-height:none}
 
 /* ── 右栏 ─────────────────────────────────────────────────────────────── */
-.bw-rail{position:sticky;top:12px;display:flex;flex-direction:column;gap:0;min-width:0;border:1px solid var(--x-line);
-  border-radius:var(--x-r-card);background:var(--x-card);overflow:hidden}
+.bw-rail{position:sticky;top:var(--bx-stick,12px);max-height:var(--bx-side-h,none);overflow-y:auto;display:flex;flex-direction:column;gap:0;min-width:0;border:1px solid var(--x-line);
+  border-radius:var(--x-r-card);background:var(--x-card);overflow-x:hidden}
 .bw-rail-sec{padding:12px 14px}
 .bw-rail-sec + .bw-rail-sec{border-top:1px solid var(--x-line)}
 .bw-rail-sec h4{display:flex;align-items:baseline;gap:6px;margin:0 0 8px;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
@@ -291,26 +291,6 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-mention-ft{padding:5px 8px 3px;border-top:1px solid var(--x-line);margin-top:2px;font-size:var(--fs-9);color:var(--t3)}
 
 /* ── 额度（竖排：此刻卡片底部 / 工作单右栏） ─────────────────────────── */
-.bw-ql h4{display:flex;align-items:baseline;gap:6px;margin:0 0 6px;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
-.bw-ql-more{margin-left:auto;font-weight:400;font-size:var(--fs-9);color:var(--t3);text-decoration:none}
-.bw-ql-more:hover{color:var(--x-brand)}
-.bw-ql ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
-.bw-ql li{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:center;padding:5px 0}
-.bw-ql li + li{border-top:1px solid var(--x-line)}
-.bw-ql-name{font-size:var(--fs-10);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bw-ql li.in-use .bw-ql-name{color:var(--t);font-weight:600}
-.bw-ql-wins{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 14px}
-.bw-ql-win{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-9);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bw-ql-win em{font-style:normal;color:var(--t3)}
-.bw-ql-win b{font-weight:500;color:var(--t2)}
-.bw-ql-bar{display:inline-block;width:32px;height:4px;border-radius:2px;background:var(--x-line-2);overflow:hidden}
-.bw-ql-bar i{display:block;height:100%;border-radius:2px;background:var(--x-good)}
-.bw-ql-win.warn .bw-ql-bar i{background:var(--x-warn)}
-.bw-ql-win.warn b{color:var(--x-warn)}
-.bw-ql-win.bad .bw-ql-bar i{background:var(--x-bad)}
-.bw-ql-win.bad b{color:var(--x-bad)}
-.bw-side-quota{margin-top:14px;padding-top:12px;border-top:1px solid var(--x-line)}
-.bw-side-quota:empty{display:none}
 .bw-rail-sec:empty{display:none}
 
 /* ── 分身编辑 ─────────────────────────────────────────────────────────── */
@@ -341,21 +321,8 @@ i.del{font-style:normal;color:var(--x-bad)}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
 .bxs-mission.warn{box-shadow:inset 2px 0 0 var(--x-warn)}
 .bxs-mission.bad .bxs-m-title{color:var(--x-bad)}
-.ic.bxs-bot-mark{position:relative;display:inline-grid;place-items:center}
-.bxs-bot-dot{position:absolute;right:-2px;bottom:-2px;width:7px;height:7px;border-radius:50%;background:var(--x-line-2);box-shadow:0 0 0 1.5px var(--x-card)}
-.bxs-bot-dot.idle{background:var(--x-good)}
-.bxs-bot-dot.busy{background:var(--x-info);animation:bxs-pulse 1.6s ease-in-out infinite}
-.bxs-bot-dot.bad{background:var(--x-bad)}
-/* 主题皮肤的 .ni 规则带 html[data-skin] 前缀，缩进要比它更具体 */
-.bxs .ni.bxs-bot.sub{padding-left:30px}
-/* 名册行：名字完整显示，右边的「此刻在做的那一步」窄了就截断（以前反过来，名字被截成「Claude C…」） */
-.bxs-bot .ni-label{flex:0 1 auto;min-width:3.5em}
-.bxs-bot .bxs-state{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
 /* 汇报放进两栏后不再自己限宽 */
 .bw-flow > .bx-report{max-width:none;min-width:0}
-.bxs-bot.off{opacity:.55}
-/* (宽度见上面「名册行」那条) */
-.bxs-bot.busy .bxs-state{color:var(--x-info);font-family:var(--mono,ui-monospace,monospace)}
 
 /* 名册表（能力市场）里的头像列 */
 .bxr-bot{display:inline-flex;align-items:flex-start;gap:9px}
@@ -364,7 +331,7 @@ i.del{font-style:normal;color:var(--x-bad)}
 /* ── 窄屏 ─────────────────────────────────────────────────────────────── */
 @media (max-width:1100px){
   .bw-flow.has-rail{grid-template-columns:minmax(0,1fr)}
-  .bw-rail{position:static}
+  .bw-rail{position:static;max-height:none;overflow:visible}
 }
 @media (max-width:760px){
   .bw-mode{display:none}
@@ -387,7 +354,7 @@ i.del{font-style:normal;color:var(--x-bad)}
   .bw-pd-tpls{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){
-  .bw-spin,.bw-caret,.bw-hub.live .bw-orb::after,.bxs-bot-dot.busy{animation:none}
+  .bw-spin,.bw-caret,.bw-hub.live .bw-orb::after{animation:none}
 }
 /* 插话框只要一行高（全局 textarea 有 64px 的最小高度） */
 .bw-steer .bw-mention textarea{min-height:38px}
@@ -396,3 +363,52 @@ i.del{font-style:normal;color:var(--x-bad)}
    Bot 页底部留出它们的高度，最后的内容能滚到它们上面 */
 .bx-page{padding-bottom:72px}
 @media (max-width:760px){ .bx-page{padding-bottom:110px} }
+
+/* ── 2026-12-17 带颜色的图标 + 会动的中控（ADR-0086）─────────────────────────────
+   色位 t-* 只调 --tc，真颜色来自 --x-hue-*（ds-craft 令牌），各主题 / 深色自己有一套 */
+.t-blue{--tc:var(--x-hue-blue)}
+.t-green{--tc:var(--x-hue-green)}
+.t-orange{--tc:var(--x-hue-orange)}
+.t-violet{--tc:var(--x-hue-violet)}
+.t-teal{--tc:var(--x-hue-teal)}
+.t-rose{--tc:var(--x-hue-rose)}
+
+/* 程序卡的功能图标：带色的圆角方块 */
+.bw-tool{display:inline-grid;place-items:center;flex:none;border-radius:28%;color:var(--tc);
+  background:color-mix(in srgb,var(--tc) 17%,var(--x-card));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tc) 28%,transparent)}
+
+/* 步骤清单里的动作图标：读蓝、改橙、跑紫、搜青、取数绿 */
+.bw-step-ic{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;flex:none;color:var(--tc,var(--t3));
+  background:color-mix(in srgb,var(--tc,var(--t3)) 15%,transparent)}
+.bw-step.st-error .bw-step-ic{opacity:.55}
+
+/* 中控：彩色外圈一直慢慢转；在跑时转得快、往外泛波纹、核心轻轻呼吸；等你变提醒色；做完 / 失败停下 */
+.bw-orb{position:relative;display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:none;box-shadow:none}
+.bw-orb-ring{position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(from 0deg,var(--x-hue-blue),var(--x-hue-violet),var(--x-hue-rose),var(--x-hue-orange),var(--x-hue-green),var(--x-hue-teal),var(--x-hue-blue));
+  animation:bw-orb-spin 9s linear infinite}
+.bw-orb-core{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;
+  background:var(--x-card);color:var(--x-hue-violet);box-shadow:0 1px 3px rgb(var(--x-shadow-rgb,17 18 21) / .14)}
+.bw-hub.live .bw-orb-ring{animation-duration:2.4s}
+.bw-hub.live .bw-orb-core{color:var(--x-hue-blue);animation:bw-orb-breathe 2.4s var(--x-ease) infinite}
+.bw-hub.live .bw-orb::after{border-color:var(--x-hue-blue)}
+.bw-hub.warn .bw-orb-ring{background:conic-gradient(from 0deg,var(--x-warn),color-mix(in srgb,var(--x-warn) 25%,var(--x-card)),var(--x-warn))}
+.bw-hub.warn .bw-orb-core{color:var(--x-warn)}
+.bw-hub.good .bw-orb-ring{background:var(--x-good);animation:none}
+.bw-hub.good .bw-orb-core{color:var(--x-good)}
+.bw-hub.bad .bw-orb-ring{background:var(--x-bad);animation:none}
+.bw-hub.bad .bw-orb-core{color:var(--x-bad)}
+@keyframes bw-orb-spin{to{transform:rotate(1turn)}}
+@keyframes bw-orb-breathe{50%{transform:scale(.92)}}
+.bw-hub b{margin-top:8px}
+@media (max-width:760px){.bw-hub b{margin-top:0}}
+@media (prefers-reduced-motion:reduce){.bw-orb-ring,.bw-hub.live .bw-orb-core{animation:none}}
+
+/* 委派图节点左边一道细色条：跟着卡的状态 */
+.bw-node{overflow:hidden}
+.bw-node::before{content:"";position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:0 3px 3px 0;background:transparent}
+.bw-node.st-running::before{background:var(--x-hue-blue)}
+.bw-node.st-review::before{background:var(--x-hue-violet)}
+.bw-node.st-done::before{background:var(--x-good)}
+.bw-node.st-needs_you::before{background:var(--x-warn)}
+.bw-node.st-failed::before{background:var(--x-bad)}

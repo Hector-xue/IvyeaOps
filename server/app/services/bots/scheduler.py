@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Callable
 
 from app.services.agent_backends.protocol import AgentError
 from app.services.bots import assign, execution, personas, prompts, roster, runner, state, store
@@ -51,6 +51,27 @@ def _primary_ready(rs: list[dict[str, Any]]) -> str:
     return pick["id"] if pick else ""
 
 
+def writers(rs: list[dict[str, Any]], limited: Callable[[str], bool] = lambda _: False) -> list[str]:
+    """能拆任务的几家，按先后：全局智能体在前，其余照名册顺序；刚撞过上限的挪到最后。纯函数。
+
+    拆任务只是一次写字，谁来写都行：全局那家撞上限了（比如 Grok 免费档短时限流），换下一家接着拆，
+    不让整张工作单因为一家没额度就拆不了（2026-12-17）。
+    """
+    agents = [b for b in rs if b["kind"] == "agent" and b["ready"] and b.get("enabled", True)
+              and (b.get("caps") or {}).get("text") and not b.get("persona")]
+    order = sorted(range(len(agents)), key=lambda i: (bool(limited(agents[i]["id"])), not agents[i].get("primary"), i))
+    return [agents[i]["id"] for i in order]
+
+
+#: 这几种失败换一家接着拆（出错 / 回答读不出来不换：换了多半一样，照旧报给人看）
+SWITCH_ON = ("limit", "unavailable")
+
+
+def _limited(bot_id: str) -> bool:
+    from app.services.agent_backends import limits
+    return limits.recent_hit(bot_id) is not None
+
+
 def _needs_line(m: dict[str, Any], cid: str, text: str) -> str:
     code = card_code(m, cid) if cid else ""
     return f"{text}（卡 {code}）" if code else text
@@ -65,10 +86,14 @@ async def plan(mid: str) -> None:
         return
     rs = await asyncio.to_thread(roster.build)
     tools = await asyncio.to_thread(runner.program_tools, m["owner"])
-    planner = _primary_ready(rs)
-    if not planner:
+    order = writers(rs, _limited)
+    if not order:
         await state.update(mid, lambda x: x.update(status="failed", error="没有能用的智能体来拆任务：到 系统配置 → 智能体 先接好一家"))
         return
+    planner = order[0]
+    primary = _primary_ready(rs)
+    if planner != primary and primary:
+        state.event(mid, "plan", f"{runner.label(primary)} 刚撞过额度上限，先让 {runner.label(planner)} 来拆")
     state.event(mid, "plan", f"{runner.label(planner)} 正在拆任务…")
     ids = {b["id"] for b in rs if b.get("ready") and b.get("enabled", True)}
     names = {t["name"] for t in tools}
@@ -78,7 +103,9 @@ async def plan(mid: str) -> None:
     # 只剩一家引擎能用：允许中控给自己建分身分工（ADR-0082）
     self_bots = personas.MAX_AUTO if prompts.engines_ready(rs) < 2 else 0
     made: dict[str, str] = {}
-    for _ in range(2):
+    tried = {planner}
+    tries = 0
+    while tries < 2:
         system, prompt = prompts.plan_prompt(m["goal"], rs, tools, complaint=complaint,
                                              attachments=m.get("attachments") or [], workspace=m.get("workspace") or "",
                                              self_bots=self_bots)
@@ -86,8 +113,17 @@ async def plan(mid: str) -> None:
             text = await runner.generate(planner, system, prompt)
             used += 1
         except AgentError as exc:
-            error = str(exc)
-            break
+            nxt = next((b for b in order if b not in tried), "") if exc.kind in SWITCH_ON else ""
+            if not nxt:
+                error = str(exc)
+                break
+            why = "额度用完了" if exc.kind == "limit" else "现在用不了"
+            state.event(mid, "plan", f"{runner.label(planner)} {why}，换一家")
+            state.event(mid, "plan", f"{runner.label(nxt)} 正在拆任务…")
+            planner = nxt
+            tried.add(nxt)
+            continue
+        tries += 1
         data = prompts.parse_plan(text) or {}
         wanted = prompts.declared_bots(data) if self_bots else []
         if wanted:

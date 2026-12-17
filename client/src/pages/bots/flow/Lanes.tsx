@@ -3,7 +3,7 @@
  * 点栏头进详情（插话、批准都在详情和流程视图里）。
  */
 import type { Bot, Mission } from "../../../api/bots";
-import BotMark from "../BotMark";
+import CardMark from "../CardMark";
 import StepList from "../StepList";
 import CardTurn from "./CardTurn";
 import { cardLine, cardTrace, isRunning, timeLine } from "./model";
@@ -30,7 +30,7 @@ export default function Lanes({ mission, roster, bot, label, act, onOpen }: {
         return (
           <section key={c.id} className="bw-lane" role="listitem">
             <button type="button" className="bw-lane-hd" onClick={() => onOpen(c.id)}>
-              {who.map((b) => <BotMark key={b} bot={bot(b)} id={b} size={22} />)}
+              <CardMark card={c} who={who} bot={bot} size={22} />
               <span><b>{c.title}</b><em>{who.map(label).join(" vs ")} · {timeLine(c)}</em></span>
             </button>
             <div className="bw-lane-bd scroll-thin">
