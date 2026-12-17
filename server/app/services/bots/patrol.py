@@ -271,8 +271,15 @@ async def run_once(key: str, progress: Callable[[str], None] = lambda s: None) -
     return run
 
 
+def register() -> None:
+    """进程启动时调：巡视的执行器登记进统一调度（``bot.patrol:<人>``）。"""
+    from app.services.bots import jobs
+    jobs.register(jobs.PATROL, lambda task, progress: run_scheduled(jobs.key_of(task), progress),
+                  lambda t: "/bots?tab=patrol")
+
+
 async def run_scheduled(key: str, progress: Callable[[str], None]) -> dict[str, Any]:
-    """统一调度的执行器（jobs 登记的 ``bot.patrol``）。"""
+    """统一调度的执行器（``bot.patrol``）。"""
     from app.services.bots import state
     run = await run_once(key, progress)
     n = len(run["suggestions"])

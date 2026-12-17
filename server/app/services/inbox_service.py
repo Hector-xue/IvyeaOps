@@ -99,6 +99,12 @@ def _bots(principal: str, is_admin: bool) -> List[Dict[str, Any]]:
     return bots.inbox_items(principal, is_admin)
 
 
+def _bot_patrol(principal: str) -> List[Dict[str, Any]]:
+    """Bot 巡视提的建议（只给自己看；巡视默认关，开了才有）。"""
+    from app.services.bots import patrol
+    return patrol.inbox_items(principal)
+
+
 def _tickets() -> List[Dict[str, Any]]:
     from app.services import lingxing_operate
     out = []
@@ -302,6 +308,7 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     if is_admin:
         run("tickets", _tickets)
     run("bots", lambda: _bots(principal, is_admin))
+    run("bot_patrol", lambda: _bot_patrol(principal))
 
     read = set(_read_ids())
     for it in items:

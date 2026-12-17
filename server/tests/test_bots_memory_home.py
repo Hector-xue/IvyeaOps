@@ -27,6 +27,11 @@ def _clean():
     from pathlib import Path
 
     def wipe():
+        from app.services import console_sessions
+        from app.services.console_bridge import store as ext
+        for sid in list((home._load().get("by_session") or {})):     # 开过的家会话：别留给别的测试看见
+            ext.delete(sid)
+            console_sessions.forget_session(sid)
         for d in store.root().iterdir():
             shutil.rmtree(d, ignore_errors=True)
         triggers._path().unlink(missing_ok=True)

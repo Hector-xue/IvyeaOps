@@ -286,4 +286,39 @@ async def fire(t: dict[str, Any], extra: str = "", requested_by: Optional[dict[s
 def start() -> int:
     """进程启动：老版本自己存 cron 的定时触发器补登记进统一调度（幂等）。返回补了几条。"""
     from app.services.bots import jobs
-    return jobs.migrate()
+    n = 0
+    for t in _load():
+        if t["kind"] != "schedule" or jobs.row(jobs.TRIGGER, t["id"]):
+            continue
+        try:
+            sync_schedule(t)
+            n += 1
+        except Exception:  # noqa: BLE001 —— 一条坏的不拦别的
+            logger.warning("迁移定时触发器失败 %s", t["id"], exc_info=True)
+    return n
+
+
+async def run_scheduled(task: dict[str, Any], progress) -> dict[str, Any]:
+    """统一调度到点（``bot.trigger:<id>``）：建工作单；上一次的还没做完就跳过（不叠单）。"""
+    from app.services.auto_reports import model as rpt
+    from app.services.bots import jobs, store
+
+    t = get(jobs.key_of(task))
+    if t is None:
+        return {"status": "error", "headline": "这个触发器已经删了"}
+    prev = store.load(t.get("last_mission") or "") if t.get("last_mission") else None
+    if prev and prev["status"] in ("planning", "running", "needs_you", "reporting"):
+        mark(t["id"], last_error="上一次的工作单还没做完，这次跳过")
+        return {"status": "skipped", "headline": f"上一次的工作单「{prev['title']}」还没做完，这次跳过"}
+    progress("建工作单")
+    m = await fire(t)
+    head = f"建了工作单「{m['title']}」"
+    return {"status": "done", "headline": head, "report": rpt.report(
+        "act", head, items=[rpt.item(m["id"], m["title"], why="定时触发建的工作单",
+                                     actions=[rpt.link("打开工作单", f"/bots/{m['id']}")])])}
+
+
+def register() -> None:
+    """进程启动时调（测试里也调）：定时触发器的执行器登记进统一调度。"""
+    from app.services.bots import jobs
+    jobs.register(jobs.TRIGGER, run_scheduled, lambda t: "/bots?tab=auto")

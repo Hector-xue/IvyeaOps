@@ -160,8 +160,11 @@ async def lifespan(app: FastAPI):
 
     # Bot 的定时类活（定时触发器 / 巡视 / 任务来源）登记进统一调度：测试里也要登记，「立即跑」才找得到人。
     try:
-        from app.services.bots import home as _bot_home, jobs as _bot_jobs
-        _bot_jobs.register()
+        from app.services.bots import home as _bot_home, patrol as _bot_patrol, sources as _bot_sources
+        from app.services.bots import triggers as _bot_trig
+        _bot_trig.register()          # 定时触发器
+        _bot_patrol.register()        # 巡视
+        _bot_sources.register()       # 任务来源轮询 + 做完写回 issue / 多维表格
         _bot_home.register()          # 每个 Bot 的「家」会话：系统提示带分身说明和它记下的
     except Exception as e:
         logger.warning("bot jobs register skipped: %s", e)
@@ -175,9 +178,11 @@ async def lifespan(app: FastAPI):
                 _bot_scheduler.ensure_loop(_mid)
             logger.warning("resumed %s bot missions", len(_bot_resume))
         if not skip_bg:
-            from app.services.bots import triggers as _bot_triggers, waits as _bot_waits, state as _bot_state
+            from app.services.bots import resume as _bot_resume_mod, state as _bot_state, triggers as _bot_triggers
             _bot_triggers.start()
-            _bot_state.spawn(_bot_waits.loop())       # 撞额度在等重置的卡：到点自动接着做
+            _bot_state.spawn(_bot_resume_mod.loop())  # 撞额度在等重置的卡：到点自动接着做
+            from app.services.bots import ci as _bot_ci
+            _bot_state.spawn(_bot_ci.loop())          # Bot 开的 PR：盯检查，没过把日志带回卡片
     except Exception as e:
         logger.warning("bot mission recovery skipped: %s", e)
 

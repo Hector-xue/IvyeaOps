@@ -28,6 +28,8 @@ class MissionBody(BaseModel):
     attachments: List[AttachmentBody] = Field(default_factory=list, max_length=6)
     workspace: str = Field(default="", max_length=500)
     confirm_prompts: bool = False
+    #: 从任务台的一段对话做成的：那条会话的 id（记成「谁要的 = 任务台」）
+    from_session: str = Field(default="", max_length=120)
 
 
 class CardBody(BaseModel):
@@ -186,9 +188,11 @@ def missions(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any
 
 @router.post("/missions")
 async def mission_create(body: MissionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import external
+    rb = external.requested_by("console", "任务台对话", id=body.from_session) if body.from_session else None
     return await svc.create(body.goal, info, auto_start=body.auto_start,
                             attachments=[a.model_dump() for a in body.attachments], workspace=body.workspace,
-                            confirm_prompts=body.confirm_prompts)
+                            confirm_prompts=body.confirm_prompts, requested_by=rb)
 
 
 @router.get("/missions/{mid}")
@@ -249,6 +253,17 @@ async def card_prompt(mid: str, cid: str, body: PromptBody, info: Dict[str, Any]
 async def card_stop_waiting(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     """撞额度在等重置的卡：别等了。"""
     return await svc.stop_waiting(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/ci-fix")
+async def card_ci_fix(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """PR 检查没过：让它照失败日志改好再推。"""
+    return await svc.ci_fix(mid, cid, info)
+
+
+@router.post("/missions/{mid}/cards/{cid}/ci-stop")
+async def card_ci_stop(mid: str, cid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return await svc.ci_stop(mid, cid, info)
 
 
 @router.post("/missions/{mid}/cards/{cid}/reply")
@@ -440,6 +455,208 @@ async def patrol_to_mission(sid: str, info: Dict[str, Any] = Depends(require_use
 async def patrol_dismiss(sid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     from app.services.bots import patrol
     return await _patrol_call(patrol.dismiss, info, sid)
+
+
+# ── 任务来源（ADR-0084）──────────────────────────────────────────────────────
+
+class SourceBody(BaseModel):
+    kind: str = Field(max_length=20)
+    name: str = Field(default="", max_length=40)
+    cfg: Dict[str, Any] = Field(default_factory=dict)
+    cron: str = Field(default="", max_length=100)
+    auto_start: bool = False
+    enabled: bool = True
+    workspace: str = Field(default="", max_length=500)
+
+
+class SourcePatch(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=40)
+    cfg: Optional[Dict[str, Any]] = None
+    cron: Optional[str] = Field(default=None, max_length=100)
+    auto_start: Optional[bool] = None
+    enabled: Optional[bool] = None
+    workspace: Optional[str] = Field(default=None, max_length=500)
+
+
+async def _src_call(fn, *a, **kw):
+    import inspect
+
+    from app.core.errors import ServiceError
+    from app.services.bots import sources
+    try:
+        r = fn(*a, **kw)
+        return await r if inspect.isawaitable(r) else r
+    except sources.SourceError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/sources")
+def source_list(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import sources
+    return {"items": sources.list_for(info), "kinds": sources.registry.catalog()}
+
+
+@router.post("/sources")
+async def source_create(body: SourceBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import sources
+    ws = svc._workspace(body.workspace, info) if body.workspace else ""
+    return await _src_call(sources.create, info, kind=body.kind, name=body.name, cfg=body.cfg, cron=body.cron,
+                           auto_start=body.auto_start, enabled=body.enabled, workspace=ws)
+
+
+@router.patch("/sources/{sid}")
+async def source_update(sid: str, body: SourcePatch, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import sources
+    patch = body.model_dump(exclude_none=True)
+    if patch.get("workspace"):
+        patch["workspace"] = svc._workspace(patch["workspace"], info)
+    return await _src_call(sources.update, sid, info, patch)
+
+
+@router.delete("/sources/{sid}")
+async def source_delete(sid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import sources
+    await _src_call(sources.delete, sid, info)
+    return {"ok": True}
+
+
+@router.post("/sources/{sid}/poll")
+async def source_poll(sid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """现在拉一次。"""
+    from app.services.bots import sources
+    return await _src_call(sources.poll_now, sid, info)
+
+
+@router.post("/sources/{sid}/writeback/{ref}")
+async def source_writeback(sid: str, ref: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """写回失败的那条：再写一次。"""
+    from app.services.bots import sources
+    return await _src_call(sources.retry_writeback, sid, ref, info)
+
+
+# ── 群聊讨论（ADR-0084）──────────────────────────────────────────────────────
+
+class DiscussBody(BaseModel):
+    topic: str = Field(min_length=1, max_length=3000)
+    bots: List[str] = Field(default_factory=list, max_length=5)
+    rounds: int = 2
+    host: str = Field(default="", max_length=40)
+
+
+class DiscussMissionBody(BaseModel):
+    goal: str = Field(default="", max_length=6000)
+
+
+async def _disc_call(fn, *a):
+    import inspect
+
+    from app.core.errors import ServiceError
+    from app.services.bots import discuss
+    try:
+        r = fn(*a)
+        r = await r if inspect.isawaitable(r) else r
+    except discuss.DiscussError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+    return r
+
+
+@router.get("/discussions")
+def discuss_list(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import discuss
+    return {"items": discuss.list_for(info), "max_bots": discuss.MAX_BOTS, "max_rounds": discuss.MAX_ROUNDS}
+
+
+@router.post("/discussions")
+async def discuss_start(body: DiscussBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import discuss, roster
+    return await _disc_call(discuss.start, info, body.topic, body.bots, body.rounds, body.host, roster.build())
+
+
+@router.get("/discussions/{did}")
+def discuss_get(did: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.core.errors import ServiceError
+    from app.services.bots import discuss
+    d = discuss.load(info, did)
+    if d is None:
+        raise ServiceError(status_code=404, detail="没有这场讨论")
+    return d
+
+
+@router.post("/discussions/{did}/cancel")
+async def discuss_cancel(did: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import discuss
+    return await _disc_call(discuss.cancel, info, did)
+
+
+@router.delete("/discussions/{did}")
+async def discuss_delete(did: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import discuss
+    await _disc_call(discuss.delete, info, did)
+    return {"ok": True}
+
+
+@router.post("/discussions/{did}/mission")
+async def discuss_mission(did: str, body: DiscussMissionBody,
+                          info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    from app.services.bots import discuss
+    return await _disc_call(discuss.to_mission, info, did, body.goal)
+
+
+# ── 互转：存进知识库 / 对话存成 Bot（ADR-0084）────────────────────────────────
+
+class KnowledgeBody(BaseModel):
+    card: str = Field(default="", max_length=40)
+
+
+class DistillBody(BaseModel):
+    transcript: str = Field(min_length=1, max_length=200_000)
+    bot: str = Field(default="", max_length=40)
+
+
+class DraftBody(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    role: str = Field(default="", max_length=120)
+    brief: str = Field(default="", max_length=1200)
+    engine: str = Field(default="", max_length=40)
+    memory: List[str] = Field(default_factory=list, max_length=10)
+
+
+async def _conv_call(fn, *a):
+    import inspect
+
+    from app.core.errors import ServiceError
+    from app.services.bots import convert
+    try:
+        r = fn(*a)
+        return await r if inspect.isawaitable(r) else r
+    except convert.ConvertError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/missions/{mid}/knowledge")
+async def mission_knowledge(mid: str, body: KnowledgeBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """工作单的汇报（或一张卡的结果）存进知识库。"""
+    from app.services.bots import convert
+    return await _conv_call(convert.save_to_knowledge, svc.get(mid, info), body.card)
+
+
+@router.post("/personas/distill")
+async def persona_distill(body: DistillBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """任务台的一段对话 → Bot 草稿（不建，给你看、改）。"""
+    _admin(info)
+    from app.services.bots import convert
+    return await _conv_call(convert.distill, body.transcript, body.bot)
+
+
+@router.post("/personas/from-draft")
+def persona_from_draft(body: DraftBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    """确认草稿：建分身，草稿里的几条记忆记到你名下。"""
+    _admin(info)
+    out = svc.create_persona(body.name, body.role, body.brief, body.engine)
+    if body.memory:
+        from app.services.bots import memory
+        memory.add(info, out["persona"]["id"], body.memory, {"kind": "distill"})
+    return out
 
 
 # 放最后：通配的 /{action} 要排在 /followup、/cards 这些具体路径后面，否则会先被它截走

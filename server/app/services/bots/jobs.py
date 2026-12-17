@@ -9,11 +9,13 @@
 
 到点由 schedules 的同一个循环分派（同一个预算闸、同一份运行历史，「自动化 → 自己写的」里看得到、能停能立即跑）。
 时间和开关以 scheduled_tasks 那一行为准；业务记录（触发器 / 巡视设置 / 来源）只存「做什么」。
+
+这里只管「登记 / 查那一行」，不认识业务：到点干什么由各业务模块自己 :func:`register`（避免互相导入成环）。
 """
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger("ivyea.services.bots.jobs")
 
@@ -62,55 +64,7 @@ def runs(prefix: str, key: str, limit: int = 10) -> list[dict[str, Any]]:
     return _schedules().list_runs(r["id"], limit) if r else []
 
 
-# ── 到点执行 ─────────────────────────────────────────────────────────────────
-
-async def _run_trigger(task: dict[str, Any], progress: Callable[[str], None]) -> dict[str, Any]:
-    from app.services.bots import store, triggers
-
-    t = triggers.get(key_of(task))
-    if t is None:
-        return {"status": "error", "headline": "这个触发器已经删了"}
-    prev = store.load(t.get("last_mission") or "") if t.get("last_mission") else None
-    if prev and prev["status"] in ("planning", "running", "needs_you", "reporting"):
-        triggers.mark(t["id"], last_error="上一次的工作单还没做完，这次跳过")
-        return {"status": "skipped", "headline": f"上一次的工作单「{prev['title']}」还没做完，这次跳过"}
-    progress("建工作单")
-    m = await triggers.fire(t)
-    from app.services.auto_reports import model as rpt
-    head = f"建了工作单「{m['title']}」"
-    return {"status": "done", "headline": head, "report": rpt.report(
-        "act", head, items=[rpt.item(m["id"], m["title"], why="定时触发建的工作单",
-                                     actions=[rpt.link("打开工作单", f"/bots/{m['id']}")])])}
-
-
-async def _run_patrol(task: dict[str, Any], progress: Callable[[str], None]) -> dict[str, Any]:
-    from app.services.bots import patrol
-    return await patrol.run_scheduled(key_of(task), progress)
-
-
-async def _run_source(task: dict[str, Any], progress: Callable[[str], None]) -> dict[str, Any]:
-    from app.services.bots import sources
-    return await sources.poll_scheduled(key_of(task), progress)
-
-
-def register() -> None:
-    """进程启动时调一次（测试里也调）：把三种前缀登记进 schedules。"""
+def register(prefix: str, runner, link) -> None:
+    """业务模块把自己的执行器登记进统一调度（triggers / patrol / sources 各自在 register() 里调）。"""
     from app.services import schedules
-    schedules.register_target(TRIGGER, _run_trigger, lambda t: "/bots?tab=auto")
-    schedules.register_target(PATROL, _run_patrol, lambda t: "/bots?tab=patrol")
-    schedules.register_target(SOURCE, _run_source, lambda t: "/bots?tab=sources")
-
-
-def migrate() -> int:
-    """老版本的定时触发器（自己存 cron、自己循环）→ 补上 scheduled_tasks 那一行。幂等。返回补了几条。"""
-    from app.services.bots import triggers
-    n = 0
-    for t in triggers.all_triggers():
-        if t["kind"] != "schedule" or row(TRIGGER, t["id"]):
-            continue
-        try:
-            triggers.sync_schedule(t)
-            n += 1
-        except Exception:  # noqa: BLE001 —— 一条坏的不拦别的
-            logger.warning("迁移定时触发器失败 %s", t["id"], exc_info=True)
-    return n
+    schedules.register_target(prefix, runner, link)

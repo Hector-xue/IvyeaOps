@@ -101,7 +101,7 @@ def _load() -> None:
 def _save() -> None:
     try:
         tmp = _path().with_suffix(".tmp")
-        tmp.write_text(json.dumps({k: _state[k] for k in _PERSIST}, ensure_ascii=False),
+        tmp.write_text(json.dumps({k: _state[k] for k in _PERSIST if k in _state}, ensure_ascii=False),
                        encoding="utf-8")
         tmp.replace(_path())
     except OSError as exc:

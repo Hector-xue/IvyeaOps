@@ -8,7 +8,7 @@ import time
 import pytest
 
 from app.services.agent_backends.protocol import AgentError
-from app.services.bots import roster, service, state, store, triggers, waits
+from app.services.bots import resume, roster, service, state, store, triggers, waits
 from app.services.quota import forecast
 from test_bots import OWNER, ROSTER, _plan, _until
 import test_bots
@@ -116,8 +116,8 @@ def test_limit_waits_then_resumes(fake, monkeypatch):
         need = m["cards"][0]["needs"]
         assert need["kind"] == "limit" and need["resume_at"] == pytest.approx(reset + waits.GRACE_S)
         assert "自动接着做" in need["text"]
-        assert await waits.sweep(time.time()) == 0                        # 还没到点
-        assert await waits.sweep(reset + waits.GRACE_S + 1) == 1
+        assert await resume.sweep(time.time()) == 0                        # 还没到点
+        assert await resume.sweep(reset + waits.GRACE_S + 1) == 1
         return await _until(mid, lambda x: x["status"] == "done")
     m = asyncio.run(go())
     assert calls["n"] == 2 and m["cards"][0]["status"] == "done"
@@ -139,7 +139,7 @@ def test_stop_waiting(fake, monkeypatch):
         cid = m["cards"][0]["id"]
         v = await service.stop_waiting(m["id"], cid, OWNER)
         assert v["cards"][0]["needs"]["no_wait"] is True
-        assert await waits.sweep(time.time() + 99999) == 0
+        assert await resume.sweep(time.time() + 99999) == 0
         from app.core.errors import ServiceError
         with pytest.raises(ServiceError):
             await service.stop_waiting(m["id"], cid, OWNER)

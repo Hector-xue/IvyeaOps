@@ -107,6 +107,23 @@ def is_looping(mid: str) -> bool:
     return bool(t and not t.done())
 
 
+#: 工作单做完（汇报写好、状态 done）后要叫的钩子：任务来源写回结果等（ADR-0084）。别的模块用 on_done 登记
+done_hooks: list[Callable[[dict[str, Any]], Awaitable[None]]] = []
+
+
+def on_done(fn: Callable[[dict[str, Any]], Awaitable[None]]) -> None:
+    if fn not in done_hooks:
+        done_hooks.append(fn)
+
+
+async def fire_done(m: dict[str, Any]) -> None:
+    for fn in list(done_hooks):
+        try:
+            await fn(m)
+        except Exception:  # noqa: BLE001 —— 一个钩子坏了不影响别的、也不影响工作单
+            logger.warning("工作单做完的钩子出错", exc_info=True)
+
+
 async def notify(event_name: str, title: str, body: str, level: str = "info") -> None:
     try:
         from app.services import notify as _notify

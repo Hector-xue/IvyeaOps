@@ -13,12 +13,12 @@ from app.core.errors import ServiceError
 from app.services.agent_backends.protocol import AgentError
 from app.services import file_preview
 from app.services.bots import (
-    assign, execution, external, gitwork, home, memory, patrol, personas, prompts, roster, runner, scheduler, state, store,
-    waits,
+    assign, ci, execution, external, gitwork, home, memory, personas, prompts, roster, runner, scheduler,
+    state, store, waits,
 )
 from app.services.bots.model import (
     MAX_CARDS, MAX_RACERS, MISSION_ACTIVE, TERMINAL, budget_for, card_by_id, card_code, clean_deps,
-    estimate_runs, new_card, new_mission, now, progress, waiting_on_you,
+    estimate_runs, mission_settled, new_card, new_mission, now, progress, waiting_on_you,
 )
 
 logger = logging.getLogger("ivyea.services.bots")
@@ -570,6 +570,34 @@ async def stop_waiting(mid: str, cid: str, principal: dict[str, Any]) -> dict[st
     return view(store.load(mid))
 
 
+async def ci_fix(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    """PR 检查没过：带着失败日志让它在同一个分支上改好再推。"""
+    _get(mid, principal)
+    try:
+        await _upd(mid, lambda x: ci.apply_fix(x, cid))
+    except ci.CiError as exc:
+        raise ServiceError(status_code=409, detail=str(exc)) from exc
+    store.append_event(mid, "note", "你让它照 PR 检查的失败日志改", card=cid)
+    scheduler.ensure_loop(mid)
+    return view(store.load(mid))
+
+
+async def ci_stop(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, Any]:
+    """别盯这个 PR 的检查了。"""
+    _get(mid, principal)
+
+    def f(x: dict[str, Any]) -> None:
+        ci.stop(x, cid)
+        if x["status"] == "needs_you" and mission_settled(x):
+            x["status"] = "done"
+    try:
+        await _upd(mid, f)
+    except ci.CiError as exc:
+        raise ServiceError(status_code=409, detail=str(exc)) from exc
+    store.append_event(mid, "note", "不盯 PR 检查了", card=cid)
+    return view(store.load(mid))
+
+
 REPLY_ACTIONS = ("retry", "skip", "pass", "reassign", "answer", "pick")
 
 
@@ -743,8 +771,8 @@ async def open_pr(mid: str, cid: str, principal: dict[str, Any]) -> dict[str, An
         url = await asyncio.to_thread(gitwork.push_pr, m["workspace"], g["branch"], c["title"], body)
     except gitwork.GitError as exc:
         raise ServiceError(status_code=409, detail=str(exc)) from exc
-    await _upd(mid, lambda x: card_by_id(x, cid)["git"].update(pr=url))
-    store.append_event(mid, "note", f"推上去开了 PR：{url}", card=cid)
+    await _upd(mid, lambda x: card_by_id(x, cid)["git"].update(pr=url, ci=ci.initial()))
+    store.append_event(mid, "note", f"推上去开了 PR：{url}（盯着它的检查，没过会叫你）", card=cid)
     return {"url": url, "mission": view(store.load(mid))}
 
 
@@ -891,9 +919,5 @@ def inbox_items(principal_email: str, is_admin: bool) -> list[dict[str, Any]]:
                         "title": f"「{c['title']}」需要你（{m['title']}）", "body": need.get("text", ""),
                         "ts": int(float(need.get("at") or c["updated_at"]) * 1000),
                         "link": f"/bots/{m['id']}?card={c['id']}", "sticky": True})
-    try:
-        out.extend(patrol.inbox_items(principal_email))        # 巡视提的建议（只给自己看）
-    except Exception:  # noqa: BLE001 —— 巡视结果读坏了不拖垮收件箱
-        logger.warning("巡视建议进收件箱失败", exc_info=True)
     return out
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app.services import schedules
-from app.services.bots import external, jobs, patrol, runner, service, state, store, triggers
+from app.services.bots import external, jobs, patrol, runner, state, store, triggers
 from test_bots import OWNER, _until
 import test_bots
 
@@ -32,7 +32,7 @@ def _clean(monkeypatch):
             c.execute("DELETE FROM scheduled_tasks WHERE target LIKE 'bot.%'")
         state.busy.clear()
     monkeypatch.setattr(users, "get_by_id", lambda uid: {**OWNER, "status": "active"} if uid == OWNER["id"] else None)
-    jobs.register()
+    patrol.register()
     wipe()
     yield
     wipe()
@@ -107,10 +107,9 @@ def test_run_then_inbox_then_mission(fake, monkeypatch):
     run = patrol.runs(OWNER)[0]
     assert run["sensors"][-1]["ok"] is False or any(not s["ok"] for s in run["sensors"])
     assert any(s["note"] == "你的账号看不了这一项" for s in run["sensors"])
-    items = service.inbox_items(OWNER["email"], False)
-    sug = [i for i in items if i["id"].startswith("patrol:")]
-    assert len(sug) == 1 and sug[0]["level"] == "warn"
-    assert service.inbox_items("bob@x", False) == [] or not any(i["id"].startswith("patrol:") for i in service.inbox_items("bob@x", False))
+    sug = patrol.inbox_items(OWNER["email"])
+    assert len(sug) == 1 and sug[0]["level"] == "warn" and sug[0]["id"].startswith("patrol:")
+    assert patrol.inbox_items("bob@x") == []
     sid = run["suggestions"][0]["id"]
 
     async def go():
@@ -119,7 +118,7 @@ def test_run_then_inbox_then_mission(fake, monkeypatch):
     fake.plan = test_bots._plan({"key": "c1", "title": "算补货", "bot": "ivyea", "accept": ["x"]})
     m = asyncio.run(go())
     assert m["goal"].startswith("算一下 B07X") and m["requested_by"]["kind"] == "patrol"
-    assert not any(i["id"].startswith("patrol:") for i in service.inbox_items(OWNER["email"], False))
+    assert patrol.inbox_items(OWNER["email"]) == []
     with pytest.raises(patrol.PatrolError):
         asyncio.run(patrol.to_mission(OWNER, sid))
 

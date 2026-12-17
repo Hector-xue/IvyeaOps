@@ -329,6 +329,7 @@ async def _finish(mid: str) -> None:
     body = f"完成 {n['done']} 张" + (f"，失败 {n['failed']} 张" if n["failed"] else "") + (f"，跳过 {n['skipped']} 张" if n["skipped"] else "")
     state.event(mid, "report", f"汇报写好了：{body}")
     await state.notify("bot.report", f"Bot 工作单「{m['title']}」做完了", body, "warn" if n["failed"] else "info")
+    await state.fire_done(m)
 
 
 # ── 拆细（用户点的）─────────────────────────────────────────────────────────

@@ -283,7 +283,9 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         cc["partial"] = ""
         _add_cost(cc, (out.cost_usd, out.cost_cny))
         if git:
-            cc["git"] = git
+            prev = cc.get("git") or {}
+            # 再做一次（比如照 PR 检查日志修）：同一个分支，已经开的 PR 和盯检查的状态留着
+            cc["git"] = {**git, **{k: prev[k] for k in ("pr", "ci") if prev.get(k)}}
         cc["status"] = "review"
         cc["finished_at"] = now()
         cc["updated_at"] = now()

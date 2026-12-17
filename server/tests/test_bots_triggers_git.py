@@ -140,8 +140,7 @@ def test_numstat_parse():
 def test_schedule_lives_in_unified_scheduler(monkeypatch):
     """定时触发器是统一调度里的一行（ADR-0084）：自动化页上停 / 开它触发器这边看得到；上一次没做完就跳过。"""
     from app.services import schedules
-    from app.services.bots import jobs
-    jobs.register()
+    triggers.register()
     t, token = triggers.create(OWNER, kind="schedule", name="早报", goal="每天整理昨天的销量", cron="0 9 * * *")
     assert token == "" and t["next_at"] > time.time() and t["cron_text"] and t["task_id"]
     row = schedules.get_task(t["task_id"])
