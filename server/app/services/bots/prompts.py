@@ -478,6 +478,12 @@ fix 写不通过时具体要改什么（执行者照着能改）。只输出这�
     return system, prompt
 
 
+def snippet(text: str, n: int = 80) -> str:
+    """给人看的一小段原文：压成一行、截到 n 字。"""
+    one = " ".join((text or "").split())
+    return (one[:n] + "…") if len(one) > n else (one or "（空）")
+
+
 def parse_review(text: str) -> Optional[dict[str, Any]]:
     data = loads(text)
     if not isinstance(data, dict) or "pass" not in data:

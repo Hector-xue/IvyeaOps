@@ -595,7 +595,9 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
         rv = prompts.parse_review(text)
         if rv:
             break
-        reason = "验收的回答读不出来"
+        # 读不出来时把它回的开头留下：不留的话只知道「读不出来」，查不出是回了大白话、截断了还是格式不对
+        logger.warning("bots review unparsable mission=%s card=%s by=%s head=%r", mid, cid, who, text[:1500])
+        reason = f"验收的回答读不出来（{roster.label_of(who, rs)} 回的开头：{prompts.snippet(text)}）"
     holder: dict[str, Any] = {}
 
     def apply(x: dict[str, Any]) -> None:

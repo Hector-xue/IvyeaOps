@@ -415,3 +415,28 @@ def test_execution_progress_turns_tool_events_into_trace():
         assert asyncio.run(go()) == ["a.py"]
     finally:
         state.live_tail.pop(key, None)
+
+
+
+def test_review_unparsable_keeps_what_it_said(solo):
+    """验收回了读不出来的东西（2026-12-16 生产真跑遇到，原文没留下查不了）：「需要你」里带上它回的开头。"""
+    assert prompts.snippet("  第一行\n第二行  ") == "第一行 第二行"
+    assert prompts.snippet("x" * 100, 10) == "x" * 10 + "…"
+    assert prompts.snippet("") == "（空）"
+    solo.plan = {"title": "椅子", "cards": [{"key": "c1", "title": "取数", "bot": "ivyea", "accept": ["有月销"]}]}
+    plain = solo.generate
+
+    async def chatty(bot, system, prompt, timeout=0):
+        if "验收员" in system:
+            return "我看了一下，整体没问题，可以通过。"
+        return await plain(bot, system, prompt, timeout)
+    solo.generate = chatty
+    runner.generate = chatty    # monkeypatch 已经接管 runner.generate，测试结束会还原
+
+    async def go():
+        m = await service.create("给露营椅取数", OWNER, auto_start=True)
+        return await _until(m["id"], lambda x: x["cards"] and x["cards"][0]["status"] == "needs_you")
+    m = asyncio.run(go())
+    c = m["cards"][0]
+    assert c["needs"]["kind"] == "review"
+    assert "读不出来" in c["needs"]["text"] and "我看了一下，整体没问题" in c["needs"]["text"]
