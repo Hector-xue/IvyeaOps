@@ -1,8 +1,39 @@
-# 各家 AI 命令行的标志
+# 各家 AI 的标志
 
-来自 [LobeHub Icons](https://github.com/lobehub/lobe-icons)（npm `@lobehub/icons-static-svg` 1.107.0，MIT 许可）：
-`claude-color.svg` → claude.svg、`codex-color.svg` → codex.svg、`antigravity-color.svg` → antigravity.svg、`grok.svg` → grok.svg、`deepseek-color.svg` → deepseek.svg，
-原样复制、未修改。标志的商标归各自公司所有，这里只用来在 AI 额度面板上指认是哪一家命令行。
+来自 [LobeHub Icons](https://github.com/lobehub/lobe-icons)（npm `@lobehub/icons-static-svg` 1.107.0，MIT 许可），
+原样复制、未修改，只改了文件名：
+
+| 文件 | 原文件 |
+|---|---|
+| claude.svg | claude-color.svg |
+| codex.svg | codex-color.svg |
+| antigravity.svg | antigravity-color.svg |
+| grok.svg | grok.svg |
+| deepseek.svg | deepseek-color.svg |
+| openai.svg | openai.svg |
+| anthropic.svg | anthropic.svg |
+| gemini.svg | gemini-color.svg |
+| copilot.svg | githubcopilot.svg |
+| qwen.svg | qwen-color.svg |
+| bailian.svg | bailian-color.svg |
+| kimi.svg | kimi-color.svg |
+| zai.svg | zai.svg |
+| zhipu.svg | zhipu-color.svg |
+| doubao.svg | doubao-color.svg |
+| minimax.svg | minimax-color.svg |
+| openrouter.svg | openrouter.svg |
+| nous.svg | nousresearch.svg |
+| xai.svg | xai.svg |
+| ollama.svg | ollama.svg |
+| bedrock.svg | bedrock-color.svg |
+| azure.svg | azureai-color.svg |
+| siliconflow.svg | siliconcloud-color.svg |
+| groq.svg | groq.svg |
+| together.svg | together-color.svg |
+| xiaomi.svg | xiaomimimo.svg |
+
+标志的商标归各自公司所有，这里只用来指认是哪一家（AI 额度面板、Bot 名册、能力市场的模型服务商、
+系统配置的服务商选择）。
 
 ---
 

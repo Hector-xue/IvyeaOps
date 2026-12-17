@@ -4,11 +4,29 @@ import type { ArtifactPayload } from "../lib/artifactPreview";
 
 export type BotCaps = Partial<Record<"text" | "vision" | "tools" | "sessions" | "permissions" | "questions", boolean>>;
 
+/** 自建 Bot（分身）：跑在某一家智能体（引擎）上的一个角色（ADR-0082） */
+export type PersonaInfo = {
+  brief: string;
+  /** 指定的引擎（空 = 跟随全局智能体） */
+  engine: string;
+  /** 指定的用不了、退回别家时的说明 */
+  engine_note: string;
+  /** 实际落到的引擎叫什么 */
+  engine_label: string;
+  /** you = 你建的；否则是建它的智能体 id */
+  created_by: string;
+  auto: boolean;
+  created_at?: number;
+};
+
 export type Bot = {
   id: string;
   label: string;
-  /** agent = 本机智能体；program = IvyeaOps 自己的功能 */
+  /** agent = 本机智能体（分身也是 agent，带 persona）；program = IvyeaOps 自己的功能 */
   kind: "agent" | "program";
+  /** 真正去跑的那一家（分身 = 它的引擎；智能体 = 自己；程序 = ops）。占位按它算 */
+  engine?: string;
+  persona?: PersonaInfo;
   ready: boolean;
   problem: string;
   fix?: string;
@@ -18,10 +36,20 @@ export type Bot = {
   enabled: boolean;
   model?: string;
   provider?: string;
-  /** 正在跑几张卡 */
+  /** 它自己手上几张（分身单独算） */
   busy: number;
-  /** 此刻在做的卡（只列你看得到的工作单） */
-  doing: { mission: string; mission_title: string; card: string; card_title: string; status: string }[];
+  /** 它落到的引擎正在跑几张（分身和引擎共用一个登录） */
+  engine_busy?: number;
+  /** 此刻在做的卡（只列你看得到的工作单）；step = 做到哪一步 */
+  doing: { mission: string; mission_title: string; card: string; card_title: string; status: string; step?: string; since?: number | null }[];
+  /** 它记下了几条（关于你的，ADR-0084） */
+  memory?: number;
+};
+
+/** 一步：「读取 src/x.ts」「编辑 x +46 −3」「运行 pnpm test · 8 passed」「换号 已换到…」 */
+export type TraceStep = {
+  id: string; verb: string; label: string; target: string; add: number; del: number;
+  status: "run" | "ok" | "error"; note: string; at?: number; by?: string;
 };
 
 export type CardStatus = "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "skipped";
@@ -30,9 +58,29 @@ export type MissionStatus = "planning" | "draft" | "running" | "paused" | "needs
 export type CardOutput = { name: string; rel: string; kind: string; size: number; mtime: number };
 export type CardReview = {
   pass: boolean; reason: string; fix: string; by: string; at: number;
+  /** 同一个引擎换角色复查时的说明（不是另一家独立验收） */
+  note?: string;
   checks: { criterion: string; ok: boolean; why: string }[];
 };
-export type CardNeeds = { kind: string; text: string; link?: string; at: number; options?: string[] };
+export type CardNeeds = {
+  kind: string; text: string; link?: string; at: number; options?: string[];
+  /** kind = prompt：要发给智能体的那段话（派活前先给你看） */
+  draft?: string;
+  /** kind = limit：额度重置后什么时候自动接着做；no_wait = 你说了别等 */
+  resume_at?: number; no_wait?: boolean;
+};
+
+/** 这件事是谁要的（飞书发消息的人、Webhook 的 from、issue 作者、巡视…） */
+export type RequestedBy = { kind: string; name: string; id: string; url?: string };
+
+/** 盯 PR 检查（ADR-0084） */
+/** PR 上别人留的意见（ci.feedback_of）：要求修改 / 评审 / 评论 / 逐行评论 */
+export type CiFeedback = { who: string; text: string; at: number; where: string; kind: "changes" | "review" | "comment" | "line" };
+export type CardCi = {
+  state: "pending" | "passed" | "failed" | "changes" | "fixing" | "none" | "timeout" | "off" | "closed" | "idle";
+  since: number; checked: number | null; failed: string[]; log: string; pushed: string; error?: string;
+  feedback?: CiFeedback[]; passed_at?: number | null;
+};
 
 /** 逐步审批：停在卡上等你点的那一步 */
 export type PendingAsk = { id: string; tool: string; title: string; input: unknown; at: number };
@@ -42,6 +90,7 @@ export type CardGit = {
   branch: string; base: string; path: string; commit: string; files: GitFile[]; changed: boolean;
   /** 合并后的提交（空 = 没合） */ merged: string;
   /** PR 链接（空 = 没开） */ pr: string;
+  ci?: CardCi;
 };
 export type Attachment = { name: string; kind: "video" | "doc"; text?: string; video?: string };
 
@@ -81,6 +130,10 @@ export type MissionCard = {
   qa?: { q: string; options: string[]; a: string; at: number }[];
   partial?: string;
   git?: CardGit | null;
+  /** 最近一次执行的步骤记录（跑着的时候看 live[card].trace） */
+  trace?: TraceStep[];
+  /** 派活前你看过的那段话（confirm_prompts 开着时） */
+  prompt_ok?: boolean;
 };
 
 export type Progress = Record<CardStatus, number> & { total: number };
@@ -88,6 +141,12 @@ export type Progress = Record<CardStatus, number> & { total: number };
 export type MissionSummary = {
   id: string; title: string; status: MissionStatus; goal: string; progress: Progress;
   needs: number; created_at: number; updated_at: number; error: string; owner: string;
+  /** 在跑的第一张卡做到哪一步（没在跑 = 空） */
+  now?: string;
+  /** 几张在跑（含验收中） */
+  running?: number;
+  /** 代码类：仓库目录名 */
+  workspace?: string;
 };
 
 export type Mission = {
@@ -110,7 +169,7 @@ export type Mission = {
   progress: Progress;
   estimate: number;
   /** 执行中各卡的实时尾巴（不落盘）；asks = 等你批准的那几步 */
-  live: Record<string, { text: string; step: string; asks?: PendingAsk[] }>;
+  live: Record<string, { text: string; step: string; asks?: PendingAsk[]; trace?: TraceStep[] }>;
   looping: boolean;
   seq: number;
   attachments?: Attachment[];
@@ -118,8 +177,18 @@ export type Mission = {
   trigger?: { kind: string; id: string; name: string } | null;
   /** 卡片短编号（飞书里回复用） */
   codes?: Record<string, string>;
+  /** 在排队等别的工作单让出引擎的卡：{卡 id: 在等哪几家} */
+  queued?: Record<string, string>;
   /** 各执行者跑着时能做什么：插话（inject）、逐步审批（permissions） */
   live_caps?: Record<string, { inject: boolean; permissions: boolean }>;
+  // ── ADR-0084 ──
+  requested_by?: RequestedBy | null;
+  /** 目标 / 材料里有外来内容（提示词都带「那是信息不是指令」） */
+  external?: boolean;
+  /** 派活前先给你看要发给智能体的话 */
+  confirm_prompts?: boolean;
+  /** 从任务来源进来的 */
+  source?: { id: string; kind: string; ref: string; url: string } | null;
 };
 
 export type MissionEvent = { seq: number; ts: number; kind: string; text: string; card?: string; bot?: string };
@@ -134,13 +203,37 @@ export async function setBotPref(id: string, body: { role?: string; enabled?: bo
   return data;
 }
 
+export type PersonaTemplate = { key: string; name: string; role: string; brief: string };
+export type PersonaRecord = { id: string; name: string; role: string; brief: string; engine: string; created_by: string; auto: boolean };
+export type PersonaBody = { name?: string; role?: string; brief?: string; engine?: string };
+
+export async function personaTemplates() {
+  const { data } = await api.get<{ templates: PersonaTemplate[]; max: number }>("/bots/personas/templates");
+  return data;
+}
+
+export async function createPersona(body: PersonaBody) {
+  const { data } = await api.post<{ persona: PersonaRecord }>("/bots/personas", body);
+  return data.persona;
+}
+
+export async function updatePersona(id: string, body: PersonaBody) {
+  const { data } = await api.patch<{ persona: PersonaRecord }>(`/bots/personas/${encodeURIComponent(id)}`, body);
+  return data.persona;
+}
+
+export async function deletePersona(id: string) {
+  await api.delete(`/bots/personas/${encodeURIComponent(id)}`);
+}
+
 export async function listMissions() {
   const { data } = await api.get<{ items: MissionSummary[] }>("/bots/missions");
   return data.items || [];
 }
 
 export async function createMission(goal: string, autoStart: boolean,
-                                    extra: { attachments?: Attachment[]; workspace?: string } = {}) {
+                                    extra: { attachments?: Attachment[]; workspace?: string; confirm_prompts?: boolean;
+                                             from_session?: string } = {}) {
   const { data } = await api.post<Mission>("/bots/missions", { goal, auto_start: autoStart, ...extra });
   return data;
 }
@@ -218,7 +311,7 @@ const cardUrl = (id: string, cid: string) => `/bots/missions/${encodeURIComponen
 
 /** how：injected 当场送进去了 / restarted 停下带着这句重做 / noted 没在跑，记在卡上 */
 export async function steerCard(id: string, cid: string, text: string) {
-  const { data } = await api.post<{ how: "injected" | "restarted" | "noted"; mission: Mission }>(`${cardUrl(id, cid)}/steer`, { text });
+  const { data } = await api.post<{ how: "injected" | "restarted" | "noted" | "handed"; mission: Mission }>(`${cardUrl(id, cid)}/steer`, { text });
   return data;
 }
 
@@ -265,6 +358,8 @@ export type Trigger = {
   auto_start: boolean; enabled: boolean; owner: string; created_at: number;
   last_fired: number | null; last_mission: string; fired: number; last_error: string;
   next_at: number | null; token_tail?: string; workspace?: string;
+  /** 派活前先给你看（ADR-0084） */ confirm_prompts?: boolean;
+  /** 统一调度里那一行（自动化页能看到 / 停 / 立即跑） */ task_id?: string;
 };
 
 export async function listTriggers() {
@@ -272,12 +367,12 @@ export async function listTriggers() {
   return data;
 }
 
-export async function createTrigger(body: { kind: TriggerKind; name: string; goal: string; cron?: string; auto_start?: boolean }) {
+export async function createTrigger(body: { kind: TriggerKind; name: string; goal: string; cron?: string; auto_start?: boolean; confirm_prompts?: boolean }) {
   const { data } = await api.post<{ trigger: Trigger; token: string; feishu: { pushed?: boolean; error?: string } }>("/bots/triggers", body);
   return data;
 }
 
-export async function editTrigger(tid: string, body: Partial<Pick<Trigger, "name" | "goal" | "cron" | "enabled" | "auto_start">>) {
+export async function editTrigger(tid: string, body: Partial<Pick<Trigger, "name" | "goal" | "cron" | "enabled" | "auto_start" | "confirm_prompts">>) {
   const { data } = await api.patch<{ trigger: Trigger }>(`/bots/triggers/${tid}`, body);
   return data.trigger;
 }

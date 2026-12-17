@@ -51,6 +51,28 @@ function plainCell(c: string): string {
   return c.replace(/\*\*|`/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
 }
 
+/** 显示宽度：中文、全角算 2，其余算 1。 */
+function textWidth(s: string): number {
+  let n = 0;
+  for (const ch of s) n += /[\u2e80-\uffef]/.test(ch) ? 2 : 1;
+  return n;
+}
+
+/**
+ * 每一列按内容给个宽窄档，窄地方（任务台右侧栏）的样式据此决定谁不换行、谁有最小宽度。
+ * 以前窄栏里四列表格一律按字折行，「暂停后观察7天」被拆成四行、一格一两个字（2026-12-16）。
+ * - `md-col-s`：这一列最长的格也不超过 20 个半角宽（约 10 个汉字）—— 一行放得下，别折；
+ * - `md-col-l`：有格超过 28 个半角宽 —— 是句子，给最小宽度让它成段折行；
+ * - 中间的不标，按浏览器默认分。宽地方（报告页、对话正文）不认这两个类，排版不变。
+ */
+export function columnSizes(headers: string[], rows: string[][]): string[] {
+  return headers.map((h, ci) => {
+    let max = 0;
+    for (const c of [h, ...rows.map((r) => r[ci] ?? "")]) max = Math.max(max, textWidth(plainCell(c)));
+    return max <= 20 ? " md-col-s" : max > 28 ? " md-col-l" : "";
+  });
+}
+
 /**
  * `artifacts`：对话 / Bot 产出里打开「预览」能力 —— html / svg / mermaid 代码块旁边出「预览」，
  * 表格上方出「放大看」（里面能下载 Excel），整行音视频链接直接给播放器。报告页不开：那里的表格和代码
@@ -110,6 +132,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
         i++;
       }
       const tableName = lastHeading || "表格";
+      const sizes = columnSizes(headers, rows);
       elements.push(
         <div key={i} className={"md-table-wrap" + (artifacts ? " md-table-pv" : "")}>
           {artifacts && (
@@ -125,7 +148,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
             <thead>
               <tr>
                 {headers.map((h, hi) => (
-                  <th key={hi} className="md-th">
+                  <th key={hi} className={"md-th" + sizes[hi]}>
                     {renderInline(h)}
                   </th>
                 ))}
@@ -135,7 +158,7 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
               {rows.map((row, ri) => (
                 <tr key={ri} className="md-tr">
                   {row.map((cell, ci) => (
-                    <td key={ci} className={"md-td" + verdictTone(headers[ci], cell)}>
+                    <td key={ci} className={"md-td" + (sizes[ci] || "") + verdictTone(headers[ci], cell)}>
                       {renderInline(cell)}
                     </td>
                   ))}
@@ -181,6 +204,11 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
           {renderInline(line.slice(2))}
         </div>
       );
+    } else if (subItem(line)) {
+      // 缩进的子项（「  - …」「    1. …」）：模型写汇报常这么分层，以前掉进普通段落、连「- 」一起原样显示
+      const it = subItem(line)!;
+      elements.push(<div key={i} className={"md-li lv" + it.level}>
+        <span className={it.num ? "md-num" : "md-bullet"}>{it.num ? it.num + "." : "◦"}</span><span>{renderInline(it.text)}</span></div>);
     } else if (line.startsWith("- ") || line.startsWith("* ")) {
       elements.push(<div key={i} className="md-li"><span className="md-bullet">•</span><span>{renderInline(line.slice(2))}</span></div>);
     } else if (/^\d+\. /.test(line)) {
@@ -201,6 +229,14 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
 }
 
 export const MarkdownReport = React.memo(MarkdownReportImpl);
+
+/** 缩进的列表子项：两个空格（或一个 Tab）算一级，最多三级。顶格的不算（走原来的列表分支）。 */
+export function subItem(line: string): { level: number; num: string; text: string } | null {
+  const m = /^((?: {2}|\t)+)(?:([-*])|(\d+)\.) (.*)$/.exec(line);
+  if (!m) return null;
+  const width = m[1].replace(/\t/g, "  ").length;
+  return { level: Math.min(3, Math.floor(width / 2)), num: m[3] || "", text: m[4] };
+}
 
 function parseCells(line: string): string[] {
   return line.split("|").slice(1, -1).map((c) => c.trim());
@@ -496,6 +532,7 @@ export function markdownToHtmlPage(text: string, page: HtmlPageMeta): string {
   h3{font-size:14px;font-weight:600;color:#374151;margin:16px 0 8px}
   p{margin:6px 0;color:#374151}
   ul,ol{padding-left:22px;margin:8px 0}
+  ul.lv1,ol.lv1{margin:0;padding-left:44px} ul.lv2,ol.lv2{margin:0;padding-left:66px} ul.lv3,ol.lv3{margin:0;padding-left:88px}
   li{margin:4px 0;line-height:1.7;color:#374151}
   ul li::marker{color:#16a34a}
   blockquote{border-left:3px solid #16a34a;padding:6px 0 6px 16px;color:#6b7280;font-style:italic;margin:10px 0;background:#f0fdf4;border-radius:0 4px 4px 0}
@@ -660,6 +697,10 @@ function buildHtmlWithCharts(text: string, chartSpecs: HtmlChartSpec[]): string 
       out.push(`<h3>${inlineToHtml(line.slice(4))}</h3>`);
     } else if (line.startsWith("> ")) {
       out.push(`<blockquote><p>${inlineToHtml(line.slice(2))}</p></blockquote>`);
+    } else if (subItem(line)) {
+      const it = subItem(line)!;
+      const tag = it.num ? "ol" : "ul";
+      out.push(`<${tag} class="lv${it.level}"${it.num ? ` start="${it.num}"` : ""}><li>${inlineToHtml(it.text)}</li></${tag}>`);
     } else if (line.startsWith("- ") || line.startsWith("* ")) {
       out.push(`<ul><li>${inlineToHtml(line.slice(2))}</li></ul>`);
     } else if (/^\d+\. /.test(line)) {

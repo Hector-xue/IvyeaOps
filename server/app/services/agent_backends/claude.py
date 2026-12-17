@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, claude_control, limits, locate, ops_port, skill_mount
+from . import catalog, claude_control, limits, locate, ops_port, skill_mount, steps
 from .cli_stream import CliRun, build_env, check, run_sync
 from .media import DATA_URI, MAX_IMAGES
 from .protocol import (
@@ -183,7 +183,7 @@ class _StreamJson:
                     self.blocks.append(block["text"])
                 elif block.get("type") == "tool_use":
                     self.events.append({"type": "tool_use", "name": block.get("name") or "",
-                                        "input": block.get("input") or {}})
+                                        "input": block.get("input") or {}, "id": str(block.get("id") or "")})
         elif et == "user":
             for block in (ev.get("message") or {}).get("content") or []:
                 if isinstance(block, dict) and block.get("type") == "tool_result":
@@ -191,7 +191,8 @@ class _StreamJson:
                     if isinstance(content, list):
                         content = "".join(str(c.get("text") or "") for c in content if isinstance(c, dict))
                     self.events.append({"type": "tool_result", "is_error": bool(block.get("is_error")),
-                                        "content": str(content or "")[:_TOOL_RESULT_KEEP]})
+                                        "content": str(content or "")[:_TOOL_RESULT_KEEP],
+                                        "tool_use_id": str(block.get("tool_use_id") or "")})
         elif et == "rate_limit_event":
             info = ev.get("rate_limit_info") or {}
             if isinstance(info, dict) and info.get("status") == "rejected":
@@ -474,9 +475,7 @@ class ClaudeBackend:
             async for line in run.lines():
                 seen = len(parser.events)
                 report_progress(req.on_progress, "text", parser.feed(line) or "")
-                for ev in parser.events[seen:]:
-                    if ev.get("type") == "tool_use":
-                        report_progress(req.on_progress, "step", f"正在调用 {ev.get('name') or '工具'}…")
+                steps.relay(req.on_progress, parser.events[seen:], cwd=cwd)
             parser.raise_if_failed(run)
         finally:
             if own_dir is not None:

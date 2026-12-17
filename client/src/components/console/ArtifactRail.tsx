@@ -24,6 +24,9 @@ import { consoleFileRawUrl, type ConsoleFile } from "../../api/consoleSessions";
 import { saveText } from "../../lib/saveBlob";
 import { fmtDuration, type TurnStats } from "../../lib/turnStats";
 
+/** 右侧栏加宽与否，存本机（不进账号设置：屏幕宽窄是这台电脑的事）。 */
+const RAIL_WIDE_KEY = "ivyea-ops:console-rail-wide";
+
 export type RailTodo = { content?: string; status?: string; [k: string]: any };
 export type RailApproval = { title: string; decision: string; at: number };
 
@@ -149,6 +152,14 @@ export default function ArtifactRail({
   const [copied, setCopied] = useState<string>("");
   const [preview, setPreview] = useState<ConsoleFile | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  /** 面板加宽：报告里的表格、长代码在 340px 里挤成一格一两个字；点一下变宽，记在本机。 */
+  const [wide, setWide] = useState(() => {
+    try { return localStorage.getItem(RAIL_WIDE_KEY) === "1"; } catch { return false; }
+  });
+  const toggleWide = () => setWide((w) => {
+    try { localStorage.setItem(RAIL_WIDE_KEY, w ? "0" : "1"); } catch { /* 隐私模式存不了：本次有效 */ }
+    return !w;
+  });
 
   const answered = useMemo(() => rounds.filter((r) => r.answer.trim()), [rounds]);
   // 整份报告：每问一节（问题做小标题），带走就是一份能读的文档，而不是一串过程话
@@ -228,7 +239,7 @@ export default function ArtifactRail({
       )}
 
       {open && (
-        <div className="cc-rail-panel">
+        <div className={"cc-rail-panel" + (wide ? " is-wide" : "")}>
           <div className="cc-rail-head">
             <nav className="cc-rail-nav" role="tablist">
               {tabs.map((t) => (
@@ -238,6 +249,10 @@ export default function ArtifactRail({
                 </button>
               ))}
             </nav>
+            <button type="button" className="cc-rail-close cc-rail-widen" onClick={toggleWide} aria-pressed={wide}
+                    title={wide ? "恢复窄栏" : "加宽（看表格、长代码）"} aria-label={wide ? "恢复窄栏" : "加宽"}>
+              <Icon name={wide ? "minimize" : "maximize"} size={14} />
+            </button>
             <button type="button" className="cc-rail-close" onClick={() => setOpen(null)} title="收起" aria-label="收起">
               <Icon name="x" size={15} />
             </button>

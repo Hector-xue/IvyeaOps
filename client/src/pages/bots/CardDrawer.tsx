@@ -3,7 +3,7 @@
  * 交回的结果、几家同时做的各份结果、代码改动（看 diff / 逐行意见 / 合并 / 开 PR）、结果里的网页快照、
  * 产出文件（点开即预览，和任务台同一个预览器）、验收记录、卡片说明（没在跑时能改）、这张卡的动态。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Notice, Pill, Select, Switch } from "../../components/ds";
 import Icon from "../../components/Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
@@ -14,8 +14,11 @@ import {
   approveCard, cardFilePreview, cardFileRawUrl, deleteCard, editCard, replyCard, splitCard,
   type Bot, type Mission, type MissionCard, type MissionEvent, type ReplyAction,
 } from "../../api/bots";
+import CardShare from "./CardShare";
 import GitPanel from "./GitPanel";
+import { CiFailed, CiLine, LimitWait, PromptReview } from "./NeedsExtra";
 import LivePanel from "./LivePanel";
+import StepList from "./StepList";
 import RacePanel from "./RacePanel";
 import WebLinks from "./WebLinks";
 import { CARD_STATUS, NEEDS_LABEL, ago } from "./labels";
@@ -29,6 +32,8 @@ function NeedsBox({ mission, card, roster, act }: { mission: Mission; card: Miss
   const reply = (a: ReplyAction, b = "") => act(() => replyCard(mission.id, card.id, a, text, b)).then(() => setText(""));
   const others = roster.filter((b) => b.enabled && b.ready && (card.program ? b.kind === "program" : b.kind === "agent") && b.id !== card.assignee);
   const hasResult = !!(card.summary || card.outputs.length);
+  if (kind === "prompt") return <PromptReview mission={mission} card={card} act={act} />;
+  if (kind === "ci") return <CiFailed mission={mission} card={card} act={act} />;
   if (kind === "question") {
     const answer = (a: string) => act(() => replyCard(mission.id, card.id, "answer", a)).then(() => setText(""));
     return (
@@ -53,6 +58,7 @@ function NeedsBox({ mission, card, roster, act }: { mission: Mission; card: Miss
     <div className="bx-needs">
       <div className="bx-needs-hd"><Icon name="flag" size={14} />{NEEDS_LABEL[kind] || "需要你"}</div>
       <p className="bx-needs-text">{card.needs?.text}</p>
+      {kind === "limit" && <LimitWait mission={mission} card={card} act={act} />}
       {kind === "race_pick" && <p className="bx-muted">在下面「几家的结果」里挑一份点「用这一份」。</p>}
       <textarea className="bx-reply" rows={2} value={text} maxLength={2000} placeholder="补一句话给它（可不填）：怎么改、注意什么"
         onChange={(e) => setText(e.target.value)} />
@@ -170,6 +176,19 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
   const mine = useMemo(() => events.filter((e) => e.card === card.id).slice(-60).reverse(), [events, card.id]);
   const [editing, setEditing] = useState(mission.status === "draft");
   const [full, setFull] = useState(false);
+  // 结果短到不用折叠时，不画底部渐隐、不给「展开全文」（以前一行字也被渐隐盖住，读不清）
+  const resultRef = useRef<HTMLDivElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = resultRef.current;
+    if (!el) return;
+    const measure = () => setClipped(el.scrollHeight > el.clientHeight + 4 || el.classList.contains("full") && el.scrollHeight > 264);
+    measure();
+    // 结果里的图片晚到会把高度撑开：内容尺寸变了重量一次
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    if (ro && el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro?.disconnect();
+  }, [card.summary, card.id]);
   useEffect(() => {
     // 上面还叠着产物预览时，Esc 归预览（先关它）
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector(".apv-drawer") && onClose();
@@ -225,19 +244,29 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
 
         {card.status === "needs_you" && <NeedsBox mission={mission} card={card} roster={roster} act={act} />}
 
-        {running && <LivePanel key={"live-" + card.id} mission={mission} card={card} act={act} />}
+        {running && <LivePanel key={"live-" + card.id} mission={mission} card={card} roster={roster} act={act} />}
+
+        {!running && (card.trace?.length || 0) > 0 && (
+          <section className="bx-sec">
+            <h3>做了哪些步骤</h3>
+            <StepList steps={card.trace!} keep={12} label={(card.race?.length || 0) >= 2 ? label : undefined} />
+          </section>
+        )}
 
         {card.summary && (
           <section className="bx-sec">
             <h3>交回的结果
-              <button type="button" className="bx-link" onClick={() => setFull(!full)}>{full ? "收起" : "展开全文"}</button>
+              {(clipped || full) && <button type="button" className="bx-link" onClick={() => setFull(!full)}>{full ? "收起" : "展开全文"}</button>}
             </h3>
-            <div className={"bx-result" + (full ? " full" : "")}><MarkdownReport text={card.summary} artifacts /></div>
+            <div ref={resultRef} className={"bx-result" + (full ? " full" : "") + (clipped ? " clipped" : "")}>
+              <MarkdownReport text={card.summary} artifacts /></div>
+            <CardShare mission={mission} card={card} />
           </section>
         )}
 
         <RacePanel key={"race-" + card.id} mission={mission} card={card} label={label} act={act} />
         {card.git && <GitPanel key={"git-" + card.id} mission={mission} card={card} act={act} />}
+        {card.git && <CiLine card={card} />}
         {card.summary && <WebLinks key={"web-" + card.id} text={card.summary} />}
 
         {card.outputs.length > 0 && (
@@ -267,6 +296,7 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
                   <Pill tone={r.pass ? "good" : "warn"}>{r.pass ? "通过" : "没通过"}</Pill>
                   <span>{r.by === "you" ? "你" : label(r.by)}</span><span className="bx-muted">{ago(r.at)}</span>
                 </div>
+                {r.note && <p className="bx-muted">{r.note}</p>}
                 {r.reason && <p>{r.reason}</p>}
                 {r.checks.length > 0 && (
                   <ul className="bx-checks">

@@ -1,5 +1,6 @@
 /**
- * 进了 Bot 中控台，整条侧边栏换成这一套：回工作台 / 新工作单 / 总览，工作单列表（等你的在最前），Bot 名册。
+ * 进了 Bot 中控台，整条侧边栏换成这一套：回工作台 / 新工作单 / 总览，
+ * 工作单按「需要你 / 在跑 / 待确认 / 完成」分组（每行：进度环 + 标题 + 此刻在做的那一步），Bot 名册（分身缩进挂在引擎下）。
  *
  * 通过 layouts/sidebarSlots 挂上去：MainLayout 不认识这个页面，只按路径前缀从登记表里取。
  * 外观沿用主侧栏的 .ni 导航项，换侧栏不换手感。
@@ -8,9 +9,14 @@ import { useMemo } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import Icon from "../../components/Icon";
 import { lastWorkbenchPath, type SidebarSlotProps } from "../../lib/sidebarSlot";
+import BotMark from "./BotMark";
+import Ring from "./Ring";
 import { MISSION_STATUS, isActive } from "./labels";
+import { botState, rosterTree } from "./rosterOrder";
 import { useBotsOverview } from "./useBots";
 import type { MissionSummary } from "../../api/bots";
+
+const GROUPS = ["需要你", "在跑", "待确认", "完成"];
 
 /** 侧栏里工作单的排法：等你的 → 在跑的 → 待确认 → 其余（各自按更新时间） */
 function rank(m: MissionSummary): number {
@@ -51,33 +57,46 @@ export default function BotSidebar({ collapsed, onNavigate }: SidebarSlotProps) 
           <span className="ni-label">中控台总览</span>
         </NavLink>
 
-        {!collapsed && <div className="bxs-sec">工作单</div>}
         {missions && list.length === 0 && !collapsed && <div className="bxs-empty">还没有工作单</div>}
-        {list.map((m) => {
+        {list.map((m, i) => {
           const st = MISSION_STATUS[m.status];
           const p = m.progress;
           const done = (p.done || 0) + (p.skipped || 0) + (p.failed || 0);
+          const g = rank(m);
+          const head = i === 0 || rank(list[i - 1]) !== g;
+          const tone = g === 0 ? "warn" : m.status === "failed" ? "bad" : "";
           return (
-            <NavLink key={m.id} to={`/bots/${m.id}`} onClick={onNavigate}
-              className={"ni bxs-mission" + (curId === m.id ? " active" : "")} title={collapsed ? `${m.title} · ${st.label}` : m.goal}>
-              <i className={"ic bxs-dot " + st.tone + (isActive(m.status) ? " pulse" : "")} aria-hidden />
-              <span className="ni-label">{m.title}</span>
-              {!collapsed && (m.needs > 0
-                ? <span className="ni-badge bxs-need" aria-label={`${m.needs} 件等你`}>{m.needs}</span>
-                : p.total > 0 && <span className="bxs-prog">{done}/{p.total}</span>)}
-            </NavLink>
+            <div key={m.id} className="bxs-grp">
+              {head && !collapsed && <div className="bxs-sec">{GROUPS[g]}<em>{list.filter((x) => rank(x) === g).length}</em></div>}
+              <NavLink to={`/bots/${m.id}`} onClick={onNavigate}
+                className={"ni bxs-mission" + (curId === m.id ? " active" : "") + (tone ? " " + tone : "")}
+                title={collapsed ? `${m.title} · ${st.label}` : m.goal}>
+                <i className="ic bxs-ring" aria-hidden><Ring done={done} total={p.total} size={16} tone={tone || ""} /></i>
+                <span className="ni-label bxs-m-text">
+                  <span className="bxs-m-title">{m.title}</span>
+                  {!collapsed && m.now && <code className="bxs-m-now">{m.now}</code>}
+                </span>
+                {!collapsed && (m.needs > 0
+                  ? <span className="ni-badge bxs-need" aria-label={`${m.needs} 件等你`}>{m.needs}</span>
+                  : p.total > 0 && <span className="bxs-prog">{done}/{p.total}</span>)}
+              </NavLink>
+            </div>
           );
         })}
 
         {!collapsed && <div className="bxs-sec">Bot 名册</div>}
-        {(roster || []).map((b) => {
-          const state = !b.enabled ? "off" : !b.ready ? "bad" : b.busy ? "busy" : "idle";
-          const text = !b.enabled ? "已停用" : !b.ready ? (b.problem || "用不了") : b.busy ? `在做 ${b.busy} 张` : "空闲";
+        {rosterTree(roster || []).map(({ bot: b, depth }) => {
+          const state = botState(b);
+          const text = state === "off" ? "已停用" : state === "bad" ? (b.problem || "用不了") : state === "busy" ? (b.doing[0]?.step || `在做 ${b.busy} 张`) : "空闲";
           return (
-            <div key={b.id} className="ni bxs-bot" title={`${b.label} · ${text}${b.role ? `\n角色：${b.role}` : ""}`}>
-              <i className={"ic bxs-dot " + (state === "busy" ? "info pulse" : state === "idle" ? "good" : state === "bad" ? "bad" : "neutral")} aria-hidden />
+            <div key={b.id} className={"ni bxs-bot " + state + (depth ? " sub" : "")}
+              title={`${b.label} · ${text}${b.role ? `\n角色：${b.role}` : ""}${b.persona ? `\n分身，跑在 ${b.persona.engine_label}` : ""}`}>
+              <i className="ic bxs-bot-mark" aria-hidden>
+                <BotMark bot={b} id={b.id} size={18} />
+                <span className={"bxs-bot-dot " + state} />
+              </i>
               <span className="ni-label">{b.label}</span>
-              {!collapsed && <span className="bxs-state">{text.length > 8 ? text.slice(0, 8) + "…" : text}</span>}
+              {!collapsed && <span className="bxs-state">{text}</span>}
             </div>
           );
         })}

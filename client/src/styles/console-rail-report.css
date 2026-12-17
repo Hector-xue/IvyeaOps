@@ -1,0 +1,65 @@
+/* 任务台右侧栏「报告」里的 Markdown（components/console/ArtifactRail.tsx → lib/reportFormat.tsx）。
+ *
+ * 2026-12-16 维护者：「任务台的表格在右侧栏展开的显示效果不好」。实测（340px 面板、正文约 312px）：
+ * - 四列表格按字折行，「暂停后观察7天」四行、「加否定精确」三行，一格一两个字；
+ * - 主题给报告正文的大标题（琉璃 h2 21px、静谧 1.15em、段距 15px）原样落进窄栏，比表格还抢眼；
+ * - 「放大看 · 下载 Excel」按钮单占一行。
+ *
+ * 这里只管右侧栏：标题和段距收成侧栏的尺度；表格用 reportFormat 标的列宽档（md-col-s 不折行、
+ * md-col-l 给最小宽度）、放不下就横向滚、首列钉住；按钮压成一枚小字链接。面板可以「加宽」（.is-wide）。
+ * 主题的报告标题规则带 !important（琉璃），所以这里也得带，并且选择器更具体。
+ */
+
+/* 加宽：表格、长代码要地方。窄屏照旧（手机上右侧栏本来就不显示）。 */
+.cc-rail-panel.is-wide { width: min(620px, 46vw); }
+@media (max-width: 1100px) { .cc-rail-panel.is-wide { width: 340px; } .cc-rail-widen { display: none !important; } }
+.cc-rail-widen[aria-pressed="true"] { color: var(--x-ink, var(--t)); }
+
+/* 标题：侧栏里是小节名，不是文章标题 */
+html .cc-rail-panel .cc-rail-report :is(.md-h1, .md-h2, .md-h3) {
+  font-size: 13px !important; font-weight: 600 !important; line-height: 1.5 !important;
+  margin: 12px 0 4px !important; padding: 0 !important; border: 0 !important;
+  letter-spacing: 0 !important; color: var(--x-ink, var(--t)) !important;
+}
+html .cc-rail-panel .cc-rail-report :is(.md-h1, .md-h2, .md-h3):first-child { margin-top: 0 !important; }
+html .cc-rail-panel .cc-rail-report .md-gap { height: 6px !important; }
+
+/* 表格。描边画在表格上而不是外层：外层还装着「放大看」那枚链接，框不该把它也圈进去。
+   放不下就横向滚：右边缘一道阴影提示还有（background-attachment: local 的老办法，滚到头阴影自己被盖住）。 */
+html .cc-rail-panel .cc-rail-report .md-table-wrap {
+  margin: 6px 0 10px; overflow-x: auto; scrollbar-width: thin;
+  background:
+    linear-gradient(270deg, var(--x-card, var(--bg1)) 40%, transparent) right / 28px 100% no-repeat local,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--x-ink, var(--t)) 16%, transparent), transparent) right / 10px 100% no-repeat scroll;
+}
+html .cc-rail-panel .cc-rail-report .md-table {
+  width: 100%; font-size: 12px; line-height: 1.55;
+  border-collapse: separate; border-spacing: 0; border: 1px solid var(--x-line, var(--b)); border-radius: 8px;
+}
+html .cc-rail-panel .cc-rail-report :is(.md-th, .md-td) { padding: 6px 8px; }
+html .cc-rail-panel .cc-rail-report .md-th {
+  border-bottom: 1px solid var(--x-line, var(--b)) !important;
+  background: var(--x-wash, var(--bg2)); color: var(--x-ink-2, var(--t2)); font-weight: 600;
+}
+html .cc-rail-panel .cc-rail-report .md-tr + .md-tr .md-td { border-top: 1px solid var(--x-line, var(--b)); }
+html .cc-rail-panel .cc-rail-report .md-table th:first-child { border-top-left-radius: 7px; }
+html .cc-rail-panel .cc-rail-report .md-table th:last-child { border-top-right-radius: 7px; }
+html .cc-rail-panel .cc-rail-report .md-table tr:last-child td:first-child { border-bottom-left-radius: 7px; }
+html .cc-rail-panel .cc-rail-report :is(.md-th, .md-td).md-col-s { white-space: nowrap; }
+html .cc-rail-panel .cc-rail-report :is(.md-th, .md-td).md-col-l { min-width: 11em; white-space: normal; }
+html .cc-rail-panel .cc-rail-report :is(.md-th, .md-td):not(.md-col-s):not(.md-col-l) { min-width: 8.5em; }
+/* 横向滚的时候首列（一般是对象名：关键词、ASIN、动作）留在原地，不然滚过去不知道是哪一行 */
+html .cc-rail-panel .cc-rail-report .md-table :is(th, td):first-child {
+  position: sticky; left: 0; z-index: 1; background: var(--x-card, var(--bg1));
+  box-shadow: inset -1px 0 0 var(--x-line, var(--b));
+}
+html .cc-rail-panel .cc-rail-report .md-table th:first-child { background: var(--x-wash, var(--bg2)); }
+html .cc-rail-panel .cc-rail-report .md-td.md-v-warn:first-child,
+html .cc-rail-panel .cc-rail-report .md-td.md-v-bad:first-child { background: var(--x-card, var(--bg1)); }
+
+/* 「放大看 · 下载 Excel」：一枚小字链接，贴表格右上角，不单占一大行 */
+html .cc-rail-panel .cc-rail-report .md-pv-table {
+  display: block; margin: 8px 0 -2px auto; padding: 0; border: 0; background: none;
+  font-size: 11.5px; line-height: 1.4; color: var(--x-ink-3, var(--t3)); cursor: pointer;
+}
+html .cc-rail-panel .cc-rail-report .md-pv-table:hover { color: var(--x-brand, var(--acc)); text-decoration: underline; }

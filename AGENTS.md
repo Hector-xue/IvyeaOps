@@ -173,6 +173,16 @@ systemctl restart ivyea-ops     # 改后端后重启生效
 - **名册 `caps` 是声明，`live_caps` 才是跑着时真能做的**（要有 `chat()`）：界面上说「支持插话 / 逐步审批」只认后者。
 - **视频走「档案文字」不走「直接给模型看」**（`services/video_digest.py`）：换了全局智能体也不失明；生产要有 ffmpeg
   （`imageio-ffmpeg` / `IVYEA_FFMPEG`），没有时接口回 501 说清楚，别改成假装成功。
+- **Bot 分身只在 `bots/runner._engine` 解析成「引擎 + 身份提示词」**（ADR-0082）：别处别自己 `registry.get(分身 id)`；
+  要知道落在哪家用 `roster.engine_of`。分身和引擎共用登录，**busy / 并发上限按引擎算**（`state.busy`、`card_bots` 存的是引擎）；
+  同引擎的分身不许互相赛跑。有守卫测试钉住「只有 runner 调 `registry.get(`」。
+- **适配器的工具事件一律交给 `agent_backends/steps.relay`**：它同时发老的 `"step"` 一行字和新的 `"tool"` JSON（步骤清单）。
+  动词 / 目标 / 行数只在 `steps.describe` 按工具名推，别在适配器里各写一份；结果只认「N passed / failed」，别的不编。
+- **页面里别再做贴底 sticky 的条（`data-fab-avoid`）**：全站右下角有额度悬浮球 + 智能体球，贴底条会和它重复、正文从条下透出，
+  且 `body:has([data-fab-avoid])` 会把球整体抬高（被拖过的球还会跑到页头上）。要常驻的信息放进页面内容流；页面底部留够悬浮球的高度。
+  `data-fab-avoid` 只给手机终端那种真正贴屏幕底的工具条用。（2026-12-16 Bot 页额度条返工）
+- **Bot 页的新样式在 `styles/bots-flow.css`（前缀 `bw-`）**；侧栏 `.ni` 的内边距被主题皮肤 `html[data-skin] .ni` 压着，
+  要缩进写成 `.bxs .ni.bxs-bot.sub` 这种更具体的选择器。`AppDialog` 不给内容区留白，内容自己给 padding。
 - **验证台路由带查询串时以 `&` 结尾**：验证台会在后面拼 `?t=主题`，`/console?session=s3` 会被读成 `s3?t=…`（ADR-0080）。
 - **新板块要「进去换侧栏」走 `layouts/sidebarSlots.tsx` 登记**，别在 MainLayout 里按路径写分支；预览文件走 `components/preview`
   一个预览器（`openArtifact`），HTML 永远不 inline、两档 sandbox 不能同时给。

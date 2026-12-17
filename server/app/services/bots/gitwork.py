@@ -152,6 +152,26 @@ def push_pr(workspace: str, branch: str, title: str, body: str) -> str:
     return url
 
 
+def push(workspace: str, branch: str) -> None:
+    """把分支再推一次（PR 检查没过、改好了之后）。"""
+    root = repo_root(workspace)
+    _git(root, "push", "origin", branch, timeout=300)
+
+
+def gh(workspace: str, *args: str, timeout: int = 120) -> tuple[int, str, str]:
+    """在仓库目录里跑 gh，原样返回 (退出码, stdout, stderr)：``gh pr checks`` 有检查没过 / 还在跑时退出码不是 0，
+    要看输出判断，不能当失败。没有 gh 抛 GitError。"""
+    exe = shutil.which("gh")
+    if not exe:
+        raise GitError("这台机器没有 gh 命令行")
+    try:
+        r = subprocess.run([exe, *args], cwd=repo_root(workspace), capture_output=True, text=True, timeout=timeout,
+                           encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        raise GitError(f"gh {args[0]} 超时") from exc
+    return r.returncode, r.stdout, r.stderr
+
+
 def cleanup(workspace: str, mission_dir: Path, mid: str) -> None:
     """删工作单时：移掉它开过的每个 worktree（含赛跑各家的）、删 ``bot/<工作单>/*`` 分支。出错不抛。"""
     try:

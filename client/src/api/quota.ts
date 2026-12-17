@@ -4,6 +4,8 @@ import { api } from "./client";
 export interface QuotaWindow {
   key: string; label: string; used_pct: number; left_pct: number;
   resets_at: number | null; scope: string;
+  /** 照现在的用法预估（ADR-0084）：每小时涨几个点、什么时候用完、重置前够不够；样本不够时没有 */
+  forecast?: { rate_per_h: number; exhaust_at: number; enough: boolean | null } | null;
 }
 /** 按量计费那几家的账户余额（金额是数字） */
 export interface QuotaBalance { currency: string; total: number; granted: number; topped_up: number }

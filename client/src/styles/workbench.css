@@ -4889,6 +4889,10 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .md-quote{border-left:3px solid var(--acc);padding-left:12px;margin:6px 0;color:var(--t2);
   font-style:italic;line-height:1.7}
 .md-li{padding-left:16px;line-height:1.7;display:flex;gap:8px}
+/* 缩进的子项（lib/reportFormat.subItem）：每级多缩 18px，圆点换成空心 */
+.md-li.lv1{padding-left:34px}
+.md-li.lv2{padding-left:52px}
+.md-li.lv3{padding-left:70px}
 .md-bullet{color:var(--acc);flex-shrink:0}
 .md-num{color:var(--t3);flex-shrink:0;min-width:18px}
 .md-hr{border:none;border-top:1px solid var(--b);margin:14px 0}
@@ -4921,6 +4925,8 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .md-a:hover{border-bottom-color:var(--acc)}
 .md-table-wrap{overflow-x:auto;margin:10px 0}
 .md-table{border-collapse:collapse;width:100%;font-size:.9em}
+/* 手机上列太多时别把每列挤成一列四个字：每列至少 5.5 字宽，挤不下外层 .md-table-wrap 横向滚动 */
+@media (max-width:760px){.md-table :is(th,td){min-width:5.5em}}
 .md-th{text-align:left;padding:6px 12px;border-bottom:2px solid var(--acc);color:var(--t);
   font-weight:600;white-space:nowrap}
 .md-tr{border-bottom:1px solid var(--b)}

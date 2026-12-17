@@ -18,7 +18,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, limits, locate, media, ops_port
+from . import catalog, limits, locate, media, ops_port, steps
 from .cli_stream import CliRun, build_env, run_sync
 from .protocol import (
     AgentError,
@@ -116,12 +116,22 @@ class _Events:
                     self.messages.append(text)
                     return text
             elif kind == "mcp_tool_call":
+                iid = str(item.get("id") or "")
                 self.events.append({"type": "tool_use", "name": f"{item.get('server')}.{item.get('tool')}",
-                                    "input": item.get("arguments") or {}})
-                self.events.append({"type": "tool_result", "is_error": item.get("status") == "failed",
+                                    "input": item.get("arguments") or {}, "id": iid})
+                self.events.append({"type": "tool_result", "tool_use_id": iid, "is_error": item.get("status") == "failed",
                                     "content": str(item.get("result") or item.get("error") or "")[:2000]})
             elif kind == "command_execution":
-                self.events.append({"type": "tool_use", "name": "shell", "input": {"command": item.get("command")}})
+                iid = str(item.get("id") or "")
+                self.events.append({"type": "tool_use", "name": "shell", "input": {"command": item.get("command")}, "id": iid})
+                code = item.get("exit_code")
+                self.events.append({"type": "tool_result", "tool_use_id": iid,
+                                    "is_error": item.get("status") == "failed" or (isinstance(code, int) and code != 0),
+                                    "content": str(item.get("aggregated_output") or "")[-4000:]})
+            elif kind == "file_change":
+                iid = str(item.get("id") or "")
+                self.events.append({"type": "tool_use", "name": "file_change", "input": {"changes": item.get("changes") or []}, "id": iid})
+                self.events.append({"type": "tool_result", "tool_use_id": iid, "is_error": item.get("status") == "failed", "content": ""})
         elif et == "turn.completed":
             self.completed = True
         elif et in ("error", "turn.failed"):
@@ -190,9 +200,7 @@ class CodexBackend:
             text = ev.feed(line)
             if text:
                 report_progress(on_progress, "text", text if len(ev.messages) == 1 else "\n\n" + text)
-            for item in ev.events[seen:]:
-                if item.get("type") == "tool_use":
-                    report_progress(on_progress, "step", f"正在调用 {item.get('name') or '工具'}…")
+            steps.relay(on_progress, ev.events[seen:], cwd=cwd)
         ev.raise_if_failed(run)
         return ev, run
 

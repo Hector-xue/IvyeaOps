@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from app.services.bots import personas
 from app.services.bots.model import PROGRAM_BOT
 
 PROGRAM_LABEL = "IvyeaOps 程序"
@@ -56,22 +57,56 @@ def build(*, fresh: bool = False) -> list[dict[str, Any]]:
         primary = ""
     out: list[dict[str, Any]] = [{
         "id": PROGRAM_BOT, "label": PROGRAM_LABEL, "kind": "program", "ready": True, "problem": "",
-        "caps": {}, "primary": False,
+        "caps": {}, "primary": False, "engine": PROGRAM_BOT,
         "role": (pf.get(PROGRAM_BOT) or {}).get("role") or "跑 ops 自己的功能：市场调研、选品、关键词、店铺数据",
         "enabled": (pf.get(PROGRAM_BOT) or {}).get("enabled", True),
         "model": "",
     }]
+    agents: list[dict[str, Any]] = []
     for d in registry.detect_all(fresh=fresh):
         p = pf.get(d.id) or {}
-        out.append({
+        agents.append({
             "id": d.id, "label": d.label, "kind": "agent", "ready": bool(d.ready),
             "problem": d.problem or "", "fix": d.fix or "",
             "caps": d.capabilities.to_dict(), "primary": d.id == primary,
             "role": p.get("role") or "", "enabled": p.get("enabled", True),
             # 不带 account：可能是邮箱，名册会进页面
             "model": d.model or "", "provider": d.provider or "",
+            "engine": d.id,
         })
+    out.extend(agents)
+    out.extend(_persona_rows(agents, primary, pf))
     return out
+
+
+def _persona_rows(agents: list[dict[str, Any]], primary: str, pf: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """分身也是名册上的一行（kind 仍是 agent：派活、改派、验收都直接认它），能力和能不能用取自它落到的引擎。"""
+    by_id = {a["id"]: a for a in agents}
+    ready = [a["id"] for a in agents if a["ready"] and a.get("enabled", True)]
+    rows = []
+    for p in personas.all_personas():
+        engine, note = personas.pick_engine(p, ready, primary)
+        personas.remember(p["id"], engine)
+        e = by_id.get(engine) or {}
+        pref = pf.get(p["id"]) or {}
+        rows.append({
+            "id": p["id"], "label": p["name"], "kind": "agent",
+            "ready": bool(e.get("ready")) and e.get("enabled", True),
+            "problem": e.get("problem") or ("" if e else "没有能用的智能体来跑它"), "fix": e.get("fix") or "",
+            "caps": dict(e.get("caps") or {}), "primary": False,
+            "role": p.get("role") or "", "enabled": pref.get("enabled", True),
+            "model": e.get("model") or "", "provider": e.get("provider") or "",
+            "engine": engine,
+            "persona": {"brief": p.get("brief") or "", "engine": p.get("engine") or "", "engine_note": note,
+                        "engine_label": e.get("label") or "", "created_by": p.get("created_by") or "you",
+                        "auto": bool(p.get("auto")), "created_at": p.get("created_at")},
+        })
+    return rows
+
+
+def engine_of(bot_id: str, roster: list[dict[str, Any]]) -> str:
+    """占位按引擎算：分身和它的引擎共用一个登录，同时只能跑一张（命令行订阅会互相挤）。"""
+    return next((b.get("engine") or b["id"] for b in roster if b["id"] == bot_id), bot_id)
 
 
 def label_of(bot_id: str, roster: list[dict[str, Any]]) -> str:

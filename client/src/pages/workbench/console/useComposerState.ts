@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ComposerRef, ComposerValue } from "../../../components/console/Composer";
 import { splitModelId } from "../../../components/console/ModelPicker";
-import { getSettings, patchSettings } from "../../../api/settings";
+import { setBrainDefault } from "../../../lib/brainDefault";
 import { errText } from "../../../lib/errText";
 import { PREFS_KEY, loadPrefs, type Prefs } from "../consoleModel";
 import type { Notify } from "./useConsoleCatalog";
@@ -46,25 +46,12 @@ export function useComposerState(notify: Notify, setModel: (m: string) => void) 
     });
   }, [notify]);
 
-  /**
-   * 把选中的模型写成**全局默认**（写 ops 的系统配置，再由后端下推给 agent）。
-   *
-   * 换 provider 时必须把 ops 存的那把 key 一起清空 —— sync_model_settings 会把
-   * `ivyea_agent_api_key` 推成**新 provider** 对应的环境变量：拿 A 家的 key 覆盖
-   * B 家的，B 家原本配好的 key 就这么没了，而且毫无征兆。清空只是"不再下推"，
-   * agent 自己 .env 里各家已有的 key 一个都不动。
-   */
+  /** 把选中的模型写成**全局默认**（写系统配置，再由后端下推给 agent；换服务商时清掉旧 key，见 lib/brainDefault）。 */
   const setModelAsDefault = useCallback(async (id: string) => {
     const { provider, model } = splitModelId(id);
     if (!provider || !model) return;
     try {
-      const cur = await getSettings();
-      const changingProvider = String(cur?.settings?.ivyea_agent_provider || "") !== provider;
-      await patchSettings({
-        ivyea_agent_provider: provider,
-        ivyea_agent_model: model,
-        ...(changingProvider ? { ivyea_agent_api_key: "", ivyea_agent_base_url: "" } : {}),
-      });
+      await setBrainDefault(provider, model);
       // 已经是默认了，就不该再逐轮覆盖 —— 留着的话用户以后改了默认却不生效。
       setModelPick("");
       setModel(model);

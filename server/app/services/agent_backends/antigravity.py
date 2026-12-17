@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, limits, locate, media, ops_port
+from . import catalog, limits, locate, media, ops_port, steps
 from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
@@ -39,6 +39,11 @@ from .protocol import (
 )
 
 logger = logging.getLogger("ivyea.services.agent_backends.antigravity")
+
+def _legacy(name: str) -> str:
+    """任务台过程块里的那一行（老写法，照旧）。"""
+    return f"调用了 {name or '工具'}"
+
 
 _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False,
                      questions=False, rewind=False, inject=False, native_skills=False)
@@ -196,8 +201,7 @@ class AntigravityBackend:
         async for line in run.lines():
             seen = len(ev.events)
             report_progress(on_progress, "text", ev.feed(line) or "")
-            for item in ev.events[seen:]:
-                report_progress(on_progress, "step", f"调用了 {item.get('name') or '工具'}")
+            steps.relay(on_progress, ev.events[seen:], cwd=cwd, legacy=_legacy)
         ev.raise_if_failed(run)
         return ev
 

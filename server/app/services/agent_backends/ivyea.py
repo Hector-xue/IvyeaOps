@@ -18,7 +18,7 @@ from typing import AsyncIterator, Optional
 
 import httpx
 
-from . import catalog, ivyea_knowledge
+from . import catalog, ivyea_knowledge, steps
 from .protocol import (
     AgentError,
     Capabilities,
@@ -38,6 +38,19 @@ _TEXT_SYSTEM = ("你正在作为 IvyeaOps 的内置文本生成引擎。"
 
 # 它随 ops 打包：共享层是它自己的一部分（builtin_shared）、模型在它自己的「IvyeaAgent 设置」里管（不在智能体页
 # 单独选）、任务台直接说它的协议、知识库就住在它里面、自带三档看图链。
+def _serve_step(data: dict) -> list[dict]:
+    """serve 的 step 事件 → 通用的 tool_use / tool_result。同一个 id 先来「开始」再来「ok / error」。"""
+    name = str(data.get("name") or data.get("tool") or "")
+    sid = str(data.get("id") or "")
+    status = str(data.get("status") or "")
+    if status in ("ok", "error"):
+        if not sid:
+            return []
+        return [{"type": "tool_result", "tool_use_id": sid, "is_error": status == "error",
+                 "content": str(data.get("summary") or data.get("result") or "")}]
+    return [{"type": "tool_use", "name": name, "input": data.get("args") or {}, "id": sid}]
+
+
 _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=True,
                      questions=True, rewind=True, inject=True, native_skills=True,
                      builtin_shared=True, model_override=False, native_console=True,
@@ -301,7 +314,7 @@ class IvyeaBackend:
                         streamed.append(text)
                         report_progress(req.on_progress, "text", text)
                     elif event == "step" and (data.get("name") or data.get("tool")):
-                        report_progress(req.on_progress, "step", f"正在调用 {data.get('name') or data.get('tool')}…")
+                        steps.relay(req.on_progress, _serve_step(data), cwd=req.cwd or "")
                     elif event == "final":
                         final_text = str(data.get("text") or "")
                         if isinstance(data.get("messages"), list):

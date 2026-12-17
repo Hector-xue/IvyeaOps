@@ -4,22 +4,58 @@
  *
  * 一个工作单把白板的每一列都占上（需要你 ×2 / 待执行 / 执行中 / 待验收 / 完成 / 失败），
  * 另有一个已完成带汇报的、一个待确认的、一个正在拆的。
+ *
+ * 工作台重设计（ADR-0082）：名册带两个分身（中控自建的「审查员」、你建的「文案」，都跑在 IvyeaAgent 上）；
+ * 卡片带步骤记录（trace），在跑的两张同时出步骤（并排视图），其中一张中途换过号。
  */
+import { botsExtrasMock, memoryCount, resetExtras } from "./mockBotsExtras";
+
 const now = () => Date.now() / 1000;
 const T0 = now() - 1800;
 
 const ROSTER = [
-  { id: "ops", label: "IvyeaOps 程序", kind: "program", ready: true, problem: "", caps: {}, primary: false,
+  { id: "ops", engine: "ops", label: "IvyeaOps 程序", kind: "program", ready: true, problem: "", caps: {}, primary: false,
     role: "直接调 ops 已有功能取数据：类目、竞品、关键词、店铺报表", enabled: true },
-  { id: "ivyea", label: "IvyeaAgent", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: true,
+  { id: "ivyea", engine: "ivyea", label: "IvyeaAgent", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: true,
     role: "亚马逊运营分析、报告撰写", enabled: true, model: "deepseek-chat" },
-  { id: "claude", label: "Claude Code", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: false,
-    role: "写代码、做网页和表格", enabled: true },
-  { id: "codex", label: "Codex", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true }, primary: false,
-    role: "", enabled: true },
-  { id: "gemini", label: "Gemini CLI", kind: "agent", ready: false, problem: "没登录", fix: "在终端里跑 gemini 登录一次", caps: { text: true, tools: true },
+  { id: "claude", engine: "claude", label: "Claude Code", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true, vision: true }, primary: false,
+    role: "写代码、做网页和表格", enabled: true, model: "sonnet" },
+  { id: "codex", engine: "codex", label: "Codex", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true }, primary: false,
+    role: "", enabled: true, model: "gpt-5-codex" },
+  { id: "gemini", engine: "gemini", label: "Gemini CLI", kind: "agent", ready: false, problem: "没登录", fix: "在终端里跑 gemini 登录一次", caps: { text: true, tools: true },
     primary: false, role: "", enabled: true },
 ];
+const PERSONAS: any[] = [];
+function resetPersonas() {
+  PERSONAS.length = 0;
+  PERSONAS.push(
+    { id: "p-reviewer01", label: "审查员", role: "按验收标准逐条核对结果", brief: "只按标准核对，引用原文作依据；不替执行者重做",
+      engine: "", created_by: "ivyea", auto: true, created_at: T0 - 100 },
+    { id: "p-writer0001", label: "文案", role: "写结论、报告和对外文字", brief: "短句，先结论后依据；不写没有依据的数字",
+      engine: "ivyea", created_by: "you", auto: false, created_at: T0 - 3600 },
+  );
+}
+/** 名册行：分身借引擎的 ready / caps / model（和后端 roster._persona_rows 一个形状） */
+function personaRows() {
+  return PERSONAS.map((p) => {
+    const eng = ROSTER.find((b) => b.id === (p.engine || "ivyea"))!;
+    return { id: p.id, engine: eng.id, label: p.label, kind: "agent", ready: eng.ready, problem: eng.problem, caps: eng.caps, primary: false,
+      role: p.role, enabled: true, model: (eng as any).model,
+      persona: { brief: p.brief, engine: p.engine, engine_note: "", engine_label: eng.label, created_by: p.created_by, auto: p.auto, created_at: p.created_at } };
+  });
+}
+const TEMPLATES = [
+  { key: "reviewer", name: "审查员", role: "按验收标准逐条核对结果", brief: "只按标准核对，引用原文作依据；不替执行者重做" },
+  { key: "tester", name: "测试验证员", role: "跑测试、复现问题、核对改动", brief: "先跑再说，报告里写清命令和输出" },
+  { key: "researcher", name: "调研员", role: "查资料、取数据、整理出处", brief: "每条结论带出处；查不到就说查不到" },
+  { key: "writer", name: "文案", role: "写结论、报告和对外文字", brief: "短句，先结论后依据" },
+  { key: "rootcause", name: "根因分析员", role: "从现象倒推原因，给能验证的假设", brief: "先列证据再下判断；每个假设写怎么验证" },
+  { key: "patroller", name: "运营巡检员", role: "定时看店铺和广告数据，挑出该处理的", brief: "只报异常和变化，附数字；不改任何东西" },
+];
+
+/** 一步（和后端 agent_backends/steps.describe 一个形状） */
+const step = (verb: string, label: string, target: string, o: Record<string, unknown> = {}) =>
+  ({ id: "s" + Math.random().toString(36).slice(2, 8), verb, label, target, add: 0, del: 0, status: "ok", note: "", ...o });
 
 let seq = 0;
 const card = (o: Record<string, unknown>) => ({
@@ -36,7 +72,8 @@ function mkMain() {
     program: { tool: "sorftime_category_products", args: { node_id: "3400371", site: "US" } }, status: "done", attempts: 1,
     accept: ["列出前 20 个 ASIN", "含价格与月销"], summary: "| ASIN | 价格 | 月销 |\n|---|---|---|\n| B0CHAIR001 | 39.99 | 8200 |\n| B0CHAIR002 | 54.99 | 6100 |\n| B0CHAIR003 | 29.99 | 5400 |",
     outputs: [{ name: "结果.json", rel: "结果.json", kind: "json", size: 18342, mtime: T0 + 400 }, { name: "TOP20.xlsx", rel: "TOP20.xlsx", kind: "sheet", size: 9120, mtime: T0 + 400 }],
-    reviews: [REVIEW_OK("claude")], started_at: T0 + 60, finished_at: T0 + 610 });
+    reviews: [REVIEW_OK("claude")], started_at: T0 + 60, finished_at: T0 + 610,
+    trace: [step("data", "取数", "sorftime_category_products · Camping Chairs", { note: "20 行" })] });
   const c2 = card({ title: "挑 5 个竞品拆卖点", goal: "从 TOP 榜里挑价格带 30-60 美元的 5 个，读五点和差评，归纳卖点和痛点", deps: [c1.id], assignee: "claude",
     status: "running", attempts: 2, runs: 1, last_step: "读 B0CHAIR002 的差评", started_at: T0 + 700,
     accept: ["5 个竞品各有卖点 3 条", "痛点有出处"],
@@ -45,18 +82,25 @@ function mkMain() {
     needs: { kind: "approve_write", text: "这张卡要在磁盘上生成文件（网页、图片），开始前要你点一下批准。", at: now() - 120 } });
   const c4 = card({ title: "查竞品类目的退货率", goal: "到领星看同类目退货率", assignee: "ops", program: { tool: "lingxing_return_rate", args: {} }, status: "needs_you",
     needs: { kind: "denied", text: "这一步会改领星的设置，Bot 不能自己做。请到页面上做完再回来点「我做完了」。", link: "/lingxing", at: now() - 60 } });
-  const c5 = card({ title: "写一页进场建议", goal: "基于前面几张卡写进场建议", deps: [c2.id, c3.id], assignee: "ivyea", accept: ["给出进不进的结论", "列 3 条风险"] });
-  const c6 = card({ title: "核对关键词搜索量", goal: "用 SIF 查 camping chair 的搜索量", assignee: "codex", status: "review", attempts: 1, runs: 1, started_at: T0 + 800,
-    summary: "camping chair 月搜索量约 41 万；folding camping chair 约 12 万。" });
+  const c5 = card({ title: "写一页进场建议", goal: "基于前面几张卡写进场建议", deps: [c2.id, c3.id], assignee: "p-writer0001", accept: ["给出进不进的结论", "列 3 条风险"] });
+  const c6 = card({ title: "核对关键词搜索量", goal: "用 SIF 查 camping chair 的搜索量", assignee: "codex", status: "running", attempts: 1, runs: 1, started_at: now() - 95,
+    summary: "" });
   const c7 = card({ title: "抓 1688 同款价格", goal: "找供应链价格", assignee: "ivyea", status: "failed", attempts: 3,
     last_step: "1688 打不开", needs: { kind: "failed", text: "试了 3 次都没成：网络超时", at: now() - 300 } });
   return {
     id: "m0000000001", title: "露营椅市场调研", goal: "调研美国站露营椅市场：拉类目数据、挑 5 个竞品拆卖点，最后给我一页进场建议",
     owner: "ad***@example.com", status: "needs_you", error: "", plan_note: "拆成 7 张：先拉数据，再并行分析，最后汇总。",
     cards: [c1, c2, c3, c4, c5, c6, c7], report: null, followups: [], budget: { max_runs: 18, runs: 6 }, needs: null,
+    workspace: "",
     created_at: T0, updated_at: now() - 60, started_at: T0 + 30, finished_at: null,
-    live: { [c2.id]: { step: "读 B0CHAIR002 的差评", text: "B0CHAIR001：卖点 = 承重 300 磅、带杯架、收纳袋……\nB0CHAIR002：差评集中在扶手松动（23 条里 9 条）" },
-            [c6.id]: { step: "Codex 在验收", text: "" } },
+    live: { [c2.id]: { step: "读 B0CHAIR002 的差评", text: "B0CHAIR001：卖点 = 承重 300 磅、带杯架、收纳袋……\nB0CHAIR002：差评集中在扶手松动（23 条里 9 条）",
+              trace: [step("data", "取数", "sorftime product_content · B0CHAIR001"), step("data", "取数", "sorftime product_content · B0CHAIR002"),
+                      step("account", "换号", "已换到账号「个人账号」接着做"),
+                      step("search", "搜索", "扶手 松动 site:amazon.com", { note: "9 条" }),
+                      step("read", "读取", "差评/B0CHAIR002.json", { status: "run" })] },
+            [c6.id]: { step: "调用 sif keyword_volume", text: "",
+              trace: [step("tool", "调用", "sif keyword_volume · camping chair", { note: "41.2 万" }),
+                      step("tool", "调用", "sif keyword_volume · folding camping chair", { status: "run" })] } },
   };
 }
 
@@ -69,6 +113,11 @@ const REPORT = `## 结论
 | TOP20 中位价 | $44.99 |
 | TOP20 月销合计 | 86,400 |
 
+## 做了什么
+- **拉键盘类目数据**（完成）
+  - 取了 TOP 20，带价格和月销
+  - 中位价 $44.99
+
 ## 风险
 1. 头部 3 家占了 41% 销量
 2. 扶手松动是普遍差评，做不好会一样被骂
@@ -77,7 +126,9 @@ const REPORT = `## 结论
 function mkDone() {
   const a = card({ title: "拉键盘类目数据", status: "done", assignee: "ops", program: { tool: "sorftime_category_products", args: {} },
     summary: "已取 20 个 ASIN", reviews: [REVIEW_OK("ivyea")], started_at: T0, finished_at: T0 + 200 });
-  const b = card({ title: "写结论", status: "done", deps: [a.id], summary: "见汇报", reviews: [REVIEW_OK("claude")], started_at: T0 + 200, finished_at: T0 + 500 });
+  const b = card({ title: "写结论", status: "done", deps: [a.id], summary: "见汇报", started_at: T0 + 200, finished_at: T0 + 500,
+    reviews: [{ ...REVIEW_OK("p-reviewer01"), note: "同一个引擎换了角色复查（新开上下文），不是另一家独立验收" }],
+    trace: [step("read", "读取", "拉键盘类目数据/结果.md"), step("write", "新建", "结论.md", { add: 38 })] });
   return { id: "m0000000002", title: "机械键盘进场评估", goal: "评估机械键盘能不能做", owner: "ad***@example.com", status: "done", error: "", plan_note: "",
     cards: [a, b], report: { text: REPORT, at: T0 + 520, partial: false, by: "ivyea" }, followups: [], budget: { max_runs: 6, runs: 4 }, needs: null,
     created_at: T0 - 86400, updated_at: T0 + 520, started_at: T0, finished_at: T0 + 520, live: {} };
@@ -128,7 +179,12 @@ function mkCode() {
     reviews: [{ pass: true, reason: "Claude Code 那份处理了非数字，Codex 那份没有", fix: "", by: "ivyea", at: T0 + 700, checks: [], ranking: ["claude", "codex"] }],
     write: true, write_ok: true,
     git: { branch: "bot/m0000000004/c-race", base: "main", path: "/tmp/wt/c-race", commit: "a1b2c3d4e5", changed: true, merged: "", pr: "",
-           files: [{ path: "src/price.ts", add: 4, del: 1, binary: false }, { path: "README.md", add: 1, del: 0, binary: false }] } });
+           files: [{ path: "src/price.ts", add: 4, del: 1, binary: false }, { path: "README.md", add: 1, del: 0, binary: false }] },
+    started_at: T0 + 300, finished_at: T0 + 434,
+    trace: [step("read", "读取", "src/price.ts", { by: "claude" }), step("read", "读取", "src/price.ts", { by: "codex" }),
+            step("edit", "编辑", "src/price.ts", { add: 4, del: 1, by: "claude" }), step("edit", "编辑", "src/price.ts", { add: 1, del: 1, by: "codex" }),
+            step("edit", "编辑", "README.md", { add: 1, by: "claude" }),
+            step("run", "运行", "pnpm test", { note: "8 passed", by: "claude" }), step("run", "运行", "pnpm test", { status: "error", note: "1 failed", by: "codex" })] });
   const run = card({ title: "补单测", goal: "给 band 写单测", deps: [race.id], assignee: "claude", status: "running", attempts: 1, runs: 1,
     write: true, write_ok: true, step_approve: true, last_step: "写 tests/price.test.ts", started_at: now() - 200,
     summary: "参考：https://vitest.dev/guide/ 的写法" });
@@ -140,7 +196,37 @@ function mkCode() {
     codes: { [q.id]: "0004-1", [race.id]: "0004-2", [run.id]: "0004-3", [kid.id]: "0004-4" },
     live_caps: { claude: { inject: true, permissions: true, questions: true }, codex: { inject: false, permissions: false, questions: false } },
     live: { [run.id]: { step: "写 tests/price.test.ts", text: "import { band } from \"../src/price\";\n…",
+      trace: [step("read", "读取", "src/price.ts"), step("plan", "更新计划", "3 项"), step("write", "新建", "tests/price.test.ts", { add: 46 }),
+              step("run", "运行", "npx vitest run tests/price.test.ts", { status: "run" })],
       asks: [{ id: "p1", tool: "Bash", title: "运行 npx vitest run tests/price.test.ts", input: { command: "npx vitest run tests/price.test.ts" }, at: now() - 20 }] } } };
+}
+
+/** ADR-0084：派活前先给你看 / 撞额度等重置 / PR 检查没过 */
+function mkExtras() {
+  const prompt = card({ title: "写否词清单", goal: "按搜索词报告列出该否的词", assignee: "claude", status: "needs_you",
+    needs: { kind: "prompt", text: "这张要交给 Claude Code 了。下面是要发给它的话，看过可以照原样发，也可以改了再发。", at: now() - 60,
+      draft: "你在 Bot 工作台里做一张任务卡。\n\n## 目标\n按搜索词报告列出该否的词\n\n## 验收标准\n- 点击 ≥15 且 0 单\n- 附花费" } });
+  const wait = card({ title: "汇总竞品价格", goal: "把 5 个竞品价格整理成表", assignee: "codex", status: "needs_you", attempts: 1,
+    needs: { kind: "limit", text: "Codex 撞到额度上限了（5 小时窗口）。", at: now() - 300, resume_at: now() + 5400 } });
+  const ci = card({ title: "修价格带边界", goal: "band(60) 应返回 mid", assignee: "claude", status: "needs_you", attempts: 1, write: true, write_ok: true,
+    git: { branch: "bot/m0000000005/c-ci", base: "main", path: "/tmp/wt/c-ci", commit: "c0ffee1234", changed: true, merged: "",
+      pr: "https://github.com/example/demo-repo/pull/9", files: [{ path: "src/price.ts", add: 1, del: 1, binary: false }],
+      ci: { state: "failed", since: now() - 900, checked: now() - 60, failed: ["test (ubuntu)"], pushed: "c0ffee1234",
+        log: "FAIL tests/price.test.ts > band > 60 是 mid\nAssertionError: expected 'high' to be 'mid'" } },
+    needs: { kind: "ci", text: "PR 的检查没过：test (ubuntu)。", at: now() - 60, link: "https://github.com/example/demo-repo/pull/9" },
+    summary: "改了 band 的边界判断。" });
+  const rv = card({ title: "导出带表头", goal: "CSV 导出加表头", assignee: "codex", status: "needs_you", attempts: 1, write: true, write_ok: true,
+    git: { branch: "bot/m0000000005/c-rv", base: "main", path: "/tmp/wt/c-rv", commit: "beef5678", changed: true, merged: "",
+      pr: "https://github.com/example/demo-repo/pull/10", files: [{ path: "src/export.ts", add: 6, del: 0, binary: false }],
+      ci: { state: "changes", since: now() - 7200, checked: now() - 60, failed: [], pushed: "beef5678", log: "", passed_at: now() - 3600,
+        feedback: [{ who: "amy", text: "", at: now() - 600, where: "", kind: "changes" },
+                   { who: "amy", text: "金额列要保留两位小数", at: now() - 590, where: "src/export.ts:42", kind: "line" }] } },
+    needs: { kind: "ci", text: "PR 上有 2 条新的评审意见（amy）。可以让它照意见改好再推，或者自己去看。", at: now() - 60,
+      link: "https://github.com/example/demo-repo/pull/10" }, summary: "导出加了表头。" });
+  return { id: "m0000000005", title: "广告否词与价格带", goal: "排查否词、修价格带边界", owner: "ad***@example.com", status: "needs_you", error: "", plan_note: "",
+    cards: [prompt, wait, ci, rv], report: null, followups: [], budget: { max_runs: 12, runs: 3 }, needs: null, confirm_prompts: true, external: true,
+    requested_by: { kind: "github", name: "octocat", id: "42", url: "https://github.com/example/demo-repo/issues/42" },
+    created_at: T0 - 600, updated_at: T0 - 400, started_at: T0 - 500, finished_at: null, live: {} };
 }
 
 const TRIGGERS: any[] = [];
@@ -166,8 +252,10 @@ export function botsExtraMock(full: string, method: string, body: any): unknown 
 const S: { missions: any[]; events: Record<string, any[]> } = { missions: [], events: {} };
 function reset() {
   seq = 0;
-  S.missions = [mkMain(), mkDone(), mkDraft(), mkCode()];
+  S.missions = [mkMain(), mkDone(), mkDraft(), mkCode(), mkExtras()];
   resetTriggers();
+  resetExtras();
+  resetPersonas();
   const m = S.missions[0];
   S.events = {
     [m.id]: [
@@ -187,8 +275,20 @@ const progress = (m: any) => {
   return p;
 };
 const view = (m: any) => ({ ...m, progress: progress(m), estimate: m.cards.length * 2, looping: m.status === "running", seq: (S.events[m.id] || []).length });
+/** 「此刻」一行（后端 service._now_line：最近一张在跑的卡的最后一步） */
+const nowLine = (m: any) => {
+  for (const c of m.cards) {
+    if (c.status !== "running" && c.status !== "review") continue;
+    const tr = m.live?.[c.id]?.trace || [];
+    const last = tr[tr.length - 1];
+    return last ? `${last.label} ${last.target}` : m.live?.[c.id]?.step || c.last_step || "";
+  }
+  return "";
+};
 const summary = (m: any) => ({ id: m.id, title: m.title, status: m.status, goal: m.goal, progress: progress(m),
-  needs: m.cards.filter((c: any) => c.status === "needs_you").length, created_at: m.created_at, updated_at: m.updated_at, error: m.error, owner: m.owner });
+  needs: m.cards.filter((c: any) => c.status === "needs_you").length, created_at: m.created_at, updated_at: m.updated_at, error: m.error, owner: m.owner,
+  now: nowLine(m), running: m.cards.filter((c: any) => c.status === "running" || c.status === "review").length,
+  workspace: m.workspace ? String(m.workspace).split("/").filter(Boolean).pop() : "" });
 
 const SHEET = { sheets: [{ name: "TOP20", total_rows: 4, truncated: false, cols: 3, cols_truncated: false,
   rows: [["ASIN", "价格", "月销"], ["B0CHAIR001", "39.99", "8200"], ["B0CHAIR002", "54.99", "6100"], ["B0CHAIR003", "29.99", "5400"]] }] };
@@ -198,20 +298,54 @@ function event(m: any, text: string, cid?: string) {
   list.push({ seq: list.length + 1, ts: now(), kind: "note", text, card: cid });
 }
 
+/** 新建一张工作单（目标框、巡视建议、讨论结论都走这里）：1.5 秒后拆好 */
+function newMission(goal: string, extra: any = {}, autoStart = false) {
+  const m: any = { ...mkDraft(), id: "m" + String(Date.now()).slice(-10), title: String(goal).slice(0, 14), goal, status: "planning", cards: [], ...extra };
+  S.missions.unshift(m);
+  setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = autoStart ? "running" : "draft"; event(m, "拆好了 3 张卡"); }, 1500);
+  return view(m);
+}
+
 /** 返回 undefined = 不归这里管 */
 export function botsMock(full: string, method: string, body: any): unknown {
   if (!full.startsWith("/bots/")) return undefined;
   const [path, qs] = full.split("?");
   const q = new URLSearchParams(qs || "");
   const parts = path.split("/").filter(Boolean); // bots, missions, mid, cards, cid, x
+  const ex = botsExtrasMock(path, method, body, newMission);
+  if (ex !== undefined) return ex;
   if (parts[1] === "roster") {
     const busy: Record<string, number> = {};
     const doing: Record<string, any[]> = {};
     for (const m of S.missions) for (const c of m.cards) if (c.status === "running" || c.status === "review") {
       busy[c.assignee] = (busy[c.assignee] || 0) + 1;
-      (doing[c.assignee] ||= []).push({ mission: m.id, mission_title: m.title, card: c.id, card_title: c.title, status: c.status });
+      const tr = m.live?.[c.id]?.trace || [];
+      const last = tr[tr.length - 1];
+      (doing[c.assignee] ||= []).push({ mission: m.id, mission_title: m.title, card: c.id, card_title: c.title, status: c.status,
+        step: last ? `${last.label} ${last.target}` : m.live?.[c.id]?.step || "", since: c.started_at });
     }
-    return { bots: ROSTER.map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [] })) };
+    return { bots: [...ROSTER, ...personaRows()].map((b) => ({ ...b, busy: busy[b.id] || 0, doing: doing[b.id] || [],
+      memory: b.kind === "agent" ? memoryCount(b.id) : 0 })) };
+  }
+  if (parts[1] === "personas") {
+    if (parts[2] === "templates") return { templates: TEMPLATES, max: 12 };
+    const pp = PERSONAS.find((x) => x.id === parts[2]);
+    if (parts[2] === "from-draft") {
+      const n = { id: "p-" + Date.now().toString(36), label: body.name, role: body.role || "", brief: body.brief || "", engine: body.engine || "",
+        created_by: "you", auto: false, created_at: now() };
+      PERSONAS.push(n);
+      return { persona: { ...n, name: n.label } };  // 后端分身记录叫 name（personas.create）
+    }
+    if (method === "post") {
+      const n = { id: "p-" + Date.now().toString(36), label: body.name, role: body.role || "", brief: body.brief || "", engine: body.engine || "",
+        created_by: "you", auto: false, created_at: now() };
+      PERSONAS.push(n);
+      return { persona: n };
+    }
+    if (!pp) return {};
+    if (method === "delete") { PERSONAS.splice(PERSONAS.indexOf(pp), 1); return { ok: true }; }
+    Object.assign(pp, { label: body.name ?? pp.label, role: body.role ?? pp.role, brief: body.brief ?? pp.brief, engine: body.engine ?? pp.engine, auto: false });
+    return { persona: pp };
   }
   if (parts[1] === "triggers") {
     const t = TRIGGERS.find((x) => x.id === parts[2]);
@@ -232,10 +366,8 @@ export function botsMock(full: string, method: string, body: any): unknown {
   if (parts[1] !== "missions") return {};
   if (parts.length === 2) {
     if (method === "post") {
-      const m = { ...mkDraft(), id: "m" + String(Date.now()).slice(-10), title: String(body.goal).slice(0, 14), goal: body.goal, status: "planning", cards: [] };
-      S.missions.unshift(m);
-      setTimeout(() => { const d = mkDraft(); m.cards = d.cards; m.status = body.auto_start ? "running" : "draft"; event(m, "拆好了 3 张卡"); }, 1500);
-      return view(m);
+      return newMission(body.goal, { confirm_prompts: !!body.confirm_prompts, attachments: body.attachments || [],
+        requested_by: body.from_session ? { kind: "console", name: "任务台" } : null }, !!body.auto_start);
     }
     return { items: S.missions.map(summary) };
   }
@@ -247,6 +379,7 @@ export function botsMock(full: string, method: string, body: any): unknown {
     return view(m);
   }
   const sub = parts[3];
+  if (sub === "knowledge") return { ok: true, title: `Bot 工作单：${m.title}` };
   if (sub === "events") {
     const after = Number(q.get("after") || 0);
     const list = S.events[m.id] || [];
@@ -270,6 +403,10 @@ export function botsMock(full: string, method: string, body: any): unknown {
       Object.assign(c, body);
       return touch();
     }
+    if (act === "prompt") { c.needs = null; c.status = "ready"; c.prompt_ok = true; event(m, body.text ? "你改了要发的话，派出去了" : "你看过，照原样派出去了", c.id); return touch(); }
+    if (act === "stop-waiting") { c.needs = { ...c.needs, no_wait: true, resume_at: null }; event(m, "你说别等额度了", c.id); return touch(); }
+    if (act === "ci-fix") { c.needs = null; c.status = "ready"; c.git.ci = { ...c.git.ci, state: "fixing" }; event(m, "照失败日志修", c.id); return touch(); }
+    if (act === "ci-stop") { c.needs = null; c.status = "done"; c.git.ci = { ...c.git.ci, state: "off" }; return touch(); }
     if (act === "approve") { c.write_ok = true; c.status = "ready"; c.needs = null; event(m, "你批准了写文件", c.id); return touch(); }
     if (act === "reply") {
       if (body.text && body.action !== "answer") c.notes.push({ text: body.text, at: now() });
@@ -284,6 +421,15 @@ export function botsMock(full: string, method: string, body: any): unknown {
       return touch();
     }
     if (act === "steer") {
+      // 开头 @ 另一个 Bot = 转给它（后端 service.steer → execution.hand_off）
+      const all = [...ROSTER, ...personaRows()].filter((b) => b.kind === "agent");
+      const to = all.find((b) => String(body.text).startsWith("@" + b.label.replace(/\s/g, "")) && b.id !== c.assignee);
+      if (to) {
+        c.notes.push({ text: body.text, at: now() });
+        c.assignee = to.id;
+        event(m, `你把「${c.title}」转给了 ${to.label}`, c.id);
+        return { how: "handed", mission: touch() };
+      }
       const how = m.live_caps?.[c.assignee]?.inject ? "injected" : "restarted";
       c.notes.push({ text: body.text, at: now() });
       event(m, how === "injected" ? "插话已送进去" : "停下来带着你的话重做", c.id);

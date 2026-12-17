@@ -20,7 +20,10 @@ from typing import Any, Callable, Optional
 
 from app.services import file_preview
 from app.services.agent_backends.protocol import AgentError
-from app.services.bots import assign, gitwork, interact, prompts, roster, runner, state, store
+from app.services.agent_backends import steps as tool_steps
+from app.services.bots import (
+    assign, external, gitwork, interact, memory, personas, prompts, roster, runner, state, store, trace, waits,
+)
 from app.services.bots.model import (
     MAX_ATTEMPTS, MAX_CARDS_NESTED, MAX_DEPTH, after_review, card_by_id, card_code, clean_deps, now,
 )
@@ -40,7 +43,7 @@ def bots_of(c: dict[str, Any]) -> list[str]:
 
 async def run_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
     key = (mid, cid)
-    state.live_tail[key] = {"text": "", "step": ""}
+    state.live_tail[key] = {"text": "", "step": "", "trace": []}
     try:
         m = store.load(mid)
         c = card_by_id(m, cid) if m else None
@@ -64,7 +67,9 @@ async def run_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
 
         def back(x: dict[str, Any]) -> None:
             cc = card_by_id(x, cid)
-            if cc and cc["status"] in ("running", "review"):
+            # 验收中（结果已交回）被暂停：留在「等验收」，继续时只补验收；插话 / 转派要带着新话重做，照旧放回
+            back_from = ("running", "review") if restart else ("running",)
+            if cc and cc["status"] in back_from:
                 cc["status"] = "ready"
                 cc["attempts"] = max(0, int(cc.get("attempts") or 1) - 1)
                 if restart:
@@ -83,12 +88,51 @@ async def run_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
         await state.update(mid, lambda x: fail_or_retry(x, cid, msg))
         state.event(mid, "error", msg, card=cid)
     finally:
-        for b in state.card_bots.pop(key, []):
-            state.busy[b] = max(0, state.busy.get(b, 1) - 1)
-        state.card_tasks.pop(key, None)
-        state.live_tail.pop(key, None)
-        state.ix.close(key)
-        state.poke(mid)
+        tr = (state.live_tail.get(key) or {}).get("trace") or []
+        if tr:
+            try:
+                await asyncio.shield(state.update(mid, lambda x: _keep_trace(x, cid, tr)))
+            except Exception:  # noqa: BLE001 —— 工作单已被删之类：步骤记录丢了不要紧
+                logger.debug("步骤记录没落上", exc_info=True)
+        _release(mid, cid)
+
+
+def _release(mid: str, cid: str) -> None:
+    """一张卡的任务收尾：让出引擎、清掉内存状态，叫醒所有调度（别的工作单可能在排队等这一家）。"""
+    key = (mid, cid)
+    for b in state.card_bots.pop(key, []):
+        state.busy[b] = max(0, state.busy.get(b, 1) - 1)
+    state.card_tasks.pop(key, None)
+    state.live_tail.pop(key, None)
+    state.ix.close(key)
+    state.poke(mid)
+    state.poke_all()
+
+
+async def review_card(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
+    """只补验收：结果已经交回、验收做到一半被停下（暂停 / 服务重启）的卡。不占执行者的位置。"""
+    key = (mid, cid)
+    state.live_tail[key] = {"text": "", "step": "", "trace": []}
+    try:
+        await _review(mid, cid, rs)
+    except asyncio.CancelledError:
+        raise                                   # 又被暂停：卡还在「等验收」，下次继续再补
+    except Exception as exc:  # noqa: BLE001 —— 验收出意外交给人看，不能拖垮调度
+        logger.exception("Bot 补验收出错 %s/%s", mid, cid)
+        msg = f"验收出了意外：{exc}"
+        await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, cid), "review", f"{msg}：你看一下结果，满意就点「通过」"))
+        state.event(mid, "error", msg, card=cid)
+    finally:
+        _release(mid, cid)
+
+
+def _keep_trace(m: dict[str, Any], cid: str, tr: list[dict[str, Any]]) -> None:
+    """这一次的步骤记录落进卡片。交回了结果 = 挂着的步骤都算做完；被停下 / 出错 = 标成没做完。"""
+    c = card_by_id(m, cid)
+    if c is None:
+        return
+    ok = c["status"] in ("review", "done") or bool(c.get("summary") and (c.get("finished_at") or 0) >= (c.get("started_at") or 0))
+    c["trace"] = trace.finish(tr, ok)
 
 
 def fail_or_retry(m: dict[str, Any], cid: str, reason: str) -> None:
@@ -103,7 +147,7 @@ def fail_or_retry(m: dict[str, Any], cid: str, reason: str) -> None:
         state.mark_needs(m, c, "failed", f"试了 {c['attempts']} 次都没成：{reason}")
 
 
-def progress(mid: str, cid: str, prefix: str = "") -> Callable[[str, str], None]:
+def progress(mid: str, cid: str, prefix: str = "", by: str = "") -> Callable[[str, str], None]:
     key = (mid, cid)
     last = {"at": 0.0}
 
@@ -111,7 +155,10 @@ def progress(mid: str, cid: str, prefix: str = "") -> Callable[[str, str], None]
         cur = state.live_tail.get(key)
         if cur is None:
             return
-        if kind == "text":
+        if kind == "tool":
+            cur["trace"] = trace.apply(cur.get("trace") or [], tool_steps.parse(text), by=by)
+            state.poke(mid)
+        elif kind == "text":
             if not prefix:
                 cur["text"] = (cur["text"] + text)[-state.LIVE_TAIL:]
             state.poke(mid)
@@ -140,7 +187,9 @@ async def _git_dir(mid: str, m: dict[str, Any], c: dict[str, Any], suffix: str =
 
 
 async def _git_commit(mid: str, c: dict[str, Any], g: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    res = await asyncio.to_thread(gitwork.commit, g["path"], g["base"], f"{c['title']}（IvyeaOps Bot 工作单 {mid}）")
+    m = store.load(mid) or {}
+    msg = f"{c['title']}（IvyeaOps Bot 工作单 {mid}）{external.commit_suffix(m.get('requested_by'))}"
+    res = await asyncio.to_thread(gitwork.commit, g["path"], g["base"], msg)
     try:
         (workdir / "改动.diff").write_text(res["diff"][:gitwork.DIFF_KEEP], encoding="utf-8")
     except OSError:
@@ -191,6 +240,11 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
     if g:
         c = {**c, "git": g}
     system, prompt = prompts.exec_prompt(m, c, _upstream(m, c), workdir=str(cwd))
+    ov = c.get("prompt_override") or {}
+    if ov.get("text") and int(ov.get("attempt") or 0) == int(c.get("attempts") or 0):
+        prompt = ov["text"]                       # 派活前你看过、改过的那一版（只管那一次；返工按新情况重拼）
+    owner = m.get("owner") or {}
+    system += memory.for_prompt(owner, bot)      # 它之前记下的 + 怎么记（ADR-0084）
     asks, inbox = await _interaction(mid, c, bot)
     kw: dict[str, Any] = {}
     if asks is not None:
@@ -212,6 +266,12 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         return False
     if await _handle_marks(mid, c["id"], bot, out.text, rs, cost=(out.cost_usd, out.cost_cny)):
         return False
+    body, learned = await asyncio.to_thread(memory.absorb, owner, bot, out.text,
+                                            {"kind": "card", "mission": mid, "card": c["id"]})
+    out = runner.RunOutcome(text=body, cost_usd=out.cost_usd, cost_cny=out.cost_cny)
+    if learned:
+        state.event(mid, "note", f"{runner.label(bot)} 记下了 {len(learned)} 条：" + "；".join(x["text"][:40] for x in learned),
+                    card=c["id"])
     _save_result(workdir, out.text)
     git = await _git_commit(mid, c, g, workdir) if g else None
     outputs = store.list_outputs(mid, c["id"])
@@ -221,10 +281,11 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         cc["summary"] = out.text[:20000]
         cc["outputs"] = outputs
         cc["partial"] = ""
-        cc["cost_usd"] = round(float(cc.get("cost_usd") or 0) + out.cost_usd, 4)
-        cc["cost_cny"] = round(float(cc.get("cost_cny") or 0) + out.cost_cny, 4)
+        _add_cost(cc, (out.cost_usd, out.cost_cny))
         if git:
-            cc["git"] = git
+            prev = cc.get("git") or {}
+            # 再做一次（比如照 PR 检查日志修）：同一个分支，已经开的 PR 和盯检查的状态留着
+            cc["git"] = {**git, **{k: prev[k] for k in ("pr", "ci") if prev.get(k)}}
         cc["status"] = "review"
         cc["finished_at"] = now()
         cc["updated_at"] = now()
@@ -244,7 +305,7 @@ async def _handle_marks(mid: str, cid: str, bot: str, text: str, rs, *, cost: tu
             cc = card_by_id(x, cid)
             cc["qa"] = [*(cc.get("qa") or []), {"q": ask["question"], "options": ask["options"], "a": "", "at": now()}]
             cc["attempts"] = max(0, int(cc.get("attempts") or 1) - 1)     # 问话不算一次返工
-            cc["cost_usd"] = round(float(cc.get("cost_usd") or 0) + cost[0], 4)
+            _add_cost(cc, cost)
             state.mark_needs(x, cc, "question", ask["question"], options=ask["options"])
         m, _ = await state.update(mid, park)
         state.event(mid, "needs", f"{runner.label(bot)} 在问：{ask['question']}", card=cid)
@@ -253,8 +314,17 @@ async def _handle_marks(mid: str, cid: str, bot: str, text: str, rs, *, cost: tu
     raw = prompts.parse_split(text)
     if raw:
         made = await split_into(mid, cid, raw, rs, by=bot)
+        if made:
+            await state.update(mid, lambda x: _add_cost(card_by_id(x, cid), cost))
         return made > 0
     return False
+
+
+def _add_cost(cc: Optional[dict[str, Any]], cost: tuple[float, float]) -> None:
+    if cc is None:
+        return
+    cc["cost_usd"] = round(float(cc.get("cost_usd") or 0) + float(cost[0] or 0), 4)
+    cc["cost_cny"] = round(float(cc.get("cost_cny") or 0) + float(cost[1] or 0), 4)
 
 
 async def split_into(mid: str, cid: str, raw: list[Any], rs: list[dict[str, Any]], *, by: str) -> int:
@@ -314,17 +384,25 @@ async def _agent_failed(mid: str, cid: str, bot: str, exc: AgentError, rs: list[
 
         def swap(x: dict[str, Any]) -> None:
             cc = card_by_id(x, cid)
-            other, why = assign.choose(cc, rs, dict(state.busy), exclude=[bot])
+            # 额度是引擎的：同一个引擎上的分身也一起排除，不然改派过去还是撞
+            dead = roster.engine_of(bot, rs)
+            other, why = assign.choose(cc, rs, dict(state.busy), exclude=[b["id"] for b in rs if (b.get("engine") or b["id"]) == dead])
             cc["attempts"] = max(0, int(cc.get("attempts") or 1) - 1)    # 没干成不算一次
             if other:
                 cc["assignee"], cc["assign_reason"] = other, f"{roster.label_of(bot, rs)} 额度用完了，改派"
                 cc["status"] = "ready"
                 holder["to"] = other
             else:
-                state.mark_needs(x, cc, "limit", f"{reason}。别的智能体也接不了：{why}")
+                at = waits.plan_resume(exc.resets_at or waits.reset_from_quota(dead))
+                tail = (f"{waits.when(at)} 左右额度重置后自动接着做（不想等就改派 / 跳过）" if at
+                        else f"别的智能体也接不了：{why}")
+                state.mark_needs(x, cc, "limit", f"{reason}。{tail}", **({"resume_at": at} if at else {}))
+                holder["at"] = at
         await state.update(mid, swap)
         if holder.get("to"):
             state.event(mid, "assign", f"{roster.label_of(bot, rs)} 额度用完了，改派给 {roster.label_of(holder['to'], rs)}", card=cid)
+        elif holder.get("at"):
+            state.event(mid, "wait", f"额度用完了，{waits.when(holder['at'])} 左右重置后自动接着做", card=cid)
         else:
             state.event(mid, "needs", f"额度用完了：{reason}", card=cid)
         return
@@ -347,7 +425,7 @@ async def _exec_race(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Pa
         system, prompt = prompts.exec_prompt(m, cc, up, workdir=str(d))
         try:
             out = await runner.run_agent(bot, system, prompt, cwd=str(d), write=bool(c.get("write")),
-                                         on_progress=progress(mid, c["id"], prefix=f"{roster.label_of(bot, rs)}："))
+                                         on_progress=progress(mid, c["id"], prefix=f"{roster.label_of(bot, rs)}：", by=bot))
         except AgentError as exc:
             return {"bot": bot, "ok": False, "error": str(exc), "text": ""}
         entry = {"bot": bot, "ok": True, "text": out.text[:20000], "error": "", "cost_usd": out.cost_usd,
@@ -377,7 +455,8 @@ async def _exec_race(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Pa
     if len(ok) == 1:
         await adopt_entry(mid, c["id"], ok[0]["bot"], note=f"只有 {roster.label_of(ok[0]['bot'], rs)} 做成了")
         return "judged"
-    judge, _ = assign.reviewer_for("", [b for b in rs if b["id"] not in racers])
+    racer_engines = {roster.engine_of(r, rs) for r in racers}
+    judge, _ = assign.reviewer_for("", [b for b in rs if (b.get("engine") or b["id"]) not in racer_engines])
     if not judge:
         await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, c["id"]), "race_pick",
                                                            "几家都交回了结果，但没有不参赛的智能体来评。你挑一份。"))
@@ -466,9 +545,14 @@ async def adopt_entry(mid: str, cid: str, bot: str, *, verdict: Optional[dict[st
 async def _exec_program(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Path) -> bool:
     prog = c["program"] or {}
     tool, args = prog.get("tool", ""), prog.get("args") or {}
-    state.live_tail[(mid, c["id"])]["step"] = f"正在调用 ops 功能 {tool}…"
+    tail = state.live_tail[(mid, c["id"])]
+    tail["step"] = f"正在调用 ops 功能 {tool}…"
+    tail["trace"] = trace.apply(tail.get("trace") or [], {**tool_steps.describe(tool, args, sid="prog"),
+                                                         "verb": "data", "label": tool_steps.VERBS["data"], "target": tool})
     state.event(mid, "step", f"调用 ops 功能 {tool}", card=c["id"])
     res = await runner.run_program(m["owner"], tool, args, jti=f"bot-{mid}")
+    tail["trace"] = trace.apply(tail.get("trace") or [], {"result_of": "prog", "status": "ok" if res.get("ok") else "error",
+                                                         "note": "" if res.get("ok") else "出错了"})
     if not res.get("ok"):
         err, detail = res.get("error") or "failed", res.get("detail")
         detail_s = detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False)[:400]
@@ -526,10 +610,28 @@ def _file_heads(mid: str, cid: str, outputs: list[dict[str, Any]]) -> dict[str, 
     return out
 
 
+async def find_reviewer(mid: str, cid: str, executor: str, rs: list[dict[str, Any]]) -> tuple[str, str]:
+    """验收找人；没有别人时建一个「审查员」分身（ADR-0082）。建不了才退回执行者自己复查。"""
+    who, note = assign.reviewer_for(executor, rs)
+    if note != assign.NEED_REVIEWER:
+        return who, note
+    engine = roster.engine_of(executor, rs)
+    pid = await asyncio.to_thread(personas.ensure_reviewer, engine)
+    if pid:
+        state.event(mid, "plan", f"只有 {roster.label_of(engine, rs)} 能用：给它建了一个「审查员」分身来验收", card=cid)
+        rs2 = await asyncio.to_thread(roster.build)
+        who, note = assign.reviewer_for(executor, rs2)
+        if who:
+            return who, note
+    return executor, "只有它一家能用，也建不了审查员分身，由它自己复查"
+
+
 async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
     m = store.load(mid)
     c = card_by_id(m, cid)
-    who, note = assign.reviewer_for(c.get("assignee") or "", rs)
+    # 赛跑只有一家做成时，交结果的是胜出那家（不一定是 assignee）：验收要避开它
+    executor = c.get("race_winner") or c.get("assignee") or ""
+    who, note = await find_reviewer(mid, cid, executor, rs)
     if not who:
         await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, cid), "review", f"{note}：你看一下结果，满意就点「通过」"))
         state.event(mid, "needs", note, card=cid)
@@ -552,7 +654,9 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
         rv = prompts.parse_review(text)
         if rv:
             break
-        reason = "验收的回答读不出来"
+        # 读不出来时把它回的开头留下：不留的话只知道「读不出来」，查不出是回了大白话、截断了还是格式不对
+        logger.warning("bots review unparsable mission=%s card=%s by=%s head=%r", mid, cid, who, text[:1500])
+        reason = f"验收的回答读不出来（{roster.label_of(who, rs)} 回的开头：{prompts.snippet(text)}）"
     holder: dict[str, Any] = {}
 
     def apply(x: dict[str, Any]) -> None:
@@ -561,7 +665,7 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
         if rv is None:
             state.mark_needs(x, cc, "review", f"{reason}：你看一下结果，满意就点「通过」")
             return
-        cc["reviews"].append({**rv, "by": who, "at": now()})
+        cc["reviews"].append({**rv, "by": who, "at": now(), **({"note": note} if note else {})})
         nxt = after_review(cc, rv["pass"])
         holder["next"] = nxt
         if nxt == "needs_you":
@@ -602,6 +706,31 @@ async def steer(mid: str, cid: str, text: str) -> str:
     state.event(mid, "steer", f"你插了一句：{text}。这一家跑着时接不了话，停下带着这句重新做", card=cid)
     task.cancel()
     return "restarted"
+
+
+async def hand_off(mid: str, cid: str, text: str, bot: str, label: str) -> str:
+    """插话开头 @ 了另一个 Bot：把这张卡转给它。在跑就停下（已写的部分留给接手的人），不算一次返工。"""
+    key = (mid, cid)
+
+    def apply(x: dict[str, Any]) -> None:
+        cc = card_by_id(x, cid)
+        if cc is None:
+            return
+        cc["notes"].append({"text": text, "at": now(), "steer": True})
+        cc["assignee"], cc["assign_reason"] = bot, "你在插话里点名"
+        cc["race"] = []
+        if cc["status"] == "needs_you" and (cc.get("needs") or {}).get("kind") != "approve_write":
+            cc["status"], cc["needs"] = "ready", None
+        cc["updated_at"] = now()
+    await state.update(mid, apply)
+    task = state.card_tasks.get(key)
+    if task is not None and not task.done():
+        state.restarting.add(key)
+        state.event(mid, "assign", f"你把这张转给了 {label}：{text}。原来的停下，{label} 带着已写的部分接着做", card=cid)
+        task.cancel()
+    else:
+        state.event(mid, "assign", f"你把这张转给了 {label}：{text}", card=cid)
+    return "handed"
 
 
 def resolve_ask(mid: str, cid: str, pid: str, decision: str) -> bool:

@@ -1,0 +1,755 @@
+{
+ "ok": true,
+ "providers": [
+  {
+   "id": "openai",
+   "label": "OpenAI API",
+   "group": "国外 API",
+   "key_status": "missing:OPENAI_API_KEY",
+   "default_model": "gpt-4o",
+   "models": [
+    "gpt-5.6"
+   ],
+   "model_count": 1,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": ""
+  },
+  {
+   "id": "anthropic",
+   "label": "Anthropic Claude API",
+   "group": "国外 API",
+   "key_status": "missing:ANTHROPIC_API_KEY",
+   "default_model": "claude-sonnet-4-6",
+   "models": [
+    "claude-sonnet-4-6"
+   ],
+   "model_count": 1,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": ""
+  },
+  {
+   "id": "gemini",
+   "label": "Google Gemini API",
+   "group": "国外 API",
+   "key_status": "missing:GEMINI_API_KEY",
+   "default_model": "gemini-3.1-pro-preview",
+   "models": [
+    "gemini-3.7-flash"
+   ],
+   "model_count": 1,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "聊天主脑走 Gemini native generateContent；视觉命令也支持 Gemini 调用。"
+  },
+  {
+   "id": "google-gemini-cli",
+   "label": "Gemini Code Assist OAuth",
+   "group": "OAuth / 订阅",
+   "key_status": "missing:auth-token",
+   "default_model": "gemini-3-pro-preview",
+   "models": [
+    "gemini-3.1-pro-preview",
+    "gemini-3-pro-preview",
+    "gemini-3-flash-preview"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": true,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": false,
+    "real_probe": true,
+    "model_refresh": false,
+    "supports_code_tasks": true
+   },
+   "note": "使用 Google OAuth token 调用 cloudcode-pa Code Assist；支持浏览器登录、手动粘贴模式、refresh token 和 project 保存。"
+  },
+  {
+   "id": "openai-codex",
+   "label": "OpenAI Codex OAuth",
+   "group": "OAuth / 订阅",
+   "key_status": "authenticated",
+   "default_model": "gpt-5.5",
+   "models": [
+    "gpt-5.5",
+    "gpt-5.4",
+    "gpt-5.4-mini",
+    "gpt-5-codex"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": true,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": false,
+    "real_probe": true,
+    "model_refresh": false,
+    "supports_code_tasks": true
+   },
+   "note": "Codex OAuth device-code 登录后走 chatgpt.com/backend-api/codex Responses；支持 Responses streaming 和工具调用。"
+  },
+  {
+   "id": "anthropic-oauth",
+   "label": "Claude 订阅 OAuth",
+   "group": "OAuth / 订阅",
+   "key_status": "missing:auth-token",
+   "default_model": "claude-sonnet-4-6",
+   "models": [
+    "claude-opus-4-8",
+    "claude-sonnet-4-6",
+    "claude-haiku-4-5"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": true,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": false,
+    "real_probe": true,
+    "model_refresh": false,
+    "supports_code_tasks": true
+   },
+   "note": "用 Claude 订阅(Max/Pro) OAuth 登录跑主脑：ivyea model auth anthropic-oauth --login 后 --probe 验证。注意：为生态逆向、非官方，Anthropic 可能变更/限制；相关常量可用 IVYEA_ANTHROPIC_OAUTH_* 环境变量覆盖。"
+  },
+  {
+   "id": "copilot",
+   "label": "GitHub Copilot / GitHub Models",
+   "group": "OAuth / 订阅",
+   "key_status": "missing:GITHUB_TOKEN",
+   "default_model": "gpt-4o",
+   "models": [
+    "gpt-4o",
+    "gpt-4.1",
+    "claude-sonnet-4-6",
+    "gemini-3-pro-preview"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": true,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": false,
+    "real_probe": true,
+    "model_refresh": false,
+    "supports_code_tasks": true
+   },
+   "note": "使用 GitHub token 换取短期 Copilot API token 后走 Copilot chat/completions；classic PAT(ghp_*) 不支持。"
+  },
+  {
+   "id": "deepseek",
+   "label": "DeepSeek",
+   "group": "国内 API",
+   "key_status": "configured",
+   "default_model": "deepseek-v4-flash",
+   "models": [
+    "deepseek-v4-flash",
+    "deepseek-v4-pro",
+    "deepseek-v4-flash-vision-exp"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": ""
+  },
+  {
+   "id": "qwen",
+   "label": "通义千问 / DashScope",
+   "group": "国内 API",
+   "key_status": "configured",
+   "default_model": "qwen-max",
+   "models": [
+    "qwen-max",
+    "qwen-plus",
+    "qwen3-coder-plus",
+    "qwen3-coder-next"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": ""
+  },
+  {
+   "id": "qwen-oauth",
+   "label": "Qwen OAuth / Portal",
+   "group": "OAuth / 订阅",
+   "key_status": "missing:QWEN_API_KEY",
+   "default_model": "qwen3.7-max",
+   "models": [
+    "qwen3.7-max",
+    "qwen3-coder-next",
+    "qwen3-coder-plus"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": true,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": true,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": "可用 QWEN_API_KEY，或用 Qwen CLI 登录导入/手动 token 存本地 Bearer token；支持 refresh token 自动刷新。"
+  },
+  {
+   "id": "kimi-code",
+   "label": "Kimi Code 订阅",
+   "group": "OAuth / 订阅",
+   "key_status": "missing:auth-token",
+   "default_model": "kimi-k2.7-code",
+   "models": [
+    "kimi-k2.7-code",
+    "kimi-k2.6",
+    "kimi-k2-thinking"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": true,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "用 Kimi 会员账号授权登录（设备码），不需要 API key。"
+  },
+  {
+   "id": "kimi",
+   "label": "Kimi / Moonshot",
+   "group": "国内 API",
+   "key_status": "missing:MOONSHOT_API_KEY",
+   "default_model": "moonshot-v1-8k",
+   "models": [
+    "moonshot-v1-8k",
+    "kimi-k2.6",
+    "kimi-k2.5",
+    "kimi-k2-thinking"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": ""
+  },
+  {
+   "id": "kimi-coding",
+   "label": "Kimi Coding",
+   "group": "国内 API",
+   "key_status": "missing:KIMI_API_KEY",
+   "default_model": "kimi-k2.6",
+   "models": [
+    "kimi-k2.6",
+    "kimi-k2.5",
+    "kimi-k2-thinking",
+    "kimi-for-coding"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": "sk-kimi-* 的 Anthropic-compatible /coding 形态后续单独接；普通 key 走 OpenAI 兼容。"
+  },
+  {
+   "id": "zai",
+   "label": "Z.AI / 智谱 GLM",
+   "group": "国内 API",
+   "key_status": "missing:ZAI_API_KEY",
+   "default_model": "glm-5",
+   "models": [
+    "glm-5.1",
+    "glm-5",
+    "glm-4.7",
+    "glm-4.5"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": ""
+  },
+  {
+   "id": "zai-coding",
+   "label": "Z.AI GLM Coding Plan（订阅）",
+   "group": "国内 API",
+   "key_status": "missing:ZAI_API_KEY",
+   "default_model": "glm-5.3",
+   "models": [
+    "glm-5.3",
+    "glm-5.2",
+    "glm-4.7"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "订阅制 Coding Plan 专用地址；普通 API key 请用上面的 Z.AI / 智谱 GLM。"
+  },
+  {
+   "id": "glm-coding",
+   "label": "BigModel GLM Coding Plan（订阅）",
+   "group": "国内 API",
+   "key_status": "missing:ZHIPU_API_KEY",
+   "default_model": "glm-5.3",
+   "models": [
+    "glm-5.3",
+    "glm-5.2",
+    "glm-4.7"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "订阅制 Coding Plan 专用地址（国内站）；普通 API key 请用下面的智谱 GLM legacy。"
+  },
+  {
+   "id": "glm-legacy",
+   "label": "智谱 GLM legacy",
+   "group": "国内 API",
+   "key_status": "missing:ZHIPU_API_KEY",
+   "default_model": "glm-4-plus",
+   "models": [
+    "glm-4-plus",
+    "glm-4-flash"
+   ],
+   "model_count": 2,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": ""
+  },
+  {
+   "id": "doubao",
+   "label": "字节豆包 / Volcano Ark",
+   "group": "国内 API",
+   "key_status": "missing:ARK_API_KEY",
+   "default_model": "doubao-pro-32k",
+   "models": [
+    "doubao-pro-32k",
+    "doubao-seed-1-6"
+   ],
+   "model_count": 2,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "豆包实际 model/deployment 名通常由火山控制台生成，可选择后覆盖。"
+  },
+  {
+   "id": "minimax",
+   "label": "MiniMax",
+   "group": "国内 API",
+   "key_status": "missing:MINIMAX_API_KEY",
+   "default_model": "MiniMax-M3",
+   "models": [
+    "MiniMax-M3",
+    "MiniMax-M2.7",
+    "MiniMax-M2.5",
+    "abab6.5s-chat"
+   ],
+   "model_count": 4,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": false,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "Hermes 使用 MiniMax anthropic endpoint；Ivyea 当前先走 OpenAI 兼容。"
+  },
+  {
+   "id": "openrouter",
+   "label": "OpenRouter",
+   "group": "聚合 / 路由",
+   "key_status": "configured",
+   "default_model": "x-ai/grok-4.6",
+   "models": [
+    "x-ai/grok-4.6",
+    "anthropic/claude-sonnet-4-6",
+    "google/gemini-3.7-flash",
+    "deepseek/deepseek-v4-pro-0813",
+    "qwen/qwen3.8-27b"
+   ],
+   "model_count": 5,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": ""
+  },
+  {
+   "id": "nous",
+   "label": "Nous Portal",
+   "group": "聚合 / 路由",
+   "key_status": "missing:NOUS_API_KEY",
+   "default_model": "hermes-3-405b",
+   "models": [
+    "hermes-3-405b",
+    "hermes-3-70b",
+    "anthropic/claude-sonnet-4.6"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": "当前按 NOUS_API_KEY 使用；Portal device-code 登录后续接入。"
+  },
+  {
+   "id": "xai",
+   "label": "xAI / Grok",
+   "group": "国外 API",
+   "key_status": "missing:XAI_API_KEY",
+   "default_model": "grok-4.3",
+   "models": [
+    "grok-4.3",
+    "grok-code-fast-1"
+   ],
+   "model_count": 2,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": false
+   },
+   "note": ""
+  },
+  {
+   "id": "ollama",
+   "label": "Ollama / Local OpenAI-compatible",
+   "group": "本地 / 自定义",
+   "key_status": "none",
+   "models": [
+    "qwen3:8b",
+    "llama3.3:70b"
+   ],
+   "model_count": 2,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": false,
+    "local": true,
+    "aws_sdk": false,
+    "custom_endpoint": false,
+    "live_model_catalog": true,
+    "real_probe": false,
+    "model_refresh": true,
+    "supports_code_tasks": true
+   },
+   "note": "本地 Ollama 通常不需要 key；若服务要求鉴权可设置 OLLAMA_API_KEY。"
+  },
+  {
+   "id": "bedrock",
+   "label": "AWS Bedrock",
+   "group": "云厂商",
+   "key_status": "aws_sdk",
+   "default_model": "us.anthropic.claude-sonnet-4-6",
+   "models": [
+    "us.anthropic.claude-sonnet-4-6",
+    "us.amazon.nova-pro-v1:0",
+    "deepseek.v3.2"
+   ],
+   "model_count": 3,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": false,
+    "vision": true,
+    "oauth": false,
+    "api_key": false,
+    "local": false,
+    "aws_sdk": true,
+    "custom_endpoint": false,
+    "live_model_catalog": false,
+    "real_probe": false,
+    "model_refresh": false,
+    "supports_code_tasks": false
+   },
+   "note": "需要可选依赖 boto3 和 AWS 默认凭据链。"
+  },
+  {
+   "id": "azure-foundry",
+   "label": "Azure AI Foundry",
+   "group": "云厂商",
+   "key_status": "missing:AZURE_FOUNDRY_API_KEY",
+   "default_model": "",
+   "models": [],
+   "model_count": 0,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": true,
+    "live_model_catalog": false,
+    "real_probe": false,
+    "model_refresh": false,
+    "supports_code_tasks": false
+   },
+   "note": "每个 Azure 资源 endpoint/model 不同，选择 custom 或此 provider 后填写 base_url/model。"
+  },
+  {
+   "id": "custom",
+   "label": "自定义 OpenAI 兼容端点",
+   "group": "本地 / 自定义",
+   "key_status": "configured",
+   "default_model": "",
+   "models": [],
+   "model_count": 0,
+   "capabilities": {
+    "chat": true,
+    "tools": true,
+    "streaming": true,
+    "vision": true,
+    "oauth": false,
+    "api_key": true,
+    "local": false,
+    "aws_sdk": false,
+    "custom_endpoint": true,
+    "live_model_catalog": false,
+    "real_probe": false,
+    "model_refresh": false,
+    "supports_code_tasks": true
+   },
+   "note": "适合 vLLM、LiteLLM、llama.cpp、企业网关、自建代理。"
+  }
+ ],
+ "active": {
+  "provider": "deepseek",
+  "label": "DeepSeek",
+  "model": "deepseek-v4-flash",
+  "key_status": "configured"
+ }
+}

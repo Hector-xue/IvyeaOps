@@ -24,7 +24,7 @@ from app.services.agent_backends import limits, registry
 from app.services.agent_backends.protocol import AgentError, Capabilities, ChatRequest, TaskRequest
 from app.services.global_agent import model_chip
 
-from . import later, store
+from . import extensions, later, store
 from .asks import TurnAsks
 from .frames import TurnFrames, frame, history_prompt
 
@@ -219,8 +219,9 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
         await q.put(frame("error", {"detail": f"{frames.agent_label} 这一轮出错了：{str(exc)[:300]}"}))
     finally:
         try:
-            store.finish_turn(session_id, turn, frames.answer(), frames.recorded_steps(),
-                              failed=failed, native_id=frames.native_id)
+            who = str((resume_ctx or {}).get("principal") or "")
+            store.finish_turn(session_id, turn, extensions.answer_for(session_id, who, frames.answer()),
+                              frames.recorded_steps(), failed=failed, native_id=frames.native_id)
         except Exception:  # noqa: BLE001
             logger.exception("外部智能体会话落库失败")
         with _LIVE_LOCK:
@@ -280,8 +281,10 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
     chat_native = hasattr(backend, "chat")
     extra = _attachments_text(payload)
     message = str(payload.get("message") or "") + (f"\n\n{extra}" if extra else "")
+    # 业务给自己的会话补的系统提示（Bot「家」会话：分身说明 + 它记下的，见 extensions）
+    system = str(payload.get("system") or "") + extensions.system_for(sid, principal)
     req = ChatRequest(
-        message=message, system=str(payload.get("system") or ""), resume=row.get("native_id") or "",
+        message=message, system=system, resume=row.get("native_id") or "",
         cwd=row["cwd"], write=write,
         history=[] if chat_native else store.history(sid))
     return Prepared(sid, backend, req, TurnFrames(sid, det.label, model_chip(det)), notice, str(payload.get("message") or ""),

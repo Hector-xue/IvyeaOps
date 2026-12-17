@@ -28,7 +28,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Awaitable, Callable, Iterator
 
 from app.core.config import settings
 from app.core.db_migrations import apply_migrations
@@ -76,6 +76,9 @@ _BASELINE_SCHEMA = (
 #: 结构化结论（JSON）与触发它的环节；老记录两列都是空串，照旧按正文显示
 _MIGRATIONS: tuple = (
     lambda c: c.execute("ALTER TABLE scheduled_runs ADD COLUMN report TEXT NOT NULL DEFAULT ''"),
+    # 不是「让 Agent 跑一段提示词」的定时活（Bot 的定时触发器、巡视、任务来源轮询……）：
+    # ``<前缀>:<业务里的 id>``，到点交给登记了这个前缀的执行函数（见 register_target）。空 = 原来的提示词任务。
+    lambda c: c.execute("ALTER TABLE scheduled_tasks ADD COLUMN target TEXT NOT NULL DEFAULT ''"),
 )
 
 
@@ -225,7 +228,7 @@ def get_task(task_id: str) -> dict[str, Any] | None:
 
 
 def create_task(*, name: str, cron: str, prompt: str, principal: str, role: str,
-                skill: str = "", workspace: str = "", enabled: bool = True) -> dict[str, Any]:
+                skill: str = "", workspace: str = "", enabled: bool = True, target: str = "") -> dict[str, Any]:
     name = (name or "").strip()[:120]
     prompt = (prompt or "").strip()
     if not name:
@@ -238,10 +241,10 @@ def create_task(*, name: str, cron: str, prompt: str, principal: str, role: str,
     with _conn() as conn:
         conn.execute(
             "INSERT INTO scheduled_tasks (id, name, cron, prompt, skill, workspace, enabled,"
-            " principal, role, created, updated, last_run, next_run)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?)",
+            " principal, role, created, updated, last_run, next_run, target)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,0,?,?)",
             (task_id, name, cron.strip(), prompt, skill.strip(), workspace.strip(),
-             1 if enabled else 0, principal or "", role or "user", now, now, next_run),
+             1 if enabled else 0, principal or "", role or "user", now, now, next_run, target.strip()),
         )
     return get_task(task_id) or {}
 
@@ -271,6 +274,92 @@ def delete_task(task_id: str) -> bool:
         cur = conn.execute("DELETE FROM scheduled_tasks WHERE id = ?", (task_id,))
         conn.execute("DELETE FROM scheduled_runs WHERE task_id = ?", (task_id,))
         return bool(cur.rowcount)
+
+
+# ── 别的业务登记进来的定时活（target）──────────────────────────────────────────
+#
+# 以前 Bot 的定时触发器有自己的一套 cron 循环：两个调度器、两份历史、预算闸只管这边一半。
+# 现在一律是 scheduled_tasks 里的一行，到点由同一个循环按 target 前缀分派。**这里不认识任何业务**：
+# 业务包启动时 register_target(前缀, 执行函数, 链接函数)。
+
+#: 执行函数：``async fn(task, progress) -> {status: done|error|skipped, headline, report?, link?}``
+TargetRunner = Callable[[dict[str, Any], Callable[[str], None]], Awaitable[dict[str, Any]]]
+_TARGETS: dict[str, tuple[TargetRunner, Callable[[dict[str, Any]], str]]] = {}
+
+
+def register_target(prefix: str, runner: TargetRunner, link: Callable[[dict[str, Any]], str] = lambda t: "") -> None:
+    _TARGETS[prefix] = (runner, link)
+
+
+def _target_of(task: dict[str, Any]) -> tuple[TargetRunner, Callable[[dict[str, Any]], str]] | None:
+    target = str(task.get("target") or "")
+    return _TARGETS.get(target.split(":", 1)[0]) if target else None
+
+
+def target_link(task: dict[str, Any]) -> str:
+    """这条定时活在业务里的页面（自动化页「自己写的」那一行点过去）。不是 target 任务返回空串。"""
+    hit = _target_of(task)
+    if not hit:
+        return ""
+    try:
+        return hit[1](task) or ""
+    except Exception:  # noqa: BLE001 —— 链接算不出来不影响列表
+        return ""
+
+
+def find_by_target(target: str) -> dict[str, Any] | None:
+    with _conn() as conn:
+        r = conn.execute("SELECT * FROM scheduled_tasks WHERE target = ? ORDER BY created LIMIT 1", (target,)).fetchone()
+    return _row(r) if r else None
+
+
+def upsert_target_task(target: str, *, name: str, cron: str, desc: str, principal: str, role: str,
+                       enabled: bool) -> dict[str, Any]:
+    """业务里那条定时活对应的一行：有就改（名字 / 时间 / 开关），没有就建。cron 不对抛 CronError。"""
+    cur = find_by_target(target)
+    if cur is None:
+        return create_task(name=name or target, cron=cron, prompt=desc or name or target, principal=principal,
+                           role=role, enabled=enabled, target=target)
+    return update_task(cur["id"], name=name or cur["name"], cron=cron, prompt=desc or cur["prompt"], enabled=enabled) or cur
+
+
+def delete_target_task(target: str) -> bool:
+    cur = find_by_target(target)
+    return delete_task(cur["id"]) if cur else False
+
+
+def run_target(task: dict[str, Any], trigger: str) -> dict[str, Any]:
+    """跑一条 target 定时活（阻塞，在工作线程里调）：执行函数回到主循环上跑，结果记进运行历史。"""
+    hit = _target_of(task)
+    slot = _enter(task["id"])
+    run_id = ""
+    try:
+        run_id = slot["run_id"] = _start_run(task["id"], trigger)
+        if hit is None:
+            raise RuntimeError("这条定时活的业务没登记（服务刚更新、或者那个功能被拿掉了）")
+
+        def progress(text: str) -> None:
+            slot["progress"] = str(text)[:80]
+        res = _on_main_loop(hit[0](task, progress), slot) or {}
+        status = str(res.get("status") or "done")
+        status = status if status in ("done", "error", "skipped") else "done"
+        head = str(res.get("headline") or "")
+        _finish_run(run_id, task["id"], status=status, output=head, error=head if status == "error" else "",
+                    report=res.get("report") if isinstance(res.get("report"), dict) else None)
+    except AlreadyRunning:
+        raise
+    except BaseException as exc:  # noqa: BLE001 —— 含取消：怎么死的都要留下一条
+        stopped = slot["stopped"] or type(exc).__name__ == "CancelledError"
+        if run_id:
+            _finish_run(run_id, task["id"], status="stopped" if stopped else "error",
+                        error="你停掉了这次运行" if stopped else f"{type(exc).__name__}: {exc}"[:500])
+        if not stopped:
+            logger.warning("定时活 %s 跑失败", task.get("target"), exc_info=True)
+    finally:
+        _leave(task["id"])
+        with _conn() as conn:
+            conn.execute("UPDATE scheduled_tasks SET last_run = ? WHERE id = ?", (time.time(), task["id"]))
+    return get_run(run_id) or {"id": run_id, "status": "error"}
 
 
 # ── 运行历史 ────────────────────────────────────────────────────────────────
@@ -526,6 +615,10 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
     from app.services import automation_steps as automation
     from app.services import ivyea_agent_service as svc
 
+    # 别的业务登记的定时活（Bot 定时触发器 / 巡视 / 任务来源…）：交给它自己，权限它自己按所有者现查
+    if task.get("target"):
+        return run_target(task, trigger)
+
     # 模板任务走引擎（数据由代码算）。用户自己改过提示词的，原样交给 Agent。
     step_id = automation.engine_for(task)
     if step_id:
@@ -686,6 +779,22 @@ def _skip_run(task_id: str, reason: str) -> None:
         logger.warning("记录跳过失败：%s", exc)
 
 
+_target_bg: set[asyncio.Task] = set()
+
+
+def _spawn_target(task: dict[str, Any]) -> None:
+    async def go() -> None:
+        try:
+            await asyncio.to_thread(run_task_now, task, "scheduled")
+        except AlreadyRunning:
+            logger.info("定时活还在跑，跳过这次：%s", task["name"])
+        except Exception:  # noqa: BLE001
+            logger.warning("定时活出错：%s", task["name"], exc_info=True)
+    t = asyncio.ensure_future(go())
+    _target_bg.add(t)
+    t.add_done_callback(_target_bg.discard)
+
+
 async def scheduler_loop() -> None:
     """每 30 秒看一眼有没有到点的任务。单个任务失败只记进它自己的历史。"""
     bind_loop(asyncio.get_running_loop())
@@ -712,6 +821,10 @@ async def scheduler_loop() -> None:
                     _skip_run(task["id"], "本月 AI 花费已超预算，自动任务已暂停（手动执行不受影响）")
                     continue
                 logger.info("scheduled task firing: %s", task["name"])
+                if task.get("target"):
+                    # 业务登记的定时活各管各的并发（Bot 巡视要跑好几分钟）：放出去跑，别让后面到点的干等
+                    _spawn_target(task)
+                    continue
                 try:
                     await asyncio.to_thread(run_task_now, task, "scheduled")
                 except AlreadyRunning:

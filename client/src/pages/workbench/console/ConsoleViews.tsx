@@ -2,6 +2,7 @@
  * 任务台的两种版面：还没开聊的 Hero，和会话进行中的对话区 + 底部坞。
  * 只管怎么画，数据和动作都从 Console.tsx 传进来。从 Console.tsx 拆出（2026-12-09 解耦复查）。
  */
+import ConsoleToBots from "./ConsoleToBots";
 import type { ReactNode, RefObject } from "react";
 import Icon from "../../../components/Icon";
 import CollapseAllFeeds from "../../../components/console/CollapseAllFeeds";
@@ -126,6 +127,8 @@ export function ConsoleThread({ turns, earlier, sessionId, busy, filesByTurn, fo
               <FollowUps items={follow.items} loading={follow.loading} enabled={follow.enabled}
                          onToggle={follow.toggle} onPick={act.send} />
             )}
+            {/* 这段对话交给 Bot 工作台（ADR-0084）：放在最后一轮之后 —— 会话默认滚到底，放顶上看不见 */}
+            {!busy && <ConsoleToBots turns={turns} sessionId={sessionId} busy={busy} />}
           </div>
         </div>
         {/* 脱离底部才出现 —— 跟随已经关掉了，得给一条回去的路。 */}

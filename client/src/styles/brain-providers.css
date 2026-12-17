@@ -1,0 +1,50 @@
+/* 能力市场 → 智能体 →「IvyeaAgent 的主脑」（pages/workbench/capabilities/BrainProviders.tsx）。
+ * 浅色、发丝线、少字：一家一张小卡，标志 + 名字 + 模型 + 状态，管理员多一行按钮。颜色一律走令牌。 */
+
+.bp-fold { align-items: center; }
+.bp-fold > span:first-of-type { font-size: var(--fs-12); font-weight: 600; }
+.bp-now { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: 500 !important;
+  color: var(--x-ink, var(--t)); }
+.bp-now code { font-size: 12px; color: var(--x-ink-3, var(--t3)); background: none; padding: 0; }
+.bp-fold .qp-mark { box-shadow: 0 0 0 1px var(--x-line, var(--b)); }
+
+.bp-body { display: flex; flex-direction: column; gap: 14px; }
+.bp-lead { margin: 0; max-width: 72ch; font-size: 13px; line-height: 1.75; color: var(--x-ink-3, var(--t3)); }
+.bp-msg { font-size: 13px; padding: 8px 12px; border-radius: 10px; background: var(--x-wash, var(--bg2)); color: var(--x-ink-2, var(--t2)); }
+.bp-msg.ok { color: var(--x-good, var(--acc)); }
+.bp-msg.err { color: var(--x-bad, var(--red)); }
+.bp-body > .dsx-seg { align-self: flex-start; }
+
+.bp-group { display: flex; flex-direction: column; gap: 8px; }
+.bp-group h4 { margin: 4px 0 0; display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 600;
+  color: var(--x-ink-3, var(--t3)); letter-spacing: 0; }
+.bp-group h4 em { font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
+.bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 10px; }
+
+.bp-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px; border-radius: 12px;
+  background: var(--x-card, var(--bg1)); box-shadow: 0 0 0 1px var(--x-line, var(--b)); }
+.bp-card.st-current { box-shadow: 0 0 0 1.5px var(--x-brand, var(--acc)); }
+.bp-card.st-setup .qp-mark { opacity: .55; }
+.bp-card.st-setup .bp-name b { color: var(--x-ink-2, var(--t2)); }
+.bp-card header { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.bp-card .qp-mark { border-radius: 9px; box-shadow: 0 0 0 1px var(--x-line, var(--b)); }
+.bp-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bp-name b { font-size: 14px; font-weight: 600; color: var(--x-ink, var(--t)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-name span { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; color: var(--x-ink-3, var(--t3)); }
+.bp-name code { font-size: 12px; background: none; padding: 0; color: var(--x-ink-2, var(--t2));
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.bp-name em { font-style: normal; flex-shrink: 0; }
+.bp-feats { margin: 0; font-size: 12px; color: var(--x-ink-3, var(--t3)); min-height: 0; }
+.bp-feats:empty { display: none; }
+.bp-card footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 8px;
+  border-top: 1px solid var(--x-line, var(--b)); }
+.bp-confirm { font-size: 12px; color: var(--x-warn, var(--amber)); margin-right: auto; }
+
+@media (max-width: 640px) {
+  .bp-now code { display: none; }
+}
+
+/* 任务台模型选择器的分组标题、系统配置的服务商选择：名字前带各家标志 */
+.pop-hd .pop-hd-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pop-hd .pop-hd-name .qp-mark { border-radius: 4px; box-shadow: none; }
+.hs-pp > .qp-mark { border-radius: 5px; box-shadow: none; }
