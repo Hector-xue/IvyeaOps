@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Awaitable, Callable, Optional
 
 from .protocol import AgentError, TaskResult, report_progress
+from . import steps
 
 logger = logging.getLogger("ivyea.agent_backends.limits")
 
@@ -102,6 +103,7 @@ async def run_task(backend: Any, req: Any) -> TaskResult:
                     exc.resets_at = rec.until
                 raise
             report_progress(req.on_progress, "step", rec.note or "额度用完了，已换账号接着做…")
+            report_progress(req.on_progress, "tool", steps.account_step(rec.note or "额度用完了，已换账号接着做"))
             if req.write and RERUN_NOTE not in req.prompt:
                 req = replace(req, prompt=req.prompt + RERUN_NOTE)
     raise AssertionError("unreachable")

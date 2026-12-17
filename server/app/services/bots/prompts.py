@@ -43,7 +43,8 @@ def roster_lines(roster: Iterable[dict[str, Any]]) -> str:
         caps = b.get("caps") or {}
         can = [n for k, n in (("tools", "调工具"), ("vision", "看图"), ("sessions", "续聊")) if caps.get(k)]
         role = f"；角色：{b['role']}" if b.get("role") else ""
-        lines.append(f"- {b['id']}：{b['label']}（{'、'.join(can) or '只能写字'}{role}）")
+        twin = "；分身，和同一引擎上的其它分身共用一个登录" if b.get("persona") else ""
+        lines.append(f"- {b['id']}：{b['label']}（{'、'.join(can) or '只能写字'}{role}{twin}）")
     return "\n".join(lines) or "（没有可用的）"
 
 
@@ -74,8 +75,28 @@ def materials_block(attachments: Iterable[dict[str, Any]], per: int) -> str:
     return "\n\n".join(parts)
 
 
+#: 拆任务时声明分身的写法：cards 里 bot 写 ``new:名字`` 引用本次新建的分身
+NEW_BOT = "new:"
+
+
+def engines_ready(roster: Iterable[dict[str, Any]]) -> int:
+    """能干活的**引擎**有几家（分身不算，它们跑在别人的引擎上）。"""
+    return len({b.get("engine") or b["id"] for b in roster
+                if b.get("kind") == "agent" and b.get("ready") and b.get("enabled", True) and not b.get("persona")})
+
+
+def self_bots_block(max_auto: int) -> str:
+    """只剩一家（或没有第二家）能用时，允许中控给自己建分身。"""
+    return (f"\n\n现在能干活的智能体只有一家。为了分工、也为了验收不是自己核自己，你可以给自己建分身（最多 {max_auto} 个）："
+            "在 JSON 里加 \"bots\": [{\"name\": \"名字（6 字内，比如 调研员 / 审查员 / 文案）\", \"role\": \"一句话负责什么\", "
+            "\"brief\": \"给它的工作要求（两三句）\"}]，卡片的 bot 写 \"new:名字\" 交给它。"
+            "上面「能干活的」里已有的分身直接写它的 id 复用，别重名再建。工作单不需要分工就不建，bots 写空数组。"
+            "验收会自动交给另一个分身（换角色、新开上下文），不用为验收单独拆卡。")
+
+
 def plan_prompt(goal: str, roster: list[dict[str, Any]], tools: list[dict[str, Any]],
-                *, complaint: str = "", attachments: Iterable[dict[str, Any]] = (), workspace: str = "") -> tuple[str, str]:
+                *, complaint: str = "", attachments: Iterable[dict[str, Any]] = (), workspace: str = "",
+                self_bots: int = 0) -> tuple[str, str]:
     system = (
         "你是 IvyeaOps 的 Bot 中控，负责把一个目标拆成任务白板，交给不同的执行者去做。"
         "只输出 JSON，不要任何别的文字。"
@@ -108,9 +129,67 @@ ops 功能（交给 ops 程序的活只能从这里挑，结果由程序算，�
         prompt += (f"\n\n这是一个代码类工作单，工作区是 git 仓库 {workspace}。要改代码 / 文件的卡 write 写 true："
                    "它会在独立的副本（git worktree）里做、自动提交，做完你和用户都能看改动、再决定合不合并。"
                    "只读分析的卡 write 写 false。")
+    named = [b for b in mentioned(goal, roster) if b.get("ready") and b.get("enabled", True)]
+    if named:
+        prompt += "\n\n用户在目标里点名了执行者（相关的卡 bot 写它的 id）：" + "；".join(f"@{b['label']} = {b['id']}" for b in named)
+    if self_bots:
+        prompt += self_bots_block(self_bots)
     if complaint:
         prompt += f"\n\n上一次的回答有问题：{complaint}。请按格式重新给出完整 JSON。"
     return system, prompt
+
+
+def mentioned(text: str, roster: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """文字里 ``@名字`` 点到的 Bot（按名字最长匹配，免得「@审查」吃掉「@审查员」）。按出现顺序，不重复。"""
+    bots = sorted((b for b in roster if b.get("label")), key=lambda b: -len(b["label"]))
+    hits: list[tuple[int, dict[str, Any]]] = []
+    seen: set[str] = set()
+    for m in re.finditer(r"@", text or ""):
+        rest = text[m.end():]
+        for b in bots:
+            if rest.lower().startswith(b["label"].lower().replace(" ", "")) or rest.lower().startswith(b["label"].lower()):
+                if b["id"] not in seen:
+                    seen.add(b["id"])
+                    hits.append((m.start(), b))
+                break
+    return [b for _, b in sorted(hits, key=lambda x: x[0])]
+
+
+def leading_mention(text: str, roster: Iterable[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """插话**开头**的 ``@名字``（转派）。写在中间的 @ 只是提到，不算转派。"""
+    t = (text or "").lstrip()
+    if not t.startswith("@"):
+        return None
+    got = mentioned(t, roster)
+    return got[0] if got else None
+
+
+def declared_bots(data: dict[str, Any]) -> list[dict[str, str]]:
+    """拆解结果里声明要建的分身（只收有名字的，字段截断）。"""
+    out = []
+    for b in data.get("bots") or []:
+        if isinstance(b, dict) and str(b.get("name") or "").strip():
+            out.append({"name": str(b["name"]).strip()[:16], "role": str(b.get("role") or "")[:60],
+                        "brief": str(b.get("brief") or "")[:600]})
+    return out
+
+
+def bind_new_bots(raw_cards: Any, made: dict[str, str]) -> Any:
+    """卡片里的 ``bot: "new:名字"`` / ``bot: "名字"`` → 刚建好的分身 id。对不上的留空（交给自动派）。"""
+    if not isinstance(raw_cards, list):
+        return raw_cards
+    lower = {k.lower(): v for k, v in made.items()}
+    out = []
+    for item in raw_cards:
+        if isinstance(item, dict):
+            bot = str(item.get("bot") or "").strip()
+            name = bot[len(NEW_BOT):] if bot.startswith(NEW_BOT) else bot
+            if name.lower() in lower:
+                item = {**item, "bot": lower[name.lower()]}
+            elif bot.startswith(NEW_BOT):
+                item = {**item, "bot": ""}
+        out.append(item)
+    return out
 
 
 def split_prompt(mission: dict[str, Any], card: dict[str, Any], roster: list[dict[str, Any]],

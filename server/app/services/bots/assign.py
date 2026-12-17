@@ -66,7 +66,7 @@ def choose(card: dict[str, Any], roster: Iterable[dict[str, Any]], busy: Optiona
         if bot.get("primary"):
             score += 1
             why_yes.append("是全局智能体")
-        n = busy.get(bot["id"], 0)
+        n = busy.get(bot.get("engine") or bot["id"], 0)      # 占位按引擎算：分身和它的引擎共用一个登录
         if n:
             score -= 2 * n
             why_yes.append(f"手上还有 {n} 张")
@@ -81,14 +81,46 @@ def choose(card: dict[str, Any], roster: Iterable[dict[str, Any]], busy: Optiona
     return bot["id"], "，".join(best[3]) or "能调工具、现在空闲"
 
 
+#: 验收找到的是同一个引擎上的另一个分身时，写进验收记录和动态的那句话（照实说，不说成独立验收）
+SAME_ENGINE_NOTE = "同一个引擎换了角色复查（新开上下文），不是另一家独立验收"
+#: reviewer_for 的特殊回答：该建一个「审查员」分身了（建分身有副作用，调用方去做，这里保持纯函数）
+NEED_REVIEWER = "need_reviewer"
+_REVIEWISH = ("审", "验", "查", "测", "review", "test", "qa")
+
+
+def _engine(b: dict[str, Any]) -> str:
+    return b.get("engine") or b["id"]
+
+
 def reviewer_for(executor: str, roster: Iterable[dict[str, Any]]) -> tuple[str, str]:
-    """验收找**另一家**能写字的智能体；只有执行者自己能用时退回它自己（并说明）。"""
-    agents = [b for b in roster if b.get("kind") == "agent" and b.get("ready") and b.get("enabled", True)
+    """挑验收的人。返回 (bot id, 说明)：
+
+    1. **另一家引擎**能写字的（全局智能体优先，其次真智能体，再次别的引擎上的分身）—— 说明为空；
+    2. 没有另一家 → 同一个引擎上的**另一个分身**（名字 / 角色像审查的优先）—— 说明 = :data:`SAME_ENGINE_NOTE`；
+    3. 还没有、但执行者那家能用 → ``("", NEED_REVIEWER)``：调用方建一个「审查员」分身再来；
+    4. 都没有 → ``("", 原因)``。
+
+    ``executor`` 传空串 = 赛跑评选（调用方已把参赛的几家排除掉）。
+    """
+    rs = list(roster)
+    agents = [b for b in rs if b.get("kind") == "agent" and b.get("ready") and b.get("enabled", True)
               and (b.get("caps") or {}).get("text")]
-    others = [b for b in agents if b["id"] != executor]
-    pick = next((b for b in others if b.get("primary")), None) or (others[0] if others else None)
-    if pick:
+    me = next((b for b in rs if b["id"] == executor), None)
+    my_engine = _engine(me) if me else executor
+    others = [b for b in agents if b["id"] != executor and (not executor or _engine(b) != my_engine)]
+    if others:
+        pick = (next((b for b in others if b.get("primary")), None)
+                or next((b for b in others if not b.get("persona")), None) or others[0])
         return pick["id"], ""
-    if any(b["id"] == executor for b in agents):
-        return executor, "只有它一家能用，由它自己复查"
+    if not executor:
+        return "", "没有能评选的智能体"
+    twins = [b for b in agents if b["id"] != executor and _engine(b) == my_engine]
+    if twins:
+        def reviewish(b: dict[str, Any]) -> bool:
+            text = f"{b.get('label', '')}{b.get('role', '')}".lower()
+            return any(k in text for k in _REVIEWISH)
+        pick = next((b for b in twins if reviewish(b)), None) or twins[0]
+        return pick["id"], SAME_ENGINE_NOTE
+    if any(_engine(b) == my_engine for b in agents) or (me and me.get("ready")):
+        return "", NEED_REVIEWER
     return "", "没有能验收的智能体"

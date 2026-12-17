@@ -1,6 +1,7 @@
 /**
- * Bot 中控台总览：说一句目标开新工作单（可附视频 / 文档、可指定代码仓库）· 每家 Bot 此刻在干什么（监控墙）·
- * 全部工作单 · 自动触发（定时 / Webhook / 飞书）。
+ * Bot 中控台总览：说一句目标开新工作单（可附视频 / 文档、可指定代码仓库、可 @ 点名谁来做）·
+ * 全部工作单（卡片：进度环、此刻在做的那一步、等你几件）· 右边「此刻」每家 Bot 在干什么（分身挂在它的引擎下面）·
+ * 自动触发（定时 / Webhook / 飞书）· 底部各家额度。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -11,8 +12,14 @@ import { fmtClock, isVideoFile, uploadVideo, waitVideo } from "../../api/media";
 import { ivyeaSessionFile } from "../../api/ivyeaKnowledge";
 import { useAuth } from "../../App";
 import { errText } from "../../lib/errText";
+import BotMark from "./BotMark";
+import MentionInput, { type MentionInputHandle } from "./MentionInput";
+import PersonaDialog from "./PersonaDialog";
+import QuotaStrip from "./QuotaStrip";
+import Ring from "./Ring";
 import TriggersPanel from "./TriggersPanel";
-import { MISSION_STATUS, ago, isActive } from "./labels";
+import { MISSION_STATUS, ago, duration, isActive } from "./labels";
+import { botState, rosterTree } from "./rosterOrder";
 import { announceBots, useBotsOverview } from "./useBots";
 
 const EXAMPLES = [
@@ -24,7 +31,7 @@ const EXAMPLES = [
 type Mat = { key: string; name: string; kind: "video" | "doc"; status: "running" | "done"; step: string;
              note?: string; text?: string; video?: string };
 
-function Composer() {
+function Composer({ roster }: { roster: Bot[] }) {
   const [params, setParams] = useSearchParams();
   const [goal, setGoal] = useState("");
   const [auto, setAuto] = useState(false);
@@ -35,7 +42,7 @@ function Composer() {
   const [showWs, setShowWs] = useState(false);
   const { role } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const ref = useRef<MentionInputHandle>(null);
   const pending = mats.some((m) => m.status !== "done");
 
   const addFiles = (files: FileList | null) => {
@@ -83,18 +90,18 @@ function Composer() {
   };
 
   return (
-    <Card className="bx-composer" title="说一个目标" desc="中控会把它拆成任务白板，按能力派给各家智能体和 ops 程序；每张卡做完由另一家验收，全部做完给你汇报。">
-      <textarea
+    <Card className="bx-composer" title="说一个目标" desc="拆成任务卡，派给各家智能体和程序；做完互相验收，最后给你汇报。打 @ 点名谁来做。">
+      <MentionInput
         ref={ref}
-        className="bx-goal"
+        className="bw-goal"
         value={goal}
+        onChange={setGoal}
+        roster={roster}
         rows={3}
         maxLength={6000}
         placeholder="比如：调研美国站露营椅市场，挑 5 个竞品拆卖点，给我一页进场建议"
-        onChange={(e) => setGoal(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
-        }}
+        onSubmit={() => void submit()}
+        ariaLabel="目标"
       />
       <div className="bx-examples">
         {EXAMPLES.map((x) => (
@@ -138,38 +145,65 @@ function Composer() {
   );
 }
 
-function BotWall({ roster }: { roster: Bot[] }) {
+/** 「此刻」：每家 Bot 一行 —— 头像、名字、在做哪张卡的哪一步、做了多久；分身缩进挂在引擎下面 */
+function BotWall({ roster, isAdmin, onPersona }: { roster: Bot[]; isAdmin: boolean; onPersona: (b: Bot | null) => void }) {
   const nav = useNavigate();
+  const agents = roster.filter((b) => b.kind === "agent" && !b.persona && b.enabled && b.ready);
   return (
-    <div className="bx-wall">
-      {roster.map((b) => {
-        const state = !b.enabled ? "off" : !b.ready ? "bad" : b.busy ? "busy" : "idle";
+    <div className="bw-wall">
+      {rosterTree(roster).map(({ bot: b, depth }) => {
+        const state = botState(b);
+        const d = b.doing[0];
         return (
-          <article key={b.id} className={"bx-bot " + state}>
-            <div className="bx-bot-hd">
-              <i className={"bxs-dot " + (state === "busy" ? "info pulse" : state === "idle" ? "good" : state === "bad" ? "bad" : "neutral")} />
-              <b>{b.label}</b>
-              {b.primary && <Pill tone="brand">全局</Pill>}
-              {b.kind === "program" && <Pill>程序</Pill>}
-            </div>
-            <div className="bx-bot-role">{b.role || (b.kind === "agent" ? "没设角色：按能力自动派" : "")}</div>
-            <div className="bx-bot-now">
-              {state === "off" ? "已停用" : state === "bad" ? (b.problem || "现在用不了")
-                : b.doing.length ? b.doing.map((d) => (
-                  <button key={d.card} type="button" className="bx-bot-task" onClick={() => nav(`/bots/${d.mission}?card=${d.card}`)}>
-                    <Icon name="console" size={12} />{d.card_title}<em>{d.mission_title}</em>
+          <article key={b.id} className={"bw-who-row " + state + (depth ? " sub" : "")}>
+            <BotMark bot={b} id={b.id} size={depth ? 24 : 28} />
+            <div className="bw-who-main">
+              <div className="bw-who-hd">
+                <b>{b.label}</b>
+                {b.primary && <Pill tone="brand">全局</Pill>}
+                {b.persona?.auto && <Pill title={`${b.persona.created_by === "you" ? "你" : "中控"}建的`}>自建</Pill>}
+                {isAdmin && b.persona && (
+                  <button type="button" className="bw-icon-btn" aria-label={`改分身 ${b.label}`} onClick={() => onPersona(b)}>
+                    <Icon name="edit" size={12} />
                   </button>
-                ))
-                : b.busy ? `在做 ${b.busy} 张（别人的工作单）` : "空闲"}
+                )}
+                <span className={"bw-who-st " + state}>
+                  {state === "busy" ? <i className="bxs-dot info pulse" /> : <i className={"bxs-dot " + (state === "idle" ? "good" : state === "bad" ? "bad" : "neutral")} />}
+                  {state === "off" ? "停用" : state === "bad" ? "用不了" : state === "busy" ? (d?.since ? duration(d.since) : `${b.busy} 张`) : "空闲"}
+                </span>
+              </div>
+              {d ? (
+                <button type="button" className="bw-who-now" onClick={() => nav(`/bots/${d.mission}?card=${d.card}`)} title={`${d.mission_title} · ${d.card_title}`}>
+                  <code>{d.step || (d.status === "review" ? "验收中" : "开始了…")}</code>
+                  <span>{d.card_title}<em> · {d.mission_title}</em></span>
+                  {b.doing.length > 1 && <em className="bw-who-more">另 {b.doing.length - 1} 张</em>}
+                </button>
+              ) : (
+                <div className="bw-who-role">
+                  {state === "bad" ? (b.problem || "现在用不了") : b.busy ? `在做 ${b.busy} 张（别人的工作单）`
+                    : b.role || (b.persona ? b.persona.engine_note || `跑在 ${b.persona.engine_label}` : b.kind === "program" ? "" : "没设角色：按能力派")}
+                </div>
+              )}
             </div>
           </article>
         );
       })}
+      {agents.length < 2 && (
+        <p className="bw-wall-note">
+          {agents.length === 1 ? `只有 ${agents[0].label} 一家能用：拆任务时它会按需建分身分工，验收换个角色、新开上下文做，不算另一家独立验收。`
+            : "现在没有能用的智能体，只有程序卡能跑。"}
+        </p>
+      )}
+      {isAdmin && (
+        <button type="button" className="bw-add-persona" onClick={() => onPersona(null)}>
+          <Icon name="plus" size={14} />建分身
+        </button>
+      )}
     </div>
   );
 }
 
-function MissionList({ items }: { items: MissionSummary[] }) {
+function MissionGrid({ items }: { items: MissionSummary[] }) {
   const nav = useNavigate();
   if (!items.length) {
     return (
@@ -178,25 +212,28 @@ function MissionList({ items }: { items: MissionSummary[] }) {
     );
   }
   return (
-    <ul className="bx-missions">
+    <ul className="bw-mgrid">
       {items.map((m) => {
         const st = MISSION_STATUS[m.status];
         const p = m.progress;
         const done = (p.done || 0) + (p.skipped || 0) + (p.failed || 0);
-        const pct = p.total ? Math.round((done / p.total) * 100) : 0;
+        const tone = m.needs > 0 ? "warn" : m.status === "failed" ? "bad" : "";
         return (
           <li key={m.id}>
-            <button type="button" className="bx-mission" onClick={() => nav(`/bots/${m.id}`)}>
-              <div className="bx-mission-hd">
-                <b className="bx-mission-title">{m.title}</b>
+            <button type="button" className={"bw-mcard" + (tone ? " " + tone : "")} onClick={() => nav(`/bots/${m.id}`)}>
+              <div className="bw-mcard-hd">
+                <Ring done={done} total={p.total} size={20} tone={tone || ""} />
+                <b>{m.title}</b>
                 <Pill tone={st.tone} dot={isActive(m.status)}>{st.label}</Pill>
-                {m.needs > 0 && <Pill tone="warn">{m.needs} 件等你</Pill>}
               </div>
-              <div className="bx-mission-goal">{m.goal}</div>
-              <div className="bx-mission-foot">
-                <span className="bx-bar" aria-hidden><i style={{ width: `${pct}%` }} /></span>
-                <span>{p.total ? `${done}/${p.total} 张` : m.status === "planning" ? "拆任务中" : m.error || "—"}</span>
-                <span className="bx-muted">{ago(m.updated_at)}</span>
+              {m.now ? <code className="bw-mcard-now">{m.now}</code> : <p className="bw-mcard-goal">{m.goal}</p>}
+              <div className="bw-mcard-ft">
+                {m.needs > 0 && <span className="bw-tag warn">{m.needs} 件等你</span>}
+                {(m.running || 0) > 0 && <span className="bw-tag info">{m.running} 个在干活</span>}
+                {m.workspace && <span className="bw-tag" title="代码仓库"><Icon name="branch" size={11} />{m.workspace}</span>}
+                <span className="bw-grow" />
+                <span>{p.total ? `${done}/${p.total}` : m.status === "planning" ? "拆任务中" : m.error ? "出错" : "—"}</span>
+                <span>{ago(m.updated_at)}</span>
               </div>
             </button>
           </li>
@@ -208,22 +245,27 @@ function MissionList({ items }: { items: MissionSummary[] }) {
 
 export default function BotsHome() {
   const { missions, roster, err } = useBotsOverview(5000);
+  const { role } = useAuth();
+  const [persona, setPersona] = useState<Bot | null | undefined>(undefined);
   const stats = useMemo(() => {
     const ms = missions || [];
     return {
-      active: ms.filter((m) => isActive(m.status)).length,
+      // 「在跑」= 状态在跑，或者还有卡在干活（等你的单子往往别的卡还在跑）
+      active: ms.filter((m) => isActive(m.status) || (m.running || 0) > 0).length,
       needs: ms.reduce((n, m) => n + m.needs, 0),
-      ready: (roster || []).filter((b) => b.kind === "agent" && b.ready && b.enabled).length,
+      working: (roster || []).filter((b) => b.busy > 0).length,
+      ready: (roster || []).filter((b) => b.kind === "agent" && !b.persona && b.ready && b.enabled).length,
     };
   }, [missions, roster]);
 
   return (
-    <div className="bx-page dsx-enter">
+    <div className="bx-page dsx-enter bw-home-page">
       <PageHeader
         title="Bot 中控台"
         meta={missions && roster && (
           <>
-            <MetaItem tone={stats.active ? "good" : "idle"}>{stats.active} 个在跑</MetaItem>
+            <MetaItem tone={stats.active ? "good" : "idle"}>{stats.active} 个工作单在跑</MetaItem>
+            {stats.working > 0 && <MetaItem tone="good">{stats.working} 个 Bot 在干活</MetaItem>}
             <MetaItem tone={stats.needs ? "warn" : "idle"}>{stats.needs} 件等你</MetaItem>
             <MetaItem tone={stats.ready ? "good" : "bad"}>{stats.ready} 家智能体可用</MetaItem>
           </>
@@ -232,16 +274,18 @@ export default function BotsHome() {
       {err && <Notice tone="bad">{err}</Notice>}
       <div className="bx-home">
         <div className="bx-home-main">
-          <Composer />
+          <Composer roster={roster || []} />
           <Card title="工作单" flush>
-            {missions ? <MissionList items={missions} /> : <div className="bx-loading">读取中…</div>}
+            {missions ? <MissionGrid items={missions} /> : <div className="bx-loading">读取中…</div>}
           </Card>
           <TriggersPanel />
         </div>
-        <Card className="bx-home-side" title="此刻" desc="每家 Bot 在干什么。角色在「能力市场 → 智能体」里设。">
-          {roster ? <BotWall roster={roster} /> : <div className="bx-loading">读取中…</div>}
+        <Card className="bx-home-side" title="此刻">
+          {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} /> : <div className="bx-loading">读取中…</div>}
         </Card>
       </div>
+      <QuotaStrip />
+      {persona !== undefined && roster && <PersonaDialog bot={persona} roster={roster} onClose={() => setPersona(undefined)} />}
     </div>
   );
 }

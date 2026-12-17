@@ -24,8 +24,9 @@ STEP_EVERY = 1.5
 locks: dict[str, asyncio.Lock] = {}
 loops: dict[str, asyncio.Task] = {}
 card_tasks: dict[tuple[str, str], asyncio.Task] = {}
-#: 在跑的卡占着哪几家（赛跑时一张卡占好几家）
+#: 在跑的卡占着哪几个引擎（赛跑时一张卡占好几家；分身占它落到的那家引擎）
 card_bots: dict[tuple[str, str], list[str]] = {}
+#: 每个引擎正在跑几张（按引擎记，不按分身：同一个登录同时只能跑一张）
 busy: dict[str, int] = {}
 wake: dict[str, asyncio.Event] = {}
 changed: dict[str, asyncio.Event] = {}

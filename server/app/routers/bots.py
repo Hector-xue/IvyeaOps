@@ -103,6 +103,42 @@ def roster_set(bot_id: str, body: RosterBody, info: Dict[str, Any] = Depends(req
     return {"ok": True, "pref": svc.set_roster(bot_id, body.role, body.enabled)}
 
 
+class PersonaBody(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=40)
+    role: Optional[str] = Field(default=None, max_length=120)
+    brief: Optional[str] = Field(default=None, max_length=1200)
+    engine: Optional[str] = Field(default=None, max_length=40)
+
+
+def _admin(info: Dict[str, Any]) -> None:
+    if info.get("role") != "admin":
+        from app.core.errors import ServiceError
+        raise ServiceError(status_code=403, detail="只有管理员能改名册")
+
+
+@router.get("/personas/templates")
+def persona_templates(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    return svc.persona_templates()
+
+
+@router.post("/personas")
+def persona_create(body: PersonaBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    _admin(info)
+    return svc.create_persona(body.name or "", body.role or "", body.brief or "", body.engine or "")
+
+
+@router.patch("/personas/{pid}")
+def persona_update(pid: str, body: PersonaBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    _admin(info)
+    return svc.update_persona(pid, body.model_dump(exclude_none=True))
+
+
+@router.delete("/personas/{pid}")
+def persona_delete(pid: str, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
+    _admin(info)
+    return svc.delete_persona(pid)
+
+
 # ── 工作单 ───────────────────────────────────────────────────────────────────
 
 @router.get("/missions")

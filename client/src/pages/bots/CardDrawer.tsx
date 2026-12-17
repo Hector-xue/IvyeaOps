@@ -16,6 +16,7 @@ import {
 } from "../../api/bots";
 import GitPanel from "./GitPanel";
 import LivePanel from "./LivePanel";
+import StepList from "./StepList";
 import RacePanel from "./RacePanel";
 import WebLinks from "./WebLinks";
 import { CARD_STATUS, NEEDS_LABEL, ago } from "./labels";
@@ -225,7 +226,14 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
 
         {card.status === "needs_you" && <NeedsBox mission={mission} card={card} roster={roster} act={act} />}
 
-        {running && <LivePanel key={"live-" + card.id} mission={mission} card={card} act={act} />}
+        {running && <LivePanel key={"live-" + card.id} mission={mission} card={card} roster={roster} act={act} />}
+
+        {!running && (card.trace?.length || 0) > 0 && (
+          <section className="bx-sec">
+            <h3>做了哪些步骤</h3>
+            <StepList steps={card.trace!} keep={12} label={(card.race?.length || 0) >= 2 ? label : undefined} />
+          </section>
+        )}
 
         {card.summary && (
           <section className="bx-sec">
@@ -267,6 +275,7 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
                   <Pill tone={r.pass ? "good" : "warn"}>{r.pass ? "通过" : "没通过"}</Pill>
                   <span>{r.by === "you" ? "你" : label(r.by)}</span><span className="bx-muted">{ago(r.at)}</span>
                 </div>
+                {r.note && <p className="bx-muted">{r.note}</p>}
                 {r.reason && <p>{r.reason}</p>}
                 {r.checks.length > 0 && (
                   <ul className="bx-checks">

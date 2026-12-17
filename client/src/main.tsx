@@ -42,6 +42,7 @@ import "./styles/brand-logo.css";
 // 产物预览（对话里的表格 / 网页 / 流程图，任务台和 Bot 的产出文件）
 import "./styles/artifact-preview.css";
 import "./styles/bots.css";
+import "./styles/bots-flow.css";
 import { applyAppearance } from "./lib/appearance";
 import "./widgets";
 import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } from "./lib/themes";

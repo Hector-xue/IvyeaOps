@@ -90,8 +90,9 @@ def test_reviewer_is_another_agent():
     assert assign.reviewer_for("claude", ROSTER)[0] == "ivyea"
     assert assign.reviewer_for("ivyea", ROSTER)[0] == "claude"
     solo = [ROSTER[1]]
+    # 只剩一家：不再让它自己核自己，而是要调用方建一个「审查员」分身（ADR-0082）
     who, note = assign.reviewer_for("ivyea", solo)
-    assert who == "ivyea" and "自己" in note
+    assert who == "" and note == assign.NEED_REVIEWER
 
 
 def test_parse_cards_maps_keys_tools_and_complains():

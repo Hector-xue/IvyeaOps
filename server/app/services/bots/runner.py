@@ -14,8 +14,9 @@ import asyncio
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
-from app.services.agent_backends import limits, registry
+from app.services.agent_backends import limits, registry, steps
 from app.services.agent_backends.protocol import AgentError, ChatRequest, TaskRequest, TextRequest
+from app.services.bots import personas
 
 #: 程序 Bot 的档位：只读 + 生成类（R0/R1），R2/R3 拒绝 —— 无人值守不做改动
 PROGRAM_MODE = "none"
@@ -43,9 +44,18 @@ def program_tools(principal: dict[str, Any]) -> list[dict[str, Any]]:
             for r in rows if r.get("risk") in ("R0", "R1")]
 
 
+def _engine(bot_id: str, system: str) -> tuple[Any, str]:
+    """bot id → (引擎的 backend, 系统提示)。分身在这里落到引擎上、拼上它的说明（全包只有这一处）。"""
+    engine, p = personas.resolve(bot_id)
+    if personas.is_persona(bot_id) and (p is None or not engine):
+        raise AgentError(bot_id, "这个分身已经删掉了，或者没有能用的智能体来跑它", kind="unavailable")
+    backend = registry.get(engine)
+    return backend, (personas.system_for(p, system) if p else system)
+
+
 async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_TIMEOUT) -> str:
-    """让一家智能体写一段字。失败抛 AgentError（str 是给人看的原因）。"""
-    backend = registry.get(bot_id)
+    """让一家智能体（或分身）写一段字。失败抛 AgentError（str 是给人看的原因）。"""
+    backend, system = _engine(bot_id, system)
 
     async def go() -> str:
         parts = [c async for c in backend.generate(TextRequest(prompt=prompt, system=system, retrieval=False, timeout=timeout))]
@@ -60,9 +70,9 @@ async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_
 
 
 def live_caps(bot_id: str) -> dict[str, bool]:
-    """这一家跑着的时候能做什么：插话（inject）、逐步审批（permissions）。都要它有 chat()。"""
+    """这一家跑着的时候能做什么：插话（inject）、逐步审批（permissions）。都要它有 chat()。分身看它的引擎。"""
     try:
-        backend = registry.get(bot_id)
+        backend, _ = _engine(bot_id, "")
     except AgentError:
         return {"inject": False, "permissions": False}
     caps = backend.capabilities()
@@ -71,8 +81,8 @@ def live_caps(bot_id: str) -> dict[str, bool]:
 
 
 def all_live_caps() -> dict[str, dict[str, bool]]:
-    """本机每一家智能体的 live_caps（纯读 capabilities，不探测、不起进程）。"""
-    return {bid: live_caps(bid) for bid in registry.ids()}
+    """本机每一家智能体和每个分身的 live_caps（纯读 capabilities，不探测、不起进程）。"""
+    return {bid: live_caps(bid) for bid in [*registry.ids(), *(p["id"] for p in personas.all_personas())]}
 
 
 async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Callable[[str, str], None]]) -> RunOutcome:
@@ -86,7 +96,11 @@ async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Calla
             if on_progress:
                 on_progress("text", str(ev.get("text") or ""))
         elif kind == "tool_start" and on_progress:
-            on_progress("step", f"调用 {ev.get('name') or '工具'}")
+            steps.relay(on_progress, [{"type": "tool_use", "name": ev.get("name"), "input": ev.get("input"), "id": ev.get("id")}],
+                        cwd=req.cwd or "", legacy=lambda n: f"调用 {n or '工具'}")
+        elif kind == "tool_end" and on_progress:
+            steps.relay(on_progress, [{"type": "tool_result", "tool_use_id": ev.get("id"), "is_error": not ev.get("ok", True),
+                                       "content": ev.get("content")}])
         elif kind == "done":
             final = str(ev.get("text") or "")
             cost = float(ev.get("cost_usd") or 0)
@@ -108,6 +122,7 @@ async def _chat_with_limits(backend: Any, req: ChatRequest,
                 raise
             if on_progress:
                 on_progress("step", rec.note or "额度用完了，已换账号接着做…")
+                on_progress("tool", steps.account_step(rec.note or "额度用完了，已换账号接着做"))
             if req.write and limits.RERUN_NOTE not in req.message:
                 req = replace(req, message=req.message + limits.RERUN_NOTE)
     raise AssertionError("unreachable")
@@ -121,7 +136,7 @@ async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: b
 
     ``inbox`` / ``approve_writes``：调用方先用 :func:`live_caps` 看过这一家支持才给；给了就走 chat()。
     """
-    backend = registry.get(bot_id)
+    backend, system = _engine(bot_id, system)
     if (inbox is not None or approve_writes) and hasattr(backend, "chat"):
         req_c = ChatRequest(message=prompt, system=system, cwd=cwd, write=write, timeout=TASK_TIMEOUT,
                             ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox)
@@ -143,6 +158,9 @@ async def run_program(principal: dict[str, Any], tool: str, args: dict[str, Any]
 
 
 def label(bot_id: str) -> str:
+    if personas.is_persona(bot_id):
+        p = personas.get(bot_id)
+        return p["name"] if p else "（已删的分身）"
     try:
         return registry.get(bot_id).label
     except AgentError:

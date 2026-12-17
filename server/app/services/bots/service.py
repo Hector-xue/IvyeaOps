@@ -11,7 +11,7 @@ from typing import Any, Optional
 from app.core.errors import ServiceError
 from app.services.agent_backends.protocol import AgentError
 from app.services import file_preview
-from app.services.bots import assign, execution, gitwork, prompts, roster, runner, scheduler, state, store
+from app.services.bots import assign, execution, gitwork, personas, prompts, roster, runner, scheduler, state, store
 from app.services.bots.model import (
     MAX_CARDS, MAX_RACERS, MISSION_ACTIVE, TERMINAL, budget_for, card_by_id, card_code, clean_deps,
     estimate_runs, new_card, new_mission, now, progress, waiting_on_you,
@@ -55,12 +55,28 @@ async def _upd(mid: str, fn) -> dict[str, Any]:
     return m
 
 
+def _now_line(m: dict[str, Any]) -> str:
+    """侧栏 / 总览上工作单的「此刻」一行：在跑的第一张卡做到哪一步；没在跑就是空。"""
+    live = scheduler.live(m["id"])
+    for c in m.get("cards", []):
+        if c["status"] not in ("running", "review"):
+            continue
+        tail = live.get(c["id"]) or {}
+        tr = tail.get("trace") or []
+        if tr:
+            return f"{tr[-1]['label']} {tr[-1]['target']}".strip()[:100]
+        return str(tail.get("step") or c.get("last_step") or ("验收中" if c["status"] == "review" else "开始了…"))[:100]
+    return ""
+
+
 def summary(m: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": m["id"], "title": m["title"], "status": m["status"], "goal": m["goal"][:200],
         "progress": progress(m), "needs": len(waiting_on_you(m)) + (1 if m.get("needs") else 0),
         "created_at": m["created_at"], "updated_at": m["updated_at"], "error": m.get("error") or "",
-        "owner": _who(m.get("owner") or {}),
+        "owner": _who(m.get("owner") or {}), "now": _now_line(m),
+        "running": sum(1 for c in m.get("cards", []) if c["status"] in ("running", "review")),
+        "workspace": (m.get("workspace") or "").rstrip("/").rsplit("/", 1)[-1],
     }
 
 
@@ -81,23 +97,38 @@ def view(m: dict[str, Any]) -> dict[str, Any]:
 # ── 名册 ─────────────────────────────────────────────────────────────────────
 
 def get_roster(fresh: bool = False, principal: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """名册 + 每家此刻在做哪几张卡（只列你看得到的工作单：别人的卡标题不给）。"""
+    """名册 + 每家此刻在做哪几张卡、做到哪一步（只列你看得到的工作单：别人的卡标题不给，只计数）。
+
+    ``busy`` = 它自己手上几张（分身单独算）；``engine_busy`` = 它落到的那家引擎正在跑几张（分身和引擎共用）。
+    """
     rs = roster.build(fresh=fresh)
-    busy = dict(scheduler._busy)
+    seats = dict(scheduler._busy)
+    count: dict[str, int] = {}
     doing: dict[str, list[dict[str, Any]]] = {}
     cache: dict[str, Optional[dict[str, Any]]] = {}
     for mid, cid in scheduler.running_cards():
         if mid not in cache:
             cache[mid] = store.load(mid)
         m = cache[mid]
-        if not m or (principal is not None and not _owns(m, principal)):
+        c = card_by_id(m, cid) if m else None
+        if not c:
             continue
-        c = card_by_id(m, cid)
-        if c:
-            doing.setdefault(c.get("assignee") or "", []).append(
-                {"mission": mid, "mission_title": m["title"], "card": cid, "card_title": c["title"], "status": c["status"]})
+        who = execution.bots_of(c)
+        for b in who:
+            count[b] = count.get(b, 0) + 1
+        if principal is not None and not _owns(m, principal):
+            continue
+        tail = scheduler.live(mid).get(cid) or {}
+        tr = tail.get("trace") or []
+        last = tr[-1] if tr else None
+        step = f"{last['label']} {last['target']}".strip() if last else (tail.get("step") or c.get("last_step") or "")
+        for b in who:
+            doing.setdefault(b, []).append({"mission": mid, "mission_title": m["title"], "card": cid,
+                                            "card_title": c["title"], "status": c["status"], "step": step[:120],
+                                            "since": c.get("started_at")})
     for b in rs:
-        b["busy"] = busy.get(b["id"], 0)
+        b["busy"] = count.get(b["id"], 0)
+        b["engine_busy"] = seats.get(b.get("engine") or b["id"], 0)
         b["doing"] = doing.get(b["id"], [])
     return {"bots": rs}
 
@@ -106,7 +137,49 @@ def set_roster(bot_id: str, role: Optional[str], enabled: Optional[bool]) -> dic
     ids = {b["id"] for b in roster.build()}
     if bot_id not in ids:
         raise ServiceError(status_code=404, detail="名册里没有这一家")
+    if personas.is_persona(bot_id) and role is not None:
+        personas.update(bot_id, role=role)          # 分身的角色存在分身自己身上，名册偏好只管停用
+        role = None
     return roster.set_pref(bot_id, role=role, enabled=enabled)
+
+
+# ── 自建 Bot（分身，ADR-0082）────────────────────────────────────────────────
+
+def persona_templates() -> dict[str, Any]:
+    return {"templates": personas.TEMPLATES, "max": personas.MAX_PERSONAS}
+
+
+def _check_engine(engine: Optional[str]) -> None:
+    from app.services.agent_backends import registry
+    if engine and engine not in registry.ids():
+        raise ServiceError(status_code=400, detail="没有这一家智能体")
+
+
+def create_persona(name: str, role: str, brief: str, engine: str) -> dict[str, Any]:
+    _check_engine(engine)
+    try:
+        p = personas.create(name, role, brief, engine=engine, created_by="you")
+    except ValueError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+    return {"persona": p}
+
+
+def update_persona(pid: str, patch: dict[str, Any]) -> dict[str, Any]:
+    _check_engine(patch.get("engine"))
+    try:
+        p = personas.update(pid, **{k: v for k, v in patch.items() if k in ("name", "role", "brief", "engine")})
+    except KeyError as exc:
+        raise ServiceError(status_code=404, detail="没有这个分身") from exc
+    except ValueError as exc:
+        raise ServiceError(status_code=400, detail=str(exc)) from exc
+    return {"persona": p}
+
+
+def delete_persona(pid: str) -> dict[str, Any]:
+    """删掉分身。派给它的卡下一轮会被调度器改派（名册里没它了）；在跑的那张跑完为止。"""
+    if not personas.delete(pid):
+        raise ServiceError(status_code=404, detail="没有这个分身")
+    return {"ok": True}
 
 
 # ── 工作单 ───────────────────────────────────────────────────────────────────
@@ -320,6 +393,9 @@ async def edit_card(mid: str, cid: str, patch: dict[str, Any], principal: dict[s
             ok, why = next(((assign.can_do(x, {**c, **p})) for x in rs if x["id"] == b), (False, "名册里没有它"))
             if not ok:
                 raise ServiceError(status_code=400, detail=f"{runner.label(b)} 不能参赛：{why}")
+        engines = [roster.engine_of(b, rs) for b in p["race"]]
+        if len(set(engines)) < len(engines):
+            raise ServiceError(status_code=400, detail="同一个引擎上的分身不能互相赛跑：它们共用一个登录，比的其实是同一家。换不同的智能体参赛")
     if "assignee" in p:
         rs = roster.build()
         trial = {**c, **p}
@@ -483,6 +559,15 @@ async def steer(mid: str, cid: str, text: str, principal: dict[str, Any]) -> dic
         raise ServiceError(status_code=400, detail="写一句要补充的话")
     if c["status"] in TERMINAL:
         raise ServiceError(status_code=409, detail="这张卡已经结束了。要接着改就在汇报上提意见（追加任务）")
+    rs = await asyncio.to_thread(roster.build)
+    target = prompts.leading_mention(text, rs)
+    if target and target["id"] != c.get("assignee") and not (c.get("race") and target["id"] in c["race"]):
+        ok, why = assign.can_do(target, c)
+        if not ok:
+            raise ServiceError(status_code=400, detail=f"不能转给 {target['label']}：{why}")
+        how = await execution.hand_off(mid, cid, text, target["id"], target["label"])
+        await _resume_if_waiting(mid)
+        return {"how": how, "mission": view(store.load(mid))}
     how = await execution.steer(mid, cid, text)
     if how == "noted":
         await _resume_if_waiting(mid)

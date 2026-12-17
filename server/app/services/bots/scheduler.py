@@ -13,7 +13,7 @@ import logging
 from typing import Any
 
 from app.services.agent_backends.protocol import AgentError
-from app.services.bots import assign, execution, prompts, roster, runner, state, store
+from app.services.bots import assign, execution, personas, prompts, roster, runner, state, store
 from app.services.bots.model import (
     MAX_DEPTH, PROGRAM_BOT, blocked_by_write, budget_for, card_by_id, card_code, clean_deps,
     deps_dead, mission_settled, now, runnable, waiting_on_you,
@@ -44,8 +44,9 @@ def _slots(bot_id: str) -> int:
 
 
 def _primary_ready(rs: list[dict[str, Any]]) -> str:
+    # 拆任务 / 汇报由真智能体来：分身是给执行和验收分工用的
     agents = [b for b in rs if b["kind"] == "agent" and b["ready"] and b.get("enabled", True)
-              and (b.get("caps") or {}).get("text")]
+              and (b.get("caps") or {}).get("text") and not b.get("persona")]
     pick = next((b for b in agents if b.get("primary")), None) or (agents[0] if agents else None)
     return pick["id"] if pick else ""
 
@@ -74,9 +75,13 @@ async def plan(mid: str) -> None:
     cards: list[dict[str, Any]] = []
     data: dict[str, Any] = {}
     complaint, error, used = "", "", 0
+    # 只剩一家引擎能用：允许中控给自己建分身分工（ADR-0082）
+    self_bots = personas.MAX_AUTO if prompts.engines_ready(rs) < 2 else 0
+    made: dict[str, str] = {}
     for _ in range(2):
         system, prompt = prompts.plan_prompt(m["goal"], rs, tools, complaint=complaint,
-                                             attachments=m.get("attachments") or [], workspace=m.get("workspace") or "")
+                                             attachments=m.get("attachments") or [], workspace=m.get("workspace") or "",
+                                             self_bots=self_bots)
         try:
             text = await runner.generate(planner, system, prompt)
             used += 1
@@ -84,7 +89,13 @@ async def plan(mid: str) -> None:
             error = str(exc)
             break
         data = prompts.parse_plan(text) or {}
-        cards, complaint = prompts.parse_cards(data.get("cards"), ids, names)
+        wanted = prompts.declared_bots(data) if self_bots else []
+        if wanted:
+            made = await asyncio.to_thread(personas.ensure, wanted, created_by=planner)
+            if made:
+                rs = await asyncio.to_thread(roster.build)
+                ids = {b["id"] for b in rs if b.get("ready") and b.get("enabled", True)}
+        cards, complaint = prompts.parse_cards(prompts.bind_new_bots(data.get("cards"), made), ids, names)
         if not data:
             complaint = "回答不是合法的 JSON"
         if cards and not complaint:
@@ -109,6 +120,8 @@ async def plan(mid: str) -> None:
         x["error"] = ""
         x["budget"] = {"max_runs": budget_for(cards), "runs": x["budget"]["runs"] + used}
     await state.update(mid, apply)
+    if made:
+        state.event(mid, "plan", f"{runner.label(planner)} 给自己建了分身：" + "、".join(made) + "（能力市场 → 智能体 里能改、能删）")
     state.event(mid, "plan", f"拆成了 {len(cards)} 张卡，等你看一眼再开始")
 
 
@@ -204,10 +217,11 @@ async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
                     state.mark_needs(m, c, "no_bot", f"参赛的 {'、'.join(roster.label_of(r, rs) for r in gone)} 现在用不了：改一下参赛名单")
                     notices.append((c["id"], f"「{c['title']}」有参赛的智能体用不了"))
                     continue
-            if any(busy.get(r, 0) >= _slots(r) for r in racers):
+            seats = [roster.engine_of(r, rs) for r in racers]     # 占位按引擎算（分身和引擎共用一个登录）
+            if any(busy.get(e, 0) >= _slots(e) for e in seats):
                 continue
-            for r in racers:
-                busy[r] = busy.get(r, 0) + 1
+            for e in seats:
+                busy[e] = busy.get(e, 0) + 1
             c["status"] = "running"
             c["attempts"] = int(c.get("attempts") or 0) + 1
             c["runs"] = int(c.get("runs") or 0) + 1
@@ -227,9 +241,10 @@ async def _tick(mid: str, rs: list[dict[str, Any]]) -> int:
     for cid in to_start:
         c = card_by_id(m, cid)
         bots = execution.bots_of(c)
-        for b in bots:
-            state.busy[b] = state.busy.get(b, 0) + 1
-        state.card_bots[(mid, cid)] = bots
+        seats = [roster.engine_of(b, rs) for b in bots]
+        for e in seats:
+            state.busy[e] = state.busy.get(e, 0) + 1
+        state.card_bots[(mid, cid)] = seats
         nth = f"（第 {c['attempts']} 次）" if c["attempts"] > 1 else ""
         who = "、".join(roster.label_of(b, rs) for b in bots)
         state.event(mid, "start", f"{who} 开始做{nth}", card=cid, bot=bots[0])

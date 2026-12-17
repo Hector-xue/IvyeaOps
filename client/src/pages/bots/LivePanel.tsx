@@ -8,7 +8,11 @@ import { useState } from "react";
 import { Button } from "../../components/ds";
 import Icon from "../../components/Icon";
 import { errText } from "../../lib/errText";
-import { cardPermission, steerCard, type Mission, type MissionCard, type PendingAsk, type PermissionDecision } from "../../api/bots";
+import { cardPermission, steerCard, type Bot, type Mission, type MissionCard, type PendingAsk, type PermissionDecision } from "../../api/bots";
+import MentionInput from "./MentionInput";
+import StepList from "./StepList";
+import { cardTrace } from "./flow/model";
+import { STEER_HOW } from "./labels";
 
 type Act = (fn: () => Promise<Mission>) => Promise<void>;
 
@@ -47,7 +51,7 @@ function AskBox({ mission, card, ask }: { mission: Mission; card: MissionCard; a
   );
 }
 
-export default function LivePanel({ mission, card, act }: { mission: Mission; card: MissionCard; act: Act }) {
+export default function LivePanel({ mission, card, roster, act }: { mission: Mission; card: MissionCard; roster: Bot[]; act: Act }) {
   const live = mission.live[card.id];
   const caps = mission.live_caps?.[card.assignee];
   const [text, setText] = useState("");
@@ -55,20 +59,22 @@ export default function LivePanel({ mission, card, act }: { mission: Mission; ca
   const send = () => act(async () => {
     const r = await steerCard(mission.id, card.id, text.trim());
     setText("");
-    setNote(r.how === "injected" ? "已送进正在跑的这一轮" : r.how === "restarted" ? "它停下了，带着这句重新做" : "记在卡上了，下次做时带上");
+    setNote(STEER_HOW[r.how] || STEER_HOW.noted);
     return r.mission;
   });
   return (
     <section className="bx-sec">
       <h3>此刻</h3>
-      <div className="bx-live-step"><i className="bxs-dot info pulse" />{live?.step || card.last_step || "开始了…"}</div>
+      {cardTrace(mission, card).length
+        ? <StepList steps={cardTrace(mission, card)} live keep={8} />
+        : <div className="bx-live-step"><i className="bxs-dot info pulse" />{live?.step || card.last_step || "开始了…"}</div>}
       {(live?.asks || []).map((a) => <AskBox key={a.id} mission={mission} card={card} ask={a} />)}
       {live?.text && <pre className="bx-live scroll-thin">{live.text}</pre>}
       {card.status === "running" && (
         <div className="bx-steer">
-          <textarea rows={2} value={text} maxLength={2000} placeholder="插一句：方向不对、漏了什么、换个做法…"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) void send(); }} />
+          <MentionInput rows={2} value={text} maxLength={2000} roster={roster} includeProgram={false}
+            placeholder="插一句：方向不对、漏了什么；或者 @ 另一个 Bot 把这张转给它"
+            onChange={setText} onSubmit={() => { if (text.trim()) void send(); }} ariaLabel="插话" />
           <div className="bx-steer-ft">
             <span className="bx-muted">{caps?.inject ? "它支持跑着接话：会当场送进去" : "它跑着时接不了话：会停下，带着这句和已写的部分重做"}</span>
             <Button size="sm" kind="primary" disabled={!text.trim()} onClick={() => void send()}>插话</Button>

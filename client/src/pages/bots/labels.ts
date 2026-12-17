@@ -72,3 +72,11 @@ export function duration(from: number | null | undefined, to?: number | null): s
   if (s < 3600) return `${Math.floor(s / 60)} 分 ${Math.round(s % 60)} 秒`;
   return `${Math.floor(s / 3600)} 小时 ${Math.floor((s % 3600) / 60)} 分`;
 }
+
+/** 插话之后怎么样了（后端 steer 返回的 how） */
+export const STEER_HOW: Record<string, string> = {
+  injected: "已送进正在跑的这一轮",
+  restarted: "它停下了，带着这句重新做",
+  noted: "记在卡上了，下次做时带上",
+  handed: "已经转过去了，接手的带着已写的部分接着做",
+};

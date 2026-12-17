@@ -1,12 +1,13 @@
 /**
- * 一个工作单：页头（目标、进度、调用次数、开始 / 暂停 / 先汇报 / 取消），三个页签 ——
- * 白板（点卡片右侧出详情）、汇报（汇报正文 + 「接着做」批注成新卡）、动态（整单的流水）。
+ * 一个工作单：页头（目标、进度、调用次数、开始 / 暂停 / 先汇报 / 取消），四个页签 ——
+ * 流程（默认：委派图 + 每张卡读起来像一段对话，两张以上在跑可切「并排」；右栏是改动 / 产出 / 等你）、
+ * 白板（按状态分列，点卡片右侧出详情）、汇报（汇报正文 + 「接着做」批注成新卡）、动态（整单的流水）。
  *
  * 数据全来自服务端：每来一批动态就重取整份工作单，前端不重放状态机。
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Button, EmptyState, MetaItem, Notice, PageHeader, Pill } from "../../components/ds";
+import { Button, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
 import { useConfirm } from "../../components/ConfirmDialog";
 import Icon from "../../components/Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
@@ -17,10 +18,17 @@ import {
 } from "../../api/bots";
 import Board from "./Board";
 import CardDrawer from "./CardDrawer";
+import QuotaStrip from "./QuotaStrip";
+import CardTurn from "./flow/CardTurn";
+import DelegationMap from "./flow/DelegationMap";
+import Lanes from "./flow/Lanes";
+import MissionRail, { railHasContent } from "./flow/MissionRail";
+import { isRunning, layers } from "./flow/model";
 import { MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive } from "./labels";
 import { announceBots, useBotsOverview, useMission } from "./useBots";
 
-type Tab = "board" | "report" | "events";
+type Tab = "flow" | "board" | "report" | "events";
+type FlowMode = "turns" | "lanes";
 
 function ReportTab({ mission, act }: { mission: Mission; act: (fn: () => Promise<Mission>) => Promise<void> }) {
   const [text, setText] = useState("");
@@ -73,7 +81,8 @@ export default function MissionPage() {
   const confirm = useConfirm();
   const { mission, setMission, events, err, reload } = useMission(id);
   const { roster } = useBotsOverview(15000);
-  const [tab, setTab] = useState<Tab>("board");
+  const [tab, setTab] = useState<Tab>("flow");
+  const [mode, setMode] = useState<FlowMode>("turns");
   const [msg, setMsg] = useState("");
   const current = params.get("card") || "";
   const open = useCallback((cid: string) => {
@@ -82,7 +91,13 @@ export default function MissionPage() {
     setParams(p, { replace: true });
   }, [params, setParams]);
 
-  const label = useCallback((bid: string) => roster?.find((b) => b.id === bid)?.label || bid, [roster]);
+  const label = useCallback((bid: string) => roster?.find((b) => b.id === bid)?.label || (bid.startsWith("p-") ? "（已删的分身）" : bid), [roster]);
+  const bot = useCallback((bid: string) => roster?.find((b) => b.id === bid), [roster]);
+  // 委派图上点一个节点：滚到下面那一段（不开抽屉；那一段的「详情」才开）
+  const jump = useCallback((cid: string) => {
+    setMode("turns");
+    requestAnimationFrame(() => document.getElementById("turn-" + cid)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, []);
   const act = useCallback(async (fn: () => Promise<Mission>) => {
     setMsg("");
     try {
@@ -102,6 +117,12 @@ export default function MissionPage() {
   }, [hasReport, mission?.status]);
 
   const card = useMemo(() => mission?.cards.find((c) => c.id === current) || null, [mission, current]);
+  // 流程按依赖批次排（同批保持拆出来的顺序），读下来就是事情发生的先后
+  const ordered = useMemo(() => {
+    if (!mission) return [];
+    const d = layers(mission.cards);
+    return mission.cards.map((c, i) => ({ c, i })).sort((a, b) => (d.get(a.c.id) || 0) - (d.get(b.c.id) || 0) || a.i - b.i).map((x) => x.c);
+  }, [mission]);
 
   if (!mission) {
     return (
@@ -118,6 +139,9 @@ export default function MissionPage() {
   const pct = p.total ? Math.round((settled / p.total) * 100) : 0;
   const s = mission.status;
   const run = (a: MissionAction) => act(() => missionAction(mission.id, a));
+  const running = mission.cards.filter(isRunning).length;
+  const lanes = mode === "lanes" && running >= 2;
+  const rail = railHasContent(mission) || mission.budget.runs > 0;
   const actions = (
     <>
       {(s === "draft" || s === "paused") && (
@@ -160,18 +184,25 @@ export default function MissionPage() {
         meta={(
           <>
             <MetaItem tone={st.tone === "good" ? "good" : st.tone === "warn" ? "warn" : st.tone === "bad" ? "bad" : "idle"}>{st.label}</MetaItem>
+            {running > 0 && <MetaItem tone="good">{running} 个在干活</MetaItem>}
+            {p.needs_you > 0 && <MetaItem tone="warn">{p.needs_you} 个等你</MetaItem>}
             {p.total > 0 && <MetaItem>{settled}/{p.total} 张</MetaItem>}
             {mission.budget.max_runs > 0 && <MetaItem title="调智能体的次数：拆任务、执行、验收、汇报、追加都算（程序卡不算）。到上限先停下问你">调用 {mission.budget.runs}/{mission.budget.max_runs}</MetaItem>}
             {mission.started_at && <MetaItem>{duration(mission.started_at, mission.finished_at)}</MetaItem>}
           </>
         )}
         tabs={[
-          { key: "board", label: "白板", badge: p.needs_you || undefined },
+          { key: "flow", label: "流程", badge: p.needs_you || undefined },
+          { key: "board", label: "白板" },
           { key: "report", label: "汇报" },
           { key: "events", label: "动态" },
         ]}
         tab={tab}
         onTab={setTab}
+        toolbar={tab === "flow" && running >= 2 ? (
+          <Segmented<FlowMode> size="sm" value={mode} onChange={setMode}
+            options={[{ value: "turns", label: "逐张" }, { value: "lanes", label: "并排", count: running }]} />
+        ) : undefined}
         actions={actions}
       />
       <div className="bx-goalbar">
@@ -191,10 +222,35 @@ export default function MissionPage() {
 
       {s === "planning" ? (
         <div className="bx-planning"><i className="bxs-dot info pulse" />正在把目标拆成任务卡…（一般 20～60 秒）</div>
+      ) : tab === "flow" ? (
+        mission.cards.length ? (
+          <div className={"bw-flow" + (rail ? " has-rail" : "")}>
+            <div className="bw-flow-main">
+              <DelegationMap mission={mission} bot={bot} label={label} current={current} onPick={jump} />
+              {lanes ? (
+                <Lanes mission={mission} roster={roster || []} bot={bot} label={label} act={act} onOpen={open} />
+              ) : (
+                <div className="bw-turns">
+                  {ordered.map((c) => (
+                    <CardTurn key={c.id} mission={mission} card={c} roster={roster || []} bot={bot} label={label} act={act}
+                      onOpen={() => open(c.id)} active={current === c.id} />
+                  ))}
+                </div>
+              )}
+            </div>
+            {rail && <MissionRail mission={mission} onOpen={open} />}
+            {card && (
+              <CardDrawer mission={mission} card={card} roster={roster || []} events={events} label={label} act={act}
+                onClose={() => open("")} />
+            )}
+          </div>
+        ) : (
+          <EmptyState icon="bots" compact title="还没有任务卡" desc={mission.error || "点「重新拆」再试一次。"} />
+        )
       ) : tab === "board" ? (
         mission.cards.length ? (
           <div className="bx-board-wrap">
-            <Board mission={mission} label={label} current={current} onOpen={open} />
+            <Board mission={mission} label={label} bot={bot} current={current} onOpen={open} />
             {card && (
               <CardDrawer mission={mission} card={card} roster={roster || []} events={events} label={label} act={act}
                 onClose={() => open("")} />
@@ -212,7 +268,7 @@ export default function MissionPage() {
             return (
               <li key={e.seq}>
                 <time>{new Date(e.ts * 1000).toLocaleString()}</time>
-                {c && <button type="button" className="bx-link" onClick={() => { setTab("board"); open(c.id); }}>{c.title}</button>}
+                {c && <button type="button" className="bx-link" onClick={() => { setTab("flow"); open(c.id); }}>{c.title}</button>}
                 <span>{e.text}</span>
               </li>
             );
@@ -220,6 +276,7 @@ export default function MissionPage() {
           {!events.length && <li className="bx-muted"><Icon name="history" size={13} />还没有动态</li>}
         </ul>
       )}
+      <QuotaStrip />
     </div>
   );
 }

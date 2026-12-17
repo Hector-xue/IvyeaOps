@@ -10,6 +10,9 @@
  *   7. ADR-0081：跑着时等你批准的一步（批准后消失）、插话（看智能体能不能接话给不同说明）、
  *      它问你的问题（点选项回答）、几家同时做（并排看、改选）、代码改动（diff 逐行意见 / 合并）、
  *      结果里网页的快照、子卡标记、自动触发面板、更多命令行智能体
+ *   8. ADR-0082 工作台重设计：工作单默认「流程」（委派图 + 每张卡的步骤清单、换号卡片、两张以上在跑能切并排），
+ *      右栏改动 / 产出 / 等你；目标框 @ 点名弹列表；建分身；插话开头 @ 另一个 Bot = 转给它；
+ *      侧栏按「需要你 / 在跑 / 待确认 / 完成」分组、分身挂在引擎下
  *
  * 跑：HARNESS_PORT=5297 node e2e/bots.mjs   （截图写到 SHOTS 目录，缺省不截）
  */
@@ -66,20 +69,53 @@ async function run() {
     assert.ok(side.includes("回工作台") && side.includes("新工作单") && side.includes("IvyeaAgent"), JSON.stringify(side));
     assert.ok(!side.includes("能力市场"), "主侧栏的项不再出现");
     // 等你的工作单排在最前
-    assert.equal(JSON.parse(await evaluate(p.send, texts(".bxs-mission .ni-label")))[0], "露营椅市场调研");
-    await waitFor(p.send, `!!document.querySelector(".bx-bot")`, "监控墙", 10_000);
-    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-bot-task")].some((x) => x.textContent.includes("挑 5 个竞品"))`), "监控墙显示 Claude 在做哪张");
+    assert.equal(JSON.parse(await evaluate(p.send, texts(".bxs-mission .bxs-m-title")))[0], "露营椅市场调研");
+    const groups = JSON.parse(await evaluate(p.send, texts(".bxs .bxs-sec")));
+    assert.ok(groups[0].startsWith("需要你") && groups.some((g) => g.startsWith("完成")), JSON.stringify(groups));
+    assert.ok(await evaluate(p.send, `document.querySelector(".bxs-mission .bxs-m-now")?.textContent.includes("差评")`), "侧栏工作单带此刻那一步");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bxs-bot.sub .ni-label")].some((x) => x.textContent === "审查员")`), "分身挂在引擎下");
+    await waitFor(p.send, `!!document.querySelector(".bw-who-row")`, "此刻", 10_000);
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-who-now")].some((x) => x.textContent.includes("挑 5 个竞品") && x.textContent.includes("差评"))`), "此刻显示 Claude 在做哪张、哪一步");
+    assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-mcard .bw-mcard-now")`), "工作单卡片带此刻");
+    // 目标框 @ 点名
+    await evaluate(p.send, typeInto(".bw-goal textarea", "让 @cl"));
+    await waitFor(p.send, `[...document.querySelectorAll(".bw-mention-opt")].some((x) => x.textContent.includes("Claude Code"))`, "点名列表", 5_000);
+    await evaluate(p.send, `(() => { const o = [...document.querySelectorAll(".bw-mention-opt")].find((x) => x.textContent.includes("Claude Code"));
+      o.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); return 1; })()`);
+    await waitFor(p.send, `document.querySelector(".bw-goal textarea").value === "让 @ClaudeCode "`, "点名插进目标", 5_000);
+    assert.equal(await evaluate(p.send, `document.querySelectorAll(".bw-mention-pop").length`), 0, "插完列表收起");
+    // 建分身：模板起手
+    await evaluate(p.send, click(".bw-add-persona"));
+    await waitFor(p.send, `document.querySelectorAll(".bw-pd-tpl").length === 4`, "分身模板", 10_000);
+    await evaluate(p.send, click(".bw-pd-tpl", "测试验证员"));
+    await evaluate(p.send, click(".bw-pd-acts .dsx-btn", "建好"));
+    await waitFor(p.send, `[...document.querySelectorAll(".bw-who-row.sub b")].some((x) => x.textContent === "测试验证员")`, "新分身出现在此刻", 15_000);
     await p.shot("bots-home.png");
 
-    // 2. 白板
+    // 2. 流程（默认页签）
     await evaluate(p.send, click(".bxs-mission", "露营椅市场调研"));
+    await waitFor(p.send, `document.querySelectorAll(".bw-map .bw-node").length === 7`, "委派图", 15_000);
+    assert.equal(await evaluate(p.send, `document.querySelectorAll(".bw-turn").length`), 7);
+    assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-hub.warn")`), "有卡等你时中控是提醒色");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-step.account")].some((x) => x.textContent.includes("个人账号"))`), "换号卡片");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-turn.st-running .bw-step.st-run")].length >= 1`), "在跑的那一步");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-rail-sec.warn li")].length === 2`), "右栏等你 2 件");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-turn")].some((t) => t.textContent.includes("文案") && t.textContent.includes("分身 · IvyeaAgent"))`), "分身卡标出跑在哪家");
+    await p.shot("bots-flow.png");
+    // 并排
+    await evaluate(p.send, click(".dsx-seg button", "并排"));
+    await waitFor(p.send, `document.querySelectorAll(".bw-lane").length === 2`, "两栏并排", 5_000);
+    await p.shot("bots-lanes.png");
+    await evaluate(p.send, click(".dsx-seg button", "逐张"));
+    // 白板
+    await evaluate(p.send, click(".dsx-tab", "白板"));
     await waitFor(p.send, `!!document.querySelector(".bx-board .bx-tile")`, "白板", 15_000);
     const cols = JSON.parse(await evaluate(p.send, `JSON.stringify([...document.querySelectorAll(".bx-col-hd span")].map((x) => x.textContent))`));
     assert.equal(cols[0], "需要你", JSON.stringify(cols));
     assert.ok(cols.includes("失败 / 跳过"));
     assert.equal(await evaluate(p.send, `document.querySelectorAll(".bx-col.col-needs .bx-tile").length`), 2);
     // 执行中的卡显示此刻在干什么
-    assert.ok(await evaluate(p.send, `document.querySelector(".bx-tile.st-running .bx-tile-line").textContent.includes("差评")`));
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-tile.st-running .bx-tile-line")].some((x) => x.textContent.includes("差评"))`));
 
     // 3. 批准写文件
     await evaluate(p.send, click(".bx-tile", "画价格带分布图"));
@@ -123,8 +159,14 @@ async function run() {
     await p.close();
 
     // 7. 代码类工作单（ADR-0081）
-    p = await page(cdp, 1440, 900, "ivy-light", "/bots/m0000000004", `!!document.querySelector(".bx-tile")`);
+    p = await page(cdp, 1440, 900, "ivy-light", "/bots/m0000000004", `!!document.querySelector(".bw-turn")`);
     await evaluate(p.send, skipTour);
+    // 流程里：同时做的卡收起成「N 步 · 改了 N 个文件」，右栏汇总改动；问题的选项就地能点
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-turn-steps-sum")].some((x) => x.textContent.includes("7 步") && x.textContent.includes("2 个文件"))`), "做完的卡步骤收起");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-rail-sec h4")].some((h) => h.textContent.includes("改动") && h.textContent.includes("+5"))`), "右栏改动合计");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-needs .dsx-btn")].some((b) => b.textContent === "含税价")`), "提问选项在流程里");
+    await evaluate(p.send, click(".dsx-tab", "白板"));
+    await waitFor(p.send, `!!document.querySelector(".bx-tile")`, "白板", 10_000);
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-tile")].some((t) => t.textContent.includes("等你批准"))`), "白板上看得到等批准");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bx-tile")].some((t) => t.textContent.includes("Claude Code vs Codex"))`), "同时做的卡标出几家");
     assert.ok(await evaluate(p.send, `!!document.querySelector(".bx-tile-sub")`), "子卡有标记");
@@ -140,6 +182,10 @@ async function run() {
     await evaluate(p.send, typeInto(".bx-steer textarea", "边界值也要测 NaN"));
     await evaluate(p.send, click(".bx-steer .dsx-btn", "插话"));
     await waitFor(p.send, `document.querySelector(".bx-steer-note")?.textContent.length > 0`, "插话结果", 10_000);
+    // 开头 @ 另一个 Bot = 转给它
+    await evaluate(p.send, typeInto(".bx-steer textarea", "@Codex 你接着写"));
+    await evaluate(p.send, click(".bx-steer .dsx-btn", "插话"));
+    await waitFor(p.send, `document.querySelector(".bx-steer-note")?.textContent.includes("转过去")`, "转派结果", 10_000);
     // 结果里的网页：快照进预览器
     await evaluate(p.send, click(".bx-links .bx-link", "快照"));
     await waitFor(p.send, `!!document.querySelector(".apv-drawer img")`, "网页快照打开", 10_000);
@@ -168,9 +214,11 @@ async function run() {
     await p.close();
 
     // 7d. 合并（单独开：上一步把卡打回待执行了）
-    p = await page(cdp, 1440, 900, "ivy-light", "/bots/m0000000004", `!!document.querySelector(".bx-tile")`);
+    p = await page(cdp, 1440, 900, "ivy-light", "/bots/m0000000004", `!!document.querySelector(".bw-turn")`);
     await evaluate(p.send, `window.__resetBots && window.__resetBots(); 1`);
     await evaluate(p.send, skipTour);
+    await evaluate(p.send, click(".dsx-tab", "白板"));
+    await waitFor(p.send, `!!document.querySelector(".bx-tile")`, "白板", 10_000);
     await evaluate(p.send, click(".bx-tile", "写价格带函数"));
     await waitFor(p.send, `[...document.querySelectorAll(".bx-git-acts .dsx-btn")].some((b) => b.textContent.includes("合并进工作区"))`, "合并按钮", 10_000);
     await evaluate(p.send, click(".bx-git-acts .dsx-btn", "合并进工作区"));
@@ -201,14 +249,22 @@ async function run() {
     assert.equal(h2[0], "Bot 名册", JSON.stringify(h2));
     assert.ok(!h2.includes("主脑与可选 provider"), "模型服务商默认折叠");
     assert.ok(await evaluate(p.send, `!!document.querySelector(".bxr-role")`), "管理员能改角色");
+    assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bxr-table tr.sub")].some((r) => r.textContent.includes("审查员") && r.textContent.includes("中控自建"))`), "名册里有分身");
     await evaluate(p.send, click(".capx-fold"));
     await waitFor(p.send, `[...document.querySelectorAll(".capx-section h2")].some((h) => h.textContent.includes("主脑与可选 provider"))`, "展开模型服务商", 15_000);
     await p.shot("bots-roster.png");
     await p.close();
 
     // 5. 手机宽
-    p = await page(cdp, 390, 844, "ivy-light", "/bots/m0000000001", `!!document.querySelector(".bx-tile")`, true);
+    p = await page(cdp, 390, 844, "ivy-light", "/bots/m0000000001", `!!document.querySelector(".bw-turn")`, true);
     await evaluate(p.send, skipTour);
+    const f = JSON.parse(await evaluate(p.send, `JSON.stringify({ over: document.documentElement.scrollWidth - innerWidth,
+      map: getComputedStyle(document.querySelector(".bw-map")).flexDirection,
+      wide: [...document.querySelectorAll(".bw-turn, .bw-node")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length })`));
+    assert.ok(f.over <= 1 && f.map === "column" && f.wide === 0, `手机流程：${JSON.stringify(f)}`);
+    await p.shot("bots-mobile-flow.png");
+    await evaluate(p.send, click(".dsx-tab", "白板"));
+    await waitFor(p.send, `!!document.querySelector(".bx-tile")`, "手机白板", 10_000);
     const m = JSON.parse(await evaluate(p.send, `JSON.stringify({ over: document.documentElement.scrollWidth - innerWidth,
       dir: getComputedStyle(document.querySelector(".bx-board")).flexDirection })`));
     assert.ok(m.over <= 1 && m.dir === "column", `手机：${JSON.stringify(m)}`);
