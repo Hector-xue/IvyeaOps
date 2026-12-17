@@ -101,7 +101,7 @@ def test_full_discussion_then_mission(fake, monkeypatch):
 
 def test_cancel(fake, monkeypatch):
     bots = _agents()[:2]
-    hold = asyncio.Event()
+    hold: asyncio.Event = None  # type: ignore[assignment]  # py3.9：在 go() 里建
 
     async def gen(bot, system, prompt, timeout=0):
         await hold.wait()
@@ -109,6 +109,8 @@ def test_cancel(fake, monkeypatch):
     monkeypatch.setattr(runner, "generate", gen)
 
     async def go():
+        nonlocal hold
+        hold = asyncio.Event()
         d = discuss.start(OWNER, "露营椅值不值得做？", bots, 1, "", RS)
         await asyncio.sleep(0.05)
         discuss.cancel(OWNER, d["id"])

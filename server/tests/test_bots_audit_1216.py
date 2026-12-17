@@ -49,9 +49,9 @@ def _solo(monkeypatch):
 def test_second_mission_waits_for_busy_engine_instead_of_parking(fake, monkeypatch):
     _solo(monkeypatch)
     fake.plan = _plan({"key": "c1", "title": "写结论", "bot": "ivyea", "accept": ["x"]})
-    fake.hold = asyncio.Event()
 
     async def go():
+        fake.hold = asyncio.Event()                           # py3.9：Event 要在跑着的循环里建
         a = await service.create("第一单：写个结论", OWNER, auto_start=True)
         await _until(a["id"], lambda x: x["cards"] and x["cards"][0]["status"] == "running")
         b = await service.create("第二单：也写个结论", OWNER, auto_start=True)
@@ -71,9 +71,9 @@ def test_waiting_note_is_written_once(fake, monkeypatch):
     """排队时卡片上写一句在等谁（只写一次，不刷屏），页面上看得出不是卡死了。"""
     _solo(monkeypatch)
     fake.plan = _plan({"key": "c1", "title": "写结论", "bot": "ivyea", "accept": ["x"]})
-    fake.hold = asyncio.Event()
 
     async def go():
+        fake.hold = asyncio.Event()                           # py3.9：Event 要在跑着的循环里建
         a = await service.create("第一单：写个结论", OWNER, auto_start=True)
         await _until(a["id"], lambda x: x["cards"] and x["cards"][0]["status"] == "running")
         b = await service.create("第二单：也写个结论", OWNER, auto_start=True)
@@ -112,7 +112,7 @@ def test_recover_keeps_reviewed_card_and_only_reviews_again(fake):
 
 def test_pause_during_review_keeps_result(fake):
     fake.plan = _plan({"key": "c1", "title": "写结论", "bot": "claude", "accept": ["x"]})
-    gate = asyncio.Event()
+    gate: asyncio.Event = None  # type: ignore[assignment]  # py3.9：在 go() 里建（循环外建会拿不到循环）
     orig = fake.generate
 
     async def slow_review(bot, system, prompt, timeout=0):
@@ -122,6 +122,8 @@ def test_pause_during_review_keeps_result(fake):
     runner.generate = slow_review                              # fake 夹具里的 monkeypatch 收尾时会还原
 
     async def go():
+        nonlocal gate
+        gate = asyncio.Event()
         m = await service.create("写个结论", OWNER, auto_start=True)
         mid = m["id"]
         await _until(mid, lambda x: x["cards"] and x["cards"][0]["status"] == "review")
@@ -163,7 +165,7 @@ def test_single_race_survivor_is_not_its_own_reviewer(fake, monkeypatch):
 
 def test_cancel_while_planning_sticks(fake):
     fake.plan = _plan({"key": "c1", "title": "写结论", "bot": "ivyea", "accept": ["x"]})
-    gate = asyncio.Event()
+    gate: asyncio.Event = None  # type: ignore[assignment]  # py3.9：在 go() 里建（循环外建会拿不到循环）
     orig = fake.generate
 
     async def slow_plan(bot, system, prompt, timeout=0):
@@ -173,6 +175,8 @@ def test_cancel_while_planning_sticks(fake):
     runner.generate = slow_plan
 
     async def go():
+        nonlocal gate
+        gate = asyncio.Event()
         m = await service.create("写个结论", OWNER, auto_start=True)
         await asyncio.sleep(0.05)
         await service.cancel(m["id"], OWNER)

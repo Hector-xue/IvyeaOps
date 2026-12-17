@@ -77,7 +77,7 @@ class FakeGh:
         return 0, "", ""
 
 
-def test_failed_check_parks_card_then_fix_pushes_and_rewatches(fake, monkeypatch):
+def test_failed_check_parks_card_then_fix_pushes_and_rewatches(fake, monkeypatch, tmp_path):
     gh = FakeGh()
     pushed: list[str] = []
     monkeypatch.setattr(gitwork, "gh", gh)
@@ -104,7 +104,7 @@ def test_failed_check_parks_card_then_fix_pushes_and_rewatches(fake, monkeypatch
         monkeypatch.setattr("app.services.bots.execution._git_commit", commit)
 
         async def git_dir(mid_, m_, c_, suffix=""):
-            return {"path": "/tmp", "branch": "bot/m/c", "base": "b0"}
+            return {"path": str(tmp_path), "branch": "bot/m/c", "base": "b0"}
         monkeypatch.setattr("app.services.bots.execution._git_dir", git_dir)
         await service.ci_fix(mid, cid, OWNER)
         m = await _until(mid, lambda x: x["status"] == "done")
@@ -142,7 +142,7 @@ def test_feedback_of_filters_author_old_and_bare_approvals():
     assert ci.feedback_of(view, inline, ci._ts("2026-12-17T00:00:00Z")) == []
 
 
-def test_review_feedback_parks_card_and_fix_hands_it_over(fake, monkeypatch):
+def test_review_feedback_parks_card_and_fix_hands_it_over(fake, monkeypatch, tmp_path):
     gh = FakeGh()
     gh.checks = [{"name": "test", "bucket": "pass", "link": ""}]
     monkeypatch.setattr(gitwork, "gh", gh)
@@ -168,7 +168,7 @@ def test_review_feedback_parks_card_and_fix_hands_it_over(fake, monkeypatch):
         monkeypatch.setattr("app.services.bots.execution._git_commit", commit)
 
         async def git_dir(mid_, m_, c_, suffix=""):
-            return {"path": "/tmp", "branch": "bot/m/c", "base": "b0"}
+            return {"path": str(tmp_path), "branch": "bot/m/c", "base": "b0"}
         monkeypatch.setattr("app.services.bots.execution._git_dir", git_dir)
         await service.ci_fix(mid, cid, OWNER)
         await _until(mid, lambda x: x["status"] == "done")
