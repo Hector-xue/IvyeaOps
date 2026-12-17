@@ -18,11 +18,10 @@ import {
 } from "../../api/bots";
 import Board from "./Board";
 import CardDrawer from "./CardDrawer";
-import QuotaStrip from "./QuotaStrip";
 import CardTurn from "./flow/CardTurn";
 import DelegationMap from "./flow/DelegationMap";
 import Lanes from "./flow/Lanes";
-import MissionRail, { railHasContent } from "./flow/MissionRail";
+import MissionRail from "./flow/MissionRail";
 import { isRunning, layers } from "./flow/model";
 import { MISSION_STATUS, NEEDS_LABEL, ago, duration, isActive } from "./labels";
 import { announceBots, useBotsOverview, useMission } from "./useBots";
@@ -141,7 +140,6 @@ export default function MissionPage() {
   const run = (a: MissionAction) => act(() => missionAction(mission.id, a));
   const running = mission.cards.filter(isRunning).length;
   const lanes = mode === "lanes" && running >= 2;
-  const rail = railHasContent(mission) || mission.budget.runs > 0;
   const actions = (
     <>
       {(s === "draft" || s === "paused") && (
@@ -200,8 +198,9 @@ export default function MissionPage() {
         tab={tab}
         onTab={setTab}
         toolbar={tab === "flow" && running >= 2 ? (
-          <Segmented<FlowMode> size="sm" value={mode} onChange={setMode}
-            options={[{ value: "turns", label: "逐张" }, { value: "lanes", label: "并排", count: running }]} />
+          // 手机上并排也只能上下叠，开关没意义：bw-mode 在窄屏隐藏
+          <span className="bw-mode"><Segmented<FlowMode> size="sm" value={mode} onChange={setMode}
+            options={[{ value: "turns", label: "逐张" }, { value: "lanes", label: "并排", count: running }]} /></span>
         ) : undefined}
         actions={actions}
       />
@@ -224,9 +223,10 @@ export default function MissionPage() {
         <div className="bx-planning"><i className="bxs-dot info pulse" />正在把目标拆成任务卡…（一般 20～60 秒）</div>
       ) : tab === "flow" ? (
         mission.cards.length ? (
-          <div className={"bw-flow" + (rail ? " has-rail" : "")}>
+          <div className="bw-flow has-rail">
             <div className="bw-flow-main">
-              <DelegationMap mission={mission} bot={bot} label={label} current={current} onPick={jump} />
+              {/* 只有一张卡时没有「委派」可看，图就是一个圆点连一个方块，省掉 */}
+              {mission.cards.length > 1 && <DelegationMap mission={mission} bot={bot} label={label} current={current} onPick={jump} />}
               {lanes ? (
                 <Lanes mission={mission} roster={roster || []} bot={bot} label={label} act={act} onOpen={open} />
               ) : (
@@ -238,7 +238,7 @@ export default function MissionPage() {
                 </div>
               )}
             </div>
-            {rail && <MissionRail mission={mission} onOpen={open} />}
+            <MissionRail mission={mission} onOpen={open} />
             {card && (
               <CardDrawer mission={mission} card={card} roster={roster || []} events={events} label={label} act={act}
                 onClose={() => open("")} />
@@ -260,7 +260,11 @@ export default function MissionPage() {
           <EmptyState icon="bots" compact title="白板是空的" desc={mission.error || "点「重新拆」再试一次。"} />
         )
       ) : tab === "report" ? (
-        <ReportTab mission={mission} act={act} />
+        // 和流程页同一套两栏：汇报在左，右栏放等你处理的 / 产出 / 用量 / 额度（宽屏右边不再空一大块）
+        <div className="bw-flow has-rail">
+          <ReportTab mission={mission} act={act} />
+          <MissionRail mission={mission} onOpen={(id) => { setTab("flow"); open(id); }} />
+        </div>
       ) : (
         <ul className="bx-events bx-events-all">
           {[...events].reverse().map((e) => {
@@ -276,7 +280,6 @@ export default function MissionPage() {
           {!events.length && <li className="bx-muted"><Icon name="history" size={13} />还没有动态</li>}
         </ul>
       )}
-      <QuotaStrip />
     </div>
   );
 }

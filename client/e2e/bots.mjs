@@ -100,6 +100,7 @@ async function run() {
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-step.account")].some((x) => x.textContent.includes("个人账号"))`), "换号卡片");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-turn.st-running .bw-step.st-run")].length >= 1`), "在跑的那一步");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-rail-sec.warn li")].length === 2`), "右栏等你 2 件");
+    assert.ok(await evaluate(p.send, `!document.querySelector(".bw-quota") && document.querySelectorAll(".bw-rail .bw-ql li").length >= 1`), "额度在右栏里，不再贴底浮着");
     assert.ok(await evaluate(p.send, `[...document.querySelectorAll(".bw-turn")].some((t) => t.textContent.includes("文案") && t.textContent.includes("分身 · IvyeaAgent"))`), "分身卡标出跑在哪家");
     await p.shot("bots-flow.png");
     // 并排
@@ -150,6 +151,9 @@ async function run() {
     await waitFor(p.send, `!!document.querySelector(".bx-report-body")`, "已完成自动切汇报", 10_000);
     assert.ok(await evaluate(p.send, `document.querySelector(".bx-report-body").textContent.includes("30-60 美元")`));
     assert.ok(await evaluate(p.send, `!!document.querySelector(".bx-report-body .md-pv-btn")`), "汇报里的表格能放大");
+    assert.ok(await evaluate(p.send, `document.querySelectorAll(".bx-report-body .md-li.lv1").length === 2
+      && ![...document.querySelectorAll(".bx-report-body .md-p")].some((x) => /^\\s*-\\s/.test(x.textContent))`), "缩进子列表渲染成列表，不露「- 」");
+    assert.ok(await evaluate(p.send, `!!document.querySelector(".bw-flow.has-rail > .bx-report + .bw-rail")`), "汇报和右栏两栏");
     await p.shot("bots-report.png");
 
     // 回工作台：侧栏换回来
@@ -262,6 +266,7 @@ async function run() {
       map: getComputedStyle(document.querySelector(".bw-map")).flexDirection,
       wide: [...document.querySelectorAll(".bw-turn, .bw-node")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length })`));
     assert.ok(f.over <= 1 && f.map === "column" && f.wide === 0, `手机流程：${JSON.stringify(f)}`);
+    assert.ok(await evaluate(p.send, `!document.querySelector(".bw-mode") || getComputedStyle(document.querySelector(".bw-mode")).display === "none"`), "手机不显示逐张/并排");
     await p.shot("bots-mobile-flow.png");
     await evaluate(p.send, click(".dsx-tab", "白板"));
     await waitFor(p.send, `!!document.querySelector(".bx-tile")`, "手机白板", 10_000);

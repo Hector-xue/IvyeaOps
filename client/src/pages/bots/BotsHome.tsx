@@ -15,7 +15,7 @@ import { errText } from "../../lib/errText";
 import BotMark from "./BotMark";
 import MentionInput, { type MentionInputHandle } from "./MentionInput";
 import PersonaDialog from "./PersonaDialog";
-import QuotaStrip from "./QuotaStrip";
+import QuotaList from "./QuotaList";
 import Ring from "./Ring";
 import TriggersPanel from "./TriggersPanel";
 import { MISSION_STATUS, ago, duration, isActive } from "./labels";
@@ -178,12 +178,11 @@ function BotWall({ roster, isAdmin, onPersona }: { roster: Bot[]; isAdmin: boole
                   <span>{d.card_title}<em> · {d.mission_title}</em></span>
                   {b.doing.length > 1 && <em className="bw-who-more">另 {b.doing.length - 1} 张</em>}
                 </button>
-              ) : (
-                <div className="bw-who-role">
-                  {state === "bad" ? (b.problem || "现在用不了") : b.busy ? `在做 ${b.busy} 张（别人的工作单）`
-                    : b.role || (b.persona ? b.persona.engine_note || `跑在 ${b.persona.engine_label}` : b.kind === "program" ? "" : "没设角色：按能力派")}
-                </div>
-              )}
+              ) : (() => {
+                const sub = state === "bad" ? (b.problem || "现在用不了") : b.busy ? `在做 ${b.busy} 张（别人的工作单）`
+                  : b.role || (b.persona ? b.persona.engine_note || `跑在 ${b.persona.engine_label}` : b.model || "");
+                return sub ? <div className="bw-who-role">{sub}</div> : null;
+              })()}
             </div>
           </article>
         );
@@ -282,9 +281,9 @@ export default function BotsHome() {
         </div>
         <Card className="bx-home-side" title="此刻">
           {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} /> : <div className="bx-loading">读取中…</div>}
+          <div className="bw-side-quota"><QuotaList /></div>
         </Card>
       </div>
-      <QuotaStrip />
       {persona !== undefined && roster && <PersonaDialog bot={persona} roster={roster} onClose={() => setPersona(undefined)} />}
     </div>
   );

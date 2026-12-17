@@ -1,17 +1,13 @@
 /**
- * 工作单右栏：等你处理的、改动（代码卡的真 diff 统计，点文件进那张卡看差异）、产出文件（点开预览）、用量。
- * 前三块都没有时只剩用量；页面据 railHasContent 决定给不给右栏。
+ * 工作单右栏：等你处理的、改动（代码卡的真 diff 统计，点文件进那张卡看差异）、产出文件（点开预览）、用量、各家额度。
  */
 import Icon from "../../../components/Icon";
 import { fmtSize } from "../../../components/preview/ArtifactDrawer";
 import { openArtifact } from "../../../lib/artifactPreview";
 import { cardFilePreview, cardFileRawUrl, type Mission } from "../../../api/bots";
+import QuotaList from "../QuotaList";
 import { NEEDS_LABEL, duration } from "../labels";
 import { changes, outputs } from "./model";
-
-export function railHasContent(m: Mission): boolean {
-  return changes(m).files.length > 0 || outputs(m).length > 0 || m.cards.some((c) => c.status === "needs_you");
-}
 
 export default function MissionRail({ mission, onOpen }: { mission: Mission; onOpen: (cid: string) => void }) {
   const ch = changes(mission);
@@ -85,6 +81,7 @@ export default function MissionRail({ mission, onOpen }: { mission: Mission; onO
           )}
         </dl>
       </section>
+      <div className="bw-rail-sec"><QuotaList /></div>
     </aside>
   );
 }

@@ -181,6 +181,11 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
           {renderInline(line.slice(2))}
         </div>
       );
+    } else if (subItem(line)) {
+      // 缩进的子项（「  - …」「    1. …」）：模型写汇报常这么分层，以前掉进普通段落、连「- 」一起原样显示
+      const it = subItem(line)!;
+      elements.push(<div key={i} className={"md-li lv" + it.level}>
+        <span className={it.num ? "md-num" : "md-bullet"}>{it.num ? it.num + "." : "◦"}</span><span>{renderInline(it.text)}</span></div>);
     } else if (line.startsWith("- ") || line.startsWith("* ")) {
       elements.push(<div key={i} className="md-li"><span className="md-bullet">•</span><span>{renderInline(line.slice(2))}</span></div>);
     } else if (/^\d+\. /.test(line)) {
@@ -201,6 +206,14 @@ function MarkdownReportImpl({ text, artifacts = false }: { text: string; artifac
 }
 
 export const MarkdownReport = React.memo(MarkdownReportImpl);
+
+/** 缩进的列表子项：两个空格（或一个 Tab）算一级，最多三级。顶格的不算（走原来的列表分支）。 */
+export function subItem(line: string): { level: number; num: string; text: string } | null {
+  const m = /^((?: {2}|\t)+)(?:([-*])|(\d+)\.) (.*)$/.exec(line);
+  if (!m) return null;
+  const width = m[1].replace(/\t/g, "  ").length;
+  return { level: Math.min(3, Math.floor(width / 2)), num: m[3] || "", text: m[4] };
+}
 
 function parseCells(line: string): string[] {
   return line.split("|").slice(1, -1).map((c) => c.trim());
@@ -496,6 +509,7 @@ export function markdownToHtmlPage(text: string, page: HtmlPageMeta): string {
   h3{font-size:14px;font-weight:600;color:#374151;margin:16px 0 8px}
   p{margin:6px 0;color:#374151}
   ul,ol{padding-left:22px;margin:8px 0}
+  ul.lv1,ol.lv1{margin:0;padding-left:44px} ul.lv2,ol.lv2{margin:0;padding-left:66px} ul.lv3,ol.lv3{margin:0;padding-left:88px}
   li{margin:4px 0;line-height:1.7;color:#374151}
   ul li::marker{color:#16a34a}
   blockquote{border-left:3px solid #16a34a;padding:6px 0 6px 16px;color:#6b7280;font-style:italic;margin:10px 0;background:#f0fdf4;border-radius:0 4px 4px 0}
@@ -660,6 +674,10 @@ function buildHtmlWithCharts(text: string, chartSpecs: HtmlChartSpec[]): string 
       out.push(`<h3>${inlineToHtml(line.slice(4))}</h3>`);
     } else if (line.startsWith("> ")) {
       out.push(`<blockquote><p>${inlineToHtml(line.slice(2))}</p></blockquote>`);
+    } else if (subItem(line)) {
+      const it = subItem(line)!;
+      const tag = it.num ? "ol" : "ul";
+      out.push(`<${tag} class="lv${it.level}"${it.num ? ` start="${it.num}"` : ""}><li>${inlineToHtml(it.text)}</li></${tag}>`);
     } else if (line.startsWith("- ") || line.startsWith("* ")) {
       out.push(`<ul><li>${inlineToHtml(line.slice(2))}</li></ul>`);
     } else if (/^\d+\. /.test(line)) {

@@ -156,13 +156,13 @@ i.del{font-style:normal;color:var(--x-bad)}
   font-family:var(--mono,ui-monospace,monospace);font-size:var(--fs-9);line-height:1.65;color:var(--t2);white-space:pre-wrap;word-break:break-word}
 .bw-ask-chip{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;max-width:100%;padding:4px 10px;border:none;border-radius:999px;
   background:var(--x-warn-soft);color:var(--x-warn);font:inherit;font-size:var(--fs-10);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bw-turn-result{position:relative;max-height:132px;overflow:hidden;padding-top:9px;border-top:1px solid var(--x-line);font-size:var(--fs-11)}
-.bw-turn-result::after{content:"";position:absolute;left:0;right:0;bottom:0;height:44px;background:linear-gradient(transparent,var(--x-card));pointer-events:none}
-.bw-turn-result.open{max-height:none}
-.bw-turn-result.open::after{display:none}
-.bw-turn-more{position:absolute;right:0;bottom:2px;z-index:1;border:none;background:var(--x-card);padding:0 0 0 8px;
+.bw-turn-result{padding-top:9px;border-top:1px solid var(--x-line);font-size:var(--fs-11)}
+.bw-turn-result-bd{position:relative;max-height:120px;overflow:hidden}
+.bw-turn-result-bd::after{content:"";position:absolute;left:0;right:0;bottom:0;height:40px;background:linear-gradient(transparent,var(--x-card));pointer-events:none}
+.bw-turn-result.open .bw-turn-result-bd{max-height:none}
+.bw-turn-result.open .bw-turn-result-bd::after{display:none}
+.bw-turn-more{display:inline-flex;align-items:center;gap:4px;margin-top:4px;padding:2px 0;border:none;background:none;
   font:inherit;font-size:var(--fs-10);color:var(--x-brand);cursor:pointer}
-.bw-turn-result.open .bw-turn-more{position:static;display:block;margin-left:auto;margin-top:4px}
 .bw-turn-ft{display:flex;align-items:center;gap:10px;min-width:0;font-size:var(--fs-10);color:var(--t3)}
 .bw-turn-ft time{white-space:nowrap;font-variant-numeric:tabular-nums}
 .bw-turn-line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -290,22 +290,28 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-mention-opt em{font-style:normal;font-size:var(--fs-9);color:var(--t3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .bw-mention-ft{padding:5px 8px 3px;border-top:1px solid var(--x-line);margin-top:2px;font-size:var(--fs-9);color:var(--t3)}
 
-/* ── 额度条（Bot 页底部） ─────────────────────────────────────────────── */
-.bw-quota{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin:4px -2px 0;padding:8px 12px;
-  border-top:1px solid var(--x-line);background:color-mix(in srgb,var(--x-canvas,var(--bg)) 88%,transparent);
-  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.bw-q{display:inline-flex;align-items:center;gap:10px;padding:2px 4px;border:none;border-radius:6px;background:none;font:inherit;color:var(--t2);cursor:pointer}
-.bw-q:hover{background:var(--x-hover)}
-.bw-q.in-use{color:var(--t)}
-.bw-q-win{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-9);font-variant-numeric:tabular-nums}
-.bw-q-win em{font-style:normal;color:var(--t3)}
-.bw-q-win b{font-weight:500}
-.bw-q-bar{display:inline-block;width:36px;height:4px;border-radius:2px;background:var(--x-line-2);overflow:hidden}
-.bw-q-bar i{display:block;height:100%;border-radius:2px;background:var(--x-good)}
-.bw-q-win.warn .bw-q-bar i{background:var(--x-warn)}
-.bw-q-win.warn b{color:var(--x-warn)}
-.bw-q-win.bad .bw-q-bar i{background:var(--x-bad)}
-.bw-q-win.bad b{color:var(--x-bad)}
+/* ── 额度（竖排：此刻卡片底部 / 工作单右栏） ─────────────────────────── */
+.bw-ql h4{display:flex;align-items:baseline;gap:6px;margin:0 0 6px;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
+.bw-ql-more{margin-left:auto;font-weight:400;font-size:var(--fs-9);color:var(--t3);text-decoration:none}
+.bw-ql-more:hover{color:var(--x-brand)}
+.bw-ql ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.bw-ql li{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:center;padding:5px 0}
+.bw-ql li + li{border-top:1px solid var(--x-line)}
+.bw-ql-name{font-size:var(--fs-10);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bw-ql li.in-use .bw-ql-name{color:var(--t);font-weight:600}
+.bw-ql-wins{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 14px}
+.bw-ql-win{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-9);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bw-ql-win em{font-style:normal;color:var(--t3)}
+.bw-ql-win b{font-weight:500;color:var(--t2)}
+.bw-ql-bar{display:inline-block;width:32px;height:4px;border-radius:2px;background:var(--x-line-2);overflow:hidden}
+.bw-ql-bar i{display:block;height:100%;border-radius:2px;background:var(--x-good)}
+.bw-ql-win.warn .bw-ql-bar i{background:var(--x-warn)}
+.bw-ql-win.warn b{color:var(--x-warn)}
+.bw-ql-win.bad .bw-ql-bar i{background:var(--x-bad)}
+.bw-ql-win.bad b{color:var(--x-bad)}
+.bw-side-quota{margin-top:14px;padding-top:12px;border-top:1px solid var(--x-line)}
+.bw-side-quota:empty{display:none}
+.bw-rail-sec:empty{display:none}
 
 /* ── 分身编辑 ─────────────────────────────────────────────────────────── */
 .bw-pd{display:flex;flex-direction:column;gap:12px;padding:16px 22px 20px;overflow:auto;min-height:0}   /* AppDialog 不给内容区留白，各家自己给 */
@@ -342,8 +348,13 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bxs-bot-dot.bad{background:var(--x-bad)}
 /* 主题皮肤的 .ni 规则带 html[data-skin] 前缀，缩进要比它更具体 */
 .bxs .ni.bxs-bot.sub{padding-left:30px}
+/* 名册行：名字完整显示，右边的「此刻在做的那一步」窄了就截断（以前反过来，名字被截成「Claude C…」） */
+.bxs-bot .ni-label{flex:0 1 auto;min-width:3.5em}
+.bxs-bot .bxs-state{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+/* 汇报放进两栏后不再自己限宽 */
+.bw-flow > .bx-report{max-width:none;min-width:0}
 .bxs-bot.off{opacity:.55}
-.bxs-bot .bxs-state{max-width:96px;overflow:hidden;text-overflow:ellipsis}
+/* (宽度见上面「名册行」那条) */
 .bxs-bot.busy .bxs-state{color:var(--x-info);font-family:var(--mono,ui-monospace,monospace)}
 
 /* 名册表（能力市场）里的头像列 */
@@ -356,6 +367,7 @@ i.del{font-style:normal;color:var(--x-bad)}
   .bw-rail{position:static}
 }
 @media (max-width:760px){
+  .bw-mode{display:none}
   /* 委派图竖着排：中控一行，每批一组 */
   .bw-map{flex-direction:column;gap:10px;padding:12px}
   .bw-hub{flex-direction:row;width:auto;padding-top:0;gap:8px;text-align:left}
@@ -365,15 +377,22 @@ i.del{font-style:normal;color:var(--x-bad)}
   .bw-node::before{left:-12px;width:11px}
   .bw-turn{padding:12px}
   .bw-turn.child{margin-left:12px}
-  .bw-turn-ft{flex-wrap:wrap;row-gap:4px}
+  .bw-turn-ft{flex-wrap:wrap;row-gap:6px}
+  .bw-turn-ft > .bw-verdict,.bw-turn-ft > .bw-turn-line{flex:1 0 100%}
+  .bw-turn-ft > .bw-grow{display:none}
+  .bw-turn-open{margin-left:auto}
   .bw-steer{grid-template-columns:minmax(0,1fr)}
   .bw-lanes{grid-auto-columns:86vw}
   .bw-mgrid{grid-template-columns:minmax(0,1fr);padding:10px}
   .bw-pd-tpls{grid-template-columns:minmax(0,1fr)}
-  .bw-quota{display:none}   /* 手机上右下角已有额度悬浮球，底栏三行太占地方 */
 }
 @media (prefers-reduced-motion:reduce){
   .bw-spin,.bw-caret,.bw-hub.live .bw-orb::after,.bxs-bot-dot.busy{animation:none}
 }
 /* 插话框只要一行高（全局 textarea 有 64px 的最小高度） */
 .bw-steer .bw-mention textarea{min-height:38px}
+
+/* 右下角的全局悬浮球 + 额度小标（不是这页的东西，各页通用）会压住页面最后几行：
+   Bot 页底部留出它们的高度，最后的内容能滚到它们上面 */
+.bx-page{padding-bottom:72px}
+@media (max-width:760px){ .bx-page{padding-bottom:110px} }

@@ -141,8 +141,10 @@ export default function CardTurn({ mission, card, roster, bot, label, act, onOpe
 
       {card.summary && !running && (
         <div className={"bw-turn-result" + (open ? " open" : "")}>
-          <MarkdownReport text={card.summary} artifacts />
-          <button type="button" className="bw-turn-more" onClick={() => setOpen(!open)}>{open ? "收起" : "展开全文"}</button>
+          <div className="bw-turn-result-bd"><MarkdownReport text={card.summary} artifacts /></div>
+          <button type="button" className="bw-turn-more" onClick={() => setOpen(!open)}>
+            <Icon name={open ? "chev-up" : "chev-down"} size={12} />{open ? "收起" : "展开全文"}
+          </button>
         </div>
       )}
 
