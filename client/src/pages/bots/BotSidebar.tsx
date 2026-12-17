@@ -1,6 +1,9 @@
 /**
  * 进了 Bot 中控台，整条侧边栏换成这一套：回工作台 / 新工作单 / 总览，
- * 工作单按「需要你 / 在跑 / 待确认 / 完成」分组（每行：进度环 + 标题 + 此刻在做的那一步），Bot 名册（分身缩进挂在引擎下）。
+ * 工作单按「需要你 / 在跑 / 待确认 / 完成」分组（每行：进度环 + 标题 + 此刻在做的那一步）。
+ *
+ * 以前下面还有一份「Bot 名册」（名字 + 空闲 / 在做哪步），和总览右栏「此刻」是同一份数据的缩略版，
+ * 而且只能看不能点：删了，侧栏只管在工作单之间跳。各家 Bot 在干什么看总览的「此刻」。
  *
  * 通过 layouts/sidebarSlots 挂上去：MainLayout 不认识这个页面，只按路径前缀从登记表里取。
  * 外观沿用主侧栏的 .ni 导航项，换侧栏不换手感。
@@ -9,10 +12,8 @@ import { useMemo } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import Icon from "../../components/Icon";
 import { lastWorkbenchPath, type SidebarSlotProps } from "../../lib/sidebarSlot";
-import BotMark from "./BotMark";
 import Ring from "./Ring";
 import { MISSION_STATUS, isActive } from "./labels";
-import { botState, rosterTree } from "./rosterOrder";
 import { useBotsOverview } from "./useBots";
 import type { MissionSummary } from "../../api/bots";
 
@@ -27,7 +28,7 @@ function rank(m: MissionSummary): number {
 }
 
 export default function BotSidebar({ collapsed, onNavigate }: SidebarSlotProps) {
-  const { missions, roster } = useBotsOverview(6000);
+  const { missions } = useBotsOverview(6000);
   const nav = useNavigate();
   const loc = useLocation();
   const list = useMemo(
@@ -84,22 +85,6 @@ export default function BotSidebar({ collapsed, onNavigate }: SidebarSlotProps) 
           );
         })}
 
-        {!collapsed && <div className="bxs-sec">Bot 名册</div>}
-        {rosterTree(roster || []).map(({ bot: b, depth }) => {
-          const state = botState(b);
-          const text = state === "off" ? "已停用" : state === "bad" ? (b.problem || "用不了") : state === "busy" ? (b.doing[0]?.step || `在做 ${b.busy} 张`) : "空闲";
-          return (
-            <div key={b.id} className={"ni bxs-bot " + state + (depth ? " sub" : "")}
-              title={`${b.label} · ${text}${b.role ? `\n角色：${b.role}` : ""}${b.persona ? `\n分身，跑在 ${b.persona.engine_label}` : ""}`}>
-              <i className="ic bxs-bot-mark" aria-hidden>
-                <BotMark bot={b} id={b.id} size={18} />
-                <span className={"bxs-bot-dot " + state} />
-              </i>
-              <span className="ni-label">{b.label}</span>
-              {!collapsed && <span className="bxs-state">{text}</span>}
-            </div>
-          );
-        })}
         {!collapsed && list.some((m) => m.status === "running") && (
           <div className="bxs-foot">工作单在服务器上跑，关掉页面也不会停</div>
         )}

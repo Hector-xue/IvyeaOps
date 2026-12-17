@@ -30,6 +30,10 @@ export interface QuotaProvider {
   in_use?: boolean;
   plan?: string; account?: string; windows: QuotaWindow[]; left_pct: number | null;
   error_kind?: string; error?: string; next_step?: string; raw?: string;
+  /** 读到了但要补一句的（比如「免费档另有读不到的短时限流」） */
+  note?: string;
+  /** 额度接口读不到、真跑时却撞上了的限制（最近一次）：at 撞上的时间，until 预计恢复（没有 = 不知道） */
+  hit?: { at: number; what: string; until: number | null } | null;
   fetched_at?: number; took_ms?: number;
 }
 export interface QuotaView {

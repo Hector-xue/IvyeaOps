@@ -61,7 +61,7 @@ export default function Board({ mission, label, bot, current, onOpen }: {
             {col.cards.map((c) => (
               <CardTile key={c.id} card={c} mission={mission} label={label} bot={bot} active={current === c.id} onOpen={() => onOpen(c.id)} />
             ))}
-            {!col.cards.length && <div className="bx-col-empty">—</div>}
+            {!col.cards.length && <div className="bx-col-empty">暂无</div>}
           </div>
         </section>
       ))}

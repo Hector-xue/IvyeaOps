@@ -1,7 +1,8 @@
 /**
  * Bot 中控台总览：说一句目标开新工作单（可附视频 / 文档、可指定代码仓库、可 @ 点名谁来做）·
  * 全部工作单（卡片：进度环、此刻在做的那一步、等你几件）· 右边「此刻」每家 Bot 在干什么（分身挂在它的引擎下面）·
- * 自动触发（定时 / Webhook / 飞书）· 底部各家额度。
+ * 自动触发（定时 / Webhook / 飞书）。各家额度不在这页放：右下角的额度浮标全站都有，点开就是完整的那份。
+ * 右栏「此刻」钉在页头下面、自己滚（useStickySide），不跟着中间一起滚出一片空白。
  * 页签（ADR-0084）：工作单 · 巡视 · 任务来源 · 群聊讨论；「此刻」每家 Bot 可以看它记下的、和它对话。
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,18 +21,19 @@ import DiscussPanel from "./DiscussPanel";
 import MemoryDialog from "./MemoryDialog";
 import PatrolPanel from "./PatrolPanel";
 import PersonaDialog from "./PersonaDialog";
-import QuotaList from "./QuotaList";
 import Ring from "./Ring";
 import SourcesPanel from "./SourcesPanel";
 import TriggersPanel from "./TriggersPanel";
 import { MISSION_STATUS, ago, duration, isActive } from "./labels";
 import { botState, rosterTree } from "./rosterOrder";
 import { announceBots, useBotsOverview } from "./useBots";
+import { useStickySide } from "./useStickySide";
 
+/** 举例：只给一个短名字，点了才把整句填进去（整句摆出来会抢掉输入框的视觉重心） */
 const EXAMPLES = [
-  "调研美国站露营椅市场：拉类目数据、挑 5 个竞品拆卖点，最后给我一页进场建议",
-  "把上周广告数据过一遍，找出浪费最多的词和该加价的词，整理成表",
-  "给新品「折叠收纳箱」写一套 Listing：标题、五点、后台关键词，并检查合规",
+  { name: "露营椅进场调研", goal: "调研美国站露营椅市场：拉类目数据、挑 5 个竞品拆卖点，最后给我一页进场建议" },
+  { name: "广告浪费词排查", goal: "把上周广告数据过一遍，找出浪费最多的词和该加价的词，整理成表" },
+  { name: "新品 Listing 一套", goal: "给新品「折叠收纳箱」写一套 Listing：标题、五点、后台关键词，并检查合规" },
 ];
 
 type Mat = { key: string; name: string; kind: "video" | "doc"; status: "running" | "done"; step: string;
@@ -110,11 +112,14 @@ function Composer({ roster }: { roster: Bot[] }) {
         onSubmit={() => void submit()}
         ariaLabel="目标"
       />
-      <div className="bx-examples">
-        {EXAMPLES.map((x) => (
-          <button key={x} type="button" className="bx-chip" onClick={() => setGoal(x)} title={x}>{x}</button>
-        ))}
-      </div>
+      {!goal.trim() && (
+        <div className="bx-examples">
+          <span>试试</span>
+          {EXAMPLES.map((x) => (
+            <button key={x.name} type="button" className="bx-ex" onClick={() => { setGoal(x.goal); ref.current?.focus(); }} title={x.goal}>{x.name}</button>
+          ))}
+        </div>
+      )}
       {mats.length > 0 && (
         <div className="cc-docs bx-mats">
           {mats.map((m) => (
@@ -282,6 +287,7 @@ const TAB_OF: Record<string, HomeTab> = { patrol: "patrol", sources: "sources", 
 export default function BotsHome() {
   const { missions, roster, err } = useBotsOverview(5000);
   const { role } = useAuth();
+  const side = useStickySide();
   const [persona, setPersona] = useState<Bot | null | undefined>(undefined);
   const [memBot, setMemBot] = useState<Bot | null>(null);
   const [params, setParams] = useSearchParams();
@@ -338,10 +344,11 @@ export default function BotsHome() {
           {tab === "sources" && <SourcesPanel />}
           {tab === "discuss" && <DiscussPanel roster={roster || []} />}
         </div>
-        <Card className="bx-home-side" title="此刻">
-          {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : <div className="bx-loading">读取中…</div>}
-          <div className="bw-side-quota"><QuotaList /></div>
-        </Card>
+        <aside ref={side} className="bx-home-side">
+          <Card title="此刻" desc="每家 Bot 正在做什么；点它在做的那一步直接跳过去">
+            {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : <div className="bx-loading">读取中…</div>}
+          </Card>
+        </aside>
       </div>
       {persona !== undefined && roster && <PersonaDialog bot={persona} roster={roster} onClose={() => setPersona(undefined)} />}
       {memBot && <MemoryDialog bot={memBot} onClose={() => setMemBot(null)} />}

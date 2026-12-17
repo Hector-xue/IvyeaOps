@@ -264,6 +264,8 @@ def view() -> Dict[str, Any]:
                                       "windows": [], "left_pct": None})
         # 现在全局智能体用的就是这一家命令行：浮标优先显示它（有额度时），列表里标「在用」
         row["in_use"] = bool(p and p.agent and p.agent == in_use)
+        # 额度接口读不到、跑起来却真撞上了的（比如 Grok 免费档的短时限流）：照实标出来，别显示成「有额度」
+        row["hit"] = _recent_hit(p.agent) if p and p.agent else None
         providers.append(_with_forecast(row))
     return {
         "providers": providers,
@@ -288,7 +290,16 @@ def reset_at_for_agent(agent_id: str) -> Optional[float]:
                 if float(w.get("used_pct") or 0) >= 99 and w.get("resets_at")]
         if full:
             return max(full)
-    return None
+    hit = _recent_hit(agent_id)
+    return float(hit["until"]) if hit and hit.get("until") else None
+
+
+def _recent_hit(agent_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        from app.services.agent_backends import limits
+        return limits.recent_hit(agent_id)
+    except Exception:  # noqa: BLE001 —— 读不到就不标
+        return None
 
 
 def _agent_in_use() -> str:

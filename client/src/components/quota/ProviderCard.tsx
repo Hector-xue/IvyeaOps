@@ -1,7 +1,7 @@
 /** 一家命令行的额度卡：每个窗口一条（斜纹槽 + 实心条），读不到就照实写原因和下一步。 */
 import { useState } from "react";
 import type { QuotaProvider } from "../../api/quota";
-import { ago, clock, forecastText, levelOf, money, resetIn, shortWhy, tariffText, usedText } from "./format";
+import { ago, clock, forecastText, hitText, levelOf, money, resetIn, shortWhy, tariffText, usedText } from "./format";
 import ProviderMark from "./ProviderMark";
 
 export default function ProviderCard({ p, thresholds, selected, onSelect }: {
@@ -45,6 +45,8 @@ export default function ProviderCard({ p, thresholds, selected, onSelect }: {
         );
       })}
 
+      {hitText(p) && <p className="qp-hit">{hitText(p)}</p>}
+      {p.note && <p className="qp-note muted">{p.note}</p>}
       {p.status === "no_quota" && !p.balance?.length && <p className="qp-note">{p.next_step}</p>}
       {p.status === "no_quota" && !!p.balance?.length && (
         <div className="qp-bal">

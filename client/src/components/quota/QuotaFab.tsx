@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import Icon from "../Icon";
 import type { QuotaProvider } from "../../api/quota";
-import { ago, levelOf, money, resetIn, sessionWindow, shortWhy, tariffText, tightest, usedText, weeklyWindow } from "./format";
+import { ago, forecastText, hitText, levelOf, money, resetIn, sessionWindow, shortWhy, tariffText, tightest, usedText, weeklyWindow } from "./format";
 import ProviderMark from "./ProviderMark";
 import { useAccounts } from "./useAccounts";
 import { useQuota } from "./useQuota";
@@ -138,6 +138,7 @@ export default function QuotaFab() {
                       </>
                     );
                   })()}
+                  {hitText(p) && <div className="qp-hit">{hitText(p)}</div>}
                   {p.status === "ok" && p.windows.length ? p.windows.map((w) => {
                     const wl = levelOf(w.left_pct, q.thresholds);
                     return (
@@ -145,6 +146,7 @@ export default function QuotaFab() {
                         <div className="qpop-win-top"><span>{w.label}</span><b className="qpop-pct">{usedText(w)}</b></div>
                         <div className={`qp-bar lv-${wl}`}><i style={{ width: `${Math.max(0, Math.min(100, w.used_pct))}%` }} /></div>
                         <div className="qpop-sub">剩 {Math.round(w.left_pct)}% · {resetIn(w.resets_at)}</div>
+                        {w.forecast?.enough === false && <div className="qp-forecast warn">{forecastText(w)}</div>}
                       </div>
                     );
                   }) : p.balance?.length ? <BalanceLines p={p} /> : (

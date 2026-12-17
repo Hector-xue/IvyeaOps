@@ -102,6 +102,7 @@
 /* 按量计费：余额 + 峰谷（2026-12-15） */
 .qp-bal { display: flex; flex-direction: column; gap: 4px; }
 .qp-note.muted { color: var(--x-ink-3); font-size: 12px; }
+.qp-hit { margin: 4px 0 0; padding: 5px 8px; border-radius: 6px; font-size: 12px; line-height: 1.5; color: var(--x-warn); background: color-mix(in srgb, var(--x-warn) 9%, transparent); }
 .qp-tariff::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--x-good, var(--x-data)); vertical-align: 1px; }
 .qp-tariff.is-peak::before { background: var(--x-warn); }
 .qp-absent { margin: 0; font-size: 12px; color: var(--x-ink-3); }

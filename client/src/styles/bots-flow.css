@@ -202,8 +202,8 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-lane-bd .bw-turn-live{max-height:none}
 
 /* ── 右栏 ─────────────────────────────────────────────────────────────── */
-.bw-rail{position:sticky;top:12px;display:flex;flex-direction:column;gap:0;min-width:0;border:1px solid var(--x-line);
-  border-radius:var(--x-r-card);background:var(--x-card);overflow:hidden}
+.bw-rail{position:sticky;top:var(--bx-stick,12px);max-height:var(--bx-side-h,none);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:0;min-width:0;border:1px solid var(--x-line);
+  border-radius:var(--x-r-card);background:var(--x-card);overflow-x:hidden}
 .bw-rail-sec{padding:12px 14px}
 .bw-rail-sec + .bw-rail-sec{border-top:1px solid var(--x-line)}
 .bw-rail-sec h4{display:flex;align-items:baseline;gap:6px;margin:0 0 8px;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
@@ -291,26 +291,6 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-mention-ft{padding:5px 8px 3px;border-top:1px solid var(--x-line);margin-top:2px;font-size:var(--fs-9);color:var(--t3)}
 
 /* ── 额度（竖排：此刻卡片底部 / 工作单右栏） ─────────────────────────── */
-.bw-ql h4{display:flex;align-items:baseline;gap:6px;margin:0 0 6px;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
-.bw-ql-more{margin-left:auto;font-weight:400;font-size:var(--fs-9);color:var(--t3);text-decoration:none}
-.bw-ql-more:hover{color:var(--x-brand)}
-.bw-ql ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
-.bw-ql li{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;row-gap:2px;align-items:center;padding:5px 0}
-.bw-ql li + li{border-top:1px solid var(--x-line)}
-.bw-ql-name{font-size:var(--fs-10);color:var(--t2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bw-ql li.in-use .bw-ql-name{color:var(--t);font-weight:600}
-.bw-ql-wins{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 14px}
-.bw-ql-win{display:inline-flex;align-items:center;gap:5px;font-size:var(--fs-9);font-variant-numeric:tabular-nums;white-space:nowrap}
-.bw-ql-win em{font-style:normal;color:var(--t3)}
-.bw-ql-win b{font-weight:500;color:var(--t2)}
-.bw-ql-bar{display:inline-block;width:32px;height:4px;border-radius:2px;background:var(--x-line-2);overflow:hidden}
-.bw-ql-bar i{display:block;height:100%;border-radius:2px;background:var(--x-good)}
-.bw-ql-win.warn .bw-ql-bar i{background:var(--x-warn)}
-.bw-ql-win.warn b{color:var(--x-warn)}
-.bw-ql-win.bad .bw-ql-bar i{background:var(--x-bad)}
-.bw-ql-win.bad b{color:var(--x-bad)}
-.bw-side-quota{margin-top:14px;padding-top:12px;border-top:1px solid var(--x-line)}
-.bw-side-quota:empty{display:none}
 .bw-rail-sec:empty{display:none}
 
 /* ── 分身编辑 ─────────────────────────────────────────────────────────── */
@@ -341,21 +321,8 @@ i.del{font-style:normal;color:var(--x-bad)}
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
 .bxs-mission.warn{box-shadow:inset 2px 0 0 var(--x-warn)}
 .bxs-mission.bad .bxs-m-title{color:var(--x-bad)}
-.ic.bxs-bot-mark{position:relative;display:inline-grid;place-items:center}
-.bxs-bot-dot{position:absolute;right:-2px;bottom:-2px;width:7px;height:7px;border-radius:50%;background:var(--x-line-2);box-shadow:0 0 0 1.5px var(--x-card)}
-.bxs-bot-dot.idle{background:var(--x-good)}
-.bxs-bot-dot.busy{background:var(--x-info);animation:bxs-pulse 1.6s ease-in-out infinite}
-.bxs-bot-dot.bad{background:var(--x-bad)}
-/* 主题皮肤的 .ni 规则带 html[data-skin] 前缀，缩进要比它更具体 */
-.bxs .ni.bxs-bot.sub{padding-left:30px}
-/* 名册行：名字完整显示，右边的「此刻在做的那一步」窄了就截断（以前反过来，名字被截成「Claude C…」） */
-.bxs-bot .ni-label{flex:0 1 auto;min-width:3.5em}
-.bxs-bot .bxs-state{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
 /* 汇报放进两栏后不再自己限宽 */
 .bw-flow > .bx-report{max-width:none;min-width:0}
-.bxs-bot.off{opacity:.55}
-/* (宽度见上面「名册行」那条) */
-.bxs-bot.busy .bxs-state{color:var(--x-info);font-family:var(--mono,ui-monospace,monospace)}
 
 /* 名册表（能力市场）里的头像列 */
 .bxr-bot{display:inline-flex;align-items:flex-start;gap:9px}
@@ -364,7 +331,7 @@ i.del{font-style:normal;color:var(--x-bad)}
 /* ── 窄屏 ─────────────────────────────────────────────────────────────── */
 @media (max-width:1100px){
   .bw-flow.has-rail{grid-template-columns:minmax(0,1fr)}
-  .bw-rail{position:static}
+  .bw-rail{position:static;max-height:none;overflow:visible}
 }
 @media (max-width:760px){
   .bw-mode{display:none}
@@ -387,7 +354,7 @@ i.del{font-style:normal;color:var(--x-bad)}
   .bw-pd-tpls{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){
-  .bw-spin,.bw-caret,.bw-hub.live .bw-orb::after,.bxs-bot-dot.busy{animation:none}
+  .bw-spin,.bw-caret,.bw-hub.live .bw-orb::after{animation:none}
 }
 /* 插话框只要一行高（全局 textarea 有 64px 的最小高度） */
 .bw-steer .bw-mention textarea{min-height:38px}

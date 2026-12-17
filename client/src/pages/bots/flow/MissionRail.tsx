@@ -1,22 +1,25 @@
 /**
- * 工作单右栏：等你处理的、改动（代码卡的真 diff 统计，点文件进那张卡看差异）、产出文件（点开预览）、用量、各家额度。
+ * 工作单右栏：等你处理的、改动（代码卡的真 diff 统计，点文件进那张卡看差异）、产出文件（点开预览）、用量。
+ * 钉在页头下面、自己滚（useStickySide 量好高度交给 railRef）。各家额度不在这里放：右下角的额度浮标全站都有，
+ * 点开就是完整的那份，这里再放一份只是重复。
  */
 import Icon from "../../../components/Icon";
 import { fmtSize } from "../../../components/preview/ArtifactDrawer";
 import { openArtifact } from "../../../lib/artifactPreview";
 import { cardFilePreview, cardFileRawUrl, type Mission } from "../../../api/bots";
-import QuotaList from "../QuotaList";
 import { NEEDS_LABEL, duration } from "../labels";
 import { changes, outputs } from "./model";
 
-export default function MissionRail({ mission, onOpen }: { mission: Mission; onOpen: (cid: string) => void }) {
+export default function MissionRail({ mission, onOpen, railRef }: {
+  mission: Mission; onOpen: (cid: string) => void; railRef?: (el: HTMLElement | null) => void;
+}) {
   const ch = changes(mission);
   const outs = outputs(mission);
   const needs = mission.cards.filter((c) => c.status === "needs_you");
   const usd = mission.cards.reduce((n, c) => n + (c.cost_usd || 0), 0);
   const cny = mission.cards.reduce((n, c) => n + (c.cost_cny || 0), 0);
   return (
-    <aside className="bw-rail" aria-label="改动和产出">
+    <aside ref={railRef} className="bw-rail" aria-label="改动和产出">
       {needs.length > 0 && (
         <section className="bw-rail-sec warn">
           <h4>等你<em>{needs.length}</em></h4>
@@ -81,7 +84,6 @@ export default function MissionRail({ mission, onOpen }: { mission: Mission; onO
           )}
         </dl>
       </section>
-      <div className="bw-rail-sec"><QuotaList /></div>
     </aside>
   );
 }

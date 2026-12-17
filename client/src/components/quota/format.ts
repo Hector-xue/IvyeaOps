@@ -28,6 +28,14 @@ export function clock(ts: number | null | undefined): string {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** 「刚撞过」：额度接口显示有余量、真跑却被拦了的那一次。「12:09 真跑时撞上了免费档短时限流 · 约 12:11 恢复」 */
+export function hitText(p: QuotaProvider): string {
+  const h = p.hit;
+  if (!h) return "";
+  const hm = (ts: number) => clock(ts).slice(6);
+  return `${hm(h.at)} 真跑时${h.what}` + (h.until ? ` · 约 ${hm(h.until)} 恢复` : "");
+}
+
 export function ago(ts: number | null | undefined, now = Date.now() / 1000): string {
   if (!ts) return "还没读过";
   const s = Math.max(0, Math.round(now - ts));

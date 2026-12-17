@@ -14,13 +14,23 @@
   ``~/.grok/config.toml``；``grok mcp list`` 一行一个「名: 地址」。
 - 无人值守：``--always-approve``（不然一问权限就卡住）；只读任务另加 ``--sandbox enabled``。
 - ``--no-memory``：ops 的活不往它的跨会话记忆里写（记忆走 ops 共享层）。
+- **免费档的短时限流**（2026-12-17 实测）：计费接口（「AI 额度」读的那个）只报周额度（当时 3%，撞上之后也不变），
+  但免费档另有一个读不到的限制：连着两次调用第二次就回
+  「You’ve reached your free Grok Build usage limit for now」，轻度用时约 1.5 分钟放行，连着用狠了能挡 6 分钟以上（每次调用自带约 1.7 万 token 的
+  系统提示，撞得很快；长提示词还会答到一半被掐断）。所以：纯写字 / 看图（没有副作用）撞上了就等一会儿整段重跑
+  （:data:`BURST_WAITS`）；带工具的活只有还没干出任何东西才重跑（干到一半的可能已经改了文件，任务台也已经把半截话推出去了），
+  照「撞上限」抛，带上约 2 分钟后的重置时间，Bot 会到点自动接着做。
+- 它的报错前面常带一行「Hooks loaded with 2 errors…」（它自己的钩子配置），和失败原因无关，去掉再给人看。
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
@@ -52,6 +62,20 @@ _CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissi
                      questions=False, rewind=False, inject=False, native_skills=False)
 _ALLOW_ENV = ("XAI_API_KEY", "GROK_API_KEY")
 _TEXT_RULES = "你是文本生成引擎。直接输出成品，不要创建文件、不要运行命令、不要写计划，也不要先说你打算怎么做。"
+
+#: 免费档短时限流的原文（和周额度用完不是一回事：等一两分钟就放行）
+_BURST = re.compile(r"usage limit for now", re.I)
+#: 撞上短时限流后重跑前等几秒。只等一次：轻度用的时候约 1.5 分钟放行（等一次就过）；
+#: 连着用狠了会一挡就是好几分钟（实测 6 分钟以上），再多等只是拖着 —— 不如早点抛出去，让 Bot 换一家、任务台到点续跑
+BURST_WAITS = (60.0,)
+#: 重跑也没过：告诉上层大约多久以后再来
+BURST_RESET_S = 120.0
+#: 和失败原因无关的噪音行（它自己的钩子配置报的）
+_NOISE = re.compile(r"^\s*Hooks loaded with \d+ errors?.*$", re.I | re.M)
+
+
+def _clean(detail: str) -> str:
+    return _NOISE.sub("", detail or "").strip()
 
 
 def _home() -> Path:
@@ -156,10 +180,24 @@ class _Events:
             self.error = str(ev.get("message") or ev.get("error") or "未知错误")
         return None
 
+    def detail(self, run: CliRun) -> str:
+        return _clean(self.error) or _clean(run.stderr.strip()[-400:]) or f"退出码 {run.returncode}"
+
+    def burst(self, run: CliRun) -> bool:
+        """撞的是免费档的短时限流（不是周额度用完）。"""
+        return not self.ok and bool(_BURST.search(self.detail(run)))
+
+    def untouched(self) -> bool:
+        """还什么都没干（没说话、没调工具）：整段重跑不会重复做事。"""
+        return not self.events and not self.messages and not self._pending.strip()
+
     def raise_if_failed(self, run: CliRun) -> None:
         if self.ok:
             return
-        detail = self.error or run.stderr.strip()[-400:] or f"退出码 {run.returncode}"
+        detail = self.detail(run)
+        if self.burst(run):
+            raise limits.limit_error(AGENT_ID, "Grok", "免费档一两分钟内只放一两次调用，和「AI 额度」里的周额度是两回事",
+                                     resets_at=time.time() + BURST_RESET_S, what="免费档短时限流撞上了")
         if limits.looks_like_limit(detail) or "credits" in detail.lower():
             raise limits.limit_error(AGENT_ID, "Grok", detail[:200])
         low = detail.lower()
@@ -204,7 +242,30 @@ class GrokBackend:
         return binary
 
     async def _run(self, prompt: str, *, cwd: str, timeout: float, extra: list[str], rules: str = "",
-                   on_progress: Optional[ProgressFn] = None) -> _Events:
+                   on_progress: Optional[ProgressFn] = None, rerun_ok: bool = False) -> _Events:
+        """跑一次；撞上免费档短时限流就等一会儿整段重跑（最多 :data:`BURST_WAITS` 次，不超过总时限）。
+
+        ``rerun_ok``：这次活没有副作用（写字、看图），答到一半被掐断也能整段重来；否则只有还没干出东西才重跑。
+        """
+        deadline = time.monotonic() + timeout
+        for wait in (*BURST_WAITS, None):
+            left = deadline - time.monotonic()
+            run, ev = await self._run_once(prompt, cwd=cwd, timeout=max(30.0, left), extra=extra, rules=rules,
+                                           on_progress=on_progress)
+            if ev.ok:
+                limits.clear_hit(AGENT_ID)
+                return ev
+            if (wait is None or not ev.burst(run) or not (rerun_ok or ev.untouched())
+                    or deadline - time.monotonic() < wait + 60):
+                break
+            logger.info("Grok 免费档短时限流，%d 秒后重跑", int(wait))
+            report_progress(on_progress, "step", f"Grok 免费档限流了，{int(wait)} 秒后自动再试…")
+            await asyncio.sleep(wait)
+        ev.raise_if_failed(run)
+        return ev
+
+    async def _run_once(self, prompt: str, *, cwd: str, timeout: float, extra: list[str], rules: str,
+                        on_progress: Optional[ProgressFn]) -> tuple[CliRun, _Events]:
         binary = self._binary()
         brief = Path(cwd) / ".ivyea-prompt.md"
         brief.write_text(prompt, encoding="utf-8")
@@ -225,15 +286,14 @@ class GrokBackend:
                 steps.relay(on_progress, ev.events[seen:], cwd=cwd, legacy=_legacy)
         finally:
             brief.unlink(missing_ok=True)
-        ev.raise_if_failed(run)
-        return ev
+        return run, ev
 
     async def generate(self, req: TextRequest) -> AsyncIterator[str]:
         from .context import with_knowledge
         prompt = await with_knowledge(req)
         rules = "\n".join(x for x in (_TEXT_RULES, req.system) if x)
         with tempfile.TemporaryDirectory(prefix="ivyea-grok-") as cwd:
-            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, rules=rules,
+            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, rules=rules, rerun_ok=True,
                                  extra=["--sandbox", "enabled", "--disable-web-search", "--no-subagents"])
         text = ev.answer()
         if text:
@@ -250,7 +310,7 @@ class GrokBackend:
                       f"{listing}\n\n问题：{req.prompt}")
             if observed is not None:
                 observed.update({"tier": 1, "by": self.label})
-            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout,
+            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, rerun_ok=True,
                                  rules="不要创建或修改任何文件，最后只给答案。",
                                  extra=["--sandbox", "enabled", "--always-approve", "--disable-web-search"])
         text = ev.answer()

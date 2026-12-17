@@ -187,6 +187,8 @@ export type Mission = {
   external?: boolean;
   /** 派活前先给你看要发给智能体的话 */
   confirm_prompts?: boolean;
+  /** 拆完直接开始（不停在白板等你确认） */
+  auto_start?: boolean;
   /** 从任务来源进来的 */
   source?: { id: string; kind: string; ref: string; url: string } | null;
 };

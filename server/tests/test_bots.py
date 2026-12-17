@@ -646,3 +646,38 @@ def test_marker_parsers():
     assert prompts.parse_ask("普通结果") is None
     assert len(prompts.parse_split('[[SPLIT]]{"cards": [{"title": "a"}, {"title": "b"}]}')) == 2
     assert prompts.parse_judge('{"winner": "x", "pass": true}', ["a"]) is None
+
+
+def test_plan_switches_writer_when_global_agent_hits_limit(fake, monkeypatch):
+    """全局那家拆任务时撞上限（2026-12-17 Grok 免费档）：换下一家接着拆，工作单照样拆好，动态里写清换了谁。"""
+    fake.plan = _plan({"key": "c1", "title": "拉市场数据", "bot": "ops", "tool": "market_x", "args": {}, "accept": ["有月销"]})
+    asked: list[str] = []
+    plain = fake.generate
+
+    async def gen(bot, system, prompt, timeout=0):
+        asked.append(bot)
+        if bot == "ivyea":
+            raise AgentError("ivyea", "IvyeaAgent 的额度用完了", kind="limit")
+        return await plain(bot, system, prompt, timeout)
+    monkeypatch.setattr(runner, "generate", gen)
+
+    async def go():
+        m = await service.create("调研露营椅市场", OWNER)
+        return await _until(m["id"], lambda x: x["status"] in ("draft", "failed"))
+    m = asyncio.run(go())
+    assert m["status"] == "draft" and len(m["cards"]) == 1
+    assert asked == ["ivyea", "claude"]
+    texts = [e["text"] for e in store.events(m["id"])]
+    assert "ivyea 额度用完了，换一家" in texts and "claude 正在拆任务…" in texts
+
+
+def test_plan_does_not_switch_on_plain_errors(fake, monkeypatch):
+    async def gen(bot, system, prompt, timeout=0):
+        raise AgentError(bot, f"{bot} 出错了", kind="failed")
+    monkeypatch.setattr(runner, "generate", gen)
+
+    async def go():
+        m = await service.create("调研露营椅市场", OWNER)
+        return await _until(m["id"], lambda x: x["status"] in ("draft", "failed"))
+    m = asyncio.run(go())
+    assert m["status"] == "failed" and "ivyea 出错了" in m["error"]
