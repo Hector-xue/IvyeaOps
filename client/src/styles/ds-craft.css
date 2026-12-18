@@ -2476,6 +2476,11 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
    现在一条一个胶囊、单行、放不下就横向滑。 */
 .mt-alerts { margin: -6px 0 12px; gap: 10px; }
 .mt-alerts-track { flex-wrap: nowrap; gap: 6px; padding: 1px; }
+/* 后台每日记录的开关：钉在异动栏最右，胶囊再多也不被挤走 */
+.mt-alerts-switch { margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--x-ink-3); white-space: nowrap; }
+.mt-alerts-switch .off { color: var(--x-warn); }
+.mt-alerts.empty { flex-wrap: wrap; row-gap: 6px; }
+.mt-alerts.empty .mt-alerts-none { min-width: 0; }
 .mt-alert {
   flex-direction: row; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 999px;
   box-shadow: none; white-space: nowrap;

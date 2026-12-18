@@ -118,6 +118,23 @@ export async function fetchAlerts(dataSource: DataSourceId = "sorftime"): Promis
   return r.json();
 }
 
+/** 后台每日记录（ASIN 监控 + 大盘）开没开。手动刷新不受它管。 */
+export async function getAutoRecord(): Promise<{ enabled: boolean }> {
+  const r = await fetch("/api/home/auto-record", { credentials: "include" });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+export async function setAutoRecord(enabled: boolean): Promise<{ enabled: boolean }> {
+  const r = await fetch("/api/home/auto-record", {
+    method: "PUT", credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
 // ── Category dashboard ────────────────────────────────────────────────────────
 
 export interface CategoryProduct {

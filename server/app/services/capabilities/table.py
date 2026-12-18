@@ -370,6 +370,8 @@ POST /api/home/market-watch | home.add_market_watch | R2 | 关注大盘 | 加一
 DELETE /api/home/market-watch/{mid} | home.remove_market_watch | R2 | 取消关注大盘 | 取消大盘关注
 GET /api/home/market-series | home.market_series | R0 | 大盘趋势 | 大盘的历史曲线
 POST /api/home/market-record | home.market_record | R1 | 记录大盘 | 立刻给所有关注的大盘记一笔 | L
+GET /api/home/auto-record | home.auto_record | R0 | 每日自动记录开关 | 后台每天给监控的 ASIN 和大盘记一笔，开着没有
+PUT /api/home/auto-record | home.set_auto_record | R2 | 开关每日自动记录 | 停掉或恢复后台每天的自动拉数（手动刷新不受影响）
 POST /api/home/market-daily-backfill | home.market_daily_backfill | R1 | 补大盘日数据 | 补最近 31 天以内的日销量 | L
 POST /api/home/market-backfill | home.market_backfill | R1 | 补大盘历史 | 补大盘历史数据 | L
 GET /api/home/keywords | home.keywords | R0 | 监控关键词 | 已关注的关键词

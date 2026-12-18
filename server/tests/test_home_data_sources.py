@@ -293,3 +293,45 @@ def test_manual_record_under_another_source_keeps_recording_daily(tmp_path, monk
     asyncio.run(watch_market.run_due_recordings())                        # 后台每日循环
     assert ("B07XNTHHBP", "sellersprite") in recorded and ("yoga mat", "sellersprite") in recorded
     assert len(home.list_watch("sorftime", _user="t")) == 1 and len(home.list_market_watch("sorftime", _user="t")) == 1
+
+
+def test_auto_record_switch_pauses_only_the_background_loop(tmp_path, monkeypatch):
+    """关掉「每日自动记录」：后台循环一次都不拉；人点的「立即记录」照常拉。"""
+    from app.core import hub_settings
+    from app.services.watchlist import auto_record
+    _use_temp_home_db(tmp_path, monkeypatch)
+    saved: dict = {}
+    monkeypatch.setattr(hub_settings, "get", lambda k, d=None: saved.get(k, hub_settings._DEFAULTS.get(k, d)))
+    monkeypatch.setattr(hub_settings, "save", lambda u: saved.update(u) or saved)
+    recorded: list[tuple] = []
+
+    async def rec_asin(asin, marketplace, data_source="sorftime"):
+        recorded.append((asin, data_source))
+        return True
+
+    async def rec_market(query, marketplace, data_source="sorftime"):
+        recorded.append((query, data_source))
+        return True
+    monkeypatch.setattr(watch_asins, "record_asin_one", rec_asin)
+    monkeypatch.setattr(watch_market, "record_market_one", rec_market)
+    home.add_watch(home.WatchIn(asin="B07XNTHHBP", marketplace="US", kind="competitor", data_source="sorftime"), _user="t")
+    asyncio.run(home.add_market_watch(home.MarketWatchIn(query="yoga mat", marketplace="US", data_source="sorftime"), _user="t"))
+
+    assert home.get_auto_record(_user="t") == {"enabled": True}          # 默认开 = 老行为
+    assert home.put_auto_record(home.AutoRecordIn(enabled=False), _user="t") == {"enabled": False}
+    assert auto_record.enabled() is False
+
+    recorded.clear()
+    summary = asyncio.run(watch_market.run_due_recordings())               # 后台每日循环
+    assert recorded == [] and summary["paused"] is True
+
+    asyncio.run(watch_market.run_due_recordings("sorftime"))              # 手动「立即记录」
+    assert ("B07XNTHHBP", "sorftime") in recorded
+
+    home.put_auto_record(home.AutoRecordIn(enabled=True), _user="t")
+    recorded.clear()
+    with store.connect() as conn:                                          # 今天的点删掉，后台才会再记
+        conn.execute("DELETE FROM home_snapshot")
+        conn.execute("DELETE FROM home_market_snapshot")
+    asyncio.run(watch_market.run_due_recordings())
+    assert ("B07XNTHHBP", "sorftime") in recorded and ("yoga mat", "sorftime") in recorded

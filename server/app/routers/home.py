@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.core.security import require_user
-from app.services.watchlist import asins, category as category_svc, keywords, market
+from app.services.watchlist import asins, auto_record, category as category_svc, keywords, market
 
 router = APIRouter()
 
@@ -115,6 +115,24 @@ def market_series(
     _user: str = Depends(require_user),
 ) -> dict:
     return market.market_series(query, marketplace, data_source)
+
+
+class AutoRecordIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/auto-record")
+def get_auto_record(_user: str = Depends(require_user)) -> dict:
+    """后台每日记录（ASIN 监控 + 大盘）开没开。"""
+    return {"enabled": auto_record.enabled()}
+
+
+@router.put("/auto-record")
+def put_auto_record(body: AutoRecordIn, _user: str = Depends(require_user)) -> dict:
+    """开 / 关后台每日记录。清单谁都能加，停不停它也一样谁都能点。"""
+    from app.services import automation_steps
+    automation_steps.invalidate()           # 自动化页「ASIN 异动」的状态跟着变
+    return {"enabled": auto_record.set_enabled(body.enabled)}
 
 
 @router.post("/market-record")

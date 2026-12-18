@@ -80,6 +80,19 @@ def test_flag_step_toggles_setting_and_remembers_stopped():
     assert _by(auto.overview(force=True))["lx_advisory"]["state"] == "stopped"
 
 
+def test_asin_alert_toggle_is_the_dashboard_auto_record_switch():
+    """ASIN 异动的开关就是市场看板「异动」栏上那个：同一个设置，默认开（老用户照旧每天记）。"""
+    assert hs.load()["watch_auto_record"] is True
+    v = _by(auto.overview(force=True))["asin_alert"]
+    assert v["state"] == "normal" and v["toggle"] is True
+    auto.set_enabled("asin_alert", False, principal="admin@x")
+    assert hs.load()["watch_auto_record"] is False
+    v = _by(auto.overview(force=True))["asin_alert"]
+    assert v["state"] == "stopped" and "全部刷新" in v["note"]
+    auto.set_enabled("asin_alert", True, principal="admin@x")
+    assert hs.load()["watch_auto_record"] is True
+
+
 def test_mode_only_for_write_steps_and_reenable_resets_to_trial():
     with pytest.raises(auto.StepError):
         auto.set_mode("ad_patrol", "normal")

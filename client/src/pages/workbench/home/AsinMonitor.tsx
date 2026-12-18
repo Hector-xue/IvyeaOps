@@ -9,6 +9,7 @@ import AsinTable, { type AsinState } from "./AsinTable";
 import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
+import { useAutoRecord } from "./useAutoRecord";
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 
@@ -36,6 +37,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   const [refreshing, setRefreshing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const notify = useToast();
+  const autoRecord = useAutoRecord();
 
   // 自定义源也要写对名字（以前只认两家，其它一律写成 Sorftime）
   const sourceName = dataSourceMeta(dataSource).name;
@@ -135,7 +137,14 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
               <span className="ads-asof">{items.length} 个</span>
             </div>
             <div className="dsx-toolbar-end">
-              <span className="ads-asof am-hint">打开页面看的是缓存，不耗配额<InfoTip>点「全部刷新」或卡片上的刷新才实时拉取：每个 ASIN 消耗 1 次 {sourceName} 调用。</InfoTip></span>
+              <span className="ads-asof am-hint">
+                {autoRecord === null ? "打开页面看的是缓存" : autoRecord ? "后台每天自动记一次" : "自动记录已关，只在手动刷新时拉"}
+                <InfoTip>
+                  打开页面只读缓存，不花调用；点「全部刷新」或卡片上的刷新才实时拉取，每个 ASIN 1 次 {sourceName} 调用。
+                  {autoRecord === false ? "后台每日自动记录已关，要打开在上方「异动」栏右边。"
+                    : "后台每天还会给每个 ASIN 自动记一笔（同样每个 1 次调用），不需要时在上方「异动」栏右边关掉。"}
+                </InfoTip>
+              </span>
               <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : "全部刷新"}</Button>
             </div>
           </div>

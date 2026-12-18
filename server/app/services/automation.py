@@ -277,7 +277,7 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
     v: Dict[str, Any] = {
         "id": sid, "lane": step["lane"], "kind": k, "name": step["name"], "desc": step["desc"], "writes": bool(step.get("writes")),
         "link": step.get("link", ""), "when": step.get("when") or (step.get("template") or {}).get("when", ""), "cron": "",
-        "done": None, "pending": 0, "last_at": 0.0, "note": "", "blocked": "", "toggle": k in ("schedule", "flag", "neg"),
+        "done": None, "pending": 0, "last_at": 0.0, "note": "", "blocked": "", "toggle": k in ("schedule", "flag", "neg", "watch"),
         "mode": None, "runs": [], "last": None, "running": False, "progress": "", "runnable": False, "task_id": "",
     }
     missing = [c for c in step.get("requires", []) if conns.get(c) == "off"]
@@ -345,8 +345,11 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
             v["note"] = ("领星执行档位是「逐项确认」，自动确认会被挡住，工单仍然等你点。"
                          "要真的自动执行，到 系统配置 → 领星 → 高级设置 把档位切到「自主执行」。")
     elif k == "watch":
-        enabled = not missing
-        v["state"] = "normal" if enabled else "off"
+        from app.services.watchlist import auto_record
+        enabled = not missing and auto_record.enabled()
+        v["state"] = "normal" if enabled else ("stopped" if not missing else "off")
+        if v["state"] == "stopped":
+            v["note"] = "后台每日记录关着：不再自动拉数，看板上点「全部刷新」「立即记录」照常能拉。"
         n = len(ctx["alerts"])
         own = sum(1 for a in ctx["alerts"] if a.get("level") == "warn")
         v["last_at"] = max((float(a.get("ts") or 0) / 1000 for a in ctx["alerts"]), default=0.0)
@@ -634,10 +637,11 @@ def set_enabled(step_id: str, enabled: bool, principal: str, role: str = "admin"
     step = STEP_BY_ID.get(step_id)
     if not step:
         raise KeyError(step_id)
-    if step["kind"] == "watch":
-        raise StepError("这一项没有开关：市场看板里监控了 ASIN，它就一直在记")
     if enabled:
         _check_ready(step)
+    if step["kind"] == "watch":                    # 就是市场看板「异动」栏上那个开关
+        from app.services.watchlist import auto_record
+        auto_record.set_enabled(enabled)
     if step["kind"] == "schedule":
         t = _task_for(step, _schedule_tasks())
         if t:

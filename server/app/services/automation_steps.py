@@ -29,7 +29,7 @@ def _t(name: str, cron: str, when: str) -> Dict[str, str]:
     return {"name": name, "cron": cron, "when": when, "prompt": f"（内置环节：{name}，由 IvyeaOps 取数计算，不用提示词）"}
 
 
-# kind: schedule（定时跑的引擎）/ flag（内置开关）/ watch（常驻监控，只展示）/ neg（否词周清理）
+# kind: schedule（定时跑的引擎）/ flag（内置开关）/ watch（常驻监控，开关是看板的后台每日记录）/ neg（否词周清理）
 STEPS: List[Dict[str, Any]] = [
     {"id": "category_scan", "lane": "market", "kind": "schedule", "name": "每日类目机会扫描",
      "desc": "从监控关键词拓展，找搜索在涨、门槛不高的词，和评论很少却卖起来的新面孔。", "requires": ["ai", "market"],
@@ -41,7 +41,8 @@ STEPS: List[Dict[str, Any]] = [
      "desc": "自己的标题、主图、价格、评分、排名和上次比有没有变。", "requires": ["market"],
      "template": _t("自有 Listing 变动监控", "0 10 * * *", "每天 10:00")},
     {"id": "asin_alert", "lane": "market", "kind": "watch", "name": "ASIN 异动",
-     "desc": "监控的 ASIN 价格、排名、评分、评论数变了就记下来。", "requires": ["market"], "link": "/dashboard"},
+     "desc": "每天给市场看板里监控的 ASIN 和大盘记一笔，价格、排名、评分、评论数变了就提出来。不用 AI，每项每天花 1 次数据源调用。",
+     "requires": ["market"], "link": "/dashboard", "when": "每天"},
     {"id": "ad_patrol", "lane": "ads", "kind": "schedule", "name": "每日广告巡检",
      "desc": "ACOS 破位、有花费零成交、预算见底的活动，和烧钱不出单的搜索词，直接建工单。", "requires": ["lingxing"],
      "template": _t("每日广告巡检", "0 9 * * *", "每天 09:00")},
