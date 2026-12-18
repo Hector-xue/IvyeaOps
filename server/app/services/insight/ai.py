@@ -49,6 +49,15 @@ async def interpret(task: str, structure: str, facts: Dict[str, Any], *, limit: 
         return {"text": "", "provider": None, "error": str(exc)[:300] or type(exc).__name__}
 
 
+async def preflight(agent: str = "", timeout: float = 120.0) -> Optional[str]:
+    """先问一句最小的话，确认这份报告要用的 AI 现在答得上来。答不上返回原因，答得上返回 None。
+
+    给「没有 AI 就不成立」的报告（产品定义）在**扣数据源点数之前**用：2026-12-17 实跑两次都是先扣了 38 点，
+    才发现全局智能体余额不足（402）/ Codex 额度用完。花一句话的 token，换不白扣点。"""
+    res = await structured("连通检查。", '{"ok": true}', {"q": "回 ok"}, agent=agent, timeout=timeout)
+    return None if res.get("data") is not None else (res.get("error") or "AI 没回")
+
+
 async def structured(task: str, schema_hint: str, payload: Dict[str, Any], *, agent: str = "",
                      timeout: float = AI_TIMEOUT_S) -> Dict[str, Any]:
     """要 AI 回一段 JSON（评论打标签、Listing 改写、产品画像）。返回 {data, provider, error}；解析不了算失败。"""

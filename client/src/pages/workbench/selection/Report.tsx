@@ -1,6 +1,7 @@
 /* 一份选品评估报告：结论 → 红线 → 五维评分 → AI 解读 → SOP 逐步的数据和图 → 数据声明。
    所有数字都来自后端 result（程序算好的），这里只负责摆放。 */
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button, Card, InfoTip, Meter, Notice, Pill, ProductCell, StatGroup } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import { MarkdownReport } from "../../../lib/reportFormat";
@@ -68,6 +69,13 @@ function Head({ job, r, onBack }: { job: JobFull; r: SelectionResult; onBack: ()
           <span className="dsx-num">{total ?? "—"}</span>
           <small>总分</small>
         </div>
+      </div>
+      <div className="sel-head-next">
+        <span className="sel-muted">这个类目值得做，下一步定规格：</span>
+        <Link className="dsx-btn ghost sm" to={`/tools?spec=${encodeURIComponent(r.input.node_id)}&site=${encodeURIComponent(r.input.site)}`}
+              title="去「专项分析 → 产品定义」：头部商品逐个读参数，看哪个规格段卖得好、差评集中在哪个参数">
+          <Icon name="an-spec" size={14} />按规格深挖这个类目
+        </Link>
       </div>
       <div className="sel-head-foot">
         <StepDots steps={job.steps} />

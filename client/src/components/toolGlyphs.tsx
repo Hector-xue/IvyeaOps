@@ -115,3 +115,13 @@ export const HistoryGlyph = glyph("history", [
   { d: "M3.5 3.5v5h5" },
   { d: "M12 7.5V12l3 2", accent: true },
 ]);
+
+/** 产品定义（规格级选品）：三根参数刻度，各定在一个位置；选中的那一档走强调色。 */
+export const SpecGlyph = glyph("spec", [
+  { d: "M4 6h2M10 6h10" },          // 刻度在旋钮处断开，空心旋钮里不穿线
+  { d: "M4 12h9M17 12h3" },
+  { d: "M4 18h5M13 18h7" },
+  { c: [8, 6, 2] },
+  { c: [15, 12, 2], accent: true },
+  { c: [11, 18, 2] },
+]);

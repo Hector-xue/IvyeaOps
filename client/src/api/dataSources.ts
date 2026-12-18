@@ -1,6 +1,6 @@
 import { api } from "./client";
 
-// 自定义 MCP 数据源的增删改 / 探测 / 试跑。
+// 自定义数据源（MCP / REST）的增删改 / 探测 / 试跑，以及数据仓。
 // 内置三家（Sorftime / 卖家精灵 / SIF）不走这里，它们的 key 仍在 settings.ts。
 
 export type AuthMode = "auto" | "none" | "query" | "header" | "bearer" | "oauth";
@@ -20,7 +20,8 @@ export type CustomDataSource = {
   id: string;
   name: string;
   enabled: boolean;
-  transport: "http" | "sse";
+  /** http / sse = MCP；rest = 普通 HTTP+JSON 接口（含自建数据网关），能力里的「工具」写成请求行 GET /路径 */
+  transport: "http" | "sse" | "rest";
   url: string;
   auth: { mode: AuthMode; name: string; value: string; value_set?: boolean };
   headers: Record<string, string>;
@@ -166,3 +167,20 @@ export const SOURCE_PRESETS: {
     note: "Helium 10 官方 MCP。用 Helium 10 账号登录授权，不需要密钥；需要 Diamond 及以上套餐。登录后点「自动配置」，按它实际提供的工具对接。",
   },
 ];
+
+
+// ── 数据仓（services/warehouse）：有效期内同样的查询复用已取的数据、不再扣点 ──────────
+export interface WarehouseStat { source: string; hits: number; fetches: number; saved: number; entries: number; bytes: number }
+export interface WarehouseInfo { enabled: boolean; stats: WarehouseStat[]; ttl: { source: string; tool: string; days: number }[] }
+
+export async function warehouseInfo(): Promise<WarehouseInfo> {
+  return (await api.get("/data-sources/warehouse")).data;
+}
+
+export async function warehouseSwitch(enabled: boolean): Promise<boolean> {
+  return (await api.post("/data-sources/warehouse", { enabled })).data.enabled;
+}
+
+export async function warehouseClear(): Promise<number> {
+  return (await api.delete("/data-sources/warehouse")).data.cleared;
+}

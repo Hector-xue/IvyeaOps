@@ -8,7 +8,7 @@ import {
 import { loadCustomDataSources } from "../../../lib/dataSource";
 import { errText } from "../../../lib/errText";
 
-// 自定义 MCP 数据源的配置界面。
+// 自定义数据源（MCP / REST）的配置界面。REST 没有工具清单，不走「自动配置」：每项能力填请求行，再按真实返回认字段。
 //
 // 默认动线只有两步：**填端点和密钥 → 点「自动配置」**。
 //
@@ -166,7 +166,8 @@ export default function CustomDataSources() {
         <div>
           <div className="hs-section-title">自定义数据源</div>
           <div className="hs-section-desc">
-            接自己的 MCP 数据源：填端点和密钥，点「自动配置」，剩下的交给它自己探测。
+            接自己的 MCP 数据源：填端点和密钥，点「自动配置」，剩下的交给它自己探测；
+            普通 REST 接口（包括自建的数据网关）选「REST 接口」，按能力填请求，字段照样自动认。
             配好后就出现在首页 / 市场调研 / 打法推荐的数据源下拉里，和内置三家并列
             —— 内置的 Sorftime / SIF / 卖家精灵不受影响。
           </div>
@@ -263,6 +264,13 @@ function Editor({ value, onChange, onSaved, onCancel }: {
   };
   const preset = SOURCE_PRESETS.find((x) => x.url === value.url.trim());
   const isOAuth = value.auth.mode === "oauth";
+  // REST 接口（transport=rest）：没有工具清单，不能「自动配置」；每项能力填请求行，再让系统按真实返回认字段
+  const isRest = value.transport === "rest";
+  const setKind = (rest: boolean) => {
+    onChange({ ...value, transport: rest ? "rest" : "http",
+               auth: rest && value.auth.mode === "oauth" ? { ...value.auth, mode: "auto" } : value.auth });
+    if (rest) setAdvanced(true);
+  };
 
   // 登录状态：只有 OAuth 源才查。登录窗口完成后会 postMessage 回来，收到就刷新并直接跑自动配置
   const [oauth, setOauth] = useState<OAuthStatus | null>(null);
@@ -344,11 +352,11 @@ function Editor({ value, onChange, onSaved, onCancel }: {
 
   const toolNames = (probe?.tools || []).map((t) => t.name);
   // 只认端点。id 是自动填的，别再拿它挡住这个按钮。
-  const canAuto = !!value.url.trim() && (!isOAuth || !!oauth?.connected);
+  const canAuto = !isRest && !!value.url.trim() && (!isOAuth || !!oauth?.connected);
 
   return (
     <div className="cds-editor">
-      {!value.url.trim() && (
+      {!value.url.trim() && !isRest && (
         <div className="cds-presets">
           <span className="cds-note">常用：</span>
           {SOURCE_PRESETS.map((p) => (
@@ -357,11 +365,16 @@ function Editor({ value, onChange, onSaved, onCancel }: {
         </div>
       )}
       {preset && <div className="cds-note cds-preset-note">{preset.note}</div>}
+      <div className="cds-kind" role="group" aria-label="接口类型">
+        <button type="button" className={"cds-preset" + (!isRest ? " on" : "")} aria-pressed={!isRest} onClick={() => setKind(false)}>MCP</button>
+        <button type="button" className={"cds-preset" + (isRest ? " on" : "")} aria-pressed={isRest} onClick={() => setKind(true)}>REST 接口</button>
+        <span className="cds-note">{isRest ? "普通 HTTP + JSON 接口，包括自建的数据网关" : "支持 MCP 的数据服务（Helium 10、西柚这类）"}</span>
+      </div>
       <div className="cds-grid">
         <label className="cds-f cds-f-wide">
-          <span>MCP 端点</span>
+          <span>{isRest ? "接口基址" : "MCP 端点"}</span>
           <input className="hs-input" value={value.url} spellCheck={false}
-            placeholder="https://mcp.example.com/mcp"
+            placeholder={isRest ? "https://api.example.com" : "https://mcp.example.com/mcp"}
             onChange={(e) => changeUrl(e.target.value)} />
         </label>
         {isOAuth ? (
@@ -399,14 +412,17 @@ function Editor({ value, onChange, onSaved, onCancel }: {
       </div>
 
       <div className="cds-actions">
-        <button className="cds-primary" disabled={autoBusy || !canAuto}
-          onClick={() => void runAuto()}>
-          {autoBusy ? "正在探测并试调…" : configured ? "重新自动配置" : "自动配置"}
-        </button>
+        {!isRest && (
+          <button className="cds-primary" disabled={autoBusy || !canAuto}
+            onClick={() => void runAuto()}>
+            {autoBusy ? "正在探测并试调…" : configured ? "重新自动配置" : "自动配置"}
+          </button>
+        )}
         <button className="cds-link" onClick={() => setSampleOpen((o) => !o)}>
           {sampleOpen ? "收起样例" : "换个样例试"}
         </button>
-        {!canAuto && <span className="cds-note">{isOAuth && value.url.trim() ? "先登录授权，再自动配置" : "填上 MCP 端点就能点"}</span>}
+        {!canAuto && <span className="cds-note">{isRest ? "REST 接口没有工具清单：在下面「能力映射」里给要用的能力填请求（如 GET /asin/{asin}），点「按这个请求认字段」"
+          : isOAuth && value.url.trim() ? "先登录授权，再自动配置" : "填上 MCP 端点就能点"}</span>}
         {err && <span className="cds-err">{err}</span>}
       </div>
 
@@ -451,14 +467,14 @@ function Editor({ value, onChange, onSaved, onCancel }: {
                 onChange={(e) => { setIdTouched(true); set("id", e.target.value); }} />
             </label>
             <label className="cds-f">
-              <span>鉴权方式<i>（自动配置会自己试出来）</i></span>
+              <span>鉴权方式<i>{isRest ? "（REST 默认按 Bearer 发）" : "（自动配置会自己试出来）"}</i></span>
               <select className="hs-input" value={value.auth.mode}
                 onChange={(e) => set("auth", { ...value.auth, mode: e.target.value as never })}>
-                <option value="auto">自动探测</option>
+                <option value="auto">{isRest ? "默认（Authorization: Bearer）" : "自动探测"}</option>
                 <option value="query">URL 参数（?key=…）</option>
                 <option value="header">自定义 Header</option>
                 <option value="bearer">Authorization: Bearer</option>
-                <option value="oauth">账号登录授权（OAuth）</option>
+                {!isRest && <option value="oauth">账号登录授权（OAuth）</option>}
                 <option value="none">不需要鉴权</option>
               </select>
             </label>
@@ -480,11 +496,13 @@ function Editor({ value, onChange, onSaved, onCancel }: {
               <input className="hs-input" type="number" min={5} max={300} value={value.timeout}
                 onChange={(e) => set("timeout", Number(e.target.value) || 40)} />
             </label>
-            <label className="cds-f cds-f-check">
-              <input type="checkbox" checked={value.handshake}
-                onChange={(e) => set("handshake", e.target.checked)} />
-              <span>调用前先发 initialize 握手（多数服务器需要，个别不需要）</span>
-            </label>
+            {!isRest && (
+              <label className="cds-f cds-f-check">
+                <input type="checkbox" checked={value.handshake}
+                  onChange={(e) => set("handshake", e.target.checked)} />
+                <span>调用前先发 initialize 握手（多数服务器需要，个别不需要）</span>
+              </label>
+            )}
             <label className="cds-f cds-f-check">
               <input type="checkbox" checked={value.enabled}
                 onChange={(e) => set("enabled", e.target.checked)} />
@@ -493,9 +511,9 @@ function Editor({ value, onChange, onSaved, onCancel }: {
           </div>
 
           <div className="cds-actions">
-            <button className="cds-btn" onClick={() => void runProbe()}>只看工具清单</button>
+            <button className="cds-btn" onClick={() => void runProbe()}>{isRest ? "测连通" : "只看工具清单"}</button>
             {probe && !probe.ok && <span className="cds-err">{probe.error}</span>}
-            {probe?.ok && <span className="cds-ok">读到 {probe.count} 个工具</span>}
+            {probe?.ok && <span className="cds-ok">{isRest ? "连得上" : `读到 ${probe.count} 个工具`}</span>}
           </div>
           {probe?.ok && <div className="cds-note">{probe.note}</div>}
           {probe?.ok && (
@@ -530,7 +548,7 @@ function Editor({ value, onChange, onSaved, onCancel }: {
           </div>
 
           <div className="cds-step">
-            <span className="cds-step-t">能力映射</span><i>占位符：{PLACEHOLDERS}</i>
+            <span className="cds-step-t">能力映射</span><i>占位符：{PLACEHOLDERS}{isRest ? "；REST 的请求写成「GET /路径」，路径里的 {asin} 等从占位符填，入参模板里其余的放查询串（POST 放请求体）" : ""}</i>
           </div>
           {CAPS.map((cap) => (
             <CapabilityBlock
@@ -636,6 +654,7 @@ function CapabilityBlock({ cap, spec, tools, outcome, sample, onChange, source }
   const [testing, setTesting] = useState(false);
 
   const patch = (over: Partial<CapabilitySpec>) => onChange({ ...(spec || {}), ...over });
+  const rest = source.transport === "rest";
 
   const commitArgs = (text: string) => {
     setArgsText(text);
@@ -734,9 +753,9 @@ function CapabilityBlock({ cap, spec, tools, outcome, sample, onChange, source }
         <div className="cds-cap-body">
           <div className="cds-grid">
             <label className="cds-f">
-              <span>调用工具</span>
+              <span>{rest ? "请求" : "调用工具"}</span>
               <input className="hs-input" list={`cds-tools-${cap.id}`} value={spec?.tool || ""}
-                placeholder="工具名"
+                placeholder={rest ? "GET /asin/{asin}" : "工具名"} spellCheck={false}
                 onChange={(e) => patch({ tool: e.target.value })} />
               <datalist id={`cds-tools-${cap.id}`}>
                 {tools.map((t) => <option key={t} value={t} />)}
@@ -758,6 +777,16 @@ function CapabilityBlock({ cap, spec, tools, outcome, sample, onChange, source }
               onChange={(e) => commitArgs(e.target.value)} />
           </label>
 
+          {rest && (
+            <div className="cds-actions">
+              <button className="cds-btn" disabled={!!picking || !/^\s*(GET|POST)\s+\S+/i.test(spec?.tool || "")}
+                onClick={() => void pick(spec?.tool || "")}
+                title="用上面的样例关键词 / ASIN 真调一次，按返回自动认出字段映射">
+                {picking ? "试调中…" : "按这个请求认字段"}
+              </button>
+              {pickErr && <span className="cds-err">{pickErr}</span>}
+            </div>
+          )}
           {cap.fields && mapEditor("字段映射", "fields", cap.fields)}
           {cap.rowFields && mapEditor(
             cap.kind === "series" ? "每个数据点的字段" : "每行的字段", "row_fields", cap.rowFields)}

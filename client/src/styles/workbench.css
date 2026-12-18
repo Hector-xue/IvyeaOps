@@ -5772,12 +5772,14 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .cds-cap-hint{font-size:var(--fs-10);color:var(--t3);flex:1;min-width:120px}
 .cds-cap-body{padding:0 10px 10px;display:flex;flex-direction:column;gap:10px}
 .cds-map-hd{font-size:var(--fs-11);color:var(--t2);margin-bottom:5px}
-.cds-map-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px}
-.cds-map-row{display:flex;align-items:center;gap:7px}
+/* min(260px,100%)：手机上卡片内宽不到 260，写死 260 会把输入框挤出卡片右边 */
+.cds-map-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:6px}
+.cds-map-row{display:flex;align-items:center;gap:7px;min-width:0}
+.cds-map-row>.hs-input{flex:1 1 auto;min-width:0}
 .cds-map-row code{font-size:var(--fs-10);color:var(--t3);min-width:112px;text-align:right;flex:none}
 .cds-step-row{display:grid;grid-template-columns:1fr 1fr 2fr auto;gap:6px;align-items:start}
 .cds-result{margin:0;max-height:240px;overflow:auto;background:var(--bg);border:1px solid var(--b);border-radius:4px;padding:8px;font-size:var(--fs-10);color:var(--t2);line-height:1.5}
-@media(max-width:760px){.cds-grid{grid-template-columns:1fr}.cds-step-row{grid-template-columns:1fr}.cds-map-row code{min-width:0;text-align:left}}
+@media(max-width:760px){.cds-grid{grid-template-columns:1fr}.cds-step-row{grid-template-columns:1fr}.cds-map-row code{min-width:0;width:104px;text-align:left;overflow-wrap:anywhere}}
 /* 自定义数据源：自动配置为主的默认视图 + 折叠的高级区 */
 .cds-primary{background:var(--acc,#2563eb);border:1px solid var(--acc,#2563eb);color:#fff;font-family:var(--font);font-size:var(--fs-12);padding:7px 14px;border-radius:4px;cursor:pointer;transition:opacity .12s}
 .cds-primary:hover:not(:disabled){opacity:.88}
@@ -5852,6 +5854,8 @@ html:is([data-skin="quiet"],[data-skin="lucent"],[data-skin="flat"]) .sb-workspa
 .cds-preset{font:inherit;font-size:13px;padding:4px 12px;border:1px solid var(--x-line,#e5e7eb);border-radius:999px;background:var(--x-card,#fff);color:var(--x-ink,#1f2329);cursor:pointer}
 .cds-preset:hover{border-color:var(--x-brand,#188042);color:var(--x-brand,#188042)}
 .cds-preset-note{margin-bottom:10px}
+.cds-kind{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.cds-preset.on{border-color:var(--x-brand,#188042);color:var(--x-brand,#188042);background:var(--x-brand-soft,#eef7f1);font-weight:600}
 .cds-oauth{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-height:34px}
 
 /* 旧格式报告（市场调研 / 打法推荐）工具条左边的收起按钮：说明紧跟它，操作按钮仍靠右 */

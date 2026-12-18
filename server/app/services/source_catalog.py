@@ -55,7 +55,7 @@ def _custom_use(item: Dict[str, Any]) -> str:
     from app.services.custom_source_registry import cap_label
     caps = [cap_label(c) for c in (item.get("capabilities") or {})]
     if not caps:
-        return "自己接的 MCP 数据源（还没接上任何板块）"
+        return "自己接的数据源（MCP / REST，还没接上任何板块）"
     return "、".join(caps[:4]) + (f" 等 {len(caps)} 项" if len(caps) > 4 else "")
 
 

@@ -1,4 +1,4 @@
-"""自定义 MCP 数据源的增删改 + 探测 + 试跑。
+"""自定义数据源（MCP / REST）的增删改 + 探测 + 试跑。
 
 内置的 Sorftime / 卖家精灵 / SIF 不归这里管 —— 它们的 key 仍在「系统配置 →
 数据源」里，这个路由只处理用户自己加的源。
@@ -123,16 +123,18 @@ def delete_source(slug: str) -> Dict[str, Any]:
 
 async def probe_source(body: SourceBody) -> Dict[str, Any]:
     cfg = _hydrate(body.source)
+    from app.services import custom_source_transport as _tx
     try:
-        result = await _mcp.probe(cfg)
+        result = await _tx.probe(cfg)
     except _mcp.CustomSourceError as exc:
         return {"ok": False, "error": str(exc), "tools": [], "count": 0}
     except Exception as exc:      # noqa: BLE001 — 探测失败是常态，别把它变成 500
         logger.debug("自定义数据源探测失败", exc_info=True)
         return {"ok": False, "error": str(exc), "tools": [], "count": 0}
     # ⚠️ 大量 MCP 服务器的 tools/list 根本不鉴权，瞎填的 key 也能把工具列出来。
-    # 所以这里明确告诉用户：能列出工具 ≠ 密钥有效，密钥要靠"试跑"验证。
-    result["note"] = "工具清单通常不需要鉴权即可读取，能列出工具不代表密钥有效；请用「试跑」验证。"
+    # 所以这里明确告诉用户：能列出工具 ≠ 密钥有效，密钥要靠"试跑"验证。（REST 没有工具清单，用它自己的说明）
+    if not _tx.is_rest(cfg):
+        result["note"] = "工具清单通常不需要鉴权即可读取，能列出工具不代表密钥有效；请用「试跑」验证。"
     return result
 
 

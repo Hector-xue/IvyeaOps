@@ -90,9 +90,9 @@ async def list_tools(source: str, query: str = "", names: Optional[list[str]] = 
     - 默认：每个工具只给名字、一句说明、参数名（必填带 *）；``query`` 按名字 / 说明里的词筛。
     - ``names``：只给这几个工具的完整 inputSchema（调用前看参数用）。
     """
-    from app.services import custom_source_mcp
-    async with custom_source_mcp.session(_config(source)) as state:
-        tools = await custom_source_mcp.list_tools(state)
+    from app.services import custom_source_transport as _tx    # MCP / REST 同一份协议
+    async with _tx.session(_config(source)) as state:
+        tools = await _tx.list_tools(state)
     if names:
         wanted = set(names)
         found = [{"name": t.get("name"), "description": str(t.get("description") or "")[:1500],
@@ -113,11 +113,19 @@ async def list_tools(source: str, query: str = "", names: Optional[list[str]] = 
 
 
 async def call(source: str, tool: str, arguments: dict) -> Any:
-    from app.services import custom_source_mcp
+    from app.services import custom_source_transport as _tx, warehouse
     if not tool:
         raise ValueError("tool 不能为空")
-    async with custom_source_mcp.session(_config(source)) as state:
-        result = await custom_source_mcp.call_tool(state, tool, _normalize(source, arguments or {}))
+    args = _normalize(source, arguments or {})
+    wh = warehouse.for_source(source, "relay")   # 数据仓（和报告那条分开存：客户端不同，返回形状不保证一样）：有效期内问过同样的就直接给，不再扣数据源的点
+    hit = wh.lookup(tool, args) if wh else None
+    if hit is not None:
+        result = hit.data
+    else:
+        async with _tx.session(_config(source)) as state:
+            result = await _tx.call_tool(state, tool, args)
+        if wh:
+            wh.remember(tool, args, result)
     text = json.dumps(result, ensure_ascii=False, default=str)
     if len(text) > _RESULT_MAX:
         return {"truncated": True, "chars": len(text), "head": text[:_RESULT_MAX],

@@ -1,4 +1,4 @@
-"""自定义 MCP 数据源的增删改 + 探测 + 试跑。
+"""自定义数据源（MCP / REST）的增删改 + 探测 + 试跑，以及数据仓（开关 / 统计 / 清空）。
 
 内置的 Sorftime / 卖家精灵 / SIF 不归这里管 —— 它们的 key 仍在「系统配置 →
 数据源」里，这个路由只处理用户自己加的源。
@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any, Dict
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -62,6 +63,34 @@ def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
         "surface_requires": {k: list(v) for k, v in _registry.SURFACE_REQUIRES.items()},
         "prefix": _registry.PREFIX,
     }
+
+
+class WarehouseSwitch(BaseModel):
+    enabled: bool
+
+
+@router.get("/data-sources/warehouse")
+def warehouse_info(_u: str = Depends(require_user)) -> Dict[str, Any]:
+    """数据仓：开没开、本月复用了几次 / 省了多少点、各类数据存多久（services/warehouse）。"""
+    from app.services import warehouse
+    from app.services.warehouse import policy, store
+    return {"enabled": warehouse.enabled(), "stats": store.stats(),
+            "ttl": [{"source": src, "tool": policy.LABELS.get(tool, tool), "days": round(sec / policy.DAY, 2)}
+                    for src, tools in policy.TTL.items() for tool, sec in sorted(tools.items(), key=lambda x: x[1])]}
+
+
+@router.post("/data-sources/warehouse")
+def warehouse_switch(body: WarehouseSwitch, _u: str = Depends(require_user)) -> Dict[str, Any]:
+    from app.core import hub_settings
+    from app.services import warehouse
+    hub_settings.save({warehouse.SETTING: "1" if body.enabled else "0"})
+    return {"enabled": warehouse.enabled()}
+
+
+@router.delete("/data-sources/warehouse")
+def warehouse_clear(_u: str = Depends(require_user)) -> Dict[str, Any]:
+    from app.services.warehouse import store
+    return {"cleared": store.clear()}
 
 
 @router.get("/data-sources/configured")

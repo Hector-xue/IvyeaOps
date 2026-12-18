@@ -17,7 +17,7 @@ import {
 import type { ComponentType } from "react";
 import {
   AdTermsGlyph, AuditGlyph, CompetitorGlyph, HistoryGlyph, KeywordGlyph, ReviewsGlyph, RewriteGlyph,
-  SelectionGlyph, TrafficGlyph, type GlyphProps,
+  SelectionGlyph, SpecGlyph, TrafficGlyph, type GlyphProps,
 } from "./toolGlyphs";
 
 /** lucide 的图标和自己画的（components/toolGlyphs）都满足这个形状。 */
@@ -196,6 +196,7 @@ const ICONS: Record<string, IconComponent> = {
   "an-reviews": ReviewsGlyph,
   "an-rewrite": RewriteGlyph,
   "an-history": HistoryGlyph,
+  "an-spec": SpecGlyph,
 };
 
 /** 认不出的名字用它。留空白比画错更难排查。 */

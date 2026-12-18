@@ -250,6 +250,9 @@ POST /api/settings/autodetect | settings.autodetect | R0 | 探测本机集成 | 
 GET /api/settings/ai-log | settings.ai_log | R0 | AI 调用记录 | 最近的 AI 调用由谁应答
 GET /api/settings/health | settings.health | R0 | 集成健康 | 各服务的连通情况
 GET /api/data-sources | data_sources.list | R0 | 数据源列表 | 自定义数据源（已脱敏）
+GET /api/data-sources/warehouse | data_sources.warehouse | R0 | 数据仓 | 本月复用了几次已取过的数据、省了多少点，开关状态和各类数据存多久
+POST /api/data-sources/warehouse | data_sources.warehouse_switch | R2 | 数据仓开关 | 开 / 关「有效期内同样的查询复用已取的数据、不再扣点」，可随时再打开
+DELETE /api/data-sources/warehouse | data_sources.warehouse_clear | R2 | 清空数据仓 | 删掉已存的数据，之后的查询重新去数据源取（会重新扣点）
 GET /api/data-sources/configured | data_sources.configured | R0 | 已配置的数据源 | 某个板块现在真能取数的数据源（只有名字，不含密钥），交叉验证用
 POST /api/data-sources | data_sources.save | R4 | 保存数据源 | 带密钥、会决定往哪里发请求，只能由人操作
 DELETE /api/data-sources/{slug} | data_sources.delete | R2 | 删除数据源 | 删一个自定义数据源

@@ -415,6 +415,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       k("deep_keyword", "关键词竞争", "要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）"),
       k("deep_competitor", "竞品反查"), k("deep_traffic", "流量异动", "要 Sorftime 的按天销量 / 价格 / 排名走势"),
       k("deep_reviews", "评论聚类", "要 Sorftime 的评论原文"), k("deep_listing", "Listing 改写"),
+      k("deep_spec", "产品定义（规格级选品）", "要商品属性表原文和评论原文，目前只有 Sorftime 给"),
     ] };
   })()],
   // 报告表单的三个选择器：没就绪的也要列出来并灰掉（e2e/keyword-strategy-form.mjs 钉住）

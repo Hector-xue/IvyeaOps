@@ -46,8 +46,10 @@ def cost_of(calls: Sequence[str]) -> int:
 class Session:
     """``async with Session.open() as s: data, err = await s.call(tool, args)``。失败不抛。"""
 
-    def __init__(self, client: Any, on_spent: Optional[Any] = None) -> None:
+    def __init__(self, client: Any, on_spent: Optional[Any] = None, warehouse: Optional[Any] = None) -> None:
         self._client = client
+        # 数据仓（services/warehouse）：只有 open() 注入；直接构造的会话（测试、别处临时用）不读不写，行为和以前一样
+        self._wh = warehouse
         self._ids = 100
         # 惰性建：Python 3.9 的 Semaphore() 在构造时就去拿当前事件循环，在协程外建会抛
         # 「There is no current event loop」（3.10+ 才改成首次使用时绑定）
@@ -61,8 +63,9 @@ class Session:
     async def open(cls, on_spent: Optional[Any] = None) -> AsyncIterator["Session"]:
         if not configured():
             raise RuntimeError("这份报告需要 Sorftime 数据：到 系统配置 → 市场数据 填 Sorftime Key")
+        from app.services import warehouse
         async with st._make_client() as client:
-            yield cls(client, on_spent)
+            yield cls(client, on_spent, warehouse.for_source("sorftime"))
 
     async def call(self, tool: str, args: Dict[str, Any]) -> Tuple[Any, Optional[str]]:
         """返回 (unwrap 之后的数据, 错误)。拿到说明文字而不是数据也算错误。
@@ -71,6 +74,14 @@ class Session:
         service（Sorftime 回了错误）、nodata（回的是一句说明而不是数据）。上层报「查不到」之前先看
         是不是 transport —— 连不上时说「没有这个词的数据，换个说法」是在误导人。"""
         kind: Optional[str] = None
+        if self._wh is not None:
+            hit = self._wh.lookup(tool, args, COST.get(tool, 0))
+            if hit is not None:     # 有效期内取过同样的查询：直接用，不扣点；数据声明里写明复用了几次、多久以前取的
+                self.calls.append({"tool": tool, "ok": True, "cost": 0, "error": None, "kind": None,
+                                   "cached": True, "age_s": round(hit.age_s), "saved": COST.get(tool, 0)})
+                if self._on_spent:
+                    self._on_spent(self.spent())
+                return st.unwrap(hit.data), None
         if self._gate is None:
             self._gate = asyncio.Semaphore(PARALLEL)
         async with self._gate:
@@ -92,6 +103,8 @@ class Session:
             err, kind = f"{tool} 返回的不是数据：{data.strip()[:120]}", "nodata"
             data = None
         ok = err is None
+        if ok and self._wh is not None:
+            self._wh.remember(tool, args, data, COST.get(tool, 0))
         self.calls.append({"tool": tool, "ok": ok, "cost": COST.get(tool, 0) if ok else 0,
                            "error": None if ok else str(err)[:200], "kind": kind})
         if self._on_spent:

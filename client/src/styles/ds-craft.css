@@ -2116,6 +2116,18 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .cnx-form .hs-row2 { align-items: start; }
 .hs-page .cnx-form .hs-row2 .hs-label { min-height: 22px; }
 .hs-page .cnx-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 数据仓（settings/DataWarehouse）：开关一行、本月数字一行、有效期清单收起 */
+.dwh { display: flex; flex-direction: column; gap: 10px; }
+.dwh-switch { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.dwh-switch > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dwh-switch b { font-weight: 600; color: var(--x-ink-1, inherit); }
+.dwh-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; color: var(--x-ink-2, inherit); }
+.dwh-stats b { font-size: 16px; font-weight: 600; color: var(--x-ink-1, inherit); margin: 0 2px; }
+.dwh-store { font-size: 13px; color: var(--x-ink-3, var(--t3, inherit)); }
+.dwh-ttl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dwh-ttl li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 1.6; }
+.dwh-ttl li > span { color: var(--x-ink-2, inherit); word-break: break-word; }
+.dwh-ttl li.hs-hint { display: block; }
 .hs-page .cnx-sub-title { font-size: 13px; font-weight: 600; color: var(--x-ink-2); margin-top: 2px; }
 .hs-page .cnx-src-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .hs-page .cnx-src { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

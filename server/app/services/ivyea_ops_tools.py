@@ -906,11 +906,14 @@ TOOLS: tuple[OpsTool, ...] = (
     ), _deep_competitor, long_running=True),
     OpsTool("deep_analysis_history", "tools", "分析工具历史", "读取分析工具板块的历史分析报告。", _obj(), _deep_history),
     OpsTool("deep_generate_report", "tools", "生成分析报告",
-            "跑一项深度分析(关键词竞争/竞品反查/流量诊断/评论聚类/Listing 改写)，程序取数计算、AI 解读，"
-            "保存到「分析工具」板块历史。用户要做这类分析/出报告时用它。", _obj(
-                tool=_str("keyword(关键词竞争) / competitor(竞品反查) / traffic(流量诊断) / reviews(评论聚类) / listing(Listing 改写)"),
+            "跑一项深度分析(关键词竞争/竞品反查/流量诊断/评论聚类/Listing 改写/产品定义)，程序取数计算、AI 解读，"
+            "保存到「分析工具」板块历史。用户要做这类分析/出报告时用它。"
+            "「规格级选品 / 这个品类该做什么规格、参数、功能、外观」用 spec(产品定义)。", _obj(
+                tool=_str("keyword(关键词竞争) / competitor(竞品反查) / traffic(流量诊断) / reviews(评论聚类) / listing(Listing 改写)"
+                          " / spec(产品定义：类目头部商品按参数分段算供给、销量、差评、外观，出规格级产品定义书，约 100 点)"),
                 query=_str("关键词(keyword 时) 或 ASIN(其余；listing 可逗号分隔多个，最多 5 个)。"
-                           "reviews：一个 ASIN=单品评论聚类；逗号分隔 2~5 个 ASIN=多品对比；品类词或类目 nodeId=类目 TOP8 痛点地图"),
+                           "reviews：一个 ASIN=单品评论聚类；逗号分隔 2~5 个 ASIN=多品对比；品类词或类目 nodeId=类目 TOP8 痛点地图。"
+                           "spec：品类词、类目 nodeId，或这个类目里的一个 ASIN"),
                 country=_str("站点，如 US/UK", default="US")),
             _deep_generate_report, long_running=True),
     OpsTool("deep_traffic_diagnosis", "tools", "流量异动诊断", "调用深度分析工具箱诊断 ASIN 流量异常。", _obj(

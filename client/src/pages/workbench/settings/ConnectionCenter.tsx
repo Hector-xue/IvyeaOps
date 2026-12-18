@@ -19,6 +19,7 @@ import LingxingPanel from "./LingxingPanel";
 import MailPanel from "./MailPanel";
 
 const CustomDataSources = lazyRetry(() => import("./CustomDataSources"));
+const DataWarehouse = lazyRetry(() => import("./DataWarehouse"));
 
 type Setter = <K extends keyof HubSettings>(k: K, v: HubSettings[K]) => void;
 type Saver = (keys: (keyof HubSettings)[], vals: Partial<HubSettings>) => Promise<void>;
@@ -218,7 +219,12 @@ function MarketPanel({ vals, set, save, item, onCheck }: {
         {msg && <span className="hs-test-result err">{msg}</span>}
       </div>
       {(vals.sorftime_key || "").trim() && <SourceHealthBlock vals={vals} set={set} save={save} />}
-      <Fold id="market-custom" title="其他数据源" summary="接任意 MCP 数据源" nav={false} sub>
+      <Fold id="market-warehouse" title="数据仓" summary="取过的数据存下来，重复查询不再扣点" nav={false} sub>
+        <Suspense fallback={<div className="skeleton line lg" />}>
+          <DataWarehouse />
+        </Suspense>
+      </Fold>
+      <Fold id="market-custom" title="其他数据源" summary="接任意 MCP 或 REST 接口" nav={false} sub>
         <Suspense fallback={<div className="skeleton line lg" />}>
           <CustomDataSources />
         </Suspense>

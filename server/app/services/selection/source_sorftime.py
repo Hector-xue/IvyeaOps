@@ -50,20 +50,30 @@ class SorftimeSelection:
 
     source = "sorftime"
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, warehouse: Optional[Any] = None) -> None:
         self._client = client
+        self._wh = warehouse            # 数据仓：只有 session() 注入（见 services/warehouse）
         self._ids = 100
         self.calls: List[Dict[str, Any]] = []     # 本次会话每一次调用：工具、成败、扣点（估）
 
     @classmethod
     @asynccontextmanager
     async def session(cls, options: Tuple[str, ...] = ()) -> AsyncIterator["SorftimeSelection"]:
+        from app.services import warehouse
         async with st._make_client() as client:
-            yield cls(client)
+            yield cls(client, warehouse.for_source("sorftime"))
 
     async def _call(self, tool: str, args: Dict[str, Any]) -> Tuple[Any, Optional[str]]:
+        if self._wh is not None:
+            hit = self._wh.lookup(tool, args, COST.get(tool, 0))
+            if hit is not None:
+                self.calls.append({"tool": tool, "ok": True, "cost": 0, "cached": True, "age_s": round(hit.age_s),
+                                   "saved": COST.get(tool, 0)})
+                return hit.data, None
         self._ids += 1
         _, data, err = await st._safe_call(self._client, tool, args, self._ids)
+        if err is None and self._wh is not None and not isinstance(data, str):
+            self._wh.remember(tool, args, data, COST.get(tool, 0))
         self.calls.append({"tool": tool, "ok": err is None, "cost": COST.get(tool, 0) if err is None else 0})
         if err is None and isinstance(data, str):
             # 拿到一段说明文字而不是数据（product_financial_analysis / category_voc 就是这样）

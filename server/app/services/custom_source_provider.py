@@ -20,6 +20,7 @@ import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from app.services import custom_source_mcp as _mcp
+from app.services import custom_source_transport as _tx
 from app.services import custom_source_presets as _presets
 from app.services import custom_source_registry as _registry
 
@@ -269,8 +270,8 @@ class CustomProvider:
                 "（到 系统配置 → 数据源 点它的「自动配置」重新识别；对方没有这类数据就只能换数据源）")
 
     async def _call(self, spec: Dict[str, Any], variables: Dict[str, Any]) -> Any:
-        async with _mcp.session(self.cfg) as state:
-            return await _mcp.call_tool(
+        async with _tx.session(self.cfg) as state:
+            return await _tx.call_tool(
                 state, str(spec.get("tool")), render_args(spec.get("args") or {}, variables),
             )
 
@@ -316,12 +317,12 @@ class CustomProvider:
         data: Dict[str, Any] = {}
         errors: List[str] = []
         total = len(steps)
-        async with _mcp.session(self.cfg) as state:
+        async with _tx.session(self.cfg) as state:
             for index, step in enumerate(steps):
                 label = str(step.get("label") or step.get("tool"))
                 await progress(label, index, total)
                 try:
-                    data[label] = await _mcp.call_tool(
+                    data[label] = await _tx.call_tool(
                         state, str(step.get("tool")),
                         render_args(step.get("args") or {}, variables),
                     )

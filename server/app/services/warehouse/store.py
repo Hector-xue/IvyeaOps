@@ -1,0 +1,126 @@
+"""数据仓的存储：一个 SQLite 文件（``<data_dir>/warehouse.db``），整机共用（市场数据不分用户，Key 也是整机一份）。
+
+表 ``entries``：一次查询一行（按 policy.key 去重，新取的覆盖旧的），返回体 zlib 压缩后存。
+表 ``stats``：按月、按数据源记「复用了几次、省了多少」，数据源页面显示。
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+import zlib
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+_lock = threading.Lock()
+_ready: Dict[str, bool] = {}
+
+#: 过期多久以后真正删掉（留一段，排查「刚才那份数据是什么」用得上）
+KEEP_AFTER_EXPIRE = 7 * 24 * 3600
+PRUNE_EVERY = 200          # 每写这么多次顺手清一次过期的
+
+
+def db_path() -> Path:
+    from app.core.config import settings
+    return Path(settings.data_dir) / "warehouse.db"
+
+
+def _connect() -> sqlite3.Connection:
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=10)
+    if not _ready.get(str(path)):
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS entries (
+                k TEXT PRIMARY KEY, source TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL,
+                body BLOB NOT NULL, fetched_at REAL NOT NULL, ttl INTEGER NOT NULL, cost INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS entries_expire ON entries (fetched_at);
+            CREATE TABLE IF NOT EXISTS stats (
+                month TEXT NOT NULL, source TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+                fetches INTEGER NOT NULL DEFAULT 0, saved INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (month, source)
+            );
+        """)
+        _ready[str(path)] = True
+    return conn
+
+
+_writes = 0
+
+
+def get(k: str) -> Optional[Tuple[Any, float, int]]:
+    """(数据, 取数时间, 有效期)；没有返回 None。过没过期由调用方按 policy.fresh 判。"""
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT body, fetched_at, ttl FROM entries WHERE k=?", (k,)).fetchone()
+        finally:
+            conn.close()
+    if not row:
+        return None
+    try:
+        return json.loads(zlib.decompress(row[0]).decode("utf-8")), float(row[1]), int(row[2])
+    except (zlib.error, ValueError):
+        return None
+
+
+def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: int = 0) -> None:
+    global _writes
+    body = zlib.compress(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8"), 6)
+    now = time.time()
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("INSERT OR REPLACE INTO entries (k, source, tool, args, body, fetched_at, ttl, cost) "
+                         "VALUES (?,?,?,?,?,?,?,?)", (k, source, tool, args, body, now, int(ttl), int(cost)))
+            _writes += 1
+            if _writes % PRUNE_EVERY == 0:
+                conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def _month(ts: Optional[float] = None) -> str:
+    return time.strftime("%Y-%m", time.localtime(ts or time.time()))
+
+
+def count(source: str, *, hit: bool, saved: int = 0) -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.execute("INSERT OR IGNORE INTO stats (month, source) VALUES (?, ?)", (_month(), source))
+            if hit:
+                conn.execute("UPDATE stats SET hits = hits + 1, saved = saved + ? WHERE month=? AND source=?",
+                             (int(saved), _month(), source))
+            else:
+                conn.execute("UPDATE stats SET fetches = fetches + 1 WHERE month=? AND source=?", (_month(), source))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def stats(month: Optional[str] = None) -> List[Dict[str, Any]]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute("SELECT source, hits, fetches, saved FROM stats WHERE month=? ORDER BY source",
+                                (month or _month(),)).fetchall()
+            size = conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) FROM entries").fetchone()
+        finally:
+            conn.close()
+    return [{"source": r[0], "hits": r[1], "fetches": r[2], "saved": r[3], "entries": size[0], "bytes": size[1]}
+            for r in rows] or [{"source": "", "hits": 0, "fetches": 0, "saved": 0, "entries": size[0], "bytes": size[1]}]
+
+
+def clear(source: Optional[str] = None) -> int:
+    with _lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("DELETE FROM entries" + (" WHERE source=?" if source else ""), ((source,) if source else ()))
+            conn.commit()
+            return cur.rowcount
+        finally:
+            conn.close()
