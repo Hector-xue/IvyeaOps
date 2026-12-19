@@ -243,7 +243,7 @@ bash scripts/start.sh
 | `docker build --file Dockerfile --tag ivyea-ops-skg-node:issue-138-phase5 .` | 环境阻塞：Docker CLI 可用，但 daemon `/Users/lijiashuo/.docker/run/docker.sock` 的 `/_ping` 返回 HTTP 500 Internal Server Error |
 | `npm --prefix client run test:session-url` | 未完成：默认 `google-chrome` 不在 PATH；用 `/Applications/Google Chrome.app` 并设置 `HARNESS_PORT=5299` 后，测试进程遇到 `CDP socket closed`。这是本机浏览器/CDP 环境问题，未修改测试或产品代码来掩盖它 |
 | `cd server && python3 -m pytest` | 阻塞：实际执行到 Python 3.14，但环境没有安装 `pytest`（`No module named pytest`）；`python3 -m compileall -q server` 已通过，未安装依赖时不伪称完整后端测试通过 |
-| `git push fork HEAD:kiki905436-gif/mullet` | 通过：Phase 5 implementation commit `a5c3946` 已推送到既有 fork branch `kiki905436-gif/mullet`；通过 `git ls-remote` 核对 remote HEAD 为 `a5c394698fad653b4b1e6aa8b2afae29ab98a7af` |
+| `git push fork HEAD:kiki905436-gif/mullet` | 通过：Phase 5 implementation commit `a5c3946` 和验证报告 follow-up 均已推送到既有 fork branch `kiki905436-gif/mullet`；每次 push 后均用 `git ls-remote` 核对 remote HEAD |
 | `gh pr checks 187` | 已复核：GitHub 返回 `no checks reported on the 'kiki905436-gif/mullet' branch`，这是未有 CI 证据，不记为通过 |
 | `orca linear search "138" --workspace all --limit 50 --json` | 阻塞：返回 `linear_not_connected`，本地未登录 Linear，报告已落档但无法直接回写事项 138 |
 
