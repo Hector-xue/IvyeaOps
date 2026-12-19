@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { access, mkdtemp, mkdir, readFile, stat, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { afterEach, test } from "node:test";
 import bcrypt from "bcryptjs";
 
@@ -40,6 +41,22 @@ import {
   KnowledgeStoreCorruptionError,
   KnowledgeStoreSchemaError,
 } from "./knowledge-store.mjs";
+import { BusinessStore } from "./business-store.mjs";
+import { ListingReadonly } from "./listing-readonly.mjs";
+import {
+  MAX_DOWNLOAD_BYTES,
+  MAX_INGEST_BYTES,
+  MAX_ROWS,
+  MAX_TEXT_LENGTH,
+  MAX_UPLOAD_BODY_BYTES,
+  createPairing,
+  ingestBookmarklet,
+  parseExportBytes,
+  parseMultipartBody,
+  parseVisibleSnapshot,
+  persistUpload,
+  validateExportName,
+} from "./sellersprite-browser.mjs";
 
 const servers = [];
 const temporaryDirectories = [];
@@ -188,6 +205,80 @@ async function adminCookie(base, headers = {}) {
   }, { headers });
   assert.equal(response.status, 200);
   return cookieFrom(response);
+}
+
+function crc32(value) {
+  let crc = 0xffffffff;
+  for (const byte of value) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zipFixture(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, rawValue] of entries) {
+    const nameBytes = Buffer.from(name);
+    const raw = Buffer.from(rawValue);
+    const compressed = deflateRawSync(raw);
+    const crc = crc32(raw);
+    const local = Buffer.alloc(30 + nameBytes.length + compressed.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(raw.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    nameBytes.copy(local, 30);
+    compressed.copy(local, 30 + nameBytes.length);
+    locals.push(local);
+    const central = Buffer.alloc(46 + nameBytes.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBytes.copy(central, 46);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(0, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+function xlsxFixture() {
+  const cell = (ref, value) => `<c r="${ref}" t="inlineStr"><is><t>${value}</t></is></c>`;
+  const xml = `<worksheet><sheetData><row r="1">${cell("A1", "asin")}${cell("B1", "title")}</row><row r="2">${cell("A2", "B000XLSX01")}${cell("B2", "XLSX fixture")}</row></sheetData></worksheet>`;
+  return zipFixture([["xl/worksheets/sheet1.xml", xml]]);
+}
+
+function multipartFixture(fields, filename, data) {
+  const boundary = `----ivyea-${Math.random().toString(16).slice(2)}`;
+  const chunks = [];
+  for (const [name, value] of Object.entries(fields)) {
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  chunks.push(Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+    Buffer.from(data),
+    Buffer.from("\r\n"),
+  ]));
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return { boundary, body: Buffer.concat(chunks) };
 }
 
 function simpleSource(url, extra = {}) {
@@ -2237,7 +2328,7 @@ test("exposes Listing and SellerSprite safety boundaries and durable rewind", as
     },
   });
   const health = await (await fetch(`${base}/v1/health`)).json();
-  assert.equal(health.boundaries.listing_sellersprite.sellersprite_browser_enabled, false);
+  assert.equal(health.boundaries.listing_sellersprite.sellersprite_browser_enabled, true);
   assert.equal(health.boundaries.listing_sellersprite.sellersprite_browser_requested, true);
   assert.equal(health.boundaries.listing_sellersprite.sellersprite.api_proxy, false);
   assert.equal(health.boundaries.listing_sellersprite.listing.publish_execution, false);
@@ -2250,6 +2341,244 @@ test("exposes Listing and SellerSprite safety boundaries and durable rewind", as
   const rewind = await jsonRequest(base, "/v1/chat/rewind", { session_id: "missing", turn: 1 }, { headers: { cookie } });
   assert.equal(rewind.status, 404);
   assert.equal((await rewind.json()).error, "session_not_found");
+});
+
+test("adapts the Phase 9 SellerSprite and Listing read-only contracts with isolation and fail-closed writes", async () => {
+  const disabled = await authFixture();
+  const disabledCookie = await adminCookie(disabled.base);
+  const disabledStatus = await fetch(`${disabled.base}/v1/sellersprite-browser/status`, { headers: { cookie: disabledCookie } });
+  assert.equal(disabledStatus.status, 200);
+  assert.equal((await disabledStatus.json()).enabled, false);
+  const disabledPair = await jsonRequest(disabled.base, "/v1/sellersprite-browser/pair", { mode: "keyword", query: "fixture" }, { headers: { cookie: disabledCookie } });
+  assert.equal(disabledPair.status, 403);
+  assert.equal((await disabledPair.json()).error, "BRIDGE_DISABLED");
+  const unauthenticated = await fetch(`${disabled.base}/v1/listing/publish/capability`);
+  assert.equal(unauthenticated.status, 401);
+
+  const fixtures = {
+    product_search: {
+      "123:SKU-1": {
+        response: { info: {
+          attributes: [{ sku: "SKU-1", attributes: { opaque_title: "Fixture title", brand_name: "Fixture" } }],
+          summaries: [{ sku: "SKU-1", asin: "B000FIXT01", product_type: "WIRE", marketplace_id: "US", price: 19.99, currency: "USD", fulfillment_channel: "MFN" }],
+        } },
+      },
+    },
+    product_type: {
+      "US:WIRE": { response: { data: { productType: { properties: { item_name: { type: "string" }, bullet_point: { type: "array" } }, required: ["item_name"] } } } },
+    },
+    erp_evidence: {
+      "SKU-1": { response: [{ msku: "SKU-1", store_id: "123", asin: "B000FIXT01", marketplace_id: "US", amz_product_type: "WIRE", seller_brand: "Fixture", title: "ERP title", listing_price: 19.99, listing_price_currency_code: "USD", fulfillment_channel_type: "MFN", fnsku: "FN-DO-NOT-EXPOSE", internal_margin: "secret" }] },
+    },
+    stores: { rows: [{ sid: "123", name: "Fixture store", seller_id: "A123" }] },
+  };
+  const edge = await authFixture({}, {
+    runtimeEnv: { SELLERSPRITE_BROWSER_ENABLED: "1", LISTING_PUBLISH_EXECUTION_ENABLED: "1" },
+    listingFixtures: fixtures,
+  });
+  const cookie = await adminCookie(edge.base);
+  const status = await fetch(`${edge.base}/v1/sellersprite-browser/status`, { headers: { cookie } });
+  assert.equal(status.status, 200);
+  assert.equal((await status.json()).enabled, true);
+  const oversizedIngest = await fetch(`${edge.base}/v1/sellersprite-browser/ingest`, {
+    method: "POST",
+    headers: { origin: "https://www.sellersprite.com", "content-type": "application/json" },
+    body: JSON.stringify({ pairing_token: "x".repeat(32), snapshot: { title: "keyword", url: "https://www.sellersprite.com/keyword", text: "x".repeat(MAX_INGEST_BYTES) } }),
+  });
+  assert.equal(oversizedIngest.status, 413);
+
+  const badOrigin = await fetch(`${edge.base}/v1/sellersprite-browser/ingest`, {
+    method: "POST",
+    headers: { origin: "https://evil.example", "content-type": "application/json" },
+    body: JSON.stringify({ pairing_token: "x".repeat(32), snapshot: {} }),
+  });
+  assert.equal(badOrigin.status, 403);
+  assert.equal(badOrigin.headers.get("access-control-allow-origin"), null);
+  const preflight = await fetch(`${edge.base}/v1/sellersprite-browser/ingest`, {
+    method: "OPTIONS", headers: { origin: "https://www.sellersprite.com" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://www.sellersprite.com");
+
+  const sessionHeaders = { cookie, "x-ivyea-session": "phase9-a" };
+  const pair = await jsonRequest(edge.base, "/v1/sellersprite-browser/pair", {
+    mode: "asin", query: "B000FIXT01", marketplace: "US", device_label: "Fixture browser",
+  }, { headers: sessionHeaders });
+  assert.equal(pair.status, 200);
+  const pairing = await pair.json();
+  assert.match(pairing.pairing_token, /^[A-Za-z0-9_-]{20,}$/);
+  assert.equal(pairing.mode, "asin");
+  const invalidEnvelope = await fetch(`${edge.base}/v1/sellersprite-browser/ingest`, {
+    method: "POST",
+    headers: { origin: "https://www.sellersprite.com", "content-type": "application/json" },
+    body: JSON.stringify({ pairing_token: pairing.pairing_token, snapshot: { title: "ASIN competitor", url: "https://www.sellersprite.com/asin", text: "ASIN\tTitle", localStorage: "must reject" } }),
+  });
+  assert.equal(invalidEnvelope.status, 422);
+  assert.equal((await invalidEnvelope.json()).detail.code, "DOM_INVALID");
+  const ingested = await fetch(`${edge.base}/v1/sellersprite-browser/ingest`, {
+    method: "POST",
+    headers: { origin: "https://www.sellersprite.com", "content-type": "application/json" },
+    body: JSON.stringify({ pairing_token: pairing.pairing_token, snapshot: {
+      title: "ASIN competitor analysis", url: "https://www.sellersprite.com/asin/B000FIXT01", text: "ASIN\tTitle\nB000FIXT01\tFixture product",
+    } }),
+  });
+  assert.equal(ingested.status, 200);
+  const ingestedBody = await ingested.json();
+  assert.equal(ingestedBody.source, "bookmarklet");
+  assert.equal(ingestedBody.text.includes("Fixture product"), true);
+  assert.equal(ingestedBody.rows[0].ASIN, "B000FIXT01");
+  const duplicateIngest = await fetch(`${edge.base}/v1/sellersprite-browser/ingest`, {
+    method: "POST", headers: { origin: "https://www.sellersprite.com", "content-type": "application/json" },
+    body: JSON.stringify({ pairing_token: pairing.pairing_token, snapshot: { title: "ASIN competitor", url: "https://www.sellersprite.com/asin", text: "ASIN\\tTitle\\nB000FIXT01\\tDuplicate" } }),
+  });
+  assert.equal(duplicateIngest.status, 409);
+  assert.equal((await duplicateIngest.json()).detail.code, "pairing_used");
+
+  const imports = await fetch(`${edge.base}/v1/sellersprite-browser/imports?limit=20`, { headers: sessionHeaders });
+  assert.equal(imports.status, 200);
+  const importsBody = await imports.json();
+  assert.equal(importsBody.imports.length, 1);
+  assert.equal(importsBody.imports[0].text, "");
+  assert.equal(importsBody.imports[0].page.url.includes("sellersprite.com"), true);
+  const otherSession = await fetch(`${edge.base}/v1/sellersprite-browser/imports`, { headers: { cookie, "x-ivyea-session": "phase9-b" } });
+  assert.equal((await otherSession.json()).imports.length, 0);
+
+  const csv = multipartFixture({ mode: "keyword", query: "fixture keyword", marketplace: "US" }, "fixture.csv", "asin,title\nB000CSV001,CSV fixture\n");
+  const csvUpload = await fetch(`${edge.base}/v1/sellersprite-browser/upload`, { method: "POST", headers: { ...sessionHeaders, "content-type": `multipart/form-data; boundary=${csv.boundary}` }, body: csv.body });
+  assert.equal(csvUpload.status, 200);
+  assert.equal((await csvUpload.json()).source, "upload");
+  const json = multipartFixture({ mode: "keyword", query: "fixture json", marketplace: "US" }, "fixture.json", JSON.stringify([{ asin: "B000JSON01", title: "JSON fixture" }]));
+  const jsonUpload = await fetch(`${edge.base}/v1/sellersprite-browser/upload`, { method: "POST", headers: { ...sessionHeaders, "content-type": `multipart/form-data; boundary=${json.boundary}` }, body: json.body });
+  assert.equal(jsonUpload.status, 200);
+  const xlsx = multipartFixture({ mode: "keyword", query: "fixture xlsx", marketplace: "US" }, "fixture.xlsx", xlsxFixture());
+  const xlsxUpload = await fetch(`${edge.base}/v1/sellersprite-browser/upload`, { method: "POST", headers: { ...sessionHeaders, "content-type": `multipart/form-data; boundary=${xlsx.boundary}` }, body: xlsx.body });
+  assert.equal(xlsxUpload.status, 200);
+  const traversal = multipartFixture({ mode: "keyword", query: "bad filename", marketplace: "US" }, "../escape.csv", "asin,title\\nB000BAD001,bad\\n");
+  const traversalUpload = await fetch(`${edge.base}/v1/sellersprite-browser/upload`, { method: "POST", headers: { ...sessionHeaders, "content-type": `multipart/form-data; boundary=${traversal.boundary}` }, body: traversal.body });
+  assert.equal(traversalUpload.status, 400);
+  const sensitive = multipartFixture({ mode: "keyword", query: "sensitive", marketplace: "US" }, "sensitive.json", JSON.stringify([{ asin: "B000BAD002", token: "do-not-store" }]));
+  const sensitiveUpload = await fetch(`${edge.base}/v1/sellersprite-browser/upload`, { method: "POST", headers: { ...sessionHeaders, "content-type": `multipart/form-data; boundary=${sensitive.boundary}` }, body: sensitive.body });
+  assert.equal(sensitiveUpload.status, 422);
+
+  const capability = await fetch(`${edge.base}/v1/listing/publish/capability`, { headers: { cookie } });
+  assert.equal(capability.status, 200);
+  assert.equal((await capability.json()).available, false);
+  const product = await jsonRequest(edge.base, "/v1/listing/publish/products/search", {
+    sid: "123", sku: "SKU-1", asin: "B000FIXT01", marketplace_id: "US", product_type: "WIRE",
+  }, { headers: { cookie, "x-ivyea-session": "listing-a" } });
+  assert.equal(product.status, 200);
+  const productBody = await product.json();
+  assert.match(productBody.query_id, /^[0-9a-f-]{36}$/);
+  assert.equal(productBody.attributes.opaque_title, "Fixture title");
+  assert.equal(productBody.provenance.query_id, productBody.query_id);
+  const schema = await jsonRequest(edge.base, "/v1/listing/publish/product-type", {
+    sid: "123", marketplace_id: "US", product_type: "WIRE",
+  }, { headers: { cookie, "x-ivyea-session": "listing-a" } });
+  assert.equal(schema.status, 200);
+  const schemaBody = await schema.json();
+  assert.equal(schemaBody.summary.properties_count, 2);
+  const evidence = await jsonRequest(edge.base, "/v1/listing/publish/erp-evidence", {
+    sid: "123", sku: "SKU-1", asin: "B000FIXT01", marketplace_id: "US", product_type: "WIRE",
+  }, { headers: { cookie, "x-ivyea-session": "listing-a" } });
+  assert.equal(evidence.status, 200);
+  const evidenceBody = await evidence.json();
+  assert.match(evidenceBody.query_id, /^[0-9a-f-]{36}$/);
+  assert.equal(evidenceBody.evidence.fnsku, undefined);
+  assert.equal(evidenceBody.evidence.internal_margin, undefined);
+  const stores = await fetch(`${edge.base}/v1/listing/publish/stores`, { headers: { cookie } });
+  assert.equal(stores.status, 200);
+  assert.equal((await stores.json()).stores[0].name, "Fixture store");
+  const preview = await jsonRequest(edge.base, "/v1/listing/publish/preview", {
+    draft: { payload: {
+      title: "Candidate title", bullets: ["Candidate bullet"], description: "Candidate description", images: ["https://images.example/1"],
+      attributes: { item_name: "verified opaque value" }, product_type_schema: schemaBody.schema,
+      existing_product_query_id: productBody.query_id, product_type_schema_query_id: schemaBody.query_id, erp_evidence_query_id: evidenceBody.query_id,
+      erp_evidence: evidenceBody.evidence,
+    } },
+  }, { headers: { cookie, "x-ivyea-session": "listing-a" } });
+  assert.equal(preview.status, 200);
+  const previewBody = await preview.json();
+  assert.equal(previewBody.write_gate.ready, false);
+  assert.equal(previewBody.official_request, null);
+  assert.ok(previewBody.mapping_report.entries.some((entry) => entry.status === "candidate_only"));
+  const foreignPreview = await jsonRequest(edge.base, "/v1/listing/publish/preview", {
+    draft: { payload: { existing_product_query_id: productBody.query_id } },
+  }, { headers: { cookie, "x-ivyea-session": "listing-b" } });
+  assert.equal(foreignPreview.status, 404);
+  assert.equal((await foreignPreview.json()).error, "listing_query_not_found");
+  const blockedPublish = await fetch(`${edge.base}/v1/listing/publish`, { headers: { cookie } });
+  assert.equal(blockedPublish.status, 501);
+  const blockedProductPublish = await fetch(`${edge.base}/v1/product/publish`, { headers: { cookie } });
+  assert.equal(blockedProductPublish.status, 501);
+});
+
+test("enforces SellerSprite visible-import limits, one-use pairing, revocation, expiry and redaction", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-sellersprite-negative-"));
+  temporaryDirectories.push(dataDir);
+  const store = new BusinessStore({ dataDir });
+  const baseRequest = { owner: "owner-negative", email: "owner-negative@example.test", sessionId: "negative-session" };
+  try {
+    assert.throws(() => parseVisibleSnapshot({ title: "Keyword research", url: "https://www.sellersprite.com/keyword", text: `keyword ${"x".repeat(MAX_TEXT_LENGTH)}` }, "keyword", "fixture"), (error) => error?.code === "TEXT_TOO_LARGE" && error.status === 413);
+    assert.throws(() => parseVisibleSnapshot({ title: "Keyword research", url: "https://www.sellersprite.com/keyword", text: "keyword", tables: [{ headers: ["asin"], rows: Array.from({ length: MAX_ROWS + 1 }, () => ["B000000001"]) }] }, "keyword", "fixture"), (error) => error?.code === "ROWS_TOO_LARGE" && error.status === 413);
+    assert.throws(() => parseVisibleSnapshot({ title: "Keyword research", url: "https://user:pass@www.sellersprite.com/keyword", text: "keyword: x" }, "keyword", "fixture"), (error) => error?.code === "NOT_SELLERSPRITE");
+    assert.throws(() => parseVisibleSnapshot({ title: "Keyword research", url: "https://www.sellersprite.com/keyword?token=secret", text: "keyword: x" }, "keyword", "fixture"), (error) => error?.code === "NOT_SELLERSPRITE");
+    assert.throws(() => parseVisibleSnapshot({ title: "Keyword research", url: "https://www.sellersprite.com/keyword", text: "keyword", tables: [{ headers: ["asin", "token"], rows: [["B000000001", "must reject"]] }] }, "keyword", "fixture"), (error) => error?.code === "SENSITIVE_FIELD");
+    assert.throws(() => validateExportName("../escape.csv"), (error) => error?.code === "INVALID_DOWNLOAD_PATH");
+    assert.throws(() => parseExportBytes("fixture.csv", Buffer.alloc(MAX_DOWNLOAD_BYTES + 1), "keyword", "fixture", "US"), (error) => error?.code === "EXPORT_TOO_LARGE" && error.status === 413);
+    assert.throws(() => parseMultipartBody(Buffer.alloc(MAX_UPLOAD_BODY_BYTES + 1), "multipart/form-data; boundary=fixture"), (error) => error?.code === "EXPORT_TOO_LARGE" && error.status === 413);
+
+    const duplicatePairing = createPairing(store, { ...baseRequest, mode: "keyword", query: "duplicate", marketplace: "US" });
+    const duplicateSnapshot = { title: "Keyword research", url: "https://www.sellersprite.com/keyword", text: "keyword\tasin\nB000000001\tDuplicate" };
+    ingestBookmarklet(store, { pairingToken: duplicatePairing.pairing_token, snapshot: duplicateSnapshot, origin: "https://www.sellersprite.com" });
+    assert.throws(() => ingestBookmarklet(store, { pairingToken: duplicatePairing.pairing_token, snapshot: duplicateSnapshot, origin: "https://www.sellersprite.com" }), (error) => error?.code === "pairing_used" && error.status === 409);
+
+    const revoked = createPairing(store, { ...baseRequest, sessionId: "revoke-session", mode: "keyword", query: "revoke", marketplace: "US" });
+    assert.deepEqual(store.revokePairing({ owner: baseRequest.owner, sessionId: "revoke-session", pairingId: revoked.pairing_id }), { ok: true });
+    assert.throws(() => store.pairingForToken(revoked.pairing_token), (error) => error?.code === "pairing_revoked" && error.status === 401);
+    const expired = store.createPairing({ ...baseRequest, pairingId: "expired-pairing", pairingCode: "EXPIRED", token: "expired-token", mode: "keyword", query: "expired", marketplace: "US", expiresAt: Date.now() - 1 });
+    assert.equal(expired.pairing_id, "expired-pairing");
+    assert.throws(() => store.pairingForToken(expired.pairing_token), (error) => error?.code === "pairing_expired" && error.status === 401);
+
+    for (let index = 0; index < 10; index += 1) {
+      store.storeImport({ owner: baseRequest.owner, sessionId: baseRequest.sessionId, result: { mode: "keyword", query: "rate", marketplace: "US", source: "upload", page: { title: "", url: "" }, rows: [{ asin: `B0000000${String(index).padStart(2, "0")}` }] } });
+    }
+    assert.throws(() => persistUpload(store, { owner: baseRequest.owner, email: baseRequest.email, sessionId: baseRequest.sessionId, result: { mode: "keyword", query: "rate", marketplace: "US", source: "upload", page: { title: "", url: "" }, rows: [{ asin: "B000000099" }] } }), (error) => error?.code === "IMPORT_RATE_LIMIT" && error.status === 429);
+  } finally {
+    store.close();
+  }
+});
+
+test("keeps Listing fixture failures, invalid schemas and identity gaps explicit", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-listing-negative-"));
+  temporaryDirectories.push(dataDir);
+  const store = new BusinessStore({ dataDir });
+  try {
+    const unavailable = new ListingReadonly({ store, fixtures: {} }).searchProduct({ owner: "owner-a", sessionId: "session-a", body: { sid: "123", sku: "SKU-1", asin: "B000FIXT01", marketplace_id: "US", product_type: "WIRE" } });
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.body.query_id, "");
+    assert.equal(unavailable.body.data_gap.code, "sidecar_required");
+    assert.equal(unavailable.body.provenance.fixture, false);
+
+    const failed = new ListingReadonly({ store, fixtures: { product_search: { "123:SKU-1": { response: { authorization: "Bearer secret" }, error: { code: "upstream_failed", message: "fixture unavailable", status: 502 } } } } }).searchProduct({ owner: "owner-a", sessionId: "session-a", body: { sid: "123", sku: "SKU-1" } });
+    assert.equal(failed.status, 502);
+    assert.equal(failed.body.query_id, "");
+    assert.equal(failed.body.data_gap.code, "upstream_failed");
+    assert.equal(JSON.stringify(failed.body.response).includes("Bearer secret"), false);
+
+    const mismatch = new ListingReadonly({ store, fixtures: { product_search: { "123:SKU-1": { response: { info: { attributes: [{ sku: "SKU-OTHER", attributes: { opaque_title: "wrong" } }], summaries: [{ sku: "SKU-OTHER", asin: "B000WRONG01" }] } } } } } }).searchProduct({ owner: "owner-a", sessionId: "session-a", body: { sid: "123", sku: "SKU-1", asin: "B000EXPECTED" } });
+    assert.equal(mismatch.status, 200);
+    assert.equal(mismatch.body.query_id, "");
+    assert.equal(mismatch.body.data_gap.code, "identity_mismatch");
+    assert.ok(mismatch.body.identity_mismatches.includes("sku"));
+
+    const invalidSchema = new ListingReadonly({ store, fixtures: { product_type: { "US:WIRE": { response: { data: { productType: { required: ["item_name"] } } } } } } }).productType({ owner: "owner-a", sessionId: "session-a", body: { sid: "123", marketplace_id: "US", product_type: "WIRE" } });
+    assert.equal(invalidSchema.status, 422);
+    assert.equal(invalidSchema.body.query_id, "");
+    assert.equal(invalidSchema.body.data_gap.code, "invalid_schema");
+    assert.throws(() => new ListingReadonly({ store, fixtures: [] }), /listingFixtures must be an object/);
+  } finally {
+    store.close();
+  }
 });
 
 test("serves local retrieval, knowledge, memory, and redacted chat context without crossing sidecar boundaries", async () => {

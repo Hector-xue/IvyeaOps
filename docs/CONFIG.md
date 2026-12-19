@@ -54,8 +54,8 @@ provider 取值优先级仍是 `hub_settings.json` 非空值、环境变量、�
 | `DEEPSEEK_API_KEY` | DeepSeek key 兜底 | 仅在 `IVYEA_AGENT_API_KEY` 和存储设置为空时读取 |
 | `OPENAI_API_KEY` | OpenAI/compatible key 兜底 | 仅在 `IVYEA_AGENT_API_KEY` 和存储设置为空时读取 |
 | `IVYEA_AGENT_EXTERNAL_ENABLED` | 真实外部 provider 出网开关 | 默认关闭；只接受 `1`、`true`、`yes`、`on`，fixture/mock 不需要此开关 |
-| `SELLERSPRITE_BROWSER_ENABLED` | SellerSprite 浏览器能力请求标记 | Node compatibility slice 永远强制关闭；不读取浏览器 storage、Cookie 或 token，不代理 SellerSprite API |
-| `LISTING_PUBLISH_EXECUTION_ENABLED` | Listing publish 执行请求标记 | Node compatibility slice 永远强制关闭；`product/publish` 和 ERP 外部写入不迁移 |
+| `SELLERSPRITE_BROWSER_ENABLED` | SellerSprite 可见 DOM/上传桥请求标记 | 默认关闭；显式开启只允许用户主动 visible DOM/CSV/JSON/XLSX 导入，仍不读取浏览器 storage/Cookie/token，不代理 SellerSprite API |
+| `LISTING_PUBLISH_EXECUTION_ENABLED` | Listing publish 执行请求标记 | Node 始终 fail-closed；`product/publish`、Amazon/ERP/领星写操作和复杂 Listing 流程不迁移 |
 
 provider URL 拒绝用户名、密码、query 和 fragment；真实 provider 未显式开启时，
 `GET /v1/health` 返回 `status=unavailable`、`reason=external_disabled`，`POST /v1/chat` 和 `/v1/chat/stream` 返回 503，
@@ -86,10 +86,13 @@ write 需要管理员或 `mcp:write`/`runtime:write`/`tools:write` 权限；未�
 越权是 403，handler 失败是 502。permission/question 的 pending、resolved、expired、owner 和 session 归属都会落盘；
 unknown 是 404，过期、重复或类型冲突是 409。
 
-这套 `/v1/*` 是 Phase 5/6 compatibility slice，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
-报告、CLI/PTY、业务工具、Listing/SellerSprite、真实生产 MCP 和 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供，详见
-[ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md) 与
-[ADR-0095](./decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md) 与 [ADR-0096](./decisions/0096-node-phase-six-durable-runtime-recovery.md)。
+这套 `/v1/*` 是 Phase 5-9 compatibility slice，不代表完整 IvyeaAgent 替换。知识库治理、视觉 T1/T2/T3、真实 Amazon、领星、
+SellerSprite、ERP 业务工具、报告、CLI/PTY、真实生产 MCP 和 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供；Phase 9
+只在 Node 提供 visible DOM/upload 和 fixture-backed Listing read/preview。详见
+[ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md)、
+[ADR-0095](./decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)、
+[ADR-0096](./decisions/0096-node-phase-six-durable-runtime-recovery.md)、
+[ADR-0098](./decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md) 与 [ADR-0099](./decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)。
 
 ### Phase 7 knowledge/retrieval/memory 本地兼容层
 
@@ -176,6 +179,39 @@ sidecar 提供；Node discovery 只用 `ownership=fastapi_sidecar`、
 `501 sidecar_required`。事项 140 的 SellerSprite browser/storage/Cookie/token/API
 proxy 关闭、Listing publish 关闭、`product/publish` 不调用和 ERP
 `candidate_only_preview` 不因 Phase 8 改变。详见 [ADR-0098](./decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)。
+
+### Phase 9 SellerSprite visible bridge 与 Listing read-only 运行契约
+
+Phase 9 新增独立的 `IVYEA_OPS_DATA_DIR/ivyea_business.sqlite3`，不复用
+`ivyea_runtime.sqlite3`、`ivyea_knowledge.sqlite3` 或 `ivyea_mcp.sqlite3`。
+数据库 schema version 为 1，使用 WAL、`busy_timeout=10000`、`BEGIN IMMEDIATE`、
+`0600`、integrity check 和 future-schema guard；pairing/import/listing query 都按
+owner 和可选 `x-ivyea-session` 过滤，token 只保存 SHA-256 hash。
+
+启用 `SELLERSPRITE_BROWSER_ENABLED` 只打开用户主动触发的 visible DOM/upload bridge，
+不是浏览器自动化。`POST /v1/sellersprite-browser/pair` 创建 5 分钟一次性 pairing；
+来自 HTTPS `sellersprite.com` 子域的 `POST /ingest` 只接受 `pairing_token` 和
+`title`/`url`/`text`/`tables`，`POST /upload` 只接受内存中的 CSV、JSON、XLSX。限制为
+2 MiB ingest body、20 MiB 文件、1000 行、200000 字符、每用户每 60 秒 10 次；Origin、
+schema、模式提示、敏感字段、URL 认证/query/hash 和文件路径都会 fail closed。历史
+只保存规范化 rows、page title/url 和脱敏 audit/provenance，不保存原始全文，也不读取
+远程电脑 Downloads。状态固定报告 `manual_trigger_only=true`、`read_only=true`、
+`credential_access=false`、`network_api=false`；Cookie、localStorage、sessionStorage、
+token、插件和后台浏览器控制永远不可用。开关关闭时 pair/upload/ingest 明确返回
+`BRIDGE_DISABLED`/403。
+
+Listing `/v1/listing/publish/capability`、`products/search`、`product-type`、
+`erp-evidence`、`stores` 和 `preview` 只提供 fixture-backed read/query/evidence/preview。
+product search 只有 opaque attributes 非空且请求身份匹配才生成 query ID；getProductType
+只接受包含 Object `properties` 的有效 schema；ERP evidence 只投影 review-safe 字段，
+完整 SKU/ASIN/store/marketplace/product type 匹配才生成 query ID。失败、缺 fixture、
+身份不匹配和 invalid schema 保留 `data_gap`、`error`、`provenance` 和空 `query_id`，
+不猜字段。标题/五点/描述/ERP 字段只能在 preview 中标成 `candidate_only`；`official_request`
+保持 `null`，`write_gate.ready=false`、`external_writes=false`、
+`lingxing_operate_enabled=false` 固定不变。真实 SellerSprite API、Amazon/ERP/领星写入、
+`product/publish` 和复杂 Listing 业务继续由 FastAPI sidecar 提供，`/api/*` ownership
+不变。隔离验证命令是 `pnpm run test:phase9`，完整进程验证是 `pnpm run test:process`，
+详见 [ADR-0099](./decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

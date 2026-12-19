@@ -12,7 +12,7 @@ export function resolveDataDir(value = process.env.IVYEA_OPS_DATA_DIR) {
 export function configureDatabase(database) {
   // Keep these pragmas in one boundary so auth and later migrations cannot
   // silently diverge on locking or journal behavior.
-  database.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`);
+  database.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}; PRAGMA journal_mode=WAL;`);
   return database;
 }
 

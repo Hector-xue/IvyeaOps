@@ -19,11 +19,11 @@ export function runtimeSafety({ env = process.env, settings = {} } = {}) {
     settings.listing_publish_execution_enabled ?? env.LISTING_PUBLISH_EXECUTION_ENABLED ?? env.listing_publish_execution_enabled,
   );
   return {
-    sellersprite_browser_enabled: false,
+    sellersprite_browser_enabled: requestedBrowser,
     sellersprite_browser_requested: requestedBrowser,
     sellersprite: {
-      mode: "sidecar",
-      browser_enabled: false,
+      mode: "visible_dom_upload",
+      browser_enabled: requestedBrowser,
       read_only: true,
       browser_plugins: false,
       browser_storage_access: false,
@@ -42,8 +42,8 @@ export function runtimeSafety({ env = process.env, settings = {} } = {}) {
       external_writes: false,
     },
     sidecar: {
-      listing: "/api/listing/*",
-      sellersprite: "FastAPI-only",
+      listing: "/api/listing/*; real publish and complex workflows",
+      sellersprite: "/api/sellersprite-browser/*; real API and legacy helper",
       erp: "FastAPI-only",
     },
   };
@@ -59,7 +59,23 @@ export function blockedBusinessRoute(pathname) {
       boundary: "browser_disabled_read_only_sidecar",
     };
   }
-  if (/^\/v1\/listing\/publish(?:\/|$)/i.test(path) || /\/product\/publish(?:\/|$)/i.test(path)) {
+  const listingReadRoutes = new Set([
+    "/v1/listing/publish/capability",
+    "/v1/listing/publish/products/search",
+    "/v1/listing/publish/product-type",
+    "/v1/listing/publish/erp-evidence",
+    "/v1/listing/publish/stores",
+    "/v1/listing/publish/preview",
+  ]);
+  if (/^\/v1\/listing\/publish(?:\/|$)/i.test(path) && !listingReadRoutes.has(path)) {
+    return {
+      status: 501,
+      code: "listing_publish_not_migrated",
+      detail: "Listing publish execution is disabled; ERP evidence is candidate-only preview",
+      boundary: "candidate_only_preview",
+    };
+  }
+  if (/\/product\/publish(?:\/|$)/i.test(path)) {
     return {
       status: 501,
       code: "listing_publish_not_migrated",

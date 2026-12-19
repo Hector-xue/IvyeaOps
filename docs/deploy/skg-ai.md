@@ -9,8 +9,10 @@ SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
 `skg.deploy.json` declares the same host, dynamic port, readiness path, one
 ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
-This is a staged full Node.js migration. The Node image now contains four local
-business slices plus the Phase 6 durable runtime and Phase 7 knowledge/retrieval/memory compatibility foundation:
+This is a staged full Node.js migration. The Node image now contains the phase-one
+through phase-four local slices, the Phase 6 durable runtime, the Phase 7 knowledge/
+retrieval/memory foundation, the Phase 8 controlled MCP facade, and the Phase 9
+SellerSprite/Listing read-only business bridge:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
   `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
@@ -38,20 +40,29 @@ business slices plus the Phase 6 durable runtime and Phase 7 knowledge/retrieval
   provenance, score and capability, and chat context is injected only when
   `inject_retrieval=true` after redaction. Semantic/vector search, parsers,
   uploads/imports, governance/review/publication, retrieval sync, reflection,
-  pruning and episodes return `501 sidecar_required` and remain FastAPI-owned.
+  pruning and episodes return `501 sidecar_required` and remain FastAPI-owned;
+- phase nine read-only business bridge: independent `ivyea_business.sqlite3`, visible
+  SellerSprite pair/ingest/upload/import/revoke routes and fixture-backed Listing
+  product search, product type, ERP evidence, stores and candidate-only preview under
+  `/v1/sellersprite-browser/*` and `/v1/listing/publish/*`. This accepts only user-
+  submitted visible DOM or CSV/JSON/XLSX data, never browser credentials/storage or
+  remote browser control; real SellerSprite API, Amazon/ERP/Lingxing writes and
+  Listing publish remain FastAPI-owned.
 
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
 reads and core write, the local data-source catalog and exact phase-four
-custom-source actions, plus the Phase 7 local lexical knowledge/retrieval/memory
-slice. It cannot provide setup status, user-management approval,
-settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu settings side effects,
-data-source `autoconfig`/`remap`, the `/api/mcp` relay handler, reports, store
-data, agents, terminal, media, or other unmigrated business APIs by itself.
+custom-source actions, the Phase 7 local lexical knowledge/retrieval/memory
+slice, the Phase 8 controlled fixture MCP facade, and the Phase 9 visible
+SellerSprite/Listing read-only slice. It cannot provide setup status,
+user-management approval, settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu
+settings side effects, data-source `autoconfig`/`remap`, the `/api/mcp` relay
+handler, real SellerSprite/Amazon/ERP/Lingxing business operations, reports,
+store data, agents, terminal, media, or other unmigrated business APIs by itself.
 When a sidecar URL is explicitly configured, Node can synchronize the managed
 IvyeaAgent relay configuration as a best-effort local file side effect; this is
 configuration synchronization only and does not move the MCP handler into Node.
-The Phase 5/6/7 `/v1/*` facade is a separate, deliberately smaller native
+The Phase 5-9 `/v1/*` facade is a separate, deliberately smaller native
 runtime surface; it does not replace `/api/ivyea-agent/*` or claim complete
 IvyeaAgent parity.
 
@@ -205,18 +216,27 @@ expired, duplicate, mismatched or unauthorized interrupt requests return
 explicit 404/409/403 responses. A provider tool-call approval currently returns
 `tool_execution_not_migrated` rather than claiming an external operation ran.
 
-事项 140 的 Node safety contract 也保持 fail-closed：SellerSprite browser、
-plugins、Cookie/localStorage/sessionStorage/token access 和 API proxy 永远关闭；
-`SELLERSPRITE_BROWSER_ENABLED` 只记录 requested 值，不改变 Node 行为。
-`LISTING_PUBLISH_EXECUTION_ENABLED` 同样不会开启 publish，`product/publish`、
-ERP 外部写入和真实 Listing side effect 都留在 FastAPI；ERP 证据只标为
-`candidate_only_preview`。`/v1/sellersprite/*`、`/v1/listing/publish*`、
-`/v1/product/publish` 和 `/v1/erp/*` 返回明确的 501 未迁移响应。
+事项 140 的 Node safety contract 仍 fail-closed：`SELLERSPRITE_BROWSER_ENABLED`
+默认关闭；显式开启只允许用户主动提交 SellerSprite 可见 DOM 或选择的 CSV/JSON/XLSX
+文件，不能读取 Cookie、localStorage、sessionStorage、token，不能启动插件/后台浏览器，
+也不能代理 SellerSprite API。pairing、ingest、upload、imports 和 revoke 路由保留
+Origin/schema/文件大小/行数/速率/一次性 token/audit/provenance/owner-session 隔离；
+限制为 2 MiB ingest body、20 MiB 文件、1000 行、200000 字符、每用户每 60 秒 10 次，
+关闭时明确返回 `BRIDGE_DISABLED`/403。
 
-This is a Phase 5/6 compatibility slice, not a full IvyeaAgent replacement.
-Knowledge, vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY, media/exports,
-background business workflows, file-restore rewind and all existing `/api/ivyea-agent/*` routes remain
-FastAPI sidecar capabilities; see ADR-0094, ADR-0095 and ADR-0096.
+Listing `/v1/listing/publish/capability`、`products/search`、`product-type`、
+`erp-evidence`、`stores` 和 `preview` 只使用本地 fixture，失败保留 `data_gap`、
+`error`、`provenance` 和空 query ID；ERP 证据只能 `candidate_only_preview`，不进入
+Amazon attributes 或 publish body。`LISTING_PUBLISH_EXECUTION_ENABLED` 始终由 Node
+fail-closed，`product/publish`、真实 SellerSprite API、Amazon/ERP/领星写操作和复杂
+Listing 业务仍由 FastAPI sidecar 提供；其它 `/v1/sellersprite/*`、未迁移
+`/v1/listing/publish*` 和 `/v1/erp/*` 返回明确的 501 未迁移响应。
+
+This is a Phase 5-9 compatibility slice, not a full IvyeaAgent replacement.
+Knowledge governance, vision T1/T2/T3, real Amazon/Lingxing/SellerSprite/ERP business tools,
+reports, CLI/PTY, media/exports, background business workflows, file-restore rewind and all
+existing `/api/ivyea-agent/*` routes remain FastAPI sidecar capabilities; see ADR-0094,
+ADR-0095, ADR-0096, ADR-0098 and ADR-0099.
 
 ## Phase 7 local knowledge/retrieval/memory compatibility
 
@@ -320,6 +340,43 @@ sessionStorage/token/API proxy stay disabled, Listing publish and
 data directory to verify persistent catalog registration, idempotent result replay
 and future-schema rejection. It does not call a real provider, MCP server, Amazon,
 Lingxing, Feishu, SellerSprite, ERP or production write path.
+
+## Phase 9 SellerSprite and Listing read-only facade
+
+Phase 9 uses a separate `IVYEA_OPS_DATA_DIR/ivyea_business.sqlite3` (schema version 1)
+for pairing, import history, Listing query provenance and business audit. It does not
+reuse the runtime, knowledge or MCP databases. The store uses WAL, `busy_timeout=10000`,
+`BEGIN IMMEDIATE`, mode `0600`, integrity/schema checks and owner plus optional
+`x-ivyea-session` filters. Raw pairing tokens are never stored; only SHA-256 hashes are
+persisted. `node/business-process-probe.mjs` exercises restart persistence, duplicate
+pair/import rejection, owner/session isolation, 0600 permissions, corrupt JSON/SQLite
+and future-schema rejection.
+
+When `SELLERSPRITE_BROWSER_ENABLED` is true, Node handles the following authenticated
+or token-only routes locally:
+
+| Route | Node behavior |
+|---|---|
+| `GET /v1/sellersprite-browser/status` | Reports enabled/read-only/manual-trigger-only status and credential/storage/API flags |
+| `POST /v1/sellersprite-browser/pair` | Creates a 5-minute, one-use pairing for `asin`, `category` or `keyword` |
+| `OPTIONS, POST /v1/sellersprite-browser/ingest` | SellerSprite-origin visible `title`/`url`/`text`/`tables` only; token-only POST with CORS and 2 MiB body limit |
+| `POST /v1/sellersprite-browser/upload` | In-memory user-selected CSV/JSON/XLSX parsing; 20 MiB file, 1000-row and bounded ZIP/XML limits |
+| `GET /v1/sellersprite-browser/imports[/{id}]` | Owner/session-scoped normalized import history; original text is not persisted |
+| `POST /v1/sellersprite-browser/pair/{id}/revoke` | Revokes an unused pairing with authenticated owner/session checks |
+| `GET /v1/listing/publish/capability` | Reports verified official read/write contract while execution remains unavailable |
+| `POST /v1/listing/publish/products/search` | Fixture-only opaque product attributes and stable summary; query ID only after identity match |
+| `POST /v1/listing/publish/product-type` | Fixture-only validated JSON Schema and summary; invalid schema returns `invalid_schema` |
+| `POST /v1/listing/publish/erp-evidence` | Fixture-only review-safe ERP projection; complete identity match only; candidate-only |
+| `GET /v1/listing/publish/stores` | Fixture-only store read; no ERP transport |
+| `POST /v1/listing/publish/preview` | Candidate mapping only; `official_request=null` and write gate remains false |
+
+The bridge rejects non-SellerSprite Origin/URL, URL credentials/query/hash, unknown DOM
+fields, sensitive field names, malformed schema, path traversal, over-size text/files,
+more than 1000 rows, expired/revoked/used pairings and per-user rate-limit violations.
+It never reads Downloads, cookies, browser storage or tokens, starts a plugin/background
+browser, performs network API proxying, or calls SellerSprite/Amazon/Lingxing/ERP. Fixture
+objects are injected through `createServer({listingFixtures})` only for local tests; no
+production transport is implemented.
 
 ## What the Node process serves locally
 
@@ -429,13 +486,13 @@ installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
-The current Phase 8 Node suite has 58 fixture/integration tests and uses temporary SQLite/data
-directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
-HTTP sidecars, fake providers, explicit in-process fixture tools, and local
-MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 58/58;
-`node node/runtime-process-probe.mjs`, `node node/knowledge-process-probe.mjs` and
-`node node/mcp-process-probe.mjs` pass their isolated cross-process recovery,
-knowledge/memory and MCP catalog/idempotency/future-schema assertions;
+The current Phase 9 Node suite has fixture/integration tests for Phase 5-9 and uses
+only temporary SQLite/data directories, bcrypt fixture hashes, redacted JSON, a
+temporary MCP home, local HTTP sidecars, fake providers, explicit in-process fixture
+tools and local MCP/OAuth fixtures or fetch mocks. `pnpm test` covers the HTTP
+contract suite; `pnpm run test:process` runs runtime, knowledge, MCP and business
+cross-process probes, including the Phase 9 business-store persistence, duplicate
+pair/import, owner/session, 0600 and corruption/schema assertions;
 `pnpm run lint` passes `node --check` for the runtime modules (`runtime-mcp-store`,
 `runtime-mcp`, `runtime-provider`, `runtime-safety`, `runtime-store`,
 `runtime-stream`, `runtime`) as well as the existing edge modules. The tests verify
@@ -446,18 +503,24 @@ checkpoints, idempotent replay/retry boundaries, timeout/cancel behavior,
 `/v1/health`/chat/stream/session/checkpoint contracts, ChatBody
 attachments/continuation/persist behavior, disconnect background completion,
 explicit cancel/abort, permission/question 404/409/resume state, fail-closed
-sidecar/unknown tool execution, Listing/SellerSprite/ERP 501 boundaries, and the
-unchanged no-sidecar/autoconfig boundary.
+sidecar/unknown tool execution, SellerSprite visible DOM/upload limits and one-use
+pairing, Listing query/evidence/preview data-gap and candidate-only boundaries,
+blocked publish/ERP routes, and the unchanged no-sidecar/autoconfig boundary.
 
-A fresh isolated Node process probe used a temporary `IVYEA_OPS_DATA_DIR`,
+A fresh isolated Node process probe uses a temporary `IVYEA_OPS_DATA_DIR`,
 explicitly empty provider keys, and no `IVYEA_OPS_BACKEND_URL`: `/api/health`
-returned 200, `/v1/health` returned 200 with `status=unavailable` and an
-explicit provider-disabled/missing-key reason, local admin login returned 200,
-`/v1/chat` returned 503 without text, the Listing/SellerSprite/ERP safety
-routes returned 501, and `/api/ivyea-agent/chat` returned the expected
-no-sidecar 503. A separate Phase 6 child-process probe seeds a running task, exits without a final event, and recovers it from a second Node process; it rejects duplicate resume, expired checkpoints and concurrent same-session recovery. The Phase 7 knowledge probe concurrently writes entries from child processes, verifies owner/session isolation and 0600 permissions, then rejects corrupt tags JSON and a future schema from fresh processes. The probes touched only localhost and did not log in to Amazon,
-call a real store, write production data, invoke an external model/ERP service,
-or contact a real supplier/MCP endpoint.
+returns 200, `/v1/health` returns 200 with `status=unavailable` and an explicit
+provider-disabled/missing-key reason, local admin login returns 200, `/v1/chat`
+returns 503 without text, real publish/ERP and legacy SellerSprite routes remain
+501, and `/api/ivyea-agent/chat` returns the expected no-sidecar 503. The Phase 6
+probe seeds a running task, exits without a final event, and recovers it from a
+second Node process; the Phase 7 probe verifies concurrent knowledge writes,
+owner/session isolation, 0600 and corruption/schema rejection; the Phase 9
+business probe verifies persistent pairing/import/query data, duplicate one-use
+consumption, owner/session filters, 0600, corrupt JSON/SQLite and future schema
+fail-closed. The probes touch only localhost/temp files and do not log in to
+Amazon, call a real store, write production data, invoke an external model/ERP
+service, or contact a real supplier/MCP endpoint.
 
 `python3 -m compileall -q server`, frontend typecheck, and production build
 passed. The full Python test suite remains blocked here because Python 3.14 has

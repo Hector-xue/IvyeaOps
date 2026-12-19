@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AuthError, readJson, writeJson } from "./auth.mjs";
+import { getSetting } from "./config.mjs";
 import { RuntimeMcpError, createRuntimeMcpRegistry, redactValue } from "./runtime-mcp.mjs";
 import { ProviderError, ProviderUnavailable, createProvider } from "./runtime-provider.mjs";
 import {
@@ -16,6 +17,22 @@ import {
 } from "./knowledge-store.mjs";
 import { LiveStreamRegistry } from "./runtime-stream.mjs";
 import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
+import { BusinessStore, BusinessStoreError, BusinessStoreCorruptionError, BusinessStoreSchemaError } from "./business-store.mjs";
+import {
+  MAX_INGEST_BYTES,
+  MAX_UPLOAD_BODY_BYTES,
+  SellerSpriteError,
+  ingestBookmarklet,
+  isAllowedBookmarkletOrigin,
+  normalizeError as normalizeSellerSpriteError,
+  parseExportBytes,
+  parseMultipartBody,
+  persistUpload,
+  createPairing,
+  status as sellerSpriteStatus,
+  uploadBodyLimit,
+} from "./sellersprite-browser.mjs";
+import { ListingReadonly } from "./listing-readonly.mjs";
 
 const SESSION_RE = /^(?:|[A-Za-z0-9_-]{1,120})$/;
 const MESSAGE_MAX = 20_000;
@@ -53,6 +70,60 @@ function requestMcpOrigin(request) {
   const host = String(request?.headers?.host || "").trim();
   if (!headerOrigin || headerOrigin === `http://${host}` || headerOrigin === `https://${host}`) return "";
   return headerOrigin;
+}
+
+function requestSessionId(request) {
+  const value = String(request?.headers?.["x-ivyea-session"] || "").trim();
+  if (!value) return "";
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(value)) {
+    throw new RuntimeHttpError(400, "invalid x-ivyea-session", "invalid_session_context");
+  }
+  return value;
+}
+
+function readRawBody(request, maxBytes) {
+  return new Promise((resolveBody, reject) => {
+    let size = 0;
+    const chunks = [];
+    let settled = false;
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    request.on("data", (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        fail(new RuntimeHttpError(413, "请求体过大", "request_too_large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("error", fail);
+    request.on("end", () => {
+      if (settled) return;
+      settled = true;
+      resolveBody(Buffer.concat(chunks));
+    });
+  });
+}
+
+function sellerSpriteCorsHeaders(origin) {
+  if (!isAllowedBookmarkletOrigin(origin)) return { "cache-control": "no-store" };
+  return {
+    "access-control-allow-origin": origin,
+    vary: "Origin",
+    "cache-control": "no-store",
+  };
+}
+
+function invalidBusinessPath(value, label) {
+  const decoded = decodeURIComponent(String(value || ""));
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(decoded)) {
+    throw new RuntimeHttpError(400, `invalid ${label}`, "invalid_path");
+  }
+  return decoded;
 }
 
 function persistedCheckpoint(store, sessionId, taskId, turnId, toolCalls) {
@@ -208,15 +279,26 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.provider = provider || createProvider({ dataDir, fetchImpl, env, settings });
     this.store = store || new RuntimeStore({ dataDir });
     this.knowledge = new KnowledgeStore({ dataDir });
     this.mcp = mcpRegistry || createRuntimeMcpRegistry({ dataDir, tools: mcpTools || [], sidecarTools: mcpSidecarTools || [] });
+    this.businessStore = businessStore || new BusinessStore({ dataDir });
+    this.listing = new ListingReadonly({ store: this.businessStore, fixtures: listingFixtures });
     this.live = live || new LiveStreamRegistry();
-    this.safety = runtimeSafety({ env, settings });
+    const safetyEnv = env || process.env;
+    const browserEnvSet = safetyEnv?.SELLERSPRITE_BROWSER_ENABLED !== undefined || safetyEnv?.sellersprite_browser_enabled !== undefined;
+    const publishEnvSet = safetyEnv?.LISTING_PUBLISH_EXECUTION_ENABLED !== undefined || safetyEnv?.listing_publish_execution_enabled !== undefined;
+    const safetySettings = settings === undefined
+      ? {
+        sellersprite_browser_enabled: browserEnvSet ? undefined : getSetting("sellersprite_browser_enabled", { dataDir, env: safetyEnv }),
+        listing_publish_execution_enabled: publishEnvSet ? undefined : getSetting("listing_publish_execution_enabled", { dataDir, env: safetyEnv }),
+      }
+      : settings;
+    this.safety = runtimeSafety({ env, settings: safetySettings });
     this.tasks = new Map();
     this.waiters = new Map();
     this.closed = false;
@@ -246,6 +328,7 @@ export class RuntimeService {
     this.live.close();
     this.store.close();
     this.knowledge.close();
+    this.businessStore.close();
     this.mcp.close?.();
   }
 
@@ -1171,10 +1254,218 @@ export class RuntimeService {
     return { ok: true, resolved: true, resumed: Boolean(waiter), request_id: requestId };
   }
 
+  _businessSession(request) {
+    return requestSessionId(request);
+  }
+
+  _ensureBusinessOrigin(request) {
+    if (this.authService) this.authService.ensureOrigin(request);
+  }
+
+  _assertSellerSpriteEnabled() {
+    if (!this.safety.sellersprite_browser_enabled) {
+      throw new RuntimeHttpError(403, "SellerSprite 页面导入默认关闭，请管理员显式开启", "BRIDGE_DISABLED");
+    }
+  }
+
+  _sellerSpriteError(error, response, headers = {}) {
+    const normalized = error instanceof SellerSpriteError
+      ? error
+      : error instanceof BusinessStoreError
+        ? new SellerSpriteError(error.code, error.message, error.status)
+        : error instanceof RuntimeHttpError || error instanceof AuthError
+          ? new SellerSpriteError(error.code || (error instanceof AuthError && error.status === 413 ? "IMPORT_TOO_LARGE" : "IMPORT_FAILED"), error.detail || error.message, error.status)
+          : normalizeSellerSpriteError(error);
+    writeJson(response, normalized.status || 503, {
+      detail: { code: normalized.code || "IMPORT_FAILED", message: normalized.detail || normalized.message },
+      error: normalized.code || "IMPORT_FAILED",
+      runtime: "node-native",
+    }, headers);
+    return true;
+  }
+
+  async _sellerSpriteIngest(request, response) {
+    const origin = String(request.headers.origin || "").trim();
+    const cors = sellerSpriteCorsHeaders(origin);
+    if (request.method === "OPTIONS") {
+      if (!isAllowedBookmarkletOrigin(origin)) {
+        writeJson(response, 403, { detail: "origin not allowed", error: "ORIGIN_NOT_ALLOWED" }, { "cache-control": "no-store" });
+        return true;
+      }
+      response.writeHead(204, {
+        ...cors,
+        "access-control-allow-methods": "POST, OPTIONS",
+        "access-control-allow-headers": "content-type",
+        "access-control-max-age": "300",
+        "content-length": 0,
+      });
+      response.end();
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed" }, { allow: "POST, OPTIONS", ...cors });
+      return true;
+    }
+    if (!isAllowedBookmarkletOrigin(origin)) {
+      writeJson(response, 403, { detail: "only HTTPS SellerSprite origins are allowed", error: "ORIGIN_NOT_ALLOWED" }, cors);
+      return true;
+    }
+    if (!this.safety.sellersprite_browser_enabled) {
+      writeJson(response, 403, { detail: { code: "BRIDGE_DISABLED", message: "SellerSprite 页面导入默认关闭" }, error: "BRIDGE_DISABLED" }, cors);
+      return true;
+    }
+    let body;
+    try {
+      body = await readJson(request, MAX_INGEST_BYTES);
+      if (!isPlainObject(body) || Object.keys(body).some((key) => !["pairing_token", "snapshot"].includes(key)) || Object.keys(body).length !== 2) {
+        throw new SellerSpriteError("IMPORT_INVALID", "书签脚本只接受 pairing_token 和 snapshot", 422);
+      }
+      if (typeof body.pairing_token !== "string" || body.pairing_token.length < 20 || body.pairing_token.length > 200) {
+        throw new SellerSpriteError("IMPORT_INVALID", "pairing_token 格式不正确", 422);
+      }
+      if (!isPlainObject(body.snapshot)) throw new SellerSpriteError("IMPORT_INVALID", "snapshot 必须是对象", 422);
+    } catch (error) {
+      return this._sellerSpriteError(error, response, cors);
+    }
+    try {
+      const result = ingestBookmarklet(this.businessStore, {
+        pairingToken: body.pairing_token,
+        snapshot: body.snapshot,
+        origin,
+      });
+      writeJson(response, 200, result, cors);
+      return true;
+    } catch (error) {
+      return this._sellerSpriteError(error, response, cors);
+    }
+  }
+
+  async _sellerSpriteStatus(request, response, principal) {
+    if (request.method !== "GET") {
+      response.setHeader("allow", "GET");
+      writeJson(response, 405, { detail: "Method Not Allowed" });
+      return true;
+    }
+    this._businessSession(request);
+    writeJson(response, 200, sellerSpriteStatus(this.safety.sellersprite_browser_enabled));
+    return true;
+  }
+
+  async _sellerSpritePair(request, response, principal) {
+    this._ensureBusinessOrigin(request);
+    this._assertSellerSpriteEnabled();
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "pair request must be an object", "invalid_pair_request");
+    const allowed = new Set(["mode", "query", "marketplace", "device_label"]);
+    const unknown = Object.keys(body).filter((key) => !allowed.has(key));
+    if (unknown.length) throw new RuntimeHttpError(422, `unknown pair fields: ${unknown.join(",")}`, "invalid_pair_request");
+    for (const [key, max] of [["mode", 20], ["query", 120], ["marketplace", 12], ["device_label", 80]]) {
+      if (body[key] !== undefined && (typeof body[key] !== "string" || body[key].length > max)) {
+        throw new RuntimeHttpError(422, `${key} is invalid`, "invalid_pair_request");
+      }
+    }
+    const pairing = createPairing(this.businessStore, {
+      owner: principalOwner(principal),
+      email: principal.email,
+      sessionId: this._businessSession(request),
+      mode: body.mode,
+      query: body.query,
+      marketplace: body.marketplace,
+      deviceLabel: body.device_label,
+    });
+    this.businessStore.audit({ owner: principalOwner(principal), sessionId: this._businessSession(request), action: "sellersprite_pair", target: pairing.pairing_id, detail: { mode: pairing.mode, marketplace: pairing.marketplace } });
+    writeJson(response, 200, pairing);
+    return true;
+  }
+
+  async _sellerSpriteUpload(request, response, principal) {
+    this._ensureBusinessOrigin(request);
+    this._assertSellerSpriteEnabled();
+    const raw = await readRawBody(request, uploadBodyLimit());
+    const parsed = parseMultipartBody(raw, request.headers["content-type"]);
+    const result = parseExportBytes(
+      parsed.file.filename,
+      parsed.file.data,
+      parsed.fields.mode,
+      parsed.fields.query,
+      parsed.fields.marketplace,
+    );
+    const sessionId = this._businessSession(request);
+    const stored = persistUpload(this.businessStore, {
+      owner: principalOwner(principal),
+      email: principal.email,
+      sessionId,
+      result,
+    });
+    writeJson(response, 200, stored);
+    return true;
+  }
+
+  async _sellerSpriteImports(request, response, principal, importId = "") {
+    const sessionId = this._businessSession(request);
+    if (importId) {
+      const id = invalidBusinessPath(importId, "import id");
+      writeJson(response, 200, { ...this.businessStore.getImport({ owner: principalOwner(principal), sessionId, importId: id }) });
+      return true;
+    }
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const limit = url.searchParams.get("limit") || "20";
+    if (!/^\d{1,3}$/.test(limit)) throw new RuntimeHttpError(422, "invalid import limit", "invalid_import_limit");
+    writeJson(response, 200, { imports: this.businessStore.listImports({ owner: principalOwner(principal), sessionId, limit }) });
+    return true;
+  }
+
+  async _sellerSpriteRevoke(request, response, principal, pairingId) {
+    this._ensureBusinessOrigin(request);
+    const id = invalidBusinessPath(pairingId, "pairing id");
+    const sessionId = this._businessSession(request);
+    const result = this.businessStore.revokePairing({ owner: principalOwner(principal), sessionId, pairingId: id });
+    this.businessStore.audit({ owner: principalOwner(principal), sessionId, action: "sellersprite_pair_revoke", target: id, detail: {} });
+    writeJson(response, 200, result);
+    return true;
+  }
+
+  _listingQueryIds(body) {
+    const payload = safeJson(body?.draft?.payload, safeJson(body?.payload, body));
+    return ["existing_product_query_id", "product_type_schema_query_id", "erp_evidence_query_id"]
+      .map((key) => String(payload?.[key] || "").trim())
+      .filter(Boolean);
+  }
+
+  _assertListingQueryOwnership(body, principal, sessionId) {
+    for (const queryId of this._listingQueryIds(body)) {
+      if (!/^[A-Za-z0-9-]{1,160}$/.test(queryId)) throw new RuntimeHttpError(400, "invalid listing query id", "invalid_query_id");
+      if (!this.businessStore.getListingQuery({ owner: principalOwner(principal), sessionId, queryId })) {
+        throw new RuntimeHttpError(404, "listing query not found", "listing_query_not_found");
+      }
+    }
+  }
+
+  async _listingRoute(request, response, principal, operation) {
+    const sessionId = this._businessSession(request);
+    let result;
+    if (operation === "capability") result = { status: 200, body: this.listing.capability?.() || {} };
+    else if (operation === "stores") result = this.listing.stores({ owner: principalOwner(principal), sessionId });
+    else {
+      const body = await readJson(request);
+      if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+      if (operation === "product_search") result = this.listing.searchProduct({ owner: principalOwner(principal), sessionId, body });
+      else if (operation === "product_type") result = this.listing.productType({ owner: principalOwner(principal), sessionId, body });
+      else if (operation === "erp_evidence") result = this.listing.erpEvidence({ owner: principalOwner(principal), sessionId, body });
+      else {
+        this._assertListingQueryOwnership(body, principal, sessionId);
+        result = this.listing.preview({ owner: principalOwner(principal), sessionId, body });
+      }
+    }
+    writeJson(response, result.status || 200, result.body || result);
+    return true;
+  }
+
   async handle(request, response, pathname) {
     if (!pathname.startsWith("/v1/")) return false;
     try {
       if (pathname === "/v1/health") return this._health(request, response);
+      if (pathname === "/v1/sellersprite-browser/ingest") return await this._sellerSpriteIngest(request, response);
       const blocked = blockedBusinessRoute(pathname);
       if (blocked) {
         writeJson(response, blocked.status, {
@@ -1187,6 +1478,32 @@ export class RuntimeService {
         return true;
       }
       const principal = this._principal(request);
+      const businessMethod = pathname === "/v1/sellersprite-browser/status" ? "GET"
+        : pathname === "/v1/sellersprite-browser/pair" ? "POST"
+          : pathname === "/v1/sellersprite-browser/upload" ? "POST"
+            : pathname === "/v1/sellersprite-browser/imports" ? "GET"
+              : /^\/v1\/sellersprite-browser\/imports\/[^/]+$/.test(pathname) ? "GET"
+                : /^\/v1\/sellersprite-browser\/pair\/[^/]+\/revoke$/.test(pathname) ? "POST"
+                  : pathname === "/v1/listing/publish/capability" || pathname === "/v1/listing/publish/stores" ? "GET"
+                    : ["/v1/listing/publish/products/search", "/v1/listing/publish/product-type", "/v1/listing/publish/erp-evidence", "/v1/listing/publish/preview"].includes(pathname) ? "POST" : "";
+      if (businessMethod && request.method !== businessMethod) {
+        writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed" }, { allow: businessMethod });
+        return true;
+      }
+      if (pathname === "/v1/sellersprite-browser/status") return this._sellerSpriteStatus(request, response, principal);
+      if (pathname === "/v1/sellersprite-browser/pair" && request.method === "POST") return await this._sellerSpritePair(request, response, principal);
+      if (pathname === "/v1/sellersprite-browser/upload" && request.method === "POST") return await this._sellerSpriteUpload(request, response, principal);
+      if (pathname === "/v1/sellersprite-browser/imports" && request.method === "GET") return await this._sellerSpriteImports(request, response, principal);
+      const importMatch = pathname.match(/^\/v1\/sellersprite-browser\/imports\/([^/]+)$/);
+      if (importMatch && request.method === "GET") return await this._sellerSpriteImports(request, response, principal, importMatch[1]);
+      const revokeMatch = pathname.match(/^\/v1\/sellersprite-browser\/pair\/([^/]+)\/revoke$/);
+      if (revokeMatch && request.method === "POST") return await this._sellerSpriteRevoke(request, response, principal, revokeMatch[1]);
+      if (pathname === "/v1/listing/publish/capability" && request.method === "GET") return await this._listingRoute(request, response, principal, "capability");
+      if (pathname === "/v1/listing/publish/products/search" && request.method === "POST") return await this._listingRoute(request, response, principal, "product_search");
+      if (pathname === "/v1/listing/publish/product-type" && request.method === "POST") return await this._listingRoute(request, response, principal, "product_type");
+      if (pathname === "/v1/listing/publish/erp-evidence" && request.method === "POST") return await this._listingRoute(request, response, principal, "erp_evidence");
+      if (pathname === "/v1/listing/publish/stores" && request.method === "GET") return await this._listingRoute(request, response, principal, "stores");
+      if (pathname === "/v1/listing/publish/preview" && request.method === "POST") return await this._listingRoute(request, response, principal, "preview");
       if (pathname === "/v1/retrieval/status" && request.method === "GET") return this._retrievalStatus(request, response, principal);
       if (pathname === "/v1/retrieval/embeddings" && request.method === "GET") return this._retrievalEmbeddings(request, response, principal);
       if (pathname === "/v1/retrieval/search" && request.method === "GET") return this._retrievalSearch(request, response, principal);
@@ -1265,12 +1582,15 @@ export class RuntimeService {
         : error instanceof RuntimeHttpError ? error.status
           : error instanceof RuntimeMcpError ? error.status
             : error instanceof KnowledgeStoreError ? error.status || 503
-              : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError
+              : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
+                : error instanceof RuntimeStoreError ? 503 : 500;
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
-        : error instanceof RuntimeStoreError
-          ? "Node runtime durable store is unavailable"
-          : "Node runtime request failed";
+        : error instanceof BusinessStoreError || error instanceof BusinessStoreCorruptionError || error instanceof BusinessStoreSchemaError
+          ? "Node business store is unavailable"
+          : error instanceof RuntimeStoreError
+            ? "Node runtime durable store is unavailable"
+            : "Node runtime request failed";
       if (!response.headersSent) writeJson(response, status, { detail, error: error.code || undefined, runtime: "node-native" });
       else response.destroy(error);
       return true;

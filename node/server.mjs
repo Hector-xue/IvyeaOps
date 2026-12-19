@@ -373,6 +373,8 @@ export function createServer(options = {}) {
         env: options.runtimeEnv,
         settings: options.runtimeSettings,
         store: options.runtimeStore,
+        businessStore: options.businessStore,
+        listingFixtures: options.listingFixtures,
         mcpRegistry: options.mcpRegistry,
         mcpTools: options.mcpTools,
         mcpSidecarTools: options.mcpSidecarTools,
