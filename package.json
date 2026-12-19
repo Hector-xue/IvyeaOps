@@ -1,0 +1,20 @@
+{
+  "name": "ivyea-ops-skg-node",
+  "version": "1.13.26",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@10.12.3",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "build": "npm run build:client",
+    "build:client": "npm --prefix client ci --ignore-scripts && npm --prefix client run build",
+    "dev": "npm --prefix client run dev",
+    "start": "node node/server.mjs",
+    "typecheck": "npm --prefix client run typecheck",
+    "lint": "node --check node/server.mjs && node --check node/server.test.mjs",
+    "test": "node --test node/server.test.mjs"
+  }
+}

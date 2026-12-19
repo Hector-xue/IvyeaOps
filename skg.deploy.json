@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "profile": "node-server-dockerfile-v1",
+  "runtime": {
+    "host": "0.0.0.0",
+    "port": {
+      "source": "env",
+      "name": "PORT",
+      "default": 3000
+    }
+  },
+  "readiness": {
+    "path": "/api/health",
+    "timeoutSeconds": 120
+  },
+  "storage": {
+    "mode": "ephemeral"
+  },
+  "replicas": {
+    "min": 1,
+    "max": 1
+  }
+}

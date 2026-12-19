@@ -104,6 +104,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0084](./0084-bot-borrow-list-memory-patrol-sources-discuss.md) | Bot 借鉴清单全做：定时触发器 / 巡视 / 任务来源轮询并进统一调度（`schedules.register_target`，自动化页看得到）；每人 × 每个 Bot 的记忆（执行和「对话」都带，回答末尾记忆块入库）；外来内容一律 `external.wrap` 当信息不当指令 + 工作单记谁要的；派活前先给你看（改了再发）；额度用尽预估 + 撞上限知道重置时刻就到点自动接着做；巡视（只读取数→建议进收件箱→一键工作单）；任务来源（GitHub issue / 飞书多维表格，做完写回）；群聊讨论→工作单；盯 PR 检查与评审意见、带日志 / 意见返工再推；结果存知识库、任务台对话↔工作单 / 存成 Bot | 2026-12-16 |
 | [0085](./0085-grok-free-burst-limit-planner-fallback-bot-page-polish.md) | Grok 免费档短时限流（计费接口读不到）：适配器认出来带 2 分钟重置、写字看图等一次重跑；「刚撞过上限」记给额度面板照实标出；拆任务撞上限换下一家写；Bot 页删掉与浮标重复的额度列表和与「此刻」重复的侧栏名册，右栏钉住自己滚，举例弱化，拆任务画面，白板 / 汇报 / 动态上卡片 | 2026-12-17 |
 | [0086](./0086-bot-page-color-icons-hub-orb-followup-bar-centered-content.md) | Bot 页第二轮：右栏 `overscroll-behavior:contain` 没东西可滚时吞滚轮→删；图标色位令牌 `--x-hue-*`（不表示好坏）+ 程序卡按功能着色 / 步骤按动作着色 / 节点状态色条；中控彩色外圈会转；接着做改成钉底的矮输入条；`.content` 子元素宽屏居中（全站） | 2026-12-17 |
+| [0087](./0087-skg-node-edge-and-python-sidecar.md) | SKG AI 使用 Node 边缘服务满足部署契约，完整 FastAPI 业务通过可选 sidecar 复用；传统 Python Docker 运行方式保留 | 2026-12-19 |
 
 ## 模板
 

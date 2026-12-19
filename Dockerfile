@@ -1,60 +1,28 @@
-# ═══════════════════════════════════════════════════════════════════
-# IvyeaOps Dockerfile — with IvyeaAgent built-in
-# ═══════════════════════════════════════════════════════════════════
-
-# ── Stage 1: Frontend build ────────────────────────────────────────
-FROM node:20-alpine AS frontend-build
-
-WORKDIR /build
-COPY client/package.json client/package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY client/ ./
-RUN npm run build
-
-# ── Stage 2: Runtime ───────────────────────────────────────────────
-FROM python:3.12-slim
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    nginx curl procps git && \
-    rm -rf /var/lib/apt/lists/*
+# SKG AI / Coolify Node server image.
+# The original full FastAPI image is preserved as Dockerfile.fastapi and is used
+# by docker-compose.yml for the traditional self-hosted deployment.
+FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
+COPY package.json pnpm-lock.yaml ./
+RUN corepack enable && corepack prepare pnpm@10.12.3 --activate \
+    && pnpm install --frozen-lockfile --ignore-workspace
 
-# Python dependencies for IvyeaOps
-COPY server/requirements.txt ./server/requirements.txt
-RUN pip install --no-cache-dir -r server/requirements.txt
+COPY . .
+RUN pnpm build
 
-# Built-in IvyeaAgent runtime (Agent + knowledge base + local retrieval).
-ARG IVYEA_AGENT_REPO=https://github.com/Hector-xue/ivyea-agent.git
-ARG IVYEA_AGENT_REF=main
-RUN pip install --no-cache-dir "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_REF}"
+FROM node:22-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=3000
 
-# Copy backend source
-COPY server/ ./server/
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/node ./node
+COPY --from=build /app/client/dist ./client/dist
 
-# Copy built frontend from stage 1
-COPY --from=frontend-build /build/dist /app/client/dist
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"
 
-# Copy nginx config
-COPY deploy/docker/nginx.conf /etc/nginx/nginx.conf
-
-# Default environment
-ENV IVYEA_OPS_DATA_DIR=/app/data
-ENV IVYEA_OPS_HOST=0.0.0.0
-ENV IVYEA_OPS_PORT=8001
-ENV PYTHONUNBUFFERED=1
-ENV PYTHONPATH=/app/server
-ENV HOME=/root
-ENV IVYEA_HOME=/root/.ivyea
-
-# Create data directory
-RUN mkdir -p /app/data /root/.ivyea/knowledge /root/.ivyea/models
-
-# Expose ports
-EXPOSE 80
-
-# Entrypoint script
-COPY deploy/docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-ENTRYPOINT ["/entrypoint.sh"]
+CMD ["node", "node/server.mjs"]
