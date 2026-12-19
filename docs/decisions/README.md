@@ -104,6 +104,17 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0084](./0084-bot-borrow-list-memory-patrol-sources-discuss.md) | Bot 借鉴清单全做：定时触发器 / 巡视 / 任务来源轮询并进统一调度（`schedules.register_target`，自动化页看得到）；每人 × 每个 Bot 的记忆（执行和「对话」都带，回答末尾记忆块入库）；外来内容一律 `external.wrap` 当信息不当指令 + 工作单记谁要的；派活前先给你看（改了再发）；额度用尽预估 + 撞上限知道重置时刻就到点自动接着做；巡视（只读取数→建议进收件箱→一键工作单）；任务来源（GitHub issue / 飞书多维表格，做完写回）；群聊讨论→工作单；盯 PR 检查与评审意见、带日志 / 意见返工再推；结果存知识库、任务台对话↔工作单 / 存成 Bot | 2026-12-16 |
 | [0085](./0085-grok-free-burst-limit-planner-fallback-bot-page-polish.md) | Grok 免费档短时限流（计费接口读不到）：适配器认出来带 2 分钟重置、写字看图等一次重跑；「刚撞过上限」记给额度面板照实标出；拆任务撞上限换下一家写；Bot 页删掉与浮标重复的额度列表和与「此刻」重复的侧栏名册，右栏钉住自己滚，举例弱化，拆任务画面，白板 / 汇报 / 动态上卡片 | 2026-12-17 |
 | [0086](./0086-bot-page-color-icons-hub-orb-followup-bar-centered-content.md) | Bot 页第二轮：右栏 `overscroll-behavior:contain` 没东西可滚时吞滚轮→删；图标色位令牌 `--x-hue-*`（不表示好坏）+ 程序卡按功能着色 / 步骤按动作着色 / 节点状态色条；中控彩色外圈会转；接着做改成钉底的矮输入条；`.content` 子元素宽屏居中（全站） | 2026-12-17 |
+| [0087](./0087-skg-node-edge-and-python-sidecar.md) | SKG AI 使用 Node 边缘服务满足部署契约，完整 FastAPI 业务通过可选 sidecar 复用；传统 Python Docker 运行方式保留 | 2026-12-19 |
+| [0088](./0088-full-node-migration-blocker.md) | 全量 Node.js 迁移不能在 edge 阶段宣称完成：记录生产路径、兼容风险，状态转为进行中并转入阶段路线 | 2026-12-19 |
+| [0089](./0089-node-migration-roadmap-and-auth-slice.md) | 全量 Node.js 分阶段迁移路线与第一、二阶段认证 / 只读业务切片，包含验收标准和兼容边界 | 2026-12-19 |
+| [0090](./0090-node-phase-two-read-slice.md) | 第二阶段 settings/config、SQLite 边界与只读数据源切片，明确密文、sidecar 和探测边界 | 2026-12-19 |
+| [0091](./0091-node-settings-core-write-and-crypto.md) | 第三阶段 settings 核心写入、AES-GCM、管理员权限与 Python 副作用边界 | 2026-12-19 |
+| [0092](./0092-node-custom-data-source-write-probe-oauth-slice.md) | 第四阶段自定义数据源写入/删除、MCP probe/test、OAuth 状态边界与 relay 遗留边界 | 2026-12-19 |
+| [0093](./0093-node-phase-four-b-relay-and-sidecar-boundaries.md) | 阶段 4b 受 sidecar 门控的 relay 配置同步、autoconfig/remap 兼容契约与 settings 副作用边界 | 2026-12-19 |
+| [0094](./0094-node-phase-five-native-runtime-foundation.md) | 阶段五 provider-neutral Node runtime 基础层、独立 session store、SSE、中断和 in-process MCP 边界 | 2026-12-19 |
+| [0095](./0095-node-provider-compatibility-and-safe-business-boundaries.md) | provider-backed IvyeaAgent compatibility slice、显式 external opt-in 与 Listing/SellerSprite/ERP fail-closed 安全边界 | 2026-12-19 |
+| [0096](./0096-node-phase-six-durable-runtime-recovery.md) | Node Phase 6 durable session/checkpoint、跨进程 recovery、事件日志与 messages-only rewind/branch 边界 | 2026-12-19 |
+| [0097](./0097-node-phase-seven-knowledge-retrieval-memory-boundary.md) | Node Phase 7 knowledge/retrieval/memory 本地持久化、lexical baseline 与 FastAPI sidecar boundary | 2026-12-19 |
 
 ## 模板
 

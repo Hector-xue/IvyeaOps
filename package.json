@@ -1,0 +1,23 @@
+{
+  "name": "ivyea-ops-skg-node",
+  "version": "1.13.26",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "packageManager": "pnpm@10.12.3",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "build": "npm run build:client",
+    "build:client": "npm --prefix client ci --ignore-scripts && npm --prefix client run build",
+    "dev": "npm --prefix client run dev",
+    "start": "node node/server.mjs",
+    "typecheck": "npm --prefix client run typecheck",
+    "lint": "node --check node/auth.mjs && node --check node/config.mjs && node --check node/custom-source-registry.mjs && node --check node/custom-source-mcp.mjs && node --check node/data-source-routes.mjs && node --check node/data-sources.mjs && node --check node/mcp-oauth.mjs && node --check node/mcp-relay.mjs && node --check node/runtime-mcp.mjs && node --check node/runtime-provider.mjs && node --check node/runtime-safety.mjs && node --check node/runtime-store.mjs && node --check node/runtime-stream.mjs && node --check node/runtime-process-probe.mjs && node --check node/knowledge-store.mjs && node --check node/knowledge-process-probe.mjs && node --check node/runtime.mjs && node --check node/server.mjs && node --check node/settings.mjs && node --check node/server.test.mjs && node --check node/sqlite.mjs",
+    "test": "node --test node/server.test.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3"
+  }
+}

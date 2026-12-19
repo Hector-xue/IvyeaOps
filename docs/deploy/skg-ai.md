@@ -1,0 +1,420 @@
+# SKG AI Node deployment
+
+## Runtime contract
+
+The checked-in `Dockerfile` starts the Node HTTP server from `node/server.mjs`. It
+binds `HOST=0.0.0.0` and reads the platform-injected `PORT` (default `3000`).
+`GET /api/health` is answered locally with `{ "status": "ok" }`, without opening
+SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
+`skg.deploy.json` declares the same host, dynamic port, readiness path, one
+ephemeral replica, and the `node-server-dockerfile-v1` profile.
+
+This is a staged full Node.js migration. The Node image now contains four local
+business slices plus the Phase 6 durable runtime and Phase 7 knowledge/retrieval/memory compatibility foundation:
+
+- phase one: `POST /api/auth/login`, `POST /api/auth/register`,
+  `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
+- phase two read slice: `GET /api/settings`, `GET /api/connections/sources`,
+  `GET /api/data-sources`, and `GET /api/data-sources/configured`;
+- phase three settings core: admin-only `PATCH /api/settings`, Python-compatible
+  AES-256-GCM key handling, atomic file persistence, retired-slot preservation,
+  and the one-time `models_migrated` startup migration;
+- phase four custom data-source slice: admin-only save/update/delete, local MCP
+  `probe`/`test`, and OAuth status/start/callback/logout with encrypted credential
+  and token boundaries. External MCP/provider calls are only safe when the
+  deployment intentionally supplies the configured source; the repository
+  fixtures never call real suppliers, stores, models, or ERP services;
+- phase five/six durable native runtime foundation: provider-neutral DeepSeek/OpenAI/
+  OpenAI-compatible `/v1/health`, `/v1/chat`, `/v1/chat/stream`, independent
+  schema-versioned durable session/checkpoint/task/event storage, explicit cancel/inject/resume,
+  permission/question interrupts, cross-process lease/recovery, durable event replay, messages-only rewind/branch, and in-process fixture MCP discovery/call.
+  This is a foundation, not a complete IvyeaAgent replacement; the existing
+  `/api/ivyea-agent/*` and unmigrated business paths remain FastAPI-compatible;
+- phase seven local knowledge/retrieval/memory compatibility: independent
+  `ivyea_knowledge.sqlite3` with schema guard, WAL/BEGIN IMMEDIATE transactions,
+  0600 permissions, strict limits and safe relative paths; deterministic lexical
+  `GET /v1/retrieval/status`, `/v1/retrieval/search`, local knowledge files/cards/
+  versions and user/session-scoped memory reads/writes. Results expose source,
+  provenance, score and capability, and chat context is injected only when
+  `inject_retrieval=true` after redaction. Semantic/vector search, parsers,
+  uploads/imports, governance/review/publication, retrieval sync, reflection,
+  pruning and episodes return `501 sidecar_required` and remain FastAPI-owned.
+
+The remaining business runtime still depends on the FastAPI sidecar described
+below. A Node-only image can serve the SPA, health, authentication, settings
+reads and core write, the local data-source catalog and exact phase-four
+custom-source actions, plus the Phase 7 local lexical knowledge/retrieval/memory
+slice. It cannot provide setup status, user-management approval,
+settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu settings side effects,
+data-source `autoconfig`/`remap`, the `/api/mcp` relay handler, reports, store
+data, agents, terminal, media, or other unmigrated business APIs by itself.
+When a sidecar URL is explicitly configured, Node can synchronize the managed
+IvyeaAgent relay configuration as a best-effort local file side effect; this is
+configuration synchronization only and does not move the MCP handler into Node.
+The Phase 5/6/7 `/v1/*` facade is a separate, deliberately smaller native
+runtime surface; it does not replace `/api/ivyea-agent/*` or claim complete
+IvyeaAgent parity.
+
+## Node version and storage prerequisites
+
+`node:sqlite` is available in the supported Node 22 runtime from Node 22.5.0
+onward. The repository declares `engines.node >=22.5.0` and the Dockerfile uses
+`node:22-bookworm-slim`; SKG must provide an equivalent Node 22.5+ runtime.
+`bcryptjs` is installed as a locked production dependency and is copied into the
+runtime image, so the production image does not need network access after its
+build stage.
+
+The Node process and any FastAPI sidecar must use the same persistent
+`IVYEA_OPS_DATA_DIR` containing `users.sqlite3`, `hub_settings.json`,
+`connections_state.json`, and the Node OAuth `mcp_oauth.json` when OAuth sources
+are used, plus the same `IVYEA_OPS_SECRET`, `IVYEA_OPS_PASSWORD_HASH`, and
+`IVYEA_OPS_USER`. `hub_settings.json` nested custom-source credentials and
+`mcp_oauth.json` token/client secrets are encrypted with the data directory's
+0600 `.master.key`; backups must include all of these files together.
+`users.sqlite3` uses WAL mode
+and both runtimes must access it on a filesystem that supports SQLite locking.
+The checked-in SKG metadata still declares `storage.mode=ephemeral` because it
+matches the platform deployment contract. Ephemeral storage is suitable for a
+health/static smoke deployment only; real users, settings, reports, and later
+business state need a persistent volume or a reachable stateful sidecar.
+
+The shared Node SQLite boundary sets `journal_mode=WAL` and
+`busy_timeout=10000`, and the phase-two transaction helper uses
+`BEGIN IMMEDIATE`. This boundary is shared by authentication and is the required
+entry point for later migrations and backup work.
+
+## Settings compatibility and core write
+
+`GET /api/settings` keeps the Python response shape `{settings, secret_keys}`.
+The Node settings module copies the Python `hub_settings` contract: 127 known
+default keys, 36 environment fallbacks, known-key filtering, and stored value →
+env value → default precedence. `models_migrated` and `lingxing_accounts` remain
+excluded. Settings/data-source GET routes and `PATCH /api/settings` require an
+admin session; missing sessions return `401` and an authenticated non-admin
+returns `403` with `需要管理员权限`. `GET /api/connections/sources` requires
+only a valid login.
+
+Node implements the Python `data/.master.key` AES-256-GCM contract. The key is a
+32-byte URL-safe base64 value at `data/.master.key`, created with mode `0600`;
+`enc:v1:` stores a 12-byte random nonce, ciphertext, and 16-byte GCM tag in
+padded URL-safe base64. Empty strings stay empty, already encrypted values stay
+unchanged, legacy plaintext remains readable, and decryption failures fail
+closed to an empty string. A legacy secret is upgraded to `enc:v1:` on the next
+save. Backups must include `.master.key` together with `hub_settings.json`.
+
+`PATCH /api/settings` validates the `{settings: object}` shape, filters unknown
+keys, preserves retired settings for rollback, and writes
+`hub_settings.json.tmp` before an atomic rename. Its response is the same
+`{settings, secret_keys}` shape and never exposes `password_hash`; custom source
+credentials remain redacted. This local route replaces only core persistence.
+Hermes/IvyeaAgent model sync, SIF autoconfiguration, Feishu synchronization,
+settings probes/actions, admin user management, backup/restore, and the
+`/api/mcp` handler remain FastAPI compatibility paths. When a sidecar URL is
+available, the local route also best-effort synchronizes the Node-owned
+IvyeaAgent relay config; this does not claim that any Hermes, model, SIF or
+Feishu side effect ran. Exact custom-source save/delete/probe/test and OAuth
+status/start/callback/logout are local Node routes; `autoconfig` and `remap`
+remain sidecar paths.
+
+## IvyeaAgent relay configuration
+
+The Node edge does not implement `/api/mcp`; that JSON-RPC endpoint remains a
+FastAPI sidecar capability. Relay synchronization is therefore enabled only when
+one of these server-side settings resolves to a real endpoint:
+
+- `IVYEA_OPS_SHARED_MCP_URL` is used first. It must be an absolute `http://` or
+  `https://` URL without username, password, query, or fragment.
+- When it is unset, `IVYEA_OPS_BACKEND_URL` is used to derive
+  `<backend>/api/mcp`. `IVYEA_OPS_BACKEND_URL` has the same no-credentials and
+  no-query restriction as the proxy setting.
+
+Node and FastAPI must use the same persistent data directory, and the Node
+process must be able to access `IVYEA_HOME/mcp.json` (or its default
+`~/.ivyea/mcp.json`). With an enabled custom source and a resolved relay URL,
+Node writes only the `managedBy=ivyea-ops` entry with `trusted=true`,
+`readOnly=true`, and a read-scoped `ivmcp_` Bearer token. The token hash lives in
+`mcp_tokens.sqlite3`; the shared copy in `shared_layer_tokens.json` is encrypted
+with the data directory `.master.key`. `mcp.json`, the shared token file, their
+temporary files, `.master.key`, and the token database are kept at mode `0600`.
+Neither the token, Authorization header, relay URL, nor filesystem diagnostics
+are returned to the browser.
+
+If no sidecar/shared relay URL is available, an enabled source does not create a
+relay config, token store, or token database. If the last enabled source is
+removed, Node removes and revokes only its own managed entry/token; a user-owned
+same-name entry is never overwritten. Malformed existing MCP or token JSON is
+handled fail-closed and is not replaced. The save/delete/settings response
+still reports only the local operation, so a `200` does not claim that the
+sidecar is reachable or that an MCP command was executed.
+
+## Phase 5/6 durable native runtime foundation
+
+The Node process can expose a provider-backed compatibility facade under
+`/v1/*` when its provider is configured. `IVYEA_AGENT_PROVIDER` accepts
+`deepseek`, `openai`, `openai-compatible`, or the in-process test aliases
+`fixture`/`mock`; DeepSeek defaults to `https://api.deepseek.com/v1` and
+`deepseek-chat`, while OpenAI defaults to `https://api.openai.com/v1` and
+`gpt-4o-mini`. `IVYEA_AGENT_BASE_URL` is required for an OpenAI-compatible
+provider, and `IVYEA_AGENT_API_KEY` (or the server-only `DEEPSEEK_API_KEY` /
+`OPENAI_API_KEY` fallback) is never returned to clients. Settings values in
+`hub_settings.json` take precedence over these environment fallbacks.
+
+Real external providers also require the explicit server-side opt-in
+`IVYEA_AGENT_EXTERNAL_ENABLED=1` (accepted values are `1`, `true`, `yes`, and
+`on`) or the equivalent stored setting. Without it, health reports
+`reason=external_disabled`, chat/stream return 503, and no provider fetch is
+started. `fixture`/`mock` does not need a key, URL, or opt-in and never opens a
+network connection; it is the default shape used by the contract tests.
+
+`GET /v1/health` reports `runtime=node-native`, provider configured/available
+state and explicit boundaries. With a missing or invalid provider, chat routes
+return 503 and do not return fake text. The implemented compatibility facade is:
+
+- `POST /v1/chat` for a provider completion;
+- `POST /v1/chat/stream` for `start`, `token`, `final`, `error`, `cancelled` and
+  related core SSE events;
+- `GET/POST /v1/chat/sessions`, session detail/delete/import, checkpoint
+  read/write, turn pagination, `GET /v1/chat/live-sessions`, live replay,
+  cancel, inject and resume status;
+- `GET /v1/chat/permissions/pending` and `/questions/pending`, plus permission
+  and question resolution; timeout/resolved events remain explicit;
+- `POST /v1/chat/rewind` creates a messages-only non-destructive branch with explicit `restore.files=false`; file snapshots remain on the
+  FastAPI sidecar; `POST /v1/chat/branch` and `POST /v1/chat/sessions/{id}/branch` create a durable lineage branch, while `dry_run` only returns the plan;
+- `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` for explicitly registered
+  in-process fixture/handlers only; approved provider tool calls remain
+  `tool_execution_not_migrated`.
+
+Runtime state is stored in the separate
+`IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, schema version 2, WAL, `busy_timeout=10000`, `BEGIN IMMEDIATE` transactions, strict JSON parsing and startup `PRAGMA integrity_check` through
+the shared Node SQLite helper. It is not the Python
+`agent_sessions.sqlite3`, is not double-written, and keeps durable non-terminal task records for explicit cross-process recovery; malformed JSON, integrity failure or unsupported future schema fails closed
+rather than returning a fake final. `persist=true` records original messages, checkpoints and runtime events; a
+`persist=false` returns `persisted=false` and cleans up a new
+temporary session without changing an existing session. An SSE client
+disconnect removes only its subscriber; `POST /v1/chat/cancel` is the explicit
+abort boundary. `resume` validates the request, lease and checkpoint, creates a recovery child with `parent_task_id`, and returns explicit busy/duplicate/expired/terminal errors when recovery is not allowed;
+cross-process live replay polls durable `runtime_events`.
+
+The Node MCP registry never reads `mcp.json`, starts stdio/commands, or invokes
+production Amazon, Lingxing, supplier, ERP, or MCP write tools. Tool metadata
+includes an input schema, read/write scopes and fixture status; write scope
+requires administrator or explicit runtime tool-write permission. Unknown,
+expired, duplicate, mismatched or unauthorized interrupt requests return
+explicit 404/409/403 responses. A provider tool-call approval currently returns
+`tool_execution_not_migrated` rather than claiming an external operation ran.
+
+事项 140 的 Node safety contract 也保持 fail-closed：SellerSprite browser、
+plugins、Cookie/localStorage/sessionStorage/token access 和 API proxy 永远关闭；
+`SELLERSPRITE_BROWSER_ENABLED` 只记录 requested 值，不改变 Node 行为。
+`LISTING_PUBLISH_EXECUTION_ENABLED` 同样不会开启 publish，`product/publish`、
+ERP 外部写入和真实 Listing side effect 都留在 FastAPI；ERP 证据只标为
+`candidate_only_preview`。`/v1/sellersprite/*`、`/v1/listing/publish*`、
+`/v1/product/publish` 和 `/v1/erp/*` 返回明确的 501 未迁移响应。
+
+This is a Phase 5/6 compatibility slice, not a full IvyeaAgent replacement.
+Knowledge, vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY, media/exports,
+background business workflows, file-restore rewind and all existing `/api/ivyea-agent/*` routes remain
+FastAPI sidecar capabilities; see ADR-0094, ADR-0095 and ADR-0096.
+
+## Phase 7 local knowledge/retrieval/memory compatibility
+
+Phase 7 adds a separate `ivyea_knowledge.sqlite3` under the persistent
+`IVYEA_OPS_DATA_DIR`; it does not double-write Python's
+`agent_sessions.sqlite3`. Schema version 1 uses the shared SQLite helper's WAL,
+`busy_timeout=10000`, `BEGIN IMMEDIATE` and startup `PRAGMA integrity_check`.
+The store keeps knowledge entries, source/license/confidence metadata, review and
+publication fields, versions and a migration marker, plus owner/session-scoped
+memory entries, history and core blocks. The file is mode `0600`; knowledge is
+limited to 10,000 entries and 50,000-character bodies, memory to 5,000 entries
+and 20,000-character bodies, and paths are safe non-empty relative paths only.
+Malformed tags JSON, corrupted SQLite, future schema versions, traversal and size
+violations fail closed rather than being silently repaired or truncated.
+
+The local retrieval capability is intentionally explicit:
+`backend=node-sqlite-lexical`, `ranking=deterministic_lexical`,
+`semantic=false`, `embeddings=false`, `vector_index=false`, `explainable=true`.
+`/v1/retrieval/status`, `/v1/retrieval/embeddings` and
+`/v1/retrieval/search` return capability metadata and every result carries
+`source`, `provenance`, `score` and `capability`. Local knowledge files/cards,
+versions and draft/apply routes match the frontend's response shapes. Memory
+reads are filtered to the authenticated principal owner and optional same-owner
+session; writes, confirm/reject/irrelevant and core writes remain admin-only.
+`/v1/chat` only injects at most four redacted local lexical results when
+`inject_retrieval=true`; the default fixture/mock provider remains offline.
+
+The Node facade does not claim document parsing, uploads, directory import,
+semantic/vector indexing, governance, review/publication, retrieval sync,
+reflection, pruning or episode extraction. Those endpoints return HTTP 501 with
+`error=sidecar_required` and remain FastAPI-owned, as do vision T1/T2/T3,
+Amazon/Lingxing business tools, real production MCP, Listing/SellerSprite/ERP
+writes, PTY/CLI, media/exports and other `/api/ivyea-agent/*` capabilities.
+事项 140 remains fail-closed: SellerSprite browser/plugins/cookie/
+localStorage/sessionStorage/token/API proxy are disabled, listing publish never
+runs, `product/publish` is not called, and ERP evidence is
+`candidate_only_preview`.
+
+`node/knowledge-process-probe.mjs` runs only against temporary local SQLite
+stores and verifies concurrent child-process writes, restart reads,
+owner/session isolation, 0600 permissions, corrupt JSON rejection and future
+schema rejection. It does not call real models, Amazon, Lingxing, SellerSprite,
+ERP or production MCP.
+
+## What the Node process serves locally
+
+With no sidecar, these routes are handled locally after authentication:
+
+| Route | Node behavior |
+|---|---|
+| `POST /api/auth/login` | Admin or active registered-user login; sets the compatible session cookie |
+| `POST /api/auth/register` | Creates a pending registered user in `users.sqlite3` |
+| `POST /api/auth/logout` | Clears the session cookie |
+| `GET /api/auth/me` | Revalidates the cookie and active registered-user row |
+| `GET /api/auth/verify` | Returns `204` for a valid session |
+| `GET /api/health` | Returns the local SKG readiness response |
+| `GET /api/settings` | Admin-only redacted settings response and secret-key names |
+| `PATCH /api/settings` | Admin-only core settings persistence with AES-GCM and atomic rename; Node-owned relay config sync is best-effort when a sidecar URL exists, other Python side effects remain sidecar paths |
+| `GET /api/connections/sources` | Login-only built-in/custom source catalog from local cache files; `checking` is always `[]` |
+| `GET /api/data-sources` | Returns redacted custom-source registrations, capabilities, surfaces, and requirements |
+| `GET /api/data-sources/configured` | Returns configured Sorftime/SellerSprite and capability-matching custom sources; invalid surface is `400` |
+| `POST /api/data-sources` | Admin-only local custom-source save/update; nested auth/header credentials are encrypted, blank updates retain stored values, response is redacted |
+| `DELETE /api/data-sources/{slug}` | Admin-only local custom-source delete; missing slug is `404`, success is `{ok:true}` |
+| `POST /api/data-sources/probe` | Admin-only local MCP `tools/list`; JSON/SSE/session/auth compatible; network or JSON-RPC failures are HTTP 200 business failures |
+| `POST /api/data-sources/test` | Admin-only provider-neutral fixture-compatible test; validation is `400`, supplier/network failure is `{ok:false,errors,result:null}` |
+| `POST /api/data-sources/oauth/start` | Admin-only HTTPS OAuth discovery, dynamic registration and PKCE start; callback origin must be a safe root |
+| `GET /api/data-sources/oauth/status` | Admin-only redacted OAuth status; never returns access/refresh tokens or client secrets |
+| `GET /api/data-sources/oauth/callback` | Admin-only escaped callback HTML and same-origin `postMessage`; pending state is single-use and user-bound |
+| `POST /api/data-sources/oauth/logout` | Admin-only local deletion of the encrypted OAuth token record |
+
+The phase-two read routes only read local `hub_settings.json`,
+`connections_state.json`, and optional `IVYEA_HOME/mcp.json` server names. They do
+not execute MCP commands, return MCP URL/Authorization/env secrets, make external
+HTTP calls, or start the FastAPI stale-cache refresh. The phase-four probe/test
+routes are the deliberate exception: they call the configured custom MCP endpoint
+with the submitted credentials and must be treated as an admin-only outbound
+network capability.
+
+## Explicit FastAPI compatibility boundary
+
+The following remain FastAPI paths in this phase:
+
+- all other `/api/settings/*` probes and actions, `/api/setup/status`, and the
+  Python side effects that follow a settings patch (Hermes, IvyeaAgent, SIF, and
+  Feishu synchronization);
+- `GET /api/connections`, source-health, and connection checks;
+- `POST /api/data-sources/autoconfig` and `/api/data-sources/remap`, the
+  `/api/mcp` JSON-RPC handler, all other settings probes/actions and all other
+  data-source actions; Node's managed relay config sync is only a sidecar-gated
+  file update and does not replace these FastAPI capabilities;
+- all other REST endpoints, SSE streams, business WebSockets, reports, store and
+  Amazon/ERP paths, agents, terminal, media, background jobs, admin-management,
+  desktop, and Windows entry points.
+
+Non-GET requests to the four local read paths are deliberately not turned into a
+local 405. They continue to the FastAPI proxy when configured, or return the
+explicit no-sidecar 503. This preserves the existing write boundary and avoids
+silently deleting a Python capability.
+
+## Build and run locally
+
+```bash
+pnpm install --frozen-lockfile --ignore-workspace
+pnpm build
+IVYEA_OPS_SECRET=local-secret \
+IVYEA_OPS_PASSWORD_HASH='$2b$...' \
+HOST=127.0.0.1 PORT=3000 \
+pnpm start
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+The admin password hash must be a bcrypt hash. A stored
+`data/hub_settings.json` `password_hash` takes precedence over
+`IVYEA_OPS_PASSWORD_HASH`, matching the Python runtime. Set `IVYEA_OPS_DATA_DIR`
+to the persistent data directory when using a real installation; migration tests
+use temporary fixture data.
+
+The Node server can be deployed as a same-origin entry when a reachable FastAPI
+service is provided:
+
+```bash
+IVYEA_OPS_BACKEND_URL=http://ivyea-ops-api:8001 \
+IVYEA_OPS_SECRET='the-same-stable-secret' \
+IVYEA_OPS_PASSWORD_HASH='$2b$...' \
+IVYEA_OPS_DATA_DIR=/persistent/ivyea-data \
+HOST=0.0.0.0 PORT=3000 pnpm start
+```
+
+For every unmigrated `/api/*` request, the Node server preserves the method, path,
+query string, request body, cookies, authorization headers, and response
+streaming. WebSocket upgrade requests under `/api/*` are tunneled to the same
+sidecar URL. The local auth and phase-two GET routes stay local even when the
+sidecar is configured, so the Node and Python implementations must share the
+compatibility inputs above.
+
+The FastAPI sidecar must run with `IVYEA_OPS_HOST=0.0.0.0` and expose its own
+port, data directory, credentials, IvyeaAgent installation, Python dependencies,
+CLI tools, and external API credentials. Keep the sidecar on a private network;
+`IVYEA_OPS_BACKEND_URL` is a server-only environment variable and must not be put
+in client-side build variables.
+
+Without `IVYEA_OPS_BACKEND_URL`, the UI and health endpoint still start, the four
+local Node slices remain usable with local fixture/configuration state, and
+unmigrated business API calls return HTTP 503 with a diagnostic hint. The exact
+phase-four probe/test routes can call a configured custom MCP endpoint, but
+`autoconfig`/`remap`, the `/api/mcp` handler and all other business operations
+still require the sidecar. An enabled custom source also does not create a
+relay config without an explicit shared relay URL; this prevents a Node-only
+installation from publishing a dead MCP endpoint.
+
+## Validation and safety
+
+The current Phase 7 Node suite has 55 fixture/integration tests and uses temporary SQLite/data
+directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
+HTTP sidecars, fake providers, explicit in-process fixture tools, and local
+MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 55/55;
+`node node/runtime-process-probe.mjs` and `node node/knowledge-process-probe.mjs`
+pass their isolated cross-process recovery and knowledge/memory assertions;
+`pnpm run lint`
+passes `node --check` for the runtime modules (`runtime-mcp`,
+`runtime-provider`, `runtime-safety`, `runtime-store`, `runtime-stream`,
+`runtime`) as well as the existing edge modules. The tests verify provider
+JSON/SSE parsing and secret redaction, external-disabled no-fetch, streamed
+tool-call delta aggregation, `/v1/health`/chat/stream/session/checkpoint
+contracts, ChatBody attachments/continuation/persist behavior, disconnect
+background completion, explicit cancel/abort, MCP read/write scope and invalid
+input errors, permission/question 404/409/resume state, fail-closed provider
+tool execution, Listing/SellerSprite/ERP 501 boundaries, and the unchanged
+no-sidecar/autoconfig boundary.
+
+A fresh isolated Node process probe used a temporary `IVYEA_OPS_DATA_DIR`,
+explicitly empty provider keys, and no `IVYEA_OPS_BACKEND_URL`: `/api/health`
+returned 200, `/v1/health` returned 200 with `status=unavailable` and an
+explicit provider-disabled/missing-key reason, local admin login returned 200,
+`/v1/chat` returned 503 without text, the Listing/SellerSprite/ERP safety
+routes returned 501, and `/api/ivyea-agent/chat` returned the expected
+no-sidecar 503. A separate Phase 6 child-process probe seeds a running task, exits without a final event, and recovers it from a second Node process; it rejects duplicate resume, expired checkpoints and concurrent same-session recovery. The Phase 7 knowledge probe concurrently writes entries from child processes, verifies owner/session isolation and 0600 permissions, then rejects corrupt tags JSON and a future schema from fresh processes. The probes touched only localhost and did not log in to Amazon,
+call a real store, write production data, invoke an external model/ERP service,
+or contact a real supplier/MCP endpoint.
+
+`python3 -m compileall -q server`, frontend typecheck, and production build
+passed. The full Python test suite remains blocked here because Python 3.14 has
+no installed `pytest` module. The Docker image build remains blocked because
+the local Docker daemon's `/_ping` at
+`/Users/lijiashuo/.docker/run/docker.sock` returns HTTP 500. The browser E2E
+command cannot complete in this environment: `google-chrome` is absent from
+PATH, and retrying with the installed macOS Google Chrome on
+`HARNESS_PORT=5299` ends with `CDP socket closed`; neither limitation is treated
+as a product failure.
+
+## Original deployment path
+
+```bash
+bash scripts/install.sh
+bash scripts/build.sh
+bash scripts/start.sh
+```
+
+The original Python image is preserved as `Dockerfile.fastapi`;
+`docker-compose.yml` explicitly uses it and keeps the existing `/app/data`
+volume. Use that path when the full application must run in one container. Use
+the root `Dockerfile` for SKG's Node server contract and the two completed local
+slices while the remaining migration stages proceed.
