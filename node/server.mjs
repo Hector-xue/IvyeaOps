@@ -375,6 +375,7 @@ export function createServer(options = {}) {
         store: options.runtimeStore,
         mcpRegistry: options.mcpRegistry,
         mcpTools: options.mcpTools,
+        mcpSidecarTools: options.mcpSidecarTools,
       });
 
   const server = createHttpServer(async (request, response) => {

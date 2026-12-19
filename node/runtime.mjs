@@ -1,6 +1,6 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { AuthError, readJson, writeJson } from "./auth.mjs";
-import { RuntimeMcpError, createRuntimeMcpRegistry } from "./runtime-mcp.mjs";
+import { RuntimeMcpError, createRuntimeMcpRegistry, redactValue } from "./runtime-mcp.mjs";
 import { ProviderError, ProviderUnavailable, createProvider } from "./runtime-provider.mjs";
 import {
   DEFAULT_TASK_LEASE_MS,
@@ -44,12 +44,37 @@ function safeJson(value, fallback = {}) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function requestMcpOrigin(request) {
+  const headerOrigin = String(request?.headers?.origin || "").trim();
+  const host = String(request?.headers?.host || "").trim();
+  if (!headerOrigin || headerOrigin === `http://${host}` || headerOrigin === `https://${host}`) return "";
+  return headerOrigin;
+}
+
+function persistedCheckpoint(store, sessionId, taskId, turnId, toolCalls) {
+  try {
+    return store.createCheckpoint(sessionId, {
+      seq: Number(store.listMessages(sessionId, { limit: 2000 }).at(-1)?.seq || 0),
+      state: { task_id: taskId, turn_id: turnId, status: "tool_wait", tool_calls: redactValue(toolCalls) },
+    });
+  } catch {
+    return null;
+  }
+}
+
 function safeError(error) {
   if (error instanceof ProviderUnavailable) {
     return { status: 503, code: error.reason || "provider_unavailable", detail: "Node runtime provider is unavailable" };
   }
   if (error instanceof ProviderError) {
     return { status: error.status >= 400 && error.status < 600 ? error.status : 502, code: error.code || "provider_error", detail: "Node runtime provider request failed" };
+  }
+  if (error instanceof RuntimeMcpError) {
+    return { status: error.status >= 400 && error.status < 600 ? error.status : 502, code: error.code || "mcp_error", detail: "Node runtime MCP tool call failed" };
   }
   if (error?.name === "AbortError") return { status: 499, code: "cancelled", detail: "runtime task cancelled" };
   return { status: 502, code: "runtime_error", detail: "Node runtime task failed" };
@@ -183,13 +208,13 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, live, leaseMs } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.provider = provider || createProvider({ dataDir, fetchImpl, env, settings });
     this.store = store || new RuntimeStore({ dataDir });
     this.knowledge = new KnowledgeStore({ dataDir });
-    this.mcp = mcpRegistry || createRuntimeMcpRegistry({ tools: mcpTools || [] });
+    this.mcp = mcpRegistry || createRuntimeMcpRegistry({ dataDir, tools: mcpTools || [], sidecarTools: mcpSidecarTools || [] });
     this.live = live || new LiveStreamRegistry();
     this.safety = runtimeSafety({ env, settings });
     this.tasks = new Map();
@@ -221,6 +246,7 @@ export class RuntimeService {
     this.live.close();
     this.store.close();
     this.knowledge.close();
+    this.mcp.close?.();
   }
 
   health() {
@@ -241,6 +267,8 @@ export class RuntimeService {
         resume: true,
         resume_scope: "durable_cross_process_claimed_recovery",
         mcp_registry: true,
+        mcp_discovery: true,
+        mcp_tool_loop: true,
         mcp_external: false,
         permission_interrupts: true,
         question_interrupts: true,
@@ -267,6 +295,7 @@ export class RuntimeService {
           "media/exports",
         ],
         listing_sellersprite: this.safety,
+        mcp: this.mcp.status(),
       },
     };
   }
@@ -359,28 +388,29 @@ export class RuntimeService {
     return response;
   }
 
-  _providerComplete(messages, body, signal) {
+  _providerComplete(messages, body, signal, tools = []) {
     if (typeof this.provider.complete === "function") return this.provider.complete({
       messages,
       signal,
       model: body.model,
       temperature: body.temperature,
       max_tokens: body.max_tokens,
+      tools,
     });
-    if (typeof this.provider.chat === "function") return this.provider.chat({ messages, signal, body });
+    if (typeof this.provider.chat === "function") return this.provider.chat({ messages, signal, body, tools });
     throw new ProviderUnavailable("provider_chat_missing");
   }
 
-  async *_providerStream(messages, body, signal) {
+  async *_providerStream(messages, body, signal, tools = []) {
     if (typeof this.provider.stream === "function") {
-      yield* this.provider.stream({ messages, signal, model: body.model, temperature: body.temperature, max_tokens: body.max_tokens });
+      yield* this.provider.stream({ messages, signal, model: body.model, temperature: body.temperature, max_tokens: body.max_tokens, tools });
       return;
     }
     if (typeof this.provider.chatStream === "function") {
-      yield* this.provider.chatStream({ messages, signal, body });
+      yield* this.provider.chatStream({ messages, signal, body, tools });
       return;
     }
-    const completion = await this._providerComplete(messages, body, signal);
+    const completion = await this._providerComplete(messages, body, signal, tools);
     yield { type: "completion", completion };
   }
 
@@ -726,6 +756,141 @@ export class RuntimeService {
     return lines.join("\n").slice(0, 4_000);
   }
 
+  _mcpDefinitions(principal, body) {
+    if (body.use_tools !== true) return [];
+    const tools = this.mcp.list({ principal, scope: "read" });
+    if (body.approval !== "none") tools.push(...this.mcp.list({ principal, scope: "write" }));
+    const seen = new Set();
+    return tools.filter((tool) => !seen.has(tool.name) && seen.add(tool.name)).map((tool) => ({
+      type: "function",
+      function: { name: tool.name, description: redactText(tool.description), parameters: tool.inputSchema },
+      "x-ivyea-source": tool.source,
+      "x-ivyea-status": tool.status,
+    }));
+  }
+
+  _toolId(call, index) {
+    return String(call?.id || `tool-${index + 1}`).slice(0, 160);
+  }
+
+  _toolIdempotency(body, sessionId, call, index, argumentsValue) {
+    const seed = `${body.idempotency_key || "turn"}|${sessionId}|${this._toolId(call, index)}|${String(call?.name || "")}|${JSON.stringify(argumentsValue)}`;
+    return createHash("sha256").update(seed).digest("hex");
+  }
+
+  _toolApprovalRequired(metadata, body) {
+    const mode = body.approval || "remote";
+    if (mode === "none") return metadata?.access === "write" || Number(String(metadata?.risk || "R0").slice(1)) > 0;
+    if (mode === "remote") return true;
+    return metadata?.access === "write" || Number(String(metadata?.risk || "R0").slice(1)) > 0;
+  }
+
+  async _executeMcpCall({ taskId, session, principal, body, call, index, signal, publish, toolState = [] }) {
+    const toolId = this._toolId(call, index);
+    const name = String(call?.name || "").trim();
+    let argumentsValue = call?.arguments;
+    const emitFailure = (error, status = "error") => {
+      const failure = safeError(error);
+      publish("tool_result", { tool_id: toolId, name, ok: false, error: failure.code });
+      this.mcp.audit({ principal, sessionId: session.id, taskId, toolName: name, action: "tool_call", status, detail: { code: failure.code, status: failure.status } });
+      publish("audit", { tool_id: toolId, name, status, code: failure.code });
+      publish("error", {
+        error: failure.code,
+        detail: failure.detail,
+        status: failure.status,
+        tool_id: toolId,
+        ...(failure.code === "tool_not_found" || failure.code === "sidecar_required" ? { compatibility: "tool_execution_not_migrated" } : {}),
+      });
+      return failure;
+    };
+    if (typeof argumentsValue === "string") {
+      try { argumentsValue = argumentsValue ? JSON.parse(argumentsValue) : {}; } catch {
+        const failure = new RuntimeMcpError(422, "provider returned invalid MCP tool arguments", "invalid_arguments");
+        publish("tool_use", { tool_id: toolId, name, state: "rejected", argument_keys: [], input_redacted: true });
+        emitFailure(failure, "rejected");
+        throw failure;
+      }
+    }
+    if (!isPlainObject(argumentsValue)) {
+      const failure = new RuntimeMcpError(400, "provider MCP tool arguments must be an object", "invalid_arguments");
+      publish("tool_use", { tool_id: toolId, name, state: "rejected", argument_keys: [], input_redacted: true });
+      emitFailure(failure, "rejected");
+      throw failure;
+    }
+    const metadata = name ? this.mcp.describe(name) : null;
+    const access = metadata?.access || "read";
+    const risk = metadata?.risk || "R4";
+    publish("tool_use", {
+      tool_id: toolId,
+      name: name || "unknown",
+      state: "requested",
+      source: metadata?.source || "unknown",
+      ownership: metadata?.ownership || "unknown",
+      risk,
+      access,
+      argument_keys: Object.keys(argumentsValue).slice(0, 50),
+      input_redacted: true,
+    });
+    const idempotencyKey = this._toolIdempotency(body, session.id, call, index, argumentsValue);
+    try {
+      if (this._toolApprovalRequired(metadata, body)) {
+        await this._providerInterrupt({
+          sessionId: session.id,
+          principal,
+          taskId,
+          turnId: this._taskState(taskId)?.turnId || "",
+          kind: "permission",
+          payload: {
+            op_type: "mcp_tool",
+            title: "MCP tool call requires approval",
+            tool_name: name || "unknown",
+            source: metadata?.source || "unknown",
+            ownership: metadata?.ownership || "unknown",
+            risk,
+            access,
+            argument_keys: Object.keys(argumentsValue).slice(0, 50),
+            destructive: access === "write" || Number(String(risk).slice(1)) >= 2,
+            options: [{ key: "approve", label: "Approve" }, { key: "deny", label: "Deny" }],
+          },
+          signal,
+        });
+      }
+      if (metadata?.question) {
+        await this._providerInterrupt({
+          sessionId: session.id,
+          principal,
+          taskId,
+          turnId: this._taskState(taskId)?.turnId || "",
+          kind: "question",
+          payload: safeJson(redactValue(metadata.question), {}),
+          signal,
+        });
+      }
+      const result = await this.mcp.call(name, argumentsValue, {
+        principal,
+        scope: access,
+        context: { source: "node-tool-loop", tool_id: toolId },
+        signal,
+        origin: body.origin || "",
+        idempotencyKey,
+        retry: body.tool_retry === true,
+        sessionId: session.id,
+        taskId,
+      });
+      const safeResult = redactValue(result.result);
+      publish("tool_result", { tool_id: toolId, name, ok: true, result: safeResult, replayed: Boolean(result.replayed) });
+      this.mcp.audit({ principal, sessionId: session.id, taskId, toolName: name, action: "tool_call", status: "ok", detail: { replayed: Boolean(result.replayed), risk, access } });
+      publish("audit", { tool_id: toolId, name, status: "ok", replayed: Boolean(result.replayed) });
+      const completedToolState = [...toolState, { tool_id: toolId, name, status: "completed", replayed: Boolean(result.replayed) }];
+      const checkpoint = persistedCheckpoint(this.store, session.id, taskId, this._taskState(taskId)?.turnId || "", completedToolState);
+      if (checkpoint) this.store.updateTask(taskId, { checkpoint_id: checkpoint.id });
+      return { tool_id: toolId, name, result: safeResult, raw_result: result.result, checkpoint };
+    } catch (error) {
+      emitFailure(error);
+      throw error;
+    }
+  }
+
   async _executeTurn({ taskId, session, principal, body, stream, persisted = true, temporary = false }) {
     const task = this._taskState(taskId);
     const signal = task.controller.signal;
@@ -786,7 +951,7 @@ export class RuntimeService {
       } else if (chunk?.type === "meta") {
         completion = { ...completion, ...chunk };
         if (Array.isArray(chunk.tool_calls) && chunk.tool_calls.length) {
-          publish("tool_call", { tool_calls: chunk.tool_calls, state: "requested" });
+          publish("tool_call", { tool_calls: chunk.tool_calls.map((call, index) => ({ id: this._toolId(call, index), name: String(call?.name || ""), type: String(call?.type || "function"), argument_keys: typeof call?.arguments === "string" ? [] : Object.keys(safeJson(call?.arguments, {})).slice(0, 50), input_redacted: true })), state: "requested" });
         }
       }
     };
@@ -812,61 +977,47 @@ export class RuntimeService {
         });
       }
       const context = this._chatContext(sessionId, principal, body, content);
-      const messages = messagesForProvider(this.store, sessionId, body.system, content, context);
-      if (stream) {
-        for await (const chunk of this._providerStream(messages, body, signal)) await handleProviderChunk(chunk);
-      } else {
-        completion = await this._providerComplete(messages, body, signal);
-        text = completionText(completion);
-        if (this.closed || signal.aborted) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
-        const deferredKind = completion?.question_request || completion?.question ? "question"
-          : completion?.permission_request || completion?.permission ? "permission" : "";
-        if (deferredKind) {
-          const source = completion[`${deferredKind}_request`] || completion[deferredKind];
-          await this._providerInterrupt({
-            sessionId,
-            principal,
-            taskId,
-            turnId,
-            kind: deferredKind,
-            payload: safeJson(source, {}),
-            signal,
-          });
-          throw new ProviderError(`${deferredKind} completion cannot resume in non-stream mode`, {
-            status: 501,
-            code: `${deferredKind}_resume_not_supported`,
-          });
+      let providerMessages = messagesForProvider(this.store, sessionId, body.system, content, context);
+      const toolDefinitions = this._mcpDefinitions(principal, body);
+      const toolState = [];
+      const maxToolRounds = Math.max(1, Math.min(Number(body.max_steps || 8) || 8, 8));
+      let toolRound = 0;
+      while (true) {
+        completion = {};
+        if (stream) {
+          for await (const chunk of this._providerStream(providerMessages, body, signal, toolDefinitions)) await handleProviderChunk(chunk);
+        } else {
+          completion = await this._providerComplete(providerMessages, body, signal, toolDefinitions);
+          if (!text) text = completionText(completion);
+          const deferredKind = completion?.question_request || completion?.question ? "question"
+            : completion?.permission_request || completion?.permission ? "permission" : "";
+          if (deferredKind) {
+            const source = completion[`${deferredKind}_request`] || completion[deferredKind];
+            await this._providerInterrupt({ sessionId, principal, taskId, turnId, kind: deferredKind, payload: safeJson(source, {}), signal });
+            throw new ProviderError(`${deferredKind} completion cannot resume in non-stream mode`, { status: 501, code: `${deferredKind}_resume_not_supported` });
+          }
         }
+        if (this.closed || signal.aborted) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
+        const calls = Array.isArray(completion?.tool_calls) ? completion.tool_calls : [];
+        if (!calls.length) break;
+        publish("tool_call", { tool_calls: calls.map((call, index) => ({ id: this._toolId(call, index), name: String(call?.name || ""), state: "requested" })), state: "requested" });
+        if (body.use_tools !== true) throw new ProviderError("tool use is disabled for this chat turn", { status: 409, code: "tools_disabled" });
+        if (toolRound >= maxToolRounds) throw new ProviderError("MCP tool loop exceeded its step limit", { status: 409, code: "tool_loop_limit" });
+        const assistantCallMessage = {
+          role: "assistant",
+          content: completionText(completion),
+          tool_calls: calls.map((call, index) => ({ id: this._toolId(call, index), type: String(call?.type || "function"), function: { name: String(call?.name || ""), arguments: typeof call?.arguments === "string" ? call.arguments : JSON.stringify(call?.arguments || {}) } })),
+        };
+        const resultMessages = [];
+        for (let index = 0; index < calls.length; index += 1) {
+          const executed = await this._executeMcpCall({ taskId, session, principal, body, call: calls[index], index, signal, publish, toolState });
+          toolState.push({ tool_id: executed.tool_id, name: executed.name, status: "completed" });
+          resultMessages.push({ role: "tool", tool_call_id: executed.tool_id, name: executed.name, content: JSON.stringify(redactValue(executed.raw_result)) });
+        }
+        providerMessages = [...providerMessages, assistantCallMessage, ...resultMessages];
+        toolRound += 1;
       }
       if (this.closed || signal.aborted) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
-
-      const calls = Array.isArray(completion?.tool_calls) ? completion.tool_calls : [];
-      if (calls.length) {
-        publish("tool_call", { tool_calls: calls, state: "permission_required" });
-        const call = calls[0];
-        await this._providerInterrupt({
-          sessionId,
-          principal,
-          taskId,
-          turnId,
-          kind: "permission",
-          payload: {
-            op_type: "provider_tool",
-            title: "Provider requested a tool call",
-            preview: call.name || "unregistered tool",
-            options: [{ key: "approve", label: "Approve" }, { key: "deny", label: "Deny" }],
-            destructive: false,
-            risk: "R1",
-          },
-          signal,
-        });
-        // The native slice does not execute provider tool calls. Returning an
-        // explicit failure keeps approval from masquerading as an external write.
-        throw new ProviderError("provider tool execution remains on the FastAPI sidecar", {
-          status: 501,
-          code: "tool_execution_not_migrated",
-        });
-      }
 
       let checkpoint = null;
       const metadata = completionMeta(completion, providerHealth.model);
@@ -1141,6 +1292,7 @@ export class RuntimeService {
   async _chat(request, response, principal) {
     const body = await readJson(request);
     this._validateChat(body);
+    body.origin = requestMcpOrigin(request);
     const session = this._createOrGetSession(body, principal);
     const health = publicProviderHealth(this.provider);
     if (!health.available) { writeJson(response, 503, { ok: false, error: health.reason || "provider_unavailable", detail: "Node runtime provider is unavailable", runtime: "node-native" }); return true; }
@@ -1154,6 +1306,7 @@ export class RuntimeService {
   async _chatStream(request, response, principal) {
     const body = await readJson(request);
     this._validateChat(body);
+    body.origin = requestMcpOrigin(request);
     const session = this._createOrGetSession(body, principal);
     const health = publicProviderHealth(this.provider);
     if (!health.available) { writeJson(response, 503, { ok: false, error: health.reason || "provider_unavailable", detail: "Node runtime provider is unavailable", runtime: "node-native" }); return true; }
@@ -1165,13 +1318,13 @@ export class RuntimeService {
   _validateChat(body) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
     if (typeof body.message !== "string" || !body.message.trim() || body.message.length > MESSAGE_MAX) throw new RuntimeHttpError(422, "message must be 1..20000 characters", "invalid_message");
-    for (const [key, max] of [["session_id", 120], ["workspace", WORKSPACE_MAX], ["asin", ASIN_MAX], ["skill", SKILL_MAX], ["model", MODEL_MAX], ["turn_id", TURN_ID_MAX], ["task_id", TASK_ID_MAX], ["system", MESSAGE_MAX]]) {
+    for (const [key, max] of [["session_id", 120], ["workspace", WORKSPACE_MAX], ["asin", ASIN_MAX], ["skill", SKILL_MAX], ["model", MODEL_MAX], ["turn_id", TURN_ID_MAX], ["task_id", TASK_ID_MAX], ["system", MESSAGE_MAX], ["idempotency_key", 200], ["origin", 300]]) {
       validateString(body, key, max);
     }
     if (hasOwn(body, "session_id") && !SESSION_RE.test(body.session_id)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
     validateObject(body, "ops_context");
     validateInteger(body, "max_steps", { min: 0, max: 400 });
-    for (const key of ["persist", "plan_mode", "inject_retrieval", "auto_skill", "use_tools", "defer_citation_text", "stream_reasoning", "stream_cards", "interactive", "goal_mode"]) validateBoolean(body, key);
+    for (const key of ["persist", "plan_mode", "inject_retrieval", "auto_skill", "use_tools", "tool_retry", "defer_citation_text", "stream_reasoning", "stream_cards", "interactive", "goal_mode"]) validateBoolean(body, key);
     validateChatAttachments(body);
     if (hasOwn(body, "approval") && (typeof body.approval !== "string" || !["none", "remote", "auto"].includes(body.approval))) {
       throw new RuntimeHttpError(422, "approval must be none, remote, or auto", "invalid_approval");
@@ -1585,8 +1738,15 @@ export class RuntimeService {
   _mcpList(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const scope = url.searchParams.get("scope") || "read";
-    if (!['read', 'write'].includes(scope)) throw new RuntimeHttpError(400, "invalid MCP scope", "invalid_scope");
-    writeJson(response, 200, { ok: true, tools: this.mcp.list({ principal, scope }), external: false });
+    if (!["read", "write"].includes(scope)) throw new RuntimeHttpError(400, "invalid MCP scope", "invalid_scope");
+    writeJson(response, 200, {
+      ok: true,
+      tools: this.mcp.list({ principal, scope }),
+      external: false,
+      node_native: true,
+      catalog: this.mcp.status(),
+      sidecar: { required: true, owner: "fastapi", routes: ["/api/mcp", "/ivyea-agent/mcp/servers", "/ivyea-agent/ops-tools"] },
+    });
     return true;
   }
 
@@ -1595,9 +1755,58 @@ export class RuntimeService {
     const name = String(body?.name || body?.tool || "");
     if (!name) throw new RuntimeHttpError(422, "tool name is required", "invalid_tool");
     const argumentsValue = body && Object.hasOwn(body, "arguments") ? body.arguments : {};
-    const result = await this.mcp.call(name, argumentsValue, { principal, scope: body.scope || "read", context: body.context });
-    writeJson(response, 200, result);
-    return true;
+    const sessionId = body?.session_id ? this._optionalSessionAccess(body.session_id, principal) : "";
+    const origin = requestMcpOrigin(request);
+    const idempotencyKey = String(body?.idempotency_key || "").trim();
+    const tool = this.mcp.describe(name);
+    const toolId = idempotencyKey || name;
+    if (sessionId) {
+      this._publish(sessionId, "tool_use", {
+        tool_id: toolId,
+        name,
+        state: "requested",
+        source: tool?.source || "unknown",
+        ownership: tool?.ownership || "unknown",
+        risk: tool?.risk || "R4",
+        access: tool?.access || body.scope || "read",
+        argument_keys: isPlainObject(argumentsValue) ? Object.keys(argumentsValue).slice(0, 50) : [],
+        input_redacted: true,
+      }, "", body.task_id || "");
+    }
+    try {
+      const result = await this.mcp.call(name, argumentsValue, {
+        principal,
+        scope: body.scope || "read",
+        context: body.context,
+        origin,
+        idempotencyKey,
+        retry: body.retry === true,
+        sessionId,
+        taskId: body.task_id,
+      });
+      if (sessionId) {
+        this.mcp.audit({ principal, sessionId, taskId: body.task_id, toolName: name, action: "tool_call", status: "ok", detail: { replayed: Boolean(result.replayed), risk: tool?.risk || "R4", access: tool?.access || body.scope || "read" } });
+        this._publish(sessionId, "tool_result", { tool_id: toolId, name, ok: true, result: redactValue(result.result), replayed: Boolean(result.replayed) }, "", body.task_id || "");
+        this._publish(sessionId, "audit", { tool_id: toolId, name, status: "ok", replayed: Boolean(result.replayed) }, "", body.task_id || "");
+      }
+      writeJson(response, 200, result);
+      return true;
+    } catch (error) {
+      if (sessionId) {
+        const failure = safeError(error);
+        this.mcp.audit({ principal, sessionId, taskId: body.task_id, toolName: name, action: "tool_call", status: "error", detail: { code: failure.code, status: failure.status, risk: tool?.risk || "R4", access: tool?.access || body.scope || "read" } });
+        this._publish(sessionId, "tool_result", { tool_id: toolId, name, ok: false, error: failure.code }, "", body.task_id || "");
+        this._publish(sessionId, "audit", { tool_id: toolId, name, status: "error", code: failure.code }, "", body.task_id || "");
+        this._publish(sessionId, "error", {
+          error: failure.code,
+          detail: failure.detail,
+          status: failure.status,
+          tool_id: toolId,
+          ...(failure.code === "tool_not_found" || failure.code === "sidecar_required" ? { compatibility: "tool_execution_not_migrated" } : {}),
+        }, "", body.task_id || "");
+      }
+      throw error;
+    }
   }
 
   _checkpoint(request, response, principal, sessionId) {

@@ -180,9 +180,11 @@ return 503 and do not return fake text. The implemented compatibility facade is:
   and question resolution; timeout/resolved events remain explicit;
 - `POST /v1/chat/rewind` creates a messages-only non-destructive branch with explicit `restore.files=false`; file snapshots remain on the
   FastAPI sidecar; `POST /v1/chat/branch` and `POST /v1/chat/sessions/{id}/branch` create a durable lineage branch, while `dry_run` only returns the plan;
-- `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` for explicitly registered
-  in-process fixture/handlers only; approved provider tool calls remain
-  `tool_execution_not_migrated`.
+- `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` for the Phase 8 catalog;
+  explicitly registered Node fixture/native handlers can execute through the
+  controlled facade and tool-loop, while unknown, sidecar-owned and real business
+  tool calls remain explicit `tool_execution_not_migrated`/`sidecar_required`
+  failures.
 
 Runtime state is stored in the separate
 `IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, schema version 2, WAL, `busy_timeout=10000`, `BEGIN IMMEDIATE` transactions, strict JSON parsing and startup `PRAGMA integrity_check` through
@@ -258,6 +260,66 @@ stores and verifies concurrent child-process writes, restart reads,
 owner/session isolation, 0600 permissions, corrupt JSON rejection and future
 schema rejection. It does not call real models, Amazon, Lingxing, SellerSprite,
 ERP or production MCP.
+
+## Phase 8 MCP catalog, controlled calls and tool-loop
+
+Phase 8 adds a separate `IVYEA_OPS_DATA_DIR/ivyea_mcp.sqlite3` (schema version 1)
+for the Node MCP catalog, persistent idempotency state and redacted audit. It uses
+the shared SQLite helper's WAL, `busy_timeout=10000`, `BEGIN IMMEDIATE`, `0600`
+permissions and startup integrity/schema checks. A future database schema, corrupt
+JSON, expired tool schema or unsupported JSON Schema keyword/type fails closed.
+The catalog records the tool name, schema version, input schema, source, ownership,
+scope, risk/capability, read/write access, fixture marker, provenance and optional
+sidecar route.
+
+The Node registry executes only explicitly registered in-process fixture/native
+handlers. `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` (with `/v1/tools` aliases)
+provide discovery and controlled calls. The call gate checks authentication,
+read/write scope and permissions, HTTP Origin, input schema, argument/result byte
+limits, timeout, cancellation and idempotency before a handler runs. The default
+limits are 64 KiB for arguments, 128 KiB for results and 10 seconds per call (each
+tool can only lower its timeout/limits within the configured caps). A same-origin or
+missing Origin is accepted; a cross-origin call requires an explicit
+`allowedOrigins` entry. Write access requires an administrator or
+`mcp:write`/`runtime:write`/`tools:write` permission.
+
+The persistent call key is scoped to principal. A completed key replays its
+redacted result without invoking the handler again; a running key returns
+`duplicate_call`; a failed key can be retried only once with `retry=true` and
+`attempt < 2`, otherwise it returns `retry_not_allowed`. Event and audit payloads
+contain only tool identity, safe argument keys, redacted results and error codes.
+They do not contain Authorization, Bearer tokens, Cookie, localStorage,
+sessionStorage, secrets or the complete input payload.
+
+When `use_tools=true`, `/v1/chat` and `/v1/chat/stream` pass the registered tool
+definitions to the provider. `approval=remote` requires a permission interrupt for
+every provider call; `approval=auto` only auto-runs R0 read tools; write or R1+
+risk still waits for approval; `approval=none` denies write/risky tools. Tool metadata
+can add a question interrupt. Each successful call publishes compatible
+`tool_use`, `tool_result`, `audit` and checkpoint state, then returns a redacted
+`assistant.tool_calls` plus `role=tool` message to the provider for another round,
+up to eight rounds or `max_steps`. Rejection, unknown tool, schema mismatch,
+sidecar ownership, timeout, cancellation or disallowed retry publishes an explicit
+failure and never publishes a synthetic `final`. SSE disconnect still only removes
+the subscriber; explicit cancel aborts the provider and the tool handler, and
+runtime recovery reuses the existing durable task/checkpoint boundary.
+
+This is a local fixture/tool-loop capability, not a migration of external MCP.
+Node does not read `~/.claude.json` or `~/.ivyea/mcp.json` to execute servers, start
+stdio, or invoke real MCP, Amazon, Lingxing, Feishu, SIF, SellerSprite or ERP
+business tools. FastAPI remains the owner of `/api/mcp`,
+`/ivyea-agent/mcp/servers`, `/ivyea-agent/ops-tools` and the bridge endpoints.
+Node can list sidecar descriptors with `ownership=fastapi_sidecar` and
+`status=sidecar_required`, but calling one returns `501 sidecar_required`.
+事项 140 remains unchanged: SellerSprite browser/plugins/Cookie/localStorage/
+sessionStorage/token/API proxy stay disabled, Listing publish and
+`product/publish` never execute, and ERP evidence remains
+`candidate_only_preview`.
+
+`node/mcp-process-probe.mjs` uses two isolated child processes and a temporary
+data directory to verify persistent catalog registration, idempotent result replay
+and future-schema rejection. It does not call a real provider, MCP server, Amazon,
+Lingxing, Feishu, SellerSprite, ERP or production write path.
 
 ## What the Node process serves locally
 
@@ -367,23 +429,25 @@ installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
-The current Phase 7 Node suite has 55 fixture/integration tests and uses temporary SQLite/data
+The current Phase 8 Node suite has 58 fixture/integration tests and uses temporary SQLite/data
 directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
 HTTP sidecars, fake providers, explicit in-process fixture tools, and local
-MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 55/55;
-`node node/runtime-process-probe.mjs` and `node node/knowledge-process-probe.mjs`
-pass their isolated cross-process recovery and knowledge/memory assertions;
-`pnpm run lint`
-passes `node --check` for the runtime modules (`runtime-mcp`,
-`runtime-provider`, `runtime-safety`, `runtime-store`, `runtime-stream`,
-`runtime`) as well as the existing edge modules. The tests verify provider
-JSON/SSE parsing and secret redaction, external-disabled no-fetch, streamed
-tool-call delta aggregation, `/v1/health`/chat/stream/session/checkpoint
-contracts, ChatBody attachments/continuation/persist behavior, disconnect
-background completion, explicit cancel/abort, MCP read/write scope and invalid
-input errors, permission/question 404/409/resume state, fail-closed provider
-tool execution, Listing/SellerSprite/ERP 501 boundaries, and the unchanged
-no-sidecar/autoconfig boundary.
+MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 58/58;
+`node node/runtime-process-probe.mjs`, `node node/knowledge-process-probe.mjs` and
+`node node/mcp-process-probe.mjs` pass their isolated cross-process recovery,
+knowledge/memory and MCP catalog/idempotency/future-schema assertions;
+`pnpm run lint` passes `node --check` for the runtime modules (`runtime-mcp-store`,
+`runtime-mcp`, `runtime-provider`, `runtime-safety`, `runtime-store`,
+`runtime-stream`, `runtime`) as well as the existing edge modules. The tests verify
+provider JSON/SSE parsing and secret redaction, external-disabled no-fetch, streamed
+tool-call delta aggregation, MCP schema/origin/auth/scope/read-write gates,
+approval/question interrupts, multi-round tool-loop, durable tool events and
+checkpoints, idempotent replay/retry boundaries, timeout/cancel behavior,
+`/v1/health`/chat/stream/session/checkpoint contracts, ChatBody
+attachments/continuation/persist behavior, disconnect background completion,
+explicit cancel/abort, permission/question 404/409/resume state, fail-closed
+sidecar/unknown tool execution, Listing/SellerSprite/ERP 501 boundaries, and the
+unchanged no-sidecar/autoconfig boundary.
 
 A fresh isolated Node process probe used a temporary `IVYEA_OPS_DATA_DIR`,
 explicitly empty provider keys, and no `IVYEA_OPS_BACKEND_URL`: `/api/health`

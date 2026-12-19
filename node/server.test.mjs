@@ -27,6 +27,7 @@ import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } fr
 import { oauthFinish, oauthStart, pendingCount } from "./mcp-oauth.mjs";
 import { resolveRelayUrl, syncRelay } from "./mcp-relay.mjs";
 import { ChatCompletionsProvider, resolveProviderConfig } from "./runtime-provider.mjs";
+import { RuntimeMcpError, RuntimeMcpRegistry } from "./runtime-mcp.mjs";
 import {
   RUNTIME_SCHEMA_VERSION,
   RuntimeStore,
@@ -1567,6 +1568,15 @@ test("enforces the in-process MCP registry scope gate and interrupt state transi
   const sessionResponse = await jsonRequest(base, "/v1/chat/sessions", {}, { headers: { cookie } });
   const sessionId = (await sessionResponse.json()).session_id;
   const principal = edge.ivyeaConfig.authService.principal({ headers: { cookie } });
+  const directSessionCall = await jsonRequest(base, "/v1/mcp/tools/call", {
+    name: "fixture.read", arguments: { value: "evented" }, session_id: sessionId, idempotency_key: "direct-event-1",
+  }, { headers: { cookie } });
+  assert.equal(directSessionCall.status, 200);
+  const directEvents = edge.ivyeaConfig.runtime.store.listEvents(sessionId);
+  assert.ok(directEvents.some((event) => event.event === "tool_use"));
+  assert.ok(directEvents.some((event) => event.event === "tool_result"));
+  assert.ok(directEvents.some((event) => event.event === "audit"));
+  assert.equal(edge.ivyeaConfig.runtime.mcp.auditLog({ sessionId }).length, 1);
   const interrupt = edge.ivyeaConfig.runtime.createInterrupt({
     sessionId, principal, kind: "permission", payload: { title: "fixture approval" },
   });
@@ -1908,6 +1918,111 @@ test("fails closed on streamed provider tool calls even after approval", async (
   const body = await stream.text();
   assert.match(body, /tool_execution_not_migrated/);
   assert.doesNotMatch(body, /event: final/);
+});
+
+test("persists the MCP catalog, enforces schema/origin gates, and replays idempotent fixture calls", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-mcp-catalog-"));
+  temporaryDirectories.push(dataDir);
+  let calls = 0;
+  const registry = new RuntimeMcpRegistry({ dataDir, tools: [{
+    name: "fixture.echo",
+    description: "local echo fixture",
+    fixture: true,
+    source: "node-fixture",
+    scopes: ["read"],
+    risk: "R0",
+    inputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false },
+    async handler(args) { calls += 1; return { echoed: args.value, token: "token=fixture-secret" }; },
+  }] });
+  const metadata = registry.metadata("fixture.echo");
+  assert.equal(metadata.source, "node-fixture");
+  assert.equal(metadata.schema_version, 1);
+  assert.equal(metadata.read, true);
+  assert.equal(metadata.write, false);
+  assert.throws(() => registry.register({ name: "fixture.bad", fixture: true, inputSchema: { type: "future" }, handler() {} }), (error) => error.code === "schema_unknown_type");
+  await assert.rejects(() => registry.call("fixture.echo", { value: "ok" }, { principal: { id: "admin" }, origin: "https://evil.example" }), (error) => error.code === "origin_denied");
+  const first = await registry.call("fixture.echo", { value: "ok" }, { principal: { id: "admin" }, idempotencyKey: "fixture-call-1" });
+  const second = await registry.call("fixture.echo", { value: "ok" }, { principal: { id: "admin" }, idempotencyKey: "fixture-call-1" });
+  assert.equal(calls, 1);
+  assert.equal(second.replayed, true);
+  assert.equal(first.result.echoed, "ok");
+  await assert.rejects(() => registry.call("fixture.echo", { value: 3 }, { principal: { id: "admin" } }), (error) => error.code === "schema_mismatch");
+  registry.registerSidecar({ name: "amazon.lookup", description: "FastAPI-owned lookup", source: "fastapi-sidecar", scopes: ["read"], inputSchema: { type: "object" }, sidecarRoute: "/api/ivyea-agent/ops-tools" });
+  await assert.rejects(() => registry.call("amazon.lookup", {}, { principal: { id: "admin" } }), (error) => error.code === "sidecar_required");
+  assert.match(JSON.stringify(registry.auditLog()), /(?:^|$)/);
+  registry.close();
+  const reopened = new RuntimeMcpRegistry({ dataDir });
+  assert.equal(reopened.metadata("fixture.echo").status, "unavailable");
+  reopened.close();
+});
+
+test("runs a local MCP tool loop with durable redacted events and no synthetic final on failure", async () => {
+  const calls = [];
+  let round = 0;
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: { chat: true, stream: true, tools: true } }),
+    async complete({ messages, tools }) {
+      calls.push({ messages, tools });
+      round += 1;
+      if (round === 1) return { tool_calls: [{ id: "echo-1", name: "fixture.echo", arguments: JSON.stringify({ value: "token=fixture-secret" }) }], finish_reason: "tool_calls" };
+      return { text: `tool-result:${messages.at(-1)?.content || ""}`, finish_reason: "stop" };
+    },
+  };
+  const { base, edge } = await authFixture({}, {
+    provider,
+    mcpTools: [{
+      name: "fixture.echo",
+      description: "local echo",
+      fixture: true,
+      scopes: ["read"],
+      risk: "R0",
+      inputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+      async handler(args) { return { echoed: args.value, secret: "Bearer fixture-token" }; },
+    }],
+  });
+  const cookie = await adminCookie(base);
+  const response = await jsonRequest(base, "/v1/chat", { message: "use fixture", use_tools: true, approval: "auto" }, { headers: { cookie } });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.match(body.text, /tool-result/);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].tools[0].function.name, "fixture.echo");
+  assert.equal(calls[1].messages.at(-1).role, "tool");
+  assert.doesNotMatch(JSON.stringify(calls[1].messages.at(-1)), /fixture-token/);
+  const events = edge.ivyeaConfig.runtime.store.listEvents(body.session_id, { taskId: body.task_id });
+  assert.ok(events.some((event) => event.event === "tool_use"));
+  assert.ok(events.some((event) => event.event === "tool_result"));
+  assert.ok(events.some((event) => event.event === "audit"));
+  assert.doesNotMatch(JSON.stringify(events), /fixture-secret|fixture-token/);
+});
+
+test("requires approval for write tools and cancels a timed-out fixture call without a final event", async () => {
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: { stream: true, tools: true } }),
+    async *stream() { yield { type: "meta", finish_reason: "tool_calls", tool_calls: [{ id: "slow-1", name: "fixture.slow", arguments: "{}" }] }; },
+  };
+  const { base, edge } = await authFixture({}, {
+    provider,
+    mcpTools: [{ name: "fixture.slow", fixture: true, scopes: ["write"], access: "write", risk: "R2", inputSchema: { type: "object" }, timeoutMs: 15, async handler() { await new Promise((resolve) => setTimeout(resolve, 100)); return { changed: true }; } }],
+  });
+  const cookie = await adminCookie(base);
+  const streamPromise = fetch(`${base}/v1/chat/stream`, { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({ message: "write", use_tools: true, approval: "remote" }) });
+  let permission;
+  for (let attempt = 0; attempt < 80 && !permission; attempt += 1) {
+    const pending = await fetch(`${base}/v1/chat/permissions/pending`, { headers: { cookie } });
+    permission = (await pending.json()).pending?.[0];
+    if (!permission) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(permission);
+  const decision = await jsonRequest(base, "/v1/chat/permission", { request_id: permission.request_id, session_id: permission.session_id, choice: "approve" }, { headers: { cookie } });
+  assert.equal(decision.status, 200);
+  const stream = await streamPromise;
+  const body = await stream.text();
+  assert.match(body, /tool_timeout/);
+  assert.doesNotMatch(body, /event: final/);
+  const task = edge.ivyeaConfig.runtime.store.latestTask(permission.session_id);
+  assert.equal(task.status, "failed");
 });
 
 test("persists durable sessions, checkpoints, events, and recovery across store instances", async () => {

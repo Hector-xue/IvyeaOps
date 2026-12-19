@@ -78,11 +78,12 @@ checkpoint、cancel、inject、pending permission/question、permission/question
 
 跨进程 task 依赖 lease/heartbeat 和原子 claim；服务异常退出后要通过显式 `/v1/chat/resume` 恢复，不能把进程重启当作已完成。`runtime_events` 是 live replay 的 durable source，SSE 断开只清理订阅者；rewind/branch 只复制消息锚点前的历史，明确 `restore.files=false`，不回滚文件或外部业务写入。
 
-Node runtime MCP 只允许进程内显式注册的 metadata + handler，默认不读取 `mcp.json`、不启动 stdio、
-不调用生产 Amazon/领星/供应商/ERP/MCP 工具。工具按 `read`/`write` scope 过滤，write 需要管理员或
-`mcp:write`/`runtime:write`/`tools:write` 权限；未注册工具是 404，scope/参数错误是 400，越权是 403，
-handler 失败是 502。provider tool call 获批后仍返回 `tool_execution_not_migrated`，不把批准误报成外部
-写操作已完成。permission/question 的 pending、resolved、expired、owner 和 session 归属都会落盘；
+Node runtime MCP 的 Phase 5/6 基线只允许进程内显式注册的 metadata + handler，默认不读取 `mcp.json`、不启动 stdio、
+不调用生产 Amazon/领星/供应商/ERP/MCP 工具。Phase 8 在此基础上增加严格 catalog、fixture/native tool-loop、
+permission/question gate 和 durable call/audit；只有 catalog 中显式注册的 Node fixture/native tool 才会执行，未注册、
+sidecar-owned 或真实业务工具仍 fail closed，不把批准误报成外部写操作已完成。工具按 `read`/`write` scope 过滤，
+write 需要管理员或 `mcp:write`/`runtime:write`/`tools:write` 权限；未注册工具是 404，scope/参数错误是 400，
+越权是 403，handler 失败是 502。permission/question 的 pending、resolved、expired、owner 和 session 归属都会落盘；
 unknown 是 404，过期、重复或类型冲突是 409。
 
 这套 `/v1/*` 是 Phase 5/6 compatibility slice，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
@@ -124,6 +125,57 @@ review/publication、memory reflection/prune/episodes 以及其它未迁移 know
 ERP evidence 只能 `candidate_only_preview`。独立跨进程验证使用
 `node node/knowledge-process-probe.mjs`，不调用真实模型、Amazon、领星、SellerSprite、ERP
 或生产 MCP。
+
+### Phase 8 MCP registry / tool-loop 运行契约
+
+Phase 8 新增独立的 `IVYEA_OPS_DATA_DIR/ivyea_mcp.sqlite3`，不复用 Python
+`agent_sessions.sqlite3`，也不把真实 MCP 配置复制到 Node。数据库 schema version
+为 1，使用 Node SQLite helper 的 WAL、`busy_timeout=10000`、`BEGIN IMMEDIATE`、
+`0600` 权限和启动 `PRAGMA integrity_check`；未来 schema、损坏数据库或损坏 JSON
+fail closed。`mcp_tools` 保存 tool name、schema version/status、input schema、
+source、ownership、scope、risk/capability、read/write、fixture、provenance 和
+sidecar route；`mcp_calls` 保存 principal-scoped idempotency key、参数 hash、
+`running/completed/failed`、attempt 和安全结果/错误；`mcp_audit` 只保存安全摘要。
+
+Node 只执行显式注册的 fixture/native handler。`GET /v1/mcp/tools`（以及兼容的
+`GET /v1/tools`）是 discovery/list facade，`POST /v1/mcp/tools/call`（以及
+`POST /v1/tools/call`）是受控 call facade。catalog 工具必须使用 schema version 1
+和当前支持的 JSON Schema 子集（`type`、`properties`、`required`、
+`additionalProperties`、`items`、`enum`、`const`、长度/数量/数值限制和
+`pattern`）；未知 keyword/type、非法 schema、过期 schema、非法 scope/access/risk
+都明确拒绝。fixture 缺 schema 只为既有兼容 fixture 使用空 object schema；非 fixture
+缺 schema 仍拒绝。
+
+call 前统一检查 read/write scope、authenticated principal、管理员或
+`mcp:write`/`runtime:write`/`tools:write` 权限、HTTP Origin、schema、参数最多
+64 KiB、单次 timeout 最多 120 秒和 AbortSignal；结果最多 128 KiB，并执行
+幂等和 retry gate。没有 Origin 或与当前 Host 相同的 Origin 视为 same-origin；
+跨 Origin 只有工具 `allowedOrigins` 明确包含时才允许。重复的
+`idempotency_key + principal` 回放已完成的安全结果；running 返回
+`duplicate_call`；failed 只有 `retry=true` 且 attempt 小于 2 时允许一次重试，
+否则返回 `retry_not_allowed`。请求和结果不会把 Authorization、Bearer、token、
+Cookie、localStorage/sessionStorage、secret 或完整敏感 payload 写入 event/audit。
+
+`/v1/chat` 和 `/v1/chat/stream` 只有在 `use_tools=true` 时向 provider 发送
+registered tool definitions。provider tool call 先走 approval：`remote` 对所有
+调用询问 permission，`auto` 只自动执行 R0 read tool，write/R1+ 仍询问，`none`
+拒绝 write/risky tool；工具 metadata 还可以触发 question interrupt。每轮成功
+执行后把 assistant tool call 和脱敏 `role=tool` 结果送回 provider，最多八轮或
+`max_steps`；只有正常 completion 才发布 `final`。拒绝、未注册、sidecar、schema
+不匹配、Origin/auth 越权、超时、取消和 retry 冲突会发布兼容的
+`tool_use`/`tool_result`/`error`/`audit` 事件并结束为失败，不生成假答案。SSE
+断开只移除订阅者；显式 cancel 会 abort provider 和 tool handler，工具成功后
+checkpoint 写入 tool state，durable task resume 继续使用同一 runtime store 边界。
+
+FastAPI ownership 不变：Node 不读 `~/.claude.json`、`~/.ivyea/mcp.json` 来执行
+server，不调用 `stdio`，不连接真实外部 MCP，也不执行 Amazon、领星、Feishu、SIF、
+SellerSprite 或 ERP 业务写操作。真实 `/api/mcp` server catalog/config、
+`/ivyea-agent/mcp/servers`、`/ivyea-agent/ops-tools` 和 bridge 仍由 FastAPI
+sidecar 提供；Node discovery 只用 `ownership=fastapi_sidecar`、
+`status=sidecar_required`、`sidecar_route` 展示这些能力，调用返回明确的
+`501 sidecar_required`。事项 140 的 SellerSprite browser/storage/Cookie/token/API
+proxy 关闭、Listing publish 关闭、`product/publish` 不调用和 ERP
+`candidate_only_preview` 不因 Phase 8 改变。详见 [ADR-0098](./decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

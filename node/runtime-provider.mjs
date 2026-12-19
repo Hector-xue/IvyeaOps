@@ -206,7 +206,7 @@ export class ChatCompletionsProvider {
         chat: true,
         stream: true,
         sessions: true,
-        tools: false,
+        tools: true,
         vision: false,
       },
     };
@@ -226,7 +226,7 @@ export class ChatCompletionsProvider {
     };
   }
 
-  async complete({ messages, signal, temperature, max_tokens, model } = {}) {
+  async complete({ messages, signal, temperature, max_tokens, model, tools } = {}) {
     const { config } = this._requestConfig(signal);
     const requestModel = String(model || config.model || "").trim() || config.model;
     const requestConfig = { ...config, model: requestModel };
@@ -239,6 +239,7 @@ export class ChatCompletionsProvider {
           model: requestModel,
           messages: Array.isArray(messages) ? messages : [],
           stream: false,
+          ...(Array.isArray(tools) && tools.length ? { tools } : {}),
           ...(Number.isFinite(temperature) ? { temperature } : {}),
           ...(Number.isInteger(max_tokens) && max_tokens > 0 ? { max_tokens } : {}),
         }),
@@ -256,7 +257,7 @@ export class ChatCompletionsProvider {
     return normalizeCompletion(payload, requestConfig);
   }
 
-  async *stream({ messages, signal, temperature, max_tokens, model } = {}) {
+  async *stream({ messages, signal, temperature, max_tokens, model, tools } = {}) {
     const { config } = this._requestConfig(signal);
     const requestModel = String(model || config.model || "").trim() || config.model;
     const requestConfig = { ...config, model: requestModel };
@@ -269,6 +270,7 @@ export class ChatCompletionsProvider {
           model: requestModel,
           messages: Array.isArray(messages) ? messages : [],
           stream: true,
+          ...(Array.isArray(tools) && tools.length ? { tools } : {}),
           ...(Number.isFinite(temperature) ? { temperature } : {}),
           ...(Number.isInteger(max_tokens) && max_tokens > 0 ? { max_tokens } : {}),
         }),
@@ -359,7 +361,7 @@ export class FixtureProvider {
       model: config.model || "fixture-chat",
       reason: null,
       external_enabled: false,
-      capabilities: { chat: true, stream: true, sessions: true, tools: false, vision: false },
+      capabilities: { chat: true, stream: true, sessions: true, tools: true, vision: false },
     };
   }
 
