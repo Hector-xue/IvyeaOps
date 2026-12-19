@@ -199,6 +199,12 @@ bash scripts/start.sh
 
 前端构建输出包含仓库原有的 Browserslist 数据过期提示、动态导入与静态导入共存提示及大 chunk 提示；构建仍成功。`npm ci` 审计显示 27 个依赖漏洞（6 low、11 moderate、9 high、1 critical），这是现有 `client/package-lock.json` 的依赖审计结果，未在本次迁移中升级以避免改变前端行为。
 
+## 提交与 PR 状态
+
+- 实现提交：`95377e0f1489680dd0a11ab6b2a10f9cf595cbd4`（`feat: migrate settings core write and crypto to node`）。
+- 已执行 `git push fork HEAD:kiki905436-gif/mullet`，远端分支已更新，PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base 为 `main`。
+- `gh pr checks 187` 当前返回 `no checks reported`，因此不能把 CI checks 记为通过；本地命令结果见上方验证表。
+
 ## 遗留风险与处理方案
 
 1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段本轮替代 settings 核心 PATCH/AES/migration/admin gate；当前 SKG 方案仍需部署持久化 FastAPI sidecar 并设置 `IVYEA_OPS_BACKEND_URL` 才能使用其余业务和 Python settings side effects。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md) 与 [ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)。
