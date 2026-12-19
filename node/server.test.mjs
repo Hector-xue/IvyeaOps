@@ -79,6 +79,33 @@ test("reports a clear 503 when the Node edge has no FastAPI sidecar", async () =
   assert.match(body.hint, /IVYEA_OPS_BACKEND_URL/);
 });
 
+test("rejects business WebSocket traffic without a FastAPI sidecar", async () => {
+  const edge = createEdgeServer({ distDir: await fixtureDist() });
+  const edgeBase = await listen(edge);
+  const target = new URL(edgeBase);
+  const response = await new Promise((resolve, reject) => {
+    const socket = netConnect(Number(target.port), target.hostname);
+    let data = "";
+    socket.once("error", reject);
+    socket.once("connect", () => {
+      socket.write(
+        "GET /api/agents/ws HTTP/1.1\r\n" +
+          `Host: ${target.host}\r\n` +
+          "Connection: Upgrade\r\n" +
+          "Upgrade: websocket\r\n\r\n",
+      );
+    });
+    socket.on("data", (chunk) => {
+      data += chunk.toString();
+      if (data.includes("\r\n\r\n")) {
+        socket.destroy();
+        resolve(data);
+      }
+    });
+  });
+  assert.match(response, /^HTTP\/1\.1 503 Service Unavailable/m);
+});
+
 test("proxies WebSocket upgrades to the FastAPI sidecar", async () => {
   const backend = createServer();
   let backendPath = "";

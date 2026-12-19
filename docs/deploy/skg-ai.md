@@ -9,6 +9,11 @@ opening SQLite, invoking IvyeaAgent, contacting an external API, or touching a
 store. `skg.deploy.json` declares the same host, dynamic port, readiness path,
 one ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
+This is a Node edge deployment, not a full Node.js rewrite of IvyeaOps. The
+business runtime still depends on the FastAPI sidecar described below; the
+Node-only image cannot provide login, reports, store data, agents, terminal,
+media, or other stateful business APIs by itself.
+
 The SKG build should use the repository Dockerfile. The image runs:
 
 ```text
