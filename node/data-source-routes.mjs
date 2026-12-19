@@ -2,6 +2,7 @@ import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { DataSourceError } from "./data-sources.mjs";
 import * as registry from "./custom-source-registry.mjs";
 import * as mcp from "./custom-source-mcp.mjs";
+import { syncRelay } from "./mcp-relay.mjs";
 import {
   OAuthError,
   oauthFinish,
@@ -74,6 +75,15 @@ function requireAdmin(authService, request) {
   return authService.requireAdmin(request);
 }
 
+function syncRelayBestEffort(dataDir, relayUrl) {
+  try {
+    syncRelay({ dataDir, relayUrl });
+  } catch {
+    // Relay is a side effect. Never expose a token, URL, or filesystem detail
+    // and never turn a successful local source save into a 500.
+  }
+}
+
 function respondError(response, error) {
   if (error instanceof AuthError || error instanceof DataSourceError || error instanceof OAuthError || Number.isInteger(error?.status)) {
     writeJson(response, error.status || 400, { detail: errorDetail(error) });
@@ -88,7 +98,7 @@ function validateCapability(capability) {
   if (!registry.CAPABILITIES.includes(capability)) throw new DataSourceError(400, `未知能力：${capability}`);
 }
 
-export async function handleDataSourceRoute(request, response, pathname, { authService, dataDir } = {}) {
+export async function handleDataSourceRoute(request, response, pathname, { authService, dataDir, relayUrl } = {}) {
   if (!authService) return false;
   const isCallback = pathname === CALLBACK_PATH && request.method === "GET";
   const isStatus = pathname === `${BASE_PATH}/oauth/status` && request.method === "GET";
@@ -107,12 +117,15 @@ export async function handleDataSourceRoute(request, response, pathname, { authS
     if (isSave) {
       const body = await readJson(request);
       const source = sourceBody(body);
-      writeJson(response, 200, { source: registry.save(source, { dataDir }) });
+      const saved = registry.save(source, { dataDir });
+      syncRelayBestEffort(dataDir, relayUrl);
+      writeJson(response, 200, { source: saved });
       return true;
     }
     if (deleteMatch) {
       const slug = decodeURIComponent(deleteMatch[1]);
       if (!registry.remove(slug, { dataDir })) throw new DataSourceError(404, "该数据源不存在");
+      syncRelayBestEffort(dataDir, relayUrl);
       writeJson(response, 200, { ok: true });
       return true;
     }

@@ -11,6 +11,7 @@ import { handleReadRoute } from "./data-sources.mjs";
 import { handleDataSourceRoute } from "./data-source-routes.mjs";
 import { handleSettingsRoute } from "./settings.mjs";
 import { runSettingsMigration } from "./config.mjs";
+import { resolveRelayUrl } from "./mcp-relay.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -348,6 +349,9 @@ function proxyUpgrade(request, socket, head, backendUrl) {
 export function createServer(options = {}) {
   const distDir = resolve(options.distDir || DEFAULT_DIST_DIR);
   const backendUrl = options.backendUrl ? parseBackendUrl(options.backendUrl) : null;
+  const relayUrl = options.relayUrl === undefined
+    ? resolveRelayUrl({ backendUrl })
+    : options.relayUrl;
   const proxyTimeoutMs = options.proxyTimeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS;
   const authService = options.auth === false
     ? null
@@ -364,8 +368,8 @@ export function createServer(options = {}) {
         // Migrated local slices take precedence over the sidecar proxy. All
         // other API paths keep their existing compatibility boundary.
         if (authService && await authService.handle(request, response, pathname)) return;
-        if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir })) return;
-        if (authService && await handleDataSourceRoute(request, response, pathname, { authService, dataDir })) return;
+        if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, relayUrl })) return;
+        if (authService && await handleDataSourceRoute(request, response, pathname, { authService, dataDir, relayUrl })) return;
         if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);
@@ -395,7 +399,7 @@ export function createServer(options = {}) {
   });
 
   server.once("close", () => authService?.close());
-  server.ivyeaConfig = { distDir, backendUrl, proxyTimeoutMs, dataDir, authService };
+  server.ivyeaConfig = { distDir, backendUrl, relayUrl, proxyTimeoutMs, dataDir, authService };
   return server;
 }
 

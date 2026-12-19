@@ -30,8 +30,11 @@ below. A Node-only image can serve the SPA, health, authentication, settings
 reads and core write, the local data-source catalog and exact phase-four
 custom-source actions. It cannot provide setup status, user-management approval,
 settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu settings side effects,
-data-source `autoconfig`/`remap`, IvyeaAgent relay synchronization, reports, store
+data-source `autoconfig`/`remap`, the `/api/mcp` relay handler, reports, store
 data, agents, terminal, media, or other unmigrated business APIs by itself.
+When a sidecar URL is explicitly configured, Node can synchronize the managed
+IvyeaAgent relay configuration as a best-effort local file side effect; this is
+configuration synchronization only and does not move the MCP handler into Node.
 
 ## Node version and storage prerequisites
 
@@ -87,9 +90,43 @@ keys, preserves retired settings for rollback, and writes
 credentials remain redacted. This local route replaces only core persistence.
 Hermes/IvyeaAgent model sync, SIF autoconfiguration, Feishu synchronization,
 settings probes/actions, admin user management, backup/restore, and the
-IvyeaAgent relay synchronization side effect remain FastAPI compatibility
-paths. Exact custom-source save/delete/probe/test and OAuth status/start/callback/
-logout are local Node routes; `autoconfig` and `remap` remain sidecar paths.
+`/api/mcp` handler remain FastAPI compatibility paths. When a sidecar URL is
+available, the local route also best-effort synchronizes the Node-owned
+IvyeaAgent relay config; this does not claim that any Hermes, model, SIF or
+Feishu side effect ran. Exact custom-source save/delete/probe/test and OAuth
+status/start/callback/logout are local Node routes; `autoconfig` and `remap`
+remain sidecar paths.
+
+## IvyeaAgent relay configuration
+
+The Node edge does not implement `/api/mcp`; that JSON-RPC endpoint remains a
+FastAPI sidecar capability. Relay synchronization is therefore enabled only when
+one of these server-side settings resolves to a real endpoint:
+
+- `IVYEA_OPS_SHARED_MCP_URL` is used first. It must be an absolute `http://` or
+  `https://` URL without username, password, query, or fragment.
+- When it is unset, `IVYEA_OPS_BACKEND_URL` is used to derive
+  `<backend>/api/mcp`. `IVYEA_OPS_BACKEND_URL` has the same no-credentials and
+  no-query restriction as the proxy setting.
+
+Node and FastAPI must use the same persistent data directory, and the Node
+process must be able to access `IVYEA_HOME/mcp.json` (or its default
+`~/.ivyea/mcp.json`). With an enabled custom source and a resolved relay URL,
+Node writes only the `managedBy=ivyea-ops` entry with `trusted=true`,
+`readOnly=true`, and a read-scoped `ivmcp_` Bearer token. The token hash lives in
+`mcp_tokens.sqlite3`; the shared copy in `shared_layer_tokens.json` is encrypted
+with the data directory `.master.key`. `mcp.json`, the shared token file, their
+temporary files, `.master.key`, and the token database are kept at mode `0600`.
+Neither the token, Authorization header, relay URL, nor filesystem diagnostics
+are returned to the browser.
+
+If no sidecar/shared relay URL is available, an enabled source does not create a
+relay config, token store, or token database. If the last enabled source is
+removed, Node removes and revokes only its own managed entry/token; a user-owned
+same-name entry is never overwritten. Malformed existing MCP or token JSON is
+handled fail-closed and is not replaced. The save/delete/settings response
+still reports only the local operation, so a `200` does not claim that the
+sidecar is reachable or that an MCP command was executed.
 
 ## What the Node process serves locally
 
@@ -104,7 +141,7 @@ With no sidecar, these routes are handled locally after authentication:
 | `GET /api/auth/verify` | Returns `204` for a valid session |
 | `GET /api/health` | Returns the local SKG readiness response |
 | `GET /api/settings` | Admin-only redacted settings response and secret-key names |
-| `PATCH /api/settings` | Admin-only core settings persistence with AES-GCM and atomic rename; Python side effects remain sidecar paths |
+| `PATCH /api/settings` | Admin-only core settings persistence with AES-GCM and atomic rename; Node-owned relay config sync is best-effort when a sidecar URL exists, other Python side effects remain sidecar paths |
 | `GET /api/connections/sources` | Login-only built-in/custom source catalog from local cache files; `checking` is always `[]` |
 | `GET /api/data-sources` | Returns redacted custom-source registrations, capabilities, surfaces, and requirements |
 | `GET /api/data-sources/configured` | Returns configured Sorftime/SellerSprite and capability-matching custom sources; invalid surface is `400` |
@@ -133,9 +170,10 @@ The following remain FastAPI paths in this phase:
   Python side effects that follow a settings patch (Hermes, IvyeaAgent, SIF, and
   Feishu synchronization);
 - `GET /api/connections`, source-health, and connection checks;
-- `POST /api/data-sources/autoconfig` and `/api/data-sources/remap`, IvyeaAgent
-  relay synchronization after custom-source changes, all other settings probes/
-  actions and all other data-source actions;
+- `POST /api/data-sources/autoconfig` and `/api/data-sources/remap`, the
+  `/api/mcp` JSON-RPC handler, all other settings probes/actions and all other
+  data-source actions; Node's managed relay config sync is only a sidecar-gated
+  file update and does not replace these FastAPI capabilities;
 - all other REST endpoints, SSE streams, business WebSockets, reports, store and
   Amazon/ERP paths, agents, terminal, media, background jobs, admin-management,
   desktop, and Windows entry points.
@@ -191,8 +229,10 @@ Without `IVYEA_OPS_BACKEND_URL`, the UI and health endpoint still start, the fou
 local Node slices remain usable with local fixture/configuration state, and
 unmigrated business API calls return HTTP 503 with a diagnostic hint. The exact
 phase-four probe/test routes can call a configured custom MCP endpoint, but
-`autoconfig`/`remap`, relay synchronization and all other business operations
-still require the sidecar.
+`autoconfig`/`remap`, the `/api/mcp` handler and all other business operations
+still require the sidecar. An enabled custom source also does not create a
+relay config without an explicit shared relay URL; this prevents a Node-only
+installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
@@ -202,9 +242,11 @@ fixtures or fetch mocks. They verify the Python session token vectors, auth
 closure, users schema/WAL/transaction boundary, settings defaults/redaction,
 custom-source save/update/delete and nested AES-GCM credentials, admin/Origin
 boundaries, JSON/SSE probe, query/header auth, provider-neutral test success and
-business errors, OAuth PKCE/state/user binding/token redaction/callback XSS, and
-explicit no-sidecar autoconfig/remap diagnostics. They do not log in to Amazon,
-call a real store, write production data, invoke external model/ERP services, or
+business errors, OAuth PKCE/state/user binding/token redaction/callback XSS,
+sidecar-gated relay URL resolution, read-token/hash/encryption/0600 ownership,
+settings relay effects, malformed-config fail-closed behavior, and explicit
+no-sidecar autoconfig/remap diagnostics. They do not log in to Amazon, call a
+real store, write production data, invoke external model/ERP services, or
 contact a real supplier/MCP endpoint.
 
 The full Python test suite still requires the source project's Python virtual

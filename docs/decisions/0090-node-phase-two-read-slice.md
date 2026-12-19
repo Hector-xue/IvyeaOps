@@ -90,5 +90,7 @@ sidecar 的写路径没有被静默删除，也不会在 Node 中产生半套配
   只接受 HTTPS，pending state 只在进程内保存并单次消费。
 - 这一 ADR 标记阶段二只读切片和第三阶段 settings 核心写入的历史边界；第四阶段的
   精确 data-source save/delete/probe/test/OAuth 动作见 [ADR-0092](./0092-node-custom-data-source-write-probe-oauth-slice.md)。
-  `autoconfig`、`remap`、IvyeaAgent relay 同步、其它 data-source 动作和 Python
-  settings side effects 仍未迁移，阶段整体仍在进行中。
+  `autoconfig`、`remap`、其它 data-source 动作和 Python settings side effects 仍未迁移；
+  阶段 4b 由 [ADR-0093](./0093-node-phase-four-b-relay-and-sidecar-boundaries.md) 补充了
+  受 sidecar/relay URL 门控的 IvyeaAgent relay 配置同步，但没有迁移完整 `/api/mcp`
+  handler 或其它 Python 副作用，阶段整体仍在进行中。

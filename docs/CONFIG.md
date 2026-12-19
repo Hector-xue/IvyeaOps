@@ -38,7 +38,7 @@ Node 本地处理 `GET /api/settings`、`GET /api/connections/sources`、`GET /a
 
 Node 已按 Python `server/app/core/secrets.py` 实现 `enc:v1:` AES-256-GCM：32 字节 URL-safe base64 主密钥保存在 `data/.master.key`，首次创建权限为 `0600`；密文使用 12 字节随机 nonce、ciphertext 和 16 字节 GCM tag。空字符串和旧明文保持兼容，解密失败 fail closed 为空串；旧明文在下一次保存时自动升级为密文。settings 通过 `hub_settings.json.tmp` 写入后原子 rename，保留 retired 旧槽并执行一次 `models_migrated` 配置迁移。备份或迁移数据目录必须同时带上 `.master.key`，否则凭据无法解密。
 
-本地 PATCH 只替代核心文件持久化和返回 `{settings, secret_keys}`；Hermes、IvyeaAgent、SIF 自动接入、飞书同步等 Python `patch_settings()` 旁路副作用仍由 FastAPI sidecar 提供。settings 探针/健康/Feishu/Amazon/model-catalog、管理员改密/审批、备份恢复，以及数据源保存/删除/probe/autoconfig/remap/test/OAuth 仍由 FastAPI 提供，见 ADR-0090 和 ADR-0091。
+本地 PATCH 只替代核心文件持久化和返回 `{settings, secret_keys}`；Hermes、IvyeaAgent model、SIF 自动接入、飞书同步等 Python `patch_settings()` 旁路副作用仍由 FastAPI sidecar 提供。若存在明确的 sidecar/shared relay URL，Node 还会 best-effort 同步自己管理的 IvyeaAgent relay 配置，但不实现 `/api/mcp` handler，也不代表其它副作用已完成。settings 探针/健康/Feishu/Amazon/model-catalog、管理员改密/审批、备份恢复、数据源 autoconfig/remap，以及其它业务动作仍由 FastAPI 提供；精确的 save/delete/probe/test/OAuth 已由 Node 接管，见 ADR-0090、ADR-0091 和 ADR-0093。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

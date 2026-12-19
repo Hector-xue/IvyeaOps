@@ -74,13 +74,13 @@ HTTPS 根地址或 localhost/127.0.0.1 的 HTTP 根地址。回调页面对 HTML
 postMessage payload 额外转义 `<`、`>`、`&`、U+2028/U+2029，并只投递到
 `location.origin`。
 
-### 5. 保存/删除不伪造 relay 同步
+### 5. 保存/删除的 relay 配置同步由 ADR-0093 取代
 
-Python 保存或删除注册表后会 best-effort 调用 `_sync_relay`，把配置同步到
-IvyeaAgent relay。当前 Node slice 没有等价的 relay token/服务注册机制，因此 Node
-保存或删除只确认 `hub_settings.json` 的本地结果，不声明 relay 已同步，也不让缺少
-relay 阻塞本地响应。部署文档、报告和后续阶段必须把这项副作用标成遗留边界；需要
-完整 relay 行为的部署仍应保留 FastAPI sidecar，直到单独迁移并验收该能力。
+阶段 4a 当时只确认 `hub_settings.json` 的本地结果，不声明 relay 已同步。阶段 4b
+已由 [ADR-0093](./0093-node-phase-four-b-relay-and-sidecar-boundaries.md) 补上可隔离
+的配置同步：有明确 sidecar/shared relay URL 时 Node 复用 Python 兼容的受管 entry、
+read token、hash 和 0600 文件边界；没有 sidecar 时不创建假 relay，完整 `/api/mcp`
+handler 及其它 settings side effects 仍必须保留 FastAPI。
 
 ## 验收
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { connect as netConnect } from "node:net";
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { access, mkdtemp, mkdir, readFile, stat, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,6 +25,7 @@ import { catalog, listDataSources } from "./data-sources.mjs";
 import { openUsersDatabase, transaction } from "./sqlite.mjs";
 import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } from "./server.mjs";
 import { oauthFinish, oauthStart, pendingCount } from "./mcp-oauth.mjs";
+import { resolveRelayUrl, syncRelay } from "./mcp-relay.mjs";
 
 const servers = [];
 const temporaryDirectories = [];
@@ -194,6 +196,21 @@ test("rejects backend URLs that could hide credentials or queries", () => {
   assert.throws(() => parseBackendUrl("ftp://localhost:8001"), /http/);
   assert.throws(() => parseBackendUrl("http://user:pass@localhost:8001"), /only scheme/);
   assert.throws(() => parseBackendUrl("http://localhost:8001?token=secret"), /only scheme/);
+
+  const backend = parseBackendUrl("http://127.0.0.1:8001/base");
+  assert.equal(resolveRelayUrl({ backendUrl: backend, env: {} }), "http://127.0.0.1:8001/base/api/mcp");
+  assert.equal(resolveRelayUrl({
+    backendUrl: backend,
+    env: { IVYEA_OPS_SHARED_MCP_URL: "https://relay.example/shared" },
+  }), "https://relay.example/shared");
+  assert.equal(resolveRelayUrl({
+    backendUrl: backend,
+    env: { IVYEA_OPS_SHARED_MCP_URL: "https://relay.example/shared?token=secret" },
+  }), null);
+  assert.equal(resolveRelayUrl({
+    backendUrl: backend,
+    env: { IVYEA_OPS_SHARED_MCP_URL: "https://relay.example/" },
+  }), "https://relay.example/api/mcp");
 });
 
 test("preserves API path and query when building the sidecar URL", () => {
@@ -750,6 +767,155 @@ test("owns settings and custom-source probes locally while keeping unmigrated ac
   assert.deepEqual(await autoconfig.json(), { sidecar: true, method: "POST", url: "/api/data-sources/autoconfig" });
 });
 
+test("syncs the managed relay with a sidecar and revokes its read token", async () => {
+  const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-relay-home-"));
+  temporaryDirectories.push(mcpHome);
+  const previousHome = process.env.IVYEA_HOME;
+  process.env.IVYEA_HOME = mcpHome;
+  try {
+    const backend = createServer((request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+    });
+    const backendBase = await listen(backend);
+    const { base, dataDir } = await authFixture({}, { backendUrl: backendBase });
+    const cookie = await adminCookie(base);
+    const source = simpleSource("http://127.0.0.1:1", {
+      auth: { mode: "none" },
+      capabilities: { home_asin_pulse: { tool: "pulse" } },
+    });
+
+    const saved = await jsonRequest(base, "/api/data-sources", { source }, { headers: { cookie } });
+    assert.equal(saved.status, 200);
+    const savedBody = await saved.json();
+    assert.doesNotMatch(JSON.stringify(savedBody), /ivmcp_|Bearer|Authorization/);
+
+    const relayPath = join(mcpHome, "mcp.json");
+    const relay = JSON.parse(await readFile(relayPath, "utf8"));
+    const entry = relay.mcpServers["ivyea-ops"];
+    assert.deepEqual({ transport: entry.transport, url: entry.url, trusted: entry.trusted,
+      readOnly: entry.readOnly, managedBy: entry.managedBy }, {
+      transport: "http",
+      url: `${backendBase}/api/mcp`,
+      trusted: true,
+      readOnly: true,
+      managedBy: "ivyea-ops",
+    });
+    const token = entry.headers.Authorization.slice("Bearer ".length);
+    assert.match(token, /^ivmcp_[A-Za-z0-9_-]+$/);
+    assert.equal((await stat(relayPath)).mode & 0o777, 0o600);
+    assert.equal((await stat(join(dataDir, "shared_layer_tokens.json"))).mode & 0o777, 0o600);
+    assert.equal((await stat(join(dataDir, ".master.key"))).mode & 0o777, 0o600);
+    const shared = JSON.parse(await readFile(join(dataDir, "shared_layer_tokens.json"), "utf8"));
+    assert.match(shared["ivyea-relay"].token, /^enc:v1:/);
+    assert.doesNotMatch(JSON.stringify(shared), new RegExp(token));
+
+    let database = new DatabaseSync(join(dataDir, "mcp_tokens.sqlite3"));
+    let tokenRow = database.prepare("SELECT token_hash, scopes, revoked FROM mcp_tokens").get();
+    assert.equal(tokenRow.scopes, "read");
+    assert.equal(tokenRow.revoked, 0);
+    assert.equal(tokenRow.token_hash, createHash("sha256").update(token).digest("hex"));
+    database.close();
+
+    const updated = await jsonRequest(base, "/api/data-sources", {
+      source: { ...source, name: "Fixture Source Updated" },
+    }, { headers: { cookie } });
+    assert.equal(updated.status, 200);
+    const updatedRelay = JSON.parse(await readFile(relayPath, "utf8"));
+    assert.equal(updatedRelay.mcpServers["ivyea-ops"].headers.Authorization, `Bearer ${token}`);
+
+    const deleted = await fetch(`${base}/api/data-sources/fixture-source`, { method: "DELETE", headers: { cookie } });
+    assert.equal(deleted.status, 200);
+    assert.equal(JSON.parse(await readFile(relayPath, "utf8")).mcpServers["ivyea-ops"], undefined);
+    const afterDelete = JSON.parse(await readFile(join(dataDir, "shared_layer_tokens.json"), "utf8"));
+    assert.equal(afterDelete["ivyea-relay"], undefined);
+    database = new DatabaseSync(join(dataDir, "mcp_tokens.sqlite3"));
+    tokenRow = database.prepare("SELECT revoked FROM mcp_tokens WHERE token_hash=?").get(
+      createHash("sha256").update(token).digest("hex"),
+    );
+    assert.equal(tokenRow.revoked, 1);
+    database.close();
+  } finally {
+    if (previousHome === undefined) delete process.env.IVYEA_HOME;
+    else process.env.IVYEA_HOME = previousHome;
+  }
+});
+
+test("fails closed for relay setup without a sidecar and preserves user-owned names", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-relay-no-sidecar-"));
+  const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-relay-user-home-"));
+  temporaryDirectories.push(dataDir, mcpHome);
+  const previousHome = process.env.IVYEA_HOME;
+  process.env.IVYEA_HOME = mcpHome;
+  try {
+    saveSettings({ custom_data_sources: JSON.stringify([{ id: "fixture-source", enabled: true, auth: { mode: "none" } }]) }, { dataDir });
+    assert.deepEqual(syncRelay({ dataDir, relayUrl: null }), { changed: false, reason: "sidecar-unavailable" });
+    await assert.rejects(access(join(mcpHome, "mcp.json")), (error) => error?.code === "ENOENT");
+    await assert.rejects(access(join(dataDir, "shared_layer_tokens.json")), (error) => error?.code === "ENOENT");
+    await assert.rejects(access(join(dataDir, "mcp_tokens.sqlite3")), (error) => error?.code === "ENOENT");
+
+    const userConfig = { mcpServers: { "ivyea-ops": {
+      transport: "http", url: "https://user-owned.example/api/mcp", headers: { Authorization: "Bearer user-owned" },
+    } } };
+    await writeFile(join(mcpHome, "mcp.json"), JSON.stringify(userConfig), "utf8");
+    assert.deepEqual(syncRelay({ dataDir, relayUrl: "https://sidecar.example/api/mcp" }), {
+      changed: false, reason: "user-owned",
+    });
+    assert.deepEqual(JSON.parse(await readFile(join(mcpHome, "mcp.json"))), userConfig);
+  } finally {
+    if (previousHome === undefined) delete process.env.IVYEA_HOME;
+    else process.env.IVYEA_HOME = previousHome;
+  }
+});
+
+test("fails closed when the existing MCP config is malformed", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-relay-invalid-config-"));
+  const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-relay-invalid-home-"));
+  temporaryDirectories.push(dataDir, mcpHome);
+  const previousHome = process.env.IVYEA_HOME;
+  process.env.IVYEA_HOME = mcpHome;
+  try {
+    saveSettings({ custom_data_sources: JSON.stringify([{ id: "fixture-source", enabled: true }]) }, { dataDir });
+    const relayPath = join(mcpHome, "mcp.json");
+    await writeFile(relayPath, "{not-json", "utf8");
+    assert.throws(
+      () => syncRelay({ dataDir, relayUrl: "https://sidecar.example/api/mcp" }),
+      /无法解析/,
+    );
+    assert.equal(await readFile(relayPath, "utf8"), "{not-json");
+    await assert.rejects(access(join(dataDir, "shared_layer_tokens.json")), (error) => error?.code === "ENOENT");
+  } finally {
+    if (previousHome === undefined) delete process.env.IVYEA_HOME;
+    else process.env.IVYEA_HOME = previousHome;
+  }
+});
+
+test("runs the isolated relay side effect from a settings patch without leaking credentials", async () => {
+  const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-settings-relay-home-"));
+  temporaryDirectories.push(mcpHome);
+  const previousHome = process.env.IVYEA_HOME;
+  process.env.IVYEA_HOME = mcpHome;
+  try {
+    const backend = createServer((request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
+    });
+    const backendBase = await listen(backend);
+    const { base, dataDir } = await authFixture({}, { backendUrl: backendBase });
+    saveSettings({ custom_data_sources: JSON.stringify([{ id: "settings-source", enabled: true, auth: { mode: "none" } }]) }, { dataDir });
+    const cookie = await adminCookie(base);
+    const patch = await jsonRequest(base, "/api/settings", { settings: { setup_done: true } }, { method: "PATCH", headers: { cookie } });
+    assert.equal(patch.status, 200);
+    const patchBody = await patch.json();
+    assert.doesNotMatch(JSON.stringify(patchBody), /ivmcp_|Bearer/);
+    const relay = JSON.parse(await readFile(join(mcpHome, "mcp.json"), "utf8"));
+    assert.equal(relay.mcpServers["ivyea-ops"].url, `${backendBase}/api/mcp`);
+  } finally {
+    if (previousHome === undefined) delete process.env.IVYEA_HOME;
+    else process.env.IVYEA_HOME = previousHome;
+  }
+});
+
 test("guards custom data-source writes with authentication and administrator role", async () => {
   const fixture = await mcpFixture();
   const { base } = await authFixture();
@@ -976,6 +1142,50 @@ test("tests configured capabilities and returns business failures without 500", 
   }, { headers: { cookie } });
   assert.equal(emptyQuery.status, 400);
   assert.equal((await emptyQuery.json()).detail, "请填一个用于试跑的关键词或 ASIN");
+});
+
+test("forwards autoconfig and remap bodies and response shapes to the FastAPI sidecar", async () => {
+  const seen = [];
+  const backend = createServer((request, response) => {
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      seen.push({ url: request.url, method: request.method, body, cookie: request.headers.cookie || "" });
+      const payload = request.url === "/api/data-sources/autoconfig"
+        ? { source: { id: "fixture-source", auth: { value: "", value_set: true } }, report: { ok: true, tools: 1, capabilities: [], surfaces: [] } }
+        : { ok: true, spec: { tool: "pulse", fields: { title: "title" } }, matched: 1, missing: [], error: null };
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(payload));
+    });
+  });
+  const backendBase = await listen(backend);
+  const { base } = await authFixture({}, { backendUrl: backendBase });
+  const cookie = await adminCookie(base);
+  const autoconfigBody = {
+    source: { id: "fixture-source", url: "http://127.0.0.1:1/mcp", auth: { mode: "header", name: "X-Key", value: "secret" } },
+    sample_keyword: "fixture keyword", sample_asin: "B000FIXTURE", marketplace: "US",
+  };
+  const remapBody = {
+    source: autoconfigBody.source, capability: "home_asin_pulse", tool: "pulse",
+    sample_keyword: "fixture keyword", sample_asin: "B000FIXTURE", marketplace: "US",
+  };
+  const autoconfig = await jsonRequest(base, "/api/data-sources/autoconfig", autoconfigBody, { headers: { cookie } });
+  assert.equal(autoconfig.status, 200);
+  assert.deepEqual(await autoconfig.json(), {
+    source: { id: "fixture-source", auth: { value: "", value_set: true } },
+    report: { ok: true, tools: 1, capabilities: [], surfaces: [] },
+  });
+  const remap = await jsonRequest(base, "/api/data-sources/remap", remapBody, { headers: { cookie } });
+  assert.equal(remap.status, 200);
+  assert.deepEqual(await remap.json(), {
+    ok: true, spec: { tool: "pulse", fields: { title: "title" } }, matched: 1, missing: [], error: null,
+  });
+  assert.deepEqual(seen.map((item) => ({ url: item.url, method: item.method, body: item.body })), [
+    { url: "/api/data-sources/autoconfig", method: "POST", body: autoconfigBody },
+    { url: "/api/data-sources/remap", method: "POST", body: remapBody },
+  ]);
+  assert.ok(seen.every((item) => item.cookie.includes("ivyea_ops_session=")));
 });
 
 test("keeps autoconfig and remap as explicit no-sidecar diagnostics", async () => {

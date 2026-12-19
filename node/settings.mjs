@@ -1,5 +1,6 @@
 import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { saveSettings, settingsResponse } from "./config.mjs";
+import { syncRelay } from "./mcp-relay.mjs";
 
 const SETTINGS_PATH = "/api/settings";
 
@@ -8,7 +9,7 @@ export async function handleSettingsRoute(
   request,
   response,
   pathname,
-  { authService, dataDir } = {},
+  { authService, dataDir, relayUrl } = {},
 ) {
   if (!authService || pathname !== SETTINGS_PATH || request.method !== "PATCH") return false;
 
@@ -26,6 +27,12 @@ export async function handleSettingsRoute(
       throw new AuthError(422, "settings 必须是对象");
     }
     saveSettings(settings, { dataDir });
+    try {
+      syncRelay({ dataDir, relayUrl });
+    } catch {
+      // The local settings write remains authoritative; relay synchronization
+      // is a best-effort side effect with no credential-bearing diagnostics.
+    }
     writeJson(response, 200, settingsResponse({ dataDir }), { "cache-control": "no-store" });
   } catch (error) {
     if (error instanceof AuthError || Number.isInteger(error?.status)) {
