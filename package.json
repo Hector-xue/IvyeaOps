@@ -6,7 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@10.12.3",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.5.0"
   },
   "scripts": {
     "build": "npm run build:client",
@@ -14,7 +14,10 @@
     "dev": "npm --prefix client run dev",
     "start": "node node/server.mjs",
     "typecheck": "npm --prefix client run typecheck",
-    "lint": "node --check node/server.mjs && node --check node/server.test.mjs",
+    "lint": "node --check node/auth.mjs && node --check node/server.mjs && node --check node/server.test.mjs",
     "test": "node --test node/server.test.mjs"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3"
   }
 }

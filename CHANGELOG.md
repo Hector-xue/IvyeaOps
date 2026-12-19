@@ -11,7 +11,9 @@
 ### 新增
 
 - **支持 SKG AI 的 Node 部署入口**：根目录 Dockerfile 现在提供监听平台 `PORT` 的 Node server、`/api/health` readiness 和静态前端托管；配置 `IVYEA_OPS_BACKEND_URL` 后可以把现有 REST、SSE、WebSocket API 转给 FastAPI sidecar。完整 Python 运行方式继续由 `Dockerfile.fastapi`、Compose 和原启动脚本提供，部署边界与限制见 `docs/deploy/skg-ai.md`。
-- **明确 Node 迁移边界**：SKG Node image 目前是 edge 入口，不是全量 Node.js 业务版本；没有 FastAPI sidecar 时业务 API 和 WebSocket 返回诊断性 503。全量重写涉及认证、SQLite、外部数据源、智能体/PTY、媒体导出和桌面发行，阻塞范围与待决路线见 `docs/decisions/0088-full-node-migration-blocker.md`。
+- **Node 阶段一接管基础认证**：Node 现在本地提供 `/api/auth/login`、`/register`、`/logout`、`/me`、`/verify`，复用现有 users SQLite、bcrypt 和 Python itsdangerous 会话格式；管理员管理、setup 和其他业务路径仍明确依赖 FastAPI sidecar。
+- **Node runtime 前提收紧**：认证使用 Node 22.5+ 的 `node:sqlite`，生产镜像复制锁定的 `bcryptjs` 依赖；Node 与 sidecar 必须共享稳定的 `IVYEA_OPS_SECRET`、管理员 hash 和持久化 `IVYEA_OPS_DATA_DIR/users.sqlite3`。
+- **全量迁移进入分阶段实施**：负责人已选择继续全量 Node.js 迁移，ADR-0089 给出认证、SQLite/权限、数据源、领域写操作、agent/PTY、媒体和桌面阶段的验收标准；当前交付仍不宣称全量完成。
 
 ## [v1.13.26] - 2026-12-17
 

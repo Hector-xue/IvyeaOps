@@ -18,6 +18,7 @@ ENV NODE_ENV=production \
     PORT=3000
 
 COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/node ./node
 COPY --from=build /app/client/dist ./client/dist
 

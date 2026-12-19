@@ -6,6 +6,7 @@ import { promises as fs, createReadStream } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { URL } from "node:url";
+import { AuthService } from "./auth.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -344,6 +345,9 @@ export function createServer(options = {}) {
   const distDir = resolve(options.distDir || DEFAULT_DIST_DIR);
   const backendUrl = options.backendUrl ? parseBackendUrl(options.backendUrl) : null;
   const proxyTimeoutMs = options.proxyTimeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS;
+  const authService = options.auth === false
+    ? null
+    : options.auth || new AuthService(options.authOptions);
 
   const server = createHttpServer(async (request, response) => {
     const pathname = requestUrl(request.url).pathname;
@@ -351,6 +355,9 @@ export function createServer(options = {}) {
       if (pathname === "/api/health") {
         healthResponse(request, response);
       } else if (pathname === "/api" || pathname.startsWith("/api/")) {
+        // The phase-one auth slice is local and takes precedence over the
+        // sidecar proxy. All other API paths keep their existing boundary.
+        if (authService && await authService.handle(request, response, pathname)) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);
       } else {
@@ -378,7 +385,8 @@ export function createServer(options = {}) {
     proxyUpgrade(request, socket, head, backendUrl);
   });
 
-  server.ivyeaConfig = { distDir, backendUrl, proxyTimeoutMs };
+  server.once("close", () => authService?.close());
+  server.ivyeaConfig = { distDir, backendUrl, proxyTimeoutMs, authService };
   return server;
 }
 

@@ -1,0 +1,147 @@
+# ADR-0089 · 全量 Node.js 迁移路线与第一阶段认证切片
+
+- **状态**：进行中
+- **日期**：2026-12-19
+- **关联**：[事项 138](../reports/issue-138-skg-node-migration.md)、[ADR-0088](./0088-full-node-migration-blocker.md)、[PR #187](https://github.com/Hector-xue/IvyeaOps/pull/187)
+
+## 背景
+
+负责人已选择继续完成整个 IvyeaOps 的 Node.js 迁移，Node edge + FastAPI
+sidecar 只能作为迁移期间的兼容部署，不能作为最终业务方案。当前生产扫描包含
+629 个 Python 文件；排除测试和评估代码后，仍有 69 个路由模块、723 个
+REST/WebSocket 路由装饰器、76 个 FastAPI 导入模块、32 个直接使用
+`sqlite3` 的模块、31 个直接使用 `httpx` 的模块、25 个启动子进程的模块和
+3 个使用 `pty` 的模块。它们不能通过改 `package.json` 或复制路由名称完成等价
+迁移，因为认证签名、SQLite/WAL、密钥恢复、供应商数据口径、CLI/PTY 时序和
+文件导出格式都属于消费方契约。
+
+## 决策
+
+按依赖从基础设施到高副作用领域分阶段迁移。每阶段必须同时满足四项条件：
+
+1. Node 实现覆盖该阶段列出的生产入口和消费方契约；
+2. 使用临时 fixture 或双栈对照验证状态、错误码、权限和输出形状；
+3. 明确列出仍由 FastAPI 提供的入口，sidecar 不得被隐藏或静默删除；
+4. 完成构建、静态检查、单元/集成测试和最小运行探针后，才可把该阶段标记为完成。
+
+迁移期间 Node 入口优先处理已经完成的路径，其他请求可通过同源代理进入 FastAPI。
+最终阶段完成后才移除 Python sidecar、Python 依赖和旧部署入口。
+
+## 分阶段清单
+
+### 阶段 0：Node 运行时与同源边界（已完成）
+
+- **范围**：SKG AI `HOST`/`PORT` 进程、`/api/health`、安全静态托管、SPA
+  fallback、REST/SSE/WS 同源代理、Dockerfile、部署元数据。
+- **依赖**：Node 22.5+，生产镜像必须以 Node server 为进程入口。
+- **验收**：健康探针返回 200 `{status:"ok"}`；构建产物可访问；路径穿越被拒绝；
+  方法、查询、Cookie、流式响应和 WebSocket upgrade 在 fixture sidecar 中保持；无
+  sidecar 的未迁移业务返回明确 503。
+- **兼容边界**：不声明任何数据库、店铺、agent、终端或媒体业务已经迁移。
+
+### 阶段 1：认证与 users SQLite（当前已实现）
+
+- **范围**：`server/app/routers/auth.py` 的五个基础入口由 Node 接管：
+  `POST /api/auth/login`、`POST /api/auth/register`、`POST /api/auth/logout`、
+  `GET /api/auth/me`、`GET /api/auth/verify`；对应的 Python
+  `core/security.py` 会话语义、`core/users.py` users 表读取/写入、bcrypt 校验、
+  pending/active/suspended 状态和 5 分钟 8 次登录限流。
+- **依赖**：Node 22.5+ `node:sqlite`、`bcryptjs`、现有
+  `users.sqlite3` schema、稳定 `IVYEA_OPS_SECRET`、管理员用户名和 bcrypt hash。
+  Session token 采用 `itsdangerous.URLSafeTimedSerializer` 的同一 salt、签名和
+  时间格式。
+- **验收**：固定 Python token 向量完全一致；管理员登录/me/verify/logout 闭环；
+  注册用户写入现有 SQLite、审批后可登录、停用立即失效；篡改/过期 Cookie、错误
+  JSON、CSRF Origin、重复注册和限流有测试；Node 无 sidecar 可运行这些入口。
+- **兼容边界**：`/api/auth/change-password`、所有 `/api/auth/admin/*`、
+  `/api/setup/status` 和所有其他业务路由仍由 FastAPI 提供。Node 与 sidecar
+  必须共享 `IVYEA_OPS_DATA_DIR/users.sqlite3`、`hub_settings.json`、
+  `IVYEA_OPS_SECRET`、`IVYEA_OPS_USER` 和 `IVYEA_OPS_PASSWORD_HASH`；SKG
+  的 ephemeral storage 不能作为持久生产配置。
+
+### 阶段 2：设置、权限目录、迁移和备份底座
+
+- **范围**：`core/config.py`、`hub_settings.py`、`secrets.py`、
+  `db_migrations.py`、管理员改密/审批/权限目录、`/api/setup/status`、
+  `scripts/migrate.py` 的 Node 等价实现，以及用户数据目录隔离。
+- **依赖**：阶段 1 的身份和角色；先实现 master key/AES-GCM、原子 JSON 写入、
+  SQLite `user_version`/WAL 备份和恢复，再迁移 settings/setup 路由。
+- **验收**：旧 Python fixture 能被 Node 读取，Node 写入可被 Python 读取；主密钥
+  轮换、恢复、损坏回滚和并发 SQLite 事务有 fixture；管理员/普通用户权限结果
+  与 Python 对照；迁移工具 dry-run 不改真实数据，备份校验失败会停止。
+- **兼容边界**：在双栈稳定前不能让两个进程对同一配置文件做无协调写入；保留
+  `Dockerfile.fastapi`、systemd/nginx 和 Python `scripts/migrate.py` 作为回滚路径。
+
+### 阶段 3：只读数据源、店铺基础数据和报告原语
+
+- **范围**：数据源连接/健康检查和只读 API：Amazon 只读 Seller/Ads 查询、
+  Sorftime、SellerSprite、Helium 10、西柚、SIF、领星只读网关、
+  `/api/data-sources`、`/api/store`、`/api/asin`、`/api/market`、
+  `/api/selection` 的只读部分，以及报告历史、通用分页/缓存/台账原语。
+- **依赖**：阶段 2 的密钥解密、用户权限和可持久缓存；先按适配器登记供应商
+  能力和单位，不在报告里按供应商名称分叉。
+- **验收**：每个供应商用脱敏的 recorded response 对照 Python 字段路径、单位、
+  空值和错误分类；同一 fixture 的报告 JSON/历史行稳定；成本积分、美元/美分、
+  周/月搜索量等口径有断言；只读测试不使用真实店铺或外部额度。
+- **兼容边界**：未核对字段形状的接口继续走 FastAPI；没有真实凭据时只做 fixture
+  测试，不把 503 或空数据伪装成“没有该数据源”。
+
+### 阶段 4：领域业务与写操作护栏
+
+- **范围**：listing、广告审计/广告操作、图片翻译任务编排、库存/订单/利润、
+  `/api/amazon`、`/api/ad-audit`、`/api/listing`、`/api/lingxing`、
+  `/api/monitor`、`/api/insight` 等领域服务；报告生成和调度中的读写状态。
+- **依赖**：阶段 3 的适配器与报告原语；先完成幂等键、审计事件、权限、白名单、
+  人工确认、预算和重试，再暴露写路由。
+- **验收**：所有写入口在 dry-run fixture 中记录相同的意图、审批、审计和幂等
+  结果；默认只读、人工确认和店铺白名单守卫在 Node/FastAPI 对照中一致；真实
+  Amazon/ERP 写操作继续被禁止，直到维护者单独批准生产验收。
+- **兼容边界**：任何无法证明副作用等价的写入口保留在 FastAPI 并明确返回/文档
+  标记，不能仅凭 HTTP 200 认为迁移完成。
+
+### 阶段 5：agent、PTY、SSE、WebSocket 和后台任务
+
+- **范围**：`/api/agents`、`/api/ivyea-agent`、`/api/ivyea-agent-bridge`、
+  `/api/terminal`、`/api/bots`、`/api/bot-hooks`、`/api/assistant`、
+  `/api/automation`、`/api/brain`、任务队列、审批/插话/取消/重启恢复，
+  以及 `subprocess`/`pty` 相关的 25/3 个生产模块。
+- **依赖**：阶段 2 的持久状态和阶段 4 的审计/权限；需要 Node child process、
+  Unix PTY、Windows ConPTY 替代方案、背压、取消、超时、并发上限和会话恢复设计。
+- **验收**：fake agent/PTY fixture 覆盖启动、逐步输出、工具事件、SSE 顺序、
+  WebSocket close、审批、插话、取消、超时、进程孤儿清理和重启恢复；对同一输入
+  的状态机事件序列与 Python golden trace 一致；生产命令和真实 agent 不在测试中启动。
+- **兼容边界**：平台不支持 PTY 或 agent 协议时，能力必须报告为不可用并保留
+  FastAPI 路径；不能退化成只返回最终文本而丢失审批和取消语义。
+
+### 阶段 6：媒体、文档和导出
+
+- **范围**：`/api/media`、`/api/image-translate`、预览、上传、图片/PSD/Pillow、
+  ffmpeg 视频档案、XLSX/PPTX/PDF/Word/CSV/HTML/SVG 导出，以及本地文件存储。
+- **依赖**：阶段 2 的密钥/文件权限、阶段 4 的任务审计、阶段 5 的异步作业；
+  明确 npm/native 二进制或 WASM 依赖、临时目录、大小限制和清理策略。
+- **验收**：固定 PNG/PSD/视频/表格/幻灯片/PDF fixture 的元数据、页数、文本、
+  图像尺寸和下载响应与 Python golden files 一致；大文件、断点、失败清理和
+  路径穿越有测试；没有 ffmpeg 或原生库时返回明确 501/能力状态。
+- **兼容边界**：无法保持像素/排版/编码等价的格式先由 Python 输出，Node 不能
+  静默改变下载内容或把未处理文件标记为成功。
+
+### 阶段 7：桌面、Windows 和发布入口
+
+- **范围**：`server/ivyeaops_server.py`、PyInstaller、Windows console/ConPTY、
+  `scripts/install.sh`/`start.sh`/`dev.sh`、systemd/nginx/Compose、桌面凭据、
+  端口探测和浏览器打开逻辑。
+- **依赖**：阶段 0–6 的 Node 业务实现与所有运行时依赖清单；需要 macOS、Linux、
+  Windows CI 或可重复的交叉验证机。
+- **验收**：Node CLI/installer 在三类平台可安装、启动、升级、备份、恢复和卸载；
+  systemd/nginx/Compose/SKG 入口都指向同一 Node server；Windows PTY、文件锁、
+  路径和凭据存储通过真实平台 smoke test；Python 入口只在迁移兼容验证后移除。
+- **兼容边界**：在 Windows ConPTY、桌面密钥链和打包体积经过验收前，保留 Python
+  桌面发行版和 `Dockerfile.fastapi`，不能宣称发行链已完成。
+
+## 第一阶段当前交付
+
+`node/auth.mjs` 和 `node/server.mjs` 已实现阶段 1，`node/server.test.mjs` 有 12
+个测试覆盖会话格式（含压缩 payload）、认证优先于 sidecar、认证闭环、SQLite
+状态、边界和 sidecar 代理。根 `Dockerfile` 已复制锁定的生产 `node_modules`，以便
+离线运行 `bcryptjs`；`package.json` 要求 Node 22.5+。截至本 ADR，FastAPI 仍是
+阶段 2–7 的生产实现，所以 PR 和部署说明继续明确混合运行的兼容边界。

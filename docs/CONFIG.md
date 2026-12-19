@@ -28,6 +28,12 @@ IvyeaOps 有两层配置。本文未列出的都是代码常量——没有其�
 `.env.example` 里列出的其他项（`IVYEA_OPS_HERMES_BIN`、`APIMART_KEY`…）都是
 **可选**的，仅当对应的 hub_settings.json 条目为空时作为兜底使用。
 
+SKG AI 的 Node 运行时从 Node 22.5+ 开始使用 `node:sqlite` 提供阶段一认证。
+Node 与并行运行的 FastAPI sidecar 必须共享稳定的 `IVYEA_OPS_SECRET`、
+`IVYEA_OPS_USER`、`IVYEA_OPS_PASSWORD_HASH` 和持久化 `IVYEA_OPS_DATA_DIR`，
+尤其是其中的 `users.sqlite3` 与 `hub_settings.json`；否则 Node 登录态、管理员密码
+和 Python 管理员审批会各自落在不同状态上。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

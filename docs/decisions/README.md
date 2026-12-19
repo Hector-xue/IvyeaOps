@@ -105,7 +105,8 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0085](./0085-grok-free-burst-limit-planner-fallback-bot-page-polish.md) | Grok 免费档短时限流（计费接口读不到）：适配器认出来带 2 分钟重置、写字看图等一次重跑；「刚撞过上限」记给额度面板照实标出；拆任务撞上限换下一家写；Bot 页删掉与浮标重复的额度列表和与「此刻」重复的侧栏名册，右栏钉住自己滚，举例弱化，拆任务画面，白板 / 汇报 / 动态上卡片 | 2026-12-17 |
 | [0086](./0086-bot-page-color-icons-hub-orb-followup-bar-centered-content.md) | Bot 页第二轮：右栏 `overscroll-behavior:contain` 没东西可滚时吞滚轮→删；图标色位令牌 `--x-hue-*`（不表示好坏）+ 程序卡按功能着色 / 步骤按动作着色 / 节点状态色条；中控彩色外圈会转；接着做改成钉底的矮输入条；`.content` 子元素宽屏居中（全站） | 2026-12-17 |
 | [0087](./0087-skg-node-edge-and-python-sidecar.md) | SKG AI 使用 Node 边缘服务满足部署契约，完整 FastAPI 业务通过可选 sidecar 复用；传统 Python Docker 运行方式保留 | 2026-12-19 |
-| [0088](./0088-full-node-migration-blocker.md) | 全量 Node.js 迁移暂不能宣称完成：记录仍依赖 Python 的生产路径、兼容风险和必须作出的混合部署 / 分阶段重写决策 | 2026-12-19 |
+| [0088](./0088-full-node-migration-blocker.md) | 全量 Node.js 迁移不能在 edge 阶段宣称完成：记录生产路径、兼容风险，状态转为进行中并转入阶段路线 | 2026-12-19 |
+| [0089](./0089-node-migration-roadmap-and-auth-slice.md) | 全量 Node.js 分阶段迁移路线与第一阶段认证 / users SQLite 切片，包含验收标准和兼容边界 | 2026-12-19 |
 
 ## 模板
 
