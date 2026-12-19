@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { RuntimeMcpError, createRuntimeMcpRegistry } from "./runtime-mcp.mjs";
 import { ProviderError, ProviderUnavailable, createProvider } from "./runtime-provider.mjs";
-import { RuntimeStore } from "./runtime-store.mjs";
+import {
+  DEFAULT_TASK_LEASE_MS,
+  RuntimeStore,
+  RuntimeStoreError,
+} from "./runtime-store.mjs";
 import { LiveStreamRegistry } from "./runtime-stream.mjs";
 import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
 
@@ -10,6 +14,7 @@ const SESSION_RE = /^(?:|[A-Za-z0-9_-]{1,120})$/;
 const MESSAGE_MAX = 20_000;
 const INJECT_MAX = 8_000;
 const KEEP_TASK_MS = 10 * 60 * 1000;
+const TASK_LEASE_MS = 60 * 1000;
 const ATTACHMENT_MAX = 4;
 const ATTACHMENT_TEXT_MAX = 8_000;
 const TURN_ID_MAX = 120;
@@ -18,6 +23,7 @@ const WORKSPACE_MAX = 1_000;
 const ASIN_MAX = 80;
 const SKILL_MAX = 200;
 const MODEL_MAX = 200;
+const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled", "restart_failed", "recovered"]);
 
 function principalOwner(principal) {
   return String(principal?.email || principal?.id || "anonymous");
@@ -154,7 +160,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, live } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, live, leaseMs } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.provider = provider || createProvider({ dataDir, fetchImpl, env, settings });
@@ -164,10 +170,27 @@ export class RuntimeService {
     this.safety = runtimeSafety({ env, settings });
     this.tasks = new Map();
     this.waiters = new Map();
+    this.closed = false;
+    this.processId = `node-${randomUUID()}`;
+    this.leaseMs = Math.max(10_000, Number(leaseMs) || TASK_LEASE_MS || DEFAULT_TASK_LEASE_MS);
   }
 
   close() {
-    for (const task of this.tasks.values()) task.controller.abort();
+    if (this.closed) return;
+    this.closed = true;
+    for (const task of this.tasks.values()) {
+      const durable = this.store.getTask(task.taskId);
+      task.controller.abort();
+      if (durable && !TERMINAL_TASK_STATUSES.has(durable.status)) {
+        this.store.updateTask(task.taskId, {
+          status: "running",
+          error: { code: "process_closed_before_terminal" },
+          process_id: "",
+          lease_expires_at: null,
+        });
+      }
+      if (task.heartbeat) clearInterval(task.heartbeat);
+    }
     this.tasks.clear();
     for (const waiter of this.waiters.values()) waiter.resolve({ choice: "abort", reason: "runtime_closed" });
     this.waiters.clear();
@@ -190,15 +213,15 @@ export class RuntimeService {
         sessions: true,
         checkpoints: true,
         cancel: true,
-        resume: false,
-        resume_scope: "same_process_pending_only",
+        resume: true,
+        resume_scope: "durable_cross_process_claimed_recovery",
         mcp_registry: true,
         mcp_external: false,
         permission_interrupts: true,
         question_interrupts: true,
       },
       boundaries: {
-        process_restart_live_tasks: "not_recovered",
+        process_restart_live_tasks: "recoverable_from_durable_request",
         production_mcp_commands: "disabled",
         business_tools: "fastapi_sidecar",
         unmigrated: [
@@ -258,6 +281,9 @@ export class RuntimeService {
       status: session.status,
       provider: session.provider,
       model: session.model,
+      parent_session_id: session.parent_session_id,
+      branch_anchor_seq: session.branch_anchor_seq,
+      version: session.version,
       turns: messages.filter((message) => message.role === "user").length,
       preview: String(firstUser?.content || "").slice(0, 160),
     };
@@ -267,10 +293,15 @@ export class RuntimeService {
     return this.tasks.get(taskId) || null;
   }
 
-  _publish(sessionId, event, data = {}, turnId = "") {
+  _publish(sessionId, event, data = {}, turnId = "", taskId = "") {
     const payload = safeJson(data);
     if (turnId && !hasOwn(payload, "turn_id")) payload.turn_id = turnId;
-    return this.live.publish(sessionId, event, payload);
+    const state = taskId ? this.tasks.get(taskId) : [...this.tasks.values()].find((item) => item.sessionId === sessionId);
+    const durableTaskId = taskId || state?.taskId || "";
+    const terminal = ["final", "error", "cancelled"].includes(String(event));
+    const durable = this.store.appendEvent({ sessionId, taskId: durableTaskId, event, data: payload, terminal });
+    const frame = this.live.publish(sessionId, event, { ...payload, durable_seq: durable.seq });
+    return frame || durable;
   }
 
   async _providerInterrupt({ sessionId, principal, taskId, turnId, kind, payload, signal } = {}) {
@@ -447,26 +478,30 @@ export class RuntimeService {
         if (!text) text = completionText(completion);
       } else if (chunk?.type === "meta") {
         completion = { ...completion, ...chunk };
+        if (Array.isArray(chunk.tool_calls) && chunk.tool_calls.length) {
+          publish("tool_call", { tool_calls: chunk.tool_calls, state: "requested" });
+        }
       }
     };
     try {
+      if (this.closed) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
       this.store.updateTask(taskId, { status: "running" });
       setSessionStatus("live");
-      if (stream) {
-        publish("live_begin", { running: true, started_ms: Date.now() });
-        publish("start", {
-          provider: providerHealth.provider,
-          model: providerHealth.model,
-          read_only: body.approval === "none" || body.plan_mode !== false,
-          started_ms: Date.now(),
-        });
-      }
+      if (stream) publish("live_begin", { running: true, started_ms: Date.now() });
+      publish("start", {
+        provider: providerHealth.provider,
+        model: providerHealth.model,
+        read_only: body.approval === "none" || body.plan_mode !== false,
+        started_ms: Date.now(),
+      });
       const content = chatMessageContent(body);
-      if (persisted) {
+      const durableTask = this.store.getTask(taskId);
+      const sourceMessageTaskId = durableTask?.parent_task_id || taskId;
+      if (persisted && !this.store.findMessageByTask(sessionId, sourceMessageTaskId, "user")) {
         this.store.addMessage(sessionId, {
           role: "user",
           content,
-          metadata: { turn_id: turnId, attachments: safeAttachmentMetadata },
+          metadata: { task_id: sourceMessageTaskId, turn_id: turnId, attachments: safeAttachmentMetadata },
         });
       }
       const messages = messagesForProvider(this.store, sessionId, body.system, content);
@@ -475,6 +510,7 @@ export class RuntimeService {
       } else {
         completion = await this._providerComplete(messages, body, signal);
         text = completionText(completion);
+        if (this.closed || signal.aborted) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
         const deferredKind = completion?.question_request || completion?.question ? "question"
           : completion?.permission_request || completion?.permission ? "permission" : "";
         if (deferredKind) {
@@ -494,9 +530,11 @@ export class RuntimeService {
           });
         }
       }
+      if (this.closed || signal.aborted) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
 
       const calls = Array.isArray(completion?.tool_calls) ? completion.tool_calls : [];
       if (calls.length) {
+        publish("tool_call", { tool_calls: calls, state: "permission_required" });
         const call = calls[0];
         await this._providerInterrupt({
           sessionId,
@@ -528,7 +566,7 @@ export class RuntimeService {
         const assistant = this.store.addMessage(sessionId, {
           role: "assistant",
           content: text,
-          metadata,
+          metadata: { ...metadata, task_id: taskId, turn_id: turnId },
         });
         checkpoint = this.store.createCheckpoint(sessionId, {
           seq: assistant.seq,
@@ -539,6 +577,8 @@ export class RuntimeService {
         status: "completed",
         result: { text, session_id: sessionId, model: metadata, checkpoint_id: checkpoint?.id || null, persisted },
         checkpoint_id: checkpoint?.id || null,
+        process_id: "",
+        lease_expires_at: null,
       });
       setSessionStatus("idle");
       terminal = "final";
@@ -553,30 +593,45 @@ export class RuntimeService {
         task_id: taskId,
         checkpoint_id: checkpoint?.id || null,
       };
-      if (stream) publish("final", result);
+      publish("final", result);
       return result;
     } catch (error) {
+      if (this.closed) {
+        terminal = "error";
+        return { ok: false, error: "runtime_closed", session_id: sessionId, task_id: taskId, persisted };
+      }
       const cancelled = signal.aborted || error?.name === "AbortError" || task.cancelRequested;
       if (cancelled) {
-        this.store.updateTask(taskId, { status: "cancelled", error: { code: "cancelled" } });
+        this.store.updateTask(taskId, {
+          status: "cancelled",
+          error: { code: "cancelled" },
+          process_id: "",
+          lease_expires_at: null,
+        });
         setSessionStatus("idle");
         terminal = "cancelled";
         const result = { ok: false, cancelled: true, session_id: sessionId, task_id: taskId, turn_id: turnId, persisted };
-        if (stream) publish("cancelled", result);
+        publish("cancelled", result);
         return result;
       }
       const failure = safeError(error);
-      this.store.updateTask(taskId, { status: "failed", error: { code: failure.code } });
+      this.store.updateTask(taskId, {
+        status: "failed",
+        error: { code: failure.code },
+        process_id: "",
+        lease_expires_at: null,
+      });
       setSessionStatus("idle");
       const result = { ok: false, session_id: sessionId, task_id: taskId, turn_id: turnId, persisted, error: failure.code, detail: failure.detail, status: failure.status };
-      if (stream) publish("error", { error: failure.code, detail: failure.detail, status: failure.status, turn_id: turnId });
+      publish("error", { error: failure.code, detail: failure.detail, status: failure.status, turn_id: turnId });
       return result;
     } finally {
-      if (stream) {
+      if (task.heartbeat) clearInterval(task.heartbeat);
+      if (stream && !this.closed) {
         publish("live_end", { running: false, ended_ms: Date.now(), status: terminal });
         this.live.end(sessionId);
       }
-      if (temporary) this.store.deleteSession(sessionId);
+      if (temporary && !this.closed) this.store.deleteSession(sessionId);
       setTimeout(() => this.tasks.delete(taskId), KEEP_TASK_MS).unref?.();
     }
   }
@@ -586,7 +641,18 @@ export class RuntimeService {
     const persisted = body.persist !== false;
     const temporary = !persisted && !body.session_id;
     const turnId = String(body.turn_id || taskId).slice(0, TURN_ID_MAX);
-    const task = this.store.createTask({ id: taskId, sessionId: session.id, owner: session.owner });
+    const task = this.store.createTask({
+      id: taskId,
+      sessionId: session.id,
+      owner: session.owner,
+      request: { ...body, session_id: session.id, persist: persisted },
+      turnId,
+    });
+    const claimed = this.store.claimTask(taskId, { processId: this.processId, owner: session.owner, leaseMs: this.leaseMs });
+    if (claimed.state !== "claimed") {
+      this.store.updateTask(taskId, { status: "failed", error: { code: claimed.state === "session_busy" ? "session_busy" : "task_claim_failed" } });
+      throw new RuntimeHttpError(409, claimed.state === "session_busy" ? "session already has an active task" : "task could not be claimed", claimed.state === "session_busy" ? "session_busy" : "task_claim_failed");
+    }
     const state = {
       taskId,
       sessionId: session.id,
@@ -597,23 +663,38 @@ export class RuntimeService {
       temporary,
       controller: new AbortController(),
       cancelRequested: false,
+      heartbeat: null,
     };
     this.tasks.set(taskId, state);
+    state.heartbeat = setInterval(() => {
+      try {
+        const refreshed = this.store.heartbeatTask(taskId, { processId: this.processId, leaseMs: this.leaseMs });
+        if (refreshed?.cancel_requested && !state.controller.signal.aborted) {
+          state.cancelRequested = true;
+          state.controller.abort();
+        }
+      } catch {}
+    }, Math.max(5_000, Math.floor(this.leaseMs / 3)));
+    state.heartbeat.unref?.();
     if (stream) this.live.create(session.id, taskId);
     const promise = this._executeTurn({ taskId, session, principal, body, stream, persisted, temporary });
     state.promise = promise;
     promise.catch(() => {});
-    return { task, state, promise };
+    return { task: claimed.task, state, promise };
   }
 
   async cancel(sessionId, principal) {
     const session = this._assertAccess(sessionId, principal);
-    const state = [...this.tasks.values()].find((task) => task.sessionId === session.id && !["completed", "failed", "cancelled"].includes(this.store.getTask(task.taskId)?.status));
-    if (!state) return { ok: true, cancelled: false, session_id: session.id };
-    state.cancelRequested = true;
-    this.store.updateTask(state.taskId, { cancel_requested: true });
-    state.controller.abort();
-    return { ok: true, cancelled: true, session_id: session.id, task_id: state.taskId };
+    const durable = this.store.listTasks(session.id, { limit: 100 }).find((task) => ["queued", "running", "live", "waiting", "recovering"].includes(task.status));
+    if (!durable) return { ok: true, cancelled: false, session_id: session.id };
+    const state = this.tasks.get(durable.id);
+    this.store.updateTask(durable.id, { cancel_requested: true });
+    if (state) {
+      state.cancelRequested = true;
+      state.controller.abort();
+    }
+    this._publish(session.id, "cancel_requested", { task_id: durable.id, reason: "user_cancel" }, durable.turn_id, durable.id);
+    return { ok: true, cancelled: true, session_id: session.id, task_id: durable.id, local: Boolean(state) };
   }
 
   async resolveInterrupt({ requestId, sessionId, principal, kind, response }) {
@@ -627,7 +708,7 @@ export class RuntimeService {
     if (out.state !== "resolved") throw new RuntimeHttpError(409, "interrupt already handled or expired", "interrupt_not_pending");
     const waiter = this.waiters.get(requestId);
     waiter?.resolve(response);
-    this.live.publish(current.session_id, `${kind}_resolved`, { request_id: requestId, ...safeJson(response) });
+    this._publish(current.session_id, `${kind}_resolved`, { request_id: requestId, ...safeJson(response) });
     return { ok: true, resolved: true, resumed: Boolean(waiter), request_id: requestId };
   }
 
@@ -653,6 +734,7 @@ export class RuntimeService {
       if (pathname === "/v1/chat/sessions" && request.method === "POST") return await this._createSession(request, response, principal);
       if (pathname === "/v1/chat/sessions/import" && request.method === "POST") return await this._importSession(request, response, principal);
       if (pathname === "/v1/chat/rewind" && request.method === "POST") return await this._rewind(request, response, principal);
+      if (pathname === "/v1/chat/branch" && request.method === "POST") return await this._branch(request, response, principal);
       if (pathname === "/v1/chat/live-sessions" && request.method === "GET") return this._liveSessions(request, response, principal);
       if (pathname === "/v1/chat/permissions/pending" && request.method === "GET") return this._pending(request, response, principal, "permission");
       if (pathname === "/v1/chat/questions/pending" && request.method === "GET") return this._pending(request, response, principal, "question");
@@ -666,7 +748,7 @@ export class RuntimeService {
       if (pathname === "/v1/tools" && request.method === "GET") return this._mcpList(request, response, principal);
       if (pathname === "/v1/tools/call" && request.method === "POST") return await this._mcpCall(request, response, principal);
 
-      const sessionMatch = pathname.match(/^\/v1\/chat\/sessions\/([^/]+)(?:\/(live|checkpoint))?$/);
+      const sessionMatch = pathname.match(/^\/v1\/chat\/sessions\/([^/]+)(?:\/(live|checkpoint|branch))?$/);
       if (sessionMatch) {
         const sessionId = decodeURIComponent(sessionMatch[1]);
         const suffix = sessionMatch[2] || "";
@@ -675,14 +757,20 @@ export class RuntimeService {
         if (suffix === "live" && request.method === "GET") return this._live(request, response, principal, sessionId);
         if (suffix === "checkpoint" && request.method === "GET") return this._checkpoint(request, response, principal, sessionId);
         if (suffix === "checkpoint" && request.method === "POST") return await this._checkpointWrite(request, response, principal, sessionId);
+        if (suffix === "branch" && request.method === "POST") return await this._branch(request, response, principal, sessionId);
       }
       writeJson(response, 404, { detail: "Node runtime route not found", runtime: "node-native" });
       return true;
     } catch (error) {
-      const status = error instanceof AuthError ? error.status : error instanceof RuntimeHttpError ? error.status : error instanceof RuntimeMcpError ? error.status : 500;
+      const status = error instanceof AuthError ? error.status
+        : error instanceof RuntimeHttpError ? error.status
+          : error instanceof RuntimeMcpError ? error.status
+            : error instanceof RuntimeStoreError ? 503 : 500;
       const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof RuntimeMcpError
         ? error.detail || error.message
-        : "Node runtime request failed";
+        : error instanceof RuntimeStoreError
+          ? "Node runtime durable store is unavailable"
+          : "Node runtime request failed";
       if (!response.headersSent) writeJson(response, status, { detail, error: error.code || undefined, runtime: "node-native" });
       else response.destroy(error);
       return true;
@@ -772,16 +860,115 @@ export class RuntimeService {
     return true;
   }
 
-  async _rewind(request, response, principal) {
-    await readJson(request);
-    writeJson(response, 501, {
-      ok: false,
-      error: "rewind_not_migrated",
-      detail: "Node runtime does not mutate historical branches; use the FastAPI sidecar rewind route",
-      runtime: "node-native",
-      boundary: "fastapi_sidecar",
+  _rewindTarget(sessionId, turn, expect = "") {
+    const messages = this.store.listMessages(sessionId, { limit: 2000 });
+    const users = messages.filter((message) => message.role === "user");
+    const targetTurn = Math.max(0, Number(turn) || 0);
+    const target = users[targetTurn] || null;
+    if (expect && target && target.content !== expect) {
+      throw new RuntimeHttpError(409, "rewind prompt does not match the requested turn", "rewind_prompt_mismatch");
+    }
+    if (expect && !target && users.length) {
+      throw new RuntimeHttpError(409, "rewind turn is outside the session", "rewind_turn_not_found");
+    }
+    const anchor = target ? Math.max(0, target.seq - 1) : (users.length ? messages.at(-1)?.seq || 0 : 0);
+    return { messages, users, target, anchor, turn: Math.min(targetTurn, users.length) };
+  }
+
+  _assertNoActiveTask(sessionId, force = false) {
+    const active = this.store.listTasks(sessionId, { limit: 100 }).find((task) => ["queued", "running", "live", "waiting", "recovering"].includes(task.status));
+    if (active && !force) throw new RuntimeHttpError(409, "session has an active task", "session_task_running");
+    return active;
+  }
+
+  _branchFromTurn(session, principal, { turn = 0, expect = "", title = "", dryRun = false, files = true, force = false } = {}) {
+    this._assertNoActiveTask(session.id, force);
+    const target = this._rewindTarget(session.id, turn, expect);
+    const restore = {
+      mode: "messages_only",
+      files: false,
+      requested_files: Boolean(files),
+      reason: "Node runtime has no file snapshot or external side-effect rollback",
+    };
+    const skipped = files ? ["file_restore_not_migrated", "listing_erp_external_writes_disabled"] : [];
+    const base = {
+      ok: true,
+      session_id: session.id,
+      dry_run: Boolean(dryRun),
+      turn: target.turn,
+      prompt: target.target?.content || "",
+      restore,
+      conflicts: [],
+      skipped,
+      restored: [],
+      failed: [],
+    };
+    if (dryRun) return base;
+    const branchId = randomUUID();
+    const branch = this.store.branchSession(session.id, {
+      id: branchId,
+      owner: principalOwner(principal),
+      uptoSeq: target.anchor,
+      meta: {
+        title: String(title || `Rewind of ${session.id}`).slice(0, 200),
+        rewind_turn: target.turn,
+      },
     });
-    void principal;
+    if (!branch) throw new RuntimeHttpError(404, "session not found", "session_not_found");
+    this.store.appendEvent({
+      sessionId: session.id,
+      taskId: "",
+      event: "branch_created",
+      data: { branch_session_id: branch.id, turn: target.turn, anchor_seq: target.anchor, source: "rewind" },
+    });
+    this.store.appendEvent({
+      sessionId: branch.id,
+      taskId: "",
+      event: "branch_created",
+      data: { parent_session_id: session.id, turn: target.turn, anchor_seq: target.anchor, source: "rewind" },
+    });
+    return { ...base, branch_session_id: branch.id, branch_session: this._sessionSummary(branch), lineage: {
+      parent_session_id: session.id,
+      anchor_seq: target.anchor,
+    } };
+  }
+
+  async _rewind(request, response, principal) {
+    const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const sessionId = String(body.session_id || "");
+    if (!SESSION_RE.test(sessionId) || !sessionId) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    const session = this._assertAccess(sessionId, principal);
+    if (!Number.isInteger(body.turn) || body.turn < 0 || body.turn > 100000) throw new RuntimeHttpError(422, "turn must be a non-negative integer", "invalid_turn");
+    if (body.expect !== undefined && (typeof body.expect !== "string" || body.expect.length > MESSAGE_MAX)) throw new RuntimeHttpError(422, "invalid expect", "invalid_expect");
+    const result = this._branchFromTurn(session, principal, {
+      turn: body.turn,
+      expect: body.expect || "",
+      dryRun: body.dry_run === true,
+      files: body.files !== false,
+      force: body.force === true,
+    });
+    writeJson(response, 200, result);
+    return true;
+  }
+
+  async _branch(request, response, principal, routeSessionId = "") {
+    const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const sessionId = String(body.session_id || routeSessionId || "");
+    if (!SESSION_RE.test(sessionId) || !sessionId) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    const session = this._assertAccess(sessionId, principal);
+    const turn = body.turn === undefined ? 100000 : body.turn;
+    if (!Number.isInteger(turn) || turn < 0 || turn > 100000) throw new RuntimeHttpError(422, "turn must be a non-negative integer", "invalid_turn");
+    const result = this._branchFromTurn(session, principal, {
+      turn,
+      expect: typeof body.expect === "string" ? body.expect : "",
+      title: body.title,
+      dryRun: body.dry_run === true,
+      files: body.files !== false,
+      force: body.force === true,
+    });
+    writeJson(response, 200, result);
     return true;
   }
 
@@ -831,6 +1018,7 @@ export class RuntimeService {
       },
       live: live ? { running: live.running, seq: live.seq, started_ms: live.started_ms } : { running: false },
       tasks: this.store.listTasks(session.id),
+      events: this.store.listEvents(session.id, { limit: 2000 }),
     });
     return true;
   }
@@ -848,14 +1036,53 @@ export class RuntimeService {
   _live(request, response, principal, sessionId) {
     this._assertAccess(sessionId, principal);
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
-    if (!this.live.subscribe(sessionId, response, { from: Number(url.searchParams.get("from") || "0") })) {
-      writeJson(response, 404, { detail: "live task is not available in this process", available: false, runtime: "node-native" });
+    const from = Math.max(0, Number(url.searchParams.get("from") || "0") || 0);
+    if (this.live.subscribe(sessionId, response, { from })) return true;
+    const task = this.store.listTasks(sessionId, { limit: 100 }).find((row) => row.status && !["completed", "failed", "cancelled"].includes(row.status));
+    if (!task) {
+      const events = this.store.listEvents(sessionId, { from, limit: 2000 });
+      if (!events.length) {
+        writeJson(response, 404, { detail: "live task is not available", available: false, runtime: "node-native" });
+        return true;
+      }
     }
+    this._durableLive(sessionId, response, { taskId: task?.id || "", from });
     return true;
   }
 
+  _durableLive(sessionId, response, { taskId = "", from = 0 } = {}) {
+    response.writeHead(200, {
+      "cache-control": "no-cache, no-store",
+      "connection": "keep-alive",
+      "content-type": "text/event-stream; charset=utf-8",
+      "x-accel-buffering": "no",
+    });
+    let cursor = Math.max(0, Number(from) || 0);
+    let closed = false;
+    const finish = () => { closed = true; if (!response.writableEnded) response.end(); };
+    response.once("close", () => { closed = true; });
+    const poll = () => {
+      if (closed || response.writableEnded || response.destroyed) return;
+      const events = this.store.listEvents(sessionId, { taskId, from: cursor, limit: 2000 });
+      for (const event of events) {
+        const sequence = taskId ? event.seq : event.id;
+        cursor = Math.max(cursor, sequence);
+        response.write(`event: ${event.event}\\ndata: ${JSON.stringify({ ...event.data, session_id: sessionId, task_id: event.task_id, seq: sequence })}\\n\\n`);
+      }
+      const task = taskId ? this.store.getTask(taskId) : this.store.latestTask(sessionId);
+      if (task && ["completed", "failed", "cancelled", "restart_failed"].includes(task.status)) { finish(); return; }
+      response.write(": heartbeat\\n\\n");
+      setTimeout(poll, 1000).unref?.();
+    };
+    poll();
+  }
+
   _liveSessions(request, response, principal) {
-    const rows = this.live.runningIds().filter((id) => {
+    const ids = new Set(this.live.runningIds());
+    for (const session of this.store.listSessions({ owner: isAdmin(principal) ? "" : principalOwner(principal), limit: 500 })) {
+      if (this.store.listTasks(session.id, { limit: 20 }).some((task) => ["queued", "running", "live", "waiting", "recovering"].includes(task.status))) ids.add(session.id);
+    }
+    const rows = [...ids].filter((id) => {
       try { this._assertAccess(id, principal); return true; } catch { return false; }
     }).map((id) => ({ id }));
     writeJson(response, 200, { ok: true, available: true, sessions: rows });
@@ -912,19 +1139,97 @@ export class RuntimeService {
     return true;
   }
 
+  _startRecoveredTurn({ task, session, principal, stream = true }) {
+    const body = { ...safeJson(task.request, {}), session_id: session.id, persist: true };
+    if (!body.message || typeof body.message !== "string") throw new RuntimeHttpError(409, "recovery request is invalid", "recovery_input_invalid");
+    const state = {
+      taskId: task.id,
+      sessionId: session.id,
+      owner: session.owner,
+      principal,
+      turnId: task.turn_id || `recovery-${task.parent_task_id || task.id}`,
+      persisted: true,
+      temporary: false,
+      controller: new AbortController(),
+      cancelRequested: false,
+      heartbeat: null,
+    };
+    this.tasks.set(task.id, state);
+    state.heartbeat = setInterval(() => {
+      try {
+        const refreshed = this.store.heartbeatTask(task.id, { processId: this.processId, leaseMs: this.leaseMs });
+        if (refreshed?.cancel_requested && !state.controller.signal.aborted) {
+          state.cancelRequested = true;
+          state.controller.abort();
+        }
+      } catch {}
+    }, Math.max(5_000, Math.floor(this.leaseMs / 3)));
+    state.heartbeat.unref?.();
+    if (stream) this.live.create(session.id, task.id);
+    const promise = this._executeTurn({ taskId: task.id, session, principal, body, stream, persisted: true, temporary: false });
+    state.promise = promise;
+    promise.catch(() => {});
+    return { state, promise };
+  }
+
   async _resume(request, response, principal) {
     const body = await readJson(request);
     const sessionId = String(body?.session_id || "");
     const session = this._assertAccess(sessionId, principal);
-    const task = body?.task_id ? this.store.getTask(String(body.task_id)) : this.store.listTasks(session.id, { limit: 20 })
-      .find((candidate) => ["queued", "running", "live", "waiting"].includes(candidate.status));
-    if (!task) { writeJson(response, 409, { ok: false, resumed: false, error: "no_task", detail: "no resumable task" }); return true; }
-    const state = this.tasks.get(task.id);
-    if (state && !["completed", "failed", "cancelled"].includes(this.store.getTask(task.id)?.status)) {
-      writeJson(response, 200, { ok: true, resumed: false, running: true, task_id: task.id });
+    const requested = body?.task_id ? this.store.getTask(String(body.task_id)) : this.store.listTasks(session.id, { limit: 100 })
+      .find((candidate) => candidate.recoverable || ["queued", "running", "live", "waiting", "recovering"].includes(candidate.status));
+    if (!requested || requested.session_id !== session.id) {
+      writeJson(response, 409, { ok: false, resumed: false, error: "no_task", detail: "no resumable task" });
       return true;
     }
-    writeJson(response, 409, { ok: false, resumed: false, task_id: task.id, error: "process_restart_not_recoverable", detail: "background task state is not resumable after process restart" });
+    const state = this.tasks.get(requested.id);
+    const current = this.store.getTask(requested.id);
+    if (state && current && ["queued", "running", "live", "waiting", "recovering"].includes(current.status)) {
+      writeJson(response, 200, { ok: true, resumed: false, running: true, task_id: requested.id });
+      return true;
+    }
+    if (current?.cancel_requested) {
+      writeJson(response, 409, { ok: false, resumed: false, task_id: requested.id, error: "cancelled", detail: "task was cancelled" });
+      return true;
+    }
+    const recovered = this.store.recoverTask(requested.id, {
+      processId: this.processId,
+      owner: session.owner,
+      leaseMs: this.leaseMs,
+    });
+    if (["busy", "session_busy"].includes(recovered.state)) {
+      writeJson(response, 409, {
+        ok: false,
+        resumed: false,
+        task_id: requested.id,
+        error: recovered.state === "session_busy" ? "session_busy" : "task_already_running",
+        detail: recovered.state === "session_busy" ? "session already has another active task" : "task is owned by another runtime process",
+      });
+      return true;
+    }
+    if (recovered.state === "checkpoint_expired") {
+      writeJson(response, 409, { ok: false, resumed: false, task_id: requested.id, error: "checkpoint_expired", detail: "checkpoint is expired and cannot be used for recovery" });
+      return true;
+    }
+    if (["duplicate", "terminal"].includes(recovered.state)) {
+      writeJson(response, 409, { ok: false, resumed: false, task_id: requested.id, error: "task_not_resumable", detail: "task already has a terminal state" });
+      return true;
+    }
+    if (!["recovered"].includes(recovered.state) || !recovered.task) {
+      const error = recovered.task?.error?.code || "process_restart_not_recoverable";
+      writeJson(response, 409, { ok: false, resumed: false, task_id: requested.id, error, detail: "durable task input is not recoverable" });
+      return true;
+    }
+    const started = this._startRecoveredTurn({ task: recovered.task, session, principal, stream: true });
+    writeJson(response, 200, {
+      ok: true,
+      resumed: true,
+      task_id: recovered.task.id,
+      previous_task_id: requested.id,
+      session_id: session.id,
+      recovery: "new_task_from_durable_request",
+    });
+    started.promise.catch(() => {});
     return true;
   }
 
@@ -955,7 +1260,16 @@ export class RuntimeService {
   async _checkpointWrite(request, response, principal, sessionId) {
     const session = this._assertAccess(sessionId, principal);
     const body = await readJson(request);
-    const checkpoint = this.store.createCheckpoint(session.id, { seq: body?.seq, state: safeJson(body?.state, {}) });
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    if (body.seq !== undefined && (!Number.isInteger(body.seq) || body.seq < 0)) throw new RuntimeHttpError(422, "seq must be a non-negative integer", "invalid_seq");
+    if (body.version !== undefined && (!Number.isInteger(body.version) || body.version < 1)) throw new RuntimeHttpError(422, "version must be a positive integer", "invalid_version");
+    if (body.expires_at !== undefined && body.expires_at !== null && (!Number.isInteger(body.expires_at) || body.expires_at < 0)) throw new RuntimeHttpError(422, "expires_at must be an epoch integer", "invalid_expires_at");
+    const checkpoint = this.store.createCheckpoint(session.id, {
+      seq: body.seq,
+      version: body.version,
+      expiresAt: body.expires_at,
+      state: safeJson(body.state, {}),
+    });
     writeJson(response, 200, { ok: true, checkpoint });
     return true;
   }

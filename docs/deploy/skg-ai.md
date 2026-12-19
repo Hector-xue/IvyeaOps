@@ -10,7 +10,7 @@ SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
 ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
 This is a staged full Node.js migration. The Node image now contains four local
-business slices plus the Phase 5 native runtime foundation:
+business slices plus the Phase 6 durable native runtime foundation:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
   `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
@@ -24,10 +24,10 @@ business slices plus the Phase 5 native runtime foundation:
   and token boundaries. External MCP/provider calls are only safe when the
   deployment intentionally supplies the configured source; the repository
   fixtures never call real suppliers, stores, models, or ERP services;
-- phase five native runtime foundation: provider-neutral DeepSeek/OpenAI/
+- phase five/six durable native runtime foundation: provider-neutral DeepSeek/OpenAI/
   OpenAI-compatible `/v1/health`, `/v1/chat`, `/v1/chat/stream`, independent
-  session/checkpoint/task storage, explicit cancel/inject/resume boundaries,
-  permission/question interrupts, and in-process fixture MCP discovery/call.
+  schema-versioned durable session/checkpoint/task/event storage, explicit cancel/inject/resume,
+  permission/question interrupts, cross-process lease/recovery, durable event replay, messages-only rewind/branch, and in-process fixture MCP discovery/call.
   This is a foundation, not a complete IvyeaAgent replacement; the existing
   `/api/ivyea-agent/*` and unmigrated business paths remain FastAPI-compatible.
 
@@ -41,7 +41,7 @@ data, agents, terminal, media, or other unmigrated business APIs by itself.
 When a sidecar URL is explicitly configured, Node can synchronize the managed
 IvyeaAgent relay configuration as a best-effort local file side effect; this is
 configuration synchronization only and does not move the MCP handler into Node.
-The Phase 5 `/v1/*` facade is a separate, deliberately smaller native runtime
+The Phase 5/6 `/v1/*` facade is a separate, deliberately smaller native runtime
 surface; it does not replace `/api/ivyea-agent/*` or claim complete IvyeaAgent
 parity.
 
@@ -137,7 +137,7 @@ handled fail-closed and is not replaced. The save/delete/settings response
 still reports only the local operation, so a `200` does not claim that the
 sidecar is reachable or that an MCP command was executed.
 
-## Phase 5 native runtime foundation
+## Phase 5/6 durable native runtime foundation
 
 The Node process can expose a provider-backed compatibility facade under
 `/v1/*` when its provider is configured. `IVYEA_AGENT_PROVIDER` accepts
@@ -168,22 +168,22 @@ return 503 and do not return fake text. The implemented compatibility facade is:
   cancel, inject and resume status;
 - `GET /v1/chat/permissions/pending` and `/questions/pending`, plus permission
   and question resolution; timeout/resolved events remain explicit;
-- `POST /v1/chat/rewind` reports `rewind_not_migrated` and keeps rewind on the
-  FastAPI sidecar;
+- `POST /v1/chat/rewind` creates a messages-only non-destructive branch with explicit `restore.files=false`; file snapshots remain on the
+  FastAPI sidecar; `POST /v1/chat/branch` and `POST /v1/chat/sessions/{id}/branch` create a durable lineage branch, while `dry_run` only returns the plan;
 - `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` for explicitly registered
   in-process fixture/handlers only; approved provider tool calls remain
   `tool_execution_not_migrated`.
 
 Runtime state is stored in the separate
-`IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, with WAL and a busy timeout through
+`IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, schema version 2, WAL, `busy_timeout=10000`, `BEGIN IMMEDIATE` transactions, strict JSON parsing and startup `PRAGMA integrity_check` through
 the shared Node SQLite helper. It is not the Python
-`agent_sessions.sqlite3`, is not double-written, and does not recover live tasks
-after a process restart. `persist=true` records user/assistant messages and a
-checkpoint; `persist=false` returns `persisted=false` and cleans up a new
+`agent_sessions.sqlite3`, is not double-written, and keeps durable non-terminal task records for explicit cross-process recovery; malformed JSON, integrity failure or unsupported future schema fails closed
+rather than returning a fake final. `persist=true` records original messages, checkpoints and runtime events; a
+`persist=false` returns `persisted=false` and cleans up a new
 temporary session without changing an existing session. An SSE client
 disconnect removes only its subscriber; `POST /v1/chat/cancel` is the explicit
-abort boundary. `resume` reports `process_restart_not_recoverable` when no
-current-process task remains.
+abort boundary. `resume` validates the request, lease and checkpoint, creates a recovery child with `parent_task_id`, and returns explicit busy/duplicate/expired/terminal errors when recovery is not allowed;
+cross-process live replay polls durable `runtime_events`.
 
 The Node MCP registry never reads `mcp.json`, starts stdio/commands, or invokes
 production Amazon, Lingxing, supplier, ERP, or MCP write tools. Tool metadata
@@ -201,10 +201,10 @@ ERP 外部写入和真实 Listing side effect 都留在 FastAPI；ERP 证据只�
 `candidate_only_preview`。`/v1/sellersprite/*`、`/v1/listing/publish*`、
 `/v1/product/publish` 和 `/v1/erp/*` 返回明确的 501 未迁移响应。
 
-This is a Phase 5 compatibility slice, not a full IvyeaAgent replacement.
-Knowledge, vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY,
-background business workflows and all existing `/api/ivyea-agent/*` routes remain
-FastAPI sidecar capabilities; see ADR-0094 and ADR-0095.
+This is a Phase 5/6 compatibility slice, not a full IvyeaAgent replacement.
+Knowledge, vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY, media/exports,
+background business workflows, file-restore rewind and all existing `/api/ivyea-agent/*` routes remain
+FastAPI sidecar capabilities; see ADR-0094, ADR-0095 and ADR-0096.
 
 ## What the Node process serves locally
 
@@ -314,10 +314,10 @@ installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
-The current Phase 5 Node suite has 47 tests and uses temporary SQLite/data
+The current Phase 6 Node suite has 52 fixture/integration tests and uses temporary SQLite/data
 directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
 HTTP sidecars, fake providers, explicit in-process fixture tools, and local
-MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 47/47 and `pnpm run lint`
+MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 52/52 and `node node/runtime-process-probe.mjs` passes the isolated cross-process recovery assertions; `pnpm run lint`
 passes `node --check` for the runtime modules (`runtime-mcp`,
 `runtime-provider`, `runtime-safety`, `runtime-store`, `runtime-stream`,
 `runtime`) as well as the existing edge modules. The tests verify provider
@@ -335,7 +335,7 @@ returned 200, `/v1/health` returned 200 with `status=unavailable` and an
 explicit provider-disabled/missing-key reason, local admin login returned 200,
 `/v1/chat` returned 503 without text, the Listing/SellerSprite/ERP safety
 routes returned 501, and `/api/ivyea-agent/chat` returned the expected
-no-sidecar 503. The probe touched only localhost and did not log in to Amazon,
+no-sidecar 503. A separate Phase 6 child-process probe seeds a running task, exits without a final event, and recovers it from a second Node process; it rejects duplicate resume, expired checkpoints and concurrent same-session recovery. The probe touched only localhost and did not log in to Amazon,
 call a real store, write production data, invoke an external model/ERP service,
 or contact a real supplier/MCP endpoint.
 

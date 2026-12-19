@@ -69,8 +69,14 @@ runtime session/message/checkpoint/task/interrupt 使用独立的 `IVYEA_OPS_DAT
 `POST /v1/chat`、`POST /v1/chat/stream`、`GET/POST /v1/chat/sessions`、session detail/delete、
 checkpoint、cancel、inject、pending permission/question、permission/question resolve、MCP tools list/call
 和 resume 基础 contract。SSE 事件至少包含 `start`、`token`、`final`、`error`、`cancelled`；断开连接只
-移除订阅者，显式 cancel 才中止后台 task。进程重启不恢复 live task，resume 会返回
-`process_restart_not_recoverable`，而不是伪造继续执行。
+移除订阅者，显式 cancel 才中止后台 task。进程重启保留未终态 task 的 durable record，resume 会根据 lease、checkpoint 和 lineage 返回
+活动 lease、重复 resume、过期 checkpoint 或终态 task 都返回明确错误；恢复只创建带 `parent_task_id` 的 child task，不伪造 final。
+
+### Phase 6 durable runtime 运维契约
+
+`ivyea_runtime.sqlite3` schema version 2 是独立于 Python session DB 的持久化边界。部署必须把 `IVYEA_OPS_DATA_DIR` 放在支持 SQLite WAL/文件锁的持久卷；备份和迁移要保留 runtime DB，不能只复制 `users.sqlite3` 或 `hub_settings.json`。打开数据库会执行 integrity check，schema 超前、SQLite integrity 失败或 JSON 损坏都会 fail closed 并返回 503，不会清空或猜测 session。
+
+跨进程 task 依赖 lease/heartbeat 和原子 claim；服务异常退出后要通过显式 `/v1/chat/resume` 恢复，不能把进程重启当作已完成。`runtime_events` 是 live replay 的 durable source，SSE 断开只清理订阅者；rewind/branch 只复制消息锚点前的历史，明确 `restore.files=false`，不回滚文件或外部业务写入。
 
 Node runtime MCP 只允许进程内显式注册的 metadata + handler，默认不读取 `mcp.json`、不启动 stdio、
 不调用生产 Amazon/领星/供应商/ERP/MCP 工具。工具按 `read`/`write` scope 过滤，write 需要管理员或
@@ -79,10 +85,10 @@ handler 失败是 502。provider tool call 获批后仍返回 `tool_execution_no
 写操作已完成。permission/question 的 pending、resolved、expired、owner 和 session 归属都会落盘；
 unknown 是 404，过期、重复或类型冲突是 409。
 
-这套 `/v1/*` 只是 Phase 5 compatibility slice，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
+这套 `/v1/*` 是 Phase 5/6 compatibility slice，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
 报告、CLI/PTY、业务工具、Listing/SellerSprite、真实生产 MCP 和 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供，详见
 [ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md) 与
-[ADR-0095](./decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)。
+[ADR-0095](./decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md) 与 [ADR-0096](./decisions/0096-node-phase-six-durable-runtime-recovery.md)。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

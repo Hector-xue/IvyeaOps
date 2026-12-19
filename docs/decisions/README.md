@@ -113,6 +113,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0093](./0093-node-phase-four-b-relay-and-sidecar-boundaries.md) | 阶段 4b 受 sidecar 门控的 relay 配置同步、autoconfig/remap 兼容契约与 settings 副作用边界 | 2026-12-19 |
 | [0094](./0094-node-phase-five-native-runtime-foundation.md) | 阶段五 provider-neutral Node runtime 基础层、独立 session store、SSE、中断和 in-process MCP 边界 | 2026-12-19 |
 | [0095](./0095-node-provider-compatibility-and-safe-business-boundaries.md) | provider-backed IvyeaAgent compatibility slice、显式 external opt-in 与 Listing/SellerSprite/ERP fail-closed 安全边界 | 2026-12-19 |
+| [0096](./0096-node-phase-six-durable-runtime-recovery.md) | Node Phase 6 durable session/checkpoint、跨进程 recovery、事件日志与 messages-only rewind/branch 边界 | 2026-12-19 |
 
 ## 模板
 

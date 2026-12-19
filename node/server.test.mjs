@@ -27,6 +27,12 @@ import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } fr
 import { oauthFinish, oauthStart, pendingCount } from "./mcp-oauth.mjs";
 import { resolveRelayUrl, syncRelay } from "./mcp-relay.mjs";
 import { ChatCompletionsProvider, resolveProviderConfig } from "./runtime-provider.mjs";
+import {
+  RUNTIME_SCHEMA_VERSION,
+  RuntimeStore,
+  RuntimeStoreCorruptionError,
+  RuntimeStoreSchemaError,
+} from "./runtime-store.mjs";
 
 const servers = [];
 const temporaryDirectories = [];
@@ -1898,7 +1904,210 @@ test("fails closed on streamed provider tool calls even after approval", async (
   assert.doesNotMatch(body, /event: final/);
 });
 
-test("exposes Listing and SellerSprite safety boundaries and sidecar-only rewind", async () => {
+test("persists durable sessions, checkpoints, events, and recovery across store instances", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-runtime-store-durable-"));
+  temporaryDirectories.push(dataDir);
+  const first = new RuntimeStore({ dataDir });
+  const session = first.createSession({ id: "durable-session", owner: "admin", provider: "fixture", model: "fixture-chat" });
+  const user = first.addMessage(session.id, {
+    role: "user",
+    content: "recover this turn",
+    metadata: { task_id: "durable-task", turn_id: "turn-durable" },
+  });
+  const checkpoint = first.createCheckpoint(session.id, {
+    seq: user.seq,
+    version: 2,
+    expiresAt: Date.now() + 60_000,
+    state: { marker: "durable" },
+  });
+  const task = first.createTask({
+    id: "durable-task",
+    sessionId: session.id,
+    owner: "admin",
+    request: { message: "recover this turn", session_id: session.id, persist: true },
+    turnId: "turn-durable",
+    checkpointId: checkpoint.id,
+  });
+  assert.equal(first.claimTask(task.id, { processId: "process-a", leaseMs: 60_000 }).state, "claimed");
+  first.appendEvent({ sessionId: session.id, taskId: task.id, event: "start", data: { source: "fixture" } });
+  first.appendEvent({ sessionId: session.id, taskId: task.id, event: "permission_request", data: { request_id: "permission-1" } });
+  first.close();
+
+  const second = new RuntimeStore({ dataDir });
+  try {
+    assert.deepEqual(second.getSession(session.id).id, session.id);
+    assert.equal(second.listMessages(session.id)[0].content, "recover this turn");
+    assert.equal(second.getCheckpoint(session.id, checkpoint.id).state.marker, "durable");
+    assert.deepEqual(second.listEvents(session.id, { taskId: task.id }).map((event) => event.event), ["start", "permission_request"]);
+
+    second.updateTask(task.id, { lease_expires_at: Date.now() - 1 });
+    const recovered = second.recoverTask(task.id, { processId: "process-b", owner: "admin", leaseMs: 60_000 });
+    assert.equal(recovered.state, "recovered");
+    assert.equal(recovered.task.parent_task_id, task.id);
+    assert.equal(recovered.previous.recovery_state, "consumed");
+    assert.equal(second.recoverTask(task.id, { processId: "process-c", owner: "admin" }).state, "duplicate");
+    assert.equal(second.getTask(recovered.task.id).process_id, "process-b");
+  } finally {
+    second.close();
+  }
+});
+
+test("serializes same-session recovery and fails closed on corrupt or newer stores", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-runtime-store-lock-"));
+  temporaryDirectories.push(dataDir);
+  const storeA = new RuntimeStore({ dataDir });
+  const storeB = new RuntimeStore({ dataDir });
+  const session = storeA.createSession({ id: "lock-session", owner: "admin" });
+  const taskA = storeA.createTask({ id: "lock-task-a", sessionId: session.id, request: { message: "a" } });
+  const taskB = storeA.createTask({ id: "lock-task-b", sessionId: session.id, request: { message: "b" } });
+  storeA.updateTask(taskA.id, { status: "running", process_id: "dead-a", lease_expires_at: Date.now() - 1, recovery_state: "claimed" });
+  storeA.updateTask(taskB.id, { status: "running", process_id: "dead-b", lease_expires_at: Date.now() - 1, recovery_state: "claimed" });
+  const firstRecovery = storeA.recoverTask(taskA.id, { processId: "recovery-a", owner: "admin" });
+  const secondRecovery = storeB.recoverTask(taskB.id, { processId: "recovery-b", owner: "admin" });
+  assert.equal(firstRecovery.state, "recovered");
+  assert.equal(secondRecovery.state, "session_busy");
+  storeA.close();
+  storeB.close();
+
+  const corruptDir = await mkdtemp(join(tmpdir(), "ivyea-ops-runtime-store-corrupt-"));
+  temporaryDirectories.push(corruptDir);
+  const corruptStore = new RuntimeStore({ dataDir: corruptDir });
+  corruptStore.createSession({ id: "corrupt-session", owner: "admin" });
+  corruptStore.close();
+  const corruptDb = new DatabaseSync(join(corruptDir, "ivyea_runtime.sqlite3"));
+  corruptDb.prepare("UPDATE runtime_sessions SET meta_json=? WHERE id=?").run("{not-json", "corrupt-session");
+  corruptDb.close();
+  const reopenedCorrupt = new RuntimeStore({ dataDir: corruptDir });
+  assert.throws(() => reopenedCorrupt.getSession("corrupt-session"), (error) => error instanceof RuntimeStoreCorruptionError && error.code === "runtime_store_corrupt");
+  reopenedCorrupt.close();
+
+  const newerDir = await mkdtemp(join(tmpdir(), "ivyea-ops-runtime-store-newer-"));
+  temporaryDirectories.push(newerDir);
+  const newerStore = new RuntimeStore({ dataDir: newerDir });
+  newerStore.createSession({ id: "newer-session", owner: "admin" });
+  newerStore.close();
+  const newerDb = new DatabaseSync(join(newerDir, "ivyea_runtime.sqlite3"));
+  newerDb.exec(`PRAGMA user_version = ${RUNTIME_SCHEMA_VERSION + 1}`);
+  newerDb.close();
+  const reopenedNewer = new RuntimeStore({ dataDir: newerDir });
+  assert.throws(() => reopenedNewer.getSession("newer-session"), (error) => error instanceof RuntimeStoreSchemaError && error.code === "runtime_store_schema_unsupported");
+  reopenedNewer.close();
+});
+
+test("creates a non-destructive rewind branch with durable lineage", async () => {
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: {} }),
+    async complete({ messages }) { return { text: `answer-${messages.filter((message) => message.role === "user").length}` }; },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const first = await jsonRequest(base, "/v1/chat", { message: "first" }, { headers: { cookie } });
+  const firstBody = await first.json();
+  const second = await jsonRequest(base, "/v1/chat", { session_id: firstBody.session_id, message: "second" }, { headers: { cookie } });
+  assert.equal(second.status, 200);
+
+  const missing = await jsonRequest(base, "/v1/chat/rewind", { session_id: "missing", turn: 1 }, { headers: { cookie } });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).error, "session_not_found");
+
+  const dryRun = await jsonRequest(base, "/v1/chat/rewind", {
+    session_id: firstBody.session_id,
+    turn: 1,
+    expect: "second",
+    dry_run: true,
+    files: true,
+  }, { headers: { cookie } });
+  assert.equal(dryRun.status, 200);
+  const dryBody = await dryRun.json();
+  assert.equal(dryBody.dry_run, true);
+  assert.equal(dryBody.branch_session_id, undefined);
+  assert.equal(dryBody.restore.files, false);
+  assert.deepEqual(dryBody.skipped, ["file_restore_not_migrated", "listing_erp_external_writes_disabled"]);
+
+  const branch = await jsonRequest(base, `/v1/chat/sessions/${firstBody.session_id}/branch`, {
+    turn: 1,
+    expect: "second",
+    title: "fixture branch",
+    files: true,
+  }, { headers: { cookie } });
+  assert.equal(branch.status, 200);
+  const branchBody = await branch.json();
+  assert.match(branchBody.branch_session_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(branchBody.lineage, { parent_session_id: firstBody.session_id, anchor_seq: 2 });
+  assert.equal(branchBody.branch_session.parent_session_id, firstBody.session_id);
+  assert.equal(branchBody.branch_session.branch_anchor_seq, 2);
+
+  const branchRead = await fetch(`${base}/v1/chat/sessions/${branchBody.branch_session_id}`, { headers: { cookie } });
+  assert.equal(branchRead.status, 200);
+  const branchSession = await branchRead.json();
+  assert.deepEqual(branchSession.session.messages.map((message) => message.content), ["first", "answer-1"]);
+  assert.ok(branchSession.events.some((event) => event.event === "branch_created"));
+});
+
+test("records provider failure without a final event or completed task", async () => {
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture", capabilities: {} }),
+    async complete() { throw Object.assign(new Error("fixture failure"), { code: "fixture_provider_failed" }); },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const response = await jsonRequest(base, "/v1/chat", { message: "fail clearly" }, { headers: { cookie } });
+  assert.equal(response.status, 502);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  const session = await (await fetch(`${base}/v1/chat/sessions/${body.session_id}`, { headers: { cookie } })).json();
+  const task = session.tasks.find((item) => item.id === body.task_id);
+  assert.equal(task.status, "failed");
+  assert.equal(task.error.code, "runtime_error");
+  assert.ok(session.events.some((event) => event.event === "error"));
+  assert.equal(session.events.some((event) => event.event === "final"), false);
+});
+
+test("keeps durable lifecycle events after an SSE subscriber disconnects", async () => {
+  let release;
+  let startedResolve;
+  const started = new Promise((resolve) => { startedResolve = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture", capabilities: { stream: true } }),
+    async *stream({ signal }) {
+      startedResolve();
+      yield { type: "token", text: "first" };
+      await gate;
+      if (signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+      yield { type: "token", text: "second" };
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  try {
+    const response = await jsonRequest(base, "/v1/chat/stream", { message: "disconnect" }, { headers: { cookie } });
+    const reader = response.body.getReader();
+    let received = "";
+    while (!received.includes("event: token")) {
+      const next = await reader.read();
+      if (next.done) break;
+      received += Buffer.from(next.value).toString("utf8");
+    }
+    await started;
+    const match = received.match(/"session_id":"([0-9a-f-]{36})"/);
+    assert.ok(match, received);
+    await reader.cancel();
+    release();
+    let session;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      session = await (await fetch(`${base}/v1/chat/sessions/${match[1]}`, { headers: { cookie } })).json();
+      if (session.events.some((event) => event.event === "final")) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(session.events.some((event) => event.event === "final"));
+    assert.ok(session.events.some((event) => event.event === "live_end"));
+  } finally {
+    release();
+  }
+});
+
+test("exposes Listing and SellerSprite safety boundaries and durable rewind", async () => {
   const { base } = await authFixture({}, {
     runtimeEnv: { SELLERSPRITE_BROWSER_ENABLED: "1", LISTING_PUBLISH_EXECUTION_ENABLED: "1" },
     provider: {
@@ -1918,6 +2127,6 @@ test("exposes Listing and SellerSprite safety boundaries and sidecar-only rewind
   }
   const cookie = await adminCookie(base);
   const rewind = await jsonRequest(base, "/v1/chat/rewind", { session_id: "missing", turn: 1 }, { headers: { cookie } });
-  assert.equal(rewind.status, 501);
-  assert.equal((await rewind.json()).error, "rewind_not_migrated");
+  assert.equal(rewind.status, 404);
+  assert.equal((await rewind.json()).error, "session_not_found");
 });

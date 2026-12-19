@@ -14,7 +14,7 @@
     "dev": "npm --prefix client run dev",
     "start": "node node/server.mjs",
     "typecheck": "npm --prefix client run typecheck",
-    "lint": "node --check node/auth.mjs && node --check node/config.mjs && node --check node/custom-source-registry.mjs && node --check node/custom-source-mcp.mjs && node --check node/data-source-routes.mjs && node --check node/data-sources.mjs && node --check node/mcp-oauth.mjs && node --check node/mcp-relay.mjs && node --check node/runtime-mcp.mjs && node --check node/runtime-provider.mjs && node --check node/runtime-safety.mjs && node --check node/runtime-store.mjs && node --check node/runtime-stream.mjs && node --check node/runtime.mjs && node --check node/server.mjs && node --check node/settings.mjs && node --check node/server.test.mjs && node --check node/sqlite.mjs",
+    "lint": "node --check node/auth.mjs && node --check node/config.mjs && node --check node/custom-source-registry.mjs && node --check node/custom-source-mcp.mjs && node --check node/data-source-routes.mjs && node --check node/data-sources.mjs && node --check node/mcp-oauth.mjs && node --check node/mcp-relay.mjs && node --check node/runtime-mcp.mjs && node --check node/runtime-provider.mjs && node --check node/runtime-safety.mjs && node --check node/runtime-store.mjs && node --check node/runtime-stream.mjs && node --check node/runtime-process-probe.mjs && node --check node/runtime.mjs && node --check node/server.mjs && node --check node/settings.mjs && node --check node/server.test.mjs && node --check node/sqlite.mjs",
     "test": "node --test node/server.test.mjs"
   },
   "dependencies": {
