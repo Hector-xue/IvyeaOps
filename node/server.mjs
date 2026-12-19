@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { URL } from "node:url";
 import { AuthService } from "./auth.mjs";
 import { handleReadRoute } from "./data-sources.mjs";
+import { handleDataSourceRoute } from "./data-source-routes.mjs";
 import { handleSettingsRoute } from "./settings.mjs";
 import { runSettingsMigration } from "./config.mjs";
 
@@ -364,6 +365,7 @@ export function createServer(options = {}) {
         // other API paths keep their existing compatibility boundary.
         if (authService && await authService.handle(request, response, pathname)) return;
         if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir })) return;
+        if (authService && await handleDataSourceRoute(request, response, pathname, { authService, dataDir })) return;
         if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);

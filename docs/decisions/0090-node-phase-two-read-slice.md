@@ -64,8 +64,9 @@ env、command 或任何密钥，也不执行 MCP command、外部 HTTP 请求或
   和 health；精确的 `PATCH /api/settings` 已由 Node 接管核心文件持久化，但 Python
   patch 的 Hermes/IvyeaAgent/SIF/Feishu 旁路副作用仍走 FastAPI；
 - `GET /api/connections`、source-health 和连接检查；
-- `POST/DELETE /api/data-sources/*` 的保存、删除、probe、autoconfig、remap、test
-  和 OAuth；
+- `POST /api/data-sources`、`DELETE /api/data-sources/{slug}`、`POST /api/data-sources/probe`、
+  `POST /api/data-sources/test` 和 OAuth status/start/callback/logout 已在第四阶段由
+  Node 接管；`autoconfig`、`remap` 和其它 data-source 动作仍走 FastAPI；
 - 阶段一至阶段七其余所有业务、SSE、WebSocket、agent、媒体和桌面入口。
 
 非 GET 请求不会被本地 read handler 变成 405，而是继续进入 FastAPI proxy；这样
@@ -84,9 +85,10 @@ sidecar 的写路径没有被静默删除，也不会在 Node 中产生半套配
   admin hash、`users.sqlite3`、`hub_settings.json` 和 `.master.key`。Node 的核心
   PATCH 使用临时文件 + 原子 rename，不写入 users SQLite transaction；两个进程仍不
   能无协调地写不同数据目录或同时执行 settings side effects。
-- OAuth 数据源在 Node 只读 slice 中不读取 Python 的加密 OAuth token 状态；需要
-  登录授权的源保持 `没登录授权` 的保守状态，实际 OAuth 入口继续由 FastAPI 提供。
-- 这一 ADR 标记阶段二只读切片和本轮 settings 核心写入增量的边界，阶段二整体仍是
-  进行中；管理员权限目录、备份恢复、主动探测、data-source writes/OAuth 和 Python
-  settings side effects 仍未迁移。下一阶段继续迁移供应商只读适配器、店铺基础数据
-  和报告原语。
+- OAuth token 现在由第四阶段 Node `mcp_oauth.json` 边界管理，status/start/callback/logout
+  已本地处理；token/client secret 独立加密且 status 不回传凭据。metadata discovery
+  只接受 HTTPS，pending state 只在进程内保存并单次消费。
+- 这一 ADR 标记阶段二只读切片和第三阶段 settings 核心写入的历史边界；第四阶段的
+  精确 data-source save/delete/probe/test/OAuth 动作见 [ADR-0092](./0092-node-custom-data-source-write-probe-oauth-slice.md)。
+  `autoconfig`、`remap`、IvyeaAgent relay 同步、其它 data-source 动作和 Python
+  settings side effects 仍未迁移，阶段整体仍在进行中。

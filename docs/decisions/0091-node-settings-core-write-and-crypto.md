@@ -55,19 +55,23 @@ active 普通用户返回 403 `需要管理员权限`；`GET /api/connections/so
 `/api/settings/*` 探针和动作不会被截断。
 
 本轮不迁移 Python `patch_settings()` 的 Hermes、IvyeaAgent、SIF、飞书同步副作用，
-也不迁移 settings probes/actions、管理员改密/审批、setup、data-source 保存/删除/
-probe/autoconfig/remap/test/OAuth、备份恢复或其它业务 API。配置了
-`IVYEA_OPS_BACKEND_URL` 时这些请求继续代理 FastAPI；没有 sidecar 时返回明确的
-503。Node 与 sidecar 必须共享持久化 `IVYEA_OPS_DATA_DIR`、`hub_settings.json`、
-`users.sqlite3`、会话输入和 `.master.key`，备份不能漏掉主密钥。
+也不迁移 settings probes/actions、管理员改密/审批、setup、备份恢复或其它业务 API。
+第四阶段已由 Node 接管精确的 data-source save/delete/probe/test 与 OAuth
+status/start/callback/logout；`autoconfig`、`remap`、其它 data-source 动作和
+IvyeaAgent relay 同步仍是 FastAPI/后续阶段边界。配置了 `IVYEA_OPS_BACKEND_URL`
+时未迁移请求继续代理 FastAPI；没有 sidecar 时返回明确的 503。Node 与 sidecar
+必须共享持久化 `IVYEA_OPS_DATA_DIR`、`hub_settings.json`、`users.sqlite3`、会话输入
+和 `.master.key`，备份不能漏掉主密钥。
 
 ## 代价与后续
 
-Node PATCH 返回的文件状态可能已经改变，而 Python 的外部同步副作用仍未执行；部署
+Node PATCH 以及第四阶段 data-source save/delete 返回的文件状态可能已经改变，而
+Python 的 Hermes/IvyeaAgent/SIF/飞书和 custom-source relay 同步副作用仍未执行；部署
 必须继续让需要完整配置联动的环境连接 FastAPI sidecar，不能把本地 200 解释为所有
-设置已经下推。后续迁移需要为每个副作用建立独立的能力契约、审计和重试语义，再
-决定是否把它们接到 Node write path。备份/恢复、OAuth token、主动健康检查和供应商
-只读适配器也保持各自阶段验收，避免与本轮核心文件写入混成一个无法回滚的切片。
+设置或数据源已经下推。后续迁移需要为每个副作用建立独立的能力契约、审计和重试
+语义，再决定是否把它们接到 Node write path。备份/恢复、主动健康检查和其它供应商
+适配器也保持各自阶段验收；OAuth token 的独立加密和状态边界已在 [ADR-0092](./0092-node-custom-data-source-write-probe-oauth-slice.md)
+落档。
 
 ## 验收
 

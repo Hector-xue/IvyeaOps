@@ -23,6 +23,7 @@ import {
 import { catalog, listDataSources } from "./data-sources.mjs";
 import { openUsersDatabase, transaction } from "./sqlite.mjs";
 import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } from "./server.mjs";
+import { oauthFinish, oauthStart, pendingCount } from "./mcp-oauth.mjs";
 
 const servers = [];
 const temporaryDirectories = [];
@@ -66,6 +67,91 @@ async function authFixture(options = {}, edgeOptions = {}) {
   return { auth, edge, base, dataDir };
 }
 
+async function mcpFixture(options = {}) {
+  const calls = [];
+  const server = createServer((request, response) => {
+    const url = new URL(request.url || "/", "http://fixture.local");
+    const chunks = [];
+    request.on("data", (chunk) => chunks.push(chunk));
+    request.on("end", () => {
+      let payload = {};
+      try { payload = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch {}
+      calls.push({ method: payload.method, params: payload.params || {}, url, headers: request.headers });
+      const send = (status, body, headers = {}) => {
+        const text = typeof body === "string" ? body : JSON.stringify(body);
+        response.writeHead(status, {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(text),
+          ...headers,
+        });
+        response.end(text);
+      };
+      if (options.requiredQuery && url.searchParams.get(options.requiredQuery.name) !== options.requiredQuery.value) {
+        send(401, { detail: "query credential rejected" });
+        return;
+      }
+      if (options.requiredHeader && String(request.headers[options.requiredHeader.name.toLowerCase()] || "") !== options.requiredHeader.value) {
+        send(401, { detail: "header credential rejected" });
+        return;
+      }
+      if (payload.method === "initialize") {
+        send(200, { jsonrpc: "2.0", id: payload.id, result: { protocolVersion: "2024-11-05" } }, { "mcp-session-id": "fixture-session" });
+        return;
+      }
+      if (payload.method === "notifications/initialized") {
+        send(200, { jsonrpc: "2.0", result: {} });
+        return;
+      }
+      if (payload.method === "tools/list") {
+        if (options.listError) {
+          send(200, { jsonrpc: "2.0", id: payload.id, error: { code: -32000, message: options.listError } });
+          return;
+        }
+        const body = JSON.stringify({
+          jsonrpc: "2.0",
+          id: payload.id,
+          result: { tools: [
+            { name: "pulse", description: "fixture pulse", inputSchema: { type: "object", properties: { asin: {}, marketplace: {} }, required: ["asin"] } },
+            { name: "extends", description: "fixture extends", inputSchema: { type: "object", properties: { keyword: {} } } },
+          ] },
+        });
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(`event: message\ndata: ${body}\n\n`);
+        return;
+      }
+      if (payload.method === "tools/call") {
+        const tool = payload.params?.name || "";
+        if (options.toolError) {
+          send(200, { jsonrpc: "2.0", id: payload.id, result: { isError: true, content: [{ type: "text", text: "fixture tool failed" }] } });
+          return;
+        }
+        if (options.toolCodeError) {
+          send(200, { jsonrpc: "2.0", id: payload.id, result: { content: [{ type: "text", text: JSON.stringify({ code: "ERR", message: "fixture code failed" }) }] } });
+          return;
+        }
+        if (options.toolTextError) {
+          send(200, { jsonrpc: "2.0", id: payload.id, result: { content: [{ type: "text", text: "Please specify a site to query" }] } });
+          return;
+        }
+        const args = payload.params?.arguments || {};
+        let value;
+        if (tool === "pulse") {
+          value = { asin: args.asin || "B000FIXTURE", title: "Fixture product", brand: "Fixture brand", price: "19.99", bsr: "12", rating: "4.5", review_count: "42" };
+        } else if (tool === "extends") {
+          value = { data: [{ keyword: "fixture expansion", volume: 100 }, { keyword: args.keyword || "fixture", volume: 99 }] };
+        } else {
+          value = { data: [{ date: "2026-01", value: 12 }] };
+        }
+        send(200, { jsonrpc: "2.0", id: payload.id, result: { content: [{ type: "text", text: JSON.stringify(value) }] } });
+        return;
+      }
+      send(404, { detail: "fixture method not found" });
+    });
+  });
+  const base = await listen(server);
+  return { server, base, calls };
+}
+
 function cookieFrom(response) {
   const value = response.headers.get("set-cookie") || "";
   return value.split(";", 1)[0];
@@ -77,6 +163,26 @@ async function jsonRequest(base, path, body, options = {}) {
     headers: { "content-type": "application/json", ...(options.headers || {}) },
     body: JSON.stringify(body),
   });
+}
+
+async function adminCookie(base, headers = {}) {
+  const response = await jsonRequest(base, "/api/auth/login", {
+    username: "admin",
+    password: "admin-password",
+  }, { headers });
+  assert.equal(response.status, 200);
+  return cookieFrom(response);
+}
+
+function simpleSource(url, extra = {}) {
+  return {
+    id: "fixture-source",
+    name: "Fixture Source",
+    transport: "http",
+    url: `${url}/mcp`,
+    auth: { mode: "none" },
+    ...extra,
+  };
 }
 
 afterEach(async () => {
@@ -609,7 +715,7 @@ test("serves local settings and data-source reads with redaction and cached stat
   }
 });
 
-test("owns core settings writes locally while keeping probes on FastAPI boundary", async () => {
+test("owns settings and custom-source probes locally while keeping unmigrated actions on FastAPI", async () => {
   const backend = createServer((request, response) => {
     response.writeHead(418, { "content-type": "application/json" });
     response.end(JSON.stringify({ sidecar: true, method: request.method, url: request.url }));
@@ -629,10 +735,358 @@ test("owns core settings writes locally while keeping probes on FastAPI boundary
   const probe = await fetch(`${base}/api/data-sources/probe`, {
     method: "POST",
     headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ source: {
+      id: "fixture-probe", url: "http://127.0.0.1:1/mcp", auth: { mode: "none" },
+    } }),
+  });
+  assert.equal(probe.status, 200);
+  assert.equal((await probe.json()).ok, false);
+  const autoconfig = await fetch(`${base}/api/data-sources/autoconfig`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
     body: JSON.stringify({ source: {} }),
   });
-  assert.equal(probe.status, 418);
-  assert.deepEqual(await probe.json(), { sidecar: true, method: "POST", url: "/api/data-sources/probe" });
+  assert.equal(autoconfig.status, 418);
+  assert.deepEqual(await autoconfig.json(), { sidecar: true, method: "POST", url: "/api/data-sources/autoconfig" });
+});
+
+test("guards custom data-source writes with authentication and administrator role", async () => {
+  const fixture = await mcpFixture();
+  const { base } = await authFixture();
+  const source = simpleSource(fixture.base, {
+    capabilities: { home_asin_pulse: { tool: "pulse" } },
+  });
+  const requests = [
+    () => jsonRequest(base, "/api/data-sources", { source }),
+    () => jsonRequest(base, "/api/data-sources/probe", { source }),
+    () => jsonRequest(base, "/api/data-sources/test", { source, capability: "home_asin_pulse", query: "B000FIXTURE" }),
+    () => fetch(`${base}/api/data-sources/fixture-source`, { method: "DELETE" }),
+  ];
+  for (const makeRequest of requests) {
+    const response = await makeRequest();
+    assert.equal(response.status, 401);
+    await response.arrayBuffer();
+  }
+});
+
+test("rejects ordinary users on every custom data-source write route", async () => {
+  const fixture = await mcpFixture();
+  const { base, dataDir } = await authFixture();
+  const email = "data-source-user@example.com";
+  const register = await jsonRequest(base, "/api/auth/register", { email, password: "user-password" });
+  assert.equal(register.status, 200);
+  const database = new DatabaseSync(join(dataDir, "users.sqlite3"));
+  database.prepare("UPDATE users SET status='active', approved_at=? WHERE email=?").run(Date.now(), email);
+  database.close();
+  const login = await jsonRequest(base, "/api/auth/login", { username: email, password: "user-password" });
+  const cookie = cookieFrom(login);
+  const source = simpleSource(fixture.base, { capabilities: { home_asin_pulse: { tool: "pulse" } } });
+  const requests = [
+    () => jsonRequest(base, "/api/data-sources", { source }, { headers: { cookie } }),
+    () => jsonRequest(base, "/api/data-sources/probe", { source }, { headers: { cookie } }),
+    () => jsonRequest(base, "/api/data-sources/test", { source, capability: "home_asin_pulse", query: "B000FIXTURE" }, { headers: { cookie } }),
+    () => fetch(`${base}/api/data-sources/fixture-source`, { method: "DELETE", headers: { cookie } }),
+  ];
+  for (const makeRequest of requests) {
+    const response = await makeRequest();
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).detail, "需要管理员权限");
+  }
+});
+
+test("enforces the Origin allow-list before custom data-source writes", async () => {
+  const { base } = await authFixture({ allowedOrigins: ["https://allowed.example"] });
+  const cookie = await adminCookie(base, { origin: "https://allowed.example" });
+  const source = simpleSource("http://127.0.0.1:1");
+  const missing = await jsonRequest(base, "/api/data-sources", { source }, { headers: { cookie } });
+  assert.equal(missing.status, 403);
+  assert.equal((await missing.json()).detail, "origin not allowed");
+  const wrong = await jsonRequest(base, "/api/data-sources", { source }, { headers: { cookie, origin: "https://evil.example" } });
+  assert.equal(wrong.status, 403);
+  assert.equal((await wrong.json()).detail, "origin not allowed");
+  const allowed = await jsonRequest(base, "/api/data-sources", { source }, { headers: { cookie, origin: "https://allowed.example" } });
+  assert.equal(allowed.status, 200);
+});
+
+test("persists custom sources atomically with encrypted credentials and restores blank updates", async () => {
+  const fixture = await mcpFixture();
+  const { base, dataDir } = await authFixture();
+  const cookie = await adminCookie(base);
+  const source = {
+    id: "custom:fixture-source",
+    name: "Fixture Source",
+    transport: "http",
+    url: `${fixture.base}/mcp`,
+    auth: { mode: "header", name: "X-Api-Key", value: "first-secret" },
+    headers: { "X-Trace": "first-header" },
+    surfaces: ["playbook"],
+    capabilities: {
+      home_asin_pulse: { tool: "pulse", fields: { title: "title", price: { path: "price", type: "number" } } },
+      ignored_capability: { tool: "ignored" },
+    },
+    timeout: 2,
+  };
+  const saved = await jsonRequest(base, "/api/data-sources", { source }, { headers: { cookie } });
+  assert.equal(saved.status, 200);
+  const savedBody = await saved.json();
+  assert.equal(savedBody.source.id, "fixture-source");
+  assert.equal(savedBody.source.auth.value, "");
+  assert.equal(savedBody.source.auth.value_set, true);
+  assert.deepEqual(savedBody.source.headers, { "X-Trace": "" });
+  assert.deepEqual(savedBody.source.headers_set, ["X-Trace"]);
+  assert.deepEqual(savedBody.source.surfaces, ["home"]);
+
+  const raw = JSON.parse(await readFile(join(dataDir, "hub_settings.json"), "utf8"));
+  const rawSources = JSON.parse(raw.custom_data_sources);
+  assert.equal(rawSources.length, 1);
+  assert.match(rawSources[0].auth.value, /^enc:v1:/);
+  assert.match(rawSources[0].headers["X-Trace"], /^enc:v1:/);
+  assert.doesNotMatch(JSON.stringify(raw), /first-secret|first-header/);
+  assert.equal((await stat(join(dataDir, ".master.key"))).mode & 0o777, 0o600);
+  assert.equal(decrypt(rawSources[0].auth.value, { dataDir }), "first-secret");
+  assert.equal(decrypt(rawSources[0].headers["X-Trace"], { dataDir }), "first-header");
+
+  const listed = await fetch(`${base}/api/data-sources`, { headers: { cookie } });
+  assert.equal(listed.status, 200);
+  const listedSource = (await listed.json()).sources[0];
+  assert.equal(listedSource.auth.value, "");
+  assert.equal(listedSource.auth.value_set, true);
+  assert.deepEqual(listedSource.headers, { "X-Trace": "" });
+
+  const updated = await jsonRequest(base, "/api/data-sources", {
+    source: {
+      ...source,
+      name: "Fixture Source Updated",
+      auth: { mode: "header", name: "X-Api-Key", value: "" },
+      headers: { "X-Trace": "" },
+      capabilities: { home_asin_pulse: { tool: "pulse" } },
+      surfaces: ["market", "playbook"],
+    },
+  }, { headers: { cookie } });
+  assert.equal(updated.status, 200);
+  const updatedBody = await updated.json();
+  assert.equal(updatedBody.source.name, "Fixture Source Updated");
+  assert.equal(updatedBody.source.auth.value_set, true);
+  const updatedRaw = JSON.parse(await readFile(join(dataDir, "hub_settings.json"), "utf8"));
+  const updatedSource = JSON.parse(updatedRaw.custom_data_sources)[0];
+  assert.equal(decrypt(updatedSource.auth.value, { dataDir }), "first-secret");
+  assert.equal(decrypt(updatedSource.headers["X-Trace"], { dataDir }), "first-header");
+
+  const deleted = await fetch(`${base}/api/data-sources/${encodeURIComponent("custom:fixture-source")}`, { method: "DELETE", headers: { cookie } });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(await deleted.json(), { ok: true });
+  const missing = await fetch(`${base}/api/data-sources/fixture-source`, { method: "DELETE", headers: { cookie } });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).detail, "该数据源不存在");
+});
+
+test("probes local MCP fixtures with JSON, SSE, query, and header auth", async () => {
+  const queryFixture = await mcpFixture();
+  const headerFixture = await mcpFixture();
+  const failingFixture = await mcpFixture({ listError: "fixture list failed" });
+  const { base } = await authFixture();
+  const cookie = await adminCookie(base);
+  const queryProbe = await jsonRequest(base, "/api/data-sources/probe", {
+    source: simpleSource(queryFixture.base, { auth: { mode: "query", name: "key", value: "query-secret" } }),
+  }, { headers: { cookie } });
+  assert.equal(queryProbe.status, 200);
+  const queryBody = await queryProbe.json();
+  assert.equal(queryBody.ok, true);
+  assert.equal(queryBody.count, 2);
+  assert.deepEqual(queryBody.tools[0], { name: "pulse", description: "fixture pulse", params: ["asin", "marketplace"], required: ["asin"] });
+  assert.equal(queryFixture.calls.every((call) => call.url.searchParams.get("key") === "query-secret"), true);
+  assert.match(queryBody.note, /能列出工具不代表密钥有效/);
+
+  const headerProbe = await jsonRequest(base, "/api/data-sources/probe", {
+    source: simpleSource(headerFixture.base, { auth: { mode: "header", name: "X-Api-Key", value: "header-secret" } }),
+  }, { headers: { cookie } });
+  assert.equal(headerProbe.status, 200);
+  assert.equal((await headerProbe.json()).ok, true);
+  assert.equal(headerFixture.calls.every((call) => call.headers["x-api-key"] === "header-secret"), true);
+
+  const failedProbe = await jsonRequest(base, "/api/data-sources/probe", {
+    source: simpleSource(failingFixture.base),
+  }, { headers: { cookie } });
+  assert.equal(failedProbe.status, 200);
+  const failedBody = await failedProbe.json();
+  assert.equal(failedBody.ok, false);
+  assert.equal(failedBody.count, 0);
+  assert.deepEqual(failedBody.tools, []);
+  assert.match(failedBody.error, /服务器返回错误/);
+});
+
+test("tests configured capabilities and returns business failures without 500", async () => {
+  const fixture = await mcpFixture();
+  const toolError = await mcpFixture({ toolError: true });
+  const codeError = await mcpFixture({ toolCodeError: true });
+  const textError = await mcpFixture({ toolTextError: true });
+  const { base } = await authFixture();
+  const cookie = await adminCookie(base);
+  const source = simpleSource(fixture.base, {
+    capabilities: {
+      home_asin_pulse: {
+        tool: "pulse",
+        args: { asin: "{asin}", marketplace: "{marketplace}" },
+        fields: {
+          title: "title",
+          brand: "brand",
+          price: { path: "price", type: "number" },
+          bsr: { path: "bsr", type: "number" },
+          rating: { path: "rating", type: "number" },
+          review_count: { path: "review_count", type: "number" },
+        },
+      },
+    },
+  });
+  const success = await jsonRequest(base, "/api/data-sources/test", {
+    source, capability: "home_asin_pulse", query: "B000FIXTURE", marketplace: "US",
+  }, { headers: { cookie } });
+  assert.equal(success.status, 200);
+  const successBody = await success.json();
+  assert.equal(successBody.ok, true);
+  assert.deepEqual(successBody.errors, []);
+  assert.equal(successBody.result.title, "Fixture product");
+  assert.equal(successBody.result.price, 19.99);
+  assert.ok(successBody.filled_fields > 3);
+
+  for (const [server, expected] of [[toolError, /fixture tool failed/], [codeError, /fixture code failed/], [textError, /Please specify/]]) {
+    const response = await jsonRequest(base, "/api/data-sources/test", {
+      source: { ...source, url: `${server.base}/mcp` }, capability: "home_asin_pulse", query: "B000FIXTURE",
+    }, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.result, null);
+    assert.equal(body.errors.length, 1);
+    assert.match(body.errors[0], expected);
+  }
+
+  const unknown = await jsonRequest(base, "/api/data-sources/test", {
+    source, capability: "not-a-capability", query: "B000FIXTURE",
+  }, { headers: { cookie } });
+  assert.equal(unknown.status, 400);
+  assert.match((await unknown.json()).detail, /未知能力/);
+  const notConfigured = await jsonRequest(base, "/api/data-sources/test", {
+    source: simpleSource(fixture.base), capability: "home_asin_pulse", query: "B000FIXTURE",
+  }, { headers: { cookie } });
+  assert.equal(notConfigured.status, 400);
+  assert.match((await notConfigured.json()).detail, /没有配置/);
+  const emptyQuery = await jsonRequest(base, "/api/data-sources/test", {
+    source, capability: "home_asin_pulse", query: "   ", marketplace: "US",
+  }, { headers: { cookie } });
+  assert.equal(emptyQuery.status, 400);
+  assert.equal((await emptyQuery.json()).detail, "请填一个用于试跑的关键词或 ASIN");
+});
+
+test("keeps autoconfig and remap as explicit no-sidecar diagnostics", async () => {
+  const { base } = await authFixture();
+  const cookie = await adminCookie(base);
+  for (const [path, body] of [
+    ["/api/data-sources/autoconfig", { source: {} }],
+    ["/api/data-sources/remap", { source: {}, capability: "home_asin_pulse", tool: "pulse" }],
+  ]) {
+    const response = await jsonRequest(base, path, body, { headers: { cookie } });
+    assert.equal(response.status, 503, path);
+    const payload = await response.json();
+    assert.equal(payload.runtime, "node-edge");
+    assert.match(payload.hint, /IVYEA_OPS_BACKEND_URL/);
+  }
+});
+
+test("keeps OAuth origin, state, token redaction, and callback XSS boundaries", async () => {
+  const oauthUrl = "https://oauth.fixture.example/mcp";
+  const { base, dataDir } = await authFixture();
+  const cookie = await adminCookie(base);
+  const invalidOrigin = await jsonRequest(base, "/api/data-sources/oauth/start", {
+    url: oauthUrl, origin: "https://ops.example/path",
+  }, { headers: { cookie } });
+  assert.equal(invalidOrigin.status, 400);
+  assert.match((await invalidOrigin.json()).detail, /回调地址/);
+
+  const xss = await fetch(`${base}/api/data-sources/oauth/callback?error=access_denied&error_description=${encodeURIComponent('</div><script>alert("x")</script>&evil')}`, { headers: { cookie } });
+  assert.equal(xss.status, 400);
+  const xssHtml = await xss.text();
+  assert.match(xssHtml, /&lt;\/div&gt;&lt;script&gt;alert/);
+  assert.doesNotMatch(xssHtml, /<script>alert/);
+  assert.match(xssHtml, /\\u003c\/div\\u003e/);
+  assert.match(xssHtml, /postMessage/);
+  assert.match(xssHtml, /location.origin/);
+
+  const originalFetch = globalThis.fetch;
+  const fetchCalls = [];
+  const jsonResponse = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    const method = options.method || "GET";
+    if (url.startsWith(base)) return originalFetch(input, options);
+    fetchCalls.push({ url, method, body: options.body || "" });
+    if (url === oauthUrl && method === "POST") {
+      return new Response("", { status: 401, headers: { "www-authenticate": 'Bearer resource_metadata="https://oauth.fixture.example/resource"' } });
+    }
+    if (url === "https://oauth.fixture.example/resource" && method === "GET") {
+      return jsonResponse({ resource: oauthUrl, authorization_servers: ["https://auth.fixture.example"], scopes_supported: ["mcp"] });
+    }
+    if (url === "https://auth.fixture.example/.well-known/oauth-authorization-server" && method === "GET") {
+      return jsonResponse({
+        authorization_endpoint: "https://auth.fixture.example/authorize",
+        token_endpoint: "https://auth.fixture.example/token",
+        registration_endpoint: "https://auth.fixture.example/register",
+        code_challenge_methods_supported: ["S256"],
+      });
+    }
+    if (url === "https://auth.fixture.example/register" && method === "POST") {
+      return jsonResponse({ client_id: "fixture-client", client_secret: "fixture-client-secret", token_endpoint_auth_method: "none" }, 201);
+    }
+    if (url === "https://auth.fixture.example/token" && method === "POST") {
+      return jsonResponse({ access_token: "fixture-access-token", refresh_token: "fixture-refresh-token", expires_in: 3600, scope: "mcp" });
+    }
+    throw new Error(`unexpected OAuth fixture request: ${method} ${url}`);
+  };
+  try {
+    const beforePending = pendingCount();
+    const firstStart = await jsonRequest(base, "/api/data-sources/oauth/start", { url: oauthUrl, origin: "https://ops.example" }, { headers: { cookie } });
+    const firstStartText = await firstStart.text();
+    assert.equal(firstStart.status, 200, firstStartText);
+    const firstBody = JSON.parse(firstStartText);
+    assert.match(firstBody.authorize_url, /^https:\/\/auth\.fixture\.example\/authorize\\?/);
+    assert.equal(new URL(firstBody.authorize_url).searchParams.get("code_challenge_method"), "S256");
+    assert.equal(pendingCount(), beforePending + 1);
+    await assert.rejects(() => oauthFinish(firstBody.state, "fixture-code", "different-user", { dataDir }), /当前用户/);
+    assert.equal(pendingCount(), beforePending);
+
+    const started = await jsonRequest(base, "/api/data-sources/oauth/start", { url: oauthUrl, origin: "https://ops.example" }, { headers: { cookie } });
+    assert.equal(started.status, 200);
+    const startBody = await started.json();
+    assert.equal(pendingCount(), beforePending + 1);
+    assert.equal(fetchCalls.filter((call) => call.url.endsWith("/register")).length, 1);
+
+    const callback = await fetch(`${base}/api/data-sources/oauth/callback?state=${encodeURIComponent(startBody.state)}&code=fixture-code`, { headers: { cookie } });
+    assert.equal(callback.status, 200);
+    assert.match(await callback.text(), /已经连上了/);
+    assert.equal(pendingCount(), beforePending);
+
+    const oauthRaw = await readFile(join(dataDir, "mcp_oauth.json"), "utf8");
+    assert.doesNotMatch(oauthRaw, /fixture-access-token|fixture-refresh-token|fixture-client-secret/);
+    assert.equal((await stat(join(dataDir, "mcp_oauth.json"))).mode & 0o777, 0o600);
+    const status = await fetch(`${base}/api/data-sources/oauth/status?url=${encodeURIComponent(oauthUrl)}`, { headers: { cookie } });
+    assert.equal(status.status, 200);
+    const statusBody = await status.json();
+    assert.equal(statusBody.connected, true);
+    assert.equal(statusBody.can_refresh, true);
+    assert.equal(statusBody.access_token, undefined);
+    const logout = await jsonRequest(base, "/api/data-sources/oauth/logout", { url: oauthUrl, origin: "https://ops.example" }, { headers: { cookie } });
+    assert.equal(logout.status, 200);
+    assert.deepEqual(await logout.json(), { ok: true });
+    const secondStatus = await fetch(`${base}/api/data-sources/oauth/status?url=${encodeURIComponent(oauthUrl)}`, { headers: { cookie } });
+    assert.equal((await secondStatus.json()).connected, false);
+    const reused = await fetch(`${base}/api/data-sources/oauth/callback?state=${encodeURIComponent(startBody.state)}&code=fixture-code`, { headers: { cookie } });
+    assert.equal(reused.status, 400);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("rejects business WebSocket traffic without a FastAPI sidecar", async () => {

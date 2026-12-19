@@ -9,7 +9,7 @@ SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
 `skg.deploy.json` declares the same host, dynamic port, readiness path, one
 ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
-This is a staged full Node.js migration. The Node image now contains three local
+This is a staged full Node.js migration. The Node image now contains four local
 business slices:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
@@ -18,15 +18,20 @@ business slices:
   `GET /api/data-sources`, and `GET /api/data-sources/configured`;
 - phase three settings core: admin-only `PATCH /api/settings`, Python-compatible
   AES-256-GCM key handling, atomic file persistence, retired-slot preservation,
-  and the one-time `models_migrated` startup migration.
+  and the one-time `models_migrated` startup migration;
+- phase four custom data-source slice: admin-only save/update/delete, local MCP
+  `probe`/`test`, and OAuth status/start/callback/logout with encrypted credential
+  and token boundaries. External MCP/provider calls are only safe when the
+  deployment intentionally supplies the configured source; the repository
+  fixtures never call real suppliers, stores, models, or ERP services.
 
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
-reads, the local data-source catalog, and the core settings file write. It
-cannot provide setup status, user-management approval, settings probes/actions,
-Hermes/IvyeaAgent/SIF/Feishu settings side effects, active source probing,
-data-source writes/OAuth, reports, store data, agents, terminal, media, or
-other unmigrated business APIs by itself.
+reads and core write, the local data-source catalog and exact phase-four
+custom-source actions. It cannot provide setup status, user-management approval,
+settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu settings side effects,
+data-source `autoconfig`/`remap`, IvyeaAgent relay synchronization, reports, store
+data, agents, terminal, media, or other unmigrated business APIs by itself.
 
 ## Node version and storage prerequisites
 
@@ -38,9 +43,13 @@ runtime image, so the production image does not need network access after its
 build stage.
 
 The Node process and any FastAPI sidecar must use the same persistent
-`IVYEA_OPS_DATA_DIR` containing `users.sqlite3`, `hub_settings.json`, and
-`connections_state.json`, plus the same `IVYEA_OPS_SECRET`,
-`IVYEA_OPS_PASSWORD_HASH`, and `IVYEA_OPS_USER`. `users.sqlite3` uses WAL mode
+`IVYEA_OPS_DATA_DIR` containing `users.sqlite3`, `hub_settings.json`,
+`connections_state.json`, and the Node OAuth `mcp_oauth.json` when OAuth sources
+are used, plus the same `IVYEA_OPS_SECRET`, `IVYEA_OPS_PASSWORD_HASH`, and
+`IVYEA_OPS_USER`. `hub_settings.json` nested custom-source credentials and
+`mcp_oauth.json` token/client secrets are encrypted with the data directory's
+0600 `.master.key`; backups must include all of these files together.
+`users.sqlite3` uses WAL mode
 and both runtimes must access it on a filesystem that supports SQLite locking.
 The checked-in SKG metadata still declares `storage.mode=ephemeral` because it
 matches the platform deployment contract. Ephemeral storage is suitable for a
@@ -77,10 +86,12 @@ keys, preserves retired settings for rollback, and writes
 `{settings, secret_keys}` shape and never exposes `password_hash`; custom source
 credentials remain redacted. This local route replaces only core persistence.
 Hermes/IvyeaAgent model sync, SIF autoconfiguration, Feishu synchronization,
-settings probes/actions, admin user management, backup/restore, and all data
-source writes/OAuth remain FastAPI compatibility paths.
+settings probes/actions, admin user management, backup/restore, and the
+IvyeaAgent relay synchronization side effect remain FastAPI compatibility
+paths. Exact custom-source save/delete/probe/test and OAuth status/start/callback/
+logout are local Node routes; `autoconfig` and `remap` remain sidecar paths.
 
-## What the Node process serves in phase two
+## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:
 
@@ -97,11 +108,22 @@ With no sidecar, these routes are handled locally after authentication:
 | `GET /api/connections/sources` | Login-only built-in/custom source catalog from local cache files; `checking` is always `[]` |
 | `GET /api/data-sources` | Returns redacted custom-source registrations, capabilities, surfaces, and requirements |
 | `GET /api/data-sources/configured` | Returns configured Sorftime/SellerSprite and capability-matching custom sources; invalid surface is `400` |
+| `POST /api/data-sources` | Admin-only local custom-source save/update; nested auth/header credentials are encrypted, blank updates retain stored values, response is redacted |
+| `DELETE /api/data-sources/{slug}` | Admin-only local custom-source delete; missing slug is `404`, success is `{ok:true}` |
+| `POST /api/data-sources/probe` | Admin-only local MCP `tools/list`; JSON/SSE/session/auth compatible; network or JSON-RPC failures are HTTP 200 business failures |
+| `POST /api/data-sources/test` | Admin-only provider-neutral fixture-compatible test; validation is `400`, supplier/network failure is `{ok:false,errors,result:null}` |
+| `POST /api/data-sources/oauth/start` | Admin-only HTTPS OAuth discovery, dynamic registration and PKCE start; callback origin must be a safe root |
+| `GET /api/data-sources/oauth/status` | Admin-only redacted OAuth status; never returns access/refresh tokens or client secrets |
+| `GET /api/data-sources/oauth/callback` | Admin-only escaped callback HTML and same-origin `postMessage`; pending state is single-use and user-bound |
+| `POST /api/data-sources/oauth/logout` | Admin-only local deletion of the encrypted OAuth token record |
 
-The read slice only reads local `hub_settings.json`, `connections_state.json`, and
-optional `IVYEA_HOME/mcp.json` server names. It does not execute MCP commands,
-read or return MCP URL/Authorization/env secrets, make external HTTP calls, or
-start the FastAPI stale-cache refresh.
+The phase-two read routes only read local `hub_settings.json`,
+`connections_state.json`, and optional `IVYEA_HOME/mcp.json` server names. They do
+not execute MCP commands, return MCP URL/Authorization/env secrets, make external
+HTTP calls, or start the FastAPI stale-cache refresh. The phase-four probe/test
+routes are the deliberate exception: they call the configured custom MCP endpoint
+with the submitted credentials and must be treated as an admin-only outbound
+network capability.
 
 ## Explicit FastAPI compatibility boundary
 
@@ -111,8 +133,9 @@ The following remain FastAPI paths in this phase:
   Python side effects that follow a settings patch (Hermes, IvyeaAgent, SIF, and
   Feishu synchronization);
 - `GET /api/connections`, source-health, and connection checks;
-- `POST`/`DELETE /api/data-sources/*`, including save, delete, probe, autoconfig,
-  remap, test, and OAuth;
+- `POST /api/data-sources/autoconfig` and `/api/data-sources/remap`, IvyeaAgent
+  relay synchronization after custom-source changes, all other settings probes/
+  actions and all other data-source actions;
 - all other REST endpoints, SSE streams, business WebSockets, reports, store and
   Amazon/ERP paths, agents, terminal, media, background jobs, admin-management,
   desktop, and Windows entry points.
@@ -164,22 +187,25 @@ CLI tools, and external API credentials. Keep the sidecar on a private network;
 `IVYEA_OPS_BACKEND_URL` is a server-only environment variable and must not be put
 in client-side build variables.
 
-Without `IVYEA_OPS_BACKEND_URL`, the UI and health endpoint still start, the two
+Without `IVYEA_OPS_BACKEND_URL`, the UI and health endpoint still start, the four
 local Node slices remain usable with local fixture/configuration state, and
-unmigrated business API calls return HTTP 503 with a diagnostic hint. This is
-deliberate: it prevents a Node-only deployment from claiming to provide database-
-backed, store-connected, or actively probing operations that are not present in
-the image.
+unmigrated business API calls return HTTP 503 with a diagnostic hint. The exact
+phase-four probe/test routes can call a configured custom MCP endpoint, but
+`autoconfig`/`remap`, relay synchronization and all other business operations
+still require the sidecar.
 
 ## Validation and safety
 
-The phase-two tests use temporary SQLite directories, bcrypt fixture hashes,
-redacted JSON, a temporary MCP home, and a local HTTP sidecar. They verify the
-Python session token vectors, auth closure, users schema/WAL/transaction boundary,
-settings defaults and redaction, catalog cache/status/agent shape, custom source
-capability filtering, invalid surfaces, and the explicit write/probe sidecar
-boundary. They do not log in to Amazon, call a real store, write production data,
-invoke external model/ERP services, execute MCP commands, or probe a supplier.
+The Node tests use temporary SQLite/data directories, bcrypt fixture hashes,
+redacted JSON, a temporary MCP home, local HTTP sidecars, and local MCP/OAuth
+fixtures or fetch mocks. They verify the Python session token vectors, auth
+closure, users schema/WAL/transaction boundary, settings defaults/redaction,
+custom-source save/update/delete and nested AES-GCM credentials, admin/Origin
+boundaries, JSON/SSE probe, query/header auth, provider-neutral test success and
+business errors, OAuth PKCE/state/user binding/token redaction/callback XSS, and
+explicit no-sidecar autoconfig/remap diagnostics. They do not log in to Amazon,
+call a real store, write production data, invoke external model/ERP services, or
+contact a real supplier/MCP endpoint.
 
 The full Python test suite still requires the source project's Python virtual
 environment. Docker image builds require a working local Docker daemon. Those
