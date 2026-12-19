@@ -198,7 +198,7 @@ bash scripts/start.sh
 | `docker build --file Dockerfile --tag ivyea-ops-skg-node:issue-138-phase4 .` | 环境阻塞：Docker CLI 可用，但 daemon `/Users/lijiashuo/.docker/run/docker.sock` 的 `/_ping` 返回 HTTP 500 Internal Server Error |
 | `npm --prefix client run test:session-url` | 未完成：默认 `google-chrome` 不在 PATH；改用 macOS Google Chrome 后，测试进程遇到 `CDP socket closed`。这是本机浏览器/CDP 环境问题，未修改测试或产品代码来掩盖它 |
 | `cd server && python3 -m pytest` | 阻塞：实际执行到 Python 3.14，但环境没有安装 `pytest`（`No module named pytest`）；`python3 -m compileall -q server` 已通过，未安装依赖时不伪称完整后端测试通过 |
-| `git push fork HEAD:kiki905436-gif/mullet` | 第一次尝试因本机连接 `github.com:443` 超时失败；重试成功，远端分支更新到第四阶段实现提交 |
+| `git push fork HEAD:kiki905436-gif/mullet` | 第四阶段实现提交 `a8303b1` 和报告提交 `849a522` 的首次同步都因本机连接 `github.com:443` 超时失败，随后重试均成功，远端分支已更新到报告提交 |
 | `gh pr checks 187` | 当前无自动化 checks 报告；不能将“无 checks”记为通过 |
 | `orca linear search "138" --workspace all --limit 50 --json` | 阻塞：返回 `linear_not_connected`，本地未登录 Linear，报告已落档但无法直接回写事项 138 |
 
@@ -208,7 +208,7 @@ bash scripts/start.sh
 
 - 第四阶段实现提交：`a8303b1e54ec5bee9009301bf08c420f576fca34`（`feat: migrate custom data source actions to node`）。
 - 已执行 `git push fork HEAD:kiki905436-gif/mullet`，重试后远端分支已更新到该实现提交，PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base 为 `main`。
-- 本报告的最终验证记录在实现提交后补充；报告更新会作为后续文档提交继续推送到同一 PR。`gh pr checks 187` 当前无自动化 checks 报告，不能把 CI checks 记为通过。
+- 本报告的最终验证记录已由 `849a522` 文档提交补充并推送到同一 PR。`gh pr checks 187` 当前无自动化 checks 报告，不能把 CI checks 记为通过。
 
 ## 遗留风险与处理方案
 
