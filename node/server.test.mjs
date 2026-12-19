@@ -2,14 +2,24 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { connect as netConnect } from "node:net";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, stat, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import bcrypt from "bcryptjs";
 
 import { AuthService, SESSION_MAX_AGE_SECONDS, decodeSession, issueSession } from "./auth.mjs";
-import { getSetting } from "./config.mjs";
+import {
+  decrypt,
+  encrypt,
+  getSetting,
+  loadSettings,
+  masterKey,
+  planSettingsMigration,
+  readSettingsFile,
+  runSettingsMigration,
+  saveSettings,
+} from "./config.mjs";
 import { catalog, listDataSources } from "./data-sources.mjs";
 import { openUsersDatabase, transaction } from "./sqlite.mjs";
 import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } from "./server.mjs";
@@ -298,6 +308,195 @@ test("shares the users SQLite boundary and transaction semantics", async () => {
   database.close();
 });
 
+test("matches Python AES-GCM vectors and compatibility failure modes", async () => {
+  const vectorDir = await mkdtemp(join(tmpdir(), "ivyea-ops-aes-vector-"));
+  temporaryDirectories.push(vectorDir);
+  await writeFile(join(vectorDir, ".master.key"), "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+  const known = "enc:v1:AAECAwQFBgcICQoLJHC5aLbIrnrjJuLq1oxYC-qu80GCHrQNom5cslfwAXCLPvaoQi0=";
+  assert.equal(decrypt(known, { dataDir: vectorDir }), "cross-language fixture");
+
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-aes-test-"));
+  temporaryDirectories.push(dataDir);
+  const created = masterKey({ dataDir });
+  assert.equal(created.length, 32);
+  const mode = (await stat(join(dataDir, ".master.key"))).mode & 0o777;
+  assert.equal(mode, 0o600);
+  const secret = "sk-livekey1234567890ABCDEFghijklmnop";
+  const first = encrypt(secret, { dataDir });
+  const second = encrypt(secret, { dataDir });
+  assert.match(first, /^enc:v1:/);
+  assert.notEqual(first, second);
+  assert.equal(decrypt(first, { dataDir }), secret);
+  assert.equal(encrypt("", { dataDir }), "");
+  assert.equal(decrypt("legacy plaintext", { dataDir }), "legacy plaintext");
+  assert.equal(decrypt(`${first.slice(0, -4)}AAAA`, { dataDir }), "");
+
+  await rm(join(dataDir, ".master.key"));
+  assert.equal(decrypt(first, { dataDir }), "");
+  assert.notEqual(masterKey({ dataDir }).toString("hex"), created.toString("hex"));
+});
+
+test("saves encrypted settings atomically and runs the retired-slot migration once", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-settings-migration-"));
+  temporaryDirectories.push(dataDir);
+  await writeFile(join(dataDir, "hub_settings.json"), JSON.stringify({
+    apimart_key: "old-image-key",
+    apimart_base: "https://relay.example/v1",
+    assistant_provider: "openrouter",
+    assistant_api_key: "old-vision-key",
+    assistant_vision_model: "qwen-vl",
+    unknown_key: "discard me",
+  }), "utf8");
+
+  assert.equal(runSettingsMigration({ dataDir }), true);
+  let settings = loadSettings({ dataDir });
+  assert.deepEqual(
+    [settings.image_base_url, settings.image_api_key, settings.image_model],
+    ["https://relay.example/v1", "old-image-key", "gpt-image-2"],
+  );
+  assert.deepEqual(
+    [settings.vision_provider, settings.vision_api_key, settings.vision_model],
+    ["openrouter", "old-vision-key", "qwen-vl"],
+  );
+  let raw = readSettingsFile(dataDir);
+  assert.equal(raw.models_migrated, true);
+  assert.equal(raw.unknown_key, undefined);
+  assert.match(raw.apimart_key, /^enc:v1:/);
+  assert.match(raw.assistant_api_key, /^enc:v1:/);
+  assert.match(raw.image_api_key, /^enc:v1:/);
+
+  saveSettings({ image_api_key: "later-key", assistant_api_key: "ignored-update", unknown_key: "ignored" }, { dataDir });
+  saveSettings({ image_api_key: "", vision_api_key: "" }, { dataDir });
+  assert.equal(runSettingsMigration({ dataDir }), false);
+  settings = loadSettings({ dataDir });
+  assert.equal(settings.image_api_key, "");
+  assert.equal(settings.vision_api_key, "");
+  raw = readSettingsFile(dataDir);
+  assert.match(raw.apimart_key, /^enc:v1:/);
+  assert.equal(raw.unknown_key, undefined);
+  assert.match(raw.assistant_api_key, /^enc:v1:/);
+});
+
+test("preserves the existing settings file when serialization or temp write fails", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-settings-atomic-failure-"));
+  temporaryDirectories.push(dataDir);
+  const path = join(dataDir, "hub_settings.json");
+  const original = JSON.stringify({ setup_done: false, alert_webhook: "old-webhook" });
+  await writeFile(path, original, "utf8");
+
+  assert.throws(
+    () => saveSettings({ custom_data_sources: 1n }, { dataDir }),
+    (error) => error instanceof TypeError,
+  );
+  assert.equal(await readFile(path, "utf8"), original);
+  await assert.rejects(access(`${path}.tmp`), (error) => error?.code === "ENOENT");
+
+  await mkdir(`${path}.tmp`);
+  assert.throws(
+    () => saveSettings({ setup_done: true }, { dataDir }),
+    (error) => error?.code === "EISDIR",
+  );
+  assert.equal(await readFile(path, "utf8"), original);
+  assert.equal((await stat(`${path}.tmp`)).isDirectory(), true);
+});
+
+test("isolates a failed settings migration and retries on a later startup", async () => {
+  const blocked = join(tmpdir(), `ivyea-ops-blocked-${Date.now()}-${Math.random()}`);
+  temporaryDirectories.push(blocked);
+  await writeFile(blocked, "not a directory", "utf8");
+  assert.equal(runSettingsMigration({ dataDir: blocked }), false);
+  await rm(blocked, { force: true });
+  await mkdir(blocked);
+  assert.equal(runSettingsMigration({ dataDir: blocked }), true);
+  assert.equal(loadSettings({ dataDir: blocked }).models_migrated, true);
+});
+
+test("enforces admin-only settings and data-source routes while allowing connections reads", async () => {
+  const { base, dataDir } = await authFixture();
+  const unauthenticatedSettings = await fetch(`${base}/api/settings`);
+  assert.equal(unauthenticatedSettings.status, 401);
+  const unauthenticatedSources = await fetch(`${base}/api/data-sources`);
+  assert.equal(unauthenticatedSources.status, 401);
+
+  const adminLogin = await jsonRequest(base, "/api/auth/login", { username: "admin", password: "admin-password" });
+  const adminCookie = cookieFrom(adminLogin);
+  const email = "settings-user@example.com";
+  const register = await jsonRequest(base, "/api/auth/register", { email, password: "user-password" });
+  assert.equal(register.status, 200);
+  const database = new DatabaseSync(join(dataDir, "users.sqlite3"));
+  database.prepare("UPDATE users SET status='active', approved_at=? WHERE email=?").run(Date.now(), email);
+  database.close();
+  const userLogin = await jsonRequest(base, "/api/auth/login", { username: email, password: "user-password" });
+  const userCookie = cookieFrom(userLogin);
+
+  for (const path of ["/api/settings", "/api/data-sources", "/api/data-sources/configured"]) {
+    const response = await fetch(`${base}${path}`, { headers: { cookie: userCookie } });
+    assert.equal(response.status, 403, path);
+    assert.equal((await response.json()).detail, "需要管理员权限");
+  }
+  const connections = await fetch(`${base}/api/connections/sources`, { headers: { cookie: userCookie } });
+  assert.equal(connections.status, 200);
+
+  const missingSettings = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true } }),
+  });
+  assert.equal(missingSettings.status, 401);
+  const userPatch = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { cookie: userCookie, "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true } }),
+  });
+  assert.equal(userPatch.status, 403);
+
+  for (const body of [{}, { settings: null }, { settings: [] }]) {
+    const invalid = await fetch(`${base}/api/settings`, {
+      method: "PATCH",
+      headers: { cookie: adminCookie, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal(invalid.status, 422);
+  }
+  const patch = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { cookie: adminCookie, "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true, unknown_key: "ignored" } }),
+  });
+  assert.equal(patch.status, 200);
+  assert.equal((await patch.json()).settings.setup_done, true);
+  const raw = readSettingsFile(dataDir);
+  assert.equal(raw.setup_done, true);
+  assert.equal(raw.unknown_key, undefined);
+});
+
+test("applies the same Origin guard to the local settings write", async () => {
+  const { base } = await authFixture({ allowedOrigins: ["https://allowed.example"] });
+  const login = await jsonRequest(base, "/api/auth/login", {
+    username: "admin",
+    password: "admin-password",
+  }, { headers: { origin: "https://allowed.example" } });
+  const cookie = cookieFrom(login);
+  const missingOrigin = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true } }),
+  });
+  assert.equal(missingOrigin.status, 403);
+  const wrongOrigin = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { cookie, origin: "https://evil.example", "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true } }),
+  });
+  assert.equal(wrongOrigin.status, 403);
+  const allowed = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { cookie, origin: "https://allowed.example", "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true } }),
+  });
+  assert.equal(allowed.status, 200);
+});
+
 test("serves local settings and data-source reads with redaction and cached state", async () => {
   const { base, dataDir } = await authFixture();
   const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-mcp-test-"));
@@ -305,11 +504,13 @@ test("serves local settings and data-source reads with redaction and cached stat
   const previousHome = process.env.IVYEA_HOME;
   process.env.IVYEA_HOME = mcpHome;
   try {
+    const encryptedSellerKey = encrypt("encrypted-sellersprite-key", { dataDir });
+    const encryptedWebhook = encrypt("encrypted-webhook", { dataDir });
     await writeFile(join(dataDir, "hub_settings.json"), JSON.stringify({
       setup_done: true,
       sorftime_key: "legacy-sorftime-key",
-      sellersprite_key: "enc:v1:encrypted-sellersprite-key",
-      alert_webhook: "enc:v1:encrypted-webhook",
+      sellersprite_key: encryptedSellerKey,
+      alert_webhook: encryptedWebhook,
       password_hash: bcrypt.hashSync("admin-password", 4),
       custom_data_sources: JSON.stringify([
         {
@@ -353,11 +554,11 @@ test("serves local settings and data-source reads with redaction and cached stat
     const settingsBody = await settingsResponse.json();
     assert.equal(settingsBody.settings.setup_done, true);
     assert.equal(settingsBody.settings.sorftime_key, "legacy-sorftime-key");
-    assert.equal(settingsBody.settings.sellersprite_key, "");
-    assert.equal(settingsBody.settings.alert_webhook, "");
+    assert.equal(settingsBody.settings.sellersprite_key, "encrypted-sellersprite-key");
+    assert.equal(settingsBody.settings.alert_webhook, "encrypted-webhook");
     assert.equal(settingsBody.settings.password_hash, "");
     assert.ok(settingsBody.secret_keys.includes("sorftime_key"));
-    assert.doesNotMatch(JSON.stringify(settingsBody), /custom-secret|header-secret|encrypted-sellersprite-key/);
+    assert.doesNotMatch(JSON.stringify(settingsBody), /custom-secret|header-secret/);
 
     const catalogResponse = await fetch(`${base}/api/connections/sources`, { headers: { cookie } });
     assert.equal(catalogResponse.status, 200);
@@ -408,13 +609,13 @@ test("serves local settings and data-source reads with redaction and cached stat
   }
 });
 
-test("keeps settings writes and probes on the FastAPI compatibility boundary", async () => {
+test("owns core settings writes locally while keeping probes on FastAPI boundary", async () => {
   const backend = createServer((request, response) => {
     response.writeHead(418, { "content-type": "application/json" });
     response.end(JSON.stringify({ sidecar: true, method: request.method, url: request.url }));
   });
   const backendBase = await listen(backend);
-  const { base } = await authFixture({}, { backendUrl: backendBase });
+  const { base, dataDir } = await authFixture({}, { backendUrl: backendBase });
   const login = await jsonRequest(base, "/api/auth/login", { username: "admin", password: "admin-password" });
   const cookie = cookieFrom(login);
   const patch = await fetch(`${base}/api/settings`, {
@@ -422,8 +623,9 @@ test("keeps settings writes and probes on the FastAPI compatibility boundary", a
     headers: { cookie, "content-type": "application/json" },
     body: JSON.stringify({ settings: { setup_done: true } }),
   });
-  assert.equal(patch.status, 418);
-  assert.deepEqual(await patch.json(), { sidecar: true, method: "PATCH", url: "/api/settings" });
+  assert.equal(patch.status, 200);
+  assert.equal((await patch.json()).settings.setup_done, true);
+  assert.equal(JSON.parse(await readFile(join(dataDir, "hub_settings.json"), "utf8")).setup_done, true);
   const probe = await fetch(`${base}/api/data-sources/probe`, {
     method: "POST",
     headers: { cookie, "content-type": "application/json" },

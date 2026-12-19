@@ -2,7 +2,7 @@
 
 - **状态**：进行中
 - **日期**：2026-12-19
-- **依据**：提交 `5711e69`、PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)、[事项 138](../reports/issue-138-skg-node-migration.md)
+- **依据**：阶段二基线提交 `10c3532`、PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)、[事项 138](../reports/issue-138-skg-node-migration.md)
 - **关联**：[ADR-0089](./0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0088](./0088-full-node-migration-blocker.md)
 
 ## 背景
@@ -42,13 +42,12 @@ FastAPI proxy。当前由 Node 本地处理并要求登录的入口是：
 读取只合并已知键，并遵循 stored 非空值 → 环境变量 → 默认值的回退顺序；响应保持
 `{settings, secret_keys}` 形状，排除 `models_migrated` 和 `lingxing_accounts`。
 
-当前 Node 不实现 `data/.master.key` 的 AES-256-GCM 解密。返回 settings 时，
-`enc:v1:` 值和 `password_hash` 变成空字符串；旧安装中仍存在的非加密明文值继续
-可读。`custom_data_sources` 内的 auth value 和 headers 也会被清空并带上
-`value_set` / `headers_set`，因此本地旧文件里的凭据不会从只读 API 回显。
-数据源 configured 判断只使用原始值是否存在，这保证密文不会被当成未配置，但与
-Python 在缺少主密钥时的解密结果可能不同；该边界保持显式并将在主密钥迁移阶段
-解决。
+本轮增量已替代上述只读密文边界：Node 实现 `data/.master.key` 的 AES-256-GCM
+解密与加密，保持 Python 的 `enc:v1:` 前缀、12 字节 nonce、16 字节 GCM tag、空串
+和旧明文兼容语义。主密钥以 URL-safe base64 保存在数据目录，创建权限为 `0600`；
+认证后的 settings 返回解密后的 secret（`password_hash` 仍永不回显），自定义源凭据
+继续脱敏。密钥缺失、损坏或 GCM 校验失败时返回空串并只记录错误类型，不把凭据写入
+日志。
 
 `node/data-sources.mjs` 只读取 `hub_settings.json`、`connections_state.json` 和
 可选 `IVYEA_HOME/mcp.json` 的 `mcpServers` 名称。它复制五家内置数据源、custom
@@ -61,8 +60,9 @@ env、command 或任何密钥，也不执行 MCP command、外部 HTTP 请求或
 
 只读切片之外的路径继续沿用现有 sidecar 或无 sidecar 503：
 
-- `PATCH /api/settings`、`/api/settings/*` 的写入、探测、Feishu/Amazon/model
-  catalog、self-check 和 health；
+- `/api/settings/*` 的探测、写入动作、Feishu/Amazon/model catalog、self-check
+  和 health；精确的 `PATCH /api/settings` 已由 Node 接管核心文件持久化，但 Python
+  patch 的 Hermes/IvyeaAgent/SIF/Feishu 旁路副作用仍走 FastAPI；
 - `GET /api/connections`、source-health 和连接检查；
 - `POST/DELETE /api/data-sources/*` 的保存、删除、probe、autoconfig、remap、test
   和 OAuth；
@@ -81,10 +81,12 @@ sidecar 的写路径没有被静默删除，也不会在 Node 中产生半套配
   configured surface、未登录 401、非法 surface 400，以及 write/probe 继续转发
   sidecar。
 - Node 与 FastAPI 并行运行时仍必须共享 `IVYEA_OPS_DATA_DIR`、session secret、
-  admin hash、`users.sqlite3` 和 `hub_settings.json`。在 AES-GCM、settings 写入、
-  备份恢复和 OAuth 迁移完成前，不允许两个进程无协调地写同一配置文件。
+  admin hash、`users.sqlite3`、`hub_settings.json` 和 `.master.key`。Node 的核心
+  PATCH 使用临时文件 + 原子 rename，不写入 users SQLite transaction；两个进程仍不
+  能无协调地写不同数据目录或同时执行 settings side effects。
 - OAuth 数据源在 Node 只读 slice 中不读取 Python 的加密 OAuth token 状态；需要
   登录授权的源保持 `没登录授权` 的保守状态，实际 OAuth 入口继续由 FastAPI 提供。
-- 这一 ADR 只标记阶段二的只读切片完成，阶段二整体仍是进行中；管理员权限目录、
-  master key、迁移/备份、写入和主动探测仍是后续工作。阶段三继续迁移供应商只读
-  适配器、店铺基础数据和报告原语。
+- 这一 ADR 标记阶段二只读切片和本轮 settings 核心写入增量的边界，阶段二整体仍是
+  进行中；管理员权限目录、备份恢复、主动探测、data-source writes/OAuth 和 Python
+  settings side effects 仍未迁移。下一阶段继续迁移供应商只读适配器、店铺基础数据
+  和报告原语。

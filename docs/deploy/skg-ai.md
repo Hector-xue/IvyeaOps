@@ -9,19 +9,24 @@ SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
 `skg.deploy.json` declares the same host, dynamic port, readiness path, one
 ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
-This is a staged full Node.js migration. The Node image now contains two local
+This is a staged full Node.js migration. The Node image now contains three local
 business slices:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
   `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
 - phase two read slice: `GET /api/settings`, `GET /api/connections/sources`,
-  `GET /api/data-sources`, and `GET /api/data-sources/configured`.
+  `GET /api/data-sources`, and `GET /api/data-sources/configured`;
+- phase three settings core: admin-only `PATCH /api/settings`, Python-compatible
+  AES-256-GCM key handling, atomic file persistence, retired-slot preservation,
+  and the one-time `models_migrated` startup migration.
 
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
-reads, and local data-source catalog reads. It cannot provide setup status,
-user-management approval, settings writes, active source probing, reports, store
-data, agents, terminal, media, or other unmigrated business APIs by itself.
+reads, the local data-source catalog, and the core settings file write. It
+cannot provide setup status, user-management approval, settings probes/actions,
+Hermes/IvyeaAgent/SIF/Feishu settings side effects, active source probing,
+data-source writes/OAuth, reports, store data, agents, terminal, media, or
+other unmigrated business APIs by itself.
 
 ## Node version and storage prerequisites
 
@@ -47,21 +52,33 @@ The shared Node SQLite boundary sets `journal_mode=WAL` and
 `BEGIN IMMEDIATE`. This boundary is shared by authentication and is the required
 entry point for later migrations and backup work.
 
-## Settings read compatibility
+## Settings compatibility and core write
 
 `GET /api/settings` keeps the Python response shape `{settings, secret_keys}`.
-The Node read module copies the Python `hub_settings` contract: 127 known default
-keys, 36 environment fallbacks, known-key filtering, and stored value → env value
-→ default precedence. `models_migrated` and `lingxing_accounts` remain excluded.
+The Node settings module copies the Python `hub_settings` contract: 127 known
+default keys, 36 environment fallbacks, known-key filtering, and stored value →
+env value → default precedence. `models_migrated` and `lingxing_accounts` remain
+excluded. Settings/data-source GET routes and `PATCH /api/settings` require an
+admin session; missing sessions return `401` and an authenticated non-admin
+returns `403` with `需要管理员权限`. `GET /api/connections/sources` requires
+only a valid login.
 
-Node does not yet implement the Python `data/.master.key` AES-256-GCM decryptor.
-An `enc:v1:` value is therefore returned as an empty value rather than ciphertext;
-`password_hash` is always empty in the UI response. Legacy non-encrypted values
-remain readable for compatibility. `custom_data_sources` is returned with
-`auth.value` and header values cleared and `value_set` / `headers_set` markers.
-Configured detection uses raw presence for encrypted values so a stored credential
-is not silently treated as absent. This can differ from Python when its master
-key is missing and is a documented phase-two boundary until key migration lands.
+Node implements the Python `data/.master.key` AES-256-GCM contract. The key is a
+32-byte URL-safe base64 value at `data/.master.key`, created with mode `0600`;
+`enc:v1:` stores a 12-byte random nonce, ciphertext, and 16-byte GCM tag in
+padded URL-safe base64. Empty strings stay empty, already encrypted values stay
+unchanged, legacy plaintext remains readable, and decryption failures fail
+closed to an empty string. A legacy secret is upgraded to `enc:v1:` on the next
+save. Backups must include `.master.key` together with `hub_settings.json`.
+
+`PATCH /api/settings` validates the `{settings: object}` shape, filters unknown
+keys, preserves retired settings for rollback, and writes
+`hub_settings.json.tmp` before an atomic rename. Its response is the same
+`{settings, secret_keys}` shape and never exposes `password_hash`; custom source
+credentials remain redacted. This local route replaces only core persistence.
+Hermes/IvyeaAgent model sync, SIF autoconfiguration, Feishu synchronization,
+settings probes/actions, admin user management, backup/restore, and all data
+source writes/OAuth remain FastAPI compatibility paths.
 
 ## What the Node process serves in phase two
 
@@ -75,8 +92,9 @@ With no sidecar, these routes are handled locally after authentication:
 | `GET /api/auth/me` | Revalidates the cookie and active registered-user row |
 | `GET /api/auth/verify` | Returns `204` for a valid session |
 | `GET /api/health` | Returns the local SKG readiness response |
-| `GET /api/settings` | Returns the redacted settings response and secret-key names |
-| `GET /api/connections/sources` | Returns the built-in/custom source catalog from local cache files; `checking` is always `[]` |
+| `GET /api/settings` | Admin-only redacted settings response and secret-key names |
+| `PATCH /api/settings` | Admin-only core settings persistence with AES-GCM and atomic rename; Python side effects remain sidecar paths |
+| `GET /api/connections/sources` | Login-only built-in/custom source catalog from local cache files; `checking` is always `[]` |
 | `GET /api/data-sources` | Returns redacted custom-source registrations, capabilities, surfaces, and requirements |
 | `GET /api/data-sources/configured` | Returns configured Sorftime/SellerSprite and capability-matching custom sources; invalid surface is `400` |
 
@@ -89,8 +107,9 @@ start the FastAPI stale-cache refresh.
 
 The following remain FastAPI paths in this phase:
 
-- `PATCH /api/settings`, all other `/api/settings/*` probes and actions, and
-  `/api/setup/status`;
+- all other `/api/settings/*` probes and actions, `/api/setup/status`, and the
+  Python side effects that follow a settings patch (Hermes, IvyeaAgent, SIF, and
+  Feishu synchronization);
 - `GET /api/connections`, source-health, and connection checks;
 - `POST`/`DELETE /api/data-sources/*`, including save, delete, probe, autoconfig,
   remap, test, and OAuth;

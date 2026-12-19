@@ -11,7 +11,7 @@
 
 副本现在可以按 SKG AI 的 `node-server-dockerfile-v1` 契约构建和启动。根目录 `Dockerfile` 运行 `node node/server.mjs`；服务监听 `HOST=0.0.0.0` 和平台注入的 `PORT`，`GET /api/health` 独立返回 `{ "status": "ok" }`，并托管现有 Vite SPA。
 
-**全量 Node.js 迁移尚未完成，但阶段一和阶段二已经形成真实业务切片。** Node 现在本地处理基础认证五个入口：`POST /api/auth/login`、`POST /api/auth/register`、`POST /api/auth/logout`、`GET /api/auth/me` 和 `GET /api/auth/verify`，以及四个只读入口：`GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources` 和 `GET /api/data-sources/configured`。第二阶段还接入共享 SQLite boundary，复制 127 个 settings 默认键和 36 个环境映射，并对 `enc:v1:`、password hash 和自定义源凭据做安全脱敏；未迁移的 API 仍由可选 `IVYEA_OPS_BACKEND_URL` sidecar 代理，缺少 sidecar 时返回带诊断信息的 503。当前 15 个 Node 单元/集成契约测试固定了这两个切片的边界，不能把阶段性 Node 入口解释为全量业务已 Node 化。
+**全量 Node.js 迁移尚未完成，但阶段一、阶段二只读和本轮第三阶段 settings 核心切片已经形成真实业务边界。** Node 现在本地处理基础认证五个入口：`POST /api/auth/login`、`POST /api/auth/register`、`POST /api/auth/logout`、`GET /api/auth/me` 和 `GET /api/auth/verify`；四个 settings/data-source 读取入口：`GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources` 和 `GET /api/data-sources/configured`；以及管理员专用的 `PATCH /api/settings` 核心文件持久化。Node 复用共享 SQLite boundary，复制 127 个 settings 默认键和 36 个环境映射，实现 Python 兼容的 `enc:v1:` AES-256-GCM、0600 主密钥、明文兼容、retired 槽保留、`models_migrated` 一次性迁移和临时文件原子替换；未迁移 API 仍由可选 `IVYEA_OPS_BACKEND_URL` sidecar 代理，缺少 sidecar 时返回带诊断信息的 503。当前 21 个 Node 单元/集成契约测试固定了这些边界，不能把阶段性 Node 入口解释为全量业务已 Node 化。
 
 ## 阶段一入口清单
 
@@ -30,20 +30,20 @@
 - `server/app/main.py` 注册的其余 REST、SSE 和 WebSocket：Amazon、广告、监控、技能、MCP、知识库、Listing、图片翻译、终端、agents、IvyeaAgent、深度分析、选品、领星、店铺、ASIN、收件箱、预览、媒体、邮件、自动化、Bot、BI、市场、打法、洞察、首页、assistant，以及裸 `/api` 下的 settings、data-sources、projects、git、connections、help 等。
 - Python 启动器、迁移/备份脚本、cron 告警、systemd/nginx、桌面和 Windows ConPTY 入口。
 
-Node 与 sidecar 并存时，五个本地认证入口和四个阶段二只读 GET 入口优先于代理；两边必须共享稳定的 `IVYEA_OPS_SECRET`、`IVYEA_OPS_USER`、`IVYEA_OPS_PASSWORD_HASH`、`IVYEA_OPS_DATA_DIR/users.sqlite3`、`hub_settings.json` 和 `connections_state.json`。`users.sqlite3` 使用 WAL，数据目录必须是持久且支持 SQLite 锁的共享文件系统；SKG 元数据声明的 ephemeral storage 只适合 smoke deployment。
+Node 与 sidecar 并存时，五个本地认证入口、四个 settings/data-source GET 入口和管理员 settings 核心 PATCH 优先于代理；两边必须共享稳定的 `IVYEA_OPS_SECRET`、`IVYEA_OPS_USER`、`IVYEA_OPS_PASSWORD_HASH`、`IVYEA_OPS_DATA_DIR/users.sqlite3`、`hub_settings.json`、`connections_state.json` 和 `.master.key`。`users.sqlite3` 使用 WAL，数据目录必须是持久且支持 SQLite 锁的共享文件系统；SKG 元数据声明的 ephemeral storage 只适合 smoke deployment。
 
-## 阶段二只读切片
+## 阶段二只读与第三阶段 settings 核心写入切片
 
 ### 已由 Node 替代
 
-- `GET /api/settings`：返回 `{settings, secret_keys}`，复用 Python 的 127 个 known defaults 和 36 个 env fallback；排除内部键，屏蔽 `enc:v1:` / `password_hash`，脱敏自定义数据源凭据。
-- `GET /api/connections/sources`：从本地 settings、`connections_state.json` 和可选 `IVYEA_HOME/mcp.json` 读取五家内置源与自定义源 catalog，返回状态和 agent 路由；Node 不启动 stale refresh，因此 `checking=[]`。
-- `GET /api/data-sources`：返回脱敏 custom source、capabilities、surfaces、surface requirements 和 `custom:` 前缀。
-- `GET /api/data-sources/configured`：按 `market` / `playbook` / `home` 过滤已配置的内置 Sorftime/卖家精灵和具备对应 capability 的 custom source；非法 surface 返回 400。
+- `GET /api/settings`：返回 `{settings, secret_keys}`，复用 Python 的 127 个 known defaults 和 36 个 env fallback；认证后的 secret 按 Python 契约解密，排除内部键，`password_hash` 永不回显，自定义数据源凭据继续脱敏。
+- `GET /api/connections/sources`：从本地 settings、`connections_state.json` 和可选 `IVYEA_HOME/mcp.json` 读取五家内置源与自定义源 catalog，返回状态和 agent 路由；Node 不启动 stale refresh，因此 `checking=[]`；只要求登录。
+- `GET /api/data-sources`、`GET /api/data-sources/configured`：返回脱敏 custom source、capabilities、surfaces、surface requirements 和 `custom:` 前缀；settings/data-source 管理 GET 要求 admin，非法 surface 返回 400。
+- `PATCH /api/settings`：要求 admin 和允许的 Origin，验证 `{settings: object}`，过滤未知键，按 Python `enc:v1:` AES-GCM 加密 secret，保留 retired 旧槽，执行一次 `models_migrated` 迁移，并以临时文件 + 原子 rename 保存。
 
 ### 仍由 FastAPI 提供
 
-`PATCH /api/settings`、settings 探测/健康/Feishu/Amazon/model-catalog 等入口、`GET /api/connections` 本体和 source-health、数据源保存/删除/probe/autoconfig/remap/test/OAuth 都继续走 FastAPI。Node 阶段二不实现 AES-GCM 解密、settings 写入、OAuth 状态、主动探测或 background refresh；非 GET 请求不会被本地 read handler 静默截断。
+settings 的探测/健康/Feishu/Amazon/model-catalog/self-check/action、Python patch 的 Hermes/IvyeaAgent/SIF/Feishu 旁路副作用、`GET /api/connections` 本体和 source-health、数据源保存/删除/probe/autoconfig/remap/test/OAuth 都继续走 FastAPI。Node 不启动 OAuth、主动探测或 background refresh；只有精确的核心 PATCH 被本地处理，其它 `/api/settings/*` 和非迁移请求不会被本地 handler 静默截断。
 
 ## 分阶段迁移清单
 
@@ -51,7 +51,7 @@ Node 与 sidecar 并存时，五个本地认证入口和四个阶段二只读 GE
 
 ## 全量 Node.js 复核：仍依赖 Python 的生产路径
 
-本轮复核的结论是：阶段一认证和阶段二四个只读 GET 入口已经脱离 Python，可在没有 `IVYEA_OPS_BACKEND_URL` 时完成管理员登录、注册、退出、会话校验、settings 读取和本地数据源目录读取；管理员用户管理、setup、settings 写入、数据源写入/探测、connections refresh、报告、店铺、智能体、终端和文件 API 仍依赖 Python/FastAPI。配置 sidecar 后，除九个本地业务入口外的请求实际进入 FastAPI。当前不能确认“业务运行路径不再依赖 Python”，全量迁移仍需按 ADR-0089/0090 的阶段和验收标准推进。
+本轮复核的结论是：阶段一认证、阶段二四个只读 GET 入口和第三阶段 settings 核心 PATCH 已经脱离 Python，可在没有 `IVYEA_OPS_BACKEND_URL` 时完成管理员登录、注册、退出、会话校验、settings 读取、管理员 settings 写入和本地数据源目录读取；管理员用户管理、setup、Python settings 外部同步副作用、settings probes/actions、数据源写入/探测、connections refresh、报告、店铺、智能体、终端和文件 API 仍依赖 Python/FastAPI。配置 sidecar 后，除十个本地业务入口外的请求实际进入 FastAPI。当前不能确认“业务运行路径不再依赖 Python”，全量迁移仍需按 ADR-0089/0090/0091 的阶段和验收标准推进。
 
 ### 入口、启动和部署文件
 
@@ -101,7 +101,7 @@ Node 与 sidecar 并存时，五个本地认证入口和四个阶段二只读 GE
 
 | 入口 | 用途 | 迁移后的处理 |
 |---|---|---|
-| `node/server.mjs` + `node/auth.mjs` + `node/sqlite.mjs` + `node/config.mjs` + `node/data-sources.mjs` | SKG Node runtime | 新增；静态 SPA、健康探针、五个阶段一认证入口、四个阶段二只读入口、共享 SQLite boundary、REST/SSE/WS sidecar 代理 |
+| `node/server.mjs` + `node/auth.mjs` + `node/sqlite.mjs` + `node/config.mjs` + `node/data-sources.mjs` + `node/settings.mjs` | SKG Node runtime | 新增；静态 SPA、健康探针、五个阶段一认证入口、四个 settings/data-source 读取入口、管理员 settings 核心 PATCH、AES-GCM/迁移、共享 SQLite boundary、REST/SSE/WS sidecar 代理 |
 | `server/app/main.py` | 完整 FastAPI 应用 | 保留；注册全部 `/api/*` 路由、初始化 SQLite/后台任务并托管 `client/dist` |
 | `server/ivyeaops_server.py` | PyInstaller / 桌面 launcher | 保留；支持 `agent-serve`、桌面运行和端口探测 |
 | `scripts/start.sh` | Linux/macOS 完整服务 | 保留；要求 `server/.venv/bin/python` 并启动 FastAPI |
@@ -119,7 +119,7 @@ Node 与 sidecar 并存时，五个本地认证入口和四个阶段二只读 GE
 
 完整业务的 `server/requirements.txt` 仍包含 FastAPI 0.128.8、uvicorn 0.39.0、httpx、python-dotenv、itsdangerous、bcrypt、pydantic、psutil、feedparser、markdown、openpyxl、python-pptx、imageio-ffmpeg、pypdf、psd-tools、Pillow、python-multipart、pyte、cryptography，以及 Windows-only 的 pywinpty；Python 3.9 兼容路径还使用 eval_type_backport 和 tomli。
 
-完整运行还依赖 IvyeaAgent、SQLite、文件系统、PTY / shell、浏览器或 CLI agent、ffmpeg（视频处理）和传统部署中的 nginx、curl、git。Node 阶段一和二使用 Node 22.5+ 的 `node:sqlite` 与锁定的 `bcryptjs`；阶段二只读切片之外的业务依赖仍未复制或迁移到 Node runtime。
+完整运行还依赖 IvyeaAgent、SQLite、文件系统、PTY / shell、浏览器或 CLI agent、ffmpeg（视频处理）和传统部署中的 nginx、curl、git。Node 阶段一至本轮 settings 切片使用 Node 22.5+ 的 `node:sqlite`、原生 crypto 与锁定的 `bcryptjs`；未迁移的业务依赖仍未复制或迁移到 Node runtime。
 
 ## 数据库、文件存储和外部服务
 
@@ -135,15 +135,16 @@ Node 与 sidecar 并存时，五个本地认证入口和四个阶段二只读 GE
 - `pnpm-lock.yaml`：锁定 `bcryptjs@3.0.3`；前端继续由现有公共 registry 的 `client/package-lock.json` 锁定。
 - `node/auth.mjs`：阶段一认证服务；兼容 users SQLite、bcrypt、itsdangerous 会话、CSRF、限流和注册用户状态，并复用共享 SQLite boundary。
 - `node/sqlite.mjs`：集中 users schema、WAL、busy timeout、数据目录和事务边界。
-- `node/config.mjs`：复制并核对 127 个默认 settings 键和 36 个环境映射，提供只读加载、回退和密文/自定义源脱敏。
-- `node/data-sources.mjs`：提供四个阶段二只读 GET 路径所需的 settings、source catalog、custom source 和 MCP 名称读取，不出网、不执行命令。
-- `node/server.mjs`：Node edge 在通用 sidecar proxy 前优先处理阶段一认证和阶段二四个只读入口，保留 health、静态文件安全路径检查、SPA fallback、API 503、HTTP proxy 和 WebSocket tunnel。
-- `node/server.test.mjs`：15 个无外部服务单元/集成契约测试，覆盖固定会话向量、认证闭环、SQLite schema/WAL/transaction、settings redaction、catalog/cache/agent route、configured surface、CSRF/限流、URL/health/static、HTTP/WS 503 和写/探测 sidecar proxy。
+- `node/config.mjs`：复制并核对 127 个默认 settings 键和 36 个环境映射，提供 AES-256-GCM、0600 主密钥、明文兼容、原子保存、retired preservation 和一次性 settings migration。
+- `node/data-sources.mjs`：提供四个 settings/data-source GET 路径所需的 settings、source catalog、custom source 和 MCP 名称读取，不出网、不执行命令，并执行对应 admin/login 权限检查。
+- `node/settings.mjs`：只接管精确 `PATCH /api/settings` 的核心文件持久化、请求校验、Origin/admin gate 和兼容响应；其它 settings action/probe 继续走 sidecar。
+- `node/server.mjs`：Node edge 在通用 sidecar proxy 前优先处理阶段一认证、四个读取入口、核心 settings PATCH 和 startup migration，保留 health、静态文件安全路径检查、SPA fallback、API 503、HTTP proxy 和 WebSocket tunnel。
+- `node/server.test.mjs`：21 个无外部服务单元/集成契约测试，覆盖固定会话向量、认证闭环、SQLite schema/WAL/transaction、Python AES-GCM vector、密钥失败关闭、原子写失败保护、retired/migration、settings redaction、admin/Origin/错误码、catalog/cache/agent route、configured surface、HTTP/WS 503 和写/探测 sidecar proxy。
 - `Dockerfile`：SKG Node 22 multi-stage build 复制生产 `node_modules`，使用动态 `PORT` 和本地 healthcheck。
 - `Dockerfile.fastapi`：保存迁移前 Python Dockerfile 的逐字副本。
 - `docker-compose.yml`：原 Compose 明确指定 `Dockerfile.fastapi`。
 - `skg.deploy.json`：声明 SKG profile、`0.0.0.0`、动态 `PORT`、`/api/health`、ephemeral 和单副本。
-- `COOLIFY.md`、`docs/deploy/skg-ai.md`、`docs/CONFIG.md`：运行命令、Node 22.5+ / node:sqlite 前提、共享 data/secret/hash、settings/data-source 只读 slice、sidecar 配置和能力边界。
+- `COOLIFY.md`、`docs/deploy/skg-ai.md`、`docs/CONFIG.md`：运行命令、Node 22.5+ / node:sqlite 前提、共享 data/secret/hash/master key、settings/data-source 读写 slice、sidecar 配置和能力边界。
 - `docs/decisions/0087-skg-node-edge-and-python-sidecar.md`、`docs/decisions/0088-full-node-migration-blocker.md`、`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`、`docs/decisions/0090-node-phase-two-read-slice.md`、`docs/decisions/README.md`：记录迁移期间 edge/sidecar 兼容边界、进行中状态、阶段路线、阶段一认证和阶段二只读验收。
 - `README.md`、`CHANGELOG.md`：补充阶段一认证、阶段二 settings/data-source 只读能力、部署前提和用户可见变化。
 
@@ -180,19 +181,19 @@ bash scripts/start.sh
 | 命令 | 结果 |
 |---|---|
 | `pnpm install --frozen-lockfile --ignore-workspace` | 通过，pnpm 10.12.3 锁定安装完成 |
-| `pnpm test` | 通过，Node 单元/集成契约测试 15/15 |
-| `pnpm run lint` | 通过，`node --check` 覆盖 auth、config、data-sources、server、sqlite 和测试 |
+| `pnpm test` | 通过，Node 单元/集成契约测试 21/21 |
+| `pnpm run lint` | 通过，`node --check` 覆盖 auth、config、data-sources、server、settings、sqlite 和测试 |
 | `git diff --check` | 通过 |
 | `python3` 脚本化扫描 `server/` 生产代码 | 通过：629 个 Python 文件；排除 tests/evals 后 69 个路由文件、723 个路由装饰器、76 个 FastAPI 导入模块、32 个 `sqlite3` 模块、31 个 `httpx` 模块、25 个 `subprocess` 模块、3 个 `pty` 模块 |
-| `pnpm run typecheck` | 通过，现有 React/TypeScript 类型检查 |
-| `pnpm build` | 通过，本轮完成 `client` npm ci、`tsc -b`、Vite production build 和旧 asset prune；仅有既有 Browserslist、动态/静态 import、chunk size 与 npm audit warnings |
+| `pnpm run typecheck` | 通过，本轮实际运行 `tsc -b --noEmit`；仅有 npm 配置 warning |
+| `pnpm build` | 通过，本轮实际完成 `client` npm ci、`tsc -b`、Vite production build 和旧 asset prune；仅有既有 Browserslist、动态/静态 import、chunk size、npm 配置与 27 项 audit warnings |
 | `npm --prefix client run test:stats` | 通过（此前基线） |
 | `npm --prefix client run test:console-derive` | 通过（此前基线） |
-| `python3 -m compileall -q server` | 通过，后端源码语法编译完成 |
-| 真实隔离 Node 进程探针 | 通过：临时 `IVYEA_OPS_DATA_DIR`、bcrypt admin fixture 和 `IVYEA_HOME/mcp.json` 启动无 sidecar Node 进程；`GET /api/health -> 200`，admin `POST /api/auth/login -> 200`、`GET /api/auth/me -> 200`，未登录 settings -> 401，`GET /api/settings -> 200`（默认值、`enc:v1:`、password hash 和 custom source credentials 均脱敏），`GET /api/connections/sources -> 200`（`checking=[]`），`GET /api/data-sources -> 200`，`configured?surface=market -> 200`，非法 surface -> 400；全程只读临时 fixture，没有外部网络或生产写入 |
+| `python3 -m compileall -q server` | 通过，本轮实际完成后端源码语法编译 |
+| 真实隔离 Node 进程探针 | 通过：临时 `IVYEA_OPS_DATA_DIR` 启动无 sidecar Node 进程；health -> 200，admin login/read/PATCH -> 200，未登录 settings -> 401，`GET /api/connections/sources` -> 200，未迁移 `POST /api/data-sources/probe` -> 503；PATCH 后 secret 落盘为 `enc:v1:`，`.master.key` 模式为 600；全程只写临时 fixture，没有外部网络或生产写入 |
 | `docker build --file Dockerfile --tag ivyea-ops-skg-node:issue-138-phase1 .` | 环境阻塞：Docker CLI 可用，但 daemon `/Users/lijiashuo/.docker/run/docker.sock` 返回 HTTP 500 |
 | `npm --prefix client run test:session-url` | 未完成：默认 `google-chrome` 不在 PATH；改用 macOS Google Chrome 后，测试进程遇到 `CDP socket closed`。这是本机浏览器/CDP 环境问题，未修改测试或产品代码来掩盖它 |
-| `cd server && python3 -m pytest` | 未执行：当前 worktree 没有 `server/.venv`，系统 Python 没有 pytest；`python3 -m compileall` 已作为无依赖静态替代检查 |
+| `cd server && python3 -m pytest` | 阻塞：实际执行到 Python 3.14，但环境没有安装 `pytest`（`No module named pytest`）；`python3 -m compileall -q server` 已通过，未安装依赖时不伪称完整后端测试通过 |
 | `gh pr checks 187` | 当前无自动化 checks 报告；不能将“无 checks”记为通过 |
 | `orca linear search "138" --workspace all --limit 50 --json` | 阻塞：返回 `linear_not_connected`，本地未登录 Linear，报告已落档但无法直接回写事项 138 |
 
@@ -200,7 +201,7 @@ bash scripts/start.sh
 
 ## 遗留风险与处理方案
 
-1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地只读 GET；当前 SKG 方案仍需部署持久化 FastAPI sidecar 并设置 `IVYEA_OPS_BACKEND_URL` 才能使用其余业务。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md) 与 [ADR-0090](../decisions/0090-node-phase-two-read-slice.md)。
+1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段本轮替代 settings 核心 PATCH/AES/migration/admin gate；当前 SKG 方案仍需部署持久化 FastAPI sidecar 并设置 `IVYEA_OPS_BACKEND_URL` 才能使用其余业务和 Python settings side effects。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md) 与 [ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)。
 2. **SKG ephemeral 不适合保存运营状态。** 阶段一 Node auth 会写 `users.sqlite3`，所以 Node 与 sidecar 必须共享持久卷、会话 secret、管理员 hash 和 `hub_settings.json`；后续数据库、密钥、上传和报告仍需持久化，备份和恢复继续按阶段迁移。
 3. **Docker image 尚未在本机 daemon 中真正构建。** Docker daemon 返回 500；CI 或 SKG 首次部署应验证 Node 22.5+ 基础镜像、Corepack、`pnpm install`、前端 npm ci、`bcryptjs` production dependency 和 multi-stage copy。
 4. **浏览器 E2E 尚未完成。** 系统 Chrome 启动后 CDP socket 关闭；需要在带稳定 Chrome/Chromium 和 harness 端口的环境重跑，不能把结果当成 Node server 失败。

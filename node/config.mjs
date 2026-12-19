@@ -1,4 +1,12 @@
-import { readFileSync } from "node:fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { resolveDataDir } from "./sqlite.mjs";
 
@@ -16,6 +24,33 @@ export const SECRET_KEYS = Object.freeze([
   "vision_api_key",
   "mail_password",
 ]);
+
+// These keys remain on disk for rollback compatibility, but are no longer part
+// of the editable settings surface. The migration reads them before saving the
+// new slots, matching server/app/core/hub_settings.py::RETIRED.
+export const RETIRED_SETTINGS = Object.freeze({
+  apimart_key: "",
+  apimart_base: "",
+  text_ai_providers: "",
+  vision_ai_providers: "",
+  deepseek_api_key: "",
+  openai_api_key: "",
+  dashboard_url: "",
+  assistant_provider: "",
+  assistant_model: "",
+  assistant_vision_model: "",
+  assistant_api_key: "",
+  assistant_base_url: "",
+  hermes_provider: "",
+  hermes_model: "",
+  hermes_api_key: "",
+  hermes_base_url: "",
+  hermes_fallback_provider: "",
+  hermes_fallback_model: "",
+  hermes_fallback_api_key: "",
+  hermes_fallback_base_url: "",
+  audit_default_runner: "",
+});
 
 // Keep this list aligned with server/app/core/hub_settings.py. The Node read
 // path intentionally owns a copy so it can run without importing Python.
@@ -189,19 +224,147 @@ export const ENV_MAP = Object.freeze({
 });
 
 export const SETTINGS_PATH = "hub_settings.json";
+export const MASTER_KEY_PATH = ".master.key";
 export const SECRET_PREFIX = "enc:v1:";
+export const AES_KEY_BYTES = 32;
+export const AES_NONCE_BYTES = 12;
+export const AES_TAG_BYTES = 16;
+export const FLAG = "models_migrated";
+
+function dataDirFrom(options) {
+  if (options && typeof options === "object" && !Buffer.isBuffer(options)) {
+    return resolveDataDir(options.dataDir);
+  }
+  return resolveDataDir(options);
+}
+
+function base64UrlEncodePadded(value) {
+  return Buffer.from(value)
+    .toString("base64")
+    .replaceAll("+", "-")
+    .replaceAll("/", "_");
+}
+
+function base64UrlDecode(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]*={0,2}$/.test(value)) return null;
+  const unpadded = value.replace(/=+$/, "");
+  if (unpadded.length % 4 === 1) return null;
+  const padded = unpadded + "=".repeat((4 - (unpadded.length % 4)) % 4);
+  try {
+    return Buffer.from(padded.replaceAll("-", "+").replaceAll("_", "/"), "base64");
+  } catch {
+    return null;
+  }
+}
+
+const SECRET_HINT = /(key|secret|token|password|passwd|credential|cookie)/i;
+const NOT_SECRET_KEYS = new Set(["password_hash", "hermes_api_key_env", "skill_market_pubkey"]);
+
+export function isSecretKey(name) {
+  return !NOT_SECRET_KEYS.has(name) && SECRET_HINT.test(String(name || ""));
+}
 
 export function isEncrypted(value) {
   return typeof value === "string" && value.startsWith(SECRET_PREFIX);
 }
 
+function masterKeyPath(dataDir) {
+  return join(dataDirFrom(dataDir), MASTER_KEY_PATH);
+}
+
+function readMasterKey(path) {
+  const encoded = readFileSync(path, "utf8").trim();
+  const key = base64UrlDecode(encoded);
+  if (!key || key.length !== AES_KEY_BYTES) {
+    throw new Error(`主密钥长度不对：${path}`);
+  }
+  return key;
+}
+
+/** Read the Python-compatible base64 master key, creating it on first use. */
+export function masterKey(options = {}) {
+  const dataDir = dataDirFrom(options);
+  const path = masterKeyPath(dataDir);
+  try {
+    return readMasterKey(path);
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+
+  mkdirSync(dataDir, { recursive: true });
+  const key = randomBytes(AES_KEY_BYTES);
+  let fd;
+  try {
+    // O_EXCL plus mode 0600 matches Python's os.open(..., O_CREAT|O_EXCL, 0o600).
+    fd = openSync(path, "wx", 0o600);
+    writeFileSync(fd, base64UrlEncodePadded(key), "ascii");
+    closeSync(fd);
+    return key;
+  } catch (error) {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch {}
+    }
+    // Another process may have created the key between the read and create.
+    if (error?.code === "EEXIST") return readMasterKey(path);
+    throw error;
+  }
+}
+
+export function encrypt(plaintext, options = {}) {
+  if (typeof plaintext !== "string" || plaintext === "") return plaintext;
+  if (isEncrypted(plaintext)) return plaintext;
+  const nonce = randomBytes(AES_NONCE_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", masterKey(options), nonce);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
+  return SECRET_PREFIX + base64UrlEncodePadded(Buffer.concat([nonce, ciphertext, cipher.getAuthTag()]));
+}
+
+export function decrypt(value, options = {}) {
+  if (!isEncrypted(value)) return value;
+  try {
+    const raw = base64UrlDecode(value.slice(SECRET_PREFIX.length));
+    if (!raw || raw.length < AES_NONCE_BYTES + AES_TAG_BYTES) throw new Error("密文格式不正确");
+    const nonce = raw.subarray(0, AES_NONCE_BYTES);
+    const tag = raw.subarray(raw.length - AES_TAG_BYTES);
+    const ciphertext = raw.subarray(AES_NONCE_BYTES, raw.length - AES_TAG_BYTES);
+    const decipher = createDecipheriv("aes-256-gcm", masterKey(options), nonce);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  } catch (error) {
+    // Do not include the setting name or value in the warning: this is a
+    // deliberate fail-closed path for a missing/corrupt key or tampering.
+    console.warn(`[ivyea-ops-node] settings decrypt failed: ${error?.name || "Error"}`);
+    return "";
+  }
+}
+
+export function encryptMapping(data, options = {}) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [
+    key,
+    isSecretKey(key) && typeof value === "string" ? encrypt(value, options) : value,
+  ]));
+}
+
+export function decryptMapping(data, options = {}) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [
+    key,
+    typeof value === "string" ? decrypt(value, options) : value,
+  ]));
+}
+
 export function readSettingsFile(dataDir = resolveDataDir()) {
   try {
-    const value = JSON.parse(readFileSync(join(resolveDataDir(dataDir), SETTINGS_PATH), "utf8"));
+    const value = JSON.parse(readFileSync(join(dataDirFrom(dataDir), SETTINGS_PATH), "utf8"));
     return value && typeof value === "object" && !Array.isArray(value) ? value : {};
   } catch {
     return {};
   }
+}
+
+export function readDecryptedSettingsFile(dataDir = resolveDataDir()) {
+  return decryptMapping(readSettingsFile(dataDir), { dataDir });
 }
 
 function envValue(key, env, defaults) {
@@ -217,7 +380,7 @@ function envValue(key, env, defaults) {
 }
 
 export function getSetting(key, { dataDir = resolveDataDir(), env = process.env, defaultValue } = {}) {
-  const stored = readSettingsFile(dataDir);
+  const stored = readDecryptedSettingsFile(dataDir);
   const value = stored[key];
   if (value !== undefined && value !== null && value !== "") return value;
   const fromEnv = envValue(key, env, DEFAULT_SETTINGS);
@@ -226,7 +389,7 @@ export function getSetting(key, { dataDir = resolveDataDir(), env = process.env,
 }
 
 export function loadSettings({ dataDir = resolveDataDir() } = {}) {
-  const stored = readSettingsFile(dataDir);
+  const stored = readDecryptedSettingsFile(dataDir);
   const result = { ...DEFAULT_SETTINGS };
   for (const key of Object.keys(DEFAULT_SETTINGS)) {
     if (Object.hasOwn(stored, key)) result[key] = stored[key];
@@ -254,17 +417,13 @@ function redactCustomDataSources(value) {
 }
 
 export function visibleSettings({ dataDir = resolveDataDir() } = {}) {
-  const stored = readSettingsFile(dataDir);
   const settings = loadSettings({ dataDir });
-  // The Python endpoint decrypts values before returning them. Node deliberately
-  // does not implement AES-GCM in this read slice: an enc:v1 value becomes an
-  // empty input instead of leaking ciphertext. Legacy plaintext remains readable
-  // for compatibility, except password_hash which is never a UI setting.
-  for (const key of Object.keys(settings)) {
-    if (key === "password_hash" || isEncrypted(stored[key])) settings[key] = "";
-  }
-  if (Object.hasOwn(stored, "custom_data_sources")) {
-    settings.custom_data_sources = redactCustomDataSources(stored.custom_data_sources);
+  // Keep the existing Node safety boundary for the bcrypt administrator hash.
+  // Other secret settings are intentionally decrypted here, matching Python's
+  // authenticated /api/settings response and the frontend SecretInput contract.
+  settings.password_hash = "";
+  if (Object.hasOwn(settings, "custom_data_sources")) {
+    settings.custom_data_sources = redactCustomDataSources(settings.custom_data_sources);
   }
   delete settings.models_migrated;
   delete settings.lingxing_accounts;
@@ -278,4 +437,148 @@ export function settingsResponse(options = {}) {
 export function configuredValue(key, options = {}) {
   const value = getSetting(key, options);
   return typeof value === "string" ? value.trim() : Boolean(value);
+}
+
+function settingsPath(dataDir) {
+  return join(dataDirFrom(dataDir), SETTINGS_PATH);
+}
+
+function atomicWriteJson(path, value) {
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2), "utf8");
+  renameSync(tmp, path);
+}
+
+export function saveSettings(updates, options = {}) {
+  if (!updates || typeof updates !== "object" || Array.isArray(updates)) {
+    throw new TypeError("settings must be an object");
+  }
+  const dataDir = dataDirFrom(options);
+  mkdirSync(dataDir, { recursive: true });
+  const current = loadSettings({ dataDir });
+  for (const [key, value] of Object.entries(updates)) {
+    if (Object.hasOwn(DEFAULT_SETTINGS, key)) current[key] = value;
+  }
+  const raw = readSettingsFile(dataDir);
+  const kept = Object.fromEntries(Object.entries(raw).filter(([key]) => Object.hasOwn(RETIRED_SETTINGS, key)));
+  atomicWriteJson(settingsPath(dataDir), encryptMapping({ ...kept, ...current }, { dataDir }));
+  return current;
+}
+
+export function decryptSettingsFileInPlace(options = {}) {
+  const dataDir = dataDirFrom(options);
+  const path = settingsPath(dataDir);
+  const raw = readSettingsFile(dataDir);
+  let changed = 0;
+  const decrypted = Object.fromEntries(Object.entries(raw).map(([key, value]) => {
+    if (!isEncrypted(value)) return [key, value];
+    changed += 1;
+    return [key, decrypt(value, { dataDir })];
+  }));
+  if (changed) atomicWriteJson(path, decrypted);
+  return changed;
+}
+
+function settingString(config, key) {
+  return String(config?.[key] ?? "").trim();
+}
+
+export function planSettingsMigration(config) {
+  const out = {};
+  if (!settingString(config, "image_base_url")) {
+    if (settingString(config, "image_api_key") || settingString(config, "apimart_key")) {
+      out.image_base_url = settingString(config, "apimart_base") || "https://api.apimart.ai/v1";
+      out.image_api_key = settingString(config, "image_api_key") || settingString(config, "apimart_key");
+      out.image_model = settingString(config, "image_model") || "gpt-image-2";
+    }
+  } else if (!settingString(config, "image_api_key") && settingString(config, "apimart_key")) {
+    out.image_api_key = settingString(config, "apimart_key");
+  }
+
+  if (!(settingString(config, "vision_api_key") && settingString(config, "vision_model"))) {
+    if (settingString(config, "assistant_api_key") && settingString(config, "assistant_vision_model")) {
+      Object.assign(out, {
+        vision_provider: settingString(config, "assistant_provider"),
+        vision_api_key: settingString(config, "assistant_api_key"),
+        vision_base_url: settingString(config, "assistant_base_url"),
+        vision_model: settingString(config, "assistant_vision_model"),
+      });
+    } else if (settingString(config, "openai_api_key")) {
+      Object.assign(out, {
+        vision_provider: "openai",
+        vision_api_key: settingString(config, "openai_api_key"),
+        vision_base_url: "",
+        vision_model: "gpt-4o",
+      });
+    } else if (
+      settingString(config, "assistant_api_key") &&
+      settingString(config, "assistant_model") &&
+      settingString(config, "assistant_provider") !== "deepseek" &&
+      (settingString(config, "assistant_provider") !== settingString(config, "ivyea_agent_provider") ||
+        settingString(config, "assistant_model") !== settingString(config, "ivyea_agent_model"))
+    ) {
+      Object.assign(out, {
+        vision_provider: settingString(config, "assistant_provider"),
+        vision_api_key: settingString(config, "assistant_api_key"),
+        vision_base_url: settingString(config, "assistant_base_url"),
+        vision_model: settingString(config, "assistant_model"),
+      });
+    }
+  }
+  return out;
+}
+
+export function brainCandidate(config) {
+  if (settingString(config, "ivyea_agent_provider") || settingString(config, "ivyea_agent_api_key")) return {};
+  if (settingString(config, "assistant_provider") && settingString(config, "assistant_api_key")) {
+    return {
+      ivyea_agent_provider: settingString(config, "assistant_provider"),
+      ivyea_agent_api_key: settingString(config, "assistant_api_key"),
+      ivyea_agent_model: settingString(config, "assistant_model"),
+      ivyea_agent_base_url: settingString(config, "assistant_base_url"),
+    };
+  }
+  if (settingString(config, "deepseek_api_key")) {
+    return {
+      ivyea_agent_provider: "deepseek",
+      ivyea_agent_api_key: settingString(config, "deepseek_api_key"),
+      ivyea_agent_model: "deepseek-flash",
+      ivyea_agent_base_url: "",
+    };
+  }
+  return {};
+}
+
+function legacySettings({ dataDir, env }) {
+  return Object.fromEntries(Object.entries(RETIRED_SETTINGS).map(([key, fallback]) => {
+    const value = getSetting(key, { dataDir, env, defaultValue: fallback });
+    return [key, value || fallback];
+  }));
+}
+
+/** Run the startup migration once; a failed write is warning-only and retries next boot. */
+export function runSettingsMigration(options = {}) {
+  const dataDir = dataDirFrom(options);
+  const env = options && typeof options === "object" ? (options.env || process.env) : process.env;
+  try {
+    if (loadSettings({ dataDir })[FLAG]) return false;
+    const config = { ...legacySettings({ dataDir, env }), ...loadSettings({ dataDir }) };
+    const migrated = planSettingsMigration(config);
+    saveSettings({ ...migrated, [FLAG]: true }, { dataDir });
+    return true;
+  } catch (error) {
+    console.warn(`[ivyea-ops-node] settings migration deferred: ${error?.name || "Error"}`);
+    return false;
+  }
+}
+
+export function adoptBrain(agentReady, options = {}) {
+  if (agentReady) return false;
+  const dataDir = dataDirFrom(options);
+  const env = options && typeof options === "object" ? (options.env || process.env) : process.env;
+  const config = { ...legacySettings({ dataDir, env }), ...loadSettings({ dataDir }) };
+  const candidate = brainCandidate(config);
+  if (!Object.keys(candidate).length) return false;
+  saveSettings(candidate, { dataDir });
+  return true;
 }

@@ -108,6 +108,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0088](./0088-full-node-migration-blocker.md) | 全量 Node.js 迁移不能在 edge 阶段宣称完成：记录生产路径、兼容风险，状态转为进行中并转入阶段路线 | 2026-12-19 |
 | [0089](./0089-node-migration-roadmap-and-auth-slice.md) | 全量 Node.js 分阶段迁移路线与第一、二阶段认证 / 只读业务切片，包含验收标准和兼容边界 | 2026-12-19 |
 | [0090](./0090-node-phase-two-read-slice.md) | 第二阶段 settings/config、SQLite 边界与只读数据源切片，明确密文、sidecar 和探测边界 | 2026-12-19 |
+| [0091](./0091-node-settings-core-write-and-crypto.md) | 第三阶段 settings 核心写入、AES-GCM、管理员权限与 Python 副作用边界 | 2026-12-19 |
 
 ## 模板
 

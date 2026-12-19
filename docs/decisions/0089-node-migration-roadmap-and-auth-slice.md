@@ -59,7 +59,7 @@ REST/WebSocket 路由装饰器、76 个 FastAPI 导入模块、32 个直接使�
   `IVYEA_OPS_SECRET`、`IVYEA_OPS_USER` 和 `IVYEA_OPS_PASSWORD_HASH`；SKG
   的 ephemeral storage 不能作为持久生产配置。
 
-### 阶段 2：设置/SQLite 边界与只读数据源切片（只读切片已完成，阶段仍进行中）
+### 阶段 2：设置/SQLite 边界与只读数据源切片（核心写入增量已完成，阶段仍进行中）
 
 - **已完成范围**：`node/sqlite.mjs` 统一 users schema、WAL、10 秒 busy timeout 和
   `BEGIN IMMEDIATE` 事务；`node/config.mjs` 读取 127 个已知 settings 键和 36 个环境
@@ -71,13 +71,9 @@ REST/WebSocket 路由装饰器、76 个 FastAPI 导入模块、32 个直接使�
 - **已验收**：临时 fixture 验证 settings shape/default/redaction、catalog 缓存状态和
   agent 路由、自定义源 capability/surface 过滤、WAL/事务/schema、未登录 401、非法
   surface 400，以及写入/探测请求继续转发 sidecar。
-- **仍待完成**：master key/AES-GCM、settings 写入、管理员改密/审批/权限目录、
-  `/api/setup/status`、`db_migrations.py`、WAL 备份恢复、数据源保存/删除/probe/
-  autoconfig/remap/test/OAuth 和主动健康检查。
-- **兼容边界**：Node 对 `enc:v1:` 只读值做安全屏蔽并按原始 presence 判断 configured，
-  不解密；`/api/connections/sources` 的 `checking` 固定为空；非 GET 写入口继续走
-  FastAPI 或无 sidecar 503。双栈稳定前不能让两个进程无协调写同一配置文件；保留
-  `Dockerfile.fastapi`、systemd/nginx 和 Python `scripts/migrate.py` 作为回滚路径。
+- **本轮已完成**：`node/config.mjs` 实现 Python 兼容的 AES-256-GCM、`data/.master.key` 0600 创建、明文兼容与 fail-closed 解密；`saveSettings()` 过滤 known keys、保留 retired keys，并以临时文件 + 原子 rename 写入；startup 执行一次 `models_migrated` 配置迁移；`PATCH /api/settings`、settings/data-source GET 加入 admin gate，`connections/sources` 保持 login-only。
+- **仍待完成**：管理员改密/审批/权限目录、`/api/setup/status`、`db_migrations.py`、WAL 备份恢复、数据源保存/删除/probe/autoconfig/remap/test/OAuth、主动健康检查，以及 Python `patch_settings()` 的 Hermes/IvyeaAgent/SIF/Feishu 旁路副作用迁移。
+- **兼容边界**：Node 只替代 settings 核心文件持久化，不冒充完整 Python patch；settings probes/actions、data-source writes/OAuth 和其它业务继续走 FastAPI 或无 sidecar 503。Node 与 FastAPI 共享写入时必须使用同一 `IVYEA_OPS_DATA_DIR/.master.key`，不能无协调地写不同数据目录；保留 `Dockerfile.fastapi`、systemd/nginx 和 Python `scripts/migrate.py` 作为回滚路径。
 
 ### 阶段 3：供应商只读适配器、店铺基础数据和报告原语
 
@@ -155,15 +151,17 @@ sidecar 的边界。
 
 ### 阶段二只读业务切片
 
-`node/sqlite.mjs`、`node/config.mjs` 和 `node/data-sources.mjs` 已落地共享 SQLite
-边界、settings 只读读取和数据源 catalog/configured 只读路径。`node/server.test.mjs`
-当前有 15 个测试，覆盖阶段一回归、WAL/事务/schema、settings 默认值和脱敏、
-connections cache/status/agent route、custom source capability/surface、未登录
-401、非法 surface 400，以及写入/探测继续走 sidecar。Node 与 Python 默认配置已逐键
+`node/sqlite.mjs`、`node/config.mjs`、`node/data-sources.mjs` 和 `node/settings.mjs`
+已落地共享 SQLite 边界、settings 读取、核心 PATCH 持久化和数据源目录路径。
+`node/server.test.mjs` 当前有 21 个测试，覆盖阶段一回归、WAL/事务/schema、AES-GCM
+跨语言向量、密钥失败关闭、主密钥权限、原子保存失败保护、retired 槽迁移、admin
+权限/Origin/错误码、settings redaction、connections cache/status/agent route、custom
+source capability/surface，以及写入/探测继续走 sidecar。Node 与 Python 默认配置已逐键
 核对：127 个 `_DEFAULTS` 和 36 个 `_ENV_MAP` 均一致。
 
-阶段二整体仍进行中：Node 还不解 `enc:v1:` AES-GCM，不写 settings，不执行数据源
-保存/删除/探测/autoconfig/remap/test/OAuth，不启动 connections background refresh，
-也没有替代 setup、管理员权限、备份恢复或其它业务入口。FastAPI 仍是阶段二剩余
-路径和阶段三至七的生产实现；PR、部署说明和 [ADR-0090](./0090-node-phase-two-read-slice.md)
-明确记录这个兼容边界。
+阶段二整体仍进行中：本轮完成 Node 的 settings 核心写入、AES-GCM、管理员权限和一次性
+迁移契约，但不执行数据源保存/删除/探测/autoconfig/remap/test/OAuth，不启动
+connections background refresh，也没有替代 setup、管理员管理、备份恢复或 Python
+settings patch 的外部副作用。FastAPI 仍是阶段二剩余路径和阶段三至七的生产实现；
+[ADR-0090](./0090-node-phase-two-read-slice.md) 与 [ADR-0091](./0091-node-settings-core-write-and-crypto.md)
+记录了这条边界。

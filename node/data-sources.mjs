@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
-import { configuredValue, getSetting, readSettingsFile, settingsResponse } from "./config.mjs";
+import { configuredValue, getSetting, readDecryptedSettingsFile, settingsResponse } from "./config.mjs";
 import { resolveDataDir } from "./sqlite.mjs";
 
 export const CUSTOM_PREFIX = "custom:";
@@ -139,7 +139,7 @@ function agentServerNames() {
 }
 
 function lingxingConfigured(dataDir) {
-  const stored = readSettingsFile(dataDir);
+  const stored = readDecryptedSettingsFile(dataDir);
   const primary = [stored.lingxing_openapi_host || "https://openapi.lingxing.com", stored.lingxing_openapi_appid, stored.lingxing_openapi_secret];
   if (primary.every((value) => Boolean(asString(value).trim()))) return true;
   const raw = stored.lingxing_accounts;
@@ -315,7 +315,8 @@ export async function handleReadRoute(request, response, pathname, { authService
   // FastAPI (or produce the explicit no-sidecar 503), never a local 405 shim.
   if (!LOCAL_READ_PATHS.has(pathname) || !authService || request.method !== "GET") return false;
   try {
-    authService.principal(request);
+    if (pathname === "/api/connections/sources") authService.principal(request);
+    else authService.requireAdmin(request);
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     if (pathname === "/api/settings") {
       sendJson(response, 200, settingsResponse({ dataDir }));

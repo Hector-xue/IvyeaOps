@@ -28,15 +28,17 @@ IvyeaOps 有两层配置。本文未列出的都是代码常量——没有其�
 `.env.example` 里列出的其他项（`IVYEA_OPS_HERMES_BIN`、`APIMART_KEY`…）都是
 **可选**的，仅当对应的 hub_settings.json 条目为空时作为兜底使用。
 
-SKG AI 的 Node 运行时从 Node 22.5+ 开始使用 `node:sqlite` 提供阶段一认证和阶段二只读业务切片。
+SKG AI 的 Node 运行时从 Node 22.5+ 开始使用 `node:sqlite` 提供阶段一认证、阶段二只读业务切片和本轮 settings 核心写入切片。
 Node 与并行运行的 FastAPI sidecar 必须共享稳定的 `IVYEA_OPS_SECRET`、
 `IVYEA_OPS_USER`、`IVYEA_OPS_PASSWORD_HASH` 和持久化 `IVYEA_OPS_DATA_DIR`，
-尤其是其中的 `users.sqlite3`、`hub_settings.json` 与 `connections_state.json`；否则 Node 登录态、管理员密码、
-settings 读取和 Python 管理员审批会各自落在不同状态上。
+尤其是其中的 `users.sqlite3`、`hub_settings.json`、`connections_state.json` 与 `data/.master.key`；否则 Node 登录态、管理员密码、
+settings 解密和 Python 管理员审批会各自落在不同状态上。
 
-阶段二由 Node 本地处理 `GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources` 和 `GET /api/data-sources/configured`。它复用共享 SQLite 的 WAL / 10 秒 busy timeout 边界，读取本地 settings、连接缓存和可选 `IVYEA_HOME/mcp.json` 的服务器名称，不出网、不执行 MCP command、不启动主动探测，`connections/sources` 的 `checking` 固定为空。
+Node 本地处理 `GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources`、`GET /api/data-sources/configured` 和精确的 `PATCH /api/settings`。settings 与 data-source 目录 GET、以及 PATCH 写入都要求管理员会话（未登录为 401，普通 active 用户为 403）；`GET /api/connections/sources` 只要求登录。Node 复用共享 SQLite 的 WAL / 10 秒 busy timeout 边界，读取本地 settings、连接缓存和可选 `IVYEA_HOME/mcp.json` 的服务器名称，不出网、不执行 MCP command、不启动主动探测，`connections/sources` 的 `checking` 固定为空。
 
-Node 当前不实现 Python `data/.master.key` 的 AES-256-GCM 解密：`enc:v1:` 配置在 settings 响应中被清空，`password_hash` 永不回显，自定义数据源的 auth/header 值也被脱敏；旧明文配置仍可读，configured 判断按原始值存在处理。settings 写入、权限/管理员管理、备份恢复、数据源保存/删除/probe/autoconfig/remap/test/OAuth 仍由 FastAPI 提供，见 ADR-0090。
+Node 已按 Python `server/app/core/secrets.py` 实现 `enc:v1:` AES-256-GCM：32 字节 URL-safe base64 主密钥保存在 `data/.master.key`，首次创建权限为 `0600`；密文使用 12 字节随机 nonce、ciphertext 和 16 字节 GCM tag。空字符串和旧明文保持兼容，解密失败 fail closed 为空串；旧明文在下一次保存时自动升级为密文。settings 通过 `hub_settings.json.tmp` 写入后原子 rename，保留 retired 旧槽并执行一次 `models_migrated` 配置迁移。备份或迁移数据目录必须同时带上 `.master.key`，否则凭据无法解密。
+
+本地 PATCH 只替代核心文件持久化和返回 `{settings, secret_keys}`；Hermes、IvyeaAgent、SIF 自动接入、飞书同步等 Python `patch_settings()` 旁路副作用仍由 FastAPI sidecar 提供。settings 探针/健康/Feishu/Amazon/model-catalog、管理员改密/审批、备份恢复，以及数据源保存/删除/probe/autoconfig/remap/test/OAuth 仍由 FastAPI 提供，见 ADR-0090 和 ADR-0091。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

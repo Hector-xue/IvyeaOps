@@ -397,6 +397,20 @@ export class AuthService {
     return this._principal(request);
   }
 
+  requireAdmin(request) {
+    const principal = this._principal(request);
+    if (String(principal.role || "").toLowerCase() !== "admin") {
+      throw new AuthError(403, "需要管理员权限");
+    }
+    return principal;
+  }
+
+  ensureOrigin(request) {
+    if (UNSAFE_METHODS.has(request.method) && !this._originAllowed(request)) {
+      throw new AuthError(403, "origin not allowed");
+    }
+  }
+
   _clientKey(request) {
     const forwarded = request.headers["x-forwarded-for"];
     const first = Array.isArray(forwarded) ? forwarded[0] : forwarded;
@@ -457,8 +471,11 @@ export class AuthService {
       writeEmpty(response, 204, { allow: "GET, POST, OPTIONS" });
       return true;
     }
-    if (UNSAFE_METHODS.has(request.method) && !this._originAllowed(request)) {
-      writeJson(response, 403, { detail: "origin not allowed" });
+    try {
+      this.ensureOrigin(request);
+    } catch (error) {
+      if (error instanceof AuthError) writeJson(response, error.status, { detail: error.detail });
+      else writeJson(response, 500, { detail: "认证服务内部错误" });
       return true;
     }
 
@@ -546,4 +563,4 @@ export class AuthService {
   }
 }
 
-export { AuthError, parseCookies, cookieHeader };
+export { AuthError, parseCookies, cookieHeader, readJson, writeJson };

@@ -5,27 +5,32 @@ process is the Node server in `node/server.mjs`, started with `node node/server.
 by the repository Dockerfile. The checked-in `skg.deploy.json` is the source of
 truth for readiness and runtime metadata.
 
-The Node 22 image currently provides two local migration slices:
+The Node 22 image currently provides three local migration slices:
 
 - phase-one authentication: `/api/auth/login`, `/api/auth/register`,
   `/api/auth/logout`, `/api/auth/me`, and `/api/auth/verify`;
 - phase-two reads: `/api/settings`, `/api/connections/sources`,
-  `/api/data-sources`, and `/api/data-sources/configured`.
+  `/api/data-sources`, and `/api/data-sources/configured`;
+- phase-three settings core: admin-only `PATCH /api/settings`, Python-compatible
+  AES-256-GCM encryption/decryption, atomic settings persistence, retired-slot
+  preservation, and the one-time `models_migrated` migration.
 
-The read slice uses the shared Node SQLite boundary, redacts settings and custom
-source credentials, reads the local connection cache, and never performs supplier
-probes or MCP commands. `checking` is empty because the Node path does not start
-the FastAPI background refresh. `enc:v1:` settings remain masked until the
-AES-GCM/key migration is implemented.
+The local settings/data-source GET routes and `PATCH /api/settings` require an
+admin session (401 without a session, 403 for a non-admin active user).
+`GET /api/connections/sources` only requires login. The Node path uses the shared
+SQLite boundary, decrypts `enc:v1:` values with `data/.master.key`, preserves
+legacy plaintext until the next save, and never performs supplier probes or MCP
+commands. `data/.master.key` is created with mode `0600` and must be backed up
+with `hub_settings.json`.
 
-All other business routes remain in the staged migration. Configure
-`IVYEA_OPS_BACKEND_URL` for the FastAPI sidecar and share its
-`IVYEA_OPS_DATA_DIR`, `users.sqlite3`, `hub_settings.json`,
-`connections_state.json`, `IVYEA_OPS_SECRET`, `IVYEA_OPS_PASSWORD_HASH`, and
-`IVYEA_OPS_USER` with the Node process. Local auth and the four phase-two GET
-routes take precedence over the proxy; settings writes, setup, source writes and
-probes, `connections` refresh, reports, store, agent, terminal, media, admin
-management, SSE, WebSocket, desktop, and Windows paths still require the
+The core PATCH only persists the settings file. Hermes, IvyeaAgent, SIF
+autoconfiguration, Feishu synchronization, settings probes/actions, data-source
+writes/OAuth, setup, and all other business routes remain in the staged
+migration. Configure `IVYEA_OPS_BACKEND_URL` for the FastAPI sidecar and share
+its `IVYEA_OPS_DATA_DIR`, `users.sqlite3`, `hub_settings.json`,
+`connections_state.json`, `.master.key`, `IVYEA_OPS_SECRET`,
+`IVYEA_OPS_PASSWORD_HASH`, and `IVYEA_OPS_USER` with the Node process. Local
+routes take precedence over the proxy; the remaining paths still require the
 sidecar or the original Python deployment.
 
 The SKG metadata still declares ephemeral storage to match the platform contract.
