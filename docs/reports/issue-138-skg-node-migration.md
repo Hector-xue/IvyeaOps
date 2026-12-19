@@ -360,7 +360,7 @@ handler、临时目录和本地隔离 transport。
 | `docker build --file Dockerfile --tag ivyea-ops-skg-node:issue-138-phase7 .` | 环境阻塞：Docker CLI 可用，但 daemon `/Users/lijiashuo/.docker/run/docker.sock` 的 `/_ping` 返回 HTTP 500 Internal Server Error |
 | `npm --prefix client run test:session-url` | 未完成：默认 `google-chrome` 不在 PATH；用 `/Applications/Google Chrome.app` 并设置 `HARNESS_PORT=5299` 后，测试进程遇到 `CDP socket closed`。这是本机浏览器/CDP 环境问题，未修改测试或产品代码来掩盖它 |
 | `cd server && python3 -m pytest` | 阻塞：实际执行到 Python 3.14，但环境没有安装 `pytest`（`No module named pytest`）；`python3 -m compileall -q server` 已通过，未安装依赖时不伪称完整后端测试通过 |
-| `git push fork HEAD:kiki905436-gif/mullet` | 通过：Phase 8 implementation/docs commit `c8337b111d2ee18a23a6bae5d81540894c9e0a18` 与随后报告状态修订 commit `8bc4a7befad2093a2daac3726b6f3b7c895a0205` 已推送到既有 fork branch `kiki905436-gif/mullet`；`git rev-parse HEAD` 与 `git ls-remote fork refs/heads/kiki905436-gif/mullet` 均为 `8bc4a7befad2093a2daac3726b6f3b7c895a0205`，不创建新分支或 PR |
+| `git push fork HEAD:kiki905436-gif/mullet` | 通过：Phase 8 implementation/docs commit `c8337b111d2ee18a23a6bae5d81540894c9e0a18` 与报告状态修订 commits `8bc4a7befad2093a2daac3726b6f3b7c895a0205`、`e53c76f210fc4dc51b2fcc1892f4b190a01f2ea7` 已推送到既有 fork branch `kiki905436-gif/mullet`；收口时已用 `git rev-parse HEAD` 和 `git ls-remote fork refs/heads/kiki905436-gif/mullet` 核对本地与远端一致，不创建新分支或 PR |
 | `gh pr view 187` | 已复核：PR #187 仍为 OPEN，head 为 `kiki905436-gif/mullet`、base 为 `main`，URL 为 `https://github.com/Hector-xue/IvyeaOps/pull/187`；没有创建重复 PR |
 | `gh pr checks 187` | 已复核：GitHub 返回 `no checks reported on the 'kiki905436-gif/mullet' branch`，这是未有 CI 证据，不记为通过 |
 | `git -C /Users/lijiashuo/projects/IvyeaOps status --short --branch` | 通过：源项目保持 clean on `main`，HEAD `dfe7db0cb946934bc67c99d6dd198d1cde3da888` |
@@ -370,7 +370,7 @@ handler、临时目录和本地隔离 transport。
 
 ## 提交与 PR 状态
 
-- 本轮 Phase 8 MCP registry/tool-loop follow-up 沿用 `mullet` 工作区、`kiki905436-gif/mullet` 分支和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区、分支或重复 PR；实现与文档提交 `c8337b111d2ee18a23a6bae5d81540894c9e0a18`、随后报告状态修订提交 `8bc4a7befad2093a2daac3726b6f3b7c895a0205` 均已推送，当前 fork remote HEAD 与本地 HEAD 一致。
+- 本轮 Phase 8 MCP registry/tool-loop follow-up 沿用 `mullet` 工作区、`kiki905436-gif/mullet` 分支和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区、分支或重复 PR；实现与文档提交 `c8337b111d2ee18a23a6bae5d81540894c9e0a18` 及后续报告状态修订 commits 均已推送，收口时已核对 fork remote HEAD 与本地 HEAD 一致。
 - PR #187 当前仍为 OPEN，base 为 `main`，GitHub 没有 reported checks；不能把无 checks 记为 CI 通过。源项目 `/Users/lijiashuo/projects/IvyeaOps` 已核对为 clean on `main`，HEAD 为 `dfe7db0cb946934bc67c99d6dd198d1cde3da888`。Docker daemon、Python pytest 和浏览器/CDP 的环境限制已在上方验证表记录。
 
 ## 遗留风险与处理方案
