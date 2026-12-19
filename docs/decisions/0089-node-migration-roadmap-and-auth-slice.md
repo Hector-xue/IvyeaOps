@@ -1,4 +1,4 @@
-# ADR-0089 · 全量 Node.js 迁移路线与第一阶段认证切片
+# ADR-0089 · 全量 Node.js 迁移路线与第一、二阶段业务切片
 
 - **状态**：进行中
 - **日期**：2026-12-19
@@ -59,25 +59,32 @@ REST/WebSocket 路由装饰器、76 个 FastAPI 导入模块、32 个直接使�
   `IVYEA_OPS_SECRET`、`IVYEA_OPS_USER` 和 `IVYEA_OPS_PASSWORD_HASH`；SKG
   的 ephemeral storage 不能作为持久生产配置。
 
-### 阶段 2：设置、权限目录、迁移和备份底座
+### 阶段 2：设置/SQLite 边界与只读数据源切片（只读切片已完成，阶段仍进行中）
 
-- **范围**：`core/config.py`、`hub_settings.py`、`secrets.py`、
-  `db_migrations.py`、管理员改密/审批/权限目录、`/api/setup/status`、
-  `scripts/migrate.py` 的 Node 等价实现，以及用户数据目录隔离。
-- **依赖**：阶段 1 的身份和角色；先实现 master key/AES-GCM、原子 JSON 写入、
-  SQLite `user_version`/WAL 备份和恢复，再迁移 settings/setup 路由。
-- **验收**：旧 Python fixture 能被 Node 读取，Node 写入可被 Python 读取；主密钥
-  轮换、恢复、损坏回滚和并发 SQLite 事务有 fixture；管理员/普通用户权限结果
-  与 Python 对照；迁移工具 dry-run 不改真实数据，备份校验失败会停止。
-- **兼容边界**：在双栈稳定前不能让两个进程对同一配置文件做无协调写入；保留
+- **已完成范围**：`node/sqlite.mjs` 统一 users schema、WAL、10 秒 busy timeout 和
+  `BEGIN IMMEDIATE` 事务；`node/config.mjs` 读取 127 个已知 settings 键和 36 个环境
+  回退映射；`node/data-sources.mjs` 接管 `GET /api/settings`、
+  `GET /api/connections/sources`、`GET /api/data-sources` 和
+  `GET /api/data-sources/configured`。
+- **依赖**：阶段 1 的身份和角色；只读切片使用现有 users Cookie 和本地 JSON/SQLite
+  边界，不出网、不执行 MCP command、不启动 connections background refresh。
+- **已验收**：临时 fixture 验证 settings shape/default/redaction、catalog 缓存状态和
+  agent 路由、自定义源 capability/surface 过滤、WAL/事务/schema、未登录 401、非法
+  surface 400，以及写入/探测请求继续转发 sidecar。
+- **仍待完成**：master key/AES-GCM、settings 写入、管理员改密/审批/权限目录、
+  `/api/setup/status`、`db_migrations.py`、WAL 备份恢复、数据源保存/删除/probe/
+  autoconfig/remap/test/OAuth 和主动健康检查。
+- **兼容边界**：Node 对 `enc:v1:` 只读值做安全屏蔽并按原始 presence 判断 configured，
+  不解密；`/api/connections/sources` 的 `checking` 固定为空；非 GET 写入口继续走
+  FastAPI 或无 sidecar 503。双栈稳定前不能让两个进程无协调写同一配置文件；保留
   `Dockerfile.fastapi`、systemd/nginx 和 Python `scripts/migrate.py` 作为回滚路径。
 
-### 阶段 3：只读数据源、店铺基础数据和报告原语
+### 阶段 3：供应商只读适配器、店铺基础数据和报告原语
 
-- **范围**：数据源连接/健康检查和只读 API：Amazon 只读 Seller/Ads 查询、
+- **范围**：数据源主动健康检查和供应商只读 API：Amazon Seller/Ads 查询、
   Sorftime、SellerSprite、Helium 10、西柚、SIF、领星只读网关、
-  `/api/data-sources`、`/api/store`、`/api/asin`、`/api/market`、
-  `/api/selection` 的只读部分，以及报告历史、通用分页/缓存/台账原语。
+  `/api/store`、`/api/asin`、`/api/market`、`/api/selection` 的只读部分，以及报告
+  历史、通用分页/缓存/台账原语。阶段二已完成的本地数据源目录 GET 不重复迁移。
 - **依赖**：阶段 2 的密钥解密、用户权限和可持久缓存；先按适配器登记供应商
   能力和单位，不在报告里按供应商名称分叉。
 - **验收**：每个供应商用脱敏的 recorded response 对照 Python 字段路径、单位、
@@ -138,10 +145,25 @@ REST/WebSocket 路由装饰器、76 个 FastAPI 导入模块、32 个直接使�
 - **兼容边界**：在 Windows ConPTY、桌面密钥链和打包体积经过验收前，保留 Python
   桌面发行版和 `Dockerfile.fastapi`，不能宣称发行链已完成。
 
-## 第一阶段当前交付
+## 当前交付
 
-`node/auth.mjs` 和 `node/server.mjs` 已实现阶段 1，`node/server.test.mjs` 有 12
-个测试覆盖会话格式（含压缩 payload）、认证优先于 sidecar、认证闭环、SQLite
-状态、边界和 sidecar 代理。根 `Dockerfile` 已复制锁定的生产 `node_modules`，以便
-离线运行 `bcryptjs`；`package.json` 要求 Node 22.5+。截至本 ADR，FastAPI 仍是
-阶段 2–7 的生产实现，所以 PR 和部署说明继续明确混合运行的兼容边界。
+### 阶段一认证与 users SQLite
+
+`node/auth.mjs` 和 `node/server.mjs` 已实现阶段 1，覆盖五个基础认证入口、
+Python `itsdangerous` 兼容会话、bcrypt、注册审批状态、CSRF、限流和认证优先于
+sidecar 的边界。
+
+### 阶段二只读业务切片
+
+`node/sqlite.mjs`、`node/config.mjs` 和 `node/data-sources.mjs` 已落地共享 SQLite
+边界、settings 只读读取和数据源 catalog/configured 只读路径。`node/server.test.mjs`
+当前有 15 个测试，覆盖阶段一回归、WAL/事务/schema、settings 默认值和脱敏、
+connections cache/status/agent route、custom source capability/surface、未登录
+401、非法 surface 400，以及写入/探测继续走 sidecar。Node 与 Python 默认配置已逐键
+核对：127 个 `_DEFAULTS` 和 36 个 `_ENV_MAP` 均一致。
+
+阶段二整体仍进行中：Node 还不解 `enc:v1:` AES-GCM，不写 settings，不执行数据源
+保存/删除/探测/autoconfig/remap/test/OAuth，不启动 connections background refresh，
+也没有替代 setup、管理员权限、备份恢复或其它业务入口。FastAPI 仍是阶段二剩余
+路径和阶段三至七的生产实现；PR、部署说明和 [ADR-0090](./0090-node-phase-two-read-slice.md)
+明确记录这个兼容边界。

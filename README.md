@@ -107,7 +107,7 @@ bash scripts/install.sh && bash scripts/start.sh
 
 > 国内网络把下载地址换成 `https://ghfast.top/https://github.com/...` 即可，安装脚本会自动切到国内镜像。
 
-**SKG AI / Node 部署**：平台使用根目录 `Dockerfile`，由 Node server 监听注入的 `PORT`，`GET /api/health` 是 readiness 探针；当前阶段已由 Node 本地提供登录、注册、退出、会话校验五个基础认证入口，其余业务能力仍需配置 `IVYEA_OPS_BACKEND_URL` 指向 FastAPI sidecar。Node 22.5+、共享会话密钥 / 数据目录和能力边界见 [`docs/deploy/skg-ai.md`](docs/deploy/skg-ai.md)。
+**SKG AI / Node 部署**：平台使用根目录 `Dockerfile`，由 Node server 监听注入的 `PORT`，`GET /api/health` 是 readiness 探针；当前阶段已由 Node 本地提供五个基础认证入口，以及 `GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources`、`GET /api/data-sources/configured` 四个只读业务入口。设置写入、主动数据源探测和其余业务能力仍需配置 `IVYEA_OPS_BACKEND_URL` 指向 FastAPI sidecar。Node 22.5+、共享会话密钥 / 数据目录和能力边界见 [`docs/deploy/skg-ai.md`](docs/deploy/skg-ai.md)。
 
 > 服务器部署（nginx / HTTPS / systemd）、局域网共享、从源码构建见 [`docs/INSTALL.md`](docs/INSTALL.md)；
 > 装不上先看 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
@@ -128,7 +128,7 @@ bash scripts/install.sh && bash scripts/start.sh
 
 ## 二次开发
 
-项目正在按阶段把完整业务后端从 FastAPI（Python）迁移到 Node.js；前端是 React + Vite（TypeScript）。第一阶段的 Node server 已接管基础认证并托管同一份 `client/dist`，未迁移的 `/api/*` 仍可代理到 FastAPI sidecar。阶段路线、兼容边界和未迁移清单见 [`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`](docs/decisions/0089-node-migration-roadmap-and-auth-slice.md)。
+项目正在按阶段把完整业务后端从 FastAPI（Python）迁移到 Node.js；前端是 React + Vite（TypeScript）。Node server 已接管基础认证和第二阶段的四个只读 settings/data-source 入口，并托管同一份 `client/dist`；未迁移的 `/api/*` 仍可代理到 FastAPI sidecar。阶段路线、兼容边界和未迁移清单见 [`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`](docs/decisions/0089-node-migration-roadmap-and-auth-slice.md) 与 [`docs/decisions/0090-node-phase-two-read-slice.md`](docs/decisions/0090-node-phase-two-read-slice.md)。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。
 目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 

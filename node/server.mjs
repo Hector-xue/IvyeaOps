@@ -7,6 +7,7 @@ import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { URL } from "node:url";
 import { AuthService } from "./auth.mjs";
+import { handleReadRoute } from "./data-sources.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -348,6 +349,7 @@ export function createServer(options = {}) {
   const authService = options.auth === false
     ? null
     : options.auth || new AuthService(options.authOptions);
+  const dataDir = resolve(String(options.dataDir || authService?.dataDir || process.env.IVYEA_OPS_DATA_DIR || join(process.cwd(), "data")));
 
   const server = createHttpServer(async (request, response) => {
     const pathname = requestUrl(request.url).pathname;
@@ -355,9 +357,10 @@ export function createServer(options = {}) {
       if (pathname === "/api/health") {
         healthResponse(request, response);
       } else if (pathname === "/api" || pathname.startsWith("/api/")) {
-        // The phase-one auth slice is local and takes precedence over the
-        // sidecar proxy. All other API paths keep their existing boundary.
+        // Migrated local slices take precedence over the sidecar proxy. All
+        // other API paths keep their existing compatibility boundary.
         if (authService && await authService.handle(request, response, pathname)) return;
+        if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);
       } else {
@@ -386,7 +389,7 @@ export function createServer(options = {}) {
   });
 
   server.once("close", () => authService?.close());
-  server.ivyeaConfig = { distDir, backendUrl, proxyTimeoutMs, authService };
+  server.ivyeaConfig = { distDir, backendUrl, proxyTimeoutMs, dataDir, authService };
   return server;
 }
 

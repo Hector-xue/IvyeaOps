@@ -9,6 +9,9 @@ import { afterEach, test } from "node:test";
 import bcrypt from "bcryptjs";
 
 import { AuthService, SESSION_MAX_AGE_SECONDS, decodeSession, issueSession } from "./auth.mjs";
+import { getSetting } from "./config.mjs";
+import { catalog, listDataSources } from "./data-sources.mjs";
+import { openUsersDatabase, transaction } from "./sqlite.mjs";
 import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } from "./server.mjs";
 
 const servers = [];
@@ -274,6 +277,160 @@ test("rejects tampered or expired sessions, enforces origins, and throttles fail
     });
     assert.equal(response.status, attempt === 9 ? 429 : 401);
   }
+});
+
+test("shares the users SQLite boundary and transaction semantics", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-sqlite-test-"));
+  temporaryDirectories.push(dataDir);
+  const database = openUsersDatabase({ dataDir });
+  assert.equal(database.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
+  assert.equal(database.prepare("PRAGMA busy_timeout").get().timeout, 10_000);
+  const columns = database.prepare("PRAGMA table_info(users)").all().map((row) => row.name);
+  assert.deepEqual(columns, [
+    "id", "email", "password_hash", "role", "status", "created_at", "approved_at", "position", "permissions",
+  ]);
+  transaction(database, (db) => {
+    db.prepare("INSERT INTO users (email,password_hash,created_at) VALUES (?,?,?)").run(
+      "sqlite-boundary@example.com", "fixture", Date.now(),
+    );
+  });
+  assert.equal(database.prepare("SELECT COUNT(*) AS count FROM users").get().count, 1);
+  database.close();
+});
+
+test("serves local settings and data-source reads with redaction and cached state", async () => {
+  const { base, dataDir } = await authFixture();
+  const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-mcp-test-"));
+  temporaryDirectories.push(mcpHome);
+  const previousHome = process.env.IVYEA_HOME;
+  process.env.IVYEA_HOME = mcpHome;
+  try {
+    await writeFile(join(dataDir, "hub_settings.json"), JSON.stringify({
+      setup_done: true,
+      sorftime_key: "legacy-sorftime-key",
+      sellersprite_key: "enc:v1:encrypted-sellersprite-key",
+      alert_webhook: "enc:v1:encrypted-webhook",
+      password_hash: bcrypt.hashSync("admin-password", 4),
+      custom_data_sources: JSON.stringify([
+        {
+          id: "fixture-market",
+          name: "Fixture Market",
+          enabled: true,
+          transport: "http",
+          url: "https://mcp.fixture.example",
+          auth: { mode: "header", name: "Authorization", value: "custom-secret" },
+          headers: { "X-Fixture": "header-secret" },
+          surfaces: ["market", "home"],
+          capabilities: {
+            keyword_pipeline: { steps: [{ tool: "search" }] },
+            home_keyword_pulse: { tool: "keyword-pulse" },
+            home_asin_pulse: { tool: "pulse" },
+          },
+        },
+        { id: "fixture-off", name: "Disabled", enabled: false, auth: { mode: "none" }, surfaces: ["market"] },
+      ]),
+    }), "utf8");
+    await writeFile(join(dataDir, "connections_state.json"), JSON.stringify({
+      market: {
+        checked_at: "2026-12-19T00:00:00Z",
+        extra: { sources: [{ key: "sorftime_key", ok: true }] },
+      },
+    }), "utf8");
+    await writeFile(join(mcpHome, "mcp.json"), JSON.stringify({
+      mcpServers: {
+        sorftime: { url: "https://mcp.example/?key=must-not-return" },
+        "ivyea-ops": { headers: { Authorization: "Bearer must-not-return" } },
+      },
+    }), "utf8");
+
+    const unauthenticated = await fetch(`${base}/api/settings`);
+    assert.equal(unauthenticated.status, 401);
+
+    const login = await jsonRequest(base, "/api/auth/login", { username: "admin", password: "admin-password" });
+    const cookie = cookieFrom(login);
+    const settingsResponse = await fetch(`${base}/api/settings`, { headers: { cookie } });
+    assert.equal(settingsResponse.status, 200);
+    const settingsBody = await settingsResponse.json();
+    assert.equal(settingsBody.settings.setup_done, true);
+    assert.equal(settingsBody.settings.sorftime_key, "legacy-sorftime-key");
+    assert.equal(settingsBody.settings.sellersprite_key, "");
+    assert.equal(settingsBody.settings.alert_webhook, "");
+    assert.equal(settingsBody.settings.password_hash, "");
+    assert.ok(settingsBody.secret_keys.includes("sorftime_key"));
+    assert.doesNotMatch(JSON.stringify(settingsBody), /custom-secret|header-secret|encrypted-sellersprite-key/);
+
+    const catalogResponse = await fetch(`${base}/api/connections/sources`, { headers: { cookie } });
+    assert.equal(catalogResponse.status, 200);
+    const catalogBody = await catalogResponse.json();
+    assert.deepEqual(catalogBody.checking, []);
+    const sorftime = catalogBody.items.find((item) => item.id === "sorftime");
+    assert.deepEqual({ configured: sorftime.configured, status: sorftime.status, agent: sorftime.agent }, {
+      configured: true,
+      status: "ok",
+      agent: { ivyea: "direct:sorftime", others: "relay" },
+    });
+    const fixture = catalogBody.items.find((item) => item.id === "custom:fixture-market");
+    assert.equal(fixture.status, "set");
+    assert.deepEqual(fixture.agent, { ivyea: "relay", others: "relay" });
+    assert.doesNotMatch(JSON.stringify(catalogBody), /custom-secret|header-secret|must-not-return/);
+
+    const sourcesResponse = await fetch(`${base}/api/data-sources`, { headers: { cookie } });
+    assert.equal(sourcesResponse.status, 200);
+    const sourcesBody = await sourcesResponse.json();
+    const source = sourcesBody.sources.find((item) => item.id === "fixture-market");
+    assert.equal(source.auth.value, "");
+    assert.equal(source.auth.value_set, true);
+    assert.deepEqual(source.headers, { "X-Fixture": "" });
+    assert.deepEqual(source.headers_set, ["X-Fixture"]);
+    assert.deepEqual(sourcesBody.surfaces, ["home", "market", "playbook"]);
+
+    const configured = await fetch(`${base}/api/data-sources/configured?surface=market`, { headers: { cookie } });
+    assert.equal(configured.status, 200);
+    const configuredBody = await configured.json();
+    assert.deepEqual(configuredBody.sources, [
+      { id: "sorftime", label: "Sorftime", modes: ["keyword", "asin"] },
+      { id: "sellersprite", label: "卖家精灵", modes: ["keyword", "asin"] },
+      { id: "custom:fixture-market", label: "Fixture Market", modes: ["keyword", "asin"] },
+    ]);
+    const invalidSurface = await fetch(`${base}/api/data-sources/configured?surface=unknown`, { headers: { cookie } });
+    assert.equal(invalidSurface.status, 400);
+    assert.equal((await invalidSurface.json()).detail, "surface 只能是 market / playbook / home");
+
+    assert.equal(getSetting("sorftime_key", { dataDir, env: { SORFTIME_KEY: "fallback" } }), "legacy-sorftime-key");
+    const emptyDir = await mkdtemp(join(tmpdir(), "ivyea-ops-config-test-"));
+    temporaryDirectories.push(emptyDir);
+    assert.equal(getSetting("sorftime_key", { dataDir: emptyDir, env: { SORFTIME_KEY: "env-fallback" } }), "env-fallback");
+    assert.equal(listDataSources({ dataDir: emptyDir }).sources.length, 0);
+    assert.deepEqual(catalog({ dataDir: emptyDir }).map((item) => item.id), ["sorftime", "sellersprite", "sif", "lingxing", "amazon"]);
+  } finally {
+    if (previousHome === undefined) delete process.env.IVYEA_HOME;
+    else process.env.IVYEA_HOME = previousHome;
+  }
+});
+
+test("keeps settings writes and probes on the FastAPI compatibility boundary", async () => {
+  const backend = createServer((request, response) => {
+    response.writeHead(418, { "content-type": "application/json" });
+    response.end(JSON.stringify({ sidecar: true, method: request.method, url: request.url }));
+  });
+  const backendBase = await listen(backend);
+  const { base } = await authFixture({}, { backendUrl: backendBase });
+  const login = await jsonRequest(base, "/api/auth/login", { username: "admin", password: "admin-password" });
+  const cookie = cookieFrom(login);
+  const patch = await fetch(`${base}/api/settings`, {
+    method: "PATCH",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ settings: { setup_done: true } }),
+  });
+  assert.equal(patch.status, 418);
+  assert.deepEqual(await patch.json(), { sidecar: true, method: "PATCH", url: "/api/settings" });
+  const probe = await fetch(`${base}/api/data-sources/probe`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ source: {} }),
+  });
+  assert.equal(probe.status, 418);
+  assert.deepEqual(await probe.json(), { sidecar: true, method: "POST", url: "/api/data-sources/probe" });
 });
 
 test("rejects business WebSocket traffic without a FastAPI sidecar", async () => {

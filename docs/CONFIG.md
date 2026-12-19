@@ -28,11 +28,15 @@ IvyeaOps 有两层配置。本文未列出的都是代码常量——没有其�
 `.env.example` 里列出的其他项（`IVYEA_OPS_HERMES_BIN`、`APIMART_KEY`…）都是
 **可选**的，仅当对应的 hub_settings.json 条目为空时作为兜底使用。
 
-SKG AI 的 Node 运行时从 Node 22.5+ 开始使用 `node:sqlite` 提供阶段一认证。
+SKG AI 的 Node 运行时从 Node 22.5+ 开始使用 `node:sqlite` 提供阶段一认证和阶段二只读业务切片。
 Node 与并行运行的 FastAPI sidecar 必须共享稳定的 `IVYEA_OPS_SECRET`、
 `IVYEA_OPS_USER`、`IVYEA_OPS_PASSWORD_HASH` 和持久化 `IVYEA_OPS_DATA_DIR`，
-尤其是其中的 `users.sqlite3` 与 `hub_settings.json`；否则 Node 登录态、管理员密码
-和 Python 管理员审批会各自落在不同状态上。
+尤其是其中的 `users.sqlite3`、`hub_settings.json` 与 `connections_state.json`；否则 Node 登录态、管理员密码、
+settings 读取和 Python 管理员审批会各自落在不同状态上。
+
+阶段二由 Node 本地处理 `GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources` 和 `GET /api/data-sources/configured`。它复用共享 SQLite 的 WAL / 10 秒 busy timeout 边界，读取本地 settings、连接缓存和可选 `IVYEA_HOME/mcp.json` 的服务器名称，不出网、不执行 MCP command、不启动主动探测，`connections/sources` 的 `checking` 固定为空。
+
+Node 当前不实现 Python `data/.master.key` 的 AES-256-GCM 解密：`enc:v1:` 配置在 settings 响应中被清空，`password_hash` 永不回显，自定义数据源的 auth/header 值也被脱敏；旧明文配置仍可读，configured 判断按原始值存在处理。settings 写入、权限/管理员管理、备份恢复、数据源保存/删除/probe/autoconfig/remap/test/OAuth 仍由 FastAPI 提供，见 ADR-0090。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

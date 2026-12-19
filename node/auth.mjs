@@ -1,10 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync, mkdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { URL } from "node:url";
 import { deflateSync, inflateSync } from "node:zlib";
-import { DatabaseSync } from "node:sqlite";
 import bcrypt from "bcryptjs";
+import { openUsersDatabase } from "./sqlite.mjs";
 
 export const SESSION_COOKIE = "ivyea_ops_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
@@ -300,29 +300,7 @@ export class AuthService {
 
   _database() {
     if (this.db) return this.db;
-    mkdirSync(this.dataDir, { recursive: true });
-    this.db = new DatabaseSync(this.dbPath);
-    this.db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=10000;");
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS users (
-        id            INTEGER PRIMARY KEY AUTOINCREMENT,
-        email         TEXT UNIQUE NOT NULL,
-        password_hash TEXT NOT NULL,
-        role          TEXT NOT NULL DEFAULT 'user',
-        status        TEXT NOT NULL DEFAULT 'pending',
-        created_at    INTEGER NOT NULL,
-        approved_at   INTEGER,
-        position      TEXT NOT NULL DEFAULT '',
-        permissions   TEXT NOT NULL DEFAULT '[]'
-      )
-    `);
-    for (const [column, definition] of [["position", "TEXT NOT NULL DEFAULT ''"], ["permissions", "TEXT NOT NULL DEFAULT '[]'"]]) {
-      try {
-        this.db.exec(`ALTER TABLE users ADD COLUMN ${column} ${definition}`);
-      } catch (error) {
-        if (!String(error?.message || error).toLowerCase().includes("duplicate column")) throw error;
-      }
-    }
+    this.db = openUsersDatabase({ dataDir: this.dataDir });
     return this.db;
   }
 
@@ -413,6 +391,10 @@ export class AuthService {
       permissions: user.permissions,
       position: user.position,
     };
+  }
+
+  principal(request) {
+    return this._principal(request);
   }
 
   _clientKey(request) {
