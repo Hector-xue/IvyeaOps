@@ -26,6 +26,7 @@ import { openUsersDatabase, transaction } from "./sqlite.mjs";
 import { buildBackendUrl, createServer as createEdgeServer, parseBackendUrl } from "./server.mjs";
 import { oauthFinish, oauthStart, pendingCount } from "./mcp-oauth.mjs";
 import { resolveRelayUrl, syncRelay } from "./mcp-relay.mjs";
+import { ChatCompletionsProvider, resolveProviderConfig } from "./runtime-provider.mjs";
 
 const servers = [];
 const temporaryDirectories = [];
@@ -387,7 +388,11 @@ test("rejects tampered or expired sessions, enforces origins, and throttles fail
   }, { headers: { origin: "https://allowed.example" } });
   assert.equal(allowed.status, 200);
 
-  const tamperedToken = issueSession("admin", "admin", "fixture-secret").slice(0, -1) + "x";
+  const issuedToken = issueSession("admin", "admin", "fixture-secret");
+  const tokenParts = issuedToken.split(".");
+  const signatureIndex = tokenParts.length - 1;
+  tokenParts[signatureIndex] = `${tokenParts[signatureIndex].startsWith("A") ? "B" : "A"}${tokenParts[signatureIndex].slice(1)}`;
+  const tamperedToken = tokenParts.join(".");
   const tampered = await fetch(`${base}/api/auth/me`, {
     headers: { cookie: `ivyea_ops_session=${tamperedToken}` },
   });
@@ -1399,4 +1404,305 @@ test("proxies method, query, body, and cookies to the FastAPI sidecar", async ()
     body: "read-only fixture payload",
     cookie: "ivyea_ops_session=fixture",
   });
+});
+
+test("resolves DeepSeek and OpenAI-compatible provider configuration without exposing credentials", () => {
+  const deepseek = resolveProviderConfig({ env: {
+    IVYEA_AGENT_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "deepseek-secret",
+  } });
+  assert.deepEqual({ provider: deepseek.provider, model: deepseek.model, base_url: deepseek.base_url, available: deepseek.available }, {
+    provider: "deepseek", model: "deepseek-chat", base_url: "https://api.deepseek.com/v1", available: true,
+  });
+  const compatible = resolveProviderConfig({ env: {
+    IVYEA_AGENT_PROVIDER: "openai-compatible", IVYEA_AGENT_MODEL: "fixture-model",
+    IVYEA_AGENT_API_KEY: "compatible-secret", IVYEA_AGENT_BASE_URL: "https://llm.example.test/v1",
+  } });
+  assert.equal(compatible.provider, "openai-compatible");
+  assert.equal(compatible.base_url, "https://llm.example.test/v1");
+  assert.equal(compatible.model, "fixture-model");
+  assert.equal(compatible.available, true);
+});
+
+test("serves the native runtime facade with provider-neutral health, chat, sessions, and checkpoints", async () => {
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: { chat: true, stream: true } }),
+    async complete({ messages }) {
+      assert.equal(messages.at(-1).role, "user");
+      return { text: "fixture answer", model: "fixture-chat", usage: { total_tokens: 3 } };
+    },
+    async *stream() {
+      yield { type: "token", text: "fixture " };
+      yield { type: "token", text: "stream" };
+      yield { type: "meta", usage: { total_tokens: 2 } };
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+
+  const health = await fetch(`${base}/v1/health`);
+  assert.equal(health.status, 200);
+  const healthBody = await health.json();
+  assert.equal(healthBody.runtime, "node-native");
+  assert.equal(healthBody.provider.available, true);
+  assert.equal(healthBody.model.model, "fixture-chat");
+  assert.equal(healthBody.provider.api_key, undefined);
+
+  const chat = await jsonRequest(base, "/v1/chat", { message: "hello" }, { headers: { cookie } });
+  assert.equal(chat.status, 200);
+  const chatBody = await chat.json();
+  assert.deepEqual(chatBody.text, "fixture answer");
+  assert.match(chatBody.session_id, /^[0-9a-f-]{36}$/);
+  assert.equal(chatBody.model.provider, "fixture");
+
+  const session = await fetch(`${base}/v1/chat/sessions/${encodeURIComponent(chatBody.session_id)}`, { headers: { cookie } });
+  assert.equal(session.status, 200);
+  const sessionBody = await session.json();
+  assert.deepEqual(sessionBody.session.messages.map((item) => item.role), ["user", "assistant"]);
+
+  const checkpoint = await jsonRequest(base, `/v1/chat/sessions/${chatBody.session_id}/checkpoint`, {
+    seq: 2, state: { note: "fixture checkpoint" },
+  }, { headers: { cookie } });
+  assert.equal(checkpoint.status, 200);
+  assert.equal((await checkpoint.json()).checkpoint.state.note, "fixture checkpoint");
+
+  const stream = await jsonRequest(base, "/v1/chat/stream", { message: "stream me" }, { headers: { cookie } });
+  assert.equal(stream.status, 200);
+  const streamText = await stream.text();
+  assert.match(streamText, /event: start/);
+  assert.match(streamText, /event: token/);
+  assert.match(streamText, /fixture stream/);
+  assert.match(streamText, /event: final/);
+});
+
+test("keeps native runtime unavailable instead of faking a provider answer", async () => {
+  const unavailable = {
+    health: () => ({ provider: "deepseek", configured: false, available: false, model: "deepseek-chat", reason: "api_key_missing", capabilities: {} }),
+  };
+  const { base } = await authFixture({}, { provider: unavailable });
+  const cookie = await adminCookie(base);
+  const health = await fetch(`${base}/v1/health`);
+  const healthBody = await health.json();
+  assert.equal(healthBody.available, false);
+  assert.equal(healthBody.provider.reason, "api_key_missing");
+  const response = await jsonRequest(base, "/v1/chat", { message: "must fail" }, { headers: { cookie } });
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.text, undefined);
+  assert.equal(body.api_key, undefined);
+});
+
+test("enforces the in-process MCP registry scope gate and interrupt state transitions", async () => {
+  const { base, edge } = await authFixture({}, {
+    provider: {
+      health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture", capabilities: {} }),
+      async complete() { return { text: "ok" }; },
+    },
+    mcpTools: [{
+      name: "fixture.read",
+      description: "read-only fixture",
+      scopes: ["read"],
+      inputSchema: { type: "object" },
+      fixture: true,
+      async handler(args) { return { value: args.value || "default" }; },
+    }, {
+      name: "fixture.write",
+      scopes: ["write"],
+      fixture: true,
+      async handler() { return { changed: true }; },
+    }],
+  });
+  const cookie = await adminCookie(base);
+  const tools = await fetch(`${base}/v1/mcp/tools`, { headers: { cookie } });
+  assert.equal(tools.status, 200);
+  assert.deepEqual((await tools.json()).tools.map((tool) => tool.name), ["fixture.read"]);
+
+  const read = await jsonRequest(base, "/v1/mcp/tools/call", {
+    name: "fixture.read", arguments: { value: "ok" },
+  }, { headers: { cookie } });
+  assert.equal(read.status, 200);
+  assert.equal((await read.json()).result.value, "ok");
+
+  const write = await jsonRequest(base, "/v1/mcp/tools/call", {
+    name: "fixture.write", scope: "write", arguments: {},
+  }, { headers: { cookie } });
+  assert.equal(write.status, 200);
+  assert.equal((await write.json()).result.changed, true);
+
+  const sessionResponse = await jsonRequest(base, "/v1/chat/sessions", {}, { headers: { cookie } });
+  const sessionId = (await sessionResponse.json()).session_id;
+  const principal = edge.ivyeaConfig.authService.principal({ headers: { cookie } });
+  const interrupt = edge.ivyeaConfig.runtime.createInterrupt({
+    sessionId, principal, kind: "permission", payload: { title: "fixture approval" },
+  });
+  const pending = await fetch(`${base}/v1/chat/permissions/pending`, { headers: { cookie } });
+  assert.equal(pending.status, 200);
+  assert.equal((await pending.json()).pending[0].request_id, interrupt.request_id);
+  const decision = await jsonRequest(base, "/v1/chat/permission", {
+    request_id: interrupt.request_id, session_id: sessionId, choice: "approve",
+  }, { headers: { cookie } });
+  assert.equal(decision.status, 200);
+  assert.equal((await decision.json()).resolved, true);
+  const duplicate = await jsonRequest(base, "/v1/chat/permission", {
+    request_id: interrupt.request_id, session_id: sessionId, choice: "approve",
+  }, { headers: { cookie } });
+  assert.equal(duplicate.status, 409);
+
+  const unknown = await jsonRequest(base, "/v1/chat/permission", {
+    request_id: "missing-request", session_id: sessionId, choice: "approve",
+  }, { headers: { cookie } });
+  assert.equal(unknown.status, 404);
+
+  const expired = edge.ivyeaConfig.runtime.createInterrupt({
+    sessionId, principal, kind: "permission", expiresAt: Date.now() - 1,
+  });
+  const expiredResponse = await jsonRequest(base, "/v1/chat/permission", {
+    request_id: expired.request_id, session_id: sessionId, choice: "approve",
+  }, { headers: { cookie } });
+  assert.equal(expiredResponse.status, 409);
+
+  const question = edge.ivyeaConfig.runtime.createInterrupt({
+    sessionId, principal, kind: "question", payload: { questions: [{ id: "site" }] },
+  });
+  const waiter = edge.ivyeaConfig.runtime._waitForInterrupt(question, new AbortController().signal);
+  const questionResponse = await jsonRequest(base, "/v1/chat/question", {
+    request_id: question.request_id, session_id: sessionId, answers: { site: "US" },
+  }, { headers: { cookie } });
+  assert.equal(questionResponse.status, 200);
+  assert.equal((await questionResponse.json()).resumed, true);
+  assert.deepEqual(await waiter, { answers: { site: "US" } });
+
+  const invalidScope = await fetch(`${base}/v1/mcp/tools?scope=unknown`, { headers: { cookie } });
+  assert.equal(invalidScope.status, 400);
+  const invalidArguments = await jsonRequest(base, "/v1/mcp/tools/call", {
+    name: "fixture.read", arguments: [],
+  }, { headers: { cookie } });
+  assert.equal(invalidArguments.status, 400);
+});
+
+test("uses the real Chat Completions request and SSE wire shape without leaking the key", async () => {
+  const calls = [];
+  let fail = false;
+  const provider = new ChatCompletionsProvider({
+    settings: {
+      ivyea_agent_provider: "openai-compatible",
+      ivyea_agent_model: "fixture-model",
+      ivyea_agent_api_key: "fixture-secret",
+      ivyea_agent_base_url: "https://llm.fixture.test/v1",
+    },
+    fetchImpl: async (input, options = {}) => {
+      calls.push({ url: String(input), headers: options.headers, body: JSON.parse(options.body) });
+      if (fail) return new Response(JSON.stringify({ error: { message: "fixture-secret should stay private" } }), {
+        status: 429, headers: { "content-type": "application/json" },
+      });
+      if (calls.at(-1).body.stream) {
+        const separator = String.fromCharCode(10, 10);
+        const sse = [
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "hello " } }] })}`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "stream" }, finish_reason: "stop" }], usage: { total_tokens: 2 } })}`,
+          "data: [DONE]",
+        ].join(separator) + separator;
+        return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      return new Response(JSON.stringify({
+        id: "fixture-completion", model: "fixture-model",
+        choices: [{ message: { role: "assistant", content: "hello complete" }, finish_reason: "stop" }],
+        usage: { total_tokens: 3 },
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    },
+  });
+
+  const completion = await provider.complete({ messages: [{ role: "user", content: "hello" }] });
+  assert.equal(completion.text, "hello complete");
+  assert.equal(calls[0].url, "https://llm.fixture.test/v1/chat/completions");
+  assert.equal(calls[0].headers.authorization, "Bearer fixture-secret");
+  assert.equal(calls[0].body.stream, false);
+
+  const events = [];
+  for await (const event of provider.stream({ messages: [{ role: "user", content: "stream" }] })) events.push(event);
+  assert.deepEqual(events.filter((event) => event.type === "token").map((event) => event.text), ["hello ", "stream"]);
+  assert.equal(events.at(-1).usage.total_tokens, 2);
+  assert.doesNotMatch(JSON.stringify(provider.health()), /fixture-secret/);
+
+  fail = true;
+  await assert.rejects(
+    () => provider.complete({ messages: [{ role: "user", content: "error" }] }),
+    (error) => error.code === "provider_rate_limited" && !error.message.includes("fixture-secret"),
+  );
+});
+
+test("removes a disconnected SSE subscriber while the background task completes", async () => {
+  let release;
+  let startedResolve;
+  const started = new Promise((resolve) => { startedResolve = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture", capabilities: { stream: true } }),
+    async *stream({ signal }) {
+      startedResolve();
+      yield { type: "token", text: "first" };
+      await gate;
+      if (signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+      yield { type: "token", text: " second" };
+    },
+  };
+  const { base, edge } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  try {
+    const response = await jsonRequest(base, "/v1/chat/stream", { message: "background" }, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    let received = "";
+    while (!received.includes("event: token")) {
+      const next = await reader.read();
+      if (next.done) break;
+      received += Buffer.from(next.value).toString("utf8");
+    }
+    await started;
+    const match = received.match(/"session_id":"([0-9a-f-]{36})"/);
+    assert.ok(match, received);
+    await reader.cancel();
+    release();
+
+    let sessionBody;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const sessionResponse = await fetch(`${base}/v1/chat/sessions/${match[1]}`, { headers: { cookie } });
+      sessionBody = await sessionResponse.json();
+      if (sessionBody.session.messages.some((message) => message.role === "assistant")) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.deepEqual(sessionBody.session.messages.map((message) => message.role), ["user", "assistant"]);
+    assert.equal(edge.ivyeaConfig.runtime.live.get(match[1]).running, false);
+  } finally {
+    release();
+  }
+});
+
+test("explicit cancel aborts the provider task and reports the real cancelled state", async () => {
+  let startedResolve;
+  const started = new Promise((resolve) => { startedResolve = resolve; });
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture", capabilities: {} }),
+    complete({ signal }) {
+      startedResolve();
+      return new Promise((resolve, reject) => {
+        const abort = () => reject(Object.assign(new Error("cancelled"), { name: "AbortError" }));
+        if (signal.aborted) abort();
+        else signal.addEventListener("abort", abort, { once: true });
+        void resolve;
+      });
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const sessionResponse = await jsonRequest(base, "/v1/chat/sessions", {}, { headers: { cookie } });
+  const sessionId = (await sessionResponse.json()).session_id;
+  const chatPromise = jsonRequest(base, "/v1/chat", { session_id: sessionId, message: "cancel me" }, { headers: { cookie } });
+  await started;
+  const cancel = await jsonRequest(base, "/v1/chat/cancel", { session_id: sessionId }, { headers: { cookie } });
+  assert.equal(cancel.status, 200);
+  assert.equal((await cancel.json()).cancelled, true);
+  const chat = await chatPromise;
+  assert.equal(chat.status, 200);
+  assert.equal((await chat.json()).cancelled, true);
 });

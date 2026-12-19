@@ -40,6 +40,43 @@ Node 已按 Python `server/app/core/secrets.py` 实现 `enc:v1:` AES-256-GCM：3
 
 本地 PATCH 只替代核心文件持久化和返回 `{settings, secret_keys}`；Hermes、IvyeaAgent model、SIF 自动接入、飞书同步等 Python `patch_settings()` 旁路副作用仍由 FastAPI sidecar 提供。若存在明确的 sidecar/shared relay URL，Node 还会 best-effort 同步自己管理的 IvyeaAgent relay 配置，但不实现 `/api/mcp` handler，也不代表其它副作用已完成。settings 探针/健康/Feishu/Amazon/model-catalog、管理员改密/审批、备份恢复、数据源 autoconfig/remap，以及其它业务动作仍由 FastAPI 提供；精确的 save/delete/probe/test/OAuth 已由 Node 接管，见 ADR-0090、ADR-0091 和 ADR-0093。
 
+### Node 阶段五 runtime 配置
+
+Node 的原生 runtime 基础层只处理 `/v1/*`，不替代现有 `/api/ivyea-agent/*`。
+provider 取值优先级仍是 `hub_settings.json` 非空值、环境变量、内置默认值：
+
+| 键 | 用途 | 默认/限制 |
+|---|---|---|
+| `IVYEA_AGENT_PROVIDER` | `deepseek`、`openai` 或 `openai-compatible` | 如果只设置 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`，可自动选择对应 provider |
+| `IVYEA_AGENT_MODEL` | Chat Completions 模型名 | DeepSeek 默认 `deepseek-chat`；OpenAI 默认 `gpt-4o-mini`；compatible 必须显式设置 |
+| `IVYEA_AGENT_API_KEY` | provider API key | 只放进服务端 Authorization header；不写入 health/响应/错误正文 |
+| `IVYEA_AGENT_BASE_URL` | Chat Completions endpoint 根地址 | DeepSeek 默认 `https://api.deepseek.com/v1`；OpenAI 默认 `https://api.openai.com/v1`；compatible 必须提供绝对 HTTP(S) 地址 |
+| `DEEPSEEK_API_KEY` | DeepSeek key 兜底 | 仅在 `IVYEA_AGENT_API_KEY` 和存储设置为空时读取 |
+| `OPENAI_API_KEY` | OpenAI/compatible key 兜底 | 仅在 `IVYEA_AGENT_API_KEY` 和存储设置为空时读取 |
+
+provider URL 拒绝用户名、密码、query 和 fragment；未配置 provider、model、base URL 或 key 时，
+`GET /v1/health` 返回 `status=unavailable`，`POST /v1/chat` 和 `/v1/chat/stream` 返回 503，
+不会伪造文本或外部能力成功。API key 不出现在日志、错误 body、SSE event 或 checkpoint response。
+
+runtime session/message/checkpoint/task/interrupt 使用独立的 `IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`，
+与 Python 的 `agent_sessions.sqlite3` 分开，不双写也不自动迁移。runtime 提供 `GET /v1/health`、
+`POST /v1/chat`、`POST /v1/chat/stream`、`GET/POST /v1/chat/sessions`、session detail/delete、
+checkpoint、cancel、inject、pending permission/question、permission/question resolve、MCP tools list/call
+和 resume 基础 contract。SSE 事件至少包含 `start`、`token`、`final`、`error`、`cancelled`；断开连接只
+移除订阅者，显式 cancel 才中止后台 task。进程重启不恢复 live task，resume 会返回
+`process_restart_not_recoverable`，而不是伪造继续执行。
+
+Node runtime MCP 只允许进程内显式注册的 metadata + handler，默认不读取 `mcp.json`、不启动 stdio、
+不调用生产 Amazon/领星/供应商/ERP/MCP 工具。工具按 `read`/`write` scope 过滤，write 需要管理员或
+`mcp:write`/`runtime:write`/`tools:write` 权限；未注册工具是 404，scope/参数错误是 400，越权是 403，
+handler 失败是 502。provider tool call 获批后仍返回 `tool_execution_not_migrated`，不把批准误报成外部
+写操作已完成。permission/question 的 pending、resolved、expired、owner 和 session 归属都会落盘；
+unknown 是 404，过期、重复或类型冲突是 409。
+
+这套 `/v1/*` 只是 Phase 5 基础层，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
+报告、CLI/PTY、业务工具、真实生产 MCP 和 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供，详见
+[ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md)。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

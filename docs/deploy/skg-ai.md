@@ -10,7 +10,7 @@ SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
 ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
 This is a staged full Node.js migration. The Node image now contains four local
-business slices:
+business slices plus the Phase 5 native runtime foundation:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
   `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
@@ -23,7 +23,13 @@ business slices:
   `probe`/`test`, and OAuth status/start/callback/logout with encrypted credential
   and token boundaries. External MCP/provider calls are only safe when the
   deployment intentionally supplies the configured source; the repository
-  fixtures never call real suppliers, stores, models, or ERP services.
+  fixtures never call real suppliers, stores, models, or ERP services;
+- phase five native runtime foundation: provider-neutral DeepSeek/OpenAI/
+  OpenAI-compatible `/v1/health`, `/v1/chat`, `/v1/chat/stream`, independent
+  session/checkpoint/task storage, explicit cancel/inject/resume boundaries,
+  permission/question interrupts, and in-process fixture MCP discovery/call.
+  This is a foundation, not a complete IvyeaAgent replacement; the existing
+  `/api/ivyea-agent/*` and unmigrated business paths remain FastAPI-compatible.
 
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
@@ -35,6 +41,9 @@ data, agents, terminal, media, or other unmigrated business APIs by itself.
 When a sidecar URL is explicitly configured, Node can synchronize the managed
 IvyeaAgent relay configuration as a best-effort local file side effect; this is
 configuration synchronization only and does not move the MCP handler into Node.
+The Phase 5 `/v1/*` facade is a separate, deliberately smaller native runtime
+surface; it does not replace `/api/ivyea-agent/*` or claim complete IvyeaAgent
+parity.
 
 ## Node version and storage prerequisites
 
@@ -127,6 +136,52 @@ same-name entry is never overwritten. Malformed existing MCP or token JSON is
 handled fail-closed and is not replaced. The save/delete/settings response
 still reports only the local operation, so a `200` does not claim that the
 sidecar is reachable or that an MCP command was executed.
+
+## Phase 5 native runtime foundation
+
+The Node process can expose a provider-neutral runtime facade under `/v1/*` when
+its provider is configured. `IVYEA_AGENT_PROVIDER` accepts `deepseek`, `openai`,
+or `openai-compatible`; DeepSeek defaults to `https://api.deepseek.com/v1` and
+`deepseek-chat`, while OpenAI defaults to `https://api.openai.com/v1` and
+`gpt-4o-mini`. `IVYEA_AGENT_BASE_URL` is required for an OpenAI-compatible
+provider, and `IVYEA_AGENT_API_KEY` (or the server-only `DEEPSEEK_API_KEY` /
+`OPENAI_API_KEY` fallback) is never returned to clients. Settings values in
+`hub_settings.json` take precedence over these environment fallbacks.
+
+`GET /v1/health` reports `runtime=node-native`, provider configured/available
+state and explicit boundaries. With a missing or invalid provider, chat routes
+return 503 and do not return fake text. The implemented compatibility facade is:
+
+- `POST /v1/chat` for a provider completion;
+- `POST /v1/chat/stream` for `start`, `token`, `final`, `error`, `cancelled` and
+  related core SSE events;
+- `GET/POST /v1/chat/sessions`, session detail/delete, checkpoint read/write,
+  `GET /v1/chat/live-sessions`, live replay, cancel, inject and resume status;
+- `GET /v1/chat/permissions/pending` and `/questions/pending`, plus permission
+  and question resolution;
+- `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` for explicitly registered
+  in-process fixture/handlers only.
+
+Runtime state is stored in the separate
+`IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, with WAL and a busy timeout through
+the shared Node SQLite helper. It is not the Python
+`agent_sessions.sqlite3`, is not double-written, and does not recover live tasks
+after a process restart. An SSE client disconnect removes only its subscriber;
+`POST /v1/chat/cancel` is the explicit abort boundary. `resume` reports
+`process_restart_not_recoverable` when no current-process task remains.
+
+The Node MCP registry never reads `mcp.json`, starts stdio/commands, or invokes
+production Amazon, Lingxing, supplier, ERP, or MCP write tools. Tool metadata
+includes an input schema, read/write scopes and fixture status; write scope
+requires administrator or explicit runtime tool-write permission. Unknown,
+expired, duplicate, mismatched or unauthorized interrupt requests return
+explicit 404/409/403 responses. A provider tool-call approval currently returns
+`tool_execution_not_migrated` rather than claiming an external operation ran.
+
+This is a Phase 5 foundation, not a full IvyeaAgent replacement. Knowledge,
+vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY, background
+business workflows and all existing `/api/ivyea-agent/*` routes remain FastAPI
+sidecar capabilities.
 
 ## What the Node process serves locally
 
@@ -236,23 +291,36 @@ installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
-The Node tests use temporary SQLite/data directories, bcrypt fixture hashes,
-redacted JSON, a temporary MCP home, local HTTP sidecars, and local MCP/OAuth
-fixtures or fetch mocks. They verify the Python session token vectors, auth
-closure, users schema/WAL/transaction boundary, settings defaults/redaction,
-custom-source save/update/delete and nested AES-GCM credentials, admin/Origin
-boundaries, JSON/SSE probe, query/header auth, provider-neutral test success and
-business errors, OAuth PKCE/state/user binding/token redaction/callback XSS,
-sidecar-gated relay URL resolution, read-token/hash/encryption/0600 ownership,
-settings relay effects, malformed-config fail-closed behavior, and explicit
-no-sidecar autoconfig/remap diagnostics. They do not log in to Amazon, call a
-real store, write production data, invoke external model/ERP services, or
-contact a real supplier/MCP endpoint.
+The current Phase 5 Node suite has 41 tests and uses temporary SQLite/data
+directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
+HTTP sidecars, fake providers, explicit in-process fixture tools, and local
+MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 41/41 and `pnpm run lint`
+passes `node --check` for the runtime modules (`runtime-mcp`,
+`runtime-provider`, `runtime-store`, `runtime-stream`, `runtime`) as well as the
+existing edge modules. The tests verify provider JSON/SSE parsing and secret
+redaction, `/v1/health`/chat/stream/session/checkpoint contracts, disconnect
+background completion, explicit cancel/abort, MCP read/write scope and invalid
+input errors, permission/question 404/409/resume state, and the unchanged
+no-sidecar/autoconfig boundary.
 
-The full Python test suite still requires the source project's Python virtual
-environment. Docker image builds require a working local Docker daemon. Those
-checks must be rerun in an environment that provides the missing tools before
-release.
+A fresh isolated Node process probe used a temporary `IVYEA_OPS_DATA_DIR`,
+explicitly empty provider keys, and no `IVYEA_OPS_BACKEND_URL`: `/api/health`
+returned 200, `/v1/health` returned 200 with `status=unavailable` and
+`api_key_missing`, local admin login returned 200, `/v1/chat` returned 503
+without text, and `/api/ivyea-agent/chat` returned the expected no-sidecar 503.
+The probe touched only localhost and did not log in to Amazon, call a real
+store, write production data, invoke an external model/ERP service, or contact
+a real supplier/MCP endpoint.
+
+`python3 -m compileall -q server`, frontend typecheck, and production build
+passed. The full Python test suite remains blocked here because Python 3.14 has
+no installed `pytest` module. The Docker image build remains blocked because
+the local Docker daemon's `/_ping` at
+`/Users/lijiashuo/.docker/run/docker.sock` returns HTTP 500. The browser E2E
+command cannot complete in this environment: `google-chrome` is absent from
+PATH, and retrying with the installed macOS Google Chrome on
+`HARNESS_PORT=5299` ends with `CDP socket closed`; neither limitation is treated
+as a product failure.
 
 ## Original deployment path
 

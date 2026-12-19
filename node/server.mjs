@@ -12,6 +12,7 @@ import { handleDataSourceRoute } from "./data-source-routes.mjs";
 import { handleSettingsRoute } from "./settings.mjs";
 import { runSettingsMigration } from "./config.mjs";
 import { resolveRelayUrl } from "./mcp-relay.mjs";
+import { createRuntime, handleRuntimeRoute } from "./runtime.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -358,11 +359,34 @@ export function createServer(options = {}) {
     : options.auth || new AuthService(options.authOptions);
   const dataDir = resolve(String(options.dataDir || authService?.dataDir || process.env.IVYEA_OPS_DATA_DIR || join(process.cwd(), "data")));
   if (authService) runSettingsMigration({ dataDir });
+  const suppliedRuntime = options.runtime;
+  const runtime = suppliedRuntime === false
+    ? null
+    : suppliedRuntime && typeof suppliedRuntime.handle === "function"
+      ? suppliedRuntime
+      : createRuntime({
+        ...(suppliedRuntime && typeof suppliedRuntime === "object" ? suppliedRuntime : {}),
+        dataDir,
+        authService,
+        provider: options.provider,
+        fetchImpl: options.fetchImpl,
+        env: options.runtimeEnv,
+        settings: options.runtimeSettings,
+        store: options.runtimeStore,
+        mcpRegistry: options.mcpRegistry,
+        mcpTools: options.mcpTools,
+      });
 
   const server = createHttpServer(async (request, response) => {
     const pathname = requestUrl(request.url).pathname;
     try {
-      if (pathname === "/api/health") {
+      if (pathname.startsWith("/v1/")) {
+        if (runtime && await handleRuntimeRoute(request, response, pathname, runtime)) return;
+        sendJson(response, 503, {
+          detail: "IvyeaOps Node runtime is disabled",
+          runtime: "node-edge",
+        });
+      } else if (pathname === "/api/health") {
         healthResponse(request, response);
       } else if (pathname === "/api" || pathname.startsWith("/api/")) {
         // Migrated local slices take precedence over the sidecar proxy. All
@@ -398,8 +422,11 @@ export function createServer(options = {}) {
     proxyUpgrade(request, socket, head, backendUrl);
   });
 
-  server.once("close", () => authService?.close());
-  server.ivyeaConfig = { distDir, backendUrl, relayUrl, proxyTimeoutMs, dataDir, authService };
+  server.once("close", () => {
+    runtime?.close();
+    authService?.close();
+  });
+  server.ivyeaConfig = { distDir, backendUrl, relayUrl, proxyTimeoutMs, dataDir, authService, runtime };
   return server;
 }
 

@@ -111,6 +111,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0091](./0091-node-settings-core-write-and-crypto.md) | 第三阶段 settings 核心写入、AES-GCM、管理员权限与 Python 副作用边界 | 2026-12-19 |
 | [0092](./0092-node-custom-data-source-write-probe-oauth-slice.md) | 第四阶段自定义数据源写入/删除、MCP probe/test、OAuth 状态边界与 relay 遗留边界 | 2026-12-19 |
 | [0093](./0093-node-phase-four-b-relay-and-sidecar-boundaries.md) | 阶段 4b 受 sidecar 门控的 relay 配置同步、autoconfig/remap 兼容契约与 settings 副作用边界 | 2026-12-19 |
+| [0094](./0094-node-phase-five-native-runtime-foundation.md) | 阶段五 provider-neutral Node runtime 基础层、独立 session store、SSE、中断和 in-process MCP 边界 | 2026-12-19 |
 
 ## 模板
 
