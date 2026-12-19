@@ -90,6 +90,41 @@ unknown 是 404，过期、重复或类型冲突是 409。
 [ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md) 与
 [ADR-0095](./decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md) 与 [ADR-0096](./decisions/0096-node-phase-six-durable-runtime-recovery.md)。
 
+### Phase 7 knowledge/retrieval/memory 本地兼容层
+
+Phase 7 新增独立的 `IVYEA_OPS_DATA_DIR/ivyea_knowledge.sqlite3`，不双写 Python 的
+`agent_sessions.sqlite3`。数据库 schema version 为 1，使用共享 Node SQLite helper 的
+WAL、`busy_timeout=10000` 和 `BEGIN IMMEDIATE`；打开时执行 `PRAGMA integrity_check`
+和 schema guard。数据库文件、临时数据和后续备份必须保留在持久化数据目录，文件权限为
+`0600`。损坏的 SQLite/JSON、未来 schema、非法路径和越界正文不会被猜测修复，接口返回
+明确的 503/422 fail-closed 错误。
+
+本地限制为知识条目最多 10,000 条、单条正文最多 50,000 字符；memory 最多 5,000 条、
+单条正文最多 20,000 字符。知识文件 path 只能是非空相对路径，不允许绝对路径、`.`、`..`、
+空路径段或 NUL。知识版本会保留来源 URL/type、license、confidence、审核状态、published
+字段和 `node-local-knowledge-v1` migration marker；detail 读取保留原文，检索摘要和 chat
+context 会脱敏 bearer/key/token/password/secret/cookie/session/JWT 等敏感值。
+
+Node 提供 `GET /v1/retrieval/status`、`GET /v1/retrieval/embeddings`、
+`GET /v1/retrieval/search`，以及最小 knowledge files/file/cards/search/versions/update
+和 memory list/get/history/pending/stats/core/episodes/write/confirm/reject/irrelevant
+入口。检索能力固定报告 `backend=node-sqlite-lexical`、`ranking=deterministic_lexical`、
+`semantic=false`、`vector_index=false`；结果带 `source`、`provenance`、`score`、
+`capability`。memory 读取按登录 principal owner 隔离，可额外限制到同一 owner 的 session；
+跨用户或跨 session 直接拒绝，memory 写入/确认/拒绝/core 更新保持 admin-only。`/v1/chat`
+只有在 `inject_retrieval=true` 时查询当前消息并最多注入 4 条脱敏结果，默认 fixture/mock
+仍然不出网。
+
+完整文档解析、上传、目录导入、semantic/vector index、retrieval sync、knowledge governance/
+review/publication、memory reflection/prune/episodes 以及其它未迁移 knowledge/memory API
+仍由 FastAPI sidecar 提供，Node 返回 `501 sidecar_required`，不能把空索引或本地 approved
+状态解释成 sidecar 的治理完成。此边界也不迁移视觉 T1/T2/T3、Amazon/领星业务工具、真实
+生产 MCP、Listing/SellerSprite/ERP 写操作、PTY/CLI、media/exports；事项 140 安全 contract
+仍强制关闭 SellerSprite browser/storage/token/API proxy、Listing publish 和 ERP 外部写入，
+ERP evidence 只能 `candidate_only_preview`。独立跨进程验证使用
+`node node/knowledge-process-probe.mjs`，不调用真实模型、Amazon、领星、SellerSprite、ERP
+或生产 MCP。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

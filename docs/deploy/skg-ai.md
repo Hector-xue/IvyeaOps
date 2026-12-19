@@ -10,7 +10,7 @@ SQLite, invoking IvyeaAgent, contacting an external API, or touching a store.
 ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
 This is a staged full Node.js migration. The Node image now contains four local
-business slices plus the Phase 6 durable native runtime foundation:
+business slices plus the Phase 6 durable runtime and Phase 7 knowledge/retrieval/memory compatibility foundation:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
   `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
@@ -29,21 +29,31 @@ business slices plus the Phase 6 durable native runtime foundation:
   schema-versioned durable session/checkpoint/task/event storage, explicit cancel/inject/resume,
   permission/question interrupts, cross-process lease/recovery, durable event replay, messages-only rewind/branch, and in-process fixture MCP discovery/call.
   This is a foundation, not a complete IvyeaAgent replacement; the existing
-  `/api/ivyea-agent/*` and unmigrated business paths remain FastAPI-compatible.
+  `/api/ivyea-agent/*` and unmigrated business paths remain FastAPI-compatible;
+- phase seven local knowledge/retrieval/memory compatibility: independent
+  `ivyea_knowledge.sqlite3` with schema guard, WAL/BEGIN IMMEDIATE transactions,
+  0600 permissions, strict limits and safe relative paths; deterministic lexical
+  `GET /v1/retrieval/status`, `/v1/retrieval/search`, local knowledge files/cards/
+  versions and user/session-scoped memory reads/writes. Results expose source,
+  provenance, score and capability, and chat context is injected only when
+  `inject_retrieval=true` after redaction. Semantic/vector search, parsers,
+  uploads/imports, governance/review/publication, retrieval sync, reflection,
+  pruning and episodes return `501 sidecar_required` and remain FastAPI-owned.
 
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
 reads and core write, the local data-source catalog and exact phase-four
-custom-source actions. It cannot provide setup status, user-management approval,
+custom-source actions, plus the Phase 7 local lexical knowledge/retrieval/memory
+slice. It cannot provide setup status, user-management approval,
 settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu settings side effects,
 data-source `autoconfig`/`remap`, the `/api/mcp` relay handler, reports, store
 data, agents, terminal, media, or other unmigrated business APIs by itself.
 When a sidecar URL is explicitly configured, Node can synchronize the managed
 IvyeaAgent relay configuration as a best-effort local file side effect; this is
 configuration synchronization only and does not move the MCP handler into Node.
-The Phase 5/6 `/v1/*` facade is a separate, deliberately smaller native runtime
-surface; it does not replace `/api/ivyea-agent/*` or claim complete IvyeaAgent
-parity.
+The Phase 5/6/7 `/v1/*` facade is a separate, deliberately smaller native
+runtime surface; it does not replace `/api/ivyea-agent/*` or claim complete
+IvyeaAgent parity.
 
 ## Node version and storage prerequisites
 
@@ -206,6 +216,49 @@ Knowledge, vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY, me
 background business workflows, file-restore rewind and all existing `/api/ivyea-agent/*` routes remain
 FastAPI sidecar capabilities; see ADR-0094, ADR-0095 and ADR-0096.
 
+## Phase 7 local knowledge/retrieval/memory compatibility
+
+Phase 7 adds a separate `ivyea_knowledge.sqlite3` under the persistent
+`IVYEA_OPS_DATA_DIR`; it does not double-write Python's
+`agent_sessions.sqlite3`. Schema version 1 uses the shared SQLite helper's WAL,
+`busy_timeout=10000`, `BEGIN IMMEDIATE` and startup `PRAGMA integrity_check`.
+The store keeps knowledge entries, source/license/confidence metadata, review and
+publication fields, versions and a migration marker, plus owner/session-scoped
+memory entries, history and core blocks. The file is mode `0600`; knowledge is
+limited to 10,000 entries and 50,000-character bodies, memory to 5,000 entries
+and 20,000-character bodies, and paths are safe non-empty relative paths only.
+Malformed tags JSON, corrupted SQLite, future schema versions, traversal and size
+violations fail closed rather than being silently repaired or truncated.
+
+The local retrieval capability is intentionally explicit:
+`backend=node-sqlite-lexical`, `ranking=deterministic_lexical`,
+`semantic=false`, `embeddings=false`, `vector_index=false`, `explainable=true`.
+`/v1/retrieval/status`, `/v1/retrieval/embeddings` and
+`/v1/retrieval/search` return capability metadata and every result carries
+`source`, `provenance`, `score` and `capability`. Local knowledge files/cards,
+versions and draft/apply routes match the frontend's response shapes. Memory
+reads are filtered to the authenticated principal owner and optional same-owner
+session; writes, confirm/reject/irrelevant and core writes remain admin-only.
+`/v1/chat` only injects at most four redacted local lexical results when
+`inject_retrieval=true`; the default fixture/mock provider remains offline.
+
+The Node facade does not claim document parsing, uploads, directory import,
+semantic/vector indexing, governance, review/publication, retrieval sync,
+reflection, pruning or episode extraction. Those endpoints return HTTP 501 with
+`error=sidecar_required` and remain FastAPI-owned, as do vision T1/T2/T3,
+Amazon/Lingxing business tools, real production MCP, Listing/SellerSprite/ERP
+writes, PTY/CLI, media/exports and other `/api/ivyea-agent/*` capabilities.
+事项 140 remains fail-closed: SellerSprite browser/plugins/cookie/
+localStorage/sessionStorage/token/API proxy are disabled, listing publish never
+runs, `product/publish` is not called, and ERP evidence is
+`candidate_only_preview`.
+
+`node/knowledge-process-probe.mjs` runs only against temporary local SQLite
+stores and verifies concurrent child-process writes, restart reads,
+owner/session isolation, 0600 permissions, corrupt JSON rejection and future
+schema rejection. It does not call real models, Amazon, Lingxing, SellerSprite,
+ERP or production MCP.
+
 ## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:
@@ -314,10 +367,13 @@ installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
-The current Phase 6 Node suite has 52 fixture/integration tests and uses temporary SQLite/data
+The current Phase 7 Node suite has 55 fixture/integration tests and uses temporary SQLite/data
 directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
 HTTP sidecars, fake providers, explicit in-process fixture tools, and local
-MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 52/52 and `node node/runtime-process-probe.mjs` passes the isolated cross-process recovery assertions; `pnpm run lint`
+MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 55/55;
+`node node/runtime-process-probe.mjs` and `node node/knowledge-process-probe.mjs`
+pass their isolated cross-process recovery and knowledge/memory assertions;
+`pnpm run lint`
 passes `node --check` for the runtime modules (`runtime-mcp`,
 `runtime-provider`, `runtime-safety`, `runtime-store`, `runtime-stream`,
 `runtime`) as well as the existing edge modules. The tests verify provider
@@ -335,7 +391,7 @@ returned 200, `/v1/health` returned 200 with `status=unavailable` and an
 explicit provider-disabled/missing-key reason, local admin login returned 200,
 `/v1/chat` returned 503 without text, the Listing/SellerSprite/ERP safety
 routes returned 501, and `/api/ivyea-agent/chat` returned the expected
-no-sidecar 503. A separate Phase 6 child-process probe seeds a running task, exits without a final event, and recovers it from a second Node process; it rejects duplicate resume, expired checkpoints and concurrent same-session recovery. The probe touched only localhost and did not log in to Amazon,
+no-sidecar 503. A separate Phase 6 child-process probe seeds a running task, exits without a final event, and recovers it from a second Node process; it rejects duplicate resume, expired checkpoints and concurrent same-session recovery. The Phase 7 knowledge probe concurrently writes entries from child processes, verifies owner/session isolation and 0600 permissions, then rejects corrupt tags JSON and a future schema from fresh processes. The probes touched only localhost and did not log in to Amazon,
 call a real store, write production data, invoke an external model/ERP service,
 or contact a real supplier/MCP endpoint.
 

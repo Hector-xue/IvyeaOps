@@ -33,6 +33,12 @@ import {
   RuntimeStoreCorruptionError,
   RuntimeStoreSchemaError,
 } from "./runtime-store.mjs";
+import {
+  KNOWLEDGE_SCHEMA_VERSION,
+  KnowledgeStore,
+  KnowledgeStoreCorruptionError,
+  KnowledgeStoreSchemaError,
+} from "./knowledge-store.mjs";
 
 const servers = [];
 const temporaryDirectories = [];
@@ -2129,4 +2135,136 @@ test("exposes Listing and SellerSprite safety boundaries and durable rewind", as
   const rewind = await jsonRequest(base, "/v1/chat/rewind", { session_id: "missing", turn: 1 }, { headers: { cookie } });
   assert.equal(rewind.status, 404);
   assert.equal((await rewind.json()).error, "session_not_found");
+});
+
+test("serves local retrieval, knowledge, memory, and redacted chat context without crossing sidecar boundaries", async () => {
+  const calls = [];
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: {} }),
+    async complete({ messages }) {
+      calls.push(messages);
+      return { text: "fixture context answer", model: "fixture-chat" };
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const status = await fetch(`${base}/v1/retrieval/status`, { headers: { cookie } });
+  assert.equal(status.status, 200);
+  const statusBody = await status.json();
+  assert.equal(statusBody.index.backend, "node-sqlite-lexical");
+  assert.equal(statusBody.index.semantic_enabled, false);
+  assert.equal(statusBody.capability.vector_index, false);
+
+  const draft = await jsonRequest(base, "/v1/knowledge/update/draft", {
+    id: "fixture-card", title: "Fixture Amazon policy", body: "Keyword policy token=do-not-leak", source_url: "https://docs.fixture.test/policy", tags: ["amazon", "keyword"],
+  }, { headers: { cookie } });
+  assert.equal(draft.status, 200);
+  assert.equal((await draft.json()).review_required, true);
+  const applied = await jsonRequest(base, "/v1/knowledge/update/apply", {
+    id: "fixture-card", title: "Fixture Amazon policy", body: "Keyword policy token=do-not-leak", source_url: "https://docs.fixture.test/policy", tags: ["amazon", "keyword"], confirm: true,
+  }, { headers: { cookie } });
+  assert.equal(applied.status, 200);
+  assert.equal((await applied.json()).result.card.migration_marker, "node-local-knowledge-v1");
+
+  const sessionResponse = await jsonRequest(base, "/v1/chat/sessions", {}, { headers: { cookie } });
+  const sessionId = (await sessionResponse.json()).session_id;
+  const memory = await jsonRequest(base, "/v1/memory/write", {
+    operation: "add", name: "keyword rule", category: "ops", content: "Use the fixture keyword policy token=memory-secret", session_id: sessionId,
+  }, { headers: { cookie } });
+  assert.equal(memory.status, 200);
+  assert.equal((await memory.json()).entry.scope, "session");
+
+  const search = await fetch(`${base}/v1/retrieval/search?q=fixture%20keyword&session_id=${sessionId}`, { headers: { cookie } });
+  assert.equal(search.status, 200);
+  const searchBody = await search.json();
+  assert.equal(searchBody.results.length, 2);
+  assert.ok(searchBody.results.every((row) => row.capability.ranking === "deterministic_lexical"));
+  assert.ok(searchBody.results.every((row) => row.provenance.migration_marker));
+  assert.ok(searchBody.results.some((row) => row.source === "memory"));
+  assert.doesNotMatch(JSON.stringify(searchBody), /memory-secret|do-not-leak/);
+
+  const knowledgeSearch = await fetch(`${base}/v1/knowledge/search?q=amazon%20keyword`, { headers: { cookie } });
+  assert.equal(knowledgeSearch.status, 200);
+  assert.equal((await knowledgeSearch.json()).results[0].source, "knowledge");
+  const files = await fetch(`${base}/v1/knowledge/files`, { headers: { cookie } });
+  assert.equal((await files.json()).cards[0].path, "cards/fixture-card.md");
+  const file = await fetch(`${base}/v1/knowledge/file?path=cards%2Ffixture-card.md`, { headers: { cookie } });
+  assert.match((await file.json()).file.content, /token=do-not-leak/);
+  const versions = await fetch(`${base}/v1/knowledge/versions?card_id=fixture-card`, { headers: { cookie } });
+  assert.equal((await versions.json()).versions.length, 1);
+
+  const chat = await jsonRequest(base, "/v1/chat", { session_id: sessionId, message: "What is the fixture keyword policy?", inject_retrieval: true }, { headers: { cookie } });
+  assert.equal(chat.status, 200);
+  assert.match(calls[0][0].content, /Fixture Amazon policy/);
+  assert.doesNotMatch(calls[0][0].content, /do-not-leak|memory-secret/);
+
+  for (const path of ["/v1/retrieval/sync", "/v1/knowledge/governance", "/v1/knowledge/import-directory", "/v1/memory/reflect", "/v1/memory/prune"]) {
+    const response = await (path.endsWith("import-directory") ? jsonRequest(base, path, {}, { headers: { cookie } }) : fetch(`${base}${path}`, { method: path.includes("sync") || path.includes("reflect") || path.includes("prune") ? "POST" : "GET", headers: { cookie } }));
+    assert.equal(response.status, 501, path);
+    assert.equal((await response.json()).error, "sidecar_required");
+  }
+});
+
+test("isolates memory ownership and rejects non-admin writes and foreign sessions", async () => {
+  const { base, dataDir } = await authFixture();
+  const admin = await adminCookie(base);
+  const sessionResponse = await jsonRequest(base, "/v1/chat/sessions", {}, { headers: { cookie: admin } });
+  const sessionId = (await sessionResponse.json()).session_id;
+  const write = await jsonRequest(base, "/v1/memory/write", { name: "private", category: "ops", content: "admin only", session_id: sessionId }, { headers: { cookie: admin } });
+  assert.equal(write.status, 200);
+
+  const email = "local-memory-user@example.com";
+  const register = await jsonRequest(base, "/api/auth/register", { email, password: "user-password" });
+  assert.equal(register.status, 200);
+  const users = new DatabaseSync(join(dataDir, "users.sqlite3"));
+  users.prepare("UPDATE users SET status='active', approved_at=? WHERE email=?").run(Date.now(), email);
+  users.close();
+  const login = await jsonRequest(base, "/api/auth/login", { username: email, password: "user-password" });
+  const userCookie = cookieFrom(login);
+  const denied = await jsonRequest(base, "/v1/memory/write", { name: "blocked", category: "ops", content: "no" }, { headers: { cookie: userCookie } });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error, "admin_required");
+  const hidden = await fetch(`${base}/v1/memory/list`, { headers: { cookie: userCookie } });
+  assert.equal(hidden.status, 200);
+  assert.equal((await hidden.json()).total, 0);
+  const foreign = await fetch(`${base}/v1/memory/list?session_id=${sessionId}`, { headers: { cookie: userCookie } });
+  assert.equal(foreign.status, 403);
+  assert.equal((await foreign.json()).error, "session_forbidden");
+});
+
+test("persists knowledge versions atomically and fails closed on limits, traversal, corruption, and future schema", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "ivyea-ops-knowledge-store-"));
+  temporaryDirectories.push(dataDir);
+  const first = new KnowledgeStore({ dataDir });
+  first.upsertKnowledge({ id: "persisted", title: "First", body: "one" });
+  first.upsertKnowledge({ id: "persisted", title: "Second", body: "two" });
+  assert.equal(first.knowledgeVersions("persisted").length, 2);
+  assert.throws(() => first.getKnowledgeByPath("../outside.md"), /traversal/);
+  assert.throws(() => first.upsertKnowledge({ id: "too-large", title: "Too large", body: "x".repeat(50_001) }), /limit/);
+  const second = new KnowledgeStore({ dataDir });
+  second.upsertKnowledge({ id: "parallel-a", title: "A", body: "alpha" });
+  second.upsertKnowledge({ id: "parallel-b", title: "B", body: "beta" });
+  assert.equal(first.listKnowledge().length, 3);
+  first.close();
+  second.close();
+  assert.equal((await stat(join(dataDir, "ivyea_knowledge.sqlite3"))).mode & 0o777, 0o600);
+
+  const corruptDb = new DatabaseSync(join(dataDir, "ivyea_knowledge.sqlite3"));
+  corruptDb.prepare("UPDATE knowledge_entries SET tags_json=? WHERE id=?").run("{bad-json", "persisted");
+  corruptDb.close();
+  const corrupt = new KnowledgeStore({ dataDir });
+  assert.throws(() => corrupt.status(), (error) => error instanceof KnowledgeStoreCorruptionError && error.code === "knowledge_store_corrupt");
+  corrupt.close();
+
+  const newerDir = await mkdtemp(join(tmpdir(), "ivyea-ops-knowledge-newer-"));
+  temporaryDirectories.push(newerDir);
+  const newer = new KnowledgeStore({ dataDir: newerDir });
+  newer.status();
+  newer.close();
+  const newerDb = new DatabaseSync(join(newerDir, "ivyea_knowledge.sqlite3"));
+  newerDb.exec(`PRAGMA user_version = ${KNOWLEDGE_SCHEMA_VERSION + 1}`);
+  newerDb.close();
+  const unsupported = new KnowledgeStore({ dataDir: newerDir });
+  assert.throws(() => unsupported.status(), (error) => error instanceof KnowledgeStoreSchemaError && error.code === "knowledge_store_schema_unsupported");
+  unsupported.close();
 });
