@@ -264,7 +264,7 @@ bash scripts/start.sh
 | `docker build --file Dockerfile --tag ivyea-ops-skg-node:issue-138-phase6 .` | 环境阻塞：Docker CLI 可用，但 daemon `/Users/lijiashuo/.docker/run/docker.sock` 的 `/_ping` 返回 HTTP 500 Internal Server Error |
 | `npm --prefix client run test:session-url` | 未完成：默认 `google-chrome` 不在 PATH；用 `/Applications/Google Chrome.app` 并设置 `HARNESS_PORT=5299` 后，测试进程遇到 `CDP socket closed`。这是本机浏览器/CDP 环境问题，未修改测试或产品代码来掩盖它 |
 | `cd server && python3 -m pytest` | 阻塞：实际执行到 Python 3.14，但环境没有安装 `pytest`（`No module named pytest`）；`python3 -m compileall -q server` 已通过，未安装依赖时不伪称完整后端测试通过 |
-| `git push fork HEAD:kiki905436-gif/mullet` | 本轮 Phase 6 提交后推送到既有 fork branch `kiki905436-gif/mullet`，并用 `git ls-remote` 核对远端 HEAD；不创建新分支或 PR |
+| `git push fork HEAD:kiki905436-gif/mullet` | 通过：Phase 6 durable runtime implementation commit `163d58c2290dac465d3730f2a2c4fb0a060868d6` 已推送到既有 fork branch `kiki905436-gif/mullet`；push 后 `git ls-remote` 核对同一 remote HEAD，不创建新分支或 PR |
 | `gh pr checks 187` | 已复核：GitHub 返回 `no checks reported on the 'kiki905436-gif/mullet' branch`，这是未有 CI 证据，不记为通过 |
 | `orca linear search "138" --workspace all --limit 50 --json` | 阻塞：返回 `linear_not_connected`，本地未登录 Linear，报告已落档但无法直接回写事项 138 |
 
@@ -272,7 +272,7 @@ bash scripts/start.sh
 
 ## 提交与 PR 状态
 
-- 本轮 Phase 6 durable runtime follow-up 沿用 `kiki905436-gif/mullet` 和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区或重复 PR；Phase 6 实现会在本次提交后推送到该既有 fork branch，并用 `git rev-parse HEAD` 与 `git ls-remote` 核对本地和远端 HEAD。
+- 本轮 Phase 6 durable runtime follow-up 沿用 `kiki905436-gif/mullet` 和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区或重复 PR；实现提交 `163d58c2290dac465d3730f2a2c4fb0a060868d6` 已推送，`git rev-parse HEAD` 与 `git ls-remote fork refs/heads/kiki905436-gif/mullet` 均核对到该 hash。随后仅追加本报告的状态修订。
 - `gh pr checks 187` 已复核，GitHub 返回 `no checks reported`；不能把无 checks 记为 CI 通过。Docker daemon 和 Python pytest 的环境阻塞、浏览器/CDP 限制也已在上方验证表记录。
 
 ## 遗留风险与处理方案
