@@ -3,11 +3,14 @@ import { getSetting, loadSettings } from "./config.mjs";
 export const PROVIDER_DEFAULTS = Object.freeze({
   deepseek: { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
   openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+  fixture: { baseUrl: "", model: "fixture-chat" },
 });
 
 const PROVIDER_ALIASES = new Map([
   ["deepseek", "deepseek"],
   ["openai", "openai"],
+  ["fixture", "fixture"],
+  ["mock", "fixture"],
   ["openai-compatible", "openai-compatible"],
   ["openai_compatible", "openai-compatible"],
   ["compatible", "openai-compatible"],
@@ -44,6 +47,13 @@ function envText(env, ...names) {
   return "";
 }
 
+function envBool(value, fallback = false) {
+  if (typeof value === "boolean") return value;
+  const text = String(value ?? "").trim().toLowerCase();
+  if (!text) return fallback;
+  return ["1", "true", "yes", "on"].includes(text);
+}
+
 function safeBaseUrl(value, provider) {
   const raw = String(value || "").trim();
   if (!raw) return "";
@@ -74,18 +84,23 @@ export function resolveProviderConfig({ dataDir, env = process.env, settings } =
   const configuredBase = String(
     stored.ivyea_agent_base_url || envText(env, "IVYEA_AGENT_BASE_URL") || defaults.baseUrl || "",
   ).trim();
-  const baseUrl = safeBaseUrl(configuredBase, configuredProvider);
+  const baseUrl = configuredProvider === "fixture" ? "" : safeBaseUrl(configuredBase, configuredProvider);
+  const externalEnabled = configuredProvider !== "fixture" && (
+    envBool(env?.IVYEA_AGENT_EXTERNAL_ENABLED) || envBool(stored.ivyea_agent_external_enabled)
+  );
   let reason = "";
   if (!configuredProvider) reason = "provider_missing";
-  else if (!["deepseek", "openai", "openai-compatible"].includes(configuredProvider)) reason = "provider_unsupported";
-  else if (!baseUrl) reason = "base_url_invalid";
+  else if (!["deepseek", "openai", "openai-compatible", "fixture"].includes(configuredProvider)) reason = "provider_unsupported";
+  else if (!externalEnabled && configuredProvider !== "fixture") reason = "external_disabled";
+  else if (configuredProvider !== "fixture" && !baseUrl) reason = "base_url_invalid";
   else if (!model) reason = "model_missing";
-  else if (!apiKey) reason = "api_key_missing";
+  else if (configuredProvider !== "fixture" && !apiKey) reason = "api_key_missing";
   return {
     provider: configuredProvider,
     model,
     base_url: baseUrl,
     apiKey,
+    external_enabled: externalEnabled,
     configured: !reason,
     available: !reason,
     reason,
@@ -151,6 +166,21 @@ function contentFromChunk(payload) {
   return normalizeContent(delta.content || choice.text || "");
 }
 
+function toolCallsFromChunk(payload, calls) {
+  const choice = parseJsonObject(payload?.choices?.[0]);
+  const deltas = Array.isArray(choice.delta?.tool_calls) ? choice.delta.tool_calls : [];
+  for (const delta of deltas) {
+    const index = Number.isInteger(delta.index) ? delta.index : calls.size;
+    const current = calls.get(index) || { id: "", type: "function", name: "", arguments: "" };
+    const fn = parseJsonObject(delta.function);
+    current.id = current.id || String(delta.id || "");
+    current.type = String(delta.type || current.type || "function");
+    current.name += String(fn.name || delta.name || "");
+    current.arguments += String(fn.arguments || delta.arguments || "");
+    calls.set(index, current);
+  }
+}
+
 export class ChatCompletionsProvider {
   constructor({ dataDir, env = process.env, settings, fetchImpl = globalThis.fetch } = {}) {
     this.dataDir = dataDir;
@@ -171,6 +201,7 @@ export class ChatCompletionsProvider {
       available: config.available,
       model: config.model || null,
       reason: config.reason || null,
+      external_enabled: Boolean(config.external_enabled),
       capabilities: {
         chat: true,
         stream: true,
@@ -195,15 +226,17 @@ export class ChatCompletionsProvider {
     };
   }
 
-  async complete({ messages, signal, temperature, max_tokens } = {}) {
+  async complete({ messages, signal, temperature, max_tokens, model } = {}) {
     const { config } = this._requestConfig(signal);
+    const requestModel = String(model || config.model || "").trim() || config.model;
+    const requestConfig = { ...config, model: requestModel };
     let response;
     try {
       response = await this.fetch(`${config.base_url}/chat/completions`, {
         method: "POST",
         headers: this._headers({ ...config, apiKey: config.apiKey }),
         body: JSON.stringify({
-          model: config.model,
+          model: requestModel,
           messages: Array.isArray(messages) ? messages : [],
           stream: false,
           ...(Number.isFinite(temperature) ? { temperature } : {}),
@@ -220,18 +253,20 @@ export class ChatCompletionsProvider {
     try { payload = await response.json(); } catch (error) {
       throw new ProviderError("provider returned invalid JSON", { code: "provider_invalid_json", cause: error });
     }
-    return normalizeCompletion(payload, config);
+    return normalizeCompletion(payload, requestConfig);
   }
 
-  async *stream({ messages, signal, temperature, max_tokens } = {}) {
+  async *stream({ messages, signal, temperature, max_tokens, model } = {}) {
     const { config } = this._requestConfig(signal);
+    const requestModel = String(model || config.model || "").trim() || config.model;
+    const requestConfig = { ...config, model: requestModel };
     let response;
     try {
       response = await this.fetch(`${config.base_url}/chat/completions`, {
         method: "POST",
         headers: this._headers(config),
         body: JSON.stringify({
-          model: config.model,
+          model: requestModel,
           messages: Array.isArray(messages) ? messages : [],
           stream: true,
           ...(Number.isFinite(temperature) ? { temperature } : {}),
@@ -249,7 +284,7 @@ export class ChatCompletionsProvider {
       try { payload = await response.json(); } catch (error) {
         throw new ProviderError("provider returned invalid JSON", { code: "provider_invalid_json", cause: error });
       }
-      yield { type: "completion", completion: normalizeCompletion(payload, config) };
+      yield { type: "completion", completion: normalizeCompletion(payload, requestConfig) };
       return;
     }
 
@@ -257,6 +292,7 @@ export class ChatCompletionsProvider {
     const decoder = new TextDecoder();
     let buffer = "";
     let usage = {};
+    const toolCalls = new Map();
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -271,18 +307,31 @@ export class ChatCompletionsProvider {
           if (payload.done) return;
           const text = contentFromChunk(payload);
           if (payload.usage) usage = parseJsonObject(payload.usage);
+          toolCallsFromChunk(payload, toolCalls);
           if (text) yield { type: "token", text };
           const choice = parseJsonObject(payload.choices?.[0]);
-          if (choice.finish_reason || payload.usage) {
-            yield { type: "meta", finish_reason: choice.finish_reason || "", usage };
+          if (choice.finish_reason || payload.usage || toolCalls.size) {
+            yield {
+              type: "meta",
+              finish_reason: choice.finish_reason || "",
+              usage,
+              ...(toolCalls.size ? { tool_calls: [...toolCalls.values()] } : {}),
+            };
           }
         }
       }
       if (buffer.trim()) {
         const payload = parseSseBlock(buffer);
         const text = contentFromChunk(payload);
+        toolCallsFromChunk(payload, toolCalls);
         if (text) yield { type: "token", text };
-        if (payload?.usage) yield { type: "meta", usage: parseJsonObject(payload.usage) };
+        if (payload?.usage || toolCalls.size) {
+          yield {
+            type: "meta",
+            usage: parseJsonObject(payload?.usage),
+            ...(toolCalls.size ? { tool_calls: [...toolCalls.values()] } : {}),
+          };
+        }
       }
     } finally {
       try { reader.releaseLock(); } catch {}
@@ -290,10 +339,54 @@ export class ChatCompletionsProvider {
   }
 }
 
+export class FixtureProvider {
+  constructor({ dataDir, env = process.env, settings } = {}) {
+    this.dataDir = dataDir;
+    this.env = env;
+    this.settings = settings;
+  }
+
+  config() {
+    return resolveProviderConfig({ dataDir: this.dataDir, env: this.env, settings: this.settings });
+  }
+
+  health() {
+    const config = this.config();
+    return {
+      provider: "fixture",
+      configured: true,
+      available: true,
+      model: config.model || "fixture-chat",
+      reason: null,
+      external_enabled: false,
+      capabilities: { chat: true, stream: true, sessions: true, tools: false, vision: false },
+    };
+  }
+
+  _text(messages) {
+    const last = Array.isArray(messages) ? messages.at(-1) : null;
+    return `fixture: ${String(last?.content || "")}`;
+  }
+
+  async complete({ messages } = {}) {
+    return { text: this._text(messages), model: this.health().model, usage: { total_tokens: 0 } };
+  }
+
+  async *stream({ messages } = {}) {
+    const text = this._text(messages);
+    const split = Math.max(1, Math.ceil(text.length / 2));
+    yield { type: "token", text: text.slice(0, split) };
+    if (text.length > split) yield { type: "token", text: text.slice(split) };
+    yield { type: "meta", finish_reason: "stop", usage: { total_tokens: 0 } };
+  }
+}
+
 export function createProvider(options = {}) {
   if (options && typeof options === "object" && typeof options.complete === "function" && typeof options.health === "function") {
     return options;
   }
+  const config = resolveProviderConfig(options);
+  if (config.provider === "fixture") return new FixtureProvider(options);
   return new ChatCompletionsProvider(options);
 }
 

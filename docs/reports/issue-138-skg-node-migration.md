@@ -11,7 +11,7 @@
 
 副本现在可以按 SKG AI 的 `node-server-dockerfile-v1` 契约构建和启动。根目录 `Dockerfile` 运行 `node node/server.mjs`；服务监听 `HOST=0.0.0.0` 和平台注入的 `PORT`，`GET /api/health` 独立返回 `{ "status": "ok" }`，并托管现有 Vite SPA。
 
-**全量 Node.js 迁移尚未完成，但阶段一、阶段二只读、第三阶段 settings 核心写入、第四阶段自定义数据源/relay 和本轮 Phase 5 runtime 基础层已经形成真实边界。** Node 现在本地处理基础认证五个入口：`POST /api/auth/login`、`POST /api/auth/register`、`POST /api/auth/logout`、`GET /api/auth/me` 和 `GET /api/auth/verify`；四个 settings/data-source 读取入口：`GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources` 和 `GET /api/data-sources/configured`；管理员专用的 `PATCH /api/settings` 核心文件持久化；自定义数据源 `POST /api/data-sources`、`DELETE /api/data-sources/{slug}`、`POST /api/data-sources/probe`、`POST /api/data-sources/test` 和 OAuth status/start/callback/logout；以及 provider-neutral 的 `/v1/health`、`/v1/chat`、`/v1/chat/stream`、session/checkpoint/task/cancel/inject/resume、permission/question 和 in-process MCP registry facade。Node 复用共享 SQLite boundary，复制 127 个 settings 默认键和 36 个环境映射，实现 Python 兼容的 `enc:v1:` AES-256-GCM、0600 主密钥、明文兼容、retired 槽保留、`models_migrated` 一次性迁移、嵌套凭据加密和临时文件原子替换；runtime 状态独立保存在 `ivyea_runtime.sqlite3`，不双写 Python `agent_sessions.sqlite3`。未迁移 API 仍由可选 `IVYEA_OPS_BACKEND_URL` sidecar 代理，缺少 provider 时 `/v1/chat*` 返回 503，缺少 sidecar 时未迁移 `/api/*` 返回带诊断信息的 503。当前 41 个 Node 单元/集成契约测试固定这些边界，不能把阶段性 Node 入口解释为全量业务已 Node 化。
+**全量 Node.js 迁移尚未完成，但阶段一、阶段二只读、第三阶段 settings 核心写入、第四阶段自定义数据源/relay 和本轮 Phase 5 runtime 基础层已经形成真实边界。** Node 现在本地处理基础认证五个入口：`POST /api/auth/login`、`POST /api/auth/register`、`POST /api/auth/logout`、`GET /api/auth/me` 和 `GET /api/auth/verify`；四个 settings/data-source 读取入口：`GET /api/settings`、`GET /api/connections/sources`、`GET /api/data-sources` 和 `GET /api/data-sources/configured`；管理员专用的 `PATCH /api/settings` 核心文件持久化；自定义数据源 `POST /api/data-sources`、`DELETE /api/data-sources/{slug}`、`POST /api/data-sources/probe`、`POST /api/data-sources/test` 和 OAuth status/start/callback/logout；以及 provider-neutral 的 `/v1/health`、`/v1/chat`、`/v1/chat/stream`、session/checkpoint/task/cancel/inject/resume、permission/question 和 in-process MCP registry facade。Node 复用共享 SQLite boundary，复制 127 个 settings 默认键和 36 个环境映射，实现 Python 兼容的 `enc:v1:` AES-256-GCM、0600 主密钥、明文兼容、retired 槽保留、`models_migrated` 一次性迁移、嵌套凭据加密和临时文件原子替换；runtime 状态独立保存在 `ivyea_runtime.sqlite3`，不双写 Python `agent_sessions.sqlite3`。未迁移 API 仍由可选 `IVYEA_OPS_BACKEND_URL` sidecar 代理，缺少 provider 时 `/v1/chat*` 返回 503，缺少 sidecar 时未迁移 `/api/*` 返回带诊断信息的 503。当前 47 个 Node 单元/集成契约测试固定这些边界，不能把阶段性 Node 入口解释为全量业务已 Node 化。
 
 ## 阶段 4b follow-up
 
@@ -50,6 +50,17 @@ Phase 5 采用 ADR-0094 的方案一：先实现可验证的 provider-neutral �
 - permission/question 以 owner、session、kind、pending/resolved/expired 和 response 持久化；unknown 为 404，过期、重复或类型冲突为 409。问题 waiter 恢复只在当前进程存在时返回 `resumed=true`，不把已持久化的 pending 状态误报成外部执行完成。
 
 本阶段仍由 FastAPI 提供知识库、视觉 T1/T2/T3、Amazon、领星、报告、CLI/PTY、业务工具、真实生产 MCP、后台业务调度以及全部 `/api/ivyea-agent/*`；Node 的 `/v1/*` 只是可独立验证的基础 facade。
+
+## Phase 5 provider-backed compatibility follow-up
+
+本 follow-up 继续使用同一 `mullet` 工作区、`kiki905436-gif/mullet` 分支和 PR #187，没有创建新工作区、分支或 PR。它在 Phase 5 foundation 上补齐了可验收的 provider-backed compatibility slice：
+
+- `node/runtime-provider.mjs` 支持 DeepSeek、OpenAI、OpenAI-compatible 和进程内 `fixture`/`mock` provider；真实外部 provider 必须显式开启 `IVYEA_AGENT_EXTERNAL_ENABLED` 或 stored setting，未开启时 health 返回 `external_disabled`、chat/stream 返回 503 且不调用 fetch。Chat Completions JSON/SSE 保持 Authorization-only secret boundary，streamed `delta.tool_calls` 按 index 聚合后交给 runtime interrupt。
+- `node/runtime.mjs` 对齐 Python ChatBody 的主要字段和附件校验，支持新会话/已有会话续聊、turn 分页、session import、checkpoint、统一 `live_begin -> start -> token/interrupt -> final|error|cancelled -> live_end` 事件、真实 cancel、question/permission resume/timeout，以及 `persist=false` 的临时轮次清理。provider tool call 即使审批通过也返回 `tool_execution_not_migrated`，没有执行真实工具或伪造完成。
+- `node/runtime-safety.mjs` 固定事项 140 安全边界：SellerSprite browser/plugins/storage/Cookie/token/API proxy 永远关闭，Listing publish execution 和 ERP external writes 永远关闭，ERP 证据只能 `candidate_only_preview`；对应 `/v1/sellersprite/*`、`/v1/listing/publish*`、`/v1/product/publish`、`/v1/erp/*` 明确返回 501，真实 Listing/SellerSprite/ERP 继续由 FastAPI sidecar 提供。
+- 测试使用临时目录、fixture provider、mock fetch 和进程内 MCP handler，新增 external-disabled no-fetch 与 streamed tool-call delta aggregation 契约；没有调用真实模型、Amazon、领星、SellerSprite、ERP 或生产 MCP 写操作。
+
+这仍不是完整 IvyeaAgent 替换：`/api/ivyea-agent/*`、知识库、视觉、Amazon/领星业务工具、报告、CLI/PTY、真实 MCP、后台业务调度、完整 rewind/branch/summary 和跨进程 task recovery 继续保留 FastAPI sidecar boundary。
 
 ## 阶段一入口清单
 
@@ -180,20 +191,20 @@ settings 的探测/健康/Feishu/Amazon/model-catalog/self-check/action、Python
 - `node/custom-source-mcp.mjs`：提供原生 fetch 的 MCP JSON/SSE/session/auth、`tools/list`/`tools/call`、错误识别和 provider-neutral test preview 兼容层。
 - `node/mcp-oauth.mjs`：提供独立 `mcp_oauth.json` 的加密 token/client boundary、HTTPS discovery、动态注册、PKCE、pending state、status/refresh/logout。
 - `node/data-source-routes.mjs`：接管第四阶段精确路由，统一 Origin/admin gate、业务错误响应和 OAuth callback HTML/postMessage 安全编码。
-- `node/server.mjs`：Node edge 在通用 sidecar proxy 前优先处理阶段一认证、四个读取入口、核心 settings PATCH、第四阶段 data-source routes、Phase 5 `/v1/*` runtime 和 startup migration，保留 health、静态文件安全路径检查、SPA fallback、API 503、HTTP proxy 和 WebSocket tunnel。
+- `node/server.mjs`：Node edge 在通用 sidecar proxy 前优先处理阶段一认证、四个读取入口、核心 settings PATCH、第四阶段 data-source routes、Phase 5 `/v1/*` runtime 和 startup migration，保留 health、静态文件安全路径检查、SPA fallback、API 503、HTTP proxy 和 WebSocket tunnel；`node/runtime-safety.mjs` 固定事项 140 safety contract。
 - `node/mcp-relay.mjs`：阶段 4b 的 sidecar-gated IvyeaAgent relay 配置同步、read token/hash/encryption/ownership/0600/fail-closed boundary；不实现本地 `/api/mcp` handler。
-- `node/runtime-provider.mjs`：DeepSeek/OpenAI/OpenAI-compatible Chat Completions provider config、JSON/SSE parsing、URL validation、error/status mapping 和 secret boundary。
+- `node/runtime-provider.mjs`：DeepSeek/OpenAI/OpenAI-compatible/fixture Chat Completions provider config、显式 external opt-in、JSON/SSE parsing、tool-call delta aggregation、URL validation、error/status mapping 和 secret boundary。
 - `node/runtime-store.mjs`：独立 `ivyea_runtime.sqlite3` sessions/messages/checkpoints/tasks/interrupts schema 和基础 contract，不双写 Python agent DB。
 - `node/runtime-stream.mjs`：统一 SSE event/data 编码、seq、heartbeat、同进程 replay 和断开 subscriber 清理。
 - `node/runtime-mcp.mjs`：显式 in-process metadata/handler registry、read/write scope gate、fixture metadata 和明确的 400/403/404/502 errors。
 - `node/runtime.mjs`：`/v1/health`、chat/stream、sessions/checkpoints、cancel/inject/resume、permission/question 和 MCP routes；provider tool execution 未迁移时明确失败。
-- `node/server.test.mjs`：41 个无外部服务单元/集成契约测试，覆盖固定会话向量、认证闭环、SQLite schema/WAL/transaction、Python AES-GCM vector、密钥失败关闭、原子写失败保护、retired/migration、settings redaction、admin/Origin/错误码、custom-source save/update/delete、嵌套凭据加密与空值留存、JSON/SSE MCP probe、provider-neutral test、OAuth PKCE/state/callback XSS、configured surface、relay URL/ownership/token/fail-closed、HTTP/WS 503、Phase 5 provider JSON/SSE fixture、session/checkpoint、disconnect/background completion、cancel、MCP scope、permission/question resume 和 autoconfig/remap sidecar boundary。
+- `node/server.test.mjs`：47 个无外部服务单元/集成契约测试，覆盖固定会话向量、认证闭环、SQLite schema/WAL/transaction、Python AES-GCM vector、密钥失败关闭、原子写失败保护、retired/migration、settings redaction、admin/Origin/错误码、custom-source save/update/delete、嵌套凭据加密与空值留存、JSON/SSE MCP probe、provider-neutral test、OAuth PKCE/state/callback XSS、configured surface、relay URL/ownership/token/fail-closed、HTTP/WS 503、Phase 5 provider JSON/SSE fixture、external-disabled no-fetch、streamed tool-call aggregation、ChatBody attachments/continuation/persist、session/checkpoint、disconnect/background completion、cancel、MCP scope、permission/question resume、Listing/SellerSprite/ERP safety 和 autoconfig/remap sidecar boundary。
 - `Dockerfile`：SKG Node 22 multi-stage build 复制生产 `node_modules`，使用动态 `PORT` 和本地 healthcheck。
 - `Dockerfile.fastapi`：保存迁移前 Python Dockerfile 的逐字副本。
 - `docker-compose.yml`：原 Compose 明确指定 `Dockerfile.fastapi`。
 - `skg.deploy.json`：声明 SKG profile、`0.0.0.0`、动态 `PORT`、`/api/health`、ephemeral 和单副本。
 - `COOLIFY.md`、`docs/deploy/skg-ai.md`、`docs/CONFIG.md`：运行命令、Node 22.5+ / node:sqlite 前提、共享 data/secret/hash/master key、settings/data-source 读写 slice、Phase 5 provider/runtime 配置、独立 runtime DB、sidecar 配置和能力边界。
-- `docs/decisions/0087-skg-node-edge-and-python-sidecar.md`、`docs/decisions/0088-full-node-migration-blocker.md`、`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`、`docs/decisions/0090-node-phase-two-read-slice.md`、`docs/decisions/0091-node-settings-core-write-and-crypto.md`、`docs/decisions/0092-node-custom-data-source-write-probe-oauth-slice.md`、`docs/decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md`、`docs/decisions/0094-node-phase-five-native-runtime-foundation.md`、`docs/decisions/README.md`：记录迁移期间 edge/sidecar 兼容边界、进行中状态、阶段路线、阶段一认证、阶段二只读、第三阶段 settings 核心写入、第四阶段自定义数据源/OAuth、阶段 4b relay 配置同步和 Phase 5 runtime foundation 验收。
+- `docs/decisions/0087-skg-node-edge-and-python-sidecar.md`、`docs/decisions/0088-full-node-migration-blocker.md`、`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`、`docs/decisions/0090-node-phase-two-read-slice.md`、`docs/decisions/0091-node-settings-core-write-and-crypto.md`、`docs/decisions/0092-node-custom-data-source-write-probe-oauth-slice.md`、`docs/decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md`、`docs/decisions/0094-node-phase-five-native-runtime-foundation.md`、`docs/decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md`、`docs/decisions/README.md`：记录迁移期间 edge/sidecar 兼容边界、进行中状态、阶段路线、阶段一认证、阶段二只读、第三阶段 settings 核心写入、第四阶段自定义数据源/OAuth、阶段 4b relay 配置同步、Phase 5 runtime foundation 和 provider-backed/safety compatibility slice 验收。
 - `README.md`、`CHANGELOG.md`、`docs/CONFIG.md`、`docs/deploy/skg-ai.md`：补充阶段一至第五阶段的 Node 入口、部署前提、凭据/令牌持久化和用户可见变化。
 
 ## 运行方式
@@ -229,8 +240,8 @@ bash scripts/start.sh
 | 命令 | 结果 |
 |---|---|
 | `pnpm install --frozen-lockfile --ignore-workspace` | 通过，pnpm 10.12.3 锁定安装完成 |
-| `pnpm test` | 通过，Node 单元/集成契约测试 41/41（0 fail）；覆盖 Phase 5 provider、session/checkpoint、SSE、disconnect/background、cancel、MCP scope、interrupt resume 和 sidecar boundary |
-| `pnpm run lint` | 通过，`node --check` 覆盖 auth、config、custom-source-registry、custom-source-mcp、data-source-routes、data-sources、mcp-oauth、mcp-relay、runtime-mcp、runtime-provider、runtime-store、runtime-stream、runtime、server、settings、sqlite 和测试 |
+| `pnpm test` | 通过，Node 单元/集成契约测试 47/47（0 fail）；覆盖 Phase 5 provider、external-disabled no-fetch、tool-call delta aggregation、session/checkpoint、SSE、disconnect/background、cancel、MCP scope、interrupt resume、Listing/SellerSprite/ERP safety 和 sidecar boundary |
+| `pnpm run lint` | 通过，`node --check` 覆盖 auth、config、custom-source-registry、custom-source-mcp、data-source-routes、data-sources、mcp-oauth、mcp-relay、runtime-mcp、runtime-provider、runtime-safety、runtime-store、runtime-stream、runtime、server、settings、sqlite 和测试 |
 | `git diff --check` | 通过，Phase 5 代码、文档和 ADR 改动无空白错误 |
 | `python3` 脚本化扫描 `server/` 生产代码 | 通过：629 个 Python 文件；排除 tests/evals 后 69 个路由文件、723 个路由装饰器、76 个 FastAPI 导入模块、32 个 `sqlite3` 模块、31 个 `httpx` 模块、25 个 `subprocess` 模块、3 个 `pty` 模块 |
 | `pnpm run typecheck` | 通过，实际运行 `tsc -b --noEmit`；仅有既有 npm 配置 warning |
@@ -238,7 +249,7 @@ bash scripts/start.sh
 | `npm --prefix client run test:stats` | 通过（此前基线） |
 | `npm --prefix client run test:console-derive` | 通过（此前基线） |
 | `python3 -m compileall -q server` | 通过，后端源码语法编译完成 |
-| `真实隔离 Node 进程探针（Phase 5）` | 通过：临时 `IVYEA_OPS_DATA_DIR`、无 sidecar、provider key 全部为空；`/api/health` 200，`/v1/health` 200 且 `status=unavailable`/`api_key_missing`，本地 admin login 200，`/v1/chat` 503 且不返回 text，未迁移 `/api/ivyea-agent/chat` 503 且保留 `runtime=node-edge` 诊断；只访问 localhost，没有真实模型、业务 API 或生产 MCP 写入 |
+| `真实隔离 Node 进程探针（Phase 5）` | 通过：临时 `IVYEA_OPS_DATA_DIR`、无 sidecar、provider key 全部为空；`/api/health` 200，`/v1/health` 200 且 `status=unavailable` 并明确 provider disabled/missing-key 原因，本地 admin login 200，`/v1/chat` 503 且不返回 text，Listing/SellerSprite/ERP safety routes 501，未迁移 `/api/ivyea-agent/chat` 503 且保留 `runtime=node-edge` 诊断；只访问 localhost，没有真实模型、业务 API 或生产 MCP 写入 |
 | `阶段 4b 隔离 fixture probe（此前验证）` | 通过：临时 fixture 覆盖 custom-source health/login/save/probe/test/delete、JSON/SSE MCP、脱敏响应、`enc:v1:` 嵌套凭据、`.master.key` 0600、autoconfig 503，以及 fake sidecar managed relay entry/token/hash/0600/revoke |
 | `docker build --file Dockerfile --tag ivyea-ops-skg-node:issue-138-phase5 .` | 环境阻塞：Docker CLI 可用，但 daemon `/Users/lijiashuo/.docker/run/docker.sock` 的 `/_ping` 返回 HTTP 500 Internal Server Error |
 | `npm --prefix client run test:session-url` | 未完成：默认 `google-chrome` 不在 PATH；用 `/Applications/Google Chrome.app` 并设置 `HARNESS_PORT=5299` 后，测试进程遇到 `CDP socket closed`。这是本机浏览器/CDP 环境问题，未修改测试或产品代码来掩盖它 |
@@ -251,12 +262,12 @@ bash scripts/start.sh
 
 ## 提交与 PR 状态
 
-- 本轮 Phase 5 follow-up 沿用 `kiki905436-gif/mullet` 和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区或重复 PR；Phase 5 implementation commit `a5c3946` 已推送，remote HEAD 已用 `git ls-remote` 核对。
+- 本轮 Phase 5 follow-up 沿用 `kiki905436-gif/mullet` 和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区或重复 PR；本 follow-up commit 和 remote complete HEAD 会在最终 push 后以实际哈希更新。
 - `gh pr checks 187` 已复核，GitHub 返回 `no checks reported`；不能把无 checks 记为 CI 通过。Docker daemon 和 Python pytest 的环境阻塞、浏览器/CDP 限制也已在上方验证表记录。
 
 ## 遗留风险与处理方案
 
-1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 只增加 provider-neutral `/v1` runtime 基础层；完整 `/api/mcp` handler、autoconfig/remap、Python settings 外部副作用和其余业务仍需持久化 FastAPI sidecar。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md) 与 [ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md)。
+1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 只增加 provider-neutral `/v1` runtime 基础层；完整 `/api/mcp` handler、autoconfig/remap、Python settings 外部副作用和其余业务仍需持久化 FastAPI sidecar。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md)、[ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md) 与 [ADR-0095](../decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)。
 2. **SKG ephemeral 不适合保存运营状态。** 阶段一 Node auth 会写 `users.sqlite3`，所以 Node 与 sidecar 必须共享持久卷、会话 secret、管理员 hash 和 `hub_settings.json`；后续数据库、密钥、上传和报告仍需持久化，备份和恢复继续按阶段迁移。
 3. **Docker image 尚未在本机 daemon 中真正构建。** Docker daemon 返回 500；CI 或 SKG 首次部署应验证 Node 22.5+ 基础镜像、Corepack、`pnpm install`、前端 npm ci、`bcryptjs` production dependency 和 multi-stage copy。
 4. **浏览器 E2E 尚未完成。** 系统 Chrome 启动后 CDP socket 关闭；需要在带稳定 Chrome/Chromium 和 harness 端口的环境重跑，不能把结果当成 Node server 失败。

@@ -4,11 +4,20 @@ import { RuntimeMcpError, createRuntimeMcpRegistry } from "./runtime-mcp.mjs";
 import { ProviderError, ProviderUnavailable, createProvider } from "./runtime-provider.mjs";
 import { RuntimeStore } from "./runtime-store.mjs";
 import { LiveStreamRegistry } from "./runtime-stream.mjs";
+import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
 
 const SESSION_RE = /^(?:|[A-Za-z0-9_-]{1,120})$/;
 const MESSAGE_MAX = 20_000;
 const INJECT_MAX = 8_000;
 const KEEP_TASK_MS = 10 * 60 * 1000;
+const ATTACHMENT_MAX = 4;
+const ATTACHMENT_TEXT_MAX = 8_000;
+const TURN_ID_MAX = 120;
+const TASK_ID_MAX = 120;
+const WORKSPACE_MAX = 1_000;
+const ASIN_MAX = 80;
+const SKILL_MAX = 200;
+const MODEL_MAX = 200;
 
 function principalOwner(principal) {
   return String(principal?.email || principal?.id || "anonymous");
@@ -43,6 +52,7 @@ function publicProviderHealth(provider) {
     available: Boolean(health.available),
     model: typeof health.model === "string" && health.model ? health.model : null,
     reason: typeof health.reason === "string" && /^[a-z0-9_.-]{1,80}$/i.test(health.reason) ? health.reason : null,
+    external_enabled: Boolean(health.external_enabled),
     capabilities: {
       chat: Boolean(capabilities.chat ?? true),
       stream: Boolean(capabilities.stream ?? true),
@@ -78,6 +88,71 @@ function messagesForProvider(store, sessionId, system, message) {
   return messages;
 }
 
+function chatMessageContent(body) {
+  const attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  const parts = [String(body.message || "")];
+  for (const attachment of attachments) {
+    const text = String(attachment?.text || "").trim();
+    if (!text) continue;
+    const kind = attachment?.kind === "document" ? "附件" : "附图";
+    const name = String(attachment?.name || "").trim();
+    parts.push(`[${kind}${name ? `：${name}` : ""}]\n${text}`);
+  }
+  return parts.join("\n\n");
+}
+
+function hasOwn(body, key) {
+  return Object.prototype.hasOwnProperty.call(body, key);
+}
+
+function validateBoolean(body, key) {
+  if (hasOwn(body, key) && typeof body[key] !== "boolean") {
+    throw new RuntimeHttpError(422, `${key} must be a boolean`, `invalid_${key}`);
+  }
+}
+
+function validateString(body, key, max) {
+  if (!hasOwn(body, key)) return;
+  if (typeof body[key] !== "string" || body[key].length > max) {
+    throw new RuntimeHttpError(422, `${key} must be a string of at most ${max} characters`, `invalid_${key}`);
+  }
+}
+
+function validateInteger(body, key, { min = -Infinity, max = Infinity } = {}) {
+  if (!hasOwn(body, key)) return;
+  if (typeof body[key] !== "number" || !Number.isInteger(body[key]) || body[key] < min || body[key] > max) {
+    throw new RuntimeHttpError(422, `${key} must be an integer between ${min} and ${max}`, `invalid_${key}`);
+  }
+}
+
+function validateObject(body, key) {
+  if (!hasOwn(body, key)) return;
+  if (!body[key] || typeof body[key] !== "object" || Array.isArray(body[key])) {
+    throw new RuntimeHttpError(422, `${key} must be an object`, `invalid_${key}`);
+  }
+}
+
+function validateChatAttachments(body) {
+  if (!hasOwn(body, "attachments")) return;
+  if (!Array.isArray(body.attachments) || body.attachments.length > ATTACHMENT_MAX) {
+    throw new RuntimeHttpError(422, `attachments must contain at most ${ATTACHMENT_MAX} items`, "invalid_attachments");
+  }
+  for (const attachment of body.attachments) {
+    if (!attachment || typeof attachment !== "object" || Array.isArray(attachment)) {
+      throw new RuntimeHttpError(422, "attachments must contain objects", "invalid_attachments");
+    }
+    const kind = attachment.kind === undefined ? "image" : attachment.kind;
+    if (typeof kind !== "string" || !["image", "document"].includes(kind)) {
+      throw new RuntimeHttpError(422, "attachment kind must be image or document", "invalid_attachments");
+    }
+    for (const [key, max] of [["name", 200], ["ref", 200], ["by", 120], ["text", ATTACHMENT_TEXT_MAX]]) {
+      if (attachment[key] !== undefined && (typeof attachment[key] !== "string" || attachment[key].length > max)) {
+        throw new RuntimeHttpError(422, `attachment ${key} is invalid`, "invalid_attachments");
+      }
+    }
+  }
+}
+
 export class RuntimeService {
   constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, live } = {}) {
     this.dataDir = dataDir;
@@ -86,6 +161,7 @@ export class RuntimeService {
     this.store = store || new RuntimeStore({ dataDir });
     this.mcp = mcpRegistry || createRuntimeMcpRegistry({ tools: mcpTools || [] });
     this.live = live || new LiveStreamRegistry();
+    this.safety = runtimeSafety({ env, settings });
     this.tasks = new Map();
     this.waiters = new Map();
   }
@@ -115,6 +191,7 @@ export class RuntimeService {
         checkpoints: true,
         cancel: true,
         resume: false,
+        resume_scope: "same_process_pending_only",
         mcp_registry: true,
         mcp_external: false,
         permission_interrupts: true,
@@ -124,6 +201,16 @@ export class RuntimeService {
         process_restart_live_tasks: "not_recovered",
         production_mcp_commands: "disabled",
         business_tools: "fastapi_sidecar",
+        unmigrated: [
+          "/api/ivyea-agent/*",
+          "knowledge",
+          "vision",
+          "Amazon/Lingxing business tools",
+          "reports",
+          "CLI/PTY",
+          "production MCP",
+        ],
+        listing_sellersprite: this.safety,
       },
     };
   }
@@ -180,6 +267,34 @@ export class RuntimeService {
     return this.tasks.get(taskId) || null;
   }
 
+  _publish(sessionId, event, data = {}, turnId = "") {
+    const payload = safeJson(data);
+    if (turnId && !hasOwn(payload, "turn_id")) payload.turn_id = turnId;
+    return this.live.publish(sessionId, event, payload);
+  }
+
+  async _providerInterrupt({ sessionId, principal, taskId, turnId, kind, payload, signal } = {}) {
+    const interrupt = this.createInterrupt({ sessionId, principal, kind, payload, turnId });
+    this.store.updateTask(taskId, { status: "waiting" });
+    const response = await this._waitForInterrupt(interrupt, signal, turnId);
+    if (signal?.aborted || response?.reason === "cancelled") {
+      throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+    }
+    if (response?.reason === "expired") {
+      const code = kind === "question" ? "question_timeout" : "permission_timeout";
+      throw new ProviderError(`${kind} interrupt expired`, { status: 408, code });
+    }
+    this.store.updateTask(taskId, { status: "running" });
+    if (kind === "question") {
+      if (!response?.answers || typeof response.answers !== "object" || Array.isArray(response.answers) || !Object.keys(response.answers).length) {
+        throw new ProviderError("question answers are required", { status: 400, code: "invalid_question" });
+      }
+    } else if (!["approve", "session"].includes(response?.choice)) {
+      throw new ProviderError("provider tool call was not approved", { status: 409, code: "permission_not_approved" });
+    }
+    return response;
+  }
+
   _providerComplete(messages, body, signal) {
     if (typeof this.provider.complete === "function") return this.provider.complete({
       messages,
@@ -205,27 +320,27 @@ export class RuntimeService {
     yield { type: "completion", completion };
   }
 
-  createInterrupt({ sessionId, principal, kind, payload = {}, expiresAt = Date.now() + 5 * 60_000 } = {}) {
+  createInterrupt({ sessionId, principal, kind, payload = {}, expiresAt = Date.now() + 5 * 60_000, turnId = "" } = {}) {
     const session = this._assertAccess(sessionId, principal || { id: "anonymous", role: "anonymous" });
     const interrupt = this.store.createInterrupt({
       requestId: randomUUID(),
       sessionId: session.id,
       owner: session.owner,
       kind,
-      payload,
+      payload: safeJson(payload),
       expiresAt,
     });
     const event = kind === "permission" ? "permission_request" : "question_request";
-    this.live.publish(session.id, event, {
+    this._publish(session.id, event, {
       request_id: interrupt.request_id,
       session_id: session.id,
       ...(safeJson(payload)),
       expires_at: interrupt.expires_at,
-    });
+    }, turnId);
     return interrupt;
   }
 
-  async _waitForInterrupt(interrupt, signal) {
+  async _waitForInterrupt(interrupt, signal, turnId = "") {
     const requestId = interrupt.request_id;
     return await new Promise((resolve) => {
       let timer;
@@ -239,61 +354,155 @@ export class RuntimeService {
         this.store.resolveInterrupt(requestId, {
           expectedKind: interrupt.kind,
           sessionId: interrupt.session_id,
-          response: { choice: "abort", reason: "cancelled" },
+          response: interrupt.kind === "question"
+            ? { answers: {}, reason: "cancelled" }
+            : { choice: "abort", reason: "cancelled" },
         });
-        finish({ choice: "abort", reason: "cancelled" });
+        finish(interrupt.kind === "question"
+          ? { answers: {}, reason: "cancelled" }
+          : { choice: "abort", reason: "cancelled" });
       };
       this.waiters.set(requestId, { resolve: finish });
       const timeout = Math.max(1, Number(interrupt.expires_at || Date.now() + 300_000) - Date.now());
       timer = setTimeout(() => {
-        this.store.getInterrupt(requestId);
-        finish({ choice: "deny", reason: "expired" });
+        const current = this.store.getInterrupt(requestId);
+        if (current?.status === "pending") {
+          this.store.resolveInterrupt(requestId, {
+            expectedKind: interrupt.kind,
+            sessionId: interrupt.session_id,
+            response: interrupt.kind === "question"
+              ? { answers: {}, reason: "expired" }
+              : { choice: "deny", reason: "expired" },
+          });
+        }
+        this._publish(interrupt.session_id, `${interrupt.kind}_timeout`, {
+          request_id: requestId,
+          reason: "expired",
+        }, turnId);
+        finish(interrupt.kind === "question"
+          ? { answers: {}, reason: "expired" }
+          : { choice: "deny", reason: "expired" });
       }, timeout);
       timer.unref?.();
       signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 
-  async _executeTurn({ taskId, session, principal, body, stream }) {
+  async _executeTurn({ taskId, session, principal, body, stream, persisted = true, temporary = false }) {
     const task = this._taskState(taskId);
     const signal = task.controller.signal;
     const providerHealth = publicProviderHealth(this.provider);
     const sessionId = session.id;
+    const turnId = task.turnId;
     let text = "";
     let completion = {};
+    let terminal = "error";
+    const setSessionStatus = (status) => {
+      if (persisted || temporary) this.store.setSessionStatus(sessionId, status);
+    };
+    const publish = (event, data = {}) => this._publish(sessionId, event, data, turnId);
+    const safeAttachmentMetadata = Array.isArray(body.attachments)
+      ? body.attachments.map((item) => ({
+        kind: item.kind || "image",
+        name: item.name || "",
+        ref: item.ref || "",
+        by: item.by || "",
+      }))
+      : [];
+    const interruptPayload = (chunk, fallbackKind) => {
+      const source = safeJson(chunk?.payload || chunk?.data || chunk, {});
+      const payload = { ...source };
+      delete payload.type;
+      delete payload.data;
+      delete payload.payload;
+      if (!payload.questions && chunk?.questions) payload.questions = chunk.questions;
+      if (!payload.options && chunk?.options) payload.options = chunk.options;
+      if (fallbackKind === "question" && !payload.questions) payload.questions = [];
+      return payload;
+    };
+    const handleProviderChunk = async (chunk) => {
+      if (signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
+      const kind = chunk?.type === "question" || chunk?.type === "question_request"
+        ? "question"
+        : chunk?.type === "permission" || chunk?.type === "permission_request"
+          ? "permission"
+          : "";
+      if (kind) {
+        await this._providerInterrupt({
+          sessionId,
+          principal,
+          taskId,
+          turnId,
+          kind,
+          payload: interruptPayload(chunk, kind),
+          signal,
+        });
+        return;
+      }
+      if (chunk?.type === "token" && chunk.text) {
+        text += String(chunk.text);
+        publish("token", { text: String(chunk.text) });
+      } else if (chunk?.type === "completion") {
+        completion = chunk.completion || {};
+        if (!text) text = completionText(completion);
+      } else if (chunk?.type === "meta") {
+        completion = { ...completion, ...chunk };
+      }
+    };
     try {
-      this.store.setSessionStatus(sessionId, "live");
-      if (stream) this.live.publish(sessionId, "start", {
-        provider: providerHealth.provider,
-        model: providerHealth.model,
-        started_ms: Date.now(),
-      });
-      this.store.addMessage(sessionId, { role: "user", content: body.message, metadata: { turn_id: body.turn_id || "" } });
-      const messages = messagesForProvider(this.store, sessionId, body.system, body.message);
+      this.store.updateTask(taskId, { status: "running" });
+      setSessionStatus("live");
       if (stream) {
-        for await (const chunk of this._providerStream(messages, body, signal)) {
-          if (signal.aborted) throw Object.assign(new Error("cancelled"), { name: "AbortError" });
-          if (chunk?.type === "token" && chunk.text) {
-            text += String(chunk.text);
-            this.live.publish(sessionId, "token", { text: String(chunk.text) });
-          } else if (chunk?.type === "completion") {
-            completion = chunk.completion || {};
-            if (!text) text = completionText(completion);
-          } else if (chunk?.type === "meta") {
-            completion = { ...completion, ...chunk };
-          }
-        }
+        publish("live_begin", { running: true, started_ms: Date.now() });
+        publish("start", {
+          provider: providerHealth.provider,
+          model: providerHealth.model,
+          read_only: body.approval === "none" || body.plan_mode !== false,
+          started_ms: Date.now(),
+        });
+      }
+      const content = chatMessageContent(body);
+      if (persisted) {
+        this.store.addMessage(sessionId, {
+          role: "user",
+          content,
+          metadata: { turn_id: turnId, attachments: safeAttachmentMetadata },
+        });
+      }
+      const messages = messagesForProvider(this.store, sessionId, body.system, content);
+      if (stream) {
+        for await (const chunk of this._providerStream(messages, body, signal)) await handleProviderChunk(chunk);
       } else {
         completion = await this._providerComplete(messages, body, signal);
         text = completionText(completion);
+        const deferredKind = completion?.question_request || completion?.question ? "question"
+          : completion?.permission_request || completion?.permission ? "permission" : "";
+        if (deferredKind) {
+          const source = completion[`${deferredKind}_request`] || completion[deferredKind];
+          await this._providerInterrupt({
+            sessionId,
+            principal,
+            taskId,
+            turnId,
+            kind: deferredKind,
+            payload: safeJson(source, {}),
+            signal,
+          });
+          throw new ProviderError(`${deferredKind} completion cannot resume in non-stream mode`, {
+            status: 501,
+            code: `${deferredKind}_resume_not_supported`,
+          });
+        }
       }
 
       const calls = Array.isArray(completion?.tool_calls) ? completion.tool_calls : [];
       if (calls.length) {
         const call = calls[0];
-        const interrupt = this.createInterrupt({
+        await this._providerInterrupt({
           sessionId,
           principal,
+          taskId,
+          turnId,
           kind: "permission",
           payload: {
             op_type: "provider_tool",
@@ -303,12 +512,8 @@ export class RuntimeService {
             destructive: false,
             risk: "R1",
           },
+          signal,
         });
-        this.store.updateTask(taskId, { status: "waiting" });
-        const decision = await this._waitForInterrupt(interrupt, signal);
-        if (decision.choice !== "approve" && decision.choice !== "session") {
-          throw new ProviderError("provider tool call was not approved", { status: 409, code: "permission_not_approved" });
-        }
         // The native slice does not execute provider tool calls. Returning an
         // explicit failure keeps approval from masquerading as an external write.
         throw new ProviderError("provider tool execution remains on the FastAPI sidecar", {
@@ -317,60 +522,85 @@ export class RuntimeService {
         });
       }
 
-      const assistant = this.store.addMessage(sessionId, {
-        role: "assistant",
-        content: text,
-        metadata: completionMeta(completion, providerHealth.model),
-      });
-      const checkpoint = this.store.createCheckpoint(sessionId, {
-        seq: assistant.seq,
-        state: { task_id: taskId, status: "completed", text, model: providerHealth.model },
-      });
+      let checkpoint = null;
+      const metadata = completionMeta(completion, providerHealth.model);
+      if (persisted) {
+        const assistant = this.store.addMessage(sessionId, {
+          role: "assistant",
+          content: text,
+          metadata,
+        });
+        checkpoint = this.store.createCheckpoint(sessionId, {
+          seq: assistant.seq,
+          state: { task_id: taskId, status: "completed", text, model: metadata.model, turn_id: turnId },
+        });
+      }
       this.store.updateTask(taskId, {
         status: "completed",
-        result: { text, session_id: sessionId, model: completionMeta(completion, providerHealth.model), checkpoint_id: checkpoint.id },
-        checkpoint_id: checkpoint.id,
+        result: { text, session_id: sessionId, model: metadata, checkpoint_id: checkpoint?.id || null, persisted },
+        checkpoint_id: checkpoint?.id || null,
       });
-      this.store.setSessionStatus(sessionId, "idle");
+      setSessionStatus("idle");
+      terminal = "final";
       const result = {
         ok: true,
         session_id: sessionId,
         text,
-        model: { provider: providerHealth.provider, model: providerHealth.model },
-        usage: completionMeta(completion, providerHealth.model).usage,
+        persisted,
+        turn_id: turnId,
+        model: { provider: providerHealth.provider, model: metadata.model || providerHealth.model },
+        usage: metadata.usage,
         task_id: taskId,
-        checkpoint_id: checkpoint.id,
+        checkpoint_id: checkpoint?.id || null,
       };
-      if (stream) this.live.publish(sessionId, "final", result);
+      if (stream) publish("final", result);
       return result;
     } catch (error) {
       const cancelled = signal.aborted || error?.name === "AbortError" || task.cancelRequested;
       if (cancelled) {
         this.store.updateTask(taskId, { status: "cancelled", error: { code: "cancelled" } });
-        this.store.setSessionStatus(sessionId, "idle");
-        const result = { ok: false, cancelled: true, session_id: sessionId, task_id: taskId };
-        if (stream) this.live.publish(sessionId, "cancelled", result);
+        setSessionStatus("idle");
+        terminal = "cancelled";
+        const result = { ok: false, cancelled: true, session_id: sessionId, task_id: taskId, turn_id: turnId, persisted };
+        if (stream) publish("cancelled", result);
         return result;
       }
       const failure = safeError(error);
       this.store.updateTask(taskId, { status: "failed", error: { code: failure.code } });
-      this.store.setSessionStatus(sessionId, "idle");
-      const result = { ok: false, session_id: sessionId, task_id: taskId, error: failure.code, detail: failure.detail, status: failure.status };
-      if (stream) this.live.publish(sessionId, "error", { error: failure.code, detail: failure.detail, status: failure.status });
+      setSessionStatus("idle");
+      const result = { ok: false, session_id: sessionId, task_id: taskId, turn_id: turnId, persisted, error: failure.code, detail: failure.detail, status: failure.status };
+      if (stream) publish("error", { error: failure.code, detail: failure.detail, status: failure.status, turn_id: turnId });
       return result;
     } finally {
-      if (stream) this.live.end(sessionId);
+      if (stream) {
+        publish("live_end", { running: false, ended_ms: Date.now(), status: terminal });
+        this.live.end(sessionId);
+      }
+      if (temporary) this.store.deleteSession(sessionId);
       setTimeout(() => this.tasks.delete(taskId), KEEP_TASK_MS).unref?.();
     }
   }
 
   _startTurn({ session, principal, body, stream }) {
     const taskId = randomUUID();
+    const persisted = body.persist !== false;
+    const temporary = !persisted && !body.session_id;
+    const turnId = String(body.turn_id || taskId).slice(0, TURN_ID_MAX);
     const task = this.store.createTask({ id: taskId, sessionId: session.id, owner: session.owner });
-    const state = { taskId, sessionId: session.id, owner: session.owner, principal, controller: new AbortController(), cancelRequested: false };
+    const state = {
+      taskId,
+      sessionId: session.id,
+      owner: session.owner,
+      principal,
+      turnId,
+      persisted,
+      temporary,
+      controller: new AbortController(),
+      cancelRequested: false,
+    };
     this.tasks.set(taskId, state);
     if (stream) this.live.create(session.id, taskId);
-    const promise = this._executeTurn({ taskId, session, principal, body, stream });
+    const promise = this._executeTurn({ taskId, session, principal, body, stream, persisted, temporary });
     state.promise = promise;
     promise.catch(() => {});
     return { task, state, promise };
@@ -405,11 +635,24 @@ export class RuntimeService {
     if (!pathname.startsWith("/v1/")) return false;
     try {
       if (pathname === "/v1/health") return this._health(request, response);
+      const blocked = blockedBusinessRoute(pathname);
+      if (blocked) {
+        writeJson(response, blocked.status, {
+          ok: false,
+          error: blocked.code,
+          detail: blocked.detail,
+          boundary: blocked.boundary,
+          runtime: "node-native",
+        });
+        return true;
+      }
       const principal = this._principal(request);
       if (pathname === "/v1/chat" && request.method === "POST") return await this._chat(request, response, principal);
       if (pathname === "/v1/chat/stream" && request.method === "POST") return await this._chatStream(request, response, principal);
       if (pathname === "/v1/chat/sessions" && request.method === "GET") return this._sessions(request, response, principal);
       if (pathname === "/v1/chat/sessions" && request.method === "POST") return await this._createSession(request, response, principal);
+      if (pathname === "/v1/chat/sessions/import" && request.method === "POST") return await this._importSession(request, response, principal);
+      if (pathname === "/v1/chat/rewind" && request.method === "POST") return await this._rewind(request, response, principal);
       if (pathname === "/v1/chat/live-sessions" && request.method === "GET") return this._liveSessions(request, response, principal);
       if (pathname === "/v1/chat/permissions/pending" && request.method === "GET") return this._pending(request, response, principal, "permission");
       if (pathname === "/v1/chat/questions/pending" && request.method === "GET") return this._pending(request, response, principal, "question");
@@ -485,7 +728,61 @@ export class RuntimeService {
   _validateChat(body) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
     if (typeof body.message !== "string" || !body.message.trim() || body.message.length > MESSAGE_MAX) throw new RuntimeHttpError(422, "message must be 1..20000 characters", "invalid_message");
-    if (body.session_id && !SESSION_RE.test(String(body.session_id))) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    for (const [key, max] of [["session_id", 120], ["workspace", WORKSPACE_MAX], ["asin", ASIN_MAX], ["skill", SKILL_MAX], ["model", MODEL_MAX], ["turn_id", TURN_ID_MAX], ["task_id", TASK_ID_MAX], ["system", MESSAGE_MAX]]) {
+      validateString(body, key, max);
+    }
+    if (hasOwn(body, "session_id") && !SESSION_RE.test(body.session_id)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    validateObject(body, "ops_context");
+    validateInteger(body, "max_steps", { min: 0, max: 400 });
+    for (const key of ["persist", "plan_mode", "inject_retrieval", "auto_skill", "use_tools", "defer_citation_text", "stream_reasoning", "stream_cards", "interactive", "goal_mode"]) validateBoolean(body, key);
+    validateChatAttachments(body);
+    if (hasOwn(body, "approval") && (typeof body.approval !== "string" || !["none", "remote", "auto"].includes(body.approval))) {
+      throw new RuntimeHttpError(422, "approval must be none, remote, or auto", "invalid_approval");
+    }
+    if (hasOwn(body, "source") && (typeof body.source !== "string" || !["console", "assistant", "brain"].includes(body.source))) {
+      throw new RuntimeHttpError(422, "invalid source", "invalid_source");
+    }
+  }
+
+  async _importSession(request, response, principal) {
+    const body = await readJson(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    }
+    const requested = body.session_id === undefined ? "" : String(body.session_id);
+    if (requested && !SESSION_RE.test(requested)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    if (body.messages !== undefined && (!Array.isArray(body.messages) || body.messages.length > 2000)) {
+      throw new RuntimeHttpError(422, "messages must contain at most 2000 items", "invalid_messages");
+    }
+    const session = requested
+      ? this._assertAccess(requested, principal)
+      : this.store.createSession({
+        id: randomUUID(),
+        owner: principalOwner(principal),
+        meta: { title: String(body.title || "").slice(0, 200), imported: true, runtime: "node-native" },
+      });
+    for (const item of Array.isArray(body.messages) ? body.messages : []) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) throw new RuntimeHttpError(422, "invalid imported message", "invalid_messages");
+      const role = String(item.role || "");
+      if (!["system", "user", "assistant", "tool"].includes(role)) throw new RuntimeHttpError(422, "invalid imported message role", "invalid_messages");
+      if (typeof item.content !== "string" || item.content.length > MESSAGE_MAX) throw new RuntimeHttpError(422, "invalid imported message content", "invalid_messages");
+      this.store.addMessage(session.id, { role, content: item.content, metadata: safeJson(item.metadata) });
+    }
+    writeJson(response, 200, { ok: true, session_id: session.id, session: this._sessionSummary(this.store.getSession(session.id)) });
+    return true;
+  }
+
+  async _rewind(request, response, principal) {
+    await readJson(request);
+    writeJson(response, 501, {
+      ok: false,
+      error: "rewind_not_migrated",
+      detail: "Node runtime does not mutate historical branches; use the FastAPI sidecar rewind route",
+      runtime: "node-native",
+      boundary: "fastapi_sidecar",
+    });
+    void principal;
+    return true;
   }
 
   _sessions(request, response, principal) {
@@ -510,10 +807,29 @@ export class RuntimeService {
 
   _session(request, response, principal, sessionId) {
     const session = this._assertAccess(sessionId, principal);
-    const messages = this.store.listMessages(session.id, { limit: 2000 });
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const requestedTurns = Number.parseInt(url.searchParams.get("turns") || "8", 10);
+    const turns = Math.max(1, Math.min(Number.isInteger(requestedTurns) ? requestedTurns : 8, 100));
+    const rawBefore = url.searchParams.get("before");
+    const before = rawBefore === null ? null : Math.max(0, Number.parseInt(rawBefore || "0", 10) || 0);
+    const allMessages = this.store.listMessages(session.id, { limit: 2000 });
+    const userIndexes = allMessages.map((message, index) => message.role === "user" ? index : -1).filter((index) => index >= 0);
+    const totalTurns = userIndexes.length;
+    const endTurn = before === null ? totalTurns : Math.min(totalTurns, before);
+    const startTurn = Math.max(0, endTurn - turns);
+    const startIndex = userIndexes[startTurn] ?? allMessages.length;
+    const endIndex = endTurn < totalTurns ? userIndexes[endTurn] : allMessages.length;
+    const messages = allMessages.slice(startIndex, endIndex);
+    const live = this.live.get(session.id);
     writeJson(response, 200, {
       ok: true,
-      session: { ...this._sessionSummary(session), messages, checkpoint: this.store.getCheckpoint(session.id) },
+      session: {
+        ...this._sessionSummary(session),
+        messages,
+        checkpoint: this.store.getCheckpoint(session.id),
+        turns: { total: totalTurns, from: startTurn, to: endTurn, has_more: startTurn > 0 },
+      },
+      live: live ? { running: live.running, seq: live.seq, started_ms: live.started_ms } : { running: false },
       tasks: this.store.listTasks(session.id),
     });
     return true;

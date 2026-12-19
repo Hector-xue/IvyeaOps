@@ -47,14 +47,20 @@ provider 取值优先级仍是 `hub_settings.json` 非空值、环境变量、�
 
 | 键 | 用途 | 默认/限制 |
 |---|---|---|
-| `IVYEA_AGENT_PROVIDER` | `deepseek`、`openai` 或 `openai-compatible` | 如果只设置 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`，可自动选择对应 provider |
-| `IVYEA_AGENT_MODEL` | Chat Completions 模型名 | DeepSeek 默认 `deepseek-chat`；OpenAI 默认 `gpt-4o-mini`；compatible 必须显式设置 |
+| `IVYEA_AGENT_PROVIDER` | `deepseek`、`openai`、`openai-compatible` 或测试用 `fixture`/`mock` | 如果只设置 `DEEPSEEK_API_KEY` 或 `OPENAI_API_KEY`，可自动选择对应 provider；fixture 不出网、不需要 key |
+| `IVYEA_AGENT_MODEL` | Chat Completions 模型名 | DeepSeek 默认 `deepseek-chat`；OpenAI 默认 `gpt-4o-mini`；compatible 必须显式设置；fixture 默认 `fixture-chat` |
 | `IVYEA_AGENT_API_KEY` | provider API key | 只放进服务端 Authorization header；不写入 health/响应/错误正文 |
 | `IVYEA_AGENT_BASE_URL` | Chat Completions endpoint 根地址 | DeepSeek 默认 `https://api.deepseek.com/v1`；OpenAI 默认 `https://api.openai.com/v1`；compatible 必须提供绝对 HTTP(S) 地址 |
 | `DEEPSEEK_API_KEY` | DeepSeek key 兜底 | 仅在 `IVYEA_AGENT_API_KEY` 和存储设置为空时读取 |
 | `OPENAI_API_KEY` | OpenAI/compatible key 兜底 | 仅在 `IVYEA_AGENT_API_KEY` 和存储设置为空时读取 |
+| `IVYEA_AGENT_EXTERNAL_ENABLED` | 真实外部 provider 出网开关 | 默认关闭；只接受 `1`、`true`、`yes`、`on`，fixture/mock 不需要此开关 |
+| `SELLERSPRITE_BROWSER_ENABLED` | SellerSprite 浏览器能力请求标记 | Node compatibility slice 永远强制关闭；不读取浏览器 storage、Cookie 或 token，不代理 SellerSprite API |
+| `LISTING_PUBLISH_EXECUTION_ENABLED` | Listing publish 执行请求标记 | Node compatibility slice 永远强制关闭；`product/publish` 和 ERP 外部写入不迁移 |
 
-provider URL 拒绝用户名、密码、query 和 fragment；未配置 provider、model、base URL 或 key 时，
+provider URL 拒绝用户名、密码、query 和 fragment；真实 provider 未显式开启时，
+`GET /v1/health` 返回 `status=unavailable`、`reason=external_disabled`，`POST /v1/chat` 和 `/v1/chat/stream` 返回 503，
+不会调用外部 fetch、伪造文本或外部能力成功。fixture/mock provider 只在进程内生成固定响应，默认测试不出网。
+未配置 provider、model、base URL 或 key 时，
 `GET /v1/health` 返回 `status=unavailable`，`POST /v1/chat` 和 `/v1/chat/stream` 返回 503，
 不会伪造文本或外部能力成功。API key 不出现在日志、错误 body、SSE event 或 checkpoint response。
 
@@ -73,9 +79,10 @@ handler 失败是 502。provider tool call 获批后仍返回 `tool_execution_no
 写操作已完成。permission/question 的 pending、resolved、expired、owner 和 session 归属都会落盘；
 unknown 是 404，过期、重复或类型冲突是 409。
 
-这套 `/v1/*` 只是 Phase 5 基础层，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
-报告、CLI/PTY、业务工具、真实生产 MCP 和 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供，详见
-[ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md)。
+这套 `/v1/*` 只是 Phase 5 compatibility slice，不代表完整 IvyeaAgent 替换。知识库、视觉 T1/T2/T3、Amazon、领星、
+报告、CLI/PTY、业务工具、Listing/SellerSprite、真实生产 MCP 和 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供，详见
+[ADR-0094](./decisions/0094-node-phase-five-native-runtime-foundation.md) 与
+[ADR-0095](./decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

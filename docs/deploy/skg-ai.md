@@ -139,14 +139,22 @@ sidecar is reachable or that an MCP command was executed.
 
 ## Phase 5 native runtime foundation
 
-The Node process can expose a provider-neutral runtime facade under `/v1/*` when
-its provider is configured. `IVYEA_AGENT_PROVIDER` accepts `deepseek`, `openai`,
-or `openai-compatible`; DeepSeek defaults to `https://api.deepseek.com/v1` and
+The Node process can expose a provider-backed compatibility facade under
+`/v1/*` when its provider is configured. `IVYEA_AGENT_PROVIDER` accepts
+`deepseek`, `openai`, `openai-compatible`, or the in-process test aliases
+`fixture`/`mock`; DeepSeek defaults to `https://api.deepseek.com/v1` and
 `deepseek-chat`, while OpenAI defaults to `https://api.openai.com/v1` and
 `gpt-4o-mini`. `IVYEA_AGENT_BASE_URL` is required for an OpenAI-compatible
 provider, and `IVYEA_AGENT_API_KEY` (or the server-only `DEEPSEEK_API_KEY` /
 `OPENAI_API_KEY` fallback) is never returned to clients. Settings values in
 `hub_settings.json` take precedence over these environment fallbacks.
+
+Real external providers also require the explicit server-side opt-in
+`IVYEA_AGENT_EXTERNAL_ENABLED=1` (accepted values are `1`, `true`, `yes`, and
+`on`) or the equivalent stored setting. Without it, health reports
+`reason=external_disabled`, chat/stream return 503, and no provider fetch is
+started. `fixture`/`mock` does not need a key, URL, or opt-in and never opens a
+network connection; it is the default shape used by the contract tests.
 
 `GET /v1/health` reports `runtime=node-native`, provider configured/available
 state and explicit boundaries. With a missing or invalid provider, chat routes
@@ -155,20 +163,27 @@ return 503 and do not return fake text. The implemented compatibility facade is:
 - `POST /v1/chat` for a provider completion;
 - `POST /v1/chat/stream` for `start`, `token`, `final`, `error`, `cancelled` and
   related core SSE events;
-- `GET/POST /v1/chat/sessions`, session detail/delete, checkpoint read/write,
-  `GET /v1/chat/live-sessions`, live replay, cancel, inject and resume status;
+- `GET/POST /v1/chat/sessions`, session detail/delete/import, checkpoint
+  read/write, turn pagination, `GET /v1/chat/live-sessions`, live replay,
+  cancel, inject and resume status;
 - `GET /v1/chat/permissions/pending` and `/questions/pending`, plus permission
-  and question resolution;
+  and question resolution; timeout/resolved events remain explicit;
+- `POST /v1/chat/rewind` reports `rewind_not_migrated` and keeps rewind on the
+  FastAPI sidecar;
 - `GET /v1/mcp/tools` and `POST /v1/mcp/tools/call` for explicitly registered
-  in-process fixture/handlers only.
+  in-process fixture/handlers only; approved provider tool calls remain
+  `tool_execution_not_migrated`.
 
 Runtime state is stored in the separate
 `IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, with WAL and a busy timeout through
 the shared Node SQLite helper. It is not the Python
 `agent_sessions.sqlite3`, is not double-written, and does not recover live tasks
-after a process restart. An SSE client disconnect removes only its subscriber;
-`POST /v1/chat/cancel` is the explicit abort boundary. `resume` reports
-`process_restart_not_recoverable` when no current-process task remains.
+after a process restart. `persist=true` records user/assistant messages and a
+checkpoint; `persist=false` returns `persisted=false` and cleans up a new
+temporary session without changing an existing session. An SSE client
+disconnect removes only its subscriber; `POST /v1/chat/cancel` is the explicit
+abort boundary. `resume` reports `process_restart_not_recoverable` when no
+current-process task remains.
 
 The Node MCP registry never reads `mcp.json`, starts stdio/commands, or invokes
 production Amazon, Lingxing, supplier, ERP, or MCP write tools. Tool metadata
@@ -178,10 +193,18 @@ expired, duplicate, mismatched or unauthorized interrupt requests return
 explicit 404/409/403 responses. A provider tool-call approval currently returns
 `tool_execution_not_migrated` rather than claiming an external operation ran.
 
-This is a Phase 5 foundation, not a full IvyeaAgent replacement. Knowledge,
-vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY, background
-business workflows and all existing `/api/ivyea-agent/*` routes remain FastAPI
-sidecar capabilities.
+事项 140 的 Node safety contract 也保持 fail-closed：SellerSprite browser、
+plugins、Cookie/localStorage/sessionStorage/token access 和 API proxy 永远关闭；
+`SELLERSPRITE_BROWSER_ENABLED` 只记录 requested 值，不改变 Node 行为。
+`LISTING_PUBLISH_EXECUTION_ENABLED` 同样不会开启 publish，`product/publish`、
+ERP 外部写入和真实 Listing side effect 都留在 FastAPI；ERP 证据只标为
+`candidate_only_preview`。`/v1/sellersprite/*`、`/v1/listing/publish*`、
+`/v1/product/publish` 和 `/v1/erp/*` 返回明确的 501 未迁移响应。
+
+This is a Phase 5 compatibility slice, not a full IvyeaAgent replacement.
+Knowledge, vision T1/T2/T3, Amazon/Lingxing business tools, reports, CLI/PTY,
+background business workflows and all existing `/api/ivyea-agent/*` routes remain
+FastAPI sidecar capabilities; see ADR-0094 and ADR-0095.
 
 ## What the Node process serves locally
 
@@ -291,26 +314,30 @@ installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
 
-The current Phase 5 Node suite has 41 tests and uses temporary SQLite/data
+The current Phase 5 Node suite has 47 tests and uses temporary SQLite/data
 directories, bcrypt fixture hashes, redacted JSON, a temporary MCP home, local
 HTTP sidecars, fake providers, explicit in-process fixture tools, and local
-MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 41/41 and `pnpm run lint`
+MCP/OAuth fixtures or fetch mocks. `pnpm test` passes 47/47 and `pnpm run lint`
 passes `node --check` for the runtime modules (`runtime-mcp`,
-`runtime-provider`, `runtime-store`, `runtime-stream`, `runtime`) as well as the
-existing edge modules. The tests verify provider JSON/SSE parsing and secret
-redaction, `/v1/health`/chat/stream/session/checkpoint contracts, disconnect
+`runtime-provider`, `runtime-safety`, `runtime-store`, `runtime-stream`,
+`runtime`) as well as the existing edge modules. The tests verify provider
+JSON/SSE parsing and secret redaction, external-disabled no-fetch, streamed
+tool-call delta aggregation, `/v1/health`/chat/stream/session/checkpoint
+contracts, ChatBody attachments/continuation/persist behavior, disconnect
 background completion, explicit cancel/abort, MCP read/write scope and invalid
-input errors, permission/question 404/409/resume state, and the unchanged
+input errors, permission/question 404/409/resume state, fail-closed provider
+tool execution, Listing/SellerSprite/ERP 501 boundaries, and the unchanged
 no-sidecar/autoconfig boundary.
 
 A fresh isolated Node process probe used a temporary `IVYEA_OPS_DATA_DIR`,
 explicitly empty provider keys, and no `IVYEA_OPS_BACKEND_URL`: `/api/health`
-returned 200, `/v1/health` returned 200 with `status=unavailable` and
-`api_key_missing`, local admin login returned 200, `/v1/chat` returned 503
-without text, and `/api/ivyea-agent/chat` returned the expected no-sidecar 503.
-The probe touched only localhost and did not log in to Amazon, call a real
-store, write production data, invoke an external model/ERP service, or contact
-a real supplier/MCP endpoint.
+returned 200, `/v1/health` returned 200 with `status=unavailable` and an
+explicit provider-disabled/missing-key reason, local admin login returned 200,
+`/v1/chat` returned 503 without text, the Listing/SellerSprite/ERP safety
+routes returned 501, and `/api/ivyea-agent/chat` returned the expected
+no-sidecar 503. The probe touched only localhost and did not log in to Amazon,
+call a real store, write production data, invoke an external model/ERP service,
+or contact a real supplier/MCP endpoint.
 
 `python3 -m compileall -q server`, frontend typecheck, and production build
 passed. The full Python test suite remains blocked here because Python 3.14 has

@@ -1408,19 +1408,42 @@ test("proxies method, query, body, and cookies to the FastAPI sidecar", async ()
 
 test("resolves DeepSeek and OpenAI-compatible provider configuration without exposing credentials", () => {
   const deepseek = resolveProviderConfig({ env: {
-    IVYEA_AGENT_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "deepseek-secret",
+    IVYEA_AGENT_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "deepseek-secret", IVYEA_AGENT_EXTERNAL_ENABLED: "1",
   } });
   assert.deepEqual({ provider: deepseek.provider, model: deepseek.model, base_url: deepseek.base_url, available: deepseek.available }, {
     provider: "deepseek", model: "deepseek-chat", base_url: "https://api.deepseek.com/v1", available: true,
   });
   const compatible = resolveProviderConfig({ env: {
     IVYEA_AGENT_PROVIDER: "openai-compatible", IVYEA_AGENT_MODEL: "fixture-model",
-    IVYEA_AGENT_API_KEY: "compatible-secret", IVYEA_AGENT_BASE_URL: "https://llm.example.test/v1",
+    IVYEA_AGENT_API_KEY: "compatible-secret", IVYEA_AGENT_BASE_URL: "https://llm.example.test/v1", IVYEA_AGENT_EXTERNAL_ENABLED: "1",
   } });
   assert.equal(compatible.provider, "openai-compatible");
   assert.equal(compatible.base_url, "https://llm.example.test/v1");
   assert.equal(compatible.model, "fixture-model");
   assert.equal(compatible.available, true);
+});
+
+test("keeps external providers disabled and avoids fetch until explicitly enabled", async () => {
+  let fetchCalls = 0;
+  const provider = new ChatCompletionsProvider({
+    settings: {
+      ivyea_agent_provider: "deepseek",
+      ivyea_agent_api_key: "fixture-secret",
+      ivyea_agent_external_enabled: false,
+    },
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      throw new Error("external fetch must stay disabled");
+    },
+  });
+  const health = provider.health();
+  assert.equal(health.available, false);
+  assert.equal(health.reason, "external_disabled");
+  await assert.rejects(
+    () => provider.complete({ messages: [{ role: "user", content: "no network" }] }),
+    (error) => error.code === "external_disabled" && !error.message.includes("fixture-secret"),
+  );
+  assert.equal(fetchCalls, 0);
 });
 
 test("serves the native runtime facade with provider-neutral health, chat, sessions, and checkpoints", async () => {
@@ -1589,6 +1612,7 @@ test("uses the real Chat Completions request and SSE wire shape without leaking 
       ivyea_agent_model: "fixture-model",
       ivyea_agent_api_key: "fixture-secret",
       ivyea_agent_base_url: "https://llm.fixture.test/v1",
+      ivyea_agent_external_enabled: true,
     },
     fetchImpl: async (input, options = {}) => {
       calls.push({ url: String(input), headers: options.headers, body: JSON.parse(options.body) });
@@ -1629,6 +1653,36 @@ test("uses the real Chat Completions request and SSE wire shape without leaking 
     () => provider.complete({ messages: [{ role: "user", content: "error" }] }),
     (error) => error.code === "provider_rate_limited" && !error.message.includes("fixture-secret"),
   );
+});
+
+test("aggregates streamed Chat Completions tool-call deltas by index", async () => {
+  const separator = String.fromCharCode(10, 10);
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: "amazon." } }] } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "write", arguments: '{"asin":' } }] } }] })}`,
+    `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"B000FIXTURE"}' } }] }, finish_reason: "tool_calls" }] })}`,
+    "data: [DONE]",
+  ].join(separator) + separator;
+  const provider = new ChatCompletionsProvider({
+    settings: {
+      ivyea_agent_provider: "openai-compatible",
+      ivyea_agent_model: "fixture-model",
+      ivyea_agent_api_key: "fixture-secret",
+      ivyea_agent_base_url: "https://llm.fixture.test/v1",
+      ivyea_agent_external_enabled: true,
+    },
+    fetchImpl: async () => new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } }),
+  });
+  const events = [];
+  for await (const event of provider.stream({ messages: [{ role: "user", content: "write" }] })) events.push(event);
+  const meta = events.filter((event) => event.type === "meta").at(-1);
+  assert.equal(meta.finish_reason, "tool_calls");
+  assert.deepEqual(meta.tool_calls, [{
+    id: "call-1",
+    type: "function",
+    name: "amazon.write",
+    arguments: '{"asin":"B000FIXTURE"}',
+  }]);
 });
 
 test("removes a disconnected SSE subscriber while the background task completes", async () => {
@@ -1705,4 +1759,165 @@ test("explicit cancel aborts the provider task and reports the real cancelled st
   const chat = await chatPromise;
   assert.equal(chat.status, 200);
   assert.equal((await chat.json()).cancelled, true);
+});
+
+test("projects the Python ChatBody contract, preserves continuation, and cleans up non-persistent turns", async () => {
+  const calls = [];
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: { chat: true, stream: true } }),
+    async complete({ messages }) {
+      calls.push(messages);
+      return { text: `reply-${calls.length}`, model: "fixture-chat", usage: { total_tokens: calls.length } };
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const first = await jsonRequest(base, "/v1/chat", {
+    message: "hello",
+    workspace: "ops",
+    asin: "B000FIXTURE",
+    ops_context: { source: "fixture" },
+    max_steps: 4,
+    persist: true,
+    plan_mode: true,
+    inject_retrieval: false,
+    skill: "fixture.skill",
+    model: "fixture-chat",
+    auto_skill: false,
+    use_tools: false,
+    turn_id: "turn-one",
+    task_id: "client-task",
+    system: "system context",
+    attachments: [{ kind: "document", name: "brief.txt", text: "attached context" }],
+    defer_citation_text: true,
+    stream_reasoning: false,
+    stream_cards: false,
+    approval: "none",
+    source: "console",
+    interactive: false,
+    goal_mode: false,
+  }, { headers: { cookie } });
+  assert.equal(first.status, 200);
+  const firstBody = await first.json();
+  assert.equal(firstBody.persisted, true);
+  assert.equal(firstBody.turn_id, "turn-one");
+  assert.match(calls[0].at(-1).content, /hello/);
+  assert.match(calls[0].at(-1).content, /attached context/);
+  assert.equal(calls[0][0].content, "system context");
+
+  const second = await jsonRequest(base, "/v1/chat", {
+    session_id: firstBody.session_id,
+    message: "continue",
+    turn_id: "turn-two",
+  }, { headers: { cookie } });
+  assert.equal(second.status, 200);
+  assert.deepEqual(calls[1].map((message) => message.role), ["user", "assistant", "user"]);
+  assert.equal((await (await fetch(`${base}/v1/chat/sessions/${firstBody.session_id}?turns=1`, { headers: { cookie } })).json()).session.turns.has_more, true);
+
+  const temporary = await jsonRequest(base, "/v1/chat", { message: "one shot", persist: false }, { headers: { cookie } });
+  assert.equal(temporary.status, 200);
+  const temporaryBody = await temporary.json();
+  assert.equal(temporaryBody.persisted, false);
+  const missing = await fetch(`${base}/v1/chat/sessions/${temporaryBody.session_id}`, { headers: { cookie } });
+  assert.equal(missing.status, 404);
+});
+
+test("waits for provider question interrupts and resumes the same stream", async () => {
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: { stream: true } }),
+    async *stream() {
+      yield { type: "question_request", questions: [{ question: "Which marketplace?", options: [{ label: "US" }] }], timeout_s: 10 };
+      yield { type: "token", text: "answered" };
+      yield { type: "meta", finish_reason: "stop" };
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const pendingPromise = fetch(`${base}/v1/chat/stream`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ message: "choose", interactive: true }),
+  });
+  let question;
+  for (let attempt = 0; attempt < 50 && !question; attempt += 1) {
+    const pending = await fetch(`${base}/v1/chat/questions/pending`, { headers: { cookie } });
+    const body = await pending.json();
+    question = body.pending?.[0];
+    if (!question) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(question);
+  const decision = await jsonRequest(base, "/v1/chat/question", {
+    request_id: question.request_id,
+    session_id: question.session_id,
+    answers: { marketplace: "US" },
+  }, { headers: { cookie } });
+  assert.equal(decision.status, 200);
+  assert.equal((await decision.json()).resumed, true);
+  const stream = await pendingPromise;
+  assert.equal(stream.status, 200);
+  const body = await stream.text();
+  assert.match(body, /event: live_begin/);
+  assert.match(body, /event: question_request/);
+  assert.match(body, /event: question_resolved/);
+  assert.match(body, /event: token/);
+  assert.match(body, /answered/);
+  assert.match(body, /event: final/);
+  assert.match(body, /event: live_end/);
+});
+
+test("fails closed on streamed provider tool calls even after approval", async () => {
+  const provider = {
+    health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: { stream: true, tools: true } }),
+    async *stream() {
+      yield { type: "meta", finish_reason: "tool_calls", tool_calls: [{ id: "call-1", name: "amazon.write", arguments: "{}" }] };
+    },
+  };
+  const { base } = await authFixture({}, { provider });
+  const cookie = await adminCookie(base);
+  const streamPromise = fetch(`${base}/v1/chat/stream`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ message: "write", use_tools: true, approval: "remote" }),
+  });
+  let permission;
+  for (let attempt = 0; attempt < 50 && !permission; attempt += 1) {
+    const pending = await fetch(`${base}/v1/chat/permissions/pending`, { headers: { cookie } });
+    permission = (await pending.json()).pending?.[0];
+    if (!permission) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.ok(permission);
+  const decision = await jsonRequest(base, "/v1/chat/permission", {
+    request_id: permission.request_id,
+    session_id: permission.session_id,
+    choice: "approve",
+  }, { headers: { cookie } });
+  assert.equal(decision.status, 200);
+  const stream = await streamPromise;
+  const body = await stream.text();
+  assert.match(body, /tool_execution_not_migrated/);
+  assert.doesNotMatch(body, /event: final/);
+});
+
+test("exposes Listing and SellerSprite safety boundaries and sidecar-only rewind", async () => {
+  const { base } = await authFixture({}, {
+    runtimeEnv: { SELLERSPRITE_BROWSER_ENABLED: "1", LISTING_PUBLISH_EXECUTION_ENABLED: "1" },
+    provider: {
+      health: () => ({ provider: "fixture", configured: true, available: true, model: "fixture-chat", capabilities: {} }),
+      async complete() { return { text: "ok" }; },
+    },
+  });
+  const health = await (await fetch(`${base}/v1/health`)).json();
+  assert.equal(health.boundaries.listing_sellersprite.sellersprite_browser_enabled, false);
+  assert.equal(health.boundaries.listing_sellersprite.sellersprite_browser_requested, true);
+  assert.equal(health.boundaries.listing_sellersprite.sellersprite.api_proxy, false);
+  assert.equal(health.boundaries.listing_sellersprite.listing.publish_execution, false);
+  assert.equal(health.boundaries.listing_sellersprite.listing.erp_evidence, "candidate_only_preview");
+  for (const path of ["/v1/sellersprite/search", "/v1/listing/publish", "/v1/erp/orders"]) {
+    const response = await fetch(`${base}${path}`);
+    assert.equal(response.status, 501, path);
+  }
+  const cookie = await adminCookie(base);
+  const rewind = await jsonRequest(base, "/v1/chat/rewind", { session_id: "missing", turn: 1 }, { headers: { cookie } });
+  assert.equal(rewind.status, 501);
+  assert.equal((await rewind.json()).error, "rewind_not_migrated");
 });
