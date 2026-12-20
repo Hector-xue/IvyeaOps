@@ -102,6 +102,55 @@ SellerSprite、ERP 业务工具、报告、CLI/PTY、真实生产 MCP 和 `/api/
 [ADR-0096](./decisions/0096-node-phase-six-durable-runtime-recovery.md)、
 [ADR-0098](./decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md) 与 [ADR-0099](./decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)。
 
+### Phase 26 console/agent opaque-file lifecycle
+
+Phase 26 复用 `IVYEA_OPS_DATA_DIR/ivyea_compat.sqlite3` 与
+`IVYEA_OPS_DATA_DIR/ivyea-compat-files/`，不创建第二套 console/agent 文件根。
+Node 只接受 UUID opaque `file_id`，列表返回 `session://...` display path，不把
+Python `agent_files` 的任意本地 path API 暴露给 Node。`/v1/files/*`、
+`/v1/files/import`、`/v1/console/*`、`/v1/agent/*` 和
+`/v1/chat/sessions/:session_id/files` 的 native slice 经过 owner/tenant/session
+scope、Origin/CSRF、MIME/extension、atomic `0600`、realpath/root/symlink、
+幂等、审计和 TTL 检查；foreign scope 统一返回 404，符号链接返回 409。
+
+默认限制如下：
+
+| 限制 | 默认值 |
+|---|---:|
+| 单文件 | 10 MiB |
+| JSON/multipart 请求 | 16 MiB |
+| 每 owner 每分钟上传 | 30 |
+| 每 owner 文件数 | 100 |
+| 每 owner 字节数 | 64 MiB |
+| compat 文件总字节数 | 512 MiB |
+| console text preview | 512 KiB |
+| retention | 7 days |
+
+Import 仅接受同一 scope 的 opaque file clone、仓库内置 `readme.txt`、`sample.md`、
+`sample.csv`，或 bounded JSON `content`/`content_base64`/`data`。递归出现
+`path`、`file_path`、`local_path`、`source_path`、`storage_path`、`source_url`、
+`url`、`command`、`shell`、`cwd`、`root`、`directory` 或 `absolute_path` 会返回
+`422 opaque_file_id_required`；不读取任意本地路径、不下载 URL、不启动 shell/child
+process。敏感文件名、MIME mismatch、未知 fixture、非法 base64、超限、幂等冲突和
+速率/配额错误保留明确错误 code。
+
+Console text 原生只读取受控 text/image，文本最多 512 KiB 并遮蔽 Bearer、
+password/passwd、token、secret、cookie、authorization、api-key/private-key；
+图片只返回 metadata/raw availability。raw/download 默认 attachment；图片、PDF、
+音频和视频在 `download=0` 时才允许 inline，并设置 CSP `sandbox`、
+`X-Content-Type-Options: nosniff`、`Accept-Ranges` 和 bounded Range；HTML 永不
+inline。Office/PDF/PSD/audio/video 内容解析、physical workspace path、真实
+IvyeaAgent/provider/report transport 继续 `501 sidecar_required` 或 FastAPI
+sidecar，不能返回伪造内容。workspace native slice 只保存 fixture-only label，
+不能写入或读取用户提供的物理目录。
+
+现有 `backup.mjs` 递归收集 `ivyea_compat.sqlite3`、
+`ivyea-compat-files/`、`background_jobs.sqlite3` 和存在时的
+`result_archive.sqlite3`；restore 继续使用外部 sibling backup directory、dry-run/
+confirm 和完整性检查。部署必须保留 `Dockerfile.fastapi`、`server/requirements.txt`、
+IvyeaAgent dependencies 与 authenticated sidecar path；bootstrap/manifest 仍报告
+`complete=false`。
+
 ### Phase 7 knowledge/retrieval/memory 本地兼容层
 
 Phase 7 新增独立的 `IVYEA_OPS_DATA_DIR/ivyea_knowledge.sqlite3`，不双写 Python 的

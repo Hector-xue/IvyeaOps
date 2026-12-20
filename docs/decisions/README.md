@@ -133,6 +133,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 
 | [0113](./0113-node-phase-twenty-four-result-archive-boundary.md) | Node Phase 24 bounded result archive/index/read/native export 与 sidecar boundary | 2026-12-20 |
 | [0114](./0114-node-phase-twenty-five-file-processing-boundary.md) | Node Phase 25 bounded opaque-file processing、durable lifecycle 与 Office/PDF/media sidecar boundary | 2026-12-20 |
+| [0115](./0115-node-phase-twenty-six-console-agent-file-lifecycle-boundary.md) | Node Phase 26 console/agent opaque-file lifecycle、scope/security/backup 与 parser sidecar boundary | 2026-12-20 |
 
 ## 模板
 

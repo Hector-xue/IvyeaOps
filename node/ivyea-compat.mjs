@@ -26,12 +26,16 @@ export const IVYEA_COMPAT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const IVYEA_COMPAT_MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 export const IVYEA_COMPAT_MAX_FILES_PER_MINUTE = 30;
 export const IVYEA_COMPAT_FILE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const IVYEA_COMPAT_MAX_CONSOLE_PREVIEW_BYTES = 512 * 1024;
+export const IVYEA_COMPAT_MAX_OWNER_BYTES = 64 * 1024 * 1024;
+export const IVYEA_COMPAT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
+export const IVYEA_COMPAT_MAX_OWNER_FILES = 100;
 
 const FIXTURE_PATH = fileURLToPath(new URL("./fixtures/ivyea-agent-skills.json", import.meta.url));
 const SESSION_RE = /^(?:|[A-Za-z0-9_-]{1,160})$/;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_IDEMPOTENCY_RE = /^[A-Za-z0-9._:-]{1,200}$/;
-const SENSITIVE_NAME_RE = /(?:^|[._-])(env|secret|token|password|passwd|credential|cookie|session|master|private|apikey|api-key)(?:$|[._-])/i;
+const SENSITIVE_NAME_RE = /(?:^|[._-])(env|secret|token|password|passwd|credential|cookie|session|master|private|apikey|api[-_]?key)(?:$|[._-])/i;
 const SENSITIVE_EXACT_NAMES = new Set([
   ".env",
   ".master.key",
@@ -46,9 +50,29 @@ const TEXT_EXTENSIONS = new Set([
   ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".java", ".go", ".rs",
   ".css", ".scss", ".yaml", ".yml", ".xml", ".sql", ".log",
 ]);
-const DELEGATED_EXTENSIONS = new Set([".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".rtf"]);
+const DELEGATED_EXTENSIONS = new Set([
+  ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp", ".rtf", ".psd",
+  ".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".flac",
+  ".mp4", ".webm", ".mov", ".m4v", ".ogv", ".avi", ".mkv",
+]);
 const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
+const AUDIO_EXTENSIONS = new Set([".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".flac"]);
+const VIDEO_EXTENSIONS = new Set([".mp4", ".webm", ".mov", ".m4v", ".ogv", ".avi", ".mkv"]);
 const ALLOWED_EXTENSIONS = new Set([...TEXT_EXTENSIONS, ...DELEGATED_EXTENSIONS, ...IMAGE_EXTENSIONS]);
+const CONSOLE_INLINE_EXTENSIONS = new Set([
+  ...IMAGE_EXTENSIONS, ".pdf", ...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS,
+]);
+const CONSOLE_BINARY_EXTENSIONS = new Set([...DELEGATED_EXTENSIONS]);
+const CONSOLE_FORBIDDEN_FIELDS = new Set([
+  "path", "file_path", "local_path", "source_path", "storage_path", "source_url", "url",
+  "command", "shell", "cwd", "root", "directory", "absolute_path",
+]);
+const SENSITIVE_PREVIEW_RE = /(Bearer\s+[A-Za-z0-9._~+\/-]+=*|(?:password|passwd|token|secret|cookie|authorization|api[-_]?key|private[-_]?key)\s*[:=]\s*(?:Bearer\s+)?[^\s,;]+)/gi;
+const FIXTURE_IMPORTS = Object.freeze({
+  "readme.txt": Buffer.from("IvyeaOps Node file lifecycle fixture\n", "utf8"),
+  "sample.md": Buffer.from("# IvyeaOps fixture\n\nThis is local fixture content.\n", "utf8"),
+  "sample.csv": Buffer.from("name,value\nfixture,1\n", "utf8"),
+});
 const MIME_BY_EXT = Object.freeze({
   ".txt": "text/plain",
   ".md": "text/markdown",
@@ -84,6 +108,21 @@ const MIME_BY_EXT = Object.freeze({
   ".ods": "application/vnd.oasis.opendocument.spreadsheet",
   ".odp": "application/vnd.oasis.opendocument.presentation",
   ".rtf": "application/rtf",
+  ".psd": "image/vnd.adobe.photoshop",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".flac": "audio/flac",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+  ".m4v": "video/mp4",
+  ".ogv": "video/ogg",
+  ".avi": "video/x-msvideo",
+  ".mkv": "video/x-matroska",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -323,6 +362,52 @@ function assertNoSymlink(root, candidate) {
   return target;
 }
 
+function tenantOf(principal) {
+  return text(principal?.tenant_id || principal?.tenant || principal?.organization_id || "", 160);
+}
+
+function rejectUnsafeFields(fields, depth = 0) {
+  if (!isObject(fields) && !Array.isArray(fields)) return;
+  if (depth > 6) throw new CompatibilityError(422, "request body nesting is too deep", "invalid_body");
+  for (const [key, value] of Object.entries(fields)) {
+    const normalized = String(key).toLowerCase().replace(/[\s-]+/g, "_");
+    if (CONSOLE_FORBIDDEN_FIELDS.has(normalized)) {
+      throw new CompatibilityError(422, `${key} is not accepted; use an opaque file_id`, "opaque_file_id_required");
+    }
+    rejectUnsafeFields(value, depth + 1);
+  }
+}
+
+function consoleKind(filename) {
+  const extension = extname(String(filename || "")).toLowerCase();
+  if (extension === ".md" || extension === ".markdown") return "markdown";
+  if (extension === ".csv" || extension === ".tsv") return "csv";
+  if (extension === ".html" || extension === ".htm") return "html";
+  if (extension === ".mmd" || extension === ".mermaid") return "mermaid";
+  if (extension === ".pdf") return "pdf";
+  if (IMAGE_EXTENSIONS.has(extension)) return "image";
+  if (AUDIO_EXTENSIONS.has(extension)) return "audio";
+  if (VIDEO_EXTENSIONS.has(extension)) return "video";
+  if ([".xlsx", ".xlsm", ".ods"].includes(extension)) return "sheet";
+  if ([".pptx", ".odp"].includes(extension)) return "slides";
+  if ([".docx", ".odt", ".rtf"].includes(extension)) return "doc";
+  if (TEXT_EXTENSIONS.has(extension)) return "text";
+  return "binary";
+}
+
+function displayPath(row) {
+  const session = String(row?.session_id || "").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 160) || "unscoped";
+  const name = String(row?.filename || "file").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 180) || "file";
+  return `session://${session}/${name}`;
+}
+
+function redactedPreview(value) {
+  return String(value || "").replace(SENSITIVE_PREVIEW_RE, (match) => {
+    const index = match.search(/[:=]/);
+    return index >= 0 ? `${match.slice(0, index + 1)}[REDACTED]` : "[REDACTED]";
+  });
+}
+
 function cleanRow(row) {
   if (!row) return null;
   return {
@@ -335,6 +420,11 @@ function cleanRow(row) {
     parser: String(row.parser || ""),
     delegation: row.delegation ? String(row.delegation) : null,
     session_id: String(row.session_id || ""),
+    tenant_id: String(row.tenant_id || ""),
+    kind: String(row.kind || consoleKind(row.filename)),
+    action: String(row.action || "upload"),
+    changes: Number(row.changes || 1),
+    source: String(row.source || "node_fixture"),
     created_at: Number(row.created_at || 0),
     updated_at: Number(row.updated_at || 0),
     expires_at: Number(row.expires_at || 0),
@@ -348,6 +438,13 @@ export class IvyeaCompatibilityService {
   constructor({ dataDir, safety = {}, insightFixtureEnabled = false, resultFixtureEnabled = false, phase23FixtureCapabilities = {}, audit } = {}) {
     this.dataDir = resolve(String(dataDir || join(process.cwd(), "data")));
     this.filesRoot = join(this.dataDir, "ivyea-compat-files");
+    mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
+    if (lstatSync(this.dataDir).isSymbolicLink()) {
+      throw new CompatibilityError(409, "data root symbolic links are not allowed", "symlink_not_allowed");
+    }
+    if (existsSync(this.filesRoot) && lstatSync(this.filesRoot).isSymbolicLink()) {
+      throw new CompatibilityError(409, "compatibility file root symbolic links are not allowed", "symlink_not_allowed");
+    }
     mkdirSync(this.filesRoot, { recursive: true, mode: 0o700 });
     chmodSync(this.filesRoot, 0o700);
     this.db = openDatabase({ dataDir: this.dataDir, filename: "ivyea_compat.sqlite3" });
@@ -382,16 +479,41 @@ export class IvyeaCompatibilityService {
       );
       CREATE TABLE IF NOT EXISTS compat_files (
         id TEXT PRIMARY KEY, owner TEXT NOT NULL, session_id TEXT NOT NULL,
-        filename TEXT NOT NULL, mime_type TEXT NOT NULL, extension TEXT NOT NULL,
+        tenant_id TEXT NOT NULL DEFAULT '', filename TEXT NOT NULL, mime_type TEXT NOT NULL, extension TEXT NOT NULL,
         size INTEGER NOT NULL, sha256 TEXT NOT NULL, storage_name TEXT NOT NULL,
         parse_status TEXT NOT NULL, parser TEXT NOT NULL, delegation TEXT NOT NULL DEFAULT '',
         idempotency_key TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+        kind TEXT NOT NULL DEFAULT '', action TEXT NOT NULL DEFAULT 'upload',
+        changes INTEGER NOT NULL DEFAULT 1, first_seen INTEGER NOT NULL DEFAULT 0,
+        last_seen INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'node_fixture'
       );
+      CREATE TABLE IF NOT EXISTS compat_workspaces (
+        name TEXT NOT NULL, owner TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT '',
+        path_display TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL,
+        PRIMARY KEY (name, owner, tenant_id)
+      );
+      CREATE INDEX IF NOT EXISTS compat_workspaces_scope_idx ON compat_workspaces(owner, tenant_id, created_at);
       CREATE UNIQUE INDEX IF NOT EXISTS compat_files_idempotency_idx
         ON compat_files(owner, session_id, idempotency_key) WHERE idempotency_key <> '';
       CREATE INDEX IF NOT EXISTS compat_files_scope_idx ON compat_files(owner, session_id, created_at DESC);
     `);
+    const fileColumns = new Set(this.db.prepare("PRAGMA table_info(compat_files)").all().map((row) => String(row.name)));
+    const additions = [
+      ["tenant_id", "TEXT NOT NULL DEFAULT ''"], ["kind", "TEXT NOT NULL DEFAULT ''"],
+      ["action", "TEXT NOT NULL DEFAULT 'upload'"], ["changes", "INTEGER NOT NULL DEFAULT 1"],
+      ["first_seen", "INTEGER NOT NULL DEFAULT 0"], ["last_seen", "INTEGER NOT NULL DEFAULT 0"],
+      ["source", "TEXT NOT NULL DEFAULT 'node_fixture'"],
+    ];
+    for (const [name, definition] of additions) {
+      if (!fileColumns.has(name)) this.db.exec(`ALTER TABLE compat_files ADD COLUMN ${name} ${definition}`);
+    }
+    this.db.exec("UPDATE compat_files SET first_seen=created_at WHERE first_seen=0");
+    this.db.exec("UPDATE compat_files SET last_seen=updated_at WHERE last_seen=0");
+    this.db.exec("DROP INDEX IF EXISTS compat_files_idempotency_idx");
+    this.db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS compat_files_idempotency_idx
+      ON compat_files(owner, tenant_id, session_id, idempotency_key) WHERE idempotency_key <> ''`);
+    this.db.exec("CREATE INDEX IF NOT EXISTS compat_files_console_scope_idx ON compat_files(owner, tenant_id, session_id, last_seen DESC)");
     const existing = this.db.prepare("SELECT value FROM compat_meta WHERE key=?").get("schema_version");
     if (existing && Number(existing.value) > IVYEA_COMPAT_SCHEMA_VERSION) {
       throw new CompatibilityError(503, "compatibility store schema is newer than this runtime", "future_schema");
@@ -496,8 +618,12 @@ export class IvyeaCompatibilityService {
   _capabilities() {
     return {
       system_bootstrap: true, manifest: true, skills_list: true, skills_search: true, skills_selection: true,
-      skills_enable_disable: true, files_metadata: true, files_upload: true, files_download: true,
+      skills_enable_disable: true, files_metadata: true, files_upload: true, files_import: true, files_download: true,
       files_read_text: true, files_parse_status: true, files_delete: true, files_cleanup: true,
+      console_files: true, console_files_metadata: true, console_files_list: true, console_files_text: true,
+      console_files_raw: true, console_files_upload: true, console_files_import: true, console_files_delete: true,
+      console_files_pagination: true, console_files_range_download: true, console_files_owner_session_scope: true,
+      console_workspaces_fixture: true, agent_files_opaque_alias: true,
       media_files_metadata: true, media_files_upload: true, media_files_download: true, media_files_cleanup: true,
       media_file_processing: true, media_file_processing_jobs: true, media_file_processing_sse_replay: true,
       media_file_processing_input: "scoped_opaque_file_id_only", media_file_processing_result_archive: this.resultFixtureEnabled,
@@ -559,7 +685,7 @@ export class IvyeaCompatibilityService {
       runtime: "node-native", provider: bootstrap.provider, capabilities: bootstrap.capabilities,
       settings_effects: bootstrap.settings_effects,
       routes: {
-        native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/media/files/:id/process", "/v1/media/process/jobs|events|cancel|resume", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
+        native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/files/import", "/v1/console/sessions/:session_id/files", "/v1/console/files|import|metadata|text|raw", "/v1/console/workspaces (fixture-only)", "/v1/agent/files opaque aliases", "/v1/chat/sessions/:session_id/files", "/v1/media/*", "/v1/media/files/:id/process", "/v1/media/process/jobs|events|cancel|resume", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities",  "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
         fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
         sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)"],
       },
@@ -626,6 +752,20 @@ export class IvyeaCompatibilityService {
     this.rates.set(owner, rows);
   }
 
+  _checkQuota(owner, bytes, additionalFiles = 1) {
+    const row = this.db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(size),0) AS bytes FROM compat_files WHERE owner=?").get(owner);
+    if (Number(row?.count || 0) + additionalFiles > IVYEA_COMPAT_MAX_OWNER_FILES) {
+      throw new CompatibilityError(413, "owner file quota exceeded", "file_count_quota_exceeded");
+    }
+    if (Number(row?.bytes || 0) + bytes > IVYEA_COMPAT_MAX_OWNER_BYTES) {
+      throw new CompatibilityError(413, "owner byte quota exceeded", "owner_bytes_quota_exceeded");
+    }
+    const total = this.db.prepare("SELECT COALESCE(SUM(size),0) AS bytes FROM compat_files").get();
+    if (Number(total?.bytes || 0) + bytes > IVYEA_COMPAT_MAX_TOTAL_BYTES) {
+      throw new CompatibilityError(413, "compatibility storage quota exceeded", "total_bytes_quota_exceeded");
+    }
+  }
+
   _ownerDirectory(owner) {
     const directory = join(this.filesRoot, createHash("sha256").update(owner).digest("hex").slice(0, 32));
     assertNoSymlink(this.filesRoot, directory);
@@ -646,7 +786,9 @@ export class IvyeaCompatibilityService {
     if (!ID_RE.test(value)) throw new CompatibilityError(400, "invalid file id", "invalid_file_id");
     const row = this.db.prepare("SELECT * FROM compat_files WHERE id=?").get(value);
     if (!row) throw new CompatibilityError(404, "file not found", "file_not_found");
-    if (!isAdmin(principal) && String(row.owner) !== ownerOf(principal)) throw new CompatibilityError(404, "file not found", "file_not_found");
+    const owner = ownerOf(principal);
+    const tenant = tenantOf(principal);
+    if (!isAdmin(principal) && (String(row.owner) !== owner || String(row.tenant_id || "") !== tenant)) throw new CompatibilityError(404, "file not found", "file_not_found");
     if (!isAdmin(principal) && String(row.session_id) && (!sessionId || String(row.session_id) !== sessionId)) throw new CompatibilityError(404, "file not found", "file_not_found");
     if (isAdmin(principal) && sessionId && String(row.session_id) !== sessionId) throw new CompatibilityError(404, "file not found", "file_not_found");
     return row;
@@ -685,45 +827,50 @@ export class IvyeaCompatibilityService {
   async _uploadRequest(request, principal) {
     const parsed = await parseUploadRequest(request);
     const fields = isObject(parsed.fields) ? parsed.fields : {};
+    rejectUnsafeFields(fields);
     const { filename, extension } = parseFilename(parsed.filename);
     const bytes = Buffer.from(parsed.bytes || []);
     if (!bytes.length) throw new CompatibilityError(400, "file is empty", "empty_file");
     if (bytes.length > IVYEA_COMPAT_MAX_FILE_BYTES) throw new CompatibilityError(413, "file is too large", "file_too_large");
     const mime = fileMime(filename, parsed.mimeType || fields.mime_type || fields.content_type);
     const owner = ownerOf(principal);
+    const tenantId = tenantOf(principal);
     const sessionId = sessionFrom(request, fields);
     const key = text(fields.idempotency_key || request.headers["idempotency-key"] || "", 200);
     if (key && !SAFE_IDEMPOTENCY_RE.test(key)) throw new CompatibilityError(422, "idempotency_key is invalid", "invalid_idempotency_key");
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     if (key) {
-      const existing = this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND session_id=? AND idempotency_key=?").get(owner, sessionId, key);
+      const existing = this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND tenant_id=? AND session_id=? AND idempotency_key=?").get(owner, tenantId, sessionId, key);
       if (existing) {
         if (String(existing.sha256) !== sha256) throw new CompatibilityError(409, "idempotency key was already used for another file", "idempotency_conflict");
         return { ok: true, file: cleanRow(existing), replayed: true, runtime: "node-native" };
       }
     }
+    this._checkQuota(owner, bytes.length);
     this._rateLimit(owner);
     const id = randomUUID();
     const now = Date.now();
     const state = this._parseState(extension, bytes);
     const persisted = this._persistBytes(owner, id, bytes);
     const row = {
-      id, owner, session_id: sessionId, filename, mime_type: mime, extension, size: bytes.length,
+      id, owner, tenant_id: tenantId, session_id: sessionId, filename, mime_type: mime, extension, size: bytes.length,
       sha256, storage_name: persisted.storageName, parse_status: state.status, parser: state.parser,
       delegation: state.delegation, idempotency_key: key, created_at: now, updated_at: now,
-      expires_at: now + IVYEA_COMPAT_FILE_TTL_MS,
+      expires_at: now + IVYEA_COMPAT_FILE_TTL_MS, kind: consoleKind(filename), action: "upload",
+      changes: 1, first_seen: now, last_seen: now, source: "node_upload",
     };
     try {
       this.db.prepare(`INSERT INTO compat_files
-        (id,owner,session_id,filename,mime_type,extension,size,sha256,storage_name,parse_status,parser,delegation,idempotency_key,created_at,updated_at,expires_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-        row.id, row.owner, row.session_id, row.filename, row.mime_type, row.extension, row.size, row.sha256,
+        (id,owner,tenant_id,session_id,filename,mime_type,extension,size,sha256,storage_name,parse_status,parser,delegation,idempotency_key,created_at,updated_at,expires_at,kind,action,changes,first_seen,last_seen,source)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        row.id, row.owner, row.tenant_id, row.session_id, row.filename, row.mime_type, row.extension, row.size, row.sha256,
         row.storage_name, row.parse_status, row.parser, row.delegation, row.idempotency_key, row.created_at, row.updated_at, row.expires_at,
+        row.kind, row.action, row.changes, row.first_seen, row.last_seen, row.source,
       );
     } catch (error) {
       try { unlinkSync(persisted.target); } catch {}
       if (String(error?.message || error).toLowerCase().includes("unique")) {
-        const existing = key && this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND session_id=? AND idempotency_key=?").get(owner, sessionId, key);
+        const existing = key && this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND tenant_id=? AND session_id=? AND idempotency_key=?").get(owner, tenantId, sessionId, key);
         if (existing && String(existing.sha256) === row.sha256) return { ok: true, file: cleanRow(existing), replayed: true, runtime: "node-native" };
       }
       throw error;
@@ -732,16 +879,258 @@ export class IvyeaCompatibilityService {
     return { ok: true, file: cleanRow(row), replayed: false, runtime: "node-native" };
   }
 
+  async _importRequest(request, principal) {
+    const body = safeJsonBody(await readRequest(request));
+    rejectUnsafeFields(body);
+    const sessionId = sessionFrom(request, body);
+    const sourceId = text(body.file_id || body.source_file_id || "", 100);
+    let filename = text(body.filename || body.name || "", 180);
+    let bytes;
+    let mime = "";
+    let source = "fixture_import";
+    if (sourceId) {
+      const sourceRow = this._findConsoleFile(sourceId, principal);
+      const sourcePath = this._filePath(sourceRow);
+      if (!existsSync(sourcePath)) throw new CompatibilityError(404, "source file content not found", "file_content_not_found");
+      const sourceStat = statSync(sourcePath);
+      if (!sourceStat.isFile()) throw new CompatibilityError(404, "source file content not found", "file_content_not_found");
+      if (sourceStat.size > IVYEA_COMPAT_MAX_FILE_BYTES) throw new CompatibilityError(413, "file is too large", "file_too_large");
+      bytes = readFileSync(sourcePath);
+      filename ||= String(sourceRow.filename);
+      mime = String(sourceRow.mime_type || "");
+      source = "opaque_file_import";
+    } else {
+      const fixture = text(body.fixture || body.fixture_name || "", 100);
+      if (fixture) {
+        if (!Object.hasOwn(FIXTURE_IMPORTS, fixture)) throw new CompatibilityError(404, "fixture file not found", "fixture_not_found");
+        filename ||= fixture;
+        bytes = Buffer.from(FIXTURE_IMPORTS[fixture]);
+      } else {
+        const encoded = body.content_base64 ?? body.data_base64 ?? body.base64;
+        bytes = encoded !== undefined ? decodeBase64(encoded)
+          : body.content !== undefined ? Buffer.from(String(body.content), "utf8")
+            : body.data !== undefined ? (body.encoding === "base64" ? decodeBase64(body.data) : Buffer.from(String(body.data), "utf8")) : Buffer.alloc(0);
+        source = "local_upload_import";
+      }
+    }
+    if (!filename) throw new CompatibilityError(422, "filename is required", "missing_filename");
+    const parsed = parseFilename(filename);
+    bytes = Buffer.from(bytes || []);
+    if (!bytes.length) throw new CompatibilityError(400, "file is empty", "empty_file");
+    if (bytes.length > IVYEA_COMPAT_MAX_FILE_BYTES) throw new CompatibilityError(413, "file is too large", "file_too_large");
+    mime = fileMime(parsed.filename, body.mime_type || body.content_type || mime);
+    const owner = ownerOf(principal);
+    const tenantId = tenantOf(principal);
+    const key = text(body.idempotency_key || request.headers["idempotency-key"] || "", 200);
+    if (key && !SAFE_IDEMPOTENCY_RE.test(key)) throw new CompatibilityError(422, "idempotency_key is invalid", "invalid_idempotency_key");
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (key) {
+      const existing = this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND tenant_id=? AND session_id=? AND idempotency_key=?").get(owner, tenantId, sessionId, key);
+      if (existing) {
+        if (String(existing.sha256) !== sha256) throw new CompatibilityError(409, "idempotency key was already used for another file", "idempotency_conflict");
+        return { ok: true, runtime: "node-native", file: cleanRow(existing), replayed: true, imported: true };
+      }
+    }
+    this._checkQuota(owner, bytes.length);
+    this._rateLimit(owner);
+    const id = randomUUID();
+    const now = Date.now();
+    const state = this._parseState(parsed.extension, bytes);
+    const persisted = this._persistBytes(owner, id, bytes);
+    const row = {
+      id, owner, tenant_id: tenantId, session_id: sessionId, filename: parsed.filename, mime_type: mime,
+      extension: parsed.extension, size: bytes.length, sha256, storage_name: persisted.storageName,
+      parse_status: state.status, parser: state.parser, delegation: state.delegation, idempotency_key: key,
+      created_at: now, updated_at: now, expires_at: now + IVYEA_COMPAT_FILE_TTL_MS,
+      kind: consoleKind(parsed.filename), action: "import", changes: 1, first_seen: now, last_seen: now, source,
+    };
+    try {
+      this.db.prepare(`INSERT INTO compat_files
+        (id,owner,tenant_id,session_id,filename,mime_type,extension,size,sha256,storage_name,parse_status,parser,delegation,idempotency_key,created_at,updated_at,expires_at,kind,action,changes,first_seen,last_seen,source)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        row.id, row.owner, row.tenant_id, row.session_id, row.filename, row.mime_type, row.extension, row.size, row.sha256,
+        row.storage_name, row.parse_status, row.parser, row.delegation, row.idempotency_key, row.created_at, row.updated_at,
+        row.expires_at, row.kind, row.action, row.changes, row.first_seen, row.last_seen, row.source,
+      );
+    } catch (error) {
+      try { unlinkSync(persisted.target); } catch {}
+      throw error;
+    }
+    this._audit(principal, "file_import", id, { filename: row.filename, size: row.size, session_id: sessionId, source });
+    return { ok: true, runtime: "node-native", file: cleanRow(row), replayed: false, imported: true };
+  }
+
   _listFiles(principal, request) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const sessionId = sessionFrom(request, { session_id: url.searchParams.get("session_id") || "" });
     const limit = Math.max(1, Math.min(Number.parseInt(url.searchParams.get("limit") || "50", 10) || 50, 200));
-    const rows = isAdmin(principal) && !url.searchParams.get("owner")
-      ? this.db.prepare("SELECT * FROM compat_files ORDER BY created_at DESC LIMIT ?").all(limit)
-      : sessionId
-        ? this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND session_id=? ORDER BY created_at DESC LIMIT ?").all(ownerOf(principal), sessionId, limit)
-        : this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND session_id='' ORDER BY created_at DESC LIMIT ?").all(ownerOf(principal), limit);
-    return { ok: true, runtime: "node-native", files: rows.map(cleanRow), total: rows.length, owner_scoped: !isAdmin(principal) };
+    const offset = Math.max(0, Math.min(Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0, 5000));
+    const query = text(url.searchParams.get("q") || url.searchParams.get("query") || "", 200).toLowerCase();
+    const args = [];
+    const where = [];
+    if (isAdmin(principal) && !url.searchParams.get("owner")) {
+      if (sessionId) { where.push("session_id=?"); args.push(sessionId); }
+    } else {
+      where.push("owner=?", "tenant_id=?"); args.push(ownerOf(principal), tenantOf(principal));
+      if (sessionId) { where.push("session_id=?"); args.push(sessionId); }
+      else where.push("session_id=''" );
+    }
+    if (query) { where.push("(LOWER(filename) LIKE ? OR LOWER(kind) LIKE ?)"); args.push(`%${query}%`, `%${query}%`); }
+    const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+    const total = Number(this.db.prepare(`SELECT COUNT(*) AS count FROM compat_files${clause}`).get(...args)?.count || 0);
+    const rows = this.db.prepare(`SELECT * FROM compat_files${clause} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+    return { ok: true, runtime: "node-native", files: rows.map(cleanRow), total, offset, limit,
+      has_more: offset + rows.length < total, owner_scoped: !isAdmin(principal) };
+  }
+
+  _consoleFile(row) {
+    const path = this._filePath(row);
+    const out = {
+      id: String(row.id), name: String(row.filename), path: displayPath(row),
+      action: String(row.action || "upload"), changes: Number(row.changes || 1),
+      last_seen: Number(row.last_seen || row.updated_at || 0), kind: String(row.kind || consoleKind(row.filename)),
+      exists: false, size: 0, mtime: 0, previewable: false,
+    };
+    if (existsSync(path)) {
+      const stat = statSync(path);
+      if (!stat.isFile()) throw new CompatibilityError(404, "file content not found", "file_content_not_found");
+      out.exists = true;
+      out.size = Number(stat.size || 0);
+      out.mtime = Number(stat.mtimeMs || 0);
+      out.previewable = CONSOLE_INLINE_EXTENSIONS.has(String(row.extension || extname(row.filename).toLowerCase()))
+        || TEXT_EXTENSIONS.has(String(row.extension || extname(row.filename).toLowerCase()));
+    }
+    return out;
+  }
+
+  _findConsoleFile(id, principal) {
+    const value = text(id, 100);
+    if (!ID_RE.test(value)) throw new CompatibilityError(400, "invalid file id", "invalid_file_id");
+    const row = this.db.prepare("SELECT * FROM compat_files WHERE id=?").get(value);
+    if (!row) throw new CompatibilityError(404, "file not found", "file_not_found");
+    if (!isAdmin(principal) && (String(row.owner) !== ownerOf(principal) || String(row.tenant_id || "") !== tenantOf(principal))) {
+      throw new CompatibilityError(404, "file not found", "file_not_found");
+    }
+    return row;
+  }
+
+  _consoleList(principal, request, requestedSession = "") {
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const sessionId = text(requestedSession || url.searchParams.get("session_id") || "", 160);
+    if (!SESSION_RE.test(sessionId)) throw new CompatibilityError(422, "invalid session_id", "invalid_session_id");
+    const limit = Math.max(1, Math.min(Number.parseInt(url.searchParams.get("limit") || "60", 10) || 60, 200));
+    const offset = Math.max(0, Math.min(Number.parseInt(url.searchParams.get("offset") || "0", 10) || 0, 5000));
+    const query = text(url.searchParams.get("q") || url.searchParams.get("query") || "", 200).toLowerCase();
+    const args = [];
+    const where = [];
+    if (!isAdmin(principal)) { where.push("owner=?", "tenant_id=?"); args.push(ownerOf(principal), tenantOf(principal)); }
+    if (sessionId) { where.push("session_id=?"); args.push(sessionId); }
+    if (query) { where.push("(LOWER(filename) LIKE ? OR LOWER(action) LIKE ? OR LOWER(kind) LIKE ?)"); args.push(`%${query}%`, `%${query}%`, `%${query}%`); }
+    const clause = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+    const total = Number(this.db.prepare(`SELECT COUNT(*) AS count FROM compat_files${clause}`).get(...args)?.count || 0);
+    const rows = this.db.prepare(`SELECT * FROM compat_files${clause} ORDER BY last_seen DESC, created_at DESC LIMIT ? OFFSET ?`).all(...args, limit, offset);
+    return { ok: true, runtime: "node-native", files: rows.map((row) => this._consoleFile(row)), total, offset, limit,
+      has_more: offset + rows.length < total, owner_scoped: !isAdmin(principal), session_id: sessionId };
+  }
+
+  _consoleText(row, principal) {
+    const extension = String(row.extension || extname(row.filename).toLowerCase());
+    if (CONSOLE_BINARY_EXTENSIONS.has(extension)) {
+      throw new CompatibilityError(501, "this file format requires the FastAPI sidecar parser", "sidecar_required");
+    }
+    const path = this._filePath(row);
+    if (!existsSync(path)) throw new CompatibilityError(404, "file content not found", "file_content_not_found");
+    const stat = statSync(path);
+    if (!stat.isFile()) throw new CompatibilityError(404, "file content not found", "file_content_not_found");
+    if (stat.size > IVYEA_COMPAT_MAX_FILE_BYTES) throw new CompatibilityError(413, "file is too large", "file_too_large");
+    const bytes = readFileSync(path);
+    if (IMAGE_EXTENSIONS.has(extension)) {
+      this._audit(principal, "console_file_read", row.id, { kind: "image", size: bytes.length });
+      return { ok: true, runtime: "node-native", name: row.filename, path: displayPath(row), kind: "image", text: "", truncated: false, size: bytes.length, raw_available: true };
+    }
+    if (bytes.subarray(0, Math.min(bytes.length, 4096)).includes(0)) {
+      throw new CompatibilityError(501, "binary file preview requires the FastAPI sidecar parser", "sidecar_required");
+    }
+    const limited = bytes.subarray(0, IVYEA_COMPAT_MAX_CONSOLE_PREVIEW_BYTES);
+    const textValue = redactedPreview(limited.toString("utf8"));
+    this._audit(principal, "console_file_read", row.id, { kind: consoleKind(row.filename), size: bytes.length, preview_bytes: limited.length });
+    return { ok: true, runtime: "node-native", name: row.filename, path: displayPath(row), kind: consoleKind(row.filename), text: textValue,
+      truncated: bytes.length > limited.length, size: bytes.length, raw_available: true };
+  }
+
+  _consoleRaw(row, principal, request, response) {
+    const path = this._filePath(row);
+    if (!existsSync(path)) throw new CompatibilityError(404, "file content not found", "file_content_not_found");
+    const stat = statSync(path);
+    if (!stat.isFile()) throw new CompatibilityError(404, "file content not found", "file_content_not_found");
+    if (stat.size > IVYEA_COMPAT_MAX_FILE_BYTES) throw new CompatibilityError(413, "file is too large", "file_too_large");
+    const bytes = readFileSync(path);
+    const extension = String(row.extension || extname(row.filename).toLowerCase());
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const inline = url.searchParams.get("download") === "0" && CONSOLE_INLINE_EXTENSIONS.has(extension);
+    const safeName = String(row.filename).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 120) || "download.bin";
+    const range = String(request.headers.range || "");
+    let start = 0;
+    let end = bytes.length - 1;
+    let status = 200;
+    if (range) {
+      const match = range.match(/^bytes=(\d*)-(\d*)$/);
+      if (!match || (!match[1] && !match[2])) throw new CompatibilityError(416, "requested range is invalid", "invalid_range");
+      if (!match[1]) {
+        const suffix = Number(match[2]);
+        if (!Number.isSafeInteger(suffix) || suffix <= 0) throw new CompatibilityError(416, "requested range is invalid", "invalid_range");
+        start = Math.max(0, bytes.length - suffix);
+        end = bytes.length - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] ? Number(match[2]) : Math.min(bytes.length - 1, start + 1024 * 1024 - 1);
+      }
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start || start >= bytes.length) {
+        response.writeHead(416, { "content-range": `bytes */${bytes.length}`, "cache-control": "no-store" });
+        response.end();
+        return true;
+      }
+      end = Math.min(end, bytes.length - 1);
+      status = 206;
+    }
+    const body = bytes.subarray(start, end + 1);
+    this._audit(principal, "console_file_download", row.id, { size: body.length, range: range || "" });
+    response.writeHead(status, {
+      "cache-control": "no-store", "content-type": inline ? String(row.mime_type || "application/octet-stream") : "application/octet-stream",
+      "content-length": body.length, "content-disposition": `${inline ? "inline" : "attachment"}; filename="${safeName}"`,
+      "x-content-type-options": "nosniff", "accept-ranges": "bytes", ...(status === 206 ? { "content-range": `bytes ${start}-${end}/${bytes.length}` } : {}),
+      ...(inline ? { "content-security-policy": "sandbox" } : {}),
+    });
+    response.end(body);
+    return true;
+  }
+
+  _workspaceList(principal) {
+    const rows = this.db.prepare("SELECT * FROM compat_workspaces WHERE owner=? AND tenant_id=? ORDER BY created_at ASC").all(ownerOf(principal), tenantOf(principal));
+    return [{ name: "默认工作区", path: "", builtin: true }, ...rows.map((row) => ({ name: String(row.name), path: "", builtin: false }))];
+  }
+
+  _workspaceCreate(principal, body) {
+    if (!isObject(body)) throw new CompatibilityError(422, "request body must be an object", "invalid_body");
+    const { path: requestedPath, ...safeFields } = body;
+    rejectUnsafeFields(safeFields);
+    const name = text(body.name, 120);
+    if (!name || name === "默认工作区") throw new CompatibilityError(400, "workspace name is invalid", "invalid_workspace");
+    if (requestedPath) throw new CompatibilityError(501, "filesystem-bound workspaces remain on the FastAPI sidecar", "sidecar_required");
+    const now = Date.now();
+    this.db.prepare(`INSERT INTO compat_workspaces (name,owner,tenant_id,path_display,created_at) VALUES (?,?,?,?,?)
+      ON CONFLICT(name,owner,tenant_id) DO UPDATE SET created_at=excluded.created_at`).run(name, ownerOf(principal), tenantOf(principal), "", now);
+    this._audit(principal, "console_workspace_create", name, { fixture_only: true });
+    return { ok: true, runtime: "node-native", workspace: { name, path: "", builtin: false }, fixture_only: true };
+  }
+
+  _workspaceDelete(principal, name) {
+    const value = text(name, 120);
+    if (!value || value === "默认工作区") throw new CompatibilityError(400, "builtin workspace cannot be deleted", "invalid_workspace");
+    const result = this.db.prepare("DELETE FROM compat_workspaces WHERE name=? AND owner=? AND tenant_id=?").run(value, ownerOf(principal), tenantOf(principal));
+    if (!Number(result?.changes || 0)) throw new CompatibilityError(404, "workspace not found", "workspace_not_found");
+    this._audit(principal, "console_workspace_delete", value, {});
+    return { ok: true, runtime: "node-native", deleted: value, sessions_moved: 0 };
   }
 
   _fileStatus(row) {
@@ -786,7 +1175,7 @@ export class IvyeaCompatibilityService {
     const before = Number.isInteger(body.before) && body.before > 0 ? body.before : Date.now();
     const rows = isAdmin(principal) && body.all === true && !requestedSession
       ? this.db.prepare("SELECT * FROM compat_files WHERE expires_at<=? OR created_at<=?").all(before, before)
-      : this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND (?='' OR session_id=?) AND (expires_at<=? OR created_at<=?)").all(ownerOf(principal), requestedSession, requestedSession, before, before);
+      : this.db.prepare("SELECT * FROM compat_files WHERE owner=? AND tenant_id=? AND (?='' OR session_id=?) AND (expires_at<=? OR created_at<=?)").all(ownerOf(principal), tenantOf(principal), requestedSession, requestedSession, before, before);
     let removed = 0;
     for (const row of rows) {
       try { const path = this._filePath(row); if (existsSync(path)) unlinkSync(path); } catch {}
@@ -818,8 +1207,11 @@ export class IvyeaCompatibilityService {
     const exact = new Map([
       ["/v1/system/bootstrap", ["GET"]], ["/v1/manifest", ["GET"]],
       ["/v1/skills", ["GET"]], ["/v1/skills/search", ["GET"]], ["/v1/skills/select", ["POST"]],
-      ["/v1/files", ["GET", "POST"]], ["/v1/files/upload", ["POST"]],
+      ["/v1/files", ["GET", "POST"]], ["/v1/files/upload", ["POST"]], ["/v1/files/import", ["POST"]],
       ["/v1/files/extract", ["POST"]], ["/v1/files/cleanup", ["POST"]],
+      ["/v1/console/files", ["GET", "POST"]], ["/v1/console/files/import", ["POST"]],
+      ["/v1/console/workspaces", ["GET", "POST"]], ["/v1/agent/files", ["GET", "POST"]],
+      ["/v1/agent/files/import", ["POST"]], ["/v1/agent/workspaces", ["GET", "POST"]],
       ["/v1/system/service/status", ["GET"]], ["/v1/system/service/health", ["GET"]],
       ["/v1/system/service/config", ["GET"]], ["/v1/system/service/logs", ["GET"]],
       ["/v1/auth", ["GET"]],
@@ -827,8 +1219,14 @@ export class IvyeaCompatibilityService {
     let allowed = exact.get(pathname);
     const skillMatch = pathname.match(/^\/v1\/skills\/[^/]+\/(?:enable|disable|select)$/);
     if (skillMatch) allowed = ["POST"];
-    const fileMatch = pathname.match(/^\/v1\/files\/[^/]+(?:\/(?:download|read|status))?$/);
-    if (fileMatch && !exact.has(pathname)) allowed = fileMatch[0].endsWith("/download") || fileMatch[0].endsWith("/read") || fileMatch[0].endsWith("/status") ? ["GET"] : ["GET", "DELETE"];
+    const fileMatch = pathname.match(/^\/v1\/files\/[^/]+(?:\/(?:download|read|status|metadata))?$/);
+    if (fileMatch && !exact.has(pathname)) allowed = fileMatch[0].endsWith("/download") || fileMatch[0].endsWith("/read") || fileMatch[0].endsWith("/status") || fileMatch[0].endsWith("/metadata") ? ["GET"] : ["GET", "DELETE"];
+    const consoleSessionFiles = pathname.match(/^\/v1\/(?:console|agent)\/sessions\/[^/]+\/files$/);
+    if (consoleSessionFiles) allowed = ["GET"];
+    const consoleFileMatch = pathname.match(/^\/v1\/(?:console|agent)\/files\/[^/]+(?:\/(?:text|raw|download|metadata))?$/);
+    if (consoleFileMatch && !exact.has(pathname)) allowed = consoleFileMatch[0].endsWith("/text") || consoleFileMatch[0].endsWith("/raw") || consoleFileMatch[0].endsWith("/download") || consoleFileMatch[0].endsWith("/metadata") ? ["GET"] : ["GET", "DELETE"];
+    const workspaceMatch = pathname.match(/^\/v1\/(?:console|agent)\/workspaces\/[^/]+$/);
+    if (workspaceMatch) allowed = ["DELETE"];
     const serviceMatch = pathname.match(/^\/v1\/system\/service\/(?:start|stop|restart|autostart)$/);
     if (serviceMatch) allowed = ["POST"];
     const logsMatch = pathname === "/v1/system/service/logs";
@@ -868,14 +1266,51 @@ export class IvyeaCompatibilityService {
       }
       this._json(response, 200, this._toggleSkill(principal, id, skillMatch[2] === "enable")); return true;
     }
+    const consoleSessionMatch = pathname.match(/^\/v1\/(?:console|agent|chat)\/sessions\/([^/]+)\/files$/);
+    if (consoleSessionMatch && request.method === "GET") {
+      let sessionId;
+      try { sessionId = decodeURIComponent(consoleSessionMatch[1]); } catch { throw new CompatibilityError(400, "invalid session_id", "invalid_session_id"); }
+      this._json(response, 200, this._consoleList(principal, request, sessionId));
+      return true;
+    }
+    const workspaceRoot = pathname === "/v1/console/workspaces" || pathname === "/v1/agent/workspaces";
+    if (workspaceRoot && request.method === "GET") { this._json(response, 200, { ok: true, runtime: "node-native", workspaces: this._workspaceList(principal), fixture_only: true }); return true; }
+    if (workspaceRoot && request.method === "POST") { this._json(response, 200, this._workspaceCreate(principal, safeJsonBody(await readRequest(request)))); return true; }
+    const workspaceMatch = pathname.match(/^\/v1\/(?:console|agent)\/workspaces\/([^/]+)$/);
+    if (workspaceMatch && request.method === "DELETE") {
+      let name;
+      try { name = decodeURIComponent(workspaceMatch[1]); } catch { throw new CompatibilityError(400, "invalid workspace", "invalid_workspace"); }
+      this._json(response, 200, this._workspaceDelete(principal, name));
+      return true;
+    }
+    const consoleFilesRoot = pathname === "/v1/console/files" || pathname === "/v1/agent/files";
+    if (consoleFilesRoot && request.method === "GET") { this._json(response, 200, this._consoleList(principal, request)); return true; }
+    if (consoleFilesRoot && request.method === "POST") { this._json(response, 201, await this._uploadRequest(request, principal)); return true; }
+    const consoleImport = pathname === "/v1/console/files/import" || pathname === "/v1/agent/files/import" || pathname === "/v1/files/import";
+    if (consoleImport && request.method === "POST") { this._json(response, 201, await this._importRequest(request, principal)); return true; }
+    const consoleFileMatch = pathname.match(/^\/v1\/(?:console|agent)\/files\/([^/]+)(?:\/(text|raw|download|metadata))?$/);
+    if (consoleFileMatch) {
+      let id;
+      try { id = decodeURIComponent(consoleFileMatch[1]); } catch { throw new CompatibilityError(400, "invalid file id", "invalid_file_id"); }
+      const row = this._findConsoleFile(id, principal);
+      if (request.method === "GET" && !consoleFileMatch[2]) { this._json(response, 200, { ok: true, runtime: "node-native", file: this._consoleFile(row) }); return true; }
+      if (request.method === "GET" && consoleFileMatch[2] === "metadata") { this._json(response, 200, { ok: true, runtime: "node-native", file: this._consoleFile(row) }); return true; }
+      if (request.method === "GET" && consoleFileMatch[2] === "text") { this._json(response, 200, this._consoleText(row, principal)); return true; }
+      if (request.method === "GET" && (consoleFileMatch[2] === "raw" || consoleFileMatch[2] === "download")) return this._consoleRaw(row, principal, request, response);
+      if (request.method === "DELETE" && !consoleFileMatch[2]) { this._json(response, 200, this._deleteFile(row, principal)); return true; }
+      throw new CompatibilityError(405, "Method Not Allowed", "method_not_allowed");
+    }
     if (pathname === "/v1/files" && request.method === "GET") { this._json(response, 200, this._listFiles(principal, request)); return true; }
     if ((pathname === "/v1/files" || pathname === "/v1/files/upload") && request.method === "POST") { this._json(response, 200, await this._uploadRequest(request, principal)); return true; }
     if (pathname === "/v1/files/extract" && request.method === "POST") { this._json(response, 200, await this._extract(request, principal)); return true; }
     if (pathname === "/v1/files/cleanup" && request.method === "POST") { this._json(response, 200, this._cleanup(principal, safeJsonBody(await readRequest(request)))); return true; }
-    const fileMatch = pathname.match(/^\/v1\/files\/([^/]+)(?:\/(download|read|status))?$/);
+    const fileMatch = pathname.match(/^\/v1\/files\/([^/]+)(?:\/(download|read|status|metadata))?$/);
     if (fileMatch) {
-      const row = this._findFile(decodeURIComponent(fileMatch[1]), principal, sessionFrom(request));
+      let fileId;
+      try { fileId = decodeURIComponent(fileMatch[1]); } catch { throw new CompatibilityError(400, "invalid file id", "invalid_file_id"); }
+      const row = this._findFile(fileId, principal, sessionFrom(request));
       if (request.method === "GET" && !fileMatch[2]) { this._json(response, 200, { ok: true, runtime: "node-native", file: cleanRow(row) }); return true; }
+      if (request.method === "GET" && fileMatch[2] === "metadata") { this._json(response, 200, { ok: true, runtime: "node-native", file: this._consoleFile(row) }); return true; }
       if (request.method === "GET" && fileMatch[2] === "status") { this._json(response, 200, this._fileStatus(row)); return true; }
       if (request.method === "GET" && fileMatch[2] === "read") { this._json(response, 200, this._readFile(row, principal)); return true; }
       if (request.method === "GET" && fileMatch[2] === "download") return this._downloadFile(row, principal, response);

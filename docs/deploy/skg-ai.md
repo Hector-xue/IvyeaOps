@@ -879,6 +879,42 @@ Office ZIP/DOCX/XLSX/PPTX, PDF, PSD, audio and video are not parsed or rendered 
 
 This slice does not replace IvyeaAgent console files, real `/v1/files/*` semantics, ad-audit/provider/report pipelines, video frame/transcript processing, Feishu/SIF, Amazon/LingXing/ERP, SellerSprite, Listing publish, CLI/PTY, desktop execution or other external transports. Keep `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated FastAPI sidecar. `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, ERP listing evidence `candidate_only_preview`, and bootstrap/manifest `complete=false` remain required.
 
+## Phase 26 console/agent file lifecycle
+
+The Node edge owns a bounded opaque-file compatibility slice for the reviewed
+console and agent consumers. It reuses `IVYEA_OPS_DATA_DIR/ivyea_compat.sqlite3`
+and `ivyea-compat-files/`; it does not expose the Python path-based
+`agent_files` API and does not create a second file root. Native routes include
+`/v1/files/*`, `/v1/files/import`, `/v1/console/*`, opaque `/v1/agent/*`
+aliases, `/v1/chat/sessions/:session_id/files`, and fixture-only workspace
+labels. Responses use UUID file IDs and `session://` display paths, while
+foreign owner/tenant/session access is hidden as 404.
+
+Only controlled local bytes are accepted: same-scope opaque file clones, the
+built-in `readme.txt`/`sample.md`/`sample.csv` fixtures, or bounded JSON text /
+base64 content. Recursive path, URL, command, shell, cwd, root and directory
+fields are rejected. The edge enforces 10 MiB file, 16 MiB request, 30 uploads
+per owner per minute, 100 files/64 MiB per owner, 512 MiB total compat storage,
+512 KiB console preview, 0600 atomic persistence, MIME/extension checks,
+symlink/root containment, idempotency, audit redaction and seven-day cleanup.
+
+Text previews are capped and redact bearer/password/token/secret/cookie/
+authorization/api-key/private-key values. Raw responses default to attachment;
+only controlled images, PDF, audio and video may be inline with `download=0`,
+using `nosniff`, CSP `sandbox`, bounded Range support and no physical paths;
+HTML is never inline. Office/PDF/PSD/audio/video parsing, ffmpeg, physical
+workspace paths, real provider/report transport and external business writes
+remain `501 sidecar_required`, delegated or unsupported. Workspace create/list/
+delete only persists fixture labels and refuses physical paths.
+
+The existing backup implementation recursively includes `ivyea_compat.sqlite3`,
+`ivyea-compat-files/`, `background_jobs.sqlite3` and `result_archive.sqlite3`
+when present. Keep the external sibling backup directory, dry-run/confirm and
+integrity checks. `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent
+dependencies and the authenticated sidecar path remain required; bootstrap and
+manifest continue to report `complete=false`, and SellerSprite/Listing/ERP
+write boundaries remain disabled or candidate-only.
+
 ## Original deployment path
 
 ```bash
