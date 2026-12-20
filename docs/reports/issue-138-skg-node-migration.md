@@ -1107,7 +1107,7 @@ Phase 24 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、现�
 
 ### Phase 24 限制与同步状态
 
-Phase 24 只新增显式 fixture 的 generic result lifecycle、index/read pagination/query 和受控 native exports，不改变真实报告/provider/data-source transport、Feishu/SIF、Amazon/LingXing/ERP writes、SellerSprite、Listing publish、CLI/PTY/media/desktop 或未等价 IvyeaAgent `/v1/*` 的 ownership。默认 `sellersprite_browser_enabled=false`、`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`；ERP listing evidence 仅 `candidate_only_preview`。`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 FastAPI sidecar routes 保持，bootstrap/manifest 继续 `complete=false`，事项 138 不标记 Done；本地 commit/push 与 PR remote head readback 待验证后更新。
+Phase 24 只新增显式 fixture 的 generic result lifecycle、index/read pagination/query 和受控 native exports，不改变真实报告/provider/data-source transport、Feishu/SIF、Amazon/LingXing/ERP writes、SellerSprite、Listing publish、CLI/PTY/media/desktop 或未等价 IvyeaAgent `/v1/*` 的 ownership。默认 `sellersprite_browser_enabled=false`、`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`；ERP listing evidence 仅 `candidate_only_preview`。`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 FastAPI sidecar routes 保持，bootstrap/manifest 继续 `complete=false`，事项 138 不标记 Done。Phase 24 本地实现 commit 为 `4da48e3`；普通 push 因远端 head `12984cc38b4d33a2f4bac13be8046e038dc27c18` 非 fast-forward 被拒绝，随后以该 remote parent/tree 通过 Git Database API 创建同步 commit `4288b5cfe454a7e67e5af93005b2fc06099ef0fc` 并以 `force=false` 更新既有 ref；本段文档更新会再基于当前 remote head 同步，最终 PR head 以 readback 为准。
 
 ## 遗留风险与处理方案
 
