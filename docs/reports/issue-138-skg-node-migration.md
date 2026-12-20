@@ -650,6 +650,21 @@ Phase 14 继续沿用本报告开头的 `mullet` 工作区、`kiki905436-gif/mul
 真实模型/provider、Amazon、领星、ERP、SellerSprite、MCP、Feishu、SIF 或生产写 API。Phase 14
 是可验证的 Node 原生切片，不是完整 IvyeaAgent 或全量 Node.js 迁移。
 
+### Phase 14 提交与 PR 状态
+
+- 本地 Phase 14 提交为 `09f5afa3917915761a7fbad9363e2170716a86da`，位于
+  `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；工作树
+  已清洁。正常 `git push fork kiki905436-gif/mullet` 因远端历史分叉被 non-fast-forward 拒绝，
+  没有 pull、force push 或创建新分支。
+- 沿用同一 fork 的 authenticated Git Database API，以远端旧 head
+  `c6ec31129e5a6a8f3a6f1e7a056fb476404b874b` 为 parent 创建并更新同一 ref；远端 Phase 14
+  head 为 `a45878d25785361f6b25407cde64d892f95cd63f`，tree 为
+  `8c560f28b7892d8dad6770747aec96b55665b124`，与本地 Phase 14 commit tree 一致。
+- PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head
+  `kiki905436-gif/mullet`，没有创建重复 PR；`gh pr checks 187` 返回 `no checks reported`，
+  因此不记为 CI 通过。远端提交和本地验证均只覆盖 Phase 14 的 Node 原生切片，剩余 FastAPI
+  sidecar 边界和环境限制如上，不把 PR head 写成完整 Node/IvyeaAgent 迁移完成。
+
 ## Phase 12 提交与 PR 状态
 
 - Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。
