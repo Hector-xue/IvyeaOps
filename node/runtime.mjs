@@ -19,6 +19,14 @@ import { LiveStreamRegistry } from "./runtime-stream.mjs";
 import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
 import { BusinessStore, BusinessStoreError, BusinessStoreCorruptionError, BusinessStoreSchemaError } from "./business-store.mjs";
 import {
+  BUSINESS_READONLY_MAX_BODY_BYTES,
+  BusinessReadonlyAdapter,
+  BusinessReadonlyError,
+  businessReadonlyCapabilities,
+  businessReadonlyRoute,
+  normalizeBusinessReadonlyRequest,
+} from "./business-readonly.mjs";
+import {
   MAX_INGEST_BYTES,
   MAX_UPLOAD_BODY_BYTES,
   SellerSpriteError,
@@ -279,7 +287,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.provider = provider || createProvider({ dataDir, fetchImpl, env, settings });
@@ -287,6 +295,11 @@ export class RuntimeService {
     this.knowledge = new KnowledgeStore({ dataDir });
     this.mcp = mcpRegistry || createRuntimeMcpRegistry({ dataDir, tools: mcpTools || [], sidecarTools: mcpSidecarTools || [] });
     this.businessStore = businessStore || new BusinessStore({ dataDir });
+    this.businessReadonly = new BusinessReadonlyAdapter({
+      ...(businessReadonlyOptions || {}),
+      fixtures: businessFixtures,
+      transport: businessTransport,
+    });
     this.listing = new ListingReadonly({ store: this.businessStore, fixtures: listingFixtures });
     this.live = live || new LiveStreamRegistry();
     const safetyEnv = env || process.env;
@@ -353,6 +366,7 @@ export class RuntimeService {
         mcp_discovery: true,
         mcp_tool_loop: true,
         mcp_external: false,
+        business_readonly: true,
         permission_interrupts: true,
         question_interrupts: true,
       },
@@ -360,6 +374,12 @@ export class RuntimeService {
         process_restart_live_tasks: "recoverable_from_durable_request",
         production_mcp_commands: "disabled",
         business_tools: "fastapi_sidecar",
+        business_readonly: {
+          surface: "read",
+          fixture_only: true,
+          capabilities: businessReadonlyCapabilities(),
+          missing_fixture: "fastapi_sidecar",
+        },
         local_compatibility: {
           retrieval: "node-sqlite-lexical",
           knowledge: "local_entries_and_cards_only",
@@ -371,7 +391,7 @@ export class RuntimeService {
           "/api/ivyea-agent/* (including advanced knowledge governance/uploads/parser)",
           "knowledge document parsing, semantic/vector index, governance, review and publication",
           "vision T1/T2/T3",
-          "Amazon/Lingxing business tools",
+          "Amazon audit jobs, real Amazon transports, LingXing/ERP transports and business writes",
           "reports",
           "CLI/PTY",
           "production MCP",
@@ -1258,8 +1278,66 @@ export class RuntimeService {
     return requestSessionId(request);
   }
 
-  _ensureBusinessOrigin(request) {
-    if (this.authService) this.authService.ensureOrigin(request);
+  _ensureBusinessOrigin(request, options = {}) {
+    if (this.authService) this.authService.ensureOrigin(request, options);
+  }
+
+  async _businessReadonlyBody(request, route) {
+    if (route.method !== "POST") return null;
+    const raw = await readRawBody(request, BUSINESS_READONLY_MAX_BODY_BYTES);
+    if (!raw.length) throw new RuntimeHttpError(422, "request body must be a JSON object", "invalid_body");
+    try {
+      return JSON.parse(raw.toString("utf8"));
+    } catch {
+      throw new RuntimeHttpError(422, "request body must be valid JSON", "invalid_body");
+    }
+  }
+
+  _businessCapabilities(request, response, principal) {
+    if (request.method !== "GET") {
+      response.setHeader("allow", "GET");
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed" });
+      return true;
+    }
+    this._ensureBusinessOrigin(request, { allMethods: true });
+    writeJson(response, 200, {
+      ok: true,
+      runtime: "node-native",
+      surface: "read",
+      fixture_only: true,
+      capabilities: businessReadonlyCapabilities(),
+      boundary: "fastapi_sidecar",
+      principal: isAdmin(principal) ? "admin" : "user",
+    });
+    return true;
+  }
+
+  async _businessReadonlyRoute(request, response, principal, route) {
+    this._ensureBusinessOrigin(request, { allMethods: true });
+    if (route.admin_only) this._requireAdmin(principal);
+    const sessionId = this._businessSession(request);
+    const body = await this._businessReadonlyBody(request, route);
+    const normalized = normalizeBusinessReadonlyRequest(route, {
+      url: new URL(request.url || "/", "http://ivyea-ops.local"),
+      body,
+    });
+    const context = {
+      owner: principalOwner(principal),
+      sessionId,
+      admin: isAdmin(principal),
+      audit: ({ status, code, queryId = "" }) => {
+        this.businessStore.audit({
+          owner: principalOwner(principal),
+          sessionId,
+          action: "business_readonly",
+          target: route.capability,
+          detail: { status, code, query_id: queryId },
+        });
+      },
+    };
+    const result = await this.businessReadonly.read({ route, context, request: normalized });
+    writeJson(response, result.status, result.body, result.headers || {});
+    return true;
   }
 
   _assertSellerSpriteEnabled() {
@@ -1466,7 +1544,20 @@ export class RuntimeService {
     try {
       if (pathname === "/v1/health") return this._health(request, response);
       if (pathname === "/v1/sellersprite-browser/ingest") return await this._sellerSpriteIngest(request, response);
-      const blocked = blockedBusinessRoute(pathname);
+      if (pathname === "/v1/business/capabilities") {
+        const principal = this._principal(request);
+        return this._businessCapabilities(request, response, principal);
+      }
+      const businessRoute = businessReadonlyRoute(pathname);
+      if (businessRoute) {
+        const principal = this._principal(request);
+        if (request.method !== businessRoute.method) {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed" }, { allow: businessRoute.method });
+          return true;
+        }
+        return await this._businessReadonlyRoute(request, response, principal, businessRoute);
+      }
+      const blocked = blockedBusinessRoute(pathname, request.method);
       if (blocked) {
         writeJson(response, blocked.status, {
           ok: false,
@@ -1580,11 +1671,12 @@ export class RuntimeService {
     } catch (error) {
       const status = error instanceof AuthError ? error.status
         : error instanceof RuntimeHttpError ? error.status
-          : error instanceof RuntimeMcpError ? error.status
-            : error instanceof KnowledgeStoreError ? error.status || 503
-              : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
-                : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+          : error instanceof BusinessReadonlyError ? error.status
+            : error instanceof RuntimeMcpError ? error.status
+              : error instanceof KnowledgeStoreError ? error.status || 503
+                : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
+                  : error instanceof RuntimeStoreError ? 503 : 500;
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof BusinessStoreError || error instanceof BusinessStoreCorruptionError || error instanceof BusinessStoreSchemaError
           ? "Node business store is unavailable"

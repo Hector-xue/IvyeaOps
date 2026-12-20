@@ -45,11 +45,12 @@ export function runtimeSafety({ env = process.env, settings = {} } = {}) {
       listing: "/api/listing/*; real publish and complex workflows",
       sellersprite: "/api/sellersprite-browser/*; real API and legacy helper",
       erp: "FastAPI-only",
+      operations: "Amazon/LingXing/ERP writes, sync, automation and real transports remain FastAPI-owned",
     },
   };
 }
 
-export function blockedBusinessRoute(pathname) {
+export function blockedBusinessRoute(pathname, method = "") {
   const path = String(pathname || "");
   if (/^\/v1\/sellersprite(?:\/|$)/i.test(path)) {
     return {
@@ -90,6 +91,25 @@ export function blockedBusinessRoute(pathname) {
       detail: "ERP operations remain on the FastAPI sidecar and are not proxied by Node",
       boundary: "candidate_only_preview",
     };
+  }
+  const unsupported = [
+    [/^\/v1\/lingxing\/(?:probe|optimizer|automation|auto|operate)(?:\/|$)/i, "lingxing_operation_not_migrated", "LingXing probe, operate, optimizer and automation remain on the FastAPI sidecar"],
+    [/^\/v1\/lingxing\/accounts\/[^/]+\/(?:test|delete|remove|update|operate)(?:\/|$)/i, "lingxing_account_write_not_migrated", "LingXing account changes remain on the FastAPI sidecar"],
+    [/^\/v1\/cockpit\/(?:ads\/adjust|sync)(?:\/|$)/i, "cockpit_write_not_migrated", "Cockpit advertising adjustments and sync remain on the FastAPI sidecar"],
+    [/^\/v1\/(?:amazon|asin)\/(?:audit|audits|listing|refresh|crawl|job)(?:\/|$)/i, "amazon_write_not_migrated", "Amazon audit, listing and refresh jobs remain on the FastAPI sidecar"],
+    [/^\/v1\/(?:inventory|orders?|stock)\/(?:update|adjust|sync|create|cancel|fulfill|operate)(?:\/|$)/i, "operations_write_not_migrated", "Inventory and order updates remain on the FastAPI sidecar"],
+    [/^\/v1\/automation(?:\/|$)/i, "automation_not_migrated", "Automation tasks remain on the FastAPI sidecar"],
+  ];
+  for (const [pattern, code, detail] of unsupported) {
+    if (pattern.test(path)) {
+      return {
+        status: 501,
+        code,
+        detail,
+        boundary: "fastapi_sidecar",
+        method: String(method || ""),
+      };
+    }
   }
   return null;
 }

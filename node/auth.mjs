@@ -405,8 +405,8 @@ export class AuthService {
     return principal;
   }
 
-  ensureOrigin(request) {
-    if (UNSAFE_METHODS.has(request.method) && !this._originAllowed(request)) {
+  ensureOrigin(request, { allMethods = false } = {}) {
+    if ((allMethods || UNSAFE_METHODS.has(request.method)) && !this._originAllowed(request)) {
       throw new AuthError(403, "origin not allowed");
     }
   }

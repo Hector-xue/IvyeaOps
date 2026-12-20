@@ -117,6 +117,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0097](./0097-node-phase-seven-knowledge-retrieval-memory-boundary.md) | Node Phase 7 knowledge/retrieval/memory 本地持久化、lexical baseline 与 FastAPI sidecar boundary | 2026-12-19 |
 | [0098](./0098-node-phase-eight-mcp-registry-tool-loop-boundary.md) | Node Phase 8 MCP catalog/registry、fixture-only tool-loop、durable call/audit、权限/取消/幂等边界与 FastAPI sidecar ownership | 2026-12-19 |
 | [0099](./0099-node-phase-nine-sellersprite-listing-readonly-boundary.md) | Node Phase 9 SellerSprite visible DOM/upload bridge、Listing read/query/evidence/preview、candidate-only mapping 与业务库 fail-closed 边界 | 2026-12-19 |
+| [0100](./0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md) | Node Phase 11 Amazon / LingXing / ERP 只读领域 facade、fixture-only transport、数据缺口与 sidecar/write 边界 | 2026-12-19 |
 
 ## 模板
 

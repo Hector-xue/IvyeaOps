@@ -2712,3 +2712,248 @@ test("persists knowledge versions atomically and fails closed on limits, travers
   assert.throws(() => unsupported.status(), (error) => error instanceof KnowledgeStoreSchemaError && error.code === "knowledge_store_schema_unsupported");
   unsupported.close();
 });
+
+test("exposes the Phase 11 read capability catalog and preserves source fields with scoped metadata", async () => {
+  const fixtures = {
+    "lingxing.status": {
+      scope: { owner: "admin" },
+      response: { enabled: true, connection: "fixture" },
+    },
+    "lingxing.read:fba_stock": {
+      scope: { owner: "admin", session_id: "inventory-session" },
+      response: ({ request }) => ({
+        dataset: "fba_stock",
+        rows: [{ asin: "B000FIXT01", available: 0, title: "Bearer secret" }],
+        count: 1,
+        synced_at: "2026-12-19T00:00:00Z",
+        cached: true,
+        params: request.body.params,
+      }),
+    },
+    "store.inventory": {
+      scope: { owner: "admin" },
+      response: ({ request }) => ({
+        rows: [],
+        stores: [],
+        summary: { total: 0, authorization: "should-not-escape" },
+        params: request.params,
+        synced_at: "2026-12-19T00:00:00Z",
+        stale: "",
+      }),
+    },
+  };
+  const { base } = await authFixture({}, { businessFixtures: fixtures });
+  const cookie = await adminCookie(base);
+
+  const catalogResponse = await fetch(`${base}/v1/business/capabilities`, { headers: { cookie } });
+  assert.equal(catalogResponse.status, 200);
+  const catalogBody = await catalogResponse.json();
+  assert.equal(catalogBody.fixture_only, true);
+  assert.ok(catalogBody.capabilities.some((item) => item.capability === "lingxing.read" && item.sidecar_path === "/api/lingxing/read/{dataset}"));
+  assert.equal(catalogBody.capabilities.find((item) => item.capability === "asin.inspect").risk, "R1");
+
+  const read = await jsonRequest(base, "/v1/lingxing/read/fba_stock", {
+    params: { sid: "123", offset: "0", length: "50" },
+    force: false,
+  }, { headers: { cookie, "x-ivyea-session": "inventory-session" } });
+  assert.equal(read.status, 200);
+  const readBody = await read.json();
+  assert.equal(readBody.rows.length, 1);
+  assert.equal(readBody.params.offset, 0);
+  assert.equal(readBody.params.length, 50);
+  assert.equal(readBody.capability, "lingxing.read");
+  assert.equal(readBody.surface, "read");
+  assert.match(readBody.query_id, /^[0-9a-f]{64}$/);
+  assert.equal(readBody.provenance.query_id, readBody.query_id);
+  assert.equal(readBody.provenance.sidecar_path, "/api/lingxing/read/{dataset}");
+  assert.equal(readBody.provenance.scope.session_id, "inventory-session");
+  assert.equal(readBody.rows[0].authorization, undefined);
+  assert.equal(readBody.rows[0].title, "Bearer [redacted]");
+
+  const inventory = await fetch(`${base}/v1/store/inventory?sids=123,456&target_days=60&warn_days=21&force=0`, { headers: { cookie } });
+  assert.equal(inventory.status, 200);
+  const inventoryBody = await inventory.json();
+  assert.deepEqual(inventoryBody.rows, []);
+  assert.deepEqual(inventoryBody.params, { sids: [123, 456], target_days: 60, warn_days: 21, force: false });
+  assert.equal(inventoryBody.summary.authorization, undefined);
+});
+
+test("keeps Phase 11 upstream gaps, empty data, timeout, row, payload and response limits explicit", async () => {
+  const missing = await authFixture();
+  const missingCookie = await adminCookie(missing.base);
+  const missingResponse = await fetch(`${missing.base}/v1/lingxing/status`, { headers: { cookie: missingCookie } });
+  assert.equal(missingResponse.status, 503);
+  const missingBody = await missingResponse.json();
+  assert.equal(missingBody.error, "sidecar_required");
+  assert.equal(missingBody.query_id, "");
+  assert.equal(missingBody.data_gap.code, "sidecar_required");
+  assert.equal(missingBody.provenance.fixture, false);
+
+  const timeout = await authFixture({}, {
+    businessFixtures: {
+      "lingxing.status": {
+        scope: { owner: "admin" },
+        response: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          return { enabled: true };
+        },
+      },
+    },
+    businessReadonlyOptions: { timeoutMs: 5 },
+  });
+  const timeoutCookie = await adminCookie(timeout.base);
+  const timeoutResponse = await fetch(`${timeout.base}/v1/lingxing/status`, { headers: { cookie: timeoutCookie } });
+  assert.equal(timeoutResponse.status, 504);
+  assert.equal((await timeoutResponse.json()).error, "upstream_timeout");
+
+  const gaps = await authFixture({}, {
+    businessFixtures: {
+      "lingxing.status": {
+        scope: { owner: "admin" },
+        error: { code: "permission", detail: "provider denied secret access" },
+      },
+      "lingxing.read:sellers": {
+        scope: { owner: "admin" },
+        response: { dataset: "sellers", rows: [], count: 0, synced_at: "now", cached: true, params: {} },
+      },
+      "asin.inspect": {
+        scope: { owner: "admin" },
+        response: { asin: "B000FIXT01" },
+      },
+      "cockpit.ads": {
+        scope: { owner: "admin" },
+        response: {
+          generated_at: "now", source: "fixture", scope: {}, totals: {}, prev_totals: null, delta: {},
+          by_store: [], by_campaign: [], campaign_count: 0, configured_campaigns: 0, trend: [],
+          anomalies: [], errors: [{ code: "store_unavailable", detail: "one store is stale" }],
+        },
+      },
+    },
+    businessReadonlyOptions: { maxRows: 1, maxResponseBytes: 1024 },
+  });
+  const gapsCookie = await adminCookie(gaps.base);
+  const forbidden = await fetch(`${gaps.base}/v1/lingxing/status`, { headers: { cookie: gapsCookie } });
+  assert.equal(forbidden.status, 403);
+  assert.equal((await forbidden.json()).error, "upstream_forbidden");
+  const partial = await fetch(`${gaps.base}/v1/cockpit/ads`, { headers: { cookie: gapsCookie } });
+  assert.equal(partial.status, 200);
+  const partialBody = await partial.json();
+  assert.equal(partialBody.data_gap.code, "partial_upstream");
+  assert.equal(partialBody.errors.length, 1);
+  const incomplete = await jsonRequest(gaps.base, "/v1/amazon/asin/inspect", { asin: "B000FIXT01" }, { headers: { cookie: gapsCookie } });
+  assert.equal(incomplete.status, 502);
+  assert.equal((await incomplete.json()).error, "incomplete_payload");
+
+  const rows = await jsonRequest(gaps.base, "/v1/lingxing/read/sellers", { params: {} }, { headers: { cookie: gapsCookie } });
+  assert.equal(rows.status, 200);
+  const rowsBody = await rows.json();
+  assert.deepEqual(rowsBody.rows, []);
+
+  const rowLimited = await authFixture({}, {
+    businessFixtures: {
+      "lingxing.read:sellers": {
+        scope: { owner: "admin" },
+        response: { dataset: "sellers", rows: [{ sid: 1 }, { sid: 2 }], count: 2, synced_at: "now", cached: false, params: {} },
+      },
+    },
+    businessReadonlyOptions: { maxRows: 1 },
+  });
+  const rowCookie = await adminCookie(rowLimited.base);
+  const rowResponse = await jsonRequest(rowLimited.base, "/v1/lingxing/read/sellers", { params: {} }, { headers: { cookie: rowCookie } });
+  assert.equal(rowResponse.status, 413);
+  assert.equal((await rowResponse.json()).error, "response_rows_too_large");
+
+  const largeBody = "x".repeat(256 * 1024);
+  const bodyResponse = await jsonRequest(rowLimited.base, "/v1/amazon/asin/inspect", { asin: "B000FIXT01", padding: largeBody }, { headers: { cookie: rowCookie } });
+  assert.equal(bodyResponse.status, 413);
+  assert.equal((await bodyResponse.json()).error, "request_too_large");
+
+  const responseLimit = await authFixture({}, {
+    businessFixtures: {
+      "asin.inspect": {
+        scope: { owner: "admin" },
+        response: { asin: "B000FIXT01", valid: true, marketplace_hint: "US", note: "x".repeat(2_000) },
+      },
+    },
+    businessReadonlyOptions: { maxResponseBytes: 1_024 },
+  });
+  const responseCookie = await adminCookie(responseLimit.base);
+  const responseLimited = await jsonRequest(responseLimit.base, "/v1/amazon/asin/inspect", { asin: "B000FIXT01" }, { headers: { cookie: responseCookie } });
+  assert.equal(responseLimited.status, 413);
+  assert.equal((await responseLimited.json()).error, "response_too_large");
+});
+
+test("enforces Phase 11 authentication, admin scope, Origin, owner/session isolation and rate limits", async () => {
+  const email = "phase11-user@example.com";
+  const fixtures = {
+    "lingxing.status": { scope: { owner: "admin" }, response: { enabled: true } },
+    "asin.inspect": {
+      scope: { owner: email, session_id: "user-session" },
+      response: { asin: "B000FIXT01", valid: true, marketplace_hint: "US", note: "fixture" },
+    },
+  };
+  const edge = await authFixture({ allowedOrigins: ["https://allowed.example"] }, {
+    businessFixtures: fixtures,
+    businessReadonlyOptions: { rateLimit: { max: 1, windowMs: 60_000 } },
+  });
+  const admin = await adminCookie(edge.base, { origin: "https://allowed.example" });
+  const unauthenticated = await fetch(`${edge.base}/v1/asin/B000FIXT01`);
+  assert.equal(unauthenticated.status, 401);
+
+  const blockedOrigin = await fetch(`${edge.base}/v1/business/capabilities`, { headers: { cookie: admin, origin: "https://blocked.example" } });
+  assert.equal(blockedOrigin.status, 403);
+  assert.equal((await blockedOrigin.json()).detail, "origin not allowed");
+  const adminRouteDenied = await fetch(`${edge.base}/v1/lingxing/status`, { headers: { cookie: admin, origin: "https://allowed.example" } });
+  assert.equal(adminRouteDenied.status, 200);
+
+  const register = await jsonRequest(edge.base, "/api/auth/register", { email, password: "user-password" }, { headers: { origin: "https://allowed.example" } });
+  assert.equal(register.status, 200);
+  const users = new DatabaseSync(join(edge.dataDir, "users.sqlite3"));
+  users.prepare("UPDATE users SET status='active', approved_at=? WHERE email=?").run(Date.now(), email);
+  users.close();
+  const userLogin = await jsonRequest(edge.base, "/api/auth/login", { username: email, password: "user-password" }, { headers: { origin: "https://allowed.example" } });
+  const user = cookieFrom(userLogin);
+  const userAdminRoute = await fetch(`${edge.base}/v1/lingxing/status`, { headers: { cookie: user, origin: "https://allowed.example" } });
+  assert.equal(userAdminRoute.status, 403);
+  assert.equal((await userAdminRoute.json()).error, "admin_required");
+
+  const userRead = await jsonRequest(edge.base, "/v1/amazon/asin/inspect", { asin: "B000FIXT01" }, { headers: { cookie: user, origin: "https://allowed.example", "x-ivyea-session": "user-session" } });
+  assert.equal(userRead.status, 200);
+  const foreignSession = await jsonRequest(edge.base, "/v1/amazon/asin/inspect", { asin: "B000FIXT01" }, { headers: { cookie: user, origin: "https://allowed.example", "x-ivyea-session": "other-session" } });
+  assert.equal(foreignSession.status, 503);
+  assert.equal((await foreignSession.json()).error, "sidecar_required");
+  const foreignOwner = await jsonRequest(edge.base, "/v1/amazon/asin/inspect", { asin: "B000FIXT01" }, { headers: { cookie: admin, origin: "https://allowed.example", "x-ivyea-session": "user-session" } });
+  assert.equal(foreignOwner.status, 503);
+
+  const first = await fetch(`${edge.base}/v1/lingxing/status`, { headers: { cookie: admin, origin: "https://allowed.example", "x-ivyea-session": "rate-session" } });
+  assert.equal(first.status, 200);
+  const limited = await fetch(`${edge.base}/v1/lingxing/status`, { headers: { cookie: admin, origin: "https://allowed.example", "x-ivyea-session": "rate-session" } });
+  assert.equal(limited.status, 429);
+  assert.equal((await limited.json()).error, "upstream_rate_limited");
+});
+
+test("keeps selected domain writes and method mismatches explicitly sidecar-owned", async () => {
+  const { base } = await authFixture();
+  const cookie = await adminCookie(base);
+  const wrongMethod = await jsonRequest(base, "/v1/lingxing/status", {}, { headers: { cookie } });
+  assert.equal(wrongMethod.status, 405);
+  assert.equal(wrongMethod.headers.get("allow"), "GET");
+  for (const path of [
+    "/v1/lingxing/probe",
+    "/v1/lingxing/operate",
+    "/v1/lingxing/optimizer",
+    "/v1/cockpit/ads/adjust",
+    "/v1/cockpit/sync",
+    "/v1/amazon/audit",
+    "/v1/inventory/update",
+    "/v1/orders/update",
+    "/v1/automation/run",
+    "/v1/erp/product/publish",
+  ]) {
+    const response = await fetch(`${base}${path}`, { method: "POST", headers: { cookie } });
+    assert.equal(response.status, 501, path);
+    assert.equal((await response.json()).boundary, path.startsWith("/v1/erp") ? "candidate_only_preview" : "fastapi_sidecar");
+  }
+  const sidecarApi = await fetch(`${base}/api/lingxing/status`, { headers: { cookie } });
+  assert.equal(sidecarApi.status, 503);
+});

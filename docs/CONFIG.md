@@ -213,6 +213,52 @@ product search 只有 opaque attributes 非空且请求身份匹配才生成 que
 不变。隔离验证命令是 `pnpm run test:phase9`，完整进程验证是 `pnpm run test:process`，
 详见 [ADR-0099](./decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)。
 
+### Phase 11 Amazon / LingXing / ERP 只读 facade
+
+Phase 11 的 Node 领域入口只处理已复核的只读 contract，默认使用内存
+`FixtureReadonlyTransport`，不读取供应商凭据、不启动真实 provider、不调用 Amazon、领星、
+ERP、供应商或生产 MCP。运行时可通过 `createServer({businessFixtures, businessTransport,
+businessReadonlyOptions})` 注入测试 fixture；transport 必须显式声明 `fixture=true`，
+否则构造器直接拒绝。没有匹配 fixture 时返回 `503 sidecar_required`，不会猜字段或伪造
+成功；生产部署应把这些 `/v1` 路径视为可观测的只读兼容 surface，并继续配置可选的
+`IVYEA_OPS_BACKEND_URL` 以提供原 `/api` 业务。
+
+选定路径为：
+
+- `GET /v1/lingxing/status`、`/accounts`、`/datasets` 和 `POST /v1/lingxing/read/{dataset}`；
+  后三者/前者均保留 `/api/lingxing/*` 的 sidecar path，read 只允许已复核的 sellers、
+  fba_stock、asin_profit、product_performance、sp_campaign_report、sp_campaign_hour、
+  promo_coupon、promo_seckill、promo_manage、promo_vip_discount、promo_listing 数据集。
+- `GET /v1/store/inventory`、`/profit` 与 `GET /v1/cockpit/promotions`、`/ads`、
+  `/ads/hourly`、`/status`；保持真实 query 名称、days/窗口约束、分页和 stale/errors
+  shape，库存/利润不跨币种聚合。
+- `GET /v1/asin/{asin}` 与 `POST /v1/amazon/asin/inspect`；ASIN detail 仅读取已有
+  storage，inspect 只做严格 10 位格式校验，不是 Amazon page transport。
+- `GET /v1/business/capabilities` 与 `/v1/health` 的 capability metadata；明确
+  `surface=read`、`fixture_only=true`、`node_fixture_only` ownership 和
+  `fastapi_sidecar_when_fixture_missing` boundary。
+
+成功 response 保留上游字段，并增加 deterministic SHA-256 `query_id`、capability、
+`surface=read` 和含 runtime/source/fixture/sidecar path/query/scope 的 provenance；失败
+response 的 query ID 为空。空数组是合法结果，stale 或 errors 会保留 HTTP 200 并增加
+`data_gap`。默认响应最多 5000 个递归数组项、512 KiB 序列化 payload；请求体最多 256 KiB，
+默认超时 30 秒，按 owner/session/capability 默认每 60 秒 60 次。测试可以注入这些限制。
+所有 domain response、failure reason 和 business audit detail 复用 `BusinessStore`
+脱敏规则，Bearer/cookie/token/password/secret/api_key 不进入响应或日志。
+
+Phase 11 routes 复用 session、admin 和 Origin allowlist。LingXing/store/cockpit 路由
+要求管理员；ASIN detail/inspect 要求登录。fixture 必须声明 owner，可选 session_id，
+foreign owner/session 直接表现为 `sidecar_required`。超时、限流、上游权限、不完整 payload
+和大小超限分别映射为 `504 upstream_timeout`、`429 upstream_rate_limited`、
+`403 upstream_forbidden`、`502 incomplete_payload/upstream_failed` 和 `413`。
+
+LingXing probe/accounts mutation/operate/optimizer/automation、广告调价/sync、Amazon
+审计或 listing jobs、ERP product publish、库存/订单更新、自动化、真实 MCP、真实供应商
+transport 和所有 Listing publish 仍是 FastAPI sidecar-owned/unsupported。SellerSprite
+仍默认关闭且只允许用户主动 visible DOM/CSV/JSON/XLSX read-only ingest；
+`LISTING_PUBLISH_EXECUTION_ENABLED` 仍固定关闭，ERP evidence 仍为 candidate-only preview。
+详见 [ADR-0100](./decisions/0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md)。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

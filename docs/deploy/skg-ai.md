@@ -378,6 +378,48 @@ browser, performs network API proxying, or calls SellerSprite/Amazon/Lingxing/ER
 objects are injected through `createServer({listingFixtures})` only for local tests; no
 production transport is implemented.
 
+## Phase 11 Amazon, LingXing and operations read-only facade
+
+Phase 11 adds a provider-neutral fixture-only read facade after reviewing the real FastAPI
+routers/services, frontend API clients and capability registry. Node handles these `/v1`
+paths locally when an explicitly scoped fixture is supplied:
+
+| Capability | Node route | Original sidecar route | Scope |
+|---|---|---|---|
+| `lingxing.status` / `accounts` / `datasets` | `GET /v1/lingxing/status`, `/accounts`, `/datasets` | `GET /api/lingxing/status`, `/accounts`, `/datasets` | admin |
+| `lingxing.read` | `POST /v1/lingxing/read/{dataset}` | `POST /api/lingxing/read/{dataset}` | admin |
+| `store.inventory` / `store.profit` | `GET /v1/store/inventory`, `/profit` | `GET /api/store/inventory`, `/profit` | admin |
+| `cockpit.promotions` / `ads` / `ads_hourly` / `status` | `GET /v1/cockpit/promotions`, `/ads`, `/ads/hourly`, `/status` | same `/api/cockpit/*` paths | admin |
+| `asin.detail` | `GET /v1/asin/{asin}` | `GET /api/asin/{asin}` | authenticated |
+| `asin.inspect` | `POST /v1/amazon/asin/inspect` | `POST /api/amazon/asin/inspect` | authenticated, R1 format stub |
+| capability catalog | `GET /v1/business/capabilities` | Node metadata only | authenticated |
+
+The LingXing read dataset allowlist is deliberately bounded to `sellers`, `fba_stock`,
+`asin_profit`, `product_performance`, `sp_campaign_report`, `sp_campaign_hour`,
+`promo_coupon`, `promo_seckill`, `promo_manage`, `promo_vip_discount` and `promo_listing`.
+The adapter preserves the source response fields and adds `capability`, `surface=read`, an
+opaque deterministic SHA-256 `query_id`, and provenance with runtime/source/fixture/sidecar
+path/query/scope. Empty arrays remain valid results. A non-empty stale value or errors array/object
+is returned as HTTP 200 with an explicit `data_gap`; it is not converted into fabricated success.
+
+The default `FixtureReadonlyTransport` never makes network calls. Missing or foreign-scoped
+fixtures return `503 sidecar_required`; a non-fixture transport is rejected. The facade reuses
+Node auth, admin and Origin gates, owner/session isolation, redaction and business audit. Default
+limits are a 256 KiB request body, 5000 recursive response rows, 512 KiB serialized response,
+30-second timeout and 60 requests per owner/session/capability per 60 seconds. Failure mappings
+are `504 upstream_timeout`, `429 upstream_rate_limited`, `403 upstream_forbidden`,
+`502 incomplete_payload/upstream_failed` and `413` for body/row/response limits. The capability
+catalog and `/v1/health` explicitly describe this as `fixture_only` and keep the FastAPI path as
+the boundary when a fixture is absent.
+
+This does not enable real Amazon, LingXing, ERP, supplier or production MCP traffic. LingXing
+probe/account mutation/operate/optimizer/automation, cockpit adjustment/sync, Amazon audit/listing
+jobs, inventory/order updates, Listing publish, ERP product publish and automation remain
+sidecar-owned or unsupported. Phase 9 remains unchanged: SellerSprite is disabled by default and
+only accepts user-triggered visible DOM/CSV/JSON/XLSX read-only import without cookies/browser
+storage/tokens/API proxy; `LISTING_PUBLISH_EXECUTION_ENABLED` stays fail-closed and ERP evidence
+remains candidate-only preview. See [ADR-0100](../decisions/0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md).
+
 ## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:
