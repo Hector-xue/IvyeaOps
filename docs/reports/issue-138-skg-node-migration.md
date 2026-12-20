@@ -728,8 +728,8 @@ Phase 16 继续沿用同一 `mullet` 工作区、`kiki905436-gif/mullet` 分支�
 
 ### Phase 16 提交与 PR 状态
 
-- Phase 16 本地 implementation/docs commit 为 `6aff71bc09d1ce528bac93536eea2077f9312e64`，位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；工作树在同步前保持该提交树，未创建新工作区、分支或 PR。
-- 传统 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`，没有 pull 或 force push。随后使用同一 fork 的 authenticated Git Database API，以远端旧 head `4459a51a1ff6884771024cd2d3d902a090b6eaec` 为 parent、`force=false` 更新同一 ref，远端 Phase 16 head 为 `96828f6fa1548b506c7786fdbe3e7a1364520e89`，tree `4ef220f3fcef454a63c98871a3b28b2db2c842cc` 与本地 implementation tree 一致。
+- Phase 16 implementation/docs 本地提交为 `6aff71bc09d1ce528bac93536eea2077f9312e64`，随后报告状态更新提交为 `6e1e781`，均位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；未创建新工作区、分支或 PR。
+- 传统 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`，没有 pull 或 force push。随后使用同一 fork 的 authenticated Git Database API，以远端旧 head `4459a51a1ff6884771024cd2d3d902a090b6eaec` 为 parent、`force=false` 创建 implementation head `96828f6fa1548b506c7786fdbe3e7a1364520e89`，再以该 head 为 parent 创建最终报告状态 head `95fe3f37c4e248d449da169b616138f74d4124d5`；最终 tree 为 `c3f08563a4886c015a2e2d653f43af1bae47c77e`。
 - API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`；`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过。未创建重复 PR，完整 Node/IvyeaAgent 迁移仍未完成。
 
 ## Phase 12 提交与 PR 状态
