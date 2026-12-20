@@ -893,6 +893,12 @@ Phase 20 继续沿用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki
 
 GitHub PR checks 当前没有 reported checks，因此不把它写成 CI 通过；本地验证仍保持 offline/fixture-only。
 
+### Phase 20 提交与 PR 状态
+
+- Phase 20 implementation、tests 和文档的本地提交为 `ad426c5`（完整 SHA 在提交历史中），位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；未创建新的工作区、分支或重复 PR。
+- 普通 `git push fork kiki905436-gif/mullet` 返回 `non-fast-forward`，没有 pull 或 force push。随后使用 authenticated Git Database API，以远端 parent `440c34d9100012cfb2f4312d94178cce4cb789f6`、远端 tree `ebfb9f3a3006c3cb6f7040f2fb8120582a3f0b4a` 创建 Phase 20 implementation commit `fa7c1972bee34aa5414c4c5a0a39d10caf5cc602`，并以 `force=false` 更新同一 `refs/heads/kiki905436-gif/mullet`；ref readback 与该 SHA 一致。
+- API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，head SHA 为 `fa7c1972bee34aa5414c4c5a0a39d10caf5cc602`。GitHub check-runs `total_count=0`、`gh pr checks 187` 没有 reported checks，因此不记为 CI 通过；完整 IvyeaAgent/全量 Node.js 迁移仍未完成，Phase 20 overall `complete=false` 保持不变。
+
 ### Phase 20 限制
 
 Node 不实现真实 Hermes reload/config write、IvyeaAgent service/auth/configure、SIF scheduling、Feishu bridge、Amazon SP-API/Ads、LingXing OpenAPI/MCP、connections deep health、external MCP 或生产 relay。Amazon/LingXing/ERP 仍是只读 fixture/provenance/query/data-gap；`SELLERSPRITE_BROWSER_ENABLED=false`，不读 Cookie/localStorage/sessionStorage/token、不启用插件、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。本阶段只增加可恢复兼容边界，overall `complete=false` 保持，不宣称完整 IvyeaAgent 或全量 Node.js migration；需要真实业务时继续保留受保护的 FastAPI sidecar、Dockerfile、Python requirements 和 IvyeaAgent dependencies。
