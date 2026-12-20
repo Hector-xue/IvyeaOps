@@ -696,7 +696,8 @@ Phase 15 继续沿用本报告开头的 `mullet` 工作区、`kiki905436-gif/mul
 
 ### Phase 15 提交与 PR 状态
 
-- 本地 commit、远端 PR head、PR 状态和 checks 待同一分支完成提交/同步后填写；不会创建新分支或重复 PR，也不会 force push。
+- Phase 15 implementation 的本地 commit 为 `70355c93eddac4cc431576b59f60e15e01e75f5c`，位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支。传统 `git push fork kiki905436-gif/mullet` 因既有远端历史分叉返回 `non-fast-forward`，没有 pull、force push 或创建新分支；随后使用同一 fork 的 authenticated Git Database API，以远端旧 head `b94afdae7c31ee8129b8b1b3569a83ad63f54212` 为 parent、`force=false` 创建远端 implementation commit `7a9c6cc3d9043c492d2cef6cb31c6b5b3497c105`，tree `9cf4457b23332cd152ee357674ba0168a74b6af8` 与本地 `HEAD^{tree}` 一致。
+- API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`；implementation sync 时 head 为 `7a9c6cc3d9043c492d2cef6cb31c6b5b3497c105`，`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过。本报告的 submission status 更新会作为同一 ref 的后续 non-force commit 同步，最终 ref readback 以同步后的 head 为准；没有创建重复 PR。
 
 ## Phase 12 提交与 PR 状态
 
