@@ -1,0 +1,35 @@
+[
+  {
+    "id": "amazon-listing-review",
+    "title": "Amazon listing review",
+    "domain": "amazon",
+    "version": "1.0.0",
+    "description": "Review listing evidence and identify missing fields without publishing changes.",
+    "triggers": ["listing", "asin", "product detail"],
+    "capabilities": ["read", "evidence"],
+    "source": "node_fixture",
+    "trust": "builtin_fixture"
+  },
+  {
+    "id": "amazon-keyword-research",
+    "title": "Amazon keyword research",
+    "domain": "amazon",
+    "version": "1.0.0",
+    "description": "Organize local keyword evidence for review; external data sources remain sidecar-owned.",
+    "triggers": ["keyword", "search term", "query"],
+    "capabilities": ["read", "analysis"],
+    "source": "node_fixture",
+    "trust": "builtin_fixture"
+  },
+  {
+    "id": "knowledge-summary",
+    "title": "Knowledge summary",
+    "domain": "general",
+    "version": "1.0.0",
+    "description": "Summarize owner-scoped local knowledge and uploaded text without external execution.",
+    "triggers": ["summarize", "knowledge", "document"],
+    "capabilities": ["read", "retrieval"],
+    "source": "node_fixture",
+    "trust": "builtin_fixture"
+  }
+]

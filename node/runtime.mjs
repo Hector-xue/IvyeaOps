@@ -48,6 +48,7 @@ import {
 } from "./sellersprite-browser.mjs";
 import { ListingReadonly } from "./listing-readonly.mjs";
 import { SettingsEffectService } from "./settings-side-effects.mjs";
+import { CompatibilityError, IvyeaCompatibilityService } from "./ivyea-compat.mjs";
 import {
   ModelConfigError,
   modelProviderCatalog,
@@ -390,6 +391,11 @@ export class RuntimeService {
       }
       : settings;
     this.safety = runtimeSafety({ env, settings: safetySettings });
+    this.compat = new IvyeaCompatibilityService({
+      dataDir,
+      safety: this.safety,
+      audit: (event) => this.mcp?.audit?.(event),
+    });
     this.tasks = new Map();
     this.waiters = new Map();
     this.closed = false;
@@ -421,6 +427,7 @@ export class RuntimeService {
     this.nativeKnowledge.close();
     this.knowledge.close();
     this.businessStore.close();
+    this.compat.close();
     this.mcp.close?.();
     if (this.ownsEffectService) this.effectService?.close();
   }
@@ -463,6 +470,7 @@ export class RuntimeService {
           capabilities: businessReadonlyCapabilities(),
           missing_fixture: "fastapi_sidecar",
         },
+        compatibility_core: this.compat.status(),
         local_compatibility: {
           retrieval: "node-sqlite-hybrid (legacy lexical fields remain compatible)",
           knowledge: "owner-scoped parsed documents, cards and local governance",
@@ -1816,6 +1824,7 @@ export class RuntimeService {
       // Apply the same CSRF/origin policy to every authenticated unsafe /v1
       // mutation, including native knowledge and memory writes.
       if (["POST", "PUT", "PATCH", "DELETE"].includes(String(request.method || "").toUpperCase())) this.authService?.ensureOrigin(request);
+      if (this.compat && await this.compat.handle({ request, response, pathname, principal })) return true;
       if (pathname === "/v1/model/providers") return this._modelProviders(request, response);
       if (pathname === "/v1/model/status" || pathname === "/v1/model/health") return this._modelStatus(request, response);
       if (pathname === "/v1/model/configure") return await this._modelConfigure(request, response, principal);
@@ -1937,7 +1946,8 @@ export class RuntimeService {
     } catch (error) {
       const status = error instanceof AuthError ? error.status
         : error instanceof RuntimeHttpError ? error.status
-          : error instanceof ModelConfigError ? error.status
+          : error instanceof CompatibilityError ? error.status
+            : error instanceof ModelConfigError ? error.status
             : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
               : error instanceof BusinessReadonlyError ? error.status
                 : error instanceof RuntimeMcpError ? error.status
@@ -1945,7 +1955,7 @@ export class RuntimeService {
                     : error instanceof KnowledgeStoreError ? error.status || 503
                       : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
                       : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof ModelConfigError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof ProviderError
           ? "Node runtime provider request failed"

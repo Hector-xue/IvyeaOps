@@ -667,6 +667,37 @@ Phase 14 继续沿用本报告开头的 `mullet` 工作区、`kiki905436-gif/mul
   因此不记为 CI 通过。远端提交和本地验证均只覆盖 Phase 14 的 Node 原生切片，剩余 FastAPI
   sidecar 边界和环境限制如上，不把 PR head 写成完整 Node/IvyeaAgent 迁移完成。
 
+## Phase 15 IvyeaAgent compatibility core
+
+Phase 15 继续沿用本报告开头的 `mullet` 工作区、`kiki905436-gif/mullet` 分支和 PR #187，未创建新的工作区、分支或重复 PR。实现前复核了真实 FastAPI `ivyea_agent.py` router、`agent_console.py` body models、`ivyea_agent_service.py` bridge、`AuthService`/`config.mjs` 以及前端 `ivyeaAgentAdmin.ts`、`ivyeaKnowledge.ts`、Capabilities 和 Feishu/Amazon settings consumers；确认 `/ivyea-agent/*` 是受保护的 Ops forwarding layer，Node `/v1/*` compatibility core 必须与 Skill Center、`/api/agent-files` 和现有本地 settings flow 分区。
+
+本阶段新增 `node/ivyea-compat.mjs`、固定 fixture `node/fixtures/ivyea-agent-skills.json`、`node/phase15.test.mjs` 和 `node/phase15-process-probe.mjs`，并接入 `node/runtime.mjs`：
+
+- Bootstrap/manifest 返回 `api_version=v1`、`compatibility_version=15.0.0`、`schema_version=1`、supported API versions、`complete=false`/`not_complete=true`、fixture-only provider/source、Node native capabilities 和 FastAPI sidecar delegation；安全元数据继续声明 SellerSprite browser/storage/token/API proxy 关闭、Listing publish execution 关闭、ERP evidence `candidate_only_preview`。
+- Skills 只从仓库内置 fixture 读取，返回 version/capabilities/source/trust/trust boundary；selection 按 owner/session 持久化，管理员才可 enable/disable，`executable=false`、`installable=false`，不执行命令、不安装远程内容、不读取任意用户 skill。
+- Files 使用独立 `ivyea_compat.sqlite3`、generated UUID opaque id 和 owner hash storage，支持受控 metadata/list/read/download/status/delete/cleanup/extract。JSON/base64、multipart 和 raw upload 受 10 MiB file、16 MiB request、30 uploads/minute/owner、MIME/extension/sensitive-name/path/NUL 限制；文件原子 `0600` 落盘，目录 `0700`，每次操作检查 realpath containment 与父目录 symlink，owner/session 隔离且 idempotent replay 不消耗新上传 rate window。
+- Service status/health/config/logs 只做本地 Node checks；start/stop/restart/autostart 返回 `501 sidecar_required`、`executed=false`、`plan_only=true`、`fail_closed=true`，没有 child process、systemctl、agent/Hermes 启动或网络调用。
+- Auth/provider 和 Feishu/Amazon config route 复用 RuntimeService 的 principal、管理员权限、Origin/CSRF 和现有 audit callback，只返回固定 provider/delegation 或 configured/value_set 脱敏状态，不保存/回显 token、password、webhook、API key 或 raw settings secret。
+
+### Phase 15 验证
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm run test:phase15` | 通过 focused HTTP suite `5/5` 和 `phase15-process-probe: ok`；覆盖 bootstrap/manifest、fixture skill trust/search/selection、权限/Origin/CSRF、文件安全/隔离/幂等/cleanup、service fail-closed、auth/config redaction、并发/重启/future-schema/symlink/traversal。 |
+| `pnpm test` | 通过，Node suite `90/90`；包含既有 runtime/auth/settings/data-source/knowledge/MCP/business/Phase 12/13/14 contracts 和 Phase 15 HTTP contracts。 |
+| `pnpm run lint` | 通过，`node --check` 覆盖 Phase 15 compatibility module、fixture tests/probe、runtime/server 与既有 Node modules。 |
+| `pnpm run test:process` | 通过，runtime、knowledge、MCP、business、business-readonly、Phase 12、Phase 13、Phase 14 和 Phase 15 child-process probes 全部通过；验证跨进程并发、重启、隔离、0600、symlink/traversal 和 future-schema fail-closed。 |
+| `pnpm run typecheck` | 通过，`tsc -b --noEmit` 完成。 |
+| `pnpm build` | 通过，`npm --prefix client ci`、TypeScript、Vite production build 和旧 asset prune 完成；仅有既有 npm config、Browserslist、动态/静态 import 和 chunk size warnings。 |
+| `python3 -m compileall -q server` | 通过；本阶段未改动 FastAPI 代码。`python3 -m pytest` 仍受本机 Python 3.14 缺少 `pytest` 模块限制。 |
+| `git diff --check` | 通过，无空白错误。 |
+
+所有 Phase 15 tests/probes 使用临时目录、fixture/mock 或 localhost harness，不访问外网、不启动真实 IvyeaAgent、Hermes、MCP、Feishu、Amazon、SellerSprite、ERP 或生产服务。Phase 15 是可验证的 Node compatibility slice，不是完整 IvyeaAgent 或全量 Node.js 迁移；`Dockerfile.fastapi`、Python requirements、IvyeaAgent 依赖和 FastAPI sidecar 必须保留。Docker 环境此前因本机 daemon `/_ping` 返回 HTTP 500 未完成镜像构建；browser/CDP 此前因 `google-chrome` 缺失且重试后 socket closed 未完成 E2E，均不伪造为通过。
+
+### Phase 15 提交与 PR 状态
+
+- 本地 commit、远端 PR head、PR 状态和 checks 待同一分支完成提交/同步后填写；不会创建新分支或重复 PR，也不会 force push。
+
 ## Phase 12 提交与 PR 状态
 
 - Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。

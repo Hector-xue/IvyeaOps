@@ -556,6 +556,49 @@ Phase 14 verification uses `node/phase14.test.mjs`,
 separate environment-dependent checks and are not represented as passed when the
 host lacks those services.
 
+## Phase 15 IvyeaAgent compatibility core
+
+Phase 15 adds a deliberately bounded compatibility core to the Node edge. It does not replace the
+FastAPI IvyeaAgent bridge and its bootstrap, manifest, skills, file extraction, service control,
+authentication and Feishu/Amazon configuration implementations. The Node responses advertise
+`api_version=v1`, `compatibility_version=15.0.0`, `schema_version=1`, `complete=false` and
+`not_complete=true`; `provider` is `fixture-only`, `source` is `node_fixture`, and the manifest
+lists the FastAPI sidecar delegation explicitly.
+
+The Node-native surface is:
+
+- `GET /v1/system/bootstrap` and `GET /v1/manifest` report local capabilities, safety metadata,
+  version compatibility and the sidecar boundary.
+- `GET /v1/skills`, `GET /v1/skills/search`, and skill selection/enable/disable routes use only the
+  fixed repository fixture `node/fixtures/ivyea-agent-skills.json`. Records carry version,
+  capabilities, source, trust and `trust_boundary=builtin_fixture_only`; they are never executed,
+  installed, fetched or interpreted as commands.
+- `/v1/files/*` uses generated UUID opaque ids and an independent
+  `IVYEA_OPS_DATA_DIR/ivyea_compat.sqlite3`. It accepts controlled JSON/base64, multipart or raw
+  uploads, caps files at 10 MiB and requests at 16 MiB, limits new uploads to 30 per owner/minute,
+  rejects sensitive/path-like names and unsupported types, writes files atomically with mode `0600`
+  under mode `0700` owner directories, and checks realpath containment plus every parent for
+  symlinks on read/download/delete. Metadata never exposes a local path; owner/session filters,
+  status, cleanup and idempotent replay are durable. Text files are locally readable; PDF, legacy
+  Office, ODF, RTF, images and binary parsing return `501 sidecar_required` while controlled download
+  remains available.
+- `/v1/system/service/status|health|config|logs` reports only local Node checks. `start`, `stop`,
+  `restart` and `autostart` return `501 sidecar_required` with `executed=false`, `plan_only=true`
+  and `fail_closed=true`; Node never starts an agent, Hermes, child process, systemctl or production
+  service.
+- `/v1/auth/*`, `/v1/config/feishu*` and `/v1/config/amazon*` reuse RuntimeService's authenticated
+  principal, administrator and Origin/CSRF gates. They return only fixed provider/delegation or
+  redacted configured/value-set state, never OAuth tokens or raw settings secrets, and do not create
+  a second auth/config encryption store.
+
+Deployment must keep `Dockerfile.fastapi`, `server/requirements.txt` and the IvyeaAgent dependency
+for the sidecar-owned real OAuth, remote skills, unsupported parsing, process control, Feishu/Amazon
+actions, complete governance and other business routes. The existing safety contract remains in
+force: `SELLERSPRITE_BROWSER_ENABLED=false`, no Cookie/localStorage/sessionStorage/token access or
+SellerSprite API proxy, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, no `product/publish`, and ERP
+listing evidence only `candidate_only_preview`. Phase 15 tests and probes use temporary data and
+fixtures only; they do not contact external networks or production services.
+
 ## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:

@@ -353,6 +353,18 @@ ERP listing evidence 仅 `candidate_only_preview`。验证使用 `node/phase14.t
 `node/phase14-process-probe.mjs` 和完整 `pnpm test`/lint；本机 Python pytest、Docker daemon 或
 浏览器/CDP 不可用时，部署文档必须按环境限制如实记录。
 
+### Phase 15 IvyeaAgent compatibility core
+
+Phase 15 的 Node compatibility core 使用独立的 `IVYEA_OPS_DATA_DIR/ivyea_compat.sqlite3`，schema version 为 `1`，与 knowledge、runtime、MCP 和 Skill Center 数据分开。`GET /v1/system/bootstrap` 与 `GET /v1/manifest` 返回 `api_version=v1`、`compatibility_version=15.0.0`、`complete=false`/`not_complete=true`、`provider=fixture-only`、`source=node_fixture` 和 FastAPI sidecar delegation；这组响应是能力边界声明，不代表完整 IvyeaAgent 已由 Node 替换。
+
+`/v1/skills` 与 `/v1/skills/search` 只读取仓库内 `node/fixtures/ivyea-agent-skills.json` 的固定安全记录，并返回 id/title/domain/version/description/triggers/capabilities/source/trust。记录声明 `executable=false`、`installable=false`、`trust_boundary=builtin_fixture_only`；选择按 owner/session 持久化，enable/disable 需要管理员权限，Node 不执行 SKILL.md、外部命令或远程安装。
+
+`/v1/files` 使用 generated UUID opaque id，不接受本地路径。文件按 owner hash 子目录和 session 元数据隔离；单文件上限 10 MiB、请求上限 16 MiB、每 owner 每分钟最多 30 次新上传，扩展名/MIME、敏感文件名、NUL、路径穿越和符号链接均拒绝。文件使用临时文件 + rename 原子落盘并保持文件 `0600`、目录 `0700`；列表、metadata、受控 read/download、status、delete、cleanup 和 idempotency replay 都不暴露物理路径。文本扩展由 Node 解析，PDF、旧 Office、ODF、RTF、图片和二进制只返回 `sidecar_required` 解析状态，但允许受控 download。
+
+`/v1/system/service/status|health|config|logs` 只检查 Node runtime、compat store 和 sidecar 配置，不启动 agent、Hermes、子进程、systemctl 或生产服务。start/stop/restart/autostart 返回 `501`、`error=sidecar_required`、`executed=false`、`plan_only=true`、`fail_closed=true`。`/v1/auth/*` 只报告固定 provider allowlist 的脱敏状态和 delegation，不保存或回显 OAuth token；`/v1/config/feishu*` 与 `/v1/config/amazon*` 只返回 configured/value_set 或 `sidecar_required`，复用 RuntimeService 的 session、管理员权限、Origin/CSRF、现有加密设置和审计回调，绝不返回 raw secret。
+
+SellerSprite/Listing/ERP 安全合同不变：`SELLERSPRITE_BROWSER_ENABLED=false`，Node 不读取 Cookie/localStorage/sessionStorage/token、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能是 `candidate_only_preview`。真实 OAuth、远程 skills、非文本解析、真实 service control、Feishu/Amazon actions 和完整 IvyeaAgent governance 继续由 FastAPI sidecar 提供，必须保留 `Dockerfile.fastapi`、Python requirements 和 IvyeaAgent 依赖。验证使用 `pnpm run test:phase15`、`pnpm test`、`pnpm run test:process`、`pnpm run lint`；所有 Phase 15 fixture/probe 默认不联网。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑
