@@ -41,6 +41,14 @@ import {
   uploadBodyLimit,
 } from "./sellersprite-browser.mjs";
 import { ListingReadonly } from "./listing-readonly.mjs";
+import { SettingsEffectService } from "./settings-side-effects.mjs";
+import {
+  ModelConfigError,
+  modelProviderCatalog,
+  modelProviderModels,
+  normalizeModelConfiguration,
+  publicConfiguredModel,
+} from "./model-config.mjs";
 
 const SESSION_RE = /^(?:|[A-Za-z0-9_-]{1,120})$/;
 const MESSAGE_MAX = 20_000;
@@ -163,6 +171,13 @@ function publicProviderHealth(provider) {
   let health = {};
   try { health = safeJson(provider?.health?.(), {}); } catch { health = {}; }
   const capabilities = safeJson(health.capabilities, {});
+  const keyStatus = ["configured", "missing", "invalid_ref", "not_required"].includes(String(health.key_status))
+    ? String(health.key_status) : "unknown";
+  const keySource = ["settings", "environment", "environment_reference", "reference", "none"].includes(String(health.key_source))
+    ? String(health.key_source) : "unknown";
+  const headerNames = Array.isArray(health.header_names)
+    ? health.header_names.filter((item) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$/.test(String(item))).map(String).sort()
+    : [];
   return {
     provider: typeof health.provider === "string" && health.provider ? health.provider : null,
     configured: Boolean(health.configured),
@@ -170,12 +185,21 @@ function publicProviderHealth(provider) {
     model: typeof health.model === "string" && health.model ? health.model : null,
     reason: typeof health.reason === "string" && /^[a-z0-9_.-]{1,80}$/i.test(health.reason) ? health.reason : null,
     external_enabled: Boolean(health.external_enabled),
+    key_status: keyStatus,
+    key_source: keySource,
+    header_names: headerNames,
+    timeout_ms: Number.isInteger(health.timeout_ms) ? health.timeout_ms : null,
+    retry_max: Number.isInteger(health.retry_max) ? health.retry_max : null,
     capabilities: {
       chat: Boolean(capabilities.chat ?? true),
       stream: Boolean(capabilities.stream ?? true),
       sessions: true,
       tools: Boolean(capabilities.tools),
       vision: Boolean(capabilities.vision),
+      json: Boolean(capabilities.json),
+      sse: Boolean(capabilities.sse),
+      cancellation: Boolean(capabilities.cancellation),
+      retry: Boolean(capabilities.retry),
     },
   };
 }
@@ -287,9 +311,15 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
+    this.settings = settings;
+    this.fetchImpl = fetchImpl;
+    this.providerEnv = env;
+    this.effectService = effectService || new SettingsEffectService({ dataDir });
+    this.ownsEffectService = !effectService;
+    this.ownsProvider = !provider;
     this.provider = provider || createProvider({ dataDir, fetchImpl, env, settings });
     this.store = store || new RuntimeStore({ dataDir });
     this.knowledge = new KnowledgeStore({ dataDir });
@@ -343,6 +373,7 @@ export class RuntimeService {
     this.knowledge.close();
     this.businessStore.close();
     this.mcp.close?.();
+    if (this.ownsEffectService) this.effectService?.close();
   }
 
   health() {
@@ -369,6 +400,9 @@ export class RuntimeService {
         business_readonly: true,
         permission_interrupts: true,
         question_interrupts: true,
+        model_catalog: true,
+        model_configure: true,
+        provider_transport: "chat_completions_json_sse",
       },
       boundaries: {
         process_restart_live_tasks: "recoverable_from_durable_request",
@@ -1053,9 +1087,16 @@ export class RuntimeService {
         if (!text) text = completionText(completion);
       } else if (chunk?.type === "meta") {
         completion = { ...completion, ...chunk };
+        publish("meta", {
+          usage: safeJson(chunk.usage, {}),
+          finish_reason: String(chunk.finish_reason || ""),
+          model: String(chunk.model || providerHealth.model || ""),
+        });
         if (Array.isArray(chunk.tool_calls) && chunk.tool_calls.length) {
           publish("tool_call", { tool_calls: chunk.tool_calls.map((call, index) => ({ id: this._toolId(call, index), name: String(call?.name || ""), type: String(call?.type || "function"), argument_keys: typeof call?.arguments === "string" ? [] : Object.keys(safeJson(call?.arguments, {})).slice(0, 50), input_redacted: true })), state: "requested" });
         }
+      } else if (chunk?.type === "error") {
+        throw new ProviderError("provider stream returned an error", { code: "provider_protocol_error", status: 502 });
       }
     };
     try {
@@ -1569,6 +1610,11 @@ export class RuntimeService {
         return true;
       }
       const principal = this._principal(request);
+      if (pathname === "/v1/model/providers") return this._modelProviders(request, response);
+      if (pathname === "/v1/model/status" || pathname === "/v1/model/health") return this._modelStatus(request, response);
+      if (pathname === "/v1/model/configure") return await this._modelConfigure(request, response, principal);
+      const modelMatch = pathname.match(/^\/v1\/model\/providers\/([^/]+)\/models$/);
+      if (modelMatch) return this._modelModels(request, response, modelMatch[1]);
       const businessMethod = pathname === "/v1/sellersprite-browser/status" ? "GET"
         : pathname === "/v1/sellersprite-browser/pair" ? "POST"
           : pathname === "/v1/sellersprite-browser/upload" ? "POST"
@@ -1671,18 +1717,22 @@ export class RuntimeService {
     } catch (error) {
       const status = error instanceof AuthError ? error.status
         : error instanceof RuntimeHttpError ? error.status
-          : error instanceof BusinessReadonlyError ? error.status
-            : error instanceof RuntimeMcpError ? error.status
-              : error instanceof KnowledgeStoreError ? error.status || 503
-                : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
-                  : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+          : error instanceof ModelConfigError ? error.status
+            : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
+              : error instanceof BusinessReadonlyError ? error.status
+                : error instanceof RuntimeMcpError ? error.status
+                  : error instanceof KnowledgeStoreError ? error.status || 503
+                    : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
+                      : error instanceof RuntimeStoreError ? 503 : 500;
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof ModelConfigError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
-        : error instanceof BusinessStoreError || error instanceof BusinessStoreCorruptionError || error instanceof BusinessStoreSchemaError
-          ? "Node business store is unavailable"
-          : error instanceof RuntimeStoreError
-            ? "Node runtime durable store is unavailable"
-            : "Node runtime request failed";
+        : error instanceof ProviderError
+          ? "Node runtime provider request failed"
+          : error instanceof BusinessStoreError || error instanceof BusinessStoreCorruptionError || error instanceof BusinessStoreSchemaError
+            ? "Node business store is unavailable"
+            : error instanceof RuntimeStoreError
+              ? "Node runtime durable store is unavailable"
+              : "Node runtime request failed";
       if (!response.headersSent) writeJson(response, status, { detail, error: error.code || undefined, runtime: "node-native" });
       else response.destroy(error);
       return true;
@@ -1698,6 +1748,84 @@ export class RuntimeService {
     const body = JSON.stringify(this.health());
     response.writeHead(200, { "cache-control": "no-store", "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body) });
     if (request.method === "HEAD") response.end(); else response.end(body);
+    return true;
+  }
+
+  _modelProviders(request, response) {
+    if (request.method !== "GET") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET" });
+      return true;
+    }
+    writeJson(response, 200, modelProviderCatalog({ provider: this.provider }));
+    return true;
+  }
+
+  _modelModels(request, response, providerId) {
+    if (request.method !== "GET") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET" });
+      return true;
+    }
+    const result = modelProviderModels(decodeURIComponent(providerId), { provider: this.provider });
+    writeJson(response, result.status, result.body);
+    return true;
+  }
+
+  _modelStatus(request, response) {
+    if (request.method !== "GET") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET" });
+      return true;
+    }
+    writeJson(response, 200, {
+      ok: true,
+      runtime: "node-native",
+      active: publicConfiguredModel(this.provider),
+      boundary: "node-native_transport",
+      sidecar_required: true,
+    });
+    return true;
+  }
+
+  async _modelConfigure(request, response, principal) {
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
+      return true;
+    }
+    this.authService?.ensureOrigin(request);
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    const normalized = normalizeModelConfiguration(body);
+    const owner = principalOwner(principal);
+    const idempotencyKey = String(body?.idempotency_key || request.headers["idempotency-key"] || "").trim();
+    const result = await this.effectService.saveSettingsAndApply({
+      settings: normalized.settings,
+      actions: ["ivyea_agent.sync_model"],
+      owner,
+      idempotencyKey,
+      expectedVersion: body?.expected_version,
+      source: "model_configure",
+    });
+    this.settings = {
+      ...(this.settings && typeof this.settings === "object" && !Array.isArray(this.settings) ? this.settings : {}),
+      ...normalized.settings,
+    };
+    if (this.ownsProvider) {
+      this.provider = createProvider({ dataDir: this.dataDir, fetchImpl: this.fetchImpl, env: this.providerEnv, settings: this.settings });
+    }
+    writeJson(response, 200, {
+      ok: true,
+      runtime: "node-native",
+      settings_saved: true,
+      version: result.version,
+      replayed: Boolean(result.replayed),
+      model: publicConfiguredModel(this.provider),
+      requested: normalized.public,
+      side_effects: result.sideEffects,
+      delegation: {
+        action: "ivyea_agent.sync_model",
+        status: result.sideEffects?.status || "sidecar_required",
+        boundary: result.sideEffects?.status === "completed" ? "node_fixture" : "fastapi_sidecar",
+      },
+    });
     return true;
   }
 

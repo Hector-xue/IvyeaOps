@@ -18,6 +18,7 @@ export const SETTINGS_EFFECTS_LOCK_FILENAME = ".ivyea-settings-effects.lock";
 
 const SECRET_KEYS = new Set([
   "sorftime_key", "sif_key", "sellersprite_key", "ivyea_agent_api_key",
+  "ivyea_agent_api_key_ref", "ivyea_agent_headers",
   "ivyea_agent_token", "alert_app_secret", "alert_webhook", "lingxing_mcp_key",
 ]);
 
@@ -29,7 +30,7 @@ const ACTION_REGISTRY = Object.freeze({
   }),
   "ivyea_agent.sync_model": Object.freeze({
     domain: "ivyea_agent",
-    dependencies: ["ivyea_agent_provider", "ivyea_agent_model", "ivyea_agent_api_key", "ivyea_agent_base_url"],
+    dependencies: ["ivyea_agent_provider", "ivyea_agent_model", "ivyea_agent_api_key", "ivyea_agent_api_key_ref", "ivyea_agent_base_url", "ivyea_agent_headers", "ivyea_agent_external_enabled", "ivyea_agent_timeout_ms", "ivyea_agent_retry_max", "ivyea_agent_retry_base_ms"],
     sidecar: "IvyeaAgent model/vision configuration remains sidecar-owned",
   }),
   "sif.schedule_sync": Object.freeze({

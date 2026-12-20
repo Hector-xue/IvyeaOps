@@ -266,6 +266,45 @@ transport 和所有 Listing publish 仍是 FastAPI sidecar-owned/unsupported。S
 `LISTING_PUBLISH_EXECUTION_ENABLED` 仍固定关闭，ERP evidence 仍为 candidate-only preview。
 详见 [ADR-0100](./decisions/0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md)。
 
+### Phase 13 provider transport 与 model configuration
+
+Phase 13 在 Phase 5/6 的 provider-neutral runtime 之上增加 Node-native Chat Completions
+transport 和模型配置 facade。Node 只登记 `fixture`、`deepseek`、`openai` 和
+`openai-compatible`；`openrouter`、`siliconflow`、`dashscope`、`zhipu`、coding provider、
+`groq`、`together`、`xiaomi`、`kimi` 等 provider 的完整 IvyeaAgent catalog/auth 仍返回
+`501 sidecar_required`，继续由 FastAPI 提供。新增环境变量如下，非空的
+`hub_settings.json` 值仍优先于环境变量：
+
+| 键 | 用途 | 默认/限制 |
+|---|---|---|
+| `IVYEA_AGENT_API_KEY_REF` | API key 的服务端引用 | 只允许 `env:NAME`；Node 只在请求时从进程环境读取，不把引用值或解析后的 key 返回给客户端 |
+| `IVYEA_AGENT_HEADERS_JSON` | Chat Completions 的额外 HTTP headers | JSON object；拒绝 `Authorization`、`Cookie`、`Host`、`Content-Length`、CR/LF 和控制字符；health 只列 header names |
+| `IVYEA_AGENT_TIMEOUT_MS` | 单次 provider attempt timeout | 默认 `60000`，范围 `1000..120000` ms |
+| `IVYEA_AGENT_RETRY_MAX` | provider retry 次数 | 默认 `2`，范围 `0..3`；不允许取消、认证、404、其它 4xx 或协议错误触发 retry |
+| `IVYEA_AGENT_RETRY_BASE_MS` | retry/backoff 基准等待 | 默认 `250`，范围 `0..10000` ms；429 的 `Retry-After` 受上限约束 |
+
+对应的 settings 槽位是 `ivyea_agent_api_key_ref`、`ivyea_agent_headers`、
+`ivyea_agent_timeout_ms`、`ivyea_agent_retry_max` 和 `ivyea_agent_retry_base_ms`。
+`api_key` 与 `api_key_ref` 互斥，切换时会清空另一槽位；headers 只允许安全的自定义
+名称和值。配置写入先保存加密 settings，再登记 `ivyea_agent.sync_model` effect；默认
+结果是 `sidecar_required`，不会启动 IvyeaAgent、写外部配置或伪造同步成功。
+
+Node 提供：
+
+- `GET /v1/model/providers`：登录后返回 Node catalog、active safe health metadata 和 FastAPI sidecar provider 列表；不返回 key/header values。
+- `GET /v1/model/providers/{provider_id}/models`：登录后返回 Node-native model list；sidecar-owned provider 返回 `501 sidecar_required`。
+- `GET /v1/model/status`、`GET /v1/model/health`：登录后返回 configured/available/model/reason/key status/source/header names/timeout/retry/capabilities。
+- `POST /v1/model/configure`：仅管理员并通过 Origin guard；只接受受控 provider/model/base URL/key/reference/headers/外部开关和 retry 字段，响应只包含脱敏 metadata、版本和 side-effect delegation。
+
+非流式响应使用 Chat Completions JSON；stream 使用分块 SSE，`text` token、tool-call
+按 index 聚合，`usage`、`finish_reason` 和协议错误进入 provider/runtime 的 meta 或 error
+事件，并落入现有 durable/live event rail。HTTP 401/403、404、其它 4xx、429、5xx、网络、
+timeout、取消和 malformed JSON/SSE 分别保持可区分的安全错误分类；上游 error body 永不
+复制到日志、响应、事件或 audit。真实 DeepSeek/OpenAI 请求只有在
+`IVYEA_AGENT_EXTERNAL_ENABLED=1|true|yes|on` 或存储设置显式开启后才允许；fixture/mock
+永远不出网。测试和 child-process probe 只能使用 in-process mock 或 `127.0.0.1` fixture
+server，禁止真实模型、Amazon、领星、ERP、SellerSprite、MCP、Feishu 或 SIF 调用。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

@@ -387,6 +387,7 @@ export function createServer(options = {}) {
         businessTransport: options.businessTransport,
         businessReadonlyOptions: options.businessReadonlyOptions,
         mcpRegistry: options.mcpRegistry,
+        effectService,
         mcpTools: options.mcpTools,
         mcpSidecarTools: options.mcpSidecarTools,
       });

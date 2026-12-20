@@ -517,23 +517,83 @@ import，不读取 Cookie/localStorage/sessionStorage/token，不代理 SellerSp
 
 前端构建输出包含仓库原有的 Browserslist 数据过期提示、动态导入与静态导入共存提示及大 chunk 提示；构建仍成功。`npm ci` 审计显示 27 个依赖漏洞（6 low、11 moderate、9 high、1 critical），这是现有 `client/package-lock.json` 的依赖审计结果，未在本次迁移中升级以避免改变前端行为。
 
-## Phase 12 验证
+## Phase 13 provider transport 与 model configuration
+
+本阶段继续使用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、分支
+`kiki905436-gif/mullet` 和现有 PR #187，没有创建新工作区、分支或重复 PR。实现前复核了
+FastAPI `server/app/routers/ivyea_agent.py` 的 `/model/providers`、provider models、catalog
+和 probe 路由，`server/app/services/ivyea_agent_service.py` 的 IvyeaAgent bridge/configure
+行为，`server/app/services/model_endpoints.py` 的 provider endpoint catalog，以及前端
+`ivyeaAgentAdmin.ts`、`BrainProviders.tsx` 和 `ModelPicker.tsx` 的 response/ownership 契约。
+结论是 `/api/ivyea-agent/*` 继续由 FastAPI sidecar 提供，Node Phase 13 只增加 provider-neutral
+`/v1` model facade；源项目和 `lingcod` 未修改。
+
+### 实际 Node 接管路径
+
+- `node/runtime-provider.mjs` 保留已有 `ChatCompletionsProvider` / `FixtureProvider` 接口，
+  增加 DeepSeek/OpenAI-compatible JSON/SSE transport、base URL/model/key/reference/header
+  解析、可取消 timeout、bounded retry/backoff、429/5xx/network/auth/404/HTTP/protocol
+  分类、fragmented SSE parser 和 indexed tool-call aggregation。HTTP error body、API key、
+  Authorization 和 `ProviderError.cause` 不进入 public error、event、audit 或日志。
+- `node/model-config.mjs` 登记 Node-native `fixture`、`deepseek`、`openai`、
+  `openai-compatible`，把其它已知 IvyeaAgent provider 明确标成 `sidecar_required`；校验
+  受控配置、`env:NAME` reference、safe headers 和 timeout/retry 范围，并只输出 public-safe
+  model/health metadata。
+- `node/runtime.mjs` 接入 `/v1/model/providers`、`/v1/model/providers/{provider_id}/models`、
+  `/v1/model/status`、`/v1/model/health` 和 admin + Origin guarded
+  `/v1/model/configure`。configure 先通过 Phase 12 `SettingsEffectService` 保存加密 settings
+  并记录 `ivyea_agent.sync_model`，再重建由 runtime 自己创建的 provider，使配置切换立即影响
+  health/chat；测试注入的 provider 不被悄悄替换。stream 的 text/tool/usage/finish_reason
+  进入既有 live/durable `token`、`tool_call`、`meta`、`final`、`error`、`cancelled` event rail。
+- `node/config.mjs`、`node/settings-side-effects.mjs` 增加
+  `ivyea_agent_api_key_ref`、`ivyea_agent_headers`、`ivyea_agent_timeout_ms`、
+  `ivyea_agent_retry_max`、`ivyea_agent_retry_base_ms` 的默认值、环境映射、secret/dependency
+  ledger 声明；`node/server.mjs` 继续注入同一 settings effect service。
+
+真实 provider 默认由 `IVYEA_AGENT_EXTERNAL_ENABLED` 关闭；取消会 abort 当前 attempt 且不
+再 retry，stream 已经发出事件后不 retry，避免重复 token/tool-call。`malformed JSON/SSE`、
+upstream SSE error 和缺少 Chat Completions `choices` 都 fail closed 为 protocol error。所有
+public catalog/status/health/configure response 只包含 key status/source、header names、
+capabilities、timeout/retry、delegation 和版本等安全 metadata；不会返回 raw secret 或
+upstream body。配置后非 Node-native同步默认是 `sidecar_required`，不伪造 IvyeaAgent 已完成。
+
+### Phase 13 测试与安全边界
+
+`node/phase13.test.mjs` 共 8 项 focused contract tests，覆盖认证/管理员/Origin、catalog/status、
+sidecar provider models、加密 settings effect、env key reference、safe custom headers、
+external-disabled no-fetch、429/5xx bounded retry、401 no-retry、timeout、AbortSignal
+cancellation、fragmented SSE、usage/finish_reason/tool-call aggregation、malformed protocol
+和并发 stream isolation。`node/phase13-process-probe.mjs` 通过三个隔离 Node child processes
+在临时 data directory 中 seed/inspect/transport，验证 `enc:v1:` settings、跨进程 health 和
+只访问 `127.0.0.1` fixture HTTP server；raw settings、health、响应和 probe 输出均不含 key。
+
+Phase 9/11 安全边界保持不变：`SELLERSPRITE_BROWSER_ENABLED=false` 默认关闭，仅允许用户
+主动提交 visible DOM/CSV/JSON/XLSX 只读数据，不读取 Cookie/localStorage/sessionStorage/token，
+不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，
+ERP listing evidence 仍是 `candidate_only_preview`。本阶段没有调用真实 DeepSeek/OpenAI、
+IvyeaAgent、Amazon、领星、ERP、SellerSprite、MCP、Feishu、SIF 或生产写 API，也没有删除
+`Dockerfile.fastapi`、Python requirements 或 IvyeaAgent 依赖；Phase 13 仍是 compatibility
+slice，不是完整 IvyeaAgent 或全量 Node 迁移。
+
+## Phase 13 验证
 
 | 命令 | 结果 |
 |---|---|
-| `pnpm test` | 通过，Node 单元/集成 suite `72/72`；包含 settings effect ledger、save-before-effect、sidecar delegation、fixture failure/retry/idempotency/concurrency/redaction/rollback，以及 backup/restore manifest、WAL-safe SQLite、损坏/缺失/额外文件和健康检查回滚契约。 |
-| `pnpm run lint` | 通过，`node --check` 覆盖 settings effects、backup/restore routes、backup ZIP reader/writer、Phase 12 tests/probe 及现有 Node modules。 |
-| `pnpm run test:process` | 通过，runtime、knowledge、MCP、business、business-readonly 和 Phase 12 六个隔离 child-process probes 全部通过；没有真实 provider、sidecar、MCP 或网络调用。 |
+| `pnpm test` | 通过，Node 单元/集成 suite `80/80`；包含既有 runtime/auth/settings/data-source/knowledge/MCP/business contracts、Phase 12 settings effect/backup/restore contracts，以及 8 项 Phase 13 provider/model contracts。 |
+| `pnpm run lint` | 通过，`node --check` 覆盖 provider transport、model-config、runtime/server、settings effects、Phase 12/13 probes and tests 及既有 Node modules。 |
+| `pnpm run test:process` | 通过，runtime、knowledge、MCP、business、business-readonly、Phase 12 和 Phase 13 七个隔离 child-process probes 全部通过；未连接真实 provider、sidecar、MCP 或业务网络。 |
+| `pnpm run test:phase13` | 通过，8/8 focused tests passed，随后 `phase13-process-probe: ok`；验证 model catalog/configure、secret redaction、retry/timeout/cancel、fragmented SSE、meta durable/live events 和 concurrent stream isolation。 |
+| `node node/phase13-process-probe.mjs` | 通过，三个隔离 Node 子进程完成 seed/inspect/transport，仅访问 `127.0.0.1` fixture HTTP server，输出未包含 key、Authorization 或 raw settings secret。 |
 | `pnpm run test:phase12` | 通过，隔离 Phase 12 probe 输出 `phase12-process-probe: ok`，验证 fixture apply/rollback、默认 `sidecar_required`、backup inspect/restore 和 settings lock rejection。 |
-| `node node/phase12-process-probe.mjs` | 通过，独立重跑结果为 `phase12-process-probe: ok`。 |
-| `pnpm run typecheck` | 通过，`tsc -b --noEmit`；此前并行依赖安装造成的临时缺类型错误已在依赖完成后串行重跑消失。 |
+| `pnpm run typecheck` | 通过，`tsc -b --noEmit`。 |
 | `pnpm build` | 通过，完成 client `npm ci`、TypeScript、Vite production build 和旧 asset prune；仅有既有 Browserslist、动态/静态 import、chunk size、npm 配置与依赖审计 warnings。 |
-| `python3 -m compileall -q server` | 通过。 |
-| `git diff --check` | 通过，Phase 12 代码、测试和文档无空白错误。 |
-| `git -C /Users/lijiashuo/projects/IvyeaOps status --short --branch` | 通过：源项目保持 clean，未修改源副本。 |
+| `python3 -m compileall -q server` | 通过，后端源码语法编译完成；完整 `pytest` 仍受本机缺少 pytest 模块限制。 |
+| `git diff --check` | 通过，无空白错误。 |
+| `git -C /Users/lijiashuo/projects/IvyeaOps status --short --branch` | 通过：源项目保持 clean on `main`，未修改源副本。 |
 | `git -C /Users/lijiashuo/orca/workspaces/IvyeaOps/lingcod status --short --branch` | 通过：`lingcod` 保持 clean，未修改只读参考副本。 |
+| Docker daemon / browser E2E | 环境限制：Docker `/_ping` 返回 HTTP 500；系统 Chrome/CDP 在既有 harness 检查中不可用；未修改产品代码掩盖限制。 |
 
-Phase 12 默认路径未启动生产服务，不调用真实 Hermes、IvyeaAgent、SIF、Feishu、Amazon、LingXing、SellerSprite、供应商、生产 MCP、外部网络或进程；SellerSprite 默认关闭，Listing publish execution 继续关闭，ERP evidence 继续 candidate-only preview。
+Phase 13 全部验证继续使用临时目录、fixture/mock provider、fetch mocks 或 localhost fixture server；没有调用真实 DeepSeek/OpenAI/IvyeaAgent、Amazon、LingXing、ERP、SellerSprite、MCP、Feishu、SIF、生产写 API 或外部模型网络。SellerSprite 默认关闭，Listing publish execution 继续关闭，ERP evidence 继续 candidate-only preview；本阶段没有改变 FastAPI sidecar、`Dockerfile.fastapi`、Python requirements 或 IvyeaAgent 依赖。
 
 ## Phase 12 提交与 PR 状态
 

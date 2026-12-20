@@ -444,6 +444,45 @@ only accepts user-triggered visible DOM/CSV/JSON/XLSX read-only import without c
 storage/tokens/API proxy; `LISTING_PUBLISH_EXECUTION_ENABLED` stays fail-closed and ERP evidence
 remains candidate-only preview. See [ADR-0100](../decisions/0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md).
 
+## Phase 13 provider transport and model configuration
+
+Phase 13 adds a bounded Node-native model surface after the Phase 5/6 runtime and Phase 12
+settings-effect ledger. The Node catalog contains only `fixture`, `deepseek`, `openai`, and
+`openai-compatible`; it does not claim full IvyeaAgent provider parity. The model surface is:
+
+- `GET /v1/model/providers` and `GET /v1/model/providers/{provider_id}/models` require an
+  authenticated session and return safe catalog metadata. The listed OpenRouter, SiliconFlow,
+  DashScope, Zhipu, coding, Groq, Together, Xiaomi and Kimi providers remain explicit
+  `501 sidecar_required` capabilities rather than fake Node implementations.
+- `GET /v1/model/status` and `GET /v1/model/health` require an authenticated session and expose
+  only provider/model availability, reason, external opt-in state, key status/source, header
+  names, timeout/retry controls and boolean capabilities. They never expose an API key,
+  `Authorization`, settings secret or upstream response body.
+- `POST /v1/model/configure` requires an administrator session and an allowed Origin. It accepts
+  controlled provider/model/base URL/key or `env:NAME` key reference, safe custom headers,
+  external opt-in and bounded timeout/retry fields. It persists through the Phase 12 settings
+  effect ledger and reports the `ivyea_agent.sync_model` result as `sidecar_required` unless an
+  explicit fixture adapter was injected; it does not start a process or call IvyeaAgent.
+
+DeepSeek, OpenAI and OpenAI-compatible adapters use Chat Completions JSON and SSE. JSON response
+shape errors, malformed SSE frames, upstream SSE error payloads, HTTP auth/404/other 4xx,
+429/5xx, network failures, timeout and caller cancellation have distinct safe classifications.
+Only 429/5xx/network attempts can retry, with bounded backoff; cancellation aborts the attempt and
+never enters a later retry. Streaming preserves token text, indexed tool-call aggregation,
+`usage` and `finish_reason` as provider meta/runtime durable-live events. External transport is
+disabled by default and requires `IVYEA_AGENT_EXTERNAL_ENABLED=1|true|yes|on`; fixture/mock is
+always offline. All tests and the process probe use mock fetches or a localhost fixture server,
+never a real model or business service.
+
+This phase leaves `/api/ivyea-agent/*`, real IvyeaAgent catalog/auth/configuration and vision
+flows, semantic knowledge, Amazon/LingXing/ERP transports and writes, production MCP, Feishu/SIF,
+SellerSprite API/browser storage and Listing publish on the FastAPI sidecar boundary. The existing
+safety contract is unchanged: `SELLERSPRITE_BROWSER_ENABLED` defaults to false and accepts only
+user-triggered visible DOM/CSV/JSON/XLSX read-only import without Cookie/localStorage/
+sessionStorage/token access or SellerSprite API proxy; `LISTING_PUBLISH_EXECUTION_ENABLED` stays
+fail-closed, `product/publish` is never called, and ERP listing evidence remains
+`candidate_only_preview`. See [ADR-0102](../decisions/0102-node-phase-thirteen-provider-transport-model-configuration.md).
+
 ## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:
@@ -465,6 +504,10 @@ With no sidecar, these routes are handled locally after authentication:
 | `POST /api/admin/backup` | Admin-only atomic Node-native ZIP backup outside the data directory |
 | `GET /api/admin/backups` | Admin-only backup listing with manifest validity summary and no secrets |
 | `POST /api/admin/restore` | Admin-only dry-run or confirmed staging/atomic restore with health-check rollback |
+| `GET /v1/model/providers` | Authenticated Node-native model catalog with safe active metadata and explicit FastAPI sidecar provider list |
+| `GET /v1/model/providers/{provider_id}/models` | Authenticated Node model list; unsupported IvyeaAgent providers return `501 sidecar_required` |
+| `GET /v1/model/status` / `GET /v1/model/health` | Authenticated safe model health/status; key values and upstream bodies are never returned |
+| `POST /v1/model/configure` | Admin + Origin guarded model settings write through the Phase 12 effect ledger; default sync result is `sidecar_required` |
 | `GET /api/connections/sources` | Login-only built-in/custom source catalog from local cache files; `checking` is always `[]` |
 | `GET /api/data-sources` | Returns redacted custom-source registrations, capabilities, surfaces, and requirements |
 | `GET /api/data-sources/configured` | Returns configured Sorftime/SellerSprite and capability-matching custom sources; invalid surface is `400` |
