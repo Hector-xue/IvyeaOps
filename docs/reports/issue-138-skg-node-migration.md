@@ -800,9 +800,9 @@ Phase 18 是可验证的 Node terminal/process/streaming foundation，不是 Fas
 
 ### Phase 18 提交与 PR 状态
 
-- 当前 implementation、tests 和文档尚未创建 Phase 18 本地 commit；完成完整验证后将在同一分支提交，不创建新工作区、分支或 PR。
-- 将先尝试普通 `git push fork kiki905436-gif/mullet`；若远端历史分叉返回 `non-fast-forward`，沿用已验证的 authenticated Git Database API，以远端 head 为 parent、`force=false` 创建 tree/commit/update ref，不 pull、不 force push。
-- 提交和同步后重新 readback PR #187，确认 `OPEN`、base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，并如实记录 checks；`no checks reported` 不记为 CI 通过。
+- Phase 18 implementation、tests 和文档的本地提交为 `677d3223137014c666611fdf2139404aad369153`，位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；没有创建新工作区、分支或重复 PR。当前迁移报告状态更新是后续 docs-only 记录，Phase 18 implementation SHA 保持不变。
+- 普通 `git push fork kiki905436-gif/mullet` 返回精确错误 `non-fast-forward`；没有 pull 或 force push。随后使用 authenticated Git Database API，以远端旧 head `1e2eced1f6f250ed87ea4798d5047b84a5c6e6e2` 为 parent、远端 tree `2042fb39c5cf8a1c88d68e4c4a24ecc5699cf796` 为 base，创建 Phase 18 tree `b179a924e3d4396f849c07bcdc2fe5254cbb0e05` 和远端 commit `488a50f70c6a0a699b442f929194869576565291`，再以 `force=false` 更新 `refs/heads/kiki905436-gif/mullet`。
+- API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，当前 head SHA 为 `488a50f70c6a0a699b442f929194869576565291`。GitHub check-runs `total_count=0`，`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过；完整 IvyeaAgent/全量 Node.js 迁移仍未完成。
 
 ## Phase 12 提交与 PR 状态
 
