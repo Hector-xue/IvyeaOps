@@ -345,7 +345,7 @@ function cleanRow(row) {
 }
 
 export class IvyeaCompatibilityService {
-  constructor({ dataDir, safety = {}, insightFixtureEnabled = false, phase23FixtureCapabilities = {}, audit } = {}) {
+  constructor({ dataDir, safety = {}, insightFixtureEnabled = false, resultFixtureEnabled = false, phase23FixtureCapabilities = {}, audit } = {}) {
     this.dataDir = resolve(String(dataDir || join(process.cwd(), "data")));
     this.filesRoot = join(this.dataDir, "ivyea-compat-files");
     mkdirSync(this.filesRoot, { recursive: true, mode: 0o700 });
@@ -353,6 +353,7 @@ export class IvyeaCompatibilityService {
     this.db = openDatabase({ dataDir: this.dataDir, filename: "ivyea_compat.sqlite3" });
     this.safety = safety || {};
     this.insightFixtureEnabled = Boolean(insightFixtureEnabled);
+    this.resultFixtureEnabled = Boolean(resultFixtureEnabled);
     this.phase23FixtureCapabilities = {
       market: Boolean(phase23FixtureCapabilities.market),
       playbook: Boolean(phase23FixtureCapabilities.playbook),
@@ -507,6 +508,9 @@ export class IvyeaCompatibilityService {
       business_readonly_fixture_aliases: true, business_external_transport: false, business_writes: false,
       insight_fixture_jobs: this.insightFixtureEnabled, insight_fixture_sse_replay: this.insightFixtureEnabled,
       insight_external_transport: false,
+      result_fixture_archive: this.resultFixtureEnabled, result_fixture_index: this.resultFixtureEnabled,
+      result_read_pagination: this.resultFixtureEnabled, result_sse_replay: this.resultFixtureEnabled,
+      result_native_exports: this.resultFixtureEnabled, result_external_transport: false,
       market_fixture_jobs: this.phase23FixtureCapabilities.market,
       market_fixture_sse_replay: this.phase23FixtureCapabilities.market,
       market_fixture_structured_reads: this.phase23FixtureCapabilities.market,
@@ -554,8 +558,8 @@ export class IvyeaCompatibilityService {
       settings_effects: bootstrap.settings_effects,
       routes: {
         native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
-        fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
-        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)"],
+        fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
+        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)"],
       },
       delegation: bootstrap.delegation, safety: bootstrap.safety, complete: false, not_complete: true,
     };

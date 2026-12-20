@@ -131,6 +131,8 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0111](./0111-node-phase-twenty-two-insight-fixture-job-lifecycle-boundary.md) | Node Phase 22 Insight fixture job lifecycle、durable SSE replay、bounded downloads 与真实报告 sidecar 边界 | 2026-12-20 |
 | [0112](./0112-node-phase-twenty-three-market-playbook-home-fixture-boundary.md) | Node Phase 23 market/playbook/Home fixture lifecycle、data-only SSE、scope isolation 与真实 transport sidecar 边界 | 2026-12-20 |
 
+| [0113](./0113-node-phase-twenty-four-result-archive-boundary.md) | Node Phase 24 bounded result archive/index/read/native export 与 sidecar boundary | 2026-12-20 |
+
 ## 模板
 
 ```markdown

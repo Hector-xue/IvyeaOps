@@ -479,6 +479,14 @@ job 复用 `background_jobs.sqlite3` 的 durable definitions/runs/events/audit�
 
 未注入或不匹配 fixture 时，`/api` 路由继续让现有 FastAPI proxy 接管，direct `/v1` route 返回明确 `503 sidecar_required` 和 data gap。Home watchlist/market-watch CRUD、record/backfill、keyword extends/live provider pulls、真实 Sorftime/MCP/provider、报告生成和通用 report export/status/result-index 没有在本阶段取得 Node ownership；XLSX/PDF/PPTX 只有显式 sidecar artifact 才能下载，否则 `503 sidecar_required`，不合成伪 Office 文件。Amazon/LingXing/ERP/Feishu/SIF transport、所有业务写操作、SellerSprite browser/storage/API proxy、Listing publish、CLI/PTY/media/desktop 和未等价 IvyeaAgent `/v1/*` 继续 delegated/unsupported/fail-closed，`complete=false` 保持。
 
+## Node Phase 24 result archive/index/read/export facade 与 sidecar boundary
+
+Phase 24 的 `resultFixtures` 是 `createServer`/`RuntimeService` 的显式构造注入，只用于离线测试、隔离进程探针和受控 local fixture deployment，不是环境变量，也不代表真实报告 transport 已切换到 Node。注入后，Node 使用与 runtime 相同的 `IVYEA_OPS_DATA_DIR` 持久化 `result_archive.sqlite3`，把脱敏 value 与 metadata 存档；`fixture.result.archive` job 只携带 `result_id` 和 execution metadata，生命周期事件、progress、error、final、replay、cancel、resume、timeout、retry 和 audit 继续使用 `background_jobs.sqlite3`。
+
+结果 API 是 `/v1/results`（GET/POST）、`/v1/result-index`（GET）、`/v1/results/:id`（detail/status/delete）、`/read`、`/events?from=N`、`/cancel`、`/resume`、`/download`，以及 `/api/ivyea-agent-bridge/result`。result ID 固定为 24 位小写十六进制；owner、tenant 和 exact session scope 不匹配统一返回 404，admin 只按既有权限规则跨 scope 查看。结果值最大 20 MiB、TTL 3 天；metadata、错误、事件和 artifact 会递归脱敏。读取保留 Python `server/app/services/capabilities/results.py` 的 16K inline/page、dotted path、列表行分页、长文本字符分页、大小写不敏感 query 和 object keys/type/size overview 契约；bridge 继续返回 `{ok:true,...}`，校验失败返回 `ok=false,error=bad_request` 等明确错误。
+
+本地 fixture 结果响应和下载明确带 `provenance.fixture=true`、`provenance.external_transport=false`、`source=node_phase24_fixture` 与 `data_gap.code=fixture_only`。CSV、JSON、Markdown/MD、HTML 只从已脱敏的本地结果复用 media artifact；XLSX、PDF、PPTX、PSD、deliverable、brief 不能由 Node 合成，只有显式 FastAPI artifact 才能 delegated，否则 `503 sidecar_required`。没有显式 `resultFixtures` 时 direct `/v1` route 返回 `503 sidecar_required`，bridge 留给现有 FastAPI proxy/503；真实报告生成、provider/data-source transport、Feishu/SIF、Amazon/LingXing/ERP 写操作、SellerSprite、Listing publish、CLI/PTY/media/desktop 和未迁移 IvyeaAgent `/v1/*` 保持 delegated/unsupported/fail-closed，bootstrap/manifest 仍 `complete=false`。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

@@ -1060,6 +1060,55 @@ Phase 23 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、现�
 
 Phase 23 只新增显式 fixture 的 market/playbook/Home lifecycle 和 bounded structured reads，不改变真实报告、provider、数据源、Amazon/LingXing/ERP/Feishu/SIF transport、业务写操作、SellerSprite、CLI/PTY、media/desktop 或未等价 IvyeaAgent `/v1/*` 的 ownership。默认 `sellersprite_browser_enabled=false`、`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`；ERP listing evidence 仅 `candidate_only_preview`。`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 FastAPI sidecar routes 保持，事项 138 不标记 Done，health/bootstrap/manifest 继续 `complete=false`。Phase 23 开始同步前读取 PR #187 remote head `3fce0aac58bba406d7dcf1c537c89fc26418b103`；本地提交与最终 Git Database API/PR readback 会沿用同一 branch、`force=false`、不 pull、不 force-push、不创建新 PR。
 
+## Phase 24 result archive/index/read/native export facade
+
+Phase 24 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、现有 `kiki905436-gif/mullet` 分支和 PR #187，没有创建新的 workspace、branch 或 PR。开始前复核了 Python `server/app/services/capabilities/results.py`、`server/app/routers/ivyea_agent.py` 的 bridge route、`OpsToolResultBody` schema、Phase 22 `InsightFixtureService`、Phase 23 fixture services、`BackgroundJobService`、`MediaExportService` 以及对应 Node/runtime/server consumer wiring。Python reference contract 确认了 24 位小写十六进制 result ID、3 天 TTL、20 MiB 上限、16,000 字符 inline/page、dotted path、list row/text character pagination、case-insensitive query、object overview 和 bridge `{ok:true,...}`/`bad_request` shapes；真实 reports/providers/transport 仍不具备默认 offline 等价条件。
+
+### Phase 24 实现
+
+- `node/result-archive.mjs`：新增独立 `ResultArchiveService`，使用与 background jobs 相同的 injected data directory 写入 `result_archive.sqlite3`，先递归脱敏并校验 bounded value，再创建 `fixture.result.archive` run；metadata/index/detail/status/read、列表/文本分页/query、SSE event replay、cancel/resume/delete、TTL、idempotency、audit、scope isolation、provenance/data-gap 和 controlled export 均在同一服务内收口。
+- `node/runtime.mjs`、`node/server.mjs`、`node/ivyea-compat.mjs`：显式 `resultFixtures` 才接管 `/v1/results`、`/v1/result-index`、detail/status/read/events/cancel/resume/download、`/api/ivyea-agent-bridge/result` 和 capability/manifest metadata；修复 ResultArchiveService 与 BackgroundJobService 使用不同 dataDir 的 replay 404 风险。没有 fixture 的 direct `/v1` route 返回 `503 sidecar_required`，bridge 继续 FastAPI fallback/503；bootstrap/manifest 保持 `complete=false`。
+- `node/phase24.test.mjs`、`node/phase24-process-probe.mjs`、`package.json`：新增 5 项 focused HTTP/security tests 和 isolated child-process probe，覆盖 durable metadata/index/idempotency、redaction、provenance/data-gap、text/list pagination/query、SSE queued/progress/final replay、native JSON export、delegated Office boundary、owner/tenant/session isolation、cancel/timeout/failure、no-fixture 503、invalid path/method/bounds、bridge success/bad_request 和 close/reopen durability。
+- `CHANGELOG.md`、`README.md`、`docs/CONFIG.md`、`docs/deploy/skg-ai.md`、`docs/decisions/README.md`、`docs/decisions/0113-node-phase-twenty-four-result-archive-boundary.md`：记录 bounded result ownership、Python reference shapes、persistent store、native/delegated formats、fixture-only provenance/data gap、security boundaries 和 `complete=false`。
+
+### Phase 24 inventory / data gaps
+
+| 范围 | Phase 24 状态 | 证据/限制 |
+|---|---|---|
+| Generic result archive/index/detail/status/read/bridge | `fixture-only` Node native facade | 仅显式 `resultFixtures`；使用 `result_archive.sqlite3` + `background_jobs.sqlite3`，按 owner/tenant/session 隔离，返回 404 防止 scope existence leak。 |
+| Durable status/events/replay/cancel/resume/timeout/retry/audit | `fixture-only` Node native facade | `fixture.result.archive` 仅存 opaque `result_id` payload，事件来自 durable job store；默认不联网、不启动 child process。 |
+| CSV/JSON/Markdown/HTML result export | `fixture-only` bounded local artifact | 复用 MediaExportService，先脱敏并复用 artifact scope/range/audit；不代表真实 report freshness 或 provider transport。 |
+| XLSX/PDF/PPTX/PSD/deliverable/brief | `delegated` / `sidecar_required` | 只有显式 FastAPI artifact 才能交付；无 artifact 返回 503，不合成 Office/PDF/PSD 文件。 |
+| Real reports, Insight providers, data-source transport and external report downloads | `delegated` / `unsupported` | 不调用 IvyeaAgent、Hermes、DeepSeek/OpenAI、Amazon、LingXing、ERP、Feishu、SIF、MCP 或生产 API；无 fixture 继续 sidecar/503。 |
+| IvyeaAgent `/v1/*` chat/session/interrupt/files/retrieval/memory/service control | `partial native` + `delegated` | 仅复用已有安全 Node slices；未迁移 chat stream、permission/question remote governance、rewind/branch、真实 files/retrieval/memory/service control 不被宣称替代，sidecar 必须标明 delegated。 |
+| Feishu/SIF、Amazon/LingXing/ERP write/publish and SellerSprite | `delegated` / `fail-closed` / `disabled` | 真实 API、库存/订单/广告/利润修改、Listing publish、LingXing `product/publish` 保持关闭；SellerSprite browser/storage/token/API proxy 不启用；ERP listing evidence 仅 `candidate_only_preview`。 |
+| CLI/PTY/media/desktop and remaining REST/SSE/WebSocket/automation boundaries | `delegated` / `unsupported` | 与 Phase 24 result lifecycle 无直接等价关系的路径留在既有 sidecar/plan-only/fail-closed 边界，未静默删除。 |
+
+### Phase 24 验证
+
+全部 Node focused/process/localhost probes 使用临时 data directory、deterministic fixtures、mock/local HTTP 和 isolated child processes；默认 offline/no-network，不调用真实 provider、sidecar、Amazon、LingXing、ERP、Feishu、SIF、MCP、SellerSprite、浏览器、Shell、桌面服务或生产写 API。
+
+| 命令/检查 | 结果 |
+|---|---|
+| `pnpm run test:phase24` | 通过；focused `5/5`，`phase24-process-probe` 通过，覆盖 metadata/index/idempotency、分页/query、redaction、SSE replay、native/delegated export、scope、cancel/timeout/failure、no-fixture 503 和 bridge bad request。 |
+| `pnpm test` | 通过；Node full suite `135/135`。 |
+| `pnpm run test:process` | 通过；runtime/knowledge/MCP/business/Phase 12–24 probes 全部通过，Phase 24 输出 `phase24-process-probe: passed; isolated child used offline result fixtures only`。 |
+| `pnpm run lint` | 通过；新增 archive/test/probe/runtime/server 均 `node --check`。 |
+| `pnpm run typecheck` | 通过；串行重跑 `client tsc -b --noEmit`。并行首次启动时依赖尚未由 build 安装，产生缺失 TypeScript lib 的暂态错误，未作为最终结果。 |
+| `pnpm build` | 通过；`npm ci`、TypeScript、Vite production build 和 asset prune 完成；保留 npm unknown-config、Browserslist、dynamic/static import、chunk >500 kB warnings 及 27 项依赖审计（6 low、11 moderate、9 high、1 critical）。 |
+| `python3 -m compileall -q server` | 通过。 |
+| `git diff --check` | 通过。 |
+| localhost health/bootstrap/manifest/result/process probes | 通过；临时 server 的 health/bootstrap/manifest 为 HTTP `200`，bootstrap/manifest `complete=false`，结果 create/detail 达到 `succeeded`，并验证 no-fixture `/v1/results`/bridge `503 sidecar_required`、close/reopen metadata/events replay。 |
+| `/Users/lijiashuo/projects/IvyeaOps` source tree | 通过；保持 `main`，`git status --short` clean。 |
+| `pytest` | 未运行成功：`/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`，不记为通过。 |
+| Docker | 未运行成功：Docker CLI `29.3.1` 可用，但 daemon API `http://%2FUsers%2Flijiashuo%2F.docker%2Frun%2Fdocker.sock/v1.54/info` 返回 HTTP `500`，不记为镜像验证通过。 |
+| browser E2E | 未运行：PATH 中 `google-chrome`、`chromium`、`chromium-browser` 均不存在；此前 macOS Chrome 尝试以 `CDP socket closed` 结束，不伪报浏览器通过。 |
+| GitHub checks | 未报告：`gh pr checks 187` 返回 `no checks reported on the 'kiki905436-gif/mullet' branch`，PR API `statusCheckRollup=[]`、check-runs `total_count=0`。 |
+
+### Phase 24 限制与同步状态
+
+Phase 24 只新增显式 fixture 的 generic result lifecycle、index/read pagination/query 和受控 native exports，不改变真实报告/provider/data-source transport、Feishu/SIF、Amazon/LingXing/ERP writes、SellerSprite、Listing publish、CLI/PTY/media/desktop 或未等价 IvyeaAgent `/v1/*` 的 ownership。默认 `sellersprite_browser_enabled=false`、`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`；ERP listing evidence 仅 `candidate_only_preview`。`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 FastAPI sidecar routes 保持，bootstrap/manifest 继续 `complete=false`，事项 138 不标记 Done；本地 commit/push 与 PR remote head readback 待验证后更新。
+
 ## 遗留风险与处理方案
 
 1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 增加 provider-neutral `/v1` runtime，Phase 6 增加 durable session/recovery/rewind/branch 基础层，Phase 7 增加本地 knowledge/retrieval/memory compatibility facade，Phase 8 增加 fixture-only MCP catalog/discovery/call 与安全 tool-loop，Phase 9 增加 SellerSprite visible DOM/upload 和 Listing read/query/evidence/preview/candidate-only facade，Phase 11 增加 Amazon/LingXing/ERP/operations fixture-only read facade，Phase 15 增加 IvyeaAgent compatibility core，Phase 16 增加 native MCP transport、policy-controlled registry 和业务只读 adapters；真实 SellerSprite API、浏览器控制、Amazon/领星/ERP 真实 transport 与写入、Listing publish、完整 `/api/mcp` handler、IvyeaAgent ops-tools、autoconfig/remap、Python settings 外部副作用、真实外部 MCP、完整 remote/full knowledge governance、watchlist/evidence、真实 embedding/provider、未支持办公格式和其余业务仍需持久化 FastAPI sidecar；Phase 14 只覆盖 allowlisted local parser、deterministic hybrid index、治理子集和 advanced memory，Phase 15/16 也只覆盖各自明确的 compatibility/fixture boundary。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md)、[ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md) 与 [ADR-0095](../decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)、[ADR-0096](../decisions/0096-node-phase-six-durable-runtime-recovery.md)、[ADR-0097](../decisions/0097-node-phase-seven-knowledge-retrieval-memory-boundary.md)、[ADR-0098](../decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)、[ADR-0099](../decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)、[ADR-0103](../decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。

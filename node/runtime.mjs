@@ -71,6 +71,9 @@ import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs"
 import { InsightFixtureError, InsightFixtureService } from "./insight-fixtures.mjs";
 import { Phase23FixtureError, Phase23FixtureService, phase23Route } from "./phase23-fixtures.mjs";
 import {
+  ResultArchiveError, ResultArchiveService, RESULT_ARCHIVE_MAX_REQUEST_BYTES, resultFixtureHeaders, resultScope,
+} from "./result-archive.mjs";
+import {
   ModelConfigError,
   modelProviderCatalog,
   modelProviderModels,
@@ -381,7 +384,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, insightFixtures, marketFixtures, playbookFixtures, homeFixtures, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, insightFixtures, marketFixtures, playbookFixtures, homeFixtures, resultFixtures, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.settings = settings;
@@ -417,6 +420,10 @@ export class RuntimeService {
     this.phase23Fixtures = this.phase23FixtureEnabled
       ? new Phase23FixtureService({ jobs: this.jobs, marketFixtures, playbookFixtures, homeFixtures })
       : null;
+    this.resultFixtureEnabled = resultFixtures !== undefined;
+    this.resultArchive = this.resultFixtureEnabled
+      ? new ResultArchiveService({ dataDir, jobs: this.jobs, media: this.media, fixtures: resultFixtures, audit: (event) => this.mcp?.audit?.(event) })
+      : null;
     this.listing = new ListingReadonly({ store: this.businessStore, fixtures: listingFixtures });
     this.live = live || new LiveStreamRegistry();
     const safetyEnv = env || process.env;
@@ -443,6 +450,7 @@ export class RuntimeService {
       dataDir,
       safety: this.safety,
       insightFixtureEnabled: this.insightFixtureEnabled,
+      resultFixtureEnabled: this.resultFixtureEnabled,
       phase23FixtureCapabilities: {
         market: Boolean(this.phase23Fixtures?.marketEnabled),
         playbook: Boolean(this.phase23Fixtures?.playbookEnabled),
@@ -477,6 +485,7 @@ export class RuntimeService {
     for (const waiter of this.waiters.values()) waiter.resolve({ choice: "abort", reason: "runtime_closed" });
     this.waiters.clear();
     this.live.close();
+    this.resultArchive?.close?.();
     this.jobs?.close?.();
     this.terminal?.close?.();
     this.media?.close?.();
@@ -527,6 +536,12 @@ export class RuntimeService {
         insight_fixture_jobs: this.insightFixtureEnabled,
         insight_fixture_sse_replay: this.insightFixtureEnabled,
         insight_external_transport: false,
+        result_fixture_archive: this.resultFixtureEnabled,
+        result_fixture_index: this.resultFixtureEnabled,
+        result_read_pagination: this.resultFixtureEnabled,
+        result_sse_replay: this.resultFixtureEnabled,
+        result_native_exports: this.resultFixtureEnabled,
+        result_external_transport: false,
         market_fixture_jobs: Boolean(this.phase23Fixtures?.capabilityFlags?.().market.jobs),
         market_fixture_sse_replay: Boolean(this.phase23Fixtures?.capabilityFlags?.().market.jobs),
         market_fixture_structured_reads: Boolean(this.phase23Fixtures?.capabilityFlags?.().market.pulse),
@@ -2023,6 +2038,183 @@ export class RuntimeService {
     }
   }
 
+  _resultSession(request, body = {}) {
+    const header = requestSessionId(request);
+    const candidate = String(body?.session_id || body?.context?.session_id || header || "").trim();
+    if (header && candidate && header !== candidate) throw new RuntimeHttpError(403, "result session mismatch", "result_session_forbidden");
+    if (candidate && !/^[A-Za-z0-9_-]{1,160}$/.test(candidate)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    return candidate;
+  }
+
+  _resultErrorResponse(error, response, request, pathname, principal = { id: "unknown", email: "unknown" }, action = "result") {
+    const known = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof ResultArchiveError || error instanceof MediaExportError || error instanceof BackgroundJobStoreError;
+    const status = error instanceof AuthError ? error.status
+      : error instanceof RuntimeHttpError ? error.status
+        : error instanceof ResultArchiveError ? error.status
+          : error instanceof MediaExportError ? error.status
+            : error instanceof BackgroundJobStoreError ? (error.status || 503) : 500;
+    const code = error.code || (known ? "result_archive_error" : "runtime_error");
+    const detail = known ? error.detail || error.message : "Node runtime request failed";
+    const body = { ok: false, detail, error: code, runtime: "node-native" };
+    if (code === "sidecar_required") {
+      body.delegation = "fastapi_sidecar";
+      body.boundary = "fastapi_sidecar";
+      body.data_gap = { code: "sidecar_required", detail };
+    }
+    let sessionId = "";
+    try { sessionId = this._resultSession(request); } catch {}
+    writeJson(response, status, body, resultFixtureHeaders({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId, action }));
+    return true;
+  }
+
+  async handleResultArchiveRoute(request, response, pathname) {
+    const bridge = pathname === "/api/ivyea-agent-bridge/result";
+    const direct = pathname === "/v1/results" || pathname === "/v1/result-index" || /^\/v1\/results\/[^/]+(?:\/(?:read|events|cancel|resume|download|status|detail))?$/.test(pathname);
+    if (!bridge && !direct) return false;
+    if (!this.resultArchive || !this.resultFixtureEnabled) {
+      if (!direct) return false;
+      writeJson(response, 503, {
+        ok: false, runtime: "node-native", error: "sidecar_required",
+        detail: "Result archive requires an explicit local result fixture or the FastAPI sidecar",
+        delegation: "fastapi_sidecar", boundary: "fastapi_sidecar",
+        data_gap: { code: "sidecar_required", detail: "No explicit resultFixtures configuration was supplied" },
+      });
+      return true;
+    }
+    const method = String(request.method || "GET").toUpperCase();
+    let principal = { id: "anonymous", email: "anonymous", role: "anonymous", permissions: [] };
+    let action = bridge ? "bridge_result" : "result";
+    try {
+      principal = this._principal(request);
+      this._ensureBusinessOrigin(request, { allMethods: true });
+      if (bridge) {
+        if (method !== "POST") {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
+          return true;
+        }
+        const body = await readJson(request, RESULT_ARCHIVE_MAX_REQUEST_BYTES);
+        if (!isPlainObject(body) || !String(body.result_id || "").trim()) throw new ResultArchiveError(422, "result_id is required", "invalid_result_id");
+        const context = isPlainObject(body.context) ? body.context : {};
+        const sessionId = this._resultSession(request, { ...body, session_id: body.session_id || context.session_id });
+        const scope = resultScope({ principal, sessionId });
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const output = this.resultArchive.read(body.result_id, scope, {
+          path: String(body.path || ""), offset: body.offset === undefined ? 0 : body.offset,
+          limit: body.limit === undefined ? 0 : body.limit, query: String(body.query || ""),
+        });
+        writeJson(response, 200, { ok: true, ...output }, resultFixtureHeaders({ ...scope, action }));
+        return true;
+      }
+
+      const root = pathname === "/v1/results" || pathname === "/v1/result-index";
+      if (root) {
+        action = pathname.endsWith("result-index") ? "result_index" : "results";
+        if (method === "GET") {
+          const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+          const sessionId = this._resultSession(request);
+          const scope = resultScope({ principal, sessionId });
+          const offset = Number(url.searchParams.get("offset") || 0);
+          const limit = Number(url.searchParams.get("limit") || 100);
+          if (!Number.isInteger(offset) || offset < 0 || offset > 500_000 || !Number.isInteger(limit) || limit < 1 || limit > 500) throw new ResultArchiveError(422, "offset and limit are invalid", "invalid_paging");
+          const output = this.resultArchive.list({ scope, offset, limit, query: String(url.searchParams.get("query") || ""), status: String(url.searchParams.get("status") || "") });
+          writeJson(response, 200, { ok: true, runtime: "node-native", ...output }, resultFixtureHeaders({ ...scope, action }));
+          return true;
+        }
+        if (pathname === "/v1/result-index" || method !== "POST") {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: pathname === "/v1/result-index" ? "GET" : "GET, POST" });
+          return true;
+        }
+        const body = await readJson(request, RESULT_ARCHIVE_MAX_REQUEST_BYTES);
+        const sessionId = this._resultSession(request, body);
+        const scope = resultScope({ principal, sessionId });
+        const created = this.resultArchive.create({ body, scope, idempotencyKey: String(body.idempotency_key || request.headers["idempotency-key"] || "") });
+        writeJson(response, 202, { ok: true, runtime: "node-native", result: created.result, run: created.run, replayed: created.replayed }, resultFixtureHeaders({ ...scope, action: "result_create" }));
+        return true;
+      }
+
+      const match = pathname.match(/^\/v1\/results\/([^/]+)(?:\/(read|events|cancel|resume|download|status|detail))?$/);
+      if (!match) throw new RuntimeHttpError(404, "result route not found", "result_route_not_found");
+      let resultId;
+      try { resultId = decodeURIComponent(match[1]); } catch { throw new ResultArchiveError(400, "invalid result_id", "invalid_result_id"); }
+      action = match[2] || "result_detail";
+      const sessionId = this._resultSession(request);
+      const scope = resultScope({ principal, sessionId });
+      const current = this.resultArchive.get(resultId, scope);
+      if (action === "result_detail" || action === "status" || action === "detail") {
+        if (method !== "GET" && !(action === "result_detail" && method === "DELETE")) {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: action === "result_detail" ? "GET, DELETE" : "GET" });
+          return true;
+        }
+        if (method === "DELETE") {
+          writeJson(response, 200, { ...this.resultArchive.delete(resultId, scope), runtime: "node-native" }, resultFixtureHeaders({ ...scope, action: "result_delete" }));
+          return true;
+        }
+        writeJson(response, 200, { ok: true, runtime: "node-native", result: current }, resultFixtureHeaders({ ...scope, action }));
+        return true;
+      }
+      if (action === "read") {
+        if (method !== "GET") {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET" });
+          return true;
+        }
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const offset = Number(url.searchParams.get("offset") || 0);
+        const limit = Number(url.searchParams.get("limit") || 0);
+        if (!Number.isInteger(offset) || offset < 0 || offset > 500_000 || !Number.isInteger(limit) || limit < 0 || limit > 5_000) throw new ResultArchiveError(422, "offset and limit are invalid", "invalid_paging");
+        const output = this.resultArchive.read(resultId, scope, { path: String(url.searchParams.get("path") || ""), offset, limit, query: String(url.searchParams.get("query") || "") });
+        writeJson(response, 200, { ok: true, ...output }, resultFixtureHeaders({ ...scope, action }));
+        return true;
+      }
+      if (action === "events") {
+        if (method !== "GET") {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET" });
+          return true;
+        }
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const from = Number(url.searchParams.get("from") || 0);
+        if (!Number.isInteger(from) || from < 0 || from > 2_000_000) throw new ResultArchiveError(422, "from must be a non-negative integer", "invalid_event_cursor");
+        if (!this.jobs.subscribe(current.job_id, response, { from, headers: resultFixtureHeaders({ ...scope, action }) })) throw new ResultArchiveError(404, "result events not found", "result_events_not_found");
+        return true;
+      }
+      if (action === "cancel" || action === "resume") {
+        if (method !== "POST") {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
+          return true;
+        }
+        const result = action === "cancel" ? this.resultArchive.cancel(resultId, scope) : this.resultArchive.resume(resultId, scope);
+        writeJson(response, 200, { ok: true, runtime: "node-native", result }, resultFixtureHeaders({ ...scope, action }));
+        return true;
+      }
+      if (action === "download") {
+        if (method !== "GET") {
+          writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET" });
+          return true;
+        }
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const format = String(url.searchParams.get("fmt") || url.searchParams.get("format") || "json");
+        const artifactId = String(url.searchParams.get("artifact_id") || "");
+        const exported = this.resultArchive.export(resultId, scope, { format, page: Number(url.searchParams.get("page") || 1), pageSize: Number(url.searchParams.get("page_size") || 100), name: url.searchParams.get("name") || "", artifactId });
+        if (exported.delegated) {
+          const headers = resultFixtureHeaders({ ...scope, action: "result_download" });
+          for (const [key, value] of Object.entries(headers)) response.setHeader(key, value);
+          return this.media.stream(exported.artifact_id, scope, request, response);
+        }
+        const headers = resultFixtureHeaders({ ...scope, action: "result_download" });
+        for (const [key, value] of Object.entries(headers)) response.setHeader(key, value);
+        return this.media.stream(exported.artifact.id, scope, request, response);
+      }
+      throw new RuntimeHttpError(404, "result route not found", "result_route_not_found");
+    } catch (error) {
+      if (bridge && !(error instanceof AuthError) && !(error instanceof RuntimeHttpError)) {
+        let sessionId = "";
+        try { sessionId = this._resultSession(request); } catch {}
+        writeJson(response, 200, { ok: false, error: "bad_request", detail: error.detail || error.message || "invalid result request" }, resultFixtureHeaders({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId, action }));
+        return true;
+      }
+      return this._resultErrorResponse(error, response, request, pathname, principal, action);
+    }
+  }
+
   async handleApiBusinessReadonlyRoute(request, response, pathname) {
     if (!this.businessApiFixtureEnabled) return false;
     const route = businessReadonlyRoute(pathname);
@@ -2797,6 +2989,7 @@ export class RuntimeService {
       }
       if (await this.handleInsightFixtureRoute(request, response, pathname)) return true;
       if (await this.handlePhase23FixtureRoute(request, response, pathname)) return true;
+      if (await this.handleResultArchiveRoute(request, response, pathname)) return true;
       const businessRoute = businessReadonlyRoute(pathname);
       if (businessRoute) {
         const principal = this._principal(request);
