@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { openDatabase, transaction } from "./sqlite.mjs";
 
 export const RUNTIME_DB_FILENAME = "ivyea_runtime.sqlite3";
-export const RUNTIME_SCHEMA_VERSION = 2;
+export const RUNTIME_SCHEMA_VERSION = 3;
 export const DEFAULT_TASK_LEASE_MS = 60_000;
 const MAX_ID_LENGTH = 160;
 const ACTIVE_TASK_STATUSES = ["queued", "running", "live", "waiting", "recovering"];
@@ -156,6 +156,21 @@ function eventView(row) {
   };
 }
 
+function consolePresetView(row) {
+  if (!row) return null;
+  return {
+    name: String(row.name || ""),
+    owner: String(row.owner || ""),
+    skill: String(row.skill || ""),
+    approval: String(row.approval || "none"),
+    workspace: String(row.workspace || ""),
+    system: String(row.system || ""),
+    note: String(row.note || ""),
+    created: Number(row.created_at || 0),
+    updated: Number(row.updated_at || row.created_at || 0),
+  };
+}
+
 export class RuntimeStoreError extends Error {
   constructor(message, code = "runtime_store_error", options = {}) {
     super(message, options);
@@ -263,6 +278,18 @@ export class RuntimeStore {
           expires_at INTEGER,
           resolved_at INTEGER
         );
+        CREATE TABLE IF NOT EXISTS runtime_console_presets (
+          name TEXT NOT NULL,
+          owner TEXT NOT NULL DEFAULT '',
+          skill TEXT NOT NULL DEFAULT '',
+          approval TEXT NOT NULL DEFAULT 'none',
+          workspace TEXT NOT NULL DEFAULT '',
+          system TEXT NOT NULL DEFAULT '',
+          note TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (name, owner)
+        );
       `);
       ensureColumn(db, "runtime_sessions", "parent_session_id", "TEXT");
       ensureColumn(db, "runtime_sessions", "branch_anchor_seq", "INTEGER");
@@ -301,6 +328,8 @@ export class RuntimeStore {
           ON runtime_interrupts(status, expires_at);
         CREATE INDEX IF NOT EXISTS runtime_events_session_idx
           ON runtime_events(session_id, task_id, seq);
+        CREATE INDEX IF NOT EXISTS runtime_console_presets_owner_idx
+          ON runtime_console_presets(owner, updated_at DESC);
       `);
       const schemaRow = db.prepare("SELECT value FROM runtime_meta WHERE key='schema_version'").get();
       const storedVersion = Number(schemaRow?.value || 0);
@@ -357,6 +386,17 @@ export class RuntimeStore {
     return sessionView(this._database().prepare("SELECT * FROM runtime_sessions WHERE id=?").get(sessionId));
   }
 
+  updateSessionMeta(id, patch = {}) {
+    const sessionId = safeId(id);
+    const current = this.getSession(sessionId);
+    if (!current) return null;
+    const nextMeta = { ...current.meta, ...jsonObject(patch) };
+    const now = Date.now();
+    this._database().prepare("UPDATE runtime_sessions SET meta_json=?, updated_at=?, version=version+1 WHERE id=?")
+      .run(serializeJson(nextMeta, {}, "runtime_sessions.meta_json"), now, sessionId);
+    return this.getSession(sessionId);
+  }
+
   listSessions({ owner = "", limit = 20 } = {}) {
     const safeLimit = Math.max(1, Math.min(Number.parseInt(limit, 10) || 20, 500));
     const db = this._database();
@@ -403,6 +443,30 @@ export class RuntimeStore {
       `).run(id, seq, String(role || "user"), String(content || ""), now, serializeJson(jsonObject(metadata), {}, "runtime_messages.metadata_json"));
       db.prepare("UPDATE runtime_sessions SET updated_at=? WHERE id=?").run(now, id);
       return messageView(db.prepare("SELECT * FROM runtime_messages WHERE id=?").get(result.lastInsertRowid));
+    });
+  }
+
+  replaceMessages(sessionId, messages = []) {
+    const id = safeId(sessionId);
+    if (!id || !this.getSession(id)) throw new Error("session not found");
+    if (!Array.isArray(messages)) throw new TypeError("messages must be an array");
+    const db = this._database();
+    const now = Date.now();
+    return transaction(db, () => {
+      db.prepare("DELETE FROM runtime_messages WHERE session_id=?").run(id);
+      const insert = db.prepare(`
+        INSERT INTO runtime_messages (session_id, seq, role, content, created_at, metadata_json)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `);
+      let seq = 0;
+      for (const message of messages) {
+        seq += 1;
+        insert.run(id, seq, String(message?.role || "user"), String(message?.content || ""),
+          Number(message?.created || now) || now,
+          serializeJson(jsonObject(message?.metadata), {}, "runtime_messages.metadata_json"));
+      }
+      db.prepare("UPDATE runtime_sessions SET updated_at=? WHERE id=?").run(now, id);
+      return this.listMessages(id, { limit: Math.max(1, Math.min(messages.length || 1, 2000)) });
     });
   }
 
@@ -689,6 +753,43 @@ export class RuntimeStore {
     });
   }
 
+  listConsolePresets({ owner = "", limit = 200 } = {}) {
+    const safeLimit = Math.max(1, Math.min(Number.parseInt(limit, 10) || 200, 500));
+    const db = this._database();
+    const rows = String(owner || "")
+      ? db.prepare("SELECT * FROM runtime_console_presets WHERE owner=? ORDER BY updated_at DESC LIMIT ?").all(String(owner), safeLimit)
+      : db.prepare("SELECT * FROM runtime_console_presets ORDER BY updated_at DESC LIMIT ?").all(safeLimit);
+    return rows.map(consolePresetView);
+  }
+
+  upsertConsolePreset({ name, owner = "", skill = "", approval = "none", workspace = "", system = "", note = "" } = {}) {
+    const presetName = String(name || "").trim();
+    const presetOwner = String(owner || "");
+    if (!presetName || !presetOwner) throw new TypeError("preset name and owner are required");
+    const now = Date.now();
+    const db = this._database();
+    transaction(db, () => {
+      db.prepare(`
+        INSERT INTO runtime_console_presets
+          (name, owner, skill, approval, workspace, system, note, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(name, owner) DO UPDATE SET
+          skill=excluded.skill, approval=excluded.approval, workspace=excluded.workspace,
+          system=excluded.system, note=excluded.note, updated_at=excluded.updated_at
+      `).run(presetName, presetOwner, String(skill || ""), String(approval || "none"), String(workspace || ""),
+        String(system || ""), String(note || ""), now, now);
+    });
+    return consolePresetView(db.prepare("SELECT * FROM runtime_console_presets WHERE name=? AND owner=?").get(presetName, presetOwner));
+  }
+
+  deleteConsolePreset(name, owner) {
+    const presetName = String(name || "").trim();
+    const presetOwner = String(owner || "");
+    if (!presetName || !presetOwner) return false;
+    const result = this._database().prepare("DELETE FROM runtime_console_presets WHERE name=? AND owner=?").run(presetName, presetOwner);
+    return Number(result?.changes || 0) > 0;
+  }
+
   createInterrupt({ requestId = randomUUID(), sessionId, owner = "", kind, payload = {}, expiresAt = null } = {}) {
     const request = safeId(requestId);
     const session = safeId(sessionId);
@@ -720,12 +821,16 @@ export class RuntimeStore {
 
   listInterrupts({ owner = "", kind = "", status = "pending" } = {}) {
     const db = this._database();
-    const clauses = ["status=?"];
-    const values = [String(status || "pending")];
+    const requestedStatus = status === null || status === undefined ? "pending" : String(status);
+    const clauses = [];
+    const values = [];
+    if (requestedStatus) { clauses.push("status=?"); values.push(requestedStatus); }
     if (owner) { clauses.push("owner=?"); values.push(String(owner)); }
     if (kind) { clauses.push("kind=?"); values.push(String(kind)); }
-    const rows = db.prepare(`SELECT * FROM runtime_interrupts WHERE ${clauses.join(" AND ")} ORDER BY created_at ASC`).all(...values);
-    return rows.map((row) => this.getInterrupt(row.request_id)).filter(Boolean).filter((row) => row.status === status);
+    const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+    const rows = db.prepare(`SELECT * FROM runtime_interrupts${where} ORDER BY created_at ASC`).all(...values);
+    return rows.map((row) => this.getInterrupt(row.request_id)).filter(Boolean)
+      .filter((row) => !requestedStatus || row.status === requestedStatus);
   }
 
   resolveInterrupt(requestId, { response = {}, expectedKind = "", sessionId = "" } = {}) {

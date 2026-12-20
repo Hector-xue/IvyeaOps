@@ -82,7 +82,7 @@ checkpoint、cancel、inject、pending permission/question、permission/question
 
 ### Phase 6 durable runtime 运维契约
 
-`ivyea_runtime.sqlite3` schema version 2 是独立于 Python session DB 的持久化边界。部署必须把 `IVYEA_OPS_DATA_DIR` 放在支持 SQLite WAL/文件锁的持久卷；备份和迁移要保留 runtime DB，不能只复制 `users.sqlite3` 或 `hub_settings.json`。打开数据库会执行 integrity check，schema 超前、SQLite integrity 失败或 JSON 损坏都会 fail closed 并返回 503，不会清空或猜测 session。
+`ivyea_runtime.sqlite3` schema version 3 是独立于 Python session DB 的持久化边界。Phase 31 在同一 SQLite 中增加 owner-scoped `runtime_console_presets`，并复用 `runtime_sessions.meta_json` 保存 console metadata；部署必须把 `IVYEA_OPS_DATA_DIR` 放在支持 SQLite WAL/文件锁的持久卷，备份和迁移要保留 runtime DB，不能只复制 `users.sqlite3` 或 `hub_settings.json`。打开数据库会执行 integrity check，schema 超前、SQLite integrity 失败或 JSON 损坏都会 fail closed 并返回 503，不会清空或猜测 session。
 
 跨进程 task 依赖 lease/heartbeat 和原子 claim；服务异常退出后要通过显式 `/v1/chat/resume` 恢复，不能把进程重启当作已完成。`runtime_events` 是 live replay 的 durable source，SSE 断开只清理订阅者；rewind/branch 只复制消息锚点前的历史，明确 `restore.files=false`，不回滚文件或外部业务写入。
 
@@ -592,6 +592,16 @@ transport、Feishu/SIF、Amazon/LingXing/ERP 和业务写入仍需保留 FastAPI
 媒体 process API 只接受已经上传且与当前 owner/tenant/exact session 匹配的 UUID opaque `file_id`，操作固定为 `inspect`；path、URL、command、shell、raw content/base64 和本地文件选择器继续拒绝。native inspect 仍受既有 MIME/扩展名、realpath/root/symlink、0600、配额、速率、TTL、redaction 和 Range 约束，文本 preview 有界，图片只返回 header metadata。原生 export 只允许 `csv`、`json`、`md`、`markdown`、`html`，产物 metadata 与下载继续走 `media_exports.sqlite3` 和 owner/tenant/session scope，敏感字段不进入 artifact；重复 scoped idempotency key 只 replay 同一 job/artifact。
 
 `xlsx`、`pdf`、`pptx`、`psd`、`deliverable`、`brief`、Office/PDF/PSD parsing、ffmpeg audio/video、thumbnail/Chrome rendering 不由 Node 标准库伪造，统一是 `delegated` + `error=sidecar_required` + `delegation=fastapi_sidecar` 或明确 503。desktop/Windows 只返回 capabilities/status/plan，固定 `plan_only=true`、`executed=false`、`fail_closed=true`、`child_process=false`、`shell=false`、`powershell=false`、`browser=false`、`external_network=false`；不会启动本地命令、桌面应用、updater 或浏览器。部署仍须保留 `Dockerfile.fastapi`、`docker-compose.yml`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 authenticated sidecar；SellerSprite、Listing publish、LingXing/Amazon/ERP/Feishu/SIF real transport 与写入安全边界保持关闭或 candidate-only。
+
+## Node Phase 31 console metadata and approval compatibility
+
+Phase 31 does not add an environment variable. It reuses `IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3` schema version 3 rather than reading or copying Python `console_sessions.sqlite3`. `runtime_sessions.meta_json` holds bounded console title/preview/workspace/source metadata, `runtime_messages` holds imported messages, `runtime_interrupts` maps permission approval requests, and `runtime_console_presets` stores `(name, owner)` presets with same-owner upsert and principal-scoped list/delete. Fresh-process replay is expected when the data directory is persistent; a new isolated data directory must remain empty.
+
+The native routes are `GET /v1/console/agent`, `GET/POST /v1/console/sessions`, `POST /v1/console/sessions/import`, `PATCH/DELETE /v1/console/sessions/{id}`, `GET /v1/console/sessions/{id}/approvals`, `GET /v1/console/approvals/pending`, and `GET/POST/DELETE /v1/console/presets*`. Session list supports bounded owner/workspace/source/search/pagination filters. Import validates `assistant|brain`, opaque IDs, message roles/content and count limits, then replaces the same deterministic RuntimeStore session on replay. Workspace values are display labels only; path binding is disabled.
+
+`/v1/console/approvals/pending` only returns current-principal unresolved permission interrupts (`status=pending`); session approval history includes resolved and expired rows. RuntimeStore timestamps are milliseconds internally and are converted to Python/frontend-compatible seconds in responses. All console responses identify `runtime=node-native`, `source=node_fixture`, `provenance.source=runtime_store`, `fixture_only=true` and `external_transport=false`; metadata, previews, approval fields and preset text are redacted and bounded. The fixture agent brief's `ready` flag describes local FixtureProvider health, not real IvyeaAgent availability.
+
+The real IvyeaAgent registry, Python console index, agent auth/transport, filesystem workspace binding, external approvals and other unconverted paths remain `sidecar_required`/delegated. No second console store, worker, stream registry, process controller, shell bridge or sidecar probe is introduced. Deleting an active session aborts local work before durable deletion; a late cancellation publish is an idempotent no-op. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and authenticated sidecar; `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false`, ERP `candidate_only_preview`, `complete=false` and `not_complete=true` remain required.
 
 ## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
 

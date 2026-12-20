@@ -226,7 +226,7 @@ return 503 and do not return fake text. The implemented compatibility facade is:
   failures.
 
 Runtime state is stored in the separate
-`IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, schema version 2, WAL, `busy_timeout=10000`, `BEGIN IMMEDIATE` transactions, strict JSON parsing and startup `PRAGMA integrity_check` through
+`IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`, schema version 3, WAL, `busy_timeout=10000`, `BEGIN IMMEDIATE` transactions, strict JSON parsing and startup `PRAGMA integrity_check` through
 the shared Node SQLite helper. It is not the Python
 `agent_sessions.sqlite3`, is not double-written, and keeps durable non-terminal task records for explicit cross-process recovery; malformed JSON, integrity failure or unsupported future schema fails closed
 rather than returning a fake final. `persist=true` records original messages, checkpoints and runtime events; a
@@ -974,6 +974,16 @@ fixture/offline/no-network with `IVYEA_AGENT_EXTERNAL_ENABLED=0`,
 `IVYEA_MCP_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and
 `LISTING_PUBLISH_EXECUTION_ENABLED=false`; it does not claim real sidecar logs or
 complete IvyeaAgent parity.
+
+## Phase 31 Node-local console metadata
+
+Phase 31 adds a bounded offline console compatibility facade without reading or copying the Python `console_sessions.sqlite3` index. The Node runtime reuses schema version 3 of `IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`: `runtime_sessions.meta_json` stores console metadata, `runtime_messages` stores validated imports, `runtime_interrupts` maps permission approvals, and the new owner-scoped `runtime_console_presets` table stores presets with `(name, owner)` upsert semantics. No second console database, indexer, worker, stream registry, process controller, shell bridge or sidecar probe is added.
+
+Node handles `GET /v1/console/agent`, session list/create/import/patch/delete, approval pending/history and preset list/save/delete. Session list supports bounded owner/workspace/source/search/pagination filters; import IDs and messages are validated and repeated deterministic imports replace the existing local session. Workspace values are display-only labels and never bind filesystem paths. Pending approvals use `status=pending` and exact principal scope, while per-session history retains resolved and expired/timeout records. Millisecond RuntimeStore timestamps are converted to seconds for the Python/frontend contract.
+
+Successful responses explicitly carry `runtime=node-native`, `source=node_fixture`, `provenance.source=runtime_store`, `fixture_only=true` and `external_transport=false`; console title/preview, approval payload fields and preset text are redacted and bounded. The fixture agent brief's `ready` means only that the local fixture provider is healthy. The real IvyeaAgent registry, Python console index, agent auth/transport, filesystem workspace binding and external approvals remain delegated or `503 sidecar_required`; `complete=false` and `not_complete=true` remain unchanged.
+
+Phase 31 is fixture/mock/offline/no-network only. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated sidecar. `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false`, ERP listing evidence `candidate_only_preview`, and no real provider/Feishu/SIF/Amazon/LingXing/ERP/MCP/SellerSprite/Shell/desktop transport are required.
 
 ## Original deployment path
 

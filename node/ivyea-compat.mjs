@@ -42,6 +42,8 @@ const IVYEA_RUNTIME_NATIVE_ROUTES = Object.freeze([
   "/v1/chat", "/v1/chat/stream", "/v1/chat/sessions", "/v1/chat/sessions/:session_id", "/v1/chat/sessions/:session_id/live",
   "/v1/chat/sessions/:session_id/checkpoint", "/v1/chat/permissions/pending", "/v1/chat/questions/pending", "/v1/chat/permission",
   "/v1/chat/question", "/v1/chat/cancel", "/v1/chat/resume", "/v1/chat/inject", "/v1/chat/rewind", "/v1/chat/branch",
+  "/v1/console/agent", "/v1/console/sessions", "/v1/console/sessions/:session_id", "/v1/console/sessions/import",
+  "/v1/console/approvals/pending", "/v1/console/sessions/:session_id/approvals", "/v1/console/presets", "/v1/console/presets/:name",
   "/v1/model/providers", "/v1/model/providers/:provider_id/models", "/v1/model/status", "/v1/model/health", "/v1/model/configure (settings local; effects delegated by default)",
   "/v1/retrieval/status|embeddings|search|sync", "/v1/knowledge/* (local parsed/governance subset)", "/v1/memory/* (local owner/session subset)",
   "/v1/skills*", "/v1/files*", "/v1/system/service/status|health|config|logs",
@@ -52,7 +54,7 @@ const IVYEA_RUNTIME_NATIVE_ROUTES = Object.freeze([
   "/v1/desktop/capabilities|status|plan", "/v1/windows/capabilities|status|plan",
 ]);
 const IVYEA_RUNTIME_FIXTURE_ROUTES = Object.freeze([
-  "/v1/chat* (when the provider is the built-in fixture)", "/v1/mcp/tools|tools/call|rpc (registered fixture tools only)",
+  "/v1/chat* (when the provider is the built-in fixture)", "/v1/console/* (Node-local RuntimeStore metadata and fixture provider brief)", "/v1/mcp/tools|tools/call|rpc (registered fixture tools only)",
   "/v1/retrieval/*", "/v1/knowledge/*", "/v1/memory/*", "/v1/skills*", "/v1/files*",
   "/v1/jobs and /v1/automations (registered fixture adapters only)",
   "/v1/media/files|media/process/jobs (bounded local fixture inspection only)",
@@ -160,6 +162,16 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
       real_provider_transport: false,
       external_mcp: false,
       business_writes: false,
+      console_agent_brief: true,
+      console_session_metadata: true,
+      console_session_import: true,
+      console_session_delete: true,
+      console_approvals: true,
+      console_approvals_runtime_interrupts: true,
+      console_presets: true,
+      console_preset_owner_scope: true,
+      console_external_index: false,
+      console_sidecar_index: false,
     },
     boundaries: {
       background_jobs: {
@@ -199,6 +211,22 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
         sidecar_probe: false,
         sidecar_required: true,
         external_network: false,
+      },
+      console: {
+        runtime: "node-native",
+        source: "node_fixture",
+        provenance: "runtime_store",
+        fixture_only: true,
+        agent_brief: "fixture_provider_health",
+        session_metadata: "RuntimeStore.runtime_sessions.meta_json",
+        approvals: "RuntimeStore.runtime_interrupts.permission",
+        presets: "RuntimeStore.runtime_console_presets",
+        owner_scope: "principal_owner",
+        admin_visibility: "runtime_session_owner_scoped",
+        external_index: false,
+        fastapi_index: "sidecar_required_data_gap",
+        external_transport: false,
+        redaction: true,
       },
     },
   };
@@ -807,6 +835,9 @@ export class IvyeaCompatibilityService {
       desktop_capabilities: true, desktop_status: true, desktop_plan_only: true,
       service_status: true, service_health: true, service_config_check: true, service_logs: true,
       service_logs_source: "node_compat_audit", service_logs_principal_scope: true, service_logs_session_filter: true,
+      console_agent_brief: true, console_session_metadata: true, console_session_import: true,
+      console_approvals: true, console_presets: true, console_owner_scope: true,
+      console_external_index: false, console_sidecar_index: false,
       service_control: false,
       auth_status: false, auth_flows: false, feishu_config_status: true, feishu_configure: false,
       feishu_config_status_only: true, feishu_external_transport: false, feishu_oauth: false,
@@ -873,7 +904,7 @@ export class IvyeaCompatibilityService {
         runtime_fixture_only: runtimeCompatibility.routes.fixture_only,
         native: [
           ...runtimeCompatibility.routes.native,
-          "/v1/files", "/v1/skills", "/v1/console/sessions/:session_id/files", "/v1/console/files|import|metadata|text|raw", "/v1/console/workspaces (fixture-only)",
+          "/v1/files", "/v1/skills", "/v1/console/agent|sessions|approvals|presets (RuntimeStore fixture metadata)", "/v1/console/sessions/:session_id/files", "/v1/console/files|import|metadata|text|raw", "/v1/console/workspaces (fixture-only)",
           "/v1/agent/files opaque aliases", "/v1/chat/sessions/:session_id/files", "/v1/media/*", "/v1/windows/* (status-only aliases)",
         ],
         fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard|optimizer/runs|auto/config|auto/runs|help|review/providers|operate/op-types", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources|list|:job_id", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
@@ -1376,6 +1407,10 @@ export class IvyeaCompatibilityService {
     return [{ name: "默认工作区", path: "", builtin: true }, ...rows.map((row) => ({ name: String(row.name), path: "", builtin: false }))];
   }
 
+  consoleWorkspaces(principal) {
+    return this._workspaceList(principal);
+  }
+
   _workspaceCreate(principal, body) {
     if (!isObject(body)) throw new CompatibilityError(422, "request body must be an object", "invalid_body");
     const { path: requestedPath, ...safeFields } = body;
@@ -1476,6 +1511,8 @@ export class IvyeaCompatibilityService {
       ["/v1/files", ["GET", "POST"]], ["/v1/files/upload", ["POST"]], ["/v1/files/import", ["POST"]],
       ["/v1/files/extract", ["POST"]], ["/v1/files/cleanup", ["POST"]],
       ["/v1/console/files", ["GET", "POST"]], ["/v1/console/files/import", ["POST"]],
+      ["/v1/console/agent", ["GET"]], ["/v1/console/sessions", ["GET", "POST"]], ["/v1/console/sessions/import", ["POST"]],
+      ["/v1/console/approvals/pending", ["GET"]], ["/v1/console/presets", ["GET", "POST"]],
       ["/v1/console/workspaces", ["GET", "POST"]], ["/v1/agent/files", ["GET", "POST"]],
       ["/v1/agent/files/import", ["POST"]], ["/v1/agent/workspaces", ["GET", "POST"]],
       ["/v1/system/service/status", ["GET"]], ["/v1/system/service/health", ["GET"]],
@@ -1493,6 +1530,10 @@ export class IvyeaCompatibilityService {
     if (consoleFileMatch && !exact.has(pathname)) allowed = consoleFileMatch[0].endsWith("/text") || consoleFileMatch[0].endsWith("/raw") || consoleFileMatch[0].endsWith("/download") || consoleFileMatch[0].endsWith("/metadata") ? ["GET"] : ["GET", "DELETE"];
     const workspaceMatch = pathname.match(/^\/v1\/(?:console|agent)\/workspaces\/[^/]+$/);
     if (workspaceMatch) allowed = ["DELETE"];
+    const consoleSessionMetadataMatch = pathname.match(/^\/v1\/console\/sessions\/[^/]+(?:\/approvals)?$/);
+    if (consoleSessionMetadataMatch && !exact.has(pathname)) allowed = pathname.endsWith("/approvals") ? ["GET"] : ["PATCH", "DELETE"];
+    const consolePresetMatch = pathname.match(/^\/v1\/console\/presets\/[^/]+$/);
+    if (consolePresetMatch) allowed = ["DELETE"];
     const serviceMatch = pathname.match(/^\/v1\/system\/service\/(?:start|stop|restart|autostart)$/);
     if (serviceMatch) allowed = ["POST"];
     const logsMatch = pathname === "/v1/system/service/logs";

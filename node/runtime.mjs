@@ -95,6 +95,11 @@ const ASIN_MAX = 80;
 const SKILL_MAX = 200;
 const MODEL_MAX = 200;
 const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled", "restart_failed", "recovered"]);
+const CONSOLE_SOURCES = new Set(["console", "assistant", "brain", "cli"]);
+const CONSOLE_IMPORT_SOURCES = new Set(["assistant", "brain"]);
+const CONSOLE_APPROVALS = new Set(["none", "remote", "auto"]);
+const CONSOLE_METADATA_MAX = 120;
+const CONSOLE_IMPORT_MAX_BYTES = 25 * 1024 * 1024;
 
 function principalOwner(principal) {
   return String(principal?.email || principal?.id || "anonymous");
@@ -110,6 +115,11 @@ function isAdmin(principal) {
 
 function safeJson(value, fallback = {}) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : fallback;
+}
+
+function consoleRedactText(value, max = CONSOLE_METADATA_MAX) {
+  const redacted = String(redactValue(redactText(String(value ?? ""))) || "");
+  return redacted.slice(0, max);
 }
 
 function isPlainObject(value) {
@@ -708,17 +718,334 @@ export class RuntimeService {
     return session;
   }
 
+  _consoleWorkspaceValue(value, field = "workspace") {
+    if (value === null || value === undefined) return "";
+    if (typeof value !== "string" || value.length > CONSOLE_METADATA_MAX) {
+      throw new RuntimeHttpError(422, `${field} must be a string of at most ${CONSOLE_METADATA_MAX} characters`, `invalid_${field}`);
+    }
+    if (/[\\/]/.test(value)) throw new RuntimeHttpError(422, `${field} must be a workspace name, not a filesystem path`, "workspace_path_not_allowed");
+    return consoleRedactText(value);
+  }
+
+  _consoleMetadata(body, { sourceDefault = "console", imported = false } = {}) {
+    const metadata = { runtime: "node-native", persist: body?.persist !== false };
+    if (body && hasOwn(body, "title")) {
+      if (body.title !== null && (typeof body.title !== "string" || body.title.length > CONSOLE_METADATA_MAX)) {
+        throw new RuntimeHttpError(422, `title must be a string of at most ${CONSOLE_METADATA_MAX} characters`, "invalid_title");
+      }
+      metadata.title = consoleRedactText(body.title || "");
+    }
+    if (body && hasOwn(body, "workspace")) metadata.workspace = this._consoleWorkspaceValue(body.workspace);
+    const source = body && hasOwn(body, "source") ? body.source : sourceDefault;
+    if (typeof source !== "string" || !CONSOLE_SOURCES.has(source)) throw new RuntimeHttpError(422, "invalid source", "invalid_source");
+    metadata.source = source;
+    if (imported) metadata.imported = true;
+    return metadata;
+  }
+
+  _consoleSessionRunning(sessionId) {
+    if (this.live.get(sessionId)?.running) return true;
+    return this.store.listTasks(sessionId, { limit: 100 }).some((task) => ["queued", "running", "live", "waiting", "recovering"].includes(task.status));
+  }
+
+  _consoleSessionRow(session) {
+    const messages = this.store.listMessages(session.id, { limit: 500 });
+    const firstUser = messages.find((message) => message.role === "user");
+    const rawPreview = String(firstUser?.content || "");
+    const meta = safeJson(session.meta, {});
+    const preview = consoleRedactText(rawPreview, 160);
+    const title = consoleRedactText(meta.title || preview || session.id, CONSOLE_METADATA_MAX);
+    const source = CONSOLE_SOURCES.has(String(meta.source || "")) ? String(meta.source) : "";
+    return {
+      id: session.id,
+      title,
+      preview,
+      turns: messages.filter((message) => message.role === "user").length,
+      updated: Math.floor(Math.max(0, Number(session.updated || 0)) / 1000),
+      workspace: this._consoleWorkspaceValue(meta.workspace || ""),
+      owner: consoleRedactText(session.owner, 240),
+      source,
+      indexed: true,
+      cwd: "",
+      running: this._consoleSessionRunning(session.id),
+    };
+  }
+
+  _consoleRows(principal, { workspace = "", source = "", q = "", offset = 0, limit = 60 } = {}) {
+    const rows = this.store.listSessions({ owner: isAdmin(principal) ? "" : principalOwner(principal), limit: 500 })
+      .map((session) => this._consoleSessionRow(session))
+      .filter((row) => (!workspace || row.workspace === workspace) && (!source || row.source === source));
+    const needle = String(q || "").trim().toLocaleLowerCase();
+    const filtered = needle
+      ? rows.filter((row) => [row.title, row.preview].some((value) => String(value || "").toLocaleLowerCase().includes(needle)))
+      : rows;
+    filtered.sort((a, b) => Number(b.updated || 0) - Number(a.updated || 0));
+    const total = filtered.length;
+    const page = filtered.slice(offset, offset + limit);
+    const counts = new Map();
+    for (const row of filtered) {
+      const key = row.workspace || "默认工作区";
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const workspaces = (this.compat?.consoleWorkspaces?.(principal) || [{ name: "默认工作区", path: "", builtin: true }])
+      .map((row) => ({ ...row, count: counts.get(row.name) || 0 }));
+    return { page, total, workspaces, hasMore: offset + page.length < total };
+  }
+
+  _consoleAgent(request, response, principal) {
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const sessionId = String(url.searchParams.get("session_id") || "");
+    if (sessionId) this._assertAccess(sessionId, principal);
+    const health = publicProviderHealth(this.provider);
+    const chip = health.model || "fixture-chat";
+    writeJson(response, 200, {
+      ok: true,
+      agent: "ivyea",
+      label: "IvyeaAgent",
+      chip,
+      display: `IvyeaAgent · ${chip}`,
+      per_turn_model: true,
+      ready: Boolean(health.available),
+      source: "node_fixture",
+      fixture_only: true,
+      real_ivyea_agent: false,
+      external_transport: false,
+      sidecar_required: true,
+      data_gap: "FastAPI IvyeaAgent registry and console index are not read by Node",
+      provenance: { runtime: "node-native", source: "fixture_provider_health", external_network: false },
+    });
+    return true;
+  }
+
+  _consoleApprovalRow(row) {
+    const payload = safeJson(row.payload, {});
+    const result = safeJson(row.response, {});
+    let decision = "";
+    if (row.status === "expired" || result.reason === "expired") decision = "timeout";
+    else if (result.reason === "cancelled") decision = "abort";
+    else if (typeof result.choice === "string") decision = result.choice;
+    else if (typeof result.decision === "string") decision = result.decision;
+    return {
+      request_id: row.request_id,
+      session_id: row.session_id,
+      principal: consoleRedactText(row.owner, 240),
+      title: consoleRedactText(payload.title || "", 300),
+      op_type: consoleRedactText(payload.op_type || "", 80),
+      decision,
+      status: row.status,
+      requested_at: Math.floor(Number(row.created || 0) / 1000),
+      decided_at: row.resolved_at ? Math.floor(Number(row.resolved_at) / 1000) : 0,
+    };
+  }
+
+  _consoleApprovals(principal, sessionId = "", { pendingOnly = false } = {}) {
+    let owner = isAdmin(principal) ? "" : principalOwner(principal);
+    if (sessionId) {
+      const session = this._assertAccess(sessionId, principal);
+      owner = session.owner;
+    }
+    return this.store.listInterrupts({ owner, kind: "permission", status: pendingOnly ? "pending" : "" }).map((row) => this._consoleApprovalRow(row))
+      .filter((row) => !sessionId || row.session_id === sessionId);
+  }
+
+  _consolePresetView(row) {
+    return {
+      name: consoleRedactText(row.name, 120),
+      skill: consoleRedactText(row.skill, 200),
+      approval: CONSOLE_APPROVALS.has(row.approval) ? row.approval : "none",
+      workspace: this._consoleWorkspaceValue(row.workspace || ""),
+      system: consoleRedactText(row.system, 4000),
+      note: consoleRedactText(row.note, 500),
+      created: Math.floor(Number(row.created || 0) / 1000),
+      updated: Math.floor(Number(row.updated || row.created || 0) / 1000),
+    };
+  }
+
+  _consoleUnknownFields(body, allowed) {
+    for (const key of Object.keys(body || {})) {
+      if (!allowed.has(key)) throw new RuntimeHttpError(422, `unsupported console field: ${key}`, "unknown_console_field");
+    }
+  }
+
+  async _consoleImport(request, response, principal) {
+    const body = await readJson(request, CONSOLE_IMPORT_MAX_BYTES);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    this._consoleUnknownFields(body, new Set(["source", "sessions"]));
+    const source = body.source === undefined ? "assistant" : body.source;
+    if (typeof source !== "string" || !CONSOLE_IMPORT_SOURCES.has(source)) throw new RuntimeHttpError(422, "source must be assistant or brain", "invalid_source");
+    const sessions = body.sessions === undefined ? [] : body.sessions;
+    if (!Array.isArray(sessions) || sessions.length > 100) throw new RuntimeHttpError(422, "sessions must contain at most 100 items", "invalid_sessions");
+    const owner = principalOwner(principal);
+    const imported = [];
+    let skipped = 0;
+    for (const item of sessions) {
+      if (!isPlainObject(item)) throw new RuntimeHttpError(422, "invalid imported session", "invalid_sessions");
+      this._consoleUnknownFields(item, new Set(["id", "created", "messages"]));
+      if (typeof item.id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(item.id)) throw new RuntimeHttpError(422, "invalid imported session id", "invalid_session_id");
+      const created = item.created === undefined ? 0 : item.created;
+      if (typeof created !== "number" || !Number.isFinite(created) || created < 0) throw new RuntimeHttpError(422, "invalid imported session created time", "invalid_created");
+      const messages = item.messages === undefined ? [] : item.messages;
+      if (!Array.isArray(messages) || messages.length > 200) throw new RuntimeHttpError(422, "messages must contain at most 200 items", "invalid_messages");
+      const normalized = messages.map((message) => {
+        if (!isPlainObject(message)) throw new RuntimeHttpError(422, "invalid imported message", "invalid_messages");
+        this._consoleUnknownFields(message, new Set(["role", "content"]));
+        if (!["user", "assistant"].includes(message.role)) throw new RuntimeHttpError(422, "invalid imported message role", "invalid_messages");
+        if (typeof message.content !== "string" || message.content.length < 1 || message.content.length > 100000) throw new RuntimeHttpError(422, "invalid imported message content", "invalid_messages");
+        return { role: message.role, content: message.content, created: created > 0 ? Math.floor(created * 1000) : Date.now() };
+      });
+      if (!normalized.length) { skipped += 1; continue; }
+      const sessionId = `imp-${source}-${item.id}`;
+      const existing = this.store.getSession(sessionId);
+      if (existing && existing.owner !== owner) {
+        if (!isAdmin(principal)) this._assertAccess(sessionId, principal);
+        throw new RuntimeHttpError(409, "import id belongs to another owner", "import_owner_conflict");
+      }
+      if (existing) {
+        this.store.updateSessionMeta(sessionId, { source, imported: true, runtime: "node-native" });
+      } else {
+        this.store.createSession({ id: sessionId, owner, meta: { source, imported: true, runtime: "node-native", persist: true } });
+      }
+      this.store.replaceMessages(sessionId, normalized);
+      imported.push(sessionId);
+    }
+    writeJson(response, 200, {
+      ok: true, imported, count: imported.length, skipped,
+      runtime: "node-native", source: "node_fixture",
+      provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true, external_transport: false },
+      data_gap: "IvyeaAgent console index remains on the FastAPI sidecar",
+    });
+    return true;
+  }
+
+  async _consolePatch(request, response, principal, sessionId) {
+    const session = this._assertAccess(sessionId, principal);
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    this._consoleUnknownFields(body, new Set(["title", "workspace"]));
+    const patch = {};
+    if (hasOwn(body, "title")) {
+      if (body.title !== null && (typeof body.title !== "string" || body.title.length > CONSOLE_METADATA_MAX)) throw new RuntimeHttpError(422, "title must be at most 120 characters", "invalid_title");
+      patch.title = consoleRedactText(body.title || "");
+    }
+    if (hasOwn(body, "workspace")) patch.workspace = this._consoleWorkspaceValue(body.workspace);
+    const updated = Object.keys(patch).length ? this.store.updateSessionMeta(session.id, patch) : session;
+    writeJson(response, 200, {
+      ok: true, session_id: session.id, session: this._consoleSessionRow(updated), runtime: "node-native",
+      source: "node_fixture", provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true },
+    });
+    return true;
+  }
+
+  _consoleDelete(request, response, principal, sessionId) {
+    this._assertAccess(sessionId, principal);
+    const active = [...this.tasks.values()].filter((task) => task.sessionId === sessionId);
+    for (const task of active) task.controller.abort();
+    const deleted = this.store.deleteSession(sessionId);
+    this.live.end(sessionId);
+    writeJson(response, deleted ? 200 : 404, {
+      ok: deleted, deleted: deleted ? sessionId : "", runtime: "node-native", source: "node_fixture",
+      provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true },
+    });
+    return true;
+  }
+
+  async _consolePresetSave(request, response, principal) {
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    this._consoleUnknownFields(body, new Set(["name", "skill", "approval", "workspace", "system", "note"]));
+    if (typeof body.name !== "string" || body.name.length < 1 || body.name.length > 120) throw new RuntimeHttpError(422, "name must be 1..120 characters", "invalid_name");
+    for (const [key, max] of [["skill", 200], ["system", 4000], ["note", 500]]) {
+      if (body[key] !== undefined && (typeof body[key] !== "string" || body[key].length > max)) throw new RuntimeHttpError(422, `${key} is invalid`, `invalid_${key}`);
+    }
+    const approval = body.approval === undefined ? "none" : body.approval;
+    if (typeof approval !== "string" || !CONSOLE_APPROVALS.has(approval)) throw new RuntimeHttpError(422, "approval must be none, remote, or auto", "invalid_approval");
+    const row = this.store.upsertConsolePreset({
+      name: consoleRedactText(body.name, 120), owner: principalOwner(principal), skill: consoleRedactText(body.skill || "", 200),
+      approval, workspace: this._consoleWorkspaceValue(body.workspace || ""), system: consoleRedactText(body.system || "", 4000), note: consoleRedactText(body.note || "", 500),
+    });
+    writeJson(response, 200, { ok: true, preset: this._consolePresetView(row), runtime: "node-native", source: "node_fixture", provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true } });
+    return true;
+  }
+
+  _consolePresetDelete(request, response, principal, name) {
+    if (!name || name.length > 120) throw new RuntimeHttpError(422, "invalid preset name", "invalid_name");
+    const deleted = this.store.deleteConsolePreset(name, principalOwner(principal));
+    writeJson(response, deleted ? 200 : 404, { ok: deleted, deleted: deleted ? name : "", runtime: "node-native", source: "node_fixture" });
+    return true;
+  }
+
+  _consolePresetList(response, principal) {
+    const presets = this.store.listConsolePresets({ owner: principalOwner(principal), limit: 500 }).map((row) => this._consolePresetView(row));
+    writeJson(response, 200, { ok: true, presets, runtime: "node-native", source: "node_fixture", provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true }, data_gap: "FastAPI console presets are not read by Node" });
+    return true;
+  }
+
+  _consoleSessionList(request, response, principal) {
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const rawLimit = url.searchParams.get("limit") || "60";
+    const rawOffset = url.searchParams.get("offset") || "0";
+    if (!/^\d+$/.test(rawLimit) || !/^\d+$/.test(rawOffset)) throw new RuntimeHttpError(422, "limit and offset must be non-negative integers", "invalid_pagination");
+    const limit = Math.max(1, Math.min(Number.parseInt(rawLimit, 10), 500));
+    const offset = Math.min(Number.parseInt(rawOffset, 10), 100000);
+    const workspace = this._consoleWorkspaceValue(url.searchParams.get("workspace") || "");
+    const source = url.searchParams.get("source") || "";
+    if (source && !CONSOLE_SOURCES.has(source)) throw new RuntimeHttpError(422, "invalid source", "invalid_source");
+    const q = String(url.searchParams.get("q") || "").slice(0, 500);
+    const result = this._consoleRows(principal, { workspace, source, q, offset, limit });
+    const health = publicProviderHealth(this.provider);
+    writeJson(response, 200, {
+      ok: true, sessions: result.page, agent_available: Boolean(health.available), total: result.total, offset, has_more: result.hasMore,
+      workspaces: result.workspaces, runtime: "node-native", source: "node_fixture",
+      provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true, external_transport: false },
+      data_gap: "FastAPI shared IvyeaAgent console index is not read by Node",
+    });
+    return true;
+  }
+
+  async _consoleCreateSession(request, response, principal) {
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    this._consoleUnknownFields(body, new Set(["title", "workspace", "source", "message", "persist"]));
+    validateBoolean(body, "persist");
+    if (hasOwn(body, "message") && (typeof body.message !== "string" || body.message.length > 2_000)) {
+      throw new RuntimeHttpError(422, "message must be at most 2000 characters", "invalid_message");
+    }
+    const metadata = this._consoleMetadata(body, { sourceDefault: "console" });
+    const health = publicProviderHealth(this.provider);
+    const session = this.store.createSession({
+      id: randomUUID(), owner: principalOwner(principal), provider: health.provider || "", model: health.model || "", meta: metadata,
+    });
+    if (body.message) this.store.addMessage(session.id, { role: "user", content: body.message });
+    const current = this.store.getSession(session.id);
+    writeJson(response, 200, {
+      ok: true, session_id: session.id, session: this._consoleSessionRow(current), runtime: "node-native", source: "node_fixture",
+      provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true, external_transport: false },
+      data_gap: "FastAPI shared IvyeaAgent console index is not read by Node",
+    });
+    return true;
+  }
+
   _createOrGetSession(body, principal) {
     const requested = String(body.session_id || "").trim();
     if (requested && !SESSION_RE.test(requested)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
     if (requested) return this._assertAccess(requested, principal);
     const health = publicProviderHealth(this.provider);
+    const metadata = this._consoleMetadata({
+      persist: body.persist !== false,
+      source: body.source || "console",
+      ...(typeof body.title === "string" ? { title: body.title.slice(0, CONSOLE_METADATA_MAX) } : {}),
+    });
+    // Chat workspaces may be resolved by callers before reaching this facade. Only
+    // keep a safe display name here; never bind a filesystem path into metadata.
+    if (typeof body.workspace === "string" && body.workspace.length <= CONSOLE_METADATA_MAX && !/[\\/]/.test(body.workspace)) {
+      metadata.workspace = this._consoleWorkspaceValue(body.workspace);
+    }
     return this.store.createSession({
       id: randomUUID(),
       owner: principalOwner(principal),
       provider: health.provider || "",
       model: health.model || "",
-      meta: { persist: body.persist !== false, runtime: "node-native" },
+      meta: metadata,
     });
   }
 
@@ -745,6 +1072,10 @@ export class RuntimeService {
   }
 
   _publish(sessionId, event, data = {}, turnId = "", taskId = "") {
+    // A delete aborts in-flight work before removing its durable session. The
+    // cancellation continuation may still publish on the next microtask; once
+    // the session is gone, there is no durable or live destination left.
+    if (!this.store.getSession(sessionId)) return null;
     const payload = safeJson(data);
     if (turnId && !hasOwn(payload, "turn_id")) payload.turn_id = turnId;
     const state = taskId ? this.tasks.get(taskId) : [...this.tasks.values()].find((item) => item.sessionId === sessionId);
@@ -3159,6 +3490,41 @@ export class RuntimeService {
       // mutation, including native knowledge and memory writes.
       if (["POST", "PUT", "PATCH", "DELETE"].includes(String(request.method || "").toUpperCase())) this.authService?.ensureOrigin(request);
       if (this.compat && await this.compat.handle({ request, response, pathname, principal })) return true;
+      if (pathname === "/v1/console/agent" && request.method === "GET") return this._consoleAgent(request, response, principal);
+      if (pathname === "/v1/console/sessions" && request.method === "GET") return this._consoleSessionList(request, response, principal);
+      if (pathname === "/v1/console/sessions" && request.method === "POST") return await this._consoleCreateSession(request, response, principal);
+      if (pathname === "/v1/console/sessions/import" && request.method === "POST") return await this._consoleImport(request, response, principal);
+      if (pathname === "/v1/console/approvals/pending" && request.method === "GET") {
+        writeJson(response, 200, {
+          ok: true, approvals: this._consoleApprovals(principal, "", { pendingOnly: true }), runtime: "node-native", source: "node_fixture",
+          provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true, external_transport: false },
+          data_gap: "FastAPI IvyeaAgent approval index is not read by Node",
+        });
+        return true;
+      }
+      const consoleSessionMatch = pathname.match(/^\/v1\/console\/sessions\/([^/]+)(?:\/(approvals))?$/);
+      if (consoleSessionMatch) {
+        let sessionId;
+        try { sessionId = decodeURIComponent(consoleSessionMatch[1]); } catch { throw new RuntimeHttpError(400, "invalid session_id", "invalid_session_id"); }
+        if (consoleSessionMatch[2] === "approvals" && request.method === "GET") {
+          writeJson(response, 200, {
+            ok: true, approvals: this._consoleApprovals(principal, sessionId), runtime: "node-native", source: "node_fixture",
+            provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true, external_transport: false },
+          });
+          return true;
+        }
+        if (!consoleSessionMatch[2] && request.method === "PATCH") return await this._consolePatch(request, response, principal, sessionId);
+        if (!consoleSessionMatch[2] && request.method === "DELETE") return this._consoleDelete(request, response, principal, sessionId);
+      }
+      if (pathname === "/v1/console/presets" && request.method === "GET") return this._consolePresetList(response, principal);
+      if (pathname === "/v1/console/presets" && request.method === "POST") return await this._consolePresetSave(request, response, principal);
+      const consolePresetMatch = pathname.match(/^\/v1\/console\/presets\/([^/]+)$/);
+      if (consolePresetMatch && request.method === "DELETE") {
+        let name;
+        try { name = decodeURIComponent(consolePresetMatch[1]); } catch { throw new RuntimeHttpError(400, "invalid preset name", "invalid_name"); }
+        if (/[\\/]/.test(name)) throw new RuntimeHttpError(422, "invalid preset name", "invalid_name");
+        return this._consolePresetDelete(request, response, principal, name);
+      }
       if (await this._desktopRoute(request, response, pathname)) return true;
       if (pathname.startsWith("/v1/media/")) {
         const handled = await this._mediaRoute(request, response, principal, pathname);
@@ -3636,7 +4002,9 @@ export class RuntimeService {
   async _createSession(request, response, principal) {
     const body = await readJson(request);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
-    const session = this.store.createSession({ owner: principalOwner(principal), meta: { title: String(body.title || "").slice(0, 200) } });
+    const title = typeof body.title === "string" ? body.title.slice(0, CONSOLE_METADATA_MAX) : "";
+    const metadata = this._consoleMetadata({ title, source: body.source || "console", persist: true });
+    const session = this.store.createSession({ owner: principalOwner(principal), meta: metadata });
     if (body.message) {
       if (typeof body.message !== "string" || body.message.length > 2000) throw new RuntimeHttpError(422, "invalid message", "invalid_message");
       this.store.addMessage(session.id, { role: "user", content: body.message });

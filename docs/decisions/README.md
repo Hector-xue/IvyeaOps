@@ -138,6 +138,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0117](./0117-node-phase-twenty-eight-runtime-lifecycle-compatibility.md) | Node Phase 28 IvyeaAgent v1 runtime lifecycle、durable SSE/tool-loop 与 fixture-only sidecar boundary | 2026-12-20 |
 | [0118](./0118-node-phase-twenty-nine-media-export-background-metadata.md) | Node Phase 29 媒体、导出、后台生命周期共享兼容元数据与 desktop plan-only 边界 | 2026-12-20 |
 | [0119](./0119-node-phase-thirty-local-service-diagnostics-boundary.md) | Node Phase 30 复用 mcp_audit 的 principal/session-scoped 本地 service diagnostics，sidecar 日志与进程控制继续 delegated | 2026-12-20 |
+| [0120](./0120-node-phase-thirty-one-console-compatibility-boundary.md) | Node Phase 31 RuntimeStore console metadata、approval history、owner-scoped presets 与 Python console index sidecar boundary | 2026-12-20 |
 
 ## 模板
 
