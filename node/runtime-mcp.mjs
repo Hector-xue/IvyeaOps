@@ -184,6 +184,7 @@ function hasWritePermission(principal) {
 }
 
 function principalKey(principal) {
+  if (typeof principal === "string") return text(principal, 200) || "anonymous";
   return text(principal?.email || principal?.id || "anonymous", 200) || "anonymous";
 }
 
@@ -519,7 +520,10 @@ export class RuntimeMcpRegistry {
   }
 
   auditLog(options = {}) {
-    return this.store ? this.store.listAudit(options) : [];
+    if (!this.store) return [];
+    const scoped = { ...options };
+    if (options && Object.hasOwn(options, "principal")) scoped.principal = principalKey(options.principal);
+    return this.store.listAudit(scoped);
   }
 
   close() {

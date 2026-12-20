@@ -562,6 +562,33 @@ Phase 29 不创建第二套生命周期或持久化抽象。`/v1/jobs` 继续复
 
 后台 job 的 durable store 记录 definition/run/attempt/event/audit，支持 owner/tenant/session scope、scoped idempotency、lease claim/heartbeat、过期 lease recovery、progress、SSE `events?from=N` replay、cancel、resume、timeout、retry 和 terminal state。Phase 29 测试通过模拟过期 worker lease 验证 `orphaned` recovery 后的 resume；外部 adapter 默认关闭，即使设置 `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED` 也不会注册未迁移的业务 transport 或绕过审批。
 
+## Node Phase 30 本地 service diagnostics
+
+Phase 30 不新增配置项。`GET /v1/system/service/logs` 复用
+`IVYEA_OPS_DATA_DIR/ivyea_mcp.sqlite3` 中既有的 `mcp_audit`，通过
+`RuntimeMcpRegistry.auditLog` 读取当前登录 principal 的本地兼容审计；它不是
+FastAPI/IvyeaAgent 的日志读取器，也不会探测 sidecar 的端口、读取其文件或报告其
+进程状态。服务状态里的 `health_scope` 是 `node_runtime`，`sidecar_health` 固定为
+`not_probed`，`sidecar_probe=false`。
+
+`lines` 缺省为 `80`，只接受十进制数字并限制在 `1..500`；`session_id` 可以来自
+查询参数或 `x-ivyea-session`，且只能过滤当前 principal 自己的 session。返回同时保留
+Python consumer 需要的 `logs.lines` 与 `logs.limit`，并提供 `logs.entries`；条目只含
+受限的 ID、时间、session、task、tool、action、status 和二次脱敏后的 detail，detail
+最多 4096 字节，响应不返回 principal。响应标记
+`source=node_compat_audit`、`provenance.source=mcp_audit`、
+`sidecar_logs_available=false`、`sidecar_probe=false`、`plan_only=true` 和
+`fail_closed=true`，因此运维界面不能把这组数据显示成真实 sidecar 日志。
+
+`POST /v1/system/service/start|stop|restart|autostart` 仍返回 `501`、
+`error=sidecar_required`、`executed=false`，不会调用 shell、systemd、PowerShell、
+child process 或网络。日志审计按 principal/session 做服务端过滤，不能通过猜测
+session ID 读取其他用户；secret/password/token/api key 等字段在持久化和响应前都
+继续经过 redaction。真实 IvyeaAgent service control、日志、auth/OAuth、provider/data
+transport、Feishu/SIF、Amazon/LingXing/ERP 和业务写入仍需保留 FastAPI sidecar，
+`complete=false`、SellerSprite disabled、Listing publish disabled 和 ERP
+`candidate_only_preview` 不变。
+
 媒体 process API 只接受已经上传且与当前 owner/tenant/exact session 匹配的 UUID opaque `file_id`，操作固定为 `inspect`；path、URL、command、shell、raw content/base64 和本地文件选择器继续拒绝。native inspect 仍受既有 MIME/扩展名、realpath/root/symlink、0600、配额、速率、TTL、redaction 和 Range 约束，文本 preview 有界，图片只返回 header metadata。原生 export 只允许 `csv`、`json`、`md`、`markdown`、`html`，产物 metadata 与下载继续走 `media_exports.sqlite3` 和 owner/tenant/session scope，敏感字段不进入 artifact；重复 scoped idempotency key 只 replay 同一 job/artifact。
 
 `xlsx`、`pdf`、`pptx`、`psd`、`deliverable`、`brief`、Office/PDF/PSD parsing、ffmpeg audio/video、thumbnail/Chrome rendering 不由 Node 标准库伪造，统一是 `delegated` + `error=sidecar_required` + `delegation=fastapi_sidecar` 或明确 503。desktop/Windows 只返回 capabilities/status/plan，固定 `plan_only=true`、`executed=false`、`fail_closed=true`、`child_process=false`、`shell=false`、`powershell=false`、`browser=false`、`external_network=false`；不会启动本地命令、桌面应用、updater 或浏览器。部署仍须保留 `Dockerfile.fastapi`、`docker-compose.yml`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 authenticated sidecar；SellerSprite、Listing publish、LingXing/Amazon/ERP/Feishu/SIF real transport 与写入安全边界保持关闭或 candidate-only。

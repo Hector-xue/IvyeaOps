@@ -139,6 +139,7 @@ export class McpStore {
         );
         CREATE INDEX IF NOT EXISTS mcp_calls_tool_idx ON mcp_calls(tool_name, updated_at DESC);
         CREATE INDEX IF NOT EXISTS mcp_audit_session_idx ON mcp_audit(session_id, id DESC);
+        CREATE INDEX IF NOT EXISTS mcp_audit_principal_idx ON mcp_audit(principal_key, id DESC);
       `);
       const schemaRow = db.prepare("SELECT value FROM mcp_meta WHERE key='schema_version'").get();
       const storedVersion = Number(schemaRow?.value || 0);
@@ -266,12 +267,21 @@ export class McpStore {
     return { id: Number(row.lastInsertRowid), created: Date.now(), action: String(action || "call"), status: String(status || "ok") };
   }
 
-  listAudit({ sessionId = "", limit = 100 } = {}) {
+  listAudit({ principal = "", sessionId = "", limit = 100 } = {}) {
     const db = this._database();
     const safeLimit = Math.max(1, Math.min(Number.parseInt(limit, 10) || 100, 500));
-    const rows = sessionId
-      ? db.prepare("SELECT * FROM mcp_audit WHERE session_id=? ORDER BY id DESC LIMIT ?").all(safeId(sessionId), safeLimit)
-      : db.prepare("SELECT * FROM mcp_audit ORDER BY id DESC LIMIT ?").all(safeLimit);
+    const clauses = [];
+    const params = [];
+    if (principal) {
+      clauses.push("principal_key=?");
+      params.push(safeId(principal));
+    }
+    if (sessionId) {
+      clauses.push("session_id=?");
+      params.push(safeId(sessionId));
+    }
+    const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
+    const rows = db.prepare(`SELECT * FROM mcp_audit${where} ORDER BY id DESC LIMIT ?`).all(...params, safeLimit);
     return rows.map((row) => ({
       id: Number(row.id), created: Number(row.created_at || 0), principal: String(row.principal_key || ""),
       session_id: String(row.session_id || ""), task_id: String(row.task_id || ""), tool: String(row.tool_name || ""),

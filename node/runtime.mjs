@@ -462,6 +462,7 @@ export class RuntimeService {
         home: Boolean(this.phase23Fixtures?.homeEnabled),
       },
       audit: (event) => this.mcp?.audit?.(event),
+      auditLog: (options = {}) => this.mcp?.auditLog?.(options) || [],
     });
     this.tasks = new Map();
     this.waiters = new Map();

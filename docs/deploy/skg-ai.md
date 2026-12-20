@@ -945,6 +945,36 @@ XLSX, PDF, PPTX, PSD, `deliverable`, `brief`, Office/PDF/PSD parsing, ffmpeg aud
 
 Phase 29 verification is fixture/offline/no-network only. It sets `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and `LISTING_PUBLISH_EXECUTION_ENABLED=false`; it does not start IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browsers, shells, desktop services or production endpoints.
 
+## Phase 30 local service diagnostics
+
+Phase 30 adds a read-only local diagnostics facade at
+`GET /v1/system/service/logs`. It reuses the existing Node
+`ivyea_mcp.sqlite3` `mcp_audit` table through `RuntimeMcpRegistry.auditLog`; it does
+not create a log database, tail a file, contact the FastAPI sidecar, probe a port,
+or execute a process. The response is scoped to the exact authenticated principal,
+with an optional same-principal `session_id` filter. `lines` defaults to `80` and is
+bounded to `1..500`; the response retains `logs.lines`/`logs.limit` for the Python
+consumer and adds bounded, redacted `logs.entries`.
+
+This is a Node compatibility diagnostic, not the IvyeAgent/FastAPI service log. Its
+metadata says `source=node_compat_audit`, `sidecar_logs_available=false`,
+`sidecar_probe=false`, `plan_only=true` and `fail_closed=true`; the public entries
+never include the principal and details are redacted and capped before returning.
+`/v1/system/service/status` reports only `node_runtime` health and keeps
+`sidecar_health=not_probed`. `POST` service `start`, `stop`, `restart` and
+`autostart` remain `501 sidecar_required` with `executed=false`, and no shell,
+systemd, PowerShell, child process, browser or external network operation is
+introduced by this phase.
+
+No new environment variable is required. Deployments must still preserve the
+FastAPI sidecar path, `Dockerfile.fastapi`, `docker-compose.yml`,
+`server/requirements.txt`, IvyeaAgent compatibility dependencies and a persistent
+`IVYEA_OPS_DATA_DIR` if local diagnostics should survive restart. The phase remains
+fixture/offline/no-network with `IVYEA_AGENT_EXTERNAL_ENABLED=0`,
+`IVYEA_MCP_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and
+`LISTING_PUBLISH_EXECUTION_ENABLED=false`; it does not claim real sidecar logs or
+complete IvyeaAgent parity.
+
 ## Original deployment path
 
 ```bash

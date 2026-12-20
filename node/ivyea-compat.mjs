@@ -17,6 +17,7 @@ import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDatabase, transaction } from "./sqlite.mjs";
 import { loadSettings } from "./config.mjs";
+import { redactValue } from "./runtime-mcp.mjs";
 import { SETTINGS_EFFECTS_SCHEMA_VERSION, settingsEffectCapabilities } from "./settings-side-effects.mjs";
 
 export const IVYEA_COMPATIBILITY_VERSION = "15.0.0";
@@ -120,6 +121,12 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
       mcp_idempotency: true,
       mcp_retry: true,
       mcp_audit: true,
+      service_diagnostics: true,
+      service_logs: true,
+      service_logs_source: "node_compat_audit",
+      service_logs_principal_scope: true,
+      service_logs_session_filter: true,
+      service_logs_sidecar: false,
       local_model_catalog: true,
       local_retrieval: true,
       local_knowledge: true,
@@ -178,6 +185,18 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
         plan_only: true,
         executed: false,
         fail_closed: true,
+        sidecar_required: true,
+        external_network: false,
+      },
+      service_diagnostics: {
+        runtime: "node-native",
+        source: "mcp_audit",
+        fixture_only: true,
+        principal_scope: "exact_principal",
+        session_filter: "same_principal_only",
+        redaction: true,
+        sidecar_logs: false,
+        sidecar_probe: false,
         sidecar_required: true,
         external_network: false,
       },
@@ -589,7 +608,7 @@ function cleanRow(row) {
 }
 
 export class IvyeaCompatibilityService {
-  constructor({ dataDir, safety = {}, insightFixtureEnabled = false, resultFixtureEnabled = false, phase23FixtureCapabilities = {}, audit } = {}) {
+  constructor({ dataDir, safety = {}, insightFixtureEnabled = false, resultFixtureEnabled = false, phase23FixtureCapabilities = {}, audit, auditLog } = {}) {
     this.dataDir = resolve(String(dataDir || join(process.cwd(), "data")));
     this.filesRoot = join(this.dataDir, "ivyea-compat-files");
     mkdirSync(this.dataDir, { recursive: true, mode: 0o700 });
@@ -611,6 +630,7 @@ export class IvyeaCompatibilityService {
       home: Boolean(phase23FixtureCapabilities.home),
     };
     this.audit = typeof audit === "function" ? audit : null;
+    this.auditLog = typeof auditLog === "function" ? auditLog : null;
     this.rates = new Map();
     this.startedAt = Date.now();
     this.closed = false;
@@ -699,9 +719,9 @@ export class IvyeaCompatibilityService {
     }));
   }
 
-  _audit(principal, action, target = "", detail = {}, status = "ok") {
+  _audit(principal, action, target = "", detail = {}, status = "ok", sessionId = "") {
     try {
-      this.audit?.({ principal, action: `compat.${action}`, toolName: target, status, detail });
+      this.audit?.({ principal, sessionId, action: `compat.${action}`, toolName: target, status, detail });
     } catch {
       // Audit failures do not change the compatibility response.
     }
@@ -785,7 +805,9 @@ export class IvyeaCompatibilityService {
       media_file_processing_input: "scoped_opaque_file_id_only", media_file_processing_result_archive: this.resultFixtureEnabled,
       native_exports_csv_json_markdown_html: true, delegated_exports_xlsx_pdf_pptx_psd: true,
       desktop_capabilities: true, desktop_status: true, desktop_plan_only: true,
-      service_status: true, service_health: true, service_config_check: true, service_control: false,
+      service_status: true, service_health: true, service_config_check: true, service_logs: true,
+      service_logs_source: "node_compat_audit", service_logs_principal_scope: true, service_logs_session_filter: true,
+      service_control: false,
       auth_status: false, auth_flows: false, feishu_config_status: true, feishu_configure: false,
       feishu_config_status_only: true, feishu_external_transport: false, feishu_oauth: false,
       sif_config_status: true, sif_configure: false, sif_status_only: true, sif_external_transport: false, sif_oauth: false,
@@ -867,14 +889,76 @@ export class IvyeaCompatibilityService {
       ok: true, runtime: "node-native", service: "ivyea-agent", status: "sidecar_required", available: false,
       configured: Boolean(String(settings.ivyea_agent_url || "").trim()), managed: false, running: false,
       plan_only: true, fail_closed: true, executed: false, sidecar_required: true,
+      health_scope: "node_runtime",
+      sidecar_health: "not_probed",
+      sidecar_probe: false,
       local_runtime: { pid: process.pid, uptime_ms: Math.max(0, Date.now() - this.startedAt), node: process.version },
       controls: { start: false, stop: false, restart: false, autostart: false, reason: "Node compatibility facade cannot control processes" },
       safety: { child_process: false, systemctl: false, shell: false, external_network: false },
     };
   }
 
-  _servicePlan(action, principal, body = {}) {
-    this._audit(principal, `service_${action}`, "ivyea-agent", { requested: Object.keys(body || {}).filter((key) => !/(token|secret|password|key)/i.test(key)) }, "sidecar_required");
+  _serviceLogs(principal, request) {
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    const rawLines = url.searchParams.get("lines");
+    let lines = 80;
+    if (rawLines !== null) {
+      const normalized = rawLines.trim();
+      if (!/^\d+$/.test(normalized)) throw new CompatibilityError(422, "lines must be a positive integer", "invalid_lines");
+      lines = Math.max(1, Math.min(Number.parseInt(normalized, 10), 500));
+    }
+    const rawSession = url.searchParams.get("session_id");
+    const sessionId = rawSession === null ? sessionFrom(request) : text(rawSession, 160);
+    if (!SESSION_RE.test(sessionId)) throw new CompatibilityError(422, "invalid session_id", "invalid_session_id");
+    const rows = this.auditLog ? this.auditLog({ principal, sessionId, limit: lines }) : [];
+    const entries = (Array.isArray(rows) ? rows : []).map((row) => {
+      const safeEntry = {
+        id: Number(row?.id || 0),
+        created: Number(row?.created || 0),
+        session_id: text(row?.session_id, 160),
+        task_id: text(row?.task_id, 160),
+        tool: text(row?.tool, 160),
+        action: text(row?.action, 160),
+        status: text(row?.status, 80),
+        detail: redactValue(row?.detail || {}),
+      };
+      try {
+        if (Buffer.byteLength(JSON.stringify(safeEntry.detail), "utf8") > 4096) safeEntry.detail = { redacted: true, truncated: true };
+      } catch {
+        safeEntry.detail = { redacted: true, unavailable: true };
+      }
+      return safeEntry;
+    });
+    const linesOutput = entries.map((entry) => {
+      const stamp = Number.isFinite(entry.created) && entry.created > 0 ? new Date(entry.created).toISOString() : "unknown-time";
+      return `${stamp} ${entry.action || "audit"} ${entry.status || "ok"}${entry.tool ? ` ${entry.tool}` : ""}`
+        .replace(/[\r\n\t]+/g, " ").slice(0, 512);
+    });
+    return {
+      ok: true,
+      runtime: "node-native",
+      service: "ivyea-agent",
+      status: "sidecar_required",
+      available: false,
+      logs: { lines: linesOutput, limit: lines, returned: entries.length, entries, source: "node_compat_audit", redacted: true },
+      source: "node_compat_audit",
+      provenance: {
+        runtime: "node-native", source: "mcp_audit", fixture_only: true, external_transport: false,
+        sidecar_logs_available: false, sidecar_probe: false,
+        scope: { principal: "current_principal", session_id: sessionId || "all_current_principal_sessions" },
+      },
+      sidecar_required: true,
+      sidecar_logs_available: false,
+      sidecar_probe: false,
+      plan_only: true,
+      fail_closed: true,
+      executed: false,
+    };
+  }
+
+  _servicePlan(action, principal, body = {}, request = { headers: {} }) {
+    const sessionId = sessionFrom(request, body);
+    this._audit(principal, `service_${action}`, "ivyea-agent", { requested: Object.keys(body || {}).filter((key) => !/(token|secret|password|key)/i.test(key)) }, "sidecar_required", sessionId);
     return {
       ok: false, runtime: "node-native", action, executed: false, plan_only: true, fail_closed: true,
       sidecar_required: true, error: "sidecar_required", boundary: "fastapi_sidecar",
@@ -1504,9 +1588,9 @@ export class IvyeaCompatibilityService {
     if (pathname === "/v1/system/service/config" && request.method === "GET") { this._json(response, 200, { ok: true, runtime: "node-native", checks: [{ name: "node_runtime", ok: true }, { name: "fastapi_sidecar", ok: false, status: "not_probed" }], sidecar_required: true, fail_closed: true }); return true; }
     const serviceMatch = pathname.match(/^\/v1\/system\/service\/(start|stop|restart|autostart|logs)$/);
     if (serviceMatch) {
-      if (serviceMatch[1] === "logs" && request.method === "GET") { this._json(response, 200, { ok: true, runtime: "node-native", logs: [], status: "sidecar_required", sidecar_required: true }); return true; }
+      if (serviceMatch[1] === "logs" && request.method === "GET") { this._json(response, 200, this._serviceLogs(principal, request)); return true; }
       if (request.method !== "POST") throw new CompatibilityError(405, "Method Not Allowed", "method_not_allowed");
-      const body = safeJsonBody(await readRequest(request)); this._json(response, 501, this._servicePlan(serviceMatch[1], principal, body)); return true;
+      const body = safeJsonBody(await readRequest(request)); this._json(response, 501, this._servicePlan(serviceMatch[1], principal, body, request)); return true;
     }
     if (pathname === "/v1/auth" && request.method === "GET") {
       if (!isAdmin(principal)) throw new CompatibilityError(403, "administrator permission is required", "admin_required");

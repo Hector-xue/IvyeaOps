@@ -1373,3 +1373,52 @@ Phase 29 is intentionally incomplete. It does not migrate real IvyeaAgent auth/O
 The Phase 29 implementation was committed locally as `b204c45588e2b08135e86b64edc32fa93db72c65` in the existing workspace and branch. Before this report amendment, the existing fork ref `refs/heads/kiki905436-gif/mullet` was synchronized through the authenticated Git Database API with remote parent `8afec23bbbf3ddaa8f6b841cf61b297050fd66fe`, remote base tree `16659d2e515ba0b05a798c537bfa5a649c14d263`, new tree `838e78d71fe56a7077911a0a7fb2ea2c95045f3b`, and sync commit `ce61f4fc78aa1405969bc5e579766e1dd80d71ed`; the ref update used `force=false`.
 
 The immediate upstream `Hector-xue/IvyeaOps` PR #187 readback was `state=open`, base `main` at `dfe7db0cb946934bc67c99d6dd198d1cde3da888`, head `kiki905436-gif/mullet` in `kiki905436-gif/IvyeaOps` at `ce61f4fc78aa1405969bc5e579766e1dd80d71ed`, `mergeable=true`, `mergeable_state=unstable`, and `statusCheckRollup=null`. The commit status API returned `state=pending`, `statuses=[]`, `total_count=0`; the check-runs API returned `total_count=0` with no runs; and `gh pr checks` reported no checks. No pull, ordinary push, force-push, new branch or new PR was used. The report amendment is synchronized afterward through the same existing ref using its latest remote head/tree and `force=false`; the post-amendment ref readback is part of the completion handoff. The FastAPI sidecar, `complete=false`, `not_complete=true`, `SELLERSPRITE_BROWSER_ENABLED=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false` and ERP `candidate_only_preview` boundary remain unchanged.
+
+## Phase 30 local service diagnostics and sidecar boundary
+
+Phase 30 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, the existing `kiki905436-gif/mullet` branch and PR #187. No worker, workspace, branch or PR was created. The Phase 29 Node implementation, Python `service_logs()` consumer, `ivyea_agent_service.py` urllib bridge, complete FastAPI `ivyea_agent` routes, IvyeaAgent backend adapter and existing runtime/MCP audit persistence were re-read before editing; the FastAPI sidecar path, `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeaAgent compatibility dependencies remain intact.
+
+### Phase 30 implementation
+
+- `node/ivyea-compat.mjs` adds the bounded local service diagnostics facade to shared health/bootstrap/manifest compatibility metadata. `GET /v1/system/service/logs` reads the existing `ivyea_mcp.sqlite3` `mcp_audit` rows through `RuntimeMcpRegistry.auditLog`; it does not tail FastAPI logs, probe a sidecar, start a process or call shell/systemd/PowerShell/network APIs.
+- `node/runtime-mcp-store.mjs` reuses the existing audit table and adds a principal index plus combined principal/session filtering. `node/runtime-mcp.mjs` normalizes a principal object or string before applying that filter, so the public route cannot widen a session query outside the current principal.
+- Service diagnostics apply exact current-principal scope, with an optional `session_id` filter only within that principal. `lines` defaults to `80` and accepts decimal input clamped to `1..500`; malformed values return `422 invalid_lines`, malformed sessions return `422 invalid_session_id`, public entries omit principal, `detail` is redacted and capped at `4096` bytes, and human-readable `logs.lines` values are capped at `512` characters.
+- The response preserves the Python consumer's `logs.lines` and `logs.limit` shape and adds bounded structured `logs.entries`; metadata is explicit: `source=node_compat_audit`, `provenance.source=mcp_audit`, `sidecar_logs_available=false`, `sidecar_probe=false`, `plan_only=true`, `fail_closed=true` and `executed=false`. Service status reports only `health_scope=node_runtime`, `sidecar_health=not_probed` and `sidecar_probe=false`; start/stop/restart/autostart remain `501 sidecar_required` and audit their requested session without persisting sensitive values.
+- `node/phase30.test.mjs` adds two focused HTTP/security contracts covering shared metadata, principal/session isolation, redaction, bounds, method guards and the no-process-control boundary. `node/phase30-process-probe.mjs` uses isolated child processes to write, replay and scope audit diagnostics across a fresh Node process and an empty data directory; `package.json` registers the test and probe in `test`, `lint`, `test:process` and `test:phase30`.
+- `README.md`, `CHANGELOG.md`, `docs/CONFIG.md`, `docs/deploy/skg-ai.md`, `docs/decisions/README.md` and ADR-0119 document the local-only source, operational shape, security bounds and retained delegation. No new diagnostics database, log tailer, worker, stream registry, process controller or shell bridge was introduced.
+
+### Phase 30 compatibility matrix
+
+| Surface | Phase 30 status | Contract and boundary |
+|---|---|---|
+| `GET /v1/system/service/logs` | `native` / `fixture-only` | Reads persisted local `mcp_audit` through the existing MCP registry; exact principal scope, same-principal session narrowing, bounded lines/entries and redaction. |
+| `logs.lines`, `logs.limit`, `logs.entries` | `native` compatibility shape | `logs.lines` remains a bounded human-readable array, `logs.limit` is the clamped request limit and `logs.entries` carries safe structured rows without principal. |
+| `/v1/system/service/status`, `/health` | `native` metadata only | Reports Node runtime health and `sidecar_health=not_probed`; it does not claim FastAPI/IvyeAgent health or make a probe. |
+| `/v1/system/service/start|stop|restart|autostart` | `delegated` / `501 sidecar_required` | Plan-only response and redacted local audit; no child process, shell, systemd, PowerShell, browser or network execution. |
+| FastAPI/IvyeAgent service logs and real process control | `delegated` / `sidecar_required` | Node diagnostics are explicitly not sidecar logs; real service lifecycle remains on the retained FastAPI sidecar. |
+| Real providers, MCP, Feishu/SIF, Amazon/LingXing/ERP, SellerSprite and business writes | `disabled` / `delegated` / `fail-closed` | Phase 30 makes no external transport or business write. `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false` and ERP `candidate_only_preview` remain enforced. |
+
+### Phase 30 verification and limitations
+
+All Phase 30 focused and process checks used temporary data directories, deterministic fixture auth/provider wiring, localhost HTTP and isolated child processes. The runtime environment set `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and `LISTING_PUBLISH_EXECUTION_ENABLED=false`; no real IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, shell, desktop service or production endpoint was contacted.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase30` | Passed; focused HTTP/security contracts `2/2`, followed by `phase30-process-probe: passed`; a fresh process replayed principal-scoped local diagnostics and an isolated data directory stayed empty. |
+| `pnpm test` | Passed on the final rerun; full Node suite `161/161`, with `0` failures, skips or cancellations. The earlier Phase 19 short-export cancellation race did not reproduce on rerun; no Phase 19 code was changed. |
+| `pnpm run test:process` | Passed; all registered runtime, knowledge, MCP, business and Phase 12-30 isolated process probes passed, including the Phase 30 fresh-process replay probe. |
+| `pnpm run lint` | Passed; all registered Node `--check` syntax checks, including Phase 30 files, passed. |
+| `pnpm run typecheck` | Passed after the production build restored `client/node_modules`; the first attempt accurately failed because this workspace lacked TypeScript standard libraries and the implicit `katex`/`trusted-types` type directories. |
+| `pnpm build` | Passed; `npm --prefix client ci --ignore-scripts` and the Vite production build completed. Existing npm unknown-config warnings, stale Browserslist data, dynamic/static import warnings, chunks over 500 kB and dependency audit `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`) remain. |
+| `python3 -m compileall -q server` | Passed; the retained Python/FastAPI sidecar source compiled without errors. |
+| `git diff --check` | Passed before the final report amendment; it is rerun after this report edit and before commit. |
+| Explicit localhost health/bootstrap/manifest/process probe | Passed through `pnpm run test:phase30` and `pnpm run test:process`; `/v1/health`, `/v1/system/bootstrap`, `/v1/manifest`, service status/logs, process-control 501, metadata, replay and isolated data-root behavior were checked over ephemeral localhost servers. |
+| `/Users/lijiashuo/projects/IvyeaOps` source tree | Passed; the source checkout remains clean on `main`. |
+| Python tests, Docker and browser E2E | Environment limitations remain: Python 3.14 has no `pytest` module; the Docker daemon `/v1.54/info` returns HTTP `500`; the browser harness cannot spawn `google-chrome` (`ENOENT`) despite the macOS app being installed. These checks are not claimed as passed. |
+| GitHub checks | Read back after the final Git Database synchronization below; no missing or pending check is presented as CI success. |
+
+Phase 30 is intentionally bounded and does not migrate real IvyeAgent auth/OAuth/service control, FastAPI log streams, provider/data-source transports, CLI/PTY, Office/PDF/PSD/audio/video conversion, desktop execution, Feishu/SIF, Amazon/LingXing/ERP, SellerSprite or business writes. Issue 138 remains In progress with `complete=false` and `not_complete=true`; this phase does not mark it Done.
+
+### Phase 30 GitHub synchronization readback
+
+The local implementation commit and final Git Database synchronization readback are recorded here after the report amendment is committed. The existing fork ref `refs/heads/kiki905436-gif/mullet` will be updated only with the latest remote parent/tree and `force=false`; no pull, ordinary push, force-push, new branch or new PR is used. PR #187 remains the only PR for this work.
