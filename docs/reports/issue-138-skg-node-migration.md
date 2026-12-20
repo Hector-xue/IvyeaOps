@@ -765,9 +765,9 @@ Phase 17 继续沿用同一 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` �
 
 ### Phase 17 提交与 PR 状态
 
-- Phase 17 implementation、tests 和文档的本地提交为 `68eaad0476a6a940679863febb36e6347ce7e80c`，随后报告状态提交为 `341102baa3255ebae015def4c20da899f439e18b`，均位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；工作区在提交后保持 clean，未创建新的工作区、分支或 PR。
-- 普通 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`；没有 pull 或 force push。沿用既有 authenticated Git Database API fallback，以远端旧 head `ff59d8b48cbf87f564ef37db19c6e6b8b83c3be4` 为 parent、`force=false` 创建了同一 Phase 17 工作树的远端 implementation commit `8ae68f0374445ec53ab383c5c1bdf8962e41422b`，随后以该远端 commit 为 parent、`force=false` 同步了报告状态 commit `3c337922cf7ac8b6e5e6b8c2dbb67e68500927ea`；最终 `refs/heads/kiki905436-gif/mullet` 已回读为 `3c337922cf7ac8b6e5e6b8c2dbb67e68500927ea`。
-- API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，当前 head SHA 为 `3c337922cf7ac8b6e5e6b8c2dbb67e68500927ea`。`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过；没有创建重复 PR，完整 IvyeaAgent/全量 Node.js 迁移仍未完成。
+- Phase 17 implementation、tests 和文档的本地提交为 `68eaad0476a6a940679863febb36e6347ce7e80c`，位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；随后仅有报告状态记录提交，工作区在最终提交后保持 clean，未创建新的工作区、分支或 PR。
+- 普通 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`；没有 pull 或 force push。沿用既有 authenticated Git Database API fallback，以远端旧 head `ff59d8b48cbf87f564ef37db19c6e6b8b83c3be4` 为 parent、`force=false` 创建了同一 Phase 17 工作树的远端 implementation commit `8ae68f0374445ec53ab383c5c1bdf8962e41422b`，并以同样的 `force=false` API parent/tree 更新继续同步后续报告状态；最终 ref 由 API 直接回读确认，始终是 `refs/heads/kiki905436-gif/mullet`，没有覆盖远端历史。
+- 最终 API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`。`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过；没有创建重复 PR，完整 IvyeaAgent/全量 Node.js 迁移仍未完成。
 
 ## Phase 12 提交与 PR 状态
 
