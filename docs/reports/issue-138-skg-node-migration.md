@@ -1322,3 +1322,48 @@ All Phase 27 focused/process/localhost checks used temporary data directories, d
 | GitHub checks | Not reported: `gh pr checks 187 --repo Hector-xue/IvyeaOps` returned `no checks reported on the 'kiki905436-gif/mullet' branch`; PR API `statusCheckRollup=[]`. |
 
 Phase 27 keeps the migration intentionally incomplete. The implementation overlay was synchronized to the existing `kiki905436-gif/IvyeaOps` head repository through the Git Database API with remote parent `f7935390ae774976b61966b398ef99e2cb338fe2`, remote base tree `0abb685d2e4f27cac13bcb97b8ad4ff639ad69c1`, `force=false`, and no pull, force-push, new branch or new PR. The resulting implementation sync commit was `e227bce7639fece06c27ec6ecbd7a7ffd51b403d` with tree `94e1f73055cc8ff9774f0aa00dc9198294fea025`; immediate PR #187 readback was `OPEN`, base `main`, head `kiki905436-gif/mullet`, `MERGEABLE` with `UNSTABLE` merge state and `statusCheckRollup=[]`. The report records the implementation overlay readback; the final ref readback after carrying this report amendment is also reported in the completion handoff. Issue 138 remains not Done; `complete=false` and `not_complete=true` remain required until all real transports, writes and remaining IvyeaAgent paths have an equivalent verified Node implementation.
+
+## Phase 29 media/export/background lifecycle and shared compatibility metadata
+
+Phase 29 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, existing `kiki905436-gif/mullet` branch and PR #187. No worker, workspace, branch or PR was created. Before editing, the Phase 28 runtime, Python IvyeaAgent bridge/backend/router contracts, existing media/export/job/desktop services and Phase 25 process tests were rechecked. The implementation remains a bounded fixture/offline slice and preserves `complete=false`, `not_complete=true`, the FastAPI sidecar, `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeaAgent compatibility dependencies.
+
+### Phase 29 implementation
+
+- `node/ivyea-compat.mjs` now registers the actual health/bootstrap/manifest route families for `/v1/jobs`, `/v1/automations`, `/v1/media/*`, `/v1/media/process/jobs`, `/v1/exports*`, `/v1/desktop/*` and `/v1/windows/*`. It exposes shared capabilities for job lifecycle, SSE replay, cancellation/resume, expired-lease recovery, owner/session scope, fixture-only media inspection, native export formats/artifacts and plan-only desktop compatibility. `boundaries.background_jobs`, `boundaries.media_exports` and `boundaries.desktop` state the durable stores, opaque IDs, delegated formats, `external_transport=false`, `plan_only=true`, `executed=false`, `fail_closed=true` and `sidecar_required=true`.
+- Existing `BackgroundJobService`, `MediaExportService`, `ResultArchiveService`, `RuntimeService` and `DesktopCompatibilityService` remain the only lifecycle/storage facades. No second persistence, provider, SSE registry or process-execution abstraction was added. `export.native` and `media.file.process` continue to use the existing durable job store and media artifact root.
+- `node/phase29.test.mjs` adds four HTTP contract/security tests using fixture auth, `FixtureProvider`, temporary data directories and disabled external flags. They verify health/bootstrap/manifest consistency, native JSON artifact creation/download/redaction, scoped idempotency replay, queued/started/progress/final SSE replay, foreign owner/session rejection, opaque file/path rejection, expired lease recovery to orphaned then resume, media inspect/cancel/isolation, explicit PDF `503 sidecar_required`, and plan-only desktop metadata without token leakage.
+- `node/phase29-process-probe.mjs` uses isolated write/replay/empty child processes. It verifies media and native export jobs/artifact metadata, generic job listing, event replay, redacted downloads and compatibility metadata survive a fresh process, while another data directory remains empty. `package.json` registers Phase 29 in `test`, `lint`, `test:process` and `test:phase29`.
+
+### Phase 29 compatibility matrix
+
+| Surface | Phase 29 status | Contract and boundary |
+|---|---|---|
+| `/v1/jobs`, `/v1/automations` | `native` / `fixture-only` | Existing `background_jobs.sqlite3` supports scoped definitions/runs/attempts/events/audit, idempotency, lease/heartbeat, stale-run recovery, progress, durable SSE replay, cancel/resume and terminal states. Only registered fixture adapters execute locally. |
+| `/v1/media/files`, `/v1/media/process/jobs` | `native` / `fixture-only` | Opaque UUID `file_id`, owner/tenant/exact-session scope, `inspect` only, bounded redacted text and image-header metadata, path/URL/shell/raw-content rejection, existing quotas/TTL/root/symlink checks and durable job replay. |
+| `/v1/exports/jobs`, native artifact routes | `native` / `fixture-only` | Existing media export store produces scoped redacted artifacts for `csv`, `json`, `md`, `markdown` and `html`; job progress, idempotency, cancel/resume, SSE replay and range/download metadata remain durable. |
+| XLSX/PDF/PPTX/PSD/deliverable/brief and Office/media conversion | `delegated` / `sidecar_required` | Node never fabricates Office/PDF/PSD/audio/video output or parser results; unsupported native formats return explicit 503-compatible sidecar metadata. |
+| `/v1/desktop/*`, `/v1/windows/*` | `native` metadata / `plan_only` | Capabilities/status/plan expose safe availability metadata only; `executed=false`, `fail_closed=true`, child process/shell/PowerShell/browser/updater/external network all false. |
+| Real providers, IvyeaAgent, MCP, Feishu/SIF, Amazon/LingXing/ERP and business writes | `delegated` / `disabled` / `fail-closed` | No external transport is called. Existing sidecar routes and explicit error/data-gap metadata remain required. SellerSprite and Listing publish stay disabled; ERP evidence is `candidate_only_preview`. |
+
+### Phase 29 verification and limitations
+
+All Phase 29 focused and process checks use temporary directories, deterministic fixture providers/adapters, localhost HTTP and isolated Node child processes. The probes set `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and `LISTING_PUBLISH_EXECUTION_ENABLED=false`; no real IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, shell, desktop service or production endpoint is contacted.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase29` | Passed; focused HTTP contracts `4/4`, followed by `phase29-process-probe: passed; durable media/export jobs replayed across fresh processes and isolated dataDir remained empty`. |
+| `pnpm test` | Passed; full Node suite `159/159`, with `0` failures, skips or cancellations. |
+| `pnpm run test:process` | Passed; all registered runtime/knowledge/MCP/business/Phase 12-29 isolated process probes passed, including the Phase 29 three-child probe. |
+| `pnpm run lint` | Passed; all registered Node `--check` syntax checks, including Phase 29 files, passed. |
+| `pnpm run typecheck` | Passed; client `tsc -b --noEmit`. |
+| `pnpm build` | Passed; `npm --prefix client ci --ignore-scripts` and Vite production build completed. Existing npm unknown-config warnings, stale Browserslist data, dynamic/static import warnings, chunks over 500 kB and dependency audit `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`) remain. |
+| `python3 -m compileall -q server` | Passed; Python sidecar source compiled without errors. |
+| `git diff --check` | Passed after implementation and documentation edits. |
+| localhost health/bootstrap/manifest/process probes | Passed through Phase 29 focused/probe suite; shared metadata, route registry, native artifact lifecycle, redaction, owner/session scope, expired-lease recovery, cancel/resume, SSE replay, delegated PDF and plan-only desktop flags were checked over localhost/temp data. |
+| `/Users/lijiashuo/projects/IvyeaOps` source tree | Passed; remains clean on `main`. |
+| `python3 -m pytest` | Not passed: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`. |
+| Docker | Not passed: Docker CLI `29.3.1` reached the client but `/v1.54/info` returned HTTP `500 Internal Server Error` from `/Users/lijiashuo/.docker/run/docker.sock`. |
+| Browser E2E | Not passed: `HARNESS_PORT=5299 node e2e/capabilities-sources.mjs` failed with `Error: spawn google-chrome ENOENT`; `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` exists and reports `159.0.8154.113`, but the harness requires the unavailable `google-chrome` binary. |
+| GitHub checks | To be recorded after final Git Database synchronization; no CI success will be claimed without reported runs. |
+
+Phase 29 is intentionally incomplete. It does not migrate real IvyeaAgent auth/OAuth/service control, provider/data-source transports, CLI/PTY, Office/PDF/PSD/audio/video conversion, desktop execution, Feishu/SIF, Amazon/LingXing/ERP, SellerSprite or business writes. The final section will record the local commit, Git Database sync parent/tree/commit, PR #187 head/tree/status/check-runs readback and the exact environment limitations. Issue 138 remains In progress and is not Done.

@@ -556,6 +556,16 @@ Runtime SSE 事件至少覆盖 `start`、`live_begin`、`token`、`text`、`meta
 
 Phase 28 仍不接管真实 IvyeaAgent bridge、OAuth/subscription auth、model synchronization、remote knowledge/retrieval、service process control、PTY/CLI/media/desktop、Feishu/SIF/Amazon/LingXing/ERP real transports、SellerSprite API/browser/storage/token 或 Listing publish。部署仍须保留 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent 兼容依赖和 authenticated `IVYEA_OPS_BACKEND_URL` sidecar；`SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false` 和 ERP `candidate_only_preview` 不变。
 
+## Node Phase 29 媒体、导出、后台恢复与 desktop compatibility
+
+Phase 29 不创建第二套生命周期或持久化抽象。`/v1/jobs` 继续复用 `background_jobs.sqlite3` 和 `BackgroundJobService`；`/v1/media/*`、`/v1/exports*` 继续复用 `MediaExportService`、`ResultArchiveService` 和现有 media export root；`/v1/desktop/*` 与 `/v1/windows/*` 继续复用 `DesktopCompatibilityService`。health、bootstrap 和 manifest 现在从同一份 compatibility registry 登记这些 route families、fixture-only 路径、sidecar-required 路径和 capabilities，固定 `complete=false`、`not_complete=true`、`background_job_external_transport=false`、`desktop_plan_only=true` 和 `desktop_execution=false`。
+
+后台 job 的 durable store 记录 definition/run/attempt/event/audit，支持 owner/tenant/session scope、scoped idempotency、lease claim/heartbeat、过期 lease recovery、progress、SSE `events?from=N` replay、cancel、resume、timeout、retry 和 terminal state。Phase 29 测试通过模拟过期 worker lease 验证 `orphaned` recovery 后的 resume；外部 adapter 默认关闭，即使设置 `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED` 也不会注册未迁移的业务 transport 或绕过审批。
+
+媒体 process API 只接受已经上传且与当前 owner/tenant/exact session 匹配的 UUID opaque `file_id`，操作固定为 `inspect`；path、URL、command、shell、raw content/base64 和本地文件选择器继续拒绝。native inspect 仍受既有 MIME/扩展名、realpath/root/symlink、0600、配额、速率、TTL、redaction 和 Range 约束，文本 preview 有界，图片只返回 header metadata。原生 export 只允许 `csv`、`json`、`md`、`markdown`、`html`，产物 metadata 与下载继续走 `media_exports.sqlite3` 和 owner/tenant/session scope，敏感字段不进入 artifact；重复 scoped idempotency key 只 replay 同一 job/artifact。
+
+`xlsx`、`pdf`、`pptx`、`psd`、`deliverable`、`brief`、Office/PDF/PSD parsing、ffmpeg audio/video、thumbnail/Chrome rendering 不由 Node 标准库伪造，统一是 `delegated` + `error=sidecar_required` + `delegation=fastapi_sidecar` 或明确 503。desktop/Windows 只返回 capabilities/status/plan，固定 `plan_only=true`、`executed=false`、`fail_closed=true`、`child_process=false`、`shell=false`、`powershell=false`、`browser=false`、`external_network=false`；不会启动本地命令、桌面应用、updater 或浏览器。部署仍须保留 `Dockerfile.fastapi`、`docker-compose.yml`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 authenticated sidecar；SellerSprite、Listing publish、LingXing/Amazon/ERP/Feishu/SIF real transport 与写入安全边界保持关闭或 candidate-only。
+
 ## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
 
 Phase 27 沿用既有 `BusinessReadonlyAdapter`、`FixtureReadonlyTransport` 和 `/v1` route registry，不创建第二套 transport、job/result/store 或生产 API client。只有 `createServer` / `RuntimeService` 显式注入 `businessFixtures`，或注入 `fixture=true` 且实现 `read()` 的 mock transport，Node 才会在本地处理新增业务只读契约；环境变量不会把真实 Amazon、领星、ERP、IvyeaAgent、Feishu、SIF、MCP 或 provider transport 打开。

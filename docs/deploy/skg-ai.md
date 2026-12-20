@@ -935,6 +935,16 @@ Keep `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent compatibility d
 
 Phase 28 verification uses temporary data directories, localhost HTTP and isolated child processes with `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and `LISTING_PUBLISH_EXECUTION_ENABLED=false`. It must not contact real agents, providers, MCP endpoints, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, browsers, shells or production services.
 
+## Phase 29 media/export/background and desktop compatibility
+
+Phase 29 registers the already implemented bounded surfaces in one shared compatibility registry. Health, bootstrap and manifest now agree on the native route families `/v1/jobs`, `/v1/media/*`, `/v1/exports*`, `/v1/desktop/*` and `/v1/windows/*`, the fixture-only media/export/background routes, and the sidecar-required execution routes. The Node server reuses `BackgroundJobService`, `MediaExportService`, `ResultArchiveService` and `DesktopCompatibilityService`; it does not add a second store, worker, stream registry or process execution layer.
+
+The offline deployment contract is deliberately narrow. Background jobs use `background_jobs.sqlite3` for scoped definitions/runs/attempts/events/audit, lease recovery, progress, cancel/resume, idempotency and `events?from=N` SSE replay. Media processing accepts only an existing owner/tenant/session-scoped opaque `file_id` and `operation=inspect`; native text/image inspection remains bounded and redacted. Native exports produce artifacts only for `csv`, `json`, `md`, `markdown` and `html`, with artifact metadata/download scope and redaction enforced by the existing media export store. The Phase 29 focused tests and isolated child-process probe use temporary data directories and verify job/artifact/event replay across fresh processes.
+
+XLSX, PDF, PPTX, PSD, `deliverable`, `brief`, Office/PDF/PSD parsing, ffmpeg audio/video, thumbnail/Chrome rendering, desktop execution, shell, PowerShell, browser, updater and child-process actions remain delegated or `503 sidecar_required`. `/v1/desktop/*` and `/v1/windows/*` are plan-only metadata routes with `plan_only=true`, `executed=false`, `fail_closed=true`, and all execution/network flags false. A real deployment must retain `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated FastAPI sidecar for these paths and for real provider/data-source/business operations. `complete=false`, `not_complete=true`, SellerSprite disabled, Listing publish disabled and ERP `candidate_only_preview` remain mandatory.
+
+Phase 29 verification is fixture/offline/no-network only. It sets `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and `LISTING_PUBLISH_EXECUTION_ENABLED=false`; it does not start IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browsers, shells, desktop services or production endpoints.
+
 ## Original deployment path
 
 ```bash
