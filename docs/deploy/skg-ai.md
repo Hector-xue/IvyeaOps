@@ -599,6 +599,16 @@ SellerSprite API proxy, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, no `product/p
 listing evidence only `candidate_only_preview`. Phase 15 tests and probes use temporary data and
 fixtures only; they do not contact external networks or production services.
 
+## Phase 16 native MCP transport and business tool registry
+
+Phase 16 adds a bounded native MCP transport boundary to the existing Node runtime. `POST /v1/mcp/rpc` speaks MCP JSON-RPC `2025-06-18` (`initialize`, `ping`, notifications, `tools/list`, and `tools/call`) and reports `ivyea-ops` server info. Stdio is a stream adapter over caller-supplied readable/writable streams; Streamable HTTP uses only an injected fixture `fetchImpl`; the parser accepts JSON, chunked SSE, and line-delimited JSON with bounded frame size/count. Node never reads `mcp.json`, starts an arbitrary stdio command, or silently reuses the FastAPI production MCP client.
+
+The default is fixture-only. Set `IVYEA_MCP_EXTERNAL_ENABLED=1` (or `true`, `yes`, `on`) only in a deliberately controlled deployment before registering an external transport; otherwise it returns `external_transport_disabled` and no network request is attempted. The registry extends the existing `ivyea_mcp.sqlite3` catalog with `builtin_fixture`/`trusted`/`untrusted` trust, `none`/`owner`/`owner_session` isolation, approval callbacks, schema validation, timeout, AbortSignal cancellation, bounded retry, global/per-principal concurrency limits, scoped idempotency replay and redacted durable audit.
+
+The native business registry exposes only read adapters for Amazon ASIN inspect/detail, LingXing status/accounts/datasets/read, inventory/profit, cockpit, Listing stores/product/type/ERP evidence/preview/capability and SellerSprite visible-DOM evidence. Adapters reuse the Phase 9/11 facades and preserve `query_id`, `provenance`, `data_gap`, `identity_mismatches`, `sidecar_required` and `candidate_only_preview`; missing fixtures are not presented as production data. Listing publish is not registered and `LISTING_PUBLISH_EXECUTION_ENABLED=false` remains fail-closed. SellerSprite remains `SELLERSPRITE_BROWSER_ENABLED=false` by default, with no Cookie/localStorage/sessionStorage/token access and no SellerSprite API proxy; real `/api/mcp`, IvyeaAgent ops-tools, external business transports and all writes remain FastAPI sidecar-owned.
+
+Phase 16 verification uses `node/phase16.test.mjs`, `node/phase16-process-probe.mjs`, `pnpm test`, `pnpm run lint`, `pnpm run test:process`, `pnpm run typecheck`, `pnpm build` and `python3 -m compileall -q server`. These tests use temporary data, injected fixtures and local child processes only; they do not contact real MCP, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite or production services. This is not a complete IvyeaAgent or full Node migration; retain `Dockerfile.fastapi`, Python requirements, IvyeaAgent dependencies and the sidecar for all delegated routes.
+
 ## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:

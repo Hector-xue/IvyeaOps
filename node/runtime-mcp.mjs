@@ -13,6 +13,9 @@ const SCHEMA_KEYS = new Set([
 ]);
 const RISK_LEVELS = new Set(["R0", "R1", "R2", "R3", "R4"]);
 const ACCESS_LEVELS = new Set(["read", "write"]);
+const TRUST_LEVELS = new Set(["builtin_fixture", "trusted", "untrusted"]);
+const ISOLATION_LEVELS = new Set(["none", "owner", "owner_session"]);
+const TRANSIENT_ERROR_CODES = new Set(["handler_error", "tool_timeout", "upstream_timeout", "upstream_rate_limited", "transport_failed"]);
 
 export class RuntimeMcpError extends Error {
   constructor(status, detail, code = "mcp_error", options = {}) {
@@ -221,6 +224,10 @@ function metadataFor(tool) {
     provenance: redactValue(tool.provenance),
     sidecar_route: tool.sidecarRoute ? redactText(tool.sidecarRoute) : null,
     schema_expires_at: tool.schemaExpiresAt || null,
+    trust: tool.trust,
+    isolation: tool.isolation,
+    approval_required: tool.approvalRequired,
+    max_retries: tool.maxRetries,
   };
 }
 
@@ -246,6 +253,10 @@ function normalizeTool(tool, { handlerRequired = true } = {}) {
   const source = text(tool.source || (tool.fixture ? "node-fixture" : "node-runtime"), 120);
   const ownership = text(tool.ownership || (source === "fastapi-sidecar" || source === "sidecar" ? "fastapi_sidecar" : "node_native"), 80);
   const sidecar = ownership === "fastapi_sidecar" || source === "fastapi-sidecar" || source === "sidecar";
+  const trust = text(tool.trust || tool.trust_scope || (tool.fixture ? "builtin_fixture" : "untrusted"), 40);
+  if (!TRUST_LEVELS.has(trust)) throw new RuntimeMcpError(422, "MCP tool trust scope is invalid", "invalid_trust_scope");
+  const isolation = text(tool.isolation || (tool.ownerScoped || tool.owner_scoped ? "owner_session" : "none"), 40);
+  if (!ISOLATION_LEVELS.has(isolation)) throw new RuntimeMcpError(422, "MCP tool isolation scope is invalid", "invalid_isolation_scope");
   return {
     name,
     description: text(tool.description, 600),
@@ -260,8 +271,11 @@ function normalizeTool(tool, { handlerRequired = true } = {}) {
     ownership,
     provenance: safeObject(tool.provenance, { source, runtime: "node-native" }),
     fixture: Boolean(tool.fixture || source === "node-fixture"),
+    trust,
+    isolation,
     allowedOrigins: Array.isArray(tool.allowedOrigins || tool.allowed_origins) ? (tool.allowedOrigins || tool.allowed_origins).map((item) => text(item, 300)).filter(Boolean) : [],
     authRequired: Boolean(tool.authRequired ?? tool.auth_required ?? access === "write"),
+    approvalRequired: Boolean(tool.approvalRequired ?? tool.approval_required ?? false),
     sidecarRoute: text(tool.sidecarRoute || tool.sidecar_route, 300),
     status: sidecar ? "sidecar_required" : String(tool.status || "active"),
     handler: typeof handler === "function" ? handler : null,
@@ -269,6 +283,7 @@ function normalizeTool(tool, { handlerRequired = true } = {}) {
     timeoutMs: Math.max(1, Math.min(Number(tool.timeoutMs || MCP_DEFAULT_TIMEOUT_MS) || MCP_DEFAULT_TIMEOUT_MS, 120_000)),
     maxPayloadBytes: Math.max(1, Math.min(Number(tool.maxPayloadBytes || MCP_MAX_PAYLOAD_BYTES) || MCP_MAX_PAYLOAD_BYTES, MCP_MAX_PAYLOAD_BYTES)),
     maxResultBytes: Math.max(1, Math.min(Number(tool.maxResultBytes || MCP_MAX_RESULT_BYTES) || MCP_MAX_RESULT_BYTES, MCP_MAX_RESULT_BYTES)),
+    maxRetries: Math.max(0, Math.min(Number(tool.maxRetries ?? tool.max_retries ?? 1) || 0, 2)),
   };
 }
 
@@ -312,11 +327,15 @@ async function runWithTimeout(handler, args, context, timeoutMs) {
 }
 
 export class RuntimeMcpRegistry {
-  constructor({ tools = [], sidecarTools = [], dataDir, store, timeoutMs = MCP_DEFAULT_TIMEOUT_MS, maxPayloadBytes = MCP_MAX_PAYLOAD_BYTES, maxResultBytes = MCP_MAX_RESULT_BYTES } = {}) {
+  constructor({ tools = [], sidecarTools = [], dataDir, store, timeoutMs = MCP_DEFAULT_TIMEOUT_MS, maxPayloadBytes = MCP_MAX_PAYLOAD_BYTES, maxResultBytes = MCP_MAX_RESULT_BYTES, maxConcurrent = 32, maxConcurrentPerPrincipal = 8 } = {}) {
     this.tools = new Map();
     this.timeoutMs = Math.max(1, Math.min(Number(timeoutMs) || MCP_DEFAULT_TIMEOUT_MS, 120_000));
     this.maxPayloadBytes = Math.max(1, Math.min(Number(maxPayloadBytes) || MCP_MAX_PAYLOAD_BYTES, MCP_MAX_PAYLOAD_BYTES));
     this.maxResultBytes = Math.max(1, Math.min(Number(maxResultBytes) || MCP_MAX_RESULT_BYTES, MCP_MAX_RESULT_BYTES));
+    this.maxConcurrent = Math.max(1, Math.min(Number(maxConcurrent) || 32, 128));
+    this.maxConcurrentPerPrincipal = Math.max(1, Math.min(Number(maxConcurrentPerPrincipal) || 8, this.maxConcurrent));
+    this.activeCalls = 0;
+    this.activeByPrincipal = new Map();
     this.store = store || (dataDir ? new McpStore({ dataDir }) : null);
     this.inflight = new Map();
     if (this.store) {
@@ -382,12 +401,21 @@ export class RuntimeMcpRegistry {
       .map((tool) => metadataFor(tool));
   }
 
-  _check(tool, principal, scope, { origin = "" } = {}) {
+  _check(tool, principal, scope, { origin = "", context = {} } = {}) {
     const requested = String(scope || "read");
     if (!ACCESS_LEVELS.has(requested)) throw new RuntimeMcpError(400, "invalid MCP scope", "invalid_scope");
     if (!tool.scopes.includes(requested) || (tool.access === "write" && requested !== "write")) throw new RuntimeMcpError(403, "MCP tool scope denied", "scope_denied");
     if (requested === "write" && !hasWritePermission(principal)) throw new RuntimeMcpError(403, "MCP write scope requires administrator permission", "scope_denied");
     if (tool.authRequired && (!principal || !principal.id || String(principal.id) === "anonymous")) throw new RuntimeMcpError(401, "MCP tool requires an authenticated principal", "auth_required");
+    if (tool.status === "sidecar_required" || tool.ownership === "fastapi_sidecar") {
+      throw new RuntimeMcpError(501, "This MCP tool remains owned by the FastAPI sidecar", "sidecar_required");
+    }
+    if (tool.trust === "untrusted" && context.allow_untrusted !== true && !(Array.isArray(principal?.permissions) && principal.permissions.includes("mcp:untrusted"))) {
+      throw new RuntimeMcpError(403, "untrusted MCP tool scope requires an explicit policy grant", "untrusted_scope_denied");
+    }
+    if (tool.isolation !== "none" && !text(context.owner, 200)) {
+      throw new RuntimeMcpError(403, "MCP tool requires an owner-scoped context", "owner_scope_required");
+    }
     if (origin) {
       const allowed = tool.allowedOrigins;
       if (!allowed.length || !allowed.includes(origin)) throw new RuntimeMcpError(403, "MCP tool origin denied", "origin_denied");
@@ -398,46 +426,81 @@ export class RuntimeMcpRegistry {
     if (tool.status !== "active" || typeof tool.handler !== "function") throw new RuntimeMcpError(503, "MCP tool is unavailable in the Node runtime", "tool_unavailable");
   }
 
-  async call(name, argumentsValue = {}, { principal, scope = "read", context = {}, signal, origin = "", idempotencyKey = "", retry = false, sessionId = "", taskId = "" } = {}) {
+  async call(name, argumentsValue = {}, { principal, scope = "read", context = {}, signal, origin = "", idempotencyKey = "", retry = false, sessionId = "", taskId = "", approved = false, approval = null, audit = false } = {}) {
     const tool = this.tools.get(String(name || ""));
     if (!tool) throw new RuntimeMcpError(404, "MCP tool not found", "tool_not_found");
-    this._check(tool, principal, scope, { origin });
+    const callContext = safeObject(context);
+    this._check(tool, principal, scope, { origin, context: callContext });
     if (!isPlainObject(argumentsValue)) throw new RuntimeMcpError(400, "MCP tool arguments must be an object", "invalid_arguments");
     const payloadLimit = Math.min(this.maxPayloadBytes, tool.maxPayloadBytes);
     if (byteLength(argumentsValue, "MCP tool arguments") > payloadLimit) throw new RuntimeMcpError(413, "MCP tool arguments exceed the payload limit", "payload_too_large");
     validateValue(tool.inputSchema, argumentsValue);
-    const callContext = safeObject(context);
+    if (tool.approvalRequired && !approved) {
+      if (typeof approval !== "function") throw new RuntimeMcpError(409, "MCP tool call requires approval", "approval_required");
+      const decision = await approval({ tool: metadataFor(tool), arguments: redactValue(argumentsValue), principal: principalKey(principal), context: redactValue(callContext) });
+      if (decision !== true && decision?.approved !== true) throw new RuntimeMcpError(403, "MCP tool call was not approved", "approval_denied");
+    }
     const key = text(idempotencyKey, 200);
-    const pKey = principalKey(principal);
+    const basePrincipal = principalKey(principal);
+    const owner = text(callContext.owner, 200);
+    const scopedPrincipal = tool.isolation === "none"
+      ? basePrincipal
+      : `${basePrincipal}|owner:${owner}|session:${text(sessionId || callContext.session_id || callContext.sessionId || "mcp-default", 160)}`;
     const hash = argumentsHash(argumentsValue);
+    const currentCount = this.activeByPrincipal.get(scopedPrincipal) || 0;
+    if (this.activeCalls >= this.maxConcurrent || currentCount >= this.maxConcurrentPerPrincipal) {
+      throw new RuntimeMcpError(429, "MCP resource concurrency limit exceeded", "resource_limit");
+    }
     let started = null;
     if (key && this.store) {
-      started = this.store.beginCall({ idempotencyKey: key, principal: pKey, toolName: tool.name, argumentsHash: hash, retry });
+      started = this.store.beginCall({ idempotencyKey: key, principal: scopedPrincipal, toolName: tool.name, argumentsHash: hash, retry });
       if (started.state === "replay") return { ok: true, tool: tool.name, result: started.call.result, replayed: true, idempotency_key: key };
       if (started.state === "duplicate") throw new RuntimeMcpError(409, "an identical MCP call is already running", "duplicate_call");
       if (started.state === "retry_denied") throw new RuntimeMcpError(409, "MCP call failed and retry is not allowed", "retry_not_allowed");
     }
-    const inflightKey = key ? `${pKey}:${key}` : "";
+    const inflightKey = key ? `${scopedPrincipal}:${key}` : "";
     if (inflightKey && this.inflight.has(inflightKey)) throw new RuntimeMcpError(409, "an identical MCP call is already running", "duplicate_call");
     if (inflightKey) this.inflight.set(inflightKey, true);
+    this.activeCalls += 1;
+    this.activeByPrincipal.set(scopedPrincipal, currentCount + 1);
     const timeoutMs = Math.min(this.timeoutMs, tool.timeoutMs);
+    const effectiveSessionId = text(sessionId || callContext.session_id || callContext.sessionId, 160);
     try {
-      const result = await runWithTimeout(tool.handler, argumentsValue, {
-        principal: principal || null,
-        context: callContext,
-        metadata: metadataFor(tool),
-        signal,
-        session_id: text(sessionId, 160),
-        task_id: text(taskId, 160),
-      }, timeoutMs);
+      const maxAttempts = retry ? Math.min(1 + tool.maxRetries, 3) : 1;
+      let result;
+      let failure;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          result = await runWithTimeout(tool.handler, argumentsValue, {
+            principal: principal || null,
+            context: callContext,
+            metadata: metadataFor(tool),
+            signal,
+            session_id: effectiveSessionId,
+            task_id: text(taskId, 160),
+          }, timeoutMs);
+          failure = null;
+          break;
+        } catch (error) {
+          failure = errorForCall(error);
+          if (attempt + 1 >= maxAttempts || !TRANSIENT_ERROR_CODES.has(failure.code) || signal?.aborted) throw failure;
+        }
+      }
+      if (failure) throw failure;
       if (byteLength(result, "MCP tool result") > Math.min(this.maxResultBytes, tool.maxResultBytes)) throw new RuntimeMcpError(502, "MCP tool result exceeds the payload limit", "result_too_large");
-      if (key && this.store) this.store.finishCall({ idempotencyKey: key, principal: pKey, status: "completed", result: redactValue(result) });
+      if (key && this.store) this.store.finishCall({ idempotencyKey: key, principal: scopedPrincipal, status: "completed", result: redactValue(result) });
+      if (audit) this.audit({ principal, sessionId: effectiveSessionId, taskId, toolName: tool.name, action: "mcp_call", status: "ok", detail: { retry: Boolean(retry), isolation: tool.isolation } });
       return { ok: true, tool: tool.name, result, ...(key ? { idempotency_key: key } : {}) };
     } catch (error) {
       const failure = errorForCall(error);
-      if (key && this.store) this.store.finishCall({ idempotencyKey: key, principal: pKey, status: "failed", error: { code: failure.code } });
+      if (key && this.store) this.store.finishCall({ idempotencyKey: key, principal: scopedPrincipal, status: "failed", error: { code: failure.code } });
+      if (audit) this.audit({ principal, sessionId: effectiveSessionId, taskId, toolName: tool.name, action: "mcp_call", status: "error", detail: { code: failure.code, retry: Boolean(retry), isolation: tool.isolation } });
       throw failure;
     } finally {
+      this.activeCalls = Math.max(0, this.activeCalls - 1);
+      const nextCount = Math.max(0, (this.activeByPrincipal.get(scopedPrincipal) || 1) - 1);
+      if (nextCount) this.activeByPrincipal.set(scopedPrincipal, nextCount);
+      else this.activeByPrincipal.delete(scopedPrincipal);
       if (inflightKey) this.inflight.delete(inflightKey);
     }
   }
@@ -469,6 +532,9 @@ export class RuntimeMcpRegistry {
       node_native: [...this.tools.values()].filter((tool) => tool.ownership === "node_native" && tool.status === "active").length,
       sidecar_required: [...this.tools.values()].filter((tool) => tool.ownership === "fastapi_sidecar" || tool.status === "sidecar_required").length,
       persistent: Boolean(this.store),
+      active_calls: this.activeCalls,
+      max_concurrent: this.maxConcurrent,
+      max_concurrent_per_principal: this.maxConcurrentPerPrincipal,
       ...(this.store ? this.store.status() : {}),
     };
   }

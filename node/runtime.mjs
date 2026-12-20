@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { getSetting } from "./config.mjs";
 import { RuntimeMcpError, createRuntimeMcpRegistry, redactValue } from "./runtime-mcp.mjs";
+import { handleJsonRpc, createMcpTransportRegistry } from "./runtime-mcp-transport.mjs";
+import { registerIvyeaBusinessTools } from "./ivyea-business-tools.mjs";
 import { ProviderError, ProviderUnavailable, createProvider } from "./runtime-provider.mjs";
 import {
   DEFAULT_TASK_LEASE_MS,
@@ -391,6 +393,16 @@ export class RuntimeService {
       }
       : settings;
     this.safety = runtimeSafety({ env, settings: safetySettings });
+    const externalMcpEnabled = ["1", "true", "yes", "on"].includes(String(safetyEnv?.IVYEA_MCP_EXTERNAL_ENABLED || "").toLowerCase());
+    this.mcpTransports = createMcpTransportRegistry({ externalEnabled: externalMcpEnabled });
+    const hasCustomMcp = Boolean(mcpRegistry || mcpTools || mcpSidecarTools);
+    if (!hasCustomMcp) {
+      registerIvyeaBusinessTools(this.mcp, {
+        businessReadonly: this.businessReadonly,
+        listing: this.listing,
+        sellerspriteEnabled: this.safety.sellersprite_browser_enabled === true,
+      });
+    }
     this.compat = new IvyeaCompatibilityService({
       dataDir,
       safety: this.safety,
@@ -452,7 +464,9 @@ export class RuntimeService {
         mcp_registry: true,
         mcp_discovery: true,
         mcp_tool_loop: true,
-        mcp_external: false,
+        mcp_transport: true,
+        mcp_protocol_version: "2025-06-18",
+        mcp_external: this.mcpTransports?.externalEnabled === true,
         business_readonly: true,
         permission_interrupts: true,
         question_interrupts: true,
@@ -492,6 +506,7 @@ export class RuntimeService {
         ],
         listing_sellersprite: this.safety,
         mcp: this.mcp.status(),
+        mcp_transports: this.mcpTransports?.status() || { fixture_only: true, external_enabled: false, transports: [] },
       },
     };
   }
@@ -1217,7 +1232,7 @@ export class RuntimeService {
       const result = await this.mcp.call(name, argumentsValue, {
         principal,
         scope: access,
-        context: { source: "node-tool-loop", tool_id: toolId },
+        context: { source: "node-tool-loop", tool_id: toolId, owner: principalOwner(principal), session_id: session.id, admin: isAdmin(principal) },
         signal,
         origin: body.origin || "",
         idempotencyKey,
@@ -1925,6 +1940,7 @@ export class RuntimeService {
       if (pathname === "/v1/chat/cancel" && request.method === "POST") return await this._cancel(request, response, principal);
       if (pathname === "/v1/chat/inject" && request.method === "POST") return await this._inject(request, response, principal);
       if (pathname === "/v1/chat/resume" && request.method === "POST") return await this._resume(request, response, principal);
+      if (pathname === "/v1/mcp/rpc" && request.method === "POST") return await this._mcpRpc(request, response, principal);
       if (pathname === "/v1/mcp/tools" && request.method === "GET") return this._mcpList(request, response, principal);
       if (pathname === "/v1/mcp/tools/call" && request.method === "POST") return await this._mcpCall(request, response, principal);
       if (pathname === "/v1/tools" && request.method === "GET") return this._mcpList(request, response, principal);
@@ -2506,6 +2522,26 @@ export class RuntimeService {
     return true;
   }
 
+  async _mcpRpc(request, response, principal) {
+    const body = await readJson(request);
+    const sessionId = requestSessionId(request) || "mcp-http";
+    const result = await handleJsonRpc(body, {
+      registry: this.mcp,
+      principal,
+      scope: body?.params?.scope || "read",
+      context: { owner: principalOwner(principal), session_id: sessionId, admin: isAdmin(principal), source: "native-mcp-http" },
+      origin: requestMcpOrigin(request),
+      taskId: body?.params?.task_id || "",
+    });
+    if (result === null) {
+      response.writeHead(202, { "cache-control": "no-store" });
+      response.end();
+      return true;
+    }
+    writeJson(response, result.error ? 400 : 200, result, { "cache-control": "no-store" });
+    return true;
+  }
+
   _mcpList(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const scope = url.searchParams.get("scope") || "read";
@@ -2548,7 +2584,13 @@ export class RuntimeService {
       const result = await this.mcp.call(name, argumentsValue, {
         principal,
         scope: body.scope || "read",
-        context: body.context,
+        context: {
+          ...safeJson(body.context, {}),
+          owner: principalOwner(principal),
+          session_id: sessionId || String(body.context?.session_id || body.context?.sessionId || "mcp-default"),
+          admin: isAdmin(principal),
+          source: "native-mcp-call",
+        },
         origin,
         idempotencyKey,
         retry: body.retry === true,

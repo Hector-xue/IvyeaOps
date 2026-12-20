@@ -365,6 +365,18 @@ Phase 15 的 Node compatibility core 使用独立的 `IVYEA_OPS_DATA_DIR/ivyea_c
 
 SellerSprite/Listing/ERP 安全合同不变：`SELLERSPRITE_BROWSER_ENABLED=false`，Node 不读取 Cookie/localStorage/sessionStorage/token、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能是 `candidate_only_preview`。真实 OAuth、远程 skills、非文本解析、真实 service control、Feishu/Amazon actions 和完整 IvyeaAgent governance 继续由 FastAPI sidecar 提供，必须保留 `Dockerfile.fastapi`、Python requirements 和 IvyeaAgent 依赖。验证使用 `pnpm run test:phase15`、`pnpm test`、`pnpm run test:process`、`pnpm run lint`；所有 Phase 15 fixture/probe 默认不联网。
 
+### Node Phase 16 native MCP transport 与业务 tool registry
+
+Phase 16 在既有 `ivyea_mcp.sqlite3` registry 上增加 native MCP transport boundary，但不复制 FastAPI `/api/mcp` 的生产 catalog。`POST /v1/mcp/rpc` 支持 MCP `2025-06-18` JSON-RPC 的 `initialize`、`ping`、notifications、`tools/list` 和 `tools/call`；stdio 只消费调用方注入的 streams，Streamable HTTP 只消费注入的 fixture `fetchImpl`，并支持分块 SSE 与 line-delimited JSON。Node 不读取 `mcp.json`、不启动任意 command、不访问浏览器凭据，也不隐式连接真实 Amazon、领星、ERP、Feishu、SIF 或 SellerSprite。
+
+| 键 | 用途 | 默认/限制 |
+|---|---|---|
+| `IVYEA_MCP_EXTERNAL_ENABLED` | 外部 MCP transport 显式 opt-in | 默认关闭；只接受 `1`、`true`、`yes`、`on`。关闭时 transport 返回 `external_transport_disabled`，fixture transport 不受影响。 |
+
+transport frame 默认上限为 256 KiB、每次解析最多 256 frames、请求默认超时 10 秒；registry 工具参数/结果仍受既有 64 KiB/128 KiB 限制，并执行最多 2 次受控 retry、全局/每 principal 并发限制和 AbortSignal cancellation。tool metadata 记录 `builtin_fixture`/`trusted`/`untrusted` trust、`none`/`owner`/`owner_session` isolation、approval requirement 和 provenance；调用统一经过 scope、principal、trust、owner/session、schema、approval、timeout 和资源 policy gate。幂等键按 owner/session 隔离，审计只写脱敏摘要，持久化在 `IVYEA_OPS_DATA_DIR/ivyea_mcp.sqlite3`。
+
+内置业务 registry 只注册 read tools：Amazon ASIN inspect/detail、LingXing status/accounts/datasets/read、inventory/profit、cockpit、Listing stores/product/type/ERP evidence/preview/capability 与 SellerSprite visible-DOM evidence query。业务 adapters 复用既有 fixture facade，保留 `query_id`、`provenance`、`data_gap`、`identity_mismatches`、`sidecar_required` 和 `candidate_only_preview`；没有 fixture 时明确 delegation，不把空或 fixture response 说成真实业务数据。`LISTING_PUBLISH_EXECUTION_ENABLED=false`、不注册 `product/publish`；`SELLERSPRITE_BROWSER_ENABLED=false` 时返回 `browser_bridge_disabled`，无 Cookie/localStorage/sessionStorage/token/API proxy。真实 `/api/mcp`、IvyeaAgent MCP server admin、ops-tools、真实业务 transport 和写操作继续由 FastAPI sidecar 提供。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑
