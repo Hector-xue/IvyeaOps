@@ -1009,7 +1009,7 @@ Phase 22 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki
 
 ### Phase 22 限制与同步状态
 
-Phase 22 只新增显式 fixture 注入的 Insight lifecycle，不改变真实报告、provider、研究 SSE、Amazon/LingXing/ERP/Feishu/SIF transport、业务写操作、SellerSprite、CLI/PTY、media/desktop 或 IvyeaAgent 未迁移 `/v1/*` 的 ownership。`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、ERP listing evidence `candidate_only_preview` 和整体 `complete=false` 保持；不删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar routes。PR #187 仍使用现有 `kiki905436-gif/mullet` ref，最终 remote head 将在本地 commit 后 readback 记录；事项 138 仍不标记 Done。
+Phase 22 只新增显式 fixture 注入的 Insight lifecycle，不改变真实报告、provider、研究 SSE、Amazon/LingXing/ERP/Feishu/SIF transport、业务写操作、SellerSprite、CLI/PTY、media/desktop 或 IvyeaAgent 未迁移 `/v1/*` 的 ownership。`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、ERP listing evidence `candidate_only_preview` 和整体 `complete=false` 保持；不删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar routes。Phase 22 本地 implementation commit 为 `948589dba031b30c36c8070e7a008fa9c191af5`；普通 push 因 non-fast-forward 被拒绝后，已以远端 parent `c79ffa2b9e5e0975faff24b026058e09f24af3b2` 和远端 tree 为基准，通过 Git Database API 创建同步 commit `45b935cc34a8e917ee6f0c1e379ebd74a79f7f7f`，并以 `force=false` 更新既有 `kiki905436-gif/mullet` ref。事项 138 仍不标记 Done。
 
 ## 遗留风险与处理方案
 
