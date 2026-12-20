@@ -957,7 +957,7 @@ Phase 21 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki
 | browser E2E | 未运行：PATH 中没有 `google-chrome` 或 `chromium`；本机只有 macOS Chrome.app，既有尝试以 CDP socket closed 结束，因此不伪报浏览器通过。 |
 | GitHub checks | 未通过/未报告：PR #187 `gh pr checks` 返回 `no checks reported`，API `check-runs.total_count=0`。 |
 
-源项目 `/Users/lijiashuo/projects/IvyeaOps` readback 仍为 clean `main`，HEAD `dfe7db0cb946934bc67c99d6dd198d1cde3da888`；当前 Phase 21 本地改动仍在既有 `kiki905436-gif/mullet` 分支，未创建新 workspace/branch/PR。远端 PR #187 readback 为 `OPEN`、base `main`、head `kiki905436-gif/mullet`、当前远端 head `d22d6b9eb750774e27b53ed8aab13d233875dbf6`、checks total `0`；本地 Phase 21 commit/ref readback 在提交和同步后继续回填。
+源项目 `/Users/lijiashuo/projects/IvyeaOps` readback 仍为 clean `main`，HEAD `dfe7db0cb946934bc67c99d6dd198d1cde3da888`；Phase 21 本地 implementation commit 为 `fcc4711eb70a9dbf7d5caf0ce50a1b6f6ff93231`，仍在既有 `kiki905436-gif/mullet` 分支，未创建新 workspace/branch/PR。普通 push 因 non-fast-forward 被拒绝后，按既定 Git Database API fallback 以远端 parent `d22d6b9eb750774e27b53ed8aab13d233875dbf6`、远端 tree `b76564a9d67153731a6b7fcffa944ff1d461c447` 为基准创建远端 Phase 21 implementation commit `e0e4c8238b0c1c025bca687e5b241e4008b46e73`，并以 `force=false` 更新同一 ref；API readback 的 commit tree 为 `da12d7b212411d2ab45564370611096463c09c68`。PR #187 readback 仍为 `OPEN`、base `main`、head `kiki905436-gif/mullet`，checks total `0`；没有创建新 PR，也没有 pull/force push。
 
 ### Phase 21 限制
 
