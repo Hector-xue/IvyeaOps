@@ -463,6 +463,14 @@ Axios 没有默认发送 `x-ivyea-session` 时，API alias 使用经过认证 pr
 
 Phase 21 不在 Node 生成 report/insight、执行 market research/playbook generate SSE、执行 home pulse/backfill/keyword collection、启动 Amazon audit、调用 LingXing probe/optimizer/automation/operate、访问真实 Amazon/LingXing/ERP/Feishu/SIF/SellerSprite transport 或执行任何业务写入。Listing publish 仍固定 `LISTING_PUBLISH_EXECUTION_ENABLED=false`，ERP listing evidence 仍是 `candidate_only_preview`；SellerSprite browser/storage/cookie/token/API proxy 仍关闭。保持 `complete=false`，真实 transport、SSE pipeline、report/download、writes 和未迁移 `/v1/*` 继续需要受保护的 FastAPI sidecar 或明确 unsupported/delegated response；不要删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar 路径。
 
+## Node Phase 22 Insight fixture jobs 与报告边界
+
+Phase 22 的 `insightFixtures` 是 `createServer`/`RuntimeService` 的显式构造注入，仅供离线测试、隔离 child-process probe 和受控本地 fixture deployment 使用；它不是公开配置项，也没有对应的环境变量。未注入时 Node 不拦截 `/api/insight/*` 或 `/v1/insight/*`，有 `IVYEA_OPS_BACKEND_URL` 时继续代理 FastAPI，没有 sidecar 时返回 `503 sidecar_required`。
+
+注入后可用的 bounded routes 对齐 FastAPI consumer contract：`kinds`、`options`、`estimate`、job create/list/detail、cancel、delete、resume、`jobs/:id/events?from=N` 和 `download?fmt=html|md|xlsx|json`。POST create 返回裸 `InsightJobMeta`，history 返回裸数组，内部 `succeeded` 映射为 `done`；事件落盘在 `background_jobs.sqlite3`，重启后可读取 detail 并从持久化 seq replay。请求 JSON、结果和下载均有硬大小限制，参数/结果/事件先脱敏；job 仍按 owner/tenant/session 隔离，使用 Origin/CSRF、幂等、审计、取消和终态删除策略。
+
+fixture 结果通过 `provenance.fixture=true`、`provenance.external_transport=false`、`source=node_insight_fixture` 和 `data_gap.code=fixture_only` 明确来源。HTML/Markdown/JSON 只从已校验的 fixture doc 渲染；XLSX 只有 fixture 明确提供 bytes 才可下载，否则返回 `503 sidecar_required`，Node 不合成 Office 文件。真实报告/provider generation、market research/playbook generate SSE、Amazon/LingXing/ERP/Feishu/SIF transport、业务写操作和未迁移 IvyeaAgent paths 仍需 FastAPI sidecar 或明确 unsupported/delegated response，`complete=false` 不变。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

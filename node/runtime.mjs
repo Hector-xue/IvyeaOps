@@ -68,6 +68,7 @@ import { SettingsEffectService } from "./settings-side-effects.mjs";
 import { CompatibilityError, IvyeaCompatibilityService } from "./ivyea-compat.mjs";
 import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, parseMediaUpload, mediaScope } from "./media-exports.mjs";
 import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs";
+import { InsightFixtureError, InsightFixtureService } from "./insight-fixtures.mjs";
 import {
   ModelConfigError,
   modelProviderCatalog,
@@ -379,7 +380,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, insightFixtures, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.settings = settings;
@@ -407,6 +408,10 @@ export class RuntimeService {
       transport: businessTransport,
     });
     this.businessApiFixtureEnabled = businessFixtures !== undefined || businessTransport !== undefined;
+    this.insightFixtureEnabled = insightFixtures !== undefined;
+    this.insightFixtures = this.insightFixtureEnabled
+      ? new InsightFixtureService({ jobs: this.jobs, fixtures: insightFixtures })
+      : null;
     this.listing = new ListingReadonly({ store: this.businessStore, fixtures: listingFixtures });
     this.live = live || new LiveStreamRegistry();
     const safetyEnv = env || process.env;
@@ -432,6 +437,7 @@ export class RuntimeService {
     this.compat = new IvyeaCompatibilityService({
       dataDir,
       safety: this.safety,
+      insightFixtureEnabled: this.insightFixtureEnabled,
       audit: (event) => this.mcp?.audit?.(event),
     });
     this.tasks = new Map();
@@ -508,6 +514,9 @@ export class RuntimeService {
         business_readonly: true,
         business_api_readonly_aliases: true,
         business_api_fixture_only: true,
+        insight_fixture_jobs: this.insightFixtureEnabled,
+        insight_fixture_sse_replay: this.insightFixtureEnabled,
+        insight_external_transport: false,
         permission_interrupts: true,
         question_interrupts: true,
         model_catalog: true,
@@ -534,6 +543,14 @@ export class RuntimeService {
             missing_fixture: "fastapi_sidecar",
           },
           missing_fixture: "fastapi_sidecar",
+        },
+        insight: {
+          fixture_lifecycle: this.insightFixtureEnabled,
+          fixture_only: true,
+          real_transport: "fastapi_sidecar",
+          missing_fixture: "fastapi_sidecar",
+          sse_replay: this.insightFixtureEnabled,
+          xlsx: "explicit_fixture_bytes_or_sidecar_required",
         },
         compatibility_core: this.compat.status(),
         settings_effects: this.effectService.capabilities?.() || {
@@ -594,7 +611,7 @@ export class RuntimeService {
           "PDF, legacy binary office formats and remote semantic providers (explicit delegation)",
           "vision T1/T2/T3",
           "Amazon audit jobs, real Amazon transports, LingXing/ERP transports and business writes",
-          "report/insight generation, downloads and market/playbook research SSE",
+          "real report/insight provider generation, non-fixture downloads and market/playbook research SSE",
           "home pulses, category/market backfills, keyword pulses and all business mutations",
           "CLI/PTY",
           "real PTY/child processes and IvyeaAgent/Hermes CLI (fixture adapter only)",
@@ -1712,6 +1729,138 @@ export class RuntimeService {
     return true;
   }
 
+  _insightFixtureHeaders(request, principal, pathname, action) {
+    const queryId = createHash("sha256").update(JSON.stringify({
+      path: pathname, action, method: request.method, owner: principalOwner(principal), tenant: principalTenant(principal),
+    })).digest("hex");
+    return {
+      "x-ivyea-query-id": queryId,
+      "x-ivyea-runtime": "node-native",
+      "x-ivyea-provenance": JSON.stringify({ runtime: "node-native", source: "node_insight_fixture", fixture: true, external_transport: false, query_id: queryId, scope: { owner: principalOwner(principal), tenant_id: principalTenant(principal) } }),
+    };
+  }
+
+  _insightFixtureRun(id, principal) {
+    const run = this.insightFixtures?.run(id);
+    if (!run) throw new RuntimeHttpError(404, "没有这条报告记录", "job_not_found");
+    return this._assertJobAccess(run, principal);
+  }
+
+  async handleInsightFixtureRoute(request, response, pathname) {
+    if (!this.insightFixtureEnabled || !this.insightFixtures) return false;
+    const route = this.insightFixtures.route(pathname);
+    if (!route) return false;
+    const method = String(request.method || "GET").toUpperCase();
+    try {
+      const principal = this._principal(request);
+      this._ensureBusinessOrigin(request, { allMethods: true });
+      const headers = this._insightFixtureHeaders(request, principal, pathname, route.action);
+      const methodNotAllowed = (allow) => {
+        writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { ...headers, allow });
+        return true;
+      };
+      if (route.action === "root") throw new RuntimeHttpError(404, "Insight route not found", "insight_route_not_found");
+      if (route.action === "kinds") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        writeJson(response, 200, this.insightFixtures.listKinds(principal), headers);
+        return true;
+      }
+      if (route.action === "options") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        writeJson(response, 200, this.insightFixtures.options(principal), headers);
+        return true;
+      }
+      if (route.action === "estimate") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const body = await readJson(request, 128 * 1024);
+        if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+        writeJson(response, 200, this.insightFixtures.estimate(body.kind, body.params ?? {}, principal), headers);
+        return true;
+      }
+      if (route.action === "jobs") {
+        if (method === "GET") {
+          const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+          const rows = this.insightFixtures.list({
+            owner: principalOwner(principal), tenantId: principalTenant(principal), admin: isAdmin(principal),
+            kind: String(url.searchParams.get("kind") || ""), group: String(url.searchParams.get("group") || ""),
+          });
+          writeJson(response, 200, rows, headers);
+          return true;
+        }
+        if (method !== "POST") return methodNotAllowed("GET, POST");
+        const body = await readJson(request, 128 * 1024);
+        if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+        const created = this.insightFixtures.create({
+          kind: body.kind,
+          params: body.params ?? {},
+          owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId: this._jobSession(body, principal),
+          idempotencyKey: String(body.idempotency_key || request.headers["idempotency-key"] || "").trim(),
+          principal,
+        });
+        writeJson(response, 200, created.meta, headers);
+        return true;
+      }
+      const run = this._insightFixtureRun(route.id, principal);
+      if (route.action === "job") {
+        if (method === "DELETE") {
+          const deleted = this.jobs.deleteRun(run.id, this._jobScope(principal));
+          writeJson(response, 200, { ok: Boolean(deleted) }, headers);
+          return true;
+        }
+        if (method !== "GET") return methodNotAllowed("GET, DELETE");
+        writeJson(response, 200, this.insightFixtures.detail(run), headers);
+        return true;
+      }
+      if (route.action === "events") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const from = Number(url.searchParams.get("from") || 0);
+        if (!Number.isInteger(from) || from < 0 || from > 2_000_000) throw new RuntimeHttpError(422, "from must be a non-negative integer", "invalid_event_cursor");
+        if (!this.jobs.subscribe(run.id, response, { from, headers })) throw new RuntimeHttpError(404, "报告事件流不存在", "job_events_not_found");
+        return true;
+      }
+      if (route.action === "cancel") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const accepted = !TERMINAL_JOB_STATUSES.has(run.status);
+        if (accepted) this.jobs.cancelRun(run.id, "api_cancel");
+        writeJson(response, 200, { ok: accepted }, headers);
+        return true;
+      }
+      if (route.action === "resume") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const resumed = this.jobs.resumeRun(run.id);
+        writeJson(response, 200, { ok: Boolean(resumed) }, headers);
+        return true;
+      }
+      if (route.action === "download") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const rendered = this.insightFixtures.download(run, String(url.searchParams.get("fmt") || "html"));
+        const filename = String(rendered.filename || `${run.id}.download`).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 160);
+        response.writeHead(200, {
+          ...headers, "cache-control": "no-store", "content-type": rendered.mime, "content-length": rendered.bytes.length,
+          "content-disposition": `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(rendered.suggested || filename)}`,
+          "x-content-type-options": "nosniff",
+        });
+        response.end(rendered.bytes);
+        return true;
+      }
+      throw new RuntimeHttpError(404, "Insight route not found", "insight_route_not_found");
+    } catch (error) {
+      const known = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof InsightFixtureError || error instanceof BackgroundJobStoreError;
+      const status = error instanceof AuthError ? error.status
+        : error instanceof RuntimeHttpError ? error.status
+          : error instanceof InsightFixtureError ? error.status
+            : error instanceof BackgroundJobStoreError ? (error.status || 503) : 500;
+      const code = error.code || (known ? "insight_fixture_error" : "runtime_error");
+      const detail = known ? error.detail || error.message : "Node runtime request failed";
+      const body = { detail, error: code, runtime: "node-native" };
+      if (code === "sidecar_required") body.data_gap = { code: "sidecar_required", detail };
+      writeJson(response, status, body, this._insightFixtureHeaders(request, { id: "unknown", email: "unknown" }, pathname, route.action));
+      return true;
+    }
+  }
+
   async handleApiBusinessReadonlyRoute(request, response, pathname) {
     if (!this.businessApiFixtureEnabled) return false;
     const route = businessReadonlyRoute(pathname);
@@ -2484,6 +2633,7 @@ export class RuntimeService {
         const principal = this._principal(request);
         return this._businessCapabilities(request, response, principal);
       }
+      if (await this.handleInsightFixtureRoute(request, response, pathname)) return true;
       const businessRoute = businessReadonlyRoute(pathname);
       if (businessRoute) {
         const principal = this._principal(request);

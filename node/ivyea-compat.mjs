@@ -345,13 +345,14 @@ function cleanRow(row) {
 }
 
 export class IvyeaCompatibilityService {
-  constructor({ dataDir, safety = {}, audit } = {}) {
+  constructor({ dataDir, safety = {}, insightFixtureEnabled = false, audit } = {}) {
     this.dataDir = resolve(String(dataDir || join(process.cwd(), "data")));
     this.filesRoot = join(this.dataDir, "ivyea-compat-files");
     mkdirSync(this.filesRoot, { recursive: true, mode: 0o700 });
     chmodSync(this.filesRoot, 0o700);
     this.db = openDatabase({ dataDir: this.dataDir, filename: "ivyea_compat.sqlite3" });
     this.safety = safety || {};
+    this.insightFixtureEnabled = Boolean(insightFixtureEnabled);
     this.audit = typeof audit === "function" ? audit : null;
     this.rates = new Map();
     this.startedAt = Date.now();
@@ -499,7 +500,8 @@ export class IvyeaCompatibilityService {
       amazon_config_status: true, amazon_configure: false, settings_effects: true,
       settings_effects_schema_version: SETTINGS_EFFECTS_SCHEMA_VERSION,
       business_readonly_fixture_aliases: true, business_external_transport: false, business_writes: false,
-      external_network: false, child_process: false,
+      insight_fixture_jobs: this.insightFixtureEnabled, insight_fixture_sse_replay: this.insightFixtureEnabled,
+      insight_external_transport: false, external_network: false, child_process: false,
     };
   }
 
@@ -539,8 +541,8 @@ export class IvyeaCompatibilityService {
       settings_effects: bootstrap.settings_effects,
       routes: {
         native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
-        fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
-        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/insight/jobs", "/v1/market/research", "/v1/playbook/generate"],
+        fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
+        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate"],
       },
       delegation: bootstrap.delegation, safety: bootstrap.safety, complete: false, not_complete: true,
     };
@@ -899,6 +901,7 @@ export class IvyeaCompatibilityService {
       skills: Number(this.db.prepare("SELECT COUNT(*) AS count FROM compat_skills").get()?.count || 0),
       files: Number(this.db.prepare("SELECT COUNT(*) AS count FROM compat_files").get()?.count || 0),
       file_bytes: Number(this.db.prepare("SELECT COALESCE(SUM(size),0) AS bytes FROM compat_files").get()?.bytes || 0),
+      insight_fixture_jobs: this.insightFixtureEnabled, insight_fixture_sse_replay: this.insightFixtureEnabled,
       fixture_only: true, sidecar_required_controls: true,
     };
   }

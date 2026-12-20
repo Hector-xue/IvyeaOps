@@ -963,6 +963,54 @@ Phase 21 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki
 
 Phase 21 默认 offline/fixture/mock/no-network。不会启动真实 IvyeaAgent、Hermes、DeepSeek/OpenAI、Amazon、LingXing、ERP、Feishu、SIF、MCP、SellerSprite、浏览器、Shell、PowerShell、Docker production workload 或桌面服务；`SELLERSPRITE_BROWSER_ENABLED=false` 继续禁止 Cookie/localStorage/sessionStorage/token、插件和 SellerSprite API proxy；`LISTING_PUBLISH_EXECUTION_ENABLED=false` 继续禁止 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。本阶段不删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar routes，overall `complete=false` 保持；真实外部 transport、SSE pipeline、报告生成/下载、业务写操作和未等价的 IvyeaAgent `/v1/*` 仍需要受保护的 FastAPI sidecar 或明确 unsupported/delegated response。
 
+## Phase 22 Insight fixture job lifecycle 与报告边界
+
+Phase 22 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki905436-gif/mullet` 和 PR #187，没有创建新的 workspace、branch 或 PR。实现前复核了 `server/app/routers/insight.py`、`server/app/services/insight/jobs.py`、`server/app/services/insight/doc.py` 以及 `client/src/api/insight.ts` / `JobView.tsx`，确认 consumer contract 要求裸 `InsightJobMeta` create、裸 history array、`done` 终态、cancel/delete `{ok}`、四类 download，以及可持续读取的 job progress。真实 report sources、AI synthesis、market research/playbook pipeline 和外部 provider 仍不具备离线可等价运行条件，因此本阶段选择显式 fixture-only lifecycle，而不是伪造真实报告或 research SSE。
+
+### Phase 22 实现
+
+- `node/insight-fixtures.mjs`：新增 catalog normalization、module access check、bounded params/doc/download validation、FastAPI-compatible meta/detail mapping、fixture result provenance/data-gap、HTML/Markdown/JSON renderer 和 explicit XLSX bytes boundary；注册内部 `fixture.insight` job adapter。
+- `node/runtime-jobs.mjs`：补齐 terminal run delete policy、`run_deleted` audit 和 SSE custom headers；replay 已到终态时清理 listener，避免断线恢复泄漏。
+- `node/runtime.mjs`、`node/server.mjs`、`node/ivyea-compat.mjs`：显式注入 `insightFixtures` 后接管 `/api`/`/v1` Insight lifecycle，复用 principal/Origin/CSRF/job scope，映射 `succeeded` 为 `done`，通过 headers 传 query/provenance，并在 health/bootstrap/manifest 声明 fixture-only、SSE replay 和 real transport=false；没有注入时继续既有 FastAPI proxy/503。
+- `node/phase22.test.mjs`、`node/phase22-process-probe.mjs`、`package.json`：新增 focused/negative security suite 和隔离 child-process probe，覆盖 exact shapes、idempotency、redaction、progress/failure/cancel/resume、persistent replay、download MIME、XLSX absence/explicit bytes、delete、CSRF、owner isolation、bounds、wrong methods、no-fixture sidecar fallback、`complete=false` 和 external transport disabled。
+- `README.md`、`CHANGELOG.md`、`docs/CONFIG.md`、`docs/deploy/skg-ai.md`、`docs/decisions/README.md`、`docs/decisions/0111-node-phase-twenty-two-insight-fixture-job-lifecycle-boundary.md`：记录构造注入边界、FastAPI consumer shapes、durable event replay、download/XLSX 限制、真实 report/research/transport delegation 和 `complete=false`。
+
+### Phase 22 native / fixture-only / delegated inventory
+
+| 范围 | Phase 22 状态 | 证据/限制 |
+|---|---|---|
+| Insight kinds/options/estimate、job create/list/detail、cancel/delete/resume、progress SSE replay | `fixture-only` Node native facade | 仅显式 `insightFixtures` 注入；复用 `fixture.insight` + `background_jobs.sqlite3`，保留 owner/tenant/session、幂等、审计、取消和终态映射。 |
+| HTML/Markdown/JSON Insight downloads | `fixture-only` bounded renderer | 只从已校验、脱敏 fixture doc 渲染，带 `node-native` provenance；不代表真实 report data freshness。 |
+| XLSX Insight download | `fixture-only` only with explicit bytes / `sidecar_required` | fixture 未给 bytes 时明确 503，不生成合成 Office 文件；真实 XLSX builder 仍 sidecar-owned。 |
+| Real report/provider generation and Insight external transport | `delegated` / `sidecar_required` | 不调用真实 IvyeaAgent、DeepSeek/OpenAI、Amazon、LingXing、ERP 或 MCP；无 fixture 时保持 FastAPI proxy/503。 |
+| Market research / playbook generate SSE and home/business pipelines | `delegated` / `unsupported` | 仍依赖 report_sources、Sorftime/MCP/provider、AI synthesis 或外部业务 transport，本阶段不伪造 SSE。 |
+| Amazon/LingXing/ERP/Feishu/SIF real transport, ads/inventory/orders/profit writes, SellerSprite and Listing publish | `delegated` / `fail-closed` | 继续 fixture-only read/data-gap；`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、ERP evidence 仅 `candidate_only_preview`。 |
+| IvyeaAgent compatibility gaps, CLI/PTY/media/desktop/MCP production paths | `delegated` / `unsupported` / `sidecar_required` | chat/session/stream/permission/question/cancel/rewind、skills/files、model/provider、retrieval/knowledge/memory、auth/config/service control and real process/media/desktop ownership remain explicitly bounded; bootstrap/manifest stay `complete=false`. |
+
+### Phase 22 验证
+
+全部验证继续使用临时目录、deterministic fixture/mock、localhost HTTP 和受控 Node child process；没有调用真实外部服务。
+
+| 命令/检查 | 结果 |
+|---|---|
+| `pnpm run test:phase22` | 通过；focused `4/4`，`phase22-process-probe` 通过，覆盖 lifecycle、replay、bounds、CSRF、owner isolation、downloads、XLSX boundary 和 no-fixture fallback。 |
+| `pnpm test` | 通过，最终重跑 Node full suite `127/127`；首次与其它重任务并行时既有 Phase 19 cancellation test 出现一次时序竞态（`succeeded` vs `cancelled`），单独重跑 Phase 19 为 `6/6`，随后完整命令稳定通过。 |
+| `pnpm run test:process` | 通过；runtime/knowledge/MCP/business/Phase 12–22 probes 全部通过，Phase 22 输出 `isolated children used offline insight fixtures only`。 |
+| `pnpm run lint` | 通过；包括 `insight-fixtures.mjs`、focused test/probe、runtime/server 和既有 Node modules 的 `node --check`。 |
+| `pnpm run typecheck` | 通过；client `tsc -b --noEmit`。 |
+| `pnpm build` | 通过；client npm ci、TypeScript、Vite production build 和 asset prune 完成。保留既有 npm unknown-config warnings、27 项依赖审计（6 low、11 moderate、9 high、1 critical）、旧 Browserslist、dynamic/static import 与 chunk >500 kB warnings。 |
+| `python3 -m compileall -q server` | 通过；Phase 22 未修改 Python 源码。 |
+| `git diff --check` | 通过。 |
+| localhost health/bootstrap/manifest/process probe | 通过；临时 Node server 的 `/api/health`、`/v1/system/bootstrap`、`/v1/manifest`、`/v1/health` 均为 HTTP `200`，fixture job capability 为 true，`insight_external_transport=false`，`complete=false`；Phase 22 child-process probe 也通过。 |
+| `pytest` | 未运行成功：本机 Python 3.14 环境没有安装 `pytest` 模块（`No module named pytest`），不记为通过。 |
+| Docker | 未运行成功：Docker CLI 可用但 daemon 的 `/v1.54/info` 请求返回 HTTP `500`；此前 `/_ping` 也返回 HTTP `500`，不记为镜像验证通过。 |
+| browser E2E | 未运行：PATH 中没有 `google-chrome` 或 `chromium`；本机 macOS Chrome 的既有尝试以 `CDP socket closed` 结束，因此不伪报浏览器通过。 |
+| GitHub checks | 未通过/未报告：`gh pr checks 187` 返回 `no checks reported`，PR API `statusCheckRollup` 为空，check-runs `total_count=0`。 |
+
+### Phase 22 限制与同步状态
+
+Phase 22 只新增显式 fixture 注入的 Insight lifecycle，不改变真实报告、provider、研究 SSE、Amazon/LingXing/ERP/Feishu/SIF transport、业务写操作、SellerSprite、CLI/PTY、media/desktop 或 IvyeaAgent 未迁移 `/v1/*` 的 ownership。`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、ERP listing evidence `candidate_only_preview` 和整体 `complete=false` 保持；不删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar routes。PR #187 仍使用现有 `kiki905436-gif/mullet` ref，最终 remote head 将在本地 commit 后 readback 记录；事项 138 仍不标记 Done。
+
 ## 遗留风险与处理方案
 
 1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 增加 provider-neutral `/v1` runtime，Phase 6 增加 durable session/recovery/rewind/branch 基础层，Phase 7 增加本地 knowledge/retrieval/memory compatibility facade，Phase 8 增加 fixture-only MCP catalog/discovery/call 与安全 tool-loop，Phase 9 增加 SellerSprite visible DOM/upload 和 Listing read/query/evidence/preview/candidate-only facade，Phase 11 增加 Amazon/LingXing/ERP/operations fixture-only read facade，Phase 15 增加 IvyeaAgent compatibility core，Phase 16 增加 native MCP transport、policy-controlled registry 和业务只读 adapters；真实 SellerSprite API、浏览器控制、Amazon/领星/ERP 真实 transport 与写入、Listing publish、完整 `/api/mcp` handler、IvyeaAgent ops-tools、autoconfig/remap、Python settings 外部副作用、真实外部 MCP、完整 remote/full knowledge governance、watchlist/evidence、真实 embedding/provider、未支持办公格式和其余业务仍需持久化 FastAPI sidecar；Phase 14 只覆盖 allowlisted local parser、deterministic hybrid index、治理子集和 advanced memory，Phase 15/16 也只覆盖各自明确的 compatibility/fixture boundary。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md)、[ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md) 与 [ADR-0095](../decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)、[ADR-0096](../decisions/0096-node-phase-six-durable-runtime-recovery.md)、[ADR-0097](../decisions/0097-node-phase-seven-knowledge-retrieval-memory-boundary.md)、[ADR-0098](../decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)、[ADR-0099](../decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)、[ADR-0103](../decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。

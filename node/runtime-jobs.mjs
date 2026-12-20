@@ -533,6 +533,40 @@ export class BackgroundJobStore {
     return runView(this._database().prepare("SELECT * FROM job_runs WHERE id=?").get(runId));
   }
 
+  deleteRun(id, { owner = "", tenantId = "", sessionId = "", admin = false } = {}) {
+    const runId = safeId(id);
+    if (!runId) return false;
+    const current = this.getRun(runId);
+    if (!current) return false;
+    if (!admin && ((owner && current.owner !== String(owner)) || (tenantId && current.tenant_id !== String(tenantId)) || (sessionId && current.session_id !== String(sessionId)))) {
+      return false;
+    }
+    if (ACTIVE_JOB_STATUSES.has(current.status)) {
+      throw new BackgroundJobPolicyError("active jobs must be cancelled before deletion", "job_active", 409);
+    }
+    const db = this._database();
+    const deleted = transaction(db, () => {
+      db.prepare("DELETE FROM job_attempts WHERE run_id=?").run(runId);
+      db.prepare("DELETE FROM job_events WHERE run_id=?").run(runId);
+      const result = db.prepare("DELETE FROM job_runs WHERE id=?").run(runId);
+      if (Number(result.changes || 0) > 0) {
+        this._auditDb(db, {
+          runId,
+          definitionId: current.definition_id || "",
+          owner: current.owner,
+          tenantId: current.tenant_id,
+          sessionId: current.session_id,
+          action: "run_deleted",
+          detail: { status: current.status },
+          createdAt: this.now(),
+        });
+      }
+      return Number(result.changes || 0) > 0;
+    });
+    this.listeners.delete(runId);
+    return deleted;
+  }
+
   listRuns({ owner = "", tenantId = "", sessionId = "", definitionId = "", status = "", limit = 100 } = {}) {
     const clauses = [];
     const values = [];
@@ -907,6 +941,7 @@ export class BackgroundJobService {
   listRuns(options = {}) { return this.store.listRuns(options); }
   auditLog(options = {}) { return this.store.auditLog(options); }
   listEvents(id, options = {}) { return this.store.listEvents(id, options); }
+  deleteRun(id, options = {}) { return this.store.deleteRun(id, options); }
 
   createRun({ definitionId = "", owner = "", tenantId = "", sessionId = "", kind, trigger = "manual", payload = {}, idempotencyKey = "", parentRunId = "", ...options } = {}) {
     let definition = definitionId ? this.store.getDefinition(definitionId) : null;
@@ -939,10 +974,10 @@ export class BackgroundJobService {
   resumeAutomation(id) { return this.store.updateDefinition(id, { status: "enabled", enabled: true }); }
   enableAutomation(id, enabled = true) { return enabled ? this.resumeAutomation(id) : this.pauseAutomation(id); }
 
-  subscribe(runId, response, { from = 0 } = {}) {
+  subscribe(runId, response, { from = 0, headers = {} } = {}) {
     const id = safeId(runId);
     if (!id || !this.store.getRun(id)) return false;
-    response.writeHead(200, { "cache-control": "no-cache, no-store", connection: "keep-alive", "content-type": "text/event-stream; charset=utf-8", "x-accel-buffering": "no" });
+    response.writeHead(200, { "cache-control": "no-cache, no-store", connection: "keep-alive", "content-type": "text/event-stream; charset=utf-8", "x-accel-buffering": "no", ...headers });
     response.write(": connected\n\n");
     let cursor = Math.max(0, Number(from) || 0);
     let closed = false;
@@ -957,6 +992,7 @@ export class BackgroundJobService {
     };
     for (const event of this.store.listEvents(id, { from: cursor })) send(event);
     unsubscribe = this.store.onEvent(id, send);
+    if (closed) { unsubscribe(); unsubscribe = () => {}; }
     heartbeat = setInterval(() => { if (closed || response.writableEnded || response.destroyed) finish(); else { try { response.write(": heartbeat\n\n"); } catch { finish(); } } }, 15_000);
     heartbeat.unref?.();
     response.once?.("close", finish); response.once?.("error", finish);

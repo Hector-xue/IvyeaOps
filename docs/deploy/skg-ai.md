@@ -847,6 +847,14 @@ Reports/insight generation and download, market research and playbook generate S
 
 Phase 21 verification is offline/fixture-only. It uses temporary SQLite/data directories, mock fixtures, localhost-only backends and isolated Node child processes; it does not start real IvyeaAgent, Hermes, providers, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, shell or production services.
 
+## Phase 22 Insight fixture job facade
+
+Phase 22 adds a bounded Insight lifecycle only when the Node server is constructed with an explicit `insightFixtures` object. This is a test/server-construction injection, not a production environment setting, and no environment variable enables it. Without the injection, Node does not intercept `/api/insight/*` or `/v1/insight/*`: a configured `IVYEA_OPS_BACKEND_URL` continues to proxy FastAPI, while a Node-only process returns the established `503 sidecar_required` response.
+
+The injected facade preserves the FastAPI consumer shapes for kinds, options, estimate, job create/list/detail, cancel, delete, resume, `jobs/:id/events?from=N`, and `download?fmt=html|md|xlsx|json`. Create returns a bare job meta object, history remains a raw array, internal `succeeded` maps to client-visible `done`, and durable events are replayed from `background_jobs.sqlite3` after a restart. Origin/CSRF, owner/tenant/session scope, idempotency, redaction, audit, bounded request/result/download sizes, cancellation and terminal deletion rules remain active.
+
+The local result is intentionally labeled `source=node_insight_fixture`, `fixture=true`, `external_transport=false`, and `data_gap.code=fixture_only`. HTML, Markdown and JSON are rendered only from a validated fixture document. XLSX is served only when the fixture supplies explicit bytes; otherwise the route returns `503 sidecar_required` and never creates a synthetic Office file. Real report/provider generation, market research and playbook generate SSE, Amazon/LingXing/ERP/Feishu/SIF transports, business writes and unmigrated IvyeaAgent routes remain FastAPI-sidecar/delegated/unsupported capabilities, and bootstrap/manifest continue to report `complete=false`. See [ADR-0111](../decisions/0111-node-phase-twenty-two-insight-fixture-job-lifecycle-boundary.md).
+
 ## Original deployment path
 
 ```bash
