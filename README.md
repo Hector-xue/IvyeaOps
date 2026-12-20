@@ -107,7 +107,7 @@ bash scripts/install.sh && bash scripts/start.sh
 
 > 国内网络把下载地址换成 `https://ghfast.top/https://github.com/...` 即可，安装脚本会自动切到国内镜像。
 
-**SKG AI / Node 部署**：平台使用根目录 `Dockerfile`，由 Node server 监听注入的 `PORT`，`GET /api/health` 是 readiness 探针；当前阶段已由 Node 本地提供五个基础认证入口、四个 settings/data-source 读取入口，以及管理员专用的 `PATCH /api/settings` 核心持久化。Node 使用 Python 兼容的 AES-256-GCM 和 `data/.master.key`（权限 `0600`），明文旧配置会在保存时升级；Hermes/IvyeaAgent/SIF/飞书同步、主动数据源探测、OAuth 和其余业务能力仍需配置 `IVYEA_OPS_BACKEND_URL` 指向 FastAPI sidecar，并共享持久化数据目录和主密钥。详见 [`docs/deploy/skg-ai.md`](docs/deploy/skg-ai.md)。
+**SKG AI / Node 部署**：平台使用根目录 `Dockerfile`，由 Node server 监听注入的 `PORT`，`GET /api/health` 是 readiness 探针；当前阶段已由 Node 本地提供五个基础认证入口、四个 settings/data-source 读取入口、管理员专用的 `PATCH /api/settings` 核心持久化，以及 Phase 14 的本地 knowledge parser、治理、确定性 hybrid retrieval 和 advanced memory slice。Phase 14 默认解析文本/Markdown/JSON/CSV/HTML/代码与 DOCX/XLSX/PPTX，未迁移的 PDF/旧 Office/ODF/RTF 返回明确 sidecar delegation；embedding 只使用离线 fixture/local provider，不代表完整 IvyeaAgent 语义服务。Node 使用 Python 兼容的 AES-256-GCM 和 `data/.master.key`（权限 `0600`），明文旧配置会在保存时升级；Hermes/IvyeaAgent/SIF/飞书同步、主动数据源探测、OAuth、完整知识治理/远程 provider、Amazon/领星/ERP/SellerSprite、生产 MCP 和其余业务能力仍需配置 `IVYEA_OPS_BACKEND_URL` 指向 FastAPI sidecar，并共享持久化数据目录和主密钥。全量 Node 迁移尚未完成，详见 [`docs/deploy/skg-ai.md`](docs/deploy/skg-ai.md) 和 [`docs/decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md`](docs/decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。
 
 > 服务器部署（nginx / HTTPS / systemd）、局域网共享、从源码构建见 [`docs/INSTALL.md`](docs/INSTALL.md)；
 > 装不上先看 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
@@ -128,7 +128,7 @@ bash scripts/install.sh && bash scripts/start.sh
 
 ## 二次开发
 
-项目正在按阶段把完整业务后端从 FastAPI（Python）迁移到 Node.js；前端是 React + Vite（TypeScript）。Node server 已接管基础认证、四个 settings/data-source 读取入口和 settings 核心 PATCH 持久化，并托管同一份 `client/dist`；未迁移的 `/api/*` 仍可代理到 FastAPI sidecar。阶段路线、兼容边界和未迁移清单见 [`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`](docs/decisions/0089-node-migration-roadmap-and-auth-slice.md)、[`docs/decisions/0090-node-phase-two-read-slice.md`](docs/decisions/0090-node-phase-two-read-slice.md) 与 [`docs/decisions/0091-node-settings-core-write-and-crypto.md`](docs/decisions/0091-node-settings-core-write-and-crypto.md)。
+项目正在按阶段把完整业务后端从 FastAPI（Python）迁移到 Node.js；前端是 React + Vite（TypeScript）。Node server 已接管基础认证、settings/data-source 本地切片、provider-neutral/durable runtime、fixture-only MCP/业务只读 facade、Phase 13 model transport，以及 Phase 14 本地 knowledge parser、治理、hybrid retrieval 和 advanced memory，并托管同一份 `client/dist`；未迁移的 `/api/*`、完整 IvyeaAgent、真实业务 transport 和生产写操作仍可代理到 FastAPI sidecar。Phase 14 的 deterministic embedding 默认离线且不替代真实模型，未支持文件格式会显式 delegation；阶段路线、兼容边界和未迁移清单见 [`docs/decisions/0089-node-migration-roadmap-and-auth-slice.md`](docs/decisions/0089-node-migration-roadmap-and-auth-slice.md)、[`docs/decisions/0090-node-phase-two-read-slice.md`](docs/decisions/0090-node-phase-two-read-slice.md)、[`docs/decisions/0091-node-settings-core-write-and-crypto.md`](docs/decisions/0091-node-settings-core-write-and-crypto.md) 与 [`docs/decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md`](docs/decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。
 前后端按板块拆分，路由、服务、页面一一对应，新增一个板块就是加一组这三样再挂到导航上。
 目录结构与开发约定见 [`AGENTS.md`](AGENTS.md) 和 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 

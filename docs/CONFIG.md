@@ -126,15 +126,19 @@ Node 提供 `GET /v1/retrieval/status`、`GET /v1/retrieval/embeddings`、
 只有在 `inject_retrieval=true` 时查询当前消息并最多注入 4 条脱敏结果，默认 fixture/mock
 仍然不出网。
 
-完整文档解析、上传、目录导入、semantic/vector index、retrieval sync、knowledge governance/
-review/publication、memory reflection/prune/episodes 以及其它未迁移 knowledge/memory API
-仍由 FastAPI sidecar 提供，Node 返回 `501 sidecar_required`，不能把空索引或本地 approved
-状态解释成 sidecar 的治理完成。此边界也不迁移视觉 T1/T2/T3、Amazon/领星业务工具、真实
-生产 MCP、Listing/SellerSprite/ERP 写操作、PTY/CLI、media/exports；事项 140 安全 contract
-仍强制关闭 SellerSprite browser/storage/token/API proxy、Listing publish 和 ERP 外部写入，
-ERP evidence 只能 `candidate_only_preview`。独立跨进程验证使用
-`node node/knowledge-process-probe.mjs`，不调用真实模型、Amazon、领星、SellerSprite、ERP
-或生产 MCP。
+Phase 7 的 sidecar-only 结论已由 Phase 14 对一个明确的本地子集 supersede：Node 现在可以
+解析 allowlisted text/Markdown/JSON/JSONL/CSV/TSV/HTML/code/DOCX/XLSX/PPTX，执行本地 upload、
+目录导入、确定性 hybrid/vector index、reindex、review/rollback/delete、reflection/prune/episodes
+和 advanced memory。PDF、DOC/XLS/PPT、ODF、RTF、未知格式、完整 remote/full IvyeaAgent
+治理、watchlist/evidence、真实 embedding/provider 和其它未迁移 knowledge/memory API 仍由
+FastAPI sidecar 提供，Node 对不支持格式或未迁移 route 返回明确的 `unsupported`/
+`501 sidecar_required`，不能把空索引或本地 approved 状态解释成 sidecar 的治理完成。此边界也不
+迁移视觉 T1/T2/T3、Amazon/领星业务工具、真实生产 MCP、Listing/SellerSprite/ERP 写操作、
+PTY/CLI、media/exports；事项 140 安全 contract 仍强制关闭 SellerSprite browser/storage/token/
+API proxy、Listing publish 和 ERP 外部写入，ERP evidence 只能 `candidate_only_preview`。独立
+跨进程验证使用 `node node/knowledge-process-probe.mjs` 与
+`node node/phase14-process-probe.mjs`，不调用真实模型、Amazon、领星、SellerSprite、ERP 或
+生产 MCP。
 
 ### Phase 8 MCP registry / tool-loop 运行契约
 
@@ -304,6 +308,50 @@ timeout、取消和 malformed JSON/SSE 分别保持可区分的安全错误分�
 `IVYEA_AGENT_EXTERNAL_ENABLED=1|true|yes|on` 或存储设置显式开启后才允许；fixture/mock
 永远不出网。测试和 child-process probe 只能使用 in-process mock 或 `127.0.0.1` fixture
 server，禁止真实模型、Amazon、领星、ERP、SellerSprite、MCP、Feishu 或 SIF 调用。
+
+### Phase 14 native knowledge parser、hybrid retrieval 与 advanced memory
+
+Phase 14 在 Phase 7 的 `IVYEA_OPS_DATA_DIR/ivyea_knowledge.sqlite3` 上增加 Node 原生表和
+`node/knowledge-native.mjs` boundary，不改变旧 schema version 1、WAL、`busy_timeout=10000`、
+`BEGIN IMMEDIATE`、integrity/future-schema fail-closed 或 0600 文件权限。Node 默认使用
+`node-native-parser-v1`，原生解析 plain text、Markdown、JSON、JSONL、CSV、TSV、HTML 和常见
+代码扩展；DOCX、XLSX、PPTX 使用受限的内置 ZIP/zlib reader。PDF、DOC、XLS、PPT、ODT、ODS、
+ODP、RTF 与未知格式返回 `status=unsupported`、`delegation=fastapi_sidecar` 和 warning，不能
+把空文本当作成功解析。
+
+上传支持前端 multipart 的 `file/title/id/source_url/source_type/license/tags/confirm/rebuild`
+字段，也支持本地 JSON/base64 body；原件写入 `IVYEA_OPS_DATA_DIR/knowledge-uploads` 并保持
+0600。文档 metadata、版本、约 1200 字符 chunks、index state、review/publication、rollback、
+delete、audit/governance events 和 idempotency key 都持久化在同一 SQLite boundary。Node 提供
+本地 knowledge upload/uploads/apply/import-directory/files/file/search/reindex/governance/changes/
+reviews/review/rollback/delete 以及 retrieval status/embeddings/search/sync；未迁移的 remote/full
+IvyeaAgent governance、watchlist/evidence 和其它 `/api/ivyea-agent/*` 仍返回明确的
+`501 sidecar_required`。
+
+默认 embedding backend 是离线的 `node-local-deterministic`：token 经 SHA-256 映射到 32 维
+归一化向量并持久化，检索用 `0.65 * lexical + 0.35 * cosine semantic` hybrid score。旧
+`node-sqlite-lexical`/`deterministic_lexical` capability 字段继续兼容，新增 native index、
+`ranking_mode=hybrid_lexical_semantic`、embedding backend、document/chunk/version/review/published
+provenance。真实 embedding/model/provider 必须显式开启；测试、lint 和 process probes 不访问
+外部网络或真实模型。
+
+advanced memory 通过现有 memory entries/versions 兼容 facts、preferences、summaries、写入、
+更新、删除、搜索和 chat 注入，并增加 episodes、conflict metadata、redacted audit、future
+`valid_from`、expired `valid_until` 与 dry-run prune。相同 owner/tenant/session/name/category
+的矛盾更新保留最新内容但标记 uncertain/conflict；tenant 非空时使用稳定 storage-owner
+namespace，避免不同租户复用旧唯一键。所有 native document、legacy shadow card、upload 和
+memory 结果在 merge/注入前做 owner/tenant/session scope filtering；snippet、episode、audit
+和 chat context 脱敏 bearer/key/token/password/secret/cookie/session/JWT 等敏感值。unsafe
+`/v1` mutation 统一检查 Origin，非管理员治理/写入保持拒绝。
+
+Phase 14 不宣称完整 IvyeaAgent 或全量 Node 迁移：真实 provider、完整知识治理/审核流、vision、
+Amazon、领星、ERP、MCP、Feishu、SIF、SellerSprite 和生产写操作继续由 FastAPI sidecar 提供；
+`Dockerfile.fastapi`、Python requirements 与 IvyeaAgent 依赖必须保留。事项 140 安全合同不变：
+`SELLERSPRITE_BROWSER_ENABLED=false` 默认关闭且不可读取 Cookie/localStorage/sessionStorage/token
+或代理 SellerSprite API，`LISTING_PUBLISH_EXECUTION_ENABLED=false` 不调用 `product/publish`，
+ERP listing evidence 仅 `candidate_only_preview`。验证使用 `node/phase14.test.mjs`、
+`node/phase14-process-probe.mjs` 和完整 `pnpm test`/lint；本机 Python pytest、Docker daemon 或
+浏览器/CDP 不可用时，部署文档必须按环境限制如实记录。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

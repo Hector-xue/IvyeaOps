@@ -2613,9 +2613,137 @@ test("serves local retrieval, knowledge, memory, and redacted chat context witho
 
   for (const path of ["/v1/retrieval/sync", "/v1/knowledge/governance", "/v1/knowledge/import-directory", "/v1/memory/reflect", "/v1/memory/prune"]) {
     const response = await (path.endsWith("import-directory") ? jsonRequest(base, path, {}, { headers: { cookie } }) : fetch(`${base}${path}`, { method: path.includes("sync") || path.includes("reflect") || path.includes("prune") ? "POST" : "GET", headers: { cookie } }));
-    assert.equal(response.status, 501, path);
-    assert.equal((await response.json()).error, "sidecar_required");
+    const body = await response.json();
+    assert.equal(response.status, path.endsWith("import-directory") ? 422 : 200, path);
+    if (path.endsWith("import-directory")) assert.equal(body.error, "invalid_import_root");
+    else assert.equal(body.ok, true, path);
   }
+});
+
+test("serves Phase 14 native upload, governance, reindex, memory, and permission contracts over HTTP", async () => {
+  const { auth, base, dataDir } = await authFixture();
+  const admin = await adminCookie(base);
+
+  const unauthenticated = await jsonRequest(base, "/v1/knowledge/upload", {
+    filename: "unauthorized.md", content: "should not write", confirm: true,
+  });
+  assert.equal(unauthenticated.status, 401);
+
+  auth.allowedOrigins.add("http://allowed.example");
+  const originDenied = await jsonRequest(base, "/v1/knowledge/upload", {
+    filename: "origin-denied.md", content: "should not write", confirm: true,
+  }, { headers: { cookie: admin, origin: "https://evil.example" } });
+  assert.equal(originDenied.status, 403);
+  auth.allowedOrigins.clear();
+
+  const multipart = new FormData();
+  multipart.append("file", new Blob(["# HTTP fixture\\nfixture upload alpha"], { type: "text/markdown" }), "http-fixture.md");
+  multipart.append("id", "http-fixture");
+  multipart.append("title", "HTTP fixture");
+  multipart.append("source_type", "fixture");
+  multipart.append("tags", "phase14,fixture");
+  multipart.append("confirm", "true");
+  const uploaded = await fetch(`${base}/v1/knowledge/upload`, { method: "POST", headers: { cookie: admin }, body: multipart });
+  assert.equal(uploaded.status, 200, await uploaded.clone().text());
+  const uploadedBody = await uploaded.json();
+  assert.equal(uploadedBody.apply.applied, true);
+  assert.equal(uploadedBody.apply.document.format, "markdown");
+  assert.equal(uploadedBody.apply.document.owner, "admin");
+
+  const unsupported = await jsonRequest(base, "/v1/knowledge/upload", {
+    filename: "unsupported.pdf", content_base64: Buffer.from("%PDF-1.7").toString("base64"), confirm: true,
+  }, { headers: { cookie: admin } });
+  assert.equal(unsupported.status, 415);
+  const unsupportedBody = await unsupported.json();
+  assert.equal(unsupportedBody.delegation, "fastapi_sidecar");
+  assert.equal(unsupportedBody.upload.parser_status, "unsupported");
+
+  const draft = await jsonRequest(base, "/v1/knowledge/upload", {
+    filename: "json-fixture.json", content: JSON.stringify({ phase: 14, kind: "draft" }), title: "JSON draft",
+  }, { headers: { cookie: admin } });
+  assert.equal(draft.status, 200);
+  const draftBody = await draft.json();
+  assert.equal(draftBody.draft.review_required, true);
+  const appliedDraft = await jsonRequest(base, "/v1/knowledge/uploads/apply", { upload_id: draftBody.upload.id, confirm: true }, { headers: { cookie: admin } });
+  assert.equal(appliedDraft.status, 200);
+  assert.equal((await appliedDraft.json()).applied, true);
+
+  const importRoot = await mkdtemp(join(tmpdir(), "ivyea-ops-phase14-http-import-"));
+  temporaryDirectories.push(importRoot);
+  await writeFile(join(importRoot, "directory.md"), "directory phase fourteen fixture");
+  const importDraft = await jsonRequest(base, "/v1/knowledge/import-directory", { root: importRoot, namespace: "phase14-http" }, { headers: { cookie: admin } });
+  assert.equal(importDraft.status, 200);
+  assert.equal((await importDraft.json()).import.confirm, false);
+  const importApply = await jsonRequest(base, "/v1/knowledge/import-directory", { root: importRoot, namespace: "phase14-http", confirm: true }, { headers: { cookie: admin } });
+  assert.equal(importApply.status, 200);
+  assert.equal((await importApply.json()).import.summary.imported, 1);
+
+  const sync = await jsonRequest(base, "/v1/retrieval/sync", {}, { headers: { cookie: admin } });
+  assert.equal(sync.status, 200);
+  assert.equal((await sync.json()).status, "complete");
+
+  const versionOne = await jsonRequest(base, "/v1/knowledge/upload", {
+    filename: "governed.md", id: "http-governed", content: "governed version one", confirm: true,
+  }, { headers: { cookie: admin } });
+  assert.equal(versionOne.status, 200);
+  const versionTwo = await jsonRequest(base, "/v1/knowledge/upload", {
+    filename: "governed.md", id: "http-governed", content: "governed version two", confirm: true,
+  }, { headers: { cookie: admin } });
+  assert.equal(versionTwo.status, 200);
+  const versions = await fetch(`${base}/v1/knowledge/versions?card_id=http-governed`, { headers: { cookie: admin } });
+  const versionRows = (await versions.json()).versions;
+  const rollback = await jsonRequest(base, "/v1/knowledge/versions/rollback", {
+    card_id: "http-governed", version_id: versionRows.find((row) => row.version === 1).id, confirm: true,
+  }, { headers: { cookie: admin } });
+  assert.equal(rollback.status, 200, await rollback.clone().text());
+  assert.equal((await rollback.json()).applied, true);
+  const governedFile = await fetch(`${base}/v1/knowledge/file?path=uploads%2F${encodeURIComponent("http-governed.md")}`, { headers: { cookie: admin } });
+  assert.ok([200, 404].includes(governedFile.status));
+
+  const governance = await fetch(`${base}/v1/knowledge/governance`, { headers: { cookie: admin } });
+  assert.equal(governance.status, 200);
+  assert.equal((await governance.json()).ok, true);
+  const changes = await fetch(`${base}/v1/knowledge/changes`, { headers: { cookie: admin } });
+  const rollbackEvent = (await changes.json()).changes.find((row) => row.kind === "rollback");
+  const reviewDraft = await jsonRequest(base, "/v1/knowledge/changes/review", { event_id: rollbackEvent.event_id, decision: "approved" }, { headers: { cookie: admin } });
+  assert.equal(reviewDraft.status, 200);
+  assert.equal((await reviewDraft.json()).review_required, true);
+  const reviewed = await jsonRequest(base, "/v1/knowledge/changes/review", { event_id: rollbackEvent.event_id, decision: "approved", confirm: true }, { headers: { cookie: admin } });
+  assert.equal(reviewed.status, 200);
+  assert.equal((await reviewed.json()).applied, true);
+
+  const memory = await jsonRequest(base, "/v1/memory/write", {
+    operation: "add", name: "http-phase14-memory", category: "facts", content: "token=http-memory-secret phase fourteen",
+  }, { headers: { cookie: admin } });
+  assert.equal(memory.status, 200);
+  const episodes = await fetch(`${base}/v1/memory/episodes?query=phase%20fourteen`, { headers: { cookie: admin } });
+  assert.equal(episodes.status, 200);
+  assert.doesNotMatch(JSON.stringify(await episodes.json()), /http-memory-secret/);
+  const reflect = await jsonRequest(base, "/v1/memory/reflect", {}, { headers: { cookie: admin } });
+  assert.equal(reflect.status, 200);
+  assert.equal((await reflect.json()).local, true);
+  const prune = await jsonRequest(base, "/v1/memory/prune", { dry_run: true }, { headers: { cookie: admin } });
+  assert.equal(prune.status, 200);
+  assert.equal((await prune.json()).dry_run, true);
+
+  const files = await fetch(`${base}/v1/knowledge/files`, { headers: { cookie: admin } });
+  const fileRows = (await files.json()).uploads;
+  const governedPath = fileRows.find((row) => row.name === "governed.md")?.path;
+  assert.ok(governedPath);
+  const deleted = await fetch(`${base}/v1/knowledge/file?path=${encodeURIComponent(governedPath)}`, { method: "DELETE", headers: { cookie: admin } });
+  assert.equal(deleted.status, 200);
+  assert.equal((await deleted.json()).deleted, true);
+
+  const register = await jsonRequest(base, "/api/auth/register", { email: "phase14-http-user@example.com", password: "phase14-user-password" });
+  assert.equal(register.status, 200);
+  const users = new DatabaseSync(join(dataDir, "users.sqlite3"));
+  users.prepare("UPDATE users SET status='active', approved_at=? WHERE email=?").run(Date.now(), "phase14-http-user@example.com");
+  users.close();
+  const userLogin = await jsonRequest(base, "/api/auth/login", { username: "phase14-http-user@example.com", password: "phase14-user-password" });
+  const userCookie = cookieFrom(userLogin);
+  const hidden = await fetch(`${base}/v1/knowledge/search?q=fixture`, { headers: { cookie: userCookie } });
+  assert.equal(hidden.status, 200);
+  assert.equal((await hidden.json()).results.some((row) => row.id.startsWith("http-fixture")), false);
 });
 
 test("isolates memory ownership and rejects non-admin writes and foreign sessions", async () => {

@@ -120,6 +120,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0100](./0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md) | Node Phase 11 Amazon / LingXing / ERP 只读领域 facade、fixture-only transport、数据缺口与 sidecar/write 边界 | 2026-12-19 |
 | [0101](./0101-node-phase-twelve-settings-effects-backup-restore-boundary.md) | Node Phase 12 settings side effects 与 backup/restore 兼容 facade、fixture-only 执行和 FastAPI sidecar 边界 | 2026-12-19 |
 | [0102](./0102-node-phase-thirteen-provider-transport-model-configuration.md) | Node Phase 13 DeepSeek/OpenAI-compatible transport、model configuration、secret/retry/cancel 边界和 FastAPI sidecar ownership | 2026-12-19 |
+| [0103](./0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md) | Node Phase 14 原生知识解析、办公文档 allowlist、deterministic hybrid retrieval、高级 memory 与 FastAPI delegation 边界 | 2026-12-19 |
 
 ## 模板
 

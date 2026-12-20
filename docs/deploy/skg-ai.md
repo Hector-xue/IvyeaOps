@@ -11,8 +11,10 @@ ephemeral replica, and the `node-server-dockerfile-v1` profile.
 
 This is a staged full Node.js migration. The Node image now contains the phase-one
 through phase-four local slices, the Phase 6 durable runtime, the Phase 7 knowledge/
-retrieval/memory foundation, the Phase 8 controlled MCP facade, and the Phase 9
-SellerSprite/Listing read-only business bridge:
+retrieval/memory foundation, the Phase 8 controlled MCP facade, the Phase 9
+SellerSprite/Listing read-only business bridge, the Phase 11 fixture-only business
+facade, the Phase 12 backup/effect facade, the Phase 13 provider transport, and the
+Phase 14 native knowledge/parser/retrieval/memory slice:
 
 - phase one: `POST /api/auth/login`, `POST /api/auth/register`,
   `POST /api/auth/logout`, `GET /api/auth/me`, and `GET /api/auth/verify`;
@@ -32,15 +34,17 @@ SellerSprite/Listing read-only business bridge:
   permission/question interrupts, cross-process lease/recovery, durable event replay, messages-only rewind/branch, and in-process fixture MCP discovery/call.
   This is a foundation, not a complete IvyeaAgent replacement; the existing
   `/api/ivyea-agent/*` and unmigrated business paths remain FastAPI-compatible;
-- phase seven local knowledge/retrieval/memory compatibility: independent
+- phase seven local knowledge/retrieval/memory compatibility and Phase 14 native extension:
   `ivyea_knowledge.sqlite3` with schema guard, WAL/BEGIN IMMEDIATE transactions,
-  0600 permissions, strict limits and safe relative paths; deterministic lexical
-  `GET /v1/retrieval/status`, `/v1/retrieval/search`, local knowledge files/cards/
-  versions and user/session-scoped memory reads/writes. Results expose source,
-  provenance, score and capability, and chat context is injected only when
-  `inject_retrieval=true` after redaction. Semantic/vector search, parsers,
-  uploads/imports, governance/review/publication, retrieval sync, reflection,
-  pruning and episodes return `501 sidecar_required` and remain FastAPI-owned;
+  0600 permissions, strict limits and safe relative paths; deterministic lexical compatibility
+  `GET /v1/retrieval/status`, `/v1/retrieval/search` remain backward-compatible while
+  Phase 14 adds allowlisted text/structured/code/office parsing, upload/import, chunks,
+  persisted local vectors, hybrid retrieval, reindex, governance/review/rollback/delete
+  and scoped advanced memory. Results expose source, provenance, score and capability, and
+  chat context is injected only when `inject_retrieval=true` after redaction. PDF, legacy
+  office, ODF/RTF, unknown formats, remote/full IvyeaAgent governance, watchlist/evidence
+  and real embeddings return explicit unsupported/delegation or `501 sidecar_required`
+  and remain FastAPI-owned;
 - phase nine read-only business bridge: independent `ivyea_business.sqlite3`, visible
   SellerSprite pair/ingest/upload/import/revoke routes and fixture-backed Listing
   product search, product type, ERP evidence, stores and candidate-only preview under
@@ -52,9 +56,9 @@ SellerSprite/Listing read-only business bridge:
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
 reads and core write, the local data-source catalog and exact phase-four
-custom-source actions, the Phase 7 local lexical knowledge/retrieval/memory
-slice, the Phase 8 controlled fixture MCP facade, and the Phase 9 visible
-SellerSprite/Listing read-only slice. It cannot provide setup status,
+custom-source actions, the Phase 14 native knowledge/parser/hybrid-retrieval/
+advanced-memory slice, the Phase 8 controlled fixture MCP facade, and the Phase 9
+visible SellerSprite/Listing read-only slice. It cannot provide setup status,
 user-management approval, settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu
 settings side effects, data-source `autoconfig`/`remap`, the `/api/mcp` relay
 handler, real SellerSprite/Amazon/ERP/Lingxing business operations, reports,
@@ -288,22 +292,28 @@ session; writes, confirm/reject/irrelevant and core writes remain admin-only.
 `/v1/chat` only injects at most four redacted local lexical results when
 `inject_retrieval=true`; the default fixture/mock provider remains offline.
 
-The Node facade does not claim document parsing, uploads, directory import,
-semantic/vector indexing, governance, review/publication, retrieval sync,
-reflection, pruning or episode extraction. Those endpoints return HTTP 501 with
-`error=sidecar_required` and remain FastAPI-owned, as do vision T1/T2/T3,
-Amazon/Lingxing business tools, real production MCP, Listing/SellerSprite/ERP
-writes, PTY/CLI, media/exports and other `/api/ivyea-agent/*` capabilities.
+Phase 7's sidecar-only statement is superseded for the explicit Phase 14 local
+subset described below. Node now parses allowlisted text/Markdown/JSON/JSONL/CSV/
+TSV/HTML/code/DOCX/XLSX/PPTX and provides local upload, directory import,
+deterministic hybrid/vector indexing, reindex, governance review/rollback/delete,
+and advanced memory episodes/reflect/prune. PDF, DOC/XLS/PPT, ODF, RTF and
+unknown formats return explicit `unsupported` plus `fastapi_sidecar` delegation;
+full remote/IvyeaAgent governance, watchlists/evidence, real embeddings/providers
+and other unmigrated knowledge/memory APIs remain FastAPI-owned with
+`501 sidecar_required`. Vision T1/T2/T3, Amazon/Lingxing business tools, real
+production MCP, Listing/SellerSprite/ERP writes, PTY/CLI, media/exports and other
+`/api/ivyea-agent/*` capabilities remain sidecar-owned as well.
+
 事项 140 remains fail-closed: SellerSprite browser/plugins/cookie/
 localStorage/sessionStorage/token/API proxy are disabled, listing publish never
 runs, `product/publish` is not called, and ERP evidence is
 `candidate_only_preview`.
 
-`node/knowledge-process-probe.mjs` runs only against temporary local SQLite
-stores and verifies concurrent child-process writes, restart reads,
-owner/session isolation, 0600 permissions, corrupt JSON rejection and future
-schema rejection. It does not call real models, Amazon, Lingxing, SellerSprite,
-ERP or production MCP.
+`node/knowledge-process-probe.mjs` and `node/phase14-process-probe.mjs` run only
+against temporary local SQLite stores and verify concurrent child-process writes,
+restart reads, owner/tenant/session isolation, 0600 permissions, corrupt input
+rejection and future schema rejection. They do not call real models, Amazon,
+Lingxing, SellerSprite, ERP or production MCP.
 
 ## Phase 8 MCP catalog, controlled calls and tool-loop
 
@@ -482,6 +492,69 @@ user-triggered visible DOM/CSV/JSON/XLSX read-only import without Cookie/localSt
 sessionStorage/token access or SellerSprite API proxy; `LISTING_PUBLISH_EXECUTION_ENABLED` stays
 fail-closed, `product/publish` is never called, and ERP listing evidence remains
 `candidate_only_preview`. See [ADR-0102](../decisions/0102-node-phase-thirteen-provider-transport-model-configuration.md).
+
+## Phase 14 native knowledge parser, hybrid retrieval and advanced memory
+
+Phase 14 adds a bounded Node-native knowledge boundary on the existing
+`ivyea_knowledge.sqlite3`; it does not remove the FastAPI sidecar or claim full
+IvyeaAgent parity. `node/knowledge-native.mjs` adds durable document/chunk/upload,
+governance/audit and memory metadata tables through the existing KnowledgeStore
+connection. The store keeps schema version 1, WAL, `busy_timeout=10000`,
+`BEGIN IMMEDIATE`, integrity/future-schema guards and `0600` permissions.
+
+The parser allowlist is deliberately explicit:
+
+- Plain text, Markdown, JSON, JSONL, CSV, TSV, HTML and common code extensions are parsed by Node.
+- DOCX, XLSX and PPTX use a bounded built-in ZIP local-entry reader and Node zlib; no model, network or new runtime dependency is needed.
+- PDF, DOC, XLS, PPT, ODT, ODS, ODP, RTF and unknown formats return `status=unsupported`, `delegation=fastapi_sidecar` and warnings. They are never converted to empty content or reported as successfully indexed.
+- Inputs over 25 MiB, malformed JSON/JSONL/CSV/office archives, unsafe paths and invalid metadata fail closed with an explicit parser error.
+
+Native upload accepts the frontend multipart contract (`file`, `title`, `id`,
+`source_url`, `source_type`, `license`, `tags`, `confirm`, `rebuild`) and a JSON/base64
+fixture form. Original uploads are stored under `knowledge-uploads` with mode
+`0600`. Confirmed ingest persists metadata, versions, approximately 1,200-character
+chunks with overlap, review/publication state, index status, audit/governance events
+and idempotency keys. Local routes cover retrieval status/embeddings/search/sync,
+knowledge upload/uploads/apply/import-directory/files/file/search/reindex,
+governance/changes/reviews/review/rollback/delete, and advanced memory episodes,
+reflect and prune; unimplemented remote/full IvyeaAgent operations keep an explicit
+`501 sidecar_required` boundary.
+
+The default embedding backend is offline `node-local-deterministic`: token hashes
+from SHA-256 form a normalized 32-dimensional vector persisted with each chunk.
+Ranking is deterministic `0.65 * lexical + 0.35 * cosine semantic`, with filters,
+top-k, scores and provenance. For compatibility, the legacy capability still reports
+`backend=node-sqlite-lexical` and `ranking=deterministic_lexical`; native status and
+provenance additionally identify the hybrid ranking mode, embedding backend,
+parser/version, document/chunk/version and review/publication state. Real embedding
+or provider calls require an explicit opt-in and are never used by tests or process
+probes.
+
+Memory keeps the existing frontend-compatible facts/preferences/summaries entries
+and versions, while adding deterministic episodes, redacted audit metadata,
+conflict markers and expiry. Contradictory writes in the same owner/tenant/session/
+name/category retain the latest value but mark it uncertain with conflict provenance;
+future `valid_from` values are inactive, expired `valid_until` values are excluded,
+and prune supports dry-run. Native documents, legacy shadow cards, uploads and
+memory are filtered by owner/tenant/session before retrieval or chat injection, and
+snippets/episodes/audit/context redact bearer/key/token/password/secret/cookie/
+session/JWT-shaped values. Unsafe `/v1` mutations use the same authenticated Origin
+gate as other Node writes.
+
+Phase 14 does not migrate real provider embeddings, full IvyeaAgent governance,
+watchlists/evidence, vision, Amazon, LingXing, ERP, MCP, Feishu, SIF, SellerSprite or
+production writes. Keep `Dockerfile.fastapi`, Python requirements and the IvyeaAgent
+runtime for those paths. The unchanged safety contract requires
+`SELLERSPRITE_BROWSER_ENABLED=false` by default with no Cookie/localStorage/
+sessionStorage/token access or SellerSprite API proxy;
+`LISTING_PUBLISH_EXECUTION_ENABLED=false` never calls `product/publish`; ERP listing
+evidence remains `candidate_only_preview`.
+
+Phase 14 verification uses `node/phase14.test.mjs`,
+`node/phase14-process-probe.mjs`, `pnpm test`, `pnpm run lint` and
+`pnpm run test:process`. Python pytest, Docker and browser/CDP checks remain
+separate environment-dependent checks and are not represented as passed when the
+host lacks those services.
 
 ## What the Node process serves locally
 

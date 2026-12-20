@@ -15,6 +15,12 @@ import {
   LOCAL_RETRIEVAL_CAPABILITY,
   redactText,
 } from "./knowledge-store.mjs";
+import {
+  NativeKnowledgeError,
+  NativeKnowledgeService,
+  NATIVE_RETRIEVAL_CAPABILITY,
+  memoryStorageOwner,
+} from "./knowledge-native.mjs";
 import { LiveStreamRegistry } from "./runtime-stream.mjs";
 import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
 import { BusinessStore, BusinessStoreError, BusinessStoreCorruptionError, BusinessStoreSchemaError } from "./business-store.mjs";
@@ -67,6 +73,10 @@ const TERMINAL_TASK_STATUSES = new Set(["completed", "failed", "cancelled", "res
 
 function principalOwner(principal) {
   return String(principal?.email || principal?.id || "anonymous");
+}
+
+function principalTenant(principal) {
+  return String(principal?.tenant_id || principal?.tenant || principal?.organization_id || "");
 }
 
 function isAdmin(principal) {
@@ -123,6 +133,43 @@ function readRawBody(request, maxBytes) {
       resolveBody(Buffer.concat(chunks));
     });
   });
+}
+
+function parseKnowledgeMultipart(raw, contentType) {
+  const match = String(contentType || "").match(/^multipart\/form-data\s*;\s*boundary=(?:"([^"]+)"|([^;]+))/i);
+  if (!match) throw new RuntimeHttpError(422, "knowledge upload must use multipart/form-data", "invalid_multipart");
+  const boundary = Buffer.from(`--${(match[1] || match[2] || "").trim()}`);
+  const body = Buffer.from(raw || []);
+  const parts = [];
+  let cursor = 0;
+  while (cursor < body.length) {
+    const start = body.indexOf(boundary, cursor);
+    if (start < 0) break;
+    const after = start + boundary.length;
+    if (body.subarray(after, after + 2).toString() === "--") break;
+    const crlf = Buffer.from([13, 10]);
+    const headerStart = after + (body.subarray(after, after + 2).equals(crlf) ? 2 : 0);
+    const headerEnd = body.indexOf(Buffer.from([13, 10, 13, 10]), headerStart);
+    if (headerEnd < 0) throw new RuntimeHttpError(422, "knowledge upload multipart headers are invalid", "invalid_multipart");
+    const dataStart = headerEnd + 4;
+    const dataEnd = body.indexOf(boundary, dataStart);
+    if (dataEnd < 0) throw new RuntimeHttpError(422, "knowledge upload multipart boundary is invalid", "invalid_multipart");
+    const dispositionLine = body.subarray(headerStart, headerEnd).toString("latin1").split(String.fromCharCode(13, 10)).find((line) => line.toLocaleLowerCase().startsWith("content-disposition:")) || "";
+    const disposition = dispositionLine.replace(/^content-disposition:[ \t]*form-data;[ \t]*/i, "");
+    const name = disposition.match(/(?:^|;)[ \t]*name="([^"]*)"/i)?.[1] || "";
+    const filename = disposition.match(/(?:^|;)[ \t]*filename="([^"]*)"/i)?.[1] || "";
+    if (!name) throw new RuntimeHttpError(422, "knowledge upload multipart field has no name", "invalid_multipart");
+    parts.push({ name, filename, data: body.subarray(dataStart, Math.max(dataStart, dataEnd - 2)) });
+    cursor = dataEnd;
+  }
+  const fields = {};
+  let file = null;
+  for (const part of parts) {
+    if (part.name === "file") file = part;
+    else fields[part.name] = part.data.toString("utf8");
+  }
+  if (!file || !file.filename) throw new RuntimeHttpError(422, "knowledge upload is missing file", "invalid_multipart");
+  return { fields, file };
 }
 
 function sellerSpriteCorsHeaders(origin) {
@@ -323,6 +370,7 @@ export class RuntimeService {
     this.provider = provider || createProvider({ dataDir, fetchImpl, env, settings });
     this.store = store || new RuntimeStore({ dataDir });
     this.knowledge = new KnowledgeStore({ dataDir });
+    this.nativeKnowledge = new NativeKnowledgeService({ dataDir, store: this.knowledge });
     this.mcp = mcpRegistry || createRuntimeMcpRegistry({ dataDir, tools: mcpTools || [], sidecarTools: mcpSidecarTools || [] });
     this.businessStore = businessStore || new BusinessStore({ dataDir });
     this.businessReadonly = new BusinessReadonlyAdapter({
@@ -370,6 +418,7 @@ export class RuntimeService {
     this.waiters.clear();
     this.live.close();
     this.store.close();
+    this.nativeKnowledge.close();
     this.knowledge.close();
     this.businessStore.close();
     this.mcp.close?.();
@@ -415,15 +464,17 @@ export class RuntimeService {
           missing_fixture: "fastapi_sidecar",
         },
         local_compatibility: {
-          retrieval: "node-sqlite-lexical",
-          knowledge: "local_entries_and_cards_only",
-          memory: "user_and_session_scoped_local_store",
-          semantic_search: "fastapi_sidecar",
-          vector_index: "fastapi_sidecar",
+          retrieval: "node-sqlite-hybrid (legacy lexical fields remain compatible)",
+          knowledge: "owner-scoped parsed documents, cards and local governance",
+          memory: "owner/session-scoped local store with deterministic episodes/conflict/expiry",
+          semantic_search: "node-local deterministic embedding fixture",
+          vector_index: "node-sqlite-json vectors",
+          external_embeddings: "disabled by default",
         },
         unmigrated: [
-          "/api/ivyea-agent/* (including advanced knowledge governance/uploads/parser)",
-          "knowledge document parsing, semantic/vector index, governance, review and publication",
+          "/api/ivyea-agent/* outside the explicit /v1 Node facade",
+          "remote watchlists, evidence workflows and full IvyeaAgent governance",
+          "PDF, legacy binary office formats and remote semantic providers (explicit delegation)",
           "vision T1/T2/T3",
           "Amazon audit jobs, real Amazon transports, LingXing/ERP transports and business writes",
           "reports",
@@ -633,14 +684,33 @@ export class RuntimeService {
 
   _retrievalStatus(request, response) {
     if (request.method !== "GET") throw new RuntimeHttpError(405, "Method Not Allowed", "method_not_allowed");
-    writeJson(response, 200, this.knowledge.status());
+    const legacy = this.knowledge.status();
+    const native = this.nativeKnowledge.status();
+    writeJson(response, 200, {
+      ...legacy,
+      index: { ...legacy.index, native_backend: native.index.backend, native_documents: native.index.documents, native_chunks: native.index.chunks, native_semantic_enabled: native.index.semantic_enabled, native_vector_index: native.index.vector_index },
+      native_index: native.index,
+      native_capability: native.capability,
+      native_embedding: native.embedding,
+    });
     return true;
   }
 
   _retrievalEmbeddings(request, response) {
     if (request.method !== "GET") throw new RuntimeHttpError(405, "Method Not Allowed", "method_not_allowed");
-    writeJson(response, 200, this.knowledge.embeddings());
+    writeJson(response, 200, this.nativeKnowledge.embeddings());
     return true;
+  }
+
+  _mergedKnowledgeResults(query, principal, { sessionId = "", limit = 8, filters = {} } = {}) {
+    const owner = principalOwner(principal);
+    const tenantId = principalTenant(principal);
+    const native = this.nativeKnowledge.search(query, { owner, tenantId, sessionId, limit, filters });
+    const nativeCards = new Set(native.map((item) => String(item.id).split("#", 1)[0]));
+    const hiddenLegacyCards = this.nativeKnowledge.legacyCardIdsOutsideScope({ owner, tenantId });
+    const legacy = this.knowledge.search(query, { owner: memoryStorageOwner(owner, tenantId), sessionId, limit, includeMemory: true })
+      .filter((item) => item.source === "memory" || (!nativeCards.has(item.id) && !hiddenLegacyCards.has(item.id)));
+    return [...native, ...legacy].sort((a, b) => Number(b.score || 0) - Number(a.score || 0)).slice(0, Math.max(1, Math.min(Number(limit) || 8, 50)));
   }
 
   _retrievalSearch(request, response, principal) {
@@ -648,13 +718,12 @@ export class RuntimeService {
     const query = String(url.searchParams.get("q") ?? url.searchParams.get("query") ?? "");
     const sessionId = this._optionalSessionAccess(url.searchParams.get("session_id"), principal);
     const limit = Number.parseInt(url.searchParams.get("limit") || "8", 10);
-    const results = this.knowledge.search(query, {
-      owner: principalOwner(principal),
+    const results = this._mergedKnowledgeResults(query, principal, {
       sessionId,
       limit,
-      includeMemory: url.searchParams.get("include_memory") !== "0",
+      filters: { format: url.searchParams.get("format") || "", source_type: url.searchParams.get("source_type") || "", tags: url.searchParams.getAll("tag") },
     });
-    writeJson(response, 200, { ok: true, query: retrievalQuery(query), results, capability: LOCAL_RETRIEVAL_CAPABILITY });
+    writeJson(response, 200, { ok: true, query: retrievalQuery(query), results, capability: NATIVE_RETRIEVAL_CAPABILITY, legacy_capability: LOCAL_RETRIEVAL_CAPABILITY, ranking: "hybrid_lexical_semantic" });
     return true;
   }
 
@@ -662,13 +731,14 @@ export class RuntimeService {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const query = String(url.searchParams.get("q") || "");
     const limit = Number.parseInt(url.searchParams.get("limit") || "8", 10);
-    const results = this.knowledge.searchKnowledge(query, limit);
+    const results = this._mergedKnowledgeResults(query, principal, { limit, filters: { format: url.searchParams.get("format") || "", source_type: url.searchParams.get("source_type") || "", tags: url.searchParams.getAll("tag") } }).filter((item) => item.source === "knowledge");
     writeJson(response, 200, {
       ok: true,
       query: retrievalQuery(query),
       results,
-      capability: LOCAL_RETRIEVAL_CAPABILITY,
-      source_boundary: "node-local entries only; FastAPI sidecar knowledge is not silently imported",
+      capability: NATIVE_RETRIEVAL_CAPABILITY,
+      legacy_capability: LOCAL_RETRIEVAL_CAPABILITY,
+      source_boundary: "Node-local lexical and deterministic semantic documents; remote IvyeaAgent knowledge is not silently imported",
       principal: isAdmin(principal) ? "admin" : "user",
     });
     return true;
@@ -691,29 +761,37 @@ export class RuntimeService {
     return true;
   }
 
-  _knowledgeFiles(request, response) {
+  _knowledgeFiles(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const limit = Number.parseInt(url.searchParams.get("limit") || "500", 10);
     const cards = this.knowledge.listKnowledge(limit);
+    const nativeFiles = this.nativeKnowledge.listFiles({ owner: principalOwner(principal), tenantId: principalTenant(principal), limit });
+    const nativeUploads = this.nativeKnowledge.listUploads({ owner: principalOwner(principal), tenantId: principalTenant(principal), limit });
     writeJson(response, 200, {
       ok: true,
-      uploads: this.knowledge.listFiles(limit),
+      uploads: [...this.knowledge.listFiles(limit), ...nativeFiles],
       cards: cards.map((card) => ({
         id: card.id, title: card.title, path: card.path, tags: card.tags,
         source_type: card.source_type, source_url: card.source_url, body_hash: "",
         version: card.version, review_status: card.review_status, published: card.published,
         migration_marker: card.migration_marker,
       })),
-      history: [],
-      capability: LOCAL_RETRIEVAL_CAPABILITY,
-      source_boundary: "Node-local knowledge entries only",
+      history: nativeUploads,
+      capability: NATIVE_RETRIEVAL_CAPABILITY,
+      legacy_capability: LOCAL_RETRIEVAL_CAPABILITY,
+      source_boundary: "Node-local knowledge entries and deterministic parsed documents only",
     });
     return true;
   }
 
-  _knowledgeFile(request, response) {
+  _knowledgeFile(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const path = url.searchParams.get("path") || "";
+    const native = this.nativeKnowledge.file(path, { owner: principalOwner(principal), tenantId: principalTenant(principal) });
+    if (native) {
+      writeJson(response, 200, { ok: true, file: native, capability: NATIVE_RETRIEVAL_CAPABILITY });
+      return true;
+    }
     const card = this.knowledge.getKnowledgeByPath(path);
     if (!card) throw new RuntimeHttpError(404, "knowledge file not found", "knowledge_file_not_found");
     writeJson(response, 200, {
@@ -766,14 +844,132 @@ export class RuntimeService {
       id, title, body: content, source_url: body.source_url, source_type: body.source_type,
       confidence: body.confidence, license: body.license, tags: body.tags,
     });
-    writeJson(response, 200, { ok: true, result: { applied: true, action, card }, capability: LOCAL_RETRIEVAL_CAPABILITY });
+    const indexed = this.nativeKnowledge.indexCard(card, {
+      owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId: this._memorySession(request, principal, body), actor: principalOwner(principal),
+    });
+    writeJson(response, 200, { ok: true, result: { applied: true, action, card, document: indexed }, capability: NATIVE_RETRIEVAL_CAPABILITY, legacy_capability: LOCAL_RETRIEVAL_CAPABILITY });
+    return true;
+  }
+
+  async _knowledgeUpload(request, response, principal) {
+    const contentType = String(request.headers?.["content-type"] || "");
+    let fields = {};
+    let file;
+    if (/^multipart\/form-data/i.test(contentType)) {
+      const parsed = parseKnowledgeMultipart(await readRawBody(request, 26 * 1024 * 1024), contentType);
+      fields = parsed.fields;
+      file = parsed.file;
+    } else {
+      const body = await readJson(request, 26 * 1024 * 1024);
+      if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+      fields = body;
+      const encoded = body.content_base64 || body.data_base64;
+      const data = encoded ? Buffer.from(String(encoded), "base64") : Buffer.from(String(body.content ?? body.body ?? ""), body.encoding === "base64" ? "base64" : "utf8");
+      file = { filename: body.filename || body.name || "document.txt", data };
+    }
+    const bool = (value, fallback = false) => value === undefined ? fallback : [true, "true", "1", 1].includes(value);
+    const result = this.nativeKnowledge.upload({
+      data: file.data,
+      filename: file.filename,
+      owner: principalOwner(principal),
+      tenantId: principalTenant(principal),
+      sessionId: this._memorySession(request, principal, fields),
+      title: fields.title,
+      cardId: fields.id || fields.card_id,
+      sourceUrl: fields.source_url || fields.sourceUrl,
+      sourceType: fields.source_type || fields.sourceType,
+      license: fields.license,
+      tags: fields.tags,
+      confirm: bool(fields.confirm),
+      actor: principalOwner(principal),
+    });
+    writeJson(response, result.ok === false ? 415 : 200, result);
+    return true;
+  }
+
+  async _knowledgeUploadApply(request, response, principal) {
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const result = this.nativeKnowledge.applyUpload(body.upload_id, { confirm: body.confirm === true, actor: principalOwner(principal) });
+    writeJson(response, 200, result);
+    return true;
+  }
+
+  async _knowledgeImportDirectory(request, response, principal) {
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const result = this.nativeKnowledge.importDirectory({
+      root: body.root,
+      namespace: body.namespace,
+      owner: principalOwner(principal),
+      tenantId: principalTenant(principal),
+      sessionId: this._memorySession(request, principal, body),
+      confirm: body.confirm === true,
+      maxFiles: body.max_files,
+      maxFileBytes: body.max_file_bytes,
+      actor: principalOwner(principal),
+    });
+    writeJson(response, 200, { ok: true, import: result });
+    return true;
+  }
+
+  _knowledgeGovernance(request, response, principal) {
+    writeJson(response, 200, this.nativeKnowledge.governance({ owner: principalOwner(principal), tenantId: principalTenant(principal) }));
+    return true;
+  }
+
+  _knowledgeChanges(request, response) {
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    writeJson(response, 200, this.nativeKnowledge.changes({ status: url.searchParams.get("status") || "", limit: url.searchParams.get("limit") || 100 }));
+    return true;
+  }
+
+  _knowledgeReviews(request, response) {
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    writeJson(response, 200, this.nativeKnowledge.reviews({ eventId: url.searchParams.get("event_id") || "", limit: url.searchParams.get("limit") || 100 }));
+    return true;
+  }
+
+  async _knowledgeReview(request, response, principal) {
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    writeJson(response, 200, this.nativeKnowledge.review({
+      ...body,
+      eventId: body.eventId || body.event_id,
+      actor: principalOwner(principal),
+      reviewer: body.reviewer || principalOwner(principal),
+    }));
+    return true;
+  }
+
+  async _knowledgeRollback(request, response, principal) {
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    writeJson(response, 200, this.nativeKnowledge.rollback({
+      ...body,
+      cardId: body.cardId || body.card_id,
+      versionId: body.versionId || body.version_id,
+      owner: principalOwner(principal),
+      tenantId: principalTenant(principal),
+      sessionId: this._memorySession(request, principal, body),
+      actor: principalOwner(principal),
+    }));
+    return true;
+  }
+
+  async _knowledgeDeleteFile(request, response, principal) {
+    this._requireAdmin(principal);
+    const url = new URL(request.url || "/", "http://ivyea-ops.local");
+    writeJson(response, 200, this.nativeKnowledge.deleteFile(url.searchParams.get("path") || "", { owner: principalOwner(principal), tenantId: principalTenant(principal), actor: principalOwner(principal) }));
     return true;
   }
 
   _knowledgeVersions(request, response, cardId = "") {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const id = cardId || url.searchParams.get("card_id") || "";
-    writeJson(response, 200, { ok: true, card_id: id, versions: this.knowledge.knowledgeVersions(id, url.searchParams.get("limit") || 100), capability: LOCAL_RETRIEVAL_CAPABILITY });
+    writeJson(response, 200, { ok: true, card_id: id, versions: this.knowledge.knowledgeVersions(id, url.searchParams.get("limit") || 100), capability: NATIVE_RETRIEVAL_CAPABILITY, legacy_capability: LOCAL_RETRIEVAL_CAPABILITY });
     return true;
   }
 
@@ -785,7 +981,7 @@ export class RuntimeService {
   _memoryList(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const sessionId = this._memorySession(request, principal);
-    const entries = this.knowledge.listMemory(principalOwner(principal), {
+    const entries = this.knowledge.listMemory(memoryStorageOwner(principalOwner(principal), principalTenant(principal)), {
       sessionId,
       scope: String(url.searchParams.get("scope") || ""),
       includeExpired: url.searchParams.get("include_expired") === "1",
@@ -797,7 +993,7 @@ export class RuntimeService {
   _memoryGet(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const sessionId = this._memorySession(request, principal);
-    const entry = this.knowledge.getMemory(principalOwner(principal), url.searchParams.get("name") || "", url.searchParams.get("category") || "", sessionId);
+    const entry = this.knowledge.getMemory(memoryStorageOwner(principalOwner(principal), principalTenant(principal)), url.searchParams.get("name") || "", url.searchParams.get("category") || "", sessionId);
     if (!entry) throw new RuntimeHttpError(404, "memory not found", "memory_not_found");
     writeJson(response, 200, { ok: true, entry, capability: LOCAL_RETRIEVAL_CAPABILITY });
     return true;
@@ -806,37 +1002,32 @@ export class RuntimeService {
   _memoryHistory(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const sessionId = this._memorySession(request, principal);
-    const versions = this.knowledge.memoryHistory(principalOwner(principal), url.searchParams.get("name") || "", url.searchParams.get("category") || "", sessionId);
+    const versions = this.knowledge.memoryHistory(memoryStorageOwner(principalOwner(principal), principalTenant(principal)), url.searchParams.get("name") || "", url.searchParams.get("category") || "", sessionId);
     writeJson(response, 200, { ok: true, versions, total: versions.length, capability: LOCAL_RETRIEVAL_CAPABILITY });
     return true;
   }
 
   _memoryPending(request, response, principal) {
     const sessionId = this._memorySession(request, principal);
-    const pending = this.knowledge.pendingMemory(principalOwner(principal), sessionId);
+    const pending = this.knowledge.pendingMemory(memoryStorageOwner(principalOwner(principal), principalTenant(principal)), sessionId);
     writeJson(response, 200, { ok: true, pending, total: pending.length, capability: LOCAL_RETRIEVAL_CAPABILITY });
     return true;
   }
 
   _memoryStats(request, response, principal) {
     const sessionId = this._memorySession(request, principal);
-    writeJson(response, 200, this.knowledge.memoryStats(principalOwner(principal), sessionId));
+    const base = this.knowledge.memoryStats(memoryStorageOwner(principalOwner(principal), principalTenant(principal)), sessionId);
+    const advanced = this.nativeKnowledge.memoryStats({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId });
+    writeJson(response, 200, { ...base, advanced: advanced.advanced, capability: NATIVE_RETRIEVAL_CAPABILITY });
     return true;
   }
 
   _memoryEpisodes(request, response, principal) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
-    this._memorySession(request, principal);
+    const sessionId = this._memorySession(request, principal);
     const limit = Math.max(1, Math.min(Number.parseInt(url.searchParams.get("limit") || "30", 10) || 30, 100));
-    writeJson(response, 200, {
-      ok: true,
-      episodes: [],
-      total: 0,
-      query: String(url.searchParams.get("query") || "").slice(0, 1000),
-      capability: { ...LOCAL_RETRIEVAL_CAPABILITY, episodes: false },
-      sidecar_required: true,
-      limit,
-    });
+    const episodes = this.nativeKnowledge.memoryEpisodes({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId, query: String(url.searchParams.get("query") || "").slice(0, 1000), limit });
+    writeJson(response, 200, { ok: true, episodes, total: episodes.length, query: String(url.searchParams.get("query") || "").slice(0, 1000), capability: NATIVE_RETRIEVAL_CAPABILITY, sidecar_required: false, limit });
     return true;
   }
 
@@ -852,7 +1043,7 @@ export class RuntimeService {
     this._requireAdmin(principal);
     const body = await readJson(request);
     const sessionId = this._memorySession(request, principal, body);
-    writeJson(response, 200, { ...this.knowledge.writeMemory(principalOwner(principal), body, { sessionId }), capability: LOCAL_RETRIEVAL_CAPABILITY });
+    writeJson(response, 200, this.nativeKnowledge.memoryWrite({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId, input: body, actor: principalOwner(principal) }));
     return true;
   }
 
@@ -860,9 +1051,10 @@ export class RuntimeService {
     this._requireAdmin(principal);
     const body = await readJson(request);
     const sessionId = this._memorySession(request, principal, body);
+    const owner = memoryStorageOwner(principalOwner(principal), principalTenant(principal));
     const result = action === "irrelevant"
-      ? this.knowledge.irrelevantMemory(principalOwner(principal), body?.key, sessionId)
-      : this.knowledge.decideMemory(principalOwner(principal), body?.name, body?.category || "", action, sessionId);
+      ? this.knowledge.irrelevantMemory(owner, body?.key, sessionId)
+      : this.knowledge.decideMemory(owner, body?.name, body?.category || "", action, sessionId);
     writeJson(response, 200, { ...result, capability: LOCAL_RETRIEVAL_CAPABILITY });
     return true;
   }
@@ -870,7 +1062,23 @@ export class RuntimeService {
   async _memoryCoreWrite(request, response, principal) {
     this._requireAdmin(principal);
     const body = await readJson(request);
-    writeJson(response, 200, { ...this.knowledge.writeCore(principalOwner(principal), body), capability: LOCAL_RETRIEVAL_CAPABILITY });
+    writeJson(response, 200, { ...this.knowledge.writeCore(principalOwner(principal), body), capability: NATIVE_RETRIEVAL_CAPABILITY });
+    return true;
+  }
+
+  async _memoryReflect(request, response, principal) {
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    const sessionId = this._memorySession(request, principal, body);
+    writeJson(response, 200, this.nativeKnowledge.memoryReflect({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId, actor: principalOwner(principal) }));
+    return true;
+  }
+
+  async _memoryPrune(request, response, principal) {
+    this._requireAdmin(principal);
+    const body = await readJson(request);
+    const sessionId = this._memorySession(request, principal, body);
+    writeJson(response, 200, this.nativeKnowledge.memoryPrune({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId, days: body.days, dryRun: body.dry_run !== false, actor: principalOwner(principal) }));
     return true;
   }
 
@@ -878,12 +1086,7 @@ export class RuntimeService {
     if (body.inject_retrieval !== true) return "";
     const query = retrievalQuery(content);
     if (query.length < 4) return "";
-    const results = this.knowledge.search(query, {
-      owner: principalOwner(principal),
-      sessionId,
-      limit: 4,
-      includeMemory: true,
-    });
+    const results = this._mergedKnowledgeResults(query, principal, { sessionId, limit: 4 });
     if (!results.length) return "";
     const lines = ["## Local reference context (deterministic lexical baseline; verify against current data)"];
     for (const result of results) {
@@ -1610,6 +1813,9 @@ export class RuntimeService {
         return true;
       }
       const principal = this._principal(request);
+      // Apply the same CSRF/origin policy to every authenticated unsafe /v1
+      // mutation, including native knowledge and memory writes.
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(String(request.method || "").toUpperCase())) this.authService?.ensureOrigin(request);
       if (pathname === "/v1/model/providers") return this._modelProviders(request, response);
       if (pathname === "/v1/model/status" || pathname === "/v1/model/health") return this._modelStatus(request, response);
       if (pathname === "/v1/model/configure") return await this._modelConfigure(request, response, principal);
@@ -1644,21 +1850,37 @@ export class RuntimeService {
       if (pathname === "/v1/retrieval/status" && request.method === "GET") return this._retrievalStatus(request, response, principal);
       if (pathname === "/v1/retrieval/embeddings" && request.method === "GET") return this._retrievalEmbeddings(request, response, principal);
       if (pathname === "/v1/retrieval/search" && request.method === "GET") return this._retrievalSearch(request, response, principal);
-      if (pathname === "/v1/retrieval/sync") {
-        writeJson(response, 501, unsupportedCapability("retrieval_sync", "Full index synchronization remains on the FastAPI sidecar"));
+      if (pathname === "/v1/retrieval/sync" && request.method === "POST") {
+        this._requireAdmin(principal);
+        const body = await readJson(request);
+        writeJson(response, 200, this.nativeKnowledge.reindex({ ...body, owner: principalOwner(principal), tenantId: principalTenant(principal), actor: principalOwner(principal) }));
         return true;
       }
       if (pathname === "/v1/knowledge/search" && request.method === "GET") return this._knowledgeSearch(request, response, principal);
       if (pathname === "/v1/knowledge/files" && request.method === "GET") return this._knowledgeFiles(request, response, principal);
       if (pathname === "/v1/knowledge/file" && request.method === "GET") return this._knowledgeFile(request, response, principal);
+      if (pathname === "/v1/knowledge/file" && request.method === "DELETE") return await this._knowledgeDeleteFile(request, response, principal);
       if (pathname === "/v1/knowledge/cards" && request.method === "GET") return this._knowledgeCards(request, response, principal);
       if (pathname === "/v1/knowledge/update/draft" && request.method === "POST") return await this._knowledgeUpdate(request, response, principal, true);
       if (pathname === "/v1/knowledge/update/apply" && request.method === "POST") return await this._knowledgeUpdate(request, response, principal, false);
+      if (pathname === "/v1/knowledge/upload" && request.method === "POST") return await this._knowledgeUpload(request, response, principal);
+      if (pathname === "/v1/knowledge/uploads" && request.method === "GET") {
+        const url = new URL(request.url || "/", "http://ivyea-ops.local");
+        writeJson(response, 200, { ok: true, uploads: this.nativeKnowledge.listUploads({ owner: principalOwner(principal), tenantId: principalTenant(principal), limit: url.searchParams.get("limit") || 50 }), capability: NATIVE_RETRIEVAL_CAPABILITY });
+        return true;
+      }
+      if (pathname === "/v1/knowledge/uploads/apply" && request.method === "POST") return await this._knowledgeUploadApply(request, response, principal);
+      if (pathname === "/v1/knowledge/import-directory" && request.method === "POST") return await this._knowledgeImportDirectory(request, response, principal);
+      if (pathname === "/v1/knowledge/governance" && request.method === "GET") return this._knowledgeGovernance(request, response, principal);
+      if (pathname === "/v1/knowledge/changes" && request.method === "GET") return this._knowledgeChanges(request, response);
+      if (pathname === "/v1/knowledge/reviews" && request.method === "GET") return this._knowledgeReviews(request, response);
+      if (pathname === "/v1/knowledge/changes/review" && request.method === "POST") return await this._knowledgeReview(request, response, principal);
+      if (pathname === "/v1/knowledge/versions/rollback" && request.method === "POST") return await this._knowledgeRollback(request, response, principal);
       if (pathname === "/v1/knowledge/versions" && request.method === "GET") return this._knowledgeVersions(request, response);
       const knowledgeCardMatch = pathname.match(/^\/v1\/knowledge\/cards\/(.+)$/);
       if (knowledgeCardMatch && request.method === "GET") return this._knowledgeCard(request, response, knowledgeCardMatch[1]);
       if (pathname.startsWith("/v1/knowledge/")) {
-        writeJson(response, 501, unsupportedCapability("knowledge_sidecar", "Knowledge parsing, uploads, semantic index, governance, review and publication remain on the FastAPI sidecar"));
+        writeJson(response, 501, unsupportedCapability("knowledge_sidecar", "This knowledge capability remains on the FastAPI sidecar; Node parser, deterministic index and local governance are explicit above"));
         return true;
       }
       if (pathname === "/v1/memory/list" && request.method === "GET") return this._memoryList(request, response, principal);
@@ -1673,10 +1895,8 @@ export class RuntimeService {
       if (pathname === "/v1/memory/reject" && request.method === "POST") return await this._memoryDecision(request, response, principal, "reject");
       if (pathname === "/v1/memory/irrelevant" && request.method === "POST") return await this._memoryDecision(request, response, principal, "irrelevant");
       if (pathname === "/v1/memory/core" && request.method === "POST") return await this._memoryCoreWrite(request, response, principal);
-      if (pathname.startsWith("/v1/memory/reflect") || pathname.startsWith("/v1/memory/prune")) {
-        writeJson(response, 501, unsupportedCapability("memory_sidecar", "IvyeaAgent reflection, episodes and pruning remain on the FastAPI sidecar"));
-        return true;
-      }
+      if (pathname === "/v1/memory/reflect" && request.method === "POST") return await this._memoryReflect(request, response, principal);
+      if (pathname === "/v1/memory/prune" && request.method === "POST") return await this._memoryPrune(request, response, principal);
       if (pathname.startsWith("/v1/memory/")) {
         writeJson(response, 501, unsupportedCapability("memory_sidecar", "This memory capability remains on the FastAPI sidecar"));
         return true;
@@ -1721,10 +1941,11 @@ export class RuntimeService {
             : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
               : error instanceof BusinessReadonlyError ? error.status
                 : error instanceof RuntimeMcpError ? error.status
-                  : error instanceof KnowledgeStoreError ? error.status || 503
-                    : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
+                  : error instanceof NativeKnowledgeError ? error.status || 422
+                    : error instanceof KnowledgeStoreError ? error.status || 503
+                      : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
                       : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof ModelConfigError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof ModelConfigError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof ProviderError
           ? "Node runtime provider request failed"

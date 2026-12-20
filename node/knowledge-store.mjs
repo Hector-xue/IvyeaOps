@@ -11,7 +11,7 @@ export const KNOWLEDGE_MAX_MEMORY = 5_000;
 export const KNOWLEDGE_MAX_MEMORY_BODY = 20_000;
 export const KNOWLEDGE_MAX_PATH = 1_000;
 
-const DEFAULT_MIGRATION_MARKER = "node-local-knowledge-v1";
+export const DEFAULT_MIGRATION_MARKER = "node-local-knowledge-v1";
 const TOKEN_RE = /[\p{L}\p{N}_-]+/gu;
 const SECRET_RE = /(bearer\s+|(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret|cookie|session[_-]?id)\s*[:=]\s*)([^\s,;]+)/giu;
 const JWT_RE = /\beyJ[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\.[a-zA-Z0-9_-]{8,}\b/g;
@@ -152,8 +152,10 @@ function entryView(row) {
 
 function memoryView(row, historyCount = 0) {
   if (!row) return null;
+  const validFrom = text(row.valid_from);
   const validUntil = text(row.valid_until);
-  const valid = Boolean(row.valid) && (!validUntil || Date.parse(validUntil) > Date.now());
+  const startsAt = !validFrom || (Number.isFinite(Date.parse(validFrom)) && Date.parse(validFrom) <= Date.now());
+  const valid = Boolean(row.valid) && startsAt && (!validUntil || Date.parse(validUntil) > Date.now());
   return {
     name: text(row.name),
     category: text(row.category),
@@ -599,8 +601,10 @@ export class KnowledgeStore {
         throw new KnowledgeStoreValidationError("memory entry count limit reached", "memory_count_limit");
       }
       const version = Number(existing?.version || 0) + 1;
+      const validFrom = text(input.valid_from, 80);
       const validUntil = text(input.valid_until, 80);
-      const valid = !validUntil || !Number.isNaN(Date.parse(validUntil)) && Date.parse(validUntil) > now ? 1 : 0;
+      const startsAt = !validFrom || !Number.isNaN(Date.parse(validFrom)) && Date.parse(validFrom) <= now;
+      const valid = startsAt && (!validUntil || !Number.isNaN(Date.parse(validUntil)) && Date.parse(validUntil) > now) ? 1 : 0;
       const values = [ownerText, session, name, category, text(input.description, 1000), text(input.keywords, 2000), text(input.links, 2000), body,
         text(input.scope || (session ? "session" : "user"), 40), text(input.valid_from, 80), validUntil, valid,
         "user", 1, text(input.evidence, 4000), 0, version, existing ? Number(existing.created_at || now) : now, now];
