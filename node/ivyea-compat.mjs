@@ -19,6 +19,7 @@ import { openDatabase, transaction } from "./sqlite.mjs";
 import { loadSettings } from "./config.mjs";
 import { redactValue } from "./runtime-mcp.mjs";
 import { SETTINGS_EFFECTS_SCHEMA_VERSION, settingsEffectCapabilities } from "./settings-side-effects.mjs";
+import { configureSearch, searchStatus } from "./search-config.mjs";
 
 export const IVYEA_COMPATIBILITY_VERSION = "15.0.0";
 export const IVYEA_COMPAT_SCHEMA_VERSION = 1;
@@ -45,6 +46,7 @@ const IVYEA_RUNTIME_NATIVE_ROUTES = Object.freeze([
   "/v1/console/agent", "/v1/console/sessions", "/v1/console/sessions/:session_id", "/v1/console/sessions/import",
   "/v1/console/approvals/pending", "/v1/console/sessions/:session_id/approvals", "/v1/console/presets", "/v1/console/presets/:name",
   "/v1/model/providers", "/v1/model/providers/:provider_id/models", "/v1/model/status", "/v1/model/health", "/v1/model/configure (settings local; effects delegated by default)",
+  "/v1/config/search (offline status and local reset; external configure delegated)",
   "/v1/retrieval/status|embeddings|search|sync", "/v1/knowledge/* (local parsed/governance subset)", "/v1/memory/* (local owner/session subset)",
   "/v1/skills*", "/v1/files*", "/v1/system/service/status|health|config|logs",
   "/v1/jobs", "/v1/jobs/:job_id|events|cancel|resume", "/v1/automations|:automation_id|runs|run|trigger|enable|disable|pause|resume",
@@ -61,7 +63,7 @@ const IVYEA_RUNTIME_FIXTURE_ROUTES = Object.freeze([
   "/v1/exports/jobs|exports/artifacts (native formats and local fixture storage only)",
 ]);
 const IVYEA_RUNTIME_SIDECAR_ROUTES = Object.freeze([
-  "/v1/auth/*", "/v1/config/feishu*|amazon*|sif*", "/v1/system/service/start|stop|restart|autostart",
+  "/v1/auth/*", "/v1/config/feishu*|amazon*|sif*", "/v1/config/search (external provider configure)", "/v1/system/service/start|stop|restart|autostart",
   "/v1/media/video* and audio/video ffmpeg processing", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)",
   "/v1/reports", "/v1/insight/jobs (real providers or without explicit fixtures)", "/v1/amazon|lingxing|erp real transports and writes",
   "/api/ivyea-agent/* outside the explicit Node facade", "/v1/terminal/* PTY and child-process execution",
@@ -172,6 +174,11 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
       console_preset_owner_scope: true,
       console_external_index: false,
       console_sidecar_index: false,
+      search_config_status: true,
+      search_config_clear: true,
+      search_external_configure: false,
+      search_provider_probe: false,
+      search_external_transport: false,
     },
     boundaries: {
       background_jobs: {
@@ -226,6 +233,19 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
         external_index: false,
         fastapi_index: "sidecar_required_data_gap",
         external_transport: false,
+        redaction: true,
+      },
+      search_configuration: {
+        runtime: "node-native",
+        source: "node_fixture",
+        fixture_only: true,
+        default_provider: "builtin",
+        status: "native",
+        reset: "local_only",
+        external_configuration: "sidecar_required",
+        provider_probe: false,
+        external_transport: false,
+        credentials_persisted: false,
         redaction: true,
       },
     },
@@ -838,6 +858,8 @@ export class IvyeaCompatibilityService {
       console_agent_brief: true, console_session_metadata: true, console_session_import: true,
       console_approvals: true, console_presets: true, console_owner_scope: true,
       console_external_index: false, console_sidecar_index: false,
+      search_config_status: true, search_config_clear: true, search_external_configure: false,
+      search_provider_probe: false, search_external_transport: false,
       service_control: false,
       auth_status: false, auth_flows: false, feishu_config_status: true, feishu_configure: false,
       feishu_config_status_only: true, feishu_external_transport: false, feishu_oauth: false,
@@ -865,7 +887,7 @@ export class IvyeaCompatibilityService {
     const runtimeCompatibility = ivyeaRuntimeCompatibility();
     const sidecar = [
       "ivyea_agent_oauth_and_subscription_auth", "real_ivyea_agent_provider_transport", "feishu_configure_and_actions",
-      "amazon_configure_and_actions", "service_process_control", "skill_installation_and_untrusted_skill_execution",
+      "amazon_configure_and_actions", "search_provider_configuration_and_probe", "service_process_control", "skill_installation_and_untrusted_skill_execution",
       "full_ivyea_agent_manifest_and_governance", "remote_files_extract_for_pdf_and_legacy_office",
       "ffmpeg_video_audio_processing_and_thumbnail_conversion", "pdf_office_psd_parsing_and_xlsx_pdf_report_builders",
       "desktop_windows_shell_powershell_browser_and_updater_execution", "real_amazon_lingxing_erp_feishu_sif_transports",
@@ -1542,6 +1564,8 @@ export class IvyeaCompatibilityService {
     if (authMatch) allowed = ["POST"];
     const configMatch = pathname.match(/^\/v1\/config\/(?:feishu|amazon|sif)(?:\/(?:action))?$/);
     if (configMatch) allowed = pathname.endsWith("/action") ? ["POST"] : ["GET", "POST"];
+    const searchConfigMatch = pathname === "/v1/config/search";
+    if (searchConfigMatch) allowed = ["GET", "POST"];
     if (allowed && !allowed.includes(String(method || "").toUpperCase())) {
       try { response.setHeader("allow", allowed.join(", ")); } catch {}
       throw new CompatibilityError(405, "Method Not Allowed", "method_not_allowed");
@@ -1643,6 +1667,15 @@ export class IvyeaCompatibilityService {
       if (request.method !== "POST") throw new CompatibilityError(405, "Method Not Allowed", "method_not_allowed");
       if (authMatch[2] === "poll" || authMatch[2] === "complete") await readRequest(request);
       this._json(response, 501, this._authDelegation(authMatch[1], authMatch[2], principal)); return true;
+    }
+    if (pathname === "/v1/config/search") {
+      if (request.method === "GET") {
+        this._json(response, 200, searchStatus());
+        return true;
+      }
+      const result = configureSearch(safeJsonBody(await readRequest(request)));
+      this._json(response, result.status, result.body);
+      return true;
     }
     const configMatch = pathname.match(/^\/v1\/config\/(feishu|amazon|sif)(?:\/(action))?$/);
     if (configMatch) {

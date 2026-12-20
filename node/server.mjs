@@ -421,7 +421,7 @@ export function createServer(options = {}) {
         // Migrated local slices take precedence over the sidecar proxy. All
         // other API paths keep their existing compatibility boundary.
         if (authService && await authService.handle(request, response, pathname)) return;
-        if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, effectService })) return;
+        if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, effectService, backendUrl })) return;
         if (authService && await handleBackupRoute(request, response, pathname, { authService, dataDir, backupDir: options.backupDir })) return;
         if (authService && await handleDataSourceRoute(request, response, pathname, {
           authService,

@@ -4,7 +4,7 @@
 - **源目录**：`/Users/lijiashuo/projects/IvyeaOps`
 - **源分支 / HEAD**：`main` / `dfe7db0cb946934bc67c99d6dd198d1cde3da888`
 - **副本分支**：`kiki905436-gif/mullet`
-- **报告日期**：2026-12-19
+- **报告日期**：2026-12-20
 - **安全边界**：本次构建、测试和探针没有登录 Amazon、调用真实店铺写 API、写生产数据或调用外部模型/ERP 服务。
 
 ## 交付结论
@@ -1480,3 +1480,50 @@ Phase 31 is intentionally bounded. Node now provides local console metadata, con
 The Phase 31 implementation was committed locally as `198b3f5` (`feat: add phase 31 node-local console compatibility`). The existing fork ref `refs/heads/kiki905436-gif/mullet` was then synchronized through the authenticated Git Database API from remote parent `e765431bedeaa182311cb9e9ce107b9bd6427012` and remote base tree `020f0b6f20ec87f98ae29f846f3a09c876760261`; 13 changed paths were uploaded as blobs, the new tree is `3675a855b630938ce3b5b350a5be63d6b77ce612`, and the new remote commit is `410dcdc136d9828f141bc1fd7047f675f8a127be`. The ref update returned HTTP 200 with `force=false`, points to `410dcdc136d9828f141bc1fd7047f675f8a127be`, and the tree readback returned `truncated=false` with 2,158 entries and the expected Phase 31 blobs.
 
 The immediate upstream `Hector-xue/IvyeaOps` PR #187 readback after that synchronization is `state=OPEN`, base `main` at `dfe7db0cb946934bc67c99d6dd198d1cde3da888`, head `kiki905436-gif/mullet` in `kiki905436-gif/IvyeaOps` at `410dcdc136d9828f141bc1fd7047f675f8a127be`, `mergeable=MERGEABLE`, `mergeStateStatus=UNSTABLE`, and `statusCheckRollup=[]`. The commit status API returned `state=pending`, `statuses=[]`, `total_count=0`; the check-runs API returned `total_count=0` with no runs; and the GraphQL-backed `gh pr view` readback returned an empty `statusCheckRollup`. No CI success is claimed. This report amendment is synchronized afterward through the same existing ref using its latest remote parent/tree and `force=false`; the resulting final amendment ref/head is reported in the completion handoff because the report cannot contain the hash of a commit that contains its own final readback. No pull, ordinary push, force-push, new branch or new PR was used. PR #187 remains the only PR for this work; the FastAPI sidecar, `complete=false`, `not_complete=true`, `SELLERSPRITE_BROWSER_ENABLED=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false` and ERP `candidate_only_preview` boundary remain unchanged.
+
+## Phase 32 IvyeaAgent search configuration compatibility
+
+Phase 32 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, existing `kiki905436-gif/mullet` branch and PR #187. No worker, workspace, branch or PR was created. Before implementation, the real Python `hub_settings` routes, `settings_center`, `ivyea_agent_service.py` search bridge, agent-neutral adapters and `SearchSection` frontend consumer were checked; the selected bounded gap was search provider configuration because Python calls `GET/POST /v1/config/search` while Node had no matching route. `server/app/agents/search.py` was deliberately not reused because it is Claude transcript/SSE conversation search, not provider configuration.
+
+### Phase 32 implementation
+
+- Added `node/search-config.mjs` as the shared contract for `/api/settings/search` and `/v1/config/search`. It exposes the real provider choices (`bocha`/博查, `tavily`, `brave`, `serper`, `searxng`/SearXNG), bounded input validation, HTTP(S) base URL validation without credentials/query/fragment, offline `builtin` status and local-only clear semantics.
+- `node/settings.mjs` now serves `/api/settings/search` for ordinary authenticated users. GET returns the offline status; POST checks Origin/CSRF and returns local reset for `clear=true`. External configure returns HTTP 200 with Python/frontend-compatible `ok=false`, `error=sidecar_required`; with `IVYEA_OPS_BACKEND_URL`, the route falls through to the existing authenticated FastAPI proxy.
+- `node/ivyea-compat.mjs` registers `/v1/config/search` as native status/local reset and sidecar-required external configure, adds capability and `search_configuration` boundary metadata, and keeps method/auth/Origin guards. `node/runtime.mjs` classifies `SearchConfigError` as a client `422` rather than an internal 500.
+- `package.json` registers `node/phase32.test.mjs`, `node/phase32-process-probe.mjs`, syntax checks and `test:phase32`. The focused tests cover unauthenticated access, Origin/CSRF, status/reset/delegation, validation, redaction, capability metadata, global status semantics, principal/data-root isolation and no settings/log persistence. The fresh-process probe verifies external secrets never persist or replay and an isolated data root stays empty.
+
+### Phase 32 compatibility matrix
+
+| Surface | Phase 32 status | Contract and boundary |
+|---|---|---|
+| `GET /api/settings/search` | `native` / `fixture-only` | Ordinary authenticated status read; returns offline builtin status, no provider probe or external transport. |
+| `POST /api/settings/search` with `clear=true` | `native` / `fixture-only` | Local-only reset; `local_reset=true`, `sidecar_reset=false`, no sidecar mutation claim. |
+| `POST /api/settings/search` with provider/api key/base URL | `delegated` / compatibility response | HTTP 200 with `ok=false`, `error=sidecar_required`, `delegation=fastapi_sidecar`; no echo/persistence/probe. Configured backend falls through to FastAPI. |
+| `GET /v1/config/search` | `native` / `fixture-only` | Same offline status shape and capability metadata under RuntimeService auth. |
+| `POST /v1/config/search` with `clear=true` | `native` / `fixture-only` | Local-only reset; no real IvyeaAgent state is changed. |
+| `POST /v1/config/search` with provider/api key/base URL | `delegated` / `501 sidecar_required` | Explicit 501/delegation; no network, provider probe, credential persistence or secret echo. |
+| Real IvyeaAgent search provider config/probe/transport | `delegated` / `sidecar_required` | Retained FastAPI sidecar contract; Node does not become a search client. |
+| SellerSprite, Listing publish, LingXing operate and ERP writes | `disabled` / `fail-closed` | Safety flags remain false and ERP evidence remains `candidate_only_preview`. |
+
+### Phase 32 security and verification baseline
+
+All Phase 32 focused tests and process probes use temporary data roots, fixture auth/provider wiring, localhost HTTP and isolated Node child processes. Defaults remain `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false` and `lingxing_operate_enabled=false`; no real IvyeAgent, Hermes, DeepSeek/OpenAI, search provider, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, shell, desktop service or production endpoint is contacted.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase32` | Passed; focused HTTP/security contracts `2/2`, followed by `phase32-process-probe: passed`; status/reset/delegation, auth/Origin, validation, redaction, no-persistence and isolated data-root behavior all held. |
+| `pnpm test` | Passed; full Node suite `167/167`, with `0` failures, cancellations or skips. |
+| `pnpm run test:process` | Passed; all registered runtime, knowledge, MCP, business and Phase 12-32 isolated process probes passed, including health/bootstrap/manifest checks and Phase 32 fresh-process replay/empty-data-root checks. |
+| `pnpm run lint` | Passed; all registered Node syntax checks, including `search-config.mjs`, Phase 32 tests/probe and touched runtime modules, passed. |
+| `pnpm run typecheck` | Passed on the final run after the production build restored `client/node_modules`; the initial run was environment-blocked with missing global TypeScript libs and type definition directories (`Array`, `lib.es2022.d.ts`, `babel__core`, `katex`, `trusted-types`, and related files absent). |
+| `pnpm build` | Passed; `npm --prefix client ci --ignore-scripts`, `tsc -b`, Vite production build and asset pruning completed. Existing unknown npm config warnings, stale Browserslist data, dynamic/static import warnings, chunks over 500 kB and audit output `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`) remain. |
+| `python3 -m compileall -q server` | Passed; retained FastAPI/IvyeAgent sidecar source compiled without errors. |
+| `git diff --check` | Passed after code and documentation edits. |
+| Explicit health/bootstrap/manifest/process probes | Passed through `pnpm run test:phase32` and `pnpm run test:process`; requests used authenticated fixture principals for protected `/v1` routes and verified `complete=false`/`not_complete=true`, search capability metadata, route registration, safety flags, replay and empty isolated data roots. |
+| `/Users/lijiashuo/projects/IvyeaOps` source tree | Passed; `git -C /Users/lijiashuo/projects/IvyeaOps status --short --branch` reported `## main...origin/main` with no changes. |
+| Python tests | Not passed because the environment has no pytest module: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`. |
+| Docker | Not passed because Docker CLI `29.3.1` could not reach the daemon: `request returned 500 Internal Server Error for API route and version http://%2FUsers%2Flijiashuo%2F.docker%2Frun%2Fdocker.sock/v1.54/version`. No image verification is claimed. |
+| Browser E2E | Not passed because the existing browser harness cannot spawn `google-chrome` (`Error: spawn google-chrome ENOENT`); no browser success is claimed. |
+| GitHub checks | Pending remote Git Database synchronization and readback below; no CI success is claimed. |
+
+Phase 32 remains bounded and does not migrate real IvyeAgent search configuration/probe/transport, provider requests, sidecar reset, console index/auth, business transports or production writes. Issue 138 remains In Progress with `complete=false` and `not_complete=true`; this phase does not mark it Done.

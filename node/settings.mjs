@@ -1,8 +1,10 @@
 import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { saveSettings, settingsResponse } from "./config.mjs";
 import { SettingsEffectError, settingsEffectCapabilities } from "./settings-side-effects.mjs";
+import { configureSearch, searchStatus } from "./search-config.mjs";
 
 const SETTINGS_PATH = "/api/settings";
+const SEARCH_PATH = "/api/settings/search";
 const EFFECTS_BASE = "/api/settings/effects";
 const EFFECTS_CAPABILITIES = `${EFFECTS_BASE}/capabilities`;
 
@@ -43,6 +45,28 @@ function sendError(response, error) {
   } else {
     response.destroy(error);
   }
+}
+
+async function handleSearchRoute(request, response, pathname, { authService, backendUrl } = {}) {
+  if (pathname !== SEARCH_PATH || !["GET", "POST"].includes(request.method)) return false;
+  // Keep a configured FastAPI deployment authoritative for this sidecar-owned
+  // operation. The Node-only facade below is used only when no backend exists.
+  if (backendUrl) return false;
+  try {
+    if (request.method === "GET") {
+      authService.principal(request);
+      writeJson(response, 200, searchStatus(), { "cache-control": "no-store" });
+      return true;
+    }
+    authService.ensureOrigin(request);
+    authService.principal(request);
+    const body = await readJson(request);
+    const result = configureSearch(body);
+    writeJson(response, result.status === 501 ? 200 : result.status, result.body, { "cache-control": "no-store" });
+  } catch (error) {
+    sendError(response, error);
+  }
+  return true;
 }
 
 async function handleEffectRoute(request, response, pathname, { authService, effectService } = {}) {
@@ -99,9 +123,10 @@ export async function handleSettingsRoute(
   request,
   response,
   pathname,
-  { authService, dataDir, effectService } = {},
+  { authService, dataDir, effectService, backendUrl } = {},
 ) {
   if (!authService) return false;
+  if (await handleSearchRoute(request, response, pathname, { authService, backendUrl })) return true;
   if (await handleEffectRoute(request, response, pathname, { authService, effectService })) return true;
   if (pathname !== SETTINGS_PATH || request.method !== "PATCH") return false;
 

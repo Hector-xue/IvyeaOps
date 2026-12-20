@@ -53,6 +53,14 @@ Phase 14 native knowledge/parser/retrieval/memory slice:
   remote browser control; real SellerSprite API, Amazon/ERP/Lingxing writes and
   Listing publish remain FastAPI-owned.
 
+### Phase 32 search configuration boundary
+
+Phase 32 adds the real IvyeaAgent search settings compatibility surface without turning a Node-only deployment into an external search client. `GET/POST /api/settings/search` keeps the Python settings-center shape for a logged-in user, and `GET/POST /v1/config/search` keeps the bridge shape used by `ivyea_agent_service.py`; both routes share the same provider choices, validation, redaction and offline status implementation. Node-only status is always `builtin` / `内置（离线）`, and `POST {"clear":true}` is a local compatibility reset whose response explicitly says `local_reset=true` and `sidecar_reset=false`.
+
+A submitted `api_key`, `base_url` or provider choice is validated but never persisted, probed, logged, echoed or sent over the network. External configuration returns `error=sidecar_required` and `delegation=fastapi_sidecar`; `/v1` uses HTTP 501, while `/api/settings/search` uses HTTP 200 with `ok=false` to preserve the Python/frontend error branch. When `IVYEA_OPS_BACKEND_URL` is configured, the `/api` route falls through to the existing authenticated FastAPI proxy so the sidecar remains authoritative for real configuration and reset. Health/bootstrap/manifest expose the same capability flags and retain `complete=false`.
+
+This boundary does not add search credentials or search defaults to `hub_settings.json`; it also does not perform provider discovery, search requests or sidecar probing. The Phase 32 tests use fixture auth, localhost HTTP, temporary data roots and fresh child processes only. Keep `Dockerfile.fastapi`, Compose, Python requirements, IvyeaAgent compatibility dependencies and the authenticated sidecar path for the real search configuration and all other delegated IvyeaAgent capabilities.
+
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
 reads and core write, the local data-source catalog and exact phase-four

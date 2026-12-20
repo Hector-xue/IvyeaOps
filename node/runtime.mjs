@@ -66,6 +66,7 @@ import {
 import { ListingReadonly } from "./listing-readonly.mjs";
 import { SettingsEffectService } from "./settings-side-effects.mjs";
 import { CompatibilityError, IvyeaCompatibilityService, ivyeaRuntimeCompatibility } from "./ivyea-compat.mjs";
+import { SearchConfigError } from "./search-config.mjs";
 import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, MEDIA_PROCESS_RUN_KIND, parseMediaUpload, mediaScope } from "./media-exports.mjs";
 import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs";
 import { InsightFixtureError, InsightFixtureService } from "./insight-fixtures.mjs";
@@ -3671,7 +3672,8 @@ export class RuntimeService {
       const status = error instanceof AuthError ? error.status
         : error instanceof RuntimeHttpError ? error.status
           : error instanceof CompatibilityError ? error.status
-            : error instanceof ModelConfigError ? error.status
+            : error instanceof SearchConfigError ? error.status
+              : error instanceof ModelConfigError ? error.status
               : error instanceof BackgroundJobStoreError ? (error.status >= 400 && error.status < 600 ? error.status : 503)
                 : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
                   : error instanceof BusinessReadonlyError ? error.status
@@ -3682,7 +3684,7 @@ export class RuntimeService {
                           : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
                             : error instanceof RuntimeStoreError ? 503
               : error instanceof TerminalError ? (error.status >= 400 && error.status < 600 ? error.status : 503) : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof TerminalError || error instanceof BusinessReadonlyError || error instanceof MediaExportError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof SearchConfigError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof TerminalError || error instanceof BusinessReadonlyError || error instanceof MediaExportError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof ProviderError
           ? "Node runtime provider request failed"
