@@ -546,6 +546,22 @@ Phase 25 的文件处理是显式 fixture/local slice，不新增环境变量，
 
 Phase 25 不接管 IvyeaAgent console files、真实 `/v1/files/*` 语义、广告审计 upload/start/download、视频 ffmpeg/frame/transcript、真实 report/provider/export、Feishu/SIF、Amazon/LingXing/ERP、SellerSprite、Listing publish、CLI/PTY、desktop 或其它外部 transport；这些继续由 FastAPI sidecar 或明确 `unsupported`/`503 sidecar_required` 负责。默认 `SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`，ERP listing evidence 仍只允许 `candidate_only_preview`；Bootstrap/manifest 的 `complete=false` 不变。
 
+## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
+
+Phase 27 沿用既有 `BusinessReadonlyAdapter`、`FixtureReadonlyTransport` 和 `/v1` route registry，不创建第二套 transport、job/result/store 或生产 API client。只有 `createServer` / `RuntimeService` 显式注入 `businessFixtures`，或注入 `fixture=true` 且实现 `read()` 的 mock transport，Node 才会在本地处理新增业务只读契约；环境变量不会把真实 Amazon、领星、ERP、IvyeaAgent、Feishu、SIF、MCP 或 provider transport 打开。
+
+新增的只读能力包括：
+
+- 领星：`GET /v1/lingxing/optimizer/runs`、`/optimizer/runs/{run_id}`、`/optimizer/runs/{run_id}/findings`、`/auto/config`、`/auto/runs`、`/auto/runs/{run_id}`、`/help`、`/review/providers`、`/operate/op-types`；其中 runs 列表的 `sid`/`limit` 和 auto/audit `limit` 做 bounded normalization，run ID 只接受不含 slash、反斜杠或控制字符的有限路径组件，全部沿用领星管理员门禁。
+- Amazon：`GET /v1/amazon/audit/list?limit` 和 `GET /v1/amazon/audit/{job_id}`；detail 保留 `job_id`、ASIN、站点、mode、status、created_at 等审计状态字段，`download`、`start`、`cancel`、`clear-failed` 保留 sidecar/write boundary，不会被动态 detail matcher 误接管。
+- 既有领域：LingXing status/accounts/datasets/read、store inventory/profit、cockpit promotions/ads/hourly/status、insight kinds/options、market/playbook history、Home watch/snapshots/alerts、Amazon audit runners/sources/listing demo 和 ASIN detail/inspect 继续复用同一 registry；历史/Home 数组 HTTP body 仍是数组，metadata 通过 `x-ivyea-query-id`、`x-ivyea-runtime`、`x-ivyea-provenance` headers 传递。
+
+成功 response 保留消费方字段，并增加 `surface=read`、deterministic `query_id` 和 `provenance`（runtime/source/fixture/sidecar path/owner/session scope）；`redactValue` 会过滤 bearer、authorization、cookie、localStorage、sessionStorage、password、secret、token 和 API key。fixture lookup 失败返回 `503 sidecar_required`/`data_gap`；timeout、rate limit、forbidden、incomplete payload、row limit 和 response byte limit 分别返回 `504`、`429`、`403`、`502` 和 `413`。请求和响应仍受 256 KiB body、5000 rows、512 KiB response、默认 30 秒 timeout、owner/session/capability 每分钟 60 次等限制，审计只记录脱敏摘要。
+
+MCP business catalog 同步登记这些业务能力，但统一 `scopes=["read"]`、`access="read"`、`risk="R0"`、`source=node-fixture`、`trust=builtin_fixture` 和 `owner_session` isolation；动态 ID 通过 URL encoding 后再走相同 normalization。真实 reports/Insight generation/download、market/playbook research SSE、Amazon audit execution/download、LingXing probe/optimizer/automation/operate、ERP/库存/订单修改、Listing publish 和 SellerSprite API 均不执行。
+
+`GET /v1/config/feishu` 与 `GET /v1/config/sif` 只读取本地 configured boolean，返回空 secret values 以及 `status_only=true`、`redacted=true`、`external_network=false`、`oauth=false`、`writes=false`、`probe=false`、`sidecar_required=true`；POST/action 永远 `501 sidecar_required`，不保存凭据、不 OAuth、不探测、不宣称已连接。默认 `IVYEA_AGENT_EXTERNAL_ENABLED=0`、`IVYEA_MCP_EXTERNAL_ENABLED=0`、`SELLERSPRITE_BROWSER_ENABLED=false` 和 `LISTING_PUBLISH_EXECUTION_ENABLED=false`；ERP listing evidence 只能是 `candidate_only_preview`。bootstrap/manifest 继续 `complete=false`，部署必须保留 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent 兼容依赖和受保护的 `IVYEA_OPS_BACKEND_URL` sidecar 路径。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

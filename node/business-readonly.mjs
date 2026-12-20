@@ -123,6 +123,78 @@ const ROUTES = Object.freeze([
     parameters: { query: { sids: "csv<int>?", days: "int?" }, body: null, path: {} },
   },
   {
+    capability: "lingxing.optimizer.runs",
+    method: "GET",
+    path: "/v1/lingxing/optimizer/runs",
+    sidecar_path: "/api/lingxing/optimizer/runs",
+    admin_only: true,
+    parameters: { query: { sid: "int?", limit: "int?" }, body: null, path: {} },
+  },
+  {
+    capability: "lingxing.optimizer.run",
+    method: "GET",
+    path: "/v1/lingxing/optimizer/runs/{run_id}",
+    sidecar_path: "/api/lingxing/optimizer/runs/{run_id}",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: { run_id: "string" } },
+  },
+  {
+    capability: "lingxing.optimizer.findings",
+    method: "GET",
+    path: "/v1/lingxing/optimizer/runs/{run_id}/findings",
+    sidecar_path: "/api/lingxing/optimizer/runs/{run_id}/findings",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: { run_id: "string" } },
+  },
+  {
+    capability: "lingxing.auto.config",
+    method: "GET",
+    path: "/v1/lingxing/auto/config",
+    sidecar_path: "/api/lingxing/auto/config",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "lingxing.auto.runs",
+    method: "GET",
+    path: "/v1/lingxing/auto/runs",
+    sidecar_path: "/api/lingxing/auto/runs",
+    admin_only: true,
+    parameters: { query: { limit: "int?" }, body: null, path: {} },
+  },
+  {
+    capability: "lingxing.auto.run",
+    method: "GET",
+    path: "/v1/lingxing/auto/runs/{run_id}",
+    sidecar_path: "/api/lingxing/auto/runs/{run_id}",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: { run_id: "string" } },
+  },
+  {
+    capability: "lingxing.help",
+    method: "GET",
+    path: "/v1/lingxing/help",
+    sidecar_path: "/api/lingxing/help",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "lingxing.review.providers",
+    method: "GET",
+    path: "/v1/lingxing/review/providers",
+    sidecar_path: "/api/lingxing/review/providers",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "lingxing.operate.op-types",
+    method: "GET",
+    path: "/v1/lingxing/operate/op-types",
+    sidecar_path: "/api/lingxing/operate/op-types",
+    admin_only: true,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
     capability: "insight.kinds",
     method: "GET",
     path: "/v1/insight/kinds",
@@ -205,6 +277,22 @@ const ROUTES = Object.freeze([
     parameters: { query: {}, body: null, path: {} },
   },
   {
+    capability: "amazon.audit.list",
+    method: "GET",
+    path: "/v1/amazon/audit/list",
+    sidecar_path: "/api/amazon/audit/list",
+    admin_only: false,
+    parameters: { query: { limit: "int?" }, body: null, path: {} },
+  },
+  {
+    capability: "amazon.audit.detail",
+    method: "GET",
+    path: "/v1/amazon/audit/{job_id}",
+    sidecar_path: "/api/amazon/audit/{job_id}",
+    admin_only: false,
+    parameters: { query: {}, body: null, path: { job_id: "string" } },
+  },
+  {
     capability: "amazon.listing.demo",
     method: "GET",
     path: "/v1/amazon/listing/demo",
@@ -262,10 +350,21 @@ const REQUIRED_FIELDS = Object.freeze({
   "cockpit.status": [["lingxing_enabled", "boolean"], ["operate_active", "boolean"], ["fast_lane", "object"], ["sync", "object"], ["op_types", "array"]],
   "lingxing.audit": [["rows", "array"]],
   "lingxing.dashboard": [["scope", "object"], ["totals", "object"], ["prev_totals", "object|null"], ["by_store", "array"], ["by_campaign", "array"], ["trend", "array"]],
+  "lingxing.optimizer.runs": [["runs", "array"]],
+  "lingxing.optimizer.run": [["id", "string"], ["sid", "number"], ["status", "string"]],
+  "lingxing.optimizer.findings": [["findings", "array"], ["data_notes", "array"], ["unsupported", "array"]],
+  "lingxing.auto.config": [["config", "object"]],
+  "lingxing.auto.runs": [["runs", "array"]],
+  "lingxing.auto.run": [["id", "string"], ["status", "string"]],
+  "lingxing.help": [["markdown", "string"]],
+  "lingxing.review.providers": [["available", "array"], ["review_providers", "array"], ["analysis_provider", "string"], ["personas", "array"], ["rules_doc", "string"], ["rules_doc_default", "string"]],
+  "lingxing.operate.op-types": [["op_types", "array"]],
   "insight.kinds": [["configured", "boolean"], ["kinds", "array"]],
   "insight.options": [["sources", "array"], ["default_source", "string"], ["cross_sources", "array"], ["extra_sources", "array"], ["agents", "array"], ["current_agent", "string"]],
   "amazon.audit.runners": [["runners", "array"]],
   "amazon.audit.sources": [["sources", "array"]],
+  "amazon.audit.list": [["items", "array"], ["busy", "boolean"]],
+  "amazon.audit.detail": [["job_id", "string"], ["asin", "string"], ["marketplace", "string"], ["mode", "string"], ["status", "string"], ["created_at", "string"]],
   "amazon.listing.demo": [["title_score", "number"], ["bullet_count", "number"], ["suggestions", "array"]],
   "asin.detail": [["asin", "string"], ["marketplace", "string"], ["monitor", "object"], ["listing", "array"], ["analyses", "array"], ["audits", "array"], ["errors", "object"]],
   "asin.inspect": [["asin", "string"], ["valid", "boolean"], ["marketplace_hint", "string"], ["note", "string"]],
@@ -316,19 +415,42 @@ export function businessReadonlyCapabilities() {
   return ROUTES.map(publicRoute);
 }
 
+const RESERVED_AUDIT_IDS = new Set(["download", "start", "cancel", "clear-failed"]);
+
+function dynamicRoute(capability, pathParams) {
+  const route = ROUTE_BY_CAPABILITY.get(capability);
+  return route ? { ...route, pathParams } : null;
+}
+
 export function businessReadonlyRoute(pathname) {
   const path = String(pathname || "");
   const direct = ROUTE_BY_PATH.get(path);
   if (direct) return { ...direct, pathParams: {} };
   const readMatch = path.match(/^(?:\/v1|\/api)\/lingxing\/read\/([^/]+)$/);
   if (readMatch) {
-    const route = ROUTE_BY_CAPABILITY.get("lingxing.read");
-    return { ...route, pathParams: { dataset: decodePathComponent(readMatch[1], "dataset") } };
+    return dynamicRoute("lingxing.read", { dataset: decodePathComponent(readMatch[1], "dataset") });
+  }
+  const optimizerFindingsMatch = path.match(/^(?:\/v1|\/api)\/lingxing\/optimizer\/runs\/([^/]+)\/findings$/);
+  if (optimizerFindingsMatch) {
+    return dynamicRoute("lingxing.optimizer.findings", { run_id: decodePathComponent(optimizerFindingsMatch[1], "run_id") });
+  }
+  const optimizerRunMatch = path.match(/^(?:\/v1|\/api)\/lingxing\/optimizer\/runs\/([^/]+)$/);
+  if (optimizerRunMatch) {
+    return dynamicRoute("lingxing.optimizer.run", { run_id: decodePathComponent(optimizerRunMatch[1], "run_id") });
+  }
+  const autoRunMatch = path.match(/^(?:\/v1|\/api)\/lingxing\/auto\/runs\/([^/]+)$/);
+  if (autoRunMatch) {
+    return dynamicRoute("lingxing.auto.run", { run_id: decodePathComponent(autoRunMatch[1], "run_id") });
+  }
+  const auditMatch = path.match(/^(?:\/v1|\/api)\/amazon\/audit\/([^/]+)$/);
+  if (auditMatch) {
+    const jobId = decodePathComponent(auditMatch[1], "job_id");
+    if (RESERVED_AUDIT_IDS.has(jobId.toLowerCase())) return null;
+    return dynamicRoute("amazon.audit.detail", { job_id: jobId });
   }
   const asinMatch = path.match(/^(?:\/v1|\/api)\/asin\/([^/]+)$/);
   if (asinMatch) {
-    const route = ROUTE_BY_CAPABILITY.get("asin.detail");
-    return { ...route, pathParams: { asin: decodePathComponent(asinMatch[1], "asin") } };
+    return dynamicRoute("asin.detail", { asin: decodePathComponent(asinMatch[1], "asin") });
   }
   return null;
 }
@@ -343,6 +465,14 @@ function decodePathComponent(value, label) {
   } catch {
     throw new BusinessReadonlyError(400, "invalid_path", `invalid ${label}`);
   }
+}
+
+function safeIdentifier(value, label) {
+  const identifier = text(value, 160).trim();
+  if (!identifier || identifier.includes("/") || identifier.includes("\\") || /[\u0000-\u001f\u007f]/.test(identifier)) {
+    invalidRequest(`invalid_${label}`, `${label} must be a bounded path identifier`);
+  }
+  return identifier;
 }
 
 function queryValue(url, key, fallback = "") {
@@ -495,6 +625,24 @@ export function normalizeBusinessReadonlyRequest(route, { url, body = null } = {
     } };
   }
 
+  if (["lingxing.optimizer.run", "lingxing.optimizer.findings", "lingxing.auto.run", "amazon.audit.detail"].includes(route.capability)) {
+    const key = route.capability === "amazon.audit.detail" ? "job_id" : "run_id";
+    const identifier = safeIdentifier(pathParams[key], key);
+    return { ...base, path: { [key]: identifier }, params: { [key]: identifier } };
+  }
+
+  if (["lingxing.optimizer.runs", "lingxing.auto.runs", "amazon.audit.list"].includes(route.capability)) {
+    const limit = route.capability === "lingxing.optimizer.runs"
+      ? parseIntQuery(inputUrl, "limit", 20, { min: 1, max: 50 })
+      : route.capability === "lingxing.auto.runs"
+        ? parseIntQuery(inputUrl, "limit", 30, { min: 1, max: 100 })
+        : parseIntQuery(inputUrl, "limit", 20, { min: 1, max: 500 });
+    return { ...base, params: {
+      limit,
+      ...(route.capability === "lingxing.optimizer.runs" ? { sid: parseIntQuery(inputUrl, "sid", null, { min: 1, max: Number.MAX_SAFE_INTEGER }) } : {}),
+    } };
+  }
+
   if (["market.history", "playbook.history", "home.watch", "home.watch_snapshots", "home.alerts"].includes(route.capability)) {
     const dataSource = text(queryValue(inputUrl, "data_source", "sorftime"), 80).trim() || "sorftime";
     return { ...base, params: {
@@ -508,6 +656,10 @@ export function normalizeBusinessReadonlyRequest(route, { url, body = null } = {
 
 function fixtureKey(route, request) {
   if (route.capability === "lingxing.read") return `${route.capability}:${request.dataset}`;
+  if (["lingxing.optimizer.run", "lingxing.optimizer.findings", "lingxing.auto.run", "amazon.audit.detail"].includes(route.capability)) {
+    const identifier = request.path?.run_id || request.path?.job_id || "";
+    return `${route.capability}:${identifier}`;
+  }
   return route.capability;
 }
 

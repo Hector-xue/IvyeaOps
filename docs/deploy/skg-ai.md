@@ -915,6 +915,16 @@ dependencies and the authenticated sidecar path remain required; bootstrap and
 manifest continue to report `complete=false`, and SellerSprite/Listing/ERP
 write boundaries remain disabled or candidate-only.
 
+## Phase 27 bounded business-read contract
+
+Phase 27 extends the existing fixture-only business facade; it does not add a real supplier/API client. `createServer`/`RuntimeService` must receive explicit `businessFixtures` or a transport with `fixture=true` and `read()`. The native routes are the reviewed LingXing optimizer and automation read contracts (`optimizer/runs`, run detail/findings, `auto/config`, `auto/runs`, run detail, `help`, `review/providers`, `operate/op-types`) and Amazon audit catalog/detail (`audit/list`, `audit/{job_id}`). Dynamic IDs are decoded and bounded as single path components, reserved audit action/download IDs are excluded from detail matching, and all routes reuse the existing owner/session fixture scope, admin gate, schema, redaction, audit, timeout, rate, row/response-byte and query/provenance handling.
+
+Responses keep the Python consumer fields. Object responses include `surface=read`, deterministic `query_id`, `runtime=node-native`, source/fixture/sidecar path and owner/session provenance; raw array responses retain their array body and use `x-ivyea-query-id`, `x-ivyea-runtime` and `x-ivyea-provenance` headers. Missing fixtures remain `503 sidecar_required`; timeout, rate-limited, forbidden, incomplete and oversized responses remain `504`, `429`, `403`, `502` and `413`. The MCP business registry exposes only read/R0 `node-fixture` tools with owner-session isolation and URL-encoded dynamic arguments.
+
+Feishu and SIF have status-only compatibility metadata. `GET /v1/config/feishu` and `GET /v1/config/sif` report only local configured booleans with empty credential values and `status_only=true`, `redacted=true`, `external_network=false`, `oauth=false`, `writes=false`, `probe=false`, and `sidecar_required=true`; POST/action requests remain `501 sidecar_required`. No Feishu/SIF transport, OAuth, credential probe, report/knowledge/file access or write operation is enabled. Amazon audit execution/download, LingXing optimizer/automation/operate mutations, ERP, inventory/order changes, Listing publish and SellerSprite API remain disabled, delegated or fail-closed. Keep `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, ERP listing evidence `candidate_only_preview`, `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated FastAPI sidecar; bootstrap/manifest continue to report `complete=false`.
+
+Phase 27 verification is offline/fixture-only: temporary data directories, local mock responses, localhost HTTP and isolated child processes with provider/MCP/network flags disabled. It does not start IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, a browser, shell or production service.
+
 ## Original deployment path
 
 ```bash

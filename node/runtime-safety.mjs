@@ -97,7 +97,7 @@ export function blockedBusinessRoute(pathname, method = "") {
     [/^\/v1\/lingxing\/accounts\/[^/]+\/(?:test|delete|remove|update|operate)(?:\/|$)/i, "lingxing_account_write_not_migrated", "LingXing account changes remain on the FastAPI sidecar"],
     [/^\/v1\/cockpit\/(?:ads\/adjust|sync)(?:\/|$)/i, "cockpit_write_not_migrated", "Cockpit advertising adjustments and sync remain on the FastAPI sidecar"],
     [/^\/v1\/(?:amazon|asin)\/(?:audit|audits|listing|refresh|crawl|job)(?:\/|$)/i, "amazon_write_not_migrated", "Amazon audit, listing and refresh jobs remain on the FastAPI sidecar"],
-    [/^\/v1\/(?:inventory|orders?|stock)\/(?:update|adjust|sync|create|cancel|fulfill|operate)(?:\/|$)/i, "operations_write_not_migrated", "Inventory and order updates remain on the FastAPI sidecar"],
+    [/^\/v1\/(?:inventory|orders?|stock)(?:\/|$)/i, "operations_write_not_migrated", "Inventory and order updates remain on the FastAPI sidecar"],
     [/^\/v1\/automation(?:\/|$)/i, "automation_not_migrated", "Automation tasks remain on the FastAPI sidecar"],
   ];
   for (const [pattern, code, detail] of unsupported) {

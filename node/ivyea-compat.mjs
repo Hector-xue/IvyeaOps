@@ -631,6 +631,8 @@ export class IvyeaCompatibilityService {
       desktop_capabilities: true, desktop_status: true, desktop_plan_only: true,
       service_status: true, service_health: true, service_config_check: true, service_control: false,
       auth_status: false, auth_flows: false, feishu_config_status: true, feishu_configure: false,
+      feishu_config_status_only: true, feishu_external_transport: false, feishu_oauth: false,
+      sif_config_status: true, sif_configure: false, sif_status_only: true, sif_external_transport: false, sif_oauth: false,
       amazon_config_status: true, amazon_configure: false, settings_effects: true,
       settings_effects_schema_version: SETTINGS_EFFECTS_SCHEMA_VERSION,
       business_readonly_fixture_aliases: true, business_external_transport: false, business_writes: false,
@@ -686,8 +688,8 @@ export class IvyeaCompatibilityService {
       settings_effects: bootstrap.settings_effects,
       routes: {
         native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/files/import", "/v1/console/sessions/:session_id/files", "/v1/console/files|import|metadata|text|raw", "/v1/console/workspaces (fixture-only)", "/v1/agent/files opaque aliases", "/v1/chat/sessions/:session_id/files", "/v1/media/*", "/v1/media/files/:id/process", "/v1/media/process/jobs|events|cancel|resume", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities",  "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
-        fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
-        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)"],
+        fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard|optimizer/runs|auto/config|auto/runs|help|review/providers|operate/op-types", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources|list|:job_id", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
+        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/config/sif*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)", "/v1/amazon/audit/start|clear-failed|:job_id/cancel|:job_id/download (write/download paths)"],
       },
       delegation: bootstrap.delegation, safety: bootstrap.safety, complete: false, not_complete: true,
     };
@@ -716,13 +718,27 @@ export class IvyeaCompatibilityService {
 
   _configStatus(kind) {
     const settings = loadSettings({ dataDir: this.dataDir });
-    if (kind === "feishu") {
-      const fields = ["alert_app_id", "alert_app_secret", "alert_chat_id", "alert_webhook", "alert_feishu_domain"];
-      const configured = Object.fromEntries(fields.map((field) => [field, { configured: Boolean(String(settings[field] || "").trim()), value: "" }]));
-      return { ok: true, runtime: "node-native", provider: "feishu", local_settings: { configured: Object.values(configured).some((item) => item.configured), fields: configured }, sidecar_required: true, boundary: "fastapi_sidecar", action: "status_only", redacted: true };
-    }
-    const fields = ["client_id", "client_secret", "refresh_token", "seller_id", "ads_client_id", "ads_client_secret", "ads_refresh_token"];
-    return { ok: true, runtime: "node-native", provider: "amazon", local_settings: { configured: false, fields: Object.fromEntries(fields.map((field) => [field, { configured: false, value: "" }])) }, sidecar_required: true, boundary: "fastapi_sidecar", action: "status_only", redacted: true };
+    let fields;
+    if (kind === "feishu") fields = ["alert_app_id", "alert_app_secret", "alert_chat_id", "alert_webhook", "alert_feishu_domain"];
+    else if (kind === "sif") fields = ["sif_key"];
+    else fields = ["client_id", "client_secret", "refresh_token", "seller_id", "ads_client_id", "ads_client_secret", "ads_refresh_token"];
+    const configured = Object.fromEntries(fields.map((field) => [field, { configured: Boolean(String(settings[field] || "").trim()), value: "" }]));
+    return {
+      ok: true,
+      runtime: "node-native",
+      provider: kind,
+      local_settings: { configured: Object.values(configured).some((item) => item.configured), fields: configured },
+      sidecar_required: true,
+      boundary: "fastapi_sidecar",
+      action: "status_only",
+      status_only: true,
+      redacted: true,
+      external_network: false,
+      oauth: false,
+      writes: false,
+      probe: false,
+      policy: { credentials: "redacted", transport: "disabled", writes: "disabled", oauth: "delegated", probe: "disabled" },
+    };
   }
 
   _delegatedConfig(kind, action, principal) {
@@ -1233,7 +1249,7 @@ export class IvyeaCompatibilityService {
     if (logsMatch) allowed = ["GET"];
     const authMatch = pathname.match(/^\/v1\/auth\/[^/]+\/(?:start|poll|complete|logout)$/);
     if (authMatch) allowed = ["POST"];
-    const configMatch = pathname.match(/^\/v1\/config\/(?:feishu|amazon)(?:\/(?:action))?$/);
+    const configMatch = pathname.match(/^\/v1\/config\/(?:feishu|amazon|sif)(?:\/(?:action))?$/);
     if (configMatch) allowed = pathname.endsWith("/action") ? ["POST"] : ["GET", "POST"];
     if (allowed && !allowed.includes(String(method || "").toUpperCase())) {
       try { response.setHeader("allow", allowed.join(", ")); } catch {}
@@ -1337,7 +1353,7 @@ export class IvyeaCompatibilityService {
       if (authMatch[2] === "poll" || authMatch[2] === "complete") await readRequest(request);
       this._json(response, 501, this._authDelegation(authMatch[1], authMatch[2], principal)); return true;
     }
-    const configMatch = pathname.match(/^\/v1\/config\/(feishu|amazon)(?:\/(action))?$/);
+    const configMatch = pathname.match(/^\/v1\/config\/(feishu|amazon|sif)(?:\/(action))?$/);
     if (configMatch) {
       const kind = configMatch[1];
       if (!isAdmin(principal)) throw new CompatibilityError(403, "administrator permission is required", "admin_required");

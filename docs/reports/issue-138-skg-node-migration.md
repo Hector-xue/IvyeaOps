@@ -1215,3 +1215,57 @@ The Phase 26 implementation commit `309eaff` was synchronized to the existing `k
 4. **浏览器 E2E 尚未完成。** 系统 Chrome 启动后 CDP socket 关闭；需要在带稳定 Chrome/Chromium 和 harness 端口的环境重跑，不能把结果当成 Node server 失败。
 5. **前端依赖审计仍有 27 项报告。** 迁移没有改变依赖版本；后续应单独安排依赖升级和完整前端回归。
 6. **sidecar 网络和安全必须由部署方配置。** `IVYEA_OPS_BACKEND_URL` 不带凭据，代理会转发 Cookie/Authorization；应使用私有网络、HTTPS（如跨主机）和 FastAPI 原有 CSRF/权限配置，不能把 sidecar 直接暴露到公网。
+
+## Phase 27 bounded business-read contracts, Feishu/SIF status and negative boundaries
+
+Phase 27 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, the existing `kiki905436-gif/mullet` branch, and PR #187. No workspace, branch, or PR was created. Before editing, the Phase 26 source, worktree, Python route consumers, focused tests, migration report, and PR metadata were rechecked: local `HEAD` was `9296be6` (`docs: record phase 26 sync readback`), the source checkout `/Users/lijiashuo/projects/IvyeaOps` stayed clean on `main`, and PR #187 was `OPEN`, base `main`, head `kiki905436-gif/mullet`, head repository `kiki905436-gif/IvyeaOps`, remote head `f7935390ae774976b61966b398ef99e2cb338fe2`, `MERGEABLE` with `UNSTABLE` merge state and no reported checks. Existing user changes and the FastAPI sidecar path were preserved.
+
+### Phase 27 implementation
+
+- `node/business-readonly.mjs` reuses `BusinessReadonlyAdapter` and `FixtureReadonlyTransport` for the remaining reviewed read contracts. It adds fixture-only LingXing optimizer runs/detail/findings, automation config/runs/detail, help, review providers and operate op-types, plus Amazon audit list/detail. Dynamic IDs are decoded and bounded, reserved Amazon audit IDs (`download`, `start`, `cancel`, `clear-failed`) cannot be interpreted as detail fixtures, and no real transport is created.
+- `node/ivyea-business-tools.mjs` synchronizes the new paths, schemas, admin gates and URL-encoded dynamic MCP handlers. Every new tool remains `scopes:["read"]`, `access:"read"`, `risk:"R0"`, `fixture:true`, `ownership:"node_native"`, `trust:"builtin_fixture"`, `isolation:"owner_session"`; no tool calls publish, adjust, operate, sync or an external API.
+- `node/ivyea-compat.mjs` adds redacted Feishu and SIF status-only compatibility metadata. `/v1/config/feishu` and `/v1/config/sif` expose only local configured booleans and empty secret values; OAuth, probes, writes and external network are false, and POST/action remains `501 sidecar_required`. This status is not a connected-data-source claim.
+- `node/runtime.mjs` preserves the existing dispatch order and exposes Phase 27 health/bootstrap/manifest boundaries: fixture-only business reads, owner/session scope, bounded dynamic IDs, sidecar-owned downloads, `business_writes:false`, Feishu/SIF status-only and ERP `candidate_only_preview`. `node/runtime-safety.mjs` broadens the inventory/order/stock mutation guard so resource-ID variants cannot evade fail-closed handling.
+- `node/phase27.test.mjs` adds five focused contract and negative-security tests. `node/phase27-process-probe.mjs` starts two isolated child processes with separate temporary data roots, checks health/bootstrap/manifest, fixture reads, SIF policy, all relevant write gates and offline safety flags, and makes no external calls.
+- `package.json`, `README.md`, `CHANGELOG.md`, `docs/CONFIG.md`, `docs/deploy/skg-ai.md`, `docs/decisions/README.md`, `docs/decisions/0116-node-phase-twenty-seven-business-read-contract-boundary.md` and this report document the bounded fixture contract, deployment ownership, error semantics, retained sidecar and `complete=false` state. `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and FastAPI routes were not removed.
+
+### Phase 27 read inventory and data gaps
+
+| Scope | Phase 27 status | Contract and limitation |
+|---|---|---|
+| LingXing optimizer runs/detail/findings | `fixture-only` Node native facade | List/detail/findings preserve the Python fields (`id`, `sid`, timestamps, status/phase/progress, summary/error, parsed `result_json`, findings/data notes/unsupported); admin-only, owner/session scoped, bounded `sid`/`limit`/IDs. |
+| LingXing automation config/runs/detail | `fixture-only` Node native facade | Config and list/detail preserve `scope`, `metrics`, `proposals`, trigger, summary/error and status fields; reads are admin-only and do not execute automation. |
+| LingXing help/review/op-types | `fixture-only` Node native facade | Preserves markdown, provider/persona/rules and operation-type catalog shapes; descriptive reads only, with no operate/manual/batch/confirm/reject/rollback/enable/disable execution. |
+| Amazon audit runners/sources/list/detail | `fixture-only` Node native facade | GET runners, sources, list and bounded detail preserve `AuditStatusResult`/overview fields. `/download` remains FastAPI sidecar-owned; POST start/clear-failed/cancel and DELETE remain blocked/delegated. |
+| Existing Amazon/LingXing read rail | `fixture-only` existing facade | Insight kinds/options, market history, playbook history, Home watch/snapshots/alerts, cockpit status/promotions/ads, LingXing status/accounts/datasets/read/audit/dashboard, Amazon listing demo and ASIN detail/inspect continue through the shared adapter and are not duplicated. |
+| Pagination, filters, time ranges and response boundaries | `fixture-only` bounded | Shared normalization preserves reviewed query fields, owner/session-derived scope, `query_id`, provenance, redaction, data-gap, timeout/rate/error mapping, row and byte limits, cancellation/retry rails and 404 scope isolation. Array responses expose `x-ivyea-query-id`, `x-ivyea-runtime` and `x-ivyea-provenance`. |
+| ERP inventory/order/status and other unverified reads | `delegated` / `unsupported` | No independent Python contract was found that justified inventing a successful Node route. ERP and inventory/order mutation paths remain fail-closed; ERP listing evidence remains `candidate_only_preview`. |
+| Feishu/SIF config, knowledge/file/report and business transports | `status-only` / `delegated` | Node reports only redacted local configured state. Real Feishu/SIF transport, credentials, OAuth, knowledge/file/report reads, writes and side effects remain disabled or sidecar-owned; no connected claim is made. |
+| IvyeaAgent skills/tools/chat/SSE/retrieval/memory/files/results/auth/config/service control | `partial native` + `delegated` | Phase 27 consumes the existing fixture business facade and read-only MCP registry. Unmigrated tool-loop, provider stream, remote retrieval/memory, service control and real lifecycle paths retain explicit delegation/unsupported/503 behavior; bootstrap and manifest remain `complete=false`. |
+
+### Phase 27 write and provider boundaries
+
+Amazon audit start/clear-failed/cancel/delete/download, LingXing optimizer run and auto configure/run, all operate mutations, Amazon/LingXing/ERP publish or price changes, inventory/order/stock modifications, Feishu/SIF writes, Listing publish and SellerSprite API/browser/storage/token access remain `disabled`, `delegated` or `fail-closed`. `sellersprite_browser_enabled=false`, `SELLERSPRITE_BROWSER_ENABLED=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `IVYEA_AGENT_EXTERNAL_ENABLED=0` and `IVYEA_MCP_EXTERNAL_ENABLED=0` remain enforced in the probes. No SellerSprite Cookie, localStorage, sessionStorage or token is read; no LingXing `product/publish` or external MCP/provider/API call is made.
+
+### Phase 27 verification
+
+All Phase 27 focused/process/localhost checks used temporary data directories, deterministic fixtures or mock adapters, localhost HTTP and isolated child processes. No real IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, Shell, desktop service or production endpoint was contacted.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase27` | Passed; focused `5/5`, followed by `phase27-process-probe: passed; isolated children used offline fixture transports only`. |
+| `pnpm test` | Passed; Node full suite `151/151`, with `0` failures, skips or cancellations. |
+| `pnpm run test:process` | Passed; every registered runtime/knowledge/MCP/business/Phase 12–27 isolated process probe passed, including the two-child Phase 27 probe. |
+| `pnpm run lint` | Passed; all registered Node `--check` syntax checks passed, including Phase 27 files. |
+| `pnpm run typecheck` | Passed; client `tsc -b --noEmit`. |
+| `pnpm build` | Passed; `npm --prefix client ci` and Vite production build completed. Existing npm unknown-config warnings, stale Browserslist data, dynamic/static import warnings, chunks over 500 kB and dependency audit `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`) remain. |
+| `python3 -m compileall -q server` | Passed; Python sidecar source compiled without errors. |
+| `git diff --check` | Passed. |
+| `localhost health/bootstrap/manifest/process probe` | Passed through `phase27-process-probe`; `/v1/health`, `/v1/system/bootstrap`, `/v1/manifest`, new reads, SIF status, blocked writes and safety flags were checked in two isolated localhost child servers; `complete=false` and `not_complete=true` remained. |
+| `/Users/lijiashuo/projects/IvyeaOps` source tree | Passed; remains clean on `main` after validation. |
+| `python3 -m pytest` | Not passed because the environment has no pytest module: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`. |
+| Docker | Not passed because Docker CLI `29.3.1` could not reach the daemon: `/v1.54/info` returned HTTP `500 Internal Server Error`; no image verification is claimed. |
+| Browser E2E | Not run: `google-chrome`, `chromium` and `chromium-browser` are absent from PATH; a prior macOS Chrome attempt ended with `CDP socket closed`, so browser success is not claimed. |
+| GitHub checks | Not reported: `gh pr checks 187 --repo Hector-xue/IvyeaOps` returned `no checks reported on the 'kiki905436-gif/mullet' branch`; PR API `statusCheckRollup=[]`. |
+
+Phase 27 keeps the migration intentionally incomplete. The current PR #187 remote head before the Phase 27 overlay is `f7935390ae774976b61966b398ef99e2cb338fe2`; the implementation will be synchronized to that existing head repository through the Git Database API with the latest remote tree as base, `force=false`, and no pull, force-push, new branch or new PR. After synchronization, the final remote head/tree and readback status will be recorded here and in the completion report. Issue 138 remains not Done; `complete=false` and `not_complete=true` remain required until all real transports, writes and remaining IvyeaAgent paths have an equivalent verified Node implementation.

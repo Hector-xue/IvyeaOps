@@ -19,6 +19,15 @@ const BUSINESS_PATHS = Object.freeze({
   "cockpit.status": "/v1/cockpit/status",
   "lingxing.audit": "/v1/lingxing/audit",
   "lingxing.dashboard": "/v1/lingxing/dashboard",
+  "lingxing.optimizer.runs": "/v1/lingxing/optimizer/runs",
+  "lingxing.optimizer.run": "/v1/lingxing/optimizer/runs/{run_id}",
+  "lingxing.optimizer.findings": "/v1/lingxing/optimizer/runs/{run_id}/findings",
+  "lingxing.auto.config": "/v1/lingxing/auto/config",
+  "lingxing.auto.runs": "/v1/lingxing/auto/runs",
+  "lingxing.auto.run": "/v1/lingxing/auto/runs/{run_id}",
+  "lingxing.help": "/v1/lingxing/help",
+  "lingxing.review.providers": "/v1/lingxing/review/providers",
+  "lingxing.operate.op-types": "/v1/lingxing/operate/op-types",
   "insight.kinds": "/v1/insight/kinds",
   "insight.options": "/v1/insight/options",
   "market.history": "/v1/market/history",
@@ -28,6 +37,8 @@ const BUSINESS_PATHS = Object.freeze({
   "home.alerts": "/v1/home/alerts",
   "amazon.audit.runners": "/v1/amazon/audit/runners",
   "amazon.audit.sources": "/v1/amazon/audit/sources",
+  "amazon.audit.list": "/v1/amazon/audit/list",
+  "amazon.audit.detail": "/v1/amazon/audit/{job_id}",
   "amazon.listing.demo": "/v1/amazon/listing/demo",
   "asin.detail": "/v1/asin/{asin}",
   "asin.inspect": "/v1/amazon/asin/inspect",
@@ -70,6 +81,30 @@ const SCHEMAS = Object.freeze({
     type: "object", additionalProperties: false,
     properties: { sids: { type: "array", items: { type: "integer", minimum: 0 }, maxItems: 200 }, days: { type: "integer", minimum: 1, maximum: 60 } },
   },
+  "lingxing.optimizer.runs": {
+    type: "object", additionalProperties: false,
+    properties: { sid: { type: "integer", minimum: 1 }, limit: { type: "integer", minimum: 1, maximum: 50 } },
+  },
+  "lingxing.optimizer.run": {
+    type: "object", additionalProperties: false, required: ["run_id"],
+    properties: { run_id: { type: "string", minLength: 1, maxLength: 160 } },
+  },
+  "lingxing.optimizer.findings": {
+    type: "object", additionalProperties: false, required: ["run_id"],
+    properties: { run_id: { type: "string", minLength: 1, maxLength: 160 } },
+  },
+  "lingxing.auto.config": { type: "object", properties: {} },
+  "lingxing.auto.runs": {
+    type: "object", additionalProperties: false,
+    properties: { limit: { type: "integer", minimum: 1, maximum: 100 } },
+  },
+  "lingxing.auto.run": {
+    type: "object", additionalProperties: false, required: ["run_id"],
+    properties: { run_id: { type: "string", minLength: 1, maxLength: 160 } },
+  },
+  "lingxing.help": { type: "object", properties: {} },
+  "lingxing.review.providers": { type: "object", properties: {} },
+  "lingxing.operate.op-types": { type: "object", properties: {} },
   "insight.kinds": { type: "object", properties: {} },
   "insight.options": { type: "object", properties: {} },
   "market.history": {
@@ -94,6 +129,14 @@ const SCHEMAS = Object.freeze({
   },
   "amazon.audit.runners": { type: "object", properties: {} },
   "amazon.audit.sources": { type: "object", properties: {} },
+  "amazon.audit.list": {
+    type: "object", additionalProperties: false,
+    properties: { limit: { type: "integer", minimum: 1, maximum: 500 } },
+  },
+  "amazon.audit.detail": {
+    type: "object", additionalProperties: false, required: ["job_id"],
+    properties: { job_id: { type: "string", minLength: 1, maxLength: 160 } },
+  },
   "amazon.listing.demo": { type: "object", properties: {} },
   "asin.detail": {
     type: "object", additionalProperties: false, required: ["asin"],
@@ -126,7 +169,8 @@ const SCHEMAS = Object.freeze({
 const ADMIN_CAPABILITIES = new Set([
   "lingxing.status", "lingxing.accounts", "lingxing.datasets", "lingxing.read",
   "store.inventory", "store.profit", "cockpit.promotions", "cockpit.ads", "cockpit.ads_hourly", "cockpit.status",
-  "lingxing.audit", "lingxing.dashboard",
+  "lingxing.audit", "lingxing.dashboard", "lingxing.optimizer.runs", "lingxing.optimizer.run", "lingxing.optimizer.findings",
+  "lingxing.auto.config", "lingxing.auto.runs", "lingxing.auto.run", "lingxing.help", "lingxing.review.providers", "lingxing.operate.op-types",
 ]);
 
 function object(value) {
@@ -213,6 +257,15 @@ function readonlyHandler(capability, adapter) {
     if (capability === "lingxing.read") {
       path = `/v1/lingxing/read/${encodeURIComponent(text(args.dataset, 120))}`;
       body = { params: object(args.params), force: args.force === true };
+      url = new URL(path, "http://ivyea-ops.local");
+    } else if (["lingxing.optimizer.run", "lingxing.optimizer.findings"].includes(capability)) {
+      path = `/v1/lingxing/optimizer/runs/${encodeURIComponent(text(args.run_id, 160))}${capability.endsWith("findings") ? "/findings" : ""}`;
+      url = new URL(path, "http://ivyea-ops.local");
+    } else if (capability === "lingxing.auto.run") {
+      path = `/v1/lingxing/auto/runs/${encodeURIComponent(text(args.run_id, 160))}`;
+      url = new URL(path, "http://ivyea-ops.local");
+    } else if (capability === "amazon.audit.detail") {
+      path = `/v1/amazon/audit/${encodeURIComponent(text(args.job_id, 160))}`;
       url = new URL(path, "http://ivyea-ops.local");
     } else if (capability === "asin.inspect") {
       url = new URL(path, "http://ivyea-ops.local");
