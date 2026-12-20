@@ -477,7 +477,7 @@ LingXing operate。
 
 ## 提交与 PR 状态
 
-- 本轮 Phase 9 Listing + SellerSprite read-only follow-up 沿用 `mullet` 工作区、`kiki905436-gif/mullet` 分支和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区、分支或重复 PR；Phase 9 implementation/docs commit 为 `89e351d17b1683aa2f7a22343ae946c36d98e813`，GitHub API 读回的 `fork/kiki905436-gif/mullet` remote HEAD 也是该 SHA。传统 `git push`/`git ls-remote` 因本机到 `github.com:443` 的网络超时无法完成，已明确记录并以 authenticated Git database API 完成同一 fast-forward ref 更新。
+- 本轮 Phase 11 Amazon/LingXing/ERP read-only follow-up 沿用 `mullet` 工作区、`kiki905436-gif/mullet` 分支和现有 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187)，不创建新工作区、分支或重复 PR；Phase 11 implementation/docs commit 为本地 `42b4c3bd052a375ef254cd70ecaf3074d8e343d6`。传统 `git push`/`git ls-remote` 因本机到 `github.com:443` 的网络超时无法完成，已通过同一 fork 的 authenticated Git database API 重建并推进 `refs/heads/kiki905436-gif/mullet`；API 读回的远端 Phase 11 HEAD 为 `194d9241a28ff7a70daa92d0f4bac7a2ea70a813`，它与本地 SHA 不同但包含同一 Phase 11 工作树。
 - PR #187 已复核为 OPEN，base 为 `main`，head 为 `kiki905436-gif/mullet`，没有重复 PR；`gh pr checks 187` 返回没有 reported checks，不记为 CI 通过。源项目 `/Users/lijiashuo/projects/IvyeaOps` 仍为 clean `main` / `dfe7db0cb946934bc67c99d6dd198d1cde3da888`，只读参考 `/Users/lijiashuo/orca/workspaces/IvyeaOps/lingcod` 仍为 clean `kiki905436-gif/lingcod` / `210c8a8412fc6b183919b4c822fb3320169f1a76`；Docker daemon、Python pytest 和浏览器/CDP 的环境限制已在上方验证表记录。
 
 ## 遗留风险与处理方案
