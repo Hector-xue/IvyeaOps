@@ -13,14 +13,16 @@ import { openDatabase } from "./sqlite.mjs";
 import { redactValue } from "./business-store.mjs";
 
 export const SETTINGS_EFFECTS_DB_FILENAME = "ivyea_settings_effects.sqlite3";
-export const SETTINGS_EFFECTS_SCHEMA_VERSION = 1;
+export const SETTINGS_EFFECTS_SCHEMA_VERSION = 2;
 export const SETTINGS_EFFECTS_LOCK_FILENAME = ".ivyea-settings-effects.lock";
 
 const SECRET_KEYS = new Set([
   "sorftime_key", "sif_key", "sellersprite_key", "ivyea_agent_api_key",
   "ivyea_agent_api_key_ref", "ivyea_agent_headers",
   "ivyea_agent_token", "alert_app_secret", "alert_webhook", "lingxing_mcp_key",
+  "lingxing_openapi_secret",
 ]);
+const SECRET_KEY_RE = /(authorization|bearer|cookie|password|passwd|secret|token|api[_-]?key|credential|private|webhook)/i;
 
 const ACTION_REGISTRY = Object.freeze({
   "hermes.sync_config": Object.freeze({
@@ -47,6 +49,19 @@ const ACTION_REGISTRY = Object.freeze({
     domain: "data_sources",
     dependencies: ["custom_data_sources", "sorftime_key", "sif_key", "sellersprite_key"],
     sidecar: "IvyeaAgent relay and external MCP config remain sidecar-owned",
+  }),
+  "amazon.sync_config": Object.freeze({
+    domain: "amazon",
+    dependencies: ["amazon_config", "amazon_credentials", "amazon_action"],
+    sidecar: "Amazon SP-API and Ads credentials remain IvyeaAgent sidecar-owned",
+  }),
+  "lingxing.sync_config": Object.freeze({
+    domain: "lingxing",
+    dependencies: [
+      "lingxing_openapi_host", "lingxing_openapi_appid", "lingxing_openapi_secret", "lingxing_accounts",
+      "lingxing_mcp_key", "lingxing_mcp_url", "lingxing_enabled", "lingxing_operate_enabled",
+    ],
+    sidecar: "LingXing OpenAPI/MCP transport and writes remain FastAPI sidecar-owned",
   }),
 });
 
@@ -94,6 +109,7 @@ function actionView(action) {
     error: action.error ? publicError(action.error) : null,
     boundary: action.boundary || (registry.sidecar ? "fastapi_sidecar" : "node_fixture"),
     attempt: Number(action.attempt || 0),
+    capability: action.boundary === "node_fixture" ? "fixture_only" : "delegated",
   };
 }
 
@@ -101,6 +117,11 @@ function planView(row) {
   if (!row) return null;
   const actions = parseJson(row.actions_json, []);
   const events = parseJson(row.events_json, []);
+  const statuses = actions.map((action) => String(action.status || "planned"));
+  const completed = statuses.filter((status) => status === "completed").length;
+  const blocked = statuses.filter((status) => status === "sidecar_required").length;
+  const failed = statuses.filter((status) => status === "failed").length;
+  const status = String(row.status || "planned");
   return {
     plan_id: String(row.id),
     idempotency_key: row.idempotency_key ? String(row.idempotency_key) : "",
@@ -108,8 +129,13 @@ function planView(row) {
     base_version: Number(row.base_version || 0),
     target_version: Number(row.target_version || 0),
     source: String(row.source || "settings_patch"),
-    status: String(row.status || "planned"),
-    ok: ["completed", "noop", "rolled_back"].includes(String(row.status || "")),
+    status,
+    ok: ["completed", "noop", "rolled_back"].includes(status),
+    partial: status === "partial" || (status === "partial_failed"),
+    completed_actions: completed,
+    blocked_actions: blocked,
+    failed_actions: failed,
+    settings_keys: parseJson(row.settings_json, {}) && Object.keys(parseJson(row.settings_json, {})).sort(),
     actions: actions.map(actionView),
     events: events.map((event) => ({
       at: Number(event.at || 0),
@@ -186,6 +212,37 @@ function sanitizedSettingsKeys(settings) {
   return Object.keys(settings || {}).filter((key) => !SECRET_KEYS.has(key)).sort();
 }
 
+function redactedSettingsContext(settings = {}) {
+  const output = {};
+  for (const [key, value] of Object.entries(settings || {})) {
+    if (SECRET_KEYS.has(key) || SECRET_KEY_RE.test(key)) {
+      output[key] = "[redacted]";
+      continue;
+    }
+    if (key === "custom_data_sources" && typeof value === "string") {
+      try {
+        const parsed = JSON.parse(value);
+        output[key] = JSON.stringify(Array.isArray(parsed) ? parsed.map((item) => {
+          if (!item || typeof item !== "object" || Array.isArray(item)) return redactValue(item);
+          const auth = item.auth && typeof item.auth === "object" ? item.auth : {};
+          const headers = item.headers && typeof item.headers === "object" ? item.headers : {};
+          return {
+            ...redactValue(item),
+            auth: { ...redactValue(auth), value: "", value_set: Boolean(String(auth.value || "").trim()) },
+            headers: Object.fromEntries(Object.keys(headers).map((header) => [header, ""])),
+            headers_set: Object.keys(headers).filter((header) => Boolean(String(headers[header] || "").trim())).sort(),
+          };
+        }) : "[redacted]");
+      } catch {
+        output[key] = "[redacted]";
+      }
+      continue;
+    }
+    output[key] = redactValue(value, key);
+  }
+  return output;
+}
+
 function actionHash(actions, settings) {
   const values = Object.fromEntries(Object.entries(settings || {}).sort(([left], [right]) => left.localeCompare(right)));
   return hash({ actions, values });
@@ -209,6 +266,22 @@ export function settingsEffectRegistry() {
     default_status: "sidecar_required",
     boundary: "fastapi_sidecar",
   }));
+}
+
+export function settingsEffectCapabilities({ publicView = false } = {}) {
+  const actions = settingsEffectRegistry().map((action) => publicView
+    ? Object.fromEntries(Object.entries(action).filter(([key]) => key !== "dependencies"))
+    : action);
+  return {
+    schema_version: SETTINGS_EFFECTS_SCHEMA_VERSION,
+    store: SETTINGS_EFFECTS_DB_FILENAME,
+    lock: SETTINGS_EFFECTS_LOCK_FILENAME,
+    default_boundary: "fastapi_sidecar",
+    fixture_adapter_injection: true,
+    real_side_effects: false,
+    statuses: ["planned", "completed", "noop", "sidecar_required", "failed", "partial", "partial_failed", "rolled_back", "rollback_failed"],
+    actions,
+  };
 }
 
 export class SettingsEffectService {
@@ -244,6 +317,7 @@ export class SettingsEffectService {
           source TEXT NOT NULL,
           status TEXT NOT NULL,
           actions_json TEXT NOT NULL,
+          settings_json TEXT NOT NULL DEFAULT '{}',
           events_json TEXT NOT NULL DEFAULT '[]',
           created_at INTEGER NOT NULL,
           updated_at INTEGER NOT NULL
@@ -254,6 +328,10 @@ export class SettingsEffectService {
         CREATE INDEX IF NOT EXISTS settings_effect_updated_idx
           ON settings_effect_plans(updated_at DESC);
       `);
+      const columns = db.prepare("PRAGMA table_info(settings_effect_plans)").all();
+      if (!columns.some((column) => String(column.name) === "settings_json")) {
+        db.exec("ALTER TABLE settings_effect_plans ADD COLUMN settings_json TEXT NOT NULL DEFAULT '{}'");
+      }
       db.prepare("INSERT OR REPLACE INTO settings_effect_meta (key,value) VALUES ('schema_version',?)").run(String(SETTINGS_EFFECTS_SCHEMA_VERSION));
       db.prepare("INSERT OR IGNORE INTO settings_effect_meta (key,value) VALUES ('settings_version','0')").run();
       db.exec(`PRAGMA user_version = ${SETTINGS_EFFECTS_SCHEMA_VERSION}`);
@@ -288,13 +366,15 @@ export class SettingsEffectService {
     return this._database().prepare("SELECT * FROM settings_effect_plans WHERE owner=? AND idempotency_key=?").get(text(owner, 240), key) || null;
   }
 
-  _writePlan({ id, idempotencyKey, requestHash, owner, baseVersion, targetVersion, source, status, actions, events = [] }) {
+  _writePlan({ id, idempotencyKey, requestHash, owner, baseVersion, targetVersion, source, status, actions, settings = {}, events = [] }) {
     const db = this._database();
+    let settingsJson = "{}";
+    try { settingsJson = JSON.stringify(redactedSettingsContext(settings)) || "{}"; } catch {}
     db.prepare(`INSERT INTO settings_effect_plans
-      (id,idempotency_key,request_hash,owner,base_version,target_version,source,status,actions_json,events_json,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (id,idempotency_key,request_hash,owner,base_version,target_version,source,status,actions_json,settings_json,events_json,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       id, idempotencyKey, requestHash, text(owner, 240), baseVersion, targetVersion, text(source || "settings_patch", 80), status,
-      json(actions, []), json(events, []), this.clock(), this.clock(),
+      json(actions, []), settingsJson, json(events, []), this.clock(), this.clock(),
     );
     return this._findById(id);
   }
@@ -319,12 +399,13 @@ export class SettingsEffectService {
       if (String(existing.request_hash) !== requestHash) throw new SettingsEffectConflictError("idempotency key was already used for another settings effect", "idempotency_conflict");
       return { row: existing, replayed: true };
     }
+    const context = redactedSettingsContext(settings);
     const normalized = selected.map((name) => ({ name, status: "planned", attempt: 0, error: null, boundary: this.adapters.has(name) ? "node_fixture" : "fastapi_sidecar" }));
     const version = targetVersion === null ? currentVersion : Number(targetVersion);
     const status = normalized.length ? "planned" : "noop";
     const row = this._writePlan({
       id: randomUUID(), idempotencyKey, requestHash, owner, baseVersion: planBaseVersion,
-      targetVersion: version, source, status, actions: normalized,
+      targetVersion: version, source, status, actions: normalized, settings: context,
       events: [{ at: this.clock(), action: "plan", status, code: "" }],
     });
     return { row, replayed: false };
@@ -344,6 +425,7 @@ export class SettingsEffectService {
     if (!plan) throw new SettingsEffectError("settings effect plan not found", "plan_not_found", 404);
     if (plan.status === "completed" || plan.status === "noop" || plan.status === "rolled_back") return plan;
     const actions = parseJson(row.actions_json, []);
+    const settings = parseJson(row.settings_json, {});
     const events = parseJson(row.events_json, []);
     let hasFailure = false;
     let hasSidecar = false;
@@ -364,7 +446,15 @@ export class SettingsEffectService {
         continue;
       }
       try {
-        const result = await adapter.apply({ action: action.name, dependencies: [...ACTION_REGISTRY[action.name].dependencies] });
+        const result = await adapter.apply({
+          action: action.name,
+          dependencies: [...ACTION_REGISTRY[action.name].dependencies],
+          settings,
+          settings_keys: Object.keys(settings).sort(),
+          plan_id: plan.plan_id,
+          owner: plan.owner,
+          source: plan.source,
+        });
         if (result && result.ok === false) {
           const failure = publicError(result, "effect_failed");
           action.status = failure.code === "sidecar_required" ? "sidecar_required" : "failed";
@@ -390,7 +480,11 @@ export class SettingsEffectService {
       }
     }
     const completed = actions.filter((action) => action.status === "completed").length;
-    const status = hasFailure ? "failed" : hasSidecar ? "sidecar_required" : completed === actions.length ? "completed" : "failed";
+    const status = hasFailure
+      ? (completed > 0 || hasSidecar ? "partial_failed" : "failed")
+      : hasSidecar
+        ? (completed > 0 ? "partial" : "sidecar_required")
+        : completed === actions.length ? "completed" : "failed";
     return planView(this._updatePlan(row.id, status, actions, events));
   }
 
@@ -477,7 +571,16 @@ export class SettingsEffectService {
           continue;
         }
         try {
-          await adapter.rollback({ action: action.name, dependencies: [...ACTION_REGISTRY[action.name].dependencies] });
+          const context = parseJson(row.settings_json, {});
+          await adapter.rollback({
+            action: action.name,
+            dependencies: [...ACTION_REGISTRY[action.name].dependencies],
+            settings: context,
+            settings_keys: Object.keys(context).sort(),
+            plan_id: String(row.id),
+            owner: String(row.owner || ""),
+            source: String(row.source || ""),
+          });
           action.status = "rolled_back";
           events.push({ at: this.clock(), action: action.name, status: "rolled_back", code: "" });
         } catch (error) {
@@ -491,6 +594,17 @@ export class SettingsEffectService {
     } finally {
       release();
     }
+  }
+
+  capabilities() {
+    return {
+      ...settingsEffectCapabilities(),
+      adapters: ACTION_NAMES.map((action) => ({
+        action,
+        status: this.adapters.has(action) ? "fixture_only" : "sidecar_required",
+        boundary: this.adapters.has(action) ? "node_fixture" : "fastapi_sidecar",
+      })),
+    };
   }
 }
 

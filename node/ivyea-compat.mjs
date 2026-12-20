@@ -17,6 +17,7 @@ import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openDatabase, transaction } from "./sqlite.mjs";
 import { loadSettings } from "./config.mjs";
+import { SETTINGS_EFFECTS_SCHEMA_VERSION, settingsEffectCapabilities } from "./settings-side-effects.mjs";
 
 export const IVYEA_COMPATIBILITY_VERSION = "15.0.0";
 export const IVYEA_COMPAT_SCHEMA_VERSION = 1;
@@ -495,7 +496,9 @@ export class IvyeaCompatibilityService {
       desktop_capabilities: true, desktop_status: true, desktop_plan_only: true,
       service_status: true, service_health: true, service_config_check: true, service_control: false,
       auth_status: false, auth_flows: false, feishu_config_status: true, feishu_configure: false,
-      amazon_config_status: true, amazon_configure: false, external_network: false, child_process: false,
+      amazon_config_status: true, amazon_configure: false, settings_effects: true,
+      settings_effects_schema_version: SETTINGS_EFFECTS_SCHEMA_VERSION,
+      external_network: false, child_process: false,
     };
   }
 
@@ -513,6 +516,7 @@ export class IvyeaCompatibilityService {
       supported_api_versions: [IVYEA_COMPAT_API_VERSION], complete: false, not_complete: true,
       provider: { mode: "fixture-only", source: "node_fixture", external_enabled: false, network: false },
       capabilities: this._capabilities(),
+      settings_effects: settingsEffectCapabilities({ publicView: true }),
       delegation: { fastapi_sidecar: sidecar, status: "explicit" },
       safety: {
         ...this.safety,
@@ -531,9 +535,10 @@ export class IvyeaCompatibilityService {
       api_version: IVYEA_COMPAT_API_VERSION, schema_version: IVYEA_COMPAT_SCHEMA_VERSION,
       version_compatibility: { supported: [IVYEA_COMPAT_API_VERSION], compatible: true, complete: false },
       runtime: "node-native", provider: bootstrap.provider, capabilities: bootstrap.capabilities,
+      settings_effects: bootstrap.settings_effects,
       routes: {
         native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
-        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart"],
+        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)"],
       },
       delegation: bootstrap.delegation, safety: bootstrap.safety, complete: false, not_complete: true,
     };

@@ -36,7 +36,7 @@ const KNOWN_SCHEMA_VERSIONS = new Map([
   ["ivyea_knowledge.sqlite3", 1],
   ["ivyea_mcp.sqlite3", 1],
   ["ivyea_business.sqlite3", 1],
-  ["ivyea_settings_effects.sqlite3", 1],
+  ["ivyea_settings_effects.sqlite3", 2],
   ["mcp_tokens.sqlite3", 0],
 ]);
 const SENSITIVE_PATH = /(master\.key|hub_settings\.json|token|secret|credential|password|cookie|authorization|mcp_oauth)/i;

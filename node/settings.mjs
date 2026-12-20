@@ -1,9 +1,10 @@
 import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { saveSettings, settingsResponse } from "./config.mjs";
-import { SettingsEffectError } from "./settings-side-effects.mjs";
+import { SettingsEffectError, settingsEffectCapabilities } from "./settings-side-effects.mjs";
 
 const SETTINGS_PATH = "/api/settings";
 const EFFECTS_BASE = "/api/settings/effects";
+const EFFECTS_CAPABILITIES = `${EFFECTS_BASE}/capabilities`;
 
 function errorPayload(error, fallback = "Node settings service internal error") {
   return {
@@ -48,13 +49,18 @@ async function handleEffectRoute(request, response, pathname, { authService, eff
   const isPlan = pathname === `${EFFECTS_BASE}/plan` && request.method === "POST";
   const isApply = pathname === `${EFFECTS_BASE}/apply` && request.method === "POST";
   const isStatus = pathname === `${EFFECTS_BASE}/status` && request.method === "GET";
+  const isCapabilities = pathname === EFFECTS_CAPABILITIES && request.method === "GET";
   const isRollback = pathname === `${EFFECTS_BASE}/rollback` && request.method === "POST";
-  if (!isPlan && !isApply && !isStatus && !isRollback) return false;
+  if (!isPlan && !isApply && !isStatus && !isCapabilities && !isRollback) return false;
   try {
     authService.ensureOrigin(request);
     const principal = authService.requireAdmin(request);
     const owner = ownerOf(principal);
     if (!effectService) throw new SettingsEffectError("settings effect service is unavailable", "settings_effects_unavailable", 503);
+    if (isCapabilities) {
+      writeJson(response, 200, effectService.capabilities?.() || settingsEffectCapabilities());
+      return true;
+    }
     if (isStatus) {
       const query = new URL(request.url || "/", "http://ivyea-ops.local").searchParams;
       writeJson(response, 200, effectService.status({ planId: query.get("plan_id") || "", owner }));

@@ -418,7 +418,13 @@ export function createServer(options = {}) {
         if (authService && await authService.handle(request, response, pathname)) return;
         if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, effectService })) return;
         if (authService && await handleBackupRoute(request, response, pathname, { authService, dataDir, backupDir: options.backupDir })) return;
-        if (authService && await handleDataSourceRoute(request, response, pathname, { authService, dataDir, effectService })) return;
+        if (authService && await handleDataSourceRoute(request, response, pathname, {
+          authService,
+          dataDir,
+          effectService,
+          dataSourceAdapters: options.dataSourceAdapters,
+          backendUrl,
+        })) return;
         if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);
@@ -453,7 +459,17 @@ export function createServer(options = {}) {
     authService?.close();
     if (ownsEffectService) effectService?.close();
   });
-  server.ivyeaConfig = { distDir, backendUrl, relayUrl, proxyTimeoutMs, dataDir, authService, runtime, effectService };
+  server.ivyeaConfig = {
+    distDir,
+    backendUrl,
+    relayUrl,
+    proxyTimeoutMs,
+    dataDir,
+    authService,
+    runtime,
+    effectService,
+    dataSourceAdapters: options.dataSourceAdapters || {},
+  };
   return server;
 }
 

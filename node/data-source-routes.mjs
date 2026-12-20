@@ -2,6 +2,7 @@ import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { DataSourceError } from "./data-sources.mjs";
 import * as registry from "./custom-source-registry.mjs";
 import * as mcp from "./custom-source-mcp.mjs";
+import { redactValue } from "./business-store.mjs";
 import {
   OAuthError,
   oauthFinish,
@@ -75,14 +76,107 @@ function requireAdmin(authService, request) {
 }
 
 async function relayEffect(effectService, request, owner, operation) {
-  if (!effectService) return { status: "sidecar_required", boundary: "fastapi_sidecar", error: { code: "sidecar_required", status: 501 } };
-  return effectService.planAndApply({
+  if (!effectService) {
+    return {
+      status: "sidecar_required",
+      boundary: "fastapi_sidecar",
+      delegation: "fastapi_sidecar",
+      operation,
+      error: { code: "sidecar_required", status: 501 },
+    };
+  }
+  const result = await effectService.planAndApply({
     settings: { custom_data_sources: operation },
     actions: ["data_sources.sync_relay"],
     owner,
     idempotencyKey: String(request.headers["idempotency-key"] || "").trim(),
     source: `data_source_${operation}`,
   });
+  return {
+    ...result,
+    operation,
+    relay: {
+      status: result.status === "completed" ? "fixture_only" : "delegated",
+      boundary: result.status === "completed" ? "node_fixture" : "fastapi_sidecar",
+      sidecar_required: result.status !== "completed",
+      writes_external_config: false,
+    },
+  };
+}
+
+function fixtureAdapter(adapters, operation) {
+  if (!adapters || typeof adapters !== "object") return null;
+  const candidate = adapters[operation] || adapters[`data_sources.${operation}`];
+  if (typeof candidate === "function") return candidate;
+  if (candidate && typeof candidate.run === "function") return candidate.run.bind(candidate);
+  if (candidate && typeof candidate.apply === "function") return candidate.apply.bind(candidate);
+  return null;
+}
+
+function sidecarDiagnostic(operation) {
+  return {
+    ok: false,
+    runtime: "node-edge",
+    operation,
+    status: "sidecar_required",
+    error: "sidecar_required",
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+    sidecar_required: true,
+    external_network: false,
+    hint: "Set IVYEA_OPS_BACKEND_URL to a reachable IvyeaOps FastAPI service, or inject a node fixture adapter for offline tests",
+    detail: `data-source ${operation} remains on the FastAPI sidecar unless a fixture adapter is injected`,
+  };
+}
+
+function safeAdapterError(error) {
+  const detail = redactValue(errorDetail(error));
+  return typeof detail === "string" ? detail.slice(0, 500) : "fixture data-source adapter failed";
+}
+
+async function runDiagnostic(operation, body, owner, dataDir, adapter) {
+  const source = registry.validate(sourceBody(body));
+  const redactedSource = registry.redact(source);
+  let result;
+  try {
+    result = await adapter({
+      operation,
+      owner,
+      dataDir,
+      source: redactedSource,
+      sample_keyword: text(body.sample_keyword).slice(0, 500),
+      sample_asin: text(body.sample_asin).slice(0, 80),
+      marketplace: text(body.marketplace || "US").slice(0, 20),
+      capability: text(body.capability).slice(0, 120),
+      tool: text(body.tool).slice(0, 160),
+    });
+  } catch (error) {
+    return operation === "autoconfig"
+      ? { source: null, report: { ok: false, error: safeAdapterError(error), boundary: "node_fixture" } }
+      : { ok: false, spec: null, matched: 0, missing: [], error: safeAdapterError(error), boundary: "node_fixture" };
+  }
+  if (operation === "autoconfig") {
+    const configured = result?.source ? registry.redact(registry.validate(result.source)) : null;
+    if (configured) {
+      configured.auth.value_set = redactedSource.auth.value_set;
+      configured.headers_set = redactedSource.headers_set;
+    }
+    return {
+      source: configured,
+      report: redactValue(result?.report && typeof result.report === "object" ? result.report : { ok: Boolean(configured), boundary: "node_fixture" }),
+      boundary: "node_fixture",
+      sidecar_required: false,
+    };
+  }
+  return {
+    ok: result?.ok !== false,
+    spec: result?.spec && typeof result.spec === "object" && !Array.isArray(result.spec) ? redactValue(result.spec) : null,
+    matched: Number.isFinite(Number(result?.matched)) ? Number(result.matched) : 0,
+    missing: Array.isArray(result?.missing) ? result.missing.map((item) => text(item).slice(0, 160)) : [],
+    error: result?.error ? safeAdapterError(result.error) : null,
+    boundary: "node_fixture",
+    sidecar_required: false,
+  };
 }
 
 function respondError(response, error) {
@@ -99,7 +193,7 @@ function validateCapability(capability) {
   if (!registry.CAPABILITIES.includes(capability)) throw new DataSourceError(400, `未知能力：${capability}`);
 }
 
-export async function handleDataSourceRoute(request, response, pathname, { authService, dataDir, effectService } = {}) {
+export async function handleDataSourceRoute(request, response, pathname, { authService, dataDir, effectService, dataSourceAdapters, backendUrl } = {}) {
   if (!authService) return false;
   const isCallback = pathname === CALLBACK_PATH && request.method === "GET";
   const isStatus = pathname === `${BASE_PATH}/oauth/status` && request.method === "GET";
@@ -108,13 +202,28 @@ export async function handleDataSourceRoute(request, response, pathname, { authS
   const isSave = pathname === BASE_PATH && request.method === "POST";
   const isProbe = pathname === `${BASE_PATH}/probe` && request.method === "POST";
   const isTest = pathname === `${BASE_PATH}/test` && request.method === "POST";
+  const isAutoconfig = pathname === `${BASE_PATH}/autoconfig` && request.method === "POST";
+  const isRemap = pathname === `${BASE_PATH}/remap` && request.method === "POST";
   const deleteMatch = pathname.startsWith(`${BASE_PATH}/`) && request.method === "DELETE"
     ? /^\/api\/data-sources\/([^/]+)$/.exec(pathname) : null;
-  if (!isCallback && !isStatus && !isStart && !isLogout && !isSave && !isProbe && !isTest && !deleteMatch) return false;
+  if (!isCallback && !isStatus && !isStart && !isLogout && !isSave && !isProbe && !isTest && !isAutoconfig && !isRemap && !deleteMatch) return false;
+
+  const diagnosticOperation = isAutoconfig ? "autoconfig" : isRemap ? "remap" : "";
+  const diagnosticAdapter = diagnosticOperation ? fixtureAdapter(dataSourceAdapters, diagnosticOperation) : null;
+  if (diagnosticOperation && !diagnosticAdapter && backendUrl) return false;
 
   try {
     const principal = requireAdmin(authService, request);
     const user = principal.email || principal.username || principal.id || "";
+    if (diagnosticOperation && !diagnosticAdapter) {
+      writeJson(response, 503, sidecarDiagnostic(diagnosticOperation));
+      return true;
+    }
+    if (isAutoconfig || isRemap) {
+      const body = await readJson(request);
+      writeJson(response, 200, await runDiagnostic(diagnosticOperation, body, user, dataDir, diagnosticAdapter));
+      return true;
+    }
     if (isSave) {
       const body = await readJson(request);
       const source = sourceBody(body);

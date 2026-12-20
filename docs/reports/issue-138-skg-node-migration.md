@@ -863,6 +863,40 @@ Node 原生导出只覆盖 `csv`、`json`、`md`/`markdown`、`html`，支持 `c
 - 普通 `git push fork kiki905436-gif/mullet` 精确返回 `non-fast-forward`，没有 pull 或 force push。随后使用 authenticated Git Database API，以远端原 head `92fed24b0d5d1d821245a9d032a9a1b8e53b9254` 为 parent、远端 tree `cba40626f2a97f0a3b21ba67370583986e131a95` 为 `base_tree`，创建远端 Phase 19 implementation commit `5dd7f191700b8237371f266e32b1446b927a1d6d`，并以 `force=false` 更新同一 `refs/heads/kiki905436-gif/mullet`；ref readback 与该 SHA 一致。
 - API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，head SHA 为 `5dd7f191700b8237371f266e32b1446b927a1d6d`。GitHub check-runs `total_count=0`，`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过；完整 IvyeaAgent/全量 Node.js 迁移仍未完成，Phase 19 的 overall `complete=false` 保持不变。
 
+## Phase 20 settings side effects、relay/autoconfig/remap 与 Feishu/Amazon compatibility
+
+Phase 20 继续沿用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki905436-gif/mullet` 分支和现有 PR #187，没有创建新的工作区、分支或重复 PR。实现前复核了 FastAPI `settings_center.py`、`ivyea_agent.py`、`custom_source_autoconfig.py`、connections/source-health 路由，以及 Node Phase 4b/12/15 facade、`settings.ts`、`dataSources.ts`、`ConnectionCenter.tsx`、`CustomDataSources.tsx`、`AmazonSection.tsx` 和 `FeishuSection.tsx` 的真实契约。结论是 Node 可以提供可恢复的本地 effect ledger、状态/capability facade 和显式 fixture 适配，但 Hermes/IvyeaAgent/SIF/Feishu/Amazon/LingXing 的真实配置副作用、service control、认证/OAuth、connections deep health 和 MCP transport 仍必须由 FastAPI sidecar 执行，不能用本地响应伪造成功。
+
+本阶段新增并接入：
+
+- `node/settings-side-effects.mjs`：把 ledger schema 从 1 升到 2；旧数据库只增加 `settings_json` 并更新 `PRAGMA user_version`，future schema fail closed。计划持久化已脱敏 settings context，custom data-source nested auth/header 只保留 `value_set`/`headers_set` 元数据；adapter apply/rollback 只收到 redacted values、changed keys、plan/owner/source。action registry 扩展为 Hermes、IvyeaAgent model、SIF、Feishu、custom-source relay、Amazon、LingXing 七项，默认 `fastapi_sidecar`；混合结果保留 `partial`/`partial_failed`，rollback 只报告真实 fixture adapter 结果。
+- `node/settings.mjs`、`node/runtime.mjs`、`node/ivyea-compat.mjs`：新增管理员 `/api/settings/effects/capabilities`，并在 health/bootstrap/manifest 报告 schema、action boundary、adapter status 和 `real_side_effects=false`。公开 manifest 隐藏 dependency 名称，保留 `compatibility_version=15.0.0` 与 `complete=false`；Feishu/Amazon service/config/auth routes 继续复用 Node auth、Origin/CSRF、admin、owner/session isolation，不重复保存或泄露 secrets。
+- `node/data-source-routes.mjs`、`node/server.mjs`、`node/backup.mjs`：relay save/delete 继续写本地 AES-GCM registry 并记录 `data_sources.sync_relay`，默认 `fastapi_sidecar` 且 `writes_external_config=false`，不调用 `mcp-relay` 或写用户配置。autoconfig/remap 无 backend 时明确返回 HTTP 503 `sidecar_required`/`delegation=fastapi_sidecar`/`external_network=false`/hint；有 backend 时保留既有 proxy forwarding；只有显式 `dataSourceAdapters` fixture 才执行 bounded local adapter，并在输出前再次 validate/redact；backup registry 接受 settings ledger schema 2。
+- `node/phase20.test.mjs`、`node/phase20-process-probe.mjs`：focused tests 覆盖 v1 migration、settings/custom-source redaction、partial/rollback、idempotency、owner isolation、Origin/admin、capability reporting、Amazon/LingXing delegation、relay/autoconfig/remap、backup schema 和 SellerSprite/Listing safety；跨进程 probe 覆盖 persistence、migration、relay state、idempotent replay 和 secret redaction。所有 fixture/mock 只使用临时目录和 localhost，不启动真实 agent、Hermes、MCP、Feishu、Amazon、LingXing、ERP、SellerSprite、browser、Shell、PowerShell 或生产服务。
+- `docs/decisions/0109-node-phase-twenty-settings-effects-relay-autoconfig-boundary.md`、README、`CHANGELOG.md`、`docs/CONFIG.md` 和 `docs/deploy/skg-ai.md`：记录 schema 2、动作和状态语义、脱敏/锁/幂等/回滚、sidecar/fixture boundary、no-network default、部署持久化要求和未完成迁移限制。
+
+### Phase 20 验证
+
+本阶段验证结果如下，全部使用临时数据目录、SQLite fixture、mock adapter 和 localhost-only probe，未触发真实外部网络或生产写操作：
+
+| 命令 | 结果 |
+|---|---|
+| `node --test node/server.test.mjs` | 通过，server regression `66/66`；autoconfig/remap forwarding 与无 sidecar `503` diagnostic 均通过。 |
+| `pnpm run test:phase20` | 通过，focused suite `6/6`；process probe 输出 `persistence=true`、`migration=true`、`owner_isolation=true`、`idempotency=true`、`relay_state=true`、`redaction=true`、`child_process=probe_only`、`external_network=false`。 |
+| `pnpm test` | 通过，Node full suite `117/117`。 |
+| `pnpm run lint` | 通过，Phase 20 modules/tests/probe 与既有 Node modules 全部 `node --check`。 |
+| `pnpm run test:process` | 通过，runtime/knowledge/MCP/business/Phase 12–20 process probes 全部通过；真实 child-process workload 未启动。 |
+| `pnpm run typecheck` | 通过，client `tsc -b --noEmit`。 |
+| `pnpm build` | 通过，client npm ci、TypeScript、Vite production build 和 asset prune 完成；保留既有 npm audit 27 项、旧 Browserslist、chunk size 和 dynamic/static import warnings。 |
+| `python3 -m compileall -q server` | 通过；本阶段未修改 FastAPI Python 源码。 |
+| `git diff --check` | 通过。 |
+
+GitHub PR checks 当前没有 reported checks，因此不把它写成 CI 通过；本地验证仍保持 offline/fixture-only。
+
+### Phase 20 限制
+
+Node 不实现真实 Hermes reload/config write、IvyeaAgent service/auth/configure、SIF scheduling、Feishu bridge、Amazon SP-API/Ads、LingXing OpenAPI/MCP、connections deep health、external MCP 或生产 relay。Amazon/LingXing/ERP 仍是只读 fixture/provenance/query/data-gap；`SELLERSPRITE_BROWSER_ENABLED=false`，不读 Cookie/localStorage/sessionStorage/token、不启用插件、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。本阶段只增加可恢复兼容边界，overall `complete=false` 保持，不宣称完整 IvyeaAgent 或全量 Node.js migration；需要真实业务时继续保留受保护的 FastAPI sidecar、Dockerfile、Python requirements 和 IvyeaAgent dependencies。
+
 ## 遗留风险与处理方案
 
 1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 增加 provider-neutral `/v1` runtime，Phase 6 增加 durable session/recovery/rewind/branch 基础层，Phase 7 增加本地 knowledge/retrieval/memory compatibility facade，Phase 8 增加 fixture-only MCP catalog/discovery/call 与安全 tool-loop，Phase 9 增加 SellerSprite visible DOM/upload 和 Listing read/query/evidence/preview/candidate-only facade，Phase 11 增加 Amazon/LingXing/ERP/operations fixture-only read facade，Phase 15 增加 IvyeaAgent compatibility core，Phase 16 增加 native MCP transport、policy-controlled registry 和业务只读 adapters；真实 SellerSprite API、浏览器控制、Amazon/领星/ERP 真实 transport 与写入、Listing publish、完整 `/api/mcp` handler、IvyeaAgent ops-tools、autoconfig/remap、Python settings 外部副作用、真实外部 MCP、完整 remote/full knowledge governance、watchlist/evidence、真实 embedding/provider、未支持办公格式和其余业务仍需持久化 FastAPI sidecar；Phase 14 只覆盖 allowlisted local parser、deterministic hybrid index、治理子集和 advanced memory，Phase 15/16 也只覆盖各自明确的 compatibility/fixture boundary。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md)、[ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md) 与 [ADR-0095](../decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)、[ADR-0096](../decisions/0096-node-phase-six-durable-runtime-recovery.md)、[ADR-0097](../decisions/0097-node-phase-seven-knowledge-retrieval-memory-boundary.md)、[ADR-0098](../decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)、[ADR-0099](../decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)、[ADR-0103](../decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。

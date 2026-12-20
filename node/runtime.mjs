@@ -513,6 +513,8 @@ export class RuntimeService {
         media_files: true,
         native_exports: true,
         desktop_compatibility: true,
+        settings_effects: true,
+        settings_effects_schema_version: Number(this.effectService.capabilities?.().schema_version || 2),
       },
       boundaries: {
         process_restart_live_tasks: "recoverable_from_durable_request",
@@ -525,6 +527,12 @@ export class RuntimeService {
           missing_fixture: "fastapi_sidecar",
         },
         compatibility_core: this.compat.status(),
+        settings_effects: this.effectService.capabilities?.() || {
+          schema_version: 2,
+          default_boundary: "fastapi_sidecar",
+          fixture_adapter_injection: true,
+          real_side_effects: false,
+        },
         local_compatibility: {
           retrieval: "node-sqlite-hybrid (legacy lexical fields remain compatible)",
           knowledge: "owner-scoped parsed documents, cards and local governance",

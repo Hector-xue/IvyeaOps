@@ -433,6 +433,20 @@ Node 原生导出格式为 `csv`、`json`、`md`/`markdown`、`html`；请求可
 
 manifest/health 的 business inventory 会列出 Amazon、LingXing、ERP 的 fixture-only read 与真实 transport sidecar；Feishu/SIF 是 status/delegated；SellerSprite 固定 `browser_enabled=false`、`credential_access=false`、`api_proxy=false`；Listing 固定 `publish_execution_enabled=false`、`candidate_only_preview=true`。Phase 19 默认离线，验证命令为 `pnpm run test:phase19`、`pnpm test`、`pnpm run lint`、`pnpm run test:process`、`pnpm run typecheck`、`pnpm build`、`python3 -m compileall -q server` 和 `git diff --check`；这些测试使用临时目录、fixture/mock 和 localhost，不代表完整 IvyeaAgent 或全量 Node migration 已完成。
 
+### Node Phase 20 settings side effects、relay 与 autoconfig/remap
+
+Phase 20 将 settings side effects 收口到独立的 `IVYEA_OPS_DATA_DIR/ivyea_settings_effects.sqlite3`，ledger schema 为 `2`。启动时会执行 SQLite integrity check；已存在的 schema 1 只增加 `settings_json` 列并升级 `PRAGMA user_version`，高于当前版本的数据库直接 fail closed。计划、事件、owner、base/target version、idempotency key 和更新锁仍在同一 ledger 中，锁文件为 `.ivyea-settings-effects.lock`，因此 settings、relay 和回滚共享一致的版本、幂等、并发、审计和恢复边界。
+
+注册的七个 action 是 `hermes.sync_config`、`ivyea_agent.sync_model`、`sif.schedule_sync`、`feishu.sync_settings`、`data_sources.sync_relay`、`amazon.sync_config` 和 `lingxing.sync_config`。每个 action 默认 `status=sidecar_required`、`boundary=fastapi_sidecar`；Node 不写 `~/.hermes/config.yaml`、`~/.hermes/.env`、`~/.ivyea/mcp.json`、Feishu/Amazon/LingXing 外部状态，不启动 agent、MCP、Shell 或 child process。显式注入的 `settingsEffectAdapters` 仅用于测试或受控本地 fixture，adapter 只能收到已经脱敏的 settings context、changed keys、plan id、owner 和 source；不能拿到 API key、token、webhook、OAuth value 或 custom-source nested header 原文。
+
+`GET /api/settings/effects/capabilities` 是管理员 endpoint，返回 schema、七个 action、默认 boundary、可用 status 和 `real_side_effects=false`。安全公开的 bootstrap/manifest capability 会隐藏 dependency 名称。计划/执行/查询/回滚仍为管理员接口，unsafe methods 要求允许的 `Origin`；同一 owner 复用相同 idempotency key 会 replay 原计划，换请求内容返回 `idempotency_conflict`，`expected_version` 不匹配或锁繁忙会拒绝。结果状态含 `planned`、`completed`、`noop`、`sidecar_required`、`failed`、`partial`、`partial_failed`、`rolled_back` 和 `rollback_failed`：fixture 与 sidecar 混合时保留 `partial`，fixture 失败时保留 `partial_failed`，不能压成 generic success/failure。
+
+自定义数据源 save/delete 继续先更新本地 AES-GCM registry，再通过 `data_sources.sync_relay` 记录同步结果。默认 relay 只记录 `fastapi_sidecar` delegation，`writes_external_config=false`，不调用 `mcp-relay`、不生成 relay token、不覆盖用户自有 server；只有显式 fixture adapter 才能标记 `node_fixture` 完成。`POST /api/data-sources/autoconfig` 和 `/api/data-sources/remap` 在没有 `IVYEA_OPS_BACKEND_URL` 且没有 `dataSourceAdapters` fixture 时返回 `503`，payload 保留 `error=sidecar_required`、`delegation=fastapi_sidecar`、`external_network=false` 和配置提示；配置 backend 时由现有 FastAPI proxy 接管。fixture adapter 只接收校验后的 redacted source 和 bounded sample fields，返回值会再次 validate/redact，保持前端需要的 `source/report` 与 `ok/spec/matched/missing/error` shape。
+
+IvyeaAgent `/v1/system/service/*`、`/v1/auth/*`、`/v1/config/feishu*` 和 `/v1/config/amazon*` 继续复用 Node 的 session、admin、Origin/CSRF 和 redaction contract，但 service control、OAuth、真实 configure/action 和 external transport 仍是 `delegated`/`sidecar_required`，不把 sidecar 能力标成 Node native。Amazon、LingXing、ERP 仍只允许 fixture-backed read、provenance、opaque `query_id` 或 `data_gap`；SellerSprite 始终 `browser_enabled=false`、`credential_access=false`、`api_proxy=false`，不读 Cookie/localStorage/sessionStorage/token；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。备份 schema registry 已同步接受 `ivyea_settings_effects.sqlite3` version 2。
+
+Phase 20 默认 no-network/no-write。除显式 `settingsEffectAdapters`、`dataSourceAdapters` fixture 外，不执行 Hermes、IvyeaAgent、SIF、Feishu、Amazon、LingXing、ERP、MCP、SellerSprite、浏览器、Shell、PowerShell 或生产服务。需要真实副作用、connections deep health、autoconfig/remap 或 Feishu/Amazon actions 时，必须保留受保护的 FastAPI sidecar；本阶段只增加可恢复兼容 facade，不代表完整 IvyeaAgent 或全量 Node 迁移，`complete=false` 保持不变。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑
