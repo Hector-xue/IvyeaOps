@@ -499,6 +499,8 @@ export class IvyeaCompatibilityService {
       skills_enable_disable: true, files_metadata: true, files_upload: true, files_download: true,
       files_read_text: true, files_parse_status: true, files_delete: true, files_cleanup: true,
       media_files_metadata: true, media_files_upload: true, media_files_download: true, media_files_cleanup: true,
+      media_file_processing: true, media_file_processing_jobs: true, media_file_processing_sse_replay: true,
+      media_file_processing_input: "scoped_opaque_file_id_only", media_file_processing_result_archive: this.resultFixtureEnabled,
       native_exports_csv_json_markdown_html: true, delegated_exports_xlsx_pdf_pptx_psd: true,
       desktop_capabilities: true, desktop_status: true, desktop_plan_only: true,
       service_status: true, service_health: true, service_config_check: true, service_control: false,
@@ -557,7 +559,7 @@ export class IvyeaCompatibilityService {
       runtime: "node-native", provider: bootstrap.provider, capabilities: bootstrap.capabilities,
       settings_effects: bootstrap.settings_effects,
       routes: {
-        native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
+        native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/media/files/:id/process", "/v1/media/process/jobs|events|cancel|resume", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
         fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
         sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)"],
       },

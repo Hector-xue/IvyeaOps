@@ -1093,7 +1093,17 @@ export class BackgroundJobService {
       } else if (controller.signal.aborted || error?.name === "AbortError" || this.store.getRun(run.id)?.cancel_requested) {
         this.store.cancelRun(run.id, "user_cancel", { force: true });
       } else if (error instanceof BackgroundJobPolicyError && error.code === "sidecar_required") {
-        this.store.finishRun(run.id, { status: "delegated", result: { error: error.code, detail: redactValue(error.message) }, message: "delegated to FastAPI sidecar" });
+        const delegated = error.delegationResult && typeof error.delegationResult === "object"
+          ? redactValue(error.delegationResult)
+          : {
+            error: error.code,
+            detail: redactValue(error.message),
+            delegation: "fastapi_sidecar",
+            boundary: "fastapi_sidecar",
+            data_gap: { code: "sidecar_required", detail: redactValue(error.message) },
+            provenance: { fixture: true, external_transport: false, source: "node_background_job" },
+          };
+        this.store.finishRun(run.id, { status: "delegated", result: delegated, message: "delegated to FastAPI sidecar" });
       } else {
         this.store.failRun(run.id, error, { terminalStatus: error?.code === "job_timeout" ? "timed_out" : "failed" });
       }

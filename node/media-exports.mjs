@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { openDatabase, transaction } from "./sqlite.mjs";
+import { BackgroundJobPolicyError } from "./runtime-jobs.mjs";
 
 export const MEDIA_EXPORT_DB_FILENAME = "media_exports.sqlite3";
 export const MEDIA_EXPORT_SCHEMA_VERSION = 1;
@@ -32,6 +33,10 @@ export const MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 export const MAX_OWNER_FILES = 100;
 export const MAX_UPLOADS_PER_MINUTE = 30;
 export const MEDIA_FILE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const MEDIA_PROCESS_RUN_KIND = "media.file.process";
+export const MAX_MEDIA_PROCESS_PREVIEW_BYTES = 64 * 1024;
+export const MAX_MEDIA_PROCESS_DELAY_MS = 10_000;
+export const MEDIA_PROCESS_OPERATIONS = Object.freeze(["inspect"]);
 export const NATIVE_EXPORT_FORMATS = Object.freeze(["csv", "json", "md", "markdown", "html"]);
 export const DELEGATED_EXPORT_FORMATS = Object.freeze(["xlsx", "pdf", "pptx", "psd", "deliverable", "brief"]);
 
@@ -94,6 +99,31 @@ function expectedMime(extension) { return MIME_BY_EXT[extension] || "application
 function normalizeMime(value) { return asText(value, 160).toLowerCase().split(";", 1)[0].trim(); }
 function isText(extension) { return TEXT_EXTENSIONS.has(extension); }
 function isZip(extension) { return [".docx", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp"].includes(extension); }
+
+function waitWithSignal(ms, signal) {
+  return new Promise((resolvePromise, reject) => {
+    if (signal?.aborted) {
+      reject(Object.assign(new Error("aborted"), { name: "AbortError", code: "cancelled" }));
+      return;
+    }
+    const abort = () => {
+      clearTimeout(timer);
+      reject(Object.assign(new Error("aborted"), { name: "AbortError", code: "cancelled" }));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener?.("abort", abort);
+      resolvePromise();
+    }, Math.max(0, Number(ms) || 0));
+    signal?.addEventListener?.("abort", abort, { once: true });
+  });
+}
+
+function redactTextPreview(value) {
+  let text = String(value ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "");
+  text = text.replace(/\bBearer\s+[^\s"'`;,]+/gi, "Bearer [redacted]");
+  text = text.replace(/((?:["']?)(?:password|passwd|token|secret|cookie|authorization|api[_-]?key|private[_-]?key)(?:["']?\s*[:=]\s*))(?:(?:"[^"]*")|(?:'[^']*')|[^\s,;}\]]+)/gi, "$1[redacted]");
+  return text.slice(0, MAX_MEDIA_PROCESS_PREVIEW_BYTES);
+}
 
 function assertMime(extension, supplied) {
   const expected = expectedMime(extension);
@@ -526,6 +556,123 @@ export class MediaExportService {
     return { file: cleanFile(row), text: row.media_kind === "text" ? bytes.subarray(0, limit).toString("utf8") : undefined, truncated: bytes.length > limit, bytes: row.media_kind === "text" ? undefined : bytes };
   }
 
+  _processDelegation(row) {
+    const detail = row.media_kind === "pdf"
+      ? "PDF parsing/rendering remains FastAPI sidecar-owned"
+      : row.media_kind === "psd"
+        ? "PSD layer parsing remains FastAPI sidecar-owned"
+        : row.media_kind === "office"
+          ? "Office document parsing remains FastAPI sidecar-owned"
+          : "Audio/video processing remains FastAPI sidecar-owned";
+    const error = new BackgroundJobPolicyError(detail, "sidecar_required", 503);
+    error.delegationResult = {
+      error: "sidecar_required",
+      detail,
+      delegation: "fastapi_sidecar",
+      boundary: "fastapi_sidecar",
+      data_gap: { code: "sidecar_required", detail },
+      provenance: { fixture: true, external_transport: false, source: "node_phase25_file_processing" },
+      file_id: String(row.id),
+      format: String(row.extension),
+    };
+    throw error;
+  }
+
+  _processBytes(row, { operation = "inspect" } = {}) {
+    const normalizedOperation = String(operation || "inspect").trim().toLowerCase();
+    if (!MEDIA_PROCESS_OPERATIONS.includes(normalizedOperation)) throw new MediaExportError(422, "operation must be inspect", "invalid_media_operation");
+    if (row.parse_status === "sidecar_required") this._processDelegation(row);
+    if (row.parse_status === "unsupported") throw new MediaExportError(501, "this file format is not supported by the Node processing slice", "unsupported_file_processing");
+    const path = this._filePath(row);
+    if (!existsSync(path) || !statSync(path).isFile()) throw new MediaExportError(404, "file content not found", "file_content_not_found");
+    const info = statSync(path);
+    if (info.size > MAX_MEDIA_FILE_BYTES) throw new MediaExportError(413, "file is too large", "file_too_large");
+    const bytes = readFileSync(path);
+    if (bytes.length !== Number(row.size || 0)) throw new MediaExportError(409, "file integrity changed", "file_integrity_mismatch");
+    const file = cleanFile(row);
+    const processing = {
+      status: row.parse_status,
+      parser: row.parser || "",
+      error: row.error || "",
+      delegation: row.delegation || null,
+      metadata: redact(json(row.metadata_json, {})),
+    };
+    const output = {
+      runtime: "node-native",
+      fixture_only: true,
+      operation: normalizedOperation,
+      file_id: file.id,
+      file: {
+        id: file.id,
+        media_kind: file.media_kind,
+        extension: file.extension,
+        mime_type: file.mime_type,
+        size: file.size,
+        sha256: file.sha256,
+        session_id: file.session_id,
+      },
+      processing,
+      provenance: { fixture: true, external_transport: false, source: "node_phase25_file_processing" },
+      data_gap: { code: "fixture_only", detail: "bounded local file inspection only" },
+    };
+    if (row.parse_status === "invalid" && !["text", "image"].includes(row.media_kind)) return output;
+    if (row.media_kind === "text") {
+      const bounded = bytes.subarray(0, MAX_MEDIA_TEXT_BYTES);
+      if (bounded.includes(0)) throw new MediaExportError(415, "binary content does not match a text file", "binary_text_mismatch");
+      output.preview = { text: redactTextPreview(bounded.toString("utf8")), truncated: bytes.length > MAX_MEDIA_PROCESS_PREVIEW_BYTES };
+    } else if (row.media_kind === "image") {
+      output.preview = { metadata: imageMetadata(row.extension, bytes), raw_available: false };
+    } else {
+      throw new MediaExportError(501, "this file format is not supported by the Node processing slice", "unsupported_file_processing");
+    }
+    return output;
+  }
+
+  processFile(id, scope = {}, options = {}) {
+    const row = this._find(id, scope);
+    return this._processBytes(row, options);
+  }
+
+  async processJob(payload, context = {}) {
+    const fileId = safeId(payload?.file_id);
+    if (!fileId) throw new MediaExportError(422, "file_id is required and must be an opaque media id", "invalid_file_id");
+    const scope = {
+      owner: String(context.run?.owner || ""),
+      tenantId: String(context.run?.tenant_id || ""),
+      sessionId: String(context.run?.session_id || ""),
+      admin: false,
+    };
+    const row = this._find(fileId, scope);
+    const operation = String(payload?.operation || "inspect").trim().toLowerCase();
+    const delayMs = clamp(payload?.delay_ms ?? payload?.processing_delay_ms, 0, MAX_MEDIA_PROCESS_DELAY_MS, 0);
+    context.progress?.(5, "media processing started", { file_id: fileId, operation });
+    context.audit?.("media_process_started", { file_id: fileId, operation, format: row.extension, size: Number(row.size || 0) });
+    if (delayMs > 0) await waitWithSignal(delayMs, context.signal);
+    context.progress?.(35, "media file validated", { file_id: fileId });
+    const result = this._processBytes(row, { operation });
+    context.progress?.(75, "media inspection complete", { file_id: fileId, status: result.processing.status });
+    let archived = null;
+    if (context.resultArchive && ["ready", "invalid"].includes(String(result.processing.status))) {
+      const archivedResult = context.resultArchive.create({
+        body: {
+          kind: "media.file.process",
+          title: `media inspection ${fileId}`,
+          value: result,
+          metadata: { file_id: fileId, operation, source: "node_phase25_file_processing" },
+          idempotency_key: `media-process-${String(context.run?.id || fileId)}`,
+        },
+        scope,
+        idempotencyKey: `media-process-${String(context.run?.id || fileId)}`,
+      });
+      archived = archivedResult.result;
+      result.result_id = archived.result_id;
+      result.result_status = archived.status;
+    }
+    context.audit?.("media_process_completed", { file_id: fileId, operation, status: result.processing.status, result_id: result.result_id || "" });
+    context.progress?.(100, "media processing complete", { file_id: fileId, status: result.processing.status, result_id: result.result_id || "" });
+    return result;
+  }
+
   stream(id, scope, request, response) {
     const row = this._find(id, scope);
     const path = this._filePath(row);
@@ -593,6 +740,16 @@ export class MediaExportService {
       max_request_bytes: MAX_MEDIA_REQUEST_BYTES, max_text_bytes: MAX_MEDIA_TEXT_BYTES, max_rows: MAX_MEDIA_ROWS, max_columns: MAX_MEDIA_COLUMNS,
       quota: { owner_bytes: MAX_OWNER_BYTES, total_bytes: MAX_TOTAL_BYTES, owner_files: MAX_OWNER_FILES }, rate_limit: { uploads_per_minute: MAX_UPLOADS_PER_MINUTE },
       native_media: ["metadata", "bounded_text_preview", "range_download", "delete", "cleanup", "image_header_metadata"],
+      file_processing: {
+        run_kind: MEDIA_PROCESS_RUN_KIND,
+        operations: [...MEDIA_PROCESS_OPERATIONS],
+        native: ["text_inspection", "image_header_metadata"],
+        max_preview_bytes: MAX_MEDIA_PROCESS_PREVIEW_BYTES,
+        max_delay_ms: MAX_MEDIA_PROCESS_DELAY_MS,
+        max_concurrent: 4,
+        input: "scoped_opaque_file_id_only",
+        result_archive: "enabled_when_resultFixtures_is_injected",
+      },
       native_exports: [...NATIVE_EXPORT_FORMATS], delegated_media: ["video_ffmpeg", "audio_processing", "pdf_preview", "office_parse", "psd_layers", "thumbnail_conversion"],
       delegated_exports: [...DELEGATED_EXPORT_FORMATS], child_process: false, external_network: false,
     };

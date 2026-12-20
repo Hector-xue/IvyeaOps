@@ -487,6 +487,16 @@ Phase 24 的 `resultFixtures` 是 `createServer`/`RuntimeService` 的显式构�
 
 本地 fixture 结果响应和下载明确带 `provenance.fixture=true`、`provenance.external_transport=false`、`source=node_phase24_fixture` 与 `data_gap.code=fixture_only`。CSV、JSON、Markdown/MD、HTML 只从已脱敏的本地结果复用 media artifact；XLSX、PDF、PPTX、PSD、deliverable、brief 不能由 Node 合成，只有显式 FastAPI artifact 才能 delegated，否则 `503 sidecar_required`。没有显式 `resultFixtures` 时 direct `/v1` route 返回 `503 sidecar_required`，bridge 留给现有 FastAPI proxy/503；真实报告生成、provider/data-source transport、Feishu/SIF、Amazon/LingXing/ERP 写操作、SellerSprite、Listing publish、CLI/PTY/media/desktop 和未迁移 IvyeaAgent `/v1/*` 保持 delegated/unsupported/fail-closed，bootstrap/manifest 仍 `complete=false`。
 
+## Node Phase 25 opaque-file processing 与持久化边界
+
+Phase 25 的文件处理是显式 fixture/local slice，不新增环境变量，也不会因为配置了 `IVYEA_OPS_BACKEND_URL` 就把真实 provider 变成 Node native。处理入口只接受先由既有 `MediaExportService` 保存的 opaque `file_id`：`POST /v1/media/files/:id/process`、`POST /v1/media/process/jobs`，以及 `GET/POST /v1/media/process/jobs/:id`、`events?from=N`、`cancel`、`resume`。请求只允许 `file_id`、`operation=inspect`、可选 `session_id`、幂等键和有限 job controls；`path`、`file_path`、`local_path`、URL、command、shell、raw content/base64、任意 data/source 字段都会返回 `opaque_file_id_required`。非管理员读取和控制 job 必须匹配 owner、tenant 和 exact session；文件不存在或跨 scope 按 404 处理，header/body session mismatch 按 403 处理。
+
+资源边界如下：既有上传仍使用 `MAX_MEDIA_FILE_BYTES=10 MiB`、`MAX_MEDIA_REQUEST_BYTES=16 MiB`、owner 总量/文件数/速率/TTL 限制；处理 payload 只携带 opaque ID，最多 10,000 ms fixture delay；文本源读取沿用 512 KiB，上行处理 preview 最多 `MAX_MEDIA_PROCESS_PREVIEW_BYTES=64 KiB`；图片只返回 magic/header metadata，不返回 raw bytes，`raw_available=false`。敏感文本 preview 遮蔽 Bearer token 以及 password/passwd/token/secret/cookie/authorization/api-key/private-key 模式；原始二进制不进入 job/result JSON。所有 job 复用 `background_jobs.sqlite3` 的 queued/running/succeeded/failed/cancelled/timed_out/delegated lifecycle、progress、SSE replay、cancel/resume、timeout、retry、audit、redaction 和 restart recovery。
+
+原生能力仅为 bounded text inspection 和 image header inspection。DOCX/XLSX/PPTX/Office ZIP、PDF、PSD、audio/video 不由 Node 标准库解析，统一为 durable `delegated` 终态，包含 `error=sidecar_required`、`delegation=fastapi_sidecar`、boundary、provenance 和 `data_gap.code=sidecar_required`；不会合成 Office/PDF/PSD 文件，也不会启动 ffmpeg、Chrome、Shell 或 child process。显式传入 `resultFixtures` 时 native result 会通过现有 `ResultArchiveService` 写入 `result_archive.sqlite3`，结果仍遵守 Phase 24 的 24 位 ID、20 MiB、3 天 TTL、scope 和脱敏约束；没有 result fixture 时 processing 成功但不返回 `result_id`。现有 `backup.mjs` 会把 `media_exports.sqlite3`、`media-export-files/`、`background_jobs.sqlite3` 和 `result_archive.sqlite3`（存在时）纳入 data directory backup/restore，Phase 25 不创建第二套备份系统。
+
+Phase 25 不接管 IvyeaAgent console files、真实 `/v1/files/*` 语义、广告审计 upload/start/download、视频 ffmpeg/frame/transcript、真实 report/provider/export、Feishu/SIF、Amazon/LingXing/ERP、SellerSprite、Listing publish、CLI/PTY、desktop 或其它外部 transport；这些继续由 FastAPI sidecar 或明确 `unsupported`/`503 sidecar_required` 负责。默认 `SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`，ERP listing evidence 仍只允许 `candidate_only_preview`；Bootstrap/manifest 的 `complete=false` 不变。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

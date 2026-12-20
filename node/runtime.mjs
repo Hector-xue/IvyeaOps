@@ -66,7 +66,7 @@ import {
 import { ListingReadonly } from "./listing-readonly.mjs";
 import { SettingsEffectService } from "./settings-side-effects.mjs";
 import { CompatibilityError, IvyeaCompatibilityService } from "./ivyea-compat.mjs";
-import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, parseMediaUpload, mediaScope } from "./media-exports.mjs";
+import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, MEDIA_PROCESS_RUN_KIND, parseMediaUpload, mediaScope } from "./media-exports.mjs";
 import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs";
 import { InsightFixtureError, InsightFixtureService } from "./insight-fixtures.mjs";
 import { Phase23FixtureError, Phase23FixtureService, phase23Route } from "./phase23-fixtures.mjs";
@@ -405,6 +405,7 @@ export class RuntimeService {
     this.media = media || new MediaExportService({ dataDir, ...(mediaOptions || {}), audit: (event) => this.mcp?.audit?.(event) });
     this.desktop = desktop || new DesktopCompatibilityService({ ...(desktopOptions || {}) });
     this.jobs.registerAdapter("export.native", (payload, context) => this.media.exportJob(payload, context), { fixture: true });
+    this.jobs.registerAdapter(MEDIA_PROCESS_RUN_KIND, (payload, context) => this.media.processJob(payload, { ...context, resultArchive: this.resultArchive }), { fixture: true });
     this.terminal = terminal || new TerminalService({ dataDir, ...(terminalOptions || {}) });
     this.businessReadonly = new BusinessReadonlyAdapter({
       ...(businessReadonlyOptions || {}),
@@ -2856,7 +2857,89 @@ export class RuntimeService {
     return true;
   }
 
+  _mediaProcessScope(request, principal, body = {}) {
+    const headerSession = requestSessionId(request);
+    const bodySession = String(body?.session_id || body?.sessionId || "").trim();
+    if (headerSession && bodySession && headerSession !== bodySession) throw new RuntimeHttpError(403, "media process session mismatch", "media_process_session_forbidden");
+    return this._mediaScope(request, principal, body);
+  }
+
+  _mediaProcessPayload(body, fileId) {
+    const disallowed = ["path", "file_path", "local_path", "source_path", "url", "source_url", "command", "shell", "content", "content_base64", "data", "data_base64"];
+    if (disallowed.some((key) => Object.hasOwn(body, key))) throw new RuntimeHttpError(422, "media processing accepts only a scoped opaque file_id", "opaque_file_id_required");
+    const operation = String(body.operation || "inspect").trim().toLowerCase();
+    if (operation !== "inspect") throw new RuntimeHttpError(422, "operation must be inspect", "invalid_media_operation");
+    const delay = Number(body.delay_ms ?? body.processing_delay_ms ?? 0);
+    if (!Number.isFinite(delay) || delay < 0 || delay > 10_000) throw new RuntimeHttpError(422, "delay_ms must be between 0 and 10000", "invalid_media_delay");
+    return { file_id: fileId, operation, ...(delay > 0 ? { delay_ms: Math.round(delay) } : {}) };
+  }
+
+  async _createMediaProcessJob(request, response, principal, fileId = "") {
+    const body = await readJson(request, MAX_MEDIA_REQUEST_BYTES);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    let id = String(fileId || body.file_id || body.fileId || "").trim();
+    try { id = decodeURIComponent(id); } catch { throw new RuntimeHttpError(400, "invalid file id", "invalid_file_id"); }
+    const scope = this._mediaProcessScope(request, principal, body);
+    this.media.get(id, scope);
+    const payload = this._mediaProcessPayload(body, id);
+    const created = this.jobs.createRun({
+      owner: scope.owner,
+      tenantId: scope.tenantId,
+      sessionId: scope.sessionId,
+      kind: MEDIA_PROCESS_RUN_KIND,
+      payload,
+      trigger: "manual",
+      idempotencyKey: String(body.idempotency_key || request.headers["idempotency-key"] || "").trim(),
+      maxAttempts: body.max_attempts,
+      retriable: body.retriable === true,
+      retryBackoffMs: body.retry_backoff_ms,
+      timeoutMs: body.timeout_ms,
+    });
+    writeJson(response, 202, {
+      ok: true,
+      runtime: "node-native",
+      fixture_only: true,
+      file_id: id,
+      operation: payload.operation,
+      result_archive_enabled: Boolean(this.resultFixtureEnabled),
+      run: created.run,
+      replayed: Boolean(created.replayed),
+    });
+    return true;
+  }
+
+  _assertMediaProcessJob(run, request, principal) {
+    if (!run || String(run.kind) !== MEDIA_PROCESS_RUN_KIND) throw new RuntimeHttpError(404, "media process job not found", "media_process_job_not_found");
+    const scope = this._mediaProcessScope(request, principal);
+    if (!scope.admin && (String(run.owner) !== scope.owner || String(run.tenant_id || "") !== scope.tenantId || String(run.session_id || "") !== scope.sessionId)) {
+      throw new RuntimeHttpError(404, "media process job not found", "media_process_job_not_found");
+    }
+    return run;
+  }
+
+  async _mediaProcessRoute(request, response, principal, path) {
+    if (path === "/v1/media/process/jobs" && request.method === "GET") {
+      const url = new URL(request.url || path, "http://ivyea-ops.local");
+      const scope = this._mediaProcessScope(request, principal);
+      const runs = this.jobs.listRuns({
+        owner: scope.admin ? String(url.searchParams.get("owner") || "") : scope.owner,
+        tenantId: scope.tenantId,
+        sessionId: scope.sessionId,
+        limit: Number(url.searchParams.get("limit") || 100),
+      }).filter((run) => String(run.kind) === MEDIA_PROCESS_RUN_KIND);
+      writeJson(response, 200, { ok: true, runtime: "node-native", fixture_only: true, runs, jobs: runs, owner_scoped: !scope.admin });
+      return true;
+    }
+    if (path === "/v1/media/process/jobs" && request.method === "POST") return this._createMediaProcessJob(request, response, principal);
+    const jobMatch = path.match(/^\/v1\/media\/process\/jobs\/([^/]+)(?:\/(events|cancel|resume))?$/);
+    if (!jobMatch) return false;
+    const run = this._assertMediaProcessJob(this.jobs.getRun(this._jobIdFromPath(jobMatch[1], "media process job id")), request, principal);
+    return this._jobRoute(request, response, principal, run.id, jobMatch[2] || "");
+  }
+
   async _mediaRoute(request, response, principal, path) {
+    const processHandled = await this._mediaProcessRoute(request, response, principal, path);
+    if (processHandled) return true;
     if (path === "/v1/media/capabilities" && request.method === "GET") {
       writeJson(response, 200, { ok: true, ...this.media.capabilities(), exports: this.media.exportFormats() });
       return true;
@@ -2885,6 +2968,14 @@ export class RuntimeService {
       if (request.method === "POST") await readRawBody(request, MAX_MEDIA_REQUEST_BYTES);
       writeJson(response, 501, unsupportedCapability("media_video", "Video upload, ffmpeg digest, frame extraction and transcript generation remain FastAPI sidecar-owned"));
       return true;
+    }
+    const processFileMatch = path.match(/^\/v1\/media\/files\/([^/]+)\/process$/);
+    if (processFileMatch) {
+      if (request.method !== "POST") {
+        writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
+        return true;
+      }
+      return this._createMediaProcessJob(request, response, principal, processFileMatch[1]);
     }
     const fileMatch = path.match(/^\/v1\/media\/files\/([^/]+)(?:\/(download|read|status))?$/);
     if (fileMatch) {

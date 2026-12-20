@@ -1109,7 +1109,59 @@ Phase 24 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、现�
 
 Phase 24 只新增显式 fixture 的 generic result lifecycle、index/read pagination/query 和受控 native exports，不改变真实报告/provider/data-source transport、Feishu/SIF、Amazon/LingXing/ERP writes、SellerSprite、Listing publish、CLI/PTY/media/desktop 或未等价 IvyeaAgent `/v1/*` 的 ownership。默认 `sellersprite_browser_enabled=false`、`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`；ERP listing evidence 仅 `candidate_only_preview`。`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 FastAPI sidecar routes 保持，bootstrap/manifest 继续 `complete=false`，事项 138 不标记 Done。Phase 24 本地实现 commit 为 `4da48e3`；普通 push 因远端 head `12984cc38b4d33a2f4bac13be8046e038dc27c18` 非 fast-forward 被拒绝，随后以该 remote parent/tree 通过 Git Database API 创建同步 commit `4288b5cfe454a7e67e5af93005b2fc06099ef0fc` 并以 `force=false` 更新既有 ref；本段文档更新会再基于当前 remote head 同步，最终 PR head 以 readback 为准。
 
-## 遗留风险与处理方案
+## Phase 25 opaque-file processing、媒体边界与 durable lifecycle
+
+Phase 25 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、现有 `kiki905436-gif/mullet` 分支和 PR #187，没有创建新的 workspace、branch 或 PR。实现前复核了 Phase 24 result archive、`node/media-exports.mjs`、`node/runtime-jobs.mjs`、`node/backup.mjs`、Python `file_preview.py`、`media.py`、`ad_audit.py`/`ad_audit_export.py`、`agent_files.py`、`console_sessions.py`/`ivyea_agent.py`，以及前端 `media.ts`、`consoleSessions.ts` consumer。开始前 PR #187 readback 为 OPEN、base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，已知 remote head 为 `f529e3a6dff43f7dcc91be479e5ba019d2e3e4a7`；后续同步以最终 API readback 为准。
+
+### Phase 25 实现
+
+- `node/media-exports.mjs`：在既有 opaque media store 上新增 `MEDIA_PROCESS_RUN_KIND=media.file.process`、`inspect` operation、64 KiB redacted preview 和 10 秒测试 delay。文本只在既有 bounded source limit 内读取，图片使用 `node-image-header-v1` 返回 magic/尺寸 metadata；Bearer、password/passwd、token、secret、cookie、authorization、api-key、private-key 等模式在 preview 中脱敏。PDF/PSD/Office ZIP/DOCX/XLSX/PPTX/audio/video 不伪装解析，生成带 `sidecar_required`、`fastapi_sidecar`、provenance 和 data-gap 的 delegated terminal result。
+- `node/runtime.mjs`：注册 media process adapter，新增 `/v1/media/files/:id/process`、`/v1/media/process/jobs`、detail、`events`、`cancel`、`resume` 路由。输入只接受已存 opaque `file_id`、`inspect`、有限 delay 和 job controls；拒绝 path/URL/command/shell/raw content/data 字段，执行 owner/tenant/exact-session scope 和 session mismatch 检查。job 复用 `BackgroundJobService` 的 durable queued/running/progress/final、SSE replay、cancel、timeout、retry、recovery、audit 和幂等。
+- `node/runtime-jobs.mjs`：`BackgroundJobPolicyError` 的 `sidecar_required` 终态保留 adapter 提供的安全 delegation result，缺省时仍输出 `fastapi_sidecar`、provenance 和 data-gap。
+- `node/ivyea-compat.mjs`：bootstrap/manifest/capability metadata 宣布 media processing、job lifecycle、SSE replay、opaque-file-only input 和 conditional result archive，但继续 `complete=false`、`not_complete=true`、`external_network=false`、`child_process=false`。
+- `node/phase25.test.mjs`、`node/phase25-process-probe.mjs`、`package.json`：新增 5 项 focused/negative security tests 和隔离 child-process probe，覆盖 text/image native processing、redaction、result archive/read、idempotency、SSE replay、Office/PDF/PSD/audio/video delegation、sensitive filename/traversal/path-field rejection、foreign file/job isolation、cancel/timeout、no-result-fixture native processing、close/reopen persistence 和 `complete=false`；Phase 25 tests/probe 已接入 `test`、`test:process`、`lint` 与 `test:phase25`。
+
+### Phase 25 inventory / data gaps
+
+| 范围 | Phase 25 状态 | 证据/限制 |
+|---|---|---|
+| Existing media upload/storage/download | `native` bounded local facade | 继续使用 `media_exports.sqlite3`、opaque IDs、realpath/root/symlink confinement、MIME/extension checks、owner/tenant/session scope、quota/rate/TTL、0600 atomic storage、Range download 和 redacted audit；不暴露物理路径。 |
+| Text `inspect` | `fixture-only` Node native | 只读取已上传 scoped file；source 最多 512 KiB，preview 最多 64 KiB，敏感模式脱敏，raw bytes 不进 job/result JSON。 |
+| Image header `inspect` | `fixture-only` Node native | 返回 validated magic/header/dimensions，`raw_available=false`；不渲染、不上传、不读取任意路径。 |
+| Durable media processing jobs | `fixture-only` Node native | `background_jobs.sqlite3` 提供 status/progress/events/replay/cancel/timeout/retry/recovery/audit/idempotency；payload 只带 opaque `file_id` 和 bounded controls。 |
+| Result archive/index/read/export | `fixture-only` conditional | 仅显式 `resultFixtures` 时接入 Phase 24 `result_archive.sqlite3`；没有 fixture 仍可 native process 但不返回 `result_id`。CSV/JSON/MD/HTML 继续走受控 native artifact；Office/PDF/PPTX/PSD/deliverable/brief 仍须显式 FastAPI artifact。 |
+| PDF/PSD/Office/legacy Office/ZIP semantic parsing | `delegated` / `sidecar_required` | Node 标准库不能等价复现 Python/Office/PDF 语义；处理 job 终态带 `error=sidecar_required`、`delegation=fastapi_sidecar`、boundary/provenance/data-gap，不生成伪文件。 |
+| Audio/video ffmpeg/frame/transcript/thumbnail | `delegated` / `unsupported` | Python `/api/media/video` 继续由 ffmpeg/FastAPI 后台任务负责；Node 不启动 child process 或调用 ffmpeg。 |
+| Ad-audit uploads/reports and real provider/data-source transport | `delegated` / `sidecar_required` | XLSX/CSV upload、real report runner、xlsx/html/md/json/deliverable/brief/pptx/pdf builders 继续 FastAPI；不调用 IvyeaAgent/Hermes/DeepSeek/OpenAI/Amazon/LingXing/ERP/Feishu/SIF/MCP。 |
+| IvyeaAgent `/v1/files/*`, console file index/text/raw, chat/session events, service-control and MCP/tool-loop | `partial existing native` + `delegated` | Phase 25 只接管 media opaque-file processing；console files、real file semantics、未等价 chat/session/service-control/MCP paths 不被重新解释为 native，继续已有 sidecar/unsupported/503 boundary。 |
+| Backup/restore | `native existing boundary` | `backup.mjs` 已收集 media file root、`media_exports.sqlite3`、`background_jobs.sqlite3` 和存在时的 `result_archive.sqlite3`；Phase 25 不建第二备份系统。 |
+| SellerSprite/Listing/Amazon/LingXing/ERP/Feishu/SIF writes | `disabled` / `fail-closed` / `delegated` | `sellersprite_browser_enabled=false`、`SELLERSPRITE_BROWSER_ENABLED=false`、不读取 Cookie/localStorage/sessionStorage/token、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`、不调用 `product/publish`，ERP listing evidence 仅 `candidate_only_preview`，业务写操作不执行。 |
+
+### Phase 25 验证
+
+所有 focused/process/localhost probes 使用临时 data directory、local fixture bytes、isolated Node child process 和 localhost HTTP；默认 offline/no-network，不访问真实 provider、sidecar、云盘、Amazon、LingXing、ERP、Feishu、SIF、MCP、SellerSprite、浏览器、Shell、桌面服务或生产数据。当前已完成的 Phase 25 专项检查：
+
+| 命令/检查 | 结果 |
+|---|---|
+| `node --test node/phase25.test.mjs` | 通过，focused `5/5`；覆盖 native text/image、redaction/archive、delegation、scope/path security、cancel/timeout 和 no-fixture boundary。 |
+| `node node/phase25-process-probe.mjs` | 通过；输出 `phase25-process-probe: passed; isolated child used offline media fixtures only`，覆盖跨进程 file/job/result/event replay、redaction、PDF delegated 和 no-result-fixture native processing。 |
+| `pnpm test` | 通过，全部 `140/140` Node tests passed。 |
+| `pnpm run test:process` | 通过，package 中登记的全部 isolated process probes passed；Phase 25 probe 输出 `phase25-process-probe: passed; isolated child used offline media fixtures only`。 |
+| `pnpm run lint` | 通过，全部登记的 Node `--check` 语法检查通过。 |
+| `pnpm run typecheck` | 通过，client TypeScript 检查通过。 |
+| `pnpm build` | 通过；保留既有 npm unknown-config warnings、依赖审计 `27 vulnerabilities`（6 low、11 moderate、9 high、1 critical）、旧 Browserslist、dynamic/static import 和多个大于 500 kB chunk warnings。 |
+| `python3 -m compileall -q server` | 通过；本阶段不修改 Python 源码，compileall 仅作 sidecar source sanity check。 |
+| `git diff --check` | 通过。 |
+| localhost health/bootstrap/manifest/media process/result/delegation probes | 通过；isolated child probe 覆盖 health、bootstrap、manifest、upload/process/job/events/result/read/delegation，bootstrap/manifest `complete=false`，无 result fixture 仍可 native process。 |
+| `pytest` | 未执行成功：本机 Python 3.14 环境缺少 `pytest` 模块，精确错误为 `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`。 |
+| Docker | 未执行成功：Docker client 可见但 daemon `/_ping`/`v1.54/info` 返回 `500 Internal Server Error`，无法完成镜像验证。 |
+| browser E2E | 未执行成功：PATH 没有 `google-chrome`、`chromium` 或 `chromium-browser`，macOS Chrome 尝试以 `CDP socket closed` 结束。 |
+| GitHub checks | 未报告：PR API `statusCheckRollup=[]` 且 `gh pr checks 187` 返回 no checks reported。 |
+
+### Phase 25 限制与同步状态
+
+Phase 25 只新增 bounded opaque-file text/image inspection 和其 durable lifecycle，不改变真实报告/provider/data-source transport、Office/PDF/PSD/audio/video semantics、Feishu/SIF、Amazon/LingXing/ERP writes、SellerSprite、Listing publish、CLI/PTY、desktop 或未等价 IvyeaAgent `/v1/*` ownership。`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent compatibility dependencies、FastAPI media/report/file routes 和 sidecar proxy 保持；bootstrap/manifest 继续 `complete=false`，事项 138 不标记 Done。普通 push 若对既有 ref 发生 non-fast-forward，按既定 head repository `kiki905436-gif/IvyeaOps` Git Database API 以最新 remote head/tree 为 parent/base、`force=false` 同步，不 pull、force-push、新建 branch 或 PR；最终 PR #187 head、changed scope 和 checks 以 API readback 写回本节。
+
 
 1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 增加 provider-neutral `/v1` runtime，Phase 6 增加 durable session/recovery/rewind/branch 基础层，Phase 7 增加本地 knowledge/retrieval/memory compatibility facade，Phase 8 增加 fixture-only MCP catalog/discovery/call 与安全 tool-loop，Phase 9 增加 SellerSprite visible DOM/upload 和 Listing read/query/evidence/preview/candidate-only facade，Phase 11 增加 Amazon/LingXing/ERP/operations fixture-only read facade，Phase 15 增加 IvyeaAgent compatibility core，Phase 16 增加 native MCP transport、policy-controlled registry 和业务只读 adapters；真实 SellerSprite API、浏览器控制、Amazon/领星/ERP 真实 transport 与写入、Listing publish、完整 `/api/mcp` handler、IvyeaAgent ops-tools、autoconfig/remap、Python settings 外部副作用、真实外部 MCP、完整 remote/full knowledge governance、watchlist/evidence、真实 embedding/provider、未支持办公格式和其余业务仍需持久化 FastAPI sidecar；Phase 14 只覆盖 allowlisted local parser、deterministic hybrid index、治理子集和 advanced memory，Phase 15/16 也只覆盖各自明确的 compatibility/fixture boundary。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md)、[ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md) 与 [ADR-0095](../decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)、[ADR-0096](../decisions/0096-node-phase-six-durable-runtime-recovery.md)、[ADR-0097](../decisions/0097-node-phase-seven-knowledge-retrieval-memory-boundary.md)、[ADR-0098](../decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)、[ADR-0099](../decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)、[ADR-0103](../decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。
 2. **SKG ephemeral 不适合保存运营状态。** 阶段一 Node auth 会写 `users.sqlite3`，所以 Node 与 sidecar 必须共享持久卷、会话 secret、管理员 hash 和 `hub_settings.json`；后续数据库、密钥、上传和报告仍需持久化，备份和恢复继续按阶段迁移。
