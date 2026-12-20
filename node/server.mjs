@@ -393,6 +393,8 @@ export function createServer(options = {}) {
         effectService,
         mcpTools: options.mcpTools,
         mcpSidecarTools: options.mcpSidecarTools,
+        terminal: options.terminal,
+        terminalOptions: options.terminalOptions,
       });
 
   const server = createHttpServer(async (request, response) => {
@@ -429,6 +431,7 @@ export function createServer(options = {}) {
   });
 
   server.on("upgrade", (request, socket, head) => {
+    if (runtime?.handleUpgrade?.(request, socket, head)) return;
     const pathname = requestUrl(request.url).pathname;
     if (pathname !== "/api" && !pathname.startsWith("/api/")) {
       rejectUpgrade(socket, 404, "WebSocket endpoint not found");

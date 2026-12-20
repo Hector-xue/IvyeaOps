@@ -769,6 +769,41 @@ Phase 17 继续沿用同一 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` �
 - 普通 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`；没有 pull 或 force push。沿用既有 authenticated Git Database API fallback，以远端旧 head `ff59d8b48cbf87f564ef37db19c6e6b8b83c3be4` 为 parent、`force=false` 创建了同一 Phase 17 工作树的远端 implementation commit `8ae68f0374445ec53ab383c5c1bdf8962e41422b`，并以同样的 `force=false` API parent/tree 更新继续同步后续报告状态；最终 ref 由 API 直接回读确认，始终是 `refs/heads/kiki905436-gif/mullet`，没有覆盖远端历史。
 - 最终 API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`。`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过；没有创建重复 PR，完整 IvyeaAgent/全量 Node.js 迁移仍未完成。
 
+## Phase 18 terminal/PTY/CLI、process management 与 WebSocket/SSE boundary
+
+Phase 18 继续沿用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki905436-gif/mullet` 和现有 PR #187，未创建新工作区、分支或重复 PR。实现前复核了 FastAPI `server/app/routers/terminal.py`、`terminal_live_service.py`、`terminal_live_manager.py`、`pty_manager.py`、`server/app/routers/agent_hub.py`、`ivyea_agent.py`、`_sse.py`、`core/streaming.py`，以及前端 `terminalLive.ts`、`TerminalLivePane.tsx`、`Terminal.tsx` 和 `turnStream.ts` 的真实 session/history/WebSocket/SSE、input/resize、cookie auth、close code、permission/question、reconnect 和 event-to-state 契约；同时复核了 Node `RuntimeService`、`runtime-stream.mjs`、`runtime-jobs.mjs`、server upgrade boundary 与 Phase 15/17 route ownership。结论是 Node 只新增可验证的 `/v1` fixture/native boundary，保留 `/api/terminal/*`、`/api/agent-cli/*`、真实 PTY、IvyeaAgent/Hermes CLI 和 agent console 的 FastAPI sidecar ownership。
+
+本阶段新增 `node/runtime-terminal.mjs`、`node/phase18.test.mjs` 和 `node/phase18-process-probe.mjs`，并接入 `node/runtime.mjs`、`node/server.mjs`、`package.json`：
+
+- `terminal_runtime.sqlite3` 是独立 schema version 1 store，使用 WAL/事务、integrity/schema guard 和脱敏 audit；`terminal_sessions`、`terminal_processes`、`terminal_events`、`terminal_audit` durable 保存 owner/tenant/runtime session、title、fixture adapter/command、cwd、状态、退出码/信号、时间戳、approval、cols/rows、runtime/output limits、preview、result/error 和 process relation。事件先写数据库再通知 subscriber，支持 history replay、SSE resume 和 WebSocket replay；startup 把 running fixture 标成 `orphaned`/`SIGKILL` 并写 `runtime_restart` audit。
+- `/v1/terminal/sessions` 及 history/events/process/audit/input/resize/approve/close routes、`/v1/processes` lifecycle routes 和 `POST /v1/cli/parse` 由 RuntimeService 统一做 principal owner/tenant scope；越权 session/process 返回 404。只允许 `fixture.echo`、`fixture.progress`、`fixture.sleep`、`fixture.fail`，cwd 只能 `fixture://workspace`，env 必须为空对象，pid 固定为 0，Node 没有任意 shell、PTY 或 `child_process` 执行路径。
+- `TerminalService` 使用 AbortController 和 bounded fixture loop 实现 start/status/stop/kill/restart、approval pause/resume、timeout/cancel、output truncation、maxConcurrent/maxSessions、idle cleanup 和 signal mapping；默认是 4 个并发 process、32 个 sessions、60 秒 runtime、256 KiB output、30 分钟 idle 回收，事件每条最多 32 KiB、每 session 最多 2,000 条。SSE 提供 named event/data、`: connected`/`: heartbeat`、`from=seq` replay 和 bounded queue；WebSocket 实现 RFC6455 handshake、masked client frame parsing、output/exit/error/system/pong、ping/pong、close、backpressure 和 runtime close client cleanup。
+- `/v1/cli/parse` 接受 JSONL 或 event array，归一化 text/token/delta/message、tool、permission、question、error、usage、final、cancelled、start，并对 bearer/key/token/password/secret/cookie 等值做 redaction。真实 CLI session route 明确返回 `503 sidecar_required`、`delegation=fastapi_sidecar`；没有为了让测试通过而启动 IvyeaAgent/Hermes、Docker、浏览器、MCP、Feishu、Amazon、领星、ERP、SellerSprite 或生产服务。
+- SellerSprite 与 Listing 安全合同保持不变：`SELLERSPRITE_BROWSER_ENABLED=false`，不读 Cookie/localStorage/sessionStorage/token、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。`Dockerfile.fastapi`、`server/requirements.txt` 和 IvyeaAgent 依赖未删除，真实 `/api` sidecar boundary 未改变。
+
+### Phase 18 验证
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm run test:phase18` | 已通过；`node/phase18.test.mjs` 6/6，覆盖 terminal lifecycle、owner isolation、durable audit/history、allowlist/cwd/env、approval、timeout/output/concurrency、stop/kill/restart、orphan recovery、CLI redaction、SSE heartbeat/backpressure/`from=seq` resume/idle cleanup、WebSocket handshake/ping/input/resize/close 和 sidecar delegation；随后 `node/phase18-process-probe.mjs` 通过，验证跨进程 reopen、orphan、SSE replay、owner isolation、CLI secret redaction 和 child-process denial。 |
+| `pnpm test` | 通过；Node suite `105/105`，包含 server、Phase 12/13/14/15/16/17 和 Phase 18 contracts。 |
+| `pnpm run lint` | 通过；`node --check` 覆盖 `runtime-terminal.mjs`、Phase 18 tests/probe、runtime/server 及既有 Node modules。 |
+| `pnpm run test:process` | 通过；runtime、knowledge、MCP、business、Phase 12/13/14/15/16/17/18 隔离 child-process probes 全部通过，Phase 18 probe 验证 orphan、SSE replay、owner isolation、redaction 和 child-process denial。 |
+| `pnpm run typecheck` | 通过；build 完成后单独重跑 `tsc -b --noEmit`。并行首次运行曾因 build 同时重建 `client/node_modules` 报缺失标准库文件，非代码错误。 |
+| `pnpm build` | 通过；完成 client `npm ci`、TypeScript、Vite production build 和 asset prune；保留既有 npm unknown-config、Browserslist、动态/静态 import、chunk size warnings，以及 27 项依赖审计报告（6 low、11 moderate、9 high、1 critical）。 |
+| `python3 -m compileall -q server` | 通过；FastAPI 代码未改动。 |
+| `git diff --check` | 通过，无空白错误。 |
+
+### Phase 18 限制
+
+Phase 18 是可验证的 Node terminal/process/streaming foundation，不是 FastAPI terminal/PTY/agent console 的等价迁移，也不是完整 IvyeaAgent、Hermes CLI 或全量 Node.js migration。Node 默认不执行真实命令或 child process，真实 PTY/CLI、permission/question chat execution、外部业务 transport、生产写操作和 `/api` routes 仍由 FastAPI sidecar 提供；fixture process 的 pid 固定为 0，不能当作系统进程监控。默认限制是实现内默认值，不新增公开环境变量；持久化部署必须为 `terminal_runtime.sqlite3` 提供可写、支持 SQLite 锁的稳定数据卷。
+
+### Phase 18 提交与 PR 状态
+
+- 当前 implementation、tests 和文档尚未创建 Phase 18 本地 commit；完成完整验证后将在同一分支提交，不创建新工作区、分支或 PR。
+- 将先尝试普通 `git push fork kiki905436-gif/mullet`；若远端历史分叉返回 `non-fast-forward`，沿用已验证的 authenticated Git Database API，以远端 head 为 parent、`force=false` 创建 tree/commit/update ref，不 pull、不 force push。
+- 提交和同步后重新 readback PR #187，确认 `OPEN`、base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，并如实记录 checks；`no checks reported` 不记为 CI 通过。
+
 ## Phase 12 提交与 PR 状态
 
 - Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。

@@ -31,6 +31,14 @@ import {
   automationScopeMatches,
   jobScopeMatches,
 } from "./runtime-jobs.mjs";
+import {
+  TerminalError,
+  TerminalService,
+  TerminalStore,
+  parseCliEvents,
+  rejectWebSocketUpgrade,
+  terminalScopeMatches,
+} from "./runtime-terminal.mjs";
 import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
 import { BusinessStore, BusinessStoreError, BusinessStoreCorruptionError, BusinessStoreSchemaError } from "./business-store.mjs";
 import {
@@ -295,6 +303,7 @@ function unsupportedCapability(name, detail = "This capability remains on the Fa
   return {
     ok: false,
     error: "sidecar_required",
+    delegation: "fastapi_sidecar",
     capability: name,
     detail,
     runtime: "node-native",
@@ -368,7 +377,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService, jobs, jobOptions } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService, jobs, jobOptions, terminal, terminalOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.settings = settings;
@@ -386,6 +395,7 @@ export class RuntimeService {
     const jobEnv = env || process.env;
     const externalJobsEnabled = ["1", "true", "yes", "on"].includes(String(jobEnv?.IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED || "").toLowerCase());
     this.jobs = jobs || new BackgroundJobService({ dataDir, externalEnabled: externalJobsEnabled, ...(jobOptions || {}) });
+    this.terminal = terminal || new TerminalService({ dataDir, ...(terminalOptions || {}) });
     this.businessReadonly = new BusinessReadonlyAdapter({
       ...(businessReadonlyOptions || {}),
       fixtures: businessFixtures,
@@ -446,6 +456,7 @@ export class RuntimeService {
     this.waiters.clear();
     this.live.close();
     this.jobs?.close?.();
+    this.terminal?.close?.();
     this.store.close();
     this.nativeKnowledge.close();
     this.knowledge.close();
@@ -479,6 +490,11 @@ export class RuntimeService {
         background_jobs: true,
         automation_triggers: true,
         progress_sse: true,
+        terminal_sessions: true,
+        terminal_sse: true,
+        terminal_websocket: true,
+        process_management: true,
+        cli_fixture_parser: true,
         mcp_protocol_version: "2025-06-18",
         mcp_external: this.mcpTransports?.externalEnabled === true,
         business_readonly: true,
@@ -515,6 +531,16 @@ export class RuntimeService {
           sidecar_routes: ["/api/automation", "/api/schedules", "/api/insight"],
           child_process: "disabled",
         },
+        terminal: {
+          fixture_only: true,
+          store: "terminal_runtime.sqlite3",
+          adapters: ["fixture.echo", "fixture.progress", "fixture.sleep", "fixture.fail"],
+          child_process: false,
+          pty: "fastapi_sidecar",
+          websocket: "/v1/terminal/sessions/:id/ws",
+          sse: "/v1/terminal/sessions/:id/events",
+          cli: "fixture_parser_or_fastapi_sidecar",
+        },
         unmigrated: [
           "/api/ivyea-agent/* outside the explicit /v1 Node facade",
           "remote watchlists, evidence workflows and full IvyeaAgent governance",
@@ -523,6 +549,7 @@ export class RuntimeService {
           "Amazon audit jobs, real Amazon transports, LingXing/ERP transports and business writes",
           "reports",
           "CLI/PTY",
+          "real PTY/child processes and IvyeaAgent/Hermes CLI (fixture adapter only)",
           "production MCP",
           "media/exports",
         ],
@@ -1885,6 +1912,196 @@ export class RuntimeService {
     };
   }
 
+  _terminalScope(principal) {
+    return { owner: principalOwner(principal), tenantId: principalTenant(principal), admin: isAdmin(principal) };
+  }
+
+  _assertTerminalSession(session, principal) {
+    if (!session || !terminalScopeMatches(session, this._terminalScope(principal))) {
+      throw new RuntimeHttpError(404, "terminal session not found", "terminal_not_found");
+    }
+    return session;
+  }
+
+  _assertTerminalProcess(process, principal) {
+    if (!process || !terminalScopeMatches(process, this._terminalScope(principal))) {
+      throw new RuntimeHttpError(404, "process not found", "process_not_found");
+    }
+    return process;
+  }
+
+  async _terminalCollection(request, response, principal) {
+    const scope = this._terminalScope(principal);
+    if (request.method === "GET") {
+      const url = new URL(request.url || "/v1/terminal/sessions", "http://ivyea-ops.local");
+      const sessions = this.terminal.listSessions({ owner: scope.admin ? String(url.searchParams.get("owner") || "") : scope.owner, tenantId: scope.tenantId, limit: Number(url.searchParams.get("limit") || 100) });
+      writeJson(response, 200, { ok: true, runtime: "node-native", fixture_only: true, sessions, owner_scoped: !scope.admin });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, POST" });
+      return true;
+    }
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const approvalRequired = body.approval_required === true;
+    const created = this.terminal.createSession({
+      owner: scope.owner,
+      tenantId: scope.tenantId,
+      sessionId: String(body.runtime_session_id || "").trim(),
+      title: body.title,
+      command: body.command || body.adapter || "fixture.echo",
+      payload: safeJson(body.payload, {}),
+      cwd: body.cwd || body.workdir || "fixture://workspace",
+      env: body.env,
+      approvalRequired,
+      approved: approvalRequired ? body.approved === true : true,
+      cols: body.cols,
+      rows: body.rows,
+      maxRuntimeMs: body.max_runtime_ms,
+      maxOutputBytes: body.max_output_bytes,
+      autoStart: body.auto_start !== false,
+    });
+    writeJson(response, 201, { ok: true, runtime: "node-native", fixture_only: true, session: created.session, process: created.process });
+    return true;
+  }
+
+  async _terminalRoute(request, response, principal, id, suffix = "") {
+    const sessionId = this._jobIdFromPath(id, "terminal session id");
+    const session = this._assertTerminalSession(this.terminal.getSession(sessionId), principal);
+    if (!suffix && request.method === "GET") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", fixture_only: true, session, process: session.process_id ? this.terminal.getProcess(session.process_id) : null, events: this.terminal.listEvents(session.id, { limit: 2_000 }) });
+      return true;
+    }
+    if (suffix === "events" && request.method === "GET") {
+      const url = new URL(request.url || "/v1/terminal/sessions", "http://ivyea-ops.local");
+      if (!this.terminal.subscribe(session.id, response, { from: Number(url.searchParams.get("from") || 0), maxQueue: Number(url.searchParams.get("max_queue") || 256) })) throw new RuntimeHttpError(404, "terminal session not found", "terminal_not_found");
+      return true;
+    }
+    if (suffix === "history" && request.method === "GET") {
+      const url = new URL(request.url || "/v1/terminal/sessions", "http://ivyea-ops.local");
+      const events = this.terminal.listEvents(session.id, { from: Number(url.searchParams.get("from") || 0), limit: Number(url.searchParams.get("limit") || 2_000) });
+      writeJson(response, 200, { ok: true, runtime: "node-native", history: events, total: events.length });
+      return true;
+    }
+    if (suffix === "process" && request.method === "GET") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", process: session.process_id ? this.terminal.getProcess(session.process_id) : null });
+      return true;
+    }
+    if (suffix === "audit" && request.method === "GET") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", audit: this.terminal.auditLog({ sessionId: session.id, owner: session.owner, tenantId: session.tenant_id }) });
+      return true;
+    }
+    if (request.method === "PATCH" && !suffix) {
+      const body = await readJson(request);
+      const updated = this.terminal.store.updateSession(session.id, { title: body.title });
+      writeJson(response, 200, { ok: true, runtime: "node-native", session: updated });
+      return true;
+    }
+    if (request.method === "DELETE" && !suffix) {
+      const closed = this.terminal.closeSession(session.id, { reason: "api_delete", archived: true });
+      writeJson(response, 200, { ok: true, runtime: "node-native", session: closed });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, PATCH, POST, DELETE" });
+      return true;
+    }
+    const body = await readJson(request);
+    if (suffix === "input") {
+      const event = this.terminal.input(session.id, body.data ?? body.input ?? "");
+      writeJson(response, 200, { ok: true, runtime: "node-native", event, session: this.terminal.getSession(session.id) });
+      return true;
+    }
+    if (suffix === "resize") {
+      const updated = this.terminal.resize(session.id, body.cols, body.rows);
+      writeJson(response, 200, { ok: true, runtime: "node-native", session: updated });
+      return true;
+    }
+    if (suffix === "approve") {
+      const approved = body.approved !== false;
+      const result = this.terminal.approve(session.id, approved);
+      writeJson(response, approved ? 200 : 409, { ok: approved, runtime: "node-native", ...result });
+      return true;
+    }
+    if (suffix === "close") {
+      const closed = this.terminal.closeSession(session.id, { reason: String(body.reason || "api_close"), archived: body.archived === true });
+      writeJson(response, 200, { ok: true, runtime: "node-native", session: closed });
+      return true;
+    }
+    throw new RuntimeHttpError(404, "terminal route not found", "terminal_route_not_found");
+  }
+
+  async _processCollection(request, response, principal) {
+    const scope = this._terminalScope(principal);
+    if (request.method === "GET") {
+      const processes = this.terminal.listProcesses({ owner: scope.admin ? "" : scope.owner, tenantId: scope.tenantId, limit: 500 });
+      writeJson(response, 200, { ok: true, runtime: "node-native", fixture_only: true, processes, owner_scoped: !scope.admin });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, POST" });
+      return true;
+    }
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    if (body.session_id) {
+      const session = this._assertTerminalSession(this.terminal.getSession(this._jobIdFromPath(body.session_id, "terminal session id")), principal);
+      const process = this.terminal.startProcess(session.process_id);
+      writeJson(response, 202, { ok: true, runtime: "node-native", fixture_only: true, process, session: this.terminal.getSession(session.id) });
+      return true;
+    }
+    const created = this.terminal.createSession({ owner: scope.owner, tenantId: scope.tenantId, title: body.title || "Fixture process", command: body.command || "fixture.echo", payload: safeJson(body.payload, {}), cwd: body.cwd || "fixture://workspace", approvalRequired: body.approval_required === true, approved: body.approved === true || body.approval_required !== true, maxRuntimeMs: body.max_runtime_ms, maxOutputBytes: body.max_output_bytes });
+    writeJson(response, 202, { ok: true, runtime: "node-native", fixture_only: true, process: created.process, session: created.session });
+    return true;
+  }
+
+  async _processRoute(request, response, principal, id, suffix = "") {
+    const process = this._assertTerminalProcess(this.terminal.getProcess(this._jobIdFromPath(id, "process id")), principal);
+    if (request.method === "GET" && !suffix) {
+      writeJson(response, 200, { ok: true, runtime: "node-native", fixture_only: true, process, session: this.terminal.getSession(process.session_id) });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, POST" });
+      return true;
+    }
+    if (suffix === "start") {
+      writeJson(response, 202, { ok: true, runtime: "node-native", process: this.terminal.startProcess(process.id) });
+      return true;
+    }
+    if (suffix === "stop" || suffix === "cancel") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", process: this.terminal.stop(process.id, { reason: "api_stop" }) });
+      return true;
+    }
+    if (suffix === "kill") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", process: this.terminal.stop(process.id, { kill: true, reason: "api_kill" }) });
+      return true;
+    }
+    if (suffix === "restart") {
+      writeJson(response, 202, { ok: true, runtime: "node-native", restarted: this.terminal.restart(process.id) });
+      return true;
+    }
+    throw new RuntimeHttpError(404, "process route not found", "process_route_not_found");
+  }
+
+  async _cliRoute(request, response) {
+    const pathname = new URL(request.url || "/v1/cli/parse", "http://ivyea-ops.local").pathname;
+    if (pathname !== "/v1/cli/parse") {
+      writeJson(response, 503, unsupportedCapability("ivyea_cli", "Real IvyeaAgent/Hermes CLI PTY remains FastAPI sidecar-owned; Node only exposes the fixture parser"));
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
+      return true;
+    }
+    const body = await readJson(request);
+    const source = body.events ?? body.stream ?? body.text ?? body.input ?? [];
+    const events = parseCliEvents(source);
+    writeJson(response, 200, { ok: true, runtime: "node-native", fixture_only: true, events, delegation: { real_cli: "fastapi_sidecar", status: "sidecar_required" } });
+    return true;
+  }
+
   async _jobsCollection(request, response, principal) {
     if (request.method === "GET") {
       const url = new URL(request.url || "/v1/jobs", "http://ivyea-ops.local");
@@ -2077,6 +2294,13 @@ export class RuntimeService {
       // mutation, including native knowledge and memory writes.
       if (["POST", "PUT", "PATCH", "DELETE"].includes(String(request.method || "").toUpperCase())) this.authService?.ensureOrigin(request);
       if (this.compat && await this.compat.handle({ request, response, pathname, principal })) return true;
+      if (pathname === "/v1/terminal/sessions" || pathname === "/v1/terminal/live/sessions") return await this._terminalCollection(request, response, principal);
+      const terminalMatch = pathname.match(/^\/v1\/terminal\/(?:live\/)?sessions\/([^/]+)(?:\/(events|history|process|audit|input|resize|approve|close))?$/);
+      if (terminalMatch) return await this._terminalRoute(request, response, principal, terminalMatch[1], terminalMatch[2] || "");
+      if (pathname === "/v1/processes") return await this._processCollection(request, response, principal);
+      const processMatch = pathname.match(/^\/v1\/processes\/([^/]+)(?:\/(start|stop|cancel|kill|restart))?$/);
+      if (processMatch) return await this._processRoute(request, response, principal, processMatch[1], processMatch[2] || "");
+      if (pathname === "/v1/cli/parse" || pathname === "/v1/cli/sessions" || pathname.startsWith("/v1/agent-cli")) return await this._cliRoute(request, response);
       if (pathname === "/v1/jobs") return await this._jobsCollection(request, response, principal);
       const jobMatch = pathname.match(/^\/v1\/jobs\/([^/]+)(?:\/(events|cancel|resume))?$/);
       if (jobMatch) return await this._jobRoute(request, response, principal, jobMatch[1], jobMatch[2] || "");
@@ -2215,8 +2439,9 @@ export class RuntimeService {
                       : error instanceof NativeKnowledgeError ? error.status || 422
                         : error instanceof KnowledgeStoreError ? error.status || 503
                           : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
-                            : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+                            : error instanceof RuntimeStoreError ? 503
+              : error instanceof TerminalError ? (error.status >= 400 && error.status < 600 ? error.status : 503) : 500;
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof TerminalError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof ProviderError
           ? "Node runtime provider request failed"
@@ -2227,6 +2452,25 @@ export class RuntimeService {
               : "Node runtime request failed";
       if (!response.headersSent) writeJson(response, status, { detail, error: error.code || undefined, runtime: "node-native" });
       else response.destroy(error);
+      return true;
+    }
+  }
+
+  handleUpgrade(request, socket, head) {
+    const pathname = new URL(request.url || "/", "http://ivyea-ops.local").pathname;
+    const match = pathname.match(/^\/v1\/terminal\/(?:live\/)?sessions\/([^/]+)\/ws$/);
+    if (!match) return false;
+    let principal;
+    try {
+      principal = this._principal(request);
+      this.authService?.ensureOrigin?.(request, { allMethods: true });
+      const session = this._assertTerminalSession(this.terminal.getSession(this._jobIdFromPath(match[1], "terminal session id")), principal);
+      const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+      return this.terminal.handleWebSocket(request, socket, head, session.id, { from: Number(url.searchParams.get("from") || 0) });
+    } catch (error) {
+      if (error instanceof AuthError) rejectWebSocketUpgrade(socket, error.status || 401, error.detail || "not authenticated");
+      else if (error instanceof RuntimeHttpError || error instanceof TerminalError) rejectWebSocketUpgrade(socket, error.status || 404, error.detail || "terminal websocket unavailable");
+      else rejectWebSocketUpgrade(socket, 503, "terminal websocket unavailable");
       return true;
     }
   }

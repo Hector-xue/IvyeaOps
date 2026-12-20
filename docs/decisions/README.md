@@ -124,6 +124,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0104](./0104-node-phase-fifteen-ivyea-agent-compatibility-core.md) | Node Phase 15 IvyeaAgent compatibility core：fixture skills、opaque files、service plan facade 与 auth/config delegation | 2026-12-19 |
 | [0105](./0105-node-phase-sixteen-native-mcp-transport-and-business-tool-registry.md) | Node Phase 16 native MCP transport、discovery/call、可替换 registry 与只读业务 tool adapters | 2026-12-19 |
 | [0106](./0106-node-phase-seventeen-durable-background-jobs-automation-progress.md) | Node Phase 17 durable background jobs、automation triggers、worker recovery 与 progress streaming 边界 | 2026-12-19 |
+| [0107](./0107-node-phase-eighteen-terminal-process-streaming-boundary.md) | Node Phase 18 terminal/process lifecycle、fixture-only process management、SSE/WebSocket streaming 与 CLI delegation 边界 | 2026-12-19 |
 
 ## 模板
 

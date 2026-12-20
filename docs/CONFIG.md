@@ -395,6 +395,16 @@ definition/run 支持 `manual`、`interval`、五段本地时区 `cron`/`schedul
 
 安全约束不变：`SELLERSPRITE_BROWSER_ENABLED=false`，Node 不读取 Cookie、localStorage、sessionStorage 或 token，不启用插件、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。Phase 17 的 fixture/probe 默认不联网、不启动真实 agent/Hermes/MCP/Feishu/Amazon/领星/ERP/SellerSprite，不代表完整 IvyeaAgent 或全量 Node migration 已完成。
 
+### Node Phase 18 terminal/process/streaming 与 CLI fixture boundary
+
+Phase 18 使用独立的 `IVYEA_OPS_DATA_DIR/terminal_runtime.sqlite3`（schema version 1、WAL、事务和启动完整性检查），不修改或双写 `ivyea_runtime.sqlite3`、FastAPI terminal store 或 jobs 数据库。数据库保存 `terminal_meta`、`terminal_sessions`、`terminal_processes`、`terminal_events`、`terminal_audit`，包括 owner/tenant/session、状态、退出码/信号、时间戳、approval、尺寸、输出摘要、资源限制和脱敏审计。
+
+Node 原生入口为 `GET/POST /v1/terminal/sessions`、session 的 history/events/process/audit/input/resize/approve/close routes，`GET/POST /v1/processes` 生命周期 routes，`POST /v1/cli/parse` fixture CLI event parser，以及 `/v1/terminal/sessions/:id/events` SSE 和 `/v1/terminal/sessions/:id/ws` WebSocket upgrade。SSE 提供 named event/data、`: connected`/`: heartbeat`、`from=seq` replay 和 bounded queue；WebSocket 要求 masked client frames，支持 output/exit/error/system/pong、ping、close 和 runtime close cleanup。
+
+默认 adapter 只允许 `fixture.echo`、`fixture.progress`、`fixture.sleep`、`fixture.fail`。Node 不执行任意 shell、PTY 或 `child_process`；cwd 只能是 `fixture://workspace`，env 必须为空对象，CLI parser 只归一化受控输入并对 secret 做 redaction。默认服务限制为最多 4 个并发 process、每个 owner/tenant 最多 32 个 sessions、单 process 60 秒运行时和 256 KiB 输出，事件单条最多 32 KiB、每 session 保留最多 2,000 条，idle 默认 30 分钟回收；请求可在实现范围内收紧 runtime/output/queue 限制，但没有新增可公开配置的环境变量。
+
+审批未通过的 process 保持 `waiting_approval`，取消/stop/kill/timeout 映射为明确的终态和 signal；startup 会把未完成的 running fixture process 标为 `orphaned` 并写审计，owner/tenant 不匹配统一返回 404。真实 `/api/terminal/*`、`/api/agent-cli/*`、FastAPI PTY、IvyeaAgent/Hermes CLI 和 agent console 仍由 sidecar 提供；未等价迁移的真实 CLI 返回 `503 sidecar_required` 与 `delegation=fastapi_sidecar`。Phase 18 默认离线，不启动真实 agent、Docker、浏览器或生产服务，不代表完整 IvyeaAgent 或全量 Node migration 已完成。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑
