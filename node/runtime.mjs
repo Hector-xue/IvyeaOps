@@ -66,6 +66,8 @@ import {
 import { ListingReadonly } from "./listing-readonly.mjs";
 import { SettingsEffectService } from "./settings-side-effects.mjs";
 import { CompatibilityError, IvyeaCompatibilityService } from "./ivyea-compat.mjs";
+import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, parseMediaUpload, mediaScope } from "./media-exports.mjs";
+import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs";
 import {
   ModelConfigError,
   modelProviderCatalog,
@@ -377,7 +379,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService, jobs, jobOptions, terminal, terminalOptions } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.settings = settings;
@@ -395,6 +397,9 @@ export class RuntimeService {
     const jobEnv = env || process.env;
     const externalJobsEnabled = ["1", "true", "yes", "on"].includes(String(jobEnv?.IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED || "").toLowerCase());
     this.jobs = jobs || new BackgroundJobService({ dataDir, externalEnabled: externalJobsEnabled, ...(jobOptions || {}) });
+    this.media = media || new MediaExportService({ dataDir, ...(mediaOptions || {}), audit: (event) => this.mcp?.audit?.(event) });
+    this.desktop = desktop || new DesktopCompatibilityService({ ...(desktopOptions || {}) });
+    this.jobs.registerAdapter("export.native", (payload, context) => this.media.exportJob(payload, context), { fixture: true });
     this.terminal = terminal || new TerminalService({ dataDir, ...(terminalOptions || {}) });
     this.businessReadonly = new BusinessReadonlyAdapter({
       ...(businessReadonlyOptions || {}),
@@ -457,6 +462,8 @@ export class RuntimeService {
     this.live.close();
     this.jobs?.close?.();
     this.terminal?.close?.();
+    this.media?.close?.();
+    this.desktop?.close?.();
     this.store.close();
     this.nativeKnowledge.close();
     this.knowledge.close();
@@ -503,6 +510,9 @@ export class RuntimeService {
         model_catalog: true,
         model_configure: true,
         provider_transport: "chat_completions_json_sse",
+        media_files: true,
+        native_exports: true,
+        desktop_compatibility: true,
       },
       boundaries: {
         process_restart_live_tasks: "recoverable_from_durable_request",
@@ -541,6 +551,26 @@ export class RuntimeService {
           sse: "/v1/terminal/sessions/:id/events",
           cli: "fixture_parser_or_fastapi_sidecar",
         },
+        media_exports: {
+          ...this.media.capabilities(),
+          storage_root: "private_opaque_ids",
+          downloadable: true,
+          resumable_ranges: true,
+          native_formats: this.media.exportFormats().native,
+          delegated_formats: this.media.exportFormats().delegated,
+          video_processing: "fastapi_sidecar",
+          thumbnail_conversion: "unsupported",
+        },
+        desktop: this.desktop.capabilities(),
+        business_integrations: {
+          amazon: { surface: "read", fixture_only: true, real_transport: "fastapi_sidecar", writes: false },
+          lingxing: { surface: "read", fixture_only: true, real_transport: "fastapi_sidecar", writes: false },
+          erp: { surface: "read", fixture_only: true, real_transport: "fastapi_sidecar", writes: false, listing_evidence: "candidate_only_preview" },
+          feishu: { surface: "status_only", fixture_only: false, real_transport: "fastapi_sidecar", writes: false },
+          sif: { surface: "delegated", fixture_only: false, real_transport: "fastapi_sidecar", writes: false },
+          sellersprite: { surface: "visible_dom_read_only", fixture_only: true, real_transport: "fastapi_sidecar", browser_enabled: false, credential_access: false, api_proxy: false },
+          listing: { surface: "read_preview", fixture_only: true, real_transport: "fastapi_sidecar", publish_execution_enabled: false, candidate_only_preview: true },
+        },
         unmigrated: [
           "/api/ivyea-agent/* outside the explicit /v1 Node facade",
           "remote watchlists, evidence workflows and full IvyeaAgent governance",
@@ -551,7 +581,8 @@ export class RuntimeService {
           "CLI/PTY",
           "real PTY/child processes and IvyeaAgent/Hermes CLI (fixture adapter only)",
           "production MCP",
-          "media/exports",
+          "video/audio ffmpeg processing, thumbnails and PSD/PDF/Office parsing (explicit sidecar delegation)",
+          "desktop and Windows installation/update execution (plan-only compatibility facade)",
         ],
         listing_sellersprite: this.safety,
         mcp: this.mcp.status(),
@@ -2245,6 +2276,138 @@ export class RuntimeService {
     throw new RuntimeHttpError(404, "automation route not found", "automation_route_not_found");
   }
 
+  _mediaSession(request, body = {}) {
+    const url = new URL(request.url || "/v1/media", "http://ivyea-ops.local");
+    const candidate = String(body?.session_id || body?.sessionId || url.searchParams.get("session_id") || requestSessionId(request) || "").trim();
+    if (candidate && !SESSION_RE.test(candidate)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    return candidate;
+  }
+
+  _mediaScope(request, principal, body = {}) {
+    return mediaScope({ principal, sessionId: this._mediaSession(request, body) });
+  }
+
+  _sendMediaAttachment(response, rendered) {
+    const bytes = Buffer.from(rendered.bytes || []);
+    response.writeHead(200, {
+      "cache-control": "no-store",
+      "content-type": rendered.mime || "application/octet-stream",
+      "content-length": bytes.length,
+      "content-disposition": `attachment; filename="${String(rendered.filename || "download").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 140) || "download"}"`,
+      "x-content-type-options": "nosniff",
+      "accept-ranges": "bytes",
+    });
+    response.end(bytes);
+    return true;
+  }
+
+  async _mediaRoute(request, response, principal, path) {
+    if (path === "/v1/media/capabilities" && request.method === "GET") {
+      writeJson(response, 200, { ok: true, ...this.media.capabilities(), exports: this.media.exportFormats() });
+      return true;
+    }
+    if (path === "/v1/media/files" && request.method === "GET") {
+      const url = new URL(request.url || path, "http://ivyea-ops.local");
+      const scope = this._mediaScope(request, principal);
+      writeJson(response, 200, { ok: true, runtime: "node-native", files: this.media.list(scope, Number(url.searchParams.get("limit") || 100)), owner_scoped: !scope.admin });
+      return true;
+    }
+    if ((path === "/v1/media/files" || path === "/v1/media/upload") && request.method === "POST") {
+      const raw = await readRawBody(request, MAX_MEDIA_REQUEST_BYTES);
+      const parsed = parseMediaUpload(raw, request.headers["content-type"] || "", request.headers);
+      const scope = this._mediaScope(request, principal, parsed.fields);
+      const uploaded = this.media.upload({ owner: scope.owner, tenantId: scope.tenantId, sessionId: scope.sessionId, filename: parsed.filename, mimeType: parsed.mimeType, bytes: parsed.bytes, fields: parsed.fields });
+      writeJson(response, uploaded.replayed ? 200 : 201, { ok: true, runtime: "node-native", ...uploaded, fixture_only: true });
+      return true;
+    }
+    if (path === "/v1/media/cleanup" && request.method === "POST") {
+      const body = await readJson(request, MAX_MEDIA_REQUEST_BYTES);
+      const scope = this._mediaScope(request, principal, body);
+      writeJson(response, 200, this.media.cleanup({ ...scope, before: body.before || undefined, all: body.all === true }));
+      return true;
+    }
+    if (path === "/v1/media/video" || path.startsWith("/v1/media/video/")) {
+      if (request.method === "POST") await readRawBody(request, MAX_MEDIA_REQUEST_BYTES);
+      writeJson(response, 501, unsupportedCapability("media_video", "Video upload, ffmpeg digest, frame extraction and transcript generation remain FastAPI sidecar-owned"));
+      return true;
+    }
+    const fileMatch = path.match(/^\/v1\/media\/files\/([^/]+)(?:\/(download|read|status))?$/);
+    if (fileMatch) {
+      let id;
+      try { id = decodeURIComponent(fileMatch[1]); } catch { throw new RuntimeHttpError(400, "invalid file id", "invalid_file_id"); }
+      const scope = this._mediaScope(request, principal);
+      if (request.method === "GET" && !fileMatch[2]) { writeJson(response, 200, { ok: true, runtime: "node-native", file: this.media.get(id, scope) }); return true; }
+      if (request.method === "GET" && fileMatch[2] === "status") { writeJson(response, 200, this.media.status(id, scope)); return true; }
+      if (request.method === "GET" && fileMatch[2] === "read") {
+        const result = this.media.read(id, scope);
+        const { bytes: _bytes, ...body } = result;
+        writeJson(response, 200, { ok: true, runtime: "node-native", ...body, raw_available: Boolean(_bytes) });
+        return true;
+      }
+      if (request.method === "GET" && fileMatch[2] === "download") return this.media.stream(id, scope, request, response);
+      if (request.method === "DELETE" && !fileMatch[2]) { writeJson(response, 200, this.media.delete(id, scope)); return true; }
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, DELETE" });
+      return true;
+    }
+    return false;
+  }
+
+  async _exportsRoute(request, response, principal, path) {
+    if ((path === "/v1/exports/capabilities" || path === "/v1/exports/formats") && request.method === "GET") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", ...this.media.exportFormats(), media: this.media.capabilities() });
+      return true;
+    }
+    if (path === "/v1/exports" && request.method === "POST") {
+      const body = await readJson(request, MAX_MEDIA_REQUEST_BYTES);
+      if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+      const rendered = this.media.renderExport(body);
+      this.mcp.audit?.({ principal, action: "export.render", status: "ok", detail: { format: rendered.extension, rows: rendered.total_rows, page: rendered.page } });
+      return this._sendMediaAttachment(response, rendered);
+    }
+    if (path === "/v1/exports/jobs" && request.method === "POST") {
+      const body = await readJson(request, MAX_MEDIA_REQUEST_BYTES);
+      if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+      const payload = isPlainObject(body.payload) ? body.payload : body;
+      const scope = this._mediaScope(request, principal, body);
+      const created = this.jobs.createRun({
+        owner: scope.owner, tenantId: scope.tenantId, sessionId: scope.sessionId, kind: "export.native",
+        payload: safeJson(payload, {}), trigger: "manual", idempotencyKey: String(body.idempotency_key || request.headers["idempotency-key"] || "").trim(),
+        timeoutMs: body.timeout_ms,
+      });
+      writeJson(response, 202, { ok: true, runtime: "node-native", run: created.run, replayed: Boolean(created.replayed), fixture_only: true });
+      return true;
+    }
+    const jobMatch = path.match(/^\/v1\/exports\/jobs\/([^/]+)(?:\/(events|cancel|resume))?$/);
+    if (jobMatch) return this._jobRoute(request, response, principal, jobMatch[1], jobMatch[2] || "");
+    const artifactMatch = path.match(/^\/v1\/exports\/artifacts\/([^/]+)(?:\/(download))?$/);
+    if (artifactMatch) {
+      const scope = this._mediaScope(request, principal);
+      let id;
+      try { id = decodeURIComponent(artifactMatch[1]); } catch { throw new RuntimeHttpError(400, "invalid artifact id", "invalid_file_id"); }
+      if (request.method === "GET" && artifactMatch[2] === "download") return this.media.stream(id, scope, request, response);
+      if (request.method === "GET" && !artifactMatch[2]) { writeJson(response, 200, { ok: true, runtime: "node-native", artifact: this.media.get(id, scope) }); return true; }
+      if (request.method === "DELETE" && !artifactMatch[2]) { writeJson(response, 200, this.media.delete(id, scope)); return true; }
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, DELETE" });
+      return true;
+    }
+    return false;
+  }
+
+  async _desktopRoute(request, response, path) {
+    const route = desktopRoute(path);
+    if (!route) return false;
+    if (route.suffix === "capabilities" && request.method === "GET") { writeJson(response, 200, this.desktop.capabilities()); return true; }
+    if (route.suffix === "status" && request.method === "GET") { writeJson(response, 200, this.desktop.status()); return true; }
+    if (route.suffix === "plan" && (request.method === "GET" || request.method === "POST")) {
+      const body = request.method === "POST" ? await readJson(request, MAX_MEDIA_REQUEST_BYTES) : {};
+      const url = new URL(request.url || path, "http://ivyea-ops.local");
+      writeJson(response, 501, this.desktop.plan(body.action || url.searchParams.get("action") || "status", body.details || {}));
+      return true;
+    }
+    writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: route.suffix === "plan" ? "GET, POST" : "GET" });
+    return true;
+  }
+
   async _delegatedReportRoute(request, response, principal, pathname) {
     if (request.method !== "POST") {
       writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
@@ -2294,6 +2457,15 @@ export class RuntimeService {
       // mutation, including native knowledge and memory writes.
       if (["POST", "PUT", "PATCH", "DELETE"].includes(String(request.method || "").toUpperCase())) this.authService?.ensureOrigin(request);
       if (this.compat && await this.compat.handle({ request, response, pathname, principal })) return true;
+      if (await this._desktopRoute(request, response, pathname)) return true;
+      if (pathname.startsWith("/v1/media/")) {
+        const handled = await this._mediaRoute(request, response, principal, pathname);
+        if (handled) return true;
+      }
+      if (pathname.startsWith("/v1/exports")) {
+        const handled = await this._exportsRoute(request, response, principal, pathname);
+        if (handled) return true;
+      }
       if (pathname === "/v1/terminal/sessions" || pathname === "/v1/terminal/live/sessions") return await this._terminalCollection(request, response, principal);
       const terminalMatch = pathname.match(/^\/v1\/terminal\/(?:live\/)?sessions\/([^/]+)(?:\/(events|history|process|audit|input|resize|approve|close))?$/);
       if (terminalMatch) return await this._terminalRoute(request, response, principal, terminalMatch[1], terminalMatch[2] || "");
@@ -2435,13 +2607,14 @@ export class RuntimeService {
               : error instanceof BackgroundJobStoreError ? (error.status >= 400 && error.status < 600 ? error.status : 503)
                 : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
                   : error instanceof BusinessReadonlyError ? error.status
+                    : error instanceof MediaExportError ? (error.status >= 400 && error.status < 600 ? error.status : 503)
                     : error instanceof RuntimeMcpError ? error.status
                       : error instanceof NativeKnowledgeError ? error.status || 422
                         : error instanceof KnowledgeStoreError ? error.status || 503
                           : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
                             : error instanceof RuntimeStoreError ? 503
               : error instanceof TerminalError ? (error.status >= 400 && error.status < 600 ? error.status : 503) : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof TerminalError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof TerminalError || error instanceof BusinessReadonlyError || error instanceof MediaExportError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof ProviderError
           ? "Node runtime provider request failed"

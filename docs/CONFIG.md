@@ -405,6 +405,34 @@ Node 原生入口为 `GET/POST /v1/terminal/sessions`、session 的 history/even
 
 审批未通过的 process 保持 `waiting_approval`，取消/stop/kill/timeout 映射为明确的终态和 signal；startup 会把未完成的 running fixture process 标为 `orphaned` 并写审计，owner/tenant 不匹配统一返回 404。真实 `/api/terminal/*`、`/api/agent-cli/*`、FastAPI PTY、IvyeaAgent/Hermes CLI 和 agent console 仍由 sidecar 提供；未等价迁移的真实 CLI 返回 `503 sidecar_required` 与 `delegation=fastapi_sidecar`。Phase 18 默认离线，不启动真实 agent、Docker、浏览器或生产服务，不代表完整 IvyeaAgent 或全量 Node migration 已完成。
 
+### Node Phase 19 media/exports/file processing 与 desktop compatibility
+
+Phase 19 使用独立的 `IVYEA_OPS_DATA_DIR/media_exports.sqlite3` 和 `IVYEA_OPS_DATA_DIR/media-export-files/`，不修改或复用 `ivyea_compat.sqlite3`、`background_jobs.sqlite3`、`terminal_runtime.sqlite3` 或 FastAPI media stores。数据库保存 opaque UUID file/artifact metadata、owner/tenant/session、解析状态、TTL 和脱敏审计；文件按 owner hash 子目录存放，目录 `0700`、文件 `0600`，临时文件以 `O_EXCL` 创建后原子 rename。对外只返回 id、安全文件名和 `/v1` URL，绝不接受或返回任意本地路径。
+
+Node media 原生限制和默认值如下：
+
+| 限制 | 默认值 |
+|---|---:|
+| 单文件 | 10 MiB |
+| 上传请求体 | 16 MiB |
+| 文本预览 | 512 KiB |
+| 单文件 CSV/TSV 行数 / 列数 | 5,000 / 100 |
+| 导出行数 / 列数 / 输出 | 5,000 / 100 / 10 MiB |
+| 每 owner 文件数 / 占用 | 100 / 64 MiB |
+| 全局占用 | 512 MiB |
+| 每 owner 上传速率 | 30 次 / 分钟 |
+| 文件 TTL | 7 天 |
+
+`POST /v1/media/upload` 和 `/v1/media/files` 接受受控 JSON/base64 或 multipart 上传；文件名只允许安全 basename，敏感文件名、NUL、路径穿越、扩展名/MIME 不匹配和符号链接 escape 拒绝。文本/JSON/CSV/Markdown/HTML 使用 Node parser 做 bounded metadata；PNG/JPEG/GIF/WebP/BMP 只读取 header metadata；ZIP 只扫描 central directory，拒绝 unsafe entry、超过 1,000 entries、解压总量超过 100 MiB 或压缩比超过 1,000，不解压 Office 原件。PDF、PSD、Office、音频和视频可以保存原件，但状态为 `sidecar_required`/`fastapi_sidecar` 或 `unsupported`；Node 不运行 ffmpeg、不解析复杂 Office、不生成 thumbnail。
+
+`GET /v1/media/files`、metadata/status/read、`download`、DELETE 和 cleanup 都经过 owner/tenant/session scope；管理员列表才可跨 owner，非管理员越权统一返回 404。download 使用 `Range`、`Content-Range`、`Content-Length`、`Accept-Ranges`、`application/octet-stream`、`nosniff`、`no-store` 和安全 `Content-Disposition`，不允许浏览器把 HTML/SVG 原件当同源页面执行。cleanup 只删除已过 TTL 或显式 before 的受控记录和文件，不能把删除报告成业务成功。
+
+Node 原生导出格式为 `csv`、`json`、`md`/`markdown`、`html`；请求可指定 `columns`、`page`、`page_size`、文件名和 UTF-8 BOM。CSV 使用 RFC4180 escaping，Markdown 转义 pipe/newline，HTML 严格 escape；递归字段键名匹配 token/secret/password/cookie/authorization/API key/localStorage/sessionStorage/private-key 时输出 `[redacted]`。`xlsx`、`pdf`、`pptx`、`psd`、`deliverable` 和 `brief` 明确返回 `503 sidecar_required`，不返回伪造文件。直接导出走 `/v1/exports`；长导出走 `/v1/exports/jobs` 的 Phase 17 durable job/progress/cancel/resume 轨道，成功 artifact 写回同一 media store 并通过 opaque id Range 下载，取消/超时不会变成 `succeeded`。
+
+`/v1/desktop/capabilities|status|plan` 与 `/v1/windows/capabilities|status|plan` 只是 compatibility facade。响应固定 `complete=false`、`platform_update_supported=false`、`plan_only=true`、`executed=false`、`fail_closed=true`、`sidecar_required=true`、`child_process=false`、`shell=false`、`powershell=false`、`browser=false`、`updater=false`、`external_network=false`；plan 的 token/secret/password/cookie/API key/localStorage/sessionStorage/private-key 字段只返回 `[redacted]`。Node 不启动桌面、Windows service、PowerShell、Shell、浏览器、updater、生产服务或任意 child process，也不新增 desktop 环境变量。真实 setup/update、Windows installer/updater、桌面控制、ffmpeg、Chrome、Python Office/PSD/report builder 仍由 FastAPI sidecar 提供。
+
+manifest/health 的 business inventory 会列出 Amazon、LingXing、ERP 的 fixture-only read 与真实 transport sidecar；Feishu/SIF 是 status/delegated；SellerSprite 固定 `browser_enabled=false`、`credential_access=false`、`api_proxy=false`；Listing 固定 `publish_execution_enabled=false`、`candidate_only_preview=true`。Phase 19 默认离线，验证命令为 `pnpm run test:phase19`、`pnpm test`、`pnpm run lint`、`pnpm run test:process`、`pnpm run typecheck`、`pnpm build`、`python3 -m compileall -q server` 和 `git diff --check`；这些测试使用临时目录、fixture/mock 和 localhost，不代表完整 IvyeaAgent 或全量 Node migration 已完成。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

@@ -395,6 +395,10 @@ export function createServer(options = {}) {
         mcpSidecarTools: options.mcpSidecarTools,
         terminal: options.terminal,
         terminalOptions: options.terminalOptions,
+        media: options.media,
+        mediaOptions: options.mediaOptions,
+        desktop: options.desktop,
+        desktopOptions: options.desktopOptions,
       });
 
   const server = createHttpServer(async (request, response) => {

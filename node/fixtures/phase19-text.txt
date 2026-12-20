@@ -1,0 +1,2 @@
+Phase 19 fixture text
+owner-scoped and bounded

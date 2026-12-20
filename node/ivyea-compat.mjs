@@ -490,6 +490,9 @@ export class IvyeaCompatibilityService {
       system_bootstrap: true, manifest: true, skills_list: true, skills_search: true, skills_selection: true,
       skills_enable_disable: true, files_metadata: true, files_upload: true, files_download: true,
       files_read_text: true, files_parse_status: true, files_delete: true, files_cleanup: true,
+      media_files_metadata: true, media_files_upload: true, media_files_download: true, media_files_cleanup: true,
+      native_exports_csv_json_markdown_html: true, delegated_exports_xlsx_pdf_pptx_psd: true,
+      desktop_capabilities: true, desktop_status: true, desktop_plan_only: true,
       service_status: true, service_health: true, service_config_check: true, service_control: false,
       auth_status: false, auth_flows: false, feishu_config_status: true, feishu_configure: false,
       amazon_config_status: true, amazon_configure: false, external_network: false, child_process: false,
@@ -501,6 +504,8 @@ export class IvyeaCompatibilityService {
       "ivyea_agent_oauth_and_subscription_auth", "real_ivyea_agent_provider_transport", "feishu_configure_and_actions",
       "amazon_configure_and_actions", "service_process_control", "skill_installation_and_untrusted_skill_execution",
       "full_ivyea_agent_manifest_and_governance", "remote_files_extract_for_pdf_and_legacy_office",
+      "ffmpeg_video_audio_processing_and_thumbnail_conversion", "pdf_office_psd_parsing_and_xlsx_pdf_report_builders",
+      "desktop_windows_shell_powershell_browser_and_updater_execution", "real_amazon_lingxing_erp_feishu_sif_transports",
     ];
     return {
       ok: true, runtime: "node-native", api_version: IVYEA_COMPAT_API_VERSION,
@@ -527,8 +532,8 @@ export class IvyeaCompatibilityService {
       version_compatibility: { supported: [IVYEA_COMPAT_API_VERSION], compatible: true, complete: false },
       runtime: "node-native", provider: bootstrap.provider, capabilities: bootstrap.capabilities,
       routes: {
-        native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/system/service/status"],
-        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart"],
+        native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/media/*", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities", "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
+        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart"],
       },
       delegation: bootstrap.delegation, safety: bootstrap.safety, complete: false, not_complete: true,
     };
