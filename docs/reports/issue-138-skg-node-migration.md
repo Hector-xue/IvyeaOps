@@ -897,6 +897,7 @@ GitHub PR checks 当前没有 reported checks，因此不把它写成 CI 通过�
 
 - Phase 20 implementation、tests 和文档的本地提交为 `ad426c5`（完整 SHA 在提交历史中），位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；未创建新的工作区、分支或重复 PR。
 - 普通 `git push fork kiki905436-gif/mullet` 返回 `non-fast-forward`，没有 pull 或 force push。随后使用 authenticated Git Database API，以远端 parent `440c34d9100012cfb2f4312d94178cce4cb789f6`、远端 tree `ebfb9f3a3006c3cb6f7040f2fb8120582a3f0b4a` 创建 Phase 20 implementation commit `fa7c1972bee34aa5414c4c5a0a39d10caf5cc602`，并以 `force=false` 更新同一 `refs/heads/kiki905436-gif/mullet`；ref readback 与该 SHA 一致。
+- implementation 之后的迁移报告本地 docs-sync 提交为 `961c86f`，并以远端 implementation `fa7c1972bee34aa5414c4c5a0a39d10caf5cc602` 为 parent 创建远端 docs-sync commit `6f43bf22c530351a8204cc7f883958e24a162402`；同样使用 `force=false` 更新并读回该 ref。
 - API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，head SHA 为 `fa7c1972bee34aa5414c4c5a0a39d10caf5cc602`。GitHub check-runs `total_count=0`、`gh pr checks 187` 没有 reported checks，因此不记为 CI 通过；完整 IvyeaAgent/全量 Node.js 迁移仍未完成，Phase 20 overall `complete=false` 保持不变。
 
 ### Phase 20 限制
