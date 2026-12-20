@@ -535,6 +535,12 @@ import，不读取 Cookie/localStorage/sessionStorage/token，不代理 SellerSp
 
 Phase 12 默认路径未启动生产服务，不调用真实 Hermes、IvyeaAgent、SIF、Feishu、Amazon、LingXing、SellerSprite、供应商、生产 MCP、外部网络或进程；SellerSprite 默认关闭，Listing publish execution 继续关闭，ERP evidence 继续 candidate-only preview。
 
+## Phase 12 提交与 PR 状态
+
+- Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。
+- 本机到 GitHub `:443` 的传统 `git push` 不可用，因此使用同一 fork 的 authenticated Git database API 创建远端 Phase 12 镜像提交 `29aa92789490cbaae81d531fc2c51cc36fbcdccc` 并更新 `refs/heads/kiki905436-gif/mullet`；API 读回的 ref 与该远端 SHA 一致，远端树包含本地 Phase 12 全部代码、测试和文档。
+- PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 已复核仍为 OPEN，head `kiki905436-gif/mullet`、base `main`，没有创建重复 PR；GitHub 没有 reported checks，不把它记为 CI 通过。源项目和 `lingcod` 均保持 clean，真实 Hermes/IvyeaAgent/SIF/Feishu/relay、外部 provider、生产 MCP、settings probes/actions、autoconfig/remap、`/api/mcp` 和其它未迁移业务仍由 FastAPI sidecar 提供。
+
 ## Phase 11 验证
 
 | 命令 | 结果 |
