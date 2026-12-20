@@ -471,6 +471,14 @@ Phase 22 的 `insightFixtures` 是 `createServer`/`RuntimeService` 的显式构�
 
 fixture 结果通过 `provenance.fixture=true`、`provenance.external_transport=false`、`source=node_insight_fixture` 和 `data_gap.code=fixture_only` 明确来源。HTML/Markdown/JSON 只从已校验的 fixture doc 渲染；XLSX 只有 fixture 明确提供 bytes 才可下载，否则返回 `503 sidecar_required`，Node 不合成 Office 文件。真实报告/provider generation、market research/playbook generate SSE、Amazon/LingXing/ERP/Feishu/SIF transport、业务写操作和未迁移 IvyeaAgent paths 仍需 FastAPI sidecar 或明确 unsupported/delegated response，`complete=false` 不变。
 
+## Node Phase 23 market/playbook/Home fixture facade 与 sidecar boundary
+
+Phase 23 的 `marketFixtures`、`playbookFixtures`、`homeFixtures` 也是 `createServer`/`RuntimeService` 的显式构造注入，不是环境变量或生产 transport 开关。注入 market/playbook fixture 后，Node 对齐 `GET /api|/v1/market/history`、`POST /market/research`、`POST /market/pulse`、`GET/POST /market/jobs`、`GET /market/jobs/:id`、`GET /market/jobs/:id/events?from=N`、cancel/resume/download，以及 playbook 对应的 history/generate/jobs/events/cancel/resume/download；direct research/generate 的 response 是 Python 兼容的 data-only SSE，每帧只有 `data: JSON`，事件类型限定为 `phase`、`progress`、`attempt`、`source`、`crosscheck`、`token`、`warn`、`error`、`done`。Home 只接管 bounded structured `pulse`、`category`、`category-result`、`market-series`、`keyword-pulse`，保留现有 consumer 的 raw arrays、字段名和 POST/GET 方法。
+
+job 复用 `background_jobs.sqlite3` 的 durable definitions/runs/events/audit，支持 progress、terminal status、`from=seq` replay、resume、cancel、timeout、分类错误、幂等和 owner/tenant/session isolation。fixture response/event/header 统一带 `provenance.fixture=true`、`external_transport=false`、`source=node_phase23_fixture` 和 `data_gap.code=fixture_only`；history/home metadata 继续通过 `x-ivyea-query-id`、`x-ivyea-runtime`、`x-ivyea-provenance` headers 传递，不污染 raw array body。所有请求、结果和事件仍受 Origin/CSRF、schema/size/rate、redaction 和审计约束。
+
+未注入或不匹配 fixture 时，`/api` 路由继续让现有 FastAPI proxy 接管，direct `/v1` route 返回明确 `503 sidecar_required` 和 data gap。Home watchlist/market-watch CRUD、record/backfill、keyword extends/live provider pulls、真实 Sorftime/MCP/provider、报告生成和通用 report export/status/result-index 没有在本阶段取得 Node ownership；XLSX/PDF/PPTX 只有显式 sidecar artifact 才能下载，否则 `503 sidecar_required`，不合成伪 Office 文件。Amazon/LingXing/ERP/Feishu/SIF transport、所有业务写操作、SellerSprite browser/storage/API proxy、Listing publish、CLI/PTY/media/desktop 和未等价 IvyeaAgent `/v1/*` 继续 delegated/unsupported/fail-closed，`complete=false` 保持。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

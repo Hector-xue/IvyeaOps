@@ -390,6 +390,9 @@ export function createServer(options = {}) {
         businessTransport: options.businessTransport,
         businessReadonlyOptions: options.businessReadonlyOptions,
         insightFixtures: options.insightFixtures,
+        marketFixtures: options.marketFixtures,
+        playbookFixtures: options.playbookFixtures,
+        homeFixtures: options.homeFixtures,
         mcpRegistry: options.mcpRegistry,
         effectService,
         mcpTools: options.mcpTools,
@@ -428,6 +431,7 @@ export function createServer(options = {}) {
         })) return;
         if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
         if (runtime && await runtime.handleInsightFixtureRoute?.(request, response, pathname)) return;
+        if (runtime && await runtime.handlePhase23FixtureRoute?.(request, response, pathname)) return;
         if (runtime && await runtime.handleApiBusinessReadonlyRoute?.(request, response, pathname)) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);

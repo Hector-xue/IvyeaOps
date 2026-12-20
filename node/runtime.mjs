@@ -69,6 +69,7 @@ import { CompatibilityError, IvyeaCompatibilityService } from "./ivyea-compat.mj
 import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, parseMediaUpload, mediaScope } from "./media-exports.mjs";
 import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs";
 import { InsightFixtureError, InsightFixtureService } from "./insight-fixtures.mjs";
+import { Phase23FixtureError, Phase23FixtureService, phase23Route } from "./phase23-fixtures.mjs";
 import {
   ModelConfigError,
   modelProviderCatalog,
@@ -380,7 +381,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, insightFixtures, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, insightFixtures, marketFixtures, playbookFixtures, homeFixtures, effectService, jobs, jobOptions, terminal, terminalOptions, media, mediaOptions, desktop, desktopOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.settings = settings;
@@ -412,6 +413,10 @@ export class RuntimeService {
     this.insightFixtures = this.insightFixtureEnabled
       ? new InsightFixtureService({ jobs: this.jobs, fixtures: insightFixtures })
       : null;
+    this.phase23FixtureEnabled = marketFixtures !== undefined || playbookFixtures !== undefined || homeFixtures !== undefined;
+    this.phase23Fixtures = this.phase23FixtureEnabled
+      ? new Phase23FixtureService({ jobs: this.jobs, marketFixtures, playbookFixtures, homeFixtures })
+      : null;
     this.listing = new ListingReadonly({ store: this.businessStore, fixtures: listingFixtures });
     this.live = live || new LiveStreamRegistry();
     const safetyEnv = env || process.env;
@@ -438,6 +443,11 @@ export class RuntimeService {
       dataDir,
       safety: this.safety,
       insightFixtureEnabled: this.insightFixtureEnabled,
+      phase23FixtureCapabilities: {
+        market: Boolean(this.phase23Fixtures?.marketEnabled),
+        playbook: Boolean(this.phase23Fixtures?.playbookEnabled),
+        home: Boolean(this.phase23Fixtures?.homeEnabled),
+      },
       audit: (event) => this.mcp?.audit?.(event),
     });
     this.tasks = new Map();
@@ -517,6 +527,13 @@ export class RuntimeService {
         insight_fixture_jobs: this.insightFixtureEnabled,
         insight_fixture_sse_replay: this.insightFixtureEnabled,
         insight_external_transport: false,
+        market_fixture_jobs: Boolean(this.phase23Fixtures?.capabilityFlags?.().market.jobs),
+        market_fixture_sse_replay: Boolean(this.phase23Fixtures?.capabilityFlags?.().market.jobs),
+        market_fixture_structured_reads: Boolean(this.phase23Fixtures?.capabilityFlags?.().market.pulse),
+        playbook_fixture_jobs: Boolean(this.phase23Fixtures?.capabilityFlags?.().playbook.jobs),
+        playbook_fixture_sse_replay: Boolean(this.phase23Fixtures?.capabilityFlags?.().playbook.jobs),
+        home_fixture_structured_reads: Boolean(this.phase23Fixtures?.homeEnabled),
+        market_playbook_external_transport: false,
         permission_interrupts: true,
         question_interrupts: true,
         model_catalog: true,
@@ -551,6 +568,13 @@ export class RuntimeService {
           missing_fixture: "fastapi_sidecar",
           sse_replay: this.insightFixtureEnabled,
           xlsx: "explicit_fixture_bytes_or_sidecar_required",
+        },
+        phase23: {
+          market: { fixture_lifecycle: Boolean(this.phase23Fixtures?.marketEnabled), fixture_only: true, real_transport: "fastapi_sidecar", sse_replay: Boolean(this.phase23Fixtures?.marketEnabled) },
+          playbook: { fixture_lifecycle: Boolean(this.phase23Fixtures?.playbookEnabled), fixture_only: true, real_transport: "fastapi_sidecar", sse_replay: Boolean(this.phase23Fixtures?.playbookEnabled) },
+          home: { structured_fixture_reads: Boolean(this.phase23Fixtures?.homeEnabled), fixture_only: true, real_transport: "fastapi_sidecar" },
+          missing_fixture: "fastapi_sidecar",
+          external_transport: false,
         },
         compatibility_core: this.compat.status(),
         settings_effects: this.effectService.capabilities?.() || {
@@ -1861,6 +1885,144 @@ export class RuntimeService {
     }
   }
 
+  async handlePhase23FixtureRoute(request, response, pathname) {
+    const route = phase23Route(pathname);
+    if (!route) return false;
+    const directV1 = route.prefix === "/v1" && (
+      ["research", "pulse", "generate", "jobs", "job", "events", "cancel", "resume", "download"].includes(route.action)
+      || route.surface === "home"
+    );
+    if (!this.phase23Fixtures || !this.phase23FixtureEnabled) {
+      if (directV1) {
+        writeJson(response, 503, {
+          ok: false, runtime: "node-native", error: "sidecar_required",
+          detail: "Phase 23 market, playbook and Home capability requires an explicit local fixture or the FastAPI sidecar",
+          boundary: "fastapi_sidecar", data_gap: { code: "sidecar_required", detail: "No explicit Phase 23 fixture is configured" },
+        });
+        return true;
+      }
+      return false;
+    }
+    if (!this.phase23Fixtures.mayHandle(route)) {
+      if (directV1) {
+        writeJson(response, 503, {
+          ok: false, runtime: "node-native", error: "sidecar_required",
+          detail: "No matching Phase 23 fixture is configured; the FastAPI sidecar remains the source",
+          boundary: "fastapi_sidecar", data_gap: { code: "sidecar_required", detail: "No matching local fixture" },
+        });
+        return true;
+      }
+      return false;
+    }
+    const method = String(request.method || "GET").toUpperCase();
+    if (route.action === "history" && method !== "GET") return false;
+    try {
+      const principal = this._principal(request);
+      this._ensureBusinessOrigin(request, { allMethods: true });
+      const sessionId = this._apiBusinessSession(request, principal);
+      const headers = this.phase23Fixtures.headers(pathname, route.action, request, principal, sessionId);
+      const methodNotAllowed = (allow) => {
+        writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { ...headers, allow });
+        return true;
+      };
+      const surfaceConfig = route.surface === "market" || route.surface === "playbook" ? route.surface : "";
+      if (route.action === "history") {
+        const historyRequest = { method, url: String(request.url || pathname), headers: {} };
+        const rows = await this.phase23Fixtures.history(surfaceConfig, this.phase23Fixtures._context(principal, sessionId), historyRequest);
+        writeJson(response, 200, rows, headers);
+        return true;
+      }
+      if (route.surface === "market" && route.action === "pulse") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const body = await readJson(request, 128 * 1024);
+        const value = await this.phase23Fixtures.marketPulse(this.phase23Fixtures._context(principal, sessionId), body);
+        this.businessStore.audit({ owner: principalOwner(principal), sessionId, action: "phase23_market_fixture_read", target: "pulse", detail: { fixture: true, query_id: headers["x-ivyea-query-id"] } });
+        writeJson(response, 200, value, headers);
+        return true;
+      }
+      if (route.action === "research" || route.action === "generate") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        const body = await readJson(request, 128 * 1024);
+        const created = this.phase23Fixtures.create(surfaceConfig, body, this.phase23Fixtures._context(principal, sessionId), String(request.headers["idempotency-key"] || body.idempotency_key || ""));
+        const streamHeaders = { ...headers, "x-ivyea-job-id": created.run.id };
+        if (!this.jobs.subscribe(created.run.id, response, { headers: streamHeaders, encodeEvent: (event) => this.phase23Fixtures.encodeStreamEvent(event, created.run.id) })) {
+          throw new RuntimeHttpError(404, "fixture stream not found", "job_not_found");
+        }
+        return true;
+      }
+      if (route.surface === "home") {
+        const expected = route.action === "category-result" || route.action === "market-series" ? "GET" : "POST";
+        if (method !== expected) return methodNotAllowed(expected);
+        const body = expected === "POST" ? await readJson(request, 128 * 1024) : null;
+        const value = await this.phase23Fixtures.homeValue(route.action, this.phase23Fixtures._context(principal, sessionId), request, body);
+        this.businessStore.audit({ owner: principalOwner(principal), sessionId, action: "phase23_home_fixture_read", target: route.action, detail: { fixture: true, query_id: headers["x-ivyea-query-id"] } });
+        writeJson(response, 200, value, headers);
+        return true;
+      }
+      if (route.action === "jobs") {
+        if (method === "GET") {
+          writeJson(response, 200, this.phase23Fixtures.list(surfaceConfig, principal, sessionId), headers);
+          return true;
+        }
+        if (method !== "POST") return methodNotAllowed("GET, POST");
+        const body = await readJson(request, 128 * 1024);
+        const created = this.phase23Fixtures.create(surfaceConfig, body, this.phase23Fixtures._context(principal, sessionId), String(request.headers["idempotency-key"] || body.idempotency_key || ""));
+        writeJson(response, 200, created.meta, { ...headers, "x-ivyea-job-id": created.run.id });
+        return true;
+      }
+      const run = this.phase23Fixtures.run(route.id, surfaceConfig, principal, sessionId);
+      if (!run) throw new RuntimeHttpError(404, "job not found", "job_not_found");
+      if (route.action === "job") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        writeJson(response, 200, this.phase23Fixtures.detail(surfaceConfig, run), headers);
+        return true;
+      }
+      if (route.action === "events") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const from = Number(url.searchParams.get("from") || 0);
+        if (!Number.isInteger(from) || from < 0 || from > 2_000_000) throw new RuntimeHttpError(422, "from must be a non-negative integer", "invalid_event_cursor");
+        if (!this.jobs.subscribe(run.id, response, { from, headers })) throw new RuntimeHttpError(404, "job events not found", "job_events_not_found");
+        return true;
+      }
+      if (route.action === "cancel") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        writeJson(response, 200, this.phase23Fixtures.cancel(run.id), headers);
+        return true;
+      }
+      if (route.action === "resume") {
+        if (method !== "POST") return methodNotAllowed("POST");
+        writeJson(response, 200, this.phase23Fixtures.resume(run.id), headers);
+        return true;
+      }
+      if (route.action === "download") {
+        if (method !== "GET") return methodNotAllowed("GET");
+        const url = new URL(request.url || pathname, "http://ivyea-ops.local");
+        const rendered = this.phase23Fixtures.download(run, surfaceConfig, url.searchParams.get("fmt") || "json");
+        response.writeHead(200, {
+          ...headers, "cache-control": "no-store", "content-type": rendered.mime, "content-length": rendered.bytes.length,
+          "content-disposition": `attachment; filename="${rendered.filename}"`, "x-content-type-options": "nosniff",
+        });
+        response.end(rendered.bytes);
+        return true;
+      }
+      throw new RuntimeHttpError(404, "Phase 23 route not found", "phase23_route_not_found");
+    } catch (error) {
+      const known = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof Phase23FixtureError || error instanceof BackgroundJobStoreError;
+      const status = error instanceof AuthError ? error.status
+        : error instanceof RuntimeHttpError ? error.status
+          : error instanceof Phase23FixtureError ? error.status
+            : error instanceof BackgroundJobStoreError ? (error.status || 503) : 500;
+      const code = error.code || (known ? "phase23_fixture_error" : "runtime_error");
+      const detail = known ? error.detail || error.message : "Node runtime request failed";
+      const body = { detail, error: code, runtime: "node-native" };
+      if (code === "sidecar_required") body.data_gap = { code: "sidecar_required", detail };
+      const principal = { id: "unknown", email: "unknown" };
+      writeJson(response, status, body, this.phase23Fixtures.headers(pathname, route.action, request, principal, ""));
+      return true;
+    }
+  }
+
   async handleApiBusinessReadonlyRoute(request, response, pathname) {
     if (!this.businessApiFixtureEnabled) return false;
     const route = businessReadonlyRoute(pathname);
@@ -2634,6 +2796,7 @@ export class RuntimeService {
         return this._businessCapabilities(request, response, principal);
       }
       if (await this.handleInsightFixtureRoute(request, response, pathname)) return true;
+      if (await this.handlePhase23FixtureRoute(request, response, pathname)) return true;
       const businessRoute = businessReadonlyRoute(pathname);
       if (businessRoute) {
         const principal = this._principal(request);

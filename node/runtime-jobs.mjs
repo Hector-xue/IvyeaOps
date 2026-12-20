@@ -974,7 +974,7 @@ export class BackgroundJobService {
   resumeAutomation(id) { return this.store.updateDefinition(id, { status: "enabled", enabled: true }); }
   enableAutomation(id, enabled = true) { return enabled ? this.resumeAutomation(id) : this.pauseAutomation(id); }
 
-  subscribe(runId, response, { from = 0, headers = {} } = {}) {
+  subscribe(runId, response, { from = 0, headers = {}, encodeEvent = null } = {}) {
     const id = safeId(runId);
     if (!id || !this.store.getRun(id)) return false;
     response.writeHead(200, { "cache-control": "no-cache, no-store", connection: "keep-alive", "content-type": "text/event-stream; charset=utf-8", "x-accel-buffering": "no", ...headers });
@@ -987,7 +987,12 @@ export class BackgroundJobService {
     const send = (event) => {
       if (closed || !event || event.seq <= cursor) return;
       cursor = event.seq;
-      try { response.write(encodeSse(event.event, { ...event.data, run_id: id, seq: event.seq })); } catch { finish(); return; }
+      try {
+        const frame = typeof encodeEvent === "function"
+          ? encodeEvent(event, id)
+          : encodeSse(event.event, { ...event.data, run_id: id, seq: event.seq });
+        if (frame) response.write(frame);
+      } catch { finish(); return; }
       if (event.terminal) finish();
     };
     for (const event of this.store.listEvents(id, { from: cursor })) send(event);
