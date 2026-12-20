@@ -726,6 +726,12 @@ Phase 16 继续沿用同一 `mullet` 工作区、`kiki905436-gif/mullet` 分支�
 
 所有 Phase 16 tests/probes 使用临时目录、注入的 fixture fetch/streams、mock handlers 和本地 child processes，不联网、不调用真实 MCP、Amazon、领星、ERP、Feishu、SIF、SellerSprite、provider 或生产写 API。Phase 16 是可验证的 native MCP/业务只读 compatibility slice，不是完整 IvyeaAgent 或全量 Node.js 迁移；必须继续保留 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent 依赖和 FastAPI sidecar，且 `complete=false` 的兼容性边界不变。
 
+### Phase 16 提交与 PR 状态
+
+- Phase 16 本地 implementation/docs commit 为 `6aff71bc09d1ce528bac93536eea2077f9312e64`，位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；工作树在同步前保持该提交树，未创建新工作区、分支或 PR。
+- 传统 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`，没有 pull 或 force push。随后使用同一 fork 的 authenticated Git Database API，以远端旧 head `4459a51a1ff6884771024cd2d3d902a090b6eaec` 为 parent、`force=false` 更新同一 ref，远端 Phase 16 head 为 `96828f6fa1548b506c7786fdbe3e7a1364520e89`，tree `4ef220f3fcef454a63c98871a3b28b2db2c842cc` 与本地 implementation tree 一致。
+- API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`；`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过。未创建重复 PR，完整 Node/IvyeaAgent 迁移仍未完成。
+
 ## Phase 12 提交与 PR 状态
 
 - Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。
