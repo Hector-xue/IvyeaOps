@@ -59,12 +59,14 @@ user-management approval, settings probes/actions, Hermes/IvyeaAgent/SIF/Feishu
 settings side effects, data-source `autoconfig`/`remap`, the `/api/mcp` relay
 handler, real SellerSprite/Amazon/ERP/Lingxing business operations, reports,
 store data, agents, terminal, media, or other unmigrated business APIs by itself.
-When a sidecar URL is explicitly configured, Node can synchronize the managed
-IvyeaAgent relay configuration as a best-effort local file side effect; this is
-configuration synchronization only and does not move the MCP handler into Node.
-The Phase 5-9 `/v1/*` facade is a separate, deliberately smaller native
-runtime surface; it does not replace `/api/ivyea-agent/*` or claim complete
-IvyeaAgent parity.
+Settings side effects and backup/restore have an explicit Phase 12 facade,
+described below. The default Node path never invokes Hermes, IvyeaAgent, SIF,
+Feishu, Amazon, LingXing, SellerSprite, supplier, production MCP, network, or
+process-start effects. When no fixture adapter is injected, each known settings
+effect is persisted as `sidecar_required` and the FastAPI sidecar remains the
+owner of the real operation. The Phase 5-12 `/v1/*` facade is a separate,
+deliberately smaller native runtime surface; it does not replace
+`/api/ivyea-agent/*` or claim complete IvyeaAgent parity.
 
 ## Node version and storage prerequisites
 
@@ -79,9 +81,13 @@ The Node process and any FastAPI sidecar must use the same persistent
 `IVYEA_OPS_DATA_DIR` containing `users.sqlite3`, `hub_settings.json`,
 `connections_state.json`, and the Node OAuth `mcp_oauth.json` when OAuth sources
 are used, plus the same `IVYEA_OPS_SECRET`, `IVYEA_OPS_PASSWORD_HASH`, and
-`IVYEA_OPS_USER`. `hub_settings.json` nested custom-source credentials and
-`mcp_oauth.json` token/client secrets are encrypted with the data directory's
-0600 `.master.key`; backups must include all of these files together.
+`IVYEA_OPS_USER`. Phase 12 also stores the settings effect ledger at
+`ivyea_settings_effects.sqlite3` and includes it in generic data collection.
+`hub_settings.json` nested custom-source credentials and `mcp_oauth.json`
+token/client secrets are encrypted with the data directory's 0600 `.master.key`;
+backups must include all of these files together. Set `IVYEA_OPS_BACKUP_DIR` to
+choose an archive directory; otherwise Node uses the external sibling
+`<data-basename>-backups` and refuses a directory inside `IVYEA_OPS_DATA_DIR`.
 `users.sqlite3` uses WAL mode
 and both runtimes must access it on a filesystem that supports SQLite locking.
 The checked-in SKG metadata still declares `storage.mode=ephemeral` because it
@@ -115,48 +121,66 @@ save. Backups must include `.master.key` together with `hub_settings.json`.
 
 `PATCH /api/settings` validates the `{settings: object}` shape, filters unknown
 keys, preserves retired settings for rollback, and writes
-`hub_settings.json.tmp` before an atomic rename. Its response is the same
-`{settings, secret_keys}` shape and never exposes `password_hash`; custom source
-credentials remain redacted. This local route replaces only core persistence.
-Hermes/IvyeaAgent model sync, SIF autoconfiguration, Feishu synchronization,
-settings probes/actions, admin user management, backup/restore, and the
-`/api/mcp` handler remain FastAPI compatibility paths. When a sidecar URL is
-available, the local route also best-effort synchronizes the Node-owned
-IvyeaAgent relay config; this does not claim that any Hermes, model, SIF or
-Feishu side effect ran. Exact custom-source save/delete/probe/test and OAuth
-status/start/callback/logout are local Node routes; `autoconfig` and `remap`
-remain sidecar paths.
+`hub_settings.json.tmp` before an atomic rename. Its response keeps
+`{settings, secret_keys}` and adds `settings_saved`, a monotonic `version`,
+redacted `side_effects`, and `replayed`. Changes are mapped to the five known
+actions `hermes.sync_config`, `ivyea_agent.sync_model`, `sif.schedule_sync`,
+`feishu.sync_settings`, and `data_sources.sync_relay`; each reports dependencies,
+status, attempt, error code and whether it is `node_fixture` or
+`fastapi_sidecar`. Without an explicitly injected fixture adapter, all real
+external effects are persisted as `sidecar_required`/501. Unknown actions fail
+closed; fixture adapters are the only path allowed to apply or rollback an
+effect in tests.
+
+The independent `ivyea_settings_effects.sqlite3` ledger records request hashes,
+owner/idempotency keys, base/target versions, actions and redacted events. An
+O_EXCL lock rejects concurrent mutation, a reused key replays only the same
+request, and changed values under that key return `idempotency_conflict`.
+Settings save happens before plan creation; save failure creates no side effect,
+while effect failure or sidecar delegation is explicit and never reported as a
+full success. Protected plan/apply/status/rollback endpoints require admin and
+Origin for unsafe requests. Real Hermes/IvyeaAgent model or Feishu config,
+SIF scheduling, relay/MCP config, probes/actions, `autoconfig` and `remap` remain
+FastAPI compatibility paths; local custom-source save/delete still update the
+Node registry but record relay synchronization as `sidecar_required` by default.
+
+Node-native admin backup routes are `/api/admin/backup`, `/api/admin/backups`,
+and `/api/admin/restore`. Create writes an atomic ZIP outside the data directory
+with `manifest.json` format 1, SHA-256, file mode, sensitive/kind markers and
+SQLite schema versions. It covers users, settings, connections, runtime,
+knowledge, memory, MCP, business and settings-effect stores, snapshots SQLite
+without WAL/SHM, skips plaintext `.master.key`, and protects secret-shaped
+settings. With a passphrase it can include a PBKDF2/AES-GCM sealed master key;
+otherwise the manifest warns that the key is not included and no secret is
+returned in the response or logs.
+
+Restore defaults to dry-run; a real restore requires both `dry_run=false` and
+`confirm=true`. The archive is checked first for format/version, manifest,
+checksums, paths, schemas, missing/extra entries, target directory and sealed
+key/passphrase. A valid restore copies the current target into a sibling staging
+directory, overlays archive entries, creates a pre-restore archive, atomically
+swaps directories, and runs hash, JSON and SQLite integrity health checks. A
+failed health check attempts rollback to the previous directory. Backup and
+restore share a 0600 O_EXCL lock, and HTTP restore accepts only archives inside
+the configured backup directory.
 
 ## IvyeaAgent relay configuration
 
-The Node edge does not implement `/api/mcp`; that JSON-RPC endpoint remains a
-FastAPI sidecar capability. Relay synchronization is therefore enabled only when
-one of these server-side settings resolves to a real endpoint:
+The Node edge does not implement `/api/mcp`; that JSON-RPC endpoint and its
+managed relay configuration remain FastAPI sidecar capabilities. Phase 12 keeps
+the lower-level relay module available for direct fixture/compatibility tests,
+but the default HTTP settings and custom-source save/delete paths do not invoke
+it, do not write `IVYEA_HOME/mcp.json`, do not create `mcp_tokens.sqlite3`, and
+do not send a relay request. They persist `data_sources.sync_relay` as an
+explicit `sidecar_required` effect with `fastapi_sidecar` boundary metadata.
 
-- `IVYEA_OPS_SHARED_MCP_URL` is used first. It must be an absolute `http://` or
-  `https://` URL without username, password, query, or fragment.
-- When it is unset, `IVYEA_OPS_BACKEND_URL` is used to derive
-  `<backend>/api/mcp`. `IVYEA_OPS_BACKEND_URL` has the same no-credentials and
-  no-query restriction as the proxy setting.
-
-Node and FastAPI must use the same persistent data directory, and the Node
-process must be able to access `IVYEA_HOME/mcp.json` (or its default
-`~/.ivyea/mcp.json`). With an enabled custom source and a resolved relay URL,
-Node writes only the `managedBy=ivyea-ops` entry with `trusted=true`,
-`readOnly=true`, and a read-scoped `ivmcp_` Bearer token. The token hash lives in
-`mcp_tokens.sqlite3`; the shared copy in `shared_layer_tokens.json` is encrypted
-with the data directory `.master.key`. `mcp.json`, the shared token file, their
-temporary files, `.master.key`, and the token database are kept at mode `0600`.
-Neither the token, Authorization header, relay URL, nor filesystem diagnostics
-are returned to the browser.
-
-If no sidecar/shared relay URL is available, an enabled source does not create a
-relay config, token store, or token database. If the last enabled source is
-removed, Node removes and revokes only its own managed entry/token; a user-owned
-same-name entry is never overwritten. Malformed existing MCP or token JSON is
-handled fail-closed and is not replaced. The save/delete/settings response
-still reports only the local operation, so a `200` does not claim that the
-sidecar is reachable or that an MCP command was executed.
+A deployment that needs the real managed relay must run the FastAPI sidecar and
+use its own configuration/ownership path. The Node Phase 12 facade never copies
+relay URLs, Authorization headers, bearer tokens, or filesystem diagnostics into
+browser responses, events, audit records, or logs. Malformed existing MCP/token
+files remain fail-closed and are not replaced by the Node settings/data-source
+routes. This preserves the earlier `ivmcp_`/`read`/0600 security contract without
+claiming that a sidecar relay operation completed locally.
 
 ## Phase 5/6 durable native runtime foundation
 
@@ -433,7 +457,14 @@ With no sidecar, these routes are handled locally after authentication:
 | `GET /api/auth/verify` | Returns `204` for a valid session |
 | `GET /api/health` | Returns the local SKG readiness response |
 | `GET /api/settings` | Admin-only redacted settings response and secret-key names |
-| `PATCH /api/settings` | Admin-only core settings persistence with AES-GCM and atomic rename; Node-owned relay config sync is best-effort when a sidecar URL exists, other Python side effects remain sidecar paths |
+| `PATCH /api/settings` | Admin-only settings persistence with AES-GCM/atomic rename plus versioned, redacted side-effect plan metadata; real effects default to explicit `sidecar_required` |
+| `POST /api/settings/effects/plan` | Admin-only known-action planner; unknown action fails closed; no external effect |
+| `POST /api/settings/effects/apply` | Admin-only fixture adapter apply or explicit sidecar delegation; no default network/process side effect |
+| `GET /api/settings/effects/status` | Admin-only redacted durable plan/event status |
+| `POST /api/settings/effects/rollback` | Admin-only fixture rollback or explicit unsupported result |
+| `POST /api/admin/backup` | Admin-only atomic Node-native ZIP backup outside the data directory |
+| `GET /api/admin/backups` | Admin-only backup listing with manifest validity summary and no secrets |
+| `POST /api/admin/restore` | Admin-only dry-run or confirmed staging/atomic restore with health-check rollback |
 | `GET /api/connections/sources` | Login-only built-in/custom source catalog from local cache files; `checking` is always `[]` |
 | `GET /api/data-sources` | Returns redacted custom-source registrations, capabilities, surfaces, and requirements |
 | `GET /api/data-sources/configured` | Returns configured Sorftime/SellerSprite and capability-matching custom sources; invalid surface is `400` |
@@ -458,14 +489,18 @@ network capability.
 
 The following remain FastAPI paths in this phase:
 
-- all other `/api/settings/*` probes and actions, `/api/setup/status`, and the
-  Python side effects that follow a settings patch (Hermes, IvyeaAgent, SIF, and
-  Feishu synchronization);
+- the real Python side effects that follow a settings patch (Hermes, IvyeaAgent,
+  SIF and Feishu synchronization), relay/MCP configuration, settings probes and
+  actions, and any effect not explicitly supplied as a Node fixture adapter; the
+  Node effect facade records `sidecar_required` rather than claiming success;
+- `/api/setup/status`, admin user-management and approval paths, and any backup
+  behavior outside the Node-native admin facade;
 - `GET /api/connections`, source-health, and connection checks;
 - `POST /api/data-sources/autoconfig` and `/api/data-sources/remap`, the
   `/api/mcp` JSON-RPC handler, all other settings probes/actions and all other
-  data-source actions; Node's managed relay config sync is only a sidecar-gated
-  file update and does not replace these FastAPI capabilities;
+  data-source actions; Node's data-source relay effect is a persisted
+  `sidecar_required` delegation by default and does not replace these FastAPI
+  capabilities;
 - all other REST endpoints, SSE streams, business WebSockets, reports, store and
   Amazon/ERP paths, agents, terminal, media, background jobs, admin-management,
   desktop, and Windows entry points.
@@ -522,8 +557,9 @@ local Node slices remain usable with local fixture/configuration state, and
 unmigrated business API calls return HTTP 503 with a diagnostic hint. The exact
 phase-four probe/test routes can call a configured custom MCP endpoint, but
 `autoconfig`/`remap`, the `/api/mcp` handler and all other business operations
-still require the sidecar. An enabled custom source also does not create a
-relay config without an explicit shared relay URL; this prevents a Node-only
+still require the sidecar. An enabled custom source also does not create a relay config or token
+without an explicit fixture adapter; the default HTTP route records
+`data_sources.sync_relay` as `sidecar_required`. This prevents a Node-only
 installation from publishing a dead MCP endpoint.
 
 ## Validation and safety
@@ -537,7 +573,8 @@ cross-process probes, including the Phase 9 business-store persistence, duplicat
 pair/import, owner/session, 0600 and corruption/schema assertions;
 `pnpm run lint` passes `node --check` for the runtime modules (`runtime-mcp-store`,
 `runtime-mcp`, `runtime-provider`, `runtime-safety`, `runtime-store`,
-`runtime-stream`, `runtime`) as well as the existing edge modules. The tests verify
+`runtime-stream`, `runtime`), the settings-effect/backup facades and the existing
+edge modules. The tests verify
 provider JSON/SSE parsing and secret redaction, external-disabled no-fetch, streamed
 tool-call delta aggregation, MCP schema/origin/auth/scope/read-write gates,
 approval/question interrupts, multi-round tool-loop, durable tool events and

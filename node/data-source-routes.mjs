@@ -2,7 +2,6 @@ import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { DataSourceError } from "./data-sources.mjs";
 import * as registry from "./custom-source-registry.mjs";
 import * as mcp from "./custom-source-mcp.mjs";
-import { syncRelay } from "./mcp-relay.mjs";
 import {
   OAuthError,
   oauthFinish,
@@ -75,13 +74,15 @@ function requireAdmin(authService, request) {
   return authService.requireAdmin(request);
 }
 
-function syncRelayBestEffort(dataDir, relayUrl) {
-  try {
-    syncRelay({ dataDir, relayUrl });
-  } catch {
-    // Relay is a side effect. Never expose a token, URL, or filesystem detail
-    // and never turn a successful local source save into a 500.
-  }
+async function relayEffect(effectService, request, owner, operation) {
+  if (!effectService) return { status: "sidecar_required", boundary: "fastapi_sidecar", error: { code: "sidecar_required", status: 501 } };
+  return effectService.planAndApply({
+    settings: { custom_data_sources: operation },
+    actions: ["data_sources.sync_relay"],
+    owner,
+    idempotencyKey: String(request.headers["idempotency-key"] || "").trim(),
+    source: `data_source_${operation}`,
+  });
 }
 
 function respondError(response, error) {
@@ -98,7 +99,7 @@ function validateCapability(capability) {
   if (!registry.CAPABILITIES.includes(capability)) throw new DataSourceError(400, `未知能力：${capability}`);
 }
 
-export async function handleDataSourceRoute(request, response, pathname, { authService, dataDir, relayUrl } = {}) {
+export async function handleDataSourceRoute(request, response, pathname, { authService, dataDir, effectService } = {}) {
   if (!authService) return false;
   const isCallback = pathname === CALLBACK_PATH && request.method === "GET";
   const isStatus = pathname === `${BASE_PATH}/oauth/status` && request.method === "GET";
@@ -118,15 +119,15 @@ export async function handleDataSourceRoute(request, response, pathname, { authS
       const body = await readJson(request);
       const source = sourceBody(body);
       const saved = registry.save(source, { dataDir });
-      syncRelayBestEffort(dataDir, relayUrl);
-      writeJson(response, 200, { source: saved });
+      const sideEffects = await relayEffect(effectService, request, user, "save");
+      writeJson(response, 200, { source: saved, side_effects: sideEffects });
       return true;
     }
     if (deleteMatch) {
       const slug = decodeURIComponent(deleteMatch[1]);
       if (!registry.remove(slug, { dataDir })) throw new DataSourceError(404, "该数据源不存在");
-      syncRelayBestEffort(dataDir, relayUrl);
-      writeJson(response, 200, { ok: true });
+      const sideEffects = await relayEffect(effectService, request, user, "delete");
+      writeJson(response, 200, { ok: true, side_effects: sideEffects });
       return true;
     }
     if (isProbe) {

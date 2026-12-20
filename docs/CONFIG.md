@@ -22,6 +22,7 @@ IvyeaOps 有两层配置。本文未列出的都是代码常量——没有其�
 | `IVYEA_OPS_ALLOWED_ORIGINS` | 允许发起 POST 的来源（逗号分隔） | 必填；CSRF 防护会拒绝其他来源。 |
 | `IVYEA_OPS_COOKIE_DOMAIN` | 会话 cookie 的域 | 留空 = 仅当前主机（最安全）；填 `.example.com` 可子域共享。 |
 | `IVYEA_OPS_DATA_DIR` | SQLite、上传、hub_settings.json 的存放目录 | 默认 `<repo>/data/`。 |
+| `IVYEA_OPS_BACKUP_DIR` | Node backup/restore archive 的存放目录 | 可选；默认是 data 目录的 sibling `<data-basename>-backups`，必须在 data 目录外。 |
 | `IVYEA_OPS_TERMINAL_AUTOCAPTURE` | `1` 时持续快照活动 tmux 面板 | 默认开。 |
 | `IVYEA_OPS_TERMINAL_AUTOCAPTURE_INTERVAL` | 两次快照间隔秒数 | 默认 `300`。 |
 
@@ -38,7 +39,13 @@ Node 本地处理 `GET /api/settings`、`GET /api/connections/sources`、`GET /a
 
 Node 已按 Python `server/app/core/secrets.py` 实现 `enc:v1:` AES-256-GCM：32 字节 URL-safe base64 主密钥保存在 `data/.master.key`，首次创建权限为 `0600`；密文使用 12 字节随机 nonce、ciphertext 和 16 字节 GCM tag。空字符串和旧明文保持兼容，解密失败 fail closed 为空串；旧明文在下一次保存时自动升级为密文。settings 通过 `hub_settings.json.tmp` 写入后原子 rename，保留 retired 旧槽并执行一次 `models_migrated` 配置迁移。备份或迁移数据目录必须同时带上 `.master.key`，否则凭据无法解密。
 
-本地 PATCH 只替代核心文件持久化和返回 `{settings, secret_keys}`；Hermes、IvyeaAgent model、SIF 自动接入、飞书同步等 Python `patch_settings()` 旁路副作用仍由 FastAPI sidecar 提供。若存在明确的 sidecar/shared relay URL，Node 还会 best-effort 同步自己管理的 IvyeaAgent relay 配置，但不实现 `/api/mcp` handler，也不代表其它副作用已完成。settings 探针/健康/Feishu/Amazon/model-catalog、管理员改密/审批、备份恢复、数据源 autoconfig/remap，以及其它业务动作仍由 FastAPI 提供；精确的 save/delete/probe/test/OAuth 已由 Node 接管，见 ADR-0090、ADR-0091 和 ADR-0093。
+本地 PATCH 保存核心 settings 后，会按变更键生成 side-effect plan，并保持 `{settings, secret_keys}` 兼容字段；响应新增 `settings_saved`、settings `version`、脱敏 `side_effects` 和幂等 `replayed` 元数据。已知 action 为 `hermes.sync_config`、`ivyea_agent.sync_model`、`sif.schedule_sync`、`feishu.sync_settings` 和 `data_sources.sync_relay`，每项都列出 domain、dependencies、status、attempt、error code 和 `fastapi_sidecar` boundary。默认 Node 不启动进程、不出网、不写 Hermes/IvyeaAgent/SIF/Feishu/relay 配置，也不读取凭据执行副作用；没有显式注入的 fixture adapter 时，action 会落盘为 `sidecar_required`/501。只有测试或受控本地调用显式注入 fixture/mock adapter，才允许 apply/rollback；未知 action 返回 `unknown_action`/422。
+
+side-effect ledger 独立保存在 `ivyea_settings_effects.sqlite3`，使用请求 hash、owner + idempotency key、base/target version、O_EXCL mutation lock 和脱敏 plan/event JSON。保存失败不会建立或执行 plan，effect 失败或 sidecar delegation 会在 HTTP 200 兼容响应中明确标出而不宣称全部成功；重复 key 只回放相同请求，设置值变化返回 `idempotency_conflict`，版本或并发冲突 fail closed。受保护的 `/api/settings/effects/plan`、`apply`、`status`、`rollback` routes 仅允许管理员且 unsafe methods 检查 Origin。真实 Hermes、IvyeaAgent model/vision/Feishu config、SIF scheduling、relay/MCP config、settings probes/actions、数据源 autoconfig/remap 和其它业务仍由 FastAPI sidecar 提供，见 ADR-0090、ADR-0091、ADR-0093 和 ADR-0101。
+
+Node 也提供 admin-only `/api/admin/backup`、`/api/admin/backups`、`/api/admin/restore` facade。备份输出默认位于 `IVYEA_OPS_DATA_DIR` 的外部 sibling 目录，或由 `IVYEA_OPS_BACKUP_DIR` 指定；backup directory 在 data 目录内会 fail closed。archive 使用内置 ZIP writer、`manifest.json` format 1、SHA-256、mode、sensitive/kind/schema_version 清单，覆盖 users/runtime/knowledge/MCP/business/settings/connection 与其它 Node data files，跳过 SQLite WAL/SHM、logs/tmp/backups 和 plaintext `.master.key`。`hub_settings.json` 的 secret-shaped fields 按现有 `enc:v1:` 策略保护；只有提供 passphrase 才把 `.master.key` 作为 PBKDF2 + AES-GCM sealed entry 加入包，响应和日志不输出 secret。
+
+restore 默认 dry-run，非 dry-run 同时要求 `confirm=true`；先检查 archive、manifest、checksum、路径穿越、format/schema、缺失/额外文件、sealed key/passphrase 和目标目录，失败时不覆盖。真实 restore 在 sibling staging 目录中复制当前 data、overlay archive、创建恢复前快照、atomic swap，再执行 SQLite integrity/JSON/hash health check；失败会尝试回滚旧目录。backup 与 restore 共享 0600 O_EXCL lock，并限制 HTTP restore archive 只能来自配置的 backup directory。详见 ADR-0101。
 
 ### Node 阶段五 runtime 配置
 

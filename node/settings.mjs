@@ -1,47 +1,127 @@
 import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { saveSettings, settingsResponse } from "./config.mjs";
-import { syncRelay } from "./mcp-relay.mjs";
+import { SettingsEffectError } from "./settings-side-effects.mjs";
 
 const SETTINGS_PATH = "/api/settings";
+const EFFECTS_BASE = "/api/settings/effects";
 
-/** Handle only the core settings persistence route; probes and actions stay in FastAPI. */
+function errorPayload(error, fallback = "Node settings service internal error") {
+  return {
+    detail: error?.detail || error?.message || fallback,
+    ...(error?.code ? { code: String(error.code).slice(0, 80) } : {}),
+  };
+}
+
+function requestIdempotency(request, body) {
+  return String(body?.idempotency_key || request.headers["idempotency-key"] || "").trim();
+}
+
+function ownerOf(principal) {
+  return String(principal?.email || principal?.username || principal?.id || "admin").slice(0, 240);
+}
+
+function requireSettingsObject(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new AuthError(422, "请求体不是有效对象");
+  if (!body.settings || typeof body.settings !== "object" || Array.isArray(body.settings)) {
+    throw new AuthError(422, "settings 必须是对象");
+  }
+  return body.settings;
+}
+
+function requirePlanId(body) {
+  const planId = String(body?.plan_id || "").trim();
+  if (!planId || planId.length > 180) throw new AuthError(422, "plan_id 必须有效");
+  return planId;
+}
+
+function sendError(response, error) {
+  if (error instanceof AuthError || error instanceof SettingsEffectError || Number.isInteger(error?.status)) {
+    writeJson(response, error.status || 400, errorPayload(error));
+  } else if (!response.headersSent) {
+    writeJson(response, 500, { detail: "Node settings service internal error" });
+  } else {
+    response.destroy(error);
+  }
+}
+
+async function handleEffectRoute(request, response, pathname, { authService, effectService } = {}) {
+  const isPlan = pathname === `${EFFECTS_BASE}/plan` && request.method === "POST";
+  const isApply = pathname === `${EFFECTS_BASE}/apply` && request.method === "POST";
+  const isStatus = pathname === `${EFFECTS_BASE}/status` && request.method === "GET";
+  const isRollback = pathname === `${EFFECTS_BASE}/rollback` && request.method === "POST";
+  if (!isPlan && !isApply && !isStatus && !isRollback) return false;
+  try {
+    authService.ensureOrigin(request);
+    const principal = authService.requireAdmin(request);
+    const owner = ownerOf(principal);
+    if (!effectService) throw new SettingsEffectError("settings effect service is unavailable", "settings_effects_unavailable", 503);
+    if (isStatus) {
+      const query = new URL(request.url || "/", "http://ivyea-ops.local").searchParams;
+      writeJson(response, 200, effectService.status({ planId: query.get("plan_id") || "", owner }));
+      return true;
+    }
+    const body = await readJson(request);
+    if (isPlan) {
+      writeJson(response, 200, effectService.plan({
+        settings: body?.settings || {},
+        actions: body?.actions,
+        owner,
+        idempotencyKey: requestIdempotency(request, body),
+        expectedVersion: body?.expected_version,
+        source: body?.source || "settings_plan",
+      }));
+      return true;
+    }
+    if (isApply) {
+      writeJson(response, 200, await effectService.apply({
+        planId: requirePlanId(body),
+        owner,
+        retry: body?.retry === true,
+      }));
+      return true;
+    }
+    writeJson(response, 200, await effectService.rollback({ planId: requirePlanId(body), owner }));
+    return true;
+  } catch (error) {
+    sendError(response, error);
+    return true;
+  }
+}
+
+/** Handle local settings persistence and the fixture-only effect facade. */
 export async function handleSettingsRoute(
   request,
   response,
   pathname,
-  { authService, dataDir, relayUrl } = {},
+  { authService, dataDir, effectService } = {},
 ) {
-  if (!authService || pathname !== SETTINGS_PATH || request.method !== "PATCH") return false;
+  if (!authService) return false;
+  if (await handleEffectRoute(request, response, pathname, { authService, effectService })) return true;
+  if (pathname !== SETTINGS_PATH || request.method !== "PATCH") return false;
 
   try {
-    // FastAPI's origin middleware runs before the route dependency, so preserve
-    // that ordering for the local replacement as well.
     authService.ensureOrigin(request);
-    authService.requireAdmin(request);
+    const principal = authService.requireAdmin(request);
     const body = await readJson(request);
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      throw new AuthError(422, "请求体不是有效对象");
-    }
-    const settings = body.settings;
-    if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
-      throw new AuthError(422, "settings 必须是对象");
-    }
-    saveSettings(settings, { dataDir });
-    try {
-      syncRelay({ dataDir, relayUrl });
-    } catch {
-      // The local settings write remains authoritative; relay synchronization
-      // is a best-effort side effect with no credential-bearing diagnostics.
-    }
-    writeJson(response, 200, settingsResponse({ dataDir }), { "cache-control": "no-store" });
+    const settings = requireSettingsObject(body);
+    if (!effectService) throw new SettingsEffectError("settings effect service is unavailable", "settings_effects_unavailable", 503);
+    const result = await effectService.saveSettingsAndApply({
+      settings,
+      actions: body.actions,
+      owner: ownerOf(principal),
+      idempotencyKey: requestIdempotency(request, body),
+      expectedVersion: body.expected_version,
+      source: "settings_patch",
+    });
+    writeJson(response, 200, {
+      ...settingsResponse({ dataDir }),
+      settings_saved: true,
+      version: result.version,
+      side_effects: result.sideEffects,
+      replayed: Boolean(result.replayed),
+    }, { "cache-control": "no-store" });
   } catch (error) {
-    if (error instanceof AuthError || Number.isInteger(error?.status)) {
-      writeJson(response, error.status, { detail: error.detail || error.message });
-    } else if (!response.headersSent) {
-      writeJson(response, 500, { detail: "Node settings service internal error" });
-    } else {
-      response.destroy(error);
-    }
+    sendError(response, error);
   }
   return true;
 }

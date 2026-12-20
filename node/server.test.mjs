@@ -876,7 +876,7 @@ test("owns settings and custom-source probes locally while keeping unmigrated ac
   assert.deepEqual(await autoconfig.json(), { sidecar: true, method: "POST", url: "/api/data-sources/autoconfig" });
 });
 
-test("syncs the managed relay with a sidecar and revokes its read token", async () => {
+test("delegates managed relay changes to the sidecar by default", async () => {
   const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-relay-home-"));
   temporaryDirectories.push(mcpHome);
   const previousHome = process.env.IVYEA_HOME;
@@ -899,51 +899,17 @@ test("syncs the managed relay with a sidecar and revokes its read token", async 
     const savedBody = await saved.json();
     assert.doesNotMatch(JSON.stringify(savedBody), /ivmcp_|Bearer|Authorization/);
 
-    const relayPath = join(mcpHome, "mcp.json");
-    const relay = JSON.parse(await readFile(relayPath, "utf8"));
-    const entry = relay.mcpServers["ivyea-ops"];
-    assert.deepEqual({ transport: entry.transport, url: entry.url, trusted: entry.trusted,
-      readOnly: entry.readOnly, managedBy: entry.managedBy }, {
-      transport: "http",
-      url: `${backendBase}/api/mcp`,
-      trusted: true,
-      readOnly: true,
-      managedBy: "ivyea-ops",
-    });
-    const token = entry.headers.Authorization.slice("Bearer ".length);
-    assert.match(token, /^ivmcp_[A-Za-z0-9_-]+$/);
-    assert.equal((await stat(relayPath)).mode & 0o777, 0o600);
-    assert.equal((await stat(join(dataDir, "shared_layer_tokens.json"))).mode & 0o777, 0o600);
-    assert.equal((await stat(join(dataDir, ".master.key"))).mode & 0o777, 0o600);
-    const shared = JSON.parse(await readFile(join(dataDir, "shared_layer_tokens.json"), "utf8"));
-    assert.match(shared["ivyea-relay"].token, /^enc:v1:/);
-    assert.doesNotMatch(JSON.stringify(shared), new RegExp(token));
-
-    let database = new DatabaseSync(join(dataDir, "mcp_tokens.sqlite3"));
-    let tokenRow = database.prepare("SELECT token_hash, scopes, revoked FROM mcp_tokens").get();
-    assert.equal(tokenRow.scopes, "read");
-    assert.equal(tokenRow.revoked, 0);
-    assert.equal(tokenRow.token_hash, createHash("sha256").update(token).digest("hex"));
-    database.close();
-
-    const updated = await jsonRequest(base, "/api/data-sources", {
-      source: { ...source, name: "Fixture Source Updated" },
-    }, { headers: { cookie } });
-    assert.equal(updated.status, 200);
-    const updatedRelay = JSON.parse(await readFile(relayPath, "utf8"));
-    assert.equal(updatedRelay.mcpServers["ivyea-ops"].headers.Authorization, `Bearer ${token}`);
+    assert.equal(savedBody.side_effects.status, "sidecar_required");
+    assert.equal(savedBody.side_effects.actions[0].boundary, "fastapi_sidecar");
+    await assert.rejects(access(join(mcpHome, "mcp.json")), (error) => error?.code === "ENOENT");
+    await assert.rejects(access(join(dataDir, "shared_layer_tokens.json")), (error) => error?.code === "ENOENT");
+    await assert.rejects(access(join(dataDir, "mcp_tokens.sqlite3")), (error) => error?.code === "ENOENT");
 
     const deleted = await fetch(`${base}/api/data-sources/fixture-source`, { method: "DELETE", headers: { cookie } });
     assert.equal(deleted.status, 200);
-    assert.equal(JSON.parse(await readFile(relayPath, "utf8")).mcpServers["ivyea-ops"], undefined);
-    const afterDelete = JSON.parse(await readFile(join(dataDir, "shared_layer_tokens.json"), "utf8"));
-    assert.equal(afterDelete["ivyea-relay"], undefined);
-    database = new DatabaseSync(join(dataDir, "mcp_tokens.sqlite3"));
-    tokenRow = database.prepare("SELECT revoked FROM mcp_tokens WHERE token_hash=?").get(
-      createHash("sha256").update(token).digest("hex"),
-    );
-    assert.equal(tokenRow.revoked, 1);
-    database.close();
+    const deletedBody = await deleted.json();
+    assert.equal(deletedBody.ok, true);
+    assert.equal(deletedBody.side_effects.status, "sidecar_required");
   } finally {
     if (previousHome === undefined) delete process.env.IVYEA_HOME;
     else process.env.IVYEA_HOME = previousHome;
@@ -999,7 +965,7 @@ test("fails closed when the existing MCP config is malformed", async () => {
   }
 });
 
-test("runs the isolated relay side effect from a settings patch without leaking credentials", async () => {
+test("keeps settings relay side effects explicit and sidecar-owned", async () => {
   const mcpHome = await mkdtemp(join(tmpdir(), "ivyea-ops-settings-relay-home-"));
   temporaryDirectories.push(mcpHome);
   const previousHome = process.env.IVYEA_HOME;
@@ -1017,8 +983,9 @@ test("runs the isolated relay side effect from a settings patch without leaking 
     assert.equal(patch.status, 200);
     const patchBody = await patch.json();
     assert.doesNotMatch(JSON.stringify(patchBody), /ivmcp_|Bearer/);
-    const relay = JSON.parse(await readFile(join(mcpHome, "mcp.json"), "utf8"));
-    assert.equal(relay.mcpServers["ivyea-ops"].url, `${backendBase}/api/mcp`);
+    assert.equal(patchBody.settings_saved, true);
+    assert.equal(patchBody.side_effects.status, "noop");
+    await assert.rejects(access(join(mcpHome, "mcp.json")), (error) => error?.code === "ENOENT");
   } finally {
     if (previousHome === undefined) delete process.env.IVYEA_HOME;
     else process.env.IVYEA_HOME = previousHome;
@@ -1149,7 +1116,9 @@ test("persists custom sources atomically with encrypted credentials and restores
 
   const deleted = await fetch(`${base}/api/data-sources/${encodeURIComponent("custom:fixture-source")}`, { method: "DELETE", headers: { cookie } });
   assert.equal(deleted.status, 200);
-  assert.deepEqual(await deleted.json(), { ok: true });
+  const deletedBody = await deleted.json();
+  assert.equal(deletedBody.ok, true);
+  assert.equal(deletedBody.side_effects.status, "sidecar_required");
   const missing = await fetch(`${base}/api/data-sources/fixture-source`, { method: "DELETE", headers: { cookie } });
   assert.equal(missing.status, 404);
   assert.equal((await missing.json()).detail, "该数据源不存在");

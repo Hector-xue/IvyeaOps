@@ -8,8 +8,10 @@ import { fileURLToPath } from "node:url";
 import { URL } from "node:url";
 import { AuthService } from "./auth.mjs";
 import { handleReadRoute } from "./data-sources.mjs";
+import { handleBackupRoute } from "./backup-routes.mjs";
 import { handleDataSourceRoute } from "./data-source-routes.mjs";
 import { handleSettingsRoute } from "./settings.mjs";
+import { SettingsEffectService } from "./settings-side-effects.mjs";
 import { runSettingsMigration } from "./config.mjs";
 import { resolveRelayUrl } from "./mcp-relay.mjs";
 import { createRuntime, handleRuntimeRoute } from "./runtime.mjs";
@@ -359,6 +361,12 @@ export function createServer(options = {}) {
     : options.auth || new AuthService(options.authOptions);
   const dataDir = resolve(String(options.dataDir || authService?.dataDir || process.env.IVYEA_OPS_DATA_DIR || join(process.cwd(), "data")));
   if (authService) runSettingsMigration({ dataDir });
+  const effectService = options.settingsEffectService || new SettingsEffectService({
+    dataDir,
+    adapters: options.settingsEffectAdapters,
+    fixtureOnly: options.settingsEffectFixtureOnly !== false,
+  });
+  const ownsEffectService = !options.settingsEffectService;
   const suppliedRuntime = options.runtime;
   const runtime = suppliedRuntime === false
     ? null
@@ -398,8 +406,9 @@ export function createServer(options = {}) {
         // Migrated local slices take precedence over the sidecar proxy. All
         // other API paths keep their existing compatibility boundary.
         if (authService && await authService.handle(request, response, pathname)) return;
-        if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, relayUrl })) return;
-        if (authService && await handleDataSourceRoute(request, response, pathname, { authService, dataDir, relayUrl })) return;
+        if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, effectService })) return;
+        if (authService && await handleBackupRoute(request, response, pathname, { authService, dataDir, backupDir: options.backupDir })) return;
+        if (authService && await handleDataSourceRoute(request, response, pathname, { authService, dataDir, effectService })) return;
         if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);
@@ -431,8 +440,9 @@ export function createServer(options = {}) {
   server.once("close", () => {
     runtime?.close();
     authService?.close();
+    if (ownsEffectService) effectService?.close();
   });
-  server.ivyeaConfig = { distDir, backendUrl, relayUrl, proxyTimeoutMs, dataDir, authService, runtime };
+  server.ivyeaConfig = { distDir, backendUrl, relayUrl, proxyTimeoutMs, dataDir, authService, runtime, effectService };
   return server;
 }
 
