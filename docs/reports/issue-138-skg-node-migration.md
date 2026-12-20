@@ -765,7 +765,9 @@ Phase 17 继续沿用同一 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` �
 
 ### Phase 17 提交与 PR 状态
 
-本节在本阶段 commit、同一 fork ref 同步和 PR readback 后补充本地/远端 SHA、PR 状态及 checks；不创建新 PR，不 force push，不把 `no checks reported` 写成 CI 通过。
+- Phase 17 implementation、tests 和文档的本地提交为 `68eaad0476a6a940679863febb36e6347ce7e80c`，位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；工作区在提交后保持 clean，未创建新的工作区、分支或 PR。
+- 普通 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`；没有 pull 或 force push。沿用既有 authenticated Git Database API fallback，以远端旧 head `ff59d8b48cbf87f564ef37db19c6e6b8b83c3be4` 为 parent、`force=false` 创建了同一 Phase 17 工作树的远端 implementation commit `8ae68f0374445ec53ab383c5c1bdf8962e41422b`，并回读 `refs/heads/kiki905436-gif/mullet` 为该 SHA。
+- API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`，当前 head SHA 为 `8ae68f0374445ec53ab383c5c1bdf8962e41422b`。`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过；没有创建重复 PR，完整 IvyeaAgent/全量 Node.js 迁移仍未完成。
 
 ## Phase 12 提交与 PR 状态
 
