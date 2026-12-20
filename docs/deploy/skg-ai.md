@@ -925,6 +925,16 @@ Feishu and SIF have status-only compatibility metadata. `GET /v1/config/feishu` 
 
 Phase 27 verification is offline/fixture-only: temporary data directories, local mock responses, localhost HTTP and isolated child processes with provider/MCP/network flags disabled. It does not start IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, a browser, shell or production service.
 
+## Phase 28 runtime lifecycle compatibility
+
+Phase 28 is an offline, fixture-verifiable runtime overlay on the existing Node service. It reuses `RuntimeStore`, `LiveStreamRegistry` and `RuntimeService`; it does not create a second persistence or streaming implementation. The health, `/v1/system/bootstrap` and `/v1/manifest` responses expose shared `runtime_compatibility` metadata with `complete=false`, `not_complete=true`, a fixture-only default provider boundary, the normalized event types, and explicit native/fixture-only/sidecar-required route families.
+
+The built-in FixtureProvider is deterministic and does not use a key or network. It is suitable for focused tests and controlled fixture deployments only. Chat stream normalization accepts IvyeaAgent-compatible `token` chunks and fixture `text` chunks, plus `vision_tier`, `tool_use`, `tool_result` and classified provider errors. Durable events are written before live notification, so `from` cursor replay, reconnect/resume, cross-process request recovery, cancellation, permission/question approval resume, messages-only rewind/branch, and MCP tool-loop idempotency/retry/audit can be verified without a real model. External providers and external MCP remain disabled unless separately and explicitly enabled, and an unavailable provider returns an honest 503.
+
+Keep `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated FastAPI sidecar for real IvyeaAgent transport, OAuth/subscription auth, model synchronization, service process control, PTY/CLI/media/desktop, remote knowledge, Feishu/SIF/Amazon/LingXing/ERP transports and all business writes. SellerSprite browser/API/storage/token access remains disabled, `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, and ERP listing evidence remains `candidate_only_preview`. This phase is not a complete IvyeaAgent or full Node migration; bootstrap and manifest must continue to report `complete=false`.
+
+Phase 28 verification uses temporary data directories, localhost HTTP and isolated child processes with `IVYEA_AGENT_EXTERNAL_ENABLED=0`, `IVYEA_MCP_EXTERNAL_ENABLED=0`, `SELLERSPRITE_BROWSER_ENABLED=false` and `LISTING_PUBLISH_EXECUTION_ENABLED=false`. It must not contact real agents, providers, MCP endpoints, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, browsers, shells or production services.
+
 ## Original deployment path
 
 ```bash

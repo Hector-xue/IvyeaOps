@@ -31,6 +31,97 @@ export const IVYEA_COMPAT_MAX_OWNER_BYTES = 64 * 1024 * 1024;
 export const IVYEA_COMPAT_MAX_TOTAL_BYTES = 512 * 1024 * 1024;
 export const IVYEA_COMPAT_MAX_OWNER_FILES = 100;
 
+const IVYEA_RUNTIME_EVENT_TYPES = Object.freeze([
+  "start", "live_begin", "token", "text", "meta", "vision_tier", "tool_call", "tool_use", "tool_result",
+  "permission_request", "question_request", "permission_resolved", "question_resolved", "audit", "final",
+  "error", "cancel_requested", "cancelled", "live_end", "branch_created", "injected",
+]);
+const IVYEA_RUNTIME_NATIVE_ROUTES = Object.freeze([
+  "/v1/chat", "/v1/chat/stream", "/v1/chat/sessions", "/v1/chat/sessions/:session_id", "/v1/chat/sessions/:session_id/live",
+  "/v1/chat/sessions/:session_id/checkpoint", "/v1/chat/permissions/pending", "/v1/chat/questions/pending", "/v1/chat/permission",
+  "/v1/chat/question", "/v1/chat/cancel", "/v1/chat/resume", "/v1/chat/inject", "/v1/chat/rewind", "/v1/chat/branch",
+  "/v1/model/providers", "/v1/model/providers/:provider_id/models", "/v1/model/status", "/v1/model/health", "/v1/model/configure (settings local; effects delegated by default)",
+  "/v1/retrieval/status|embeddings|search|sync", "/v1/knowledge/* (local parsed/governance subset)", "/v1/memory/* (local owner/session subset)",
+  "/v1/skills*", "/v1/files*", "/v1/system/service/status|health|config|logs",
+]);
+const IVYEA_RUNTIME_FIXTURE_ROUTES = Object.freeze([
+  "/v1/chat* (when the provider is the built-in fixture)", "/v1/mcp/tools|tools/call|rpc (registered fixture tools only)",
+  "/v1/retrieval/*", "/v1/knowledge/*", "/v1/memory/*", "/v1/skills*", "/v1/files*",
+]);
+const IVYEA_RUNTIME_SIDECAR_ROUTES = Object.freeze([
+  "/v1/auth/*", "/v1/config/feishu*|amazon*|sif*", "/v1/system/service/start|stop|restart|autostart",
+  "/v1/reports", "/v1/insight/jobs (real providers or without explicit fixtures)", "/v1/amazon|lingxing|erp real transports and writes",
+  "/api/ivyea-agent/* outside the explicit Node facade", "/v1/terminal/* PTY and child-process execution",
+]);
+
+export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = {}) {
+  const external = Boolean(externalProviderEnabled);
+  return {
+    api_version: IVYEA_COMPAT_API_VERSION,
+    runtime: "node-native",
+    complete: false,
+    not_complete: true,
+    provider_boundary: {
+      default: "fixture-only",
+      default_external_enabled: false,
+      external_enabled: external,
+      network: external,
+      explicit_opt_in_required: true,
+      real_ivyea_agent: false,
+    },
+    routes: {
+      native: [...IVYEA_RUNTIME_NATIVE_ROUTES],
+      fixture_only: [...IVYEA_RUNTIME_FIXTURE_ROUTES],
+      sidecar_required: [...IVYEA_RUNTIME_SIDECAR_ROUTES],
+    },
+    lifecycle: {
+      durable_store: "RuntimeStore",
+      live_stream: "LiveStreamRegistry plus durable event polling",
+      event_replay: "session/task sequence replay with cursor",
+      resume: "durable request recovery creates a new task lineage",
+      cancellation: "AbortSignal plus durable cancel_requested state",
+      interrupts: ["permission", "question"],
+      approval_resume: true,
+      rewind_branch: "messages_only; file and external side effects are not restored",
+      idempotency: "session plus tool plus arguments plus idempotency_key",
+      retry: "bounded fixture MCP retries for transient handler failures",
+      audit: true,
+      redaction: true,
+      owner_session_isolation: true,
+      event_types: [...IVYEA_RUNTIME_EVENT_TYPES],
+    },
+    capabilities: {
+      chat: true,
+      chat_stream: true,
+      sessions: true,
+      checkpoints: true,
+      cancel: true,
+      resume: true,
+      rewind: true,
+      branch: true,
+      permission_interrupts: true,
+      question_interrupts: true,
+      provider_event_normalization: true,
+      vision_tier_events: true,
+      mcp_tool_loop: true,
+      mcp_idempotency: true,
+      mcp_retry: true,
+      mcp_audit: true,
+      local_model_catalog: true,
+      local_retrieval: true,
+      local_knowledge: true,
+      local_memory: true,
+      fixture_files: true,
+      fixture_skills: true,
+      service_control: false,
+      auth_flows: false,
+      real_provider_transport: false,
+      external_mcp: false,
+      business_writes: false,
+    },
+  };
+}
+
 const FIXTURE_PATH = fileURLToPath(new URL("./fixtures/ivyea-agent-skills.json", import.meta.url));
 const SESSION_RE = /^(?:|[A-Za-z0-9_-]{1,160})$/;
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -617,6 +708,8 @@ export class IvyeaCompatibilityService {
 
   _capabilities() {
     return {
+      ...ivyeaRuntimeCompatibility().capabilities,
+      runtime_compatibility: true,
       system_bootstrap: true, manifest: true, skills_list: true, skills_search: true, skills_selection: true,
       skills_enable_disable: true, files_metadata: true, files_upload: true, files_import: true, files_download: true,
       files_read_text: true, files_parse_status: true, files_delete: true, files_cleanup: true,
@@ -653,6 +746,7 @@ export class IvyeaCompatibilityService {
   }
 
   _bootstrap() {
+    const runtimeCompatibility = ivyeaRuntimeCompatibility();
     const sidecar = [
       "ivyea_agent_oauth_and_subscription_auth", "real_ivyea_agent_provider_transport", "feishu_configure_and_actions",
       "amazon_configure_and_actions", "service_process_control", "skill_installation_and_untrusted_skill_execution",
@@ -665,6 +759,7 @@ export class IvyeaCompatibilityService {
       compatibility_version: IVYEA_COMPATIBILITY_VERSION, schema_version: IVYEA_COMPAT_SCHEMA_VERSION,
       supported_api_versions: [IVYEA_COMPAT_API_VERSION], complete: false, not_complete: true,
       provider: { mode: "fixture-only", source: "node_fixture", external_enabled: false, network: false },
+      runtime_compatibility: runtimeCompatibility,
       capabilities: this._capabilities(),
       settings_effects: settingsEffectCapabilities({ publicView: true }),
       delegation: { fastapi_sidecar: sidecar, status: "explicit" },
@@ -680,16 +775,20 @@ export class IvyeaCompatibilityService {
 
   _manifest() {
     const bootstrap = this._bootstrap();
+    const runtimeCompatibility = ivyeaRuntimeCompatibility();
     return {
       ok: true, name: "ivyea-agent-compat", id: "ivyea-ops-node-compat", version: IVYEA_COMPATIBILITY_VERSION,
       api_version: IVYEA_COMPAT_API_VERSION, schema_version: IVYEA_COMPAT_SCHEMA_VERSION,
       version_compatibility: { supported: [IVYEA_COMPAT_API_VERSION], compatible: true, complete: false },
       runtime: "node-native", provider: bootstrap.provider, capabilities: bootstrap.capabilities,
+      runtime_compatibility: runtimeCompatibility,
       settings_effects: bootstrap.settings_effects,
       routes: {
+        runtime_native: runtimeCompatibility.routes.native,
+        runtime_fixture_only: runtimeCompatibility.routes.fixture_only,
         native: ["/v1/system/bootstrap", "/v1/manifest", "/v1/skills", "/v1/files", "/v1/files/import", "/v1/console/sessions/:session_id/files", "/v1/console/files|import|metadata|text|raw", "/v1/console/workspaces (fixture-only)", "/v1/agent/files opaque aliases", "/v1/chat/sessions/:session_id/files", "/v1/media/*", "/v1/media/files/:id/process", "/v1/media/process/jobs|events|cancel|resume", "/v1/exports (csv/json/md/markdown/html)", "/v1/desktop/capabilities",  "/v1/desktop/status", "/v1/desktop/plan", "/v1/windows/* (status-only aliases)", "/v1/system/service/status"],
         fixture_readonly: ["/v1/business/capabilities", "/v1/lingxing/status|accounts|datasets|read/*|audit|dashboard|optimizer/runs|auto/config|auto/runs|help|review/providers|operate/op-types", "/v1/store/inventory|profit", "/v1/cockpit/promotions|ads|ads/hourly|status", "/v1/insight/kinds|options", ...(this.insightFixtureEnabled ? ["/v1/insight/jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.resultFixtureEnabled ? ["/v1/results|result-index|read|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.market ? ["/v1/market/research|pulse|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.playbook ? ["/v1/playbook/generate|jobs|events|cancel|resume|download (explicit fixture only)"] : []), ...(this.phase23FixtureCapabilities.home ? ["/v1/home/pulse|category|category-result|market-series|keyword-pulse (explicit fixture only)"] : []), "/v1/market/history", "/v1/playbook/history", "/v1/home/watch|watch-snapshots|alerts", "/v1/amazon/audit/runners|sources|list|:job_id", "/v1/amazon/listing/demo", "/v1/asin/:asin", "/v1/amazon/asin/inspect"],
-        sidecar_required: ["/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/config/sif*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)", "/v1/amazon/audit/start|clear-failed|:job_id/cancel|:job_id/download (write/download paths)"],
+        sidecar_required: [...runtimeCompatibility.routes.sidecar_required, "/v1/auth/*", "/v1/config/feishu*", "/v1/config/amazon*", "/v1/config/sif*", "/v1/media/video*", "/v1/exports (xlsx/pdf/pptx/psd/deliverable/brief)", "/v1/system/service/start", "/v1/system/service/stop", "/v1/system/service/autostart", "/api/settings/effects (real side effects)", "/v1/reports", "/v1/results|result-index|read|events|cancel|resume|download (without explicit resultFixtures; Office/PDF formats remain delegated)", "/v1/insight/jobs (real providers or without explicit insightFixtures)", "/v1/market/research", "/v1/playbook/generate", "/v1/home/pulse|category|category-result|market-series|keyword-pulse (without explicit fixtures)", "/v1/amazon/audit/start|clear-failed|:job_id/cancel|:job_id/download (write/download paths)"],
       },
       delegation: bootstrap.delegation, safety: bootstrap.safety, complete: false, not_complete: true,
     };

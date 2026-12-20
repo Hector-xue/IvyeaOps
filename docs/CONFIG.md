@@ -546,6 +546,16 @@ Phase 25 的文件处理是显式 fixture/local slice，不新增环境变量，
 
 Phase 25 不接管 IvyeaAgent console files、真实 `/v1/files/*` 语义、广告审计 upload/start/download、视频 ffmpeg/frame/transcript、真实 report/provider/export、Feishu/SIF、Amazon/LingXing/ERP、SellerSprite、Listing publish、CLI/PTY、desktop 或其它外部 transport；这些继续由 FastAPI sidecar 或明确 `unsupported`/`503 sidecar_required` 负责。默认 `SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`，ERP listing evidence 仍只允许 `candidate_only_preview`；Bootstrap/manifest 的 `complete=false` 不变。
 
+## Node Phase 28 runtime lifecycle compatibility 与 fixture 边界
+
+Phase 28 不新增第二套 runtime/store/stream abstraction。Node 继续复用 `RuntimeStore` 的 `IVYEA_OPS_DATA_DIR/ivyea_runtime.sqlite3`、`LiveStreamRegistry` 的内存 live stream 和 `RuntimeService` 的 durable event polling。`/v1/health`、`/v1/system/bootstrap`、`/v1/manifest` 都返回共享 `runtime_compatibility` metadata，其中 `complete=false`、`not_complete=true`、`provider_boundary.default=fixture-only`、`default_external_enabled=false` 和 `real_ivyea_agent=false` 是固定安全状态；manifest 同时列出 runtime-native、fixture-only 和 sidecar-required route families。
+
+fixture provider 只生成确定性本地响应，不读模型 key、不访问网络。`IVYEA_AGENT_EXTERNAL_ENABLED` 仍默认关闭，`IVYEA_MCP_EXTERNAL_ENABLED` 仍默认关闭；没有显式可用 provider 时 `/v1/chat` 和 `/v1/chat/stream` 返回 503，而不是伪造答案。Phase 28 的 fixture success tests 注入内存 `FixtureProvider` 或 deterministic available provider，不能把该注入误当成生产 provider 配置。MCP tool-loop 只允许注册的 fixture/read-safe handlers，保留 owner/session isolation、approval、bounded retry、idempotency、timeout/cancel、redacted `tool_use`/`tool_result`/audit 和 checkpoint。
+
+Runtime SSE 事件至少覆盖 `start`、`live_begin`、`token`、`text`、`meta`、`vision_tier`、`tool_call`、`tool_use`、`tool_result`、`permission_request`、`question_request`、resolved、`audit`、`final`、`error`、`cancel_requested`、`cancelled` 和 `live_end`。事件先写入 durable store，再由 live registry 通知订阅者；断线可按 session/task sequence cursor replay，进程重启从 durable events 恢复。`permission`/`question` response 必须匹配 owner/session 和 pending interrupt；rewind/branch 只复制 messages，明确不恢复文件或外部 side effects。
+
+Phase 28 仍不接管真实 IvyeaAgent bridge、OAuth/subscription auth、model synchronization、remote knowledge/retrieval、service process control、PTY/CLI/media/desktop、Feishu/SIF/Amazon/LingXing/ERP real transports、SellerSprite API/browser/storage/token 或 Listing publish。部署仍须保留 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent 兼容依赖和 authenticated `IVYEA_OPS_BACKEND_URL` sidecar；`SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false` 和 ERP `candidate_only_preview` 不变。
+
 ## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
 
 Phase 27 沿用既有 `BusinessReadonlyAdapter`、`FixtureReadonlyTransport` 和 `/v1` route registry，不创建第二套 transport、job/result/store 或生产 API client。只有 `createServer` / `RuntimeService` 显式注入 `businessFixtures`，或注入 `fixture=true` 且实现 `read()` 的 mock transport，Node 才会在本地处理新增业务只读契约；环境变量不会把真实 Amazon、领星、ERP、IvyeaAgent、Feishu、SIF、MCP 或 provider transport 打开。

@@ -65,7 +65,7 @@ import {
 } from "./sellersprite-browser.mjs";
 import { ListingReadonly } from "./listing-readonly.mjs";
 import { SettingsEffectService } from "./settings-side-effects.mjs";
-import { CompatibilityError, IvyeaCompatibilityService } from "./ivyea-compat.mjs";
+import { CompatibilityError, IvyeaCompatibilityService, ivyeaRuntimeCompatibility } from "./ivyea-compat.mjs";
 import { MediaExportError, MediaExportService, MAX_MEDIA_REQUEST_BYTES, MEDIA_PROCESS_RUN_KIND, parseMediaUpload, mediaScope } from "./media-exports.mjs";
 import { DesktopCompatibilityService, desktopRoute } from "./desktop-compat.mjs";
 import { InsightFixtureError, InsightFixtureService } from "./insight-fixtures.mjs";
@@ -283,11 +283,15 @@ function completionText(completion) {
 
 function completionMeta(completion, model) {
   const value = safeJson(completion, {});
-  return {
+  const metadata = {
     usage: safeJson(value.usage, {}),
     finish_reason: String(value.finish_reason || ""),
     model: String(value.model || model || ""),
   };
+  if (value.vision_tier && typeof value.vision_tier === "object" && !Array.isArray(value.vision_tier)) {
+    metadata.vision_tier = redactValue(value.vision_tier);
+  }
+  return metadata;
 }
 
 function messagesForProvider(store, sessionId, system, message, context = "") {
@@ -502,14 +506,17 @@ export class RuntimeService {
 
   health() {
     const provider = publicProviderHealth(this.provider);
+    const runtimeCompatibility = ivyeaRuntimeCompatibility({ externalProviderEnabled: provider.external_enabled });
     return {
       status: provider.available ? "ok" : "unavailable",
       runtime: "node-native",
       provider,
+      compatibility: runtimeCompatibility,
       configured: provider.configured,
       available: provider.available,
       model: provider.model ? { provider: provider.provider, model: provider.model } : null,
       capabilities: {
+        ...runtimeCompatibility.capabilities,
         chat: true,
         stream: true,
         sessions: true,
@@ -568,6 +575,7 @@ export class RuntimeService {
         settings_effects_schema_version: Number(this.effectService.capabilities?.().schema_version || 2),
       },
       boundaries: {
+        runtime_compatibility: runtimeCompatibility,
         process_restart_live_tasks: "recoverable_from_durable_request",
         production_mcp_commands: "disabled",
         business_tools: "fastapi_sidecar",
@@ -1431,6 +1439,7 @@ export class RuntimeService {
     const turnId = task.turnId;
     let text = "";
     let completion = {};
+    let visionTier = null;
     let terminal = "error";
     const setSessionStatus = (status) => {
       if (persisted || temporary) this.store.setSessionStatus(sessionId, status);
@@ -1474,9 +1483,12 @@ export class RuntimeService {
         });
         return;
       }
-      if (chunk?.type === "token" && chunk.text) {
-        text += String(chunk.text);
-        publish("token", { text: String(chunk.text) });
+      if ((chunk?.type === "token" || chunk?.type === "text") && chunk.text) {
+        const value = String(chunk.text);
+        text += value;
+        // IvyeaAgent calls this event `token`; fixture adapters may use the more
+        // descriptive `text`. Preserve both wire shapes without duplicating text.
+        publish(chunk.type === "text" ? "text" : "token", { text: value });
       } else if (chunk?.type === "completion") {
         completion = chunk.completion || {};
         if (!text) text = completionText(completion);
@@ -1490,8 +1502,33 @@ export class RuntimeService {
         if (Array.isArray(chunk.tool_calls) && chunk.tool_calls.length) {
           publish("tool_call", { tool_calls: chunk.tool_calls.map((call, index) => ({ id: this._toolId(call, index), name: String(call?.name || ""), type: String(call?.type || "function"), argument_keys: typeof call?.arguments === "string" ? [] : Object.keys(safeJson(call?.arguments, {})).slice(0, 50), input_redacted: true })), state: "requested" });
         }
+      } else if (chunk?.type === "vision_tier") {
+        const tier = safeJson(chunk.data || chunk.vision_tier || chunk, {});
+        visionTier = tier;
+        completion = { ...completion, vision_tier: tier };
+        publish("vision_tier", redactValue(tier));
+      } else if (chunk?.type === "tool_use") {
+        const call = chunk.call || chunk.tool_call || chunk;
+        const toolCall = {
+          id: this._toolId(call, 0),
+          name: String(call?.name || call?.tool || ""),
+          type: String(call?.type || "function"),
+          arguments: typeof call?.arguments === "string" ? call.arguments : JSON.stringify(call?.arguments || call?.input || {}),
+        };
+        completion = { ...completion, tool_calls: [toolCall], finish_reason: "tool_calls" };
+        publish("tool_call", { tool_calls: [{ id: toolCall.id, name: toolCall.name, state: "requested" }], state: "requested" });
+      } else if (chunk?.type === "tool_result") {
+        publish("tool_result", {
+          tool_id: String(chunk.tool_id || chunk.tool_use_id || chunk.id || "").slice(0, 160),
+          name: String(chunk.name || chunk.tool || "").slice(0, 160),
+          ok: !Boolean(chunk.is_error || chunk.error),
+          result: redactValue(chunk.result ?? chunk.content ?? {}),
+        });
       } else if (chunk?.type === "error") {
-        throw new ProviderError("provider stream returned an error", { code: "provider_protocol_error", status: 502 });
+        const source = safeJson(chunk.error || chunk.data || chunk, {});
+        const code = String(source.code || chunk.code || "provider_protocol_error").replace(/[^a-z0-9_.-]/gi, "_").slice(0, 80) || "provider_protocol_error";
+        const status = Number.isInteger(Number(source.status || chunk.status)) ? Number(source.status || chunk.status) : 502;
+        throw new ProviderError("provider stream returned an error", { code, status: status >= 400 && status < 600 ? status : 502 });
       }
     };
     try {
@@ -1559,6 +1596,7 @@ export class RuntimeService {
       if (this.closed || signal.aborted) throw Object.assign(new Error("runtime closed"), { name: "AbortError" });
 
       let checkpoint = null;
+      if (visionTier) completion = { ...completion, vision_tier: visionTier };
       const metadata = completionMeta(completion, providerHealth.model);
       if (persisted) {
         const assistant = this.store.addMessage(sessionId, {

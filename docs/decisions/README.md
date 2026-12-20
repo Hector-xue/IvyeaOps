@@ -135,6 +135,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0114](./0114-node-phase-twenty-five-file-processing-boundary.md) | Node Phase 25 bounded opaque-file processing、durable lifecycle 与 Office/PDF/media sidecar boundary | 2026-12-20 |
 | [0115](./0115-node-phase-twenty-six-console-agent-file-lifecycle-boundary.md) | Node Phase 26 console/agent opaque-file lifecycle、scope/security/backup 与 parser sidecar boundary | 2026-12-20 |
 | [0116](./0116-node-phase-twenty-seven-business-read-contract-boundary.md) | Node Phase 27 LingXing/Amazon fixture-only business reads、Feishu/SIF status-only 与业务写入 fail-closed 边界 | 2026-12-20 |
+| [0117](./0117-node-phase-twenty-eight-runtime-lifecycle-compatibility.md) | Node Phase 28 IvyeaAgent v1 runtime lifecycle、durable SSE/tool-loop 与 fixture-only sidecar boundary | 2026-12-20 |
 
 ## 模板
 

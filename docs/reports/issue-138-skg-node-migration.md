@@ -1216,6 +1216,59 @@ The Phase 26 implementation commit `309eaff` was synchronized to the existing `k
 5. **前端依赖审计仍有 27 项报告。** 迁移没有改变依赖版本；后续应单独安排依赖升级和完整前端回归。
 6. **sidecar 网络和安全必须由部署方配置。** `IVYEA_OPS_BACKEND_URL` 不带凭据，代理会转发 Cookie/Authorization；应使用私有网络、HTTPS（如跨主机）和 FastAPI 原有 CSRF/权限配置，不能把 sidecar 直接暴露到公网。
 
+## Phase 28 runtime lifecycle compatibility, stream normalization and durable tool-loop
+
+Phase 28 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, the existing `kiki905436-gif/mullet` branch and PR #187. No workspace, branch or PR was created. The Phase 27 implementation, Python IvyeaAgent bridge/backend/router consumers, current runtime/store/stream/provider contracts and existing negative tests were rechecked before editing. The source checkout `/Users/lijiashuo/projects/IvyeaOps` remained clean on `main`, and Dockerfile.fastapi, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the FastAPI sidecar path were preserved.
+
+### Phase 28 implementation
+
+- `node/runtime.mjs` reuses `RuntimeStore`, `LiveStreamRegistry` and `RuntimeService` and adds provider chunk normalization for IvyeaAgent-compatible `token`, fixture `text`, `vision_tier`, `tool_use`, `tool_result` and classified `error` chunks. Text is appended once, vision metadata is redacted and persisted in assistant/checkpoint metadata, tool lifecycle events remain on the existing durable rail, and provider error codes/statuses are normalized without exposing upstream bodies.
+- `node/ivyea-compat.mjs` adds shared `ivyeaRuntimeCompatibility` metadata. Health, bootstrap and manifest now expose API/runtime/provider boundary, event types, durable lifecycle, replay/resume, interrupt, idempotency/retry, audit/redaction, owner/session isolation, native routes, fixture-only routes and sidecar-required routes while retaining `complete=false` and `not_complete=true`.
+- `node/phase28.test.mjs` adds four HTTP-focused tests for the real RuntimeService wrapper: fixture v1 surface, event normalization and vision persistence, MCP tool-loop retry/idempotency/audit/redaction, permission/question approval resume, owner isolation, rewind/branch, cancellation and provider protocol errors.
+- `node/phase28-process-probe.mjs` starts three isolated child-process roles. A run process writes a fixture chat/stream to a temporary durable store, a fresh replay process reads the same session from `live?from=0`, and an isolated data directory confirms that sessions do not cross roots. External provider/MCP, SellerSprite browser and Listing publish flags are explicitly disabled.
+- `package.json` registers Phase 28 in `lint`, `test`, `test:process` and `test:phase28`; no second persistence, stream, provider or business transport abstraction was introduced.
+
+### Phase 28 compatibility matrix
+
+| Surface | Phase 28 status | Contract and boundary |
+|---|---|---|
+| `/v1/health`, `/v1/system/bootstrap`, `/v1/manifest` | `native` metadata | Shared `runtime_compatibility` declares `complete=false`, fixture-only default, event types, lifecycle capabilities and native/fixture/sidecar route families. |
+| `/v1/chat` and `/v1/chat/stream` with FixtureProvider | `fixture-only` native | Deterministic offline provider; token/text/vision/tool/error chunk normalization, durable messages/checkpoints/tasks and named SSE events. No real model or network. |
+| Sessions, checkpoints, live replay/resume and recovery | `native` bounded | Existing RuntimeStore/LiveStreamRegistry lifecycle, cursor replay from durable events, request recovery lineage and owner/session scope are reused. |
+| Permission/question interrupt and cancel | `native` bounded | Durable pending/resolved states, owner/session validation, approval resume on the same turn, AbortSignal and cancel_requested/cancelled events. |
+| MCP tool-loop | `fixture-only` native | Registered fixture handlers only; bounded retry, idempotency key replay, redacted tool events, audit and checkpoint. External MCP and business writes remain disabled. |
+| Rewind/branch | `native` messages-only | Existing branch lineage is preserved; files, listing, ERP and external side effects are explicitly not restored. |
+| Skills, model catalog, local retrieval/knowledge/memory and opaque files | `native`/`fixture-only` existing slices | Phase 28 consumes prior bounded facades and does not claim remote IvyeaAgent parity. |
+| Auth/OAuth, service control, remote knowledge, real providers/MCP, business transports/writes, CLI/PTY/media/desktop | `delegated` / `unsupported` / `fail-closed` | FastAPI sidecar or explicit error boundary remains required; no production side effect is enabled. |
+| SellerSprite and Listing | `disabled` / `candidate_only_preview` | No Cookie/localStorage/sessionStorage/token/API proxy; `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`. |
+
+### Phase 28 event and lifecycle contract
+
+The normalized event set is `start`, `live_begin`, `token`, `text`, `meta`, `vision_tier`, `tool_call`, `tool_use`, `tool_result`, `permission_request`, `question_request`, `permission_resolved`, `question_resolved`, `audit`, `final`, `error`, `cancel_requested`, `cancelled`, `live_end`, `branch_created` and `injected`. Durable RuntimeStore events are the replay source; the in-memory live registry only accelerates connected subscribers. Tool calls and results are redacted before event/checkpoint/audit persistence, retries are bounded and idempotent, and owner/session scope is checked on every read and interrupt response. A provider error never creates a synthetic `final`; cancellation and timeout remain terminal durable states.
+
+### Phase 28 verification
+
+All Phase 28 focused and process checks use temporary data directories, localhost HTTP, deterministic fixture providers/handlers and isolated child processes. No real IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, external MCP, SellerSprite, browser, shell, desktop service or production endpoint was contacted.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase28` | Passed; focused `4/4`, followed by `phase28-process-probe: passed; fixture lifecycle replayed across a fresh process and isolated dataDir remained empty`. |
+| `pnpm test` | Passed; full Node suite `155/155`, with no failures, skips or cancellations. |
+| `pnpm run test:process` | Passed; all registered runtime/knowledge/MCP/business/Phase 12-28 isolated process probes passed. |
+| `pnpm run lint` | Passed; all registered Node `--check` syntax checks, including Phase 28 files, passed. |
+| `pnpm run typecheck` | Passed after the build's clean `client/npm ci` restored missing local TypeScript libraries; the earlier attempt failed only because this workspace lacked `client/node_modules/typescript/lib` and two implicit type-library directories. |
+| `pnpm build` | Passed; Vite production build completed. Existing npm unknown-config warnings, stale Browserslist data, dynamic/static import warnings, chunks over 500 kB and dependency audit `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`) remain. |
+| `python3 -m compileall -q server` | Passed. |
+| `git diff --check` | Passed before documentation edits; it will be rerun after the final report/commit. |
+| `localhost health/bootstrap/manifest/process probes` | Passed through the Phase 28 focused/probe suite and three-process probe; compatibility metadata, event replay, isolation and fail-closed flags were checked. |
+| `python3 -m pytest`, Docker, browser E2E and GitHub checks | Environment-limited checks remain to be rerun/read back and will be recorded with their exact errors; no success is claimed here. |
+
+### Phase 28 limitations and safety state
+
+The fixture provider and injected MCP handlers are verification seams, not production configuration. External provider/MCP flags stay disabled by default; the Node process does not read provider credentials for fixture success, call real IvyeaAgent/Hermes/DeepSeek/OpenAI, start shells or service processes, access SellerSprite browser storage or tokens, call Listing publish, or write Amazon/LingXing/ERP/Feishu/SIF data. Real auth/OAuth, model/provider synchronization, remote retrieval/knowledge, service control, terminal/PTY/CLI, media/video, reports and remaining REST/SSE/WebSocket paths retain explicit sidecar/delegation metadata. Issue 138 remains not Done; `complete=false` and `not_complete=true` are required until those boundaries have equivalent verified Node implementations.
+
+The final PR #187 remote head/tree/status/checks readback, local commit and Git Database synchronization details will be appended after the documentation commit. No pull, force-push, new branch or new PR is permitted.
+
 ## Phase 27 bounded business-read contracts, Feishu/SIF status and negative boundaries
 
 Phase 27 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, the existing `kiki905436-gif/mullet` branch, and PR #187. No workspace, branch, or PR was created. Before editing, the Phase 26 source, worktree, Python route consumers, focused tests, migration report, and PR metadata were rechecked: local `HEAD` was `9296be6` (`docs: record phase 26 sync readback`), the source checkout `/Users/lijiashuo/projects/IvyeaOps` stayed clean on `main`, and PR #187 was `OPEN`, base `main`, head `kiki905436-gif/mullet`, head repository `kiki905436-gif/IvyeaOps`, remote head `f7935390ae774976b61966b398ef99e2cb338fe2`, `MERGEABLE` with `UNSTABLE` merge state and no reported checks. Existing user changes and the FastAPI sidecar path were preserved.
