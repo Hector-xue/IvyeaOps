@@ -657,9 +657,11 @@ Phase 14 继续沿用本报告开头的 `mullet` 工作区、`kiki905436-gif/mul
   已清洁。正常 `git push fork kiki905436-gif/mullet` 因远端历史分叉被 non-fast-forward 拒绝，
   没有 pull、force push 或创建新分支。
 - 沿用同一 fork 的 authenticated Git Database API，以远端旧 head
-  `c6ec31129e5a6a8f3a6f1e7a056fb476404b874b` 为 parent 创建并更新同一 ref；远端 Phase 14
-  head 为 `a45878d25785361f6b25407cde64d892f95cd63f`，tree 为
-  `8c560f28b7892d8dad6770747aec96b55665b124`，与本地 Phase 14 commit tree 一致。
+  `c6ec31129e5a6a8f3a6f1e7a056fb476404b874b` 为 parent 创建并更新同一 ref；Phase 14
+  implementation head 为 `a45878d25785361f6b25407cde64d892f95cd63f`，tree 为
+  `8c560f28b7892d8dad6770747aec96b55665b124`，与本地 Phase 14 implementation tree 一致。
+  随后把本报告的 submission status 文档提交同步到同一 ref，最终远端 PR head 为
+  `530da010a575be4de1e13f7b34785115cc94c5b1`，最终 tree 与本地工作树一致。
 - PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head
   `kiki905436-gif/mullet`，没有创建重复 PR；`gh pr checks 187` 返回 `no checks reported`，
   因此不记为 CI 通过。远端提交和本地验证均只覆盖 Phase 14 的 Node 原生切片，剩余 FastAPI
