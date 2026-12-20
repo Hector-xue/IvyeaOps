@@ -24,6 +24,13 @@ import {
   memoryStorageOwner,
 } from "./knowledge-native.mjs";
 import { LiveStreamRegistry } from "./runtime-stream.mjs";
+import {
+  BackgroundJobService,
+  BackgroundJobStoreError,
+  TERMINAL_JOB_STATUSES,
+  automationScopeMatches,
+  jobScopeMatches,
+} from "./runtime-jobs.mjs";
 import { blockedBusinessRoute, runtimeSafety } from "./runtime-safety.mjs";
 import { BusinessStore, BusinessStoreError, BusinessStoreCorruptionError, BusinessStoreSchemaError } from "./business-store.mjs";
 import {
@@ -361,7 +368,7 @@ function validateChatAttachments(body) {
 }
 
 export class RuntimeService {
-  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService } = {}) {
+  constructor({ dataDir, authService = null, provider, fetchImpl, env, settings, store, mcpRegistry, mcpTools, mcpSidecarTools, live, leaseMs, businessStore, listingFixtures, businessFixtures, businessTransport, businessReadonlyOptions, effectService, jobs, jobOptions } = {}) {
     this.dataDir = dataDir;
     this.authService = authService;
     this.settings = settings;
@@ -376,6 +383,9 @@ export class RuntimeService {
     this.nativeKnowledge = new NativeKnowledgeService({ dataDir, store: this.knowledge });
     this.mcp = mcpRegistry || createRuntimeMcpRegistry({ dataDir, tools: mcpTools || [], sidecarTools: mcpSidecarTools || [] });
     this.businessStore = businessStore || new BusinessStore({ dataDir });
+    const jobEnv = env || process.env;
+    const externalJobsEnabled = ["1", "true", "yes", "on"].includes(String(jobEnv?.IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED || "").toLowerCase());
+    this.jobs = jobs || new BackgroundJobService({ dataDir, externalEnabled: externalJobsEnabled, ...(jobOptions || {}) });
     this.businessReadonly = new BusinessReadonlyAdapter({
       ...(businessReadonlyOptions || {}),
       fixtures: businessFixtures,
@@ -435,6 +445,7 @@ export class RuntimeService {
     for (const waiter of this.waiters.values()) waiter.resolve({ choice: "abort", reason: "runtime_closed" });
     this.waiters.clear();
     this.live.close();
+    this.jobs?.close?.();
     this.store.close();
     this.nativeKnowledge.close();
     this.knowledge.close();
@@ -465,6 +476,9 @@ export class RuntimeService {
         mcp_discovery: true,
         mcp_tool_loop: true,
         mcp_transport: true,
+        background_jobs: true,
+        automation_triggers: true,
+        progress_sse: true,
         mcp_protocol_version: "2025-06-18",
         mcp_external: this.mcpTransports?.externalEnabled === true,
         business_readonly: true,
@@ -492,6 +506,14 @@ export class RuntimeService {
           semantic_search: "node-local deterministic embedding fixture",
           vector_index: "node-sqlite-json vectors",
           external_embeddings: "disabled by default",
+        },
+        background_jobs: {
+          fixture_only: !this.jobs.externalEnabled,
+          external_enabled: this.jobs.externalEnabled,
+          store: "background_jobs.sqlite3",
+          statuses: ["queued", "running", "succeeded", "failed", "cancelled", "timed_out", "skipped", "orphaned", "delegated"],
+          sidecar_routes: ["/api/automation", "/api/schedules", "/api/insight"],
+          child_process: "disabled",
         },
         unmigrated: [
           "/api/ivyea-agent/* outside the explicit /v1 Node facade",
@@ -1806,6 +1828,221 @@ export class RuntimeService {
     return true;
   }
 
+  _jobScope(principal) {
+    return { owner: principalOwner(principal), tenantId: principalTenant(principal), admin: isAdmin(principal) };
+  }
+
+  _jobSession(body, principal) {
+    const requested = String(body?.session_id || "").trim();
+    if (!requested) return "";
+    if (!SESSION_RE.test(requested)) throw new RuntimeHttpError(422, "invalid session_id", "invalid_session_id");
+    const existing = this.store.getSession(requested);
+    if (existing) this._assertAccess(requested, principal);
+    return requested;
+  }
+
+  _assertJobAccess(run, principal) {
+    if (!run || !jobScopeMatches(run, this._jobScope(principal))) {
+      throw new RuntimeHttpError(404, "job not found", "job_not_found");
+    }
+    return run;
+  }
+
+  _assertAutomationAccess(definition, principal) {
+    if (!definition || !automationScopeMatches(definition, this._jobScope(principal))) {
+      throw new RuntimeHttpError(404, "automation not found", "automation_not_found");
+    }
+    return definition;
+  }
+
+  _jobIdFromPath(value, label = "job id") {
+    let decoded;
+    try { decoded = decodeURIComponent(String(value || "")); } catch { throw new RuntimeHttpError(400, `invalid ${label}`, "invalid_path"); }
+    if (!/^[A-Za-z0-9_-]{1,160}$/.test(decoded)) throw new RuntimeHttpError(400, `invalid ${label}`, "invalid_path");
+    return decoded;
+  }
+
+  _jobCreateOptions(body, principal, request) {
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const sessionId = this._jobSession(body, principal);
+    const kind = String(body.kind || "").trim();
+    if (!kind) throw new RuntimeHttpError(422, "kind is required", "invalid_job_kind");
+    const payload = safeJson(body.payload, {});
+    const idempotencyKey = String(body.idempotency_key || request.headers["idempotency-key"] || "").trim();
+    return {
+      owner: principalOwner(principal),
+      tenantId: principalTenant(principal),
+      sessionId,
+      kind,
+      payload,
+      trigger: typeof body.trigger === "string" ? body.trigger : String(body.trigger?.type || "manual"),
+      idempotencyKey,
+      maxAttempts: body.max_attempts,
+      retriable: body.retriable === true,
+      retryBackoffMs: body.retry_backoff_ms,
+      timeoutMs: body.timeout_ms,
+      parentRunId: body.parent_run_id,
+    };
+  }
+
+  async _jobsCollection(request, response, principal) {
+    if (request.method === "GET") {
+      const url = new URL(request.url || "/v1/jobs", "http://ivyea-ops.local");
+      const scope = this._jobScope(principal);
+      const runs = this.jobs.listRuns({
+        owner: scope.admin ? String(url.searchParams.get("owner") || "") : scope.owner,
+        tenantId: scope.tenantId,
+        sessionId: String(url.searchParams.get("session_id") || ""),
+        status: String(url.searchParams.get("status") || ""),
+        limit: Number(url.searchParams.get("limit") || 100),
+      });
+      writeJson(response, 200, { ok: true, runtime: "node-native", runs, jobs: runs, owner_scoped: !scope.admin });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, POST" });
+      return true;
+    }
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    if (body.automation_id) {
+      const definition = this._assertAutomationAccess(this.jobs.getDefinition(this._jobIdFromPath(body.automation_id, "automation id")), principal);
+      const created = this.jobs.triggerAutomation(definition.id, {
+        trigger: typeof body.trigger === "string" ? body.trigger : String(body.trigger?.type || "manual"),
+        payload: safeJson(body.payload, {}),
+        idempotencyKey: String(body.idempotency_key || request.headers["idempotency-key"] || "").trim(),
+      });
+      writeJson(response, 202, { ok: true, runtime: "node-native", run: created.run, replayed: Boolean(created.replayed) });
+      return true;
+    }
+    const created = this.jobs.createRun(this._jobCreateOptions(body, principal, request));
+    writeJson(response, 202, { ok: true, runtime: "node-native", run: created.run, replayed: Boolean(created.replayed) });
+    return true;
+  }
+
+  async _jobRoute(request, response, principal, id, suffix = "") {
+    const runId = this._jobIdFromPath(id);
+    const run = this._assertJobAccess(this.jobs.getRun(runId), principal);
+    if (suffix === "events") {
+      if (request.method !== "GET") throw new RuntimeHttpError(405, "Method Not Allowed", "method_not_allowed");
+      const url = new URL(request.url || "/v1/jobs", "http://ivyea-ops.local");
+      this.jobs.subscribe(runId, response, { from: Number(url.searchParams.get("from") || 0) });
+      return true;
+    }
+    if (request.method === "GET" && !suffix) {
+      writeJson(response, 200, { ok: true, runtime: "node-native", run, events: this.jobs.listEvents(runId, { limit: 2000 }) });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, POST" });
+      return true;
+    }
+    if (suffix === "cancel") {
+      const result = this.jobs.cancelRun(runId, "api_cancel");
+      writeJson(response, 200, { ok: true, runtime: "node-native", run: result });
+      return true;
+    }
+    if (suffix === "resume") {
+      const result = this.jobs.resumeRun(runId);
+      writeJson(response, 200, { ok: true, runtime: "node-native", run: result });
+      return true;
+    }
+    throw new RuntimeHttpError(404, "job route not found", "job_route_not_found");
+  }
+
+  async _automationsCollection(request, response, principal) {
+    const scope = this._jobScope(principal);
+    if (request.method === "GET") {
+      const definitions = this.jobs.listDefinitions({ owner: scope.admin ? "" : scope.owner, tenantId: scope.tenantId, limit: 500 });
+      writeJson(response, 200, { ok: true, runtime: "node-native", automations: definitions, definitions });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, POST" });
+      return true;
+    }
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const kind = String(body.kind || "").trim();
+    if (!kind) throw new RuntimeHttpError(422, "kind is required", "invalid_job_kind");
+    const trigger = body.trigger || (body.cron ? { type: "cron", cron: body.cron } : { type: "manual" });
+    const definition = this.jobs.createDefinition({
+      owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId: this._jobSession(body, principal),
+      name: String(body.name || kind), kind, payload: safeJson(body.payload, {}), trigger, enabled: body.enabled !== false,
+      concurrencyPolicy: body.concurrency_policy || body.concurrencyPolicy, maxConcurrent: body.max_concurrent || body.maxConcurrent,
+      maxAttempts: body.max_attempts || body.maxAttempts, retriable: body.retriable === true,
+      retryBackoffMs: body.retry_backoff_ms || body.retryBackoffMs, timeoutMs: body.timeout_ms || body.timeoutMs,
+      retentionMs: body.retention_ms || body.retentionMs, idempotencyKey: body.idempotency_key,
+      approvalRequired: body.approval_required === true, policy: safeJson(body.policy, {}),
+    });
+    writeJson(response, 201, { ok: true, runtime: "node-native", automation: definition, definition });
+    return true;
+  }
+
+  async _automationRoute(request, response, principal, id, suffix = "") {
+    const definitionId = this._jobIdFromPath(id, "automation id");
+    const definition = this._assertAutomationAccess(this.jobs.getDefinition(definitionId), principal);
+    if (request.method === "GET" && !suffix) {
+      writeJson(response, 200, { ok: true, runtime: "node-native", automation: definition, definition, runs: this.jobs.listRuns({ definitionId, limit: 100 }) });
+      return true;
+    }
+    if (request.method === "GET" && suffix === "runs") {
+      writeJson(response, 200, { ok: true, runtime: "node-native", runs: this.jobs.listRuns({ definitionId, limit: 100 }) });
+      return true;
+    }
+    if (request.method === "PATCH" && !suffix) {
+      const body = await readJson(request);
+      const updated = this.jobs.updateDefinition(definitionId, {
+        name: body.name, payload: body.payload, trigger: body.trigger, enabled: body.enabled,
+        status: body.status, concurrencyPolicy: body.concurrency_policy || body.concurrencyPolicy,
+        maxConcurrent: body.max_concurrent || body.maxConcurrent, maxAttempts: body.max_attempts || body.maxAttempts,
+        retriable: body.retriable, retryBackoffMs: body.retry_backoff_ms || body.retryBackoffMs,
+        timeoutMs: body.timeout_ms || body.timeoutMs, retentionMs: body.retention_ms || body.retentionMs,
+      });
+      writeJson(response, 200, { ok: true, runtime: "node-native", automation: updated, definition: updated });
+      return true;
+    }
+    if (request.method === "DELETE" && !suffix) {
+      writeJson(response, 200, { ok: this.jobs.deleteDefinition(definitionId), runtime: "node-native" });
+      return true;
+    }
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "GET, PATCH, POST, DELETE" });
+      return true;
+    }
+    if (["enable", "disable", "pause", "resume"].includes(suffix)) {
+      const updated = suffix === "disable" || suffix === "pause" ? this.jobs.pauseAutomation(definitionId) : this.jobs.resumeAutomation(definitionId);
+      writeJson(response, 200, { ok: true, runtime: "node-native", automation: updated, definition: updated });
+      return true;
+    }
+    if (suffix === "run" || suffix === "trigger") {
+      const body = await readJson(request);
+      const created = this.jobs.triggerAutomation(definitionId, {
+        trigger: typeof body?.trigger === "string" ? body.trigger : String(body?.trigger?.type || "manual"),
+        payload: safeJson(body?.payload, {}),
+        idempotencyKey: String(body?.idempotency_key || request.headers["idempotency-key"] || "").trim(),
+      });
+      writeJson(response, 202, { ok: true, runtime: "node-native", run: created.run, replayed: Boolean(created.replayed) });
+      return true;
+    }
+    throw new RuntimeHttpError(404, "automation route not found", "automation_route_not_found");
+  }
+
+  async _delegatedReportRoute(request, response, principal, pathname) {
+    if (request.method !== "POST") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed", runtime: "node-native" }, { allow: "POST" });
+      return true;
+    }
+    const body = await readJson(request);
+    if (!isPlainObject(body)) throw new RuntimeHttpError(422, "request body must be an object", "invalid_body");
+    const prefix = pathname.startsWith("/v1/insight") ? "insight" : "report";
+    const rawKind = String(body.kind || "job").trim();
+    const kind = rawKind.startsWith(`${prefix}.`) ? rawKind : `${prefix}.${rawKind}`;
+    const created = this.jobs.createRun({ owner: principalOwner(principal), tenantId: principalTenant(principal), sessionId: this._jobSession(body, principal), kind, payload: safeJson(body.params || body.payload, {}), trigger: "manual", idempotencyKey: String(body.idempotency_key || request.headers["idempotency-key"] || "") });
+    writeJson(response, 202, { ok: true, runtime: "node-native", run: created.run, replayed: Boolean(created.replayed), delegation: { status: "sidecar_required", boundary: "fastapi_sidecar", data_gap: true } });
+    return true;
+  }
+
   async handle(request, response, pathname) {
     if (!pathname.startsWith("/v1/")) return false;
     try {
@@ -1840,6 +2077,13 @@ export class RuntimeService {
       // mutation, including native knowledge and memory writes.
       if (["POST", "PUT", "PATCH", "DELETE"].includes(String(request.method || "").toUpperCase())) this.authService?.ensureOrigin(request);
       if (this.compat && await this.compat.handle({ request, response, pathname, principal })) return true;
+      if (pathname === "/v1/jobs") return await this._jobsCollection(request, response, principal);
+      const jobMatch = pathname.match(/^\/v1\/jobs\/([^/]+)(?:\/(events|cancel|resume))?$/);
+      if (jobMatch) return await this._jobRoute(request, response, principal, jobMatch[1], jobMatch[2] || "");
+      if (pathname === "/v1/automations") return await this._automationsCollection(request, response, principal);
+      const automationMatch = pathname.match(/^\/v1\/automations\/([^/]+)(?:\/(runs|run|trigger|enable|disable|pause|resume))?$/);
+      if (automationMatch) return await this._automationRoute(request, response, principal, automationMatch[1], automationMatch[2] || "");
+      if (pathname === "/v1/reports" || pathname === "/v1/insight/jobs") return await this._delegatedReportRoute(request, response, principal, pathname);
       if (pathname === "/v1/model/providers") return this._modelProviders(request, response);
       if (pathname === "/v1/model/status" || pathname === "/v1/model/health") return this._modelStatus(request, response);
       if (pathname === "/v1/model/configure") return await this._modelConfigure(request, response, principal);
@@ -1964,14 +2208,15 @@ export class RuntimeService {
         : error instanceof RuntimeHttpError ? error.status
           : error instanceof CompatibilityError ? error.status
             : error instanceof ModelConfigError ? error.status
-            : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
-              : error instanceof BusinessReadonlyError ? error.status
-                : error instanceof RuntimeMcpError ? error.status
-                  : error instanceof NativeKnowledgeError ? error.status || 422
-                    : error instanceof KnowledgeStoreError ? error.status || 503
-                      : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
-                      : error instanceof RuntimeStoreError ? 503 : 500;
-      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
+              : error instanceof BackgroundJobStoreError ? (error.status >= 400 && error.status < 600 ? error.status : 503)
+                : error instanceof ProviderError ? (error.status >= 400 && error.status < 600 ? error.status : 502)
+                  : error instanceof BusinessReadonlyError ? error.status
+                    : error instanceof RuntimeMcpError ? error.status
+                      : error instanceof NativeKnowledgeError ? error.status || 422
+                        : error instanceof KnowledgeStoreError ? error.status || 503
+                          : error instanceof BusinessStoreError || error instanceof SellerSpriteError ? error.status || 503
+                            : error instanceof RuntimeStoreError ? 503 : 500;
+      const detail = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof CompatibilityError || error instanceof ModelConfigError || error instanceof BackgroundJobStoreError || error instanceof BusinessReadonlyError || error instanceof RuntimeMcpError || error instanceof NativeKnowledgeError || error instanceof KnowledgeStoreError || error instanceof BusinessStoreError || error instanceof SellerSpriteError
         ? error.detail || error.message
         : error instanceof ProviderError
           ? "Node runtime provider request failed"

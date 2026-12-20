@@ -25,6 +25,7 @@ IvyeaOps 有两层配置。本文未列出的都是代码常量——没有其�
 | `IVYEA_OPS_BACKUP_DIR` | Node backup/restore archive 的存放目录 | 可选；默认是 data 目录的 sibling `<data-basename>-backups`，必须在 data 目录外。 |
 | `IVYEA_OPS_TERMINAL_AUTOCAPTURE` | `1` 时持续快照活动 tmux 面板 | 默认开。 |
 | `IVYEA_OPS_TERMINAL_AUTOCAPTURE_INTERVAL` | 两次快照间隔秒数 | 默认 `300`。 |
+| `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED` | 受控 background job 外部 adapter opt-in | 默认关闭；只接受 `1`、`true`、`yes`、`on`。它不会注册 transport 或绕过审批，未注册/未迁移外部动作仍 fail-closed/delegated。 |
 
 `.env.example` 里列出的其他项（`IVYEA_OPS_HERMES_BIN`、`APIMART_KEY`…）都是
 **可选**的，仅当对应的 hub_settings.json 条目为空时作为兜底使用。
@@ -376,6 +377,23 @@ Phase 16 在既有 `ivyea_mcp.sqlite3` registry 上增加 native MCP transport b
 transport frame 默认上限为 256 KiB、每次解析最多 256 frames、请求默认超时 10 秒；registry 工具参数/结果仍受既有 64 KiB/128 KiB 限制，并执行最多 2 次受控 retry、全局/每 principal 并发限制和 AbortSignal cancellation。tool metadata 记录 `builtin_fixture`/`trusted`/`untrusted` trust、`none`/`owner`/`owner_session` isolation、approval requirement 和 provenance；调用统一经过 scope、principal、trust、owner/session、schema、approval、timeout 和资源 policy gate。幂等键按 owner/session 隔离，审计只写脱敏摘要，持久化在 `IVYEA_OPS_DATA_DIR/ivyea_mcp.sqlite3`。
 
 内置业务 registry 只注册 read tools：Amazon ASIN inspect/detail、LingXing status/accounts/datasets/read、inventory/profit、cockpit、Listing stores/product/type/ERP evidence/preview/capability 与 SellerSprite visible-DOM evidence query。业务 adapters 复用既有 fixture facade，保留 `query_id`、`provenance`、`data_gap`、`identity_mismatches`、`sidecar_required` 和 `candidate_only_preview`；没有 fixture 时明确 delegation，不把空或 fixture response 说成真实业务数据。`LISTING_PUBLISH_EXECUTION_ENABLED=false`、不注册 `product/publish`；`SELLERSPRITE_BROWSER_ENABLED=false` 时返回 `browser_bridge_disabled`，无 Cookie/localStorage/sessionStorage/token/API proxy。真实 `/api/mcp`、IvyeaAgent MCP server admin、ops-tools、真实业务 transport 和写操作继续由 FastAPI sidecar 提供。
+
+### Node Phase 17 durable background jobs 与 automation
+
+Phase 17 在 `IVYEA_OPS_DATA_DIR/background_jobs.sqlite3` 使用独立 schema version 1，不修改既有 `ivyea_runtime.sqlite3` schema 2，也不双写 FastAPI 的 `jobs.sqlite3`、`schedules.sqlite3` 或 insight job 目录。数据库启用 WAL、事务、启动 integrity/schema guard，并保存 `background_meta`、`job_definitions`、`job_runs`、`job_attempts`、`job_events` 和 `job_audit`；终态 run 按 definition retention 清理，且不会把 cleanup 当成业务成功。
+
+Node 原生 routes 为：
+
+- `GET/POST /v1/jobs`：按 owner/tenant/session 列出或创建 run；`POST /v1/jobs/{id}` 不是通用写入口，详情使用 `GET /v1/jobs/{id}`。
+- `GET /v1/jobs/{id}/events`：durable SSE replay/live stream，事件保持 `event/data/seq/terminal` envelope；`POST /v1/jobs/{id}/cancel`、`POST /v1/jobs/{id}/resume`：取消/恢复。
+- `GET/POST /v1/automations`、`GET/PATCH/DELETE /v1/automations/{id}`：definition CRUD；`/runs` 查询运行，`/run`/`/trigger` 手动触发，`/enable`、`/disable`、`/pause`、`/resume` 管理生命周期。
+- `POST /v1/reports`、`POST /v1/insight/jobs`：只创建明确标为 `sidecar_required` 的 delegation run，不生成假报告、假结果或外部导出。
+
+definition/run 支持 `manual`、`interval`、五段本地时区 `cron`/`scheduled`、`record`、`event` 和 `webhook` trigger metadata；字段包含 next-run、misfire (`fire_once`、`skip`、`catch_up`)、`queue`/`skip`/`allow` concurrency policy、maxConcurrent、retry/backoff、timeout、pause/resume、幂等键、lease/heartbeat、progress、result/error、created/started/finished timestamps 和 owner/tenant/session。Node worker 使用 unref timer，HTTP server 不等待 job handler；startup/tick 会恢复过期 lease，重试次数、退避、超时和取消均有 durable audit/event。非 admin 请求的 job/automation scope 不匹配统一返回 404，避免泄露其他 owner/tenant 的任务。
+
+默认 adapter 只有本地 `fixture.echo`、`fixture.progress`、`fixture.fail`、`fixture.sleep`、`fixture.redact` 和测试显式注入的 fixture handler；没有任意 shell/child-process 执行路径。`IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED` 只是外部 adapter 的必要 opt-in，真实 transport/write 还必须由受控部署显式注入 adapter、满足 approval/policy，并且本阶段未迁移的 Amazon、LingXing、ERP、SellerSprite、Feishu、SIF、MCP、report、insight kind 会以 `delegated`/`sidecar_required`/data-gap 终态结束。旧 `/api/automation`、`/api/schedules`、`/api/insight` 仍由 FastAPI sidecar 负责；没有 `IVYEA_OPS_BACKEND_URL` 时由 Node 返回明确 `sidecar_required`/503。
+
+安全约束不变：`SELLERSPRITE_BROWSER_ENABLED=false`，Node 不读取 Cookie、localStorage、sessionStorage 或 token，不启用插件、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。Phase 17 的 fixture/probe 默认不联网、不启动真实 agent/Hermes/MCP/Feishu/Amazon/领星/ERP/SellerSprite，不代表完整 IvyeaAgent 或全量 Node migration 已完成。
 
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 

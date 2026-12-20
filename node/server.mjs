@@ -153,7 +153,10 @@ function apiUnavailable(response) {
     response,
     503,
     {
-      detail: "IvyeaOps Node runtime has no FastAPI backend configured",
+      detail: "This API capability remains on the FastAPI sidecar; no backend is configured",
+      error: "sidecar_required",
+      delegation: "fastapi_sidecar",
+      boundary: "fastapi_sidecar",
       hint: "Set IVYEA_OPS_BACKEND_URL to a reachable IvyeaOps FastAPI service for business APIs",
       runtime: "node-edge",
     },

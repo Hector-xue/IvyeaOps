@@ -609,6 +609,23 @@ The native business registry exposes only read adapters for Amazon ASIN inspect/
 
 Phase 16 verification uses `node/phase16.test.mjs`, `node/phase16-process-probe.mjs`, `pnpm test`, `pnpm run lint`, `pnpm run test:process`, `pnpm run typecheck`, `pnpm build` and `python3 -m compileall -q server`. These tests use temporary data, injected fixtures and local child processes only; they do not contact real MCP, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite or production services. This is not a complete IvyeaAgent or full Node migration; retain `Dockerfile.fastapi`, Python requirements, IvyeaAgent dependencies and the sidecar for all delegated routes.
 
+## Phase 17 durable background jobs, automation and progress
+
+Phase 17 adds a bounded Node-native background execution slice without removing the FastAPI sidecar. `IVYEA_OPS_DATA_DIR/background_jobs.sqlite3` is an independent schema-versioned SQLite database with WAL, transactions, integrity/schema checks and redacted audit. It stores job definitions, runs, attempts, durable events and retention metadata, including owner/tenant/session, idempotency key, status, progress, result/error, lease, retry/backoff, timeout and created/started/finished timestamps. It does not modify or double-write `ivyea_runtime.sqlite3`, Python `jobs.sqlite3`, `schedules.sqlite3` or the insight job directory.
+
+The local Node surface is:
+
+- `GET/POST /v1/jobs`, `GET /v1/jobs/{id}` and `GET /v1/jobs/{id}/events` for owner-scoped run listing, creation, detail and durable progress replay/live SSE;
+- `POST /v1/jobs/{id}/cancel` and `POST /v1/jobs/{id}/resume` for explicit cancellation and recovery;
+- `GET/POST /v1/automations`, `GET/PATCH/DELETE /v1/automations/{id}`, `GET /v1/automations/{id}/runs` and POST run/trigger/enable/disable/pause/resume routes for definition lifecycle;
+- `POST /v1/reports` and `POST /v1/insight/jobs` as explicit delegation facades that create a data-gap/`sidecar_required` run instead of fabricating a report.
+
+Definitions accept manual, interval, five-field local-time cron/scheduled, record, event and webhook trigger metadata. The scheduler records next-run and misfire policy (`fire_once`, `skip`, `catch_up`); the worker uses unref timers, transactional lease claims, definition concurrency policy (`queue`, `skip`, `allow`), bounded retry/backoff, AbortController timeout/cancel, startup stale-run recovery and redacted audit. SSE uses the existing runtime-compatible `event/data/seq/terminal` envelope and replays events written before publication. Owner/tenant/session scope is derived from the authenticated principal; non-admin mismatches return 404 rather than exposing another owner’s job.
+
+The default adapter set is local-only: `fixture.echo`, `fixture.progress`, `fixture.fail`, `fixture.sleep`, `fixture.redact`, plus explicitly injected fixture handlers in tests. No shell or arbitrary child-process execution path is present. `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=1|true|yes|on` is a required opt-in for a controlled external adapter, not a networking shortcut; a real adapter must also be explicitly registered, satisfy approval/policy and fail closed when unavailable. Amazon, LingXing, ERP, SellerSprite, Feishu, SIF, MCP, report and insight capabilities not owned by this Node slice finish as `delegated`/`sidecar_required`/data-gap. The old `/api/automation`, `/api/schedules` and `/api/insight` paths remain FastAPI-owned; without `IVYEA_OPS_BACKEND_URL` they return a clear `sidecar_required`/503 response.
+
+The Phase 17 safety contract remains fail-closed: `SELLERSPRITE_BROWSER_ENABLED=false`, no Cookie/localStorage/sessionStorage/token access, no plugin and no SellerSprite API proxy; `LISTING_PUBLISH_EXECUTION_ENABLED=false`, no `product/publish`, and ERP listing evidence is `candidate_only_preview`. Verification uses temporary directories, deterministic clocks, fixture/mock adapters and local child processes only; it does not contact real agents, Hermes, MCP, Feishu, Amazon, LingXing, ERP, SellerSprite or production write APIs. This is not a complete IvyeaAgent or full Node migration, so retain `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent dependencies and a configured FastAPI sidecar for delegated capabilities.
+
 ## What the Node process serves locally
 
 With no sidecar, these routes are handled locally after authentication:

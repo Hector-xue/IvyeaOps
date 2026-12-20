@@ -732,6 +732,41 @@ Phase 16 继续沿用同一 `mullet` 工作区、`kiki905436-gif/mullet` 分支�
 - 传统 `git push fork kiki905436-gif/mullet` 因远端历史分叉返回 `non-fast-forward`，没有 pull 或 force push。随后使用同一 fork 的 authenticated Git Database API，以远端旧 head `4459a51a1ff6884771024cd2d3d902a090b6eaec` 为 parent、`force=false` 创建 implementation head `96828f6fa1548b506c7786fdbe3e7a1364520e89`，再以该 head 和后续报告状态提交为 parent，继续以 `force=false` 更新同一 ref；最终远端 tree 与本地最终 tree 一致。
 - API readback 确认 PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`；`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过。未创建重复 PR，完整 Node/IvyeaAgent 迁移仍未完成。
 
+## Phase 17 durable background jobs、automation triggers 与 progress streaming
+
+Phase 17 继续沿用同一 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区、`kiki905436-gif/mullet` 分支和 PR #187，未创建新的工作区、分支或重复 PR。实现前复核了真实 FastAPI `server/app/core/jobs.py`、`services/schedules.py`、`routers/automation.py`、`services/automation.py`、`routers/schedules.py`、`routers/insight.py`、`services/insight/jobs.py`、`services/automation_insight.py`、`main.py` lifespan recovery，以及前端 `client/src/api/automation.ts`、`schedules.ts`、`insight.ts` 的状态和字段消费；同时复核了 Node `RuntimeStore`/`LiveStreamRegistry` 的 lease、durable event 和 SSE contract。结论是 Python jobs、schedules、automation 和 insight 使用不同持久化边界，不能凭接口名称合并成已迁移的业务实现。
+
+本阶段新增并接入 `node/runtime-jobs.mjs`、`node/phase17.test.mjs` 和 `node/phase17-process-probe.mjs`，并把 `/v1` route dispatch 接入 `node/runtime.mjs`；`node/server.mjs` 继续保留 FastAPI sidecar ownership，并在无 backend 时返回 `sidecar_required`/`delegation=fastapi_sidecar`/503：
+
+- `background_jobs.sqlite3` 是独立 schema version 1 store，使用 Node 既有 SQLite WAL/事务边界和 integrity/schema guard，表为 `background_meta`、`job_definitions`、`job_runs`、`job_attempts`、`job_events`、`job_audit`。run 保存 `queued/running/succeeded/failed/cancelled/timed_out/skipped/orphaned/delegated` 状态、progress、message、result/error、owner/tenant/session、idempotency key、attempt、lease、cancel flag、retry/backoff、timeout、created/started/finished timestamps；终态可按 retention cleanup。
+- `/v1/jobs` 支持创建/列出 run，`/v1/jobs/{id}` 返回 run 和 durable events，`/events` 提供兼容 runtime 的 `event/data/seq/terminal` SSE replay/live subscription，`/cancel`、`/resume` 支持显式取消和恢复。`/v1/automations` 支持 definition CRUD、`run/trigger`、`enable/disable`、`pause/resume`、runs 查询；definition 支持 manual、interval、cron/scheduled、record/event/webhook metadata、next-run、misfire、queue/skip/allow concurrency、retry/backoff、timeout、pause/resume 和幂等执行。
+- `BackgroundJobService` 使用 unref worker/scheduler timer，不阻塞 HTTP server；事务内 claim/lease/heartbeat 保证并发 ownership，startup/tick 恢复 stale run，bounded retry/backoff 重新排队，无法恢复时标记 orphaned；AbortController 处理 timeout/cancel，所有状态变化先写 durable event/audit 再通知订阅者。非 admin 的 owner/tenant/session scope 不匹配返回 404，避免泄露其他任务。
+- 默认只注册 `fixture.echo`、`fixture.progress`、`fixture.fail`、`fixture.sleep`、`fixture.redact` 和测试注入 fixture adapter，无任意 shell/child-process 执行路径。外部 adapter 需要 `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED` opt-in、显式注册和 approval/policy；本阶段没有接入真实 Amazon、LingXing、ERP、SellerSprite、Feishu、SIF 或 MCP transport/write。对应 domain kind 以 `delegated`/`sidecar_required`/data-gap 终态处理。
+- `/v1/reports` 和 `/v1/insight/jobs` 只建立明确 delegation run，不生成假报告或假数据；旧 `/api/automation`、`/api/schedules`、`/api/insight` 继续由 FastAPI sidecar 提供。`SELLERSPRITE_BROWSER_ENABLED=false`、不读取 Cookie/localStorage/sessionStorage/token、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 仍是 `candidate_only_preview`。
+
+### Phase 17 验证
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm run test:phase17` | 通过；`node/phase17.test.mjs` focused suite `4/4`，随后 `node/phase17-process-probe.mjs` 通过，覆盖跨进程 SQLite reopen、未过期 lease 竞争、expired lease recovery、durable progress event replay、未注册 child-process kind fail-closed 和无 marker 文件。 |
+| `pnpm test` | 通过，Node suite `99/99`，包含既有 runtime/auth/settings/data-source/knowledge/MCP/business/Phase 12/13/14/15/16 contracts 与 Phase 17 tests。 |
+| `pnpm run lint` | 通过，`node --check` 覆盖 Phase 17 store/service、focused tests/probe 及既有 Node modules。 |
+| `pnpm run test:process` | 通过，runtime、knowledge、MCP、business、business-readonly、Phase 12/13/14/15/16/17 隔离 child-process probes 全部通过。 |
+| `pnpm run typecheck` | 通过，`tsc -b --noEmit` 完成。 |
+| `pnpm build` | 通过，完成 client `npm ci`、TypeScript、Vite production build 和 asset prune；仅有环境/既有依赖 warnings。 |
+| `python3 -m compileall -q server` | 通过；FastAPI 代码未改动。 |
+| `git diff --check` | 通过，无空白错误。 |
+
+验证均使用临时目录、deterministic fixture/mock clock/adapter 和本地 child process，不联网、不启动真实 agent/Hermes/MCP/Feishu/Amazon/领星/ERP/SellerSprite，不执行生产写操作。`pnpm build` 输出了已有的 npm unknown config (`verify-deps-before-run`、`_jsr-registry`) warning、27 项依赖审计报告（6 low、11 moderate、9 high、1 critical）、过期 Browserslist、动态/静态 import chunk warning 和多个超过 500 kB 的 chunk warning；这些没有阻断构建。以上是本地命令和 probes 的结果，不等同于 GitHub CI；最终 PR checks 以 API readback 为准。
+
+### Phase 17 限制
+
+本阶段是可验证的 Node durable job/automation/progress foundation，不是完整 FastAPI automation/report/insight 等价迁移，不是完整 IvyeaAgent，也不是全量 Node.js migration。Node 不读取外部凭据，不启动真实 agent/Hermes/MCP/Feishu/Amazon/领星/ERP/SellerSprite，不执行生产写操作；`Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent 依赖和 sidecar ownership 必须保留。默认部署只允许 fixture/mock adapter；即使设置 `IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED`，没有显式 adapter、审批和 policy 仍 fail closed。`background_jobs.sqlite3` 需要持久化、支持 SQLite 文件锁的数据目录。
+
+### Phase 17 提交与 PR 状态
+
+本节在本阶段 commit、同一 fork ref 同步和 PR readback 后补充本地/远端 SHA、PR 状态及 checks；不创建新 PR，不 force push，不把 `no checks reported` 写成 CI 通过。
+
 ## Phase 12 提交与 PR 状态
 
 - Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。
