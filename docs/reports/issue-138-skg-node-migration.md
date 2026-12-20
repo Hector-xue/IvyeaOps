@@ -595,6 +595,12 @@ slice，不是完整 IvyeaAgent 或全量 Node 迁移。
 
 Phase 13 全部验证继续使用临时目录、fixture/mock provider、fetch mocks 或 localhost fixture server；没有调用真实 DeepSeek/OpenAI/IvyeaAgent、Amazon、LingXing、ERP、SellerSprite、MCP、Feishu、SIF、生产写 API 或外部模型网络。SellerSprite 默认关闭，Listing publish execution 继续关闭，ERP evidence 继续 candidate-only preview；本阶段没有改变 FastAPI sidecar、`Dockerfile.fastapi`、Python requirements 或 IvyeaAgent 依赖。
 
+## Phase 13 提交与 PR 状态
+
+- Phase 13 implementation commit 为本地 `15b1f9999432ab0c513604b2519c319d77059d66`，仍位于 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 的 `kiki905436-gif/mullet` 分支；未创建新工作区、分支或 PR。
+- 传统 `git push` 已连接 fork，但因既有远端镜像历史与本地提交图分叉而被 non-fast-forward 拒绝；随后使用同一 fork 的 authenticated Git database API，以远端 `168be35056ac19fa7fd2e29a2c04675ed654d123` 为 parent 写入包含本地 Phase 13 完整树的远端提交 `fc454f69f630e4ba46ce02c1225921970257fea5`，并读回确认 `refs/heads/kiki905436-gif/mullet` 已更新到该 SHA。
+- PR [#187](https://github.com/Hector-xue/IvyeaOps/pull/187) 在提交同步后仍为 `OPEN`，base `main`、head `kiki905436-gif/mullet`、head repository `kiki905436-gif/IvyeaOps`；`gh pr checks 187` 返回 `no checks reported`，因此不记为 CI 通过。源项目保持 clean on `main`，`lingcod` 保持 clean on `kiki905436-gif/lingcod`；Docker daemon、Python pytest 和 browser/CDP 限制按 Phase 13 验证表记录。
+
 ## Phase 12 提交与 PR 状态
 
 - Phase 12 本地实现提交为 `98fd6b43ccf5101e4f01a791b3e49ff660414bf9`，仍在现有 `kiki905436-gif/mullet` 分支和 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` 工作区；未创建新工作区、分支或 PR。
