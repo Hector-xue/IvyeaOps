@@ -447,6 +447,22 @@ IvyeaAgent `/v1/system/service/*`、`/v1/auth/*`、`/v1/config/feishu*` 和 `/v1
 
 Phase 20 默认 no-network/no-write。除显式 `settingsEffectAdapters`、`dataSourceAdapters` fixture 外，不执行 Hermes、IvyeaAgent、SIF、Feishu、Amazon、LingXing、ERP、MCP、SellerSprite、浏览器、Shell、PowerShell 或生产服务。需要真实副作用、connections deep health、autoconfig/remap 或 Feishu/Amazon actions 时，必须保留受保护的 FastAPI sidecar；本阶段只增加可恢复兼容 facade，不代表完整 IvyeaAgent 或全量 Node 迁移，`complete=false` 保持不变。
 
+## Node Phase 21 business readonly aliases 与 fixture transport
+
+Phase 21 的 `/api` aliases 只在 server/runtime 构造时明确提供 `businessFixtures` 或 `businessTransport` 才由 Node 拦截；这是离线测试和受控 fixture 的注入点，不是公开生产 transport 配置，也不新增环境变量。开启后，Node 复用同一份 `/v1` business readonly route registry 与 `BusinessReadonlyAdapter`，覆盖：
+
+- LingXing `audit`、`dashboard`，以及已有 `status/accounts/datasets/read`；
+- insight `kinds`、`options`；
+- market/playbook `history`；
+- home `watch`、`watch-snapshots`、`alerts`；
+- Amazon audit `runners`、`sources` 和 listing `demo`，以及已有 ASIN/store/cockpit read aliases。
+
+这些 routes 仍执行 request normalization、required response shape、owner/tenant/session-scoped fixture lookup、admin gate、Origin/CSRF、rate limit、timeout/AbortSignal、row/response byte bounds、redaction、query ID、provenance、audit 和 partial `data_gap`。前端依赖的 history/home array response 保持原始数组，不把 metadata 作为 enumerable array fields 写入；Node 通过 `x-ivyea-query-id`、`x-ivyea-runtime=node-native` 和 JSON `x-ivyea-provenance` response headers 传递 metadata。没有显式 fixture 时，Node 不拦截这些 `/api` aliases，现有 FastAPI proxy 继续接管；没有 backend 时返回 `503`、`error=sidecar_required` 和 `delegation=fastapi_sidecar`，不能把空数据或 sidecar 数据描述成 Node native。
+
+Axios 没有默认发送 `x-ivyea-session` 时，API alias 使用经过认证 principal 的 `tenant` 与 `owner` 生成稳定的 `api-<sha256>` session key；显式 `x-ivyea-session` 优先。这个 fallback 只用于 API alias scope/rate key，不改变 `/v1` strict route 的原有 session semantics。MCP registry 注册相同 bounded read capabilities；HTTP array 结果在 MCP 层包装为 `{items,count,response_kind,http_status,query_id?,provenance?}`，不使用对象 spread 破坏数组索引。
+
+Phase 21 不在 Node 生成 report/insight、执行 market research/playbook generate SSE、执行 home pulse/backfill/keyword collection、启动 Amazon audit、调用 LingXing probe/optimizer/automation/operate、访问真实 Amazon/LingXing/ERP/Feishu/SIF/SellerSprite transport 或执行任何业务写入。Listing publish 仍固定 `LISTING_PUBLISH_EXECUTION_ENABLED=false`，ERP listing evidence 仍是 `candidate_only_preview`；SellerSprite browser/storage/cookie/token/API proxy 仍关闭。保持 `complete=false`，真实 transport、SSE pipeline、report/download、writes 和未迁移 `/v1/*` 继续需要受保护的 FastAPI sidecar 或明确 unsupported/delegated response；不要删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar 路径。
+
 ## 第 2 层 · 运行时设置（`data/hub_settings.json`）
 
 在网页「系统配置」里修改，以 JSON 持久化。读取时若某个键为空，进程内的辅助逻辑

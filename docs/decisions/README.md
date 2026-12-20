@@ -127,6 +127,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0107](./0107-node-phase-eighteen-terminal-process-streaming-boundary.md) | Node Phase 18 terminal/process lifecycle、fixture-only process management、SSE/WebSocket streaming 与 CLI delegation 边界 | 2026-12-19 |
 | [0108](./0108-node-phase-nineteen-media-exports-desktop-boundary.md) | Node Phase 19 media/file security、native exports、durable artifacts 与 desktop/Windows plan-only 边界 | 2026-12-20 |
 | [0109](./0109-node-phase-twenty-settings-effects-relay-autoconfig-boundary.md) | Node Phase 20 settings effects ledger v2、relay synchronization、fixture-only autoconfig/remap 与 Feishu/Amazon delegation 边界 | 2026-12-20 |
+| [0110](./0110-node-phase-twenty-one-business-api-aliases-and-readonly-contracts.md) | Node Phase 21 business `/api` aliases、raw array/header metadata、MCP read tools 与 sidecar/write/SSE delegation 边界 | 2026-12-20 |
 
 ## 模板
 

@@ -426,6 +426,7 @@ export function createServer(options = {}) {
           backendUrl,
         })) return;
         if (authService && await handleReadRoute(request, response, pathname, { authService, dataDir })) return;
+        if (runtime && await runtime.handleApiBusinessReadonlyRoute?.(request, response, pathname)) return;
         if (backendUrl) proxyHttp(request, response, backendUrl, proxyTimeoutMs);
         else apiUnavailable(response);
       } else {

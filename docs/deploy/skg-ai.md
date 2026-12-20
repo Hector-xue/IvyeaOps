@@ -835,6 +835,18 @@ PATH, and retrying with the installed macOS Google Chrome on
 `HARNESS_PORT=5299` ends with `CDP socket closed`; neither limitation is treated
 as a product failure.
 
+## Phase 21 business readonly aliases and compatibility boundary
+
+Phase 21 adds a bounded, fixture-only business read/catalog layer. A Node runtime intercepts the `/api` aliases only when its constructor receives an explicit `businessFixtures` or `businessTransport` injection; production environment variables do not turn this on. The aliases share the `/v1` route registry and `BusinessReadonlyAdapter` contract for normalization, required shapes, owner/tenant/session fixture scope, admin and Origin/CSRF gates, rate/timeout/AbortSignal and byte limits, redaction, audit, `query_id`, provenance and partial `data_gap` responses.
+
+The covered aliases are LingXing audit/dashboard, insight kinds/options, market and playbook history, home watch/watch-snapshots/alerts, Amazon audit runners/sources and listing demo, plus the existing store/cockpit/ASIN readonly routes. History and home arrays remain raw HTTP arrays for the React clients. Query/provenance metadata is carried in `x-ivyea-query-id`, `x-ivyea-runtime=node-native` and JSON `x-ivyea-provenance` headers; MCP tools expose array results as an explicit `items/count/response_kind` wrapper. When no fixture transport is injected, the aliases are not intercepted: an authenticated FastAPI sidecar can proxy them, otherwise Node returns an explicit `503 sidecar_required`/`fastapi_sidecar` data gap.
+
+The API client does not currently send `x-ivyea-session` by default. For these aliases only, Node derives a stable `api-<sha256>` session key from the authenticated principal tenant and owner, while an explicit header still wins. This keeps fixture scope and rate limiting stable without changing strict `/v1` session semantics. Admin-only LingXing audit/dashboard routes retain the existing administrator gate.
+
+Reports/insight generation and download, market research and playbook generate SSE, home pulses/backfills/keyword collection, Amazon audit execution, LingXing probe/optimizer/automation/operate, Feishu/SIF adapters, real Amazon/LingXing/ERP/SellerSprite transports and all writes remain delegated, unsupported or `sidecar_required`. Listing publish remains disabled (`LISTING_PUBLISH_EXECUTION_ENABLED=false`), ERP listing evidence remains `candidate_only_preview`, SellerSprite browser/storage/cookie/token/API proxy remains disabled, and health/bootstrap/manifest continue to report `complete=false`. Keep `Dockerfile.fastapi`, `server/requirements.txt`, IvyeaAgent dependencies and the authenticated sidecar path for those operations; fixture injection is not a production transport configuration.
+
+Phase 21 verification is offline/fixture-only. It uses temporary SQLite/data directories, mock fixtures, localhost-only backends and isolated Node child processes; it does not start real IvyeaAgent, Hermes, providers, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, shell or production services.
+
 ## Original deployment path
 
 ```bash

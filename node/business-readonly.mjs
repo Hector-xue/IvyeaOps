@@ -107,6 +107,112 @@ const ROUTES = Object.freeze([
     parameters: { query: {}, body: null, path: {} },
   },
   {
+    capability: "lingxing.audit",
+    method: "GET",
+    path: "/v1/lingxing/audit",
+    sidecar_path: "/api/lingxing/audit",
+    admin_only: true,
+    parameters: { query: { limit: "int?" }, body: null, path: {} },
+  },
+  {
+    capability: "lingxing.dashboard",
+    method: "GET",
+    path: "/v1/lingxing/dashboard",
+    sidecar_path: "/api/lingxing/dashboard",
+    admin_only: true,
+    parameters: { query: { sids: "csv<int>?", days: "int?" }, body: null, path: {} },
+  },
+  {
+    capability: "insight.kinds",
+    method: "GET",
+    path: "/v1/insight/kinds",
+    sidecar_path: "/api/insight/kinds",
+    admin_only: false,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "insight.options",
+    method: "GET",
+    path: "/v1/insight/options",
+    sidecar_path: "/api/insight/options",
+    admin_only: false,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "market.history",
+    method: "GET",
+    path: "/v1/market/history",
+    sidecar_path: "/api/market/history",
+    admin_only: false,
+    response_kind: "array",
+    item_fields: [["id", "string"], ["mode", "string"], ["query", "string"], ["marketplace", "string"], ["ts", "number"], ["report", "string"]],
+    parameters: { query: { data_source: "string?" }, body: null, path: {} },
+  },
+  {
+    capability: "playbook.history",
+    method: "GET",
+    path: "/v1/playbook/history",
+    sidecar_path: "/api/playbook/history",
+    admin_only: false,
+    response_kind: "array",
+    item_fields: [["id", "string"], ["mode", "string"], ["query", "string"], ["marketplace", "string"], ["price", "string"], ["cost", "string"], ["ts", "number"], ["report", "string"]],
+    parameters: { query: { query: "string?", data_source: "string?" }, body: null, path: {} },
+  },
+  {
+    capability: "home.watch",
+    method: "GET",
+    path: "/v1/home/watch",
+    sidecar_path: "/api/home/watch",
+    admin_only: false,
+    response_kind: "array",
+    item_fields: [["id", "string"], ["asin", "string"], ["marketplace", "string"], ["data_source", "string"], ["kind", "string"], ["label", "string"], ["ts", "number"]],
+    parameters: { query: { data_source: "string?" }, body: null, path: {} },
+  },
+  {
+    capability: "home.watch_snapshots",
+    method: "GET",
+    path: "/v1/home/watch-snapshots",
+    sidecar_path: "/api/home/watch-snapshots",
+    admin_only: false,
+    response_kind: "array",
+    item_fields: [["id", "string"], ["asin", "string"], ["marketplace", "string"], ["data_source", "string"], ["metrics", "object"]],
+    parameters: { query: { data_source: "string?" }, body: null, path: {} },
+  },
+  {
+    capability: "home.alerts",
+    method: "GET",
+    path: "/v1/home/alerts",
+    sidecar_path: "/api/home/alerts",
+    admin_only: false,
+    response_kind: "array",
+    item_fields: [["asin", "string"], ["marketplace", "string"], ["kind", "string"], ["metric", "string"], ["ts", "number"]],
+    parameters: { query: { data_source: "string?" }, body: null, path: {} },
+  },
+  {
+    capability: "amazon.audit.runners",
+    method: "GET",
+    path: "/v1/amazon/audit/runners",
+    sidecar_path: "/api/amazon/audit/runners",
+    admin_only: false,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "amazon.audit.sources",
+    method: "GET",
+    path: "/v1/amazon/audit/sources",
+    sidecar_path: "/api/amazon/audit/sources",
+    admin_only: false,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
+    capability: "amazon.listing.demo",
+    method: "GET",
+    path: "/v1/amazon/listing/demo",
+    sidecar_path: "/api/amazon/listing/demo",
+    admin_only: false,
+    parameters: { query: {}, body: null, path: {} },
+  },
+  {
     capability: "asin.detail",
     method: "GET",
     path: "/v1/asin/{asin}",
@@ -126,6 +232,10 @@ const ROUTES = Object.freeze([
 ]);
 
 const ROUTE_BY_CAPABILITY = new Map(ROUTES.map((route) => [route.capability, route]));
+const ROUTE_BY_PATH = new Map(ROUTES.flatMap((route) => [
+  [route.path, route],
+  [route.sidecar_path, route],
+]));
 const DATASET_SET = new Set(LINGXING_READ_DATASETS);
 
 // These are the real LingXing registry parameters that have no source-side
@@ -150,6 +260,13 @@ const REQUIRED_FIELDS = Object.freeze({
   "cockpit.ads": [["generated_at", "string"], ["source", "string"], ["scope", "object"], ["totals", "object"], ["prev_totals", "object|null"], ["delta", "object"], ["by_store", "array"], ["by_campaign", "array"], ["campaign_count", "number"], ["configured_campaigns", "number"], ["trend", "array"], ["anomalies", "array"], ["errors", "array"]],
   "cockpit.ads_hourly": [["sid", "number"], ["date", "string"], ["series", "array"], ["truncated", "boolean"], ["max_campaigns", "number"], ["errors", "array"]],
   "cockpit.status": [["lingxing_enabled", "boolean"], ["operate_active", "boolean"], ["fast_lane", "object"], ["sync", "object"], ["op_types", "array"]],
+  "lingxing.audit": [["rows", "array"]],
+  "lingxing.dashboard": [["scope", "object"], ["totals", "object"], ["prev_totals", "object|null"], ["by_store", "array"], ["by_campaign", "array"], ["trend", "array"]],
+  "insight.kinds": [["configured", "boolean"], ["kinds", "array"]],
+  "insight.options": [["sources", "array"], ["default_source", "string"], ["cross_sources", "array"], ["extra_sources", "array"], ["agents", "array"], ["current_agent", "string"]],
+  "amazon.audit.runners": [["runners", "array"]],
+  "amazon.audit.sources": [["sources", "array"]],
+  "amazon.listing.demo": [["title_score", "number"], ["bullet_count", "number"], ["suggestions", "array"]],
   "asin.detail": [["asin", "string"], ["marketplace", "string"], ["monitor", "object"], ["listing", "array"], ["analyses", "array"], ["audits", "array"], ["errors", "object"]],
   "asin.inspect": [["asin", "string"], ["valid", "boolean"], ["marketplace_hint", "string"], ["note", "string"]],
 });
@@ -184,7 +301,9 @@ function publicRoute(route) {
     risk: route.risk || "R0",
     method: route.method,
     path: route.path,
+    api_path: route.sidecar_path,
     sidecar_path: route.sidecar_path,
+    response_kind: route.response_kind || "object",
     admin_only: Boolean(route.admin_only),
     surface: "read",
     parameters: clone(route.parameters),
@@ -199,14 +318,14 @@ export function businessReadonlyCapabilities() {
 
 export function businessReadonlyRoute(pathname) {
   const path = String(pathname || "");
-  const direct = ROUTES.find((route) => route.path === path);
+  const direct = ROUTE_BY_PATH.get(path);
   if (direct) return { ...direct, pathParams: {} };
-  const readMatch = path.match(/^\/v1\/lingxing\/read\/([^/]+)$/);
+  const readMatch = path.match(/^(?:\/v1|\/api)\/lingxing\/read\/([^/]+)$/);
   if (readMatch) {
     const route = ROUTE_BY_CAPABILITY.get("lingxing.read");
     return { ...route, pathParams: { dataset: decodePathComponent(readMatch[1], "dataset") } };
   }
-  const asinMatch = path.match(/^\/v1\/asin\/([^/]+)$/);
+  const asinMatch = path.match(/^(?:\/v1|\/api)\/asin\/([^/]+)$/);
   if (asinMatch) {
     const route = ROUTE_BY_CAPABILITY.get("asin.detail");
     return { ...route, pathParams: { asin: decodePathComponent(asinMatch[1], "asin") } };
@@ -366,6 +485,24 @@ export function normalizeBusinessReadonlyRequest(route, { url, body = null } = {
     } };
   }
 
+  if (["lingxing.audit", "lingxing.dashboard"].includes(route.capability)) {
+    return { ...base, params: {
+      ...(route.capability === "lingxing.audit" ? { limit: parseIntQuery(inputUrl, "limit", 100, { min: 1, max: 500 }) } : {}),
+      ...(route.capability === "lingxing.dashboard" ? {
+        sids: parseSids(inputUrl),
+        days: parseIntQuery(inputUrl, "days", 7, { min: 1, max: 60 }),
+      } : {}),
+    } };
+  }
+
+  if (["market.history", "playbook.history", "home.watch", "home.watch_snapshots", "home.alerts"].includes(route.capability)) {
+    const dataSource = text(queryValue(inputUrl, "data_source", "sorftime"), 80).trim() || "sorftime";
+    return { ...base, params: {
+      data_source: dataSource,
+      ...(route.capability === "playbook.history" ? { query: text(queryValue(inputUrl, "query", ""), 240) } : {}),
+    } };
+  }
+
   return { ...base, params: {} };
 }
 
@@ -428,18 +565,30 @@ function failureCode(code) {
   return code || "upstream_failed";
 }
 
-function requiredShape(response, capability) {
+function fieldMatches(value, type) {
+  return type === "object" ? isPlainObject(value)
+    : type === "object|null" ? value === null || isPlainObject(value)
+      : type === "array" ? Array.isArray(value)
+        : type === "number" ? typeof value === "number" && Number.isFinite(value)
+          : type === "boolean" ? typeof value === "boolean"
+            : type === "string" ? typeof value === "string"
+              : false;
+}
+
+function requiredShape(response, capability, route) {
+  if (route.response_kind === "array") {
+    if (!Array.isArray(response)) return "response must be an array";
+    for (const [index, item] of response.entries()) {
+      if (!isPlainObject(item)) return `response item ${index} must be an object`;
+      for (const [key, type] of route.item_fields || []) {
+        if (!fieldMatches(item[key], type)) return `response item ${index} field ${key} is incomplete`;
+      }
+    }
+    return "";
+  }
   if (!isPlainObject(response)) return "response must be an object";
   for (const [key, type] of REQUIRED_FIELDS[capability] || []) {
-    const value = response[key];
-    const valid = type === "object" ? isPlainObject(value)
-      : type === "object|null" ? value === null || isPlainObject(value)
-        : type === "array" ? Array.isArray(value)
-          : type === "number" ? typeof value === "number" && Number.isFinite(value)
-            : type === "boolean" ? typeof value === "boolean"
-              : type === "string" ? typeof value === "string"
-                : false;
-    if (!valid) return `response field ${key} is incomplete`;
+    if (!fieldMatches(response[key], type)) return `response field ${key} is incomplete`;
   }
   return "";
 }
@@ -609,7 +758,7 @@ export class BusinessReadonlyAdapter {
     }
 
     const response = transportResult?.response;
-    const shapeError = requiredShape(response, route.capability);
+    const shapeError = requiredShape(response, route.capability, route);
     if (shapeError) {
       const result = this._failure(route, context, request, {
         status: 502,
@@ -635,12 +784,10 @@ export class BusinessReadonlyAdapter {
 
     const safeResponse = redactValue(response);
     const metadata = this._metadata(route, context, request, transportResult?.fixture === true);
-    const body = {
-      ...safeResponse,
-      ...metadata,
-    };
     const partial = hasPartialGap(response);
-    if (partial && !body.data_gap) body.data_gap = redactValue(partial);
+    const body = route.response_kind === "array"
+      ? safeResponse
+      : { ...safeResponse, ...metadata, ...(partial ? { data_gap: redactValue(partial) } : {}) };
     const serialized = JSON.stringify(body);
     if (Buffer.byteLength(serialized, "utf8") > this.maxResponseBytes) {
       const result = this._failure(route, context, request, {
@@ -653,7 +800,15 @@ export class BusinessReadonlyAdapter {
       context.audit?.({ status: result.status, code: result.body.error });
       return result;
     }
-    const result = { status: 200, body: redactValue(body) };
+    const result = {
+      status: 200,
+      body: redactValue(body),
+      headers: route.response_kind === "array" ? {
+        "x-ivyea-query-id": metadata.query_id,
+        "x-ivyea-runtime": "node-native",
+        "x-ivyea-provenance": JSON.stringify(metadata.provenance),
+      } : {},
+    };
     context.audit?.({ status: result.status, code: "ok", queryId: metadata.query_id });
     return result;
   }

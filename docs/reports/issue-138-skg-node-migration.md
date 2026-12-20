@@ -904,6 +904,65 @@ GitHub PR checks 当前没有 reported checks，因此不把它写成 CI 通过�
 
 Node 不实现真实 Hermes reload/config write、IvyeaAgent service/auth/configure、SIF scheduling、Feishu bridge、Amazon SP-API/Ads、LingXing OpenAPI/MCP、connections deep health、external MCP 或生产 relay。Amazon/LingXing/ERP 仍是只读 fixture/provenance/query/data-gap；`SELLERSPRITE_BROWSER_ENABLED=false`，不读 Cookie/localStorage/sessionStorage/token、不启用插件、不代理 SellerSprite API；`LISTING_PUBLISH_EXECUTION_ENABLED=false`，不调用 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。本阶段只增加可恢复兼容边界，overall `complete=false` 保持，不宣称完整 IvyeaAgent 或全量 Node.js migration；需要真实业务时继续保留受保护的 FastAPI sidecar、Dockerfile、Python requirements 和 IvyeaAgent dependencies。
 
+## Phase 21 business API aliases、只读 catalog 与 IvyeaAgent compatibility boundary
+
+Phase 21 继续复用 `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet`、`kiki905436-gif/mullet` 和现有 PR #187，没有创建新的 workspace、branch 或 PR。实现前复核了 Amazon、LingXing、cockpit、insight、market、playbook、home、ASIN、MCP 的 FastAPI routers/services 与前端 clients，确认 history/home 需要 raw array body，audit/dashboard/catalog 需要 object wrapper，research/generate/report pipeline 仍是 SSE/后台任务或外部 transport；因此本阶段只选 bounded read/catalog/status/cache slice，不模拟真实业务成功。
+
+### Phase 21 实现
+
+- `node/business-readonly.mjs`：扩展同一 `BusinessReadonlyAdapter` route registry，新增 `lingxing.audit`、`lingxing.dashboard`、`insight.kinds`、`insight.options`、`market.history`、`playbook.history`、`home.watch`、`home.watch_snapshots`、`home.alerts`、`amazon.audit.runners`、`amazon.audit.sources`、`amazon.listing.demo`，并支持 object/array required shape 与 item fields。数组成功 body 保持原数组，通过 `x-ivyea-query-id`、`x-ivyea-runtime=node-native`、`x-ivyea-provenance` headers 传 metadata。
+- `node/runtime.mjs`、`node/server.mjs`：`/api` aliases 只有在 runtime 显式注入 `businessFixtures` 或 `businessTransport` 时才由 Node 拦截；无 fixture 时保留 FastAPI proxy 或 `503 sidecar_required`。显式 `x-ivyea-session` 优先，否则以认证 principal 的 tenant/owner 生成稳定 `api-<sha256>` session key；同一 adapter 继续执行 Origin/admin、scope、normalization、limits、redaction、audit、query/provenance 和 data-gap。
+- `node/ivyea-business-tools.mjs`：MCP registry 增加同一 bounded read capabilities 与 query schemas；数组 result 不再对象展开索引，改为显式 `{items,count,response_kind,http_status,query_id?,provenance?}`，LingXing audit/dashboard 保持 admin-only。
+- `node/ivyea-compat.mjs`：health/bootstrap/manifest 增加 `business_api_readonly_aliases`、`business_api_fixture_only`、fixture readonly route inventory 和 report/insight/market/playbook sidecar route groups，`business_writes=false` 与 `complete=false` 保持。
+- `node/phase21.test.mjs`、`node/phase21-process-probe.mjs`、`package.json`：新增 focused HTTP/MCP/security suite 与两个隔离 child-process server probe，覆盖 array/object contract、headers、principal-derived session、owner/session/admin isolation、wrong method、shape/size failure、secret redaction、MCP wrapper 和 no-fixture sidecar fallback，并接入 `test`、`lint`、`test:process`、`test:phase21`。
+- `README.md`、`CHANGELOG.md`、`docs/CONFIG.md`、`docs/deploy/skg-ai.md`、`docs/decisions/README.md`、`docs/decisions/0110-node-phase-twenty-one-business-api-aliases-and-readonly-contracts.md`：记录 fixture-only API alias、raw array/header metadata、principal-derived session、MCP read tools、部署持久化与 sidecar/write/SSE boundary。
+
+### Phase 21 native / fixture-only / delegated inventory
+
+| 范围 | Phase 21 状态 | 证据/限制 |
+|---|---|---|
+| LingXing audit/dashboard、insight kinds/options、market/playbook history、home watch/snapshots/alerts | `fixture-only` Node read aliases | 只接受显式 fixture transport；复用 `/v1` registry shape、scope、limits、redaction、query/provenance/data-gap；LingXing audit/dashboard 需要 admin。 |
+| Amazon audit runners/sources、listing demo、既有 ASIN/store/cockpit readonly aliases | `fixture-only` Node read/catalog | 只读 catalog/status/demo；不启动 audit，不调用 SP-API/Ads/OpenAPI，也不执行 Listing publish。 |
+| MCP business read tools | `native registry + fixture-only adapter` | 同一 schemas/approval/scope/audit；array result 用 `items/count/response_kind`，缺 fixture 仍 sidecar/data-gap。 |
+| `/api` alias without explicit business fixture | `delegated` / `sidecar_required` | Node 不拦截；有 backend 走 FastAPI proxy，无 backend 返回明确 503，不能把 sidecar data 描述为 Node native。 |
+| reports/insight generation/download、market research、playbook generate SSE、home pulses/backfills | `delegated` / `unsupported` | 仍由 FastAPI/后台 pipeline 负责；Phase 21 没有本地 fixture SSE 或假报告。 |
+| Amazon/LingXing/ERP/Feishu/SIF real transport、probe/optimizer/automation/operate、库存/订单/调价/发布和其它 writes | `delegated` / `fail-closed` | 不启动真实外部服务，不读取 SellerSprite credentials，不调用 `product/publish`。 |
+| IvyeaAgent 未等价迁移的 `/v1/*` compatibility paths | `delegated` / `unsupported` / `sidecar_required` | bootstrap/manifest 继续报告 route groups 和 `complete=false`；chat/session/stream/permission/question/cancel/rewind、skills/files、model/provider、retrieval/knowledge/memory、auth/config/service control 未被伪装为完整替换。 |
+
+### Phase 21 验证
+
+已完成的 focused 验证：
+
+| 命令 | 结果 |
+|---|---|
+| `node --test node/phase21.test.mjs` | 通过，`6/6`；覆盖 API alias contracts、security/data-gap、health/manifest、MCP definitions/wrapping、no-fixture sidecar/write safety。 |
+| `pnpm run test:phase21` | 通过；focused `6/6`，process probe 输出 `phase21-process-probe: passed; isolated children used offline fixture transport only`。 |
+| `pnpm run lint` | 通过；新增 modules/tests/probe 与既有 Node modules 均 `node --check`。 |
+| `git diff --check` | 通过；实现阶段无 whitespace error。 |
+
+完整验证已完成，全部 Node/fixture 检查保持 offline、localhost-only 和临时目录：
+
+| 命令/检查 | 结果 |
+|---|---|
+| `pnpm test` | 通过，Node full suite `123/123`，包含 server regression、Phase 12–20 与 Phase 21 focused tests。 |
+| `pnpm run test:process` | 通过；runtime/knowledge/MCP/business/Phase 12–20/Phase 21 probes 全部通过，Phase 21 输出 `isolated children used offline fixture transport only`。 |
+| `pnpm run lint` | 通过；既有 Node modules、Phase 21 tests/probe 和 runtime/server 全部 `node --check`。 |
+| `pnpm run typecheck` | 通过；client `tsc -b --noEmit`。 |
+| `pnpm build` | 通过；client npm ci、TypeScript、Vite production build 和 asset prune 完成。保留既有 npm unknown-config warnings、27 项依赖审计（6 low、11 moderate、9 high、1 critical）、旧 Browserslist、dynamic/static import 与 chunk >500 kB warnings。 |
+| `python3 -m compileall -q server` | 通过；Phase 21 未修改 Python 源码。 |
+| `git diff --check` | 通过。 |
+| localhost health/bootstrap/manifest probe | 通过；临时 `AuthService` + Node server 返回 HTTP `200/200/200`，health capability `business_api_fixture_only=true`，bootstrap/manifest `complete=false`，fixture route inventory 可读。 |
+| `pytest` | 未运行成功：本机 Python 3.14 环境没有安装 `pytest` 模块（`No module named pytest`），不记为通过。 |
+| Docker | 未运行成功：Docker CLI 可用但 daemon `/_ping` 返回 HTTP `500`，`docker info` 同样返回 API `500`，不记为镜像验证通过。 |
+| browser E2E | 未运行：PATH 中没有 `google-chrome` 或 `chromium`；本机只有 macOS Chrome.app，既有尝试以 CDP socket closed 结束，因此不伪报浏览器通过。 |
+| GitHub checks | 未通过/未报告：PR #187 `gh pr checks` 返回 `no checks reported`，API `check-runs.total_count=0`。 |
+
+源项目 `/Users/lijiashuo/projects/IvyeaOps` readback 仍为 clean `main`，HEAD `dfe7db0cb946934bc67c99d6dd198d1cde3da888`；当前 Phase 21 本地改动仍在既有 `kiki905436-gif/mullet` 分支，未创建新 workspace/branch/PR。远端 PR #187 readback 为 `OPEN`、base `main`、head `kiki905436-gif/mullet`、当前远端 head `d22d6b9eb750774e27b53ed8aab13d233875dbf6`、checks total `0`；本地 Phase 21 commit/ref readback 在提交和同步后继续回填。
+
+### Phase 21 限制
+
+Phase 21 默认 offline/fixture/mock/no-network。不会启动真实 IvyeaAgent、Hermes、DeepSeek/OpenAI、Amazon、LingXing、ERP、Feishu、SIF、MCP、SellerSprite、浏览器、Shell、PowerShell、Docker production workload 或桌面服务；`SELLERSPRITE_BROWSER_ENABLED=false` 继续禁止 Cookie/localStorage/sessionStorage/token、插件和 SellerSprite API proxy；`LISTING_PUBLISH_EXECUTION_ENABLED=false` 继续禁止 `product/publish`，ERP listing evidence 只能 `candidate_only_preview`。本阶段不删除 `Dockerfile.fastapi`、`server/requirements.txt`、IvyeaAgent dependencies 或 sidecar routes，overall `complete=false` 保持；真实外部 transport、SSE pipeline、报告生成/下载、业务写操作和未等价的 IvyeaAgent `/v1/*` 仍需要受保护的 FastAPI sidecar 或明确 unsupported/delegated response。
+
 ## 遗留风险与处理方案
 
 1. **全量 Node.js 目标仍未完成。** 629 个 Python 文件、723 个生产 REST/WebSocket 路由装饰器、SQLite、PTY、媒体处理、IvyeaAgent、CLI agent 和外部 API 没有被假装重写。阶段一替代五个基础认证入口，阶段二替代四个本地 settings/data-source GET，第三阶段替代 settings 核心 PATCH/AES/migration/admin gate，阶段 4b 增加受 sidecar URL 门控的 relay 配置同步，Phase 5 增加 provider-neutral `/v1` runtime，Phase 6 增加 durable session/recovery/rewind/branch 基础层，Phase 7 增加本地 knowledge/retrieval/memory compatibility facade，Phase 8 增加 fixture-only MCP catalog/discovery/call 与安全 tool-loop，Phase 9 增加 SellerSprite visible DOM/upload 和 Listing read/query/evidence/preview/candidate-only facade，Phase 11 增加 Amazon/LingXing/ERP/operations fixture-only read facade，Phase 15 增加 IvyeaAgent compatibility core，Phase 16 增加 native MCP transport、policy-controlled registry 和业务只读 adapters；真实 SellerSprite API、浏览器控制、Amazon/领星/ERP 真实 transport 与写入、Listing publish、完整 `/api/mcp` handler、IvyeaAgent ops-tools、autoconfig/remap、Python settings 外部副作用、真实外部 MCP、完整 remote/full knowledge governance、watchlist/evidence、真实 embedding/provider、未支持办公格式和其余业务仍需持久化 FastAPI sidecar；Phase 14 只覆盖 allowlisted local parser、deterministic hybrid index、治理子集和 advanced memory，Phase 15/16 也只覆盖各自明确的 compatibility/fixture boundary。阶段路线和决策见 [ADR-0088](../decisions/0088-full-node-migration-blocker.md)、[ADR-0089](../decisions/0089-node-migration-roadmap-and-auth-slice.md)、[ADR-0090](../decisions/0090-node-phase-two-read-slice.md)、[ADR-0091](../decisions/0091-node-settings-core-write-and-crypto.md)、[ADR-0093](../decisions/0093-node-phase-four-b-relay-and-sidecar-boundaries.md)、[ADR-0094](../decisions/0094-node-phase-five-native-runtime-foundation.md) 与 [ADR-0095](../decisions/0095-node-provider-compatibility-and-safe-business-boundaries.md)、[ADR-0096](../decisions/0096-node-phase-six-durable-runtime-recovery.md)、[ADR-0097](../decisions/0097-node-phase-seven-knowledge-retrieval-memory-boundary.md)、[ADR-0098](../decisions/0098-node-phase-eight-mcp-registry-tool-loop-boundary.md)、[ADR-0099](../decisions/0099-node-phase-nine-sellersprite-listing-readonly-boundary.md)、[ADR-0103](../decisions/0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md)。

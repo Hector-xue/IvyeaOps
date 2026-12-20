@@ -17,6 +17,18 @@ const BUSINESS_PATHS = Object.freeze({
   "cockpit.ads": "/v1/cockpit/ads",
   "cockpit.ads_hourly": "/v1/cockpit/ads/hourly",
   "cockpit.status": "/v1/cockpit/status",
+  "lingxing.audit": "/v1/lingxing/audit",
+  "lingxing.dashboard": "/v1/lingxing/dashboard",
+  "insight.kinds": "/v1/insight/kinds",
+  "insight.options": "/v1/insight/options",
+  "market.history": "/v1/market/history",
+  "playbook.history": "/v1/playbook/history",
+  "home.watch": "/v1/home/watch",
+  "home.watch_snapshots": "/v1/home/watch-snapshots",
+  "home.alerts": "/v1/home/alerts",
+  "amazon.audit.runners": "/v1/amazon/audit/runners",
+  "amazon.audit.sources": "/v1/amazon/audit/sources",
+  "amazon.listing.demo": "/v1/amazon/listing/demo",
   "asin.detail": "/v1/asin/{asin}",
   "asin.inspect": "/v1/amazon/asin/inspect",
 });
@@ -50,6 +62,39 @@ const SCHEMAS = Object.freeze({
     properties: { sid: { type: "integer", minimum: 1 }, campaign_ids: { type: "array", items: { type: "string", minLength: 1, maxLength: 160 }, minItems: 1, maxItems: 200 }, date: { type: "string", maxLength: 10 }, force: { type: "boolean" } },
   },
   "cockpit.status": { type: "object", properties: {} },
+  "lingxing.audit": {
+    type: "object", additionalProperties: false,
+    properties: { limit: { type: "integer", minimum: 1, maximum: 500 } },
+  },
+  "lingxing.dashboard": {
+    type: "object", additionalProperties: false,
+    properties: { sids: { type: "array", items: { type: "integer", minimum: 0 }, maxItems: 200 }, days: { type: "integer", minimum: 1, maximum: 60 } },
+  },
+  "insight.kinds": { type: "object", properties: {} },
+  "insight.options": { type: "object", properties: {} },
+  "market.history": {
+    type: "object", additionalProperties: false,
+    properties: { data_source: { type: "string", minLength: 1, maxLength: 80 } },
+  },
+  "playbook.history": {
+    type: "object", additionalProperties: false,
+    properties: { query: { type: "string", maxLength: 240 }, data_source: { type: "string", minLength: 1, maxLength: 80 } },
+  },
+  "home.watch": {
+    type: "object", additionalProperties: false,
+    properties: { data_source: { type: "string", minLength: 1, maxLength: 80 } },
+  },
+  "home.watch_snapshots": {
+    type: "object", additionalProperties: false,
+    properties: { data_source: { type: "string", minLength: 1, maxLength: 80 } },
+  },
+  "home.alerts": {
+    type: "object", additionalProperties: false,
+    properties: { data_source: { type: "string", minLength: 1, maxLength: 80 } },
+  },
+  "amazon.audit.runners": { type: "object", properties: {} },
+  "amazon.audit.sources": { type: "object", properties: {} },
+  "amazon.listing.demo": { type: "object", properties: {} },
   "asin.detail": {
     type: "object", additionalProperties: false, required: ["asin"],
     properties: { asin: { type: "string", pattern: "^[A-Za-z0-9]{10}$" }, marketplace: { type: "string", maxLength: 12 } },
@@ -81,6 +126,7 @@ const SCHEMAS = Object.freeze({
 const ADMIN_CAPABILITIES = new Set([
   "lingxing.status", "lingxing.accounts", "lingxing.datasets", "lingxing.read",
   "store.inventory", "store.profit", "cockpit.promotions", "cockpit.ads", "cockpit.ads_hourly", "cockpit.status",
+  "lingxing.audit", "lingxing.dashboard",
 ]);
 
 function object(value) {
@@ -131,8 +177,22 @@ function businessFailure(error, capability) {
 }
 
 function resultBody(result) {
-  const body = result?.body && typeof result.body === "object" ? result.body : result;
-  return { ...body, http_status: Number(result?.status) || 200 };
+  const body = result && Object.hasOwn(result, "body") ? result.body : result;
+  const httpStatus = Number(result?.status) || 200;
+  if (Array.isArray(body)) {
+    const queryId = result?.headers?.["x-ivyea-query-id"] || "";
+    let provenance = null;
+    try { provenance = result?.headers?.["x-ivyea-provenance"] ? JSON.parse(result.headers["x-ivyea-provenance"]) : null; } catch { provenance = null; }
+    return {
+      items: body,
+      count: body.length,
+      response_kind: "array",
+      http_status: httpStatus,
+      ...(queryId ? { query_id: queryId } : {}),
+      ...(provenance ? { provenance } : {}),
+    };
+  }
+  return { ...object(body), http_status: httpStatus };
 }
 
 function listingContext(execution) {

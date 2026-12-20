@@ -406,6 +406,7 @@ export class RuntimeService {
       fixtures: businessFixtures,
       transport: businessTransport,
     });
+    this.businessApiFixtureEnabled = businessFixtures !== undefined || businessTransport !== undefined;
     this.listing = new ListingReadonly({ store: this.businessStore, fixtures: listingFixtures });
     this.live = live || new LiveStreamRegistry();
     const safetyEnv = env || process.env;
@@ -505,6 +506,8 @@ export class RuntimeService {
         mcp_protocol_version: "2025-06-18",
         mcp_external: this.mcpTransports?.externalEnabled === true,
         business_readonly: true,
+        business_api_readonly_aliases: true,
+        business_api_fixture_only: true,
         permission_interrupts: true,
         question_interrupts: true,
         model_catalog: true,
@@ -524,6 +527,12 @@ export class RuntimeService {
           surface: "read",
           fixture_only: true,
           capabilities: businessReadonlyCapabilities(),
+          api_aliases: {
+            enabled: this.businessApiFixtureEnabled,
+            fixture_only: true,
+            contract: "same_route_registry_as_v1",
+            missing_fixture: "fastapi_sidecar",
+          },
           missing_fixture: "fastapi_sidecar",
         },
         compatibility_core: this.compat.status(),
@@ -585,7 +594,8 @@ export class RuntimeService {
           "PDF, legacy binary office formats and remote semantic providers (explicit delegation)",
           "vision T1/T2/T3",
           "Amazon audit jobs, real Amazon transports, LingXing/ERP transports and business writes",
-          "reports",
+          "report/insight generation, downloads and market/playbook research SSE",
+          "home pulses, category/market backfills, keyword pulses and all business mutations",
           "CLI/PTY",
           "real PTY/child processes and IvyeaAgent/Hermes CLI (fixture adapter only)",
           "production MCP",
@@ -1633,6 +1643,14 @@ export class RuntimeService {
     return requestSessionId(request);
   }
 
+  _apiBusinessSession(request, principal) {
+    const explicit = requestSessionId(request);
+    if (explicit) return explicit;
+    const owner = principalOwner(principal);
+    const tenant = principalTenant(principal);
+    return `api-${createHash("sha256").update(["business-api", tenant, owner].join("\\u0000")).digest("hex").slice(0, 48)}`;
+  }
+
   _ensureBusinessOrigin(request, options = {}) {
     if (this.authService) this.authService.ensureOrigin(request, options);
   }
@@ -1667,10 +1685,9 @@ export class RuntimeService {
     return true;
   }
 
-  async _businessReadonlyRoute(request, response, principal, route) {
+  async _businessReadonlyRoute(request, response, principal, route, { sessionId = this._businessSession(request) } = {}) {
     this._ensureBusinessOrigin(request, { allMethods: true });
     if (route.admin_only) this._requireAdmin(principal);
-    const sessionId = this._businessSession(request);
     const body = await this._businessReadonlyBody(request, route);
     const normalized = normalizeBusinessReadonlyRequest(route, {
       url: new URL(request.url || "/", "http://ivyea-ops.local"),
@@ -1693,6 +1710,33 @@ export class RuntimeService {
     const result = await this.businessReadonly.read({ route, context, request: normalized });
     writeJson(response, result.status, result.body, result.headers || {});
     return true;
+  }
+
+  async handleApiBusinessReadonlyRoute(request, response, pathname) {
+    if (!this.businessApiFixtureEnabled) return false;
+    const route = businessReadonlyRoute(pathname);
+    if (!route) return false;
+    try {
+      const principal = this._principal(request);
+      if (request.method !== route.method) {
+        writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed" }, { allow: route.method });
+        return true;
+      }
+      const sessionId = this._apiBusinessSession(request, principal);
+      return await this._businessReadonlyRoute(request, response, principal, route, { sessionId });
+    } catch (error) {
+      const status = error instanceof AuthError ? error.status
+        : error instanceof RuntimeHttpError ? error.status
+          : error instanceof BusinessReadonlyError ? error.status
+            : error instanceof BusinessStoreError ? (error.status || 503) : 500;
+      const known = error instanceof AuthError || error instanceof RuntimeHttpError || error instanceof BusinessReadonlyError || error instanceof BusinessStoreError;
+      writeJson(response, status, {
+        detail: known ? error.detail || error.message : "Node runtime request failed",
+        error: error.code || undefined,
+        runtime: "node-native",
+      });
+      return true;
+    }
   }
 
   _assertSellerSpriteEnabled() {
