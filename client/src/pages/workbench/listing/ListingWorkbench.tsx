@@ -1,4 +1,4 @@
-// Listing 工作台 Shell：项目栏 + 四步流程导航 + 各步内容。
+// Listing 工作台 Shell：项目栏 + 五步流程导航 + 各步内容。
 // 全面重做版：长任务后台化（SSE 进度 + 刷新恢复）、自动保存、toast 通知、
 // 每个动作独立 busy —— 详见 useListingProject。
 import Icon from "../../../components/Icon";
@@ -8,6 +8,8 @@ import { Loader2 } from "lucide-react";
 import "./listing.css";
 import CopyStep from "./CopyStep";
 import DeliveryStep from "./DeliveryStep";
+import PublishStep from "./PublishStep";
+import { useAuth } from "../../../App";
 import ProductStep from "./ProductStep";
 import ProjectRail from "./ProjectRail";
 import { ToastProvider, useToast } from "./toast";
@@ -15,26 +17,30 @@ import { useListingProject } from "./useListingProject";
 import VisualStep from "./VisualStep";
 import Flag from "../../../components/Flag";
 
-type StepKey = "product" | "copy" | "visual" | "delivery";
+type StepKey = "product" | "copy" | "visual" | "delivery" | "publish";
 
 const STEPS: { key: StepKey; label: string }[] = [
   { key: "product", label: "素材与洞察" },
   { key: "copy", label: "Listing 文案" },
   { key: "visual", label: "视觉套图" },
   { key: "delivery", label: "交付" },
+  { key: "publish", label: "发布" },
 ];
 
 const STEP_JOBS: Record<StepKey, string[]> = {
   product: ["scrape", "analyze"],
   copy: ["copy"],
   visual: ["plan", "render_set", "review_set"],
-  delivery: [],
+  delivery: [], publish: [],
 };
 
 function WorkbenchInner() {
   const notify = useToast();
   const state = useListingProject(notify);
-  const [step, setStep] = useState<StepKey>("product");
+  const admin = useAuth().role === "admin";
+  const [step, setStep] = useState<StepKey>(() => admin && new URLSearchParams(window.location.search).get("step") === "publish" ? "publish" : "product");
+  const [published, setPublished] = useState<Record<string,string>>({});
+  const publishState = published[state.activeId || ""] || "";
   const {
     projects, activeId, project, projectLoading, scrape, analysis,
     copyResult, creativeSets, jobs, renderJobs,
@@ -48,9 +54,10 @@ function WorkbenchInner() {
       product: Boolean(scrape.summary.title && analysis.text),
       copy: Boolean(copyResult?.titles?.length),
       visual: galleryDone,
+      publish: publishState === "verified",
       delivery: galleryDone && Boolean(copyResult?.titles?.length),
     };
-  }, [scrape, analysis, copyResult, creativeSets]);
+  }, [scrape, analysis, copyResult, creativeSets, publishState]);
 
   // 做到一半：有进展但没完成。以前这种情况也写「待开始」——采集完、只差分析的项目看着像什么都没做
   const stepStarted: Record<StepKey, boolean> = useMemo(() => {
@@ -59,9 +66,10 @@ function WorkbenchInner() {
       product: Boolean(scrape.summary.title || analysis.text),
       copy: false,
       visual: Boolean(gallery?.images?.length),
+      publish: !!publishState,
       delivery: Boolean(gallery?.images?.some((i) => i.final_url) || copyResult?.titles?.length),
     };
-  }, [scrape, analysis, copyResult, creativeSets]);
+  }, [scrape, analysis, copyResult, creativeSets, publishState]);
 
   const stepRunning: Record<StepKey, boolean> = useMemo(() => {
     const anyRender = Object.values(renderJobs).some((j) => j.status === "running");
@@ -70,8 +78,9 @@ function WorkbenchInner() {
       copy: STEP_JOBS.copy.some((k) => jobs[k]?.status === "running"),
       visual: STEP_JOBS.visual.some((k) => jobs[k]?.status === "running") || anyRender,
       delivery: false,
+      publish: ["sending","accepted","processing","queued"].includes(publishState),
     };
-  }, [jobs, renderJobs]);
+  }, [jobs, renderJobs, publishState]);
 
   return (
     <div className="lsx dsx-enter">
@@ -109,8 +118,8 @@ function WorkbenchInner() {
             </div>
           ) : (
             <div className="wb-enter" key={activeId}>
-              <nav data-tour="listing-tabs" className="lsx-steps" aria-label="Listing 流程">
-                {STEPS.map(({ key, label }, i) => {
+              <nav data-tour="listing-tabs" className={"lsx-steps" + (admin ? " lsx-publish" : "")} aria-label="Listing 流程">
+                {STEPS.filter(s => admin || s.key !== "publish").map(({ key, label }, i) => {
                   const st = stepRunning[key] ? "run" : stepDone[key] ? "done" : stepStarted[key] ? "part" : "todo";
                   return (
                     <button key={key} className={"lsx-step " + st + (step === key ? " on" : "")} onClick={() => setStep(key)}
@@ -132,6 +141,8 @@ function WorkbenchInner() {
                 {step === "copy" && <CopyStep state={state} />}
                 {step === "visual" && <VisualStep state={state} />}
                 {step === "delivery" && <DeliveryStep state={state} />}
+                {step === "publish" && admin && <PublishStep id={activeId} onStatus={status =>
+                  setPublished(prev => prev[activeId] === status ? prev : { ...prev, [activeId]: status })} />}
               </div>
             </div>
           )}

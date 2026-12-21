@@ -1345,3 +1345,23 @@ def amazon_action(payload: dict[str, Any]) -> dict[str, Any]:
     """verify 会真的去打亚马逊（换 token + 库存接口 + 广告档案），给足超时。"""
     return request_json("POST", "/v1/config/amazon/action", payload,
                         timeout=max(_timeout(), 90.0))
+
+
+def amazon_operations_ready() -> bool:
+    """业务端口只允许有令牌的本机服务或显式配置的 HTTPS 服务。"""
+    addr = urllib.parse.urlsplit(base_url())
+    return bool(_token() and (addr.scheme == "https" or addr.hostname in ("127.0.0.1", "::1", "localhost")))
+
+
+def amazon_operation(op: str, target: dict, params: dict, *, ticket: str = "", actor: str = "") -> dict:
+    if not amazon_operations_ready():
+        raise IvyeaAgentError("请先配置本机服务令牌和安全的服务地址")
+    payload = {"op": op, "target": target, "params": params}
+    if op in {"listing.submit", "ads.change", "ads.start"}:
+        if not ticket or not actor:
+            raise IvyeaAgentError("写操作缺少已确认的工单")
+        payload.update(ticket=ticket, actor=actor, issued_at=int(time.time()))
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        payload["signature"] = hmac.new(_token().encode(), b"amazon.operations.v1\n" + raw.encode(),
+                                        hashlib.sha256).hexdigest()
+    return request_json("POST", "/v1/amazon/operations", payload, timeout=max(_timeout(), 180.0))

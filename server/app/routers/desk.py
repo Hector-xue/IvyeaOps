@@ -74,6 +74,8 @@ def revoke_node(node_id: str, _u: str = Depends(require_user)) -> Dict[str, Any]
 
 @router.post("/desk/tasks")
 def create_task(body: TaskBody, user: str = Depends(require_user)) -> Dict[str, Any]:
+    if body.type == "desk.form":
+        raise HTTPException(403, "业务表单须从已确认的业务工单派发")
     return _call(svc.create, body.type, body.params, node_id=body.node_id, title=body.title, by=user)
 
 
@@ -129,7 +131,7 @@ class FinishBody(BaseModel):
 
 @node_router.post("/hello")
 def node_hello(body: HelloBody, node: Dict[str, Any] = Depends(_node)) -> Dict[str, Any]:
-    return _call(svc.hello, node, body.model_dump())
+    return _call(svc.hello, node, body.model_dump(exclude_unset=True))
 
 
 @node_router.post("/poll")
@@ -151,3 +153,18 @@ async def node_wait_confirm(task_id: str, cid: str, wait: float = 25.0,
 @node_router.post("/tasks/{task_id}/finish")
 def node_finish(task_id: str, body: FinishBody, node: Dict[str, Any] = Depends(_node)) -> Dict[str, Any]:
     return _call(svc.finish, node, task_id, body.ok, body.result, body.error)
+
+@node_router.get("/tasks/{task_id}/images/{index}")
+def node_image(task_id: str, index: int, node: Dict[str, Any] = Depends(_node)):
+    import json
+    from fastapi import Response
+    from app.services.commerce import assets
+
+    task = _call(svc._own, node, task_id)
+    if task["type"] != "desk.form" or task["status"] != "running":
+        raise HTTPException(409, "只有正在执行的指定电脑能下载本次成图")
+    images = json.loads(task["params"]["packet"]).get("images", [])
+    if index < 0 or index >= len(images):
+        raise HTTPException(404)
+    data, media = assets.load(images[index], public=False)
+    return Response(data, media_type=media, headers={"Cache-Control": "private, no-store"})

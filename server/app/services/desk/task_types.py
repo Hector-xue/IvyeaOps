@@ -26,6 +26,8 @@ TYPES: Dict[str, TaskType] = {t.key: t for t in (
     TaskType("desk.ping", "测连通", "R0", {}, hint="看节点在不在、锁没锁屏、有哪些驱动"),
     TaskType("desk.inspect", "读窗口", "R0", {"app": "str", "region": "str"}, ("app",),
              hint="读一个应用当前窗口的控件（按钮、输入框、表格里的字），不动任何东西"),
+    TaskType("desk.form", "业务表单", "R3", {"app": "str", "packet": "str"}, ("app", "packet"),
+             hint="由已确认的刊登或广告工单派发，电脑再核对字段并等待提交确认"),
     TaskType("desk.goal", "按目标操作", "R2",
              {"app": "str", "goal": "str", "mode": "str", "max_steps": "int"}, ("app", "goal"),
              hint="在指定应用里完成一个目标；提交 / 发布 / 付款 / 删除这类步骤会停下等你确认",
@@ -83,6 +85,8 @@ def clean(type_key: str, params: Mapping[str, Any]) -> Dict[str, Any]:
         raise TaskTypeError(f"模式只能是 {'/'.join(MODES)}")
     if "max_steps" in out:
         out["max_steps"] = max(1, min(int(out["max_steps"]), 200))
+    if type_key == "desk.form" and (len(out["packet"]) > 64000 or out["app"] == "ziniao"):
+        raise TaskTypeError("请检查表单大小和目标网站")
     if "goal" in out:
         if len(out["goal"]) > 2000:
             raise TaskTypeError("目标过长，请缩短到 2000 字内")
@@ -95,7 +99,7 @@ def catalog() -> Dict[str, Any]:
     """给前端 / 节点看的清单（节点 hello 时拿它和自己的白名单比对）。"""
     return {
         "types": [{"key": t.key, "label": t.label, "risk": t.risk, "params": dict(t.params),
-                   "required": list(t.required), "hint": t.hint} for t in TYPES.values()],
+                   "required": list(t.required), "hint": t.hint} for t in TYPES.values() if t.key != "desk.form"],
         "apps": [{"key": a.key, "label": a.label, "hosts": list(a.hosts), "windows": list(a.windows)} for a in APPS.values()],
         "modes": list(MODES),
     }

@@ -470,6 +470,9 @@ async def lifespan(app: FastAPI):
         _resume_task = _hooks_task = None
         logger.warning("limit resume skipped: %s", e)
 
+    from app.services.commerce import follow as _commerce
+    _commerce_task = None if skip_bg else asyncio.create_task(_commerce.loop(), name="commerce-readback")
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -505,7 +508,7 @@ async def lifespan(app: FastAPI):
     yield
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
-    for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
+    for _task in (_commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
                   _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
         if _task is not None:
             _task.cancel()
@@ -781,6 +784,7 @@ app.include_router(mcp_tokens_router.router, prefix="/api/mcp-admin", tags=["mcp
 # 通知渠道与 AI 预算：改的是"这台机器往哪儿发请求"，只有管理员能动。
 app.include_router(notify_router.router, prefix="/api/notify", tags=["notify"])
 app.include_router(brain.router, prefix="/api/brain", tags=["brain"], dependencies=[Depends(require_module("brain"))])
+app.include_router(listing_router.publishing.media, prefix="/api", tags=["listing-media"])
 app.include_router(listing_router.router, prefix="/api/listing", tags=["listing"], dependencies=[Depends(require_module("listing"))])
 app.include_router(image_translate_router.router, prefix="/api/image-translate", tags=["image-translate"], dependencies=[Depends(require_module("image-translate"))])
 app.include_router(terminal.router, prefix="/api/terminal", tags=["terminal"], dependencies=[Depends(require_module("terminal"))])

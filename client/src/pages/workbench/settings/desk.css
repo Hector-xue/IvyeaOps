@@ -25,3 +25,7 @@
   .dnx-box, .dnx-confirm, .dnx-play { padding: 10px; }
   .dnx-item .dnx-link { flex-basis: 100%; }
 }
+.dnx-readback { display: grid; gap: 5px; margin: 0; }
+.dnx-readback > div { display: grid; grid-template-columns: minmax(0, 30%) minmax(0,1fr); gap: 10px; }
+.dnx-readback dt { color: var(--x-ink-2); }
+.dnx-readback dd { margin: 0; font-weight: 600; white-space: pre-wrap; }

@@ -199,9 +199,9 @@ def next_queued(node_id: str, info: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             if info.get("locked") and task["type"] != "desk.ping":
                 continue
             app = task["params"].get("app")
-            if info.get("types") and task["type"] not in info["types"]:
+            if "types" in info and task["type"] not in info["types"]:
                 continue
-            if app and info.get("apps") and app not in info["apps"]:
+            if app and "apps" in info and app not in info["apps"]:
                 continue
             return task
     return None

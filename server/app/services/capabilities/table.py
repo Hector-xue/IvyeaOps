@@ -165,6 +165,15 @@ POST /api/brain/chat/sessions/{session_id}/messages | brain.chat_send | X | 知�
 POST /api/brain/chat/sessions/{session_id}/messages/stream | brain.chat_stream | X | 知识库提问流 | 知识库页自己的会话
 DELETE /api/brain/chat/messages/{message_id} | brain.chat_delete | X | 删知识库消息 | 知识库页自己的会话
 GET /api/listing/jobs/{job_id} | listing.job | R0 | Listing 任务 | 查 Listing 后台任务的进度和结果
+GET /api/listing/projects/{project_id}/publish | listing.publish_options | R0 | 刊登配置 | 读取项目可用通道、已核对成图、文案和回执
+GET /api/listing/projects/{project_id}/publish/fields | listing.publish_fields | R1 | 商品类型 | 按店铺检索商品类型和字段定义
+POST /api/listing/projects/{project_id}/publish/preview | listing.publish_preview | R2 | 生成刊登预览 | 按选定渠道预校验并冻结待审工单
+POST /api/listing/projects/{project_id}/publish/{order_id}/submit | listing.publish_confirm | R4 | 确认刊登 | 原管理员输入 SKU 确认后提交，桌面提交前还需双重确认
+POST /api/listing/projects/{project_id}/publish/{order_id}/check | listing.publish_check | R1 | 刊登回查 | 回查平台收录、可售状态、问题和目标字段
+POST /api/listing/projects/{project_id}/publish/{order_id}/restore-preview | listing.publish_restore_preview | R2 | 刊登恢复预览 | 用官方接口核实过的原字段生成恢复预览，仍需人工确认
+POST /api/listing/projects/{project_id}/publish/{order_id}/reconcile | listing.publish_reconcile | R4 | 刊登对账 | 人工登记未决回执的核对结果
+GET /api/listing-media/{token} | listing.media | X | 取刊登成图 | 只读限时图片令牌
+GET /api/desk-node/tasks/{task_id}/images/{index} | desk.node_image | X | 下载任务成图 | 仅正在执行的指定电脑可以读取
 GET /api/listing/projects/{project_id}/jobs | listing.project_jobs | R0 | 项目任务 | 项目最近任务与当前任务
 GET /api/listing/jobs/{job_id}/events | listing.job_events | X | 任务进度流 | 进度流，用 listing.job 轮询即可
 GET /api/listing/projects | listing.projects | R0 | Listing 项目列表 | 列出 Listing 项目 | legacy=listing_projects

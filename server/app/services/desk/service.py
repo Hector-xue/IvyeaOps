@@ -159,6 +159,8 @@ def _clip_step(body: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("line", "target", "value", "note", "summary", "window", "kind", "action", "risk"):
         if isinstance(out.get(k), str):
             out[k] = out[k][:1000]
+    if isinstance(body.get("readback"), dict):
+        out["readback"] = {str(k)[:80]: str(v)[:5000] for k, v in list(body["readback"].items())[:40]}
     if isinstance(out.get("times"), dict):
         out["times"] = {str(k)[:20]: v for k, v in list(out["times"].items())[:8] if isinstance(v, (int, float))}
     if isinstance(out.get("shot"), str) and len(out["shot"]) > 400_000:

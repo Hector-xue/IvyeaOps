@@ -16,7 +16,7 @@
 """
 from fastapi import APIRouter
 
-from . import analyze, copywriting, export, images, jobs, projects, scrape, visuals  # noqa: I001
+from . import analyze, copywriting, export, images, jobs, projects, publishing, scrape, visuals  # noqa: I001
 
 router = APIRouter()
 router.include_router(jobs.router)
@@ -27,3 +27,4 @@ router.include_router(copywriting.router)
 router.include_router(visuals.router)
 router.include_router(images.router)
 router.include_router(export.router)
+router.include_router(publishing.router)

@@ -15,7 +15,7 @@ export interface DeskStep {
   seq: number; at: number; kind?: string; line?: string; action?: string; target?: string; value?: string;
   ok?: boolean; note?: string; risk?: string; summary?: string; window?: string; times?: Record<string, number>;
 }
-export interface DeskConfirm { id: string; task_id: string; deadline: number; summary?: string; action?: string; target?: string; window?: string }
+export interface DeskConfirm { readback?: Record<string,string>; id: string; task_id: string; deadline: number; summary?: string; action?: string; target?: string; window?: string }
 export interface DeskCatalog {
   types: { key: string; label: string; risk: string; params: Record<string, string>; required: string[]; hint: string }[];
   apps: { key: string; label: string }[];

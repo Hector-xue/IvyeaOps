@@ -133,3 +133,40 @@ def test_first_pair(page):
     page.click("#desk .hsf-hd")
     page.capture("pair", ".dnx-play")
     assert page.js("document.querySelector('.dnx-play').innerText.includes('ivyea node pair')")
+
+
+def enter(page, selector, value):
+    page.wait(f"document.querySelector('{selector}')")
+    page.js(f"""(()=>{{let el=document.querySelector('{selector}');let desc=Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(el),'value');desc.set.call(el,{json.dumps(value)});
+      el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{{bubbles:true}}))}})()""")
+
+
+@pytest.mark.parametrize("width,channel", [(390, "desk"), (1440, "sp"), (320, "sp")])
+def test_publish(page, width, channel):
+    page.goto("/listing", width, "&channel=" + channel)
+    page.click(".lsx-step:last-child")
+    page.wait("document.querySelector('.cmx-sku')")
+    page.capture("publish-" + str(width), ".cmx-listing")
+    assert page.js("""[...document.querySelectorAll('.cmx select')].every(e=>{
+        const s=getComputedStyle(e);return e.clientHeight-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)
+        >=parseFloat(s.fontSize)*1.2})""")
+    if width < 600:
+        assert page.js("document.querySelector('.cmx').clientWidth >= innerWidth-44")
+    enter(page, ".cmx-sku", "W-18")
+    enter(page, ".cmx-listing select", "edit")
+    page.click(".cmx-box .cmx-checkbox input")
+    page.click(".cmx-reviewed")
+    page.click(".cmx-preview")
+    page.wait("document.querySelector('.cmx-approve')")
+    page.capture("review-" + str(width), ".cmx-review")
+    assert page.js("document.querySelector('.cmx-submit').disabled")
+    enter(page, ".cmx-confirm", "W-18")
+    page.wait("!document.querySelector('.cmx-submit').disabled")
+    page.click(".cmx-submit")
+    if channel == "desk":
+        page.wait("document.querySelector('.cmx-review a')")
+    else:
+        page.click(".cmx-refresh")
+        page.wait("document.querySelector('.cmx-review').innerText.includes('BUYABLE')")
+    assert not page.errors, page.errors[:3]

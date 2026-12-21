@@ -281,3 +281,12 @@ def test_dispatch_in_flight_after_node_revocation():
         svc._claim(n)
     assert err.value.status == 401
     assert svc.tasks()[0]["status"] == "queued"
+
+
+def test_declared_empty_permissions_are_not_wildcards(admin):
+    _, node = _add(admin)
+    svc.create("desk.inspect", {"app": "lingxing"})
+    for hello in ({"apps": []}, {"types": []}):
+        node.post("/api/desk-node/hello", json=hello)
+        assert node.post("/api/desk-node/poll?wait=0").json()["task"] is None
+    assert admin.post("/api/desk/tasks", json={"type": "desk.form", "params": {}}).status_code == 403

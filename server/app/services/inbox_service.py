@@ -314,6 +314,8 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     if is_admin:
         run("tickets", _tickets)
         run("desk", _desk)
+        from app.services.commerce import channels
+        run("commerce", channels.inbox_items)
     run("bots", lambda: _bots(principal, is_admin))
     run("bot_patrol", lambda: _bot_patrol(principal))
 

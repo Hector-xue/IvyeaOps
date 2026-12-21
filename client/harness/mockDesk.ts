@@ -12,7 +12,7 @@ const tasks: any[] = [{id:"t1",title:"按目标操作 · 亚马逊广告控制�
     note:"已核对读回值",times:{observe:187,transport:95,inference:593,dispatch:28,response:141,feedback:50}}]},
   {id:"t2",title:"读窗口 · 领星 ERP（网页）",status:"done",params:{},created_at:now-441,steps:[],
    result:{summary:"已读取窗口",controls:"[1] 文本 广告数据\n[2] 输入框 ASIN",elapsed_ms:145,model_calls:0,screenshots:0}}];
-const confirms = [{id:"c1",task_id:"t1",deadline:now+270,summary:"点击「创建活动」",window:"广告控制台"}];
+const confirms = [{id:"c1",task_id:"t1",deadline:now+270,summary:"点击「创建活动」",window:"广告控制台",readback:{"店铺":"West","日预算":"12.50","广告活动状态":"已暂停"}}];
 if (new URLSearchParams(location.search).get("noDesk")) { nodes.length = tasks.length = confirms.length = 0; }
 
 export function deskMock(path: string, method: string, body: any) {

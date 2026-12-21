@@ -149,6 +149,8 @@ export default function DeskSection() {
       return <div className="dnx-confirm" key={c.id}>
         <strong><ShieldCheck size={16} /> {c.summary || c.action} · 还剩 {left} 秒</strong>
         <span>{task?.title || c.task_id} {c.window && " · " + c.window}</span>
+        {c.readback && <dl className="dnx-readback">{Object.entries(c.readback).map(([k,v]) =>
+          <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
         <small>仅批准这一步，电脑上还要再确认。超时将自动停止。</small>
         <div className="dnx-row">
           <button type="button" className="dsx-btn sm" disabled={busy || !left} onClick={() => void act(() => deskDecide(c.id, false))}>拒绝</button>
