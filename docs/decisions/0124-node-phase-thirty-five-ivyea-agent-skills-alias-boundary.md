@@ -14,6 +14,12 @@
 
 这两个 aliases 是只读列表/搜索表面；既有 `/v1/skills/:id/select` 是唯一的本地 fixture selection mutation。Node 不读取 `~/.ivyea/skills`，不安装远程技能，不执行 `SKILL.md`、外部命令或不受信任技能。技能 mutation、installation、live IvyeaAgent catalog 和 execution 继续标记为 `sidecar_required`；配置 `IVYEA_OPS_BACKEND_URL` 时 alias handler 原样 fall through，让 FastAPI 保持 authoritative。local compatibility runtime 缺失时返回明确的 `503 sidecar_required`，而不是空成功或第二次网络请求。
 
+## sunward-desktop 架构边界
+
+已核实的 sunward-desktop 证据显示，Chat runtime 入口 `apps/runtime-daemon/src/index.ts` 由 Electron Main 的 `apps/desktop/src/main/runtime/runtime-daemon-connection.ts` 以 `ELECTRON_RUN_AS_NODE=1` 启动，并通过 `apps/runtime-daemon/src/transport/stdio-server.ts` 提供 Runtime V2 stdio/NDJSON transport。Creative Space 入口 `packages/creative-space/runtime/embedded-runtime-entry.ts` 是 Electron Main embedded runtime，绑定 `ipcMain`、`webContents`、preload channel 和 renderer lifecycle。
+
+这些路径依赖的 `@sunward/chat-core`、`@sunward/claude-provider`、`@sunward/local-storage`、`@sunward/runtime-contracts` 等是 private/internal client assembly packages；未确认存在可独立部署、稳定版本化、Electron-independent 的 server-side harness。IvyeOps 必须保持独立的 server-side Node runtime，只共享版本化 protocol/schema，不 import 或依赖 `@sunward/*` private packages，也不把 Electron Main、renderer、preload、desktop Shell、本地凭据或浏览器自动化当作服务端能力。未来桌面专属能力若需接入，必须通过窄化、allowlist 的 Desktop Adapter；服务端 session、approval、policy、audit 和恢复状态仍由 IvyeOps authoritative store 负责，桌面客户端通过 HTTPS/SSE/WebSocket 连接。Phase 35/36 都不实现该 adapter。
+
 ## 理由
 
 - 复用 `/v1/skills` 是唯一能保持 fixture catalog、selection metadata、owner/session isolation 和跨进程 replay 一致的实现，避免前端 alias 与现有 runtime 产生两份状态。

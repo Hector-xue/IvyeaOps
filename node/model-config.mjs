@@ -27,6 +27,23 @@ export const SIDECAR_MODEL_PROVIDERS = Object.freeze([
 ]);
 
 const NODE_PROVIDER_MAP = new Map(NODE_MODEL_PROVIDERS.map((item) => [item.id, item]));
+const MODEL_CATALOG_SOURCE = "node_model_catalog";
+
+function modelCatalogMetadata({ sidecarRequired = false } = {}) {
+  return {
+    source: MODEL_CATALOG_SOURCE,
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: Boolean(sidecarRequired),
+    provenance: {
+      runtime: "node-native",
+      source: MODEL_CATALOG_SOURCE,
+      fixture_only: true,
+      external_transport: false,
+      redacted: true,
+    },
+  };
+}
 
 export class ModelConfigError extends Error {
   constructor(status, detail, code = "model_config_invalid") {
@@ -128,6 +145,7 @@ export function modelProviderCatalog({ provider } = {}) {
   return {
     ok: true,
     runtime: "node-native",
+    ...modelCatalogMetadata(),
     providers: NODE_MODEL_PROVIDERS.map((descriptor) => descriptorView(descriptor, active)),
     active,
     supported: NODE_MODEL_PROVIDERS.map((item) => item.id),
@@ -160,7 +178,9 @@ export function modelProviderModels(providerId, { provider } = {}) {
           error: "sidecar_required",
           provider: normalized,
           runtime: "node-native",
+          ...modelCatalogMetadata({ sidecarRequired: true }),
           boundary: "fastapi_sidecar",
+          delegation: "fastapi_sidecar",
           detail: "This provider model catalog remains on the FastAPI sidecar",
         },
       };
@@ -175,7 +195,9 @@ export function modelProviderModels(providerId, { provider } = {}) {
     body: {
       ok: true,
       runtime: "node-native",
+      ...modelCatalogMetadata(),
       provider: normalized,
+      provider_id: normalized,
       label: descriptor.label,
       models,
       default_model: descriptor.default_model || active.model || "",

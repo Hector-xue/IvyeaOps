@@ -1,5 +1,6 @@
 import { getSetting } from "./config.mjs";
 import { AuthError, writeJson } from "./auth.mjs";
+import { modelProviderCatalog, modelProviderModels } from "./model-config.mjs";
 
 const AGENT_URL_ENV = "IVYEA_AGENT_URL";
 const AGENT_TOKEN_ENV = "IVYEA_AGENT_TOKEN";
@@ -136,6 +137,86 @@ function skillAliasUnavailable(response) {
   }, { "cache-control": "no-store", "retry-after": "60" });
 }
 
+function modelAliasUnavailable(response, { providerId = "" } = {}) {
+  writeJson(response, 503, {
+    ok: false,
+    ...(providerId ? { provider: providerId, provider_id: providerId, catalog: null } : { providers: [], active: null }),
+    error: "sidecar_required",
+    detail: "Node model aliases require the local compatibility runtime; live IvyeAgent provider discovery remains FastAPI-owned",
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    child_process: false,
+    sidecar_required: true,
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+  }, { "cache-control": "no-store", "retry-after": "60" });
+}
+
+function modelAliasModels(response, runtime, encodedProviderId, incoming) {
+  let providerId;
+  try {
+    providerId = decodeURIComponent(encodedProviderId);
+  } catch {
+    writeJson(response, 400, {
+      ok: false,
+      error: "invalid_provider_id",
+      detail: "provider_id is not valid URL encoding",
+      runtime: "node-native",
+    });
+    return true;
+  }
+
+  const result = modelProviderModels(providerId, { provider: runtime.provider });
+  if (result.status !== 200) {
+    writeJson(response, result.status, result.body);
+    return true;
+  }
+
+  const refreshRequested = ["1", "true", "yes", "on"].includes(
+    String(incoming.searchParams.get("refresh") || "").trim().toLowerCase(),
+  );
+  const normalizedProvider = String(result.body.provider || providerId);
+  if (refreshRequested && normalizedProvider !== "fixture") {
+    writeJson(response, 501, {
+      ok: false,
+      error: "sidecar_required",
+      provider: normalizedProvider,
+      provider_id: normalizedProvider,
+      runtime: "node-native",
+      source: "node_ivyea_agent_compat",
+      fixture_only: true,
+      external_transport: false,
+      sidecar_required: true,
+      delegation: "fastapi_sidecar",
+      boundary: "fastapi_sidecar",
+      refresh_requested: true,
+      refresh_executed: false,
+      detail: "Refreshing a live provider model catalog remains on the FastAPI sidecar",
+    });
+    return true;
+  }
+
+  writeJson(response, 200, {
+    ok: true,
+    catalog: {
+      ...result.body,
+      provider_id: normalizedProvider,
+      source: "node_model_catalog",
+    },
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: false,
+    refresh_requested: refreshRequested,
+    refresh_executed: false,
+    data_gap: "This is a static local metadata catalog; live IvyeaAgent discovery and provider probing remain sidecar-owned",
+  });
+  return true;
+}
+
 function authenticate(authService, request, response) {
   if (!authService) return { id: "anonymous", role: "anonymous", email: "anonymous" };
   try {
@@ -167,7 +248,9 @@ export async function handleIvyeaAgentRoute(
   const isUpgradeProgress = pathname === "/api/ivyea-agent/upgrade/progress";
   const isSkills = pathname === "/api/ivyea-agent/skills";
   const isSkillsSearch = pathname === "/api/ivyea-agent/skills/search";
-  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch) return false;
+  const isModelProviders = pathname === "/api/ivyea-agent/model/providers";
+  const modelModelsMatch = pathname.match(/^\/api\/ivyea-agent\/model\/providers\/([^/]+)\/models$/);
+  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch) return false;
   if (backendUrl) return false;
 
   const principal = authenticate(authService, request, response);
@@ -195,6 +278,23 @@ export async function handleIvyeaAgentRoute(
     if (handled) return true;
     skillAliasUnavailable(response);
     return true;
+  }
+
+  if (isModelProviders || modelModelsMatch) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response, "GET");
+      return true;
+    }
+    if (!runtime?.provider) {
+      modelAliasUnavailable(response, { providerId: modelModelsMatch ? modelModelsMatch[1] : "" });
+      return true;
+    }
+    const incoming = new URL(request.url || pathname, "http://ivyea-ops.local");
+    if (isModelProviders) {
+      writeJson(response, 200, modelProviderCatalog({ provider: runtime.provider }), { "cache-control": "no-store" });
+      return true;
+    }
+    return modelAliasModels(response, runtime, modelModelsMatch[1], incoming);
   }
 
   if (isStatus || isVersion) {
