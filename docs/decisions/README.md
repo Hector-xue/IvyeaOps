@@ -147,6 +147,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 
 | [0126](./0126-node-phase-thirty-seven-ivyea-agent-ops-tools-alias-boundary.md) | Node Phase 37 IvyeaAgent ops-tools authenticated metadata-only alias、module/query filtering、dynamic permission/execution FastAPI sidecar boundary | 2026-12-20 |
 | [0127](./0127-node-phase-thirty-eight-console-workspaces-alias-boundary.md) | Node Phase 38 authenticated console workspaces alias、owner/tenant fixture scope、path redaction、writes/filesystem binding FastAPI sidecar boundary | 2026-12-20 |
+| [0128](./0128-node-phase-thirty-nine-console-file-alias-boundary.md) | Node Phase 39 authenticated console session files/text/raw aliases、opaque owner/tenant/session scope、redaction/Range safety 与 parser/live-index FastAPI sidecar boundary | 2026-12-20 |
 
 ## 模板
 

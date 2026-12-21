@@ -201,6 +201,43 @@ function consoleWorkspacesAliasDelegated(response, { pathBound = false } = {}) {
   }, { "cache-control": "no-store" });
 }
 
+function consoleFilesAliasUnavailable(response, { route = "" } = {}) {
+  writeJson(response, 503, {
+    ok: false,
+    ...(route === "session_files" ? { files: [] } : {}),
+    error: "sidecar_required",
+    detail: "Node console file aliases require the local opaque compatibility runtime; the live FastAPI file index and physical paths remain sidecar-owned",
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: true,
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+    opaque_file_ids: true,
+    physical_paths: false,
+    parser: "fastapi_sidecar",
+    data_gap: "Node can serve only its owner/tenant/session-scoped compatibility file store; live agent files and Office/PDF parsing remain sidecar-owned",
+  }, { "cache-control": "no-store", "retry-after": "60" });
+}
+
+function consoleFilesAliasError(response, error) {
+  const status = Number(error?.status);
+  if (!Number.isInteger(status) || status < 400 || status > 599) return false;
+  const sidecar = error?.code === "sidecar_required" || status === 501;
+  writeJson(response, status, {
+    ok: false,
+    error: String(error?.code || "compatibility_error"),
+    detail: String(error?.detail || error?.message || "console file compatibility request failed"),
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    ...(sidecar ? { sidecar_required: true, delegation: "fastapi_sidecar", boundary: "fastapi_sidecar" } : {}),
+  }, { "cache-control": "no-store" });
+  return true;
+}
+
 function consoleWorkspacesAlias(response, runtime, principal) {
   const rows = runtime?.compat?.consoleWorkspaces?.(principal);
   if (!Array.isArray(rows)) {
@@ -329,7 +366,9 @@ export async function handleIvyeaAgentRoute(
   const modelModelsMatch = pathname.match(/^\/api\/ivyea-agent\/model\/providers\/([^/]+)\/models$/);
   const isOpsTools = pathname === "/api/ivyea-agent/ops-tools";
   const consoleWorkspacesMatch = pathname.match(/^\/api\/ivyea-agent\/console\/workspaces(?:\/([^/]+))?$/);
-  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools && !consoleWorkspacesMatch) return false;
+  const consoleSessionFilesMatch = pathname.match(/^\/api\/ivyea-agent\/console\/sessions\/([^/]+)\/files$/);
+  const consoleFileAliasMatch = pathname.match(/^\/api\/ivyea-agent\/console\/files\/([^/]+)\/(text|raw)$/);
+  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools && !consoleWorkspacesMatch && !consoleSessionFilesMatch && !consoleFileAliasMatch) return false;
   if (backendUrl) return false;
 
   const principal = authenticate(authService, request, response);
@@ -397,6 +436,38 @@ export async function handleIvyeaAgentRoute(
       return true;
     }
     methodNotAllowed(response, allowed);
+    return true;
+  }
+
+  if (consoleSessionFilesMatch || consoleFileAliasMatch) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response, "GET");
+      return true;
+    }
+    const route = consoleSessionFilesMatch ? "session_files" : consoleFileAliasMatch[2];
+    if (!runtime?.compat?.handle) {
+      consoleFilesAliasUnavailable(response, { route });
+      return true;
+    }
+    const incoming = new URL(request.url || pathname, "http://ivyea-ops.local");
+    const mappedPath = consoleSessionFilesMatch
+      ? `/v1/console/sessions/${consoleSessionFilesMatch[1]}/files`
+      : `/v1/console/files/${consoleFileAliasMatch[1]}/${consoleFileAliasMatch[2]}`;
+    const mappedRequest = Object.create(request);
+    mappedRequest.url = `${mappedPath}${incoming.search}`;
+    try {
+      const handled = await runtime.compat.handle({
+        request: mappedRequest,
+        response,
+        pathname: mappedPath,
+        principal,
+      });
+      if (handled) return true;
+    } catch (error) {
+      if (consoleFilesAliasError(response, error)) return true;
+      throw error;
+    }
+    consoleFilesAliasUnavailable(response, { route });
     return true;
   }
 

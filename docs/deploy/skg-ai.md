@@ -1043,6 +1043,14 @@ Node does not claim live workspace indexing, administrator-wide views, filesyste
 
 The Phase 38 focused contract suite and fresh-process probe use temporary shared/isolated roots and an injected fetch implementation that throws on network use. They verify owner/tenant isolation, session-header non-escalation, sensitive path redaction, write delegation, zero network calls and retained safety flags. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated FastAPI sidecar for live indexing and filesystem-bound operations. `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false`, ERP listing evidence `candidate_only_preview`, and health/bootstrap/manifest `complete=false` / `not_complete=true` remain required. See [ADR-0127](../decisions/0127-node-phase-thirty-eight-console-workspaces-alias-boundary.md).
 
+## Phase 39 IvyeaAgent console file aliases
+
+Phase 39 adds the authenticated, GET-only console artifact aliases consumed by `consoleSessionFiles()`, `consoleFileText()` and `consoleFileRawUrl()`: `/api/ivyea-agent/console/sessions/{session_id}/files`, `/api/ivyea-agent/console/files/{file_id}/text` and `/api/ivyea-agent/console/files/{file_id}/raw`. In Node-only deployment they map to the existing opaque `/v1/console` compatibility lifecycle backed by the Node data root. Owner, tenant and requested session scope are enforced; IDs remain opaque UUIDs; list/text responses expose only `session://` display paths; previews are bounded and redacted.
+
+Raw downloads retain attachment defaults, controlled `download=0` inline behavior, Range responses, `nosniff` and CSP `sandbox`. HTML is never inline, and Office/PDF/audio/video text parsing returns explicit `501 sidecar_required`; the Node process does not read the live FastAPI console index, expose physical paths or execute upload/write/parser operations through these aliases. `POST`, `PUT` and `DELETE` return `405 Allow: GET`; missing local runtime returns `503 sidecar_required`.
+
+When `IVYEA_OPS_BACKEND_URL` is configured, alias dispatch returns before local authentication and preserves the original method, path, query and body for one authenticated FastAPI request. This remains fixture/mock/offline/no-network compatibility only. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeaAgent compatibility dependencies for live console indexing, filesystem binding, uploads and parsing. `complete=false`, `not_complete=true`, `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false` and ERP `candidate_only_preview` remain required. See [ADR-0128](../decisions/0128-node-phase-thirty-nine-console-file-alias-boundary.md).
+
 ## Original deployment path
 
 ```bash

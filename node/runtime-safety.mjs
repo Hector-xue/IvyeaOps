@@ -18,6 +18,9 @@ export function runtimeSafety({ env = process.env, settings = {} } = {}) {
   const requestedPublish = boolValue(
     settings.listing_publish_execution_enabled ?? env.LISTING_PUBLISH_EXECUTION_ENABLED ?? env.listing_publish_execution_enabled,
   );
+  const requestedLingxingOperate = boolValue(
+    settings.lingxing_operate_enabled ?? env.LINGXING_OPERATE_ENABLED ?? env.lingxing_operate_enabled,
+  );
   return {
     sellersprite_browser_enabled: requestedBrowser,
     sellersprite_browser_requested: requestedBrowser,
@@ -35,6 +38,8 @@ export function runtimeSafety({ env = process.env, settings = {} } = {}) {
     },
     listing_publish_execution_enabled: false,
     listing_publish_execution_requested: requestedPublish,
+    lingxing_operate_enabled: false,
+    lingxing_operate_requested: requestedLingxingOperate,
     listing: {
       publish_execution: false,
       product_publish_path: "disabled",
