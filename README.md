@@ -144,6 +144,10 @@ Phase 29 补齐共享的媒体、导出、后台任务和 desktop compatibility 
 
 Phase 33 接管真实前端已消费但 Node 尚未覆盖的 settings diagnostics slice：`GET /api/settings/health` 只读取本地配置存在性、显式路径元数据和注入的 FixtureProvider health，`GET /api/settings/ai-log` 返回明确标记 `node_empty_compatibility_log` 的空 calls，并带有 `runtime=node-native`、`source=node_settings_diagnostics`、`fixture_only=true`、`external_transport=false`、`sidecar_probe=false` 和 provenance。Node 不执行网络、CLI/PATH、IvyeaAgent、视觉或 sidecar probe，不回显 settings secrets；配置 `IVYEA_OPS_BACKEND_URL` 时保持 FastAPI authoritative proxy。SellerSprite browser/cookie/token access、Listing publish、LingXing operate 和 ERP 写入继续关闭，ERP evidence 仍为 `candidate_only_preview`，health/bootstrap/manifest 仍为 `complete=false`、`not_complete=true`，详见 [`ADR-0122`](docs/decisions/0122-node-phase-thirty-three-settings-diagnostics-boundary.md)。
 
+Phase 34 补齐真实前端使用的 IvyeaAgent status/version aliases，但只实现可诚实离线验证的 bounded slice：未配置 `IVYEA_OPS_BACKEND_URL` 时，登录用户可读取 `GET /api/ivyea-agent/status` 与 `GET /api/ivyea-agent/version` 的本地配置元数据。status 返回 `available=false`、`health=null`、脱敏 `base_url`、布尔 `token_configured` 和 `error=sidecar_required`；version 不猜测 Node 包版本，版本字段为空并标记 `latest_known=false`、`update_available=false`。这些响应固定 `runtime=node-native`、`fixture_only=true`、`external_transport=false`、`sidecar_probe=false`、`child_process=false`、`provenance.redacted=true`，不执行网络、CLI、子进程或真实 IvyeaAgent probe，Alice/Bob 只读结果保持全局配置一致。
+
+`POST /api/ivyea-agent/upgrade` 与 `GET /api/ivyea-agent/upgrade/progress` 在 Node-only 路径明确返回 `501`、`error=sidecar_required`、`started=false`，不执行 pip、重启、服务控制或其它副作用；auth、service-control 和 `/api/ivyea-agent/*` 的其它 aliases 仍是 `delegated` / `sidecar_required`。配置 `IVYEA_OPS_BACKEND_URL` 时四条 aliases 都 fall through 到 FastAPI authoritative proxy。事项 138 继续 `complete=false` / `not_complete=true`，SellerSprite browser/storage/token、Listing publish、LingXing operate 和 ERP 写入仍禁用，ERP evidence 仍是 `candidate_only_preview`，详见 [`ADR-0123`](docs/decisions/0123-node-phase-thirty-four-ivyea-agent-status-version-boundary.md)。
+
 > 服务器部署（nginx / HTTPS / systemd）、局域网共享、从源码构建见 [`docs/INSTALL.md`](docs/INSTALL.md)；
 > 装不上先看 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
 

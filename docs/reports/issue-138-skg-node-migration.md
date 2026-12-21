@@ -1587,3 +1587,54 @@ Phase 33 remains a bounded settings diagnostics compatibility slice. Issue 138 r
 The Phase 33 implementation was committed locally as `1abf800ed184c9a2a8d7efdbc8511c2aab47848f` (`feat: add phase 33 settings diagnostics compatibility`). Before synchronization, the existing fork ref `refs/heads/kiki905436-gif/mullet` was re-read at remote head `f62cfa158751677d4d9c8134fd4d177fb8159c02` with remote base tree `67fe79408692c7ee63658db65004e8bf9dc5a1a5`. Fourteen changed paths were uploaded as changed blobs only; the Git Database tree API created tree `a9b3dd18d5ed38b0a34022469f1dce1a8406fe23`, the commit API created `1660b9a571aa2c1b6e6fa0daf34c6d4c22dcde6a` with the required remote parent, and the ref update succeeded with `force=false`. Ref readback points to `1660b9a571aa2c1b6e6fa0daf34c6d4c22dcde6a`; recursive tree readback is `truncated=false` with `2166` entries and includes the Phase 33 test/probe, diagnostics facade and ADR-0122 blobs.
 
 The immediate upstream `Hector-xue/IvyeaOps` PR #187 readback after the implementation synchronization is `state=OPEN`, base `main`, head `kiki905436-gif/mullet` at `1660b9a571aa2c1b6e6fa0daf34c6d4c22dcde6a`, `mergeable=MERGEABLE`, `mergeStateStatus=UNSTABLE`, and `statusCheckRollup=[]`. The commit status API returned `state=pending`, `statuses=[]`, `total_count=0`; the check-runs API returned `total_count=0` with no runs; and `gh pr checks 187 --repo Hector-xue/IvyeaOps` reported `no checks reported on the 'kiki905436-gif/mullet' branch` (exit code 1). No CI success is claimed. This report-only amendment is now being synchronized as a separate commit against the newly read remote parent/tree with `force=false`; its final ref/tree/PR readback is reported in the worker completion handoff because the report cannot embed the hash of the commit that contains its own final readback. No pull, ordinary push, force-push, new branch or new PR was used.
+
+## Phase 34 IvyeaAgent status/version compatibility
+
+Phase 34 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, existing `kiki905436-gif/mullet` branch and PR #187. No worker, workspace, branch or PR was created. Before implementation, the real frontend consumers in `client/src/api/settings.ts`, `client/src/api/ivyeaAgentAdmin.ts`, `AgentUpdateRow.tsx`, `IvyeaAgentDock.tsx` and `useConsoleModel.ts` were checked against `server/app/routers/ivyea_agent.py`, `server/app/services/ivyea_agent_service.py`, `agent_console.py` and the existing agent-neutral adapter boundaries. The selected slice was the smallest complete contract gap: local metadata-only status/version aliases plus explicit upgrade delegation; existing `/v1` runtime/search/diagnostics and existing business/media paths were not duplicated.
+
+### Phase 34 implementation
+
+- Added `node/ivyea-agent-compat.mjs` and connected it in `node/server.mjs` after auth handling and before the existing settings/data-source/read routes. The handler is authenticated, GET-only for status/version, and returns `false` when `IVYEA_OPS_BACKEND_URL` is configured so the existing FastAPI proxy remains authoritative.
+- `GET /api/ivyea-agent/status` returns `ok=false`, `available=false`, `health=null`, a sanitized `base_url`, Boolean `token_configured` and `error=sidecar_required`; it reads only local settings/env metadata and never probes IvyeaAgent. `GET /api/ivyea-agent/version` returns blank `version`/`installed`/`latest`, `available=false`, `latest_known=false`, `update_available=false`, `frozen=false` and `error=sidecar_required`; Node never treats its own package version as the agent version.
+- URL metadata accepts only HTTP(S), strips userinfo/query/fragment, and removes trailing slash. Tokens, SellerSprite credentials and other secret values are never returned; only the configured Boolean is exposed. Responses include `runtime=node-native`, `source=node_ivyea_agent_compat`, `fixture_only=true`, `external_transport=false`, `sidecar_probe=false`, `child_process=false`, redacted provenance and `sidecar_required/delegation=fastapi_sidecar` metadata.
+- `POST /api/ivyea-agent/upgrade` and `GET /api/ivyea-agent/upgrade/progress` return explicit HTTP 501 delegated boundaries (`started=false`, `phase=idle`) without CLI, pip, GitHub, service restart, process control or network execution. Auth, service-control and all other `/api/ivyea-agent/*` paths remain delegated/unsupported/sidecar-required.
+- Extended `node/ivyea-compat.mjs` health/bootstrap/manifest registration with `/api/ivyea-agent/status|version`, `ivyea_agent_status_local`, `ivyea_agent_version_local`, `ivyea_agent_upgrade=false`, `ivyea_agent_sidecar_fallthrough=true` and `boundaries.ivyea_agent_aliases`; `complete=false` and `not_complete=true` remain unchanged.
+- Added `node/phase34.test.mjs` and `node/phase34-process-probe.mjs`, registered focused test/lint/process commands in `package.json`, and documented the boundary in README, CHANGELOG, CONFIG, deployment docs, ADR-0123 and this report.
+
+### Phase 34 compatibility matrix
+
+| Surface | Phase 34 status | Contract and boundary |
+|---|---|---|
+| `GET /api/ivyea-agent/status` without backend | `native` / `fixture-only` | Authenticated local metadata only; unavailable, `health=null`, URL redacted, token Boolean only, no probe or transport. |
+| `GET /api/ivyea-agent/version` without backend | `native` / compatibility result | Authenticated blank version fields; no Node-package inference, CLI probe, release lookup or network. |
+| `POST /api/ivyea-agent/upgrade` and `GET /upgrade/progress` without backend | `delegated` / `501 sidecar_required` | Explicit fail-closed idle response; no upgrade, pip, restart, process, or network side effect. |
+| Configured `IVYEA_OPS_BACKEND_URL` for all four aliases | `delegated` | Existing FastAPI proxy receives the request unchanged and remains authoritative. |
+| Auth, service-control, OAuth and other `/api/ivyea-agent/*` paths | `delegated` / `unsupported` | Not migrated in Phase 34; no silent removal or fake success. |
+| URL userinfo/query/fragment, agent token, SellerSprite credentials | `disabled` / redacted | Only sanitized URL and `token_configured` Boolean can reach the response. |
+| SellerSprite browser/storage/token access, Listing publish execution, LingXing operate and ERP writes | `disabled` / fail-closed | Required safety flags remain false; ERP listing evidence is `candidate_only_preview`. |
+
+### Phase 34 security and verification
+
+All Phase 34 focused tests and probes use temporary data roots, fixture auth/provider wiring, localhost HTTP and fresh isolated Node child processes. The injected `fetchImpl` throws if called; no real IvyeaAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, MCP, SellerSprite, browser, desktop shell, production service or external provider was contacted. Alice/Bob responses are compared to ensure this global configuration metadata does not become a user/session information channel; shared and isolated data directories are replayed independently, and encrypted tokens are checked for non-disclosure.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase34` | Passed on the focused run: 4/4 HTTP/security contract tests plus the fresh-process probe; verified 401, 405, URL/token redaction, no-network, global owner consistency, 501 upgrade boundary, incomplete metadata and FastAPI fixture fallthrough. |
+| `pnpm test` | Passed; full Node suite `175/175`, with `0` failures, cancellations or skips. |
+| `pnpm run test:process` | Passed; all registered isolated runtime, knowledge, MCP, business, lifecycle, settings and Phase 34 probes passed. |
+| `pnpm run lint` | Passed; all registered Node syntax checks, including Phase 34 modules and touched runtime modules, passed. |
+| `pnpm run typecheck` | Passed; `tsc -b --noEmit` completed. npm emitted the existing unknown config warnings for `verify-deps-before-run` and `_jsr-registry`. |
+| `pnpm build` | Passed; client install, TypeScript build, Vite production build and asset pruning completed. Existing warnings remain: unknown npm configs, Browserslist data 7 months old, dynamic/static import notices, chunks over 500 kB, and `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`). |
+| `python3 -m compileall -q server` | Passed; retained FastAPI/IvyeaAgent sidecar source compiled without errors. |
+| `git diff --check` | Passed after all Phase 34 code and documentation edits. |
+| Health/bootstrap/manifest/process probes | Passed; focused and explicit fresh-server probes returned 200, retained `complete=false`/`not_complete=true`, advertised status/version capabilities, kept SellerSprite browser/LingXing operation/Listing publish/ERP boundaries disabled or candidate-only, and made no network or child-process call. |
+| Source project clean check | Passed; `git -C /Users/lijiashuo/projects/IvyeaOps status --short --branch` returned `## main...origin/main` with no changes. |
+| Python tests | Not passed because the environment has no pytest module: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`. |
+| Docker | Not passed because Docker CLI `29.3.1` could not connect to the daemon: `Cannot connect to the Docker daemon at unix:///Users/lijiashuo/.docker/run/docker.sock. Is the docker daemon running?` No image verification is claimed. |
+| Browser E2E | Not run because `google-chrome` is unavailable (`google-chrome: not found`); no browser success is claimed. |
+
+Phase 34 remains a bounded status/version metadata slice. Issue 138 remains In Progress with `complete=false` and `not_complete=true`; this phase does not mark it Done and does not claim the full Node migration is complete.
+
+### Phase 34 local synchronization readback
+
+The local Phase 34 implementation commit and Git Database synchronization readback will be appended after final verification. The existing fork ref, remote head/tree, PR #187 state, mergeability, commit status, check-runs and `gh pr checks` output will be recorded exactly; no ordinary push, force-push, new branch or new PR is permitted.

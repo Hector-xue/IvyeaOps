@@ -11,6 +11,7 @@ import { handleReadRoute } from "./data-sources.mjs";
 import { handleBackupRoute } from "./backup-routes.mjs";
 import { handleDataSourceRoute } from "./data-source-routes.mjs";
 import { handleSettingsRoute } from "./settings.mjs";
+import { handleIvyeaAgentRoute } from "./ivyea-agent-compat.mjs";
 import { SettingsEffectService } from "./settings-side-effects.mjs";
 import { runSettingsMigration } from "./config.mjs";
 import { resolveRelayUrl } from "./mcp-relay.mjs";
@@ -421,6 +422,12 @@ export function createServer(options = {}) {
         // Migrated local slices take precedence over the sidecar proxy. All
         // other API paths keep their existing compatibility boundary.
         if (authService && await authService.handle(request, response, pathname)) return;
+        if (await handleIvyeaAgentRoute(request, response, pathname, {
+          authService,
+          backendUrl,
+          dataDir,
+          env: options.runtimeEnv,
+        })) return;
         if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, effectService, backendUrl, runtime })) return;
         if (authService && await handleBackupRoute(request, response, pathname, { authService, dataDir, backupDir: options.backupDir })) return;
         if (authService && await handleDataSourceRoute(request, response, pathname, {

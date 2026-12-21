@@ -621,6 +621,16 @@ Phase 33 新增两个真实前端 consumer 使用的 settings 只读入口：`GE
 
 `/api/settings/ai-log` 返回 `calls=[]`、`source=node_empty_compatibility_log`、`redacted=true`、`sidecar_required=true` 和 `data_gap`，不读取或伪造 Python `ai_synthesis_service` 的 in-memory deque。Node-only 这两条路径是 local metadata/compatibility facade，不代表真实 integrations health、IvyeaAgent availability 或 AI history；需要这些能力的部署必须保留 `Dockerfile.fastapi`、`docker-compose.yml`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 authenticated sidecar。Phase 33 的 focused contract/security tests、fresh-process probe、health/bootstrap/manifest probes 默认使用 temporary data、fixture/mock、localhost 和 no-network safety flags。
 
+## Node Phase 34 IvyeaAgent status/version compatibility
+
+Phase 34 新增真实前端已消费的 `GET /api/ivyea-agent/status` 和 `GET /api/ivyea-agent/version` bounded aliases。两条路径要求登录、只接受 GET，Node-only 且未配置 `IVYEA_OPS_BACKEND_URL` 时只读 `IVYEA_OPS_DATA_DIR` 中的配置元数据：status 返回 `ok=false`、`available=false`、`health=null`、脱敏 `base_url`、布尔 `token_configured` 和 `error=sidecar_required`；version 返回空 `version`/`installed`/`latest`，`available=false`、`latest_known=false`、`update_available=false`、`frozen=false` 和 `error=sidecar_required`。Node 不把 IvyeaOps 的 Node 版本当成 IvyeaAgent 版本，也不执行网络、CLI、child process 或真实 agent `/health` probe。
+
+`base_url` 只保留合法 `http:`/`https:` URL 的 scheme/host/port/path，并去掉 userinfo、query 和 fragment；配置、环境变量或加密 settings 中的 agent token 只影响 `token_configured` 布尔值，绝不进入响应。响应带 `runtime=node-native`、`source=node_ivyea_agent_compat`、`fixture_only=true`、`external_transport=false`、`sidecar_probe=false`、`child_process=false`、`sidecar_required=true`、`delegation=fastapi_sidecar` 和 `provenance.redacted=true`。status/version 是全局本地配置元数据，不能按普通用户伪造不同结果；认证失败仍为 `401`，unsafe method 为 `405`。
+
+Node-only 的 `POST /api/ivyea-agent/upgrade` 与 `GET /api/ivyea-agent/upgrade/progress` 只返回 `501`、`error=sidecar_required`、`started=false`/`phase=idle`，不运行 pip、GitHub release 查询、CLI、service restart 或其它副作用；auth、service-control 和其它 `/api/ivyea-agent/*` aliases 继续 `delegated`/`unsupported`/`sidecar_required`。配置 `IVYEA_OPS_BACKEND_URL` 时 status/version/upgrade/progress 全部由现有 FastAPI proxy 接管，Node handler 不做第二次请求。health/bootstrap/manifest 增加 `ivyea_agent_status_local`、`ivyea_agent_version_local`、`ivyea_agent_upgrade=false`、`ivyea_agent_sidecar_fallthrough=true` 和 `boundaries.ivyea_agent_aliases`，但 `complete=false` / `not_complete=true` 不变。
+
+Phase 34 的 focused contract/security tests 覆盖未认证 401、GET-only 405、Alice/Bob 全局一致性、URL/token redaction、no-network、升级 fail-closed 501、capability metadata 和 FastAPI fixture fallthrough；fresh-process probe 覆盖共享/隔离 data directory、加密 token 不回显和升级无副作用。默认仍使用 fixture/mock/offline/no-network，`SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、`lingxing_operate_enabled=false`，ERP listing evidence 只能为 `candidate_only_preview`。
+
 ## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
 
 Phase 27 沿用既有 `BusinessReadonlyAdapter`、`FixtureReadonlyTransport` 和 `/v1` route registry，不创建第二套 transport、job/result/store 或生产 API client。只有 `createServer` / `RuntimeService` 显式注入 `businessFixtures`，或注入 `fixture=true` 且实现 `read()` 的 mock transport，Node 才会在本地处理新增业务只读契约；环境变量不会把真实 Amazon、领星、ERP、IvyeaAgent、Feishu、SIF、MCP 或 provider transport 打开。
