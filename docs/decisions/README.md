@@ -140,6 +140,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0119](./0119-node-phase-thirty-local-service-diagnostics-boundary.md) | Node Phase 30 复用 mcp_audit 的 principal/session-scoped 本地 service diagnostics，sidecar 日志与进程控制继续 delegated | 2026-12-20 |
 | [0120](./0120-node-phase-thirty-one-console-compatibility-boundary.md) | Node Phase 31 RuntimeStore console metadata、approval history、owner-scoped presets 与 Python console index sidecar boundary | 2026-12-20 |
 | [0121](./0121-node-phase-thirty-two-search-config-boundary.md) | Node Phase 32 IvyeaAgent search configuration status/reset、sidecar delegation、redaction 与 no-persistence boundary | 2026-12-20 |
+| [0122](./0122-node-phase-thirty-three-settings-diagnostics-boundary.md) | Node Phase 33 settings health/AI log 本地元数据、fixture-only、redaction 与 sidecar probe boundary | 2026-12-20 |
 
 ## 模板
 

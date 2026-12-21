@@ -2,9 +2,12 @@ import { AuthError, readJson, writeJson } from "./auth.mjs";
 import { saveSettings, settingsResponse } from "./config.mjs";
 import { SettingsEffectError, settingsEffectCapabilities } from "./settings-side-effects.mjs";
 import { configureSearch, searchStatus } from "./search-config.mjs";
+import { aiCallLog, settingsHealth } from "./settings-diagnostics.mjs";
 
 const SETTINGS_PATH = "/api/settings";
 const SEARCH_PATH = "/api/settings/search";
+const HEALTH_PATH = "/api/settings/health";
+const AI_LOG_PATH = "/api/settings/ai-log";
 const EFFECTS_BASE = "/api/settings/effects";
 const EFFECTS_CAPABILITIES = `${EFFECTS_BASE}/capabilities`;
 
@@ -45,6 +48,30 @@ function sendError(response, error) {
   } else {
     response.destroy(error);
   }
+}
+
+async function handleDiagnosticsRoute(request, response, pathname, { authService, backendUrl, dataDir, runtime } = {}) {
+  const isHealth = pathname === HEALTH_PATH;
+  const isAiLog = pathname === AI_LOG_PATH;
+  if (!isHealth && !isAiLog) return false;
+  // A configured FastAPI deployment remains authoritative for diagnostics that
+  // may include live integrations or the Python in-memory AI call log.
+  if (backendUrl) return false;
+  try {
+    authService.principal(request);
+    if (request.method !== "GET") {
+      writeJson(response, 405, { detail: "Method Not Allowed", error: "method_not_allowed" }, { allow: "GET" });
+      return true;
+    }
+    const env = runtime?.providerEnv || process.env;
+    const payload = isHealth
+      ? settingsHealth({ dataDir, provider: runtime?.provider, env })
+      : aiCallLog();
+    writeJson(response, 200, payload, { "cache-control": "no-store" });
+  } catch (error) {
+    sendError(response, error);
+  }
+  return true;
 }
 
 async function handleSearchRoute(request, response, pathname, { authService, backendUrl } = {}) {
@@ -123,9 +150,10 @@ export async function handleSettingsRoute(
   request,
   response,
   pathname,
-  { authService, dataDir, effectService, backendUrl } = {},
+  { authService, dataDir, effectService, backendUrl, runtime } = {},
 ) {
   if (!authService) return false;
+  if (await handleDiagnosticsRoute(request, response, pathname, { authService, backendUrl, dataDir, runtime })) return true;
   if (await handleSearchRoute(request, response, pathname, { authService, backendUrl })) return true;
   if (await handleEffectRoute(request, response, pathname, { authService, effectService })) return true;
   if (pathname !== SETTINGS_PATH || request.method !== "PATCH") return false;

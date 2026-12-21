@@ -179,6 +179,12 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
       search_external_configure: false,
       search_provider_probe: false,
       search_external_transport: false,
+      settings_health_local: true,
+      settings_health_network_probe: false,
+      settings_health_process_probe: false,
+      settings_ai_log_compatibility: true,
+      settings_ai_log_source: "node_empty_compatibility_log",
+      settings_diagnostics_external_transport: false,
     },
     boundaries: {
       background_jobs: {
@@ -247,6 +253,19 @@ export function ivyeaRuntimeCompatibility({ externalProviderEnabled = false } = 
         external_transport: false,
         credentials_persisted: false,
         redaction: true,
+      },
+      settings_diagnostics: {
+        runtime: "node-native",
+        source: "node_settings_diagnostics",
+        fixture_only: true,
+        health: "local_metadata_only",
+        ai_log: "empty_compatibility_log",
+        network_probe: false,
+        process_probe: false,
+        sidecar_probe: false,
+        external_transport: false,
+        redaction: true,
+        data_gap: "Python health probes and ai_synthesis_service in-memory logs remain sidecar-owned",
       },
     },
   };

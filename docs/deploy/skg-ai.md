@@ -61,6 +61,14 @@ A submitted `api_key`, `base_url` or provider choice is validated but never pers
 
 This boundary does not add search credentials or search defaults to `hub_settings.json`; it also does not perform provider discovery, search requests or sidecar probing. The Phase 32 tests use fixture auth, localhost HTTP, temporary data roots and fresh child processes only. Keep `Dockerfile.fastapi`, Compose, Python requirements, IvyeaAgent compatibility dependencies and the authenticated sidecar path for the real search configuration and all other delegated IvyeaAgent capabilities.
 
+### Phase 33 settings diagnostics boundary
+
+Phase 33 adds the two settings diagnostics paths consumed by the real frontend: `GET /api/settings/health` and `GET /api/settings/ai-log`. Both require an authenticated ordinary user and remain GET-only. With no `IVYEA_OPS_BACKEND_URL`, Node returns a local compatibility facade: health reads only encrypted-settings configured/path metadata plus an explicitly injected FixtureProvider `health()` result, while AI log returns an explicit empty compatibility log because Python `ai_synthesis_service` keeps its call history in a separate process memory. The responses identify `runtime=node-native`, `source=node_settings_diagnostics`, `fixture_only=true`, `external_transport=false`, `sidecar_probe=false`, `child_process=false` and provenance.
+
+This facade never performs an HTTP request, PATH lookup, CLI/child-process execution, IvyeaAgent or vision probe, or external provider transport. Configured external providers are not reported as ready; only the built-in fixture can report `ai_chain.text.ok=true`. Settings secrets are reduced to configured booleans and no key/token/Cookie/localStorage/sessionStorage value is returned. SellerSprite browser/storage/Cookie/token access remains false, Listing publish remains disabled, `lingxing_operate_enabled=false`, and ERP listing evidence remains `candidate_only_preview`.
+
+When `IVYEA_OPS_BACKEND_URL` is set, these diagnostics fall through to the existing authenticated FastAPI proxy so live integrations health and the Python AI call log remain authoritative. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt`, IvyeaAgent compatibility dependencies and the authenticated sidecar for those paths; `complete=false` and `not_complete=true` remain required. Verification uses temporary data roots, fixture auth/provider wiring, localhost and isolated child processes only; see [ADR-0122](../decisions/0122-node-phase-thirty-three-settings-diagnostics-boundary.md).
+
 The remaining business runtime still depends on the FastAPI sidecar described
 below. A Node-only image can serve the SPA, health, authentication, settings
 reads and core write, the local data-source catalog and exact phase-four

@@ -613,6 +613,14 @@ Node-only routes are `GET/POST /api/settings/search` and `GET/POST /v1/config/se
 
 health、bootstrap 和 manifest 的 capability/boundary metadata 标记 `search_config_status=true`、`search_config_clear=true`、`search_external_configure=false`、`search_provider_probe=false`、`search_external_transport=false`，并声明 `search_configuration.external_configuration=sidecar_required`、`credentials_persisted=false`。Focused HTTP/security tests 和 fresh-process probe 覆盖未认证/Origin、provider/base URL/body 校验、秘密 redaction、principal/data-root isolation、clear semantics、settings 不落盘、service-log 不泄露以及 replay 后仍为 builtin 空状态。默认 `IVYEA_AGENT_EXTERNAL_ENABLED=0`、`IVYEA_MCP_EXTERNAL_ENABLED=0`、`IVYEA_BACKGROUND_JOBS_EXTERNAL_ENABLED=0`、`SELLERSPRITE_BROWSER_ENABLED=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、`lingxing_operate_enabled=false`，`complete=false`、`not_complete=true`、ERP `candidate_only_preview` 和 FastAPI sidecar 保留不变。
 
+## Node Phase 33 settings diagnostics compatibility
+
+Phase 33 新增两个真实前端 consumer 使用的 settings 只读入口：`GET /api/settings/health` 和 `GET /api/settings/ai-log`。两者都要求普通登录用户，不要求管理员；只接受 GET，其他方法返回 `405 method_not_allowed`。配置 `IVYEA_OPS_BACKEND_URL` 时 Node 不拦截，继续把请求交给 FastAPI sidecar，以保留 Python 的 live integrations health 和进程内 AI call log 权威性。
+
+无 sidecar 时，health 由 `node/settings-diagnostics.mjs` 读取 `loadSettings({dataDir})` 的配置存在性、显式本地 path 状态和注入 FixtureProvider 的 `health()` metadata。它不发 HTTP、不解析 PATH、不启动 CLI/child process、不探测 IvyeaAgent、视觉、Sorftime、SellerSprite 或其它外部服务；外部 provider 即使配置也不会被标成已探测或可用。响应固定带 `runtime=node-native`、`source=node_settings_diagnostics`、`fixture_only=true`、`external_transport=false`、`sidecar_probe=false`、`child_process=false` 和 provenance。密钥、token、Cookie、localStorage、sessionStorage 和 API key 只影响 configured boolean，不进入响应；SellerSprite 额外固定 `browser_enabled=false`、`browser_storage_access=false`、`cookie_access=false`、`token_access=false`。
+
+`/api/settings/ai-log` 返回 `calls=[]`、`source=node_empty_compatibility_log`、`redacted=true`、`sidecar_required=true` 和 `data_gap`，不读取或伪造 Python `ai_synthesis_service` 的 in-memory deque。Node-only 这两条路径是 local metadata/compatibility facade，不代表真实 integrations health、IvyeaAgent availability 或 AI history；需要这些能力的部署必须保留 `Dockerfile.fastapi`、`docker-compose.yml`、`server/requirements.txt`、IvyeaAgent compatibility dependencies 和 authenticated sidecar。Phase 33 的 focused contract/security tests、fresh-process probe、health/bootstrap/manifest probes 默认使用 temporary data、fixture/mock、localhost 和 no-network safety flags。
+
 ## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
 
 Phase 27 沿用既有 `BusinessReadonlyAdapter`、`FixtureReadonlyTransport` 和 `/v1` route registry，不创建第二套 transport、job/result/store 或生产 API client。只有 `createServer` / `RuntimeService` 显式注入 `businessFixtures`，或注入 `fixture=true` 且实现 `read()` 的 mock transport，Node 才会在本地处理新增业务只读契约；环境变量不会把真实 Amazon、领星、ERP、IvyeaAgent、Feishu、SIF、MCP 或 provider transport 打开。
