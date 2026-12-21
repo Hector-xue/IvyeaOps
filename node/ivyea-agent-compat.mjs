@@ -159,6 +159,78 @@ function opsToolsAliasUnavailable(response) {
   writeJson(response, 503, ivyeaOpsToolsUnavailable(), { "cache-control": "no-store", "retry-after": "60" });
 }
 
+function consoleWorkspacesAliasUnavailable(response) {
+  writeJson(response, 503, {
+    ok: false,
+    workspaces: [],
+    error: "sidecar_required",
+    detail: "Node workspace metadata requires the local compatibility runtime; FastAPI remains authoritative for the live console index",
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: true,
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+    owner_scoped: true,
+    tenant_scoped: true,
+    session_scoped: false,
+  }, { "cache-control": "no-store", "retry-after": "60" });
+}
+
+function consoleWorkspacesAliasDelegated(response, { pathBound = false } = {}) {
+  writeJson(response, 501, {
+    ok: false,
+    workspaces: [],
+    error: "sidecar_required",
+    detail: pathBound
+      ? "Filesystem-bound workspace deletion remains on the FastAPI sidecar"
+      : "Workspace creation remains on the FastAPI sidecar",
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: true,
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+    owner_scoped: true,
+    tenant_scoped: true,
+    session_scoped: false,
+    filesystem_binding: "fastapi_sidecar",
+    executed: false,
+  }, { "cache-control": "no-store" });
+}
+
+function consoleWorkspacesAlias(response, runtime, principal) {
+  const rows = runtime?.compat?.consoleWorkspaces?.(principal);
+  if (!Array.isArray(rows)) {
+    consoleWorkspacesAliasUnavailable(response);
+    return;
+  }
+  const workspaces = rows.map((row) => ({
+    name: String(row?.name || "").slice(0, 120),
+    // The local fixture never returns filesystem paths. Path binding is a
+    // privileged FastAPI-sidecar operation and must not become a Node leak.
+    path: "",
+    builtin: Boolean(row?.builtin),
+  })).filter((row) => row.name);
+  writeJson(response, 200, {
+    ok: true,
+    workspaces,
+    runtime: "node-native",
+    source: "node_ivyea_console_workspaces_fixture",
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: false,
+    owner_scoped: true,
+    tenant_scoped: true,
+    session_scoped: false,
+    filesystem_binding: "fastapi_sidecar",
+    redacted: true,
+    data_gap: "Node serves owner-scoped fixture workspace names only; live FastAPI indexing, filesystem-bound paths and cross-owner administration remain sidecar-owned",
+  }, { "cache-control": "no-store" });
+}
+
 function modelAliasModels(response, runtime, encodedProviderId, incoming) {
   let providerId;
   try {
@@ -256,7 +328,8 @@ export async function handleIvyeaAgentRoute(
   const isModelProviders = pathname === "/api/ivyea-agent/model/providers";
   const modelModelsMatch = pathname.match(/^\/api\/ivyea-agent\/model\/providers\/([^/]+)\/models$/);
   const isOpsTools = pathname === "/api/ivyea-agent/ops-tools";
-  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools) return false;
+  const consoleWorkspacesMatch = pathname.match(/^\/api\/ivyea-agent\/console\/workspaces(?:\/([^/]+))?$/);
+  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools && !consoleWorkspacesMatch) return false;
   if (backendUrl) return false;
 
   const principal = authenticate(authService, request, response);
@@ -301,6 +374,30 @@ export async function handleIvyeaAgentRoute(
       return true;
     }
     return modelAliasModels(response, runtime, modelModelsMatch[1], incoming);
+  }
+
+  if (consoleWorkspacesMatch) {
+    const workspaceName = consoleWorkspacesMatch[1] || "";
+    const isRoot = !workspaceName;
+    const allowed = isRoot ? "GET, POST" : "DELETE";
+    if ((isRoot && request.method === "GET")) {
+      if (!runtime?.compat?.consoleWorkspaces) {
+        consoleWorkspacesAliasUnavailable(response);
+        return true;
+      }
+      consoleWorkspacesAlias(response, runtime, principal);
+      return true;
+    }
+    if (isRoot && request.method === "POST") {
+      consoleWorkspacesAliasDelegated(response);
+      return true;
+    }
+    if (!isRoot && request.method === "DELETE") {
+      consoleWorkspacesAliasDelegated(response, { pathBound: true });
+      return true;
+    }
+    methodNotAllowed(response, allowed);
+    return true;
   }
 
   if (isOpsTools) {

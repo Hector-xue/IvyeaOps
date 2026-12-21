@@ -1816,3 +1816,62 @@ This phase does not migrate live permission-aware IvyeAgent ops-tools discovery,
 ### Phase 37 local and remote synchronization readback
 
 The exact local Phase 37 implementation commit is `1bb44f078d00377b3a2b446e27ba4abd4eb64e7d` with tree `36a395433f266ff0ae84027080e5d33f7de340cb`; its pre-documentation implementation baseline was `841a9d47b6089be78dfc2b92125f600f8090a835` with tree `5e5386fb127a5669473c969563d8a38d6f6596eb`. Immediately before final Git Database synchronization, the existing fork ref and PR head will be re-read; synchronization must upload changed blobs, create a tree and commit against the current remote parent, and update `refs/heads/kiki905436-gif/mullet` only with `force=false`. No ordinary push/pull, force-push, reset, checkout, new branch, new worker or new PR is permitted. The final ref/tree/PR/status/check-run readback is recorded in the worker completion handoff because a commit cannot embed its own final commit hash; no CI success is claimed without an actual status/check-run.
+
+## Node Phase 38 IvyeAgent console workspaces alias
+
+Phase 38 continued in the existing `/Users/lijiashuo/orca/workspaces/IvyeaOps/mullet` workspace, existing `kiki905436-gif/mullet` branch and existing PR #187. No workspace, branch, worker or PR was created. The route was selected from the authoritative FastAPI inventory and a real frontend consumer: `server/app/routers/ivyea_agent.py` defines authenticated `GET /api/ivyea-agent/console/workspaces`, `server/app/services/agent_console.py::console_workspace_list()` delegates to `console_sessions.list_workspaces(principal, is_admin)`, and `client/src/api/consoleSessions.ts::consoleWorkspaces()` consumes the `{ok, workspaces}` response. The actual UI consumer is `client/src/pages/workbench/Capabilities.tsx`, where the presets editor loads the workspace names as selectable options. Related `/console/sessions` and workspace write flows remain outside this alias so Phase 38 does not duplicate a different contract.
+
+### Phase 38 implementation
+
+- Extended `node/ivyea-agent-compat.mjs` with exact authenticated `/api/ivyea-agent/console/workspaces` routing. The collection `GET` reuses `runtime.compat.consoleWorkspaces(principal)`, returns `{ok: true, workspaces}` and maps every row to bounded `name`, empty `path` and boolean `builtin`; it never exposes a host filesystem path. Node-only collection `POST` returns HTTP `501` with `sidecar_required` and `executed:false`. Named `DELETE /console/workspaces/{name}` returns the same explicit sidecar boundary. Unsupported methods return `405` with `Allow: GET, POST` for the collection or `Allow: DELETE` for a named route. Missing local runtime returns `503 sidecar_required` with an empty workspace list. A configured `IVYEA_OPS_BACKEND_URL` falls through before local authentication so the original method, path, query and body are proxied to FastAPI exactly once.
+- Reused the existing `compat_workspaces` SQLite fixture store through `IvyeaCompatibilityService.consoleWorkspaces(principal)`. The local read always includes the built-in default workspace and only includes fixture rows matching both owner and tenant. `x-ivyea-session` is deliberately non-scoping for this route (`session_scoped=false`); it cannot widen owner or tenant visibility. Even a legacy path-bound fixture row is returned as `path:""`.
+- Extended `node/ivyea-compat.mjs` route inventory, capability flags and boundary metadata with `ivyea_agent_console_workspaces_local=true`, owner/tenant scope, non-session scope, redacted paths, disabled writes, `node_fixture_owner_tenant_scoped_redacted`, `console_workspaces_writes=sidecar_required`, `console_workspaces_paths=sidecar_required` and `console_workspaces_session_scope=not_applicable`. Runtime safety remains fail-closed: SellerSprite browser/storage/cookie/localStorage/sessionStorage/token/API proxy false, listing publish false, LingXing operation writes disabled, ERP listing evidence `candidate_only_preview` and external writes false.
+- Added `node/phase38.test.mjs` and `node/phase38-process-probe.mjs`, registered them in `package.json`, and updated `README.md`, `docs/CONFIG.md`, `docs/deploy/skg-ai.md`, `CHANGELOG.md`, ADR-0127 and this migration report. `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeaAgent compatibility dependencies remain retained.
+
+### Phase 38 compatibility matrix
+
+| Surface | Phase 38 status | Contract and boundary |
+|---|---|---|
+| `GET /api/ivyea-agent/console/workspaces` | `node_native` / fixture read | Authenticated collection read with the real route and `{ok, workspaces}` response shape; default plus owner/tenant-scoped fixture names. |
+| Workspace rows | `node_native` / redacted | `name` is bounded, `builtin` is boolean and `path` is always empty; no host path, secret, token or session data crosses the Node boundary. |
+| Owner and tenant filtering | `node_native` / enforced | Ordinary principals see the built-in default plus rows matching their owner and tenant; another owner or tenant is not visible. |
+| `x-ivyea-session` | `not_applicable` | The route has no `session_id` contract; changing the header does not alter the same principal's result or grant access. |
+| `POST /api/ivyea-agent/console/workspaces` | `501 sidecar_required` | FastAPI remains authoritative for administrator checks, absolute existing path validation and physical binding; Node never writes. |
+| `DELETE /api/ivyea-agent/console/workspaces/{name}` | `501 sidecar_required` | Delete semantics remain FastAPI-owned; Node reports explicit delegation instead of fake success. |
+| Unsupported methods | `405` | Collection and named routes expose precise `Allow` headers; no method is silently accepted. |
+| Configured `IVYEA_OPS_BACKEND_URL` | `delegated` | Local alias returns `false` before local auth/response and preserves method/path/query/body for one FastAPI sidecar request. |
+| Missing local runtime | `503 sidecar_required` | Empty list with explicit unavailable metadata; no fabricated workspace data. |
+| SellerSprite, Listing publish, LingXing, ERP | `disabled` / `candidate_only_preview` | No browser storage, cookies, tokens, API proxy, product/publish execution or production writes are enabled. |
+
+### Phase 38 security, process and no-network verification
+
+The focused suite covers unauthenticated rejection, exact response shape, default workspace behavior, owner/tenant isolation, different `x-ivyea-session` headers not escalating scope, redaction of a path-bound fixture and sensitive path text, explicit `501 sidecar_required` write responses with `executed:false`, negative `405` method boundaries and `Allow` headers, missing-runtime `503`, exact FastAPI fallthrough for method/path/query/body, and preservation of the previous model-provider route boundary. The fresh-process probe starts independent Node children in `seed`, `replay` and `isolated` modes with temporary data roots. It proves fixture persistence across fresh processes, owner/tenant filtering and path redaction after replay, no cross-root leakage, session-header non-escalation and sidecar-required writes. Each child receives an injected fetch implementation that throws if called; the final probe reported `network_calls=0`.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase38` | Passed: 4/4 focused Phase 38 HTTP/contract/security tests plus the fresh-process probe. |
+| `pnpm test` | Passed: `195/195` Node tests, `0` failures, cancellations or skips. |
+| `pnpm run test:process` | Passed: all registered fresh-process probes, including `phase38-process-probe`; shared replay and isolated-root checks reported zero injected network calls. |
+| `pnpm run lint` | Passed: all registered Node syntax checks, including the Phase 38 modules. |
+| `pnpm run typecheck` | Passed: `tsc -b --noEmit`; existing npm unknown-config warnings were emitted but did not fail the check. |
+| `pnpm build` | Passed: production client build completed. Existing warnings remain for npm config, stale Browserslist data, dynamic/static imports, large chunks and `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`). |
+| `python3 -m compileall -q server` | Passed: retained FastAPI/IvyeAgent sidecar source compiled without errors. |
+| `git diff --check` | Passed for the Phase 38 changes. |
+| Explicit health/bootstrap/manifest/safety/no-network probe | Passed: health, bootstrap, manifest and workspace responses returned HTTP 200; `complete=false`, `not_complete=true`; workspace count was 1; SellerSprite browser and listing publish were false, LingXing operation writes were disabled, ERP evidence was `candidate_only_preview` and injected `network_calls=0`. |
+| Source-project clean check | Passed: `/Users/lijiashuo/projects/IvyeaOps` remained `## main...origin/main` with no changes. |
+| Python tests | Unavailable: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`; no pytest success is claimed. |
+| Docker | Unavailable: Docker CLI `29.3.1` is installed, but `docker info` cannot connect to `unix:///Users/lijiashuo/.docker/run/docker.sock`; no image verification is claimed. |
+| Browser E2E | Unavailable: `google-chrome`, `chromium` and `chromium-browser` were not found; no browser success is claimed. |
+| GitHub checks | No checks were reported by the PR status/check-runs APIs at the time of the Phase 38 validation; no CI success is claimed. |
+
+### Phase 38 issue state, architecture and remaining boundaries
+
+The latest REST read of Issue `#138` immediately before this Phase 38 report work returned title `记忆管理页：知识库工作台多一个「记忆」标签`, `state=closed`, `updated_at=2026-08-27T14:46:06Z`, `closed_at=2026-08-27T14:46:03Z`, no labels and no project URL. A separate GitHub GraphQL Version read was attempted and failed because the available token lacks the required `read:project` scope; errors included `The 'title' field requires ... read:project`, so the current Project Version cannot be truthfully reported or inferred. That GitHub issue state remains distinct from the repository migration state: this migration remains **In Progress**, with `complete=false` and `not_complete=true`.
+
+The Node alias does not read the live Python workspace index, call IvyeAgent, access physical directories or execute workspace tools. FastAPI remains required for live workspace discovery, administrator-wide visibility, path validation, filesystem binding, creation, deletion, live session/index semantics and all omitted provider/tool transports. No real IvyeAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, MCP, desktop Shell, browser automation or production service was contacted. This phase does not claim full Node.js migration or full IvyeAgent parity.
+
+### Phase 38 synchronization record
+
+Before Phase 38 implementation work, the existing workspace was checked at `HEAD=6b02546337c7107576ca5cede5faf39c7f10485c` with local tree `fcded6ff78a575485fe41c089bfe47b6446ea307`; the worktree was clean. PR #187 was read at head repository `kiki905436-gif/IvyeaOps`, head ref `kiki905436-gif/mullet`, head `c9fc5d31f7b51e55a0287199f5aa7f176e3a2d61`, and the remote commit tree was `fcded6ff78a575485fe41c089bfe47b6446ea307`. A non-destructive `git fetch --no-prune fork 'refs/heads/kiki905436-gif/mullet:refs/remotes/fork/kiki905436-gif/mullet'` refreshed tracking; no reset, checkout, pull, rebase, force-push, overwrite, new branch or new PR was used. After that synchronization, local HEAD/tree remained the same and the only worktree changes were the pre-existing Phase 38 implementation draft and its documentation/tests.
+
+The exact local Phase 38 implementation commit, remote Git Database commit/tree/ref and the post-synchronization PR #187 readback are added immediately after the implementation commit and safe `force=false` Git Database update. The final record will include the remote recursive-tree entry count and `truncated` value, local/remote blob comparison, PR base/head repository and ref, PR state/mergeability/`merge_state_status`, status/check-run counts, and the separate report-only commit used to record this final readback. No ordinary push/pull, force-push, reset, checkout, new branch, new worker or new PR is permitted.
