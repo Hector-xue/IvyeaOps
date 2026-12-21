@@ -238,6 +238,50 @@ function consoleFilesAliasError(response, error) {
   return true;
 }
 
+function consoleSessionsAliasUnavailable(response) {
+  writeJson(response, 503, {
+    ok: false,
+    sessions: [],
+    workspaces: [],
+    agent_available: false,
+    total: 0,
+    offset: 0,
+    has_more: false,
+    error: "sidecar_required",
+    detail: "Node console session listing requires the local RuntimeStore compatibility runtime; FastAPI remains authoritative for the live console index",
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    sidecar_required: true,
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+    owner_scoped: true,
+    tenant_scoped: false,
+    session_scoped: false,
+    data_gap: "Node does not read Python console_sessions.sqlite3, native IvyeaAgent chat_sessions or external console bridge rows",
+  }, { "cache-control": "no-store", "retry-after": "60" });
+}
+
+function consoleSessionsAliasError(response, error) {
+  const status = Number(error?.status);
+  if (!Number.isInteger(status) || status < 400 || status > 599) return false;
+  const sidecar = error?.code === "sidecar_required" || status === 501;
+  writeJson(response, status, {
+    ok: false,
+    sessions: [],
+    workspaces: [],
+    error: String(error?.code || "compatibility_error"),
+    detail: String(error?.detail || error?.message || "console session compatibility request failed"),
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    ...(sidecar ? { sidecar_required: true, delegation: "fastapi_sidecar", boundary: "fastapi_sidecar" } : {}),
+  }, { "cache-control": "no-store" });
+  return true;
+}
+
 function consoleWorkspacesAlias(response, runtime, principal) {
   const rows = runtime?.compat?.consoleWorkspaces?.(principal);
   if (!Array.isArray(rows)) {
@@ -365,10 +409,11 @@ export async function handleIvyeaAgentRoute(
   const isModelProviders = pathname === "/api/ivyea-agent/model/providers";
   const modelModelsMatch = pathname.match(/^\/api\/ivyea-agent\/model\/providers\/([^/]+)\/models$/);
   const isOpsTools = pathname === "/api/ivyea-agent/ops-tools";
+  const consoleSessionsMatch = pathname === "/api/ivyea-agent/console/sessions";
   const consoleWorkspacesMatch = pathname.match(/^\/api\/ivyea-agent\/console\/workspaces(?:\/([^/]+))?$/);
   const consoleSessionFilesMatch = pathname.match(/^\/api\/ivyea-agent\/console\/sessions\/([^/]+)\/files$/);
   const consoleFileAliasMatch = pathname.match(/^\/api\/ivyea-agent\/console\/files\/([^/]+)\/(text|raw)$/);
-  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools && !consoleWorkspacesMatch && !consoleSessionFilesMatch && !consoleFileAliasMatch) return false;
+  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools && !consoleSessionsMatch && !consoleWorkspacesMatch && !consoleSessionFilesMatch && !consoleFileAliasMatch) return false;
   if (backendUrl) return false;
 
   const principal = authenticate(authService, request, response);
@@ -413,6 +458,29 @@ export async function handleIvyeaAgentRoute(
       return true;
     }
     return modelAliasModels(response, runtime, modelModelsMatch[1], incoming);
+  }
+
+  if (consoleSessionsMatch) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response, "GET");
+      return true;
+    }
+    if (!runtime?.consoleSessionList) {
+      consoleSessionsAliasUnavailable(response);
+      return true;
+    }
+    const incoming = new URL(request.url || pathname, "http://ivyea-ops.local");
+    const mappedRequest = Object.create(request);
+    mappedRequest.url = `/v1/console/sessions${incoming.search}`;
+    try {
+      const handled = await runtime.consoleSessionList(mappedRequest, response, principal);
+      if (handled) return true;
+    } catch (error) {
+      if (consoleSessionsAliasError(response, error)) return true;
+      throw error;
+    }
+    consoleSessionsAliasUnavailable(response);
+    return true;
   }
 
   if (consoleWorkspacesMatch) {

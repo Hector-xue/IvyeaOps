@@ -981,26 +981,57 @@ export class RuntimeService {
     return true;
   }
 
-  _consoleSessionList(request, response, principal) {
+  _consoleSessionList(request, response, principal, { fastapiCompatible = false } = {}) {
     const url = new URL(request.url || "/", "http://ivyea-ops.local");
     const rawLimit = url.searchParams.get("limit") || "60";
     const rawOffset = url.searchParams.get("offset") || "0";
-    if (!/^\d+$/.test(rawLimit) || !/^\d+$/.test(rawOffset)) throw new RuntimeHttpError(422, "limit and offset must be non-negative integers", "invalid_pagination");
-    const limit = Math.max(1, Math.min(Number.parseInt(rawLimit, 10), 500));
-    const offset = Math.min(Number.parseInt(rawOffset, 10), 100000);
-    const workspace = this._consoleWorkspaceValue(url.searchParams.get("workspace") || "");
-    const source = url.searchParams.get("source") || "";
-    if (source && !CONSOLE_SOURCES.has(source)) throw new RuntimeHttpError(422, "invalid source", "invalid_source");
-    const q = String(url.searchParams.get("q") || "").slice(0, 500);
+    if (!/^\d+$/.test(rawLimit) || !/^\d+$/.test(rawOffset)) {
+      throw new RuntimeHttpError(422, "limit and offset must be non-negative integers", "invalid_pagination");
+    }
+    const parsedLimit = Number(rawLimit);
+    const parsedOffset = Number(rawOffset);
+    if (!Number.isSafeInteger(parsedLimit) || !Number.isSafeInteger(parsedOffset)) {
+      throw new RuntimeHttpError(422, "limit and offset must be safe integers", "invalid_pagination");
+    }
+    if (fastapiCompatible && (parsedLimit < 1 || parsedLimit > 200)) {
+      throw new RuntimeHttpError(422, "limit must be between 1 and 200", "invalid_limit");
+    }
+    if (fastapiCompatible && (parsedOffset < 0 || parsedOffset > 5000)) {
+      throw new RuntimeHttpError(422, "offset must be between 0 and 5000", "invalid_offset");
+    }
+    const limit = fastapiCompatible ? parsedLimit : Math.max(1, Math.min(parsedLimit, 500));
+    const offset = fastapiCompatible ? parsedOffset : Math.min(parsedOffset, 100000);
+    const rawWorkspace = url.searchParams.get("workspace") || "";
+    const rawSource = url.searchParams.get("source") || "";
+    const rawQuery = String(url.searchParams.get("q") || "");
+    if (fastapiCompatible) {
+      if (rawWorkspace.length > 120) throw new RuntimeHttpError(422, "workspace must be at most 120 characters", "invalid_workspace");
+      if (rawSource.length > 20) throw new RuntimeHttpError(422, "source must be at most 20 characters", "invalid_source");
+      if (rawQuery.length > 120) throw new RuntimeHttpError(422, "q must be at most 120 characters", "invalid_q");
+    }
+    const workspace = fastapiCompatible ? rawWorkspace : this._consoleWorkspaceValue(rawWorkspace);
+    const source = rawSource;
+    if (!fastapiCompatible && source && !CONSOLE_SOURCES.has(source)) {
+      throw new RuntimeHttpError(422, "invalid source", "invalid_source");
+    }
+    const q = fastapiCompatible ? rawQuery : rawQuery.slice(0, 500);
     const result = this._consoleRows(principal, { workspace, source, q, offset, limit });
     const health = publicProviderHealth(this.provider);
     writeJson(response, 200, {
       ok: true, sessions: result.page, agent_available: Boolean(health.available), total: result.total, offset, has_more: result.hasMore,
       workspaces: result.workspaces, runtime: "node-native", source: "node_fixture",
+      owner_scoped: true, tenant_scoped: false, session_scoped: false,
       provenance: { runtime: "node-native", source: "runtime_store", fixture_only: true, external_transport: false },
       data_gap: "FastAPI shared IvyeaAgent console index is not read by Node",
     });
     return true;
+  }
+
+  consoleSessionList(request, response, principal, options = {}) {
+    return this._consoleSessionList(request, response, principal, {
+      ...options,
+      fastapiCompatible: true,
+    });
   }
 
   async _consoleCreateSession(request, response, principal) {

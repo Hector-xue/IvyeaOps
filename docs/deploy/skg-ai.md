@@ -1051,6 +1051,14 @@ Raw downloads retain attachment defaults, controlled `download=0` inline behavio
 
 When `IVYEA_OPS_BACKEND_URL` is configured, alias dispatch returns before local authentication and preserves the original method, path, query and body for one authenticated FastAPI request. This remains fixture/mock/offline/no-network compatibility only. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeaAgent compatibility dependencies for live console indexing, filesystem binding, uploads and parsing. `complete=false`, `not_complete=true`, `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false` and ERP `candidate_only_preview` remain required. See [ADR-0128](../decisions/0128-node-phase-thirty-nine-console-file-alias-boundary.md).
 
+## Phase 40 IvyeAgent console session list alias
+
+Phase 40 adds the authenticated, GET-only `/api/ivyea-agent/console/sessions` alias used by the real session rail and console catalog. The Node-only path maps the request into the existing `RuntimeStore` console session list and preserves the frontend/FastAPI response fields: `sessions`, `workspaces`, `agent_available`, `total`, `offset` and `has_more`. It supports `workspace`, `source`, `q`, `offset` and `limit`, with FastAPI-compatible bounds of 120, 20, 120, `0..5000` and `1..200`; invalid values return `422`, wrong methods return `405 Allow: GET`, and a missing local runtime returns `503 sidecar_required`.
+
+The local list is owner-scoped by the authenticated principal, supports admin visibility, redacts title/preview values and reports `tenant_scoped=false` / `not_applicable` because the Python console index uses principal email/ID ownership rather than a tenant column. Node does not read or copy `console_sessions.sqlite3`, native `chat_sessions`, external bridge rows or filesystem paths, and a foreign `x-ivyea-session` header cannot escalate scope. `IVYEA_OPS_BACKEND_URL` keeps the original request on the authenticated FastAPI sidecar exactly once; FastAPI remains authoritative for the live index and its sidecar-only semantics.
+
+Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeAgent compatibility dependencies in deployments that need the live console index. Phase 40 remains fixture/mock/offline/no-network, with fresh-process and isolated-root probes enforcing zero network calls. `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false`, ERP evidence `candidate_only_preview`, and health/bootstrap/manifest `complete=false` / `not_complete=true` remain required. See [ADR-0129](../decisions/0129-node-phase-forty-console-session-list-alias-boundary.md).
+
 ## Original deployment path
 
 ```bash

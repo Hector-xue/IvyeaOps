@@ -1931,3 +1931,72 @@ The implementation adds `node/phase39.test.mjs` for focused HTTP/security contra
 The latest authoritative REST read of `Hector-xue/IvyeaOps` Issue/PR `#138` returned title `记忆管理页：知识库工作台多一个「记忆」标签`, `state=closed`, `updated_at=2026-08-27T14:46:06Z`, `closed_at=2026-08-27T14:46:03Z`, `html_url=https://github.com/Hector-xue/IvyeaOps/pull/138`, no labels and no project field values. The fork endpoint `repos/kiki905436-gif/IvyeaOps/issues/138` returned HTTP 404. A fresh Project Version/field read was attempted through GraphQL and was rejected because the token has only `gist`, `read:org`, `repo` and `workflow` scopes; GitHub explicitly required `read:project` for project item `id`, `number`, `title`, `name` and field values. Therefore the latest Project Version cannot be truthfully read or inferred in this environment.
 
 This phase remains a bounded compatibility slice, not full migration or IvyeAgent parity: `complete=false` and `not_complete=true` are intentional. FastAPI remains required for the live console index, physical paths, uploads, Office/PDF/audio/video parsing, workspace binding, external provider/tool transports and production operations. No real IvyeAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, MCP, desktop Shell, browser automation or production write was used.
+
+## Node Phase 40 IvyeAgent console session list alias
+
+### Scope and route/consumer evidence
+
+Phase 40 selected an uncovered route from the real FastAPI inventory and a real frontend consumer. `server/app/routers/ivyea_agent.py` defines authenticated `GET /console/sessions`, mounted as `GET /api/ivyea-agent/console/sessions`; its query contract is `workspace` max 120 characters, `source` max 20, `q` max 120, `offset` `0..5000` and `limit` `1..200`. `server/app/services/agent_console.py::console_session_list()` scans native IvyeaAgent `chat_sessions` and external console bridge rows through the Python `console_sessions.sqlite3` index, filters ordinary principals by email/ID and allows administrators to see all rows, then applies workspace/source/search, updated-descending pagination and workspace counts.
+
+The frontend evidence is `client/src/api/consoleSessions.ts::consoleSessions(workspace, limit, source, q, offset)`, which calls `/ivyea-agent/console/sessions` with those exact parameters. `client/src/components/console/SessionRail.tsx` consumes sessions, `agent_available`, `total`, `has_more`, source filters, search and workspace counts; `client/src/pages/workbench/console/useConsoleCatalog.ts` derives workspace catalog entries from the same response. Phase 40 therefore adds only this session-list contract and does not repeat console files/text/raw, console workspaces, ops-tools, skills, selection or model-provider surfaces.
+
+### Synchronization before and after implementation
+
+Before Phase 40 edits, the existing workspace was checked non-destructively at local `HEAD=5e266fce6a8c24858f05c653cd72ec5e8df787ff` with local tree `390312526ccee93a829fa11c0efc0809ada518bc`; the worktree was clean. PR #187 was read from `Hector-xue/IvyeaOps` with head repository `kiki905436-gif/IvyeaOps`, head ref `kiki905436-gif/mullet`, head SHA `cf68ca4e311521d1da53b025e2424a5a63bef958`, base `main`, `mergeable=true`, `mergeable_state=unstable`, and authoritative head commit tree `390312526ccee93a829fa11c0efc0809ada518bc`. A non-destructive `git fetch --no-tags fork refs/heads/kiki905436-gif/mullet` refreshed the existing remote data; no reset, checkout, pull, rebase, force-push, overwrite, new branch, new workspace, new worker or new PR was used. Post-fetch local HEAD/tree and the PR/fork head/tree were unchanged before implementation.
+
+The implementation commit is `0a4648e06e411e3f1fc773adcd22093557aa4230` with local tree `e657fb3cb2b0420d13fc80889ff4afe540f98f33`; the worktree is clean after the implementation commit. At this report stage the existing PR ref still points to remote parent `cf68ca4e311521d1da53b025e2424a5a63bef958` / tree `390312526ccee93a829fa11c0efc0809ada518bc`; the implementation and report will be synchronized later through Git Database only, against the current remote parent, with `force=false`. The exact report commit and final Git Database ref/tree/PR readback are recorded in the worker completion handoff because a commit cannot embed its own final hash.
+
+### Implementation and boundary
+
+- `node/runtime.mjs` extends the existing `_consoleSessionList` with alias-only `fastapiCompatible` validation and exposes a public `consoleSessionList()` adapter. Existing `/v1/console/sessions` bounds remain unchanged; the `/api` alias enforces the FastAPI bounds and returns the existing console envelope plus `owner_scoped=true`, `tenant_scoped=false`, `session_scoped=false`, RuntimeStore provenance and the live-index data gap.
+- `node/ivyea-agent-compat.mjs` recognizes the exact authenticated GET alias, maps it to `/v1/console/sessions` while preserving the request headers and query, returns structured `422` errors, `405 Allow: GET`, and a `503 sidecar_required` empty envelope when the local runtime is absent. With `IVYEA_OPS_BACKEND_URL`, the handler falls through before local authentication so the original method/path/query/body is proxied exactly once by the existing server path.
+- `node/ivyea-compat.mjs` advertises the route, owner/redaction/pagination capabilities and explicit live-index sidecar boundary. `package.json` registers `node/phase40.test.mjs` and `node/phase40-process-probe.mjs` in lint, default tests, process probes and `test:phase40`.
+- Node uses only `ivyea_runtime.sqlite3` / RuntimeStore for this local fixture slice. It does not read or copy Python `console_sessions.sqlite3`, native `chat_sessions`, external bridge rows, physical workspace paths or real IvyeaAgent state. Because Python console ownership has principal email/ID but no tenant storage column, tenant scope is explicitly `false` / `not_applicable`, not an invented tenant-isolation claim.
+- Responses remain owner/admin scoped, workspace/source/search/pagination aware and redacted. A foreign `x-ivyea-session` header cannot widen collection scope. Live indexing, native scan, external bridge merge and other omitted semantics remain `delegated` / `sidecar_required`, never silently dropped or fabricated.
+
+### Compatibility and security matrix
+
+| Surface | Phase 40 result | Boundary |
+|---|---|---|
+| `GET /api/ivyea-agent/console/sessions` | `node_native` / RuntimeStore fixture | Authenticated GET with the real frontend envelope and workspace counts. |
+| Query contract | `node_native` / FastAPI-compatible | `workspace<=120`, `source<=20`, `q<=120`, `offset=0..5000`, `limit=1..200`; invalid values return structured `422`. |
+| Owner/admin visibility | `enforced` | Ordinary principals see only their owner rows; administrators can see the local RuntimeStore rows. |
+| Tenant/session scope | `tenant_scoped=false` / `not_applicable`; `session_scoped=false` | Python ownership has no tenant column and this collection route has no session selector; headers do not escalate access. |
+| Search/filter/pagination | `node_native` | Workspace, source, title/preview query, updated-descending page and workspace counts are preserved. |
+| Redaction | `enforced` | Title/preview and provenance remain bounded/sanitized; no physical path or secret crosses the response. |
+| Python live index | `sidecar_required` | Node does not read `console_sessions.sqlite3`, native chat sessions or external bridge rows. |
+| Wrong method | `405` | `Allow: GET`; no write or mutation is accepted. |
+| Missing local runtime | `503 sidecar_required` | Empty sessions/workspaces envelope with explicit delegation metadata. |
+| Configured FastAPI backend | `delegated` | Original request falls through once before local auth; Node does not issue a second request. |
+| Runtime safety | `fail_closed` | `complete=false`, `not_complete=true`, no external network/child process, SellerSprite browser false, Listing publish false, LingXing operation writes false and ERP `candidate_only_preview`. |
+
+### Focused, process and no-network verification
+
+`node --test node/phase40.test.mjs` passed 3/3 focused HTTP/security tests. The suite covers authentication, owner/admin isolation, tenant-not-applicable behavior, search/source/workspace filtering, pagination, redaction, foreign session-header non-escalation, strict `422` bounds, GET-only `405`, missing-runtime `503`, bootstrap/manifest/safety metadata, exact FastAPI fallthrough and a throwing no-network fetch implementation. `node node/phase40-process-probe.mjs` passed in fresh seed/replay/isolated child processes, proving shared persistence, owner filtering, filters/pagination, redaction, session-header non-escalation, isolated roots, tenant scope not applicable and `network_calls=0`.
+
+The first complete `pnpm run test:process` attempt exposed a package-script typo at the Phase 40 tail (`node/phase40-process-probe.mjs` lacked the space after the `node` executable) and exited 126 with `sh: node/phase40-process-probe.mjs: Permission denied`. `package.json` was corrected before the final run; the final full process suite passed every registered probe through Phase 40, including the Phase 40 fresh-process probe. This is a script-registration correction, not a Phase 40 assertion or runtime failure.
+
+### Phase 40 validation
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase40` | Passed: 3/3 focused tests plus the Phase 40 fresh-process probe; `network_calls=0`. |
+| `pnpm test` | Passed: default concurrent Node suite `202/202`, 0 failures/cancellations/skips/todos; Phase 19 cancellation timing failure did not reproduce in this run. |
+| `pnpm test -- --test-concurrency=1` | Passed: serial Node suite `202/202`, 0 failures/cancellations/skips/todos. |
+| `pnpm run test:process` | Passed after the package-script correction: all registered probes through Phase 40, including shared/isolated no-network checks. |
+| `pnpm run lint` | Passed: all registered `node --check` syntax checks, including Phase 40 modules. |
+| `pnpm run typecheck` | Passed: `tsc -b --noEmit`; npm emitted existing unknown-config warnings for `verify-deps-before-run` and `_jsr-registry`. |
+| `pnpm build` | Passed: `npm ci`, TypeScript build, Vite production build and asset pruning. Existing warnings remain for npm config, stale Browserslist data, dynamic/static imports, large chunks and `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`). |
+| `python3 -m compileall -q server` | Passed: retained FastAPI/IvyeAgent sidecar source compiled without errors. |
+| `git diff --check` | Passed; implementation worktree is clean. |
+| Source-project clean check | Passed: `/Users/lijiashuo/projects/IvyeaOps` remains `## main...origin/main` with no changes. |
+| Python pytest | Unavailable: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`; no pytest success is claimed. |
+| Docker | Unavailable: Docker CLI `29.3.1` exists, but `docker info` cannot connect to `unix:///Users/lijiashuo/.docker/run/docker.sock`; no image verification is claimed. |
+| Browser E2E | Unavailable: no `google-chrome`, `chromium` or `chromium-browser` binary was found; no browser success is claimed. |
+| GitHub checks | Final checks are read after Git Database synchronization; no CI success is claimed without actual status/check-run data. |
+
+### Issue #138 Version readback and remaining boundaries
+
+The latest authoritative REST read of `Hector-xue/IvyeaOps` Issue/PR `#138` returned title `记忆管理页：知识库工作台多一个「记忆」标签`, `state=closed`, `updated_at=2026-08-27T14:46:06Z`, `closed_at=2026-08-27T14:46:03Z`, `html_url=https://github.com/Hector-xue/IvyeaOps/pull/138`, no labels and no project field values. The fork endpoint `repos/kiki905436-gif/IvyeaOps/issues/138` returned HTTP 404. A fresh GraphQL Project Version/field read was rejected with the exact scope limitation: the token has only `gist`, `read:org`, `repo` and `workflow`; fields `id`, `number`, `title`, `name`, `text` and `date` require `read:project`. Therefore the latest Project Version cannot be truthfully read or inferred here.
+
+This phase remains bounded: `complete=false` and `not_complete=true` are explicit and unchanged. It does not claim full Node.js migration or IvyeAgent parity. FastAPI remains required for the live console index, native/external session scans, physical workspace binding, uploads, Office/PDF/audio/video parsing, external provider/tool transports and production operations. Offline safety remains strict: no real IvyeAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, MCP, desktop Shell, browser storage or production write was contacted; `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false` and ERP evidence `candidate_only_preview` remain required.
