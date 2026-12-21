@@ -105,6 +105,12 @@ def _bot_patrol(principal: str) -> List[Dict[str, Any]]:
     return patrol.inbox_items(principal)
 
 
+def _desk() -> List[Dict[str, Any]]:
+    """桌面操作员停在提交 / 发布 / 付款这类步骤前等你点（超时按拒绝）。"""
+    from app.services.desk import service as desk
+    return desk.inbox_items()
+
+
 def _tickets() -> List[Dict[str, Any]]:
     from app.services import lingxing_operate
     out = []
@@ -307,6 +313,7 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
         run("mail", _mail)
     if is_admin:
         run("tickets", _tickets)
+        run("desk", _desk)
     run("bots", lambda: _bots(principal, is_admin))
     run("bot_patrol", lambda: _bot_patrol(principal))
 

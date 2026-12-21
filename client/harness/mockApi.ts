@@ -1,3 +1,4 @@
+import { deskMock } from "./mockDesk";
 // 验证台的假后端。
 //
 // ── 为什么要有这个东西 ────────────────────────────────────────────────────
@@ -2703,7 +2704,8 @@ export function installMockApi(): void {
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
     const post = String((config as any).method).toLowerCase() === "post";
     return {
-      data: full === "/insight/estimate"
+      data: full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
+        : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
         : full === "/insight/jobs" && post
         // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）；请求体留给 e2e 核对

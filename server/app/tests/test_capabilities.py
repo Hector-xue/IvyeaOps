@@ -76,7 +76,10 @@ def test_legacy_references_and_risks_are_complete():
 def test_coverage_of_workbench_functions(app):
     real = [n for n in table.NOTES.values() if n.risk != "X"]
     usable = [n for n in real if n.risk != "R4"]
-    assert len(usable) / len(real) >= 0.93
+    # 签发凭据和批准桌面操作只能由人完成。单独锁定这两个例外，原业务覆盖门槛不变。
+    human_only = {"desk.add_node", "desk.decide"}
+    assert {n.name for n in real if n.risk == "R4" and n.name in human_only} == human_only
+    assert len(usable) / (len(real) - len(human_only)) >= 0.93
     for n in real:
         if n.risk == "R4":
             assert len(n.description) >= 4, f"{n.name} 不开放，必须写明理由"

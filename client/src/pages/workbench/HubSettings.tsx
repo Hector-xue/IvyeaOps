@@ -31,6 +31,7 @@ import {
   type SaveStatus,
 } from "./settings/fields";
 import Fold, { FoldGroup } from "./settings/Fold";
+import DeskSection from "./settings/DeskSection";
 import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
 import AgentSettingsGroup from "./settings/AgentSettingsGroup";
@@ -1109,6 +1110,12 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         {isAdmin && (
           <Fold id="mcp" title="对外 MCP" defaultOpen={at("mcp")} summary="让 Claude Desktop / Cursor 用上这台机器的数据">
             <McpSection />
+          </Fold>
+        )}
+
+        {isAdmin && (
+          <Fold id="desk" title="电脑节点" defaultOpen={at("desk")} summary="连接 Windows 电脑，派桌面任务、确认关键操作和查看回放">
+            <DeskSection />
           </Fold>
         )}
 

@@ -39,6 +39,7 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "schedules": ("定时任务", "agents", "/automation"),
     "hub_settings": ("系统配置", "admin", "/settings"),
     "data_sources": ("数据源", "admin", "/settings"),
+    "desk": ("电脑节点", "admin", "/hub-settings#desk"),
     "lingxing": ("领星", "admin", "/store"),
     "cockpit": ("经营驾驶舱", "admin", "/store"),
     "store_insights": ("我的店铺", "admin", "/store"),
@@ -250,6 +251,19 @@ POST /api/settings/autodetect | settings.autodetect | R0 | 探测本机集成 | 
 GET /api/settings/ai-log | settings.ai_log | R0 | AI 调用记录 | 最近的 AI 调用由谁应答
 GET /api/settings/health | settings.health | R0 | 集成健康 | 各服务的连通情况
 GET /api/data-sources | data_sources.list | R0 | 数据源列表 | 自定义数据源（已脱敏）
+GET /api/desk | desk.overview | R0 | 电脑节点 | 连着的电脑（在线 / 锁屏 / 驱动）、最近的桌面任务、等你确认的步骤
+POST /api/desk/nodes | desk.add_node | R4 | 添加电脑 | 签发一台电脑的节点令牌（能让那台电脑领桌面任务），只能由人操作
+DELETE /api/desk/nodes/{node_id} | desk.revoke_node | R2 | 移除电脑 | 吊销一台电脑的节点令牌，它之后领不到任务
+POST /api/desk/tasks | desk.create_task | R3 | 派桌面任务 | 让电脑上的桌面操作员去读窗口 / 按目标操作真实软件；智能体提议要人批准，执行中的提交 / 发布 / 付款步骤还会再停下等确认
+GET /api/desk/tasks/{task_id} | desk.task | R0 | 桌面任务回放 | 一件桌面任务的每一步：做了什么、结果、耗时
+POST /api/desk/tasks/{task_id}/resume | desk.resume | R3 | 恢复桌面任务 | 恢复因锁屏或窗口最小化挂起且尚未操作的任务
+POST /api/desk/tasks/{task_id}/cancel | desk.cancel | R2 | 取消桌面任务 | 让桌面操作员停下（下一步之前停）
+POST /api/desk/confirms/{cid} | desk.decide | R4 | 确认桌面关键步骤 | 同意 / 拒绝桌面操作员的提交、发布、付款这类关键步骤，只能由人操作
+POST /api/desk-node/hello | desk.node_hello | X | 节点上线 | 用户电脑上的节点程序自己调的，不是工作台功能
+POST /api/desk-node/poll | desk.node_poll | X | 节点领活 | 节点程序自己调的
+POST /api/desk-node/tasks/{task_id}/report | desk.node_report | X | 节点上报 | 节点程序自己调的
+POST /api/desk-node/tasks/{task_id}/confirms/{cid}/wait | desk.node_wait | X | 节点等确认 | 节点程序自己调的
+POST /api/desk-node/tasks/{task_id}/finish | desk.node_finish | X | 节点交差 | 节点程序自己调的
 GET /api/data-sources/warehouse | data_sources.warehouse | R0 | 数据仓 | 本月复用了几次已取过的数据、省了多少点，开关状态和各类数据存多久
 POST /api/data-sources/warehouse | data_sources.warehouse_switch | R2 | 数据仓开关 | 开 / 关「有效期内同样的查询复用已取的数据、不再扣点」，可随时再打开
 DELETE /api/data-sources/warehouse | data_sources.warehouse_clear | R2 | 清空数据仓 | 删掉已存的数据，之后的查询重新去数据源取（会重新扣点）

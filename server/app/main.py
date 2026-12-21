@@ -53,6 +53,7 @@ from app.routers import help as help_router
 from app.routers import hub_settings as hub_settings_router
 from app.routers import global_agent as global_agent_router
 from app.routers import data_sources as data_sources_router
+from app.routers import desk as desk_router
 from app.routers import projects as projects_router
 from app.routers import git as git_router
 from app.routers import setup as setup_router
@@ -596,6 +597,10 @@ async def _origin_guard(request: Request, call_next):
         if request.url.path == "/api/mcp" or request.url.path.startswith("/api/mcp/"):
             return await call_next(request)
 
+        # 桌面本机节点：认 Authorization 头里的 ivnode_ 令牌，不认 Cookie（ADR-0089）。
+        if request.url.path.startswith("/api/desk-node/"):
+            return await call_next(request)
+
         # Bot 的 Webhook / 飞书入口：URL 里的令牌就是凭据，不认 Cookie（ADR-0081）。
         if request.url.path.startswith("/api/bot-hooks/"):
             return await call_next(request)
@@ -798,6 +803,9 @@ app.include_router(schedules_router.router, prefix="/api", tags=["schedules"], d
 app.include_router(hub_settings_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
 app.include_router(global_agent_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
 app.include_router(data_sources_router.router, prefix="/api", tags=["data-sources"], dependencies=_ADMIN)
+app.include_router(desk_router.router, prefix="/api", tags=["desk"], dependencies=_ADMIN)
+# 节点端：Bearer ivnode_ 令牌（不认 Cookie），不加管理员依赖；Origin 守卫对 /api/desk-node/ 豁免
+app.include_router(desk_router.node_router, prefix="/api/desk-node", tags=["desk"])
 app.include_router(projects_router.router, prefix="/api", tags=["projects"], dependencies=_ADMIN)
 app.include_router(git_router.router, prefix="/api", tags=["git"], dependencies=_ADMIN)
 app.include_router(setup_router.router, prefix="/api", tags=["setup"], dependencies=_ADMIN)
