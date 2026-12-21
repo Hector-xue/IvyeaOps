@@ -10,6 +10,7 @@ import logging
 from typing import AsyncGenerator, List
 
 from app.services import sorftime_service
+from app.services.data_gateway import member, views
 
 logger = logging.getLogger("ivyea.services.report_sources")
 
@@ -20,7 +21,7 @@ HEARTBEAT_INTERVAL_S = 10.0
 _DATA_SOURCES = {"sorftime", "sellersprite"}
 def normalize_data_source(data_source: str) -> str:
     value = (data_source or "sorftime").strip().lower()
-    if value not in _DATA_SOURCES:
+    if value not in _DATA_SOURCES and value not in member.LABELS:
         from app.services import custom_source_registry
         if not custom_source_registry.is_custom(value):
             raise ValueError(f"unsupported data source: {value}")
@@ -33,6 +34,8 @@ def pipeline_for(data_source: str):
 
     自定义源返回的是 CustomProvider 实例而不是模块 —— 方法名一致，调用方无感。"""
     value = normalize_data_source(data_source)
+    if value in member.LABELS:
+        return views.Stored(value)
     from app.services import custom_source_provider
     custom = custom_source_provider.provider_for(value)
     if custom:
@@ -47,6 +50,8 @@ def source_label(data_source: str) -> str:
     """Human name of the data source for the report's 数据声明."""
     value = normalize_data_source(data_source)
     from app.services import custom_source_registry
+    if value in member.LABELS:
+        return member.LABELS[value]
     cfg = custom_source_registry.get(value)
     if cfg:
         # 报告的「数据声明」必须写真实来源名。挂个 "自定义" 等于把出处抹掉，

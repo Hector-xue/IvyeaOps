@@ -136,6 +136,10 @@ async def pulse(asin: str, marketplace: str = "US", source_value: str = "sorftim
 async def record_asin_one(asin: str, marketplace: str, source_value: str = "sorftime") -> bool:
     """后台每日记录：拉一次、存一笔快照。失败返回 False，不抛。"""
     source = data_source(source_value)
+    from app.services.data_gateway.member import LABELS
+    if source in LABELS:
+        # 不能把旧的会员数据记作今天刚采集的新样本。
+        return False
     pulse_data = await _fetch_pulse(asin, marketplace, source)
     if pulse_data.get("error"):
         return False

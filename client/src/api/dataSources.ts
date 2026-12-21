@@ -51,6 +51,7 @@ export type TestResult = {
 
 export async function listDataSources(): Promise<{
   sources: CustomDataSource[];
+  member_views?: {id:string;name:string}[];
   capabilities: string[];
   surfaces: string[];
   surface_requires: Record<string, string[]>;
@@ -183,4 +184,33 @@ export async function warehouseSwitch(enabled: boolean): Promise<boolean> {
 
 export async function warehouseClear(): Promise<number> {
   return (await api.delete("/data-sources/warehouse")).data.cleared;
+}
+
+export type GatewayCatalog = {
+  capabilities: {key: string; label: string; kind: "asin" | "keyword"; definition: string; days: number}[];
+  sources: {id: string; name: string; capabilities: string[]}[];
+  enabled: boolean;
+};
+export type MemberSource = {
+  source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
+  today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
+};
+export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]};
+export type GatewayResult = {
+  source: string; source_name: string; site: string; query: string; capability: string; channel: string;
+  definition: string; fetched_at: string; ttl_days: number; cached: boolean; coalesced: boolean;
+  warnings: string[]; data: unknown;
+};
+export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
+export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
+export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
+export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number}):Promise<MemberState> =>
+  (await api.post("/data-sources/members/" + encodeURIComponent(source),body)).data;
+export async function lookupData(name: string, params: Record<string,string|boolean>): Promise<GatewayResult> {
+  const path = "/data/" + encodeURIComponent(name);
+  const { cache_only, ...query } = params;
+  if (!cache_only && String(query.source).startsWith("web:")) {
+    return (await api.post(path, query, { timeout: 120000 })).data;
+  }
+  return (await api.get(path, { params, timeout: 120000 })).data;
 }

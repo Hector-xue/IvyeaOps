@@ -1,3 +1,4 @@
+import { mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
 import { deskMock } from "./mockDesk";
 // 验证台的假后端。
@@ -2707,6 +2708,7 @@ export function installMockApi(): void {
     return {
       data: full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body)
+        : /^\/(data-sources\/(gateway|members)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params)
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }

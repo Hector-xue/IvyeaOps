@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -43,7 +44,7 @@ def node_view(node: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": node["id"], "name": node["name"], "created_at": node["created_at"], "last_seen": node.get("last_seen"),
             "online": online(node), "locked": bool(info.get("locked")), "platform": info.get("platform") or "",
             "version": info.get("version") or "", "drivers": info.get("drivers") or [], "apps": info.get("apps") or [],
-            "types": info.get("types") or []}
+            "types": info.get("types") or [], "member_scopes": info.get("member_scopes") or []}
 
 
 @store.atomic
@@ -55,6 +56,8 @@ def hello(node: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("drivers", "apps", "types"):
         if k in keep:
             keep[k] = [str(name)[:80] for name in keep[k][:50]]
+    keep["member_scopes"] = [v for v in info.get("member_scopes", [])[:50] if isinstance(v, str) and
+                             re.fullmatch(r"(sellersprite|helium10):(asin|keyword):[A-Z]{2}", v)]
     store.touch_node(node["id"], keep)
     for t in store.list_tasks(limit=200, statuses=["dispatched", "suspended"]):
         if t.get("node_id") != node["id"]:

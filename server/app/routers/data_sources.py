@@ -10,10 +10,11 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from app.services.data_gateway import cache, member, routing, service as gateway
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -58,6 +59,7 @@ display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0
 def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
     return {
         "sources": _registry.list_all(redact=True),
+        "member_views": [{"id":key,"name":member.LABELS[key]+" · 已入库"} for key in member.configured()],
         "capabilities": list(_registry.CAPABILITIES),
         "surfaces": list(_registry.SURFACES),
         "surface_requires": {k: list(v) for k, v in _registry.SURFACE_REQUIRES.items()},
@@ -161,3 +163,57 @@ def oauth_status(url: str, _u: str = Depends(require_user)) -> Dict[str, Any]:
 @router.post("/data-sources/oauth/logout")
 def oauth_logout(body: OAuthStartBody, _u: str = Depends(require_user)) -> Dict[str, Any]:
     return {"ok": _oauth.logout(body.url)}
+
+class MemberGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    approved: StrictBool = False
+    node: str = Field("",max_length=80)
+    cap: StrictInt = Field(10,ge=1,le=40)
+
+
+class Retention(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: dict[str,StrictInt]
+
+
+@router.get("/data-sources/gateway")
+def gateway_catalog():
+    return gateway.catalog()
+
+
+@router.post("/data-sources/gateway")
+def gateway_ttl(body: Retention):
+    return cache.update(body.days)
+
+
+@router.get("/data-sources/members")
+def member_sources():
+    return gateway.overview()
+
+
+@router.post("/data-sources/members/{source}")
+def member_setup(source: str, body: MemberGrant, actor: str = Depends(require_user)):
+    member.configure(source, **body.model_dump(), actor=actor)
+    return gateway.overview()
+
+
+@router.get("/data/{capability}")
+async def gateway_get(capability:str, asin:str="", keyword:str="", site:str="US", source:str="auto",
+                      cache_only:bool=False, actor:str=Depends(require_user)):
+    # 读工具和预加载不能触发专用电脑。消耗会员额度必须由管理员在页面单独派发。
+    return await gateway.lookup(capability, asin=asin, keyword=keyword, site=site, source=source,
+                                cache_only=cache_only or source.strip().lower() in routing.WEB, actor=actor)
+
+
+class WebLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: Literal["web:sellersprite", "web:helium10"]
+    site: str
+    asin: str = ""
+    keyword: str = ""
+
+
+@router.post("/data/{capability}")
+async def gateway_web(capability: str, body: WebLookup, actor: str = Depends(require_user)):
+    return await gateway.lookup(capability, **body.model_dump(), actor=actor)

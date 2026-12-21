@@ -9,7 +9,7 @@ import { listConfiguredSources, listDataSources } from "../api/dataSources";
 
 export type BuiltinDataSourceId = "sorftime" | "sif" | "sellersprite";
 export type CustomDataSourceId = `custom:${string}`;
-export type DataSourceId = BuiltinDataSourceId | CustomDataSourceId;
+export type DataSourceId = BuiltinDataSourceId | CustomDataSourceId | "web:sellersprite" | "web:helium10";
 export type DataSourceSurface = "market" | "playbook" | "home";
 
 export type DataSourceMeta = {
@@ -130,7 +130,11 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
       try {
         builtinConfigured = new Set((await listConfiguredSources("market")).map((x) => x.id));
       } catch { /* 问不到就当都可用，别挡页面 */ }
-      setCustomDataSources((body.sources || []).map(toMeta));
+      const stored = (body.member_views || []).filter(x=>["web:sellersprite","web:helium10"].includes(x.id))
+        .map((x): DataSourceMeta => ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
+          surfaces:["home","market","playbook"],note:"只读已入库的单品和关键词，缺数据时不会自动派发任务",
+          caps:["home_asin_pulse","home_keyword_pulse","keyword_pipeline","asin_pipeline"]}));
+      setCustomDataSources([...(body.sources || []).map(toMeta),...stored]);
     } catch {
       loaded = true; // 拉失败也别每次渲染都重试，交给显式 force 刷新
     } finally {

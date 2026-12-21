@@ -3,7 +3,7 @@ import { api } from "./client";
 
 export interface DeskNode {
   id: string; name: string; created_at: number; last_seen: number | null; online: boolean; locked: boolean;
-  platform: string; version: string; drivers: string[]; apps: string[]; types: string[];
+  platform: string; version: string; drivers: string[]; apps: string[]; types: string[]; member_scopes?: string[];
 }
 export type DeskStatus = "queued" | "dispatched" | "running" | "waiting_confirm" | "suspended" | "done" | "failed" | "cancelled" | "expired";
 export interface DeskTask {

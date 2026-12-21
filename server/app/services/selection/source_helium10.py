@@ -88,6 +88,7 @@ def product_rows(data: Any) -> List[Dict[str, Any]]:
             "rank": len(out) + 1, "asin": asin, "title": parse.text(r.get("title")), "brand": parse.text(r.get("brand")),
             "image": parse.text(r.get("image_url")), "price": _cents(r.get("price")),
             "units": units if units is not None else parse.num(r.get("monthly_sales")),
+            "child_units": units,
             "revenue": _cents(r.get("child_monthly_revenue")),
             "rating": parse.num(r.get("reviews_rating")), "reviews": parse.num(r.get("review_count")),
             "online_date": _date(r.get("age")), "fba_fee": _cents(r.get("fulfilled_by_amazon_fee")),

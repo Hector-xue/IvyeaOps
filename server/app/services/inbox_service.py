@@ -325,6 +325,8 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
         from app.services.commerce import ad_history, channels
         run("commerce", channels.inbox_items)
         run("ad-reports", ad_history.inbox_items)
+        from app.services.data_gateway import member
+        run("members", member.inbox_items)
     run("bots", lambda: _bots(principal, is_admin))
     run("bot_patrol", lambda: _bot_patrol(principal))
 

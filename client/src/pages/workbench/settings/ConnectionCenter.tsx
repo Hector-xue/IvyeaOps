@@ -19,6 +19,7 @@ import LingxingPanel from "./LingxingPanel";
 import MailPanel from "./MailPanel";
 
 const CustomDataSources = lazyRetry(() => import("./CustomDataSources"));
+const DataGateway = lazyRetry(() => import("./DataGateway"));
 const DataWarehouse = lazyRetry(() => import("./DataWarehouse"));
 
 type Setter = <K extends keyof HubSettings>(k: K, v: HubSettings[K]) => void;
@@ -219,6 +220,9 @@ function MarketPanel({ vals, set, save, item, onCheck }: {
         {msg && <span className="hs-test-result err">{msg}</span>}
       </div>
       {(vals.sorftime_key || "").trim() && <SourceHealthBlock vals={vals} set={set} save={save} />}
+      <Fold id="market-gateway" title="按需查询与会员通道" summary="查单个商品或关键词，管理授权、上限和有效期" nav={false} sub>
+        <Suspense fallback={<div className="skeleton line lg" />}><DataGateway /></Suspense>
+      </Fold>
       <Fold id="market-warehouse" title="数据仓" summary="取过的数据存下来，重复查询不再扣点" nav={false} sub>
         <Suspense fallback={<div className="skeleton line lg" />}>
           <DataWarehouse />

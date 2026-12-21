@@ -37,6 +37,11 @@ def _connect() -> sqlite3.Connection:
                 body BLOB NOT NULL, fetched_at REAL NOT NULL, ttl INTEGER NOT NULL, cost INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS entries_expire ON entries (fetched_at);
+            CREATE TABLE IF NOT EXISTS gateway_ttls (capability TEXT PRIMARY KEY, days INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS gateway_history (
+                k TEXT, day TEXT, source TEXT, tool TEXT, args TEXT, body BLOB, fetched_at REAL,
+                PRIMARY KEY(k,day)
+            );
             CREATE TABLE IF NOT EXISTS stats (
                 month TEXT NOT NULL, source TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
                 fetches INTEGER NOT NULL DEFAULT 0, saved INTEGER NOT NULL DEFAULT 0,
@@ -66,7 +71,7 @@ def get(k: str) -> Optional[Tuple[Any, float, int]]:
         return None
 
 
-def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: int = 0) -> None:
+def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: int = 0, *, archive_day: str = "") -> None:
     global _writes
     body = zlib.compress(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8"), 6)
     now = time.time()
@@ -75,8 +80,12 @@ def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: in
         try:
             conn.execute("INSERT OR REPLACE INTO entries (k, source, tool, args, body, fetched_at, ttl, cost) "
                          "VALUES (?,?,?,?,?,?,?,?)", (k, source, tool, args, body, now, int(ttl), int(cost)))
+            if archive_day:
+                conn.execute("INSERT OR REPLACE INTO gateway_history VALUES(?,?,?,?,?,?,?)",
+                             (k,archive_day,source,tool,args,body,now))
             _writes += 1
             if _writes % PRUNE_EVERY == 0:
+                conn.execute("DELETE FROM gateway_history WHERE fetched_at<?", (now-90*86400,))
                 conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now))
             conn.commit()
         finally:
@@ -108,7 +117,10 @@ def stats(month: Optional[str] = None) -> List[Dict[str, Any]]:
         try:
             rows = conn.execute("SELECT source, hits, fetches, saved FROM stats WHERE month=? ORDER BY source",
                                 (month or _month(),)).fetchall()
-            size = conn.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) FROM entries").fetchone()
+            size = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(body)), 0) + "
+                "(SELECT COALESCE(SUM(LENGTH(body)), 0) FROM gateway_history) FROM entries"
+            ).fetchone()
         finally:
             conn.close()
     return [{"source": r[0], "hits": r[1], "fetches": r[2], "saved": r[3], "entries": size[0], "bytes": size[1]}
@@ -119,8 +131,40 @@ def clear(source: Optional[str] = None) -> int:
     with _lock:
         conn = _connect()
         try:
-            cur = conn.execute("DELETE FROM entries" + (" WHERE source=?" if source else ""), ((source,) if source else ()))
+            clause = " WHERE source IN (?,?)" if source else ""
+            args = (source,source+"#gateway") if source else ()
+            conn.execute("DELETE FROM gateway_history"+clause,args)
+            cur = conn.execute("DELETE FROM entries"+clause,args)
             conn.commit()
             return cur.rowcount
         finally:
             conn.close()
+
+def gateway_ttls() -> Dict[str,int]:
+    with _lock:
+        conn = _connect()
+        try:
+            return dict(conn.execute("SELECT capability,days FROM gateway_ttls"))
+        finally:
+            conn.close()
+
+
+def set_gateway_ttls(days: Dict[str,int]) -> None:
+    with _lock:
+        conn = _connect()
+        try:
+            conn.executemany("INSERT OR REPLACE INTO gateway_ttls VALUES(?,?)",days.items())
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def observations(key: str, days: int = 30) -> List[Tuple[Any,float]]:
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute("SELECT body,fetched_at FROM gateway_history WHERE k=? AND fetched_at>=? "
+                                "ORDER BY day", (key,time.time()-days*86400)).fetchall()
+        finally:
+            conn.close()
+    return [(json.loads(zlib.decompress(blob)),stamp) for blob,stamp in rows]

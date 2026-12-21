@@ -23,6 +23,9 @@ class TaskType:
 MODES = ("dry", "background", "takeover")     # 演练（只说不做）/ 后台（不动鼠标，默认）/ 接管鼠标键盘
 
 TYPES: Dict[str, TaskType] = {t.key: t for t in (
+    *(TaskType("member."+source, "会员只读查询", "R1",
+               {"query":"str","kind":"str","site":"str","expires":"int"}, ("query","kind","site","expires"),
+               hint="仅能从已授权的数据网关派发") for source in ("sellersprite","helium10")),
     TaskType("desk.ping", "测连通", "R0", {}, hint="看节点在不在、锁没锁屏、有哪些驱动"),
     TaskType("desk.inspect", "读窗口", "R0", {"app": "str", "region": "str"}, ("app",),
              hint="读一个应用当前窗口的控件（按钮、输入框、表格里的字），不动任何东西"),
@@ -99,7 +102,7 @@ def catalog() -> Dict[str, Any]:
     """给前端 / 节点看的清单（节点 hello 时拿它和自己的白名单比对）。"""
     return {
         "types": [{"key": t.key, "label": t.label, "risk": t.risk, "params": dict(t.params),
-                   "required": list(t.required), "hint": t.hint} for t in TYPES.values() if t.key != "desk.form"],
+                   "required": list(t.required), "hint": t.hint} for t in TYPES.values() if t.key != "desk.form" and not t.key.startswith("member.")],
         "apps": [{"key": a.key, "label": a.label, "hosts": list(a.hosts), "windows": list(a.windows)} for a in APPS.values()],
         "modes": list(MODES),
     }

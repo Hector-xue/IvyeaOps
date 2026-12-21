@@ -74,6 +74,8 @@ def revoke_node(node_id: str, _u: str = Depends(require_user)) -> Dict[str, Any]
 
 @router.post("/desk/tasks")
 def create_task(body: TaskBody, user: str = Depends(require_user)) -> Dict[str, Any]:
+    if body.type.startswith("member."):
+        raise HTTPException(403, "会员查询必须从数据网关发起")
     if body.type == "desk.form":
         raise HTTPException(403, "业务表单须从已确认的业务工单派发")
     return _call(svc.create, body.type, body.params, node_id=body.node_id, title=body.title, by=user)
@@ -116,6 +118,7 @@ class HelloBody(BaseModel):
     locked: bool = False
     apps: list[str] = Field(default_factory=list, max_length=50)
     types: list[str] = Field(default_factory=list, max_length=50)
+    member_scopes: list[str] = Field(default_factory=list, max_length=50)
 
 
 class ReportBody(BaseModel):
