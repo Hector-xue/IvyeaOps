@@ -237,3 +237,38 @@ def test_gateway(page, width):
     page.wait("document.querySelector('.gw-result')?.innerText.includes('7654')")
     assert page.js("window.__gateway.cache_only && window.__gateway.keyword==='travel bag'")
     assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width", [390, 1440, 320])
+def test_console_handoff(page, width):
+    page.goto("/console",width)
+    page.wait("document.querySelector('.cc-bot-toggle')")
+    assert page.js("document.querySelector('.cc-chip-goal').getAttribute('aria-pressed')==='false'")
+    enter(page, ".cc-composer textarea","先调研美国站背包，然后做三张表格")
+    page.click(".cc-bot-toggle")
+    page.wait("document.querySelector('.cc-bot-info')")
+    assert page.js("document.querySelector('.cc-composer textarea').value.startsWith('/bot ')")
+    page.click(".cc-bot-info button")
+    page.wait("!document.querySelector('.cc-bot-info')")
+    page.capture("handoff-"+str(width),".cc-composer")
+    assert page.js("document.querySelector('.cc-chip-goal').getAttribute('aria-pressed')==='false'")
+    enter(page, ".cc-composer textarea","/bot 先调研美国站背包，然后做三张表格")
+    page.capture("bot-command-"+str(width),".cc-composer")
+    assert page.js("!window.__mission")
+    page.click(".cc-composer .cc-send")
+    page.wait("location.pathname.startsWith('/bots/m')")
+    assert page.js("window.__mission.goal==='先调研美国站背包，然后做三张表格' && window.__mission.auto_start && window.__mission.from_console")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_console_suggest(page,width):
+    page.goto("/console",width,"&session=multi")
+    page.wait("document.querySelector('.cce-tobots.is-suggested')")
+    page.capture("bot-suggest-"+str(width), ".cce-tobots")
+    assert page.js("!window.__mission && location.pathname==='/console'")
+    page.click(".cce-tobots button")
+    page.click(".bw-pd-acts .primary")
+    page.wait("location.pathname.startsWith('/bots/m')")
+    assert page.js("window.__mission.from_session==='multi' && window.__mission.attachments[0].text.includes('规格和文案')")
+    assert not page.errors, page.errors

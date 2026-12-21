@@ -139,6 +139,8 @@ class TaskRequest:
     #: 进度回调（见 :data:`ProgressFn`）。取消：调用方 cancel 掉 run_task 所在的 asyncio 任务，
     #: 适配器负责让那一家**真的停下**（杀进程树 / 调它的停止接口），不能只是不读了。
     on_progress: Optional[ProgressFn] = None
+    # 原生支持时开启目标自检。执行权限仍只取决于 write 等授权。
+    goal_mode: bool = False
 
 
 @dataclass
@@ -168,6 +170,7 @@ class ChatRequest:
     #: 跑着时插话：调用方往里放 (text, ack)。后端写进这一轮后**当场**调 ack(True)，接不上调 ack(False)。
     #: ack 是同步的：调用方在里面把「收到追加指令」那一帧排进去，顺序才一定在模型对它的回应之前。
     inbox: Optional["asyncio.Queue[tuple[str, Callable[[bool], None]]]"] = None
+    goal_mode: bool = False
 
 
 #: chat() 吐出的事件，各家翻译成这几种（kind 字段）：

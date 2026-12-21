@@ -31,6 +31,7 @@ class RunOutcome:
     text: str
     cost_usd: float = 0.0
     cost_cny: float = 0.0
+    engine: str = ""
 
 
 def program_tools(principal: dict[str, Any]) -> list[dict[str, Any]]:
@@ -131,7 +132,7 @@ async def _chat_with_limits(backend: Any, req: ChatRequest,
 async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: bool,
                     on_progress: Optional[Callable[[str, str], None]] = None,
                     ask: Optional[Callable[[dict], Any]] = None, approve_writes: bool = False,
-                    inbox: Any = None) -> RunOutcome:
+                    inbox: Any = None, goal_mode: bool = True) -> RunOutcome:
     """让一家智能体带工具干一张卡的活。撞额度时先自己换号；换不了照旧抛 AgentError(kind=limit)。
 
     ``inbox`` / ``approve_writes``：调用方先用 :func:`live_caps` 看过这一家支持才给；给了就走 chat()。
@@ -139,12 +140,12 @@ async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: b
     backend, system = _engine(bot_id, system)
     if (inbox is not None or approve_writes) and hasattr(backend, "chat"):
         req_c = ChatRequest(message=prompt, system=system, cwd=cwd, write=write, timeout=TASK_TIMEOUT,
-                            ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox)
-        return await _chat_with_limits(backend, req_c, on_progress)
+                            ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox, goal_mode=goal_mode)
+        return replace(await _chat_with_limits(backend, req_c, on_progress), engine=backend.id)
     req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
-                      timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress)
+                      timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress, goal_mode=goal_mode)
     res = await limits.run_task(backend, req)
-    return RunOutcome(text=res.text or "", cost_usd=float(res.cost_usd or 0), cost_cny=float(res.cost_cny or 0))
+    return RunOutcome(text=res.text or "", cost_usd=float(res.cost_usd or 0), cost_cny=float(res.cost_cny or 0), engine=backend.id)
 
 
 async def run_program(principal: dict[str, Any], tool: str, args: dict[str, Any], *, jti: str) -> dict[str, Any]:

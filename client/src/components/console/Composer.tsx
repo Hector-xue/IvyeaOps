@@ -80,6 +80,9 @@ export default function Composer({
   value,
   onChange,
   onSubmit,
+  onBot,
+  botEnabled,
+  openingBot,
   onFollowUp,
   onStop,
   stopping,
@@ -117,6 +120,9 @@ export default function Composer({
   value: ComposerValue;
   onChange: (patch: Partial<ComposerValue>) => void;
   onSubmit: () => void;
+  onBot?: (goal: string) => void;
+  botEnabled?: boolean;
+  openingBot?: boolean;
   /**
    * 轮次**跑着的时候**又说了一句话。给了它，忙碌中的发送键就还是发送键 ——
    * 任务跑起来就闭麦是这个输入框以前最大的毛病：想补一句"顺便把 X 也改了"，
@@ -220,8 +226,20 @@ export default function Composer({
     onChange({ goal: true, approval: "full" });
   };
 
+  const botMode = !!onBot && /^\s*\/bot(?:\s|$)/i.test(value.text);
+  const selectBot = () => {
+    const body = value.text.replace(/^\s*\/bot(?:\s+|$)/i,"");
+    onChange({ text: botMode ? body : "/bot " + body });
+    setMenu(null);
+    taRef.current?.focus();
+  };
+
   const slashItems: SlashItem[] = useMemo(() => {
     const items: SlashItem[] = [];
+    if (botEnabled && !busy) items.push({
+      key:"bot", label:"交给 Bot", keywords:"bot 工作单 拆分 数字员工",
+      hint:"发送后建工作单，分卡执行和验收", run:()=>{},
+    });
     // 预设排在最前：它一次把技能、审批档位、工作区三样都设好，
     // 比逐个挑省事，用户多半是奔着它来的。
     for (const p of presets) {
@@ -279,7 +297,7 @@ export default function Composer({
     });
     if (onNewTask) items.push({ key: "new", label: "新建任务", run: onNewTask });
     return items;
-  }, [presets, skills, scenes, onNewTask, onChange,
+  }, [presets, skills, scenes, onNewTask, onChange, busy, botEnabled,
       modelSwitchable, modelValue, modelLabel, modelLockedHint, onModelSettings, value.goal]);
 
   const matches = useMemo(() => {
@@ -308,7 +326,8 @@ export default function Composer({
     const after = text.slice(cursor);
     const head = text.slice(0, menu.from);
     // 场景命令会自己重写整段文本，这时不要再拼接残留
-    if (!it.key.startsWith("scene:")) onChange({ text: head + after });
+    if (it.key === "bot") onChange({text:"/bot " + (head+after).trimStart()});
+    else if (!it.key.startsWith("scene:")) onChange({ text: head + after });
     setMenu(null);
   };
 
@@ -342,7 +361,11 @@ export default function Composer({
 
   const submit = () => {
     const text = value.text.trim();
-    if (!text) return;
+    if (!text || openingBot) return;
+    if (botMode) {
+      if (!busy) onBot?.(text.slice(4).trim());
+      return;
+    }
     if (busy) {
       // 跑着的时候按发送 = 追加指令。能真插进这一轮就插（agent 在两个工具步之间
       // 读走），插不进去就排到本轮结束后发 —— 由 Console 判定并在队列条上说清楚。
@@ -556,8 +579,13 @@ export default function Composer({
         </div>
       )}
 
+      {botMode && <div className="cc-bot-info" role="status">
+        <Icon name="bots" size={15}/><span>{busy ? "这轮完成后可交给 Bot" : "发送后拆卡执行。只带本次输入和附件，写入前仍需批准。"}</span>
+        <button type="button" disabled={openingBot} onClick={selectBot}>取消</button>
+      </div>}
       <textarea
         ref={taRef}
+        readOnly={openingBot}
         className="cc-input scroll-thin"
         value={value.text}
         placeholder={canFollowUp ? "正在跑…… 想补一句就直接说，会插进这一轮" : placeholder}
@@ -588,6 +616,7 @@ export default function Composer({
           </button>
           <input ref={fileRef} type="file" multiple style={{ display: "none" }} onChange={pickFile} />
 
+          {botMode ? <span className="cc-bot-active"><Icon name="bots" size={15}/>交给 Bot</span> : <>
           <ChipMenu
             className="cc-chip-ws"
             icon="file"
@@ -642,10 +671,15 @@ export default function Composer({
               ><Icon name="x" size={12} /></button>
             </span>
           )}
+          </>}
         </div>
 
         <div className="cc-bar-right">
-          <ModelPicker
+          {botEnabled && !busy && !botMode && <button type="button" className="cc-chip cc-bot-toggle" onClick={selectBot}
+            aria-label="交给 Bot" title="交给 Bot（/bot）。发送后创建工作单">
+            <Icon name="bots" size={15}/><span>交给 Bot</span>
+          </button>}
+          {!botMode && <ModelPicker
             currentLabel={modelLabel}
             value={modelValue}
             onChange={(id) => onModelChange?.(id)}
@@ -654,7 +688,7 @@ export default function Composer({
             onOpenSettings={onModelSettings}
             onSetDefault={onModelDefault}
             openSignal={modelOpen}
-          />
+          />}
           {busy && onStop && (
             /*
              * 停止**不再是主键**（跑着的时候主键是"追加发送"），但它现在是**真的
@@ -671,8 +705,8 @@ export default function Composer({
             type="button"
             className={"cc-send" + (canFollowUp ? " cc-send-followup" : "")}
             onClick={submit}
-            disabled={(busy && !canFollowUp) || !value.text.trim()}
-            title={canFollowUp ? "追加给正在跑的这一轮（Enter）" : "发送（Enter）"}
+            disabled={openingBot || (busy && (!canFollowUp || botMode)) || !value.text.trim() || (botMode && !value.text.trim().slice(4).trim())}
+            title={botMode ? "建工作单并执行" : canFollowUp ? "追加给正在跑的这一轮（Enter）" : "发送（Enter）"}
           >
             <Icon name="send" size={17} strokeWidth={2.4} />
           </button>

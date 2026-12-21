@@ -49,6 +49,7 @@ import { usePinNewQuestion, useSendTurn } from "./console/useSendTurn";
 import { useStopTurn } from "./console/useStopTurn";
 import { useTurnDecisions } from "./console/useTurnDecisions";
 import { useSessionLoader } from "./console/useSessionLoader";
+import { useBotHandoff } from "./console/useBotHandoff";
 import { useConsoleEntry } from "./console/useConsoleEntry";
 import { ConsoleHero, ConsoleThread, type ThreadActions } from "./console/ConsoleViews";
 
@@ -146,11 +147,17 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   const followQueue = useFollowUpQueue({ sessionId, busy, turns, send, notify });
   const { stop, stopping } = useStopTurn(session, followQueue.clear, notify);
 
+  const botAllowed = isAdmin || permissions.includes("agents");
+  const bot = useBotHandoff({ sessionId, docs: attachments.docs, images: input.images, picked: input.picked,
+                              attaching: !!attachments.attaching, notify, enabled: botAllowed });
   const composerNode = (compact: boolean) => (
     <Composer
       value={composer}
       onChange={patch}
       onSubmit={() => void send()}
+      onBot={(goal) => void bot.submit(goal)}
+      botEnabled={botAllowed}
+      openingBot={bot.opening}
       onFollowUp={(text) => void followQueue.followUp(text)}
       stopping={stopping}
       queue={followQueue.queue}

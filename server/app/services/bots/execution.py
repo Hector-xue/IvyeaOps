@@ -253,7 +253,7 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         kw["inbox"] = inbox
     try:
         out = await runner.run_agent(bot, system, prompt, cwd=str(cwd), write=bool(c.get("write")),
-                                     on_progress=progress(mid, c["id"]), **kw)
+                                     on_progress=progress(mid, c["id"]), goal_mode=c.get("goal_mode", True), **kw)
     except AgentError as exc:
         await _agent_failed(mid, c["id"], bot, exc, rs)
         return False
@@ -268,7 +268,8 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
         return False
     body, learned = await asyncio.to_thread(memory.absorb, owner, bot, out.text,
                                             {"kind": "card", "mission": mid, "card": c["id"]})
-    out = runner.RunOutcome(text=body, cost_usd=out.cost_usd, cost_cny=out.cost_cny)
+    engine = getattr(out, "engine", "") or roster.engine_of(bot, rs)
+    out = runner.RunOutcome(text=body, cost_usd=out.cost_usd, cost_cny=out.cost_cny, engine=engine)
     if learned:
         state.event(mid, "note", f"{runner.label(bot)} 记下了 {len(learned)} 条：" + "；".join(x["text"][:40] for x in learned),
                     card=c["id"])
@@ -279,6 +280,7 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
     def done(x: dict[str, Any]) -> None:
         cc = card_by_id(x, c["id"])
         cc["summary"] = out.text[:20000]
+        cc["executor_engine"] = engine
         cc["outputs"] = outputs
         cc["partial"] = ""
         _add_cost(cc, (out.cost_usd, out.cost_cny))
@@ -425,10 +427,12 @@ async def _exec_race(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Pa
         system, prompt = prompts.exec_prompt(m, cc, up, workdir=str(d))
         try:
             out = await runner.run_agent(bot, system, prompt, cwd=str(d), write=bool(c.get("write")),
+                                         goal_mode=c.get("goal_mode", True),
                                          on_progress=progress(mid, c["id"], prefix=f"{roster.label_of(bot, rs)}：", by=bot))
         except AgentError as exc:
             return {"bot": bot, "ok": False, "error": str(exc), "text": ""}
         entry = {"bot": bot, "ok": True, "text": out.text[:20000], "error": "", "cost_usd": out.cost_usd,
+                 "engine": getattr(out, "engine", "") or roster.engine_of(bot, rs),
                  "dir": "" if g else f"race-{bot}"}
         if g:
             rd = workdir / f"race-{bot}"          # 改动.diff 落在卡片目录下各家的子目录里
@@ -455,7 +459,7 @@ async def _exec_race(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Pa
     if len(ok) == 1:
         await adopt_entry(mid, c["id"], ok[0]["bot"], note=f"只有 {roster.label_of(ok[0]['bot'], rs)} 做成了")
         return "judged"
-    racer_engines = {roster.engine_of(r, rs) for r in racers}
+    racer_engines = {roster.engine_of(r, rs) for r in racers} | {e.get("engine") for e in entries}
     judge, _ = assign.reviewer_for("", [b for b in rs if (b.get("engine") or b["id"]) not in racer_engines])
     if not judge:
         await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, c["id"]), "race_pick",
@@ -501,6 +505,7 @@ async def adopt_entry(mid: str, cid: str, bot: str, *, verdict: Optional[dict[st
             return
         cc["summary"] = e.get("text") or ""
         cc["race_winner"] = bot
+        cc["executor_engine"] = e.get("engine") or ""
         if e.get("git"):
             cc["git"] = e["git"]
         x["budget"]["runs"] = x["budget"].get("runs", 0) + used
@@ -631,7 +636,12 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
     c = card_by_id(m, cid)
     # 赛跑只有一家做成时，交结果的是胜出那家（不一定是 assignee）：验收要避开它
     executor = c.get("race_winner") or c.get("assignee") or ""
-    who, note = await find_reviewer(mid, cid, executor, rs)
+    # 验收时分身可能已经换过引擎。以交回结果时的实际引擎为准。
+    actual = c.get("executor_engine") or roster.engine_of(executor, rs)
+    stable = [b for b in rs if b["id"] != executor or (b.get("engine") or b["id"]) == actual]
+    identity = executor if roster.engine_of(executor, rs) == actual else actual
+    who, note = await find_reviewer(mid, cid, identity, stable)
+    independent = who != executor and roster.engine_of(who, stable) != actual and not note
     if not who:
         await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, cid), "review", f"{note}：你看一下结果，满意就点「通过」"))
         state.event(mid, "needs", note, card=cid)
@@ -665,7 +675,15 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
         if rv is None:
             state.mark_needs(x, cc, "review", f"{reason}：你看一下结果，满意就点「通过」")
             return
-        cc["reviews"].append({**rv, "by": who, "at": now(), **({"note": note} if note else {})})
+        if not independent:
+            note_text = note or assign.SAME_ENGINE_NOTE
+            cc["reviews"].append({**rv, "by": who, "at": now(), "note": note_text,
+                                  "advisory": True, "independent": False})
+            state.mark_needs(x, cc, "review", "缺少另一家引擎独立验收。同引擎复查仅供参考。"
+                             "可以接入另一家后重新验收，或核对结果后人工判定。")
+            return
+        cc["reviews"].append({**rv, "by": who, "at": now(), "independent": True,
+                              "engine": roster.engine_of(who, stable)})
         nxt = after_review(cc, rv["pass"])
         holder["next"] = nxt
         if nxt == "needs_you":
@@ -676,6 +694,8 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
     await state.update(mid, apply)
     if rv is None:
         state.event(mid, "needs", reason, card=cid)
+    elif not independent:
+        state.event(mid, "needs", "等待独立验收或人工判断。复查意见为" + rv["reason"], card=cid, bot=who)
     elif rv["pass"]:
         state.event(mid, "pass", f"验收通过：{rv['reason']}", card=cid, bot=who)
     elif holder.get("next") == "ready":

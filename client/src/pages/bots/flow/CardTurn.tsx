@@ -150,9 +150,9 @@ export default function CardTurn({ mission, card, roster, bot, label, act, onOpe
 
       <footer className="bw-turn-ft">
         {review ? (
-          <span className={"bw-verdict " + (review.pass ? "ok" : "no")} title={review.note || ""}>
-            <Icon name={review.pass ? "check" : "x"} size={12} strokeWidth={2.2} />
-            {review.by === "you" ? "你判定通过" : `${label(review.by)} ${review.pass ? "验收通过" : "没通过"}`}
+          <span className={"bw-verdict " + (review.pass && !review.advisory ? "ok" : "no")} title={review.note || ""}>
+            <Icon name={review.advisory ? "flag" : review.pass ? "check" : "x"} size={12} strokeWidth={2.2} />
+            {review.advisory ? "同引擎复查 · 待验收" : review.by === "you" ? "你判定通过" : `${label(review.by)} ${review.pass ? "验收通过" : "没通过"}`}
             {review.note && <em className="bw-verdict-note">同一引擎换角色复查</em>}
             {!settled && !review.pass && review.reason && <span className="bw-verdict-why">：{review.reason}</span>}
           </span>

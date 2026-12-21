@@ -654,7 +654,9 @@ async def reply(mid: str, cid: str, text: str, action: str, principal: dict[str,
         kind = (cc.get("needs") or {}).get("kind")
         cc["needs"] = None
         cc["updated_at"] = now()
-        if action == "skip":
+        if action == "retry" and kind == "review" and not text and (cc.get("summary") or cc.get("outputs")):
+            cc["status"] = "review"
+        elif action == "skip":
             cc["status"] = "skipped"
         elif action == "pass":
             cc["reviews"].append({"pass": True, "reason": "你看过结果，人工判定通过", "fix": "", "checks": [],
@@ -673,6 +675,8 @@ async def reply(mid: str, cid: str, text: str, action: str, principal: dict[str,
             cc["status"] = "ready"
     await _upd(mid, apply)
     verb = {"retry": "让它再做一次", "skip": "跳过了这张", "pass": "人工判定通过", "reassign": f"改派给 {runner.label(bot)}"}[action]
+    if action == "retry" and (c.get("needs") or {}).get("kind") == "review" and not text:
+        verb = "要求重新验收，沿用已有结果"
     store.append_event(mid, "note", f"你{verb}" + (f"：{text}" if text else ""), card=cid)
     await _resume_if_waiting(mid)
     return view(store.load(mid))

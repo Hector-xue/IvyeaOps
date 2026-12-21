@@ -1104,7 +1104,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     return {
       ok: true,
       session: {
-        id: id || "s3", model: "deepseek-v4-pro", messages: TURNS,
+        id: id || "s3", model: "deepseek-v4-pro", messages: id==="multi" ? [
+          {role:"user",content:"帮我从选品到上架新品，再出广告方案"},
+          {role:"assistant",content:"先调研细分市场，再出规格和文案。上架以后确认广告预算，最后复盘。"}
+        ] : TURNS,
         total_turns: 2, has_more: false,
         // 整条会话的累计账（agent ≥ v1.16.1 落盘的那份）。**历史会话的统计条全靠它**
         // ——恢复出来的轮次身上没有计时/用量，不铺这条就永远验不到"打开旧会话也看得见

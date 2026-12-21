@@ -370,6 +370,7 @@ export function botsMock(full: string, method: string, body: any): unknown {
   if (parts[1] !== "missions") return {};
   if (parts.length === 2) {
     if (method === "post") {
+      (window as any).__mission = body;
       return newMission(body.goal, { confirm_prompts: !!body.confirm_prompts, attachments: body.attachments || [],
         requested_by: body.from_session ? { kind: "console", name: "任务台" } : null }, !!body.auto_start);
     }

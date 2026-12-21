@@ -12,6 +12,7 @@ import { useAuth } from "../../../App";
 import { botRoster, createMission, type Bot } from "../../../api/bots";
 import { createBotFromDraft, distillBot, type BotDraft } from "../../../api/botsExtras";
 import { errText } from "../../../lib/errText";
+import { announceBots } from "../../bots/useBots";
 import type { Turn } from "../consoleModel";
 
 /** 带进工作单的对话最多这么多字（后端材料上限 80000，留余量） */
@@ -20,7 +21,7 @@ const TRANSCRIPT_CHARS = 60000;
 export function transcriptOf(turns: Turn[], limit = TRANSCRIPT_CHARS): string {
   const parts = turns.filter((t) => t.text?.trim()).map((t) => `**${t.role === "user" ? "我" : "智能体"}**：\n${t.text.trim()}`);
   let text = parts.join("\n\n");
-  if (text.length > limit) text = "…（前面略）\n\n" + text.slice(text.length - limit);
+  if (text.length > limit) { const note = "…（前面略）\n\n"; text = note + text.slice(text.length - limit + note.length); }
   return text;
 }
 
@@ -40,8 +41,9 @@ function MissionDialog({ turns, sessionId, onClose }: { turns: Turn[]; sessionId
     try {
       const m = await createMission(goal.trim(), false, {
         attachments: [{ kind: "doc", name: "任务台对话.md", text: transcriptOf(turns) }],
-        from_session: sessionId, confirm_prompts: confirm,
+        from_console: true, from_session: sessionId, confirm_prompts: confirm,
       });
+      announceBots();
       nav(`/bots/${m.id}`);
     } catch (e) {
       setErr(errText(e, "没开成工作单"));
@@ -127,15 +129,29 @@ function BotDialog({ turns, onClose }: { turns: Turn[]; onClose: () => void }) {
   );
 }
 
+/** 只在完整回答之后推荐，不发请求或自动跳转。按环节归组，避免同义词凑数。 */
+export function multiStage(ask: string, answer: string): boolean {
+  if (!ask.trim() || !answer.trim() || /不用.{0,5}bot|不要.{0,5}工作单/i.test(ask)) return false;
+  const text = ask + "\n" + answer.slice(0,1800);
+  const buckets = [/选品|调研|细分市场|竞品|取数/, /规格|产品定义|采购|打样/, /文案|五点|标题|listing/i,
+    /出图|作图|套图|设计/, /发布|上架|刊登|部署/, /投放|广告|预算|竞价/, /复盘|优化|验收|测试/,
+    /分析|核对|对账/, /报告|汇总|导出|表格/, /实现|开发|编码/];
+  const stages = buckets.filter(re=>re.test(text)).length;
+  const sequence = (text.match(/先|再|然后|接着|最后|完成后|→|第[一二三四五六]步/g)||[]).length;
+  return /新品上市|从选品到|全流程/.test(ask) || stages>=3 || (stages>=2 && sequence>=2);
+}
+
 export default function ConsoleToBots({ turns, sessionId, busy }: { turns: Turn[]; sessionId: string; busy: boolean }) {
-  const { role } = useAuth();
+  const { role, permissions } = useAuth();
   const [open, setOpen] = useState<"" | "mission" | "bot">("");
-  if (turns.filter((t) => t.text?.trim()).length < 2) return null;
+  if ((role!=="admin" && !permissions.includes("agents")) || turns.filter((t) => t.text?.trim()).length < 2) return null;
+  const last = turns[turns.length-1];
+  const suggest = last.role==="assistant" && !last.running && multiStage(lastAsk(turns),last.text);
   return (
-    <div className="cce-tobots">
-      <span>这段对话</span>
+    <div className={"cce-tobots"+(suggest?" is-suggested":"")}>
+      <span>{suggest?"这项任务有多个环节，可以拆卡并分别验收。":"这段对话"}</span>
       <button type="button" disabled={busy} onClick={() => setOpen("mission")} title="交给 Bot 工作台拆成任务卡去做">
-        <Icon name="bots" size={12} />做成工作单</button>
+        <Icon name="bots" size={12} />{suggest?"转成 Bot 工作单":"做成工作单"}</button>
       {role === "admin" && (
         <button type="button" disabled={busy} onClick={() => setOpen("bot")} title="提炼成一个以后能反复派活的 Bot（分身）">
           <Icon name="agents" size={12} />存成 Bot</button>
