@@ -119,6 +119,23 @@ function methodNotAllowed(response, allow) {
   }, { allow });
 }
 
+function skillAliasUnavailable(response) {
+  writeJson(response, 503, {
+    ok: false,
+    skills: [],
+    error: "sidecar_required",
+    detail: "Node skill aliases require the local compatibility runtime; FastAPI remains authoritative for the live agent skill store",
+    runtime: "node-native",
+    source: "node_ivyea_agent_compat",
+    fixture_only: true,
+    external_transport: false,
+    child_process: false,
+    sidecar_required: true,
+    delegation: "fastapi_sidecar",
+    boundary: "fastapi_sidecar",
+  }, { "cache-control": "no-store", "retry-after": "60" });
+}
+
 function authenticate(authService, request, response) {
   if (!authService) return { id: "anonymous", role: "anonymous", email: "anonymous" };
   try {
@@ -136,24 +153,49 @@ function authenticate(authService, request, response) {
 /**
  * Handle only the read-only IvyeaAgent aliases that can be honest offline.
  * Returning false for a configured backend preserves FastAPI as the source of
- * truth for live health/version/upgrade behavior.
+ * truth for live health/version/upgrade and the real agent skill store.
  */
 export async function handleIvyeaAgentRoute(
   request,
   response,
   pathname,
-  { authService, backendUrl, dataDir, env = process.env } = {},
+  { authService, backendUrl, dataDir, env = process.env, runtime = null } = {},
 ) {
   const isStatus = pathname === "/api/ivyea-agent/status";
   const isVersion = pathname === "/api/ivyea-agent/version";
   const isUpgrade = pathname === "/api/ivyea-agent/upgrade";
   const isUpgradeProgress = pathname === "/api/ivyea-agent/upgrade/progress";
-  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress) return false;
+  const isSkills = pathname === "/api/ivyea-agent/skills";
+  const isSkillsSearch = pathname === "/api/ivyea-agent/skills/search";
+  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch) return false;
   if (backendUrl) return false;
 
   const principal = authenticate(authService, request, response);
   if (!principal) return true;
-  void principal;
+
+  if (isSkills || isSkillsSearch) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response, "GET");
+      return true;
+    }
+    if (!runtime?.compat?.handle) {
+      skillAliasUnavailable(response);
+      return true;
+    }
+    const incoming = new URL(request.url || pathname, "http://ivyea-ops.local");
+    const mappedPath = isSkillsSearch ? "/v1/skills/search" : "/v1/skills";
+    const mappedRequest = Object.create(request);
+    mappedRequest.url = `${mappedPath}${incoming.search}`;
+    const handled = await runtime.compat.handle({
+      request: mappedRequest,
+      response,
+      pathname: mappedPath,
+      principal,
+    });
+    if (handled) return true;
+    skillAliasUnavailable(response);
+    return true;
+  }
 
   if (isStatus || isVersion) {
     if (request.method !== "GET") {

@@ -631,6 +631,14 @@ Node-only 的 `POST /api/ivyea-agent/upgrade` 与 `GET /api/ivyea-agent/upgrade/
 
 Phase 34 的 focused contract/security tests 覆盖未认证 401、GET-only 405、Alice/Bob 全局一致性、URL/token redaction、no-network、升级 fail-closed 501、capability metadata 和 FastAPI fixture fallthrough；fresh-process probe 覆盖共享/隔离 data directory、加密 token 不回显和升级无副作用。默认仍使用 fixture/mock/offline/no-network，`SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、`lingxing_operate_enabled=false`，ERP listing evidence 只能为 `candidate_only_preview`。
 
+## Node Phase 35 IvyeaAgent skills aliases
+
+Phase 35 新增真实前端技能目录 consumer 使用的两个登录保护只读 aliases：`GET /api/ivyea-agent/skills` 返回技能列表，`GET /api/ivyea-agent/skills/search?q=...&limit=...` 返回 bounded 搜索结果。未配置 `IVYEA_OPS_BACKEND_URL` 时，API facade 将请求映射到同一 `IvyeaCompatibilityService` 的 `/v1/skills` 或 `/v1/skills/search`，因此不会创建第二个 skill store；默认只加载 `node/fixtures/ivyea-agent-skills.json`，响应 `source=node_fixture`、`trust_boundary=builtin_fixture_only`、`trust=builtin_fixture`、`executable=false`、`installable=false`、`sidecar_required=false`。`q` 与 `limit` 仍由已有 `/v1` handler bounded normalization 处理。
+
+列表和搜索只接受 GET；selection 仍走既有 `/v1/skills/:id/select` mutation，并按 principal owner + exact `x-ivyea-session` 持久化和回放。Node 不读取 `~/.ivyea/skills`，不安装远程技能，不执行 `SKILL.md`、外部命令或不受信任技能；技能 mutation、安装、live IvyeaAgent catalog 和 execution 都是 `sidecar_required`，不是 Node-native 能力。`IVYEA_OPS_BACKEND_URL` 存在时 aliases 原样 fall through 到 FastAPI，Node 不做第二次请求；local runtime 缺失时返回 503 `sidecar_required`，而不是伪造空成功。
+
+health/bootstrap/manifest 增加 `ivyea_agent_skills_list_local=true`、`ivyea_agent_skills_search_local=true`、`ivyea_agent_skill_mutations=false`、`ivyea_agent_skill_installation=false` 以及 `boundaries.ivyea_agent_aliases.skills_list|skills_search=builtin_fixture_only`、`skill_mutations|skill_installation=sidecar_required`。本阶段默认 fixture/mock/offline/no-network，focused contract/security tests 和 fresh-process probe 使用临时 data root、禁止网络的 injected `fetchImpl`，并检查秘密 redaction、未认证/错误 method、backend fallthrough、跨进程 selection replay 和隔离目录；`complete=false`、`not_complete=true`、`SELLERSPRITE_BROWSER_ENABLED=false`、`sellersprite_browser_enabled=false`、`LISTING_PUBLISH_EXECUTION_ENABLED=false`、`lingxing_operate_enabled=false` 与 ERP `candidate_only_preview` 保持不变。详见 [`ADR-0124`](decisions/0124-node-phase-thirty-five-ivyea-agent-skills-alias-boundary.md)。
+
 ## Node Phase 27 业务只读、Feishu/SIF 状态与写入边界
 
 Phase 27 沿用既有 `BusinessReadonlyAdapter`、`FixtureReadonlyTransport` 和 `/v1` route registry，不创建第二套 transport、job/result/store 或生产 API client。只有 `createServer` / `RuntimeService` 显式注入 `businessFixtures`，或注入 `fixture=true` 且实现 `read()` 的 mock transport，Node 才会在本地处理新增业务只读契约；环境变量不会把真实 Amazon、领星、ERP、IvyeaAgent、Feishu、SIF、MCP 或 provider transport 打开。

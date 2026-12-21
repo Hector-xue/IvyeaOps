@@ -142,6 +142,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0121](./0121-node-phase-thirty-two-search-config-boundary.md) | Node Phase 32 IvyeaAgent search configuration status/reset、sidecar delegation、redaction 与 no-persistence boundary | 2026-12-20 |
 | [0122](./0122-node-phase-thirty-three-settings-diagnostics-boundary.md) | Node Phase 33 settings health/AI log 本地元数据、fixture-only、redaction 与 sidecar probe boundary | 2026-12-20 |
 | [0123](./0123-node-phase-thirty-four-ivyea-agent-status-version-boundary.md) | Node Phase 34 IvyeaAgent status/version 本地元数据、URL/token redaction、升级 fail-closed 与 FastAPI fallthrough boundary | 2026-12-20 |
+| [0124](./0124-node-phase-thirty-five-ivyea-agent-skills-alias-boundary.md) | Node Phase 35 IvyeaAgent skills list/search aliases 复用 builtin fixture 与现有 owner/session selection，live catalog/installation/execution 保留 FastAPI sidecar | 2026-12-20 |
 
 ## 模板
 

@@ -427,6 +427,7 @@ export function createServer(options = {}) {
           backendUrl,
           dataDir,
           env: options.runtimeEnv,
+          runtime,
         })) return;
         if (authService && await handleSettingsRoute(request, response, pathname, { authService, dataDir, effectService, backendUrl, runtime })) return;
         if (authService && await handleBackupRoute(request, response, pathname, { authService, dataDir, backupDir: options.backupDir })) return;

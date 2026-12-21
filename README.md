@@ -148,6 +148,10 @@ Phase 34 补齐真实前端使用的 IvyeaAgent status/version aliases，但只�
 
 `POST /api/ivyea-agent/upgrade` 与 `GET /api/ivyea-agent/upgrade/progress` 在 Node-only 路径明确返回 `501`、`error=sidecar_required`、`started=false`，不执行 pip、重启、服务控制或其它副作用；auth、service-control 和 `/api/ivyea-agent/*` 的其它 aliases 仍是 `delegated` / `sidecar_required`。配置 `IVYEA_OPS_BACKEND_URL` 时四条 aliases 都 fall through 到 FastAPI authoritative proxy。事项 138 继续 `complete=false` / `not_complete=true`，SellerSprite browser/storage/token、Listing publish、LingXing operate 和 ERP 写入仍禁用，ERP evidence 仍是 `candidate_only_preview`，详见 [`ADR-0123`](docs/decisions/0123-node-phase-thirty-four-ivyea-agent-status-version-boundary.md)。
 
+Phase 35 补齐真实前端技能目录的两个只读 aliases：未配置 `IVYEA_OPS_BACKEND_URL` 时，登录用户可用 `GET /api/ivyea-agent/skills` 列出内置技能，或用 `GET /api/ivyea-agent/skills/search?q=...&limit=...` 搜索；Node 复用同一份 `ivyea_compat.sqlite3` 和 `/v1/skills` fixture/store，不复制第二套目录。响应明确标记 `source=node_fixture`、`trust_boundary=builtin_fixture_only`、`trust=builtin_fixture`、`executable=false`、`installable=false`、`sidecar_required=false`，选择状态仍按 principal owner + exact `x-ivyea-session` 隔离并可跨进程回放。
+
+这两个 aliases 只接受登录保护的 GET，不安装、执行或读取远程/不受信任 `SKILL.md`；技能 mutation、远程安装、live IvyeaAgent catalog 和 execution 仍为 `sidecar_required`。配置 `IVYEA_OPS_BACKEND_URL` 时原始 path/query 原样 fall through 到 FastAPI authoritative proxy；本地 runtime 不可用时返回 503 `sidecar_required`，不会假成功。Phase 35 使用 fixture/mock/offline/no-network、临时 data root、redaction、owner/session security tests 和 fresh-process probe 验证；health/bootstrap/manifest 仍为 `complete=false` / `not_complete=true`，详见 [`ADR-0124`](docs/decisions/0124-node-phase-thirty-five-ivyea-agent-skills-alias-boundary.md)。
+
 > 服务器部署（nginx / HTTPS / systemd）、局域网共享、从源码构建见 [`docs/INSTALL.md`](docs/INSTALL.md)；
 > 装不上先看 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
 
