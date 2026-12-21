@@ -655,7 +655,15 @@ The Node-only response is backed by `ivyea_runtime.sqlite3` / `RuntimeStore`, fi
 
 With `IVYEA_OPS_BACKEND_URL`, the original method, path, query and body fall through once before local authentication. Without a local runtime the alias returns `503 sidecar_required`; non-GET methods return `405` with `Allow: GET`. The FastAPI sidecar remains required for the live index and its email/ID ownership semantics, while Node tests and process probes remain fixture/mock/offline/no-network. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt`, `SELLERSPRITE_BROWSER_ENABLED=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false`, ERP `candidate_only_preview`, and `complete=false` / `not_complete=true`.
 
-### Phase 36 IvyeaAgent model provider aliases
+### Phase 41 IvyeaAgent console agent brief alias
+
+Phase 41 exposes the authenticated, GET-only `GET /api/ivyea-agent/console/agent` alias consumed by `getConsoleAgent(sessionId)`, `useConsoleModel.ts` and `IvyeaAgentDock.tsx`. The optional `session_id` query parameter retains FastAPI's maximum of 200 Unicode code points; invalid values return structured `422`, wrong methods return `405 Allow: GET`, and a missing local RuntimeStore returns `503 sidecar_required` with an unavailable brief instead of a fabricated live-agent success.
+
+The Node-only success response reuses `/v1/console/agent` and FixtureProvider health, preserving `agent`, `label`, `chip`, `display`, `per_turn_model` and `ready`, with `fixture_only=true`, `external_transport=false`, redacted provenance and `owner_scoped=true`, `tenant_scoped=false` / `not_applicable`, `session_scoped=true`. A specified session is checked against the authenticated RuntimeStore owner; a foreign `x-ivyea-session` header cannot widen access. Node does not read the FastAPI global-agent registry, external console bridge or real IvyeaAgent state, so live agent selection and registry semantics remain `fastapi_sidecar`.
+
+With `IVYEA_OPS_BACKEND_URL`, the original method, path, query and body fall through once before local authentication. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeAgent compatibility dependencies for live registry, bridge and external transport behavior. Phase 41 tests and fresh-process/isolated probes use temporary roots, FixtureProvider and a throwing fetch implementation; `network_calls=0`, `complete=false`, `not_complete=true`, `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false` and ERP `candidate_only_preview` remain required. See [ADR-0130](decisions/0130-node-phase-forty-one-console-agent-brief-alias-boundary.md).
+
+### Phase 36 IvyeAgent model provider aliases
 
 Phase 36 adds the real frontend model-provider reads as authenticated, GET-only Node aliases: `GET /api/ivyea-agent/model/providers` and `GET /api/ivyea-agent/model/providers/{provider_id}/models`. With no `IVYEA_OPS_BACKEND_URL`, both reuse the existing Node model catalog and return sanitized provider/model metadata only; the list includes local active metadata, and detail keeps the frontend `{ok, catalog}` shape with `catalog.models`, `provider_id` and `default_model`. API keys, authorization headers and custom provider secrets never appear in these responses.
 

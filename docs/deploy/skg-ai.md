@@ -1059,6 +1059,14 @@ The local list is owner-scoped by the authenticated principal, supports admin vi
 
 Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeAgent compatibility dependencies in deployments that need the live console index. Phase 40 remains fixture/mock/offline/no-network, with fresh-process and isolated-root probes enforcing zero network calls. `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false`, ERP evidence `candidate_only_preview`, and health/bootstrap/manifest `complete=false` / `not_complete=true` remain required. See [ADR-0129](../decisions/0129-node-phase-forty-console-session-list-alias-boundary.md).
 
+## Phase 41 IvyeAgent console agent brief alias
+
+Phase 41 adds the authenticated, GET-only `/api/ivyea-agent/console/agent` alias used by the task console model slot and IvyeAgent Dock. `session_id` is optional and bounded to 200 Unicode code points, with structured `422` for invalid input, `405 Allow: GET` for unsafe methods and `503 sidecar_required` when the local RuntimeStore compatibility runtime is unavailable.
+
+Node-only deployment reuses the existing `/v1/console/agent` brief and FixtureProvider health. It preserves `agent`, `label`, `chip`, `display`, `per_turn_model` and `ready`, adds fixture/provenance and redacted owner/session scope, and checks requested sessions against the authenticated RuntimeStore owner. It does not read the Python global-agent registry, external console bridge or live IvyeAgent state; those, including session-to-agent resolution and external transport, remain FastAPI sidecar responsibilities. A foreign `x-ivyea-session` header is never an authorization shortcut.
+
+When `IVYEA_OPS_BACKEND_URL` is set, the alias returns before local authentication and the original method/path/query/body is proxied once to FastAPI. Keep `Dockerfile.fastapi`, `docker-compose.yml`, `server/requirements.txt` and IvyeAgent compatibility dependencies for live registry and bridge behavior. Phase 41 focused tests and the fresh-process/isolated probe use temporary roots, FixtureProvider and a throwing fetch implementation; no external network or child process is used, and `complete=false`, `not_complete=true`, `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false` and ERP `candidate_only_preview` remain required. See [ADR-0130](../decisions/0130-node-phase-forty-one-console-agent-brief-alias-boundary.md).
+
 ## Original deployment path
 
 ```bash

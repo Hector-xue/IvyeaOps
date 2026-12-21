@@ -2000,3 +2000,57 @@ The first complete `pnpm run test:process` attempt exposed a package-script typo
 The latest authoritative REST read of `Hector-xue/IvyeaOps` Issue/PR `#138` returned title `记忆管理页：知识库工作台多一个「记忆」标签`, `state=closed`, `updated_at=2026-08-27T14:46:06Z`, `closed_at=2026-08-27T14:46:03Z`, `html_url=https://github.com/Hector-xue/IvyeaOps/pull/138`, no labels and no project field values. The fork endpoint `repos/kiki905436-gif/IvyeaOps/issues/138` returned HTTP 404. A fresh GraphQL Project Version/field read was rejected with the exact scope limitation: the token has only `gist`, `read:org`, `repo` and `workflow`; fields `id`, `number`, `title`, `name`, `text` and `date` require `read:project`. Therefore the latest Project Version cannot be truthfully read or inferred here.
 
 This phase remains bounded: `complete=false` and `not_complete=true` are explicit and unchanged. It does not claim full Node.js migration or IvyeAgent parity. FastAPI remains required for the live console index, native/external session scans, physical workspace binding, uploads, Office/PDF/audio/video parsing, external provider/tool transports and production operations. Offline safety remains strict: no real IvyeAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, MCP, desktop Shell, browser storage or production write was contacted; `SELLERSPRITE_BROWSER_ENABLED=false`, `sellersprite_browser_enabled=false`, `LISTING_PUBLISH_EXECUTION_ENABLED=false`, `lingxing_operate_enabled=false` and ERP evidence `candidate_only_preview` remain required.
+
+## Node Phase 41 IvyeAgent console agent brief alias
+
+### Scope and route/consumer evidence
+
+Phase 41 selected a real authenticated route that was not covered by Phases 40 and earlier. `server/app/routers/ivyea_agent.py` defines `GET /console/agent` with the FastAPI `session_id: Query(max_length=200)` contract, mounted as `GET /api/ivyea-agent/console/agent`. The route delegates to `global_agent.console_brief(session_id)`, whose live semantics resolve the external console bridge, native-console capability and agent registry. The verified frontend consumers are `client/src/api/globalAgent.ts::getConsoleAgent(sessionId)`, `client/src/pages/workbench/console/useConsoleModel.ts` and `client/src/layouts/IvyeaAgentDock.tsx`; they consume the brief fields `agent`, `label`, `chip`, `display`, `per_turn_model` and `ready`. This phase therefore adds only the console-agent brief alias and does not repeat console session list, file aliases, workspaces, ops-tools, skills, selection or model-provider contracts.
+
+### Synchronization before and after implementation
+
+Before Phase 41 implementation, the existing workspace was checked at local `HEAD=58205cb57c17ef754631a2eb2a1ce1f3050ed6a1` with tree `9fa4103d44d7b8c5aa883e2532d16a08b2d7446f`; it was clean. PR #187 was read from `Hector-xue/IvyeOps` as `OPEN`, base `Hector-xue/IvyeOps:main` at `dfe7db0cb946934bc67c99d6dd198d1cde3da888`, head repository `kiki905436-gif/IvyeOps`, head ref `kiki905436-gif/mullet`, head `69106d714bae93b2130d1c7cedcda287f19ab4f8`, and head tree `9fa4103d44d7b8c5aa883e2532d16a08b2d7446f`. The existing fork ref was refreshed with a non-destructive fetch; local files and the existing branch were not reset, checked out, rebased, overwritten or force-pushed. After synchronization, local HEAD/tree and the PR head/tree were unchanged before Phase 41 edits. The pre-existing implementation draft was then preserved and completed in place.
+
+The local implementation commit is `3c0998031bf0ae0f47ec7409079928f402a433e3` with tree `2b494d2ecb31773a31933c05e145af16019f5cca`. Against the remote parent `69106d714bae93b2130d1c7cedcda287f19ab4f8`, Git Database created remote commit `1001b95937b2664a893c0f202981ea6a5e8657ac` with parent `69106d714bae93b2130d1c7cedcda287f19ab4f8` and the same tree `2b494d2ecb31773a31933c05e145af16019f5cca`; the existing `refs/heads/kiki905436-gif/mullet` was updated with `force=false`. The implementation commit contains the runtime alias, compatibility metadata, focused test, fresh-process probe and package registrations. The documentation/ADR/report commit is created after this section; its exact SHA/tree is included in the final worker handoff and Issue #138 comment because a commit cannot contain its own final hash. No ordinary push, force-push, reset, checkout, rebase, new branch, new workspace, new worker or new PR was used.
+
+### Implementation and boundary matrix
+
+| Surface | Phase 41 result | Boundary |
+|---|---|---|
+| `GET /api/ivyea-agent/console/agent` | `node_native` / fixture brief | Authenticated GET-only alias maps to the existing RuntimeService `/v1/console/agent` brief and preserves the FastAPI response fields. |
+| `session_id` | `node_native` / FastAPI-compatible | Optional query parameter is bounded to 200 Unicode code points; overlong input returns structured `422 invalid_session_id`. Empty input returns the current fixture brief. |
+| Owner/session access | `enforced` | Requested local sessions use RuntimeStore owner checks; foreign sessions return `403 session_forbidden`, unknown sessions return `404 session_not_found`. `x-ivyea-session` cannot widen access. |
+| Redaction/provenance | `enforced` | Brief responses contain no session title, message, physical path or secret; fixture provenance is explicit and `external_network=false`. |
+| Tenant scope | `tenant_scoped=false` / `not_applicable` | RuntimeStore sessions have no tenant column for this route; Node does not invent tenant isolation. |
+| Live agent registry and bridge | `sidecar_required` | Node does not read Python `global_agent`, the external console bridge, native capabilities or real provider state; session-to-agent resolution remains FastAPI-owned. |
+| Wrong methods | `405` | POST/PUT/PATCH/DELETE return `Allow: GET`; no mutation is accepted. |
+| Missing local runtime | `503 sidecar_required` | Returns an explicit unavailable brief with `ready=false`; no fabricated live-agent success is emitted. |
+| Configured FastAPI backend | `delegated` | Alias recognition falls through before local authentication and preserves the original method/path/query/body for exactly one proxy request. |
+| Runtime safety | `fail_closed` | `complete=false`, `not_complete=true`, no external network/child process, SellerSprite browser false, listing publish false, LingXing operation writes false and ERP `candidate_only_preview`. |
+
+### Focused, process and no-network verification
+
+`pnpm run test:phase41` passed 3/3 focused HTTP/security tests and the fresh-process probe. The focused suite covers authentication, brief envelope fields, owner/session isolation, foreign-header non-escalation, redaction, Unicode bounds, GET-only `405`, missing-runtime `503`, exact configured-backend fallthrough, bootstrap/manifest safety metadata and a throwing fetch implementation. `node node/phase41-process-probe.mjs` passed in fresh `seed`, `replay` and `isolated` children, proving durable owner/session behavior across processes, same-ID rejection in an isolated data root, redaction, header non-escalation, unauthenticated rejection and `network_calls=0`.
+
+| Command/check | Result |
+|---|---|
+| `pnpm run test:phase41` | Passed: 3/3 focused tests plus the Phase 41 fresh-process probe; injected `network_calls=0`. |
+| `pnpm test` | Passed: concurrent Node suite `205/205`, 0 failures/cancellations/skips/todos. |
+| `pnpm test -- --test-concurrency=1` | Passed: serial Node suite `205/205`, 0 failures/cancellations/skips/todos. |
+| `pnpm run test:process` | Passed: all registered fresh-process probes through Phase 41, including shared/replay/isolated no-network checks. |
+| `pnpm run lint` | Passed: all registered Node syntax checks, including Phase 41 modules. |
+| `pnpm run typecheck` | Passed: `tsc -b --noEmit`; existing npm unknown-config warnings did not fail the check. |
+| `pnpm build` | Passed: production client build. Existing warnings remain for npm config, stale Browserslist data, Vite dynamic/static imports, large chunks and `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`). |
+| `python3 -m compileall -q server` | Passed: retained FastAPI/IvyeAgent sidecar source compiled without errors. |
+| `git diff --check` | Passed for the implementation/documentation worktree. |
+| Source-project clean check | Passed: `/Users/lijiashuo/projects/IvyeOps` remained `## main...origin/main` with no changes. |
+| Python pytest | Unavailable: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`; no pytest success is claimed. |
+| Docker | Unavailable: Docker CLI `29.3.1` cannot connect to `unix:///Users/lijiashuo/.docker/run/docker.sock`; no image verification is claimed. |
+| Browser E2E | Unavailable: `google-chrome`, `chromium` and `chromium-browser` were not found; no browser success is claimed. |
+| GitHub checks | At final readback, status was `pending` with `total_count=0`, check-runs were empty and `gh pr checks` reported no checks on `kiki905436-gif/mullet`; no CI success is claimed. |
+
+### Issue #138 Version readback, PR state and remaining boundaries
+
+Immediately before this report update, the authoritative REST read of `Hector-xue/IvyeOps` Issue/PR `#138` returned title `记忆管理页：知识库工作台多一个「记忆」标签`, `state=closed`, `updated_at=2026-08-27T14:46:06Z`, `closed_at=2026-08-27T14:46:03Z`, `html_url=https://github.com/Hector-xue/IvyeOps/pull/138`, no labels and `projects_url=null`. The fork issue endpoint returned HTTP 404. A fresh GraphQL Project Version/field read was rejected because the token has only `gist`, `read:org`, `repo` and `workflow`; GitHub explicitly requires `read:project` for project item `id`, `number`, `title`, `name` and field values. Therefore the latest Project Version is unavailable and is not inferred or claimed.
+
+After implementation synchronization, PR #187 readback is `OPEN`, base `Hector-xue/IvyeOps:main`, head repository `kiki905436-gif/IvyeOps`, head ref `kiki905436-gif/mullet`, head `1001b95937b2664a893c0f202981ea6a5e8657ac`, head tree `2b494d2ecb31773a31933c05e145af16019f5cca`, `mergeable=true`, `mergeable_state=unstable`. The head commit has parent `69106d714bae93b2130d1c7cedcda287f19ab4f8` and the same tree as the local implementation commit. The local workspace remains on `3c0998031bf0ae0f47ec7409079928f402a433e3` with the implementation tree plus the pending documentation/report changes; the branch display is ahead/behind because Git Database updated the remote ref without rewriting local history. This phase remains a bounded compatibility slice, not full migration: `complete=false` and `not_complete=true` are intentional. FastAPI remains required for the live registry, bridge/index, provider transports and production operations. No real IvyeAgent, Hermes, DeepSeek/OpenAI, Amazon, LingXing, ERP, Feishu, SIF, SellerSprite, MCP, desktop Shell, browser storage/token or production write was contacted.

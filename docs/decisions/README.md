@@ -149,6 +149,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0127](./0127-node-phase-thirty-eight-console-workspaces-alias-boundary.md) | Node Phase 38 authenticated console workspaces alias、owner/tenant fixture scope、path redaction、writes/filesystem binding FastAPI sidecar boundary | 2026-12-20 |
 | [0128](./0128-node-phase-thirty-nine-console-file-alias-boundary.md) | Node Phase 39 authenticated console session files/text/raw aliases、opaque owner/tenant/session scope、redaction/Range safety 与 parser/live-index FastAPI sidecar boundary | 2026-12-20 |
 | [0129](./0129-node-phase-forty-console-session-list-alias-boundary.md) | Node Phase 40 authenticated console session list alias、owner/admin scope、FastAPI-compatible bounds、redaction 与 live-index sidecar boundary | 2026-12-20 |
+| [0130](./0130-node-phase-forty-one-console-agent-brief-alias-boundary.md) | Node Phase 41 authenticated console agent brief alias、owner/session scope、Unicode session bound、redaction 与 live registry sidecar boundary | 2026-12-21 |
 
 ## 模板
 
