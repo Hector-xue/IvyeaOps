@@ -1913,18 +1913,18 @@ The implementation adds `node/phase39.test.mjs` for focused HTTP/security contra
 | Command/check | Result |
 |---|---|
 | `pnpm run test:phase39` | Passed: 4/4 focused HTTP/contract/security tests plus the fresh-process probe. |
-| `pnpm test` | Passed: `199/199` Node tests, with no failures, cancellations or skips. |
+| `pnpm test` | The default concurrent invocation was run twice and both runs had the same pre-existing `node/phase19.test.mjs:366` cancellation-timing failure (`succeeded` vs `cancelled`), with `198/199` passing; the isolated `node --test node/phase19.test.mjs` passed `6/6`, and `pnpm test -- --test-concurrency=1` passed the full suite `199/199`. |
 | `pnpm run test:process` | Passed: every registered fresh-process probe, including Phase 39; shared replay and isolated-root checks reported zero injected network calls. |
 | `pnpm run lint` | Passed: all registered Node syntax checks, including the Phase 39 modules, after removing the duplicate runtime-safety check. |
 | `pnpm run typecheck` | Passed: `tsc -b --noEmit`; existing npm unknown-config warnings did not fail the check. |
 | `pnpm build` | Passed: production client build completed. Existing warnings remain for npm unknown config (`verify-deps-before-run`, `_jsr-registry`), stale Browserslist data, Vite dynamic/static import notices, large chunks and `27 vulnerabilities` (`6 low`, `11 moderate`, `9 high`, `1 critical`). |
 | `python3 -m compileall -q server` | Passed: retained FastAPI/IvyeAgent sidecar source compiled without errors. |
-| `git diff --check` | Passed on the final Phase 39 working tree before the report-only commit; the clean committed tree is rechecked after synchronization. |
+| `git diff --check` | Passed on the Phase 39 working tree before the report-only amendment; the clean committed tree is rechecked after final synchronization. |
 | Source-project clean check | Passed: `/Users/lijiashuo/projects/IvyeaOps` returned no changes (`## main...origin/main`). |
 | Python pytest | Unavailable: `/opt/homebrew/opt/python@3.14/bin/python3.14: No module named pytest`; no pytest success is claimed. |
 | Docker | Unavailable: Docker CLI `29.3.1` exists, but `docker info` cannot connect to `unix:///Users/lijiashuo/.docker/run/docker.sock`; no image verification is claimed. |
 | Browser E2E | Unavailable: `google-chrome`, `chromium` and `chromium-browser` are not installed; no browser success is claimed. |
-| GitHub checks | Not available on the branch during readback; status/check-runs must be queried again after the final report-only ref update, and no CI success is claimed without actual runs. |
+| GitHub checks | Final readback before this report amendment: commit status `pending` with `total_count=0` and no statuses; check-runs `total_count=0`; `gh pr checks` reported no checks on `kiki905436-gif/mullet`. No CI success is claimed. |
 
 ### Issue #138, Version and remaining boundaries
 
