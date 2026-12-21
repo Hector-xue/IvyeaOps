@@ -1,6 +1,8 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile.fastapi
     container_name: ivyea-ops
     restart: unless-stopped
     ports:

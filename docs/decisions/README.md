@@ -104,6 +104,52 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0084](./0084-bot-borrow-list-memory-patrol-sources-discuss.md) | Bot 借鉴清单全做：定时触发器 / 巡视 / 任务来源轮询并进统一调度（`schedules.register_target`，自动化页看得到）；每人 × 每个 Bot 的记忆（执行和「对话」都带，回答末尾记忆块入库）；外来内容一律 `external.wrap` 当信息不当指令 + 工作单记谁要的；派活前先给你看（改了再发）；额度用尽预估 + 撞上限知道重置时刻就到点自动接着做；巡视（只读取数→建议进收件箱→一键工作单）；任务来源（GitHub issue / 飞书多维表格，做完写回）；群聊讨论→工作单；盯 PR 检查与评审意见、带日志 / 意见返工再推；结果存知识库、任务台对话↔工作单 / 存成 Bot | 2026-12-16 |
 | [0085](./0085-grok-free-burst-limit-planner-fallback-bot-page-polish.md) | Grok 免费档短时限流（计费接口读不到）：适配器认出来带 2 分钟重置、写字看图等一次重跑；「刚撞过上限」记给额度面板照实标出；拆任务撞上限换下一家写；Bot 页删掉与浮标重复的额度列表和与「此刻」重复的侧栏名册，右栏钉住自己滚，举例弱化，拆任务画面，白板 / 汇报 / 动态上卡片 | 2026-12-17 |
 | [0086](./0086-bot-page-color-icons-hub-orb-followup-bar-centered-content.md) | Bot 页第二轮：右栏 `overscroll-behavior:contain` 没东西可滚时吞滚轮→删；图标色位令牌 `--x-hue-*`（不表示好坏）+ 程序卡按功能着色 / 步骤按动作着色 / 节点状态色条；中控彩色外圈会转；接着做改成钉底的矮输入条；`.content` 子元素宽屏居中（全站） | 2026-12-17 |
+| [0087](./0087-skg-node-edge-and-python-sidecar.md) | SKG AI 使用 Node 边缘服务满足部署契约，完整 FastAPI 业务通过可选 sidecar 复用；传统 Python Docker 运行方式保留 | 2026-12-19 |
+| [0088](./0088-full-node-migration-blocker.md) | 全量 Node.js 迁移不能在 edge 阶段宣称完成：记录生产路径、兼容风险，状态转为进行中并转入阶段路线 | 2026-12-19 |
+| [0089](./0089-node-migration-roadmap-and-auth-slice.md) | 全量 Node.js 分阶段迁移路线与第一、二阶段认证 / 只读业务切片，包含验收标准和兼容边界 | 2026-12-19 |
+| [0090](./0090-node-phase-two-read-slice.md) | 第二阶段 settings/config、SQLite 边界与只读数据源切片，明确密文、sidecar 和探测边界 | 2026-12-19 |
+| [0091](./0091-node-settings-core-write-and-crypto.md) | 第三阶段 settings 核心写入、AES-GCM、管理员权限与 Python 副作用边界 | 2026-12-19 |
+| [0092](./0092-node-custom-data-source-write-probe-oauth-slice.md) | 第四阶段自定义数据源写入/删除、MCP probe/test、OAuth 状态边界与 relay 遗留边界 | 2026-12-19 |
+| [0093](./0093-node-phase-four-b-relay-and-sidecar-boundaries.md) | 阶段 4b 受 sidecar 门控的 relay 配置同步、autoconfig/remap 兼容契约与 settings 副作用边界 | 2026-12-19 |
+| [0094](./0094-node-phase-five-native-runtime-foundation.md) | 阶段五 provider-neutral Node runtime 基础层、独立 session store、SSE、中断和 in-process MCP 边界 | 2026-12-19 |
+| [0095](./0095-node-provider-compatibility-and-safe-business-boundaries.md) | provider-backed IvyeaAgent compatibility slice、显式 external opt-in 与 Listing/SellerSprite/ERP fail-closed 安全边界 | 2026-12-19 |
+| [0096](./0096-node-phase-six-durable-runtime-recovery.md) | Node Phase 6 durable session/checkpoint、跨进程 recovery、事件日志与 messages-only rewind/branch 边界 | 2026-12-19 |
+| [0097](./0097-node-phase-seven-knowledge-retrieval-memory-boundary.md) | Node Phase 7 knowledge/retrieval/memory 本地持久化、lexical baseline 与 FastAPI sidecar boundary | 2026-12-19 |
+| [0098](./0098-node-phase-eight-mcp-registry-tool-loop-boundary.md) | Node Phase 8 MCP catalog/registry、fixture-only tool-loop、durable call/audit、权限/取消/幂等边界与 FastAPI sidecar ownership | 2026-12-19 |
+| [0099](./0099-node-phase-nine-sellersprite-listing-readonly-boundary.md) | Node Phase 9 SellerSprite visible DOM/upload bridge、Listing read/query/evidence/preview、candidate-only mapping 与业务库 fail-closed 边界 | 2026-12-19 |
+| [0100](./0100-node-phase-ten-amazon-lingxing-erp-readonly-boundary.md) | Node Phase 11 Amazon / LingXing / ERP 只读领域 facade、fixture-only transport、数据缺口与 sidecar/write 边界 | 2026-12-19 |
+| [0101](./0101-node-phase-twelve-settings-effects-backup-restore-boundary.md) | Node Phase 12 settings side effects 与 backup/restore 兼容 facade、fixture-only 执行和 FastAPI sidecar 边界 | 2026-12-19 |
+| [0102](./0102-node-phase-thirteen-provider-transport-model-configuration.md) | Node Phase 13 DeepSeek/OpenAI-compatible transport、model configuration、secret/retry/cancel 边界和 FastAPI sidecar ownership | 2026-12-19 |
+| [0103](./0103-node-phase-fourteen-native-knowledge-parser-hybrid-retrieval-memory.md) | Node Phase 14 原生知识解析、办公文档 allowlist、deterministic hybrid retrieval、高级 memory 与 FastAPI delegation 边界 | 2026-12-19 |
+| [0104](./0104-node-phase-fifteen-ivyea-agent-compatibility-core.md) | Node Phase 15 IvyeaAgent compatibility core：fixture skills、opaque files、service plan facade 与 auth/config delegation | 2026-12-19 |
+| [0105](./0105-node-phase-sixteen-native-mcp-transport-and-business-tool-registry.md) | Node Phase 16 native MCP transport、discovery/call、可替换 registry 与只读业务 tool adapters | 2026-12-19 |
+| [0106](./0106-node-phase-seventeen-durable-background-jobs-automation-progress.md) | Node Phase 17 durable background jobs、automation triggers、worker recovery 与 progress streaming 边界 | 2026-12-19 |
+| [0107](./0107-node-phase-eighteen-terminal-process-streaming-boundary.md) | Node Phase 18 terminal/process lifecycle、fixture-only process management、SSE/WebSocket streaming 与 CLI delegation 边界 | 2026-12-19 |
+| [0108](./0108-node-phase-nineteen-media-exports-desktop-boundary.md) | Node Phase 19 media/file security、native exports、durable artifacts 与 desktop/Windows plan-only 边界 | 2026-12-20 |
+| [0109](./0109-node-phase-twenty-settings-effects-relay-autoconfig-boundary.md) | Node Phase 20 settings effects ledger v2、relay synchronization、fixture-only autoconfig/remap 与 Feishu/Amazon delegation 边界 | 2026-12-20 |
+| [0110](./0110-node-phase-twenty-one-business-api-aliases-and-readonly-contracts.md) | Node Phase 21 business `/api` aliases、raw array/header metadata、MCP read tools 与 sidecar/write/SSE delegation 边界 | 2026-12-20 |
+| [0111](./0111-node-phase-twenty-two-insight-fixture-job-lifecycle-boundary.md) | Node Phase 22 Insight fixture job lifecycle、durable SSE replay、bounded downloads 与真实报告 sidecar 边界 | 2026-12-20 |
+| [0112](./0112-node-phase-twenty-three-market-playbook-home-fixture-boundary.md) | Node Phase 23 market/playbook/Home fixture lifecycle、data-only SSE、scope isolation 与真实 transport sidecar 边界 | 2026-12-20 |
+
+| [0113](./0113-node-phase-twenty-four-result-archive-boundary.md) | Node Phase 24 bounded result archive/index/read/native export 与 sidecar boundary | 2026-12-20 |
+| [0114](./0114-node-phase-twenty-five-file-processing-boundary.md) | Node Phase 25 bounded opaque-file processing、durable lifecycle 与 Office/PDF/media sidecar boundary | 2026-12-20 |
+| [0115](./0115-node-phase-twenty-six-console-agent-file-lifecycle-boundary.md) | Node Phase 26 console/agent opaque-file lifecycle、scope/security/backup 与 parser sidecar boundary | 2026-12-20 |
+| [0116](./0116-node-phase-twenty-seven-business-read-contract-boundary.md) | Node Phase 27 LingXing/Amazon fixture-only business reads、Feishu/SIF status-only 与业务写入 fail-closed 边界 | 2026-12-20 |
+| [0117](./0117-node-phase-twenty-eight-runtime-lifecycle-compatibility.md) | Node Phase 28 IvyeaAgent v1 runtime lifecycle、durable SSE/tool-loop 与 fixture-only sidecar boundary | 2026-12-20 |
+| [0118](./0118-node-phase-twenty-nine-media-export-background-metadata.md) | Node Phase 29 媒体、导出、后台生命周期共享兼容元数据与 desktop plan-only 边界 | 2026-12-20 |
+| [0119](./0119-node-phase-thirty-local-service-diagnostics-boundary.md) | Node Phase 30 复用 mcp_audit 的 principal/session-scoped 本地 service diagnostics，sidecar 日志与进程控制继续 delegated | 2026-12-20 |
+| [0120](./0120-node-phase-thirty-one-console-compatibility-boundary.md) | Node Phase 31 RuntimeStore console metadata、approval history、owner-scoped presets 与 Python console index sidecar boundary | 2026-12-20 |
+| [0121](./0121-node-phase-thirty-two-search-config-boundary.md) | Node Phase 32 IvyeaAgent search configuration status/reset、sidecar delegation、redaction 与 no-persistence boundary | 2026-12-20 |
+| [0122](./0122-node-phase-thirty-three-settings-diagnostics-boundary.md) | Node Phase 33 settings health/AI log 本地元数据、fixture-only、redaction 与 sidecar probe boundary | 2026-12-20 |
+| [0123](./0123-node-phase-thirty-four-ivyea-agent-status-version-boundary.md) | Node Phase 34 IvyeaAgent status/version 本地元数据、URL/token redaction、升级 fail-closed 与 FastAPI fallthrough boundary | 2026-12-20 |
+| [0124](./0124-node-phase-thirty-five-ivyea-agent-skills-alias-boundary.md) | Node Phase 35 IvyeaAgent skills list/search aliases 复用 builtin fixture 与现有 owner/session selection，live catalog/installation/execution 保留 FastAPI sidecar | 2026-12-20 |
+| [0125](./0125-node-phase-thirty-six-ivyea-agent-model-provider-alias-boundary.md) | Node Phase 36 IvyeaAgent model provider list/detail aliases 只返回脱敏静态 metadata，refresh/probe/live provider 与独立桌面 runtime 保留 sidecar/adapter 边界 | 2026-12-20 |
+
+| [0126](./0126-node-phase-thirty-seven-ivyea-agent-ops-tools-alias-boundary.md) | Node Phase 37 IvyeaAgent ops-tools authenticated metadata-only alias、module/query filtering、dynamic permission/execution FastAPI sidecar boundary | 2026-12-20 |
+| [0127](./0127-node-phase-thirty-eight-console-workspaces-alias-boundary.md) | Node Phase 38 authenticated console workspaces alias、owner/tenant fixture scope、path redaction、writes/filesystem binding FastAPI sidecar boundary | 2026-12-20 |
+| [0128](./0128-node-phase-thirty-nine-console-file-alias-boundary.md) | Node Phase 39 authenticated console session files/text/raw aliases、opaque owner/tenant/session scope、redaction/Range safety 与 parser/live-index FastAPI sidecar boundary | 2026-12-20 |
+| [0129](./0129-node-phase-forty-console-session-list-alias-boundary.md) | Node Phase 40 authenticated console session list alias、owner/admin scope、FastAPI-compatible bounds、redaction 与 live-index sidecar boundary | 2026-12-20 |
+| [0130](./0130-node-phase-forty-one-console-agent-brief-alias-boundary.md) | Node Phase 41 authenticated console agent brief alias、owner/session scope、Unicode session bound、redaction 与 live registry sidecar boundary | 2026-12-21 |
 
 ## 模板
 
