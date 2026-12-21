@@ -812,10 +812,24 @@ export class RuntimeService {
       real_ivyea_agent: false,
       external_transport: false,
       sidecar_required: true,
+      owner_scoped: true,
+      tenant_scoped: false,
+      session_scoped: true,
       data_gap: "FastAPI IvyeaAgent registry and console index are not read by Node",
       provenance: { runtime: "node-native", source: "fixture_provider_health", external_network: false },
     });
     return true;
+  }
+
+  consoleAgent(request, response, principal, options = {}) {
+    if (options.fastapiCompatible !== false) {
+      const url = new URL(request.url || "/", "http://ivyea-ops.local");
+      const sessionId = String(url.searchParams.get("session_id") || "");
+      if (Array.from(sessionId).length > 200) {
+        throw new RuntimeHttpError(422, "session_id must be at most 200 characters", "invalid_session_id");
+      }
+    }
+    return this._consoleAgent(request, response, principal);
   }
 
   _consoleApprovalRow(row) {
