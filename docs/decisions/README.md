@@ -145,6 +145,8 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0124](./0124-node-phase-thirty-five-ivyea-agent-skills-alias-boundary.md) | Node Phase 35 IvyeaAgent skills list/search aliases 复用 builtin fixture 与现有 owner/session selection，live catalog/installation/execution 保留 FastAPI sidecar | 2026-12-20 |
 | [0125](./0125-node-phase-thirty-six-ivyea-agent-model-provider-alias-boundary.md) | Node Phase 36 IvyeaAgent model provider list/detail aliases 只返回脱敏静态 metadata，refresh/probe/live provider 与独立桌面 runtime 保留 sidecar/adapter 边界 | 2026-12-20 |
 
+| [0126](./0126-node-phase-thirty-seven-ivyea-agent-ops-tools-alias-boundary.md) | Node Phase 37 IvyeaAgent ops-tools authenticated metadata-only alias、module/query filtering、dynamic permission/execution FastAPI sidecar boundary | 2026-12-20 |
+
 ## 模板
 
 ```markdown

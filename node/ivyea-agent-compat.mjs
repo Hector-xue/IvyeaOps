@@ -1,6 +1,7 @@
 import { getSetting } from "./config.mjs";
 import { AuthError, writeJson } from "./auth.mjs";
 import { modelProviderCatalog, modelProviderModels } from "./model-config.mjs";
+import { ivyeaOpsToolsCatalog, ivyeaOpsToolsUnavailable } from "./ivyea-ops-tools.mjs";
 
 const AGENT_URL_ENV = "IVYEA_AGENT_URL";
 const AGENT_TOKEN_ENV = "IVYEA_AGENT_TOKEN";
@@ -154,6 +155,10 @@ function modelAliasUnavailable(response, { providerId = "" } = {}) {
   }, { "cache-control": "no-store", "retry-after": "60" });
 }
 
+function opsToolsAliasUnavailable(response) {
+  writeJson(response, 503, ivyeaOpsToolsUnavailable(), { "cache-control": "no-store", "retry-after": "60" });
+}
+
 function modelAliasModels(response, runtime, encodedProviderId, incoming) {
   let providerId;
   try {
@@ -250,7 +255,8 @@ export async function handleIvyeaAgentRoute(
   const isSkillsSearch = pathname === "/api/ivyea-agent/skills/search";
   const isModelProviders = pathname === "/api/ivyea-agent/model/providers";
   const modelModelsMatch = pathname.match(/^\/api\/ivyea-agent\/model\/providers\/([^/]+)\/models$/);
-  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch) return false;
+  const isOpsTools = pathname === "/api/ivyea-agent/ops-tools";
+  if (!isStatus && !isVersion && !isUpgrade && !isUpgradeProgress && !isSkills && !isSkillsSearch && !isModelProviders && !modelModelsMatch && !isOpsTools) return false;
   if (backendUrl) return false;
 
   const principal = authenticate(authService, request, response);
@@ -295,6 +301,23 @@ export async function handleIvyeaAgentRoute(
       return true;
     }
     return modelAliasModels(response, runtime, modelModelsMatch[1], incoming);
+  }
+
+  if (isOpsTools) {
+    if (request.method !== "GET") {
+      methodNotAllowed(response, "GET");
+      return true;
+    }
+    if (!runtime?.compat?.handle) {
+      opsToolsAliasUnavailable(response);
+      return true;
+    }
+    const incoming = new URL(request.url || pathname, "http://ivyea-ops.local");
+    writeJson(response, 200, ivyeaOpsToolsCatalog({
+      module: incoming.searchParams.get("module") || "",
+      query: incoming.searchParams.get("query") || "",
+    }), { "cache-control": "no-store" });
+    return true;
   }
 
   if (isStatus || isVersion) {
