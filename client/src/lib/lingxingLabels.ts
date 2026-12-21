@@ -6,6 +6,7 @@
  */
 
 export const CHECK_LABEL: Record<string, string> = {
+  group_present: "广告组", delivery: "执行通道", change_known: "变更字段",
   store_scope: "店铺在可写范围",
   op_type_known: "操作类型",
   keyword_present: "关键词",

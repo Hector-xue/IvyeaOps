@@ -51,3 +51,50 @@ export const previewPublication = async (id: string, draft: PublishDraft): Promi
 export const publicationAction = async (id: string, oid: string, action: "submit" | "check" | "reconcile" | "restore-preview",
   confirmation = "", note = ""): Promise<PublishOrder> =>
   (await api.post(publishUrl(id) + "/" + encodeURIComponent(oid) + "/" + action, { confirmation, note }, { timeout: 200000 })).data;
+
+export interface LaunchDraft {
+  sid: string; site: string; shop: string; node_id: string; sku: string; brand: string;
+  price: string; daily: string; target_acos_pct: string; conversion_pct: string; keywords: string[];
+  project?: string;
+}
+export interface LaunchCampaign {
+  name: string; sku: string; bid: number; budget: number; match: "AUTO" | "PHRASE" | "EXACT";
+  allocation: number; keywords: string[]; state: "PAUSED";
+}
+export type LaunchOrder = CommerceOrder<CommercePayload & {draft: LaunchDraft; params: LaunchCampaign}>;
+export interface LaunchPreview {
+  currency: string; daily: number; raw_bid: number; bid: number; campaigns: LaunchCampaign[]; orders: LaunchOrder[];
+}
+export interface AdOptions {
+  markets: PublishOptions["markets"]; sites: string[]; scope: string[]; active: boolean; nodes: DeskNode[];
+  history: LaunchOrder[];
+}
+export interface RuleSettings { active: boolean; permitted: boolean; locks: string[] }
+export interface RuleBoard {
+  settings: RuleSettings & { since: string; synced: number; promo: boolean; error: string };
+  quota: { pct: number; cap: number; used: number; daily_average: number };
+  days: number; global_auto: boolean; fresh: boolean; run_id?: string; count?: number;
+  rules: { rule: string; label: string; locked: boolean; samples: number; wins: number; rate: number | null;
+    tier: "auto" | "recommend"; reasons: string[]; required_samples: number; required_rate: number }[];
+}
+export interface AdWeekly {
+  from: string; to: string;
+  rules: { rule: string; label: string; executions: number; mature: number; rate: number | null;
+    rolled_back: number; saved: number; orders_delta: number }[];
+  changes: { rule: string; ts: number; reason: string; tier: string }[];
+}
+const launchUrl = "/lingxing/ads/start";
+const ruleUrl = (sid: string) => "/lingxing/ads/rules/" + encodeURIComponent(sid);
+export const adOptions = async (sid = ""): Promise<AdOptions> => (await api.get(launchUrl, {params:{sid}})).data;
+export const adPreview = async (draft: LaunchDraft): Promise<LaunchPreview> =>
+  (await api.post(launchUrl + "/preview", draft, {timeout: 60000})).data;
+export const adAction = async (sid: string, oid: string, action: "submit" | "reconcile", confirmation: string,
+  note = ""): Promise<LaunchOrder> =>
+  (await api.post(launchUrl + "/" + encodeURIComponent(oid) + "/" + action, {sid, confirmation, note}, {timeout: 240000})).data;
+export const adRules = async (sid: string): Promise<RuleBoard> => (await api.get(ruleUrl(sid))).data;
+export const adConfig = async (sid: string, body: RuleSettings & {confirmation: string}): Promise<RuleBoard> =>
+  (await api.post(ruleUrl(sid), body)).data;
+export const adSync = async (sid: string): Promise<RuleBoard> =>
+  (await api.post(ruleUrl(sid) + "/sync", {}, {timeout: 900000})).data;
+export const adWeekly = async (sid: string, weeks_ago: number): Promise<AdWeekly> =>
+  (await api.get(ruleUrl(sid) + "/weekly", {params:{weeks_ago}})).data;

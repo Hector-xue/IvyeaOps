@@ -114,6 +114,9 @@ class ManualTicket(BaseModel):
     target_name: str | None = None
     cur_value: float | None = None
     cur_state: str | None = None
+    node_id: str | None = None
+    shop: str | None = None
+    site: str | None = None
     new_value: float | None = None
     new_state: str | None = None
     # add-type (加词 / 否词)

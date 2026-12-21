@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 def tick():
     from app.services.listing import publishing
+    from app.services import lingxing_operate
+    lingxing_operate.refresh_deliveries()
     for order in ledger.due():
         try:
             if order["kind"] == "listing":

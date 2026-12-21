@@ -102,7 +102,7 @@ def claim(oid, kind, scope, actor, confirmation):
         if order["status"] != "preview":
             raise ServiceError(409, "工单已处理、已过期或校验未通过，请先查回执")
         conflict = c.execute("SELECT id FROM orders WHERE kind=? AND subject=? "
-                             "AND status IN ('sending','queued','uncertain','accepted','processing') AND id<>?",
+                             "AND status IN ('sending','queued','uncertain','accepted','processing','partial','paused') AND id<>?",
                              (kind, order["subject"], oid)).fetchone()
         if conflict:
             raise ServiceError(409, "相同对象还有未核对的操作，请先回查原工单")

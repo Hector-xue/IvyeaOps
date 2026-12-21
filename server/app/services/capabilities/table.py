@@ -311,6 +311,14 @@ GET /api/lingxing/auto/runs/{run_id} | lingxing.auto_run | R0 | 自动分析结�
 POST /api/lingxing/auto/run | lingxing.auto_trigger | R1 | 立即自动分析 | 后台跑一次分析+建议，不写店铺
 GET /api/lingxing/help | lingxing.help | R0 | 领星使用说明 | 领星板块使用手册
 GET /api/lingxing/review/providers | lingxing.review_providers | R0 | 复核模型 | 可用的复核模型
+GET /api/lingxing/ads/start | lingxing.launch_options | R0 | 起步广告选项 | 店铺、执行通道及最近的起步活动工单
+POST /api/lingxing/ads/start/preview | lingxing.launch_preview | R2 | 拆分起步广告 | 测算出价与预算，只生成预览
+POST /api/lingxing/ads/start/{order_id}/submit | lingxing.launch_submit | R4 | 确认创建活动 | 由预览人确认后创建暂停的广告活动
+POST /api/lingxing/ads/start/{order_id}/reconcile | lingxing.launch_reconcile | R4 | 核对广告回执 | 由原确认人核对并记录平台结果
+GET /api/lingxing/ads/rules/{sid} | lingxing.rules | R0 | 广告规则档位 | 逐店查自动档、战绩和额度
+POST /api/lingxing/ads/rules/{sid} | lingxing.rule_config | R4 | 广告对账授权 | 启用对账、授权达标规则或手动锁定
+POST /api/lingxing/ads/rules/{sid}/sync | lingxing.rule_sync | R1 | 广告对账 | 只读核对日报和促销，生成建议
+GET /api/lingxing/ads/rules/{sid}/weekly | lingxing.rule_weekly | R0 | 广告周报 | 每条规则的执行次数、有效率和升降档
 GET /api/lingxing/operate/op-types | lingxing.op_types | R0 | 可用操作类型 | 能发起哪些广告操作、各要什么参数
 POST /api/lingxing/operate/manual | lingxing.create_ticket | R2 | 建广告工单 | 建一张操作工单 | legacy=lingxing_operate
 POST /api/lingxing/operate/batch-tickets | lingxing.create_tickets | R2 | 批量建工单 | 把一批候选操作转成待确认工单
@@ -323,6 +331,7 @@ POST /api/lingxing/operate/from-run/{run_id} | lingxing.tickets_from_run | R2 | 
 GET /api/lingxing/operate/tickets/{tid}/report | lingxing.ticket_report | R0 | 工单报告 | 操作报告，返回查看地址
 POST /api/lingxing/operate/tickets/{tid}/confirm | lingxing.confirm_ticket | R3 | 确认执行工单 | 真的改广告；dry_run=true 只演练
 POST /api/lingxing/operate/tickets/{tid}/reject | lingxing.reject_ticket | R2 | 驳回工单 | 驳回一张工单
+POST /api/lingxing/operate/tickets/{tid}/reconcile | lingxing.ad_reconcile | R4 | 核对调整回执 | 核对无法自动查明的调整后由管理员登记结果
 POST /api/lingxing/operate/tickets/{tid}/rollback | lingxing.rollback_ticket | R3 | 回滚工单 | 用快照把广告改回去
 GET /api/cockpit/promotions | cockpit.promotions | R0 | 促销倒计时 | 已报活动、优惠券倒计时 | L
 GET /api/cockpit/ads | cockpit.ads | R0 | 广告看板 | 总览/分店/分活动/趋势/异常 | L

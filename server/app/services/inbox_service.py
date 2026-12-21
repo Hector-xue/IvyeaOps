@@ -115,6 +115,14 @@ def _tickets() -> List[Dict[str, Any]]:
     from app.services import lingxing_operate
     out = []
     for t in lingxing_operate.list_tickets(limit=100):
+        if t.get("status") == "uncertain" or (t.get("decided_by") == "ad-rule" and t.get("status") == "executed"):
+            pending = t["status"] == "uncertain"
+            out.append({"id": f"ad-result:{t['id']}:{t['status']}", "kind": "ticket",
+                        "level": "warn" if pending else "info",
+                        "title": ("广告结果待核对" if pending else "广告规则已执行") + f" · {t['id']}",
+                        "body": t.get("error") or (t.get("intent") or {}).get("rationale", ""),
+                        "ts": _ms(t.get("updated_at")), "link": f"/store?tab=tickets&focus={t['id']}", "sticky": pending})
+            continue
         if t.get("status") != "awaiting_human":
             continue
         intent = t.get("intent") if isinstance(t.get("intent"), dict) else {}
@@ -314,8 +322,9 @@ def collect(principal: str, is_admin: bool) -> Dict[str, Any]:
     if is_admin:
         run("tickets", _tickets)
         run("desk", _desk)
-        from app.services.commerce import channels
+        from app.services.commerce import ad_history, channels
         run("commerce", channels.inbox_items)
+        run("ad-reports", ad_history.inbox_items)
     run("bots", lambda: _bots(principal, is_admin))
     run("bot_patrol", lambda: _bot_patrol(principal))
 

@@ -170,3 +170,30 @@ def test_publish(page, width, channel):
         page.click(".cmx-refresh")
         page.wait("document.querySelector('.cmx-review').innerText.includes('BUYABLE')")
     assert not page.errors, page.errors[:3]
+
+
+@pytest.mark.parametrize("width", [390, 1440, 320])
+def test_ads(page, width):
+    page.goto("/store", width, "&tab=ads&seg=launch&sid=7")
+    page.wait("document.querySelector('.cmx-ad-sku')")
+    page.capture("launch-" + str(width), ".cmx-launch")
+    for key, value in (("sku","W-18"), ("brand","West"), ("price","24.99"), ("daily","50"),
+                       ("target_acos_pct","25"), ("conversion_pct","10"), ("terms","travel bag\nportable case")):
+        enter(page, ".cmx-ad-"+key, value)
+    page.click(".cmx-ad-plan")
+    page.wait("document.querySelectorAll('.cmx-campaign').length === 4")
+    page.click(".cmx-campaign:nth-child(2)")
+    page.capture("ads-review-"+str(width), ".cmx-plan")
+    assert page.js("document.querySelector('.cmx-review').innerText.includes('travel bag')")
+    assert page.js("document.querySelector('.cmx-submit').disabled")
+    enter(page, ".cmx-confirm", "W-18")
+    page.click(".cmx-submit")
+    page.wait("document.querySelector('.cmx-review').innerText.includes('已创建并暂停')")
+    page.click(".cmx-to-rules")
+    page.wait("document.querySelectorAll('.cmx-grade .cmx-rule').length===4")
+    page.capture("rules-"+str(width), ".cmx-grade")
+    page.capture("week-"+str(width), ".cmx-week")
+    assert page.js("document.querySelector('.cmx-grade .cmx-submit').disabled")
+    page.click(".cmx-rule input")
+    assert not page.js("document.querySelector('.cmx-grade .cmx-submit').disabled")
+    assert not page.errors, page.errors

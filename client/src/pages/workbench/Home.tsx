@@ -45,6 +45,7 @@ import { useAuth } from "../../App";
 
 // 经营侧：全部 lazy，理由见上。
 const PromoCalendar = lazyRetry(() => import("./home/PromoCalendar"));
+const AdLaunch = lazyRetry(() => import("./commerce/AdLaunch"));
 const AdsBoard = lazyRetry(() => import("./home/AdsBoard"));
 const LingXingSuggest = lazyRetry(() => import("./LingXingSuggest"));
 const LingXingOperate = lazyRetry(() => import("./LingXingOperate"));
@@ -102,7 +103,7 @@ function normalizeTab(v: string | null): string | null {
   return v;
 }
 
-type AdsSeg = "board" | "suggest";
+type AdsSeg = "board" | "suggest" | "launch";
 
 /** 这个 tab 属于哪一页。认不出来的返回 null。 */
 function sideOf(v: string | null): TabGroup | null {
@@ -204,6 +205,10 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 }) {
   const { status, loading, error, storeSid } = useLingXing();
 
+  const seg = <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
+    options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>;
+  if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
+    <AdLaunch lead={seg} onOpenConfig={onOpenConfig}/></Suspense>;
   if (loading) return <PanelFallback what="领星状态" />;
   if (error) {
     return (
@@ -216,6 +221,7 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   if (!status?.master_enabled && needsData) {
     return (
       <Card>
+        {tab === "ads" && seg}
         <EmptyState icon="lingxing" title="还没接上领星"
           desc="先填好 OpenAPI 凭证、测试连接，再打开数据总开关。写操作另有独立的「操作开关」和三重复核，默认全关。"
           action={<Button kind="primary" onClick={onOpenConfig}>去配置领星</Button>} />
@@ -225,15 +231,8 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 
   return (
     <Suspense fallback={<PanelFallback what="面板" />}>
-      {tab === "ads" && (() => {
-        // 「看板 / 优化建议」是广告 tab 里的两种视图：放进看板自己的工具行，不再单独占一行
-        const seg = (
-          <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
-                             options={[{ value: "board", label: "看板" }, { value: "suggest", label: "优化建议" }]} />
-        );
-        return adsSeg === "board" ? <AdsBoard lead={seg} />
-          : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />;
-      })()}
+      {tab === "ads" && (adsSeg === "board" ? <AdsBoard lead={seg} />
+        : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
@@ -351,13 +350,13 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
   // 收件箱里的工单条目带着 ?focus=<工单号> 进来，直接定位到那一张。
   const [focusTicket, setFocusTicket] = useState(() => params.get("focus") || "");
   const [adsSeg, setAdsSegRaw] = useState<AdsSeg>(() =>
-    params.get("tab") === "suggest" || params.get("seg") === "suggest"
+    params.get("seg") === "launch" ? "launch" : params.get("tab") === "suggest" || params.get("seg") === "suggest"
       || (!params.get("tab") && localStorage.getItem(STORAGE_STORE_TAB) === "suggest")
       ? "suggest" : "board");
   const setAdsSeg = (v: AdsSeg) => {
     setAdsSegRaw(v);
     const next = new URLSearchParams(params);
-    if (v === "suggest") next.set("seg", "suggest"); else next.delete("seg");
+    if (v !== "board") next.set("seg", v); else next.delete("seg");
     setParams(next, { replace: true });
   };
   // 齿轮对话框。深链 ?panel=config 会直接把它打开（领星板块的老书签就落在这儿）。

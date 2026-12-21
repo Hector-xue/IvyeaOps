@@ -28,7 +28,7 @@ export function OrderReview<P extends CommercePayload>({ order, busy, children, 
   const expires = new Date(order.expires * 1000);
   const stale = status === "preview" && expires.getTime() < Date.now();
   const valid = text.trim() === p.confirm_text && !!p.confirm_text;
-  const reconcile = !!onReconcile && status === "uncertain";
+  const reconcile = !!onReconcile && (status === "uncertain" || status === "partial");
   return <section className="cmx-box cmx-review" aria-label="工单与回执">
     <div className="cmx-row">
       <span className="cmx-tag">{stale ? "预览过期" : stateName(status)}</span>

@@ -179,8 +179,12 @@ def _answer(node, task_id, cid):
         return {"decision": "timeout", "cancel": True}
     # 一次许可只交付一次。等确认时断线、迟到或旧请求重放，均不准补做。
     if c["decision"] == "approve":
+        from app.services.commerce.ad_scope import _approval_allowed
         last = store.history(task_id)[-1]
         if t["status"] != "waiting_confirm" or last["id"] != cid or time.time() >= c["deadline"]:
+            return {"decision": "expired", "cancel": True}
+        if not _approval_allowed(t):
+            _move(t, "finish_fail", finished_at=time.time(), error="广告操作授权或工单已失效")
             return {"decision": "expired", "cancel": True}
         _move(t, "answered")
     return {"decision": c["decision"], "cancel": machine.is_final(t["status"])}
@@ -262,6 +266,9 @@ def decide(cid: str, approve: bool, by: str) -> Dict[str, Any]:
     if not t or t["status"] != "waiting_confirm":
         raise DeskError(409, "任务已经不在等待确认")
     if approve:
+        from app.services.commerce.ad_scope import _approval_allowed
+        if not _approval_allowed(t):
+            raise DeskError(409, "广告工单或授权已失效，请取消任务并重新核对")
         store.decide(cid, "approve", by)
     else:
         _reject(c, "reject", by)

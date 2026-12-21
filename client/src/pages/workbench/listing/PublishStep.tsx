@@ -211,6 +211,9 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
         onCheck={checkable.has(order.status) && (order.status==="queued" || order.payload.route.channel==="sp") ? ()=>handle("check") : undefined}
         onReconcile={(s,n)=>handle("reconcile",s,n)}>
         <PreviewFields order={order} names={options.fields}/>
+        {["verified", "reconciled"].includes(order.status) && <Link className="cmx-link" to={
+          "/store?tab=ads&seg=launch&" + new URLSearchParams({project:id,order:order.id}).toString()}>
+          核对在售状态后，测算起步广告 <ArrowRight size={15}/></Link>}
         {order.status === "verified" && order.payload.draft.intent === "edit" && order.payload.route.channel === "sp"
           && <button type="button" className="dsx-btn sm" disabled={!!busy} onClick={() => void action("预校验原值", async () => {
             display(await publicationAction(id,order.id,"restore-preview")); setFresh(true);

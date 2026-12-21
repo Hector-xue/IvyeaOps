@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { Calculator, ChevronRight, RefreshCw, Rocket, ShieldCheck } from "lucide-react";
+import { adAction, adOptions, adPreview, publishOptions } from "../../../api/commerce";
+import type { AdOptions, LaunchDraft, LaunchOrder, LaunchPreview } from "../../../api/commerce";
+import { messageOf } from "../../../api/listing";
+import { useLingXing } from "../home/lingxingContext";
+import { OrderReview, stateName } from "./OrderReview";
+import AdRules from "./AdRules";
+
+const initial: LaunchDraft = {sid:"", site:"US", shop:"", node_id:"", sku:"", brand:"", price:"",
+  daily:"", target_acos_pct:"", conversion_pct:"", keywords:[]};
+const names = ["自动投放", "手动精准", "手动词组", "品牌防御"];
+const fmt = (n: number) => n.toLocaleString(undefined, {maximumFractionDigits:2, minimumFractionDigits:2});
+
+export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenConfig: () => void}) {
+  const [params] = useSearchParams();
+  const { sellers, storeSid } = useLingXing();
+  const [panel, setPanel] = useState(params.get("view") === "rules" ? "rules" : "launch");
+  const [opts, setOpts] = useState<AdOptions>();
+  const [d, update] = useState<LaunchDraft>({...initial, sid:params.get("sid") || storeSid});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [preview, setPreview] = useState<LaunchPreview>();
+  const [order, setOrder] = useState<LaunchOrder>();
+  const [imported, setImported] = useState(false);
+  const [words,setWords] = useState("");
+  const [history,setHistory] = useState<LaunchOrder[]>([]);
+  const [version,setVersion] = useState(0);
+  const review = useRef<HTMLDivElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const project = params.get("project") || "";
+  const oid = params.get("order") || "";
+  const sid = d.sid.trim();
+  useEffect(() => {
+    let ignore = false;
+    void (async () => {
+      const options = await adOptions();
+      let seed: Partial<LaunchDraft> = {};
+      let issue = "";
+      if (project && oid) {
+        try {
+          const source = (await publishOptions(project)).history.find(x => x.id === oid);
+          if (!source || !["verified","reconciled"].includes(source.status)) {
+            issue = "未找到可核对的刊登工单，请先确认商品状态。";
+          } else {
+            const {draft, site} = source.payload;
+            seed = {project, site, sid:draft.sid, sku:draft.sku, brand:draft.brand, price:draft.price || "",
+              shop:draft.shop, node_id:draft.node_id};
+          }
+        } catch (e) { issue = messageOf(e); }
+      }
+      if (ignore) return;
+      setOpts(options); setError(issue); setImported(!!seed.project);
+      update(prev => {
+        const id = seed.sid || prev.sid || options.markets[0]?.sid || options.scope[0] || "";
+        return {...initial, sid:id, site:options.markets.find(m=>m.sid===id)?.country || "US", ...seed};
+      });
+    })().catch(e=>{if (!ignore) setError(messageOf(e));});
+    return () => { ignore = true; };
+  }, [project, oid]);
+  useEffect(() => {
+    if (!sid) { setHistory([]); return; }
+    let ignore = false;
+    const timer = setTimeout(() => {
+      void adOptions(sid).then(data => {
+        if (!ignore) {
+          setHistory(data.history);
+          setOpts(old=>old ? data : old);
+          setOrder(old => data.history.find(x=>x.id===old?.id) || old);
+        }
+      }).catch(e=>{if (!ignore) setError(messageOf(e));});
+    },300);
+    return () => { ignore = true; clearTimeout(timer); };
+  },[sid,version]);
+  function change(v: Partial<LaunchDraft>) {
+    update(prev=>({...prev,...v}));
+    setPreview(undefined); setOrder(undefined); setError("");
+    if (v.sid !== undefined) { setHistory([]); setImported(false); }
+  }
+  function pick(o: LaunchOrder) {
+    setOrder(o);
+    requestAnimationFrame(()=>review.current?.scrollIntoView({block:"start"}));
+  }
+  async function calculate() {
+    setError(""); setBusy("计算中"); setOrder(undefined);
+    try {
+      const data = await adPreview({...d, sid, keywords:words.split(/[\n,，]/).map(x=>x.trim()).filter(Boolean)});
+      setPreview(data); setVersion(v=>v+1);
+      requestAnimationFrame(()=>result.current?.scrollIntoView({block:"start"}));
+    } catch (e) { setError(messageOf(e)); }
+    finally { setBusy(""); }
+  }
+  async function act(action: "submit" | "reconcile", confirmation: string, note = "") {
+    if (!order || busy) return;
+    setError(""); setBusy("等待回执");
+    try {
+      const saved = await adAction(order.payload.draft.sid,order.id,action,confirmation,note);
+      setOrder(saved);
+      setPreview(prev=>prev && {...prev,orders:prev.orders.map(o=>o.id===saved.id ? saved : o)});
+    } catch (e) { setError(messageOf(e)); }
+    finally { setBusy(""); setVersion(v=>v+1); }
+  }
+  if (!opts) return <div className="cmx"><section className="cmx-box">{lead}{error || "读取店铺与通道…"}</section></div>;
+  const market = opts.markets.find(m=>m.sid === sid);
+  const official = !!market && !market.reason && market.country === d.site;
+  const stores = new Map<string,string>();
+  opts.scope.forEach(id=>stores.set(id, id));
+  sellers.forEach(s=>stores.set(String(s.sid), s.name || String(s.sid)));
+  opts.markets.forEach(s=>stores.set(s.sid,s.name || s.sid));
+  const nodes = opts.nodes.filter(n=>n.apps.includes("ads_console") && n.types.includes("desk.form"));
+  const values = [["price","商品售价","19.99"],["daily","每日总预算","30"],
+    ["target_acos_pct","目标 ACOS / %","25"],["conversion_pct","预估转化率 / %","10"]] as const;
+  return <div className="cmx cmx-launch">
+    <div className="cmx-row cmx-nav">{lead}
+      <div className="cmx-row cmx-refresh">
+        <button className="dsx-btn sm" aria-pressed={panel==="launch"} disabled={!!busy} onClick={()=>setPanel("launch")}>
+          <Rocket size={15}/>新品起步</button>
+        <button className="dsx-btn sm cmx-to-rules" aria-pressed={panel==="rules"} disabled={!!busy} onClick={()=>setPanel("rules")}>
+          <ShieldCheck size={15}/>规则与周报</button>
+      </div>
+    </div>
+    <section className="cmx-box">
+      <div className="cmx-row">
+        <label className="cmx-grow">店铺 SID
+          <input className="cmx-ad-sid" list="cmx-stores" value={d.sid} autoComplete="off" maxLength={100}
+            disabled={!!busy} placeholder="选择店铺或输入 SID" onChange={e=>change({sid:e.target.value,shop:"",node_id:"",project:undefined,
+              site:opts.markets.find(m=>m.sid===e.target.value)?.country || d.site})}/>
+          <datalist id="cmx-stores">{[...stores].map(([id,name])=><option key={id} value={id}>{name}</option>)}</datalist>
+        </label>
+        <span className="cmx-tag">{stores.get(sid) || "未选择"} · {opts.active && opts.scope.includes(sid) ? "允许提请写入" : "只读"}</span>
+        <button className="dsx-btn sm" onClick={onOpenConfig}>配置写入范围</button>
+        <Link to="/store?tab=tickets" className="cmx-link">操作工单</Link>
+      </div>
+      {(!opts.active || !opts.scope.includes(sid)) && <small>可先测算。执行前还需把 SID 加入白名单，开启数据总开关与工单写入开关。</small>}
+    </section>
+    {panel === "rules" ? (/^[1-9]\d*$/.test(sid) ? <AdRules sid={sid} key={sid} onOpenConfig={onOpenConfig}/>
+      : <section className="cmx-box">请填写领星店铺的数字 SID，用于读取日报和核对执行结果。</section>) : <>
+    <section className="cmx-box">
+      <div className="cmx-row"><Rocket size={18}/><h3>新品广告起步</h3>
+        <span className="cmx-tag">{official ? "广告 API" : d.node_id ? "电脑填表" : "待连接"}</span></div>
+      <p className="cmx-sub">{imported && "已带入刊登工单。"}按站点货币填写。四个活动逐项确认，创建后均保持暂停。</p>
+      <fieldset disabled={!!busy}>
+        <div className="cmx-grid cmx-ad-fields">
+          <label>站点<select value={d.site} onChange={e=>change({site:e.target.value})}>{opts.sites.map(x=><option key={x}>{x}</option>)}</select></label>
+          <label>在售 SKU<input className="cmx-ad-sku" value={d.sku} maxLength={40} onChange={e=>change({sku:e.target.value})}/></label>
+          <label>品牌词<input className="cmx-ad-brand" value={d.brand} maxLength={80} onChange={e=>change({brand:e.target.value})}/></label>
+          {values.map(([key,label,placeholder])=><label key={key}>{label}<input className={"cmx-ad-"+key} inputMode="decimal" value={d[key]}
+            onChange={e=>change({[key]:e.target.value})} placeholder={"如 "+placeholder}/></label>)}
+          <label className="cmx-full">非品牌关键词<textarea className="cmx-ad-terms" rows={2} value={words}
+            onChange={e=>{setWords(e.target.value);change({});}} placeholder="每行一个，或用逗号分隔。自动去重。"/></label>
+        </div>
+        {!official && <>
+          <div className="cmx-sub">{market?.reason || "所选店铺与站点尚无可用广告档案。"} 可以在授权电脑上打开对应的广告创建页面。
+            {" "}<Link className="cmx-link" to="/hub-settings#desk">配置电脑</Link></div>
+          <div className="cmx-grid">
+            <label>配对电脑<select value={d.node_id} onChange={e=>change({node_id:e.target.value})}>
+              <option value="">仅测算</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.name} · {n.online ? "在线" : "离线"}</option>)}</select></label>
+            <label>网页显示的店铺名<input value={d.shop} onChange={e=>change({shop:e.target.value})}/></label>
+          </div>
+        </>}
+        <div className="cmx-row"><button className="dsx-btn primary cmx-ad-plan" onClick={()=>void calculate()}
+          disabled={!sid || !d.sku.trim() || !d.brand.trim() || !words.trim() || values.some(([k])=>!(Number(d[k])>0))}>
+          <Calculator size={16}/>{busy || "测算并预览"}</button><small>出价 = 售价 × 目标 ACOS × 预估转化率</small></div>
+      </fieldset>
+    </section>
+    {error && <div role="alert" className="cmx-error">{error}</div>}
+    <div ref={result} className="cmx-anchor">{preview && <section className="cmx-box cmx-plan">
+      <div className="cmx-row"><h3>{preview.currency} {fmt(preview.daily)} / 天</h3>
+        <span className="cmx-tag">起始出价 {fmt(preview.bid)}</span></div>
+      <small>{d.price} × {d.target_acos_pct}% × {d.conversion_pct}% = {Number(preview.raw_bid.toPrecision(6))}，按货币最小单位向下取整。预算余数归自动投放。</small>
+      <div className="cmx-split-bar" aria-hidden>{preview.campaigns.map(c=><span key={c.name} style={{flex:c.allocation}}/>)}</div>
+      <div className="cmx-campaigns">{preview.orders.map((o,i)=><button className="cmx-campaign" key={o.id} disabled={!!busy}
+        aria-pressed={order?.id===o.id} onClick={()=>pick(o)}>
+        <span>{names[i]} · {o.payload.params.allocation}%</span>
+        <strong>{fmt(o.payload.params.budget)}</strong>
+        <span>{stateName(o.status)} <ChevronRight size={14}/></span>
+      </button>)}</div>
+      <small>选择活动查看关键词、执行通道和确认条件。预览在 15 分钟后过期。</small>
+    </section>}</div>
+    <div ref={review} className="cmx-anchor">
+      {order && <OrderReview key={order.id} order={order} busy={!!busy}
+        canSubmit={!!preview?.orders.some(o=>o.id===order.id)} submitLabel="确认创建暂停活动"
+        onSubmit={s=>void act("submit",s)} onReconcile={(s,n)=>void act("reconcile",s,n)}>
+        <dl className="cmx-kv">
+          <div><dt>店铺与商品</dt><dd>{order.payload.draft.sid} · {order.payload.site} · {order.payload.params.sku}</dd></div>
+          <div><dt>投放</dt><dd>{order.payload.params.match} · 暂停</dd></div>
+          <div><dt>日预算 / 竞价</dt><dd>{fmt(order.payload.params.budget)} / {fmt(order.payload.params.bid)}</dd></div>
+          <div><dt>关键词</dt><dd>{order.payload.params.keywords.join(" · ") || "自动匹配"}</dd></div>
+        </dl>
+      </OrderReview>}
+    </div>
+    {history.length>0 && <section className="cmx-box"><div className="cmx-row"><h3>活动工单</h3>
+      <button className="dsx-btn sm cmx-refresh" disabled={!!busy} onClick={()=>setVersion(v=>v+1)}><RefreshCw size={14}/>刷新回执</button></div>
+      {history.map(o=><div className="cmx-row" key={o.id}>
+        <span className="cmx-grow">{o.payload.title} · {stateName(o.status)}</span>
+        <small>{new Date(o.created*1000).toLocaleString()}</small><button className="dsx-btn sm" disabled={!!busy} onClick={()=>pick(o)}>核对</button>
+      </div>)}
+    </section>}
+    </>}
+  </div>;
+}

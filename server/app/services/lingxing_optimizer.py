@@ -20,11 +20,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import json
+import math
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.core import hub_settings as _hs
+from app.services.commerce.ad_policy import get_opt_run as get_opt_run
 from app.services import lingxing_data as _data
 from app.services import lingxing_service as _gw
 
@@ -72,36 +74,58 @@ def _metrics(b: Dict[str, float]) -> Dict[str, Any]:
 
 async def _agg(sid: int, dataset: str, key_fn: Callable[[Dict[str, Any]], Any],
                capture: Tuple[str, ...],
-               on_day: Optional[Callable[[], None]] = None) -> Dict[Any, Dict[str, Any]]:
+               on_day: Optional[Callable[[], None]] = None, *, strict=False) -> Dict[Any, Dict[str, Any]]:
     """Sum a per-day report over the window, bucketed by key_fn; capture static fields."""
     out: Dict[Any, Dict[str, Any]] = {}
     for day in _window_dates():
         if on_day:
             on_day()
-        try:
-            rep = await _data.fetch_dataset(dataset, {"sid": sid, "report_date": day, "length": 300}, ttl=_REPORT_TTL_S)
-        except _gw.LingXingError:
-            continue
-        for r in (rep.get("rows") or []):
-            k = key_fn(r)
-            if k is None:
-                continue
-            b = out.get(k)
-            if b is None:
-                b = {"_b": _bucket()}
-                for c in capture:
-                    b[c] = r.get(c)
-                out[k] = b
-            _add(b["_b"], r)
+        entities = set()
+        for offset in range(0, 30000, 300):
+            try:
+                params = {"sid": sid, "report_date": day, "length": 300, "offset": offset}
+                rep = await _data.fetch_dataset(dataset, params, ttl=_REPORT_TTL_S)
+            except _gw.LingXingError:
+                if strict:
+                    raise
+                break
+            rows = rep.get("rows")
+            if not isinstance(rows, list):
+                raise _gw.LingXingError("广告报表未返回行列表")
+            for r in rows:
+                k = key_fn(r)
+                if strict and dataset != "sp_search_term_report":
+                    if k is None or k in entities:
+                        raise _gw.LingXingError("广告报表对象编号重复或缺失，暂停对账")
+                    entities.add(k)
+                    for field in ("cost", "sales", "orders", "clicks"):
+                        num = float(r[field])
+                        if not math.isfinite(num) or num < 0 or (field in {"orders", "clicks"} and not num.is_integer()):
+                            raise _gw.LingXingError("广告报表数值不完整")
+                if k is None:
+                    continue
+                b = out.get(k)
+                if b is None:
+                    b = {"_b": _bucket()}
+                    for c in capture:
+                        b[c] = r.get(c)
+                    out[k] = b
+                _add(b["_b"], r)
+            if len(rows) < 300:
+                break
+        else:
+            raise _gw.LingXingError("单日报表超过可核对上限")
     return out
 
 
-async def _bid_map(sid: int) -> Dict[str, Dict[str, Any]]:
+async def _bid_map(sid: int, *, strict=False) -> Dict[str, Dict[str, Any]]:
     m: Dict[str, Dict[str, Any]] = {}
-    for offset in range(0, 3000, 300):
+    for offset in range(0, 30000, 300):
         try:
             res = await _data.fetch_dataset("sp_keywords", {"sid": sid, "length": 300, "offset": offset}, force=True)
         except _gw.LingXingError:
+            if strict:
+                raise
             break
         rows = res.get("rows") or []
         for k in rows:
@@ -111,15 +135,21 @@ async def _bid_map(sid: int) -> Dict[str, Dict[str, Any]]:
     return m
 
 
-async def _campaign_budgets(sid: int) -> Dict[str, Dict[str, Any]]:
+async def _campaign_budgets(sid: int, *, strict=False) -> Dict[str, Dict[str, Any]]:
     m: Dict[str, Dict[str, Any]] = {}
-    try:
-        res = await _data.fetch_dataset("sp_campaigns", {"sid": sid, "length": 300}, force=True)
-        for c in (res.get("rows") or []):
+    for offset in range(0, 30000, 300):
+        try:
+            res = await _data.fetch_dataset("sp_campaigns", {"sid": sid, "length": 300, "offset": offset}, force=True)
+        except _gw.LingXingError:
+            if strict:
+                raise
+            break
+        rows = res.get("rows") or []
+        for c in rows:
             m[str(c.get("campaign_id"))] = {"daily_budget": _f(c.get("daily_budget")),
                                             "state": c.get("state"), "name": c.get("name")}
-    except _gw.LingXingError:
-        logger.debug("res = await _data.fetch_dataset 失败（旁路，已忽略）", exc_info=True)
+        if len(rows) < 300:
+            break
     return m
 
 
@@ -198,34 +228,18 @@ async def _recent_touched(sid: int) -> set:
     """target_ids touched by executed/rolled_back tickets within the cooldown."""
     from app.services import lingxing_operate as _op
     days = int(_cfg().get("lingxing_cooldown_days") or 7)
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    touched = set()
-    for t in _op.list_tickets(200):
-        if t.get("status") not in ("executed", "rolled_back"):
-            continue
-        intent = t.get("intent") or {}
-        if str(intent.get("sid")) != str(sid):
-            continue
-        try:
-            if datetime.fromisoformat(t.get("created_at")) < cutoff:
-                continue
-        except Exception:
-            logger.debug("if datetime.fromisoformat 失败（旁路，已忽略）", exc_info=True)
-        tid = intent.get("target_id") or intent.get("keyword_text")
-        if tid:
-            touched.add(str(tid))
-    return touched
+    return set(_op._recently_touched_sync(sid, days))
 
 
 async def run_store(sid: int,
-                    progress: Optional[Callable[[str, int, int], None]] = None) -> Dict[str, Any]:
+                    progress: Optional[Callable[[str, int, int], None]] = None, *, strict=False) -> Dict[str, Any]:
     c = _cfg()
     factor = _f(c.get("lingxing_target_acos_factor")) or 0.7
     neg_clicks = int(c.get("lingxing_neg_min_clicks") or 15)
     bid_clicks = int(c.get("lingxing_bid_min_clicks") or 15)
     scale_orders = int(c.get("lingxing_scale_min_orders") or 3)
     harvest_orders = int(c.get("lingxing_harvest_min_orders") or 3)
-    step = (_f(c.get("lingxing_bid_step_pct")) or 15) / 100.0
+    step = min(15., max(0., _f(c.get("lingxing_bid_step_pct")) or 15)) / 100.0
     floor = _f(c.get("lingxing_bid_floor")) or 0.02
     win = int(c.get("lingxing_opt_window_days") or 30)
 
@@ -284,7 +298,7 @@ async def run_store(sid: int,
     st = await _agg(sid, "sp_search_term_report",
                     lambda r: (str(r.get("campaign_id")), str(r.get("query") or "")) if r.get("query") else None,
                     capture=("query", "campaign_id", "ad_group_id", "match_type"),
-                    on_day=lambda: tick("聚合搜索词报表"))
+                    on_day=lambda: tick("聚合搜索词报表"), strict=strict)
     for (cid, q), b in st.items():
         m = _metrics(b["_b"])
         if m["clicks"] >= neg_clicks and m["orders"] == 0 and sig_ok(q):
@@ -312,8 +326,8 @@ async def run_store(sid: int,
     # ---- 降bid / 加bid：keyword report + live bids ----
     kr = await _agg(sid, "sp_keyword_report", lambda r: str(r.get("keyword_id")) if r.get("keyword_id") else None,
                     capture=("keyword_id", "keyword_text", "match_type", "campaign_id"),
-                    on_day=lambda: tick("聚合关键词报表"))
-    bids = await _bid_map(sid) if kr else {}
+                    on_day=lambda: tick("聚合关键词报表"), strict=strict)
+    bids = await _bid_map(sid, strict=strict) if kr else {}
     tick("读取当前竞价")
     for kid, b in kr.items():
         m = _metrics(b["_b"])
@@ -325,13 +339,13 @@ async def run_store(sid: int,
         # 降bid: high ACOS or high-spend-no-convert
         if m["acos"] is not None and m["acos"] > T and cur:
             ideal = (m["rpc"] or 0) * T
-            new_bid = max(floor, min(ideal, cur * (1 - step)))
+            new_bid = max(floor, ideal, math.ceil(cur * (1 - step) * 100 - 1e-9) / 100)
             if new_bid < cur * 0.98:
                 cands.append(_bid_cand("降bid", sid, kid, name, cur, round(new_bid, 2), m, T, B,
                     f"ACOS {m['acos']:.0%} > 目标 {T:.0%}（{m['clicks']}点击≥{bid_clicks}）→ 降bid至 RPC×目标，单步≤{int(step*100)}%",
                     f"高ACOS控本：{cur}→{round(new_bid,2)}"))
         elif m["orders"] == 0 and cur:  # spent enough, no order
-            new_bid = max(floor, cur * (1 - step))
+            new_bid = max(floor, math.ceil(cur * (1 - step) * 100 - 1e-9) / 100)
             if new_bid < cur * 0.98:
                 cands.append(_bid_cand("降bid", sid, kid, name, cur, round(new_bid, 2), m, T, B,
                     f"{m['clicks']}点击 0单（花费{m['spend']}）→ 降bid {int(step*100)}%",
@@ -339,7 +353,7 @@ async def run_store(sid: int,
         # 加bid: winner below target
         elif m["orders"] >= scale_orders and m["acos"] is not None and m["acos"] <= 0.8 * T and cur:
             ideal = (m["rpc"] or 0) * T
-            new_bid = min(cur * (1 + step), ideal)
+            new_bid = min(math.floor(cur * (1 + step) * 100 + 1e-9) / 100, ideal)
             if new_bid > cur * 1.02:
                 cands.append(_bid_cand("加bid", sid, kid, name, cur, round(new_bid, 2), m, T, B,
                     f"ACOS {m['acos']:.0%} ≤ 0.8×目标、{m['orders']}单 → 放量 +≤{int(step*100)}%（不超 RPC×目标）",
@@ -348,8 +362,8 @@ async def run_store(sid: int,
     # ---- 加预算：campaign report + budgets ----
     cr = await _agg(sid, "sp_campaign_report", lambda r: str(r.get("campaign_id")) if r.get("campaign_id") else None,
                     capture=("campaign_id",),
-                    on_day=lambda: tick("聚合活动报表"))
-    budgets = await _campaign_budgets(sid) if cr else {}
+                    on_day=lambda: tick("聚合活动报表"), strict=strict)
+    budgets = await _campaign_budgets(sid, strict=strict) if cr else {}
     tick("读取活动预算")
     for cid, b in cr.items():
         m = _metrics(b["_b"])
@@ -358,7 +372,26 @@ async def run_store(sid: int,
         if not bud or not sig_ok(cid):
             continue
         avg_daily = m["spend"] / max(1, win)
-        if avg_daily >= 0.85 * bud and m["acos"] is not None and m["acos"] <= tgt(cid):
+        if (avg_daily >= .85 * bud and m["clicks"] >= max(15, bid_clicks) and
+                (m["orders"] == 0 or (m["acos"] is not None and m["acos"] > tgt(cid)))):
+            new_bud = math.ceil(bud * (1 - step) * 100 - 1e-9) / 100
+            if new_bud <= 0 or new_bud >= bud:
+                continue
+            cands.append({
+                "lever": "降预算", "op_type": "campaign_budget", "sid": sid,
+                "target_name": info.get("name") or cid, "metrics": m,
+                "opt_target": tgt(cid), "opt_breakeven": brk(cid),
+                "current": {"daily_budget": bud}, "proposed": {"daily_budget": new_bud},
+                "change_pct": round((new_bud/bud - 1)*100, 1),
+                "rule": f"日均花费 {avg_daily:.1f} 达到预算的 85%，零单或 ACOS 超标，建议降低预算",
+                "significance": f"{m['clicks']} 点击 · {m['orders']} 单",
+                "rationale": f"活动接近花完日预算且转化未达标。日预算 {bud} → {new_bud}",
+                "payload": {"op_type": "campaign_budget", "sid": sid, "target_id": cid,
+                            "target_name": info.get("name") or cid, "new_value": new_bud,
+                            "rationale": "高消耗且转化未达标，降低日预算"},
+            })
+        elif (avg_daily >= 0.85 * bud and m["orders"] >= max(3, scale_orders)
+              and m["acos"] is not None and m["acos"] <= tgt(cid)):
             new_bud = round(bud * (1 + step), 2)
             cands.append({
                 "lever": "加预算", "op_type": "campaign_budget", "sid": sid,
@@ -382,7 +415,7 @@ async def run_store(sid: int,
                                     "target_acos": round(cc.get("opt_target", target) or target, 4),
                                     "breakeven_acos": cc.get("opt_breakeven", breakeven)}
 
-    order = {"否词": 0, "收割": 1, "降bid": 2, "加bid": 3, "加预算": 4}
+    order = {"否词": 0, "收割": 1, "降bid": 2, "加bid": 3, "加预算": 4, "降预算": 5}
     cands.sort(key=lambda c: (order.get(c["lever"], 9), -(c["metrics"].get("spend") or 0)))
     return {
         "sid": sid, "window_days": win, "margin": margin, "target_acos": target,
@@ -393,6 +426,9 @@ async def run_store(sid: int,
 
 # --- background runs (persisted, with progress) ------------------------------
 def _save_opt_run(run: Dict[str, Any]) -> None:
+    for candidate in (run.get("result") or {}).get("candidates", []):
+        if candidate.get("payload"):
+            candidate["payload"].setdefault("opt", {})["run_id"] = run["id"]
     conn = _gw.connect()
     try:
         conn.execute(
@@ -425,24 +461,6 @@ def list_opt_runs(sid: Optional[int] = None, limit: int = 20) -> List[Dict[str, 
         return [dict(zip(cols, r)) for r in cur.fetchall()]
     finally:
         conn.close()
-
-
-def get_opt_run(run_id: str) -> Optional[Dict[str, Any]]:
-    conn = _gw.connect()
-    try:
-        cur = conn.execute("SELECT * FROM lingxing_optimizer_runs WHERE id=?", (run_id,))
-        row = cur.fetchone()
-        if not row:
-            return None
-        cols = [c[0] for c in cur.description]
-        d = dict(zip(cols, row))
-    finally:
-        conn.close()
-    try:
-        d["result"] = json.loads(d.pop("result_json") or "null")
-    except Exception:
-        d["result"] = None
-    return d
 
 
 def start_background_run(sid: int) -> Dict[str, Any]:

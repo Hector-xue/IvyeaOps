@@ -935,8 +935,7 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
                    notes=([] if scope else ["没有限定店铺范围，这次只列候选、不自动建工单。要自动建，到 系统配置 → 领星 → 高级设置 填店铺范围。"])
                    + ([f"{len(errors)} 处失败：{errors[0]}"] if errors else []),
                    tables=[{"title": "反过来，这些词出单好，可以加成精准词", "columns": ["店铺", "搜索词", "订单", "ACOS", "建议竞价"], "rows": harvest}] if harvest else [])
-    if tickets and mode_of("neg_cleanup") == "normal":
-        _spawn(_auto_confirm(tickets), "auto-confirm-neg")
+    # 否词不属于有数据回查的数值规则，正常模式也只建待确认工单。
     return m.finish(rep, ctx.prev, muted, limit=60)
 
 
@@ -946,31 +945,8 @@ def run_neg_cleanup(trigger: str = "scheduled") -> Dict[str, Any]:
 
 
 async def _auto_confirm(tids: List[str], timeout_s: int = 600) -> Dict[str, Any]:
-    """等工单过完护栏 + 复核，再以「自动化」身份确认。领星档位不是「自主执行」时确认会被挡，
-    工单原样留在「等你确认」——这正是要的行为。"""
-    from app.services import lingxing_operate as op
-    deadline = time.time() + timeout_s
-    left = list(tids)
-    confirmed, blocked = 0, ""
-    while left and time.time() < deadline:
-        await asyncio.sleep(10)
-        for tid in list(left):
-            t = op.get_ticket(tid) or {}
-            st = t.get("status")
-            if st == "reviewing":
-                continue
-            left.remove(tid)
-            if st != "awaiting_human":
-                continue
-            try:
-                await op.confirm_ticket(tid, decided_by="automation:neg_cleanup")
-                confirmed += 1
-            except Exception as exc:  # noqa: BLE001
-                blocked = str(exc)[:200]
-                left.clear()   # 档位挡住了：后面的也一样，不再逐个撞
-                break
-    invalidate()
-    logger.info("否词自动确认 %d 张%s", confirmed, f"，被挡：{blocked}" if blocked else "")
+    """旧版排队中的否词确认调用按逐项确认处理。"""
+    confirmed, blocked = 0, "否词需要逐项确认"
     return {"confirmed": confirmed, "blocked": blocked}
 
 
