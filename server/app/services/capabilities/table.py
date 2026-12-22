@@ -39,6 +39,7 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "schedules": ("定时任务", "agents", "/automation"),
     "hub_settings": ("系统配置", "admin", "/settings"),
     "data_sources": ("数据源", "admin", "/settings"),
+    "digital": ("数字员工", "admin", "/bots?tab=employees"),
     "desk": ("电脑节点", "admin", "/hub-settings#desk"),
     "lingxing": ("领星", "admin", "/store"),
     "cockpit": ("经营驾驶舱", "admin", "/store"),
@@ -260,6 +261,11 @@ POST /api/settings/autodetect | settings.autodetect | R0 | 探测本机集成 | 
 GET /api/settings/ai-log | settings.ai_log | R0 | AI 调用记录 | 最近的 AI 调用由谁应答
 GET /api/settings/health | settings.health | R0 | 集成健康 | 各服务的连通情况
 GET /api/data-sources | data_sources.list | R0 | 数据源列表 | 自定义数据源（已脱敏）
+GET /api/digital | digital.overview | R0 | 数字员工 | 四个运营分身、最近检查和可用的选品报告
+POST /api/digital/team | digital.install | R4 | 启用数字员工 | 安装四位员工并开始每日检查，只能本人操作
+POST /api/digital/check | digital.check | R2 | 立即检查 | 使用本地记录重新检查并清理超过保留期的缓存
+POST /api/digital/launch | digital.launch | R4 | 新品上市 | 由本人选择复用报告或确认预计费用，创建新品工作单
+POST /api/digital/launch/{mid} | digital.decide | R4 | 新品关键确认 | 原创建人选择规格、标记备货、核对回执和提议启用
 GET /api/desk | desk.overview | R0 | 电脑节点 | 连着的电脑（在线 / 锁屏 / 驱动）、最近的桌面任务、等你确认的步骤
 POST /api/desk/nodes | desk.add_node | R4 | 添加电脑 | 签发一台电脑的节点令牌（能让那台电脑领桌面任务），只能由人操作
 DELETE /api/desk/nodes/{node_id} | desk.revoke_node | R2 | 移除电脑 | 吊销一台电脑的节点令牌，它之后领不到任务

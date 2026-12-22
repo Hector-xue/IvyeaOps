@@ -75,7 +75,7 @@ def _site(row):
     return "UK" if code == "GB" else code
 
 
-def options(pid):
+def options(pid, order_id=""):
     row = projects.get_project(pid)
     site = _site(row)
     status = channels.amazon()
@@ -93,7 +93,7 @@ def options(pid):
             "images": [{"index": i, "role": item.get("role"), "url": item.get("final_url"),
                         "ready": bool(item.get("human_reviewed") and (item.get("render_qa") or {}).get("ready"))}
                        for i, item in enumerate(_gallery(row)) if item.get("final_url")],
-            "history": ledger.recent("listing", pid)}
+            "history": ([ledger.get(order_id, "listing", pid)] if order_id else ledger.recent("listing", pid))}
 
 
 def definition(pid, sid, name, product_type):

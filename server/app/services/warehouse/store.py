@@ -92,6 +92,22 @@ def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: in
             conn.close()
 
 
+def prune_expired() -> int:
+    """每日维护。只清理超过既有保留期的压缩缓存及观测，不影响月度统计或授权。"""
+    if not db_path().exists():
+        return 0
+    now = time.time()
+    with _lock:
+        conn = _connect()
+        try:
+            n = conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now)).rowcount
+            n += conn.execute("DELETE FROM gateway_history WHERE fetched_at<?", (now-90*86400,)).rowcount
+            conn.commit()
+            return n
+        finally:
+            conn.close()
+
+
 def _month(ts: Optional[float] = None) -> str:
     return time.strftime("%Y-%m", time.localtime(ts or time.time()))
 

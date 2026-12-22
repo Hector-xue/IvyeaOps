@@ -95,6 +95,8 @@ export type CardGit = {
 export type Attachment = { name: string; kind: "video" | "doc"; text?: string; video?: string };
 
 export type MissionCard = {
+  step?: import("./digital").Phase;
+  employee?: import("./digital").EmployeeKey;
   goal_mode?: boolean;
   id: string;
   title: string;
@@ -140,6 +142,7 @@ export type MissionCard = {
 export type Progress = Record<CardStatus, number> & { total: number };
 
 export type MissionSummary = {
+  workflow?: string;
   id: string; title: string; status: MissionStatus; goal: string; progress: Progress;
   needs: number; created_at: number; updated_at: number; error: string; owner: string;
   /** 在跑的第一张卡做到哪一步（没在跑 = 空） */
@@ -151,6 +154,7 @@ export type MissionSummary = {
 };
 
 export type Mission = {
+  workflow?: import("./digital").Workflow;
   id: string;
   title: string;
   goal: string;

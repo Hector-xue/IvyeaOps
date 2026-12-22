@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, FileCheck2, Loader2, ScanSearch, Store } from "lucide-react";
 import { messageOf } from "../../../api/listing";
 import { previewPublication, productFields, publicationAction, publishOptions } from "../../../api/commerce";
@@ -37,6 +37,8 @@ function PreviewFields({ order, names }: {order: PublishOrder; names: Record<str
 }
 
 export default function PublishStep({ id, onStatus }: {id: string; onStatus: (state: string) => void}) {
+  const [params] = useSearchParams();
+  const flow = params.get("project")===id ? params.get("flow") || "" : "";
   const [options, setOptions] = useState<PublishOptions>();
   const [d, setDraft] = useState<PublishDraft>(empty);
   const [extra, setExtra] = useState("");
@@ -211,7 +213,7 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
         onCheck={checkable.has(order.status) && (order.status==="queued" || order.payload.route.channel==="sp") ? ()=>handle("check") : undefined}
         onReconcile={(s,n)=>handle("reconcile",s,n)}>
         <PreviewFields order={order} names={options.fields}/>
-        {["verified", "reconciled"].includes(order.status) && <Link className="cmx-link" to={
+        {!flow && (order.status==="verified" || !!order.receipt.manual_visibility) && <Link className="cmx-link" to={
           "/store?tab=ads&seg=launch&" + new URLSearchParams({project:id,order:order.id}).toString()}>
           核对在售状态后，测算起步广告 <ArrowRight size={15}/></Link>}
         {order.status === "verified" && order.payload.draft.intent === "edit" && order.payload.route.channel === "sp"

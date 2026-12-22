@@ -37,6 +37,7 @@ from app.routers import inbox as inbox_router
 from app.routers import preview as preview_router
 from app.routers import media as media_router
 from app.routers import bots as bots_router
+from app.routers import digital as digital_router
 from app.routers import bot_hooks as bot_hooks_router
 from app.routers import connections as connections_router
 from app.routers import mail as mail_router
@@ -471,6 +472,8 @@ async def lifespan(app: FastAPI):
         logger.warning("limit resume skipped: %s", e)
 
     from app.services.commerce import follow as _commerce, ad_sync as _ad_sync
+    from app.services.digital import launch as _launch
+    _digital_task = None if skip_bg else asyncio.create_task(_launch.loop(), name="digital-employees")
     _ad_task = None if skip_bg else asyncio.create_task(_ad_sync.loop(), name='ad-reconciliation')
     _commerce_task = None if skip_bg else asyncio.create_task(_commerce.loop(), name="commerce-readback")
 
@@ -509,7 +512,7 @@ async def lifespan(app: FastAPI):
     yield
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
-    for _task in (_ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
+    for _task in (_digital_task, _ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
                   _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
         if _task is not None:
             _task.cancel()
@@ -831,6 +834,7 @@ app.include_router(mail_router.router, prefix="/api/mail", tags=["mail"], depend
 app.include_router(automation_router.router, prefix="/api/automation", tags=["automation"],
                    dependencies=[Depends(require_module("agents"))])
 # Bot 中控台：同一道门（「智能体会话」板块）。见 ADR-0080。
+app.include_router(digital_router.router, prefix="/api/digital", tags=["bots"], dependencies=_ADMIN)
 app.include_router(bots_router.router, prefix="/api/bots", tags=["bots"], dependencies=[Depends(require_module("agents"))])
 # 不挂登录：令牌即凭据（ADR-0081）
 app.include_router(bot_hooks_router.router, prefix="/api/bot-hooks", tags=["bots"])

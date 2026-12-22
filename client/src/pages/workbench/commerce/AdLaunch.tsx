@@ -24,6 +24,7 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
   const [preview, setPreview] = useState<LaunchPreview>();
   const [order, setOrder] = useState<LaunchOrder>();
   const [imported, setImported] = useState(false);
+  const [boundShop, setBoundShop] = useState(false);
   const [words,setWords] = useState("");
   const [history,setHistory] = useState<LaunchOrder[]>([]);
   const [version,setVersion] = useState(0);
@@ -32,51 +33,77 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
   const project = params.get("project") || "";
   const oid = params.get("order") || "";
   const sid = d.sid.trim();
+  const flow = params.get("flow") || "";
+  const locked = /^m[a-f0-9]{10}$/.test(flow);
+  const fromSid = params.get("sid") || "";
   useEffect(() => {
     let ignore = false;
+    setOpts(undefined); setHistory([]); setPreview(undefined); setOrder(undefined);
+    setImported(false); setBoundShop(false); setWords(""); setError("");
     void (async () => {
-      const options = await adOptions();
       let seed: Partial<LaunchDraft> = {};
-      let issue = "";
+      let keepShop = false;
+      let issue = locked ? "未找到可核对的刊登工单，请返回新品工作单确认商品状态。" : "";
       if (project && oid) {
         try {
-          const source = (await publishOptions(project)).history.find(x => x.id === oid);
-          if (!source || !["verified","reconciled"].includes(source.status)) {
+          const source = (await publishOptions(project,oid)).history.find(x => x.id === oid);
+          if (!source || !(source.status === "verified" ||
+              (source.status === "reconciled" && source.receipt.manual_visibility))) {
             issue = "未找到可核对的刊登工单，请先确认商品状态。";
           } else {
             const {draft, site} = source.payload;
-            seed = {project, site, sid:draft.sid, sku:draft.sku, brand:draft.brand, price:draft.price || "",
-              shop:draft.shop, node_id:draft.node_id};
+            const sourceSid = draft.sid || source.receipt.manual_visibility?.sid;
+            if (locked && (!sourceSid || (fromSid && fromSid!==sourceSid) || !draft.price || !draft.brand || !draft.sku)) {
+              issue = "店铺或商品资料与工作单不一致，请回到原刊登核对。";
+            } else {
+              issue = "";
+              keepShop = locked && !draft.sid;
+              seed = {project, listing_order:locked ? oid : undefined, site, sid:sourceSid || fromSid,
+                sku:draft.sku, brand:draft.brand, price:draft.price || "", shop:draft.shop, node_id:draft.node_id};
+            }
           }
         } catch (e) { issue = messageOf(e); }
       }
       if (ignore) return;
+      if (locked && issue) { setError(issue); return; }
+      const options = await adOptions(seed.sid || fromSid,seed.listing_order);
+      if (ignore) return;
+      const saved = locked && options.history.find(v=>v.payload.draft.listing_order===oid)?.payload.draft;
+      if (saved) {
+        seed = {...saved,...seed, node_id:saved.node_id, shop:keepShop ? seed.shop : saved.shop};
+        setWords(saved.keywords.join("\n"));
+      }
+      setBoundShop(keepShop);
+      if (locked) setHistory(options.history);
       setOpts(options); setError(issue); setImported(!!seed.project);
       update(prev => {
         const id = seed.sid || prev.sid || options.markets[0]?.sid || options.scope[0] || "";
-        return {...initial, sid:id, site:options.markets.find(m=>m.sid===id)?.country || "US", ...seed};
+        return {...initial, site:options.markets.find(m=>m.sid===id)?.country || "US", ...seed, sid:id};
       });
     })().catch(e=>{if (!ignore) setError(messageOf(e));});
     return () => { ignore = true; };
-  }, [project, oid]);
+  }, [project, oid, fromSid, locked]);
+  const loaded = !!opts;
   useEffect(() => {
-    if (!sid) { setHistory([]); return; }
+    if (!loaded || !sid) { setHistory([]); return; }
     let ignore = false;
     const timer = setTimeout(() => {
-      void adOptions(sid).then(data => {
+      void adOptions(sid,locked?oid:undefined).then(data => {
         if (!ignore) {
-          setHistory(data.history);
+          setHistory(locked ? data.history.filter(row=>row.payload.draft.listing_order===oid) : data.history);
           setOpts(old=>old ? data : old);
           setOrder(old => data.history.find(x=>x.id===old?.id) || old);
         }
       }).catch(e=>{if (!ignore) setError(messageOf(e));});
     },300);
     return () => { ignore = true; clearTimeout(timer); };
-  },[sid,version]);
+  },[sid,version,locked,oid,loaded]);
   function change(v: Partial<LaunchDraft>) {
-    update(prev=>({...prev,...v}));
+    const detached = !locked && ["site","sid","sku","brand","price"].some(k=>k in v);
+    update(prev=>({...prev,...v,...(detached ? {project:undefined,listing_order:undefined} : {})}));
     setPreview(undefined); setOrder(undefined); setError("");
-    if (v.sid !== undefined) { setHistory([]); setImported(false); }
+    if (detached) setImported(false);
+    if (v.sid !== undefined) setHistory([]);
   }
   function pick(o: LaunchOrder) {
     setOrder(o);
@@ -97,11 +124,16 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
     try {
       const saved = await adAction(order.payload.draft.sid,order.id,action,confirmation,note);
       setOrder(saved);
+      if (locked && !["failed","incomplete"].includes(saved.status))
+        setHistory(rows=>[saved,...rows.filter(row=>row.id!==saved.id)]);
       setPreview(prev=>prev && {...prev,orders:prev.orders.map(o=>o.id===saved.id ? saved : o)});
     } catch (e) { setError(messageOf(e)); }
     finally { setBusy(""); setVersion(v=>v+1); }
   }
-  if (!opts) return <div className="cmx"><section className="cmx-box">{lead}{error || "读取店铺与通道…"}</section></div>;
+  if (!opts) return <div className="cmx"><section className="cmx-box">{lead}
+    {locked && <Link className="cmx-link bw-staff-back" to={"/bots/"+flow}>返回新品工作单</Link>}
+    {error || "读取店铺与通道…"}</section></div>;
+  const frozen = locked && history.length>0;
   const market = opts.markets.find(m=>m.sid === sid);
   const official = !!market && !market.reason && market.country === d.site;
   const stores = new Map<string,string>();
@@ -112,6 +144,8 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
   const values = [["price","商品售价","19.99"],["daily","每日总预算","30"],
     ["target_acos_pct","目标 ACOS / %","25"],["conversion_pct","预估转化率 / %","10"]] as const;
   return <div className="cmx cmx-launch">
+    {locked && <div className="cmx-row"><Link className="cmx-link bw-staff-back" to={"/bots/"+flow}>返回新品工作单</Link>
+      {imported && <small>已锁定原刊登的商品与店铺</small>}</div>}
     <div className="cmx-row cmx-nav">{lead}
       <div className="cmx-row cmx-refresh">
         <button className="dsx-btn sm" aria-pressed={panel==="launch"} disabled={!!busy} onClick={()=>setPanel("launch")}>
@@ -124,7 +158,7 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
       <div className="cmx-row">
         <label className="cmx-grow">店铺 SID
           <input className="cmx-ad-sid" list="cmx-stores" value={d.sid} autoComplete="off" maxLength={100}
-            disabled={!!busy} placeholder="选择店铺或输入 SID" onChange={e=>change({sid:e.target.value,shop:"",node_id:"",project:undefined,
+            disabled={!!busy || locked} placeholder="选择店铺或输入 SID" onChange={e=>change({sid:e.target.value,shop:"",node_id:"",project:undefined,listing_order:undefined,
               site:opts.markets.find(m=>m.sid===e.target.value)?.country || d.site})}/>
           <datalist id="cmx-stores">{[...stores].map(([id,name])=><option key={id} value={id}>{name}</option>)}</datalist>
         </label>
@@ -140,14 +174,15 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
       <div className="cmx-row"><Rocket size={18}/><h3>新品广告起步</h3>
         <span className="cmx-tag">{official ? "广告 API" : d.node_id ? "电脑填表" : "待连接"}</span></div>
       <p className="cmx-sub">{imported && "已带入刊登工单。"}按站点货币填写。四个活动逐项确认，创建后均保持暂停。</p>
-      <fieldset disabled={!!busy}>
+      {frozen && <small>已恢复这份工单的预算和关键词。再次预览只为尚未提交的活动生成新工单。</small>}
+      <fieldset disabled={!!busy || (locked && !imported)}>
         <div className="cmx-grid cmx-ad-fields">
-          <label>站点<select value={d.site} onChange={e=>change({site:e.target.value})}>{opts.sites.map(x=><option key={x}>{x}</option>)}</select></label>
-          <label>在售 SKU<input className="cmx-ad-sku" value={d.sku} maxLength={40} onChange={e=>change({sku:e.target.value})}/></label>
-          <label>品牌词<input className="cmx-ad-brand" value={d.brand} maxLength={80} onChange={e=>change({brand:e.target.value})}/></label>
-          {values.map(([key,label,placeholder])=><label key={key}>{label}<input className={"cmx-ad-"+key} inputMode="decimal" value={d[key]}
+          <label>站点<select disabled={locked} value={d.site} onChange={e=>change({site:e.target.value})}>{opts.sites.map(x=><option key={x}>{x}</option>)}</select></label>
+          <label>在售 SKU<input className="cmx-ad-sku" readOnly={locked} value={d.sku} maxLength={40} onChange={e=>change({sku:e.target.value})}/></label>
+          <label>品牌词<input className="cmx-ad-brand" readOnly={locked} value={d.brand} maxLength={80} onChange={e=>change({brand:e.target.value})}/></label>
+          {values.map(([key,label,placeholder])=><label key={key}>{label}<input className={"cmx-ad-"+key} inputMode="decimal" readOnly={frozen || (locked && key==="price")} value={d[key]}
             onChange={e=>change({[key]:e.target.value})} placeholder={"如 "+placeholder}/></label>)}
-          <label className="cmx-full">非品牌关键词<textarea className="cmx-ad-terms" rows={2} value={words}
+          <label className="cmx-full">非品牌关键词<textarea className="cmx-ad-terms" readOnly={frozen} rows={2} value={words}
             onChange={e=>{setWords(e.target.value);change({});}} placeholder="每行一个，或用逗号分隔。自动去重。"/></label>
         </div>
         {!official && <>
@@ -156,7 +191,7 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
           <div className="cmx-grid">
             <label>配对电脑<select value={d.node_id} onChange={e=>change({node_id:e.target.value})}>
               <option value="">仅测算</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.name} · {n.online ? "在线" : "离线"}</option>)}</select></label>
-            <label>网页显示的店铺名<input value={d.shop} onChange={e=>change({shop:e.target.value})}/></label>
+            <label>网页显示的店铺名<input readOnly={boundShop} value={d.shop} onChange={e=>change({shop:e.target.value})}/></label>
           </div>
         </>}
         <div className="cmx-row"><button className="dsx-btn primary cmx-ad-plan" onClick={()=>void calculate()}

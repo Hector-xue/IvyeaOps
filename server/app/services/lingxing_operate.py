@@ -81,12 +81,13 @@ def _j(v: Any) -> str:
     return json.dumps(v, ensure_ascii=False, default=str) if v is not None else ""
 
 
-def list_tickets(limit: int = 50) -> List[Dict[str, Any]]:
+def list_tickets(limit: int = 50, *, source: Optional[str] = None) -> List[Dict[str, Any]]:
     conn = _gw.connect()
     try:
         cur = conn.execute(
             "SELECT id,created_at,updated_at,source,status,intent_json,decided_by,error "
-            "FROM lingxing_op_ticket ORDER BY created_at DESC LIMIT ?", (int(limit),))
+            "FROM lingxing_op_ticket " + ("WHERE source=? " if source is not None else "") +
+            "ORDER BY created_at DESC LIMIT ?", (source, int(limit)) if source is not None else (int(limit),))
         cols = [c[0] for c in cur.description]
         out = []
         for r in cur.fetchall():

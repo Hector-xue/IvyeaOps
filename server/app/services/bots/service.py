@@ -39,10 +39,12 @@ def _owns(m: dict[str, Any], principal: dict[str, Any]) -> bool:
     return principal.get("role") == "admin" or _who(m.get("owner") or {}) == _who(principal)
 
 
-def _get(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
+def _get(mid: str, principal: dict[str, Any], *, readonly: bool = False) -> dict[str, Any]:
     m = store.load(mid)
     if m is None or not _owns(m, principal):
         raise ServiceError(status_code=404, detail="没有这个工作单")
+    if m.get("workflow") and not readonly:
+        raise ServiceError(409, "新品工作单请使用专用步骤。通用改卡、跳过、代批准或转派均不可用")
     return m
 
 
@@ -68,6 +70,8 @@ async def _upd(mid: str, fn) -> dict[str, Any]:
 
 def _now_line(m: dict[str, Any]) -> str:
     """侧栏 / 总览上工作单的「此刻」一行：在跑的第一张卡做到哪一步；没在跑就是空。"""
+    if m.get("workflow"):
+        return m["workflow"].get("message", "")[:100]
     live = scheduler.live(m["id"])
     for c in m.get("cards", []):
         if c["status"] not in ("running", "review"):
@@ -83,6 +87,7 @@ def _now_line(m: dict[str, Any]) -> str:
 def summary(m: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": m["id"], "title": m["title"], "status": m["status"], "goal": m["goal"][:200],
+        "workflow": (m.get("workflow") or {}).get("kind", ""),
         "progress": progress(m), "needs": len(waiting_on_you(m)) + (1 if m.get("needs") else 0),
         "created_at": m["created_at"], "updated_at": m["updated_at"], "error": m.get("error") or "",
         "owner": _who(m.get("owner") or {}), "now": _now_line(m),
@@ -95,7 +100,7 @@ def view(m: dict[str, Any]) -> dict[str, Any]:
     out = dict(m)
     out["owner"] = _who(m.get("owner") or {})
     out["progress"] = progress(m)
-    out["estimate"] = estimate_runs(m["cards"])
+    out["estimate"] = 0 if m.get("workflow") else estimate_runs(m["cards"])
     out["live"] = scheduler.live(m["id"])
     out["looping"] = scheduler.is_looping(m["id"])
     out["seq"] = store.last_seq(m["id"])
@@ -293,7 +298,7 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
     if len(goal) < 4:
         raise ServiceError(status_code=400, detail="目标写具体一点（至少一句话）")
     active = [m for m in store.all_missions() if _owns(m, principal) and _who(m["owner"]) == _who(principal)
-              and m["status"] in MISSION_ACTIVE | {"planning"}]
+              and not m.get("workflow") and m["status"] in MISSION_ACTIVE | {"planning"}]
     if len(active) >= MAX_ACTIVE_PER_USER:
         raise ServiceError(status_code=409, detail=f"你已经有 {len(active)} 个工作单在跑了，等它们做完或暂停一个再开新的")
     mats = _attachments(attachments or [], principal)
@@ -330,11 +335,11 @@ async def replan(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
 
 
 def get(mid: str, principal: dict[str, Any]) -> dict[str, Any]:
-    return view(_get(mid, principal))
+    return view(_get(mid, principal, readonly=True))
 
 
 async def events(mid: str, principal: dict[str, Any], after: int, wait: float, card: str = "") -> dict[str, Any]:
-    _get(mid, principal)
+    _get(mid, principal, readonly=True)
     evs = store.events(mid, after=after, card=card)
     if not evs and wait > 0:
         await scheduler.wait_change(mid, min(wait, 25.0))

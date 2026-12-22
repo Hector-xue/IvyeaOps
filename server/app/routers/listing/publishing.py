@@ -18,8 +18,8 @@ class Confirm(BaseModel):
 
 
 @router.get("")
-def options(project_id: str):
-    return service.options(project_id)
+def options(project_id: str, order_id: str = ""):
+    return service.options(project_id, order_id)
 
 
 @router.get("/fields")

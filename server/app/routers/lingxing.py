@@ -272,8 +272,8 @@ class RuleSettings(BaseModel):
 
 
 @router.get("/ads/start")
-def launch_options(sid: str = ""):
-    return startup.options(sid)
+def launch_options(sid: str = "", listing_order: str = ""):
+    return startup.options(sid, listing_order)
 
 
 @router.post("/ads/start/preview")

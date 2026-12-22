@@ -1,3 +1,4 @@
+import { flowListing } from "./mockDigital";
 import type { PublishDraft, PublishOrder } from "../src/api/commerce";
 
 let order: PublishOrder | undefined;
@@ -10,7 +11,7 @@ export function mockCommerce(path: string, d: PublishDraft) {
       description:"Protect accessories during travel.",keywords:"travel organizer",gtin_type:"upc",gtin:"036000291452",product_type:"TRAVEL_CASE"},
     nodes:[{id:"n1",name:"办公室电脑",online:true}], origin_ready:true,
     markets:desktop ? [] : [{sid:"7",name:"West",country:"US",seller_id:"ASELLER",marketplace_id:"ATVPDKIKX0DER",reason:""}],
-    titles:["Hard Shell 8L Travel Organizer"],bullets_b:["Travel with a compact case"],images:[], history:order?[order]:[],
+    titles:["Hard Shell 8L Travel Organizer"],bullets_b:["Travel with a compact case"],images:[], history:flowListing()?[flowListing()]:order?[order]:[],
   };
   if (path.endsWith("/fields")) return {version:1,required:["brand"],fields:[{key:"brand",label:"品牌",required:true,options:[],parts:["value"]}]};
   if (path.endsWith("/preview")) {
@@ -33,11 +34,13 @@ export function mockCommerce(path: string, d: PublishDraft) {
 
 import type { LaunchDraft, LaunchOrder, LaunchCampaign } from "../src/api/commerce";
 let campaigns: LaunchOrder[] = [];
-export function mockAds(path: string, d: LaunchDraft) {
+export function mockAds(path: string, d: LaunchDraft, params?: {sid?:string; listing_order?:string}) {
   const now = Date.now()/1000;
   if (path.endsWith("/start")) return {
     scope:["7"], sites:["US","UK","CA"], active:true, nodes:[],
-    markets:[{sid:"7",name:"West",country:"US",ads_profile_id:"102",reason:""}], history:campaigns,
+    markets:[{sid:"7",name:"West",country:"US",ads_profile_id:"102",reason:""}],
+    history:campaigns.filter(o=>o.payload.draft.sid===params?.sid &&
+      (!params?.listing_order || (o.payload.draft.listing_order===params.listing_order && o.status==="paused"))),
   };
   if (path.endsWith("/preview")) {
     const bid = Number(d.price)*Number(d.target_acos_pct)*Number(d.conversion_pct)/10000;
@@ -45,7 +48,9 @@ export function mockAds(path: string, d: LaunchDraft) {
       name:d.sku+" · SP · "+name,sku:d.sku,allocation:40-10*i,budget:Number(d.daily)*(.4-.1*i),
       keywords:i===0?[]:i===3?[d.brand]:d.keywords,match:i===0?"AUTO":i===2?"PHRASE":"EXACT",state:"PAUSED",bid,
     }));
-    campaigns = items.map((c,i)=>({id:"ad-"+i,status:"preview",actor:"admin",created:now,expires:now+900,receipt:{},
+    campaigns = items.map((c,i)=>(d.listing_order && campaigns.find(o=>o.status==="paused" &&
+      o.payload.draft.listing_order===d.listing_order && o.payload.params.allocation===c.allocation)) ||
+      ({id:"ad-"+i,status:"preview",actor:"admin",created:now,expires:now+900,receipt:{},
       payload:{title:c.name,site:d.site,confirm_text:d.sku, draft:d,blockers:[],params:c,
         route:{channel:"ads",label:"亚马逊广告 API",skipped:[]},target:{sid:d.sid,ads_profile_id:"102",marketplace_id:"ATVPDKIKX0DER"}}}));
     return {currency:"USD",daily:Number(d.daily),bid,raw_bid:bid,orders:campaigns,campaigns:items};

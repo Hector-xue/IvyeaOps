@@ -1,6 +1,7 @@
 // Listing 工作台 Shell：项目栏 + 五步流程导航 + 各步内容。
 // 全面重做版：长任务后台化（SSE 进度 + 刷新恢复）、自动保存、toast 通知、
 // 每个动作独立 busy —— 详见 useListingProject。
+import { Link, useSearchParams } from "react-router-dom";
 import Icon from "../../../components/Icon";
 import { Card, CopyCode, EmptyState, MetaItem, PageHeader } from "../../../components/ds";
 import { useMemo, useState } from "react";
@@ -38,6 +39,8 @@ function WorkbenchInner() {
   const notify = useToast();
   const state = useListingProject(notify);
   const admin = useAuth().role === "admin";
+  const [params] = useSearchParams();
+  const flow = params.get("flow") || "";
   const [step, setStep] = useState<StepKey>(() => admin && new URLSearchParams(window.location.search).get("step") === "publish" ? "publish" : "product");
   const [published, setPublished] = useState<Record<string,string>>({});
   const publishState = published[state.activeId || ""] || "";
@@ -103,6 +106,7 @@ function WorkbenchInner() {
         />
 
         <div className="listing-main">
+          {admin && /^m[a-f0-9]{10}$/.test(flow) && <Link className="cmx-link bw-staff-back" to={"/bots/"+flow}>返回新品工作单</Link>}
           {!activeId ? (
             <Card>
               <EmptyState icon="listing" title="开始一个 Listing 项目"

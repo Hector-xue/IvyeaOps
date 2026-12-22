@@ -30,6 +30,7 @@ interface Issue {severity: string; message: string; code: string}
 export interface CommerceOrder<P extends CommercePayload> {
   id: string; status: string; actor: string; created: number; expires: number; payload: P;
   receipt: {
+    manual_visibility?: {sid:string; asin:string};
     submission_id?: string; task_id?: string; error?: string; issues?: Issue[]; live_issues?: Issue[];
     summary?: {asin?: string; status?: string[]}; unverified_fields?: string[]; note?: string;
     receipts?: {resource: string; index: number; id: string}[];
@@ -43,7 +44,8 @@ export interface PublishPayload extends CommercePayload {
 export type PublishOrder = CommerceOrder<PublishPayload>;
 
 const publishUrl = (id: string) => "/listing/projects/" + encodeURIComponent(id) + "/publish";
-export const publishOptions = async (id: string): Promise<PublishOptions> => (await api.get(publishUrl(id))).data;
+export const publishOptions = async (id: string, order_id?: string): Promise<PublishOptions> =>
+  (await api.get(publishUrl(id),{params:{order_id}})).data;
 export const productFields = async (id: string, params: {sid: string; name: string; product_type: string}): Promise<ProductFields> =>
   (await api.get(publishUrl(id) + "/fields", { params, timeout: 200000 })).data;
 export const previewPublication = async (id: string, draft: PublishDraft): Promise<PublishOrder> =>
@@ -55,7 +57,7 @@ export const publicationAction = async (id: string, oid: string, action: "submit
 export interface LaunchDraft {
   sid: string; site: string; shop: string; node_id: string; sku: string; brand: string;
   price: string; daily: string; target_acos_pct: string; conversion_pct: string; keywords: string[];
-  project?: string;
+  project?: string; listing_order?: string;
 }
 export interface LaunchCampaign {
   name: string; sku: string; bid: number; budget: number; match: "AUTO" | "PHRASE" | "EXACT";
@@ -85,7 +87,8 @@ export interface AdWeekly {
 }
 const launchUrl = "/lingxing/ads/start";
 const ruleUrl = (sid: string) => "/lingxing/ads/rules/" + encodeURIComponent(sid);
-export const adOptions = async (sid = ""): Promise<AdOptions> => (await api.get(launchUrl, {params:{sid}})).data;
+export const adOptions = async (sid = "", listing_order?: string): Promise<AdOptions> =>
+  (await api.get(launchUrl, {params:{sid,listing_order}})).data;
 export const adPreview = async (draft: LaunchDraft): Promise<LaunchPreview> =>
   (await api.post(launchUrl + "/preview", draft, {timeout: 60000})).data;
 export const adAction = async (sid: string, oid: string, action: "submit" | "reconcile", confirmation: string,

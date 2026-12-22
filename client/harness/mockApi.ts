@@ -1,3 +1,4 @@
+import { digitalMock } from "./mockDigital";
 import { mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
 import { deskMock } from "./mockDesk";
@@ -2709,8 +2710,9 @@ export function installMockApi(): void {
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
     const post = String((config as any).method).toLowerCase() === "post";
     return {
-      data: full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
-        : full.startsWith("/lingxing/ads/") ? mockAds(full,body)
+      data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
+        : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
+        : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
         : /^\/(data-sources\/(gateway|members)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params)
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
@@ -2836,6 +2838,7 @@ export function installMockApi(): void {
       return { data: botsExtraMock(full, String((config as any).method || "get").toLowerCase(), body),
                status: 200, statusText: "OK", headers: {}, config } as never;
     }
+    if (full.startsWith("/bots/missions/m0123456789")) return reply(config);
     if (full.startsWith("/bots/")) {
       // Bot 中控台：有状态的假后端（harness/mockBots.ts）
       let body: any = {};

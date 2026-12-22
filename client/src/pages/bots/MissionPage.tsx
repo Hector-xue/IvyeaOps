@@ -17,6 +17,7 @@ import {
   addCard, deleteMission, missionAction, missionFollowup,
   type Mission, type MissionAction, type MissionEvent,
 } from "../../api/bots";
+import LaunchMission from "./LaunchMission";
 import Board from "./Board";
 import CardDrawer from "./CardDrawer";
 import CardTurn from "./flow/CardTurn";
@@ -189,6 +190,7 @@ export default function MissionPage() {
     );
   }
 
+  if (mission.workflow) return <LaunchMission key={mission.id} mission={mission} flow={mission.workflow} reload={reload} />;
   const st = MISSION_STATUS[mission.status];
   const p = mission.progress;
   const settled = (p.done || 0) + (p.skipped || 0) + (p.failed || 0);

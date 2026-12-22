@@ -91,7 +91,7 @@ def save(kind, scope, actor, subject, payload, ready, *, ttl=900):
     return get(oid, kind, scope)
 
 
-def claim(oid, kind, scope, actor, confirmation):
+def claim(oid, kind, scope, actor, confirmation, *, guard=None):
     now = time.time()
     with db(True) as c:
         order = unpack(c.execute("SELECT * FROM orders WHERE id=? AND kind=? AND scope=?", (oid, kind, scope)).fetchone())
@@ -101,6 +101,8 @@ def claim(oid, kind, scope, actor, confirmation):
             raise ServiceError(400, "请输入本次预览显示的确认文字")
         if order["status"] != "preview":
             raise ServiceError(409, "工单已处理、已过期或校验未通过，请先查回执")
+        if guard:
+            guard(c, order)
         conflict = c.execute("SELECT id FROM orders WHERE kind=? AND subject=? "
                              "AND status IN ('sending','queued','uncertain','accepted','processing','partial','paused') AND id<>?",
                              (kind, order["subject"], oid)).fetchone()

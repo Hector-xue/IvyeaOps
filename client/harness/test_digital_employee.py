@@ -79,7 +79,7 @@ class Page:
 
 
 @pytest.fixture(scope="module")
-def page(tmp_path_factory):
+def capture_dir(tmp_path_factory):
     if not shutil.which("google-chrome"):
         pytest.skip("需要本机 Chrome")
     try:
@@ -87,8 +87,13 @@ def page(tmp_path_factory):
             assert "Ivyea · 验证台" in r.read().decode()
     except OSError:
         pytest.skip("先启动本机验证台")
-    folder = tmp_path_factory.mktemp("employee")
-    profile = folder / "profile"
+    return tmp_path_factory.mktemp("employee")
+
+
+@pytest.fixture
+def page(capture_dir, tmp_path):
+    # 每个场景使用全新的浏览器。避免跨用例保留登录、工作单和 Vite 的模块连接。
+    profile = tmp_path / "profile"
     proc = subprocess.Popen(["google-chrome", "--headless", "--disable-gpu", "--no-sandbox",
                              "--disable-background-networking", "--remote-debugging-port=0", "--hide-scrollbars",
                              "--user-data-dir=" + str(profile), "about:blank"],
@@ -104,7 +109,7 @@ def page(tmp_path_factory):
         tab = next(t for t in tabs if t["type"] == "page")
         ws = wsclient.create_connection(tab["webSocketDebuggerUrl"], timeout=35, suppress_origin=True)
         try:
-            yield Page(ws, folder)
+            yield Page(ws, capture_dir)
         finally:
             ws.close()
     finally:
@@ -272,3 +277,100 @@ def test_console_suggest(page,width):
     page.wait("location.pathname.startsWith('/bots/m')")
     assert page.js("window.__mission.from_session==='multi' && window.__mission.attachments[0].text.includes('规格和文案')")
     assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width", [390, 1440, 320])
+def test_new_product_employee(page, width):
+    page.goto("/bots", width, "&tab=employees")
+    page.click(".bw-staff-install")
+    page.click(".bw-staff-check")
+    page.wait("document.querySelector('.bw-staff')?.innerText.includes('2 个市场')")
+    page.capture("team-" + str(width), ".bw-staff")
+    page.click(".bw-staff-create")
+    page.wait("document.querySelector('.bw-staff-choice')")
+    page.capture("spec-" + str(width), ".bw-staff-flow")
+    assert page.js("document.querySelector('.bw-staff-sign').disabled")
+    page.click(".bw-staff-confirm")
+    enter(page, ".bw-staff-choice", "容量 7 L")
+    assert page.js("document.querySelector('.bw-staff-sign').disabled")
+    page.click(".bw-staff-confirm")
+    page.click(".bw-staff-sign")
+    page.wait("document.querySelector('.bw-staff-supply')")
+    page.click(".bw-staff-pause")
+    page.wait("!document.querySelector('.bw-staff-supply')")
+    page.wait("!document.querySelector('.bw-staff-pause').disabled")
+    page.click(".bw-staff-pause")
+    page.wait("document.querySelector('.bw-staff-supply')")
+    page.wait("!document.querySelector('.bw-staff-now fieldset').disabled")
+    page.click(".bw-staff-project")
+    page.click(".bw-staff-back")
+    page.wait("document.querySelector('.bw-staff-supply')")
+    enter(page, ".bw-staff-mode", "existing")
+    page.click(".bw-staff-confirm")
+    page.click(".bw-staff-supply")
+    page.click(".bw-staff-publish")
+    page.wait("document.querySelector('.cmx-listing')")
+    page.click(".bw-staff-back")
+    page.click(".bw-staff-refresh")
+    page.click(".bw-staff-ad")
+    page.wait("document.querySelector('.cmx-ad-sku')?.value==='CASE-8L'")
+    assert page.js("""document.querySelector('.cmx-ad-sid').disabled &&
+        document.querySelector('.cmx-ad-sku').readOnly && document.querySelector('.cmx-ad-brand').readOnly &&
+        document.querySelector('.cmx-ad-price').readOnly && document.querySelector('.cmx-ad-price').value==='29.99'""")
+    for key, value in (("daily", "30"), ("target_acos_pct", "25"), ("conversion_pct", "10"), ("terms", "travel case")):
+        enter(page, ".cmx-ad-"+key, value)
+    page.click(".cmx-ad-plan")
+    page.click(".cmx-campaign")
+    assert not page.js("document.querySelector('.cmx-ad-daily').readOnly")
+    enter(page, ".cmx-confirm", "CASE-8L")
+    page.click(".cmx-submit")
+    page.wait("document.querySelector('.cmx-ad-daily').readOnly")
+    page.click(".bw-staff-back")
+    page.click(".bw-staff-ad")
+    page.wait("document.querySelector('.cmx-ad-daily')?.readOnly")
+    assert page.js("""document.querySelector('.cmx-ad-daily').value==='30' &&
+        document.querySelector('.cmx-ad-terms').value==='travel case' &&
+        document.querySelector('.cmx-ad-terms').readOnly""")
+    page.click(".cmx-ad-plan")
+    page.wait("document.querySelector('.cmx-campaign')?.innerText.includes('已创建并暂停')")
+    page.click(".cmx-campaign")
+    page.wait("document.querySelector('.cmx-review')")
+    assert not page.js("document.querySelector('.cmx-submit')")
+    page.click(".cmx-campaign:nth-child(2)")
+    page.wait("document.querySelector('.cmx-submit')?.disabled")
+    page.click(".bw-staff-back")
+    page.click(".bw-staff-refresh")
+    page.wait("document.querySelector('.bw-staff-propose')")
+    page.capture("activate-" + str(width), ".bw-staff-flow")
+    assert page.js("document.querySelector('.bw-staff-propose').disabled")
+    enter(page, ".bw-staff-sku", "CASE-8L")
+    page.click(".bw-staff-propose")
+    page.wait("!document.querySelector('.bw-staff-propose')")
+    page.wait("!document.querySelector('.bw-staff-refresh').disabled")
+    page.click(".bw-staff-refresh")
+    page.wait("document.querySelectorAll('.bw-staff-recap').length===2")
+    page.capture("recap-" + str(width), ".bw-staff-recap")
+    assert page.js("document.querySelector('.bw-staff-recap').innerText.includes('119 / 120')")
+    assert page.js("document.querySelector('.bw-staff-recap').innerText.includes('低 1.67 个百分点')")
+    page.click(".bw-staff-breakdown summary")
+    page.wait("document.querySelector('.bw-staff-breakdown').innerText.includes('29 / 30 天')")
+    page.capture("details-" + str(width), ".bw-staff-breakdown")
+    page.click(".bw-staff-recount")
+    page.wait("document.querySelector('.bw-staff-recap').innerText.includes('120 / 120')")
+    assert not page.js("document.querySelector('.bw-staff-recap .cmx-warn')")
+    assert not page.errors, page.errors
+
+
+def test_new_product_estimate(page):
+    page.goto("/bots", 390, "&tab=employees")
+    page.click(".bw-staff-install")
+    page.wait("document.querySelector('.bw-staff-check')")
+    page.click(".bw-staff-start [aria-pressed=false]")
+    enter(page, ".bw-staff-query", "travel organizer")
+    page.click(".bw-staff-agree")
+    page.wait("!document.querySelector('.bw-staff-create').disabled")
+    enter(page, ".bw-staff-query", "travel bag")
+    assert page.js("document.querySelector('.bw-staff-create').disabled")
+    page.click(".bw-staff-agree")
+    page.click(".bw-staff-create")
+    page.wait("document.querySelector('.bw-staff-choice')")

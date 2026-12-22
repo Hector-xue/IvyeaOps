@@ -4,6 +4,7 @@
    这里只负责建项目、写信息、跳转；任何一步失败都把原因摆出来，不静默。 */
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../../../App";
 import { Button } from "../../../../components/ds";
 import { createProject, saveProductInfo } from "../../../../api/listing";
 import { insightError, type InsightJob } from "../../../../api/insight";
@@ -15,6 +16,7 @@ type Handoff = {
 
 export default function SpecToListing({ job }: { job: InsightJob }) {
   const navigate = useNavigate();
+  const admin = useAuth().role === "admin";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const h = (job.result as { listing_handoff?: Handoff | null } | null)?.listing_handoff;
@@ -41,6 +43,9 @@ export default function SpecToListing({ job }: { job: InsightJob }) {
               title={`建一个 Listing 项目（参照商品 ${h.asin}），把这份定义书写进产品信息`}>
         {busy ? "正在建项目…" : "交给 Listing 工作台"}
       </Button>
+      {admin && <Button kind="secondary" onClick={() => navigate("/bots?tab=employees&report=" + encodeURIComponent(job.id))}>
+        用这份报告开新品工作单
+      </Button>}
       {error && <span className="sel-muted ins-act-err" role="alert">{error}</span>}
     </>
   );

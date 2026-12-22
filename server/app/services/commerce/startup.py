@@ -11,7 +11,7 @@ from app.services import lingxing_service as gw
 from app.services.desk import service as desk
 from app.services.listing.publishing import LOCALES
 
-from . import channels, forms, ledger
+from . import channels, forms, ledger, links
 from .ad_scope import _guard, _scope
 
 SPLIT = (("自动", "AUTO", 40), ("手动精准", "EXACT", 30), ("手动词组", "PHRASE", 20), ("品牌防御", "EXACT", 10))
@@ -31,6 +31,7 @@ class Launch(BaseModel):
     target_acos_pct: Decimal = Field(gt=0, le=100, decimal_places=3)
     conversion_pct: Decimal = Field(gt=0, le=100, decimal_places=3)
     project: Optional[str] = Field(None, max_length=64)
+    listing_order: Optional[str] = Field(None, max_length=64)
 
 
 def plan(d: Launch):
@@ -63,16 +64,63 @@ def plan(d: Launch):
             "bid": float(bid), "campaigns": campaigns}
 
 
-def options(sid=""):
+def submitted(c, sid, listing_order):
+    if not listing_order:
+        return []
+    rows = c.execute("SELECT * FROM orders WHERE kind='ads.start' AND scope=? "
+                     "AND status NOT IN ('failed','incomplete','blocked','preview','expired','superseded') "
+                     "ORDER BY created DESC", (sid,))
+    return [entry for entry in map(ledger.unpack, rows)
+            if entry["payload"]["draft"].get("listing_order")==listing_order]
+
+
+def options(sid="", listing_order=""):
+    if listing_order:
+        with ledger.db() as c:
+            history = submitted(c, sid, listing_order)
+    else:
+        history = ledger.recent("ads.start", sid, 12) if sid else []
     st = channels.amazon()
     return {"markets": [dict(r, reason=channels.official(st, r["sid"], ads=True)[1])
                         for r in st.get("marketplaces", [])], "nodes": desk.nodes(), "scope": _scope(),
             "sites": list(LOCALES), "active": gw.is_operate_active(),
-            "history": ledger.recent("ads.start", sid, 12) if sid else []}
+            "history": history}
+
+
+def signature(d):
+    # 仅比较经济决策与商品，数字书写形式、重连电脑后的通道参数不改变预算结构。
+    return ledger.digest([d.site, d.sid, d.sku, d.brand, d.listing_order, d.project,
+                          float(d.target_acos_pct), float(d.conversion_pct), plan(d)])
+
+
+def _same_batch(conn, d, item=None):
+    if not d.listing_order:
+        return
+    previous = submitted(conn, d.sid, d.listing_order)
+    for other in previous:
+        payload = other["payload"]
+        if signature(Launch.model_validate(payload["draft"])) != signature(d):
+            raise ServiceError(409, "该刊登的广告已部分提交，不能混用另一份预算或结构。请按原工单继续")
+        if item and payload["params"]["allocation"] == item["allocation"]:
+            raise ServiceError(409, "此活动已经提交，请核对原回执")
+    return {entry["payload"]["params"]["allocation"]: entry for entry in previous}
+
+
+def _guard_batch(conn, order):
+    p = order["payload"]
+    if p["draft"].get("listing_order"):
+        draft = Launch.model_validate(p["draft"])
+        links.check_launch(draft, order["actor"], conn=conn)
+        _same_batch(conn, draft, p["params"])
 
 
 def preview(d: Launch, actor):
+    links.check_launch(d, actor)
     offer = plan(d)
+    already = {}
+    if d.listing_order:
+        with ledger.db() as c:
+            already = _same_batch(c, d)
     blockers = _guard(d.sid, offer["bid"])
     target, reason = channels.official(channels.amazon(), d.sid, ads=True, country=d.site)
     route = channels.choose("ads.start", {"ads": reason, "desk": channels.desktop(d.node_id, "ads_console")})
@@ -82,6 +130,9 @@ def preview(d: Launch, actor):
         blockers.append("桌面通道需要填写网页显示的店铺名")
     orders = []
     for item in offer["campaigns"]:
+        if item["allocation"] in already:
+            orders.append(already[item["allocation"]])
+            continue
         payload = {"title": item["name"], "confirm_text": d.sku, "site": d.site,
                    "route": route, "target": target if route["channel"] == "ads" else {},
                    "node_id": d.node_id, "app": "ads_console", "params": item, "blockers": blockers,
@@ -101,6 +152,8 @@ def preview(d: Launch, actor):
 def submit(sid, oid, actor, confirmation):
     order = ledger.get(oid, "ads.start", sid)
     p = order["payload"]
+    if p["draft"].get("listing_order"):
+        links.check_launch(Launch.model_validate(p["draft"]), actor)
     reasons = _guard(sid, p["params"]["bid"])
     if reasons:
         raise ServiceError(409, "。".join(reasons))
@@ -109,7 +162,7 @@ def submit(sid, oid, actor, confirmation):
         target, why = channels.official(channels.amazon(), sid, ads=True, country=p["site"])
         if why or target != p["target"]:
             raise ServiceError(409, why or "店铺或广告档案已变化")
-    order = ledger.claim(oid, "ads.start", sid, actor, confirmation)
+    order = ledger.claim(oid, "ads.start", sid, actor, confirmation, guard=_guard_batch)
     try:
         if not official:
             return forms.send(order)

@@ -17,6 +17,7 @@ import { useAuth } from "../../App";
 import { errText } from "../../lib/errText";
 import BotMark from "./BotMark";
 import MentionInput, { type MentionInputHandle } from "./MentionInput";
+import Employees from "./Employees";
 import DiscussPanel from "./DiscussPanel";
 import MemoryDialog from "./MemoryDialog";
 import PatrolPanel from "./PatrolPanel";
@@ -281,8 +282,8 @@ function MissionGrid({ items }: { items: MissionSummary[] }) {
   );
 }
 
-type HomeTab = "work" | "patrol" | "sources" | "discuss";
-const TAB_OF: Record<string, HomeTab> = { patrol: "patrol", sources: "sources", discuss: "discuss", auto: "work", work: "work" };
+type HomeTab = "employees" | "work" | "patrol" | "sources" | "discuss";
+const TAB_OF: Record<string, HomeTab> = { employees: "employees", patrol: "patrol", sources: "sources", discuss: "discuss", auto: "work", work: "work" };
 
 export default function BotsHome() {
   const { missions, roster, err } = useBotsOverview(5000);
@@ -291,7 +292,8 @@ export default function BotsHome() {
   const [persona, setPersona] = useState<Bot | null | undefined>(undefined);
   const [memBot, setMemBot] = useState<Bot | null>(null);
   const [params, setParams] = useSearchParams();
-  const tab: HomeTab = TAB_OF[params.get("tab") || ""] || "work";
+  const key = params.get("tab") || "";
+  const tab: HomeTab = key === "employees" && role !== "admin" ? "work" : TAB_OF[key] || "work";
   const setTab = (t: HomeTab) => setParams(t === "work" ? {} : { tab: t }, { replace: true });
   useEffect(() => {
     if (params.get("tab") === "auto") document.getElementById("bot-triggers")?.scrollIntoView({ block: "start" });
@@ -321,6 +323,7 @@ export default function BotsHome() {
         )}
         tabs={[
           { key: "work", label: "工作单", badge: stats.needs || undefined },
+          ...(role === "admin" ? [{ key: "employees" as const, label: "数字员工" }] : []),
           { key: "patrol", label: "巡视" },
           { key: "sources", label: "任务来源" },
           { key: "discuss", label: "群聊讨论" },
@@ -340,6 +343,7 @@ export default function BotsHome() {
               <div id="bot-triggers"><TriggersPanel /></div>
             </>
           )}
+          {tab === "employees" && <Employees report={params.get("report") || ""} items={missions || []} />}
           {tab === "patrol" && <PatrolPanel roster={roster || []} focus={params.get("s") || ""} />}
           {tab === "sources" && <SourcesPanel />}
           {tab === "discuss" && <DiscussPanel roster={roster || []} />}
