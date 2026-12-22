@@ -13,6 +13,7 @@ export const CHECK_LABEL: Record<string, string> = {
   campaign_present: "广告活动",
   match_type_valid: "匹配方式",
   change_magnitude: "改动幅度",
+  launch_budget: "新品起步预算与暂停状态",
   value_positive: "新数值",
   state_valid: "状态",
   bid_bounds: "竞价上下限",

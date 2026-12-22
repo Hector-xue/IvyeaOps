@@ -57,6 +57,14 @@ const TICKETS = [
 ];
 
 const now = Date.now();
+const starts = ["自动","手动精准","手动词组","品牌防御"].map((name,i)=>({
+  id:"order"+i,status:"awaiting_human",created_at:now/1000,source:"launch:m0123456789",
+  intent:{op_type:"campaign_budget",op_label:"广告活动·预算/启停",sid:7,target_id:"1223"+i,target_name:"CASE-8L · SP · "+name,
+    before:{state:"paused",daily_budget:12-i*3},change:{state:"enabled"},launch_budget:12-i*3,launch_currency:"USD",
+    delivery:{channel:"ads",label:"亚马逊广告 API",skipped:[]},rationale:"新品上市，请复核金额与店铺"},
+  guardrail:{ok:true,checks:[{name:"launch_budget",ok:true,detail:"已核对暂停状态和日预算"}]},
+}));
+const startTickets=()=>new URLSearchParams(location.search).get("startTickets")==="1";
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
 
 /** 会话列表要够长，才能逼出"加载更多"和列表滚动 —— 那正是上一轮漏掉的两处。 */
@@ -726,7 +734,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 工单（我的店铺 → 工单）：两张待确认（一张改预算、一张加词）+ 一张复核中 + 一张已执行
   ["/lingxing/operate/tickets/T-1001", () => TICKETS[0]],
   ["/lingxing/operate/tickets/T-1002", () => TICKETS[1]],
-  ["/lingxing/operate/tickets", () => ({ tickets: TICKETS })],
+  ["/lingxing/operate/tickets/order", (path:string) => starts.find(t=>path.endsWith("/"+t.id))],
+  ["/lingxing/operate/tickets", () => ({ tickets: startTickets() ? starts : TICKETS })],
   ["/lingxing/operate/op-types", { op_types: [
     { key: "campaign_budget", label: "改活动日预算", category: "modify", fields: [{ name: "target_id", label: "活动 ID", type: "text", required: true }, { name: "new_value", label: "新预算", type: "number", required: true }] },
     { key: "add_keyword", label: "加关键词", category: "add", reversible: false, fields: [{ name: "keyword_text", label: "关键词", type: "text", required: true }, { name: "match_type", label: "匹配", type: "select", options: ["EXACT", "PHRASE", "BROAD"] }] },
@@ -759,7 +768,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { id: "t-2", original_name: "custom/test_skill", trashed_at: new Date(Date.now() - 86400e3 * 6).toISOString(), expires_at: new Date(Date.now() + 86400e3 * 0.5).toISOString(), size_bytes: 980, file_count: 1 },
   ]],
   ["/lingxing/status", () => ({
-    master_enabled: true, operate_active: false, openapi_configured: true,
+    master_enabled: true, operate_active: startTickets(), openapi_configured: true,
     ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },
     connection: new URLSearchParams(location.search).get("lx") === "bad"
       ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,

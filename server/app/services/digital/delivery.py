@@ -65,6 +65,7 @@ async def propose(m, confirmation):
                 "new_state": "enabled",
                 "cur_state": "paused",
                 "cur_value": c["budget"],
+                "currency": c["currency"],
                 "rationale": "新品上市，核实当前预算与商品后由本人决定是否启用",
             },
             source="launch:" + m["id"],
@@ -77,11 +78,12 @@ def _track(m):
     sid = w["product"]["sid"]
     cfg = ad_history.settings(sid)
     w["tracking"] = {k: cfg[k] for k in ("active", "permitted", "synced", "error")}
+    if w["phase"] == "activate" or w.get("tickets"):
+        w["tickets"] = pending(m)
     rows = evidence.report_rows(w)
     start = evidence.first_delivery(rows)
     if w["phase"] == "activate":
         if not start:
-            w["tickets"] = pending(m)
             action = (
                 "启用工单已生成，请在店铺工单中逐项核对。"
                 if len(w["tickets"]) == 4

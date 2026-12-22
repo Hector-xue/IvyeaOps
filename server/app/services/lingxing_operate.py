@@ -252,6 +252,25 @@ def check_guardrails(intent: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": ok, "checks": checks}
 
 
+def _ticket_guard(ticket):
+    """新品启用只接受原起步预算。平台快照会刷新，原工作单授权的金额不能跟着变。"""
+    intent = ticket["intent"]
+    guard = check_guardrails(intent)
+    if not (ticket.get("source") or "").startswith("launch:"):
+        return guard
+    amount = intent.get("launch_budget")
+    live = intent.get("before") or {}
+    ok = (intent.get("op_type") == "campaign_budget" and intent.get("change") == {"state": "enabled"}
+          and type(amount) in (int, float) and math.isfinite(amount) and amount > 0
+          and live.get("state") == "paused" and live.get("daily_budget") == amount)
+    guard["checks"].append({
+        "name": "launch_budget", "ok": ok,
+        "detail": f"已核实暂停状态及原日预算 {amount}" if ok else "活动状态或日预算与新品工作单不符，请到平台核对",
+    })
+    guard["ok"] = guard["ok"] and ok
+    return guard
+
+
 # --- triple independent review ---------------------------------------------
 def _parse_review(text: str) -> Dict[str, Any]:
     t = text.strip()
@@ -435,7 +454,7 @@ async def _process_ticket(tid: str) -> None:
         await _refresh_live_before(intent)
         ad_policy.verify_candidate(intent)
         t["intent"] = intent
-        guard = check_guardrails(intent)
+        guard = _ticket_guard(t)
         t["guardrail"] = guard
         if not guard["ok"]:
             # hard-blocked by code — no point spending LLM reviews
@@ -478,7 +497,9 @@ async def create_ticket(intent: Dict[str, Any], source: str = "manual") -> Dict[
     Returns immediately with status ``reviewing``; guardrails + triple review
     update it to awaiting_human / guardrail_blocked / review_rejected. Nothing
     executes here."""
-    intent = {k: v for k, v in intent.items() if k not in {"delivery", "verified_rule", "reservation"}}
+    intent = {k: v for k, v in intent.items() if k not in {"delivery", "verified_rule", "reservation", "launch_budget"}}
+    if source.startswith("launch:"):
+        intent["launch_budget"] = (intent.get("before") or {}).get("daily_budget")
     t: Dict[str, Any] = {
         "id": uuid.uuid4().hex[:12], "created_at": _now(), "source": source,
         "status": "reviewing", "intent": intent, "reviews": None, "guardrail": None,
@@ -605,6 +626,8 @@ async def create_manual_ticket(payload: Dict[str, Any], source: str = "manual") 
         "change": change, "before": before, "change_pct": change_pct,
         "rationale": payload.get("rationale") or "(人工新建)",
     }
+    if source.startswith("launch:") and re.fullmatch("[A-Z]{3}", str(payload.get("currency") or "")):
+        intent["launch_currency"] = payload["currency"]
     if payload.get("node_id"):
         intent["desktop"] = {k: str(payload.get(k) or "").strip() for k in ("node_id", "shop", "site")}
     if payload.get("opt"):
@@ -656,7 +679,7 @@ async def batch_tickets_action(action: str, ids: List[str], *,
 def _recheck(ticket):
     if not _gw.is_operate_active():
         raise _gw.LingXingError("操作开关未开启（或已超时失效）")
-    guard = check_guardrails(ticket["intent"])
+    guard = _ticket_guard(ticket)
     if not guard["ok"]:
         ticket["status"] = "guardrail_blocked"
         ticket["guardrail"] = guard

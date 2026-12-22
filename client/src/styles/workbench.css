@@ -1212,7 +1212,7 @@ body::after{
 .confirm-icon-ring{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;font-size:18px}
 .confirm-icon-ring.danger{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.25)}
 .confirm-icon-ring.normal{background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.2)}
-.confirm-body{padding:24px 24px 8px;text-align:center}
+.confirm-body{padding:24px 24px 8px;text-align:center;max-height:calc(100dvh - 96px);overflow-y:auto;overflow-wrap:anywhere}
 .confirm-title{font-size:var(--fs-13);font-weight:600;color:var(--t);margin-bottom:8px;letter-spacing:.02em}
 .confirm-msg{font-size:var(--fs-11);color:var(--t2);line-height:1.7;white-space:pre-wrap}
 .confirm-foot{display:flex;justify-content:flex-end;gap:8px;padding:16px 20px}

@@ -346,6 +346,9 @@ def test_new_product_employee(page, width):
     enter(page, ".bw-staff-sku", "CASE-8L")
     page.click(".bw-staff-propose")
     page.wait("!document.querySelector('.bw-staff-propose')")
+    page.wait("document.querySelectorAll('.bw-staff-ticket').length===4")
+    assert page.js("""[...document.querySelectorAll('.bw-staff-ticket')].every((a,i)=>
+        a.pathname==='/store' && a.search==='?tab=tickets&focus=order'+i && a.innerText.includes('复核中'))""")
     page.wait("!document.querySelector('.bw-staff-refresh').disabled")
     page.click(".bw-staff-refresh")
     page.wait("document.querySelectorAll('.bw-staff-recap').length===2")
@@ -374,3 +377,27 @@ def test_new_product_estimate(page):
     page.click(".bw-staff-agree")
     page.click(".bw-staff-create")
     page.wait("document.querySelector('.bw-staff-choice')")
+
+
+@pytest.mark.parametrize("width", [390, 1440, 320])
+def test_campaign_approval_shows_identity_and_money_before_click(page, width):
+    page.goto("/store", width, "&tab=tickets&focus=order0&startTickets=1")
+    page.wait("document.querySelector('.lxt-start-budget')?.innerText.includes('USD 12')")
+    page.wait("document.querySelector('.lxt-switch.on')")
+    page.wait("document.querySelectorAll('.lxt-list-check input').length===4")
+    page.click(".lxt-d-foot-end button:last-child")
+    page.wait("document.querySelector('.confirm-msg')?.innerText.includes('启用活动')")
+    text = page.js("document.querySelector('.confirm-msg').innerText")
+    assert all(v in text for v in ("SID 7", "12230", "USD 12", "CASE-8L", "花费"))
+    page.capture("approve-" + str(width), ".confirm-card")
+    page.click(".confirm-foot button")
+    page.click(".lxt .lxo-check input")
+    page.click(".lxt-batch button")
+    page.wait("document.querySelector('.confirm-msg')?.innerText.includes('12233')")
+    summary = page.js("document.querySelector('.confirm-msg').innerText")
+    assert all("USD "+str(v) in summary for v in (12,9,6,3))
+    assert summary.count("启用活动") == 4
+    page.capture("approve-four-" + str(width), ".confirm-card")
+    assert page.js("document.querySelector('.confirm-foot').getBoundingClientRect().bottom<=innerHeight")
+    page.click(".confirm-foot button")
+    assert not page.errors, page.errors

@@ -104,6 +104,44 @@ async def make(payload=None, source="manual"):
     return op.get_ticket(t["id"])
 
 
+@pytest.mark.asyncio
+async def test_launch_confirmation_keeps_original_budget_during_review_and_approval(rig):
+    payload = {"sid": 7, "op_type": "campaign_budget", "target_id": "123",
+               "cur_state": "paused", "cur_value": 12, "new_state": "enabled"}
+    for state, amount in (("paused", 120), ("enabled", 12), ("paused", None)):
+        rig.current = {"state": state, "daily_budget": amount}
+        t = await make(payload, "launch:m0123456789")
+        assert t["status"] == "guardrail_blocked" and not t["reviews"]
+        assert not next(v for v in t["guardrail"]["checks"] if v["name"] == "launch_budget")["ok"]
+        assert t["intent"]["launch_budget"] == 12 and not rig.writes
+    rig.current = {"state": "paused", "daily_budget": 12}
+    t = await make(payload, "launch:m0123456789")
+    assert t["status"] == "awaiting_human"
+    rig.current["daily_budget"] = 120
+    with pytest.raises(gw.LingXingError, match="日预算"):
+        await op.confirm_ticket(t["id"])
+    assert not rig.writes and op.get_ticket(t["id"])["status"] == "awaiting_human"
+    rig.current["daily_budget"] = 12
+    assert (await op.confirm_ticket(t["id"]))["status"] == "executed"
+    assert rig.writes[0][1]["before"] == {"state": "paused", "daily_budget": 12}
+    assert rig.writes[0][1]["change"] == {"state": "enabled"}
+
+
+@pytest.mark.asyncio
+async def test_undo_pause_cannot_enable_changed_budget(rig):
+    rig.current = {"state": "enabled", "daily_budget": 12}
+    t = await make({"sid": 7, "op_type": "campaign_budget", "target_id": "123", "new_state": "paused"})
+    await op.confirm_ticket(t["id"])
+    rig.current["daily_budget"] = 24
+    with pytest.raises(gw.LingXingError, match="日预算"):
+        await op.rollback_ticket(t["id"])
+    assert len(rig.writes) == 1
+    rig.current["daily_budget"] = 12
+    assert (await op.rollback_ticket(t["id"]))["status"] == "rolled_back"
+    assert rig.writes[1][1]["before"] == {"state": "paused", "daily_budget": 12}
+    assert rig.writes[1][1]["change"] == {"state": "enabled"}
+
+
 def test_launch_http_requires_scope_and_human_each_campaign(http, rig):
     path = "/api/lingxing/ads/start"
     assert http.get(path + "?sid=7").json()["scope"] == ["7"]

@@ -103,6 +103,13 @@ async def snapshot(intent, read_erp):
 def compare(intent, actual, rollback=False):
     expected = intent.get("change" if rollback else "before") or {}
     check = set(intent.get("change") or ())
+    desired = intent.get("before" if rollback else "change") or {}
+    if intent.get("op_type") == "campaign_budget" and "state" in check and desired.get("state") == "enabled":
+        # 即使请求只改状态，也必须确认会按哪一个日预算花费。
+        budget = expected.get("daily_budget", intent["before"].get("daily_budget"))
+        if (type(budget) not in (int, float) or not math.isfinite(budget) or budget <= 0
+                or actual.get("daily_budget") != budget):
+            raise gw.LingXingError("活动日预算缺失或已变化，不能启用，请重新核对")
     if intent.get("before", {}).get("state"):
         check.add("state")
     for key in check:
@@ -153,6 +160,8 @@ def request(ticket, rollback=False):
             p["undo_id"] = ids[0]
         else:
             p.update(rollback=True, change={k: snapshot[k] for k in intent["change"]}, before=intent["change"])
+            if intent["op_type"] == "campaign_budget" and p["change"].get("state") == "enabled":
+                p["before"] = {"daily_budget": snapshot.get("daily_budget"), **intent["change"]}
     if kind == "ads":
         return "ads.change", p
     return spec["route"], op.build_body({**intent, **p})

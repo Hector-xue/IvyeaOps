@@ -359,6 +359,10 @@ async def test_publish_ads_30_days_and_duplicate_protection(env, monkeypatch):
     assert len(proposals) == 4 and all(t["status"] == "reviewing" for t in proposals)
     assert all(t["intent"]["change"] == {"state": "enabled"} for t in proposals)
     assert {t["intent"]["target_id"] for t in proposals} == set(IDS)
+    assert sorted(t["intent"]["launch_budget"] for t in proposals) == [3, 6, 9, 12]
+    assert all(t["intent"]["launch_currency"] == "USD" for t in proposals)
+    rejected = proposals[0]
+    await op.reject_ticket(rejected["id"])
     assert hist.settings("7")["active"] is False
     hist.configure("7", active=True, permitted=False, locks=[])
     # 含同一家店其他活动、迟到的一天和缺失的一条，不得混算。
@@ -390,6 +394,7 @@ async def test_publish_ads_30_days_and_duplicate_protection(env, monkeypatch):
         await launch.tick()
         w = _wf(mid)
         assert w["phase"] == phase, w
+        assert w["tickets"][rejected["intent"]["target_id"]]["status"] == "rejected"
         if age == 14:
             r = w["recaps"]["14"]
             assert r["rows"] == 51 and r["metrics"]["orders"] == 51 and r["partial"]

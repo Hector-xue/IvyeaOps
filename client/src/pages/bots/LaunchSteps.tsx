@@ -10,7 +10,8 @@ const link = (path:string,p:Record<string,string>)=>path+"?"+new URLSearchParams
 const fmt = (n?:number|null)=>n==null ? "—" : n.toLocaleString(undefined,{maximumFractionDigits:2});
 const stats = {cost:"广告花费",sales:"广告销售额",orders:"广告订单",clicks:"点击",acos:"ACOS",conversion:"转化率"};
 const proposals:Record<string,string> = { reviewing:"复核中", awaiting_human:"待本人确认", guardrail_blocked:"被护栏拦截",
-  review_rejected:"复核未通过", executed:"已执行", rejected:"已拒绝", failed:"执行失败", rolled_back:"已撤销" };
+  review_rejected:"复核未通过", executing:"执行中", executed:"已执行", rejected:"已拒绝", failed:"执行失败",
+  reverting:"撤销中", rolled_back:"已撤销", desktop_pending:"等待电脑", uncertain:"待核对", reconciled:"已人工核对" };
 
 function compare(value:number|null, target:number) {
   if (value == null) return "暂无可比数据";
@@ -151,15 +152,19 @@ export function LaunchSteps(props:Props) {
       {w.campaigns.map(c=>{
         const t=w.tickets?.[c.campaign];
         return <div key={c.id}>
-          <div className="cmx-row"><b>{c.name}</b><span className="cmx-refresh">日预算 {fmt(c.budget)}</span></div>
-          <small>{c.campaign?"活动 "+c.campaign+" · 创建时暂停":stateName(c.status)}{t&&" · 启用工单 "+(proposals[t.status]||t.status)}</small>
+          <div className="cmx-row"><b>{c.name}</b><span className="cmx-refresh">起步日预算 {fmt(c.budget)}</span></div>
+          <div className="cmx-row">
+            <small>{c.campaign?"活动 "+c.campaign+" · 创建时暂停":stateName(c.status)}</small>
+            {t && <Link className="cmx-link bw-staff-ticket" to={link("/store",{tab:"tickets",focus:t.id})}>
+              <ArrowUpRight size={14}/>启用工单 · {proposals[t.status] || "查看详情"}</Link>}
+          </div>
           {w.phase==="ads" && !c.campaign && c.status==="reconciled" && <Manual {...props} row={c}/>}
         </div>;
       })}
     </div>}
     {p && w.phase==="activate" && Object.keys(w.tickets||{}).length<4 && <div className="cmx-approve">
       <h4>提交启用申请</h4>
-      <p className="cmx-sub">会为未申请的活动创建复核工单，可能调用模型。请在店铺操作工单逐项决定是否启用。</p>
+      <p className="cmx-sub">为未申请的活动创建复核工单，可能调用模型。实际日预算与起步金额不符时停止。请在店铺工单逐项决定是否启用。</p>
       <label>输入 SKU 核对预算与结构 · {p.sku}<input autoComplete="off" className="bw-staff-sku" value={sku} onChange={e=>setSku(e.target.value)}/></label>
       <div><button className="dsx-btn primary bw-staff-propose" disabled={sku!==p.sku}
         onClick={()=>void act({action:"propose",confirmation:sku,confirmed:true})}>生成启用工单</button></div>
