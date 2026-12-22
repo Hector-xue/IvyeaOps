@@ -104,7 +104,7 @@ def record(content: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any
     images = [str(u) for u in (c.get("main_image") or []) if isinstance(u, str) and u.startswith("http")]
     out = dict(base or {})
     out.update({
-        "asin": str(c.get("asin") or out.get("asin") or "").upper(),
+        "asin": str(c.get("asin") or out.get("asin") or "").strip().upper(),
         "title": out.get("title") or "",
         "bullets": bullets_of(c.get("description")),
         "attrs": attrs,
@@ -159,7 +159,10 @@ def parse_quantity(value: Any, unit: str) -> Optional[float]:
 
 
 _AXES = {"L": ("length", "depth", "长", "深"), "W": ("width", "宽"), "H": ("height", "tall", "高")}
-_DIM_PART = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([a-z\"”″]*)\s*([lwhd])?\s*$")
+# 只消费实际长度单位。任意字母会把 4"H 的 H 吃掉，非贪婪匹配又会把 inch 拆成 inc 和 H。
+_LENGTH_UNITS = "|".join(map(re.escape, sorted(UNIT_FAMILIES["cm"]["aliases"], key=len, reverse=True)))
+_DIM_PART = re.compile(rf"\s*(\d+(?:\.\d+)?)\s*({_LENGTH_UNITS})?\s*([lwhd])?\s*")
+_DIM_ORDER = re.compile(r"\b[lwhd](?:\s*[x×*]\s*[lwhd]){1,2}\b", re.I)
 
 
 def axis_of(*names: str) -> Optional[str]:
@@ -178,30 +181,42 @@ def parse_dimension(value: Any, attr_key: str, axis: str, unit: str = "cm") -> O
     键里也没写就按亚马逊惯例 长 × 宽 × 高。读不出返回 None（交给模型，不猜）。"""
     text = _decimal(str(value or "").strip().lower())
     parts = re.split(r"\s*[x×*]\s*", text)
-    if len(parts) < 2:
+    if len(parts) not in (2, 3) or unit_family(unit) != "length":
         return None
     parsed = []
     for part in parts:
-        m = _DIM_PART.match(part)
+        m = _DIM_PART.fullmatch(part)
         if not m:
             return None
-        parsed.append([m.group(1), m.group(2), (m.group(3) or "").upper().replace("D", "L")])
-    tail_unit = next((u for _, u, _ in reversed(parsed) if u), "")
-    letters = [a for _, _, a in parsed]
-    if all(letters):
-        order = letters
-    else:
-        named = re.findall(r"\b([lwhd])\b", str(attr_key or "").lower())
-        order = [x.upper().replace("D", "L") for x in named] if len(named) == len(parsed) else ["L", "W", "H"][:len(parsed)]
-    if axis not in order:
+        parsed.append((m.group(1), m.group(2), (m.group(3) or "").upper().replace("D", "L")))
+    labels = [a for _, _, a in parsed]
+    known = [a for a in labels if a]
+    if len(known) != len(set(known)):
         return None
-    num_, u, _ = parsed[order.index(axis)]
-    return parse_quantity(f"{num_} {u or tail_unit}".strip(), unit)
+    if axis in known:
+        index = labels.index(axis)
+    else:
+        named = _DIM_ORDER.search(attr_key or "")
+        order = (re.findall("[LWH]", named.group().upper().replace("D", "L"))
+                 if named else list("LWH"[:len(parts)]))
+        if (len(set(order)) != len(parts) or len(order) != len(parts) or axis not in order
+                or any(given and given != inferred for given, inferred in zip(labels, order))):
+            return None
+        index = order.index(axis)
+    num_, u, _ = parsed[index]
+    if not u:
+        # 只有换算比例唯一时，才把相邻分量的单位视为整组共用。
+        units = {v for _, v, _ in parsed if v}
+        if len({UNIT_FAMILIES[unit]["aliases"][v] for v in units}) != 1:
+            return None
+        u = next(iter(units))
+    return parse_quantity(f"{num_} {u}", unit)
 
 
 def _decimal(s: str) -> str:
     """千分位逗号去掉（1,500 → 1500），剩下的逗号当小数点（欧洲站 1,8 l → 1.8）。"""
-    return re.sub(r"(\d),(\d{3})(?!\d)", r"\1\2", s).replace(",", ".")
+    s = re.sub(r"(?<!\d)([1-9]\d*),(\d{3})(?!\d)", r"\1\2", s)
+    return re.sub(r"(?<=\d),(?=\d)", ".", s)
 
 
 def first_number(value: Any) -> Optional[float]:
@@ -234,4 +249,29 @@ def pick_attr_item(attrs: Dict[str, str], wanted: Iterable[str]) -> Optional[tup
 
 def is_multi(value: Any) -> bool:
     """「8.75 x 6.24 x 9.45」这种多维的值：不能取第一个数当某一维。"""
-    return len(re.findall(r"\d+(?:[.,]\d+)?", str(value or ""))) >= 2 and bool(re.search(r"\d\s*[^\d\s]*\s*[x×*]\s*\d", str(value or "").lower()))
+    return bool(re.search(r"\d[^\d×*x]*[x×*]\s*\d", str(value or "").lower()))
+
+
+_TITLE_QUANTITY = {
+    unit: re.compile(r"\d+(?:\.\d+)?\s*("
+                     + "|".join(map(re.escape, sorted(UNIT_FAMILIES[unit]["aliases"], key=len, reverse=True)))
+                     + r")(?!\w)")
+    for unit in ("L", "W")
+}
+
+
+def title_quantity(title: str, unit: str) -> Optional[float]:
+    """仅补读标题中单一、明确的升/毫升或瓦/千瓦。范围、型号、兼容配件与多规格不作依据。"""
+    if not isinstance(title, str) or not title or len(title) > 500 or unit not in _TITLE_QUANTITY:
+        return None
+    text = _decimal(title.lower())
+    if (is_multi(text) or re.search(r"\b(?:fits?|compatible|replacement|spare|accessor(?:y|ies))\b", text)
+            or re.search(r"\d\s*(?:[-–—~/+]|to)\s*\d", text)):
+        return None
+    matches = list(_TITLE_QUANTITY[unit].finditer(text))
+    if len(matches) != 1 or re.search(r"[\w./+~–—-]$", text[:matches[0].start()]):
+        return None
+    match = matches[0]
+    if unit == "L" and UNIT_FAMILIES["L"]["aliases"][match.group(1)] not in (1.0, 0.001):
+        return None
+    return parse_quantity(match.group(), unit)

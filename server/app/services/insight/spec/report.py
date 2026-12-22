@@ -77,11 +77,20 @@ async def _fetch(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         prods = SP.products(data) if data else []
         if not prods:
             raise RuntimeError(s.unreachable(err) or f"类目 {node} 取不到 BestSeller 商品（{(err or '未返回数据')[:120]}）")
-        picked = sorted(prods, key=lambda x: -(x.get("units") or 0))[:p["sample"]]
+        # 同一 ASIN 只计一次销量，也只查一次原文。
+        unique = {}
+        for product in sorted(prods, key=lambda x: -(x.get("units") or 0)):
+            unique.setdefault(product["asin"], product)
+        if len(unique) != len(prods):
+            ctx.warn(f"类目中有 {len(prods) - len(unique)} 行重复 ASIN，按月销从高到低保留每个商品的第一行")
+        picked = list(unique.values())[:p["sample"]]
         contents = await s.many([("product_content", {"asin": x["asin"], "amz_site": site}) for x in picked])
         records, missed = [], []
         for x, (c, e) in zip(picked, contents):
-            if isinstance(c, dict) and (c.get("property") or c.get("product_info") or c.get("description")):
+            if isinstance(c, dict) and c.get("asin") and str(c["asin"]).strip().upper() != x["asin"]:
+                missed.append(f"{x['asin']} 原文 ASIN 不匹配")
+                ctx.warn(f"{x['asin']} 原文 ASIN 不匹配，已排除该商品")
+            elif isinstance(c, dict) and (c.get("property") or c.get("product_info") or c.get("description")):
                 records.append(A.record(c, base=x))
             else:
                 missed.append(f"{x['asin']} {(e or '没有原文')[:40]}")
@@ -95,7 +104,7 @@ async def _fetch(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
         if voc_asins:
             got = await s.many([RV._rv(a, site, "Negative") for a in voc_asins])
             neg = {a: M.review_rows(d) for a, (d, _e) in zip(voc_asins, got) if d}
-        return {"node": node, "category": cname or node, "all": prods, "records": records, "missed": missed,
+        return {"node": node, "category": cname or node, "all": list(unique.values()), "records": records, "missed": missed,
                 "neg": neg, "calls": list(s.calls), "spent": s.spent()}
 
 
@@ -189,7 +198,7 @@ async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     doc = _doc(p, got, records, schema, segs, matrices, trend, feats, voc_rows, voc_note, topic_counts,
                looks_note, colors, styles, shapes, definition, written, econ, rows, by, cur)
     src = keyword_sources.get("sorftime")
-    extra = ["参数值优先从商品属性表按单位换算；换不出的才用 AI 从标题、五点里读（表里标了来源）"]
+    extra = ["参数优先从商品属性表换算，再用 AI 读数。两者都缺时可按标题中的明确单位补容量或功率。样本表标出来源。"]
     doc["sections"].append(C.declaration(src.label, got["spent"], got["calls"], extra, unit=src.unit))
     doc["meta"] = (f"数据源 {src.label} · 站点 {site} · 约扣 {got['spent']} {src.unit}"
                    + (f" · AI {written['provider']}" if written.get("provider") else ""))
@@ -396,11 +405,12 @@ def _doc(p, got, records, schema, segs, matrices, trend, feats, voc_rows, voc_no
         sample_rows.append([str(i + 1), C.c_product((r.get("title") or "")[:60], r["asin"], p["site"]),
                             C.c_num(r.get("price"), 2), C.c_num(r.get("units")), C.c_num(r.get("rating"), 1),
                             str(r.get("online_date") or "—")[:10],
-                            *[D.cell(_v(vals.get(x["key"]), x.get("unit") or ""), tip=src.get(x["key"])) for x in schema["params"]],
+                            *[D.cell(_v(vals.get(x["key"]), x.get("unit") or ""), tip=src.get(x["key"]),
+                                     sub="标题" if src.get(x["key"]) == "标题" else None) for x in schema["params"]],
                             D.cell("、".join((rows.get(r["asin"]) or {}).get("features", [])), tone="muted")])
     secs.append(D.section("样本商品", [D.table(sample_head, sample_rows, num=[2, 3, 4], nowrap=[0, 1], sheet="样本商品",
                                             hide=[len(sample_head) - 1])],
-                          key="sample", desc="参数值悬停可见来源：属性表 = 程序从属性表按单位换算；模型 = AI 从标题、五点里读"))
+                          key="sample", desc="悬停可看参数来源。属性表和标题由程序按单位换算，模型表示 AI 从商品原文中读取。"))
 
     return {"title": f"产品定义：{got['category']}", "kicker": f"深度分析 · {p['site']} · 样本 {len(records)} 个商品",
             "verdict": verdict, "verdict_text": vtext, "sections": secs}

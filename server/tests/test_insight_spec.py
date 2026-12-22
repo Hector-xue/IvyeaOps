@@ -63,6 +63,17 @@ def test_parse_quantity(value, unit, want):
     ("7.1 x 5 x 3 inches", "Item Dimensions D x W x H", "L", 18.034),         # D（深）当长
     ("20 x 15 x 25 cm", "Item Dimensions L x W x H", "W", 15.0),
     ("20 x 15", "Item Dimensions L x W x H", "H", None),                      # 只有两维对不上 → 不猜
+    ('4"H x 5"W x 6"L', "Product Dimensions", "H", 10.16),
+    ("4”H × 5”W × 6”D", "Item Dimensions L x W x H", "L", 15.24),
+    ("4″H × 5″W × 6″L", "Product Dimensions", "H", 10.16),
+    ("4cmH x 5cmW x 6cmL", "Product Dimensions", "L", 6.0),
+    ("4 x 5 x 6 inch", "Item Dimensions HxWxD", "H", 10.16),
+    ("4 x 5 x 6 inch", "Product Dimensions", "H", 15.24),
+    ("4 in H x 5 in W x 6 in D", "Product Dimensions", "L", 15.24),
+    ("4”H × 5”W × 6”H", "Product Dimensions", "H", None),
+    ("4”H × 5” × 6”", "Product Dimensions", "L", None),
+    ("4 in x 5 x 6 cm", "Product Dimensions", "W", None),
+    ("4 x 5 x 6 x 7 cm", "Product Dimensions", "L", None),
 ])
 def test_parse_dimension_picks_the_right_axis(value, key, axis, want):
     assert A.parse_dimension(value, key, axis) == want
@@ -75,6 +86,8 @@ def test_clean_row_never_takes_first_number_of_dimensions():
     assert EX.clean_row({}, {"params": [height], "features": []}, {"attrs": attrs})["values"] == {"height": 24.003}
     row = EX.clean_row({"size": 30}, {"params": [size], "features": []}, {"attrs": attrs})
     assert row["values"] == {"size": 30.0} and row["src"]["size"] == "模型"     # 认不出是哪一维：交给模型
+    attrs["Item Dimensions L x W x H"] = "12 cm W x 7 cm H x 15 cm D"
+    assert EX.clean_row({}, {"params": [height], "features": []}, {"attrs": attrs})["values"] == {"height": 7.0}
 
 
 def test_key_frequency_counts_products():
@@ -106,6 +119,46 @@ SCHEMA = {"params": [
     {"key": "capacity", "name": "容量", "type": "number", "unit": "L", "from": ["Capacity"]},
     {"key": "material", "name": "材质", "type": "category", "options": ["玻璃", "不锈钢", "塑料", "其他"], "from": ["Material"]},
 ], "features": ["自动断电", "防干烧", "保温"]}
+
+
+@pytest.mark.parametrize("title,expected", [
+    ("Travel kettle 120V, 450ml, 4 temperature settings", {"capacity": .45}),
+    ("Kettle 1.7 Liter, 1500W", {"capacity": 1.7, "wattage": 1500.0}),
+    ("Kettle 1.7L,1500W", {"capacity": 1.7, "wattage": 1500.0}),
+    ("Kettle (1,5 L) 1.2 kW", {"capacity": 1.5, "wattage": 1200.0}),
+    ("Travel kettle 0,450 L", {"capacity": .45}),
+    ("Kettle 1.0 L. KP72W", {"capacity": 1.0}),
+    ("Kettle 1L or 1.8L", {}),
+    ("Kettle 1L-1.8L", {}),
+    ("Hot water 0.8 – 1.7L", {}),
+    ("Hot water 0.8 to 1.7 L", {}),
+    ("Kettle 2 x 450ml", {}),
+    ("Kettle 1/2 L", {}),
+    ("For spare parts, fits 1.8L kettle", {}),
+    ('Cooker 4"L x 6"W x 8"H', {}),
+    ("Base K1000W CK-10L, 12oz", {}),
+    ("Kettle 1 L (4 cups)", {}),
+])
+def test_title_only_fills_unambiguous_missing_capacity_and_power(title, expected):
+    watt = {"key": "wattage", "name": "功率", "type": "number", "unit": "W", "from": ["Wattage"]}
+    schema = {"params": [SCHEMA["params"][0], watt], "features": []}
+    row = EX.clean_row({}, schema, {"title": title})
+    assert row["values"] == expected
+    assert row["src"] == dict.fromkeys(expected, "标题")
+
+
+def test_title_does_not_override_other_evidence_or_fill_secondary_fields():
+    record = {"attrs": {"Capacity": "1.2 L"}, "title": "Kettle 1.5L"}
+    assert EX.clean_row({}, SCHEMA, record)["values"] == {"capacity": 1.2}
+    record["attrs"] = {}
+    assert EX.clean_row({"capacity": .8}, SCHEMA, record)["src"] == {"capacity": "模型"}
+    secondary = dict(SCHEMA["params"][0], key="tank_capacity")
+    assert not EX.clean_row({}, {"params": [secondary], "features": []}, record)["values"]
+    assert not EX.clean_row({}, {"params": [SCHEMA["params"][0],secondary], "features": []}, record)["values"]
+    record["attrs"] = {"Capacity": "2"}
+    assert not EX.clean_row({}, SCHEMA, record)["values"]
+    record["attrs"] = {"Capacity": "1.5"}
+    assert EX.clean_row({}, SCHEMA, record)["src"] == {"capacity": "标题"}
 
 
 def test_clean_row_prefers_attribute_table_and_rejects_invented():
@@ -429,6 +482,57 @@ def test_deep_spec_estimate_and_validate():
     with pytest.raises(ValueError):
         kind.validate({"query": "x", "sample": 500})
     assert kind.validate({"query": "x", "vision": "false"})["vision"] is False
+
+
+def test_deep_spec_joins_only_distinct_matching_products(spec_offline, monkeypatch):
+    """相同 ASIN 只查询一次，不把返回的另一个商品拼上原商品的标题和销量。"""
+    call = SpecSession.call
+    first = max(SP.products(CATEGORY), key=lambda r: r["units"] or 0)["asin"]
+
+    async def mismatched(self, tool, args):
+        data, err = await call(self, tool, args)
+        if tool == "category_products":
+            data = CATEGORY + CATEGORY
+        elif tool == "product_content" and args["asin"] == first:
+            data["asin"] = "B0WRONG001"
+        return data, err
+
+    monkeypatch.setattr(SpecSession, "call", mismatched)
+    res, ctx, _ = _run({"query": "289753", "sample": 12, "review_top": 0, "vision": False})
+    requested = [log["args"]["asin"] for log in SpecSession.log if log["tool"] == "product_content"]
+    assert len(set(requested)) == len(requested) == 12
+    sample = next(s for s in res["doc"]["sections"] if s["key"] == "sample")
+    assert len(sample["blocks"][0]["rows"]) == 11 and ctx.steps["fetch"] == "partial"
+    assert first not in json.dumps(sample) and "B0WRONG001" not in json.dumps(sample)
+    assert res["listing_handoff"]["asin"] == requested[1]
+    assert any("重复 ASIN" in x for x in res["warnings"])
+    assert any("ASIN 不匹配" in x for x in res["warnings"])
+
+
+def test_title_evidence_survives_report_rendering(spec_offline, monkeypatch):
+    call = SpecSession.call
+
+    async def without_capacity(self, tool, args):
+        data, err = await call(self, tool, args)
+        if tool == "category_products":
+            data = [dict(r, title="Travel kettle, 450ml, 120V") for r in data]
+        elif tool == "product_content":
+            data = {"asin": args["asin"], "description": "Electric kettle"}
+        return data, err
+
+    async def no_model_value(task, schema, payload, **kw):
+        if "rows" in schema:
+            return {"data": {"rows": {}}}
+        return await spec_structured(task, schema, payload, **kw)
+
+    monkeypatch.setattr(SpecSession, "call", without_capacity)
+    monkeypatch.setattr(ai, "structured", no_model_value)
+    res, _, _ = _run({"query": "289753", "sample": 10, "review_top": 0, "vision": False})
+    doc = res["doc"]
+    row = next(s for s in doc["sections"] if s["key"] == "sample")["blocks"][0]["rows"][0]
+    assert row[6] == {"v": "0.45L", "sub": "标题", "tip": "标题"}
+    assert "0.45L（标题）" in D.to_markdown(doc)
+    assert "0.45L" in D.to_html(doc)
 
 
 def test_deep_spec_checks_ai_before_spending_points(spec_offline, monkeypatch):

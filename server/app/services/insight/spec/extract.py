@@ -6,7 +6,7 @@
 2. ``fill`` —— 分批给每个商品的标题、五点、属性表，按口径填值。
 
 模型的输出一律过 ``clean_schema`` / ``clean_row``：不认识的参数、不在选项里的类别、离谱的数都丢掉；
-数值参数先用 ``attrs.parse_quantity`` 从属性表换算，换不出来才用模型给的数（并记下来源，报告里能看到）。
+数值参数优先从属性表换算，再用模型给的数。两者都缺时可按标题明确单位补容量和功率。报告会标来源。
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ MAX_FEATURES = 16
 MAX_OPTIONS = 8
 FILL_BATCH = 10
 OTHER = "其他"
+_TITLE_KEYS = {"L": {"capacity", "volume"}, "W": {"power", "wattage"}}
 
 SCHEMA_HINT = (
     '{"params": [{"key": "英文小写下划线，如 capacity", "name": "中文名，如 容量", "type": "number 或 category",'
@@ -93,7 +94,7 @@ def _sane(n: float) -> bool:
 def clean_row(raw: Any, schema: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any]:
     """一个商品的参数值：数值先从属性表换算，换不出用模型给的数；类别只收选项里的。
 
-    返回 {"values": {key: 值}, "src": {key: "属性表" | "模型"}, "features": [...]}。"""
+    返回 {"values": {key: 值}, "src": {key: "属性表" | "模型" | "标题"}, "features": [...]}。"""
     raw = raw if isinstance(raw, dict) else {}
     values: Dict[str, Any] = {}
     src: Dict[str, str] = {}
@@ -108,12 +109,28 @@ def clean_row(raw: Any, schema: Dict[str, Any], record: Dict[str, Any]) -> Dict[
             n = A.first_number(raw.get(key))
             if n is not None and _sane(n):
                 values[key], src[key] = round(n, 4), "模型"
+            elif raw.get(key) in (None, ""):
+                n = _from_title(p, record, schema["params"], unit)
+                if n is not None and _sane(n):
+                    values[key], src[key] = n, "标题"
         else:
             v = str(raw.get(key) or "").strip()
             if v in p["options"]:
                 values[key], src[key] = v, "模型"
     feats = [f for f in (raw.get("features") or []) if isinstance(f, str) and f in schema["features"]]
     return {"values": values, "src": src, "features": list(dict.fromkeys(feats))}
+
+
+def _from_title(p: Dict[str, Any], record: Dict[str, Any], params: Sequence[Dict[str, Any]],
+                unit: str) -> Optional[float]:
+    if p["key"] not in _TITLE_KEYS.get(unit, ()) or sum(q.get("unit") == unit for q in params) != 1:
+        return None
+    value = A.title_quantity(record.get("title") or "", unit)
+    # 原表没写单位（例如功率只填了 1100）时，只接受与标题明确标注的数值相符的情况。
+    original = A.pick_attr(record.get("attrs") or {}, p.get("from") or [])
+    if original and not (re.fullmatch(r"\d+(?:[.,]\d+)?", str(original)) and A.first_number(original) == value):
+        return None
+    return value
 
 
 def _from_attrs(p: Dict[str, Any], record: Dict[str, Any], unit: str) -> Optional[float]:
@@ -152,7 +169,7 @@ async def define(records: Sequence[Dict[str, Any]], category: str) -> Tuple[Dict
 
 
 async def fill(records: Sequence[Dict[str, Any]], schema: Dict[str, Any]) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
-    """逐批填值。返回 ({asin: clean_row}, 错误列表)。没填上的商品也有一行（只有属性表换算出来的数）。"""
+    """逐批填值。返回 ({asin: clean_row}, 错误列表)。没有模型结果时只保留能从原文直接换算的数。"""
     spec = {"params": [{k: p[k] for k in ("key", "name", "type", "unit", "options") if k in p} for p in schema["params"]],
             "features": schema["features"]}
     batches = [list(records[i:i + FILL_BATCH]) for i in range(0, len(records), FILL_BATCH)]
