@@ -40,6 +40,8 @@ def pipeline_for(data_source: str):
     custom = custom_source_provider.provider_for(value)
     if custom:
         return custom
+    if value not in _DATA_SOURCES:
+        raise ValueError("所选来源已停用，未改用其他接口")
     if value == "sellersprite":
         from app.services import sellersprite_service
         return sellersprite_service
@@ -57,11 +59,13 @@ def source_label(data_source: str) -> str:
         # 报告的「数据声明」必须写真实来源名。挂个 "自定义" 等于把出处抹掉，
         # 事后没人能回答这份报告的数字是哪来的。
         return str(cfg.get("name") or value)
-    return "卖家精灵" if value == "sellersprite" else "Sorftime"
+    return {"sellersprite": "卖家精灵", "sorftime": "Sorftime"}.get(value, value)
 
 
 def cross_list(primary: str, extra: List[str], mode: str = "keyword", *, surface: str) -> List[str]:
     """主数据源排第一，其余去重、只留已配置好且这个模式下能出可比数的；凑不够两家返回空。"""
+    if primary in member.LABELS:
+        return []
     from app.services import cross_source
     ready = {s["id"] for s in cross_source.configured(surface) if mode in s.get("modes", ["keyword", "asin"])}
     out = [primary]

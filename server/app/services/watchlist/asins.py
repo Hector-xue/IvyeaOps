@@ -109,7 +109,8 @@ async def pulse(asin: str, marketplace: str = "US", source_value: str = "sorftim
 
     delta: Dict[str, Any] = {}
     prev_ts: Optional[int] = None
-    if not pulse_data.get("error"):
+    from app.services.data_gateway import routing
+    if source not in routing.WEB and not pulse_data.get("error"):
         with store.connect() as conn:
             # 用这家成功拉过一次：清单里有这个 ASIN 的话，记下这家也要每天记录
             for k in conn.execute("SELECT DISTINCT kind, label FROM home_watch WHERE asin=? AND marketplace=?",
@@ -157,12 +158,22 @@ def watch_snapshots(source_value: str = "sorftime") -> List[dict]:
     """Latest stored snapshot per watched ASIN — no provider call. Powers the
     cache-first card render so opening a tab costs zero API quota."""
     source = data_source(source_value)
+    from app.services.data_gateway import routing, views
+    preview = views.Preview(source, routing.ASIN) if source in routing.WEB else None
     out: List[dict] = []
     with store.connect() as conn:
         watch = store.dedup_rows(conn.execute(
             "SELECT id,asin,marketplace,data_source,kind,label,ts FROM home_watch ORDER BY ts ASC",
         ).fetchall(), store.watch_key, source)
         for w in watch:
+            if preview:
+                card, stamp = preview.read(w["asin"], w["marketplace"])
+                out.append({
+                    "id": w["id"], "asin": w["asin"], "marketplace": w["marketplace"],
+                    "data_source": source, "kind": w["kind"], "label": w["label"],
+                    "ts": stamp, "metrics": asin_pulse_service.snapshot_payload(card) if card else {},
+                })
+                continue
             row = conn.execute(
                 "SELECT ts,metrics FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
                 "ORDER BY ts DESC LIMIT 1",

@@ -7,48 +7,23 @@ import math
 import random
 import re
 import secrets
-import sqlite3
 import time
-from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 
-from app.core.config import settings
 from app.core.errors import ServiceError
 from app.services.desk import service as desk
+from . import routing, shop as store_item
+from .state import db as _db, path as _path
 
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
-PATH = "/hub-settings#conn:market"
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS permissions(
- source TEXT PRIMARY KEY, enabled INTEGER, node TEXT, cap INTEGER, reason TEXT, changed REAL, actor TEXT,
- rev TEXT, next REAL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS dispatch(
- id TEXT PRIMARY KEY, source TEXT, node TEXT, started REAL, task TEXT, status TEXT, ended REAL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS monthly ON dispatch(source,started);
-"""
-
-
-def _path():
-    return settings.data_dir / "members.sqlite3"
-
-
-@contextmanager
-def _db(write=False):
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(str(path), timeout=10)) as c, c:
-        c.row_factory = sqlite3.Row
-        if not c.execute("PRAGMA user_version").fetchone()[0]:
-            c.executescript(_SCHEMA + "PRAGMA user_version=1;")
-        if write:
-            c.execute("BEGIN IMMEDIATE")
-        yield c
+PATH = "/hub-settings#market-gateway"
+ALL = {**LABELS, routing.LX: "领星网页"}
 
 
 def registered(source):
-    if source not in LABELS:
+    if source not in ALL:
         raise ServiceError(422, "未登记的会员来源")
     return "member." + source.split(":")[1]
 
@@ -66,8 +41,10 @@ def _get(c, source):
             "next": 0,
             "rev": "",
             "actor": "",
+            "on_demand": False,
         }
-    return {**dict(row), "enabled": bool(row["enabled"])}
+    manual = c.execute("SELECT 1 FROM workbench WHERE source=? AND rev=?", (source, row["rev"])).fetchone()
+    return {**dict(row), "enabled": bool(row["enabled"]), "on_demand": bool(row["enabled"] and manual)}
 
 
 def _status(c, source):
@@ -81,7 +58,7 @@ def _status(c, source):
     cfg = _get(c, source)
     return {
         **cfg,
-        "label": LABELS[source],
+        "label": ALL[source],
         "task_type": registered(source),
         "attempts": n,
         "monthly": ok or 0,
@@ -92,7 +69,7 @@ def _status(c, source):
 
 def overview():
     with _db() as c:
-        return {"channels": [_status(c, source) for source in LABELS], "nodes": desk.nodes()}
+        return {"channels": [_status(c, source) for source in ALL], "nodes": desk.nodes()}
 
 
 def configured():
@@ -100,6 +77,18 @@ def configured():
         return []
     with _db() as c:
         return [s for s in LABELS if _get(c, s)["enabled"]]
+
+
+def views():
+    if not _path().exists():
+        return []
+    with _db() as c:
+        items = [_get(c, s) for s in LABELS]
+    return [
+        {"id": row["source"], "on_demand": row["on_demand"],
+         "name": LABELS[row["source"]] + (" · 按需" if row["on_demand"] else " · 仅读库")}
+        for row in items if row["enabled"]
+    ]
 
 
 def permission(source):
@@ -111,10 +100,12 @@ def permission(source):
     return item
 
 
-def configure(source, *, enabled, node, cap, approved, actor):
+def configure(source, *, enabled, node, cap, approved, actor, on_demand=False):
     kind = registered(source)
     nodes = desk.nodes()
     if enabled:
+        if on_demand and source not in LABELS:
+            raise ServiceError(422, "店铺数据只在本机数据仓中单独查询")
         if approved is not True or not actor:
             raise ServiceError(403, "请确认已有网站访问许可并了解账号风险")
         if not any(
@@ -138,9 +129,13 @@ def configure(source, *, enabled, node, cap, approved, actor):
             "UPDATE dispatch SET status='cancelled',ended=? WHERE source=? AND status='running'",
             (time.time(), source),
         )
+        rev = secrets.token_hex(8)
+        c.execute("DELETE FROM workbench WHERE source=?", (source,))
+        if enabled and on_demand:
+            c.execute("INSERT INTO workbench VALUES(?,?)", (source, rev))
         c.execute(
             "INSERT OR REPLACE INTO permissions VALUES(?,?,?,?,?,?,?,?,?)",
-            (source, enabled, node, cap, "", time.time(), actor, secrets.token_hex(8), prev["next"]),
+            (source, enabled, node, cap, "", time.time(), actor, rev, prev["next"]),
         )
     for tid in ids:
         if tid:
@@ -151,7 +146,7 @@ def configure(source, *, enabled, node, cap, approved, actor):
     return overview()
 
 
-def _start(source, cfg, kind, query, site, actor):
+def _start(source, cfg, kind, query, site, actor, shop=""):
     task_type = registered(source)
     now = time.time()
     node = next((r for r in desk.nodes() if r["id"] == cfg["node"]), None)
@@ -179,8 +174,10 @@ def _start(source, cfg, kind, query, site, actor):
     task = None
     try:
         params = {"query": query, "site": site, "kind": kind, "expires": int(now + TIMEOUT)}
+        if source == routing.LX:
+            params["shop"] = store_item.validate(shop)
         task = desk.create(
-            task_type, params, node_id=node["id"], by=actor, title=f"{LABELS[source]} · {site} · {query[:60]}"
+            task_type, params, node_id=node["id"], by=actor, title=f"{ALL[source]} · {site} · {query[:60]}"
         )
         with _db(True) as c:
             n = c.execute(
@@ -212,7 +209,7 @@ def _end(source, cfg, claim, error):
         return n == 1
 
 
-def sanitize(source, kind, query, site, result):
+def sanitize(source, kind, query, site, result, shop=""):
     if (
         not isinstance(result, dict)
         or result.get("provider") != source.split(":")[1]
@@ -223,6 +220,10 @@ def sanitize(source, kind, query, site, result):
     ):
         raise ServiceError(422, "电脑返回的来源、对象或页面版本与请求不符")
     values = result.get("values")
+    if source == routing.LX:
+        if kind != "asin" or result.get("shop") != store_item.validate(shop) or result["channel"] != "visible-grid":
+            raise ServiceError(422, "当前领星店铺或取数页面不匹配")
+        return {"values": store_item.clean(values), "channel": "visible-grid", "revision": result["revision"]}
     allowed = (
         {"title", "brand", "price", "rating", "review_count", "bsr", "est_sales"}
         if kind == "asin"
@@ -251,17 +252,19 @@ def sanitize(source, kind, query, site, result):
     return {"values": values, "channel": result["channel"], "revision": result["revision"]}
 
 
-async def fetch(source, cfg, kind, query, site, actor):
+async def fetch(source, cfg, kind, query, site, actor, shop=""):
     if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
-    claim, tid = _start(source, cfg, kind, query, site, actor)
+    if source == routing.LX:
+        store_item.validate(shop)
+    claim, tid = _start(source, cfg, kind, query, site, actor, shop)
     error = "会员查询中断，请核对电脑"
     end = time.monotonic() + TIMEOUT
     try:
         while time.monotonic() < end:
             task = desk.detail(tid)
             if task["status"] == "done":
-                data = sanitize(source, kind, query, site, task["result"])
+                data = sanitize(source, kind, query, site, task["result"], shop)
                 error = ""
                 break
             if task["status"] in {"failed", "expired", "cancelled", "suspended"}:
@@ -294,7 +297,7 @@ def inbox_items():
             "id": f"member:{r['source']}:{r['changed']}",
             "kind": "connection",
             "level": "warn",
-            "title": LABELS[r["source"]] + "已暂停",
+            "title": ALL[r["source"]] + "已暂停",
             "body": r["reason"],
             "link": PATH,
             "ts": int(r["changed"] * 1000),

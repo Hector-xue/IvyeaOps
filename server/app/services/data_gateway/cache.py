@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.services import warehouse
 from app.services.warehouse import policy, store
-from .routing import CATALOG
+from .routing import CATALOG, KEYWORD, WEB
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +30,12 @@ def update(days):
     return schedule()
 
 
-def address(source, revision, method, query, site):
+def address(source, revision, method, query, site, shop=""):
+    if source in WEB and method == KEYWORD:
+        query = query.casefold()  # 看板保存小写关键词，匹配规则与本机浏览器相同。
     params = {"query": query, "site": site, "revision": revision}
+    if shop:
+        params["shop"] = shop
     ns = source + "#gateway"
     return policy.key(ns, method, params), ns, method, policy.canonical(params)
 
@@ -50,14 +54,19 @@ def get(addr, ttl):
 
 def remember(addr, payload, fetched):
     if not warehouse.enabled():
-        return
+        return False
     try:
         key, ns, method, args = addr
         date = datetime.fromtimestamp(fetched, timezone.utc).date().isoformat()
-        store.put(key, ns, method, args, payload, 90 * policy.DAY, archive_day=date)
-        store.count(ns.split("#")[0], hit=False)
+        store.put(key, ns, method, args, payload, 90 * policy.DAY, archive_day=date, fetched_at=fetched)
     except Exception:
         logger.warning("未能写入数据仓，本次取数仍然有效", exc_info=True)
+        return False
+    try:
+        store.count(ns.split("#")[0], hit=False)
+    except Exception:
+        logger.warning("未能登记数据仓统计", exc_info=True)
+    return True
 
 
 def hit(source, points):

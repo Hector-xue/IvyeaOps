@@ -282,8 +282,10 @@ POST /api/desk-node/tasks/{task_id}/finish | desk.node_finish | X | 节点交差
 GET /api/data-sources/gateway | data_sources.gateway | R0 | 取数能力表 | 已配置的接口与各指标的缓存时间、口径
 POST /api/data-sources/gateway | data_sources.ttl | R2 | 调整缓存时间 | 修改按需查询结果的有效天数
 GET /api/data-sources/members | data_sources.members | R0 | 会员通道状态 | 网页查询开关、暂停原因和本月次数
+GET /api/data-sources/warehouse-files/{kind} | data_sources.warehouse_download | X | 下载数据仓组件 | 仅供管理员手动下载已部署的 Windows 助手或 PDF 说明
 POST /api/data-sources/members/{source} | data_sources.member_grant | R4 | 会员通道授权 | 管理员确认网站授权和风险，绑定本机及上限
-POST /api/data/{capability} | data_sources.member_query | R4 | 手动派发网页查询 | 仅管理员可使用已授权的专用浏览器额度
+POST /api/data-sources/shop-bridge | data_sources.shop_bridge | R4 | 领星自建接口 | 管理员登记或移除只读店铺接口和独立令牌
+POST /api/data/{capability} | data_sources.member_query | R4 | 按需查询单条数据 | 管理员主动查询，缺数据时只联系选定的授权网页或领星自建接口
 GET /api/data/{capability} | data_sources.lookup | R1 | 按需查询数据 | 一次只查一个 ASIN 或关键词，先读缓存，再查选定来源
 GET /api/data-sources/warehouse | data_sources.warehouse | R0 | 数据仓 | 本月复用了几次已取过的数据、省了多少点，开关状态和各类数据存多久
 POST /api/data-sources/warehouse | data_sources.warehouse_switch | R2 | 数据仓开关 | 开 / 关「有效期内同样的查询复用已取的数据、不再扣点」，可随时再打开

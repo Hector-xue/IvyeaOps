@@ -12,9 +12,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Literal
 from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
-from app.services.data_gateway import cache, member, routing, service as gateway
+from app.services.data_gateway import cache, downloads, member, routing, service as gateway, shop as store_item
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -59,7 +59,7 @@ display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0
 def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
     return {
         "sources": _registry.list_all(redact=True),
-        "member_views": [{"id":key,"name":member.LABELS[key]+" · 已入库"} for key in member.configured()],
+        "member_views": member.views(),
         "capabilities": list(_registry.CAPABILITIES),
         "surfaces": list(_registry.SURFACES),
         "surface_requires": {k: list(v) for k, v in _registry.SURFACE_REQUIRES.items()},
@@ -170,6 +170,14 @@ class MemberGrant(BaseModel):
     approved: StrictBool = False
     node: str = Field("",max_length=80)
     cap: StrictInt = Field(10,ge=1,le=40)
+    on_demand: StrictBool = False
+
+
+class ShopBridge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    endpoint: str = Field("", max_length=1024)
+    token: str = Field("", max_length=2048, repr=False)
 
 
 class Retention(BaseModel):
@@ -189,7 +197,17 @@ def gateway_ttl(body: Retention):
 
 @router.get("/data-sources/members")
 def member_sources():
-    return gateway.overview()
+    return {**gateway.overview(), "downloads": downloads.available()}
+
+
+@router.get("/data-sources/warehouse-files/{kind}")
+def warehouse_download(kind: Literal["guide", "windows"]):
+    name, media, content = downloads.read(kind)
+    return Response(content, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.post("/data-sources/members/{source}")
@@ -198,20 +216,28 @@ def member_setup(source: str, body: MemberGrant, actor: str = Depends(require_us
     return gateway.overview()
 
 
+@router.post("/data-sources/shop-bridge")
+def shop_bridge(body: ShopBridge):
+    return store_item.configure(**body.model_dump())
+
+
 @router.get("/data/{capability}")
 async def gateway_get(capability:str, asin:str="", keyword:str="", site:str="US", source:str="auto",
-                      cache_only:bool=False, actor:str=Depends(require_user)):
+                      cache_only:bool=False, shop:str="", actor:str=Depends(require_user)):
     # 读工具和预加载不能触发专用电脑。消耗会员额度必须由管理员在页面单独派发。
     return await gateway.lookup(capability, asin=asin, keyword=keyword, site=site, source=source,
-                                cache_only=cache_only or source.strip().lower() in routing.WEB, actor=actor)
+                                cache_only=cache_only or source.strip().lower() in routing.WEB | routing.PRIVATE,
+                                actor=actor, shop=shop)
 
 
 class WebLookup(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    source: Literal["web:sellersprite", "web:helium10"]
+    source: Literal["web:sellersprite", "web:helium10", "web:lingxing", "rest:lingxing"]
     site: str
     asin: str = ""
     keyword: str = ""
+    shop: str = ""
+    workbench: StrictBool = False
 
 
 @router.post("/data/{capability}")

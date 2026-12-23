@@ -71,18 +71,20 @@ def get(k: str) -> Optional[Tuple[Any, float, int]]:
         return None
 
 
-def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: int = 0, *, archive_day: str = "") -> None:
+def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: int = 0, *,
+        archive_day: str = "", fetched_at: Optional[float] = None) -> None:
     global _writes
     body = zlib.compress(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8"), 6)
     now = time.time()
+    stamp = now if fetched_at is None else fetched_at
     with _lock:
         conn = _connect()
         try:
             conn.execute("INSERT OR REPLACE INTO entries (k, source, tool, args, body, fetched_at, ttl, cost) "
-                         "VALUES (?,?,?,?,?,?,?,?)", (k, source, tool, args, body, now, int(ttl), int(cost)))
+                         "VALUES (?,?,?,?,?,?,?,?)", (k, source, tool, args, body, stamp, int(ttl), int(cost)))
             if archive_day:
                 conn.execute("INSERT OR REPLACE INTO gateway_history VALUES(?,?,?,?,?,?,?)",
-                             (k,archive_day,source,tool,args,body,now))
+                             (k,archive_day,source,tool,args,body,stamp))
             _writes += 1
             if _writes % PRUNE_EVERY == 0:
                 conn.execute("DELETE FROM gateway_history WHERE fetched_at<?", (now-90*86400,))
@@ -155,6 +157,19 @@ def clear(source: Optional[str] = None) -> int:
             return cur.rowcount
         finally:
             conn.close()
+
+def gateway_index(limit: int = 100) -> list:
+    """只读查询的元数据。由网关再按当前配置和权限版本筛选，不解压结果正文。"""
+    with _lock:
+        conn = _connect()
+        try:
+            return conn.execute(
+                "SELECT source, tool, args, fetched_at FROM entries WHERE source LIKE '%#gateway' "
+                "ORDER BY fetched_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        finally:
+            conn.close()
+
 
 def gateway_ttls() -> Dict[str,int]:
     with _lock:

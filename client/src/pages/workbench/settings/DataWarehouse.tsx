@@ -5,9 +5,12 @@ import { Switch } from "../../../components/ds";
 import { warehouseClear, warehouseInfo, warehouseSwitch, type WarehouseInfo } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
 
-const SOURCE_LABEL: Record<string, string> = { sorftime: "Sorftime", "sorftime#relay": "Sorftime（智能体直连）" };
+const SOURCE_LABEL: Record<string, string> = { sorftime: "Sorftime", "sorftime#relay": "Sorftime（智能体直连）",
+  "web:sellersprite":"卖家精灵网页", "web:helium10":"Helium 10 网页", "web:lingxing":"领星网页",
+  "rest:lingxing":"领星自建 API", sellersprite:"卖家精灵接口", helium10:"Helium 10 MCP" };
 
 function fmtBytes(n: number): string {
+  if (!n) return "0 KB";
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
@@ -19,7 +22,7 @@ function ttlGroups(info: WarehouseInfo): [number, string[]][] {
   return [...by.entries()].sort((a, b) => a[0] - b[0]);
 }
 
-export default function DataWarehouse() {
+export default function DataWarehouse({onChange}: {onChange:()=>void}) {
   const [info, setInfo] = useState<WarehouseInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -37,14 +40,14 @@ export default function DataWarehouse() {
 
   const toggle = async (on: boolean) => {
     setBusy(true); setMsg("");
-    try { setInfo({ ...info, enabled: await warehouseSwitch(on) }); }
+    try { setInfo({ ...info, enabled: await warehouseSwitch(on) }); onChange(); }
     catch (e) { setMsg(errText(e, "保存失败")); }
     finally { setBusy(false); }
   };
   const clear = async () => {
-    if (!window.confirm("清空数据仓？已经存下的数据都删掉，之后的查询会重新去数据源取（重新扣点）。")) return;
+    if (!window.confirm("清空本机数据仓的全部缓存与每日观测？所有来源的记录都会移除。已生成的报告、店铺系统里的商品和本月统计保留。再次向来源取数可能产生费用。")) return;
     setBusy(true); setMsg("");
-    try { const n = await warehouseClear(); setMsg(`已清空 ${n} 条`); await load(); }
+    try { const n = await warehouseClear(); setMsg(`已清空 ${n} 条`); await load(); onChange(); }
     catch (e) { setMsg(errText(e, "清空失败")); }
     finally { setBusy(false); }
   };
@@ -54,8 +57,8 @@ export default function DataWarehouse() {
       <label className="dwh-switch">
         <Switch checked={info.enabled} onChange={(v) => void toggle(v)} disabled={busy} />
         <span>
-          <b>同样的查询复用已取的数据</b>
-          <span className="hs-hint">有效期内再查同一个 ASIN / 关键词 / 类目，直接用存下的，不再扣点；报告里会写明哪些是复用的、多久以前取的。</span>
+          <b>启用本机数据仓</b>
+          <span className="hs-hint">数据存放在运行工作台的电脑或服务器。关闭后暂停读写，保留已有记录。其他页面直接调用接口仍可能产生费用。</span>
         </span>
       </label>
       <div className="dwh-stats">
@@ -63,14 +66,15 @@ export default function DataWarehouse() {
         <span>省约 <b className="dsx-num">{saved}</b> 点</span>
         <span className="dwh-store">在库 {entries} 条 · {fmtBytes(bytes)}</span>
       </div>
-      {info.stats.filter((s) => s.source).length > 1 && (
+      <div className="hs-hint">在库总数含工具缓存和待清理的过期条目。节省点数按等价的 Sorftime 查询估算，实际费用以各家账单为准。</div>
+      {info.stats.some((s) => s.source) && (
         <div className="hs-hint">{info.stats.filter((s) => s.source).map((s) => `${SOURCE_LABEL[s.source] || s.source}：复用 ${s.hits} 次 / 新取 ${s.fetches} 次`).join("；")}</div>
       )}
       <div className="cnx-actions">
         <button type="button" className="dsx-btn sm ghost" onClick={() => setShowTtl((v) => !v)} aria-expanded={showTtl}>
-          {showTtl ? "收起有效期" : "各类数据存多久"}
+          {showTtl ? "收起有效期" : "Sorftime 工具有效期"}
         </button>
-        <button type="button" className="dsx-btn sm ghost" onClick={() => void clear()} disabled={busy || !entries}>清空</button>
+        <button type="button" className="dsx-btn sm ghost" onClick={() => void clear()} disabled={busy || !entries}>清空全部缓存</button>
         {msg && <span className="hs-test-result">{msg}</span>}
       </div>
       {showTtl && (
@@ -78,7 +82,7 @@ export default function DataWarehouse() {
           {ttlGroups(info).map(([days, tools]) => (
             <li key={days}><b>{days < 1 ? `${Math.round(days * 24)} 小时` : `${days} 天`}</b><span>{tools.join("、")}</span></li>
           ))}
-          <li className="hs-hint">没列出来的（余额查询、别家数据源）一律现查，不存。</li>
+          <li className="hs-hint">这些时间用于底层工具。在「查数据」里选择指标，可单独设置该指标的有效期。</li>
         </ul>
       )}
     </div>

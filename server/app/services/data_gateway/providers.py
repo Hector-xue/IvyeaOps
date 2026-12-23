@@ -14,11 +14,19 @@ from app.services import (
 from app.services.selection import source_helium10 as h10
 from app.services.warehouse import policy
 from app.core.errors import ServiceError
-from . import member
-from .routing import ASIN, KEYWORD, SOURCES, NAMES, WEB
+from . import member, shop
+from .routing import ASIN, KEYWORD, SOURCES, NAMES, WEB, BRIDGE, LX, SHOP
 
 
 def registry(source="auto"):
+    if source == "stored":
+        available = registry("auto")
+        for key in [*member.configured(), LX, BRIDGE]:
+            try:
+                available.update(registry(key))
+            except ServiceError:
+                continue  # 未授权来源连同旧版本缓存一起隐藏。
+        return available
     available = {}
     for key, configured in (
         ("sorftime", sorftime.api_key),
@@ -46,14 +54,16 @@ def registry(source="auto"):
                     "rev": policy.key(key, "spec", cfg),
                     "provider": provider,
                 }
-    if source in WEB:
+    if source in WEB or source == LX:
         grant = member.permission(source)
         available[source] = {
             "caps": SOURCES[source],
-            "name": member.LABELS[source],
+            "name": member.ALL[source],
             "rev": grant["rev"],
             "grant": grant,
         }
+    if source == BRIDGE and (rev := shop.revision()):
+        available[source] = {"caps": SOURCES[source], "name": shop.LABEL, "rev": rev}
     return available
 
 
@@ -131,7 +141,19 @@ async def load(source, cfg, method, query, site, actor):
     """仅调用登记表的方法名。REST 端点模板和映射只能由管理员在原配置页登记。"""
     errors = []
     meta = {"channel": "api"}
-    if source in WEB:
+    if method == SHOP:
+        store = cfg["shop"]
+        if source == LX:
+            response = await member.fetch(source, cfg["grant"], "asin", query, site, actor, store)
+            values = response.pop("values")
+            meta.update(response)
+        elif source == BRIDGE:
+            values = await shop.fetch(cfg["rev"], store, site, query)
+            meta["channel"] = "rest"
+        else:
+            raise ServiceError(409, "店铺商品只支持已授权的领星网页或自建 API")
+        data = {"asin": query, "site": site, "shop": store, **values}
+    elif source in WEB:
         response = await member.fetch(
             source, cfg["grant"], "asin" if method == ASIN else "keyword", query, site, actor
         )

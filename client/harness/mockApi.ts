@@ -1,5 +1,5 @@
 import { digitalMock } from "./mockDigital";
-import { mockGateway } from "./mockGateway";
+import { memberViews, mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
 import { deskMock } from "./mockDesk";
 // 验证台的假后端。
@@ -1283,7 +1283,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/data-sources/configured", () => (new URLSearchParams(location.search).get("xc") === "1"
     ? { sources: [{ id: "sorftime", label: "Sorftime" }] }
     : { sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sellersprite", label: "卖家精灵" }] })],
-  ["/data-sources", {
+  ["/data-sources", () => ({
+    member_views: memberViews(),
     sources: [{
       id: "myerp", name: "我的 ERP", enabled: true, transport: "http",
       url: "https://mcp.example.com/mcp",
@@ -1302,7 +1303,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     capabilities: ["keyword_pipeline", "asin_pipeline", "home_asin_pulse"],
     surfaces: ["market", "playbook", "home"],
     surface_requires: { market: ["keyword_pipeline"], playbook: ["keyword_pipeline"], home: ["home_asin_pulse"] },
-  }],
+  })],
   ["/data-sources/probe", {
     ok: true, count: 2,
     note: "工具清单通常不需要鉴权即可读取，能列出工具不代表密钥有效；请用「试跑」验证。",
@@ -2722,7 +2723,7 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|members)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params)
+        : /^\/(data-sources\/(gateway|members|shop-bridge|warehouse)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
@@ -3233,6 +3234,7 @@ export function installMockApi(): void {
     // 市场调研 / 打法推荐：一条会跑一阵的流，带交叉验证的进度和对比表（表的格式照抄 cross_source.to_markdown）
     if (url.startsWith("/api/market/research") || url.startsWith("/api/playbook/generate")) {
       const body = JSON.parse(String(init?.body || "{}"));
+      (window as any).__reportRequest = body;
       const cross: string[] = body.cross_sources || [];
       const enc = new TextEncoder();
       const beat = (ms: number) => new Promise((r) => setTimeout(r, ms));

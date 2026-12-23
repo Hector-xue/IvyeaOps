@@ -64,6 +64,7 @@ const ICONS: Record<string, IconComponent> = {
   translate: Languages,
   analysis: BarChart3,
   lingxing: Database,
+  warehouse: Database,
   skill: Sparkles,
   assistant: MessageCircleQuestion,
   imagegen: ImageIcon,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import re
 import time
@@ -11,13 +12,14 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.services import warehouse
 from app.services.warehouse import policy, store
-from . import cache, member, providers, routing
+from . import cache, member, providers, routing, shop as store_item
 
 _inflight = {}
 
 
 def catalog():
     days = cache.schedule()
+    configs = providers.registry("stored")
     return {
         "capabilities": [
             {"key": key, "kind": v.kind, "label": v.label, "definition": v.definition, "days": days[key]}
@@ -29,14 +31,44 @@ def catalog():
                 "name": cfg["name"],
                 "capabilities": [k for k, v in routing.CATALOG.items() if v.method in cfg["caps"]],
             }
-            for key, cfg in providers.registry().items()
+            for key, cfg in configs.items() if key not in member.ALL
         ],
         "enabled": warehouse.enabled(),
+        "recent": _recent(configs, days) if warehouse.enabled() else [],
     }
+
+
+def _recent(configs, days):
+    rows = []
+    now = time.time()
+    for ns, method, raw, stamp in store.gateway_index():
+        source = ns.removesuffix("#gateway")
+        cfg = configs.get(source)
+        if not cfg or method not in cfg["caps"] or method not in days:
+            continue
+        try:
+            args = json.loads(raw)
+            if not isinstance(args, dict) or args.get("revision") != cfg["rev"]:
+                continue
+            if method == routing.SHOP:
+                store_item.validate(args.get("shop"))
+            # 一张卡可能还有更长有效期的细分指标。此处标注的是整张卡的时间。
+            rows.append({
+                "source": source, "name": cfg["name"], "site": args["site"], "query": args["query"],
+                "capability": method, "shop": args.get("shop", ""),
+                "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
+                "fresh": policy.fresh(stamp, days[method] * policy.DAY, now),
+            })
+        except (ServiceError, ValueError, TypeError, KeyError):
+            continue
+        if len(rows) >= 12:
+            break
+    return rows
 
 
 def overview():
     data = member.overview()
+    data["bridge"] = store_item.status()
     stats = {s["source"]: s for s in store.stats()}
     for row in data["channels"]:
         usage = stats.get(row["source"], {})
@@ -81,43 +113,69 @@ async def _load(addr, source, cfg, method, query, site, actor):
     except Exception:
         raise ServiceError(502, "数据来源暂时不可用，请核对连接或查询对象。未改用其他来源") from None
     now = time.time()
-    if not result["warnings"]:
-        cache.remember(addr, result, now)
-    return result, now
+    _check_grant(source, cfg)
+    saved = not result["warnings"] and cache.remember(addr, result, now)
+    return result, now, saved
 
 
-async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="", cache_only=False):
+def _check_grant(source, cfg):
+    if source in member.ALL and member.permission(source)["rev"] != cfg["rev"]:
+        raise ServiceError(409, "通道授权已变化，请重新查询")
+    if source == routing.BRIDGE and store_item.revision() != cfg["rev"]:
+        raise ServiceError(409, "自建接口已变更，结果已丢弃")
+
+
+async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="", cache_only=False,
+                 shop="", workbench=False, count_reuse=True):
     query, site = routing.normalize(name, asin, keyword, site)
     spec = routing.CATALOG[name]
     source = source.lower().strip()
-    if source in routing.WEB and not cache_only and not actor:
-        raise ServiceError(403, "网页查询需由工作台明确发起")
+    if source == "stored":
+        cache_only = True
+    if name == routing.SHOP:
+        if source not in routing.PRIVATE | {"stored"}:
+            raise ServiceError(422, "请明确选择领星网页、领星自建 API 或只查仓内")
+        store_item.validate(shop)
+    elif shop or source in routing.PRIVATE:
+        raise ServiceError(422, "店铺查询与市场数据分开，请选择领星店铺商品")
+    if source in routing.WEB | routing.PRIVATE and not cache_only and not actor:
+        raise ServiceError(403, "网页或店铺查询需由工作台明确发起")
+    if workbench and (source not in routing.WEB or not warehouse.enabled()):
+        raise ServiceError(409, "请先开启本机数据仓并选择已授权的市场网页")
     configs = providers.registry(source)
     days = cache.schedule()[name]
     hits, addresses = {}, {}
     for key, cfg in configs.items():
         if spec.method not in cfg["caps"]:
             continue
-        addr = cache.address(key, cfg["rev"], spec.method, query, site)
+        addr = cache.address(key, cfg["rev"], spec.method, query, site, shop)
         addresses[key] = addr
         stored = cache.get(addr, days * policy.DAY)
         if stored:
             try:
                 project(name, stored[0]["data"])
             except ServiceError:
-                if source == "auto":
+                if source in {"auto", "stored"} or (not cache_only and source in routing.WEB):
                     continue
                 raise
             hits[key] = stored
-    chosen = routing.choose(spec.method, source, {k: v["caps"] for k, v in configs.items()}, hits)
-    cfg, addr = configs[chosen], addresses[chosen]
+    if source == "stored":
+        if not hits:
+            raise ServiceError(404, "数据仓里没有有效的查询结果。请选择已授权的来源按需查询，当前未联系任何网站或接口")
+        chosen = max(hits, key=lambda key: hits[key][1])
+    else:
+        chosen = routing.choose(spec.method, source, {k: v["caps"] for k, v in configs.items()}, hits)
+    cfg, addr = {**configs[chosen], "shop": shop}, addresses[chosen]
     cached = chosen in hits
     joined = False
     if cached:
         payload, stamp = hits[chosen]
+        persisted = True
     else:
         if cache_only:
-            raise ServiceError(404, "数据仓里没有有效的查询结果。请在系统配置的市场数据页按需取数")
+            raise ServiceError(404, "数据仓里没有有效的查询结果。请到「本机数据仓」选择来源按需取数")
+        if workbench and not cfg["grant"]["on_demand"]:
+            raise ServiceError(403, "尚未允许工作台在缺数据时唤起电脑，请到本机数据仓调整授权")
         key = (asyncio.get_running_loop(), addr[0])
         task = _inflight.get(key)
         if task is None:
@@ -126,12 +184,12 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
             task.add_done_callback(lambda done: _inflight.pop(key, None))
         else:
             joined = True
-        payload, stamp = await asyncio.shield(task)
-    if chosen in routing.WEB and member.permission(chosen)["rev"] != cfg["rev"]:
-        raise ServiceError(409, "通道授权已变化，请重新查询")
+        payload, stamp, persisted = await asyncio.shield(task)
+    _check_grant(chosen, cfg)
     data = project(name, payload["data"])
-    saved = _points(chosen, spec.method) if cached or joined else 0
-    if cached or joined:
+    reused = count_reuse and (cached or joined)
+    saved = _points(chosen, spec.method) if reused else 0
+    if reused:
         cache.hit(chosen, saved)
     return {
         "source": chosen,
@@ -144,6 +202,7 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
         "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
         "ttl_days": days,
         "cached": cached,
+        "persisted": persisted,
         "coalesced": joined,
         "saved": saved,
         "warnings": payload["warnings"],

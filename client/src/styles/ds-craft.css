@@ -2188,6 +2188,14 @@ html[data-family="ivy"] .app-dialog-nav-item.active { background: var(--x-brand-
 .hs-page .hsf.open > .hsf-hd .hsf-chev { transform: rotate(90deg); }
 .hs-page .hsf-bd { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
 .hs-page .hsf-link { display: block; text-decoration: none; color: inherit; }
+.hs-page .hsf-list > #market-gateway { scroll-margin-top: 76px; }
+.hs-page #market-gateway > .hsf-hd .hsf-title { color: var(--x-brand); font-weight: 650; }
+.hs-page #market-gateway > .hsf-hd .hsf-sum { color: var(--x-ink-2); }
+@media (max-width: 720px) {
+  .hs-page #market-gateway > .hsf-hd { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px; }
+  .hs-page #market-gateway > .hsf-hd .hsf-sum { display: block; white-space: normal; grid-row: 2; line-height: 1.5; }
+  .hs-page #market-gateway > .hsf-hd .hsf-chev { grid-area: 1 / 2 / 3; }
+}
 .hs-page .hsf-go { margin-left: auto; font-size: 13px; color: var(--x-brand); flex-shrink: 0; }
 /* 面板里的小折叠（高级设置这类）：卡里的卡要轻，只描边不加影 */
 .hs-page .hsf-sub { border: 1px solid var(--x-line-2); border-radius: 10px; }

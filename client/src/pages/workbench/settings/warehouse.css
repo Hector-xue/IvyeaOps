@@ -1,0 +1,56 @@
+.gw-panel { scroll-margin-top: 78px; }
+.gw-panel .gw-tabs, .gw-panel .gw-sources { display: grid; gap: 6px; grid-template-columns: repeat(4,minmax(0,1fr)); }
+.gw-panel .gw-sources { grid-template-columns: repeat(auto-fit,minmax(min(100%,126px),1fr)); gap: 8px; }
+.gw-tabs { background: var(--x-wash); border-radius: var(--x-r-ctl); padding: 4px; }
+.gw-tab, .gw-choice, .gw-text { color: var(--x-ink-2); font: inherit; border: 1px solid transparent; background: transparent; cursor: pointer; }
+.gw-tab, .gw-choice { min-height: 40px; padding: 7px; border-radius: var(--x-r-ctl); font-weight: 550; display: flex; gap: 6px; align-items: center; justify-content: center; }
+.gw-choice { flex-direction: column; align-items: stretch; text-align: left; gap: 2px; padding: 10px 12px; background: var(--x-card); border-color: var(--x-line); }
+.gw-choice span { font-size: 12px; font-weight: 450; color: var(--x-ink-2); }
+.gw-tab[aria-pressed=true] { background: var(--x-card); color: var(--x-brand); box-shadow: var(--x-shadow); }
+.gw-choice[aria-pressed=true], .gw-choice:hover { color: var(--x-brand); border-color: var(--x-brand); background: var(--x-brand-soft); }
+.gw-panel button:disabled { cursor: not-allowed; opacity: .62; }
+.gw-panel button:focus-visible { outline: 2px solid var(--x-brand); outline-offset: 1px; }
+.gw-text { padding: 2px 0; font-weight: 550; color: var(--x-brand); text-align: left; }
+.gw-text:hover, .gw-tab:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gw-panel .gw-hint { padding: 11px 14px; background: var(--x-wash); border-radius: var(--x-r-ctl); color: var(--x-ink-2); }
+.gw-hint b { color: var(--x-ink); }
+.gw-panel b { font-weight: 600; }
+.gw-panel .gw-steps { margin: 0; padding-left: 22px; }
+.gw-steps li { padding: 4px 0 7px 4px; }
+.gw-steps li::marker { color: var(--x-brand); font-weight: 650; }
+.gw-steps p { color: var(--x-ink-2); margin-top: 3px; }
+.gw-code { display: grid; gap: 8px; align-items: start; grid-template-columns: minmax(0,1fr) auto; padding: 4px; margin: 8px 0; background: var(--x-wash); border-radius: var(--x-r-ctl); }
+.gw-code pre { max-width: 100%; }
+.gw-downloads .dsx-btn { max-width: 100%; height: auto; white-space: normal; text-decoration: none; }
+.gw-downloads .gw-code pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+.gw-downloads details { margin-top: 8px; }
+.gw-panel .gw-shop-label { grid-column: 1 / -1; }
+.gw-panel .gw-advanced { gap: 4px; padding-block: 12px; }
+.gw-advanced summary svg { display: inline-block; vertical-align: middle; color: var(--x-brand); }
+.gw-record { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; border-top: 1px solid var(--x-line); padding-top: 12px; }
+.gw-record > div { flex: 1 1 235px; }
+.gw-records .dwh-switch { display: flex; align-items: start; }
+.gw-records .dwh-switch button { flex: none; }
+.gw-records .dwh { padding-bottom: 15px; border-bottom: 1px solid var(--x-line); }
+.gw-trace { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.gw-trace > div { display: grid; gap: 5px; align-content: start; padding: 12px; background: var(--x-wash); color: var(--x-ink-2); border-radius: var(--x-r-ctl); }
+.gw-trace .is-done { background: var(--x-brand-soft); color: var(--x-ink); }
+.gw-trace .is-done b { color: var(--x-brand); }
+.gw-panel .gw-member { min-width: 0; }
+.gw-panel .gw-setup[open] { padding-bottom: 10px; border-bottom: 1px solid var(--x-line); }
+.gw-query .gw-actions { gap: 10px; }
+.gw-preference { padding-top: 9px; border-top: 1px solid var(--x-line); }
+.gw-preference b { color: var(--x-brand); }
+.gw-page .gw-panel { margin-top: 2px; }
+.gw-panel .gw-result { scroll-margin-bottom: 88px; }
+@container (max-width: 530px) {
+  .gw-panel .gw-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .gw-panel .gw-code, .gw-panel .gw-trace { grid-template-columns: minmax(0,1fr); }
+  .gw-panel .gw-actions > .dsx-btn { width: 100%; }
+  .gw-panel .gw-head > .cmx-sub { order: 3; width: 100%; }
+  .gw-panel .gw-member .gw-steps { padding-left: 16px; }
+  .gw-panel .gw-head .gw-reload { margin-left: auto; }
+}
+@container (max-width: 290px) {
+  .gw-panel .gw-tab svg { display: none; }
+}

@@ -17,7 +17,10 @@ installMockApi();
 const q = new URLSearchParams(location.search);
 const route = q.get("r") || "/console";
 if (location.pathname !== route) {
-  history.replaceState(null, "", route + location.search);
+  // 验证台参数应在锚点之前，页面自己的 ?tab= 等参数也需要保留。
+  const target = new URL(route, location.origin);
+  q.forEach((v,k) => { if (!target.searchParams.has(k)) target.searchParams.set(k,v); });
+  history.replaceState(null, "", target.pathname + target.search + target.hash);
 }
 
 // 主题：绕开一次性迁移，直接钉死，方便逐套对比。

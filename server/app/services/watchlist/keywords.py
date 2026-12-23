@@ -21,6 +21,8 @@ logger = logging.getLogger("ivyea.services.watchlist.keywords")
 
 def list_keywords(source_value: str = "sorftime") -> List[dict]:
     source = data_source(source_value)
+    from app.services.data_gateway import routing, views
+    preview = views.Preview(source, routing.KEYWORD) if source in routing.WEB else None
     out: List[dict] = []
     with store.connect() as conn:
         rows = conn.execute(
@@ -31,7 +33,10 @@ def list_keywords(source_value: str = "sorftime") -> List[dict]:
         if r["data_source"] != source:
             r = {**r, "id": store.kw_id(r["keyword"], r["marketplace"], source), "data": "", "data_ts": None}
         data = None
-        if r["data"]:
+        if preview:
+            data, stamp = preview.read(r["keyword"], r["marketplace"])
+            r = {**r, "data_ts": stamp}
+        elif r["data"]:
             try:
                 data = json.loads(r["data"])
             except Exception:
@@ -112,7 +117,8 @@ async def keyword_pulse(keyword: str, marketplace: str = "US", source_value: str
             "trend": trend, "trend_error": trend_err,
         }
     # Cache only when we actually got the core detail.
-    if detail and not detail_err:
+    from app.services.data_gateway import routing
+    if source not in routing.WEB and detail and not detail_err:
         with store.connect() as conn:
             kid = store.kw_id(kw, marketplace, source)
             now = int(time.time() * 1000)

@@ -23,4 +23,7 @@ def custom(source: str):
     """
     if source in member.LABELS:
         return views.Stored(source)
-    return custom_source_provider.provider_for(source)
+    provider = custom_source_provider.provider_for(source)
+    if not provider and source not in BUILTIN:
+        raise ServiceError(409, "所选来源已停用，未改用其他接口")
+    return provider

@@ -160,6 +160,15 @@ def test_users_own_ivyea_ops_entry_is_left_alone(relay):
 
 # ── 连接中心「市场数据」把自己接的也探测了 ─────────────────────────────
 
+def test_market_check_never_sends_mcp_to_query_url(monkeypatch):
+    from app.services import custom_source_mcp
+    monkeypatch.setattr(custom_source_mcp, "probe", lambda cfg: pytest.fail("REST should stay offline"))
+    cfg = {"transport": "rest", "capabilities": {}}
+    assert not asyncio.run(connections._probe_custom(cfg))["ok"]
+    cfg["capabilities"]["home_asin_pulse"] = {"tool": "GET /item"}
+    assert "未请求" in asyncio.run(connections._probe_custom(cfg))["detail"]
+
+
 def test_market_check_probes_custom_sources(world, monkeypatch):
     from app.services import custom_source_mcp, settings_test
     world["customs"] = [H10, XY, SIF_WIRED]

@@ -1,14 +1,14 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
 import AlertStrip from "./home/AlertStrip";
 import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
-import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
+import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import AppDialog from "../../components/AppDialog";
 import MarketplacePicker from "../../components/MarketplacePicker";
@@ -115,8 +115,8 @@ function sideOf(v: string | null): TabGroup | null {
 function DataSourcePlaceholder({ name }: { name: string }) {
   return (
     <Card>
-      <EmptyState icon="report" title={`数据源「${name}」即将支持`}
-        desc={`当前只有 Sorftime 已接入。${name} 的数据客户端还在开发中，在「系统配置 → 数据源」填好密钥后，接入完成即可在这里切换。`} />
+      <EmptyState icon="report" title={`数据源「${name}」当前不可用`}
+        desc="请从数据源菜单进入本机数据仓检查授权，或手动切换来源。当前没有改用其他接口。" />
     </Card>
   );
 }
@@ -179,6 +179,7 @@ function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSe
         <Select<string> icon="store" value={storeSid} onChange={setStoreSid}
           options={groupedStoreOptions(sellers, (x) => String(x.sid))} />
       )}
+      <Link className="dsx-btn" to="/warehouse?type=lingxing_item" title="在本机数据仓只查一个店铺的 ASIN">查店铺商品</Link>
       <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>
     </div>
   );
@@ -346,6 +347,8 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
   });
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  useDataSources();
+  useWebsiteChoice(setDataSourceState);
   const [alertReloadKey, setAlertReloadKey] = useState(0);
   // 收件箱里的工单条目带着 ?focus=<工单号> 进来，直接定位到那一张。
   const [focusTicket, setFocusTicket] = useState(() => params.get("focus") || "");
@@ -472,7 +475,11 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "market" && (
+            {tab === "market" && dataSource.startsWith("web:") && (
+              <Card><EmptyState icon="report" title="网页来源提供单品和关键词"
+                desc="选择「关键词」「竞品」或「自有 ASIN」查询。大盘需要另一类市场数据。"/></Card>
+            )}
+            {tab === "market" && !dataSource.startsWith("web:") && (
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
               <div className="dsx-stack">

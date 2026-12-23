@@ -57,8 +57,8 @@ def hello(node: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
     for k in ("drivers", "apps", "types"):
         if k in keep:
             keep[k] = [str(name)[:80] for name in keep[k][:50]]
-    keep["member_scopes"] = [v for v in info.get("member_scopes", [])[:50] if isinstance(v, str) and
-                             re.fullmatch(r"(sellersprite|helium10):(asin|keyword):[A-Z]{2}", v)]
+    keep["member_scopes"] = [v for v in info.get("member_scopes", [])[:64] if isinstance(v, str) and
+                             re.fullmatch(r"(?:(sellersprite|helium10):(asin|keyword)|lingxing:asin):[A-Z]{2}", v)]
     keep["script_health"] = {k: v for k, v in info.get("script_health", {}).items()
                              if k in {"active", "pending", "invalid", "failed"} and type(v) is int and 0 <= v < 100000}
     store.touch_node(node["id"], keep)

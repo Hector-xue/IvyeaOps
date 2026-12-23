@@ -4,7 +4,7 @@ import {
   fetchKeywordExtendsCached, pulseKeywordExtends, deepKeywordExtendSales,
   type KeywordItem, type KeywordData, type KeywordExtendItem,
 } from "../../../api/home";
-import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
+import { dataSourceMeta, workbenchCard, type DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";
@@ -359,9 +359,9 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
       <tr className={open ? "kw-open" : undefined}>
         <td>
           <div className="kw-name">
-            <button className={"ads-toggle" + (open ? " open" : "")} onClick={toggleExt} aria-expanded={open} title="拓展词">
+            {!dataSource.startsWith("web:") && <button className={"ads-toggle" + (open ? " open" : "")} onClick={toggleExt} aria-expanded={open} title="拓展词">
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-            </button>
+            </button>}
             <span className="kw-text">{keyword}</span>
             {dir && dir !== "flat" && <span className={"kw-dir " + dir} title={dir === "up" ? "近几个月在涨" : "近几个月在跌"}><Icon name={dir === "up" ? "trend-up" : "trend-down"} size={13} /></span>}
           </div>
@@ -369,7 +369,7 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
         {state.kind === "idle" ? (
           <td colSpan={5} className="kw-idle">
             <span>还没拉过数据</span>
-            <Button size="sm" icon="regenerate" onClick={onRefresh}>拉取（1 次调用）</Button>
+            <Button size="sm" icon="regenerate" onClick={onRefresh}>{dataSource.startsWith("web:") ? "查这一条" : "拉取（1 次调用）"}</Button>
           </td>
         ) : state.kind === "loading" ? (
           <td colSpan={5}><div className="kw-loading"><i /><i /><i /></div></td>
@@ -388,10 +388,12 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
             <td>{trend.length >= 2 ? <span className="kw-trend"><Sparkline values={trend} /><small>{trend.length} 个月</small></span> : <span className="muted">—</span>}</td>
           </>
         )}
-        <td className="kw-when">{ok ? <>{state.cached ? "缓存 · " : ""}{new Date(state.ts).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</> : ""}</td>
+        <td className="kw-when">{ok ? <>{state.cached ? "缓存 · " : ""}{new Date(state.ts).toLocaleString("zh-CN", {
+          ...(dataSource.startsWith("web:") ? {month:"numeric", day:"numeric"} as const : {}), hour:"2-digit", minute:"2-digit"
+        })}</> : ""}</td>
         <td className="kw-act">
           {onRefresh && state.kind !== "idle" && (
-            <button className="ac-icon" onClick={onRefresh} disabled={busy} title={`实时刷新（消耗 1 次 ${sourceName} 调用）`} aria-label="刷新">
+            <button className="ac-icon" onClick={onRefresh} disabled={busy} title={dataSource.startsWith("web:") ? "按所选网页来源的授权查询这一条" : `实时刷新（消耗 1 次 ${sourceName} 调用）`} aria-label="刷新">
               <Icon name="regenerate" size={15} className={busy ? "ac-spin" : undefined} />
             </button>
           )}
@@ -495,9 +497,16 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
   useEffect(() => { loadCache(); /* eslint-disable-next-line */ }, [marketplace, dataSource]);
 
   // Live pulse one keyword (spends quota) — explicit only.
-  const fetchOne = async (kw: string) => {
+  const web = dataSource.startsWith("web:");
+  const fetchOne = async (kw: string, batch = false) => {
     setStates(p => ({ ...p, [kw]: { kind: "loading" } }));
     try {
+      const card = await workbenchCard(dataSource, "keyword", kw, marketplace, {batch});
+      if (card) {
+        setStates(p => ({ ...p, [kw]: { kind: "ok", data: card.data as KeywordData,
+          ts: Date.parse(card.fetched_at), cached: card.cached } }));
+        return;
+      }
       const data = await pulseKeyword(kw, marketplace, dataSource);
       setStates(p => ({ ...p, [kw]: { kind: "ok", data, ts: Date.now(), cached: false } }));
     } catch (e: any) {
@@ -508,7 +517,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
   const refreshAll = async () => {
     if (keywords.length === 0) return;
     setRefreshing(true);
-    await runPool(keywords, fetchOne);
+    await runPool(keywords, kw => fetchOne(kw, true));
     setRefreshing(false);
   };
 
@@ -578,7 +587,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
       {keywords.length === 0 ? (
         <Card>
           <EmptyState icon="search" title="添加你关注的关键词"
-            desc="自动拉取搜索量、竞争指数、CPC 和月度趋势，并按机会象限归类。打开页面看的是缓存，刷新才消耗数据源调用。"
+            desc={web ? dataSourceMeta(dataSource).note : "自动拉取搜索量、竞争指数、CPC 和月度趋势，并按机会象限归类。打开页面看的是缓存，刷新才消耗数据源调用。"}
             action={
               <div className="kw-onboard">
                 <div className="mt-onboard-add">{addBox}<Button kind="primary" onClick={addKeyword} disabled={!input.trim()}>添加</Button></div>
@@ -599,8 +608,9 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
               <Button onClick={addKeyword} disabled={!input.trim()}>添加</Button>
             </div>
             <div className="dsx-toolbar-end">
-              <span className="ads-asof am-hint">打开页面看的是缓存<InfoTip>点「全部刷新」或行尾的刷新才实时拉取：每个词消耗 1 次 {sourceName} 调用。</InfoTip></span>
-              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || keywords.length === 0}>{refreshing ? "查询中…" : "全部刷新"}</Button>
+              {web ? <span className="ads-asof">{dataSourceMeta(dataSource).note}</span> :
+                <span className="ads-asof am-hint">打开页面看的是缓存<InfoTip>点「全部刷新」或行尾的刷新才实时拉取：每个词消耗 1 次 {sourceName} 调用。</InfoTip></span>}
+              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || keywords.length === 0}>{refreshing ? "查询中…" : web ? "全部仅读库" : "全部刷新"}</Button>
             </div>
           </div>
 
@@ -608,7 +618,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
           <InsightPanels keywords={keywords} states={states} />
           <ScatterPlot points={scatterPoints} />
 
-          <Card flush title="关键词" desc="按月搜索量从高到低；点行首的箭头看拓展词">
+          <Card flush title="关键词" desc={web ? "按月搜索量排序，未提供的指标显示为横线" : "按月搜索量从高到低；点行首的箭头看拓展词"}>
             <div className="dsx-table-wrap">
               <table className="dsx-table kw-tbl">
                 <thead>

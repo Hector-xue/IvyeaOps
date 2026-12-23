@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 from types import SimpleNamespace
 
@@ -92,10 +93,65 @@ def done(env, task, **over):
     desk.finish(env.node, task["id"], True, {**data, **over})
 
 
+def test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node(env, monkeypatch):
+    from app.main import app
+    from app.core import security
+
+    enable(env)
+    monkeypatch.setattr(security, "_resolve_session_principal",
+                        lambda _: {"email": "operator@example.test", "role": "user"})
+    client = TestClient(app)
+    client.cookies.set(settings.session_cookie_name, "operator-session")
+    for section in ("members", "gateway", "warehouse", "warehouse-files/windows"):
+        assert client.get("/api/data-sources/" + section).status_code == 403
+    path = "/api/data/monthly_sales"
+    assert client.get(path, params={"source": "stored", "asin": ASIN}).status_code == 403
+    assert client.post(path, json={"source": WEB, "asin": ASIN, "site": "US"}).status_code == 403
+    assert client.post("/api/data-sources/shop-bridge", json={"enabled": False}).status_code == 403
+    assert not queue.list_tasks(limit=1)
+
+
+def test_download_only_fixed_files_listed_and_digest_checked(http, tmp_path):
+    base = "/api/data-sources/"
+    path = base + "warehouse-files/"
+    assert http.get(path + "windows").status_code == 404
+    folder = tmp_path / "warehouse-downloads"
+    folder.mkdir()
+    guide = folder / "Ivyea-Warehouse-Guide.pdf"
+    kit = folder / "Ivyea-Windows-Local.zip"
+    guide.write_bytes(b"%PDF-1.4")
+    kit.write_bytes(b"PK\x03\x04package")
+    assert http.get(base + "members").json()["downloads"] == {}
+    (folder / "SHA256SUMS.txt").write_text("".join(
+        hashlib.sha256(f.read_bytes()).hexdigest() + "  " + f.name + "\n" for f in (guide, kit)))
+    assert set(http.get(base + "members").json()["downloads"]) == {"windows", "guide"}
+    for kind, file in (("guide", guide), ("windows", kit)):
+        res = http.get(path + kind)
+        assert res.status_code == 200 and res.content == file.read_bytes()
+        assert "attachment" in res.headers["content-disposition"] and file.name in res.headers["content-disposition"]
+    kit.write_bytes(b"PK\x03\x04changed")
+    assert http.get(path + "windows").status_code == 409
+    assert http.get(path + "members.sqlite3").status_code == 422
+    kit.rename(tmp_path / "outside")
+    kit.symlink_to(tmp_path / "outside")
+    assert http.get(path + "windows").status_code == 404
+
+
+def test_removed_custom_source_cannot_fall_through_to_paid_source(monkeypatch):
+    from app.services.watchlist import sources
+    monkeypatch.setattr(sources.custom_source_registry, "is_custom", lambda value: True)
+    monkeypatch.setattr(sources.custom_source_provider, "provider_for", lambda value: None)
+    with pytest.raises(ValueError, match="停用"):
+        report_sources.pipeline_for("custom:removed")
+    with pytest.raises(ServiceError, match="停用"):
+        sources.custom("custom:removed")
+
+
 def test_member_default_off_risk_confirmation_and_no_arbitrary_task(env, http):
     url = "/api/data-sources/members"
     state = http.get(url).json()
-    assert len(state["channels"]) == 2 and all(not r["enabled"] for r in state["channels"])
+    assert {r["source"] for r in state["channels"]} == routing.WEB | {routing.LX}
+    assert all(not r["enabled"] and not r["on_demand"] for r in state["channels"])
     assert http.get("/api/data/product_detail", params={"asin": ASIN, "source": WEB}).status_code == 403
     assert http.post("/api/desk/tasks", json={"type": "member.sellersprite", "params": {}}).status_code == 403
     assert all("member." not in t["key"] for t in http.get("/api/desk").json()["catalog"]["types"])
@@ -149,7 +205,8 @@ def test_two_clients_share_one_lookup_and_consumers_do_not_trigger_traffic(env):
         assert r["data"] == {"asin": ASIN, "monthly_sales": 356} and d["data"]["title"] == "Travel bag"
         assert d["coalesced"] and not r["cached"] and r["source"] == WEB
         again = await fetch()
-        assert again["cached"] and again["fetched_at"] and again["ttl_days"] == 7
+        assert again["cached"] and again["ttl_days"] == 7
+        assert again["fetched_at"] == r["fetched_at"] == d["fetched_at"] == service.catalog()["recent"][0]["fetched_at"]
         card = await asins._fetch_pulse(ASIN, "US", WEB)
         assert card["est_sales"] == 356 and card["data_source"] == WEB
         assert not await asins.record_asin_one(ASIN, "US", WEB)
@@ -354,3 +411,191 @@ def test_read_apis_cannot_dispatch_and_only_registered_sites_may_run(env, http):
     assert http.post(path, json={**request, "source": "auto"}).status_code == 422
     assert not queue.list_tasks(limit=100)
     assert member.permission(WEB)["enabled"] and service.overview()["channels"][0]["today"] == 0
+
+
+def test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in(env, http, monkeypatch):
+    def surprise(*a, **kw):
+        pytest.fail("不能调用付费接口")
+
+    monkeypatch.setattr(providers.sorftime, "api_key", lambda: "configured")
+    monkeypatch.setattr(providers.asin_pulse_service, "fetch_asin_pulse", surprise)
+    enable(env)
+    query = {"site": "US", "asin": ASIN, "source": "stored", "cache_only": False}
+    path = "/api/data/product_detail"
+    assert http.get(path, params=query).status_code == 404
+    assert http.post(path, json={"site": "US", "asin": ASIN, "workbench": True, "source": WEB}).status_code == 403
+    assert queue.list_tasks(limit=1) == []
+    grant = {"enabled": True, "node": env.node["id"], "approved": True, "on_demand": True}
+    assert http.post("/api/data-sources/members/" + WEB, json=grant).status_code == 200
+    view = http.get("/api/data-sources").json()["member_views"][0]
+    assert view["on_demand"] and "按需" in view["name"]
+    assert report_sources.cross_list(WEB, ["sorftime"], surface="market") == []
+
+    async def run():
+        first = asyncio.create_task(fetch(workbench=True))
+        task = await claim(env)
+        done(env, task)
+        assert (await first)["persisted"]
+        assert (await report_sources.pipeline_for(WEB).asin_pipeline(ASIN, "US"))[0]
+        assert service.overview()["channels"][0]["reused"] == 0
+
+    asyncio.run(run())
+    monkeypatch.setattr(desk, "nodes", lambda: [])
+    cached = http.get(path, params=query).json()
+    assert cached["cached"] and cached["source"] == WEB and cached["data"]["est_sales"] == 356
+    assert asyncio.run(fetch(workbench=True))["cached"]
+    with pytest.raises(ServiceError, match="离线"):
+        asyncio.run(fetch(workbench=True, asin="B0MISS0000"))
+    assert len(queue.list_tasks(limit=10)) == 1
+    recent = http.get("/api/data-sources/gateway").json()["recent"]
+    assert len(recent) == 1 and recent[0]["fresh"] and recent[0]["query"] == ASIN
+    assert not ({"revision", "data", "actor"} & recent[0].keys())
+    assert http.post("/api/data-sources/members/" + WEB, json={"enabled": False}).status_code == 200
+    assert not service.catalog()["recent"]
+    assert http.get(path, params=query).status_code == 404
+
+
+LX = routing.LX
+SHOP = "Demo CA"
+ITEM = {"source": LX, "asin": ASIN, "site": "US", "shop": SHOP}
+LX_FIELDS = {"msku": "ABC-101", "units_30d": 12, "fba_available": 0, "price": 3.29}
+
+
+def test_lingxing_shop_website_is_private_and_exact(env, http):
+    desk.hello(env.node, {"types": ["member.lingxing"], "member_scopes": ["lingxing:asin:US", "lingxing:keyword:US"]})
+    assert desk.nodes()[0]["member_scopes"] == ["lingxing:asin:US"]
+    enable(env, source=LX)
+    assert not http.get("/api/data-sources").json()["member_views"]
+    assert http.post("/api/desk/tasks", json={"type": "member.lingxing", "params": {}}).status_code == 403
+    with pytest.raises(ValueError):
+        report_sources.pipeline_for(LX)
+    with pytest.raises(ServiceError):
+        asins.list_watch(LX)
+    with pytest.raises(ServiceError):
+        asyncio.run(fetch(source=LX))
+    path = "/api/data/lingxing_item"
+    assert http.get(path, params=ITEM).status_code == 404
+    for change in ({"shop": ""}, {"source": WEB}, {"workbench": True}, {"shop": "abc@host.com"},
+                   {"shop": "a\nb"}, {"keyword": "x"}, {"upload": True}, {"source": "auto"}):
+        assert http.post(path, json={**ITEM, **change}).status_code >= 400
+    assert queue.list_tasks(limit=10) == []
+
+    async def run():
+        result = asyncio.create_task(service.lookup(routing.SHOP, **ITEM, actor="admin"))
+        task = await claim(env)
+        assert task["type"] == "member.lingxing" and task["params"]["shop"] == SHOP
+        done(env, task, channel="visible-grid", shop=SHOP, values=LX_FIELDS)
+        card = await result
+        assert card["data"] == {**LX_FIELDS, "site": "US", "asin": ASIN, "shop": SHOP}
+        assert not card["cached"] and card["saved"] == 0 and card["persisted"]
+    asyncio.run(run())
+    assert http.get(path, params=ITEM).json()["cached"]
+    assert http.get(path, params={**ITEM, "source": "stored"}).json()["source"] == LX
+    for field, val in (("shop", "Other"), ("site", "CA"), ("asin", "B0ABC01233")):
+        assert http.get(path, params={**ITEM, field: val}).status_code == 404
+    assert http.get("/api/data/monthly_sales", params={"asin": ASIN, "source": "stored"}).status_code == 404
+    assert service.catalog()["recent"][0]["shop"] == SHOP
+    assert len(queue.list_tasks(limit=10)) == 1
+
+
+@pytest.mark.parametrize("over", [{"channel": "page-json"}, {"shop": "other"}, {"values": {"price": 4}},
+    {"values": {**LX_FIELDS, "units_30d": True}}, {"values": {**LX_FIELDS, "raw": "no"}},
+    {"values": {**LX_FIELDS, "fba_available": -1}}, {"values": {**LX_FIELDS, "msku": " "}}])
+def test_lingxing_inconsistent_web_response_stays_out(over):
+    obj = {"site": "US", "kind": "asin", "query": ASIN, "provider": "lingxing", "channel": "visible-grid",
+           "revision": 1, "shop": SHOP, "values": LX_FIELDS, **over}
+    with pytest.raises(ServiceError):
+        member.sanitize(LX, "asin", ASIN, "US", obj, SHOP)
+
+
+def test_one_real_custom_http_call_cache_and_revoke(http, env):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from urllib.parse import parse_qs, urlparse
+    from app.services.data_gateway import state
+
+    calls = []
+    class Local(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            request = urlparse(self.path)
+            params = {key: values[0] for key, values in parse_qs(request.query).items()}
+            calls.append((request.path, self.headers.get("Authorization"), params))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            import json
+            body = {**LX_FIELDS, **params, "internal": "never-store-this"}
+            if params.get("shop") == "Other":
+                body["shop"] = SHOP
+            self.wfile.write(json.dumps({"data": body}).encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Local)
+    worker = Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    cfg = "/api/data-sources/shop-bridge"
+    path = "/api/data/lingxing_item"
+    params = {**ITEM, "source": routing.BRIDGE}
+    url = "http://127.0.0.1:" + str(server.server_port) + "/v1/item"
+    key = "local-test-readonly"
+    payload = {"enabled": True, "endpoint": url, "token": key}
+    try:
+        assert http.post(cfg, json=payload).json() == {"enabled": True, "endpoint": url, "has_token": True}
+        assert not calls and key not in http.get("/api/data-sources/members").text
+        assert key.encode() not in state.path().read_bytes()
+        assert http.get(path, params=params).status_code == 404 and not calls
+        assert http.get(path, params={**params, "source": "auto"}).status_code == 422 and not calls
+        first = http.post(path, json=params)
+        assert first.status_code == 200 and not first.json()["cached"]
+        assert key not in first.text and "never-store-this" not in first.text
+        assert first.json()["data"]["fba_available"] == 0 and first.json()["source"] == routing.BRIDGE
+        assert http.post(path, json=params).json()["cached"] and http.get(path, params=params).json()["cached"]
+        assert calls == [("/v1/item", "Bearer " + key, {"shop": SHOP, "site": "US", "asin": ASIN})]
+        assert http.post(path, json={**params, "shop": "Other"}).status_code == 422
+        assert http.get(path, params={**params, "shop": "Other"}).status_code == 404
+        assert len(calls) == 2
+        assert http.post(cfg, json=payload).status_code == 200
+        assert http.get(path, params=params).status_code == 404
+        assert not service.catalog()["recent"]
+        assert http.post(cfg, json={"enabled": False}).status_code == 200
+        assert http.post(path, json=params).status_code == 409 and len(calls) == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=3)
+
+
+@pytest.mark.parametrize("endpoint", ["http://api.example.org/x", "https://me:pw@example.org/records",
+        "https://api.example.org/?k=any", "file:///tmp/record", "https://api.example.org/#frag"])
+def test_shop_rejects_unsafe_urls(http, endpoint):
+    r = http.post("/api/data-sources/shop-bridge", json={"enabled": True, "endpoint": endpoint, "token": "test"})
+    assert r.status_code == 422
+
+
+def test_stored_cards_keep_real_timestamp_and_hide_after_revoke(env, monkeypatch, tmp_path):
+    from app.services.watchlist import store as monitoring
+    monkeypatch.setattr(monitoring, "db_path", lambda: str(tmp_path / "watchlist.db"))
+    source = "web:helium10"
+    enable(env, source=source)
+    grant = member.permission(source)
+    ts = time.time() - 3600
+    monkeypatch.setattr(time, "time", lambda: ts)
+    for method, q, data in [(routing.ASIN, ASIN, {"est_sales": 1}), (routing.KEYWORD, "My Bag", {"monthly_search_volume": 505})]:
+        key = cache.address(source, grant["rev"], method, q, "US")
+        card = providers.card(source, method, q, "US", data)
+        cache.remember(key, {"channel": "visible-grid", "data": card, "warnings": []}, ts)
+    monkeypatch.setattr(time, "time", lambda: ts + 3600)
+    asins.add_watch(ASIN, source_value=source)
+    keywords.add_keyword("my bag", source_value=source)
+    assert asyncio.run(asins.pulse(ASIN, "US", source))["current"]["est_sales"] == 1
+    assert asyncio.run(keywords.keyword_pulse("my bag", "US", source))["detail"]["searchVolume"] == 505
+    assert asins.watch_snapshots(source)[0]["ts"] == int(ts * 1000)
+    row = keywords.list_keywords(source)[0]
+    assert row["data_ts"] == int(ts * 1000) and row["data"]["detail"]["searchVolume"] == 505
+    assert not queue.list_tasks(limit=1)
+    member.configure(source, enabled=False, node="", cap=10, approved=False, actor="admin")
+    assert not asins.watch_snapshots(source)[0]["metrics"]
+    assert not keywords.list_keywords(source)[0]["data"]
+    assert not service.catalog()["recent"]

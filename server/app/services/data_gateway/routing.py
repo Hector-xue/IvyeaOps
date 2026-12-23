@@ -9,6 +9,9 @@ from app.core.errors import ServiceError
 
 ASIN = "home_asin_pulse"
 KEYWORD = "home_keyword_pulse"
+SHOP = "lingxing_item"
+LX = "web:lingxing"
+BRIDGE = "rest:lingxing"
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,7 @@ CATALOG = {
     "product_detail": Capability("商品详情", "asin", ASIN, 3, "指定站点单个 ASIN 的商品卡片，空项表示来源未提供"),
     "monthly_sales": Capability("月销量", "asin", ASIN, 7, "来源提供的月销量估算，非订单结算数据"),
     "search_volume": Capability("月搜索量", "keyword", KEYWORD, 30, "指定站点完整关键词的月搜索量，非广告曝光量"),
+    SHOP: Capability("领星店铺商品", "asin", SHOP, 1, "单店铺、单个 ASIN 的一条 MSKU 记录，库存和销量以取数时为准"),
     ASIN: Capability("ASIN 监控卡片", "asin", ASIN, 3, "单个 ASIN 的商品卡片"),
     KEYWORD: Capability("关键词监控卡片", "keyword", KEYWORD, 30, "单个关键词详情和来源提供的趋势"),
     "asin_pipeline": Capability("ASIN 采集", "asin", "asin_pipeline", 3, "报告所需的 ASIN 采集包"),
@@ -45,11 +49,14 @@ CATALOG = {
     ),
 }
 WEB = {"web:sellersprite", "web:helium10"}
+PRIVATE = {LX, BRIDGE}
 SOURCES = {
     "sorftime": {ASIN, KEYWORD, "asin_pipeline", "keyword_pipeline"},
-    "sellersprite": {spec.method for spec in CATALOG.values()} - {"home_market_sales_series"},
+    "sellersprite": {spec.method for spec in CATALOG.values()} - {"home_market_sales_series", SHOP},
     "helium10": {ASIN, KEYWORD},
     **{s: {ASIN, KEYWORD} for s in WEB},
+    LX: {SHOP},
+    BRIDGE: {SHOP},
 }
 NAMES = {"sorftime": "Sorftime", "sellersprite": "卖家精灵", "helium10": "Helium 10 MCP"}
 
@@ -78,7 +85,7 @@ def choose(method, source, available, hits):
         if source not in available or method not in available[source]:
             raise ServiceError(409, "所选来源未配置或不支持该能力")
         return source
-    candidates = [s for s, capabilities in available.items() if s not in WEB and method in capabilities]
+    candidates = [s for s, capabilities in available.items() if s not in WEB | PRIVATE and method in capabilities]
     if not candidates:
         raise ServiceError(409, "没有可用的接口来源。会员通道需单独选定")
     return next((s for s in candidates if s in hits), candidates[0])

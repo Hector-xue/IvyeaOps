@@ -119,7 +119,7 @@ class HelloBody(BaseModel):
     apps: list[str] = Field(default_factory=list, max_length=50)
     types: list[str] = Field(default_factory=list, max_length=50)
     script_health: dict[str, int] = Field(default_factory=dict, max_length=4)
-    member_scopes: list[str] = Field(default_factory=list, max_length=50)
+    member_scopes: list[str] = Field(default_factory=list, max_length=64)
 
 
 class ReportBody(BaseModel):

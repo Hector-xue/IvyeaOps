@@ -51,7 +51,7 @@ export type TestResult = {
 
 export async function listDataSources(): Promise<{
   sources: CustomDataSource[];
-  member_views?: {id:string;name:string}[];
+  member_views?: {id:string;name:string;on_demand?:boolean}[];
   capabilities: string[];
   surfaces: string[];
   surface_requires: Record<string, string[]>;
@@ -190,27 +190,37 @@ export type GatewayCatalog = {
   capabilities: {key: string; label: string; kind: "asin" | "keyword"; definition: string; days: number}[];
   sources: {id: string; name: string; capabilities: string[]}[];
   enabled: boolean;
+  recent: StoredQuery[];
 };
+export type StoredQuery = {
+  source: string; name: string; capability: string; query: string; shop: string; site: string;
+  fetched_at: string; fresh: boolean;
+};
+export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
 export type MemberSource = {
   source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
+  on_demand: boolean;
 };
-export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]};
+export type WarehouseFiles = Partial<Record<"guide" | "windows", {bytes:number; sha256:string}>>;
+export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]; bridge:ShopBridge; downloads?:WarehouseFiles};
 export type GatewayResult = {
   source: string; source_name: string; site: string; query: string; capability: string; channel: string;
   definition: string; fetched_at: string; ttl_days: number; cached: boolean; coalesced: boolean;
-  warnings: string[]; data: unknown;
+  warnings: string[]; data: unknown; persisted: boolean;
 };
 export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
 export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
 export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
-export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number}):Promise<MemberState> =>
+export const setupBridge = async (body:{enabled:boolean; endpoint?:string; token?:string}):Promise<ShopBridge> =>
+  (await api.post("/data-sources/shop-bridge",body)).data;
+export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number;on_demand:boolean}):Promise<MemberState> =>
   (await api.post("/data-sources/members/" + encodeURIComponent(source),body)).data;
-export async function lookupData(name: string, params: Record<string,string|boolean>): Promise<GatewayResult> {
+export async function lookupData(name: string, params: Record<string,string|boolean>, signal?: AbortSignal): Promise<GatewayResult> {
   const path = "/data/" + encodeURIComponent(name);
   const { cache_only, ...query } = params;
-  if (!cache_only && String(query.source).startsWith("web:")) {
-    return (await api.post(path, query, { timeout: 120000 })).data;
+  if (!cache_only && (String(query.source).startsWith("web:") || query.source==="rest:lingxing")) {
+    return (await api.post(path, query, { timeout: 120000, signal })).data;
   }
-  return (await api.get(path, { params, timeout: 120000 })).data;
+  return (await api.get(path, { params, timeout: 120000, signal })).data;
 }
