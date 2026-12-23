@@ -729,7 +729,7 @@ async def _submit(t, route, body, *, rollback=False):
     try:
         ad_history.record(t, rolled=rollback)
     except Exception:
-        logger.error("广告工单 %s 已在平台完成，复盘登记失败", t["id"], exc_info=True)
+        logger.exception("广告工单 %s 已在平台完成，复盘登记失败", t["id"])
         t["error"] = "平台已完成，复盘登记失败，已关闭操作开关"
         _save(t)
         disable_operate()

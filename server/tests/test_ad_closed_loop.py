@@ -504,7 +504,7 @@ def test_real_window_excludes_execution_day_missing_rows_and_manual_changes(rig)
             if age == 8:
                 continue
             row = stats(25 if age > 8 else 12, 55)
-            entries = {k: row for k in ["10", "11", "12", "13", "14"]}
+            entries = dict.fromkeys(["10", "11", "12", "13", "14"], row)
             if age <= 7:
                 entries["11"] = stats(10, 55, 1)
             if age == 2:

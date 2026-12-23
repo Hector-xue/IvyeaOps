@@ -73,7 +73,8 @@ def test_persona_rebinding_cannot_change_executor_at_review(monkeypatch, tmp_pat
 
     monkeypatch.setattr(runner, "generate", generate)
     rs = [
-        dict(id=k, label=k, engine=engine, kind="agent", ready=True, caps={"text": True}, primary=k == "old")
+        {"id": k, "label": k, "engine": engine, "kind": "agent", "ready": True,
+         "caps": {"text": True}, "primary": k == "old"}
         for k, engine in [("old", "old"), ("p-a", "new"), ("new", "new")]
     ]
     asyncio.run(execution._review(m["id"], card["id"], rs))
