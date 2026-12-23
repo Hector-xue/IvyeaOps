@@ -48,11 +48,11 @@ class Page:
             time.sleep(.15)
         pytest.fail(f"未出现 {expr} {self.errors[:5]} {self.js('location.href')} {self.js('document.body.innerText.slice(0,200)')}")
 
-    def goto(self, route, width, more=""):
+    def goto(self, route, width, more="", *, theme="ivy-light", height=910):
         self.errors.clear()
-        self.call("Emulation.setDeviceMetricsOverride", width=width, height=910, deviceScaleFactor=1,
-                  mobile=width < 800, screenWidth=width, screenHeight=910)
-        self.call("Page.navigate", url=ROOT + "/?r=" + route + "&t=ivy-light" + more)
+        self.call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1,
+                  mobile=width < 800, screenWidth=width, screenHeight=height)
+        self.call("Page.navigate", url=ROOT + "/?r=" + route + "&t=" + theme + more)
         self.wait("location.pathname !== '/' && document.querySelector('#root')?.children.length", 30)
 
     def click(self, sel):
@@ -523,6 +523,97 @@ def test_warehouse_page(page,width):
     page.wait("document.querySelector('.gw-result').getBoundingClientRect().bottom<=innerHeight+1")
     page.capture("show-result-"+str(width),".gw-result")
     assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width,height", [(320,568), (360,640), (390,844), (820,960), (1440,900)])
+def test_zhumo_warehouse_first_screen(page, width, height):
+    page.goto("/warehouse", width, theme="zhumo-light", height=height)
+    page.wait("document.querySelector('.gw-input')")
+    page.js("document.fonts.ready.then(()=>true)")
+    page.wait("document.documentElement.dataset.theme==='zhumo-light'")
+    enter(page, ".gw-input", "B0TESTA123")
+    # 首屏原位测量，capture() 会自动滚动到目标而掩盖按钮被挤到屏外的问题。
+    page.wait("!document.querySelector('.gw-search').disabled")
+    time.sleep(.35)
+    assert page.js("""(()=>{const b=document.querySelector('.gw-search'),r=b.getBoundingClientRect();
+      const tab=document.querySelector('.gw-tab-query'),other=document.querySelector('.gw-tab-connect');
+      return document.documentElement.scrollWidth<=innerWidth && r.bottom<=innerHeight && r.top>=0
+        && [r.left+16,r.left+r.width/2,r.right-16].every(x=>document.elementFromPoint(x,r.top+r.height/2)?.closest('button')===b)
+        && getComputedStyle(tab).backgroundColor!==getComputedStyle(other).backgroundColor
+        && document.querySelector('.gw-source').value==='stored' && !document.querySelector('.gw-fetch')
+        && (!window.__gateway)})()""")
+    if width < 600:
+        assert page.js("""document.querySelector('.gw-search').offsetHeight>=44 &&
+          document.querySelector('.gw-panel').clientWidth>=innerWidth-40 &&
+          document.querySelector('.gw-site').getBoundingClientRect().top===document.querySelector('.gw-input').getBoundingClientRect().top""")
+    page.click(".gw-search")
+    page.wait("document.querySelector('.gw-result .gw-metric dd')?.innerText==='1234'")
+    assert page.js("window.__gateway.cache_only && window.__gateway.source==='stored'")
+    page.click(".gw-tab-help")
+    page.click(".gw-try")
+    assert page.js("window.__gatewayCalls.length===1")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width,height,theme", [(320,568,"zhumo-light"), (390,844,"zhumo-light"),
+                                               (1440,900,"zhumo-light"), (390,844,"ivy-light")])
+def test_employee_chat_and_team_actions(page, width, height, theme):
+    page.goto("/bots", width, "&tab=employees", theme=theme, height=height)
+    page.wait("document.querySelector('.bw-staff-install')")
+    assert page.js("!document.querySelector('.bw-staff-chat')")
+    page.click(".bw-staff-install")
+    page.wait("document.querySelectorAll('.bw-staff-chat:enabled').length===4")
+    assert page.js("document.documentElement.dataset.theme") == theme
+    if width < 600:
+        assert page.js("[...document.querySelectorAll('.bw-staff-chat')].every(b=>b.offsetHeight>=44)")
+    page.click(".bw-staff-start [aria-pressed=false]")
+    enter(page, ".bw-staff-query", "未提交的选品条件")
+    page.click(".bw-staff-chat")
+    page.wait("document.querySelector('.bw-staff-conversation textarea')")
+    assert page.js("location.pathname==='/bots' && document.querySelector('.app-dialog-title').innerText.includes('选品员')")
+    page.click(".bw-staff-conversation .cc-scene")
+    page.wait("document.querySelector('.bw-staff-conversation textarea').value.length>0")
+    assert page.js("!window.__lastChatBody && !window.__mission")
+    assert page.js("""(()=>{const t=document.querySelector('.bw-staff-conversation textarea').getBoundingClientRect();
+        return t.left>=0 && t.right<=innerWidth && t.bottom<=innerHeight &&
+          document.documentElement.scrollWidth<=innerWidth})()""")
+    enter(page,".bw-staff-conversation textarea","选品专属记录")
+    page.click(".bw-staff-conversation .cc-send")
+    page.wait("document.querySelector('.bw-staff-conversation')?.innerText.includes('已收到你的问题')")
+    sid=page.js("window.__lastChatBody.session_id")
+    assert sid and page.js("new URL(document.querySelector('.bw-staff-expand').href).searchParams.get('session')") == sid
+    if width == 390:
+        # 模拟软键盘缩小可视区域。布局视口没有变化，输入器仍需露在键盘上方。
+        page.js("""Object.defineProperty(visualViewport, 'height', {configurable:true,value:445});
+          visualViewport.dispatchEvent(new Event('resize'))""")
+        page.wait("document.querySelector('.bw-staff-conversation .cc-send').getBoundingClientRect().bottom<=445")
+        page.js("delete visualViewport.height;visualViewport.dispatchEvent(new Event('resize'))")
+        page.wait("document.querySelector('.bw-staff-conversation .cc-send').getBoundingClientRect().top>445")
+    page.click(".app-dialog-close")
+    assert page.js("document.querySelector('.bw-staff-query').value==='未提交的选品条件'")
+    page.click(".bw-staff-role:nth-child(3) .bw-staff-chat")
+    page.wait("document.querySelector('.bw-staff-conversation .cc-scene')")
+    assert page.js("new URL(document.querySelector('.bw-staff-expand').href).searchParams.get('session')") != sid
+    assert page.js("!document.querySelector('.app-dialog').innerText.includes('选品专属记录')")
+    page.click(".app-dialog-close")
+    page.click(".bw-staff-chat")
+    page.wait("document.querySelector('.bw-staff-conversation')?.innerText.includes('选品专属记录')")
+    page.click(".app-dialog-close")
+    page.click(".bw-staff-discuss")
+    page.wait("document.querySelectorAll('.bxe-checks input:checked').length===4")
+    assert page.js("document.querySelector('.bxe-acts button.primary').disabled && !window.__mission")
+    page.js("[...document.querySelectorAll('.dsx-tab')].find(b=>b.innerText==='数字员工').click()")
+    page.click(".bw-staff-work")
+    page.wait("document.querySelector('.bx-composer .bw-goal')")
+    assert page.js("!window.__mission")
+    assert not page.errors, page.errors
+
+
+def test_employee_non_admin_keeps_work_view(page):
+    page.goto("/bots", 390, "&as=user&tab=employees", theme="zhumo-light")
+    page.wait("document.querySelector('.bx-composer')")
+    assert page.js("!document.querySelector('.bw-staff,.bw-staff-install,.bw-staff-chat')")
+    assert not page.errors, page.errors
 
 
 def test_warehouse_user_tutorial(page):

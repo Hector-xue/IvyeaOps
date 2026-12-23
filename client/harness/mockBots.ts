@@ -9,6 +9,7 @@
  * 卡片带步骤记录（trace），在跑的两张同时出步骤（并排视图），其中一张中途换过号。
  */
 import { botsExtrasMock, memoryCount, resetExtras } from "./mockBotsExtras";
+import { employeePersonas } from "./mockDigital";
 
 const now = () => Date.now() / 1000;
 const T0 = now() - 1800;
@@ -37,7 +38,7 @@ function resetPersonas() {
 }
 /** 名册行：分身借引擎的 ready / caps / model（和后端 roster._persona_rows 一个形状） */
 function personaRows() {
-  return PERSONAS.map((p) => {
+  return [...PERSONAS,...employeePersonas()].map((p) => {
     const eng = ROSTER.find((b) => b.id === (p.engine || "ivyea"))!;
     return { id: p.id, engine: eng.id, label: p.label, kind: "agent", ready: eng.ready, problem: eng.problem, caps: eng.caps, primary: false,
       role: p.role, enabled: true, model: (eng as any).model,

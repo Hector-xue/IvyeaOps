@@ -15,6 +15,23 @@ const desc=["选品中","请判断是否做这款商品。确认前可以调整�
   "请确认起步预算与结构，创建暂停的广告活动。","活动初始暂停，核实预算后可申请启用。请开启本店日报对账。","等待日报","等待第 30 天数据","已生成 14 天和 30 天复盘，有缺失的活动日报，请核对"];
 let installed=false, checked=false, choice="", paused=false, phase=1, version=1, tickets={}, opened=false, backfilled=false;
 const today=Date.now()/1000;
+
+// 数字员工安装后在真实的 Bot 名册里也有同 id 的分身。每个分身只续自己的记录。
+export function employeePersonas() {
+  return installed ? staff.map(([key,label,role])=>({
+    id:"p_"+key,label,role,brief:role,engine:"",created_by:"you",auto:false,created_at:today,
+  })) : [];
+}
+export const employeeHistory = new Map<string,{role:string;content:string}[]>();
+export function employeeHome(bot:string) {
+  const people=employeePersonas();
+  const index=people.findIndex(p=>p.id===bot);
+  if(index<0)return;
+  const session_id="ext-ivyea-1234567"+index;
+  const isNew=!employeeHistory.has(session_id);
+  if(isNew)employeeHistory.set(session_id,[]);
+  return {session_id,bot,label:people[index].label,engine:"ivyea",new:isNew};
+}
 const product={order:"flow-1",site:"US",sku:"CASE-8L",brand:"West",price:"29.99",sid:"7",shop:"West",asin:"B0EXAMPLE1",verified:"platform",status:"verified"};
 const campaigns=["自动","手动精准","手动词组","品牌防御"].map((v,i)=>({id:"order"+i,campaign:"1223"+i,status:"paused",name:"CASE-8L · SP · "+v,budget:12-i*3}));
 const metrics=(n:number)=>({cost:n*5,sales:n*20,orders:n,clicks:n*12,acos:25,conversion:8.33});

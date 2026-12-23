@@ -1,4 +1,4 @@
-import { digitalMock } from "./mockDigital";
+import { digitalMock, employeeHistory } from "./mockDigital";
 import { memberViews, mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
 import { deskMock } from "./mockDesk";
@@ -1109,6 +1109,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // used 按会话 id 派生，好让"切会话要换成另一条的数"这件事在验证台里看得出来。
   ["/ivyea-agent/chat/sessions/", (url: string) => {
     const id = decodeURIComponent((url.split("/ivyea-agent/chat/sessions/")[1] || "").split("?")[0]);
+    if (employeeHistory.has(id)) return {ok:true,session:{id,messages:employeeHistory.get(id)}};
     const seed = [...id].reduce((n, c) => n + c.charCodeAt(0), 0);
     const messages = 4000 + (seed % 40) * 700;
     return {
@@ -2920,6 +2921,17 @@ export function installMockApi(): void {
       async start(ctrl) {
         const send = (event: string, data: unknown) =>
           ctrl.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        const { session_id, message } = (window as any).__lastChatBody || {};
+        const history = employeeHistory.get(session_id);
+        if (history) {
+          const text = "已收到你的问题。演示对话没有访问店铺或调用外部接口。";
+          history.push({role:"user",content:message},{role:"assistant",content:text});
+          send("start",{session_id,read_only:true});
+          send("token",{text});
+          send("final",{session_id});
+          ctrl.close();
+          return;
+        }
         const halted = () => {
           if (!stopped.at) return false;
           send("cancelled", { session_id: "s-live", text: "（这一轮被你停掉了）",

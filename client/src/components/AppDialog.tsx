@@ -16,6 +16,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 export default function AppDialog({
   title,
   icon,
+  headerAction,
+  fitKeyboard = false,
   nav,
   children,
   onClose,
@@ -24,6 +26,9 @@ export default function AppDialog({
 }: {
   title: string;
   icon?: ReactNode;
+  headerAction?: ReactNode;
+  /** 输入型面板跟随软键盘上方的可视区域，避免底部输入器被遮住。 */
+  fitKeyboard?: boolean;
   /** 左侧目录。不传就只有内容区（窄对话框）。 */
   nav?: ReactNode;
   children: ReactNode;
@@ -38,11 +43,33 @@ export default function AppDialog({
   dismissible?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const backdrop = backdropRef.current;
+    if (!fitKeyboard || !viewport || !backdrop) return;
+    const resize = () => {
+      // 双指缩放时保留浏览器原生平移，不跟着缩放重排。
+      if (viewport.scale !== 1) return;
+      backdrop.style.top = viewport.offsetTop + "px";
+      backdrop.style.bottom = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + "px";
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+      backdrop.style.removeProperty("top");
+      backdrop.style.removeProperty("bottom");
+    };
+  }, [fitKeyboard]);
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dismissible) {
+      if (e.key === "Escape" && dismissible && !e.isComposing) {
         e.stopPropagation();
         onClose();
       }
@@ -63,7 +90,7 @@ export default function AppDialog({
   }, [onClose, dismissible]);
 
   return (
-    <div className="app-dialog-backdrop"
+    <div className="app-dialog-backdrop" ref={backdropRef}
          onMouseDown={(e) => { if (dismissible && e.target === e.currentTarget) onClose(); }}>
       <div
         className={"app-dialog" + (nav ? "" : " app-dialog-plain")}
@@ -86,6 +113,7 @@ export default function AppDialog({
           <div className="app-dialog-head">
             {icon && <span className="app-dialog-icon">{icon}</span>}
             <span className="app-dialog-title">{title}</span>
+            {headerAction}
             {!nav && dismissible && (
               <button className="app-dialog-close app-dialog-close-inline" onClick={onClose}
                       title="关闭（Esc）" aria-label="关闭"><Icon name="x" size={16} /></button>

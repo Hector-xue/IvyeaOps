@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Database, Plug, RefreshCw, Search } from "lucide-react";
+import { MetaItem, PageHeader } from "../../../components/ds";
 import { gatewayCatalog, gatewayDays, lookupData, members } from "../../../api/dataSources";
 import type { GatewayCatalog, GatewayResult, MemberState, StoredQuery } from "../../../api/dataSources";
 import { loadCustomDataSources } from "../../../lib/dataSource";
@@ -16,8 +17,8 @@ const sections = [
 ] as const;
 type Section = typeof sections[number][0];
 
-export default function DataGateway({initialRecords=false,initialShop=false,initialHelp=false}:{
-  initialRecords?:boolean;initialShop?:boolean;initialHelp?:boolean
+export default function DataGateway({standalone=false,initialRecords=false,initialShop=false,initialHelp=false}:{
+  standalone?:boolean;initialRecords?:boolean;initialShop?:boolean;initialHelp?:boolean
 }) {
   const [tab,setTab] = useState<Section>(initialHelp?"help":initialRecords?"records":"query");
   const [config,setConfig] = useState<GatewayCatalog>();
@@ -96,13 +97,18 @@ export default function DataGateway({initialRecords=false,initialShop=false,init
     if (row.fresh) void run(q,true);
     else setNotice("这条记录已过期，已为你填入查询条件。尚未访问外部来源。");
   }
-  return <div className="cmx gw-panel" ref={head}>
-    <div className="cmx-row gw-head">
-      <span className="cmx-tag">{config ? (config.enabled?"数据仓已开启":"数据仓已关闭"):"正在读取状态"}</span>
+  const status=config ? (config.enabled?"数据仓已开启":"数据仓已关闭"):"正在读取状态";
+  const reload=<button className="dsx-btn sm cmx-refresh gw-reload" type="button" disabled={busy}
+    onClick={()=>{reset(form);refreshRecords(n=>n+1);void load();void loadCustomDataSources(true);}}><RefreshCw size={14}/>刷新</button>;
+  return <>
+    {standalone && <PageHeader title="本机数据仓"
+      meta={<MetaItem tone={config?.enabled?"good":"idle"}>{status}</MetaItem>} actions={reload}/>}
+    <div className="cmx gw-panel" ref={head}>
+    {!standalone && <div className="cmx-row gw-head">
+      <span className="cmx-tag gw-state" data-enabled={config?.enabled}>{status}</span>
       <span className="cmx-sub">先读本地记录，缺数据时按你的选择取数</span>
-      <button className="dsx-btn sm cmx-refresh gw-reload" type="button" disabled={busy}
-        onClick={()=>{reset(form);refreshRecords(n=>n+1);void load();void loadCustomDataSources(true);}}><RefreshCw size={14}/>刷新</button>
-    </div>
+      {reload}
+    </div>}
     <nav className="gw-tabs" aria-label="本机数据仓">
       {sections.map(([id,label,Symbol])=><button key={id} type="button" disabled={busy} aria-pressed={tab===id}
         className={"gw-tab gw-tab-"+id} onClick={()=>id==="connect" ? connect() : go(id)}><Symbol size={16}/>{label}</button>)}
@@ -127,5 +133,6 @@ export default function DataGateway({initialRecords=false,initialShop=false,init
           </div>)}
         </section>}
       </> : !loadError && <p>正在读取来源和授权状态…</p>}
-  </div>;
+    </div>
+  </>;
 }

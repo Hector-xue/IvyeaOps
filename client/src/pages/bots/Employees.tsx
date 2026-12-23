@@ -1,28 +1,31 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, Boxes, ChartNoAxesCombined, Database, PackageCheck, RefreshCw, Rocket, Telescope } from "lucide-react";
-import type { MissionSummary } from "../../api/bots";
+import { ArrowRight, Boxes, ChartNoAxesCombined, ClipboardList, Database, MessagesSquare, PackageCheck, RefreshCw, Rocket, Telescope } from "lucide-react";
+import type { Bot, MissionSummary } from "../../api/bots";
 import { createLaunch, dashboard, updateEmployees, type Dashboard, type Employee, type SpecReport } from "../../api/digital";
 import { insightEstimate } from "../../api/insight";
 import { messageOf } from "../../api/listing";
 import { announceBots } from "./useBots";
 import { ago, MISSION_STATUS } from "./labels";
+import EmployeeChat from "./EmployeeChat";
 import "../workbench/commerce/commerce.css";
 import "./employees.css";
 
 const icons = { scout:Telescope, listing:PackageCheck, ads:ChartNoAxesCombined, data:Database };
 const sites = ["US","UK","DE","FR","IT","ES","CA","MX","JP","AU","IN","AE"];
 
-function EmployeeRow({person:p}: {person:Employee}) {
+function EmployeeRow({person:p,bot,loading}: {person:Employee; bot?:Bot; loading:boolean}) {
   const Icon = icons[p.key];
   return <article className="bw-staff-role">
-    <div className="cmx-row"><Icon size={17}/><h4>{p.name}</h4>
-      <small className="cmx-refresh">{!p.id ? "未安装" : !p.enabled ? "已停用" : p.last ? ago(p.last.checked) : "待检查"}</small>
+    <div className="cmx-row bw-staff-name"><Icon size={18}/><h4>{bot?.label || p.name}</h4>
+      <small>{!p.id ? "未安装" : p.last ? ago(p.last.checked) : "待检查"}</small>
+      {p.id && <EmployeeChat person={p} bot={bot} loading={loading}/>}
     </div>
     <p>{p.last?.summary || p.daily}</p>
+    {p.id && bot?.enabled && !bot.ready && <p className="cmx-warn">{bot.problem || "请检查智能体连接。"}</p>}
     <details>
-      <summary>{p.last?.notes.length ? p.last.notes.length + " 条明细 · " : ""}职责与通道</summary>
-      <p className="cmx-sub">{p.role}</p><p className="cmx-sub">{p.channels}</p>
+      <summary>职责与通道{p.last?.notes.length ? " · " + p.last.notes.length + " 条明细" : ""}</summary>
+      <p className="cmx-sub">{bot?.role || p.role}</p><p className="cmx-sub">{p.channels}</p>
       {p.last && <small>最近检查于 {new Date(p.last.checked*1000).toLocaleString()}</small>}
       {!!p.last?.notes.length && <ul>{p.last.notes.map((v,i)=><li key={i}>{v}</li>)}</ul>}
     </details>
@@ -107,7 +110,9 @@ function Start({ready, reports, preferred}: {ready:boolean; reports:SpecReport[]
   </section>;
 }
 
-export default function Employees({report,items}:{report:string; items:MissionSummary[]}) {
+export default function Employees({report,items,roster,onDiscuss,onWork}:{
+  report:string; items:MissionSummary[]; roster:Bot[]|null; onDiscuss:(ids:string[])=>void; onWork:()=>void;
+}) {
   const [data,setData]=useState<Dashboard>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState("");
@@ -126,19 +131,30 @@ export default function Employees({report,items}:{report:string; items:MissionSu
     finally { setBusy(""); }
   }
   if (!data) return <div className="bx-loading" role="status">{error || "读取数字员工…"}</div>;
-  const ready=data.employees.every(p=>p.enabled);
+  // 日检和聊天用同一个员工 id。名册轮询还能立刻反映改名、停用和引擎状态。
+  const team=data.employees.map(person=>({person,bot:roster?.find(b=>b.id===person.id && b.kind==="agent" && b.persona)}));
+  const ready=team.every(({person,bot})=>bot?.enabled ?? person.enabled);
+  const available=team.flatMap(({bot})=>bot?.ready && bot.enabled ? [bot.id] : []);
   const installed=data.employees.every(p=>!!p.id);
   return <div className="cmx bw-staff">
     <section className="cmx-box">
-      <div className="cmx-row"><Boxes size={18}/><h3>运营团队</h3>
+      <div className="cmx-row bw-staff-head"><Boxes size={18}/><h3>运营团队</h3>
+        {installed && <div className="bw-staff-tools">
+          <button type="button" className="dsx-btn sm bw-staff-discuss" onClick={()=>onDiscuss(available)}>
+            <MessagesSquare size={16}/>群聊讨论</button>
+          <button type="button" className="dsx-btn sm bw-staff-work" onClick={onWork}>
+            <ClipboardList size={16}/>派工作单</button>
+        </div>}
         {!installed ? <button className="dsx-btn primary cmx-refresh bw-staff-install" disabled={!!busy} onClick={()=>void apply("team")}>
           {busy?"准备中…":"安装并开启每日检查"}</button> :
           <button className="dsx-btn sm cmx-refresh bw-staff-check" disabled={!!busy} onClick={()=>void apply("check")}>
             <RefreshCw size={14}/>{busy?"检查中…":"立即检查"}</button>}
       </div>
-      <p className="cmx-sub">{installed ? (ready?"每日按 UTC 检查已有数据，市场指标变化达到 15% 会列出。":"请在「此刻」的分身名册中启用被停用的员工。") :
+      <p className="cmx-sub">{installed ? (ready?"每日按 UTC 检查，列出变动 ≥ 15% 的市场指标。":
+        <>请到<Link className="cmx-link" to="/capabilities?tab=agents">能力市场 → 智能体 → Bot 名册</Link>启用已停用的员工。</>) :
         "加入四位分身，每天检查已有数据、清理过期缓存。保留已有的店铺授权设置。"}</p>
-      <div className="bw-staff-grid">{data.employees.map(p=><EmployeeRow person={p} key={p.key}/>)}</div>
+      <div className="bw-staff-grid">{team.map(({person,bot})=>
+        <EmployeeRow person={person} bot={bot} loading={!roster} key={person.id || person.key}/>)}</div>
       {error && <p role="alert" className="cmx-error">{error}</p>}
     </section>
     <Start key={report} ready={ready} preferred={report} reports={data.reports}/>

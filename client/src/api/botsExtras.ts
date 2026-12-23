@@ -36,8 +36,11 @@ export async function tidyBotMemory(bot: string) {
 /** 这个人和这个 Bot 的固定对话（任务台的一条会话）：没有就开一条 */
 export async function openBotHome(bot: string) {
   const { data } = await api.post<{ session_id: string; bot: string; label: string; engine: string; new: boolean }>(`/bots/roster/${enc(bot)}/home`);
+  if (data?.bot !== bot || !data.session_id) throw new Error("对话与所选成员不匹配，请重新打开。");
   return data;
 }
+
+export const botHomeUrl = (sessionId: string) => `/console?session=${enc(sessionId)}`;
 
 // ── 巡视 ─────────────────────────────────────────────────────────────────────
 

@@ -79,6 +79,8 @@ def open_home(bot: str, principal: dict[str, Any], roster: list[dict[str, Any]])
     row = next((b for b in roster if b["id"] == bot), None)
     if row is None:
         raise HomeError("名册上没有这个 Bot")
+    if not row.get("enabled", True):
+        raise HomeError(f"{row['label']} 已停用，请先启用再对话")
     if not row.get("ready"):
         raise HomeError(f"{row['label']} 现在用不了：{row.get('problem') or '未就绪'}")
     engine = str(row.get("engine") or bot)

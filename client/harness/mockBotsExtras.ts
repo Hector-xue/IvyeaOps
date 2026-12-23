@@ -2,6 +2,8 @@
  * Bot 借鉴清单那一批（ADR-0084）的有状态假后端：记忆 / 对话、巡视、任务来源、群聊讨论、互转。
  * 字段照抄 server/app/services/bots（patrol.view / sources.public / discuss），e2e 之间随 __resetBots 一起重置。
  */
+import { employeeHome } from "./mockDigital";
+
 const now = () => Date.now() / 1000;
 
 const MEMORY: Record<string, any[]> = {};
@@ -87,7 +89,8 @@ export function botsExtrasMock(path: string, method: string, body: any, newMissi
     if (method === "post") list.push({ id: "k" + Date.now(), text: body.text, at: now(), source: { kind: "manual" } });
     return { bot, items: list, max: 40 };
   }
-  if (parts[1] === "roster" && parts[3] === "home") return { session_id: "ext-ivyea-a1b2c3d4", bot: parts[2], label: parts[2], engine: parts[2], new: false };
+  if (parts[1] === "roster" && parts[3] === "home") return employeeHome(parts[2]) ??
+    { session_id: "ext-ivyea-a1b2c3d4", bot: parts[2], label: parts[2], engine: parts[2], new: false };
   // ── 巡视 ──
   if (parts[1] === "patrol") {
     const P = S.patrol;

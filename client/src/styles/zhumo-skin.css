@@ -361,3 +361,26 @@ html[data-family="zhumo"] .cc-send:not(#zm) { background: var(--zm-obsidian) !im
 html[data-family="zhumo"] .cc-send:not(#zm):disabled { background: #e3e5e9 !important; color: #9a9fa8 !important; box-shadow: none !important; }
 
 /* ── 13. 登录页：搬到 zhumo-login.css（2026-12-15 重做，带动效，一整页自成一体）。 */
+
+/* 本机数据仓。墨色标出选中的功能，朱色只突出查询数字和演示进度。 */
+html[data-family="zhumo"] .gw-panel .gw-tabs {
+  padding: 5px;
+  border: 1px solid var(--x-line);
+  border-radius: var(--x-r-card);
+  background: var(--x-card);
+  box-shadow: var(--x-shadow);
+}
+html[data-family="zhumo"] .gw-panel .gw-tab { border-radius: 999px; font-weight: 600; }
+html[data-family="zhumo"] .gw-panel .gw-tab:hover { background: var(--x-wash); text-decoration: none; }
+html[data-family="zhumo"] .gw-panel .gw-tab[aria-pressed=true] {
+  background: var(--x-solid); color: var(--x-card); box-shadow: var(--x-shadow);
+}
+html[data-family="zhumo"] .gw-panel .gw-state { background: var(--x-card); box-shadow: var(--x-shadow); }
+html[data-family="zhumo"] .gw-panel .gw-metric dd { color: var(--zm-vermilion-ink); }
+html[data-family="zhumo"] .gw-panel .gw-trace .is-done {
+  background: var(--x-wash);
+  box-shadow: inset 3px 0 var(--x-data);
+}
+html[data-family="zhumo"] .gw-panel .gw-choice[aria-pressed=true] {
+  background: var(--x-card); border-color: var(--x-ink); box-shadow: inset 0 0 0 1px var(--x-ink);
+}
