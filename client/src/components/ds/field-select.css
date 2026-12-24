@@ -1,0 +1,41 @@
+.dsx-picker.dsx-field-select {
+  width: 100%; min-width: 0; min-height: 36px; height: auto; padding: 6px 10px;
+  text-align: left; font-weight: 400; line-height: 1.45; gap: 7px;
+}
+.dsx-field-select .dsx-picker-label { color: inherit; font: inherit; min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.dsx-field-select img, .dsx-field-popup img { width: 18px; height: 13px; object-fit: cover; border-radius: 2px; flex: none; }
+.dsx-field-select .dsx-picker-chev { flex: none; margin-left: auto; }
+.dsx-field-select:disabled { cursor: not-allowed; opacity: .6; }
+.dsx-field-select:focus-visible { outline: 2px solid var(--x-brand); outline-offset: 1px; }
+.cmx .dsx-field-select { min-height: 40px; font-size: 14px; }
+.dsx-field-popup.dsx-menu {
+  position: fixed; z-index: 10051; min-width: 0; display: flex; flex-direction: column;
+  overflow: hidden; box-sizing: border-box; font: 400 14px/1.4 var(--font);
+  color: var(--x-ink); border-radius: var(--x-r-card);
+}
+.dsx-field-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.dsx-field-list .dsx-menu-item {
+  min-height: 40px; padding: 8px 10px; gap: 10px; border-radius: var(--x-r-ctl);
+  word-break: normal; overflow-wrap: anywhere; white-space: normal; line-height: 1.4;
+}
+.dsx-field-list .dsx-menu-text { flex: 1; gap: 2px; }
+.dsx-field-list img + .dsx-menu-text { flex-direction: row; gap: 9px; align-items: center; }
+.dsx-field-list .dsx-menu-item svg { flex: none; }
+.dsx-field-list .dsx-menu-item.on { background: var(--x-brand-soft); }
+.dsx-field-list:not(:hover) [data-cursor=true]:not(.on) { background: var(--x-hover); }
+.dsx-field-list .dsx-menu-text small, .dsx-field-list .dsx-menu-group { color: var(--x-ink-2); }
+.dsx-field-head, .dsx-field-shade { display: none; }
+@media (max-width: 680px), (pointer: coarse) {
+  .cmx .dsx-field-select, .dsx-field-list .dsx-menu-item { min-height: 44px !important; }
+}
+@media (max-width: 680px) {
+  .dsx-field-shade { display: block; position: fixed; inset: 0; background: rgb(8 12 18 / .34); z-index: 10050; touch-action: none; }
+  .dsx-field-popup:not(.editable) {
+    inset: auto 8px max(8px, env(safe-area-inset-bottom)) !important; width: auto !important;
+    max-height: 78dvh !important; padding: 6px 8px 10px;
+  }
+  .dsx-field-head { display: flex; align-items: center; justify-content: space-between; padding-left: 11px; font-size: 16px; }
+  .dsx-field-head button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; background: none; color: var(--x-ink-2); }
+  .dsx-field-list .dsx-menu-item { min-height: 48px !important; padding: 10px 12px; font-size: 15px; }
+  .dsx-field-list img { width: 22px; height: 16px; }
+}

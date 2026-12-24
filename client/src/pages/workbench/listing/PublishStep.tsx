@@ -1,3 +1,4 @@
+import FieldSelect from "../../../components/ds/FieldSelect";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, FileCheck2, Loader2, ScanSearch, Store } from "lucide-react";
@@ -108,9 +109,8 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
     });
   }
   const selector = (key: keyof PublishDraft, label: string, values: {v: string; label: string}[]) =>
-    <label>{label}<select value={String(d[key])} onChange={e => set({ [key]: e.target.value })}>
-      {values.map((o,i) => <option key={o.v + i} value={o.v}>{o.label}</option>)}
-    </select></label>;
+    <label>{label}<FieldSelect title={label} className={"cmx-publish-"+key} value={String(d[key])}
+      disabled={!!busy} onChange={v=>set({ [key]:v })} options={values.map(o=>({value:o.v,label:o.label}))}/></label>;
 
   return <div className="cmx cmx-listing">
     <section className="cmx-box">
@@ -164,8 +164,8 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
         {!create && !d.change.length && <small>请先勾选本次要改的字段。</small>}
         <div className="cmx-grid">
           {needs("item_name") && <label className="cmx-full">标题
-            <input value={d.name} list="publish-titles" maxLength={250} onChange={e=>set({name:e.target.value})}/>
-            <datalist id="publish-titles">{options.titles.map((v,i)=><option value={v} key={i}/>)}</datalist>
+            <FieldSelect editable title="标题" value={d.name} maxLength={250} disabled={!!busy}
+              options={[...new Set(options.titles)].map(t=>({value:t,label:t}))} onChange={name=>set({name})}/>
           </label>}
           {create && <>
             <label>品牌<input value={d.brand} onChange={e=>set({brand:e.target.value})}/></label>

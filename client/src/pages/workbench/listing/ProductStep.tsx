@@ -1,3 +1,4 @@
+import FieldSelect from "../../../components/ds/FieldSelect";
 // 第一步：素材与洞察 —— 采集(后台job) + 产品信息(自动保存) + 素材图 + AI 分析(后台job)。
 import { useRef, useState } from "react";
 import {
@@ -169,12 +170,10 @@ export default function ProductStep({ state }: { state: ListingState }) {
                   {img.role === "primary" && <span className="lst-white-badge" title="身份锚点：每张图都以它为准"><Check size={9} /> 主图</span>}
                   <button title="删除" onClick={() => void deleteRef(img.filename)}><X size={10} /></button>
                 </div>
-                <select className="lst-role" aria-label="这张图是什么" title="主图=白底身份锚点；角度/细节/包装/使用中/尺寸会按分镜自动挑来一起参考" value={img.role || "other"}
-                  onChange={(e) => void setRefRole(img.filename, e.target.value)}>
-                  {Object.entries(refImages.roles || ROLE_FALLBACK).map(([id, label]) => (
-                    <option key={id} value={id}>{label}</option>
-                  ))}
-                </select>
+                <FieldSelect className="lst-role" title="这张图是什么" value={img.role || "other"}
+                  onChange={role=>void setRefRole(img.filename,role)}
+                  options={Object.entries(refImages.roles || ROLE_FALLBACK).map(([value,label])=>({value,label,
+                    sub:value==="primary"?"作为整套图片的产品参照":undefined}))}/>
               </div>
             ))}
           </div>

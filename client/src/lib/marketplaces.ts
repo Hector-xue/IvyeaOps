@@ -84,6 +84,9 @@ export interface Marketplace {
   name: string;
 }
 
+/** 产品定义及其余专项分析共用的销售站点。 */
+export const ANALYSIS_SITES = ["US","UK","DE","FR","IT","ES","CA","MX","JP","AU","IN","AE"];
+
 export const MARKETPLACES: Marketplace[] = [
   { code: "US", name: "美国" },
   { code: "UK", name: "英国" },

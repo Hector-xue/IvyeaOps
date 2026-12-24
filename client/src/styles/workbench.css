@@ -1208,7 +1208,7 @@ body::after{
 @keyframes confirm-pop{from{opacity:0;transform:scale(.93) translateY(-10px)}to{opacity:1;transform:scale(1) translateY(0)}}
 @keyframes confirm-bd-in{from{opacity:0}to{opacity:1}}
 .confirm-bd{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(3px);animation:confirm-bd-in .15s ease}
-.confirm-card{background:var(--bg2);border:1px solid var(--b);border-radius:10px;padding:0;min-width:320px;max-width:400px;width:min(400px,90vw);box-shadow:0 16px 48px rgba(0,0,0,.5);animation:confirm-pop .18s cubic-bezier(.34,1.3,.64,1)}
+.confirm-card{background:var(--bg2);border:1px solid var(--b);border-radius:10px;padding:0;min-width:min(320px,90vw);max-width:400px;width:min(400px,90vw);box-shadow:0 16px 48px rgba(0,0,0,.5);animation:confirm-pop .18s cubic-bezier(.34,1.3,.64,1)}
 .confirm-icon-ring{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;font-size:18px}
 .confirm-icon-ring.danger{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.25)}
 .confirm-icon-ring.normal{background:rgba(96,165,250,.1);border:1px solid rgba(96,165,250,.2)}
@@ -1216,6 +1216,7 @@ body::after{
 .confirm-title{font-size:var(--fs-13);font-weight:600;color:var(--t);margin-bottom:8px;letter-spacing:.02em}
 .confirm-msg{font-size:var(--fs-11);color:var(--t2);line-height:1.7;white-space:pre-wrap}
 .confirm-foot{display:flex;justify-content:flex-end;gap:8px;padding:16px 20px}
+@media(max-width:680px){.confirm-foot .tbtn{--dsx-btn-min-height:44px;min-height:44px}}
 .tbtn.confirm-ok-danger{color:var(--red);border-color:rgba(248,113,113,.4);background:rgba(248,113,113,.06)}
 .tbtn.confirm-ok-danger:hover{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.6)}
 .tbtn.confirm-ok-normal{color:var(--acc);border-color:color-mix(in srgb, var(--acc) 40%, transparent)}

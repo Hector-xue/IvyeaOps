@@ -1,5 +1,6 @@
+import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { useState, useEffect, useRef } from "react";
-import { ArrowRight, Clock, Database, Search } from "lucide-react";
+import { ArrowRight, ChartNoAxesCombined, Clock, Database, Package, Search, Store, type LucideIcon } from "lucide-react";
 import type { GatewayCatalog, GatewayResult, MemberState } from "../../../api/dataSources";
 import { COUNTRY_NAME } from "../../../lib/marketplaces";
 import { WarehouseSources } from "./WarehouseSources";
@@ -64,6 +65,12 @@ function Countdown({seconds}:{seconds:number}) {
 }
 const common = ["monthly_sales","search_volume","product_detail","lingxing_item"];
 const names:Record<string,string>={lingxing_item:"店铺库存与销量",search_volume:"关键词搜索量",monthly_sales:"商品月销量"};
+const indicators:Record<string,[LucideIcon,string]>={
+  monthly_sales:[ChartNoAxesCombined,"按 ASIN 或链接查预估月销量"],
+  search_volume:[Search,"查一个关键词的月搜索量"],
+  product_detail:[Package,"按 ASIN 或链接看标题、品牌等"],
+  lingxing_item:[Store,"填店铺名和 ASIN，查库存和近 30 天销量"],
+};
 export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connect,onSave,view,error,miss,result}:Props) {
   const [days,setDays] = useState("");
   const [preferred,setPreferred] = useState<string>(getDataSource);
@@ -89,6 +96,10 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
   const displayName = member?.label || api?.name || "自动选择的接口";
   const options=[...web.map(r=>({id:r.source,name:r.label})),...sources];
   const memberSites=new Set(["US","CA","DE","FR","IT","UK","ES","MX","AU","JP","IN","BR"]);
+  const locations=Object.keys(COUNTRY_NAME).filter(code=>code===q.site || (code!=="GB" && (!member || memberSites.has(code))));
+  if(!locations.includes(q.site))locations.unshift(q.site);
+  const metrics=[...common.flatMap(k=>config.capabilities.filter(c=>c.key===k)),
+    ...config.capabilities.filter(c=>!common.includes(c.key)).sort((a,b)=>a.kind.localeCompare(b.kind))];
   const supported=!member || memberSites.has(q.site);
   const showLogin=(shop || cards.includes(q.cap)) && !web.length && !sources.some(s=>s.id==="helium10" || s.id==="rest:lingxing");
   const recent=config.recent.filter(r=>shop===(r.capability==="lingxing_item")).slice(0,3);
@@ -105,30 +116,25 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
           {options.length?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
       <fieldset disabled={busy}>
         <div className="cmx-grid gw-fields">
-          <label className="gw-kind">查询项目<select className="gw-cap" value={q.cap} onChange={e=>{
-            const cap=e.target.value;
-            const next=config.capabilities.find(c=>c.key===cap);
-            const compatible=shop===(cap==="lingxing_item") && (!!api?.capabilities.includes(cap) || (!!member && cards.includes(cap)));
-            setDays("");set({...q,cap,source:compatible?q.source:"stored",query:next?.kind===spec.kind?q.query:""});
-          }}>
-            {common.filter(key=>config.capabilities.some(c=>c.key===key)).map(key=>
-              <option key={key} value={key}>{names[key]||config.capabilities.find(c=>c.key===key)?.label}</option>)}
-            <optgroup label="更多指标">{config.capabilities.filter(c=>!common.includes(c.key)).map(c=>
-              <option value={c.key} key={c.key}>{c.label}</option>)}</optgroup>
-          </select></label>
-          <label className="gw-from" hidden={!options.length && stored}>数据来源<select className="gw-source" value={usable?q.source:""} onChange={e=>set({...q,source:e.target.value})}>
-            {!usable && <option value="" disabled>请重新选择</option>}
-            <option value="stored">本机记录</option>
-            {options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
-            {canAuto && <option value="auto">自动选接口 · 可能扣点</option>}
-          </select></label>
-          <label>站点<select className="gw-site" value={q.site} onChange={e=>set({...q,site:e.target.value})}>
-            {!COUNTRY_NAME[q.site] && <option>{q.site}</option>}
-            {Object.entries(COUNTRY_NAME).filter(([code])=>code===q.site || (code!=="GB" && (!member || memberSites.has(code)))).map(([code,name])=>
-              <option value={code} key={code}>{name}</option>)}
-          </select></label>
+          <label className="gw-kind">查询项目<FieldSelect title="查询项目" className="gw-cap" value={q.cap} disabled={busy}
+            options={metrics.map(c=>({value:c.key, label:names[c.key] || c.label,
+              group:common.includes(c.key)?"常用查询":c.kind==="asin"?"更多指标 · 输入 ASIN":"更多指标 · 输入关键词",
+              icon:indicators[c.key]?.[0], sub:indicators[c.key]?.[1]}))}
+            onChange={cap=>{
+              const next=config.capabilities.find(c=>c.key===cap);
+              const compatible=shop===(cap==="lingxing_item") && (!!api?.capabilities.includes(cap) || (!!member && cards.includes(cap)));
+              setDays("");set({...q,cap,source:compatible?q.source:"stored",query:next?.kind===spec.kind?q.query:""});
+            }}/></label>
+          <label className="gw-from" hidden={!options.length && stored}>数据来源
+            <FieldSelect className="gw-source" title="数据来源" value={usable?q.source:""} disabled={busy}
+              placeholder="请重新选择" onChange={source=>set({...q,source})}
+              options={[{value:"stored",label:"本机记录",sub:"只查已保存的数据，不扣点"},
+                ...options.map(s=>({value:s.id,label:s.name,sub:s.id.startsWith("web:")?"可能消耗会员次数":"可能消耗接口额度"})),
+                ...(canAuto?[{value:"auto",label:"自动选接口",sub:"可能扣点"}]:[])]}/></label>
+          <label>站点<FieldSelect className="gw-site" title="站点" value={q.site} disabled={busy}
+            onChange={site=>set({...q,site})} options={siteOptions(locations)}/></label>
           <label>{asin?"商品 ASIN":"关键词"}<input className="gw-input" value={q.query} maxLength={asin?512:120}
-            placeholder={asin?"输入 ASIN 或商品链接":"例如 travel bag"} autoComplete="off" enterKeyHint={stored?"search":"done"}
+            placeholder={asin?"ASIN 或链接":"例如 travel bag"} autoComplete="off" enterKeyHint={stored?"search":"done"}
             autoCapitalize={asin?"characters":"none"} onChange={e=>{
               const input=e.target.value;
               const product=asin && input.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([a-z0-9]{10})(?:[/?#]|$)/i);

@@ -10,8 +10,17 @@ const catalog: GatewayCatalog = {
     { key: "lingxing_item", label: "领星店铺商品", kind: "asin", definition: "单店铺、单个 ASIN 的一条 MSKU 记录，库存和销量以取数时为准", days: 1 },
     { key: "home_asin_pulse", label: "ASIN 监控卡片", kind: "asin", definition: "单个 ASIN 的商品卡片", days: 3 },
     { key: "home_keyword_pulse", label: "关键词监控卡片", kind: "keyword", definition: "单个关键词详情和来源提供的趋势", days: 30 },
+    { key: "asin_pipeline", label: "ASIN 采集", kind: "asin", definition: "报告所需的 ASIN 采集包", days: 3 },
+    { key: "keyword_pipeline", label: "关键词采集", kind: "keyword", definition: "报告所需的关键词采集包", days: 7 },
+    { key: "home_keyword_extends", label: "拓展词", kind: "keyword", definition: "基于输入词扩展的相关词", days: 7 },
+    { key: "home_keyword_purchase_evidence", label: "购买佐证", kind: "keyword", definition: "来源提供的购买指标", days: 7 },
+    { key: "home_category", label: "类目大盘", kind: "keyword", definition: "类目样本及汇总", days: 3 },
+    { key: "home_market_metrics", label: "市场指标", kind: "keyword", definition: "关键词对应市场的汇总指标", days: 1 },
+    { key: "home_keyword_trend_series", label: "搜索趋势", kind: "keyword", definition: "日期与搜索量序列", days: 30 },
+    { key: "home_product_trend_series", label: "销量趋势", kind: "asin", definition: "日期与销量序列", days: 1 },
+    { key: "home_market_sales_series", label: "市场销量", kind: "keyword", definition: "日期与市场销售量序列", days: 7 },
   ],
-  sources: [{id:"sorftime",name:"Sorftime",capabilities:["monthly_sales","search_volume","product_detail","home_asin_pulse","home_keyword_pulse"]}]
+  sources: [{id:"sorftime",name:"Sorftime",capabilities:["monthly_sales","search_volume","product_detail","home_asin_pulse","home_keyword_pulse","asin_pipeline","keyword_pipeline"]}]
 };
 const channels: MemberSource[] = ["sellersprite","helium10","lingxing"].map((name, i) => ({
   source: "web:"+name, label: ["卖家精灵网页","Helium 10 网页","领星网页"][i], task_type: "member."+name,

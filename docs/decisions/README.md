@@ -116,6 +116,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0096](./0096-employee-chat-and-mobile-warehouse.md) | 员工卡片复用固定会话，手机数据仓优先显示仓内查询 | 2026-12-23 |
 | [0097](./0097-turn-and-card-effort.md) | 任务台和 Bot 按调用选择模型与推理档位 | 2026-12-23 |
 | [0098](./0098-account-login-and-builtin-staff.md) | 网站账号直接授权与内置运营员工 | 2026-12-23 |
+| [0099](./0099-product-entry-and-theme-menus.md) | 新品上市从商品开始与表单主题菜单 | 2026-12-23 |
 
 ## 模板
 

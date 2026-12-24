@@ -1,4 +1,4 @@
-import { digitalMock, employeeHistory } from "./mockDigital";
+import { digitalMock, employeeHistory, sampleSpec } from "./mockDigital";
 import { memberViews, mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
 import { deskMock } from "./mockDesk";
@@ -423,7 +423,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         note: only ? `这项分析${only}` : "到「系统配置 → 数据源」添加西柚（填 MCP Token）" },
     ];
     const k = (key: string, label: string, only?: string) => ({ key, label, group: "deep", steps: [], sources: all(only) });
-    return { configured: true, kinds: [
+    return { configured: new URLSearchParams(location.search).get("specDemo")!=="missing", kinds: [
       k("deep_keyword", "关键词竞争", "要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）"),
       k("deep_competitor", "竞品反查"), k("deep_traffic", "流量异动", "要 Sorftime 的按天销量 / 价格 / 排名走势"),
       k("deep_reviews", "评论聚类", "要 Sorftime 的评论原文"), k("deep_listing", "Listing 改写"),
@@ -453,7 +453,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   ["/insight/jobs/", (url: string) => {
     const id = url.split("/")[3]?.split("?")[0];
-    return insAll().find((x) => x.id === id) ?? INS_DONE[0];
+    return sampleSpec(id) ?? insAll().find((x) => x.id === id) ?? INS_DONE[0];
   }],
   // 契约见 server/app/services/selection/service.config：换数据源（?source=）额度、单位、能力、口径说明都跟着变
   ["/selection/config", (url: string) => {
@@ -2657,6 +2657,7 @@ const SLOW_PATHS: [string, number][] = [
 ];
 
 const delayFor = (url: string): number => {
+  if (url.endsWith("/insight/jobs/abc123de4567") && location.search.includes("specDemo=slow")) return 950;
   if (location.search.includes("slowOps=1") && /\/(digital|data-sources\/(gateway|members)|data\/)/.test(url)) return 850;
   if (url.includes("/ivyea-agent/console/agent") && location.search.includes("slowModel=1")) return 800;
   for (const [prefix, ms] of SLOW_PATHS) if (url.includes(prefix)) return ms;

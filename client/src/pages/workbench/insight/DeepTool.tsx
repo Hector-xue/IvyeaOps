@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Notice, Segmented } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import SheetSelect from "../../../components/SheetSelect";
-import { marketplaceOptions } from "../../../lib/marketplaces";
+import { ANALYSIS_SITES as SITES, marketplaceOptions } from "../../../lib/marketplaces";
 import {
   insightDelete, insightError, insightEstimate, insightJobs, insightStart, type InsightJob, type InsightJobMeta,
 } from "../../../api/insight";
@@ -19,7 +19,6 @@ import { jobStatus } from "../../../lib/reportHistory";
 
 export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing" | "deep_spec";
 
-const SITES = ["US", "UK", "DE", "FR", "IT", "ES", "CA", "MX", "JP", "AU", "IN", "AE"];
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 const MAX_ASINS = 5;
 
@@ -65,7 +64,7 @@ export function asinList(text: string): string[] {
 export default function DeepTool({ kind, onOpen, preset }: {
   kind: DeepKind; onOpen?: (open: boolean) => void;
   /** 别处跳过来时预填（目前只有产品定义 / 类目模式用 query） */
-  preset?: { query: string; site?: string };
+  preset?: { query: string; site?: string; report?: string };
 }) {
   const [site, setSite] = useState("US");
   const [keyword, setKeyword] = useState("");
@@ -98,6 +97,7 @@ export default function DeepTool({ kind, onOpen, preset }: {
   useEffect(() => { onOpen?.(!!jobId); }, [jobId, onOpen]);
   useEffect(() => {
     if (!preset) return;
+    if (preset.report) { setJobId(preset.report); return; }
     setCatQuery(preset.query);
     if (preset.site && SITES.includes(preset.site.toUpperCase())) setSite(preset.site.toUpperCase());
     setJobId(null);                       // 正开着一份旧报告也收起，回到表单
@@ -168,7 +168,7 @@ export default function DeepTool({ kind, onOpen, preset }: {
     insightJobs({ kind: [kind] }).then((list) => {
       setRecent(list);
       const live = list.find((j) => j.status === "queued" || j.status === "running");
-      if (live) setJobId(live.id);
+      if (live) setJobId(current => current || live.id);
     }).catch(() => setRecent([]));
   }, [kind]);
 

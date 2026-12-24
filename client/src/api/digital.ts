@@ -9,7 +9,7 @@ export interface SpecReport { id: string; title: string; site: string; query: st
 export interface Dashboard { scheduled:boolean; employees: Employee[]; reports: SpecReport[] }
 export type Phase = "selection" | "spec" | "supply" | "content" | "publish" | "verify" |
   "ads" | "activate" | "day14" | "day30" | "done" | "cancelled";
-interface Definition {
+export interface Definition {
   positioning?: string;
   specs: { name: string; value: number | string; unit?: string; why?: string; evidence?: string[] }[];
   features?: { must?: string[]; differentiate?: string[] };

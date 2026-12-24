@@ -1,3 +1,5 @@
+import FieldSelect from "../../../components/ds/FieldSelect";
+import { useConfirm } from "../../../components/ConfirmDialog";
 import { Suspense, useCallback, useState } from "react";
 import { ArrowRight, ChartNoAxesCombined, CheckCircle, Search, Store } from "lucide-react";
 import { oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, type MemberSource, type MemberState,
@@ -36,10 +38,9 @@ function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];
     <summary>用已配对的电脑查询</summary>
     <fieldset disabled={busy}>
       <div className="cmx-grid">
-        <label>已配对电脑<select className="gw-node" value={selected?node:""} onChange={e=>{setNode(e.target.value);setApproved(false);}}>
-          <option value="">请选择</option>
-          {eligible.map(n=><option key={n.id} value={n.id}>{n.name} · {n.locked?"已锁屏":n.online?"在线":"离线"}</option>)}
-        </select></label>
+        <label>已配对电脑<FieldSelect title="已配对电脑" className="gw-node" value={selected?node:""}
+          disabled={busy} onChange={id=>{setNode(id);setApproved(false);}}
+          options={eligible.map(n=>({value:n.id,label:n.name,sub:n.locked?"已锁屏":n.online?"在线":"离线"}))}/></label>
         <label>每天最多派发 1 至 40 次<input inputMode="numeric" value={limit} maxLength={2}
           onChange={e=>setLimit(e.target.value.replace(/\D/g,""))}/></label>
       </div>
@@ -58,13 +59,15 @@ function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];
 }
 
 function Bridge({state,onSave}:{state:ShopBridge;onSave:Saved}) {
+  const confirm=useConfirm();
   const [endpoint,setEndpoint]=useState(state.endpoint);
   const [token,setToken]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const local = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(endpoint);
   async function save(enabled:boolean) {
-    if (!enabled && !window.confirm("移除领星自建接口及保存的令牌？这个接口的旧记录会停止显示。")) return;
+    if (!enabled && !await confirm({title:"移除领星自建接口？",message:"保存的令牌将被删除，这个接口的旧记录会停止显示。",
+      confirmText:"移除接口",danger:true})) return;
     setBusy(true); setError("");
     try {
       await setupBridge(enabled ? {enabled,endpoint:endpoint.trim(),token:token.trim()} : {enabled});
@@ -102,6 +105,7 @@ const accounts:Record<string,[string,typeof Search,string]>={
 };
 type Props={state:MemberState;config:GatewayCatalog;onSave:Saved;initial?:string;shop?:boolean;compact?:boolean};
 export function WarehouseSources({state,config,onSave,initial,shop,compact}:Props){
+  const confirm=useConfirm();
   const [login,setLogin]=useState<MemberSource>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -112,7 +116,8 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
     .sort((a,b)=>Number(b.source===initial)-Number(a.source===initial));
   async function revoke(row:MemberSource,oauth=false){
     const name=oauth?"Helium 10 官方授权":row.label;
-    if(!window.confirm("断开"+name+"？工作台将无法再用这条连接查询或查看对应的旧记录。"))return;
+    if(!await confirm({title:"断开"+name+"？",message:"工作台将无法再用这条连接查询或查看对应的旧记录。",
+      confirmText:"断开连接",danger:true}))return;
     setBusy(true);setError("");
     try{
       if(oauth)await oauthLogout(SOURCE_PRESETS.find(p=>p.id==="helium10")!.url);

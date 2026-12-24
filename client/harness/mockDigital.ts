@@ -1,6 +1,21 @@
 /** 数字员工验证台。只在本页内存中推进，不连接任何真实店铺。 */
 const mid="m0123456789";
 const report="abc123de4567";
+const sampleReports=[
+  {id:report,site:"US",title:"产品定义 · 收纳包",query:"travel organizer",at:"2026-02-02T04:00:00Z"},
+  {id:"bcd234ef5678",site:"DE",title:"产品定义 · 电热水壶",query:"Wasserkocher",at:"2026-01-28T13:00:00Z"},
+  {id:"cde345fa6789",site:"UK",title:"产品定义 · 笔记本支架",query:"laptop stand",at:"2026-01-18T09:00:00Z"},
+];
+const reportMode=new URLSearchParams(location.search).get("specDemo");
+export function sampleSpec(id:string){
+  const item=sampleReports.find(o=>o.id===id);
+  if(!item)return null;
+  const title=item.title;
+  const definition=item.site==="US"?mission().workflow.definition:{positioning:title,specs:[{name:"材质",value:"不锈钢"}]};
+  return {id,title,params:{site:item.site,query:item.query},created_at:item.at,status:"done",steps:[],kind:"deep_spec",group:"deep",
+    result:{definition,listing_handoff:reportMode==="broken"?null:{asin:"B0SAMPLE01",marketplace:item.site},
+      doc:{title,sections:[{title:"产品定义书",blocks:[{t:"md",text:definition.positioning}]}]}}};
+}
 const staff=[
   ["scout","选品员","关注市场异动","数据网关与监控","2 个市场，1 条异动"],
   ["listing","上架员","核对刊登与可见状态","商品平台、授权电脑","跟踪 5 个刊登，1 条需要核对"],
@@ -63,7 +78,7 @@ export function digitalMock(path:string,body:any) {
     return path.endsWith("/events")?{events:[],seq:version,live:{}}:mission();
   if(path==="/digital/schedule") scheduled=body.enabled;
   if(path==="/digital/check") checked=true;
-  if(path==="/digital/launch"){opened=true;return {id:mid};}
+  if(path==="/digital/launch"){(window as any).__launch=body;opened=true;return {id:mid};}
   if(path==="/digital/launch/"+mid){
     if(body.version!==version)throw Error("过期");
     if(body.action==="spec"){choice=body.choice;phase=2;}
@@ -78,7 +93,7 @@ export function digitalMock(path:string,body:any) {
   }
   return {scheduled,employees:staff.map(([key,name,daily,channels,summary])=>({key,name,id:"p_"+key,role:daily,enabled:true,daily,channels,
     last:checked?{day:"2026-02-12",checked:today,summary,notes:["近期检查记录，等待核对"]}:null})),
-    reports:[{id:report,site:"US",title:"产品定义 · 收纳包",query:"travel organizer",at:"2026-02-02T04:00:00"}]};
+    reports:reportMode==="empty"?[]:sampleReports};
 }
 
 export function flowListing() {

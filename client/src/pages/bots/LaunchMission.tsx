@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Check, Pause, Play, RefreshCw } from "lucide-react";
 import type { Mission } from "../../api/bots";
@@ -19,6 +19,11 @@ export default function LaunchMission({mission:m,flow:w,reload}:{
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const confirm=useConfirm();
+  const page=useRef<HTMLDivElement>(null);
+  // 工作台的滚动容器跨路由复用。打开工作单、进入下一环节时先露出本步任务和动作。
+  useLayoutEffect(()=>{
+    page.current?.closest(".content")?.scrollTo({top:0,behavior:"instant"});
+  },[m.id,w.phase]);
   const current=m.cards.find(c=>c.step===w.phase);
   const status=MISSION_STATUS[m.status];
   const stopped=m.status==="done" || m.status==="cancelled";
@@ -37,7 +42,7 @@ export default function LaunchMission({mission:m,flow:w,reload}:{
       setBusy(false);
     }
   }
-  return <div className="bx-page dsx-enter bw-staff-page">
+  return <div ref={page} className="bx-page dsx-enter bw-staff-page">
     <PageHeader title={m.title} meta={<>
       <MetaItem>{m.progress.done} / {m.cards.length} 步完成</MetaItem>
       <Pill tone={status.tone}>{status.label}</Pill>
