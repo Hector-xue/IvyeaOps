@@ -121,11 +121,13 @@ def test_state_is_single_use_and_user_bound(server):
 
 def test_refresh_when_near_expiry(server):
     _login(server)
+    revision = oa.grant_revision(MCP)
     data = oa._load()
     data["tokens"][oa.resource_key(MCP)]["expires_at"] = 1.0
     oa._save(data)
     assert asyncio.run(oa.access_token(MCP)) == "AT2"
     assert server["token"][-1]["grant_type"] == ["refresh_token"]
+    assert revision and oa.grant_revision(MCP) == revision
     # refresh 响应没给新的 refresh_token：沿用旧的，不能丢
     assert oa._load()["tokens"][oa.resource_key(MCP)]["refresh_token"] == "RT1"
 
@@ -216,3 +218,22 @@ def test_redirect_to_plain_http_is_refused(monkeypatch):
     monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
     with pytest.raises(oa.OAuthError, match="非 https"):
         asyncio.run(oa.discover(MCP))
+
+
+def test_helium_register_without_sample_queries_and_isolate_next_account():
+    from app.core.errors import ServiceError
+    from app.services import custom_source_registry as registry
+    from app.services.data_gateway import providers
+
+    url = "https://mcp.helium10.com/mcp"
+    with pytest.raises(ServiceError, match="尚未收到"):
+        providers.register_helium()
+    oa._store(oa.resource_key(url), {"access_token": "sample-only"}, {})
+    assert providers.register_helium() == providers.register_helium() == {"connected": True}
+    assert len(registry.list_all()) == 1
+    first = providers.registry("helium10")["helium10"]["rev"]
+    assert first == oa.grant_revision(url)
+    oa.logout(url)
+    assert not providers.registry("helium10")
+    oa._store(oa.resource_key(url), {"access_token": "second-only"}, {})
+    assert providers.registry("helium10")["helium10"]["rev"] != first

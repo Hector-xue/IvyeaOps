@@ -259,6 +259,6 @@ export async function workbenchCard(id: DataSourceId, mode: "asin"|"keyword", qu
     return result;
   } catch (err) {
     if (options.signal?.aborted) throw new DOMException("已停止等待", "AbortError");
-    throw new Error(errText(err, "读取本机数据仓失败，请检查来源授权与电脑状态"));
+    throw new Error(errText(err, "读取本机数据仓失败，请在「我的账号」检查连接"));
   }
 }

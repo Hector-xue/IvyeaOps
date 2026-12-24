@@ -216,9 +216,11 @@ async def prepared():
 
 
 def test_routes_owner_version_and_non_skippable_steps(http):
-    assert not any(p["id"] for p in http.get("/api/digital").json()["employees"])
-    assert http.post("/api/digital/launch", json=BODY).status_code == 409
-    team = http.post("/api/digital/team").json()["employees"]
+    first = http.get("/api/digital").json()
+    team = first["employees"]
+    assert not first["scheduled"] and not personas._path().exists()
+    assert len({p["id"] for p in team}) == 4
+    assert http.post("/api/digital/launch", json=BODY).status_code == 200
     assert len(team) == 4 and all(p["enabled"] for p in team)
     assert http.post("/api/digital/team").json()["employees"] == team
     assert http.post("/api/digital/check").status_code == 200
@@ -459,6 +461,27 @@ async def test_recover_partial_launch_after_history_has_moved_on(env):
     await launch.tick()
     assert _wf(mid)["phase"] == "activate"
     assert [k for k, p in env].count("ads.start") == 4
+
+
+def test_builtin_staff_ready_with_full_roster_and_independent_checks(http, monkeypatch):
+    custom = personas.create("广告员", "自选角色")
+    for i in range(personas.MAX_PERSONAS - 1):
+        personas.create(f"自建{i}")
+    first = daily.active()
+    assert len(first) == 4 and custom["id"] not in first.values()
+    assert len({r["name"] for r in personas.available()}) == personas.MAX_PERSONAS + 4
+    assert personas.get(first["ads"])["name"] != "广告员"
+    personas.update(first["ads"], name="广告帮手", engine="example")
+    roster.set_pref(first["listing"], enabled=False)
+    assert not daily.scheduled() and "listing" not in daily.active()
+    daily.run()
+    assert not daily._read()
+    assert len([p for p in http.post("/api/digital/check").json()["employees"] if p["last"]]) == 3
+    assert not daily.scheduled()
+    assert http.post("/api/digital/schedule", json={"enabled": True}).json()["scheduled"]
+    assert not http.post("/api/digital/schedule", json={"enabled": False}).json()["scheduled"]
+    assert http.post("/api/digital/launch", json=BODY).status_code == 409
+    assert personas.get(first["ads"])["engine"] == "example"
 
 
 def test_roles_collision_engine_preservation_and_daily(tmp_path, monkeypatch):

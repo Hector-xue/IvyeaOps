@@ -85,7 +85,7 @@ export default function PersonaDialog({ bot, roster, onClose }: { bot?: Bot | nu
         {bot?.persona?.engine_note && <Notice tone="warn">{bot.persona.engine_note}</Notice>}
         {err && <Notice tone="bad">{err}</Notice>}
         <div className="bw-pd-acts">
-          {editing && <Button kind="ghost" icon="trash" onClick={() => void remove()}>删掉</Button>}
+          {editing && !bot?.persona?.employee && <Button kind="ghost" icon="trash" onClick={() => void remove()}>删掉</Button>}
           <span className="bw-grow" />
           <Button onClick={onClose}>取消</Button>
           <Button kind="primary" disabled={busy || !name.trim()} onClick={() => void save()}>{editing ? "保存" : "建好"}</Button>

@@ -15,7 +15,7 @@ RUN npm run build
 FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    nginx curl procps git && \
+    nginx curl procps git chromium fonts-noto-cjk util-linux && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

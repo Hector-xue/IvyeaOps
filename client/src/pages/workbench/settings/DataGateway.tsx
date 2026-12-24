@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpen, Database, Plug, RefreshCw, Search } from "lucide-react";
+import { PlayCircle, Database, UserRound, RefreshCw, Search } from "lucide-react";
 import { MetaItem, PageHeader } from "../../../components/ds";
 import { gatewayCatalog, gatewayDays, lookupData, members } from "../../../api/dataSources";
 import type { GatewayCatalog, GatewayResult, MemberState, StoredQuery } from "../../../api/dataSources";
@@ -13,24 +13,25 @@ import "../commerce/commerce.css";
 import "./warehouse.css";
 
 const sections = [
-  ["query","查数据",Search],["connect","接入来源",Plug],["records","在库记录",Database],["help","使用说明",BookOpen],
+  ["query","查数据",Search],["connect","我的账号",UserRound],["records","查询记录",Database],["help","演示",PlayCircle],
 ] as const;
 type Section = typeof sections[number][0];
 
-export default function DataGateway({standalone=false,initialRecords=false,initialShop=false,initialHelp=false}:{
-  standalone?:boolean;initialRecords?:boolean;initialShop?:boolean;initialHelp?:boolean
+export default function DataGateway({standalone=false,initialRecords=false,initialShop=false,initialHelp=false,initialConnect=false}:{
+  standalone?:boolean;initialRecords?:boolean;initialShop?:boolean;initialHelp?:boolean;initialConnect?:boolean
 }) {
-  const [tab,setTab] = useState<Section>(initialHelp?"help":initialRecords?"records":"query");
+  const [tab,setTab] = useState<Section>(initialHelp?"help":initialRecords?"records":initialConnect?"connect":"query");
   const [config,setConfig] = useState<GatewayCatalog>();
   const [state,setState] = useState<MemberState>();
   const [form,setForm] = useState<Query>(initialShop?{...emptyQuery,cap:"lingxing_item"}:emptyQuery);
   const [result,setResult] = useState<GatewayResult>();
   const [error,setError] = useState("");
+  const [miss,setMiss] = useState(false);
   const [loadError,setLoadError] = useState("");
   const [busy,setBusy] = useState(false);
   const [notice,setNotice] = useState("");
   const [recordsVersion, refreshRecords] = useState(0);
-  const [target,setTarget] = useState("web:sellersprite");
+  const [target,setTarget] = useState(initialShop?"web:lingxing":"web:sellersprite");
   const serial = useRef(0);
   const head = useRef<HTMLDivElement>(null);
   const load = useCallback(async()=>{
@@ -44,11 +45,11 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     }
   },[]);
   useEffect(()=>{void load();},[load]);
-  function reset(q:Query) {setForm(q);setResult(undefined);setNotice("");setError("");}
+  function reset(q:Query) {setMiss(false);setForm(q);setResult(undefined);setNotice("");setError("");}
   function go(next:Section) {
     if (tab!==next) {
-      setNotice("");setError("");
-      if (tab==="connect") void load();
+      setNotice("");setError("");setMiss(false);
+      if (tab==="connect" && next!=="query") void load();
       if (next!=="query") setResult(undefined);
       setTab(next);
     }
@@ -66,7 +67,10 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     if (!spec || !config?.enabled || busy) return;
     setBusy(true);reset(q);
     try {setResult(await lookupData(q.cap,requestFor(q,spec.kind,only)));}
-    catch(e) {setError(errText(e,"查询未完成"));}
+    catch(e) {
+      if (only && (e as {response?:{status?:number}})?.response?.status===404) setMiss(true);
+      else setError(errText(e,"查询未完成"));
+    }
     finally {
       await load();setBusy(false);
       if (q.source.startsWith("web:")) void loadCustomDataSources(true);
@@ -83,13 +87,15 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     await Promise.all([load(),loadCustomDataSources(true)]);
     const shop=source.endsWith(":lingxing");
     if (active) {
-      const retain=shop ? form.cap==="lingxing_item" : ["monthly_sales","search_volume","product_detail","home_asin_pulse","home_keyword_pulse"].includes(form.cap);
+      const retain=shop ? form.cap==="lingxing_item" : form.cap!=="lingxing_item" &&
+        (config?.sources.find(s=>s.id===source)?.capabilities.includes(form.cap) ??
+          ["monthly_sales","product_detail","home_asin_pulse","search_volume","home_keyword_pulse"].includes(form.cap));
       reset({...emptyQuery,...(retain?form:{cap:shop?"lingxing_item":"monthly_sales"}),source});
       go("query");
-      setNotice("已登记来源。请核对站点和查询对象，再点「按需查一次」。");
+      setNotice("已选好账号，点查询后才会访问来源。");
     } else {
       if (form.source===source) reset({...form,source:"stored"});
-      setNotice("已关闭此来源，旧记录不再显示。");
+      setNotice("已断开连接，相关的旧记录已隐藏。");
     }
   }
   function view(row:StoredQuery) {
@@ -98,7 +104,7 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     if (row.fresh) void run(q,true);
     else setNotice("这条记录已过期，已为你填入查询条件。尚未访问外部来源。");
   }
-  const status=config ? (config.enabled?"数据仓已开启":"数据仓已关闭"):"正在读取状态";
+  const status=config ? (config.enabled?"自动保存查询结果":"数据仓已关闭"):"正在读取状态";
   const reload=<button className="dsx-btn sm cmx-refresh gw-reload" type="button" disabled={busy}
     onClick={()=>{reset(form);refreshRecords(n=>n+1);void load();void loadCustomDataSources(true);}}><RefreshCw size={14}/>刷新</button>;
   return <>
@@ -118,24 +124,23 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     </nav>}
     {notice && <div className="gw-hint" role="status">{notice}</div>}
     {loadError && <div className="cmx-error" role="alert">{loadError}</div>}
-    {tab==="help"?<WarehouseHelp files={state?.downloads} onConnect={connect} onQuery={()=>go("query")}/>:
+    {tab==="help"?<WarehouseHelp onQuery={()=>go("query")}/>:
       config && state ? <>
-        {!config.enabled && tab!=="records" && <p className="gw-hint">数据仓已关闭。<button type="button" className="gw-text" onClick={()=>go("records")}>前往在库记录开启</button></p>}
+        {!config.enabled && tab!=="records" && <p className="gw-hint">数据仓已关闭。<button type="button" className="gw-text" onClick={()=>go("records")}>前往查询记录开启</button></p>}
         {tab==="query" && <WarehouseQuery form={form} set={reset} config={config} state={state} busy={busy}
-          saveDays={saveDays} run={only=>void run(form,only)} connect={connect} help={()=>go("help")} result={result} error={error}/>}
-        {tab==="connect" && <WarehouseSources state={state} onSave={saved} initial={target}/>}
+          saveDays={saveDays} run={(only,source=form.source)=>void run({...form,source},only)} connect={connect} onSave={saved} view={view} result={result} error={error} miss={miss}/>}
+        {tab==="connect" && <WarehouseSources config={config} state={state} onSave={saved} initial={target}/>}
         {tab==="records" && <section className="cmx-box gw-records" id="market-warehouse">
-          <DataWarehouse key={recordsVersion} onChange={()=>{reset(form);void load();}}/>
-          <h3>最近入库的单条查询</h3>
-          <p className="cmx-sub">最多显示 12 条当前授权下的记录。商品详情和月销量可来自同一张商品卡。每项有效期单独计算。</p>
-          {config.recent.length===0 && <div className="gw-hint">{config.enabled?"暂无可见的单条记录。请先按需查询一次。":"开启数据仓后可查看记录。"}</div>}
+          <h3>最近查询</h3>
+          {config.recent.length===0 && <div className="gw-hint">{config.enabled?"查过的商品和关键词会保存在这里。":"开启数据仓后可查看记录。"}</div>}
           {config.recent.map((row,i)=><div className="gw-record" key={i}>
             <div><b>{row.query} · {row.site} {row.shop}</b>
               <p className="cmx-sub">{row.name} · {config.capabilities.find(c=>c.key===row.capability)?.label} · {new Date(row.fetched_at).toLocaleString("zh-CN")}</p></div>
             <button type="button" className="dsx-btn sm" onClick={()=>view(row)}>{row.fresh?"查看记录":"已过期，填入条件"}</button>
           </div>)}
+          <DataWarehouse key={recordsVersion} onChange={()=>{reset(form);void load();}}/>
         </section>}
-      </> : !loadError && <p>正在读取来源和授权状态…</p>}
+      </> : !loadError && <p className="gw-loading" role="status">正在读取账号和查询记录…</p>}
     </div>
   </>;
 }

@@ -6,7 +6,7 @@ export interface Employee {
   last?: { day: string; checked: number; summary: string; notes: string[] } | null;
 }
 export interface SpecReport { id: string; title: string; site: string; query: string; at: string }
-export interface Dashboard { employees: Employee[]; reports: SpecReport[] }
+export interface Dashboard { scheduled:boolean; employees: Employee[]; reports: SpecReport[] }
 export type Phase = "selection" | "spec" | "supply" | "content" | "publish" | "verify" |
   "ads" | "activate" | "day14" | "day30" | "done" | "cancelled";
 interface Definition {
@@ -41,8 +41,8 @@ export interface StepAction {
   choice?: string; mode?: "generate" | "existing"; images?: number; identity?: string;
 }
 export const dashboard = async () => (await api.get<Dashboard>("/digital")).data;
-export const updateEmployees = async (action: "team" | "check") =>
-  (await api.post<Pick<Dashboard,"employees">>("/digital/" + action)).data;
+export const updateEmployees = async (action: "schedule" | "check", enabled?:boolean) =>
+  (await api.post<Pick<Dashboard,"employees" | "scheduled">>("/digital/" + action, {enabled})).data;
 export const createLaunch = async (body: {request_id: string; report_id?: string; query?: string; site?: string;
   sample?: number; review_top?: number; vision?: boolean; estimate?: number; confirmed?: boolean}) =>
   (await api.post<{id:string}>("/digital/launch", body)).data;

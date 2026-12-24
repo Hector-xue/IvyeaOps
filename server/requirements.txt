@@ -19,6 +19,8 @@ pypdf>=4.0.0
 psd-tools==1.10.2
 Pillow>=11.0.0
 python-multipart>=0.0.9
+# 会员账号登录和单条只读查询，使用 Edge、Chrome 或随部署准备的 Chromium。
+playwright==1.60.0
 pyte>=0.8.2
 # Windows ConPTY backend for the server-terminal board (Unix uses the stdlib pty
 # module). Environment-marked so it's NEVER installed on Linux/macOS — the Linux

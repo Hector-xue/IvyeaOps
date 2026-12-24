@@ -11,10 +11,10 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Literal
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
-from app.services.data_gateway import cache, downloads, member, routing, service as gateway, shop as store_item
+from app.services.data_gateway import cache, downloads, member, routing, service as gateway, shop as store_item, signin
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -210,10 +210,41 @@ def warehouse_download(kind: Literal["guide", "windows"]):
     })
 
 
+@router.post("/data-sources/members/{source}/login")
+async def member_login(source: str, request: Request, response: Response, actor: str = Depends(require_user)):
+    # 登录交互不进参数、访问日志、校验错误回显或浏览器缓存。
+    import asyncio
+    import json
+    from app.core.errors import ServiceError
+    from urllib.parse import urlsplit
+    origin = request.headers.get("origin", "")
+    try:
+        same_host = urlsplit(origin).netloc.lower() == request.headers.get("host", "").lower()
+    except ValueError:
+        same_host = False
+    if not origin or (not same_host and origin not in request.app.state.allowed_origins):
+        raise ServiceError(403, "请从当前工作台打开登录页")
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        raw = await request.body()
+        if len(raw) > 16384 or request.headers.get("content-type", "").split(";")[0] != "application/json":
+            raise ValueError
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ServiceError(422, "无效的登录操作") from None
+    return await asyncio.to_thread(signin.command, source, actor, origin, payload)
+
+
 @router.post("/data-sources/members/{source}")
 def member_setup(source: str, body: MemberGrant, actor: str = Depends(require_user)):
     member.configure(source, **body.model_dump(), actor=actor)
     return gateway.overview()
+
+
+@router.post("/data-sources/helium10")
+def register_helium():
+    from app.services.data_gateway import providers
+    return providers.register_helium()
 
 
 @router.post("/data-sources/shop-bridge")

@@ -119,6 +119,11 @@ async def _load(addr, source, cfg, method, query, site, actor):
 
 
 def _check_grant(source, cfg):
+    if source == "helium10" and providers.h10_revision() != cfg["rev"]:
+        raise ServiceError(409, "账号授权已变化，请重新查询")
+    if source.startswith("custom:") and (cfg["provider"].cfg.get("auth") or {}).get("mode") == "oauth":
+        if providers.registry(source).get(source, {}).get("rev") != cfg["rev"]:
+            raise ServiceError(409, "账号授权已变化，请重新查询")
     if source in member.ALL and member.permission(source)["rev"] != cfg["rev"]:
         raise ServiceError(409, "通道授权已变化，请重新查询")
     if source == routing.BRIDGE and store_item.revision() != cfg["rev"]:
@@ -175,7 +180,7 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
         if cache_only:
             raise ServiceError(404, "数据仓里没有有效的查询结果。请到「本机数据仓」选择来源按需取数")
         if workbench and not cfg["grant"]["on_demand"]:
-            raise ServiceError(403, "尚未允许工作台在缺数据时唤起电脑，请到本机数据仓调整授权")
+            raise ServiceError(403, "请在本机数据仓的「我的账号」允许看板和报告手动查单条")
         key = (asyncio.get_running_loop(), addr[0])
         task = _inflight.get(key)
         if task is None:

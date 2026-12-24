@@ -242,6 +242,8 @@ def update_persona(pid: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 def delete_persona(pid: str) -> dict[str, Any]:
     """删掉分身。派给它的卡下一轮会被调度器改派（名册里没它了）；在跑的那张跑完为止。"""
+    if (personas.get(pid) or {}).get("employee"):
+        raise ServiceError(409, "内置员工请在名册停用。重新启用时会保留对话和设置")
     if not personas.delete(pid):
         raise ServiceError(status_code=404, detail="没有这个分身")
     return {"ok": True}

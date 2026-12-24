@@ -114,7 +114,9 @@ def reviewer_for(executor: str, roster: Iterable[dict[str, Any]]) -> tuple[str, 
         return pick["id"], ""
     if not executor:
         return "", "没有能评选的智能体"
-    twins = [b for b in agents if b["id"] != executor and _engine(b) == my_engine]
+    # 一台机器刚开箱时，不能把运营岗位当作任意任务的通用同引擎审查员。
+    twins = [b for b in agents if b["id"] != executor and _engine(b) == my_engine
+             and not (b.get("persona") or {}).get("employee")]
     if twins:
         def reviewish(b: dict[str, Any]) -> bool:
             text = f"{b.get('label', '')}{b.get('role', '')}".lower()

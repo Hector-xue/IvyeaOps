@@ -281,7 +281,7 @@ jobs:
           $piArgs = @("--noconfirm","--clean","--onedir","--windowed","--hidden-import","tkinter","--hidden-import","tkinter.messagebox")
           try { python -c "import winpty"; $piArgs += @("--collect-all","winpty"); Write-Host "bundling pywinpty (ConPTY)" }
           catch { Write-Host "winpty not importable; building without ConPTY bundle" }
-          $piArgs += @("--collect-all","ivyea_agent","--collect-submodules","ivyea_agent")
+          $piArgs += @("--collect-all","playwright","--collect-all","ivyea_agent","--collect-submodules","ivyea_agent")
           $piArgs += @("--icon","client/public/favicon.ico","--name","IvyeaOpsServer","--paths","server","server/ivyeaops_server.py")
           pyinstaller @piArgs
           if (!(Test-Path dist/IvyeaOpsServer/IvyeaOpsServer.exe)) { throw "IvyeaOpsServer.exe missing" }
@@ -316,6 +316,12 @@ jobs:
           # server\, client\, …). sys.executable.parent then resolves to the bundle
           # root exactly as it did for onefile, so runtime_root()/path logic is unchanged.
           Copy-Item -Recurse dist/IvyeaOpsServer/* "$stage/"
+          $env:PLAYWRIGHT_BROWSERS_PATH = [IO.Path]::GetFullPath("$stage/_internal/warehouse-browser")
+          python -m playwright install --no-shell chromium
+          if ($LASTEXITCODE -ne 0) { throw "Unable to bundle Chromium" }
+          Remove-Item Env:PLAYWRIGHT_BROWSERS_PATH
+          $smoke = Start-Process -FilePath "$stage/IvyeaOpsServer.exe" -ArgumentList "check-warehouse-browser" -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "Bundled warehouse browser failed" }
           Copy-Item -Recurse client/dist "$stage/client/dist"
           Copy-Item -Recurse client/public "$stage/client/public"
           Copy-Item -Recurse docs "$stage/docs"
@@ -394,7 +400,7 @@ jobs:
           # mirrors the Windows x64 choice). Data dirs are copied into Contents/Resources
           # below; _runtime_root() resolves there on darwin.
           pyinstaller --noconfirm --clean --onedir --windowed \
-            --collect-all ivyea_agent --collect-submodules ivyea_agent \
+            --collect-all playwright --collect-all ivyea_agent --collect-submodules ivyea_agent \
             --name IvyeaOps --paths server server/ivyeaops_server.py
           test -d "dist/IvyeaOps.app" || { echo "IvyeaOps.app missing"; exit 1; }
           # Smoke: the .app binary must run the bundled agent serve.
@@ -422,6 +428,8 @@ jobs:
           cp -R client/dist "$res/client/dist"
           cp -R client/public "$res/client/public"
           cp -R docs "$res/docs"
+          PLAYWRIGHT_BROWSERS_PATH="$PWD/$res/warehouse-browser" python -m playwright install --no-shell chromium
+          "dist/IvyeaOps.app/Contents/MacOS/IvyeaOps" check-warehouse-browser
           cp -R skills "$res/skills"
           [ -d amazon-image-workflow ] && cp -R amazon-image-workflow "$res/amazon-image-workflow" || true
           echo "$tag" > "$res/VERSION"

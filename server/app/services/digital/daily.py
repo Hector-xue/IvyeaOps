@@ -24,7 +24,7 @@ _SCHEMA = """CREATE TABLE IF NOT EXISTS staff_checks(
 
 def team():
     prefs = roster.prefs()
-    people = {r["employee"]: r for r in personas.all_personas() if r.get("employee")}
+    people = {r["employee"]: r for r in personas.available() if r.get("employee")}
     data = []
     for key, desc in employees.STAFF.items():
         p = people.get(key, {})
@@ -52,6 +52,23 @@ def install():
         personas.install_employees()
     except ValueError as e:
         raise ServiceError(409, str(e)) from e
+    return schedule(True)
+
+
+def scheduled():
+    with ledger.db() as c:
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staff_schedule'").fetchone():
+            row = c.execute("SELECT enabled FROM staff_schedule WHERE id=1").fetchone()
+            if row:
+                return bool(row[0])
+    # 升级前手动安装过的名册继续日检。仅编辑内置角色不改变开关。
+    return any(p.get("employee") and p.get("created_by") != "builtin" for p in personas.all_personas())
+
+
+def schedule(enabled):
+    with ledger.db(True) as c:
+        c.execute("CREATE TABLE IF NOT EXISTS staff_schedule(id INTEGER PRIMARY KEY, enabled INTEGER)")
+        c.execute("INSERT OR REPLACE INTO staff_schedule VALUES(1,?)", (enabled,))
     return overview()
 
 
@@ -190,6 +207,8 @@ def _read():
 
 
 def run(*, force=False):
+    if not force and not scheduled():
+        return
     staff = active()
     if not staff:
         return
@@ -215,7 +234,7 @@ def run(*, force=False):
 def overview():
     people = team()
     latest = _read() if any(r["id"] for r in people) else {}
-    return {"employees": [{**p, "last": latest.get(p["id"])} for p in people]}
+    return {"scheduled": scheduled(), "employees": [{**p, "last": latest.get(p["id"])} for p in people]}
 
 
 def inbox_items():

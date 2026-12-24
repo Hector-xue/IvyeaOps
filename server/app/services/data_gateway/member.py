@@ -11,14 +11,16 @@ import time
 from datetime import datetime, timezone
 
 from app.core.errors import ServiceError
+from app.core import secrets as credentials
 from app.services.desk import service as desk
-from . import routing, shop as store_item
+from . import routing, shop as store_item, site_browser
 from .state import db as _db, path as _path
 
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
-PATH = "/hub-settings#market-gateway"
+PATH = "/warehouse?tab=connect"
+BUILTIN = "workbench-browser"
 ALL = {**LABELS, routing.LX: "领星网页"}
 
 
@@ -59,6 +61,7 @@ def _status(c, source):
     return {
         **cfg,
         "label": ALL[source],
+        "builtin": cfg["node"] == BUILTIN,
         "task_type": registered(source),
         "attempts": n,
         "monthly": ok or 0,
@@ -96,29 +99,44 @@ def permission(source):
     with _db() as c:
         item = _get(c, source)
     if not item["enabled"]:
-        raise ServiceError(403, item["reason"] or "会员网页通道默认关闭，请先确认访问许可、风险和本机开关")
+        raise ServiceError(403, item["reason"] or "请在「我的账号」登录并授权这个网站")
     return item
 
 
 def configure(source, *, enabled, node, cap, approved, actor, on_demand=False):
+    registered(source)
+    if enabled and node == BUILTIN:
+        raise ServiceError(403, "请先在工作台登录网站并授权")
+    return _configure(source, enabled, node, cap, approved, actor, on_demand)
+
+
+def connect_browser(source, session, *, actor, cap, on_demand, previous):
+    registered(source)
+    if not session:
+        raise ServiceError(403, "没有可保存的登录状态")
+    return _configure(source, True, BUILTIN, cap, True, actor, on_demand, credentials.encrypt(session), previous)
+
+
+def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted="", previous=None):
     kind = registered(source)
-    nodes = desk.nodes()
     if enabled:
         if on_demand and source not in LABELS:
             raise ServiceError(422, "店铺数据只在本机数据仓中单独查询")
         if approved is not True or not actor:
             raise ServiceError(403, "请确认已有网站访问许可并了解账号风险")
-        if not any(
+        if not encrypted and not any(
             n["id"] == node
             and kind in n["types"]
             and any(k.startswith(source.split(":")[1] + ":") for k in n["member_scopes"])
-            for n in nodes
+            for n in desk.nodes()
         ):
             raise ServiceError(409, "尚未在这台电脑登记对应会员查询页")
         if not 1 <= cap <= 40:
             raise ServiceError(422, "每日查询上限应为 1 至 40")
     with _db(True) as c:
         prev = _get(c, source)
+        if previous is not None and prev["rev"] != previous:
+            raise ServiceError(409, "登录期间此账号授权已更改，请重新登录")
         if not enabled:
             node, cap = prev["node"], prev["cap"]
         ids = [
@@ -131,6 +149,9 @@ def configure(source, *, enabled, node, cap, approved, actor, on_demand=False):
         )
         rev = secrets.token_hex(8)
         c.execute("DELETE FROM workbench WHERE source=?", (source,))
+        c.execute("DELETE FROM browser_grants WHERE source=?", (source,))
+        if encrypted:
+            c.execute("INSERT INTO browser_grants VALUES(?,?,?)", (source, rev, encrypted))
         if enabled and on_demand:
             c.execute("INSERT INTO workbench VALUES(?,?)", (source, rev))
         c.execute(
@@ -149,28 +170,14 @@ def configure(source, *, enabled, node, cap, approved, actor, on_demand=False):
 def _start(source, cfg, kind, query, site, actor, shop=""):
     task_type = registered(source)
     now = time.time()
+    if cfg["node"] == BUILTIN:
+        return _reserve(source, cfg, now), None
     node = next((r for r in desk.nodes() if r["id"] == cfg["node"]), None)
     if not node or not node["online"] or node["locked"] or task_type not in node["types"]:
         raise ServiceError(409, "配对电脑离线、已锁屏或本机会员开关关闭")
     if f"{source.split(':')[1]}:{kind}:{site}" not in node["member_scopes"]:
         raise ServiceError(409, "该电脑尚未登记此站点的这类查询，未派发任务")
-    with _db(True) as c:
-        live = _status(c, source)
-        if not live["enabled"] or cfg["rev"] != live["rev"]:
-            raise ServiceError(403, "会员授权已变更")
-        if live["today"] >= cfg["cap"]:
-            raise ServiceError(429, "本日会员查询达到上限")
-        c.execute(
-            "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND started<?",
-            (now, now - TIMEOUT - 20),
-        )
-        if c.execute("SELECT 1 FROM dispatch WHERE source=? AND status='running'", (source,)).fetchone():
-            raise ServiceError(409, "该会员来源已有查询在执行，请等这次完成")
-        if live["retry_in"]:
-            raise ServiceError(429, f"请在 {live['retry_in']} 秒后查询")
-        claim = secrets.token_hex(10)
-        c.execute("UPDATE permissions SET next=? WHERE source=?", (now + random.randint(20, 40), source))
-        c.execute("INSERT INTO dispatch VALUES(?,?,?,?,?,'running',0)", (claim, source, node["id"], now, ""))
+    claim = _reserve(source, cfg, now)
     task = None
     try:
         params = {"query": query, "site": site, "kind": kind, "expires": int(now + TIMEOUT)}
@@ -193,6 +200,27 @@ def _start(source, cfg, kind, query, site, actor, shop=""):
         raise ServiceError(409, "会员任务未能派发") from None
 
 
+def _reserve(source, cfg, now):
+    with _db(True) as c:
+        live = _status(c, source)
+        if not live["enabled"] or cfg["rev"] != live["rev"]:
+            raise ServiceError(403, "会员授权已变更")
+        if live["today"] >= cfg["cap"]:
+            raise ServiceError(429, "本日会员查询达到上限")
+        c.execute(
+            "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND started<?",
+            (now, now - TIMEOUT - 20),
+        )
+        if c.execute("SELECT 1 FROM dispatch WHERE source=? AND status='running'", (source,)).fetchone():
+            raise ServiceError(409, "该会员来源已有查询在执行，请等这次完成")
+        if live["retry_in"]:
+            raise ServiceError(429, f"请在 {live['retry_in']} 秒后查询")
+        claim = secrets.token_hex(10)
+        c.execute("UPDATE permissions SET next=? WHERE source=?", (now + random.randint(20, 40), source))
+        c.execute("INSERT INTO dispatch VALUES(?,?,?,?,?,'running',0)", (claim, source, cfg["node"], now, ""))
+    return claim
+
+
 def _end(source, cfg, claim, error):
     with _db(True) as c:
         if _get(c, source)["rev"] != cfg["rev"]:
@@ -202,6 +230,7 @@ def _end(source, cfg, claim, error):
             ("failed" if error else "done", time.time(), claim),
         ).rowcount
         if error and n:
+            c.execute("DELETE FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"]))
             c.execute(
                 "UPDATE permissions SET enabled=0,reason=?,changed=? WHERE source=? AND rev=?",
                 (error[:200], time.time(), source, cfg["rev"]),
@@ -252,12 +281,50 @@ def sanitize(source, kind, query, site, result, shop=""):
     return {"values": values, "channel": result["channel"], "revision": result["revision"]}
 
 
+def _local(source, cfg, claim, kind, query, site, shop):
+    def check():
+        with _db() as c:
+            row = c.execute("SELECT started FROM dispatch WHERE id=? AND status='running'", (claim,)).fetchone()
+        if not row or time.time() > row["started"] + TIMEOUT:
+            raise ServiceError(409, "查询已超时或授权已撤回")
+
+    with _db() as c:
+        row = c.execute("SELECT session FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"])).fetchone()
+    session = row and credentials.decrypt(row[0])
+    if not session:
+        raise ServiceError(409, "登录已失效，请重新登录")
+    check()
+    result, renewed = site_browser.lookup(source, session, kind, query, site, shop, check)
+    data = sanitize(source, kind, query, site, result, shop)
+    with _db(True) as c:
+        if not c.execute("UPDATE browser_grants SET session=? WHERE source=? AND rev=?",
+                         (credentials.encrypt(renewed), source, cfg["rev"])).rowcount:
+            raise ServiceError(403, "会员授权已撤回，结果已丢弃")
+    return data
+
+
 async def fetch(source, cfg, kind, query, site, actor, shop=""):
     if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
     if source == routing.LX:
         store_item.validate(shop)
     claim, tid = _start(source, cfg, kind, query, site, actor, shop)
+    if tid is None:
+        error = "未能读取网站，请在「我的账号」检查登录状态"
+        try:
+            data = await asyncio.wait_for(
+                asyncio.to_thread(_local, source, cfg, claim, kind, query, site, shop), TIMEOUT)
+            error = ""
+        except ServiceError as exc:
+            error = exc.detail
+            raise
+        except Exception:
+            raise ServiceError(409, error) from None
+        finally:
+            completed = _end(source, cfg, claim, error)
+        if not completed:
+            raise ServiceError(403, "会员授权已撤回，结果已丢弃")
+        return data
     error = "会员查询中断，请核对电脑"
     end = time.monotonic() + TIMEOUT
     try:

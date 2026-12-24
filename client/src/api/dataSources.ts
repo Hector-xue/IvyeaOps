@@ -200,7 +200,7 @@ export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
 export type MemberSource = {
   source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
-  on_demand: boolean;
+  on_demand: boolean; builtin?: boolean;
 };
 export type WarehouseFiles = Partial<Record<"guide" | "windows", {bytes:number; sha256:string}>>;
 export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]; bridge:ShopBridge; downloads?:WarehouseFiles};
@@ -224,3 +224,11 @@ export async function lookupData(name: string, params: Record<string,string|bool
   }
   return (await api.get(path, { params, timeout: 120000, signal })).data;
 }
+
+export type LoginView = { id:string; ready:boolean; native:boolean; domain:string; image?:string; connected?:boolean };
+export type LoginEvent = ["click"|"down"|"move"|"up", [number,number]] | ["text"|"key", string] | ["scroll", number];
+export const websiteLogin = async (source:string, body:
+  {action:"start";mobile:boolean} | {action:"cancel";id:string} | {action:"view";id:string;events:LoginEvent[]} |
+  {action:"approve";id:string;cap:number;on_demand:boolean;approved:true}): Promise<LoginView> =>
+  (await api.post("/data-sources/members/" + encodeURIComponent(source) + "/login", body, {timeout:55000})).data;
+export const registerHelium = async () => (await api.post("/data-sources/helium10")).data;

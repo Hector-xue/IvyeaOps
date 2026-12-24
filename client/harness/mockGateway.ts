@@ -15,9 +15,14 @@ const catalog: GatewayCatalog = {
 };
 const channels: MemberSource[] = ["sellersprite","helium10","lingxing"].map((name, i) => ({
   source: "web:"+name, label: ["卖家精灵网页","Helium 10 网页","领星网页"][i], task_type: "member."+name,
-  enabled: false, node: "", cap: 10, reason: i===1?"检测到验证码，查询已暂停。请在电脑上确认后重新授权。":"",
+  enabled: false, node: "", cap: 10, reason: "",
   today: 0, attempts: i===1?1:0, monthly: 0, reused: 0, saved: 0, retry_in: 0, on_demand:false,
 }));
+const fresh=new URLSearchParams(location.search).get("gw")==="new";
+if(fresh)catalog.sources=[];
+const existing=new URLSearchParams(location.search).get("gw")==="existing";
+if(existing)catalog.sources.push({id:"sellersprite",name:"卖家精灵",capabilities:catalog.sources[0].capabilities},
+  {id:"helium10",name:"Helium 10 MCP",capabilities:catalog.sources[0].capabilities});
 let bridge={enabled:false,endpoint:"",has_token:false};
 const w=window as any;
 const cache=new Set<string>();
@@ -29,6 +34,11 @@ export function memberViews() {
     .map(c=>({id:c.source,name:c.label+(c.on_demand?" · 按需":" · 仅读库"),on_demand:c.on_demand}));
 }
 export function mockGateway(full: string, body: any, params: any, method:string) {
+  if(full.endsWith("/oauth/start"))return {authorize_url:"about:blank"};
+  if(full.endsWith("/helium10")&&!full.includes("/members/")){
+    catalog.sources.push({id:"helium10",name:"Helium 10",capabilities:["monthly_sales","search_volume","product_detail"]});
+    return {connected:true};
+  }
   if (full.startsWith("/data-sources/warehouse")) {
     if (typeof body.enabled==="boolean") catalog.enabled=body.enabled;
     if (method==="delete") {const n=cache.size; cache.clear();catalog.recent=[];return {cleared:n};}
@@ -45,6 +55,15 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     return {...catalog,recent:catalog.enabled?[...catalog.recent]:[], sources:[...catalog.sources,
       ...(bridge.enabled?[{id:"rest:lingxing",name:"领星自建 API",capabilities:["lingxing_item"]}]:[])]};
   }
+  if (full.startsWith("/data-sources/members/") && full.endsWith("/login")) {
+    const channel=channels.find(c=>decodeURIComponent(full).includes("/"+c.source+"/"))!;
+    w.__logins=[...(w.__logins||[]),body.action];
+    if(w.__screenStub)return w.__screenStub(body);
+    if(body.action==="approve" && body.approved){
+      Object.assign(channel,{enabled:true,builtin:true,cap:body.cap,node:"workbench-browser",on_demand:body.on_demand,reason:""});
+    }
+    return {id:"sample",native:true,ready:body.action==="view",domain:"example.test"};
+  }
   if (full.startsWith("/data-sources/members")) {
     const channel = channels.find(c=>decodeURIComponent(full).endsWith("/"+c.source));
     if (channel && (!body.enabled || body.approved)) {
@@ -54,7 +73,7 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     }
     return {channels:channels.map(c=>({...c})),bridge,
       downloads: {windows:{bytes:17000000,sha256:"abcdef01".repeat(8)},guide:{bytes:620000,sha256:"abcdef02".repeat(8)}},
-      nodes:[{id:"n1",name:"办公室电脑",locked:false,online:true,
+      nodes:fresh||existing?[]:[{id:"n1",name:"办公室电脑",locked:false,online:true,
       types:["member.sellersprite","member.lingxing"],member_scopes:["sellersprite:asin:US","sellersprite:keyword:US","lingxing:asin:US"]}]};
   }
   params = params || {...body, cache_only:false, manual:true};
@@ -66,6 +85,8 @@ export function mockGateway(full: string, body: any, params: any, method:string)
   const name=provider?.label || (source==="rest:lingxing"?"领星自建 API":"Sorftime");
   const key=[source,c.key,params.shop,params.site,params[c.kind]].join("|");
   const stamp = new Date().toISOString();
+  if((fresh||existing) && params.cache_only && !cache.size) throw Object.assign(new Error("没有有效的查询结果"), {
+    isAxiosError:true,response:{status:404,data:{detail:"数据仓里没有有效的查询结果。"}}});
   const cached=params.cache_only || cache.has(key);
   if (!cached) {
     cache.add(key);

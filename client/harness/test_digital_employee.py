@@ -101,7 +101,7 @@ def page(capture_dir, tmp_path):
     try:
         file = profile / "DevToolsActivePort"
         for _ in range(100):
-            if file.exists():
+            if file.exists() and len(file.read_text().splitlines()) >= 2:
                 break
             time.sleep(.1)
         port = int(file.read_text().splitlines()[0])
@@ -223,6 +223,8 @@ def test_gateway(page, width):
     assert page.js("document.querySelector('.gw-example').innerText.includes('累计 1 次') && window.__gatewayCalls.length===1")
     page.capture("how-"+str(width), ".gw-example")
     page.click(".gw-tab-connect")
+    page.click(".gw-manage summary")
+    page.click(".gw-paired summary")
     enter(page, ".gw-node", "n1")
     page.capture("grant-"+str(width), ".gw-panel")
     assert page.js("document.querySelector('.gw-grant').disabled")
@@ -247,6 +249,8 @@ def test_gateway(page, width):
     page.wait("document.querySelector('.gw-result')?.innerText.includes('已复用')")
     assert page.js("window.__gateway.cache_only && !window.__gateway.manual")
     page.click(".gw-tab-connect")
+    page.click(".gw-manage summary")
+    page.js("window.confirm=()=>true")
     page.click(".gw-disable")
     page.wait("!document.querySelector('.gw-disable')")
     page.click(".gw-tab-query")
@@ -264,9 +268,9 @@ def test_gateway_lingxing(page, width):
     page.wait("document.querySelector('.gw-panel')")
     enter(page,".gw-cap","lingxing_item")
     page.click(".gw-go-setup")
-    page.wait("document.querySelector('.gw-member h3')?.innerText==='领星网页'")
-    assert not page.js("document.querySelector('.gw-demand')!==null")
-    page.click(".gw-sources button:nth-child(4)")
+    page.wait("document.querySelector('.gw-account')?.dataset.account==='web:lingxing'")
+    assert not page.js("document.querySelector('.gw-account').querySelector('.gw-demand')!==null")
+    page.click(".gw-bridge-tab")
     enter(page,".gw-endpoint","https://api.example.com/v1/item")
     assert page.js("document.querySelector('.gw-bind').disabled")
     page.click(".gw-bridge summary")
@@ -388,8 +392,8 @@ def test_console_suggest(page,width):
 @pytest.mark.parametrize("width", [390, 1440, 320])
 def test_new_product_employee(page, width):
     page.goto("/bots", width, "&tab=employees")
-    page.click(".bw-staff-install")
     page.click(".bw-staff-check")
+    page.click(".bw-staff-launch")
     page.wait("document.querySelector('.bw-staff')?.innerText.includes('2 个市场')")
     page.capture("team-" + str(width), ".bw-staff")
     page.click(".bw-staff-create")
@@ -472,8 +476,7 @@ def test_new_product_employee(page, width):
 
 def test_new_product_estimate(page):
     page.goto("/bots", 390, "&tab=employees")
-    page.click(".bw-staff-install")
-    page.wait("document.querySelector('.bw-staff-check')")
+    page.click(".bw-staff-launch")
     page.click(".bw-staff-start [aria-pressed=false]")
     enter(page, ".bw-staff-query", "travel organizer")
     page.click(".bw-staff-agree")
@@ -546,20 +549,19 @@ def test_gateway_unavailable_is_not_an_api_fallback(page):
 
 @pytest.mark.parametrize("width",[390,1440,320,820])
 def test_warehouse_page(page,width):
-    page.goto("/warehouse",width)
+    page.goto("/warehouse",width,"&gw=new")
     page.wait("document.querySelector('.gw-cap')")
     page.capture("start-"+str(width),".gw-panel")
-    assert page.js("!window.__gateway")
-    page.click(".gw-tab-connect")
-    enter(page,".gw-node","n1")
-    assert page.js("document.querySelector('.gw-downloads a[download]').pathname==='/api/data-sources/warehouse-files/windows'")
-    assert page.js("document.querySelector('.gw-downloads .cmx-link').pathname.endsWith('/guide')")
-    page.click(".gw-downloads summary")
-    page.capture("downloads-"+str(width),".gw-downloads")
-    page.click(".gw-downloads summary")
-    page.click(".gw-consent")
-    page.click(".gw-demand")
-    page.click(".gw-grant")
+    assert page.js("!window.__gateway && !document.querySelector('.gw-downloads,.gw-node,.gw-grant')")
+    enter(page,".gw-input","https://www.amazon.com/dp/B0TESTA123?ref=foo")
+    page.click(".gw-signin")
+    page.wait("document.querySelector('.gw-approve')")
+    page.capture("consent-"+str(width),".gw-login")
+    assert page.js("window.__logins.join(',')==='start,view' && !window.__gateway")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.gw-source')?.value==='web:sellersprite'")
+    assert page.js("document.querySelector('.gw-input').value==='B0TESTA123' && !document.querySelector('.gw-hint .cmx-warn')")
+    page.click(".gw-preference summary")
     page.wait("document.querySelector('.gw-prefer')")
     page.js("localStorage.setItem('ivyea-ops.source-all.market','1')")
     page.click(".gw-prefer")
@@ -585,7 +587,8 @@ def test_warehouse_fixed_navigation(page, width, theme):
     assert page.js("document.querySelector('.gw-page .dsx-tabs').scrollWidth <= document.querySelector('.gw-page .dsx-tabs').clientWidth + 1")
     for pos in (24, 240, 9999):
         page.js(f"document.querySelector('.content').scrollTop={pos}")
-        page.wait("document.querySelector('.content').scrollTop>0")
+        if page.js("document.querySelector('.content').scrollHeight>document.querySelector('.content').clientHeight"):
+            page.wait("document.querySelector('.content').scrollTop>0")
         time.sleep(.2)
         assert page.js(rects) == pytest.approx(before, abs=1)
     page.click(".gw-tab-connect")
@@ -628,10 +631,14 @@ def test_zhumo_warehouse_first_screen(page, width, height):
                                                (1440,900,"zhumo-light"), (390,844,"ivy-light")])
 def test_employee_chat_and_team_actions(page, width, height, theme):
     page.goto("/bots", width, "&tab=employees", theme=theme, height=height)
-    page.wait("document.querySelector('.bw-staff-install')")
-    assert page.js("!document.querySelector('.bw-staff-chat')")
-    page.click(".bw-staff-install")
+    page.wait("document.querySelector('.bw-staff')")
+    assert page.js("!document.querySelector('.bw-staff-install,.bw-staff-start') && !window.__mission")
     page.wait("document.querySelectorAll('.bw-staff-chat:enabled').length===4")
+    page.click(".bw-staff-example")
+    page.wait("document.querySelector('.bw-staff-conversation textarea')?.value.includes('最近的监控记录')")
+    assert page.js("!window.__lastChatBody && !window.__mission")
+    page.click(".app-dialog-close")
+    page.click(".bw-staff-launch")
     assert page.js("document.documentElement.dataset.theme") == theme
     if width < 600:
         assert page.js("[...document.querySelectorAll('.bw-staff-chat')].every(b=>b.offsetHeight>=44)")
@@ -703,3 +710,66 @@ def test_warehouse_store_entry(page,width):
     assert page.js("!window.__gateway")
     page.capture("lx-entry-"+str(width),".gw-panel")
     assert not page.errors,page.errors
+
+
+def test_warehouse_slow_and_cancel_keeps_query(page):
+    page.goto("/warehouse", 390, "&gw=new&slowOps=1")
+    page.wait("document.querySelector('.gw-loading')")
+    assert page.js("!window.__logins && !window.__gateway")
+    enter(page, ".gw-input", "B0TESTA123")
+    page.click(".gw-search")
+    page.wait("document.querySelector('.gw-search:disabled')")
+    page.wait("document.querySelector('.gw-hint')?.innerText.includes('还没有')")
+    page.click(".gw-signin")
+    page.wait("document.querySelector('.gw-login [role=status]')")
+    page.click(".app-dialog-close")
+    page.wait("window.__logins?.includes('cancel')")
+    assert page.js("!window.__logins.includes('approve') && window.__gatewayCalls.length===1 && window.__gateway.cache_only")
+    assert page.js("document.querySelector('.gw-input').value==='B0TESTA123' && !document.querySelector('.gw-fetch')")
+    assert not page.errors, page.errors
+
+
+def test_warehouse_existing_account_and_cache_miss(page):
+    page.goto("/warehouse", 1440, "&gw=existing")
+    page.wait("document.querySelectorAll('.gw-choose').length===3")
+    page.capture("existing", ".gw-panel")
+    enter(page, ".gw-input", "B0TESTA123")
+    page.click(".gw-search")
+    page.wait("document.querySelector('.gw-once')")
+    assert page.js("window.__gateway.cache_only && window.__gatewayCalls.length===1")
+    page.click(".gw-once")
+    page.wait("document.querySelector('.gw-result .gw-metric dd')?.innerText==='1234'")
+    assert page.js("!window.__gateway.cache_only && window.__gatewayCalls.length===2 && window.__gateway.source==='sorftime'")
+    page.click(".gw-tab-connect")
+    page.wait("document.querySelector('.gw-connected')")
+    assert page.js("!document.querySelector('.gw-node,.gw-grant,.gw-downloads')")
+    assert not page.errors, page.errors
+
+
+def test_warehouse_helium_official_return(page):
+    page.goto("/warehouse%3Ftab%3Dconnect", 390, "&gw=new")
+    page.wait("document.querySelector('.gw-oauth')")
+    page.js("""window.open=()=>window.popup={location:{replace:()=>{window.redirected=true}},close:()=>{}}""")
+    page.click(".gw-oauth")
+    page.wait("window.redirected")
+    page.js("""window.dispatchEvent(new MessageEvent("message",{source:window,origin:location.origin,
+             data:{type:"ivyea-mcp-oauth",ok:true}}))""")
+    assert page.js("document.querySelector('.gw-oauth').disabled")
+    page.js("""const e=new MessageEvent("message",{origin:location.origin,data:{type:"ivyea-mcp-oauth",ok:true}});
+               Object.defineProperty(e,"source",{value:window.popup});window.dispatchEvent(e)""")
+    page.wait("document.querySelector('.gw-source')?.value==='helium10'")
+    assert page.js("!window.__logins && !window.__gateway")
+    assert not page.errors, page.errors
+
+
+def test_employee_slow_checks_independent_of_chat(page):
+    page.goto("/bots", 390, "&tab=employees&slowOps=1")
+    page.wait("document.body.innerText.includes('正在查看团队')")
+    page.wait("document.querySelectorAll('.bw-staff-chat:enabled').length===4")
+    page.click(".bw-staff-auto button")
+    page.wait("document.querySelector('.bw-staff-auto button').getAttribute('aria-checked')==='true'")
+    assert page.js("!document.querySelector('.bw-staff-note') && !window.__mission")
+    page.click(".bw-staff-check")
+    page.wait("document.querySelectorAll('.bw-staff-note').length===4")
+    assert page.js("document.querySelectorAll('.bw-staff-chat:enabled').length===4 && !window.__lastChatBody")
+    assert not page.errors, page.errors

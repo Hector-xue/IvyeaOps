@@ -84,7 +84,7 @@ def _persona_rows(agents: list[dict[str, Any]], primary: str, pf: dict[str, dict
     by_id = {a["id"]: a for a in agents}
     ready = [a["id"] for a in agents if a["ready"] and a.get("enabled", True)]
     rows = []
-    for p in personas.all_personas():
+    for p in personas.available():
         engine, note = personas.pick_engine(p, ready, primary)
         personas.remember(p["id"], engine)
         e = by_id.get(engine) or {}
@@ -97,7 +97,7 @@ def _persona_rows(agents: list[dict[str, Any]], primary: str, pf: dict[str, dict
             "role": p.get("role") or "", "enabled": pref.get("enabled", True),
             "model": e.get("model") or "", "provider": e.get("provider") or "",
             "engine": engine,
-            "persona": {"brief": p.get("brief") or "", "engine": p.get("engine") or "", "engine_note": note,
+            "persona": {"employee": p.get("employee"), "brief": p.get("brief") or "", "engine": p.get("engine") or "", "engine_note": note,
                         "engine_label": e.get("label") or "", "created_by": p.get("created_by") or "you",
                         "auto": bool(p.get("auto")), "created_at": p.get("created_at")},
         })

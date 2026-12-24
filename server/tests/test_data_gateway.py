@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import time
 from types import SimpleNamespace
 
@@ -108,6 +109,8 @@ def test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node(env, 
     assert client.get(path, params={"source": "stored", "asin": ASIN}).status_code == 403
     assert client.post(path, json={"source": WEB, "asin": ASIN, "site": "US"}).status_code == 403
     assert client.post("/api/data-sources/shop-bridge", json={"enabled": False}).status_code == 403
+    assert client.post("/api/data-sources/members/" + WEB + "/login", json={"action": "start"}).status_code == 403
+    assert client.post("/api/data-sources/helium10").status_code == 403
     assert not queue.list_tasks(limit=1)
 
 
@@ -598,4 +601,168 @@ def test_stored_cards_keep_real_timestamp_and_hide_after_revoke(env, monkeypatch
     member.configure(source, enabled=False, node="", cap=10, approved=False, actor="admin")
     assert not asins.watch_snapshots(source)[0]["metrics"]
     assert not keywords.list_keywords(source)[0]["data"]
+    assert not service.catalog()["recent"]
+
+
+def test_workbench_browser_consent_actor_reuse_and_revocation(http, monkeypatch):
+    from contextlib import contextmanager
+
+    from app.services.data_gateway import signin, site_browser, state
+
+    @contextmanager
+    def window(source, **kw):
+        assert source == WEB
+        yield SimpleNamespace(goto=lambda url, **args: None)
+
+    calls = []
+
+    def lookup(source, session, kind, query, site, shop, check):
+        check()
+        calls.append((source, session))
+        return {"provider": "sellersprite", "site": site, "kind": kind, "query": query,
+                "channel": "visible-grid", "revision": 1, "values": {"est_sales": 13}}, "renewed-example"
+
+    monkeypatch.setattr(site_browser, "window", window)
+    monkeypatch.setattr(site_browser, "view", lambda *args: {"ready": True})
+    monkeypatch.setattr(site_browser, "authorize", lambda *args: "example-session")
+    monkeypatch.setattr(site_browser, "lookup", lookup)
+    path = "/api/data-sources/members/" + WEB
+    origin = "https://testserver"
+
+    def post(**kw):
+        return http.post(path + "/login", json=kw, headers={"origin": origin})
+
+    for bad in ("http://testserver", "https://other.example", ""):
+        assert http.post(path + "/login", json={"action": "start"}, headers={"origin": bad}).status_code == 403
+    assert http.post(path, json={"enabled": True, "node": member.BUILTIN, "approved": True}).status_code >= 400
+    opened = post(action="start")
+    assert opened.status_code == 200 and "no-store" in opened.headers["cache-control"]
+    key = opened.json()["id"]
+    assert post(action="start").status_code == 409
+    for name, domain in (("another", origin), ("admin", "https://example.test")):
+        with pytest.raises(ServiceError, match="已失效"):
+            signin.command(WEB, name, domain, {"id": key, "action": "approve", "approved": True})
+    for invalid in ({"approved": 1}, {"cap": 0}, {"cap": True}, {"cap": 41}, {"on_demand": "yes"}):
+        assert post(action="approve", id=key, **{"approved": True, **invalid}).status_code == 422
+    assert post(action="view", id=key, events=[["goto", "private-test"]]).status_code == 422
+    assert "private-test" not in post(action="view", id=key, events=[["bad", "private-test"]]).text
+    assert not member.configured() and not calls
+    assert post(action="cancel", id=key).status_code == 200
+    assert post(action="approve", id=key, approved=True).status_code == 410
+    key = post(action="start").json()["id"]
+    assert post(action="approve", id=key, approved=True).json()["connected"]
+    assert member.permission(WEB)["node"] == member.BUILTIN and not calls
+    assert b"example-session" not in state.path().read_bytes()
+    assert "example-session" not in http.get("/api/data-sources/members").text
+    first = asyncio.run(fetch())
+    assert not first["cached"] and first["data"]["monthly_sales"] == 13
+    assert asyncio.run(fetch())["cached"] and asyncio.run(fetch(source="stored"))["cached"]
+    assert calls == [(WEB, "example-session")] and b"renewed-example" not in state.path().read_bytes()
+    pending = post(action="start").json()["id"]
+    assert http.post(path, json={"enabled": False}).status_code == 200
+    assert post(action="approve", id=pending, approved=True).status_code == 409
+    assert not member.configured() and not service.catalog()["recent"]
+    with state.db() as c:
+        assert not c.execute("SELECT 1 FROM browser_grants").fetchone()
+
+
+def test_builtin_guard_failure_forgets_login(monkeypatch):
+    from app.services.data_gateway import site_browser, state
+
+    member.connect_browser(WEB, "dummy", cap=2, actor="admin", on_demand=True, previous="")
+
+    def stopped(*args):
+        raise ServiceError(409, "需要重新登录")
+
+    monkeypatch.setattr(site_browser, "lookup", stopped)
+    with pytest.raises(ServiceError, match="重新登录"):
+        asyncio.run(fetch())
+    assert not member.configured() and not service.catalog()["recent"]
+    with state.db() as c:
+        assert not c.execute("SELECT 1 FROM browser_grants").fetchone()
+    assert member.overview()["channels"][0]["today"] == 1
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1",
+                    reason="需显式启用本机 Chromium 验收，所有网页均由测试拦截")
+@pytest.mark.parametrize("source,columns,values", [
+    (WEB, ["ASIN", "月销量"], [ASIN, "321"]),
+    ("web:helium10", ["ASIN", "Child Monthly Sales"], [ASIN, "321"]),
+    ("web:lingxing", ["店铺", "站点", "ASIN", "MSKU", "FBA可售"], ["Demo", "CA", ASIN, "Demo-1", "0"]),
+])
+def test_builtin_offline_real_browser(source, columns, values, monkeypatch):
+    """只用本地页面实际输入和提交。验证同一个授权复用、站点切换、表格口径及撤销。"""
+    from contextlib import contextmanager
+    import json
+    from urllib.parse import urlsplit
+
+    from app.core import secrets
+    from app.services.data_gateway import signin, site_browser, state
+
+    launch = site_browser.window
+    visits = []
+    login = site_browser.LOGIN[source]
+    markup = "<table><tr>" + "".join(f"<th>{k}</th>" for k in columns) + "</tr><tr>"
+    markup += "".join(f"<td>{v}</td>" for v in values) + "</tr></table>"
+
+    def offline(route):
+        url = route.request.url
+        path = urlsplit(url).path
+        if url == login:
+            body = """<input type=password style="width:140px;height:44px">
+            <button style="display:block;width:140px;height:44px" onclick="
+              if(document.querySelector('input').value==='sample'){
+                localStorage.setItem('session','example-only');
+                localStorage.setItem('password','exclude-me');
+                location.href='/workspace';
+              }">登录</button>"""
+        elif path == "/workspace":
+            body = '<a href="/logout">退出登录</a><a href="/listing">Listing</a>'
+        else:
+            visits.append(path)
+            body = """<select><option>US</option><option>CA</option></select><input placeholder="ASIN">
+              <button onclick="if(localStorage.session==='example-only' && document.querySelector('input').value
+              && document.querySelector('select').value==='CA')document.getElementById('r').innerHTML='""" + markup + """'">查询</button>
+              <div id="r"></div>"""
+        route.fulfill(content_type="text/html; charset=utf-8", body=body)
+
+    @contextmanager
+    def isolated(*args, **kwargs):
+        with launch(*args, **kwargs) as page:
+            page.route("**/*", offline)
+            yield page
+
+    monkeypatch.setattr(site_browser, "window", isolated)
+
+    def send(action, **payload):
+        return signin.command(source, "admin", "https://demo.invalid", {"action": action, **payload})
+
+    start = send("start", mobile=True)
+    assert not start["ready"] and start["image"] and not member.configured()
+    key = start["id"]
+    try:
+        result = send("view", id=key, events=[["click", [35, 24]], ["text", "sample"], ["click", [38, 85]]])
+        for _ in range(10):
+            if result["ready"]:
+                break
+            time.sleep(.2)
+            result = send("view", id=key)
+        assert result["ready"] and "image" not in result and not visits
+        assert send("approve", id=key, approved=True)["connected"]
+    finally:
+        if key in signin._active:
+            send("cancel", id=key)
+    with state.db() as c:
+        grant = secrets.decrypt(c.execute("SELECT session FROM browser_grants").fetchone()[0])
+        assert "example-only" in grant and "exclude-me" not in grant and json.loads(grant)["tools"]["asin"]
+    shop = source == "web:lingxing"
+
+    def run():
+        return asyncio.run(service.lookup("lingxing_item" if shop else "monthly_sales", source=source, asin=ASIN,
+                                          site="CA", shop="Demo" if shop else "", actor="admin"))
+
+    first = run()
+    assert first["data"]["fba_available" if shop else "monthly_sales"] == (0 if shop else 321)
+    assert run()["cached"] and len(visits) == 1
+    member.configure(source, enabled=False, node="", approved=False, cap=10, actor="admin")
     assert not service.catalog()["recent"]

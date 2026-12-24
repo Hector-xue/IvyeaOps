@@ -6,6 +6,7 @@ export type BotCaps = Partial<Record<"text" | "vision" | "tools" | "sessions" | 
 
 /** 自建 Bot（分身）：跑在某一家智能体（引擎）上的一个角色（ADR-0082） */
 export type PersonaInfo = {
+  employee?: string;
   brief: string;
   /** 指定的引擎（空 = 跟随全局智能体） */
   engine: string;

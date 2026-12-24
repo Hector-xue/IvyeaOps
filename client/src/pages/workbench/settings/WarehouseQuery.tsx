@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import { ArrowRight, Clock, Database, Search } from "lucide-react";
 import type { GatewayCatalog, GatewayResult, MemberState } from "../../../api/dataSources";
+import { COUNTRY_NAME } from "../../../lib/marketplaces";
+import { WarehouseSources } from "./WarehouseSources";
+import type { Saved } from "./WarehouseLogin";
+import type { StoredQuery } from "../../../api/dataSources";
 import { CopyBlock } from "./WarehouseHelp";
 import { chooseWebsite, getDataSource } from "../../../lib/dataSource";
 
@@ -44,11 +48,23 @@ export function Result({data}:{data:GatewayResult}) {
 
 type Props = {
   form:Query; set:(q:Query)=>void; config:GatewayCatalog; state:MemberState; busy:boolean;
-  run:(only:boolean)=>void; saveDays:(days:number)=>Promise<void>; connect:()=>void; help:()=>void;
-  error:string; result?:GatewayResult;
+  run:(only:boolean, source?:string)=>void; saveDays:(days:number)=>Promise<void>; connect:()=>void;
+  onSave:Saved; view:(row:StoredQuery)=>void;
+  error:string; miss:boolean; result?:GatewayResult;
 };
 
-export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connect,help,error,result}:Props) {
+function Countdown({seconds}:{seconds:number}) {
+  const [left,tick]=useState(seconds);
+  useEffect(()=>{
+    if(!left)return;
+    const timer=setTimeout(()=>tick(left-1),1000);
+    return ()=>clearTimeout(timer);
+  },[left]);
+  return left>0 ? <small>还需 {left} 秒才能发起新查询，已保存的记录随时可查。</small> : null;
+}
+const common = ["monthly_sales","search_volume","product_detail","lingxing_item"];
+const names:Record<string,string>={lingxing_item:"店铺库存与销量",search_volume:"关键词搜索量",monthly_sales:"商品月销量"};
+export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connect,onSave,view,error,miss,result}:Props) {
   const [days,setDays] = useState("");
   const [preferred,setPreferred] = useState<string>(getDataSource);
   const [prefError,setPrefError] = useState("");
@@ -68,9 +84,14 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
   const ready = usable && /^[A-Z]{2}$/.test(q.site) && (!shop || q.shop.trim()) &&
     (asin ? /^[A-Za-z0-9]{10}$/.test(q.query.trim()) : !!q.query.trim());
   const machine = state.nodes.find(n=>n.id===member?.node);
-  const online = machine?.online && !machine.locked;
-  const registered = machine?.member_scopes?.includes(q.source.split(":")[1]+":"+spec.kind+":"+q.site);
-  const displayName = member?.label || api?.name || "自动选定的一家接口";
+  const online = member?.builtin || (machine?.online && !machine.locked);
+  const registered = member?.builtin || machine?.member_scopes?.includes(q.source.split(":")[1]+":"+spec.kind+":"+q.site);
+  const displayName = member?.label || api?.name || "自动选择的接口";
+  const options=[...web.map(r=>({id:r.source,name:r.label})),...sources];
+  const memberSites=new Set(["US","CA","DE","FR","IT","UK","ES","MX","AU","JP","IN","BR"]);
+  const supported=!member || memberSites.has(q.site);
+  const showLogin=(shop || cards.includes(q.cap)) && !web.length && !sources.some(s=>s.id==="helium10" || s.id==="rest:lingxing");
+  const recent=config.recent.filter(r=>shop===(r.capability==="lingxing_item")).slice(0,3);
   const filled = q.query.trim() || (asin?"B0TESTA123":"travel bag");
   const example = requestFor({...q,query:filled,site:q.site||"US",shop:q.shop||"Demo-US"},spec.kind,stored);
   const {cache_only,...body} = example;
@@ -79,70 +100,95 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
   const args = new URLSearchParams({...body,cache_only:String(cache_only)} as Record<string,string>);
   return <>
     <section className="cmx-box gw-query">
-      <div className="cmx-row gw-query-title"><Search size={17}/><h3>查一条数据</h3>
-        <button type="button" className="gw-text cmx-refresh" onClick={help}><span>第一次用？</span>看演示<ArrowRight size={14}/></button></div>
+      <div className="cmx-row gw-query-title"><Search size={17}/><h3>想查什么？</h3>
+        <button type="button" className="gw-text gw-go-setup" disabled={busy} onClick={connect}>
+          {options.length?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
       <fieldset disabled={busy}>
         <div className="cmx-grid gw-fields">
-          <label className="gw-field-wide">查什么<select className="gw-cap" value={q.cap} onChange={e=>{
+          <label className="gw-kind">查询项目<select className="gw-cap" value={q.cap} onChange={e=>{
             const cap=e.target.value;
             const next=config.capabilities.find(c=>c.key===cap);
-            const same=next?.kind===spec.kind;
             const compatible=shop===(cap==="lingxing_item") && (!!api?.capabilities.includes(cap) || (!!member && cards.includes(cap)));
-            setDays("");set({...q,cap,source:compatible?q.source:"stored",query:same?q.query:"",shop:cap==="lingxing_item"?q.shop:""});
-          }}>{config.capabilities.map(c=><option value={c.key} key={c.key}>{c.label}</option>)}</select></label>
-          <label className="gw-field-wide">从哪里查<select className="gw-source" value={usable?q.source:""} onChange={e=>set({...q,source:e.target.value})}>
-            {!usable && <option value="" disabled>来源已停用，请重新选择</option>}
-            <option value="stored">只查仓内 · 所有已接来源</option>
-            {web.map(s=><option key={s.source} value={s.source}>{s.label}</option>)}
-            {sources.map(s=><option key={s.id} value={s.id}>{s.name}{shop?"":" · 接口"}</option>)}
+            setDays("");set({...q,cap,source:compatible?q.source:"stored",query:next?.kind===spec.kind?q.query:""});
+          }}>
+            {common.filter(key=>config.capabilities.some(c=>c.key===key)).map(key=>
+              <option key={key} value={key}>{names[key]||config.capabilities.find(c=>c.key===key)?.label}</option>)}
+            <optgroup label="更多指标">{config.capabilities.filter(c=>!common.includes(c.key)).map(c=>
+              <option value={c.key} key={c.key}>{c.label}</option>)}</optgroup>
+          </select></label>
+          <label className="gw-from" hidden={!options.length && stored}>数据来源<select className="gw-source" value={usable?q.source:""} onChange={e=>set({...q,source:e.target.value})}>
+            {!usable && <option value="" disabled>请重新选择</option>}
+            <option value="stored">本机记录</option>
+            {options.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
             {canAuto && <option value="auto">自动选接口 · 可能扣点</option>}
           </select></label>
-          <label>站点<input className="gw-site" value={q.site} maxLength={2} placeholder="US" autoComplete="off" autoCapitalize="characters"
-            onChange={e=>set({...q,site:e.target.value.toUpperCase().replace(/[^A-Z]/g,"")})}/></label>
-          <label>{asin?"ASIN":"关键词"}<input className="gw-input" value={q.query} maxLength={asin?64:120}
-            placeholder={asin?"输入 10 位 ASIN":"例如 travel bag"} autoComplete="off" enterKeyHint={stored?"search":"done"}
-            autoCapitalize={asin?"characters":"none"} onChange={e=>set({...q,query:e.target.value})}
+          <label>站点<select className="gw-site" value={q.site} onChange={e=>set({...q,site:e.target.value})}>
+            {!COUNTRY_NAME[q.site] && <option>{q.site}</option>}
+            {Object.entries(COUNTRY_NAME).filter(([code])=>code===q.site || (code!=="GB" && (!member || memberSites.has(code)))).map(([code,name])=>
+              <option value={code} key={code}>{name}</option>)}
+          </select></label>
+          <label>{asin?"商品 ASIN":"关键词"}<input className="gw-input" value={q.query} maxLength={asin?512:120}
+            placeholder={asin?"输入 ASIN 或商品链接":"例如 travel bag"} autoComplete="off" enterKeyHint={stored?"search":"done"}
+            autoCapitalize={asin?"characters":"none"} onChange={e=>{
+              const input=e.target.value;
+              const product=asin && input.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([a-z0-9]{10})(?:[/?#]|$)/i);
+              set({...q,query:product?product[1].toUpperCase():input});
+            }}
             onKeyDown={e=>{if(e.key==="Enter" && ready && stored && !e.nativeEvent.isComposing)run(true);}}/></label>
-          {shop && <label className="gw-shop-label">领星店铺全名<input className="gw-shop" value={q.shop} maxLength={64}
-            placeholder="与所登记的店铺名称完全一致" onChange={e=>set({...q,shop:e.target.value})}/></label>}
+          {shop && <label className="gw-shop-label">领星店铺名称<input className="gw-shop" value={q.shop} maxLength={64}
+            placeholder="与领星显示的店铺全名一致" onChange={e=>set({...q,shop:e.target.value})}/></label>}
         </div>
-        {asin && q.query.trim() && !/^[A-Za-z0-9]{10}$/.test(q.query.trim()) && <small className="cmx-warn">请输入一个由 10 位字母或数字组成的 ASIN，请勿粘贴商品链接。</small>}
+        {asin && q.query.trim() && !/^[A-Za-z0-9]{10}$/.test(q.query.trim()) && <small className="cmx-warn">请输入 10 位 ASIN 或含 ASIN 的商品链接。</small>}
         {!stored && <div className="gw-hint">
-          {!usable ? <b>所选来源已停用。请检查授权或手动重新选择。</b> :
-          <><b>先查{displayName}的仓内记录。</b> 缺数据时
-            {member ? "只启动已授权电脑上的这一次搜索，不转用付费市场接口。网页会员次数仍可能减少。" :
-              "联系此接口，可能产生费用。失败后停止。"}
-            {member && (!online || !registered || member.today>=member.cap || member.retry_in>0) && <p className="cmx-warn">
-              {!online ? "电脑离线或已锁屏" : !registered ? "电脑未登记这类查询或站点" : member.today>=member.cap ? "已达今日上限" : `距离下次派发约 ${member.retry_in} 秒，请稍后刷新`}，仍可先读仓内记录。</p>}
+          {!usable ? <b>这个账号已断开，请重新登录或选择其他来源。</b> :
+          <>优先读本机记录。没有时查{displayName}，{member?"可能消耗会员次数。":"可能产生费用。"}
+            {!supported && <p className="cmx-warn">这个网页账号暂不支持该站点，请切换站点或来源。</p>}
+            {member && (!online || !registered || member.today>=member.cap) && <p className="cmx-warn">
+              {!online ? "已配对电脑离线或已锁屏" : !registered ? "电脑未登记这类查询或站点" : "已达今日上限"}，仍可查本机记录。</p>}
+            {!!member?.retry_in && <Countdown key={member.retry_in} seconds={member.retry_in}/>}
           </>}
         </div>}
         <div className="cmx-row gw-actions">
+          {!stored && <button type="button" className="dsx-btn primary gw-fetch" disabled={!ready || !config.enabled || !supported}
+            onClick={()=>run(false)}><Search size={16}/>{busy?"查询中…":"查询"+(names[q.cap]||spec.label)}</button>}
           <button type="button" className={"dsx-btn gw-search"+(stored?" primary":"")} disabled={!ready || !config.enabled}
-            onClick={()=>run(true)}><Database size={16}/>{busy?"正在查询…":"只查仓内"}</button>
-          {!stored && <button type="button" className="dsx-btn primary gw-fetch" disabled={!ready || !config.enabled}
-            onClick={()=>run(false)}>{busy?"正在查询…":member || shop?"按需查一次":"按需查接口（可能扣点）"}</button>}
-          {stored && <small className="gw-local">只读本地记录，不消耗外部额度。</small>}
-          <button type="button" className="gw-text gw-go-setup" onClick={connect}>
-            {web.length ? "管理来源" : "接入网页或自建 API"}<ArrowRight size={14}/></button>
+            onClick={()=>run(true)}><Database size={16}/>{busy && stored?"正在查询…":"查本机记录"}</button>
+          {stored && <small className="gw-local">不消耗额度。{options.length>0 && "查新数据可切换来源。"}</small>}
         </div>
-        <div className="gw-notes">
-          <small>{spec.definition} <span>· 有效 {spec.days} 天</span></small>
-          {stored && <small>{shop?"店铺、站点和商品需全部匹配。":"有多条记录时，显示最新有效的一条。"}查不到时，请在「从哪里查」选一家来源。</small>}
-        </div>
-        {!shop && member && <div className="gw-preference">
+        {!shop && member && <details className="gw-preference"><summary>在看板和报告中使用这个账号</summary>
           {preferred===q.source ? <b>已选作本浏览器的工作台来源</b> : <button type="button" className="gw-text gw-prefer"
             onClick={()=>{
               try { chooseWebsite(q.source);setPreferred(q.source);setPrefError(""); }
               catch {setPrefError("浏览器未能保存来源，请手动选择。");}
             }}>将{member.label}设为工作台来源</button>}
-          <p className="cmx-sub">{prefError || "用于市场看板、市场调研、打法推荐，关闭这两类报告的多来源交叉验证。"}{member.on_demand?"单条查询会按需取数。":"当前仅能读库，可在接入来源开启按需查询。"}</p>
-        </div>}
+          <p className="cmx-sub">{prefError || "用于市场看板、市场调研、打法推荐，关闭这两类报告的多来源交叉验证。"}{member.on_demand?"单条查询会按需取数。":"当前只读本机记录，可在重新授权时允许补查。"}</p>
+        </details>}
       </fieldset>
-      {busy && <p className="cmx-sub" role="status">等待结果。网页查询可能需要约 85 秒，请勿重复点击。</p>}
-      {error && <p className="cmx-error" role="alert">{error}</p>}
+      {busy && <p className="cmx-sub" role="status">正在查找{q.query}的{spec.label}…</p>}
+      {miss ? <div className="gw-hint" role="status">本机还没有这条有效记录。
+        {stored && !!options.length && <><span>选一个账号查一次，可能消耗额度。</span>
+          <div className="cmx-row">{options.slice(0,4).map(s=><button key={s.id} className="dsx-btn sm gw-once" type="button"
+            disabled={!ready || busy || !config.enabled || (s.id.startsWith("web:") && !memberSites.has(q.site))} onClick={()=>run(false,s.id)}>用{s.name}查</button>)}</div></>}
+        {!stored && <span> 可以用{displayName}查询新数据。</span>}
+        {!options.length && !showLogin && <button className="gw-text" onClick={connect}>连接支持该指标的接口</button>}
+      </div> : error && <p className="cmx-error" role="alert">{error}</p>}
     </section>
     {result && <Result data={result}/>}
-    <section className="cmx-box gw-advanced">
+    {config.enabled && !busy && !result && stored && <>
+      {showLogin && <WarehouseSources state={state} config={config} onSave={onSave} compact shop={shop}/>}
+      {!showLogin && !miss && !!options.length && !recent.length && <section className="cmx-box gw-ready">
+        <h3>用已连接的账号查新数据</h3><div className="cmx-row">
+          {options.map(s=><button type="button" key={s.id} className="dsx-btn gw-choose" onClick={()=>set({...q,source:s.id})}>
+            {s.name}<ArrowRight size={14}/></button>)}
+        </div>
+      </section>}
+      {!!recent.length && <section className="cmx-box gw-recent"><h3>最近查询</h3>
+        {recent.map((r,i)=><button type="button" key={i} onClick={()=>view(r)} className="gw-text">
+          <b>{r.query} · {r.site}</b> {config.capabilities.find(c=>c.key===r.capability)?.label} · {r.name}
+          <ArrowRight size={14}/></button>)}</section>}
+    </>}
+    <details className="cmx-box gw-advanced"><summary>查询设置</summary>
+      <p className="cmx-sub">{spec.definition} · 有效 {spec.days} 天</p>
       <details><summary><Clock size={14}/>　调整「{spec.label}」的有效期</summary>
         <p>只修改这一项。缩短有效期后，再次按需查询可能消耗来源额度。</p>
         <div className="cmx-row"><label>天数（1 至 90）<input inputMode="numeric" placeholder={String(spec.days)} maxLength={2}
@@ -154,6 +200,6 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
         <p>在已登录的管理员会话中使用。复制示例不会发送请求。{stored ? "此示例只读仓库。" : "此示例允许在缺少数据时访问选定来源，可能消耗额度。"}</p>
         <CopyBlock key={line+args.toString()} text={post ? `POST ${line}\nContent-Type: application/json\n\n${JSON.stringify(body,null,2)}` : `GET ${line}?${args.toString()}`}/>
       </details>}
-    </section>
+    </details>
   </>;
 }

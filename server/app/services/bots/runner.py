@@ -113,7 +113,7 @@ def live_caps(bot_id: str) -> dict[str, bool]:
 
 def all_live_caps() -> dict[str, dict[str, bool]]:
     """本机每一家智能体和每个分身的 live_caps（纯读 capabilities，不探测、不起进程）。"""
-    return {bid: live_caps(bid) for bid in [*registry.ids(), *(p["id"] for p in personas.all_personas())]}
+    return {bid: live_caps(bid) for bid in [*registry.ids(), *(p["id"] for p in personas.available())]}
 
 
 async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Callable[[str, str], None]]) -> RunOutcome:

@@ -60,7 +60,7 @@ def get(mid, actor):
 def crew_ready(m):
     team = daily.active()
     if len(team) != 4:
-        wait(m, "有员工未安装或已停用，请在数字员工和名册中恢复后刷新")
+        wait(m, "有员工已停用，请在数字员工页恢复后刷新")
         return False
     w = m["workflow"]
     # 分身被删除重装时，只更新未完成任务，历史验收保留原始分身。

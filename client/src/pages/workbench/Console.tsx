@@ -21,7 +21,7 @@
  *   console/useConsoleEntry   新建任务 / 悬浮球重置 / 地址栏预填与会话 id
  *   console/ConsoleViews      Hero 与对话区两种版面
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../App";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -70,7 +70,7 @@ export type ConsoleEmbedProps = {
   /** 嵌入模式下要打开的历史会话（外壳的历史列表选中的那条）。 */
   sessionId?: string;
   /** 嵌入员工专属会话时，只能在指定会话内输入，不能转成空白任务。 */
-  fixedChat?: { label: string; examples: SceneChip[] };
+  fixedChat?: { label: string; examples: SceneChip[]; draft?: string };
   /** 会话 id 变化时回传给外壳（它要拿来高亮历史列表）。 */
   onSessionChange?: (id: string) => void;
   /** 数字一变就开新会话。嵌入模式专用 —— 见下面为什么不走全局事件。 */
@@ -140,6 +140,12 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
     session, urlSession: entry.urlSession, attachLiveTurn: live.attachLiveTurn, setFollowUps,
     onOpenFailed: entry.leaveSession, setComposerText, bodyRef, scrollTo, notify, confirm,
   });
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !fixedChat?.draft || loader.loadingSession || !sessionId || sessionId !== embedSession) return;
+    seeded.current = true;
+    setComposer(c => c.text ? c : { ...c, text: fixedChat.draft! });
+  }, [fixedChat, loader.loadingSession, sessionId, embedSession, setComposer]);
   const { send, pendingTopRef } = useSendTurn({
     session, live, notify, composer, setComposer, modelPick: tuning.modelPick,
     modelSwitchable: tuning.switchable, reasoningEffort: tuning.effort, agentTakesAttachments,

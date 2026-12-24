@@ -1,0 +1,339 @@
+"""工作台自己的会员浏览器。每次登录都是空窗口，取数只装载该来源当前授权的会话。"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from app.core.errors import ServiceError
+
+LOGIN = {
+    "web:sellersprite": "https://www.sellersprite.com/cn/w/user/login",
+    "web:helium10": "https://members.helium10.com/user/signin",
+    "web:lingxing": "https://erp.lingxing.com/",
+}
+# 只跟随站内正常工具链接。登录后的菜单优先于固定入口，绝不接受客户端提供的网址。
+TOOLS = {
+    "sellersprite": {"asin": ("Competitor Lookup|查竞品|竞品查询", "/v3/competitor-lookup"),
+                     "keyword": ("Keyword Mining|关键词挖掘", "/v3/keyword-miner")},
+    "helium10": {"asin": ("Black Box", "/black-box"), "keyword": ("Magnet|Cerebro and Magnet", "/magnet")},
+    "lingxing": {"asin": ("Listing|Listing列表|Listing 列表|商品列表", "/#/erp/sc/listing")},
+}
+_DOMAINS = {"sellersprite": "sellersprite.com", "helium10": "helium10.com", "lingxing": "lingxing.com"}
+# 登录页的样式、图片与站点使用的验证服务。第三方不得成为主页面。
+_ASSETS = ("distributetop.com", "lingxingerp.com", "captcha.qcloud.com", "captcha.gtimg.com", "cdn.prod.website-files.com", "alicdn.com", "aliyuncs.com", "ssl-images-amazon.com", "cloudfront.net",
+           "googleapis.com", "gstatic.com", "recaptcha.net", "google.com", "geetest.com", "geevisit.com",
+           "hcaptcha.com", "challenges.cloudflare.com", "captcha-delivery.com", "amazonaws.com", "amazon.com",
+           "jsdelivr.net", "sellersprite.cn", "h10.me", "fontawesome.com", "bootstrapcdn.com")
+_EXCLUDE = re.compile(r"password|passwd|pwd|remember|loginform|accountinfo|profile|history|analytics|formdata", re.I)
+
+
+def _under(name, domain):
+    return name == domain or name.endswith("." + domain)
+
+
+def _url_allowed(provider, url, main=True):
+    from ivyea_agent.desk.member import mapping
+    try:
+        u = urlsplit(url)
+        if u.scheme != "https" or u.username is not None or u.port not in (None, 443) or not u.hostname:
+            return False
+    except ValueError:
+        return False
+    if main:
+        return u.hostname in mapping.SOURCES[provider]["hosts"]
+    return any(_under(u.hostname, d) for d in (_DOMAINS[provider], *_ASSETS))
+
+
+@contextmanager
+def _launch_options(driver, native):
+    from app.services.listing.scrape import _browser_bin
+    binary = _browser_bin()
+    if not binary and sys.platform.startswith("linux"):
+        bundled = Path("/opt/ivyea-browsers")
+        binary = next((str(f) for f in sorted(bundled.glob("chromium-*/chrome-linux*/chrome"), reverse=True)
+                       if os.access(f, os.X_OK)), None)
+    if not binary and Path(driver.chromium.executable_path).is_file():
+        binary = driver.chromium.executable_path
+    if not binary:
+        raise ServiceError(503, "工作台缺少内置浏览器，请更新工作台。已连接的接口仍可用")
+    opts = {"headless": not native, "executable_path": binary, "chromium_sandbox": True, "timeout": 20000}
+    # 服务可能以 root 运行。只让无特权的浏览器进程访问临时用户目录，保留 Chromium 沙箱。
+    if not sys.platform.startswith("linux") or os.geteuid():
+        yield opts
+        return
+    import pwd
+    user = pwd.getpwnam("nobody")
+    priv = shutil.which("setpriv")
+    if not priv:
+        raise ServiceError(503, "当前服务器无法隔离网页登录，请检查工作台运行环境")
+    with tempfile.TemporaryDirectory(prefix="ivyea-web-", dir="/var/tmp") as tmp:
+        folder = Path(tmp)
+        home = folder / "home"
+        home.mkdir(mode=0o700)
+        os.chown(home, user.pw_uid, user.pw_gid)
+        launcher = folder / "browser"
+        # Playwright 用管道连接浏览器。替换它生成的 root 私有目录，保持调试端口关闭。
+        launcher.write_text(
+            '#!/bin/bash\nset -eu\ncd "$HOME"\nargs=()\nfor arg in "$@"; do\n'
+            '  case "$arg" in --user-data-dir=*) arg="--user-data-dir=$HOME/profile";; esac\n'
+            '  args+=("$arg")\ndone\n'
+            f'exec {shlex.quote(priv)} --reuid={user.pw_uid} --regid={user.pw_gid} --clear-groups '
+            f'{shlex.quote(binary)} "${{args[@]}}"\n', encoding="utf-8")
+        launcher.chmod(0o755)
+        folder.chmod(0o711)
+        yield {**opts, "executable_path": str(launcher), "env": {
+            "HOME": str(home), "TMPDIR": str(home), "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8",
+        }}
+
+
+@contextmanager
+def window(source, *, storage=None, native=False, mobile=False):
+    from playwright.sync_api import sync_playwright
+    provider = source.split(":")[1]
+    with sync_playwright() as driver, _launch_options(driver, native) as opts:
+        browser = driver.chromium.launch(**opts)
+        try:
+            compact = not native and storage is None
+            viewport = {"width": 1160, "height": 710}
+            if compact:
+                viewport = {"width": 360 if mobile else 440, "height": 594 if provider == "sellersprite" else 710}
+            ctx = browser.new_context(accept_downloads=False, service_workers="block", storage_state=storage,
+                                      locale="zh-CN", viewport=viewport)
+            def route(r):
+                req = r.request
+                main = req.is_navigation_request() and req.frame.parent_frame is None
+                # URL 重定向同样经过下方的页面检查。登录页以外无外部导航入口。
+                if _url_allowed(provider, req.url, main):
+                    r.continue_()
+                else:
+                    r.abort()
+            ctx.route("**/*", route)
+            ctx.route_web_socket("**/*", lambda socket: socket.close())
+            page = ctx.new_page()
+            page.set_default_timeout(4500)
+            page.on("popup", lambda pop: pop.close())
+            yield page
+        finally:
+            browser.close()
+
+
+def _session(provider, page):
+    """保留站内会话，排除第三方身份和记住密码等表单偏好。绝不读取网页输入值。"""
+    raw = page.context.storage_state()
+    cookies = [c for c in raw["cookies"] if _under(c["domain"].lstrip("."), _DOMAINS[provider])
+               and not _EXCLUDE.search(c["name"]) and not _EXCLUDE.search(c["value"])]
+    origins = []
+    for item in raw["origins"]:
+        if _url_allowed(provider, item["origin"]):
+            values = [v for v in item["localStorage"] if not _EXCLUDE.search(v["name"])
+                      and not _EXCLUDE.search(v["value"]) and len(v["value"]) <= 65536]
+            if values:
+                origins.append({"origin": item["origin"], "localStorage": values})
+    if not cookies and not origins:
+        raise ServiceError(409, "网站还没有保留登录状态，请在登录页完成验证")
+    return {"cookies": cookies, "origins": origins}
+
+
+def _tools(page, provider):
+    from ivyea_agent.desk.member import mapping
+    root = "https://" + mapping.SOURCES[provider]["hosts"][0]
+    pages = {}
+    for kind, (names, path) in TOOLS[provider].items():
+        url = root + path
+        links = page.get_by_role("link", name=re.compile(r"^(?:" + names + r")$", re.I))
+        for link in links.all()[:8]:
+            try:
+                address = mapping.page_path(provider, link.evaluate("a=>a.href || ''"))
+                if re.search("competitor-lookup|keyword-miner|listing|black-?box|magnet|cerebro", address, re.I):
+                    url = address
+                    break
+            except ValueError:
+                continue
+        pages[kind] = mapping.page_path(provider, url)
+    return pages
+
+
+def logged_in(page, provider):
+    """需要登录后独有的导航或账号菜单。空白页、登录表单和验证页不能作为依据。"""
+    if page.is_closed() or not _url_allowed(provider, page.url):
+        return False
+    if page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible').count():
+        return False
+    if re.search(r"/(login|signin|sign-in|register|verify)(?:[/?#]|$)", page.url, re.I):
+        return False
+    markers = {
+        "lingxing": "店铺管理|业务报表|订单管理|运营日志|我的店铺|销售看板|店铺授权|Listing|Store Management",
+        "sellersprite": "会员中心|个人中心|我的套餐|我的账号|My Account|Member Center|User Center",
+        "helium10": "My Account|My Dashboard|My List|My Products|我的账户|我的产品",
+    }
+    text = page.locator("body").inner_text(timeout=2000)
+    if re.search(r"未登录|登录过期|账号异常|人机验证|请先登录|verify you are human|sign in to continue", text, re.I):
+        return False
+    if provider == "sellersprite":
+        account = page.locator("button.profile-trigger:visible")
+        if account.count() == 1:
+            label = account.inner_text().strip()
+            if label and not re.search(r"登录|注册|login|sign[ -]?(?:in|up)|log in|guest|游客|加载", label, re.I):
+                return True
+    return bool(re.search(r"(?:^|\n)\s*(?:退出登录|退出登陆|Sign Out|Log Out|" + markers[provider] +
+                          r")\s*(?:\n|$)", text, re.I) or page.locator(
+        'a[href*="/logout" i],a[href*="/signout" i],[data-testid="user-menu"]:visible').count())
+
+
+def view(page, source, native, events):
+    provider = source.split(":")[1]
+    if page.is_closed():
+        raise ServiceError(409, "登录窗口已关闭，请重新登录")
+    if not _url_allowed(provider, page.url):
+        raise ServiceError(409, "未能打开指定网站的登录页，请稍后重试")
+    ready = logged_in(page, provider)
+    if not ready and not native:
+        for action, value in events:
+            if not _url_allowed(provider, page.url):
+                raise ServiceError(409, "登录页已跳转，请重新登录")
+            if action == "click":
+                page.mouse.click(*value)
+            elif action in ("move", "down", "up"):
+                page.mouse.move(*value)
+                if action == "down":
+                    page.mouse.down()
+                elif action == "up":
+                    page.mouse.up()
+            elif action == "scroll":
+                page.mouse.wheel(0, value)
+            elif action == "text":
+                page.keyboard.insert_text(value)
+            elif action == "key":
+                page.keyboard.press(value)
+    data = {"native": native, "ready": ready, "domain": urlsplit(page.url).hostname}
+    if not ready and not native:
+        frame = page.screenshot(type="jpeg", quality=78, timeout=4000)
+        if not _url_allowed(provider, page.url):
+            raise ServiceError(409, "登录窗口已离开原网站")
+        if logged_in(page, provider):
+            data["ready"] = True
+        else:
+            data["image"] = base64.b64encode(frame).decode("ascii")
+    return data
+
+
+def return_to_workbench(page):
+    """原生窗口登录成功后收起，确认授权时仍需要本次窗口里的登录态。"""
+    try:
+        cdp = page.context.new_cdp_session(page)
+        window_id = cdp.send("Browser.getWindowForTarget")["windowId"]
+        cdp.send("Browser.setWindowBounds", {"windowId": window_id, "bounds": {"windowState": "minimized"}})
+        cdp.detach()
+    except Exception:
+        # 一些桌面环境不允许程序最小化窗口，用户仍可切回工作台。
+        return
+
+
+def authorize(page, source):
+    provider = source.split(":")[1]
+    if not logged_in(page, provider):
+        raise ServiceError(409, "还没确认登录成功，请完成网站登录或安全验证")
+    return json.dumps({"storage": _session(provider, page), "tools": _tools(page, provider)}, ensure_ascii=False)
+
+
+# 卖家精灵把站点做成自绘下拉框。用同一控件里的两个站点确认用途，
+# 只读取实际选中的项。关键词页还有时间范围等其它下拉框。
+_SPRITE_DROPDOWN = ('.el-select-dropdown:has(.el-select-dropdown__item span:text-is("美国站"))'
+                    ':has(.el-select-dropdown__item span:text-is("日本站"))')
+_SPRITE_SITE = ".el-select:visible:has(" + _SPRITE_DROPDOWN + ")"
+
+
+class _QueryPage:
+    """复用电脑端的只读核对规则。仅在进入工具页时选择本次查询的站点。"""
+
+    def __init__(self, page, site, provider):
+        self.page, self.site, self.provider = page, site, provider
+
+    def __getattr__(self, key):
+        return getattr(self.page, key)
+
+    def locator(self, selector, **kwargs):
+        loc = self.page.locator(selector, **kwargs)
+        if self.provider == "sellersprite" and selector == "select:visible option:checked":
+            select = _SPRITE_SITE if self.page.locator(_SPRITE_SITE).count() else _SPRITE_DROPDOWN
+            custom = self.page.locator(select + " .el-select-dropdown__item.selected span")
+            return loc.or_(custom)
+        return loc
+
+    def get_by_role(self, role, **kwargs):
+        from ivyea_agent.desk.member import browser
+        loc = self.page.get_by_role(role, **kwargs)
+        if self.provider == "sellersprite" and role == "button" and kwargs.get("name") is browser.SUBMIT:
+            # ASIN 搜索按钮含图标，按可见文字同时核对，多个匹配仍由公共规则拒绝。
+            return loc.or_(self.page.locator("button:visible").filter(has_text=re.compile(r"^\s*立即查询\s*$")))
+        return loc
+
+    def _sprite_site(self, labels):
+        from ivyea_agent.desk.member import browser
+        from playwright.sync_api import TimeoutError as BrowserTimeout
+
+        menu = self.page.locator(_SPRITE_SITE)
+        try:
+            menu.first.wait_for(state="visible", timeout=4000)
+        except BrowserTimeout:
+            return  # 标准 select 或新布局由公共核对规则处理。
+        if menu.count() != 1:
+            raise browser.Halt("无法核对站点")
+        selected = menu.locator(".el-select-dropdown__item.selected span")
+        if selected.count() == 1 and (selected.text_content() or "").strip() in labels:
+            return
+        menu.click()
+        names = re.compile(r"^(?:" + "|".join(map(re.escape, labels)) + r")$")
+        target = self.page.locator(".el-select-dropdown__item:visible").filter(has_text=names)
+        if target.count() != 1:
+            raise browser.Halt("找不到唯一站点")
+        target.click()
+
+    def goto(self, *args, **kwargs):
+        from ivyea_agent.desk.member import mapping
+        self.page.goto(*args, **kwargs)
+        if not _url_allowed(self.provider, self.page.url):
+            raise ServiceError(409, "网站要求重新登录，请在我的账号重新授权")
+        labels = (self.site, mapping.DOMAINS[self.site], *mapping.SITES.get(self.site, ()))
+        if self.provider == "sellersprite":
+            if not self.page.locator("select:visible").count():
+                self._sprite_site(labels)
+            if self.page.get_by_text("未登录", exact=True).first.is_visible():
+                raise ServiceError(409, "网站要求登录，请在「我的账号」重新登录后再查")
+        for sel in self.page.locator("select:visible").all()[:12]:
+            options = [v.strip() for v in sel.locator("option").all_text_contents()]
+            matches = list(set(options).intersection(labels))
+            if len(matches) == 1 and len(set(options).intersection(set(mapping.DOMAINS) | set(mapping.DOMAINS.values())
+                    | {s for group in mapping.SITES.values() for s in group})) >= 2:
+                sel.select_option(label=matches[0])
+                break
+
+
+def lookup(source, session, kind, query, site, shop, check):
+    from ivyea_agent.desk.member import browser
+    provider = source.split(":")[1]
+    saved = json.loads(session)
+    recipe = {"page": saved["tools"][kind], "shop": shop}
+    with window(source, storage=saved["storage"]) as page:
+        try:
+            values, channel = browser.lookup(_QueryPage(page, site, provider), provider, kind, query, site, recipe, check)
+        except browser.Halt as e:
+            reason = str(e)
+            if "登录" in reason or "验证" in reason or "警告" in reason:
+                raise ServiceError(409, "网站要求登录或验证，请在「我的账号」重新登录后再查") from None
+            if "站点" in reason:
+                raise ServiceError(409, f"无法核实 {site} 站点，已停止查询。请核对账号的站点权限") from None
+            raise ServiceError(409, "没能核对商品或网页数据，已暂停。请检查账号权限和查询条件") from None
+        check()
+        return ({"provider": provider, "kind": kind, "query": query, "site": site, "shop": shop,
+                 "values": values, "channel": channel, "revision": 1},
+                json.dumps({**saved, "storage": _session(provider, page)}, ensure_ascii=False))

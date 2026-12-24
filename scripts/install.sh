@@ -122,6 +122,15 @@ info "Installing Python dependencies..."
 "$VENV_PY" -m pip install -q $PIP_MIRROR --upgrade pip
 "$VENV_PY" -m pip install -q $PIP_MIRROR -r requirements.txt
 info "  Python deps installed into server/.venv."
+if ! "$VENV_PY" -c 'from app.services.listing.scrape import _browser_bin; raise SystemExit(0 if _browser_bin() else 1)'; then
+  info "Preparing the browser for website sign-in..."
+  BROWSER_ARGS=()
+  if [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ]; then
+    export PLAYWRIGHT_BROWSERS_PATH=/opt/ivyea-browsers
+    if command -v apt-get >/dev/null; then BROWSER_ARGS+=(--with-deps); fi
+  fi
+  "$VENV_PY" -m playwright install --no-shell chromium "${BROWSER_ARGS[@]}" || warn "未能准备网页登录浏览器，接口登录仍可使用。"
+fi
 
 # ── 3. Frontend build（预构建包已自带 dist 则整段跳过）───────────────────────────
 if [ "$PREBUILT" = 0 ]; then

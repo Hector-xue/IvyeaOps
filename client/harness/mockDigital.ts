@@ -13,14 +13,14 @@ const steps=["selection","spec","supply","content","publish","verify","ads","act
 const desc=["选品中","请判断是否做这款商品。确认前可以调整规格，不做可终止工作单","已挂起。请线下完成打样、采购、发货，并在项目中上传有使用权的实拍",
   "请在项目中补全实拍、文案、套图和检查。","请在刊登页审核图片、补齐属性和库存，预校验通过后本人确认发布","等待平台回查",
   "请确认起步预算与结构，创建暂停的广告活动。","活动初始暂停，核实预算后可申请启用。请开启本店日报对账。","等待日报","等待第 30 天数据","已生成 14 天和 30 天复盘，有缺失的活动日报，请核对"];
-let installed=false, checked=false, choice="", paused=false, phase=1, version=1, tickets={}, opened=false, backfilled=false;
+let scheduled=false, checked=false, choice="", paused=false, phase=1, version=1, tickets={}, opened=false, backfilled=false;
 const today=Date.now()/1000;
 
-// 数字员工安装后在真实的 Bot 名册里也有同 id 的分身。每个分身只续自己的记录。
+// 内置岗位在真实的 Bot 名册里也有同 id 的分身。每个分身只续自己的记录。
 export function employeePersonas() {
-  return installed ? staff.map(([key,label,role])=>({
+  return staff.map(([key,label,role])=>({
     id:"p_"+key,label,role,brief:role,engine:"",created_by:"you",auto:false,created_at:today,
-  })) : [];
+  }));
 }
 export const employeeHistory = new Map<string,{role:string;content:string}[]>();
 export function employeeHome(bot:string) {
@@ -61,7 +61,7 @@ function mission(){
 export function digitalMock(path:string,body:any) {
   if(path.startsWith("/bots/missions/"+mid))
     return path.endsWith("/events")?{events:[],seq:version,live:{}}:mission();
-  if(path==="/digital/team") installed=true;
+  if(path==="/digital/schedule") scheduled=body.enabled;
   if(path==="/digital/check") checked=true;
   if(path==="/digital/launch"){opened=true;return {id:mid};}
   if(path==="/digital/launch/"+mid){
@@ -76,7 +76,7 @@ export function digitalMock(path:string,body:any) {
     version++;
     return {id:mid,version};
   }
-  return {employees:staff.map(([key,name,daily,channels,summary])=>({key,name,id:installed?"p_"+key:"",role:daily,enabled:installed,daily,channels,
+  return {scheduled,employees:staff.map(([key,name,daily,channels,summary])=>({key,name,id:"p_"+key,role:daily,enabled:true,daily,channels,
     last:checked?{day:"2026-02-12",checked:today,summary,notes:["近期检查记录，等待核对"]}:null})),
     reports:[{id:report,site:"US",title:"产品定义 · 收纳包",query:"travel organizer",at:"2026-02-02T04:00:00"}]};
 }

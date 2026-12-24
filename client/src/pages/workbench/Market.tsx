@@ -223,7 +223,7 @@ export default function Market() {
 
     try {
       if (dataSource.startsWith("web:")) {
-        const step = dataSourceMeta(dataSource).onDemand ? "正在查本机数据仓，缺数据时等待已授权的电脑" : "正在读本机数据仓";
+        const step = dataSourceMeta(dataSource).onDemand ? "正在查本机记录，缺数据时用已授权的账号查询" : "正在读本机数据仓";
         setProgress({ step, done: 0, total: 1 });
         const card = await workbenchCard(dataSource, mode, query, marketplace, {signal: ctrl.signal});
         if (ctrl.signal.aborted) return;
