@@ -229,7 +229,7 @@ async def run(job):
                 if job["scope"] in (performance.SCOPE, *shop_reports.SYNC_KINDS):
                     def progress(number, pages):
                         message = f"正在核对第 {number} / {pages} 页"
-                        if job["scope"].startswith(("terms_", "keywords_")):
+                        if job["scope"].startswith(("terms_", "keywords_", "products_", "queries_", "targets_")):
                             message = f"已核对 {number} / {pages} 家广告店铺"
                         if job["scope"]==performance.SCOPE:
                             message = ("准备导出日表","正在下载日表","正在核对日表")[number-1]

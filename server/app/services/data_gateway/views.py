@@ -76,10 +76,25 @@ class Stored(CustomProvider):
             r = await self._read(method, query, marketplace, count_reuse=False)
         except ServiceError as exc:
             return {}, [str(exc)]
-        return {
-            routing.CATALOG[method].label: r["data"],
-            "数据声明": f"{self.name} · {r['fetched_at']} · 仅单项，不能推断市场总量",
-        }, []
+        pack = {routing.CATALOG[method].label:r["data"],
+                "数据声明":f"{self.name} · {r['fetched_at']} · 仅单项，不能推断市场总量"}
+        if self.id==member.SPRITE:
+            grant=member.permission(self.id)
+            if member.direct(self.id, grant):
+                name="web_reverse" if method==routing.ASIN else "web_mining"
+                addr=cache.address(self.id,grant["rev"],name,r["query"].casefold(),r["site"])
+                hit=cache.get(addr,cache.schedule()[method]*policy.DAY)
+                if hit:
+                    data=hit[0]["data"]
+                    rows=sorted(data["rows"],key=lambda item:-(item.get("search_volume") or 0))
+                    pack["词表依据"]={"已入库":len(rows),"网页总数":data.get("total"),
+                                    "取数时间戳":hit[1],"完整":data.get("complete"),
+                                    "供报告核对的搜索量前列词":[{k:v[k] for k in ("keyword","search_volume","bid","organic","ad","purchases")
+                                                   if v.get(k) is not None} for v in rows[:60]]}
+                    pack["数据声明"]=f"{self.name} · {r['fetched_at']} · 商品或关键词卡片和网页词表样本，不能据此推断市场总量"
+                if member.permission(self.id)["rev"]!=grant["rev"]:
+                    raise ServiceError(409,"账号已变化，请重试")
+        return pack, []
 
     async def keyword_pipeline(self, query, marketplace, progress=None):
         return await self._pack(routing.KEYWORD, query, marketplace, progress)

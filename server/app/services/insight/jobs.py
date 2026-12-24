@@ -77,6 +77,8 @@ def source_options(kind: Kind) -> List[Dict[str, Any]]:
 def source_of(kind: Kind, params: Dict[str, Any]) -> str:
     """这份报告用哪家数据源：没选 = 默认那家；选了它不支持的直接拒（不悄悄换）。"""
     if not kind.sources:
+        if str(params.get("source") or "").startswith("web:") and kind.key != "keyword_strategy":
+            raise ValueError(f"「{kind.label}」尚未接入所选网页来源，未调用其他接口")
         return ""
     pick = str(params.get("source") or "").strip() or kind.sources[0]
     if pick not in kind.sources:

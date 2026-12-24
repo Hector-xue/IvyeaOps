@@ -69,7 +69,24 @@ ADS_ORIGIN = "https://ads.lingxing.com"
 CAMPAIGN_PATH = "/ad_report/profile/campaign/index"
 TARGET_PATH = "/ad_report/profile/target/index"
 TERM_PATH = "/ad_report/analyze/search_term/index"
+SP_SEARCH = "/ad_report/search_term_st/profile/index"
+SP_PRODUCTS = "/ad_report/ad/profile/index"
+SP_CREATE = "/ad_report/campaign/generate/index"
+SP_DETAIL = "/ad_report/analyze/search_term_keyword/index"
+SP_SKU = "/ad_report/analyze/search_term_product_ad/index"
 
+
+def operation_path(url,ads):
+    try:
+        u=urlsplit(url)
+        if u.scheme!="https" or u.fragment or ".." in u.path or "%" in u.path:
+            return False
+        if ads:
+            return u.netloc=="ads.lingxing.com" and bool(ads_path(url) or
+                re.fullmatch(r"/ad_report/(?:campaign|ad_group|ad|target|keyword|negative_keyword)/(?:generate|create|index|search_term|negative|keyword|product|detail)/index",u.path))
+        return u.netloc=="erp.lingxing.com" and bool(re.fullmatch(r"/erp/(?:[\w-]+/)*(?:listing|publish|listingPublish|listingEdit|publishListing)(?:/[\w-]+)*/?",u.path,re.I))
+    except ValueError:
+        return False
 
 def performance_file(url):
     try:
@@ -85,7 +102,7 @@ def ads_path(url):
     try:
         u = urlsplit(url)
         if u.scheme == "https" and u.netloc in ("ads.lingxing.com", "ads.lingxing.com:443"):
-            if u.path in ("/erp/login", "/home", CAMPAIGN_PATH, TARGET_PATH, TERM_PATH):
+            if u.path in ("/erp/login", "/home", CAMPAIGN_PATH, TARGET_PATH, TERM_PATH, SP_SEARCH, SP_PRODUCTS, SP_DETAIL, SP_SKU):
                 return u.path
     except ValueError:
         pass
@@ -135,9 +152,10 @@ def _launch_options(driver, native):
 
 
 @contextmanager
-def window(source, *, storage=None, native=False, mobile=False, campaign=False, report_download=False):
+def window(source, *, storage=None, native=False, mobile=False, campaign=False, report_download=False, operator=False):
     from playwright.sync_api import Error as BrowserError, sync_playwright
     allow_ads = campaign and source == "web:lingxing" and storage is not None and not native
+    operator = operator and source == "web:lingxing" and storage is not None and not native
     report = report_download and source == "web:lingxing" and storage is not None and not native
     provider = source.split(":")[1]
     with sync_playwright() as driver, _launch_options(driver, native) as opts:
@@ -160,6 +178,12 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                     # 弹窗第一次导航时，Playwright 还没有对应 frame。按主页面验证。
                     main = True
                 # URL 重定向同样经过下方的页面检查。登录页以外无外部导航入口。
+                if main and operator:
+                    if operation_path(req.url, allow_ads) or (allow_ads and req.url==LOGIN[source]+"erp/home"):
+                        r.continue_()
+                    else:
+                        r.abort()
+                    return
                 if _url_allowed(provider, req.url, main) or (main and allow_ads and ads_path(req.url)) or (main and report and performance_file(req.url)):
                     r.continue_()
                 else:
@@ -185,7 +209,7 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                         return
                     pop.on("popup", lambda child: child.close())
                 page.on("popup", on_download)
-            else:
+            elif not operator:
                 page.on("popup", lambda pop: pop.close())
             yield page
         finally:

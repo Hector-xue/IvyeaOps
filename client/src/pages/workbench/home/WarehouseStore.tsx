@@ -6,6 +6,7 @@ import { errText } from "../../../lib/errText";
 import { lookupData, readProducts, shopProducts, warehouseSwitch, type ShopProducts } from "../../../api/dataSources";
 import { WarehouseLogin } from "../settings/WarehouseLogin";
 import { rememberStoreSource } from "./StoreSource";
+import LocalProfile from "../commerce/LocalProfile";
 import StoreInventory from "./StoreInventory";
 import WarehouseRefresh from "./WarehouseRefresh";
 import "../commerce/commerce.css";
@@ -171,6 +172,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
             onRead={q=>void run("item",account.rev,q)}/>}
         </section>
         {feedback}{loginBox}
+        {count>0 && <LocalProfile key={account.rev} data={data}/>}
         {count>0 && <StoreInventory key={account.rev+"-"+reset} data={data} focus={focus}/>}
   </div>;
   return <WarehouseProvider reload={refresh} warehouse={{

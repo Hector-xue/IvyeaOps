@@ -1,0 +1,63 @@
+"""按已处理工单核对调整后的整天指标。缺报表、缺行和零值分开。"""
+
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
+
+from app.services.warehouse import store
+from . import shop_reports
+
+
+def key(row):
+    return tuple(row.get(k) for k in ("shop", "site", "campaign_id", "group_id", "id", "word", "currency"))
+
+
+def series(rev, scope, since):
+    start = max(1, (datetime.now(timezone.utc).date() - since).days + 2)
+    daily = {}
+    for payload, _ in store.observations(shop_reports._key(rev, scope)[0], start):
+        data = payload["data"]
+        dates = data.get("period")
+        if not dates or dates[0] != dates[1]:
+            continue
+        rows = {}
+        for r in data["rows"]:
+            k = key(r)
+            rows[k] = None if k in rows else r
+        daily[date.fromisoformat(dates[0])] = rows
+    return daily
+
+
+def summarize(day, history, row):
+    result = []
+    for days in (3, 7, 14):
+        dates = [day + timedelta(days=i) for i in range(1, days + 1)]
+        seen = [history.get(d, {}).get(key(row)) for d in dates]
+        n = sum(bool(x) for x in seen)
+        metrics = {}
+        if n == days:
+            for field in ("clicks", "ads_cost", "ads_orders", "ads_sales", "impressions"):
+                if all(x.get(field) is not None for x in seen):
+                    metrics[field] = round(sum(x[field] for x in seen), 2)
+            if metrics.get("ads_sales", 0) > 0 and "ads_cost" in metrics:
+                metrics["acos"] = metrics["ads_cost"] / metrics["ads_sales"]
+        result.append(
+            {"days": days, "start": str(dates[0]), "end": str(dates[-1]), "coverage": n, "metrics": metrics}
+        )
+    return result
+
+
+def attach(rev, tasks):
+    pending = defaultdict(list)
+    for task in tasks:
+        if task["status"] != "done" or task["report"] == "settlement":
+            continue
+        scope = task["report"].split("_")[0] + "_1d"
+        day = datetime.fromtimestamp(task["updated"], timezone.utc).date()
+        task["daily"] = scope
+        pending[scope].append((day, task))
+    for scope, items in pending.items():
+        observed = series(rev, scope, min(day for day, _ in items))
+        for day, task in items:
+            task["follow"] = summarize(day, observed, task["candidate"]["row"])
+    shop_reports.check_grant(rev)
+    return tasks

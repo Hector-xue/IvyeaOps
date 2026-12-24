@@ -8,11 +8,16 @@ import re
 from . import ads_grid, site_browser, store_fields, store_grid
 from .ads_grid import guard, period, unavailable, wait_for_redraw
 
-WINDOWS = {f"{kind}_{days}d": days for kind in ("keywords", "terms") for days in ads_grid.WINDOWS.values()}
+WINDOWS = {
+    f"{kind}_{days}d": days
+    for kind in ("keywords", "terms", "queries", "products", "targets")
+    for days in ads_grid.WINDOWS.values()
+}
 SHOP = ".select-shop-contaign .shop-name:visible"
 PROFILES = ".shop-list a[data-profile_id]"
 ROW = ".dataTables_scrollBody #contentTable tbody tr:visible"
-READ = r"""terms=>{
+READ = r"""mode=>{
+ const terms=mode===true,product=mode==='products',query=mode==='queries';
  const grid=document.querySelector('.dataTables_scrollBody #contentTable');
  const info=document.querySelector('.dataTables_info')?.innerText.trim().match(/^共\s*([\d,]+)\s*条$/);
  const number=Number(document.querySelector('.dataTables_paginate .paginate_button.active')?.innerText);
@@ -24,7 +29,7 @@ READ = r"""terms=>{
  const cols=Array.from(grid.tHead.rows[0].cells,h=>h.innerText.replace(/\s+/g,''));
  const rows=[];
  let summary;
- const search=terms?'用户搜索词':'投放';
+ const search=product?'ASIN':(terms||query)?'用户搜索词':'投放';
  if(![search,'曝光量','点击','花费','广告销售额','广告订单'].every(k=>cols.includes(k)))return null;
  for(const tr of grid.tBodies[0].rows){
    if(!tr.getClientRects().length)continue;
@@ -42,9 +47,36 @@ READ = r"""terms=>{
      continue;
    }
    row.id=tr.dataset.id;
+   row.row_index=tr.sectionRowIndex;
    const word=cell(search);
    row.word=(word.querySelector('.twoLine')||word).innerText.trim();
-   if(!terms){
+   if(mode==='targets'){
+     const lines=row.word.split('\n').map(s=>s.trim()).filter(Boolean);
+     row.word=lines.shift();
+     row.expression=lines.join(' · ').slice(0,180);
+   }
+   if(product||query){
+     const a=cell('广告活动')?.querySelector('a[href*="profile_id"]'),g=cell('广告组')?.querySelector('a[href*="ad_group_id"]');
+     if(!a||!g)return null;
+     const u=new URL(a.href).searchParams,v=new URL(g.href).searchParams;
+     if(u.get('profile_id')!==v.get('profile_id')||u.get('id')!==tr.dataset.campaign_id||v.get('ad_group_id')!==tr.dataset.group_id)return null;
+     row.profile=u.get('profile_id');row['活动编号']=tr.dataset.campaign_id;
+     row['广告活动']=a.innerText.trim();row.group_id=tr.dataset.group_id;row.group=g.innerText.trim();row['类型']='SP';
+     if(product){
+       const link=word.querySelector('a[href*="/dp/"]');
+       row.word=link?.pathname.match(/\/dp\/([A-Za-z0-9]{10})(?:\/|$)/)?.[1]?.toUpperCase();
+       if(!row.word||!word.innerText.toUpperCase().includes(row.word))return null;
+       row.msku=cell('MSKU')?.innerText.trim().split('\n')[0].trim();
+     } else {
+       row.id=tr.dataset.target_id||'';
+       row.source_key=tr.dataset.id;
+       const a=word.querySelector('a.oneLine'),q=a&&new URL(a.href).searchParams.get("k");
+       const label=(a||word).innerText.trim();
+       row.word=q&&label.includes(q)?q:label.split('\n')[0].trim();
+       row.target=cell('投放')?.innerText.trim().split('\n')[0].trim();
+       row.bid=tr.querySelector('input.price[data-val_key=bid]')?.getAttribute('data-val');
+     }
+   }else if(!terms){
      const [campaign,group]=cell('广告活动/广告组')?.querySelectorAll('a.m-r-5')||[];
      if(!campaign || (!group && !["SB","SBV"].includes(row["类型"])))return null;
      const url=new URL(campaign.href).searchParams;
@@ -95,28 +127,53 @@ def select_shop(page, profile, check, path):
             r"""name=>document.querySelector('.select-shop-contaign .shop-name')?.innerText.replace(/\s+/g,'')===name""",
             arg=label,
         )
+        # 页面可能重用表格节点。待选择器稳定后再触发一次查询，查询时强制核对换行。
+        page.wait_for_timeout(900)
     page.locator(ROW).first.wait_for()
     guard(page, check, path)
     if selected(page) != label:
         raise unavailable("广告店铺切换未完成")
 
 
-def query(page, days, terms, check, path):
-    page.locator("input.campaign-report-date:visible").click()
-    label = "昨天" if days == 1 else f"最近{days}天"
-    page.locator(".daterangepicker .ranges li:visible").filter(has_text=re.compile("^" + label + "$")).click()
+def check_mode(page, terms):
+    if terms == "targets" and page.locator("#TargetType").input_value() != "target":
+        raise unavailable("投放页没有选中商品投放")
+    if not terms and "关键词" not in page.locator("#TargetType").evaluate("e=>e.selectedOptions[0].text"):
+        raise unavailable("投放页没有选中关键词")
+
+
+def query(page, days, terms, check, path, expected=None):
+    # 切店时领星可能保留日期或重新加载选择器。已选中的同一时段无需再点。
+    if expected is None or period(page) != expected:
+        label = "昨天" if days == 1 else f"最近{days}天"
+        choice = page.locator(".daterangepicker .ranges li:visible").filter(
+            has_text=re.compile(r"^\s*" + label + r"\s*$")
+        )
+        for _ in range(3):
+            guard(page, check, path)
+            if not choice.count():
+                page.locator("input.campaign-report-date:visible").click()
+                page.wait_for_timeout(500)
+            if choice.count() == 1:
+                choice.click()
+                break
+        else:
+            raise unavailable("广告明细页没有显示指定日期选项")
     dates = period(page)
     if (date.fromisoformat(dates[1]) - date.fromisoformat(dates[0])).days + 1 != days:
         raise unavailable("广告明细的日期范围不符")
     guard(page, check, path)
-    if not terms and "关键词" not in page.locator("#TargetType").evaluate("e=>e.selectedOptions[0].text"):
-        raise unavailable("投放页没有选中关键词")
-    button = page.locator("button.btn-info:visible").filter(
-        has_text=re.compile(r"^\s*" + ("查询" if terms else "搜索") + r"\s*$")
-    )
+    if terms == "targets":
+        picker = page.locator("#TargetType")
+        if picker.input_value() != "target":
+            picker.select_option("target", force=True)
+    check_mode(page, terms)
+    button = page.locator(
+        "#Search:visible" if terms in ("products", "queries") else "button.btn-info:visible"
+    ).filter(has_text=re.compile(r"^\s*" + ("查询" if terms and terms != "targets" else "搜索") + r"\s*$"))
     wait_for_redraw(page, button.click)
     pager = page.locator("select[name=contentTable_length]")
-    limit = "250" if terms else "100"
+    limit = "250" if terms and terms != "targets" else "100"
     if (
         page.locator(ROW).count() >= int(pager.input_value())
         and int(pager.input_value()) < int(limit)
@@ -125,7 +182,7 @@ def query(page, days, terms, check, path):
         wait_for_redraw(page, lambda: pager.select_option(limit, force=True))
     # 默认按花费排序时，同额记录可能跨页漂移。先切到文本排序，再逐页核对。
     if page.locator(ROW).count() >= int(pager.input_value()):
-        name = "用户搜索词" if terms else "投放"
+        name = "ASIN" if terms == "products" else "用户搜索词" if terms in (True, "queries") else "投放"
         col = page.locator(".DTFC_LeftHeadWrapper thead th:visible").filter(
             has_text=re.compile(r"^\s*" + name + r"\s*$")
         )
@@ -141,7 +198,7 @@ def query(page, days, terms, check, path):
 def normalize(raw, profile, terms):
     pid, label, _ = profile
     shop, _, site = label.rpartition("-")
-    row = {"shop": shop, "site": site, "currency": store_fields.CURRENCY[site]}
+    row = {"shop": shop, "site": site, "currency": store_fields.CURRENCY[site], "profile_id": pid}
     for key, aliases in store_fields.REPORTS["campaign"].items():
         v = next((raw[a] for a in aliases if raw.get(a)), None)
         if not v:
@@ -157,13 +214,21 @@ def normalize(raw, profile, terms):
         ("match", "匹配方式"),
         ("group", "group"),
         ("suggested", "suggested"),
+        ("expression", "expression"),
     ):
         if value := store_fields.text_value(raw.get(col, ""), key):
             row[key] = value
     for key in ("id", "group_id"):
         if value := store_fields.text_value(raw.get(key, ""), "campaign_id"):
             row[key] = value
-    if terms:
+    if terms == "products":
+        row["asin"] = store_fields.text_value(raw.get("word", ""), "asin")
+        row["msku"] = store_fields.text_value(raw.get("msku", ""), "msku")
+        if not row["asin"] or not row["msku"]:
+            raise unavailable("广告商品缺少 ASIN 或 MSKU")
+    if terms == "queries":
+        row["target"] = store_fields.text_value(raw.get("target", ""), "word")
+    if terms is True:
         # 搜索词分析按词聚合，行标识可能就是原词，并非可操作的广告 ID。
         row.pop("id", None)
         count = store_fields.numeric(raw.get("投放", ""), "clicks")
@@ -180,7 +245,9 @@ def normalize(raw, profile, terms):
         bid = store_fields.numeric(raw.get("bid", ""), "bid")
         if bid is not None:
             row["bid"] = bid
-    if not row.get("word") or (not terms and not row.get("id")):
+    if terms == "queries" and not row.get("id"):
+        row["unassigned"] = "页面没有唯一投放 ID，仅可分析"
+    if not row.get("word") or (terms not in (True, "queries") and not row.get("id")):
         raise unavailable("广告明细缺少可核对的词或记录编号")
     return store_fields.ratios(row)
 
@@ -207,11 +274,16 @@ def read_shop(page, terms, profile, path, dates, check):
             page.wait_for_timeout(400)
         else:
             raise unavailable(f"广告明细第 {number} 页字段或数量未能核对")
+        check_mode(page, terms)
         if selected(page) != profile[2] or dates != period(page):
             raise unavailable("广告明细的店铺或日期发生变化")
         for raw in data["rows"]:
             row = normalize(raw, profile, terms)
-            key = raw["id"]
+            key = (
+                (raw.get("source_key"), raw["id"], row["group_id"], row["word"])
+                if terms == "queries"
+                else raw["id"]
+            )
             if key in seen:
                 raise unavailable("广告明细出现重复记录")
             seen.add(key)
@@ -233,12 +305,27 @@ def read_shop(page, terms, profile, path, dates, check):
 
 
 def read_pages(erp, kind, check, progress):
-    terms = kind.startswith("terms_")
-    path = site_browser.TERM_PATH if terms else site_browser.TARGET_PATH
+    prefix = kind.split("_")[0]
+    terms = {"keywords": False, "terms": True}.get(prefix, prefix)
+    path = {
+        "queries": site_browser.SP_SEARCH,
+        "products": site_browser.SP_PRODUCTS,
+        True: site_browser.TERM_PATH,
+    }.get(terms, site_browser.TARGET_PATH)
     page = ads_grid.open_campaigns(erp, check)
     guard(page, check)
+    page.set_default_timeout(12000)
     with ads_grid.loading("打开明细页"):
-        if terms:
+        if terms in ("products", "queries"):
+            if page.locator(f'a[data-href="{path}"]').count() != 1:
+                raise unavailable("广告菜单缺少选中的报表")
+            pid = page.locator(f'a[href*="{site_browser.TARGET_PATH}"]').first.evaluate(
+                "a=>new URL(a.href).searchParams.get('profile_id')"
+            )
+            if not pid or not pid.isnumeric():
+                raise unavailable("无法核对广告店铺")
+            page.goto(site_browser.ADS_ORIGIN + path + "?profile_id=" + pid, wait_until="commit", timeout=26000)
+        elif terms:
             entry = page.locator(f'a[href*="{path}"]').first
             if entry.evaluate("e=>e.origin+e.pathname") != site_browser.ADS_ORIGIN + path:
                 raise unavailable("未找到领星搜索词分析入口")
@@ -257,7 +344,7 @@ def read_pages(erp, kind, check, progress):
         with ads_grid.loading("切换店铺"):
             select_shop(page, profile, check, path)
         with ads_grid.loading("筛选明细"):
-            dates = query(page, WINDOWS[kind], terms, check, path)
+            dates = query(page, WINDOWS[kind], terms, check, path, window)
         if window and dates != window:
             raise unavailable("不同店铺的广告日期不一致")
         window = dates

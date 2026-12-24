@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
 from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
+from . import warehouse_operations
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -56,6 +57,8 @@ display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0
 <script>try{{if(window.opener){{window.opener.postMessage({payload},location.origin);setTimeout(function(){{window.close()}},{900 if ok else 6000});}}}}catch(e){{}}</script>
 </body></html>""", status_code=200 if ok else 400)
 
+
+router.include_router(warehouse_operations.router)
 
 @router.get("/data-sources")
 def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
@@ -203,7 +206,8 @@ class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope: Literal["listing", "performance", "settlement", "fba", "keyword", "own", "competitor", "market",
                    "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
-                   "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d"]
+                   "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d",
+                   "products_1d","products_7d","products_14d","products_30d","queries_1d","queries_7d","queries_14d","queries_30d","targets_1d","targets_7d","targets_14d","targets_30d"]
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
@@ -252,6 +256,8 @@ class AdRequest(BaseModel):
 
 
 class AdReview(AdRequest):
+    ids: list[str] | None = None
+    context: StrictBool = False
     shop: str = Field(default="", max_length=200)
 
 
@@ -275,7 +281,7 @@ def local_advice(revision: str, scope: str, goal: float, response: Response):
 
 @router.post("/data-sources/ad-advice")
 async def review_local_ads(body: AdReview):
-    return await ad_advice.analyze(body.revision, body.scope, body.goal, body.fingerprint, body.shop)
+    return await ad_advice.analyze(body.revision, body.scope, body.goal, body.fingerprint, body.shop, body.ids, body.context)
 
 
 @router.get("/data-sources/ad-tasks")

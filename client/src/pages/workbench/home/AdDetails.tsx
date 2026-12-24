@@ -7,11 +7,11 @@ import { display, labels } from "./storeMetrics";
 import { StoreRefresh, useStoreReads } from "./storeData";
 
 const measures=["ads_cost","ads_sales","ads_orders","acos","roas","impressions","clicks","ctr","cpc","conversion","cpa","direct_sales","direct_orders"];
-export type View="campaign"|"keywords"|"terms";
+export type View="campaign"|"keywords"|"terms"|"products"|"queries"|"targets";
 export default function AdDetails({days,store,view,setView}:{days:CampaignDays;store?:string;view:View;setView:(v:View)=>void}){
   return <>
     <div className="ads-toolbar">
-      <Segmented<View> value={view} onChange={setView} options={[{value:"campaign",label:"活动明细"},{value:"keywords",label:"关键词投放"},{value:"terms",label:"用户搜索词"}]}/>
+      <Segmented<View> value={view} onChange={setView} options={[{value:"campaign",label:"活动明细"},{value:"keywords",label:"关键词投放"},{value:"queries",label:"搜索词明细"},{value:"terms",label:"用户搜索词"},{value:"products",label:"广告商品"},{value:"targets",label:"商品投放"}]}/>
     </div>
     {view!=="campaign" && <AdRows scope={(view+"_"+days+"d") as AdDetailScope} store={store} key={view+days}/>}
   </>;
@@ -35,10 +35,11 @@ export function AdRows({scope,store}:{scope:AdDetailScope;store?:string}){
   },[scope,warehouse?.revision,warehouse?.version]);
   useEffect(()=>go(0),[q,store,by,report]);
   const rows=(report?.rows??[]).filter(r=>(!store||[r.shop,r.site].filter(Boolean).join(" · ")===store) &&
-    [r.shop,r.site,r.word,r.campaign,r.group,r.match,r.state,r.serving,r.portfolio].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
+    [r.shop,r.site,r.id,r.target,r.asin,r.msku,r.word,r.campaign,r.group,r.match,r.state,r.serving,r.portfolio].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a,b)=>String(a.currency).localeCompare(String(b.currency))||Number(b[by]??-1)-Number(a[by]??-1));
+  const title = ({queries:"搜索词明细",products:"广告商品",targets:"商品投放"} as Record<string,string>)[scope.split("_")[0]];
   const fields=terms?[...measures,"target_count"]:["bid","suggested","ad_type",...measures,"ad_units","match","state","serving","portfolio"];
-  return <Card flush title={terms?"用户搜索词":"关键词投放"} desc={terms?"按店铺和搜索词汇总，同一搜索词可能来自多条投放。":"按广告组查看关键词、当前竞价和建议竞价，已归档投放除外。"}
+  return <Card flush title={title||(terms?"用户搜索词":"关键词投放")} desc={title?"逐店核对广告活动、广告组和投放标识。":terms?"按店铺和搜索词汇总，同一搜索词可能来自多条投放。":"按广告组查看关键词、当前竞价和建议竞价，已归档投放除外。"}
     actions={<StoreRefresh scope={scope}>{null}</StoreRefresh>}>
     {error?<Notice tone="bad">{error}</Notice>:!report?<Skeleton rows={3}/>:!report.fetched?
       <EmptyState compact icon="flag" title="本机暂无该时段明细" desc="可在上方查看逐店读取进度。"/>:<>
@@ -48,10 +49,10 @@ export function AdRows({scope,store}:{scope:AdDetailScope;store?:string}){
       </div>
       {!rows.length?<EmptyState compact icon="flag" title="没有匹配的明细"/>:
         <div className="dsx-table-wrap"><table className="dsx-table ads-words">
-          <thead><tr><th>{terms?"搜索词":"关键词 / 活动 / 广告组"}</th><th>店铺</th>
+          <thead><tr><th>{title||(terms?"搜索词":"关键词 / 活动 / 广告组")}</th><th>店铺</th>
             {fields.map(k=><th key={k} className="num">{measures.includes(k)||k==="bid"?<button className="ads-store-link" onClick={()=>sort(k)}>{labels[k]}{by===k?" ↓":""}</button>:labels[k]}</th>)}</tr></thead>
           <tbody>{rows.slice(page*50,page*50+50).map((r,i)=><tr key={i}>
-            <td><b>{r.word}</b>{!terms && <small>{[r.campaign,r.group].filter(Boolean).join(" / ")}</small>}</td>
+            <td><b>{r.word}</b>{!terms && <small>{[r.target,r.expression,r.msku,r.campaign,r.group,r.id].filter(Boolean).join(" / ")}</small>}</td>
             <td>{r.shop} · {r.site}<small>{r.currency}</small></td>
             {fields.map(k=><td className="num" key={k}>{display(k,r[k])}</td>)}
           </tr>)}</tbody>

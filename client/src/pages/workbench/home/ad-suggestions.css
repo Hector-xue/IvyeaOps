@@ -8,7 +8,10 @@
 .ads-task {display:block}
 .ads-proof {display:grid;min-width:0;gap:7px;grid-template-columns:minmax(0,1fr)}
 .ads-proof .lxo-target {overflow-wrap:anywhere;white-space:normal}
+.ads-context {font-size:12px;line-height:1.65;color:var(--x-ink-2);overflow-wrap:anywhere}
 .ads-proof p {margin:0;border-radius:8px;background:var(--x-brand-soft);font-size:13px;padding:10px 12px;line-height:1.65}
 .ads-proof .lxo-metrics {flex-wrap:wrap}
 .ads-pick input,.ads-proof-tools input[type=checkbox] {accent-color:var(--x-brand)}
 .ads-pick input {margin-top:4px}
+
+@media (max-width:640px){.ads-proof-tools .dsx-seg,.ads-toolbar .dsx-seg{flex-wrap:wrap;max-width:100%}}

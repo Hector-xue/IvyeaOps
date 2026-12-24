@@ -145,4 +145,7 @@ def declaration(source: str, spent: int, calls: List[Dict[str, Any]], extra: Opt
     lines = [f"数据来自 {source}，本次调用 {len(calls)} 次、约扣 {spent} {unit}（按实测单价计）。" + reuse,
              "表格和指标全部由程序从数据源原值计算；AI 解读只引用这些数，不改判。",
              "「—」表示数据源没给（「没数据」的占位值如 -1 一律按没数据处理，不当 0 算）。"]
+    if source=="本机数据仓 · 卖家精灵":
+        lines[0]=f"卖家精灵网页读取 {spent} 次，复用本机记录 {sum(bool(c.get('cached')) for c in calls)} 次，未调用 MCP。"
+        lines.extend(f"{c['tool']}读取 {c['rows']} 行，页面总数 {c.get('total') or '未显示'}" for c in calls if "rows" in c)
     return D.section("数据声明", [D.items(lines + (extra or []) + fails)], key="decl")

@@ -841,11 +841,16 @@ def test_web_store_reports(page,width):
     page.wait("__reports.includes('terms_7d') && document.querySelector('.ads-words')")
     page.capture("web-terms-"+str(width),".home-ops-scroll")
     ad("近 14 天")
-    page.wait("document.querySelector('.ads-asof')?.innerText.includes('11-24') && __refreshCommands.at(-1).scope==='campaign_14d'")
+    page.wait("document.querySelector('.ads-asof')?.innerText.includes('11-24') && __refreshCommands.some(c=>c.scope==='campaign_14d'&&c.action==='ensure') && __reports.includes('terms_14d')")
     assert page.js("__adReads.at(-1).days===14 && !document.querySelector('.wref-clock').innerText.includes('08:00')")
     ad("优化建议")
     page.wait("document.querySelector('.lxo-rule')?.innerText.includes('归因')")
-    assert page.js("__reports.includes('campaign_14d') && document.querySelector('.lxo-target').innerText.includes('桌面灯')")
+    assert page.js("__reports.includes('keywords_14d') && document.querySelector('.lxo-target').innerText.includes('reading light') && document.querySelector('.ads-context').innerText.includes('777')")
+    page.js("""(()=>{const i=document.querySelector('.ads-proof-tools input[type=number]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'26');i.dispatchEvent(new Event('input',{bubbles:true}));})()""")
+    ad("近 7 天")
+    page.wait("window.__lastAdvice?.scope==='keywords_7d' && Number(__lastAdvice.goal)===26")
+    ad("近 14 天")
+    page.wait("window.__lastAdvice?.scope==='keywords_14d' && Number(__lastAdvice.goal)===26 && document.querySelector('.lxo-target')")
     assert page.js("!document.querySelector('.lxo-item-act button')")
     ad("AI 分析")
     page.click(".ads-proof-tools button.primary")
@@ -1375,4 +1380,24 @@ def test_bi_shared_empty_switch_and_config(page):
     page.goto("/store",390,"&gw=shop&panel=config&tab=profit")
     page.click(".app-dialog-close")
     page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_keyword_strategy_to_website(page,width):
+    page.goto("/keywords",width,"&gw=shop&kwdemo=1")
+    page.click(".rh-row")
+    page.wait("[...document.querySelectorAll('button')].some(b=>b.innerText.includes('通过领星创建广告活动'))")
+    page.js("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('通过领星创建广告活动')).click()")
+    page.wait("document.querySelectorAll('.wop-target').length===2")
+    assert page.js("document.querySelector('.wop-target input').value==='reading light' && document.querySelectorAll('.wop-target select')[1].value==='否定精准'")
+    page.js("""(()=>{let e=document.querySelector('.wop-grid select');e.value='1';e.dispatchEvent(new Event('change',{bubbles:true}));
+    let i=document.querySelector('.wop-grid input[type=number]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'12');
+    i.dispatchEvent(new Event('input',{bubbles:true}))})()""")
+    page.wait("[...document.querySelectorAll('button:enabled')].some(b=>b.innerText.includes('生成本组领星工单'))")
+    page.capture("strategy-campaign-"+str(width),".wop-grid")
+    page.js("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('生成本组领星工单')).click()")
+    page.wait("document.querySelector('.wop-check')")
+    assert page.js("window.__draft?.payload.msku==='BAG-INK-L' && __draft.payload.campaign.budget==='12' && document.querySelector('.wop .wop-check').closest('section').querySelector('button.primary').disabled")
+    page.capture("strategy-review-"+str(width),".wop-info")
     assert not page.errors,page.errors

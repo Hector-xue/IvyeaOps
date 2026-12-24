@@ -83,11 +83,23 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     }
     return {...plan};
   }
+  if(full.endsWith("/operations/orders")){
+    if(method==="post"){
+      w.__draft={id:"demo",created:Date.now()/1000,expires:Date.now()/1000+900,status:"preview",receipt:{},
+        payload:{...body,op:body.campaign?"campaign":"listing",confirm_text:[body.shop,body.site,body.msku].join(" "),currency:"USD",image_count:0}};
+      return w.__draft;
+    }
+    return {items:w.__draft?[w.__draft]:[]};
+  }
+  if(full.endsWith("/operations/profile"))return {listing:products[1],period:["2026-11-24","2026-12-07"],market:{title:"桌面灯"},products:[],queries:[],keywords:[],targets:[],fetched:{}};
+  if(full.includes("/operations/strategy/"))return {site:"US",asin:"B0DEMO0002",campaigns:[{name:"桌面灯 · 精准",group:"精准",targets:[{word:"reading light",match:"Exact",bid:1.12}]}],negatives:[{word:"free",match:"否定精准"}]};
   if(full.endsWith("/ad-advice")){
     const {scope} = params||body;
+    w.__lastAdvice=params||body;
     w.__reports=[...(w.__reports||[]),scope];
     const row={shop:"青屿生活",site:"US",currency:"USD",campaign:"桌面灯 · 自动投放",ads_cost:24,ads_sales:0,clicks:25,ads_orders:0};
-    const item={id:"row",row,name:scope==="settlement"?"PACK-NAVY":row.campaign,action:"核查低效流量",reason:"25 次点击没有产生订单",basis:"核查订单归因与搜索词相关性。",plan:{}};
+    if(scope.startsWith("keywords_"))Object.assign(row,{word:"reading light",match:"精准",id:"777",campaign_id:"456",group_id:"123",group:"阅读灯 · 一组",bid:1.2});
+    const item={id:"row",row,name:scope==="settlement"?"PACK-NAVY":scope.startsWith("keywords_")?"reading light":row.campaign,action:"核查低效流量",reason:"25 次点击没有产生订单",basis:"核查订单归因与搜索词相关性。",plan:{}};
     w.__candidate=method==="post"?{...item,ai:{priority:"高",advice:"检查搜索词和归因窗口，复查无关流量。"}}:item;
     return {scope,count:2,items:[w.__candidate],fingerprint:"abc",fetched:Date.now()/1000,period:["2026-11-24","2026-12-07"]};
   }

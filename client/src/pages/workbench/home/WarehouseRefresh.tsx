@@ -21,14 +21,14 @@ export default function WarehouseRefresh({scope, site="", reload, revision, peri
   const active=value?.status==="queued"||value?.status==="running";
   const listing=scope==="listing";
   const market=scope==="market";
-  const campaign=/^(campaign|keywords|terms)_/.test(scope);
+  const campaign=/^(campaign|keywords|terms|products|targets|queries)_/.test(scope);
   const report=scope==="performance"||scope==="settlement"||scope==="fba"||campaign;
   const lingxing=listing||report;
   const labels:Record<string,string>={performance:"产品表现",listing:"领星商品列表",settlement:"领星结算利润",fba:"领星 FBA 库存",own:"自有商品",keyword:"关键词",competitor:"竞品",market:"选产品",
     campaign_1d:"广告活动 · 昨天",campaign_7d:"广告活动 · 近 7 天",campaign_14d:"广告活动 · 近 14 天",campaign_30d:"广告活动 · 近 30 天"};
-  if(scope.startsWith("terms_")||scope.startsWith("keywords_")){
+  if(campaign&&!scope.startsWith("campaign_")){
     const days=parseInt(scope.split("_")[1]);
-    labels[scope]=(scope.startsWith("terms_")?"用户搜索词":"关键词投放")+" · "+(days===1?"昨天":"近 "+days+" 天");
+    labels[scope]=({terms:"搜索词汇总",keywords:"关键词投放",products:"广告商品",queries:"搜索词归属",targets:"商品投放"} as Record<string,string>)[scope.split("_")[0]]+" · "+(days===1?"昨天":"近 "+days+" 天");
   }
   const zone=value?.zone||browserZone;
   useEffect(()=>{

@@ -169,8 +169,8 @@ def test_every_source_is_listed_and_the_unusable_ones_say_why():
 
 def test_capabilities_decide_who_can_run_keyword_and_traffic():
     """能不能跑按适配器声明的能力（CAPS）来，不按数据源 id 写死。"""
-    assert set(jobs.KINDS["deep_keyword"].sources) == {"sorftime", "helium10", "xiyou"}
-    assert set(jobs.KINDS["deep_traffic"].sources) == {"sorftime", "xiyou"}
+    assert set(jobs.KINDS["deep_keyword"].sources) == {"sorftime", "helium10", "xiyou", "web:sellersprite"}
+    assert set(jobs.KINDS["deep_traffic"].sources) == {"sorftime", "xiyou", "web:sellersprite"}
     h10 = {o["id"]: o for o in jobs.source_options(jobs.KINDS["deep_traffic"])}["helium10"]
     assert "按天" in h10["note"]                              # 写的是 Helium 10 自己缺什么，不是笼统的「只能 Sorftime」
     for s in keyword_sources.SOURCES.values():

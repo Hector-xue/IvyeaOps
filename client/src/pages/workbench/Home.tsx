@@ -11,6 +11,7 @@ import MarketTraffic from "./home/MarketTraffic";
 import { campaignScopes, type CampaignDays } from "../../api/dataSources";
 import StoreSource, { useStoreSource } from "./home/StoreSource";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
+import WebCampaign from "./commerce/WebCampaign";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import AppDialog from "../../components/AppDialog";
@@ -163,7 +164,7 @@ function useOpsState() {
  *  哪一环没接上就只说那一环；完整三项放悬浮提示里。 */
 function OpsMeta() {
   const o = useOpsState();
-  if (o.warehouse) return <MetaItem tone={o.warehouse.ready?"good":"idle"}>领星 · {o.warehouse.ready?"只读":"待登录"}</MetaItem>;
+  if (o.warehouse) return <MetaItem tone={o.warehouse.ready?"good":"idle"}>领星 · {o.warehouse.ready?"已连接":"待登录"}</MetaItem>;
   if (!o.status) return null;
   return <MetaItem tone={o.tone} title={o.detail}>领星 · {o.state}</MetaItem>;
 }
@@ -228,6 +229,8 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
       ]} />}
   </>;
   if (warehouse && !warehouse.ready && tab !== "tickets") return <>{warehouse.login}</>;
+  if (warehouse && tab === "ads" && adsSeg === "launch" && !new URLSearchParams(location.search).has("flow"))
+    return <>{seg}<WebCampaign key={warehouse.revision} version={warehouse.version}/></>;
   if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
     <AdLaunch lead={seg} onOpenConfig={warehouse?()=>navigate("/store?panel=config&tab=ads&seg=launch"):onOpenConfig}/></Suspense>;
   if (loading) return <PanelFallback what="领星状态" />;
@@ -252,8 +255,8 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 
   return (
     <Suspense key={warehouse?.revision} fallback={<PanelFallback what="面板" />}>
-      {tab === "ads" && (adsSeg === "board" ? <AdsBoard key={warehouse ? adScope : "api"} lead={seg} scope={adScope} days={days} />
-        : <LingXingSuggest key={warehouse ? adScope : "api"} scope={adScope} lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
+      {tab === "ads" && (adsSeg === "board" ? <AdsBoard key={warehouse ? warehouse.revision : "api"} lead={seg} scope={adScope} days={days} />
+        : <LingXingSuggest key={warehouse ? warehouse.revision : "api"} scope={adScope} lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { listConfiguredSources, listDataSources, lookupData } from "../api/dataSources";
 import { errText } from "./errText";
+import { wordReport } from "../api/warehouseOps";
 
 export type BuiltinDataSourceId = "sorftime" | "sif" | "sellersprite";
 export type CustomDataSourceId = `custom:${string}`;
@@ -264,4 +265,31 @@ export async function workbenchCard(id: DataSourceId, mode: "asin"|"keyword", qu
     if (options.signal?.aborted) throw new DOMException("已停止等待", "AbortError");
     throw new Error(errText(err, "读取本机数据仓失败，请在「我的账号」检查连接"));
   }
+}
+
+/** 词表是附加证据。补录失败时只复用当前授权的资料，不重复发起网页查询。 */
+export async function researchCards(id: DataSourceId, mode: "asin"|"keyword", query: string, site: string,
+                                    signal: AbortSignal, progress: (value:{step:string;done:number;total:number})=>void) {
+  const words = id==="web:sellersprite" && dataSourceMeta(id).direct;
+  const notes:string[] = [];
+  async function readWords(reverse:boolean) {
+    progress({step:reverse?"核对卖家精灵反查词和自然排名":"核对卖家精灵关键词和拓展词",done:reverse?1:0,total:2});
+    try {
+      const result = await wordReport(query.trim(),site,reverse);
+      if (!result.complete) notes.push("本次词表样本 "+result.rows.length+" / "+(result.total??"未知")+" 条");
+      return true;
+    } catch(e) {
+      notes.push("未能补齐"+(reverse?"反查词":"拓展词")+"，沿用当前账号已保存的资料。"+errText(e,"可稍后刷新词表"));
+      return false;
+    }
+  }
+  const failed = words && mode==="keyword" && !await readWords(false);
+  if (signal.aborted) return [];
+  const card = await workbenchCard(id,mode,query,site,{signal,batch:failed}).catch(e=>{
+    if (failed) throw new Error(notes.join(" ")+" "+errText(e));
+    throw e;
+  });
+  if (words && mode==="asin" && !signal.aborted) await readWords(true);
+  if (card) notes.unshift((card.cached?"复用数据仓":card.coalesced?"合并查询":"已查询并入库")+" · "+card.source_name+" · "+new Date(card.fetched_at).toLocaleString());
+  return notes;
 }

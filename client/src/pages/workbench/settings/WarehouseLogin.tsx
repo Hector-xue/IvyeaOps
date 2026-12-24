@@ -53,7 +53,7 @@ export function HeliumLogin({onSave}:{onSave:Saved}) {
 }
 
 // 服务器部署显示本次打开的站点登录窗口。仅在窗口聚焦时转发操作，页面没有账号、密码表单。
-function LoginScreen({frame,push}:{frame:LoginView;push:(event:LoginEvent)=>void}) {
+export function LoginScreen({frame,push,operation}:{frame:LoginView;operation?:boolean;push:(event:LoginEvent)=>void}) {
   const keyboard=useRef<HTMLInputElement>(null);
   const origin=useRef<[number,number]>();
   const dragging=useRef(false);
@@ -69,7 +69,7 @@ function LoginScreen({frame,push}:{frame:LoginView;push:(event:LoginEvent)=>void
         e.preventDefault();push(["key",e.key==="Tab" && e.shiftKey ? "Shift+Tab" : e.key]);
       }
     }}>
-    <img alt={frame.domain+" 登录窗口"} draggable={false} src={"data:image/jpeg;base64,"+frame.image}
+    <img alt={frame.domain+(operation?" 操作窗口":" 登录窗口")} draggable={false} src={"data:image/jpeg;base64,"+frame.image}
       onPointerDown={e=>{
         if(e.button!==0 || !e.isPrimary)return;
         origin.current=at(e);dragging.current=false;

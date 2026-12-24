@@ -8,7 +8,10 @@ from datetime import date, timedelta
 from app.core import marketplaces, hub_settings
 from app.core.errors import ServiceError
 from app.services import lingxing_data, lingxing_operate, lingxing_service
-from . import ad_advice, shop_reports, state
+from . import ad_advice, ad_followup, shop_reports, state
+
+
+WEB_ORDER_KIND = "web.lingxing.form"
 
 
 def tasks(rev):
@@ -20,7 +23,7 @@ def tasks(rev):
             (rev,),
         ).fetchall()
     return {
-        "items": [{**dict(r), "candidate": json.loads(r["candidate"])} for r in rows],
+        "items": ad_followup.attach(rev, [{**dict(r), "candidate": json.loads(r["candidate"])} for r in rows]),
         "active": lingxing_service.is_operate_active() and lingxing_service.is_master_enabled(),
     }
 
@@ -47,13 +50,17 @@ def create(rev, scope, goal, fp, ids, ai, actor):
              VALUES(?,?,?,?,?,?,?,?,?,'pending') ON CONFLICT(rev,signature) DO NOTHING""",
                 (tid, rev, signature, scope, fp, json.dumps(item, ensure_ascii=False), now, now, actor),
             )
-            saved = c.execute("SELECT id FROM web_ad_tasks WHERE rev=? AND signature=?", (rev, signature)).fetchone()
+            saved = c.execute(
+                "SELECT id FROM web_ad_tasks WHERE rev=? AND signature=?", (rev, signature)
+            ).fetchone()
             tickets.append(saved[0])
     return {"ids": tickets}
 
 
 async def verified_payload(item):
     r, plan = item["row"], item["plan"]
+    if plan.get("op") not in ("keyword_bid", "campaign_budget"):
+        raise ServiceError(409, "请在领星网页核对这项投放")
     result = await lingxing_data.fetch_dataset("sellers", {}, force=True, caller="web_ticket_check")
     stores = [marketplaces.store_meta(x) for x in result["rows"]]
     matches = [
@@ -67,7 +74,9 @@ async def verified_payload(item):
     if len(matches) != 1 or type(matches[0]) is not int or matches[0] <= 0:
         raise ServiceError(409, "未匹配到唯一的领星广告店铺与站点，保留人工工单")
     sid = matches[0]
-    allowed = {s.strip() for s in str(hub_settings.get("lingxing_scope_stores") or "").replace("，", ",").split(",")}
+    allowed = {
+        s.strip() for s in str(hub_settings.get("lingxing_scope_stores") or "").replace("，", ",").split(",")
+    }
     if str(sid) not in allowed:
         raise ServiceError(403, "店铺不在可写范围，保留人工工单")
     keyword = plan["op"] == "keyword_bid"
@@ -77,7 +86,10 @@ async def verified_payload(item):
     seen = set()
     while True:
         result = await lingxing_data.fetch_dataset(
-            op["snapshot_dataset"], {"sid": sid, "length": 300, "offset": offset}, force=True, caller="web_ticket_check"
+            op["snapshot_dataset"],
+            {"sid": sid, "length": 300, "offset": offset},
+            force=True,
+            caller="web_ticket_check",
         )
         rows = result["rows"]
         matched = [x for x in rows if str(x.get(op["snapshot_id"])) == target]
@@ -113,9 +125,20 @@ async def verified_payload(item):
 async def change(rev, tid, action, note, actor):
     shop_reports.check_grant(rev)
     with state.db() as c:
-        row = c.execute("SELECT * FROM web_ad_tasks WHERE rev=? AND id=? AND status='pending'", (rev, tid)).fetchone()
+        row = c.execute(
+            "SELECT * FROM web_ad_tasks WHERE rev=? AND id=? AND status='pending'", (rev, tid)
+        ).fetchone()
     if not row:
         raise ServiceError(409, "工单已处理或不属于当前账号")
+    from app.services.commerce import ledger
+
+    with ledger.db() as c:
+        if c.execute(
+            "SELECT 1 FROM orders WHERE kind=? AND scope=? AND status IN ('sending','uncertain') "
+            "AND json_extract(payload,'$.ticket')=?",
+            (WEB_ORDER_KIND, rev, tid),
+        ).fetchone():
+            raise ServiceError(409, "此项领星网页操作尚未核实，请先关闭窗口并登记结果")
     if action in ("done", "cancelled"):
         if not note.strip():
             raise ServiceError(422, "请填写处理结果或取消原因")

@@ -3,7 +3,7 @@ import type { StoreRow } from "../../../api/dataSources";
 export const labels:Record<string,string> = {
   promo_cost:"已花费",group:"广告组",word:"投放词",match:"匹配方式",portfolio:"广告组合",suggested:"建议竞价",bid:"当前竞价",serving:"服务状态",target_count:"投放数",
   direct_sales:"直接销售额",direct_orders:"直接订单",ad_units:"广告销量",cpa:"CPA",
-  sales:"销售额",profit:"结算毛利",margin:"毛利率",units:"销量",cost:"合计成本",purchase:"采购成本",fba_fee:"FBA 发货费",
+  fba_available:"FBA 可售",sales:"销售额",profit:"结算毛利",margin:"毛利率",units:"销量",cost:"合计成本",purchase:"采购成本",fba_fee:"FBA 发货费",
   first_fee:"头程成本",storage_fee:"仓储费",platform_fee:"平台费",returns:"退货量",refunds:"退款量",refund_rate:"退款率",
   refund:"收入退款额",discount:"促销折扣",ads_cost:"广告花费",ads_sales:"广告销售额",ads_orders:"广告订单",
   acos:"ACOS",tacos:"TACOS",roas:"ROAS",cpc:"CPC",ctr:"点击率",conversion:"转化率",campaign:"广告活动",budget:"日预算",

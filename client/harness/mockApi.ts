@@ -326,6 +326,10 @@ const SEL_XY: any = (() => {
 const SEL_ALL: any[] = [SEL_RUNNING, SEL_XY, SEL_DONE, SEL_FAILED, SEL_DONE2];
 
 const INS_DONE: any[] = (INS_SAMPLE as any).jobs;
+if(new URLSearchParams(location.search).get("kwdemo")==="1"){
+  INS_DONE.unshift({...INS_DONE[0],id:"aabbccddeeff",kind:"keyword_strategy",kind_label:"关键词策略",status:"done",
+    title:"桌面灯广告示例",params:{site:"US",mode:"asin",query:"B0DEMO0002",source:"web:sellersprite"}});
+}
 const insMeta = (j: any) => { const { result: _r, report_md: _m, ...m } = j; return m; };
 // ?insrun=1：再加一份「还在跑」的市场调研（验进度视图 + 回到页面自动接上）
 const INS_RUNNING: any = (() => {
@@ -2749,7 +2753,7 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|members|refresh|ad-advice|ad-tasks|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : /^\/(data-sources\/(gateway|operations|members|refresh|ad-advice|ad-tasks|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }

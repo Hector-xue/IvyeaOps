@@ -21,6 +21,15 @@ KEEP_AFTER_EXPIRE = 7 * 24 * 3600
 PRUNE_EVERY = 200          # 每写这么多次顺手清一次过期的
 
 
+def _prune_history(conn, now):
+    # 网页采集的按日历史用于长期趋势和工单复盘，保留至用户主动清理。
+    return conn.execute(
+        "DELETE FROM gateway_history WHERE fetched_at<? AND source NOT IN "
+        "('web:lingxing#gateway','web:sellersprite#gateway','web:helium10#gateway')",
+        (now - 90 * 86400,),
+    )
+
+
 def db_path() -> Path:
     from app.core.config import settings
     return Path(settings.data_dir) / "warehouse.db"
@@ -95,7 +104,7 @@ def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None):
                                  [(r[0], archive_day, *r[1:6]) for r in entries])
             _writes += 1
             if _writes % PRUNE_EVERY == 0:
-                conn.execute("DELETE FROM gateway_history WHERE fetched_at<?", (now-90*86400,))
+                _prune_history(conn, now)
                 conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now))
             conn.commit()
         finally:
@@ -111,7 +120,7 @@ def prune_expired() -> int:
         conn = _connect()
         try:
             n = conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now)).rowcount
-            n += conn.execute("DELETE FROM gateway_history WHERE fetched_at<?", (now-90*86400,)).rowcount
+            n += _prune_history(conn, now).rowcount
             conn.commit()
             return n
         finally:

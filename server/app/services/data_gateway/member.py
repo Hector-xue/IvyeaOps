@@ -22,6 +22,7 @@ LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 �
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
 REPORT_TIMEOUT = 300
+TERMS_TIMEOUT = 1800
 # 广告明细逐店逐页核对，耗时随店铺数与投放量增长。
 AD_DETAIL_TIMEOUT = 900
 PATH = "/warehouse?tab=connect"
@@ -154,7 +155,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
         if previous is not None and prev["rev"] != previous:
             raise ServiceError(409, "登录期间此账号授权已更改，请重新登录")
         if not enabled:
-            node, cap = prev["node"], prev["cap"]
+            node = prev["node"]
         ids = [
             r[0]
             for r in c.execute("SELECT task FROM dispatch WHERE source=? AND status='running'", (source,))
@@ -224,7 +225,7 @@ def _start(source, cfg, kind, query, site, actor, shop=""):
 
 
 def duration(source):
-    return AD_DETAIL_TIMEOUT if source == routing.LX else TIMEOUT
+    return AD_DETAIL_TIMEOUT if source == routing.LX else TERMS_TIMEOUT if source == SPRITE else TIMEOUT
 
 
 def _reserve(source, cfg, now):
