@@ -247,7 +247,7 @@ def _end(source, cfg, claim, error, *, revoke=True):
         return n == 1
 
 
-def sanitize(source, kind, query, site, result, shop=""):
+def sanitize(source, kind, query, site, result, shop="", *, builtin=False):
     if (
         not isinstance(result, dict)
         or result.get("provider") != source.split(":")[1]
@@ -267,6 +267,9 @@ def sanitize(source, kind, query, site, result, shop=""):
         if kind == "asin"
         else {"monthly_search_volume"}
     )
+    if (builtin and source == "web:sellersprite" and kind == "asin" and result["channel"] == "visible-grid"
+            and isinstance(values, dict) and "est_sales" not in values):
+        allowed.add("est_sales_min")
     if not isinstance(values, dict) or not values or not set(values) <= allowed:
         raise ServiceError(422, "会员返回的字段不符合登记口径")
     for k, v in values.items():
@@ -281,6 +284,7 @@ def sanitize(source, kind, query, site, result, shop=""):
             ok = (
                 type(v) in (int, float)
                 and 0 <= v < 10**12
+                and (k != "est_sales_min" or v > 0)
                 and math.isfinite(v)
                 and (k in {"price", "rating"} or type(v) is int)
                 and (k != "rating" or v <= 5)
@@ -367,7 +371,7 @@ async def fetch(source, cfg, kind, query, site, actor, shop=""):
     if tid is None:
         def read(session, check):
             result, renewed = site_browser.lookup(source, session, kind, query, site, shop, check)
-            return sanitize(source, kind, query, site, result, shop), renewed
+            return sanitize(source, kind, query, site, result, shop, builtin=True), renewed
 
         return await _browser(source, cfg, claim, read)
     error = "会员查询中断，请核对电脑"

@@ -237,6 +237,7 @@ def transient_error(exc):
     from playwright.sync_api import Error, TimeoutError
     return isinstance(exc, TimeoutError) or (isinstance(exc, Error) and any(hint in str(exc) for hint in (
         "Execution context was destroyed", "because of a navigation", "Cannot find context",
+        "Protocol error (Page.captureScreenshot): Unable to capture screenshot",
         "net::ERR_", "Frame was detached", "Target page, context or browser has been closed",
     )))
 

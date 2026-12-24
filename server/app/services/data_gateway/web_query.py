@@ -127,8 +127,10 @@ def sprite_lookup(page, kind, query, site, target, check):
         if rows and rows != before and rows == previous and not page.locator(".el-loading-mask:visible").count():
             if len(rows) != 1:
                 raise ReadUnavailable(409, "卖家精灵有多条匹配记录，请核对站点和查询条件", "ambiguous")
-            item = mapping.match("sellersprite", kind, query, site, rows)
-            if item and metric in item:
+            item = mapping.match("sellersprite", kind, query, site, rows) or {}
+            if kind == "asin" and "est_sales_min" in rows[0]:
+                item["est_sales_min"] = rows[0]["est_sales_min"]
+            if metric in item or "est_sales_min" in item:
                 _sprite_guard(page, target, site)
                 return item, "visible-grid"
             if item and not partial:
@@ -144,13 +146,16 @@ def sprite_lookup(page, kind, query, site, target, check):
     if partial:
         logger.info("web lookup source=sellersprite kind=%s result=partial channel=%s", kind, partial_channel)
         return partial, partial_channel
-    logger.info("web lookup source=sellersprite kind=%s result=unmatched rows=%s matched_rows=%s units=%s recent=%s",
-                kind, stats.get("rows", 0), len(previous or []), stats.get("units", False), stats.get("recent", False))
+    logger.info("web lookup source=sellersprite kind=%s result=unmatched rows=%s matched_rows=%s units=%s recent=%s identified=%s",
+                kind, stats.get("rows", 0), len(previous or []), stats.get("units", False), stats.get("recent", False),
+                stats.get("identified", 0))
     if previous and stats.get("units"):
         if not stats["recent"]:
             raise ReadUnavailable(409, "已找到商品，但未能确认卖家精灵的统计周期为最近 30 天。已保留登录", "period")
         raise ReadUnavailable(409, "已找到商品，但没有可核实的子体销量。已保留登录，未采用父体销量或销售额", "units")
     if stats.get("rows") and not previous:
+        if kind == "asin" and stats.get("parent"):
+            raise ReadUnavailable(409, "卖家精灵在父体栏显示了这个 ASIN。请用具体颜色或规格的子体 ASIN 查销量", "parent")
         field = "子体 ASIN" if kind == "asin" else "完整关键词"
         raise ReadUnavailable(409, f"卖家精灵返回了结果，但没有匹配当前站点和{field}的记录。请核对查询条件", "identity")
     field = "ASIN 和月销量" if kind == "asin" else "完整关键词和月搜索量"

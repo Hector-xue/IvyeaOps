@@ -594,6 +594,12 @@ def test_warehouse_page(page,width):
     page.wait("document.querySelector('.gw-result')?.innerText.includes('已查询并入库')")
     page.wait("document.querySelector('.gw-result').getBoundingClientRect().bottom<=innerHeight+1")
     page.capture("show-result-"+str(width),".gw-result")
+    enter(page,".gw-input","B0DEMO0800")
+    page.click(".gw-fetch")
+    page.wait("document.querySelector('.gw-result .gw-metric dd')?.innerText==='至少 8,000 件'")
+    assert page.js("document.querySelector('.gw-result .gw-metric dt').innerText.includes('子体购买量')")
+    assert page.js("document.querySelector('.gw-result').innerText.includes('近 30 天子体购买量下限')")
+    page.capture("minimum-"+str(width), ".gw-result")
     assert not page.errors,page.errors
 
 

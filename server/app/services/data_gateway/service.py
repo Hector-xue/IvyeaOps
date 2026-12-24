@@ -87,6 +87,9 @@ def _metric(v):
 
 def project(name, data):
     if name == "monthly_sales":
+        if (data.get("data_source") == "web:sellersprite" and data.get("est_sales") is None
+                and data.get("est_sales_min") is not None):
+            return {"asin": data["asin"], "monthly_sales_min": _metric(data["est_sales_min"])}
         return {"asin": data["asin"], "monthly_sales": _metric(data.get("est_sales"))}
     if name == "search_volume":
         detail = data.get("detail")
@@ -206,7 +209,8 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
         "capability": name,
         "site": site,
         "query": query,
-        "definition": spec.definition,
+        "definition": ("卖家精灵显示的近 30 天子体购买量下限" if chosen == "web:sellersprite"
+                       and isinstance(data, dict) and "monthly_sales_min" in data else spec.definition),
         "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
         "ttl_days": days,
         "cached": cached,

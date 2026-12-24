@@ -131,11 +131,14 @@ export function mockGateway(full: string, body: any, params: any, method:string)
       fresh:true,fetched_at:stamp});
     if (provider) {provider.monthly++;provider.attempts++;provider.today++;}
   }
-  const data = c.key==="lingxing_item"?{asin:params.asin,shop:params.shop,msku:"BAG-01",fba_available:0,units_30d:13,price:19.99}:
+  const data = source==="web:sellersprite" && c.key==="monthly_sales" && params.asin==="B0DEMO0800" ?
+    {asin:params.asin,monthly_sales_min:8000}:
+    c.key==="lingxing_item"?{asin:params.asin,shop:params.shop,msku:"BAG-01",fba_available:0,units_30d:13,price:19.99}:
     c.key==="home_asin_pulse"?{asin:params.asin,title:"Travel Bag",est_sales:1234}:
     c.key==="home_keyword_pulse"?{keyword:params.keyword,detail:{searchVolume:7654},trend:null}:
     c.kind==="asin"?{asin:params.asin,monthly_sales:1234}:{keyword:params.keyword,search_volume:7654};
   if(source==="web:lingxing" && !cached)inventory.unshift({...data,site:params.site,fetched_at:stamp} as ShopProduct);
   return {source, source_name:name, channel:"snapshot", site:params.site,query:params[c.kind],capability:c.key,
-    definition:c.definition, ttl_days:c.days, fetched_at:stamp,cached, persisted:true, coalesced:false, warnings:[],data};
+    definition:"monthly_sales_min" in data?"卖家精灵显示的近 30 天子体购买量下限":c.definition,
+    ttl_days:c.days, fetched_at:stamp,cached, persisted:true, coalesced:false, warnings:[],data};
 }

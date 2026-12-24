@@ -92,19 +92,38 @@ def items(rows):
     return records
 
 
+def _same_page(left, right):
+    return left.replace("/#/", "/").rstrip("/") == right.replace("/#/", "/").rstrip("/")
+
+
+def _listing_button(page):
+    """有些销售菜单只有站内路由按钮。只允许唯一的导航项，排除链接、表单和表格里的同名操作。"""
+    names, _ = site_browser.TOOLS["lingxing"]["asin"]
+    match = re.compile(r"^\s*(?:" + names + r")\s*$", re.I)
+    options = page.locator(
+        'nav button:visible, [role=menu] [role=menuitem]:visible, [role=menubar] [role=menuitem]:visible'
+    ).filter(has_text=match)
+    if options.count() == 1 and options.evaluate(
+        """e => !e.closest('a,form,table,[role=grid],[role=table]') && !e.querySelector('a,button,input')
+             && !e.hasAttribute('form') && !e.hasAttribute('aria-haspopup')"""
+    ):
+        return options
+    return None
+
+
 def read_listing(session, check):
     from ivyea_agent.desk.member import browser, mapping
 
     saved = json.loads(session)
     target = saved["tools"]["asin"]
     if mapping.page_path("lingxing", target) != target or "listing" not in target.lower():
-        raise member.UnavailableGrid(409, "未找到领星商品列表，请使用查单品")
+        raise member.UnavailableGrid(409, "未找到领星商品列表，请使用查单品", "listing_path")
     with site_browser.window(LX, storage=saved["storage"]) as page:
         check()
         page.goto(target, wait_until="domcontentloaded", timeout=20000)
         started = time.monotonic()
         end = started + 14
-        checked_menu = False
+        hovered = followed = clicked = False
         previous = None
         while True:
             check()
@@ -114,40 +133,53 @@ def read_listing(session, check):
                 current = mapping.page_path("lingxing", page.url)
             except browser.Halt:
                 raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
-            on_listing = current.replace("/#/", "/") == target.replace("/#/", "/")
+            if clicked and re.fullmatch(r"https://erp\.lingxing\.com/erp/(?:[\w-]+/)*listing/?",
+                                        current.replace("/#/", "/"), re.I):
+                target = current
+                clicked = False
+            on_listing = _same_page(current, target)
             rows = web_tables.listing_rows(page, (*SHOP_COLUMNS, *SITE_COLUMNS), LIMIT) if on_listing else []
-            if not rows and not checked_menu and time.monotonic() - started >= 2 and site_browser.logged_in(page, "lingxing"):
-                # 部分部署恢复登录后先显示首页。只跟随当前账号实际显示的 Listing 菜单。
-                checked_menu = True
+            if not rows and not followed and time.monotonic() - started >= 2 and site_browser.logged_in(page, "lingxing"):
+                # 菜单可能晚于首页出现。只导航一次，目的地和当前页比较，不能和跳转前的入口比较。
                 address = site_browser.tool_link(page, "lingxing", "asin")
-                if not address:
-                    sales = page.get_by_text("销售", exact=True)
-                    if sales.count() == 1 and sales.is_visible():
-                        sales.hover(timeout=1800)
-                        page.wait_for_timeout(350)
-                        address = site_browser.tool_link(page, "lingxing", "asin")
-                if address == current:
-                    target = address
-                elif address and address != target:
+                if address and _same_page(address, current):
+                    target, followed = current, True
+                    continue
+                if address:
                     check()
-                    target = address
+                    target, followed = address, True
                     page.goto(target, wait_until="domcontentloaded", timeout=15000)
                     end = time.monotonic() + 14
                     previous = None
                     continue
+                if not hovered:
+                    sales = page.get_by_text("销售", exact=True)
+                    if sales.count() == 1 and sales.is_visible():
+                        sales.hover(timeout=1800)
+                        hovered = True
+                elif not on_listing and (button := _listing_button(page)) is not None:
+                    check()
+                    button.click(timeout=2500)
+                    followed = clicked = True
+                    end = time.monotonic() + 14
+                    previous = None
+                    continue
             if len(rows) > LIMIT:
-                raise member.UnavailableGrid(409, "本页超过 100 行，请缩小领星列表或直接查单品")
+                raise member.UnavailableGrid(409, "本页超过 100 行，请缩小领星列表或直接查单品", "listing_limit")
             if rows and rows == previous:
                 break
             if time.monotonic() >= end:
                 if not on_listing:
-                    raise member.UnavailableGrid(409, "领星没有打开商品列表，请确认本账号有销售下的 Listing 权限")
-                raise member.UnavailableGrid(409, "没有读到可核对的商品表格，可直接查单品")
+                    raise member.UnavailableGrid(409, "领星没有打开商品列表，请确认本账号有销售下的 Listing 权限",
+                                                 "listing_navigation")
+                raise member.UnavailableGrid(409, "已进入领星 Listing，未读到可核对的表格。请检查筛选条件和 ASIN 列",
+                                             "listing_table")
             previous = rows
             page.wait_for_timeout(420)
         records = items(rows)
         if not records:
-            raise member.UnavailableGrid(409, "请在领星 Listing 的列配置中显示店铺、国家、ASIN、MSKU，以及 FBA 可售、近 30 天销量或价格中的至少一列")
+            raise member.UnavailableGrid(409, "请在领星 Listing 的列配置中显示店铺、国家、ASIN、MSKU，以及 FBA 可售、近 30 天销量或价格中的至少一列",
+                                         "listing_fields")
         check()
         renewed = {**saved, "tools": {**saved["tools"], "asin": target},
                    "storage": site_browser.capture_session("lingxing", page)}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 # 固定列副本、隐藏行和虚拟列表中无法核对的行都不拼接。
 _GRID = r"""({allowed,keys,limit})=>{
@@ -85,41 +86,69 @@ def sprite_rows(page, kind, query, site, stats=None):
         recent = len(selected) == 1 and re.sub(r"\s+", "", selected[0]) in {"最近30天", "近30天"}
     if stats is not None:
         stats.update(rows=len(rows), units=units, recent=recent)
-    return sprite_matches(rows, kind, query, site, recent=recent)
+    return sprite_matches(rows, kind, query, site, recent=recent, stats=stats)
 
 
 def _first_metric(key, raw):
     lines = [s.strip() for s in raw.splitlines()]
     if key in _UNITS[1:]:
         # 第二行是金额。缺第一行、单位模糊、仅剩一个数字时都不能推断件数。
-        if len(lines) != 2 or not re.fullmatch(r"(?:[A-Z]{0,3}[$£€¥￥₹]|R\$)?\s*[\d,.]+|--?", lines[1]):
+        if len(lines) != 2 or not re.fullmatch(
+            r"(?:[A-Z]{0,3}[$£€¥￥₹])?\s*\d[\d,]*(?:\.\d+)?[KM]?\+?|--?|N/A", lines[1], re.I
+        ):
             return None
     elif len(lines) != 1 and not (
         len(lines) == 2 and key in (*_SALES, *_CHILD, *_VOLUME)
         and re.fullmatch(r"[+−-]?[\d,.]+%|--?", lines[1])
     ):
         return None
-    return lines[0] if re.fullmatch(r"\d+|\d{1,3}(?:,\d{3})+", lines[0]) else None
+    return lines[0]
 
 
-def sprite_matches(rows, kind, query, site, *, recent=False):
+def _minimum_units(value):
+    """卖家精灵子体购买量如 300+、8K+。只保留下限，绝不传给点估计字段。"""
+    if not value or len(value) > 22:
+        return None
+    hit = re.fullmatch(r"([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+(?:\.[0-9]+)?)\s*([KM]?)\s*\+", value.upper())
+    if not hit:
+        return None
+    n = Decimal(hit[1].replace(",", "")) * {"": 1, "K": 1000, "M": 1000000}[hit[2]]
+    return int(n) if 0 < n < 10**12 and n == int(n) else None
+
+
+def _product_ids(info):
+    # 详情列会在子 ASIN 后显示“畅销”，下一行另有父 ASIN。标签与标识可因折行分开。
+    text = re.sub(r"[\u200b\ufeff]", "", info)
+    text = re.sub(r"(ASIN[ \t]*[:：]?)\s*\n\s*", r"\1 ", text, flags=re.I)
+    for line in text.splitlines():
+        hit = re.fullmatch(r"(?:(父体?|子体?)?\s*ASIN\s*[:：]?\s*)?([A-Z0-9]{10})(?:\s*畅\s*销)?", line.strip(), re.I)
+        if hit:
+            yield (hit[1] or "").startswith("父"), hit[2].casefold()
+
+
+def sprite_matches(rows, kind, query, site, *, recent=False, stats=None):
     """商品信息里只认单独标出的 ASIN，销量与增长率同列时只认首行。"""
     from ivyea_agent.desk.member import mapping
 
     fields = mapping.SOURCES["sellersprite"][kind]
     sites = {s.casefold() for s in (site, mapping.DOMAINS[site], *mapping.SITES.get(site, ()))}
     matched = []
+    if stats is not None:
+        stats.update(parent=False, identified=0)
     for row in rows:
+        if any(row[k].casefold() not in sites for k in _MARKET if k in row):
+            continue
         ids = [row[k].casefold() for k in fields[kind] if k in row]
         if kind == "asin":
             for key in _INFO:
-                for line in row.get(key, "").splitlines():
-                    hit = re.fullmatch(r"(?:ASIN\s*[:：]?\s*)?([A-Z0-9]{10})", line.strip(), re.I)
-                    if hit:
-                        ids.append(hit[1].casefold())
+                for parent, asin in _product_ids(row.get(key, "")):
+                    if not parent:
+                        ids.append(asin)
+                    elif stats is not None and asin == query.casefold():
+                        stats["parent"] = True
+        if stats is not None and ids:
+            stats["identified"] += 1
         if not ids or set(ids) != {query.casefold()}:
-            continue
-        if any(row[k].casefold() not in sites for k in _MARKET if k in row):
             continue
         item = {k: v for k, v in row.items() if k not in _MARKET}
         item[kind] = query
@@ -131,7 +160,9 @@ def sprite_matches(rows, kind, query, site, *, recent=False):
                 item.pop(key, None)
             if len(names) == 1 and (names[0] not in _UNITS or recent):
                 value = _first_metric(names[0], row[names[0]])
-                if value is not None:
+                if names[0] in (*_UNITS, *_CHILD) and (minimum := _minimum_units(value)) is not None:
+                    item["est_sales_min"] = minimum
+                elif value is not None:
                     item["monthlySales"] = value
         elif any(k in row for k in _VOLUME):
             names = [k for k in (*fields["monthly_search_volume"], *_VOLUME) if k in row]

@@ -28,6 +28,7 @@ export function Result({data}:{data:GatewayResult}) {
   } : {})}).filter(([k,v])=>!["site","raw_report","data_source","error","marketplace"].includes(k)
       && (typeof v==="string" || typeof v==="number")).slice(0,20);
   const labels:Record<string,string> = {monthly_sales:"预估月销量",search_volume:"月搜索量",asin:"ASIN",title:"标题",brand:"品牌",
+    monthly_sales_min:"近 30 天子体购买量",est_sales_min:"近 30 天子体购买量",
     est_sales:"预估月销量",price:"价格（站点货币）",keyword:"关键词",bsr:"BSR",rating:"评分",review_count:"评论数",
     shop:"店铺",msku:"商家 SKU",units_30d:"近 30 天销量",fba_available:"FBA 可售库存"};
   const until = new Date(Date.parse(data.fetched_at) + data.ttl_days*86400000);
@@ -39,8 +40,9 @@ export function Result({data}:{data:GatewayResult}) {
     <div><b>{data.cached ? "本次没有联系外部来源" : data.coalesced ? "本次与相同请求共用一次查询" : data.definition}</b>
       {data.cached && <p className="cmx-sub">{data.definition}</p>}</div>
     {view.length>0 && <dl className="cmx-kv">{view.map(([k,v])=><div key={k}
-      className={["monthly_sales","est_sales","search_volume","units_30d","fba_available"].includes(k)?"gw-metric":undefined}>
-      <dt>{labels[k] || k}</dt><dd>{String(v)}</dd></div>)}</dl>}
+      className={["monthly_sales","est_sales","monthly_sales_min","est_sales_min","search_volume","units_30d","fba_available"].includes(k)?"gw-metric":undefined}>
+      <dt>{labels[k] || k}</dt><dd>{(k==="monthly_sales_min" || k==="est_sales_min") && typeof v==="number"
+        ? "至少 "+v.toLocaleString("zh-CN")+" 件" : String(v)}</dd></div>)}</dl>}
     <small>采集于 {new Date(data.fetched_at).toLocaleString("zh-CN")} {data.persisted && <>· 此项可复用至 {until.toLocaleString("zh-CN")}</>}</small>
     {!data.persisted && <p className="cmx-warn">请检查返回是否完整、数据仓开关和磁盘空间。{data.source.startsWith("web:")?
       "再次查询可能会重新访问网站。":"再次查询可能消耗接口额度。"}</p>}

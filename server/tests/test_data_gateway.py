@@ -1,4 +1,4 @@
-"""数据网关、会员限额、按需读取与前台数据契约。测试仅访问临时库和模拟节点。"""
+"""数据网关、工作台访问上限、按需读取与前台数据契约。测试仅访问临时库和模拟节点。"""
 
 from __future__ import annotations
 
@@ -775,6 +775,9 @@ def test_login_socket_does_not_block_or_connect():
         # .invalid 没有对应服务器。只有本地拦截的连接能触发 open。
         page.wait_for_selector("body[data-routed=yes]")
         frame = site_browser.view(page, "web:lingxing", False, [])
+        if frame.get("pending"):
+            page.wait_for_timeout(300)
+            frame = site_browser.view(page, "web:lingxing", False, [])
         assert frame["image"] and not frame["ready"]
         page.set_content('<a href="/logout">退出登录</a>')
         assert site_browser.view(page, "web:lingxing", False, [])["ready"]
@@ -917,13 +920,16 @@ def test_unavailable_read_preserves_grant_and_can_retry_without_relogin(reason, 
     assert limited.value.status_code == 429 and len(calls) == 2
 
 
-def test_navigation_while_rendering_login_frame_does_not_replay_input(monkeypatch):
-    from playwright.sync_api import TimeoutError
+@pytest.mark.parametrize("capture_error", [False, True])
+def test_navigation_while_rendering_login_frame_does_not_replay_input(monkeypatch, capture_error):
+    from playwright.sync_api import Error, TimeoutError
     from app.services.data_gateway import site_browser
 
     actions = []
 
     def wait(**kw):
+        if capture_error:
+            raise Error("Page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot")
         raise TimeoutError("private-test")
 
     p = SimpleNamespace(is_closed=lambda: False, url=site_browser.LOGIN[WEB], screenshot=wait,
@@ -1006,28 +1012,34 @@ def test_web_tools_wait_for_account_then_read_compound_table():
 
 
 @pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
-def test_store_redirect_to_home_uses_only_verified_listing_link(monkeypatch):
+@pytest.mark.parametrize("mode", ["link", "same", "button"])
+def test_store_redirect_to_home_uses_only_verified_listing_link(monkeypatch, mode):
     from contextlib import contextmanager
     import json
     from urllib.parse import urlsplit
     from app.services.data_gateway import site_browser
 
     target = "https://erp.lingxing.com/erp/sc/listing"
-    actual = "https://erp.lingxing.com/erp/sales/listing"
+    actual = target if mode == "same" else "https://erp.lingxing.com/erp/sales/listing"
     visited = []
     launch = site_browser.window
 
     def respond(route):
         path = urlsplit(route.request.url).path
         visited.append(path)
-        if path == "/erp/sc/listing":
+        if path == "/erp/sc/listing" and len(visited) == 1:
             # SPA 用前端导航恢复到首页。HTTP 302 的后续请求不再触发 Playwright 路由。
             return route.fulfill(content_type="text/html", body="<script>location.replace('/erp/home')</script>")
         if path == "/erp/home":
-            body = """<nav><div>首页</div><div>销售</div><div>FBA</div><div>采购</div></nav>
+            body = """<nav><div>首页</div><div id="sales">销售</div><div>FBA</div><div>采购</div></nav>
                 <a href="https://example.invalid/listing">Listing</a>
-                <a href="/erp/sales/listing?temporary=private-test" hidden>Listing</a>
-                <a href="/erp/sales/edit">编辑</a>"""
+                <a href="/erp/sales/edit">编辑</a><button onclick="location.href='/edit'">Listing</button>"""
+            if mode == "button":
+                body += """<div role="menu" hidden><div role="menuitem"
+                    onclick="location.href='/erp/sales/listing?temporary=private-test'">Listing</div></div>
+                    <script>sales.onmouseenter=()=>setTimeout(()=>document.querySelector('[role=menu]').hidden=false,700)</script>"""
+            else:
+                body += f'<a href="{actual}?temporary=private-test" hidden>Listing</a>'
         else:
             body = """<table><tr><th>店铺</th><th>国家</th><th>ASIN</th><th>MSKU/FNSKU</th><th>价格</th></tr>
               <tr><td>Demo</td><td>美国</td><td>B0TEST0001</td><td>Demo-1<br>X0TEST0012</td><td>$19.90</td></tr>
@@ -1047,7 +1059,23 @@ def test_store_redirect_to_home_uses_only_verified_listing_link(monkeypatch):
     (rows, skipped), renewed = products.read_listing(session, lambda: None)
     assert rows == [{"asin":"B0TEST0001","site":"US","shop":"Demo","msku":"Demo-1","price":19.9}]
     assert skipped == 1 and json.loads(renewed)["tools"]["asin"] == actual
-    assert "private-test" not in renewed and visited == ["/erp/sc/listing", "/erp/home", "/erp/sales/listing"]
+    assert "private-test" not in renewed and visited == ["/erp/sc/listing", "/erp/home", urlsplit(actual).path]
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_listing_navigation_ignores_ambiguous_menus_and_actions():
+    from app.services.data_gateway import site_browser
+
+    with site_browser.window("web:lingxing") as p:
+        for html in (
+            '<nav><button>Listing</button><button>商品列表</button></nav>',
+            '<form><nav><button>Listing</button></nav></form>',
+            '<div role="menu"><a role="menuitem" href="https://example.invalid/">Listing</a></div>',
+            '<nav><button>编辑 Listing</button></nav>',
+            '<div role="menu"><button role="menuitem" hidden>Listing</button></div>',
+        ):
+            p.set_content(html)
+            assert products._listing_button(p) is None
 
 
 @pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
@@ -1232,3 +1260,75 @@ def test_sprite_current_headers_and_date_selector():
             <tr><td>desk lamp</td><td>2,345<br>15%</td></tr></table>""")
         rows = web_tables.sprite_rows(page, "keyword", "desk lamp", "US")
         assert mapping.match("sellersprite", "keyword", "desk lamp", "US", rows) == {"monthly_search_volume":2345}
+
+
+@pytest.mark.parametrize("shown,amount,minimum", [
+    ("8K+", "$82K+", 8000), ("1.5K+", "€15K+", 1500), ("300+", "$11K+", 300),
+    ("1,000+", "$20,000+", 1000), ("N/A", "$12K+", None), ("8K", "$82K+", None),
+    ("$8K+", "$82K+", None), ("8K+", "18%", None), ("8K+", "", None), ("0+", "N/A", None),
+])
+def test_sprite_badge_and_parent_id_with_lower_bound(shown, amount, minimum):
+    from app.services.data_gateway import web_tables
+
+    row = {"产品信息": "Demo\nASIN: " + ASIN + " 畅 销\n父ASIN：B0TEST0002\n品牌: Demo",
+           "子体销量/子体销售额": f"{shown}\n{amount}", "月销量": "98765"}
+    item, = web_tables.sprite_matches([row], "asin", ASIN, "US", recent=True)
+    assert item.get("est_sales_min") == minimum
+    assert not web_tables.sprite_matches([row], "asin", "B0TEST0002", "US", recent=True)
+    assert not web_tables.sprite_matches([row], "asin", ASIN, "US")[0].get("est_sales_min")
+
+
+@pytest.mark.parametrize("label", ["父ASIN：", "父体 ASIN", "父 ASIN: "])
+def test_wrapped_parent_id_never_identifies_child(label):
+    from app.services.data_gateway import web_tables
+
+    row = {"产品信息": f"Demo\n{label}\n{ASIN}", "子体销量": "123"}
+    stats = {}
+    assert not web_tables.sprite_matches([row], "asin", ASIN, "US", recent=True, stats=stats)
+    assert stats == {"parent": True, "identified": 0}
+    row["产品信息"] = "子 ASIN:\nB0TEST0002 畅销\n" + row["产品信息"]
+    assert not web_tables.sprite_matches([row], "asin", ASIN, "US", recent=True, stats=stats)
+    assert stats == {"parent": True, "identified": 1}
+    assert web_tables.sprite_matches([row], "asin", "B0TEST0002", "US", recent=True)[0]["monthlySales"] == "123"
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_sprite_minimum_reaches_warehouse_and_stays_separate_from_estimate(monkeypatch):
+    from contextlib import contextmanager
+    import json
+    from app.services.data_gateway import site_browser
+
+    launch = site_browser.window
+    visits = []
+
+    @contextmanager
+    def isolated(*args, **kwargs):
+        with launch(*args, **kwargs) as page:
+            visits.append(1)
+            page.route("**/*", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body="""
+              <select><option>US</option></select>
+              <div class="el-select date-select">最近30天<ul hidden>
+                <li class="el-select-dropdown__item selected">最近30天</li></ul></div>
+              <input placeholder="父(子)体ASIN或产品链接">
+              <button onclick="document.querySelector('tbody').hidden=false">立即查询</button>
+              <table><thead><tr><th>产品信息&nbsp; 数据解释</th><th>销量(父)<br>增长率</th>
+                <th>子体销量<br>子体销售额</th></tr></thead>
+                <tbody hidden>
+                <tr><td>Demo<br>ASIN: B0TEST0002<br>父ASIN：B0ABC01234</td><td>9,876</td><td>1K+<br>$9K+</td></tr>
+                <tr><td>Demo<br>ASIN: B0ABC01234<span>畅 销</span><br>父ASIN：B0TEST0003</td>
+                <td>9,876<br>12%</td><td>8K+<br>$82K+</td></tr>
+              </tbody></table>"""))
+            yield page
+
+    monkeypatch.setattr(site_browser, "window", isolated)
+    saved = {"tools":{"asin":"https://www.sellersprite.com/v3/competitor-lookup"},
+             "storage":{"cookies":[], "origins":[{"origin":"https://www.sellersprite.com",
+                         "localStorage":[{"name":"app","value":"sample"}]}]}}
+    member.connect_browser(WEB, json.dumps(saved), cap=1, actor="admin", on_demand=False, previous="")
+    response = asyncio.run(fetch())
+    assert response["data"] == {"asin": ASIN, "monthly_sales_min": 8000}
+    assert response["persisted"] and "下限" in response["definition"]
+    again = asyncio.run(fetch(source="stored"))
+    assert again["cached"] and again["data"] == response["data"]
+    card = asyncio.run(service.lookup("product_detail", source=WEB, asin=ASIN, cache_only=True))["data"]
+    assert card["est_sales_min"] == 8000 and card.get("est_sales") is None and len(visits) == 1
