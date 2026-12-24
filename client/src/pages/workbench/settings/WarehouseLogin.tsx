@@ -114,6 +114,7 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
   const [cap,setCap]=useState(String(row.cap));
   const [demand,setDemand]=useState(row.on_demand);
   const [attempt,retry]=useState(0);
+  const [resuming,setResuming]=useState(false);
   const queue=useRef<LoginEvent[]>([]);
   const pump=useRef<()=>void>();
   const finished=useRef(false);
@@ -124,7 +125,7 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
     let alive=true,id="",waiting=false;
     let timer=0, missed=0;
     queue.current=[];
-    setError(""); setFrame(undefined);
+    setError(""); setFrame(undefined);setResuming(false);
     async function poll(){
       if(!alive||waiting)return;
       clearTimeout(timer);waiting=true;
@@ -141,7 +142,6 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
         if(data.pending||data.ready)queue.current=[];
         setFrame(data);
         if(!data.ready)timer=window.setTimeout(poll,queue.current.length?20:data.native?900:680);
-        else pump.current=undefined;
       } catch(e){
         if(!alive)return;
         const status=(e as {response?:{status?:number}})?.response?.status;
@@ -171,8 +171,19 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
     setBusy(true);
     try {
       const grant=await websiteLogin(row.source,{id:frame.id,action:"approve",cap:+cap,on_demand:demand,approved:true});
+      if(!grant.revision)throw new Error("未能确认授权。");
       finished.current=true;await onSave(row.source,true,grant.revision);close();
-    } catch(e){setError(errText(e,"未能保存授权。"));setFrame(undefined);}
+    } catch(e){
+      const response=(e as {response?:{status?:number;data?:{resume?:boolean}}})?.response;
+      if(!finished.current && response?.status===409 && response.data?.resume===true && pump.current){
+        queue.current=[];
+        setResuming(true);
+        setFrame({...frame,ready:false,pending:true,image:undefined});
+        pump.current();
+        return;
+      }
+      setError(errText(e,"未能保存授权。"));setFrame(undefined);
+    }
     finally {setBusy(false);}
   }
   return createPortal(<AppDialog title={(frame?.ready?"授权":"登录")+name} onClose={cancel} dismissible={!busy} fitKeyboard
@@ -182,7 +193,7 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
         <button className="dsx-btn" onClick={()=>retry(n=>n+1)}>重新登录</button></> :
       !frame ? <p role="status">正在打开{name}登录页…</p> :
       frame.ready ? <>
-        <div className="cmx-row"><CheckCircle size={18}/><h3>网站登录成功</h3></div>
+        <div className="cmx-row"><CheckCircle size={18}/><h3>{resuming?"已确认登录，请再次授权":"网站登录成功"}</h3></div>
         <p>允许工作台管理员用这个账号{store?"查店铺商品和库存":"查商品和关键词"}。登录状态加密保存在工作台，可随时断开。</p>
         <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行，计 1 次。":store?"仅在你手动查询时访问网站。":"缺少记录时才访问网站。"}每天最多 {cap || "—"} 次，可能消耗会员额度。</p>
         <details><summary>调整使用范围</summary>
@@ -194,14 +205,15 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
         <div className="cmx-row"><button type="button" className="dsx-btn" onClick={cancel} disabled={busy}>取消</button>
           <button className="dsx-btn primary gw-approve" type="button" disabled={busy||+cap<1||+cap>40} onClick={()=>void grant()}>
             {busy?"连接中…":readListing?"同意授权并读取":"同意授权"}</button></div>
-      </> : frame.pending ? <p role="status">正在刷新{name}登录页，请稍候。无需重复提交。</p> :
+      </> : frame.pending ? <p role="status">{resuming?"正在原窗口核对登录状态，请稍候。":
+        "正在刷新"+name+"登录页，请稍候。无需重复提交。"}</p> :
       frame.native ? <p role="status">请在新打开的 {frame.domain} 窗口登录。完成后回到这里确认授权，请先保留登录窗口。</p> :
       <>
         <p><b>{frame.domain}</b> · 输入会经过工作台服务器，请只在信任的工作台上登录。</p>
         {frame.image && <LoginScreen frame={frame} push={ev=>{const events=queue.current;
           if(ev[0]==="move" && events.length>=12 && events.at(-1)?.[0]==="move")events.pop();
           events.push(ev);pump.current?.();}}/>}
-        <small>请在网站内完成登录和验证。窗口保留 5 分钟。</small>
+        <small>{resuming?"已保留原窗口，请按网站提示继续验证。":"请在网站内完成登录和验证。窗口保留 5 分钟。"}</small>
       </>}
     </div>
   </AppDialog>,document.body);

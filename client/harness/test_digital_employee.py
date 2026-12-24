@@ -1053,3 +1053,38 @@ def test_website_login_navigation_refresh_without_duplicate_cancel(page, width):
     assert page.js("window.__logins.filter(a=>a==='start').length===1 && window.__logins.filter(a=>a==='cancel').length===1")
     assert page.js("!window.__logins.includes('approve') && !window.__gateway && document.querySelector('.gw-input').value==='B0TESTA123'")
     assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width", [320, 390, 1440])
+def test_website_login_approve_resumes_same_window(page, width):
+    page.goto("/store", width, "&gw=new")
+    page.wait("document.querySelector('.stp-login')")
+    page.js("""window.__screenStub=body=>{
+        if(body.action==='approve'){
+            window.__resume=true;
+            throw Object.assign(new Error('waiting'),{isAxiosError:true,response:{status:409,data:{resume:true}}});
+        }
+        if(body.action==='view' && window.__resume){
+            if(body.id!=='sample' || body.events.length)throw new Error('wrong window or replay');
+            if(window.__confirmed)window.__screenStub=undefined;
+            return {native:false,domain:'example.test',id:'sample',ready:!!window.__confirmed};
+        }
+        return {native:false,domain:'example.test',id:'sample',ready:body.action==='view'};
+    }""")
+    page.click(".stp-login")
+    page.wait("document.querySelector('.gw-approve')")
+    page.click(".gw-login details summary")
+    enter(page, ".gw-login details input", "7")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.gw-login small')?.textContent.includes('已保留原窗口')")
+    assert page.js("!window.__shopReads && !document.querySelector('.gw-approve')")
+    page.js("window.__confirmed=true")
+    page.wait("document.querySelector('.gw-login h3')?.textContent.includes('再次授权')")
+    page.capture("resume-login-"+str(width),".gw-login")
+    assert page.js("!window.__shopReads && document.querySelector('.gw-login details input').value==='7'")
+    assert page.js("window.__logins.filter(a=>a==='approve').length===1")
+    page.click(".gw-approve")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("window.__shopReads.length===1 && window.__logins.filter(a=>a==='start').length===1")
+    assert page.js("window.__logins.filter(a=>a==='approve').length===2 && !window.__logins.includes('cancel')")
+    assert not page.errors, page.errors

@@ -119,6 +119,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0099](./0099-product-entry-and-theme-menus.md) | 新品上市从商品开始与表单主题菜单 | 2026-12-23 |
 | [0100](./0100-store-login-and-discussions.md) | 我的店铺复用领星网页授权与群聊回看 | 2026-12-23 |
 | [0101](./0101-browser-login-and-query-recovery.md) | 网页登录恢复与查询失败后的授权处理 | 2026-12-23 |
+| [0102](./0102-keep-login-window-and-check-child-units.md) | 授权复核保留原窗口，查竞品核对子体销量和周期 | 2026-12-24 |
 
 ## 模板
 

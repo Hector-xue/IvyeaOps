@@ -20,7 +20,9 @@ _GRID = r"""({allowed,keys,limit})=>{
     }
     const heads=[...head.querySelectorAll('thead th,th[scope=col],[role=columnheader],tr:first-child>th')]
       .filter(e=>visible(e)&&!e.matches('.gutter,.col--gutter,.ant-table-cell-scrollbar'))
-      .map(e=>text(e).replace(/\s*\/\s*/g,'/').replace(/\s*\n\s*/g,'/').replace(/(?<=[\u4e00-\u9fffA-Z0-9]) +(?=[\u4e00-\u9fff0-9])/g,''));
+      .map(e=>text(e).replace(/^(产品信息|关键词)[\s/]*数据解释$/,'$1')
+        .replace(/\s*\/\s*/g,'/').replace(/\s*\n\s*/g,'/')
+        .replace(/(?<=[\u4e00-\u9fffA-Z0-9])[\u00a0 ]+(?=[\u4e00-\u9fff0-9])/g,''));
     if(!heads.some(h=>keys.includes(h)) || heads.length>100 || heads.some((h,i)=>allowed.includes(h)&&heads.indexOf(h)!==i))continue;
     const fields=heads.map((h,i)=>allowed.includes(h)?i:-1).filter(i=>i>=0);
     for (const row of table.querySelectorAll('tr,[role=row]')) {
@@ -57,24 +59,50 @@ def listing_rows(page, labels, limit):
 _INFO = ("产品信息", "商品信息", "Product Information", "Product Info")
 _SALES = ("月销量/增长率", "月销量/增长数/增长率", "Monthly Sales/Growth Rate")
 _CHILD = ("子体月销量", "子体月销量/增长率", "Child Monthly Sales")
+_UNITS = ("子体销量", "子体销量/子体销售额", "子体销量子体销售额")
+_VOLUME = ("月搜索量/增长率", "月搜索量增长率")
 _MARKET = ("站点", "市场", "国家", "marketplace", "countryCode", "site")
 
 
-def sprite_rows(page, kind, query, site):
+def sprite_rows(page, kind, query, site, stats=None):
     from ivyea_agent.desk.member import mapping
 
     keys = list(mapping.SOURCES["sellersprite"][kind][kind])
     allowed = _columns("sellersprite", kind) + list(_MARKET)
     if kind == "asin":
         keys.extend(_INFO)
-        allowed.extend((*_INFO, *_SALES, *_CHILD))
+        allowed.extend((*_INFO, *_SALES, *_CHILD, *_UNITS))
+    else:
+        allowed.extend(_VOLUME)
     rows = page.evaluate(_GRID, {"allowed": allowed, "keys": keys, "limit": 120})
     if len(rows) > 120:
         return []
-    return sprite_matches(rows, kind, query, site)
+    # 当前查竞品表头没有写周期，必须另外确认筛选器。不能把历史月份当作最近 30 天。
+    units = any(any(k in row for k in _UNITS) for row in rows)
+    recent = False
+    if units:
+        selected = page.locator(".el-select.date-select:visible .el-select-dropdown__item.selected").all_text_contents()
+        recent = len(selected) == 1 and re.sub(r"\s+", "", selected[0]) in {"最近30天", "近30天"}
+    if stats is not None:
+        stats.update(rows=len(rows), units=units, recent=recent)
+    return sprite_matches(rows, kind, query, site, recent=recent)
 
 
-def sprite_matches(rows, kind, query, site):
+def _first_metric(key, raw):
+    lines = [s.strip() for s in raw.splitlines()]
+    if key in _UNITS[1:]:
+        # 第二行是金额。缺第一行、单位模糊、仅剩一个数字时都不能推断件数。
+        if len(lines) != 2 or not re.fullmatch(r"(?:[A-Z]{0,3}[$£€¥￥₹]|R\$)?\s*[\d,.]+|--?", lines[1]):
+            return None
+    elif len(lines) != 1 and not (
+        len(lines) == 2 and key in (*_SALES, *_CHILD, *_VOLUME)
+        and re.fullmatch(r"[+−-]?[\d,.]+%|--?", lines[1])
+    ):
+        return None
+    return lines[0] if re.fullmatch(r"\d+|\d{1,3}(?:,\d{3})+", lines[0]) else None
+
+
+def sprite_matches(rows, kind, query, site, *, recent=False):
     """商品信息里只认单独标出的 ASIN，销量与增长率同列时只认首行。"""
     from ivyea_agent.desk.member import mapping
 
@@ -97,13 +125,21 @@ def sprite_matches(rows, kind, query, site):
         item[kind] = query
         if kind == "asin":
             # 子体列缺失数值时，不能拿整组销量替代。
-            names = [k for k in _CHILD if k in row] or [k for k in (*fields["est_sales"], *_SALES) if k in row]
+            names = [k for k in (*_CHILD, *_UNITS) if k in row] or [
+                k for k in (*fields["est_sales"], *_SALES) if k in row]
             for key in fields["est_sales"]:
                 item.pop(key, None)
+            if len(names) == 1 and (names[0] not in _UNITS or recent):
+                value = _first_metric(names[0], row[names[0]])
+                if value is not None:
+                    item["monthlySales"] = value
+        elif any(k in row for k in _VOLUME):
+            names = [k for k in (*fields["monthly_search_volume"], *_VOLUME) if k in row]
+            for key in fields["monthly_search_volume"]:
+                item.pop(key, None)
             if len(names) == 1:
-                value = row[names[0]].splitlines()
-                if value and (len(value) == 1 or names[0] in (*_SALES, *_CHILD) and len(value) == 2
-                              and re.fullmatch(r"[+−-]?[\d,.]+%|--?", value[1].strip())):
-                    item["monthlySales"] = value[0].strip()
+                value = _first_metric(names[0], row[names[0]])
+                if value is not None:
+                    item["monthlySearchVolume"] = value
         matched.append(item)
     return matched

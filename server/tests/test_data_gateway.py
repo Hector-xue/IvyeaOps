@@ -1082,3 +1082,150 @@ def test_web_sprite_keyword_waits_for_button_and_checks_signed_out_response():
         with pytest.raises(browser.Halt, match="登录失效"):
             query()
         assert len(hits) == 2
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_erp_approve_keeps_the_same_window_until_confirmed(monkeypatch, http):
+    from contextlib import contextmanager
+    from app.services.data_gateway import signin, site_browser, state
+
+    launch = site_browser.window
+    opens = []
+
+    @contextmanager
+    def isolated(*args, **kwargs):
+        with launch(*args, **kwargs) as p:
+            opens.append(1)
+            p.route("**/*", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body="""
+              <script>history.replaceState({},'', '/erp/home?next=/login');</script>
+              <div class="ak-sidebar-item">销售</div><div class="ak-sidebar-item">采购</div>
+              <button style="position:absolute;left:0;top:0;width:120px;height:48px"
+                onclick="localStorage.setItem('app','demo');document.querySelector('aside').remove()">完成验证</button>
+              """))
+            yield p
+
+    original = site_browser.authorize
+    checks = []
+
+    def verify(p, source):
+        checks.append(1)
+        if len(checks) == 1:
+            p.evaluate("""document.body.insertAdjacentHTML('beforeend','<aside>安全验证</aside>')""")
+        return original(p, source)
+
+    monkeypatch.setattr(site_browser, "window", isolated)
+    monkeypatch.setattr(site_browser, "authorize", verify)
+
+    def send(action, **kw):
+        return http.post("/api/data-sources/members/web:lingxing/login",
+                         json={"action": action, **kw}, headers={"origin": "https://testserver"})
+
+    opened = send("start").json()
+    key = opened["id"]
+    try:
+        assert opened["ready"]
+        until = signin._active[key].until
+        resume = send("approve", id=key, approved=True)
+        assert resume.status_code == 409 and resume.json()["resume"] and "revision" not in resume.json()
+        assert "no-store" in resume.headers["cache-control"] and signin._active[key].until == until
+        assert send("approve", id=key, approved=True).status_code == 409 and len(checks) == 1
+        frame = send("view", id=key).json()
+        assert frame["id"] == key and not frame["ready"] and frame["image"]
+        assert send("view", id=key, events=[["click", [20, 20]]]).json()["ready"]
+        with state.db() as c:
+            assert not c.execute("SELECT 1 FROM browser_grants").fetchone()
+            assert not c.execute("SELECT 1 FROM dispatch").fetchone()
+        grant = send("approve", id=key, approved=True)
+        assert grant.json()["connected"] and grant.json()["revision"] == member.shop_status()["rev"]
+        assert len(opens) == 1 and len(checks) == 2
+    finally:
+        if key in signin._active:
+            send("cancel", id=key)
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_erp_auth_waits_for_navigation_and_storage_without_trusting_blank_home():
+    import json
+    from app.services.data_gateway import site_browser
+
+    source = "web:lingxing"
+    with site_browser.window(source) as p:
+        p.route("**/*", lambda r: r.fulfill(content_type="text/html; charset=utf-8",
+                                           body='<a href="/logout" hidden>退出登录</a>'))
+        p.goto("https://erp.lingxing.com/erp/home")
+        assert not site_browser.logged_in(p, "lingxing")
+        p.set_content("<div>首页 销售 FBA 仓库</div>")
+        with pytest.raises(site_browser.LoginPending) as err:
+            site_browser.authorize(p, source, timeout=0)
+        assert err.value.reason == "storage"
+        p.evaluate("""()=>{
+          document.body.innerHTML='';
+          setTimeout(()=>document.body.innerHTML='<div>首页 销售 FBA 仓库</div>',250);
+          setTimeout(()=>localStorage.setItem('app','example-only'),1150);
+        }""")
+        data = json.loads(site_browser.authorize(p, source))
+        assert data["storage"]["origins"][0]["localStorage"] == [{"name":"app","value":"example-only"}]
+        p.set_content('<div>首页 销售 FBA 仓库</div><input type="password">')
+        with pytest.raises(site_browser.LoginPending) as err:
+            site_browser.authorize(p, source)
+        assert err.value.reason == "form"
+        p.goto("https://example.invalid/erp/home")
+        with pytest.raises(ServiceError, match="离开原网站"):
+            site_browser.authorize(p, source)
+
+
+@pytest.mark.parametrize("first,amount,recent,expected", [
+    ("1,234", "$3,456.78", True, 1234), ("0", "0", True, 0), ("100", "€345", False, None),
+    ("--", "889", True, None), ("", "889", True, None), ("9%", "35", True, None),
+    ("900", "30%", True, None), ("345", "", True, None), ("345", "5\n10", True, None),
+])
+def test_sprite_child_units_require_recent_period_and_separate_amount(first, amount, recent, expected):
+    from ivyea_agent.desk.member import mapping
+    from app.services.data_gateway import web_tables
+
+    row = {"产品信息": "Demo\n" + ASIN, "月销量": "9999", "销量(父)/增长率": "9999\n30%",
+           "子体销量/子体销售额": f"{first}\n{amount}"}
+    rows = web_tables.sprite_matches([row], "asin", ASIN, "US", recent=recent)
+    item = mapping.match("sellersprite", "asin", ASIN, "US", rows)
+    assert (item or {}).get("est_sales") == expected
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_sprite_current_headers_and_date_selector():
+    from app.services.data_gateway import site_browser, web_query, web_tables
+    from ivyea_agent.desk.member import mapping
+
+    url = "https://www.sellersprite.com/v3/competitor-lookup"
+    with site_browser.window(WEB) as page:
+        page.route("**/*", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body="""
+          <select><option>US</option></select>
+          <div class="el-select date-select">最近30天
+            <ul hidden><li class="el-select-dropdown__item selected"><span> 最近30天 </span></li></ul>
+          </div>
+          <input placeholder="父(子)体ASIN或产品链接"><button id="submit">立即查询</button>
+          <div class="el-table"><div class="el-table__header-wrapper"><table><thead><tr>
+            <th class="table-info"><span>产品信息</span> &nbsp; <span> 数据解释 </span></th>
+            <th>销量(父)<br>增长率</th><th>销售额</th><th> 子体销量 <br> 子体销售额 </th>
+          </tr></thead></table></div><div class="el-table__body-wrapper"><table><tbody></tbody></table></div></div>
+          <script>
+            window.submits=0;
+            document.querySelector('#submit').onclick=()=>{
+              submits++;
+              fetch('/product/search');
+              setTimeout(()=>document.querySelector('tbody').innerHTML=
+                '<tr><td>Demo<br>B0ABC01234<br>DemoBrand</td><td>9,999<br>15%</td><td>$988,000</td><td>123<br>$5,699</td></tr>',800);
+            };
+          </script>"""))
+        page.route("**/product/search", lambda r: r.fulfill(json={
+            "data": [{"asin": ASIN, "site": "US", "monthlySales": 9999}]
+        }))
+        tool = site_browser._QueryPage(page, "US", "sellersprite", lambda: None)
+        result = web_query.sprite_lookup(tool, "asin", ASIN, "US", url, lambda: None)
+        assert result == ({"est_sales": 123}, "visible-grid") and page.evaluate("submits") == 1
+        page.evaluate("document.querySelector('.selected').innerText='2026-02'")
+        rows = web_tables.sprite_rows(page, "asin", ASIN, "US")
+        assert rows and not mapping.match("sellersprite", "asin", ASIN, "US", rows)
+        page.set_content("""<table><tr><th>关键词&nbsp; 数据解释</th><th>月搜索量<br>增长率</th></tr>
+            <tr><td>desk lamp</td><td>2,345<br>15%</td></tr></table>""")
+        rows = web_tables.sprite_rows(page, "keyword", "desk lamp", "US")
+        assert mapping.match("sellersprite", "keyword", "desk lamp", "US", rows) == {"monthly_search_volume":2345}

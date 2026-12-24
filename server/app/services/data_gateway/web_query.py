@@ -94,6 +94,7 @@ def sprite_lookup(page, kind, query, site, target, check):
     partial = None
     partial_channel = "page-json"
     previous = None
+    stats = {}
     origin = urlsplit(target).netloc
     metric = "est_sales" if kind == "asin" else "monthly_search_volume"
     while time.monotonic() < end:
@@ -106,6 +107,12 @@ def sprite_lookup(page, kind, query, site, target, check):
             rows = browser._result(pending.popleft(), "sellersprite", origin)
             if rows:
                 item = mapping.match("sellersprite", kind, query, site, rows)
+                # 查竞品首屏已经声明了父体与子体分栏。通用 monthlySales 没有区分，
+                # 即使先收到网页响应，也必须等本次查询的子体列渲染并确认周期。
+                if item and kind == "asin" and "est_sales" in item and page.locator(
+                    "th,[role=columnheader]"
+                ).filter(has_text=re.compile(r"子体(?:月)?销量|销量\s*[(（]父[)）]|Child Monthly Sales", re.I)).count():
+                    item.pop("est_sales")
                 if item:
                     candidates.append(item)
         if candidates:
@@ -116,7 +123,7 @@ def sprite_lookup(page, kind, query, site, target, check):
             if metric in partial:
                 _sprite_guard(page, target, site)
                 return partial, "page-json"
-        rows = web_tables.sprite_rows(page, kind, query, site)
+        rows = web_tables.sprite_rows(page, kind, query, site, stats)
         if rows and rows != before and rows == previous and not page.locator(".el-loading-mask:visible").count():
             if len(rows) != 1:
                 raise ReadUnavailable(409, "卖家精灵有多条匹配记录，请核对站点和查询条件", "ambiguous")
@@ -137,6 +144,14 @@ def sprite_lookup(page, kind, query, site, target, check):
     if partial:
         logger.info("web lookup source=sellersprite kind=%s result=partial channel=%s", kind, partial_channel)
         return partial, partial_channel
-    logger.info("web lookup source=sellersprite kind=%s result=unmatched matched_rows=%s", kind, len(previous or []))
+    logger.info("web lookup source=sellersprite kind=%s result=unmatched rows=%s matched_rows=%s units=%s recent=%s",
+                kind, stats.get("rows", 0), len(previous or []), stats.get("units", False), stats.get("recent", False))
+    if previous and stats.get("units"):
+        if not stats["recent"]:
+            raise ReadUnavailable(409, "已找到商品，但未能确认卖家精灵的统计周期为最近 30 天。已保留登录", "period")
+        raise ReadUnavailable(409, "已找到商品，但没有可核实的子体销量。已保留登录，未采用父体销量或销售额", "units")
+    if stats.get("rows") and not previous:
+        field = "子体 ASIN" if kind == "asin" else "完整关键词"
+        raise ReadUnavailable(409, f"卖家精灵返回了结果，但没有匹配当前站点和{field}的记录。请核对查询条件", "identity")
     field = "ASIN 和月销量" if kind == "asin" else "完整关键词和月搜索量"
     raise ReadUnavailable(409, f"卖家精灵未返回能核对的{field}。请检查站点、查询条件和会员权限")

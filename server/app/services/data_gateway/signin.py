@@ -88,26 +88,38 @@ class Login:
                 stage = "view"
                 while not self.closed.is_set() and time.monotonic() < self.until:
                     if payload.get("approve") is True:
-                        if not ready:
-                            raise ServiceError(409, "请先完成网站登录")
                         stage = "approve"
-                        session = site_browser.authorize(page, self.source)
-                        if self.closed.is_set() or time.monotonic() >= self.until:
-                            break
-                        revision = member.connect_browser(
-                            self.source, session, actor=self.actor, cap=payload["cap"],
-                            on_demand=payload["on_demand"], previous=self.previous,
-                        )
-                        future.set_result({"connected": True, "revision": revision})
-                        return
-                    result = site_browser.view(page, self.source, self.native, payload.get("events", []))
-                    pending = pending + 1 if result.get("pending") else 0
-                    if pending >= 4:
-                        raise ServiceError(504, "网站连续多次未能显示登录页面，请稍后重试")
-                    ready = result["ready"]
-                    if ready and self.native:
-                        site_browser.return_to_workbench(page)
-                    future.set_result({**result, "id": self.key})
+                        try:
+                            if not ready:
+                                raise site_browser.LoginPending("not_ready")
+                            session = site_browser.authorize(page, self.source)
+                        except site_browser.LoginPending as exc:
+                            # 保留原来的浏览器与过期时间。下一步只刷新画面，用户须再次确认。
+                            logger.info("web login source=%s stage=approve resume=%s", self.source, exc.reason)
+                            ready = False
+                            if self.native:
+                                site_browser.return_to_workbench(page, restore=True)
+                            future.set_result({"resume": True, "detail": exc.detail})
+                        else:
+                            if self.closed.is_set() or time.monotonic() >= self.until:
+                                break
+                            stage = "save"
+                            revision = member.connect_browser(
+                                self.source, session, actor=self.actor, cap=payload["cap"],
+                                on_demand=payload["on_demand"], previous=self.previous,
+                            )
+                            future.set_result({"connected": True, "revision": revision})
+                            return
+                    else:
+                        stage = "view"
+                        result = site_browser.view(page, self.source, self.native, payload.get("events", []))
+                        pending = pending + 1 if result.get("pending") else 0
+                        if pending >= 4:
+                            raise ServiceError(504, "网站连续多次未能显示登录页面，请稍后重试")
+                        ready = result["ready"]
+                        if ready and self.native:
+                            site_browser.return_to_workbench(page)
+                        future.set_result({**result, "id": self.key})
                     task = payload = result = None
                     task = self.queue.get(timeout=max(0, self.until - time.monotonic()))
                     if not task:

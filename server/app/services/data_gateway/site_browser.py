@@ -9,6 +9,7 @@ import shlex
 import shutil
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -35,6 +36,15 @@ _ASSETS = ("distributetop.com", "lingxingerp.com", "captcha.qcloud.com", "captch
            "hcaptcha.com", "challenges.cloudflare.com", "captcha-delivery.com", "amazonaws.com", "amazon.com",
            "jsdelivr.net", "sellersprite.cn", "h10.me", "fontawesome.com", "bootstrapcdn.com")
 _EXCLUDE = re.compile(r"password|passwd|pwd|remember|loginform|accountinfo|profile|history|analytics|formdata", re.I)
+
+
+class LoginPending(ServiceError):
+    """仅在当前登录窗口可继续时使用。不得将登录输入或页面文字带出窗口。"""
+
+    def __init__(self, reason):
+        detail = "网站尚未保留登录状态，请在网站完成验证。" if reason == "storage" else "网站还在确认登录状态，请在原窗口继续。"
+        super().__init__(409, detail)
+        self.reason = reason
 
 
 def _under(name, domain):
@@ -142,7 +152,7 @@ def capture_session(provider, page):
             if values:
                 origins.append({"origin": item["origin"], "localStorage": values})
     if not cookies and not origins:
-        raise ServiceError(409, "网站还没有保留登录状态，请在登录页完成验证")
+        raise LoginPending("storage")
     return {"cookies": cookies, "origins": origins}
 
 
@@ -179,14 +189,16 @@ def _tools(page, provider):
             for kind, (_, path) in TOOLS[provider].items()}
 
 
-def logged_in(page, provider):
+def _login_state(page, provider):
     """需要登录后独有的导航或账号菜单。空白页、登录表单和验证页不能作为依据。"""
     if page.is_closed() or not _url_allowed(provider, page.url):
-        return False
+        return "closed"
     if page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible').count():
-        return False
-    if re.search(r"/(login|signin|sign-in|register|verify)(?:[/?#]|$)", page.url, re.I):
-        return False
+        return "form"
+    address = urlsplit(page.url)
+    path = address.path + "/" + address.fragment.split("?", 1)[0].lstrip("/")
+    if re.search(r"/(login|signin|sign-in|register|verify)(?:/|$)", path, re.I):
+        return "login"
     markers = {
         "lingxing": "店铺管理|业务报表|订单管理|运营日志|我的店铺|销售看板|店铺授权|Listing|Store Management",
         "sellersprite": "会员中心|个人中心|我的套餐|我的账号|My Account|Member Center|User Center",
@@ -194,21 +206,31 @@ def logged_in(page, provider):
     }
     text = page.locator("body").inner_text(timeout=2000)
     if re.search(r"未登录|登录过期|账号异常|人机验证|安全验证|请先登录|verify you are human|sign in to continue", text, re.I):
-        return False
+        return "verification"
     if provider == "lingxing":
         # 登录后可能只有折叠的一级导航，销售菜单里的 Listing 要悬停才出现。
-        labels = {line.strip() for line in text.splitlines()}
+        labels = set(text.split())
         if {"首页", "销售"} <= labels and len(labels & {"FBA", "仓库", "采购", "统计", "产品"}) >= 2:
-            return True
+            return "ready"
+        # 小窗口会折叠菜单。必须同时是 ERP 业务路由和多个可见的后台导航项。
+        if (re.search(r"/erp/(?:home|[^/]+/listing)(?:/|$)", path, re.I)
+                and page.locator(".ak-sidebar-item:visible").count() >= 2):
+            return "ready"
     if provider == "sellersprite":
         account = page.locator("button.profile-trigger:visible")
         if account.count() == 1:
             label = account.inner_text().strip()
             if label and not re.search(r"登录|注册|login|sign[ -]?(?:in|up)|log in|guest|游客|加载", label, re.I):
-                return True
-    return bool(re.search(r"(?:^|\n)\s*(?:退出登录|退出登陆|Sign Out|Log Out|" + markers[provider] +
-                          r")\s*(?:\n|$)", text, re.I) or page.locator(
-        'a[href*="/logout" i],a[href*="/signout" i],[data-testid="user-menu"]:visible').count())
+                return "ready"
+    if re.search(r"(?:^|\n)\s*(?:退出登录|退出登陆|Sign Out|Log Out|" + markers[provider] +
+                 r")\s*(?:\n|$)", text, re.I) or page.locator(
+            'a[href*="/logout" i]:visible,a[href*="/signout" i]:visible,[data-testid="user-menu"]:visible').count():
+        return "ready"
+    return "navigation"
+
+
+def logged_in(page, provider):
+    return _login_state(page, provider) == "ready"
 
 
 def transient_error(exc):
@@ -269,23 +291,54 @@ def _view(page, source, native, events):
     return data
 
 
-def return_to_workbench(page):
-    """原生窗口登录成功后收起，确认授权时仍需要本次窗口里的登录态。"""
+def return_to_workbench(page, *, restore=False):
+    """原生窗口在确认前收起。网站需要本人继续操作时恢复原窗口。"""
     try:
         cdp = page.context.new_cdp_session(page)
         window_id = cdp.send("Browser.getWindowForTarget")["windowId"]
-        cdp.send("Browser.setWindowBounds", {"windowId": window_id, "bounds": {"windowState": "minimized"}})
+        state = "normal" if restore else "minimized"
+        cdp.send("Browser.setWindowBounds", {"windowId": window_id, "bounds": {"windowState": state}})
         cdp.detach()
+        if restore:
+            page.bring_to_front()
     except Exception:
         # 一些桌面环境不允许程序最小化窗口，用户仍可切回工作台。
         return
 
 
-def authorize(page, source):
+def authorize(page, source, *, timeout=6):
     provider = source.split(":")[1]
-    if not logged_in(page, provider):
-        raise ServiceError(409, "还没确认登录成功，请完成网站登录或安全验证")
-    return json.dumps({"storage": capture_session(provider, page), "tools": _tools(page, provider)}, ensure_ascii=False)
+    # 从出现菜单到完成路由和本地会话写入可能还有一次跳转。只等待当前页面，
+    # 不重放输入和确认，若回到登录表单或安全验证，立即交还原窗口。
+    deadline = time.monotonic() + timeout
+    while True:
+        if page.is_closed() or not _url_allowed(provider, page.url):
+            raise ServiceError(409, "登录窗口已关闭或已离开原网站，请重新登录")
+        try:
+            reason = _login_state(page, provider)
+            if reason == "ready":
+                url = page.url
+                page.wait_for_timeout(350)
+                reason = _login_state(page, provider)
+                if reason == "ready" and page.url == url:
+                    tools = _tools(page, provider)
+                    storage = capture_session(provider, page)
+                    reason = _login_state(page, provider)
+                    if reason == "ready" and page.url == url:
+                        return json.dumps({"storage": storage, "tools": tools}, ensure_ascii=False)
+                if reason == "ready":
+                    reason = "navigation"
+        except LoginPending as exc:
+            reason = exc.reason
+        except Exception as exc:
+            if not transient_error(exc) or page.is_closed():
+                raise
+            reason = "navigation"
+        if reason == "closed" or page.is_closed() or not _url_allowed(provider, page.url):
+            raise ServiceError(409, "登录窗口已关闭或已离开原网站，请重新登录")
+        if reason in {"form", "login", "verification"} or time.monotonic() >= deadline:
+            raise LoginPending(reason)
+        page.wait_for_timeout(300)
 
 
 # 卖家精灵把站点做成自绘下拉框。用同一控件里的两个站点确认用途，

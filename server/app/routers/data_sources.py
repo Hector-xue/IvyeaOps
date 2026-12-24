@@ -252,7 +252,11 @@ async def member_login(source: str, request: Request, response: Response, actor:
         payload = json.loads(raw)
     except (ValueError, RecursionError):
         raise ServiceError(422, "无效的登录操作") from None
-    return await asyncio.to_thread(signin.command, source, actor, origin, payload)
+    result = await asyncio.to_thread(signin.command, source, actor, origin, payload)
+    if result.get("resume"):
+        # 旧客户端也必须知道授权未完成，不能触发读取。
+        response.status_code = 409
+    return result
 
 
 @router.post("/data-sources/members/{source}")
