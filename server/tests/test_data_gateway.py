@@ -1686,3 +1686,82 @@ def test_verified_multi_page_report_with_tour():
         page.locator(".btn-next").evaluate("e=>e.disabled=true")
         with pytest.raises(ServiceError,match="下一页"):
             store_grid.read_pages(page,"settlement",lambda:None)
+
+
+def test_warehouse_store_projections_and_shared_refresh(http, monkeypatch):
+    from app.services.data_gateway import refresh, shop_reports
+    from app.services import store_insights_service as insights
+
+    def fail_api(*a, **kw):
+        pytest.fail("本机看板不得访问 OpenAPI")
+
+    monkeypatch.setattr(insights, "_stores", fail_api)
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    root = "/api/data-sources/lingxing-boards/"
+
+    def read(kind, **params):
+        result = http.get(root+kind, params=dict(revision=rev, **params))
+        assert result.status_code == 200 and result.headers["cache-control"] == "private, no-store"
+        return result.json()
+
+    def action(kind, cmd="ensure"):
+        return http.post("/api/data-sources/refresh", json={"scope": kind, "revision": rev, "action": cmd}).json()
+
+    assert not read("profit")["rows"]
+    assert refresh.get("settlement", "")["status"] == "idle"
+    queued = action("settlement")
+    assert queued["status"] == "queued" and action("settlement")["updated"] == queued["updated"]
+    job = refresh._claim(LX, time.time())
+    assert action("settlement")["status"] == "running"
+    row = {"店铺":"测试","站点":"US","ASIN":ASIN,"MSKU":"S-1","销售额":125,"毛利":25,
+           "广告费":-10,"广告销售额":50,"广告订单":2}
+    shop_reports.save(rev, "settlement", [row,{**row,"MSKU":"S-2"},{**row,"ASIN":"-","MSKU":"S-3"},
+                                         {**row,"站点":"CA","毛利":-1}],period=("2026-03-01","2026-03-07"))
+    refresh._record(job, "done", 1, 1, 0, "")
+    assert action("settlement")["status"] == "done"
+    profit = read("profit")
+    assert profit["days"] == 7 and profit["without_asin"] == 1 and profit["summary"] == {"asins": 2, "losing": 1, "stores": 2}
+    us = profit["rows"][1]
+    assert us["sales"] == 250 and us["tacos"] == .08 and us["margin"] == .2 and us["sid"] < 0
+    ads = read("ads")
+    assert len(ads["by_campaign"]) == 4 and ads["totals"]["spend"] is None
+    assert ads["report"] == "settlement" and ads["totals"]["clicks"] is None
+    single = read("ads",sid=us["sid"])
+    assert single["totals"]["spend"] == 30 and single["totals"]["acos"] == .2
+    shop_reports.save(rev, "campaign",[{"广告活动":"测试广告","花费":20,"销售额":50,"点击量":10}])
+    assert read("ads")["totals"]["cpc"] == 2
+    assert read("ads",report="settlement")["report"] == "settlement"
+    assert not read("promo")["items"]
+    shop_reports.save(rev, "promotion", [{"活动名称":"夏日","状态":"已结束","结束日期":"2026-05-05"}])
+    assert not read("promo")["items"]
+    item = read("promo",include_ended=True)["items"][0]
+    assert item["end_at"] is None and item["end_local"] == "2026-05-05"
+    shop_reports.save(rev,"fba",[{"仓库":"测试仓","MSKU":"Z","FBA可售":100,"在途":20,
+                                  "可售天数":20,"271-330天库龄":2,"331-365天库龄":4}])
+    stock = read("inventory",target_days=60,warn_days=25)["rows"][0]
+    assert stock["daily_sales"] == 5 and stock["restock"] == 180 and stock["age_181_365"] == 6
+    assert stock["status"] == "low" and stock["store"] == "测试仓" and stock["reserved"] is None
+    assert read("inventory",target_days=24)["rows"][0]["restock"] == 0
+    assert action("fba")["status"] == "idle"
+    with monkeypatch.context() as patch:
+        # 移动快照读取时间，不改变测试进程时钟。
+        get = cache.get
+
+        def yesterday(*args):
+            value, stamp = get(*args)
+            return value, stamp - 86401
+
+        patch.setattr(cache, "get", yesterday)
+        assert action("fba")["status"] == "queued"
+        failed = refresh._claim(LX, time.time())
+        refresh._record(failed, "failed", 1, 0, 1, "读取失败")
+        assert action("fba")["status"] == "failed"
+        assert read("inventory")["rows"][0]["restock"] == 180
+        assert action("fba", "run")["status"] == "queued"
+    assert action("listing")["status"] == "queued"
+    assert action("listing","stop")["status"] == "stopped" and action("listing")["status"] == "stopped"
+    assert action("listing","run")["status"] == "queued"
+    new = member.connect_browser(LX, "new", actor="admin", cap=None, on_demand=False, previous=rev)
+    for kind in ("profit","ads","promo","inventory"):
+        assert http.get(root+kind,params={"revision":rev}).status_code == 409
+    assert not http.get(root+"inventory",params={"revision":new}).json()["rows"]

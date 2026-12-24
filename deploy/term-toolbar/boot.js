@@ -123,43 +123,63 @@
     return true;
   }
 
-  var lastTouchY = null;
+  var gesture = null;
+
   function handleScrollTouchStart(e) {
-    if (selectionMode || e.touches.length !== 1) {
-      lastTouchY = null;
-      return;
-    }
-    lastTouchY = e.touches[0].pageY;
+    gesture = null;
+    if (selectionMode || e.touches.length !== 1 || !e.target.closest) return;
+    var root = e.target.closest('.xterm');
+    if (!root) return;
+    var t = e.touches[0];
+    gesture = { root: root, x: t.clientX, y: t.clientY, pending: 0, locked: false };
   }
 
   function handleScrollTouchMove(e) {
-    if (selectionMode || e.touches.length !== 1 || lastTouchY === null) return;
-    var y = e.touches[0].pageY;
-    var deltaY = lastTouchY - y;
-    lastTouchY = y;
-    var viewport = findXtermViewport(e.target);
-    if (!viewport) return;
-    if (!scrollViewport(viewport, deltaY, e)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
+    if (selectionMode || e.touches.length !== 1) return handleScrollTouchEnd();
+    var g = gesture;
+    if (!g) return;
+    var t = e.touches[0];
+    var dy = g.y - t.clientY;
+    if (!g.locked && (Math.abs(dy) < 2 || Math.abs(dy) < Math.abs(g.x - t.clientX))) return;
+    g.locked = true;
+    g.y = t.clientY;
+    // Claim small moves too, before the browser cancels the rest of the gesture.
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+    var screen = g.root.querySelector('.xterm-screen');
+    if (!screen || !g.root.classList.contains('enable-mouse-events')) {
+      scrollViewport(g.root.querySelector('.xterm-viewport'), dy, e);
+      return;
+    }
+    // xterm knows the active mouse protocol and cell coordinates. Never send
+    // raw escape sequences to a shell, or convert a swipe to arrow keys.
+    g.pending += dy;
+    var lines = Math.trunc(g.pending / 16);
+    if (!lines) return;
+    g.pending -= lines * 16;
+    var bounds = screen.getBoundingClientRect();
+    for (var i = 0; i < Math.min(12, Math.abs(lines)); i++) {
+      screen.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true, cancelable: true, deltaMode: WheelEvent.DOM_DELTA_LINE,
+        deltaY: Math.sign(lines),
+        clientX: Math.max(bounds.left + 1, Math.min(bounds.right - 2, g.x)),
+        clientY: Math.max(bounds.top + 1, Math.min(bounds.bottom - 2, t.clientY))
+      }));
     }
   }
 
   function handleScrollTouchEnd() {
-    lastTouchY = null;
+    gesture = null;
   }
 
   function handleScrollWheel(e) {
-    if (selectionMode || e.deltaY === 0 || e.shiftKey) return;
+    if (selectionMode || !e.deltaY || e.shiftKey || e.ctrlKey) return;
+    if (!e.target.closest || e.target.closest('.enable-mouse-events')) return;
     var viewport = findXtermViewport(e.target);
-    if (!viewport) return;
     var deltaY = e.deltaY;
     if (e.deltaMode === WheelEvent.DOM_DELTA_LINE) deltaY *= 16;
     else if (e.deltaMode === WheelEvent.DOM_DELTA_PAGE) deltaY *= window.innerHeight;
-    if (!scrollViewport(viewport, deltaY, e)) {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-    }
+    scrollViewport(viewport, deltaY, e);
   }
 
   document.addEventListener('touchstart', handleScrollTouchStart, { capture: true, passive: true });

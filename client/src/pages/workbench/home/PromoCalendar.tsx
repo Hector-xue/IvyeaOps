@@ -1,5 +1,6 @@
+import { StoreRefresh, useStoreReads } from "./storeData";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { fetchPromotions, type PromoBoard, type PromoItem, type PromoKind } from "../../../api/cockpit";
+import { type PromoBoard, type PromoItem, type PromoKind } from "../../../api/cockpit";
 import { errText } from "../../../lib/errText";
 import LingXingGate from "./LingXingGate";
 import Icon from "../../../components/Icon";
@@ -52,6 +53,7 @@ function money(v: number | null, icon: string): string {
 
 function Countdown({ item, now }: { item: PromoItem; now: number }) {
   const target = item.phase === "upcoming" ? item.start_at : item.end_at;
+  if (!target && item.end_local) return <span className="pr-count unknown"><small>结束日期</small>{item.end_local}</span>;
   if (!target) return <span className="pr-count unknown"><small>时间未知</small></span>;
   const left = Math.floor((new Date(target).getTime() - now) / 1000);
   const level = urgency(left);
@@ -126,6 +128,7 @@ function PromoCard({ item, now }: { item: PromoItem; now: number }) {
 }
 
 export default function PromoCalendar() {
+  const {reads, warehouse} = useStoreReads();
   const [board, setBoard] = useState<PromoBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -134,16 +137,18 @@ export default function PromoCalendar() {
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<number | null>(null);
 
+  const sequence = useRef(0);
   const load = (force = false) => {
+    const ticket = ++sequence.current;
     setLoading(true);
     setError("");
-    fetchPromotions({ includeEnded, force })
-      .then(setBoard)
-      .catch(e => setError(errText(e, "加载失败")))
-      .finally(() => setLoading(false));
+    reads.fetchPromotions({ includeEnded, force })
+      .then(b=>{if(ticket===sequence.current)setBoard(b);})
+      .catch(e => {if (ticket===sequence.current) {setBoard(null);setError(errText(e, "加载失败"));}})
+      .finally(() => {if(ticket===sequence.current)setLoading(false);});
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [includeEnded]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [reads, includeEnded]);
 
   // 每秒推进一次"现在"，倒计时就动了。页面隐藏时浏览器会自动降频，不用特殊处理。
   useEffect(() => {
@@ -175,17 +180,17 @@ export default function PromoCalendar() {
         </div>
         <div className="dsx-toolbar-end">
           <label className="pr-ended"><Switch checked={includeEnded} onChange={setIncludeEnded} />含已结束</label>
-          <Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button>
+          <StoreRefresh><Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button></StoreRefresh>
         </div>
       </div>
 
-      {board && (
+      {board && (!warehouse || board.freshness.known) && (
         <StatGroup cols={5} items={[
-          { key: "24", label: "24 小时内结束", value: String(s?.ending_24h ?? 0), tone: s?.ending_24h ? "bad" : undefined },
-          { key: "72", label: "3 天内结束", value: String(s?.ending_72h ?? 0), tone: s?.ending_72h ? "warn" : undefined },
+          { key: "24", label: "24 小时内结束", value: warehouse?"—":String(s?.ending_24h ?? 0), tone: s?.ending_24h ? "bad" : undefined },
+          { key: "72", label: "3 天内结束", value: warehouse?"—":String(s?.ending_72h ?? 0), tone: s?.ending_72h ? "warn" : undefined },
           { key: "run", label: "进行中", value: String(s?.running ?? 0), tone: s?.running ? "good" : undefined },
           { key: "up", label: "未开始", value: String(s?.upcoming ?? 0), tone: s?.upcoming ? "info" : undefined },
-          { key: "risk", label: "预算快用完", value: String(s?.budget_risk ?? 0), hint: "已用掉预算的 80% 以上", tone: s?.budget_risk ? "warn" : undefined },
+          { key: "risk", label: "预算快用完", value: warehouse?"—":String(s?.budget_risk ?? 0), hint: "已用掉预算的 80% 以上", tone: s?.budget_risk ? "warn" : undefined },
         ]} />
       )}
 
@@ -193,14 +198,14 @@ export default function PromoCalendar() {
         <Notice tone={board.freshness.stale ? "warn" : "neutral"} icon={board.freshness.stale ? undefined : "schedule"}>{board.freshness.hint}</Notice>
       )}
 
-      <LingXingGate error={error} />
+      {warehouse ? error && <Notice tone="bad">{error}</Notice> : <LingXingGate error={error} />}
 
       {loading && !board && <Card><Skeleton rows={4} height={20} /></Card>}
 
-      {!loading && items.length === 0 && !error && (
+      {!loading && items.length === 0 && !error && (!warehouse || board?.freshness.known) && (
         <Card>
           <EmptyState icon="flag" title={kind === "all" ? "这段时间没有在跑的活动" : `没有在跑的${KIND_LABEL[kind as PromoKind]}`}
-            desc="促销数据由领星的「LINGXING 助手」浏览器插件同步。如果亚马逊后台确实有活动却没显示在这里，多半是助手没登录或已离线。" />
+            desc={warehouse?"查看全部类型，或打开「含已结束」。":"促销数据由领星的「LINGXING 助手」浏览器插件同步。如果亚马逊后台确实有活动却没显示在这里，多半是助手没登录或已离线。"} />
         </Card>
       )}
 

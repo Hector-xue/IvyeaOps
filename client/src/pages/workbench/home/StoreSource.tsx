@@ -3,11 +3,9 @@ import { Segmented } from "../../../components/ds";
 
 const storage = "ivyea-ops-store-source";
 export function preferredStoreSource(params: URLSearchParams) {
-  const tab = params.get("tab");
   if (params.has("panel")) return "api";
   const explicit = params.get("source");
   if (explicit === "api" || explicit === "web") return explicit;
-  if (params.has("seg") || tab==="suggest")return "api";
   try {
     const last = localStorage.getItem(storage);
     if (last === "api" || last === "web") return last;
@@ -28,9 +26,9 @@ export default function StoreSource({web = false}: {web?:boolean}) {
     ]} onChange={source=>{
       rememberStoreSource(source);
       if ((source==="web")!==web) {
-        const next=new URLSearchParams({source});
-        const tab=params.get("tab");
-        if(tab && ["ads","profit","inventory","promo","tickets"].includes(tab))next.set("tab",tab);
+        const next=new URLSearchParams(params);
+        next.delete("panel");
+        next.set("source",source);
         navigate("/store?"+next);
       }
     }}/>

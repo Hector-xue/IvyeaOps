@@ -2729,7 +2729,7 @@ export function installMockApi(): void {
     // 只看 url 会和别的板块撞名。
     const base = (config.baseURL || "/api").replace(/^\/api/, "");
     const full = base + (config.url || "");
-    if (full.startsWith("/lingxing/") || full.startsWith("/store/")) {
+    if (full.startsWith("/lingxing/") || full.startsWith("/store/") || /^\/cockpit\/(ads|promotions|status)/.test(full)) {
       ((window as any).__storeApis ??= []).push(full);
     }
     let body: any = {};
@@ -2739,7 +2739,7 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|members|refresh|lingxing-products|lingxing-reports|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : /^\/(data-sources\/(gateway|members|refresh|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }

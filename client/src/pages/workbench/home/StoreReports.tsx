@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowDown, ArrowUp, FileUp, RefreshCw } from "lucide-react";
-import { importReport, shopReport, type ShopProducts, type StoreReport, type StoreReportKind, type StoreRow } from "../../../api/dataSources";
-import { listTickets } from "../../../api/lingxing";
+import type { WarehouseContext } from "./lingxingContext";
+import { ArrowDown, ArrowUp, FileUp } from "lucide-react";
+import { importReport, shopReport, type StoreReport, type StoreReportKind, type StoreRow } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
 import FieldSelect from "../../../components/ds/FieldSelect";
-import { TicketStatus, TICKET_STATUS_ZH, fmtTs } from "../lingxingUi";
 import { advice, display, fields, inventory, labels, totals } from "./storeMetrics";
-import WarehouseRefresh from "./WarehouseRefresh";
 import "./store-reports.css";
 
 const title:Record<string,string>={ads:"商品广告表现",profit:"结算利润",promo:"已结算促销折扣",fba:"FBA 库存与补货",campaign:"广告活动明细",promotion:"促销活动明细"};
@@ -92,7 +89,8 @@ function ReportTable({report,view}:{report:StoreReport;view:string}) {
   </>;
 }
 
-function Report({view,kind,revision,builtin}:{view:string;kind:StoreReportKind;revision:string;builtin?:boolean}) {
+function Report({view,kind,warehouse}:{view:string;kind:StoreReportKind;warehouse:WarehouseContext}) {
+  const {revision,version,updated}=warehouse;
   const [data,setData]=useState<StoreReport>();
   const [busy,setBusy]=useState(false),[error,setError]=useState("");
   const seq=useRef(0);
@@ -102,16 +100,16 @@ function Report({view,kind,revision,builtin}:{view:string;kind:StoreReportKind;r
       const result=await shopReport(kind,revision);
       if(seq.current===n){setData(result);setError("");}
     }catch(e){if(seq.current===n){setData(undefined);setError(errText(e,"读取报表失败"));}}
-  },[kind,revision]);
+  },[kind,revision,version]);
   useEffect(()=>{void reload();return ()=>{seq.current++;};},[reload]);
   async function upload(file:File) {
     if(busy||kind==="settlement"||kind==="fba")return;
     seq.current++;setBusy(true);setError("");
-    try {await importReport(kind,revision,file);await reload();}
+    try {await importReport(kind,revision,file);updated();}
     catch(e){setError(errText(e,"导入失败，已保留原报表"));}
     finally {setBusy(false);}
   }
-  return <section className="stp-panel stp-tools srep" data-kind={kind}>
+  return <section className="stp-page stp-panel stp-tools srep" data-kind={kind}>
     <div className="stp-row">
       <div><h2>{title[view]}</h2><p>{hint[view]}</p></div>
       {(kind==="campaign"||kind==="promotion") && <label className="dsx-btn srep-file"><FileUp size={15}/>
@@ -119,48 +117,29 @@ function Report({view,kind,revision,builtin}:{view:string;kind:StoreReportKind;r
           const f=e.target.files?.[0];e.target.value="";if(f)void upload(f);
         }}/></label>}
     </div>
-    {kind==="settlement"||kind==="fba"?builtin?
-      <WarehouseRefresh scope={kind} reload={reload}/>:<p>请在本机数据仓直接登录领星，已配对电脑仍可查单品。</p>:
-      <small>CSV 或 XLSX · 最多 8 MB · 仅替换本账号上一次导入的同类明细</small>}
+    {(kind==="campaign"||kind==="promotion") && <small>CSV 或 XLSX · 最多 8 MB · 仅替换本账号上一次导入的同类明细</small>}
     {error && <div className="stp-error" role="alert">{error} <button className="dsx-btn sm" onClick={reload}>重读本机记录</button></div>}
     {!data && !error && <p role="status">正在读取本机报表…</p>}
-    {data?.fetched?<ReportTable report={data} view={view} key={data.fetched}/>:data && builtin && (kind==="settlement"||kind==="fba")?
-      <p>点击「刷新报表」读取领星网页。{kind==="settlement"?"广告、利润、促销共用这次读取。":"翻页期间可以切换页面，完成后自动保存。"}</p>:null}
+    {data?.fetched ? <ReportTable report={data} view={view} key={data.fetched}/> : null}
   </section>;
 }
 
-export default function StoreReports({tab,account}:{tab:string;account:ShopProducts["account"]}) {
-  const props={revision:account.rev,builtin:account.builtin};
-  return <>
-    <Report {...props} view={tab} kind={tab==="fba"?"fba":"settlement"}/>
-    {tab==="ads" && <Report {...props} view="campaign" kind="campaign"/>}
-    {tab==="promo" && <Report {...props} view="promotion" kind="promotion"/>}
-  </>;
+function Details({label,children,initial=false}:{label:string;children:React.ReactNode;initial?:boolean}) {
+  const [open,setOpen]=useState(initial);
+  return <details className="stp-drill" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>{label}</summary>
+    {open && children}
+  </details>;
 }
 
-type Ticket={id:string;status:string;updated_at:string;intent?:{op_label?:string;campaign_id?:string;keyword_text?:string;reason?:string}};
-export function StoreTickets({focus}:{focus:string}) {
-  const [tickets,setTickets]=useState<Ticket[]>([]);
-  const [error,setError]=useState(""),[busy,setBusy]=useState(false),[query,setQuery]=useState("");
-  async function read(){
-    setError("");setBusy(true);
-    try{setTickets(await listTickets<Ticket>());}
-    catch(e){setError(errText(e,"读取本机工单失败"));}
-    finally{setBusy(false);}
-  }
-  useEffect(()=>{void read();},[]);
-  const items=tickets.filter(t=>[t.id,t.intent?.op_label,t.intent?.campaign_id,t.intent?.keyword_text,TICKET_STATUS_ZH[t.status]]
-    .join(" ").toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>Number(b.id===focus)-Number(a.id===focus));
-  return <div className="stp-page"><section className="stp-panel stp-tools srep">
-    <div className="stp-row"><div><h2>本机工单</h2><p>查看工作台最近 50 张工单。审批与执行沿用原工单的授权设置。</p></div>
-      <button type="button" className="dsx-btn" disabled={busy} onClick={read}><RefreshCw size={15}/>刷新工单</button>
-    </div>
-    <input placeholder="按工单号、状态或广告活动查找" aria-label="筛选工单" value={query} onChange={e=>setQuery(e.target.value)}/>
-    {error && <div className="stp-error" role="alert">{error}</div>}
-    {!items.length && !error && <p className="stp-empty">{busy?"正在读取…":query?"没有匹配的工单":"本机暂无工单"}</p>}
-    {items.map(t=><details key={t.id} open={t.id===focus}><summary><TicketStatus s={t.status}/> {t.intent?.op_label||t.id} · {fmtTs(t.updated_at)}</summary>
-      <p>{[t.id,t.intent?.campaign_id&&"广告活动 "+t.intent.campaign_id,t.intent?.keyword_text,t.intent?.reason].filter(Boolean).join(" · ")}</p>
-      <Link to={"/store?source=api&tab=tickets&focus="+encodeURIComponent(t.id)}>打开原工单</Link>
-    </details>)}
-  </section></div>;
+// 保留导入、原始 MSKU 明细和单品查询作下钻，未展开时不重复请求整份报表。
+export default function StoreReports({tab,warehouse}:{tab:string;warehouse:WarehouseContext}) {
+  return <>
+    {tab==="fba" && <Details label="Listing · 商品与销量 / 查单品" initial={!warehouse.builtin || new URLSearchParams(window.location.search).get("view")==="listing"}>{warehouse.listing}</Details>}
+    {tab==="ads" && <Details label="导入广告活动明细"><Report view="campaign" kind="campaign" warehouse={warehouse}/></Details>}
+    {tab==="promo" && <Details label="导入促销活动明细"><Report view="promotion" kind="promotion" warehouse={warehouse}/></Details>}
+    <Details label={tab==="fba"?"FBA 仓库明细":tab==="promo"?"已结算促销折扣":"MSKU 结算明细"} initial={tab==="promo"}>
+      <Report view={tab} kind={tab==="fba"?"fba":"settlement"} warehouse={warehouse}/>
+    </Details>
+  </>;
 }

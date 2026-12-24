@@ -195,7 +195,7 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
       frame.ready ? <>
         <div className="cmx-row"><CheckCircle size={18}/><h3>{resuming?"已确认登录，请再次授权":"网站登录成功"}</h3></div>
         <p>允许工作台管理员用这个账号{store?"读取商品、FBA 库存、利润及广告与促销数据":"查商品和关键词"}。登录状态加密保存在工作台，可随时断开。</p>
-        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行。":store?"手动查询或开启每日刷新后才访问网站。":
+        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行。":store?"在「我的店铺」选择本机账号后，缺少或超过一天的报表会自动从网页补齐。每日定时刷新需另行开启。":
           <>缺少记录时才访问网站。{queryTerms(row.source)}。</>}同一网站依次查询，不设每日次数上限。</p>
         <details><summary>查询和刷新设置</summary>
           <small>工作台保留访问间隔，遇到网站验证时停止。复用本机记录不访问网站。</small>

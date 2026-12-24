@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock3, RefreshCw } from "lucide-react";
-import { loadRefresh, saveRefresh, type WebRefresh, type WebRefreshScope } from "../../../api/dataSources";
+import { ensureStoreReport, loadRefresh, saveRefresh, type WebRefresh, type WebRefreshScope } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
 import "./warehouse-refresh.css";
 
-export default function WarehouseRefresh({scope, site="", reload}:{
-  scope:WebRefreshScope;site?:string;reload?:()=>void;
+export default function WarehouseRefresh({scope, site="", reload, revision}:{
+  scope:WebRefreshScope;revision?:string;site?:string;reload?:()=>void;
 }) {
   const [value,setValue]=useState<WebRefresh>();
   const [open,setOpen]=useState(false);
@@ -30,10 +30,12 @@ export default function WarehouseRefresh({scope, site="", reload}:{
       const ticket=++seq.current;
       let delay=30000;
       try {
-        const r=await loadRefresh(scope,site);
+        const first=previous.current===undefined;
+        const r=revision && first ? await ensureStoreReport(scope,revision) : await loadRefresh(scope,site);
         if(disposed || ticket!==seq.current)return;
+        if(revision && r.rev!==revision){latest.current?.();return;}
         if(previous.current===undefined){setClock(r.clock);setQuery(r.query||"");}
-        else if(r.updated && previous.current!==r.updated && (r.done || r.status==="done"))latest.current?.();
+        else if(r.updated && previous.current!==r.updated && (r.done || r.status==="done" || (revision && r.status==="failed")))latest.current?.();
         previous.current=r.updated||0;
         setValue(r);setError("");
         if(r.status==="running"||r.status==="queued")delay=2500;
@@ -42,7 +44,7 @@ export default function WarehouseRefresh({scope, site="", reload}:{
     }
     if(!saving)void read();
     return ()=>{disposed=true; window.clearTimeout(timer);};
-  },[scope,site,saving]);
+  },[scope,site,saving,revision]);
 
   async function send(action:"run"|"enable"|"disable"|"stop") {
     if(!value || saving || value.scope!==scope || value.site!==site)return;
@@ -56,7 +58,7 @@ export default function WarehouseRefresh({scope, site="", reload}:{
     finally {setSaving(false);}
   }
 
-  return <section className="wref" aria-label={lingxing?"领星刷新":"卖家精灵刷新"}>
+  return <section className={revision?"wref wref-board":"wref"} aria-label={lingxing?"领星刷新":"卖家精灵刷新"}>
     <div className="wref-line">
       <span className="wref-source">{lingxing?labels[scope]:site+" 站 · "+labels[scope]}</span>
       {market && <input className="dsx-input wref-query" aria-label="品类词" placeholder="输入品类词，如 desk lamp"
@@ -64,13 +66,13 @@ export default function WarehouseRefresh({scope, site="", reload}:{
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing && query.trim())void send("run");}}/>}
       <span role="status" className="wref-status">
         {active?(value?.status==="queued"?"等待刷新":value?.detail||"正在刷新 "+((value?.done||0)+(value?.failed||0))+" / "+(value?.total||"…")):
-          value?.updated?<>{new Date(value.updated*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}
+          value?.updated && !(revision && value.status==="done")?<>{new Date(value.updated*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}
           {!lingxing && !market && " · 更新 "+(value.done||0)+" 条"}{!lingxing && !!value.failed && " · "+value.failed+" 条未完成"} {value.detail}</>:null}
       </span>
-      <button type="button" className="dsx-btn sm wref-clock" aria-expanded={open} disabled={saving||!value}
+      <button type="button" title={revision?labels[scope]+" · "+(value?.detail||"设置每天自动读取时间"):undefined} className="dsx-btn sm wref-clock" aria-expanded={open} disabled={saving||!value}
         onClick={()=>{setClock(value?.clock||"08:00");setOpen(!open);}}><Clock3 size={15}/>{value?.enabled?"每天 "+value.clock:"每日刷新"}</button>
-      {!listing && <button type="button" className="dsx-btn sm wref-run" disabled={saving||!value||(market&&!active&&!query.trim())}
-        onClick={()=>void send(active?"stop":"run")}><RefreshCw size={15}/>{active?"停止后续读取":report?"刷新报表":market?(value?.query===query.trim()?"刷新样本":"查询样本"):"全部刷新"}</button>}
+      {(!listing || (active && !!revision)) && <button type="button" className="dsx-btn sm wref-run" disabled={saving||!value||(market&&!active&&!query.trim())}
+        onClick={()=>void send(active?"stop":"run")}><RefreshCw size={15}/>{active?"停止后续读取":report?(revision?"刷新":"刷新报表"):market?(value?.query===query.trim()?"刷新样本":"查询样本"):"全部刷新"}</button>}
     </div>
     {open && <div className="wref-edit">
       <label>每天 <input className="dsx-input" aria-label="每日刷新时间" type="time" value={clock} onChange={e=>setClock(e.target.value)}/></label>

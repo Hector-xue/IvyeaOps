@@ -69,22 +69,22 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
     const prevViewportOverflowY = viewport.style.overflowY;
     const prevScreenTouch = screen.style.touchAction;
 
-    host.style.touchAction = "pan-y";
-    viewport.style.touchAction = "pan-y";
+    host.style.touchAction = "pinch-zoom";
+    viewport.style.touchAction = "pinch-zoom";
     viewport.style.setProperty("-webkit-overflow-scrolling", "touch");
     viewport.style.overscrollBehaviorY = "contain";
     viewport.style.overflowY = "auto";
-    screen.style.touchAction = "pan-y";
+    screen.style.touchAction = "pinch-zoom";
     if (helper) helper.style.pointerEvents = "none";
 
-    const SCROLL_GAIN = 1.35;
     const DRAG_LOCK_THRESHOLD = 2;
     const TAP_MOVE_THRESHOLD = 8;
     const TAP_MAX_DURATION_MS = 280;
     const SUPPRESS_CLICK_AFTER_SCROLL_MS = 420;
     const SUPPRESS_RESIZE_AFTER_SCROLL_MS = 520;
     let lastY = 0;
-    let lastX = 0;
+    let pending = 0;
+    let tracking = false;
     let startY = 0;
     let startX = 0;
     let touchStartAt = 0;
@@ -93,11 +93,17 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
 
     const focusTerminal = () => termRef.current?.focus?.();
 
+    const cancelTouch = () => {
+      tracking = draggingScroll = false;
+      pending = 0;
+    };
+
     const onTouchStart = (event: TouchEvent) => {
-      if (selectModeRef.current || !event.touches.length) return;
+      cancelTouch();
+      if (selectModeRef.current || event.touches.length !== 1) return;
+      tracking = true;
       const touch = event.touches[0];
       lastY = touch.clientY;
-      lastX = touch.clientX;
       startY = touch.clientY;
       startX = touch.clientX;
       touchStartAt = Date.now();
@@ -105,10 +111,10 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
     };
 
     const onTouchMove = (event: TouchEvent) => {
-      if (selectModeRef.current || !event.touches.length) return;
+      if (!tracking || selectModeRef.current || event.touches.length !== 1) return cancelTouch();
       const touch = event.touches[0];
       const dy = touch.clientY - lastY;
-      const dx = touch.clientX - lastX;
+      const dx = touch.clientX - startX;
       if (!draggingScroll && Math.abs(dy) < DRAG_LOCK_THRESHOLD) {
         return;
       }
@@ -116,25 +122,33 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
         return;
       }
       draggingScroll = true;
-      const prevTop = viewport.scrollTop;
-      if (viewport.scrollHeight > viewport.clientHeight) {
-        viewport.scrollTop -= dy * SCROLL_GAIN;
-      }
-      const scrolledDom = Math.abs(viewport.scrollTop - prevTop) > 0.5;
-      if (!scrolledDom) {
-        const fallbackLines = Math.max(1, Math.round(Math.abs(dy) / 10));
-        termRef.current?.scrollLines?.(dy > 0 ? -fallbackLines : fallbackLines);
+      pending -= dy;
+      const lines = Math.trunc(pending / 16);
+      pending -= lines * 16;
+      const term = termRef.current;
+      if (lines && term && term.modes.mouseTrackingMode !== "none") {
+        const rect = screen.getBoundingClientRect();
+        for (let i = 0; i < Math.min(Math.abs(lines), 12); i++) {
+          screen.dispatchEvent(new WheelEvent("wheel", {
+            bubbles: true, cancelable: true, deltaMode: WheelEvent.DOM_DELTA_LINE,
+            deltaY: Math.sign(lines),
+            clientX: Math.max(rect.left + 1, Math.min(rect.right - 2, startX)),
+            clientY: Math.max(rect.top + 1, Math.min(rect.bottom - 2, touch.clientY)),
+          }));
+        }
+      } else if (lines) {
+        term?.scrollLines(lines);
       }
       suppressClickUntil = Date.now() + SUPPRESS_CLICK_AFTER_SCROLL_MS;
       suppressResizeUntilRef.current = Date.now() + SUPPRESS_RESIZE_AFTER_SCROLL_MS;
       event.preventDefault();
       event.stopImmediatePropagation();
       lastY = touch.clientY;
-      lastX = touch.clientX;
     };
 
     const onTouchEnd = (event: TouchEvent) => {
-      if (selectModeRef.current) return;
+      if (selectModeRef.current || !tracking) return;
+      tracking = false;
       const touch = event.changedTouches?.[0];
       if (!touch) {
         if (draggingScroll) {
@@ -169,12 +183,14 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
 
     host.addEventListener("touchstart", onTouchStart, { passive: true, capture: true });
     host.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
+    host.addEventListener("touchcancel", cancelTouch, true);
     host.addEventListener("touchend", onTouchEnd, { passive: true, capture: true });
     host.addEventListener("click", onClick, true);
 
     mobileEnhancementCleanupRef.current = () => {
       host.removeEventListener("touchstart", onTouchStart, true);
       host.removeEventListener("touchmove", onTouchMove, true);
+      host.removeEventListener("touchcancel", cancelTouch, true);
       host.removeEventListener("touchend", onTouchEnd, true);
       host.removeEventListener("click", onClick, true);
       host.style.touchAction = prevHostTouch;
@@ -205,7 +221,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
   }, []);
 
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 760px)");
+    const media = window.matchMedia("(max-width: 760px), (pointer: coarse)");
     const apply = (matches: boolean) => setIsMobile(matches);
     apply(media.matches);
     const onChange = (event: MediaQueryListEvent) => apply(event.matches);
@@ -228,7 +244,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
         // 这是 xterm 的构造参数，**不是 CSS 样式** —— 它要 number，
         // 而且字号会参与终端的行列计算，不能塞 CSS 变量。
         // 桌面 13px 更好读；手机屏窄，12px 才放得下 80 列左右
-        fontSize: window.matchMedia("(max-width: 760px)").matches ? 12 : 13,
+        fontSize: window.matchMedia("(max-width: 760px), (pointer: coarse)").matches ? 12 : 13,
         lineHeight: 1.15,
         // xterm 把字符画在 canvas 上，CSS 变量进不来 —— 这里在运行时把当前主题
         // 读成对象喂给它，并在主题切换时重算（见下面的 onThemeChange）。
@@ -245,7 +261,6 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
         try {
           fit.fit();
           term.focus();
-          setupMobileEnhancements();
         } catch {
           // ignore
         }
@@ -273,7 +288,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
       const onResize = () => {
         const now = Date.now();
         const suppressUntil = suppressResizeUntilRef.current;
-        if (isMobile && now < suppressUntil) {
+        if (now < suppressUntil) {
           if (delayedResizeTimerRef.current !== null) {
             window.clearTimeout(delayedResizeTimerRef.current);
           }
@@ -350,7 +365,7 @@ export default function TerminalLivePane({ session, onExit, onLiveOutput }: Prop
     };
     if (!isMobile || !containerRef.current) return;
     const observer = new MutationObserver(() => {
-      setupMobileEnhancements();
+      if (setupMobileEnhancements()) observer.disconnect();
     });
     observer.observe(containerRef.current, { childList: true, subtree: true });
     return () => {

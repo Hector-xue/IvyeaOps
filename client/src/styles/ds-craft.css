@@ -759,6 +759,7 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 @media (max-width: 760px) { .dsx-ftiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .dsx-ftile { box-shadow: 1px 0 0 var(--x-line), 0 1px 0 var(--x-line); padding: 12px 14px; } .dsx-ftile-value { font-size: 20px; } }
 
 /* ── 16. 我的店铺 · 利润 / 库存 ───────────────────────────────────────── */
+.pf-location { white-space: nowrap; }
 .pf-stores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
 .pf-store { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px; text-align: left; cursor: pointer; font: inherit; color: inherit; transition: border-color .14s, box-shadow .14s, transform .14s var(--x-ease); }
 .pf-store:hover { border-color: var(--x-line-2); transform: translateY(-1px); }

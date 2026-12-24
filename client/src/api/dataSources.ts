@@ -243,8 +243,11 @@ export type WebRefresh = {
 };
 export const loadRefresh = async (scope:WebRefreshScope,site:string):Promise<WebRefresh> =>
   (await api.get("/data-sources/refresh",{params:{scope,site}})).data;
-export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop",clock:string,zone:string,query?:string):Promise<WebRefresh> =>
+export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop"|"ensure",clock:string,zone:string,query?:string):Promise<WebRefresh> =>
   (await api.post("/data-sources/refresh",{scope:value.scope,site:value.site,revision:value.rev,action,clock,zone,query})).data;
+export async function ensureStoreReport(scope: WebRefreshScope, revision: string): Promise<WebRefresh> {
+  return (await api.post("/data-sources/refresh", {scope, revision, action:"ensure"})).data;
+}
 export const shopProducts = async ():Promise<ShopProducts> => (await api.get(listingPath)).data;
 export const readProducts = async (revision:string):Promise<ShopProducts & {imported:number; skipped:number}> =>
   (await api.post(listingPath, {revision, approved:true}, {timeout:120000})).data;

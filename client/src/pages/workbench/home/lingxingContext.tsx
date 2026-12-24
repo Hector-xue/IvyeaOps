@@ -25,7 +25,17 @@ import type { Dataset, LingXingStatus } from "../lingxingTypes";
  * 这些管理员专属接口（后端会 403，前端不该主动撞上去）。
  */
 
+export type WarehouseContext = {
+  revision: string;
+  version: number;
+  updated: () => void;
+  builtin: boolean;
+  ready: boolean;
+  login: ReactNode;
+  listing: ReactNode;
+};
 type Ctx = {
+  warehouse?: WarehouseContext;
   status: LingXingStatus | null;
   /** 首次加载还没回来（用来区分"没启用"和"还不知道"）。 */
   loading: boolean;
@@ -52,6 +62,15 @@ export function useLingXing(): Ctx {
   const ctx = useContext(LingXingCtx);
   if (!ctx) throw new Error("useLingXing 必须在 <LingXingProvider> 里用");
   return ctx;
+}
+
+export function WarehouseProvider({ children, warehouse, reload }: {
+  children:ReactNode; warehouse:WarehouseContext; reload:()=>Promise<void>;
+}) {
+  return <LingXingCtx.Provider value={{
+    warehouse, reload, status:null, datasets:[], sellers:[], storeSid:"", loading:false, error:"",
+    setStoreSid:()=>{}, enableMaster:async()=>{ throw new Error("本机账号无需配置 OpenAPI"); },
+  }}>{children}</LingXingCtx.Provider>;
 }
 
 export function LingXingProvider({ children }: { children: ReactNode }) {

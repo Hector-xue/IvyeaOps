@@ -749,15 +749,17 @@ def test_warehouse_store_entry(page,width):
 
 @pytest.mark.parametrize("width,theme",[(1440,"zhumo-light"),(390,"quiet-dark"),(320,"ivy-light")])
 def test_store_local_login_and_inventory(page,width,theme):
-    page.goto("/store",width,"&gw=new&slowOps=1",theme=theme)
+    page.goto("/store",width,"&gw=new&slowOps=1&tab=inventory",theme=theme)
     page.wait("document.querySelector('.stp-login')")
     assert page.js("!window.__storeApis && !window.__shopReads && !window.__logins")
     page.click(".stp-login")
-    page.wait("document.querySelector('.gw-approve')?.innerText.includes('并读取')")
+    page.wait("document.querySelector('.gw-approve')")
     assert page.js("!window.__shopReads")
     page.click(".gw-approve")
+    page.wait("document.querySelector('.inv-params') && document.querySelector('.wref-run:enabled')")
+    page.click(".stp-drill summary")
     page.wait("document.querySelectorAll('li.stp-grid').length===5")
-    assert page.js("!window.__storeApis && window.__shopReads.length===1 && __shopReads[0].approved")
+    assert page.js("!window.__storeApis && !window.__shopReads && __refreshCommands.some(v=>v.scope==='listing'&&v.action==='ensure')")
     assert page.js("document.documentElement.dataset.theme")==theme
     page.capture("store-local-"+str(width),".stp-page")
     page.click('[data-stock="low"]')
@@ -770,30 +772,36 @@ def test_store_local_login_and_inventory(page,width,theme):
     page.wait("document.querySelectorAll('li.stp-grid').length===2")
     enter(page,".stp-filters input","BAG-SAND")
     assert page.js("document.querySelector('li.stp-grid').innerText.includes('CAD 42.99')")
-    assert page.js("!window.__gateway && !window.__storeApis && window.__shopReads.length===1")
+    assert page.js("!window.__gateway && !window.__storeApis && !window.__shopReads")
     page.click(".stp-source button:last-child")
-    page.wait("window.__storeApis?.includes('/lingxing/status')")
+    page.wait("window.__storeApis?.includes('/store/inventory') && document.querySelector('.inv-params')")
+    assert page.js("!document.querySelector('.wref-board') && !document.querySelector('.stp-grid')")
     page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.inv-params') && document.querySelector('.wref-board')")
+    page.click(".stp-drill summary")
     page.wait("document.querySelectorAll('li.stp-grid').length===5")
-    assert page.js("window.__shopReads.length===1 && localStorage.getItem('ivyea-ops-store-source')==='web'")
-    page.click('.stp-foot a')
+    assert page.js("!window.__shopReads && localStorage.getItem('ivyea-ops-store-source')==='web'")
+    page.click('a[href*=warehouse][href*=lingxing_item]')
     page.wait("document.querySelector('[data-account=\"web:lingxing\"] .gw-disable')")
     page.click('[data-account="web:lingxing"] .gw-disable')
     page.click(".confirm-card .confirm-ok-danger")
     page.wait("!document.querySelector('[data-account=\"web:lingxing\"] .gw-disable')")
     page.js("history.back()")
     page.wait("document.querySelector('.stp-login')")
-    assert page.js("!document.querySelector('.stp-grid') && __shopReads.length===1")
+    assert page.js("!document.querySelector('.stp-grid') && !window.__shopReads")
     assert not page.errors,page.errors
 
 
 @pytest.mark.parametrize("width",[390,1440])
 def test_web_store_reports(page,width):
     page.goto("/store",width,"&gw=shop&source=web&tab=profit")
-    page.wait("document.querySelector('.srep-scroll') && document.querySelector('.wref-run:enabled')")
+    page.wait("document.querySelector('.pf-store') && document.querySelector('.wref-run:enabled')")
+    assert page.js("__boards.includes('profit') && __refreshCommands.some(c=>c.action==='ensure' && c.scope==='settlement')")
+    page.capture("web-profit-"+str(width),".home-ops-scroll")
+    page.click(".stp-drill summary")
+    page.wait("document.querySelector('.srep-scroll')")
     def tab(name):
         page.js("[...document.querySelectorAll('.dsx-tabs button')].find(b=>b.innerText.trim()==='"+name+"').click()")
-    page.capture("web-profit-"+str(width),".stp-page")
     assert page.js("document.querySelectorAll('.srep-scroll tbody tr').length===2")
     enter(page,".srep-filters .dsx-field-select:nth-child(2)","CAD")
     page.wait("document.querySelector('.srep-metrics').innerText.includes('9,100')")
@@ -801,35 +809,35 @@ def test_web_store_reports(page,width):
     page.wait("document.querySelector('.srep-metrics').innerText.includes('1,620')")
     assert page.js("document.querySelector('.srep-metrics').innerText.includes('300')")
     page.click(".wref-run")
-    page.wait("window.__refreshCommands?.at(-1)?.scope==='settlement'")
+    page.wait("window.__refreshCommands?.at(-1)?.action==='run' && document.querySelector('.wref-clock:enabled')")
     page.click(".wref-clock")
     page.click(".wref-save")
     page.wait("document.querySelector('.wref-clock').innerText.includes('08:00')")
     tab("广告")
-    page.wait("document.querySelector('[data-kind=campaign]') && document.querySelector('.srep-scroll')")
-    assert page.js("document.querySelector('.wref-clock').innerText.includes('08:00')")
-    enter(page,".srep-filters .dsx-field-select:nth-child(2)","USD")
-    page.click(".srep-ops [aria-pressed]")
-    page.wait("document.querySelector('.srep-advice')?.innerText.includes('归因')")
-    page.capture("web-ads-"+str(width),".stp-page")
+    page.wait("document.querySelector('.ads-tbl') && document.querySelector('.wref-clock')?.innerText.includes('08:00')")
+    assert page.js("!document.querySelector('.ads-actions button') && document.querySelector('.ads-tbl').innerText.includes('BAG-SAND')")
+    page.capture("web-ads-"+str(width),".home-ops-scroll")
+    page.js("[...document.querySelectorAll('.ads-toolbar button')].find(b=>b.innerText.includes('优化建议')).click()")
+    page.wait("document.querySelector('.lxo-rule')?.innerText.includes('归因')")
+    assert page.js("!document.querySelector('.lxo-item-act button')")
     tab("促销")
-    page.wait("document.querySelector('[data-kind=promotion]')?.innerText.includes('2027-04-10')")
+    page.wait("document.querySelector('.pr-card')?.innerText.includes('2027-04-10') && document.querySelector('.srep-scroll')")
     assert page.js("document.querySelector('.srep-scroll').innerText.includes('-32')")
     tab("库存")
-    page.click(".stp-stock button:last-child")
-    page.wait("document.querySelector('[data-kind=fba] .srep-scroll')?.innerText.includes('180')")
-    page.click("[data-kind=fba] .wref-run")
-    page.wait("window.__refreshCommands.at(-1)?.scope==='fba'")
-    page.capture("web-fba-"+str(width),".srep")
+    page.wait("document.querySelector('.inv-params') && document.querySelector('.dsx-table-wrap')?.innerText.includes('180')")
+    page.click(".wref-run:enabled")
+    page.wait("window.__refreshCommands.at(-1)?.scope==='fba' && window.__refreshCommands.at(-1)?.action==='run'")
+    page.capture("web-fba-"+str(width),".home-ops-scroll")
     assert page.js("!window.__storeApis && !window.__logins && !window.__shopReads")
     tab("工单")
-    page.wait("document.querySelector('.srep details')")
+    page.wait("document.querySelector('.lxt-list-main') && !document.querySelector('.lxt-switch')")
     assert page.js("window.__storeApis.every(p=>p==='/lingxing/operate/tickets')")
     assert not page.errors,page.errors
 
 
 def test_store_existing_and_single(page):
-    page.goto("/store",390,"&gw=shop&source=web")
+    page.goto("/store",390,"&gw=shop&source=web&tab=inventory")
+    page.click(".stp-drill summary")
     page.wait("document.querySelectorAll('li.stp-grid').length===5")
     assert page.js("!window.__logins && !window.__shopReads && !window.__storeApis")
     page.js("window.__shopFail=true")
@@ -1149,31 +1157,36 @@ def test_website_login_approve_resumes_same_window(page, width):
 @pytest.mark.parametrize("tab,width", [("market",390), ("market",1440), ("competitor",1440),
                                        ("keyword",390), ("own",390), ("listing",390)])
 def test_direct_refresh(page, tab, width):
+    box=".stp-drill .wref" if tab=="listing" else ".wref"
     if tab == "listing":
-        page.goto("/store",width,"&gw=shop&source=web")
+        page.goto("/store",width,"&gw=shop&source=web&tab=inventory&view=listing")
     else:
         page.goto("/dashboard",width,"&gw=direct&tab="+tab)
         page.click(".dsx-picker[title=选择数据源]")
         item="[...document.querySelectorAll('.dsx-menu-item')].find(e=>e.innerText.includes('本机数据仓 · 卖家精灵'))"
         page.wait(item)
         page.js(item+".click()")
-    page.wait("document.querySelector('.wref-clock:enabled')")
-    assert page.js("!window.__gateway && !window.__refreshCommands && !window.__shopReads")
+    page.wait(f"document.querySelector('{box} .wref-clock:enabled')")
+    assert page.js("!window.__gateway && !window.__shopReads")
+    if tab=="listing":
+        assert page.js("window.__refreshCommands.some(c=>c.scope==='listing') && __refreshCommands.every(c=>c.action==='ensure')")
+    else:
+        assert page.js("!window.__refreshCommands")
     if tab == "market":
         enter(page,".wref-query","desk lamp")
         page.click(".wref-run")
         page.wait("document.querySelector('.wref-heading')?.innerText.includes('1,345')")
         assert page.js("window.__refreshCommands[0].query==='desk lamp' && document.querySelector('.wref-scroll').innerText.includes('B0DEMO0002')")
-    page.click(".wref-clock")
+    page.click(box+" .wref-clock")
     enter(page,".wref-edit input","07:45")
-    page.capture("refresh-"+tab+str(width),".wref")
+    page.capture("refresh-"+tab+str(width),box)
     page.click(".wref-save")
-    page.wait("document.querySelector('.wref-clock')?.innerText.includes('07:45')")
+    page.wait(f"document.querySelector('{box} .wref-clock')?.innerText.includes('07:45')")
     assert page.js(f"""window.__refreshCommands.at(-1).scope==='{tab}'&&__refreshCommands.at(-1).action==='enable'&&
         __refreshCommands.at(-1).zone===Intl.DateTimeFormat().resolvedOptions().timeZone""")
-    page.click(".wref-clock")
+    page.click(box+" .wref-clock")
     page.click(".wref-off")
-    page.wait("window.__refreshCommands.at(-1).action==='disable' && document.querySelector('.wref-clock:enabled')")
+    page.wait(f"window.__refreshCommands.at(-1).action==='disable' && document.querySelector('{box} .wref-clock:enabled')")
     if tab not in ("listing","market"):
         page.click(".wref-run")
         page.wait("window.__refreshCommands.at(-1).action==='run'")
@@ -1196,4 +1209,46 @@ def test_direct_selection_and_details(page):
     page.goto("/tools",390,"&gw=direct")
     page.wait("document.querySelector('#selection .sel-src-notes')?.innerText.includes('父体销量去重')")
     assert page.js("!document.querySelector('#selection .sel-src-tag') && !window.__gateway")
+    assert not page.errors,page.errors
+
+
+def test_terminal_touch_scrollback_and_tui(page):
+    page.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=2)
+    page.call("Page.addScriptToEvaluateOnNewDocument", source=r"""
+        localStorage.setItem('ivyea-ops-terminal-current-session','s-1');
+        const Native = window.WebSocket;
+        window.written=[];
+        window.WebSocket = class extends Native {
+          constructor(url, ...args) {
+            if(!url.includes('/api/terminal/live/')){ super(url,...args); return; }
+            const ws={readyState:1,send(line){const m=JSON.parse(line);if(m.type==='input')window.written.push(m.data)},
+              close(){this.readyState=3},output(data){this.onmessage({data:JSON.stringify({type:'output',data})})}};
+            setTimeout(()=>{window.live=ws;ws.onopen()},100);
+            return ws;
+          }
+        };
+    """)
+    page.goto("/terminal",390, height=844)
+    page.wait("window.live && document.querySelector('.cli-host .xterm-screen')?.clientHeight>60")
+    page.js(r"live.output('line of history\r\n'.repeat(220))")
+    top="document.querySelector('.cli-host .xterm-viewport').scrollTop"
+    page.wait(top+">100")
+    time.sleep(.3)
+    x,y=page.js("""(()=>{const r=document.querySelector('.cli-host .xterm-screen').getBoundingClientRect();
+        return [r.x+r.width/2,r.y+r.height/2]})()""")
+    def swipe(d):
+        for i in range(39):
+            page.call('Input.dispatchTouchEvent',type='touchMove' if i else 'touchStart',
+                      touchPoints=[dict(x=x,y=y+i*d)])
+        page.call('Input.dispatchTouchEvent',type='touchEnd',touchPoints=[])
+        time.sleep(.12)
+    start=page.js(top)
+    swipe(3)
+    assert page.js(top)<start and not page.js("written.length")
+    page.js(r"live.output('\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[HFull screen')")
+    page.wait("document.querySelector('.cli-host .enable-mouse-events')")
+    swipe(3)
+    swipe(-3)
+    data=page.js("written.join('')")
+    assert "[<64;" in data and "[<65;" in data and ";1;1M" not in data, data
     assert not page.errors,page.errors

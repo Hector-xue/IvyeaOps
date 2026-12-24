@@ -74,7 +74,20 @@ def get(scope, site):
 def change(scope, site, revision, action, clock="08:00", zone="UTC", query=""):
     source = _scope(scope, site)
     now = time.time()
-    if action in ("enable", "run") and not warehouse.enabled():
+    if action == "ensure":
+        # 仅限店铺页面明确选用的本机账号。只读本地快照，实际读取交给串行任务。
+        if source != routing.LX:
+            raise ServiceError(422, "只支持按需补齐领星店铺数据")
+        shop_reports.check_grant(revision)
+        if scope == "listing":
+            stamps = [datetime.fromisoformat(r["fetched_at"]).timestamp() for r in products.snapshot()["rows"]]
+            fresh = bool(stamps and max(stamps) + 86400 > now)
+        else:
+            snap = shop_reports.snapshot(revision, scope)
+            fresh = bool(snap["fetched"] and not snap.get("stale"))
+        if fresh:
+            return get(scope, site)
+    if action in ("enable", "run", "ensure") and not warehouse.enabled():
         raise ServiceError(409, "请先开启本机数据仓")
     with state.db(True) as c:
         cfg = _grant(c, source)
@@ -93,7 +106,14 @@ def change(scope, site, revision, action, clock="08:00", zone="UTC", query=""):
                 c.execute("INSERT OR REPLACE INTO web_market(site,rev,query) VALUES(?,?,?)", (site, revision, query))
         c.execute("INSERT OR IGNORE INTO web_refresh(scope,site,source,rev,clock,zone) VALUES(?,?,?,?,?,?)",
                   (*key, source, revision, "08:00", ""))
-        if action == "run":
+        if action == "ensure":
+            # 并发打开多个共用结算页只排一次。主动停止后需手动恢复。
+            c.execute("""UPDATE web_refresh SET status='queued',updated=?,detail='',total=0,done=0,failed=0
+                WHERE scope=? AND site=? AND rev=? AND status NOT IN ('running','queued','stopped')
+                AND (status='idle' OR (status='done' AND updated<?)
+                     OR (status IN ('failed','partial') AND updated<?))""",
+                      (now, *key, revision, now, now - 300))
+        elif action == "run":
             count = c.execute("""UPDATE web_refresh SET status='queued',updated=?,detail='',total=0,done=0,failed=0
                 WHERE scope=? AND site=? AND status NOT IN ('running','queued')""", (now, *key)).rowcount
             if not count:

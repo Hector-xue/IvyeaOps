@@ -1,7 +1,7 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import { Suspense, useEffect, useMemo, useState, useRef } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
 import WarehouseRefresh from "./home/WarehouseRefresh";
@@ -57,7 +57,8 @@ const LingXingAudit = lazyRetry(() => import("./LingXingAudit"));
 // 「配置」页和系统配置里的「领星」连接卡是同一个组件：凭据只有一处表单。
 const LingxingPanel = lazyRetry(() => import("./settings/LingxingPanel"));
 const ProfitBoard = lazyRetry(() => import("./home/ProfitBoard"));
-const StoreProducts = lazyRetry(() => import("./home/StoreProducts"));
+const WarehouseStore = lazyRetry(() => import("./home/WarehouseStore"));
+const StoreReports = lazyRetry(() => import("./home/StoreReports"));
 const InventoryBoard = lazyRetry(() => import("./home/InventoryBoard"));
 
 const STORAGE_MKT = "ivyea-ops-pulse-marketplace";
@@ -140,7 +141,7 @@ function PanelFallback({ what }: { what: string }) {
  * 店铺选择器只在**按单店取数**的 tab（优化建议 / 工单）出现。促销日历和广告看板
  * 有自己的店铺范围（可以看全部店铺），顶栏再放一个会让人以为两者联动。 */
 function useOpsState() {
-  const { status } = useLingXing();
+  const { status, warehouse } = useLingXing();
   const configured = !!status?.openapi_configured;
   const enabled = !!status?.master_enabled;
   const writable = !!status?.operate_active;
@@ -155,13 +156,14 @@ function useOpsState() {
     ? (broken ? `${conn?.error || "连接失败"}\n\n${conn?.hint || ""}\n\n` : "")
       + `OpenAPI：${configured ? "已配置" : "未配置"}\n数据总开关：${enabled ? "开" : "关"}\n操作开关：${writable ? "开（可写）" : "关（只读）"}`
     : "";
-  return { status, configured, enabled, writable, broken, state, tone, detail, conn };
+  return { warehouse, status, configured, enabled, writable, broken, state, tone, detail, conn };
 }
 
 /** 页头那句状态：领星接没接上、写开关开没开。正常时一句「领星 · 只读」，
  *  哪一环没接上就只说那一环；完整三项放悬浮提示里。 */
 function OpsMeta() {
   const o = useOpsState();
+  if (o.warehouse) return <MetaItem tone={o.warehouse.ready?"good":"idle"}>领星 · {o.warehouse.ready?"只读":"待登录"}</MetaItem>;
   if (!o.status) return null;
   return <MetaItem tone={o.tone} title={o.detail}>领星 · {o.state}</MetaItem>;
 }
@@ -183,8 +185,9 @@ function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSe
         <Select<string> icon="store" value={storeSid} onChange={setStoreSid}
           options={groupedStoreOptions(sellers, (x) => String(x.sid))} />
       )}
-      <StoreSource />
-      <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>
+      <StoreSource web={!!o.warehouse} />
+      {o.warehouse ? <Link className="dsx-btn" to="/warehouse?tab=connect&type=lingxing_item">管理领星账号</Link> :
+        <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>}
     </div>
   );
 }
@@ -208,12 +211,14 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   onFocusConsumed: () => void;
   onGoTickets: (id?: string) => void;
 }) {
-  const { status, loading, error, storeSid } = useLingXing();
+  const navigate=useNavigate();
+  const { status, loading, error, storeSid, warehouse } = useLingXing();
 
   const seg = <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
     options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>;
+  if (warehouse && !warehouse.ready && tab !== "tickets") return <>{warehouse.login}</>;
   if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
-    <AdLaunch lead={seg} onOpenConfig={onOpenConfig}/></Suspense>;
+    <AdLaunch lead={seg} onOpenConfig={warehouse?()=>navigate("/store?panel=config&tab=ads&seg=launch"):onOpenConfig}/></Suspense>;
   if (loading) return <PanelFallback what="领星状态" />;
   if (error) {
     return (
@@ -223,7 +228,7 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   // 促销/广告自己会用 LingXingGate 判断并给出去处；建议/工单没有那层，在这里兜住。
   const needsData = tab === "tickets" || tab === "profit" || tab === "inventory"
     || (tab === "ads" && adsSeg === "suggest");
-  if (!status?.master_enabled && needsData) {
+  if (!warehouse && !status?.master_enabled && needsData) {
     return (
       <Card>
         {tab === "ads" && seg}
@@ -235,12 +240,14 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   }
 
   return (
-    <Suspense fallback={<PanelFallback what="面板" />}>
+    <Suspense key={warehouse?.revision} fallback={<PanelFallback what="面板" />}>
       {tab === "ads" && (adsSeg === "board" ? <AdsBoard lead={seg} />
         : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
+      {warehouse && tab!=="tickets" && (tab!=="ads" || adsSeg==="board") &&
+        <StoreReports tab={tab==="inventory"?"fba":tab} warehouse={warehouse}/>}
       {tab === "tickets" && (
         <LingXingOperate focusTicket={focusTicket} onFocusConsumed={onFocusConsumed} />
       )}
@@ -343,11 +350,13 @@ function StoreLanding() {
   if (source === "api" || (!source && local?.api_ready)) {
     return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
   }
-  return <Cockpit isAdmin side="ops" web initial={source ? undefined : local || undefined} />;
+  return <Suspense fallback={<PanelFallback what="店铺账号" />}>
+    <WarehouseStore initial={source ? undefined : local || undefined}><Cockpit isAdmin side="ops" /></WarehouseStore>
+  </Suspense>;
 }
 
-function Cockpit({ isAdmin, side, web=false, initial }: {
-  isAdmin:boolean; side:TabGroup; web?:boolean; initial?:ShopProducts;
+function Cockpit({ isAdmin, side }: {
+  isAdmin:boolean; side:TabGroup;
 }) {
   const [params, setParams] = useSearchParams();
   const [marketplace, setMarketplace] = useState(() => localStorage.getItem(STORAGE_MKT) || "US");
@@ -364,12 +373,12 @@ function Cockpit({ isAdmin, side, web=false, initial }: {
     const fromUrl = normalizeTab(params.get("tab"));
     if (ok(fromUrl)) return fromUrl;
     const saved = normalizeTab(localStorage.getItem(storageKey));
-    return ok(saved) ? saved : (web ? "inventory" : side === "ops" ? "ads" : "market");
+    return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
   });
   const opsScroll=useRef<HTMLDivElement>(null);
   useEffect(()=>{
-    if(web)opsScroll.current?.scrollTo(0,0);
-  },[web,tab]);
+    opsScroll.current?.scrollTo(0,0);
+  },[tab]);
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   useDataSources();
   useWebsiteChoice(setDataSourceState);
@@ -450,14 +459,14 @@ function Cockpit({ isAdmin, side, web=false, initial }: {
            所以这一组随页面换掉，而不是两套控件并排让人猜哪个管哪边。 ── */}
       <PageHeader<HomeTab>
         title={side === "ops" ? "我的店铺" : "市场看板"}
-        meta={web ? <MetaItem>领星网页 · 本机数据仓</MetaItem> : isOps ? <OpsMeta /> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
-        actions={web ? <div className="dsx-head-actions" data-tour="home-ops-status"><StoreSource web/></div> : isOps ? <OpsActions tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} /> : (
+        meta={isOps ? <OpsMeta /> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
+        actions={isOps ? <OpsActions tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} /> : (
           <div className="dsx-head-actions" data-tour="home-source">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} surface="home" />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         )}
-        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label, badge: t.key === "tickets" && isOps && !web ? <TicketBadge /> : undefined }))}
+        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label, badge: t.key === "tickets" && isOps ? <TicketBadge /> : undefined }))}
         tab={tab} onTab={setTab}
       />
 
@@ -476,17 +485,15 @@ function Cockpit({ isAdmin, side, web=false, initial }: {
            市场侧按 数据源/站点 重挂载（换源要重新取数，也防上一个站点的在途请求
            串进新站点）；经营侧按**店铺**取数，不吃这两个 key。 */}
       <div className="home-tab-body wb-enter"
-           key={web ? "web" : isOps ? tab : tab + ":" + dataSource + ":" + marketplace}>
+           key={isOps ? tab : tab + ":" + dataSource + ":" + marketplace}>
         {isOps ? (
           // 经营侧每个标签都放进同一个滚动区：外壳 .home-cockpit 是 height:100% + overflow:hidden，
           // 不包这一层，超出一屏的部分直接被裁掉、滚轮也滚不动。以前广告 / 促销被当成「自带 .cp-page
           // 会自己滚」跳过了这一层，两个组件重做后根节点早就不是 .cp-page 了 —— 广告看板因此滚不动。
           <div ref={opsScroll} className="home-ops-scroll scroll-thin">
-            {web ? <Suspense fallback={<PanelFallback what="店铺数据" />}>
-              <StoreProducts tab={tab} initial={initial} focusTicket={focusTicket} />
-            </Suspense> : <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
+            <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
                         onFocusConsumed={() => setFocusTicket("")}
-                        onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />}
+                        onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />
           </div>
         ) : !dsReady ? (
           <DataSourcePlaceholder name={dataSourceMeta(dataSource, "home").name} />

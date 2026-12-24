@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
-from app.services.data_gateway import report_file, shop_reports
+from app.services.data_gateway import report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
@@ -205,7 +205,7 @@ class RefreshCommand(BaseModel):
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
-    action: Literal["enable", "disable", "run", "stop"]
+    action: Literal["enable", "disable", "run", "stop", "ensure"]
     clock: str = Field(default="08:00", max_length=5)
     zone: str = Field(default="UTC", max_length=64)
 
@@ -219,6 +219,14 @@ def refresh_status(response: Response, scope: str, site: str = ""):
 @router.post("/data-sources/refresh")
 def refresh_command(body: RefreshCommand):
     return refresh.change(**body.model_dump())
+
+
+@router.get("/data-sources/lingxing-boards/{kind}")
+def shop_board(kind: Literal["inventory", "profit", "ads", "promo"], revision: str, response: Response,
+               target_days: int = 60, warn_days: int = 21, sid: int | None = None, include_ended: bool = False,
+               report: Literal["auto", "campaign", "settlement"] = "auto"):
+    response.headers["Cache-Control"] = "private, no-store"
+    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report)
 
 
 @router.get("/data-sources/lingxing-reports/{kind}")

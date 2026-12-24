@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Boxes, ChartNoAxesCombined, Database, RefreshCw, Search, Store, Tag } from "lucide-react";
-import StoreReports, { StoreTickets } from "./StoreReports";
-import { Segmented } from "../../../components/ds";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { WarehouseProvider } from "./lingxingContext";
+import { ArrowRight, RefreshCw, Search, Store } from "lucide-react";
 import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { errText } from "../../../lib/errText";
 import { lookupData, readProducts, shopProducts, warehouseSwitch, type ShopProducts } from "../../../api/dataSources";
@@ -38,9 +36,9 @@ function SingleProduct({data, disabled, onRead}:{
   </form>;
 }
 
-export default function StoreProducts({initial,tab,focusTicket}:{initial?:ShopProducts;tab:string;focusTicket:string}) {
-  const inventory=tab==="inventory";
-  const [stock,setStock]=useState<"products"|"fba">("products");
+export default function WarehouseStore({initial,children}:{initial?:ShopProducts;children:ReactNode}) {
+  const [version, setVersion] = useState(0);
+  const updated = useCallback(()=>setVersion(v=>v+1),[]);
   const [data,setData] = useState(initial);
   const opening = useRef(initial);
   const loaded=!!data;
@@ -130,33 +128,32 @@ export default function StoreProducts({initial,tab,focusTicket}:{initial?:ShopPr
     } finally {setBusy("");}
   }
   const reading=busy==="list";
-  const inventoryDetail=inventory && account?.builtin && stock==="fba";
-  useEffect(()=>{setStock("products");},[account?.rev]);
-  if(tab==="tickets")return <StoreTickets focus={focusTicket}/>;
-  return <div className="stp-page">
+  const feedback = error ? <div className="stp-error" role="alert">{error} {!data && <button className="dsx-btn sm" onClick={()=>void refresh()}>重试</button>}</div> :
+    (note || busy) && <div className="stp-note" role="status">
+      {busy?reading?"正在核对店铺、站点和商品，请稍候…":busy==="item"?"正在查询单品…":"正在开启本机数据仓…":note}</div>;
+  const loginBox = account && login && <WarehouseLogin row={account} readListing={login==="listing"} close={()=>setLogin(null)} onSave={async (_s,_a,revision)=>{
+    rememberStoreSource("web");setLogin(null);
+    if(login==="listing" && revision)await run("list",revision);
+    else await refresh();
+    updated();
+  }}/>;
+  const connection = <div className="stp-page">
       {!data && !error && <p role="status">正在读取本机店铺…</p>}
-      {account && data && <>
-        {connected && inventory && account.builtin && <div className="stp-stock" role="group" aria-label="库存视图">
-          <Segmented<"products"|"fba"> value={stock} onChange={setStock} options={[
-            {value:"products",label:"商品与销量"},{value:"fba",label:"FBA 库存与补货"},
-          ]}/>
-        </div>}
-        {!connected ? <section className="stp-panel stp-welcome">
+      {account && data && <section className="stp-panel stp-welcome">
           <div className="stp-row">
             <span className="stp-icon"><Store size={24}/></span>
             <div><h2>{!data.enabled?"开启本机数据仓":account.reason?"重新登录领星":"登录领星，查看店铺数据"}</h2>
               <p>{!data.enabled?"开启后，工作台会在本机保存和复用查询记录。":account.reason ||
                 "登录一次，复用本机数据仓的授权读取经营报表。"}</p></div>
             {!data.enabled?<button className="dsx-btn primary" disabled={!!busy} onClick={()=>void run("enable")}>开启本机数据仓</button>:
-              <button className="dsx-btn primary stp-login" disabled={!!busy} onClick={()=>setLogin(inventory?"listing":"account")}>
+              <button className="dsx-btn primary stp-login" disabled={!!busy} onClick={()=>setLogin("account")}>
                 {reading?"正在读取…":"登录领星"}<ArrowRight size={16}/></button>}
           </div>
-          <div className="stp-capabilities">
-            <div><Boxes/><b>FBA 库存</b><p>找出已断货和即将售罄的商品</p></div>
-            <div><ChartNoAxesCombined/><b>结算利润与广告</b><p>核对毛利、广告花费和订单转化</p></div>
-            <div><Tag/><b>促销折扣</b><p>核对已结算折扣和活动截止日期</p></div>
-          </div>
-        </section> : !inventory || inventoryDetail ? <StoreReports key={account.rev+tab} tab={inventoryDetail?"fba":tab} account={account} /> : <section className="stp-panel stp-tools">
+        </section>}
+        {feedback}{loginBox}
+  </div>;
+  const listing = data && account && <div className="stp-page">
+        <section className="stp-panel stp-tools">
           <div className="stp-row">
             <span className="stp-icon"><Store size={22}/></span>
             <div><h2>{count?"商品库存与销量":account.builtin?"读取领星商品列表":"按店铺查询商品"}</h2>
@@ -167,23 +164,17 @@ export default function StoreProducts({initial,tab,focusTicket}:{initial?:ShopPr
               {account.builtin ? <button className="dsx-btn primary stp-read" disabled={!!busy||!!retry}
                 onClick={()=>void run("list",account.rev)}><RefreshCw size={15}/>
                 {reading?"正在读取…":retry?retry+" 秒后可更新":count?"刷新商品":"读取商品列表"}</button>:
-                <button className="dsx-btn" disabled={!!busy} onClick={()=>setLogin(inventory?"listing":"account")}>登录领星读取列表</button>}
+                <button className="dsx-btn" disabled={!!busy} onClick={()=>setLogin("listing")}>登录领星读取列表</button>}
             </div>
           </div>
-          {account.builtin && <WarehouseRefresh key={account.rev} scope="listing" reload={()=>{if(!busy)void refresh(true);}}/>}
+          {account.builtin && <WarehouseRefresh key={account.rev} revision={account.rev} scope="listing" reload={()=>{if(!busy)void refresh(true);}}/>}
           {(single || !account.builtin) && <SingleProduct key={account.rev} data={data} disabled={!!busy}
             onRead={q=>void run("item",account.rev,q)}/>}
-        </section>}
-        {login && <WarehouseLogin row={account} readListing={login==="listing"} close={()=>setLogin(null)} onSave={async (_s,_a,revision)=>{
-          rememberStoreSource("web");setLogin(null);
-          if(login==="listing")void run("list",revision);else void refresh();
-        }}/>}
-      </>}
-      {error?<div className="stp-error" role="alert">{error} {!data && <button className="dsx-btn sm" onClick={()=>void refresh()}>重试</button>}</div>:
-        ((inventory && !inventoryDetail && note && connected) || busy) && <div className="stp-note" role="status">
-          {busy?reading?"正在核对店铺、站点和商品，请稍候…":busy==="item"?"正在查询单品…":"正在开启本机数据仓…":note}</div>}
-      {data && connected && inventory && !inventoryDetail && count>0 && <StoreInventory key={data.account.rev+"-"+reset} data={data} focus={focus}/>}
-      <div className="stp-foot"><Link to="/warehouse?tab=connect&type=lingxing_item"><Database size={15}/>管理领星账号</Link>
-        <span>网页登录只读，修改广告和预算需单独授权。</span></div>
+        </section>
+        {feedback}{loginBox}
+        {count>0 && <StoreInventory key={account.rev+"-"+reset} data={data} focus={focus}/>}
   </div>;
+  return <WarehouseProvider reload={refresh} warehouse={{
+    revision:account?.rev||"", version, updated, builtin:!!account?.builtin, ready:!!connected, login:connection, listing,
+  }}>{children}</WarehouseProvider>;
 }

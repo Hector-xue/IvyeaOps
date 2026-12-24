@@ -33,3 +33,8 @@
   .srep-scroll td.srep-advice { grid-column:1/-1; min-width:0; max-width:none; }
   .srep-filters>* { flex-basis:120px; }
 }
+
+.stp-drill { border-top:1px solid var(--x-line); margin-top:16px; min-width:0; }
+.stp-drill > summary { cursor:pointer; padding:14px 4px; color:var(--x-ink-2); font-weight:550; }
+.stp-drill > summary:hover { color:var(--x-brand); }
+.stp-drill .stp-page { padding:0; }

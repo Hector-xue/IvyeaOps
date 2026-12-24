@@ -1,0 +1,315 @@
+"""将当前授权的仓内报表投影到经营看板。这里只读本机，补齐工作由 refresh 串行执行。"""
+
+from collections import defaultdict
+from datetime import datetime, timezone
+import zlib
+
+from app.services import promotions_service, store_insights_service as insights
+from . import shop_reports
+
+
+def _stamp(snap):
+    return datetime.fromtimestamp(snap["fetched"], timezone.utc).isoformat() if snap["fetched"] else ""
+
+
+def _groups(rows, field):
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row.get(field)].append(row)
+    return groups
+
+
+def _stores(snap):
+    groups = defaultdict(list)
+    for row in snap["rows"]:
+        # FBA 页常只有仓库名，不把它与同名店铺或 API sid 关联。
+        key = (row.get("shop", ""), row.get("warehouse", ""), row.get("site", ""), row.get("currency", ""))
+        groups[key].append(row)
+    for key, rows in groups.items():
+        shop, warehouse, site, currency = key
+        name = " · ".join(filter(None, (shop, warehouse, site))) or "店铺未标注"
+        yield {"sid": -1 - zlib.crc32("\0".join(key).encode()), "name": name, "currency": currency, "code": site}, rows
+
+
+def _sum(rows, key):
+    if not rows or any(r.get(key) is None for r in rows):
+        return None
+    return round(sum(r[key] for r in rows), 2)
+
+
+def _ratio(x, y):
+    return round(x / y, 4) if x is not None and y else None
+
+
+def _window(snap):
+    return " 至 ".join(snap.get("period") or []) or ("报表未标日期" if snap["fetched"] else "等待报表")
+
+
+def _inventory(snap, target, warn):
+    rows, stores = [], []
+    synced = _stamp(snap)
+    for meta, group in _stores(snap):
+        batch = []
+        for r in group:
+            item = {
+                "msku": r["msku"],
+                "asin": r.get("asin"),
+                "name": r.get("fnsku"),
+                "afn_fulfillable_quantity": r["available"],
+                "afn_inbound_shipped_quantity": r.get("inbound"),
+                "afn_reserved_quantity": r.get("reserved"),
+                "afn_unsellable_quantity": r.get("unsellable"),
+                "historical_days_of_supply": r.get("days"),
+                "inv_age_181_to_270_days": r.get("age_181"),
+                "inv_age_271_to_365_days": r.get("age_271", 0) + r.get("age_331", 0),
+                "inv_age_365_plus_days": r.get("age_365"),
+            }
+            entry = insights._inventory_row(item, meta, target_days=target, warn_days=warn)
+            for key in ("inbound", "reserved", "unsellable"):
+                entry[key] = r.get(key)
+            if "inbound" not in r:
+                entry.update(cover_days=None, restock=None)
+            if "age_365" not in r:
+                entry["age_365_plus"] = None
+            if not any(k in r for k in ("age_181", "age_271", "age_331")):
+                entry["age_181_365"] = None
+            batch.append(entry)
+        stores.append(insights.inventory_store(meta, batch, synced))
+        rows.extend(batch)
+    return insights.inventory_result(rows, stores, synced, target, warn, [])
+
+
+def _profit(snap):
+    rows, stores = [], []
+    for meta, group in _stores(snap):
+        batch = []
+        for asin, entries in _groups(group, "asin").items():
+            if asin:
+                batch.append(
+                    insights._profit_row(
+                        {
+                            "asin": asin,
+                            "totalSalesAmount": _sum(entries, "sales"),
+                            "totalAdsCost": _sum(entries, "ads_cost"),
+                            "grossProfit": _sum(entries, "profit"),
+                        },
+                        meta,
+                    )
+                )
+        if not batch:
+            continue
+        row = insights.profit_store(meta, batch, _stamp(snap))
+        for key in ("sales", "ads_cost", "profit"):
+            row[key] = _sum(batch, key)
+        row["margin"] = _ratio(row["profit"], row["sales"])
+        row["tacos"] = _ratio(row["ads_cost"], row["sales"])
+        stores.append(row)
+        rows.extend(batch)
+    period = snap.get("period")
+    days = (datetime.fromisoformat(period[1]) - datetime.fromisoformat(period[0])).days + 1 if period else 0
+    result = insights.profit_result(rows, stores, _window(snap), days, [])
+    result["without_asin"] = sum(1 for row in snap["rows"] if not row.get("asin"))
+    return result
+
+
+def _metrics(rows):
+    mixed = len({r.get("currency") for r in rows}) > 1
+    spend = None if mixed else _sum(rows, "ads_cost")
+    sales = None if mixed else _sum(rows, "ads_sales")
+    orders, clicks, impr = (_sum(rows, k) for k in ("ads_orders", "clicks", "impressions"))
+    return {
+        "spend": spend,
+        "sales": sales,
+        "orders": orders,
+        "clicks": clicks,
+        "impressions": impr,
+        "acos": _ratio(spend, sales),
+        "roas": _ratio(sales, spend),
+        "cpc": _ratio(spend, clicks),
+        "ctr": _ratio(clicks, impr),
+        "cvr": _ratio(orders, clicks),
+    }
+
+
+def _ads(snap, sid):
+    stores, campaigns, all_rows = [], [], []
+    for meta, group in _stores(snap):
+        if sid is not None and sid != meta["sid"]:
+            continue
+        rows = [r for r in group if "ads_cost" in r or "ads_sales" in r]
+        if not rows:
+            continue
+        base = {"sid": meta["sid"], "store": meta["name"], "marketplace": meta["code"], "currency": meta["currency"]}
+        stores.append(
+            dict(
+                **base,
+                **_metrics(rows),
+                target={"margin": None, "target_acos": None, "breakeven_acos": None, "note": ""},
+            )
+        )
+        all_rows.extend(rows)
+        for n, row in enumerate(rows):
+            campaigns.append(
+                dict(
+                    **base,
+                    **_metrics([row]),
+                    campaign_id=f"local-{meta['sid']}-{n}",
+                    name=row.get("campaign") or " · ".join(filter(None, (row.get("msku"), row.get("asin")))),
+                    state=row.get("state", ""),
+                    serving_status="",
+                    daily_budget=row.get("budget"),
+                    targeting_type=row.get("ad_type", ""),
+                    target_acos=None,
+                    breakeven_acos=None,
+                    today_spend=None,
+                    budget_used_pct=None,
+                    acos_vs_target=None,
+                    health="unknown",
+                    prev=None,
+                    spend_change_pct=None,
+                    anomalies=[],
+                )
+            )
+    campaigns.sort(key=lambda r: (r["currency"], -(r["spend"] or 0)))
+    return {
+        "generated_at": _stamp(snap),
+        "source": "warehouse",
+        "report": snap["kind"],
+        "window": _window(snap),
+        "scope": {"sids": [s["sid"] for s in stores], "days": 0, "store_count": len(stores), "skipped": []},
+        "totals": _metrics(all_rows),
+        "prev_totals": None,
+        "delta": {"spend_pct": None, "sales_pct": None, "orders_pct": None, "acos_delta": None},
+        "by_store": stores,
+        "by_campaign": campaigns,
+        "campaign_count": len(campaigns),
+        "trend": [],
+        "anomalies": [],
+        "errors": [],
+    }
+
+
+def _promo(snap, include_ended):
+    now = datetime.now(timezone.utc)
+    items, stores = [], []
+    for meta, group in _stores(snap):
+        stores.append(meta)
+        for i, row in enumerate(group):
+            state = row.get("state", "")
+            phase = {
+                "已结束": "ended",
+                "已关闭": "closed",
+                "已取消": "closed",
+                "进行中": "running",
+                "未开始": "upcoming",
+                "即将开始": "upcoming",
+            }.get(state, "unknown")
+            if not include_ended and phase in ("ended", "closed"):
+                continue
+            label = row.get("promo_type", "促销")
+            kind = (
+                "coupon"
+                if "券" in label
+                else "seckill"
+                if "秒杀" in label
+                else "vip_discount"
+                if "会员" in label
+                else "manage"
+            )
+            asins = (
+                [
+                    {
+                        "asin": row["asin"],
+                        "msku": row.get("msku", ""),
+                        "image": "",
+                        "url": "",
+                        "title": "",
+                        "sales_price": None,
+                        "stock": None,
+                    }
+                ]
+                if row.get("asin")
+                else []
+            )
+            discount = (
+                f"{row['discount_rate'] * 100:g}%"
+                if "discount_rate" in row
+                else f"{row['discount']} {meta['currency']}"
+                if "discount" in row
+                else ""
+            )
+            items.append(
+                {
+                    "id": f"local-{meta['sid']}-{i}",
+                    "promotion_id": "",
+                    "kind": kind,
+                    "kind_label": label,
+                    "name": row["promotion"],
+                    "sid": meta["sid"],
+                    "store": meta["name"],
+                    "marketplace": meta["code"],
+                    "country": "",
+                    "tz": "",
+                    "currency_icon": meta["currency"],
+                    "status_raw": state,
+                    "status_label": state or "未标状态",
+                    "start_at": None,
+                    "end_at": None,
+                    "start_local": row.get("start", ""),
+                    "end_local": row["end"],
+                    "seconds_to_start": None,
+                    "seconds_to_end": None,
+                    "phase": phase,
+                    "budget": None,
+                    "cost": None,
+                    "budget_used_pct": None,
+                    "sales_amount": row.get("sales"),
+                    "sales_volume": row.get("units"),
+                    "discount": discount,
+                    "last_sync_time": _stamp(snap),
+                    "sync_age_hours": None,
+                    "asins": asins,
+                    "asin_count": len(asins),
+                }
+            )
+    items.sort(key=lambda x: x["end_local"])
+    return {
+        "generated_at": _stamp(snap),
+        "source": "warehouse",
+        "items": items,
+        "stores": stores,
+        "scope": {
+            "sids": [s["sid"] for s in stores],
+            "store_count": len(stores),
+            "horizon_days": 0,
+            "include_ended": include_ended,
+        },
+        "summary": promotions_service._summary(items, now),
+        "errors": [],
+        "freshness": {
+            "known": bool(stores),
+            "stale": bool(snap.get("stale")),
+            "age_hours": None,
+            "hint": (
+                "活动状态以导出时为准，仅提供日期，不推算小时倒计时。"
+                if stores
+                else "未取得活动明细。可导入领星促销报表，已结算折扣见下方明细。"
+            ),
+        },
+    }
+
+
+def read(revision, kind, target_days=60, warn_days=21, sid=None, include_ended=False, report="auto"):
+    source = {"inventory": "fba", "profit": "settlement", "ads": "settlement", "promo": "promotion"}[kind]
+    if kind == "ads" and report != "settlement":
+        campaigns = shop_reports.snapshot(revision, "campaign")
+        if campaigns["fetched"] or report == "campaign":
+            return _ads(campaigns, sid)
+    snap = shop_reports.snapshot(revision, source)
+    if kind == "inventory":
+        return _inventory(snap, max(7, min(target_days, 365)), max(1, min(warn_days, 180)))
+    if kind == "profit":
+        return _profit(snap)
+    if kind == "ads":
+        return _ads(snap, sid)
+    return _promo(snap, include_ended)

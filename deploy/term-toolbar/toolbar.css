@@ -15,7 +15,7 @@ html.tb-select-mode body {
 
 .xterm,
 .xterm .xterm-viewport {
-  touch-action: pan-y;
+  touch-action: pinch-zoom;
 }
 
 .xterm .xterm-viewport {

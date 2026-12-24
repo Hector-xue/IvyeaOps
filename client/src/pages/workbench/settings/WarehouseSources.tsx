@@ -142,7 +142,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
               h10 ? <HeliumLogin onSave={onSave}/> :
               <button className="dsx-btn sm gw-signin" type="button" onClick={()=>setLogin(row)}>{row.reason?"重新登录":"登录"}</button>}
           </div>
-          {connected && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web">
+          {connected && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">
             在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
           {row.reason && !connected && <small className="cmx-warn">{row.reason}</small>}
           {!compact && (connected || h10 || state.nodes.some(n=>n.types.includes(row.task_type) &&

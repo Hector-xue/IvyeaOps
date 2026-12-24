@@ -38,7 +38,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   // status / sellers 走板块级 provider —— 这个组件以前自己每 5 秒轮一次
   // /lingxing/status，而外面的 tab 徽标也在轮同一条。合并后两份会叠在一起打
   // 领星的限流接口（约 340ms/次），挤掉真正要用配额的读操作。
-  const { status, sellers, reload: reloadLx } = useLingXing();
+  const { status, sellers, warehouse, reload: reloadLx } = useLingXing();
   const [tickets, setTickets] = useState<any[]>([]);
   const [sel, setSel] = useState<any | null>(null);
   const [filter, setFilter] = useState<string>("");
@@ -71,8 +71,8 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   async function load() {
     try {
       const [t, r, ot] = await Promise.all([
-        lx.listTickets(), lx.listAutoRuns(),
-        lx.listOpTypes().catch(() => []),
+        lx.listTickets(), warehouse ? [] : lx.listAutoRuns(),
+        warehouse ? [] : lx.listOpTypes().catch(() => []),
       ]);
       setTickets(t); setRuns(r);
       setOpTypes(ot);
@@ -161,7 +161,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   }, [tickets]);
 
   /* 批量确认/驳回：只对 awaiting_human 的选中项 */
-  const selectable = shown.filter((t) => t.status === "awaiting_human");
+  const selectable = warehouse ? [] : shown.filter((t) => t.status === "awaiting_human");
   const chosenIds = selectable.filter((t) => checked[t.id]).map((t) => t.id);
   async function batch(action: "confirm" | "reject") {
     if (!chosenIds.length) return;
@@ -199,7 +199,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
       )}
 
       {/* 写操作开关：这一页唯一的「危险」开关，单独一张卡，开着的时候整张卡变成警示色 */}
-      <section className={"dsx-card lxt-switch" + (active ? " on" : "")}>
+      {warehouse ? <Notice tone="neutral">本机工单只读，可查看详情和下载报告。</Notice> : <section className={"dsx-card lxt-switch" + (active ? " on" : "")}>
         <div className="lxt-switch-main">
           <span className="lxt-switch-ic"><Icon name={active ? "mode-full" : "mode-readonly"} size={18} /></span>
           <div>
@@ -232,7 +232,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                 }}>开启写操作</Button>
               </>}
         </div>
-      </section>
+      </section>}
 
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
@@ -250,7 +250,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
               <Button onClick={genFromRun} disabled={busy || !runId}>从它生成工单</Button>
             </>
           )}
-          <Button kind={showManual ? "secondary" : "primary"} icon={showManual ? "close" : "plus"} onClick={() => setShowManual((v) => !v)}>{showManual ? "收起" : "新建工单"}</Button>
+          {warehouse ? <Button icon="regenerate" onClick={refreshTickets}>刷新</Button> : <Button kind={showManual ? "secondary" : "primary"} icon={showManual ? "close" : "plus"} onClick={() => setShowManual((v) => !v)}>{showManual ? "收起" : "新建工单"}</Button>}
         </div>
       </div>
 
@@ -321,12 +321,12 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
               <Button size="sm" onClick={() => batch("reject")} disabled={busy}>驳回</Button>
             </div>
           )}
-          {shown.length === 0 ? <EmptyState compact icon="todo" title={filter ? "这个状态下没有工单" : "还没有工单"} desc={filter ? undefined : "在「广告 → 优化建议」里勾选建议生成，或者点右上角新建。"} /> : (
+          {shown.length === 0 ? <EmptyState compact icon="todo" title={filter ? "这个状态下没有工单" : "还没有工单"} desc={filter || warehouse ? undefined : "在「广告 → 优化建议」里勾选建议生成，或者点右上角新建。"} /> : (
             <ul className="lxt-list">
               {shown.map((t) => (
                 <li key={t.id} className={sel?.id === t.id ? "on" : ""}>
                   <span className="lxt-list-check">
-                    {t.status === "awaiting_human" && (
+                    {!warehouse && t.status === "awaiting_human" && (
                       <input type="checkbox" checked={!!checked[t.id]} onClick={(e) => e.stopPropagation()}
                         onChange={(e) => setChecked((c) => ({ ...c, [t.id]: e.target.checked }))} />
                     )}
@@ -367,7 +367,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                   {sel.result?.task_id && <Link to={"/hub-settings?desk="+encodeURIComponent(sel.result.task_id)+"#desk"}>查看电脑回放与提交确认</Link>}
                   {sel.result?.note && <div>核对记录 · {sel.result.note}</div>}
                 </div>}
-                {sel.status==="uncertain" && <div className="lxt-form">
+                {!warehouse && sel.status==="uncertain" && <div className="lxt-form">
                   <label>输入工单号 {sel.id}<input className="dsx-input" value={receipt.confirmation}
                     onChange={e=>setReceipt({...receipt,confirmation:e.target.value})}/></label>
                   <label>平台核对说明<input className="dsx-input" value={receipt.note}
@@ -476,13 +476,13 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                   <Button size="sm" kind="ghost" icon="download" onClick={() => report(sel.id, true)}>下载报告</Button>
                 </div>
                 <div className="lxt-d-foot-end">
-                  {sel.status === "awaiting_human" && <>
+                  {!warehouse && sel.status === "awaiting_human" && <>
                     {!active && <span className="lxt-need">要先开启写操作开关</span>}
                     <Button onClick={() => act(sel.id, "reject", {}, "已驳回")} disabled={busy}>驳回</Button>
                     <Button onClick={() => act(sel.id, "confirm", { dry_run: true })} disabled={busy}>预览请求</Button>
                     <Button kind="primary" onClick={async () => { if (await confirm({ title: "确认执行写操作", message: decisionText(sel.intent,curOf(sel.intent?.sid)), confirmText: "确认执行", danger: true, icon: "⚠" })) act(sel.id, "confirm", { dry_run: false }, "已执行"); }} disabled={busy || !active}>确认执行</Button>
                   </>}
-                  {sel.status === "executed" && <Button kind="danger" onClick={async () => { if (await confirm({ title: "回滚操作", message: undoText(sel,curOf(sel.intent?.sid)), confirmText: "回滚", danger: true, icon: "⚠" })) act(sel.id, "rollback", {}, "已回滚"); }} disabled={busy || !active}>回滚</Button>}
+                  {!warehouse && sel.status === "executed" && <Button kind="danger" onClick={async () => { if (await confirm({ title: "回滚操作", message: undoText(sel,curOf(sel.intent?.sid)), confirmText: "回滚", danger: true, icon: "⚠" })) act(sel.id, "rollback", {}, "已回滚"); }} disabled={busy || !active}>回滚</Button>}
                 </div>
               </div>
             </div>

@@ -1,7 +1,8 @@
+import { StoreRefresh, useStoreReads } from "./storeData";
 import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  fetchAdsBoard, fetchHourly,
+  fetchHourly,
   type AdsBoard as AdsBoardData, type AdjustIntent, type Campaign,
   type HourlyResult, type Metrics,
 } from "../../../api/cockpit";
@@ -73,13 +74,15 @@ function HourChart({ result, names }: { result: HourlyResult; names?: Record<str
 const SEV_TONE: Record<string, InsightTone> = { crit: "bad", warn: "warn", info: "info" };
 const SEV_IMPACT: Record<string, string> = { crit: "影响大", warn: "留意", info: "提醒" };
 
-function CampaignRow({ c, onAdjust, onHourly }: {
+function CampaignRow({ c, onAdjust, onHourly, local }: {
+  local:boolean;
   c: Campaign;
   onAdjust: (intent: AdjustIntent, label: string, unit: string) => void;
   onHourly: (c: Campaign) => void;
 }) {
   const [open, setOpen] = useState(false);
   const used = c.budget_used_pct;
+  const budget = c.daily_budget;
   const over = c.health === "bad" || c.health === "watch";
   return (
     <>
@@ -95,7 +98,7 @@ function CampaignRow({ c, onAdjust, onHourly }: {
               <span className="ads-camp-sub">
                 <Flag code={[c.marketplace, c.store]} />
                 <span>{c.store}</span>
-                {c.state !== "enabled" && <Pill>{c.state}</Pill>}
+                {c.state && c.state !== "enabled" && <Pill>{c.state}</Pill>}
                 {c.serving_status?.includes("OUT_OF_BUDGET") && <Pill tone="warn">出预算</Pill>}
                 {c.anomalies.length > 0 && <Pill tone="bad" title={c.anomalies.map(a => a.label).join("、")}>{c.anomalies.length} 个问题</Pill>}
               </span>
@@ -104,23 +107,23 @@ function CampaignRow({ c, onAdjust, onHourly }: {
         </td>
         <td className="num"><span className="ads-cell-v">{fmtMoney(c.spend, c.currency)}<InlineDelta value={c.spend_change_pct} /></span></td>
         <td className="num">{fmtMoney(c.sales, c.currency)}</td>
-        <td className="num">{c.orders}</td>
+        <td className="num">{c.orders ?? "—"}</td>
         <td className="num">
           <span className={"ads-acos " + c.health}>{pct(c.acos)}</span>
           <span className="ads-target"> / {c.target_acos != null ? pct(c.target_acos, 0) : "—"}</span>
         </td>
         <td className="num">{fmtMoney(c.cpc, c.currency)}</td>
         <td className="ads-pace-cell" title={used != null ? `今日已花 ${fmtMoney(c.today_spend, c.currency)} / 预算 ${fmtMoney(c.daily_budget, c.currency)}` : undefined}>
-          {used != null ? <Meter value={used / 100} tone={used >= 90 ? "warn" : "brand"} label={`${used}%`} /> : <span className="muted">—</span>}
+          {used != null ? <Meter value={used / 100} tone={used >= 90 ? "warn" : "brand"} label={`${used}%`} /> : <span className="muted">{fmtMoney(c.daily_budget, c.currency)}</span>}
         </td>
         <td className="ads-actions">
-          <Button size="sm" kind="ghost" icon="report" onClick={() => onHourly(c)}>小时</Button>
-          <Button size="sm" onClick={() => onAdjust({
+          {!local && <><Button size="sm" kind="ghost" icon="report" onClick={() => onHourly(c)}>小时</Button>
+          {budget != null && <Button size="sm" onClick={() => onAdjust({
             op_type: "campaign_budget", sid: c.sid, target_id: c.campaign_id,
-            target_name: c.name, cur_value: c.daily_budget,
-            new_value: Number((c.daily_budget * 0.85).toFixed(2)),
+            target_name: c.name, cur_value: budget,
+            new_value: Number((budget * 0.85).toFixed(2)),
             rationale: "驾驶舱手动调整",
-          }, "调整日预算", "")}>调预算</Button>
+          }, "调整日预算", "")}>调预算</Button>}</>}
         </td>
       </tr>
       {open && (
@@ -160,9 +163,12 @@ function CampaignRow({ c, onAdjust, onHourly }: {
 type StoreOpt = { sid: number; store: string; marketplace: string };
 
 export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
+  const {reads, warehouse} = useStoreReads();
   const [board, setBoard] = useState<AdsBoardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [report,setReport] = useState<"auto"|"settlement"|"campaign">("auto");
+  const [limit,setLimit] = useState(100);
   const [days, setDays] = useState(7);
   const [store, setStore] = useState<number | "all">("all");
   // 店铺下拉的选项单独存：选中某店后后端只回这一家，不能再从 board.by_store 取选项。
@@ -181,20 +187,23 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
    *    顶部 KPI 还是全部店铺的数（以前就是这样，选了店 KPI 不变）；
    *  · 活动表是全局 top 25，前端过滤会把这家店排在 25 名以外的活动全丢掉。
    */
+  const sequence = useRef(0);
   const load = (force = false) => {
+    const ticket = ++sequence.current;
     setLoading(true); setError("");
-    fetchAdsBoard({ days, force, sids: store === "all" ? "" : String(store) })
+    reads.fetchAdsBoard({ report, days, force, sids: store === "all" ? "" : String(store) })
       .then(b => {
+        if(ticket!==sequence.current)return;
         setBoard(b);
         if (store === "all") {
           setStores(b.by_store.map(s => ({ sid: s.sid, store: s.store, marketplace: s.marketplace })));
         }
       })
-      .catch(e => setError(errText(e, "加载失败")))
-      .finally(() => setLoading(false));
+      .catch(e => {if (ticket===sequence.current) {setBoard(null);setError(errText(e, "加载失败"));}})
+      .finally(() => {if(ticket===sequence.current)setLoading(false);});
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line */ }, [days, store]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [reads, days, store, report]);
 
   const campaigns = board?.by_campaign ?? [];
   const campaignNames = useMemo(
@@ -228,10 +237,11 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
     [board]);
   const oneCur = currencies.length === 1 ? currencies[0] : undefined;
   const mixed = currencies.length > 1;
-  const mixedHint = mixed ? `跨 ${currencies.join(" / ")} 直接相加，只看趋势；准确金额见「分店对比」` : undefined;
+  const mixedHint = warehouse ? (mixed?"请按店铺查看金额":undefined) : mixed ? `跨 ${currencies.join(" / ")} 直接相加，只看趋势；准确金额见「分店对比」` : undefined;
 
   const notes: string[] = [];
-  if (mixed) notes.push(`所选店铺横跨 ${currencies.join(" / ")} ${currencies.length} 种货币，顶部花费 / 销售额 / CPC 是直接相加的，只能看涨跌，不能当金额读。按店的准确数字见「分店对比」。`);
+  if (mixed && warehouse) notes.push("不同币种分店显示，未合计金额。");
+  if (mixed && !warehouse) notes.push(`所选店铺横跨 ${currencies.join(" / ")} ${currencies.length} 种货币，顶部花费 / 销售额 / CPC 是直接相加的，只能看涨跌，不能当金额读。按店的准确数字见「分店对比」。`);
   if (store === "all" && (board?.by_store?.length ?? 0) > 1) {
     const withTarget = board!.by_store.filter(s => s.target?.note);
     withTarget.forEach(s => notes.push(`${s.store}：${s.target.note}`));
@@ -259,24 +269,30 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
         <div className="dsx-toolbar-start">
           {lead}
           {lead && <span className="dsx-vsep" />}
-          <Segmented<string> value={String(days)} onChange={(v) => setDays(Number(v))} options={[
+          {warehouse ? <>
+            <Segmented<"settlement"|"campaign"> value={board?.report||"settlement"} onChange={v=>{setStore("all");setReport(v);}}
+              options={[{value:"settlement",label:"商品广告"},{value:"campaign",label:"活动明细"}]} />
+            <span className="ads-asof">{board?.window}</span>
+          </> : <Segmented<string> value={String(days)} onChange={(v) => setDays(Number(v))} options={[
             { value: "1", label: "昨天" }, { value: "7", label: "近 7 天" }, { value: "14", label: "近 14 天" }, { value: "30", label: "近 30 天" },
-          ]} />
+          ]} />}
           {stores.length > 1 && (
             <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
               options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores, (x) => String(x.sid))]} />
           )}
         </div>
         <div className="dsx-toolbar-end">
-          {board?.generated_at && !loading && <span className="ads-asof">更新于 {hhmm(board.generated_at)}</span>}
-          <Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button>
+          {board?.generated_at && !loading && <span className="ads-asof">{warehouse ?
+            (board.report==="campaign"?"导入于 ":"更新于 ")+new Date(board.generated_at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}) :
+            "更新于 "+hhmm(board.generated_at)}</span>}
+          <StoreRefresh><Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button></StoreRefresh>
         </div>
       </div>
 
-      <LingXingGate error={error} />
+      {warehouse ? error && <Notice tone="bad">{error}</Notice> : <LingXingGate error={error} />}
       {loading && !board && <Card><Skeleton rows={4} height={22} /></Card>}
 
-      {board && (
+      {board && (!warehouse || campaigns.length>0) && (
         <div className={loading ? "ads-stale" : undefined}>
           <StatGroup items={kpis} cols={6} />
         </div>
@@ -320,29 +336,30 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
       {!loading && campaigns.length === 0 && !error && (
         <Card>
           <EmptyState icon="ad-waste" title="这段时间没有广告数据"
-            desc="活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。" />
+            desc={warehouse?(board?.report==="campaign"?"可在下方导入领星广告活动明细。":"正在核对本机结算报表，可手动刷新。"):"活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。"} />
         </Card>
       )}
 
       {campaigns.length > 0 && (
-        <Card title="活动" desc={`按花费排序 · 前 ${campaigns.length} 个 · ACOS 后面是这个活动自己的目标`} flush>
+        <Card title={board?.report==="settlement"?"商品广告表现":"活动"} desc={warehouse ? "按币种和花费排序 · 共 "+campaigns.length+" 项" : `按花费排序 · 前 ${campaigns.length} 个 · ACOS 后面是这个活动自己的目标`} flush>
           <div className="dsx-table-wrap">
             <table className="dsx-table ads-tbl">
               <thead>
                 <tr>
-                  <th>活动</th><th className="num">花费</th><th className="num">销售额</th><th className="num">订单</th>
-                  <th className="num">ACOS / 目标</th><th className="num">CPC</th><th>今日预算</th><th></th>
+                  <th>{board?.report==="settlement"?"MSKU / ASIN":"活动"}</th><th className="num">花费</th><th className="num">销售额</th><th className="num">订单</th>
+                  <th className="num">ACOS / 目标</th><th className="num">CPC</th><th>{warehouse?"日预算":"今日预算"}</th><th></th>
                 </tr>
               </thead>
               <tbody>
-                {campaigns.map(c => (
-                  <CampaignRow key={`${c.sid}:${c.campaign_id}`} c={c}
+                {campaigns.slice(0,limit).map(c => (
+                  <CampaignRow key={`${c.sid}:${c.campaign_id}`} c={c} local={!!warehouse}
                                onAdjust={(intent, label, unit) => setDrawer({ intent, label, unit })}
                                onHourly={showHourly} />
                 ))}
               </tbody>
             </table>
           </div>
+          {campaigns.length>limit && <Button size="sm" onClick={()=>setLimit(n=>n+100)}>显示更多</Button>}
         </Card>
       )}
 
@@ -375,7 +392,7 @@ export default function AdsBoard({ lead }: { lead?: React.ReactNode } = {}) {
                       </td>
                       <td className="num">{fmtMoney(st.spend, st.currency)}</td>
                       <td className="num">{fmtMoney(st.sales, st.currency)}</td>
-                      <td className="num">{st.orders}</td>
+                      <td className="num">{st.orders ?? "—"}</td>
                       <td className="num"><span className={"ads-acos " + (overT ? "watch" : st.target?.target_acos != null && st.acos != null ? "good" : "")}>{pct(st.acos)}</span></td>
                       <td className="num muted">{st.target?.target_acos != null ? pct(st.target.target_acos, 0) : "—"}</td>
                       <td className="num">{fmtMoney(st.cpc, st.currency)}</td>

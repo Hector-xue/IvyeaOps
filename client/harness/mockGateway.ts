@@ -61,11 +61,16 @@ export function memberViews() {
 }
 export function mockGateway(full: string, body: any, params: any, method:string) {
   if(full.endsWith("/refresh")){
-    const {scope,site}=params||body,key=scope+"-"+site;
+    const {scope,site=""}=params||body,key=scope+"-"+site;
     const plan=plans.get(key)||{scope,site,enabled:false,zone:"",clock:"08:00",status:"idle",rev:revision,due:0};
     if(method==="post"){
       w.__refreshCommands=[...(w.__refreshCommands||[]),body];
       if(body.revision!==revision)throw new Error("账号已变化");
+      if(body.action==="ensure" && scope==="listing" && !inventory.length) {
+        inventory=products.slice();
+        Object.assign(plan,{updated:Date.now()/1000,status:"queued"});
+        setTimeout(()=>Object.assign(plan,{status:"done",updated:Date.now()/1000,done:1}),120);
+      }
       if(body.action==="enable")Object.assign(plan,{enabled:true,zone:body.zone,clock:body.clock});
       if(body.action==="disable")plan.enabled=false;
       if(body.action==="run"){
@@ -77,6 +82,30 @@ export function mockGateway(full: string, body: any, params: any, method:string)
       plans.set(key,plan);
     }
     return {...plan};
+  }
+  if(full.includes("/lingxing-boards/")){
+    const kind=full.split("/").pop();
+    w.__boards=[...(w.__boards||[]),kind];
+    if(params.revision!==revision || w.__reportError)throw new Error("本机报表暂不可用");
+    const stamp="2026-12-07T18:22:00Z";
+    const base={sid:-2,store:"青屿生活",currency:"USD",marketplace:"US",synced_at:stamp};
+    const item={...base,msku:"BAG-SAND-M",asin:"B0DEMO0001"};
+    if(kind==="profit"){
+      const row={...item,profit:300,sales:1620,ads_cost:94,margin:.1852,tacos:.058};
+      return {stores:[{...row,asins:1,losing:0}],summary:{asins:1,losing:0,stores:1},rows:[row],window:"2026-12-01 至 2026-12-07",days:7};
+    }
+    if(kind==="inventory")return {stores:[base],synced_at:stamp,params:{target_days:60,warn_days:21},
+      summary:{skus:1,out:0,low:0,excess:1,restock_skus:1,dormant:0},
+      rows:[{...item,name:"测试",fulfillable:100,inbound:20,reserved:4,unsellable:1,days_of_supply:20,daily_sales:5,
+        cover_days:24,restock:180,age_365_plus:3,age_181_365:0,status:"excess",dormant:false}]};
+    if(kind==="ads"){
+      const metrics={...base,spend:94,sales:350,orders:15,acos:.269,roas:3.72,clicks:null,cpc:null};
+      return {generated_at:stamp,report:"settlement",window:"2026-12-01 至 2026-12-07",scope:{skipped:[]},totals:metrics,
+        by_store:[{...metrics,target:{note:""}}],by_campaign:[{...metrics,name:item.msku,campaign_id:"local-1",anomalies:[],health:"unknown"}],
+        delta:{},anomalies:[],trend:[],errors:[]};
+    }
+    return {generated_at:stamp,stores:[base],scope:{},summary:{running:1},freshness:{known:true,hint:"日期以导入为准"},errors:[],
+      items:[{...base,id:"a",kind:"manage",name:"春日礼遇",end_local:"2027-04-10",status_label:"进行中",phase:"running",asins:[],asin_count:0}]};
   }
   if(full.includes("/lingxing-reports/")){
     const kind=full.split("/")[3];

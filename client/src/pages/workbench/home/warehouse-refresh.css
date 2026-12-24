@@ -27,3 +27,11 @@
   .wref-scroll td:first-child span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .wref-scroll td[data-label]::before { content:attr(data-label); display:block; font-size:12px; margin-bottom:4px; opacity:.75; }
 }
+
+.wref.wref-board { min-width:0; max-width:100%; margin:0; padding:0; border:0; background:transparent; }
+.wref-board .wref-source, .wref-board .wref-status:empty { display:none; }
+.wref-board .wref-status { flex:1 1 130px; max-width:240px; }
+.wref-board .wref-edit { max-width:520px; }
+.wref-board .wref-line { justify-content:flex-end; }
+.wref-board .wref-status:not(:empty) { min-width:min(156px,100%); }
+.wref-board .wref-run { white-space:nowrap; }

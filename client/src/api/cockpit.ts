@@ -111,7 +111,8 @@ export interface Anomaly {
 }
 
 export interface Metrics {
-  spend: number; sales: number; orders: number; clicks: number; impressions: number;
+  spend: number | null; sales: number | null; orders: number | null;
+  clicks: number | null; impressions: number | null;
   acos: number | null; roas: number | null; ctr: number | null; cvr: number | null; cpc: number | null;
 }
 
@@ -124,11 +125,11 @@ export interface Campaign extends Metrics {
   name: string;
   state: string;
   serving_status: string;
-  daily_budget: number;
+  daily_budget: number | null;
   targeting_type: string;
   target_acos: number | null;
   breakeven_acos: number | null;
-  today_spend: number;
+  today_spend: number | null;
   budget_used_pct: number | null;
   acos_vs_target: number | null;
   health: Health;
@@ -145,6 +146,8 @@ export interface AdsTarget {
 }
 
 export interface AdsBoard {
+  report?: "settlement" | "campaign";
+  window?: string;
   generated_at: string;
   source: string;
   scope: {
@@ -166,7 +169,7 @@ export interface AdsBoard {
 }
 
 export async function fetchAdsBoard(opts: {
-  sids?: string; days?: number; top?: number; force?: boolean;
+  sids?: string; days?: number; top?: number; force?: boolean; report?:"auto"|"campaign"|"settlement";
 } = {}) {
   const { data } = await api.get<AdsBoard>("/cockpit/ads", {
     params: { sids: opts.sids || "", days: opts.days ?? 7, top: opts.top ?? 25, force: opts.force ?? false },

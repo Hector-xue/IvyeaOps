@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { StoreRefresh, useStoreReads } from "./home/storeData";
+import { advice } from "./home/storeMetrics";
+import { shopReport, type StoreReport } from "../../api/dataSources";
 import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { Button, Card, EmptyState, Meter, Notice, Pill, Select, Skeleton } from "../../components/ds";
@@ -8,6 +11,10 @@ import { fmtTs, humanErr, pct0 } from "./lingxingUi";
 export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   storeSid?: string; onGoTickets?: (firstId?: string) => void;
 }) {
+  const {warehouse}=useStoreReads();
+  const [report,setReport]=useState<StoreReport>();
+  const [goal,setGoal]=useState("30");
+  const [shop,setShop]=useState("");
   const sid = storeSid || "";   // store is driven by the page-level selector
   const [sellers, setSellers] = useState<any[]>([]);
   const [days, setDays] = useState(30);
@@ -27,9 +34,16 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   const cur: Cur | undefined = sidCurrencyMap(sellers)[sid];
 
   useEffect(() => {
+    if (warehouse) {
+      let ignore=false;
+      setErr("");
+      shopReport("settlement",warehouse.revision).then(r=>{if(!ignore)setReport(r);})
+        .catch(e=>{if(!ignore){setReport(undefined);setErr(humanErr(e));}});
+      return ()=>{ignore=true;};
+    }
     lx.listSellers()
       .then(setSellers).catch(() => { /* */ });
-  }, []);
+  }, [warehouse?.revision,warehouse?.version]);
 
   /* 店铺切换：拉该店历史运行，默认打开最近一次（结果持久化，刷新不丢） */
   useEffect(() => {
@@ -82,7 +96,16 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
     } catch { /* */ }
   }
 
-  const cands: any[] = run?.status === "done" ? (run.result?.candidates || []) : [];
+  const shops=[...new Set((report?.rows || []).map(r=>String(r.shop||"")).filter(Boolean))];
+  const suggestions=(report?.rows||[]).flatMap(r=>{
+    if (shop && shop!==r.shop) return [];
+    const rule=Number(goal)>0 ? advice(r,Number(goal)) : undefined;
+    if(!rule)return [];
+    return [{lever:"复核投放",target_name:[r.shop,r.site,r.msku,r.asin].filter(Boolean).join(" · "),rule,
+      metrics:{spend:r.ads_cost,sales:r.ads_sales,orders:r.ads_orders,acos:r.acos},
+      currency:r.currency?{code:r.currency,sym:r.currency+" "}:undefined}];
+  });
+  const cands: any[] = warehouse ? suggestions : run?.status === "done" ? (run.result?.candidates || []) : [];
   const batchable = (i: number) => !!cands[i]?.payload && !done[i];
   const selected = Object.keys(sel).filter((k) => sel[Number(k)] && batchable(Number(k))).map(Number);
   const allBatchable = cands.map((_, i) => i).filter(batchable);
@@ -127,7 +150,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   }
 
   const running = run?.status === "running";
-  const data = run?.status === "done" ? run.result : null;
+  const data = warehouse ? report && {note:"结算期 "+(report.period?.join(" 至 ")||"未标注"),count:cands.length} : run?.status === "done" ? run.result : null;
 
   const storeName = sellers.find((x) => String(x.sid) === sid)?.name || sid;
   const runOptions = runs.map((r) => ({
@@ -139,7 +162,14 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
 
   return (
     <Card title="规则引擎" desc="确定性规则算出的候选：每条都写明依据，可审计，不经过大模型"
-      actions={
+      actions={warehouse ? <>
+          {shops.length>1 && <Select<string> icon="store" value={shop} onChange={setShop} options={[
+            {value:"",label:"全部店铺"},...shops.map(value=>({value,label:value})),
+          ]}/>}
+          <label>目标 ACOS <input type="number" min="0.01" step="any" value={goal} style={{width:70}} className="dsx-input"
+            onChange={e=>setGoal(e.target.value)}/> %</label>
+          <StoreRefresh>{null}</StoreRefresh>
+        </> :
         <>
           <Select<string> value={String(days)} onChange={(v) => setDays(Number(v))}
             options={[14, 30, 60].map((d) => ({ value: String(d), label: `近 ${d} 天` }))} />
@@ -156,7 +186,8 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
       }>
       <div className="lxo">
         {err && <Notice tone="bad">{err}</Notice>}
-        {!sid && <EmptyState icon="store" title="先在右上角选一家店" desc="优化引擎按单店运行。" />}
+        {warehouse && !err && !report && <Skeleton rows={3}/>}
+        {!warehouse && !sid && <EmptyState icon="store" title="先在右上角选一家店" desc="优化引擎按单店运行。" />}
 
         {sid && !run && runs.length === 0 && (
           <EmptyState icon="step-plan" title={`还没在 ${storeName} 上跑过`}
@@ -179,7 +210,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
 
         {data && (
           <div className="lxo-summary">
-            <span><b>{data.note}</b> · 候选 <b className="dsx-num">{data.count}</b> 条 · 窗口 {data.window_days} 天（已剔除最近 2 天）</span>
+            <span><b>{data.note}</b> · 候选 <b className="dsx-num">{data.count}</b> 条{!warehouse && <> · 窗口 {data.window_days} 天（已剔除最近 2 天）</>}</span>
             {allBatchable.length > 0 && (
               <span className="lxo-summary-actions">
                 <label className="lxo-check">
@@ -219,11 +250,11 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
                   </div>
                   <div className="lxo-rule">{c.rule}</div>
                   <div className="lxo-metrics">
-                    <span>显著性 {c.significance}</span>
-                    <span>花费 {fmtBudget(c.metrics?.spend, cur)}</span>
-                    <span>销售 {fmtBudget(c.metrics?.sales, cur)}</span>
+                    {!warehouse && <span>显著性 {c.significance}</span>}
+                    <span>花费 {fmtBudget(c.metrics?.spend, c.currency||cur)}</span>
+                    <span>销售 {fmtBudget(c.metrics?.sales, c.currency||cur)}</span>
                     <span>ACOS {pct0(c.metrics?.acos)}</span>
-                    <span>订单 {c.metrics?.orders}</span>
+                    <span>订单 {c.metrics?.orders??"—"}</span>
                     <span>点击 {c.metrics?.clicks}</span>
                   </div>
                   {c.harvest && !done[i] && (
@@ -239,7 +270,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
                   )}
                 </div>
                 <div className="lxo-item-act">
-                  {done[i]
+                  {warehouse ? null : done[i]
                     ? <Pill tone="good" dot>工单 {done[i]}</Pill>
                     : c.harvest
                       ? <Button size="sm" onClick={() => makeHarvest(c, i)} disabled={!hForm[i]?.campaign_id || !hForm[i]?.ad_group_id}>生成工单</Button>
