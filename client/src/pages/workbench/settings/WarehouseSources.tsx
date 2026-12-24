@@ -42,7 +42,7 @@ function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];
         <label>已配对电脑<FieldSelect title="已配对电脑" className="gw-node" value={selected?node:""}
           disabled={busy} onChange={id=>{setNode(id);setApproved(false);}}
           options={eligible.map(n=>({value:n.id,label:n.name,sub:n.locked?"已锁屏":n.online?"在线":"离线"}))}/></label>
-        <label>每天最多派发 1 至 40 次<input inputMode="numeric" value={limit} maxLength={2}
+        <label>工作台每日上限（1 至 40 次）<input inputMode="numeric" value={limit} maxLength={2}
           onChange={e=>setLimit(e.target.value.replace(/\D/g,""))}/></label>
       </div>
       {!!scopes?.length && <span className="cmx-row"><CheckCircle size={16}/>已登记 {scopes.map(s=>s.split(":")[2]+(s.includes(":asin:")?" ASIN":" 关键词")).join("、")}</span>}
@@ -153,7 +153,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
             {h10 && connected && <div className="cmx-row"><b>官方授权</b>
               {official?<><button className="gw-text" onClick={()=>void onSave("helium10",true)}>使用官方接口</button>
                 <button className="gw-text" disabled={busy} onClick={()=>void revoke(row,true)}>断开官方授权</button></>:<HeliumLogin onSave={onSave}/>}</div>}
-            {row.enabled && <p className="cmx-sub">{row.builtin?"工作台浏览器":"已配对电脑"} · 今日查询 {row.today} / {row.cap} 次 · 本月成功 {row.monthly} 次，复用 {row.reused} 次</p>}
+            {row.enabled && <p className="cmx-sub">{row.builtin?"工作台浏览器":"已配对电脑"} · 今日已发起 {row.today} 次，工作台每日上限 {row.cap} 次 · 本月成功 {row.monthly} 次，复用 {row.reused} 次</p>}
             {row.enabled && row.source!=="web:lingxing" && <p className="cmx-sub">{row.on_demand?"看板和报告可手动补查单条":"看板和报告仅读取已保存的数据"}</p>}
             <div className="cmx-row">
               {(row.enabled||h10)&&<button className="gw-text gw-alt-login" onClick={()=>setLogin(row)}>{row.enabled?"重新登录并授权":"网页登录"}</button>}

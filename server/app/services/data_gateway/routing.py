@@ -80,7 +80,7 @@ def normalize(name, asin, keyword, site):
 
 
 def choose(method, source, available, hits):
-    """会员查询必须显式指定，不自动消耗会员次数。一次失败也不换源重扣。"""
+    """网页查询须显式指定，只访问所选来源。"""
     if source != "auto":
         if source not in available or method not in available[source]:
             raise ServiceError(409, "所选来源未配置或不支持该能力")

@@ -5,6 +5,7 @@ import AppDialog from "../../../components/AppDialog";
 import { oauthStart, registerHelium, SOURCE_PRESETS, websiteLogin,
   type LoginEvent, type LoginView, type MemberSource } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
+import { queryTerms } from "./WarehouseHelp";
 
 export type Saved = (source:string, active:boolean, revision?:string)=>Promise<void>;
 
@@ -195,9 +196,11 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
       frame.ready ? <>
         <div className="cmx-row"><CheckCircle size={18}/><h3>{resuming?"已确认登录，请再次授权":"网站登录成功"}</h3></div>
         <p>允许工作台管理员用这个账号{store?"查店铺商品和库存":"查商品和关键词"}。登录状态加密保存在工作台，可随时断开。</p>
-        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行，计 1 次。":store?"仅在你手动查询时访问网站。":"缺少记录时才访问网站。"}每天最多 {cap || "—"} 次，可能消耗会员额度。</p>
+        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行，计 1 次。":store?"仅在你手动查询时访问网站。":
+          <>缺少记录时才访问网站。{queryTerms(row.source)}。</>}工作台每天最多发起 {cap || "—"} 次查询。</p>
         <details><summary>调整使用范围</summary>
-          <label>每日上限（1 至 40 次）<input value={cap} maxLength={2} inputMode="numeric" onChange={e=>setCap(e.target.value.replace(/\D/g,""))}/></label>
+          <label>工作台每日上限（1 至 40 次）<input value={cap} maxLength={2} inputMode="numeric" onChange={e=>setCap(e.target.value.replace(/\D/g,""))}/></label>
+          <small>按 UTC 日期统计，发起后失败也计入。复用本机记录不计入。</small>
           {!store && <label className="cmx-checkbox"><input type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
             允许看板和报告在我手动查询单条时补数据</label>}
         </details>

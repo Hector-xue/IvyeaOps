@@ -215,7 +215,7 @@ def _reserve(source, cfg, now):
         if not live["enabled"] or cfg["rev"] != live["rev"]:
             raise ServiceError(403, "会员授权已变更")
         if live["today"] >= cfg["cap"]:
-            raise ServiceError(429, "本日会员查询达到上限")
+            raise ServiceError(429, f"已达到工作台为该网站设置的每日上限（{cfg['cap']} 次），仍可查本机记录")
         c.execute(
             "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND started<?",
             (now, now - TIMEOUT - 20),

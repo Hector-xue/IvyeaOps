@@ -279,7 +279,7 @@ def shop_bridge(body: ShopBridge):
 @router.get("/data/{capability}")
 async def gateway_get(capability:str, asin:str="", keyword:str="", site:str="US", source:str="auto",
                       cache_only:bool=False, shop:str="", actor:str=Depends(require_user)):
-    # 读工具和预加载不能触发专用电脑。消耗会员额度必须由管理员在页面单独派发。
+    # 读工具和预加载不能触发专用电脑。网页查询由管理员在页面单独发起。
     return await gateway.lookup(capability, asin=asin, keyword=keyword, site=site, source=source,
                                 cache_only=cache_only or source.strip().lower() in routing.WEB | routing.PRIVATE,
                                 actor=actor, shop=shop)

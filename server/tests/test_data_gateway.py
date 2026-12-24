@@ -237,7 +237,7 @@ def test_keyword_member_and_daily_limit(env):
         assert (await f)["data"]["search_volume"] == 3184
         view = keywords.custom("web:helium10")
         assert (await view.home_keyword_pulse("travel bag", "US"))["detail"]["月搜索量"] == 3184
-        with pytest.raises(ServiceError, match="上限"):
+        with pytest.raises(ServiceError, match="工作台.*每日上限（1 次）"):
             await fetch(source="web:helium10")
 
     asyncio.run(run())
@@ -912,6 +912,9 @@ def test_unavailable_read_preserves_grant_and_can_retry_without_relogin(reason, 
     assert asyncio.run(fetch())["data"]["monthly_sales"] == 0
     assert asyncio.run(fetch())["cached"]
     assert calls == ["session-test", "session-test"] and member.overview()["channels"][0]["today"] == 2
+    with pytest.raises(ServiceError, match="工作台.*每日上限（2 次）") as limited:
+        asyncio.run(fetch(asin="B0ABC01235"))
+    assert limited.value.status_code == 429 and len(calls) == 2
 
 
 def test_navigation_while_rendering_login_frame_does_not_replay_input(monkeypatch):

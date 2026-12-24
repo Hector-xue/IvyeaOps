@@ -66,10 +66,10 @@ export default function DataWarehouse({onChange}: {onChange:()=>void}) {
       </label>
       <div className="dwh-stats">
         <span>本月复用 <b className="dsx-num">{hits}</b> 次</span>
-        <span>省约 <b className="dsx-num">{saved}</b> 点</span>
+        <span>折合 Sorftime 约 <b className="dsx-num">{saved}</b> 点</span>
         <span className="dwh-store">在库 {entries} 条 · {fmtBytes(bytes)}</span>
       </div>
-      <div className="hs-hint">在库总数含工具缓存和待清理的过期条目。节省点数按等价的 Sorftime 查询估算，实际费用以各家账单为准。</div>
+      <div className="hs-hint">在库总数含工具缓存和待清理的过期条目。点数按同类 Sorftime 接口查询估算，与网页会员计费无关。</div>
       {info.stats.some((s) => s.source) && (
         <div className="hs-hint">{info.stats.filter((s) => s.source).map((s) => `${SOURCE_LABEL[s.source] || s.source}：复用 ${s.hits} 次 / 新取 ${s.fetches} 次`).join("；")}</div>
       )}

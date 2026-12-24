@@ -7,7 +7,7 @@ import { COUNTRY_NAME } from "../../../lib/marketplaces";
 import { WarehouseSources } from "./WarehouseSources";
 import type { Saved } from "./WarehouseLogin";
 import type { StoredQuery } from "../../../api/dataSources";
-import { CopyBlock } from "./WarehouseHelp";
+import { CopyBlock, queryTerms } from "./WarehouseHelp";
 import { chooseWebsite, getDataSource } from "../../../lib/dataSource";
 
 export type Query = {cap:string; source:string; query:string; site:string; shop:string};
@@ -42,7 +42,8 @@ export function Result({data}:{data:GatewayResult}) {
       className={["monthly_sales","est_sales","search_volume","units_30d","fba_available"].includes(k)?"gw-metric":undefined}>
       <dt>{labels[k] || k}</dt><dd>{String(v)}</dd></div>)}</dl>}
     <small>采集于 {new Date(data.fetched_at).toLocaleString("zh-CN")} {data.persisted && <>· 此项可复用至 {until.toLocaleString("zh-CN")}</>}</small>
-    {!data.persisted && <p className="cmx-warn">请检查返回是否完整、数据仓开关和磁盘空间。再次查询可能会消耗额度。</p>}
+    {!data.persisted && <p className="cmx-warn">请检查返回是否完整、数据仓开关和磁盘空间。{data.source.startsWith("web:")?
+      "再次查询可能会重新访问网站。":"再次查询可能消耗接口额度。"}</p>}
     {data.source==="web:lingxing" && data.persisted &&
       <Link className="gw-text" to="/store?source=web">在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
     {data.warnings.map(w=><small key={w}>{w}</small>)}
@@ -132,8 +133,8 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
           <label className="gw-from" hidden={!options.length && stored}>数据来源
             <FieldSelect className="gw-source" title="数据来源" value={usable?q.source:""} disabled={busy}
               placeholder="请重新选择" onChange={source=>set({...q,source})}
-              options={[{value:"stored",label:"本机记录",sub:"只查已保存的数据，不扣点"},
-                ...options.map(s=>({value:s.id,label:s.name,sub:s.id.startsWith("web:")?"可能消耗会员次数":"可能消耗接口额度"})),
+              options={[{value:"stored",label:"本机记录",sub:"只查已保存的数据"},
+                ...options.map(s=>({value:s.id,label:s.name,sub:queryTerms(s.id)})),
                 ...(canAuto?[{value:"auto",label:"自动选接口",sub:"可能扣点"}]:[])]}/></label>
           <label>站点<FieldSelect className="gw-site" title="站点" value={q.site} disabled={busy}
             onChange={site=>set({...q,site})} options={siteOptions(locations)}/></label>
@@ -151,10 +152,10 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
         {asin && q.query.trim() && !/^[A-Za-z0-9]{10}$/.test(q.query.trim()) && <small className="cmx-warn">请输入 10 位 ASIN 或含 ASIN 的商品链接。</small>}
         {!stored && <div className="gw-hint">
           {!usable ? <b>这个账号已断开，请重新登录或选择其他来源。</b> :
-          <>优先读本机记录。没有时查{displayName}，{member?"可能消耗会员次数。":"可能产生费用。"}
+          <>优先读本机记录。没有时查{displayName}，{queryTerms(q.source)}。
             {!supported && <p className="cmx-warn">这个网页账号暂不支持该站点，请切换站点或来源。</p>}
             {member && (!online || !registered || member.today>=member.cap) && <p className="cmx-warn">
-              {!online ? "已配对电脑离线或已锁屏" : !registered ? "电脑未登记这类查询或站点" : "已达今日上限"}，仍可查本机记录。</p>}
+              {!online ? "已配对电脑离线或已锁屏" : !registered ? "电脑未登记这类查询或站点" : "已达工作台今日查询上限"}，仍可查本机记录。</p>}
             {!!member?.retry_in && <Countdown key={member.retry_in} seconds={member.retry_in}/>}
           </>}
         </div>}
@@ -163,7 +164,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
             onClick={()=>run(false)}><Search size={16}/>{busy?"查询中…":"查询"+(names[q.cap]||spec.label)}</button>}
           <button type="button" className={"dsx-btn gw-search"+(stored?" primary":"")} disabled={!ready || !config.enabled}
             onClick={()=>run(true)}><Database size={16}/>{busy && stored?"正在查询…":"查本机记录"}</button>
-          {stored && <small className="gw-local">不消耗额度。{options.length>0 && "查新数据可切换来源。"}</small>}
+          {stored && <small className="gw-local">不访问外部来源。{options.length>0 && "查新数据可切换来源。"}</small>}
         </div>
         {!shop && member && <details className="gw-preference"><summary>在看板和报告中使用这个账号</summary>
           {preferred===q.source ? <b>已选作本浏览器的工作台来源</b> : <button type="button" className="gw-text gw-prefer"
@@ -176,7 +177,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
       </fieldset>
       {busy && <p className="cmx-sub" role="status">正在查找{q.query}的{spec.label}…</p>}
       {miss ? <div className="gw-hint" role="status">本机还没有这条有效记录。
-        {stored && !!options.length && <><span>选一个账号查一次，可能消耗额度。</span>
+        {stored && !!options.length && <><span>选一个来源补查。{options.slice(0,4).some(s=>!s.id.startsWith("web:")) && "使用接口可能消耗接口额度。"}</span>
           <div className="cmx-row">{options.slice(0,4).map(s=><button key={s.id} className="dsx-btn sm gw-once" type="button"
             disabled={!ready || busy || !config.enabled || (s.id.startsWith("web:") && !memberSites.has(q.site))} onClick={()=>run(false,s.id)}>用{s.name}查</button>)}</div></>}
         {!stored && <span> 可以用{displayName}查询新数据。</span>}
@@ -200,14 +201,15 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
     <details className="cmx-box gw-advanced"><summary>查询设置</summary>
       <p className="cmx-sub">{spec.definition} · 有效 {spec.days} 天</p>
       <details><summary><Clock size={14}/>　调整「{spec.label}」的有效期</summary>
-        <p>只修改这一项。缩短有效期后，再次按需查询可能消耗来源额度。</p>
+        <p>只修改这一项。有效期缩短后，工作台可能更早重新访问所选来源。</p>
         <div className="cmx-row"><label>天数（1 至 90）<input inputMode="numeric" placeholder={String(spec.days)} maxLength={2}
           value={days} onChange={e=>setDays(e.target.value.replace(/\D/g,""))}/></label>
           <button type="button" className="dsx-btn sm cmx-submit" disabled={+days<1 || +days>90 || busy}
             onClick={async()=>{await saveDays(+days);setDays("");}}>保存有效期</button>
         </div></details>
       {usable && <details><summary>查看工作台 API 示例</summary>
-        <p>在已登录的管理员会话中使用。复制示例不会发送请求。{stored ? "此示例只读仓库。" : "此示例允许在缺少数据时访问选定来源，可能消耗额度。"}</p>
+        <p>在已登录的管理员会话中使用。复制示例不会发送请求。{stored ? "此示例只读仓库。" :
+          <>缺少记录时会访问{displayName}，{queryTerms(q.source)}。</>}</p>
         <CopyBlock key={line+args.toString()} text={post ? `POST ${line}\nContent-Type: application/json\n\n${JSON.stringify(body,null,2)}` : `GET ${line}?${args.toString()}`}/>
       </details>}
     </details>
