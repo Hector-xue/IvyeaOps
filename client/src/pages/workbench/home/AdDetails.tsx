@@ -1,0 +1,63 @@
+import "./stock-detail.css";
+import { useEffect, useState } from "react";
+import { shopReport, type AdDetailScope, type CampaignDays, type StoreReport } from "../../../api/dataSources";
+import { Button, Card, EmptyState, Notice, Segmented, Skeleton } from "../../../components/ds";
+import { errText } from "../../../lib/errText";
+import { display, labels } from "./storeMetrics";
+import { StoreRefresh, useStoreReads } from "./storeData";
+
+const measures=["ads_cost","ads_sales","ads_orders","acos","roas","impressions","clicks","ctr","cpc","conversion","cpa","direct_sales","direct_orders"];
+export type View="campaign"|"keywords"|"terms";
+export default function AdDetails({days,store,view,setView}:{days:CampaignDays;store?:string;view:View;setView:(v:View)=>void}){
+  return <>
+    <div className="ads-toolbar">
+      <Segmented<View> value={view} onChange={setView} options={[{value:"campaign",label:"活动明细"},{value:"keywords",label:"关键词投放"},{value:"terms",label:"用户搜索词"}]}/>
+    </div>
+    {view!=="campaign" && <AdRows scope={(view+"_"+days+"d") as AdDetailScope} store={store} key={view+days}/>}
+  </>;
+}
+
+export function AdRows({scope,store}:{scope:AdDetailScope;store?:string}){
+  const {warehouse}=useStoreReads();
+  const [report,setReport]=useState<StoreReport>();
+  const [q,setQuery]=useState("");
+  const [by,sort]=useState("ads_cost");
+  const [page,go]=useState(0);
+  const [error,fail]=useState("");
+  const terms=scope.startsWith("terms_");
+  useEffect(()=>{
+    let active=true;
+    fail("");
+    if(warehouse)shopReport(scope,warehouse.revision)
+      .then(r=>{if(active)setReport(r)})
+      .catch(e=>{if(active)fail(errText(e,"广告明细读取失败"))});
+    return ()=>{active=false};
+  },[scope,warehouse?.revision,warehouse?.version]);
+  useEffect(()=>go(0),[q,store,by,report]);
+  const rows=(report?.rows??[]).filter(r=>(!store||[r.shop,r.site].filter(Boolean).join(" · ")===store) &&
+    [r.shop,r.site,r.word,r.campaign,r.group,r.match,r.state,r.serving,r.portfolio].join(" ").toLowerCase().includes(q.trim().toLowerCase()))
+    .sort((a,b)=>String(a.currency).localeCompare(String(b.currency))||Number(b[by]??-1)-Number(a[by]??-1));
+  const fields=terms?[...measures,"target_count"]:["bid","suggested","ad_type",...measures,"ad_units","match","state","serving","portfolio"];
+  return <Card flush title={terms?"用户搜索词":"关键词投放"} desc={terms?"按店铺和搜索词汇总，同一搜索词可能来自多条投放。":"按广告组查看关键词、当前竞价和建议竞价，已归档投放除外。"}
+    actions={<StoreRefresh scope={scope}>{null}</StoreRefresh>}>
+    {error?<Notice tone="bad">{error}</Notice>:!report?<Skeleton rows={3}/>:!report.fetched?
+      <EmptyState compact icon="flag" title="本机暂无该时段明细" desc="可在上方查看逐店读取进度。"/>:<>
+      <div className="stock-count">
+        <input className="dsx-input" type="search" aria-label="筛选关键词或用户搜索词" placeholder={terms?"搜索词 / 店铺":"关键词 / 活动 / 广告组"} value={q} onChange={e=>setQuery(e.target.value)}/>
+        <span>{report.period?.length?report.period.join(" 至 ")+" · ":""}{rows.length} 条 · 按币种及{labels[by]}排序{report.stale?" · 已超过 24 小时":""}</span>
+      </div>
+      {!rows.length?<EmptyState compact icon="flag" title="没有匹配的明细"/>:
+        <div className="dsx-table-wrap"><table className="dsx-table ads-words">
+          <thead><tr><th>{terms?"搜索词":"关键词 / 活动 / 广告组"}</th><th>店铺</th>
+            {fields.map(k=><th key={k} className="num">{measures.includes(k)||k==="bid"?<button className="ads-store-link" onClick={()=>sort(k)}>{labels[k]}{by===k?" ↓":""}</button>:labels[k]}</th>)}</tr></thead>
+          <tbody>{rows.slice(page*50,page*50+50).map((r,i)=><tr key={i}>
+            <td><b>{r.word}</b>{!terms && <small>{[r.campaign,r.group].filter(Boolean).join(" / ")}</small>}</td>
+            <td>{r.shop} · {r.site}<small>{r.currency}</small></td>
+            {fields.map(k=><td className="num" key={k}>{display(k,r[k])}</td>)}
+          </tr>)}</tbody>
+        </table></div>}
+      {rows.length>50 && <div className="dsx-table-foot"><Button size="sm" disabled={!page} onClick={()=>go(page-1)}>上一页</Button>
+        {page+1} / {Math.ceil(rows.length/50)} <Button size="sm" disabled={(page+1)*50>=rows.length} onClick={()=>go(page+1)}>下一页</Button></div>}
+    </>}
+  </Card>;
+}

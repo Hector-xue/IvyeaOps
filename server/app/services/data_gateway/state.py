@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS web_refresh(
  PRIMARY KEY(scope,site));
 CREATE TABLE IF NOT EXISTS web_bi_days(
  rev TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(rev,day));
+CREATE TABLE IF NOT EXISTS web_ad_reviews(
+ rev TEXT, report TEXT, fingerprint TEXT, goal REAL, results TEXT, created REAL,
+ PRIMARY KEY(rev,report,fingerprint,goal));
+CREATE TABLE IF NOT EXISTS web_ad_tasks(
+ id TEXT PRIMARY KEY, rev TEXT NOT NULL, signature TEXT NOT NULL, report TEXT, fingerprint TEXT,
+ candidate TEXT NOT NULL, created REAL, updated REAL, actor TEXT, status TEXT, note TEXT DEFAULT '', native TEXT DEFAULT '',
+ UNIQUE(rev,signature));
 CREATE TABLE IF NOT EXISTS web_market(
  site TEXT PRIMARY KEY, rev TEXT, query TEXT, node TEXT DEFAULT '', fetched REAL DEFAULT 0);
 """
@@ -38,8 +45,8 @@ def db(write=False):
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
-        if c.execute("PRAGMA user_version").fetchone()[0] < 6:
-            c.executescript(_SCHEMA + "PRAGMA user_version=6;")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 7:
+            c.executescript(_SCHEMA + "PRAGMA user_version=7;")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c

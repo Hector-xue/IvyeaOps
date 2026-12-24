@@ -83,6 +83,22 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     }
     return {...plan};
   }
+  if(full.endsWith("/ad-advice")){
+    const {scope} = params||body;
+    w.__reports=[...(w.__reports||[]),scope];
+    const row={shop:"青屿生活",site:"US",currency:"USD",campaign:"桌面灯 · 自动投放",ads_cost:24,ads_sales:0,clicks:25,ads_orders:0};
+    const item={id:"row",row,name:scope==="settlement"?"PACK-NAVY":row.campaign,action:"核查低效流量",reason:"25 次点击没有产生订单",basis:"核查订单归因与搜索词相关性。",plan:{}};
+    w.__candidate=method==="post"?{...item,ai:{priority:"高",advice:"检查搜索词和归因窗口，复查无关流量。"}}:item;
+    return {scope,count:2,items:[w.__candidate],fingerprint:"abc",fetched:Date.now()/1000,period:["2026-11-24","2026-12-07"]};
+  }
+  if(full.includes("/ad-tasks")){
+    if(method==="post"){
+      if(body.action){w.__task.status=body.action;w.__task.note=body.note}
+      else w.__task={id:"abc",candidate:w.__candidate,status:"pending",updated:Date.now()/1000};
+      return {ids:["abc"]};
+    }
+    return {active:false,items:w.__task?[w.__task]:[]};
+  }
   if(full.includes("/lingxing-boards/")){
     const kind=full.split("/").pop();
     w.__boards=[...(w.__boards||[]),kind];
@@ -97,7 +113,7 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     if(kind==="inventory")return {stores:[base],synced_at:stamp,params:{target_days:60,warn_days:21},
       summary:{skus:1,out:0,low:0,excess:1,restock_skus:1,dormant:0},
       rows:[{...item,name:"测试",fulfillable:100,inbound:20,reserved:4,unsellable:1,days_of_supply:20,daily_sales:5,
-        cover_days:24,restock:180,age_365_plus:3,age_181_365:0,status:"excess",dormant:false}]};
+        detail:{warehouse:"东区仓",reserved:4,unsellable:1,age_0:39,age_31:45,age_365:3,awd_stock:99,awd_inbound:16},cover_days:24,restock:180,age_365_plus:3,age_181_365:0,status:"excess",dormant:false}]};
     if(kind==="ads"){
       const activity=params.report==="campaign";
       w.__adReads=[...(w.__adReads||[]),params];
@@ -109,8 +125,10 @@ export function mockGateway(full: string, body: any, params: any, method:string)
         by_store:[{...metrics,target:{note:""}}],by_campaign:[{...metrics,...campaign,campaign_id:"local-1",anomalies:[],health:"unknown"}],
         delta:{},anomalies:[],trend:[],errors:[]};
     }
-    return {generated_at:stamp,stores:[base],scope:{},summary:{running:1},freshness:{known:true,hint:"日期以导入为准"},errors:[],
-      items:[{...base,id:"a",kind:"manage",name:"春日礼遇",end_local:"2027-04-10",status_label:"进行中",phase:"running",asins:[],asin_count:0}]};
+    const dates=Array.from({length:30},(_,i)=>new Date(Date.UTC(2026,10,8+i)).toISOString().slice(0,10));
+    const performance={dates,covered:dates,currency:"USD",fetched:Date.now()/1000,rows:dates.map((day,i)=>({...item,day,shop:"青屿生活-US",item_name:"沙色通勤双肩包",amount:330,promotion_amount:20+(i*11)%85,promotion_discount:-5,promotion_volume:4,promotion_orders:3}))};
+    return {performance,generated_at:stamp,stores:[base],scope:{},summary:{running:1},freshness:{known:true,hint:"日期以导入为准"},errors:[],
+      items:[{...base,id:"a",kind:"manage",name:"春日礼遇",sales_amount:480,sales_volume:22,currency_icon:"USD",start_local:"2027-04-05",end_local:"2027-04-10",status_label:"进行中",phase:"running",asins:[],asin_count:0}]};
   }
   if(full.includes("/lingxing-reports/")){
     const kind=full.split("/")[3];
@@ -122,7 +140,7 @@ export function mockGateway(full: string, body: any, params: any, method:string)
         {...item,units:80,sales:1500,profit:315,margin:0.21,purchase:-320,discount:-32,ads_cost:70,ads_sales:350,ads_orders:15,acos:0.2,roas:5},
         {...item,msku:"PACK-NAVY",units:2,sales:120,profit:-15,margin:-0.125,discount:0,ads_cost:24,ads_sales:0,ads_orders:0},
         {...item,msku:"BAG-RED-S",site:"CA",currency:"CAD",shop:"云杉",profit:1000,sales:9100,units:42,ads_cost:45,ads_sales:150,ads_orders:4}
-      ]:kind?.startsWith("campaign_")?[{shop:"青屿生活",site:"US",currency:"USD",campaign:"桌面灯 · 自动投放",ads_cost:24,ads_sales:0,ads_orders:0}]:kind==="promotion"?[{promotion:"春日礼遇",state:"进行中",end:"2027-04-10",discount_rate:.1}]:[];
+      ]:kind?.match(/^(keywords|terms)_/)?[{...item,word:"reading light",ads_cost:19,ads_sales:50,ads_orders:2,clicks:23,bid:.58,campaign:"阅读灯",group:"通用词"}]:kind?.startsWith("campaign_")?[{shop:"青屿生活",site:"US",currency:"USD",campaign:"桌面灯 · 自动投放",ads_cost:24,ads_sales:0,ads_orders:0}]:kind==="promotion"?[{promotion:"春日礼遇",state:"进行中",end:"2027-04-10",discount_rate:.1}]:[];
     return {kind,rows,pages:1,period:kind==="settlement"||kind?.startsWith("campaign_")?["2026-12-01","2026-12-07"]:null,
       origin:kind==="promotion"?"import":"visible-grid",fetched:rows.length?Date.now()/1000:0};
   }

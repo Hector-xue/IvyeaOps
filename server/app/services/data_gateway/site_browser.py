@@ -67,6 +67,8 @@ def _url_allowed(provider, url, main=True):
 # 只有 ERP「广告」菜单的只读报表任务能打开这个窗口。普通登录、查询的站点规则保持不变。
 ADS_ORIGIN = "https://ads.lingxing.com"
 CAMPAIGN_PATH = "/ad_report/profile/campaign/index"
+TARGET_PATH = "/ad_report/profile/target/index"
+TERM_PATH = "/ad_report/analyze/search_term/index"
 
 
 def performance_file(url):
@@ -83,7 +85,7 @@ def ads_path(url):
     try:
         u = urlsplit(url)
         if u.scheme == "https" and u.netloc in ("ads.lingxing.com", "ads.lingxing.com:443"):
-            if u.path in ("/erp/login", "/home", CAMPAIGN_PATH):
+            if u.path in ("/erp/login", "/home", CAMPAIGN_PATH, TARGET_PATH, TERM_PATH):
                 return u.path
     except ValueError:
         pass

@@ -17,6 +17,8 @@ METRICS = {
     "销售额": "amount",
     "净销售额": "net_amount",
     "B2B销售额": "b2b_amount",
+    "促销销量": "promotion_volume",
+    "促销订单量": "promotion_orders",
     "促销销售额": "promotion_amount",
     "促销折扣": "promotion_discount",
     "Sessions-Total": "sessions_total",
@@ -38,6 +40,7 @@ METRICS = {
 }
 METRICS.update({"SP广告费": "ads_sp_cost", "SD广告费": "ads_sd_cost", "SB广告费": "shared_ads_sb_cost"})
 FIELDS = ["ASIN", "店铺", "国家", "父ASIN", "品名", "Buybox赢得率", *METRICS]
+EXTRA = ("促销销量", "促销订单量")
 CENTER = "/erp/muser-v3/downloadCenter"
 DIALOG = ".el-dialog__wrapper.output-dialog:visible"
 ROWS = ".vxe-table--main-wrapper tr.vxe-body--row:visible"
@@ -228,7 +231,7 @@ def parse(data, start, end, total, sums):
     for n, record in enumerate(report_file._rows(data, "xlsx")):
         if n == 0:
             labels = [re.sub(r"\s+", "", str(x)).replace("FBA-可售", "FBA可售") for x in record]
-            if any(labels.count(key) != 1 for key in ["日期", *FIELDS]):
+            if any(labels.count(key) != 1 for key in ["日期", *FIELDS] if key not in EXTRA):
                 raise unavailable("日表字段不完整，请核对导出模板")
             continue
         if not any(x is not None for x in record):
@@ -289,6 +292,8 @@ def request_export(page, start, end, currency, check):
     daily.click()
     for name in FIELDS:
         opt = box.locator("label.el-checkbox:visible").filter(has_text=re.compile(r"^\s*" + re.escape(name) + r"\s*$"))
+        if name in EXTRA and not opt.count():
+            continue
         if "is-checked" not in opt.get_attribute("class"):
             opt.click()
     guard(page, check)
@@ -302,7 +307,7 @@ def request_export(page, start, end, currency, check):
         or not box.locator(".export-view-type .is-active:visible").filter(has_text="日").count()
         or not box.locator(".el-select:visible").filter(has_text="全部店铺").count()
         or not box.locator(".el-select:visible").filter(has_text="全部广告").count()
-        or not set(FIELDS).issubset({x.strip() for x in labels})
+        or not (set(FIELDS) - set(EXTRA)).issubset({x.strip() for x in labels})
     ):
         raise unavailable("导出设置与经营分析不符")
     box.locator(".el-dialog__footer button.el-button--primary:visible").filter(has_text="导出").click()

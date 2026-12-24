@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type InventoryResult, type InventoryRow, type InventoryStatus } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
 import { FailedStores, StaleBanner, fmtMoney, fmtNum, fmtWhen } from "../../../components/insights/ui";
+import { labels } from "./storeMetrics";
+import "./stock-detail.css";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, FilterTiles, Meter, Notice, Pill, ProductCell, Select, Skeleton } from "../../../components/ds";
 
@@ -68,10 +70,10 @@ export default function InventoryBoard() {
     const all = data?.rows || [];
     const needle = q.trim().toLowerCase();
     return all.filter((r) => {
-      if (r.dormant && !showDormant) return false;
+      if (r.dormant && !showDormant && !needle) return false;
       if (store && String(r.sid) !== store) return false;
       if (filter === "restock" ? !r.restock : filter !== "all" && r.status !== filter) return false;
-      if (needle && !`${r.asin} ${r.msku} ${r.name}`.toLowerCase().includes(needle)) return false;
+      if (needle && ![r.asin,r.msku,r.name,r.store,r.detail?.fnsku,r.detail?.sku,r.detail?.warehouse].join(" ").toLowerCase().includes(needle)) return false;
       return true;
     });
   }, [data, filter, store, q, showDormant]);
@@ -138,6 +140,12 @@ export default function InventoryBoard() {
                     </span>
                   </>
                 }>
+            <div className="stock-count">
+              <span>匹配 <b>{fmtNum(rows.length)}</b> / {fmtNum(data.rows.length)} 条</span>
+              <span>可售 <b>{fmtNum(rows.reduce((n,r)=>n+r.fulfillable,0))}</b></span>
+              {rows.length>0 && rows.every(r=>r.inbound!=null) && <span>在途 <b>{fmtNum(rows.reduce((n,r)=>n+(r.inbound || 0),0))}</b></span>}
+              {!!s?.dormant && !q.trim() && <label><input type="checkbox" checked={showDormant} onChange={e=>setShowDormant(e.target.checked)}/> 含休眠 SKU（{s.dormant}）</label>}
+            </div>
             {rows.length === 0 ? (
               (s?.skus || 0) === 0
                 ? <EmptyState icon="package" title="没有在售库存" desc="领星里没有 FBA 库存记录，或者这些 SKU 都已经清空。" />
@@ -200,9 +208,10 @@ function actionZh(a: string): string {
 
 function InvRow({ r, target }: { r: InventoryRow; target: number }) {
   const cover = r.cover_days;
-  return (
+  const [open,setOpen]=useState(false);
+  return (<>
     <tr className={r.dormant ? "inv-dim" : undefined}>
-      <td><ProductCell image={r.image} title={r.name || r.msku} asin={r.asin} sub={`${r.msku} · ${r.store}`} /></td>
+      <td><button type="button" className="stock-more" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"收起":"库存明细"}</button><ProductCell image={r.image} title={r.name || r.msku} asin={r.asin} sub={`${r.msku} · ${r.store}`} /></td>
       <td className={"num" + (!r.fulfillable ? " inv-zero" : "")}>{fmtNum(r.fulfillable)}</td>
       <td className="num">{r.inbound != null ? fmtNum(r.inbound) : <span className="muted">—</span>}</td>
       <td className="num">{fmtNum(r.daily_sales, 1)}</td>
@@ -219,5 +228,32 @@ function InvRow({ r, target }: { r: InventoryRow; target: number }) {
         </div>
       </td>
     </tr>
-  );
+    {open && <tr><td colSpan={7}><StockDetail row={r}/></td></tr>}
+  </>);
+}
+
+function StockDetail({row:r}:{row:InventoryRow}){
+  const values:Record<string,number|string|null|undefined>={
+    reserved:r.reserved,unsellable:r.unsellable,days:r.days_of_supply,excess:r.detail?null:r.excess,health:r.health,
+    ...r.detail,
+  };
+  const names:Record<string,string>={...labels,health:"库况",excess:"冗余数量",age_181_365:"181–365 天"};
+  if(!r.detail){
+    values.age_181_365=r.age_181_365;
+    values.age_365=r.age_365_plus;
+  }
+  const groups=[
+    ["货品信息","warehouse","sku","fnsku","warning","health","days"],
+    ["FBA 库存","total_stock","usable","reserved","unsellable","excess","merchant"],
+    ["FBA 出入库","planned","marked","receiving","pending_transfer","transferring","shipping","investigating"],
+    ["库龄分布 · 件","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_181_365","age_365"],
+    ["AWD 海外仓","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
+  ];
+  return <div className="stock-breakdown">{groups.map(([title,...keys])=>{
+    const present=keys.filter(k=>values[k]!=null && values[k]!=="");
+    return present.length>0 && <section key={title}><b>{title}</b>{present.map(k=>{
+      const v=values[k];
+      return <span key={k}>{names[k]} <strong>{typeof v==="number"?fmtNum(v):v}</strong></span>;
+    })}</section>;
+  })}</div>;
 }

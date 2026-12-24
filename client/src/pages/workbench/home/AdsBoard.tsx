@@ -1,4 +1,5 @@
 import type { CampaignScope, CampaignDays } from "../../../api/dataSources";
+import AdDetails, { type View as AdView } from "./AdDetails";
 import { StoreRefresh, useStoreReads } from "./storeData";
 import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -176,6 +177,7 @@ export default function AdsBoard({lead,scope,days}: {
   lead: React.ReactNode; scope:CampaignScope|"settlement"; days:CampaignDays;
 }) {
   const {reads, warehouse} = useStoreReads();
+  const [detail,setDetail]=useState<AdView>("campaign");
   const [board, setBoard] = useState<AdsBoardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -343,14 +345,15 @@ export default function AdsBoard({lead,scope,days}: {
         </section>
       )}
 
-      {!loading && campaigns.length === 0 && !error && (
+      {detail==="campaign" && !loading && campaigns.length === 0 && !error && (
         <Card>
           <EmptyState icon="ad-waste" title="这段时间没有广告数据"
             desc={warehouse?(report==="campaign"?"从领星广告的「全部活动」读取所选时段。可手动刷新，或在下方查看导入记录。":"正在核对本机结算报表，可手动刷新。"):"活动都在归档或暂停，或者这段时间没有投放。未开通广告的店铺已自动跳过。"} />
         </Card>
       )}
 
-      {campaigns.length > 0 && (
+      {warehouse && report==="campaign" && <AdDetails view={detail} setView={setDetail} days={days} store={stores.find(x=>x.sid===store)?.store}/>}
+      {detail==="campaign" && campaigns.length > 0 && (
         <Card title={board?.report==="settlement"?"商品广告表现":"活动"}
           actions={<input className="dsx-input" type="search" aria-label="筛选广告明细"
             placeholder={board?.report==="settlement"?"搜索商品":"搜索活动、店铺或状态"}

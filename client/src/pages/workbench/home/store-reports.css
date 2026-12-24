@@ -38,3 +38,6 @@
 .stp-drill > summary { cursor:pointer; padding:14px 4px; color:var(--x-ink-2); font-weight:550; }
 .stp-drill > summary:hover { color:var(--x-brand); }
 .stp-drill .stp-page { padding:0; }
+.ads-words td:first-child {min-width:180px;max-width:300px;white-space:normal;overflow-wrap:anywhere}
+.ads-words small {display:block;color:var(--x-ink-2)}
+.ads-words th button {white-space:nowrap}

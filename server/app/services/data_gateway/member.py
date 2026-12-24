@@ -22,6 +22,8 @@ LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 �
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
 REPORT_TIMEOUT = 300
+# 广告明细逐店逐页核对，耗时随店铺数与投放量增长。
+AD_DETAIL_TIMEOUT = 900
 PATH = "/warehouse?tab=connect"
 BUILTIN = "workbench-browser"
 SPRITE = "web:sellersprite"
@@ -166,6 +168,8 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
         c.execute("DELETE FROM web_refresh WHERE source=?", (source,))
         if source == routing.LX:
             c.execute("DELETE FROM web_bi_days")
+            c.execute("DELETE FROM web_ad_reviews")
+            c.execute("DELETE FROM web_ad_tasks")
         if source == SPRITE:
             c.execute("DELETE FROM web_market")
         c.execute("DELETE FROM browser_grants WHERE source=?", (source,))
@@ -220,7 +224,7 @@ def _start(source, cfg, kind, query, site, actor, shop=""):
 
 
 def duration(source):
-    return REPORT_TIMEOUT if source == routing.LX else TIMEOUT
+    return AD_DETAIL_TIMEOUT if source == routing.LX else TIMEOUT
 
 
 def _reserve(source, cfg, now):

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
-from app.services.data_gateway import report_file, shop_reports, store_boards
+from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
@@ -202,7 +202,8 @@ def browser_limit(source: str):
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scope: Literal["listing", "performance", "settlement", "fba", "keyword", "own", "competitor", "market",
-                   "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d"]
+                   "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
+                   "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d"]
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
@@ -240,6 +241,57 @@ def shop_report(kind: str, revision: str, response: Response):
 def import_activities(kind: Literal["campaign", "promotion"], revision: str, upload: UploadFile, response: Response):
     response.headers["Cache-Control"] = "private, no-store"
     return report_file.ingest(revision, kind, upload)
+
+
+class AdRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    scope: str
+    goal: float = Field(gt=0, le=1000)
+    fingerprint: str = Field(pattern="^[a-f0-9]{24}$")
+
+
+class AdReview(AdRequest):
+    shop: str = Field(default="", max_length=200)
+
+
+class AdSelection(AdRequest):
+    ids: list[str] = Field(min_length=1)
+    ai: StrictBool
+
+
+class AdUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    action: Literal["done","cancelled","review"]
+    note: str = Field(default="", max_length=500)
+
+
+@router.get("/data-sources/ad-advice")
+def local_advice(revision: str, scope: str, goal: float, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return ad_advice.build(revision, scope, goal)
+
+
+@router.post("/data-sources/ad-advice")
+async def review_local_ads(body: AdReview):
+    return await ad_advice.analyze(body.revision, body.scope, body.goal, body.fingerprint, body.shop)
+
+
+@router.get("/data-sources/ad-tasks")
+def local_ad_tasks(revision: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return ad_tasks.tasks(revision)
+
+
+@router.post("/data-sources/ad-tasks")
+def create_ad_tasks(body: AdSelection, actor: str = Depends(require_user)):
+    return ad_tasks.create(body.revision, body.scope, body.goal, body.fingerprint, body.ids, body.ai, actor)
+
+
+@router.post("/data-sources/ad-tasks/{tid}")
+async def update_ad_task(tid: str, body: AdUpdate, actor: str = Depends(require_user)):
+    return await ad_tasks.change(body.revision, tid, body.action, body.note, actor)
 
 
 @router.get("/data-sources/lingxing-products")

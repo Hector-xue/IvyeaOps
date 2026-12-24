@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type PromoBoard, type PromoItem, type PromoKind } from "../../../api/cockpit";
 import { errText } from "../../../lib/errText";
 import LingXingGate from "./LingXingGate";
+import PromotionSales from "./PromotionSales";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Meter, Notice, Pill, ProductCell, Segmented, Skeleton, StatGroup, Switch } from "../../../components/ds";
 import Flag from "../../../components/Flag";
@@ -95,6 +96,10 @@ function PromoCard({ item, now }: { item: PromoItem; now: number }) {
         </span>
       </div>
 
+      {(item.sales_amount!=null||item.sales_volume!=null) && <div className="pr-results">
+        <span>销售额 <b>{money(item.sales_amount,item.currency_icon)}</b></span>
+        <span>销量 <b>{item.sales_volume??"—"}</b></span>
+      </div>}
       {budgetPct != null && (
         <div className="pr-budget">
           <div className="pr-budget-hd">
@@ -133,6 +138,7 @@ export default function PromoCalendar() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [kind, setKind] = useState<PromoKind | "all">("all");
+  const [query,setQuery]=useState("");
   const [includeEnded, setIncludeEnded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<number | null>(null);
@@ -152,14 +158,15 @@ export default function PromoCalendar() {
 
   // 每秒推进一次"现在"，倒计时就动了。页面隐藏时浏览器会自动降频，不用特殊处理。
   useEffect(() => {
+    if(warehouse) return;
     timer.current = window.setInterval(() => setNow(Date.now()), 1000);
     return () => { if (timer.current) window.clearInterval(timer.current); };
-  }, []);
+  }, [!!warehouse]);
 
   const items = useMemo(() => {
-    const list = board?.items ?? [];
+    const list = (board?.items ?? []).filter(i=>[i.name,i.store,i.status_label,...i.asins.map(a=>a.asin)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
     return kind === "all" ? list : list.filter(i => i.kind === kind);
-  }, [board, kind]);
+  }, [board, kind, query]);
 
   const counts = useMemo(() => {
     const map: Record<string, number> = { all: board?.items.length ?? 0 };
@@ -171,6 +178,10 @@ export default function PromoCalendar() {
 
   return (
     <div className="dsx-stack">
+      {warehouse && board?.performance && <PromotionSales data={board.performance}/>}
+      <div className="pr-search"><strong>活动日历</strong>
+        <input type="search" className="dsx-input" placeholder="活动、状态、店铺或 ASIN" value={query} onChange={e=>setQuery(e.target.value)}/>
+      </div>
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
           <Segmented<PromoKind | "all"> value={kind} onChange={setKind} options={[
@@ -180,11 +191,18 @@ export default function PromoCalendar() {
         </div>
         <div className="dsx-toolbar-end">
           <label className="pr-ended"><Switch checked={includeEnded} onChange={setIncludeEnded} />含已结束</label>
-          <StoreRefresh><Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button></StoreRefresh>
+          {!warehouse && <StoreRefresh><Button icon="regenerate" onClick={() => load(true)} disabled={loading}>{loading ? "刷新中…" : "刷新"}</Button></StoreRefresh>}
         </div>
       </div>
 
-      {board && (!warehouse || board.freshness.known) && (
+      {warehouse && board && !board.freshness.known && <Card><EmptyState compact title="尚未导入活动日程" icon="flag"
+        desc="需有领星「销售 → 促销活动 / 商品折扣」的查看权限。在下方导入活动报表后，可查看起止日、预算和参与商品。"/></Card>}
+      {warehouse && board?.freshness.known && <StatGroup cols={3} items={[
+        {key:"run",label:"进行中",value:String(s?.running??0),tone:"good"},
+        {key:"up",label:"未开始",value:String(s?.upcoming??0)},
+        {key:"stores",label:"涉及店铺",value:String(board.stores.length)}
+      ]}/>}
+      {board && !warehouse && (
         <StatGroup cols={5} items={[
           { key: "24", label: "24 小时内结束", value: warehouse?"—":String(s?.ending_24h ?? 0), tone: s?.ending_24h ? "bad" : undefined },
           { key: "72", label: "3 天内结束", value: warehouse?"—":String(s?.ending_72h ?? 0), tone: s?.ending_72h ? "warn" : undefined },
@@ -194,7 +212,7 @@ export default function PromoCalendar() {
         ]} />
       )}
 
-      {board?.freshness && (
+      {board?.freshness && (!warehouse||board.freshness.known) && (
         <Notice tone={board.freshness.stale ? "warn" : "neutral"} icon={board.freshness.stale ? undefined : "schedule"}>{board.freshness.hint}</Notice>
       )}
 
@@ -204,7 +222,7 @@ export default function PromoCalendar() {
 
       {!loading && items.length === 0 && !error && (!warehouse || board?.freshness.known) && (
         <Card>
-          <EmptyState icon="flag" title={kind === "all" ? "这段时间没有在跑的活动" : `没有在跑的${KIND_LABEL[kind as PromoKind]}`}
+          <EmptyState icon="flag" title={query.trim()?"没有匹配的活动":kind === "all" ? "这段时间没有在跑的活动" : `没有在跑的${KIND_LABEL[kind as PromoKind]}`}
             desc={warehouse?"查看全部类型，或打开「含已结束」。":"促销数据由领星的「LINGXING 助手」浏览器插件同步。如果亚马逊后台确实有活动却没显示在这里，多半是助手没登录或已离线。"} />
         </Card>
       )}

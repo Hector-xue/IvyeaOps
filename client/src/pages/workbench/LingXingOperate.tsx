@@ -2,6 +2,7 @@ import { groupedStoreOptions } from "../../lib/storeGroups";
 import { Link } from "react-router-dom";
 import { adOptions, type AdOptions } from "../../api/commerce";
 import { useEffect, useMemo, useRef, useState } from "react";
+import AdTasks from "./home/AdTasks";
 import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -199,7 +200,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
       )}
 
       {/* 写操作开关：这一页唯一的「危险」开关，单独一张卡，开着的时候整张卡变成警示色 */}
-      {warehouse ? <Notice tone="neutral">本机工单只读，可查看详情和下载报告。</Notice> : <section className={"dsx-card lxt-switch" + (active ? " on" : "")}>
+      {warehouse ? <AdTasks revision={warehouse.revision} onUpdated={refreshTickets}/> : <section className={"dsx-card lxt-switch" + (active ? " on" : "")}>
         <div className="lxt-switch-main">
           <span className="lxt-switch-ic"><Icon name={active ? "mode-full" : "mode-readonly"} size={18} /></span>
           <div>

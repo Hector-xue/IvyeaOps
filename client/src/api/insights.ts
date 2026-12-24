@@ -7,6 +7,7 @@ import { api } from "./client";
 export type InventoryStatus = "out" | "low" | "excess" | "ok";
 
 export interface InventoryRow {
+  detail?:import("./dataSources").StoreRow;
   sid: number;
   store: string;
   currency: string;

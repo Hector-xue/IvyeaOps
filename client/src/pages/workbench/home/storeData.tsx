@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import type { CampaignScope } from "../../../api/dataSources";
+import type { AdDetailScope, CampaignScope } from "../../../api/dataSources";
 import { api } from "../../../api/client";
 import { fetchInventory, fetchProfit, type InventoryResult, type ProfitResult } from "../../../api/insights";
 import { fetchAdsBoard, fetchPromotions, type AdsBoard, type PromoBoard } from "../../../api/cockpit";
@@ -28,7 +28,7 @@ export function useStoreReads() {
   return {reads, warehouse};
 }
 
-export function StoreRefresh({children, scope="settlement"}:{children:ReactNode;scope?:"settlement"|"fba"|CampaignScope}) {
+export function StoreRefresh({children, scope="settlement"}:{children:ReactNode;scope?:"settlement"|"fba"|CampaignScope|AdDetailScope}) {
   const {warehouse, reload} = useLingXing();
   if (!warehouse) return <>{children}</>;
   if (!warehouse.builtin) return <span>需在本机登录领星才能刷新网页报表</span>;

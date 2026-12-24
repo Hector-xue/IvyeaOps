@@ -221,7 +221,8 @@ const listingPath = "/data-sources/lingxing-products";
 export const campaignScopes = {1:"campaign_1d",7:"campaign_7d",14:"campaign_14d",30:"campaign_30d"} as const;
 export type CampaignDays = keyof typeof campaignScopes;
 export type CampaignScope = typeof campaignScopes[CampaignDays];
-export type StoreReportKind = CampaignScope | "settlement"|"fba"|"campaign"|"promotion";
+export type AdDetailScope = `${"terms"|"keywords"}_${CampaignDays}d`;
+export type StoreReportKind = CampaignScope | AdDetailScope | "settlement"|"fba"|"campaign"|"promotion";
 export type StoreRow = Record<string,number|string|undefined>;
 export type StoreReport = {
   kind:StoreReportKind; rows:StoreRow[]; fetched:number; stale?:boolean; period?:[string,string]|null;
@@ -235,7 +236,7 @@ export async function importReport(kind:"campaign"|"promotion",revision:string,u
   form.append("upload",upload);
   return (await api.post("/data-sources/lingxing-reports/"+kind+"/import",form,{params:{revision},timeout:90000})).data;
 }
-export type WebRefreshScope = CampaignScope | "performance"|"listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
+export type WebRefreshScope = CampaignScope | AdDetailScope | "performance"|"listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
 export type WebRefresh = {
   scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
   status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;

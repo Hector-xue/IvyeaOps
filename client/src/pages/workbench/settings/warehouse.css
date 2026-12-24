@@ -102,9 +102,8 @@
 .gw-account-name { flex:1; }
 .gw-account-name p, .gw-accounts h3+p { margin-top:3px; }
 .gw-account-row .dsx-btn { min-width:96px; justify-content:center; }
-.gw-symbol { flex:none; color:var(--x-brand); border-radius:var(--x-r-ctl); width:38px; height:38px; display:grid; place-items:center; background:color-mix(in srgb,currentColor 10%,transparent); }
-[data-account="web:helium10"] .gw-symbol { color:var(--x-info); }
-[data-account="web:lingxing"] .gw-symbol { color:var(--x-warn); }
+.gw-symbol { flex:none; border-radius:var(--x-r-ctl); width:38px; height:38px; display:grid; place-items:center; background:var(--x-card); border:1px solid var(--x-line); }
+.gw-symbol img { display:block; width:74%; height:74%; object-fit:contain; }
 .gw-connected { color:var(--x-good); display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:500; }
 .gw-manage, .gw-account>.cmx-warn { margin:5px 0 0 50px; }
 .gw-manage>summary { display:list-item; width:fit-content; }
@@ -149,7 +148,7 @@
   .gw-manage, .gw-account>.cmx-warn { margin-left:38px; }
 }
 @container (max-width:320px) {
-  .gw-account-row .gw-symbol { display:none; }
+  .gw-account-row .gw-symbol { width:26px; height:26px; }
   .gw-manage, .gw-account>.cmx-warn { margin-left:0; }
 }
 @media (max-width:720px), (pointer:coarse) {

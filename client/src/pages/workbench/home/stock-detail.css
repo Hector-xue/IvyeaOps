@@ -1,0 +1,9 @@
+.stock-count,.stock-breakdown {display:flex;flex-wrap:wrap;gap:10px 20px;padding:12px 18px;font-size:13px;color:var(--x-ink-2);font-variant-numeric:tabular-nums}
+.stock-count label {margin-inline-start:auto;cursor:pointer}
+.stock-more {display:block;background:none;border:none;color:var(--x-brand);font:inherit;cursor:pointer;padding:4px 0}
+.stock-breakdown {max-width:min(1000px,76vw);white-space:normal;background:var(--x-wash);border-radius:12px}
+.stock-breakdown section {flex:1 1 150px;min-width:0}
+.stock-breakdown span {display:flex;justify-content:space-between;gap:6px;overflow-wrap:anywhere;padding:4px 0}
+.stock-breakdown b,.stock-breakdown strong,.stock-count b {color:var(--x-ink);font-weight:600}
+.stock-breakdown strong {max-width:65%;text-align:right}
+@media(max-width:600px){.stock-breakdown {padding:10px}.stock-breakdown section {flex-basis:100%}}

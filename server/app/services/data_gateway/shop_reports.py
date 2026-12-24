@@ -7,11 +7,11 @@ import time
 from app.core.errors import ServiceError
 from app.services import warehouse
 from app.services.warehouse import policy
-from . import ads_grid, cache, member, routing, site_browser, store_fields, store_grid
+from . import ad_detail_grid, ads_grid, cache, member, routing, site_browser, store_fields, store_grid
 from .web_query import ReadUnavailable
 
 LX = routing.LX
-SYNC_KINDS = (*store_grid.PATHS, *ads_grid.WINDOWS)
+SYNC_KINDS = (*store_grid.PATHS, *ads_grid.WINDOWS, *ad_detail_grid.WINDOWS)
 
 
 def check_grant(revision):
@@ -22,7 +22,7 @@ def check_grant(revision):
 
 
 def _key(revision, kind):
-    if kind not in store_fields.REPORTS and kind not in ads_grid.WINDOWS:
+    if kind not in store_fields.REPORTS and kind not in SYNC_KINDS:
         raise ServiceError(422, "请选择支持的领星报表")
     return cache.address(LX, revision, "web_shop_report", kind, "")
 
@@ -38,7 +38,9 @@ def snapshot(revision, kind):
 
 
 def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid"):
-    if kind in ads_grid.WINDOWS:
+    if kind in ad_detail_grid.WINDOWS:
+        rows, skipped = raw, 0
+    elif kind in ads_grid.WINDOWS:
         rows, skipped = store_fields.normalize_batch("campaign", raw, web_campaign=True)
         if skipped or len({r["campaign_id"] for r in rows}) != len(raw):
             raise ServiceError(409, "领星广告活动存在缺失或重复的记录，已保留上次报表")
@@ -62,15 +64,17 @@ async def sync(revision, kind, progress=None):
     def read(session, check):
         saved = json.loads(session)
         try:
-            opts = {"campaign": True} if kind in ads_grid.WINDOWS else {}
+            opts = {"campaign": True} if kind in ads_grid.WINDOWS or kind in ad_detail_grid.WINDOWS else {}
             with site_browser.window(LX, storage=saved["storage"], **opts) as page:
                 check()
-                if kind in ads_grid.WINDOWS:
+                if kind in ad_detail_grid.WINDOWS:
+                    raw, pages, window = ad_detail_grid.read_pages(page, kind, check, progress)
+                elif kind in ads_grid.WINDOWS:
                     raw, pages, window = ads_grid.read_pages(page, ads_grid.WINDOWS[kind], check, progress)
                 else:
                     page.goto(store_grid.ORIGIN + store_grid.PATHS[kind], wait_until="commit", timeout=26000)
                     raw, pages, window = store_grid.read_pages(page, kind, check, progress)
-                if not raw:
+                if not raw and kind not in ad_detail_grid.WINDOWS:
                     raise store_grid.unavailable("报表页面没有返回记录")
                 check()
                 saved["storage"] = site_browser.capture_session("lingxing", page)
@@ -80,7 +84,8 @@ async def sync(revision, kind, progress=None):
         except Exception as exc:
             raise ReadUnavailable(409, "领星报表加载中断，已保留旧记录和登录状态", type(exc).__name__) from None
 
-    rows, pages, window = await member.listing_page(grant, read, timeout=member.REPORT_TIMEOUT)
-    if progress:
+    timeout = member.AD_DETAIL_TIMEOUT if kind in ad_detail_grid.WINDOWS else member.REPORT_TIMEOUT
+    rows, pages, window = await member.listing_page(grant, read, timeout=timeout)
+    if progress and kind not in ad_detail_grid.WINDOWS:
         progress(pages, pages)
     return save(revision, kind, rows, pages=pages, period=window)

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import FieldSelect from "../../../components/ds/FieldSelect";
 import { useConfirm } from "../../../components/ConfirmDialog";
 import { Suspense, useCallback, useState } from "react";
-import { ArrowRight, ChartNoAxesCombined, CheckCircle, Search, Store } from "lucide-react";
+import { ArrowRight, CheckCircle } from "lucide-react";
 import { oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, type MemberSource, type MemberState,
   type ShopBridge, type GatewayCatalog } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
@@ -96,10 +96,10 @@ function Bridge({state,onSave}:{state:ShopBridge;onSave:Saved}) {
   </section>;
 }
 
-const accounts:Record<string,[string,typeof Search,string]>={
-  "web:sellersprite":["卖家精灵",Search,"查商品销量、关键词搜索量"],
-  "web:helium10":["Helium 10",ChartNoAxesCombined,"查竞品销量和关键词热度"],
-  "web:lingxing":["领星 ERP",Store,"查库存、近 30 天销量和售价"],
+const accounts:Record<string,[string,string,string]>={
+  "web:sellersprite":["卖家精灵","sellersprite.png","查商品销量、关键词搜索量"],
+  "web:helium10":["Helium 10","helium10.png","查竞品销量和关键词热度"],
+  "web:lingxing":["领星 ERP","lingxing.ico","查看经营分析、广告、促销和库存"],
 };
 type Props={state:MemberState;config:GatewayCatalog;onSave:Saved;initial?:string;shop?:boolean;compact?:boolean};
 export function WarehouseSources({state,config,onSave,initial,shop,compact}:Props){
@@ -129,13 +129,13 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
       <div><h3>{compact?"连接账号查新数据":"我的账号"}</h3>
         <p className="cmx-sub">{compact?"选一家登录，确认授权后就能用。":"登录并授权后，点「去查询」选用这个账号。"}</p></div>
       {channels.map(row=>{
-        const [name,Icon,desc]=accounts[row.source];
+        const [name,logo,desc]=accounts[row.source];
         const h10=row.source==="web:helium10";
         const connected=row.enabled || (h10 && official);
         const current=row.enabled?row.source:"helium10";
         return <div className="gw-account" key={row.source} data-account={row.source}>
           <div className="gw-account-row">
-            <span className="gw-symbol"><Icon size={20}/></span>
+            <span className="gw-symbol"><img src={"/icons/"+logo} alt="" width="26" height="26"/></span>
             <div className="gw-account-name"><h4>{name}{connected && <span className="gw-connected"><CheckCircle size={13}/>已连接</span>}</h4>
               <p className="cmx-sub">{desc}</p></div>
             {connected ? <button className="dsx-btn sm gw-use" type="button" onClick={()=>void onSave(current,true)}>去查询<ArrowRight size={14}/></button> :

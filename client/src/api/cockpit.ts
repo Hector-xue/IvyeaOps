@@ -55,7 +55,10 @@ export interface PromoItem {
   from_listing_only?: boolean;
 }
 
+export type PromoSale = { day:string; shop:string; asin:string; item_name:string; amount?:number;
+  promotion_amount?:number; promotion_discount?:number; promotion_volume?:number; promotion_orders?:number };
 export interface PromoBoard {
+  performance?: {dates:string[]; covered:string[]; currency:string; rows:PromoSale[]; fetched:number};
   generated_at: string;
   source: string;
   scope: { sids: number[]; store_count: number; horizon_days: number; include_ended: boolean };

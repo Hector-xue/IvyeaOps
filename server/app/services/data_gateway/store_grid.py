@@ -83,16 +83,18 @@ def move_inventory(page, position):
 
 def append_age(page, rows, size):
     # 横向虚拟列按完整商品标识对齐。无法唯一确定对应行时不填库龄。
-    if not move_inventory(page, 2700):
-        return
     fields = store_fields.keys("fba")
     labels = [a for names in fields.values() for a in names]
-    extra = listing_grid.read(page, labels, size, required=[fields["msku"], fields["days"]])
-    groups = {identity(r): r for r in extra}
-    if len(groups) == len(extra) == len(rows) and set(groups) == {identity(r) for r in rows}:
-        for r in rows:
-            for col, value in groups[identity(r)].items():
-                r.setdefault(col, value)
+    original = {identity(r) for r in rows}
+    for position, field in ((2700, "days"), (4300, "awd_available")):
+        if not move_inventory(page, position):
+            return
+        extra = listing_grid.read(page, labels, size, required=[fields["msku"], fields[field]])
+        groups = {identity(r): r for r in extra}
+        if len(groups) == len(extra) == len(rows) and set(groups) == original:
+            for r in rows:
+                for col, value in groups[identity(r)].items():
+                    r.setdefault(col, value)
 
 
 def ready_rows(page, kind, number, total, size):

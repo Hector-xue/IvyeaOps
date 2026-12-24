@@ -3,6 +3,7 @@ import type { WarehouseContext } from "./lingxingContext";
 import { ArrowDown, ArrowUp, FileUp } from "lucide-react";
 import { importReport, shopReport, type StoreReport, type StoreReportKind, type StoreRow } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
+import { StoreRefresh } from "./storeData";
 import FieldSelect from "../../../components/ds/FieldSelect";
 import { advice, display, fields, inventory, labels, totals } from "./storeMetrics";
 import "./store-reports.css";
@@ -14,7 +15,7 @@ const hint:Record<string,string>={
   promo:"显示结算期内有促销折扣的商品，销售额和毛利涵盖该商品的所有订单。",
   fba:"逐仓核对可售、实际在途和库龄。补货量按历史供货天数推算，已扣除可售和实际在途。",
   campaign:"导入领星导出的广告活动表，首行需含广告活动名称和花费。建议同时提供币种、广告销售额和订单。",
-  promotion:"领星「销售」菜单有查看权限时可导出。首行需含活动名称和结束日期，支持状态、折扣及开始日期。",
+  promotion:"领星「销售」菜单有查看权限时可导出。首行需含活动名称和结束日期，支持店铺、ASIN、状态、折扣、开始日期、活动预算、已花费、促销销售额和促销销量。",
 };
 const PAGE=20;
 const unique=(values:string[])=>[...new Set(values)].sort();
@@ -137,8 +138,9 @@ export default function StoreReports({tab,warehouse}:{tab:string;warehouse:Wareh
   return <>
     {tab==="fba" && <Details label="Listing · 商品与销量 / 查单品" initial={!warehouse.builtin || new URLSearchParams(window.location.search).get("view")==="listing"}>{warehouse.listing}</Details>}
     {tab==="ads" && <Details label="导入广告活动明细"><Report view="campaign" kind="campaign" warehouse={warehouse}/></Details>}
-    {tab==="promo" && <Details label="导入促销活动明细"><Report view="promotion" kind="promotion" warehouse={warehouse}/></Details>}
+    {tab==="promo" && <Details label="导入促销活动明细" initial><Report view="promotion" kind="promotion" warehouse={warehouse}/></Details>}
     <Details label={tab==="fba"?"FBA 仓库明细":tab==="promo"?"已结算促销折扣":"MSKU 结算明细"} initial={tab==="promo"}>
+      {tab==="promo" && <StoreRefresh scope="settlement">{null}</StoreRefresh>}
       <Report view={tab} kind={tab==="fba"?"fba":"settlement"} warehouse={warehouse}/>
     </Details>
   </>;

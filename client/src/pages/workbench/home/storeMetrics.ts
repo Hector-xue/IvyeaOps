@@ -1,11 +1,17 @@
 import type { StoreRow } from "../../../api/dataSources";
 
 export const labels:Record<string,string> = {
+  promo_cost:"已花费",group:"广告组",word:"投放词",match:"匹配方式",portfolio:"广告组合",suggested:"建议竞价",bid:"当前竞价",serving:"服务状态",target_count:"投放数",
+  direct_sales:"直接销售额",direct_orders:"直接订单",ad_units:"广告销量",cpa:"CPA",
   sales:"销售额",profit:"结算毛利",margin:"毛利率",units:"销量",cost:"合计成本",purchase:"采购成本",fba_fee:"FBA 发货费",
   first_fee:"头程成本",storage_fee:"仓储费",platform_fee:"平台费",returns:"退货量",refunds:"退款量",refund_rate:"退款率",
   refund:"收入退款额",discount:"促销折扣",ads_cost:"广告花费",ads_sales:"广告销售额",ads_orders:"广告订单",
   acos:"ACOS",tacos:"TACOS",roas:"ROAS",cpc:"CPC",ctr:"点击率",conversion:"转化率",campaign:"广告活动",budget:"日预算",
   clicks:"点击",impressions:"曝光",state:"状态",start:"开始日期",end:"结束日期",promo_type:"活动类型",discount_rate:"折扣比例",
+  sku:"SKU", warning:"预警状态", pending_transfer:"待调仓", planned:"计划入库", marked:"标发在途", investigating:"调查中",
+  awd_stock:"AWD 在库",awd_available:"AWD 可用",awd_shipping:"AWD 待发货",awd_marked:"AWD 标发在途",awd_inbound:"AWD 实际在途",
+  awd_to_fba:"AWD → FBA 实际在途",awd_fba_marked:"AWD → FBA 标发在途",awd_total:"AWD 可用及在途",
+  age_0:"0–30 天",age_31:"31–60 天",age_61:"61–90 天",
   total_stock:"总库存",available:"FBA 可售",usable:"可用库存",merchant:"FBM 可售",inbound:"实际在途",days:"历史供货天数",
   unsellable:"不可售",reserved:"预留",daily:"日均销量",cover:"预计可售天数",restock:"建议补货",receiving:"入库中",
   transferring:"调仓中",shipping:"待发货",age_91:"91–180 天",age_181:"181–270 天",age_271:"271–330 天",
@@ -14,11 +20,11 @@ export const labels:Record<string,string> = {
 };
 export const fields:Record<string,string[]> = {
   profit:["sales","profit","margin","units","ads_cost","discount","cost","purchase","platform_fee","fba_fee","storage_fee","first_fee","returns","refunds","refund","refund_rate"],
-  fba:["available","inbound","cover","restock","reserved","unsellable","total_stock","usable","daily","days","merchant","transferring","shipping","receiving","age_91","age_181","age_271","age_331","age_365","fnsku"],
+  fba:["available","inbound","cover","restock","reserved","unsellable","total_stock","usable","daily","days","merchant","transferring","shipping","receiving","pending_transfer","planned","marked","investigating","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_365","sku","fnsku","warning","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
   ads:["ads_cost","ads_sales","acos","roas","ads_orders","tacos","profit","sales","suggestion"],
   promo:["discount","sales","units","profit","margin"],
   campaign:["ads_cost","ads_sales","acos","roas","ads_orders","clicks","impressions","budget","ctr","conversion","cpc","state","ad_type","start","end","suggestion"],
-  promotion:["end","state","discount","discount_rate","sales","start","promo_type","units","asin","msku"],
+  promotion:["budget","promo_cost","end","state","discount","discount_rate","sales","start","promo_type","units","asin","msku"],
 };
 const percent=new Set(["margin","acos","tacos","refund_rate","ctr","conversion","discount_rate"]);
 const numeric=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});

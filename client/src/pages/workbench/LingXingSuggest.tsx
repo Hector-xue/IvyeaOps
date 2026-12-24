@@ -3,6 +3,7 @@
 import type { CampaignScope } from "../../api/dataSources";
 import { useLingXing } from "./home/lingxingContext";
 import { useState } from "react";
+import AdSuggestions from "./home/AdSuggestions";
 import LingXingOptimizer from "./LingXingOptimizer";
 import LingXingAutomation from "./LingXingAutomation";
 import { Segmented } from "../../components/ds";
@@ -20,14 +21,14 @@ export default function LingXingSuggest({ storeSid, onGoTickets, lead, scope }: 
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
           {lead}
-          {lead && !warehouse && <span className="dsx-vsep" />}
-          {!warehouse && <Segmented<"engine" | "ai"> value={sub} onChange={setSub}
-            options={[{ value: "engine", label: "规则引擎" }, { value: "ai", label: "AI 分析" }]} />}
+          {lead && <span className="dsx-vsep" />}
+          <Segmented<"engine" | "ai"> value={sub} onChange={setSub}
+            options={[{ value: "engine", label: "规则引擎" }, { value: "ai", label: "AI 分析" }]} />
         </div>
       </div>
-      <div key={sub} className="dsx-enter">
-        {sub === "engine"
-          ? <LingXingOptimizer scope={scope} storeSid={storeSid} onGoTickets={onGoTickets} />
+      <div key={warehouse?"local":sub} className="dsx-enter">
+        {warehouse?<AdSuggestions scope={scope} warehouse={warehouse} ai={sub==="ai"} onGoTickets={onGoTickets}/>:sub === "engine"
+          ? <LingXingOptimizer storeSid={storeSid} onGoTickets={onGoTickets} />
           : <LingXingAutomation onGoTickets={onGoTickets} />}
       </div>
     </div>

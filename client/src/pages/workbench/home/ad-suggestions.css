@@ -1,0 +1,14 @@
+.ads-proof-tools,.ads-proof-title {display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.ads-proof-tools {margin:12px 0;color:var(--x-ink-2)}
+.ads-proof-tools label {display:flex;gap:6px;align-items:center}
+.ads-proof-tools input[type=number] {width:74px}
+.ads-proof-tools > input {flex:1 1 200px;min-width:0}
+.ads-pick,.ads-task {display:flex;gap:12px;padding:16px 0;border-top:1px solid var(--x-line);align-items:flex-start;overflow-wrap:anywhere}
+.ads-pick {cursor:pointer}
+.ads-task {display:block}
+.ads-proof {display:grid;min-width:0;gap:7px;grid-template-columns:minmax(0,1fr)}
+.ads-proof .lxo-target {overflow-wrap:anywhere;white-space:normal}
+.ads-proof p {margin:0;border-radius:8px;background:var(--x-brand-soft);font-size:13px;padding:10px 12px;line-height:1.65}
+.ads-proof .lxo-metrics {flex-wrap:wrap}
+.ads-pick input,.ads-proof-tools input[type=checkbox] {accent-color:var(--x-brand)}
+.ads-pick input {margin-top:4px}

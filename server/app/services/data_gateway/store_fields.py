@@ -70,6 +70,23 @@ REPORTS = {
         "units": ("近30天销量", "30天销量"),
         "days": ("历史供货天数", "历史可售天数", "可售天数"),
         "value": ("库存货值",),
+        "name_sku": ("品名/SKU",),
+        "warning": ("预警状态",),
+        "pending_transfer": ("FBA待调仓",),
+        "planned": ("FBA计划入库",),
+        "marked": ("FBA标发在途",),
+        "investigating": ("FBA调查中",),
+        "awd_stock": ("AWD在库",),
+        "awd_available": ("AWD可用量",),
+        "awd_shipping": ("AWD待发货量",),
+        "awd_marked": ("AWD标发在途",),
+        "awd_inbound": ("AWD实际在途",),
+        "awd_to_fba": ("AWD→FBA实际在途",),
+        "awd_fba_marked": ("AWD→FBA标发在途",),
+        "awd_total": ("AWD可用+在途库存合计",),
+        "age_0": ("0-30天库龄",),
+        "age_31": ("31-60天库龄",),
+        "age_61": ("61-90天库龄",),
         "receiving": ("FBA入库中",),
         "transferring": ("FBA调仓中",),
         "shipping": ("FBA待发货",),
@@ -104,6 +121,8 @@ REPORTS = {
     },
     "promotion": {
         "promotion": ("活动名称", "促销活动名称", "促销名称", "优惠券名称", "名称", "活动标题"),
+        "budget": ("活动预算", "预算"),
+        "promo_cost": ("已使用预算", "已花费", "花费"),
         "promo_type": ("促销类型", "活动类型", "类型"),
         "state": ("状态", "活动状态", "促销状态"),
         "discount": ("促销折扣", "折扣金额", "优惠金额"),
@@ -115,6 +134,7 @@ REPORTS = {
     },
 }
 TEXT = {
+    "warning",
     "msku",
     "asin",
     "shop",
@@ -136,6 +156,21 @@ TEXT = {
     "end",
 }
 COUNTS = {
+    "age_0",
+    "age_31",
+    "age_61",
+    "pending_transfer",
+    "planned",
+    "marked",
+    "investigating",
+    "awd_stock",
+    "awd_available",
+    "awd_shipping",
+    "awd_marked",
+    "awd_inbound",
+    "awd_to_fba",
+    "awd_fba_marked",
+    "awd_total",
     "units",
     "ads_orders",
     "direct_orders",
@@ -239,6 +274,12 @@ def normalize(kind, row, *, web_campaign=False):
         if len(values) != 1:
             continue
         value = values.pop()
+        if key == "name_sku":
+            parts = str(value).strip().splitlines()
+            for label, part in zip(("name", "sku"), parts):
+                if text := text_value(part, label):
+                    result[label] = text
+            continue
         field = text_value(value, key) if key in TEXT else numeric(value, key)
         if field is not None:
             result[key] = field
@@ -267,6 +308,10 @@ def normalize(kind, row, *, web_campaign=False):
             result.setdefault("currency", CURRENCY[site])
     if "ads_cost" in result:
         result["ads_cost"] = abs(result["ads_cost"])
+    return ratios(result)
+
+
+def ratios(result):
     for label, num, den in (
         ("acos", "ads_cost", "ads_sales"),
         ("tacos", "ads_cost", "sales"),

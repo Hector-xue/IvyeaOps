@@ -54,7 +54,7 @@ def _inventory(snap, target, warn):
             item = {
                 "msku": r["msku"],
                 "asin": r.get("asin"),
-                "name": r.get("fnsku"),
+                "name": r.get("name") or r["msku"],
                 "afn_fulfillable_quantity": r["available"],
                 "afn_inbound_shipped_quantity": r.get("inbound"),
                 "afn_reserved_quantity": r.get("reserved"),
@@ -65,6 +65,7 @@ def _inventory(snap, target, warn):
                 "inv_age_365_plus_days": r.get("age_365"),
             }
             entry = insights._inventory_row(item, meta, target_days=target, warn_days=warn)
+            entry["detail"] = r
             for key in ("inbound", "reserved", "unsellable"):
                 entry[key] = r.get(key)
             if "inbound" not in r:
@@ -275,9 +276,11 @@ def _promo(snap, include_ended):
                     "seconds_to_start": None,
                     "seconds_to_end": None,
                     "phase": phase,
-                    "budget": None,
-                    "cost": None,
-                    "budget_used_pct": None,
+                    "budget": row.get("budget"),
+                    "cost": row.get("promo_cost"),
+                    "budget_used_pct": round(row["promo_cost"] * 100 / row["budget"], 1)
+                    if row.get("budget", 0) > 0 and "promo_cost" in row
+                    else None,
                     "sales_amount": row.get("sales"),
                     "sales_volume": row.get("units"),
                     "discount": discount,
@@ -345,4 +348,35 @@ def read(revision, kind, target_days=60, warn_days=21, sid=None, include_ended=F
         return _profit(snap)
     if kind == "ads":
         return _ads(snap, sid)
-    return _promo(snap, include_ended)
+    return {**_promo(snap, include_ended), "performance": _promotion_sales(revision)}
+
+
+def _promotion_sales(revision):
+    """按产品表现的日期和币种返回逐日数值。保留空列，不能拿全部销量代替促销销量。"""
+    from datetime import date, timedelta
+    from . import performance
+
+    end = date.today() - timedelta(days=1)
+    dates = list(performance.days((end - timedelta(days=29)).isoformat(), end.isoformat()))
+    currency = performance.bi_sync.currency()
+    saved = performance.snapshot(revision, currency)
+    covered = [d for d in dates if d in saved]
+    keys = (
+        "shop",
+        "day",
+        "asin",
+        "item_name",
+        "amount",
+        "promotion_amount",
+        "promotion_discount",
+        "promotion_volume",
+        "promotion_orders",
+    )
+    rows = [{k: r[k] for k in keys if k in r} for d in covered for r in saved[d][0]]
+    return {
+        "dates": dates,
+        "currency": currency,
+        "rows": rows,
+        "covered": covered,
+        "fetched": max((saved[d][1] for d in covered), default=0),
+    }

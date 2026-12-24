@@ -2036,3 +2036,229 @@ def test_bi_export_requires_daily_file_and_grid_totals():
     for url in [download.replace("https:","http:"),download.replace(".com",".com.example.org"),
                 download.replace("产品表现","其他"),download+".exe",download.replace("https://","https://a@")]:
         assert not site_browser.performance_file(url)
+
+def test_shop_detail_promotions_inventory(http, monkeypatch):
+    from datetime import date, timedelta
+    from app.services.data_gateway import performance, performance_grid, shop_reports
+    from app.services.bi import sync
+
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    monkeypatch.setattr(sync, "currency", lambda: "USD")
+    d = (date.today() - timedelta(days=1)).isoformat()
+    labels = {
+        "ASIN": ASIN,
+        "日期": d,
+        "店铺": "青屿-US",
+        "销量": 25,
+        "订单量": 16,
+        "销售额": 300,
+        "促销订单量": 2,
+        "促销销售额": 80,
+        "促销折扣": -7,
+        "促销销量": 3,
+    }
+    performance.save(rev, "USD", d, d, [performance_grid.normalize(labels, d, d)])
+    shop_reports.save(
+        rev,
+        "promotion",
+        [
+            {
+                "活动名称": "夏日",
+                "店铺": "青屿",
+                "站点": "US",
+                "活动预算": 200,
+                "已花费": 90,
+                "促销销量": 2,
+                "促销销售额": 58,
+                "结束日期": d,
+            }
+        ],
+        origin="import",
+    )
+    root = "/api/data-sources/lingxing-boards/"
+    info = http.get(root + "promo", params={"revision": rev}).json()
+    r = info["performance"]["rows"][0]
+    assert r["promotion_amount"] == 80 and r["promotion_volume"] == 3 and r["promotion_orders"] == 2
+    assert info["items"][0]["budget_used_pct"] == 45 and info["items"][0]["sales_volume"] == 2
+    shop_reports.save(
+        rev,
+        "fba",
+        [
+            {
+                "仓库": "东",
+                "MSKU": "商品1",
+                "FBA可售": 20,
+                "品名/SKU": "包\nEX1",
+                "0-30天库龄": 9,
+                "AWD在库": 25,
+                "AWD→FBA实际在途": 5,
+                "FBA待调仓": 2,
+                "FBA计划入库": 3,
+            }
+        ],
+    )
+    entry = http.get(root + "inventory", params={"revision": rev}).json()["rows"][0]
+    assert entry["name"] == "包" and entry["inbound"] is None
+    assert [entry["detail"][k] for k in ("sku", "age_0", "awd_stock", "awd_to_fba", "pending_transfer", "planned")] == [
+        "EX1",
+        9,
+        25,
+        5,
+        2,
+        3,
+    ]
+
+
+def test_local_ad_review_and_tasks(http, monkeypatch):
+    from datetime import date, timedelta
+    from app.services.data_gateway import ad_detail_grid, ad_tasks, shop_reports
+    from app.services import lingxing_ai, lingxing_service, lingxing_operate, lingxing_data
+    from app.services.data_gateway.web_query import ReadUnavailable
+
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    day = date.today() - timedelta(days=1)
+    period = [(day - timedelta(days=6)).isoformat(), day.isoformat()]
+    root = "/api/data-sources/"
+    raw = {
+        "活动编号": "45678",
+        "广告活动": "极光计划",
+        "广告类型": "SP",
+        "状态": "已启用",
+        "店铺": "青屿",
+        "站点": "US",
+        "预算": 20,
+        "花费": 133,
+        "广告销售额": 240,
+        "广告订单": 7,
+        "点击": 102,
+        "曝光量": 2810,
+    }
+    profile = ("16789", "青屿-US", "label")
+    word = {
+        **raw,
+        "word": "天气灯",
+        "group_id": "1122",
+        "group": "灯饰",
+        "profile": "16789",
+        "bid": "0.90",
+        "id": "1123",
+    }
+    with pytest.raises(ReadUnavailable):
+        ad_detail_grid.normalize({**word, "profile": "999"}, profile, False)
+    keyword = ad_detail_grid.normalize(word, profile, False)
+    assert keyword["bid"] == 0.9 and keyword["acos"] == round(133 / 240, 6)
+    # 品牌广告可能只有广告活动链接。可以展示，但不能据此生成 SP 改价指令。
+    brand = {k: v for k, v in word.items() if k not in ("group", "group_id")}
+    with pytest.raises(ReadUnavailable):
+        ad_detail_grid.normalize(brand, profile, False)
+    brand_row = ad_detail_grid.normalize({**brand, "类型": "SB"}, profile, False)
+    assert "group_id" not in brand_row and brand_row["ad_type"] == "SB"
+    assert ad_detail_grid.normalize({**brand, "类型": "SBV"}, profile, False)["ad_type"] == "SBV"
+    assert not ad_tasks.ad_advice.suggest("keywords_7d", brand_row, 30, {})["plan"]
+    term = ad_detail_grid.normalize({**word, "id": "一个文本关键词"}, profile, True)
+    assert "id" not in term and term["word"] == "天气灯"
+    for scope, rows in (("terms_7d", [term]), ("keywords_7d", [keyword]), ("campaign_7d", [raw])):
+        shop_reports.save(rev, scope, rows, period=period)
+        assert (
+            http.post(root + "refresh", json={"revision": rev, "scope": scope, "action": "ensure"}).status_code == 200
+        )
+        params = {"revision": rev, "scope": scope, "goal": 30}
+        data = http.get(root + "ad-advice", params=params).json()
+        assert (
+            data["items"][0]["plan"].get("op")
+            == {"terms_7d": None, "keywords_7d": "keyword_bid", "campaign_7d": "campaign_budget"}[scope]
+        )
+    base = dict(**params, fingerprint=data["fingerprint"])
+    ids = [data["items"][0]["id"]]
+    command = dict(**base, ids=ids, ai=True)
+    assert http.post(root + "ad-tasks", json=command).status_code == 409
+
+    async def analyze(provider, prompt):
+        assert not any(s in prompt for s in ("极光计划", "青屿", "45678"))
+        return '[{"index":0,"priority":"高","advice":"检查归因期","after":700}]'
+
+    async def invalid(provider, prompt):
+        return '[{"index":77,"priority":"高","advice":"无效记录"}]'
+
+    monkeypatch.setattr(lingxing_ai, "_review_generate", invalid)
+    assert http.post(root + "ad-advice", json=base).status_code == 502
+    assert http.post(root + "ad-advice", json={**base, "shop": "其它店"}).status_code == 409
+    monkeypatch.setattr(lingxing_ai, "_review_generate", analyze)
+    reviewed = http.post(root + "ad-advice", json={**base, "shop": "青屿"}).json()["items"][0]
+    assert reviewed["plan"]["after"] == 17 and "after" not in reviewed["ai"]
+    assert http.post(root + "ad-tasks", json={**command, "ids": ["unknown"]}).status_code == 409
+    assert http.post(root + "ad-tasks", json={**command, "sid": 1}).status_code == 422
+    tid = http.post(root + "ad-tasks", json=command).json()["ids"][0]
+    assert http.post(root + "ad-tasks", json=command).json()["ids"] == [tid]
+    monkeypatch.setattr(lingxing_service, "is_operate_active", lambda: False)
+    monkeypatch.setattr(lingxing_service, "is_master_enabled", lambda: True)
+    endpoint = root + "ad-tasks/" + tid
+
+    def update(action="review", note=""):
+        return http.post(endpoint, json={"revision": rev, "action": action, "note": note})
+
+    assert update().status_code == 403 and update("done").status_code == 422
+    monkeypatch.setattr(lingxing_service, "is_operate_active", lambda: True)
+    actual = [21]
+
+    async def fetch(name, args, **kw):
+        assert kw["force"]
+        if name == "sellers":
+            return {"rows": [{"sid": 22, "marketplace_id": "ATVPDKIKX0DER", "name": "青屿", "has_ads_setting": 1}]}
+        return {"rows": [{"campaign_id": 45678, "name": "极光计划", "state": "enabled", "daily_budget": actual[0]}]}
+
+    async def transfer(payload, source):
+        assert payload["sid"] == 22 and payload["target_id"] == "45678" and payload["new_value"] == 17
+        assert source == "warehouse:" + tid
+        return {"id": "verified-test"}
+
+    saved_get = ad_tasks.hub_settings.get
+    monkeypatch.setattr(
+        ad_tasks.hub_settings, "get", lambda key: "22" if key == "lingxing_scope_stores" else saved_get(key)
+    )
+    monkeypatch.setattr(lingxing_data, "fetch_dataset", fetch)
+    monkeypatch.setattr(lingxing_operate, "create_manual_ticket", transfer)
+    assert update().status_code == 409
+    actual[0] = 20
+    assert update().json()["native"] == "verified-test"
+    assert update().status_code == 409
+    shop_reports.save(rev, "campaign_7d", [raw], period=period)
+    assert http.post(root + "ad-tasks", json=command).status_code == 409
+    other = member.connect_browser(LX, "other", actor="admin", cap=None, on_demand=False, previous=rev)
+    assert not http.get(root + "ad-tasks", params={"revision": other}).json()["items"]
+    assert http.get(root + "ad-tasks", params={"revision": rev}).status_code == 409
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_ad_detail_pages_and_empty_shop():
+    from app.services.data_gateway import ad_detail_grid as grid, site_browser
+
+    content = """<div class="select-shop-contaign"><div class="shop-name">青屿-US美国</div></div>
+      <div class="shop-list"><a data-profile_id="191">青屿-US<span>美国</span></a></div>
+      <input class="campaign-report-date" value="2026-01-03 - 2026-01-09">
+      <div class="dataTables_info">共 2 条</div><select name="contentTable_length"><option>1</option></select>
+      <div class="dataTables_paginate"><span class="paginate_button active">1</span>
+        <li class="next"><a onclick="show(2)">下页</a></li></div>
+      <div class="dataTables_scrollBody"><table id="contentTable"><thead><tr>
+      <th>用户搜索词</th><th>曝光量</th><th>点击</th><th>花费</th><th>广告销售额</th><th>广告订单</th>
+      </tr></thead><tbody></tbody></table></div>
+      <script>function show(number){
+       document.querySelector(".active").innerText=number;
+       setTimeout(()=>{document.querySelector("tbody").innerHTML=
+       "<tr><td>--</td><td>6</td><td>2</td><td>$4</td><td>$12</td><td>2</td></tr>"+
+       "<tr data-id='keyword"+number+"'><td><div class='twoLine'>灯"+number+"</div></td>"+
+       "<td>3</td><td>1</td><td>$2</td><td>$6</td><td>1</td></tr>"},520);
+      }show(1)</script>"""
+    path = site_browser.TERM_PATH
+    with site_browser.window(LX, storage={"origins": [], "cookies": []}, campaign=True) as p:
+        p.context.route("**/*", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=content))
+        p.goto(site_browser.ADS_ORIGIN + path)
+        p.locator("tbody tr").first.wait_for()
+        profile = grid.profiles(p)[0]
+        dates = grid.period(p)
+        rows, pages = grid.read_shop(p, True, profile, path, dates, lambda: None)
+        assert pages == 2 and [r["word"] for r in rows] == ["灯1", "灯2"]
+        assert rows[0]["acos"] == round(2 / 6, 6) and "campaign_id" not in rows[0]
+        p.evaluate("""()=>{document.querySelector(".dataTables_info").innerText='';
+                     document.querySelector("tbody").innerHTML='<tr><td class="dataTables_empty">没有匹配结果</td></tr>'}""")
+        assert grid.read_shop(p, True, profile, path, dates, lambda: None) == ([], 1)
