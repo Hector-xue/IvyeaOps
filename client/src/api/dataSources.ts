@@ -51,7 +51,7 @@ export type TestResult = {
 
 export async function listDataSources(): Promise<{
   sources: CustomDataSource[];
-  member_views?: {id:string;name:string;on_demand?:boolean}[];
+  member_views?: {id:string;name:string;on_demand?:boolean;direct?:boolean}[];
   capabilities: string[];
   surfaces: string[];
   surface_requires: Record<string, string[]>;
@@ -200,7 +200,7 @@ export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
 export type MemberSource = {
   source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
-  on_demand: boolean; builtin?: boolean;
+  on_demand: boolean; builtin?: boolean; rev?:string;
 };
 export type WarehouseFiles = Partial<Record<"guide" | "windows", {bytes:number; sha256:string}>>;
 export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]; bridge:ShopBridge; downloads?:WarehouseFiles};
@@ -218,12 +218,27 @@ export type ShopProducts = {
   account:MemberSource & {rev:string}; rows:ShopProduct[];
 };
 const listingPath = "/data-sources/lingxing-products";
+export type WebRefreshScope = "listing"|"competitor"|"own"|"keyword"|"market";
+export type WebRefresh = {
+  scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
+  status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;
+  total?:number; done?:number; failed?:number; detail?:string;
+  query?:string; fetched?:number; expired?:boolean;
+  sample?:Array<{parent_asin:string;asin:string;title:string;brand:string;price:number|null;units:number;
+    revenue:number|null;reviews:number|null;rating:number|null}>;
+};
+export const loadRefresh = async (scope:WebRefreshScope,site:string):Promise<WebRefresh> =>
+  (await api.get("/data-sources/refresh",{params:{scope,site}})).data;
+export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop",clock:string,zone:string,query?:string):Promise<WebRefresh> =>
+  (await api.post("/data-sources/refresh",{scope:value.scope,site:value.site,revision:value.rev,action,clock,zone,query})).data;
 export const shopProducts = async ():Promise<ShopProducts> => (await api.get(listingPath)).data;
 export const readProducts = async (revision:string):Promise<ShopProducts & {imported:number; skipped:number}> =>
   (await api.post(listingPath, {revision, approved:true}, {timeout:120000})).data;
 export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
 export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
 export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
+export const setMemberCap = async (source:string,revision:string,cap:number) =>
+  (await api.post("/data-sources/members/"+encodeURIComponent(source)+"/cap",{revision,cap})).data;
 export const setupBridge = async (body:{enabled:boolean; endpoint?:string; token?:string}):Promise<ShopBridge> =>
   (await api.post("/data-sources/shop-bridge",body)).data;
 export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number;on_demand:boolean}):Promise<MemberState> =>

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.core import secrets as credentials
 from app.services.desk import service as desk
-from . import routing, shop as store_item, site_browser, web_query
+from . import routing, shop as store_item, site_browser, sprite_fields, web_query
 from .state import db as _db, path as _path
 
 logger = logging.getLogger(__name__)
@@ -23,6 +23,7 @@ SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
 PATH = "/warehouse?tab=connect"
 BUILTIN = "workbench-browser"
+SPRITE = "web:sellersprite"
 ALL = {**LABELS, routing.LX: "领星网页"}
 
 
@@ -78,6 +79,17 @@ def shop_status():
     return {k: v for k, v in item.items() if k != "actor"}
 
 
+def set_cap(source, revision, cap):
+    registered(source)
+    if type(cap) is not int or not 1 <= cap <= 40:
+        raise ServiceError(422, "工作台每日上限应为 1 至 40 次")
+    with _db(True) as c:
+        if not c.execute("UPDATE permissions SET cap=? WHERE source=? AND rev=? AND node=? AND enabled=1",
+                         (cap, source, revision, BUILTIN)).rowcount:
+            raise ServiceError(409, "该网页登录状态已变更，请刷新后再试")
+    return {"cap": cap}
+
+
 def overview():
     with _db() as c:
         return {"channels": [_status(c, source) for source in ALL], "nodes": desk.nodes()}
@@ -90,14 +102,19 @@ def configured():
         return [s for s in LABELS if _get(c, s)["enabled"]]
 
 
+def direct(source, grant):
+    return source == SPRITE and grant["node"] == BUILTIN
+
+
 def views():
     if not _path().exists():
         return []
     with _db() as c:
         items = [_get(c, s) for s in LABELS]
     return [
-        {"id": row["source"], "on_demand": row["on_demand"],
-         "name": LABELS[row["source"]] + (" · 按需" if row["on_demand"] else " · 仅读库")}
+        {"id": row["source"], "on_demand": row["on_demand"], "direct": direct(row["source"], row),
+         "name": "本机数据仓 · 卖家精灵" if direct(row["source"], row) else
+                 LABELS[row["source"]] + (" · 按需" if row["on_demand"] else " · 仅读库")}
         for row in items if row["enabled"]
     ]
 
@@ -158,6 +175,9 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
         )
         rev = secrets.token_hex(8)
         c.execute("DELETE FROM workbench WHERE source=?", (source,))
+        c.execute("DELETE FROM web_refresh WHERE source=?", (source,))
+        if source == SPRITE:
+            c.execute("DELETE FROM web_market")
         c.execute("DELETE FROM browser_grants WHERE source=?", (source,))
         if encrypted:
             c.execute("INSERT INTO browser_grants VALUES(?,?,?)", (source, rev, encrypted))
@@ -214,8 +234,8 @@ def _reserve(source, cfg, now):
         live = _status(c, source)
         if not live["enabled"] or cfg["rev"] != live["rev"]:
             raise ServiceError(403, "会员授权已变更")
-        if live["today"] >= cfg["cap"]:
-            raise ServiceError(429, f"已达到工作台为该网站设置的每日上限（{cfg['cap']} 次），仍可查本机记录")
+        if live["today"] >= live["cap"]:
+            raise ServiceError(429, f"已达到工作台为该网站设置的每日上限（{live['cap']} 次），仍可查本机记录")
         c.execute(
             "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND started<?",
             (now, now - TIMEOUT - 20),
@@ -267,26 +287,22 @@ def sanitize(source, kind, query, site, result, shop="", *, builtin=False):
         if kind == "asin"
         else {"monthly_search_volume"}
     )
-    if (builtin and source == "web:sellersprite" and kind == "asin" and result["channel"] == "visible-grid"
-            and isinstance(values, dict) and "est_sales" not in values):
-        allowed.add("est_sales_min")
+    if builtin and source == "web:sellersprite" and result["channel"] == "visible-grid" and isinstance(values, dict):
+        allowed.update(sprite_fields.EXTRA[kind])
+        if kind == "asin" and "est_sales" not in values:
+            allowed.add("est_sales_min")
     if not isinstance(values, dict) or not values or not set(values) <= allowed:
         raise ServiceError(422, "会员返回的字段不符合登记口径")
     for k, v in values.items():
-        if k in {"title", "brand"}:
-            ok = (
-                isinstance(v, str)
-                and 0 < len(v) <= 500
-                and v.isprintable()
-                and not re.search(r"@|https?://|bearer\s", v, re.I)
-            )
+        if k in sprite_fields.TEXT:
+            ok = sprite_fields.valid_text(k, v)
         else:
             ok = (
                 type(v) in (int, float)
-                and 0 <= v < 10**12
+                and (-10**12 if k in sprite_fields.PERCENT else 0) <= v < 10**12
                 and (k != "est_sales_min" or v > 0)
                 and math.isfinite(v)
-                and (k in {"price", "rating"} or type(v) is int)
+                and (k in sprite_fields.DECIMAL or type(v) is int)
                 and (k != "rating" or v <= 5)
             )
         if not ok:
@@ -362,7 +378,7 @@ async def listing_page(grant, read):
     return await _browser(routing.LX, grant, claim, read)
 
 
-async def fetch(source, cfg, kind, query, site, actor, shop=""):
+async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):
     if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
     if source == routing.LX:
@@ -370,7 +386,8 @@ async def fetch(source, cfg, kind, query, site, actor, shop=""):
     claim, tid = _start(source, cfg, kind, query, site, actor, shop)
     if tid is None:
         def read(session, check):
-            result, renewed = site_browser.lookup(source, session, kind, query, site, shop, check)
+            reader = lookup or site_browser.lookup
+            result, renewed = reader(source, session, kind, query, site, shop, check)
             return sanitize(source, kind, query, site, result, shop, builtin=True), renewed
 
         return await _browser(source, cfg, claim, read)

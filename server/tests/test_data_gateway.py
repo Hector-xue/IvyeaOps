@@ -206,7 +206,8 @@ def test_two_clients_share_one_lookup_and_consumers_do_not_trigger_traffic(env):
             await fetch(asin="B0ABC01235")
         done(env, task)
         r, d = await asyncio.gather(one, two)
-        assert r["data"] == {"asin": ASIN, "monthly_sales": 356} and d["data"]["title"] == "Travel bag"
+        assert r["data"] == {"asin": ASIN, "monthly_sales": 356, "title": "Travel bag", "price": 12.99}
+        assert d["data"]["title"] == "Travel bag"
         assert d["coalesced"] and not r["cached"] and r["source"] == WEB
         again = await fetch()
         assert again["cached"] and again["ttl_days"] == 7
@@ -1252,7 +1253,9 @@ def test_sprite_current_headers_and_date_selector():
         }))
         tool = site_browser._QueryPage(page, "US", "sellersprite", lambda: None)
         result = web_query.sprite_lookup(tool, "asin", ASIN, "US", url, lambda: None)
-        assert result == ({"est_sales": 123}, "visible-grid") and page.evaluate("submits") == 1
+        assert result == ({"est_sales": 123, "parent_units_30d": 9999, "parent_revenue_30d": 988000,
+                           "child_revenue_30d": 5699, "parent_growth_pct": 15}, "visible-grid")
+        assert page.evaluate("submits") == 1
         page.evaluate("document.querySelector('.selected').innerText='2026-02'")
         rows = web_tables.sprite_rows(page, "asin", ASIN, "US")
         assert rows and not mapping.match("sellersprite", "asin", ASIN, "US", rows)
@@ -1326,9 +1329,219 @@ def test_sprite_minimum_reaches_warehouse_and_stays_separate_from_estimate(monke
                          "localStorage":[{"name":"app","value":"sample"}]}]}}
     member.connect_browser(WEB, json.dumps(saved), cap=1, actor="admin", on_demand=False, previous="")
     response = asyncio.run(fetch())
-    assert response["data"] == {"asin": ASIN, "monthly_sales_min": 8000}
+    assert response["data"] == {"asin": ASIN, "monthly_sales_min": 8000, "title": "Demo",
+                                "parent_asin": "B0TEST0003", "parent_units_30d": 9876,
+                                "child_revenue_min": 82000, "parent_growth_pct": 12}
     assert response["persisted"] and "下限" in response["definition"]
     again = asyncio.run(fetch(source="stored"))
     assert again["cached"] and again["data"] == response["data"]
     card = asyncio.run(service.lookup("product_detail", source=WEB, asin=ASIN, cache_only=True))["data"]
     assert card["est_sales_min"] == 8000 and card.get("est_sales") is None and len(visits) == 1
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="仅使用隔离的 Chromium")
+def test_lingxing_fixed_columns_join_by_id_and_30day():
+    from app.services.data_gateway import site_browser, web_tables
+
+    def grid(side, headings, rows):
+        cols = "".join(f'<th colid="c{i}">{label}</th>' for i, label in enumerate(headings))
+        cells = "".join('<tr rowid="'+key+'">' + "".join(f'<td colid="c{i}">{s}</td>' for i,s in enumerate(rec)) +
+                        "</tr>" for key,rec in rows)
+        return (f'<div class="vxe-table--{side}-wrapper"><table class="vxe-table--header"><tr>{cols}</tr></table>'
+                f'<table class="vxe-table--body">{cells}</table></div>')
+
+    with site_browser.window(LX) as p:
+        main = grid("main", ["FBA可售", "价格", "7|14|30天销量"], [
+            ("b", ["7", "$\u200b19.99", "1 | 2 | 3"]), ("a", ["0", "$ 45.67", "5 | 10 | 22"])])
+        left = grid("fixed-left", ["MSKU/FNSKU", "ASIN", "店铺/国家"], [
+            ("a", ["BLUE<br>F1", ASIN, "Demo<br>美国"]), ("b", ["RED<br>F2", ASIN, "Demo<br>美国"])])
+        p.set_content('<div class="vxe-table">'+main+left+'</div>')
+        def read():
+            return web_tables.listing_rows(p, (*products.SHOP_COLUMNS, *products.SITE_COLUMNS), 100)
+        rows = read()
+        assert not products.items(rows)
+        assert [(r["msku"], r["price"], r["units_30d"], r["fba_available"]) for r in products.items(rows, by_sku=True)] == [
+            ("RED",19.99,3,7), ("BLUE",45.67,22,0)]
+        p.evaluate("""()=>document.querySelector('.vxe-table--fixed-left-wrapper tr[rowid]').setAttribute('rowid','b')""")
+        assert not read()
+
+
+def test_manual_refresh_and_daily_plan_share_current_grant(http, monkeypatch):
+    from app.services.data_gateway import refresh, site_browser, state
+    rev = member.connect_browser(WEB, "example", cap=4, actor="admin", on_demand=False, previous="")
+    calls = []
+
+    def lookup(source, session, kind, query, site, shop, check):
+        check()
+        calls.append(query)
+        return ({"provider":"sellersprite","kind":kind,"query":query,"site":site,"channel":"visible-grid",
+                 "revision":1, "values":{"est_sales":len(calls), "price":31.99}}, "example")
+    monkeypatch.setattr(site_browser,"lookup",lookup)
+    assert member.views()[0]["direct"]
+    assert asyncio.run(fetch(workbench=True))["data"]["monthly_sales"] == 1
+    assert asyncio.run(fetch(workbench=True))["cached"]
+    with state.db(True) as c:
+        c.execute("UPDATE permissions SET next=0")
+    assert asyncio.run(fetch(force=True,workbench=True))["data"]["monthly_sales"] == 2
+    assert asyncio.run(fetch(source="stored"))["data"]["monthly_sales"] == 2
+    path = "/api/data-sources/refresh"
+    args = {"scope":"competitor", "site":"US","revision":rev}
+    url=path+"?scope=competitor&site=US"
+    assert not http.get(url).json()["enabled"] and len(calls) == 2
+    for bad in ({"clock":"24:00"}, {"zone":"../../etc/passwd"}, {"scope":"listing"}, {"action":"other"},
+                {"revision":"c"*16}, {"script":"denied"}):
+        assert http.post(path,json={**args,"action":"enable",**bad}).status_code >= 400
+    asins.add_watch(ASIN, "US", WEB)
+    asins.add_watch("B0TEST0002", "CA", WEB)
+    asins.add_watch("B0TEST0003", "US", WEB, kind="own")
+    plan=http.post(path,json={**args,"action":"enable","clock":"07:15","zone":"Asia/Shanghai"}).json()
+    assert plan["enabled"] and plan["due"] > time.time() and plan["zone"]=="Asia/Shanghai"
+    assert not refresh._claim(WEB,time.time())
+    due = refresh._claim(WEB,plan["due"])
+    assert due and not refresh._claim(WEB,plan["due"])
+    with state.db(True) as c:
+        c.execute("UPDATE permissions SET next=0")
+    asyncio.run(refresh.run(due))
+    assert not refresh._claim(WEB,plan["due"])
+    result=http.get(url).json()
+    assert result["status"]=="done" and result["done"]==1 and result["due"]>plan["due"]
+    assert calls == [ASIN]*3
+    assert http.post(path,json={**args,"action":"run"}).json()["status"] == "queued"
+    assert http.post(path,json={**args,"action":"run"}).status_code==409
+    assert http.post(path,json={**args,"action":"stop"}).json()["status"]=="stopped"
+    assert not http.post(path,json={**args,"action":"disable"}).json()["enabled"]
+    cap_url=f"/api/data-sources/members/{WEB}/cap"
+    assert http.post(cap_url,json={"cap":True,"revision":rev}).status_code == 422
+    assert http.post(cap_url,json={"cap":19,"revision":rev}).json()["cap"]==19
+    assert member.permission(WEB)["rev"] == rev and asyncio.run(fetch())["cached"]
+    member.connect_browser(WEB,"changed",cap=2,actor="admin",on_demand=False,previous=rev)
+    assert http.post(cap_url,json={"cap":25,"revision":rev}).status_code==409
+    assert http.get(url).json()["status"]=="idle" and not refresh._claim(WEB,plan["due"]+86500)
+
+
+def test_daily_store_multiple_skus_no_single_fallback(http,monkeypatch):
+    from app.services.data_gateway import refresh
+
+    rev=member.connect_browser(LX,"example",actor="admin",cap=2,on_demand=False,previous="")
+    item={"asin":ASIN,"site":"US","shop":SHOP,**LX_FIELDS}
+    def read(session,check):
+        return ([item,{**item,"msku":"BOX2","fba_available":8}],0),"renewed"
+    monkeypatch.setattr(products,"read_listing",read)
+    plan=refresh.change("listing","",rev,"enable","08:30","UTC")
+    job=refresh._claim(LX,plan["due"])
+    asyncio.run(refresh.run(job))
+    assert refresh.get("listing","")["status"]=="done"
+    assert sorted(r["fba_available"] for r in products.snapshot()["rows"]) == [0,8]
+    assert http.get("/api/data/lingxing_item",params=ITEM).status_code==409
+    assert not refresh._claim(LX,plan["due"])
+
+
+def test_selection_direct_reuses_verified_sample_and_deduplicates_parents(monkeypatch):
+    from app.services.data_gateway import sprite_research
+    from app.services.selection import service as selection, source_warehouse, source_choice, sources
+    rev=member.connect_browser(WEB,"example",actor="admin",cap=10,on_demand=False,previous="")
+    calls=[]
+    async def research(grant,q,site):
+        calls.append(q)
+        assert grant["rev"]==rev
+        return [{"asin":a,"parent_asin":p,"price":35.5,"parent_units_30d":u,"review_count":53,"rating":4.4,
+                 "parent_revenue_30d":v, "est_sales_min":100,"title":"Example"}
+                for a,p,u,v in [(ASIN,"B0TEST1000",250,5000),("B0TEST1001","B0TEST1000",250,5000),
+                                ("B0TEST2001","B0TEST2000",900,25000)]]
+    monkeypatch.setattr(sprite_research,"research",research)
+    monkeypatch.setattr(source_choice.keyword_sources,"SOURCES",{})
+    assert source_choice.pick(WEB)==WEB and sources.primary()!=WEB
+    out=asyncio.run(selection.discover(selection.DiscoverReq(source=WEB,site="US",query="desk lamp")))
+    row,=out["items"]
+    assert row["top100_units"]==1150 and row["sample"]==2 and row["top100_revenue"]==30000
+    async def verify():
+        async with sources.open_session(WEB) as s:
+            report,_ = await s.market(row["node_id"],"US")
+            assert report["report"]["top100_units"]==1150 and len((await s.competitors(row["node_id"],"US"))[0])==2
+            with pytest.raises(ServiceError):
+                await s.market(row["node_id"],"CA")
+            member.connect_browser(WEB,"other",actor="admin",cap=10,on_demand=False,previous=rev)
+            with pytest.raises(ServiceError):
+                await s.market(row["node_id"],"US")
+    asyncio.run(verify())
+    assert calls==["desk lamp"] and source_warehouse.configured()
+
+
+def test_market_on_demand_and_daily_use_same_sample(http, monkeypatch):
+    from app.services.data_gateway import refresh, sprite_research
+    rev = member.connect_browser(WEB, "example", actor="admin", cap=10, on_demand=False, previous="")
+    seen = []
+
+    async def research(grant, query, site):
+        seen.append((grant["rev"], query, site))
+        return [{"asin": ASIN, "parent_asin": "B0TEST1000", "parent_units_30d": len(seen)*215}]
+
+    monkeypatch.setattr(sprite_research, "research", research)
+    path = "/api/data-sources/refresh"
+    url = path + "?scope=market&site=US"
+    args = {"scope":"market", "revision":rev, "site":"US", "query":"desk lamp", "action":"run"}
+    assert http.get(url).json()["status"] == "idle" and seen == []
+    assert http.post(path, json={**args, "query": "https://invalid.test"}).status_code == 422
+    assert http.post(path, json=args).json()["status"] == "queued"
+    assert http.post(path, json={**args,"query":"test"}).status_code == 409
+    asyncio.run(refresh.run(refresh._claim(WEB, time.time())))
+    assert http.get(url).json()["sample"][0]["units"] == 215
+    plan = http.post(path, json={**args, "action":"enable", "zone":"America/Los_Angeles"}).json()
+    assert http.post(path, json={**args, "query":"other"}).status_code == 409
+    asyncio.run(refresh.run(refresh._claim(WEB, plan["due"])))
+    assert http.get(url).json()["sample"][0]["units"] == 430
+    assert seen == [(rev,"desk lamp","US")]*2
+    member.connect_browser(WEB, "new", actor="admin", cap=10, on_demand=False, previous=rev)
+    assert "sample" not in http.get(url).json() and not http.get(url).json()["enabled"]
+
+
+def test_new_listing_single_uses_same_verified_rows(monkeypatch):
+    from app.services.data_gateway import products
+    import json
+    saved = json.dumps({"tools":{"asin":"https://erp.lingxing.com/#/erp/sc/listing"}})
+    item = {"asin":ASIN,"site":"US","shop":"Demo","msku":"Demo-1","fba_available":3}
+    rows = [item, {**item, "site":"CA"}]
+    monkeypatch.setattr(products,"read_listing",lambda sess, check: ((rows,0), "sample"))
+    def lookup():
+        return products.lookup("web:lingxing",saved,"asin",ASIN,"US","Demo",lambda:None)
+    result, renewed = lookup()
+    assert renewed == "sample" and result["values"] == {"msku":"Demo-1","fba_available":3}
+    rows.append({**item,"msku":"Demo-2"})
+    with pytest.raises(member.UnavailableGrid):
+        lookup()
+
+
+def test_warehouse_selection_report_uses_sample_without_external_calls(monkeypatch):
+    from app.services.selection import engine, export, source_warehouse, service as selection, source_choice
+    member.connect_browser(WEB, "sample", actor="admin", cap=10, on_demand=False, previous="")
+    monkeypatch.setattr(source_choice.keyword_sources, "SOURCES", {})
+    monkeypatch.setattr(engine, "_sem", None)
+
+    async def rate(cur):
+        return {"rate": 6.70, "currency": cur, "updated": "test", "stale": False}
+
+    async def offline(result, agent):
+        return {"text":"", "error":"测试未启用模型"}
+
+    async def keyword(self, text, site):
+        return {"search_volume":3800}, [], []
+
+    monkeypatch.setattr(engine.fx,"cny_per",rate)
+    monkeypatch.setattr(engine,"_ai",offline)
+    monkeypatch.setattr(source_warehouse.WarehouseSelection,"keyword",keyword)
+
+    async def evaluate():
+        s = source_warehouse.WarehouseSelection()
+        node, _ = s._remember([{"asin":ASIN,"parent_asin":"B0TEST0002","price":29.95,
+                                "parent_units_30d":125,"est_sales_min":50}],"lamp","US")
+        meta = await selection.create_job(selection.JobReq(source=WEB, node_id=node, site="US", name="lamp", keyword="lamp"))
+        await engine._tasks[meta["id"]]
+        return engine.get(meta["id"])
+
+    job = asyncio.run(evaluate())
+    assert job["status"] == "done", job.get("error")
+    r = job["result"]
+    assert r["market"]["top100_units"] == 125 and r["market"]["top100_revenue"] is None
+    assert r["competition"]["video_share"] is None and r["competition"]["a_plus_share"] is None
+    assert "样本父体" in job["report_md"] and "本次约扣" not in job["report_md"]
+    assert "样本父体" in export.to_html(r) and export.to_xlsx(r)[:2] == b"PK"

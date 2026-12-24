@@ -6,6 +6,8 @@ itsdangerous>=2.2.0
 bcrypt>=4.1.0
 pydantic>=2.9.0
 psutil>=5.9.0
+# Windows 通常不附带 zoneinfo 的 IANA 时区库，按浏览器时区执行每日刷新需要它。
+tzdata>=2025.1; sys_platform == "win32"
 feedparser>=6.0.10
 markdown>=3.6
 openpyxl>=3.1.0

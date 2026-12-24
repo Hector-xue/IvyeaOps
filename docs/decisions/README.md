@@ -121,6 +121,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0101](./0101-browser-login-and-query-recovery.md) | 网页登录恢复与查询失败后的授权处理 | 2026-12-23 |
 | [0102](./0102-keep-login-window-and-check-child-units.md) | 授权复核保留原窗口，查竞品核对子体销量和周期 | 2026-12-24 |
 | [0103](./0103-child-purchase-lower-bound.md) | 区分卖家精灵子体购买量下限和月销量估算值 | 2026-12-24 |
+| [0104](./0104-warehouse-in-workbench.md) | 业务页复用网页登录，按站点和任务范围刷新 | 2026-12-24 |
 
 ## 模板
 

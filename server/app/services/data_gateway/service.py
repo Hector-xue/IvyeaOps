@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.services import warehouse
 from app.services.warehouse import policy, store
-from . import cache, member, providers, routing, shop as store_item
+from . import cache, member, providers, routing, shop as store_item, sprite_fields
 
 _inflight = {}
 
@@ -40,6 +40,7 @@ def catalog():
 
 def _recent(configs, days):
     rows = []
+    listed = set()
     now = time.time()
     for ns, method, raw, stamp in store.gateway_index():
         source = ns.removesuffix("#gateway")
@@ -52,6 +53,10 @@ def _recent(configs, days):
                 continue
             if method == routing.SHOP:
                 store_item.validate(args.get("shop"))
+                # 一次列表同步只占一个最近记录位置，避免挤走正在看的市场查询。
+                if (source, stamp) in listed:
+                    continue
+                listed.add((source, stamp))
             # 一张卡可能还有更长有效期的细分指标。此处标注的是整张卡的时间。
             rows.append({
                 "source": source, "name": cfg["name"], "site": args["site"], "query": args["query"],
@@ -86,17 +91,27 @@ def _metric(v):
 
 
 def project(name, data):
+    if name == routing.SHOP and "skus" in data:
+        raise ServiceError(409, "这个 ASIN 在该店铺有多个 MSKU，请在「我的店铺」按商家 SKU 查看")
     if name == "monthly_sales":
-        if (data.get("data_source") == "web:sellersprite" and data.get("est_sales") is None
-                and data.get("est_sales_min") is not None):
-            return {"asin": data["asin"], "monthly_sales_min": _metric(data["est_sales_min"])}
+        if data.get("data_source") == "web:sellersprite":
+            keys = {"brand", "price", "title", "bsr", "review_count", "rating", *sprite_fields.EXTRA["asin"]}
+            out = {"asin": data["asin"], **{k: v for k, v in data.items() if k in keys and v is not None}}
+            if data.get("est_sales") is not None:
+                out["monthly_sales"] = _metric(data["est_sales"])
+            elif data.get("est_sales_min") is not None:
+                out["monthly_sales_min"] = _metric(data["est_sales_min"])
+            elif "parent_units_30d" not in out:
+                raise ServiceError(422, "卖家精灵未显示可核实的销量，已保留商品详情")
+            return out
         return {"asin": data["asin"], "monthly_sales": _metric(data.get("est_sales"))}
     if name == "search_volume":
         detail = data.get("detail")
         if isinstance(detail, dict):
             for field in ("monthly_search_volume", "月搜索量", "searchVolume", "search_volume"):
                 if detail.get(field) is not None:
-                    return {"keyword": data["keyword"], "search_volume": _metric(detail[field])}
+                    extras = {k: v for k, v in detail.items() if k in sprite_fields.EXTRA["keyword"]} if data.get("data_source") == "web:sellersprite" else {}
+                    return {"keyword": data["keyword"], "search_volume": _metric(detail[field]), **extras}
         raise ServiceError(422, "来源没有返回月搜索量")
     return data
 
@@ -134,12 +149,14 @@ def _check_grant(source, cfg):
 
 
 async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="", cache_only=False,
-                 shop="", workbench=False, count_reuse=True, revision=None):
+                 shop="", workbench=False, count_reuse=True, revision=None, force=False):
     query, site = routing.normalize(name, asin, keyword, site)
     spec = routing.CATALOG[name]
     source = source.lower().strip()
     if source == "stored":
         cache_only = True
+    if force and (cache_only or source not in routing.WEB | {routing.LX} or not actor):
+        raise ServiceError(422, "刷新需要明确选择已授权的网页账号")
     if name == routing.SHOP:
         if source not in routing.PRIVATE | {"stored"}:
             raise ServiceError(422, "请明确选择领星网页、领星自建 API 或只查仓内")
@@ -151,9 +168,9 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
     if workbench and (source not in routing.WEB or not warehouse.enabled()):
         raise ServiceError(409, "请先开启本机数据仓并选择已授权的市场网页")
     configs = providers.registry(source)
-    if revision is not None and (source != routing.LX or configs.get(source, {}).get("rev") != revision
+    if revision is not None and (source not in {routing.LX, member.SPRITE} or configs.get(source, {}).get("rev") != revision
                                  or not warehouse.enabled()):
-        raise ServiceError(409, "本机数据仓或领星账号已变化，请刷新后再试")
+        raise ServiceError(409, "本机数据仓或网页账号已变化，请刷新后再试")
     days = cache.schedule()[name]
     hits, addresses = {}, {}
     for key, cfg in configs.items():
@@ -161,7 +178,7 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
             continue
         addr = cache.address(key, cfg["rev"], spec.method, query, site, shop)
         addresses[key] = addr
-        stored = cache.get(addr, days * policy.DAY)
+        stored = None if force else cache.get(addr, days * policy.DAY)
         if stored:
             try:
                 project(name, stored[0]["data"])
@@ -185,7 +202,7 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
     else:
         if cache_only:
             raise ServiceError(404, "数据仓里没有有效的查询结果。请到「本机数据仓」选择来源按需取数")
-        if workbench and not cfg["grant"]["on_demand"]:
+        if workbench and not (cfg["grant"]["on_demand"] or member.direct(chosen, cfg["grant"])):
             raise ServiceError(403, "请在本机数据仓的「我的账号」允许看板和报告手动查单条")
         key = (asyncio.get_running_loop(), addr[0])
         task = _inflight.get(key)
@@ -209,8 +226,10 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
         "capability": name,
         "site": site,
         "query": query,
-        "definition": ("卖家精灵显示的近 30 天子体购买量下限" if chosen == "web:sellersprite"
-                       and isinstance(data, dict) and "monthly_sales_min" in data else spec.definition),
+        "definition": ("近 30 天父体销量覆盖所有变体。子体购买量带加号时仅显示下限。" if name == "monthly_sales"
+                       and "parent_units_30d" in data else "卖家精灵显示的近 30 天子体购买量下限"
+                       if name == "monthly_sales" and "monthly_sales_min" in data and "parent_units_30d" not in data
+                       else spec.definition),
         "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
         "ttl_days": days,
         "cached": cached,

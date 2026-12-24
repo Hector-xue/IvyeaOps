@@ -56,7 +56,7 @@ export default function StoreInventory({data,focus}:{data:ShopProducts;focus?:Pi
       <span>商品 / ASIN</span><span>店铺</span><span>FBA 可售</span><span>近 30 天销量</span><span>售价</span><span>预计可售</span><span>读取时间</span>
     </div>
     {!rows.length && <p className="stp-empty">没有符合条件的商品。</p>}
-    <ul>{rows.map(r=><li className="stp-grid" key={JSON.stringify([r.shop,r.site,r.asin])}>
+    <ul>{rows.map(r=><li className="stp-grid" key={JSON.stringify([r.shop,r.site,r.asin,r.msku])}>
       <div className="stp-id"><b>{r.msku}</b><small>{r.asin}</small></div>
       <div className="stp-store"><img src={FLAG_URL(r.site)} width={17} height={13} alt={r.site}/>{r.shop}</div>
       <span><small>FBA 可售</small>{r.fba_available?.toLocaleString("zh-CN")??"—"}</span>

@@ -17,6 +17,18 @@ export function requestFor(q: Query, kind: "asin"|"keyword", only:boolean) {
     ...(q.cap==="lingxing_item" ? {shop:q.shop.trim()} : {})};
 }
 
+const priority=["parent_units_30d","parent_revenue_30d","parent_growth_pct","monthly_sales","est_sales","monthly_sales_min",
+  "est_sales_min","child_revenue_30d","child_revenue_min","price","bsr","variations","rating","review_count","fba_fee","gross_margin_pct"];
+function metricValue(key:string, value:unknown) {
+  if(typeof value!=="number")return String(value);
+  const n=value.toLocaleString("zh-CN",{maximumFractionDigits:3});
+  if(key==="monthly_sales_min" || key==="est_sales_min")return "至少 "+n+" 件";
+  if(key==="child_revenue_min")return "至少 "+n;
+  if(key.endsWith("_pct"))return n+"%";
+  if(key==="parent_units_30d")return n+" 件";
+  if(key.endsWith("_revenue_30d"))return n;
+  return String(value);
+}
 export function Result({data}:{data:GatewayResult}) {
   const result = useRef<HTMLElement>(null);
   useEffect(()=>{result.current?.scrollIntoView({block:"nearest"});},[data]);
@@ -26,13 +38,23 @@ export function Result({data}:{data:GatewayResult}) {
   const view = Object.entries({...obj,...(obj.keyword && obj.detail ? {
     search_volume:detail.monthly_search_volume ?? detail["月搜索量"] ?? detail.searchVolume ?? detail.search_volume,
   } : {})}).filter(([k,v])=>!["site","raw_report","data_source","error","marketplace"].includes(k)
-      && (typeof v==="string" || typeof v==="number")).slice(0,20);
+      && (typeof v==="string" || typeof v==="number")).slice(0,36);
+  if(data.source==="web:sellersprite" && obj.parent_units_30d!=null) {
+    const rank=(k:string)=>priority.includes(k)?priority.indexOf(k):100;
+    view.sort(([a],[b])=>rank(a)-rank(b));
+  }
   const labels:Record<string,string> = {monthly_sales:"预估月销量",search_volume:"月搜索量",asin:"ASIN",title:"标题",brand:"品牌",
     monthly_sales_min:"近 30 天子体购买量",est_sales_min:"近 30 天子体购买量",
+    parent_asin:"父体 ASIN",parent_units_30d:"近 30 天父体销量",parent_revenue_30d:"父体销售额",parent_growth_pct:"父体销量增长率",
+    variations:"变体数",child_revenue_30d:"子体销售额",child_revenue_min:"子体销售额下限",questions:"问答数",
+    new_ratings:"月新增评分数",review_rate_pct:"留评率",gross_margin_pct:"毛利率",listed_on:"上架时间",
+    fba_fee:"FBA 费用",shipping:"买家运费",fulfillment:"配送方式",purchases:"月购买量",search_growth_pct:"搜索量增长率",
+    spr:"SPR",title_density:"标题密度",ad_products:"广告竞品数",impressions:"展示量",clicks:"点击量",product_count:"商品数",
+    demand_supply_ratio:"需供比",aba_rank:"ABA 月排名",ppc_bid:"PPC 竞价",
     est_sales:"预估月销量",price:"价格（站点货币）",keyword:"关键词",bsr:"BSR",rating:"评分",review_count:"评论数",
     shop:"店铺",msku:"商家 SKU",units_30d:"近 30 天销量",fba_available:"FBA 可售库存"};
   const until = new Date(Date.parse(data.fetched_at) + data.ttl_days*86400000);
-  return <section className="cmx-box gw-result" aria-live="polite" ref={result}>
+  return <section className={"cmx-box gw-result"+(obj.parent_units_30d!=null?" gw-detail":"")} aria-live="polite" ref={result}>
     <div className="cmx-row">
       <span className="cmx-tag">{data.cached ? "已复用" : data.coalesced ? "合并查询" : data.persisted ? "已查询并入库" : "本次未入库"}</span>
       <b>{data.source_name} · {data.site}</b>
@@ -40,9 +62,9 @@ export function Result({data}:{data:GatewayResult}) {
     <div><b>{data.cached ? "本次没有联系外部来源" : data.coalesced ? "本次与相同请求共用一次查询" : data.definition}</b>
       {data.cached && <p className="cmx-sub">{data.definition}</p>}</div>
     {view.length>0 && <dl className="cmx-kv">{view.map(([k,v])=><div key={k}
-      className={["monthly_sales","est_sales","monthly_sales_min","est_sales_min","search_volume","units_30d","fba_available"].includes(k)?"gw-metric":undefined}>
-      <dt>{labels[k] || k}</dt><dd>{(k==="monthly_sales_min" || k==="est_sales_min") && typeof v==="number"
-        ? "至少 "+v.toLocaleString("zh-CN")+" 件" : String(v)}</dd></div>)}</dl>}
+      className={["parent_units_30d","parent_revenue_30d","monthly_sales","est_sales","monthly_sales_min","est_sales_min","search_volume","units_30d","fba_available"].includes(k)?"gw-metric":k==="title"?"gw-title":undefined}>
+      <dt>{labels[k] || k}</dt><dd>{metricValue(k,v)}</dd></div>)}</dl>}
+    {obj.parent_units_30d!=null && <small>金额按 {data.site} 站点币种显示，销量为卖家精灵估算。</small>}
     <small>采集于 {new Date(data.fetched_at).toLocaleString("zh-CN")} {data.persisted && <>· 此项可复用至 {until.toLocaleString("zh-CN")}</>}</small>
     {!data.persisted && <p className="cmx-warn">请检查返回是否完整、数据仓开关和磁盘空间。{data.source.startsWith("web:")?
       "再次查询可能会重新访问网站。":"再次查询可能消耗接口额度。"}</p>}
@@ -55,7 +77,7 @@ export function Result({data}:{data:GatewayResult}) {
 
 type Props = {
   form:Query; set:(q:Query)=>void; config:GatewayCatalog; state:MemberState; busy:boolean;
-  run:(only:boolean, source?:string)=>void; saveDays:(days:number)=>Promise<void>; connect:()=>void;
+  run:(only:boolean, source?:string, force?:boolean)=>void; saveDays:(days:number)=>Promise<void>; connect:()=>void;
   onSave:Saved; view:(row:StoredQuery)=>void;
   error:string; miss:boolean; result?:GatewayResult;
 };
@@ -164,6 +186,9 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
         <div className="cmx-row gw-actions">
           {!stored && <button type="button" className="dsx-btn primary gw-fetch" disabled={!ready || !config.enabled || !supported}
             onClick={()=>run(false)}><Search size={16}/>{busy?"查询中…":"查询"+(names[q.cap]||spec.label)}</button>}
+          {member?.builtin && q.source==="web:sellersprite" && <button type="button" className="dsx-btn gw-force"
+            disabled={!ready || !config.enabled || !supported || member.today>=member.cap}
+            onClick={()=>run(false,q.source,true)}>从网页刷新</button>}
           <button type="button" className={"dsx-btn gw-search"+(stored?" primary":"")} disabled={!ready || !config.enabled}
             onClick={()=>run(true)}><Database size={16}/>{busy && stored?"正在查询…":"查本机记录"}</button>
           {stored && <small className="gw-local">不访问外部来源。{options.length>0 && "查新数据可切换来源。"}</small>}
@@ -174,7 +199,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
               try { chooseWebsite(q.source);setPreferred(q.source);setPrefError(""); }
               catch {setPrefError("浏览器未能保存来源，请手动选择。");}
             }}>将{member.label}设为工作台来源</button>}
-          <p className="cmx-sub">{prefError || "用于市场看板、市场调研、打法推荐，关闭这两类报告的多来源交叉验证。"}{member.on_demand?"单条查询会按需取数。":"当前只读本机记录，可在重新授权时允许补查。"}</p>
+          <p className="cmx-sub">{prefError || "用于市场看板、市场调研、打法推荐，关闭这两类报告的多来源交叉验证。"}{member.builtin && member.source==="web:sellersprite"?"选品分析也能直接选本机数据仓。":member.on_demand?"单条查询会按需取数。":"当前只读本机记录，可在重新授权时允许补查。"}</p>
         </details>}
       </fieldset>
       {busy && <p className="cmx-sub" role="status">正在查找{q.query}的{spec.label}…</p>}

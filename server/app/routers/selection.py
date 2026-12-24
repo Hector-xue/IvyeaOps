@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import re
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
-from app.core.security import require_user
+from app.core.config import settings
+from app.core.security import require_admin, require_user
 from app.services.selection import engine
 from app.services.selection.service import (
     DiscoverReq,
@@ -22,19 +23,35 @@ from app.services.selection import service as _svc
 router = APIRouter(dependencies=[Depends(require_user)])
 
 
+def _web_access(request: Request, user: str, source: Optional[str]):
+    if request is None:
+        if (source or "").strip().lower().startswith("web:"):
+            raise HTTPException(403, "网页取数需要工作台管理员")
+        return False
+    try:
+        require_admin(user, request.cookies.get(settings.session_cookie_name))
+        return True
+    except HTTPException:
+        if (source or "").strip().lower().startswith("web:"):
+            raise
+        return False
+
+
 @router.get("/config")
-async def config(source: Optional[str] = None, _user: str = Depends(require_user)) -> Dict[str, Any]:
+async def config(source: Optional[str] = None, _user: str = Depends(require_user), request: Request = None) -> Dict[str, Any]:
     """面板打开 / 换数据源时取：这家的能力和口径、默认画像、海选预设、预计扣费、剩余额度。"""
-    return await _svc.config(source)
+    return await _svc.config(source, allow_web=_web_access(request, _user, source))
 
 
 @router.post("/discover")
-async def discover(req: DiscoverReq, _user: str = Depends(require_user)) -> Dict[str, Any]:
+async def discover(req: DiscoverReq, _user: str = Depends(require_user), request: Request = None) -> Dict[str, Any]:
+    _web_access(request, _user, req.source)
     return await _svc.discover(req=req)
 
 
 @router.post("/jobs")
-async def create_job(req: JobReq, _user: str = Depends(require_user)) -> Dict[str, Any]:
+async def create_job(req: JobReq, _user: str = Depends(require_user), request: Request = None) -> Dict[str, Any]:
+    _web_access(request, _user, req.source)
     return await _svc.create_job(req=req)
 
 

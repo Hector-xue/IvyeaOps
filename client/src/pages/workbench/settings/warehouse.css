@@ -34,6 +34,7 @@
 .gw-query .gw-actions { gap: 8px 12px; }
 .gw-query .gw-actions .dsx-btn { min-height: 40px; padding-inline: 20px; }
 .gw-result .gw-metric dd { font-size: 21px; font-weight: 650; color: var(--x-ink); font-variant-numeric: tabular-nums; }
+.gw-result .cmx-kv .gw-title { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .gw-query input, .gw-query .dsx-field-select, .gw-panel :is(button,summary) { scroll-margin-block: 90px; }
 .gw-preference { padding-top: 9px; border-top: 1px solid var(--x-line); }
 .gw-preference b { color: var(--x-brand); }
@@ -41,6 +42,12 @@
 .gw-page .gw-panel { max-width: 1040px; margin: 0 auto; }
 .gw-page .dsx-tab:disabled { cursor: wait; opacity: .65; }
 .gw-panel .gw-result { scroll-margin-bottom: 88px; }
+.gw-panel .gw-result.gw-detail { scroll-margin-top: 160px; }
+@media (min-width:360px) and (max-width:640px) {
+  .gw-panel .gw-result.gw-detail .cmx-kv { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .gw-panel .gw-result.gw-detail .cmx-kv dd { overflow-wrap:anywhere; }
+  .gw-panel .gw-result.gw-detail .gw-metric dd { font-size:18px; }
+}
 @container (max-width: 530px) {
   .gw-panel .gw-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .gw-panel .gw-code, .gw-panel .gw-trace { grid-template-columns: minmax(0,1fr); }

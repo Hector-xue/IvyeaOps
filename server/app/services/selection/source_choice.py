@@ -34,6 +34,9 @@ def options() -> List[Dict[str, Any]]:
         else:
             ok, why = src.ready()
             out.append({"id": src.id, "label": src.label, "ready": bool(ok), "note": "" if ok else why})
+    for spec in sources.REGISTRY.values():
+        if spec.explicit and sources.configured(spec.id):
+            out.append({"id": spec.id, "label": spec.label, "ready": True, "note": "直接查已授权网页"})
     return out
 
 

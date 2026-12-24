@@ -25,6 +25,8 @@ export interface AsinPulse {
   sub_rank: number | null;
   sub_category: string | null;
   est_sales: number | null;
+  parent_units_30d?: number;
+  est_sales_min?: number;
   rating: number | null;
   review_count: number | null;
   variations: number | null;

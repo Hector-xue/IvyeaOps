@@ -123,10 +123,11 @@ function FragmentRows({ group, rows, jobs, best, sameCur }: {
     <>
       <tr className="sel-cmp-group"><td colSpan={jobs.length + 1}>{group}</td></tr>
       {rows.map((row) => {
-        const b = row.better && (sameCur || group !== "利润") ? best(row) : null;
+        const sample = row.label==="Top100 月销量" && jobs.some(j=>j.source==="web:sellersprite");
+        const b = !sample && row.better && (sameCur || group !== "利润") ? best(row) : null;
         return (
           <tr key={row.label}>
-            <td>{row.label}</td>
+            <td>{sample?"各自样本月销量":row.label}</td>
             {jobs.map((j) => {
               const v = row.get(j.result!);
               return <td key={j.id} className={"num" + (b != null && v === b ? " is-best" : "")}>{row.fmt(v, j.result!)}</td>;

@@ -14,7 +14,7 @@ from typing import Any, Dict, Literal
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
-from app.services.data_gateway import cache, downloads, member, products, routing, service as gateway, shop as store_item, signin
+from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
 from app.core.errors import ServiceError
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
@@ -192,6 +192,39 @@ class ReadListing(BaseModel):
     approved: StrictBool
 
 
+class BrowserLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    cap: StrictInt = Field(ge=1, le=40)
+
+
+@router.post("/data-sources/members/{source}/cap")
+def browser_limit(source: str, body: BrowserLimit):
+    return member.set_cap(source, body.revision, body.cap)
+
+
+class RefreshCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: Literal["listing", "keyword", "own", "competitor", "market"]
+    query: str = Field(default="", max_length=120)
+    site: str = ""
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    action: Literal["enable", "disable", "run", "stop"]
+    clock: str = Field(default="08:00", max_length=5)
+    zone: str = Field(default="UTC", max_length=64)
+
+
+@router.get("/data-sources/refresh")
+def refresh_status(response: Response, scope: str, site: str = ""):
+    response.headers["Cache-Control"] = "private, no-store"
+    return refresh.get(scope, site)
+
+
+@router.post("/data-sources/refresh")
+def refresh_command(body: RefreshCommand):
+    return refresh.change(**body.model_dump())
+
+
 @router.get("/data-sources/lingxing-products")
 def shop_products(response: Response):
     response.headers["Cache-Control"] = "private, no-store"
@@ -293,6 +326,7 @@ class WebLookup(BaseModel):
     keyword: str = ""
     shop: str = ""
     workbench: StrictBool = False
+    force: StrictBool = False
     revision: str | None = Field(default=None, pattern="^[a-f0-9]{16}$")
 
 

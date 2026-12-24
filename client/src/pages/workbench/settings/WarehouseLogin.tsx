@@ -201,7 +201,8 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
         <details><summary>调整使用范围</summary>
           <label>工作台每日上限（1 至 40 次）<input value={cap} maxLength={2} inputMode="numeric" onChange={e=>setCap(e.target.value.replace(/\D/g,""))}/></label>
           <small>按 UTC 日期统计，发起后失败也计入。复用本机记录不计入。</small>
-          {!store && <label className="cmx-checkbox"><input type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
+          {row.source==="web:sellersprite" && <small>选择本机数据仓后，可在看板、选品和报告中手动查网页。每日刷新需单独开启。</small>}
+          {!store && row.source!=="web:sellersprite" && <label className="cmx-checkbox"><input type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
             允许看板和报告在我手动查询单条时补数据</label>}
         </details>
         <small>请确认网站允许自动查询，违规可能导致停用。{row.enabled && "更换账号后将隔离旧记录。"}</small>

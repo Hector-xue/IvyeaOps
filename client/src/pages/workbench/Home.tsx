@@ -4,6 +4,7 @@ import { lazyRetry } from "../../lib/lazyRetry";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
+import WarehouseRefresh from "./home/WarehouseRefresh";
 import AlertStrip from "./home/AlertStrip";
 import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
@@ -457,7 +458,7 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
 
       {/* ── 异动：市场侧的 ASIN 价格 / 排名 / 活动变化。经营组不显示 —— 它跳转的目标
            （竞品 / 自有 ASIN）都在市场组，挂在广告看板上方只会把人弹走。 ── */}
-      {!isOps && dsReady && (
+      {!isOps && dsReady && !dataSourceMeta(dataSource, "home").direct && (
         <AlertStrip
           reloadKey={alertReloadKey}
           dataSource={dataSource}
@@ -494,7 +495,9 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "market" && dataSource.startsWith("web:") && (
+            {tab === "market" && dataSourceMeta(dataSource, "home").direct &&
+              <WarehouseRefresh scope="market" site={marketplace}/>}
+            {tab === "market" && dataSource.startsWith("web:") && !dataSourceMeta(dataSource, "home").direct && (
               <Card><EmptyState icon="report" title="网页来源提供单品和关键词"
                 desc="选择「关键词」「竞品」或「自有 ASIN」查询。大盘需要另一类市场数据。"/></Card>
             )}

@@ -37,6 +37,8 @@ const w=window as any;
 const cache=new Set<string>();
 const mode=new URLSearchParams(location.search).get("gw");
 const revision="0123456789abcdef";
+const plans=new Map<string,any>();
+if(mode==="direct")Object.assign(channels[0],{enabled:true,builtin:true,node:"workbench-browser",rev:revision});
 const products:ShopProduct[]=[
   {shop:"青屿生活",site:"US",asin:"B0DEMO0001",msku:"BAG-SAND-M",fba_available:0,units_30d:76,price:29.99},
   {shop:"青屿生活",site:"US",asin:"B0DEMO0002",msku:"BAG-INK-L",fba_available:24,units_30d:90,price:34.99},
@@ -55,9 +57,27 @@ export function memberViews() {
     channels[0]={...channels[0],enabled:true,node:"n1",on_demand:true};
   }
   return channels.filter(c=>c.enabled && c.source!=="web:lingxing")
-    .map(c=>({id:c.source,name:c.label+(c.on_demand?" · 按需":" · 仅读库"),on_demand:c.on_demand}));
+    .map(c=>({id:c.source,direct:mode==="direct",name:mode==="direct"?"本机数据仓 · 卖家精灵":c.label+(c.on_demand?" · 按需":" · 仅读库"),on_demand:c.on_demand}));
 }
 export function mockGateway(full: string, body: any, params: any, method:string) {
+  if(full.endsWith("/refresh")){
+    const {scope,site}=params||body,key=scope+"-"+site;
+    const plan=plans.get(key)||{scope,site,enabled:false,zone:"",clock:"08:00",status:"idle",rev:revision,due:0};
+    if(method==="post"){
+      w.__refreshCommands=[...(w.__refreshCommands||[]),body];
+      if(body.revision!==revision)throw new Error("账号已变化");
+      if(body.action==="enable")Object.assign(plan,{enabled:true,zone:body.zone,clock:body.clock});
+      if(body.action==="disable")plan.enabled=false;
+      if(body.action==="run"){
+        Object.assign(plan,{updated:Date.now()/1000,status:"done",done:1});
+        if(scope==="market")Object.assign(plan,{query:body.query,fetched:plan.updated,
+          sample:[{title:"桌面阅读灯",brand:"青屿",price:29.95,asin:"B0DEMO0001",parent_asin:"B0DEMO0002",units:1345,
+            revenue:41700,rating:4.6,reviews:352}]});
+      }
+      plans.set(key,plan);
+    }
+    return {...plan};
+  }
   if(full.endsWith("/lingxing-products")){
     const account=channels[2];
     if(method==="post"){
@@ -124,14 +144,17 @@ export function mockGateway(full: string, body: any, params: any, method:string)
   const stamp = new Date().toISOString();
   if((fresh||existing) && params.cache_only && !cache.size) throw Object.assign(new Error("没有有效的查询结果"), {
     isAxiosError:true,response:{status:404,data:{detail:"数据仓里没有有效的查询结果。"}}});
-  const cached=params.cache_only || cache.has(key);
+  const cached=params.cache_only || (!params.force && cache.has(key));
   if (!cached) {
     cache.add(key);
     catalog.recent.unshift({source,name,site:params.site,query:params[c.kind],shop:params.shop||"",capability:c.key,
       fresh:true,fetched_at:stamp});
     if (provider) {provider.monthly++;provider.attempts++;provider.today++;}
   }
-  const data = source==="web:sellersprite" && c.key==="monthly_sales" && params.asin==="B0DEMO0800" ?
+  const data = mode==="direct" && c.key==="monthly_sales" ?
+    {asin:params.asin,monthly_sales_min:200,parent_units_30d:1345,parent_revenue_30d:41700,parent_asin:"B0DEMO0002",
+     price:29.95,rating:4.6,review_count:352,title:"桌面阅读灯",brand:"青屿",variations:5,bsr:325,gross_margin_pct:22.5,fba_fee:5.6}:
+    source==="web:sellersprite" && c.key==="monthly_sales" && params.asin==="B0DEMO0800" ?
     {asin:params.asin,monthly_sales_min:8000}:
     c.key==="lingxing_item"?{asin:params.asin,shop:params.shop,msku:"BAG-01",fba_available:0,units_30d:13,price:19.99}:
     c.key==="home_asin_pulse"?{asin:params.asin,title:"Travel Bag",est_sales:1234}:
@@ -139,6 +162,6 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     c.kind==="asin"?{asin:params.asin,monthly_sales:1234}:{keyword:params.keyword,search_volume:7654};
   if(source==="web:lingxing" && !cached)inventory.unshift({...data,site:params.site,fetched_at:stamp} as ShopProduct);
   return {source, source_name:name, channel:"snapshot", site:params.site,query:params[c.kind],capability:c.key,
-    definition:"monthly_sales_min" in data?"卖家精灵显示的近 30 天子体购买量下限":c.definition,
+    definition:"monthly_sales_min" in data && !("parent_units_30d" in data)?"卖家精灵显示的近 30 天子体购买量下限":c.definition,
     ttl_days:c.days, fetched_at:stamp,cached, persisted:true, coalesced:false, warnings:[],data};
 }

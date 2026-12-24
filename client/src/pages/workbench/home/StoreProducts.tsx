@@ -8,6 +8,7 @@ import { lookupData, readProducts, shopProducts, warehouseSwitch, type ShopProdu
 import { WarehouseLogin } from "../settings/WarehouseLogin";
 import StoreSource, { rememberStoreSource } from "./StoreSource";
 import StoreInventory from "./StoreInventory";
+import WarehouseRefresh from "./WarehouseRefresh";
 import "../commerce/commerce.css";
 import "../settings/warehouse.css";
 import "./store-products.css";
@@ -153,16 +154,17 @@ export default function StoreProducts({initial}:{initial?:ShopProducts}) {
           <div className="stp-row">
             <span className="stp-icon"><Store size={22}/></span>
             <div><h2>{count?"商品库存与销量":account.builtin?"读取领星商品列表":"按店铺查询商品"}</h2>
-              <p>{account.builtin?"每次更新读取领星商品列表当前页，最多 100 行。":"当前连接的电脑支持查单品。"}今日已查 {account.today} / {account.cap} 次</p></div>
+              <p>{account.builtin?"每次更新读取领星商品列表当前页，最多 100 行。":"当前连接的电脑支持查单品。"}工作台今日已查 {account.today} / {account.cap} 次</p></div>
             <div className="stp-buttons">
               {account.builtin && <button className="dsx-btn stp-add" disabled={!!busy} aria-expanded={single} onClick={()=>setSingle(!single)}>
                 <Search size={15}/>{single?"收起查询":"查单品"}</button>}
               {account.builtin ? <button className="dsx-btn primary stp-read" disabled={!!busy||!!retry||limited}
                 onClick={()=>void run("list",account.rev)}><RefreshCw size={15}/>
-                {reading?"正在读取…":limited?"今日次数已用完":retry?retry+" 秒后可更新":count?"更新商品":"读取商品列表"}</button>:
+                {reading?"正在读取…":limited?"已达工作台今日上限":retry?retry+" 秒后可更新":count?"刷新商品":"读取商品列表"}</button>:
                 <button className="dsx-btn" disabled={!!busy} onClick={()=>setLogin(true)}>登录领星读取列表</button>}
             </div>
           </div>
+          {account.builtin && <WarehouseRefresh key={account.rev} scope="listing" reload={()=>{if(!busy)void refresh(true);}}/>}
           {(single || !account.builtin) && <SingleProduct key={account.rev} data={data} disabled={!!busy}
             onRead={q=>void run("item",account.rev,q)}/>}
         </section>}

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from . import sprite_fields
 
 # 固定列副本、隐藏行和虚拟列表中无法核对的行都不拼接。
 _GRID = r"""({allowed,keys,limit})=>{
@@ -44,9 +45,14 @@ def _columns(provider, kind):
 
 
 def listing_rows(page, labels, limit):
-    columns = _columns("lingxing", "asin") + list(labels) + ["MSKU/FNSKU", "价格"]
-    rows = page.evaluate(_GRID, {"allowed": columns, "keys": ["ASIN"], "limit": limit})
+    from . import listing_grid
+    columns = _columns("lingxing", "asin") + list(labels) + ["MSKU/FNSKU", "价格", *listing_grid.COMBINED]
+    if page.locator(".vxe-table .vxe-table--fixed-left-wrapper:visible").count():
+        rows = listing_grid.read(page, columns, limit)
+    else:
+        rows = page.evaluate(_GRID, {"allowed": columns, "keys": ["ASIN"], "limit": limit})
     for row in rows:
+        listing_grid.unpack(row)
         if "MSKU/FNSKU" in row:
             # 保留空缺的第一行，不把只有 FNSKU 的单行当作 MSKU。
             parts = row.pop("MSKU/FNSKU").splitlines()
@@ -72,16 +78,16 @@ def sprite_rows(page, kind, query, site, stats=None):
     allowed = _columns("sellersprite", kind) + list(_MARKET)
     if kind == "asin":
         keys.extend(_INFO)
-        allowed.extend((*_INFO, *_SALES, *_CHILD, *_UNITS))
+        allowed.extend((*_INFO, *_SALES, *_CHILD, *_UNITS, *sprite_fields.PRODUCT))
     else:
-        allowed.extend(_VOLUME)
+        allowed.extend((*_VOLUME, *sprite_fields.KEYWORD))
     rows = page.evaluate(_GRID, {"allowed": allowed, "keys": keys, "limit": 120})
     if len(rows) > 120:
         return []
     # 当前查竞品表头没有写周期，必须另外确认筛选器。不能把历史月份当作最近 30 天。
     units = any(any(k in row for k in _UNITS) for row in rows)
     recent = False
-    if units:
+    if units or kind == "asin" and any("销量(父)/增长率" in row for row in rows):
         selected = page.locator(".el-select.date-select:visible .el-select-dropdown__item.selected").all_text_contents()
         recent = len(selected) == 1 and re.sub(r"\s+", "", selected[0]) in {"最近30天", "近30天"}
     if stats is not None:
@@ -139,19 +145,29 @@ def sprite_matches(rows, kind, query, site, *, recent=False, stats=None):
         if any(row[k].casefold() not in sites for k in _MARKET if k in row):
             continue
         ids = [row[k].casefold() for k in fields[kind] if k in row]
+        parents = set()
         if kind == "asin":
             for key in _INFO:
                 for parent, asin in _product_ids(row.get(key, "")):
                     if not parent:
                         ids.append(asin)
-                    elif stats is not None and asin == query.casefold():
-                        stats["parent"] = True
+                    else:
+                        parents.add(asin)
+                        if stats is not None and asin == query.casefold():
+                            stats["parent"] = True
+        elif "关键词" in row and "\n" in row["关键词"]:
+            ids = [row["关键词"].splitlines()[0].strip().casefold()]
         if stats is not None and ids:
             stats["identified"] += 1
         if not ids or set(ids) != {query.casefold()}:
             continue
         item = {k: v for k, v in row.items() if k not in _MARKET}
         item[kind] = query
+        item.update(sprite_fields.fields(row, kind, recent))
+        if "review_count" in item:
+            item["reviews"] = item.pop("review_count")
+        if len(parents) == 1:
+            item["parent_asin"] = parents.pop().upper()
         if kind == "asin":
             # 子体列缺失数值时，不能拿整组销量替代。
             names = [k for k in (*_CHILD, *_UNITS) if k in row] or [
@@ -164,6 +180,11 @@ def sprite_matches(rows, kind, query, site, *, recent=False, stats=None):
                     item["est_sales_min"] = minimum
                 elif value is not None:
                     item["monthlySales"] = value
+                if names[0] in _UNITS[1:] and value is not None:
+                    amount = row[names[0]].splitlines()[1].strip()
+                    floor = _minimum_units(re.sub(r"^(?:[A-Z]{0,3}[$£€¥￥₹])\s*", "", amount))
+                    if floor:
+                        item["child_revenue_min"] = floor
         elif any(k in row for k in _VOLUME):
             names = [k for k in (*fields["monthly_search_volume"], *_VOLUME) if k in row]
             for key in fields["monthly_search_volume"]:

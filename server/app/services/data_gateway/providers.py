@@ -15,7 +15,7 @@ from app.services import (
 from app.services.selection import source_helium10 as h10
 from app.services.warehouse import policy
 from app.core.errors import ServiceError
-from . import member, shop
+from . import member, products, shop
 from .routing import ASIN, KEYWORD, SOURCES, NAMES, WEB, BRIDGE, LX, SHOP
 
 
@@ -179,7 +179,8 @@ async def load(source, cfg, method, query, site, actor):
     if method == SHOP:
         store = cfg["shop"]
         if source == LX:
-            response = await member.fetch(source, cfg["grant"], "asin", query, site, actor, store)
+            response = await member.fetch(source, cfg["grant"], "asin", query, site, actor, store,
+                                          lookup=products.lookup)
             values = response.pop("values")
             meta.update(response)
         elif source == BRIDGE:

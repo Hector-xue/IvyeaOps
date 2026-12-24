@@ -21,6 +21,7 @@ export type DataSourceMeta = {
   surfaces: DataSourceSurface[];
   custom?: boolean;
   onDemand?: boolean;
+  direct?: boolean;
   /** 自定义源已配好的能力名（用来说明缺什么） */
   caps?: string[];
 };
@@ -140,8 +141,9 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
       if (current !== version) return customs;
       const stored = (body.member_views || []).filter(x=>["web:sellersprite","web:helium10"].includes(x.id))
         .map((x): DataSourceMeta => ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
-          surfaces:["home","market","playbook"],onDemand:!!x.on_demand,
-          note:x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
+          surfaces:["home","market","playbook"],onDemand:!!x.on_demand||!!x.direct,direct:!!x.direct,
+          note:x.direct?"优先使用本机数据，缺少时直接查卖家精灵。刷新会重新读取网页。":
+            x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
           caps:["home_asin_pulse","home_keyword_pulse","keyword_pipeline","asin_pipeline"]}));
       setCustomDataSources([...(body.sources || []).map(toMeta),...stored]);
     } catch {
@@ -248,12 +250,13 @@ export function dataSourceMeta(id: DataSourceId, surface?: DataSourceSurface): D
 
 /** 仅从用户主动的单条操作调用。普通页面预览、批量刷新和后台任务不能派发。 */
 export async function workbenchCard(id: DataSourceId, mode: "asin"|"keyword", query: string, site: string,
-                                    options: {batch?: boolean; signal?: AbortSignal} = {}) {
+                                    options: {batch?: boolean; force?:boolean; signal?: AbortSignal} = {}) {
   if (!id.startsWith("web:")) return null;
   const live = !!dataSourceMeta(id).onDemand && !options.batch;
   try {
     const result = await lookupData(mode === "asin" ? "home_asin_pulse" : "home_keyword_pulse", {
       [mode]: query.trim(), site, source: id, cache_only: !live, ...(live ? {workbench:true} : {}),
+      ...(live && options.force && dataSourceMeta(id).direct ? {force:true} : {}),
     }, options.signal);
     if (!result.persisted) throw new Error("本次未能入库。请检查数据仓开关和可用空间后重试");
     return result;

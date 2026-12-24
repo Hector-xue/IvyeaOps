@@ -62,11 +62,11 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
       : form.source.startsWith("web:") ? form.source : form.source.startsWith("custom:") ? "custom" : "web:sellersprite");
     go("connect");
   }
-  async function run(q:Query,only:boolean) {
+  async function run(q:Query,only:boolean,force=false) {
     const spec = config?.capabilities.find(c=>c.key===q.cap);
     if (!spec || !config?.enabled || busy) return;
     setBusy(true);reset(q);
-    try {setResult(await lookupData(q.cap,requestFor(q,spec.kind,only)));}
+    try {setResult(await lookupData(q.cap,{...requestFor(q,spec.kind,only),...(force?{force:true}:{})}));}
     catch(e) {
       if (only && (e as {response?:{status?:number}})?.response?.status===404) setMiss(true);
       else setError(errText(e,"查询未完成"));
@@ -128,8 +128,8 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
       config && state ? <>
         {!config.enabled && tab!=="records" && <p className="gw-hint">数据仓已关闭。<button type="button" className="gw-text" onClick={()=>go("records")}>前往查询记录开启</button></p>}
         {tab==="query" && <WarehouseQuery form={form} set={reset} config={config} state={state} busy={busy}
-          saveDays={saveDays} run={(only,source=form.source)=>void run({...form,source},only)} connect={connect} onSave={saved} view={view} result={result} error={error} miss={miss}/>}
-        {tab==="connect" && <WarehouseSources config={config} state={state} onSave={saved} initial={target}/>}
+          saveDays={saveDays} run={(only,source=form.source,force)=>void run({...form,source},only,force)} connect={connect} onSave={saved} view={view} result={result} error={error} miss={miss}/>}
+        {tab==="connect" && <WarehouseSources config={config} state={state} onSave={saved} initial={target} reload={load}/>}
         {tab==="records" && <section className="cmx-box gw-records" id="market-warehouse">
           <h3>最近查询</h3>
           {config.recent.length===0 && <div className="gw-hint">{config.enabled?"查过的商品和关键词会保存在这里。":"开启数据仓后可查看记录。"}</div>}

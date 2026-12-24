@@ -1103,3 +1103,56 @@ def test_website_login_approve_resumes_same_window(page, width):
     assert page.js("window.__shopReads.length===1 && window.__logins.filter(a=>a==='start').length===1")
     assert page.js("window.__logins.filter(a=>a==='approve').length===2 && !window.__logins.includes('cancel')")
     assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("tab,width", [("market",390), ("market",1440), ("competitor",1440),
+                                       ("keyword",390), ("own",390), ("listing",390)])
+def test_direct_refresh(page, tab, width):
+    if tab == "listing":
+        page.goto("/store",width,"&gw=shop&source=web")
+    else:
+        page.goto("/dashboard",width,"&gw=direct&tab="+tab)
+        page.click(".dsx-picker[title=选择数据源]")
+        item="[...document.querySelectorAll('.dsx-menu-item')].find(e=>e.innerText.includes('本机数据仓 · 卖家精灵'))"
+        page.wait(item)
+        page.js(item+".click()")
+    page.wait("document.querySelector('.wref-clock:enabled')")
+    assert page.js("!window.__gateway && !window.__refreshCommands && !window.__shopReads")
+    if tab == "market":
+        enter(page,".wref-query","desk lamp")
+        page.click(".wref-run")
+        page.wait("document.querySelector('.wref-heading')?.innerText.includes('1,345')")
+        assert page.js("window.__refreshCommands[0].query==='desk lamp' && document.querySelector('.wref-scroll').innerText.includes('B0DEMO0002')")
+    page.click(".wref-clock")
+    enter(page,".wref-edit input","07:45")
+    page.capture("refresh-"+tab+str(width),".wref")
+    page.click(".wref-save")
+    page.wait("document.querySelector('.wref-clock')?.innerText.includes('07:45')")
+    assert page.js(f"""window.__refreshCommands.at(-1).scope==='{tab}'&&__refreshCommands.at(-1).action==='enable'&&
+        __refreshCommands.at(-1).zone===Intl.DateTimeFormat().resolvedOptions().timeZone""")
+    page.click(".wref-clock")
+    page.click(".wref-off")
+    page.wait("window.__refreshCommands.at(-1).action==='disable' && document.querySelector('.wref-clock:enabled')")
+    if tab not in ("listing","market"):
+        page.click(".wref-run")
+        page.wait("window.__refreshCommands.at(-1).action==='run'")
+    if tab=="competitor":
+        page.click(".amx-icon[aria-label=刷新]")
+        page.wait("window.__gateway?.workbench")
+        assert page.js("window.__gateway.force && __gateway.manual && __gateway.source==='web:sellersprite'")
+    assert not page.errors, page.errors
+
+
+def test_direct_selection_and_details(page):
+    page.goto("/warehouse",390,"&gw=direct")
+    enter(page,".gw-source","web:sellersprite")
+    enter(page,".gw-input","B0DEMO0900")
+    page.click(".gw-fetch")
+    page.wait("document.querySelector('.gw-result')?.innerText.includes('父体销量')")
+    page.capture("direct-metrics",".gw-result")
+    assert page.js("['1,345 件','41,700','至少 200 件','桌面阅读灯','B0DEMO0002'].every(v=>document.querySelector('.gw-result').innerText.includes(v))")
+    page.js("localStorage.setItem('ivyea-ops-data-source','web:sellersprite')")
+    page.goto("/tools",390,"&gw=direct")
+    page.wait("document.querySelector('#selection .sel-src-notes')?.innerText.includes('父体销量去重')")
+    assert page.js("!document.querySelector('#selection .sel-src-tag') && !window.__gateway")
+    assert not page.errors,page.errors

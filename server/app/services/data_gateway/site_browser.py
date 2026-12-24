@@ -27,7 +27,7 @@ TOOLS = {
     "sellersprite": {"asin": ("Competitor Lookup|查竞品|竞品查询", "/v3/competitor-lookup"),
                      "keyword": ("Keyword Mining|关键词挖掘", "/v3/keyword-miner")},
     "helium10": {"asin": ("Black Box", "/black-box"), "keyword": ("Magnet|Cerebro and Magnet", "/magnet")},
-    "lingxing": {"asin": ("Listing|Listing列表|Listing 列表|商品列表", "/#/erp/sc/listing")},
+    "lingxing": {"asin": ("Listing|Listing列表|Listing 列表|商品列表", "/erp/listing")},
 }
 _DOMAINS = {"sellersprite": "sellersprite.com", "helium10": "helium10.com", "lingxing": "lingxing.com"}
 # 登录页的样式、图片与站点使用的验证服务。第三方不得成为主页面。
@@ -213,7 +213,7 @@ def _login_state(page, provider):
         if {"首页", "销售"} <= labels and len(labels & {"FBA", "仓库", "采购", "统计", "产品"}) >= 2:
             return "ready"
         # 小窗口会折叠菜单。必须同时是 ERP 业务路由和多个可见的后台导航项。
-        if (re.search(r"/erp/(?:home|[^/]+/listing)(?:/|$)", path, re.I)
+        if (re.search(r"/erp/(?:home|(?:[^/]+/)?listing)(?:/|$)", path, re.I)
                 and page.locator(".ak-sidebar-item:visible").count() >= 2):
             return "ready"
     if provider == "sellersprite":

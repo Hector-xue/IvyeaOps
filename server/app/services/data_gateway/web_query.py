@@ -8,7 +8,7 @@ from collections import deque
 from urllib.parse import urlsplit
 
 from app.core.errors import ServiceError
-from . import web_tables
+from . import web_tables, sprite_fields
 
 logger = logging.getLogger(__name__)
 
@@ -120,17 +120,24 @@ def sprite_lookup(page, kind, query, site, target, check):
                 raise ReadUnavailable(409, "卖家精灵返回多组不同的结果，无法确认本次查询", "ambiguous")
             partial = candidates[0]
             partial_channel = "page-json"
-            if metric in partial:
-                _sprite_guard(page, target, site)
-                return partial, "page-json"
         rows = web_tables.sprite_rows(page, kind, query, site, stats)
+        # 同一页的响应常早于表格。优先读取展示列，避免只拿到一项数字或误用未标明口径的销量。
+        if partial and partial_channel == "page-json" and metric in partial:
+            if kind == "asin" and (stats.get("units") or page.locator("th,[role=columnheader]").filter(
+                    has_text=re.compile(r"子体(?:月)?销量|销量\s*[(（]父[)）]|Child Monthly Sales", re.I)).count()):
+                partial.pop(metric)
+            elif (not rows and not stats.get("rows") and time.monotonic()-submitted > 3 and
+                  not page.locator(".el-loading-mask:visible").count()):
+                _sprite_guard(page, target, site)
+                return partial, partial_channel
         if rows and rows != before and rows == previous and not page.locator(".el-loading-mask:visible").count():
             if len(rows) != 1:
                 raise ReadUnavailable(409, "卖家精灵有多条匹配记录，请核对站点和查询条件", "ambiguous")
             item = mapping.match("sellersprite", kind, query, site, rows) or {}
+            item.update({k: rows[0][k] for k in sprite_fields.EXTRA[kind] if k in rows[0]})
             if kind == "asin" and "est_sales_min" in rows[0]:
                 item["est_sales_min"] = rows[0]["est_sales_min"]
-            if metric in item or "est_sales_min" in item:
+            if metric in item or "est_sales_min" in item or "parent_units_30d" in item:
                 _sprite_guard(page, target, site)
                 return item, "visible-grid"
             if item and not partial:

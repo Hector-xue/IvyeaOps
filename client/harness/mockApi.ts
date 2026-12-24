@@ -491,6 +491,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     sites: ["US", "UK", "DE", "JP", "CA"],
   };
     const src = new URL(url, "http://x").searchParams.get("source") || "sorftime";
+    if(location.search.includes("gw=direct")){
+      base.sources.push({id:"web:sellersprite",label:"本机数据仓 · 卖家精灵",ready:true,note:""});
+      if(src==="web:sellersprite")return {...base,primary:src,primary_label:"本机数据仓 · 卖家精灵",credit_left:null,
+        notes:["选产品当前页样本，父体销量去重。"],unit:"次网页访问"};
+    }
     return { ...base, ...(SEL_SOURCE_CFG[src] || {}) };
   }],
   ["/selection/discover", { items: SEL_SAMPLE.candidates, warnings: [], spent: 1, source: "sorftime", keyword: "silicone baking mat" }],
@@ -2734,7 +2739,7 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|members|lingxing-products|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : /^\/(data-sources\/(gateway|members|refresh|lingxing-products|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }

@@ -51,11 +51,16 @@ def snapshot():
             try:
                 if args["revision"] != rev or not policy.fresh(stamp, ttl, now):
                     continue
-                item = _validate(payload["data"])
-                expected = cache.address(LX, rev, ITEM, item["asin"], item["site"], item["shop"])
+                group = payload["data"]
+                items_in_group = group.get("skus", [group])
+                expected = cache.address(LX, rev, ITEM, group["asin"], group["site"], group["shop"])
                 if expected[0] != key or payload["channel"] != "visible-grid":
                     continue
-                rows.append({**item, "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat()})
+                if not isinstance(items_in_group, list) or len(items_in_group) > LIMIT:
+                    continue
+                for item in items_in_group:
+                    if all(item[k] == group[k] for k in ("shop", "site", "asin")):
+                        rows.append({**_validate(item), "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat()})
             except (KeyError, ValueError, TypeError, AttributeError, ServiceError):
                 continue
         _current(rev)
@@ -63,8 +68,8 @@ def snapshot():
             "api_ready": lingxing_service.is_master_enabled() and lingxing_openapi.is_configured()}
 
 
-def items(rows):
-    """同一站点和店铺下，同 ASIN 有多个 MSKU 时不选第一条，不跨店累加。"""
+def items(rows, *, by_sku=False):
+    """列表逐 MSKU 核对。单品查询遇到多个 MSKU 时不选第一条。"""
     from ivyea_agent.desk.member import mapping
 
     sites = {label.casefold(): code for code, domain in mapping.DOMAINS.items() if code in member.SITES
@@ -78,9 +83,9 @@ def items(rows):
         asin = row.get("ASIN", "").upper()
         if len(names) != 1 or len(markets) != 1 or None in markets or not re.fullmatch("[A-Z0-9]{10}", asin):
             continue
-        groups[(names.pop(), markets.pop(), asin)].append(row)
+        groups[(names.pop(), markets.pop(), asin, row.get("MSKU") if by_sku else None)].append(row)
     records = []
-    for (name, site, asin), group in groups.items():
+    for (name, site, asin, _), group in groups.items():
         if len(group) != 1:
             continue
         values = mapping.shop_item(asin, site, name, group)
@@ -116,13 +121,16 @@ def read_listing(session, check):
 
     saved = json.loads(session)
     target = saved["tools"]["asin"]
+    # 旧授权在登录页没有展开菜单时保存的是旧版占位入口。新版销售菜单指向 /erp/listing。
+    if target == "https://erp.lingxing.com/#/erp/sc/listing":
+        target = site_browser.LOGIN[LX].rstrip("/") + site_browser.TOOLS["lingxing"]["asin"][1]
     if mapping.page_path("lingxing", target) != target or "listing" not in target.lower():
         raise member.UnavailableGrid(409, "未找到领星商品列表，请使用查单品", "listing_path")
     with site_browser.window(LX, storage=saved["storage"]) as page:
         check()
-        page.goto(target, wait_until="domcontentloaded", timeout=20000)
+        page.goto(target, wait_until="commit", timeout=22000)
         started = time.monotonic()
-        end = started + 14
+        end = started + 26
         hovered = followed = clicked = False
         previous = None
         while True:
@@ -133,13 +141,23 @@ def read_listing(session, check):
                 current = mapping.page_path("lingxing", page.url)
             except browser.Halt:
                 raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
+            except Exception as e:
+                if not site_browser.transient_error(e) or page.is_closed() or time.monotonic() >= end:
+                    raise
+                page.wait_for_timeout(350)
+                continue
             if clicked and re.fullmatch(r"https://erp\.lingxing\.com/erp/(?:[\w-]+/)*listing/?",
                                         current.replace("/#/", "/"), re.I):
                 target = current
                 clicked = False
             on_listing = _same_page(current, target)
-            rows = web_tables.listing_rows(page, (*SHOP_COLUMNS, *SITE_COLUMNS), LIMIT) if on_listing else []
-            if not rows and not followed and time.monotonic() - started >= 2 and site_browser.logged_in(page, "lingxing"):
+            try:
+                rows = web_tables.listing_rows(page, (*SHOP_COLUMNS, *SITE_COLUMNS), LIMIT) if on_listing else []
+            except Exception as e:
+                if not site_browser.transient_error(e) or page.is_closed() or time.monotonic() >= end:
+                    raise
+                rows = []
+            if not on_listing and not followed and time.monotonic() - started >= 2 and site_browser.logged_in(page, "lingxing"):
                 # 菜单可能晚于首页出现。只导航一次，目的地和当前页比较，不能和跳转前的入口比较。
                 address = site_browser.tool_link(page, "lingxing", "asin")
                 if address and _same_page(address, current):
@@ -148,12 +166,15 @@ def read_listing(session, check):
                 if address:
                     check()
                     target, followed = address, True
-                    page.goto(target, wait_until="domcontentloaded", timeout=15000)
-                    end = time.monotonic() + 14
+                    page.goto(target, wait_until="commit", timeout=20000)
+                    end = time.monotonic() + 26
                     previous = None
                     continue
                 if not hovered:
-                    sales = page.get_by_text("销售", exact=True)
+                    sales = page.locator(".sideBar-container .el-menu-item:visible").filter(
+                        has_text=re.compile(r"^\s*销售\s*$"))
+                    if not sales.count():
+                        sales = page.get_by_text("销售", exact=True)
                     if sales.count() == 1 and sales.is_visible():
                         sales.hover(timeout=1800)
                         hovered = True
@@ -161,22 +182,26 @@ def read_listing(session, check):
                     check()
                     button.click(timeout=2500)
                     followed = clicked = True
-                    end = time.monotonic() + 14
+                    end = time.monotonic() + 26
                     previous = None
                     continue
             if len(rows) > LIMIT:
                 raise member.UnavailableGrid(409, "本页超过 100 行，请缩小领星列表或直接查单品", "listing_limit")
-            if rows and rows == previous:
+            if rows and rows == previous and _same_page(mapping.page_path("lingxing", page.url), current):
+                try:
+                    browser.guard(page, "lingxing", "", verify_site=False)
+                except browser.Halt:
+                    raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
                 break
             if time.monotonic() >= end:
                 if not on_listing:
-                    raise member.UnavailableGrid(409, "领星没有打开商品列表，请确认本账号有销售下的 Listing 权限",
+                    raise member.UnavailableGrid(409, "领星跳转后未进入销售菜单的 Listing。已保留登录和上次读取的商品",
                                                  "listing_navigation")
                 raise member.UnavailableGrid(409, "已进入领星 Listing，未读到可核对的表格。请检查筛选条件和 ASIN 列",
                                              "listing_table")
             previous = rows
             page.wait_for_timeout(420)
-        records = items(rows)
+        records = items(rows, by_sku=True)
         if not records:
             raise member.UnavailableGrid(409, "请在领星 Listing 的列配置中显示店铺、国家、ASIN、MSKU，以及 FBA 可售、近 30 天销量或价格中的至少一列",
                                          "listing_fields")
@@ -184,6 +209,23 @@ def read_listing(session, check):
         renewed = {**saved, "tools": {**saved["tools"], "asin": target},
                    "storage": site_browser.capture_session("lingxing", page)}
         return (records, len(rows)-len(records)), json.dumps(renewed, ensure_ascii=False)
+
+
+def lookup(source, session, kind, query, site, name, check):
+    # 新版 Listing 将主表和固定列分开渲染。单品与列表复用相同的行校验。
+    if json.loads(session)["tools"][kind].rstrip("/") not in {
+        "https://erp.lingxing.com/#/erp/sc/listing", "https://erp.lingxing.com/erp/listing"
+    }:
+        return site_browser.lookup(source, session, kind, query, site, name, check)
+    (rows, _), renewed = read_listing(session, check)
+    found = [r for r in rows if (r["asin"], r["site"], r["shop"]) == (query, site, name)]
+    if len(found) != 1:
+        message = ("同一 ASIN 对应多个 MSKU，请在「我的店铺」更新列表并按 MSKU 查看" if found else
+                   "领星当前页没有可核对的该商品，请检查店铺、国家和列表筛选条件")
+        raise member.UnavailableGrid(409, message, "listing_match")
+    values = {k: v for k, v in found[0].items() if k not in {"asin", "site", "shop"}}
+    return ({"provider": "lingxing", "kind": "asin", "query": query, "site": site, "shop": name,
+             "values": values, "channel": "visible-grid", "revision": 1}, renewed)
 
 
 async def sync(revision, actor):
@@ -196,9 +238,13 @@ async def sync(revision, actor):
     _current(revision)
     stamp = time.time()
     batch = []
+    grouped = defaultdict(list)
     for item in rows:
-        addr = cache.address(LX, revision, ITEM, item["asin"], item["site"], item["shop"])
-        batch.append((*addr, {"data": _validate(item), "channel": "visible-grid", "revision": 1, "warnings": []}))
+        grouped[(item["asin"], item["site"], item["shop"])].append(_validate(item))
+    for (asin, site, name), group in grouped.items():
+        addr = cache.address(LX, revision, ITEM, asin, site, name)
+        value = group[0] if len(group) == 1 else {"asin": asin, "site": site, "shop": name, "skus": group}
+        batch.append((*addr, {"data": value, "channel": "visible-grid", "revision": 1, "warnings": []}))
     try:
         store.put_many(batch, 90*policy.DAY, fetched_at=stamp,
                        archive_day=datetime.fromtimestamp(stamp, timezone.utc).date().isoformat())
@@ -210,4 +256,4 @@ async def sync(revision, actor):
         logger.warning("未能记录网页读取次数", exc_info=True)
     data = await asyncio.to_thread(snapshot)
     _current(revision)
-    return {**data, "imported": len(batch), "skipped": skipped}
+    return {**data, "imported": len(rows), "skipped": skipped}
