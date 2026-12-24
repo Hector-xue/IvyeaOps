@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import zlib
 
 from app.services import promotions_service, store_insights_service as insights
-from . import shop_reports
+from . import ads_grid, shop_reports
 
 
 def _stamp(snap):
@@ -112,11 +112,14 @@ def _profit(snap):
     return result
 
 
-def _metrics(rows):
+def _metrics(rows, reported=False):
+    def total(key):
+        return _sum([r for r in rows if key in r] if reported else rows, key)
+
     mixed = len({r.get("currency") for r in rows}) > 1
-    spend = None if mixed else _sum(rows, "ads_cost")
-    sales = None if mixed else _sum(rows, "ads_sales")
-    orders, clicks, impr = (_sum(rows, k) for k in ("ads_orders", "clicks", "impressions"))
+    spend = None if mixed else total("ads_cost")
+    sales = None if mixed else total("ads_sales")
+    orders, clicks, impr = (total(k) for k in ("ads_orders", "clicks", "impressions"))
     return {
         "spend": spend,
         "sales": sales,
@@ -133,17 +136,19 @@ def _metrics(rows):
 
 def _ads(snap, sid):
     stores, campaigns, all_rows = [], [], []
+    days = ads_grid.WINDOWS.get(snap["kind"], 0)
+    web = bool(days)
     for meta, group in _stores(snap):
         if sid is not None and sid != meta["sid"]:
             continue
-        rows = [r for r in group if "ads_cost" in r or "ads_sales" in r]
+        rows = group if web else [r for r in group if "ads_cost" in r or "ads_sales" in r]
         if not rows:
             continue
         base = {"sid": meta["sid"], "store": meta["name"], "marketplace": meta["code"], "currency": meta["currency"]}
         stores.append(
             dict(
                 **base,
-                **_metrics(rows),
+                **_metrics(rows, web),
                 target={"margin": None, "target_acos": None, "breakeven_acos": None, "note": ""},
             )
         )
@@ -153,12 +158,20 @@ def _ads(snap, sid):
                 dict(
                     **base,
                     **_metrics([row]),
-                    campaign_id=f"local-{meta['sid']}-{n}",
+                    campaign_id=f"local-{meta['sid']}-{row['campaign_id'] if web else n}",
                     name=row.get("campaign") or " · ".join(filter(None, (row.get("msku"), row.get("asin")))),
                     state=row.get("state", ""),
-                    serving_status="",
+                    serving_status=row.get("serving", ""),
+                    ad_type=row.get("ad_type"),
+                    portfolio=row.get("portfolio"),
+                    direct_sales=row.get("direct_sales"),
+                    direct_orders=row.get("direct_orders"),
+                    ad_units=row.get("ad_units"),
+                    cpa=row.get("cpa"),
+                    avg_order=row.get("avg_order"),
+                    out_hours=row.get("out_hours"),
                     daily_budget=row.get("budget"),
-                    targeting_type=row.get("ad_type", ""),
+                    targeting_type=row.get("targeting", ""),
                     target_acos=None,
                     breakeven_acos=None,
                     today_spend=None,
@@ -174,10 +187,12 @@ def _ads(snap, sid):
     return {
         "generated_at": _stamp(snap),
         "source": "warehouse",
-        "report": snap["kind"],
+        "report": "campaign" if web else snap["kind"],
+        "origin": snap.get("origin"),
+        "incomplete": sum("ads_cost" not in r or "ads_sales" not in r for r in all_rows) if web else 0,
         "window": _window(snap),
-        "scope": {"sids": [s["sid"] for s in stores], "days": 0, "store_count": len(stores), "skipped": []},
-        "totals": _metrics(all_rows),
+        "scope": {"sids": [s["sid"] for s in stores], "days": days, "store_count": len(stores), "skipped": []},
+        "totals": _metrics(all_rows, web),
         "prev_totals": None,
         "delta": {"spend_pct": None, "sales_pct": None, "orders_pct": None, "acos_delta": None},
         "by_store": stores,
@@ -299,11 +314,15 @@ def _promo(snap, include_ended):
     }
 
 
-def read(revision, kind, target_days=60, warn_days=21, sid=None, include_ended=False, report="auto"):
+def read(revision, kind, target_days=60, warn_days=21, sid=None, include_ended=False, report="auto", days=7):
     source = {"inventory": "fba", "profit": "settlement", "ads": "settlement", "promo": "promotion"}[kind]
     if kind == "ads" and report != "settlement":
+        if report != "import":
+            live = shop_reports.snapshot(revision, f"campaign_{days}d")
+            if live["fetched"] or report == "campaign":
+                return _ads(live, sid)
         campaigns = shop_reports.snapshot(revision, "campaign")
-        if campaigns["fetched"] or report == "campaign":
+        if campaigns["fetched"] or report == "import":
             return _ads(campaigns, sid)
     snap = shop_reports.snapshot(revision, source)
     if kind == "inventory":

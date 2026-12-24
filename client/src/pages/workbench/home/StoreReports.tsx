@@ -103,7 +103,7 @@ function Report({view,kind,warehouse}:{view:string;kind:StoreReportKind;warehous
   },[kind,revision,version]);
   useEffect(()=>{void reload();return ()=>{seq.current++;};},[reload]);
   async function upload(file:File) {
-    if(busy||kind==="settlement"||kind==="fba")return;
+    if(busy||(kind!=="campaign" && kind!=="promotion"))return;
     seq.current++;setBusy(true);setError("");
     try {await importReport(kind,revision,file);updated();}
     catch(e){setError(errText(e,"导入失败，已保留原报表"));}

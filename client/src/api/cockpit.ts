@@ -127,6 +127,14 @@ export interface Campaign extends Metrics {
   serving_status: string;
   daily_budget: number | null;
   targeting_type: string;
+  ad_type?: string | null;
+  portfolio?: string | null;
+  direct_sales?: number | null;
+  direct_orders?: number | null;
+  ad_units?: number | null;
+  cpa?: number | null;
+  avg_order?: number | null;
+  out_hours?: string | null;
   target_acos: number | null;
   breakeven_acos: number | null;
   today_spend: number | null;
@@ -147,6 +155,8 @@ export interface AdsTarget {
 
 export interface AdsBoard {
   report?: "settlement" | "campaign";
+  origin?: "visible-grid" | "import";
+  incomplete?: number;
   window?: string;
   generated_at: string;
   source: string;

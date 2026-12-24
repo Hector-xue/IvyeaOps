@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.errors import ServiceError
 from app.services import warehouse
-from . import member, products, routing, service, shop_reports, sprite_research, state, store_grid
+from . import member, products, routing, service, shop_reports, sprite_research, state
 from .web_query import ReadUnavailable
 
 logger = logging.getLogger(__name__)
@@ -34,7 +34,7 @@ def next_due(now, clock, zone):
 
 
 def _scope(scope, site):
-    if (scope == "listing" or scope in store_grid.PATHS) and not site:
+    if (scope == "listing" or scope in shop_reports.SYNC_KINDS) and not site:
         return routing.LX
     if scope in {"market", "competitor", "own", "keyword"} and site in member.SITES:
         return member.SPRITE
@@ -162,7 +162,7 @@ def _record(job, status, total, done, failed, detail):
 def targets(job):
     from app.services.watchlist import asins, keywords
 
-    if job["scope"] == "listing" or job["scope"] in store_grid.PATHS:
+    if job["scope"] == "listing" or job["scope"] in shop_reports.SYNC_KINDS:
         return [None]
     if job["scope"] == "market":
         with state.db() as c:
@@ -201,7 +201,7 @@ async def run(job):
                 detail = "正在等待同一账号的上一次查询结束" if active else f"将在 {cfg['retry_in']} 秒内继续读取"
                 await asyncio.sleep(2 if active else min(cfg["retry_in"], 4))
             try:
-                if job["scope"] in store_grid.PATHS:
+                if job["scope"] in shop_reports.SYNC_KINDS:
                     def progress(number, pages):
                         if not _record(job, "running", total, done, failed, f"正在核对第 {number} / {pages} 页"):
                             raise ReadUnavailable(409, "已停止刷新", "stopped")

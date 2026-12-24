@@ -7,10 +7,11 @@ import time
 from app.core.errors import ServiceError
 from app.services import warehouse
 from app.services.warehouse import policy
-from . import cache, member, routing, site_browser, store_fields, store_grid
+from . import ads_grid, cache, member, routing, site_browser, store_fields, store_grid
 from .web_query import ReadUnavailable
 
 LX = routing.LX
+SYNC_KINDS = (*store_grid.PATHS, *ads_grid.WINDOWS)
 
 
 def check_grant(revision):
@@ -21,7 +22,7 @@ def check_grant(revision):
 
 
 def _key(revision, kind):
-    if kind not in store_fields.REPORTS:
+    if kind not in store_fields.REPORTS and kind not in ads_grid.WINDOWS:
         raise ServiceError(422, "请选择支持的领星报表")
     return cache.address(LX, revision, "web_shop_report", kind, "")
 
@@ -37,7 +38,12 @@ def snapshot(revision, kind):
 
 
 def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid"):
-    rows, skipped = store_fields.normalize_batch(kind, raw)
+    if kind in ads_grid.WINDOWS:
+        rows, skipped = store_fields.normalize_batch("campaign", raw, web_campaign=True)
+        if skipped or len({r["campaign_id"] for r in rows}) != len(raw):
+            raise ServiceError(409, "领星广告活动存在缺失或重复的记录，已保留上次报表")
+    else:
+        rows, skipped = store_fields.normalize_batch(kind, raw)
     info = {"kind": kind, "pages": pages, "period": period, "origin": origin, "skipped": skipped, "total": len(raw)}
     check_grant(revision)
     if not cache.remember(
@@ -50,16 +56,20 @@ def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid"):
 
 async def sync(revision, kind, progress=None):
     grant = check_grant(revision)
-    if kind not in store_grid.PATHS:
+    if kind not in SYNC_KINDS:
         raise ServiceError(422, "请通过对应的领星导出文件导入活动明细")
 
     def read(session, check):
         saved = json.loads(session)
         try:
-            with site_browser.window(LX, storage=saved["storage"]) as page:
+            opts = {"campaign": True} if kind in ads_grid.WINDOWS else {}
+            with site_browser.window(LX, storage=saved["storage"], **opts) as page:
                 check()
-                page.goto(store_grid.ORIGIN + store_grid.PATHS[kind], wait_until="commit", timeout=26000)
-                raw, pages, window = store_grid.read_pages(page, kind, check, progress)
+                if kind in ads_grid.WINDOWS:
+                    raw, pages, window = ads_grid.read_pages(page, ads_grid.WINDOWS[kind], check, progress)
+                else:
+                    page.goto(store_grid.ORIGIN + store_grid.PATHS[kind], wait_until="commit", timeout=26000)
+                    raw, pages, window = store_grid.read_pages(page, kind, check, progress)
                 if not raw:
                     raise store_grid.unavailable("报表页面没有返回记录")
                 check()

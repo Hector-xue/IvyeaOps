@@ -99,9 +99,14 @@ export function mockGateway(full: string, body: any, params: any, method:string)
       rows:[{...item,name:"测试",fulfillable:100,inbound:20,reserved:4,unsellable:1,days_of_supply:20,daily_sales:5,
         cover_days:24,restock:180,age_365_plus:3,age_181_365:0,status:"excess",dormant:false}]};
     if(kind==="ads"){
-      const metrics={...base,spend:94,sales:350,orders:15,acos:.269,roas:3.72,clicks:null,cpc:null};
-      return {generated_at:stamp,report:"settlement",window:"2026-12-01 至 2026-12-07",scope:{skipped:[]},totals:metrics,
-        by_store:[{...metrics,target:{note:""}}],by_campaign:[{...metrics,name:item.msku,campaign_id:"local-1",anomalies:[],health:"unknown"}],
+      const activity=params.report==="campaign";
+      w.__adReads=[...(w.__adReads||[]),params];
+      const metrics={...base,spend:94,sales:350,orders:15,acos:.269,roas:3.72,clicks:activity?100:null,cpc:activity?0.94:null};
+      const campaign=activity?{ad_type:"SP",targeting_type:"自动",portfolio:"灯饰",serving_status:"投放中",state:"已启用",
+        name:"桌面灯 · 自动投放",daily_budget:40,direct_sales:320,direct_orders:13,ad_units:16}:{name:item.msku};
+      return {generated_at:stamp,report:params.report,origin:"visible-grid",window:params.days===14?"2026-11-24 至 2026-12-07":"2026-12-01 至 2026-12-07",
+        scope:{skipped:[]},totals:metrics,
+        by_store:[{...metrics,target:{note:""}}],by_campaign:[{...metrics,...campaign,campaign_id:"local-1",anomalies:[],health:"unknown"}],
         delta:{},anomalies:[],trend:[],errors:[]};
     }
     return {generated_at:stamp,stores:[base],scope:{},summary:{running:1},freshness:{known:true,hint:"日期以导入为准"},errors:[],
@@ -117,8 +122,8 @@ export function mockGateway(full: string, body: any, params: any, method:string)
         {...item,units:80,sales:1500,profit:315,margin:0.21,purchase:-320,discount:-32,ads_cost:70,ads_sales:350,ads_orders:15,acos:0.2,roas:5},
         {...item,msku:"PACK-NAVY",units:2,sales:120,profit:-15,margin:-0.125,discount:0,ads_cost:24,ads_sales:0,ads_orders:0},
         {...item,msku:"BAG-RED-S",site:"CA",currency:"CAD",shop:"云杉",profit:1000,sales:9100,units:42,ads_cost:45,ads_sales:150,ads_orders:4}
-      ]:kind==="promotion"?[{promotion:"春日礼遇",state:"进行中",end:"2027-04-10",discount_rate:.1}]:[];
-    return {kind,rows,pages:1,period:kind==="settlement"?["2026-12-01","2026-12-07"]:null,
+      ]:kind?.startsWith("campaign_")?[{shop:"青屿生活",site:"US",currency:"USD",campaign:"桌面灯 · 自动投放",ads_cost:24,ads_sales:0,ads_orders:0}]:kind==="promotion"?[{promotion:"春日礼遇",state:"进行中",end:"2027-04-10",discount_rate:.1}]:[];
+    return {kind,rows,pages:1,period:kind==="settlement"||kind?.startsWith("campaign_")?["2026-12-01","2026-12-07"]:null,
       origin:kind==="promotion"?"import":"visible-grid",fetched:rows.length?Date.now()/1000:0};
   }
   if(full.endsWith("/lingxing-products")){

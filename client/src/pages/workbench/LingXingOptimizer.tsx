@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { StoreRefresh, useStoreReads } from "./home/storeData";
 import { advice } from "./home/storeMetrics";
-import { shopReport, type StoreReport } from "../../api/dataSources";
+import { shopReport, type CampaignScope, type StoreReport } from "../../api/dataSources";
 import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { Button, Card, EmptyState, Meter, Notice, Pill, Select, Skeleton } from "../../components/ds";
 import { useToast } from "../../components/toast";
 import { fmtTs, humanErr, pct0 } from "./lingxingUi";
 
-export default function LingXingOptimizer({ storeSid, onGoTickets }: {
+export default function LingXingOptimizer({ storeSid, onGoTickets, scope }: {
+  scope:CampaignScope|"settlement";
   storeSid?: string; onGoTickets?: (firstId?: string) => void;
 }) {
   const {warehouse}=useStoreReads();
   const [report,setReport]=useState<StoreReport>();
   const [goal,setGoal]=useState("30");
   const [shop,setShop]=useState("");
-  const sid = storeSid || "";   // store is driven by the page-level selector
+  const sid = warehouse ? "" : storeSid || "";   // store is driven by the page-level selector
   const [sellers, setSellers] = useState<any[]>([]);
   const [days, setDays] = useState(30);
   const [runs, setRuns] = useState<any[]>([]);
@@ -37,13 +38,13 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
     if (warehouse) {
       let ignore=false;
       setErr("");
-      shopReport("settlement",warehouse.revision).then(r=>{if(!ignore)setReport(r);})
+      shopReport(scope,warehouse.revision).then(r=>{if(!ignore)setReport(r);})
         .catch(e=>{if(!ignore){setReport(undefined);setErr(humanErr(e));}});
       return ()=>{ignore=true;};
     }
     lx.listSellers()
       .then(setSellers).catch(() => { /* */ });
-  }, [warehouse?.revision,warehouse?.version]);
+  }, [warehouse?.revision,warehouse?.version,scope]);
 
   /* 店铺切换：拉该店历史运行，默认打开最近一次（结果持久化，刷新不丢） */
   useEffect(() => {
@@ -53,7 +54,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
       setRuns(list);
       if (list[0]) setRunId(list[0].id);
     }).catch(() => setRuns([]));
-  }, [storeSid]);
+  }, [sid]);
 
   /* 追踪当前 run：running 时轮询进度，done 后拿到结果 */
   useEffect(() => {
@@ -101,7 +102,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
     if (shop && shop!==r.shop) return [];
     const rule=Number(goal)>0 ? advice(r,Number(goal)) : undefined;
     if(!rule)return [];
-    return [{lever:"复核投放",target_name:[r.shop,r.site,r.msku,r.asin].filter(Boolean).join(" · "),rule,
+    return [{lever:"复核投放",target_name:[r.shop,r.site,r.campaign,r.msku,r.asin].filter(Boolean).join(" · "),rule,
       metrics:{spend:r.ads_cost,sales:r.ads_sales,orders:r.ads_orders,acos:r.acos},
       currency:r.currency?{code:r.currency,sym:r.currency+" "}:undefined}];
   });
@@ -150,7 +151,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   }
 
   const running = run?.status === "running";
-  const data = warehouse ? report && {note:"结算期 "+(report.period?.join(" 至 ")||"未标注"),count:cands.length} : run?.status === "done" ? run.result : null;
+  const data = warehouse ? report?.fetched ? {note:(scope==="settlement"?"结算期 ":"广告活动 ")+(report.period?.join(" 至 ")||"未标注"),count:cands.length} : null : run?.status === "done" ? run.result : null;
 
   const storeName = sellers.find((x) => String(x.sid) === sid)?.name || sid;
   const runOptions = runs.map((r) => ({
@@ -168,7 +169,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
           ]}/>}
           <label>目标 ACOS <input type="number" min="0.01" step="any" value={goal} style={{width:70}} className="dsx-input"
             onChange={e=>setGoal(e.target.value)}/> %</label>
-          <StoreRefresh>{null}</StoreRefresh>
+          <StoreRefresh scope={scope}>{null}</StoreRefresh>
         </> :
         <>
           <Select<string> value={String(days)} onChange={(v) => setDays(Number(v))}
@@ -187,6 +188,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
       <div className="lxo">
         {err && <Notice tone="bad">{err}</Notice>}
         {warehouse && !err && !report && <Skeleton rows={3}/>}
+        {warehouse && report && !report.fetched && <EmptyState compact icon="ad-waste" title="该时段暂无报表" desc="正在核对本机记录，也可手动刷新。"/>}
         {!warehouse && !sid && <EmptyState icon="store" title="先在右上角选一家店" desc="优化引擎按单店运行。" />}
 
         {sid && !run && runs.length === 0 && (

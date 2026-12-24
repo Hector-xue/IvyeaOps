@@ -201,7 +201,8 @@ def browser_limit(source: str):
 
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scope: Literal["listing", "settlement", "fba", "keyword", "own", "competitor", "market"]
+    scope: Literal["listing", "settlement", "fba", "keyword", "own", "competitor", "market",
+                   "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d"]
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
@@ -224,9 +225,9 @@ def refresh_command(body: RefreshCommand):
 @router.get("/data-sources/lingxing-boards/{kind}")
 def shop_board(kind: Literal["inventory", "profit", "ads", "promo"], revision: str, response: Response,
                target_days: int = 60, warn_days: int = 21, sid: int | None = None, include_ended: bool = False,
-               report: Literal["auto", "campaign", "settlement"] = "auto"):
+               report: Literal["auto", "campaign", "settlement", "import"] = "auto", days: int = 7):
     response.headers["Cache-Control"] = "private, no-store"
-    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report)
+    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report, days)
 
 
 @router.get("/data-sources/lingxing-reports/{kind}")

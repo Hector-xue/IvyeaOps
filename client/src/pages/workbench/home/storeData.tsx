@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from "react";
+import type { CampaignScope } from "../../../api/dataSources";
 import { api } from "../../../api/client";
 import { fetchInventory, fetchProfit, type InventoryResult, type ProfitResult } from "../../../api/insights";
 import { fetchAdsBoard, fetchPromotions, type AdsBoard, type PromoBoard } from "../../../api/cockpit";
@@ -15,7 +16,7 @@ function warehouseReads(revision:string):typeof live {
   return {
     fetchInventory: (o={})=>read<InventoryResult>("inventory",{target_days:o.targetDays,warn_days:o.warnDays}),
     fetchProfit: ()=>read<ProfitResult>("profit",{}),
-    fetchAdsBoard: (o={})=>read<AdsBoard>("ads",{sid:o.sids||undefined, report:o.report}),
+    fetchAdsBoard: (o={})=>read<AdsBoard>("ads",{sid:o.sids||undefined, report:o.report,days:o.days}),
     fetchPromotions: (o={})=>read<PromoBoard>("promo",{include_ended:o.includeEnded}),
   };
 }
@@ -27,7 +28,7 @@ export function useStoreReads() {
   return {reads, warehouse};
 }
 
-export function StoreRefresh({children, scope="settlement"}:{children:ReactNode;scope?:"settlement"|"fba"}) {
+export function StoreRefresh({children, scope="settlement"}:{children:ReactNode;scope?:"settlement"|"fba"|CampaignScope}) {
   const {warehouse, reload} = useLingXing();
   if (!warehouse) return <>{children}</>;
   if (!warehouse.builtin) return <span>需在本机登录领星才能刷新网页报表</span>;

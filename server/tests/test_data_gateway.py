@@ -1765,3 +1765,139 @@ def test_warehouse_store_projections_and_shared_refresh(http, monkeypatch):
     for kind in ("profit","ads","promo","inventory"):
         assert http.get(root+kind,params={"revision":rev}).status_code == 409
     assert not http.get(root+"inventory",params={"revision":new}).json()["rows"]
+
+
+def test_campaign_scopes_warehouse_and_refresh(http, monkeypatch):
+    from app.services.data_gateway import ads_grid, refresh, shop_reports, site_browser
+    from app.services.data_gateway.web_query import ReadUnavailable
+
+    for url in ("http://ads.lingxing.com/home", "https://ads.lingxing.com.fake.test/home",
+                "https://ads.lingxing.com:8443/erp/login", "https://x@ads.lingxing.com/home",
+                "https://ads.lingxing.com/ad_report/edit"):
+        assert not site_browser.ads_path(url)
+    assert site_browser.ads_path(site_browser.ADS_ORIGIN + "/erp/login?from=erp") == "/erp/login"
+    assert not site_browser._url_allowed("lingxing", site_browser.ADS_ORIGIN + "/home", True)
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    root = "/api/data-sources/"
+    rows = [
+        {"活动编号":"17400000000000001","广告活动":"灯饰","状态":"已启用","店铺":"青屿","站点":"US",
+         "广告类型":"SP","投放方式":"自动","服务状态":"投放中","预算":"$30.00","花费":"$2.50","广告销售额":"$10",
+         "广告订单":1,"广告销量":2,"直接销售额":7,"直接订单":1,"点击":5,"曝光量":100},
+        {"活动编号":"17400000000000002","广告活动":"灯饰","状态":"已暂停","店铺":"青屿","站点":"US",
+         "花费":"--","广告销售额":"--","点击":0,"曝光量":0,"广告订单":0},
+    ]
+    ads_grid.verify_summary(rows, {"广告销售额":"$10","点击":5})
+    with pytest.raises(ReadUnavailable, match="汇总"):
+        ads_grid.verify_summary(rows, {"点击":6})
+    with pytest.raises(ReadUnavailable, match="店铺"):
+        ads_grid.normalize_rows([{"店铺":"其他-US"}], ("青屿-US",))
+
+    def read(**params):
+        result = http.get(root+"lingxing-boards/ads", params=dict(revision=rev, **params))
+        assert result.status_code == 200
+        return result.json()
+
+    scope = "campaign_7d"
+    def request(action):
+        return http.post(root+"refresh", json={"scope":scope, "revision":rev, "action":action}).json()
+
+    shop_reports.save(rev, "campaign", [{"广告活动":"导入","花费":15}], origin="import")
+    assert read()["origin"] == "import" and not read(report="campaign", days=7)["by_campaign"]
+    assert http.get(root+"lingxing-boards/ads", params={"revision":rev,"days":2}).status_code == 422
+    assert request("ensure")["status"] == "queued"
+    assert refresh.targets(refresh._claim(LX,time.time())) == [None]
+    assert request("ensure")["status"] == "running"
+    request("stop")
+
+    async def sync(revision, kind, progress):
+        assert revision == rev and kind == scope
+        progress(1,1)
+        return shop_reports.save(rev, scope, rows, period=["2026-01-01","2026-01-07"])
+    monkeypatch.setattr(shop_reports, "sync", sync)
+    assert request("run")["status"] == "queued"
+    asyncio.run(refresh.run(refresh._claim(LX, time.time())))
+    assert request("ensure")["status"] == "done"
+    result = read(report="campaign", days=7)
+    assert result["campaign_count"] == 2 and result["incomplete"] == 1
+    assert result["scope"]["days"] == 7 and result["origin"] == "visible-grid"
+    a,b = result["by_campaign"]
+    assert a["campaign_id"] != b["campaign_id"] and a["targeting_type"] == "自动"
+    assert a["direct_orders"] == 1 and a["direct_sales"] == 7 and a["ad_units"] == 2
+    assert a["serving_status"] == "投放中" and a["daily_budget"] == 30
+    assert b["state"] == "已暂停" and b["spend"] is None and b["orders"] == 0
+    assert result["totals"]["acos"] == .25 and result["totals"]["cpc"] == .5
+    assert read()["totals"] == result["totals"] and read(report="import")["totals"]["spend"] == 15
+    assert not read(report="campaign", days=14)["by_campaign"]
+    for bad in ([rows[0],rows[0]], [rows[0],{}]):
+        with pytest.raises(ServiceError):
+            shop_reports.save(rev, scope, bad)
+        assert read()["by_campaign"] == [a,b]
+    shop_reports.save(rev, "campaign_30d", [rows[0],{**rows[1],"站点":"CA","花费":"25"}])
+    assert read(days=30)["totals"]["spend"] is None
+    assert read(days=30,sid=a["sid"])["totals"]["spend"] == 2.5
+    plan = refresh.change(scope, "", rev, "enable", "08:45", "UTC")
+    assert not refresh.get("campaign_1d","")["enabled"] and not refresh.get("settlement","")["enabled"]
+    asyncio.run(refresh.run(refresh._claim(LX, plan["due"])))
+    assert refresh.get(scope,"")["due"] > plan["due"]
+    new = member.connect_browser(LX, "other", actor="admin", cap=None, on_demand=False, previous=rev)
+    assert not shop_reports.snapshot(new,scope)["rows"]
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_ad_popup_sso_query_and_slow_pagination():
+    from app.services.data_gateway import ads_grid, site_browser, store_fields
+
+    origin = site_browser.ADS_ORIGIN
+    path = site_browser.CAMPAIGN_PATH
+    landing = f"""<div>店铺管理</div><div class="sideBar-container">
+      <button class="el-menu-item" onclick="window.open('{origin}/erp/login')">广告</button></div>"""
+    nav = f"""<span class="main-title">广告</span>
+    <a class="not-root" hidden href="{path}">全部活动</a>
+    <script>document.querySelector("span").onmouseenter=()=>setTimeout(
+        ()=>document.querySelector('a').hidden=false, 2700)</script>"""
+    grid = """<input class="campaign-report-date" value="2026-01-09 - 2026-01-09">
+      <div class="daterangepicker"><div class="ranges"><li
+       onclick="document.querySelector('input').value='2026-01-03 - 2026-01-09'">最近7天</li></div></div>
+      <select multiple name="country"><option selected>美国</option></select>
+      <div class="fs-wrap"><select multiple name="Profile">
+        <option selected>青屿-US</option><option>云杉-US</option></select>
+        <button class="fs-label-wrap">选择</button>
+        <button class="fs-selectAll" onclick="document.querySelector('select[name=Profile]').options[1].selected=true">全选</button>
+        <a class="fs-save" href="#">确定</a></div>
+      <button class="btn-info" onclick="setTimeout(()=>show(1),900)">查询</button>
+      <select name="contentTable_length"><option value="1">1</option></select>
+      <div class="dataTables_info">共 2 条</div>
+      <div class="dataTables_scrollBody"><table id="contentTable"><thead><tr>
+      <th></th><th>广告活动</th><th>店铺</th><th>类型</th><th>有效</th><th>服务状态</th><th>预算</th>
+      <th>曝光量</th><th>点击</th><th>花费</th><th>广告销售额</th><th>广告订单</th>
+      </tr></thead><tbody></tbody></table></div>
+      <div class="dataTables_paginate"><span class="paginate_button active">1</span>
+      <li class="next"><a href="#" onclick="document.querySelector('.active').textContent=2;setTimeout(()=>show(2),900)">下页</a></li></div>
+      <script>
+        function show(n){
+          const summary='<tr data-campaign_id="0"><td></td><td>汇总</td>'+ '<td></td>'.repeat(5) +
+             '<td>20</td><td>2</td><td>$4</td><td>$40</td><td>2</td></tr>';
+          document.querySelector('tbody').innerHTML=summary+'<tr data-campaign_id="'+n+'">'+
+            '<td><input type="checkbox" class="native select-item"></td><td><a class="m-r-5">灯饰</a></td>'+
+            '<td><span class="m-r-5">'+(n===2?'云杉-US':'青屿-US')+'</span></td><td>SP<br>[手动]</td>'+
+            '<td><button class="switch-on" onclick="window.changed=true"></button></td><td>投放中</td>'+
+            '<td><span class="bid-panel"><input class="price" value="5" data-val="5"></span></td>'+
+            '<td>10</td><td>1</td><td>$2</td><td>$20</td><td>1</td></tr>';
+        }
+        show(9);
+      </script>"""
+    pages = {ads_grid.HOME: landing, origin+"/erp/login": '<script>location.replace("/home")</script>',
+             origin+"/home": nav, origin+path:grid}
+    with site_browser.window(LX, storage={"origins":[],"cookies":[]}, campaign=True) as erp:
+        def fixture(route):
+            if route.request.url in pages:
+                route.fulfill(content_type="text/html; charset=utf-8",body=pages[route.request.url])
+            else:
+                route.abort()
+        erp.context.route("**/*",fixture)
+        raw,count,dates = ads_grid.read_pages(erp,7,lambda:None)
+        assert dates == ("2026-01-03","2026-01-09") and count == 2
+        rows,skipped = store_fields.normalize_batch("campaign",raw,web_campaign=True)
+        assert not skipped and [row["campaign_id"] for row in rows] == ["1","2"]
+        assert rows[1]["shop"] == "云杉" and rows[0]["targeting"] == "手动" and rows[1]["budget"] == 5
+        assert not erp.context.pages[1].evaluate("!!window.changed")

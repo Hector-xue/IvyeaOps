@@ -80,6 +80,16 @@ REPORTS = {
         "age_365": ("365天以上库龄",),
     },
     "campaign": {
+        "campaign_id": ("活动编号",),
+        "targeting": ("投放方式",),
+        "serving": ("服务状态",),
+        "portfolio": ("广告组合",),
+        "direct_sales": ("直接销售额",),
+        "direct_orders": ("直接订单",),
+        "ad_units": ("广告销量",),
+        "cpa": ("CPA",),
+        "avg_order": ("广告笔单价",),
+        "out_hours": ("日均超预算时长",),
         "campaign": ("广告活动", "广告活动名称", "CampaignName", "Campaign"),
         "state": ("广告活动状态", "状态", "Status"),
         "ad_type": ("广告类型", "广告活动类型", "CampaignType"),
@@ -115,6 +125,11 @@ TEXT = {
     "state",
     "campaign",
     "ad_type",
+    "campaign_id",
+    "targeting",
+    "serving",
+    "portfolio",
+    "out_hours",
     "promotion",
     "promo_type",
     "start",
@@ -123,6 +138,8 @@ TEXT = {
 COUNTS = {
     "units",
     "ads_orders",
+    "direct_orders",
+    "ad_units",
     "returns",
     "refunds",
     "total_stock",
@@ -201,6 +218,8 @@ def text_value(value, key):
         return None
     if re.search(r"@|https?://|bearer\s|[\x00-\x1f]|^[=+]", value, re.I):
         return None
+    if key == "campaign_id":
+        return value if re.fullmatch(r"[0-9]{1,24}", value) else None
     if key == "asin":
         return value.upper() if re.fullmatch(r"[A-Za-z0-9]{10}", value) else None
     if key in ("start", "end"):
@@ -213,7 +232,7 @@ def text_value(value, key):
     return value
 
 
-def normalize(kind, row):
+def normalize(kind, row, *, web_campaign=False):
     result = {}
     for key, aliases in keys(kind).items():
         values = {row[a] for a in aliases if a in row and row[a] not in (None, "")}
@@ -229,6 +248,10 @@ def normalize(kind, row):
         return None
     if kind == "settlement":
         if not result.get("shop") or not ({"sales", "profit", "ads_cost", "discount"} & result.keys()):
+            return None
+    elif kind == "campaign" and web_campaign:
+        # 暂停和归档活动的指标可能为 "--"，仍保留活动及其真实状态。
+        if not all(k in result for k in ("campaign_id", "campaign", "shop", "site")):
             return None
     elif not all(k in result for k in REQUIRED[kind]):
         return None
@@ -258,8 +281,8 @@ def normalize(kind, row):
     return result
 
 
-def normalize_batch(kind, raw):
-    rows = [item for row in raw if (item := normalize(kind, row)) is not None]
+def normalize_batch(kind, raw, *, web_campaign=False):
+    rows = [item for row in raw if (item := normalize(kind, row, web_campaign=web_campaign)) is not None]
     if not rows:
         raise ServiceError(409, "本次没有可核对的记录，已保留上次报表。请核对报表类型、权限和列设置")
     return rows, len(raw) - len(rows)

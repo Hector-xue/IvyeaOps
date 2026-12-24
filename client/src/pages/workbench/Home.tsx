@@ -8,7 +8,7 @@ import WarehouseRefresh from "./home/WarehouseRefresh";
 import AlertStrip from "./home/AlertStrip";
 import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
-import { shopProducts, type ShopProducts } from "../../api/dataSources";
+import { campaignScopes, shopProducts, type CampaignDays, type ShopProducts } from "../../api/dataSources";
 import StoreSource, { preferredStoreSource } from "./home/StoreSource";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
@@ -214,8 +214,19 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   const navigate=useNavigate();
   const { status, loading, error, storeSid, warehouse } = useLingXing();
 
-  const seg = <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
-    options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>;
+  const [report,setReport] = useState<"settlement"|"campaign">("campaign");
+  const [days,setDays] = useState<CampaignDays>(7);
+  const adScope = warehouse && report==="settlement" ? "settlement" : campaignScopes[days];
+  const seg = <>
+    <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
+      options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>
+    {warehouse && adsSeg!=="launch" && <Segmented<"settlement"|"campaign"> value={report} onChange={setReport}
+      options={[{value:"campaign",label:"全部活动"},{value:"settlement",label:"商品广告"}]} />}
+    {((warehouse && adsSeg!=="launch" && report==="campaign") || (!warehouse && adsSeg==="board")) &&
+      <Segmented<string> value={String(days)} onChange={v=>setDays(Number(v) as CampaignDays)} options={[
+        {value:"1",label:"昨天"},{value:"7",label:"近 7 天"},{value:"14",label:"近 14 天"},{value:"30",label:"近 30 天"},
+      ]} />}
+  </>;
   if (warehouse && !warehouse.ready && tab !== "tickets") return <>{warehouse.login}</>;
   if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
     <AdLaunch lead={seg} onOpenConfig={warehouse?()=>navigate("/store?panel=config&tab=ads&seg=launch"):onOpenConfig}/></Suspense>;
@@ -241,8 +252,8 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 
   return (
     <Suspense key={warehouse?.revision} fallback={<PanelFallback what="面板" />}>
-      {tab === "ads" && (adsSeg === "board" ? <AdsBoard lead={seg} />
-        : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
+      {tab === "ads" && (adsSeg === "board" ? <AdsBoard key={warehouse ? adScope : "api"} lead={seg} scope={adScope} days={days} />
+        : <LingXingSuggest key={warehouse ? adScope : "api"} scope={adScope} lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}

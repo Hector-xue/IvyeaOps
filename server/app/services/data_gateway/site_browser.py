@@ -64,6 +64,22 @@ def _url_allowed(provider, url, main=True):
     return any(_under(u.hostname, d) for d in (_DOMAINS[provider], *_ASSETS))
 
 
+# 只有 ERP「广告」菜单的只读报表任务能打开这个窗口。普通登录、查询的站点规则保持不变。
+ADS_ORIGIN = "https://ads.lingxing.com"
+CAMPAIGN_PATH = "/ad_report/profile/campaign/index"
+
+
+def ads_path(url):
+    try:
+        u = urlsplit(url)
+        if u.scheme == "https" and u.netloc in ("ads.lingxing.com", "ads.lingxing.com:443"):
+            if u.path in ("/erp/login", "/home", CAMPAIGN_PATH):
+                return u.path
+    except ValueError:
+        pass
+    return ""
+
+
 @contextmanager
 def _launch_options(driver, native):
     from app.services.listing.scrape import _browser_bin
@@ -107,8 +123,9 @@ def _launch_options(driver, native):
 
 
 @contextmanager
-def window(source, *, storage=None, native=False, mobile=False):
-    from playwright.sync_api import sync_playwright
+def window(source, *, storage=None, native=False, mobile=False, campaign=False):
+    from playwright.sync_api import Error as BrowserError, sync_playwright
+    allow_ads = campaign and source == "web:lingxing" and storage is not None and not native
     provider = source.split(":")[1]
     with sync_playwright() as driver, _launch_options(driver, native) as opts:
         browser = driver.chromium.launch(**opts)
@@ -121,9 +138,13 @@ def window(source, *, storage=None, native=False, mobile=False):
                                       locale="zh-CN", viewport=viewport)
             def route(r):
                 req = r.request
-                main = req.is_navigation_request() and req.frame.parent_frame is None
+                try:
+                    main = req.is_navigation_request() and req.frame.parent_frame is None
+                except BrowserError:
+                    # 弹窗第一次导航时，Playwright 还没有对应 frame。按主页面验证。
+                    main = True
                 # URL 重定向同样经过下方的页面检查。登录页以外无外部导航入口。
-                if _url_allowed(provider, req.url, main):
+                if _url_allowed(provider, req.url, main) or (main and allow_ads and ads_path(req.url)):
                     r.continue_()
                 else:
                     r.abort()
@@ -133,7 +154,15 @@ def window(source, *, storage=None, native=False, mobile=False):
             ctx.route_web_socket("**/*", lambda _socket: None)
             page = ctx.new_page()
             page.set_default_timeout(4500)
-            page.on("popup", lambda pop: pop.close())
+            if allow_ads:
+                def on_popup(pop):
+                    if len(ctx.pages) != 2 or (pop.url not in ("", "about:blank") and not ads_path(pop.url)):
+                        pop.close()
+                        return
+                    pop.on("popup", lambda child: child.close())
+                page.on("popup", on_popup)
+            else:
+                page.on("popup", lambda pop: pop.close())
             yield page
         finally:
             browser.close()

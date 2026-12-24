@@ -665,6 +665,13 @@ a.dsx-prod-title:hover { color: var(--x-brand); text-decoration: underline; text
 /* 店名不换行（否则手机上列被压窄，中文一字一行竖排）；手机上限宽省略，悬停看全名 */
 .ads-store-link, .bi-store-cell { white-space: nowrap; }
 @media (max-width: 640px) {
+  .ads-camp { min-width: 0; width: min(45vw, 230px); }
+  .ads-camp-name { max-width: 100%; }
+  .ads-row.open .ads-camp-name { white-space: normal; overflow-wrap: anywhere; }
+  .ads-camp-sub { overflow-wrap: anywhere; gap: 3px 6px; }
+  .ads-detail { padding-left: 0; width: calc(100vw - 82px); position: sticky; left: 16px; }
+  .ads-detail-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .ads-detail-metrics dd { white-space: normal; overflow-wrap: anywhere; }
   .ads-store-link { max-width: 150px; }
   .ads-store-link > :last-child, .ads-store-link { overflow: hidden; text-overflow: ellipsis; }
   .ads-store-link .bi-store-mark { flex-shrink: 0; }
