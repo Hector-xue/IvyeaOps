@@ -12,7 +12,7 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from app.core.errors import ServiceError
 from . import web_query
@@ -69,6 +69,16 @@ ADS_ORIGIN = "https://ads.lingxing.com"
 CAMPAIGN_PATH = "/ad_report/profile/campaign/index"
 
 
+def performance_file(url):
+    try:
+        u = urlsplit(url)
+        name = unquote(u.path).rsplit("/", 1)[-1]
+        return (u.scheme == "https" and u.netloc == "report-dl.lingxing.com"
+                and "产品表现" in name and name.endswith(".xlsx"))
+    except ValueError:
+        return False
+
+
 def ads_path(url):
     try:
         u = urlsplit(url)
@@ -123,18 +133,22 @@ def _launch_options(driver, native):
 
 
 @contextmanager
-def window(source, *, storage=None, native=False, mobile=False, campaign=False):
+def window(source, *, storage=None, native=False, mobile=False, campaign=False, report_download=False):
     from playwright.sync_api import Error as BrowserError, sync_playwright
     allow_ads = campaign and source == "web:lingxing" and storage is not None and not native
+    report = report_download and source == "web:lingxing" and storage is not None and not native
     provider = source.split(":")[1]
     with sync_playwright() as driver, _launch_options(driver, native) as opts:
+        if report and "env" in opts:
+            # 沙箱进程不能写入 Playwright 的 root 私有临时目录。
+            opts["downloads_path"] = str(Path(opts["env"]["HOME"]) / "reports")
         browser = driver.chromium.launch(**opts)
         try:
             compact = not native and storage is None
             viewport = {"width": 1440, "height": 900} if storage is not None else {"width": 1160, "height": 710}
             if compact:
                 viewport = {"width": 360 if mobile else 440, "height": 594 if provider == "sellersprite" else 710}
-            ctx = browser.new_context(accept_downloads=False, service_workers="block", storage_state=storage,
+            ctx = browser.new_context(accept_downloads=report, service_workers="block", storage_state=storage,
                                       locale="zh-CN", viewport=viewport)
             def route(r):
                 req = r.request
@@ -144,7 +158,7 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False):
                     # 弹窗第一次导航时，Playwright 还没有对应 frame。按主页面验证。
                     main = True
                 # URL 重定向同样经过下方的页面检查。登录页以外无外部导航入口。
-                if _url_allowed(provider, req.url, main) or (main and allow_ads and ads_path(req.url)):
+                if _url_allowed(provider, req.url, main) or (main and allow_ads and ads_path(req.url)) or (main and report and performance_file(req.url)):
                     r.continue_()
                 else:
                     r.abort()
@@ -161,6 +175,14 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False):
                         return
                     pop.on("popup", lambda child: child.close())
                 page.on("popup", on_popup)
+            elif report:
+                # 下载中心用空白弹窗启动浏览器下载，提前关闭会取消 XLSX。
+                def on_download(pop):
+                    if len(ctx.pages) != 2 or pop.url not in ("", "about:blank") and not performance_file(pop.url):
+                        pop.close()
+                        return
+                    pop.on("popup", lambda child: child.close())
+                page.on("popup", on_download)
             else:
                 page.on("popup", lambda pop: pop.close())
             yield page

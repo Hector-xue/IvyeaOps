@@ -1276,3 +1276,76 @@ def test_terminal_touch_scrollback_and_tui(page):
     data=page.js("written.join('')")
     assert "[<64;" in data and "[<65;" in data and ";1;1M" not in data, data
     assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width", [390,1440])
+def test_bi_shared_source(page,width):
+    page.goto("/bi",width,"&source=web&gw=shop")
+    page.wait("document.querySelector('.bi-hero-num') && document.querySelector('.wref-run:enabled')")
+    assert page.js("""document.querySelector('.stp-source button:first-child.on') &&
+        !window.__storeApis && __biCalls.every(v=>v.source==='web' && v.revision) &&
+        __refreshCommands.some(v=>v.scope==='performance' && v.action==='ensure' && v.query.endsWith('/1'))""")
+    page.capture("bi-web-"+str(width),".bi-page .dsx-title")
+    page.click(".dsx-tabs button:last-child")
+    page.wait("window.__biCalls.some(v=>v.path==='/bi/table' && v.revision)")
+    page.click('.bi-scroll a[href^="/asin/"]')
+    page.wait("window.__asinSource==='web' && document.body.innerText.includes('我的库存与利润 · 本机账号')")
+    page.js("history.back()")
+    page.wait("location.pathname==='/bi' && document.querySelector('.stp-source button:first-child.on')")
+    page.click(".stp-source button:last-child")
+    page.wait("window.__biCalls.some(v=>v.path==='/bi/status'&&!v.revision)")
+    page.wait("""document.querySelector('.stp-source button:last-child.on') &&
+        document.querySelector('.dsx-tabs button:last-child[aria-selected=true]') &&
+        !document.querySelector('.wref-run') && __biCalls.some(v=>v.path==='/bi/table'&&!v.revision)""")
+    page.capture("bi-api-"+str(width),".bi-page .dsx-title")
+    page.goto("/store",width,"&gw=shop&tab=profit")
+    page.wait("document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    page.goto("/bi",width,"&gw=shop")
+    page.wait("document.querySelector('.bi-hero-num') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("!window.__storeApis && __biCalls.every(v=>v.source==='web' && v.revision)")
+    page.click(".wref-clock")
+    page.click(".wref-save")
+    page.wait("window.__refreshCommands.some(v=>v.action==='enable' && v.scope==='performance')")
+    page.click(".wref-run:enabled")
+    page.wait("window.__refreshCommands.some(v=>v.action==='run' && v.scope==='performance' && v.query.endsWith('/1'))")
+    assert not page.errors,page.errors
+
+
+def test_bi_shared_signed_out(page):
+    page.goto("/bi",390,"&source=web&gw=new&slowOps=1")
+    page.wait("document.querySelector('.stp-login')")
+    assert page.js("!window.__biCalls && !window.__storeApis && !window.__logins")
+    page.click(".stp-login")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.bi-hero-num')")
+    assert page.js("!window.__storeApis && __biCalls.every(v=>v.source==='web' && v.revision)")
+    assert not page.errors,page.errors
+
+
+def test_bi_shared_empty_switch_and_config(page):
+    page.goto("/store",390,"&source=web&tab=profit&gw=shop")
+    page.wait("document.querySelector('.wref-run:enabled') && !location.search.includes('source=')")
+    page.js("window.__biEmpty=true")
+    page.click('.topbar button[aria-label="打开侧边栏"]')
+    page.click('a[href="/bi"]')
+    page.wait("document.body.innerText.includes('所选日期暂无产品表现') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("!window.__storeApis && !document.querySelector('.bi-hero-num')")
+    page.capture("bi-local-empty",".bi-page .dsx-title")
+    page.js("window.__biEmpty=false")
+    page.click(".stp-source button:last-child")
+    page.wait("document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.bi-hero-num') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("window.__biCalls.filter(c=>c.path==='/bi/overview').every(c=>c.source==='web') && !document.body.innerText.includes('数据到 11-28')")
+    page.js("localStorage.setItem('ivyea-ops-store-source','api');window.dispatchEvent(new StorageEvent('storage',{key:'ivyea-ops-store-source',newValue:'api'}))")
+    page.wait("document.querySelector('.stp-source button:last-child.on') && !document.querySelector('.wref-run')")
+    page.js("history.back()")
+    page.wait("location.pathname==='/store' && document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    page.goto("/store",390,"&gw=shop&panel=config&tab=profit")
+    page.click(".app-dialog-close")
+    page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    assert not page.errors,page.errors

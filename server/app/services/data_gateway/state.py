@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS web_refresh(
  due REAL DEFAULT 0, status TEXT DEFAULT 'idle', run TEXT DEFAULT '', updated REAL DEFAULT 0,
  total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, failed INTEGER DEFAULT 0, detail TEXT DEFAULT '',
  PRIMARY KEY(scope,site));
+CREATE TABLE IF NOT EXISTS web_bi_days(
+ rev TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(rev,day));
 CREATE TABLE IF NOT EXISTS web_market(
  site TEXT PRIMARY KEY, rev TEXT, query TEXT, node TEXT DEFAULT '', fetched REAL DEFAULT 0);
 """
@@ -36,8 +38,8 @@ def db(write=False):
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
-        if c.execute("PRAGMA user_version").fetchone()[0] < 5:
-            c.executescript(_SCHEMA + "PRAGMA user_version=5;")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 6:
+            c.executescript(_SCHEMA + "PRAGMA user_version=6;")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c

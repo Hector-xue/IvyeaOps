@@ -164,6 +164,8 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
         rev = secrets.token_hex(8)
         c.execute("DELETE FROM workbench WHERE source=?", (source,))
         c.execute("DELETE FROM web_refresh WHERE source=?", (source,))
+        if source == routing.LX:
+            c.execute("DELETE FROM web_bi_days")
         if source == SPRITE:
             c.execute("DELETE FROM web_market")
         c.execute("DELETE FROM browser_grants WHERE source=?", (source,))

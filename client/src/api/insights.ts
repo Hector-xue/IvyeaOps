@@ -125,9 +125,9 @@ export interface AsinDetail {
   errors: Record<string, string>;
 }
 
-export async function fetchAsinDetail(asin: string, marketplace = "") {
+export async function fetchAsinDetail(asin: string, marketplace = "", web = false) {
   const { data } = await api.get<AsinDetail>(`/asin/${encodeURIComponent(asin)}`, {
-    params: marketplace ? { marketplace } : {},
+    params: { marketplace: marketplace || undefined, store_source: web ? "web" : "api" },
   });
   return data;
 }

@@ -1,3 +1,7 @@
+import StoreSource, { useStoreSource } from "../home/StoreSource";
+import WarehouseStore from "../home/WarehouseStore";
+import WarehouseRefresh from "../home/WarehouseRefresh";
+import { useLingXing } from "../home/lingxingContext";
 import { groupedStoreOptions } from "../../../lib/storeGroups";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -19,7 +23,7 @@ import { seriesColor } from "../../../components/TrendChart";
  * 经营分析（BI）—— 生意整体怎么样、为什么这样。
  *
  * 和「我的店铺」的分工：店铺页回答「今天要做什么」，这里回答「这段时间做得怎么样」。
- * 数据只读本地数据仓（领星「产品表现」按天同步进来），打开页面不调用领星。
+ * 两种来源共用查询和展示。选用本机账号时，由工作台排队补齐产品表现日表。
  * 口径说明在后端 services/bi/query.py 顶部，前端不重算任何比率。
  */
 
@@ -40,7 +44,7 @@ function rangeOf(key: RangeKey, custom: { start: string; end: string }): { start
   const today = new Date();
   const y = new Date(today); y.setDate(today.getDate() - 1);
   if (key === "custom") return custom;
-  if (key === "thism") return { start: iso(new Date(today.getFullYear(), today.getMonth(), 1)), end: iso(y) };
+  if (key === "thism") return { start: iso(new Date(y.getFullYear(), y.getMonth(), 1)), end: iso(y) };
   if (key === "lastm") {
     const s = new Date(today.getFullYear(), today.getMonth() - 1, 1);
     const e = new Date(today.getFullYear(), today.getMonth(), 0);
@@ -51,9 +55,9 @@ function rangeOf(key: RangeKey, custom: { start: string; end: string }): { start
 }
 
 const LS = "ivyea-ops.bi.v1";
-function readPrefs(): { range: RangeKey; sids: number[]; compare: boolean } {
+function readPrefs(key:string): { range: RangeKey; sids: number[]; compare: boolean } {
   try {
-    const v = JSON.parse(localStorage.getItem(LS) || "{}");
+    const v = JSON.parse(localStorage.getItem(key) || "{}");
     return { range: v.range || "30", sids: Array.isArray(v.sids) ? v.sids : [], compare: v.compare !== false };
   } catch { return { range: "30", sids: [], compare: true }; }
 }
@@ -64,34 +68,63 @@ const PRESETS = [
 ];
 
 export default function BiPage() {
+  const {loading,web,initial}=useStoreSource();
+  if(loading)return <Skeleton rows={5}/>;
+  if(!web)return <Dashboard/>;
+  return <WarehouseStore initial={initial}><LocalDashboard/></WarehouseStore>;
+}
+
+function LocalDashboard(){
+  const {warehouse,reload}=useLingXing();
+  if(!warehouse)return null;
+  if(!warehouse.ready || !warehouse.builtin || !warehouse.revision) return <div className="bi-page dsx-enter">
+    <PageHeader title="经营分析" actions={<StoreSource web/>}/>
+    <div className="bi-scroll">{warehouse.ready && <Notice>请在工作台登录领星以读取产品表现。</Notice>}{warehouse.login}</div>
+  </div>;
+  return <Dashboard key={warehouse.revision} revision={warehouse.revision} checkAccount={reload}/>;
+}
+
+function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>Promise<void>}) {
   const [params, setParams] = useSearchParams();
   const tab: Tab = (TABS.find((t) => t.key === params.get("tab"))?.key) || "overview";
   const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t); return n; }, { replace: true });
 
-  const prefs = useMemo(readPrefs, []);
+  const prefsKey=revision ? LS+".web."+revision : LS;
+  const prefs = useMemo(()=>readPrefs(prefsKey), [prefsKey]);
   const [range, setRange] = useState<RangeKey>(prefs.range);
   const [custom, setCustom] = useState(() => rangeOf("30", { start: "", end: "" }));
   const [sids, setSids] = useState<number[]>(prefs.sids);
   const [compare, setCompare] = useState(prefs.compare);
-  useEffect(() => { localStorage.setItem(LS, JSON.stringify({ range, sids, compare })); }, [range, sids, compare]);
+  useEffect(() => {
+    try { localStorage.setItem(prefsKey, JSON.stringify({ range,sids,compare })); } catch { /* 会话仍可使用 */ }
+  }, [prefsKey, range, sids, compare]);
 
   const r = rangeOf(range, custom);
-  const filter: BiFilter = useMemo(() => ({ start: r.start, end: r.end, sids, compare }),
-    [r.start, r.end, sids, compare]);
+  const filter: BiFilter = useMemo(() => ({ start:r.start,end:r.end,sids,compare,revision }),
+    [r.start,r.end,sids,compare,revision]);
+  const period=[r.start,r.end,compare?"1":"0"].join("/");
 
   const [status, setStatus] = useState<BiStatus | null>(null);
   const [statusErr, setStatusErr] = useState("");
+  const statusSeq=useRef(0);
   const loadStatus = useCallback(async () => {
-    try { setStatus(await biStatus()); setStatusErr(""); }
-    catch (e) { setStatusErr(errText(e, "读取同步状态失败")); }
-  }, []);
+    const seq=++statusSeq.current;
+    try {
+      const result=await biStatus(revision);
+      if(seq!==statusSeq.current)return;
+      setStatus(result); setStatusErr("");
+    } catch (e) {
+      if(seq!==statusSeq.current)return;
+      setStatus(null);setStatusErr(errText(e, "读取同步状态失败"));
+    }
+  }, [revision]);
   useEffect(() => { void loadStatus(); }, [loadStatus]);
   // 同步进行中时每 5 秒看一次进度，完了就停
   useEffect(() => {
-    if (!status?.progress.running) return;
+    if (!status?.progress?.running) return;
     const t = window.setInterval(() => { void loadStatus(); }, 5000);
     return () => window.clearInterval(t);
-  }, [status?.progress.running, loadStatus]);
+  }, [status?.progress?.running, loadStatus]);
 
   const hasData = (status?.coverage.rows || 0) > 0;
   const storeList = status?.stores || [];
@@ -99,19 +132,23 @@ export default function BiPage() {
   const [dataTick, setDataTick] = useState(0);
   const wasRunning = useRef(false);
   useEffect(() => {
-    if (wasRunning.current && !status?.progress.running) setDataTick((n) => n + 1);
-    wasRunning.current = !!status?.progress.running;
-  }, [status?.progress.running]);
+    if (wasRunning.current && !status?.progress?.running) setDataTick((n) => n + 1);
+    wasRunning.current = !!status?.progress?.running;
+  }, [status?.progress?.running]);
 
   const yesterday = rangeOf("7", custom).end;
-  const showControls = !!status && hasData;
+  const showControls = !!revision || (!!status && hasData);
+  const covered = status?.dates?.filter(d=>d>=r.start && d<=r.end).length ?? 0;
+  const expected = Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;
+  const webRefresh=revision && <WarehouseRefresh key={revision+period} scope="performance" revision={revision}
+    period={period} reload={()=>{void loadStatus();void checkAccount?.();setDataTick(n=>n+1);}}/>;
 
   return (
     <div className="bi-page dsx-enter">
       <PageHeader<Tab>
         title="经营分析"
         meta={status && <>
-          <SyncMeta status={status} />
+          {revision ? <MetaItem tone={covered===expected?"good":"idle"}>产品表现 · 已同步 {covered}/{expected} 天</MetaItem> : <SyncMeta status={status} />}
           {showControls && (
             // 金额单位是「这页数字怎么读」的状态，不是要操作的控件：放状态行，给页头那一行腾地方
             <span className="bi-currency">
@@ -120,7 +157,10 @@ export default function BiPage() {
             </span>
           )}
         </>}
-        actions={status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
+        actions={<>
+          <StoreSource web={!!revision}/>
+          {!revision && status && <SyncButton status={status} onSync={async () => { await biSync(false); await loadStatus(); }} />}
+        </>}
         tabs={showControls ? TABS : undefined} tab={tab} onTab={setTab}
         toolbar={showControls && (
           <>
@@ -132,6 +172,7 @@ export default function BiPage() {
               <MultiSelect<number> icon="store" allLabel="全部店铺" unit="个店铺" value={sids} onChange={setSids}
                                    options={groupedStoreOptions(storeList, (s) => Number(s.sid))} />
             )}
+            {webRefresh}
           </>
         )}
       />
@@ -140,10 +181,15 @@ export default function BiPage() {
       <div className="bi-scroll">
       {statusErr && <Notice tone="bad">{statusErr}</Notice>}
       {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
-      {status && !hasData ? (
+      {revision && status && covered>0 && covered<expected &&
+        <Notice tone="warn">仅汇总已同步的 {covered} 天。历史数据补齐后自动更新。</Notice>}
+      {revision && status && !covered ? (
+        <Card><EmptyState icon="bi" title="所选日期暂无产品表现"
+          desc="工作台会用已登录的领星账号按天读取，完成后自动显示。也可点刷新重试。"/></Card>
+      ) : status && !hasData && !revision ? (
         <Onboarding status={status} onEnable={async () => { await biSync(true); await loadStatus(); }} />
       ) : status && (
-        <div className="dsx-stack dsx-enter" key={tab}>
+        <div className="dsx-stack dsx-enter" key={revision ? tab+period+sids.join(",") : tab}>
           {tab === "overview" && <OverviewTab filter={filter} tick={dataTick} />}
           {tab === "sales" && <FocusTab filter={filter} tick={dataTick} focus="sales" />}
           {tab === "ads" && <FocusTab filter={filter} tick={dataTick} focus="ads" />}

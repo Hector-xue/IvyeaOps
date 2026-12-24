@@ -4,7 +4,8 @@ import { ensureStoreReport, loadRefresh, saveRefresh, type WebRefresh, type WebR
 import { errText } from "../../../lib/errText";
 import "./warehouse-refresh.css";
 
-export default function WarehouseRefresh({scope, site="", reload, revision}:{
+export default function WarehouseRefresh({scope, site="", reload, revision, period}:{
+  period?:string;
   scope:WebRefreshScope;revision?:string;site?:string;reload?:()=>void;
 }) {
   const [value,setValue]=useState<WebRefresh>();
@@ -21,9 +22,9 @@ export default function WarehouseRefresh({scope, site="", reload, revision}:{
   const listing=scope==="listing";
   const market=scope==="market";
   const campaign=scope.startsWith("campaign_");
-  const report=scope==="settlement"||scope==="fba"||campaign;
+  const report=scope==="performance"||scope==="settlement"||scope==="fba"||campaign;
   const lingxing=listing||report;
-  const labels={listing:"领星商品列表",settlement:"领星结算利润",fba:"领星 FBA 库存",own:"自有商品",keyword:"关键词",competitor:"竞品",market:"选产品",
+  const labels={performance:"产品表现",listing:"领星商品列表",settlement:"领星结算利润",fba:"领星 FBA 库存",own:"自有商品",keyword:"关键词",competitor:"竞品",market:"选产品",
     campaign_1d:"广告活动 · 昨天",campaign_7d:"广告活动 · 近 7 天",campaign_14d:"广告活动 · 近 14 天",campaign_30d:"广告活动 · 近 30 天"};
   const zone=value?.zone||browserZone;
   useEffect(()=>{
@@ -33,7 +34,7 @@ export default function WarehouseRefresh({scope, site="", reload, revision}:{
       let delay=30000;
       try {
         const first=previous.current===undefined;
-        const r=revision && first ? await ensureStoreReport(scope,revision) : await loadRefresh(scope,site);
+        const r=revision && first ? await ensureStoreReport(scope,revision,period) : await loadRefresh(scope,site);
         if(disposed || ticket!==seq.current)return;
         if(revision && r.rev!==revision){latest.current?.();return;}
         if(previous.current===undefined){setClock(r.clock);setQuery(r.query||"");}
@@ -46,14 +47,14 @@ export default function WarehouseRefresh({scope, site="", reload, revision}:{
     }
     if(!saving)void read();
     return ()=>{disposed=true; window.clearTimeout(timer);};
-  },[scope,site,saving,revision]);
+  },[scope,site,saving,revision,period]);
 
   async function send(action:"run"|"enable"|"disable"|"stop") {
     if(!value || saving || value.scope!==scope || value.site!==site)return;
     setSaving(true);setSendError("");
     const id=++seq.current;
     try {
-      const r=await saveRefresh(value,action,clock,zone,market?query.trim():undefined);
+      const r=await saveRefresh(value,action,clock,zone,market?query.trim():period);
       if(id!==seq.current)return;
       setValue(r);setOpen(false);setClock(r.clock);
     }catch(e){setSendError(errText(e,"未能更新刷新设置"));}
@@ -78,7 +79,7 @@ export default function WarehouseRefresh({scope, site="", reload, revision}:{
     </div>
     {open && <div className="wref-edit">
       <label>每天 <input className="dsx-input" aria-label="每日刷新时间" type="time" value={clock} onChange={e=>setClock(e.target.value)}/></label>
-      <span>{zone} · {listing?"读取领星当前页，最多 100 行":campaign?labels[scope]+"，从领星广告读取全部店铺。各时段单独设置":report?(scope==="fba"?"分页读取 FBA 库存明细":"商品广告、利润、促销共用同一份结算报表和刷新时间"):market?(value?.query?"每天查询「"+value.query+"」，更换品类词前请先关闭每日刷新":"请先查询品类词"):"按顺序读取此站点当前分组的全部监控项"}。工作台需保持运行。</span>
+      <span>{zone} · {listing?"读取领星当前页，最多 100 行":scope==="performance"?"更新截至昨天的近 7 天产品表现，查看其他时段时自动补齐":campaign?labels[scope]+"，从领星广告读取全部店铺。各时段单独设置":report?(scope==="fba"?"分页读取 FBA 库存明细":"商品广告、利润、促销共用同一份结算报表和刷新时间"):market?(value?.query?"每天查询「"+value.query+"」，更换品类词前请先关闭每日刷新":"请先查询品类词"):"按顺序读取此站点当前分组的全部监控项"}。工作台需保持运行。</span>
       <button className="dsx-btn primary sm wref-save" type="button" disabled={!clock||saving||(market&&(!value?.query||value.query!==query.trim()))}
         onClick={()=>void send("enable")}>{value?.enabled?"保存时间":"开启每日刷新"}</button>
       {value?.enabled && <button type="button" className="dsx-btn sm wref-off" disabled={saving} onClick={()=>void send("disable")}>关闭每日刷新</button>}

@@ -8,8 +8,8 @@ import WarehouseRefresh from "./home/WarehouseRefresh";
 import AlertStrip from "./home/AlertStrip";
 import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
-import { campaignScopes, shopProducts, type CampaignDays, type ShopProducts } from "../../api/dataSources";
-import StoreSource, { preferredStoreSource } from "./home/StoreSource";
+import { campaignScopes, type CampaignDays } from "../../api/dataSources";
+import StoreSource, { useStoreSource } from "./home/StoreSource";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
@@ -348,21 +348,13 @@ export function Store() {
 
 // 默认沿用已启用的 API。未配置时直接显示网页登录，不启动 API 探测、店铺列表和后台轮询。
 function StoreLanding() {
-  const [params] = useSearchParams();
-  const source = preferredStoreSource(params);
-  const [local, setLocal] = useState<ShopProducts | null>();
-  useEffect(() => {
-    if (source) { setLocal(undefined); return; }
-    let active = true;
-    shopProducts().then(v => { if (active) setLocal(v); }, () => { if (active) setLocal(null); });
-    return () => { active = false; };
-  }, [source]);
-  if (!source && local === undefined) return <PanelFallback what="店铺账号" />;
-  if (source === "api" || (!source && local?.api_ready)) {
+  const {loading,web,initial}=useStoreSource();
+  if (loading) return <PanelFallback what="店铺账号" />;
+  if (!web) {
     return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
   }
   return <Suspense fallback={<PanelFallback what="店铺账号" />}>
-    <WarehouseStore initial={source ? undefined : local || undefined}><Cockpit isAdmin side="ops" /></WarehouseStore>
+    <WarehouseStore initial={initial}><Cockpit isAdmin side="ops" /></WarehouseStore>
   </Suspense>;
 }
 
@@ -411,21 +403,22 @@ function Cockpit({ isAdmin, side }: {
     const p = params.get("panel");
     return isAdmin && (p === "browse" || p === "audit" || p === "config") ? p : null;
   });
-  // 已经在这一页时点「怎么修 / 去配置领星」（链接到 ?panel=config）：路由不变、组件不重挂，
-  // 上面的初始值不会再算一次。监听这个参数，出现就打开对话框，并把它从地址栏摘掉，
-  // 免得关掉对话框后刷新又弹出来。
+  // API 配置入口仅在对话框打开期间使用 API，关闭后恢复共享来源。
   const panelParam = params.get("panel");
   useEffect(() => {
-    if (!isAdmin) return;
-    if (panelParam === "browse" || panelParam === "audit" || panelParam === "config") {
+    if (isAdmin && (panelParam === "browse" || panelParam === "audit" || panelParam === "config")) {
       setToolPanel(panelParam);
+    }
+  }, [panelParam, isAdmin]);
+
+  function closePanel() {
+    setToolPanel(null);
+    if (panelParam) {
       const next = new URLSearchParams(params);
       next.delete("panel");
-      if(side==="ops")next.set("source","api");
       setParams(next, { replace: true });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [panelParam, isAdmin]);
+  }
 
   // 第二道闸：tab 还能被 setTab 改动，而"经营组"这个判断的下游是**要不要调
   // useLingXing**，错一次就是白屏。所以既要 tab 属于经营组，也要这一页就是店铺页。
@@ -541,7 +534,7 @@ function Cockpit({ isAdmin, side }: {
 
       {isAdmin && toolPanel && (
         <LingXingToolsDialog panel={toolPanel} setPanel={setToolPanel}
-                             onClose={() => setToolPanel(null)} />
+                             onClose={closePanel} />
       )}
 
     </div>

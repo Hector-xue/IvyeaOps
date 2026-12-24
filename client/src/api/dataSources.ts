@@ -235,7 +235,7 @@ export async function importReport(kind:"campaign"|"promotion",revision:string,u
   form.append("upload",upload);
   return (await api.post("/data-sources/lingxing-reports/"+kind+"/import",form,{params:{revision},timeout:90000})).data;
 }
-export type WebRefreshScope = CampaignScope | "listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
+export type WebRefreshScope = CampaignScope | "performance"|"listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
 export type WebRefresh = {
   scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
   status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;
@@ -248,8 +248,8 @@ export const loadRefresh = async (scope:WebRefreshScope,site:string):Promise<Web
   (await api.get("/data-sources/refresh",{params:{scope,site}})).data;
 export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop"|"ensure",clock:string,zone:string,query?:string):Promise<WebRefresh> =>
   (await api.post("/data-sources/refresh",{scope:value.scope,site:value.site,revision:value.rev,action,clock,zone,query})).data;
-export async function ensureStoreReport(scope: WebRefreshScope, revision: string): Promise<WebRefresh> {
-  return (await api.post("/data-sources/refresh", {scope, revision, action:"ensure"})).data;
+export async function ensureStoreReport(scope: WebRefreshScope, revision: string, query?:string): Promise<WebRefresh> {
+  return (await api.post("/data-sources/refresh", {scope, revision, action:"ensure",query})).data;
 }
 export const shopProducts = async ():Promise<ShopProducts> => (await api.get(listingPath)).data;
 export const readProducts = async (revision:string):Promise<ShopProducts & {imported:number; skipped:number}> =>

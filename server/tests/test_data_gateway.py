@@ -1736,8 +1736,16 @@ def test_warehouse_store_projections_and_shared_refresh(http, monkeypatch):
     assert not read("promo")["items"]
     item = read("promo",include_ended=True)["items"][0]
     assert item["end_at"] is None and item["end_local"] == "2026-05-05"
-    shop_reports.save(rev,"fba",[{"仓库":"测试仓","MSKU":"Z","FBA可售":100,"在途":20,
+    shop_reports.save(rev,"fba",[{"仓库":"测试仓","ASIN":ASIN,"MSKU":"Z","FBA可售":100,"在途":20,
                                   "可售天数":20,"271-330天库龄":2,"331-365天库龄":4}])
+    from app.routers import asin as asin_route
+    monkeypatch.setattr(insights, "cached_for_asin", fail_api)
+    monkeypatch.setattr(asin_route, "_is_admin", lambda: False)
+    assert "store" not in http.get("/api/asin/"+ASIN, params={"store_source":"web"}).json()
+    monkeypatch.setattr(asin_route, "_is_admin", lambda: True)
+    result = http.get("/api/asin/"+ASIN,params={"store_source":"web"}).json()
+    assert result["store"]["profit"]==profit["rows"] and result["store"]["inventory"][0]["msku"]=="Z"
+    assert not http.get("/api/asin/B0NOITEM22",params={"store_source":"web"}).json()["store"]["profit"]
     stock = read("inventory",target_days=60,warn_days=25)["rows"][0]
     assert stock["daily_sales"] == 5 and stock["restock"] == 180 and stock["age_181_365"] == 6
     assert stock["status"] == "low" and stock["store"] == "测试仓" and stock["reserved"] is None
@@ -1901,3 +1909,130 @@ def test_ad_popup_sso_query_and_slow_pagination():
         assert not skipped and [row["campaign_id"] for row in rows] == ["1","2"]
         assert rows[1]["shop"] == "云杉" and rows[0]["targeting"] == "手动" and rows[1]["budget"] == 5
         assert not erp.context.pages[1].evaluate("!!window.changed")
+
+
+def test_bi_web_routes_and_account_isolation(http, monkeypatch):
+    from app.services.bi import sync as bi_sync, warehouse as bi_warehouse
+    from app.services.data_gateway import performance, performance_grid, refresh
+    from app.services import lingxing_openapi
+
+    monkeypatch.setattr(bi_sync, "currency", lambda: "CNY")
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    d = "2026-01-10"
+    params = {"start":d,"end":d}
+    bi_warehouse.replace_day(1, d, "CNY", [{"asin":ASIN, "amount":777}])
+    assert http.get("/api/bi/overview", params=params).json()["totals"]["amount"] == 777
+    monkeypatch.setattr(lingxing_openapi, "is_configured", lambda:pytest.fail("网页不探测 API"))
+    web = dict(params, source="web", revision=rev)
+
+    def get(name, **p):
+        r = http.get("/api/bi/"+name, params={**web,**p})
+        assert r.status_code == 200
+        return r.json()
+    assert get("status")["dates"] == []
+    assert not get("overview")["stores"]
+    raw = {"ASIN":ASIN, "日期":d, "品名":"示例", "店铺":"青屿-US",
+           "销量":"3","销售额":"￥100","净销售额":"92","订单量":"2","Sessions-Total":"10",
+           "广告花费":"￥12.50","广告销售额":"50","订单毛利润":"-￥10","Buybox赢得率":"95%"}
+    row = performance_grid.normalize(raw,d,d)
+    with pytest.raises(ServiceError):
+        performance_grid.normalize({**raw,"日期":"2026-01-11"}, d,d)
+    performance.save(rev,"CNY",d,d,[row,{**row,"shop":"云杉-CA","country":"CA","amount":200}])
+    performance.save(rev,"USD",d,d,[{**row,"amount":888}])
+    status = get("status")
+    assert status["coverage"]["rows"]==2 and status["currency"]=="CNY"
+    result = get("overview")
+    assert result["totals"]["amount"]==300 and result["complete_days"]==1
+    assert "prev" not in result and not get("table")["rows"][0].get("amount_delta")
+    assert result["totals"]["gross_profit"] is None and result["totals"]["settled_margin"] is None
+    assert result["totals"]["acos"]==.25 and result["totals"]["cvr"]==.2
+    assert result["totals"]["buy_box"]==.95 and result["totals"]["margin"]==-.066667
+    assert get("overview",sids=next(s["sid"] for s in status["stores"] if s["country"]=="US"))["totals"]["amount"]==100
+    assert get("table",dim="store")["total"]==2 and get("table",q="找不到")["total"]==0
+    assert get("table",q=ASIN)["rows"][0]["item_name"]=="示例"
+    prev="2026-01-09"
+    performance.save(rev,"CNY",prev,prev,[{**row,"day":prev,"amount":80}])
+    assert get("overview")["prev"]["totals"]["amount"]==80
+    csv=http.get("/api/bi/export",params=web).content.decode("utf-8-sig")
+    assert "青屿-US" in csv and "云杉-CA" in csv and "777" not in csv and "888" not in csv
+    assert http.get("/api/bi/overview",params=params).json()["totals"]["amount"]==777
+    assert http.get("/api/bi/status",params={"source":"web"}).status_code==409
+    assert http.get("/api/bi/table",params={**web,"source":"api"}).status_code==422
+    assert refresh.change("performance","",rev,"ensure",query=d+"/"+d+"/1")["status"]=="idle"
+    new=member.connect_browser(LX,"changed",actor="admin",cap=None,on_demand=False,previous=rev)
+    for kind in ("status","overview","table","export"):
+        assert http.get("/api/bi/"+kind,params=web).status_code==409
+    assert get("status",revision=new)["coverage"]["rows"]==0
+
+
+def test_bi_queue_limits_each_browser_read_not_the_requested_period(http, monkeypatch):
+    from app.services.data_gateway import performance, refresh
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    query="2026-10-01/2026-11-05/1"
+    def submit(action,value=query):
+        return http.post("/api/data-sources/refresh",json={"revision":rev,"action":action,
+            "scope":"performance","query":value})
+    assert submit("ensure","2026-10-31/2026-01-01/0").status_code==422
+    assert submit("ensure").json()["status"]=="queued"
+    assert submit("ensure").json()["status"]=="queued"
+    seen=[]
+    async def sync(revision,dates,progress):
+        assert revision==rev
+        progress(1,1)
+        batch=list(performance.days(*dates))
+        assert 0<len(batch)<=30
+        seen.extend(batch)
+        return {"pages":1,"imported":len(batch),"skipped":0}
+    monkeypatch.setattr(performance,"sync",sync)
+    for _ in range(3):
+        job=refresh._claim(LX,time.time())
+        assert job["scope"]=="performance"
+        asyncio.run(refresh.run(job))
+    assert len(seen)==len(set(seen))==72
+    assert refresh.get("performance","")["status"]=="done"
+    plan=submit("enable").json()
+    job=refresh._claim(LX,plan["due"])
+    assert len(list(performance.days(*job["dates"])))==7
+    assert submit("stop").json()["status"]=="stopped"
+    assert submit("ensure").json()["status"]=="stopped"
+    assert submit("run").json()["status"]=="queued"
+    member.connect_browser(LX,"changed",actor="admin",cap=None,on_demand=False,previous=rev)
+    assert refresh.get("performance","")["status"]=="idle"
+
+
+def test_bi_export_requires_daily_file_and_grid_totals():
+    from io import BytesIO
+    from openpyxl import Workbook
+    from app.services.data_gateway import performance_grid as g, site_browser
+
+    day = "2026-12-21"
+    sums = {"销售额":"￥‎1,000.01","订单量":"2","销量":"3"}
+    labels = ["日期", *g.FIELDS]
+    sample = {"日期":day,"ASIN":ASIN,"父ASIN":"B0TEST0099","店铺":"青屿-US","国家":"美国",
+              "销量":3,"订单量":2,"销售额":1000.01,"Buybox赢得率":"90.1%","大类排名":"Kitchen：1,700",
+              "FBA可售":7,"订单毛利润":-71.3,"广告花费":40.5}
+    def xlsx(cols, data):
+        book = Workbook()
+        book.active.append([k.replace("FBA可售","FBA-可售").replace("B2B销售额","B2B 销售额") for k in cols])
+        for entry in data:
+            book.active.append([entry.get(k) for k in cols])
+        out = BytesIO()
+        book.save(out)
+        book.close()
+        return out.getvalue()
+
+    full = xlsx(labels, [sample])
+    row, = g.parse(full,day,day,1,sums)
+    assert row["cate_rank"]==1700 and row["afn_fulfillable_quantity"]==7
+    assert row["parent_asin"]=="B0TEST0099" and row["buy_box_percentage"]==.901 and row["spend"]==40.5
+    assert row["predict_gross_profit"]==-71.3
+    for data,count,control in [(full,1,{**sums,"销售额":"1,002.10"}),(full,2,sums),
+            (xlsx(labels[1:],[sample]),1,sums),(xlsx(labels,[sample,sample]),2,sums),
+            (xlsx(labels,[{**sample,"销售额":None}]),1,sums)]:
+        with pytest.raises(ServiceError):
+            g.parse(data,day,day,count,control)
+    download = "https://report-dl.lingxing.com/path/产品表现ASIN.xlsx"
+    assert site_browser.performance_file(download)
+    for url in [download.replace("https:","http:"),download.replace(".com",".com.example.org"),
+                download.replace("产品表现","其他"),download+".exe",download.replace("https://","https://a@")]:
+        assert not site_browser.performance_file(url)

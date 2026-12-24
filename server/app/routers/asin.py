@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -56,7 +56,8 @@ def _audits(asin: str) -> List[Dict[str, Any]]:
 
 
 @router.get("/{asin}")
-def asin_detail(asin: str, marketplace: str = "", _user: Any = Depends(require_user)) -> Dict[str, Any]:
+def asin_detail(asin: str, marketplace: str = "", _user: Any = Depends(require_user),
+                store_source: Literal["api", "web"] = "api") -> Dict[str, Any]:
     asin = (asin or "").strip().upper()
     if not ASIN_RE.match(asin):
         raise HTTPException(400, "ASIN 应为 10 位字母或数字，例如 B0CB3Y1C5J")
@@ -80,8 +81,11 @@ def asin_detail(asin: str, marketplace: str = "", _user: Any = Depends(require_u
     run("audits", lambda: _audits(asin), [])
     # 店铺经营数据（领星）只给管理员 —— 与 /api/cockpit、/api/store 同一道闸。
     if _is_admin():
-        from app.services import store_insights_service as _store
-        run("store", lambda: _store.cached_for_asin(asin),
+        if store_source == "web":
+            from app.services.data_gateway.store_boards import cached_for_asin
+        else:
+            from app.services.store_insights_service import cached_for_asin
+        run("store", lambda: cached_for_asin(asin),
             {"inventory": [], "profit": [], "inventory_synced_at": "", "profit_synced_at": ""})
     result["errors"] = errors
     return result

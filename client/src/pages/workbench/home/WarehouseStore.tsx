@@ -78,7 +78,6 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
     }
   },[receive]);
   useEffect(()=>{
-    if (new URLSearchParams(window.location.search).get("source")==="web") rememberStoreSource("web");
     if (opening.current) receive(opening.current); else void refresh();
     return ()=>{seq.current++;};
   },[receive,refresh]);

@@ -79,6 +79,9 @@ export interface BiTable {
 }
 
 export interface BiStatus {
+  source?: "api" | "web";
+  dates?: string[];
+  fetched?: number;
   enabled: boolean;
   lingxing_configured: boolean;
   lingxing_enabled: boolean;
@@ -95,14 +98,17 @@ export interface BiStatus {
   stores: { sid: number; name: string; country: string; currency: string; group_key?: string; group_name?: string; erp_name?: string }[];
 }
 
-export type BiFilter = { start: string; end: string; sids: number[]; compare: boolean };
+export type BiFilter = { start: string; end: string; sids: number[]; compare: boolean; revision?: string };
 
+// 网页授权版本始终随查询发送。API 老书签保持原参数。
+const source = (revision?:string) => revision ? {source:"web",revision} : {};
 const qp = (f: BiFilter) => ({
+  ...source(f.revision),
   start: f.start, end: f.end, sids: f.sids.join(","), compare: f.compare,
 });
 
-export async function biStatus() {
-  const { data } = await api.get<BiStatus>("/bi/status");
+export async function biStatus(revision?:string) {
+  const { data } = await api.get<BiStatus>("/bi/status",{params:source(revision)});
   return data;
 }
 
@@ -124,6 +130,7 @@ export async function biTable(f: BiFilter, opts: { dim: BiTable["dim"]; sort: st
 }
 
 export function biExportUrl(f: BiFilter, dim: BiTable["dim"], sort: string, q = ""): string {
-  const p = new URLSearchParams({ start: f.start, end: f.end, sids: f.sids.join(","), dim, sort, q });
+  const p = new URLSearchParams({ start: f.start, end: f.end, sids: f.sids.join(","), compare: String(f.compare), dim, sort, q });
+  if(f.revision){p.set("source","web");p.set("revision",f.revision);}
   return `/api/bi/export?${p}`;
 }

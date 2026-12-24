@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import zlib
 
 from app.services import promotions_service, store_insights_service as insights
-from . import ads_grid, shop_reports
+from . import ads_grid, member, routing, shop_reports
 
 
 def _stamp(snap):
@@ -312,6 +312,20 @@ def _promo(snap, include_ended):
             ),
         },
     }
+
+
+def cached_for_asin(asin):
+    """沿用经营页的仓内快照和计算口径。详情只读取当前授权，绝不启动网页任务。"""
+    revision = member.permission(routing.LX)["rev"]
+    result = {}
+    for name, kind in (("inventory", "fba"), ("profit", "settlement")):
+        snap = shop_reports.snapshot(revision, kind)
+        filtered = {**snap, "rows": [r for r in snap["rows"] if r.get("asin") == asin]}
+        board = _inventory(filtered, 60, 21) if name == "inventory" else _profit(filtered)
+        result[name] = board["rows"]
+        result[name + "_synced_at"] = _stamp(snap)
+    shop_reports.check_grant(revision)
+    return result
 
 
 def read(revision, kind, target_days=60, warn_days=21, sid=None, include_ended=False, report="auto", days=7):

@@ -201,7 +201,7 @@ def browser_limit(source: str):
 
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scope: Literal["listing", "settlement", "fba", "keyword", "own", "competitor", "market",
+    scope: Literal["listing", "performance", "settlement", "fba", "keyword", "own", "competitor", "market",
                    "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d"]
     query: str = Field(default="", max_length=120)
     site: str = ""

@@ -2729,6 +2729,16 @@ export function installMockApi(): void {
     // 只看 url 会和别的板块撞名。
     const base = (config.baseURL || "/api").replace(/^\/api/, "");
     const full = base + (config.url || "");
+    if(full.startsWith("/asin/")) (window as any).__asinSource = (config as any).params?.store_source;
+    if(full.startsWith("/bi/")){
+      const params=(config as any).params||{};
+      ((window as any).__biCalls??=[]).push({path:full,...params});
+      if(params.source==="web" && full==="/bi/status"){
+        const dates=(window as any).__biEmpty ? [] : Array.from({length:95},(_,i)=>new Date(Date.now()-i*86400000).toISOString().slice(0,10));
+        return {data:{source:"web",currency:"CNY",dates,coverage:{rows:dates.length,stores:[]},
+          stores:[{sid:-22,name:"青屿生活",country:"US",currency:"CNY"},{sid:-23,name:"白桦",country:"CA",currency:"CNY"}]}};
+      }
+    }
     if (full.startsWith("/lingxing/") || full.startsWith("/store/") || /^\/cockpit\/(ads|promotions|status)/.test(full)) {
       ((window as any).__storeApis ??= []).push(full);
     }

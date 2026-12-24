@@ -16,6 +16,8 @@
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import csv
 import io
 import re
@@ -60,7 +62,34 @@ def prev_range(start: str, end: str) -> Tuple[str, str]:
     return (s - timedelta(days=n)).isoformat(), (s - timedelta(days=1)).isoformat()
 
 
+_view = ContextVar("bi_view", default=None)
+
+
+@contextmanager
+def use_view(view):
+    """只在当前请求内使用指定的仓内快照，退出时恢复原读取器。"""
+    token = _view.set(view)
+    try:
+        yield
+    finally:
+        _view.reset(token)
+
+
+def _reader():
+    return _view.get() or warehouse
+
+
+def _can_compare(start, end):
+    local = _view.get()
+    if local is None:
+        return True
+    previous, _ = prev_range(start, end)
+    return local.complete(previous, end)
+
+
 def _current_currency() -> str:
+    if _view.get() is not None:
+        return _view.get().currency
     from app.services.bi import sync   # 延迟导入：sync 会拉起领星客户端
     return sync.currency()
 
@@ -84,12 +113,16 @@ def _div(a: Any, b: Any) -> Optional[float]:
 
 
 def derive(m: Dict[str, Any]) -> Dict[str, Any]:
-    """在求和结果上补比率。输入缺的键当 0。"""
-    g = lambda k: float(m.get(k) or 0)   # noqa: E731
+    """网页没有提供的列留空。保留早期 API 数据仓的零值约定。"""
+    local = _view.get() is not None
+
+    def g(k):
+        return None if local and m.get(k) is None else float(m.get(k) or 0)
+
     out = dict(m)
-    for k in SUM_METRICS:          # 没数据的那天 / 那个店：求和项一律 0，而不是缺键
+    for k in SUM_METRICS:
         if out.get(k) is None:
-            out[k] = 0.0
+            out[k] = None if local else 0.0
     out.update(
         aov=_div(g("amount"), g("order_items")),
         cvr=_div(g("order_items"), g("sessions_total")),
@@ -126,25 +159,25 @@ _SUMS = _sums()
 
 def totals(start: str, end: str, sids: Optional[List[int]]) -> Dict[str, Any]:
     w, p = _where(start, end, sids)
-    rows = warehouse.query(f"SELECT {_SUMS} FROM bi_asin_daily WHERE {w}", p)
+    rows = _reader().query(f"SELECT {_SUMS} FROM bi_asin_daily WHERE {w}", p)
     m = dict(rows[0]) if rows else {}
     # Buybox 入库时已统一成 0~1 的小数（见 source.normalize_row），这里按 Sessions 加权
     return derive(m)
 
 
 def _expected_sids(sids: Optional[List[int]]) -> List[int]:
-    return list(sids) if sids else list(warehouse.stores().keys())
+    return list(sids) if sids else list(_reader().stores().keys())
 
 
 def series(start: str, end: str, sids: Optional[List[int]]) -> List[Dict[str, Any]]:
     w, p = _where(start, end, sids)
-    rows = {r["day"]: dict(r) for r in warehouse.query(
+    rows = {r["day"]: dict(r) for r in _reader().query(
         f"SELECT day, {_SUMS} FROM bi_asin_daily WHERE {w} GROUP BY day", p)}
     exp = _expected_sids(sids)
     ok = {}
     if exp:
         sw, sp = _where(start, end, exp)
-        for r in warehouse.query(
+        for r in _reader().query(
                 f"SELECT day, COUNT(*) AS n FROM bi_sync_days WHERE status='ok' AND {sw} GROUP BY day", sp):
             ok[r["day"]] = r["n"]
     out = []
@@ -172,7 +205,7 @@ def _latest_points(start: str, end: str, sids: Optional[List[int]], key_sql: str
           ON last.sid = d.sid AND last.k = {key_sql} AND last.md = d.day
         WHERE {w}"""
     out: Dict[tuple, Dict[str, Any]] = {}
-    for r in warehouse.query(sql, p + p):
+    for r in _reader().query(sql, p + p):
         cur = out.get((r["sid"], r["k"]))
         # 父 ASIN 维度下同一天有多个子 ASIN：库存类求和，评分取第一个非空
         if cur is None:
@@ -201,16 +234,17 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
         like = f"%{q.strip()}%"
         p += [like, like, like]
     sums = _sums("d")
-    rows = warehouse.query(
+    rows = _reader().query(
         f"SELECT d.sid AS sid, {key} AS k, MAX(d.item_name) AS item_name, MAX(d.image) AS image,"
         f" MAX(d.parent_asin) AS parent_asin, {sums}"
         f" FROM bi_asin_daily d WHERE {w} GROUP BY d.sid, k", p)
-    stores = warehouse.stores()
+    stores = _reader().stores()
+    compare = compare and _can_compare(start, end)
     prev: Dict[tuple, float] = {}
     if compare:
         ps, pe = prev_range(start, end)
         pw, pp = _where(ps, pe, sids, "d")
-        for r in warehouse.query(
+        for r in _reader().query(
                 f"SELECT d.sid AS sid, {key} AS k, SUM(d.amount) AS amount FROM bi_asin_daily d"
                 f" WHERE {pw} GROUP BY d.sid, k", pp):
             prev[(r["sid"], r["k"])] = float(r["amount"] or 0)
@@ -272,7 +306,7 @@ def overview(start: str, end: str, sids: Optional[List[int]], compare: bool = Tr
     res: Dict[str, Any] = {"start": start, "end": end, "currency": _currency(), "totals": cur,
                            "series": series(start, end, sids),
                            "stores": table("store", start, end, sids, compare=compare, limit=500)["rows"]}
-    if compare:
+    if compare and _can_compare(start, end):
         ps, pe = prev_range(start, end)
         prev = totals(ps, pe, sids)
         res["prev"] = {"start": ps, "end": pe, "totals": prev, "series": series(ps, pe, sids)}
@@ -297,11 +331,11 @@ _EXPORT_COLS = [
 
 
 def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: str = "amount",
-               q: str = "") -> str:
+               q: str = "", compare: bool = True) -> str:
     dim = dim if dim in DIMS else "asin"
     sort = sort if sort in SORTABLE else "amount"
     # 导出全部匹配的行，不受页面分页 / 5000 行上限影响
-    t = {"currency": _currency(), "rows": _table_rows(dim, start, end, sids, sort=sort, q=q)}
+    t = {"currency": _currency(), "rows": _table_rows(dim, start, end, sids, sort=sort, q=q, compare=compare)}
     cols = [c for c in _EXPORT_COLS if dim == "asin" or c[0] not in ("asin",)]
     if dim == "store":
         cols = [c for c in cols if c[0] not in ("asin", "parent_asin", "item_name", "avg_star",
