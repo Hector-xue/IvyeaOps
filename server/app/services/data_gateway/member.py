@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import random
 import re
@@ -13,9 +14,10 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.core import secrets as credentials
 from app.services.desk import service as desk
-from . import routing, shop as store_item, site_browser
+from . import routing, shop as store_item, site_browser, web_query
 from .state import db as _db, path as _path
 
+logger = logging.getLogger(__name__)
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
@@ -310,24 +312,40 @@ def _local(source, cfg, claim, read):
     return data
 
 
-class UnavailableGrid(ServiceError):
+class UnavailableGrid(web_query.ReadUnavailable):
     """已登录但表格缺字段，保留单品查询能力。"""
 
 
 async def _browser(source, cfg, claim, read):
     error = "未能读取网站，请检查登录状态"
     revoke = True
+    started = time.monotonic()
+    reason = "unexpected"
     try:
         data = await asyncio.wait_for(asyncio.to_thread(_local, source, cfg, claim, read), TIMEOUT)
         error = ""
     except ServiceError as exc:
         error = exc.detail
-        revoke = not isinstance(exc, UnavailableGrid)
+        revoke = not isinstance(exc, web_query.ReadUnavailable)
+        reason = "stopped" if revoke else exc.stage
         raise
-    except Exception:
+    except asyncio.TimeoutError:
+        revoke = False
+        reason = "timeout"
+        error = "网站响应超时，已停止本次查询。请稍后再试"
+        raise ServiceError(504, error) from None
+    except Exception as exc:
+        # Playwright 异常包含网址或页面内容，只记异常类别。
+        reason = type(exc).__name__
+        if site_browser.transient_error(exc):
+            revoke = False
+            error = "网页加载中断，已停止本次查询。请稍后再试"
         raise ServiceError(409, error) from None
     finally:
         completed = _end(source, cfg, claim, error, revoke=revoke)
+        if error:
+            logger.info("web read source=%s reason=%s revoke=%s duration=%.1fs",
+                        source, reason, revoke, time.monotonic() - started)
     if not completed:
         raise ServiceError(403, "会员授权已撤回，结果已丢弃")
     return data

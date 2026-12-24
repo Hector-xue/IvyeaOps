@@ -1032,3 +1032,24 @@ def test_launch_without_source_can_still_reuse(page):
     page.wait("document.querySelector('.bw-staff-create:enabled')")
     assert page.js("!window.__launch && !document.querySelector('.bw-staff-agree')")
     assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_website_login_navigation_refresh_without_duplicate_cancel(page, width):
+    page.goto("/warehouse", width, "&gw=new")
+    page.wait("document.querySelector('.gw-signin')")
+    page.js("""window.__screenStub=body=>({
+        native:false, domain:'example.test',id:'sample',pending:body.action==='start',
+        ready:body.action==='view' && !!window.__websiteReady
+    })""")
+    enter(page, ".gw-input", "B0TESTA123")
+    page.click(".gw-signin")
+    page.wait("document.querySelector('.gw-login [role=status]')?.textContent.includes('无需重复提交')")
+    page.capture("refresh-login-"+str(width),".gw-login")
+    page.js("window.__websiteReady=true")
+    page.wait("document.querySelector('.gw-approve')")
+    page.click(".app-dialog-close")
+    page.wait("window.__logins.includes('cancel')")
+    assert page.js("window.__logins.filter(a=>a==='start').length===1 && window.__logins.filter(a=>a==='cancel').length===1")
+    assert page.js("!window.__logins.includes('approve') && !window.__gateway && document.querySelector('.gw-input').value==='B0TESTA123'")
+    assert not page.errors, page.errors

@@ -1,6 +1,7 @@
 """一次性登录窗口。每个窗口的浏览器对象始终留在同一线程。"""
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import sys
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 from app.core.errors import ServiceError
 from . import member, site_browser, state
 
+logger = logging.getLogger(__name__)
 TTL = 300
 _lock = threading.Lock()
 _active = {}
@@ -73,6 +75,8 @@ class Login:
 
     def run(self):
         future = None
+        stage = "start"
+        pending = 0
         try:
             task = self.queue.get(timeout=10)
             if not task:
@@ -81,10 +85,12 @@ class Login:
             with site_browser.window(self.source, native=self.native, mobile=self.mobile) as page:
                 page.goto(site_browser.LOGIN[self.source], wait_until="domcontentloaded", timeout=24000)
                 ready = False
+                stage = "view"
                 while not self.closed.is_set() and time.monotonic() < self.until:
                     if payload.get("approve") is True:
                         if not ready:
                             raise ServiceError(409, "请先完成网站登录")
+                        stage = "approve"
                         session = site_browser.authorize(page, self.source)
                         if self.closed.is_set() or time.monotonic() >= self.until:
                             break
@@ -95,6 +101,9 @@ class Login:
                         future.set_result({"connected": True, "revision": revision})
                         return
                     result = site_browser.view(page, self.source, self.native, payload.get("events", []))
+                    pending = pending + 1 if result.get("pending") else 0
+                    if pending >= 4:
+                        raise ServiceError(504, "网站连续多次未能显示登录页面，请稍后重试")
                     ready = result["ready"]
                     if ready and self.native:
                         site_browser.return_to_workbench(page)
@@ -107,9 +116,11 @@ class Login:
         except Empty:
             pass
         except ServiceError as exc:
+            logger.info("web login source=%s stage=%s status=%s", self.source, stage, exc.status_code)
             if future and not future.done():
                 future.set_exception(ServiceError(exc.status_code, exc.detail))
-        except Exception:
+        except Exception as exc:
+            logger.info("web login source=%s stage=%s error=%s", self.source, stage, type(exc).__name__)
             # Playwright 异常可能回显页面内容、键盘事件或 URL，不能交给日志或前端。
             if future and not future.done():
                 future.set_exception(ServiceError(409, "未能打开或继续网页登录，请检查网站连接后重试"))
@@ -126,6 +137,7 @@ class Login:
             self.queue.put((payload, future))
             return future.result(timeout=50)
         except TimeoutError:
+            logger.warning("web login source=%s timeout", self.source)
             self.close()
             raise ServiceError(504, "登录窗口超时，请重试") from None
         finally:

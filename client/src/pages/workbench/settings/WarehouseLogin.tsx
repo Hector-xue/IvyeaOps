@@ -122,7 +122,7 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
   const cancel=useCallback(()=>{if(!busy)close();},[busy,close]);
   useEffect(()=>{
     let alive=true,id="",waiting=false;
-    let timer=0;
+    let timer=0, missed=0;
     queue.current=[];
     setError(""); setFrame(undefined);
     async function poll(){
@@ -132,13 +132,30 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
         const data=await websiteLogin(row.source,id
           ? {action:"view",id,events:queue.current.splice(0,50)}
           : {action:"start",mobile:window.innerWidth<620});
+        if(!alive){
+          if(!id)void websiteLogin(row.source,{action:"cancel",id:data.id}).catch(()=>{});
+          return;
+        }
         id=data.id;
-        if(!alive){void websiteLogin(row.source,{action:"cancel",id}).catch(()=>{});return;}
+        missed=0;
+        if(data.pending||data.ready)queue.current=[];
         setFrame(data);
         if(!data.ready)timer=window.setTimeout(poll,queue.current.length?20:data.native?900:680);
         else pump.current=undefined;
       } catch(e){
-        if(alive){setFrame(undefined);setError(errText(e,"网站登录中断，请重试。"));}
+        if(!alive)return;
+        const status=(e as {response?:{status?:number}})?.response?.status;
+        // 仅恢复画面。发送过的输入、开始登录和确认授权均不自动重发。
+        if(id && (!status || status===502 || status===503) && ++missed<=2){
+          queue.current=[];
+          setFrame(last=>last && {...last,image:undefined,pending:true});
+          timer=window.setTimeout(poll,1000);
+          return;
+        }
+        pump.current=undefined;
+        queue.current=[];
+        setFrame(undefined);
+        setError(status?errText(e,"网站登录中断，请重试。"):"未能连接工作台，请检查网络后重新登录。");
       } finally {waiting=false;}
     }
     pump.current=()=>{if(!waiting){clearTimeout(timer);timer=window.setTimeout(poll,35);}};
@@ -177,7 +194,8 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
         <div className="cmx-row"><button type="button" className="dsx-btn" onClick={cancel} disabled={busy}>取消</button>
           <button className="dsx-btn primary gw-approve" type="button" disabled={busy||+cap<1||+cap>40} onClick={()=>void grant()}>
             {busy?"连接中…":readListing?"同意授权并读取":"同意授权"}</button></div>
-      </> : frame.native ? <p role="status">请在新打开的 {frame.domain} 窗口登录。完成后回到这里确认授权，请先保留登录窗口。</p> :
+      </> : frame.pending ? <p role="status">正在刷新{name}登录页，请稍候。无需重复提交。</p> :
+      frame.native ? <p role="status">请在新打开的 {frame.domain} 窗口登录。完成后回到这里确认授权，请先保留登录窗口。</p> :
       <>
         <p><b>{frame.domain}</b> · 输入会经过工作台服务器，请只在信任的工作台上登录。</p>
         {frame.image && <LoginScreen frame={frame} push={ev=>{const events=queue.current;

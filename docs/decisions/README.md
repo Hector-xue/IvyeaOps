@@ -118,6 +118,7 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0098](./0098-account-login-and-builtin-staff.md) | 网站账号直接授权与内置运营员工 | 2026-12-23 |
 | [0099](./0099-product-entry-and-theme-menus.md) | 新品上市从商品开始与表单主题菜单 | 2026-12-23 |
 | [0100](./0100-store-login-and-discussions.md) | 我的店铺复用领星网页授权与群聊回看 | 2026-12-23 |
+| [0101](./0101-browser-login-and-query-recovery.md) | 网页登录恢复与查询失败后的授权处理 | 2026-12-23 |
 
 ## 模板
 

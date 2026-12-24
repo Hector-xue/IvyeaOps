@@ -759,6 +759,27 @@ def test_builtin_guard_failure_forgets_login(monkeypatch):
     assert member.overview()["channels"][0]["today"] == 1
 
 
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+@pytest.mark.timeout(25)
+def test_login_socket_does_not_block_or_connect():
+    from app.services.data_gateway import site_browser
+
+    with site_browser.window("web:lingxing") as page:
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="""
+          <input type="password">
+          <script>
+            const ws = new WebSocket('wss://example.invalid/ws');
+            ws.onopen = () => { document.body.dataset.routed = 'yes'; };
+          </script>"""))
+        page.goto(site_browser.LOGIN["web:lingxing"])
+        # .invalid 没有对应服务器。只有本地拦截的连接能触发 open。
+        page.wait_for_selector("body[data-routed=yes]")
+        frame = site_browser.view(page, "web:lingxing", False, [])
+        assert frame["image"] and not frame["ready"]
+        page.set_content('<a href="/logout">退出登录</a>')
+        assert site_browser.view(page, "web:lingxing", False, [])["ready"]
+
+
 @pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1",
                     reason="需显式启用本机 Chromium 验收，所有网页均由测试拦截")
 @pytest.mark.parametrize("source,columns,values", [
@@ -857,3 +878,207 @@ def test_builtin_offline_real_browser(source, columns, values, monkeypatch):
         assert run()["cached"] and len(visits) == 2
     member.configure(source, enabled=False, node="", approved=False, cap=10, actor="admin")
     assert not service.catalog()["recent"]
+
+
+@pytest.mark.parametrize("reason", ["grid", "timeout", "network"])
+def test_unavailable_read_preserves_grant_and_can_retry_without_relogin(reason, monkeypatch, caplog):
+    from playwright.sync_api import Error
+    from app.services.data_gateway import site_browser, state, web_query
+
+    rev = member.connect_browser(WEB, "session-test", cap=2, actor="admin", on_demand=True, previous="")
+    calls = []
+
+    def lookup(source, session, kind, query, site, shop, check):
+        calls.append(session)
+        check()
+        if len(calls) == 1:
+            if reason == "grid":
+                raise web_query.ReadUnavailable(409, "无法核对月销量")
+            if reason == "network":
+                raise Error("net::ERR_CONNECTION_RESET private-test")
+            raise asyncio.TimeoutError("private-test")
+        return {"provider": "sellersprite", "site": site, "kind": kind, "query": query,
+                "channel": "visible-grid", "revision": 1, "values": {"est_sales": 0}}, "next-session"
+
+    monkeypatch.setattr(site_browser, "lookup", lookup)
+    with pytest.raises(ServiceError) as error:
+        asyncio.run(fetch())
+    assert "private-test" not in str(error.value) + caplog.text
+    assert not service.catalog()["recent"] and member.permission(WEB)["rev"] == rev
+    assert member.permission(WEB)["on_demand"] and calls == ["session-test"]
+    with state.db(True) as c:
+        assert c.execute("SELECT status FROM dispatch").fetchall()[0][0] == "failed"
+        c.execute("UPDATE permissions SET next=0")
+    assert asyncio.run(fetch())["data"]["monthly_sales"] == 0
+    assert asyncio.run(fetch())["cached"]
+    assert calls == ["session-test", "session-test"] and member.overview()["channels"][0]["today"] == 2
+
+
+def test_navigation_while_rendering_login_frame_does_not_replay_input(monkeypatch):
+    from playwright.sync_api import TimeoutError
+    from app.services.data_gateway import site_browser
+
+    actions = []
+
+    def wait(**kw):
+        raise TimeoutError("private-test")
+
+    p = SimpleNamespace(is_closed=lambda: False, url=site_browser.LOGIN[WEB], screenshot=wait,
+                        keyboard=SimpleNamespace(press=actions.append))
+    monkeypatch.setattr(site_browser, "logged_in", lambda *_: False)
+    frame = site_browser.view(p, WEB, False, [("key", "Enter")])
+    assert frame == {"pending": True, "native": False, "domain": "www.sellersprite.com", "ready": False}
+    monkeypatch.setattr(site_browser, "logged_in", lambda *_: True)
+    assert site_browser.view(p, WEB, False, [])["ready"] and actions == ["Enter"]
+    p.url = "https://example.invalid/"
+    with pytest.raises(ServiceError):
+        site_browser.view(p, WEB, False, [])
+
+
+@pytest.mark.parametrize("fields,expected", [
+    ({"月销量/增长率": "1,234\n+23%", "月销售额": "5,678"}, 1234),
+    ({"月销量": "2,468", "子体月销量": "0"}, 0),
+    ({"月销量": "2,468", "子体月销量": "--"}, None),
+    ({"月销量": "1,234", "月销量/增长率": "29\n0%"}, None),
+    ({"月销量/增长率": "12%\n3%"}, None),
+    ({"月销量": "1,234", "站点": "日本"}, None),
+    ({"月销售额": "5,678"}, None),
+    ({"月销量": "990", "ASIN": "B0TEST0002"}, None),
+    ({"月销量": "990", "产品信息": "B0TEST0002\n" + ASIN}, None),
+    ({"月销量": "990", "产品信息": "父体ASIN：" + ASIN}, None),
+])
+def test_sprite_compound_fields_do_not_confuse_sales_and_revenue(fields, expected):
+    from ivyea_agent.desk.member import mapping
+    from app.services.data_gateway import web_tables
+
+    rows = web_tables.sprite_matches([{"产品信息": "Demo\nASIN: " + ASIN, **fields}], "asin", ASIN, "US")
+    item = mapping.match("sellersprite", "asin", ASIN, "US", rows)
+    assert (item or {}).get("est_sales") == expected
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_web_tools_wait_for_account_then_read_compound_table():
+    from app.services.data_gateway import site_browser, web_query, web_tables
+
+    with site_browser.window(WEB) as p:
+        url = "https://www.sellersprite.com/v3/competitor-lookup"
+        p.route("**/*", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body="""
+          <button class="profile-trigger">未登录</button>
+          <div class="el-loading-mask is-fullscreen" style="position:fixed;inset:0"></div>
+          <select><option>US</option><option>CA</option></select>
+          <input placeholder="父(子)体ASIN或产品链接" disabled><button id="submit">立即查询</button>
+          <div id="results"></div>
+          <script>
+            window.clicks=0;
+            setTimeout(()=>{
+              document.querySelector('.profile-trigger').textContent='Member';
+              document.querySelector('.el-loading-mask').remove();
+            },400);
+            setTimeout(()=>document.querySelector('input').disabled=false,1000);
+            document.querySelector('#submit').onclick=()=>{
+              clicks++;
+              if(document.querySelector('select').value!=='CA')return;
+              document.querySelector('#results').innerHTML=`
+                <div class="el-table">
+                  <div class="el-table__header-wrapper"><table><tr>
+                    <th>产品信息</th><th>月销量<br>增长率</th><th>月销售额</th>
+                  </tr></table></div>
+                  <div class="el-table__body-wrapper"><table>
+                    <tr><td>Demo<br>${document.querySelector('input').value}</td><td>2,135<br>-30%</td><td>89000</td></tr>
+                    <tr><td>Demo<br>B0TEST0002</td><td>345<br>10%</td><td>6789</td></tr>
+                  </table></div>
+                </div>`;
+            };
+          </script>"""))
+        tool = site_browser._QueryPage(p, "CA", "sellersprite", lambda: None)
+        values, channel = web_query.sprite_lookup(tool, "asin", ASIN, "CA", url, lambda: None)
+        assert values == {"est_sales": 2135} and channel == "visible-grid" and p.evaluate("clicks") == 1
+        p.set_content("""<table><tr><th>店铺</th><th>国家</th><th>MSKU / FNSKU</th><th>ASIN</th>
+           <th>FBA 可售</th><th>近 30 天销量</th><th>价格</th></tr>
+           <tr><td>Demo</td><td>美国</td><td>Demo-1<br>X0TEST0012</td><td>B0TEST0001</td>
+           <td>0</td><td>308</td><td>$19.99</td></tr></table>""")
+        rows = web_tables.listing_rows(p, (*products.SHOP_COLUMNS, *products.SITE_COLUMNS), 100)
+        assert products.items(rows) == [{"asin":"B0TEST0001","site":"US","shop":"Demo","msku":"Demo-1",
+                                        "fba_available":0,"units_30d":308,"price":19.99}]
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_store_redirect_to_home_uses_only_verified_listing_link(monkeypatch):
+    from contextlib import contextmanager
+    import json
+    from urllib.parse import urlsplit
+    from app.services.data_gateway import site_browser
+
+    target = "https://erp.lingxing.com/erp/sc/listing"
+    actual = "https://erp.lingxing.com/erp/sales/listing"
+    visited = []
+    launch = site_browser.window
+
+    def respond(route):
+        path = urlsplit(route.request.url).path
+        visited.append(path)
+        if path == "/erp/sc/listing":
+            # SPA 用前端导航恢复到首页。HTTP 302 的后续请求不再触发 Playwright 路由。
+            return route.fulfill(content_type="text/html", body="<script>location.replace('/erp/home')</script>")
+        if path == "/erp/home":
+            body = """<nav><div>首页</div><div>销售</div><div>FBA</div><div>采购</div></nav>
+                <a href="https://example.invalid/listing">Listing</a>
+                <a href="/erp/sales/listing?temporary=private-test" hidden>Listing</a>
+                <a href="/erp/sales/edit">编辑</a>"""
+        else:
+            body = """<table><tr><th>店铺</th><th>国家</th><th>ASIN</th><th>MSKU/FNSKU</th><th>价格</th></tr>
+              <tr><td>Demo</td><td>美国</td><td>B0TEST0001</td><td>Demo-1<br>X0TEST0012</td><td>$19.90</td></tr>
+              <tr><td>Demo</td><td>美国</td><td>B0TEST0002</td><td>X0TEST0022</td><td>$0.99</td></tr></table>"""
+        route.fulfill(content_type="text/html; charset=utf-8", body=body)
+
+    @contextmanager
+    def mock(*args, **kwargs):
+        with launch(*args, **kwargs) as page:
+            page.route("**/*", respond)
+            yield page
+
+    monkeypatch.setattr(site_browser, "window", mock)
+    storage = {"cookies": [], "origins": [{"origin":"https://erp.lingxing.com",
+                "localStorage":[{"name":"session","value":"demo"}]}]}
+    session = json.dumps({"storage": storage, "tools": {"asin": target}})
+    (rows, skipped), renewed = products.read_listing(session, lambda: None)
+    assert rows == [{"asin":"B0TEST0001","site":"US","shop":"Demo","msku":"Demo-1","price":19.9}]
+    assert skipped == 1 and json.loads(renewed)["tools"]["asin"] == actual
+    assert "private-test" not in renewed and visited == ["/erp/sc/listing", "/erp/home", "/erp/sales/listing"]
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_web_sprite_keyword_waits_for_button_and_checks_signed_out_response():
+    from ivyea_agent.desk.member import browser
+    from app.services.data_gateway import site_browser, web_query
+
+    hits = []
+    url = "https://www.sellersprite.com/v3/keyword-miner"
+
+    def serve(route):
+        if route.request.url == url:
+            route.fulfill(content_type="text/html; charset=utf-8", body="""
+             <select><option>US</option></select>
+             <input placeholder="输入关键词" oninput="document.querySelector('button').disabled=false">
+             <button disabled onclick="fetch('/api/keyword/search')">立即查询</button>""")
+        else:
+            hits.append(1)
+            if len(hits) == 2:
+                route.fulfill(status=401, json={"error": "private-test"})
+            else:
+                route.fulfill(json={"data": {"rows": [
+                    {"site":"CA","keyword":"sample","searchVolume":123},
+                    {"site":"US","keyword":"sample","searchVolume":789},
+                ]}})
+
+    with site_browser.window(WEB) as page:
+        page.route("**/*", serve)
+        tool = site_browser._QueryPage(page, "US", "sellersprite", lambda: None)
+
+        def query():
+            return web_query.sprite_lookup(tool, "keyword", "sample", "US", url, lambda: None)
+
+        assert query() == ({"monthly_search_volume":789}, "page-json")
+        with pytest.raises(browser.Halt, match="登录失效"):
+            query()
+        assert len(hits) == 2

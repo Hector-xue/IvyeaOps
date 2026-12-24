@@ -237,7 +237,7 @@ export async function lookupData(name: string, params: Record<string,string|bool
   return (await api.get(path, { params, timeout: 120000, signal })).data;
 }
 
-export type LoginView = { id:string; ready:boolean; native:boolean; domain:string; image?:string; connected?:boolean; revision?:string };
+export type LoginView = { id:string; ready:boolean; native:boolean; domain:string; image?:string; pending?:boolean; connected?:boolean; revision?:string };
 export type LoginEvent = ["click"|"down"|"move"|"up", [number,number]] | ["text"|"key", string] | ["scroll", number];
 export const websiteLogin = async (source:string, body:
   {action:"start";mobile:boolean} | {action:"cancel";id:string} | {action:"view";id:string;events:LoginEvent[]} |

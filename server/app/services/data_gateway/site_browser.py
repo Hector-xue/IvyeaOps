@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from app.core.errors import ServiceError
+from . import web_query
 
 LOGIN = {
     "web:sellersprite": "https://www.sellersprite.com/cn/w/user/login",
@@ -103,7 +104,7 @@ def window(source, *, storage=None, native=False, mobile=False):
         browser = driver.chromium.launch(**opts)
         try:
             compact = not native and storage is None
-            viewport = {"width": 1160, "height": 710}
+            viewport = {"width": 1440, "height": 900} if storage is not None else {"width": 1160, "height": 710}
             if compact:
                 viewport = {"width": 360 if mobile else 440, "height": 594 if provider == "sellersprite" else 710}
             ctx = browser.new_context(accept_downloads=False, service_workers="block", storage_state=storage,
@@ -117,7 +118,9 @@ def window(source, *, storage=None, native=False, mobile=False):
                 else:
                     r.abort()
             ctx.route("**/*", route)
-            ctx.route_web_socket("**/*", lambda socket: socket.close())
+            # Playwright 默认截留匹配的 WebSocket，只有显式 connect_to_server 才会外连。
+            # 1.60 的这个回调运行在调度协程中，在此同步 close 会让调度线程自旋。
+            ctx.route_web_socket("**/*", lambda _socket: None)
             page = ctx.new_page()
             page.set_default_timeout(4500)
             page.on("popup", lambda pop: pop.close())
@@ -143,23 +146,37 @@ def capture_session(provider, page):
     return {"cookies": cookies, "origins": origins}
 
 
+def tool_link(page, provider, kind):
+    """只接受工具菜单中唯一的站内路径。折叠菜单也可能已放入 DOM。"""
+    from ivyea_agent.desk.member import mapping
+    names, _ = TOOLS[provider][kind]
+    paths = {
+        "sellersprite": {"asin": "competitor-lookup", "keyword": "keyword-miner"},
+        "helium10": {"asin": "black-?box", "keyword": "magnet|cerebro"},
+        "lingxing": {"asin": "listing"},
+    }
+    links = page.locator("a[href]").filter(has_text=re.compile(r"^\s*(?:" + names + r")\s*$", re.I))
+    choices = set()
+    hrefs = links.evaluate_all("els=>els.slice(0, 9).map(a=>a.href)")
+    if len(hrefs) > 8:
+        return None
+    for href in hrefs:
+        if not isinstance(href, str):
+            continue
+        try:
+            address = mapping.page_path(provider, href)
+        except ValueError:
+            continue
+        if re.search(paths[provider][kind], address, re.I):
+            choices.add(address)
+    return next(iter(choices)) if len(choices) == 1 else None
+
+
 def _tools(page, provider):
     from ivyea_agent.desk.member import mapping
     root = "https://" + mapping.SOURCES[provider]["hosts"][0]
-    pages = {}
-    for kind, (names, path) in TOOLS[provider].items():
-        url = root + path
-        links = page.get_by_role("link", name=re.compile(r"^(?:" + names + r")$", re.I))
-        for link in links.all()[:8]:
-            try:
-                address = mapping.page_path(provider, link.evaluate("a=>a.href || ''"))
-                if re.search("competitor-lookup|keyword-miner|listing|black-?box|magnet|cerebro", address, re.I):
-                    url = address
-                    break
-            except ValueError:
-                continue
-        pages[kind] = mapping.page_path(provider, url)
-    return pages
+    return {kind: tool_link(page, provider, kind) or mapping.page_path(provider, root + path)
+            for kind, (_, path) in TOOLS[provider].items()}
 
 
 def logged_in(page, provider):
@@ -176,8 +193,13 @@ def logged_in(page, provider):
         "helium10": "My Account|My Dashboard|My List|My Products|我的账户|我的产品",
     }
     text = page.locator("body").inner_text(timeout=2000)
-    if re.search(r"未登录|登录过期|账号异常|人机验证|请先登录|verify you are human|sign in to continue", text, re.I):
+    if re.search(r"未登录|登录过期|账号异常|人机验证|安全验证|请先登录|verify you are human|sign in to continue", text, re.I):
         return False
+    if provider == "lingxing":
+        # 登录后可能只有折叠的一级导航，销售菜单里的 Listing 要悬停才出现。
+        labels = {line.strip() for line in text.splitlines()}
+        if {"首页", "销售"} <= labels and len(labels & {"FBA", "仓库", "采购", "统计", "产品"}) >= 2:
+            return True
     if provider == "sellersprite":
         account = page.locator("button.profile-trigger:visible")
         if account.count() == 1:
@@ -189,7 +211,25 @@ def logged_in(page, provider):
         'a[href*="/logout" i],a[href*="/signout" i],[data-testid="user-menu"]:visible').count())
 
 
+def transient_error(exc):
+    from playwright.sync_api import Error, TimeoutError
+    return isinstance(exc, TimeoutError) or (isinstance(exc, Error) and any(hint in str(exc) for hint in (
+        "Execution context was destroyed", "because of a navigation", "Cannot find context",
+        "net::ERR_", "Frame was detached", "Target page, context or browser has been closed",
+    )))
+
+
 def view(page, source, native, events):
+    try:
+        return _view(page, source, native, events)
+    except Exception as exc:
+        if not transient_error(exc) or page.is_closed() or not _url_allowed(source.split(":")[1], page.url):
+            raise
+        # 点击登录后可能正好切页、页面字体迟到。只刷新后续画面，绝不重放用户操作。
+        return {"native": native, "ready": False, "domain": urlsplit(page.url).hostname, "pending": True}
+
+
+def _view(page, source, native, events):
     provider = source.split(":")[1]
     if page.is_closed():
         raise ServiceError(409, "登录窗口已关闭，请重新登录")
@@ -216,6 +256,9 @@ def view(page, source, native, events):
                 page.keyboard.press(value)
     data = {"native": native, "ready": ready, "domain": urlsplit(page.url).hostname}
     if not ready and not native:
+        if events and logged_in(page, provider):
+            data["ready"] = True
+            return data
         frame = page.screenshot(type="jpeg", quality=78, timeout=4000)
         if not _url_allowed(provider, page.url):
             raise ServiceError(409, "登录窗口已离开原网站")
@@ -255,8 +298,8 @@ _SPRITE_SITE = ".el-select:visible:has(" + _SPRITE_DROPDOWN + ")"
 class _QueryPage:
     """复用电脑端的只读核对规则。仅在进入工具页时选择本次查询的站点。"""
 
-    def __init__(self, page, site, provider):
-        self.page, self.site, self.provider = page, site, provider
+    def __init__(self, page, site, provider, check):
+        self.page, self.site, self.provider, self.check = page, site, provider, check
 
     def __getattr__(self, key):
         return getattr(self.page, key)
@@ -298,17 +341,16 @@ class _QueryPage:
             raise browser.Halt("找不到唯一站点")
         target.click()
 
-    def goto(self, *args, **kwargs):
+    def goto(self, target, **kwargs):
         from ivyea_agent.desk.member import mapping
-        self.page.goto(*args, **kwargs)
+        self.page.goto(target, **kwargs)
         if not _url_allowed(self.provider, self.page.url):
             raise ServiceError(409, "网站要求重新登录，请在我的账号重新授权")
         labels = (self.site, mapping.DOMAINS[self.site], *mapping.SITES.get(self.site, ()))
         if self.provider == "sellersprite":
+            web_query.wait_for_sprite(self, target, self.site, self.check)
             if not self.page.locator("select:visible").count():
                 self._sprite_site(labels)
-            if self.page.get_by_text("未登录", exact=True).first.is_visible():
-                raise ServiceError(409, "网站要求登录，请在「我的账号」重新登录后再查")
         for sel in self.page.locator("select:visible").all()[:12]:
             options = [v.strip() for v in sel.locator("option").all_text_contents()]
             matches = list(set(options).intersection(labels))
@@ -325,14 +367,20 @@ def lookup(source, session, kind, query, site, shop, check):
     recipe = {"page": saved["tools"][kind], "shop": shop}
     with window(source, storage=saved["storage"]) as page:
         try:
-            values, channel = browser.lookup(_QueryPage(page, site, provider), provider, kind, query, site, recipe, check)
+            tool = _QueryPage(page, site, provider, check)
+            if provider == "sellersprite":
+                values, channel = web_query.sprite_lookup(tool, kind, query, site, recipe["page"], check)
+            else:
+                values, channel = browser.lookup(tool, provider, kind, query, site, recipe, check)
         except browser.Halt as e:
             reason = str(e)
             if "登录" in reason or "验证" in reason or "警告" in reason:
                 raise ServiceError(409, "网站要求登录或验证，请在「我的账号」重新登录后再查") from None
             if "站点" in reason:
-                raise ServiceError(409, f"无法核实 {site} 站点，已停止查询。请核对账号的站点权限") from None
-            raise ServiceError(409, "没能核对商品或网页数据，已暂停。请检查账号权限和查询条件") from None
+                raise web_query.ReadUnavailable(409, f"无法核实 {site} 站点，已停止查询。请核对账号的站点权限", "site") from None
+            if "查询框" in reason or "查询按钮" in reason:
+                raise web_query.ReadUnavailable(409, "未找到可用的查询框和按钮，尚未提交。请核对账号的工具权限", "controls") from None
+            raise web_query.ReadUnavailable(409, "未能核对网页结果，请检查站点、查询条件和账号权限") from None
         check()
         return ({"provider": provider, "kind": kind, "query": query, "site": site, "shop": shop,
                  "values": values, "channel": channel, "revision": 1},

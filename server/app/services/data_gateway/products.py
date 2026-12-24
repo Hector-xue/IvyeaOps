@@ -13,7 +13,7 @@ from app.core.errors import ServiceError
 from app.services import lingxing_openapi, lingxing_service, warehouse
 from app.services.warehouse import policy, store
 
-from . import cache, member, routing, shop, site_browser
+from . import cache, member, routing, shop, site_browser, web_tables
 
 logger = logging.getLogger(__name__)
 LX = routing.LX
@@ -92,76 +92,65 @@ def items(rows):
     return records
 
 
-# 只传回允许的可见列。表头与数据不齐、虚拟列表的隐藏行、固定列的重复副本都不能拼接。
-_GRID = """({allowed,limit})=>{
-  const visible=e=>e.getClientRects().length && getComputedStyle(e).visibility==='visible';
-  const text=e=>e.innerText.trim();
-  const rows=[];
-  for (const table of document.querySelectorAll('table,[role=table],[role=grid]')) {
-    if(!visible(table))continue;
-    if(table.closest('.el-table__fixed,.el-table__fixed-right,.vxe-table--fixed-wrapper'))continue;
-    let head=table;
-    if(!table.querySelector('th,[role=columnheader]')){
-      // 表头与数据拆成两张表时，只在同一控件中唯一匹配。固定列副本不参与。
-      const grid=table.closest('.el-table,.vxe-table,.ant-table');
-      const sibling=grid && [...grid.querySelectorAll('.el-table__header-wrapper table,.vxe-table--header-wrapper table,.ant-table-header table')].filter(visible);
-      if(sibling?.length!==1)continue;
-      head=sibling[0];
-    }
-    const heads=[...head.querySelectorAll('thead th,th[scope=col],[role=columnheader],tr:first-child>th')]
-      .filter(e=>visible(e)&&!e.matches('.gutter,.col--gutter,.ant-table-cell-scrollbar')).map(text);
-    if(!heads.includes('ASIN') || heads.length>100 || heads.some((h,i)=>allowed.includes(h)&&heads.indexOf(h)!==i))continue;
-    const fields=heads.map((h,i)=>allowed.includes(h)?i:-1).filter(i=>i>=0);
-    for (const row of table.querySelectorAll('tr,[role=row]')) {
-      if(!visible(row))continue;
-      const cells=[...row.querySelectorAll(':scope>td,:scope>[role=cell],:scope>[role=gridcell]')].filter(visible);
-      if(!cells.length||cells.length!==heads.length||cells.some(c=>c.colSpan>1||c.rowSpan>1))continue;
-      rows.push(Object.fromEntries(fields.map(i=>[heads[i],text(cells[i])])));
-      if(rows.length>limit)return rows;
-    }
-  }
-  return rows;
-}"""
-
-
 def read_listing(session, check):
     from ivyea_agent.desk.member import browser, mapping
 
     saved = json.loads(session)
     target = saved["tools"]["asin"]
-    columns = [*SHOP_COLUMNS, *SITE_COLUMNS]
-    for aliases in mapping.SOURCES["lingxing"]["asin"].values():
-        columns.extend(aliases)
     if mapping.page_path("lingxing", target) != target or "listing" not in target.lower():
         raise member.UnavailableGrid(409, "未找到领星商品列表，请使用查单品")
     with site_browser.window(LX, storage=saved["storage"]) as page:
         check()
         page.goto(target, wait_until="domcontentloaded", timeout=20000)
-        end = time.monotonic() + 14
+        started = time.monotonic()
+        end = started + 14
+        checked_menu = False
         previous = None
         while True:
             check()
             try:
                 # 不同店铺可跨站点，全页不猜当前站点，下面逐行核对站点列。
                 browser.guard(page, "lingxing", "", verify_site=False)
-                if mapping.page_path("lingxing", page.url) != target:
-                    raise ServiceError(409, "领星页面已跳转，请重新登录后再试")
+                current = mapping.page_path("lingxing", page.url)
             except browser.Halt:
                 raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
-            rows = page.evaluate(_GRID, {"allowed": columns, "limit": LIMIT})
+            on_listing = current.replace("/#/", "/") == target.replace("/#/", "/")
+            rows = web_tables.listing_rows(page, (*SHOP_COLUMNS, *SITE_COLUMNS), LIMIT) if on_listing else []
+            if not rows and not checked_menu and time.monotonic() - started >= 2 and site_browser.logged_in(page, "lingxing"):
+                # 部分部署恢复登录后先显示首页。只跟随当前账号实际显示的 Listing 菜单。
+                checked_menu = True
+                address = site_browser.tool_link(page, "lingxing", "asin")
+                if not address:
+                    sales = page.get_by_text("销售", exact=True)
+                    if sales.count() == 1 and sales.is_visible():
+                        sales.hover(timeout=1800)
+                        page.wait_for_timeout(350)
+                        address = site_browser.tool_link(page, "lingxing", "asin")
+                if address == current:
+                    target = address
+                elif address and address != target:
+                    check()
+                    target = address
+                    page.goto(target, wait_until="domcontentloaded", timeout=15000)
+                    end = time.monotonic() + 14
+                    previous = None
+                    continue
             if len(rows) > LIMIT:
                 raise member.UnavailableGrid(409, "本页超过 100 行，请缩小领星列表或直接查单品")
             if rows and rows == previous:
                 break
             if time.monotonic() >= end:
+                if not on_listing:
+                    raise member.UnavailableGrid(409, "领星没有打开商品列表，请确认本账号有销售下的 Listing 权限")
                 raise member.UnavailableGrid(409, "没有读到可核对的商品表格，可直接查单品")
             previous = rows
             page.wait_for_timeout(420)
         records = items(rows)
         if not records:
-            raise member.UnavailableGrid(409, "未找到店铺、站点、ASIN 和 MSKU 都能核实的商品，可直接查单品")
+            raise member.UnavailableGrid(409, "请在领星 Listing 的列配置中显示店铺、国家、ASIN、MSKU，以及 FBA 可售、近 30 天销量或价格中的至少一列")
         check()
-        renewed = {**saved, "storage": site_browser.capture_session("lingxing", page)}
+        renewed = {**saved, "tools": {**saved["tools"], "asin": target},
+                   "storage": site_browser.capture_session("lingxing", page)}
         return (records, len(rows)-len(records)), json.dumps(renewed, ensure_ascii=False)
 
 
