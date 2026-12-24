@@ -10,7 +10,9 @@
 .gw-panel button:disabled { cursor: not-allowed; opacity: .62; }
 .gw-panel button:focus-visible { outline: 2px solid var(--x-brand); outline-offset: 1px; }
 .gw-text { padding: 2px 0; font-weight: 550; color: var(--x-brand); text-align: left; }
-.gw-text:hover, .gw-tab:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gw-panel a.gw-text { display:inline-flex; align-items:center; gap:5px; width:fit-content; max-width:100%; text-decoration:none; }
+.gw-account > a.gw-text { margin-top:10px; }
+.gw-panel a.gw-text:hover, .gw-text:hover, .gw-tab:hover { text-decoration: underline; text-underline-offset: 3px; }
 .gw-panel .gw-hint { padding: 11px 14px; background: var(--x-wash); border-radius: var(--x-r-ctl); color: var(--x-ink-2); }
 .gw-hint b { color: var(--x-ink); }
 .gw-panel b { font-weight: 600; }

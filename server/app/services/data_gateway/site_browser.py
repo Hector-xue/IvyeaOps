@@ -126,7 +126,7 @@ def window(source, *, storage=None, native=False, mobile=False):
             browser.close()
 
 
-def _session(provider, page):
+def capture_session(provider, page):
     """保留站内会话，排除第三方身份和记住密码等表单偏好。绝不读取网页输入值。"""
     raw = page.context.storage_state()
     cookies = [c for c in raw["cookies"] if _under(c["domain"].lstrip("."), _DOMAINS[provider])
@@ -242,7 +242,7 @@ def authorize(page, source):
     provider = source.split(":")[1]
     if not logged_in(page, provider):
         raise ServiceError(409, "还没确认登录成功，请完成网站登录或安全验证")
-    return json.dumps({"storage": _session(provider, page), "tools": _tools(page, provider)}, ensure_ascii=False)
+    return json.dumps({"storage": capture_session(provider, page), "tools": _tools(page, provider)}, ensure_ascii=False)
 
 
 # 卖家精灵把站点做成自绘下拉框。用同一控件里的两个站点确认用途，
@@ -336,4 +336,4 @@ def lookup(source, session, kind, query, site, shop, check):
         check()
         return ({"provider": provider, "kind": kind, "query": query, "site": site, "shop": shop,
                  "values": values, "channel": channel, "revision": 1},
-                json.dumps({**saved, "storage": _session(provider, page)}, ensure_ascii=False))
+                json.dumps({**saved, "storage": capture_session(provider, page)}, ensure_ascii=False))

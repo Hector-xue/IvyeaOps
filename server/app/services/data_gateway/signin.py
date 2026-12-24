@@ -88,9 +88,11 @@ class Login:
                         session = site_browser.authorize(page, self.source)
                         if self.closed.is_set() or time.monotonic() >= self.until:
                             break
-                        member.connect_browser(self.source, session, actor=self.actor, cap=payload["cap"],
-                                               on_demand=payload["on_demand"], previous=self.previous)
-                        future.set_result({"connected": True})
+                        revision = member.connect_browser(
+                            self.source, session, actor=self.actor, cap=payload["cap"],
+                            on_demand=payload["on_demand"], previous=self.previous,
+                        )
+                        future.set_result({"connected": True, "revision": revision})
                         return
                     result = site_browser.view(page, self.source, self.native, payload.get("events", []))
                     ready = result["ready"]

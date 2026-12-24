@@ -2658,7 +2658,7 @@ const SLOW_PATHS: [string, number][] = [
 
 const delayFor = (url: string): number => {
   if (url.endsWith("/insight/jobs/abc123de4567") && location.search.includes("specDemo=slow")) return 950;
-  if (location.search.includes("slowOps=1") && /\/(digital|data-sources\/(gateway|members)|data\/)/.test(url)) return 850;
+  if (location.search.includes("slowOps=1") && /\/(digital|data-sources\/(gateway|members|lingxing-products)|data\/)/.test(url)) return 850;
   if (url.includes("/ivyea-agent/console/agent") && location.search.includes("slowModel=1")) return 800;
   for (const [prefix, ms] of SLOW_PATHS) if (url.includes(prefix)) return ms;
   return 0;
@@ -2724,6 +2724,9 @@ export function installMockApi(): void {
     // 只看 url 会和别的板块撞名。
     const base = (config.baseURL || "/api").replace(/^\/api/, "");
     const full = base + (config.url || "");
+    if (full.startsWith("/lingxing/") || full.startsWith("/store/")) {
+      ((window as any).__storeApis ??= []).push(full);
+    }
     let body: any = {};
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
     const post = String((config as any).method).toLowerCase() === "post";
@@ -2731,7 +2734,7 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|members|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : /^\/(data-sources\/(gateway|members|lingxing-products|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }

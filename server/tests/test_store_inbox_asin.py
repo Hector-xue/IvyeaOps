@@ -235,12 +235,15 @@ def test_asin_detail_rejects_bad_input():
 def test_asin_detail_isolates_failing_sources(monkeypatch):
     from app.core.security import current_user
     from app.routers import asin
-    current_user.set({"id": "u1", "role": "user"})
     monkeypatch.setattr(asin, "_monitor", lambda a, m: {"watch": [], "history": [], "latest": {}, "changes": []})
     monkeypatch.setattr(asin, "_listing", lambda a: (_ for _ in ()).throw(RuntimeError("库坏了")))
     monkeypatch.setattr(asin, "_analyses", lambda a: [])
     monkeypatch.setattr(asin, "_audits", lambda a: [])
-    res = asin.asin_detail("b0test0001", "us", "u1")
+    token = current_user.set({"id": "u1", "role": "user"})
+    try:
+        res = asin.asin_detail("b0test0001", "us", "u1")
+    finally:
+        current_user.reset(token)
     assert res["asin"] == "B0TEST0001" and res["marketplace"] == "US"
     assert res["listing"] == [] and "listing" in res["errors"]
     # 非管理员拿不到店铺经营数据

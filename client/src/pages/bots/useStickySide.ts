@@ -25,13 +25,19 @@ export function useStickySide() {
       const pad = parseFloat(getComputedStyle(box).paddingTop) || 0;
       const hs = head ? getComputedStyle(head) : null;
       // 页头吸住时停在它自己的 top（从滚动容器的内容框算，一般是负的 padding，各主题不一样）；右栏停在它下沿再往下 GAP
-      const stick = hs?.position === "sticky" ? (parseFloat(hs.top) || 0) + head!.getBoundingClientRect().height + GAP : 0;
+      const stick = hs?.position === "sticky" ? (parseFloat(hs.top) || 0) + head!.offsetHeight + GAP : 0;
       el.style.setProperty("--bx-stick", `${Math.round(stick)}px`);
-      el.style.setProperty("--bx-side-h", `${Math.max(240, Math.round(box.clientHeight - pad - stick - GAP))}px`);
+      // 首屏网格常比吸顶后的页头多一段间距，按正常文档流预留。CSS zoom 下统一用布局像素。
+      const grid = el.parentElement;
+      const scale = box.getBoundingClientRect().width / box.offsetWidth || 1;
+      const start = grid ? (grid.getBoundingClientRect().top - box.getBoundingClientRect().top) / scale + box.scrollTop : 0;
+      const room = box.clientHeight - Math.max(pad + stick, start) - GAP;
+      el.style.setProperty("--bx-side-h", `${Math.max(142, Math.floor(room))}px`);
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(box);
+    if (el.parentElement) ro.observe(el.parentElement);
     const head = box.querySelector<HTMLElement>(".dsx-head");
     if (head) ro.observe(head);
     stop.current = () => ro.disconnect();

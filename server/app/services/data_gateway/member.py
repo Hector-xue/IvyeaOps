@@ -1,4 +1,4 @@
-"""按来源在工作台串行派发，只发单条查询，不接收地址、请求头、脚本或凭据。"""
+"""按来源在工作台串行派发，仅查单条或手动读领星当前页，不接收地址、请求头、脚本或凭据。"""
 
 from __future__ import annotations
 
@@ -70,6 +70,12 @@ def _status(c, source):
     }
 
 
+def shop_status():
+    with _db() as c:
+        item = _status(c, routing.LX)
+    return {k: v for k, v in item.items() if k != "actor"}
+
+
 def overview():
     with _db() as c:
         return {"channels": [_status(c, source) for source in ALL], "nodes": desk.nodes()}
@@ -107,7 +113,8 @@ def configure(source, *, enabled, node, cap, approved, actor, on_demand=False):
     registered(source)
     if enabled and node == BUILTIN:
         raise ServiceError(403, "请先在工作台登录网站并授权")
-    return _configure(source, enabled, node, cap, approved, actor, on_demand)
+    _configure(source, enabled, node, cap, approved, actor, on_demand)
+    return overview()
 
 
 def connect_browser(source, session, *, actor, cap, on_demand, previous):
@@ -121,7 +128,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
     kind = registered(source)
     if enabled:
         if on_demand and source not in LABELS:
-            raise ServiceError(422, "店铺数据只在本机数据仓中单独查询")
+            raise ServiceError(422, "店铺数据只在我的店铺或本机数据仓中手动读取")
         if approved is not True or not actor:
             raise ServiceError(403, "请确认已有网站访问许可并了解账号风险")
         if not encrypted and not any(
@@ -164,7 +171,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
                 desk.cancel(tid, actor)
             except desk.DeskError:
                 pass
-    return overview()
+    return rev
 
 
 def _start(source, cfg, kind, query, site, actor, shop=""):
@@ -221,7 +228,7 @@ def _reserve(source, cfg, now):
     return claim
 
 
-def _end(source, cfg, claim, error):
+def _end(source, cfg, claim, error, *, revoke=True):
     with _db(True) as c:
         if _get(c, source)["rev"] != cfg["rev"]:
             return False
@@ -229,7 +236,7 @@ def _end(source, cfg, claim, error):
             "UPDATE dispatch SET status=?,ended=? WHERE id=? AND status='running'",
             ("failed" if error else "done", time.time(), claim),
         ).rowcount
-        if error and n:
+        if error and n and revoke:
             c.execute("DELETE FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"]))
             c.execute(
                 "UPDATE permissions SET enabled=0,reason=?,changed=? WHERE source=? AND rev=?",
@@ -281,7 +288,7 @@ def sanitize(source, kind, query, site, result, shop=""):
     return {"values": values, "channel": result["channel"], "revision": result["revision"]}
 
 
-def _local(source, cfg, claim, kind, query, site, shop):
+def _local(source, cfg, claim, read):
     def check():
         with _db() as c:
             row = c.execute("SELECT started FROM dispatch WHERE id=? AND status='running'", (claim,)).fetchone()
@@ -294,13 +301,43 @@ def _local(source, cfg, claim, kind, query, site, shop):
     if not session:
         raise ServiceError(409, "登录已失效，请重新登录")
     check()
-    result, renewed = site_browser.lookup(source, session, kind, query, site, shop, check)
-    data = sanitize(source, kind, query, site, result, shop)
+    data, renewed = read(session, check)
+    check()
     with _db(True) as c:
         if not c.execute("UPDATE browser_grants SET session=? WHERE source=? AND rev=?",
                          (credentials.encrypt(renewed), source, cfg["rev"])).rowcount:
             raise ServiceError(403, "会员授权已撤回，结果已丢弃")
     return data
+
+
+class UnavailableGrid(ServiceError):
+    """已登录但表格缺字段，保留单品查询能力。"""
+
+
+async def _browser(source, cfg, claim, read):
+    error = "未能读取网站，请检查登录状态"
+    revoke = True
+    try:
+        data = await asyncio.wait_for(asyncio.to_thread(_local, source, cfg, claim, read), TIMEOUT)
+        error = ""
+    except ServiceError as exc:
+        error = exc.detail
+        revoke = not isinstance(exc, UnavailableGrid)
+        raise
+    except Exception:
+        raise ServiceError(409, error) from None
+    finally:
+        completed = _end(source, cfg, claim, error, revoke=revoke)
+    if not completed:
+        raise ServiceError(403, "会员授权已撤回，结果已丢弃")
+    return data
+
+
+async def listing_page(grant, read):
+    if grant["node"] != BUILTIN:
+        raise ServiceError(409, "读取商品列表需要在工作台直接登录领星，已配对电脑仍可查单品")
+    claim = _reserve(routing.LX, grant, time.time())
+    return await _browser(routing.LX, grant, claim, read)
 
 
 async def fetch(source, cfg, kind, query, site, actor, shop=""):
@@ -310,21 +347,11 @@ async def fetch(source, cfg, kind, query, site, actor, shop=""):
         store_item.validate(shop)
     claim, tid = _start(source, cfg, kind, query, site, actor, shop)
     if tid is None:
-        error = "未能读取网站，请在「我的账号」检查登录状态"
-        try:
-            data = await asyncio.wait_for(
-                asyncio.to_thread(_local, source, cfg, claim, kind, query, site, shop), TIMEOUT)
-            error = ""
-        except ServiceError as exc:
-            error = exc.detail
-            raise
-        except Exception:
-            raise ServiceError(409, error) from None
-        finally:
-            completed = _end(source, cfg, claim, error)
-        if not completed:
-            raise ServiceError(403, "会员授权已撤回，结果已丢弃")
-        return data
+        def read(session, check):
+            result, renewed = site_browser.lookup(source, session, kind, query, site, shop, check)
+            return sanitize(source, kind, query, site, result, shop), renewed
+
+        return await _browser(source, cfg, claim, read)
     error = "会员查询中断，请核对电脑"
     end = time.monotonic() + TIMEOUT
     try:

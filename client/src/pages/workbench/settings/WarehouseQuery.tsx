@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { useState, useEffect, useRef } from "react";
 import { ArrowRight, ChartNoAxesCombined, Clock, Database, Package, Search, Store, type LucideIcon } from "lucide-react";
@@ -42,6 +43,8 @@ export function Result({data}:{data:GatewayResult}) {
       <dt>{labels[k] || k}</dt><dd>{String(v)}</dd></div>)}</dl>}
     <small>采集于 {new Date(data.fetched_at).toLocaleString("zh-CN")} {data.persisted && <>· 此项可复用至 {until.toLocaleString("zh-CN")}</>}</small>
     {!data.persisted && <p className="cmx-warn">请检查返回是否完整、数据仓开关和磁盘空间。再次查询可能会消耗额度。</p>}
+    {data.source==="web:lingxing" && data.persisted &&
+      <Link className="gw-text" to="/store?source=web">在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
     {data.warnings.map(w=><small key={w}>{w}</small>)}
     <details><summary>查看完整返回字段</summary><pre>{JSON.stringify(data.data,null,2)}</pre></details>
   </section>;
@@ -114,6 +117,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
       <div className="cmx-row gw-query-title"><Search size={17}/><h3>想查什么？</h3>
         <button type="button" className="gw-text gw-go-setup" disabled={busy} onClick={connect}>
           {options.length?"管理账号":"登录账号"}<ArrowRight size={14}/></button></div>
+      {shop && <Link className="gw-text" to="/store?source=web">去我的店铺，直接读取领星商品列表<ArrowRight size={14}/></Link>}
       <fieldset disabled={busy}>
         <div className="cmx-grid gw-fields">
           <label className="gw-kind">查询项目<FieldSelect title="查询项目" className="gw-cap" value={q.cap} disabled={busy}

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import FieldSelect from "../../../components/ds/FieldSelect";
 import { useConfirm } from "../../../components/ConfirmDialog";
 import { Suspense, useCallback, useState } from "react";
@@ -144,6 +145,8 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
               h10 ? <HeliumLogin onSave={onSave}/> :
               <button className="dsx-btn sm gw-signin" type="button" onClick={()=>setLogin(row)}>{row.reason?"重新登录":"登录"}</button>}
           </div>
+          {connected && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web">
+            在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
           {row.reason && !connected && <small className="cmx-warn">{row.reason}</small>}
           {!compact && (connected || h10 || state.nodes.some(n=>n.types.includes(row.task_type) &&
             n.member_scopes?.some(s=>s.startsWith(row.source.split(":")[1]+":")))) && <details className="gw-manage"><summary>{connected?"管理账号":h10?"使用网页会员":"其他登录方式"}</summary>

@@ -14,7 +14,8 @@ from typing import Any, Dict, Literal
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
-from app.services.data_gateway import cache, downloads, member, routing, service as gateway, shop as store_item, signin
+from app.services.data_gateway import cache, downloads, member, products, routing, service as gateway, shop as store_item, signin
+from app.core.errors import ServiceError
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -185,6 +186,26 @@ class Retention(BaseModel):
     days: dict[str,StrictInt]
 
 
+class ReadListing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    approved: StrictBool
+
+
+@router.get("/data-sources/lingxing-products")
+def shop_products(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return products.snapshot()
+
+
+@router.post("/data-sources/lingxing-products")
+async def read_products(body: ReadListing, response: Response, actor: str = Depends(require_user)):
+    if not body.approved:
+        raise ServiceError(403, "请先确认读取领星的当前商品列表")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await products.sync(body.revision, actor)
+
+
 @router.get("/data-sources/gateway")
 def gateway_catalog():
     return gateway.catalog()
@@ -215,7 +236,6 @@ async def member_login(source: str, request: Request, response: Response, actor:
     # 登录交互不进参数、访问日志、校验错误回显或浏览器缓存。
     import asyncio
     import json
-    from app.core.errors import ServiceError
     from urllib.parse import urlsplit
     origin = request.headers.get("origin", "")
     try:
@@ -269,6 +289,7 @@ class WebLookup(BaseModel):
     keyword: str = ""
     shop: str = ""
     workbench: StrictBool = False
+    revision: str | None = Field(default=None, pattern="^[a-f0-9]{16}$")
 
 
 @router.post("/data/{capability}")

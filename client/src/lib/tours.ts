@@ -28,8 +28,8 @@ const DASHBOARD_TOUR: TourStep[] = [
 ];
 
 const STORE_TOUR: TourStep[] = [
-  { title: "我的店铺", body: "看自己：促销日历、广告看板、优化建议、工单。数据来自领星，按店铺取数。" },
-  { sel: '[data-tour="home-ops-status"]', title: "连接状态", body: "红色表示领星连不上，点「怎么修」看原因。凭证和开关在「领星工具 → 配置」。" },
+  { title: "我的店铺", body: "用领星本机账号看库存、销量和售价。数据仓里已查过的商品会直接显示。" },
+  { sel: '[data-tour="home-ops-status"]', title: "选择数据来源", body: "选「本机账号」登录并读取商品列表。要看完整店铺、广告和利润，切换到「领星 API」。" },
   { title: "改投放走工单", body: "广告看板里的调整会生成工单：护栏 → 复核 → 你确认 → 留回滚快照。待确认的张数挂在「工单」上。" },
 ];
 

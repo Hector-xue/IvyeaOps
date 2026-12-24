@@ -209,6 +209,18 @@ export type GatewayResult = {
   definition: string; fetched_at: string; ttl_days: number; cached: boolean; coalesced: boolean;
   warnings: string[]; data: unknown; persisted: boolean;
 };
+export type ShopProduct = {
+  shop:string; site:string; asin:string; msku:string; fetched_at:string;
+  fba_available?:number; units_30d?:number; price?:number;
+};
+export type ShopProducts = {
+  enabled:boolean; api_ready:boolean; days:number; sites:string[];
+  account:MemberSource & {rev:string}; rows:ShopProduct[];
+};
+const listingPath = "/data-sources/lingxing-products";
+export const shopProducts = async ():Promise<ShopProducts> => (await api.get(listingPath)).data;
+export const readProducts = async (revision:string):Promise<ShopProducts & {imported:number; skipped:number}> =>
+  (await api.post(listingPath, {revision, approved:true}, {timeout:120000})).data;
 export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
 export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
 export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
@@ -225,7 +237,7 @@ export async function lookupData(name: string, params: Record<string,string|bool
   return (await api.get(path, { params, timeout: 120000, signal })).data;
 }
 
-export type LoginView = { id:string; ready:boolean; native:boolean; domain:string; image?:string; connected?:boolean };
+export type LoginView = { id:string; ready:boolean; native:boolean; domain:string; image?:string; connected?:boolean; revision?:string };
 export type LoginEvent = ["click"|"down"|"move"|"up", [number,number]] | ["text"|"key", string] | ["scroll", number];
 export const websiteLogin = async (source:string, body:
   {action:"start";mobile:boolean} | {action:"cancel";id:string} | {action:"view";id:string;events:LoginEvent[]} |

@@ -1,4 +1,4 @@
-import type { GatewayCatalog, MemberSource } from "../src/api/dataSources";
+import type { GatewayCatalog, MemberSource, ShopProduct } from "../src/api/dataSources";
 
 const catalog: GatewayCatalog = {
   enabled: true,
@@ -35,6 +35,21 @@ if(existing)catalog.sources.push({id:"sellersprite",name:"卖家精灵",capabili
 let bridge={enabled:false,endpoint:"",has_token:false};
 const w=window as any;
 const cache=new Set<string>();
+const mode=new URLSearchParams(location.search).get("gw");
+const revision="0123456789abcdef";
+const products:ShopProduct[]=[
+  {shop:"青屿生活",site:"US",asin:"B0DEMO0001",msku:"BAG-SAND-M",fba_available:0,units_30d:76,price:29.99},
+  {shop:"青屿生活",site:"US",asin:"B0DEMO0002",msku:"BAG-INK-L",fba_available:24,units_30d:90,price:34.99},
+  {shop:"云杉户外",site:"CA",asin:"B0DEMO0001",msku:"BAG-SAND-M",fba_available:115,units_30d:120,price:42.99},
+  {shop:"云杉户外",site:"CA",asin:"B0DEMO0003",msku:"PACK-FOREST",fba_available:108,units_30d:60,price:54.99},
+  {shop:"青屿生活",site:"US",asin:"B0DEMO0004",msku:"PACK-NAVY",units_30d:34,price:39.99},
+].map(row=>({...row,fetched_at:new Date().toISOString()}));
+let inventory:ShopProduct[]=[];
+if(mode==="shop"){
+  Object.assign(channels[2],{enabled:true,builtin:true,today:1});
+  inventory=products.slice();
+}
+if(mode==="off")catalog.enabled=false;
 export function memberViews() {
   if (new URLSearchParams(location.search).get("gw") === "on") {
     channels[0]={...channels[0],enabled:true,node:"n1",on_demand:true};
@@ -43,6 +58,18 @@ export function memberViews() {
     .map(c=>({id:c.source,name:c.label+(c.on_demand?" · 按需":" · 仅读库"),on_demand:c.on_demand}));
 }
 export function mockGateway(full: string, body: any, params: any, method:string) {
+  if(full.endsWith("/lingxing-products")){
+    const account=channels[2];
+    if(method==="post"){
+      w.__shopReads=[...(w.__shopReads||[]),body];
+      if(!body.approved||body.revision!==revision)throw new Error("请确认授权");
+      if(w.__shopFail)throw new Error("本页没有可核对的商品，请查单品");
+      account.today++;
+      inventory=products.slice();
+    }
+    return {account:{...account,rev:revision},rows:account.enabled&&catalog.enabled?[...inventory]:[],
+      enabled:catalog.enabled,api_ready:!(fresh||mode==="off"||mode==="shop"),days:1,sites:["US","CA","JP"],imported:products.length,skipped:0};
+  }
   if(full.endsWith("/oauth/start"))return {authorize_url:"about:blank"};
   if(full.endsWith("/helium10")&&!full.includes("/members/")){
     catalog.sources.push({id:"helium10",name:"Helium 10",capabilities:["monthly_sales","search_volume","product_detail"]});
@@ -71,13 +98,14 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     if(body.action==="approve" && body.approved){
       Object.assign(channel,{enabled:true,builtin:true,cap:body.cap,node:"workbench-browser",on_demand:body.on_demand,reason:""});
     }
-    return {id:"sample",native:true,ready:body.action==="view",domain:"example.test"};
+    return {revision,id:"sample",native:true,ready:body.action==="view",domain:"example.test"};
   }
   if (full.startsWith("/data-sources/members")) {
     const channel = channels.find(c=>decodeURIComponent(full).endsWith("/"+c.source));
     if (channel && (!body.enabled || body.approved)) {
       Object.assign(channel,body,{reason:""});
       catalog.recent=catalog.recent.filter(r=>r.source!==channel.source);
+      if (channel.source==="web:lingxing")inventory=[];
       cache.clear();
     }
     return {channels:channels.map(c=>({...c})),bridge,
@@ -107,6 +135,7 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     c.key==="home_asin_pulse"?{asin:params.asin,title:"Travel Bag",est_sales:1234}:
     c.key==="home_keyword_pulse"?{keyword:params.keyword,detail:{searchVolume:7654},trend:null}:
     c.kind==="asin"?{asin:params.asin,monthly_sales:1234}:{keyword:params.keyword,search_volume:7654};
+  if(source==="web:lingxing" && !cached)inventory.unshift({...data,site:params.site,fetched_at:stamp} as ShopProduct);
   return {source, source_name:name, channel:"snapshot", site:params.site,query:params[c.kind],capability:c.key,
     definition:c.definition, ttl_days:c.days, fetched_at:stamp,cached, persisted:true, coalesced:false, warnings:[],data};
 }

@@ -1,12 +1,14 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
-import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
 import AlertStrip from "./home/AlertStrip";
 import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
+import { shopProducts, type ShopProducts } from "../../api/dataSources";
+import StoreSource, { preferredStoreSource } from "./home/StoreSource";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
@@ -54,6 +56,7 @@ const LingXingAudit = lazyRetry(() => import("./LingXingAudit"));
 // 「配置」页和系统配置里的「领星」连接卡是同一个组件：凭据只有一处表单。
 const LingxingPanel = lazyRetry(() => import("./settings/LingxingPanel"));
 const ProfitBoard = lazyRetry(() => import("./home/ProfitBoard"));
+const StoreProducts = lazyRetry(() => import("./home/StoreProducts"));
 const InventoryBoard = lazyRetry(() => import("./home/InventoryBoard"));
 
 const STORAGE_MKT = "ivyea-ops-pulse-marketplace";
@@ -179,7 +182,7 @@ function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSe
         <Select<string> icon="store" value={storeSid} onChange={setStoreSid}
           options={groupedStoreOptions(sellers, (x) => String(x.sid))} />
       )}
-      <Link className="dsx-btn" to="/warehouse?type=lingxing_item" title="在本机数据仓只查一个店铺的 ASIN">查店铺商品</Link>
+      <StoreSource />
       <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>
     </div>
   );
@@ -321,11 +324,27 @@ export function Store() {
   const redirect = useWrongSideRedirect("ops");
   if (role !== "admin") return <Navigate to="/dashboard" replace />;
   if (redirect) return <Navigate to={redirect} replace />;
-  return (
-    <ToastProvider>
-      <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>
-    </ToastProvider>
-  );
+  return <ToastProvider><StoreLanding /></ToastProvider>;
+}
+
+// 默认沿用已启用的 API。未配置时直接显示网页登录，不启动 API 探测、店铺列表和后台轮询。
+function StoreLanding() {
+  const [params] = useSearchParams();
+  const source = preferredStoreSource(params);
+  const [local, setLocal] = useState<ShopProducts | null>();
+  useEffect(() => {
+    if (source) { setLocal(undefined); return; }
+    let active = true;
+    shopProducts().then(v => { if (active) setLocal(v); }, () => { if (active) setLocal(null); });
+    return () => { active = false; };
+  }, [source]);
+  if (!source && local === undefined) return <PanelFallback what="店铺账号" />;
+  if (source === "api" || (!source && local?.api_ready)) {
+    return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
+  }
+  return <Suspense fallback={<PanelFallback what="店铺商品" />}>
+    <StoreProducts initial={source ? undefined : local || undefined} />
+  </Suspense>;
 }
 
 function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {

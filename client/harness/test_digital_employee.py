@@ -718,12 +718,115 @@ def test_warehouse_user_tutorial(page):
 
 @pytest.mark.parametrize("width",[390,1440])
 def test_warehouse_store_entry(page,width):
-    page.goto("/store",width,"&tab=inventory")
-    page.wait("document.querySelector('a[href*=warehouse][href*=lingxing_item]')")
+    page.goto("/store",width,"&tab=inventory&source=api")
+    page.wait("document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.stp-login')")
     page.click("a[href*=warehouse][href*=lingxing_item]")
+    page.wait("document.querySelector('[data-account=\"web:lingxing\"]')")
+    page.click('[data-account="web:lingxing"] .gw-signin')
+    page.click(".gw-approve")
     page.wait("document.querySelector('.gw-cap')?.value==='lingxing_item'")
-    assert page.js("!window.__gateway")
+    assert page.js("!window.__gateway && !window.__shopReads")
     page.capture("lx-entry-"+str(width),".gw-panel")
+    page.click('.gw-query a[href*="source=web"]')
+    page.wait("document.querySelector('.stp-read')")
+    assert page.js("!window.__shopReads && !document.querySelector('.stp-login')")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width,theme",[(1440,"zhumo-light"),(390,"quiet-dark"),(320,"ivy-light")])
+def test_store_local_login_and_inventory(page,width,theme):
+    page.goto("/store",width,"&gw=new&slowOps=1",theme=theme)
+    page.wait("document.querySelector('.stp-login')")
+    assert page.js("!window.__storeApis && !window.__shopReads && !window.__logins")
+    page.click(".stp-login")
+    page.wait("document.querySelector('.gw-approve')?.innerText.includes('并读取')")
+    assert page.js("!window.__shopReads")
+    page.click(".gw-approve")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("!window.__storeApis && window.__shopReads.length===1 && __shopReads[0].approved")
+    assert page.js("document.documentElement.dataset.theme")==theme
+    page.capture("store-local-"+str(width),".stp-page")
+    page.click('[data-stock="low"]')
+    page.wait("document.querySelectorAll('li.stp-grid').length===1")
+    assert page.js("document.querySelector('li.stp-grid').innerText.includes('8 天')")
+    page.click('[data-stock="unknown"]')
+    assert page.js("document.querySelector('li.stp-grid').innerText.includes('PACK-NAVY')")
+    page.click('[data-stock="all"]')
+    enter(page,".stp-site","CA")
+    page.wait("document.querySelectorAll('li.stp-grid').length===2")
+    enter(page,".stp-filters input","BAG-SAND")
+    assert page.js("document.querySelector('li.stp-grid').innerText.includes('CAD 42.99')")
+    assert page.js("!window.__gateway && !window.__storeApis && window.__shopReads.length===1")
+    page.click(".stp-source button:last-child")
+    page.wait("window.__storeApis?.includes('/lingxing/status')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("window.__shopReads.length===1 && localStorage.getItem('ivyea-ops-store-source')==='web'")
+    page.click('.stp-foot a')
+    page.wait("document.querySelector('[data-account=\"web:lingxing\"] .gw-disable')")
+    page.click('[data-account="web:lingxing"] .gw-disable')
+    page.click(".confirm-card .confirm-ok-danger")
+    page.wait("!document.querySelector('[data-account=\"web:lingxing\"] .gw-disable')")
+    page.js("history.back()")
+    page.wait("document.querySelector('.stp-login')")
+    assert page.js("!document.querySelector('.stp-grid') && __shopReads.length===1")
+    assert not page.errors,page.errors
+
+
+def test_store_existing_and_single(page):
+    page.goto("/store",390,"&gw=shop&source=web")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("!window.__logins && !window.__shopReads && !window.__storeApis")
+    page.js("window.__shopFail=true")
+    page.click(".stp-read")
+    page.wait("document.querySelector('.stp-error') && document.querySelector('.stp-single')")
+    assert page.js("document.querySelectorAll('li.stp-grid').length===5")
+    enter(page,".stp-single label:first-child input","Demo")
+    enter(page,".stp-single label:last-of-type input","https://www.amazon.com/dp/B0TEST0001")
+    page.click(".stp-single button[type=submit]")
+    page.wait("window.__gateway?.source==='web:lingxing' && document.querySelector('.stp-grid')?.parentElement.innerText.includes('B0TEST0001')")
+    assert page.js("window.__gateway.shop==='Demo' && __gateway.revision && !window.__storeApis && window.__shopReads.length===1")
+    assert page.js("document.querySelectorAll('li.stp-grid').length===1")
+    page.click(".stp-clear")
+    page.wait("document.querySelectorAll('li.stp-grid').length===6")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width,height",[(1440,838),(1280,650)])
+def test_employee_side_bottom(page,width,height):
+    page.goto("/bots",width,"&tab=employees",theme="zhumo-light",height=height)
+    page.wait("document.querySelector('.bw-add-persona')")
+    time.sleep(.45)
+    page.call("Input.dispatchMouseEvent",type="mouseWheel",x=width-170,y=390,deltaX=0,deltaY=2200)
+    page.wait("""(()=>{let el=document.querySelector('.bx-home-side .dsx-card-bd');
+      return el.scrollTop>0 && el.scrollTop+el.clientHeight>=el.scrollHeight-2})()""")
+    assert page.js("""(()=>{let b=document.querySelector('.bw-add-persona'),r=b.getBoundingClientRect();
+      return document.querySelector('.content').scrollTop===0 && r.bottom<innerHeight &&
+        b.contains(document.elementFromPoint(r.right-10,r.bottom-10))})()""")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width", [390,1440])
+def test_discussion_minutes(page,width):
+    page.goto("/bots",width,"&tab=discuss",theme="zhumo-light")
+    page.wait("document.querySelector('.bxe-disc-row')")
+    page.js(r"""(()=>{const d=window.__botsExtras.discussions[0]; d.rounds=2;
+      d.entries=[...d.entries,...d.entries.map(e=>({...e,round:2}))];d.summary.goal='';
+      d.entries[0].text="**先核算成本。**\n\n| 方案 | 金额 |\n| --- | --- |\n| 甲 | 100 |\n| 乙 | 200 |";})()""")
+    page.click(".bw-disc-page .dsx-card-hd .bw-disc-link")
+    page.wait("document.querySelectorAll('.bw-disc-reply').length===6")
+    assert page.js("""document.querySelector('.bxe-sum').getBoundingClientRect().top < innerHeight/2 &&
+      document.querySelector('.bw-disc-text strong') && !document.querySelector('.bw-disc-text table')""")
+    page.click(".bw-disc-expand")
+    page.wait("document.querySelector('.bw-disc-text table')")
+    assert page.js("!document.querySelector('.bw-disc').innerText.includes('**') && document.documentElement.scrollWidth<=innerWidth")
+    page.click(".bw-disc-log .dsx-seg button:last-child")
+    page.wait("document.querySelectorAll('.bw-disc-reply').length===3 && !document.querySelector('.bw-disc-text table')")
+    page.click(".bw-disc-task .dsx-btn")
+    page.wait("document.querySelector('.bw-disc-task textarea')")
+    assert page.js("document.querySelector('.bw-disc-task .dsx-btn').disabled")
     assert not page.errors,page.errors
 
 

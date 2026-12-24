@@ -73,18 +73,26 @@ def get(k: str) -> Optional[Tuple[Any, float, int]]:
 
 def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: int = 0, *,
         archive_day: str = "", fetched_at: Optional[float] = None) -> None:
+    put_many([(k, source, tool, args, data)], ttl, cost, archive_day=archive_day, fetched_at=fetched_at)
+
+
+def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None):
+    """一次网页读取可能核对到多个商品。当前值和日观测一起提交，避免只写进半页。"""
     global _writes
-    body = zlib.compress(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8"), 6)
     now = time.time()
     stamp = now if fetched_at is None else fetched_at
+    entries = []
+    for k, source, tool, args, data in rows:
+        body = zlib.compress(json.dumps(data, ensure_ascii=False, default=str).encode("utf-8"), 6)
+        entries.append((k, source, tool, args, body, stamp, int(ttl), int(cost)))
     with _lock:
         conn = _connect()
         try:
-            conn.execute("INSERT OR REPLACE INTO entries (k, source, tool, args, body, fetched_at, ttl, cost) "
-                         "VALUES (?,?,?,?,?,?,?,?)", (k, source, tool, args, body, stamp, int(ttl), int(cost)))
+            conn.executemany("INSERT OR REPLACE INTO entries (k, source, tool, args, body, fetched_at, ttl, cost) "
+                             "VALUES (?,?,?,?,?,?,?,?)", entries)
             if archive_day:
-                conn.execute("INSERT OR REPLACE INTO gateway_history VALUES(?,?,?,?,?,?,?)",
-                             (k,archive_day,source,tool,args,body,stamp))
+                conn.executemany("INSERT OR REPLACE INTO gateway_history VALUES(?,?,?,?,?,?,?)",
+                                 [(r[0], archive_day, *r[1:6]) for r in entries])
             _writes += 1
             if _writes % PRUNE_EVERY == 0:
                 conn.execute("DELETE FROM gateway_history WHERE fetched_at<?", (now-90*86400,))
@@ -157,6 +165,24 @@ def clear(source: Optional[str] = None) -> int:
             return cur.rowcount
         finally:
             conn.close()
+
+def gateway_rows(source, tool, since):
+    """按来源、能力和时间读取缓存。配置版本和内容由消费方核对。"""
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT k, args, body, fetched_at FROM entries WHERE source=? AND tool=? AND fetched_at>? "
+                "ORDER BY fetched_at DESC, k", (source, tool, since)
+            ).fetchall()
+        finally:
+            conn.close()
+    for key, args, body, stamp in rows:
+        try:
+            yield key, json.loads(args), json.loads(zlib.decompress(body)), stamp
+        except (ValueError, TypeError, zlib.error):
+            continue
+
 
 def gateway_index(limit: int = 100) -> list:
     """只读查询的元数据。由网关再按当前配置和权限版本筛选，不解压结果正文。"""

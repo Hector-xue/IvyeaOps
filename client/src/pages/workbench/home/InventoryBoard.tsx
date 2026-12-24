@@ -1,3 +1,4 @@
+import { WARN_KEY, inventoryWarningDays } from "./inventoryPreferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchInventory, type InventoryResult, type InventoryRow, type InventoryStatus } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
@@ -17,7 +18,6 @@ type Filter = "all" | InventoryStatus | "restock";
 
 const STATUS_ZH: Record<InventoryStatus, string> = { out: "断货", low: "快断货", excess: "冗余", ok: "正常" };
 const TARGET_KEY = "ivyea-ops.inventory.target-days";
-const WARN_KEY = "ivyea-ops.inventory.warn-days";
 
 function readInt(key: string, dflt: number): number {
   const v = Number(localStorage.getItem(key));
@@ -33,7 +33,7 @@ export default function InventoryBoard() {
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || "");
   const [showDormant, setShowDormant] = useState(false);
   const [targetDays, setTargetDays] = useState(() => readInt(TARGET_KEY, 60));
-  const [warnDays, setWarnDays] = useState(() => readInt(WARN_KEY, 21));
+  const [warnDays, setWarnDays] = useState(inventoryWarningDays);
   const seq = useRef(0);
 
   // 事件驱动 + 序号防串：参数连改几次时，只认最后一次请求的结果。

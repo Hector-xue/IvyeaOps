@@ -312,6 +312,7 @@ export default function BotsHome() {
     }
   }, [tab]);
   const setTab = (t: HomeTab, team: string[] = []) => {
+    home.current?.closest(".content")?.scrollTo({ top: 0, behavior: "instant" });
     setParticipants(team);
     setParams(t === "work" ? {} : { tab: t }, { replace: true });
   };
@@ -370,7 +371,7 @@ export default function BotsHome() {
           {tab === "discuss" && <DiscussPanel roster={roster || []} participants={participants} />}
         </div>
         <aside ref={side} className="bx-home-side">
-          <Card title="此刻" desc="每家 Bot 正在做什么；点它在做的那一步直接跳过去">
+          <Card title="此刻" desc="点正在进行的任务，查看进度">
             {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : <div className="bx-loading">读取中…</div>}
           </Card>
         </aside>

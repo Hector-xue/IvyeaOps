@@ -6,7 +6,7 @@ import { oauthStart, registerHelium, SOURCE_PRESETS, websiteLogin,
   type LoginEvent, type LoginView, type MemberSource } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
 
-export type Saved = (source:string, active:boolean)=>Promise<void>;
+export type Saved = (source:string, active:boolean, revision?:string)=>Promise<void>;
 
 export function HeliumLogin({onSave}:{onSave:Saved}) {
   const [busy,setBusy]=useState(false);
@@ -107,7 +107,7 @@ function LoginScreen({frame,push}:{frame:LoginView;push:(event:LoginEvent)=>void
   </div>;
 }
 
-export function WarehouseLogin({row,onSave,close}:{row:MemberSource;onSave:Saved;close:()=>void}) {
+export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:boolean;row:MemberSource;onSave:Saved;close:()=>void}) {
   const [frame,setFrame]=useState<LoginView>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -153,8 +153,8 @@ export function WarehouseLogin({row,onSave,close}:{row:MemberSource;onSave:Saved
     if(!frame?.ready||busy)return;
     setBusy(true);
     try {
-      await websiteLogin(row.source,{id:frame.id,action:"approve",cap:+cap,on_demand:demand,approved:true});
-      finished.current=true;await onSave(row.source,true);close();
+      const grant=await websiteLogin(row.source,{id:frame.id,action:"approve",cap:+cap,on_demand:demand,approved:true});
+      finished.current=true;await onSave(row.source,true,grant.revision);close();
     } catch(e){setError(errText(e,"未能保存授权。"));setFrame(undefined);}
     finally {setBusy(false);}
   }
@@ -167,7 +167,7 @@ export function WarehouseLogin({row,onSave,close}:{row:MemberSource;onSave:Saved
       frame.ready ? <>
         <div className="cmx-row"><CheckCircle size={18}/><h3>网站登录成功</h3></div>
         <p>允许工作台管理员用这个账号{store?"查店铺商品和库存":"查商品和关键词"}。登录状态加密保存在工作台，可随时断开。</p>
-        <p className="cmx-sub">缺少记录时才访问网站，每天最多 {cap || "—"} 次，可能消耗会员额度。</p>
+        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行，计 1 次。":store?"仅在你手动查询时访问网站。":"缺少记录时才访问网站。"}每天最多 {cap || "—"} 次，可能消耗会员额度。</p>
         <details><summary>调整使用范围</summary>
           <label>每日上限（1 至 40 次）<input value={cap} maxLength={2} inputMode="numeric" onChange={e=>setCap(e.target.value.replace(/\D/g,""))}/></label>
           {!store && <label className="cmx-checkbox"><input type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
@@ -176,7 +176,7 @@ export function WarehouseLogin({row,onSave,close}:{row:MemberSource;onSave:Saved
         <small>请确认网站允许自动查询，违规可能导致停用。{row.enabled && "更换账号后将隔离旧记录。"}</small>
         <div className="cmx-row"><button type="button" className="dsx-btn" onClick={cancel} disabled={busy}>取消</button>
           <button className="dsx-btn primary gw-approve" type="button" disabled={busy||+cap<1||+cap>40} onClick={()=>void grant()}>
-            {busy?"连接中…":"同意授权"}</button></div>
+            {busy?"连接中…":readListing?"同意授权并读取":"同意授权"}</button></div>
       </> : frame.native ? <p role="status">请在新打开的 {frame.domain} 窗口登录。完成后回到这里确认授权，请先保留登录窗口。</p> :
       <>
         <p><b>{frame.domain}</b> · 输入会经过工作台服务器，请只在信任的工作台上登录。</p>

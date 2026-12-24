@@ -131,7 +131,7 @@ def _check_grant(source, cfg):
 
 
 async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="", cache_only=False,
-                 shop="", workbench=False, count_reuse=True):
+                 shop="", workbench=False, count_reuse=True, revision=None):
     query, site = routing.normalize(name, asin, keyword, site)
     spec = routing.CATALOG[name]
     source = source.lower().strip()
@@ -148,6 +148,9 @@ async def lookup(name, *, asin="", keyword="", site="US", source="auto", actor="
     if workbench and (source not in routing.WEB or not warehouse.enabled()):
         raise ServiceError(409, "请先开启本机数据仓并选择已授权的市场网页")
     configs = providers.registry(source)
+    if revision is not None and (source != routing.LX or configs.get(source, {}).get("rev") != revision
+                                 or not warehouse.enabled()):
+        raise ServiceError(409, "本机数据仓或领星账号已变化，请刷新后再试")
     days = cache.schedule()[name]
     hits, addresses = {}, {}
     for key, cfg in configs.items():

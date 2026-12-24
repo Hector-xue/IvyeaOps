@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.core.errors import ServiceError
 from app.services import report_sources, warehouse
-from app.services.data_gateway import cache, member, providers, routing, service
+from app.services.data_gateway import cache, member, products, providers, routing, service
 from app.services.desk import service as desk, store as queue
 from app.services.warehouse import store
 from app.services.watchlist import asins, keywords
@@ -103,13 +103,14 @@ def test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node(env, 
                         lambda _: {"email": "operator@example.test", "role": "user"})
     client = TestClient(app)
     client.cookies.set(settings.session_cookie_name, "operator-session")
-    for section in ("members", "gateway", "warehouse", "warehouse-files/windows"):
+    for section in ("members", "gateway", "lingxing-products", "warehouse", "warehouse-files/windows"):
         assert client.get("/api/data-sources/" + section).status_code == 403
     path = "/api/data/monthly_sales"
     assert client.get(path, params={"source": "stored", "asin": ASIN}).status_code == 403
     assert client.post(path, json={"source": WEB, "asin": ASIN, "site": "US"}).status_code == 403
     assert client.post("/api/data-sources/shop-bridge", json={"enabled": False}).status_code == 403
     assert client.post("/api/data-sources/members/" + WEB + "/login", json={"action": "start"}).status_code == 403
+    assert client.post("/api/data-sources/lingxing-products", json={}).status_code == 403
     assert client.post("/api/data-sources/helium10").status_code == 403
     assert not queue.list_tasks(limit=1)
 
@@ -464,6 +465,80 @@ ITEM = {"source": LX, "asin": ASIN, "site": "US", "shop": SHOP}
 LX_FIELDS = {"msku": "ABC-101", "units_30d": 12, "fba_available": 0, "price": 3.29}
 
 
+def test_store_visible_grid():
+    row = {"ASIN": ASIN, "店铺": "Demo", "站点": "美国站", "MSKU": "BOX", "近30天销量": "30", "FBA可售": "0"}
+    other = {**row, "站点": "CA"}
+    records = products.items([row, other, {**other, "MSKU": "BOX2"}, {**row, "站点": ""},
+                              {**row, "店铺": "Other", "FBA可售": "--"}, {**row, "Site": "CA"},
+                              {**row, "店铺": "Other2", "MSKU": "a@b"}, {**row, "站点": None}])
+    assert len(records) == 2
+    assert records[0] == {"asin": ASIN, "shop": "Demo", "site": "US", "msku": "BOX",
+                          "units_30d": 30, "fba_available": 0}
+    assert records[1]["shop"] == "Other" and "fba_available" not in records[1]
+
+
+def test_store_consumes_warehouse_and_revocation(http, monkeypatch):
+    path = "/api/data-sources/lingxing-products"
+    calls = []
+    def read(session, check):
+        check()
+        calls.append(session)
+        rows = [{"asin": ASIN, "site": "US", "shop": SHOP, **LX_FIELDS}]
+        rows.extend({**rows[0], "shop": f"Demo{i}"} for i in range(15))
+        return (rows, 2), "updated"
+
+    monkeypatch.setattr(products, "read_listing", read)
+    assert not http.get(path).json()["account"]["enabled"]
+    rev = member.connect_browser(LX, "original", actor="admin", cap=2, on_demand=False, previous="")
+    args = {"revision": rev, "approved": True}
+    assert not http.get(path).json()["rows"]
+    for change in ({"approved": False}, {"approved": "true"}, {"revision": "f"*16}, {"url": "/"}):
+        assert http.post(path, json={**args, **change}).status_code >= 400
+    assert http.post("/api/data/lingxing_item",json={**ITEM,"revision":"f"*16}).status_code == 409
+    assert not calls
+    result = http.post(path, json=args)
+    assert result.status_code == 200, result.text
+    assert result.json()["imported"] == 16 and result.json()["skipped"] == 2
+    assert http.post(path, json=args).status_code == 429
+    loaded = http.get(path)
+    assert "no-store" in loaded.headers["cache-control"]
+    assert "original" not in loaded.text and "updated" not in loaded.text and "actor" not in loaded.text
+    assert loaded.json()["account"]["today"] == 1 and len(loaded.json()["rows"]) == 16
+    item = http.get("/api/data/lingxing_item", params=ITEM).json()
+    assert item["cached"] and item["data"]["msku"] == "ABC-101"
+    with monkeypatch.context() as local:
+        local.setattr(products.time, "time", lambda now=time.time(): now + 86500)
+        assert not products.snapshot()["rows"]
+    monkeypatch.setattr(warehouse, "enabled", lambda: False)
+    assert not http.get(path).json()["rows"] and http.post(path, json=args).status_code == 409
+    monkeypatch.setattr(warehouse, "enabled", lambda: True)
+    member.connect_browser(LX, "other", actor="admin", cap=2, on_demand=False, previous=rev)
+    assert not http.get(path).json()["rows"]
+    assert http.post(path, json=args).status_code == 409
+    member.configure(LX, enabled=False, node="", approved=False, cap=10, actor="admin")
+    assert not http.get(path).json()["rows"]
+    assert calls == ["original"]
+
+
+@pytest.mark.parametrize("failure", ["logout", "revoke", "columns"])
+def test_store_no_result_on_failed_read(http, monkeypatch, failure):
+    def interrupt(session, check):
+        if failure == "columns":
+            raise member.UnavailableGrid(409, "请使用单品查询")
+        if failure == "logout":
+            raise ServiceError(409, "登录失效")
+        member.configure(LX, enabled=False, node="", approved=False, cap=1, actor="admin")
+        return ([{"asin": ASIN, "site":"US", "shop":SHOP, **LX_FIELDS}], 0), "invalidated"
+
+    monkeypatch.setattr(products, "read_listing", interrupt)
+    rev = member.connect_browser(LX, "sample", actor="admin", cap=1, on_demand=False, previous="")
+    with pytest.raises(ServiceError):
+        asyncio.run(products.sync(rev, "admin"))
+    current = products.snapshot()
+    assert not current["rows"] and current["account"]["enabled"] == (failure == "columns")
+    assert not store.get(cache.address(LX, rev, routing.SHOP, ASIN, "US", SHOP)[0])
+
+
 def test_lingxing_shop_website_is_private_and_exact(env, http):
     desk.hello(env.node, {"types": ["member.lingxing"], "member_scopes": ["lingxing:asin:US", "lingxing:keyword:US"]})
     assert desk.nodes()[0]["member_scopes"] == ["lingxing:asin:US"]
@@ -493,6 +568,7 @@ def test_lingxing_shop_website_is_private_and_exact(env, http):
         assert not card["cached"] and card["saved"] == 0 and card["persisted"]
     asyncio.run(run())
     assert http.get(path, params=ITEM).json()["cached"]
+    assert http.get("/api/data-sources/lingxing-products").json()["rows"][0]["msku"] == "ABC-101"
     assert http.get(path, params={**ITEM, "source": "stored"}).json()["source"] == LX
     for field, val in (("shop", "Other"), ("site", "CA"), ("asin", "B0ABC01233")):
         assert http.get(path, params={**ITEM, field: val}).status_code == 404
@@ -701,6 +777,7 @@ def test_builtin_offline_real_browser(source, columns, values, monkeypatch):
 
     launch = site_browser.window
     visits = []
+    show_listing = False
     login = site_browser.LOGIN[source]
     markup = "<table><tr>" + "".join(f"<th>{k}</th>" for k in columns) + "</tr><tr>"
     markup += "".join(f"<td>{v}</td>" for v in values) + "</tr></table>"
@@ -724,6 +801,11 @@ def test_builtin_offline_real_browser(source, columns, values, monkeypatch):
               <button onclick="if(localStorage.session==='example-only' && document.querySelector('input').value
               && document.querySelector('select').value==='CA')document.getElementById('r').innerHTML='""" + markup + """'">查询</button>
               <div id="r"></div>"""
+            if show_listing and path == "/listing":
+                header, cells = markup.split("</tr><tr>")
+                body = ('<div class="el-table"><div class="el-table__header-wrapper">' + header +
+                        '</tr></table></div><div class="el-table__body-wrapper"><table><tr>' + cells +
+                        '</div></div>')
         route.fulfill(content_type="text/html; charset=utf-8", body=body)
 
     @contextmanager
@@ -748,7 +830,8 @@ def test_builtin_offline_real_browser(source, columns, values, monkeypatch):
             time.sleep(.2)
             result = send("view", id=key)
         assert result["ready"] and "image" not in result and not visits
-        assert send("approve", id=key, approved=True)["connected"]
+        approved = send("approve", id=key, approved=True)
+        assert approved["connected"]
     finally:
         if key in signin._active:
             send("cancel", id=key)
@@ -764,5 +847,13 @@ def test_builtin_offline_real_browser(source, columns, values, monkeypatch):
     first = run()
     assert first["data"]["fba_available" if shop else "monthly_sales"] == (0 if shop else 321)
     assert run()["cached"] and len(visits) == 1
+    if shop:
+        assert products.snapshot()["rows"][0]["site"] == "CA"
+        show_listing = True
+        with state.db(True) as c:
+            c.execute("UPDATE permissions SET next=0")
+        data = asyncio.run(products.sync(approved["revision"], "admin"))
+        assert data["imported"] == 1 and not data["skipped"] and data["rows"][0]["fba_available"] == 0
+        assert run()["cached"] and len(visits) == 2
     member.configure(source, enabled=False, node="", approved=False, cap=10, actor="admin")
     assert not service.catalog()["recent"]
