@@ -23,6 +23,7 @@ class AttachmentBody(BaseModel):
 
 
 class MissionBody(BaseModel):
+    reasoning_effort: str = Field(default="adaptive", max_length=16)
     goal: str = Field(min_length=1, max_length=6000)
     auto_start: bool = False
     attachments: List[AttachmentBody] = Field(default_factory=list, max_length=6)
@@ -34,6 +35,7 @@ class MissionBody(BaseModel):
 
 
 class CardBody(BaseModel):
+    reasoning_effort: Optional[str] = Field(default=None, max_length=16)
     title: Optional[str] = Field(default=None, max_length=200)
     goal: Optional[str] = Field(default=None, max_length=6000)
     accept: Optional[List[str]] = Field(default=None, max_length=20)
@@ -193,7 +195,7 @@ async def mission_create(body: MissionBody, info: Dict[str, Any] = Depends(requi
     rb = external.requested_by("console", "任务台对话", id=body.from_session) if body.from_session or body.from_console else None
     return await svc.create(body.goal, info, auto_start=body.auto_start,
                             attachments=[a.model_dump() for a in body.attachments], workspace=body.workspace,
-                            confirm_prompts=body.confirm_prompts, requested_by=rb)
+                            confirm_prompts=body.confirm_prompts, requested_by=rb, reasoning_effort=body.reasoning_effort)
 
 
 @router.get("/missions/{mid}")

@@ -38,7 +38,7 @@ import zhipu from "./logos/zhipu.svg";
 
 const LOGOS: Record<string, string> = {
   // 命令行智能体
-  claude, codex, antigravity, grok, deepseek,
+  claude, codex, antigravity, grok, deepseek, hermes: "/icons/hermes.png",
   // 模型服务商（IvyeaAgent 主脑可选的 provider + 系统配置里的模型槽）
   openai, anthropic,
   "anthropic-oauth": claude,

@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, Notice, Pill, Select, Switch } from "../../components/ds";
+import EffortPicker, { effortLabel } from "../../components/console/EffortPicker";
 import Icon from "../../components/Icon";
 import { MarkdownReport } from "../../lib/reportFormat";
 import { openArtifact } from "../../lib/artifactPreview";
@@ -92,19 +93,22 @@ function Editor({ mission, card, roster, act, onDeleted }: {
   const [assignee, setAssignee] = useState(card.assignee);
   const [write, setWrite] = useState(card.write);
   const [race, setRace] = useState<string[]>(card.race || []);
+  const [effort, setEffort] = useState(card.reasoning_effort || "");
   const [stepOk, setStepOk] = useState(!!card.step_approve);
   useEffect(() => {
     setTitle(card.title); setGoal(card.goal); setAccept(card.accept.join("\n"));
     setDeps(card.deps); setAssignee(card.assignee); setWrite(card.write);
+    setEffort(card.reasoning_effort || "");
     setRace(card.race || []); setStepOk(!!card.step_approve);
   }, [card.id, card.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
   const candidates = roster.filter((b) => (card.program ? b.kind === "program" : b.kind === "agent"));
   const racers = candidates.filter((b) => b.ready && b.enabled);
   const dirty = title !== card.title || goal !== card.goal || accept !== card.accept.join("\n")
     || deps.join() !== card.deps.join() || assignee !== card.assignee || write !== card.write
-    || race.join() !== (card.race || []).join() || stepOk !== !!card.step_approve;
+    || effort !== (card.reasoning_effort || "") || race.join() !== (card.race || []).join() || stepOk !== !!card.step_approve;
   const save = () => act(() => editCard(mission.id, card.id, {
     title, goal, accept: accept.split("\n").map((x) => x.trim()).filter(Boolean), deps, assignee, write,
+    reasoning_effort: card.program ? undefined : effort,
     race: race.length >= 2 ? race : [], step_approve: stepOk,
   }));
   // 按「跑着时」的能力判（要实现 chat()），不按名册里声明的 caps：声明了但接不进来的那家，说「支持」就是骗人
@@ -135,6 +139,9 @@ function Editor({ mission, card, roster, act, onDeleted }: {
             ))}
           </div>
         </div>
+      )}
+      {!card.program && (
+        <div><EffortPicker inherit={mission.reasoning_effort || "default"} value={effort} onChange={setEffort}/></div>
       )}
       {!card.program && (
         <label className="bx-field bx-inline"><Switch checked={write} onChange={setWrite} />
@@ -232,6 +239,7 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
           {(card.cost_usd > 0 || card.cost_cny > 0) && <span>{card.cost_usd > 0 ? `$${card.cost_usd.toFixed(2)}` : ""}{card.cost_cny > 0 ? ` ¥${card.cost_cny.toFixed(2)}` : ""}</span>}
           {deps.length > 0 && !card.integrator && <span>等：{deps.map((d) => d.title).join("、")}</span>}
           {(card.race?.length || 0) >= 2 && <span>同时做：{card.race!.map(label).join("、")}</span>}
+          {!card.program && <span>推理 · {effortLabel(card.reasoning_effort || mission.reasoning_effort || "default")}</span>}
           {!card.program && card.goal_mode !== false && <span>目标模式 · 独立验收</span>}
           {card.step_approve && <span>逐步审批</span>}
           {code && <span className="bx-muted" title="飞书里用 /bot 回 编号 … 处理这张卡">编号 {code}</span>}

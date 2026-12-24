@@ -51,7 +51,9 @@
 .gw-query input, .gw-query select, .gw-panel :is(button,summary) { scroll-margin-block: 90px; }
 .gw-preference { padding-top: 9px; border-top: 1px solid var(--x-line); }
 .gw-preference b { color: var(--x-brand); }
-.gw-page .gw-panel { margin-top: 2px; }
+.gw-page { min-width: 0; padding-bottom: 24px; }
+.gw-page .gw-panel { max-width: 1040px; margin: 0 auto; }
+.gw-page .dsx-tab:disabled { cursor: wait; opacity: .65; }
 .gw-panel .gw-result { scroll-margin-bottom: 88px; }
 @container (max-width: 530px) {
   .gw-panel .gw-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -76,22 +78,15 @@
   .gw-panel .gw-tab svg, .gw-panel .gw-query-title .gw-text span { display: none; }
 }
 @media (max-width: 900px) {
+  .content .gw-page .dsx-head { position: sticky; top: calc(-1 * var(--cpt)); background: var(--x-canvas); }
   .gw-page .dsx-head-row { justify-content: space-between; column-gap: 8px; }
   .gw-page .dsx-head-main { flex-basis: auto; }
   .gw-page .dsx-head .gw-reload { --dsx-btn-min-height: 44px; min-height: var(--dsx-btn-min-height); }
 }
 @media (max-width: 600px) {
-  /* 独立页的外层已有页面边距。嵌在系统配置中的面板保持原间距。 */
-  :root .content .hs-page.gw-page { padding-inline: 0; padding-top: 0; gap: 8px; }
   .gw-page .gw-panel { gap: 9px; }
-}
-/* 短屏上把四个入口排成一行，给查询按钮和右下角的悬浮球各留位置。 */
-@media (max-width: 600px) and (max-height: 710px) {
-  @container (min-width: 258px) {
-    .gw-page .gw-panel .gw-tabs { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 2px; }
-    .gw-page .gw-panel .gw-tab { padding: 3px 0; font-size: 13px; }
-    .gw-page .gw-panel .gw-tab svg { display: none; }
-  }
+  .content .gw-page .dsx-head .dsx-tabs { gap: 2px !important; justify-content: space-between; }
+  .content .gw-page .dsx-head .dsx-tabs .dsx-tab { padding-inline: clamp(2px, 1.6vw, 9px) !important; font-size: 13px !important; }
 }
 @media (max-width: 600px) and (max-height: 635px) {
   .gw-page .gw-panel .gw-actions { padding-right: 44px; }

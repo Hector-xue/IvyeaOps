@@ -52,7 +52,8 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
       if (next!=="query") setResult(undefined);
       setTab(next);
     }
-    if (head.current && head.current.getBoundingClientRect().top < 40)
+    if (standalone) head.current?.closest(".content")?.scrollTo({top:0});
+    else if (head.current && head.current.getBoundingClientRect().top < 40)
       head.current.scrollIntoView({block:"start"});
   }
   function connect() {
@@ -101,7 +102,9 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
   const reload=<button className="dsx-btn sm cmx-refresh gw-reload" type="button" disabled={busy}
     onClick={()=>{reset(form);refreshRecords(n=>n+1);void load();void loadCustomDataSources(true);}}><RefreshCw size={14}/>刷新</button>;
   return <>
-    {standalone && <PageHeader title="本机数据仓"
+    {standalone && <PageHeader<Section> title="本机数据仓"
+      tabs={sections.map(([key,label])=>({key,label,disabled:busy,className:"gw-tab-"+key}))}
+      tab={tab} onTab={id=>id==="connect" ? connect() : go(id)}
       meta={<MetaItem tone={config?.enabled?"good":"idle"}>{status}</MetaItem>} actions={reload}/>}
     <div className="cmx gw-panel" ref={head}>
     {!standalone && <div className="cmx-row gw-head">
@@ -109,10 +112,10 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
       <span className="cmx-sub">先读本地记录，缺数据时按你的选择取数</span>
       {reload}
     </div>}
-    <nav className="gw-tabs" aria-label="本机数据仓">
+    {!standalone && <nav className="gw-tabs" aria-label="本机数据仓">
       {sections.map(([id,label,Symbol])=><button key={id} type="button" disabled={busy} aria-pressed={tab===id}
         className={"gw-tab gw-tab-"+id} onClick={()=>id==="connect" ? connect() : go(id)}><Symbol size={16}/>{label}</button>)}
-    </nav>
+    </nav>}
     {notice && <div className="gw-hint" role="status">{notice}</div>}
     {loadError && <div className="cmx-error" role="alert">{loadError}</div>}
     {tab==="help"?<WarehouseHelp files={state?.downloads} onConnect={connect} onQuery={()=>go("query")}/>:

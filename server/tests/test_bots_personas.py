@@ -277,7 +277,7 @@ class Solo:
         self.plan = {"title": "椅子文案", "note": "分工", "bots": [{"name": "调研员", "role": "取数"}],
                      "cards": [{"key": "c1", "title": "取数", "bot": "new:调研员", "accept": ["有月销"]}]}
 
-    async def generate(self, bot, system, prompt, timeout=0):
+    async def generate(self, bot, system, prompt, timeout=0, **kwargs):
         if "拆成任务白板" in system:
             return json.dumps(self.plan, ensure_ascii=False)
         if "验收员" in system:
@@ -443,7 +443,7 @@ def test_review_unparsable_keeps_what_it_said(solo):
     solo.plan = {"title": "椅子", "cards": [{"key": "c1", "title": "取数", "bot": "ivyea", "accept": ["有月销"]}]}
     plain = solo.generate
 
-    async def chatty(bot, system, prompt, timeout=0):
+    async def chatty(bot, system, prompt, timeout=0, **kwargs):
         if "验收员" in system:
             return "我看了一下，整体没问题，可以通过。"
         return await plain(bot, system, prompt, timeout)

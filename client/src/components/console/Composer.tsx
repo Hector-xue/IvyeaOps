@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEv
 import { fmtClock } from "../../api/media";
 import Icon from "../Icon";
 import ChipMenu from "./ChipMenu";
+import EffortPicker from "./EffortPicker";
 import {
   APPROVAL_MODES,
   APPROVAL_INFO,
@@ -109,6 +110,7 @@ export default function Composer({
   modelLockedHint,
   modelValue = "",
   onModelChange,
+  tuning,
   modelSwitchable = false,
   onModelSettings,
   onModelDefault,
@@ -181,6 +183,10 @@ export default function Composer({
   modelValue?: string;
   onModelChange?: (id: string) => void;
   modelSwitchable?: boolean;
+  tuning?: {
+    externalModels: string[]; known: boolean; levels: string[]; defaultEffort?: string;
+    effort: string; setEffort: (v: string) => void; botEffort: string; setBotEffort: (v: string) => void;
+  };
   onModelSettings: () => void;
   /** 把选中的模型写成全局默认。不给就不显示那个按钮。 */
   onModelDefault?: (id: string) => Promise<void>;
@@ -679,7 +685,14 @@ export default function Composer({
             aria-label="交给 Bot" title="交给 Bot（/bot）。发送后创建工作单">
             <Icon name="bots" size={15}/><span>交给 Bot</span>
           </button>}
-          {!botMode && <ModelPicker
+          {!botMode && !!tuning?.externalModels.length && <span className="mp-wrap">
+            <ChipMenu className={"cc-chip-model" + (modelValue ? " mp-overridden" : "")}
+              title="本次对话的模型" icon="model" value={modelValue} label={modelValue || modelLabel || "默认模型"}
+              options={[{ value:"", label:"跟随默认", sub:modelLabel },
+                ...tuning.externalModels.map(id=>({value:id, label:id}))]}
+              onChange={id=>onModelChange?.(id)} openSignal={modelOpen} />
+          </span>}
+          {!botMode && !tuning?.externalModels.length && <ModelPicker
             currentLabel={modelLabel}
             value={modelValue}
             onChange={(id) => onModelChange?.(id)}
@@ -689,6 +702,10 @@ export default function Composer({
             onSetDefault={onModelDefault}
             openSignal={modelOpen}
           />}
+          {tuning && (botMode
+            ? <EffortPicker value={tuning.botEffort} onChange={tuning.setBotEffort} />
+            : tuning.known && <EffortPicker value={tuning.effort} onChange={tuning.setEffort}
+                levels={tuning.levels} defaultEffort={tuning.defaultEffort} />)}
           {busy && onStop && (
             /*
              * 停止**不再是主键**（跑着的时候主键是"追加发送"），但它现在是**真的

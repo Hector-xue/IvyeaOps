@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import AsyncIterator, Optional
 
-from . import catalog, locate, ops_port
+from . import catalog, locate, ops_port, tuning
 from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
@@ -92,6 +92,10 @@ class HermesBackend:
     id = "hermes"
     label = catalog.label("hermes")
 
+    def tuning(self, selected: str = "", *, task: bool = False) -> tuning.Options:
+        levels = tuning.cli_levels(self.id, "--reasoning", (*tuning.BASIC, "xhigh", "max", "ultra"))
+        return tuning.Options(levels, _model() or next(iter(configured_models()), ""))
+
     def capabilities(self) -> Capabilities:
         return _CAPS
 
@@ -142,7 +146,7 @@ class HermesBackend:
         from .context import with_knowledge
         prompt = _with_system(req.system or "你是文本生成引擎，直接输出成品。", await with_knowledge(req))
         with tempfile.TemporaryDirectory(prefix="ivyea-hermes-") as cwd:
-            yield await self._run(prompt, cwd=cwd, timeout=req.timeout, extra=[])
+            yield await self._run(prompt, cwd=cwd, timeout=req.timeout, extra=tuning.effort_args(req, "--reasoning"))
 
     async def see(self, req: VisionRequest, observed: Optional[dict] = None) -> AsyncIterator[str]:
         raise AgentError("hermes", "Hermes 的一次性模式不能看图", kind="unavailable")
@@ -157,7 +161,7 @@ class HermesBackend:
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
             text = await self._run(_with_system(ops_port.guide(req.system, skill=req.skill), req.prompt), cwd=cwd,
-                                   timeout=req.timeout, extra=["--yolo"])
+                                   timeout=req.timeout, extra=["--yolo", *tuning.effort_args(req, "--reasoning")])
         finally:
             if own is not None:
                 own.cleanup()

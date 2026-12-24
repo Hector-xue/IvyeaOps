@@ -44,6 +44,8 @@ export const LEGACY_ASSISTANT_KEY = "ivyea-ops-assistant-sessions";
 export const LEGACY_IMPORTED_KEY = "ivyea-ops-assistant-imported-v1";
 
 export type Turn = {
+  reasoningEffort?: string;
+  runModel?: string;
   id: string;
   role: "user" | "assistant";
   text: string;

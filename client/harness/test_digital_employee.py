@@ -321,6 +321,54 @@ def test_console_handoff(page, width):
     page.click(".cc-composer .cc-send")
     page.wait("location.pathname.startsWith('/bots/m')")
     assert page.js("window.__mission.goal==='先调研美国站背包，然后做三张表格' && window.__mission.auto_start && window.__mission.from_console")
+    assert page.js("window.__mission.reasoning_effort==='adaptive'")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_console_model_and_effort(page, width):
+    page.goto("/console", width, "&ga=codex&slowModel=1", theme="zhumo-light")
+    page.wait("document.querySelector('button.cc-effort')")
+    page.capture("effort-"+str(width), ".cc-composer")
+    for selector, text in [(".cc-chip-model", "demo-fixed"), (".cc-chip-model", "demo-fast"), (".cc-effort", "中 · medium")]:
+        page.click(selector)
+        rows = "[...document.querySelectorAll('.pop-row')].filter(b=>b.offsetWidth && b.innerText.includes('" + text + "'))"
+        page.wait(rows + ".length===1")
+        if selector == ".cc-effort":
+            assert not page.js("[...document.querySelectorAll('.pop-row')].some(b=>b.innerText.includes('high'))")
+        page.js(rows + "[0].click()")
+        if text == "demo-fixed":
+            page.wait("document.querySelector('.cc-effort.is-fixed') && !document.querySelector('button.cc-effort')")
+    enter(page, ".cc-composer textarea", "翻译这段文字")
+    page.click(".cc-composer .cc-send")
+    page.wait("window.__lastChatBody?.reasoning_effort==='medium' && window.__lastChatBody?.model==='demo-fast'")
+    page.wait("document.querySelector('.cc-turn-tuning')?.innerText.includes('medium')")
+    assert not page.errors, page.errors
+
+
+def test_bot_logo_and_manual_effort(page):
+    page.goto("/bots", 1280, theme="zhumo-light")
+    page.wait("document.querySelector('.bw-mark img[src*=hermes]')?.naturalWidth > 0")
+    page.wait("document.querySelector('.bx-composer-foot .cc-effort')?.innerText.includes('自动')")
+    page.click(".bx-composer-foot .cc-effort")
+    page.wait("document.querySelector('.pop-row')")
+    page.js("[...document.querySelectorAll('.pop-row')].find(b=>b.innerText.includes('高 · high')).click()")
+    enter(page, ".bx-composer textarea", "排查数据变化的原因")
+    page.click(".bx-composer-foot button:last-child")
+    page.wait("window.__mission?.reasoning_effort==='high'")
+    page.wait("document.querySelectorAll('.bw-turns .bw-turn').length >= 3 || document.body.innerText.includes('找浪费的词')")
+    page.js("[...document.querySelectorAll('.dsx-tab')].find(b=>b.innerText.includes('白板')).click()")
+    page.wait("document.querySelectorAll('.bx-tile').length>=3")
+    page.js("[...document.querySelectorAll('.bx-tile')].find(b=>b.innerText.includes('拉上周广告')).click()")
+    page.wait("document.querySelector('.bx-edit')")
+    assert not page.js("!!document.querySelector('.bx-edit .cc-effort')")
+    page.js("[...document.querySelectorAll('.bx-tile')].find(b=>b.innerText.includes('找浪费')).click()")
+    page.wait("document.querySelector('.bx-facts')?.innerText.includes('推理 · 高')")
+    page.click(".bx-edit .cc-effort")
+    page.wait("document.querySelector('.pop-row')")
+    page.js("[...document.querySelectorAll('.pop-row')].find(b=>b.innerText.includes('中 · medium')).click()")
+    page.click(".bx-edit-acts button:first-child")
+    page.wait("document.querySelector('.bx-facts')?.innerText.includes('推理 · 中')")
     assert not page.errors, page.errors
 
 
@@ -525,6 +573,26 @@ def test_warehouse_page(page,width):
     assert not page.errors,page.errors
 
 
+@pytest.mark.parametrize("width,theme", [(320, "zhumo-light"), (390, "ivy-white"), (1440, "zhumo-light"), (1440, "ivy-white")])
+def test_warehouse_fixed_navigation(page, width, theme):
+    page.goto("/warehouse%3Ftab%3Dhelp", width, theme=theme, height=640)
+    page.wait("document.querySelector('.gw-page .dsx-tabs .gw-tab-help[aria-selected=true]')")
+    page.js("document.fonts.ready.then(()=>true)")
+    time.sleep(.4)
+    rects = "[...document.querySelectorAll('.gw-page .dsx-head,.gw-page .dsx-tabs,.gw-reload')].map(e=>e.getBoundingClientRect().top)"
+    before = page.js(rects)
+    assert len(before) == 3 and min(before) >= 0
+    assert page.js("document.querySelector('.gw-page .dsx-tabs').scrollWidth <= document.querySelector('.gw-page .dsx-tabs').clientWidth + 1")
+    for pos in (24, 240, 9999):
+        page.js(f"document.querySelector('.content').scrollTop={pos}")
+        page.wait("document.querySelector('.content').scrollTop>0")
+        time.sleep(.2)
+        assert page.js(rects) == pytest.approx(before, abs=1)
+    page.click(".gw-tab-connect")
+    page.wait("document.querySelector('.gw-node') && document.querySelector('.content').scrollTop === 0")
+    assert not page.errors, page.errors
+
+
 @pytest.mark.parametrize("width,height", [(320,568), (360,640), (390,844), (820,960), (1440,900)])
 def test_zhumo_warehouse_first_screen(page, width, height):
     page.goto("/warehouse", width, theme="zhumo-light", height=height)
@@ -539,7 +607,8 @@ def test_zhumo_warehouse_first_screen(page, width, height):
       const tab=document.querySelector('.gw-tab-query'),other=document.querySelector('.gw-tab-connect');
       return document.documentElement.scrollWidth<=innerWidth && r.bottom<=innerHeight && r.top>=0
         && [r.left+16,r.left+r.width/2,r.right-16].every(x=>document.elementFromPoint(x,r.top+r.height/2)?.closest('button')===b)
-        && getComputedStyle(tab).backgroundColor!==getComputedStyle(other).backgroundColor
+        && tab.getAttribute('aria-selected')==='true' && other.getAttribute('aria-selected')==='false'
+        && getComputedStyle(tab).color!==getComputedStyle(other).color
         && document.querySelector('.gw-source').value==='stored' && !document.querySelector('.gw-fetch')
         && (!window.__gateway)})()""")
     if width < 600:

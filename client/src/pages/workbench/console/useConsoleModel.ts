@@ -6,11 +6,11 @@
  * 现在：
  *   - 显示谁由后端判定（/ivyea-agent/console/agent：会话在哪家就是哪家，新开的看全局）；
  *   - 换会话、或系统配置里改了智能体/模型（lib/agentEvents 广播）就重读；
- *   - 那一家不说任务台原生协议 → 模型位只读，点它去「系统配置 → 智能体」。
+ *   - 外部引擎只展示后端提供的本机模型和档位，和原生主脑选择分开。
  * 开跑事件（start）带回的模型名照样用 setModel 覆盖 —— 那是这一轮真用上的。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getConsoleAgent } from "../../../api/globalAgent";
+import { getConsoleAgent, type ConsoleAgent } from "../../../api/globalAgent";
 import { ivyeaAgentStatus } from "../../../api/ivyeaAgentAdmin";
 import { onAgentChanged } from "../../../lib/agentEvents";
 import { atLeast } from "../consoleModel";
@@ -20,6 +20,7 @@ export type ModelLock = { hint: string; section?: string };
 const OLD_VERSION_LOCK: ModelLock = { hint: "当前 IvyeaAgent 版本不支持按会话切换" };
 
 export function useConsoleModel(sessionId: string) {
+  const [source, setSource] = useState<{ sid: string; brief: ConsoleAgent }>();
   const [model, setModel] = useState("");
   /** agent 认不认 payload.model（≥ v1.15.4）。老版本会忽略它 —— 那就别给假开关。 */
   const [modelSwitchable, setModelSwitchable] = useState(false);
@@ -35,20 +36,28 @@ export function useConsoleModel(sessionId: string) {
 
   const load = useCallback(async (sid: string) => {
     const mine = ++seq.current;
-    const [brief, status] = await Promise.allSettled([getConsoleAgent(sid), ivyeaAgentStatus()]);
+    const b = await getConsoleAgent(sid).catch(() => null);
     if (mine !== seq.current) return;
-    const health: any = status.status === "fulfilled" ? (status.value?.health as any) || {} : {};
+    // 外部会话由工作台直接读附件，不必等待另一家服务的健康检查。
+    const status = b?.per_turn_model ? await ivyeaAgentStatus().catch(() => null) : null;
+    if (mine !== seq.current) return;
+    const health = status?.health || {};
     const ver = String(health.version || "");
-    setAgentTakesAttachments(atLeast(ver, "1.15.3"));
-    const b = brief.status === "fulfilled" ? brief.value : null;
-    if (b && !b.per_turn_model) {
+    setAgentTakesAttachments(b?.per_turn_model === false || atLeast(ver, "1.15.3"));
+    setSource(b ? { sid, brief: b } : undefined);
+    if (!b || (b.per_turn_model && !status)) {
+      setModelSwitchable(false);
+      setModel(b?.chip || "");
+      setModelLock({hint:"暂时读不到当前智能体的模型列表"});
+      return;
+    }
+    if (!b.per_turn_model) {
       setModel(b.chip || b.label);
       setModelSwitchable(false);
       setModelLock({ hint: `这条由 ${b.display} 来跑，它用哪个模型在「系统配置 → 全局智能体 → 各家用哪个模型」里指定`, section: "agents" });
       return;
     }
     // 说原生协议的那家：显示它的主脑；≥ v1.15.4 认 payload.model，那枚 chip 才是真的选择器。
-    if (status.status !== "fulfilled") return;
     const m = health.model || {};
     setModel(String(m.model || m.label || ""));
     setModelSwitchable(atLeast(ver, "1.15.4"));
@@ -58,5 +67,6 @@ export function useConsoleModel(sessionId: string) {
   useEffect(() => { void load(sessionId); }, [load, sessionId]);
   useEffect(() => onAgentChanged(() => void load(sessionId)), [load, sessionId]);
 
-  return { model, setModel, modelSwitchable, agentTakesAttachments, modelLock };
+  const brief = source?.sid === sessionId ? source.brief : undefined;
+  return { model, setModel, brief, modelSwitchable: !!brief && modelSwitchable, agentTakesAttachments, modelLock };
 }

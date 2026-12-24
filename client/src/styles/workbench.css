@@ -3756,6 +3756,36 @@ button.af-line:hover{background:var(--bg2)}
 .cc-bar{display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:nowrap}
 .cc-bar-left{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;overflow:hidden}
 .cc-bar-right{display:flex;align-items:center;gap:8px;flex:0 0 auto;margin-left:auto}
+.cc-effort.cc-chip{flex:none;white-space:nowrap;border-color:var(--x-line);color:var(--x-ink-2);font-size:13px}
+.cc-effort.cc-chip.is-picked{color:var(--x-brand);background:var(--x-wash)}
+.cc-effort.is-fixed{cursor:help;color:var(--x-ink-3)}
+.cc-turn-tuning{font-size:12px;color:var(--x-ink-3);margin-bottom:6px;overflow-wrap:anywhere}
+.cc-bar:has(.cc-effort){container:turnbar / inline-size;flex-wrap:wrap}
+.cc-bar:has(.cc-effort) .mp-wrap{min-width:0;flex:0 1 auto}
+@container turnbar (max-width: 800px) {
+  .cc-bar .cc-bar-right{gap:4px;min-width:0;flex:0 1 auto}
+  .cc-bar .cc-bar-left{flex:1 0 0}
+  .cc-bar .cc-effort svg:first-child,.cc-bar .cc-bar-right .cc-bot-toggle span{display:none}
+  .cc-bar .cc-chip{padding-inline:6px}
+}
+@container turnbar (max-width: 650px) {
+  .cc-bar .cc-bar-left :is(.cc-chip-mode,.cc-chip-ws,.cc-chip-goal,.cc-chip-preset) .cc-chip-label,
+  .cc-bar .cc-chip-chev{display:none}
+  .cc-bar .cc-bar-left{gap:2px}
+  .cc-bar .cc-bar-right .cc-chip-model{min-width:0;flex:0 1 auto}
+}
+@container turnbar (max-width: 420px) {
+  .cc-bar .cc-bar-left .cc-chip,.cc-bar .cc-bar-right .cc-chip{padding-inline:4px}
+  .cc-bar:has(.cc-effort) .cc-bar-right{flex:1 0 100%;justify-content:flex-end;gap:4px}
+  .cc-bar .cc-bar-left{justify-content:space-between;flex:1 0 100%}
+  .cc-bar .cc-bar-left :is(.cc-chip-ws,.cc-chip-mode) .cc-chip-label{display:inline-block;max-width:5em;overflow:hidden;text-overflow:ellipsis}
+  .cc-bar .cc-bar-right .cc-effort{font-size:12px}
+  .cc-bar .cc-bar-right .cc-chip-model{gap:3px}
+}
+@container turnbar (max-width: 300px) {
+  .cc-bar .cc-bar-left .cc-chip-ws .cc-chip-label{display:none}
+  .cc-bar .cc-bar-right .cc-chip-model .cc-chip-label{display:none}
+}
 .cc-bar-spacer{flex:1 1 auto;min-width:8px}
 /* 芯片改成"无框、悬停才浮起来"：一行四五个带框胶囊会把输入框搞成一个仪表盘，
    而它们只是这一轮的参数。形状交给图标，边框留给真正要提醒的档位。 */

@@ -18,7 +18,7 @@ from typing import AsyncIterator, Optional
 
 import httpx
 
-from . import catalog, ivyea_knowledge, steps
+from . import catalog, ivyea_knowledge, steps, tuning
 from .protocol import (
     AgentError,
     Capabilities,
@@ -104,6 +104,24 @@ class IvyeaBackend:
         self._vision_cache: tuple[float, dict] = (0.0, {})
 
     # ── 能力 / 状态 ─────────────────────────────────────────────────────────
+    def tuning(self, selected: str = "", *, task: bool = False) -> tuning.Options:
+        from urllib.parse import urlencode
+        from app.services import ivyea_agent_service as svc
+        from . import locate
+        from .ivyea_cli import chat_help
+
+        try:
+            path = "/v1/model" + ("?" + urlencode({"model": selected}) if selected else "")
+            model = svc.request_json("GET", path, timeout=2.0).get("model") or {}
+        except svc.IvyeaAgentError:
+            return tuning.Options()
+        levels = tuple(x for x in tuning.BASIC if x in (model.get("reasoning_levels") or []))
+        if levels and task:
+            binary = locate.find(self.id)
+            if not binary or "--effort" not in chat_help(binary):
+                levels = ()
+        return tuning.Options(levels, str(model.get("model") or ""))
+
     def capabilities(self) -> Capabilities:
         return _CAPS
 
@@ -243,6 +261,7 @@ class IvyeaBackend:
             # 不开这个面板上会出现两份报告
             "defer_citation_text": True,
             "system": req.system or _TEXT_SYSTEM,
+            **({"reasoning_effort": req.reasoning_effort} if req.reasoning_effort else {}),
         }
         got, final_text = False, ""
         try:
@@ -299,6 +318,8 @@ class IvyeaBackend:
             "inject_retrieval": req.retrieval,
             "system": "\n\n".join(x for x in (req.system.strip(), _TOOLS_HINT) if x),
         }
+        if req.reasoning_effort:
+            payload["reasoning_effort"] = req.reasoning_effort
         if req.goal_mode:
             payload["goal_mode"] = True
         if req.builtin_skill:
@@ -360,6 +381,7 @@ class IvyeaBackend:
         if req.builtin_skill:
             prompt = f"（这次任务对应内置技能 {req.builtin_skill}，先按它的流程做。）\n\n{prompt}"
         argv = [binary, "chat", "-p", prompt, *await asyncio.to_thread(permission_args, binary, write=req.write)]
+        argv += tuning.effort_args(req)
         if req.goal_mode and "--goal" in (await asyncio.to_thread(chat_help, binary)).split():
             argv.append("--goal")
         structured = await asyncio.to_thread(stream_json_supported, binary)

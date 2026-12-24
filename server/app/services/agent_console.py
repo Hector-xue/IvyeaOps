@@ -126,6 +126,8 @@ class ChatBody(BaseModel):
     # payload 与改动前逐字一致。任务台的模型选择器就是逐轮下发它：agent 的模型本来
     # 是全局的，真按全局切会把 ops 的其他用户和定时任务一起换掉。
     model: str = Field(default="", max_length=200)
+    reasoning_effort: str = Field(default="", max_length=16,
+                                  pattern="^(|adaptive|none|minimal|low|medium|high|xhigh|max|ultra|persistent)$")
     auto_skill: bool = False
     use_tools: bool = True
     turn_id: str = Field(default="", max_length=120)
@@ -331,6 +333,7 @@ def _upgrade_worker() -> None:
 _CHAT_OPTIONAL_DEFAULTS: dict[str, Any] = {
     "skill": "",
     "model": "",
+    "reasoning_effort": "",
     "auto_skill": False,
     "turn_id": "",
     "task_id": "",

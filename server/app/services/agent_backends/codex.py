@@ -14,11 +14,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, limits, locate, media, ops_port, steps
+from . import catalog, limits, locate, media, ops_port, steps, tuning
 from .cli_stream import CliRun, build_env, run_sync
 from .protocol import (
     AgentError,
@@ -64,19 +65,23 @@ def _model() -> str:
 
 
 def own_default_model() -> str:
-    """它自己默认用哪个模型（``config.toml`` 顶层的 ``model``）；读不到返回空。只用于显示。"""
+    return str(_config().get("model") or "").strip()
+
+
+def _config() -> dict:
+    """它自己默认用哪个模型（``config.toml`` 顶层的 ``model``）；读不到返回空。"""
     try:
         import tomllib                                     # 3.11+
     except ModuleNotFoundError:
         try:
             import tomli as tomllib                        # type: ignore[no-redef]
         except ModuleNotFoundError:
-            return ""
+            return {}
     try:
         data = tomllib.loads(_config_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):   # tomllib.TOMLDecodeError 是 ValueError
-        return ""
-    return str(data.get("model") or "").strip()
+        return {}
+    return data
 
 
 def _with_system(system: str, prompt: str) -> str:
@@ -155,6 +160,43 @@ class CodexBackend:
     id = "codex"
     label = catalog.label("codex")
 
+    def tuning(self, selected: str = "", *, task: bool = False) -> tuning.Options:
+        """只读 CLI 公布给当前账号的模型和档位。用户指定的引擎模型优先于自动选型。"""
+        cfg = _config()
+        pinned = _model()
+        current = pinned or str(cfg.get("model") or "")
+        default = str(cfg.get("model_reasoning_effort") or "")
+        try:
+            catalog = json.loads(_config_file().with_name("models_cache.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            catalog = {}
+        rows = catalog.get("models") if isinstance(catalog, dict) else []
+        models: dict[str, tuple[str, ...]] = {}
+        fast = standard = ""
+        for row in (rows if isinstance(rows, list) else []):
+            if not isinstance(row, dict) or row.get("visibility") != "list":
+                continue
+            slug = str(row.get("slug") or "")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9./_:-]{0,149}", slug):
+                continue
+            choices = row.get("supported_reasoning_levels")
+            levels = [v.get("effort") for v in choices if isinstance(v, dict)] if isinstance(choices, list) else []
+            models[slug] = tuple(v for v in tuning.LEVELS if v in levels)
+            # 未给定位的型号不猜，不根据名字/价格排序，不自动用隐藏或旧版模型。
+            desc = str(row.get("description") or "").lower()
+            if not pinned and not cfg.get("model_provider") and not re.search("legacy|previous|deprecated", desc):
+                if "low" in levels and re.search("easier tasks|simple tasks|lightweight", desc):
+                    fast = fast or slug
+                if "medium" in levels and re.search("everyday|general.purpose", desc):
+                    standard = standard or slug
+        if cfg.get("model_provider") and cfg["model_provider"] != "openai":
+            models = {}
+        if current and current not in models:
+            fast = standard = ""
+        # 新安装的 CLI 可能尚无缓存，此时不猜第三方模型是否支持推理参数。
+        levels = models.get(current, ())
+        return tuning.Options(levels, current, models, fast, standard, default if default in tuning.LEVELS else "")
+
     def capabilities(self) -> Capabilities:
         return _CAPS
 
@@ -181,9 +223,12 @@ class CodexBackend:
             raise AgentError("codex", "本机没装 Codex", kind="unavailable")
         return binary
 
-    def _argv(self, binary: str, *, sandbox: str, extra: list[str], cwd: str) -> list[str]:
+    def _argv(self, binary: str, *, sandbox: str, extra: list[str], cwd: str,
+              req: Optional[TaskRequest | TextRequest] = None) -> list[str]:
         argv = [binary, "exec", "--json", "--skip-git-repo-check", "--color", "never", "-s", sandbox, "-C", cwd]
-        model = _model()
+        model = (req.model if req else "") or _model()
+        if req and req.reasoning_effort:
+            argv += ["-c", "model_reasoning_effort=" + json.dumps(req.reasoning_effort)]
         if model:
             argv += ["-m", model]
         return [*argv, *extra, "-"]
@@ -212,7 +257,7 @@ class CodexBackend:
                               await with_knowledge(req))
         with tempfile.TemporaryDirectory(prefix="ivyea-codex-") as cwd:
             # 纯生成不需要用户配的那些 MCP：清空，省掉每次起进程时挨个去连
-            argv = self._argv(binary, sandbox="read-only", extra=["-c", "mcp_servers={}"], cwd=cwd)
+            argv = self._argv(binary, sandbox="read-only", extra=["-c", "mcp_servers={}"], cwd=cwd, req=req)
             run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV), cwd=cwd,
                          stdin_data=prompt.encode("utf-8"), timeout=req.timeout)
             ev = _Events()
@@ -252,7 +297,7 @@ class CodexBackend:
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
             argv = self._argv(binary, sandbox="workspace-write" if req.write else "read-only",
-                              extra=["-c", servers], cwd=cwd)
+                              extra=["-c", servers], cwd=cwd, req=req)
             ev, _run = await self._run(argv, _with_system(ops_port.guide(req.system, skill=req.skill), req.prompt),
                                        cwd, req.timeout,
                                        env_extra={_TOKEN_ENV: server.token} if server is not None else None,

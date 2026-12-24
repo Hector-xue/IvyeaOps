@@ -2346,6 +2346,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     const cur = GA_VIEW().items.find((r) => r.selected)!;
     const model = GA.models[cur.id] || String(cur.model || "");
     return { agent: cur.id, label: cur.label, chip: model || cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
+             tuning: cur.id === "codex" ? {
+               levels: ["low","medium","high","xhigh","max"], current:"demo-main", default_effort:"max",
+               models: {"demo-main":["low","medium","high","xhigh","max"],"demo-fast":["low","medium"],"demo-fixed":[]},
+             } : {levels: [], current: model, default_effort:"", models:{}},
              per_turn_model: !!cur.capabilities.native_console, ready: cur.ready };
   }],
   ["/health", { version: "1.6.1" }],
@@ -2359,7 +2363,7 @@ const VIDEO_JOB = (id: string) => ({
 });
 
 /** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
-const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
+const GA = { current: new URLSearchParams(location.search).get("ga")==="codex" ? "codex" : "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
              models: {} as Record<string, string>,
              // ?ga=unready：IvyeaAgent 还没配模型（新用户 / 首启向导的样子），全局智能体卡里就地展开它的设置
              ivyeaUnready: new URLSearchParams(location.search).get("ga") === "unready" };
@@ -2653,6 +2657,7 @@ const SLOW_PATHS: [string, number][] = [
 ];
 
 const delayFor = (url: string): number => {
+  if (url.includes("/ivyea-agent/console/agent") && location.search.includes("slowModel=1")) return 800;
   for (const [prefix, ms] of SLOW_PATHS) if (url.includes(prefix)) return ms;
   return 0;
 };
@@ -2939,7 +2944,8 @@ export function installMockApi(): void {
           ctrl.close();
           return true;
         };
-        send("start", { session_id: "s-live", turn_id: "t-live", model: "deepseek-v4-pro",
+        send("start", { session_id: "s-live", turn_id: "t-live", model: (window as any).__lastChatBody?.model || "deepseek-v4-pro",
+                        reasoning_effort:(window as any).__lastChatBody?.reasoning_effort,
                         approval: "none", read_only: true });
         // 目标模式：**按请求体里的开关铺**，不是无条件铺。没开的时候验证台里
         // 一张验收清单都不该出现 —— 否则"关着的时候界面是什么样"就永远验不到。

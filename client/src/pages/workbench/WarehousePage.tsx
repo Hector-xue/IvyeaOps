@@ -8,7 +8,7 @@ export default function WarehousePage() {
   const {role} = useAuth();
   const [params] = useSearchParams();
   const admin = role === "admin";
-  return <div className="hs-page dsx-enter gw-page">
+  return <div className="dsx-enter gw-page">
     {admin ? <DataGateway standalone key={params.toString()} initialShop={params.get("type")==="lingxing_item"}
       initialHelp={params.get("tab")==="help"} initialRecords={params.get("tab")==="records"}/> : <>
       <PageHeader title="本机数据仓" meta={<MetaItem>使用说明与离线演示</MetaItem>}/>

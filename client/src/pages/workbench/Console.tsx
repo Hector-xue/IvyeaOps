@@ -37,6 +37,7 @@ import FilePreview from "../../components/console/FilePreview";
 import type { ConsoleFile } from "../../api/consoleSessions";
 import { openSettings } from "../../lib/settingsNav";
 import { useConsoleCatalog } from "./console/useConsoleCatalog";
+import { useTurnTuning } from "./console/useTurnTuning";
 import { useConsoleModel } from "./console/useConsoleModel";
 import { useFollowUps } from "./console/useFollowUps";
 import { useFollowUpQueue } from "./console/useFollowUpQueue";
@@ -97,6 +98,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
   const { model, setModel, modelSwitchable, agentTakesAttachments } = agentModel;
   const input = useComposerState(notify, setModel);
   const { composer, setComposer, patch } = input;
+  const tuning = useTurnTuning(sessionId, agentModel.brief, modelSwitchable, input.modelPick, input.setModelPick);
   // 跟进建议（见 console/useFollowUps）
   const follow = useFollowUps(input.prefs.current.followUps !== false);
   usePersistPrefs(input.prefs, composer, input.modelPick, follow.enabled);
@@ -139,7 +141,8 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
     onOpenFailed: entry.leaveSession, setComposerText, bodyRef, scrollTo, notify, confirm,
   });
   const { send, pendingTopRef } = useSendTurn({
-    session, live, notify, composer, setComposer, modelPick: input.modelPick, modelSwitchable, agentTakesAttachments,
+    session, live, notify, composer, setComposer, modelPick: tuning.modelPick,
+    modelSwitchable: tuning.switchable, reasoningEffort: tuning.effort, agentTakesAttachments,
     images: input.images, setImages: input.setImages, docs: attachments.docs, setDocs: attachments.setDocs,
     picked: input.picked, setPicked: input.setPicked, loadFollowUps: follow.load, setFollowUps,
     cancelledRef, onNewSessionId: entry.onNewSessionId,
@@ -151,7 +154,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
 
   const botAllowed = isAdmin || permissions.includes("agents");
   const bot = useBotHandoff({ sessionId, docs: attachments.docs, images: input.images, picked: input.picked,
-                              attaching: !!attachments.attaching, notify, enabled: botAllowed });
+                              attaching: !!attachments.attaching, notify, enabled: botAllowed, reasoningEffort: tuning.botEffort });
   const composerNode = (compact: boolean) => (
     <Composer
       value={composer}
@@ -184,12 +187,12 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
       onDocsChange={attachments.setDocs}
       onDocToKnowledge={attachments.toKnowledge}
       onImagesChange={input.setImages}
-      modelLabel={model}
-      // 不能逐轮选模型时（全局是外部智能体 / 老版本）以前选过的那个不算数：发消息时也不带它
-      modelValue={modelSwitchable ? input.modelPick : ""}
+      modelLabel={agentModel.brief?.tuning?.current || agentModel.brief?.chip || model}
+      modelValue={tuning.modelPick}
+      tuning={tuning}
       modelLockedHint={agentModel.modelLock.hint}
-      onModelChange={input.setModelPick}
-      modelSwitchable={modelSwitchable}
+      onModelChange={tuning.setModelPick}
+      modelSwitchable={tuning.switchable}
       onModelSettings={() => openSettings(agentModel.modelLock.section)}
       onModelDefault={input.setModelAsDefault}
       autoFocus={!compact}

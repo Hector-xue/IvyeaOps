@@ -12,6 +12,7 @@ import GoalCard from "../../../components/console/GoalCard";
 import type { ConsoleFile } from "../../../api/consoleSessions";
 import type { IvyeaPermissionRequest, IvyeaQuestionRequest } from "../../../api/ivyeaAgent";
 import { openLightbox } from "../../../lib/lightbox";
+import { effortLabel } from "../../../components/console/EffortPicker";
 import { clockText } from "../../../lib/turnStats";
 import { turnClockText, type Turn } from "../consoleModel";
 
@@ -91,6 +92,9 @@ export function AssistantTurnView({
 }) {
   return (
     <div className="cc-ai wb-enter">
+      {t.reasoningEffort && <div className="cc-turn-tuning">
+        {t.runModel && t.runModel + " · "}推理 {effortLabel(t.reasoningEffort)}（{t.reasoningEffort}）
+      </div>}
       {/* 目标模式的验收清单摆在这一轮最上面：它是总纲（什么时候才算完）。 */}
       {!!t.goal?.criteria?.length && <GoalCard goal={t.goal} />}
       {/* 正文与执行过程按发生顺序交错，见 components/console/TurnBody。 */}
