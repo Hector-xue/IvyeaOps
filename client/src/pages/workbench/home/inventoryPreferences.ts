@@ -1,4 +1,4 @@
-// 两个来源沿用同一预警天数。网页只知道可售量，API 还可计算在途库存。
+// 两个来源沿用同一预警天数。商品列表按近 30 天销量估算。独立的 FBA 明细会核对在途库存。
 export const WARN_KEY = "ivyea-ops.inventory.warn-days";
 
 export function inventoryWarningDays() {

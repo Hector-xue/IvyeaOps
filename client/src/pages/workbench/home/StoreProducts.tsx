@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Boxes, ChartNoAxesCombined, Database, RefreshCw, Search, Store, Tag } from "lucide-react";
-import { MetaItem, PageHeader } from "../../../components/ds";
+import StoreReports, { StoreTickets } from "./StoreReports";
+import { Segmented } from "../../../components/ds";
 import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { errText } from "../../../lib/errText";
 import { lookupData, readProducts, shopProducts, warehouseSwitch, type ShopProducts } from "../../../api/dataSources";
 import { WarehouseLogin } from "../settings/WarehouseLogin";
-import StoreSource, { rememberStoreSource } from "./StoreSource";
+import { rememberStoreSource } from "./StoreSource";
 import StoreInventory from "./StoreInventory";
 import WarehouseRefresh from "./WarehouseRefresh";
 import "../commerce/commerce.css";
@@ -37,14 +38,16 @@ function SingleProduct({data, disabled, onRead}:{
   </form>;
 }
 
-export default function StoreProducts({initial}:{initial?:ShopProducts}) {
+export default function StoreProducts({initial,tab,focusTicket}:{initial?:ShopProducts;tab:string;focusTicket:string}) {
+  const inventory=tab==="inventory";
+  const [stock,setStock]=useState<"products"|"fba">("products");
   const [data,setData] = useState(initial);
   const opening = useRef(initial);
   const loaded=!!data;
   const [busy,setBusy] = useState("");
   const [error,setError] = useState("");
   const [note,setNote] = useState("");
-  const [login,setLogin] = useState(false);
+  const [login,setLogin] = useState<"listing"|"account"|null>(null);
   const [single,setSingle] = useState(false);
   const [retry,setRetry] = useState(0);
   const [focus,setFocus] = useState<Request>();
@@ -114,7 +117,7 @@ export default function StoreProducts({initial}:{initial?:ShopProducts}) {
           const result=await lookupData("lingxing_item",{...query,source:"web:lingxing",revision});
           if(seq.current!==id)return;
           if(!result.persisted) throw new Error("商品未能保存到本机，请检查数据仓状态。");
-          setNote(query.asin+(result.cached?" 已在本机，未消耗查询次数。":" 已加入商品列表。"));
+          setNote(query.asin+(result.cached?" 已复用本机记录。":" 已加入商品列表。"));
         }
         await refresh();
       }
@@ -127,58 +130,60 @@ export default function StoreProducts({initial}:{initial?:ShopProducts}) {
     } finally {setBusy("");}
   }
   const reading=busy==="list";
-  const limited=Boolean(account && account.today>=account.cap);
-  return <div className="home-cockpit dsx-enter">
-    <PageHeader title="我的店铺" meta={account && <MetaItem tone={connected?"good":"idle"}>
-      领星网页 · {!data?.enabled?"数据仓已关闭":connected?"已连接":"待登录"}</MetaItem>}
-      actions={<div className="dsx-head-actions" data-tour="home-ops-status"><StoreSource web/></div>}/>
-    <div className="home-tab-body wb-enter"><div className="home-ops-scroll scroll-thin"><div className="stp-page">
+  const inventoryDetail=inventory && account?.builtin && stock==="fba";
+  useEffect(()=>{setStock("products");},[account?.rev]);
+  if(tab==="tickets")return <StoreTickets focus={focusTicket}/>;
+  return <div className="stp-page">
       {!data && !error && <p role="status">正在读取本机店铺…</p>}
       {account && data && <>
+        {connected && inventory && account.builtin && <div className="stp-stock" role="group" aria-label="库存视图">
+          <Segmented<"products"|"fba"> value={stock} onChange={setStock} options={[
+            {value:"products",label:"商品与销量"},{value:"fba",label:"FBA 库存与补货"},
+          ]}/>
+        </div>}
         {!connected ? <section className="stp-panel stp-welcome">
           <div className="stp-row">
             <span className="stp-icon"><Store size={24}/></span>
-            <div><h2>{!data.enabled?"开启本机数据仓":account.reason?"重新登录领星":"登录领星，查看店铺商品"}</h2>
+            <div><h2>{!data.enabled?"开启本机数据仓":account.reason?"重新登录领星":"登录领星，查看店铺数据"}</h2>
               <p>{!data.enabled?"开启后，工作台会在本机保存和复用查询记录。":account.reason ||
-                "用领星账号登录并授权，直接读取商品列表当前页。无需申请 API 密钥。"}</p></div>
+                "登录一次，复用本机数据仓的授权读取经营报表。"}</p></div>
             {!data.enabled?<button className="dsx-btn primary" disabled={!!busy} onClick={()=>void run("enable")}>开启本机数据仓</button>:
-              <button className="dsx-btn primary stp-login" disabled={!!busy} onClick={()=>setLogin(true)}>
+              <button className="dsx-btn primary stp-login" disabled={!!busy} onClick={()=>setLogin(inventory?"listing":"account")}>
                 {reading?"正在读取…":"登录领星"}<ArrowRight size={16}/></button>}
           </div>
           <div className="stp-capabilities">
             <div><Boxes/><b>FBA 库存</b><p>找出已断货和即将售罄的商品</p></div>
-            <div><ChartNoAxesCombined/><b>近 30 天销量</b><p>按日均销量估算还能卖几天</p></div>
-            <div><Tag/><b>当前售价</b><p>按店铺和站点核对商品价格</p></div>
+            <div><ChartNoAxesCombined/><b>结算利润与广告</b><p>核对毛利、广告花费和订单转化</p></div>
+            <div><Tag/><b>促销折扣</b><p>核对已结算折扣和活动截止日期</p></div>
           </div>
-        </section> : <section className="stp-panel stp-tools">
+        </section> : !inventory || inventoryDetail ? <StoreReports key={account.rev+tab} tab={inventoryDetail?"fba":tab} account={account} /> : <section className="stp-panel stp-tools">
           <div className="stp-row">
             <span className="stp-icon"><Store size={22}/></span>
             <div><h2>{count?"商品库存与销量":account.builtin?"读取领星商品列表":"按店铺查询商品"}</h2>
-              <p>{account.builtin?"每次更新读取领星商品列表当前页，最多 100 行。":"当前连接的电脑支持查单品。"}工作台今日已查 {account.today} / {account.cap} 次</p></div>
+              <p>{account.builtin?"每次更新读取领星商品列表当前页，最多 100 行。":"当前连接的电脑支持查单品。"}工作台今日已查 {account.today} 次</p></div>
             <div className="stp-buttons">
               {account.builtin && <button className="dsx-btn stp-add" disabled={!!busy} aria-expanded={single} onClick={()=>setSingle(!single)}>
                 <Search size={15}/>{single?"收起查询":"查单品"}</button>}
-              {account.builtin ? <button className="dsx-btn primary stp-read" disabled={!!busy||!!retry||limited}
+              {account.builtin ? <button className="dsx-btn primary stp-read" disabled={!!busy||!!retry}
                 onClick={()=>void run("list",account.rev)}><RefreshCw size={15}/>
-                {reading?"正在读取…":limited?"已达工作台今日上限":retry?retry+" 秒后可更新":count?"刷新商品":"读取商品列表"}</button>:
-                <button className="dsx-btn" disabled={!!busy} onClick={()=>setLogin(true)}>登录领星读取列表</button>}
+                {reading?"正在读取…":retry?retry+" 秒后可更新":count?"刷新商品":"读取商品列表"}</button>:
+                <button className="dsx-btn" disabled={!!busy} onClick={()=>setLogin(inventory?"listing":"account")}>登录领星读取列表</button>}
             </div>
           </div>
           {account.builtin && <WarehouseRefresh key={account.rev} scope="listing" reload={()=>{if(!busy)void refresh(true);}}/>}
           {(single || !account.builtin) && <SingleProduct key={account.rev} data={data} disabled={!!busy}
             onRead={q=>void run("item",account.rev,q)}/>}
         </section>}
-        {login && <WarehouseLogin row={account} readListing close={()=>setLogin(false)} onSave={async (_s,_a,revision)=>{
-          rememberStoreSource("web");setLogin(false);
-          void run("list",revision);
+        {login && <WarehouseLogin row={account} readListing={login==="listing"} close={()=>setLogin(null)} onSave={async (_s,_a,revision)=>{
+          rememberStoreSource("web");setLogin(null);
+          if(login==="listing")void run("list",revision);else void refresh();
         }}/>}
       </>}
       {error?<div className="stp-error" role="alert">{error} {!data && <button className="dsx-btn sm" onClick={()=>void refresh()}>重试</button>}</div>:
-        (note && connected || busy) && <div className="stp-note" role="status">
+        ((inventory && !inventoryDetail && note && connected) || busy) && <div className="stp-note" role="status">
           {busy?reading?"正在核对店铺、站点和商品，请稍候…":busy==="item"?"正在查询单品…":"正在开启本机数据仓…":note}</div>}
-      {data && connected && count>0 && <StoreInventory key={data.account.rev+"-"+reset} data={data} focus={focus}/>}
+      {data && connected && inventory && !inventoryDetail && count>0 && <StoreInventory key={data.account.rev+"-"+reset} data={data} focus={focus}/>}
       <div className="stp-foot"><Link to="/warehouse?tab=connect&type=lingxing_item"><Database size={15}/>管理领星账号</Link>
-        <Link to="/store?source=api&panel=config">广告、利润与促销使用领星 API<ArrowRight size={14}/></Link></div>
-    </div></div></div>
+        <span>网页登录只读，修改广告和预算需单独授权。</span></div>
   </div>;
 }

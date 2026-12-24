@@ -1,5 +1,5 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState, useRef } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
 import { Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
@@ -343,12 +343,12 @@ function StoreLanding() {
   if (source === "api" || (!source && local?.api_ready)) {
     return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
   }
-  return <Suspense fallback={<PanelFallback what="店铺商品" />}>
-    <StoreProducts initial={source ? undefined : local || undefined} />
-  </Suspense>;
+  return <Cockpit isAdmin side="ops" web initial={source ? undefined : local || undefined} />;
 }
 
-function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
+function Cockpit({ isAdmin, side, web=false, initial }: {
+  isAdmin:boolean; side:TabGroup; web?:boolean; initial?:ShopProducts;
+}) {
   const [params, setParams] = useSearchParams();
   const [marketplace, setMarketplace] = useState(() => localStorage.getItem(STORAGE_MKT) || "US");
   const visibleTabs = useMemo(
@@ -364,8 +364,12 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     const fromUrl = normalizeTab(params.get("tab"));
     if (ok(fromUrl)) return fromUrl;
     const saved = normalizeTab(localStorage.getItem(storageKey));
-    return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
+    return ok(saved) ? saved : (web ? "inventory" : side === "ops" ? "ads" : "market");
   });
+  const opsScroll=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(web)opsScroll.current?.scrollTo(0,0);
+  },[web,tab]);
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
   useDataSources();
   useWebsiteChoice(setDataSourceState);
@@ -397,6 +401,7 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
       setToolPanel(panelParam);
       const next = new URLSearchParams(params);
       next.delete("panel");
+      if(side==="ops")next.set("source","api");
       setParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -445,14 +450,14 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
            所以这一组随页面换掉，而不是两套控件并排让人猜哪个管哪边。 ── */}
       <PageHeader<HomeTab>
         title={side === "ops" ? "我的店铺" : "市场看板"}
-        meta={isOps ? <OpsMeta /> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
-        actions={isOps ? <OpsActions tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} /> : (
+        meta={web ? <MetaItem>领星网页 · 本机数据仓</MetaItem> : isOps ? <OpsMeta /> : <MetaItem>{dataSourceMeta(dataSource, "home").name} · {currentMkt.name}站</MetaItem>}
+        actions={web ? <div className="dsx-head-actions" data-tour="home-ops-status"><StoreSource web/></div> : isOps ? <OpsActions tab={tab} adsSeg={adsSeg} onOpenConfig={openConfig} /> : (
           <div className="dsx-head-actions" data-tour="home-source">
             <DataSourcePicker value={dataSource} onChange={changeDataSource} surface="home" />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
         )}
-        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label, badge: t.key === "tickets" && isOps ? <TicketBadge /> : undefined }))}
+        tabs={visibleTabs.map((t) => ({ key: t.key, label: t.label, badge: t.key === "tickets" && isOps && !web ? <TicketBadge /> : undefined }))}
         tab={tab} onTab={setTab}
       />
 
@@ -471,15 +476,17 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
            市场侧按 数据源/站点 重挂载（换源要重新取数，也防上一个站点的在途请求
            串进新站点）；经营侧按**店铺**取数，不吃这两个 key。 */}
       <div className="home-tab-body wb-enter"
-           key={isOps ? tab : tab + ":" + dataSource + ":" + marketplace}>
+           key={web ? "web" : isOps ? tab : tab + ":" + dataSource + ":" + marketplace}>
         {isOps ? (
           // 经营侧每个标签都放进同一个滚动区：外壳 .home-cockpit 是 height:100% + overflow:hidden，
           // 不包这一层，超出一屏的部分直接被裁掉、滚轮也滚不动。以前广告 / 促销被当成「自带 .cp-page
           // 会自己滚」跳过了这一层，两个组件重做后根节点早就不是 .cp-page 了 —— 广告看板因此滚不动。
-          <div className="home-ops-scroll scroll-thin">
-            <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
+          <div ref={opsScroll} className="home-ops-scroll scroll-thin">
+            {web ? <Suspense fallback={<PanelFallback what="店铺数据" />}>
+              <StoreProducts tab={tab} initial={initial} focusTicket={focusTicket} />
+            </Suspense> : <OpsTabBody tab={tab} adsSeg={adsSeg} setAdsSeg={setAdsSeg} onOpenConfig={openConfig} focusTicket={focusTicket}
                         onFocusConsumed={() => setFocusTicket("")}
-                        onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />
+                        onGoTickets={(id) => { if (id) setFocusTicket(id); setTab("tickets"); }} />}
           </div>
         ) : !dsReady ? (
           <DataSourcePlaceholder name={dataSourceMeta(dataSource, "home").name} />

@@ -198,7 +198,7 @@ export type StoredQuery = {
 };
 export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
 export type MemberSource = {
-  source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
+  source: string; label: string; task_type: string; enabled: boolean; node: string; cap?: number|null; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
   on_demand: boolean; builtin?: boolean; rev?:string;
 };
@@ -218,7 +218,21 @@ export type ShopProducts = {
   account:MemberSource & {rev:string}; rows:ShopProduct[];
 };
 const listingPath = "/data-sources/lingxing-products";
-export type WebRefreshScope = "listing"|"competitor"|"own"|"keyword"|"market";
+export type StoreReportKind = "settlement"|"fba"|"campaign"|"promotion";
+export type StoreRow = Record<string,number|string|undefined>;
+export type StoreReport = {
+  kind:StoreReportKind; rows:StoreRow[]; fetched:number; stale?:boolean; period?:[string,string]|null;
+  pages?:number; origin?:"visible-grid"|"import"; skipped?:number; total?:number;
+};
+export async function shopReport(kind:StoreReportKind,revision:string):Promise<StoreReport> {
+  return (await api.get("/data-sources/lingxing-reports/"+kind,{params:{revision}})).data;
+}
+export async function importReport(kind:"campaign"|"promotion",revision:string,upload:File) {
+  const form=new FormData();
+  form.append("upload",upload);
+  return (await api.post("/data-sources/lingxing-reports/"+kind+"/import",form,{params:{revision},timeout:90000})).data;
+}
+export type WebRefreshScope = "listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
 export type WebRefresh = {
   scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
   status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;
@@ -237,11 +251,9 @@ export const readProducts = async (revision:string):Promise<ShopProducts & {impo
 export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
 export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
 export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
-export const setMemberCap = async (source:string,revision:string,cap:number) =>
-  (await api.post("/data-sources/members/"+encodeURIComponent(source)+"/cap",{revision,cap})).data;
 export const setupBridge = async (body:{enabled:boolean; endpoint?:string; token?:string}):Promise<ShopBridge> =>
   (await api.post("/data-sources/shop-bridge",body)).data;
-export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number;on_demand:boolean}):Promise<MemberState> =>
+export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;on_demand:boolean}):Promise<MemberState> =>
   (await api.post("/data-sources/members/" + encodeURIComponent(source),body)).data;
 export async function lookupData(name: string, params: Record<string,string|boolean>, signal?: AbortSignal): Promise<GatewayResult> {
   const path = "/data/" + encodeURIComponent(name);
@@ -256,6 +268,6 @@ export type LoginView = { id:string; ready:boolean; native:boolean; domain:strin
 export type LoginEvent = ["click"|"down"|"move"|"up", [number,number]] | ["text"|"key", string] | ["scroll", number];
 export const websiteLogin = async (source:string, body:
   {action:"start";mobile:boolean} | {action:"cancel";id:string} | {action:"view";id:string;events:LoginEvent[]} |
-  {action:"approve";id:string;cap:number;on_demand:boolean;approved:true}): Promise<LoginView> =>
+  {action:"approve";id:string;on_demand:boolean;approved:true}): Promise<LoginView> =>
   (await api.post("/data-sources/members/" + encodeURIComponent(source) + "/login", body, {timeout:55000})).data;
 export const registerHelium = async () => (await api.post("/data-sources/helium10")).data;

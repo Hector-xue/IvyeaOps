@@ -129,7 +129,7 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
         {!config.enabled && tab!=="records" && <p className="gw-hint">数据仓已关闭。<button type="button" className="gw-text" onClick={()=>go("records")}>前往查询记录开启</button></p>}
         {tab==="query" && <WarehouseQuery form={form} set={reset} config={config} state={state} busy={busy}
           saveDays={saveDays} run={(only,source=form.source,force)=>void run({...form,source},only,force)} connect={connect} onSave={saved} view={view} result={result} error={error} miss={miss}/>}
-        {tab==="connect" && <WarehouseSources config={config} state={state} onSave={saved} initial={target} reload={load}/>}
+        {tab==="connect" && <WarehouseSources config={config} state={state} onSave={saved} initial={target}/>}
         {tab==="records" && <section className="cmx-box gw-records" id="market-warehouse">
           <h3>最近查询</h3>
           {config.recent.length===0 && <div className="gw-hint">{config.enabled?"查过的商品和关键词会保存在这里。":"开启数据仓后可查看记录。"}</div>}

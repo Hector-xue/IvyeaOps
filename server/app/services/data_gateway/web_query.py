@@ -25,7 +25,8 @@ def _sprite_guard(page, target, site, *, selecting=False):
     from ivyea_agent.desk.member import browser, mapping
 
     browser.guard(page, "sellersprite", site, verify_site=not selecting)
-    if mapping.page_path("sellersprite", page.url) != target:
+    # 关键词挖掘工具提交查询后补上末尾斜杠，仍需逐字核实站点和工具路径。
+    if mapping.page_path("sellersprite", page.url).removesuffix("/") != target.removesuffix("/"):
         raise ReadUnavailable(409, "卖家精灵已离开查询页，请检查账号的工具权限", "navigation")
     guest = page.get_by_text("未登录", exact=True).first.is_visible()
     if guest and not selecting:

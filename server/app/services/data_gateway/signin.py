@@ -180,10 +180,10 @@ def command(source, actor, origin, payload):
     if time.monotonic() >= login.until:
         raise ServiceError(410, "登录窗口已过期，请重新登录")
     if action == "approve":
-        cap, demand = payload.get("cap", 10), payload.get("on_demand", False)
-        if (payload.get("approved") is not True or type(cap) is not int or not 1 <= cap <= 40
+        cap, demand = payload.get("cap"), payload.get("on_demand", False)
+        if (payload.get("approved") is not True or (cap is not None and type(cap) is not int)
                 or type(demand) is not bool or (demand and source not in member.LABELS)):
-            raise ServiceError(422, "请核对授权及每日上限")
+            raise ServiceError(422, "请核对网页登录授权")
         return login.ask({"approve": True, "cap": cap, "on_demand": demand})
     if action == "view":
         if native and payload.get("events"):

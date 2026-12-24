@@ -9,7 +9,7 @@ PRODUCT = (
     "大类BSR", "销量(父)/增长率", "销量（父）/增长率", "销量(父)", "销售额", "变体数", "价格/Q&A",
     "评分数/月新增", "评分/留评率", "FBA/毛利率", "上架时间", "配送/买家运费",
 )
-KEYWORD = ("月购买量", "SPR", "标题密度", "广告竞品数", "展示量/点击量", "需供比/商品数", "ABA月排名周排名",
+KEYWORD = ("标题/密度", "广告/竞品数", "PPC竞价/精准", "月购买量", "SPR", "标题密度", "广告竞品数", "展示量/点击量", "需供比/商品数", "ABA月排名周排名",
            "ABA月排名/周排名", "PPC竞价精准词组精准广泛")
 EXTRA = {
     "asin": {"parent_asin", "parent_units_30d", "parent_revenue_30d", "parent_growth_pct", "variations",
@@ -79,6 +79,7 @@ def fields(row, kind, recent):
     if kind == "keyword":
         for name, key in (("月购买量", "purchases"), ("SPR", "spr"), ("标题密度", "title_density"),
                           ("广告竞品数", "ad_products"), ("ABA月排名周排名", "aba_rank"), ("ABA月排名/周排名", "aba_rank"),
+                          ("标题/密度","title_density"), ("广告/竞品数","ad_products"), ("PPC竞价/精准","ppc_bid"),
                           ("PPC竞价精准词组精准广泛", "ppc_bid")):
             column(name, key)
         column("展示量/点击量", "impressions", "clicks")

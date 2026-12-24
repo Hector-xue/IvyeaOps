@@ -3,7 +3,7 @@ import FieldSelect from "../../../components/ds/FieldSelect";
 import { useConfirm } from "../../../components/ConfirmDialog";
 import { Suspense, useCallback, useState } from "react";
 import { ArrowRight, ChartNoAxesCombined, CheckCircle, Search, Store } from "lucide-react";
-import { oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, setMemberCap, type MemberSource, type MemberState,
+import { oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, type MemberSource, type MemberState,
   type ShopBridge, type GatewayCatalog } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
 import { lazyRetry } from "../../../lib/lazyRetry";
@@ -13,7 +13,6 @@ import { HeliumLogin, WarehouseLogin, type Saved } from "./WarehouseLogin";
 const CustomDataSources = lazyRetry(() => import("./CustomDataSources"));
 function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];onSave:Saved}) {
   const [node,setNode] = useState(row.node);
-  const [limit,setLimit] = useState(String(row.cap));
   const [approved,setApproved] = useState(false);
   const [demand,setDemand] = useState(row.on_demand);
   const [busy,setBusy] = useState(false);
@@ -23,11 +22,11 @@ function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];
   const eligible = nodes.filter(n=>n.types.includes(row.task_type) && n.member_scopes?.some(s=>s.startsWith(provider+":")));
   const selected = eligible.find(n=>n.id===node);
   const scopes = selected?.member_scopes?.filter(v=>v.startsWith(provider+":"));
-  const ok = approved && !!selected && Number.isInteger(+limit) && +limit>=1 && +limit<=40;
+  const ok = approved && !!selected;
   async function change(enabled:boolean) {
     setBusy(true);setError("");
     try {
-      await setupMember(row.source,{enabled,approved:enabled && approved,node,cap:enabled?Number(limit):row.cap,
+      await setupMember(row.source,{enabled,approved:enabled && approved,node,
         on_demand:enabled && !store && demand});
       setApproved(false);
       await onSave(row.source,enabled);
@@ -42,8 +41,6 @@ function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];
         <label>已配对电脑<FieldSelect title="已配对电脑" className="gw-node" value={selected?node:""}
           disabled={busy} onChange={id=>{setNode(id);setApproved(false);}}
           options={eligible.map(n=>({value:n.id,label:n.name,sub:n.locked?"已锁屏":n.online?"在线":"离线"}))}/></label>
-        <label>工作台每日上限（1 至 40 次）<input inputMode="numeric" value={limit} maxLength={2}
-          onChange={e=>setLimit(e.target.value.replace(/\D/g,""))}/></label>
       </div>
       {!!scopes?.length && <span className="cmx-row"><CheckCircle size={16}/>已登记 {scopes.map(s=>s.split(":")[2]+(s.includes(":asin:")?" ASIN":" 关键词")).join("、")}</span>}
       {!store && <label className="cmx-checkbox"><input className="gw-demand" type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
@@ -104,28 +101,8 @@ const accounts:Record<string,[string,typeof Search,string]>={
   "web:helium10":["Helium 10",ChartNoAxesCombined,"查竞品销量和关键词热度"],
   "web:lingxing":["领星 ERP",Store,"查库存、近 30 天销量和售价"],
 };
-function LocalLimit({row,refresh}:{row:MemberSource;refresh:()=>Promise<void>}) {
-  const [cap,setCap]=useState(String(row.cap));
-  const [saving,setSaving]=useState(false);
-  const [message,setMessage]=useState("");
-  async function save(){
-    if(!row.rev)return;
-    setSaving(true);
-    try {await setMemberCap(row.source,row.rev,+cap);await refresh();setMessage("已保存，原授权和记录不变。");}
-    catch(e){setMessage(errText(e,"未能调整工作台上限"));}
-    finally{setSaving(false);}
-  }
-  return <div className="cmx-row">
-    <label>工作台每日访问上限（1 至 40 次）
-      <input type="number" min={1} max={40} value={cap} disabled={saving} onChange={e=>{setCap(e.target.value);setMessage("");}}/>
-    </label>
-    <button className="dsx-btn sm" disabled={saving||+cap===row.cap||!Number.isInteger(+cap)||+cap<1||+cap>40}
-      type="button" onClick={()=>void save()}>保存上限</button>
-    {message&&<small role="status">{message}</small>}
-  </div>;
-}
-type Props={state:MemberState;config:GatewayCatalog;onSave:Saved;initial?:string;shop?:boolean;compact?:boolean;reload?:()=>Promise<void>};
-export function WarehouseSources({state,config,onSave,initial,shop,compact,reload}:Props){
+type Props={state:MemberState;config:GatewayCatalog;onSave:Saved;initial?:string;shop?:boolean;compact?:boolean};
+export function WarehouseSources({state,config,onSave,initial,shop,compact}:Props){
   const confirm=useConfirm();
   const [login,setLogin]=useState<MemberSource>();
   const [error,setError]=useState("");
@@ -142,7 +119,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact,reloa
     setBusy(true);setError("");
     try{
       if(oauth)await oauthLogout(SOURCE_PRESETS.find(p=>p.id==="helium10")!.url);
-      else await setupMember(row.source,{enabled:false,node:row.node,cap:row.cap,approved:false,on_demand:false});
+      else await setupMember(row.source,{enabled:false,node:row.node,approved:false,on_demand:false});
       await onSave(oauth?"helium10":row.source,false);
     } catch(e){setError(errText(e,"未能断开连接，请重试。"));}
     finally{setBusy(false);}
@@ -173,8 +150,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact,reloa
             {h10 && connected && <div className="cmx-row"><b>官方授权</b>
               {official?<><button className="gw-text" onClick={()=>void onSave("helium10",true)}>使用官方接口</button>
                 <button className="gw-text" disabled={busy} onClick={()=>void revoke(row,true)}>断开官方授权</button></>:<HeliumLogin onSave={onSave}/>}</div>}
-            {row.enabled && <p className="cmx-sub">{row.builtin?"工作台浏览器":"已配对电脑"} · 今日已发起 {row.today} 次，工作台每日上限 {row.cap} 次 · 本月成功 {row.monthly} 次，复用 {row.reused} 次</p>}
-            {row.enabled && row.builtin && row.rev && reload && <LocalLimit key={row.rev} row={row} refresh={reload}/>}
+            {row.enabled && <p className="cmx-sub">{row.builtin?"工作台浏览器":"已配对电脑"} · 今日已发起 {row.today} 次 · 本月成功 {row.monthly} 次，复用 {row.reused} 次</p>}
             {row.enabled && row.source!=="web:lingxing" && <p className="cmx-sub">{row.source==="web:sellersprite" && row.builtin?
               "看板、选品和报告可以直接取数。每日刷新在看板中设置。":row.on_demand?"看板和报告可手动补查单条":"看板和报告仅读取已保存的数据"}</p>}
             <div className="cmx-row">

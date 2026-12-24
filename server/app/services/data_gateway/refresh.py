@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.errors import ServiceError
 from app.services import warehouse
-from . import member, products, routing, service, sprite_research, state
+from . import member, products, routing, service, shop_reports, sprite_research, state, store_grid
+from .web_query import ReadUnavailable
 
 logger = logging.getLogger(__name__)
 SOURCES = (member.SPRITE, routing.LX)
@@ -33,7 +34,7 @@ def next_due(now, clock, zone):
 
 
 def _scope(scope, site):
-    if scope == "listing" and not site:
+    if (scope == "listing" or scope in store_grid.PATHS) and not site:
         return routing.LX
     if scope in {"market", "competitor", "own", "keyword"} and site in member.SITES:
         return member.SPRITE
@@ -114,7 +115,7 @@ def change(scope, site, revision, action, clock="08:00", zone="UTC", query=""):
 def _claim(source, now):
     with state.db(True) as c:
         c.execute("""UPDATE web_refresh SET status='failed',run='',detail='上次刷新中断，请手动刷新'
-                     WHERE source=? AND status='running' AND updated<?""", (source, now-member.TIMEOUT-75))
+                     WHERE source=? AND status='running' AND updated<?""", (source, now-member.duration(source)-75))
         if c.execute("SELECT 1 FROM web_refresh WHERE source=? AND status='running'", (source,)).fetchone():
             return
         row = c.execute("""SELECT * FROM web_refresh WHERE source=? AND
@@ -141,7 +142,7 @@ def _record(job, status, total, done, failed, detail):
 def targets(job):
     from app.services.watchlist import asins, keywords
 
-    if job["scope"] == "listing":
+    if job["scope"] == "listing" or job["scope"] in store_grid.PATHS:
         return [None]
     if job["scope"] == "market":
         with state.db() as c:
@@ -171,15 +172,23 @@ async def run(job):
                     return
                 with state.db() as c:
                     cfg = member._status(c, source)
+                    active = c.execute("""SELECT 1 FROM dispatch WHERE source=? AND status='running'
+                                          AND started>=?""", (source, time.time()-member.duration(source)-20)).fetchone()
                 if not warehouse.enabled() or not cfg["enabled"] or cfg["rev"] != job["rev"]:
                     raise ServiceError(409, "数据仓已关闭或账号已变更")
-                if cfg["today"] >= cfg["cap"]:
-                    raise ServiceError(429, "达到工作台每日访问上限，剩余项目未刷新")
-                if not cfg["retry_in"]:
+                if not active and not cfg["retry_in"]:
                     break
-                await asyncio.sleep(min(cfg["retry_in"], 4))
+                detail = "正在等待同一账号的上一次查询结束" if active else f"将在 {cfg['retry_in']} 秒内继续读取"
+                await asyncio.sleep(2 if active else min(cfg["retry_in"], 4))
             try:
-                if query is None:
+                if job["scope"] in store_grid.PATHS:
+                    def progress(number, pages):
+                        if not _record(job, "running", total, done, failed, f"正在核对第 {number} / {pages} 页"):
+                            raise ReadUnavailable(409, "已停止刷新", "stopped")
+
+                    data = await shop_reports.sync(job["rev"], job["scope"], progress)
+                    detail = f"已核对 {data['pages']} 页，更新 {data['imported']} 行，跳过 {data['skipped']} 行"
+                elif query is None:
                     data = await products.sync(job["rev"], "warehouse-refresh")
                     detail = f"已更新 {data['imported']} 条商品，跳过 {data['skipped']} 条"
                 elif job["scope"] == "market":

@@ -1,0 +1,35 @@
+.srep { display:grid; gap:14px; grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.srep .wref, .srep .srep-scroll { margin:0; }
+.srep-time { font-variant-numeric:tabular-nums; }
+.srep-file { position:relative; cursor:pointer; }
+.srep-file:focus-within { outline:2px solid var(--x-brand); }
+.srep-file input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.srep-filters { display:flex; flex-wrap:wrap; gap:10px; }
+.srep-filters>* { flex:1 1 145px; min-width:0; }
+.srep-filters input { flex:2 1 225px; }
+.srep-ops, .srep-ops label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.srep .srep-ops label { flex-wrap:nowrap; }
+.srep .srep-ops input { width:76px; }
+.srep .srep-filters input { min-height:38px; }
+.srep .srep-file { overflow:hidden; }
+.srep-ops small { margin-right:auto; }
+.srep-ops button[aria-pressed=true] { color:var(--x-brand); background:var(--x-brand-soft); }
+.srep-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; }
+.srep-metrics div { display:grid; gap:3px; padding:12px 14px; border-radius:var(--x-r-ctl); background:var(--x-wash); }
+.srep-metrics strong { font-size:clamp(18px,2cqw,26px); font-variant-numeric:tabular-nums; }
+.srep [data-loss=true] { color:var(--x-bad); }
+.srep-scroll th button { display:inline-flex; align-items:center; gap:3px; color:inherit; border:0; background:none; font:inherit; cursor:pointer; padding:6px 0; }
+.srep-scroll tr>:first-child { position:sticky; left:0; background:var(--x-card); padding-right:16px; }
+.srep-scroll td:first-child :is(span,strong) { white-space:normal; overflow-wrap:anywhere; }
+.srep-scroll td:first-child span { color:var(--x-ink-2); }
+.srep-scroll td.srep-advice { white-space:normal; min-width:190px; max-width:260px; text-align:left; font-size:13px; }
+.srep summary { padding:10px 0; border-top:1px solid var(--x-line); cursor:pointer; }
+@container (max-width:650px) {
+  .srep-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .srep .srep-ops button { min-height:38px; }
+  .srep .srep-ops input { width:62px; }
+  .srep-ops small,.srep-file { width:100%; }
+  .srep-scroll tr>:first-child { position:static; }
+  .srep-scroll td.srep-advice { grid-column:1/-1; min-width:0; max-width:none; }
+  .srep-filters>* { flex-basis:120px; }
+}

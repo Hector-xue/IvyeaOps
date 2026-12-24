@@ -366,6 +366,16 @@ class _QueryPage:
             return loc.or_(custom)
         return loc
 
+    def get_by_text(self, text, **kwargs):
+        loc = self.page.get_by_text(text, **kwargs)
+        # 关键词挖掘结果旁的词频列表可能含 in、it 等词。只在核对站点时排除词频项。
+        # 安全警告仍在整个页面检查，站点控件和结果行照常验证。
+        if (self.provider == "sellersprite" and isinstance(text, re.Pattern)
+                and text.fullmatch("US") and text.fullmatch("CA")
+                and urlsplit(self.page.url).path.rstrip("/") == TOOLS["sellersprite"]["keyword"][1]):
+            return loc.and_(self.page.locator(":not(.word > span.name)"))
+        return loc
+
     def get_by_role(self, role, **kwargs):
         from ivyea_agent.desk.member import browser
         loc = self.page.get_by_role(role, **kwargs)

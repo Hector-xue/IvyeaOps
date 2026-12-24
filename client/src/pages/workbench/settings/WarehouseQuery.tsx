@@ -178,8 +178,8 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
           {!usable ? <b>这个账号已断开，请重新登录或选择其他来源。</b> :
           <>优先读本机记录。没有时查{displayName}，{queryTerms(q.source)}。
             {!supported && <p className="cmx-warn">这个网页账号暂不支持该站点，请切换站点或来源。</p>}
-            {member && (!online || !registered || member.today>=member.cap) && <p className="cmx-warn">
-              {!online ? "已配对电脑离线或已锁屏" : !registered ? "电脑未登记这类查询或站点" : "已达工作台今日查询上限"}，仍可查本机记录。</p>}
+            {member && (!online || !registered) && <p className="cmx-warn">
+              {!online ? "已配对电脑离线或已锁屏" : "电脑未登记这类查询或站点"}，仍可查本机记录。</p>}
             {!!member?.retry_in && <Countdown key={member.retry_in} seconds={member.retry_in}/>}
           </>}
         </div>}
@@ -187,7 +187,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
           {!stored && <button type="button" className="dsx-btn primary gw-fetch" disabled={!ready || !config.enabled || !supported}
             onClick={()=>run(false)}><Search size={16}/>{busy?"查询中…":"查询"+(names[q.cap]||spec.label)}</button>}
           {member?.builtin && q.source==="web:sellersprite" && <button type="button" className="dsx-btn gw-force"
-            disabled={!ready || !config.enabled || !supported || member.today>=member.cap}
+            disabled={!ready || !config.enabled || !supported}
             onClick={()=>run(false,q.source,true)}>从网页刷新</button>}
           <button type="button" className={"dsx-btn gw-search"+(stored?" primary":"")} disabled={!ready || !config.enabled}
             onClick={()=>run(true)}><Database size={16}/>{busy && stored?"正在查询…":"查本机记录"}</button>

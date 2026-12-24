@@ -130,7 +130,7 @@ def read_listing(session, check):
         check()
         page.goto(target, wait_until="commit", timeout=22000)
         started = time.monotonic()
-        end = started + 26
+        end = started + 54
         hovered = followed = clicked = False
         previous = None
         while True:
@@ -167,7 +167,7 @@ def read_listing(session, check):
                     check()
                     target, followed = address, True
                     page.goto(target, wait_until="commit", timeout=20000)
-                    end = time.monotonic() + 26
+                    end = time.monotonic() + 54
                     previous = None
                     continue
                 if not hovered:
@@ -182,7 +182,7 @@ def read_listing(session, check):
                     check()
                     button.click(timeout=2500)
                     followed = clicked = True
-                    end = time.monotonic() + 26
+                    end = time.monotonic() + 54
                     previous = None
                     continue
             if len(rows) > LIMIT:

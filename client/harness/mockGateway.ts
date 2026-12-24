@@ -24,7 +24,7 @@ const catalog: GatewayCatalog = {
 };
 const channels: MemberSource[] = ["sellersprite","helium10","lingxing"].map((name, i) => ({
   source: "web:"+name, label: ["卖家精灵网页","Helium 10 网页","领星网页"][i], task_type: "member."+name,
-  enabled: false, node: "", cap: 10, reason: "",
+  enabled: false, node: "", cap: null, reason: "",
   today: 0, attempts: i===1?1:0, monthly: 0, reused: 0, saved: 0, retry_in: 0, on_demand:false,
 }));
 const fresh=new URLSearchParams(location.search).get("gw")==="new";
@@ -78,6 +78,20 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     }
     return {...plan};
   }
+  if(full.includes("/lingxing-reports/")){
+    const kind=full.split("/")[3];
+    w.__reports=[...(w.__reports||[]),kind];
+    if(w.__reportError)throw new Error("本机报表暂不可用");
+    const item={msku:"BAG-SAND-M",asin:"B0DEMO0001",shop:"青屿生活",site:"US",currency:"USD"};
+    const rows=mode!=="shop"?[]:kind==="fba"?[{...item,warehouse:"东区仓",available:100,inbound:20,reserved:4,unsellable:1,days:20,age_365:3}]:
+      kind==="settlement"?[
+        {...item,units:80,sales:1500,profit:315,margin:0.21,purchase:-320,discount:-32,ads_cost:70,ads_sales:350,ads_orders:15,acos:0.2,roas:5},
+        {...item,msku:"PACK-NAVY",units:2,sales:120,profit:-15,margin:-0.125,discount:0,ads_cost:24,ads_sales:0,ads_orders:0},
+        {...item,msku:"BAG-RED-S",site:"CA",currency:"CAD",shop:"云杉",profit:1000,sales:9100,units:42,ads_cost:45,ads_sales:150,ads_orders:4}
+      ]:kind==="promotion"?[{promotion:"春日礼遇",state:"进行中",end:"2027-04-10",discount_rate:.1}]:[];
+    return {kind,rows,pages:1,period:kind==="settlement"?["2026-12-01","2026-12-07"]:null,
+      origin:kind==="promotion"?"import":"visible-grid",fetched:rows.length?Date.now()/1000:0};
+  }
   if(full.endsWith("/lingxing-products")){
     const account=channels[2];
     if(method==="post"){
@@ -116,7 +130,7 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     w.__logins=[...(w.__logins||[]),body.action];
     if(w.__screenStub)return w.__screenStub(body);
     if(body.action==="approve" && body.approved){
-      Object.assign(channel,{enabled:true,builtin:true,cap:body.cap,node:"workbench-browser",on_demand:body.on_demand,reason:""});
+      Object.assign(channel,{enabled:true,builtin:true,node:"workbench-browser",on_demand:body.on_demand,reason:""});
     }
     return {revision,id:"sample",native:true,ready:body.action==="view",domain:"example.test"};
   }

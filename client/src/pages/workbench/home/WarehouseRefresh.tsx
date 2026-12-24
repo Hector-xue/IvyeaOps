@@ -20,6 +20,9 @@ export default function WarehouseRefresh({scope, site="", reload}:{
   const active=value?.status==="queued"||value?.status==="running";
   const listing=scope==="listing";
   const market=scope==="market";
+  const report=scope==="settlement"||scope==="fba";
+  const lingxing=listing||report;
+  const labels={listing:"领星商品列表",settlement:"领星结算利润",fba:"领星 FBA 库存",own:"自有商品",keyword:"关键词",competitor:"竞品",market:"选产品"};
   const zone=value?.zone||browserZone;
   useEffect(()=>{
     let timer:number, disposed=false;
@@ -53,25 +56,25 @@ export default function WarehouseRefresh({scope, site="", reload}:{
     finally {setSaving(false);}
   }
 
-  return <section className="wref" aria-label={listing?"领星刷新":"卖家精灵刷新"}>
+  return <section className="wref" aria-label={lingxing?"领星刷新":"卖家精灵刷新"}>
     <div className="wref-line">
-      <span className="wref-source">{listing?"领星商品列表":site+" 站 · "+({own:"自有商品",keyword:"关键词",competitor:"竞品",market:"选产品"} as const)[scope]}</span>
+      <span className="wref-source">{lingxing?labels[scope]:site+" 站 · "+labels[scope]}</span>
       {market && <input className="dsx-input wref-query" aria-label="品类词" placeholder="输入品类词，如 desk lamp"
         maxLength={120} value={query} onChange={e=>setQuery(e.target.value)} disabled={!value||saving||active||value.enabled}
         onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing && query.trim())void send("run");}}/>}
       <span role="status" className="wref-status">
-        {active?(value?.status==="queued"?"等待刷新":"正在刷新 "+((value?.done||0)+(value?.failed||0))+" / "+(value?.total||"…")):
+        {active?(value?.status==="queued"?"等待刷新":value?.detail||"正在刷新 "+((value?.done||0)+(value?.failed||0))+" / "+(value?.total||"…")):
           value?.updated?<>{new Date(value.updated*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})}
-          {!listing && !market && " · 更新 "+(value.done||0)+" 条"}{!!value.failed && " · "+value.failed+" 条未完成"} {value.detail}</>:null}
+          {!lingxing && !market && " · 更新 "+(value.done||0)+" 条"}{!lingxing && !!value.failed && " · "+value.failed+" 条未完成"} {value.detail}</>:null}
       </span>
       <button type="button" className="dsx-btn sm wref-clock" aria-expanded={open} disabled={saving||!value}
         onClick={()=>{setClock(value?.clock||"08:00");setOpen(!open);}}><Clock3 size={15}/>{value?.enabled?"每天 "+value.clock:"每日刷新"}</button>
       {!listing && <button type="button" className="dsx-btn sm wref-run" disabled={saving||!value||(market&&!active&&!query.trim())}
-        onClick={()=>void send(active?"stop":"run")}><RefreshCw size={15}/>{active?"停止后续读取":market?(value?.query===query.trim()?"刷新样本":"查询样本"):"全部刷新"}</button>}
+        onClick={()=>void send(active?"stop":"run")}><RefreshCw size={15}/>{active?"停止后续读取":report?"刷新报表":market?(value?.query===query.trim()?"刷新样本":"查询样本"):"全部刷新"}</button>}
     </div>
     {open && <div className="wref-edit">
       <label>每天 <input className="dsx-input" aria-label="每日刷新时间" type="time" value={clock} onChange={e=>setClock(e.target.value)}/></label>
-      <span>{zone} · {listing?"读取领星当前页，最多 100 行":market?(value?.query?"每天查询「"+value.query+"」，更换品类词前请先关闭每日刷新":"请先查询品类词"):"按顺序读取此站点当前分组的全部监控项"}。工作台需保持运行。</span>
+      <span>{zone} · {listing?"读取领星当前页，最多 100 行":report?(scope==="fba"?"分页读取 FBA 库存明细":"广告、利润、促销共用同一份结算报表和刷新时间"):market?(value?.query?"每天查询「"+value.query+"」，更换品类词前请先关闭每日刷新":"请先查询品类词"):"按顺序读取此站点当前分组的全部监控项"}。工作台需保持运行。</span>
       <button className="dsx-btn primary sm wref-save" type="button" disabled={!clock||saving||(market&&(!value?.query||value.query!==query.trim()))}
         onClick={()=>void send("enable")}>{value?.enabled?"保存时间":"开启每日刷新"}</button>
       {value?.enabled && <button type="button" className="dsx-btn sm wref-off" disabled={saving} onClick={()=>void send("disable")}>关闭每日刷新</button>}

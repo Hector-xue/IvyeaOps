@@ -11,10 +11,11 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Literal
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
+from app.services.data_gateway import report_file, shop_reports
 from app.core.errors import ServiceError
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
@@ -170,7 +171,7 @@ class MemberGrant(BaseModel):
     enabled: StrictBool
     approved: StrictBool = False
     node: str = Field("",max_length=80)
-    cap: StrictInt = Field(10,ge=1,le=40)
+    cap: StrictInt | None = None  # 旧客户端可继续传入，已不用于限次
     on_demand: StrictBool = False
 
 
@@ -192,20 +193,15 @@ class ReadListing(BaseModel):
     approved: StrictBool
 
 
-class BrowserLimit(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    revision: str = Field(pattern="^[a-f0-9]{16}$")
-    cap: StrictInt = Field(ge=1, le=40)
-
-
 @router.post("/data-sources/members/{source}/cap")
-def browser_limit(source: str, body: BrowserLimit):
-    return member.set_cap(source, body.revision, body.cap)
+def browser_limit(source: str):
+    member.registered(source)
+    raise ServiceError(410, "工作台已取消每日访问上限，请刷新页面")
 
 
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scope: Literal["listing", "keyword", "own", "competitor", "market"]
+    scope: Literal["listing", "settlement", "fba", "keyword", "own", "competitor", "market"]
     query: str = Field(default="", max_length=120)
     site: str = ""
     revision: str = Field(pattern="^[a-f0-9]{16}$")
@@ -223,6 +219,18 @@ def refresh_status(response: Response, scope: str, site: str = ""):
 @router.post("/data-sources/refresh")
 def refresh_command(body: RefreshCommand):
     return refresh.change(**body.model_dump())
+
+
+@router.get("/data-sources/lingxing-reports/{kind}")
+def shop_report(kind: str, revision: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return shop_reports.snapshot(revision, kind)
+
+
+@router.post("/data-sources/lingxing-reports/{kind}/import")
+def import_activities(kind: Literal["campaign", "promotion"], revision: str, upload: UploadFile, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return report_file.ingest(revision, kind, upload)
 
 
 @router.get("/data-sources/lingxing-products")

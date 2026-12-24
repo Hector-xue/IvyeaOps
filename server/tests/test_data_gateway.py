@@ -1,4 +1,4 @@
-"""数据网关、工作台访问上限、按需读取与前台数据契约。测试仅访问临时库和模拟节点。"""
+"""数据网关、网页访问间隔、按需读取与前台数据契约。测试仅访问临时库和模拟节点。"""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node(env, 
                         lambda _: {"email": "operator@example.test", "role": "user"})
     client = TestClient(app)
     client.cookies.set(settings.session_cookie_name, "operator-session")
-    for section in ("members", "gateway", "lingxing-products", "warehouse", "warehouse-files/windows"):
+    for section in ("members", "gateway", "lingxing-products", "lingxing-reports/fba", "warehouse", "warehouse-files/windows"):
         assert client.get("/api/data-sources/" + section).status_code == 403
     path = "/api/data/monthly_sales"
     assert client.get(path, params={"source": "stored", "asin": ASIN}).status_code == 403
@@ -111,6 +111,8 @@ def test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node(env, 
     assert client.post("/api/data-sources/shop-bridge", json={"enabled": False}).status_code == 403
     assert client.post("/api/data-sources/members/" + WEB + "/login", json={"action": "start"}).status_code == 403
     assert client.post("/api/data-sources/lingxing-products", json={}).status_code == 403
+    assert client.post("/api/data-sources/lingxing-reports/campaign/import").status_code == 403
+    assert client.post("/api/data-sources/refresh", json={}).status_code == 403
     assert client.post("/api/data-sources/helium10").status_code == 403
     assert not queue.list_tasks(limit=1)
 
@@ -161,7 +163,7 @@ def test_member_default_off_risk_confirmation_and_no_arbitrary_task(env, http):
     assert all("member." not in t["key"] for t in http.get("/api/desk").json()["catalog"]["types"])
     request = {"enabled": True, "node": env.node["id"]}
     assert http.post(url + "/" + WEB, json=request).status_code == 403
-    assert http.post(url + "/" + WEB, json=dict(request, approved=True, cap=41)).status_code == 422
+    assert http.post(url + "/" + WEB, json=dict(request, approved=True, cap=True)).status_code == 422
     assert (
         http.post(url + "/" + WEB, json=dict(request, approved=True, url="http://example.com")).status_code
         == 422
@@ -226,7 +228,7 @@ def test_two_clients_share_one_lookup_and_consumers_do_not_trigger_traffic(env):
     assert len(queue.list_tasks(limit=100)) == 1
 
 
-def test_keyword_member_and_daily_limit(env):
+def test_keyword_member_and_serial_interval(env):
     enable(env, source="web:helium10", cap=1)
 
     async def run():
@@ -238,7 +240,7 @@ def test_keyword_member_and_daily_limit(env):
         assert (await f)["data"]["search_volume"] == 3184
         view = keywords.custom("web:helium10")
         assert (await view.home_keyword_pulse("travel bag", "US"))["detail"]["月搜索量"] == 3184
-        with pytest.raises(ServiceError, match="工作台.*每日上限（1 次）"):
+        with pytest.raises(ServiceError, match="秒后查询"):
             await fetch(source="web:helium10")
 
     asyncio.run(run())
@@ -719,7 +721,7 @@ def test_workbench_browser_consent_actor_reuse_and_revocation(http, monkeypatch)
     for name, domain in (("another", origin), ("admin", "https://example.test")):
         with pytest.raises(ServiceError, match="已失效"):
             signin.command(WEB, name, domain, {"id": key, "action": "approve", "approved": True})
-    for invalid in ({"approved": 1}, {"cap": 0}, {"cap": True}, {"cap": 41}, {"on_demand": "yes"}):
+    for invalid in ({"approved": 1}, {"cap": True}, {"on_demand": "yes"}):
         assert post(action="approve", id=key, **{"approved": True, **invalid}).status_code == 422
     assert post(action="view", id=key, events=[["goto", "private-test"]]).status_code == 422
     assert "private-test" not in post(action="view", id=key, events=[["bad", "private-test"]]).text
@@ -916,7 +918,7 @@ def test_unavailable_read_preserves_grant_and_can_retry_without_relogin(reason, 
     assert asyncio.run(fetch())["data"]["monthly_sales"] == 0
     assert asyncio.run(fetch())["cached"]
     assert calls == ["session-test", "session-test"] and member.overview()["channels"][0]["today"] == 2
-    with pytest.raises(ServiceError, match="工作台.*每日上限（2 次）") as limited:
+    with pytest.raises(ServiceError, match="秒后查询") as limited:
         asyncio.run(fetch(asin="B0ABC01235"))
     assert limited.value.status_code == 429 and len(calls) == 2
 
@@ -1092,7 +1094,8 @@ def test_web_sprite_keyword_waits_for_button_and_checks_signed_out_response():
             route.fulfill(content_type="text/html; charset=utf-8", body="""
              <select><option>US</option></select>
              <input placeholder="输入关键词" oninput="document.querySelector('button').disabled=false">
-             <button disabled onclick="fetch('/api/keyword/search')">立即查询</button>""")
+             <div class="word"><span class="name">in</span></div>
+             <button disabled onclick="history.replaceState(null,'','/v3/keyword-miner/');fetch('/api/keyword/search')">立即查询</button>""")
         else:
             hits.append(1)
             if len(hits) == 2:
@@ -1114,6 +1117,13 @@ def test_web_sprite_keyword_waits_for_button_and_checks_signed_out_response():
         with pytest.raises(browser.Halt, match="登录失效"):
             query()
         assert len(hits) == 2
+        page.evaluate("""()=>document.body.insertAdjacentHTML('beforeend','<span>CA</span>')""")
+        with pytest.raises(browser.Halt, match="站点"):
+            web_query._sprite_guard(tool,url,"US")
+        page.locator("body > span").evaluate("e=>e.remove()")
+        page.locator(".word > .name").evaluate("e=>e.innerText='安全验证'")
+        with pytest.raises(browser.Halt, match="验证码"):
+            web_query._sprite_guard(tool,url,"US")
 
 
 @pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
@@ -1263,6 +1273,15 @@ def test_sprite_current_headers_and_date_selector():
             <tr><td>desk lamp</td><td>2,345<br>15%</td></tr></table>""")
         rows = web_tables.sprite_rows(page, "keyword", "desk lamp", "US")
         assert mapping.match("sellersprite", "keyword", "desk lamp", "US", rows) == {"monthly_search_volume":2345}
+        page.set_content("""<table><tr><th>关键词&nbsp; 数据解释</th><th>月搜索量<br><br>增长率</th>
+          <th>标题<br>密度</th><th>广告<br>竞品数</th><th>PPC竞价<br>精准</th></tr>
+          <tr><td><div class="cell"><div class="info"><span class="title"><span class="el-tooltip">desk lamp</span>
+          推荐</span></div><div>台灯</div></div></td><td>12,345<br><br>-1.2%</td>
+          <td>22</td><td>91</td><td>$1.23<br>$1.15<br>$2.35</td></tr></table>""")
+        rows = web_tables.sprite_rows(page, "keyword", "desk lamp", "US")
+        assert mapping.match("sellersprite", "keyword", "desk lamp", "US", rows) == {"monthly_search_volume":12345}
+        assert (rows[0]["title_density"], rows[0]["ad_products"], rows[0]["ppc_bid"]) == (22,91,1.23)
+        assert not web_tables.sprite_rows(page,"keyword","desk","US")
 
 
 @pytest.mark.parametrize("shown,amount,minimum", [
@@ -1411,11 +1430,14 @@ def test_manual_refresh_and_daily_plan_share_current_grant(http, monkeypatch):
     assert http.post(path,json={**args,"action":"stop"}).json()["status"]=="stopped"
     assert not http.post(path,json={**args,"action":"disable"}).json()["enabled"]
     cap_url=f"/api/data-sources/members/{WEB}/cap"
-    assert http.post(cap_url,json={"cap":True,"revision":rev}).status_code == 422
-    assert http.post(cap_url,json={"cap":19,"revision":rev}).json()["cap"]==19
+    assert http.post(cap_url,json={"cap":19,"revision":rev}).status_code == 410
+    with state.db(True) as c:
+        c.execute("UPDATE permissions SET cap=1,next=0")
+    assert member.overview()["channels"][0]["cap"] is None
+    assert asyncio.run(fetch(force=True,workbench=True))["data"]["monthly_sales"]==4
     assert member.permission(WEB)["rev"] == rev and asyncio.run(fetch())["cached"]
     member.connect_browser(WEB,"changed",cap=2,actor="admin",on_demand=False,previous=rev)
-    assert http.post(cap_url,json={"cap":25,"revision":rev}).status_code==409
+    assert http.post(cap_url,json={"cap":25,"revision":rev}).status_code==410
     assert http.get(url).json()["status"]=="idle" and not refresh._claim(WEB,plan["due"]+86500)
 
 
@@ -1545,3 +1567,122 @@ def test_warehouse_selection_report_uses_sample_without_external_calls(monkeypat
     assert r["competition"]["video_share"] is None and r["competition"]["a_plus_share"] is None
     assert "样本父体" in job["report_md"] and "本次约扣" not in job["report_md"]
     assert "样本父体" in export.to_html(r) and export.to_xlsx(r)[:2] == b"PK"
+
+
+def test_shop_reports_numbers_report_import_and_grant(http):
+    from io import BytesIO
+    from openpyxl import Workbook
+    from app.services.data_gateway import shop_reports, store_fields
+
+    rev = member.connect_browser(LX, "test", actor="admin", cap=None, on_demand=False, previous="")
+    root = "/api/data-sources/lingxing-reports/"
+    row = {"店铺": "测试", "国家": "美国", "ASIN": ASIN, "MSKU": "SKU-X", "销量":"32",
+           "销售额":"$1,000.00", "结算毛利润":"$\u200e-12.00", "毛利率":"-1.2%", "促销折扣":"$(3)",
+           "广告费":"-$24", "广告销售额":"$120", "广告订单量":"0", "页面备注":"not-saved"}
+    shop_reports.save(rev, "settlement", [row], pages=1, period=("2026-03-01","2026-03-03"))
+    data = http.get(root+"settlement", params={"revision":rev})
+    assert data.headers["cache-control"]=="private, no-store"
+    result = data.json()
+    assert result["period"]==["2026-03-01","2026-03-03"] and result["skipped"]==0
+    assert result["rows"]==[{"shop": "测试","site": "US","currency": "USD","asin": ASIN,"msku": "SKU-X","units": 32,
+                                "sales": 1000,"profit": -12,"margin": -.012,"discount": -3,"ads_cost": 24,"ads_sales": 120,"ads_orders": 0,
+                                "acos": .2,"roas": 5,"tacos": .024}]
+    assert store_fields.numeric("-$-3","sales") is None
+    assert store_fields.numeric("2.5","units") is None and store_fields.numeric("--","sales") is None
+    with pytest.raises(ServiceError):
+        shop_reports.save(rev,"settlement",[{}])
+    assert shop_reports.snapshot(rev,"settlement")["rows"]==result["rows"]
+
+    def send(kind, body, name="list.csv"):
+        return http.post(root+kind+"/import", params={"revision":rev}, files={"upload":(name,body)})
+
+    csv = "广告活动名称,广告花费,点击量,广告销售额,币种,备注\n测试广告,37.5,15,150,USD,private\n合计,37.5,15,150,USD,private"
+    assert send("campaign",csv.encode("gb18030")).json()["imported"]==1
+    assert send("campaign",b"junk","bad.xlsx").status_code==422
+    assert send("campaign","广告活动,花费,Spend\n一,1,2").status_code==422
+    assert send("campaign","广告活动,花费\n=cmd(),1.25").status_code==409
+    assert send("settlement",csv).status_code==422
+    imported = shop_reports.snapshot(rev,"campaign")
+    assert "private" not in str(imported) and imported["rows"][0]["cpc"]==2.5 and imported["rows"][0]["acos"]==.25
+    book = Workbook()
+    book.active.append(["优惠券名称","结束时间","折扣率","状态"])
+    book.active.append(["测试活动","2026/11/11",0.15,"已结束"])
+    stream = BytesIO()
+    book.save(stream)
+    assert send("promotion",stream.getvalue(),"promo.xlsx").json()["imported"]==1
+    assert shop_reports.snapshot(rev,"promotion")["rows"][0]["end"]=="2026-11-11"
+    assert http.get(root+"bad",params={"revision":rev}).status_code==422
+    new = member.connect_browser(LX,"new",actor="admin",cap=None,on_demand=False,previous=rev)
+    assert http.get(root+"campaign",params={"revision":rev}).status_code==409
+    assert not shop_reports.snapshot(new,"campaign")["rows"]
+
+
+def test_store_report_jobs_share_dispatch_and_allow_stop(http,monkeypatch):
+    from app.services.data_gateway import refresh, shop_reports
+    rev = member.connect_browser(LX, "fake", actor="admin", cap=None, on_demand=False, previous="")
+    path = "/api/data-sources/refresh"
+    args = {"scope":"fba","site":"","revision":rev}
+    assert http.post(path,json={**args,"action":"run","site":"US"}).status_code==422
+    assert http.post(path,json={**args,"action":"run","scope":"promotion"}).status_code==422
+    assert http.post(path,json={**args,"action":"run"}).json()["status"]=="queued"
+    plan = refresh.change("settlement","",rev,"enable","08:00","UTC")
+
+    async def sync(revision,kind,progress):
+        assert revision==rev
+        progress(1,2)
+        if kind=="settlement":
+            refresh.change(kind,"",rev,"stop")
+            progress(2,2)
+            pytest.fail("stop did not interrupt")
+        assert "1 / 2" in refresh.get("fba","")["detail"]
+        return shop_reports.save(rev,kind,[{"仓库":"A","MSKU":"SKU","FBA可售":0,"历史供货天数":"12天"}],pages=2)
+
+    monkeypatch.setattr(shop_reports,"sync",sync)
+    job = refresh._claim(LX,time.time())
+    assert not refresh._claim(LX,time.time())
+    asyncio.run(refresh.run(job))
+    assert refresh.get("fba","")["status"]=="done"
+    assert shop_reports.snapshot(rev,"fba")["rows"][0]["days"]==12
+    asyncio.run(refresh.run(refresh._claim(LX,plan["due"])))
+    assert refresh.get("settlement","")["status"]=="stopped"
+    assert not refresh._claim(LX,plan["due"]) and member.permission(LX)["rev"]==rev
+
+
+@pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="需显式启用本机 Chromium 验收")
+def test_verified_multi_page_report_with_tour():
+    from app.services.data_gateway import site_browser, store_grid
+
+    def pane(cls, columns):
+        head = "".join(f'<th colid="{key}">{key}</th>' for key in columns)
+        row = "".join(f'<td colid="{key}">{value}</td>' for key,value in columns.items())
+        return f"""<div class="vxe-table--{cls}-wrapper">
+            <table class="vxe-table--header"><tr>{head}</tr></table>
+            <table class="vxe-table--body"><tr rowid="1">{row}</tr></table></div>"""
+
+    html = '<input class="el-range-input" value="2026-01-02"><input class="el-range-input" value="2026-01-06">'
+    html += '<div class="vxe-table">'+pane("main", {"销售额":"$20", "结算毛利润":"-$1"})
+    html += pane("fixed-left", {"MSKU":"demo", "ASIN":ASIN, "店铺":"测试店"})+'</div>'
+    html += """<div class="el-dialog__wrapper init-dialog" style="position:fixed;inset:0;z-index:25">
+       <div class="el-dialog__header">【结算利润】功能升级指引</div>
+       <div class="el-dialog__footer"><button onclick="this.parentElement.parentElement.remove()">下一条 1/2</button></div>
+       </div><div class="el-pagination">共 2 条<span class="el-pagination__sizes"><input value="1条/页"></span>
+      <li class="number active">1</li><button class="btn-next">下页</button></div>
+      <div class="driver-popover" style="position:fixed;inset:0">
+        <button class="driver-popover-next-btn" onclick="this.parentElement.remove()">知道了</button></div>
+      <script>document.querySelector('.btn-next').onclick=()=>{
+        document.querySelector('.number').textContent='2';
+        setTimeout(()=>document.querySelector('td[colid=MSKU]').textContent='demo-2',850);
+      }</script>"""
+    with site_browser.window(LX) as page:
+        page.route("**/*",lambda route:route.fulfill(content_type="text/html; charset=utf-8",body=html))
+        page.goto(store_grid.ORIGIN+store_grid.PATHS["settlement"])
+        rows,pages,period=store_grid.read_pages(page,"settlement",lambda:None)
+        assert [r["MSKU"] for r in rows]==["demo","demo-2"] and pages==2 and period==("2026-01-02","2026-01-06")
+        page.evaluate("""()=>document.body.insertAdjacentHTML('afterbegin',
+          '<div class="el-dialog__wrapper init-dialog"><div class="el-dialog__header">请确认权限</div></div>')""")
+        with pytest.raises(ServiceError,match="本人确认"):
+            store_grid.dismiss_guide(page)
+        page.locator(".number").evaluate("e=>e.textContent='1'")
+        page.locator(".btn-next").evaluate("e=>e.disabled=true")
+        with pytest.raises(ServiceError,match="下一页"):
+            store_grid.read_pages(page,"settlement",lambda:None)

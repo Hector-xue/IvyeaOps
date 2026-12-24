@@ -1,4 +1,4 @@
-"""按来源在工作台串行派发，仅查单条或手动读领星当前页，不接收地址、请求头、脚本或凭据。"""
+"""按来源在工作台串行派发，仅执行已登记的查询和报表读取，不接收地址、请求头、脚本或凭据。"""
 
 from __future__ import annotations
 
@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
+REPORT_TIMEOUT = 300
 PATH = "/warehouse?tab=connect"
 BUILTIN = "workbench-browser"
 SPRITE = "web:sellersprite"
@@ -40,7 +41,7 @@ def _get(c, source):
             "source": source,
             "enabled": False,
             "node": "",
-            "cap": 10,
+            "cap": None,
             "reason": "",
             "changed": 0,
             "next": 0,
@@ -49,7 +50,7 @@ def _get(c, source):
             "on_demand": False,
         }
     manual = c.execute("SELECT 1 FROM workbench WHERE source=? AND rev=?", (source, row["rev"])).fetchone()
-    return {**dict(row), "enabled": bool(row["enabled"]), "on_demand": bool(row["enabled"] and manual)}
+    return {**dict(row), "cap": None, "enabled": bool(row["enabled"]), "on_demand": bool(row["enabled"] and manual)}
 
 
 def _status(c, source):
@@ -77,17 +78,6 @@ def shop_status():
     with _db() as c:
         item = _status(c, routing.LX)
     return {k: v for k, v in item.items() if k != "actor"}
-
-
-def set_cap(source, revision, cap):
-    registered(source)
-    if type(cap) is not int or not 1 <= cap <= 40:
-        raise ServiceError(422, "工作台每日上限应为 1 至 40 次")
-    with _db(True) as c:
-        if not c.execute("UPDATE permissions SET cap=? WHERE source=? AND rev=? AND node=? AND enabled=1",
-                         (cap, source, revision, BUILTIN)).rowcount:
-            raise ServiceError(409, "该网页登录状态已变更，请刷新后再试")
-    return {"cap": cap}
 
 
 def overview():
@@ -157,8 +147,6 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
             for n in desk.nodes()
         ):
             raise ServiceError(409, "尚未在这台电脑登记对应会员查询页")
-        if not 1 <= cap <= 40:
-            raise ServiceError(422, "每日查询上限应为 1 至 40")
     with _db(True) as c:
         prev = _get(c, source)
         if previous is not None and prev["rev"] != previous:
@@ -185,7 +173,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
             c.execute("INSERT INTO workbench VALUES(?,?)", (source, rev))
         c.execute(
             "INSERT OR REPLACE INTO permissions VALUES(?,?,?,?,?,?,?,?,?)",
-            (source, enabled, node, cap, "", time.time(), actor, rev, prev["next"]),
+            (source, enabled, node, None, "", time.time(), actor, rev, prev["next"]),
         )
     for tid in ids:
         if tid:
@@ -229,16 +217,18 @@ def _start(source, cfg, kind, query, site, actor, shop=""):
         raise ServiceError(409, "会员任务未能派发") from None
 
 
+def duration(source):
+    return REPORT_TIMEOUT if source == routing.LX else TIMEOUT
+
+
 def _reserve(source, cfg, now):
     with _db(True) as c:
         live = _status(c, source)
         if not live["enabled"] or cfg["rev"] != live["rev"]:
             raise ServiceError(403, "会员授权已变更")
-        if live["today"] >= live["cap"]:
-            raise ServiceError(429, f"已达到工作台为该网站设置的每日上限（{live['cap']} 次），仍可查本机记录")
         c.execute(
-            "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND started<?",
-            (now, now - TIMEOUT - 20),
+            "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND source=? AND started<?",
+            (now, source, now - duration(source) - 20),
         )
         if c.execute("SELECT 1 FROM dispatch WHERE source=? AND status='running'", (source,)).fetchone():
             raise ServiceError(409, "该会员来源已有查询在执行，请等这次完成")
@@ -310,12 +300,14 @@ def sanitize(source, kind, query, site, result, shop="", *, builtin=False):
     return {"values": values, "channel": result["channel"], "revision": result["revision"]}
 
 
-def _local(source, cfg, claim, read):
+def _local(source, cfg, claim, read, timeout=TIMEOUT):
     def check():
         with _db() as c:
             row = c.execute("SELECT started FROM dispatch WHERE id=? AND status='running'", (claim,)).fetchone()
-        if not row or time.time() > row["started"] + TIMEOUT:
-            raise ServiceError(409, "查询已超时或授权已撤回")
+        if not row:
+            raise ServiceError(409, "查询已停止或授权已撤回")
+        if time.time() > row["started"] + timeout:
+            raise web_query.ReadUnavailable(409, "查询超时，已保留登录和上次结果", "timeout")
 
     with _db() as c:
         row = c.execute("SELECT session FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"])).fetchone()
@@ -336,13 +328,13 @@ class UnavailableGrid(web_query.ReadUnavailable):
     """已登录但表格缺字段，保留单品查询能力。"""
 
 
-async def _browser(source, cfg, claim, read):
+async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
     error = "未能读取网站，请检查登录状态"
     revoke = True
     started = time.monotonic()
     reason = "unexpected"
     try:
-        data = await asyncio.wait_for(asyncio.to_thread(_local, source, cfg, claim, read), TIMEOUT)
+        data = await asyncio.wait_for(asyncio.to_thread(_local, source, cfg, claim, read, timeout), timeout)
         error = ""
     except ServiceError as exc:
         error = exc.detail
@@ -371,11 +363,11 @@ async def _browser(source, cfg, claim, read):
     return data
 
 
-async def listing_page(grant, read):
+async def listing_page(grant, read, *, timeout=TIMEOUT):
     if grant["node"] != BUILTIN:
-        raise ServiceError(409, "读取商品列表需要在工作台直接登录领星，已配对电脑仍可查单品")
+        raise ServiceError(409, "读取领星报表需要在工作台直接登录，已配对电脑仍可查单品")
     claim = _reserve(routing.LX, grant, time.time())
-    return await _browser(routing.LX, grant, claim, read)
+    return await _browser(routing.LX, grant, claim, read, timeout)
 
 
 async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None):

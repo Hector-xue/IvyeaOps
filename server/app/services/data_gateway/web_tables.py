@@ -31,7 +31,14 @@ _GRID = r"""({allowed,keys,limit})=>{
       if(!visible(row)||row.closest('table,[role=table],[role=grid]')!==table)continue;
       const cells=[...row.querySelectorAll(':scope>td,:scope>[role=cell],:scope>[role=gridcell]')].filter(visible);
       if(!cells.length||cells.length!==heads.length||cells.some(c=>c.colSpan>1||c.rowSpan>1))continue;
-      rows.push(Object.fromEntries(fields.map(i=>[heads[i],text(cells[i])])));
+      rows.push(Object.fromEntries(fields.map(i=>{
+        // 关键词旁有标签、中文翻译和跳转按钮，只取网站单独标出的原词。
+        if(heads[i]==='关键词'){
+          const terms=[...cells[i].querySelectorAll('.cell .info .title span.el-tooltip')].filter(visible);
+          if(terms.length)return [heads[i],terms.length===1?text(terms[0]):''];
+        }
+        return [heads[i],text(cells[i])];
+      })));
       if(rows.length>limit)return rows;
     }
   }
@@ -97,6 +104,8 @@ def sprite_rows(page, kind, query, site, stats=None):
 
 def _first_metric(key, raw):
     lines = [s.strip() for s in raw.splitlines()]
+    if key in _VOLUME:
+        lines = [s for s in lines if s]
     if key in _UNITS[1:]:
         # 第二行是金额。缺第一行、单位模糊、仅剩一个数字时都不能推断件数。
         if len(lines) != 2 or not re.fullmatch(

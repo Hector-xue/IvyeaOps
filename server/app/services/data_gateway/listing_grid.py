@@ -6,7 +6,7 @@ import re
 
 COMBINED = ("店铺/国家", "店铺/站点", "7|14|30天销量", "7/14/30天销量")
 
-_JOIN = r"""async ({allowed,limit})=>{
+_JOIN = r"""async ({allowed,limit,required})=>{
   const visible=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility==='visible';
   const candidates=[];
   for(const root of document.querySelectorAll('.vxe-table')){
@@ -14,7 +14,7 @@ _JOIN = r"""async ({allowed,limit})=>{
     const within=(e,sel)=>[...e.querySelectorAll(sel)].filter(x=>x.closest('.vxe-table')===root&&visible(x));
     const main=within(root,'.vxe-table--main-wrapper');
     const fixed=within(root,'.vxe-table--fixed-left-wrapper,.vxe-table--fixed-right-wrapper');
-    if(!fixed.length)continue;
+    if(!fixed.length && !required.length)continue;
     if(main.length!==1||fixed.length>2||within(root,'.vxe-loading.is--visible').length)return [];
     const fields=new Set(), parts=[];
     for(const box of [...main,...fixed]){
@@ -32,7 +32,9 @@ _JOIN = r"""async ({allowed,limit})=>{
       if(!cols.size&&box!==main[0])continue;
       parts.push([box,cols]);
     }
-    if(!fields.has("ASIN")||(!fields.has("MSKU/FNSKU")&&!fields.has("MSKU")))continue;
+    if(required.length) {
+      if(!required.every(group=>group.some(key=>fields.has(key))))continue;
+    } else if(!fields.has("ASIN")||(!fields.has("MSKU/FNSKU")&&!fields.has("MSKU")))continue;
     candidates.push(parts);
   }
   if(candidates.length!==1)return [];
@@ -94,8 +96,8 @@ _JOIN = r"""async ({allowed,limit})=>{
 }"""
 
 
-def read(page, columns, limit):
-    return page.evaluate(_JOIN, {"allowed": columns, "limit": limit})
+def read(page, columns, limit, *, required=()):
+    return page.evaluate(_JOIN, {"allowed": columns, "limit": limit, "required": required})
 
 
 def unpack(row):

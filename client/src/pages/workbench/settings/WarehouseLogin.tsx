@@ -112,7 +112,6 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
   const [frame,setFrame]=useState<LoginView>();
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
-  const [cap,setCap]=useState(String(row.cap));
   const [demand,setDemand]=useState(row.on_demand);
   const [attempt,retry]=useState(0);
   const [resuming,setResuming]=useState(false);
@@ -171,7 +170,7 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
     if(!frame?.ready||busy)return;
     setBusy(true);
     try {
-      const grant=await websiteLogin(row.source,{id:frame.id,action:"approve",cap:+cap,on_demand:demand,approved:true});
+      const grant=await websiteLogin(row.source,{id:frame.id,action:"approve",on_demand:demand,approved:true});
       if(!grant.revision)throw new Error("未能确认授权。");
       finished.current=true;await onSave(row.source,true,grant.revision);close();
     } catch(e){
@@ -195,19 +194,18 @@ export function WarehouseLogin({row,onSave,close,readListing}:{readListing?:bool
       !frame ? <p role="status">正在打开{name}登录页…</p> :
       frame.ready ? <>
         <div className="cmx-row"><CheckCircle size={18}/><h3>{resuming?"已确认登录，请再次授权":"网站登录成功"}</h3></div>
-        <p>允许工作台管理员用这个账号{store?"查店铺商品和库存":"查商品和关键词"}。登录状态加密保存在工作台，可随时断开。</p>
-        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行，计 1 次。":store?"仅在你手动查询时访问网站。":
-          <>缺少记录时才访问网站。{queryTerms(row.source)}。</>}工作台每天最多发起 {cap || "—"} 次查询。</p>
-        <details><summary>调整使用范围</summary>
-          <label>工作台每日上限（1 至 40 次）<input value={cap} maxLength={2} inputMode="numeric" onChange={e=>setCap(e.target.value.replace(/\D/g,""))}/></label>
-          <small>按 UTC 日期统计，发起后失败也计入。复用本机记录不计入。</small>
+        <p>允许工作台管理员用这个账号{store?"读取商品、FBA 库存、利润及广告与促销数据":"查商品和关键词"}。登录状态加密保存在工作台，可随时断开。</p>
+        <p className="cmx-sub">{readListing?"这次会读取商品列表当前页，最多 100 行。":store?"手动查询或开启每日刷新后才访问网站。":
+          <>缺少记录时才访问网站。{queryTerms(row.source)}。</>}同一网站依次查询，不设每日次数上限。</p>
+        <details><summary>查询和刷新设置</summary>
+          <small>工作台保留访问间隔，遇到网站验证时停止。复用本机记录不访问网站。</small>
           {row.source==="web:sellersprite" && <small>选择本机数据仓后，可在看板、选品和报告中手动查网页。每日刷新需单独开启。</small>}
           {!store && row.source!=="web:sellersprite" && <label className="cmx-checkbox"><input type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
             允许看板和报告在我手动查询单条时补数据</label>}
         </details>
         <small>请确认网站允许自动查询，违规可能导致停用。{row.enabled && "更换账号后将隔离旧记录。"}</small>
         <div className="cmx-row"><button type="button" className="dsx-btn" onClick={cancel} disabled={busy}>取消</button>
-          <button className="dsx-btn primary gw-approve" type="button" disabled={busy||+cap<1||+cap>40} onClick={()=>void grant()}>
+          <button className="dsx-btn primary gw-approve" type="button" disabled={busy} onClick={()=>void grant()}>
             {busy?"连接中…":readListing?"同意授权并读取":"同意授权"}</button></div>
       </> : frame.pending ? <p role="status">{resuming?"正在原窗口核对登录状态，请稍候。":
         "正在刷新"+name+"登录页，请稍候。无需重复提交。"}</p> :
