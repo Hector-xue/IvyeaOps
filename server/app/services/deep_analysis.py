@@ -112,16 +112,16 @@ async def generate_report(tool: str, query: str, country: str = "US") -> dict:
     # Sorftime 配好了就走统一报告引擎（程序算数、AI 只解读，报告进「分析工具」新历史，带 HTML/Excel 下载）
     from app.services.insight import bridge
     kind = {"keyword": "deep_keyword", "competitor": "deep_competitor", "traffic": "deep_traffic",
-            "reviews": "deep_reviews", "listing": "deep_listing"}.get(tool)
+            "reviews": "deep_reviews", "listing": "deep_listing", "spec": "deep_spec"}.get(tool)
     if kind and bridge.available():
-        key = "keyword" if tool == "keyword" else ("asins" if tool == "listing" else "asin")
+        key = {"keyword": "keyword", "listing": "asins", "spec": "query"}.get(tool, "asin")
         res = await bridge.run(kind, {key: query.strip(), "site": country})
         return {"id": res["id"], "tool": tool, "title": res["job"].get("kind_label") or tool, "query": query,
                 "country": country, "elapsed_s": res["elapsed_s"], "report": res["report"],
                 "saved_to": "insight_jobs", "verdict": res["job"].get("verdict")}
     label = _DEEP_TOOLS.get(tool)
     if not label:
-        raise ValueError(f"unsupported tool: {tool} (keyword/competitor/traffic/reviews/listing；后两个需要配好 Sorftime)")
+        raise ValueError(f"unsupported tool: {tool} (keyword/competitor/traffic/reviews/listing/spec；后三个需要配好 Sorftime)")
     start = time.time()
     if tool == "keyword":
         data = await sif_service.keyword_competition(query, country, "")

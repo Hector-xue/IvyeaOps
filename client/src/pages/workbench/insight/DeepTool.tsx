@@ -1,4 +1,4 @@
-/* 深度分析的五个工具（关键词竞争 / 竞品反查 / 流量异动 / 评论聚类 / Listing 改写）共用一个外壳：
+/* 深度分析的六个工具（关键词竞争 / 竞品反查 / 流量异动 / 评论聚类 / Listing 改写 / 产品定义）共用一个外壳：
    填参数 → 后台任务（显示预计扣点）→ 报告。下面是这个工具最近的报告，点开就看，跑着的可以切走再回来。
    2026-12-15 起直接摆在「专项分析」的卡片里（DeepAnalysis），不再点开 / 返回：这里不再套自己的卡片，
    打开报告时 onOpen(true) 让外面那张卡片撑满整行。
@@ -17,7 +17,7 @@ import { AgentPicker, SourcePicker, useInsightKind, useInsightOptions } from "..
 import { HistoryList, type HistoryRow } from "../../../components/ReportHistory";
 import { jobStatus } from "../../../lib/reportHistory";
 
-export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing";
+export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing" | "deep_spec";
 
 const SITES = ["US", "UK", "DE", "FR", "IT", "ES", "CA", "MX", "JP", "AU", "IN", "AE"];
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -45,6 +45,14 @@ const REVIEW_MODES: { value: ReviewMode; label: string; hint: string }[] = [
 ];
 const TOPS = [5, 8, 10];
 
+/** 产品定义（规格级选品，服务端 insight/spec）：样本几个商品、看几个商品的差评。默认值和服务端一致（40 / 10）。 */
+const SPEC_SAMPLES = [20, 40, 60, 100];
+const SPEC_REVIEWS = [
+  { value: "0", label: "不看差评" }, { value: "5", label: "前 5 个看差评" },
+  { value: "10", label: "前 10 个看差评" }, { value: "20", label: "前 20 个看差评" },
+];
+const MONEY_RE = /^\d+(\.\d+)?$/;
+
 export function asinList(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/[\s,，;；]+/)) {
@@ -54,7 +62,11 @@ export function asinList(text: string): string[] {
   return out;
 }
 
-export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (open: boolean) => void }) {
+export default function DeepTool({ kind, onOpen, preset }: {
+  kind: DeepKind; onOpen?: (open: boolean) => void;
+  /** 别处跳过来时预填（目前只有产品定义 / 类目模式用 query） */
+  preset?: { query: string; site?: string };
+}) {
   const [site, setSite] = useState("US");
   const [keyword, setKeyword] = useState("");
   const [asin, setAsin] = useState("");
@@ -71,6 +83,12 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
   const [reviewMode, setReviewMode] = useState<ReviewMode>("single");
   const [catQuery, setCatQuery] = useState("");
   const [top, setTop] = useState("8");
+  const [specSample, setSpecSample] = useState("40");
+  const [specReviews, setSpecReviews] = useState("10");
+  const [specVision, setSpecVision] = useState(true);
+  const [costOpen, setCostOpen] = useState(false);
+  const [purchase, setPurchase] = useState("");          // 采购价（元 / 件，选填）
+  const [freight, setFreight] = useState("");            // 头程（元 / 件，选填）
   const opts = useInsightOptions();
   const kindDef = useInsightKind(kind);
   const sources = kindDef?.sources;
@@ -78,6 +96,12 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
   const sourceLabel = sources?.find((s) => s.id === source)?.label || "Sorftime";
 
   useEffect(() => { onOpen?.(!!jobId); }, [jobId, onOpen]);
+  useEffect(() => {
+    if (!preset) return;
+    setCatQuery(preset.query);
+    if (preset.site && SITES.includes(preset.site.toUpperCase())) setSite(preset.site.toUpperCase());
+    setJobId(null);                       // 正开着一份旧报告也收起，回到表单
+  }, [preset]);
 
   const asins = useMemo(() => asinList(asinsText), [asinsText]);
   const params = useMemo<Record<string, unknown>>(() => {
@@ -86,8 +110,13 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
     if (kind === "deep_listing") return { ...common, asins, fields, style };
     if (kind === "deep_reviews" && reviewMode === "multi") return { ...common, mode: "multi", asins };
     if (kind === "deep_reviews" && reviewMode === "category") return { ...common, mode: "category", query: catQuery.trim(), top: Number(top) };
+    if (kind === "deep_spec") {
+      return { ...common, query: catQuery.trim(), sample: Number(specSample), review_top: Number(specReviews), vision: specVision,
+               purchase_cny: purchase.trim() || null, freight_cny: freight.trim() || null };
+    }
     return { ...common, asin: asin.trim().toUpperCase() };
-  }, [kind, keyword, asin, asins, site, fields, style, source, agent, reviewMode, catQuery, top]);
+  }, [kind, keyword, asin, asins, site, fields, style, source, agent, reviewMode, catQuery, top,
+      specSample, specReviews, specVision, purchase, freight]);
 
   // 参数够了才能开始；不够时说清差什么
   const missing = (() => {
@@ -111,6 +140,12 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
       return bad ? `「${bad}」不是 10 位 ASIN` : "";
     }
     if (kind === "deep_reviews" && reviewMode === "category") return catQuery.trim() ? "" : "填品类词、类目 nodeId 或一个 ASIN";
+    if (kind === "deep_spec") {
+      if (!catQuery.trim()) return "填品类词、类目 nodeId 或一个 ASIN";
+      if (purchase.trim() && !MONEY_RE.test(purchase.trim())) return "采购价填数字（元 / 件）";
+      if (freight.trim() && !MONEY_RE.test(freight.trim())) return "头程填数字（元 / 件）";
+      return "";
+    }
     if (!asin.trim()) return "填一个 ASIN";
     if (!ASIN_RE.test(asin.trim().toUpperCase())) return "ASIN 应为 10 位字母数字";
     return "";
@@ -201,6 +236,39 @@ export default function DeepTool({ kind, onOpen }: { kind: DeepKind; onOpen?: (o
               </span>
               <SheetSelect className="inp" value={style} onChange={setStyle} style={{ width: 120 }} title="改写风格" options={STYLES} />
             </div>
+          </>
+        ) : kind === "deep_spec" ? (
+          <>
+            <div className="sel-find-row">
+              <input className="inp sel-q" value={catQuery} maxLength={120} onChange={(e) => setCatQuery(e.target.value)} onKeyDown={enter}
+                     placeholder="品类词（electric kettle）、类目 nodeId，或一个 ASIN 用它的类目" />
+              <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点" options={marketplaceOptions(SITES)} />
+            </div>
+            <div className="sel-find-row">
+              <SheetSelect className="inp" value={specSample} onChange={setSpecSample} style={{ width: 128 }} title="取类目里月销最高的几个商品，逐个读参数"
+                           options={SPEC_SAMPLES.map((n) => ({ value: String(n), label: `样本 ${n} 个` }))} />
+              <SheetSelect className="inp" value={specReviews} onChange={setSpecReviews} style={{ width: 140 }} title="月销最高的几个商品各取一页差评，按参数段归因"
+                           options={SPEC_REVIEWS} />
+              <span className="ins-chips" role="group" aria-label="选项">
+                <button type="button" className={"ins-chip" + (specVision ? " on" : "")} aria-pressed={specVision}
+                        title="主图交给看图模型归类颜色、风格、形态" onClick={() => setSpecVision((v) => !v)}>
+                  {specVision && <Icon name="check" size={13} />}看主图
+                </button>
+                <button type="button" className={"ins-chip" + (costOpen || purchase || freight ? " on" : "")} aria-expanded={costOpen}
+                        title="填了采购价和头程，定义书里会算单件净利；不填也能出报告" onClick={() => setCostOpen((v) => !v)}>
+                  成本（选填）<Icon name={costOpen ? "chev-up" : "chev-down"} size={13} />
+                </button>
+              </span>
+            </div>
+            {costOpen && (
+              <div className="sel-find-row">
+                <input className="inp" inputMode="decimal" value={purchase} onChange={(e) => setPurchase(e.target.value)} style={{ width: 150 }}
+                       placeholder="采购价 元/件" aria-label="采购价（元 / 件）" />
+                <input className="inp" inputMode="decimal" value={freight} onChange={(e) => setFreight(e.target.value)} style={{ width: 150 }}
+                       placeholder="头程 元/件" aria-label="头程（元 / 件）" />
+                <span className="sel-muted">按汇率折成站点币种；佣金 15%、广告占售价 15% 按默认算</span>
+              </div>
+            )}
           </>
         ) : kind === "deep_reviews" && reviewMode !== "single" ? (
           reviewMode === "multi" ? (

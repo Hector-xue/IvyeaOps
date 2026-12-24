@@ -108,17 +108,18 @@ function Detail({ id, roster, onBack, onChanged }: { id: string; roster: Bot[]; 
   );
 }
 
-export default function DiscussPanel({ roster }: { roster: Bot[] }) {
+export default function DiscussPanel({ roster, participants }: { roster: Bot[]; participants: string[] }) {
   const [rows, setRows] = useState<DiscussionRow[] | null>(null);
   const [limits, setLimits] = useState({ max_bots: 5, max_rounds: 3 });
   const [open, setOpen] = useState("");
   const [topic, setTopic] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
+  const [selection, setPicked] = useState(participants);
   const [rounds, setRounds] = useState("2");
   const [host, setHost] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const agents = roster.filter((b) => b.kind === "agent" && b.ready && b.enabled);
+  const picked = selection.filter(id => agents.some(b => b.id === id)).slice(0, limits.max_bots);
   const load = useCallback(() => listDiscussions().then((r) => { setRows(r.items); setLimits({ max_bots: r.max_bots, max_rounds: r.max_rounds }); })
     .catch((e) => setErr(errText(e, "读不到讨论"))), []);
   useEffect(() => { void load(); }, [load]);

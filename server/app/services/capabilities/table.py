@@ -39,6 +39,8 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "schedules": ("定时任务", "agents", "/automation"),
     "hub_settings": ("系统配置", "admin", "/settings"),
     "data_sources": ("数据源", "admin", "/settings"),
+    "digital": ("数字员工", "admin", "/bots?tab=employees"),
+    "desk": ("电脑节点", "admin", "/hub-settings#desk"),
     "lingxing": ("领星", "admin", "/store"),
     "cockpit": ("经营驾驶舱", "admin", "/store"),
     "store_insights": ("我的店铺", "admin", "/store"),
@@ -164,6 +166,15 @@ POST /api/brain/chat/sessions/{session_id}/messages | brain.chat_send | X | 知�
 POST /api/brain/chat/sessions/{session_id}/messages/stream | brain.chat_stream | X | 知识库提问流 | 知识库页自己的会话
 DELETE /api/brain/chat/messages/{message_id} | brain.chat_delete | X | 删知识库消息 | 知识库页自己的会话
 GET /api/listing/jobs/{job_id} | listing.job | R0 | Listing 任务 | 查 Listing 后台任务的进度和结果
+GET /api/listing/projects/{project_id}/publish | listing.publish_options | R0 | 刊登配置 | 读取项目可用通道、已核对成图、文案和回执
+GET /api/listing/projects/{project_id}/publish/fields | listing.publish_fields | R1 | 商品类型 | 按店铺检索商品类型和字段定义
+POST /api/listing/projects/{project_id}/publish/preview | listing.publish_preview | R2 | 生成刊登预览 | 按选定渠道预校验并冻结待审工单
+POST /api/listing/projects/{project_id}/publish/{order_id}/submit | listing.publish_confirm | R4 | 确认刊登 | 原管理员输入 SKU 确认后提交，桌面提交前还需双重确认
+POST /api/listing/projects/{project_id}/publish/{order_id}/check | listing.publish_check | R1 | 刊登回查 | 回查平台收录、可售状态、问题和目标字段
+POST /api/listing/projects/{project_id}/publish/{order_id}/restore-preview | listing.publish_restore_preview | R2 | 刊登恢复预览 | 用官方接口核实过的原字段生成恢复预览，仍需人工确认
+POST /api/listing/projects/{project_id}/publish/{order_id}/reconcile | listing.publish_reconcile | R4 | 刊登对账 | 人工登记未决回执的核对结果
+GET /api/listing-media/{token} | listing.media | X | 取刊登成图 | 只读限时图片令牌
+GET /api/desk-node/tasks/{task_id}/images/{index} | desk.node_image | X | 下载任务成图 | 仅正在执行的指定电脑可以读取
 GET /api/listing/projects/{project_id}/jobs | listing.project_jobs | R0 | 项目任务 | 项目最近任务与当前任务
 GET /api/listing/jobs/{job_id}/events | listing.job_events | X | 任务进度流 | 进度流，用 listing.job 轮询即可
 GET /api/listing/projects | listing.projects | R0 | Listing 项目列表 | 列出 Listing 项目 | legacy=listing_projects
@@ -250,6 +261,35 @@ POST /api/settings/autodetect | settings.autodetect | R0 | 探测本机集成 | 
 GET /api/settings/ai-log | settings.ai_log | R0 | AI 调用记录 | 最近的 AI 调用由谁应答
 GET /api/settings/health | settings.health | R0 | 集成健康 | 各服务的连通情况
 GET /api/data-sources | data_sources.list | R0 | 数据源列表 | 自定义数据源（已脱敏）
+GET /api/digital | digital.overview | R0 | 数字员工 | 四个运营分身、最近检查和可用的选品报告
+POST /api/digital/team | digital.install | R4 | 启用数字员工 | 安装四位员工并开始每日检查，只能本人操作
+POST /api/digital/check | digital.check | R2 | 立即检查 | 使用本地记录重新检查并清理超过保留期的缓存
+POST /api/digital/launch | digital.launch | R4 | 新品上市 | 由本人选择复用报告或确认预计费用，创建新品工作单
+POST /api/digital/launch/{mid} | digital.decide | R4 | 新品关键确认 | 原创建人选择规格、标记备货、核对回执和提议启用
+GET /api/desk | desk.overview | R0 | 电脑节点 | 连着的电脑（在线 / 锁屏 / 驱动）、最近的桌面任务、等你确认的步骤
+POST /api/desk/nodes | desk.add_node | R4 | 添加电脑 | 签发一台电脑的节点令牌（能让那台电脑领桌面任务），只能由人操作
+DELETE /api/desk/nodes/{node_id} | desk.revoke_node | R2 | 移除电脑 | 吊销一台电脑的节点令牌，它之后领不到任务
+POST /api/desk/tasks | desk.create_task | R3 | 派桌面任务 | 让电脑上的桌面操作员去读窗口 / 按目标操作真实软件；智能体提议要人批准，执行中的提交 / 发布 / 付款步骤还会再停下等确认
+GET /api/desk/tasks/{task_id} | desk.task | R0 | 桌面任务回放 | 一件桌面任务的每一步：做了什么、结果、耗时
+POST /api/desk/tasks/{task_id}/resume | desk.resume | R3 | 恢复桌面任务 | 恢复因锁屏或窗口最小化挂起且尚未操作的任务
+POST /api/desk/tasks/{task_id}/cancel | desk.cancel | R2 | 取消桌面任务 | 让桌面操作员停下（下一步之前停）
+POST /api/desk/confirms/{cid} | desk.decide | R4 | 确认桌面关键步骤 | 同意 / 拒绝桌面操作员的提交、发布、付款这类关键步骤，只能由人操作
+POST /api/desk-node/hello | desk.node_hello | X | 节点上线 | 用户电脑上的节点程序自己调的，不是工作台功能
+POST /api/desk-node/poll | desk.node_poll | X | 节点领活 | 节点程序自己调的
+POST /api/desk-node/tasks/{task_id}/report | desk.node_report | X | 节点上报 | 节点程序自己调的
+POST /api/desk-node/tasks/{task_id}/confirms/{cid}/wait | desk.node_wait | X | 节点等确认 | 节点程序自己调的
+POST /api/desk-node/tasks/{task_id}/finish | desk.node_finish | X | 节点交差 | 节点程序自己调的
+GET /api/data-sources/gateway | data_sources.gateway | R0 | 取数能力表 | 已配置的接口与各指标的缓存时间、口径
+POST /api/data-sources/gateway | data_sources.ttl | R2 | 调整缓存时间 | 修改按需查询结果的有效天数
+GET /api/data-sources/members | data_sources.members | R0 | 会员通道状态 | 网页查询开关、暂停原因和本月次数
+GET /api/data-sources/warehouse-files/{kind} | data_sources.warehouse_download | X | 下载数据仓组件 | 仅供管理员手动下载已部署的 Windows 助手或 PDF 说明
+POST /api/data-sources/members/{source} | data_sources.member_grant | R4 | 会员通道授权 | 管理员确认网站授权和风险，绑定本机及上限
+POST /api/data-sources/shop-bridge | data_sources.shop_bridge | R4 | 领星自建接口 | 管理员登记或移除只读店铺接口和独立令牌
+POST /api/data/{capability} | data_sources.member_query | R4 | 按需查询单条数据 | 管理员主动查询，缺数据时只联系选定的授权网页或领星自建接口
+GET /api/data/{capability} | data_sources.lookup | R1 | 按需查询数据 | 一次只查一个 ASIN 或关键词，先读缓存，再查选定来源
+GET /api/data-sources/warehouse | data_sources.warehouse | R0 | 数据仓 | 本月复用了几次已取过的数据、省了多少点，开关状态和各类数据存多久
+POST /api/data-sources/warehouse | data_sources.warehouse_switch | R2 | 数据仓开关 | 开 / 关「有效期内同样的查询复用已取的数据、不再扣点」，可随时再打开
+DELETE /api/data-sources/warehouse | data_sources.warehouse_clear | R2 | 清空数据仓 | 删掉已存的数据，之后的查询重新去数据源取（会重新扣点）
 GET /api/data-sources/configured | data_sources.configured | R0 | 已配置的数据源 | 某个板块现在真能取数的数据源（只有名字，不含密钥），交叉验证用
 POST /api/data-sources | data_sources.save | R4 | 保存数据源 | 带密钥、会决定往哪里发请求，只能由人操作
 DELETE /api/data-sources/{slug} | data_sources.delete | R2 | 删除数据源 | 删一个自定义数据源
@@ -285,6 +325,14 @@ GET /api/lingxing/auto/runs/{run_id} | lingxing.auto_run | R0 | 自动分析结�
 POST /api/lingxing/auto/run | lingxing.auto_trigger | R1 | 立即自动分析 | 后台跑一次分析+建议，不写店铺
 GET /api/lingxing/help | lingxing.help | R0 | 领星使用说明 | 领星板块使用手册
 GET /api/lingxing/review/providers | lingxing.review_providers | R0 | 复核模型 | 可用的复核模型
+GET /api/lingxing/ads/start | lingxing.launch_options | R0 | 起步广告选项 | 店铺、执行通道及最近的起步活动工单
+POST /api/lingxing/ads/start/preview | lingxing.launch_preview | R2 | 拆分起步广告 | 测算出价与预算，只生成预览
+POST /api/lingxing/ads/start/{order_id}/submit | lingxing.launch_submit | R4 | 确认创建活动 | 由预览人确认后创建暂停的广告活动
+POST /api/lingxing/ads/start/{order_id}/reconcile | lingxing.launch_reconcile | R4 | 核对广告回执 | 由原确认人核对并记录平台结果
+GET /api/lingxing/ads/rules/{sid} | lingxing.rules | R0 | 广告规则档位 | 逐店查自动档、战绩和额度
+POST /api/lingxing/ads/rules/{sid} | lingxing.rule_config | R4 | 广告对账授权 | 启用对账、授权达标规则或手动锁定
+POST /api/lingxing/ads/rules/{sid}/sync | lingxing.rule_sync | R1 | 广告对账 | 只读核对日报和促销，生成建议
+GET /api/lingxing/ads/rules/{sid}/weekly | lingxing.rule_weekly | R0 | 广告周报 | 每条规则的执行次数、有效率和升降档
 GET /api/lingxing/operate/op-types | lingxing.op_types | R0 | 可用操作类型 | 能发起哪些广告操作、各要什么参数
 POST /api/lingxing/operate/manual | lingxing.create_ticket | R2 | 建广告工单 | 建一张操作工单 | legacy=lingxing_operate
 POST /api/lingxing/operate/batch-tickets | lingxing.create_tickets | R2 | 批量建工单 | 把一批候选操作转成待确认工单
@@ -297,6 +345,7 @@ POST /api/lingxing/operate/from-run/{run_id} | lingxing.tickets_from_run | R2 | 
 GET /api/lingxing/operate/tickets/{tid}/report | lingxing.ticket_report | R0 | 工单报告 | 操作报告，返回查看地址
 POST /api/lingxing/operate/tickets/{tid}/confirm | lingxing.confirm_ticket | R3 | 确认执行工单 | 真的改广告；dry_run=true 只演练
 POST /api/lingxing/operate/tickets/{tid}/reject | lingxing.reject_ticket | R2 | 驳回工单 | 驳回一张工单
+POST /api/lingxing/operate/tickets/{tid}/reconcile | lingxing.ad_reconcile | R4 | 核对调整回执 | 核对无法自动查明的调整后由管理员登记结果
 POST /api/lingxing/operate/tickets/{tid}/rollback | lingxing.rollback_ticket | R3 | 回滚工单 | 用快照把广告改回去
 GET /api/cockpit/promotions | cockpit.promotions | R0 | 促销倒计时 | 已报活动、优惠券倒计时 | L
 GET /api/cockpit/ads | cockpit.ads | R0 | 广告看板 | 总览/分店/分活动/趋势/异常 | L
@@ -370,6 +419,8 @@ POST /api/home/market-watch | home.add_market_watch | R2 | 关注大盘 | 加一
 DELETE /api/home/market-watch/{mid} | home.remove_market_watch | R2 | 取消关注大盘 | 取消大盘关注
 GET /api/home/market-series | home.market_series | R0 | 大盘趋势 | 大盘的历史曲线
 POST /api/home/market-record | home.market_record | R1 | 记录大盘 | 立刻给所有关注的大盘记一笔 | L
+GET /api/home/auto-record | home.auto_record | R0 | 每日自动记录开关 | 后台每天给监控的 ASIN 和大盘记一笔，开着没有
+PUT /api/home/auto-record | home.set_auto_record | R2 | 开关每日自动记录 | 停掉或恢复后台每天的自动拉数（手动刷新不受影响）
 POST /api/home/market-daily-backfill | home.market_daily_backfill | R1 | 补大盘日数据 | 补最近 31 天以内的日销量 | L
 POST /api/home/market-backfill | home.market_backfill | R1 | 补大盘历史 | 补大盘历史数据 | L
 GET /api/home/keywords | home.keywords | R0 | 监控关键词 | 已关注的关键词

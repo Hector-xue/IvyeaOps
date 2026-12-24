@@ -65,7 +65,7 @@ function NeedsBox({ mission, card, roster, act }: { mission: Mission; card: Miss
       <div className="bx-needs-acts">
         {kind === "approve_write" && <Button kind="primary" icon="step-ok" onClick={() => void act(() => approveCard(mission.id, card.id))}>批准写文件</Button>}
         {kind === "upstream_failed" && <Button kind="primary" onClick={() => void reply("retry")}>不等上游，直接做</Button>}
-        {["rework", "failed", "limit", "no_bot", "review", "aborted", "race_pick"].includes(kind) && <Button kind="primary" onClick={() => void reply("retry")}>再做一次</Button>}
+        {["rework", "failed", "limit", "no_bot", "review", "aborted", "race_pick"].includes(kind) && <Button kind="primary" onClick={() => void reply("retry")}>{kind==="review" && !text.trim() && hasResult ? "重新验收" : "再做一次"}</Button>}
         {["rework", "review", "denied"].includes(kind) && hasResult && <Button onClick={() => void reply("pass")}>结果可以，算通过</Button>}
         {kind === "denied" && card.needs?.link && <a className="dsx-btn secondary" href={card.needs.link}>去页面上做</a>}
         {kind === "denied" && <Button onClick={() => void reply("pass")} disabled={!hasResult} title={hasResult ? "" : "没有结果可判"}>我做完了</Button>}
@@ -232,6 +232,7 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
           {(card.cost_usd > 0 || card.cost_cny > 0) && <span>{card.cost_usd > 0 ? `$${card.cost_usd.toFixed(2)}` : ""}{card.cost_cny > 0 ? ` ¥${card.cost_cny.toFixed(2)}` : ""}</span>}
           {deps.length > 0 && !card.integrator && <span>等：{deps.map((d) => d.title).join("、")}</span>}
           {(card.race?.length || 0) >= 2 && <span>同时做：{card.race!.map(label).join("、")}</span>}
+          {!card.program && card.goal_mode !== false && <span>目标模式 · 独立验收</span>}
           {card.step_approve && <span>逐步审批</span>}
           {code && <span className="bx-muted" title="飞书里用 /bot 回 编号 … 处理这张卡">编号 {code}</span>}
         </div>
@@ -291,9 +292,9 @@ export default function CardDrawer({ mission, card, roster, events, label, act, 
           <section className="bx-sec">
             <h3>验收记录</h3>
             {[...card.reviews].reverse().map((r, i) => (
-              <div key={i} className={"bx-review " + (r.pass ? "ok" : "no")}>
+              <div key={i} className={"bx-review " + (r.pass && !r.advisory ? "ok" : "no")}>
                 <div className="bx-review-hd">
-                  <Pill tone={r.pass ? "good" : "warn"}>{r.pass ? "通过" : "没通过"}</Pill>
+                  <Pill tone={r.pass && !r.advisory ? "good" : "warn"}>{r.advisory ? "同引擎复查" : r.pass ? (r.independent ? "独立验收通过" : "通过") : "没通过"}</Pill>
                   <span>{r.by === "you" ? "你" : label(r.by)}</span><span className="bx-muted">{ago(r.at)}</span>
                 </div>
                 {r.note && <p className="bx-muted">{r.note}</p>}

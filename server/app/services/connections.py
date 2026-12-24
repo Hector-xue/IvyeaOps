@@ -376,6 +376,10 @@ def _custom_sources() -> List[Dict[str, Any]]:
 
 async def _probe_custom(cfg: Dict[str, Any]) -> Dict[str, Any]:
     """只拉工具清单（不花点数）。账号登录授权的没登录 / 过期了直接说，不去撞 401。"""
+    if cfg.get("transport") == "rest":
+        # REST 没有 tools/list。给查询地址发 MCP POST 可能触发取数甚至写操作。
+        count = len(cfg.get("capabilities") or {})
+        return {"ok": bool(count), "detail": f"已配置 {count} 项映射，未请求接口" if count else "未配置取数映射"}
     from app.services import custom_source_mcp
     if str((cfg.get("auth") or {}).get("mode") or "") == "oauth":
         from app.services import mcp_oauth
@@ -399,7 +403,9 @@ async def _check_market(deep: bool) -> Dict[str, Any]:
     probes = {"sorftime_key": settings_test._probe_sorftime, "sif_key": settings_test._probe_sif,
               "sellersprite_key": settings_test._probe_sellersprite}
     jobs = [probes[k](str(_hs.get(k) or "").strip()) for k in keys] + [_probe_custom(c) for c in customs]
-    labels = [(k, MARKET_KEYS[k]) for k in keys] + [(full_id(str(c.get("id"))), str(c.get("name") or c.get("id"))) for c in customs]
+    labels = [(k, MARKET_KEYS[k]) for k in keys] + [
+        (full_id(str(c.get("id"))), str(c.get("name") or c.get("id")) + ("（仅核对配置）" if c.get("transport") == "rest" else ""))
+        for c in customs]
     results = await asyncio.gather(*jobs, return_exceptions=True)
     sources: List[Dict[str, Any]] = []
     for (k, label), r in zip(labels, results):

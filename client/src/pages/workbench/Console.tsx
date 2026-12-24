@@ -26,7 +26,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../App";
 import { useConfirm } from "../../components/ConfirmDialog";
 import { ToastProvider, useToast } from "../../components/toast";
-import { sceneChips } from "../../lib/navRegistry";
+import { sceneChips, type SceneChip } from "../../lib/navRegistry";
 import { useStickToBottom } from "../../lib/useStickToBottom";
 import SourceViewer from "../../components/console/SourceViewer";
 import FolderPicker from "../../components/console/FolderPicker";
@@ -49,6 +49,7 @@ import { usePinNewQuestion, useSendTurn } from "./console/useSendTurn";
 import { useStopTurn } from "./console/useStopTurn";
 import { useTurnDecisions } from "./console/useTurnDecisions";
 import { useSessionLoader } from "./console/useSessionLoader";
+import { useBotHandoff } from "./console/useBotHandoff";
 import { useConsoleEntry } from "./console/useConsoleEntry";
 import { ConsoleHero, ConsoleThread, type ThreadActions } from "./console/ConsoleViews";
 
@@ -67,13 +68,15 @@ export type ConsoleEmbedProps = {
   embedded?: boolean;
   /** 嵌入模式下要打开的历史会话（外壳的历史列表选中的那条）。 */
   sessionId?: string;
+  /** 嵌入员工专属会话时，只能在指定会话内输入，不能转成空白任务。 */
+  fixedChat?: { label: string; examples: SceneChip[] };
   /** 会话 id 变化时回传给外壳（它要拿来高亮历史列表）。 */
   onSessionChange?: (id: string) => void;
   /** 数字一变就开新会话。嵌入模式专用 —— 见下面为什么不走全局事件。 */
   resetSignal?: number;
 };
 
-function ConsoleInner({ embedded = false, sessionId: embedSession = "",
+function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedChat,
                         onSessionChange, resetSignal = 0 }: ConsoleEmbedProps = {}) {
   const notify = useToast();
   const confirm = useConfirm();
@@ -82,7 +85,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   const { role, permissions } = useAuth();
   const isAdmin = role === "admin";
   const visibility = useMemo(() => ({ isAdmin, permissions }), [isAdmin, permissions]);
-  const scenes = useMemo(() => sceneChips(visibility), [visibility]);
+  const scenes = useMemo(() => fixedChat?.examples ?? sceneChips(visibility), [fixedChat, visibility]);
 
   const session = useSessionState();
   const { turns, sessionId, busy } = session;
@@ -146,11 +149,18 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   const followQueue = useFollowUpQueue({ sessionId, busy, turns, send, notify });
   const { stop, stopping } = useStopTurn(session, followQueue.clear, notify);
 
+  const botAllowed = isAdmin || permissions.includes("agents");
+  const bot = useBotHandoff({ sessionId, docs: attachments.docs, images: input.images, picked: input.picked,
+                              attaching: !!attachments.attaching, notify, enabled: botAllowed });
   const composerNode = (compact: boolean) => (
     <Composer
       value={composer}
+      placeholder={fixedChat ? `给${fixedChat.label}发消息…` : undefined}
       onChange={patch}
       onSubmit={() => void send()}
+      onBot={(goal) => void bot.submit(goal)}
+      botEnabled={botAllowed && !fixedChat}
+      openingBot={bot.opening}
       onFollowUp={(text) => void followQueue.followUp(text)}
       stopping={stopping}
       queue={followQueue.queue}
@@ -168,7 +178,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
       onPickedChange={input.setPicked}
       scenes={scenes}
       presets={catalog.presets}
-      onNewTask={resetSession}
+      onNewTask={fixedChat ? undefined : resetSession}
       images={input.images}
       docs={attachments.docs}
       onDocsChange={attachments.setDocs}
@@ -203,7 +213,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "",
   return (
     <div className={"cc-page" + (embedded ? " cc-embedded" : "")}>
       <div className="cc-main">
-        {loader.loadingSession ? (
+        {loader.loadingSession || (fixedChat && (!sessionId || sessionId !== embedSession)) ? (
           <div className="cc-hero">
             <div className="cc-thinking"><span className="spin" /> 正在打开会话…</div>
           </div>

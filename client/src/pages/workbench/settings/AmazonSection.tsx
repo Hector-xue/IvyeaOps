@@ -65,6 +65,10 @@ export default function AmazonSection({ onSaved }: { onSaved?: () => Promise<voi
       setMsg({ ok: false, text: "至少选一个站点" });
       return;
     }
+    if (new Set(filled.map(r => (r.sid || r.marketplace_id).trim())).size !== filled.length) {
+      setMsg({ ok: false, text: "每个店铺和站点组合需要唯一的 SID，请在高级设置里核对。" });
+      return;
+    }
     // 密钥留空 = 不改（agent 侧同样按"空 = 不动"处理）：
     // 打开配置页什么都没干、保存一下就把凭据清空，是最不能容忍的一种"顺手"。
     const body: Record<string, unknown> = {
@@ -149,7 +153,7 @@ export default function AmazonSection({ onSaved }: { onSaved?: () => Promise<voi
       </div>
 
       <Fold id="amazon-advanced" title="高级" summary="Seller ID · 广告档案 · 与领星对应" nav={false} sub>
-        <Field label={<><Tag kind="opt">可选</Tag>Seller ID</>} hint="卖家编号（Merchant Token）。判断 Buy Box 归属时要用它认出「自己」。">
+        <Field label={<><Tag kind="opt">可选</Tag>Seller ID</>} hint="卖家编号（Merchant Token）。刊登时必填。保存后会对已有商品的原始标题做预校验，不会修改店铺。">
           <TxtInput value={sellerId} onChange={setSellerId} placeholder="A23SU2M9XL8R0O" />
         </Field>
 
@@ -162,6 +166,7 @@ export default function AmazonSection({ onSaved }: { onSaved?: () => Promise<voi
           <div key={i} className="hs-mkt-row cnx-mkt-row">
             <span className="cnx-mkt-name">{(() => { const cty = (st?.catalog || []).find((c) => c.marketplace_id === r.marketplace_id)?.country; return <>{cty && <Flag code={cty} />}{cty || r.marketplace_id || "未选站点"}</>; })()}</span>
             <TxtInput value={r.sid} onChange={(v) => setRow(i, { sid: v })} placeholder="SID（与领星对应）" />
+            <TxtInput value={r.seller_id || ""} onChange={(v) => setRow(i, { seller_id: v })} placeholder="卖家 ID（留空沿用上方）" />
             <TxtInput value={r.ads_profile_id} onChange={(v) => setRow(i, { ads_profile_id: v })} placeholder="广告档案 ID" />
           </div>
         ))}

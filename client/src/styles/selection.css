@@ -124,6 +124,9 @@
 .sel-total.is-bad { color: var(--x-bad); background: var(--x-bad-soft); }
 .sel-total.is-brand { color: var(--x-ink-3); background: var(--x-wash); }
 .sel-head-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--x-line); }
+/* 报告头里「下一步」那一行（选品 → 产品定义）：一句话 + 一个按钮，靠左，不抢标题和总分 */
+.sel-head-next { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin: 2px 0 12px; }
+.sel-head-next .dsx-btn { gap: 6px; }
 .sel-head-dl { margin-left: auto; display: inline-flex; gap: 4px; }
 .sel-head-dl a { text-decoration: none; }
 

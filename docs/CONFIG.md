@@ -42,7 +42,7 @@ UI 的结构（ADR-0043）：
     `lingxing_accounts_retired`，不复用；主账号显示名 `lingxing_primary_name`），见 ADR-0057
   - **亚马逊官方 API** —— 三样 LWA 凭据 + 站点；卡内「高级」是 Seller ID、SID 对应、广告档案
   - **市场数据** —— Sorftime / SIF / 卖家精灵的 Key（任填一家）；卡内「其他数据源」是
-    **自定义数据源**：任意 MCP 数据源，端点 + 鉴权 + 工具名 + 字段映射，配好后与内置三家一样
+    **自定义数据源**：任意 MCP 数据源或 REST 接口（含自建数据网关；REST 的「工具」写成请求行 `GET /asin/{asin}`），端点 + 鉴权 + 工具名 + 字段映射，配好后与内置三家一样
     出现在各板块的数据源下拉里。配置存 `hub_settings.json` 的 `custom_data_sources`
     （JSON 数组，其中的凭据加密落盘），设计取舍见 ADR-0034。认证方式选「账号登录授权（OAuth）」的
     （Helium 10 预选项就是），令牌不在这里：存 `data/mcp_oauth.json`（权限 600，令牌加密，自动续期），见 ADR-0058。

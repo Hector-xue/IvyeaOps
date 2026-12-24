@@ -62,7 +62,8 @@ function Num({ label, children, change }: { label: string; children: React.React
   return <td className="amx-num" data-label={label}><span className="dsx-num">{children}</span>{change}</td>;
 }
 
-export default function AsinTable({ rows, marketplace, onRefresh, onRemove }: {
+export default function AsinTable({ rows, marketplace, onRefresh, onRemove, warehouse }: {
+  warehouse?: boolean;
   rows: AsinRowData[];
   marketplace: string;
   onRefresh: (asin: string) => void;
@@ -143,14 +144,14 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove }: {
                       : (
                         <span className="amx-idle">
                           还没拉过这个 ASIN 的数据
-                          <Button size="sm" icon="regenerate" onClick={() => onRefresh(r.asin)}>拉取（1 次调用）</Button>
+                          <Button size="sm" icon="regenerate" onClick={() => onRefresh(r.asin)}>{warehouse ? "查这一条" : "拉取（1 次调用）"}</Button>
                         </span>
                       )}
                   </td>
                 )}
                 <td className="amx-act">
                   <button className="amx-icon" onClick={() => onRefresh(r.asin)} disabled={busy}
-                    title="实时刷新（消耗 1 次数据源调用）" aria-label="刷新">
+                    title={warehouse ? "按所选网页来源的授权查询这一条" : "实时刷新（消耗 1 次数据源调用）"} aria-label="刷新">
                     <Icon name="regenerate" size={15} className={busy ? "ac-spin" : undefined} />
                   </button>
                   <button className="amx-icon" onClick={() => onRemove(r)} title="移除" aria-label="移除">

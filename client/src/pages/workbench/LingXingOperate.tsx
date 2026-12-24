@@ -1,5 +1,7 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
-import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { adOptions, type AdOptions } from "../../api/commerce";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as lx from "../../api/lingxing";
 import { sidCurrencyMap, fmtBudget, type Cur } from "./lingxingCurrency";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -13,7 +15,7 @@ import { agentLabel } from "../../api/globalAgent";
 
 const STATUS_FILTERS: [string, string][] = [
   ["awaiting_human", "待确认"], ["reviewing", "复核中"], ["executed", "已执行"],
-  ["review_rejected", "复核否决"], ["guardrail_blocked", "护栏拦截"], ["failed", "失败"],
+  ["review_rejected", "复核否决"], ["guardrail_blocked", "护栏拦截"], ["failed", "失败"], ["uncertain", "待核对"], ["desktop_pending", "等待电脑"],
 ];
 
 /** 写开关开多久：2 小时 / 今天内 / 一直开着（0 = 不自动关）。 */
@@ -46,6 +48,14 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   const [opTypes, setOpTypes] = useState<any[]>([]);
   const [mForm, setMForm] = useState<any>({ op_type: "keyword_bid" });
   const [showManual, setShowManual] = useState(false);
+  const [channels, setChannels] = useState<AdOptions>();
+  const [receipt, setReceipt] = useState({confirmation:"",note:""});
+  const current = useRef(sel);
+  current.current = sel;
+  useEffect(()=>{ setReceipt({confirmation:"",note:""}); },[sel?.id]);
+  useEffect(()=>{
+    if (showManual) void adOptions().then(setChannels).catch(()=>setChannels(undefined));
+  },[showManual]);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const curMap = useMemo(() => sidCurrencyMap(sellers), [sellers]);
@@ -79,7 +89,8 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
       const t = await lx.listTickets();
       setTickets(t);
       // keep the open ticket in sync while its review pipeline finishes
-      if (sel && ["reviewing", "executing"].includes(sel.status)) {
+      const sel = current.current;
+      if (sel && ["reviewing", "executing","reverting","desktop_pending"].includes(sel.status)) {
         const fresh = t.find((x: any) => x.id === sel.id);
         if (fresh && fresh.status !== sel.status) void openTicket(sel.id, true);
       }
@@ -131,7 +142,9 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
   async function act(id: string, action: string, body: any = {}, okMsg?: string) {
     setBusy(true);
     try {
-      setSel(await lx.ticketAction(id, action, body)); await refreshTickets(); await reloadLx();
+      const updated = await lx.ticketAction(id, action, body);
+      setSel(updated); await refreshTickets(); await reloadLx();
+      if (updated.status==="desktop_pending") okMsg = "电脑已接单，点击提交前仍需确认";
       if (okMsg) toast("success", okMsg);
     } catch (e: any) { toast("error", humanErr(e)); } finally { setBusy(false); }
   }
@@ -154,11 +167,11 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
     if (!chosenIds.length) return;
     if (action === "confirm") {
       if (!active) { toast("warn", "请先开启操作开关"); return; }
-      const lines = selectable.filter((t) => checked[t.id]).map((t) =>
-        `· ${t.intent?.target_name || t.intent?.target_id}：${fmtChange(t.intent?.change, curOf(t.intent?.sid)) || (t.intent?.keyword_text ? `「${t.intent.keyword_text}」${t.intent.match_type || ""}` : "")}`).join("\n");
+      const lines = selectable.filter((t) => checked[t.id])
+        .map((t) => decisionText(t.intent, curOf(t.intent?.sid))).join("\n\n");
       const ok = await confirm({
         title: `批量确认执行 ${chosenIds.length} 张工单`,
-        message: `将真实写入领星以下改动（均已过三重复核 + 护栏）：\n${lines}\n\n任一执行失败会立即停止并熔断。确定执行？`,
+        message: `${lines}\n\n任一执行失败时停止后续操作。确定执行？`,
         confirmText: "确认执行", danger: true, icon: "⚠",
       });
       if (!ok) return;
@@ -190,7 +203,7 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
         <div className="lxt-switch-main">
           <span className="lxt-switch-ic"><Icon name={active ? "mode-full" : "mode-readonly"} size={18} /></span>
           <div>
-            <div className="lxt-switch-title">写操作开关 · {active ? "已开启，可以写入领星" : "关闭，只读"}</div>
+            <div className="lxt-switch-title">写操作开关 · {active ? "已开启，按工单通道执行" : "关闭，只读"}</div>
             <div className="lxt-switch-desc">
               {active
                 ? (noExpiry ? "一直开着，直到你手动关闭。" : <>剩余 <b className="dsx-num">{fmtDur(remain)}</b> 后自动关闭。</>)
@@ -213,8 +226,8 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                 <Button kind="danger" disabled={busy} onClick={async () => {
                   const ttl = ttlMinutes(ttlPick);
                   const how = ttl === 0 ? "一直开着，直到你手动关闭" : ttlPick === "today" ? "开到今天 24 点" : "开 2 小时后自动关闭";
-                  const extra = ttl === 0 ? "\n\n注意：一直开着期间，如果执行档位切到了「自主执行」，Agent 可以不经你确认直接执行工单。" : "";
-                  if (await confirm({ title: "开启操作开关", message: `${how}。写操作仍需三重复核 + 护栏 + 人工确认。确定开启？${extra}`,
+                  const extra = ttl === 0 ? "\n\n注意：一直开着期间，已授权且达标的数值规则可自动执行。" : "";
+                  if (await confirm({ title: "开启操作开关", message: `${how}。已达标的自动规则仍需逐店授权，其他工单都要人确认。确定开启？${extra}`,
                                       confirmText: "开启", danger: true, icon: "⚠" })) toggleOperate(true, ttl);
                 }}>开启写操作</Button>
               </>}
@@ -244,16 +257,18 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
       {showManual && (() => {
         const op = opTypes.find((o) => o.key === mForm.op_type);
         return (
-          <Card title="新建写操作工单" desc="提交后自动进复核：三重复核 + 护栏 + 你人工确认，才会执行"
+          <Card title="新建写操作工单" desc="会先核对通道与护栏。手动工单需你确认后执行。"
                 actions={<Button kind="primary" onClick={submitManual} disabled={busy || !mForm.sid}>提交进复核</Button>}>
             <div className="lxt-form">
               <label>操作类型
                 <Select<string> value={mForm.op_type} onChange={(v) => setMForm({ op_type: v, sid: mForm.sid })}
                   options={opTypes.map((o) => ({ value: o.key, label: o.label }))} /></label>
               <label>店铺
+                {sellers.length===0 ? <input className="dsx-input" inputMode="numeric" placeholder="店铺 SID"
+                  value={mForm.sid || ""} onChange={e=>mSet("sid",e.target.value.replace(/[^0-9]/g,""))}/> :
                 <Select<string> value={String(mForm.sid ?? "")} onChange={(v) => mSet("sid", Number(v))}
                   label={storeName(mForm.sid) || "选择店铺"}
-                  options={groupedStoreOptions(sellers, (x) => String(x.sid))} /></label>
+                  options={groupedStoreOptions(sellers, (x) => String(x.sid))} />}</label>
               {(op?.fields || []).map((f: any) => (
                 <label key={f.name}>{f.label}{f.required && <span className="lxt-req">*</span>}
                   {f.type === "select"
@@ -263,13 +278,27 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                         inputMode={f.type === "number" ? "decimal" : undefined} placeholder={f.type === "number" ? "数字" : ""} />}
                 </label>
               ))}
+              {op?.category==="modify" && !mForm.new_state && <>
+                <label>接口不可用时
+                  <Select<string> value={mForm.node_id || ""} onChange={v=>mSet("node_id",v)}
+                    options={[{value:"",label:"不转到电脑"}, ...(channels?.nodes || [])
+                      .filter(n=>n.apps.includes("ads_console") && n.types.includes("desk.form"))
+                      .map(n=>({value:n.id,label:n.name}))]}/></label>
+                {mForm.node_id && <>
+                  <label>当前值（电脑将重新核对）<input className="dsx-input" inputMode="decimal"
+                    value={mForm.cur_value ?? ""} onChange={e=>mSet("cur_value",e.target.value || null)}/></label>
+                  <label>网页店铺名<input className="dsx-input" value={mForm.shop ?? ""} onChange={e=>mSet("shop",e.target.value)}/></label>
+                  <label>站点<Select<string> value={mForm.site || ""} onChange={v=>mSet("site",v)}
+                    options={[{value:"",label:"请选择"}, ...(channels?.sites || []).map(x=>({value:x,label:x}))]}/></label>
+                </>}
+              </>}
               <label className="wide">依据 / 理由
                 <input className="dsx-input" value={mForm.rationale ?? ""} onChange={(e) => mSet("rationale", e.target.value)} placeholder="为什么这么做（复核会读）" /></label>
             </div>
             <div className="lxt-form-hint">
               {op?.category === "add"
-                ? `加词 / 否词是新增操作${op?.reversible ? "（回滚 = 归档这个否定词）" : "（不能一键回滚，撤销要去领星暂停或归档）"}；活动 / 广告组 ID 可在「领星工具 → 数据浏览」查到。`
-                : "改竞价 / 预算：当前值自动读取真实值来算幅度护栏；目标 ID 在「领星工具 → 数据浏览」的 SP 关键词 / 定向 / 广告组里查；回滚以执行前的真实值为快照。"}
+                ? "通过广告 API 新增的词可按回执暂停。领星通道只支持归档新增的否定词。"
+                : "优先走广告 API，领星次之。电脑只可调整单个竞价或预算，核对原值后填表，提交前还需你确认。"}
             </div>
           </Card>
         );
@@ -331,6 +360,21 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
               </div>
 
               <div className="lxt-d-body">
+                {sel.intent?.delivery && <div className="lxt-change">
+                  <strong>执行通道 · {sel.intent.delivery.label}</strong>
+                  {sel.intent.delivery.skipped.map((v:{channel:string;reason:string})=><div key={v.channel}>{v.channel} · {v.reason}</div>)}
+                  {sel.intent.reservation && <div>本次占用自动额度 {sel.intent.reservation.impact/100}</div>}
+                  {sel.result?.task_id && <Link to={"/hub-settings?desk="+encodeURIComponent(sel.result.task_id)+"#desk"}>查看电脑回放与提交确认</Link>}
+                  {sel.result?.note && <div>核对记录 · {sel.result.note}</div>}
+                </div>}
+                {sel.status==="uncertain" && <div className="lxt-form">
+                  <label>输入工单号 {sel.id}<input className="dsx-input" value={receipt.confirmation}
+                    onChange={e=>setReceipt({...receipt,confirmation:e.target.value})}/></label>
+                  <label>平台核对说明<input className="dsx-input" value={receipt.note}
+                    onChange={e=>setReceipt({...receipt,note:e.target.value})}/></label>
+                  <Button disabled={busy || receipt.confirmation!==sel.id || !receipt.note.trim()}
+                    onClick={()=>act(sel.id,"reconcile",receipt,"核对已登记")}>登记核对结果</Button>
+                </div>}
                 {sel.status === "reviewing" ? (
                   <Notice tone="warn" icon="schedule"><span className="lx-spin-dot" />三重复核在后台进行中，完成后这里自动刷新。</Notice>
                 ) : (
@@ -362,6 +406,13 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                         </div>
                       ))
                     )}
+                    {sel.intent?.launch_budget != null && <div className="lxt-change-row lxt-start-budget">
+                      <span>起步日预算</span><b className="lxt-to dsx-num">{campaignBudget(sel.intent,sel.intent.launch_budget,curOf(sel.intent.sid))}</b>
+                    </div>}
+                    {sel.intent?.op_type==="campaign_budget" && sel.intent?.change?.state==="enabled" &&
+                      <div className="lxt-change-row"><span>复核时日预算</span>
+                        <b className="lxt-to dsx-num">{campaignBudget(sel.intent,sel.intent.before?.daily_budget,curOf(sel.intent.sid))}</b>
+                      </div>}
                     <div className="lxt-change-row"><span>依据</span><span className="lxt-why">{sel.intent?.rationale || "—"}</span></div>
                   </div>
                 )}
@@ -429,9 +480,9 @@ export default function LingXingOperate({ focusTicket, onFocusConsumed }: {
                     {!active && <span className="lxt-need">要先开启写操作开关</span>}
                     <Button onClick={() => act(sel.id, "reject", {}, "已驳回")} disabled={busy}>驳回</Button>
                     <Button onClick={() => act(sel.id, "confirm", { dry_run: true })} disabled={busy}>预览请求</Button>
-                    <Button kind="primary" onClick={async () => { if (await confirm({ title: "确认执行写操作", message: `将真实写入领星：${sel.intent?.target_name || sel.intent?.target_id}。已通过三重复核 + 护栏，确定执行？`, confirmText: "确认执行", danger: true, icon: "⚠" })) act(sel.id, "confirm", { dry_run: false }, "已执行"); }} disabled={busy || !active}>确认执行</Button>
+                    <Button kind="primary" onClick={async () => { if (await confirm({ title: "确认执行写操作", message: decisionText(sel.intent,curOf(sel.intent?.sid)), confirmText: "确认执行", danger: true, icon: "⚠" })) act(sel.id, "confirm", { dry_run: false }, "已执行"); }} disabled={busy || !active}>确认执行</Button>
                   </>}
-                  {sel.status === "executed" && <Button kind="danger" onClick={async () => { if (await confirm({ title: "回滚操作", message: "回滚到执行前的快照状态？", confirmText: "回滚", danger: true, icon: "⚠" })) act(sel.id, "rollback", {}, "已回滚"); }} disabled={busy || !active}>回滚</Button>}
+                  {sel.status === "executed" && <Button kind="danger" onClick={async () => { if (await confirm({ title: "回滚操作", message: undoText(sel,curOf(sel.intent?.sid)), confirmText: "回滚", danger: true, icon: "⚠" })) act(sel.id, "rollback", {}, "已回滚"); }} disabled={busy || !active}>回滚</Button>}
                 </div>
               </div>
             </div>
@@ -448,6 +499,37 @@ function numField(o: any): [string, any] {
   if (o?.defaultBid != null) return ["默认竞价", o.defaultBid];
   return ["", null];
 }
+function campaignBudget(intent:any, value:unknown, cur?:Cur) {
+  if (value==null) return "尚未核实";
+  return intent.launch_currency ? intent.launch_currency+" "+fmtBudget(value) : fmtBudget(value,cur);
+}
+
+function decisionText(intent:any, cur?:Cur) {
+  const target = intent.target_id || intent.campaign_id || "";
+  const lines = [
+    "SID "+intent.sid+" · "+(intent.delivery?.label || "未指定通道"),
+    [intent.target_name, target].filter(Boolean).join(" · "),
+  ];
+  if (intent.keyword_text) {
+    lines.push([intent.op_label, "「"+intent.keyword_text+"」", matchLabel(intent.match_type),
+      intent.ad_group_id && "广告组 "+intent.ad_group_id, intent.bid!=null && "竞价 "+fmtBudget(intent.bid,cur)].filter(Boolean).join(" · "));
+  } else if (intent.op_type==="campaign_budget" && intent.change?.state==="enabled") {
+    const amount = intent.change.daily_budget ?? intent.before?.daily_budget;
+    lines.push("启用活动 · 日预算 "+campaignBudget(intent,amount,cur), "启用后可能立即产生广告花费。");
+  } else {
+    lines.push(fmtChange(intent.change,cur));
+  }
+  return lines.join("\n");
+}
+
+function undoText(ticket:any, cur?:Cur) {
+  const i=ticket.intent;
+  if (i?.op_type==="campaign_budget" && i.change?.state==="paused" && ticket.snapshot?.state==="enabled") {
+    return decisionText({...i,change:ticket.snapshot},cur);
+  }
+  return "回滚到执行前的快照状态？";
+}
+
 function fmtChange(c: any, cur?: Cur) {
   if (!c) return "—";
   const a = []; const [lbl, v] = numField(c);

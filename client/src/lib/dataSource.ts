@@ -4,12 +4,13 @@
 //
 // 内置三家写死在这里（它们各有专用的后端服务模块）；用户自建的 MCP 数据源
 // 从 /api/data-sources 拉，id 一律带 `custom:` 前缀，与内置 id 永不撞名。
-import { useEffect, useSyncExternalStore } from "react";
-import { listConfiguredSources, listDataSources } from "../api/dataSources";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { listConfiguredSources, listDataSources, lookupData } from "../api/dataSources";
+import { errText } from "./errText";
 
 export type BuiltinDataSourceId = "sorftime" | "sif" | "sellersprite";
 export type CustomDataSourceId = `custom:${string}`;
-export type DataSourceId = BuiltinDataSourceId | CustomDataSourceId;
+export type DataSourceId = BuiltinDataSourceId | CustomDataSourceId | "web:sellersprite" | "web:helium10";
 export type DataSourceSurface = "market" | "playbook" | "home";
 
 export type DataSourceMeta = {
@@ -19,6 +20,7 @@ export type DataSourceMeta = {
   note?: string;
   surfaces: DataSourceSurface[];
   custom?: boolean;
+  onDemand?: boolean;
   /** 自定义源已配好的能力名（用来说明缺什么） */
   caps?: string[];
 };
@@ -48,7 +50,8 @@ function readCache(): DataSourceMeta[] {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((s) => s && typeof s.id === "string") : [];
+    // 网页授权与登录身份有关。旧快照不能决定本次操作能否派发电脑。
+    return Array.isArray(parsed) ? parsed.filter((s) => s && typeof s.id === "string" && !s.id.startsWith("web:")) : [];
   } catch {
     return [];
   }
@@ -56,7 +59,7 @@ function readCache(): DataSourceMeta[] {
 
 function writeCache(list: DataSourceMeta[]): void {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(list));
+    localStorage.setItem(CACHE_KEY, JSON.stringify(list.filter(s=>!s.id.startsWith("web:"))));
   } catch {
     /* 隐私模式下写不了，纯显示优化，忽略 */
   }
@@ -115,6 +118,7 @@ export function setCustomDataSources(list: DataSourceMeta[]): void {
 }
 
 let inflight: Promise<DataSourceMeta[]> | null = null;
+let version = 0;
 
 /** 拉一次自定义源清单。失败时保留上一次的快照，不要把已配好的源从下拉里抹掉。 */
 export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> {
@@ -122,19 +126,28 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
   // 同步的在途去重：StrictMode 下同一次挂载会渲染两遍，`loaded` 要等 fetch
   // 回来才置位，光靠它挡不住第二发请求。
   if (inflight && !force) return inflight;
+  const current = ++version;
   inflight = (async () => {
     try {
       const body = await listDataSources();
+      if (current !== version) return customs;
       if (body.surface_requires && typeof body.surface_requires === "object") surfaceRequires = body.surface_requires;
       // 内置源有没有填 Key：没填的在下拉里灰掉并说明，而不是选了之后满屏报错
       try {
-        builtinConfigured = new Set((await listConfiguredSources("market")).map((x) => x.id));
+        const builtins = await listConfiguredSources("market");
+        if (current === version) builtinConfigured = new Set(builtins.map((x) => x.id));
       } catch { /* 问不到就当都可用，别挡页面 */ }
-      setCustomDataSources((body.sources || []).map(toMeta));
+      if (current !== version) return customs;
+      const stored = (body.member_views || []).filter(x=>["web:sellersprite","web:helium10"].includes(x.id))
+        .map((x): DataSourceMeta => ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
+          surfaces:["home","market","playbook"],onDemand:!!x.on_demand,
+          note:x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
+          caps:["home_asin_pulse","home_keyword_pulse","keyword_pipeline","asin_pipeline"]}));
+      setCustomDataSources([...(body.sources || []).map(toMeta),...stored]);
     } catch {
-      loaded = true; // 拉失败也别每次渲染都重试，交给显式 force 刷新
+      if (current === version) setCustomDataSources(customs.filter(s=>!s.id.startsWith("web:")));
     } finally {
-      inflight = null;
+      if (current === version) inflight = null;
     }
     return customs;
   })();
@@ -175,21 +188,51 @@ export function useDataSources(): DataSourceMeta[] {
 
 export function getDataSource(): DataSourceId {
   const v = (typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null) as DataSourceId | null;
-  // 自定义源被删掉后，存在 localStorage 里的旧选择会变成一个不存在的 id ——
-  // 落回 sorftime，而不是让页面一直请求一个后端会 400 的数据源。
-  return v && allDataSources().some((s) => s.id === v) ? v : "sorftime";
+  // 缺失或已暂停的来源也保留选择，以免刷新时改用有费用的来源。
+  return v && (v.startsWith("web:") || v.startsWith("custom:") || allDataSources().some((s) => s.id === v)) ? v : "sorftime";
 }
 
 export function setDataSource(id: DataSourceId): void {
   localStorage.setItem(KEY, id);
+  if (id.startsWith("web:") || id.startsWith("custom:")) {
+    for (const surface of ["market","playbook"]) localStorage.setItem("ivyea-ops.source-all."+surface,"0");
+  }
+}
+
+const WEB_CHOICE = "ivyea-ops:warehouse-source";
+
+export function chooseWebsite(value: string) {
+  if (value !== "web:sellersprite" && value !== "web:helium10") return;
+  setDataSource(value);
+  window.dispatchEvent(new CustomEvent(WEB_CHOICE, {detail:value}));
+  void loadCustomDataSources(true);
+}
+
+// 报告页面切走后仍在运行。显式设置工作台来源时，不修改正在生成的那一份。
+export function useWebsiteChoice(set: (id:DataSourceId)=>void, running=false) {
+  const pending = useRef<DataSourceId|null>(null);
+  useEffect(()=>{
+    function changed(evt:Event) {
+      const value=(evt as CustomEvent).detail;
+      if (value!=="web:sellersprite" && value!=="web:helium10") return;
+      if (running) pending.current=value;
+      else set(value);
+    }
+    if (!running && pending.current) {
+      set(pending.current);pending.current=null;
+    }
+    window.addEventListener(WEB_CHOICE,changed);
+    return ()=>window.removeEventListener(WEB_CHOICE,changed);
+  },[set,running]);
 }
 
 export function dataSourceMeta(id: DataSourceId, surface?: DataSourceSurface): DataSourceMeta {
   const source =
     allDataSources().find((s) => s.id === id) ??
     // 清单还没加载完时，至少把名字显示成 id 后半段而不是整串 `custom:xxx`
-    (typeof id === "string" && id.startsWith("custom:")
-      ? { id, name: id.slice(7), ready: false, surfaces: [] as DataSourceSurface[], custom: true }
+    (typeof id === "string" && (id.startsWith("custom:") || id.startsWith("web:"))
+      ? { id, name: id === "web:sellersprite" ? "卖家精灵网页" : id === "web:helium10" ? "Helium 10 网页" : id.split(":")[1],
+          note:"当前来源未启用，请到系统配置的本机数据仓检查授权或重新选择", ready: false, surfaces: [] as DataSourceSurface[], custom: true }
       : DATA_SOURCES[0]);
   if (!surface) return source;
   const onSurface = source.surfaces.includes(surface);
@@ -201,4 +244,21 @@ export function dataSourceMeta(id: DataSourceId, surface?: DataSourceSurface): D
       : source.custom && source.ready && !onSurface ? missingNote(source, surface)
       : source.note,
   };
+}
+
+/** 仅从用户主动的单条操作调用。普通页面预览、批量刷新和后台任务不能派发。 */
+export async function workbenchCard(id: DataSourceId, mode: "asin"|"keyword", query: string, site: string,
+                                    options: {batch?: boolean; signal?: AbortSignal} = {}) {
+  if (!id.startsWith("web:")) return null;
+  const live = !!dataSourceMeta(id).onDemand && !options.batch;
+  try {
+    const result = await lookupData(mode === "asin" ? "home_asin_pulse" : "home_keyword_pulse", {
+      [mode]: query.trim(), site, source: id, cache_only: !live, ...(live ? {workbench:true} : {}),
+    }, options.signal);
+    if (!result.persisted) throw new Error("本次未能入库。请检查数据仓开关和可用空间后重试");
+    return result;
+  } catch (err) {
+    if (options.signal?.aborted) throw new DOMException("已停止等待", "AbortError");
+    throw new Error(errText(err, "读取本机数据仓失败，请检查来源授权与电脑状态"));
+  }
 }

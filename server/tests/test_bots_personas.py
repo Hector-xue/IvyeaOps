@@ -330,6 +330,11 @@ async def _until(mid, pred, timeout=10.0):
 def test_solo_machine_builds_its_own_bots_and_never_self_reviews(solo):
     async def go():
         m = await service.create("给露营椅取数", OWNER, auto_start=True)
+        waiting = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        card = waiting["cards"][0]
+        assert card["needs"]["kind"] == "review" and card["reviews"][0]["advisory"]
+        assert not card["reviews"][0]["independent"] and card["status"] != "done"
+        await service.reply(m["id"], card["id"], "", "pass", OWNER)
         return await _until(m["id"], lambda x: x["status"] == "done")
     m = asyncio.run(go())
     researcher = next(p for p in personas.all_personas() if p["name"] == "调研员")
@@ -350,6 +355,11 @@ def test_solo_machine_without_bots_creates_a_reviewer(solo):
 
     async def go():
         m = await service.create("给露营椅取数", OWNER, auto_start=True)
+        waiting = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        card = waiting["cards"][0]
+        assert card["needs"]["kind"] == "review" and card["reviews"][0]["advisory"]
+        assert not card["reviews"][0]["independent"] and card["status"] != "done"
+        await service.reply(m["id"], card["id"], "", "pass", OWNER)
         return await _until(m["id"], lambda x: x["status"] == "done")
     m = asyncio.run(go())
     reviewer = next(p for p in personas.all_personas() if p["name"] == "审查员")

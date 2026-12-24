@@ -191,14 +191,14 @@ async def _loop(mid: str) -> None:
         while True:
             wake.clear()
             m = store.load(mid)
-            if m is None or m["status"] != "running":
+            if m is None or m.get("workflow") or m["status"] != "running":
                 return
             rs = await asyncio.to_thread(roster.build)
             started, queued = await _tick(mid, rs)
             mine = [k for k in state.card_tasks if k[0] == mid]
             if not mine and not started and not queued:
                 m = store.load(mid)
-                if m is None or m["status"] != "running":
+                if m is None or m.get("workflow") or m["status"] != "running":
                     return
                 if mission_settled(m):
                     await _finish(mid)
@@ -446,6 +446,8 @@ def recover() -> list[str]:
     """进程刚起来：上次没跑完的接着跑。返回要恢复调度的工作单 id（调用方决定要不要真的起循环）。"""
     resume: list[str] = []
     for m in store.all_missions():
+        if m.get("workflow"):
+            continue  # 新品流程只按实际任务与工单回执继续，不能被通用调度器重做
         changed = False
         if m["status"] == "planning":
             m["status"] = "failed"

@@ -10,7 +10,7 @@ from typing import Dict, List, Tuple
 
 from app.core.errors import ServiceError
 from app.services import market_traffic_service, sellersprite_service
-from app.services.watchlist import asins, store
+from app.services.watchlist import asins, auto_record, store
 from app.services.watchlist.sources import custom, data_source
 
 logger = logging.getLogger("ivyea.services.watchlist.market")
@@ -171,6 +171,10 @@ async def run_due_recordings(source_value: str | None = None) -> dict:
     day = store.today_key()
     recorded_market = 0
     recorded_asin = 0
+
+    # 后台循环（不带数据源）先看总开关；手动「立即记录」是人点的，不受它管
+    if source_value is None and not auto_record.enabled():
+        return {"day": day, "recorded_market": 0, "recorded_asin": 0, "paused": True}
 
     selected_source = data_source(source_value) if source_value is not None else None
     with store.connect() as conn:

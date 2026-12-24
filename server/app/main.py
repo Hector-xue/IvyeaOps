@@ -37,6 +37,7 @@ from app.routers import inbox as inbox_router
 from app.routers import preview as preview_router
 from app.routers import media as media_router
 from app.routers import bots as bots_router
+from app.routers import digital as digital_router
 from app.routers import bot_hooks as bot_hooks_router
 from app.routers import connections as connections_router
 from app.routers import mail as mail_router
@@ -53,6 +54,7 @@ from app.routers import help as help_router
 from app.routers import hub_settings as hub_settings_router
 from app.routers import global_agent as global_agent_router
 from app.routers import data_sources as data_sources_router
+from app.routers import desk as desk_router
 from app.routers import projects as projects_router
 from app.routers import git as git_router
 from app.routers import setup as setup_router
@@ -469,6 +471,12 @@ async def lifespan(app: FastAPI):
         _resume_task = _hooks_task = None
         logger.warning("limit resume skipped: %s", e)
 
+    from app.services.commerce import follow as _commerce, ad_sync as _ad_sync
+    from app.services.digital import launch as _launch
+    _digital_task = None if skip_bg else asyncio.create_task(_launch.loop(), name="digital-employees")
+    _ad_task = None if skip_bg else asyncio.create_task(_ad_sync.loop(), name='ad-reconciliation')
+    _commerce_task = None if skip_bg else asyncio.create_task(_commerce.loop(), name="commerce-readback")
+
     # 领星 weekly advisory automation scheduler (gated by lingxing_auto_enabled).
     try:
         from app.services.lingxing_automation import scheduler_loop as _lx_auto_loop
@@ -504,7 +512,7 @@ async def lifespan(app: FastAPI):
     yield
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
-    for _task in (_warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
+    for _task in (_digital_task, _ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
                   _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
         if _task is not None:
             _task.cancel()
@@ -594,6 +602,10 @@ async def _origin_guard(request: Request, call_next):
         # Cookie 会话 —— 浏览器没法在跨站请求上凭空加一个 Bearer 头，
         # 所以这条路径本来就不在 CSRF 的攻击面里。不豁免的话整个功能直接 403。
         if request.url.path == "/api/mcp" or request.url.path.startswith("/api/mcp/"):
+            return await call_next(request)
+
+        # 桌面本机节点：认 Authorization 头里的 ivnode_ 令牌，不认 Cookie（ADR-0089）。
+        if request.url.path.startswith("/api/desk-node/"):
             return await call_next(request)
 
         # Bot 的 Webhook / 飞书入口：URL 里的令牌就是凭据，不认 Cookie（ADR-0081）。
@@ -776,6 +788,7 @@ app.include_router(mcp_tokens_router.router, prefix="/api/mcp-admin", tags=["mcp
 # 通知渠道与 AI 预算：改的是"这台机器往哪儿发请求"，只有管理员能动。
 app.include_router(notify_router.router, prefix="/api/notify", tags=["notify"])
 app.include_router(brain.router, prefix="/api/brain", tags=["brain"], dependencies=[Depends(require_module("brain"))])
+app.include_router(listing_router.publishing.media, prefix="/api", tags=["listing-media"])
 app.include_router(listing_router.router, prefix="/api/listing", tags=["listing"], dependencies=[Depends(require_module("listing"))])
 app.include_router(image_translate_router.router, prefix="/api/image-translate", tags=["image-translate"], dependencies=[Depends(require_module("image-translate"))])
 app.include_router(terminal.router, prefix="/api/terminal", tags=["terminal"], dependencies=[Depends(require_module("terminal"))])
@@ -798,6 +811,9 @@ app.include_router(schedules_router.router, prefix="/api", tags=["schedules"], d
 app.include_router(hub_settings_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
 app.include_router(global_agent_router.router, prefix="/api", tags=["settings"], dependencies=_ADMIN)
 app.include_router(data_sources_router.router, prefix="/api", tags=["data-sources"], dependencies=_ADMIN)
+app.include_router(desk_router.router, prefix="/api", tags=["desk"], dependencies=_ADMIN)
+# 节点端：Bearer ivnode_ 令牌（不认 Cookie），不加管理员依赖；Origin 守卫对 /api/desk-node/ 豁免
+app.include_router(desk_router.node_router, prefix="/api/desk-node", tags=["desk"])
 app.include_router(projects_router.router, prefix="/api", tags=["projects"], dependencies=_ADMIN)
 app.include_router(git_router.router, prefix="/api", tags=["git"], dependencies=_ADMIN)
 app.include_router(setup_router.router, prefix="/api", tags=["setup"], dependencies=_ADMIN)
@@ -818,6 +834,7 @@ app.include_router(mail_router.router, prefix="/api/mail", tags=["mail"], depend
 app.include_router(automation_router.router, prefix="/api/automation", tags=["automation"],
                    dependencies=[Depends(require_module("agents"))])
 # Bot 中控台：同一道门（「智能体会话」板块）。见 ADR-0080。
+app.include_router(digital_router.router, prefix="/api/digital", tags=["bots"], dependencies=_ADMIN)
 app.include_router(bots_router.router, prefix="/api/bots", tags=["bots"], dependencies=[Depends(require_module("agents"))])
 # 不挂登录：令牌即凭据（ADR-0081）
 app.include_router(bot_hooks_router.router, prefix="/api/bot-hooks", tags=["bots"])

@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from app.services.bots import employees
 from app.services.bots.model import now
 
 PREFIX = "p-"
@@ -31,6 +32,7 @@ BRIEF_MAX = 600
 
 #: 内置模板（新建时可选；验收没人时自动用「审查员」）
 TEMPLATES: list[dict[str, str]] = [
+    *employees.templates(),
     {"key": "reviewer", "name": "审查员", "role": "按验收标准逐条核对结果、审查代码改动",
      "brief": "你是严格的审查员。只按标准逐条核对，引用原文或数字作依据；发现问题写清楚在哪、为什么、怎么改。"
               "不替执行者重做，不放过没有依据的结论。"},
@@ -226,3 +228,28 @@ def system_for(p: dict[str, Any], system: str) -> str:
     """分身执行 / 写字时的系统提示：原来的 + 「你是谁、你负责什么」。"""
     me = f"你在这个工作单里的身份是「{p['name']}」" + (f"，负责：{p['role']}" if p.get("role") else "") + "。"
     return (system + "\n\n" if system else "") + me + (p.get("brief") or "")
+
+
+def install_employees() -> dict[str, str]:
+    """用户显式登记。先检查容量和命名，四个分身同批落盘。保留用户编辑及引擎偏好。"""
+    with _lock:
+        items = all_personas()
+        result = {}
+        for key, desc in employees.STAFF.items():
+            p = next((v for v in items if v.get("employee") == key), None)
+            if not p:
+                name, role, brief = validate(desc["name"], desc["role"], desc["brief"])
+                p = next((v for v in items if _norm(v["name"]) == _norm(name)), None)
+                if p:
+                    if p.get("employee") or p.get("role") != role or p.get("brief") != brief:
+                        raise ValueError(f"已有自建分身「{name}」。请先为它改名，已保留原设置")
+                else:
+                    if len(items) >= MAX_PERSONAS:
+                        raise ValueError(f"分身上限 {MAX_PERSONAS} 个，空位不足，未更改名册")
+                    p = {"id": PREFIX + uuid.uuid4().hex[:8], "name": name, "role": role, "brief": brief,
+                         "created_by": "you", "engine": "", "auto": False, "created_at": now()}
+                    items.append(p)
+                p["employee"] = key
+            result[key] = p["id"]
+        _save(items)
+        return result

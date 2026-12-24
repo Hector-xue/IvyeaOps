@@ -10,6 +10,7 @@ import {
 import { StepList } from "../selection/Report";
 import { StepDots } from "../selection/ui";
 import DocView from "./DocView";
+import { JOB_ACTIONS } from "./actions";
 
 const POLL_MS = 1500;
 
@@ -121,6 +122,7 @@ export default function JobView({ id, onBack, onUpdate, askPrompt }: {
 function Head({ job, onBack, askPrompt }: { job: InsightJob; onBack?: () => void; askPrompt?: (job: InsightJob) => string }) {
   const navigate = useNavigate();
   const doc = job.result!.doc;
+  const Action = JOB_ACTIONS[job.kind];
   const ask = () => {
     const q = askPrompt ? askPrompt(job)
       : `附件是一份「${doc.title}」报告（数字都由程序从数据源算出）。请先读完，再回答我的问题：`;
@@ -140,7 +142,10 @@ function Head({ job, onBack, askPrompt }: { job: InsightJob; onBack?: () => void
             </div>
           )}
         </div>
-        <Button kind="secondary" icon="console" onClick={ask} title="把这份报告作为附件带进任务台，接着问">在任务台追问</Button>
+        <span className="ins-head-acts">
+          {Action && <Action job={job} />}
+          <Button kind="secondary" icon="console" onClick={ask} title="把这份报告作为附件带进任务台，接着问">在任务台追问</Button>
+        </span>
       </div>
       <div className="sel-head-foot">
         <StepDots steps={job.steps} />

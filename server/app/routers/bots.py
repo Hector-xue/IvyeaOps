@@ -30,6 +30,7 @@ class MissionBody(BaseModel):
     confirm_prompts: bool = False
     #: 从任务台的一段对话做成的：那条会话的 id（记成「谁要的 = 任务台」）
     from_session: str = Field(default="", max_length=120)
+    from_console: bool = False
 
 
 class CardBody(BaseModel):
@@ -189,7 +190,7 @@ def missions(info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any
 @router.post("/missions")
 async def mission_create(body: MissionBody, info: Dict[str, Any] = Depends(require_user_info)) -> Dict[str, Any]:
     from app.services.bots import external
-    rb = external.requested_by("console", "任务台对话", id=body.from_session) if body.from_session else None
+    rb = external.requested_by("console", "任务台对话", id=body.from_session) if body.from_session or body.from_console else None
     return await svc.create(body.goal, info, auto_start=body.auto_start,
                             attachments=[a.model_dump() for a in body.attachments], workspace=body.workspace,
                             confirm_prompts=body.confirm_prompts, requested_by=rb)

@@ -1,0 +1,601 @@
+"""数据网关、会员限额、按需读取与前台数据契约。测试仅访问临时库和模拟节点。"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import time
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import settings
+from app.core.errors import ServiceError
+from app.services import report_sources, warehouse
+from app.services.data_gateway import cache, member, providers, routing, service
+from app.services.desk import service as desk, store as queue
+from app.services.warehouse import store
+from app.services.watchlist import asins, keywords
+
+ASIN = "B0ABC01234"
+WEB = "web:sellersprite"
+
+
+@pytest.fixture(autouse=True)
+def env(tmp_path, monkeypatch):
+    try:
+        assert not asyncio.get_event_loop().is_closed()
+    except (AssertionError, RuntimeError):
+        asyncio.set_event_loop(asyncio.new_event_loop())
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setattr(warehouse, "enabled", lambda: True)
+    monkeypatch.setattr(providers.sorftime, "api_key", lambda: "")
+    monkeypatch.setattr(providers.seller, "_key", lambda: "")
+    monkeypatch.setattr(providers.h10, "configured", lambda: False)
+    monkeypatch.setattr(providers.custom_source_registry, "list_all", lambda **kw: [])
+    node = queue.add_node("test")["node"]
+    desk.hello(
+        node,
+        {
+            "types": ["member.sellersprite", "member.helium10"],
+            "apps": [],
+            "member_scopes": ["sellersprite:asin:US", "helium10:asin:US", "helium10:keyword:US"],
+        },
+    )
+    yield SimpleNamespace(node=node)
+
+
+@pytest.fixture
+def http():
+    from app.main import app
+    from app.core.security import require_user, require_admin
+
+    saved = app.dependency_overrides.copy()
+    app.dependency_overrides[require_admin] = lambda: "admin"
+    app.dependency_overrides[require_user] = lambda: "admin"
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(saved)
+
+
+def enable(env, source=WEB, cap=10):
+    member.configure(source, enabled=True, node=env.node["id"], cap=cap, approved=True, actor="admin")
+
+
+def fetch(**kw):
+    return service.lookup("monthly_sales", **{"source": WEB, "asin": ASIN, "actor": "admin", **kw})
+
+
+async def claim(env):
+    for _ in range(100):
+        task = desk._claim(env.node)
+        if task:
+            desk.report(env.node, task["id"], "start", {})
+            return task
+        await asyncio.sleep(0.02)
+    pytest.fail("没有收到派发任务")
+
+
+def done(env, task, **over):
+    p = task["params"]
+    data = {
+        "query": p["query"],
+        "site": p["site"],
+        "kind": p["kind"],
+        "provider": task["type"].split(".")[1],
+        "channel": "page-json",
+        "revision": 1,
+        "values": {"est_sales": 356, "title": "Travel bag", "price": 12.99},
+    }
+    desk.finish(env.node, task["id"], True, {**data, **over})
+
+
+def test_non_admin_has_tutorial_but_cannot_read_warehouse_or_invoke_a_node(env, monkeypatch):
+    from app.main import app
+    from app.core import security
+
+    enable(env)
+    monkeypatch.setattr(security, "_resolve_session_principal",
+                        lambda _: {"email": "operator@example.test", "role": "user"})
+    client = TestClient(app)
+    client.cookies.set(settings.session_cookie_name, "operator-session")
+    for section in ("members", "gateway", "warehouse", "warehouse-files/windows"):
+        assert client.get("/api/data-sources/" + section).status_code == 403
+    path = "/api/data/monthly_sales"
+    assert client.get(path, params={"source": "stored", "asin": ASIN}).status_code == 403
+    assert client.post(path, json={"source": WEB, "asin": ASIN, "site": "US"}).status_code == 403
+    assert client.post("/api/data-sources/shop-bridge", json={"enabled": False}).status_code == 403
+    assert not queue.list_tasks(limit=1)
+
+
+def test_download_only_fixed_files_listed_and_digest_checked(http, tmp_path):
+    base = "/api/data-sources/"
+    path = base + "warehouse-files/"
+    assert http.get(path + "windows").status_code == 404
+    folder = tmp_path / "warehouse-downloads"
+    folder.mkdir()
+    guide = folder / "Ivyea-Warehouse-Guide.pdf"
+    kit = folder / "Ivyea-Windows-Local.zip"
+    guide.write_bytes(b"%PDF-1.4")
+    kit.write_bytes(b"PK\x03\x04package")
+    assert http.get(base + "members").json()["downloads"] == {}
+    (folder / "SHA256SUMS.txt").write_text("".join(
+        hashlib.sha256(f.read_bytes()).hexdigest() + "  " + f.name + "\n" for f in (guide, kit)))
+    assert set(http.get(base + "members").json()["downloads"]) == {"windows", "guide"}
+    for kind, file in (("guide", guide), ("windows", kit)):
+        res = http.get(path + kind)
+        assert res.status_code == 200 and res.content == file.read_bytes()
+        assert "attachment" in res.headers["content-disposition"] and file.name in res.headers["content-disposition"]
+    kit.write_bytes(b"PK\x03\x04changed")
+    assert http.get(path + "windows").status_code == 409
+    assert http.get(path + "members.sqlite3").status_code == 422
+    kit.rename(tmp_path / "outside")
+    kit.symlink_to(tmp_path / "outside")
+    assert http.get(path + "windows").status_code == 404
+
+
+def test_removed_custom_source_cannot_fall_through_to_paid_source(monkeypatch):
+    from app.services.watchlist import sources
+    monkeypatch.setattr(sources.custom_source_registry, "is_custom", lambda value: True)
+    monkeypatch.setattr(sources.custom_source_provider, "provider_for", lambda value: None)
+    with pytest.raises(ValueError, match="停用"):
+        report_sources.pipeline_for("custom:removed")
+    with pytest.raises(ServiceError, match="停用"):
+        sources.custom("custom:removed")
+
+
+def test_member_default_off_risk_confirmation_and_no_arbitrary_task(env, http):
+    url = "/api/data-sources/members"
+    state = http.get(url).json()
+    assert {r["source"] for r in state["channels"]} == routing.WEB | {routing.LX}
+    assert all(not r["enabled"] and not r["on_demand"] for r in state["channels"])
+    assert http.get("/api/data/product_detail", params={"asin": ASIN, "source": WEB}).status_code == 403
+    assert http.post("/api/desk/tasks", json={"type": "member.sellersprite", "params": {}}).status_code == 403
+    assert all("member." not in t["key"] for t in http.get("/api/desk").json()["catalog"]["types"])
+    request = {"enabled": True, "node": env.node["id"]}
+    assert http.post(url + "/" + WEB, json=request).status_code == 403
+    assert http.post(url + "/" + WEB, json=dict(request, approved=True, cap=41)).status_code == 422
+    assert (
+        http.post(url + "/" + WEB, json=dict(request, approved=True, url="http://example.com")).status_code
+        == 422
+    )
+    assert http.post(url + "/" + WEB, json=dict(request, approved=True, node="missing")).status_code == 409
+    assert http.post(url + "/" + WEB, json=dict(request, approved=True)).status_code == 200
+    assert http.get("/api/data-sources").json()["member_views"][0]["id"] == WEB
+    assert http.get("/api/data/product_detail", params={"asin": ASIN}).status_code == 409
+    assert queue.list_tasks(limit=1) == []
+
+
+@pytest.mark.parametrize(
+    "name,payload",
+    [
+        ("monthly_sales", {"asin": "A"}),
+        ("search_volume", {"asin": ASIN}),
+        ("product_detail", {"asin": ASIN, "keyword": "k"}),
+        ("search_volume", {"keyword": "x\nx"}),
+        ("unknown", {}),
+        ("home_asin_pulse", {"site": "USA", "asin": ASIN}),
+    ],
+)
+def test_invalid_query_never_dispatched(env, name, payload):
+    enable(env)
+    with pytest.raises(ServiceError):
+        asyncio.run(service.lookup(name, **payload, source=WEB, actor="me"))
+    assert not queue.list_tasks(limit=1)
+
+
+def test_two_clients_share_one_lookup_and_consumers_do_not_trigger_traffic(env):
+    enable(env)
+
+    async def run():
+        one = asyncio.create_task(fetch())
+        two = asyncio.create_task(
+            service.lookup("product_detail", source=WEB, asin=ASIN.lower(), site="us", actor="me")
+        )
+        task = await claim(env)
+        assert task["params"]["query"] == ASIN and task["type"] == "member.sellersprite"
+        assert set(task["params"]) == {"kind", "query", "site", "expires"}
+        with pytest.raises(ServiceError, match="已有查询"):
+            await fetch(asin="B0ABC01235")
+        done(env, task)
+        r, d = await asyncio.gather(one, two)
+        assert r["data"] == {"asin": ASIN, "monthly_sales": 356} and d["data"]["title"] == "Travel bag"
+        assert d["coalesced"] and not r["cached"] and r["source"] == WEB
+        again = await fetch()
+        assert again["cached"] and again["ttl_days"] == 7
+        assert again["fetched_at"] == r["fetched_at"] == d["fetched_at"] == service.catalog()["recent"][0]["fetched_at"]
+        card = await asins._fetch_pulse(ASIN, "US", WEB)
+        assert card["est_sales"] == 356 and card["data_source"] == WEB
+        assert not await asins.record_asin_one(ASIN, "US", WEB)
+        report = report_sources.pipeline_for(WEB)
+        assert (await report.asin_pipeline(ASIN, "US"))[0]["ASIN 监控卡片"]["est_sales"] == 356
+        assert "没有有效" in (await asins._fetch_pulse("B0ABC01235", "US", WEB))["error"]
+        assert "没有有效" in (await report.home_keyword_pulse("bag", "US"))["detail_error"]
+
+    asyncio.run(run())
+    row = service.overview()["channels"][0]
+    assert row["monthly"] == row["today"] == 1 and row["saved"] == row["reused"] >= 3
+    assert len(queue.list_tasks(limit=100)) == 1
+
+
+def test_keyword_member_and_daily_limit(env):
+    enable(env, source="web:helium10", cap=1)
+
+    async def run():
+        f = asyncio.create_task(
+            service.lookup("search_volume", source="web:helium10", keyword="travel bag", actor="me")
+        )
+        task = await claim(env)
+        done(env, task, values={"monthly_search_volume": 3184})
+        assert (await f)["data"]["search_volume"] == 3184
+        view = keywords.custom("web:helium10")
+        assert (await view.home_keyword_pulse("travel bag", "US"))["detail"]["月搜索量"] == 3184
+        with pytest.raises(ServiceError, match="上限"):
+            await fetch(source="web:helium10")
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"query": "OTHER"},
+        {"site": "UK"},
+        {"values": {"session": "x"}},
+        {"values": {"est_sales": -1}},
+        {"values": {"est_sales": False}},
+        {"channel": "unknown"},
+    ],
+)
+def test_result_binding(invalid):
+    row = {
+        "query": ASIN,
+        "site": "US",
+        "provider": "sellersprite",
+        "kind": "asin",
+        "channel": "visible-grid",
+        "values": {"est_sales": 50},
+        "revision": 2,
+    }
+    with pytest.raises(ServiceError):
+        member.sanitize(WEB, "asin", ASIN, "US", {**row, **invalid})
+
+
+@pytest.mark.parametrize("revoke", [True, False])
+def test_stop_on_challenge_or_revoke_while_in_flight(env, revoke):
+    enable(env)
+
+    async def run():
+        f = asyncio.create_task(fetch())
+        task = await claim(env)
+        if revoke:
+            member.configure(WEB, enabled=False, node="", cap=10, approved=False, actor="admin")
+            assert desk.detail(task["id"])["status"] == "cancelled"
+            done(env, task)
+        else:
+            desk.finish(env.node, task["id"], False, error="检测到验证码，已停止")
+        with pytest.raises(ServiceError):
+            await f
+        with pytest.raises(ServiceError) as exc:
+            await fetch()
+        assert exc.value.status_code == 403
+
+    asyncio.run(run())
+    if not revoke:
+        assert "验证码" in member.inbox_items()[0]["body"]
+    assert service.overview()["channels"][0]["monthly"] == 0
+    assert store.stats()[0]["entries"] == 0
+
+
+def test_api_cache_per_source_scope_metric_and_daily_observations(monkeypatch, http):
+    calls = []
+
+    async def read(asin, site):
+        calls.append((asin, site))
+        return {"asin": asin, "marketplace": site, "title": "travel bag", "est_sales": 125, "error": None}
+
+    monkeypatch.setattr(providers.sorftime, "api_key", lambda: "x")
+    monkeypatch.setattr(providers.asin_pulse_service, "fetch_asin_pulse", read)
+    assert http.get("/api/data-sources/gateway").json()["sources"][0]["id"] == "sorftime"
+    path = "/api/data/monthly_sales?asin=" + ASIN
+    first = http.get(path).json()
+    assert (
+        first["ttl_days"] == 7
+        and first["definition"]
+        and first["source"] == "sorftime"
+        and not first["cached"]
+    )
+    assert http.get("/api/data/product_detail?asin=" + ASIN).json()["cached"]
+    assert http.get(path + "&site=UK").json()["data"]["monthly_sales"] == 125 and len(calls) == 2
+    real = time.time()
+    monkeypatch.setattr(time, "time", lambda: real + 6 * 86400)
+    assert http.get(path).json()["cached"]
+    assert http.post("/api/data-sources/gateway", json={"days": {"monthly_sales": 0}}).status_code == 422
+    assert http.post("/api/data-sources/gateway", json={"days": {"monthly_sales": 5}}).status_code == 200
+    assert http.get(path).json()["cached"] is False and len(calls) == 3
+    key = cache.address("sorftime", "v1", routing.ASIN, ASIN, "US")[0]
+    assert len(store.observations(key)) == 2
+    assert store.clear("sorftime") == 2 and not store.observations(key)
+
+
+def test_custom_provider_mapping_configuration_change_and_switch(monkeypatch):
+    cfg = {
+        "id": "gw",
+        "name": "REST",
+        "url": "https://example.test",
+        "enabled": True,
+        "transport": "rest",
+        "capabilities": {
+            "home_asin_pulse": {
+                "tool": "GET /asin/{asin}",
+                "record": "data",
+                "fields": {"title": "name", "price": "price", "est_sales": "sales"},
+            }
+        },
+    }
+    monkeypatch.setattr(providers.custom_source_registry, "list_all", lambda **kw: [cfg])
+    calls = []
+
+    async def request(self, spec, variables):
+        calls.append(variables["asin"])
+        return {"data": {"name": "P", "price": "55", "sales": 81, "units": 65}}
+
+    monkeypatch.setattr(providers.custom_source_provider.CustomProvider, "_call", request)
+    first = asyncio.run(fetch(source="custom:gw"))
+    assert first["source_name"] == "REST" and first["data"]["monthly_sales"] == 81
+    monkeypatch.setattr(providers.sorftime, "api_key", lambda: "configured")
+    assert asyncio.run(fetch(source="auto"))["source"] == "custom:gw" and len(calls) == 1
+    cfg["capabilities"]["home_asin_pulse"]["fields"]["est_sales"] = "units"
+    assert asyncio.run(fetch(source="custom:gw"))["data"]["monthly_sales"] == 65
+    monkeypatch.setattr(warehouse, "enabled", lambda: False)
+    assert not asyncio.run(fetch(source="custom:gw"))["cached"]
+    assert len(calls) == 3
+    cfg["enabled"] = False
+    with pytest.raises(ServiceError):
+        asyncio.run(fetch(source="custom:gw"))
+
+
+def test_child_sales_only_and_unknown_is_not_zero(monkeypatch):
+    monkeypatch.setattr(providers.seller, "_key", lambda: "x")
+    points = [{"parentUnitSales": "100", "childUnitSales": "20"}]
+
+    async def seller(query, site):
+        return {
+            "asin": query,
+            "marketplace": site,
+            "est_sales": 100,
+            "raw_report": {"salesTrendPoints": points},
+        }
+
+    monkeypatch.setattr(providers.seller, "home_asin_pulse", seller)
+    assert asyncio.run(fetch(source="sellersprite"))["data"]["monthly_sales"] == 20
+    points[0].pop("childUnitSales")
+    with pytest.raises(ServiceError, match="空值"):
+        asyncio.run(fetch(source="sellersprite", site="UK"))
+    assert (
+        service.project("search_volume", {"keyword": "x", "detail": {"月搜索量": "0"}})["search_volume"] == 0
+    )
+    rows = providers.h10.product_rows(
+        {"products": [{"amazon_standard_identification_number": ASIN, "monthly_sales": 150}]}
+    )
+    assert rows[0]["child_units"] is None and rows[0]["units"] == 150
+
+
+def test_failed_paid_request_never_falls_through_or_leaks_diagnostics(monkeypatch):
+    monkeypatch.setattr(providers.sorftime, "api_key", lambda: "x")
+    monkeypatch.setattr(providers.seller, "_key", lambda: "x")
+    calls = []
+
+    async def bogus(source, *a):
+        calls.append(source)
+        raise ConnectionError("key=secret")
+
+    monkeypatch.setattr(providers, "load", bogus)
+    with pytest.raises(ServiceError) as ex:
+        asyncio.run(fetch(source="auto"))
+    assert calls == ["sorftime"] and "secret" not in str(ex.value)
+    assert store.stats()[0]["entries"] == 0
+
+
+def test_read_apis_cannot_dispatch_and_only_registered_sites_may_run(env, http):
+    enable(env)
+    path = "/api/data/product_detail"
+    for source in (WEB, "  WEB:SellerSprite "):
+        assert http.get(path, params={"asin": ASIN, "site": "US", "source": source}).status_code == 404
+    request = {"asin": ASIN, "site": "CA", "source": WEB}
+    response = http.post(path, json=request)
+    assert response.status_code == 409 and "此站点" in response.text
+    assert http.post(path, json={**request, "source": "auto"}).status_code == 422
+    assert not queue.list_tasks(limit=100)
+    assert member.permission(WEB)["enabled"] and service.overview()["channels"][0]["today"] == 0
+
+
+def test_full_warehouse_cache_is_safe_default_and_automatic_web_is_opt_in(env, http, monkeypatch):
+    def surprise(*a, **kw):
+        pytest.fail("不能调用付费接口")
+
+    monkeypatch.setattr(providers.sorftime, "api_key", lambda: "configured")
+    monkeypatch.setattr(providers.asin_pulse_service, "fetch_asin_pulse", surprise)
+    enable(env)
+    query = {"site": "US", "asin": ASIN, "source": "stored", "cache_only": False}
+    path = "/api/data/product_detail"
+    assert http.get(path, params=query).status_code == 404
+    assert http.post(path, json={"site": "US", "asin": ASIN, "workbench": True, "source": WEB}).status_code == 403
+    assert queue.list_tasks(limit=1) == []
+    grant = {"enabled": True, "node": env.node["id"], "approved": True, "on_demand": True}
+    assert http.post("/api/data-sources/members/" + WEB, json=grant).status_code == 200
+    view = http.get("/api/data-sources").json()["member_views"][0]
+    assert view["on_demand"] and "按需" in view["name"]
+    assert report_sources.cross_list(WEB, ["sorftime"], surface="market") == []
+
+    async def run():
+        first = asyncio.create_task(fetch(workbench=True))
+        task = await claim(env)
+        done(env, task)
+        assert (await first)["persisted"]
+        assert (await report_sources.pipeline_for(WEB).asin_pipeline(ASIN, "US"))[0]
+        assert service.overview()["channels"][0]["reused"] == 0
+
+    asyncio.run(run())
+    monkeypatch.setattr(desk, "nodes", lambda: [])
+    cached = http.get(path, params=query).json()
+    assert cached["cached"] and cached["source"] == WEB and cached["data"]["est_sales"] == 356
+    assert asyncio.run(fetch(workbench=True))["cached"]
+    with pytest.raises(ServiceError, match="离线"):
+        asyncio.run(fetch(workbench=True, asin="B0MISS0000"))
+    assert len(queue.list_tasks(limit=10)) == 1
+    recent = http.get("/api/data-sources/gateway").json()["recent"]
+    assert len(recent) == 1 and recent[0]["fresh"] and recent[0]["query"] == ASIN
+    assert not ({"revision", "data", "actor"} & recent[0].keys())
+    assert http.post("/api/data-sources/members/" + WEB, json={"enabled": False}).status_code == 200
+    assert not service.catalog()["recent"]
+    assert http.get(path, params=query).status_code == 404
+
+
+LX = routing.LX
+SHOP = "Demo CA"
+ITEM = {"source": LX, "asin": ASIN, "site": "US", "shop": SHOP}
+LX_FIELDS = {"msku": "ABC-101", "units_30d": 12, "fba_available": 0, "price": 3.29}
+
+
+def test_lingxing_shop_website_is_private_and_exact(env, http):
+    desk.hello(env.node, {"types": ["member.lingxing"], "member_scopes": ["lingxing:asin:US", "lingxing:keyword:US"]})
+    assert desk.nodes()[0]["member_scopes"] == ["lingxing:asin:US"]
+    enable(env, source=LX)
+    assert not http.get("/api/data-sources").json()["member_views"]
+    assert http.post("/api/desk/tasks", json={"type": "member.lingxing", "params": {}}).status_code == 403
+    with pytest.raises(ValueError):
+        report_sources.pipeline_for(LX)
+    with pytest.raises(ServiceError):
+        asins.list_watch(LX)
+    with pytest.raises(ServiceError):
+        asyncio.run(fetch(source=LX))
+    path = "/api/data/lingxing_item"
+    assert http.get(path, params=ITEM).status_code == 404
+    for change in ({"shop": ""}, {"source": WEB}, {"workbench": True}, {"shop": "abc@host.com"},
+                   {"shop": "a\nb"}, {"keyword": "x"}, {"upload": True}, {"source": "auto"}):
+        assert http.post(path, json={**ITEM, **change}).status_code >= 400
+    assert queue.list_tasks(limit=10) == []
+
+    async def run():
+        result = asyncio.create_task(service.lookup(routing.SHOP, **ITEM, actor="admin"))
+        task = await claim(env)
+        assert task["type"] == "member.lingxing" and task["params"]["shop"] == SHOP
+        done(env, task, channel="visible-grid", shop=SHOP, values=LX_FIELDS)
+        card = await result
+        assert card["data"] == {**LX_FIELDS, "site": "US", "asin": ASIN, "shop": SHOP}
+        assert not card["cached"] and card["saved"] == 0 and card["persisted"]
+    asyncio.run(run())
+    assert http.get(path, params=ITEM).json()["cached"]
+    assert http.get(path, params={**ITEM, "source": "stored"}).json()["source"] == LX
+    for field, val in (("shop", "Other"), ("site", "CA"), ("asin", "B0ABC01233")):
+        assert http.get(path, params={**ITEM, field: val}).status_code == 404
+    assert http.get("/api/data/monthly_sales", params={"asin": ASIN, "source": "stored"}).status_code == 404
+    assert service.catalog()["recent"][0]["shop"] == SHOP
+    assert len(queue.list_tasks(limit=10)) == 1
+
+
+@pytest.mark.parametrize("over", [{"channel": "page-json"}, {"shop": "other"}, {"values": {"price": 4}},
+    {"values": {**LX_FIELDS, "units_30d": True}}, {"values": {**LX_FIELDS, "raw": "no"}},
+    {"values": {**LX_FIELDS, "fba_available": -1}}, {"values": {**LX_FIELDS, "msku": " "}}])
+def test_lingxing_inconsistent_web_response_stays_out(over):
+    obj = {"site": "US", "kind": "asin", "query": ASIN, "provider": "lingxing", "channel": "visible-grid",
+           "revision": 1, "shop": SHOP, "values": LX_FIELDS, **over}
+    with pytest.raises(ServiceError):
+        member.sanitize(LX, "asin", ASIN, "US", obj, SHOP)
+
+
+def test_one_real_custom_http_call_cache_and_revoke(http, env):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from urllib.parse import parse_qs, urlparse
+    from app.services.data_gateway import state
+
+    calls = []
+    class Local(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            request = urlparse(self.path)
+            params = {key: values[0] for key, values in parse_qs(request.query).items()}
+            calls.append((request.path, self.headers.get("Authorization"), params))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            import json
+            body = {**LX_FIELDS, **params, "internal": "never-store-this"}
+            if params.get("shop") == "Other":
+                body["shop"] = SHOP
+            self.wfile.write(json.dumps({"data": body}).encode())
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Local)
+    worker = Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    cfg = "/api/data-sources/shop-bridge"
+    path = "/api/data/lingxing_item"
+    params = {**ITEM, "source": routing.BRIDGE}
+    url = "http://127.0.0.1:" + str(server.server_port) + "/v1/item"
+    key = "local-test-readonly"
+    payload = {"enabled": True, "endpoint": url, "token": key}
+    try:
+        assert http.post(cfg, json=payload).json() == {"enabled": True, "endpoint": url, "has_token": True}
+        assert not calls and key not in http.get("/api/data-sources/members").text
+        assert key.encode() not in state.path().read_bytes()
+        assert http.get(path, params=params).status_code == 404 and not calls
+        assert http.get(path, params={**params, "source": "auto"}).status_code == 422 and not calls
+        first = http.post(path, json=params)
+        assert first.status_code == 200 and not first.json()["cached"]
+        assert key not in first.text and "never-store-this" not in first.text
+        assert first.json()["data"]["fba_available"] == 0 and first.json()["source"] == routing.BRIDGE
+        assert http.post(path, json=params).json()["cached"] and http.get(path, params=params).json()["cached"]
+        assert calls == [("/v1/item", "Bearer " + key, {"shop": SHOP, "site": "US", "asin": ASIN})]
+        assert http.post(path, json={**params, "shop": "Other"}).status_code == 422
+        assert http.get(path, params={**params, "shop": "Other"}).status_code == 404
+        assert len(calls) == 2
+        assert http.post(cfg, json=payload).status_code == 200
+        assert http.get(path, params=params).status_code == 404
+        assert not service.catalog()["recent"]
+        assert http.post(cfg, json={"enabled": False}).status_code == 200
+        assert http.post(path, json=params).status_code == 409 and len(calls) == 2
+    finally:
+        server.shutdown()
+        server.server_close()
+        worker.join(timeout=3)
+
+
+@pytest.mark.parametrize("endpoint", ["http://api.example.org/x", "https://me:pw@example.org/records",
+        "https://api.example.org/?k=any", "file:///tmp/record", "https://api.example.org/#frag"])
+def test_shop_rejects_unsafe_urls(http, endpoint):
+    r = http.post("/api/data-sources/shop-bridge", json={"enabled": True, "endpoint": endpoint, "token": "test"})
+    assert r.status_code == 422
+
+
+def test_stored_cards_keep_real_timestamp_and_hide_after_revoke(env, monkeypatch, tmp_path):
+    from app.services.watchlist import store as monitoring
+    monkeypatch.setattr(monitoring, "db_path", lambda: str(tmp_path / "watchlist.db"))
+    source = "web:helium10"
+    enable(env, source=source)
+    grant = member.permission(source)
+    ts = time.time() - 3600
+    monkeypatch.setattr(time, "time", lambda: ts)
+    for method, q, data in [(routing.ASIN, ASIN, {"est_sales": 1}), (routing.KEYWORD, "My Bag", {"monthly_search_volume": 505})]:
+        key = cache.address(source, grant["rev"], method, q, "US")
+        card = providers.card(source, method, q, "US", data)
+        cache.remember(key, {"channel": "visible-grid", "data": card, "warnings": []}, ts)
+    monkeypatch.setattr(time, "time", lambda: ts + 3600)
+    asins.add_watch(ASIN, source_value=source)
+    keywords.add_keyword("my bag", source_value=source)
+    assert asyncio.run(asins.pulse(ASIN, "US", source))["current"]["est_sales"] == 1
+    assert asyncio.run(keywords.keyword_pulse("my bag", "US", source))["detail"]["searchVolume"] == 505
+    assert asins.watch_snapshots(source)[0]["ts"] == int(ts * 1000)
+    row = keywords.list_keywords(source)[0]
+    assert row["data_ts"] == int(ts * 1000) and row["data"]["detail"]["searchVolume"] == 505
+    assert not queue.list_tasks(limit=1)
+    member.configure(source, enabled=False, node="", cap=10, approved=False, actor="admin")
+    assert not asins.watch_snapshots(source)[0]["metrics"]
+    assert not keywords.list_keywords(source)[0]["data"]
+    assert not service.catalog()["recent"]

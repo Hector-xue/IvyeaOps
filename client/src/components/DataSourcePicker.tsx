@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useDataSources, dataSourceMeta, type DataSourceId, type DataSourceSurface } from "../lib/dataSource";
 import { ALL_SOURCES_LABEL } from "../lib/sourceScope";
 import type { InsightChoice } from "../api/insight";
+import { openSettings } from "../lib/settingsNav";
+import { useAuth } from "../App";
 
 // Shared market-data source dropdown for 首页 / 市场调研 / 打法推荐.
 // Availability is evaluated per surface so a source can never appear active on
@@ -23,6 +25,7 @@ export default function DataSourcePicker({
   all?: { on: boolean; choice: InsightChoice; onPick: () => void };
 }) {
   const [open, setOpen] = useState(false);
+  const {role} = useAuth();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,12 +72,16 @@ export default function DataSourcePicker({
                       onClick={() => { onChange(s.id); setOpen(false); }}>
                 <span className="dsx-menu-text">
                   {s.name}
-                  {!s.ready && <small>{s.note || "当前页面暂不支持"}</small>}
+                  {(!s.ready || s.id.startsWith("web:")) && <small>{s.note || "当前页面暂不支持"}</small>}
                 </span>
                 {sel && <Icon name="step-ok" size={14} />}
               </button>
             );
           })}
+          {role === "admin" && <button className="dsx-menu-item" type="button"
+            onClick={() => { setOpen(false); openSettings("market-gateway"); }}>
+            <span className="dsx-menu-text">本机数据仓<small>查一条数据，或接入网页和自建 API</small></span>
+          </button>}
         </div>
       )}
     </div>

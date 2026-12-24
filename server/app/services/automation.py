@@ -277,7 +277,7 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
     v: Dict[str, Any] = {
         "id": sid, "lane": step["lane"], "kind": k, "name": step["name"], "desc": step["desc"], "writes": bool(step.get("writes")),
         "link": step.get("link", ""), "when": step.get("when") or (step.get("template") or {}).get("when", ""), "cron": "",
-        "done": None, "pending": 0, "last_at": 0.0, "note": "", "blocked": "", "toggle": k in ("schedule", "flag", "neg"),
+        "done": None, "pending": 0, "last_at": 0.0, "note": "", "blocked": "", "toggle": k in ("schedule", "flag", "neg", "watch"),
         "mode": None, "runs": [], "last": None, "running": False, "progress": "", "runnable": False, "task_id": "",
     }
     missing = [c for c in step.get("requires", []) if conns.get(c) == "off"]
@@ -345,8 +345,11 @@ def _step_view(step: Dict[str, Any], ctx: Dict[str, Any], detail: bool = False) 
             v["note"] = ("领星执行档位是「逐项确认」，自动确认会被挡住，工单仍然等你点。"
                          "要真的自动执行，到 系统配置 → 领星 → 高级设置 把档位切到「自主执行」。")
     elif k == "watch":
-        enabled = not missing
-        v["state"] = "normal" if enabled else "off"
+        from app.services.watchlist import auto_record
+        enabled = not missing and auto_record.enabled()
+        v["state"] = "normal" if enabled else ("stopped" if not missing else "off")
+        if v["state"] == "stopped":
+            v["note"] = "后台每日记录关着：不再自动拉数，看板上点「全部刷新」「立即记录」照常能拉。"
         n = len(ctx["alerts"])
         own = sum(1 for a in ctx["alerts"] if a.get("level") == "warn")
         v["last_at"] = max((float(a.get("ts") or 0) / 1000 for a in ctx["alerts"]), default=0.0)
@@ -634,10 +637,11 @@ def set_enabled(step_id: str, enabled: bool, principal: str, role: str = "admin"
     step = STEP_BY_ID.get(step_id)
     if not step:
         raise KeyError(step_id)
-    if step["kind"] == "watch":
-        raise StepError("这一项没有开关：市场看板里监控了 ASIN，它就一直在记")
     if enabled:
         _check_ready(step)
+    if step["kind"] == "watch":                    # 就是市场看板「异动」栏上那个开关
+        from app.services.watchlist import auto_record
+        auto_record.set_enabled(enabled)
     if step["kind"] == "schedule":
         t = _task_for(step, _schedule_tasks())
         if t:
@@ -931,8 +935,7 @@ async def _neg_engine(ctx: Any, muted: Dict[str, Any]) -> Dict[str, Any]:
                    notes=([] if scope else ["没有限定店铺范围，这次只列候选、不自动建工单。要自动建，到 系统配置 → 领星 → 高级设置 填店铺范围。"])
                    + ([f"{len(errors)} 处失败：{errors[0]}"] if errors else []),
                    tables=[{"title": "反过来，这些词出单好，可以加成精准词", "columns": ["店铺", "搜索词", "订单", "ACOS", "建议竞价"], "rows": harvest}] if harvest else [])
-    if tickets and mode_of("neg_cleanup") == "normal":
-        _spawn(_auto_confirm(tickets), "auto-confirm-neg")
+    # 否词不属于有数据回查的数值规则，正常模式也只建待确认工单。
     return m.finish(rep, ctx.prev, muted, limit=60)
 
 
@@ -942,31 +945,8 @@ def run_neg_cleanup(trigger: str = "scheduled") -> Dict[str, Any]:
 
 
 async def _auto_confirm(tids: List[str], timeout_s: int = 600) -> Dict[str, Any]:
-    """等工单过完护栏 + 复核，再以「自动化」身份确认。领星档位不是「自主执行」时确认会被挡，
-    工单原样留在「等你确认」——这正是要的行为。"""
-    from app.services import lingxing_operate as op
-    deadline = time.time() + timeout_s
-    left = list(tids)
-    confirmed, blocked = 0, ""
-    while left and time.time() < deadline:
-        await asyncio.sleep(10)
-        for tid in list(left):
-            t = op.get_ticket(tid) or {}
-            st = t.get("status")
-            if st == "reviewing":
-                continue
-            left.remove(tid)
-            if st != "awaiting_human":
-                continue
-            try:
-                await op.confirm_ticket(tid, decided_by="automation:neg_cleanup")
-                confirmed += 1
-            except Exception as exc:  # noqa: BLE001
-                blocked = str(exc)[:200]
-                left.clear()   # 档位挡住了：后面的也一样，不再逐个撞
-                break
-    invalidate()
-    logger.info("否词自动确认 %d 张%s", confirmed, f"，被挡：{blocked}" if blocked else "")
+    """旧版排队中的否词确认调用按逐项确认处理。"""
+    confirmed, blocked = 0, "否词需要逐项确认"
     return {"confirmed": confirmed, "blocked": blocked}
 
 

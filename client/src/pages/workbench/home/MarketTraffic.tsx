@@ -7,6 +7,7 @@ import {
 import { TrendPair, familyColor, type TrendSeries } from "../../../components/TrendChart";
 import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
 import { useToast } from "../../../components/toast";
+import { useAutoRecord } from "./useAutoRecord";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Segmented, Skeleton } from "../../../components/ds";
 
@@ -55,6 +56,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
   const [dailyMsg, setDailyMsg] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const notify = useToast();
+  const autoRecord = useAutoRecord();
   const sourceName = dataSourceMeta(dataSource).name;
 
   useEffect(() => { localStorage.setItem("ivyea-ops-mkt-view", view); }, [view]);
@@ -227,7 +229,7 @@ export default function MarketTraffic({ marketplace, dataSource }: { marketplace
                 {searchTrend.length || salesTrend.length
                   ? <TrendPair left={{ title: "搜索量（需求）", series: searchTrend }}
                                right={{ title: "类目总销量（出货）", series: salesTrend }} />
-                  : <EmptyState compact icon="schedule" title="还没有数据点" desc="点「立即记录」，或者等每天的自动记录。" />}
+                  : <EmptyState compact icon="schedule" title="还没有数据点" desc={autoRecord === false ? "点「立即记录」。后台每日自动记录关着，要打开在上方「异动」栏右边。" : "点「立即记录」，或者等每天的自动记录。"} />}
                 {dataSource === "sorftime" && (
                   <div className="mt-daily">
                     <span className="mt-daily-label">按日拉类目销量</span>

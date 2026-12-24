@@ -66,6 +66,7 @@ def new_card(title: str, goal: str = "", accept: Optional[Iterable[str]] = None,
         "deps": [str(d) for d in deps if d],
         "assignee": assignee,
         "assign_reason": "",
+        "goal_mode": True,
         "program": program or None,          # {tool, args} —— 交给程序 Bot 时
         "write": bool(write),                # 要写文件：开始前要人批准
         "write_ok": False,

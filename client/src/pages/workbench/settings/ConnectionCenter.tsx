@@ -12,7 +12,7 @@ import { loadCustomDataSources } from "../../../lib/dataSource";
 import Fold from "./Fold";
 import { ConnStatusBar, StatusPill, checkedLabel } from "./ConnStatus";
 import GlobalAgentPanel from "./GlobalAgentPanel";
-import { HS_FOLD_OPEN_EVENT } from "../../../lib/settingsNav";
+import { HS_FOLD_OPEN_EVENT, showSettingsSection } from "../../../lib/settingsNav";
 import AmazonSection from "./AmazonSection";
 import FeishuSection from "./FeishuSection";
 import LingxingPanel from "./LingxingPanel";
@@ -87,6 +87,7 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
     const onOpen = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       if (id === "agents" || id === "conn:ai") setOpen("ai");
+      if (id === "conn:market") setOpen("market");
     };
     window.addEventListener(HS_FOLD_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(HS_FOLD_OPEN_EVENT, onOpen);
@@ -149,6 +150,11 @@ export default function ConnectionCenter({ vals, set, save, isAdmin, focus, only
           </div>
           {sel.state !== "off" && <ConnStatusBar item={sel} busy={!!busy[sel.id]} onCheck={() => void check(sel.id)} />}
           <div className="cnx-panel-bd">
+            {isAdmin && !only && (sel.id === "market" || sel.id === "lingxing") &&
+              <div className="cnx-actions">
+                <button className="dsx-btn sm" type="button" onClick={() => showSettingsSection("market-gateway")}>打开本机数据仓</button>
+                <span className="hs-hint">{sel.id === "market" ? "已有网页会员或自建 API，可以从这里开始。" : "只查一家店的一件商品，可用已授权网页或自己的接口。"}</span>
+              </div>}
             {sel.id === "ai" && <GlobalAgentPanel vals={vals} set={set} save={save} isAdmin={isAdmin}
               inWizard={!!only} onCheck={checkAi} />}
             {sel.id === "lingxing" && <LingxingPanel item={sel} onItem={upd} />}
@@ -218,7 +224,7 @@ function MarketPanel({ vals, set, save, item, onCheck }: {
         {msg && <span className="hs-test-result err">{msg}</span>}
       </div>
       {(vals.sorftime_key || "").trim() && <SourceHealthBlock vals={vals} set={set} save={save} />}
-      <Fold id="market-custom" title="其他数据源" summary="接任意 MCP 数据源" nav={false} sub>
+      <Fold id="market-custom" title="自定义市场接口" summary="接入 MCP 或 REST 查询接口" nav={false} sub>
         <Suspense fallback={<div className="skeleton line lg" />}>
           <CustomDataSources />
         </Suspense>

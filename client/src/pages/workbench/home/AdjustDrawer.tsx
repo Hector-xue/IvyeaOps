@@ -20,7 +20,7 @@ import { errText } from "../../../lib/errText";
  */
 
 const STATUS_TEXT: Record<string, string> = {
-  reviewing: "AI 复核中…",
+  reviewing: "AI 复核中…", uncertain:"请到工单核对结果", desktop_pending:"电脑任务已派发", reconciled:"已核对",
   awaiting_human: "等你确认",
   guardrail_blocked: "被护栏拦下",
   review_rejected: "AI 复核不通过",
@@ -136,6 +136,7 @@ export default function AdjustDrawer({ payload, onClose, onDone }: {
               {STATUS_TEXT[ticket.status] || ticket.status}
             </div>
 
+            {ticket.intent?.delivery && <div>{ticket.intent.delivery.label}</div>}
             {fast && (
               <div className={"cp-lane" + (fast.eligible ? " fast" : " full")}>
                 <span className="cp-lane-tag">{fast.eligible ? "快车道" : "全复核"}</span>
@@ -180,7 +181,7 @@ export default function AdjustDrawer({ payload, onClose, onDone }: {
             </div>
             {ticket.status === "executed" && (
               <div className="cp-drawer-hint">
-                已写入领星。回滚快照已保存，可在「领星 → 受控操作」里回滚。
+                已执行。回滚快照已保存，可在「我的店铺 → 工单」里核对。
               </div>
             )}
           </>

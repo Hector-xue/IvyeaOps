@@ -178,12 +178,12 @@ export default function LingXingConfig({ embedded = false }: { embedded?: boolea
             style={{ ...inputStyle, width: 200 }}
             options={[
               { value: "confirm", label: "逐项确认（推荐）", sub: "Agent 只建工单，人点了才执行" },
-              { value: "auto", label: "自主执行", sub: "Agent 直接改，仍走护栏并可回滚" },
+              { value: "auto", label: "自主执行", sub: "只执行本店已授权且达标的数值规则" },
             ]}
           />
           <span style={{ fontSize: "var(--fs-10)", color: s.lingxing_operate_require_human === false ? "var(--amber)" : "var(--t3)" }}>
             {s.lingxing_operate_require_human === false
-              ? "当前：在任务台让它改广告，它会直接改掉。真实账号请切回「逐项确认」。"
+              ? "需在「广告 → 起步与规则」逐店授权，连续对账 14 天且复盘达标后才会自动执行。其他工单仍要人确认。"
               : "当前：在任务台让它改广告，它会建一张工单等你确认。"}
           </span>
         </div>

@@ -14,3 +14,12 @@ export const HS_FOLD_OPEN_EVENT = "ivyea-ops:hs-fold-open";
 export function openSettings(section?: string) {
   window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT, { detail: { section } }));
 }
+
+/** 在当前设置页或对话框内展开相邻分区，不重复打开另一层对话框。 */
+export function showSettingsSection(id: string) {
+  const blocks = document.querySelectorAll<HTMLElement>("#"+CSS.escape(id));
+  const target = blocks.item(blocks.length - 1);
+  if (!target) { openSettings(id); return; }
+  window.dispatchEvent(new CustomEvent(HS_FOLD_OPEN_EVENT, {detail:id}));
+  requestAnimationFrame(() => target.scrollIntoView({block:"start"}));
+}

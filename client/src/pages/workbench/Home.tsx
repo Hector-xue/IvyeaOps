@@ -1,14 +1,14 @@
 import { groupedStoreOptions } from "../../lib/storeGroups";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { lazyRetry } from "../../lib/lazyRetry";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
 import AlertStrip from "./home/AlertStrip";
 import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
-import { getDataSource, setDataSource, dataSourceMeta, type DataSourceId } from "../../lib/dataSource";
+import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import AppDialog from "../../components/AppDialog";
 import MarketplacePicker from "../../components/MarketplacePicker";
@@ -45,6 +45,7 @@ import { useAuth } from "../../App";
 
 // 经营侧：全部 lazy，理由见上。
 const PromoCalendar = lazyRetry(() => import("./home/PromoCalendar"));
+const AdLaunch = lazyRetry(() => import("./commerce/AdLaunch"));
 const AdsBoard = lazyRetry(() => import("./home/AdsBoard"));
 const LingXingSuggest = lazyRetry(() => import("./LingXingSuggest"));
 const LingXingOperate = lazyRetry(() => import("./LingXingOperate"));
@@ -102,7 +103,7 @@ function normalizeTab(v: string | null): string | null {
   return v;
 }
 
-type AdsSeg = "board" | "suggest";
+type AdsSeg = "board" | "suggest" | "launch";
 
 /** 这个 tab 属于哪一页。认不出来的返回 null。 */
 function sideOf(v: string | null): TabGroup | null {
@@ -114,8 +115,8 @@ function sideOf(v: string | null): TabGroup | null {
 function DataSourcePlaceholder({ name }: { name: string }) {
   return (
     <Card>
-      <EmptyState icon="report" title={`数据源「${name}」即将支持`}
-        desc={`当前只有 Sorftime 已接入。${name} 的数据客户端还在开发中，在「系统配置 → 数据源」填好密钥后，接入完成即可在这里切换。`} />
+      <EmptyState icon="report" title={`数据源「${name}」当前不可用`}
+        desc="请从数据源菜单进入本机数据仓检查授权，或手动切换来源。当前没有改用其他接口。" />
     </Card>
   );
 }
@@ -178,6 +179,7 @@ function OpsActions({ tab, adsSeg, onOpenConfig }: { tab: HomeTab; adsSeg: AdsSe
         <Select<string> icon="store" value={storeSid} onChange={setStoreSid}
           options={groupedStoreOptions(sellers, (x) => String(x.sid))} />
       )}
+      <Link className="dsx-btn" to="/warehouse?type=lingxing_item" title="在本机数据仓只查一个店铺的 ASIN">查店铺商品</Link>
       <Button icon="lingxing" onClick={onOpenConfig} title="数据浏览 / 审计 / 配置">领星工具</Button>
     </div>
   );
@@ -204,6 +206,10 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 }) {
   const { status, loading, error, storeSid } = useLingXing();
 
+  const seg = <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
+    options={[{value:"board",label:"看板"},{value:"suggest",label:"优化建议"},{value:"launch",label:"起步与规则"}]}/>;
+  if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
+    <AdLaunch lead={seg} onOpenConfig={onOpenConfig}/></Suspense>;
   if (loading) return <PanelFallback what="领星状态" />;
   if (error) {
     return (
@@ -216,6 +222,7 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
   if (!status?.master_enabled && needsData) {
     return (
       <Card>
+        {tab === "ads" && seg}
         <EmptyState icon="lingxing" title="还没接上领星"
           desc="先填好 OpenAPI 凭证、测试连接，再打开数据总开关。写操作另有独立的「操作开关」和三重复核，默认全关。"
           action={<Button kind="primary" onClick={onOpenConfig}>去配置领星</Button>} />
@@ -225,15 +232,8 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
 
   return (
     <Suspense fallback={<PanelFallback what="面板" />}>
-      {tab === "ads" && (() => {
-        // 「看板 / 优化建议」是广告 tab 里的两种视图：放进看板自己的工具行，不再单独占一行
-        const seg = (
-          <Segmented<AdsSeg> value={adsSeg} onChange={setAdsSeg}
-                             options={[{ value: "board", label: "看板" }, { value: "suggest", label: "优化建议" }]} />
-        );
-        return adsSeg === "board" ? <AdsBoard lead={seg} />
-          : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />;
-      })()}
+      {tab === "ads" && (adsSeg === "board" ? <AdsBoard lead={seg} />
+        : <LingXingSuggest lead={seg} storeSid={storeSid} onGoTickets={onGoTickets} />)}
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
@@ -347,17 +347,19 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
     return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
   });
   const [dataSource, setDataSourceState] = useState<DataSourceId>(getDataSource);
+  useDataSources();
+  useWebsiteChoice(setDataSourceState);
   const [alertReloadKey, setAlertReloadKey] = useState(0);
   // 收件箱里的工单条目带着 ?focus=<工单号> 进来，直接定位到那一张。
   const [focusTicket, setFocusTicket] = useState(() => params.get("focus") || "");
   const [adsSeg, setAdsSegRaw] = useState<AdsSeg>(() =>
-    params.get("tab") === "suggest" || params.get("seg") === "suggest"
+    params.get("seg") === "launch" ? "launch" : params.get("tab") === "suggest" || params.get("seg") === "suggest"
       || (!params.get("tab") && localStorage.getItem(STORAGE_STORE_TAB) === "suggest")
       ? "suggest" : "board");
   const setAdsSeg = (v: AdsSeg) => {
     setAdsSegRaw(v);
     const next = new URLSearchParams(params);
-    if (v === "suggest") next.set("seg", "suggest"); else next.delete("seg");
+    if (v !== "board") next.set("seg", v); else next.delete("seg");
     setParams(next, { replace: true });
   };
   // 齿轮对话框。深链 ?panel=config 会直接把它打开（领星板块的老书签就落在这儿）。
@@ -473,7 +475,11 @@ function Cockpit({ isAdmin, side }: { isAdmin: boolean; side: TabGroup }) {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "market" && (
+            {tab === "market" && dataSource.startsWith("web:") && (
+              <Card><EmptyState icon="report" title="网页来源提供单品和关键词"
+                desc="选择「关键词」「竞品」或「自有 ASIN」查询。大盘需要另一类市场数据。"/></Card>
+            )}
+            {tab === "market" && !dataSource.startsWith("web:") && (
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
               <div className="dsx-stack">

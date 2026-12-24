@@ -10,13 +10,14 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Switch } from "../../components/ds";
 import Icon from "../../components/Icon";
 import { createMission, type Attachment, type Bot, type MissionSummary } from "../../api/bots";
-import { openBotHome } from "../../api/botsExtras";
+import { botHomeUrl, openBotHome } from "../../api/botsExtras";
 import { fmtClock, isVideoFile, uploadVideo, waitVideo } from "../../api/media";
 import { ivyeaSessionFile } from "../../api/ivyeaKnowledge";
 import { useAuth } from "../../App";
 import { errText } from "../../lib/errText";
 import BotMark from "./BotMark";
 import MentionInput, { type MentionInputHandle } from "./MentionInput";
+import Employees from "./Employees";
 import DiscussPanel from "./DiscussPanel";
 import MemoryDialog from "./MemoryDialog";
 import PatrolPanel from "./PatrolPanel";
@@ -171,7 +172,7 @@ function BotWall({ roster, isAdmin, onPersona, onMemory }: {
     setHomeErr("");
     try {
       const h = await openBotHome(b.id);
-      nav(`/console?session=${encodeURIComponent(h.session_id)}`);
+      nav(botHomeUrl(h.session_id));
     } catch (e) {
       setHomeErr(errText(e, "开不了对话"));
     }
@@ -281,8 +282,8 @@ function MissionGrid({ items }: { items: MissionSummary[] }) {
   );
 }
 
-type HomeTab = "work" | "patrol" | "sources" | "discuss";
-const TAB_OF: Record<string, HomeTab> = { patrol: "patrol", sources: "sources", discuss: "discuss", auto: "work", work: "work" };
+type HomeTab = "employees" | "work" | "patrol" | "sources" | "discuss";
+const TAB_OF: Record<string, HomeTab> = { employees: "employees", patrol: "patrol", sources: "sources", discuss: "discuss", auto: "work", work: "work" };
 
 export default function BotsHome() {
   const { missions, roster, err } = useBotsOverview(5000);
@@ -291,8 +292,26 @@ export default function BotsHome() {
   const [persona, setPersona] = useState<Bot | null | undefined>(undefined);
   const [memBot, setMemBot] = useState<Bot | null>(null);
   const [params, setParams] = useSearchParams();
-  const tab: HomeTab = TAB_OF[params.get("tab") || ""] || "work";
-  const setTab = (t: HomeTab) => setParams(t === "work" ? {} : { tab: t }, { replace: true });
+  const key = params.get("tab") || "";
+  const tab: HomeTab = key === "employees" && role !== "admin" ? "work" : TAB_OF[key] || "work";
+  const [participants, setParticipants] = useState<string[]>([]);
+  const home = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // 手机横向标签条里，从团队快捷入口跳转时，选中的「群聊讨论」可能在屏幕外。
+    const current = home.current?.querySelector<HTMLElement>('.dsx-tabs [aria-selected="true"]');
+    const tabs = current?.parentElement;
+    if (tabs && current && tabs.scrollWidth > tabs.clientWidth) {
+      const bounds = current.getBoundingClientRect();
+      const view = tabs.getBoundingClientRect();
+      if (bounds.left < view.left || bounds.right > view.right) {
+        tabs.scrollLeft += bounds.left - view.left - (view.width - bounds.width) / 2;
+      }
+    }
+  }, [tab]);
+  const setTab = (t: HomeTab, team: string[] = []) => {
+    setParticipants(team);
+    setParams(t === "work" ? {} : { tab: t }, { replace: true });
+  };
   useEffect(() => {
     if (params.get("tab") === "auto") document.getElementById("bot-triggers")?.scrollIntoView({ block: "start" });
   }, [params, missions]);
@@ -308,7 +327,7 @@ export default function BotsHome() {
   }, [missions, roster]);
 
   return (
-    <div className="bx-page dsx-enter bw-home-page">
+    <div className="bx-page dsx-enter bw-home-page" ref={home}>
       <PageHeader
         title="Bot 中控台"
         meta={missions && roster && (
@@ -321,6 +340,7 @@ export default function BotsHome() {
         )}
         tabs={[
           { key: "work", label: "工作单", badge: stats.needs || undefined },
+          ...(role === "admin" ? [{ key: "employees" as const, label: "数字员工" }] : []),
           { key: "patrol", label: "巡视" },
           { key: "sources", label: "任务来源" },
           { key: "discuss", label: "群聊讨论" },
@@ -340,9 +360,11 @@ export default function BotsHome() {
               <div id="bot-triggers"><TriggersPanel /></div>
             </>
           )}
+          {tab === "employees" && <Employees report={params.get("report") || ""} items={missions || []}
+            roster={roster} onDiscuss={ids => setTab("discuss", ids)} onWork={() => setTab("work")} />}
           {tab === "patrol" && <PatrolPanel roster={roster || []} focus={params.get("s") || ""} />}
           {tab === "sources" && <SourcesPanel />}
-          {tab === "discuss" && <DiscussPanel roster={roster || []} />}
+          {tab === "discuss" && <DiscussPanel roster={roster || []} participants={participants} />}
         </div>
         <aside ref={side} className="bx-home-side">
           <Card title="此刻" desc="每家 Bot 正在做什么；点它在做的那一步直接跳过去">

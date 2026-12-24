@@ -31,12 +31,15 @@ import {
   type SaveStatus,
 } from "./settings/fields";
 import Fold, { FoldGroup } from "./settings/Fold";
+import DeskSection from "./settings/DeskSection";
 import SearchSection from "./settings/SearchSection";
 import ConnectionCenter from "./settings/ConnectionCenter";
 import AgentSettingsGroup from "./settings/AgentSettingsGroup";
 import { onAgentChanged } from "../../lib/agentEvents";
+import { showSettingsSection } from "../../lib/settingsNav";
 import { getGlobalAgent, type GlobalAgentOverview } from "../../api/globalAgent";
 const UsersPanel = lazyRetry(() => import("./Users"));
+const DataGateway = lazyRetry(() => import("./settings/DataGateway"));
 
 function AutodetectPanel({ onApply }: {
   onApply: (suggestions: Partial<Record<keyof HubSettings, string>>) => void;
@@ -937,6 +940,11 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
   }, []);
 
   const at = (id: string) => target === id;
+  useEffect(() => {
+    if (!loading && isAdmin && !focusSection && ["market-gateway","market-warehouse","desk"].includes(target)) {
+      showSettingsSection(target === "market-warehouse" ? "market-gateway" : target);
+    }
+  }, [loading, isAdmin, target, focusSection]);
 
   if (loading) return (
     <div aria-busy="true" aria-live="polite" style={{ display: "grid", gap: 12, maxWidth: 720 }}>
@@ -962,6 +970,10 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         } />
 
       <ConnectionCenter vals={vals} set={set} save={save} isAdmin={isAdmin} focus={target} />
+      {isAdmin && <div className="hsf-list"><Fold id="market-gateway" title="本机数据仓" defaultOpen={at("market-gateway") || at("market-warehouse")}
+        summary="查 ASIN、关键词或领星店铺商品 · 接入网页与自建 API · 使用说明">
+        <Suspense fallback={<div className="skeleton line lg" />}><DataGateway initialRecords={at("market-warehouse")} /></Suspense>
+      </Fold></div>}
 
       {/* 各家智能体自己的设置（IvyeaAgent 的模型 / 服务 / 订阅登录…）：一家一张卡，卡头写它在不在用。
           以前 IvyeaAgent 的这些挂在「AI 模型」连接卡下面，和全局智能体的状态挤在一起（2026-12-15 维护者点名）。
@@ -1109,6 +1121,12 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         {isAdmin && (
           <Fold id="mcp" title="对外 MCP" defaultOpen={at("mcp")} summary="让 Claude Desktop / Cursor 用上这台机器的数据">
             <McpSection />
+          </Fold>
+        )}
+
+        {isAdmin && (
+          <Fold id="desk" title="电脑节点" defaultOpen={at("desk")} summary="连接 Windows 电脑，派桌面任务、确认关键操作和查看回放">
+            <DeskSection />
           </Fold>
         )}
 

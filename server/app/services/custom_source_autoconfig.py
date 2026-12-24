@@ -616,6 +616,19 @@ async def remap_capability(cfg: Dict[str, Any], cap_id: str, tool_name: str,
         marketplace=marketplace, top_n=30, size=30,
     )
     envelope = str(cfg.get("envelope") or "")
+    from app.services import custom_source_transport as _tx
+    if _tx.is_rest(cfg):
+        # REST 没有工具清单：「工具」就是请求行，路径里的 {asin} / {keyword} / {marketplace} 当参数模板
+        from app.services.custom_source_rest import parse_line
+        from app.services.custom_source_request import path_params
+        _method, path = parse_line(tool_name)
+        args = {name: "{" + name + "}" for name in path_params(path)}
+        async with _tx.session(cfg) as state:
+            payload = await _tx.call_tool(state, tool_name, _provider.render_args(args, variables))
+        built = _build_spec(rule, payload, tool_name, args, envelope)
+        return {"ok": built["enough"], "spec": built["spec"], "matched": len(built["matched"]),
+                "missing": built["missing"],
+                "error": None if built["enough"] else f"{tool_name} 的返回里认不出" + "、".join(built["must"] or ["需要的字段"])}
     async with _mcp.session(cfg) as state:
         tools = await _mcp.list_tools(state)
         tool = next((t for t in tools if str(t.get("name")) == tool_name), None)
@@ -689,6 +702,11 @@ def _pick_probe_tool(tools: List[Dict[str, Any]]) -> Optional[Tuple[str, Dict[st
 async def autoconfigure(cfg: Dict[str, Any], sample_keyword: str,
                         sample_asin: str, marketplace: str = "US") -> Dict[str, Any]:
     """探测 + 试调 + 生成映射。返回补好 capabilities/surfaces 的配置和一份人话报告。"""
+    from app.services import custom_source_transport as _tx
+    if _tx.is_rest(cfg):
+        # REST 接口没有工具清单可探，没法「挨个试」：每项能力填请求行（GET /asin/{asin}），再用「换个工具重认」推字段
+        raise _mcp.CustomSourceError("REST 接口没有工具清单，没法自动识别：在下面每项能力里填请求，"
+                                     "如 GET /asin/{asin}，点「按这个请求认字段」让系统按真实返回认字段")
     envelope = str(cfg.get("envelope") or "")
     variables = _provider.template_vars(
         keyword=sample_keyword, query=sample_keyword, asin=sample_asin,

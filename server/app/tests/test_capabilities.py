@@ -76,7 +76,13 @@ def test_legacy_references_and_risks_are_complete():
 def test_coverage_of_workbench_functions(app):
     real = [n for n in table.NOTES.values() if n.risk != "X"]
     usable = [n for n in real if n.risk != "R4"]
-    assert len(usable) / len(real) >= 0.93
+    # 签发凭据、关键批准和人工对账必须拒绝 Agent。逐个锁定，原有能力的覆盖门槛不变。
+    human_only = {"digital.install", "digital.launch", "digital.decide",
+                  "desk.add_node", "desk.decide", "listing.publish_confirm", "listing.publish_reconcile",
+                  "lingxing.launch_submit", "lingxing.launch_reconcile", "lingxing.rule_config", "lingxing.ad_reconcile",
+                  "data_sources.member_grant", "data_sources.member_query"}
+    assert {n.name for n in real if n.risk == "R4" and n.name in human_only} == human_only
+    assert len(usable) / (len(real) - len(human_only)) >= 0.93
     for n in real:
         if n.risk == "R4":
             assert len(n.description) >= 4, f"{n.name} 不开放，必须写明理由"

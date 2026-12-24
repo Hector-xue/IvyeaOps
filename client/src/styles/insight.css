@@ -77,11 +77,16 @@
   .ins-stat-value { font-size: 18px; }
   .ins-tbl td { max-width: 320px; }
   .ins-tbl td.ins-long { min-width: 13em; }
-  /* 报告头：「在任务台追问」挪到下一行占满，不和标题抢宽度 */
-  .ins-report .sel-head > .sel-head-main > .dsx-btn { grid-column: 1 / -1; grid-row: 4; justify-content: center; }
+  /* 报告头：「在任务台追问」等按钮挪到下一行占满、平分，不和标题抢宽度 */
+  .ins-report .sel-head > .sel-head-main > .ins-head-acts { grid-column: 1 / -1; grid-row: 4; justify-content: stretch; }
+  .ins-report .ins-head-acts > .dsx-btn { flex: 1 1 0; justify-content: center; }
   /* 没有返回键（市场调研 / 打法推荐直接显示报告）：副标题别给返回键空着那一格 */
   .ins-report .sel-head > .sel-head-main:not(:has(.sel-back)) .sel-head-kicker { grid-column: 1 / -1; }
 }
+
+/* 报告头右侧的按钮组：「交给 Listing 工作台」这类按报告类型登记的动作（insight/actions）+「在任务台追问」 */
+.ins-head-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
+.ins-head-acts .ins-act-err { flex-basis: 100%; text-align: right; color: var(--x-bad, #b42318); font-size: 12px; }
 
 /* 市场调研 / 打法推荐历史抽屉：当前打开的那份 */
 

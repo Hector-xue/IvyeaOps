@@ -299,6 +299,8 @@ class IvyeaBackend:
             "inject_retrieval": req.retrieval,
             "system": "\n\n".join(x for x in (req.system.strip(), _TOOLS_HINT) if x),
         }
+        if req.goal_mode:
+            payload["goal_mode"] = True
         if req.builtin_skill:
             payload["skill"] = req.builtin_skill
         streamed: list[str] = []
@@ -349,7 +351,7 @@ class IvyeaBackend:
         """要在某个目录里改文件（自动修复）：serve 没有工作目录概念，走 ``ivyea chat -p``。"""
         from . import locate
         from .cli_stream import CliRun, build_env
-        from .ivyea_cli import StreamJsonParser, permission_args, stream_json_supported
+        from .ivyea_cli import StreamJsonParser, chat_help, permission_args, stream_json_supported
         binary = locate.find("ivyea")
         if not binary:
             raise AgentError("ivyea", "没找到 ivyea 命令", kind="unavailable")
@@ -358,6 +360,8 @@ class IvyeaBackend:
         if req.builtin_skill:
             prompt = f"（这次任务对应内置技能 {req.builtin_skill}，先按它的流程做。）\n\n{prompt}"
         argv = [binary, "chat", "-p", prompt, *await asyncio.to_thread(permission_args, binary, write=req.write)]
+        if req.goal_mode and "--goal" in (await asyncio.to_thread(chat_help, binary)).split():
+            argv.append("--goal")
         structured = await asyncio.to_thread(stream_json_supported, binary)
         if structured:
             argv += ["--output-format", "stream-json"]

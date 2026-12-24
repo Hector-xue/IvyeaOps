@@ -1,0 +1,35 @@
+"""网关权限库。旧授权升级后保持仅查询页可以派发，工作台另行明确开启。"""
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing, contextmanager
+
+from app.core.config import settings
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS permissions(
+ source TEXT PRIMARY KEY, enabled INTEGER, node TEXT, cap INTEGER, reason TEXT, changed REAL, actor TEXT,
+ rev TEXT, next REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS dispatch(
+ id TEXT PRIMARY KEY, source TEXT, node TEXT, started REAL, task TEXT, status TEXT, ended REAL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS monthly ON dispatch(source,started);
+CREATE TABLE IF NOT EXISTS workbench(source TEXT PRIMARY KEY, rev TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS shop_bridge(id INTEGER PRIMARY KEY, endpoint TEXT, token TEXT, rev TEXT);
+"""
+
+
+def path():
+    return settings.data_dir / "members.sqlite3"
+
+
+@contextmanager
+def db(write=False):
+    file = path()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
+        c.row_factory = sqlite3.Row
+        if c.execute("PRAGMA user_version").fetchone()[0] < 2:
+            c.executescript(_SCHEMA + "PRAGMA user_version=2;")
+        if write:
+            c.execute("BEGIN IMMEDIATE")
+        yield c

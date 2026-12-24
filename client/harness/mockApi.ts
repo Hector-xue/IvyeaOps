@@ -1,3 +1,7 @@
+import { digitalMock, employeeHistory } from "./mockDigital";
+import { memberViews, mockGateway } from "./mockGateway";
+import { mockAds, mockCommerce } from "./mockCommerce";
+import { deskMock } from "./mockDesk";
 // 验证台的假后端。
 //
 // ── 为什么要有这个东西 ────────────────────────────────────────────────────
@@ -53,6 +57,14 @@ const TICKETS = [
 ];
 
 const now = Date.now();
+const starts = ["自动","手动精准","手动词组","品牌防御"].map((name,i)=>({
+  id:"order"+i,status:"awaiting_human",created_at:now/1000,source:"launch:m0123456789",
+  intent:{op_type:"campaign_budget",op_label:"广告活动·预算/启停",sid:7,target_id:"1223"+i,target_name:"CASE-8L · SP · "+name,
+    before:{state:"paused",daily_budget:12-i*3},change:{state:"enabled"},launch_budget:12-i*3,launch_currency:"USD",
+    delivery:{channel:"ads",label:"亚马逊广告 API",skipped:[]},rationale:"新品上市，请复核金额与店铺"},
+  guardrail:{ok:true,checks:[{name:"launch_budget",ok:true,detail:"已核对暂停状态和日预算"}]},
+}));
+const startTickets=()=>new URLSearchParams(location.search).get("startTickets")==="1";
 const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
 
 /** 会话列表要够长，才能逼出"加载更多"和列表滚动 —— 那正是上一轮漏掉的两处。 */
@@ -415,6 +427,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
       k("deep_keyword", "关键词竞争", "要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）"),
       k("deep_competitor", "竞品反查"), k("deep_traffic", "流量异动", "要 Sorftime 的按天销量 / 价格 / 排名走势"),
       k("deep_reviews", "评论聚类", "要 Sorftime 的评论原文"), k("deep_listing", "Listing 改写"),
+      k("deep_spec", "产品定义（规格级选品）", "要商品属性表原文和评论原文，目前只有 Sorftime 给"),
     ] };
   })()],
   // 报告表单的三个选择器：没就绪的也要列出来并灰掉（e2e/keyword-strategy-form.mjs 钉住）
@@ -721,7 +734,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // 工单（我的店铺 → 工单）：两张待确认（一张改预算、一张加词）+ 一张复核中 + 一张已执行
   ["/lingxing/operate/tickets/T-1001", () => TICKETS[0]],
   ["/lingxing/operate/tickets/T-1002", () => TICKETS[1]],
-  ["/lingxing/operate/tickets", () => ({ tickets: TICKETS })],
+  ["/lingxing/operate/tickets/order", (path:string) => starts.find(t=>path.endsWith("/"+t.id))],
+  ["/lingxing/operate/tickets", () => ({ tickets: startTickets() ? starts : TICKETS })],
   ["/lingxing/operate/op-types", { op_types: [
     { key: "campaign_budget", label: "改活动日预算", category: "modify", fields: [{ name: "target_id", label: "活动 ID", type: "text", required: true }, { name: "new_value", label: "新预算", type: "number", required: true }] },
     { key: "add_keyword", label: "加关键词", category: "add", reversible: false, fields: [{ name: "keyword_text", label: "关键词", type: "text", required: true }, { name: "match_type", label: "匹配", type: "select", options: ["EXACT", "PHRASE", "BROAD"] }] },
@@ -754,7 +768,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     { id: "t-2", original_name: "custom/test_skill", trashed_at: new Date(Date.now() - 86400e3 * 6).toISOString(), expires_at: new Date(Date.now() + 86400e3 * 0.5).toISOString(), size_bytes: 980, file_count: 1 },
   ]],
   ["/lingxing/status", () => ({
-    master_enabled: true, operate_active: false, openapi_configured: true,
+    master_enabled: true, operate_active: startTickets(), openapi_configured: true,
     ticket_counts: { awaiting_human: 2, reviewing: 1, executing: 0 },
     connection: new URLSearchParams(location.search).get("lx") === "bad"
       ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
@@ -1095,12 +1109,16 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   // used 按会话 id 派生，好让"切会话要换成另一条的数"这件事在验证台里看得出来。
   ["/ivyea-agent/chat/sessions/", (url: string) => {
     const id = decodeURIComponent((url.split("/ivyea-agent/chat/sessions/")[1] || "").split("?")[0]);
+    if (employeeHistory.has(id)) return {ok:true,session:{id,messages:employeeHistory.get(id)}};
     const seed = [...id].reduce((n, c) => n + c.charCodeAt(0), 0);
     const messages = 4000 + (seed % 40) * 700;
     return {
       ok: true,
       session: {
-        id: id || "s3", model: "deepseek-v4-pro", messages: TURNS,
+        id: id || "s3", model: "deepseek-v4-pro", messages: id==="multi" ? [
+          {role:"user",content:"帮我从选品到上架新品，再出广告方案"},
+          {role:"assistant",content:"先调研细分市场，再出规格和文案。上架以后确认广告预算，最后复盘。"}
+        ] : TURNS,
         total_turns: 2, has_more: false,
         // 整条会话的累计账（agent ≥ v1.16.1 落盘的那份）。**历史会话的统计条全靠它**
         // ——恢复出来的轮次身上没有计时/用量，不铺这条就永远验不到"打开旧会话也看得见
@@ -1266,7 +1284,8 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/data-sources/configured", () => (new URLSearchParams(location.search).get("xc") === "1"
     ? { sources: [{ id: "sorftime", label: "Sorftime" }] }
     : { sources: [{ id: "sorftime", label: "Sorftime" }, { id: "sellersprite", label: "卖家精灵" }] })],
-  ["/data-sources", {
+  ["/data-sources", () => ({
+    member_views: memberViews(),
     sources: [{
       id: "myerp", name: "我的 ERP", enabled: true, transport: "http",
       url: "https://mcp.example.com/mcp",
@@ -1285,7 +1304,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     capabilities: ["keyword_pipeline", "asin_pipeline", "home_asin_pulse"],
     surfaces: ["market", "playbook", "home"],
     surface_requires: { market: ["keyword_pipeline"], playbook: ["keyword_pipeline"], home: ["home_asin_pulse"] },
-  }],
+  })],
   ["/data-sources/probe", {
     ok: true, count: 2,
     note: "工具清单通常不需要鉴权即可读取，能列出工具不代表密钥有效；请用「试跑」验证。",
@@ -2702,7 +2721,12 @@ export function installMockApi(): void {
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
     const post = String((config as any).method).toLowerCase() === "post";
     return {
-      data: full === "/insight/estimate"
+      data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
+        : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
+        : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
+        : /^\/(data-sources\/(gateway|members|shop-bridge|warehouse)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
+        : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
         : full === "/insight/jobs" && post
         // 开新报告：回同类那份已跑完的样本（页面接着去取，直接看到报告）；请求体留给 e2e 核对
@@ -2825,6 +2849,7 @@ export function installMockApi(): void {
       return { data: botsExtraMock(full, String((config as any).method || "get").toLowerCase(), body),
                status: 200, statusText: "OK", headers: {}, config } as never;
     }
+    if (full.startsWith("/bots/missions/m0123456789")) return reply(config);
     if (full.startsWith("/bots/")) {
       // Bot 中控台：有状态的假后端（harness/mockBots.ts）
       let body: any = {};
@@ -2896,6 +2921,17 @@ export function installMockApi(): void {
       async start(ctrl) {
         const send = (event: string, data: unknown) =>
           ctrl.enqueue(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        const { session_id, message } = (window as any).__lastChatBody || {};
+        const history = employeeHistory.get(session_id);
+        if (history) {
+          const text = "已收到你的问题。演示对话没有访问店铺或调用外部接口。";
+          history.push({role:"user",content:message},{role:"assistant",content:text});
+          send("start",{session_id,read_only:true});
+          send("token",{text});
+          send("final",{session_id});
+          ctrl.close();
+          return;
+        }
         const halted = () => {
           if (!stopped.at) return false;
           send("cancelled", { session_id: "s-live", text: "（这一轮被你停掉了）",
@@ -3210,6 +3246,7 @@ export function installMockApi(): void {
     // 市场调研 / 打法推荐：一条会跑一阵的流，带交叉验证的进度和对比表（表的格式照抄 cross_source.to_markdown）
     if (url.startsWith("/api/market/research") || url.startsWith("/api/playbook/generate")) {
       const body = JSON.parse(String(init?.body || "{}"));
+      (window as any).__reportRequest = body;
       const cross: string[] = body.cross_sources || [];
       const enc = new TextEncoder();
       const beat = (ms: number) => new Promise((r) => setTimeout(r, ms));

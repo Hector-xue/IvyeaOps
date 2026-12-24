@@ -1,4 +1,4 @@
-"""自定义 MCP 数据源注册表。
+"""自定义数据源注册表（MCP，或 transport=rest 的普通 HTTP 接口）。
 
 内置的三家（Sorftime / 卖家精灵 / SIF）是写死的服务模块，各有各的工具名和
 字段契约。这里管的是**用户自己加的** MCP 数据源：存一份「工具名 + 参数模板 +
@@ -28,7 +28,8 @@ _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 
 SURFACES = ("home", "market", "playbook")
 
-TRANSPORTS = ("http", "sse")
+# rest：普通 HTTP + JSON 取数接口（含自建数据网关），见 custom_source_rest；能力里的「工具」写成请求行「GET /路径」
+TRANSPORTS = ("http", "sse", "rest")
 
 # "auto" 是**未解析**状态：自动配置会挨个试出真正管用的那种，然后写回具体值。
 # 用户界面上没有「鉴权方式」这个选项，就是靠这一档。
@@ -249,7 +250,7 @@ def validate(item: Dict[str, Any]) -> Dict[str, Any]:
 
     url = str(item.get("url") or "").strip()
     _require(url.startswith("https://") or url.startswith("http://"),
-                 "MCP 端点要填完整地址，以 https:// 开头")
+                 "REST 接口要填基址（以 https:// 开头）" if transport == "rest" else "MCP 端点要填完整地址，以 https:// 开头")
     # 端点写成 http 是 ops 自己踩过的坑（密钥会明文过网），这里只警告不拦截：
     # 局域网自建网关确实可能是 http。
     auth_in = item.get("auth") if isinstance(item.get("auth"), dict) else {}
@@ -261,6 +262,7 @@ def validate(item: Dict[str, Any]) -> Dict[str, Any]:
         _require(bool(str(auth_in.get("name") or "").strip()), "Header 鉴权要填 Header 名")
     if mode == "oauth":
         _require(url.startswith("https://"), "登录授权（OAuth）只支持 https 端点")
+        _require(transport != "rest", "REST 接口暂不支持账号登录授权，请用请求头 / 访问令牌 / URL 参数")
 
     headers = item.get("headers") if isinstance(item.get("headers"), dict) else {}
     headers = {str(k).strip(): str(v or "") for k, v in headers.items() if str(k).strip()}
@@ -273,6 +275,16 @@ def validate(item: Dict[str, Any]) -> Dict[str, Any]:
         if not spec:
             continue
         capabilities[cap] = _clean_capability(cap, spec)
+
+    if transport == "rest":            # REST 的「工具」是请求行：格式不对现在就说，别等到取数时才报
+        from app.services.custom_source_request import RequestLineError, parse_line
+        for cap, spec in capabilities.items():
+            for line in [spec.get("tool")] + [st.get("tool") for st in spec.get("steps") or []]:
+                if line:
+                    try:
+                        parse_line(str(line))
+                    except RequestLineError as exc:
+                        raise RegistryError(f"「{cap_label(cap)}」：{exc}") from None
 
     # 板块是**推导**出来的，不接受调用方指定 —— 上一版让用户自己勾，勾了却还没配
     # 对应能力就保存不了，连"自动配置"这个按钮都被这条校验拦死。板块是结果，

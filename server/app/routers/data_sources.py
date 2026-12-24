@@ -1,4 +1,4 @@
-"""自定义 MCP 数据源的增删改 + 探测 + 试跑。
+"""自定义数据源（MCP / REST）的增删改 + 探测 + 试跑，以及数据仓（开关 / 统计 / 清空）。
 
 内置的 Sorftime / 卖家精灵 / SIF 不归这里管 —— 它们的 key 仍在「系统配置 →
 数据源」里，这个路由只处理用户自己加的源。
@@ -10,9 +10,11 @@
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from app.services.data_gateway import cache, downloads, member, routing, service as gateway, shop as store_item
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -57,11 +59,40 @@ display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0
 def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
     return {
         "sources": _registry.list_all(redact=True),
+        "member_views": member.views(),
         "capabilities": list(_registry.CAPABILITIES),
         "surfaces": list(_registry.SURFACES),
         "surface_requires": {k: list(v) for k, v in _registry.SURFACE_REQUIRES.items()},
         "prefix": _registry.PREFIX,
     }
+
+
+class WarehouseSwitch(BaseModel):
+    enabled: bool
+
+
+@router.get("/data-sources/warehouse")
+def warehouse_info(_u: str = Depends(require_user)) -> Dict[str, Any]:
+    """数据仓：开没开、本月复用了几次 / 省了多少点、各类数据存多久（services/warehouse）。"""
+    from app.services import warehouse
+    from app.services.warehouse import policy, store
+    return {"enabled": warehouse.enabled(), "stats": store.stats(),
+            "ttl": [{"source": src, "tool": policy.LABELS.get(tool, tool), "days": round(sec / policy.DAY, 2)}
+                    for src, tools in policy.TTL.items() for tool, sec in sorted(tools.items(), key=lambda x: x[1])]}
+
+
+@router.post("/data-sources/warehouse")
+def warehouse_switch(body: WarehouseSwitch, _u: str = Depends(require_user)) -> Dict[str, Any]:
+    from app.core import hub_settings
+    from app.services import warehouse
+    hub_settings.save({warehouse.SETTING: "1" if body.enabled else "0"})
+    return {"enabled": warehouse.enabled()}
+
+
+@router.delete("/data-sources/warehouse")
+def warehouse_clear(_u: str = Depends(require_user)) -> Dict[str, Any]:
+    from app.services.warehouse import store
+    return {"cleared": store.clear()}
 
 
 @router.get("/data-sources/configured")
@@ -132,3 +163,83 @@ def oauth_status(url: str, _u: str = Depends(require_user)) -> Dict[str, Any]:
 @router.post("/data-sources/oauth/logout")
 def oauth_logout(body: OAuthStartBody, _u: str = Depends(require_user)) -> Dict[str, Any]:
     return {"ok": _oauth.logout(body.url)}
+
+class MemberGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    approved: StrictBool = False
+    node: str = Field("",max_length=80)
+    cap: StrictInt = Field(10,ge=1,le=40)
+    on_demand: StrictBool = False
+
+
+class ShopBridge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: StrictBool
+    endpoint: str = Field("", max_length=1024)
+    token: str = Field("", max_length=2048, repr=False)
+
+
+class Retention(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: dict[str,StrictInt]
+
+
+@router.get("/data-sources/gateway")
+def gateway_catalog():
+    return gateway.catalog()
+
+
+@router.post("/data-sources/gateway")
+def gateway_ttl(body: Retention):
+    return cache.update(body.days)
+
+
+@router.get("/data-sources/members")
+def member_sources():
+    return {**gateway.overview(), "downloads": downloads.available()}
+
+
+@router.get("/data-sources/warehouse-files/{kind}")
+def warehouse_download(kind: Literal["guide", "windows"]):
+    name, media, content = downloads.read(kind)
+    return Response(content, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="{name}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.post("/data-sources/members/{source}")
+def member_setup(source: str, body: MemberGrant, actor: str = Depends(require_user)):
+    member.configure(source, **body.model_dump(), actor=actor)
+    return gateway.overview()
+
+
+@router.post("/data-sources/shop-bridge")
+def shop_bridge(body: ShopBridge):
+    return store_item.configure(**body.model_dump())
+
+
+@router.get("/data/{capability}")
+async def gateway_get(capability:str, asin:str="", keyword:str="", site:str="US", source:str="auto",
+                      cache_only:bool=False, shop:str="", actor:str=Depends(require_user)):
+    # 读工具和预加载不能触发专用电脑。消耗会员额度必须由管理员在页面单独派发。
+    return await gateway.lookup(capability, asin=asin, keyword=keyword, site=site, source=source,
+                                cache_only=cache_only or source.strip().lower() in routing.WEB | routing.PRIVATE,
+                                actor=actor, shop=shop)
+
+
+class WebLookup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: Literal["web:sellersprite", "web:helium10", "web:lingxing", "rest:lingxing"]
+    site: str
+    asin: str = ""
+    keyword: str = ""
+    shop: str = ""
+    workbench: StrictBool = False
+
+
+@router.post("/data/{capability}")
+async def gateway_web(capability: str, body: WebLookup, actor: str = Depends(require_user)):
+    return await gateway.lookup(capability, **body.model_dump(), actor=actor)

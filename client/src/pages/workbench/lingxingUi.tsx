@@ -55,10 +55,12 @@ export function Chip({ on, label, warn }: { on: boolean; label: string; warn?: b
 }
 
 export const TICKET_STATUS_ZH: Record<string, string> = {
+  desktop_pending: "等待电脑", uncertain: "待核对", reconciled: "已核对", reverting: "回滚中",
   reviewing: "复核中", awaiting_human: "待确认", executed: "已执行", rolled_back: "已回滚",
   guardrail_blocked: "护栏拦截", review_rejected: "复核否决", rejected: "已驳回", failed: "失败", executing: "执行中",
 };
 const TICKET_STATUS_TONE: Record<string, "warn" | "good" | "info" | "bad" | "neutral"> = {
+  desktop_pending: "info", uncertain: "warn", reconciled: "good", reverting: "info",
   reviewing: "warn", awaiting_human: "warn", executing: "info", executed: "good", rolled_back: "info",
   guardrail_blocked: "bad", review_rejected: "bad", rejected: "neutral", failed: "bad",
 };

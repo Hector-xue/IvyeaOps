@@ -16,7 +16,7 @@ import {
 } from "../../api/market";
 import { MarkdownReport } from "../../lib/reportFormat";
 import { MARKETPLACES } from "../../lib/marketplaces";
-import { getDataSource, setDataSource, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
+import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, workbenchCard, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
 import { useAllSources } from "../../components/CrossCheck";
@@ -97,9 +97,9 @@ export default function Market() {
   // 数据源下拉第一项「全部已接的」（ADR-0072）：第一家能用的出报告，其余已接的一起核对核心数字；选某一家 = 只用它
   const all = useAllSources("market", mode);
   const sourceList = useDataSources();
-  const firstReady = sourceList.map((s) => dataSourceMeta(s.id, "market")).find((m) => m.ready)?.id;
+  const firstReady = sourceList.map((s) => dataSourceMeta(s.id, "market")).find((m) => m.ready && !m.id.startsWith("web:"))?.id;
   const allChoice = allSourcesChoice(dataSourceMeta(firstReady ?? pickedSource, "market").name, all.usable.length);
-  const allOn = all.on && allChoice.ready && !!firstReady;
+  const allOn = !pickedSource.startsWith("web:") && all.on && allChoice.ready && !!firstReady;
   const dataSource: DataSourceId = allOn && firstReady ? firstReady : pickedSource;
   const changeDataSource = (id: DataSourceId) => { setDataSource(id); setDataSourceState(id); all.setOn(false); };
   const dsReady = dataSourceMeta(dataSource, "market").ready;
@@ -222,6 +222,13 @@ export default function Market() {
     setCross(null);
 
     try {
+      if (dataSource.startsWith("web:")) {
+        const step = dataSourceMeta(dataSource).onDemand ? "正在查本机数据仓，缺数据时等待已授权的电脑" : "正在读本机数据仓";
+        setProgress({ step, done: 0, total: 1 });
+        const card = await workbenchCard(dataSource, mode, query, marketplace, {signal: ctrl.signal});
+        if (ctrl.signal.aborted) return;
+        if (card) setWarnings([`${card.cached ? "复用数据仓" : card.coalesced ? "合并查询" : "已查询并入库"} · ${card.source_name} · ${new Date(card.fetched_at).toLocaleString()}`]);
+      }
       await streamResearch(
         { mode, query: query.trim(), marketplace, data_source: dataSource, cross_sources: crossSources, agent },
         (evt: SseEvent) => {
@@ -401,8 +408,11 @@ export default function Market() {
     setMarketplace(entry.marketplace);
     setProvider(entry.provider);
     const loadedSource = (entry.data_source || "sorftime") as DataSourceId;
-    setDataSource(loadedSource);
-    setDataSourceState(loadedSource);
+    // 查看旧报告不应把已经指定的网页来源改回当时使用的接口。
+    if (!getDataSource().startsWith("web:")) {
+      setDataSource(loadedSource);
+      setDataSourceState(loadedSource);
+    }
     setActualDataSource(loadedSource);
     setActualSourceLabel(dataSourceMeta(loadedSource, "market").name);
     setElapsedS(entry.elapsedS);
@@ -459,6 +469,7 @@ export default function Market() {
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   const isRunning = phase === "collecting" || phase === "synthesizing";
+  useWebsiteChoice(setDataSourceState, isRunning || jobRunning);
   // 没打开报告、没在生成：历史直接摆在表单下面（ReportHistory）
   const idle = !jobId && !report && !isRunning;
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace)!;
@@ -480,7 +491,10 @@ export default function Market() {
           ]} />
           <div className="mkx-src">
             <DataSourcePicker value={pickedSource} onChange={changeDataSource} disabled={isRunning} surface="market"
-                              all={{ on: allOn, choice: allChoice, onPick: () => all.setOn(true) }} />
+                              all={{ on: allOn, choice: allChoice, onPick: () => {
+                                if (firstReady && pickedSource.startsWith("web:")) changeDataSource(firstReady);
+                                all.setOn(true);
+                              } }} />
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
             <MarketplacePicker value={marketplace} onChange={setMarketplace} options={MARKETPLACES} />
           </div>
@@ -516,6 +530,9 @@ export default function Market() {
             ))}
             
           </div>
+        )}
+        {dsReady && dataSource.startsWith("web:") && (
+          <Notice>{dataSourceMeta(dataSource).note}。仅提供单项数据，无法推算完整大盘。生成报告会使用所选 AI 的额度。</Notice>
         )}
         {!dsReady && (
           <Notice tone="warn">数据源「{dataSourceMeta(dataSource, "market").name}」当前不可用于市场调研：{dataSourceMeta(dataSource, "market").note || "请切换数据源"}。</Notice>

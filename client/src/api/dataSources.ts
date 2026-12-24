@@ -1,6 +1,6 @@
 import { api } from "./client";
 
-// 自定义 MCP 数据源的增删改 / 探测 / 试跑。
+// 自定义数据源（MCP / REST）的增删改 / 探测 / 试跑，以及数据仓。
 // 内置三家（Sorftime / 卖家精灵 / SIF）不走这里，它们的 key 仍在 settings.ts。
 
 export type AuthMode = "auto" | "none" | "query" | "header" | "bearer" | "oauth";
@@ -20,7 +20,8 @@ export type CustomDataSource = {
   id: string;
   name: string;
   enabled: boolean;
-  transport: "http" | "sse";
+  /** http / sse = MCP；rest = 普通 HTTP+JSON 接口（含自建数据网关），能力里的「工具」写成请求行 GET /路径 */
+  transport: "http" | "sse" | "rest";
   url: string;
   auth: { mode: AuthMode; name: string; value: string; value_set?: boolean };
   headers: Record<string, string>;
@@ -50,6 +51,7 @@ export type TestResult = {
 
 export async function listDataSources(): Promise<{
   sources: CustomDataSource[];
+  member_views?: {id:string;name:string;on_demand?:boolean}[];
   capabilities: string[];
   surfaces: string[];
   surface_requires: Record<string, string[]>;
@@ -166,3 +168,59 @@ export const SOURCE_PRESETS: {
     note: "Helium 10 官方 MCP。用 Helium 10 账号登录授权，不需要密钥；需要 Diamond 及以上套餐。登录后点「自动配置」，按它实际提供的工具对接。",
   },
 ];
+
+
+// ── 数据仓（services/warehouse）：有效期内同样的查询复用已取的数据、不再扣点 ──────────
+export interface WarehouseStat { source: string; hits: number; fetches: number; saved: number; entries: number; bytes: number }
+export interface WarehouseInfo { enabled: boolean; stats: WarehouseStat[]; ttl: { source: string; tool: string; days: number }[] }
+
+export async function warehouseInfo(): Promise<WarehouseInfo> {
+  return (await api.get("/data-sources/warehouse")).data;
+}
+
+export async function warehouseSwitch(enabled: boolean): Promise<boolean> {
+  return (await api.post("/data-sources/warehouse", { enabled })).data.enabled;
+}
+
+export async function warehouseClear(): Promise<number> {
+  return (await api.delete("/data-sources/warehouse")).data.cleared;
+}
+
+export type GatewayCatalog = {
+  capabilities: {key: string; label: string; kind: "asin" | "keyword"; definition: string; days: number}[];
+  sources: {id: string; name: string; capabilities: string[]}[];
+  enabled: boolean;
+  recent: StoredQuery[];
+};
+export type StoredQuery = {
+  source: string; name: string; capability: string; query: string; shop: string; site: string;
+  fetched_at: string; fresh: boolean;
+};
+export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
+export type MemberSource = {
+  source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
+  today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
+  on_demand: boolean;
+};
+export type WarehouseFiles = Partial<Record<"guide" | "windows", {bytes:number; sha256:string}>>;
+export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]; bridge:ShopBridge; downloads?:WarehouseFiles};
+export type GatewayResult = {
+  source: string; source_name: string; site: string; query: string; capability: string; channel: string;
+  definition: string; fetched_at: string; ttl_days: number; cached: boolean; coalesced: boolean;
+  warnings: string[]; data: unknown; persisted: boolean;
+};
+export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
+export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
+export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
+export const setupBridge = async (body:{enabled:boolean; endpoint?:string; token?:string}):Promise<ShopBridge> =>
+  (await api.post("/data-sources/shop-bridge",body)).data;
+export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number;on_demand:boolean}):Promise<MemberState> =>
+  (await api.post("/data-sources/members/" + encodeURIComponent(source),body)).data;
+export async function lookupData(name: string, params: Record<string,string|boolean>, signal?: AbortSignal): Promise<GatewayResult> {
+  const path = "/data/" + encodeURIComponent(name);
+  const { cache_only, ...query } = params;
+  if (!cache_only && (String(query.source).startsWith("web:") || query.source==="rest:lingxing")) {
+    return (await api.post(path, query, { timeout: 120000, signal })).data;
+  }
+  return (await api.get(path, { params, timeout: 120000, signal })).data;
+}

@@ -148,6 +148,18 @@ def test_home_session_one_per_person_and_bot():
         home.open_home("ivyea", OWNER, [{**_rs()[1], "ready": False, "problem": "没登录"}])
 
 
+def test_employee_homes_are_distinct_with_shared_engine_and_respect_disabled_state():
+    rows = [{**_rs()[1], "id": "p-" + name, "label": name} for name in ("scout", "ads")]
+    scout = home.open_home("p-scout", OWNER, rows)
+    ads = home.open_home("p-ads", OWNER, rows)
+    assert scout["session_id"] != ads["session_id"]
+    assert home.open_home("p-scout", OWNER, rows)["session_id"] == scout["session_id"]
+    rows[0]["enabled"] = False
+    with pytest.raises(home.HomeError, match="已停用"):
+        home.open_home("p-scout", OWNER, rows)
+    assert home.open_home("p-ads", OWNER, rows)["session_id"] == ads["session_id"]
+
+
 def test_home_extension_adds_memory_and_strips_block():
     home.register()
     memory.add(OWNER, "ivyea", ["他只看美国站"])

@@ -412,3 +412,56 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-node.st-done::before{background:var(--x-good)}
 .bw-node.st-needs_you::before{background:var(--x-warn)}
 .bw-node.st-failed::before{background:var(--x-bad)}
+
+/* 数字员工：常用操作留在卡片上，聊天复用任务台的输入、审批和历史。 */
+.bw-staff .bw-staff-head { gap: 8px; }
+.bw-staff-tools { display: flex; gap: 8px; margin-left: auto; }
+.bw-staff .bw-staff-head .bw-staff-check { margin-left: 0; }
+.bw-staff-role .bw-staff-name { gap: 6px 8px; }
+.bw-staff-name h4 { min-width: 0; font-size: 15px; }
+.bw-staff-name small { margin-left: auto; }
+.bw-staff-name .bw-staff-chat { min-width: 78px; max-width: 57%; flex: none; gap: 6px; padding-inline: 13px; }
+.bw-staff .bw-staff-chat:focus-visible, .bw-staff-expand:focus-visible { outline: 2px solid var(--x-brand); outline-offset: 2px; }
+@container (max-width: 510px) {
+  .bw-staff .cmx-row.bw-staff-head .bw-staff-check { margin-left: auto; }
+  .bw-staff .bw-staff-grid { gap: 8px; }
+  .bw-staff .bw-staff-role { padding: 6px 12px 8px; }
+  .bw-staff .bw-staff-role > p { margin: 1px 0 3px; }
+  .bw-staff-name small { order: 1; margin-left: 4px; }
+  .bw-staff-tools { order: 1; width: 100%; }
+  .bw-staff-tools button { flex: 1; }
+  .bw-staff-name .bw-staff-chat { min-width: 88px; }
+}
+@media (pointer: coarse), (max-width: 720px) {
+  .bw-staff .bw-staff-head button, .bw-staff .bw-staff-name .bw-staff-chat { --dsx-btn-min-height: 44px; min-height: var(--dsx-btn-min-height); }
+}
+
+.app-dialog:has(.bw-staff-conversation) { height: min(86dvh,760px); max-height: 100%; }
+.app-dialog:has(.bw-staff-conversation) .app-dialog-title { min-width: 0; margin-right: auto; overflow-wrap: anywhere; font-size: 17px; }
+.app-dialog:has(.bw-staff-conversation) .app-dialog-close { margin: 0; width: 44px; height: 44px; }
+.app-dialog:has(.bw-staff-conversation) .app-dialog-head { padding: 6px 12px 6px 18px; }
+.app-dialog:has(.bw-staff-conversation) .app-dialog-icon { color: var(--x-brand); }
+.bw-staff-expand {
+  margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 44px;
+  color: var(--x-ink-2); font-size: 13px; text-decoration: none;
+}
+.bw-staff-expand:hover { color: var(--x-ink); text-decoration: underline; }
+.bw-staff-conversation { flex: 1; display: flex; min-height: 0; min-width: 0; background: var(--x-canvas); }
+.bw-staff-conversation .cc-page { flex: 1; height: 100%; min-height: 0; min-width: 0; }
+.bw-staff-conversation .cc-hero { padding: 18px; justify-content: safe center; }
+.bw-staff-conversation .cc-hero-title { font-size: 21px; }
+.bw-staff-conversation .cc-user-col { max-width: min(90%,640px); }
+.bw-staff-wait { margin: auto; padding: 18px; color: var(--x-ink-2); text-align: center; }
+@media (max-width: 720px), (max-height: 480px) {
+  .app-dialog-backdrop:has(.bw-staff-conversation) { padding: 0; }
+  .app-dialog:has(.bw-staff-conversation) { height: 100%; border-radius: 0; }
+  .app-dialog:has(.bw-staff-conversation) .app-dialog-head { gap: 6px; padding: max(4px,env(safe-area-inset-top)) 6px 4px 12px; }
+  .bw-staff-conversation { padding-bottom: env(safe-area-inset-bottom); }
+  .bw-staff-conversation .cc-thread { padding: 12px 12px 4px; }
+  .bw-staff-conversation .cc-dock { padding: 10px 12px; }
+  .bw-staff-conversation .cc-hero { padding: 18px 12px; }
+  .bw-staff-conversation .cc-hero-title { font-size: 18px; }
+}
+@media (max-width: 360px) {
+  .app-dialog:has(.bw-staff-conversation) .app-dialog-icon { display: none; }
+}

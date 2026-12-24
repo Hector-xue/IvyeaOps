@@ -41,7 +41,9 @@ def _clean():
 
 
 def _solo(monkeypatch):
-    monkeypatch.setattr(roster, "build", lambda fresh=False: [dict(b) for b in SOLO])
+    # 仅一家能执行。另一家只有文字验收能力，不参与派活或抢占执行位置。
+    seats = [*SOLO, dict(ROSTER[2], caps={"text": True, "tools": False})]
+    monkeypatch.setattr(roster, "build", lambda fresh=False: [dict(b) for b in seats])
 
 
 # ── 1. 跨工作单抢同一家 ──────────────────────────────────────────────────────
@@ -65,6 +67,7 @@ def test_second_mission_waits_for_busy_engine_instead_of_parking(fake, monkeypat
         return await _until(b["id"], lambda x: x["status"] == "done", timeout=15)
     m = asyncio.run(go())
     assert m["cards"][0]["status"] == "done"
+    assert m["cards"][0]["reviews"][0]["independent"] and len(fake.agent_calls) == 2
 
 
 def test_waiting_note_is_written_once(fake, monkeypatch):

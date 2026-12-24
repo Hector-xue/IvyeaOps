@@ -118,9 +118,16 @@ def test_limit_waits_then_resumes(fake, monkeypatch):
         assert "自动接着做" in need["text"]
         assert await resume.sweep(time.time()) == 0                        # 还没到点
         assert await resume.sweep(reset + waits.GRACE_S + 1) == 1
+        waiting = await _until(mid, lambda x: x["status"] == "needs_you" and
+                               (x["cards"][0].get("needs") or {}).get("kind") == "review")
+        assert waiting["cards"][0]["reviews"][-1]["advisory"]
+        # 重置后补上另一家，重新验收已有结果，不得重做。
+        solo.append(dict(ROSTER[2]))
+        await service.reply(mid, waiting["cards"][0]["id"], "", "retry", OWNER)
         return await _until(mid, lambda x: x["status"] == "done")
     m = asyncio.run(go())
     assert calls["n"] == 2 and m["cards"][0]["status"] == "done"
+    assert m["cards"][0]["reviews"][-1]["independent"]
     assert any("额度重置了" in e["text"] for e in store.events(m["id"]))
 
 

@@ -6,9 +6,10 @@ import {
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, InfoTip } from "../../../components/ds";
 import AsinTable, { type AsinState } from "./AsinTable";
-import { dataSourceMeta, type DataSourceId } from "../../../lib/dataSource";
+import { dataSourceMeta, workbenchCard, type DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
+import { useAutoRecord } from "./useAutoRecord";
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 
@@ -36,9 +37,11 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   const [refreshing, setRefreshing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const notify = useToast();
+  const autoRecord = useAutoRecord();
 
   // 自定义源也要写对名字（以前只认两家，其它一律写成 Sorftime）
   const sourceName = dataSourceMeta(dataSource).name;
+  const web = dataSource.startsWith("web:");
 
   // Cache-first load: source-isolated snapshots, no provider call.
   const loadCache = async () => {
@@ -65,9 +68,15 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   useEffect(() => { loadCache(); /* eslint-disable-next-line */ }, [kind, marketplace, dataSource]);
 
   // Live pulse one ASIN (spends quota) — explicit user action only.
-  const fetchOne = async (asin: string) => {
+  const fetchOne = async (asin: string, batch = false) => {
     setStates(p => ({ ...p, [asin]: { kind: "loading" } }));
     try {
+      const card = await workbenchCard(dataSource, "asin", asin, marketplace, {batch});
+      if (card) {
+        setStates(p => ({ ...p, [asin]: { kind: "ok", pulse: card.data as AsinPulse, delta: {},
+          ts: Date.parse(card.fetched_at), cached: card.cached } }));
+        return;
+      }
       const res = await pulseAsin(asin, marketplace, dataSource);
       setStates(p => ({ ...p, [asin]: { kind: "ok", pulse: res.current, delta: res.delta, ts: Date.now(), cached: false } }));
     } catch (e: any) {
@@ -78,7 +87,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   const refreshAll = async () => {
     if (items.length === 0) return;
     setRefreshing(true);
-    await runPool(items, it => fetchOne(it.asin));
+    await runPool(items, it => fetchOne(it.asin, true));
     setRefreshing(false);
     onChanged?.();
   };
@@ -106,7 +115,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
 
   const placeholder = kind === "own" ? "添加自有 ASIN，回车" : "添加竞品 ASIN，回车";
   const emptyTitle = kind === "own" ? "自有 ASIN 健康监控" : "竞品 ASIN 监控";
-  const emptySub = kind === "own"
+  const emptySub = web ? dataSourceMeta(dataSource).note : kind === "own"
     ? "添加你自己的 listing，跟踪价格 / BSR / 评分 / 评论增速，与竞品并排观察"
     : "添加目标竞品 ASIN，自动拉取价格 / BSR / 估算月销 / 评分 / 评论 / 变体，并显示自上次的变动";
 
@@ -135,12 +144,20 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
               <span className="ads-asof">{items.length} 个</span>
             </div>
             <div className="dsx-toolbar-end">
-              <span className="ads-asof am-hint">打开页面看的是缓存，不耗配额<InfoTip>点「全部刷新」或卡片上的刷新才实时拉取：每个 ASIN 消耗 1 次 {sourceName} 调用。</InfoTip></span>
-              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : "全部刷新"}</Button>
+              {web ? <span className="ads-asof">{dataSourceMeta(dataSource).note}</span> : <span className="ads-asof am-hint">
+                {autoRecord === null ? "打开页面看的是缓存" : autoRecord ? "后台每天自动记一次" : "自动记录已关，只在手动刷新时拉"}
+                <InfoTip>
+                  打开页面只读缓存，不花调用；点「全部刷新」或卡片上的刷新才实时拉取，每个 ASIN 1 次 {sourceName} 调用。
+                  {autoRecord === false ? "后台每日自动记录已关，要打开在上方「异动」栏右边。"
+                    : "后台每天还会给每个 ASIN 自动记一笔（同样每个 1 次调用），不需要时在上方「异动」栏右边关掉。"}
+                </InfoTip>
+              </span>}
+              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : web ? "全部仅读库" : "全部刷新"}</Button>
             </div>
           </div>
           <section className="dsx-card amx-card">
             <AsinTable
+              warehouse={web}
               rows={items.map((it) => ({ id: it.id, asin: it.asin, label: it.label, state: states[it.asin] ?? { kind: "idle" } }))}
               marketplace={marketplace}
               onRefresh={(asin) => void fetchOne(asin)}

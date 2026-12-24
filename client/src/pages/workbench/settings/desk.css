@@ -1,0 +1,31 @@
+.dnx-panel { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; color: var(--x-ink); font-size: 14px; line-height: 1.6; scroll-margin-top: 90px; container-type: inline-size; }
+.dnx-panel :where(div, label, input, select, button, pre, code) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.dnx-panel small { display: block; color: var(--x-ink-2); font-size: 12px; font-weight: 400; }
+.dnx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dnx-row > svg { color: var(--x-brand); flex: none; }
+.dnx-grow { flex: 1 1 140px; }
+.dnx-panel .dnx-good { color: var(--x-good, var(--x-brand)); }
+.dnx-node, .dnx-item { border-top: 1px solid var(--x-line); padding-top: 10px; }
+.dnx-play, .dnx-box, .dnx-confirm { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; padding: 14px; border: 1px solid var(--x-line); border-radius: var(--x-r-ctl); background: var(--x-card); }
+.dnx-play { margin-top: 8px; font-size: 13px; }
+.dnx-play p, .dnx-play ol { margin: 0; }
+.dnx-play ol { padding-left: 20px; }
+.dnx-play li + li { margin-top: 6px; }
+.dnx-play code, .dnx-play pre { display: block; white-space: pre-wrap; padding: 9px; background: var(--x-brand-soft); font-size: 12px; border-radius: var(--x-r-ctl); max-height: 18rem; overflow: auto; margin: 0; }
+.dnx-confirm { border-color: var(--x-brand); background: var(--x-brand-soft); }
+.dnx-confirm svg { display: inline; vertical-align: middle; }
+.dnx-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.dnx-fields label { display: grid; gap: 4px; color: var(--x-ink-2); font-size: 13px; }
+.dnx-fields .dsx-input, .dnx-box > input { width: 100%; }
+.dnx-error { color: var(--x-bad); }
+.dnx-link { color: var(--x-ink); text-align: left; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+.dnx-link:hover, .dnx-link[aria-expanded="true"] { color: var(--x-brand); }
+@container (max-width: 460px) {
+  .dnx-fields { grid-template-columns: minmax(0,1fr); }
+  .dnx-box, .dnx-confirm, .dnx-play { padding: 10px; }
+  .dnx-item .dnx-link { flex-basis: 100%; }
+}
+.dnx-readback { display: grid; gap: 5px; margin: 0; }
+.dnx-readback > div { display: grid; grid-template-columns: minmax(0, 30%) minmax(0,1fr); gap: 10px; }
+.dnx-readback dt { color: var(--x-ink-2); }
+.dnx-readback dd { margin: 0; font-weight: 600; white-space: pre-wrap; }

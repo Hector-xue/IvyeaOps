@@ -1,0 +1,98 @@
+.cmx { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); color: var(--x-ink); font-size: 14px; line-height: 1.55; container-type: inline-size; }
+.cmx :where(section,div,fieldset,label,input,textarea,select,button,code,details,dl,dt,dd,p,summary) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; box-sizing: border-box; }
+.cmx :is(h3,h4,p,dl,dd,pre,fieldset) { margin: 0; }
+.cmx h3 { font-size: 16px; font-weight: 650; }
+.cmx h4 { font-size: 14px; }
+.cmx-box, .cmx-approve { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; padding: 18px; border-radius: var(--x-r-card); border: 1px solid var(--x-line); background: var(--x-card); box-shadow: var(--x-shadow); scroll-margin-top: 86px; }
+.cmx-approve { background: var(--x-brand-soft); border-color: color-mix(in srgb,var(--x-brand) 35%,var(--x-line)); box-shadow: none; padding: 14px; }
+.cmx-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.cmx-row .cmx-refresh { margin-left: auto; }
+.cmx-row > svg, .cmx-link { color: var(--x-brand); flex: none; }
+.cmx-link { text-underline-offset: 3px; }
+.cmx-sub, .cmx small, .cmx dt { font-size: 13px; color: var(--x-ink-2); }
+.cmx-tag { display: inline-flex; align-items: center; gap: 6px; background: var(--x-brand-soft); color: var(--x-brand); border-radius: var(--x-r-ctl); font-size: 13px; font-weight: 600; padding: 4px 10px; }
+.cmx-grid, .cmx-diff { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 16px; }
+.cmx .cmx-full { grid-column: 1/-1; }
+.cmx label { display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 5px; font-weight: 500; font-size: 13px; color: var(--x-ink-2); }
+.cmx input:not([type=checkbox]), .cmx textarea, .cmx select { width: 100%; padding: 8px 10px; color: var(--x-ink); background: var(--x-card); border: 1px solid var(--x-line-2); border-radius: var(--x-r-ctl); font: 400 14px/1.45 var(--font); }
+.cmx :is(input,textarea,select):focus { outline: 2px solid var(--x-brand); outline-offset: 1px; }
+.cmx textarea { resize: vertical; }
+.cmx input[type=checkbox] { accent-color: var(--x-brand); flex: none; width: 16px; height: 16px; margin: 0; }
+.cmx label.cmx-checkbox { display: flex; align-items: flex-start; gap: 8px; color: var(--x-ink); padding-block: 4px; cursor: pointer; }
+.cmx-checkbox input { margin-top: 2px; }
+.cmx .cmx-grow { flex: 1 1 175px; }
+.cmx .dsx-btn { white-space: normal; min-height: 36px; height: auto; }
+.cmx .cmx-submit { align-self: end; }
+.cmx .cmx-warn, .cmx-error { display: block; color: var(--x-bad); margin: 0; font-size: 14px; }
+.cmx ul { padding-left: 18px; }
+.cmx summary { cursor: pointer; font-weight: 550; color: var(--x-ink-2); padding-block: 4px; }
+.cmx details[open] summary { margin-bottom: 8px; }
+.cmx pre, .cmx-diff { background: var(--x-wash); border-radius: var(--x-r-ctl); padding: 10px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmx pre { max-height: 340px; overflow: auto; }
+.cmx-diff span { display: block; color: var(--x-ink-2); font-size: 12px; margin-bottom: 4px; }
+.cmx-kv { display: grid; gap: 8px; }
+.cmx-kv > div { display: grid; grid-template-columns: minmax(0,30%) minmax(0,1fr); gap: 10px; align-items: baseline; border-top: 1px solid var(--x-line); padding-top: 8px; }
+.cmx-images { display: flex; flex-wrap: wrap; gap: 12px; }
+.cmx-images label { display: grid; width: 106px; cursor: pointer; }
+.cmx-images img { width: 100%; aspect-ratio: 1; object-fit: contain; border: 1px solid var(--x-line); border-radius: var(--x-r-ctl); }
+.cmx-images :checked + img { outline: 2px solid var(--x-brand); }
+.cmx-images :disabled + img { opacity: .55; }
+.cmx-results { display: grid; max-height: 260px; overflow: auto; gap: 8px; }
+.cmx-box fieldset { border: 0; padding: 0; display: grid; gap: 12px; }
+.cmx fieldset:disabled { opacity: .75; }
+.cmx .cmx-row > a { flex-shrink: 1; }
+@container (max-width: 530px) {
+  .cmx-grid, .cmx-diff { grid-template-columns: minmax(0,1fr); }
+  .cmx-box { padding: 12px; gap: 12px; }
+  .cmx .cmx-approve { padding: 10px; }
+  .cmx .cmx-row .cmx-refresh { margin-left: 0; }
+  .cmx .cmx-submit { width: 100%; }
+  .cmx-kv > div { grid-template-columns: minmax(0,1fr); gap: 3px; }
+}
+.lsx .lsx-steps.lsx-publish { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.lsx .lsx-publish .lsx-step { padding-inline: 8px; gap: 7px; min-width: 0; }
+.lsx .lsx-publish .lsx-step-label { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 1140px) {
+  .lsx .lsx-publish .lsx-step { flex-direction: column; text-align: center; padding-inline: 2px; }
+  .lsx .lsx-publish .lsx-step-label { font-size: 12px; }
+  .lsx .lsx-publish .lsx-step-state { font-size: 11px; }
+}
+@media (max-width: 590px) {
+  .lsx .lsx-steps.lsx-publish { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .lsx .lsx-publish .lsx-step { flex-direction: row; gap: 6px; text-align: start; padding: 6px; }
+  .lsx .lsx-publish .lsx-step:last-child { grid-column: 1/-1; }
+}
+/* 旧版工作台在小屏给所有控件统一加了 padding，固定高度的下拉框会裁掉一半文字。 */
+:root .content .cmx :is(select,input:not([type=checkbox])) { min-height: 40px; height: auto; padding-block: 4px !important; line-height: 1.45; }
+:root .content .cmx input[type=checkbox] { padding: 0 !important; }
+@media (max-width: 900px) {
+  .lsx .lst-layout .listing-main { width: 100%; }
+}
+
+.cmx-launch .cmx-anchor { scroll-margin-top: 90px; }
+.cmx-launch .cmx-anchor:empty { display: none; }
+.cmx-nav button[aria-pressed=true] { background: var(--x-brand-soft); color: var(--x-brand); border-color: var(--x-brand); }
+.cmx-split-bar, .cmx-campaigns, .cmx-figures { display: flex; gap: 8px; }
+.cmx-split-bar { gap: 3px; }
+.cmx-split-bar span { background: var(--x-brand); border-radius: 3px; height: 7px; }
+.cmx-split-bar :nth-child(2) { opacity: .78; }
+.cmx-split-bar :nth-child(3) { opacity: .59; }
+.cmx-split-bar :last-child { opacity: .38; }
+.cmx-campaign, .cmx-rule, .cmx-figures > div { display: grid; gap: 6px; flex: 1; padding: 13px; border-radius: var(--x-r-ctl);
+  background: var(--x-wash); color: var(--x-ink); border: 1px solid var(--x-line); min-width: 0; overflow-wrap: anywhere; }
+.cmx-campaign { font: inherit; text-align: left; cursor: pointer; }
+.cmx-campaign:hover, .cmx-campaign[aria-pressed=true] { border-color: var(--x-brand); background: var(--x-brand-soft); }
+.cmx-campaign strong, .cmx-figures strong { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.cmx-campaign span:last-child { display: flex; gap: 4px; align-items: center; color: var(--x-brand); font-size: 13px; }
+.cmx-rule .cmx-checkbox { align-items: center; align-self: end; }
+@container (min-width: 860px) {
+  .cmx-ad-fields { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .cmx-ad-fields label:nth-child(3) { grid-column: span 2; }
+}
+@container (max-width: 690px) {
+  .cmx-campaigns, .cmx-figures { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .cmx-figures > div:last-child { grid-column: 1/-1; }
+  .cmx-campaign, .cmx-figures > div { padding: 10px; font-size: 13px; }
+  .cmx-campaign strong, .cmx-figures strong { font-size: 17px; }
+  .cmx-nav { gap: 12px; }
+}

@@ -205,7 +205,7 @@ html[data-family="ivy"] .content :is(h2, h3):not(.dsx-title):not(#rf) { letter-s
 html[data-family="ivy"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn, .tbtn, .cp-btn, .cs-btn, .lst-btn, .market-btn, .mk-btn, .hs-save-btn, .hs-test-btn,
   .hs-refresh-btn, .hs-autodetect-btn, .ap-btn, .sl-btn, .drawer-btn, .market-history-btn, .fm-btn, .ds-btn, .cds-btn,
   .hs-model-btn, .xc-btn, .market-btn-copy, .market-btn-dl, .rf-btn):not(#rf):not(#rf2) {
-  height: 32px !important; min-height: 32px !important; padding: 0 14px !important;
+  height: 32px !important; min-height: var(--dsx-btn-min-height, 32px) !important; padding: 0 14px !important;
   display: inline-flex !important; align-items: center; justify-content: center; gap: 6px;
   border-radius: 8px !important;
   border: 1px solid var(--rf-line-2) !important;
@@ -277,7 +277,7 @@ html[data-family="ivy"] :is(.app-dialog, .confirm-card, .rf-dialog) :is(.dsx-btn
 
 /* 小号 */
 html[data-family="ivy"] :is(.content:not(.content-terminal), .app-dialog, .confirm-card, .rf-scope) :is(.dsx-btn.sm, .cp-btn.tiny, .ds-btn.sm, .rf-btn.sm):not(#rf):not(#rf2) {
-  height: 28px !important; min-height: 28px !important; padding: 0 10px !important; font-size: 13px !important; border-radius: 6px !important; gap: 5px;
+  height: 28px !important; min-height: var(--dsx-btn-min-height, 28px) !important; padding: 0 10px !important; font-size: 13px !important; border-radius: 6px !important; gap: 5px;
 }
 /* 链接按钮 */
 html[data-family="ivy"] .content :is(.ov-link-btn, .ds-link, .rf-link, .dsx-link):not(#rf) {

@@ -25,6 +25,7 @@ const Market = lazyRetry(() => import("./pages/workbench/Market"));
 const Playbook = lazyRetry(() => import("./pages/workbench/Playbook"));
 const KeywordStrategy = lazyRetry(() => import("./pages/workbench/KeywordStrategy"));
 const HubSettings = lazyRetry(() => import("./pages/workbench/HubSettings"));
+const WarehousePage = lazyRetry(() => import("./pages/workbench/WarehousePage"));
 const Users = lazyRetry(() => import("./pages/workbench/Users"));
 const ImageTranslate = lazyRetry(() => import("./pages/workbench/ImageTranslate"));
 const LingXingRedirect = lazyRetry(() => import("./pages/workbench/LingXingRedirect"));
@@ -244,6 +245,7 @@ export default function App() {
             <Route path="schedules" element={<SchedulesRedirect />} />
             <Route path="dashboard" element={<Home />} />
             <Route path="store" element={<Store />} />
+            <Route path="warehouse" element={<WarehousePage />} />
             <Route path="asin/:asin" element={<AsinDetail />} />
             <Route path="inbox" element={<Inbox />} />
             <Route path="bi" element={<BiPage />} />

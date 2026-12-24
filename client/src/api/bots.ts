@@ -57,7 +57,7 @@ export type MissionStatus = "planning" | "draft" | "running" | "paused" | "needs
 
 export type CardOutput = { name: string; rel: string; kind: string; size: number; mtime: number };
 export type CardReview = {
-  pass: boolean; reason: string; fix: string; by: string; at: number;
+  pass: boolean; advisory?: boolean; independent?: boolean; reason: string; fix: string; by: string; at: number;
   /** 同一个引擎换角色复查时的说明（不是另一家独立验收） */
   note?: string;
   checks: { criterion: string; ok: boolean; why: string }[];
@@ -95,6 +95,9 @@ export type CardGit = {
 export type Attachment = { name: string; kind: "video" | "doc"; text?: string; video?: string };
 
 export type MissionCard = {
+  step?: import("./digital").Phase;
+  employee?: import("./digital").EmployeeKey;
+  goal_mode?: boolean;
   id: string;
   title: string;
   goal: string;
@@ -139,6 +142,7 @@ export type MissionCard = {
 export type Progress = Record<CardStatus, number> & { total: number };
 
 export type MissionSummary = {
+  workflow?: string;
   id: string; title: string; status: MissionStatus; goal: string; progress: Progress;
   needs: number; created_at: number; updated_at: number; error: string; owner: string;
   /** 在跑的第一张卡做到哪一步（没在跑 = 空） */
@@ -150,6 +154,7 @@ export type MissionSummary = {
 };
 
 export type Mission = {
+  workflow?: import("./digital").Workflow;
   id: string;
   title: string;
   goal: string;
@@ -235,7 +240,7 @@ export async function listMissions() {
 
 export async function createMission(goal: string, autoStart: boolean,
                                     extra: { attachments?: Attachment[]; workspace?: string; confirm_prompts?: boolean;
-                                             from_session?: string } = {}) {
+                                             from_session?: string; from_console?: boolean } = {}) {
   const { data } = await api.post<Mission>("/bots/missions", { goal, auto_start: autoStart, ...extra });
   return data;
 }
