@@ -1,6 +1,8 @@
 # IvyeaOps 可重复质量检查
 
-从 [审计总结](AUDIT_SUMMARY.md) 进入，查看 [发布判定](RELEASE_READINESS.md)、[缺陷与复现](BUG_REPORT.md)、[修复顺序](FIX_PLAN.md)、[功能清单](FUNCTION_INVENTORY.md)、[测试矩阵](TEST_MATRIX.md) 和 [剩余工作](RESUME.md)。
+第二阶段从 [接续记录](HANDOFF.md) 进入。核对[远端检查](REMOTE_CI_VERIFICATION.md)、[门禁实测](QUALITY_GATE_REPORT.md)、[根因复核](ROOT_CAUSE_REVIEW.md)和[逐项待验收清单](COVERAGE_GAP_PLAN.md)。当前禁止发布。
+
+首轮从 [审计总结](AUDIT_SUMMARY.md) 进入，查看 [发布判定](RELEASE_READINESS.md)、[缺陷与复现](BUG_REPORT.md)、[修复顺序](FIX_PLAN.md)、[功能清单](FUNCTION_INVENTORY.md)、[测试矩阵](TEST_MATRIX.md) 和 [剩余工作](RESUME.md)。
 
 专项报告覆盖 [数据](DATA_ACCURACY_REPORT.md)、[工具与模型](AGENT_TOOL_REPORT.md)、[业务](BUSINESS_FLOW_REPORT.md)、[UI](UI_UX_REPORT.md)、[安全](SECURITY_REPORT.md)、[性能](PERFORMANCE_REPORT.md)、[回归](REGRESSION_REPORT.md) 与 [门禁验证](QA_SYSTEM.md)。
 

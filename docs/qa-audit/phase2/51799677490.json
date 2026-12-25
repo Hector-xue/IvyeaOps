@@ -1,0 +1,314 @@
+{
+  "id": 51799677490,
+  "name": "CI",
+  "event": "pull_request",
+  "head_sha": "e415def5772882d7bf985bf9963f2c9ae0a97c4e",
+  "conclusion": "failure",
+  "created_at": "2026-12-25T14:27:56Z",
+  "run_attempt": 1,
+  "jobs": [
+    {
+      "name": "server tests · app/tests (ubuntu · py3.12)",
+      "id": 160139740521,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:02Z",
+      "completed_at": "2026-12-25T14:31:13Z",
+      "steps": {
+        "success": 11
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "跨平台迁移 (Linux 导出 → Windows 还原)",
+      "id": 160139740808,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:03Z",
+      "completed_at": "2026-12-25T14:28:38Z",
+      "steps": {
+        "success": 9
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "server tests (macos-latest · py3.12)",
+      "id": 160139740815,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:27:59Z",
+      "completed_at": "2026-12-25T14:33:18Z",
+      "steps": {
+        "success": 12
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "server tests (ubuntu-22.04 · py3.9)",
+      "id": 160139740874,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:03Z",
+      "completed_at": "2026-12-25T14:30:57Z",
+      "steps": {
+        "success": 12
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "ruff (后端 lint 门禁)",
+      "id": 160139740884,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:04Z",
+      "completed_at": "2026-12-25T14:28:11Z",
+      "steps": {
+        "success": 5
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "server tests (ubuntu-latest · py3.12)",
+      "id": 160139740899,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:02Z",
+      "completed_at": "2026-12-25T14:30:25Z",
+      "steps": {
+        "success": 12
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "server tests (windows-latest · py3.9)",
+      "id": 160139740980,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:27:58Z",
+      "completed_at": "2026-12-25T14:41:52Z",
+      "steps": {
+        "success": 12
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "PowerShell 脚本语法门禁",
+      "id": 160139741018,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:00Z",
+      "completed_at": "2026-12-25T14:28:13Z",
+      "steps": {
+        "success": 5
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "server tests (windows-latest · py3.12)",
+      "id": 160139741059,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:27:58Z",
+      "completed_at": "2026-12-25T14:41:00Z",
+      "steps": {
+        "success": 12
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "Frontend build and static checks",
+      "id": 160139741062,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:12Z",
+      "completed_at": "2026-12-25T14:29:25Z",
+      "steps": {
+        "success": 12
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "跨平台迁移 · Windows 还原",
+      "id": 160140002779,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:28:40Z",
+      "completed_at": "2026-12-25T14:29:45Z",
+      "steps": {
+        "success": 9
+      },
+      "failed_steps": []
+    },
+    {
+      "name": "QA / browser",
+      "id": 160140297250,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:32Z",
+      "completed_at": "2026-12-25T14:44:35Z",
+      "steps": {
+        "success": 12,
+        "skipped": 5,
+        "failure": 1
+      },
+      "failed_steps": [
+        12
+      ]
+    },
+    {
+      "name": "QA / dependencies",
+      "id": 160140297264,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:51Z",
+      "completed_at": "2026-12-25T14:30:42Z",
+      "steps": {
+        "success": 10,
+        "skipped": 7,
+        "failure": 1
+      },
+      "failed_steps": [
+        12
+      ]
+    },
+    {
+      "name": "QA / tools",
+      "id": 160140297268,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:52Z",
+      "completed_at": "2026-12-25T14:33:47Z",
+      "steps": {
+        "success": 13,
+        "skipped": 4,
+        "failure": 1
+      },
+      "failed_steps": [
+        12
+      ]
+    },
+    {
+      "name": "QA / metrics",
+      "id": 160140297279,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:45Z",
+      "completed_at": "2026-12-25T14:30:38Z",
+      "steps": {
+        "success": 12,
+        "skipped": 5,
+        "failure": 1
+      },
+      "failed_steps": [
+        12
+      ]
+    },
+    {
+      "name": "QA / contracts",
+      "id": 160140297443,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:57Z",
+      "completed_at": "2026-12-25T14:31:28Z",
+      "steps": {
+        "success": 11,
+        "skipped": 6,
+        "failure": 1
+      },
+      "failed_steps": [
+        12
+      ]
+    },
+    {
+      "name": "client build + typecheck",
+      "id": 160146233780,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:44:42Z",
+      "completed_at": "2026-12-25T14:44:44Z",
+      "steps": {
+        "success": 2,
+        "failure": 1
+      },
+      "failed_steps": [
+        2
+      ]
+    }
+  ],
+  "counts": {
+    "FAILURE": 1,
+    "SUCCESS": 10
+  },
+  "pr": {
+    "autoMergeRequest": null,
+    "baseRefOid": "345be12e2f85661987f91dad1876d2e3b3e056a7",
+    "headRefOid": "e415def5772882d7bf985bf9963f2c9ae0a97c4e",
+    "isDraft": true,
+    "mergeStateStatus": "BLOCKED",
+    "mergeable": "MERGEABLE",
+    "number": 190,
+    "state": "OPEN"
+  },
+  "required": [
+    {
+      "bucket": "fail",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160146233780",
+      "name": "client build + typecheck",
+      "state": "FAILURE",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160140002779",
+      "name": "跨平台迁移 · Windows 还原",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740884",
+      "name": "ruff (后端 lint 门禁)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740808",
+      "name": "跨平台迁移 (Linux 导出 → Windows 还原)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740874",
+      "name": "server tests (ubuntu-22.04 · py3.9)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740521",
+      "name": "server tests · app/tests (ubuntu · py3.12)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740899",
+      "name": "server tests (ubuntu-latest · py3.12)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139741018",
+      "name": "PowerShell 脚本语法门禁",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740815",
+      "name": "server tests (macos-latest · py3.12)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139741059",
+      "name": "server tests (windows-latest · py3.12)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    },
+    {
+      "bucket": "pass",
+      "link": "https://github.com/Hector-xue/IvyeaOps/actions/runs/51799677490/job/160139740980",
+      "name": "server tests (windows-latest · py3.9)",
+      "state": "SUCCESS",
+      "workflow": "CI"
+    }
+  ]
+}

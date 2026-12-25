@@ -1,0 +1,1708 @@
+{
+  "python": "3.9.25",
+  "sqlite": "3.34.1",
+  "rounds": 3,
+  "stamp_ms": 1700000000000,
+  "runs": [
+    {
+      "revision": "v1.14.1",
+      "commit": "345be12e2f85661987f91dad1876d2e3b3e056a7",
+      "summary": {
+        "PASS": 24,
+        "FAIL": 18
+      },
+      "trials": [
+        {
+          "trial": 1,
+          "mode": "same_ms_serial",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_serial",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_serial",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "same_ms_concurrent",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_concurrent",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_concurrent",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "browser_timestamp_collision",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "browser_timestamp_collision",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "browser_timestamp_collision",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ms",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ms",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ms",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ids",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ids",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ids",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "identical_retry",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "identical_retry",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "identical_retry",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_users",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_users",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_users",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "same_ms_serial",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_serial",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_serial",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "same_ms_concurrent",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_concurrent",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_concurrent",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "browser_timestamp_collision",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "browser_timestamp_collision",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "browser_timestamp_collision",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ms",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ms",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ms",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ids",
+          "history": "market_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ids",
+          "history": "market_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ids",
+          "history": "market_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "identical_retry",
+          "history": "market_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "identical_retry",
+          "history": "market_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "identical_retry",
+          "history": "market_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_users",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_users",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_users",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        }
+      ]
+    },
+    {
+      "revision": "d414300",
+      "commit": "d414300e3df4f5d173d2a52700d669554cb43799",
+      "summary": {
+        "PASS": 24,
+        "FAIL": 18
+      },
+      "trials": [
+        {
+          "trial": 1,
+          "mode": "same_ms_serial",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_serial",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_serial",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "same_ms_concurrent",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_concurrent",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_concurrent",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "browser_timestamp_collision",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "browser_timestamp_collision",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "browser_timestamp_collision",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ms",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ms",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ms",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ids",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ids",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ids",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "identical_retry",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "identical_retry",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "identical_retry",
+          "history": "playbook_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_users",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_users",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_users",
+          "history": "playbook_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "same_ms_serial",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_serial",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_serial",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "same_ms_concurrent",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "same_ms_concurrent",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "same_ms_concurrent",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "browser_timestamp_collision",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 2,
+          "mode": "browser_timestamp_collision",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 3,
+          "mode": "browser_timestamp_collision",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [
+            "acknowledged_content_not_retained",
+            "two_creations_share_id"
+          ],
+          "status": "FAIL"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ms",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ms",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ms",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000001"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_ids",
+          "history": "market_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_ids",
+          "history": "market_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_ids",
+          "history": "market_history",
+          "receipts": [
+            "qa-0",
+            "qa-1"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp",
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "identical_retry",
+          "history": "market_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "identical_retry",
+          "history": "market_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "identical_retry",
+          "history": "market_history",
+          "receipts": [
+            "qa-retry",
+            "qa-retry"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 1,
+          "mode": "different_users",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 2,
+          "mode": "different_users",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        },
+        {
+          "trial": 3,
+          "mode": "different_users",
+          "history": "market_history",
+          "receipts": [
+            "1700000000000",
+            "1700000000000"
+          ],
+          "queries_per_user": [
+            [
+              "desk lamp"
+            ],
+            [
+              "book shelf"
+            ]
+          ],
+          "service_equals_db": true,
+          "quick_check": true,
+          "reasons": [],
+          "status": "PASS"
+        }
+      ]
+    }
+  ]
+}

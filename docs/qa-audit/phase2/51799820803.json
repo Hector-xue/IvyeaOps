@@ -1,0 +1,80 @@
+{
+  "id": 51799820803,
+  "name": "QA isolated negative controls",
+  "event": "pull_request",
+  "head_sha": "3717304fd99e67ff116299d8ec1e111be233bd7c",
+  "conclusion": "failure",
+  "created_at": "2026-12-25T14:29:10Z",
+  "run_attempt": 1,
+  "jobs": [
+    {
+      "name": "observe",
+      "id": 160140208927,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:16Z",
+      "completed_at": "2026-12-25T14:29:51Z",
+      "steps": {
+        "success": 9,
+        "failure": 1,
+        "skipped": 1
+      },
+      "failed_steps": [
+        8
+      ]
+    },
+    {
+      "name": "refusal (absent)",
+      "id": 160140209114,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:16Z",
+      "completed_at": "2026-12-25T14:29:20Z",
+      "steps": {
+        "success": 4,
+        "skipped": 2,
+        "failure": 1
+      },
+      "failed_steps": [
+        4
+      ]
+    },
+    {
+      "name": "refusal (release)",
+      "id": 160140209205,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:18Z",
+      "completed_at": "2026-12-25T14:29:23Z",
+      "steps": {
+        "success": 4,
+        "skipped": 2,
+        "failure": 1
+      },
+      "failed_steps": [
+        5
+      ]
+    },
+    {
+      "name": "refusal (skipped)",
+      "id": 160140209231,
+      "conclusion": "failure",
+      "started_at": "2026-12-25T14:29:43Z",
+      "completed_at": "2026-12-25T14:29:54Z",
+      "steps": {
+        "success": 4,
+        "failure": 1,
+        "skipped": 2
+      },
+      "failed_steps": [
+        3
+      ]
+    },
+    {
+      "name": "skip-job",
+      "id": 160140210880,
+      "conclusion": "skipped",
+      "started_at": "2026-12-25T14:29:11Z",
+      "completed_at": "2026-12-25T14:29:11Z",
+      "steps": {},
+      "failed_steps": []
+    }
+  ]
+}
