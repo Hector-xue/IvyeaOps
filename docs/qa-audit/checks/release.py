@@ -27,7 +27,10 @@ SCENARIOS = {
 
 
 def inventory():
-    topics = {r["id"] for r in json.loads((HERE / "evidence/scenarios.json").read_text()) if r["kind"] == "business"}
+    topics = {
+        r["id"] for r in json.loads((HERE / "evidence/scenarios.json").read_text())
+        if r["kind"] == "business" or r["id"].startswith(("ENV-", "GAP-"))
+    }
     partial = {
         r["id"]
         for r in json.loads((HERE / "tools/cases.json").read_text())

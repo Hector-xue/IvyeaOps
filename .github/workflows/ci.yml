@@ -332,6 +332,10 @@ jobs:
           ref="${AGENT_TAG:-$(gh release view --repo Hector-xue/ivyea-agent --json tagName --jq .tagName)}"
           unset GH_TOKEN
           bash docs/qa-audit/checks/container.sh "$ref"
+      - name: Verify both history stores with isolated databases
+        if: matrix.suite == 'contracts' && (success() || failure())
+        run: |
+          python -IB docs/qa-audit/history_probe.py --ref HEAD --out "$RUNNER_TEMP/history.json" > "$RUNNER_TEMP/history.log" 2>&1
       - name: Run isolated checks
         if: success() || failure()
         env:
@@ -343,6 +347,7 @@ jobs:
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/qa"
+          if test -f "$RUNNER_TEMP/history.json"; then mv "$RUNNER_TEMP/history.json" "$RUNNER_TEMP/qa/"; fi
           if test -f "$RUNNER_TEMP/qa-private.log"; then mv "$RUNNER_TEMP/qa-private.log" "$RUNNER_TEMP/qa/console.log"; fi
           python docs/qa-audit/checks/public_evidence.py ${{ matrix.suite }} "$RUNNER_TEMP/qa" "$RUNNER_TEMP/public-report"
       - uses: actions/upload-artifact@v4
@@ -364,3 +369,15 @@ jobs:
           RESULTS: ${{ toJSON(needs) }}
         run: |
           echo "$RESULTS" | jq -e 'length == 8 and all(.[]; .result == "success")'
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        with:
+          pattern: '{app,backend-*,qa-*}-${{ github.run_attempt }}'
+          path: ${{ runner.temp }}/receipts
+      - name: Require current job evidence and Linux passes for deferred tests
+        if: success() || failure()
+        run: python3 docs/qa-audit/checks/verify_reports.py "$RUNNER_TEMP/receipts" "$GITHUB_RUN_ATTEMPT"

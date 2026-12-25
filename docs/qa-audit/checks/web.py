@@ -110,6 +110,12 @@ def main():
         for file in sorted(Path("e2e").glob("*.mjs")):
             if file.stem not in {"cdp", "harnessServer"}:
                 run(file.stem, ["node", str(file)], 360)
+    if args.suite != "harness":
+        from gate import baseline
+        expected = {Path(f).stem for f in baseline("node", "entry")}
+        observed = {json.loads(line)[0] for line in (out / "browser.ndjson").read_text().splitlines()}
+        if not expected or expected - observed:
+            bad.append("missing E2E cases")
     if bad:
         sys.exit(str(bad))
 

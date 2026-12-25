@@ -49,14 +49,14 @@ def workflow():
     )
     command = target["steps"][0]["run"]
     for state in ["success", "failure", "cancelled", "skipped", ""]:
-        result = report(target, {"audit": state})
-        if not state:
-            del result["audit"]
-        # Only execute jq with a fixed invocation, never run untrusted workflow shell text.
-        expr = command.split("jq -e '", 1)[1].split("'", 1)[0]
-        run = subprocess.run(["jq", "-e", expr], input=json.dumps(result), text=True, capture_output=True)
-        require(run.returncode == (0 if state == "success" else 1), "merge status aggregation " + state)
-        print("aggregate", state or "absent", "exit", run.returncode)
+        for dep in target["needs"]:
+            result = report(target, {dep: state})
+            if not state:
+                del result[dep]
+            expr = command.split("jq -e '", 1)[1].split("'", 1)[0]
+            run = subprocess.run(["jq", "-e", expr], input=json.dumps(result), text=True, capture_output=True)
+            require(run.returncode == (0 if state == "success" else 1), "merge status aggregation " + dep + state)
+        print("aggregate", state or "absent", "all dependencies exit", run.returncode)
 
 
 def isolated(root):
@@ -80,6 +80,8 @@ def isolated(root):
     rejected(verify, *args)
     print("Release evidence negative cases rejected")
     file = root / "junit.xml"
+    file.write_text('<testsuite tests="2"><testcase name="single"/></testsuite>')
+    rejected(junit, file)
     for name, reason, valid in [
         ("data_gateway", "需显式启用本机 Chromium 验收", True),
         ("data_gateway", "unexplained", False),

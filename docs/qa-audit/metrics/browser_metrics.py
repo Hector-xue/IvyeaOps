@@ -11,7 +11,6 @@ from playwright.sync_api import sync_playwright
 import pytest
 
 from test_metrics import A, B, D, seed, warehouse
-from app.services.bi import business_time
 
 
 def capture(page, label):
@@ -21,6 +20,8 @@ def capture(page, label):
 
 @pytest.fixture
 def page_and_requests(http, monkeypatch):
+    from app.services.bi import business_time
+
     seed(monkeypatch)
     for n in range(1, 30):
         warehouse.replace_day(1, (date.fromisoformat(D) - timedelta(days=n)).isoformat(), "USD", [])

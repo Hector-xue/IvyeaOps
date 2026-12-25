@@ -48,6 +48,7 @@ case "$suite" in
   policy)
     attempt python "$check/test_policy.py"
     attempt python "$check/test_public_evidence.py"
+    attempt python "$check/test_archives.py"
     attempt python "$check/mutations.py"
     attempt python "$qa/tools/check_registry.py" "$qa/tools/results.json" --self-test
     ;;
@@ -64,12 +65,14 @@ case "$suite" in
     attempt python "$check/mutations.py"
     attempt python "$check/test_policy.py"
     attempt python "$check/test_public_evidence.py"
+    attempt python "$check/test_archives.py"
     ;;
   metrics)
     cd server
     export QA_METRICS_SHOTS="$out/shots" QA_METRICS_JSON="$out/cases.json"
     attempt python -m pytest "../$qa/metrics/test_metrics.py" "../$qa/metrics/browser_metrics.py" --timeout=240 --tb=short --junitxml="$out/metrics.xml"
     attempt python "../$check/gate.py" junit "$out/metrics.xml"
+    attempt python "../$check/gate.py" cases "$out/cases.json"
     ;;
   tools)
     attempt python "$qa/tools/probe.py" --out "$out"
@@ -88,6 +91,7 @@ case "$suite" in
     cd client
     node_modules/.bin/vite build --config vite.harness.config.ts --outDir "$work/bundle"
     attempt python "../$check/web.py" "$work/bundle" "$out/browser"
+    attempt python "../$check/gate.py" junit "$out/browser/harness.xml"
     cd ..
     opts=()
     if [[ "$deep" != true ]]; then opts+=(--quick); fi

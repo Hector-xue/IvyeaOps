@@ -64,6 +64,11 @@ def summarize(root, dest, group):
                 )
             records.append([digest(label.encode())[:20], safe_name(label), state, reason])
         result["junit"][name] = {"counts": dict(counts), "records": records}
+    if (root / "history.json").exists():
+        trials = json.loads(local(root / "history.json").read_text())["runs"][0]["trials"]
+        result["history"] = dict(Counter(
+            (safe_name(t["history"]) + "." + safe_name(t["mode"]) + "." + safe_name(t["status"])) for t in trials
+        ))
     for name in ("inputs.json", "cases.json", "journey.json", "ui/cases.json", "ui/diagnostics/fixture-cases.json"):
         f = root / name
         if not f.exists():

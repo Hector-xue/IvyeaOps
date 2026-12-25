@@ -16,8 +16,25 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def baseline(kind, field):
+    import csv
+
+    with (HERE.parent / "evidence/tests.csv").open(encoding="utf-8-sig") as h:
+        return {r[field] for r in csv.DictReader(h) if r["kind"] == kind}
+
+
 def junit(file, platform=False):
-    tests = ET.parse(file).findall(".//testcase")
+    root = ET.parse(file).getroot()
+    tests = root.findall(".//testcase")
+    for suite in [root, *root.findall(".//testsuite")]:
+        if "tests" in suite.attrib:
+            require(int(suite.attrib["tests"]) == len(suite.findall(".//testcase")), "incomplete JUnit")
+    kind = {"app.xml": "pytest-api", "harness.xml": "pytest-harness", "skills.xml": "pytest-skillfinal"}.get(Path(file).name)
+    if kind:
+        from matrix import scrub
+        expected = baseline(kind, "entry")
+        actual = {scrub(t.get("classname", "") + "::" + t.get("name", "")) for t in tests}
+        require(expected and expected <= actual, f"{kind} missing {len(expected - actual)} cases")
     require(tests, "empty suite")
     for t in tests:
         name = t.get("classname", "") + "::" + t.get("name", "")
@@ -175,6 +192,10 @@ def main():
     else:
         data = json.loads(p.read_text())
         require(bool(data) and len(data) == len({x["id"] for x in data}), "empty/duplicate IDs")
+        if p.name == "inputs.json":
+            require(baseline("input", "id") <= {r["id"] for r in data}, "missing API cases")
+        if p.name == "cases.json" and p.parent.name != "ui" and args.kind == "cases":
+            require(baseline("data", "id") <= {r["id"] for r in data}, "missing metric cases")
         if args.kind == "tools":
             base = json.loads((HERE.parent / "tools" / "results.json").read_text())
             observed = {x["id"]: x["status"] for x in data}
