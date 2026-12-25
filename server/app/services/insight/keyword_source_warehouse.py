@@ -50,7 +50,7 @@ class WarehouseSession:
             self.on_spent(self.spent())
 
     async def product(self, asin, site):
-        args = dict(asin=asin, site=site, source=SOURCE, revision=self.grant["rev"])
+        args = {"asin": asin, "site": site, "source": SOURCE, "revision": self.grant["rev"]}
         try:
             r = await service.lookup("product_detail", cache_only=True, **args)
         except ServiceError as exc:
