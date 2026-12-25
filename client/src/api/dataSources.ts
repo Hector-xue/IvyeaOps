@@ -231,6 +231,10 @@ export type StoreReport = {
 export async function shopReport(kind:StoreReportKind,revision:string):Promise<StoreReport> {
   return (await api.get("/data-sources/lingxing-reports/"+kind,{params:{revision}})).data;
 }
+export type ShopBoardKind = "inventory" | "profit" | "ads" | "promo";
+export async function shopBoard<T>(kind:ShopBoardKind,revision:string,params:object):Promise<T> {
+  return (await api.get<T>("/data-sources/lingxing-boards/"+kind,{params:{...params,revision}})).data;
+}
 export async function importReport(kind:"campaign"|"promotion",revision:string,upload:File) {
   const form=new FormData();
   form.append("upload",upload);

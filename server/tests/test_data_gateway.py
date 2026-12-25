@@ -1489,6 +1489,34 @@ def test_selection_direct_reuses_verified_sample_and_deduplicates_parents(monkey
     assert calls==["desk lamp"] and source_warehouse.configured()
 
 
+def test_warehouse_category_id_reuses_only_the_matching_live_sample(monkeypatch):
+    from app.services.data_gateway import sprite_research
+    from app.services.selection.source_warehouse import WarehouseSelection
+
+    rev = member.connect_browser(WEB, "test", actor="admin", cap=None, on_demand=False, previous="")
+
+    async def research(grant, query, site):
+        assert grant["rev"] == rev and query == "desk lamp"
+        return [{"asin": ASIN, "parent_asin": "B0TEST1000", "parent_units_30d": 150}]
+
+    monkeypatch.setattr(sprite_research, "research", research)
+
+    async def verify():
+        reader = WarehouseSelection()
+        assert (await reader.top_node_id(" ", "US"))[1]
+        rows, _ = await reader.discover("name", "desk lamp", "US", {})
+        node, error = await reader.top_node_id(" desk lamp ", "US")
+        assert not error and node == rows[0]["node_id"] and reader.spent() == 1
+        other, error = await reader.top_node_id("desk lamp", "CA")
+        assert not error and other != node and reader.spent() == 2
+        assert (await reader.candidate_for(other, "desk lamp", "CA"))["sample"] == 1
+        member.connect_browser(WEB, "new", actor="admin", cap=None, on_demand=False, previous=rev)
+        with pytest.raises(ServiceError):
+            await reader.top_node_id("desk lamp", "CA")
+
+    asyncio.run(verify())
+
+
 def test_market_on_demand_and_daily_use_same_sample(http, monkeypatch):
     from app.services.data_gateway import refresh, sprite_research
     rev = member.connect_browser(WEB, "example", actor="admin", cap=10, on_demand=False, previous="")

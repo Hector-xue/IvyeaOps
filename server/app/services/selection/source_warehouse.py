@@ -70,6 +70,7 @@ class WarehouseSelection:
         self.grant = member.permission(SOURCE)
         self.calls = []
         self._used = 0
+        self._nodes = {}
 
     @classmethod
     @asynccontextmanager
@@ -111,10 +112,24 @@ class WarehouseSelection:
 
     async def sample(self, query, site):
         self._current()
+        query = query.strip()
         rows = await sprite_research.research(self.grant, query, site)
         self._used += 1
         node, sample = self._remember(rows, query, site)
+        self._nodes[site, query] = node
         return node, sample, len(rows)
+
+    async def top_node_id(self, query, site):
+        """网页按品类词生成仓内样本编号，只在当前授权和站点内复用。"""
+        query = query.strip()
+        if not query:
+            return "", "请输入品类词"
+        node = self._nodes.get((site, query))
+        if node:
+            self._read(node, site)
+        else:
+            node, _, _ = await self.sample(query, site)
+        return node, None
 
     async def discover(self, mode, query, site, filters, pages=1):
         if mode != "name" or pages != 1 or filters:
