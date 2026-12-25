@@ -243,9 +243,10 @@ def parse(data, start, end, total, sums):
         if key in rows:
             raise unavailable("出现重复的店铺、日期与 ASIN")
         rows[key] = row
-    expected_days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
-    if len(rows) != total or len({r["day"] for r in rows.values()}) != expected_days:
-        raise unavailable("日表日期或行数与页面不符")
+    # “有销量、广告、表现数据”会省略无活动日。每行日期已在 normalize 中核对，
+    # 仍须有实际记录，且导出行数、销量、订单量和销售额都能与所选区间对上。
+    if not rows or len(rows) != total:
+        raise unavailable("日表为空或行数与页面不符")
     for name in ("销量", "订单量", "销售额"):
         key = METRICS[name]
         expected = store_fields.numeric(sums.get(name, ""), key)

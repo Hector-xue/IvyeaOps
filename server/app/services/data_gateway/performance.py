@@ -61,7 +61,8 @@ def snapshot(revision, currency):
             if (
                 payload["channel"] != "daily-xlsx"
                 or not isinstance(rows, list)
-                or not rows
+                or (not rows and payload.get("verified_empty") is not True)
+                or (rows and payload.get("verified_empty"))
                 or not all(r["day"] == day and r["shop"] and r["asin"] and r["country"] for r in rows)
             ):
                 continue
@@ -102,16 +103,21 @@ def queue(conn, rev, dates):
     conn.executemany("INSERT OR IGNORE INTO web_bi_days(rev,day) VALUES(?,?)", [(rev, day) for day in dates])
 
 
-def save(revision, currency, start, end, rows):
+def save(revision, currency, start, end, rows, *, verified_export=False):
     groups = {d: [] for d in days(start, end)}
     for row in rows:
+        if row["day"] not in groups:
+            raise ServiceError(409, "领星产品表现日期超出所选范围，保留上次记录")
         groups[row["day"]].append(row)
-    if not all(groups.values()):
+    if not any(groups.values()) or (not verified_export and not all(groups.values())):
         raise ServiceError(409, "当期没有可核对的领星产品表现，保留上次记录")
-    writes = [
-        (*cache.address(LX, revision, METHOD, d, currency), {"rows": group, "channel": "daily-xlsx"})
-        for d, group in groups.items()
-    ]
+    writes = []
+    for d, group in groups.items():
+        payload = {"rows": group, "channel": "daily-xlsx"}
+        if not group:
+            # 仅完整核对过的导出可确认无活动日。无标记的空缓存仍需补采。
+            payload["verified_empty"] = True
+        writes.append((*cache.address(LX, revision, METHOD, d, currency), payload))
     shop_reports.check_grant(revision)
     store.put_many(writes, TTL)
     store.count(LX, hit=False)
@@ -138,7 +144,7 @@ async def sync(revision, dates, progress):
 
     rows = await member.listing_page(grant, read, timeout=member.REPORT_TIMEOUT)
     progress(3, 3)
-    save(revision, currency, start, end, rows)
+    save(revision, currency, start, end, rows, verified_export=True)
     return {"imported": len(rows)}
 
 

@@ -1458,6 +1458,20 @@ def test_daily_store_multiple_skus_no_single_fallback(http,monkeypatch):
     assert not refresh._claim(LX,plan["due"])
 
 
+def test_selection_web_source_listed_once_with_both_registries():
+    from app.services.selection import source_choice, sources
+
+    assert WEB in source_choice.keyword_sources.SOURCES and sources.REGISTRY[WEB].explicit
+    before, = [o for o in source_choice.options() if o["id"] == WEB]
+    assert not before["ready"]
+    member.connect_browser(WEB, "example", actor="admin", cap=None, on_demand=False, previous="")
+    rows = source_choice.options()
+    assert len(rows) == len({o["id"] for o in rows})
+    web, = [o for o in rows if o["id"] == WEB]
+    assert web["ready"] and web["note"] == "直接查已授权网页"
+    assert source_choice.pick(WEB) == WEB and sources.primary() != WEB
+
+
 def test_selection_direct_reuses_verified_sample_and_deduplicates_parents(monkeypatch):
     from app.services.data_gateway import sprite_research
     from app.services.selection import service as selection, source_warehouse, source_choice, sources
@@ -2026,6 +2040,47 @@ def test_bi_queue_limits_each_browser_read_not_the_requested_period(http, monkey
     assert submit("run").json()["status"]=="queued"
     member.connect_browser(LX,"changed",actor="admin",cap=None,on_demand=False,previous=rev)
     assert refresh.get("performance","")["status"]=="idle"
+
+
+def test_bi_verified_inactive_dates_are_covered_without_inventing_rows(http, monkeypatch):
+    from app.services.data_gateway import performance, performance_grid as grid
+    from app.services.bi import sync as bi_sync
+
+    monkeypatch.setattr(bi_sync, "currency", lambda: "USD")
+    rev = member.connect_browser(LX, "example", actor="admin", cap=None, on_demand=False, previous="")
+    start, middle, end = "2026-01-01", "2026-01-02", "2026-01-03"
+    fields = ["日期", *grid.FIELDS]
+    sample = {"日期": middle, "店铺": "青屿-US", "ASIN": ASIN, "销售额": 14, "销量": 2, "订单量": 1}
+    monkeypatch.setattr(grid.report_file, "_rows", lambda *_: [fields, [sample.get(k) for k in fields]])
+    totals = {"销售额": "14", "销量": "2", "订单量": "1"}
+
+    async def read(*args, **kwargs):
+        return grid.parse(b"test", start, end, 1, totals)
+
+    monkeypatch.setattr(member, "listing_page", read)
+    def sync():
+        return asyncio.run(performance.sync(rev, (start, end), lambda *_: None))
+
+    assert sync()["imported"] == 1
+    saved = performance.snapshot(rev, "USD")
+    assert sorted(saved) == [start, middle, end] and saved[start][0] == saved[end][0] == []
+    assert not performance.missing(rev, f"{start}/{end}/0", False)
+    assert performance.missing(rev, f"{start}/{end}/0", True) == [start, middle, end]
+    assert performance.status(rev)["coverage"]["rows"] == 1
+    params = {"source":"web", "revision":rev, "start":start, "end":end}
+    result = http.get("/api/bi/overview", params=params).json()
+    assert result["complete_days"] == 3 and result["totals"]["amount"] == 14
+    assert not performance.snapshot(rev, "CNY")
+    totals["销量"] = "5"
+    with pytest.raises(ServiceError):
+        sync()
+    with pytest.raises(ServiceError):
+        performance.save(rev, "USD", start, end, [])
+    assert performance.snapshot(rev, "USD") == saved
+    # 旧空记录没有核对标记，按缺报处理，不能阻止按需补采。
+    store.put_many([(*cache.address(LX, rev, performance.METHOD, start, "USD"),
+                     {"rows": [], "channel": "daily-xlsx"})], performance.TTL)
+    assert performance.missing(rev, f"{start}/{end}/0", False) == [start]
 
 
 def test_bi_export_requires_daily_file_and_grid_totals():
