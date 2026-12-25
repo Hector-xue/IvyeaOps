@@ -1,0 +1,64 @@
+name: QA isolated negative controls
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: github.head_ref == 'qa/gate-drill-20261225'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q -r server/requirements.txt pytest PyYAML
+      - name: Reject aggregate and publication states
+        run: python docs/qa-audit/checks/test_policy.py
+      - name: Nine independent clean, injected and restored checks
+        run: python -B docs/qa-audit/phase2/inject.py --out trial.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trial
+          path: trial.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Propagate the actual first detected negative exit
+        run: |
+          python - <<'PY'
+          import json,sys
+          for r in json.load(open("trial.json")):
+              print(r["id"], r["mutant"]["exit"])
+          sys.exit(json.load(open("trial.json"))[0]["mutant"]["exit"])
+          PY
+  refusal:
+    if: github.head_ref == 'qa/gate-drill-20261225'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [skipped, absent, release]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: matrix.kind == 'skipped'
+        run: |
+          python -m venv "$RUNNER_TEMP/stub"
+          source "$RUNNER_TEMP/stub/bin/activate"
+          python -m pip install -q pytest
+          cd "$RUNNER_TEMP"
+          printf 'import pytest\ndef test_required():\n    pytest.skip("drill")\n' > test_requirement.py
+          python -m pytest test_requirement.py --junitxml=required.xml
+          python "$GITHUB_WORKSPACE/docs/qa-audit/checks/gate.py" junit required.xml
+      - if: matrix.kind == 'absent'
+        run: python3 docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/missing.xml"
+      - if: matrix.kind == 'release'
+        run: python3 docs/qa-audit/checks/release.py v0.0.0 v0.0.0
+  skip-job:
+    if: github.head_ref != 'qa/gate-drill-20261225'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo unreachable

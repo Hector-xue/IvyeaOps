@@ -29,6 +29,20 @@ jobs:
         with:
           args: check
           src: server docs/qa-audit/checks
+      - name: Reject isolated feature without tests
+        if: success() || failure()
+        run: |
+          dir=$(mktemp -d)
+          cd "$dir"
+          git init -q
+          git config user.email qa@example.invalid
+          git config user.name QA
+          git commit -qm baseline --allow-empty
+          mkdir -p server/app
+          printf 'def extra(): return 1\n' > server/app/new_feature.py
+          git add server/app/new_feature.py
+          git commit -qm feature
+          python3 "$GITHUB_WORKSPACE/docs/qa-audit/checks/gate.py" changes HEAD^
 
   server:
     name: server tests (${{ matrix.os }} · py${{ matrix.python }})

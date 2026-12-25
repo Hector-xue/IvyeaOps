@@ -1,0 +1,10 @@
+name: QA interruption control
+on:
+  push:
+    branches: [qa/gate-drill-20261225]
+permissions: {}
+jobs:
+  sleep:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 240
