@@ -1,0 +1,12 @@
+{
+  "utc": "2026-12-25T13:51:24Z",
+  "files": [
+    "api.cases",
+    "apimore.cases"
+  ],
+  "statuses": {
+    "passed": 448
+  },
+  "pending": 0,
+  "issues": []
+}

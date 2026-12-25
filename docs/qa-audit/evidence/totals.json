@@ -1,0 +1,135 @@
+{
+  "cases": {
+    "total": {
+      "PASS": 3544,
+      "FAIL": 34,
+      "PARTIAL": 504,
+      "BLOCKED": 11,
+      "NOT TESTED": 10,
+      "NOT APPLICABLE": 1
+    },
+    "data": {
+      "PASS": 29,
+      "FAIL": 14
+    },
+    "tool": {
+      "PARTIAL": 481,
+      "PASS": 47
+    },
+    "skill": {
+      "PARTIAL": 11
+    },
+    "flow": {
+      "PASS": 13,
+      "FAIL": 9
+    },
+    "ui": {
+      "PASS": 109
+    },
+    "fixture": {
+      "FAIL": 2
+    },
+    "input": {
+      "PASS": 379
+    },
+    "journey": {
+      "PASS": 9,
+      "FAIL": 2
+    },
+    "system": {
+      "PASS": 6,
+      "BLOCKED": 11,
+      "NOT TESTED": 10,
+      "NOT APPLICABLE": 1
+    },
+    "check": {
+      "PASS": 11,
+      "FAIL": 5
+    },
+    "business": {
+      "PARTIAL": 12
+    },
+    "pytest-api": {
+      "PASS": 448
+    },
+    "pytest-harness": {
+      "PASS": 175
+    },
+    "pytest-compat": {
+      "FAIL": 1,
+      "PASS": 2277
+    },
+    "pytest-native": {
+      "PASS": 4
+    },
+    "pytest-skillfinal": {
+      "PASS": 6
+    },
+    "node": {
+      "PASS": 31,
+      "FAIL": 1
+    }
+  },
+  "features": {
+    "total": {
+      "PARTIAL": 1412,
+      "PASS": 75,
+      "FAIL": 11,
+      "BLOCKED": 11,
+      "NOT TESTED": 2763,
+      "NOT APPLICABLE": 1
+    },
+    "tool": {
+      "PARTIAL": 481,
+      "PASS": 47
+    },
+    "skill": {
+      "PARTIAL": 11
+    },
+    "flow": {
+      "PASS": 13,
+      "FAIL": 9
+    },
+    "journey": {
+      "PASS": 9,
+      "FAIL": 2
+    },
+    "system": {
+      "PASS": 6,
+      "BLOCKED": 11,
+      "NOT TESTED": 10,
+      "NOT APPLICABLE": 1
+    },
+    "business": {
+      "PARTIAL": 12
+    },
+    "api": {
+      "PARTIAL": 785
+    },
+    "control": {
+      "NOT TESTED": 2641
+    },
+    "route": {
+      "PARTIAL": 40,
+      "NOT TESTED": 2
+    },
+    "table": {
+      "PARTIAL": 83,
+      "NOT TESTED": 8
+    },
+    "tasks": {
+      "NOT TESTED": 98
+    },
+    "ci": {
+      "NOT TESTED": 4
+    }
+  },
+  "api": {
+    "matched": 785,
+    "requested": 487,
+    "success": 247
+  },
+  "source_calls": 600,
+  "unresolved": 14,
+  "diff": 219
+}

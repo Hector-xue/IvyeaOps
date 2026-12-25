@@ -1,0 +1,54 @@
+pytest phases Counter({'passed': 525})
+test_digital_employee-01.xml cases 12 error/failure/skipped 0
+test_digital_employee-02.xml cases 12 error/failure/skipped 0
+test_digital_employee-03.xml cases 12 error/failure/skipped 0
+test_digital_employee-04.xml cases 12 error/failure/skipped 0
+test_digital_employee-05.xml cases 12 error/failure/skipped 0
+test_digital_employee-06.xml cases 12 error/failure/skipped 0
+test_digital_employee-07.xml cases 12 error/failure/skipped 0
+test_digital_employee-08.xml cases 12 error/failure/skipped 0
+test_digital_employee-09.xml cases 12 error/failure/skipped 0
+test_digital_employee-10.xml cases 12 error/failure/skipped 0
+test_digital_employee-11.xml cases 12 error/failure/skipped 0
+test_digital_employee-12.xml cases 1 error/failure/skipped 0
+test_market_followup-01.xml cases 12 error/failure/skipped 0
+test_market_followup-02.xml cases 2 error/failure/skipped 0
+test_mobile_regressions-01.xml cases 12 error/failure/skipped 0
+test_mobile_regressions-02.xml cases 6 error/failure/skipped 0
+test_orders_and_images-01.xml cases 10 error/failure/skipped 0
+pytest matched 175 unique 175
+pytest elapsed 949.23
+node matched 32 exit status counts Counter({0: 31, 1: 1})
+node elapsed 555.63
+accounts-section 0 11.08
+activity-line 0 11.46
+agent-settings 1 7.42
+approval-modes 0 1.62
+artifact-preview 0 15.34
+automation-and-console-rail 0 22.14
+bots 0 84.18
+capabilities-sources 0 23.63
+citation-restatement 0 8.81
+console-derive 0 2.06
+deep-tools-and-head 0 24.19
+external-session 0 12.4
+fab-drag 0 29.08
+followups 0 26.26
+global-agent 0 8.12
+header-clip 0 57.74
+keyword-strategy-form 0 14.53
+knowledge-governance 0 6.3
+listing-truth 0 6.71
+live-dock 0 21.51
+live-reattach 0 3.44
+live-turn 0 25.06
+quota-panel 0 15.21
+report-back 0 24.96
+report-history-lib 0 7.84
+session-restore 0 1.16
+session-url 0 27.05
+source-all 0 16.75
+source-health-fix 0 9.43
+stream-scroll 0 8.28
+turn-stats 0 1.97
+video-attach 0 19.9

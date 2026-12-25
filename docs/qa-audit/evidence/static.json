@@ -1,0 +1,34 @@
+{
+ "relative_edges": 2059,
+ "components": [
+  [
+   "client/src/App.tsx",
+   "client/src/components/DataSourcePicker.tsx",
+   "client/src/components/ImageAction.tsx",
+   "client/src/components/ImageSource.tsx",
+   "client/src/components/console/Composer.tsx",
+   "client/src/components/console/SessionRail.tsx",
+   "client/src/layouts/IvyeaAgentDock.tsx",
+   "client/src/layouts/MainLayout.tsx",
+   "client/src/layouts/SettingsDialog.tsx",
+   "client/src/pages/Setup.tsx",
+   "client/src/pages/workbench/Console.tsx",
+   "client/src/pages/workbench/Home.tsx",
+   "client/src/pages/workbench/console/ConsoleToBots.tsx",
+   "client/src/pages/workbench/console/ConsoleViews.tsx",
+   "client/src/pages/workbench/console/useSendTurn.ts",
+   "client/src/pages/workbench/home/StoreSource.tsx"
+  ],
+  [
+   "client/src/pages/workbench/automation/StepInsight.tsx",
+   "client/src/pages/workbench/automation/StepPane.tsx"
+  ]
+ ],
+ "markers": [
+  [
+   "client/src/agents/components/chat/tools/configs/toolConfigs.ts",
+   234,
+   "TODO"
+  ]
+ ]
+}

@@ -1,0 +1,38 @@
+2026-12-25 UTC · IvyeaOps d414300 / v1.14.1 345be12 · Linux x86_64
+人工整理的脱敏结果，计时来自 pytest / 命令原输出。逐项记录另见 tests.csv、http.csv 和专项日志。
+Git before: clean fix/promotion-mobile. Baseline delta 219 files +7918 -1498.
+server: python3.9.25, Agent 1.17.1. Linux isolated HOME, TMPDIR, SQLite.
+server/tests default collection rc=2: tests/test_image_native.py:13 -> app/services/agent_backends/codex_images.py:5
+ImportError: cannot import name 'aclosing' from 'contextlib' (Python 3.9).
+--continue-on-collection-errors: 5 failed, 2249 passed, 23 skipped, 1 warning, 1 error in 1581.12s.
+Five failures: missing playwright in isolated HOME. 22 skip: browser opt-in. 1 skip: ffmpeg.
+The full report was written, followed by termination of the wrapper (143). No all-green suite exit.
+Matched rerun with per-user Playwright 1.60, Chrome 147, IVYEA_TEST_BROWSER=1 and temporary FFmpeg 9.0.2:
+28 passed in 405.11s, rc=0. JUnit IDs compared to all five failures and all 23 skips.
+Python 3.12.16 image file: 4 passed in 22.82s, rc=0. Not a replacement for the 3.9 collection failure.
+Skill collection on stripped HOME: bs4 unavailable. After installing declared pandas, beautifulsoup4 and openpyxl:
+6 passed in 16.67s, rc=0.
+server/app/tests: original runner interrupted, 86 passed call-phase records preserved.
+Remaining 362 passed in 1277.72s, rc=0. Merged 448/448 IDs with no duplicates. Two OpenAPI warnings.
+UserWarning: Duplicate Operation ID plugin_unsupported_api_agents_plugins__rest__delete for function plugin_unsupported
+Linux migration: ci_migrate_export.py / ci_migrate_verify.py rc=0, 3 files, 3 rows identical, key decrypt OK.
+journey: seed v1.14.1 -> d414300, 9 pass, 2 fail. FLOW-COLLISION AssertionError ['book shelf'].
+FLOW-BLANK AssertionError (200, '   '). Child returned normally, suite rc=1.
+inputs: initial runner handling of environment and FastAPI metadata corrected before measurement.
+First complete sweep 376 passed / 3 node-auth blocked. With isolated pairing 379 passed / 0 blocked, rc=0.
+No token -> 401, valid token + missing body -> 422 for all three, revoked -> hello 401.
+Ruff server: All checks passed! rc=0. Node check-errtext.mjs and check-agent-neutral.mjs rc=0.
+Node 22.22.2. npm run typecheck rc=0 after earlier 143. npm run build interrupted at transform (143).
+Retry rc=0. Vite 5.4.21, 4627 modules transformed, built in 2m 13s, prune-old-assets removed 0.
+Warnings: browser data age, dynamic + static imports, chunk size over 500 kB.
+Chrome packaged login rc=0 twice. Two viewports per run. Agent service disabled. No external completion assumed.
+npm audit rc=1 and pip-audit rc=1. See dependencies.json. Docker version 29.5.2.
+docker compose config --quiet, bash -n scripts/install.sh, bash -n deploy/docker/entrypoint.sh rc=0.
+actionlint v1.7.9 -shellcheck= -pyflakes= ci.yml quick.yml release.yml rc=0 after editing.
+run.sh policy in temp Python 3.12 environment rc=0. Mutation cases and isolated Git policy in isolated-policy.txt.
+run.sh contracts, Linux Python 3.12.16, v1.14.1 seed: rc=1. 379 input checks passed.
+FLOW-COLLISION AssertionError ['book shelf'], FLOW-BLANK AssertionError (200, '   ').
+ValueError: resolve client contracts. ValueError: incomplete or failed business flow.
+Startup warning during both versions: OperationalError: no such table: audit_log.
+Independent cold start comparison on v1.14.1 and d414300: rc=1 on each, flag saved, migration events 0, post-start control 1.
+After restart: migration events 0, post-start control 1. See startup*.json.
