@@ -113,7 +113,12 @@
 /* ── 素材图上传 ───────────────────────────────────────────────────────── */
 .lst-upload-row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:9px}
 .lst-upload-item{display:flex;flex-direction:column;gap:4px;width:76px}
-.lst-role{width:76px;height:24px;padding:0 4px;border:1px solid var(--b);border-radius:6px;background:var(--bg1,#fff);color:var(--t2);font:inherit;font-size:var(--fs-10,11px)}
+.lst-upload-item .dsx-field-select.lst-role { min-height: 30px; padding: 3px 5px; font-size: 12px; gap: 1px; }
+.lst-role .dsx-picker-chev { width: 12px; }
+.visual-studio .vs-compact-field .dsx-field-select .dsx-picker-label { color: inherit; font-size: 14px; }
+@media (max-width:680px), (pointer:coarse) {
+  .lst-upload-item .dsx-field-select.lst-role, .visual-studio .dsx-field-select { min-height: 44px; }
+}
 .lst-upload-thumb{position:relative}
 .lst-upload-thumb img{width:76px;height:76px;object-fit:cover;border:1px solid var(--b);border-radius:6px;cursor:zoom-in}
 .lst-upload-thumb button{position:absolute;top:-5px;right:-5px;display:grid;place-items:center;width:16px;height:16px;padding:0;border:0;border-radius:50%;background:var(--red);color:#fff;cursor:pointer}

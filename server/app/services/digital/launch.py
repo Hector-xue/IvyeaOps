@@ -127,7 +127,7 @@ async def create(actor, body):
                 return {"id": existing["id"]}
         crew = daily.active()
         if len(crew) != 4:
-            raise ServiceError(409, "请先安装并启用四位员工")
+            raise ServiceError(409, "新品上市需要四位员工协作，请先恢复已停用的员工")
         params = production.prepare(body, crew["scout"])
         m = flow.create(actor, body.request_id, params, crew)
         w = m["workflow"]

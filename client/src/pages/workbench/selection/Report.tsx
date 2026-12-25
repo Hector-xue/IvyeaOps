@@ -44,7 +44,9 @@ export default function Report({ job, onBack }: { job: JobFull; onBack: () => vo
       {r.cross && <CrossSection r={r} />}
       <Card title="数据声明">
         <ul className="sel-decl">
-          <li>数据来自 {r.source_label}，金额为站点币种 {cur}；类目数据基于 Top100{r.source_notes?.length ? "" : "，长尾分层是每周快照"}。本次约扣 {r.spent} {r.unit || "点"}。</li>
+          <li>数据来自 {r.source_label}，金额为站点币种 {cur}。{r.source==="web:sellersprite" ?
+            `当前页样本按父体去重。本次网页访问 ${r.spent} 次。` :
+            `类目数据基于 Top100。本次约扣 ${r.spent} ${r.unit || "点"}。`}</li>
           {r.source_notes?.map((n) => <li key={n}>{r.source_label}：{n}</li>)}
           <li>「实测」是数据源原值，「估算」按写明的规则推算，「用户」是你在画像里填的。评分规则写在每一行。</li>
           {r.warnings.map((w, i) => <li key={i} className="sel-muted">取数提示：{w}</li>)}
@@ -133,8 +135,8 @@ function MarketSection({ r, cur }: { r: SelectionResult; cur: string }) {
   return (
     <Card title={<SectionTitle n="①" title="市场体检" tip="蛋糕多大、在长还是在缩" />}>
       <StatGroup cols={4} items={[
-        { key: "u", label: "Top100 月销量", value: fmtInt(m.top100_units) },
-        { key: "r", label: "Top100 月销售额", value: m.top100_revenue == null ? "—" : `${fmtShort(m.top100_revenue)} ${cur}` },
+        { key: "u", label: (r.source==="web:sellersprite"?"样本父体":"Top100")+" 月销量", value: fmtInt(m.top100_units) },
+        { key: "r", label: (r.source==="web:sellersprite"?"样本父体":"Top100")+" 月销售额", value: m.top100_revenue == null ? "—" : `${fmtShort(m.top100_revenue)} ${cur}` },
         { key: "y", label: "近 3 个月同比", value: fmtPct(m.category_yoy) },
         { key: "n", label: "近 6 个月新品销量占比", value: fmtPct(m.new6m.share), hint: `新品平均月销 ${fmtInt(m.new6m.avg_units)}` },
       ]} />
@@ -161,7 +163,7 @@ function CompetitionSection({ r, cur }: { r: SelectionResult; cur: string }) {
       ]} />
       <div className="sel-two">
         <div className="sel-block">
-          <div className="sel-block-hd">价格带<InfoTip>Top100 按价格等分五档。效率 = 销量占比 ÷ 商品数占比，大于 1 说明这一档单品卖得比平均好。</InfoTip></div>
+          <div className="sel-block-hd">价格带<InfoTip>{r.source==="web:sellersprite"?"样本":"Top100"}按价格等分五档。效率 = 销量占比 ÷ 商品数占比，大于 1 说明这一档单品卖得比平均好。</InfoTip></div>
           <HBars rows={c.price_bands.map((b) => ({
             key: `${b.lo}-${b.hi}`, label: `${fmtNum(b.lo)}–${fmtNum(b.hi)}`, value: b.share, text: fmtPct(b.share),
             sub: `效率 ${fmtNum(b.efficiency)}`, on: !!main && main.lo === b.lo && main.hi === b.hi,

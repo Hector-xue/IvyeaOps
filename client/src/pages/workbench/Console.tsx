@@ -21,7 +21,7 @@
  *   console/useConsoleEntry   新建任务 / 悬浮球重置 / 地址栏预填与会话 id
  *   console/ConsoleViews      Hero 与对话区两种版面
  */
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../App";
 import { useConfirm } from "../../components/ConfirmDialog";
@@ -37,6 +37,7 @@ import FilePreview from "../../components/console/FilePreview";
 import type { ConsoleFile } from "../../api/consoleSessions";
 import { openSettings } from "../../lib/settingsNav";
 import { useConsoleCatalog } from "./console/useConsoleCatalog";
+import { useTurnTuning } from "./console/useTurnTuning";
 import { useConsoleModel } from "./console/useConsoleModel";
 import { useFollowUps } from "./console/useFollowUps";
 import { useFollowUpQueue } from "./console/useFollowUpQueue";
@@ -69,7 +70,7 @@ export type ConsoleEmbedProps = {
   /** 嵌入模式下要打开的历史会话（外壳的历史列表选中的那条）。 */
   sessionId?: string;
   /** 嵌入员工专属会话时，只能在指定会话内输入，不能转成空白任务。 */
-  fixedChat?: { label: string; examples: SceneChip[] };
+  fixedChat?: { label: string; examples: SceneChip[]; draft?: string };
   /** 会话 id 变化时回传给外壳（它要拿来高亮历史列表）。 */
   onSessionChange?: (id: string) => void;
   /** 数字一变就开新会话。嵌入模式专用 —— 见下面为什么不走全局事件。 */
@@ -97,6 +98,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
   const { model, setModel, modelSwitchable, agentTakesAttachments } = agentModel;
   const input = useComposerState(notify, setModel);
   const { composer, setComposer, patch } = input;
+  const tuning = useTurnTuning(sessionId, agentModel.brief, modelSwitchable, input.modelPick, input.setModelPick);
   // 跟进建议（见 console/useFollowUps）
   const follow = useFollowUps(input.prefs.current.followUps !== false);
   usePersistPrefs(input.prefs, composer, input.modelPick, follow.enabled);
@@ -138,8 +140,15 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
     session, urlSession: entry.urlSession, attachLiveTurn: live.attachLiveTurn, setFollowUps,
     onOpenFailed: entry.leaveSession, setComposerText, bodyRef, scrollTo, notify, confirm,
   });
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !fixedChat?.draft || loader.loadingSession || !sessionId || sessionId !== embedSession) return;
+    seeded.current = true;
+    setComposer(c => c.text ? c : { ...c, text: fixedChat.draft! });
+  }, [fixedChat, loader.loadingSession, sessionId, embedSession, setComposer]);
   const { send, pendingTopRef } = useSendTurn({
-    session, live, notify, composer, setComposer, modelPick: input.modelPick, modelSwitchable, agentTakesAttachments,
+    session, live, notify, composer, setComposer, modelPick: tuning.modelPick,
+    modelSwitchable: tuning.switchable, reasoningEffort: tuning.effort, agentTakesAttachments,
     images: input.images, setImages: input.setImages, docs: attachments.docs, setDocs: attachments.setDocs,
     picked: input.picked, setPicked: input.setPicked, loadFollowUps: follow.load, setFollowUps,
     cancelledRef, onNewSessionId: entry.onNewSessionId,
@@ -151,7 +160,7 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
 
   const botAllowed = isAdmin || permissions.includes("agents");
   const bot = useBotHandoff({ sessionId, docs: attachments.docs, images: input.images, picked: input.picked,
-                              attaching: !!attachments.attaching, notify, enabled: botAllowed });
+                              attaching: !!attachments.attaching, notify, enabled: botAllowed, reasoningEffort: tuning.botEffort });
   const composerNode = (compact: boolean) => (
     <Composer
       value={composer}
@@ -184,12 +193,12 @@ function ConsoleInner({ embedded = false, sessionId: embedSession = "", fixedCha
       onDocsChange={attachments.setDocs}
       onDocToKnowledge={attachments.toKnowledge}
       onImagesChange={input.setImages}
-      modelLabel={model}
-      // 不能逐轮选模型时（全局是外部智能体 / 老版本）以前选过的那个不算数：发消息时也不带它
-      modelValue={modelSwitchable ? input.modelPick : ""}
+      modelLabel={agentModel.brief?.tuning?.current || agentModel.brief?.chip || model}
+      modelValue={tuning.modelPick}
+      tuning={tuning}
       modelLockedHint={agentModel.modelLock.hint}
-      onModelChange={input.setModelPick}
-      modelSwitchable={modelSwitchable}
+      onModelChange={tuning.setModelPick}
+      modelSwitchable={tuning.switchable}
       onModelSettings={() => openSettings(agentModel.modelLock.section)}
       onModelDefault={input.setModelAsDefault}
       autoFocus={!compact}

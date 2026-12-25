@@ -70,12 +70,21 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
     cross_all = cross_source.is_all(source)
     if cross_all:
         source = keyword_sources.default_ready()
+    if getattr(keyword_sources.get(source), "explicit_only", False) and (sid or p.get("cross_sources")):
+        raise ValueError("选择本机网页时不混用额外词源或领星 API，请取消额外来源")
+    local_item=p.get("local_item")
+    if local_item is not None:
+        if (not getattr(keyword_sources.get(source),"explicit_only",False) or mode!="asin" or
+                not isinstance(local_item,dict) or set(local_item)!={"shop","msku","revision"} or
+                not all(isinstance(v,str) and v and len(v)<=100 for v in local_item.values())):
+            raise ValueError("请从已授权的领星商品档案中选择一个 MSKU")
     keyword_sources.get(source)                        # 不认识的数据源直接拒，不悄悄换成别家
     agent = jobs.clean_agent(p.get("agent"))
     return {"mode": mode, "query": query, "site": C.site(p.get("site") or p.get("marketplace")),
             "competitors": comps, "brand": str(p.get("brand") or "").strip()[:40],
             "price": C.opt_number(p.get("price"), "售价", 0.01, 100000),
             "target_acos": C.opt_number(p.get("target_acos"), "目标 ACoS", 1, 100),
+            **({"local_item":local_item} if local_item else {}),
             "sid": sid, "cross_sources": [str(x) for x in (p.get("cross_sources") or []) if str(x).strip()][:4],
             "source": source, "cross_all": cross_all, "agent": agent,
             "product_text": str(p.get("product_text") or "").strip()[:PRODUCT_TEXT_MAX]}
@@ -242,7 +251,7 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
     pool = Pool(src.label)
     L = lambda role: label(src.label, role)   # noqa: E731 — 「Helium 10 拓展词」
     bench: Optional[Dict[str, Any]] = None
-    extras = extra_sources(p.get("cross_sources") or [], getattr(src, "host", ""))
+    extras = [] if getattr(src, "explicit_only", False) else extra_sources(p.get("cross_sources") or [], getattr(src, "host", ""))
     extra_task = None
     profile_task: Optional[asyncio.Task] = None
     listing = PP.listing_text({}, {}, p.get("product_text") or "")
@@ -324,8 +333,25 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
             if r.get("evidence_sales") is not None:
                 pool.rows[norm(r["keyword"])]["evidence_sales"] = fetch.val(r.get("evidence_sales"))
     st: Dict[str, Any] = {"terms": {}, "days": 0, "error": ""}
+    if p.get("local_item"):
+        from app.services.data_gateway import ad_catalog
+        choice=p["local_item"]
+        linked=ad_catalog.profile(choice["revision"],choice["shop"],site,p["query"],choice["msku"],7)
+        if not linked["queries"]:
+            raise ValueError("没有匹配的搜索词，请核对近 7 天广告商品与搜索词明细，或取消店铺选择")
+        for r in linked["queries"]:
+            q=norm(r["word"])
+            if r.get("sku_count")!=1 or not q or re.fullmatch(r"b0[a-z0-9]{8}",q) or r.get("ads_orders") is None:
+                continue
+            b=st["terms"].setdefault(q,{"clicks":0,"orders":0,"cost":0,"sales":0})
+            for k,col in (("clicks","clicks"),("orders","ads_orders"),("cost","ads_cost"),("sales","ads_sales")):
+                b[k]+=r.get(col,0)
+        # 网页近 7 日含归因延迟。只保护已成交的词，不用近期零单否定。
+        st["days"]=7
+        st["terms"]={k:v for k,v in st["terms"].items() if v["orders"]>0}
     if p.get("sid"):
         st = await search_terms(int(p["sid"]))
+    if p.get("sid") or p.get("local_item"):
         for q, b in st["terms"].items():
             if b["orders"] >= HARVEST_MIN_ORDERS:
                 pool.add(q, HARVEST, orders=b["orders"])
@@ -396,6 +422,8 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
     if p.get("sid"):
         extra_lines.append(f"领星 SP 搜索词报表：读到 {st['days']} 天（近 {SEARCH_TERM_DAYS} 天，跳过最近 2 天的归因延迟）"
                            + (f"，失败原因：{st['error']}" if st.get("error") else ""))
+    if p.get("local_item"):
+        extra_lines.append("领星网页近 7 天搜索词仅纳入可唯一归属本 MSKU 的成交词。为避免归因延迟，本次未将近期零单作为否定依据。")
     providers = sorted({x for x in (prof.get("provider"), fit_info.get("provider"), res.get("provider")) if x})
     doc["sections"].append(C.declaration(src.label, spent, calls, unit=src.unit, extra=extra_lines + [
         "产品画像：AI 从 Listing 原文和买家评价里抽取；规格、功能、明说没有的功能都要能在原文里找到出处，找不到的丢掉；"
@@ -406,7 +434,7 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
         f"否定词：属性冲突 / 别的产品 / 人群不符（上面那步）；领星真实数据里 ≥{NEG_MIN_CLICKS} 点击 0 单的搜索词（否定精准）；含免费 / 二手 / DIY / 教程等意图不符的词（否定词组）。",
         "金额单位是站点币种 " + cur + "。"]))
     doc["meta"] = f"数据源 {src.label}" + "".join(f" + {r['label']}" for r in extra_results if r["rows"]) + \
-                  (" + 领星" if st["days"] else "") + (f" · 交叉验证 {len(cross['sources'])} 家" if cross else "") + f" · 站点 {site} · 约扣 {spent} {src.unit}" + \
+                  (" + 领星" if st["days"] else "") + (f" · 交叉验证 {len(cross['sources'])} 家" if cross else "") + f" · 站点 {site} · {'' if getattr(src, 'explicit_only', False) else '约扣 '}{spent} {src.unit}" + \
                   (f" · AI {' / '.join(providers)}" if providers else "")
     return {"doc": doc, "facts": facts, "ai": res, "cross": cross, "calls": calls, "spent": spent}
 

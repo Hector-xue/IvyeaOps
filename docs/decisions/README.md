@@ -114,6 +114,20 @@ git log 记得住「改了什么」，记不住「为什么不选另一条路」
 | [0094](./0094-digital-employees.md) | 运营分身与新品工作单的回执核对 | 2026-12-21 |
 | [0095](./0095-warehouse-on-demand.md) | 本机数据仓按来源查单条，店铺查询与写入分开授权 | 2026-12-22 |
 | [0096](./0096-employee-chat-and-mobile-warehouse.md) | 员工卡片复用固定会话，手机数据仓优先显示仓内查询 | 2026-12-23 |
+| [0097](./0097-turn-and-card-effort.md) | 任务台和 Bot 按调用选择模型与推理档位 | 2026-12-23 |
+| [0098](./0098-account-login-and-builtin-staff.md) | 网站账号直接授权与内置运营员工 | 2026-12-23 |
+| [0099](./0099-product-entry-and-theme-menus.md) | 新品上市从商品开始与表单主题菜单 | 2026-12-23 |
+| [0100](./0100-store-login-and-discussions.md) | 我的店铺复用领星网页授权与群聊回看 | 2026-12-23 |
+| [0101](./0101-browser-login-and-query-recovery.md) | 网页登录恢复与查询失败后的授权处理 | 2026-12-23 |
+| [0102](./0102-keep-login-window-and-check-child-units.md) | 授权复核保留原窗口，查竞品核对子体销量和周期 | 2026-12-24 |
+| [0103](./0103-child-purchase-lower-bound.md) | 区分卖家精灵子体购买量下限和月销量估算值 | 2026-12-24 |
+| [0104](./0104-warehouse-in-workbench.md) | 业务页复用网页登录，按站点和任务范围刷新 | 2026-12-24 |
+| [0105](./0105-store-web-reports.md) | 本机网页账号读取领星经营报表，取消工作台每日次数限制 | 2026-12-24 |
+| [0106](./0106-shared-store-boards.md) | 经营看板复用同一套组件，仓内快照按需补齐 | 2026-12-24 |
+| [0107](./0107-lingxing-advertising.md) | 从领星 ERP 单点登录广告后台，按时段核对全部活动 | 2026-12-24 |
+| [0108](./0108-shared-lingxing-source.md) | 经营分析与我的店铺共用领星来源，网页日表独立入仓 | 2026-12-24 |
+| [0109](./0109-warehouse-ad-review.md) | 本机广告报表、建议与受控工单分开核验 | 2026-12-24 |
+| [0110](./0110-warehouse-web-orders.md) | 关键词策略、逐词优化和刊登复用本机账号，原网页由人提交 | 2026-12-24 |
 
 ## 模板
 

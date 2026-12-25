@@ -10,6 +10,7 @@ import { dataSourceMeta, workbenchCard, type DataSourceId } from "../../../lib/d
 import { runPool } from "../../../lib/pool";
 import { useToast } from "../../../components/toast";
 import { useAutoRecord } from "./useAutoRecord";
+import WarehouseRefresh from "./WarehouseRefresh";
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 
@@ -20,6 +21,7 @@ function metricsToPulse(asin: string, marketplace: string, m: Record<string, any
     price: m.price ?? null, bsr: m.bsr ?? null, bsr_category: m.bsr_category ?? null,
     sub_rank: m.sub_rank ?? null, sub_category: m.sub_category ?? null,
     est_sales: m.est_sales ?? null, rating: m.rating ?? null, review_count: m.review_count ?? null,
+    parent_units_30d: m.parent_units_30d, est_sales_min: m.est_sales_min,
     variations: m.variations ?? null, coupon: m.coupon ?? null, deal: m.deal ?? null,
     inventory: m.inventory ?? null,
   };
@@ -42,6 +44,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   // 自定义源也要写对名字（以前只认两家，其它一律写成 Sorftime）
   const sourceName = dataSourceMeta(dataSource).name;
   const web = dataSource.startsWith("web:");
+  const direct = dataSourceMeta(dataSource).direct;
 
   // Cache-first load: source-isolated snapshots, no provider call.
   const loadCache = async () => {
@@ -68,10 +71,10 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
   useEffect(() => { loadCache(); /* eslint-disable-next-line */ }, [kind, marketplace, dataSource]);
 
   // Live pulse one ASIN (spends quota) — explicit user action only.
-  const fetchOne = async (asin: string, batch = false) => {
+  const fetchOne = async (asin: string, batch = false, force=false) => {
     setStates(p => ({ ...p, [asin]: { kind: "loading" } }));
     try {
-      const card = await workbenchCard(dataSource, "asin", asin, marketplace, {batch});
+      const card = await workbenchCard(dataSource, "asin", asin, marketplace, {batch,force});
       if (card) {
         setStates(p => ({ ...p, [asin]: { kind: "ok", pulse: card.data as AsinPulse, delta: {},
           ts: Date.parse(card.fetched_at), cached: card.cached } }));
@@ -130,6 +133,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
 
   return (
     <div className="dsx-stack">
+      {direct && <WarehouseRefresh scope={kind} site={marketplace} reload={loadCache}/>}
       {items.length === 0 ? (
         <Card>
           <EmptyState icon={kind === "own" ? "store" : "goal"} title={emptyTitle} desc={emptySub}
@@ -152,7 +156,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
                     : "后台每天还会给每个 ASIN 自动记一笔（同样每个 1 次调用），不需要时在上方「异动」栏右边关掉。"}
                 </InfoTip>
               </span>}
-              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : web ? "全部仅读库" : "全部刷新"}</Button>
+              {!direct && <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || items.length === 0}>{refreshing ? "刷新中…" : web ? "全部仅读库" : "全部刷新"}</Button>}
             </div>
           </div>
           <section className="dsx-card amx-card">
@@ -160,7 +164,7 @@ export default function AsinMonitor({ kind, marketplace, dataSource, onChanged }
               warehouse={web}
               rows={items.map((it) => ({ id: it.id, asin: it.asin, label: it.label, state: states[it.asin] ?? { kind: "idle" } }))}
               marketplace={marketplace}
-              onRefresh={(asin) => void fetchOne(asin)}
+              onRefresh={(asin) => void fetchOne(asin,false,true)}
               onRemove={(row) => { const it = items.find((x) => x.id === row.id); if (it) void handleRemove(it); }}
             />
           </section>

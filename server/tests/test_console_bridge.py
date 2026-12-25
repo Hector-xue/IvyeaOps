@@ -151,6 +151,25 @@ def test_stream_turn_then_resume_next_turn(monkeypatch):
     assert [m["content"] for m in d["messages"] if m["role"] == "assistant"][0].endswith("好")
 
 
+def test_model_and_effort_reach_only_selected_turn(monkeypatch):
+    from app.services.agent_backends.tuning import Options
+    be = _StreamBackend([{"kind": "done", "text": "好"}])
+    be.tuning = lambda selected='', **kw: Options(("low",), "small", {"main": ("high",)})
+    _install(monkeypatch, be)
+    with pytest.raises(AgentError):
+        turns.prepare({"message":"查一下", "model":"main", "reasoning_effort":"low"}, "alice")
+
+    async def run():
+        prep = turns.prepare({"message":"查一下", "model":"main", "reasoning_effort":"high"}, "alice")
+        chunks = await _collect(prep)
+        await _collect(turns.prepare({"message":"继续", "session_id": prep.session_id}, "alice"))
+        return _frames(chunks)[0][1]
+
+    start = asyncio.run(run())
+    assert (start["model"], start["reasoning_effort"]) == ("main", "high")
+    assert [(r.model, r.reasoning_effort) for r in be.reqs] == [("main", "high"), ("", "")]
+
+
 def test_full_access_mode_allows_writes(monkeypatch):
     be = _StreamBackend([{"kind": "done", "text": "ok"}])
     _install(monkeypatch, be)

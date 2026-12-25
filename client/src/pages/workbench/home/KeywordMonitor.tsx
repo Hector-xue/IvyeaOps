@@ -6,6 +6,7 @@ import {
 } from "../../../api/home";
 import { dataSourceMeta, workbenchCard, type DataSourceId } from "../../../lib/dataSource";
 import { runPool } from "../../../lib/pool";
+import WarehouseRefresh from "./WarehouseRefresh";
 import { useToast } from "../../../components/toast";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, InfoTip, Meter, Pill, Skeleton, StatGroup } from "../../../components/ds";
@@ -74,14 +75,14 @@ function parseDetail(d: Record<string, any> | null) {
   const competition = num(root.competitionIndex ?? root.competition_index ?? root.competition ?? null)
     ?? fpCompetition(root.pit_competition_of_fp)
     ?? deriveCompetition(
-      num(root.search_result_competitor_count ?? root["搜索结果竞品数量"] ?? root.products ?? null),
+      num(root.search_result_competitor_count ?? root["搜索结果竞品数量"] ?? root.products ?? root.product_count ?? null),
       searchVolume,
     );
   return {
     searchVolume,
     competition,
     cpc:          num(root.recommended_cpc_bid ?? root["推荐cpc竞价"] ?? root.averageCpc
-                      ?? root.average_cpc ?? root.cpc ?? null),
+                      ?? root.average_cpc ?? root.cpc ?? root.ppc_bid ?? null),
     purchaseRate: num(root.purchaseRate ?? root.purchase_rate ?? root.buyRate ?? null),
   };
 }
@@ -354,6 +355,7 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
   };
 
   const ok = state.kind === "ok";
+  const extra = state.kind==="ok" && dataSourceMeta(dataSource).direct ? state.data.detail : null;
   return (
     <>
       <tr className={open ? "kw-open" : undefined}>
@@ -377,13 +379,14 @@ function KeywordRow({ keyword, state, marketplace, dataSource, onRemove, onRefre
           <td colSpan={5} className="kw-err">{state.msg}</td>
         ) : (
           <>
-            <td className="num"><b>{fmtVol(detail?.searchVolume ?? null)}</b></td>
+            <td className="num"><b>{fmtVol(detail?.searchVolume ?? null)}</b>
+              {extra?.purchases!=null && <div className="muted">月购 {fmtVol(extra.purchases)}</div>}</td>
             <td className="kw-comp">
               {detail?.competition != null
                 ? <Meter value={detail.competition / 100} tone={comp === "high" ? "bad" : comp === "mid" ? "warn" : "good"} label={String(Math.round(detail.competition))} />
                 : <span className="muted">—</span>}
             </td>
-            <td className="num">{detail?.cpc != null ? `$${detail.cpc.toFixed(2)}` : "—"}</td>
+            <td className="num">{detail?.cpc != null ? (extra?"": "$")+detail.cpc.toFixed(2) : "—"}</td>
             <td className="num">{detail?.purchaseRate != null ? `${(detail.purchaseRate * 100).toFixed(1)}%` : "—"}</td>
             <td>{trend.length >= 2 ? <span className="kw-trend"><Sparkline values={trend} /><small>{trend.length} 个月</small></span> : <span className="muted">—</span>}</td>
           </>
@@ -498,10 +501,11 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
 
   // Live pulse one keyword (spends quota) — explicit only.
   const web = dataSource.startsWith("web:");
-  const fetchOne = async (kw: string, batch = false) => {
+  const direct = dataSourceMeta(dataSource).direct;
+  const fetchOne = async (kw: string, batch = false, force=false) => {
     setStates(p => ({ ...p, [kw]: { kind: "loading" } }));
     try {
-      const card = await workbenchCard(dataSource, "keyword", kw, marketplace, {batch});
+      const card = await workbenchCard(dataSource, "keyword", kw, marketplace, {batch,force});
       if (card) {
         setStates(p => ({ ...p, [kw]: { kind: "ok", data: card.data as KeywordData,
           ts: Date.parse(card.fetched_at), cached: card.cached } }));
@@ -584,6 +588,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
 
   return (
     <div className="dsx-stack">
+      {direct && <WarehouseRefresh scope="keyword" site={marketplace} reload={loadCache}/>}
       {keywords.length === 0 ? (
         <Card>
           <EmptyState icon="search" title="添加你关注的关键词"
@@ -610,7 +615,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
             <div className="dsx-toolbar-end">
               {web ? <span className="ads-asof">{dataSourceMeta(dataSource).note}</span> :
                 <span className="ads-asof am-hint">打开页面看的是缓存<InfoTip>点「全部刷新」或行尾的刷新才实时拉取：每个词消耗 1 次 {sourceName} 调用。</InfoTip></span>}
-              <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || keywords.length === 0}>{refreshing ? "查询中…" : web ? "全部仅读库" : "全部刷新"}</Button>
+              {!direct && <Button icon="regenerate" onClick={refreshAll} disabled={refreshing || keywords.length === 0}>{refreshing ? "查询中…" : web ? "全部仅读库" : "全部刷新"}</Button>}
             </div>
           </div>
 
@@ -630,7 +635,7 @@ export default function KeywordMonitor({ marketplace, dataSource }: { marketplac
                 <tbody>
                   {sorted.map(kw => (
                     <KeywordRow key={kw} keyword={kw} state={states[kw] ?? { kind: "idle" }} marketplace={marketplace} dataSource={dataSource}
-                      onRemove={() => removeKeyword(kw)} onRefresh={() => fetchOne(kw)}
+                      onRemove={() => removeKeyword(kw)} onRefresh={() => fetchOne(kw,false,true)}
                       onAdd={addOne} isMonitored={(w) => keywords.includes(w.toLowerCase())} />
                   ))}
                 </tbody>

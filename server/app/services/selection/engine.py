@@ -44,6 +44,11 @@ _tasks: Dict[str, asyncio.Task] = {}
 _sem: Optional[asyncio.Semaphore] = None
 
 
+def _known_share(products, field):
+    known = [row[field] for row in products if row.get(field) is not None]
+    return round(sum(map(bool, known)) * 100 / len(known), 1) if known else None
+
+
 def _semaphore() -> asyncio.Semaphore:
     global _sem
     if _sem is None:
@@ -360,8 +365,8 @@ async def _evaluate(ctx: _Ctx) -> Dict[str, Any]:
             "top_n": report.get("top_n") or [],
             "price_bands": bands,
             "main_band": band,
-            "a_plus_share": round(sum(1 for p in products if p.get("a_plus")) / len(products) * 100, 1) if products else None,
-            "video_share": round(sum(1 for p in products if p.get("video")) / len(products) * 100, 1) if products else None,
+            "a_plus_share": _known_share(products, "a_plus"),
+            "video_share": _known_share(products, "video"),
         }
         result["competitors"] = products
 

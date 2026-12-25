@@ -30,10 +30,15 @@ def options() -> List[Dict[str, Any]]:
         if not set(REQUIRED) <= caps:
             out.append({"id": src.id, "label": src.label, "ready": False, "note": _missing_note(src.label)})
         elif sources.configured(src.id):
-            out.append({"id": src.id, "label": src.label, "ready": True, "note": ""})
+            spec = sources.REGISTRY.get(src.id)
+            note = "直接查已授权网页" if spec and spec.explicit else ""
+            out.append({"id": src.id, "label": src.label, "ready": True, "note": note})
         else:
             ok, why = src.ready()
             out.append({"id": src.id, "label": src.label, "ready": bool(ok), "note": "" if ok else why})
+    for spec in sources.REGISTRY.values():
+        if spec.explicit and spec.id not in keyword_sources.SOURCES and sources.configured(spec.id):
+            out.append({"id": spec.id, "label": spec.label, "ready": True, "note": "直接查已授权网页"})
     return out
 
 

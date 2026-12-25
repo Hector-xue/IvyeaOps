@@ -42,7 +42,9 @@
 .bx-chip{max-width:100%;border:1px solid var(--b);background:var(--bg);border-radius:14px;padding:3px 10px;
   font:inherit;font-size:var(--fs-10);color:var(--t2);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bx-chip:hover{border-color:var(--acc);color:var(--t)}
-.bx-composer-foot{display:flex;align-items:center;gap:12px;margin-top:12px}
+.bx-composer-foot{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;margin-top:12px}
+.bx-composer-foot .bx-auto{max-width:100%;flex:none}
+.bx-composer-foot .cc-effort{min-height:32px}
 .bx-composer-foot > :last-child{margin-left:auto}
 .bx-auto{display:inline-flex;align-items:center;gap:8px;font-size:var(--fs-11);color:var(--t2);cursor:pointer}
 
@@ -191,7 +193,6 @@
   .bx-col:has(.bx-col-empty){display:none}
   .bx-drawer{width:100vw}
   .bx-goalbar .bx-bar{width:70px}
-  .bx-composer-foot{flex-wrap:wrap}
   .bx-report-body{padding:12px}
 }
 
@@ -314,7 +315,14 @@
 
 /* 1 · 右栏 */
 .bx-home-side{position:sticky;top:var(--bx-stick,12px);max-height:var(--bx-side-h,none);display:flex;flex-direction:column;min-width:0}
-.bx-home-side > .dsx-card{display:flex;flex-direction:column;min-height:0;max-height:100%}
+.bx-home-side > .dsx-card{display:flex;flex-direction:column;min-height:0;flex-shrink:1}
+.bx-home-side > .dsx-card > .dsx-card-hd{flex:none}
+@media (min-width:1101px){
+  /* 外层只有 max-height，子卡片的 100% 没有确定基准。把上限直接给卡片。 */
+  .bx-home-side > .dsx-card{max-height:var(--bx-side-h,none)}
+  .bx-home-side .bw-wall{padding-bottom:74px}
+  .bx-home-side > .dsx-card > .dsx-card-bd{overscroll-behavior-y:contain;scroll-padding-block:6px 90px}
+}
 .bx-home-side > .dsx-card > .dsx-card-bd{flex:1 1 auto;min-height:0;overflow-y:auto;padding-top:6px}
 @media (max-width:1100px){
   .bx-home-side{position:static;max-height:none}

@@ -252,7 +252,7 @@ async def _exec_agent(mid: str, m: dict[str, Any], c: dict[str, Any], bot: str, 
     if inbox is not None:
         kw["inbox"] = inbox
     try:
-        out = await runner.run_agent(bot, system, prompt, cwd=str(cwd), write=bool(c.get("write")),
+        out = await runner.run_agent(bot, system, prompt, mission=m, card=c, cwd=str(cwd), write=bool(c.get("write")),
                                      on_progress=progress(mid, c["id"]), goal_mode=c.get("goal_mode", True), **kw)
     except AgentError as exc:
         await _agent_failed(mid, c["id"], bot, exc, rs)
@@ -351,6 +351,8 @@ async def split_into(mid: str, cid: str, raw: list[Any], rs: list[dict[str, Any]
         for k in kids:
             k["parent"] = cid
             k["depth"] = int(parent.get("depth") or 0) + 1
+            if parent.get("reasoning_effort") and not k.get("program"):
+                k["reasoning_effort"] = parent["reasoning_effort"]
             if parent.get("write") and not k.get("program"):
                 k["write"] = True
                 k["write_ok"] = bool(parent.get("write_ok"))
@@ -426,7 +428,7 @@ async def _exec_race(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Pa
         cc = {**c, "git": g} if g else c
         system, prompt = prompts.exec_prompt(m, cc, up, workdir=str(d))
         try:
-            out = await runner.run_agent(bot, system, prompt, cwd=str(d), write=bool(c.get("write")),
+            out = await runner.run_agent(bot, system, prompt, mission=m, card=c, cwd=str(d), write=bool(c.get("write")),
                                          goal_mode=c.get("goal_mode", True),
                                          on_progress=progress(mid, c["id"], prefix=f"{roster.label_of(bot, rs)}：", by=bot))
         except AgentError as exc:
@@ -472,7 +474,7 @@ async def _exec_race(mid: str, m: dict[str, Any], c: dict[str, Any], workdir: Pa
     verdict, used, reason = None, 0, ""
     for _ in range(2):
         try:
-            text = await runner.generate(judge, system, prompt)
+            text = await runner.generate(judge, system, prompt, mission=m, card=c, stage="评选")
             used += 1
         except AgentError as exc:
             reason = str(exc)
@@ -656,7 +658,7 @@ async def _review(mid: str, cid: str, rs: list[dict[str, Any]]) -> None:
     reason = ""
     for _ in range(2):
         try:
-            text = await runner.generate(who, system, prompt)
+            text = await runner.generate(who, system, prompt, mission=m, card=c, stage="验收")
             used += 1
         except AgentError as exc:
             reason = str(exc)

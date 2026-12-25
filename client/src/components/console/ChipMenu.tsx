@@ -5,7 +5,7 @@ import Pop from "../Pop";
 
 export type ChipOption = { value: string; label: string; sub?: string; icon?: string; tone?: "calm" | "warn" | "danger" };
 
-export default function ChipMenu({ className = "", icon, label, title, value, options, onChange, footer, width = 300 }: {
+export default function ChipMenu({ className = "", icon, label, title, value, options, onChange, footer, openSignal, width = 300 }: {
   className?: string;
   icon: string;
   label: string;
@@ -16,12 +16,18 @@ export default function ChipMenu({ className = "", icon, label, title, value, op
   /** 列表下面单独的一项（新建工作区）：它是动作，不和选项混排。 */
   footer?: { icon: string; label: ReactNode; onClick: () => void };
   width?: number;
+  openSignal?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
   const btn = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
+  const lastSignal = useRef(openSignal);
+  useEffect(() => {
+    if (lastSignal.current !== openSignal) setOpen(true);
+    lastSignal.current = openSignal;
+  }, [openSignal]);
   const count = options.length + (footer ? 1 : 0);
 
   useEffect(() => {

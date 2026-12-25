@@ -127,7 +127,7 @@ export const BOARDS: BoardEntry[] = [
   {
     // 我的店铺：原驾驶舱的经营侧（领星）。只有管理员 —— 广告看板能发起会改线上
     // 投放的调整，后端 /api/cockpit 与 /api/lingxing 也有真闸。
-    to: "/store", icon: "store", label: "我的店铺", desc: "广告、利润、库存、工单", group: "tools", legacySection: "运营",
+    to: "/store", icon: "store", label: "我的店铺", desc: "领星账号查库存与销量，API 看广告、利润和工单", group: "tools", legacySection: "运营",
     pathLabel: "~/我的店铺", admin: true, ready: true,
   },
   {

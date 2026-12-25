@@ -137,6 +137,12 @@ if ($CanUseWheelhouse) {
 }
 if ($LASTEXITCODE -ne 0) { Write-Fail "后端依赖安装失败。请检查网络、Python 版本或磁盘空间后重试。" }
 Write-Info "  后端依赖已装进 server\.venv。"
+# 工作台独立登录窗口优先用系统浏览器。仅在找不到 Edge 和 Chrome 时随安装准备。
+& $VenvPy -c "import sys; sys.path.insert(0, sys.argv[1]); from app.services.listing.scrape import _browser_bin; sys.exit(0 if _browser_bin() else 1)" "$RepoRoot\server"
+if ($LASTEXITCODE -ne 0) {
+    & $VenvPy -m playwright install --no-shell chromium
+    if ($LASTEXITCODE -ne 0) { Write-Warn "未能准备网页登录浏览器，接口授权仍可使用。" }
+}
 
 # ── 3. 前端构建（预构建包已自带 dist 则整段跳过）──────────────────────────────
 if (-not $HasPrebuilt) {

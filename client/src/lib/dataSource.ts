@@ -7,6 +7,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { listConfiguredSources, listDataSources, lookupData } from "../api/dataSources";
 import { errText } from "./errText";
+import { wordReport } from "../api/warehouseOps";
 
 export type BuiltinDataSourceId = "sorftime" | "sif" | "sellersprite";
 export type CustomDataSourceId = `custom:${string}`;
@@ -21,6 +22,7 @@ export type DataSourceMeta = {
   surfaces: DataSourceSurface[];
   custom?: boolean;
   onDemand?: boolean;
+  direct?: boolean;
   /** 自定义源已配好的能力名（用来说明缺什么） */
   caps?: string[];
 };
@@ -140,8 +142,9 @@ export function loadCustomDataSources(force = false): Promise<DataSourceMeta[]> 
       if (current !== version) return customs;
       const stored = (body.member_views || []).filter(x=>["web:sellersprite","web:helium10"].includes(x.id))
         .map((x): DataSourceMeta => ({id:x.id as DataSourceId,name:x.name,custom:true,ready:true,
-          surfaces:["home","market","playbook"],onDemand:!!x.on_demand,
-          note:x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
+          surfaces:["home","market","playbook"],onDemand:!!x.on_demand||!!x.direct,direct:!!x.direct,
+          note:x.direct?"优先使用本机数据，缺少时直接查卖家精灵。刷新会重新读取网页。":
+            x.on_demand ? "先读数据仓。手动查单条时，缺数据才打开已授权网页" : "仅读取已入库的单品和关键词",
           caps:["home_asin_pulse","home_keyword_pulse","keyword_pipeline","asin_pipeline"]}));
       setCustomDataSources([...(body.sources || []).map(toMeta),...stored]);
     } catch {
@@ -248,17 +251,45 @@ export function dataSourceMeta(id: DataSourceId, surface?: DataSourceSurface): D
 
 /** 仅从用户主动的单条操作调用。普通页面预览、批量刷新和后台任务不能派发。 */
 export async function workbenchCard(id: DataSourceId, mode: "asin"|"keyword", query: string, site: string,
-                                    options: {batch?: boolean; signal?: AbortSignal} = {}) {
+                                    options: {batch?: boolean; force?:boolean; signal?: AbortSignal} = {}) {
   if (!id.startsWith("web:")) return null;
   const live = !!dataSourceMeta(id).onDemand && !options.batch;
   try {
     const result = await lookupData(mode === "asin" ? "home_asin_pulse" : "home_keyword_pulse", {
       [mode]: query.trim(), site, source: id, cache_only: !live, ...(live ? {workbench:true} : {}),
+      ...(live && options.force && dataSourceMeta(id).direct ? {force:true} : {}),
     }, options.signal);
     if (!result.persisted) throw new Error("本次未能入库。请检查数据仓开关和可用空间后重试");
     return result;
   } catch (err) {
     if (options.signal?.aborted) throw new DOMException("已停止等待", "AbortError");
-    throw new Error(errText(err, "读取本机数据仓失败，请检查来源授权与电脑状态"));
+    throw new Error(errText(err, "读取本机数据仓失败，请在「我的账号」检查连接"));
   }
+}
+
+/** 词表是附加证据。补录失败时只复用当前授权的资料，不重复发起网页查询。 */
+export async function researchCards(id: DataSourceId, mode: "asin"|"keyword", query: string, site: string,
+                                    signal: AbortSignal, progress: (value:{step:string;done:number;total:number})=>void) {
+  const words = id==="web:sellersprite" && dataSourceMeta(id).direct;
+  const notes:string[] = [];
+  async function readWords(reverse:boolean) {
+    progress({step:reverse?"核对卖家精灵反查词和自然排名":"核对卖家精灵关键词和拓展词",done:reverse?1:0,total:2});
+    try {
+      const result = await wordReport(query.trim(),site,reverse);
+      if (!result.complete) notes.push("本次词表样本 "+result.rows.length+" / "+(result.total??"未知")+" 条");
+      return true;
+    } catch(e) {
+      notes.push("未能补齐"+(reverse?"反查词":"拓展词")+"，沿用当前账号已保存的资料。"+errText(e,"可稍后刷新词表"));
+      return false;
+    }
+  }
+  const failed = words && mode==="keyword" && !await readWords(false);
+  if (signal.aborted) return [];
+  const card = await workbenchCard(id,mode,query,site,{signal,batch:failed}).catch(e=>{
+    if (failed) throw new Error(notes.join(" ")+" "+errText(e));
+    throw e;
+  });
+  if (words && mode==="asin" && !signal.aborted) await readWords(true);
+  if (card) notes.unshift((card.cached?"复用数据仓":card.coalesced?"合并查询":"已查询并入库")+" · "+card.source_name+" · "+new Date(card.fetched_at).toLocaleString());
+  return notes;
 }

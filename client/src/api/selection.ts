@@ -174,6 +174,7 @@ export interface CrossRow {
 }
 
 export interface SelectionResult {
+  source?: string;
   version: number;
   input: JobMeta["input"];
   source_label: string;

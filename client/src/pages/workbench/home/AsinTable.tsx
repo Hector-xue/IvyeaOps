@@ -128,7 +128,11 @@ export default function AsinTable({ rows, marketplace, onRefresh, onRemove, ware
                         </small>
                       )}
                     </td>
-                    <Num label="月销" change={<Change v={delta.est_sales} kind="count" />}>{fmtVol(pulse!.est_sales)}</Num>
+                    <Num label="月销" change={<Change v={delta.est_sales} kind="count" />}>
+                      {pulse!.parent_units_30d != null ? <>父体 {fmtVol(pulse!.parent_units_30d)}</> : fmtVol(pulse!.est_sales)}
+                      {pulse!.est_sales_min != null ? <small>子体 ≥ {fmtVol(pulse!.est_sales_min)}</small> :
+                        pulse!.parent_units_30d != null && pulse!.est_sales != null && <small>子体 {fmtVol(pulse!.est_sales)}</small>}
+                    </Num>
                     <Num label="评分">{pulse!.rating != null ? <>{pulse!.rating.toFixed(1)}<span className="amx-star"><Icon name="star" size={11} strokeWidth={0} /></span></> : "—"}</Num>
                     <Num label="评论" change={<Change v={delta.review_count} kind="count" />}>{fmtVol(pulse!.review_count)}</Num>
                     <Num label="变体">{pulse!.variations != null ? pulse!.variations : "—"}</Num>

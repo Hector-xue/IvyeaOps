@@ -1,3 +1,4 @@
+import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Calculator, ChevronRight, RefreshCw, Rocket, ShieldCheck } from "lucide-react";
@@ -157,10 +158,11 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
     <section className="cmx-box">
       <div className="cmx-row">
         <label className="cmx-grow">店铺 SID
-          <input className="cmx-ad-sid" list="cmx-stores" value={d.sid} autoComplete="off" maxLength={100}
-            disabled={!!busy || locked} placeholder="选择店铺或输入 SID" onChange={e=>change({sid:e.target.value,shop:"",node_id:"",project:undefined,listing_order:undefined,
-              site:opts.markets.find(m=>m.sid===e.target.value)?.country || d.site})}/>
-          <datalist id="cmx-stores">{[...stores].map(([id,name])=><option key={id} value={id}>{name}</option>)}</datalist>
+          <FieldSelect editable title="店铺 SID" className="cmx-ad-sid" value={d.sid} maxLength={100}
+            disabled={!!busy || locked} placeholder="选择店铺或输入 SID"
+            options={[...stores].map(([id,name])=>({value:id,label:name,sub:id}))}
+            onChange={sid=>change({sid,shop:"",node_id:"",project:undefined,listing_order:undefined,
+              site:opts.markets.find(m=>m.sid===sid)?.country || d.site})}/>
         </label>
         <span className="cmx-tag">{stores.get(sid) || "未选择"} · {opts.active && opts.scope.includes(sid) ? "允许提请写入" : "只读"}</span>
         <button className="dsx-btn sm" onClick={onOpenConfig}>配置写入范围</button>
@@ -177,7 +179,8 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
       {frozen && <small>已恢复这份工单的预算和关键词。再次预览只为尚未提交的活动生成新工单。</small>}
       <fieldset disabled={!!busy || (locked && !imported)}>
         <div className="cmx-grid cmx-ad-fields">
-          <label>站点<select disabled={locked} value={d.site} onChange={e=>change({site:e.target.value})}>{opts.sites.map(x=><option key={x}>{x}</option>)}</select></label>
+          <label>站点<FieldSelect title="站点" disabled={!!busy || locked} value={d.site} options={siteOptions(opts.sites)}
+            onChange={site=>change({site})}/></label>
           <label>在售 SKU<input className="cmx-ad-sku" readOnly={locked} value={d.sku} maxLength={40} onChange={e=>change({sku:e.target.value})}/></label>
           <label>品牌词<input className="cmx-ad-brand" readOnly={locked} value={d.brand} maxLength={80} onChange={e=>change({brand:e.target.value})}/></label>
           {values.map(([key,label,placeholder])=><label key={key}>{label}<input className={"cmx-ad-"+key} inputMode="decimal" readOnly={frozen || (locked && key==="price")} value={d[key]}
@@ -189,8 +192,8 @@ export default function AdLaunch({lead, onOpenConfig}: {lead: ReactNode; onOpenC
           <div className="cmx-sub">{market?.reason || "所选店铺与站点尚无可用广告档案。"} 可以在授权电脑上打开对应的广告创建页面。
             {" "}<Link className="cmx-link" to="/hub-settings#desk">配置电脑</Link></div>
           <div className="cmx-grid">
-            <label>配对电脑<select value={d.node_id} onChange={e=>change({node_id:e.target.value})}>
-              <option value="">仅测算</option>{nodes.map(n=><option key={n.id} value={n.id}>{n.name} · {n.online ? "在线" : "离线"}</option>)}</select></label>
+            <label>配对电脑<FieldSelect title="配对电脑" value={d.node_id} onChange={node_id=>change({node_id})}
+              options={[{value:"",label:"仅测算"}, ...nodes.map(n=>({value:n.id,label:n.name,sub:n.online?"在线":"离线"}))]}/></label>
             <label>网页显示的店铺名<input readOnly={boundShop} value={d.shop} onChange={e=>change({shop:e.target.value})}/></label>
           </div>
         </>}

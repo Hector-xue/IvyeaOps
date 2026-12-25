@@ -8,12 +8,12 @@ export default function WarehousePage() {
   const {role} = useAuth();
   const [params] = useSearchParams();
   const admin = role === "admin";
-  return <div className="hs-page dsx-enter gw-page">
+  return <div className="dsx-enter gw-page">
     {admin ? <DataGateway standalone key={params.toString()} initialShop={params.get("type")==="lingxing_item"}
-      initialHelp={params.get("tab")==="help"} initialRecords={params.get("tab")==="records"}/> : <>
-      <PageHeader title="本机数据仓" meta={<MetaItem>使用说明与离线演示</MetaItem>}/>
+      initialConnect={params.get("tab")==="connect"} initialHelp={params.get("tab")==="help"} initialRecords={params.get("tab")==="records"}/> : <>
+      <PageHeader title="本机数据仓" meta={<MetaItem>离线演示</MetaItem>}/>
       <div className="cmx gw-panel">
-        <p className="gw-hint">此账号可查看说明和体验演示。实际查询、店铺记录和授权由工作台管理员管理。</p>
+        <p className="gw-hint">可试用下方演示。账号授权和真实数据查询仅对管理员开放。</p>
         <WarehouseHelp/>
       </div></>}
   </div>;

@@ -11,10 +11,13 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Literal
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
-from app.services.data_gateway import cache, downloads, member, routing, service as gateway, shop as store_item
+from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
+from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
+from app.core.errors import ServiceError
+from . import warehouse_operations
 from app.core.security import require_user
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
@@ -54,6 +57,8 @@ display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0
 <script>try{{if(window.opener){{window.opener.postMessage({payload},location.origin);setTimeout(function(){{window.close()}},{900 if ok else 6000});}}}}catch(e){{}}</script>
 </body></html>""", status_code=200 if ok else 400)
 
+
+router.include_router(warehouse_operations.router)
 
 @router.get("/data-sources")
 def list_sources(_u: str = Depends(require_user)) -> Dict[str, Any]:
@@ -169,7 +174,7 @@ class MemberGrant(BaseModel):
     enabled: StrictBool
     approved: StrictBool = False
     node: str = Field("",max_length=80)
-    cap: StrictInt = Field(10,ge=1,le=40)
+    cap: StrictInt | None = None  # 旧客户端可继续传入，已不用于限次
     on_demand: StrictBool = False
 
 
@@ -183,6 +188,130 @@ class ShopBridge(BaseModel):
 class Retention(BaseModel):
     model_config = ConfigDict(extra="forbid")
     days: dict[str,StrictInt]
+
+
+class ReadListing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    approved: StrictBool
+
+
+@router.post("/data-sources/members/{source}/cap")
+def browser_limit(source: str):
+    member.registered(source)
+    raise ServiceError(410, "工作台已取消每日访问上限，请刷新页面")
+
+
+class RefreshCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    scope: Literal["listing", "performance", "settlement", "fba", "keyword", "own", "competitor", "market",
+                   "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
+                   "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d",
+                   "products_1d","products_7d","products_14d","products_30d","queries_1d","queries_7d","queries_14d","queries_30d","targets_1d","targets_7d","targets_14d","targets_30d"]
+    query: str = Field(default="", max_length=120)
+    site: str = ""
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    action: Literal["enable", "disable", "run", "stop", "ensure"]
+    clock: str = Field(default="08:00", max_length=5)
+    zone: str = Field(default="UTC", max_length=64)
+
+
+@router.get("/data-sources/refresh")
+def refresh_status(response: Response, scope: str, site: str = ""):
+    response.headers["Cache-Control"] = "private, no-store"
+    return refresh.get(scope, site)
+
+
+@router.post("/data-sources/refresh")
+def refresh_command(body: RefreshCommand):
+    return refresh.change(**body.model_dump())
+
+
+@router.get("/data-sources/lingxing-boards/{kind}")
+def shop_board(kind: Literal["inventory", "profit", "ads", "promo"], revision: str, response: Response,
+               target_days: int = 60, warn_days: int = 21, sid: int | None = None, include_ended: bool = False,
+               report: Literal["auto", "campaign", "settlement", "import"] = "auto", days: int = 7):
+    response.headers["Cache-Control"] = "private, no-store"
+    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report, days)
+
+
+@router.get("/data-sources/lingxing-reports/{kind}")
+def shop_report(kind: str, revision: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return shop_reports.snapshot(revision, kind)
+
+
+@router.post("/data-sources/lingxing-reports/{kind}/import")
+def import_activities(kind: Literal["campaign", "promotion"], revision: str, upload: UploadFile, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return report_file.ingest(revision, kind, upload)
+
+
+class AdRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    scope: str
+    goal: float = Field(gt=0, le=1000)
+    fingerprint: str = Field(pattern="^[a-f0-9]{24}$")
+
+
+class AdReview(AdRequest):
+    ids: list[str] | None = None
+    context: StrictBool = False
+    shop: str = Field(default="", max_length=200)
+
+
+class AdSelection(AdRequest):
+    ids: list[str] = Field(min_length=1)
+    ai: StrictBool
+
+
+class AdUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: str = Field(pattern="^[a-f0-9]{16}$")
+    action: Literal["done","cancelled","review"]
+    note: str = Field(default="", max_length=500)
+
+
+@router.get("/data-sources/ad-advice")
+def local_advice(revision: str, scope: str, goal: float, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return ad_advice.build(revision, scope, goal)
+
+
+@router.post("/data-sources/ad-advice")
+async def review_local_ads(body: AdReview):
+    return await ad_advice.analyze(body.revision, body.scope, body.goal, body.fingerprint, body.shop, body.ids, body.context)
+
+
+@router.get("/data-sources/ad-tasks")
+def local_ad_tasks(revision: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return ad_tasks.tasks(revision)
+
+
+@router.post("/data-sources/ad-tasks")
+def create_ad_tasks(body: AdSelection, actor: str = Depends(require_user)):
+    return ad_tasks.create(body.revision, body.scope, body.goal, body.fingerprint, body.ids, body.ai, actor)
+
+
+@router.post("/data-sources/ad-tasks/{tid}")
+async def update_ad_task(tid: str, body: AdUpdate, actor: str = Depends(require_user)):
+    return await ad_tasks.change(body.revision, tid, body.action, body.note, actor)
+
+
+@router.get("/data-sources/lingxing-products")
+def shop_products(response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    return products.snapshot()
+
+
+@router.post("/data-sources/lingxing-products")
+async def read_products(body: ReadListing, response: Response, actor: str = Depends(require_user)):
+    if not body.approved:
+        raise ServiceError(403, "请先确认读取领星的当前商品列表")
+    response.headers["Cache-Control"] = "private, no-store"
+    return await products.sync(body.revision, actor)
 
 
 @router.get("/data-sources/gateway")
@@ -210,10 +339,44 @@ def warehouse_download(kind: Literal["guide", "windows"]):
     })
 
 
+@router.post("/data-sources/members/{source}/login")
+async def member_login(source: str, request: Request, response: Response, actor: str = Depends(require_user)):
+    # 登录交互不进参数、访问日志、校验错误回显或浏览器缓存。
+    import asyncio
+    import json
+    from urllib.parse import urlsplit
+    origin = request.headers.get("origin", "")
+    try:
+        same_host = urlsplit(origin).netloc.lower() == request.headers.get("host", "").lower()
+    except ValueError:
+        same_host = False
+    if not origin or (not same_host and origin not in request.app.state.allowed_origins):
+        raise ServiceError(403, "请从当前工作台打开登录页")
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        raw = await request.body()
+        if len(raw) > 16384 or request.headers.get("content-type", "").split(";")[0] != "application/json":
+            raise ValueError
+        payload = json.loads(raw)
+    except (ValueError, RecursionError):
+        raise ServiceError(422, "无效的登录操作") from None
+    result = await asyncio.to_thread(signin.command, source, actor, origin, payload)
+    if result.get("resume"):
+        # 旧客户端也必须知道授权未完成，不能触发读取。
+        response.status_code = 409
+    return result
+
+
 @router.post("/data-sources/members/{source}")
 def member_setup(source: str, body: MemberGrant, actor: str = Depends(require_user)):
     member.configure(source, **body.model_dump(), actor=actor)
     return gateway.overview()
+
+
+@router.post("/data-sources/helium10")
+def register_helium():
+    from app.services.data_gateway import providers
+    return providers.register_helium()
 
 
 @router.post("/data-sources/shop-bridge")
@@ -224,7 +387,7 @@ def shop_bridge(body: ShopBridge):
 @router.get("/data/{capability}")
 async def gateway_get(capability:str, asin:str="", keyword:str="", site:str="US", source:str="auto",
                       cache_only:bool=False, shop:str="", actor:str=Depends(require_user)):
-    # 读工具和预加载不能触发专用电脑。消耗会员额度必须由管理员在页面单独派发。
+    # 读工具和预加载不能触发专用电脑。网页查询由管理员在页面单独发起。
     return await gateway.lookup(capability, asin=asin, keyword=keyword, site=site, source=source,
                                 cache_only=cache_only or source.strip().lower() in routing.WEB | routing.PRIVATE,
                                 actor=actor, shop=shop)
@@ -238,6 +401,8 @@ class WebLookup(BaseModel):
     keyword: str = ""
     shop: str = ""
     workbench: StrictBool = False
+    force: StrictBool = False
+    revision: str | None = Field(default=None, pattern="^[a-f0-9]{16}$")
 
 
 @router.post("/data/{capability}")

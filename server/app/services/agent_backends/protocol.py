@@ -92,6 +92,8 @@ class TextRequest:
     #: 检索注入会让模型在正文后面缀 [K1] 一类引用，一条 14 字的标题能被顶掉三分之一。
     retrieval: bool = True
     timeout: float = 300.0
+    model: str = ""
+    reasoning_effort: str = ""
 
 
 @dataclass
@@ -141,6 +143,8 @@ class TaskRequest:
     on_progress: Optional[ProgressFn] = None
     # 原生支持时开启目标自检。执行权限仍只取决于 write 等授权。
     goal_mode: bool = False
+    model: str = ""
+    reasoning_effort: str = ""
 
 
 @dataclass
@@ -171,6 +175,8 @@ class ChatRequest:
     #: ack 是同步的：调用方在里面把「收到追加指令」那一帧排进去，顺序才一定在模型对它的回应之前。
     inbox: Optional["asyncio.Queue[tuple[str, Callable[[bool], None]]]"] = None
     goal_mode: bool = False
+    model: str = ""
+    reasoning_effort: str = ""
 
 
 #: chat() 吐出的事件，各家翻译成这几种（kind 字段）：

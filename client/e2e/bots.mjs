@@ -384,7 +384,8 @@ async function run() {
     await evaluate(p.send, click(".bw-pd-acts .dsx-btn", "建好"));
     await waitFor(p.send, `document.body.textContent.includes("建好了「选品参谋」")`, "建成分身", 10_000);
     await evaluate(p.send, click(".bw-pd-acts .dsx-btn", "关闭"));
-    await evaluate(p.send, click(".cce-tobots button", "做成工作单"));
+    // 多环节对话显示「转成 Bot 工作单」，单一任务显示「做成工作单」。
+    assert.ok(await evaluate(p.send, click(".cce-tobots button", "工作单")), "找到对话转工作单入口");
     await waitFor(p.send, `(document.querySelector(".bw-pd-field textarea")?.value || "").length > 0`, "目标预填最后一问", 10_000);
     await evaluate(p.send, click(".bw-pd-acts .dsx-btn", "拆任务"));
     await waitFor(p.send, `location.pathname.startsWith("/bots/m") && location.pathname !== "/bots/m0000000002"`, "对话变工作单", 10_000);

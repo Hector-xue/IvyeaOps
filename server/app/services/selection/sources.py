@@ -68,9 +68,14 @@ class Source:
     #: 有些项这家口径不同 / 没有，写在界面上（每条一句）
     notes: Tuple[str, ...] = ()
     options: Tuple[Option, ...] = ()
+    explicit: bool = False
 
 
 REGISTRY: Dict[str, Source] = {s.id: s for s in (
+    Source("web:sellersprite", "本机数据仓 · 卖家精灵", "app.services.selection.source_warehouse", "WarehouseSelection",
+           ("discover", "resolve_asin", "market", "competitors", "keywords"), "次网页访问", "样本父体月销",
+           ("按品类词使用选产品当前页，按 ASIN 只评估该商品。父体销量去重，子体价格和费用作参考。",
+            "筛选用脚本取数。深度评估会使用所选智能体解读。"), explicit=True),
     Source("sorftime", "Sorftime", "app.services.selection.source_sorftime", "SorftimeSelection",
            ("discover", "resolve_asin", "market", "competitors", "keywords", "voc", "sourcing", "patents"),
            "点", "Top100 月销"),
@@ -110,7 +115,7 @@ def configured(source: str) -> bool:
 def primary() -> Optional[str]:
     """默认用哪家：登记顺序里第一个配好的。没配返回 None。"""
     for source in REGISTRY:
-        if configured(source):
+        if not REGISTRY[source].explicit and configured(source):
             return source
     return None
 

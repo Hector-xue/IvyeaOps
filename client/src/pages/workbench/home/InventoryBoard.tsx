@@ -1,7 +1,11 @@
+import { StoreRefresh, useStoreReads } from "./storeData";
+import { WARN_KEY, inventoryWarningDays } from "./inventoryPreferences";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchInventory, type InventoryResult, type InventoryRow, type InventoryStatus } from "../../../api/insights";
+import { type InventoryResult, type InventoryRow, type InventoryStatus } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
 import { FailedStores, StaleBanner, fmtMoney, fmtNum, fmtWhen } from "../../../components/insights/ui";
+import { labels } from "./storeMetrics";
+import "./stock-detail.css";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, FilterTiles, Meter, Notice, Pill, ProductCell, Select, Skeleton } from "../../../components/ds";
 
@@ -17,7 +21,6 @@ type Filter = "all" | InventoryStatus | "restock";
 
 const STATUS_ZH: Record<InventoryStatus, string> = { out: "断货", low: "快断货", excess: "冗余", ok: "正常" };
 const TARGET_KEY = "ivyea-ops.inventory.target-days";
-const WARN_KEY = "ivyea-ops.inventory.warn-days";
 
 function readInt(key: string, dflt: number): number {
   const v = Number(localStorage.getItem(key));
@@ -25,6 +28,7 @@ function readInt(key: string, dflt: number): number {
 }
 
 export default function InventoryBoard() {
+  const {reads, warehouse} = useStoreReads();
   const [data, setData] = useState<InventoryResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -33,7 +37,7 @@ export default function InventoryBoard() {
   const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || "");
   const [showDormant, setShowDormant] = useState(false);
   const [targetDays, setTargetDays] = useState(() => readInt(TARGET_KEY, 60));
-  const [warnDays, setWarnDays] = useState(() => readInt(WARN_KEY, 21));
+  const [warnDays, setWarnDays] = useState(inventoryWarningDays);
   const seq = useRef(0);
 
   // 事件驱动 + 序号防串：参数连改几次时，只认最后一次请求的结果。
@@ -42,14 +46,15 @@ export default function InventoryBoard() {
     setLoading(true);
     setErr("");
     try {
-      const d = await fetchInventory({ targetDays, warnDays, force });
+      const d = await reads.fetchInventory({ targetDays, warnDays, force });
       if (my === seq.current) setData(d);
     } catch (e) {
+      if (my === seq.current && warehouse) setData(null);
       if (my === seq.current) setErr(errText(e, "读取库存失败"));
     } finally {
       if (my === seq.current) setLoading(false);
     }
-  }, [targetDays, warnDays]);
+  }, [reads, targetDays, warnDays]);
 
   useEffect(() => { void load(false); }, [load]);
 
@@ -60,14 +65,15 @@ export default function InventoryBoard() {
     else { setWarnDays(n); localStorage.setItem(WARN_KEY, String(n)); }
   };
 
+  const [limit, setLimit] = useState(100);
   const rows = useMemo(() => {
     const all = data?.rows || [];
     const needle = q.trim().toLowerCase();
     return all.filter((r) => {
-      if (r.dormant && !showDormant) return false;
+      if (r.dormant && !showDormant && !needle) return false;
       if (store && String(r.sid) !== store) return false;
       if (filter === "restock" ? !r.restock : filter !== "all" && r.status !== filter) return false;
-      if (needle && !`${r.asin} ${r.msku} ${r.name}`.toLowerCase().includes(needle)) return false;
+      if (needle && ![r.asin,r.msku,r.name,r.store,r.detail?.fnsku,r.detail?.sku,r.detail?.warehouse].join(" ").toLowerCase().includes(needle)) return false;
       return true;
     });
   }, [data, filter, store, q, showDormant]);
@@ -99,17 +105,19 @@ export default function InventoryBoard() {
         </div>
         <div className="dsx-toolbar-end">
           {data?.synced_at && !data.stale && <span className="ads-asof">更新于 {fmtWhen(data.synced_at)}</span>}
-          <Button icon="regenerate" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</Button>
+          <StoreRefresh scope="fba"><Button icon="regenerate" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</Button></StoreRefresh>
         </div>
       </div>
 
       <StaleBanner reason={data?.stale || ""} syncedAt={data?.synced_at} fixLink="/store?panel=config" />
       {err && <Notice tone="bad">{err}</Notice>}
 
-      {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : data && (
+      {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> :
+        warehouse && data && !data.synced_at ? <Card><EmptyState icon="store" title="本机暂无 FBA 库存报表"
+          desc="可查看上方读取进度，或展开 Listing 查看已有商品。"/></Card> : data && (
         <>
           <FilterTiles<Filter> value={filter} onChange={(v) => setFilter(v === filter ? "all" : v)} items={[
-            { key: "all", label: "在售 SKU", value: fmtNum(s?.skus) },
+            { key: "all", label: warehouse?"有库存记录":"在售 SKU", value: fmtNum(s?.skus) },
             { key: "out", label: "断货", value: fmtNum(s?.out), tone: s?.out ? "bad" : undefined },
             { key: "low", label: "快断货", value: fmtNum(s?.low), tone: s?.low ? "warn" : undefined, hint: `可撑天数低于 ${data.params.warn_days} 天` },
             { key: "excess", label: "冗余 / 长库龄", value: fmtNum(s?.excess), tone: s?.excess ? "warn" : undefined },
@@ -119,12 +127,12 @@ export default function InventoryBoard() {
           <Card flush title={FILTER_TITLE[filter]}
                 desc={storage.length > 0
                   ? <>下月预估仓储费：{storage.map((x, i) => <span key={x.sid}>{i > 0 && "，"}{x.store} <b className="dsx-num">{fmtMoney(x.storage_next_month as number, x.currency)}</b></span>)}</>
-                  : `补货量是估算：日均 = 可售 ÷ 亚马逊给的可售天数；推不出日均的不给建议`}
+                  : warehouse ? "按仓库和 MSKU 查看。日均销量按历史供货天数估算，补货量已扣除在途。" : `补货量是估算：日均 = 可售 ÷ 亚马逊给的可售天数；推不出日均的不给建议`}
                 actions={
                   <>
                     {stores.length > 1 && (
                       <Select<string> icon="store" value={store} onChange={setStore}
-                        options={[{ value: "", label: "全部店铺" }, ...stores.map((x) => ({ value: String(x.sid), label: x.store }))]} />
+                        options={[{ value: "", label: warehouse?"全部仓库 / 店铺":"全部店铺" }, ...stores.map((x) => ({ value: String(x.sid), label: x.store }))]} />
                     )}
                     <span className="dsx-search">
                       <Icon name="search" size={14} />
@@ -132,6 +140,12 @@ export default function InventoryBoard() {
                     </span>
                   </>
                 }>
+            <div className="stock-count">
+              <span>匹配 <b>{fmtNum(rows.length)}</b> / {fmtNum(data.rows.length)} 条</span>
+              <span>可售 <b>{fmtNum(rows.reduce((n,r)=>n+r.fulfillable,0))}</b></span>
+              {rows.length>0 && rows.every(r=>r.inbound!=null) && <span>在途 <b>{fmtNum(rows.reduce((n,r)=>n+(r.inbound || 0),0))}</b></span>}
+              {!!s?.dormant && !q.trim() && <label><input type="checkbox" checked={showDormant} onChange={e=>setShowDormant(e.target.checked)}/> 含休眠 SKU（{s.dormant}）</label>}
+            </div>
             {rows.length === 0 ? (
               (s?.skus || 0) === 0
                 ? <EmptyState icon="package" title="没有在售库存" desc="领星里没有 FBA 库存记录，或者这些 SKU 都已经清空。" />
@@ -151,14 +165,14 @@ export default function InventoryBoard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice(0, 500).map((r) => <InvRow key={`${r.sid}:${r.msku}`} r={r} target={data.params.target_days} />)}
+                    {rows.slice(0, limit).map((r,i) => <InvRow key={`${r.sid}:${r.msku}:${i}`} r={r} target={data.params.target_days} />)}
                   </tbody>
                 </table>
               </div>
             )}
-            {((s?.dormant || 0) > 0 || rows.length > 500) && (
+            {((s?.dormant || 0) > 0 || rows.length > limit) && (
               <div className="dsx-table-foot">
-                <span>{rows.length > 500 ? "只显示前 500 条，用上面的筛选缩小范围。" : ""}</span>
+                {rows.length > limit && <Button size="sm" onClick={()=>setLimit(n=>n+100)}>显示更多（已显示 {limit} / {rows.length}）</Button>}
                 {(s?.dormant || 0) > 0 && (
                   <Button size="sm" kind="ghost" onClick={() => setShowDormant((v) => !v)}>
                     {showDormant ? "隐藏" : "显示"} {s?.dormant} 个没库存也没销量的老 SKU
@@ -194,11 +208,12 @@ function actionZh(a: string): string {
 
 function InvRow({ r, target }: { r: InventoryRow; target: number }) {
   const cover = r.cover_days;
-  return (
+  const [open,setOpen]=useState(false);
+  return (<>
     <tr className={r.dormant ? "inv-dim" : undefined}>
-      <td><ProductCell image={r.image} title={r.name || r.msku} asin={r.asin} sub={`${r.msku} · ${r.store}`} /></td>
+      <td><button type="button" className="stock-more" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?"收起":"库存明细"}</button><ProductCell image={r.image} title={r.name || r.msku} asin={r.asin} sub={`${r.msku} · ${r.store}`} /></td>
       <td className={"num" + (!r.fulfillable ? " inv-zero" : "")}>{fmtNum(r.fulfillable)}</td>
-      <td className="num">{r.inbound ? fmtNum(r.inbound) : <span className="muted">—</span>}</td>
+      <td className="num">{r.inbound != null ? fmtNum(r.inbound) : <span className="muted">—</span>}</td>
       <td className="num">{fmtNum(r.daily_sales, 1)}</td>
       <td className="inv-cover">
         {cover != null
@@ -213,5 +228,32 @@ function InvRow({ r, target }: { r: InventoryRow; target: number }) {
         </div>
       </td>
     </tr>
-  );
+    {open && <tr><td colSpan={7}><StockDetail row={r}/></td></tr>}
+  </>);
+}
+
+function StockDetail({row:r}:{row:InventoryRow}){
+  const values:Record<string,number|string|null|undefined>={
+    reserved:r.reserved,unsellable:r.unsellable,days:r.days_of_supply,excess:r.detail?null:r.excess,health:r.health,
+    ...r.detail,
+  };
+  const names:Record<string,string>={...labels,health:"库况",excess:"冗余数量",age_181_365:"181–365 天"};
+  if(!r.detail){
+    values.age_181_365=r.age_181_365;
+    values.age_365=r.age_365_plus;
+  }
+  const groups=[
+    ["货品信息","warehouse","sku","fnsku","warning","health","days"],
+    ["FBA 库存","total_stock","usable","reserved","unsellable","excess","merchant"],
+    ["FBA 出入库","planned","marked","receiving","pending_transfer","transferring","shipping","investigating"],
+    ["库龄分布 · 件","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_181_365","age_365"],
+    ["AWD 海外仓","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
+  ];
+  return <div className="stock-breakdown">{groups.map(([title,...keys])=>{
+    const present=keys.filter(k=>values[k]!=null && values[k]!=="");
+    return present.length>0 && <section key={title}><b>{title}</b>{present.map(k=>{
+      const v=values[k];
+      return <span key={k}>{names[k]} <strong>{typeof v==="number"?fmtNum(v):v}</strong></span>;
+    })}</section>;
+  })}</div>;
 }

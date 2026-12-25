@@ -6,6 +6,7 @@ export type BotCaps = Partial<Record<"text" | "vision" | "tools" | "sessions" | 
 
 /** 自建 Bot（分身）：跑在某一家智能体（引擎）上的一个角色（ADR-0082） */
 export type PersonaInfo = {
+  employee?: string;
   brief: string;
   /** 指定的引擎（空 = 跟随全局智能体） */
   engine: string;
@@ -95,6 +96,7 @@ export type CardGit = {
 export type Attachment = { name: string; kind: "video" | "doc"; text?: string; video?: string };
 
 export type MissionCard = {
+  reasoning_effort?: string;
   step?: import("./digital").Phase;
   employee?: import("./digital").EmployeeKey;
   goal_mode?: boolean;
@@ -154,6 +156,7 @@ export type MissionSummary = {
 };
 
 export type Mission = {
+  reasoning_effort?: string;
   workflow?: import("./digital").Workflow;
   id: string;
   title: string;
@@ -240,7 +243,7 @@ export async function listMissions() {
 
 export async function createMission(goal: string, autoStart: boolean,
                                     extra: { attachments?: Attachment[]; workspace?: string; confirm_prompts?: boolean;
-                                             from_session?: string; from_console?: boolean } = {}) {
+                                             reasoning_effort?: string; from_session?: string; from_console?: boolean } = {}) {
   const { data } = await api.post<Mission>("/bots/missions", { goal, auto_start: autoStart, ...extra });
   return data;
 }
@@ -273,7 +276,7 @@ export async function missionFollowup(id: string, text: string) {
   return data;
 }
 
-export type CardPatch = Partial<Pick<MissionCard, "title" | "goal" | "accept" | "deps" | "assignee" | "write" | "race" | "step_approve">>;
+export type CardPatch = Partial<Pick<MissionCard, "title" | "goal" | "accept" | "deps" | "assignee" | "write" | "race" | "step_approve" | "reasoning_effort">>;
 
 export async function addCard(id: string, body: CardPatch) {
   const { data } = await api.post<Mission>(`/bots/missions/${encodeURIComponent(id)}/cards`, body);

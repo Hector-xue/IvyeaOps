@@ -66,7 +66,7 @@ class JobReq(BaseModel):
 
 # ── 路由用的业务入口（路由函数体原样下沉）──────────────────────────────
 
-async def config(source: Optional[str] = None) -> Dict[str, Any]:
+async def config(source: Optional[str] = None, *, allow_web: bool = True) -> Dict[str, Any]:
     """面板打开 / 换数据源时取：这家在不在、它的能力和口径、默认画像、海选预设、预计扣费、剩余额度。
 
     ``source`` = 页面选的那家（空 = 默认那家）；选了跑不了的，退回默认那家来描述，下拉里照样标着为什么不能选。"""
@@ -77,6 +77,9 @@ async def config(source: Optional[str] = None) -> Dict[str, Any]:
         primary: Optional[str] = source_choice.pick(source)
     except ValueError:
         primary = sources.primary()
+    options = [r for r in source_choice.options() if allow_web or not r["id"].startswith("web:")]
+    if not primary and allow_web and not source:
+        primary = next((r["id"] for r in options if r["id"].startswith("web:") and r["ready"]), None)
     credit: Optional[int] = None
     if primary:
         try:
@@ -86,6 +89,10 @@ async def config(source: Optional[str] = None) -> Dict[str, Any]:
             logger.info("%s 额度查询失败（不影响使用）", primary, exc_info=True)
     cross = [x for x in cross_source.configured("market") if "keyword" in x.get("modes", [])]
     info = sources.describe(primary) if primary else None
+    sites = SITES
+    if primary == "web:sellersprite":
+        from app.services.data_gateway import member
+        sites = [site for site in SITES if site in member.SITES]
     return {
         "primary": primary,
         "primary_label": sources.LABELS.get(primary or "", ""),
@@ -96,7 +103,7 @@ async def config(source: Optional[str] = None) -> Dict[str, Any]:
         "notes": info["notes"] if info else [],
         "options": info["options"] if info else [],
         "cross_sources": [{"id": x["id"], "label": x["label"]} for x in cross],
-        "sources": [source_choice.all_option()] + source_choice.options(),
+        "sources": [source_choice.all_option()] + options,
         "credit_left": credit,
         "profile": sop.DEFAULT_PROFILE,
         "estimate": sources.estimate_cost(sop.DEFAULT_PROFILE, primary),
@@ -104,7 +111,7 @@ async def config(source: Optional[str] = None) -> Dict[str, Any]:
         "currencies": {site: fx.currency_of(site) for site in SITES},
         "presets": [{"key": k, **v} for k, v in sop.PRESETS.items()],
         "filter_fields": [{"key": k, "label": v[0]} for k, v in sop.FILTER_FIELDS.items()],
-        "sites": SITES,
+        "sites": sites,
         "running": sum(1 for m in engine.list_jobs() if m.get("status") in ("queued", "running")),
     }
 
@@ -139,6 +146,8 @@ async def discover(req: DiscoverReq) -> Dict[str, Any]:
             if err:
                 raise ServiceError(502, f"没能从 ASIN 找到类目：{err}")
             cand = await s.candidate_for(node, name, site)
+            if sources.REGISTRY[primary].explicit:
+                warnings.append("当前为单品样本。需要分析同类竞品时，请按品类词筛选。")
             items = [cand] if cand else [{"node_id": node, "name": name}]
             if not cand:
                 warnings.append("这个类目在类目搜索里没有统计行，只能直接深度评估")

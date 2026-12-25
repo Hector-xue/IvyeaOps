@@ -8,7 +8,7 @@ import { fmtTs, humanErr, pct0 } from "./lingxingUi";
 export default function LingXingOptimizer({ storeSid, onGoTickets }: {
   storeSid?: string; onGoTickets?: (firstId?: string) => void;
 }) {
-  const sid = storeSid || "";   // store is driven by the page-level selector
+  const sid = storeSid || "";
   const [sellers, setSellers] = useState<any[]>([]);
   const [days, setDays] = useState(30);
   const [runs, setRuns] = useState<any[]>([]);
@@ -39,7 +39,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
       setRuns(list);
       if (list[0]) setRunId(list[0].id);
     }).catch(() => setRuns([]));
-  }, [storeSid]);
+  }, [sid]);
 
   /* 追踪当前 run：running 时轮询进度，done 后拿到结果 */
   useEffect(() => {
@@ -179,7 +179,7 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
 
         {data && (
           <div className="lxo-summary">
-            <span><b>{data.note}</b> · 候选 <b className="dsx-num">{data.count}</b> 条 · 窗口 {data.window_days} 天（已剔除最近 2 天）</span>
+            <span><b>{data.note}</b> · 候选 <b className="dsx-num">{data.count}</b> 条{<> · 窗口 {data.window_days} 天（已剔除最近 2 天）</>}</span>
             {allBatchable.length > 0 && (
               <span className="lxo-summary-actions">
                 <label className="lxo-check">
@@ -219,11 +219,11 @@ export default function LingXingOptimizer({ storeSid, onGoTickets }: {
                   </div>
                   <div className="lxo-rule">{c.rule}</div>
                   <div className="lxo-metrics">
-                    <span>显著性 {c.significance}</span>
-                    <span>花费 {fmtBudget(c.metrics?.spend, cur)}</span>
-                    <span>销售 {fmtBudget(c.metrics?.sales, cur)}</span>
+                    {<span>显著性 {c.significance}</span>}
+                    <span>花费 {fmtBudget(c.metrics?.spend, c.currency||cur)}</span>
+                    <span>销售 {fmtBudget(c.metrics?.sales, c.currency||cur)}</span>
                     <span>ACOS {pct0(c.metrics?.acos)}</span>
-                    <span>订单 {c.metrics?.orders}</span>
+                    <span>订单 {c.metrics?.orders??"—"}</span>
                     <span>点击 {c.metrics?.clicks}</span>
                   </div>
                   {c.harvest && !done[i] && (

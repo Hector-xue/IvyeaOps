@@ -1,6 +1,21 @@
 /** 数字员工验证台。只在本页内存中推进，不连接任何真实店铺。 */
 const mid="m0123456789";
 const report="abc123de4567";
+const sampleReports=[
+  {id:report,site:"US",title:"产品定义 · 收纳包",query:"travel organizer",at:"2026-02-02T04:00:00Z"},
+  {id:"bcd234ef5678",site:"DE",title:"产品定义 · 电热水壶",query:"Wasserkocher",at:"2026-01-28T13:00:00Z"},
+  {id:"cde345fa6789",site:"UK",title:"产品定义 · 笔记本支架",query:"laptop stand",at:"2026-01-18T09:00:00Z"},
+];
+const reportMode=new URLSearchParams(location.search).get("specDemo");
+export function sampleSpec(id:string){
+  const item=sampleReports.find(o=>o.id===id);
+  if(!item)return null;
+  const title=item.title;
+  const definition=item.site==="US"?mission().workflow.definition:{positioning:title,specs:[{name:"材质",value:"不锈钢"}]};
+  return {id,title,params:{site:item.site,query:item.query},created_at:item.at,status:"done",steps:[],kind:"deep_spec",group:"deep",
+    result:{definition,listing_handoff:reportMode==="broken"?null:{asin:"B0SAMPLE01",marketplace:item.site},
+      doc:{title,sections:[{title:"产品定义书",blocks:[{t:"md",text:definition.positioning}]}]}}};
+}
 const staff=[
   ["scout","选品员","关注市场异动","数据网关与监控","2 个市场，1 条异动"],
   ["listing","上架员","核对刊登与可见状态","商品平台、授权电脑","跟踪 5 个刊登，1 条需要核对"],
@@ -13,14 +28,14 @@ const steps=["selection","spec","supply","content","publish","verify","ads","act
 const desc=["选品中","请判断是否做这款商品。确认前可以调整规格，不做可终止工作单","已挂起。请线下完成打样、采购、发货，并在项目中上传有使用权的实拍",
   "请在项目中补全实拍、文案、套图和检查。","请在刊登页审核图片、补齐属性和库存，预校验通过后本人确认发布","等待平台回查",
   "请确认起步预算与结构，创建暂停的广告活动。","活动初始暂停，核实预算后可申请启用。请开启本店日报对账。","等待日报","等待第 30 天数据","已生成 14 天和 30 天复盘，有缺失的活动日报，请核对"];
-let installed=false, checked=false, choice="", paused=false, phase=1, version=1, tickets={}, opened=false, backfilled=false;
+let scheduled=false, checked=false, choice="", paused=false, phase=1, version=1, tickets={}, opened=false, backfilled=false;
 const today=Date.now()/1000;
 
-// 数字员工安装后在真实的 Bot 名册里也有同 id 的分身。每个分身只续自己的记录。
+// 内置岗位在真实的 Bot 名册里也有同 id 的分身。每个分身只续自己的记录。
 export function employeePersonas() {
-  return installed ? staff.map(([key,label,role])=>({
+  return staff.map(([key,label,role])=>({
     id:"p_"+key,label,role,brief:role,engine:"",created_by:"you",auto:false,created_at:today,
-  })) : [];
+  }));
 }
 export const employeeHistory = new Map<string,{role:string;content:string}[]>();
 export function employeeHome(bot:string) {
@@ -61,9 +76,9 @@ function mission(){
 export function digitalMock(path:string,body:any) {
   if(path.startsWith("/bots/missions/"+mid))
     return path.endsWith("/events")?{events:[],seq:version,live:{}}:mission();
-  if(path==="/digital/team") installed=true;
+  if(path==="/digital/schedule") scheduled=body.enabled;
   if(path==="/digital/check") checked=true;
-  if(path==="/digital/launch"){opened=true;return {id:mid};}
+  if(path==="/digital/launch"){(window as any).__launch=body;opened=true;return {id:mid};}
   if(path==="/digital/launch/"+mid){
     if(body.version!==version)throw Error("过期");
     if(body.action==="spec"){choice=body.choice;phase=2;}
@@ -76,9 +91,9 @@ export function digitalMock(path:string,body:any) {
     version++;
     return {id:mid,version};
   }
-  return {employees:staff.map(([key,name,daily,channels,summary])=>({key,name,id:installed?"p_"+key:"",role:daily,enabled:installed,daily,channels,
+  return {scheduled,employees:staff.map(([key,name,daily,channels,summary])=>({key,name,id:"p_"+key,role:daily,enabled:true,daily,channels,
     last:checked?{day:"2026-02-12",checked:today,summary,notes:["近期检查记录，等待核对"]}:null})),
-    reports:[{id:report,site:"US",title:"产品定义 · 收纳包",query:"travel organizer",at:"2026-02-02T04:00:00"}]};
+    reports:reportMode==="empty"?[]:sampleReports};
 }
 
 export function flowListing() {

@@ -110,7 +110,7 @@ async def plan(mid: str) -> None:
                                              attachments=m.get("attachments") or [], workspace=m.get("workspace") or "",
                                              self_bots=self_bots)
         try:
-            text = await runner.generate(planner, system, prompt)
+            text = await runner.generate(planner, system, prompt, mission=m, stage="拆解")
             used += 1
         except AgentError as exc:
             nxt = next((b for b in order if b not in tried), "") if exc.kind in SWITCH_ON else ""
@@ -385,7 +385,7 @@ async def split_card(mid: str, cid: str) -> int:
         raise ValueError("没有能用的智能体来拆")
     state.event(mid, "plan", f"{runner.label(who)} 正在把这张拆细…", card=cid)
     system, prompt = prompts.split_prompt(m, c, rs, tools)
-    text = await runner.generate(who, system, prompt)
+    text = await runner.generate(who, system, prompt, mission=m, card=c, stage="拆细")
     await state.update(mid, lambda x: x["budget"].__setitem__("runs", x["budget"].get("runs", 0) + 1))
     data = prompts.parse_plan(text) or {}
     raw = data.get("cards") if isinstance(data.get("cards"), list) else []
@@ -408,7 +408,7 @@ async def write_report(mid: str, *, partial: bool) -> None:
     if who:
         system, prompt = prompts.report_prompt(m)
         try:
-            body = await runner.generate(who, system, prompt)
+            body = await runner.generate(who, system, prompt, mission=m, stage="汇报")
             used = 1
         except AgentError as exc:
             body = f"> AI 没写出汇报：{exc}。上面这张表是记录里的事实。"

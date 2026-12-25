@@ -25,7 +25,7 @@ logger = logging.getLogger("ivyea.services.bots")
 
 #: 每个人同时进行中的工作单上限（防止一句话起十个把额度烧光）
 MAX_ACTIVE_PER_USER = 3
-EDITABLE = ("title", "goal", "accept", "deps", "assignee", "write", "race", "step_approve")
+EDITABLE = ("title", "goal", "accept", "deps", "assignee", "write", "race", "step_approve", "reasoning_effort")
 #: 工作单最多带几份材料、每份最多多少字
 MAX_ATTACHMENTS = 6
 ATTACHMENT_CHARS = 60_000
@@ -242,6 +242,8 @@ def update_persona(pid: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 def delete_persona(pid: str) -> dict[str, Any]:
     """删掉分身。派给它的卡下一轮会被调度器改派（名册里没它了）；在跑的那张跑完为止。"""
+    if (personas.get(pid) or {}).get("employee"):
+        raise ServiceError(409, "内置员工请在名册停用。重新启用时会保留对话和设置")
     if not personas.delete(pid):
         raise ServiceError(status_code=404, detail="没有这个分身")
     return {"ok": True}
@@ -293,7 +295,9 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
                  attachments: Optional[list[dict[str, Any]]] = None, workspace: str = "",
                  trigger: Optional[dict[str, Any]] = None, requested_by: Optional[dict[str, Any]] = None,
                  confirm_prompts: bool = False, source: Optional[dict[str, Any]] = None,
-                 title: str = "") -> dict[str, Any]:
+                 title: str = "", reasoning_effort: str = "adaptive") -> dict[str, Any]:
+    if reasoning_effort not in runner.BOT_CHOICES:
+        raise ServiceError(status_code=400, detail="未知推理档位")
     goal = (goal or "").strip()
     if len(goal) < 4:
         raise ServiceError(status_code=400, detail="目标写具体一点（至少一句话）")
@@ -304,6 +308,7 @@ async def create(goal: str, principal: dict[str, Any], *, auto_start: bool = Fal
     mats = _attachments(attachments or [], principal)
     ws = _workspace(workspace, principal)
     m = new_mission(goal, principal, title=title)
+    m["reasoning_effort"] = reasoning_effort
     m["auto_start"] = bool(auto_start)
     m["attachments"] = mats
     m["workspace"] = ws
@@ -430,6 +435,8 @@ async def _resume_if_waiting(mid: str) -> None:
 
 def _clean_patch(patch: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in patch.items() if k in EDITABLE and v is not None}
+    if out.get("reasoning_effort") and out["reasoning_effort"] not in runner.BOT_CHOICES:
+        raise ServiceError(status_code=400, detail="未知推理档位")
     if "title" in out:
         out["title"] = str(out["title"]).strip()[:80] or "未命名任务"
     if "goal" in out:
@@ -456,6 +463,8 @@ async def edit_card(mid: str, cid: str, patch: dict[str, Any], principal: dict[s
     if _working(m, c):
         raise ServiceError(status_code=409, detail="这张卡正在跑，等它停下再改")
     p = _clean_patch(patch)
+    if c.get("program") and p.get("reasoning_effort"):
+        raise ServiceError(status_code=400, detail="程序卡不用模型，不能设置推理档位")
     if p.get("race"):
         if c.get("program"):
             raise ServiceError(status_code=400, detail="程序卡不用赛跑：程序算的结果每次都一样")
@@ -493,6 +502,7 @@ async def add_card(mid: str, data: dict[str, Any], principal: dict[str, Any]) ->
     p = _clean_patch(data)
     c = new_card(p.get("title") or "", p.get("goal") or "", p.get("accept") or [], deps=p.get("deps") or [],
                  write=bool(p.get("write")))
+    c["reasoning_effort"] = p.get("reasoning_effort", "")
     rs = roster.build()
     if p.get("assignee"):
         c["assignee"], c["assign_reason"] = p["assignee"], "你指定的"
@@ -849,7 +859,7 @@ async def followup(mid: str, text: str, principal: dict[str, Any]) -> dict[str, 
     names = {t["name"] for t in tools}
     system, prompt = prompts.followup_prompt(m, text, rs, tools)
     try:
-        raw = await runner.generate(who, system, prompt)
+        raw = await runner.generate(who, system, prompt, mission=m, stage="追加任务")
     except Exception as exc:  # noqa: BLE001
         raise ServiceError(status_code=502, detail=f"拆追加任务失败：{exc}") from exc
     data = prompts.parse_plan(raw) or {}

@@ -31,7 +31,7 @@ export function useDismiss(open: boolean, close: () => void) {
 
 /* ── 页头 ──────────────────────────────────────────────────────────────── */
 
-export type HeaderTab<T extends string = string> = { key: T; label: string; badge?: ReactNode };
+export type HeaderTab<T extends string = string> = { key: T; label: string; badge?: ReactNode; disabled?: boolean; className?: string };
 
 /**
  * 页头：**一行**，在内容区里吸顶（2026-12-03 起）。
@@ -131,8 +131,8 @@ export function PageHeader<T extends string>({ title, meta, actions, tabs, tab, 
         {hasTabs && (
           <nav className="dsx-tabs" role="tablist">
             {tabs!.map((t) => (
-              <button key={t.key} role="tab" aria-selected={tab === t.key}
-                      className={"dsx-tab" + (tab === t.key ? " on" : "")} onClick={() => onTab?.(t.key)}>
+              <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} disabled={t.disabled}
+                      className={["dsx-tab", t.className, tab === t.key && "on"].filter(Boolean).join(" ")} onClick={() => onTab?.(t.key)}>
                 {t.label}{t.badge != null && t.badge !== false && (
                   // 组件型徽标（如工单的 TicketBadge）自己决定画不画、画成什么样，这里不再套壳：
                   // 套壳的话它返回 null 时外壳照样画出来，就是标签后面一个没有数字的实心红圆。

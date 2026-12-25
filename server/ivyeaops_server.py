@@ -82,6 +82,27 @@ def _runtime_root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
+# 桌面包在构建时备好独立浏览器。正常使用仍优先取已更新的系统 Edge 或 Chrome。
+if getattr(sys, "frozen", False):
+    _web_root = _runtime_root() / ("_internal" if sys.platform == "win32" else ".") / "warehouse-browser"
+    if _web_root.is_dir():
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(_web_root))
+
+if sys.argv[1:] == ["check-warehouse-browser"]:
+    # 发布前只打开包内浏览器的空白页，验证底层驱动、浏览器和站点适配器均已装入。
+    from playwright.sync_api import sync_playwright
+    from ivyea_agent.desk.member import browser as _member_browser
+    with sync_playwright() as _driver:
+        _browser = _driver.chromium.launch(headless=True, executable_path=_driver.chromium.executable_path,
+                                            chromium_sandbox=True)
+        try:
+            if _browser.new_page().url != "about:blank" or not callable(_member_browser.lookup):
+                raise SystemExit(1)
+        finally:
+            _browser.close()
+    raise SystemExit(0)
+
+
 def _desktop_paths() -> list[Path]:
     paths: list[Path] = []
     for raw in (

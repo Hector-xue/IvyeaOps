@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useState } from "react";
 import { createPortal } from "react-dom";
-import { ExternalLink, MessageSquare } from "lucide-react";
+import { ArrowUpRight, ExternalLink, MessageSquare } from "lucide-react";
 import type { Bot } from "../../api/bots";
 import { botHomeUrl, openBotHome } from "../../api/botsExtras";
 import type { Employee } from "../../api/digital";
@@ -22,7 +22,7 @@ const examples: Record<Employee["key"], SceneChip[]> = {
     { icon: "check", label: "核对发布材料", prompt: "帮我检查这款商品的发布材料，列出缺失的属性、文案和图片。商品是 " },
   ],
   ads: [
-    { icon: "search", label: "查七天广告花费", prompt: "请根据已有日报列出近七天有花费却没有订单的广告，标明花费、点击量和缺数日期。" },
+    { icon: "search", label: "找出花钱没出单的广告", prompt: "请根据已有日报列出近七天有花费却没有订单的广告，标明花费、点击量和缺数日期。" },
     { icon: "check", label: "复盘投放效果", prompt: "比较最近两周的广告花费、转化率和销售额，给出优化建议，暂不调整投放。" },
   ],
   data: [
@@ -31,7 +31,7 @@ const examples: Record<Employee["key"], SceneChip[]> = {
   ],
 };
 
-type Entry = { session?: string; error?: string };
+type Entry = { draft?: string; session?: string; error?: string };
 
 export default function EmployeeChat({ person, bot, loading }: { person: Employee; bot?: Bot; loading: boolean }) {
   const [entry, setEntry] = useState<Entry | null>(null);
@@ -39,21 +39,24 @@ export default function EmployeeChat({ person, bot, loading }: { person: Employe
   const name = bot?.label || person.name;
   const unavailable = loading ? "正在读取名册" : !bot?.persona ? "等待名册同步" : !bot.enabled ? "已停用"
     : !bot.ready ? "智能体未就绪" : "";
-  async function open() {
+  async function open(draft?:string) {
     if (unavailable) return;
     // 只响应点击。关闭后重开，迟到的上一个请求不能覆盖这一次的状态。
-    const pending: Entry = {};
+    const pending: Entry = {draft};
     setEntry(pending);
     try {
       const home = await openBotHome(person.id);
-      setEntry(current => current === pending ? { session: home.session_id } : current);
+      setEntry(current => current === pending ? { draft, session: home.session_id } : current);
     } catch (e) {
-      setEntry(current => current === pending ? { error: errText(e, "无法打开对话，请重试。") } : current);
+      setEntry(current => current === pending ? { draft, error: errText(e, "无法打开对话，请重试。") } : current);
     }
   }
   const sid = entry?.session;
   const waiting = <p className="bw-staff-wait" role="status">正在打开对话…</p>;
+  const sample=examples[person.key][0];
   return <>
+    {!unavailable && <button className="bw-staff-example" type="button" aria-haspopup="dialog"
+      onClick={()=>void open(sample.prompt)}>{sample.label}<ArrowUpRight size={14}/></button>}
     <button type="button" className="dsx-btn bw-staff-chat" aria-haspopup="dialog"
       aria-label={`和${name}对话${unavailable ? "，" + unavailable : ""}`} disabled={!!unavailable}
       onClick={() => void open()}><MessageSquare size={16}/>{unavailable || "对话"}</button>
@@ -64,9 +67,9 @@ export default function EmployeeChat({ person, bot, loading }: { person: Employe
         <div className="bw-staff-conversation">
           {unavailable || entry.error ? <div role="alert" className="bw-staff-wait">
             <p>{unavailable || entry.error}</p>
-            {!unavailable && <button type="button" className="dsx-btn" onClick={() => void open()}>重新打开</button>}
+            {!unavailable && <button type="button" className="dsx-btn" onClick={() => void open(entry.draft)}>重新打开</button>}
           </div> : sid ? <Suspense fallback={waiting}>
-            <Console embedded sessionId={sid} fixedChat={{ label: name, examples: examples[person.key] }}
+            <Console embedded sessionId={sid} fixedChat={{ label: name, examples: examples[person.key], draft:entry.draft }}
               onSessionChange={id => {
                 if (id !== sid) setEntry(current => current?.session === sid ? { error: "未能连接这位员工的专属会话，请重新打开。" } : current);
               }}/>

@@ -24,7 +24,7 @@ const TOOLS: Tool[] = [
 ];
 
 /** 别处跳过来时预填的参数（选品报告「按规格深挖这个类目」→ /tools?spec=<nodeId>&site=US）。 */
-export type ToolPreset = { query: string; site?: string };
+export type ToolPreset = { query: string; site?: string; report?: string };
 
 function ToolCard({ tool, preset }: { tool: Tool; preset?: ToolPreset }) {
   const [wide, setWide] = useState(false);
@@ -65,6 +65,8 @@ export default function DeepAnalysis() {
       const q = search.get(param);
       if (q) next[toolKey] = { query: q, site: search.get("site") || undefined };
     }
+    const report = search.get("specReport");
+    if (report && /^[a-f0-9]{12}$/.test(report)) next.spec = { query:"", report };
     setPresets(next);
   }, [search]);
   return (

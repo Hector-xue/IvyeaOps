@@ -64,7 +64,7 @@ def test_full_discussion_then_mission(fake, monkeypatch):
     memory.add(OWNER, bots[1], ["他只做美国站"])
     seen: list[tuple[str, str, str]] = []
 
-    async def gen(bot, system, prompt, timeout=0):
+    async def gen(bot, system, prompt, timeout=0, **kwargs):
         if "你是这场讨论的主持人" in system:
             return json.dumps({"conclusion": "可以小量试", "disagreements": ["预算"], "goal": "做一份露营椅竞品表"},
                               ensure_ascii=False)
@@ -103,7 +103,7 @@ def test_cancel(fake, monkeypatch):
     bots = _agents()[:2]
     hold: asyncio.Event = None  # type: ignore[assignment]  # py3.9：在 go() 里建
 
-    async def gen(bot, system, prompt, timeout=0):
+    async def gen(bot, system, prompt, timeout=0, **kwargs):
         await hold.wait()
         return "x"
     monkeypatch.setattr(runner, "generate", gen)

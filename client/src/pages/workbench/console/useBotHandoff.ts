@@ -10,7 +10,7 @@ import type { Notify } from "./useConsoleCatalog";
 /** 只交付显式附上的本轮材料。历史会话由「转成工作单」对话框单独带入。 */
 export function useBotHandoff(options: {
   sessionId: string; docs: ComposerDoc[]; images: string[]; picked: ComposerRef[];
-  attaching: boolean; notify: Notify; enabled: boolean;
+  attaching: boolean; notify: Notify; enabled: boolean; reasoningEffort: string;
 }) {
   const nav = useNavigate();
   const [opening, setOpening] = useState(false);
@@ -43,7 +43,8 @@ export function useBotHandoff(options: {
         notify("warn","工作单最多带 6 份材料，每份文档需有正文且不超过 6 万字。请检查附件。");
         return;
       }
-      const m = await createMission(goal, true, { from_console:true, from_session:sessionId, attachments:materials });
+      const m = await createMission(goal, true, { from_console:true, from_session:sessionId, attachments:materials,
+        reasoning_effort:options.reasoningEffort });
       announceBots();
       nav("/bots/" + m.id);
     } catch (e) {

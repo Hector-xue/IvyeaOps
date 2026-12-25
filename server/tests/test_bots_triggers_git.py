@@ -359,4 +359,5 @@ def test_live_caps_need_chat_not_just_declared_caps():
         else:
             assert live == {"inject": bool(caps.inject), "permissions": bool(caps.permissions)}
     # 每一家都在（卡片编辑里要提前说清楚没分派到的那家支不支持）
-    assert set(runner.all_live_caps()) == set(registry.ids())
+    from app.services.bots import personas
+    assert set(runner.all_live_caps()) == set(registry.ids()) | {p["id"] for p in personas.available()}

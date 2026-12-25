@@ -7,6 +7,7 @@ import { api } from "./client";
 export type InventoryStatus = "out" | "low" | "excess" | "ok";
 
 export interface InventoryRow {
+  detail?:import("./dataSources").StoreRow;
   sid: number;
   store: string;
   currency: string;
@@ -15,16 +16,16 @@ export interface InventoryRow {
   name: string;
   image: string;
   fulfillable: number;
-  inbound: number;
-  reserved: number;
-  unsellable: number;
+  inbound: number | null;
+  reserved: number | null;
+  unsellable: number | null;
   days_of_supply: number | null;
   daily_sales: number | null;
   cover_days: number | null;
   restock: number | null;
   excess: number;
-  age_181_365: number;
-  age_365_plus: number;
+  age_181_365: number | null;
+  age_365_plus: number | null;
   storage_next_month: number | null;
   health: string;
   recommended_action: string;
@@ -75,9 +76,10 @@ export interface ProfitRow {
 }
 
 export interface ProfitResult {
+  without_asin?: number;
   rows: ProfitRow[];
   stores: (StoreSummaryRow & {
-    asins?: number; sales?: number; ads_cost?: number; profit?: number;
+    asins?: number; sales?: number | null; ads_cost?: number | null; profit?: number | null;
     margin?: number | null; tacos?: number | null; losing?: number;
   })[];
   summary: { asins: number; losing: number; stores: number };
@@ -124,9 +126,9 @@ export interface AsinDetail {
   errors: Record<string, string>;
 }
 
-export async function fetchAsinDetail(asin: string, marketplace = "") {
+export async function fetchAsinDetail(asin: string, marketplace = "", web = false) {
   const { data } = await api.get<AsinDetail>(`/asin/${encodeURIComponent(asin)}`, {
-    params: marketplace ? { marketplace } : {},
+    params: { marketplace: marketplace || undefined, store_source: web ? "web" : "api" },
   });
   return data;
 }

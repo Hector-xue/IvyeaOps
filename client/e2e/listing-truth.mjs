@@ -51,19 +51,19 @@ async function run() {
     assert.ok((await text(send, ".lst-step")).includes("产品真值"));
     assert.equal(await evaluate(send, `document.querySelectorAll(".lst-white-badge").length`), 1);
     assert.ok(await evaluate(send, `!!document.querySelector(${q(item("white.png") + " .lst-white-badge")})`));
-    assert.equal(await evaluate(send, `document.querySelector(${q(item("side.png") + " select")}).value`), "angle");
-    const opts = await evaluate(send, `[...document.querySelector(${q(item("zip.png") + " select")}).options].map(o => o.text)`);
+    assert.equal(await evaluate(send, `document.querySelector(${q(item("side.png") + " .lst-role")}).value`), "angle");
+    await evaluate(send, `document.querySelector(".lst-upload-row").scrollIntoView({ block: "center" })`);
+    await delay(200);
+    await click(send, item("zip.png") + " .lst-role");
+    await waitFor(send, `!!document.querySelector(".dsx-field-popup [role=option]")`, "图片用途菜单");
+    const opts = await evaluate(send, `[...document.querySelectorAll(".dsx-field-popup .dsx-menu-text")].map(o => o.innerText)`);
     assert.ok(opts.includes("细节") && opts.includes("包装"), opts.join(","));
 
-    // 2：React 受控 select 要走原生 setter + change 事件
-    await evaluate(send, `(() => {
-      const el = document.querySelector(${q(item("zip.png") + " select")});
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, "primary");
-      el.dispatchEvent(new Event("change", { bubbles: true }));
-    })()`);
+    // 2：实际打开主题菜单，再把细节图指定为主图
+    await click(send, ".dsx-field-popup [role=option][value='primary']");
     await waitFor(send, `!!document.querySelector(${q(item("zip.png") + " .lst-white-badge")})`, "主图角标挪到新图");
     assert.equal(await evaluate(send, `document.querySelectorAll(".lst-white-badge").length`), 1);
-    assert.equal(await evaluate(send, `document.querySelector(${q(item("white.png") + " select")}).value`), "angle",
+    assert.equal(await evaluate(send, `document.querySelector(${q(item("white.png") + " .lst-role")}).value`), "angle",
       "原主图应自动变成「角度」");
 
     // 3

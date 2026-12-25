@@ -171,7 +171,9 @@ def watch_snapshots(source_value: str = "sorftime") -> List[dict]:
                 out.append({
                     "id": w["id"], "asin": w["asin"], "marketplace": w["marketplace"],
                     "data_source": source, "kind": w["kind"], "label": w["label"],
-                    "ts": stamp, "metrics": asin_pulse_service.snapshot_payload(card) if card else {},
+                    "ts": stamp, "metrics": {k: v for k, v in card.items()
+                                              if k not in {"error", "marketplace", "data_source", "raw_report"}
+                                              and v is not None} if card else {},
                 })
                 continue
             row = conn.execute(

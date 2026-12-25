@@ -1,3 +1,4 @@
+import { useConfirm } from "../../../components/ConfirmDialog";
 /* 数据仓（server/app/services/warehouse）：取过的数据存在服务器上，有效期内同样的查询直接复用、不再扣数据源的点。
    这里只做三件事：开关、看这个月复用了几次 / 省了多少、清空。各类数据存多久是服务端一张表，照着列出来，不在前端另写一份。 */
 import { useEffect, useState } from "react";
@@ -23,6 +24,7 @@ function ttlGroups(info: WarehouseInfo): [number, string[]][] {
 }
 
 export default function DataWarehouse({onChange}: {onChange:()=>void}) {
+  const confirm = useConfirm();
   const [info, setInfo] = useState<WarehouseInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -45,7 +47,8 @@ export default function DataWarehouse({onChange}: {onChange:()=>void}) {
     finally { setBusy(false); }
   };
   const clear = async () => {
-    if (!window.confirm("清空本机数据仓的全部缓存与每日观测？所有来源的记录都会移除。已生成的报告、店铺系统里的商品和本月统计保留。再次向来源取数可能产生费用。")) return;
+    if (!await confirm({ title:"清空本机数据仓？", danger:true, confirmText:"清空全部缓存",
+      message:"将移除所有来源的缓存与每日观测。已生成的报告、店铺商品和本月统计保留。重新取数可能产生费用。" })) return;
     setBusy(true); setMsg("");
     try { const n = await warehouseClear(); setMsg(`已清空 ${n} 条`); await load(); onChange(); }
     catch (e) { setMsg(errText(e, "清空失败")); }
@@ -63,10 +66,10 @@ export default function DataWarehouse({onChange}: {onChange:()=>void}) {
       </label>
       <div className="dwh-stats">
         <span>本月复用 <b className="dsx-num">{hits}</b> 次</span>
-        <span>省约 <b className="dsx-num">{saved}</b> 点</span>
+        <span>折合 Sorftime 约 <b className="dsx-num">{saved}</b> 点</span>
         <span className="dwh-store">在库 {entries} 条 · {fmtBytes(bytes)}</span>
       </div>
-      <div className="hs-hint">在库总数含工具缓存和待清理的过期条目。节省点数按等价的 Sorftime 查询估算，实际费用以各家账单为准。</div>
+      <div className="hs-hint">在库总数含工具缓存和待清理的过期条目。点数按同类 Sorftime 接口查询估算，与网页会员计费无关。</div>
       {info.stats.some((s) => s.source) && (
         <div className="hs-hint">{info.stats.filter((s) => s.source).map((s) => `${SOURCE_LABEL[s.source] || s.source}：复用 ${s.hits} 次 / 新取 ${s.fetches} 次`).join("；")}</div>
       )}

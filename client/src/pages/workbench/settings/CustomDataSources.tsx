@@ -1,3 +1,5 @@
+import FieldSelect from "../../../components/ds/FieldSelect";
+import { useConfirm } from "../../../components/ConfirmDialog";
 import { useCallback, useEffect, useState } from "react";
 import {
   listDataSources, saveDataSource, deleteDataSource, probeDataSource, testDataSource,
@@ -136,6 +138,7 @@ function detail(e: unknown, fallback = "操作失败"): string {
 }
 
 export default function CustomDataSources() {
+  const confirm = useConfirm();
   const [sources, setSources] = useState<CustomDataSource[]>([]);
   const [draft, setDraft] = useState<CustomDataSource | null>(null);
   const [busy, setBusy] = useState(false);
@@ -154,9 +157,10 @@ export default function CustomDataSources() {
   useEffect(() => { void refresh(); }, []);
 
   const remove = async (id: string) => {
-    if (!window.confirm(`删除数据源「${id}」？已经用它记录的历史数据不会被删除，但会失去来源。`)) return;
+    if (!await confirm({ title:"删除数据源「"+id+"」？", message:"历史数据会保留，但会失去来源。", confirmText:"删除", danger:true })) return;
     setBusy(true);
     try { await deleteDataSource(id); await refresh(); if (draft?.id === id) setDraft(null); }
+    catch (e) { setError(detail(e, "删除数据源失败")); }
     finally { setBusy(false); }
   };
 
@@ -229,6 +233,7 @@ function Editor({ value, onChange, onSaved, onCancel }: {
   onSaved: () => Promise<void>;
   onCancel: () => void;
 }) {
+  const confirm = useConfirm();
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [report, setReport] = useState<AutoReport | null>(null);
   const [autoBusy, setAutoBusy] = useState(false);
@@ -345,9 +350,9 @@ function Editor({ value, onChange, onSaved, onCancel }: {
   };
 
   const logout = async () => {
-    if (!window.confirm("退出登录？之后用到这个数据源的板块会取不到数，重新登录即可恢复。")) return;
-    await oauthLogout(value.url.trim());
-    await loadOauth();
+    if (!await confirm({ title:"退出数据源登录？", message:"使用这个数据源的板块将暂停取数，重新登录后可恢复。", confirmText:"退出登录", danger:true })) return;
+    try { await oauthLogout(value.url.trim()); await loadOauth(); }
+    catch (e) { setErr(detail(e, "退出登录失败")); }
   };
 
   const toolNames = (probe?.tools || []).map((t) => t.name);
@@ -468,15 +473,16 @@ function Editor({ value, onChange, onSaved, onCancel }: {
             </label>
             <label className="cds-f">
               <span>鉴权方式<i>{isRest ? "（REST 默认按 Bearer 发）" : "（自动配置会自己试出来）"}</i></span>
-              <select className="hs-input" value={value.auth.mode}
-                onChange={(e) => set("auth", { ...value.auth, mode: e.target.value as never })}>
-                <option value="auto">{isRest ? "默认（Authorization: Bearer）" : "自动探测"}</option>
-                <option value="query">URL 参数（?key=…）</option>
-                <option value="header">自定义 Header</option>
-                <option value="bearer">Authorization: Bearer</option>
-                {!isRest && <option value="oauth">账号登录授权（OAuth）</option>}
-                <option value="none">不需要鉴权</option>
-              </select>
+              <FieldSelect className="hs-input cds-auth" title="鉴权方式" value={value.auth.mode}
+                onChange={mode=>set("auth", { ...value.auth, mode:mode as CustomDataSource["auth"]["mode"] })}
+                options={[
+                  {value:"auto",label:isRest ? "默认（Authorization: Bearer）" : "自动探测"},
+                  {value:"query",label:"URL 参数（?key=…）"},
+                  {value:"header",label:"自定义 Header"},
+                  {value:"bearer",label:"Authorization: Bearer"},
+                  ...(!isRest?[{value:"oauth",label:"账号登录授权（OAuth）"}]:[]),
+                  {value:"none",label:"不需要鉴权"},
+                ]}/>
             </label>
             {(value.auth.mode === "query" || value.auth.mode === "header") && (
               <label className="cds-f">
@@ -754,12 +760,9 @@ function CapabilityBlock({ cap, spec, tools, outcome, sample, onChange, source }
           <div className="cds-grid">
             <label className="cds-f">
               <span>{rest ? "请求" : "调用工具"}</span>
-              <input className="hs-input" list={`cds-tools-${cap.id}`} value={spec?.tool || ""}
-                placeholder={rest ? "GET /asin/{asin}" : "工具名"} spellCheck={false}
-                onChange={(e) => patch({ tool: e.target.value })} />
-              <datalist id={`cds-tools-${cap.id}`}>
-                {tools.map((t) => <option key={t} value={t} />)}
-              </datalist>
+              <FieldSelect editable className="hs-input" title={rest ? "请求" : "调用工具"}
+                value={spec?.tool || ""} placeholder={rest ? "GET /asin/{asin}" : "工具名"}
+                onChange={tool=>patch({tool})} options={tools.map(t=>({value:t,label:t}))}/>
             </label>
             <label className="cds-f">
               <span>{cap.kind === "record" ? "记录路径" : "列表路径"}<i>（可选）</i></span>
@@ -828,8 +831,8 @@ function StepsEditor({ steps, tools, onChange }: {
         <div key={i} className="cds-step-row">
           <input className="hs-input" placeholder="这一步叫什么（显示在采集进度里）"
             value={step.label} onChange={(e) => patch(i, { label: e.target.value })} />
-          <input className="hs-input" list="cds-tools-pipeline" placeholder="工具名"
-            value={step.tool} onChange={(e) => patch(i, { tool: e.target.value })} />
+          <FieldSelect editable className="hs-input" title="工具名" placeholder="工具名" value={step.tool}
+            onChange={tool=>patch(i,{tool})} options={tools.map(t=>({value:t,label:t}))}/>
           <textarea className="hs-input cds-json" rows={2} spellCheck={false}
             placeholder='入参 JSON，如 {"keyword": "{keyword}"}'
             defaultValue={jsonText(step.args) || "{}"}
@@ -840,9 +843,6 @@ function StepsEditor({ steps, tools, onChange }: {
             onClick={() => onChange(steps.filter((_, idx) => idx !== i))}>移除</button>
         </div>
       ))}
-      <datalist id="cds-tools-pipeline">
-        {tools.map((t) => <option key={t} value={t} />)}
-      </datalist>
       <button className="cds-btn"
         onClick={() => onChange([...steps, { label: "", tool: "", args: {} }])}>+ 加一步</button>
     </div>

@@ -1,6 +1,6 @@
 """我的店铺 · 利润与库存。
 
-数据全部来自领星 OpenAPI 里**已经接好、已经实签核实过**的两个数据集：
+OpenAPI 路径使用领星**已经接好、已经实签核实过**的两个数据集：
 
 * ``asin_profit`` —— ``/bd/profit/statistics/open/asin/list``。领星限制单次跨度
   ≤ 7 天。字段只用 ivyea-ops 与 ivyea-agent 两边都按同一契约解析过的四个：
@@ -216,20 +216,29 @@ async def inventory(sids: Optional[List[int]] = None, *, target_days: int = 60,
             continue
         store_rows = [_inventory_row(r, meta, target_days=target_days, warn_days=warn_days) for r in raw]
         rows.extend(store_rows)
-        live = [x for x in store_rows if not x["dormant"]]
-        storage = [x["storage_next_month"] for x in live if x["storage_next_month"] is not None]
-        per_store.append({
-            "sid": sid, "store": meta["name"], "currency": meta["currency"],
-            "skus": len(live), "dormant": len(store_rows) - len(live),
-            "out": sum(1 for x in live if x["status"] == "out"),
-            "low": sum(1 for x in live if x["status"] == "low"),
-            "excess": sum(1 for x in live if x["status"] == "excess"),
-            "storage_next_month": round(sum(storage), 2) if storage else None,
-            "synced_at": synced,
-        })
+        per_store.append(inventory_store({**meta, 'sid': sid}, store_rows, synced))
         if synced and (not oldest or synced < oldest):
             oldest = synced
 
+    return inventory_result(rows, per_store, oldest, target_days, warn_days, stale)
+
+
+# 本机数据仓和 OpenAPI 共用相同的计算口径和返回结构。
+def inventory_store(meta, store_rows, synced):
+    live = [x for x in store_rows if not x["dormant"]]
+    storage = [x["storage_next_month"] for x in live if x["storage_next_month"] is not None]
+    return {
+        "sid": meta["sid"], "store": meta["name"], "currency": meta["currency"],
+        "skus": len(live), "dormant": len(store_rows) - len(live),
+        "out": sum(1 for x in live if x["status"] == "out"),
+        "low": sum(1 for x in live if x["status"] == "low"),
+        "excess": sum(1 for x in live if x["status"] == "excess"),
+        "storage_next_month": round(sum(storage), 2) if storage else None,
+        "synced_at": synced,
+    }
+
+
+def inventory_result(rows, per_store, oldest, target_days, warn_days, stale):
     order = {"out": 0, "low": 1, "excess": 2, "ok": 3}
     rows.sort(key=lambda x: (x["dormant"], order.get(x["status"], 9),
                              x["cover_days"] if x["cover_days"] is not None else 1e9))
@@ -302,20 +311,28 @@ async def profit(sids: Optional[List[int]] = None, *, days: int = 7,
         store_rows = [_profit_row(r, meta) for r in raw]
         store_rows = [x for x in store_rows if x["asin"]]
         rows.extend(store_rows)
-        sales = sum(x["sales"] or 0 for x in store_rows)
-        ads = sum(x["ads_cost"] or 0 for x in store_rows)
-        prof = sum(x["profit"] or 0 for x in store_rows)
-        per_store.append({
-            "sid": sid, "store": meta["name"], "currency": meta["currency"],
-            "asins": len(store_rows),
-            "sales": round(sales, 2), "ads_cost": round(ads, 2), "profit": round(prof, 2),
-            "margin": round(prof / sales, 4) if sales else None,
-            "tacos": round(ads / sales, 4) if sales else None,
-            "losing": sum(1 for x in store_rows if (x["profit"] or 0) < 0),
-            "synced_at": synced,
-        })
+        per_store.append(profit_store({**meta, 'sid': sid}, store_rows, synced))
     if stores:
         window = f"近 {days} 天（不含今天）"
+    return profit_result(rows, per_store, window, days, stale)
+
+
+def profit_store(meta, store_rows, synced):
+    sales = sum(x["sales"] or 0 for x in store_rows)
+    ads = sum(x["ads_cost"] or 0 for x in store_rows)
+    prof = sum(x["profit"] or 0 for x in store_rows)
+    return {
+        "sid": meta["sid"], "store": meta["name"], "currency": meta["currency"],
+        "asins": len(store_rows),
+        "sales": round(sales, 2), "ads_cost": round(ads, 2), "profit": round(prof, 2),
+        "margin": round(prof / sales, 4) if sales else None,
+        "tacos": round(ads / sales, 4) if sales else None,
+        "losing": sum(1 for x in store_rows if (x["profit"] or 0) < 0),
+        "synced_at": synced,
+    }
+
+
+def profit_result(rows, per_store, window, days, stale):
     rows.sort(key=lambda x: (x["profit"] if x["profit"] is not None else 0))
     return {
         "rows": rows,

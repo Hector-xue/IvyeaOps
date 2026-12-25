@@ -118,7 +118,7 @@ def test_pause_during_review_keeps_result(fake):
     gate: asyncio.Event = None  # type: ignore[assignment]  # py3.9：在 go() 里建（循环外建会拿不到循环）
     orig = fake.generate
 
-    async def slow_review(bot, system, prompt, timeout=0):
+    async def slow_review(bot, system, prompt, timeout=0, **kwargs):
         if "验收员" in system:
             await gate.wait()
         return await orig(bot, system, prompt, timeout)
@@ -171,7 +171,7 @@ def test_cancel_while_planning_sticks(fake):
     gate: asyncio.Event = None  # type: ignore[assignment]  # py3.9：在 go() 里建（循环外建会拿不到循环）
     orig = fake.generate
 
-    async def slow_plan(bot, system, prompt, timeout=0):
+    async def slow_plan(bot, system, prompt, timeout=0, **kwargs):
         if "拆成任务白板" in system:
             await gate.wait()
         return await orig(bot, system, prompt, timeout)

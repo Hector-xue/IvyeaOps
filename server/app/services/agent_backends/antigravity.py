@@ -22,7 +22,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, limits, locate, media, ops_port, steps
+from . import catalog, limits, locate, media, ops_port, steps, tuning
 from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
@@ -160,6 +160,10 @@ class AntigravityBackend:
     id = "antigravity"
     label = catalog.label("antigravity")
 
+    def tuning(self, selected: str = "", *, task: bool = False) -> tuning.Options:
+        return tuning.Options(tuning.cli_levels(self.id, "--effort", (*tuning.BASIC, "xhigh", "max")),
+                              _model() or own_default_model())
+
     def capabilities(self) -> Capabilities:
         return _CAPS
 
@@ -210,7 +214,7 @@ class AntigravityBackend:
         prompt = _with_system(req.system or "你是文本生成引擎。直接输出成品，不要创建文件、不要运行命令、不要写计划。",
                               await with_knowledge(req))
         with tempfile.TemporaryDirectory(prefix="ivyea-agy-") as cwd:
-            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, extra=["--sandbox"])
+            ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, extra=["--sandbox", *tuning.effort_args(req)])
         text = (ev.response or ev.longest_reply()).strip()
         if text:
             yield text
@@ -242,7 +246,7 @@ class AntigravityBackend:
             # 无人值守：-p 模式下一问权限就卡死。只读任务另加 --sandbox 限制终端命令
             extra = ["--dangerously-skip-permissions"] + ([] if req.write else ["--sandbox"])
             ev = await self._run(_with_system(ops_port.guide(req.system, skill=req.skill), req.prompt), cwd=cwd,
-                                 timeout=req.timeout, extra=extra, on_progress=req.on_progress)
+                                 timeout=req.timeout, extra=[*extra, *tuning.effort_args(req)], on_progress=req.on_progress)
         finally:
             if own is not None:
                 own.cleanup()

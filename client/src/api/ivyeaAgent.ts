@@ -160,6 +160,7 @@ export type IvyeaChatPayload = {
    * 留空 = agent 的全局主脑。老 agent 会忽略它。
    */
   model?: string;
+  reasoning_effort?: string;
   /** 让 serve 按用户问题自动匹配 skill 并回发 skill_match 事件。 */
   auto_skill?: boolean;
   /**

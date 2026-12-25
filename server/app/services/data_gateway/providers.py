@@ -8,14 +8,40 @@ from app.services import (
     asin_pulse_service,
     custom_source_provider,
     custom_source_registry,
+    mcp_oauth,
     sellersprite_service as seller,
     sorftime_service as sorftime,
 )
 from app.services.selection import source_helium10 as h10
 from app.services.warehouse import policy
 from app.core.errors import ServiceError
-from . import member, shop
+from . import member, products, shop
 from .routing import ASIN, KEYWORD, SOURCES, NAMES, WEB, BRIDGE, LX, SHOP
+
+
+def h10_revision():
+    cfg = h10.km.find_config(h10.HOST)
+    if cfg and cfg["auth"]["mode"] == "oauth":
+        return mcp_oauth.grant_revision(cfg["url"])
+    return "v1" if cfg else ""
+
+
+def register_helium():
+    """只有用户明确选择官方授权时才登记。使用内置只读工具，无需试跑收费样例。"""
+    url = "https://" + h10.HOST + "/mcp"
+    if not mcp_oauth.grant_revision(url):
+        raise ServiceError(409, "尚未收到 Helium 10 授权，请登录后再试")
+    existing = h10.km.find_config(h10.HOST)
+    if existing:
+        if existing.get("url") != url or existing.get("auth", {}).get("mode") != "oauth":
+            raise ServiceError(409, "已有另一条 Helium 10 连接，请在更多连接方式中核对")
+        return {"connected": True}
+    keys = {c["id"] for c in custom_source_registry.list_all()}
+    slug = next(("helium10" + v for v in ["", "-official", "-warehouse"] if "helium10" + v not in keys), None)
+    if not slug:
+        raise ServiceError(409, "已有同名连接，请在更多连接方式中核对")
+    custom_source_registry.save({"id": slug, "name": h10.LABEL, "url": url, "auth": {"mode": "oauth"}})
+    return {"connected": True}
 
 
 def registry(source="auto"):
@@ -37,7 +63,9 @@ def registry(source="auto"):
             continue
         try:
             if configured():
-                available[key] = {"caps": SOURCES[key], "name": NAMES[key], "rev": "v1"}
+                rev = h10_revision() if key == "helium10" else "v1"
+                if rev:
+                    available[key] = {"caps": SOURCES[key], "name": NAMES[key], "rev": rev}
         except Exception:
             continue
     if source == "auto" or source.startswith("custom:"):
@@ -45,13 +73,20 @@ def registry(source="auto"):
             key = custom_source_registry.full_id(cfg["id"])
             if source not in {"auto", key} or not cfg.get("enabled", True):
                 continue
+            rev = policy.key(key, "spec", cfg)
+            if cfg.get("auth", {}).get("mode") == "oauth":
+                grant = mcp_oauth.grant_revision(cfg["url"])
+                if not grant:
+                    continue
+                if grant != "v1":
+                    rev += "-" + grant
             provider = custom_source_provider.CustomProvider(cfg)
             caps = {k for k in custom_source_registry.CAPABILITIES if provider.has(k)}
             if caps:
                 available[key] = {
                     "caps": caps,
                     "name": provider.name,
-                    "rev": policy.key(key, "spec", cfg),
+                    "rev": rev,
                     "provider": provider,
                 }
     if source in WEB or source == LX:
@@ -144,7 +179,8 @@ async def load(source, cfg, method, query, site, actor):
     if method == SHOP:
         store = cfg["shop"]
         if source == LX:
-            response = await member.fetch(source, cfg["grant"], "asin", query, site, actor, store)
+            response = await member.fetch(source, cfg["grant"], "asin", query, site, actor, store,
+                                          lookup=products.lookup)
             values = response.pop("values")
             meta.update(response)
         elif source == BRIDGE:

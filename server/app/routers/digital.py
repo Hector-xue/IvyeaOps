@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, StrictBool
 
 from app.core.security import require_admin
 from app.services.digital import daily, launch, production
@@ -18,6 +19,15 @@ def overview(actor: str = Depends(require_admin)):
 @router.post("/team")
 def install():
     return daily.install()
+
+
+class Schedule(BaseModel):
+    enabled: StrictBool
+
+
+@router.post("/schedule")
+def schedule(body: Schedule):
+    return daily.schedule(body.enabled)
 
 
 @router.post("/check")

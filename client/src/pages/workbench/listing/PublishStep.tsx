@@ -1,9 +1,15 @@
+import FieldSelect from "../../../components/ds/FieldSelect";
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowRight, FileCheck2, Loader2, ScanSearch, Store } from "lucide-react";
 import { messageOf } from "../../../api/listing";
 import { previewPublication, productFields, publicationAction, publishOptions } from "../../../api/commerce";
 import type { ProductFields, PublishDraft, PublishOptions, PublishOrder } from "../../../api/commerce";
+import { WebReview } from "../commerce/WebOrder";
+import { previewWeb,type WebOrder } from "../../../api/warehouseOps";
+import { shopProducts,type ShopProducts } from "../../../api/dataSources";
+import { useStoreSource } from "../home/StoreSource";
+import WarehouseRefresh from "../home/WarehouseRefresh";
 import { OrderReview, stateName } from "../commerce/OrderReview";
 
 const empty: PublishDraft = { sid: "", node_id: "", shop: "", app: "seller_central", intent: "create",
@@ -39,6 +45,20 @@ function PreviewFields({ order, names }: {order: PublishOrder; names: Record<str
 export default function PublishStep({ id, onStatus }: {id: string; onStatus: (state: string) => void}) {
   const [params] = useSearchParams();
   const flow = params.get("project")===id ? params.get("flow") || "" : "";
+  const {web}=useStoreSource(!flow);
+  const [local,chooseLocal]=useState<boolean>();
+  const useLocal=local??web;
+  const [warehouse,loaded]=useState<ShopProducts>();
+  const [selected,select]=useState("");
+  const [revision,bump]=useState(0);
+  const [webOrder,showWeb]=useState<WebOrder>();
+  useEffect(()=>{
+    if(!useLocal)return;
+    let alive=true;
+    loaded(undefined);select("");showWeb(undefined);
+    shopProducts().then(s=>{if(alive)loaded(s)}).catch(e=>{if(alive)setError(messageOf(e))});
+    return ()=>{alive=false};
+  },[useLocal,revision]);
   const [options, setOptions] = useState<PublishOptions>();
   const [d, setDraft] = useState<PublishDraft>(empty);
   const [extra, setExtra] = useState("");
@@ -69,12 +89,15 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
 
   if (!options) return <div className="cmx"><div className="cmx-box" role="status">{error || "读取刊登资料…"}</div></div>;
   const market = options.markets.find(m => m.sid === d.sid);
-  const official = !!market && !market.reason;
+  const official = !useLocal && !!market && !market.reason;
   const create = d.intent === "create";
+  const choices=warehouse?.rows.filter(r=>r.site===options.site)||[];
+  const selectedSku=choices.find(r=>r.shop===selected&&(create||r.msku===d.sku));
   const needs = (key: string) => create || d.change.includes(key);
   const set = (patch: Partial<PublishDraft>) => {
     setDraft(old => ({ ...old, reviewed: false, ...patch }));
-    setFresh(false);
+    setFresh(false);showWeb(undefined);
+    if ("intent" in patch)select("");
     if ("product_type" in patch || "sid" in patch) setSchema(undefined);
   };
 
@@ -92,6 +115,13 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
   }
   function preview() {
     void action("生成预览", async () => {
+      if(useLocal){
+        if(!warehouse||!selectedSku)throw new Error("请在本机账号选择实际店铺和商品");
+        const listing={...d,shop:selectedSku.shop,sid:"",node_id:"",app:"lingxing" as const,extra:{},
+          gtin:d.gtin_type==="exempt"?"":d.gtin,bullets:d.bullets.map(b=>b.trim()).filter(Boolean)};
+        showWeb(await previewWeb({revision:warehouse.account.rev,project:id,listing,shop:selectedSku.shop,site:options!.site,asin:create?"":selectedSku.asin,msku:d.sku}));
+        return;
+      }
       let attrs;
       try { attrs = JSON.parse(extra.trim() || "{}"); }
       catch { throw new Error("附加属性的 JSON 格式有误，请检查括号和引号。"); }
@@ -108,24 +138,37 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
     });
   }
   const selector = (key: keyof PublishDraft, label: string, values: {v: string; label: string}[]) =>
-    <label>{label}<select value={String(d[key])} onChange={e => set({ [key]: e.target.value })}>
-      {values.map((o,i) => <option key={o.v + i} value={o.v}>{o.label}</option>)}
-    </select></label>;
+    <label>{label}<FieldSelect title={label} className={"cmx-publish-"+key} value={String(d[key])}
+      disabled={!!busy} onChange={v=>set({ [key]:v })} options={values.map(o=>({value:o.v,label:o.label}))}/></label>;
 
   return <div className="cmx cmx-listing">
     <section className="cmx-box">
       <div className="cmx-row"><Store size={18}/><h3>刊登到 {options.site} 站</h3>
-        <span className="cmx-tag">{official ? "SP-API 预校验" : d.node_id ? "电脑填表" : "待连接"}</span>
+        <span className="cmx-tag">{useLocal?"领星网页":official ? "SP-API 预校验" : d.node_id ? "电脑填表" : "待连接"}</span>
       </div>
+      {!flow&&<div className="cmx-row">
+        <button className={"dsx-btn sm"+(useLocal?" primary":"")} type="button" onClick={()=>{chooseLocal(true);set({})}}>本机账号 · 领星</button>
+        <button className={"dsx-btn sm"+(!useLocal?" primary":"")} type="button" onClick={()=>{chooseLocal(false);set({})}}>SP-API / 电脑</button>
+        {useLocal&&warehouse?.account.enabled&&<WarehouseRefresh scope="listing" revision={warehouse.account.rev} reload={()=>bump(x=>x+1)}/>}
+        {useLocal&&warehouse&&!warehouse.account.enabled&&<Link to="/warehouse?tab=connect&type=lingxing_item">登录领星</Link>}
+      </div>}
       <p className="cmx-sub">只使用你选定的文案与成图。项目参考 ASIN 不会作为商品标识提交。</p>
       <fieldset disabled={!!busy}>
         <div className="cmx-grid">
           {selector("intent","操作",[{v:"create",label:"新建 · 全新商品，自配送"},{v:"edit",label:"编辑 · 只改选中的字段"}])}
-          {selector("sid","店铺",[{v:"",label: options.markets.length ? "请选择店铺" : "未配置本站点的凭据"},...options.markets.map(m => ({v:m.sid,label:m.name+" · "+m.sid}))])}
-          <label>卖家 SKU<input className="cmx-sku" value={d.sku} maxLength={40} onChange={e=>set({sku:e.target.value})} placeholder="填写自己的 SKU" /></label>
+          {useLocal?<label>{create?"领星店铺":"选择要修改的商品"}
+            <select value={selectedSku?String(choices.indexOf(selectedSku)):""} onChange={e=>{
+              const row=choices[Number(e.target.value)];
+              select(e.target.value===""?"":row.shop);
+              set(create?{}:{sku:e.target.value===""?"":row.msku});
+            }}>
+              <option value="">{choices.length?"请选择":"请先读取本站点商品"}</option>
+              {choices.map((r,i)=>!create||choices.findIndex(v=>v.shop===r.shop)===i?<option key={i} value={i}>{r.shop}{create?"":" · "+r.asin+" · "+r.msku}</option>:null)}
+            </select></label>:selector("sid","店铺",[{v:"",label: options.markets.length ? "请选择店铺" : "未配置本站点的凭据"},...options.markets.map(m => ({v:m.sid,label:m.name+" · "+m.sid}))])}
+          <label>卖家 SKU<input className="cmx-sku" readOnly={useLocal&&!create} value={d.sku} maxLength={40} onChange={e=>set({sku:e.target.value})} placeholder="填写自己的 SKU" /></label>
           <label>商品类型代码<input value={d.product_type} onChange={e=>set({product_type:e.target.value.toUpperCase()})} placeholder="例如 LAMP" /></label>
         </div>
-        {official ? <>
+        {useLocal?<small>只在当前领星授权下准备资料。请在原页面复核现有属性、商品类型与价格。</small>:official ? <>
           <div className="cmx-row">
             <button type="button" className="dsx-btn sm" disabled={!d.name} onClick={()=>void action("匹配类型", async () =>
               setSchema(await productFields(id, {sid:d.sid,name:d.name,product_type:""})))}><ScanSearch size={15}/>按标题匹配类型</button>
@@ -164,8 +207,8 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
         {!create && !d.change.length && <small>请先勾选本次要改的字段。</small>}
         <div className="cmx-grid">
           {needs("item_name") && <label className="cmx-full">标题
-            <input value={d.name} list="publish-titles" maxLength={250} onChange={e=>set({name:e.target.value})}/>
-            <datalist id="publish-titles">{options.titles.map((v,i)=><option value={v} key={i}/>)}</datalist>
+            <FieldSelect editable title="标题" value={d.name} maxLength={250} disabled={!!busy}
+              options={[...new Set(options.titles)].map(t=>({value:t,label:t}))} onChange={name=>set({name})}/>
           </label>}
           {create && <>
             <label>品牌<input value={d.brand} onChange={e=>set({brand:e.target.value})}/></label>
@@ -207,7 +250,8 @@ export default function PublishStep({ id, onStatus }: {id: string; onStatus: (st
       </fieldset>
     </section>
     {error && <div role="alert" className="cmx-error">{error}</div>}
-    <div ref={results} style={{scrollMarginTop:90}}>
+    {useLocal&&webOrder&&<WebReview key={webOrder.id} initial={webOrder}/>}
+    <div hidden={useLocal} ref={results} style={{scrollMarginTop:90}}>
       {order && <OrderReview key={order.id} order={order} busy={!!busy} canSubmit={fresh} submitLabel="确认发布"
         onSubmit={s=>handle("submit",s)}
         onCheck={checkable.has(order.status) && (order.status==="queued" || order.payload.route.channel==="sp") ? ()=>handle("check") : undefined}

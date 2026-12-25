@@ -162,7 +162,7 @@ class Fake:
         self.hold: Optional[asyncio.Event] = None
         self.caps: dict[str, dict[str, bool]] = {}
 
-    async def generate(self, bot, system, prompt, timeout=0):
+    async def generate(self, bot, system, prompt, timeout=0, **kwargs):
         if "拆成任务白板" in system or "追加的任务卡" in system:
             return "```json\n" + json.dumps(self.plan, ensure_ascii=False) + "\n```"
         if "验收员" in system:
@@ -361,7 +361,7 @@ def test_followup_appends_cards_and_reopens(fake):
 
 
 def test_plan_failure_is_explained(fake):
-    async def bad(bot, system, prompt, timeout=0):
+    async def bad(bot, system, prompt, timeout=0, **kwargs):
         return "我不想输出 JSON"
     import app.services.bots.runner as r
     r.generate = bad  # fixture 的 monkeypatch 结束时会还原
@@ -654,7 +654,7 @@ def test_plan_switches_writer_when_global_agent_hits_limit(fake, monkeypatch):
     asked: list[str] = []
     plain = fake.generate
 
-    async def gen(bot, system, prompt, timeout=0):
+    async def gen(bot, system, prompt, timeout=0, **kwargs):
         asked.append(bot)
         if bot == "ivyea":
             raise AgentError("ivyea", "IvyeaAgent 的额度用完了", kind="limit")
@@ -672,7 +672,7 @@ def test_plan_switches_writer_when_global_agent_hits_limit(fake, monkeypatch):
 
 
 def test_plan_does_not_switch_on_plain_errors(fake, monkeypatch):
-    async def gen(bot, system, prompt, timeout=0):
+    async def gen(bot, system, prompt, timeout=0, **kwargs):
         raise AgentError(bot, f"{bot} 出错了", kind="failed")
     monkeypatch.setattr(runner, "generate", gen)
 

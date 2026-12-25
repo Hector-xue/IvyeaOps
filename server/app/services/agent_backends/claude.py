@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, claude_control, limits, locate, ops_port, skill_mount, steps
+from . import catalog, claude_control, limits, locate, ops_port, skill_mount, steps, tuning
 from .cli_stream import CliRun, build_env, check, run_sync
 from .media import DATA_URI, MAX_IMAGES
 from .protocol import (
@@ -253,6 +253,11 @@ class ClaudeBackend:
     id = "claude"
     label = catalog.label("claude")
 
+    def tuning(self, selected: str = "", *, task: bool = False) -> tuning.Options:
+        current = _model() or own_default_model()
+        levels = tuning.cli_levels(self.id, "--effort", (*tuning.BASIC, "xhigh", "max"))
+        return tuning.Options(() if "haiku" in current.lower() else levels, current)
+
     def capabilities(self) -> Capabilities:
         return _CAPS
 
@@ -276,16 +281,18 @@ class ClaudeBackend:
         return det
 
     # ── 参数 ───────────────────────────────────────────────────────────────
-    def _base(self, binary: str) -> list[str]:
+    def _base(self, binary: str, req: Optional[ChatRequest | TextRequest | TaskRequest] = None) -> list[str]:
         argv = [binary, "-p", "--output-format", "stream-json", "--verbose"]
-        model = _model()
+        model = (req.model if req else "") or _model()
+        if req:
+            argv += tuning.effort_args(req)
         if model:
             argv += ["--model", model]
         return argv
 
-    def _bare(self, binary: str, system: str) -> list[str]:
+    def _bare(self, binary: str, system: str, req: Optional[TextRequest] = None) -> list[str]:
         """不带工具、不带 MCP、不落会话：纯生成。"""
-        return [*self._base(binary), "--include-partial-messages", "--tools", "",
+        return [*self._base(binary, req), "--include-partial-messages", "--tools", "",
                 "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
                 "--no-session-persistence", "--system-prompt", system or "你是文本生成引擎，直接输出成品。"]
 
@@ -306,7 +313,7 @@ class ClaudeBackend:
         binary = self._binary()
         prompt = await with_knowledge(req)
         with tempfile.TemporaryDirectory(prefix="ivyea-claude-") as cwd:
-            run = CliRun(self.id, self.label, self._bare(binary, req.system), env=self._env(binary),
+            run = CliRun(self.id, self.label, self._bare(binary, req.system, req), env=self._env(binary),
                          cwd=cwd, stdin_data=prompt.encode("utf-8"), timeout=req.timeout)
             parser = _StreamJson()
             async for line in run.lines():
@@ -379,7 +386,7 @@ class ClaudeBackend:
         binary = self._binary()
         server = ops_port.shared_server(self.id, self.label)
         mode_args, controlled = self.chat_mode_args(req, _shared_tools(server))
-        argv = [*self._base(binary), "--input-format", "stream-json", "--include-partial-messages",
+        argv = [*self._base(binary, req), "--input-format", "stream-json", "--include-partial-messages",
                 *_mcp_args(server), *mode_args]
         if req.resume:
             argv += ["--resume", req.resume]
@@ -457,7 +464,7 @@ class ClaudeBackend:
     async def run_task(self, req: TaskRequest) -> TaskResult:
         binary = self._binary()
         server = ops_port.shared_server(self.id, self.label)
-        argv = [*self._base(binary), *_mcp_args(server), "--allowedTools", _shared_tools(server)]
+        argv = [*self._base(binary, req), *_mcp_args(server), "--allowedTools", _shared_tools(server)]
         if req.on_progress is not None:
             argv.append("--include-partial-messages")     # 有人看进度才要逐字增量
         if req.write:

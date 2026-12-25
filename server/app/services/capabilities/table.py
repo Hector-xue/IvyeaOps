@@ -38,6 +38,7 @@ BOARDS: dict[str, tuple[str, str, str]] = {
     "selection": ("选品分析", "tools", "/tools"),
     "schedules": ("定时任务", "agents", "/automation"),
     "hub_settings": ("系统配置", "admin", "/settings"),
+    "warehouse_operations": ("本机账号操作", "admin", "/store?source=web&tab=tickets"),
     "data_sources": ("数据源", "admin", "/settings"),
     "digital": ("数字员工", "admin", "/bots?tab=employees"),
     "desk": ("电脑节点", "admin", "/hub-settings#desk"),
@@ -279,6 +280,30 @@ POST /api/desk-node/poll | desk.node_poll | X | 节点领活 | 节点程序自�
 POST /api/desk-node/tasks/{task_id}/report | desk.node_report | X | 节点上报 | 节点程序自己调的
 POST /api/desk-node/tasks/{task_id}/confirms/{cid}/wait | desk.node_wait | X | 节点等确认 | 节点程序自己调的
 POST /api/desk-node/tasks/{task_id}/finish | desk.node_finish | X | 节点交差 | 节点程序自己调的
+GET /api/data-sources/operations/strategy/{job} | data_sources.strategy_ads | R0 | 读取广告分组 | 读取已完成关键词策略的广告批量表，包括否定词和定投
+GET /api/data-sources/operations/profile | data_sources.product_profile | R0 | 本机商品档案 | 以店铺、站点、ASIN 和 MSKU 对照本机利润、投放、搜索词及自然排名
+POST /api/data-sources/operations/terms | data_sources.local_terms | R1 | 本机卖家精灵词表 | 关键词挖掘或反查 ASIN 流量词，缺数时从登录网页补齐，refresh 强制刷新，不转 MCP
+GET /api/data-sources/operations/orders | data_sources.web_orders | R0 | 本机领星网页工单 | 查看最近的工单与人工回执
+POST /api/data-sources/operations/orders | data_sources.web_preview | R2 | 预览领星网页操作 | 从刊登项目、SP 活动草稿、关键词策略分组生成待确认工单，只做预览
+POST /api/data-sources/operations/task/{tid} | data_sources.web_change | R2 | 准备领星广告调整 | 从逐词广告建议工单准备网页调整，交管理员核对
+POST /api/data-sources/operations/orders/{oid}/receipt | data_sources.web_receipt | R4 | 人工回执 | 由原操作人核对实际提交结果
+POST /api/data-sources/operations/orders/{oid}/window | data_sources.web_window | R4 | 领星操作窗口 | 仅管理员本人逐单授权，填写原表单并提交
+GET /api/data-sources/lingxing-products | data_sources.local_products | R0 | 本机店铺商品 | 查询授权版本、店铺、站点、ASIN、MSKU 和库存
+GET /api/data-sources/lingxing-reports/{kind} | data_sources.local_report | R0 | 本机店铺报表 | 本机仓内投放、广告商品、分组搜索词和库存利润报表
+GET /api/data-sources/ad-advice | data_sources.local_advice | R0 | 本机逐词优化 | 读本机广告候选和已有复核，关键词 keywords_7d、分组搜索词 queries_7d 或商品投放 targets_7d
+GET /api/data-sources/ad-tasks | data_sources.local_ad_tasks | R0 | 本机广告工单 | 查看建议、证据和处理状态
+POST /api/data-sources/ad-tasks | data_sources.local_ad_prepare | R2 | 生成本机建议工单 | 选已核对的关键词或投放，不改广告
+POST /api/data-sources/members/{source}/cap | data_sources.member_cap | R4 | 会员授权保护 | 仅由管理员修改授权
+GET /api/data-sources/refresh | data_sources.web_refresh_status | R0 | 刷新进度 | 查看本机网页报表刷新进度及每日计划
+POST /api/data-sources/refresh | data_sources.web_refresh | R4 | 维护网页刷新 | 管理员操作本机刷新、停止和定时计划
+GET /api/data-sources/lingxing-boards/{kind} | data_sources.local_board | R0 | 本机店铺看板 | 读本机领星库存、利润、广告或促销
+POST /api/data-sources/lingxing-reports/{kind}/import | data_sources.local_import | R4 | 导入报表 | 管理员选择上传文件
+POST /api/data-sources/ad-advice | data_sources.local_review | R4 | 复核原词 | 人工选择发送到分析模型的词与商品资料
+POST /api/data-sources/ad-tasks/{tid} | data_sources.local_task_update | R4 | 处理建议 | 手工回执或交给受控执行渠道
+POST /api/data-sources/lingxing-products | data_sources.local_sync | R4 | 领星商品同步 | 仅由管理员授权查询
+POST /api/data-sources/members/{source}/login | data_sources.member_login | R4 | 网站登录 | 管理员核对本人账号
+POST /api/data-sources/helium10 | data_sources.member_h10 | R4 | 连接 Helium 10 | 管理员授权
+POST /api/digital/schedule | digital.schedule | R4 | 维护数字员工排程 | 由管理员设置
 GET /api/data-sources/gateway | data_sources.gateway | R0 | 取数能力表 | 已配置的接口与各指标的缓存时间、口径
 POST /api/data-sources/gateway | data_sources.ttl | R2 | 调整缓存时间 | 修改按需查询结果的有效天数
 GET /api/data-sources/members | data_sources.members | R0 | 会员通道状态 | 网页查询开关、暂停原因和本月次数

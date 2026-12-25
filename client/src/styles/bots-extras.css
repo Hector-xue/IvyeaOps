@@ -76,34 +76,6 @@
 .bxe-ledger .bx-link{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .bxe-ledger em{margin-left:auto;flex:none;font-style:normal;font-size:var(--fs-9);color:var(--t3)}
 
-/* ── 群聊讨论 ─────────────────────────────────────────────────────────── */
-.bxe-disc-list{list-style:none;margin:0;padding:0}
-.bxe-disc-list li{display:flex;align-items:center;gap:6px;padding:0 10px 0 0}
-.bxe-disc-list li + li{border-top:1px solid var(--x-line)}
-.bxe-disc-row{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:11px 14px;border:none;background:none;font:inherit;
-  font-size:var(--fs-11);color:var(--t);text-align:left;cursor:pointer}
-.bxe-disc-row:hover{background:var(--x-hover)}
-.bxe-disc-row b{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bxe-disc-row em{margin-left:auto;flex:none;font-style:normal;font-size:var(--fs-9);color:var(--t3)}
-.bxe-disc{display:flex;flex-direction:column;gap:12px;min-width:0}
-.bxe-disc-hd{display:flex;align-items:center;gap:10px;font-size:var(--fs-10)}
-.bxe-disc-hd .bx-link{display:inline-flex;align-items:center;gap:4px}
-.bxe-disc-topic{margin:0;font-size:var(--fs-13,15px);font-weight:600;line-height:1.5;color:var(--t)}
-.bxe-turns{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
-.bxe-turns li{display:flex;gap:10px;padding:10px 0;min-width:0}
-.bxe-turns li + li{border-top:1px solid var(--x-line)}
-.bxe-turns li > div{min-width:0;flex:1}
-.bxe-turns p{margin:3px 0 0;font-size:var(--fs-11);line-height:1.75;color:var(--t);white-space:pre-wrap;overflow-wrap:anywhere}
-.bxe-turn-hd{display:flex;align-items:baseline;gap:8px;font-size:var(--fs-11)}
-.bxe-turn-hd b{font-weight:600}
-.bxe-turn-hd em{font-style:normal;font-size:var(--fs-9);color:var(--t3)}
-.bxe-turn-wait{align-items:center;font-size:var(--fs-10);color:var(--t3)}
-.bxe-sum{display:flex;flex-direction:column;gap:8px;padding:14px;border:1px solid var(--x-brand-line);border-radius:var(--x-r-card,10px);background:var(--x-brand-soft)}
-.bxe-sum h4{margin:0;font-size:var(--fs-10);font-weight:600;color:var(--t2)}
-.bxe-sum p,.bxe-sum ul{margin:0;font-size:var(--fs-11);line-height:1.75;color:var(--t)}
-.bxe-sum ul{padding-left:18px}
-.bxe-sum .bxe-form textarea{background:var(--x-card)}
-
 /* ── 记忆弹窗 / 名册行按钮 ────────────────────────────────────────────── */
 .bxe-mem{display:flex;flex-direction:column;gap:12px;padding:16px 22px 20px;min-height:0}   /* AppDialog 不给内容区留白 */
 .bxe-mem-add{display:flex;gap:8px;align-items:center}

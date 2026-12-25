@@ -1,4 +1,4 @@
-import { digitalMock, employeeHistory } from "./mockDigital";
+import { digitalMock, employeeHistory, sampleSpec } from "./mockDigital";
 import { memberViews, mockGateway } from "./mockGateway";
 import { mockAds, mockCommerce } from "./mockCommerce";
 import { deskMock } from "./mockDesk";
@@ -326,6 +326,10 @@ const SEL_XY: any = (() => {
 const SEL_ALL: any[] = [SEL_RUNNING, SEL_XY, SEL_DONE, SEL_FAILED, SEL_DONE2];
 
 const INS_DONE: any[] = (INS_SAMPLE as any).jobs;
+if(new URLSearchParams(location.search).get("kwdemo")==="1"){
+  INS_DONE.unshift({...INS_DONE[0],id:"aabbccddeeff",kind:"keyword_strategy",kind_label:"关键词策略",status:"done",
+    title:"桌面灯广告示例",params:{site:"US",mode:"asin",query:"B0DEMO0002",source:"web:sellersprite"}});
+}
 const insMeta = (j: any) => { const { result: _r, report_md: _m, ...m } = j; return m; };
 // ?insrun=1：再加一份「还在跑」的市场调研（验进度视图 + 回到页面自动接上）
 const INS_RUNNING: any = (() => {
@@ -423,7 +427,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         note: only ? `这项分析${only}` : "到「系统配置 → 数据源」添加西柚（填 MCP Token）" },
     ];
     const k = (key: string, label: string, only?: string) => ({ key, label, group: "deep", steps: [], sources: all(only) });
-    return { configured: true, kinds: [
+    return { configured: new URLSearchParams(location.search).get("specDemo")!=="missing", kinds: [
       k("deep_keyword", "关键词竞争", "要 Sorftime 的关键词趋势和首页前 20 商品（Helium 10 / 西柚没有一一对应的数据）"),
       k("deep_competitor", "竞品反查"), k("deep_traffic", "流量异动", "要 Sorftime 的按天销量 / 价格 / 排名走势"),
       k("deep_reviews", "评论聚类", "要 Sorftime 的评论原文"), k("deep_listing", "Listing 改写"),
@@ -453,7 +457,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   }],
   ["/insight/jobs/", (url: string) => {
     const id = url.split("/")[3]?.split("?")[0];
-    return insAll().find((x) => x.id === id) ?? INS_DONE[0];
+    return sampleSpec(id) ?? insAll().find((x) => x.id === id) ?? INS_DONE[0];
   }],
   // 契约见 server/app/services/selection/service.config：换数据源（?source=）额度、单位、能力、口径说明都跟着变
   ["/selection/config", (url: string) => {
@@ -491,6 +495,11 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     sites: ["US", "UK", "DE", "JP", "CA"],
   };
     const src = new URL(url, "http://x").searchParams.get("source") || "sorftime";
+    if(location.search.includes("gw=direct")){
+      base.sources.push({id:"web:sellersprite",label:"本机数据仓 · 卖家精灵",ready:true,note:""});
+      if(src==="web:sellersprite")return {...base,primary:src,primary_label:"本机数据仓 · 卖家精灵",credit_left:null,
+        notes:["选产品当前页样本，父体销量去重。"],unit:"次网页访问"};
+    }
     return { ...base, ...(SEL_SOURCE_CFG[src] || {}) };
   }],
   ["/selection/discover", { items: SEL_SAMPLE.candidates, warnings: [], spent: 1, source: "sorftime", keyword: "silicone baking mat" }],
@@ -2346,6 +2355,10 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
     const cur = GA_VIEW().items.find((r) => r.selected)!;
     const model = GA.models[cur.id] || String(cur.model || "");
     return { agent: cur.id, label: cur.label, chip: model || cur.label, display: model ? `${cur.label} · ${model}` : cur.label,
+             tuning: cur.id === "codex" ? {
+               levels: ["low","medium","high","xhigh","max"], current:"demo-main", default_effort:"max",
+               models: {"demo-main":["low","medium","high","xhigh","max"],"demo-fast":["low","medium"],"demo-fixed":[]},
+             } : {levels: [], current: model, default_effort:"", models:{}},
              per_turn_model: !!cur.capabilities.native_console, ready: cur.ready };
   }],
   ["/health", { version: "1.6.1" }],
@@ -2359,7 +2372,7 @@ const VIDEO_JOB = (id: string) => ({
 });
 
 /** 全局智能体假状态（选中谁、谁接了共享层），POST 会改它，验证台里切换才看得到效果。 */
-const GA = { current: "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
+const GA = { current: new URLSearchParams(location.search).get("ga")==="codex" ? "codex" : "ivyea", shared: { claude: true, antigravity: false } as Record<string, boolean>,
              models: {} as Record<string, string>,
              // ?ga=unready：IvyeaAgent 还没配模型（新用户 / 首启向导的样子），全局智能体卡里就地展开它的设置
              ivyeaUnready: new URLSearchParams(location.search).get("ga") === "unready" };
@@ -2653,6 +2666,9 @@ const SLOW_PATHS: [string, number][] = [
 ];
 
 const delayFor = (url: string): number => {
+  if (url.endsWith("/insight/jobs/abc123de4567") && location.search.includes("specDemo=slow")) return 950;
+  if (location.search.includes("slowOps=1") && /\/(digital|data-sources\/(gateway|members|lingxing-products)|data\/)/.test(url)) return 850;
+  if (url.includes("/ivyea-agent/console/agent") && location.search.includes("slowModel=1")) return 800;
   for (const [prefix, ms] of SLOW_PATHS) if (url.includes(prefix)) return ms;
   return 0;
 };
@@ -2717,6 +2733,19 @@ export function installMockApi(): void {
     // 只看 url 会和别的板块撞名。
     const base = (config.baseURL || "/api").replace(/^\/api/, "");
     const full = base + (config.url || "");
+    if(full.startsWith("/asin/")) (window as any).__asinSource = (config as any).params?.store_source;
+    if(full.startsWith("/bi/")){
+      const params=(config as any).params||{};
+      ((window as any).__biCalls??=[]).push({path:full,...params});
+      if(params.source==="web" && full==="/bi/status"){
+        const dates=(window as any).__biEmpty ? [] : Array.from({length:95},(_,i)=>new Date(Date.now()-i*86400000).toISOString().slice(0,10));
+        return {data:{source:"web",currency:"CNY",dates,coverage:{rows:dates.length,stores:[]},
+          stores:[{sid:-22,name:"青屿生活",country:"US",currency:"CNY"},{sid:-23,name:"白桦",country:"CA",currency:"CNY"}]}};
+      }
+    }
+    if (full.startsWith("/lingxing/") || full.startsWith("/store/") || /^\/cockpit\/(ads|promotions|status)/.test(full)) {
+      ((window as any).__storeApis ??= []).push(full);
+    }
     let body: any = {};
     try { body = JSON.parse(String(config.data || "{}")); } catch { /* 非 JSON 请求 */ }
     const post = String((config as any).method).toLowerCase() === "post";
@@ -2724,7 +2753,7 @@ export function installMockApi(): void {
       data: full.startsWith("/digital") || full.startsWith("/bots/missions/m0123456789") ? digitalMock(full,body)
         : full.startsWith("/listing/projects/p-demo/publish") ? mockCommerce(full,body)
         : full.startsWith("/lingxing/ads/") ? mockAds(full,body,(config as any).params)
-        : /^\/(data-sources\/(gateway|members|shop-bridge|warehouse)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
+        : /^\/(data-sources\/(gateway|operations|members|refresh|ad-advice|ad-tasks|lingxing-products|lingxing-reports|lingxing-boards|shop-bridge|warehouse|helium10|oauth\/start)|data\/)/.test(full) ? mockGateway(full,body,(config as any).params,String(config.method).toLowerCase())
         : full.startsWith("/desk") ? deskMock(full, String((config as any).method).toLowerCase(), body)
         : full === "/insight/estimate"
         ? { estimate: (INS_DONE.find((j) => j.kind === body.kind) || INS_DONE[0]).estimate }
@@ -2939,7 +2968,8 @@ export function installMockApi(): void {
           ctrl.close();
           return true;
         };
-        send("start", { session_id: "s-live", turn_id: "t-live", model: "deepseek-v4-pro",
+        send("start", { session_id: "s-live", turn_id: "t-live", model: (window as any).__lastChatBody?.model || "deepseek-v4-pro",
+                        reasoning_effort:(window as any).__lastChatBody?.reasoning_effort,
                         approval: "none", read_only: true });
         // 目标模式：**按请求体里的开关铺**，不是无条件铺。没开的时候验证台里
         // 一张验收清单都不该出现 —— 否则"关着的时候界面是什么样"就永远验不到。

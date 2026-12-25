@@ -20,6 +20,7 @@ import { StepDots, VERDICT, fmtInt, fmtNum, fmtPct, scoreTone } from "./ui";
 import { HistoryPanel, type HistoryRow } from "../../../components/ReportHistory";
 import { stepProgress, taskStatus } from "../../../lib/reportHistory";
 import { ALL_SOURCES, allSourcesChoice } from "../../../lib/sourceScope";
+import { getDataSource } from "../../../lib/dataSource";
 
 const MODES: { value: DiscoverMode; label: string; ph: string }[] = [
   { value: "name", label: "品类词", ph: "比如 silicone baking mat、yoga mat" },
@@ -78,7 +79,7 @@ export default function SelectionPanel() {
   const [picked, setPicked] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
   const [agent, setAgent] = useState("");              // 写解读的智能体；"" = 跟随全局
-  const [sourcePick, setSourcePick] = useState("");    // 主数据源；"" = 后端默认那家（cfg.primary）
+  const [sourcePick, setSourcePick] = useState(()=>getDataSource()==="web:sellersprite"?"web:sellersprite":"");
   // 勾上的附加项（这家登记的、要额外花钱的数据，cfg.options）；换数据源清空 —— 附加项是各家自己的
   const [opts, setOpts] = useState<string[]>([]);
   const agentOpts = useInsightOptions();
@@ -252,6 +253,7 @@ export default function SelectionPanel() {
   const allRow = cfg?.sources?.find((s) => s.id === ALL_SOURCES);
   const srcList = cfg?.sources?.map((s) => s.id === ALL_SOURCES ? allSourcesChoice(s.primary_label || "", s.cross ?? 0) : s);
   const source = sourcePick || (allRow?.ready ? ALL_SOURCES : cfg?.primary) || "";
+  const fromWeb=source==="web:sellersprite";
   const pickedRows = pool ? pool.items.filter((c) => picked.includes(c.node_id)) : [];
 
   return (
@@ -274,18 +276,19 @@ export default function SelectionPanel() {
       {cfgErr && <Notice tone="bad">{cfgErr}</Notice>}
       {noSource && (
         <Notice tone="warn" action={<Link className="dsx-btn secondary sm" to="/hub-settings">去配置</Link>}>
-          选品要一家有类目数据的数据源：Sorftime（系统配置 → 市场数据 填 Key），或在 系统配置 → 数据源 接入 Helium 10 / 西柚。
+          可在本机数据仓登录卖家精灵，或在系统配置接入 Sorftime、Helium 10 或西柚。
         </Notice>
       )}
 
       {!noSource && (
         <div className="sel-find">
           <div className="sel-find-row">
-            <Segmented value={mode} onChange={(m) => { setMode(m); setFindErr(""); }} options={MODES.map((m) => ({ value: m.value, label: m.label }))} />
+            <Segmented value={mode} onChange={(m) => { setMode(m); setFindErr(""); }} options={MODES.filter(m=>!fromWeb||m.value==="name"||m.value==="asin").map((m) => ({ value: m.value, label: m.label }))} />
             <SheetSelect className="inp" value={site} onChange={setSite} style={{ width: 92 }} flags title="站点"
                          options={marketplaceOptions(cfg?.sites ?? ["US"])} />
             {srcList && <SourcePicker opts={null} list={srcList} value={source}
-                                           onChange={(v) => { setSourcePick(v); setPool(null); setPicked([]); setOpts([]); }} />}
+                                           onChange={(v) => { setSourcePick(v); setPool(null); setPicked([]); setOpts([]);
+                                             if(v==="web:sellersprite" && mode!=="asin")setMode("name"); }} />}
             <AgentPicker opts={agentOpts} value={agent} onChange={setAgent} />
           </div>
           {/* 换成 Helium 10 / 西柚时，和 Sorftime 口径不同、没有的项紧挨着下拉照实写（后端 sources.REGISTRY 的 notes） */}
@@ -310,7 +313,7 @@ export default function SelectionPanel() {
 
           {mode !== "filter" ? (
             <div className="sel-find-row">
-              <input className={"inp sel-q" + (mode === "asin" ? " tlx-asin" : "")} value={query} placeholder={MODES.find((m) => m.value === mode)?.ph}
+              <input className={"inp sel-q" + (mode === "asin" ? " tlx-asin" : "")} value={query} placeholder={fromWeb?(mode==="asin"?"单个子体 ASIN":"包含关键词，例如 phone stand"):MODES.find((m) => m.value === mode)?.ph}
                      onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !finding) find(); }}
                      maxLength={mode === "asin" ? 10 : 120} />
               {mode === "top" && <PagesPick pages={pages} setPages={setPages} />}
@@ -418,7 +421,7 @@ function PoolTable({ pool, picked, setPicked, keyword, setKeyword, estimate, uni
     <div className="sel-pool">
       <div className="sel-pool-hd">
         <b>机会池</b>
-        <span className="sel-muted">{pool.items.length} 个细分市场 · {pool.site} · 本次扣 {pool.spent} {pool.unit || unit} · 按机会分排序，勾选最多 {MAX_PICK} 个做深度评估</span>
+        <span className="sel-muted">{pool.items.length} 个细分市场 · {pool.site} · 本次{pool.source==="web:sellersprite"?"读取":"扣"} {pool.spent} {pool.unit || unit} · 按机会分排序，勾选最多 {MAX_PICK} 个做深度评估</span>
       </div>
       {pool.warnings.length > 0 && <Notice tone="warn">{pool.warnings.join("；")}</Notice>}
       {pool.items.length === 0 ? <div className="sel-muted sel-pad">没找到符合的细分市场，换个词或放宽条件。</div> : (
@@ -504,7 +507,7 @@ function History({ jobs, cmp, setCmp, onOpen, onDelete, onCompare }: {
           status: v ? { label: v.label, tone: v.tone === "neutral" ? "muted" : v.tone }
             : m.status === "running" || m.status === "queued" ? stepProgress(m.status === "queued" ? "排队中" : "评估中", m.steps)
             : { ...taskStatus(m.status), title: m.error || undefined },
-          facts: [m.input.keyword || "自动选词", m.spent ? `扣 ${m.spent} ${m.unit || "点"}` : ""].filter(Boolean),
+          facts: [m.input.keyword || "自动选词", m.spent ? `${m.source==="web:sellersprite"?"":"扣 "}${m.spent} ${m.unit || "点"}` : ""].filter(Boolean),
           metric: m.total != null ? { label: "总分", value: String(m.total), tone: scoreTone(m.total) as "good" | "warn" | "bad" } : undefined,
           select: { checked: cmp.includes(m.id), disabled: !done || (!cmp.includes(m.id) && cmp.length >= MAX_PICK), label: `对比 ${m.title}`, onToggle: () => toggle(m.id) },
           onOpen: () => onOpen(m.id), onDelete: () => onDelete(m),

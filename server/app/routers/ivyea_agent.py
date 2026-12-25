@@ -96,6 +96,14 @@ def _bridge_base_url(request: Request) -> str:
 
 def _with_ops_bridge(payload: dict[str, Any], request: Request) -> dict[str, Any]:
     payload = dict(payload)
+    if payload.get("reasoning_effort"):
+        from app.services.agent_backends import registry, tuning
+        opts = tuning.options(registry.builtin(), str(payload.get("model") or ""))
+        if payload["reasoning_effort"] == "adaptive":
+            payload["reasoning_effort"] = tuning.difficulty(str(payload.get("message") or ""),
+                                                            **tuning.chat_signals(payload))[0]
+        if payload["reasoning_effort"] not in opts.levels:
+            raise HTTPException(status_code=400, detail="当前主脑或服务版本不支持这个推理档位，请重新选择。")
     payload["ops_bridge"] = {
         "base_url": _bridge_base_url(request),
         "token": ivyea_ops_tools.issue_bridge_token(
@@ -333,12 +341,13 @@ def skills_search(
 @router.get("/console/agent")
 async def console_agent(
     session_id: Annotated[str, Query(max_length=200)] = "",
+    model: Annotated[str, Query(max_length=200)] = "",
     _user: str = Depends(require_user),
 ) -> dict[str, Any]:
     """任务台模型位：这条会话（空 = 新开的任务）由谁跑、显示成什么、能不能逐轮选模型
     （见 global_agent.console_brief）。"""
     from app.services import global_agent
-    return await asyncio.to_thread(global_agent.console_brief, session_id)
+    return await asyncio.to_thread(global_agent.console_brief, session_id, model)
 
 
 # 用 Annotated 而不是 `x: str = Query("")`：后者的**默认值是 Query 对象本身**，

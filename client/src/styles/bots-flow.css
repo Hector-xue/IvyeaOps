@@ -3,6 +3,10 @@
    靠发丝线、留白、字阶出层次，不加大色块。中文标题不用负字距。 */
 
 /* ── 公共小件 ─────────────────────────────────────────────────────────── */
+/* 保留最后一项的文字宽度，让 PageHeader 测到状态行溢出后腾出标签栏的空间。 */
+@media (min-width:901px) {
+  .bw-home-page .dsx-head-meta > .dsx-meta-item:last-child { min-width:max-content; }
+}
 .bw-grow{flex:1}
 .bw-empty{padding:28px 0;text-align:center;color:var(--t3);font-size:var(--fs-11)}
 .bw-icon-btn{display:inline-grid;place-items:center;width:22px;height:22px;border:none;border-radius:6px;background:none;
@@ -414,28 +418,6 @@ i.del{font-style:normal;color:var(--x-bad)}
 .bw-node.st-failed::before{background:var(--x-bad)}
 
 /* 数字员工：常用操作留在卡片上，聊天复用任务台的输入、审批和历史。 */
-.bw-staff .bw-staff-head { gap: 8px; }
-.bw-staff-tools { display: flex; gap: 8px; margin-left: auto; }
-.bw-staff .bw-staff-head .bw-staff-check { margin-left: 0; }
-.bw-staff-role .bw-staff-name { gap: 6px 8px; }
-.bw-staff-name h4 { min-width: 0; font-size: 15px; }
-.bw-staff-name small { margin-left: auto; }
-.bw-staff-name .bw-staff-chat { min-width: 78px; max-width: 57%; flex: none; gap: 6px; padding-inline: 13px; }
-.bw-staff .bw-staff-chat:focus-visible, .bw-staff-expand:focus-visible { outline: 2px solid var(--x-brand); outline-offset: 2px; }
-@container (max-width: 510px) {
-  .bw-staff .cmx-row.bw-staff-head .bw-staff-check { margin-left: auto; }
-  .bw-staff .bw-staff-grid { gap: 8px; }
-  .bw-staff .bw-staff-role { padding: 6px 12px 8px; }
-  .bw-staff .bw-staff-role > p { margin: 1px 0 3px; }
-  .bw-staff-name small { order: 1; margin-left: 4px; }
-  .bw-staff-tools { order: 1; width: 100%; }
-  .bw-staff-tools button { flex: 1; }
-  .bw-staff-name .bw-staff-chat { min-width: 88px; }
-}
-@media (pointer: coarse), (max-width: 720px) {
-  .bw-staff .bw-staff-head button, .bw-staff .bw-staff-name .bw-staff-chat { --dsx-btn-min-height: 44px; min-height: var(--dsx-btn-min-height); }
-}
-
 .app-dialog:has(.bw-staff-conversation) { height: min(86dvh,760px); max-height: 100%; }
 .app-dialog:has(.bw-staff-conversation) .app-dialog-title { min-width: 0; margin-right: auto; overflow-wrap: anywhere; font-size: 17px; }
 .app-dialog:has(.bw-staff-conversation) .app-dialog-close { margin: 0; width: 44px; height: 44px; }

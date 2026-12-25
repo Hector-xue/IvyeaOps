@@ -9,6 +9,7 @@ import AppDialog from "../../../components/AppDialog";
 import { Button, Notice, Select, Switch } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import { useAuth } from "../../../App";
+import EffortPicker from "../../../components/console/EffortPicker";
 import { botRoster, createMission, type Bot } from "../../../api/bots";
 import { createBotFromDraft, distillBot, type BotDraft } from "../../../api/botsExtras";
 import { errText } from "../../../lib/errText";
@@ -32,6 +33,7 @@ function lastAsk(turns: Turn[]): string {
 function MissionDialog({ turns, sessionId, onClose }: { turns: Turn[]; sessionId: string; onClose: () => void }) {
   const nav = useNavigate();
   const [goal, setGoal] = useState(() => lastAsk(turns));
+  const [effort, setEffort] = useState("adaptive");
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -41,7 +43,7 @@ function MissionDialog({ turns, sessionId, onClose }: { turns: Turn[]; sessionId
     try {
       const m = await createMission(goal.trim(), false, {
         attachments: [{ kind: "doc", name: "任务台对话.md", text: transcriptOf(turns) }],
-        from_console: true, from_session: sessionId, confirm_prompts: confirm,
+        from_console: true, from_session: sessionId, confirm_prompts: confirm, reasoning_effort: effort,
       });
       announceBots();
       nav(`/bots/${m.id}`);
@@ -56,6 +58,7 @@ function MissionDialog({ turns, sessionId, onClose }: { turns: Turn[]; sessionId
         <p className="bw-pd-lead">把这段对话交给 Bot 工作台：拆成任务卡、分给各家做、互相验收。整段对话会作为材料带进去。</p>
         <label className="bw-pd-field"><span>目标（拆任务按它来）</span>
           <textarea rows={4} value={goal} maxLength={6000} onChange={(e) => setGoal(e.target.value)} autoFocus /></label>
+        <div><EffortPicker value={effort} onChange={setEffort}/></div>
         <label className="bx-auto"><Switch checked={confirm} onChange={setConfirm} /><span>派活前先给我看</span></label>
         {err && <Notice tone="bad">{err}</Notice>}
         <div className="bw-pd-acts"><span className="bw-grow" />

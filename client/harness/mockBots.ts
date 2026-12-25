@@ -23,6 +23,8 @@ const ROSTER = [
     role: "写代码、做网页和表格", enabled: true, model: "sonnet" },
   { id: "codex", engine: "codex", label: "Codex", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true }, primary: false,
     role: "", enabled: true, model: "gpt-5-codex" },
+  { id: "hermes", engine: "hermes", label: "Hermes", kind: "agent", ready: true, problem: "", caps: { text: true, tools: true },
+    primary: false, role: "", enabled: true },
   { id: "gemini", engine: "gemini", label: "Gemini CLI", kind: "agent", ready: false, problem: "没登录", fix: "在终端里跑 gemini 登录一次", caps: { text: true, tools: true },
     primary: false, role: "", enabled: true },
 ];
@@ -372,7 +374,7 @@ export function botsMock(full: string, method: string, body: any): unknown {
   if (parts.length === 2) {
     if (method === "post") {
       (window as any).__mission = body;
-      return newMission(body.goal, { confirm_prompts: !!body.confirm_prompts, attachments: body.attachments || [],
+      return newMission(body.goal, { reasoning_effort: body.reasoning_effort, confirm_prompts: !!body.confirm_prompts, attachments: body.attachments || [],
         requested_by: body.from_session ? { kind: "console", name: "任务台" } : null }, !!body.auto_start);
     }
     return { items: S.missions.map(summary) };

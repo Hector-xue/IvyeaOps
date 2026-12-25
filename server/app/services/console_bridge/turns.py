@@ -21,6 +21,7 @@ from typing import Any, AsyncIterator, Callable, Optional
 from app.core.config import settings
 from app.core.streaming import HEARTBEAT
 from app.services.agent_backends import limits, registry
+from app.services.agent_backends import tuning
 from app.services.agent_backends.protocol import AgentError, Capabilities, ChatRequest, TaskRequest
 from app.services.global_agent import model_chip
 
@@ -116,7 +117,8 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
     progress = _ProgressPump(q, frames)
     res = await backend.run_task(TaskRequest(
         prompt=history_prompt(req.history, req.message), system=req.system,
-        cwd=req.cwd or None, write=req.write, timeout=req.timeout, on_progress=progress))
+        cwd=req.cwd or None, write=req.write, timeout=req.timeout, on_progress=progress,
+        model=req.model, reasoning_effort=req.reasoning_effort))
     for ev in res.events or []:
         if ev.get("type") == "tool_use":
             for chunk in frames.feed({"kind": "tool_start", "id": "", "name": ev.get("name"),
@@ -273,6 +275,12 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
     with _LIVE_LOCK:
         if sid in _LIVE:
             raise AgentError(agent_id, "这条会话还有一轮没跑完，等它结束或先停掉", kind="failed")
+    model = str(payload.get("model") or "")
+    effort = str(payload.get("reasoning_effort") or "")
+    if model or effort:
+        pick = tuning.resolve(backend, effort, str(payload.get("message") or ""), model=model,
+                              **tuning.chat_signals(payload))
+        effort = pick["reasoning_effort"]
     later.cancel(sid)       # 排着「到点接着做」的会话，用户自己先开口了：以他的为准
     cwd = str(payload.get("workspace") or "")
     row = store.ensure_session(sid, agent_id, cwd or _session_dir(sid), principal)
@@ -284,14 +292,15 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
     # 业务给自己的会话补的系统提示（Bot「家」会话：分身说明 + 它记下的，见 extensions）
     system = str(payload.get("system") or "") + extensions.system_for(sid, principal)
     req = ChatRequest(
-        message=message, system=system, resume=row.get("native_id") or "",
+        message=message, system=system, resume=row.get("native_id") or "", model=model, reasoning_effort=effort,
         cwd=row["cwd"], write=write,
         history=[] if chat_native else store.history(sid))
-    return Prepared(sid, backend, req, TurnFrames(sid, det.label, model_chip(det)), notice, str(payload.get("message") or ""),
+    return Prepared(sid, backend, req, TurnFrames(sid, det.label, model or model_chip(det)), notice, str(payload.get("message") or ""),
                     approvals=approvals and chat_native,
                     questions=bool(payload.get("interactive")) and caps.questions and chat_native,
                     inject=caps.inject and chat_native, hooks=hooks or Hooks(),
-                    resume_ctx={"principal": principal, **{k: payload.get(k) for k in later.MODE_KEYS}})
+                    resume_ctx={"principal": principal, **{k: payload.get(k) for k in later.MODE_KEYS},
+                                "reasoning_effort": effort})
 
 
 async def stream(p: Prepared) -> AsyncIterator[Any]:
@@ -300,7 +309,10 @@ async def stream(p: Prepared) -> AsyncIterator[Any]:
     turn = store.begin_turn(sid, p.user_text)
     loop = asyncio.get_running_loop()
     q: asyncio.Queue = asyncio.Queue()
-    q.put_nowait(frames.start(read_only=not req.write))
+    start = frames.start(read_only=not req.write)
+    if req.reasoning_effort:
+        start[1]["reasoning_effort"] = req.reasoning_effort
+    q.put_nowait(start)
     if notice:
         q.put_nowait(frames.notice(notice))
     task_box: list[asyncio.Task] = []

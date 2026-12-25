@@ -473,6 +473,8 @@ async def lifespan(app: FastAPI):
 
     from app.services.commerce import follow as _commerce, ad_sync as _ad_sync
     from app.services.digital import launch as _launch
+    from app.services.data_gateway import refresh as _web_refresh
+    _web_refresh_task = None if skip_bg else asyncio.create_task(_web_refresh.loop(), name="warehouse-web-refresh")
     _digital_task = None if skip_bg else asyncio.create_task(_launch.loop(), name="digital-employees")
     _ad_task = None if skip_bg else asyncio.create_task(_ad_sync.loop(), name='ad-reconciliation')
     _commerce_task = None if skip_bg else asyncio.create_task(_commerce.loop(), name="commerce-readback")
@@ -512,11 +514,11 @@ async def lifespan(app: FastAPI):
     yield
     # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
     # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
-    for _task in (_digital_task, _ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
+    for _task in (_web_refresh_task, _digital_task, _ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
                   _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
         if _task is not None:
             _task.cancel()
-    for _task in (_watchdog_task, _market_task, _archive_task):
+    for _task in (_web_refresh_task, _watchdog_task, _market_task, _archive_task):
         if _task is None:
             continue
         try:

@@ -16,7 +16,8 @@ import {
 } from "../../api/market";
 import { MarkdownReport } from "../../lib/reportFormat";
 import { MARKETPLACES } from "../../lib/marketplaces";
-import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, workbenchCard, type DataSourceId } from "../../lib/dataSource";
+import { LocalWords } from "./commerce/LocalProfile";
+import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, researchCards, type DataSourceId } from "../../lib/dataSource";
 import DataSourcePicker from "../../components/DataSourcePicker";
 import { AgentPicker, useInsightOptions } from "../../components/insight/AnalysisPickers";
 import { useAllSources } from "../../components/CrossCheck";
@@ -223,11 +224,11 @@ export default function Market() {
 
     try {
       if (dataSource.startsWith("web:")) {
-        const step = dataSourceMeta(dataSource).onDemand ? "正在查本机数据仓，缺数据时等待已授权的电脑" : "正在读本机数据仓";
+        const step = dataSourceMeta(dataSource).onDemand ? "正在查本机记录，缺数据时用已授权的账号查询" : "正在读本机数据仓";
         setProgress({ step, done: 0, total: 1 });
-        const card = await workbenchCard(dataSource, mode, query, marketplace, {signal: ctrl.signal});
+        const notes = await researchCards(dataSource, mode, query, marketplace, ctrl.signal, setProgress);
         if (ctrl.signal.aborted) return;
-        if (card) setWarnings([`${card.cached ? "复用数据仓" : card.coalesced ? "合并查询" : "已查询并入库"} · ${card.source_name} · ${new Date(card.fetched_at).toLocaleString()}`]);
+        setWarnings(notes);
       }
       await streamResearch(
         { mode, query: query.trim(), marketplace, data_source: dataSource, cross_sources: crossSources, agent },
@@ -532,7 +533,8 @@ export default function Market() {
           </div>
         )}
         {dsReady && dataSource.startsWith("web:") && (
-          <Notice>{dataSourceMeta(dataSource).note}。仅提供单项数据，无法推算完整大盘。生成报告会使用所选 AI 的额度。</Notice>
+          <><Notice>{dataSourceMeta(dataSource).note}。{dataSourceMeta(dataSource).direct?"生成时会读取网页词表，报告引用搜索量靠前的词。":"仅提供单项数据。"}样本无法推算完整大盘。生成报告会使用所选 AI。</Notice>
+          {dataSource==="web:sellersprite"&&dataSourceMeta(dataSource).direct&&query.trim()&&<LocalWords key={mode+marketplace+query} query={query.trim()} site={marketplace} reverse={mode==="asin"}/>}</>
         )}
         {!dsReady && (
           <Notice tone="warn">数据源「{dataSourceMeta(dataSource, "market").name}」当前不可用于市场调研：{dataSourceMeta(dataSource, "market").note || "请切换数据源"}。</Notice>

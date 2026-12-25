@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { Suspense, useEffect, useState } from "react";
 import { lazyRetry } from "../../../lib/lazyRetry";
 import { getSettings, patchSettings, type HubSettings } from "../../../api/settings";
@@ -86,6 +87,11 @@ export default function LingxingPanel({ item, onItem }: {
     <div className="cnx-form">
       {/* 嵌在连接卡里时，状态栏由卡片面板画；单独用的时候自己画一条 */}
       {!item && cur && <ConnStatusBar item={cur} busy={busy === "check"} onCheck={recheck} />}
+      <div className="cnx-actions">
+        <Link className="dsx-btn sm" to="/store?source=web">用本机账号登录领星</Link>
+        <span className="hs-hint">查商品库存、销量和售价，无需填写接口凭据。</span>
+      </div>
+      <strong>领星 API · 广告、利润和完整库存</strong>
       <div className="hs-row2">
         <Field label={<><Tag kind="req">必填</Tag>AppID</>}>
           <TxtInput value={appid} onChange={setAppid} placeholder="领星开放接口的 AppID" />

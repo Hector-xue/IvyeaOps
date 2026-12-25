@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Switch } from "../../components/ds";
 import Icon from "../../components/Icon";
+import EffortPicker from "../../components/console/EffortPicker";
 import { createMission, type Attachment, type Bot, type MissionSummary } from "../../api/bots";
 import { botHomeUrl, openBotHome } from "../../api/botsExtras";
 import { fmtClock, isVideoFile, uploadVideo, waitVideo } from "../../api/media";
@@ -43,6 +44,7 @@ type Mat = { key: string; name: string; kind: "video" | "doc"; status: "running"
 function Composer({ roster }: { roster: Bot[] }) {
   const [params, setParams] = useSearchParams();
   const [goal, setGoal] = useState("");
+  const [effort, setEffort] = useState("adaptive");
   const [auto, setAuto] = useState(false);
   const [confirmPrompts, setConfirmPrompts] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -88,7 +90,7 @@ function Composer({ roster }: { roster: Bot[] }) {
     try {
       const attachments: Attachment[] = mats.map((m) => (m.kind === "video"
         ? { kind: "video", name: m.name, video: m.video } : { kind: "doc", name: m.name, text: m.text }));
-      const m = await createMission(goal.trim(), auto, { attachments, workspace: workspace.trim(), confirm_prompts: confirmPrompts });
+      const m = await createMission(goal.trim(), auto, { attachments, workspace: workspace.trim(), confirm_prompts: confirmPrompts, reasoning_effort: effort });
       announceBots();
       if (wantNew) setParams({}, { replace: true });
       nav(`/bots/${m.id}`);
@@ -145,9 +147,10 @@ function Composer({ roster }: { roster: Bot[] }) {
         <Button kind="ghost" size="sm" icon="attach" disabled={mats.length >= 6} title="视频会被抽帧、看画面、转写成文字；文档抽出正文。拆任务和每张卡都带着"
           onClick={() => fileRef.current?.click()}>附材料</Button>
         {role === "admin" && !showWs && <Button kind="ghost" size="sm" icon="branch" onClick={() => setShowWs(true)}>指定代码仓库</Button>}
-        <label className="bx-auto">
+        <EffortPicker value={effort} onChange={setEffort}/>
+        <label className="bx-auto" title="跳过白板确认，拆完立即开始执行">
           <Switch checked={auto} onChange={setAuto} />
-          <span>拆完直接开始（不用我先看白板）</span>
+          <span>拆完直接开始</span>
         </label>
         <label className="bx-auto" title="每张交给智能体的卡，派出去之前先停下给你看要发的那段话，可以改了再发">
           <Switch checked={confirmPrompts} onChange={setConfirmPrompts} />
@@ -309,6 +312,7 @@ export default function BotsHome() {
     }
   }, [tab]);
   const setTab = (t: HomeTab, team: string[] = []) => {
+    home.current?.closest(".content")?.scrollTo({ top: 0, behavior: "instant" });
     setParticipants(team);
     setParams(t === "work" ? {} : { tab: t }, { replace: true });
   };
@@ -367,7 +371,7 @@ export default function BotsHome() {
           {tab === "discuss" && <DiscussPanel roster={roster || []} participants={participants} />}
         </div>
         <aside ref={side} className="bx-home-side">
-          <Card title="此刻" desc="每家 Bot 正在做什么；点它在做的那一步直接跳过去">
+          <Card title="此刻" desc="点正在进行的任务，查看进度">
             {roster ? <BotWall roster={roster} isAdmin={role === "admin"} onPersona={setPersona} onMemory={setMemBot} /> : <div className="bx-loading">读取中…</div>}
           </Card>
         </aside>

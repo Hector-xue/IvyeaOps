@@ -101,7 +101,7 @@ def page(capture_dir, tmp_path):
     try:
         file = profile / "DevToolsActivePort"
         for _ in range(100):
-            if file.exists():
+            if file.exists() and len(file.read_text().splitlines()) >= 2:
                 break
             time.sleep(.1)
         port = int(file.read_text().splitlines()[0])
@@ -142,6 +142,12 @@ def test_first_pair(page):
 
 def enter(page, selector, value):
     page.wait(f"document.querySelector('{selector}')")
+    if page.js(f"document.querySelector('{selector}').matches('button[role=combobox]')"):
+        page.js(f"document.querySelector('{selector}').scrollIntoView({{block:'center',behavior:'instant'}})")
+        page.click(selector)
+        page.click(f'.dsx-field-popup [role=option][value="{value}"]')
+        page.wait(f"document.querySelector('{selector}').value==={json.dumps(value)} && !document.querySelector('.dsx-field-popup')")
+        return
     page.js(f"""(()=>{{let el=document.querySelector('{selector}');let desc=Object.getOwnPropertyDescriptor(
       Object.getPrototypeOf(el),'value');desc.set.call(el,{json.dumps(value)});
       el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{{bubbles:true}}))}})()""")
@@ -153,13 +159,13 @@ def test_publish(page, width, channel):
     page.click(".lsx-step:last-child")
     page.wait("document.querySelector('.cmx-sku')")
     page.capture("publish-" + str(width), ".cmx-listing")
-    assert page.js("""[...document.querySelectorAll('.cmx select')].every(e=>{
+    assert page.js("""[...document.querySelectorAll('.cmx .dsx-field-select')].every(e=>{
         const s=getComputedStyle(e);return e.clientHeight-parseFloat(s.paddingTop)-parseFloat(s.paddingBottom)
         >=parseFloat(s.fontSize)*1.2})""")
     if width < 600:
         assert page.js("document.querySelector('.cmx').clientWidth >= innerWidth-44")
     enter(page, ".cmx-sku", "W-18")
-    enter(page, ".cmx-listing select", "edit")
+    enter(page, ".cmx-publish-intent", "edit")
     page.click(".cmx-box .cmx-checkbox input")
     page.click(".cmx-reviewed")
     page.click(".cmx-preview")
@@ -223,6 +229,8 @@ def test_gateway(page, width):
     assert page.js("document.querySelector('.gw-example').innerText.includes('累计 1 次') && window.__gatewayCalls.length===1")
     page.capture("how-"+str(width), ".gw-example")
     page.click(".gw-tab-connect")
+    page.click(".gw-manage summary")
+    page.click(".gw-paired summary")
     enter(page, ".gw-node", "n1")
     page.capture("grant-"+str(width), ".gw-panel")
     assert page.js("document.querySelector('.gw-grant').disabled")
@@ -242,12 +250,19 @@ def test_gateway(page, width):
     page.wait("document.querySelector('.gw-result')?.innerText.includes('已复用')")
     page.capture("reuse-"+str(width), ".gw-panel")
     page.click(".gw-tab-records")
+    page.wait("document.querySelector('.dwh-stats')?.innerText.includes('折合 Sorftime')")
     page.capture("records-"+str(width), ".gw-panel")
     page.click(".gw-record button")
     page.wait("document.querySelector('.gw-result')?.innerText.includes('已复用')")
     assert page.js("window.__gateway.cache_only && !window.__gateway.manual")
     page.click(".gw-tab-connect")
+    page.click(".gw-manage summary")
+    assert not page.js("document.querySelector('.gw-manage').innerText.includes('工作台每日上限')")
     page.click(".gw-disable")
+    page.click(".confirm-card .confirm-foot button:first-child")
+    assert page.js("!!document.querySelector('.gw-disable')")
+    page.click(".gw-disable")
+    page.click(".confirm-card .confirm-ok-danger")
     page.wait("!document.querySelector('.gw-disable')")
     page.click(".gw-tab-query")
     enter(page, ".gw-cap", "search_volume")
@@ -264,9 +279,9 @@ def test_gateway_lingxing(page, width):
     page.wait("document.querySelector('.gw-panel')")
     enter(page,".gw-cap","lingxing_item")
     page.click(".gw-go-setup")
-    page.wait("document.querySelector('.gw-member h3')?.innerText==='领星网页'")
-    assert not page.js("document.querySelector('.gw-demand')!==null")
-    page.click(".gw-sources button:nth-child(4)")
+    page.wait("document.querySelector('.gw-account')?.dataset.account==='web:lingxing'")
+    assert not page.js("document.querySelector('.gw-account').querySelector('.gw-demand')!==null")
+    page.click(".gw-bridge-tab")
     enter(page,".gw-endpoint","https://api.example.com/v1/item")
     assert page.js("document.querySelector('.gw-bind').disabled")
     page.click(".gw-bridge summary")
@@ -321,6 +336,54 @@ def test_console_handoff(page, width):
     page.click(".cc-composer .cc-send")
     page.wait("location.pathname.startsWith('/bots/m')")
     assert page.js("window.__mission.goal==='先调研美国站背包，然后做三张表格' && window.__mission.auto_start && window.__mission.from_console")
+    assert page.js("window.__mission.reasoning_effort==='adaptive'")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_console_model_and_effort(page, width):
+    page.goto("/console", width, "&ga=codex&slowModel=1", theme="zhumo-light")
+    page.wait("document.querySelector('button.cc-effort')")
+    page.capture("effort-"+str(width), ".cc-composer")
+    for selector, text in [(".cc-chip-model", "demo-fixed"), (".cc-chip-model", "demo-fast"), (".cc-effort", "中 · medium")]:
+        page.click(selector)
+        rows = "[...document.querySelectorAll('.pop-row')].filter(b=>b.offsetWidth && b.innerText.includes('" + text + "'))"
+        page.wait(rows + ".length===1")
+        if selector == ".cc-effort":
+            assert not page.js("[...document.querySelectorAll('.pop-row')].some(b=>b.innerText.includes('high'))")
+        page.js(rows + "[0].click()")
+        if text == "demo-fixed":
+            page.wait("document.querySelector('.cc-effort.is-fixed') && !document.querySelector('button.cc-effort')")
+    enter(page, ".cc-composer textarea", "翻译这段文字")
+    page.click(".cc-composer .cc-send")
+    page.wait("window.__lastChatBody?.reasoning_effort==='medium' && window.__lastChatBody?.model==='demo-fast'")
+    page.wait("document.querySelector('.cc-turn-tuning')?.innerText.includes('medium')")
+    assert not page.errors, page.errors
+
+
+def test_bot_logo_and_manual_effort(page):
+    page.goto("/bots", 1280, theme="zhumo-light")
+    page.wait("document.querySelector('.bw-mark img[src*=hermes]')?.naturalWidth > 0")
+    page.wait("document.querySelector('.bx-composer-foot .cc-effort')?.innerText.includes('自动')")
+    page.click(".bx-composer-foot .cc-effort")
+    page.wait("document.querySelector('.pop-row')")
+    page.js("[...document.querySelectorAll('.pop-row')].find(b=>b.innerText.includes('高 · high')).click()")
+    enter(page, ".bx-composer textarea", "排查数据变化的原因")
+    page.click(".bx-composer-foot button:last-child")
+    page.wait("window.__mission?.reasoning_effort==='high'")
+    page.wait("document.querySelectorAll('.bw-turns .bw-turn').length >= 3 || document.body.innerText.includes('找浪费的词')")
+    page.js("[...document.querySelectorAll('.dsx-tab')].find(b=>b.innerText.includes('白板')).click()")
+    page.wait("document.querySelectorAll('.bx-tile').length>=3")
+    page.js("[...document.querySelectorAll('.bx-tile')].find(b=>b.innerText.includes('拉上周广告')).click()")
+    page.wait("document.querySelector('.bx-edit')")
+    assert not page.js("!!document.querySelector('.bx-edit .cc-effort')")
+    page.js("[...document.querySelectorAll('.bx-tile')].find(b=>b.innerText.includes('找浪费')).click()")
+    page.wait("document.querySelector('.bx-facts')?.innerText.includes('推理 · 高')")
+    page.click(".bx-edit .cc-effort")
+    page.wait("document.querySelector('.pop-row')")
+    page.js("[...document.querySelectorAll('.pop-row')].find(b=>b.innerText.includes('中 · medium')).click()")
+    page.click(".bx-edit-acts button:first-child")
+    page.wait("document.querySelector('.bx-facts')?.innerText.includes('推理 · 中')")
     assert not page.errors, page.errors
 
 
@@ -340,12 +403,17 @@ def test_console_suggest(page,width):
 @pytest.mark.parametrize("width", [390, 1440, 320])
 def test_new_product_employee(page, width):
     page.goto("/bots", width, "&tab=employees")
-    page.click(".bw-staff-install")
     page.click(".bw-staff-check")
+    page.click(".bw-staff-launch")
     page.wait("document.querySelector('.bw-staff')?.innerText.includes('2 个市场')")
+    assert page.js("!!document.querySelector('.bw-staff-query') && !window.__launch")
+    page.click(".bw-up-modes button:last-child")
+    page.click(".bw-staff-report")
+    page.wait("document.querySelector('.bw-up-preview')?.innerText.includes('29.99')")
     page.capture("team-" + str(width), ".bw-staff")
     page.click(".bw-staff-create")
     page.wait("document.querySelector('.bw-staff-choice')")
+    assert page.js("window.__launch.report_id==='abc123de4567' && !window.__launch.confirmed && !window.__launch.query")
     page.capture("spec-" + str(width), ".bw-staff-flow")
     assert page.js("document.querySelector('.bw-staff-sign').disabled")
     page.click(".bw-staff-confirm")
@@ -424,10 +492,10 @@ def test_new_product_employee(page, width):
 
 def test_new_product_estimate(page):
     page.goto("/bots", 390, "&tab=employees")
-    page.click(".bw-staff-install")
-    page.wait("document.querySelector('.bw-staff-check')")
-    page.click(".bw-staff-start [aria-pressed=false]")
+    page.click(".bw-staff-launch")
     enter(page, ".bw-staff-query", "travel organizer")
+    page.wait("document.querySelector('.bw-up-match')")
+    assert page.js("!window.__launch")
     page.click(".bw-staff-agree")
     page.wait("!document.querySelector('.bw-staff-create').disabled")
     enter(page, ".bw-staff-query", "travel bag")
@@ -435,6 +503,7 @@ def test_new_product_estimate(page):
     page.click(".bw-staff-agree")
     page.click(".bw-staff-create")
     page.wait("document.querySelector('.bw-staff-choice')")
+    assert page.js("window.__launch.confirmed && window.__launch.query==='travel bag' && !window.__launch.report_id")
 
 
 @pytest.mark.parametrize("width", [390, 1440, 320])
@@ -498,20 +567,23 @@ def test_gateway_unavailable_is_not_an_api_fallback(page):
 
 @pytest.mark.parametrize("width",[390,1440,320,820])
 def test_warehouse_page(page,width):
-    page.goto("/warehouse",width)
+    page.goto("/warehouse",width,"&gw=new")
     page.wait("document.querySelector('.gw-cap')")
     page.capture("start-"+str(width),".gw-panel")
-    assert page.js("!window.__gateway")
-    page.click(".gw-tab-connect")
-    enter(page,".gw-node","n1")
-    assert page.js("document.querySelector('.gw-downloads a[download]').pathname==='/api/data-sources/warehouse-files/windows'")
-    assert page.js("document.querySelector('.gw-downloads .cmx-link').pathname.endsWith('/guide')")
-    page.click(".gw-downloads summary")
-    page.capture("downloads-"+str(width),".gw-downloads")
-    page.click(".gw-downloads summary")
-    page.click(".gw-consent")
-    page.click(".gw-demand")
-    page.click(".gw-grant")
+    assert page.js("!window.__gateway && !document.querySelector('.gw-downloads,.gw-node,.gw-grant')")
+    enter(page,".gw-input","https://www.amazon.com/dp/B0TESTA123?ref=foo")
+    page.click(".gw-signin")
+    page.wait("document.querySelector('.gw-approve')")
+    page.capture("consent-"+str(width),".gw-login")
+    assert page.js("""(()=>{const t=document.querySelector('.gw-login').innerText;
+      return t.includes('付费会员不限查询次数') && t.includes('不设每日次数上限') && !t.includes('消耗会员')})()""")
+    assert page.js("window.__logins.join(',')==='start,view' && !window.__gateway")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.gw-source')?.value==='web:sellersprite'")
+    assert page.js("""document.querySelector('.gw-query .gw-hint').innerText.includes('付费会员不限查询次数') &&
+      !document.querySelector('.gw-advanced').textContent.includes('消耗额度')""")
+    assert page.js("document.querySelector('.gw-input').value==='B0TESTA123' && !document.querySelector('.gw-hint .cmx-warn')")
+    page.click(".gw-preference summary")
     page.wait("document.querySelector('.gw-prefer')")
     page.js("localStorage.setItem('ivyea-ops.source-all.market','1')")
     page.click(".gw-prefer")
@@ -522,7 +594,36 @@ def test_warehouse_page(page,width):
     page.wait("document.querySelector('.gw-result')?.innerText.includes('已查询并入库')")
     page.wait("document.querySelector('.gw-result').getBoundingClientRect().bottom<=innerHeight+1")
     page.capture("show-result-"+str(width),".gw-result")
+    enter(page,".gw-input","B0DEMO0800")
+    page.click(".gw-fetch")
+    page.wait("document.querySelector('.gw-result .gw-metric dd')?.innerText==='至少 8,000 件'")
+    assert page.js("document.querySelector('.gw-result .gw-metric dt').innerText.includes('子体购买量')")
+    assert page.js("document.querySelector('.gw-result').innerText.includes('近 30 天子体购买量下限')")
+    page.capture("minimum-"+str(width), ".gw-result")
     assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width,theme", [(320, "zhumo-light"), (390, "ivy-white"), (1440, "zhumo-light"), (1440, "ivy-white")])
+def test_warehouse_fixed_navigation(page, width, theme):
+    page.goto("/warehouse%3Ftab%3Dhelp", width, theme=theme, height=640)
+    page.wait("document.querySelector('.gw-page .dsx-tabs .gw-tab-help[aria-selected=true]')")
+    page.js("document.fonts.ready.then(()=>true)")
+    time.sleep(.4)
+    rects = "[...document.querySelectorAll('.gw-page .dsx-head,.gw-page .dsx-tabs,.gw-reload')].map(e=>e.getBoundingClientRect().top)"
+    before = page.js(rects)
+    assert len(before) == 3 and min(before) >= 0
+    assert page.js("document.querySelector('.gw-page .dsx-tabs').scrollWidth <= document.querySelector('.gw-page .dsx-tabs').clientWidth + 1")
+    for pos in (24, 240, 9999):
+        page.js(f"document.querySelector('.content').scrollTop={pos}")
+        if page.js("document.querySelector('.content').scrollHeight>document.querySelector('.content').clientHeight"):
+            page.wait("document.querySelector('.content').scrollTop>0")
+        time.sleep(.2)
+        assert page.js(rects) == pytest.approx(before, abs=1)
+    page.click(".gw-tab-connect")
+    page.wait("document.querySelector('.gw-node') && document.querySelector('.content').scrollTop === 0")
+    page.wait("document.querySelectorAll('.gw-symbol img').length===3 && [...document.querySelectorAll('.gw-symbol img')].every(e=>e.naturalWidth && e.getBoundingClientRect().width>0)")
+    page.capture("brand-"+str(width),".gw-accounts")
+    assert not page.errors, page.errors
 
 
 @pytest.mark.parametrize("width,height", [(320,568), (360,640), (390,844), (820,960), (1440,900)])
@@ -539,7 +640,8 @@ def test_zhumo_warehouse_first_screen(page, width, height):
       const tab=document.querySelector('.gw-tab-query'),other=document.querySelector('.gw-tab-connect');
       return document.documentElement.scrollWidth<=innerWidth && r.bottom<=innerHeight && r.top>=0
         && [r.left+16,r.left+r.width/2,r.right-16].every(x=>document.elementFromPoint(x,r.top+r.height/2)?.closest('button')===b)
-        && getComputedStyle(tab).backgroundColor!==getComputedStyle(other).backgroundColor
+        && tab.getAttribute('aria-selected')==='true' && other.getAttribute('aria-selected')==='false'
+        && getComputedStyle(tab).color!==getComputedStyle(other).color
         && document.querySelector('.gw-source').value==='stored' && !document.querySelector('.gw-fetch')
         && (!window.__gateway)})()""")
     if width < 600:
@@ -559,14 +661,17 @@ def test_zhumo_warehouse_first_screen(page, width, height):
                                                (1440,900,"zhumo-light"), (390,844,"ivy-light")])
 def test_employee_chat_and_team_actions(page, width, height, theme):
     page.goto("/bots", width, "&tab=employees", theme=theme, height=height)
-    page.wait("document.querySelector('.bw-staff-install')")
-    assert page.js("!document.querySelector('.bw-staff-chat')")
-    page.click(".bw-staff-install")
+    page.wait("document.querySelector('.bw-staff')")
+    assert page.js("!document.querySelector('.bw-staff-install,.bw-staff-start') && !window.__mission")
     page.wait("document.querySelectorAll('.bw-staff-chat:enabled').length===4")
+    page.click(".bw-staff-example")
+    page.wait("document.querySelector('.bw-staff-conversation textarea')?.value.includes('最近的监控记录')")
+    assert page.js("!window.__lastChatBody && !window.__mission")
+    page.click(".app-dialog-close")
+    page.click(".bw-staff-launch")
     assert page.js("document.documentElement.dataset.theme") == theme
     if width < 600:
         assert page.js("[...document.querySelectorAll('.bw-staff-chat')].every(b=>b.offsetHeight>=44)")
-    page.click(".bw-staff-start [aria-pressed=false]")
     enter(page, ".bw-staff-query", "未提交的选品条件")
     page.click(".bw-staff-chat")
     page.wait("document.querySelector('.bw-staff-conversation textarea')")
@@ -627,10 +732,672 @@ def test_warehouse_user_tutorial(page):
 
 @pytest.mark.parametrize("width",[390,1440])
 def test_warehouse_store_entry(page,width):
-    page.goto("/store",width,"&tab=inventory")
-    page.wait("document.querySelector('a[href*=warehouse][href*=lingxing_item]')")
+    page.goto("/store",width,"&tab=inventory&source=api")
+    page.wait("document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.stp-login')")
     page.click("a[href*=warehouse][href*=lingxing_item]")
+    page.wait("document.querySelector('[data-account=\"web:lingxing\"]')")
+    page.click('[data-account="web:lingxing"] .gw-signin')
+    page.click(".gw-approve")
     page.wait("document.querySelector('.gw-cap')?.value==='lingxing_item'")
-    assert page.js("!window.__gateway")
+    assert page.js("!window.__gateway && !window.__shopReads")
     page.capture("lx-entry-"+str(width),".gw-panel")
+    page.click('.gw-query a[href*="source=web"]')
+    page.wait("document.querySelector('.stp-read')")
+    assert page.js("!window.__shopReads && !document.querySelector('.stp-login')")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width,theme",[(1440,"zhumo-light"),(390,"quiet-dark"),(320,"ivy-light")])
+def test_store_local_login_and_inventory(page,width,theme):
+    page.goto("/store",width,"&gw=new&slowOps=1&tab=inventory",theme=theme)
+    page.wait("document.querySelector('.stp-login')")
+    assert page.js("!window.__storeApis && !window.__shopReads && !window.__logins")
+    page.click(".stp-login")
+    page.wait("document.querySelector('.gw-approve')")
+    assert page.js("!window.__shopReads")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.inv-params') && document.querySelector('.wref-run:enabled')")
+    page.click(".stp-drill summary")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("!window.__storeApis && !window.__shopReads && __refreshCommands.some(v=>v.scope==='listing'&&v.action==='ensure')")
+    assert page.js("document.documentElement.dataset.theme")==theme
+    page.capture("store-local-"+str(width),".stp-page")
+    page.click('[data-stock="low"]')
+    page.wait("document.querySelectorAll('li.stp-grid').length===1")
+    assert page.js("document.querySelector('li.stp-grid').innerText.includes('8 天')")
+    page.click('[data-stock="unknown"]')
+    assert page.js("document.querySelector('li.stp-grid').innerText.includes('PACK-NAVY')")
+    page.click('[data-stock="all"]')
+    enter(page,".stp-site","CA")
+    page.wait("document.querySelectorAll('li.stp-grid').length===2")
+    enter(page,".stp-filters input","BAG-SAND")
+    assert page.js("document.querySelector('li.stp-grid').innerText.includes('CAD 42.99')")
+    assert page.js("!window.__gateway && !window.__storeApis && !window.__shopReads")
+    page.click(".stp-source button:last-child")
+    page.wait("window.__storeApis?.includes('/store/inventory') && document.querySelector('.inv-params')")
+    assert page.js("!document.querySelector('.wref-board') && !document.querySelector('.stp-grid')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.inv-params') && document.querySelector('.wref-board')")
+    page.click(".stp-drill summary")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("!window.__shopReads && localStorage.getItem('ivyea-ops-store-source')==='web'")
+    page.click('a[href*=warehouse][href*=lingxing_item]')
+    page.wait("document.querySelector('[data-account=\"web:lingxing\"] .gw-disable')")
+    page.click('[data-account="web:lingxing"] .gw-disable')
+    page.click(".confirm-card .confirm-ok-danger")
+    page.wait("!document.querySelector('[data-account=\"web:lingxing\"] .gw-disable')")
+    page.js("history.back()")
+    page.wait("document.querySelector('.stp-login')")
+    assert page.js("!document.querySelector('.stp-grid') && !window.__shopReads")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_web_store_reports(page,width):
+    page.goto("/store",width,"&gw=shop&source=web&tab=profit")
+    page.wait("document.querySelector('.pf-store') && document.querySelector('.wref-run:enabled')")
+    assert page.js("__boards.includes('profit') && __refreshCommands.some(c=>c.action==='ensure' && c.scope==='settlement')")
+    page.capture("web-profit-"+str(width),".home-ops-scroll")
+    page.click(".stp-drill summary")
+    page.wait("document.querySelector('.srep-scroll')")
+    def tab(name):
+        page.js("[...document.querySelectorAll('.dsx-tabs button')].find(b=>b.innerText.trim()==='"+name+"').click()")
+    assert page.js("document.querySelectorAll('.srep-scroll tbody tr').length===2")
+    enter(page,".srep-filters .dsx-field-select:nth-child(2)","CAD")
+    page.wait("document.querySelector('.srep-metrics').innerText.includes('9,100')")
+    enter(page,".srep-filters .dsx-field-select:nth-child(2)","USD")
+    page.wait("document.querySelector('.srep-metrics').innerText.includes('1,620')")
+    assert page.js("document.querySelector('.srep-metrics').innerText.includes('300')")
+    page.click(".wref-run")
+    page.wait("window.__refreshCommands?.at(-1)?.action==='run' && document.querySelector('.wref-clock:enabled')")
+    page.click(".wref-clock")
+    page.click(".wref-save")
+    page.wait("document.querySelector('.wref-clock').innerText.includes('08:00')")
+    tab("广告")
+    def ad(label):
+        page.js("[...document.querySelectorAll('.ads-toolbar button')].find(b=>b.innerText.trim()==='"+label+"').click()")
+    page.wait("document.querySelector('.ads-tbl')?.innerText.includes('桌面灯') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("""!document.querySelector('.ads-actions button') && __adReads.at(-1).days===7 &&
+        __refreshCommands.at(-1).scope==='campaign_7d' && __refreshCommands.at(-1).action==='ensure' &&
+        !document.querySelector('.wref-clock').innerText.includes('08:00')""")
+    page.click(".ads-toggle")
+    page.wait("document.querySelector('.ads-detail')?.innerText.includes('直接订单')")
+    if width<500:
+        assert page.js("""document.querySelector('.ads-row td').getBoundingClientRect().width < innerWidth*.62 &&
+            [...document.querySelectorAll('.ads-detail-metrics dd')].every(e=>e.getBoundingClientRect().right<=innerWidth)""")
+    page.capture("web-ads-"+str(width),".home-ops-scroll")
+    assert page.js("document.documentElement.scrollWidth<=innerWidth+1")
+    page.click(".wref-run:enabled")
+    page.wait("__refreshCommands.some(x=>x.action==='run' && x.scope==='campaign_7d')")
+    page.click(".wref-clock:enabled")
+    page.click(".wref-save")
+    page.wait("document.querySelector('.wref-clock').innerText.includes('08:00')")
+    assert page.js("__refreshCommands.at(-1).scope==='campaign_7d' && __refreshCommands.at(-1).action==='enable'")
+    ad("关键词投放")
+    page.wait("document.querySelector('.ads-words')?.innerText.includes('reading light')")
+    ad("用户搜索词")
+    page.wait("__reports.includes('terms_7d') && document.querySelector('.ads-words')")
+    page.capture("web-terms-"+str(width),".home-ops-scroll")
+    ad("近 14 天")
+    page.wait("document.querySelector('.ads-asof')?.innerText.includes('11-24') && __refreshCommands.some(c=>c.scope==='campaign_14d'&&c.action==='ensure') && __reports.includes('terms_14d')")
+    assert page.js("__adReads.at(-1).days===14 && !document.querySelector('.wref-clock').innerText.includes('08:00')")
+    ad("优化建议")
+    page.wait("document.querySelector('.lxo-rule')?.innerText.includes('归因')")
+    assert page.js("__reports.includes('keywords_14d') && document.querySelector('.lxo-target').innerText.includes('reading light') && document.querySelector('.ads-context').innerText.includes('777')")
+    page.js("""(()=>{const i=document.querySelector('.ads-proof-tools input[type=number]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'26');i.dispatchEvent(new Event('input',{bubbles:true}));})()""")
+    ad("近 7 天")
+    page.wait("window.__lastAdvice?.scope==='keywords_7d' && Number(__lastAdvice.goal)===26")
+    ad("近 14 天")
+    page.wait("window.__lastAdvice?.scope==='keywords_14d' && Number(__lastAdvice.goal)===26 && document.querySelector('.lxo-target')")
+    assert page.js("!document.querySelector('.lxo-item-act button')")
+    ad("AI 分析")
+    page.click(".ads-proof-tools button.primary")
+    page.wait("document.querySelector('.ads-pick')?.innerText.includes('归因窗口')")
+    page.click(".ads-pick input")
+    page.js("[...document.querySelectorAll('.ads-proof-tools button')].find(b=>b.innerText.includes('生成本机工单')).click()")
+    page.wait("window.__task?.status==='pending'")
+    page.capture("web-ai-"+str(width),".home-ops-scroll")
+    ad("规则引擎")
+    ad("商品广告")
+    page.wait("document.querySelector('.lxo-target')?.innerText.includes('PACK-NAVY')")
+    ad("看板")
+    page.wait("document.querySelector('.ads-tbl')?.innerText.includes('BAG-SAND') && document.querySelector('.wref-clock')?.innerText.includes('08:00')")
+    tab("促销")
+    page.wait("document.querySelector('.pr-card')?.innerText.includes('2027-04-10') && document.querySelector('.srep-scroll')")
+    page.wait("[...document.querySelectorAll('.srep-scroll')].some(e=>e.innerText.includes('-32'))")
+    page.wait("document.querySelector('.pr-sales')?.innerText.includes('120')")
+    page.capture("web-promo-"+str(width),".home-ops-scroll")
+    page.js("[...document.querySelectorAll('.pr-sales button')].find(b=>b.innerText.trim()==='7 天').click()")
+    page.wait("document.querySelectorAll('.pr-spark button').length===7 && document.querySelector('.pr-sales').innerText.includes('7 / 7 天')")
+    page.click(".pr-spark button")
+    page.wait("document.querySelector('.pr-spark [aria-pressed=true]') && document.querySelector('.pr-sales tbody').innerText.includes('4')")
+    tab("库存")
+    page.wait("document.querySelector('.inv-params') && document.querySelector('.dsx-table-wrap')?.innerText.includes('180')")
+    page.click(".wref-run:enabled")
+    page.wait("window.__refreshCommands.at(-1)?.scope==='fba' && window.__refreshCommands.at(-1)?.action==='run'")
+    page.click(".stock-more")
+    page.wait("document.querySelector('.stock-breakdown')?.innerText.includes('99')")
+    page.capture("web-fba-"+str(width),".home-ops-scroll")
+    assert page.js("!window.__storeApis && !window.__logins && !window.__shopReads")
+    tab("工单")
+    page.wait("document.querySelector('.lxt-list-main') && !document.querySelector('.lxt-switch')")
+    page.wait("document.querySelector('.ads-task')?.innerText.includes('归因窗口')")
+    enter(page,".ads-task input","已在后台核查")
+    page.js("[...document.querySelectorAll('.ads-task button')].find(b=>b.innerText==='记录已处理').click()")
+    page.wait("document.querySelector('.ads-task')?.innerText.includes('人工已处理')")
+    assert page.js("window.__storeApis.every(p=>p==='/lingxing/operate/tickets')")
+    assert not page.errors,page.errors
+
+
+def test_store_existing_and_single(page):
+    page.goto("/store",390,"&gw=shop&source=web&tab=inventory")
+    page.click(".stp-drill summary")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("!window.__logins && !window.__shopReads && !window.__storeApis")
+    page.js("window.__shopFail=true")
+    page.click(".stp-read")
+    page.wait("document.querySelector('.stp-error') && document.querySelector('.stp-single')")
+    assert page.js("document.querySelectorAll('li.stp-grid').length===5")
+    enter(page,".stp-single label:first-child input","Demo")
+    enter(page,".stp-single label:last-of-type input","https://www.amazon.com/dp/B0TEST0001")
+    page.click(".stp-single button[type=submit]")
+    page.wait("window.__gateway?.source==='web:lingxing' && document.querySelector('.stp-grid')?.parentElement.innerText.includes('B0TEST0001')")
+    assert page.js("window.__gateway.shop==='Demo' && __gateway.revision && !window.__storeApis && window.__shopReads.length===1")
+    assert page.js("document.querySelectorAll('li.stp-grid').length===1")
+    page.click(".stp-clear")
+    page.wait("document.querySelectorAll('li.stp-grid').length===6")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width,height",[(1440,838),(1280,650)])
+def test_employee_side_bottom(page,width,height):
+    page.goto("/bots",width,"&tab=employees",theme="zhumo-light",height=height)
+    page.wait("document.querySelector('.bw-add-persona')")
+    time.sleep(.45)
+    page.call("Input.dispatchMouseEvent",type="mouseWheel",x=width-170,y=390,deltaX=0,deltaY=2200)
+    page.wait("""(()=>{let el=document.querySelector('.bx-home-side .dsx-card-bd');
+      return el.scrollTop>0 && el.scrollTop+el.clientHeight>=el.scrollHeight-2})()""")
+    assert page.js("""(()=>{let b=document.querySelector('.bw-add-persona'),r=b.getBoundingClientRect();
+      return document.querySelector('.content').scrollTop===0 && r.bottom<innerHeight &&
+        b.contains(document.elementFromPoint(r.right-10,r.bottom-10))})()""")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width", [390,1440])
+def test_discussion_minutes(page,width):
+    page.goto("/bots",width,"&tab=discuss",theme="zhumo-light")
+    page.wait("document.querySelector('.bxe-disc-row')")
+    page.js(r"""(()=>{const d=window.__botsExtras.discussions[0]; d.rounds=2;
+      d.entries=[...d.entries,...d.entries.map(e=>({...e,round:2}))];d.summary.goal='';
+      d.entries[0].text="**先核算成本。**\n\n| 方案 | 金额 |\n| --- | --- |\n| 甲 | 100 |\n| 乙 | 200 |";})()""")
+    page.click(".bw-disc-page .dsx-card-hd .bw-disc-link")
+    page.wait("document.querySelectorAll('.bw-disc-reply').length===6")
+    assert page.js("""document.querySelector('.bxe-sum').getBoundingClientRect().top < innerHeight/2 &&
+      document.querySelector('.bw-disc-text strong') && !document.querySelector('.bw-disc-text table')""")
+    page.click(".bw-disc-expand")
+    page.wait("document.querySelector('.bw-disc-text table')")
+    assert page.js("!document.querySelector('.bw-disc').innerText.includes('**') && document.documentElement.scrollWidth<=innerWidth")
+    page.click(".bw-disc-log .dsx-seg button:last-child")
+    page.wait("document.querySelectorAll('.bw-disc-reply').length===3 && !document.querySelector('.bw-disc-text table')")
+    page.click(".bw-disc-task .dsx-btn")
+    page.wait("document.querySelector('.bw-disc-task textarea')")
+    assert page.js("document.querySelector('.bw-disc-task .dsx-btn').disabled")
+    assert not page.errors,page.errors
+
+
+def test_warehouse_slow_and_cancel_keeps_query(page):
+    page.goto("/warehouse", 390, "&gw=new&slowOps=1")
+    page.wait("document.querySelector('.gw-loading')")
+    assert page.js("!window.__logins && !window.__gateway")
+    enter(page, ".gw-input", "B0TESTA123")
+    page.click(".gw-search")
+    page.wait("document.querySelector('.gw-search:disabled')")
+    page.wait("document.querySelector('.gw-hint')?.innerText.includes('还没有')")
+    page.click(".gw-signin")
+    page.wait("document.querySelector('.gw-login [role=status]')")
+    page.click(".app-dialog-close")
+    page.wait("window.__logins?.includes('cancel')")
+    assert page.js("!window.__logins.includes('approve') && window.__gatewayCalls.length===1 && window.__gateway.cache_only")
+    assert page.js("document.querySelector('.gw-input').value==='B0TESTA123' && !document.querySelector('.gw-fetch')")
+    assert not page.errors, page.errors
+
+
+def test_warehouse_existing_account_and_cache_miss(page):
+    page.goto("/warehouse", 1440, "&gw=existing")
+    page.wait("document.querySelectorAll('.gw-choose').length===3")
+    page.capture("existing", ".gw-panel")
+    enter(page, ".gw-source", "sellersprite")
+    assert page.js("document.querySelector('.gw-query .gw-hint').innerText.includes('接口额度')")
+    enter(page, ".gw-source", "stored")
+    enter(page, ".gw-input", "B0TESTA123")
+    page.click(".gw-search")
+    page.wait("document.querySelector('.gw-once')")
+    assert page.js("window.__gateway.cache_only && window.__gatewayCalls.length===1")
+    page.click(".gw-once")
+    page.wait("document.querySelector('.gw-result .gw-metric dd')?.innerText==='1234'")
+    assert page.js("!window.__gateway.cache_only && window.__gatewayCalls.length===2 && window.__gateway.source==='sorftime'")
+    page.click(".gw-tab-connect")
+    page.wait("document.querySelector('.gw-connected')")
+    assert page.js("!document.querySelector('.gw-node,.gw-grant,.gw-downloads')")
+    assert not page.errors, page.errors
+
+
+def test_warehouse_helium_official_return(page):
+    page.goto("/warehouse%3Ftab%3Dconnect", 390, "&gw=new")
+    page.wait("document.querySelector('.gw-oauth')")
+    page.js("""window.open=()=>window.popup={location:{replace:()=>{window.redirected=true}},close:()=>{}}""")
+    page.click(".gw-oauth")
+    page.wait("window.redirected")
+    page.js("""window.dispatchEvent(new MessageEvent("message",{source:window,origin:location.origin,
+             data:{type:"ivyea-mcp-oauth",ok:true}}))""")
+    assert page.js("document.querySelector('.gw-oauth').disabled")
+    page.js("""const e=new MessageEvent("message",{origin:location.origin,data:{type:"ivyea-mcp-oauth",ok:true}});
+               Object.defineProperty(e,"source",{value:window.popup});window.dispatchEvent(e)""")
+    page.wait("document.querySelector('.gw-source')?.value==='helium10'")
+    assert page.js("!window.__logins && !window.__gateway")
+    assert not page.errors, page.errors
+
+
+def test_employee_slow_checks_independent_of_chat(page):
+    page.goto("/bots", 390, "&tab=employees&slowOps=1")
+    page.wait("document.body.innerText.includes('正在查看团队')")
+    page.wait("document.querySelectorAll('.bw-staff-chat:enabled').length===4")
+    page.click(".bw-staff-auto button")
+    page.wait("document.querySelector('.bw-staff-auto button').getAttribute('aria-checked')==='true'")
+    assert page.js("!document.querySelector('.bw-staff-note') && !window.__mission")
+    page.click(".bw-staff-check")
+    page.wait("document.querySelectorAll('.bw-staff-note').length===4")
+    assert page.js("document.querySelectorAll('.bw-staff-chat:enabled').length===4 && !window.__lastChatBody")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width,theme", [(1440, "zhumo-light"), (390, "ivy-light"), (320, "lucent-dark")])
+def test_warehouse_open_menu(page, width, theme):
+    page.goto("/warehouse", width, theme=theme, height=844 if width > 320 else 568)
+    page.wait("document.querySelector('.gw-cap')")
+    assert not page.js("!!document.querySelector('.gw-panel select')")
+    page.js("document.querySelector('.gw-cap').focus()")
+    page.click(".gw-cap")
+    page.wait("document.querySelector('.dsx-field-popup [aria-selected=true]')")
+    time.sleep(.25)
+    assert page.js("document.documentElement.dataset.theme") == theme
+    assert page.js("""(()=>{const m=document.querySelector('.dsx-field-popup'),r=m.getBoundingClientRect(),
+        e=m.querySelector('[aria-selected=true]'),s=getComputedStyle(e), a=e.getBoundingClientRect();
+      return r.top>=0 && r.left>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+        m.innerText.includes('更多指标') && m.innerText.includes('关键词搜索量') &&
+        s.backgroundColor!=='rgba(0, 0, 0, 0)' && m.contains(document.elementFromPoint(a.x+14,a.y+12)) &&
+        m.querySelector('.dsx-field-list').scrollWidth<=m.clientWidth &&
+        (innerWidth>680 || (a.height>=44 && r.bottom>=innerHeight-25));
+    })()""")
+    for key in ["ArrowDown", "Enter"]:
+        page.call("Input.dispatchKeyEvent", type="keyDown", key=key)
+        page.call("Input.dispatchKeyEvent", type="keyUp", key=key)
+    page.wait("document.querySelector('.gw-cap').value==='search_volume'")
+    assert page.js("document.activeElement.matches('.gw-cap') && !window.__gateway")
+    enter(page, ".gw-source", "sorftime")
+    page.click(".gw-site")
+    page.call("Input.dispatchKeyEvent", type="keyDown", key="Escape")
+    page.wait("!document.querySelector('.dsx-field-popup')")
+    assert page.js("document.querySelector('.gw-site').value==='US' && !window.__gateway")
+    page.click(".gw-cap")
+    page.wait("document.querySelectorAll('.dsx-field-popup [role=option]').length===15")
+    page.js("document.querySelector('.dsx-field-popup [role=option]:last-child').scrollIntoView({block:'nearest'})")
+    time.sleep(.25)
+    assert page.js("""(()=>{const e=document.querySelector('.dsx-field-popup [role=option]:last-child');
+        const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.left+25,r.top+r.height/2))})()""")
+    page.click('.dsx-field-popup [value="home_market_sales_series"]')
+    page.wait("document.querySelector('.gw-cap').value==='home_market_sales_series'")
+    assert page.js("!window.__gateway && !document.querySelector('.dsx-field-popup')")
+    assert not page.errors, page.errors
+
+
+def test_warehouse_extra_source_menu(page):
+    page.goto("/warehouse", 320, theme="zhumo-light", height=568)
+    enter(page, ".gw-site", "SA")
+    assert page.js("""(()=>{let e=document.querySelector('.gw-site .dsx-picker-label');
+        return e.textContent==='沙特阿拉伯' && e.scrollWidth<=e.clientWidth+1})()""")
+    page.click(".gw-tab-connect")
+    page.click(".gw-more button.dsx-btn:not(.gw-bridge-tab)")
+    page.click(".cds .hs-save-btn")
+    page.click(".cds-adv-hd button")
+    enter(page, ".cds-auth", "header")
+    page.wait("document.querySelector('.cds-adv input[placeholder=X-API-Key]')")
+    assert page.js("!document.querySelector('.gw-panel select,.gw-panel datalist') && !window.__gateway")
+    assert not page.errors, page.errors
+
+
+def test_launch_small_screen(page):
+    page.goto("/bots", 320, "&tab=employees", theme="zhumo-light", height=568)
+    page.click(".bw-staff-launch")
+    page.wait("document.querySelector('.bw-up-examples')")
+    time.sleep(.35)
+    assert page.js("""(()=>{const button=document.querySelector('.bw-staff-create'),b=button.getBoundingClientRect();
+        return b.bottom<innerHeight && button.contains(document.elementFromPoint(b.right-15,b.bottom-8))})()""")
+    enter(page, ".bw-up-site", "AU")
+    assert page.js("""(()=>{let e=document.querySelector('.bw-up-site .dsx-picker-label');
+        return e.textContent==='澳大利亚' && e.scrollWidth<=e.clientWidth+1 && !window.__launch})()""")
+    assert not page.errors, page.errors
+
+
+def test_launch_empty_and_example(page):
+    page.goto("/bots", 390, "&tab=employees&specDemo=empty", theme="zhumo-light", height=844)
+    page.click(".bw-staff-launch")
+    page.wait("document.querySelector('.bw-staff-query')")
+    assert page.js("!document.querySelector('.bw-up-modes, .bw-up select') && !window.__launch")
+    page.click(".bw-up-examples button")
+    page.wait("document.querySelector('.bw-staff-agree')")
+    assert page.js("""document.querySelector('.bw-staff-query').value==='travel organizer' &&
+      document.querySelector('.bw-staff-create').disabled && !window.__launch &&
+      document.querySelector('.bw-staff-create').getBoundingClientRect().bottom<innerHeight-90""")
+    page.click(".bw-staff-agree")
+    enter(page, ".bw-up-site", "DE")
+    page.wait("document.querySelector('.bw-staff-agree') && !document.querySelector('.bw-staff-agree').checked")
+    assert page.js("!window.__launch && document.querySelector('.bw-staff-create').disabled")
+    page.click(".bw-up-output summary")
+    enter(page, ".bw-up-output .cmx-grid input", "4")
+    page.wait("document.querySelector('.bw-up-output [role=alert]')")
+    assert not page.errors, page.errors
+
+
+def test_launch_report_handoff(page):
+    page.goto("/tools", 1440, "&specReport=abc123de4567")
+    page.wait("document.querySelector('[data-tool=spec] .ins-head-acts')")
+    assert page.js("document.querySelector('[data-tool=spec] .ins-report').innerText.includes('收纳包')")
+    page.click("[data-tool=spec] .ins-head-acts button:nth-child(2)")
+    page.wait("document.querySelector('.bw-up-preview')")
+    assert page.js("""document.querySelector('.bw-up-preview').innerText.includes('travel organizer') &&
+        new URL(document.querySelector('.bw-up-preview a').href).searchParams.get('specReport')==='abc123de4567' &&
+        !window.__launch""")
+    page.click(".bw-staff-create")
+    page.wait("document.querySelector('.bw-staff-choice')")
+    assert page.js("window.__launch.report_id==='abc123de4567' && !window.__launch.query")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("spec,report", [("broken", "abc123de4567"), ("empty", "123400000000")])
+def test_launch_unusable_report_never_substitutes(page, spec, report):
+    page.goto("/bots", 390, "&tab=employees&specDemo="+spec+"&report="+report)
+    page.wait("document.querySelector('.bw-staff-start [role=alert]')")
+    assert page.js("!document.querySelector('.bw-staff-create') && !window.__launch")
+    if spec == "broken":
+        page.click(".bw-up-preview button")
+        page.wait("document.querySelector('.bw-staff-query')?.value==='travel organizer'")
+        assert page.js("!window.__launch && document.querySelector('.bw-staff-create').disabled")
+    assert not page.errors, page.errors
+
+
+def test_launch_slow_report_switch(page):
+    page.goto("/bots", 1440, "&tab=employees&specDemo=slow&report=abc123de4567")
+    page.wait("document.querySelector('.bw-staff-start [role=status]')")
+    assert not page.js("!!document.querySelector('.bw-staff-create')")
+    page.click(".bw-up-report-head button")
+    page.click('.bw-staff-report[value="bcd234ef5678"]')
+    page.wait("document.querySelector('.bw-up-preview')?.innerText.includes('Wasserkocher')")
+    time.sleep(1)
+    assert page.js("!window.__launch && document.querySelector('.bw-up-preview').innerText.includes('德国站')")
+    page.click(".bw-staff-create")
+    page.wait("window.__launch?.report_id==='bcd234ef5678'")
+    assert not page.errors, page.errors
+
+
+def test_launch_without_source_can_still_reuse(page):
+    page.goto("/bots", 390, "&tab=employees&specDemo=missing")
+    page.click(".bw-staff-launch")
+    page.wait("document.querySelector('.bw-up-cost a')?.hash==='#conn:market'")
+    assert page.js("document.querySelector('.bw-staff-create').disabled")
+    page.click(".bw-up-modes button:last-child")
+    page.click(".bw-staff-report")
+    page.wait("document.querySelector('.bw-staff-create:enabled')")
+    assert page.js("!window.__launch && !document.querySelector('.bw-staff-agree')")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_website_login_navigation_refresh_without_duplicate_cancel(page, width):
+    page.goto("/warehouse", width, "&gw=new")
+    page.wait("document.querySelector('.gw-signin')")
+    page.js("""window.__screenStub=body=>({
+        native:false, domain:'example.test',id:'sample',pending:body.action==='start',
+        ready:body.action==='view' && !!window.__websiteReady
+    })""")
+    enter(page, ".gw-input", "B0TESTA123")
+    page.click(".gw-signin")
+    page.wait("document.querySelector('.gw-login [role=status]')?.textContent.includes('无需重复提交')")
+    page.capture("refresh-login-"+str(width),".gw-login")
+    page.js("window.__websiteReady=true")
+    page.wait("document.querySelector('.gw-approve')")
+    page.click(".app-dialog-close")
+    page.wait("window.__logins.includes('cancel')")
+    assert page.js("window.__logins.filter(a=>a==='start').length===1 && window.__logins.filter(a=>a==='cancel').length===1")
+    assert page.js("!window.__logins.includes('approve') && !window.__gateway && document.querySelector('.gw-input').value==='B0TESTA123'")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("width", [320, 390, 1440])
+def test_website_login_approve_resumes_same_window(page, width):
+    page.goto("/store", width, "&gw=new")
+    page.wait("document.querySelector('.stp-login')")
+    page.js("""window.__screenStub=body=>{
+        if(body.action==='approve'){
+            window.__resume=true;
+            throw Object.assign(new Error('waiting'),{isAxiosError:true,response:{status:409,data:{resume:true}}});
+        }
+        if(body.action==='view' && window.__resume){
+            if(body.id!=='sample' || body.events.length)throw new Error('wrong window or replay');
+            if(window.__confirmed)window.__screenStub=undefined;
+            return {native:false,domain:'example.test',id:'sample',ready:!!window.__confirmed};
+        }
+        return {native:false,domain:'example.test',id:'sample',ready:body.action==='view'};
+    }""")
+    page.click(".stp-login")
+    page.wait("document.querySelector('.gw-approve')")
+    page.click(".gw-login details summary")
+    enter(page, ".gw-login details input", "7")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.gw-login small')?.textContent.includes('已保留原窗口')")
+    assert page.js("!window.__shopReads && !document.querySelector('.gw-approve')")
+    page.js("window.__confirmed=true")
+    page.wait("document.querySelector('.gw-login h3')?.textContent.includes('再次授权')")
+    page.capture("resume-login-"+str(width),".gw-login")
+    assert page.js("!window.__shopReads && document.querySelector('.gw-login details input').value==='7'")
+    assert page.js("window.__logins.filter(a=>a==='approve').length===1")
+    page.click(".gw-approve")
+    page.wait("document.querySelectorAll('li.stp-grid').length===5")
+    assert page.js("window.__shopReads.length===1 && window.__logins.filter(a=>a==='start').length===1")
+    assert page.js("window.__logins.filter(a=>a==='approve').length===2 && !window.__logins.includes('cancel')")
+    assert not page.errors, page.errors
+
+
+@pytest.mark.parametrize("tab,width", [("market",390), ("market",1440), ("competitor",1440),
+                                       ("keyword",390), ("own",390), ("listing",390)])
+def test_direct_refresh(page, tab, width):
+    box=".stp-drill .wref" if tab=="listing" else ".wref"
+    if tab == "listing":
+        page.goto("/store",width,"&gw=shop&source=web&tab=inventory&view=listing")
+    else:
+        page.goto("/dashboard",width,"&gw=direct&tab="+tab)
+        page.click(".dsx-picker[title=选择数据源]")
+        item="[...document.querySelectorAll('.dsx-menu-item')].find(e=>e.innerText.includes('本机数据仓 · 卖家精灵'))"
+        page.wait(item)
+        page.js(item+".click()")
+    page.wait(f"document.querySelector('{box} .wref-clock:enabled')")
+    assert page.js("!window.__gateway && !window.__shopReads")
+    if tab=="listing":
+        assert page.js("window.__refreshCommands.some(c=>c.scope==='listing') && __refreshCommands.every(c=>c.action==='ensure')")
+    else:
+        assert page.js("!window.__refreshCommands")
+    if tab == "market":
+        enter(page,".wref-query","desk lamp")
+        page.click(".wref-run")
+        page.wait("document.querySelector('.wref-heading')?.innerText.includes('1,345')")
+        assert page.js("window.__refreshCommands[0].query==='desk lamp' && document.querySelector('.wref-scroll').innerText.includes('B0DEMO0002')")
+    page.click(box+" .wref-clock")
+    enter(page,".wref-edit input","07:45")
+    page.capture("refresh-"+tab+str(width),box)
+    page.click(".wref-save")
+    page.wait(f"document.querySelector('{box} .wref-clock')?.innerText.includes('07:45')")
+    assert page.js(f"""window.__refreshCommands.at(-1).scope==='{tab}'&&__refreshCommands.at(-1).action==='enable'&&
+        __refreshCommands.at(-1).zone===Intl.DateTimeFormat().resolvedOptions().timeZone""")
+    page.click(box+" .wref-clock")
+    page.click(".wref-off")
+    page.wait(f"window.__refreshCommands.at(-1).action==='disable' && document.querySelector('{box} .wref-clock:enabled')")
+    if tab not in ("listing","market"):
+        page.click(".wref-run")
+        page.wait("window.__refreshCommands.at(-1).action==='run'")
+    if tab=="competitor":
+        page.click(".amx-icon[aria-label=刷新]")
+        page.wait("window.__gateway?.workbench")
+        assert page.js("window.__gateway.force && __gateway.manual && __gateway.source==='web:sellersprite'")
+    assert not page.errors, page.errors
+
+
+def test_direct_selection_and_details(page):
+    page.goto("/warehouse",390,"&gw=direct")
+    enter(page,".gw-source","web:sellersprite")
+    enter(page,".gw-input","B0DEMO0900")
+    page.click(".gw-fetch")
+    page.wait("document.querySelector('.gw-result')?.innerText.includes('父体销量')")
+    page.capture("direct-metrics",".gw-result")
+    assert page.js("['1,345 件','41,700','至少 200 件','桌面阅读灯','B0DEMO0002'].every(v=>document.querySelector('.gw-result').innerText.includes(v))")
+    page.js("localStorage.setItem('ivyea-ops-data-source','web:sellersprite')")
+    page.goto("/tools",390,"&gw=direct")
+    page.wait("document.querySelector('#selection .sel-src-notes')?.innerText.includes('父体销量去重')")
+    assert page.js("!document.querySelector('#selection .sel-src-tag') && !window.__gateway")
+    assert not page.errors,page.errors
+
+
+def test_terminal_touch_scrollback_and_tui(page):
+    page.call("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=2)
+    page.call("Page.addScriptToEvaluateOnNewDocument", source=r"""
+        localStorage.setItem('ivyea-ops-terminal-current-session','s-1');
+        const Native = window.WebSocket;
+        window.written=[];
+        window.WebSocket = class extends Native {
+          constructor(url, ...args) {
+            if(!url.includes('/api/terminal/live/')){ super(url,...args); return; }
+            const ws={readyState:1,send(line){const m=JSON.parse(line);if(m.type==='input')window.written.push(m.data)},
+              close(){this.readyState=3},output(data){this.onmessage({data:JSON.stringify({type:'output',data})})}};
+            setTimeout(()=>{window.live=ws;ws.onopen()},100);
+            return ws;
+          }
+        };
+    """)
+    page.goto("/terminal",390, height=844)
+    page.wait("window.live && document.querySelector('.cli-host .xterm-screen')?.clientHeight>60")
+    page.js(r"live.output('line of history\r\n'.repeat(220))")
+    top="document.querySelector('.cli-host .xterm-viewport').scrollTop"
+    page.wait(top+">100")
+    time.sleep(.3)
+    x,y=page.js("""(()=>{const r=document.querySelector('.cli-host .xterm-screen').getBoundingClientRect();
+        return [r.x+r.width/2,r.y+r.height/2]})()""")
+    def swipe(d):
+        for i in range(39):
+            page.call('Input.dispatchTouchEvent',type='touchMove' if i else 'touchStart',
+                      touchPoints=[dict(x=x,y=y+i*d)])
+        page.call('Input.dispatchTouchEvent',type='touchEnd',touchPoints=[])
+        time.sleep(.12)
+    start=page.js(top)
+    swipe(3)
+    assert page.js(top)<start and not page.js("written.length")
+    page.js(r"live.output('\x1b[?1049h\x1b[?1003h\x1b[?1006h\x1b[HFull screen')")
+    page.wait("document.querySelector('.cli-host .enable-mouse-events')")
+    swipe(3)
+    swipe(-3)
+    data=page.js("written.join('')")
+    assert "[<64;" in data and "[<65;" in data and ";1;1M" not in data, data
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width", [390,1440])
+def test_bi_shared_source(page,width):
+    page.goto("/bi",width,"&source=web&gw=shop")
+    page.wait("document.querySelector('.bi-hero-num') && document.querySelector('.wref-run:enabled')")
+    assert page.js("""document.querySelector('.stp-source button:first-child.on') &&
+        !window.__storeApis && __biCalls.every(v=>v.source==='web' && v.revision) &&
+        __refreshCommands.some(v=>v.scope==='performance' && v.action==='ensure' && v.query.endsWith('/1'))""")
+    page.capture("bi-web-"+str(width),".bi-page .dsx-title")
+    page.click(".dsx-tabs button:last-child")
+    page.wait("window.__biCalls.some(v=>v.path==='/bi/table' && v.revision)")
+    page.click('.bi-scroll a[href^="/asin/"]')
+    page.wait("window.__asinSource==='web' && document.body.innerText.includes('我的库存与利润 · 本机账号')")
+    page.js("history.back()")
+    page.wait("location.pathname==='/bi' && document.querySelector('.stp-source button:first-child.on')")
+    page.click(".stp-source button:last-child")
+    page.wait("window.__biCalls.some(v=>v.path==='/bi/status'&&!v.revision)")
+    page.wait("""document.querySelector('.stp-source button:last-child.on') &&
+        document.querySelector('.dsx-tabs button:last-child[aria-selected=true]') &&
+        !document.querySelector('.wref-run') && __biCalls.some(v=>v.path==='/bi/table'&&!v.revision)""")
+    page.capture("bi-api-"+str(width),".bi-page .dsx-title")
+    page.goto("/store",width,"&gw=shop&tab=profit")
+    page.wait("document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    page.goto("/bi",width,"&gw=shop")
+    page.wait("document.querySelector('.bi-hero-num') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("!window.__storeApis && __biCalls.every(v=>v.source==='web' && v.revision)")
+    page.click(".wref-clock")
+    page.click(".wref-save")
+    page.wait("window.__refreshCommands.some(v=>v.action==='enable' && v.scope==='performance')")
+    page.click(".wref-run:enabled")
+    page.wait("window.__refreshCommands.some(v=>v.action==='run' && v.scope==='performance' && v.query.endsWith('/1'))")
+    assert not page.errors,page.errors
+
+
+def test_bi_shared_signed_out(page):
+    page.goto("/bi",390,"&source=web&gw=new&slowOps=1")
+    page.wait("document.querySelector('.stp-login')")
+    assert page.js("!window.__biCalls && !window.__storeApis && !window.__logins")
+    page.click(".stp-login")
+    page.click(".gw-approve")
+    page.wait("document.querySelector('.bi-hero-num')")
+    assert page.js("!window.__storeApis && __biCalls.every(v=>v.source==='web' && v.revision)")
+    assert not page.errors,page.errors
+
+
+def test_bi_shared_empty_switch_and_config(page):
+    page.goto("/store",390,"&source=web&tab=profit&gw=shop")
+    page.wait("document.querySelector('.wref-run:enabled') && !location.search.includes('source=')")
+    page.js("window.__biEmpty=true")
+    page.click('.topbar button[aria-label="打开侧边栏"]')
+    page.click('a[href="/bi"]')
+    page.wait("document.body.innerText.includes('所选日期暂无产品表现') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("!window.__storeApis && !document.querySelector('.bi-hero-num')")
+    page.capture("bi-local-empty",".bi-page .dsx-title")
+    page.js("window.__biEmpty=false")
+    page.click(".stp-source button:last-child")
+    page.wait("document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.bi-hero-num') && document.querySelector('.wref-clock:enabled')")
+    assert page.js("window.__biCalls.filter(c=>c.path==='/bi/overview').every(c=>c.source==='web') && !document.body.innerText.includes('数据到 11-28')")
+    page.js("localStorage.setItem('ivyea-ops-store-source','api');window.dispatchEvent(new StorageEvent('storage',{key:'ivyea-ops-store-source',newValue:'api'}))")
+    page.wait("document.querySelector('.stp-source button:last-child.on') && !document.querySelector('.wref-run')")
+    page.js("history.back()")
+    page.wait("location.pathname==='/store' && document.querySelector('.stp-source button:last-child.on')")
+    page.click(".stp-source button:first-child")
+    page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    page.goto("/store",390,"&gw=shop&panel=config&tab=profit")
+    page.click(".app-dialog-close")
+    page.wait("document.querySelector('.stp-source button:first-child.on') && document.querySelector('.wref-clock')")
+    assert not page.errors,page.errors
+
+
+@pytest.mark.parametrize("width",[390,1440])
+def test_keyword_strategy_to_website(page,width):
+    page.goto("/keywords",width,"&gw=shop&kwdemo=1")
+    page.click(".rh-row")
+    page.wait("[...document.querySelectorAll('button')].some(b=>b.innerText.includes('通过领星创建广告活动'))")
+    page.js("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('通过领星创建广告活动')).click()")
+    page.wait("document.querySelectorAll('.wop-target').length===2")
+    assert page.js("document.querySelector('.wop-target input').value==='reading light' && document.querySelectorAll('.wop-target select')[1].value==='否定精准'")
+    page.js("""(()=>{let e=document.querySelector('.wop-grid select');e.value='1';e.dispatchEvent(new Event('change',{bubbles:true}));
+    let i=document.querySelector('.wop-grid input[type=number]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'12');
+    i.dispatchEvent(new Event('input',{bubbles:true}))})()""")
+    page.wait("[...document.querySelectorAll('button:enabled')].some(b=>b.innerText.includes('生成本组领星工单'))")
+    page.capture("strategy-campaign-"+str(width),".wop-grid")
+    page.js("[...document.querySelectorAll('button')].find(b=>b.innerText.includes('生成本组领星工单')).click()")
+    page.wait("document.querySelector('.wop-check')")
+    assert page.js("window.__draft?.payload.msku==='BAG-INK-L' && __draft.payload.campaign.budget==='12' && document.querySelector('.wop .wop-check').closest('section').querySelector('button.primary').disabled")
+    page.capture("strategy-review-"+str(width),".wop-info")
     assert not page.errors,page.errors

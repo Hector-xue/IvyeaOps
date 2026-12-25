@@ -51,7 +51,7 @@ export type TestResult = {
 
 export async function listDataSources(): Promise<{
   sources: CustomDataSource[];
-  member_views?: {id:string;name:string;on_demand?:boolean}[];
+  member_views?: {id:string;name:string;on_demand?:boolean;direct?:boolean}[];
   capabilities: string[];
   surfaces: string[];
   surface_requires: Record<string, string[]>;
@@ -198,9 +198,9 @@ export type StoredQuery = {
 };
 export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
 export type MemberSource = {
-  source: string; label: string; task_type: string; enabled: boolean; node: string; cap: number; reason: string;
+  source: string; label: string; task_type: string; enabled: boolean; node: string; cap?: number|null; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
-  on_demand: boolean;
+  on_demand: boolean; builtin?: boolean; rev?:string;
 };
 export type WarehouseFiles = Partial<Record<"guide" | "windows", {bytes:number; sha256:string}>>;
 export type MemberState = {channels: MemberSource[]; nodes: import("./desk").DeskNode[]; bridge:ShopBridge; downloads?:WarehouseFiles};
@@ -209,12 +209,62 @@ export type GatewayResult = {
   definition: string; fetched_at: string; ttl_days: number; cached: boolean; coalesced: boolean;
   warnings: string[]; data: unknown; persisted: boolean;
 };
+export type ShopProduct = {
+  shop:string; site:string; asin:string; msku:string; fetched_at:string;
+  fba_available?:number; units_30d?:number; price?:number;
+};
+export type ShopProducts = {
+  enabled:boolean; api_ready:boolean; days:number; sites:string[];
+  account:MemberSource & {rev:string}; rows:ShopProduct[];
+};
+const listingPath = "/data-sources/lingxing-products";
+export const campaignScopes = {1:"campaign_1d",7:"campaign_7d",14:"campaign_14d",30:"campaign_30d"} as const;
+export type CampaignDays = keyof typeof campaignScopes;
+export type CampaignScope = typeof campaignScopes[CampaignDays];
+export type AdDetailScope = `${"terms"|"keywords"|"products"|"queries"|"targets"}_${CampaignDays}d`;
+export type StoreReportKind = CampaignScope | AdDetailScope | "settlement"|"fba"|"campaign"|"promotion";
+export type StoreRow = Record<string,number|string|undefined>;
+export type StoreReport = {
+  kind:StoreReportKind; rows:StoreRow[]; fetched:number; stale?:boolean; period?:[string,string]|null;
+  pages?:number; origin?:"visible-grid"|"import"; skipped?:number; total?:number;
+};
+export async function shopReport(kind:StoreReportKind,revision:string):Promise<StoreReport> {
+  return (await api.get("/data-sources/lingxing-reports/"+kind,{params:{revision}})).data;
+}
+export type ShopBoardKind = "inventory" | "profit" | "ads" | "promo";
+export async function shopBoard<T>(kind:ShopBoardKind,revision:string,params:object):Promise<T> {
+  return (await api.get<T>("/data-sources/lingxing-boards/"+kind,{params:{...params,revision}})).data;
+}
+export async function importReport(kind:"campaign"|"promotion",revision:string,upload:File) {
+  const form=new FormData();
+  form.append("upload",upload);
+  return (await api.post("/data-sources/lingxing-reports/"+kind+"/import",form,{params:{revision},timeout:90000})).data;
+}
+export type WebRefreshScope = CampaignScope | AdDetailScope | "performance"|"listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
+export type WebRefresh = {
+  scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
+  status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;
+  total?:number; done?:number; failed?:number; detail?:string;
+  query?:string; fetched?:number; expired?:boolean;
+  sample?:Array<{parent_asin:string;asin:string;title:string;brand:string;price:number|null;units:number;
+    revenue:number|null;reviews:number|null;rating:number|null}>;
+};
+export const loadRefresh = async (scope:WebRefreshScope,site:string):Promise<WebRefresh> =>
+  (await api.get("/data-sources/refresh",{params:{scope,site}})).data;
+export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop"|"ensure",clock:string,zone:string,query?:string):Promise<WebRefresh> =>
+  (await api.post("/data-sources/refresh",{scope:value.scope,site:value.site,revision:value.rev,action,clock,zone,query})).data;
+export async function ensureStoreReport(scope: WebRefreshScope, revision: string, query?:string): Promise<WebRefresh> {
+  return (await api.post("/data-sources/refresh", {scope, revision, action:"ensure",query})).data;
+}
+export const shopProducts = async ():Promise<ShopProducts> => (await api.get(listingPath)).data;
+export const readProducts = async (revision:string):Promise<ShopProducts & {imported:number; skipped:number}> =>
+  (await api.post(listingPath, {revision, approved:true}, {timeout:120000})).data;
 export const gatewayCatalog = async ():Promise<GatewayCatalog> => (await api.get("/data-sources/gateway")).data;
 export const gatewayDays = async (days: Record<string,number>) => (await api.post("/data-sources/gateway", {days})).data;
 export const members = async ():Promise<MemberState> => (await api.get("/data-sources/members")).data;
 export const setupBridge = async (body:{enabled:boolean; endpoint?:string; token?:string}):Promise<ShopBridge> =>
   (await api.post("/data-sources/shop-bridge",body)).data;
-export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;cap:number;on_demand:boolean}):Promise<MemberState> =>
+export const setupMember = async (source:string, body:{enabled:boolean;approved:boolean;node:string;on_demand:boolean}):Promise<MemberState> =>
   (await api.post("/data-sources/members/" + encodeURIComponent(source),body)).data;
 export async function lookupData(name: string, params: Record<string,string|boolean>, signal?: AbortSignal): Promise<GatewayResult> {
   const path = "/data/" + encodeURIComponent(name);
@@ -224,3 +274,11 @@ export async function lookupData(name: string, params: Record<string,string|bool
   }
   return (await api.get(path, { params, timeout: 120000, signal })).data;
 }
+
+export type LoginView = { id:string; ready:boolean; native:boolean; domain:string; image?:string; pending?:boolean; connected?:boolean; revision?:string };
+export type LoginEvent = ["click"|"down"|"move"|"up", [number,number]] | ["text"|"key", string] | ["scroll", number];
+export const websiteLogin = async (source:string, body:
+  {action:"start";mobile:boolean} | {action:"cancel";id:string} | {action:"view";id:string;events:LoginEvent[]} |
+  {action:"approve";id:string;on_demand:boolean;approved:true}): Promise<LoginView> =>
+  (await api.post("/data-sources/members/" + encodeURIComponent(source) + "/login", body, {timeout:55000})).data;
+export const registerHelium = async () => (await api.post("/data-sources/helium10")).data;

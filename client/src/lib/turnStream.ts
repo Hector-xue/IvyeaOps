@@ -58,6 +58,8 @@ export type Thought = { seq: number; text: string };
 
 /** 被这层改写的那部分轮次状态。Console 的 Turn 是它的超集。 */
 export type TurnPatchable = {
+  runModel?: string;
+  reasoningEffort?: string;
   text: string;
   failed?: boolean;
   steps?: ConsoleStep[];
@@ -226,7 +228,9 @@ export function createTurnStream(deps: TurnStreamDeps): TurnStream {
     },
     onStart: (d) => {
       if (d?.session_id) deps.onSessionId?.(String(d.session_id));
-      if (d?.model) deps.setModel?.(typeof d.model === "string" ? d.model : d.model?.model || "");
+      const runModel = typeof d?.model === "string" ? d.model : d?.model?.model || "";
+      if (runModel) deps.setModel?.(runModel);
+      if (d?.reasoning_effort) deps.patch({runModel, reasoningEffort: String(d.reasoning_effort)});
       if (typeof d?.read_only === "boolean") deps.setReadOnly?.(d.read_only);
     },
     onContext: (d) => deps.setCtxUsage(d),

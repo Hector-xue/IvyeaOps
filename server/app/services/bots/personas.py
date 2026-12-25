@@ -72,6 +72,25 @@ def all_personas() -> list[dict[str, Any]]:
     return [p for p in data if isinstance(p, dict) and is_persona(p.get("id", ""))] if isinstance(data, list) else []
 
 
+def available(items=None) -> list[dict[str, Any]]:
+    """已保存的分身优先。内置岗位有固定 id，未编辑时无需建档，也不占用户的名额。"""
+    people = list(all_personas() if items is None else items)
+    saved = {p.get("employee") for p in people}
+    names = {_norm(p["name"]) for p in people}
+    for key, desc in employees.STAFF.items():
+        if key in saved:
+            continue
+        name = desc["name"]
+        i = 1
+        while _norm(name) in names:
+            name = desc["name"] + ("·运营" if i == 1 else f"·运营{i}")
+            i += 1
+        people.append({"id": PREFIX + "staff-" + key, "name": name, "role": desc["role"],
+                       "brief": desc["brief"], "employee": key, "engine": "", "created_by": "builtin",
+                       "auto": False, "created_at": 0})
+    return people
+
+
 def _save(items: list[dict[str, Any]]) -> None:
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -81,7 +100,7 @@ def _save(items: list[dict[str, Any]]) -> None:
 
 
 def get(pid: str) -> Optional[dict[str, Any]]:
-    return next((p for p in all_personas() if p["id"] == pid), None)
+    return next((p for p in available() if p["id"] == pid), None)
 
 
 def _clean_name(name: str) -> str:
@@ -107,7 +126,7 @@ def create(name: str, role: str = "", brief: str = "", *, engine: str = "", crea
         same = next((p for p in items if _norm(p["name"]) == _norm(n)), None)
         if same:
             return same
-        if len(items) >= MAX_PERSONAS:
+        if sum(not p.get("employee") for p in items) >= MAX_PERSONAS:
             raise ValueError(f"分身最多 {MAX_PERSONAS} 个，先删掉用不着的")
         p = {"id": PREFIX + uuid.uuid4().hex[:8], "name": n, "role": r, "brief": b, "engine": str(engine or ""),
              "created_by": created_by or "you", "auto": created_by != "you", "created_at": now()}
@@ -120,14 +139,17 @@ def update(pid: str, *, name: Optional[str] = None, role: Optional[str] = None, 
            engine: Optional[str] = None) -> dict[str, Any]:
     with _lock:
         items = all_personas()
-        p = next((x for x in items if x["id"] == pid), None)
+        people = available(items)
+        p = next((x for x in people if x["id"] == pid), None)
         if p is None:
             raise KeyError(pid)
+        if p not in items:
+            items.append(p)
         if name is not None:
             n = _clean_name(name)
             if not n:
                 raise ValueError("分身要有个名字")
-            if any(x["id"] != pid and _norm(x["name"]) == _norm(n) for x in items):
+            if any(x["id"] != pid and _norm(x["name"]) == _norm(n) for x in people):
                 raise ValueError(f"已经有叫「{n}」的分身了")
             p["name"] = n
         if role is not None:
@@ -231,7 +253,7 @@ def system_for(p: dict[str, Any], system: str) -> str:
 
 
 def install_employees() -> dict[str, str]:
-    """用户显式登记。先检查容量和命名，四个分身同批落盘。保留用户编辑及引擎偏好。"""
+    """兼容旧版显式登记。内置身份落盘时沿用原 id，避免拆散已有会话。"""
     with _lock:
         items = all_personas()
         result = {}
@@ -244,9 +266,7 @@ def install_employees() -> dict[str, str]:
                     if p.get("employee") or p.get("role") != role or p.get("brief") != brief:
                         raise ValueError(f"已有自建分身「{name}」。请先为它改名，已保留原设置")
                 else:
-                    if len(items) >= MAX_PERSONAS:
-                        raise ValueError(f"分身上限 {MAX_PERSONAS} 个，空位不足，未更改名册")
-                    p = {"id": PREFIX + uuid.uuid4().hex[:8], "name": name, "role": role, "brief": brief,
+                    p = {"id": PREFIX + "staff-" + key, "name": name, "role": role, "brief": brief,
                          "created_by": "you", "engine": "", "auto": False, "created_at": now()}
                     items.append(p)
                 p["employee"] = key

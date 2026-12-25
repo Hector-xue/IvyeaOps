@@ -89,7 +89,7 @@ def test_run_then_inbox_then_mission(fake, monkeypatch):
     _fake_tools(monkeypatch, calls)
     sent = {"system": ""}
 
-    async def gen(bot, system, prompt, timeout=0):
+    async def gen(bot, system, prompt, timeout=0, **kwargs):
         if "巡视员" in system:
             sent["system"], sent["prompt"] = system, prompt
             return json.dumps({"summary": "库存吃紧", "suggestions": [

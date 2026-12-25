@@ -1,3 +1,4 @@
+import FieldSelect from "../../../components/ds/FieldSelect";
 // 第三步：视觉套图 —— 策划 / 逐张与整套生成 / 质检复核，全部后台 job 驱动。
 // 布局沿用 Visual Studio 的 storyboard + inspector（vs-* 样式体系），
 // 数据流重做：编排在服务端，刷新页面不丢任何进行中的工作。
@@ -293,21 +294,18 @@ export default function VisualStep({ state }: { state: ListingState }) {
         </div>
         <label className="vs-compact-field">
           <span>张数</span>
-          <select value={count} onChange={(e) => setCount(Number(e.target.value))} disabled={planning}>
-            {(deliverable === "aplus" ? [4, 5, 6] : [5, 6, 7, 8]).map((v) => <option key={v} value={v}>{v} 张</option>)}
-          </select>
+          <FieldSelect title="张数" className="vs-count" value={String(count)} onChange={v=>setCount(+v)} disabled={planning}
+            options={(deliverable === "aplus" ? [4,5,6] : [5,6,7,8]).map(v=>({value:String(v),label:v+" 张"}))}/>
         </label>
         <label className="vs-compact-field">
           <span>视觉基调</span>
-          <select value={visualTone} onChange={(e) => setVisualTone(e.target.value)} disabled={planning}>
-            {TONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <FieldSelect title="视觉基调" value={visualTone} onChange={setVisualTone} disabled={planning}
+            options={TONES.map(([value,label])=>({value,label}))}/>
         </label>
         <label className="vs-compact-field">
           <span>图上语言</span>
-          <select value={language} onChange={(e) => setLanguage(e.target.value)} disabled={planning}>
-            {LANGUAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <FieldSelect title="图上语言" value={language} onChange={setLanguage} disabled={planning}
+            options={LANGUAGES.map(([value,label])=>({value,label}))}/>
         </label>
         <button className="dsx-btn"
           onClick={() => void runPlan({ target_count: count, deliverable, visual_tone: visualTone, language, brief })}
@@ -569,12 +567,12 @@ export default function VisualStep({ state }: { state: ListingState }) {
                       onChange={(e) => patchActive({ proof: e.target.value })}
                       onBlur={(e) => patchActive({ proof: e.target.value }, true)} /></label>
                     <div className="vs-form-row">
-                      <label><span>版式</span><select value={active.layout_style || "editorial"}
-                        onChange={(e) => patchActive({ layout_style: e.target.value }, true)}>
-                        {LAYOUTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-                      <label><span>文字区</span><select value={active.text_zone || "top-left"}
-                        onChange={(e) => patchActive({ text_zone: e.target.value, text_pos: e.target.value }, true)}>
-                        {ZONES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                      <label><span>版式</span><FieldSelect title="版式" value={active.layout_style || "editorial"}
+                        onChange={layout_style=>patchActive({layout_style},true)}
+                        options={LAYOUTS.map(([value,label])=>({value,label}))}/></label>
+                      <label><span>文字区</span><FieldSelect title="文字区" value={active.text_zone || "top-left"}
+                        onChange={zone=>patchActive({text_zone:zone,text_pos:zone},true)}
+                        options={ZONES.map(([value,label])=>({value,label}))}/></label>
                     </div>
                   </div>
                 )}

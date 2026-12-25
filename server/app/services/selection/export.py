@@ -26,6 +26,23 @@ def _table(head: List[str], rows: List[List[Any]]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _scope(r):
+    return "样本父体" if r.get("source") == "web:sellersprite" else "Top100"
+
+
+def _usage(r):
+    if r.get("source") == "web:sellersprite":
+        return f"本次网页访问 {r.get('spent', 0)} 次"
+    return f"本次约扣 {r.get('spent', 0)} {r.get('unit') or '点'}"
+
+
+def _disclosure(r, cur):
+    base = f"数据来自 {r.get('source_label')}，金额为站点币种 {cur}。"
+    if r.get("source") == "web:sellersprite":
+        return base + "按当前页父体去重统计，价格和费用取展示子体。样本不能代表整个市场。"
+    return base + "类目数据基于 Top100，长尾分层是每周快照。"
+
+
 def to_markdown(r: Dict[str, Any]) -> str:
     inp, score = r["input"], r["score"]
     cur = inp["currency"]
@@ -35,7 +52,7 @@ def to_markdown(r: Dict[str, Any]) -> str:
         f"# 选品评估：{inp.get('name') or inp['node_id']}（{inp['site']}）", "",
         f"**结论：{score['verdict_text']}** · 总分 {score['total'] if score['total'] is not None else '—'}", "",
         f"数据源 {r.get('source_label')} · 主关键词「{kw.get('main') or '—'}」· 类目节点 {inp['node_id']} · "
-        f"生成于 {r.get('generated_at') or ''} · 本次约扣 {r.get('spent', 0)} 点", "",
+        f"生成于 {r.get('generated_at') or ''} · {_usage(r)}", "",
     ]
     if score["red_lines"]:
         lines += ["## 红线", ""] + [f"- {x['label']} {x['value']}（红线 {x['threshold']}）" for x in score["red_lines"]] + [""]
@@ -54,9 +71,9 @@ def to_markdown(r: Dict[str, Any]) -> str:
         lines += ["## AI 解读", "", f"> 没写成：{r['ai']['error']}", ""]
 
     lines += ["## ① 市场体检", "", _table(["指标", "数值"], [
-        ["Top100 月销量", fmt_num(mk.get("top100_units"))],
-        ["Top100 月销售额", _money(mk.get("top100_revenue"), cur)],
-        ["Top100 均价", _money(mk.get("avg_price"), cur)],
+        [f"{_scope(r)} 月销量", fmt_num(mk.get("top100_units"))],
+        [f"{_scope(r)} 月销售额", _money(mk.get("top100_revenue"), cur)],
+        [("样本子体均价" if r.get("source") == "web:sellersprite" else "Top100 均价"), _money(mk.get("avg_price"), cur)],
         ["类目近 3 个月同比", fmt_pct(mk.get("category_yoy"))],
         ["近 6 个月新品销量占比", fmt_pct((mk.get("new6m") or {}).get("share"))],
         ["近 6 个月新品平均月销", fmt_num((mk.get("new6m") or {}).get("avg_units"))],
@@ -72,12 +89,12 @@ def to_markdown(r: Dict[str, Any]) -> str:
         ["头部 3 卖家销量占比", fmt_pct(comp.get("top3_seller_share"))],
         ["亚马逊自营占比", fmt_pct(comp.get("amazon_share"))],
         ["中国卖家销量占比", fmt_pct(comp.get("china_share"))],
-        ["Top100 平均评论数", fmt_num(comp.get("avg_reviews"))],
+        [f"{_scope(r)} 平均评论数", fmt_num(comp.get("avg_reviews"))],
         ["评论 ≤300 的产品销量占比", fmt_pct(comp.get("low_review_share"))],
         ["有 A+ 的比例", fmt_pct(comp.get("a_plus_share"))],
         ["有视频的比例", fmt_pct(comp.get("video_share"))],
     ])]
-    lines += ["价格带（Top100 按价格等分五档）", "", _table(
+    lines += [f"价格带（{_scope(r)} 按价格等分五档）", "", _table(
         ["价格区间", "商品数", "销量占比", "效率", "FBA 费中位数"],
         [[f"{fmt_num(b['lo'], 2)}–{fmt_num(b['hi'], 2)}", b["count"], fmt_pct(b["share"]),
           fmt_num(b["efficiency"], 2), _money(b["median_fba"], cur)] for b in comp.get("price_bands") or []])]
@@ -149,7 +166,7 @@ def to_markdown(r: Dict[str, Any]) -> str:
         lines += [cross_source.to_markdown(cross).replace("## 多源交叉验证", "## ⑦ 交叉验证")]
 
     lines += ["## 数据声明", "",
-              f"- 数据来自 {r.get('source_label')}，金额为站点币种 {cur}；Sorftime 的类目数据基于 Top100，长尾分层为周快照。",
+              "- " + _disclosure(r, cur),
               "- 标「估算」的项目按规则推算，标「用户」的是你在画像里填的，标「实测」的是数据源原值。",
               "- 评分规则和阈值写在每一行里，可以对照复核。"]
     for w in r.get("warnings") or []:
@@ -182,7 +199,7 @@ def to_xlsx(r: Dict[str, Any]) -> bytes:
            for d in score["dims"] for p in d["parts"]]
           + [["总分", "", score["total"], "结论", score["verdict_text"], "", ""]]
           + [["红线", "", "", x["label"], x["value"], "", x["threshold"]] for x in score["red_lines"]], first=True)
-    sheet("竞品Top100", ["排名", "ASIN", "品牌", "标题", "价格", "月销", "月销售额", "评分", "评论数", "上架日期",
+    sheet(f"竞品{_scope(r)}", ["排名", "ASIN", "品牌", "标题", "价格", "月销", "月销售额", "评分", "评论数", "上架日期",
                        "FBA费", "变体数", "A+", "视频"],
           [[p["rank"], p["asin"], p["brand"], p["title"], p["price"], p["units"], p["revenue"], p["rating"],
             p["reviews"], p["online_date"], p["fba_fee"], p["variations"], "是" if p["a_plus"] else "",
@@ -200,7 +217,7 @@ def to_xlsx(r: Dict[str, Any]) -> bytes:
               + [["评分数分档", f"{fmt_num(b['lo'])}~{fmt_num(b['hi']) if b['hi'] is not None else '以上'}",
                   f"销量 {fmt_pct(b['sales_share'])}", f"商品 {fmt_pct(b['count_share'])}"] for b in ins.get("ratings") or []])
     sheet("关键词趋势", ["月份", "搜索量"], [[t["month"], t["volume"]] for t in kw.get("trend") or []])
-    sheet("类目趋势", ["月份", "Top100月销量"], [[t["month"], t["units"]] for t in (r.get("market") or {}).get("trend") or []])
+    sheet("类目趋势", ["月份", f"{_scope(r)}月销量"], [[t["month"], t["units"]] for t in (r.get("market") or {}).get("trend") or []])
     voc = r.get("voc") or {}
     sheet("买家声音", ["类型", "主题", "提及", "正面", "负面", "负面率%", "覆盖竞品", "摘要"],
           [["痛点", x["topic"], x["mention"], x["positive"], x["negative"], x["neg_rate"], x["products"], x["sample"]]
@@ -273,13 +290,13 @@ def to_html(r: Dict[str, Any]) -> str:
     new6 = mk.get("new6m") or {}
     body.append(kit.section(
         "市场体检",
-        kit.stats([("Top100 月销量", fmt_num(mk.get("top100_units"))),
-                 ("Top100 月销售额", _money(mk.get("top100_revenue"), cur)),
+        kit.stats([(f"{_scope(r)} 月销量", fmt_num(mk.get("top100_units"))),
+                 (f"{_scope(r)} 月销售额", _money(mk.get("top100_revenue"), cur)),
                  ("近 3 个月同比", fmt_pct(mk.get("category_yoy"))),
                  ("近 6 个月新品销量占比", fmt_pct(new6.get("share")), f"新品平均月销 {fmt_num(new6.get('avg_units'))}")]),
-        kit.block("Top100 月销量走势", kit.columns([(t["month"], t["units"]) for t in mk.get("trend") or []], unit=" 件"))
+        kit.block(f"{_scope(r)} 月销量走势", kit.columns([(t["month"], t["units"]) for t in mk.get("trend") or []], unit=" 件"))
         if len(mk.get("trend") or []) > 1 else "",
-        kit.kv_table([("Top100 均价", _money(mk.get("avg_price"), cur)), ("类目退货率", fmt_pct(mk.get("return_rate"))),
+        kit.kv_table([(("样本子体均价" if r.get("source") == "web:sellersprite" else "Top100 均价"), _money(mk.get("avg_price"), cur)), ("类目退货率", fmt_pct(mk.get("return_rate"))),
                     ("类目在售商品数", fmt_num(mk.get("product_total")))]),
         n="①", desc="蛋糕多大、在长还是在缩"))
 
@@ -300,11 +317,11 @@ def to_html(r: Dict[str, Any]) -> str:
         kit.two(kit.block("价格带", kit.bars(band_rows),
                       kit.para(f"主攻价格带 {fmt_num(main_band.get('lo'), 2)}–{fmt_num(main_band.get('hi'), 2)} {cur}，"
                              f"FBA 费中位数 {_money(main_band.get('median_fba'), cur)}") if main_band else "",
-                      muted="Top100 按价格等分五档；效率 = 销量占比 ÷ 商品数占比"),
+                      muted=f"{_scope(r)} 按价格等分五档。效率 = 销量占比 ÷ 商品数占比"),
               kit.block("头部品牌", kit.bars(brand_rows, max_value=max([10.0] + [float(b.get("share") or 0) for b in brands])))),
         kit.kv_table([("头部 3 品牌销量占比", fmt_pct(comp.get("top3_brand_share"))),
                     ("头部 3 卖家销量占比", fmt_pct(comp.get("top3_seller_share"))),
-                    ("Top100 平均评论数", fmt_num(comp.get("avg_reviews"))),
+                    (f"{_scope(r)} 平均评论数", fmt_num(comp.get("avg_reviews"))),
                     ("有 A+ 的比例", fmt_pct(comp.get("a_plus_share"))), ("有视频的比例", fmt_pct(comp.get("video_share")))]),
         kit.block("头部竞品", kit.table(
             ["#", "商品", "品牌", "价格", "月销", "评分", "评论", "FBA 费", "上架"],
@@ -410,7 +427,7 @@ def to_html(r: Dict[str, Any]) -> str:
         body.append(cross_source.to_html(r["cross"], title="交叉验证", n="⑦"))
 
     body.append(kit.section("数据声明", kit.bullets(
-        [f"数据来自 {r.get('source_label')}，金额为站点币种 {cur}；类目数据基于 Top100，长尾分层是每周快照。本次约扣 {r.get('spent', 0)} 点。",
+        [_disclosure(r, cur) + _usage(r) + "。",
          "「实测」是数据源原值，「估算」按写明的规则推算，「用户」是你在画像里填的。评分规则写在每一行。"]
         + [f"取数提示：{w}" for w in r.get("warnings") or []])))
 
@@ -424,5 +441,5 @@ def to_html(r: Dict[str, Any]) -> str:
         verdict=verdict, verdict_text=vt,
         score=score.get("total") if score.get("total") is not None else "—",
         score_tone=_score_tone(score.get("total")),
-        meta=f"数据源 {r.get('source_label')} · 生成于 {kit.fmt_time(r.get('generated_at'))} · 本次约扣 {r.get('spent', 0)} 点",
+        meta=f"数据源 {r.get('source_label')} · 生成于 {kit.fmt_time(r.get('generated_at'))} · {_usage(r)}",
     )

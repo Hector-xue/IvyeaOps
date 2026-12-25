@@ -225,6 +225,8 @@ def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any],
             shown = bid_shown(r, g)
             note = ("按可承受线出价，低于推荐出价，位置会靠后" if r.get("over_cap") and r.get("cap")
                     else "" if shown is not None else "数据源没给出价：用后台建议竞价起步")
+            if shown is None and r.get("bid") is not None and r.get("bid_rule") == "缺转化率":
+                note = f"参考 PPC {C.money(r['bid'], cur)}。缺少点击转化率，无法按目标 ACOS 核算，请手动定价。"
             bulk.append([_campaign(kw, zh), zh, match, r["keyword"], C.c_amt(shown, cur),
                          D.cell(note, tone="warn" if r.get("over_cap") else "muted")])
     for t in plan["asin_targets"]:

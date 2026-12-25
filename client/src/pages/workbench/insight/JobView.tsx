@@ -94,13 +94,13 @@ export default function JobView({ id, onBack, onUpdate, askPrompt }: {
         <div className="sel-head-main">
           {onBack && <button type="button" className="sel-back" onClick={onBack} aria-label="收起报告" title="收起报告，回到列表"><Icon name="chev-up" size={16} /></button>}
           <div className="sel-head-titles">
-            <div className="sel-head-kicker">{job.kind_label} · 预计约 {job.estimate} {job.unit || "点"}{job.spent ? ` · 已扣 ${job.spent} ${job.unit || "点"}` : ""}</div>
+            <div className="sel-head-kicker">{job.kind_label} · {job.unit==="次网页读取"?<>本机数据仓 · 已读网页 {job.spent||0} 次</>:<>预计约 {job.estimate} {job.unit || "点"}{job.spent ? ` · 已扣 ${job.spent} ${job.unit || "点"}` : ""}</>}</div>
             <h2>{job.title}</h2>
           </div>
           {running && <Button kind="ghost" icon="stop" onClick={stop} disabled={stopping}>停止</Button>}
         </div>
         {job.status === "failed" && <Notice tone="bad">{job.error || "失败了"}</Notice>}
-        {job.status === "cancelled" && <Notice>已停止。已经发出的调用照常扣点，之后的没再发。</Notice>}
+        {job.status === "cancelled" && <Notice>{job.unit==="次网页读取"?"已停止生成，已完成的网页读取保留在本机。":"已停止。已经发出的调用照常扣点，之后的没再发。"}</Notice>}
         <StepList job={job} />
         {running && <div className="sel-muted">后台在跑（已 {fmtElapsed(elapsed)}），可以切走，跑完会留在历史里。</div>}
       </section>

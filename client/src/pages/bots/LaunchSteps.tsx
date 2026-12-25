@@ -1,8 +1,9 @@
+import FieldSelect from "../../components/ds/FieldSelect";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowUpRight, FileText } from "lucide-react";
 import type { Campaign, Recap, StepAction, Workflow } from "../../api/digital";
-import { insightDownloadUrl } from "../../api/insight";
+import { currencyOf } from "../../lib/marketplaces";
 import { stateName } from "../workbench/commerce/OrderReview";
 
 type Props = { id:string; flow:Workflow; act:(body:StepAction)=>Promise<void>; busy:boolean };
@@ -61,12 +62,14 @@ function Definition({flow:w,act}:Props) {
       <p>{s.why || "详见原报告"}</p>
       {!!s.evidence?.length && <small>{s.evidence.join("、")}</small>}
     </details>)}</div>
-    {!!d.price?.target && <p>报告建议售价 · {fmt(d.price.target)}</p>}
+    {!!d.price?.target && <p>报告建议售价 · {currencyOf(w.site)} {fmt(d.price.target)}</p>}
     {!!d.risks?.length && <p className="cmx-sub">需要验证 · {d.risks.join("、")}</p>}
     {!!d.inferences?.length && <details><summary>尚未证实的推断</summary><ul>{d.inferences.map((x,i)=><li key={i}>{x}</li>)}</ul></details>}
-    <label>决定采用的规格、材料与功能<textarea className="bw-staff-choice" rows={5} value={choice} maxLength={3000}
+    <label>准备采用的规格、材料与功能
+      <small>已填入报告建议。按实物调整后再确认，下一步是打样、备货和上传实拍。</small>
+      <textarea className="bw-staff-choice" rows={5} value={choice} maxLength={3000}
       onChange={e=>{setChoice(e.target.value);setOk(false);}}/></label>
-    <small>只把上面确认的规格写入项目。{w.reference} 是报告样本，不能用作自己的商品编号。</small>
+    <small>只有确认的规格会写入项目。样本 {w.reference} 仅供参考。</small>
     <label className="cmx-checkbox"><input className="bw-staff-confirm" type="checkbox" checked={ok} onChange={e=>setOk(e.target.checked)}/>
       我决定做这款商品，并已核对采用的规格</label>
     <div><button className="dsx-btn primary bw-staff-sign" disabled={!ok || !choice.trim()}
@@ -79,14 +82,15 @@ function Supply({act}:Props) {
   const [generate,setGenerate]=useState(true);
   const [images,setImages]=useState(6);
   return <>
-    <label>备货完成后的制作方式<select className="bw-staff-mode" value={generate?"generate":"existing"}
-      onChange={e=>{setGenerate(e.target.value==="generate"); setOk(false);}}>
-      <option value="generate">自动补齐文案、策划和套图</option>
-      <option value="existing">复用现有内容或自行制作</option>
-    </select></label>
+    <label>备货完成后，图文怎么做？<FieldSelect className="bw-staff-mode" title="图文制作方式"
+      value={generate?"generate":"existing"} onChange={v=>{setGenerate(v==="generate"); setOk(false);}}
+      options={[
+        {value:"generate",label:"自动补齐文案、策划和套图",sub:"根据项目内的实拍制作，可能收费"},
+        {value:"existing",label:"使用已有图文或自行制作",sub:"只检查项目里的材料"},
+      ]}/></label>
     {generate && <>
-      <label>计划套图数量<select value={images} onChange={e=>{setImages(+e.target.value);setOk(false);}}>
-        {[5,6,7,8].map(n=><option value={n} key={n}>{n} 张</option>)}</select></label>
+      <label>计划套图数量<FieldSelect title="计划套图数量" className="bw-staff-images" value={String(images)}
+        onChange={v=>{setImages(+v);setOk(false);}} options={[5,6,7,8].map(n=>({value:String(n),label:n+" 张"}))}/></label>
       <small>使用项目内实拍。模型调用、出图和质检可能收费，单图检查未通过可能触发重绘。不会自动发布。</small>
     </>}
     <label className="cmx-checkbox"><input type="checkbox" className="bw-staff-confirm" checked={ok} onChange={e=>setOk(e.target.checked)}/>
@@ -123,7 +127,7 @@ export function Links({flow:w,id}:{flow:Workflow;id:string}) {
   const pid=w.project || "";
   const rules=["activate","day14","day30","done"].includes(w.phase);
   return <div className="cmx-row bw-staff-links">
-    {w.report_id && w.definition && <a className="cmx-link" href={insightDownloadUrl(w.report_id,"html")}><FileText size={15}/>选品报告</a>}
+    {w.report_id && (w.definition || w.phase==="selection") && <Link className="cmx-link" to={link("/tools",{specReport:w.report_id})} target="_blank" rel="noopener"><FileText size={15}/>{w.definition?"查看产品定义报告":"查看分析进度"}</Link>}
     {pid && <Link className="cmx-link bw-staff-project" to={link("/listing",{project:pid,flow:id})}>
       <ArrowUpRight size={15}/>{w.phase==="supply"?"上传产品实拍":"Listing 项目"}</Link>}
     {pid && (p || w.phase==="publish") && <Link className="cmx-link bw-staff-publish" to={link("/listing",{project:pid,step:"publish",flow:id})}>

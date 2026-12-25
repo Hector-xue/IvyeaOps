@@ -8,10 +8,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Notice, Segmented } from "../../../components/ds";
 import Icon from "../../../components/Icon";
 import SheetSelect from "../../../components/SheetSelect";
-import { marketplaceOptions } from "../../../lib/marketplaces";
+import { ANALYSIS_SITES as SITES, marketplaceOptions } from "../../../lib/marketplaces";
 import {
   insightDelete, insightError, insightEstimate, insightJobs, insightStart, type InsightJob, type InsightJobMeta,
 } from "../../../api/insight";
+import { getDataSource, setDataSource } from "../../../lib/dataSource";
 import JobView from "./JobView";
 import { AgentPicker, SourcePicker, useInsightKind, useInsightOptions } from "../../../components/insight/AnalysisPickers";
 import { HistoryList, type HistoryRow } from "../../../components/ReportHistory";
@@ -19,7 +20,6 @@ import { jobStatus } from "../../../lib/reportHistory";
 
 export type DeepKind = "deep_keyword" | "deep_competitor" | "deep_traffic" | "deep_reviews" | "deep_listing" | "deep_spec";
 
-const SITES = ["US", "UK", "DE", "FR", "IT", "ES", "CA", "MX", "JP", "AU", "IN", "AE"];
 const ASIN_RE = /^[A-Z0-9]{10}$/;
 const MAX_ASINS = 5;
 
@@ -65,7 +65,7 @@ export function asinList(text: string): string[] {
 export default function DeepTool({ kind, onOpen, preset }: {
   kind: DeepKind; onOpen?: (open: boolean) => void;
   /** 别处跳过来时预填（目前只有产品定义 / 类目模式用 query） */
-  preset?: { query: string; site?: string };
+  preset?: { query: string; site?: string; report?: string };
 }) {
   const [site, setSite] = useState("US");
   const [keyword, setKeyword] = useState("");
@@ -78,7 +78,12 @@ export default function DeepTool({ kind, onOpen, preset }: {
   const [error, setError] = useState("");
   const [jobId, setJobId] = useState<string | null>(null);
   const [recent, setRecent] = useState<InsightJobMeta[] | null>(null);
-  const [source, setSource] = useState("sorftime");
+  const [source, setSource] = useState<string>(() => getDataSource() === "web:sellersprite" ? "web:sellersprite" : "sorftime");
+  const local = source === "web:sellersprite";
+  function changeSource(value:string) {
+    setSource(value);
+    if (value === "web:sellersprite" || value === "sorftime") setDataSource(value);
+  }
   const [agent, setAgent] = useState("");                // "" = 跟随全局智能体
   const [reviewMode, setReviewMode] = useState<ReviewMode>("single");
   const [catQuery, setCatQuery] = useState("");
@@ -98,6 +103,7 @@ export default function DeepTool({ kind, onOpen, preset }: {
   useEffect(() => { onOpen?.(!!jobId); }, [jobId, onOpen]);
   useEffect(() => {
     if (!preset) return;
+    if (preset.report) { setJobId(preset.report); return; }
     setCatQuery(preset.query);
     if (preset.site && SITES.includes(preset.site.toUpperCase())) setSite(preset.site.toUpperCase());
     setJobId(null);                       // 正开着一份旧报告也收起，回到表单
@@ -120,6 +126,7 @@ export default function DeepTool({ kind, onOpen, preset }: {
 
   // 参数够了才能开始；不够时说清差什么
   const missing = (() => {
+    if (local && !sources?.find(s => s.id === source)?.ready) return sources?.find(s => s.id === source)?.note || "该分析暂无本机网页数据，未切换到付费接口";
     if (kind === "deep_keyword") {
       if (!keyword.trim()) return "填一个关键词";
       if (asin.trim() && !ASIN_RE.test(asin.trim().toUpperCase())) return "ASIN 应为 10 位字母数字";
@@ -168,7 +175,7 @@ export default function DeepTool({ kind, onOpen, preset }: {
     insightJobs({ kind: [kind] }).then((list) => {
       setRecent(list);
       const live = list.find((j) => j.status === "queued" || j.status === "running");
-      if (live) setJobId(live.id);
+      if (live) setJobId(current => current || live.id);
     }).catch(() => setRecent([]));
   }, [kind]);
 
@@ -301,7 +308,7 @@ export default function DeepTool({ kind, onOpen, preset }: {
           </div>
         )}
         <div className="ins-go">
-          <SourcePicker opts={opts} list={sources} value={source} onChange={setSource} />
+          <SourcePicker opts={opts} list={sources} value={source} onChange={changeSource} />
           <AgentPicker opts={opts} value={agent} onChange={setAgent} />
           <Button kind="primary" icon="search" onClick={start} disabled={!!missing || starting}>{starting ? "提交中…" : "开始分析"}</Button>
           <span className="sel-muted">{missing || (estimate != null ? `预计约 ${estimate} ${unit}（${sourceLabel}）` : "")}</span>

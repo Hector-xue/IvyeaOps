@@ -19,6 +19,7 @@ export type SendDeps = {
   composer: ComposerValue;
   setComposer: React.Dispatch<React.SetStateAction<ComposerValue>>;
   modelPick: string;
+  reasoningEffort: string;
   modelSwitchable: boolean;
   agentTakesAttachments: boolean;
   images: string[];
@@ -37,7 +38,7 @@ export type SendDeps = {
 };
 
 export function useSendTurn(d: SendDeps) {
-  const { session, live, notify, composer, setComposer, modelPick, modelSwitchable, agentTakesAttachments,
+  const { session, live, notify, composer, setComposer, modelPick, modelSwitchable, reasoningEffort, agentTakesAttachments,
           images, setImages, docs, setDocs, picked, setPicked, loadFollowUps, setFollowUps,
           cancelledRef, onNewSessionId } = d;
   const { sessionId, setSessionId, busy, setBusy, setTurns, patchTurn, setUsage, abortRef } = session;
@@ -128,6 +129,7 @@ export function useSendTurn(d: SendDeps) {
           // 本轮主脑。老 agent 不认识这个字段会直接忽略，且没选模型时 ops 后端
           // 会整个剔除它 —— 两个方向都安全。
           model: modelSwitchable && modelPick ? modelPick : undefined,
+          reasoning_effort: reasoningEffort || undefined,
           plan_mode,
           approval,
           // 目标模式：达成之前不收尾。只在打开时下发 —— 关着的时候整个字段消失，
@@ -216,7 +218,7 @@ export function useSendTurn(d: SendDeps) {
     cancelledRef.current = false;
     // images / docs / picked / modelPick 都必须在依赖里：send 里读了它们。漏掉的话这个回调会
     // 闭包住旧值 —— 贴完图不打字直接发，图就丢了；换了模型不打字直接发，还用旧模型。
-  }, [composer, busy, sessionId, images, docs, picked, modelPick, modelSwitchable, agentTakesAttachments,
+  }, [composer, busy, sessionId, images, docs, picked, modelPick, modelSwitchable, reasoningEffort, agentTakesAttachments,
       patchTurn, notify, loadFollowUps, setFollowUps, makeTurnStream, followLive, setComposer, setImages, setDocs, setPicked,
       setTurns, setBusy, setSessionId, setUsage, abortRef, cancelledRef, onNewSessionId]);
 

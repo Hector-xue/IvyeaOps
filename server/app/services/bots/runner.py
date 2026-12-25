@@ -14,12 +14,13 @@ import asyncio
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
-from app.services.agent_backends import limits, registry, steps
+from app.services.agent_backends import limits, registry, steps, tuning
 from app.services.agent_backends.protocol import AgentError, ChatRequest, TaskRequest, TextRequest
 from app.services.bots import personas
 
 #: 程序 Bot 的档位：只读 + 生成类（R0/R1），R2/R3 拒绝 —— 无人值守不做改动
 PROGRAM_MODE = "none"
+BOT_CHOICES = tuning.BOT_CHOICES
 PROGRAM_TIMEOUT = 1800.0
 TASK_TIMEOUT = 1800.0
 TEXT_TIMEOUT = 300.0
@@ -54,12 +55,41 @@ def _engine(bot_id: str, system: str) -> tuple[Any, str]:
     return backend, (personas.system_for(p, system) if p else system)
 
 
-async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_TIMEOUT) -> str:
+async def _route(backend: Any, bot_id: str, mission: Optional[dict], card: Optional[dict],
+                 stage: str) -> dict[str, str]:
+    """每次真正派发时根据实际引擎选档。重试、改派、赛跑都重新计算，旧工作单不变。"""
+    from . import state
+    m, c = mission or {}, card or {}
+    pref = c.get("reasoning_effort") or m.get("reasoning_effort")
+    if not pref:
+        return {}
+    goal = f"{c.get('title', '')} {c.get('goal', '')}" if c else str(m.get("goal") or "")
+    override = c.get("prompt_override") or {}
+    if stage == "执行" and override.get("text") and override.get("attempt") == c.get("attempts"):
+        goal = str(override["text"])
+    choice = await asyncio.to_thread(
+        tuning.resolve, backend, pref, goal, bot=True, task=stage == "执行",
+        write=bool(c.get("write") or (not c and m.get("workspace"))),
+        retry=int(c.get("attempts") or 0) > 1, checks=len(c.get("accept") or []),
+        dependencies=len(c.get("deps") or []) if c else len(m.get("cards") or []),
+        material=bool(m.get("attachments") or stage != "执行"))
+    effort = choice["reasoning_effort"] or "默认"
+    if m.get("id"):
+        state.event(m["id"], "note", f"{stage} · {backend.label} · {choice['display_model']} · "
+                    f"推理 {effort}（{choice['reason']}）", card=c.get("id", ""), bot=bot_id)
+    return {"reasoning_effort": choice["reasoning_effort"], "model": choice["model"]}
+
+
+async def generate(bot_id: str, system: str, prompt: str, timeout: float = TEXT_TIMEOUT, *,
+                   mission: Optional[dict] = None, card: Optional[dict] = None, stage: str = "") -> str:
     """让一家智能体（或分身）写一段字。失败抛 AgentError（str 是给人看的原因）。"""
     backend, system = _engine(bot_id, system)
 
+    opts = await _route(backend, bot_id, mission, card, stage)
+
     async def go() -> str:
-        parts = [c async for c in backend.generate(TextRequest(prompt=prompt, system=system, retrieval=False, timeout=timeout))]
+        req = TextRequest(prompt=prompt, system=system, retrieval=False, timeout=timeout, **opts)
+        parts = [c async for c in backend.generate(req)]
         return "".join(parts).strip()
     try:
         text = await asyncio.wait_for(go(), timeout + 30)
@@ -83,7 +113,7 @@ def live_caps(bot_id: str) -> dict[str, bool]:
 
 def all_live_caps() -> dict[str, dict[str, bool]]:
     """本机每一家智能体和每个分身的 live_caps（纯读 capabilities，不探测、不起进程）。"""
-    return {bid: live_caps(bid) for bid in [*registry.ids(), *(p["id"] for p in personas.all_personas())]}
+    return {bid: live_caps(bid) for bid in [*registry.ids(), *(p["id"] for p in personas.available())]}
 
 
 async def _chat_once(backend: Any, req: ChatRequest, on_progress: Optional[Callable[[str, str], None]]) -> RunOutcome:
@@ -132,18 +162,20 @@ async def _chat_with_limits(backend: Any, req: ChatRequest,
 async def run_agent(bot_id: str, system: str, prompt: str, *, cwd: str, write: bool,
                     on_progress: Optional[Callable[[str, str], None]] = None,
                     ask: Optional[Callable[[dict], Any]] = None, approve_writes: bool = False,
-                    inbox: Any = None, goal_mode: bool = True) -> RunOutcome:
+                    inbox: Any = None, goal_mode: bool = True,
+                    mission: Optional[dict] = None, card: Optional[dict] = None) -> RunOutcome:
     """让一家智能体带工具干一张卡的活。撞额度时先自己换号；换不了照旧抛 AgentError(kind=limit)。
 
     ``inbox`` / ``approve_writes``：调用方先用 :func:`live_caps` 看过这一家支持才给；给了就走 chat()。
     """
     backend, system = _engine(bot_id, system)
+    opts = await _route(backend, bot_id, mission, card, "执行")
     if (inbox is not None or approve_writes) and hasattr(backend, "chat"):
         req_c = ChatRequest(message=prompt, system=system, cwd=cwd, write=write, timeout=TASK_TIMEOUT,
-                            ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox, goal_mode=goal_mode)
+                            ask=ask, approve_writes=bool(approve_writes and write), inbox=inbox, goal_mode=goal_mode, **opts)
         return replace(await _chat_with_limits(backend, req_c, on_progress), engine=backend.id)
     req = TaskRequest(prompt=prompt, system=system, max_steps=TASK_MAX_STEPS, cwd=cwd, write=write,
-                      timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress, goal_mode=goal_mode)
+                      timeout=TASK_TIMEOUT, retrieval=True, on_progress=on_progress, goal_mode=goal_mode, **opts)
     res = await limits.run_task(backend, req)
     return RunOutcome(text=res.text or "", cost_usd=float(res.cost_usd or 0), cost_cny=float(res.cost_cny or 0), engine=backend.id)
 

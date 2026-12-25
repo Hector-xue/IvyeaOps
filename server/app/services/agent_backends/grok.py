@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from . import catalog, limits, locate, media, ops_port, steps
+from . import catalog, limits, locate, media, ops_port, steps, tuning
 from .cli_stream import CliRun, build_env, check, run_sync
 from .protocol import (
     AgentError,
@@ -217,6 +217,10 @@ class GrokBackend:
     id = AGENT_ID
     label = catalog.label(AGENT_ID)
 
+    def tuning(self, selected: str = "", *, task: bool = False) -> tuning.Options:
+        return tuning.Options(tuning.cli_levels(self.id, "--reasoning-effort", tuning.BASIC),
+                              _model() or own_default_model())
+
     def capabilities(self) -> Capabilities:
         return _CAPS
 
@@ -294,7 +298,8 @@ class GrokBackend:
         rules = "\n".join(x for x in (_TEXT_RULES, req.system) if x)
         with tempfile.TemporaryDirectory(prefix="ivyea-grok-") as cwd:
             ev = await self._run(prompt, cwd=cwd, timeout=req.timeout, rules=rules, rerun_ok=True,
-                                 extra=["--sandbox", "enabled", "--disable-web-search", "--no-subagents"])
+                                 extra=["--sandbox", "enabled", "--disable-web-search", "--no-subagents",
+                                        *tuning.effort_args(req, "--reasoning-effort")])
         text = ev.answer()
         if text:
             yield text
@@ -326,7 +331,8 @@ class GrokBackend:
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
             # 无人值守：一问权限就卡死，全部放行；只读任务另加沙箱限制文件和命令
-            extra = ["--always-approve", "--max-turns", str(max(1, req.max_steps))]
+            extra = ["--always-approve", "--max-turns", str(max(1, req.max_steps)),
+                     *tuning.effort_args(req, "--reasoning-effort")]
             if not req.write:
                 extra += ["--sandbox", "enabled"]
             ev = await self._run(req.prompt, cwd=cwd, timeout=req.timeout, extra=extra,

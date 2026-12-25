@@ -251,4 +251,4 @@ async def oauth_callback(user: str, state: str = "", code: str = "", error: str 
         await _oauth.finish(state, code, user=user)
     except _oauth.OAuthError as exc:
         return False, str(exc)
-    return True, "已经连上了。这个窗口会自动关闭，回到数据源页面点「自动配置」即可。"
+    return True, "授权成功，窗口将自动关闭。"

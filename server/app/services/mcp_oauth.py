@@ -297,6 +297,7 @@ def _store(key: str, body: Dict[str, Any], meta: Dict[str, Any], old: Optional[D
            "token_type": body.get("token_type") or "Bearer",
            "scope": body.get("scope") or (old or {}).get("scope") or "",
            "expires_at": time.time() + float(exp) if exp else 0.0,
+           "grant": (old.get("grant") or "v1") if old else _rand.token_hex(12),
            "updated_at": time.time()}
     with _lock:
         data = _load()
@@ -323,6 +324,18 @@ async def finish(state: str, code: str, user: str = "") -> Dict[str, Any]:
                        "token_endpoint": pend["token_endpoint"], "resource": pend["resource"],
                        "issuer": pend["issuer"], "revocation_endpoint": pend.get("revocation_endpoint", "")})
     return {"ok": True, "url": pend["url"]}
+
+
+def grant_revision(url: str) -> str:
+    """区分换号和后台续期。旧授权沿用原有数据仓版本。"""
+    with _lock:
+        rec = _load()["tokens"].get(resource_key(url))
+    if not rec or not rec.get("access_token"):
+        return ""
+    exp = float(rec.get("expires_at") or 0)
+    if exp and exp < time.time() and not rec.get("refresh_token"):
+        return ""
+    return rec.get("grant") or "v1"
 
 
 def status(url: str) -> Dict[str, Any]:

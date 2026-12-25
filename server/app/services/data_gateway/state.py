@@ -14,7 +14,24 @@ CREATE TABLE IF NOT EXISTS dispatch(
  id TEXT PRIMARY KEY, source TEXT, node TEXT, started REAL, task TEXT, status TEXT, ended REAL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS monthly ON dispatch(source,started);
 CREATE TABLE IF NOT EXISTS workbench(source TEXT PRIMARY KEY, rev TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS browser_grants(source TEXT PRIMARY KEY, rev TEXT NOT NULL, session TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS shop_bridge(id INTEGER PRIMARY KEY, endpoint TEXT, token TEXT, rev TEXT);
+CREATE TABLE IF NOT EXISTS web_refresh(
+ scope TEXT, site TEXT, source TEXT, rev TEXT, enabled INTEGER DEFAULT 0, clock TEXT, zone TEXT,
+ due REAL DEFAULT 0, status TEXT DEFAULT 'idle', run TEXT DEFAULT '', updated REAL DEFAULT 0,
+ total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, failed INTEGER DEFAULT 0, detail TEXT DEFAULT '',
+ PRIMARY KEY(scope,site));
+CREATE TABLE IF NOT EXISTS web_bi_days(
+ rev TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(rev,day));
+CREATE TABLE IF NOT EXISTS web_ad_reviews(
+ rev TEXT, report TEXT, fingerprint TEXT, goal REAL, results TEXT, created REAL,
+ PRIMARY KEY(rev,report,fingerprint,goal));
+CREATE TABLE IF NOT EXISTS web_ad_tasks(
+ id TEXT PRIMARY KEY, rev TEXT NOT NULL, signature TEXT NOT NULL, report TEXT, fingerprint TEXT,
+ candidate TEXT NOT NULL, created REAL, updated REAL, actor TEXT, status TEXT, note TEXT DEFAULT '', native TEXT DEFAULT '',
+ UNIQUE(rev,signature));
+CREATE TABLE IF NOT EXISTS web_market(
+ site TEXT PRIMARY KEY, rev TEXT, query TEXT, node TEXT DEFAULT '', fetched REAL DEFAULT 0);
 """
 
 
@@ -28,8 +45,8 @@ def db(write=False):
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
-        if c.execute("PRAGMA user_version").fetchone()[0] < 2:
-            c.executescript(_SCHEMA + "PRAGMA user_version=2;")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 7:
+            c.executescript(_SCHEMA + "PRAGMA user_version=7;")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c

@@ -263,3 +263,35 @@ def test_over_cap_words_get_the_affordable_line_in_bulk_sheet():
     row0 = next(b for b in bulk["blocks"] if b.get("t") == "table")["rows"][0]
     assert "0.60" in str(row0[4]) and "可承受线" in str(row0[5])
     assert facts["推荐出价超过可承受线的词数"] == 1
+
+
+@pytest.mark.usefixtures("offline")
+@pytest.mark.parametrize("target", [None, 25])
+def test_warehouse_keyword_report_imports_its_actual_bulk_sheet(monkeypatch, target):
+    from app.services.data_gateway import member, operation_orders, sprite_terms
+    from app.services.insight.keyword_source_warehouse import WarehouseSource
+
+    async def local_terms(grant, query, site, **kwargs):
+        assert grant["rev"] == "local" and site == "US"
+        rows = [sprite_terms.normalize({"term": term, "volume": "10,000", "PPC竞价精准": "$0.64"})
+                for term in dict.fromkeys([query, "yoga mat", "pink yoga mat", "yoga mat for gym"])]
+        return {"rows": rows, "complete": True, "total": len(rows), "cached": True, "fetched": 1234}
+
+    monkeypatch.setattr(WarehouseSource, "ready", lambda self: (True, ""))
+    monkeypatch.setattr(member, "permission", lambda _: {"rev": "local"})
+    monkeypatch.setattr(sprite_terms, "get", local_terms)
+    job = _run({"source": member.SPRITE, "mode": "keyword", "query": "yoga mat",
+                "site": "US", "price": 29.99, "target_acos": target})
+    assert job["status"] == "done", job.get("error")
+    plan = operation_orders.strategy(job["id"])
+    assert not FakeSession.log and not job["spent"]
+    assert plan["site"] == "US" and plan["campaigns"] and not plan["asin"]
+    targets = [t for p in plan["campaigns"] for t in p["targets"]]
+    assert len(targets) == job["result"]["facts"]["入选词数"]
+    main = next(t for t in targets if t["word"] == "yoga mat")
+    if target:
+        assert main["bid"] is None
+        bulk = next(s for s in job["result"]["doc"]["sections"] if s["key"] == "bulk")
+        assert "参考 PPC" in str(bulk) and "0.64" in str(bulk)
+    else:
+        assert main["bid"] == 0.64

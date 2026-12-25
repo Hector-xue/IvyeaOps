@@ -15,7 +15,7 @@ import zlib
 from typing import Any, Optional
 
 from app.core.errors import ServiceError
-from app.services.agent_backends import registry, vision_router
+from app.services.agent_backends import registry, tuning, vision_router
 from app.services.agent_backends.protocol import AgentError, Detection, TextRequest, VisionRequest
 
 logger = logging.getLogger("ivyea.services.global_agent")
@@ -54,15 +54,13 @@ def model_display(det: Detection) -> str:
     return f"{det.label} · {model}" if model else det.label
 
 
-def console_brief(session_id: str = "") -> dict[str, Any]:
+def console_brief(session_id: str = "", model: str = "") -> dict[str, Any]:
     """任务台模型位：这条会话（没给 = 新开的任务）由谁跑、显示成什么、能不能逐轮选模型。
 
     会话在哪家就由哪家接着聊（见 console_bridge.turns.handles）：外部会话看它记下的那家，原生会话看
     说任务台原生协议的那家，新开的看全局智能体。
 
-    ``per_turn_model`` 只在那一家自己就说任务台原生协议（``native_console``）时为 True —— 外部会话桥
-    不认逐轮的模型，那时候摆一个选择器就是点了没用的开关。为 True 时具体模型列表和版本门槛由那一家的
-    状态接口给（前端照旧读）。普通用户也能读（不含路径、账号）。
+    per_turn_model 沿用原生主脑选择器语义。外部引擎可选的模型和推理档位由 tuning 给出。
     """
     from app.services.console_bridge import store
     agent_id = registry.current_id()
@@ -71,8 +69,10 @@ def console_brief(session_id: str = "") -> dict[str, Any]:
     elif session_id:
         agent_id = next((i for i in registry.ids() if registry.get(i).capabilities().native_console), agent_id)
     det = registry.detect(agent_id)
-    caps = registry.get(agent_id).capabilities()
-    return {"agent": agent_id, "label": det.label, "chip": model_chip(det), "display": model_display(det),
+    backend = registry.get(agent_id)
+    caps = backend.capabilities()
+    opts = tuning.options(backend, model if caps.native_console else "")
+    return {"agent": agent_id, "label": det.label, "tuning": opts.public(), "chip": model_chip(det), "display": model_display(det),
             "per_turn_model": bool(caps.native_console), "ready": det.ready}
 
 

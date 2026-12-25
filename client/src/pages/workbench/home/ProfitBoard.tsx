@@ -1,5 +1,6 @@
+import { StoreRefresh, useStoreReads } from "./storeData";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchProfit, type ProfitResult } from "../../../api/insights";
+import { type ProfitResult } from "../../../api/insights";
 import { errText } from "../../../lib/errText";
 import { FailedStores, StaleBanner, fmtMoney, fmtPct } from "../../../components/insights/ui";
 import { Button, Card, EmptyState, Notice, Pill, ProductCell, Segmented, Skeleton } from "../../../components/ds";
@@ -22,6 +23,7 @@ const eats = (tacos: number | null | undefined, margin: number | null | undefine
 const EATS_TIP = "广告花费占比高于毛利率：广告在吃利润";
 
 export default function ProfitBoard() {
+  const {reads, warehouse} = useStoreReads();
   const [days, setDays] = useState<Days>(() => (localStorage.getItem("ivyea-ops.profit.days") as Days) || "7");
   const [data, setData] = useState<ProfitResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,17 +37,19 @@ export default function ProfitBoard() {
     setLoading(true);
     setErr("");
     try {
-      const d = await fetchProfit({ days: Number(days), force });
+      const d = await reads.fetchProfit({ days: Number(days), force });
       if (my === seq.current) setData(d);
     } catch (e) {
+      if (my === seq.current && warehouse) setData(null);
       if (my === seq.current) setErr(errText(e, "读取利润失败"));
     } finally {
       if (my === seq.current) setLoading(false);
     }
-  }, [days]);
+  }, [reads, days]);
 
   useEffect(() => { localStorage.setItem("ivyea-ops.profit.days", days); void load(false); }, [days, load]);
 
+  const [limit, setLimit] = useState(100);
   const rows = useMemo(() => (data?.rows || []).filter((r) =>
     (filter === "all" || (r.profit ?? 0) < 0) && (!store || String(r.sid) === store)), [data, filter, store]);
   const stores = (data?.stores || []).filter((x) => !x.error);
@@ -57,18 +61,19 @@ export default function ProfitBoard() {
     <div className="dsx-stack">
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
-          <Segmented<Days> value={days} onChange={setDays} options={[
+          {!warehouse && <Segmented<Days> value={days} onChange={setDays} options={[
             { value: "1", label: "昨天" }, { value: "3", label: "近 3 天" }, { value: "7", label: "近 7 天" },
-          ]} />
+          ]} />}
           {data?.window && <span className="ads-asof">{data.window}</span>}
         </div>
         <div className="dsx-toolbar-end">
-          <Button icon="regenerate" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</Button>
+          <StoreRefresh><Button icon="regenerate" onClick={() => void load(true)} disabled={loading}>{loading ? "读取中…" : "刷新"}</Button></StoreRefresh>
         </div>
       </div>
 
       <StaleBanner reason={data?.stale || ""} syncedAt={oldest} fixLink="/store?panel=config" />
       {err && <Notice tone="bad">{err}</Notice>}
+      {!!data?.without_asin && <Notice tone="neutral">{data.without_asin} 条记录缺少 ASIN，未计入店铺和 ASIN 汇总，可在 MSKU 结算明细中查看。</Notice>}
 
       {loading && !data ? <Card><Skeleton rows={4} height={20} /></Card> : data && (
         <>
@@ -87,9 +92,9 @@ export default function ProfitBoard() {
                       {(x.losing || 0) > 0 && <Pill tone="bad">{x.losing} 个亏钱</Pill>}
                     </span>
                     <span className="pf-store-cap">毛利</span>
-                    <span className={"pf-store-v dsx-num" + ((x.profit ?? 0) < 0 ? " neg" : "")}>{fmtMoney(x.profit as number, x.currency)}</span>
+                    <span className={"pf-store-v dsx-num" + ((x.profit ?? 0) < 0 ? " neg" : "")}>{fmtMoney(x.profit, x.currency)}</span>
                     <span className="pf-store-sub">
-                      <span>销售 <b className="dsx-num">{fmtMoney(x.sales as number, x.currency)}</b></span>
+                      <span>销售 <b className="dsx-num">{fmtMoney(x.sales, x.currency)}</b></span>
                       <span>毛利率 <b className="dsx-num">{fmtPct(x.margin)}</b></span>
                       <span>TACoS <b className={"dsx-num" + (eats(x.tacos, x.margin) ? " pf-warn" : "")} title={eats(x.tacos, x.margin) ? EATS_TIP : undefined}>{fmtPct(x.tacos)}</b></span>
                     </span>
@@ -112,7 +117,7 @@ export default function ProfitBoard() {
                 }>
             {rows.length === 0 ? (
               data.summary.asins === 0
-                ? <EmptyState icon="wallet" title="这段时间领星没有返回利润数据" desc="利润报表要在领星里配好商品成本才有数。" />
+                ? <EmptyState icon="wallet" title={warehouse?"暂无带 ASIN 的结算记录":"这段时间领星没有返回利润数据"} desc={warehouse?"可展开结算明细核对 MSKU 和报表日期。":"利润报表要在领星里配好商品成本才有数。"} />
                 : <EmptyState compact icon="step-ok" title={filter === "losing" ? "没有亏钱的 ASIN" : "没有符合条件的 ASIN"} />
             ) : (
               <div className="dsx-table-wrap">
@@ -126,10 +131,10 @@ export default function ProfitBoard() {
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.slice(0, 500).map((r) => (
+                    {rows.slice(0, limit).map((r) => (
                       <tr key={`${r.sid}:${r.asin}`}>
                         <td><ProductCell title={r.asin} to={`/asin/${encodeURIComponent(r.asin)}`} size={32} /></td>
-                        <td className="muted">{r.store}</td>
+                        <td className="muted pf-location">{r.store}</td>
                         <td className="num">{fmtMoney(r.sales, r.currency)}</td>
                         <td className="num">{fmtMoney(r.ads_cost, r.currency)}</td>
                         <td className={"num" + ((r.profit ?? 0) < 0 ? " neg" : "")}><b>{fmtMoney(r.profit, r.currency)}</b></td>
@@ -139,7 +144,7 @@ export default function ProfitBoard() {
                     ))}
                   </tbody>
                 </table>
-                {rows.length > 500 && <div className="dsx-table-foot"><span>只显示前 500 条</span></div>}
+                {rows.length > limit && <div className="dsx-table-foot"><Button size="sm" onClick={()=>setLimit(n=>n+100)}>显示更多（已显示 {limit} / {rows.length}）</Button></div>}
               </div>
             )}
           </Card>
