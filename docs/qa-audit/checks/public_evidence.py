@@ -1,0 +1,179 @@
+"""Produce public CI artifacts from synthetic jobs. Raw stdout, exceptions and XML stay on the runner."""
+
+import argparse
+import hashlib
+import json
+from collections import Counter
+from pathlib import Path
+import re
+import shutil
+import xml.etree.ElementTree as ET
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def safe_name(name):
+    name = name.partition("[")[0]
+    return name if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9.:-]{0,200}", name) else "case"
+
+
+def summarize(root, dest, group):
+    dest.mkdir(parents=True, exist_ok=True)
+    result = {"group": group, "junit": {}, "cases": {}, "events": {}, "captures": {}}
+
+    def local(f):
+        if f.is_symlink() or root.resolve() not in f.resolve().parents:
+            raise ValueError("artifact not in isolated directory")
+        return f
+
+    for name in ("backend.xml", "app.xml", "metrics.xml", "skills.xml", "all.xml", "browser/harness.xml"):
+        f = root / name
+        if not f.exists():
+            continue
+        tests = ET.parse(local(f)).findall(".//testcase")
+        counts = Counter()
+        records = []
+        for t in tests:
+            label = t.get("classname", "") + "::" + t.get("name", "")
+            state = next((s for s in ("error", "failure", "skipped") if t.find(s) is not None), "passed")
+            counts[state] += 1
+            reason = ""
+            if state != "passed":
+                text = t.find(state).text or ""
+                reason = next(
+                    (
+                        s
+                        for s in (
+                            "AssertionError",
+                            "ImportError",
+                            "ModuleNotFoundError",
+                            "TimeoutError",
+                            "KeyError",
+                            "RuntimeError",
+                            "FileNotFoundError",
+                            "ValueError",
+                            "TypeError",
+                            "AttributeError",
+                            "OperationalError",
+                        )
+                        if s in text
+                    ),
+                    state,
+                )
+            records.append([digest(label.encode())[:20], safe_name(label), state, reason])
+        result["junit"][name] = {"counts": dict(counts), "records": records}
+    for name in ("inputs.json", "cases.json", "journey.json", "ui/cases.json", "ui/diagnostics/fixture-cases.json"):
+        f = root / name
+        if not f.exists():
+            continue
+        rows = json.loads(local(f).read_text(encoding="utf8"))
+        result["cases"][name] = [
+            [
+                safe_name(r["id"]),
+                r["status"]
+                if r["status"] in ("PASS", "FAIL", "PARTIAL", "BLOCKED", "NOT TESTED", "NOT APPLICABLE")
+                else "INVALID",
+            ]
+            for r in rows
+        ]
+    for name in (
+        "log.txt",
+        "diff.txt",
+        "browser/browser.ndjson",
+        "browser/harness.txt",
+        "backend.log",
+        "app.log",
+        "console.log",
+    ):
+        f = root / name
+        if not f.exists():
+            continue
+        raw = local(f).read_bytes()
+        text = raw.decode("utf8", "replace")
+        markers = (
+            "ImportError",
+            "ModuleNotFoundError",
+            "Traceback",
+            "AssertionError",
+            "PermissionError",
+            "TypeError",
+            "TimeoutError",
+            "ValueError",
+            "OperationalError",
+            "FileNotFoundError",
+            "resolve client contracts",
+            "incomplete or failed business flow",
+            "tool test failure",
+            "missing automated test changes",
+            "All checks passed",
+            "audit_log",
+            "missing audit event",
+            "Four in-memory mutations detected",
+            "workflow",
+            "failed",
+            "passed",
+            "skipped",
+            "changed. Review cases",
+            "missing tests",
+        )
+        result["events"][name] = {
+            "bytes": len(raw),
+            "sha256": digest(raw),
+            "markers": {m: text.count(m) for m in markers if m in text},
+        }
+        if name.endswith(".ndjson"):
+            result["browser"] = [
+                [safe_name(n), int(code), round(float(secs), 2)]
+                for n, code, secs in (json.loads(line) for line in text.splitlines())
+            ]
+    for name in ("npm.json", "pip.json"):
+        f = root / name
+        if not f.exists() or not f.stat().st_size:
+            continue
+        info = json.loads(local(f).read_text(encoding="utf8"))
+        if name == "npm.json":
+            result["npm"] = {
+                s: int(info["metadata"]["vulnerabilities"][s])
+                for s in ("low", "moderate", "high", "critical", "total")
+                if "metadata" in info
+            }
+        else:
+            result["python_advisories"] = len({n["id"] for p in info["dependencies"] for n in p.get("vulns", [])})
+    # Only locally rendered offline fixtures. Never publish live, profile, login or arbitrary runner screenshots.
+    if group in {"browser", "metrics"}:
+        for glob in (
+            "ui/shots/UI-*.png",
+            "ui/diagnostics/*.png",
+            "browser/failure-*.png",
+            "shots/*.png",
+            "ui/shots/ads-*.png",
+        ):
+            for f in sorted(root.glob(glob)):
+                if not re.fullmatch("[a-zA-Z0-9_.-]+", f.name):
+                    continue
+                raw = local(f).read_bytes()
+                if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError("not PNG")
+                filename = digest(raw)[:20] + ".png"
+                shutil.copyfile(f, dest / filename)
+                result["captures"][filename] = f.name
+    (dest / "results.json").write_text(json.dumps(result, ensure_ascii=True), encoding="utf8")
+    print(
+        "Public report",
+        group,
+        {n: v["counts"] for n, v in result["junit"].items()},
+        {n: dict(Counter(r[1] for r in rows)) for n, rows in result["cases"].items()},
+        "synthetic PNG",
+        len(result["captures"]),
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("group", choices=("backend", "app", "contracts", "metrics", "browser", "tools", "dependencies"))
+    p.add_argument("root", type=Path)
+    p.add_argument("dest", type=Path)
+    a = p.parse_args()
+    summarize(a.root, a.dest, a.group)

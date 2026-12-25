@@ -14,7 +14,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # 三个包（Linux/通用 zip、Windows exe、macOS .app）必须捆绑**同一个** IvyeaAgent 版本。
@@ -31,6 +31,16 @@ jobs:
     outputs:
       ref: ${{ steps.pick.outputs.ref }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ensure manual releases test the exact tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
       - name: 解析 ivyea-agent 的最新 release tag
         id: pick
         env:
@@ -61,12 +71,34 @@ jobs:
             echo "::error::要临时指定版本，请设仓库变量 IVYEA_AGENT_REF（如 v1.10.3）后重跑。"
             exit 1
           fi
+          [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
           echo "bundling ivyea-agent ref: $ref"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
-  build-and-release:
+  acceptance:
+    needs: agent-ref
+    uses: ./.github/workflows/ci.yml
+    with:
+      agent_tag: ${{ needs.agent-ref.outputs.ref }}
+
+  field-evidence:
     runs-on: ubuntu-latest
     needs: agent-ref
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release-only evidence for this candidate
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          AGENT: ${{ needs.agent-ref.outputs.ref }}
+        run: python3 docs/qa-audit/checks/release.py "$TAG" "$AGENT"
+
+  build-and-release:
+    runs-on: ubuntu-latest
+    needs: [agent-ref, acceptance]
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -139,11 +171,7 @@ jobs:
       - name: Resolve tag
         id: tag
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
       - name: Package prebuilt bundle
         run: |
@@ -154,6 +182,7 @@ jobs:
           # 复制整棵仓库（含刚构建出的 client/dist），排除开发/运行期产物。
           rsync -a \
             --exclude='.git' \
+            --exclude='docs/qa-audit' \
             --exclude='staging' \
             --exclude='client/node_modules' \
             --exclude='server/.venv' \
@@ -212,16 +241,17 @@ jobs:
           } > RELEASE_NOTES.md
           head -3 RELEASE_NOTES.md
 
-      - name: Create / update GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          generate_release_notes: true
-          files: |
-            IvyeaOps-${{ steps.tag.outputs.tag }}.zip
-            IvyeaOps.zip
-          body_path: RELEASE_NOTES.md
+          name: release-source
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            IvyeaOps*.zip
+            RELEASE_NOTES.md
+
   build-windows-x64:
     name: Build Windows x64 exe bundle
     runs-on: windows-latest
@@ -296,20 +326,14 @@ jobs:
         id: tag
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
       - name: Package Windows x64 bundle
         shell: pwsh
         run: |
           $tag = "${{ steps.tag.outputs.tag }}"
           $stage = "staging/IvyeaOps"
-          # NOTE: do NOT pre-create $stage/docs — `Copy-Item -Recurse docs "$stage/docs"`
-          # into an existing dir nests it as docs/docs (the manual then 404s). Let
-          # Copy-Item create it so docs land at $stage/docs/*.md.
+          # Copy the children of docs once, keeping manuals at docs/*.md.
           New-Item -ItemType Directory -Force -Path $stage, "$stage/server", "$stage/client", "$stage/scripts" | Out-Null
           Set-Content -Path "$stage/VERSION" -Value $tag -Encoding ascii
           # onedir: lay IvyeaOpsServer.exe + _internal\ at the bundle root (next to
@@ -324,7 +348,8 @@ jobs:
           if ($smoke.ExitCode -ne 0) { throw "Bundled warehouse browser failed" }
           Copy-Item -Recurse client/dist "$stage/client/dist"
           Copy-Item -Recurse client/public "$stage/client/public"
-          Copy-Item -Recurse docs "$stage/docs"
+          New-Item -ItemType Directory -Path "$stage/docs" | Out-Null
+          Get-ChildItem -LiteralPath docs -Force | Where-Object Name -ne "qa-audit" | Copy-Item -Destination "$stage/docs" -Recurse
           # Skills are seeded into ~/.hermes/skills on startup (ASIN/广告审计、Listing
           # 板块依赖它们);the frozen exe reads them from next to itself, so they MUST
           # ship in the bundle — the frozen build does not embed them.
@@ -343,14 +368,15 @@ jobs:
           Copy-Item "IvyeaOps-Windows-x64-$tag.zip" "IvyeaOps-Windows-x64.zip"
           Get-ChildItem "IvyeaOps-Windows-x64-$tag.zip", "IvyeaOps-Windows-x64.zip" | Format-Table Name,Length
 
-      - name: Upload Windows x64 bundle to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          files: |
-            IvyeaOps-Windows-x64-${{ steps.tag.outputs.tag }}.zip
-            IvyeaOps-Windows-x64.zip
+          name: release-windows
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            IvyeaOps-Windows*.zip
 
   build-macos-app:
     name: Build macOS self-contained .app
@@ -413,11 +439,7 @@ jobs:
         id: tag
         shell: bash
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
 
       - name: Stage data into the .app + zip
         shell: bash
@@ -427,7 +449,8 @@ jobs:
           mkdir -p "$res/client"
           cp -R client/dist "$res/client/dist"
           cp -R client/public "$res/client/public"
-          cp -R docs "$res/docs"
+          mkdir -p "$res/docs"
+          rsync -a --exclude=qa-audit docs/ "$res/docs/"
           PLAYWRIGHT_BROWSERS_PATH="$PWD/$res/warehouse-browser" python -m playwright install --no-shell chromium
           "dist/IvyeaOps.app/Contents/MacOS/IvyeaOps" check-warehouse-browser
           cp -R skills "$res/skills"
@@ -438,11 +461,45 @@ jobs:
           cp "IvyeaOps-macOS-$tag.zip" "IvyeaOps-macOS.zip"
           ls -lh IvyeaOps-macOS-*.zip
 
-      - name: Upload macOS .app to GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          name: ${{ steps.tag.outputs.tag }}
-          files: |
-            IvyeaOps-macOS-${{ steps.tag.outputs.tag }}.zip
-            IvyeaOps-macOS.zip
+          name: release-macos
+          overwrite: true
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            IvyeaOps-macOS*.zip
+
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [field-evidence, acceptance, build-and-release, build-windows-x64, build-macos-app]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: verified
+          merge-multiple: true
+      - name: Require all six archives and notes
+        working-directory: verified
+        env:
+          TAG: ${{ needs.build-and-release.outputs.tag }}
+        run: |
+          test -s RELEASE_NOTES.md
+          for base in IvyeaOps IvyeaOps-Windows-x64 IvyeaOps-macOS; do
+            test -s "$base-$TAG.zip"
+            cmp "$base-$TAG.zip" "$base.zip"
+            unzip -tq "$base.zip"
+          done
+          test "$(find . -name '*.zip' | wc -l)" -eq 6
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-and-release.outputs.tag }}
+          name: ${{ needs.build-and-release.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: verified/*.zip
+          body_path: verified/RELEASE_NOTES.md

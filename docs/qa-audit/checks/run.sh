@@ -47,6 +47,7 @@ attempt() { "$@" || rc=1; }
 case "$suite" in
   policy)
     attempt python "$check/test_policy.py"
+    attempt python "$check/test_public_evidence.py"
     attempt python "$check/mutations.py"
     attempt python "$qa/tools/check_registry.py" "$qa/tools/results.json" --self-test
     ;;
@@ -62,6 +63,7 @@ case "$suite" in
     attempt python "$check/watch.py" audit "$out"
     attempt python "$check/mutations.py"
     attempt python "$check/test_policy.py"
+    attempt python "$check/test_public_evidence.py"
     ;;
   metrics)
     cd server
