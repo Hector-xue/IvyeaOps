@@ -1,17 +1,19 @@
 name: CI
 
-# 为什么要有这个：在此之前 IvyeaOps **没有任何跑测试的 CI**（只有 release.yml），
-# 而同步到 GitHub 之后 Windows 用户占多数 —— 也就是说，主要用户所在的平台恰恰是
-# 唯一没被验证过的平台。release.yml 里那个 windows 作业只打包 exe、只冒烟测
-# bundled agent-serve 的 /health，服务本身和各板块一个都没碰过。
-#
-# 编码那一栏（PYTHONUTF8）不是摆设：中文版 Windows 默认 GBK，任何不带 encoding=
-# 的文本读写都会 UnicodeDecodeError。护栏留在这里，回归了当场就红。
+permissions:
+  contents: read
 
 on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      agent_tag: {type: string, required: true}
+  schedule:
+    - cron: '19 5 * * 0'
   push:
     branches: [main]
   pull_request:
+  merge_group:
 
 jobs:
   lint:
@@ -19,12 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # 配置在 server/ruff.toml。选的规则是"当前全仓零违规"的那批 ——
       # 一旦变红，必然是这次改动引入的，不会有"历史债太多所以忽略它"的余地。
       - uses: astral-sh/ruff-action@v3
         with:
           args: check
-          src: server
+          src: server docs/qa-audit/checks
 
   server:
     name: server tests (${{ matrix.os }} · py${{ matrix.python }})
@@ -50,6 +54,8 @@ jobs:
             python: "3.9"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -61,13 +67,14 @@ jobs:
       # IvyeaAgent 必须装上：Windows 免-Python 包是把 agent 打进 exe 的，
       # tests/test_frozen_agent_serve.py 验的就是"exe 能跑内置 agent"这个契约。
       # 不装的话那 3 项直接失败，而它恰恰是 Windows 用户最依赖的一环。
-      # 跟 release.yml 一样默认取最新 release tag，取不到回退 main。
+      # 跟 release.yml 一样默认取最新 release tag，无法解析时失败。
       - name: Install IvyeaAgent (bundled in the Windows exe)
         shell: bash
         env:
           # GITHUB_TOKEN 不会自动出现在步骤环境里，得显式给 —— 不给的话下面那个
           # Authorization 头就是空的，等于又退回匿名限流那条路。
           GITHUB_TOKEN: ${{ github.token }}
+          IVYEA_AGENT_REF: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
         run: |
           ref="${IVYEA_AGENT_REF:-}"
           if [ -z "$ref" ]; then
@@ -79,23 +86,30 @@ jobs:
                     https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest \
                   | python -c "import json,sys; print(json.load(sys.stdin).get('tag_name',''))" 2>/dev/null || true)
           fi
-          # CI 里回退 main 是可以接受的（测的是本仓库的代码，agent 只是依赖），
-          # 但**必须说出来** —— 否则"这次测的到底是哪个 agent"只能靠猜。
-          # release.yml 那边不一样：那里回退会让用户拿到装着未发布代码的包，所以直接失败。
-          if [ -z "$ref" ]; then
-            echo "::warning::取不到 ivyea-agent 最新 release，本次改用 main 跑测试"
-            ref=main
-          fi
+          [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
           echo "installing ivyea-agent@$ref"
+          unset GITHUB_TOKEN
           pip install "git+https://github.com/Hector-xue/ivyea-agent.git@$ref"
       # --timeout 而不是任由它挂：挂起在 CI 上表现为"作业转 6 小时然后被杀"，
       # 日志要等作业结束才可读，等于什么线索都拿不到。有了每测试超时，挂起会变成
       # 一条指名道姓的失败。thread 方法在 Windows 上也有效（signal 方法只支持 POSIX）。
       - name: Test
         working-directory: server
-        run: python -m pytest tests -q --timeout=120 --timeout-method=thread
+        run: python -m pytest tests -q --timeout=120 --timeout-method=thread --junitxml=../backend.xml > ../backend.log 2>&1
         env:
           PYTHONUTF8: "1"   # Windows 中文编码护栏
+      - name: Check executed cases
+        run: python docs/qa-audit/checks/gate.py junit backend.xml --platform
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py backend . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
 
   # server/app/tests 单独成一个作业，原因有二：
   #   1. 它慢一个数量级（224 项要 7 分钟，上面那批 327 项只要 20 秒），塞进矩阵
@@ -109,6 +123,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -119,9 +135,23 @@ jobs:
           pip install pytest pytest-asyncio anyio pytest-timeout
       - name: Test
         working-directory: server
-        run: python -m pytest app/tests -q --timeout=180 --timeout-method=thread
         env:
           PYTHONUTF8: "1"
+          QA_TRACE: ${{ github.workspace }}/app.ndjson
+          PYTHONPATH: ${{ github.workspace }}/docs/qa-audit/checks
+        run: python -m pytest app/tests -p trace_qa -q --timeout=180 --timeout-method=thread --junitxml=../app.xml > ../app.log 2>&1
+      - name: Check executed cases
+        run: python docs/qa-audit/checks/gate.py junit app.xml
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py app . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
 
   # 跨平台搬家：在 Linux 上导出备份，在 Windows 上还原并逐行核对。
   #
@@ -134,6 +164,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r server/requirements.txt
@@ -154,6 +186,8 @@ jobs:
     needs: [migrate-cross-platform]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r server/requirements.txt
@@ -176,6 +210,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: 解析全部 .ps1
         shell: pwsh
         run: |
@@ -197,10 +233,12 @@ jobs:
           if ($bad -gt 0) { exit 1 }
 
   client:
-    name: client build + typecheck
+    name: Frontend build and static checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -214,7 +252,7 @@ jobs:
         run: npm ci
       - name: Typecheck
         working-directory: client
-        run: npx tsc --noEmit -p tsconfig.json
+        run: npm run typecheck
       - name: 门禁：不许直接读后端 detail
         working-directory: client
         # 见 scripts/check-errtext.mjs：422 的 detail 是对象数组，直接渲染会把
@@ -227,3 +265,119 @@ jobs:
       - name: Build
         working-directory: client
         run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-client
+          overwrite: true
+          path: client/dist
+          retention-days: 2
+          if-no-files-found: error
+
+  audit:
+    name: QA / ${{ matrix.suite }}
+    needs: client
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [contracts, metrics, tools, browser, dependencies]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-client
+          path: client/dist
+      - name: Install local audio and compression fixtures
+        if: matrix.suite == 'tools'
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg zstd
+      - name: CJK fonts for browser rendering
+        if: matrix.suite == 'browser' || matrix.suite == 'metrics'
+        run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
+          npm ci --prefix client --no-audit
+      - name: Use the bundled Agent for the live local tests
+        if: matrix.suite == 'tools'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_TAG: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+        run: |
+          ref="${AGENT_TAG:-$(gh release view --repo Hector-xue/ivyea-agent --json tagName --jq .tagName)}"
+          [[ "$ref" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          unset GH_TOKEN
+          git clone -q --branch "$ref" --depth 1 https://github.com/Hector-xue/ivyea-agent ../ivyea-agent
+          python -m pip install ../ivyea-agent
+          python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
+      - name: Confirm browser availability
+        if: matrix.suite != 'dependencies'
+        run: google-chrome --version
+      - name: Verify container initialization and volume reuse
+        if: matrix.suite == 'contracts' && (github.event_name == 'schedule' || inputs.agent_tag != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGENT_TAG: ${{ inputs.agent_tag || vars.IVYEA_AGENT_REF }}
+        run: |
+          set -eo pipefail
+          ref="${AGENT_TAG:-$(gh release view --repo Hector-xue/ivyea-agent --json tagName --jq .tagName)}"
+          unset GH_TOKEN
+          bash docs/qa-audit/checks/container.sh "$ref"
+      - name: Verify both history stores with isolated databases
+        if: matrix.suite == 'contracts' && (success() || failure())
+        run: |
+          python -IB docs/qa-audit/history_probe.py --ref HEAD --out "$RUNNER_TEMP/history.json" > "$RUNNER_TEMP/history.log" 2>&1
+      - name: Run isolated checks
+        if: success() || failure()
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          DEEP_QA: ${{ github.event_name == 'schedule' || inputs.agent_tag != '' }}
+        run: |
+          bash docs/qa-audit/checks/run.sh ${{ matrix.suite }} "$RUNNER_TEMP/qa" > "$RUNNER_TEMP/qa-private.log" 2>&1
+      - name: Export only measured statuses and offline captures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa"
+          if test -f "$RUNNER_TEMP/history.json"; then mv "$RUNNER_TEMP/history.json" "$RUNNER_TEMP/qa/"; fi
+          if test -f "$RUNNER_TEMP/qa-private.log"; then mv "$RUNNER_TEMP/qa-private.log" "$RUNNER_TEMP/qa/console.log"; fi
+          python docs/qa-audit/checks/public_evidence.py ${{ matrix.suite }} "$RUNNER_TEMP/qa" "$RUNNER_TEMP/public-report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  required:
+    # Keep the existing required check context while extending it to the whole graph.
+    name: client build + typecheck
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [lint, server, app-tests, migrate-cross-platform, migrate-restore-windows, powershell-syntax, client, audit]
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'length == 8 and all(.[]; .result == "success")'
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        with:
+          pattern: '{app,backend-*,qa-*}-${{ github.run_attempt }}'
+          path: ${{ runner.temp }}/receipts
+      - name: Require current job evidence and Linux passes for deferred tests
+        if: success() || failure()
+        run: python3 docs/qa-audit/checks/verify_reports.py "$RUNNER_TEMP/receipts" "$GITHUB_RUN_ATTEMPT"

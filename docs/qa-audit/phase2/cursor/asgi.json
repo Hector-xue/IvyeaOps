@@ -1,0 +1,16 @@
+[
+  {
+    "commit": "345be12e2f85661987f91dad1876d2e3b3e056a7",
+    "path": "/api/agents/cursor/config",
+    "authenticated": true,
+    "status": 404,
+    "success_and_model": false
+  },
+  {
+    "commit": "d414300e3df4f5d173d2a52700d669554cb43799",
+    "path": "/api/agents/cursor/config",
+    "authenticated": true,
+    "status": 404,
+    "success_and_model": false
+  }
+]

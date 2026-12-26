@@ -1,0 +1,562 @@
+[
+ {
+  "id": "LIVE-1440",
+  "entry": "/dashboard 1440×900",
+  "dependency": "Uvicorn + 打包前端 + Chrome",
+  "expected": "真实登录、刷新保留身份、注销后需重新登录",
+  "actual": "既有副本和重建后均通过，Enter 登录并刷新 admin，注销后 401",
+  "status": "PASS",
+  "evidence": "evidence/live.json + evidence/rebuilt-live.json",
+  "kind": "system"
+ },
+ {
+  "id": "LIVE-390",
+  "entry": "/dashboard 390×844",
+  "dependency": "Uvicorn + 打包前端 + Chrome",
+  "expected": "真实登录、刷新保留身份、注销后需重新登录",
+  "actual": "既有副本和重建后均通过，Enter 登录并刷新 admin，注销后 401",
+  "status": "PASS",
+  "evidence": "evidence/live.json + evidence/rebuilt-live.json",
+  "kind": "system"
+ },
+ {
+  "id": "FAULT-SOURCE",
+  "entry": "仅修改隔离副本的 ACOS 分母",
+  "dependency": "隔离验收",
+  "expected": "检测错误后恢复正确数值",
+  "actual": "检测错误后恢复正确数值",
+  "status": "PASS",
+  "evidence": "evidence/mutation.txt",
+  "kind": "check"
+ },
+ {
+  "id": "FAULT-JUNIT",
+  "entry": "失败、跳过、采集错误",
+  "dependency": "隔离验收",
+  "expected": "均拒绝",
+  "actual": "均拒绝",
+  "status": "PASS",
+  "evidence": "evidence/mutation.txt",
+  "kind": "check"
+ },
+ {
+  "id": "FAULT-API",
+  "entry": "契约 GET 改为 DELETE",
+  "dependency": "隔离验收",
+  "expected": "拒绝错误方法",
+  "actual": "拒绝错误方法",
+  "status": "PASS",
+  "evidence": "evidence/mutation.txt",
+  "kind": "check"
+ },
+ {
+  "id": "FAULT-TOOL",
+  "entry": "工具删除、参数、风险、状态故障",
+  "dependency": "隔离验收",
+  "expected": "识别四项变更",
+  "actual": "识别四项变更",
+  "status": "PASS",
+  "evidence": "evidence/mutation.txt",
+  "kind": "check"
+ },
+ {
+  "id": "BUILD-COMPARE",
+  "entry": "重建前端文件与部署副本",
+  "dependency": "隔离验收",
+  "expected": "新包文件全部与同名的部署文件相同",
+  "actual": "317 / 317 SHA-256 相同，部署目录另有 4733 个文件",
+  "status": "PASS",
+  "evidence": "evidence/build.json",
+  "kind": "check"
+ },
+ {
+  "id": "SETUP-312",
+  "entry": "Linux 空白 Python 环境",
+  "dependency": "uv + server/requirements.txt",
+  "expected": "server 依赖安装并启动",
+  "actual": "3.12.16 虚拟环境安装完成，登录可用",
+  "status": "PASS",
+  "evidence": "evidence/live.json",
+  "kind": "system"
+ },
+ {
+  "id": "SETUP-MOVE",
+  "entry": "Linux 导出与还原",
+  "dependency": "迁移脚本",
+  "expected": "三行记录及密钥逐项一致",
+  "actual": "ci_migrate_verify 退出 0，3 文件 3 行，密钥可解",
+  "status": "PASS",
+  "evidence": "evidence/run.txt",
+  "kind": "system"
+ },
+ {
+  "id": "CI-MAIN",
+  "entry": "默认分支有效规则",
+  "dependency": "GitHub API",
+  "expected": "严格检查与 PR，11 个受限来源",
+  "actual": "rules/branches/main 回读两个规则",
+  "status": "PASS",
+  "evidence": "evidence/applied.json",
+  "kind": "system"
+ },
+ {
+  "id": "QA-LINT",
+  "entry": "Ruff 与两项客户端规范检查",
+  "dependency": "隔离验收",
+  "expected": "无违规",
+  "actual": "三项退出 0",
+  "status": "PASS",
+  "evidence": "evidence/run.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-YAML",
+  "entry": "CI、quick、release 语法",
+  "dependency": "隔离验收",
+  "expected": "工作流语法通过",
+  "actual": "actionlint 1.7.9，退出 0，未启用 shellcheck 和 pyflakes",
+  "status": "PASS",
+  "evidence": "evidence/run.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-NPM",
+  "entry": "client/package-lock.json",
+  "dependency": "npm audit",
+  "expected": "无高危及以上公告命中",
+  "actual": "12 high + 1 critical",
+  "status": "FAIL",
+  "evidence": "evidence/dependencies.json",
+  "kind": "check"
+ },
+ {
+  "id": "QA-PIP",
+  "entry": "server/requirements.txt 解析版本",
+  "dependency": "pip-audit",
+  "expected": "解析版本无已知风险",
+  "actual": "3 包、去重 8 个公告号",
+  "status": "FAIL",
+  "evidence": "evidence/dependencies.json",
+  "kind": "check"
+ },
+ {
+  "id": "QA-CONTRACT",
+  "entry": "前端请求与后端方法",
+  "dependency": "隔离验收",
+  "expected": "在用的静态模板有可匹配声明",
+  "actual": "14 条无法配对，含 13 条旧适配，需确认 Cursor 可达性",
+  "status": "FAIL",
+  "evidence": "evidence/contracts.csv",
+  "kind": "check"
+ },
+ {
+  "id": "QA-STARTUP",
+  "entry": "空白数据库设置迁移审计",
+  "dependency": "Linux Python 3.12.16，临时库",
+  "expected": "首次迁移与后续保存各有一条审计记录，重启不重复",
+  "actual": "两版均缺首次流水，后续保存正常，重启未补录",
+  "status": "FAIL",
+  "evidence": "evidence/startup.json + evidence/startup-v1.14.1.json",
+  "kind": "check"
+ },
+ {
+  "id": "QA-OPENAPI",
+  "entry": "OpenAPI operationId",
+  "dependency": "隔离验收",
+  "expected": "唯一",
+  "actual": "插件占位接口重复警告",
+  "status": "FAIL",
+  "evidence": "evidence/run.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-TYPE",
+  "entry": "npm run typecheck",
+  "dependency": "Node 22",
+  "expected": "退出 0",
+  "actual": "退出 0",
+  "status": "PASS",
+  "evidence": "evidence/run.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-BUILD",
+  "entry": "npm run build",
+  "dependency": "Node 22",
+  "expected": "退出 0",
+  "actual": "退出 0",
+  "status": "PASS",
+  "evidence": "evidence/run.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-POLICY",
+  "entry": "负向门禁演练",
+  "dependency": "隔离验收",
+  "expected": "聚合与发布拒绝非通过，Git 变更需测试与台账",
+  "actual": "成功 0，失败、取消、跳过及缺失 1，临时库拒绝无测试变更",
+  "status": "PASS",
+  "evidence": "evidence/policy.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-COMPOSE",
+  "entry": "容器定义与安装入口",
+  "dependency": "隔离验收",
+  "expected": "以临时配置解析 compose 与启动脚本语法",
+  "actual": "docker compose config --quiet、bash -n 退出 0",
+  "status": "PASS",
+  "evidence": "evidence/run.txt",
+  "kind": "check"
+ },
+ {
+  "id": "QA-DESK",
+  "entry": "临时节点授权与撤销",
+  "dependency": "隔离验收",
+  "expected": "未配对和撤销均拒绝，配对后触发字段校验",
+  "actual": "三次 401 与三次 422，撤销后 hello 再次 401",
+  "status": "PASS",
+  "evidence": "evidence/http.csv",
+  "kind": "system"
+ },
+ {
+  "id": "BUS-MARKET",
+  "entry": "选品、竞品与市场报告",
+  "dependency": "受控输入及实测子流程",
+  "expected": "样本分页可追溯到候选商品和策略",
+  "actual": "市场工具缺参反馈、页面夹具和离线算法，未实时采集复核",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-KEYWORD",
+  "entry": "词表进入 Listing 与 SP 活动",
+  "dependency": "受控输入及实测子流程",
+  "expected": "词、匹配方式与目标保留到保存",
+  "actual": "已有分析器断言，未连续追踪到真实活动",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-ADS",
+  "entry": "广告诊断、工单及结果",
+  "dependency": "受控输入及实测子流程",
+  "expected": "建议与审批、提交、回执数值相符",
+  "actual": "离线诊断和人工边界，缺真实执行回执",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-PROMO",
+  "entry": "促销与原页活动",
+  "dependency": "受控输入及实测子流程",
+  "expected": "多店跨日历筛选、执行、复盘一致",
+  "actual": "页面和解析测试，缺现场权限",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-STOCK",
+  "entry": "库存至补货",
+  "dependency": "受控输入及实测子流程",
+  "expected": "父子体台账与补货数量一致",
+  "actual": "局部测试，父 ASIN 库存口径失败",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-BOTS",
+  "entry": "群聊、员工、分派、交付和取消",
+  "dependency": "受控输入及实测子流程",
+  "expected": "多角色分工与中断后不重复执行",
+  "actual": "派卡、幂等与确认取消，未证明进程真正终止",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-AI",
+  "entry": "AI 选工具至持久化",
+  "dependency": "受控输入及实测子流程",
+  "expected": "模型主动选参并准确解释真实结果",
+  "actual": "本地调用和受控回灌，缺真实模型与持续串并行",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-LIST",
+  "entry": "建档、文案、素材、上架",
+  "dependency": "受控输入及实测子流程",
+  "expected": "项目有效、交付可用且可回读",
+  "actual": "建档正反例，非法标识可写，外部发布未执行",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-ABILITY",
+  "entry": "市场安装、MCP、Skills 与知识库",
+  "dependency": "受控输入及实测子流程",
+  "expected": "安装启停、检索、引用到答案",
+  "actual": "离线技能、令牌与读回，真实第三方服务未验",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-WAREHOUSE",
+  "entry": "本机仓、账户与取数",
+  "dependency": "受控输入及实测子流程",
+  "expected": "原页、文件、数据源和日表对齐",
+  "actual": "离线夹具、读回与 BI，缺真实跨店分页对账",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-SETTINGS",
+  "entry": "设置、模型与权限",
+  "dependency": "受控输入及实测子流程",
+  "expected": "配置重启保留、拒绝无效配置",
+  "actual": "会话和角色隔离，未测所有提供商与原生钥匙串",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "BUS-ARCH",
+  "entry": "依赖、任务与错误处理",
+  "dependency": "受控输入及实测子流程",
+  "expected": "无无效入口、循环和异常误报",
+  "actual": "源码清点与运行时抽查，尚无逐路径结论",
+  "status": "PARTIAL",
+  "evidence": "BUSINESS_FLOW_REPORT.md",
+  "kind": "business"
+ },
+ {
+  "id": "ENV-WIN",
+  "entry": "Windows 桌面安装、升级和卸载",
+  "dependency": "Windows 主机与相应安装包",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 Windows 主机与相应安装包",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-MAC",
+  "entry": "macOS 桌面启动、升级",
+  "dependency": "macOS 主机与应用包",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 macOS 主机与应用包",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-TOUCH",
+  "entry": "实体手机软键盘、手势及旋转",
+  "dependency": "iOS 与 Android 真机",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 iOS 与 Android 真机",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-SAFARI",
+  "entry": "Safari/WebKit、Firefox 交互",
+  "dependency": "其他浏览器与系统",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 其他浏览器与系统",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-MODEL",
+  "entry": "真实大模型和生图",
+  "dependency": "无计费的授权提供商和配额",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 无计费的授权提供商和配额",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-REAL",
+  "entry": "真实多店、报表、分页",
+  "dependency": "独立授权测试店与可核对原始报表",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 独立授权测试店与可核对原始报表",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-WRITE",
+  "entry": "广告提交、订单和消息回执",
+  "dependency": "受控沙箱和该操作授权",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 受控沙箱和该操作授权",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-PROVIDER",
+  "entry": "真实 MCP 与桌面 OCR",
+  "dependency": "独立测试节点和许可",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 独立测试节点和许可",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-REMOTE",
+  "entry": "负向 PR 阻断与发布演练",
+  "dependency": "未获远端测试分支推送和演练授权",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 未获远端测试分支推送和演练授权",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-SOAK",
+  "entry": "连续 24 小时稳定性与磁盘趋势",
+  "dependency": "专用非生产压测机",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 专用非生产压测机",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "ENV-DOCKER",
+  "entry": "容器全新安装和卷重建",
+  "dependency": "隔离容器运行时",
+  "expected": "在目标环境全程复验",
+  "actual": "等待 隔离容器运行时",
+  "status": "BLOCKED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-LARGE",
+  "entry": "大文件、超长对话与混合流式负载",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-INTERRUPT",
+  "entry": "强制断线、乱序、关闭浏览器后恢复",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-DISK",
+  "entry": "写入中磁盘不足与回滚",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-PROVIDERS",
+  "entry": "各适配器 401、403、429、500、超时和重连全矩阵",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-ACCESS",
+  "entry": "全键盘与读屏、所有组件焦点及对比度",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-BOOT",
+  "entry": "Linux 一键安装、端口冲突与旧配置全量对照",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-PROMPT",
+  "entry": "不可信内容影响模型后的权限回放",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-MIGRATE",
+  "entry": "逐表、多版本和故障中断迁移",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-BOUNDARY",
+  "entry": "全路由权限、用户和店铺交叉隔离",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "GAP-RACE",
+  "entry": "重复提交、跨会话竞态和长时间并发取消",
+  "dependency": "隔离验收",
+  "expected": "保留数据且行为可恢复，权限与结果正确",
+  "actual": "尚无该完整专项执行记录",
+  "status": "NOT TESTED",
+  "evidence": "RESUME.md",
+  "kind": "system"
+ },
+ {
+  "id": "NA-PLUGIN",
+  "entry": "原生后端安装第三方 Node 插件",
+  "dependency": "原生后端",
+  "expected": "仅返回不支持",
+  "actual": "产品明确不提供 Node 插件执行，501 兼容路由另计",
+  "status": "NOT APPLICABLE",
+  "evidence": "server/app/agents/routers/plugins.py",
+  "kind": "system"
+ }
+]

@@ -1,0 +1,22 @@
+{
+  "id": 51799809963,
+  "name": "Quick checks",
+  "event": "push",
+  "head_sha": "3717304fd99e67ff116299d8ec1e111be233bd7c",
+  "conclusion": "success",
+  "created_at": "2026-12-25T14:29:05Z",
+  "run_attempt": 1,
+  "jobs": [
+    {
+      "name": "quick",
+      "id": 160140173301,
+      "conclusion": "success",
+      "started_at": "2026-12-25T14:29:12Z",
+      "completed_at": "2026-12-25T14:29:55Z",
+      "steps": {
+        "success": 9
+      },
+      "failed_steps": []
+    }
+  ]
+}

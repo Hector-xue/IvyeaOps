@@ -1,0 +1,7 @@
+{
+ "migration_flag": true,
+ "migration_rows": 0,
+ "ordinary_rows": 1,
+ "migration_rows_after_restart": 0,
+ "ordinary_rows_after_restart": 1
+}

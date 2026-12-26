@@ -1,0 +1,31 @@
+name: Quick checks
+on:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check
+          src: server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: client
+        run: |
+          npm ci --no-audit
+          npm run typecheck
+          node scripts/check-agent-neutral.mjs
+          node scripts/check-errtext.mjs
+          node e2e/approval-modes.mjs
+          node e2e/session-restore.mjs
+      - run: |
+          bash -n docs/qa-audit/checks/run.sh
+          python -m compileall -q server docs/qa-audit

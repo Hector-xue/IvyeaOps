@@ -1,0 +1,11 @@
+aggregate success all dependencies exit 0
+aggregate failure all dependencies exit 1
+aggregate cancelled all dependencies exit 1
+aggregate skipped all dependencies exit 1
+aggregate absent all dependencies exit 1
+Verified release evidence references 1
+Release evidence negative cases rejected
+Deferred to mandatory Linux suite: tests.test_data_gateway::test_read
+JUnit entries 1
+Platform and mandatory JUnit cases verified
+Isolated git diff policy verified

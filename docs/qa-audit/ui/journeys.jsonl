@@ -1,0 +1,18 @@
+{"id":"UI-J01-1440","status":"PASS","result":"五个类型请求范围正确，筛选清空勾选，reading light → pending → 已取消，原因回显","errors":[]}
+{"id":"UI-J01-390","status":"PASS","result":"五个类型请求范围正确，筛选清空勾选，reading light → pending → 已取消，原因回显","errors":[]}
+{"id":"UI-J02-1440","status":"PASS","result":"本机空态 → API 8 单 → 拒绝 3 单 → 本机空态，5.3 秒未增加跨来源请求","errors":[]}
+{"id":"UI-J02-390","status":"PASS","result":"本机空态 → API 8 单 → 拒绝 3 单 → 本机空态，5.3 秒未增加跨来源请求","errors":[]}
+{"id":"UI-J03-1440","status":"PASS","result":"只读不能开目标，逐步审批携带完整长输入和 remote，收到模拟 cancelled 回执并收尾","errors":[]}
+{"id":"UI-J03-390","status":"PASS","result":"只读不能开目标，逐步审批携带完整长输入和 remote，收到模拟 cancelled 回执并收尾","errors":[]}
+{"id":"UI-J04-1440","status":"PASS","result":"滚动选择 144 张中首尾两张，2 张按钮可点击，未生成付费图片","errors":[]}
+{"id":"UI-J04-390","status":"PASS","result":"滚动选择 144 张中首尾两张，2 张按钮可点击，未生成付费图片","errors":[]}
+{"id":"UI-J05-1440","status":"PASS","result":"Ctrl+K 聚焦，Esc 关闭，Enter 跳到数据仓，浏览器返回市场调研","errors":[]}
+{"id":"UI-J05-390","status":"PASS","result":"Ctrl+K 聚焦，Esc 关闭，Enter 跳到数据仓，浏览器返回市场调研","errors":[]}
+{"id":"UI-J06-1440","status":"PASS","result":"欢迎页 → Agent 检测 → 连接配置，未触发安装","errors":[]}
+{"id":"UI-J06-390","status":"PASS","result":"欢迎页 → Agent 检测 → 连接配置，未触发安装","errors":[]}
+{"id":"UI-J07-1440","status":"PASS","result":"(356, 35)，亮度 RMS=0.00","errors":[]}
+{"id":"UI-J07-390","status":"PASS","result":"(326, 39)，亮度 RMS=0.00","errors":[]}
+{"id":"UI-J08-1440","status":"PASS","result":"30 天和 7 天六项 KPI、每日图柱金额与商品表合计一致，按日、ASIN 筛选并展开长品名","errors":[]}
+{"id":"UI-J08-390","status":"PASS","result":"30 天和 7 天六项 KPI、每日图柱金额与商品表合计一致，按日、ASIN 筛选并展开长品名","errors":[]}
+{"id":"UI-J09-1440","status":"PASS","result":"−12.34 USD 仅计入一店，零销售分母为横线，未产生成本以外的商品排名，快照过期和刷新进度可见","errors":[]}
+{"id":"UI-J09-390","status":"PASS","result":"−12.34 USD 仅计入一店，零销售分母为横线，未产生成本以外的商品排名，快照过期和刷新进度可见","errors":[]}

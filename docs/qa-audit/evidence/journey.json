@@ -1,0 +1,101 @@
+[
+ {
+  "id": "FLOW-DISPATCH",
+  "entry": "FLOW-DISPATCH",
+  "dependency": "FastAPI + SQLite",
+  "expected": "每个已注册操作按顺序解析至声明的路径模板",
+  "status": "PASS",
+  "actual": "785",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-READS",
+  "entry": "FLOW-READS",
+  "dependency": "FastAPI + SQLite",
+  "expected": "离线列表结构、缺版本 422、未授权店铺订单 403",
+  "status": "PASS",
+  "actual": "28",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-RESTART",
+  "entry": "FLOW-RESTART",
+  "dependency": "FastAPI + SQLite",
+  "expected": "重启后保留历史，未结束任务显式标错",
+  "status": "PASS",
+  "actual": "会话归属、Unicode、任务 ID 一致，1 条中断任务标错，无重跑",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-BI",
+  "entry": "FLOW-BI",
+  "dependency": "FastAPI + SQLite",
+  "expected": "480 美元、20 件、16 订单项、ACOS 30%、TACoS 7.5%、ROAS 10/3，日线一致",
+  "status": "PASS",
+  "actual": "[480.0, 20.0, 16.0, 0.3, 0.075, 3.333333]",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-HISTORY",
+  "entry": "FLOW-HISTORY",
+  "dependency": "FastAPI + SQLite",
+  "expected": "同 ID 重放幂等，删除生效",
+  "status": "PASS",
+  "actual": "同 ID 重放两次只留一份，删除后空",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-COLLISION",
+  "entry": "FLOW-COLLISION",
+  "dependency": "FastAPI + SQLite",
+  "expected": "同毫秒不同主题且省略 ID 的两份报告均可读",
+  "status": "FAIL",
+  "actual": "AssertionError ['book shelf']",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-BLANK",
+  "entry": "FLOW-BLANK",
+  "dependency": "FastAPI + SQLite",
+  "expected": "更新拒绝与新建同样无效的纯空格任务指令，旧值保留",
+  "status": "FAIL",
+  "actual": "AssertionError (200, '   ')",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-SCHEDULE",
+  "entry": "FLOW-SCHEDULE",
+  "dependency": "FastAPI + SQLite",
+  "expected": "非法 cron 拒绝，暂停和删除可回读",
+  "status": "PASS",
+  "actual": "非法 cron 被拒，停用清零，删除任务及历史",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-LAUNCH",
+  "entry": "FLOW-LAUNCH",
+  "dependency": "FastAPI + SQLite",
+  "expected": "独立规格报告 → 新品工作单 → Bot 卡片 → 确认取消",
+  "status": "PASS",
+  "actual": "4 人，10 卡，重复幂等，异参冲突，未经确认拒绝，确认后取消",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-AUTH",
+  "entry": "FLOW-AUTH",
+  "dependency": "FastAPI + SQLite",
+  "expected": "来源、注册审批、登录、注销、角色及用户隔离",
+  "status": "PASS",
+  "actual": "跨源拒绝，注销失效，普通用户不可读管理数据和管理员历史",
+  "evidence": "evidence/journey.json"
+ },
+ {
+  "id": "FLOW-LOAD",
+  "entry": "FLOW-LOAD",
+  "dependency": "FastAPI + SQLite",
+  "expected": "1000 会话索引和并发 BI 每次核对行数与金额",
+  "status": "PASS",
+  "actual": "[564, 208.37, 528.32, 755.16, 1032.23]",
+  "evidence": "evidence/journey.json"
+ }
+]
