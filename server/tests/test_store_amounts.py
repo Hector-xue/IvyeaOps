@@ -59,6 +59,38 @@ def test_neither_site_nor_symbols_can_prove_currency(rev, site):
     assert tool["quality"] == "partial" and "币种" in tool["note"]
 
 
+def test_single_unverified_settlement_retains_raw_but_withholds_totals(rev):
+    shop_reports.save(rev, "settlement", [{**SETTLED, "币种": "", "毛利": -20}], period=PERIOD)
+    snap = shop_reports.snapshot(rev, "settlement")
+    assert snap["quality"] == "partial" and snap["missing_fields"]["currency"] == 1
+    raw, = snap["rows"]
+    assert (raw["sales"], raw["profit"], raw["ads_cost"]) == (200, -20, 20)
+    tool = asyncio.run(store_scope.board({"source": "web", "days": 7}, "profit"))
+    for board in (store_boards.read(rev, "profit"), tool):
+        assert board["quality"] == "partial" and "币种" in board["note"]
+        assert len(board["stores"]) == len(board["rows"]) == 1
+        for row in board["stores"] + board["rows"]:
+            assert all(row[k] is None for k in ("sales", "ads_cost", "profit", "margin", "tacos"))
+        assert board["summary"]["losing"] == 0
+
+
+def test_single_unverified_settlement_per_asin(rev):
+    rows = [{**SETTLED, "币种": "", "ASIN": asin} for asin in (ASIN, "B0QA000002")]
+    shop_reports.save(rev, "settlement", rows, period=PERIOD)
+    board = store_boards.read(rev, "profit")
+    assert len(board["stores"]) == 1 and len(board["rows"]) == 2
+    assert all(row["sales"] is None for row in board["stores"] + board["rows"])
+
+
+def test_single_verified_settlement_keeps_zero_and_loss(rev):
+    shop_reports.save(rev, "settlement", [{**SETTLED, "广告费": 0, "毛利": -20}], period=PERIOD)
+    board = store_boards.read(rev, "profit")
+    assert board["summary"]["losing"] == 1
+    for row in board["stores"] + board["rows"]:
+        assert row["currency"] == "USD" and row["sales"] == 200 and row["profit"] == -20
+        assert row["ads_cost"] == 0 and row["tacos"] == 0 and row["margin"] == -.1
+
+
 def test_mixed_same_symbol_no_fx_or_conversion(rev):
     upload(rev, '甲,$20,$80,USD,A,US\n乙,$10,$20,CAD,A,US\n丙,"$1,000",$20,CAD,A,US')
     board = store_boards.read(rev, "ads")

@@ -35,7 +35,11 @@ def _stores(snap):
 
 
 def _sum(rows, key):
-    return strict_sum(rows, key, monetary=key not in {"ads_orders", "clicks", "impressions"})
+    monetary = key not in {"ads_orders", "clicks", "impressions"}
+    # 单行分组同样属于看板汇总，不能把缺少币种的原值当成可比较金额。
+    if monetary and any(not row.get("currency") for row in rows):
+        return None
+    return strict_sum(rows, key, monetary=monetary)
 
 
 def _ratio(x, y):
