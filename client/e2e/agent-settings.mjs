@@ -26,17 +26,35 @@ const q = (sel) => JSON.stringify(sel);
 const text = (send, sel) => evaluate(send, `(document.querySelector(${q(sel)})?.innerText || "")`);
 const aiCard = `[...document.querySelectorAll(".cnx-card")].find((c) => c.querySelector(".cnx-name")?.innerText === "全局智能体")`;
 // 真鼠标点：先滚进视口（设置对话框里内容很长，视口外的坐标点不到东西）
-const tap = async (send, sel) => {
-  await evaluate(send, `document.querySelector(${q(sel)})?.scrollIntoView({ block: "center" })`);
+const tap = async (send, sel, afterFold = null) => {
+  if (!afterFold) await evaluate(send, `document.querySelector(${q(sel)})?.scrollIntoView({ block: "center" })`);
   // 连接卡与设置卡有独立的展开、定位动画。等按钮停止移动并核对真实落点。
   const landed = await evaluate(send, `(async () => {
     const selector = ${q(sel)};
     const deadline = performance.now() + 4000;
     let stableSince = performance.now(), x, y;
+    let pending = ${q(afterFold)};
     while (performance.now() < deadline) {
       await new Promise(requestAnimationFrame);
       const el = document.querySelector(selector);
       if (!el || el.disabled) { stableSince = performance.now(); continue; }
+      if (pending) {
+        // “去看看”会在展开后异步滚到卡头。先确认真实落点，再回到连接卡选择智能体。
+        const card = document.querySelector(pending);
+        const host = card?.closest(".hs-in-dialog");
+        const header = card?.querySelector(":scope > .hsf-hd");
+        if (!host || !header) continue;
+        const delta = card.getBoundingClientRect().top - host.getBoundingClientRect().top
+          - host.clientTop - parseFloat(getComputedStyle(card).scrollMarginTop);
+        const target = Math.max(0, Math.min(host.scrollHeight - host.clientHeight, host.scrollTop + delta));
+        const h = header.getBoundingClientRect();
+        if (Math.abs(target - host.scrollTop) > 1 ||
+            !header.contains(document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2))) continue;
+        pending = null;
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        stableSince = performance.now();
+        continue;
+      }
       const r = el.getBoundingClientRect();
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       if (cx !== x || cy !== y || !el.contains(document.elementFromPoint(cx, cy))) {
@@ -167,7 +185,7 @@ async function run() {
     assert.equal(await evaluate(send, `!!document.querySelector(${q(own + " .agp-note")})`), false, "在用时不提示「没在用」");
 
     // ── 3：切到 Claude
-    await tap(send, ".cnx-panel .agx-row[data-agent='claude'] [data-act='select']");
+    await tap(send, ".cnx-panel .agx-row[data-agent='claude'] [data-act='select']", own);
     await waitFor(send, `(${aiCard}.querySelector(".cnx-card-line")?.innerText || "").includes("Claude Code")`, "卡头那行跟着换成 Claude");
     await waitFor(send, `(document.querySelector(${q(own + " .hsf-sum")})?.innerText || "").startsWith("没在用")`, "IvyeaAgent 卡头变没在用");
     await waitFor(send, `!!document.querySelector(${q(own + " .agp-note")})`, "说明现在用的是谁");

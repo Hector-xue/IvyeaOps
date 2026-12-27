@@ -133,6 +133,8 @@ def gallery(page, touch, out):
 
 
 def keyboard(page, touch, out):
+    # 先确认目标路由已挂载，根节点的过渡文案不能代表市场页面可交互。
+    expect(page.locator(".market-page")).to_be_visible()
     page.keyboard.press("Control+k")
     search = page.get_by_role("textbox", name="全局搜索")
     expect(search).to_be_focused()
@@ -140,7 +142,9 @@ def keyboard(page, touch, out):
     page.keyboard.press("Escape")
     expect(search).to_be_hidden()
     page.keyboard.press("Control+k")
+    expect(search).to_be_focused()
     search.fill("本机数据仓")
+    expect(page.locator(".dir-cell.cursor .dir-go b")).to_have_text("本机数据仓")
     page.keyboard.press("Enter")
     page.wait_for_function('location.pathname==="/warehouse" && !!document.querySelector(".gw-page")')
     page.go_back()
