@@ -135,14 +135,29 @@ def test_smaller_category_pages_keep_coverage_and_clean_heap(monkeypatch):
     assert page.events.index("gc") < page.events.index("next")
 
 
-def test_category_initial_request_is_smaller(monkeypatch):
+def test_supported_category_page_size_stops_at_sample_limit(monkeypatch):
+    rows = ([{"path": "1:2", "category_rank": i + 1, "asin": f"A{i:09d}"}
+             for i in range(n * 100, n * 100 + 100)] for n in range(20))
+    batch = _rank(monkeypatch, ((row, 3000) for row in rows), Page())
+    assert batch["pages"] == 20 and batch["scanned"] == 2000 and batch["available"] == 3000
+
+
+def test_page_size_change_must_not_split_page(monkeypatch):
+    monkeypatch.setattr(sprite_rank, "NODE_ROWS", 3)
+    rows = ([{"path": "1:2", "category_rank": i + 1, "asin": f"A{i:09d}"}
+             for i in range(n * 2, n * 2 + 2)] for n in range(2))
+    with pytest.raises(ReadUnavailable, match="跨过"):
+        _rank(monkeypatch, ((row, 100) for row in rows), Page())
+
+
+def test_category_initial_request_uses_supported_page_size(monkeypatch):
     class Stop(Exception):
         pass
 
     class Navigation:
         def goto(self, url, **kwargs):
             params = parse_qs(urlsplit(url).query)
-            assert params["size"] == ["50"]
+            assert params["size"] == ["100"]
             assert params["nodeIdPaths"] == ['["1:2"]'] and params["market"] == ["US"]
             raise Stop
 

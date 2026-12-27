@@ -14,9 +14,10 @@ TARGET = "https://www.sellersprite.com/v3/product-research"
 PERIOD = "bsr_sales_nearly"
 PATH = re.compile(r"[1-9][0-9]{0,14}(?::[1-9][0-9]{0,14}){0,14}")
 # 限制翻页规模。榜单注明实际覆盖范围，未读到的排名不推断。
-NODE_SIZE = 50
+# 真实类目页的页长控件为 100。传不支持的页长可能只得到空表框架。
+NODE_SIZE = 100
 NODE_ROWS = 2000
-NODE_PAGES = NODE_ROWS // NODE_SIZE
+NODE_PAGES = 40  # 若网页改用较小页长，仍按实际覆盖计数。
 TERM_PAGES = 3
 
 # 详情必须紧邻这条商品行。只返回类目路径、榜单节点与名次，网站链接不作为下一次导航地址。
@@ -168,6 +169,8 @@ def collect(page, site, check, progress, *, query="", path=""):
     for number in range(1, limit + 1):
         grid, size = _batch(page, site, check, number, offset, before, query=query, path=path)
         # 在售结果总数会随查询波动。逐页校验条件、起止和行数，汇总时再去重并标记变化。
+        if path and offset + len(grid) > NODE_ROWS:
+            raise ReadUnavailable(409, "类目榜分页跨过读取上限，未发布不完整的分页")
         counts.add(size)
         total = size
         offset += len(grid)
