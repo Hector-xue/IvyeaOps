@@ -1,0 +1,42 @@
+name: Phase 8 original installer and cold migration
+on:
+  push:
+    branches: [qa/phase8-diagnostics-20261227]
+permissions:
+  contents: read
+jobs:
+  original-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a77b7e5d35bf283ce6d64fb160e41a4601bf0ee
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $errors = $null
+          [Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/install.ps1),[ref]$null,[ref]$errors) | Out-Null
+          $errors | ForEach-Object { Write-Host $_.Extent.StartLineNumber $_.ErrorId }
+          $s = Get-Content scripts/install.ps1 -Raw
+          $launches = ([regex]::Matches($s,'self service-start')).Count
+          Write-Host "launches $launches"
+          if ($errors.Count -or $launches -ne 1) { exit 1 }
+  cold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a77b7e5d35bf283ce6d64fb160e41a4601bf0ee
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install -r server/requirements.txt
+      - run: |
+          set -euo pipefail
+          D=$(sudo mktemp -d /opt/ivy.XXXXXXXX)
+          R=$D/runs/one
+          sudo mkdir -p "$R"/{out,prior,tmp}
+          git archive 345be12e2f85661987f91dad1876d2e3b3e056a7 server | sudo tar -x -C "$R/prior"
+          sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" IVYEA_DEV="$D" IVYEA_RUN="$R" IVYEA_OUT="$R/out" IVYEA_OPS_ROOT="$R" IVYEA_OPS_DATA_DIR="$R/fixture" IVYEA_HOME="$R/home" unshare -m --propagation private bash -ec 'mount --bind "$IVYEA_RUN/tmp" /tmp; exec "$1" -IB docs/qa-audit/checks/cold_upgrade.py' _ "$(which python)"
