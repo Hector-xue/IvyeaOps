@@ -328,6 +328,24 @@ class ContainerInputs(unittest.TestCase):
 
 
 class WindowsInstaller(unittest.TestCase):
+    def test_single_verified_agent_start(self):
+        source = (SCRIPTS / "install.ps1").read_text(encoding="utf-8-sig")
+        self.assertEqual(source.count("$go = Read-Host"), 1)
+        self.assertEqual(source.count(" self service-start "), 1)
+        version = source.index(r"elseif ($IvyeaAgentRef -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {")
+        check = source.index("& $VenvPy -m pip check", version)
+        self.assertLess(source.index("Installed Agent tag mismatch.", version), check)
+        guard = source.index("$env:IVYEA_AGENT_AUTO_START -ne '0'", check)
+        self.assertLess(guard, source.index(" self service-start "))
+        self.assertLess(source.index(" self service-start "), source.index("$go = Read-Host"))
+        if os.name == "nt":
+            subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "$e=$null; [Management.Automation.Language.Parser]::ParseFile("
+                 "(Resolve-Path install.ps1), [ref]$null, [ref]$e) | Out-Null; if ($e.Count) {exit 1}"],
+                cwd=SCRIPTS, check=True, timeout=20,
+            )
+
     def test_powershell_guard_positions_and_release_ref(self):
         source = (SCRIPTS / "install.ps1").read_text(encoding="utf-8-sig")
         self.assertIn('$npmVersion = & npm --version', source)

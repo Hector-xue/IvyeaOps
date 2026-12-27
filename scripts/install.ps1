@@ -303,7 +303,12 @@ try {
     if ($IvyeaAgentSource) {
         & $VenvPy -IB -c "import ivyea_agent,sys,pathlib;sys.exit(pathlib.Path(ivyea_agent.__file__).resolve().parent!=(pathlib.Path(sys.argv[1])/'ivyea_agent').resolve())" $IvyeaAgentSource
         if ($LASTEXITCODE -ne 0) { throw "Installed Agent source mismatch." }
-    } elseif ($IvyeaAgentRef -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+ }
+    } elseif ($IvyeaAgentRef -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+        & $VenvPy -IB -c "import ivyea_agent,sys,importlib.metadata as md;sys.exit(not ('v'+ivyea_agent.__version__=='v'+md.version('ivyea-agent')==sys.argv[1]))" $IvyeaAgentRef
+        if ($LASTEXITCODE -ne 0) { throw "Installed Agent tag mismatch." }
+    }
+    & $VenvPy -m pip check
+    if ($LASTEXITCODE -ne 0) { Write-Fail "安装组件依赖存在冲突。" }
     if ($Locked) {
         & $VenvPy -m pip install -q --dry-run --no-index --require-hashes -r "$RepoRoot\server\locks\windows-312.txt"
         if ($LASTEXITCODE -ne 0) { Write-Fail "安装 Agent 后依赖偏离 Windows 锁。" }
@@ -322,92 +327,6 @@ try {
     } else {
         if (!(Test-Path $IvyeaBin)) { throw "Agent executable not installed." }
         Write-Info "已跳过自动启动与同步。"
-    }
-} catch {
-    Write-Fail "IvyeaAgent 安装未完成，请检查安装源或指定 IVYEA_AGENT_LOCAL。$_"
-}
-
-if ($env:IVYEA_OPS_INSTALL_LEGACY_AI -eq "1") {
-    try {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File "$RepoRoot\scripts\install-components.ps1" -Component legacy
-    } catch {
-        Write-Warn "旧兼容组件 Hermes 安装失败（不影响 IvyeaOps 主程序）：$_"
-        Write-Warn "稍后可运行：powershell -ExecutionPolicy Bypass -File scripts\install-components.ps1 -Component legacy"
-    }
-    Write-Host "  旧链路安装路径会被 IvyeaOps 自动发现；如未识别，可在「系统配置 → 智能体」里填路径。" -ForegroundColor Yellow
-}
-
-# ── 5. 桌面快捷方式（默认后台启动，不常驻终端窗口）──────────────────────────────
-$Launcher = "$RepoRoot\启动 IvyeaOps (后台).vbs"
-$DebugLauncher = "$RepoRoot\启动 IvyeaOps.bat"
-if (-not (Test-Path $Launcher)) {
-    Write-Warn "未找到「启动 IvyeaOps (后台).vbs」，将退回使用可见窗口启动器。"
-    $Launcher = $DebugLauncher
-}
-if (-not (Test-Path $Launcher)) {
-    Write-Warn "未找到启动器，跳过快捷方式创建。"
-}
-if (Test-Path $Launcher) {
-try {
-    $Desktop = [Environment]::GetFolderPath("Desktop")
-    $WshShell = New-Object -ComObject WScript.Shell
-    $Shortcut = $WshShell.CreateShortcut("$Desktop\IvyeaOps.lnk")
-    $Shortcut.TargetPath = $Launcher
-    $Shortcut.WorkingDirectory = $RepoRoot
-    $Shortcut.Description = "启动 IvyeaOps 工作台"
-    $ShortcutIcon = "$RepoRoot\client\public\favicon.ico"  # 圆角多尺寸 ICO，用于 Windows 桌面快捷方式
-    if (Test-Path $ShortcutIcon) {
-        $Shortcut.IconLocation = $ShortcutIcon
-    }
-    $Shortcut.Save()
-    Write-Info "  桌面快捷方式已创建：IvyeaOps"
-} catch {
-    Write-Warn "桌面快捷方式创建失败（不影响使用），可手动双击「启动 IvyeaOps.bat」。"
-}
-}
-
-# ── 6. 完成 / 可选立即启动 ────────────────────────────────────────────────────
-Write-Host ""
-Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Green
-Write-Host "  IvyeaOps 安装完成！" -ForegroundColor Green
-Write-Host "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━" -ForegroundColor Green
-Write-Host ""
-Write-Host "  以后双击桌面「IvyeaOps」即可后台启动，不会常驻终端窗口。"
-Write-Host "  需要停止后台服务时，双击「停止 IvyeaOps.bat」。"
-Write-Host "  如果需要查看启动日志/排错，可双击「启动 IvyeaOps.bat」（可见窗口模式）。"
-Write-Host "  想让同一局域网（同 Wi-Fi/路由器）下的其他电脑、手机也能用？"
-Write-Host "    双击「启动 IvyeaOps (局域网共享).bat」——它会自动探测本机 IP、放行防火墙，"
-Write-Host "    并在窗口里显示让别人访问的网址，对方浏览器打开即可，无需安装任何东西。" -ForegroundColor Yellow
-Write-Host "  首次登录后会有向导，按提示连上 AI 模型即可用全部 AI 功能。"
-Write-Host "  注意：Windows 上终端(PTY)板块不可用，其余功能均正常。"
-Write-Host ""
-$go = Read-Host "现在就启动吗？(Y/n)"
-if ($go -ne "n" -and $go -ne "N") {
-    Start-Process -FilePath $Launcher
-}
-) {
-        & $VenvPy -IB -c "import ivyea_agent,sys,importlib.metadata as md;sys.exit(not ('v'+ivyea_agent.__version__=='v'+md.version('ivyea-agent')==sys.argv[1]))" $IvyeaAgentRef
-        if ($LASTEXITCODE -ne 0) { throw "Installed Agent tag mismatch." }
-    }
-    & $VenvPy -m pip check
-    if ($LASTEXITCODE -ne 0) { Write-Fail "安装组件依赖存在冲突。" }
-    if ($Locked) {
-        & $VenvPy -m pip install -q --dry-run --no-index --require-hashes -r "$RepoRoot\server\locks\windows-312.txt"
-        if ($LASTEXITCODE -ne 0) { Write-Fail "安装 Agent 后依赖偏离 Windows 锁。" }
-    }
-    $UserHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
-    $IvyeaHome = Join-Path $UserHome ".ivyea"
-    New-Item -ItemType Directory -Force -Path (Join-Path $IvyeaHome "knowledge") | Out-Null
-    New-Item -ItemType Directory -Force -Path (Join-Path $IvyeaHome "models") | Out-Null
-    if (Test-Path $IvyeaBin) {
-        & $IvyeaBin self doctor
-        try { & $IvyeaBin retrieval sync --json | Out-Null } catch {}
-        try { & $IvyeaBin self service-start --host 127.0.0.1 --port 8765 | Out-Host } catch {
-            Write-Warn "IvyeaAgent 服务暂未启动；打开 IvyeaOps 后会自动重试拉起。"
-        }
-        Write-Info "  IvyeaAgent 已就绪：$IvyeaBin"
-    } else {
-        Write-Warn "未检测到 ivyea.exe；IvyeaOps 仍可启动，但右下角 IvyeaAgent 会显示未连接。"
     }
 } catch {
     Write-Fail "IvyeaAgent 安装未完成，请检查安装源或指定 IVYEA_AGENT_LOCAL。$_"

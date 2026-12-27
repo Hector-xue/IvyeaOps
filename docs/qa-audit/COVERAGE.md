@@ -10,3 +10,5 @@
 | 业务与工具 | metrics、tools、ui 和 checks 的基线按标识核对。本机回归不能替代原生设备、独立恢复、线上供应商及最终业务验收。 |
 
 历史库的跨身份演练仅适用于受控 Linux 专机。checks/cold_upgrade.py 要求隔离运行目录、临时盘、独立合成数据、真实旧版归档与完整可见的进程表。禁止直接在工作站和生产目录执行。
+
+Windows 安装回归由 `WindowsInstaller.test_single_verified_agent_start` 检查版本、依赖和启动顺序，Windows 原生解析与安装另验。
