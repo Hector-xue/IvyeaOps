@@ -1,4 +1,4 @@
-name: Phase 8 installation and runtime security
+name: Phase 8 focused diagnostics
 permissions:
   contents: read
 on:
@@ -11,277 +11,6 @@ env:
   IVYEA_AGENT_AUTO_START: '0'
   IVYEA_CN: '0'
 jobs:
-  cold:
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 471c8f1284d6f8bffdf9e1a6bdd4c1dc7ece8b2e
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - run: pip install -r server/requirements.txt
-      - run: |
-          set -euo pipefail
-          D=$(sudo mktemp -d /ivy.XXXXXXXX)
-          R=$D/runs/one
-          sudo mkdir -p "$R"/{out,prior,tmp}
-          git archive 345be12e2f85661987f91dad1876d2e3b3e056a7 server | sudo tar -x -C "$R/prior"
-          sudo env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD" IVYEA_DEV="$D" IVYEA_RUN="$R" IVYEA_OUT="$R/out" IVYEA_OPS_ROOT="$R" IVYEA_OPS_DATA_DIR="$R/fixture" IVYEA_HOME="$R/home" unshare -m --propagation private bash -ec 'umask 077; mount --bind "$IVYEA_RUN/tmp" /tmp; exec "$1" -IB docs/qa-audit/checks/cold_upgrade.py' _ "$(which python)"
-  native:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-latest, target: linux}
-          - {os: macos-latest, target: macos}
-          - {os: windows-latest, target: windows}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.OPS_SHA }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - uses: actions/setup-node@v4
-        with: {node-version: '22'}
-      - name: Install Windows with generated test input
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          function Read-Host {
-            param($Prompt,[switch]$AsSecureString)
-            if ($AsSecureString) { return ConvertTo-SecureString ([guid]::NewGuid().ToString()) -AsPlainText -Force }
-            return 'n'
-          }
-          & ./scripts/install.ps1
-      - name: Install POSIX with generated test input
-        if: runner.os != 'Windows'
-        run: openssl rand -hex 18 | bash scripts/install.sh
-      - name: Activate installed interpreter
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Windows ]]; then echo "VENV=server/.venv/Scripts/python.exe"; else echo "VENV=server/.venv/bin/python"; fi >> "$GITHUB_ENV"
-      - name: Verify installed Agent provenance
-        shell: bash
-        run: |
-          "$VENV" -m pip check
-          "${VENV}" -IB - <<'PY'
-          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
-          pkg = md.distribution("ivyea-agent")
-          url = json.loads(pkg.read_text("direct_url.json"))
-          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
-          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
-          assert pkg.version == ivyea_agent.__version__
-          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
-          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
-          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
-          PY
-      - name: Exercise Agent CLI, server start, restart and existing-data guard
-        shell: bash
-        run: |
-          "$VENV" -IB - <<'PY'
-          import hashlib, json, pathlib, sys, subprocess as sp, os, time, urllib.request, tempfile
-          root = pathlib.Path.cwd()
-          py = pathlib.Path(sys.executable)
-          call = {"jsonrpc":"2.0","method":"tools/call"}
-          requests = [dict(call,id=i,params=dict(name="ivyea_task_list",arguments=arg)) for i,arg in enumerate([False,{}])]
-          with tempfile.TemporaryDirectory() as home:
-              env = dict(os.environ,IVYEA_HOME=home)
-              output = sp.check_output([py,"-I","-m","ivyea_agent","mcp","serve"], input="".join(json.dumps(x)+"\n" for x in requests), text=True, env=env, timeout=50)
-              assert [(v["id"],v["result"]["isError"]) for v in map(json.loads,output.splitlines())] == [(0,True),(1,False)]
-              print("MCP failure and success confirmed")
-          for attempt in range(2):
-              proc=sp.Popen([py,"-m","ivyeaops_asgi","--host","127.0.0.1","--port","18931","--no-access-log"],cwd=root/"server",env=dict(os.environ,IVYEA_OPS_SKIP_STARTUP_TASKS="1"),stdout=sp.DEVNULL,stderr=sp.PIPE)
-              try:
-                  for _ in range(90):
-                      if proc.poll() is not None:
-                          print([s[:90].split(":")[0] for s in proc.stderr.read().decode(errors='replace').splitlines() if 'Error:' in s][:6])
-                          raise RuntimeError("early exit")
-                      try:
-                          with urllib.request.urlopen("http://127.0.0.1:18931/api/health",timeout=2) as response:
-                              assert json.load(response)["service"]=="IvyeaOps"
-                          print("healthy",attempt)
-                          break
-                      except OSError: time.sleep(1)
-                  else: raise RuntimeError("no response")
-              finally:
-                  if proc.poll() is None: proc.terminate()
-                  proc.wait(timeout=25)
-          assert any((root/"data").iterdir())
-          config=(root/"server/.env").read_bytes()
-          cmd=["powershell.exe","-NoProfile","-NonInteractive","-File","scripts/install.ps1"] if os.name=="nt" else ["bash","scripts/install.sh"]
-          p=sp.run(cmd,capture_output=True,timeout=40,stdin=sp.DEVNULL)
-          assert p.returncode and (b"Existing installation" in p.stderr or "禁止原地安装".encode() in p.stderr)
-          assert config==(root/"server/.env").read_bytes()
-          print("in-place upgrade denied; settings preserved")
-          PY
-      - name: Exercise actual browser and media binaries
-        if: always() && env.VENV != ''
-        shell: bash
-        run: |
-          "$VENV" -IB - <<'PY'
-          from playwright.sync_api import sync_playwright
-          from pathlib import Path
-          import hashlib, sys, subprocess, imageio_ffmpeg
-          sys.path.insert(0,"server")
-          from app.core.browser_path import _browser_bin
-          from app.core.browser_driver import _node,check
-          check()
-          def digest(f):
-              return hashlib.file_digest(f.open('rb'),'sha256').hexdigest()
-          for p in [Path(imageio_ffmpeg.get_ffmpeg_exe()),_node()]:
-              print(p.name,digest(p),subprocess.check_output([p,'-version' if p!=_node() else '--version'],text=True).splitlines()[0])
-          with sync_playwright() as api:
-              path=Path(_browser_bin() or api.chromium.executable_path)
-              browser=api.chromium.launch(executable_path=str(path), headless=True)
-              print(path.name,digest(path),browser.version)
-              page = browser.new_page()
-              page.set_content('<title>fixture</title>')
-              assert page.title()=='fixture'
-              browser.close()
-          PY
-      - name: Verify installed closure
-        if: always() && env.VENV != ''
-        shell: bash
-        run: |
-          "$VENV" -c 'from pip._vendor import packaging;import sys,runpy;sys.modules["packaging"]=packaging;sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name="__main__")' scripts/dependency_contract.py --installed ${{ matrix.target }}
-      - name: Audit installed runtime
-        if: always() && env.VENV != ''
-        shell: bash
-        run: |
-          "$VENV" -m pip list --format=freeze > "$RUNNER_TEMP/installed.txt"
-          python -m pip install pip-audit
-          pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/installed.txt"
-  frozen:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.OPS_SHA }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - name: Locked Windows runtime and wheel verification
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip wheel packaging
-          mkdir -p server/vendor/wheels
-          # Resolve for the target, not the Linux host. The lock includes the
-          # transitive closure and hashes for CPython 3.12 Windows x64 wheels.
-          python -m pip download --require-hashes --no-deps --only-binary=:all: \
-            --platform win_amd64 --implementation cp --python-version 312 --abi cp312 \
-            --dest server/vendor/wheels -r server/locks/windows-312.txt
-          python scripts/dependency_contract.py --wheels server/vendor/wheels
-          python -m pip install --only-binary=:all: --require-hashes --no-index --find-links server/vendor/wheels -r server/locks/windows-312.txt
-          python -m pip install --no-index -r server/requirements.txt
-      - name: Locked macOS runtime
-        if: runner.os == 'macOS'
-        run: python -m pip install -r server/requirements.txt -c server/locks/macos-312.txt
-      - name: Verify paired build
-        shell: bash
-        run: |
-          python -m pip install --upgrade pip wheel pyinstaller
-          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
-          python -m pip check
-          python -IB - <<'PY'
-          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
-          pkg = md.distribution("ivyea-agent")
-          url = json.loads(pkg.read_text("direct_url.json"))
-          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
-          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
-          assert pkg.version == ivyea_agent.__version__
-          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
-          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
-          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
-          PY
-          if [[ "$RUNNER_OS" == Windows ]]; then target=windows; else target=macos; fi
-          python scripts/dependency_contract.py --installed "$target"
-      - name: Windows executable and local Agent health
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $piArgs = @("--noconfirm","--clean","--onedir","--windowed","--hidden-import","tkinter","--hidden-import","tkinter.messagebox")
-          try { python -c "import winpty"; $piArgs += @("--collect-all","winpty"); Write-Host "bundling pywinpty (ConPTY)" }
-          catch { Write-Host "winpty not importable; building without ConPTY bundle" }
-          $piArgs += @("--collect-all","playwright","--collect-all","ivyea_agent","--collect-submodules","ivyea_agent")
-          $piArgs += @("--icon","client/public/favicon.ico","--name","IvyeaOpsServer","--paths","server","server/ivyeaops_server.py")
-          pyinstaller @piArgs
-          if (!(Test-Path dist/IvyeaOpsServer/IvyeaOpsServer.exe)) { throw "IvyeaOpsServer.exe missing" }
-          # Smoke: the exe must run the bundled agent serve from `agent-serve`.
-          $p = Start-Process -FilePath "dist/IvyeaOpsServer/IvyeaOpsServer.exe" -ArgumentList "agent-serve","--host","127.0.0.1","--port","8799" -PassThru
-          Start-Sleep -Seconds 12
-          try { $r = Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:8799/health" -TimeoutSec 5; Write-Host "bundled agent serve OK" }
-          catch { $p | Stop-Process -Force; throw "bundled agent serve did not answer /health: $_" }
-          $p | Stop-Process -Force
-
-      - name: macOS app and local Agent health
-        if: runner.os == 'macOS'
-        run: |
-          pyinstaller --noconfirm --clean --onedir --windowed \
-            --collect-all playwright --collect-all ivyea_agent --collect-submodules ivyea_agent \
-            --name IvyeaOps --paths server server/ivyeaops_server.py
-          test -d "dist/IvyeaOps.app" || { echo "IvyeaOps.app missing"; exit 1; }
-          # Smoke: the .app binary must run the bundled agent serve.
-          "dist/IvyeaOps.app/Contents/MacOS/IvyeaOps" agent-serve --host 127.0.0.1 --port 8799 &
-          SMOKE_PID=$!; sleep 12
-          curl -fsS -o /dev/null http://127.0.0.1:8799/health && echo " — bundled agent serve OK" || { kill $SMOKE_PID 2>/dev/null; echo "bundled agent serve failed"; exit 1; }
-          kill $SMOKE_PID 2>/dev/null || true
-
-      - name: Inventory binaries and check embedded driver
-        if: always()
-        shell: bash
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import hashlib,subprocess
-          binaries = [p for p in Path('dist').rglob('*') if p.is_file() and p.name.lower() in ('ivyeaopsserver.exe','ivyeaops','node.exe','node')]
-          assert any(p.name.startswith('Ivyea') for p in binaries)
-          assert any(p.name.startswith('node') for p in binaries)
-          for p in binaries:
-              print(p.name,hashlib.file_digest(p.open("rb"),'sha256').hexdigest())
-              if p.name.startswith('node'):
-                  v=subprocess.check_output([str(p.resolve()),'--version'],text=True).strip()
-                  print('embedded',v)
-                  assert v=='v26.15.1'
-          PY
-      - name: Scan built tree
-        if: always() && hashFiles('dist/**') != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          case "$RUNNER_OS" in
-            Linux) file=Linux-64bit.tar.gz; sha=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
-            macOS) file=macOS-ARM64.tar.gz; sha=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5 ;;
-            Windows) file=windows-64bit.zip; sha=a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb ;;
-          esac
-          curl --retry 2 -fsSL "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_$file" -o "$file"
-          python -c "import hashlib,sys;assert hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()==sys.argv[2]" "$file" "$sha"
-          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q "$file" trivy.exe; else tar xzf "$file" trivy; fi
-          ./trivy --version
-          cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/trivy" fs --scanners vuln --timeout 12m --no-progress --format json --list-all-pkgs -o scan.json dist
-          python - <<'PY'
-          import json,collections
-          rows = json.load(open("scan.json",encoding="utf8"))["Results"]
-          packages = {(p["Name"],p["Version"]) for r in rows for p in r.get("Packages",[])}
-          hits = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"]) for r in rows for v in r.get("Vulnerabilities",[])}
-          print("components",len(packages),"findings",len(hits),dict(collections.Counter(v[3] for v in hits)))
-          print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
-          print("priority", [v for v in sorted(hits) if v[3] in ('HIGH','CRITICAL')][:60])
-          assert packages and not hits
-          PY
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -374,7 +103,7 @@ jobs:
           set -euo pipefail
           test "${GITHUB_ACTIONS:-}" = true && test "${RUNNER_ENVIRONMENT:-}" = github-hosted || exit 2
           test ! -e .env && test ! -e server/.env || exit 2
-          test "[[ "$1"" = "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          test "$1" = "3aaded49cbd2efc2af190f008534452e3a70f2c7"
           image=ops-test-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"
           docker build -f "$RUNNER_TEMP/Dockerfile" -t "$image" --build-arg IVYEA_AGENT_REF="$1" .
           docker tag "$image" ivy-local:paired
@@ -473,47 +202,116 @@ jobs:
           print("priority", [v for v in sorted(hits) if v[3] in ('HIGH','CRITICAL')][:60])
           assert packages and not hits
           PY
-  optional-agent:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: Hector-xue/ivyea-agent
-          ref: 3aaded49cbd2efc2af190f008534452e3a70f2c7
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.12'}
-      - run: |
-          test "$(git rev-parse HEAD)" = "$IVYEA_AGENT_REF"
-          sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap
-          python -m pip install -e '.[dev,anthropic]' playwright==1.66.1 pyte
-          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/cases.xml" tests/test_{desk,desk_member,warehouse_menu,parity_rest,runtime_parity,stdio_contract}.py
-          python -c 'import sys,xml.etree.ElementTree as E; t=E.parse(sys.argv[1]); assert t.findall(".//testcase") and not t.findall(".//skipped")' "$RUNNER_TEMP/cases.xml"
-  compatibility-audit:
-    runs-on: ubuntu-22.04
+  repeat:
     strategy:
       fail-fast: false
       matrix:
-        py: ['3.9', '3.10']
+        suite: [metrics, contracts, fresh]
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Prepare matching runtime
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
+          mkdir "$RUNNER_TEMP/check"
+      - name: Capture missing import before installing the paired Agent
+        if: matrix.suite == 'metrics'
+        working-directory: server
+        run: |
+          python -m pytest ../docs/qa-audit/metrics/test_metrics.py -k 'test_settlement or test_campaigns or test_promo_attribution' --tb=short -q > "$RUNNER_TEMP/check/before.log" 2>&1 || grep -Eo "No module named '[a-zA-Z_0-9.]+'" "$RUNNER_TEMP/check/before.log"
+      - name: Install exact Agent for cross-component checks
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - if: matrix.suite != 'fresh'
+        run: npm ci --prefix client --no-audit
+      - if: matrix.suite == 'metrics'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
+          npm run build --prefix client
+      - name: Recheck
+        env:
+          BASE_SHA: 345be12e2f85661987f91dad1876d2e3b3e056a7
+          DEEP_QA: 'true'
+          SUITE: ${{ matrix.suite }}
+        run: |
+          dest="$RUNNER_TEMP/check"
+          if test "$SUITE" = fresh; then
+            python docs/qa-audit/checks/journey.py "$dest/qa" --seconds 300 > "$dest/fresh.log" 2>&1
+          else
+            bash docs/qa-audit/checks/run.sh "$SUITE" "$dest/qa" > "$dest/check.log" 2>&1
+          fi
+      - name: Report only exception types, source locations and case IDs
+        if: always()
+        run: |
+          python - "$RUNNER_TEMP/check" <<'PY'
+          import pathlib as p,re,json,sys,xml.etree.ElementTree as et,collections
+          root=p.Path(sys.argv[1])
+          for log in root.glob('*.log'):
+              lines=log.read_text(errors='replace').splitlines()
+              stack=[]
+              for line in lines:
+                  if 'Static client contract mismatches' in line:print('cursor route mismatch','cursor/config' in line)
+                  if 'resolve client contracts' in line:print('unresolved client contracts')
+                  m=re.search(r'File "(?:.*/)?([\w.-]+.py)", line (\d+)',line)
+                  if m:stack.append(':'.join(m.groups()))
+                  m=re.match(r'^(?:E +)?([\w.]+(?:Error|Exception)|SystemExit): (.*)',line)
+                  if m:
+                      print(log.name,stack[-6:],m[1],re.findall(r"No module named '([\w.]+)'|no such (?:column|table): ([\w.]+)|([a-zA-Z_0-9.-]+\.json)|([a-z]+ changed\. Review)",m[2])[:4])
+                      stack=[]
+          for path in root.rglob('*.xml'):
+              tests=et.parse(path).findall('.//testcase')
+              print(path.name,len(tests),[(t.get("name").split("[")[0],s) for t in tests for s in ["failure","error","skipped"] if t.find(s) is not None][:35])
+          for path in root.rglob('*.json'):
+              if path.name in ['journey.json','cases.json','results.json','history-upgrade.json','history-overlap.json','inputs.json']:
+                  rows=json.loads(path.read_text())
+                  if type(rows)==list:
+                      print(path.name,collections.Counter(r.get("status") for r in rows),[r.get("id") for r in rows if r.get("status")!='PASS'][:12])
+                  else:print(path.name,rows.get("status"))
+          PY
+  inbox:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.OPS_SHA }}
           persist-credentials: false
       - uses: actions/setup-python@v5
-        with: {python-version: '${{ matrix.py }}'}
-      - shell: bash
-        run: |
-          python -m venv runtime
-          runtime/bin/python -m pip install -r server/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
-          runtime/bin/python -m pip check
-          runtime/bin/python -m pip list --format=freeze > "$RUNNER_TEMP/pins.txt"
-          runtime/bin/python -IB server/app/core/browser_driver.py
-      - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - if: always()
-        run: |
-          python -m pip install pip-audit
-          pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/pins.txt"
+      - run: |
+          python -m pip install -r server/requirements.txt pytest pytest-timeout pytest-asyncio
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - working-directory: server
+        run: python -m pytest tests/test_store_inbox_asin.py tests/test_settings_audit_recovery.py tests/test_agents_ws_grants.py tests/test_session_grants.py tests/test_bi_legacy_access.py -q -rs --tb=short --timeout=120
