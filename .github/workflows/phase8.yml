@@ -1,33 +1,464 @@
-name: Phase 8 original installer and cold migration
+name: Phase 8 paired diagnostic
+permissions:
+  contents: read
 on:
   push:
     branches: [qa/phase8-diagnostics-20261227]
-permissions:
-  contents: read
+env:
+  OPS_SHA: 471c8f1284d6f8bffdf9e1a6bdd4c1dc7ece8b2e
+  PYTHONUTF8: '1'
+  IVYEA_AGENT_REF: 3aaded49cbd2efc2af190f008534452e3a70f2c7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_CN: '0'
 jobs:
-  original-windows:
+  lint:
+    name: ruff (后端 lint 门禁)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+
+
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check
+          src: server docs/qa-audit/checks
+
+  server:
+    name: server tests (${{ matrix.os }} · py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+
+
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.12"]
+        exclude:
+
+
+          - os: macos-latest
+            python: "3.9"
+
+
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-22.04
+            python: "3.9"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout
+      - name: Install and verify the exact Agent
+        shell: bash
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+
+
+
+      - name: Test
+        working-directory: server
+        run: python -m pytest tests -q --timeout=120 --timeout-method=thread --junitxml=../backend.xml > ../backend.log 2>&1
+        env:
+          PYTHONUTF8: "1"   # Windows 中文编码护栏
+      - name: Verify Windows installer junction protection
+        if: always() && runner.os == 'Windows'
+        run: python docs/qa-audit/checks/test_build_safety.py WindowsInstaller
+      - name: Check executed cases
+        if: always()
+        run: python docs/qa-audit/checks/gate.py junit backend.xml --platform
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py backend . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
+
+
+
+
+
+
+
+  app-tests:
+    name: server tests · app/tests (ubuntu · py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout
+      - name: Install and verify the exact Agent
+        shell: bash
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - name: Test
+        working-directory: server
+        env:
+          PYTHONUTF8: "1"
+          QA_TRACE: ${{ github.workspace }}/app.ndjson
+          PYTHONPATH: ${{ github.workspace }}/docs/qa-audit/checks
+        run: python -m pytest app/tests -p trace_qa -q --timeout=180 --timeout-method=thread --junitxml=../app.xml > ../app.log 2>&1
+      - name: Check executed cases
+        if: always()
+        run: python docs/qa-audit/checks/gate.py junit app.xml
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py app . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  #
+
+
+
+
+  migrate-cross-platform:
+    name: 跨平台迁移 (Linux 导出 → Windows 还原)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r server/requirements.txt
+      - name: 造数据并导出
+        working-directory: server
+        shell: bash
+        run: python ../scripts/ci_migrate_export.py
+        env: { PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migrate-archive
+          path: server/ci-migrate/*.zip
+          retention-days: 1
+
+  migrate-restore-windows:
+    name: 跨平台迁移 · Windows 还原
+    runs-on: windows-latest
+    needs: [migrate-cross-platform]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r server/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: migrate-archive
+          path: server/ci-migrate
+      - name: 还原并核对
+        working-directory: server
+        shell: bash
+        run: python ../scripts/ci_migrate_verify.py
+        env: { PYTHONUTF8: "1" }
+
+  migrate-restore-macos:
+    name: 跨平台迁移 · macOS 还原
+    runs-on: macos-latest
+    needs: [migrate-cross-platform]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r server/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: migrate-archive
+          path: server/ci-migrate
+      - name: 还原并核对
+        working-directory: server
+        shell: bash
+        run: python ../scripts/ci_migrate_verify.py
+        env: { PYTHONUTF8: "1" }
+
+  powershell-syntax:
+
+
+
+
+    name: PowerShell 脚本语法门禁
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2a77b7e5d35bf283ce6d64fb160e41a4601bf0ee
+          ref: ${{ env.OPS_SHA }}
           persist-credentials: false
-      - shell: pwsh
+      - name: 解析全部 .ps1
+        shell: pwsh
         run: |
-          $errors = $null
-          [Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/install.ps1),[ref]$null,[ref]$errors) | Out-Null
-          $errors | ForEach-Object { Write-Host $_.Extent.StartLineNumber $_.ErrorId }
-          $s = Get-Content scripts/install.ps1 -Raw
-          $launches = ([regex]::Matches($s,'self service-start')).Count
-          Write-Host "launches $launches"
-          if ($errors.Count -or $launches -ne 1) { exit 1 }
+          $bad = 0
+          Get-ChildItem -Recurse -Filter *.ps1 |
+            Where-Object { $_.FullName -notmatch '\\node_modules\\' } |
+            ForEach-Object {
+              $errors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile(
+                $_.FullName, [ref]$null, [ref]$errors) | Out-Null
+              if ($errors -and $errors.Count -gt 0) {
+                $bad++
+                Write-Host "::error file=$($_.FullName)::$($errors.Count) 处语法错误"
+                $errors | ForEach-Object { Write-Host "  行 $($_.Extent.StartLineNumber): $($_.Message)" }
+              } else {
+                Write-Host "ok  $($_.Name)"
+              }
+            }
+          if ($bad -gt 0) { exit 1 }
+
+  client:
+    name: Frontend build and static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+
+
+      - name: Install
+        working-directory: client
+        run: npm ci
+      - name: Typecheck
+        working-directory: client
+        run: npm run typecheck
+      - name: 门禁：不许直接读后端 detail
+        working-directory: client
+
+
+        run: node scripts/check-errtext.mjs
+      - name: 门禁：不许按智能体名字分叉 + 任务台组装根体量
+        working-directory: client
+
+        run: node scripts/check-agent-neutral.mjs
+      - name: Build
+        working-directory: client
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-client
+          overwrite: true
+          path: client/dist
+          retention-days: 2
+          if-no-files-found: error
+
+  audit:
+    name: QA / ${{ matrix.suite }}
+    needs: client
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [contracts, metrics, tools, browser, dependencies]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-client
+          path: client/dist
+      - name: Install local audio and compression fixtures
+        if: matrix.suite == 'tools'
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg zstd
+      - name: CJK fonts for browser rendering
+        if: matrix.suite == 'browser' || matrix.suite == 'metrics'
+        run: sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
+          npm ci --prefix client --no-audit
+      - name: Check out Agent fixtures
+        if: matrix.suite == 'tools'
+        run: |
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+          python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
+      - name: Install and verify the exact Agent
+        if: matrix.suite == 'tools'
+        shell: bash
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - name: Confirm browser availability
+        if: matrix.suite != 'dependencies'
+        run: google-chrome --version
+      - name: Verify both history stores with isolated databases
+        if: matrix.suite == 'contracts' && (success() || failure())
+        run: |
+          python -IB docs/qa-audit/history_probe.py --ref HEAD --out "$RUNNER_TEMP/history.json" > "$RUNNER_TEMP/history.log" 2>&1
+      - name: Run isolated checks
+        if: success() || failure()
+        env:
+          BASE_SHA: 345be12e2f85661987f91dad1876d2e3b3e056a7
+          DEEP_QA: 'true'
+        run: |
+          bash docs/qa-audit/checks/run.sh ${{ matrix.suite }} "$RUNNER_TEMP/qa" > "$RUNNER_TEMP/qa-private.log" 2>&1
+      - name: Export only measured statuses and offline captures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa"
+          if test -f "$RUNNER_TEMP/history.json"; then mv "$RUNNER_TEMP/history.json" "$RUNNER_TEMP/qa/"; fi
+          if test -f "$RUNNER_TEMP/qa-private.log"; then mv "$RUNNER_TEMP/qa-private.log" "$RUNNER_TEMP/qa/console.log"; fi
+          python docs/qa-audit/checks/public_evidence.py ${{ matrix.suite }} "$RUNNER_TEMP/qa" "$RUNNER_TEMP/public-report"
+          python - "$RUNNER_TEMP/qa" <<'PY'
+          import json, sys, pathlib, re
+          root = pathlib.Path(sys.argv[1])
+          for f in ('linux','windows','macos','pip'):
+              path = root / (f+'.json')
+              if path.is_file() and path.stat().st_size:
+                  data = json.loads(path.read_text())
+                  deps = data['dependencies']
+                  print(f,len(deps),[(d['name'],d.get('version'),v['id']) for d in deps for v in d.get('vulns',[])])
+          for f in ('diff.txt','log.txt','console.log'):
+              if (root/f).is_file():
+                  lines=(root/f).read_text(errors="replace").splitlines()
+                  print(f, [m.group(0) for s in lines if (m:=re.match(r'^(?:FAILED [a-zA-Z0-9_./]+\.py::[\w:]+|ValueError: (?:incomplete|missing|\w+ changed\. Review)|\w+Error: No module named |[0-9]+ (?:passed|failed)|\w+Error: (?:tool test failure|missing audit event))',s))][:35])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  required:
+
+    name: Diagnostic aggregate (eight groups)
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [lint, server, app-tests, migrate-cross-platform, migrate-restore-windows, powershell-syntax, client, audit]
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'length == 8 and all(.[]; .result == "success")'
+      - uses: actions/checkout@v4
+        if: success() || failure()
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: success() || failure()
+        with:
+          pattern: '{app,backend-*,qa-*}-${{ github.run_attempt }}'
+          path: ${{ runner.temp }}/receipts
+      - name: Require current job evidence and Linux passes for deferred tests
+        if: success() || failure()
+        run: python3 docs/qa-audit/checks/verify_reports.py "$RUNNER_TEMP/receipts" "$GITHUB_RUN_ATTEMPT"
+  node-suites:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - working-directory: client
+        run: |
+          npm ci --no-audit
+          rc=0
+          for suite in $(node -e "console.log(Object.keys(require('./package.json').scripts).filter(x=>x.startsWith('test:')&&!x.startsWith('test:e2e:')).join(' '))"); do
+            npm run "$suite" || rc=1
+          done
+          exit "$rc"
   cold:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2a77b7e5d35bf283ce6d64fb160e41a4601bf0ee
+          ref: 471c8f1284d6f8bffdf9e1a6bdd4c1dc7ece8b2e
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -35,7 +466,7 @@ jobs:
       - run: pip install -r server/requirements.txt
       - run: |
           set -euo pipefail
-          D=$(sudo mktemp -d /opt/ivy.XXXXXXXX)
+          D=$(sudo mktemp -d /ivy.XXXXXXXX)
           R=$D/runs/one
           sudo mkdir -p "$R"/{out,prior,tmp}
           git archive 345be12e2f85661987f91dad1876d2e3b3e056a7 server | sudo tar -x -C "$R/prior"
