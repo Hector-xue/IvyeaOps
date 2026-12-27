@@ -8,7 +8,7 @@ export function fmtMoney(v: number | null | undefined, currency = ""): string {
   if (currency) {
     try {
       return new Intl.NumberFormat("zh-CN", {
-        style: "currency", currency, maximumFractionDigits: currency === "JPY" ? 0 : 2,
+        style: "currency", currency,
       }).format(v);
     } catch {
       /* 认不出的币种代码：退回纯数字 + 代码 */
@@ -45,8 +45,8 @@ export function StaleBanner({ reason, syncedAt, fixLink }: { reason: string; syn
   if (!reason) return null;
   return (
     <Notice tone="warn" action={fixLink && <Link to={fixLink} className="dsx-btn sm">怎么修</Link>}>
-      <b>领星暂时连不上</b>，{syncedAt ? `下面是 ${fmtWhen(syncedAt)} 的数据。` : "下面是最近一次拉到的数据。"}
-      <span className="ov-stale-why" title={reason}> {reason}</span>
+      <b>{reason}</b>
+      {syncedAt && <span className="ov-stale-why"> 数据读取于 {fmtWhen(syncedAt)}</span>}
     </Notice>
   );
 }

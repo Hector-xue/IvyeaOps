@@ -15,7 +15,7 @@
  * 跑：HARNESS_PORT=5296 node e2e/agent-settings.mjs
  */
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -28,10 +28,71 @@ const aiCard = `[...document.querySelectorAll(".cnx-card")].find((c) => c.queryS
 // 真鼠标点：先滚进视口（设置对话框里内容很长，视口外的坐标点不到东西）
 const tap = async (send, sel) => {
   await evaluate(send, `document.querySelector(${q(sel)})?.scrollIntoView({ block: "center" })`);
-  await delay(150);
+  // 连接卡与设置卡有独立的展开、定位动画。等按钮停止移动并核对真实落点。
+  const landed = await evaluate(send, `(async () => {
+    const selector = ${q(sel)};
+    const deadline = performance.now() + 4000;
+    let stableSince = performance.now(), x, y;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const el = document.querySelector(selector);
+      if (!el || el.disabled) { stableSince = performance.now(); continue; }
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      if (cx !== x || cy !== y || !el.contains(document.elementFromPoint(cx, cy))) {
+        x = cx; y = cy; stableSince = performance.now();
+        continue;
+      }
+      if (performance.now() - stableSince < 180) continue;
+      window.__settingsHits = [];
+      for (const kind of ["mousedown", "mouseup", "click"]) {
+        document.addEventListener(kind, e => {
+          if (e.isTrusted && e.composedPath().includes(el)) window.__settingsHits.push(e.type);
+        }, { capture: true, once: true });
+      }
+      return true;
+    }
+    return false;
+  })()`);
+  assert.ok(landed, "按钮移动中或不可点击 " + sel);
   await click(send, sel);
+  assert.deepEqual(await evaluate(send, "window.__settingsHits"), ["mousedown", "mouseup", "click"], "点击目标漂移 " + sel);
 };
 const openSettings = (send) => evaluate(send, `window.dispatchEvent(new CustomEvent("ivyea-ops:open-settings", { detail: {} }))`);
+
+// Vite 开发服务给出 SVG URL，构建后可能内联。核对当前图像的解码、实际像素和完整 SVG，
+// XML 解析消除 URL 编码和属性引号差异，文件名、标题或供应商文案均不能代替图像本身。
+const logoURL = id => new URL(`../src/components/quota/logos/${id}.svg`, import.meta.url);
+async function checkLogo(send, selector, id) {
+  const source = await readFile(logoURL(id), "utf8");
+  // qpop-in 从 opacity:0 开始，在入场动画显示出图标之后再采样。
+  await waitFor(send, `document.querySelector(${q(selector)})?.checkVisibility({opacityProperty:true, visibilityProperty:true})`, id + " 图标可见");
+  const result = await evaluate(send, `(async () => {
+    const img = document.querySelector(${q(selector)});
+    await img.decode();
+    const src = img.currentSrc;
+    const uri = new URL(src);
+    if (uri.protocol !== "data:" && uri.origin !== location.origin) throw Error("non-local logo");
+    const response = await fetch(src);
+    if (!response.ok) throw Error("missing logo");
+    const xml = text => {
+      const root = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+      if (root.localName !== "svg" || root.querySelector("parsererror")) throw Error("invalid logo");
+      return new XMLSerializer().serializeToString(root);
+    };
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, 64, 64);
+    const painted = ctx.getImageData(0,0,64,64).data.some((x,i) => i%4 === 3 && x > 0);
+    return {painted, visible: img.naturalWidth > 0 && img.naturalHeight > 0 && img.width > 0 && img.height > 0 &&
+        img.checkVisibility({opacityProperty:true, visibilityProperty:true}),
+      same: xml(await response.text()) === xml(${q(source)}), encoding: uri.protocol === "data:" ? "inline" : "file"};
+  })()`);
+  assert.ok(result.visible && result.painted, id + " 图标未呈现 " + JSON.stringify(result));
+  assert.ok(result.same, id + " 图标内容不匹配");
+  console.log("rendered", id, result.encoding);
+}
 
 async function run() {
   const harness = await startHarness();
@@ -52,8 +113,15 @@ async function run() {
     // ── 5：浮标（先看，后面切全局会改验证台状态）
     await send("Page.navigate", { url: ORIGIN + "/?r=/console" });
     await waitFor(send, `!!document.querySelector(".qfab .qp-mark img")`, "额度小标", 120_000);
-    const chipLogo = await evaluate(send, `document.querySelector(".qfab .qp-mark img").getAttribute("src")`);
-    assert.match(chipLogo, /claude/, "小标应显示在用且有额度的 Claude：" + chipLogo);
+    const chip = ".qfab .qp-mark img";
+    await checkLogo(send, chip, "claude");
+    const original = await evaluate(send, `document.querySelector(${q(chip)}).src`);
+    const wrong = "data:image/svg+xml;base64," + (await readFile(logoURL("codex"))).toString("base64");
+    await evaluate(send, `document.querySelector(${q(chip)}).src = ${q(wrong)}`);
+    await assert.rejects(checkLogo(send, chip, "claude"), /claude 图标内容不匹配/);
+    console.log("rejected Codex substituted for Claude");
+    await evaluate(send, `document.querySelector(${q(chip)}).src = ${q(original)}`);
+    await checkLogo(send, chip, "claude");
     assert.ok((await evaluate(send, `document.querySelector(".qfab").title`)).includes("Claude Code"));
     await click(send, ".qfab");
     await waitFor(send, `document.querySelectorAll(".qpop-row").length > 0`, "弹出卡");
@@ -61,6 +129,12 @@ async function run() {
     assert.deepEqual(rows, ["Claude Code", "DeepSeek", "Antigravity"], "能用的在上（在用的打头）、用完的在后：" + rows);
     const broken = await evaluate(send, `[...document.querySelectorAll(".qpop-broken li")].map((e) => e.innerText.replace(/\\s+/g, " ").trim())`);
     assert.deepEqual(broken, ["Codex 登录失效", "Grok 没登录"], "没登录 / 失效的沉底一行一家：" + broken);
+    for (const [i, id] of ["claude", "deepseek", "antigravity"].entries()) {
+      await checkLogo(send, `.qpop-list > li:nth-child(${i+1}) .qp-mark img`, id);
+    }
+    for (const [i, id] of ["codex", "grok"].entries()) {
+      await checkLogo(send, `.qpop-broken > li:nth-child(${i+1}) .qp-mark img`, id);
+    }
     const pop = await text(send, ".qpop");
     assert.ok(!pop.includes("Nowhere"), "没装的不该列出来");
     assert.ok((await text(send, ".qpop-row:first-child")).includes("在用"), "在用的那家要标出来");

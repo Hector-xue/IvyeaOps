@@ -201,6 +201,7 @@ def test_cancel_kills_the_turn_and_keeps_partial_text(monkeypatch):
     fr = _frames(got)
     assert fr[-1][0] == "cancelled" and fr[-1][1]["text"] == "半截"
     assert fr[-2][0] == "step" and fr[-2][1]["status"] == "error"     # 转圈的那一步收掉
+    assert fr[-2][1]["outcome"] == "cancelled"
     assert not turns.running(prep.session_id) and turns.cancel(prep.session_id) is False
     assert store.detail(prep.session_id)["messages"][-1]["content"] == "半截"
 
@@ -667,3 +668,51 @@ def test_console_brief_follows_the_session_owner(monkeypatch):
     monkeypatch.setattr(registry, "detect", lambda i, **kw: Detection(id=i, label=labels[i], ready=True))
     bare = global_agent.console_brief("")
     assert (bare["chip"], bare["display"]) == ("Claude Code", "Claude Code")   # 不知道模型就写名字
+
+
+@pytest.mark.parametrize("result,expected", [
+    ({"is_error": True, "content": "private"}, "error"),
+    ({"is_error": False, "content": "[工具返回错误]\n{\"ok\":false}"}, "error"),
+    ({"is_error": False, "content": '{"results":[]}'}, "ok"),
+    (None, "unknown"),
+])
+def test_one_shot_tool_state_is_persisted(monkeypatch, result, expected):
+    class Task:
+        id = "codex"
+        async def run_task(self, req):
+            events = [{"type": "tool_use", "name": "mcp_call_tool", "id": "c1", "input": {}}]
+            if result is not None:
+                events.append({"type": "tool_result", "tool_use_id": "c1", **result})
+            return TaskResult(text="回答", events=events)
+
+    _install(monkeypatch, Task(), current="codex")
+    prep = turns.prepare({"message": "核实"}, "owner")
+    frames = _frames(asyncio.run(_collect(prep)))
+    last = [d for n, d in frames if n == "step"][-1]
+    assert last["status"] == expected and last["id"] == "c1"
+    assert store.detail(prep.session_id)["steps"] == [last]
+    with store._conn() as conn:
+        row = conn.execute("SELECT failed, answer FROM ext_turns WHERE session_id=?", (prep.session_id,)).fetchone()
+    assert bool(row["failed"]) == (expected != "ok")
+    assert row["answer"] == "回答"
+
+
+def test_stream_tool_failure_precedes_done(monkeypatch):
+    be = _StreamBackend([{"kind": "tool_start", "name": "ivyea_ops_call_tool", "id": "x"},
+                         {"kind": "tool_end", "id": "x", "ok": True, "content": '{"ok":false,"error":"partial"}'},
+                         {"kind": "done", "text": "部分数据"}])
+    _install(monkeypatch, be)
+    prep = turns.prepare({"message": "查数据"}, "owner")
+    frames = _frames(asyncio.run(_collect(prep)))
+    assert frames[-1][1]["text"] == "部分数据"
+    assert store.detail(prep.session_id)["steps"][0]["status"] == "partial"
+
+
+def test_long_failed_answer_carries_warning_in_next_prompt(monkeypatch):
+    be = _StreamBackend([{"kind": "tool_start", "name": "kb", "id": "x"},
+                         {"kind": "done", "text": "原文" * 3000}])
+    _install(monkeypatch, be)
+    prep = turns.prepare({"message": "查数据"}, "owner")
+    asyncio.run(_collect(prep))
+    assert "核对回执" in F.history_prompt(store.history(prep.session_id), "继续")
+    assert store.detail(prep.session_id)["messages"][-1]["content"] == "原文" * 3000

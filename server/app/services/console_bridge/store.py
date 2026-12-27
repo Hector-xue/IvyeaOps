@@ -88,11 +88,12 @@ def finish_turn(session_id: str, turn: int, answer: str, steps: list[dict], *, f
 def history(session_id: str, limit_turns: int = 12) -> list[dict[str, str]]:
     """不能原生续聊的后端要回放的历史（最近几轮，按时间正序）。"""
     with _conn() as c:
-        rows = c.execute("SELECT user_text, answer FROM ext_turns WHERE session_id=? AND ended_at IS NOT NULL "
+        rows = c.execute("SELECT user_text, answer, failed FROM ext_turns WHERE session_id=? AND ended_at IS NOT NULL "
                          "ORDER BY turn DESC LIMIT ?", (session_id, limit_turns)).fetchall()
     out: list[dict[str, str]] = []
     for r in reversed(rows):
-        out += [{"role": "user", "content": r["user_text"]}, {"role": "assistant", "content": r["answer"] or ""}]
+        note = "[本轮未成功，请先核对回执，禁止据此自动重发或继续操作] " if r["failed"] else ""
+        out += [{"role": "user", "content": r["user_text"]}, {"role": "assistant", "content": ((r["answer"] or "")[:3900] + note if note else r["answer"] or "")}]
     return out
 
 

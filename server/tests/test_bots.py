@@ -308,6 +308,35 @@ def test_program_change_goes_to_you_with_link(fake):
     assert m["cards"][0]["status"] == "skipped" and m["cards"][0]["notes"][0]["text"] == "我自己去做"
 
 
+@pytest.mark.parametrize("success", [True, False])
+def test_image_card_waits_for_file_and_does_not_repeat(fake, monkeypatch, tmp_path, success):
+    monkeypatch.setattr(store, "root", lambda: tmp_path)
+    fake.plan = _plan({"key":"c1", "title":"生成主图", "bot":"ops", "tool":"image_generate",
+                       "args":{"prompt":"一只水杯"}, "accept":["有成图"]})
+    fake.program = {"ok": True, "result":{"task_id":"draw_0123"}}
+    monkeypatch.setattr(runner, "program_tools", lambda p: [{"name":"image_generate", "title":"作图", "risk":"R1"}])
+    calls = []
+    async def collect(task, folder):
+        from app.core.security import current_user
+        assert current_user.get()["id"] == OWNER["id"]
+        calls.append(task)
+        if not success:
+            raise ValueError("本次没有返回图片")
+        (folder / "成图-1.png").write_bytes(b"image")
+        return {"images":["成图-1.png"], "text":"已保存成图"}
+    monkeypatch.setattr(runner, "collect_images", collect)
+
+    async def go():
+        m = await service.create("请画一只水杯", OWNER, auto_start=True)
+        m = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        card = m["cards"][0]
+        assert calls == ["draw_0123"]
+        assert card["needs"]["kind"] == ("review" if success else "failed")
+        assert not card.get("image_task")
+        assert ("成图-1.png" in str(card["outputs"])) == success
+    asyncio.run(go())
+
+
 def test_rework_exhausted_then_manual_pass(fake):
     fake.plan = _plan({"key": "c1", "title": "写结论", "bot": "ivyea", "accept": ["x"]})
     fake.reviews = [False, False, False]
@@ -681,3 +710,59 @@ def test_plan_does_not_switch_on_plain_errors(fake, monkeypatch):
         return await _until(m["id"], lambda x: x["status"] in ("draft", "failed"))
     m = asyncio.run(go())
     assert m["status"] == "failed" and "ivyea 出错了" in m["error"]
+
+
+@pytest.mark.parametrize("outcome", ["partial", "unknown", "submitted", "pending"])
+def test_program_unconfirmed_stays_out_of_review(fake, monkeypatch, tmp_path, outcome):
+    monkeypatch.setattr(store, "root", lambda: tmp_path)
+    fake.plan = _plan({"key": "c1", "title": "取数", "bot": "ops", "tool": "market_collect_data",
+                       "args": {"query": "desk"}, "accept": ["回执"]})
+    monkeypatch.setattr(runner, "program_tools", lambda p: [{"name": "market_collect_data", "title": "取数", "risk": "R1"}])
+    calls = []
+    async def submit(*a, **kw):
+        calls.append(1)
+        return {"ok": outcome in ("pending", "submitted"), "state": outcome, "detail": "需核实",
+                "result": {"job_id": "local-1", "known": 0}}
+    monkeypatch.setattr(runner, "run_program", submit)
+    async def go():
+        m = await service.create("请取市场数据", OWNER, auto_start=True)
+        m = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        card = m["cards"][0]
+        assert card["status"] == "needs_you" and card["receipt_state"] == outcome
+        assert "local-1" in card["summary"] and calls == [1]
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("status", ["partial", "cancelled", "unknown", "disconnected"])
+def test_image_receipt_preserves_original_id(fake, monkeypatch, tmp_path, status):
+    from app.services import assistant_media as media, image_model
+    from app.core.errors import ServiceError
+    monkeypatch.setattr(store, "root", lambda: tmp_path)
+    fake.plan = _plan({"key": "c1", "title": "作图", "bot": "ops", "tool": "image_generate",
+                       "args": {"prompt": "杯子"}, "accept": ["一张"]})
+    fake.program = {"ok": True, "state": "submitted", "result": {"task_id": "draw_0123"}}
+    monkeypatch.setattr(runner, "program_tools", lambda p: [{"name": "image_generate", "title": "作图", "risk": "R1"}])
+    calls = []
+
+    async def query(tid):
+        calls.append(tid)
+        if status == "disconnected":
+            raise ServiceError(502, "等待超时")
+        return {"status": status, "images": ["fixture"] if status == "partial" else []}
+
+    async def source(name):
+        return b"synthetic-file"
+
+    monkeypatch.setattr(media, "image_status", query)
+    monkeypatch.setattr(media, "source_image", source)
+    monkeypatch.setattr(media, "_sniff_image", lambda data: ("png", None))
+    monkeypatch.setattr(image_model, "_validate", lambda data: data)
+
+    async def go():
+        m = await service.create("请画杯子", OWNER, auto_start=True)
+        m = await _until(m["id"], lambda x: x["status"] == "needs_you")
+        card = m["cards"][0]
+        assert card["receipt_state"] == ("unknown" if status == "disconnected" else status)
+        assert calls == [card["image_task"]] == ["draw_0123"]
+        assert ("成图-1.png" in str(card["outputs"])) == (status == "partial")
+    asyncio.run(go())

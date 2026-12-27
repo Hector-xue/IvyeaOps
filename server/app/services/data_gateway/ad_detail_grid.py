@@ -19,25 +19,32 @@ ROW = ".dataTables_scrollBody #contentTable tbody tr:visible"
 READ = r"""mode=>{
  const terms=mode===true,product=mode==='products',query=mode==='queries';
  const grid=document.querySelector('.dataTables_scrollBody #contentTable');
- const info=document.querySelector('.dataTables_info')?.innerText.trim().match(/^共\s*([\d,]+)\s*条$/);
+ const infoText=document.querySelector('.dataTables_info')?.innerText.trim();
+ const info=infoText?.match(/^共\s*(\d+|\d{1,3}(?:,\d{3})+)\s*条$/);
  const number=Number(document.querySelector('.dataTables_paginate .paginate_button.active')?.innerText);
  const size=Number(document.querySelector('select[name=contentTable_length]')?.value);
- if(!grid || !size || document.querySelector('.dataTables_processing')?.getClientRects().length)return null;
- if(!info && grid.querySelector('.dataTables_empty')?.innerText.trim()==='没有匹配结果' && grid.tBodies[0].rows.length===1)return {number:1,size,total:0,rows:[]};
- if(!info)return null;
- const total=Number(info[1].replace(/,/g,''));
+ if(!grid?.getClientRects().length || !size || !grid.tHead?.rows.length || grid.tBodies.length!==1 ||
+    document.querySelector('.dataTables_processing')?.getClientRects().length)return null;
+ const total=info?Number(info[1].replace(/,/g,'')):null;
  const cols=Array.from(grid.tHead.rows[0].cells,h=>h.innerText.replace(/\s+/g,''));
  const rows=[];
  let summary;
  const search=product?'ASIN':(terms||query)?'用户搜索词':'投放';
  if(![search,'曝光量','点击','花费','广告销售额','广告订单'].every(k=>cols.includes(k)))return null;
+ const empty=grid.tBodies[0].querySelector('.dataTables_empty');
+ if(empty){
+   // A zero counter can accompany a failed request. Require a single visible, known empty row.
+   if((infoText && total!==0) || grid.tBodies[0].rows.length!==1 || !empty.getClientRects().length ||
+      empty.parentElement.innerText.trim()!=='没有匹配结果')return {invalidEmpty:true};
+   return {number:1,size,total:0,rows:[]};
+ }
+ if(!total)return null;
  for(const tr of grid.tBodies[0].rows){
    if(!tr.getClientRects().length)continue;
-   if(!total && tr.querySelector('.dataTables_empty'))return {number:1,size,total,rows};
    if(tr.cells.length!==cols.length)return null;
    const cell=k=>tr.cells[cols.indexOf(k)];
    const row={};
-   for(const name of ['曝光量','点击','花费','广告销售额','直接销售额','广告订单','直接订单','广告销量','CPA','广告组合','服务状态','匹配方式','类型','投放']){
+   for(const name of ['币种','货币','币种代码','Currency','曝光量','点击','花费','广告销售额','直接销售额','广告订单','直接订单','广告销量','CPA','广告组合','服务状态','匹配方式','类型','投放']){
       const value=cell(name)?.innerText.trim();
       if(value && value.length<=240)row[name]=value;
    }
@@ -198,12 +205,16 @@ def query(page, days, terms, check, path, expected=None):
 def normalize(raw, profile, terms):
     pid, label, _ = profile
     shop, _, site = label.rpartition("-")
-    row = {"shop": shop, "site": site, "currency": store_fields.CURRENCY[site], "profile_id": pid}
+    row = {"shop": shop, "site": site, "profile_id": pid}
+    if code := store_fields.currency_for("campaign", raw):
+        row["currency"] = code
     for key, aliases in store_fields.REPORTS["campaign"].items():
-        v = next((raw[a] for a in aliases if raw.get(a)), None)
-        if not v:
+        v = next((raw[a] for a in aliases if raw.get(a) not in (None, "")), None)
+        if v is None:
             continue
         value = store_fields.text_value(v, key) if key in store_fields.TEXT else store_fields.numeric(v, key)
+        if key == "ads_cost" and value is not None and value < 0:
+            raise unavailable("广告花费为负，请核对调整明细")
         if value is not None:
             row[key] = value
         elif key in ("impressions", "clicks", "ads_cost", "ads_sales", "ads_orders") and v not in ("-", "--"):
@@ -261,6 +272,8 @@ def read_shop(page, terms, profile, path, dates, check):
         for _ in range(20):
             guard(page, check, path)
             data = page.evaluate(READ, terms)
+            if data and data.get("invalidEmpty"):
+                raise unavailable("广告明细没有可核对的空结果，请检查账号权限和报表状态")
             if data and data["number"] == number:
                 if total is None:
                     total, size = data["total"], data["size"]
@@ -296,6 +309,9 @@ def read_shop(page, terms, profile, path, dates, check):
                 ("广告销售额", "ads_sales"),
                 ("广告订单", "ads_orders"),
             ):
+                if key in store_fields.MONEY and (len({r.get("currency") for r in rows}) != 1
+                                                 or not rows[0].get("currency")):
+                    continue
                 expected = store_fields.numeric(data.get("summary", {}).get(col, ""), key)
                 if expected is not None and round(sum(r.get(key, 0) for r in rows), 2) != expected:
                     raise unavailable(f"广告明细的{col}与店铺汇总不符")

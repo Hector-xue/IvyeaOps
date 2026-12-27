@@ -7,6 +7,11 @@ from contextlib import closing, contextmanager
 from app.core.config import settings
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS store_preferences(owner TEXT PRIMARY KEY, mode TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS web_accounts(
+ source TEXT, identity TEXT, rev TEXT UNIQUE, saved TEXT DEFAULT '{}', PRIMARY KEY(source,identity));
+CREATE TABLE IF NOT EXISTS web_retries(rev TEXT, scope TEXT, attempt INTEGER, retry_at REAL,
+ PRIMARY KEY(rev,scope));
 CREATE TABLE IF NOT EXISTS permissions(
  source TEXT PRIMARY KEY, enabled INTEGER, node TEXT, cap INTEGER, reason TEXT, changed REAL, actor TEXT,
  rev TEXT, next REAL DEFAULT 0);
@@ -21,6 +26,9 @@ CREATE TABLE IF NOT EXISTS web_refresh(
  due REAL DEFAULT 0, status TEXT DEFAULT 'idle', run TEXT DEFAULT '', updated REAL DEFAULT 0,
  total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, failed INTEGER DEFAULT 0, detail TEXT DEFAULT '',
  PRIMARY KEY(scope,site));
+CREATE TABLE IF NOT EXISTS web_refresh_request(
+ scope TEXT, site TEXT, rev TEXT, query TEXT, missing_only INTEGER NOT NULL,
+ PRIMARY KEY(scope,site));
 CREATE TABLE IF NOT EXISTS web_bi_days(
  rev TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(rev,day));
 CREATE TABLE IF NOT EXISTS web_ad_reviews(
@@ -32,6 +40,8 @@ CREATE TABLE IF NOT EXISTS web_ad_tasks(
  UNIQUE(rev,signature));
 CREATE TABLE IF NOT EXISTS web_market(
  site TEXT PRIMARY KEY, rev TEXT, query TEXT, node TEXT DEFAULT '', fetched REAL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS web_market_choice(
+ rev TEXT, site TEXT, term TEXT, path TEXT NOT NULL, PRIMARY KEY(rev,site,term));
 """
 
 
@@ -45,8 +55,8 @@ def db(write=False):
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
-        if c.execute("PRAGMA user_version").fetchone()[0] < 7:
-            c.executescript(_SCHEMA + "PRAGMA user_version=7;")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 11:
+            c.executescript(_SCHEMA + "PRAGMA user_version=11;")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c

@@ -35,8 +35,18 @@ const LEVEL = { high: "优先", mid: "", low: "" } as const;
 function ActionButton({ a, onRun, canRun }: { a: ReportAction; onRun: () => Promise<void>; canRun: boolean }) {
   const [busy, setBusy] = useState(false);
   if (a.type === "link") return <Link className="rp-link" to={a.to}>{a.label}</Link>;
-  if (a.done_at) return <span className="rp-done"><Icon name="step-ok" size={13} />{a.label}</span>;
+  if (a.done_at) return <span className="rp-done"><Icon name="step-ok" size={13} />{a.label}
+    {a.receipt_id && <span> · 任务台用 image_status 查看作图结果，编号 <code>{a.receipt_id}</code></span>}
+  </span>;
   if (!canRun) return null;
+  if (a.receipt_state) {
+    const check = a.type === "call" && a.name === "image_generate" && !!a.receipt_id;
+    return <>
+      <span>{a.receipt_hint || "结果未确认，请先核对原任务"}{a.receipt_id && <code> {a.receipt_id}</code>}</span>
+      {check && <Button size="sm" disabled={busy}
+        onClick={async () => { setBusy(true); try { await onRun(); } finally { setBusy(false); } }}>核对作图结果</Button>}
+    </>;
+  }
   return (
     <Button size="sm" disabled={busy} title={a.type === "call" ? a.detail : undefined}
             onClick={async () => { setBusy(true); try { await onRun(); } finally { setBusy(false); } }}>
@@ -51,10 +61,13 @@ function Row({ it, runId, stepId, isAdmin, onChanged }: {
   const notify = useToast();
   const run = async (n: number) => {
     try {
-      const r = await actOnRun(runId, it.id, n);
+      const action = it.actions[n];
+      const r = await actOnRun(runId, it.id, n, action.receipt_state ? action.receipt_id : undefined);
+      const { done_at, receipt_id, receipt_state, receipt_hint } = r;
       onChanged((rep) => ({ ...rep, items: rep.items.map((x) => x.id !== it.id ? x
-        : { ...x, actions: x.actions.map((a, k) => (k === n ? { ...a, done_at: r.done_at } : a)) }) }));
-      notify("success", r.message || "做好了");
+        : { ...x, actions: x.actions.map((a, k) => (k === n ? { ...a, done_at, receipt_id, receipt_state, receipt_hint } : a)) }) }));
+      if (r.ok && done_at) notify("success", r.message || "做好了");
+      else notify("warn", r.message || "结果未确认，请先核对原任务");
     } catch (e) { notify("error", errText(e, "没有成功")); }
   };
   const mute = async () => {

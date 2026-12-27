@@ -1,6 +1,7 @@
 """Application configuration loaded from environment variables (.env)."""
 from __future__ import annotations
 
+import hmac
 import os
 import logging
 import secrets
@@ -109,15 +110,28 @@ class Settings:
     admin_password_hash: str = os.getenv("IVYEA_OPS_PASSWORD_HASH", "")
 
     def __init__(self):
+        self._generated_hash = ""
+        self._generated_version = ""
         # Auto-hash plaintext ADMIN_PASSWORD if no hash is set
         if not self.admin_password_hash:
             plain = os.getenv("ADMIN_PASSWORD", "")
             if plain:
                 try:
                     import bcrypt
-                    self.admin_password_hash = bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
+                    # 每次启动保留独立的随机 bcrypt 盐。仅对当前进程代算的哈希，
+                    # 用服务端密钥绑定凭据代次，避免不同进程的随机盐让同一登录失效。
+                    self._generated_hash = bcrypt.hashpw(plain.encode(), bcrypt.gensalt()).decode()
+                    self._generated_version = hmac.digest(
+                        self.secret_key.encode(), b"ivyea-ops.admin-version.v1\0" + plain.encode(), "sha256"
+                    ).hex()
+                    self.admin_password_hash = self._generated_hash
                 except Exception:
                     logger.debug("self.admin_password_hash = bcrypt.hashpw 失败（旁路，已忽略）", exc_info=True)
+
+    def admin_version_input(self, effective_hash: str) -> str:
+        if self._generated_hash and self._generated_hash == effective_hash:
+            return self._generated_version
+        return effective_hash
 
     session_cookie_name: str = "ivyea_ops_session"
     session_max_age_seconds: int = 60 * 60 * 24 * 7  # 7 days

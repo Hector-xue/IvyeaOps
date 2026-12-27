@@ -30,12 +30,12 @@ export function useInsightKind(key: string): InsightKind | null {
 }
 
 /** 主数据源（一份报告的指标从哪来）。list 给了就用它（某一种报告自己能用的那几家，见 /insight/kinds）。 */
-export function SourcePicker({ opts, value, onChange, list: own }: {
-  opts: InsightOptions | null; value: string; onChange: (id: string) => void; list?: InsightChoice[];
+export function SourcePicker({ opts, value, onChange, list: own, disabled }: {
+  opts: InsightOptions | null; value: string; onChange: (id: string) => void; list?: InsightChoice[]; disabled?: boolean;
 }) {
   const list = own || opts?.sources || [{ id: "sorftime", label: "Sorftime", ready: true, note: "" }];
   return (
-    <Select<string> icon="report" value={value} onChange={onChange}
+    <Select<string> icon="report" disabled={disabled} value={value} onChange={onChange}
       label={<><span className="dsx-picker-cap">数据源</span>{list.find((s) => s.id === value)?.label || value}</>}
       options={list.map((s) => ({ value: s.id, label: s.label, disabled: !s.ready, sub: s.ready ? s.sub : s.note }))} />
   );

@@ -296,3 +296,76 @@ def test_enabling_neg_cleanup_records_when():
     t0 = _t.time()
     auto.set_enabled("neg_cleanup", True, principal="admin@x")
     assert auto._load()["enabled_at"]["neg_cleanup"] >= t0
+
+
+def test_personal_reminders_keep_report_and_new_events(monkeypatch):
+    from app.services.watchlist import asins
+    alerts = [{"id": "a", "title": "自有商品", "level": "warn", "body": "10 → 8", "ts": 1000},
+              {"id": "b", "title": "竞品", "level": "info", "ts": 900}]
+    monkeypatch.setattr(asins, "recent_alert_items", lambda: alerts)
+    original = auto._step_view
+    report = {"verdict": "act", "items": [
+        {"id": str(i), "level": level, "title": level} for i, level in enumerate(["high", "mid", "low"])]}
+    run = ["week1"]
+
+    def view(step, ctx):
+        v = original(step, ctx)
+        if v["id"] == "category_weekly":
+            v.update(state="stopped", last={"id": run[0], "verdict": "act", "status": "done", "at": 1, "headline": "周报", "count": 3})
+        return v
+
+    monkeypatch.setattr(auto, "_step_view", view)
+    monkeypatch.setattr(auto, "_latest_report", lambda v, ctx: (report, run[0]))
+    data = auto.overview("alice", True)
+    assert data["header"]["act"] == 2
+    groups = {g["step"]: g for g in data["header"]["reminders"]}
+    weekly = groups["category_weekly"]
+    assert weekly["stopped"] and len(weekly["items"]) == 2
+    assert len(groups["asin_alert"]["items"]) == 1
+    assert _by(data)["asin_alert"]["attention"] == 1
+    key = groups["asin_alert"]["items"][0]["key"]
+    assert auto.set_reminders("alice", True, [key], True)["header"]["act"] == 1
+    assert auto.overview("bob", True)["header"]["act"] == 2
+    keys = [i["key"] for i in weekly["items"]]
+    assert auto.set_reminders("alice", True, keys, True)["header"]["act"] == 0
+    digest = auto.digest("alice")
+    assert not digest["todo"] and not digest["live"]
+    assert len(report["items"]) == 3 and not auto.muted_of("category_weekly")
+    assert auto.set_reminders("alice", True, [key], False)["header"]["act"] == 1
+    auto.set_reminders("alice", True, [key], True)
+    run[0] = "week2"
+    alerts.append({**alerts[0], "id": "a2", "ts": 2000})
+    with pytest.raises(ValueError):
+        auto.set_reminders("alice", True, keys, True)
+    new = auto.overview("alice", True)
+    assert new["header"]["act"] == 2 and _by(new)["asin_alert"]["attention"] == 1
+    assert _by(new)["category_weekly"]["attention"] == 2
+
+
+@pytest.mark.parametrize("accepted", [0, 1])
+def test_neg_batch_uses_per_item_receipts(monkeypatch, accepted):
+    from app.services import lingxing_operate as op
+    from app.services.auto_reports import stores
+
+    _neg_fixture(monkeypatch)
+
+    async def negs(ctx, sids):
+        return {"negs": [
+            {"sid": 101, "target_name": key, "payload": {"campaign_id": key, "keyword_text": key}}
+            for key in ("A", "B")
+        ], "errors": [], "harvest": []}
+
+    async def reply(payloads, source):
+        assert [p["campaign_id"] for p in payloads] == ["A", "B"]
+        return {"created": accepted, "tickets": ["ticket"] * accepted, "errors": [
+            {"index": i, "target": payloads[i]["campaign_id"], "error": "failed"}
+            for i in range(1 + (1 - accepted))
+        ]}
+
+    monkeypatch.setattr(stores, "neg_candidates", negs)
+    monkeypatch.setattr(op, "create_tickets_batch", reply)
+    result = auto.run_neg_cleanup("manual")
+    assert result["status"] == ("partial" if accepted else "error")
+    actions = {i["actions"][0]["intent"]["campaign_id"]: i["actions"][0] for i in result["report"]["items"]}
+    assert not actions["A"].get("done_at")
+    assert bool(actions["B"].get("done_at")) == bool(accepted)

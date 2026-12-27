@@ -146,7 +146,8 @@ def _read_meta(job_id: str) -> Optional[Dict[str, Any]]:
     if not mp.is_file():
         return None
     try:
-        return json.loads(mp.read_text(encoding="utf-8"))
+        item = json.loads(mp.read_text(encoding="utf-8"))
+        return item if isinstance(item, dict) else None
     except Exception:
         return None
 
@@ -493,7 +494,7 @@ def get_job(job_id: str) -> Optional[Dict[str, Any]]:
     return result
 
 
-def list_jobs(limit: int = 20) -> List[Dict[str, Any]]:
+def list_jobs(limit: int = 20, *, asin: str = "") -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     if not AUDIT_ROOT.is_dir():
         return rows
@@ -503,11 +504,11 @@ def list_jobs(limit: int = 20) -> List[Dict[str, Any]]:
         meta = _read_meta(entry.name)
         if not meta:
             continue
+        if asin and str(meta.get("asin") or "").upper() != asin.upper():
+            continue
         rows.append(meta)
-        if len(rows) >= limit:
-            break
-    # Sort by created_at desc (id is ordered but not guaranteed).
-    rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    # 随机任务号不代表创建时间。截取前先在全部有效记录中排序。
+    rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
     return rows[:limit]
 
 

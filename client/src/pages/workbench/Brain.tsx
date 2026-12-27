@@ -1,6 +1,6 @@
 import Icon from "../../components/Icon";
 import { Button, Card, EmptyState, MetaItem, Notice, PageHeader, Pill, Segmented } from "../../components/ds";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useConfirm } from "../../components/ConfirmDialog";
 import BrainMarkdown from "./BrainMarkdown";
@@ -152,6 +152,8 @@ export default function Brain() {
   const [overview, setOverview] = useState<BrainOverview | null>(null);
   const [files, setFiles] = useState<BrainFileItem[]>([]);
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  // 旧请求不能覆盖之后的选择或尚未保存的编辑。
+  const editorVersion = useRef(0);
   const [selectedPath, setSelectedPath] = useState<string>("");
   const [content, setContent] = useState("");
   const [query, setQuery] = useState("");
@@ -187,6 +189,7 @@ export default function Brain() {
   const [uploadHistory, setUploadHistory] = useState<BrainUploadItem[]>([]);
 
   const setTab = useCallback((next: Tab) => {
+    editorVersion.current++;
     setTabState(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
@@ -214,13 +217,13 @@ export default function Brain() {
   }, []);
 
   const loadFiles = useCallback(async () => {
+    editorVersion.current++;
     try {
       const r = await brainFiles();
       // `?? []` 不是防御性编程的形式主义：这几个字段一旦是 undefined，
       // 下面 files.length / files.map 就会抛，而 React 的错误边界会把**整页**
       // 换成"页面渲染出错"，只能刷新。一个字段缺失不该让整页消失。
       setFiles(r.files ?? []);
-      setSelectedPath((prev) => prev || r.files?.[0]?.path || "");
     } catch (e: any) {
       setErr(errText(e, "文件列表加载失败"));
     }
@@ -263,23 +266,29 @@ export default function Brain() {
 
   const openFile = useCallback(async (path: string) => {
     if (!path) return;
+    const version = ++editorVersion.current;
     setLoading(true);
     setErr(null);
     try {
       const r = await brainFileRead(path);
-      setSelectedPath(r.path);
+      if (version !== editorVersion.current) return;
+      if (r?.path !== path || typeof r.content !== "string") {
+        throw new Error("知识正文未返回，请刷新或检查原文件");
+      }
+      setSelectedPath(path);
       setContent(r.content);
       setTab("pages");
     } catch (e: any) {
-      setErr(errText(e, "读取失败"));
+      if (version === editorVersion.current) setErr(errText(e, "读取失败"));
     } finally {
       setLoading(false);
     }
   }, [setTab]);
 
   useEffect(() => {
-    if (tab === "pages" && selectedPath && !content) openFile(selectedPath);
-  }, [tab, selectedPath, content, openFile]);
+    // 默认卡片也必须读到匹配的正文才能成为保存目标，不能把空白草稿直接写入第一项。
+    if (tab === "pages" && !selectedPath && !content && files[0]?.path) openFile(files[0].path);
+  }, [tab, selectedPath, content, files, openFile]);
 
   const doSearch = async () => {
     const q = query.trim();
@@ -300,15 +309,18 @@ export default function Brain() {
 
   const openSlug = async (slug: string) => {
     const path = safePathFromSlug(slug);
+    const version = ++editorVersion.current;
     setLoading(true);
     setErr(null);
     try {
       const r = await brainGetPage(slug);
+      if (version !== editorVersion.current) return;
+      if (typeof r?.content !== "string") throw new Error("知识正文未返回，请刷新或检查原文件");
       setSelectedPath(path);
       setContent(r.content);
       setTab("pages");
     } catch (e: any) {
-      setErr(errText(e, "页面打开失败"));
+      if (version === editorVersion.current) setErr(errText(e, "页面打开失败"));
     } finally {
       setLoading(false);
     }
@@ -322,8 +334,11 @@ export default function Brain() {
     setSaving(true);
     setErr(null);
     try {
+      setFlash(null);
       const r = await brainFileWrite(selectedPath.trim(), content);
-      setSelectedPath(r.path);
+      if (r?.ok !== true || r.path !== selectedPath.trim()) {
+        throw new Error("未确认保存，请检查原文件后再试");
+      }
       if (importAfter) {
         const imp = await brainImport();
         setFlash(`已保存并导入：${imp.raw || "OK"}`);
@@ -658,7 +673,7 @@ const copyMessage = (m: ChatMsg) => {
               <Button onClick={() => save(false)} disabled={saving}>{saving ? "保存中…" : "保存"}</Button>
               <Button kind="primary" onClick={() => save(true)} disabled={saving}>{saving ? "导入中…" : "保存并导入"}</Button>
             </div>
-            <textarea className="brx-md" value={content} onChange={(e) => setContent(e.target.value)} placeholder="# 在左边选一张知识卡，或者直接写 Markdown" />
+            <textarea className="brx-md" value={content} onChange={(e) => { editorVersion.current++; setContent(e.target.value); }} placeholder="# 在左边选一张知识卡，或者直接写 Markdown" />
             <div className="brx-prev">
               <div className="brx-sub-hd">预览</div>
               {/* 预览要渲染出来：原样再显示一遍 Markdown 源码，和上面的编辑框一模一样，等于没有预览。

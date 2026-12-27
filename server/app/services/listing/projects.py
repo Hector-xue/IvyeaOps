@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.errors import ServiceError
 
@@ -26,7 +26,7 @@ logger = logging.getLogger("ivyea.services.listing.projects")
 
 
 class CreateProjectReq(BaseModel):
-    asin: str
+    asin: str = Field(description="ASIN，10 位英文字母或数字")
     marketplace: str = "US"
     supplier_url: Optional[str] = None
 
@@ -57,6 +57,11 @@ def list_projects():
 
 
 async def create_project(body: CreateProjectReq):
+    # 仅在按 ASIN 新建时限制标识。先核对原字符，再转大写，避免 ß 等变成有效字母。
+    asin = body.asin.strip()
+    if len(asin) != 10 or not asin.isascii() or not asin.isalnum():
+        raise ServiceError(422, "ASIN 需为 10 位英文字母或数字")
+    asin = asin.upper()
     pid = str(uuid.uuid4())[:8]
     now = time.time()
     # 建项目就是纯本地一行记录：采集走本机 curl / 本机浏览器，不再向任何外部
@@ -65,11 +70,11 @@ async def create_project(body: CreateProjectReq):
     conn = _db()
     conn.execute(
         "INSERT INTO listing_projects (id,asin,marketplace,imgflow_project_id,status,created_at,updated_at) VALUES (?,?,?,'','created',?,?)",
-        (pid, body.asin, body.marketplace, now, now)
+        (pid, asin, body.marketplace, now, now)
     )
     conn.commit()
     conn.close()
-    return {"id": pid, "asin": body.asin, "scrape_available": True}
+    return {"id": pid, "asin": asin, "scrape_available": True}
 
 
 def get_project(project_id: str):

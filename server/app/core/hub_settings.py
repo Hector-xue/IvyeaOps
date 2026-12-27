@@ -6,8 +6,10 @@ Empty stored values fall back to the corresponding env var.
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import os
 from typing import Any, Dict
+
+from app.core.settings_io import _path, _publish_json, _unique_fields, settings_lock
 
 #: 下线的键。值原样留在配置文件里（回退版本还读得到），但不再进默认值、不给界面、不收写入。
 #: 只有 core/settings_migrate 会读它们，把还在用的账号搬到新槽。
@@ -41,6 +43,7 @@ _DEFAULTS: Dict[str, Any] = {
     "ivyea_agent_api_key": "",
     "ivyea_agent_base_url": "",
     # 生图：任务台作图、图片翻译、Listing 出图共用（services/image_model.py）
+    "image_source": "",  # 未选过的旧安装有 API 时沿用，主动选择后严格遵从
     "image_model": "",
     "image_api_key": "",
     "image_base_url": "",
@@ -54,6 +57,7 @@ _DEFAULTS: Dict[str, Any] = {
     # 用户自建的 MCP 数据源（JSON 数组，见 services/custom_source_registry）。
     # 内置三家与这里互不影响；默认空数组 = 老装机升级后一切照旧。
     "custom_data_sources": "",
+    "data_warehouse": "1",  # 沿用仓库原约定，默认启用，"0" 关闭。
     # 知识库文件根目录（笔记/上传落盘位置，与 GBrain 无关，前门是 IvyeaAgent）
     "brain_root": "",           # empty = use env / default /root/brain
     # 通知渠道（见 services/notify）。notify_webhook 留空则退回 alert_webhook，
@@ -341,38 +345,51 @@ _ENV_MAP: Dict[str, str] = {
 }
 
 
-def _path() -> Path:
-    from app.core.config import settings
-    return settings.data_dir / "hub_settings.json"
-
-
-def _read_file() -> Dict[str, Any]:
-    p = _path()
-    if not p.is_file():
-        return {}
+def _read_file(*, strict: bool = False) -> Dict[str, Any]:
     try:
-        raw = json.loads(p.read_text("utf-8"))
+        raw = json.loads(_path().read_text("utf-8"), object_pairs_hook=_unique_fields)
+        if not isinstance(raw, dict):
+            raise ValueError("配置文件不是对象")
+    except FileNotFoundError:
+        return {}
     except Exception:
+        if strict:
+            raise
         return {}
     # 凭据在盘上是密文（见 core/secrets 的说明）。解密收口在这里，是因为
     # load() 和 get() 都走它 —— 放到上层去解，漏一条路径就是一处明文泄漏。
     # 没有 enc:v1: 前缀的值原样返回，老装机的明文配置照常能用。
     from app.core import secrets as _secrets
-    return _secrets.decrypt_mapping(raw)
+    stored = _secrets.decrypt_mapping(raw)
+    if strict and any(_secrets.is_encrypted(v) and not stored[k] for k, v in raw.items()):
+        raise ValueError("配置解密失败")
+    return stored
+
+
+def _with_defaults(stored):
+    result = {**_DEFAULTS, **stored}
+    # Never turn a missing expiry on a legacy write grant into an explicit
+    # indefinite grant during a read, migration or unrelated settings save.
+    if result.get("lingxing_operate_enabled") is True and "lingxing_operate_expires_at" not in stored:
+        result.pop("lingxing_operate_expires_at", None)
+    return result
 
 
 def load() -> Dict[str, Any]:
     """Return stored settings merged with defaults for missing keys."""
-    stored = _read_file()
-    result = dict(_DEFAULTS)
-    result.update({k: v for k, v in stored.items() if k in _DEFAULTS})
-    return result
+    return {k: v for k, v in _with_defaults(_read_file()).items() if k in _DEFAULTS}
+
+
+def image_source(values: Dict[str, Any]) -> str:
+    return values.get("image_source") or ("api" if values.get("image_api_key") and values.get("image_base_url") else "agent")
 
 
 def visible() -> Dict[str, Any]:
     """给界面的那份：不含内部标记。"""
     # lingxing_accounts 里是加密后的 AppSecret，界面走 /api/lingxing/accounts 拿脱敏的那份
-    return {k: v for k, v in load().items() if k not in ("models_migrated", "lingxing_accounts")}
+    values = {k: v for k, v in load().items() if k not in ("models_migrated", "lingxing_accounts")}
+    values["image_source"] = image_source(values)
+    return values
 
 
 def legacy() -> Dict[str, Any]:
@@ -382,7 +399,9 @@ def legacy() -> Dict[str, Any]:
 
 def get(key: str, default: Any = None) -> Any:
     """Read one setting; empty/missing falls back to env var then default."""
-    stored = _read_file()
+    # A corrupt file must not reactivate a retired password or provider grant
+    # via an old environment fallback. An absent first-run file is still valid.
+    stored = _read_file(strict=key == "password_hash" or key.startswith("lingxing_"))
     val = stored.get(key) if key in stored else None
     if val is not None and val != "":
         return val
@@ -400,25 +419,59 @@ def get(key: str, default: Any = None) -> Any:
     return _DEFAULTS.get(key, default)
 
 
-def save(updates: Dict[str, Any]) -> Dict[str, Any]:
-    """Merge updates and atomically persist; returns full settings."""
-    current = load()
-    for k, v in updates.items():
-        if k in _DEFAULTS:
-            current[k] = v
+def _persist(values: Dict[str, Any]) -> None:
     p = _path()
-    tmp = p.with_suffix(".json.tmp")
-    # 落盘前把凭据字段加密。注意返回给调用方的仍然是**明文** current ——
-    # 保存后前端要回显、runner 配置同步要用真值。
+    # 只加密磁盘副本，调用者保留在内存中用于同步的明文。
     from app.core import secrets as _secrets
-    # 下线的键不给读也不收写，但**原样留着**：回退到旧版本还要用
-    kept = {k: v for k, v in _read_file().items() if k in RETIRED}
-    on_disk = _secrets.encrypt_mapping({**kept, **current})
-    tmp.write_text(json.dumps(on_disk, ensure_ascii=False, indent=2), "utf-8")
-    tmp.replace(p)
-    # 只记**改了哪些键**，不记值 —— 值里全是凭据，留痕的目的是"谁改了什么设置"，
-    # 不是把密钥抄一份到审计库里。
-    from app.core import audit as _audit
-    _audit.record("settings", "save", target=",".join(sorted(updates.keys()))[:1000],
-                  detail={"keys": sorted(updates.keys())})
+    _publish_json(p, _secrets.encrypt_mapping(values))
+
+
+def save_migration(stored: Dict[str, Any], updates: Dict[str, Any]) -> None:
+    """仅供首次迁移使用。流水由调用者的审计事务统一提交，保留旧配置。"""
+    _persist(_with_defaults({**stored, **updates}))
+
+
+def admin_credentials():
+    """同一份严格读取的快照，避免密码与变更标记来自不同版本。"""
+    from app.core.config import settings
+    stored = _read_file(strict=True)
+    password = stored.get("password_hash", "")
+    epoch = stored.get("_admin_epoch", "")
+    if not isinstance(password, str) or not isinstance(epoch, str):
+        raise ValueError("无效的管理员凭据")
+    return password or settings.admin_password_hash, epoch
+
+
+def auditable_keys():
+    return (_DEFAULTS.keys() | RETIRED.keys()) - {"models_migrated"}
+
+
+def save(updates: Dict[str, Any], *, expected_password_hash=None, expected_epoch=None,
+         expected_operate_expiry=None) -> Dict[str, Any]:
+    """Merge updates and atomically persist; returns full settings."""
+    # 内部迁移标志不能被普通设置 PATCH 重置或伪造。
+    allowed = auditable_keys()
+    updates = {k: v for k, v in updates.items() if k in allowed}
+    with settings_lock():
+        stored = _read_file(strict=True)
+        if expected_operate_expiry is not None and stored.get("lingxing_operate_expires_at") != expected_operate_expiry:
+            raise ValueError("写授权到期时间已变更")
+        if expected_epoch is not None and stored.get("_admin_epoch", "") != expected_epoch:
+            raise ValueError("密码已变更，请重新登录")
+        if "password_hash" in updates and updates["password_hash"] != stored.get("password_hash", ""):
+            stored["_admin_epoch"] = os.urandom(16).hex()
+        if expected_password_hash is not None:
+            from app.core.config import settings
+            if (stored.get("password_hash") or settings.admin_password_hash) != expected_password_hash:
+                raise ValueError("密码已变更，请重新登录")
+        applied = {k: v for k, v in updates.items() if k in _DEFAULTS}
+        merged = _with_defaults({**stored, **applied})
+        current = {k: v for k, v in merged.items() if k in _DEFAULTS}
+        # Keep unknown/retired keys and the private receipt out of the public return value.
+        # Publish the receipt in the same replacement as the settings. A later
+        # save or startup can now account for a crash before the audit commit.
+        from app.core import audit
+        item = audit.prepare_settings_save(stored, applied.keys(), allowed, ignored=updates.keys() - applied.keys())
+        _persist({**stored, **current})
+        audit.record_settings_save(item)
     return current

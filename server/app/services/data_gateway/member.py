@@ -14,14 +14,14 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.core import secrets as credentials
 from app.services.desk import service as desk
-from . import routing, shop as store_item, site_browser, sprite_fields, web_query
+from . import accounts, routing, shop as store_item, site_browser, sprite_fields, web_query
 from .state import db as _db, path as _path
 
 logger = logging.getLogger(__name__)
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
-REPORT_TIMEOUT = 300
+REPORT_TIMEOUT = 420
 TERMS_TIMEOUT = 1800
 # 广告明细逐店逐页核对，耗时随店铺数与投放量增长。
 AD_DETAIL_TIMEOUT = 900
@@ -164,23 +164,18 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
             "UPDATE dispatch SET status='cancelled',ended=? WHERE source=? AND status='running'",
             (time.time(), source),
         )
-        rev = secrets.token_hex(8)
+        rev = accounts.switch(c, source, prev["rev"], encrypted)
         c.execute("DELETE FROM workbench WHERE source=?", (source,))
-        c.execute("DELETE FROM web_refresh WHERE source=?", (source,))
-        if source == routing.LX:
-            c.execute("DELETE FROM web_bi_days")
-            c.execute("DELETE FROM web_ad_reviews")
-            c.execute("DELETE FROM web_ad_tasks")
-        if source == SPRITE:
-            c.execute("DELETE FROM web_market")
         c.execute("DELETE FROM browser_grants WHERE source=?", (source,))
         if encrypted:
             c.execute("INSERT INTO browser_grants VALUES(?,?,?)", (source, rev, encrypted))
         if enabled and on_demand:
             c.execute("INSERT INTO workbench VALUES(?,?)", (source, rev))
+        # 同账号重新授权沿用缓存版本。即便系统时钟精度不足也要拒绝上次授权的请求。
+        changed = max(time.time(), math.nextafter(prev["changed"] or 0, math.inf))
         c.execute(
             "INSERT OR REPLACE INTO permissions VALUES(?,?,?,?,?,?,?,?,?)",
-            (source, enabled, node, None, "", time.time(), actor, rev, prev["next"]),
+            (source, enabled, node, None, "", changed, actor, rev, prev["next"]),
         )
     for tid in ids:
         if tid:
@@ -231,7 +226,8 @@ def duration(source):
 def _reserve(source, cfg, now):
     with _db(True) as c:
         live = _status(c, source)
-        if not live["enabled"] or cfg["rev"] != live["rev"]:
+        if (not live["enabled"] or cfg["rev"] != live["rev"]
+                or cfg.get("changed") != live["changed"] or cfg["node"] != live["node"]):
             raise ServiceError(403, "会员授权已变更")
         c.execute(
             "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND source=? AND started<?",
@@ -247,7 +243,7 @@ def _reserve(source, cfg, now):
     return claim
 
 
-def _end(source, cfg, claim, error, *, revoke=True):
+def _end(source, cfg, claim, error, *, revoke=True, pause=False):
     with _db(True) as c:
         if _get(c, source)["rev"] != cfg["rev"]:
             return False
@@ -255,8 +251,11 @@ def _end(source, cfg, claim, error, *, revoke=True):
             "UPDATE dispatch SET status=?,ended=? WHERE id=? AND status='running'",
             ("failed" if error else "done", time.time(), claim),
         ).rowcount
-        if error and n and revoke:
-            c.execute("DELETE FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"]))
+        if error and n and (revoke or pause):
+            # 暂停也会拒绝派发、后台刷新与读缓存。显式断开仍由 _configure 清除密文。
+            if revoke:
+                accounts.remember(c, source, cfg["rev"])
+                c.execute("DELETE FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"]))
             c.execute(
                 "UPDATE permissions SET enabled=0,reason=?,changed=? WHERE source=? AND rev=?",
                 (error[:200], time.time(), source, cfg["rev"]),
@@ -318,15 +317,28 @@ def _local(source, cfg, claim, read, timeout=TIMEOUT):
 
     with _db() as c:
         row = c.execute("SELECT session FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"])).fetchone()
-    session = row and credentials.decrypt(row[0])
+        account = c.execute("SELECT identity FROM web_accounts WHERE source=? AND rev=?",
+                            (source, cfg["rev"])).fetchone()
+    if not row:
+        raise ServiceError(409, "当前授权缺少浏览器会话，请核对数据目录和授权记录")
+    session = credentials.decrypt(row[0]) if credentials.is_encrypted(row[0]) else ""
     if not session:
-        raise ServiceError(409, "登录已失效，请重新登录")
+        raise web_query.ReadUnavailable(
+            503, "无法解密浏览器会话，原记录已保留。请核对数据目录和配套主密钥", "decryption")
+    before = accounts.identity(source, session)
+    if account and not before:
+        raise site_browser.SessionReview(409, "授权账号身份暂时无法核实，已暂停查询并保留会话，请本人核对")
+    if account and account[0] != before:
+        raise ServiceError(409, "当前会话与授权账号不符，请本人核对")
     check()
     data, renewed = read(session, check)
     check()
     with _db(True) as c:
-        if not c.execute("UPDATE browser_grants SET session=? WHERE source=? AND rev=?",
-                         (credentials.encrypt(renewed), source, cfg["rev"])).rowcount:
+        if before != accounts.identity(source, renewed):
+            raise ServiceError(409, "网站账号已变化或无法核实，请重新登录")
+        if not c.execute("""UPDATE browser_grants SET session=? WHERE source=? AND rev=? AND session=?
+                          AND EXISTS(SELECT 1 FROM dispatch WHERE id=? AND status='running')""",
+                         (credentials.encrypt(renewed), source, cfg["rev"], row[0], claim)).rowcount:
             raise ServiceError(403, "会员授权已撤回，结果已丢弃")
     return data
 
@@ -336,20 +348,30 @@ class UnavailableGrid(web_query.ReadUnavailable):
 
 
 async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
-    error = "未能读取网站，请检查登录状态"
-    revoke = True
+    # 服务关闭、任务取消、浏览器缺库或字段异常均不能证明供应商撤销了授权。
+    error = "未能完成网页读取，已保留登录状态和上次结果"
+    revoke = pause = False
     started = time.monotonic()
     reason = "unexpected"
     try:
         data = await asyncio.wait_for(asyncio.to_thread(_local, source, cfg, claim, read, timeout), timeout)
         error = ""
+    except site_browser.SessionReview as exc:
+        pause = True
+        reason = "review"
+        error = ("未能确认续期，已暂停查询并保留会话，请本人核对"
+                 if isinstance(exc, site_browser.LoginPending) else exc.detail)
+        raise ServiceError(exc.status_code, error) from None
     except ServiceError as exc:
         error = exc.detail
-        revoke = not isinstance(exc, web_query.ReadUnavailable)
-        reason = "stopped" if revoke else exc.stage
+        revoke = (exc.status_code in (401, 403, 409)
+                  and not isinstance(exc, web_query.ReadUnavailable))
+        reason = exc.stage if isinstance(exc, web_query.ReadUnavailable) else f"error_{exc.status_code}"
+        raise
+    except asyncio.CancelledError:
+        reason = "cancelled"
         raise
     except asyncio.TimeoutError:
-        revoke = False
         reason = "timeout"
         error = "网站响应超时，已停止本次查询。请稍后再试"
         raise ServiceError(504, error) from None
@@ -357,14 +379,13 @@ async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
         # Playwright 异常包含网址或页面内容，只记异常类别。
         reason = type(exc).__name__
         if site_browser.transient_error(exc):
-            revoke = False
             error = "网页加载中断，已停止本次查询。请稍后再试"
         raise ServiceError(409, error) from None
     finally:
-        completed = _end(source, cfg, claim, error, revoke=revoke)
+        completed = _end(source, cfg, claim, error, revoke=revoke, pause=pause)
         if error:
-            logger.info("web read source=%s reason=%s revoke=%s duration=%.1fs",
-                        source, reason, revoke, time.monotonic() - started)
+            logger.info("web read source=%s reason=%s revoke=%s pause=%s duration=%.1fs",
+                        source, reason, revoke, pause, time.monotonic() - started)
     if not completed:
         raise ServiceError(403, "会员授权已撤回，结果已丢弃")
     return data

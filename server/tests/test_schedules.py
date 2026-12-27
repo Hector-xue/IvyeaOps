@@ -18,6 +18,11 @@ def db(tmp_path, monkeypatch):
     # 只改本模块的落盘位置，不动全局 settings.data_dir（那会波及别的用例）
     monkeypatch.setattr(sc, "_db_path", lambda: tmp_path / "schedules.sqlite3")
     sc.init_db()
+    # 运行前按真实的 agents 访问规则复查，给原有正例配置已激活、仅有该模块权限的合成用户。
+    from app.core import users
+    monkeypatch.setattr(users, "list_users", lambda: [
+        {"id": 17, "email": "alice@x.com", "status": "active", "role": "user", "permissions": ["agents"]}
+    ])
     yield
 
 

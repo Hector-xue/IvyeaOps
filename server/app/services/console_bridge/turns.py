@@ -106,9 +106,8 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
         async for ev in backend.chat(req):
             for chunk in frames.feed(ev):
                 await q.put(chunk)
-        if frames.final is None:                   # 后端没给 done：拿累积的正文收尾
-            for chunk in frames.feed({"kind": "done", "text": ""}):
-                await q.put(chunk)
+        if frames.final is None:
+            raise AgentError(backend.id, "连接中断，结果未确认，请先核对历史", kind="unconfirmed")
         return
     # 不能原生续聊：之前几轮写进提示词。正文和「在调哪个工具」走 run_task 的进度回调**边跑边推**
     # —— 以前这里不给回调，Codex / Grok / Antigravity 的命令行明明在逐字吐，界面却要等整轮跑完才一次
@@ -121,11 +120,15 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
         model=req.model, reasoning_effort=req.reasoning_effort))
     for ev in res.events or []:
         if ev.get("type") == "tool_use":
-            for chunk in frames.feed({"kind": "tool_start", "id": "", "name": ev.get("name"),
+            for chunk in frames.feed({"kind": "tool_start", "id": ev.get("id"), "name": ev.get("name"),
                                       "input": ev.get("input")}):
                 await q.put(chunk)
+        elif ev.get("type") == "tool_result":
+            for chunk in frames.feed({"kind": "tool_end", "id": ev.get("tool_use_id"),
+                                      "ok": not ev.get("is_error"), "content": ev.get("content")}):
+                await q.put(chunk)
     tail = [] if progress.streamed else frames.feed({"kind": "text", "text": res.text})
-    for chunk in [*frames.close_running_steps("ok"), *tail,
+    for chunk in [*frames.close_running_steps("unknown"), *tail,
                   *frames.feed({"kind": "done", "text": res.text, "cost_usd": res.cost_usd})]:
         await q.put(chunk)
     if res.session_id:
@@ -181,6 +184,8 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
                 await _attempt(q, frames, backend, req)
                 break
             except AgentError as exc:
+                if frames.steps:
+                    raise AgentError(exc.agent, "工具已开始，结果未确认，请先核对回执", kind="unconfirmed") from exc
                 if exc.kind != "limit" or attempt == limits.MAX_SWITCHES:
                     raise
                 rec = await limits.recover(exc.agent, exc.resets_at)
@@ -204,7 +209,7 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
                                   "hint": hint, "resume_at": at}))
     except asyncio.CancelledError:
         failed = True
-        for chunk in frames.close_running_steps("error"):
+        for chunk in frames.close_running_steps("cancelled"):
             q.put_nowait(chunk)
         q.put_nowait(frame("cancelled", {"session_id": session_id, "text": frames.text.strip()}))
     except AgentError as exc:
@@ -222,6 +227,7 @@ async def _produce(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
     finally:
         try:
             who = str((resume_ctx or {}).get("principal") or "")
+            failed = failed or any(row["status"] != "ok" for row in frames.recorded_steps())
             store.finish_turn(session_id, turn, extensions.answer_for(session_id, who, frames.answer()),
                               frames.recorded_steps(), failed=failed, native_id=frames.native_id)
         except Exception:  # noqa: BLE001

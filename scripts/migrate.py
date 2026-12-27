@@ -6,7 +6,7 @@
 
     # 新机器 —— 先看会发生什么，确认无误再执行
     python scripts/migrate.py import ~/ivyea-backup.zip --passphrase '你的口令'
-    python scripts/migrate.py import ~/ivyea-backup.zip --passphrase '你的口令' --yes
+    python scripts/migrate.py import ~/ivyea-backup.zip --passphrase '你的口令' --into ~/ivyea-offline --yes
 
 **为什么不直接 cp 整个 data 目录**：三个原因，每一个都足以让手工拷贝出问题。
 
@@ -22,6 +22,7 @@ Windows / macOS / Linux 三向互通。
 from __future__ import annotations
 
 import argparse
+import getpass
 import sys
 from pathlib import Path
 
@@ -39,14 +40,25 @@ def cmd_export(args: argparse.Namespace) -> int:
         print("⚠ 没设口令：主密钥不会进包，还原后需要重新填写所有 API 密钥。")
         print("  想要完整还原，加上 --passphrase '你的口令'。\n")
 
-    path = backup.create(dest_dir=Path(args.out).parent if args.out else None,
-                         passphrase=args.passphrase,
-                         include_media=args.include_media)
-    if args.out:
-        target = Path(args.out)
-        if target != path:
-            path.replace(target)
+    from app.core.config import settings
+    target = Path(args.out) if args.out else None
+    if target:
+        root = Path(settings.data_dir).resolve()
+        parent = target.parent.resolve()
+        if (target.exists() or target.is_symlink() or parent == root
+                or (root in parent.parents and parent != root / "backups")):
+            print("请指定独立目录中的新文件，不能覆盖现有文件或写入运行目录。")
+            return 1
+    try:
+        path = backup.create(dest_dir=target.parent if target else None,
+                             passphrase=args.passphrase, include_media=args.include_media)
+        if target and target != path:
+            backup.publish_new(path, target)
+            path.unlink()
             path = target
+    except (ValueError, OSError, RuntimeError):
+        print("导出未确认，请检查存储、配置和目标重名情况，保留原备份。")
+        return 1
 
     report = backup.inspect(path)
     print(f"✓ 已导出 {path}（{_human(path.stat().st_size)}，"
@@ -66,7 +78,28 @@ def cmd_import(args: argparse.Namespace) -> int:
         print(f"✗ 找不到备份包：{path}")
         return 1
 
-    report = backup.restore(path, passphrase=args.passphrase, dry_run=not args.yes)
+    if args.into:
+        from app.core.config import settings
+        root = Path(settings.data_dir).resolve()
+        target = args.into.resolve()
+        if root == target or root in target.parents or target in root.parents:
+            print("请使用与运行数据目录相互独立的空目录。")
+            return 1
+
+    sealed = ""
+    if args.key_file:
+        try:
+            with Path(args.key_file).open("r", encoding="ascii") as key:
+                sealed = key.read(2049).strip()
+            if not sealed or len(sealed) > 2048:
+                raise ValueError
+        except (OSError, ValueError):
+            print("无法读取独立加密密钥文件，请使用数据健康中心下载的 .enc 文件。")
+            return 1
+        if not args.passphrase:
+            args.passphrase = getpass.getpass("密钥保护口令（输入不会显示） ")
+    report = backup.restore(path, passphrase=args.passphrase, sealed_key=sealed, dry_run=not args.yes,
+                            data_dir=args.into)
     for problem in report.get("problems", []):
         print(f"  · {problem}")
 
@@ -79,16 +112,16 @@ def cmd_import(args: argparse.Namespace) -> int:
         print(f"\n干跑结果：恢复到 {report['data_dir']}")
         print(f"  将写入 {len(report.get('manifest', {}).get('entries', []))} 个文件")
         if overwrite:
-            print(f"  其中 {len(overwrite)} 个会**覆盖**现有文件：")
+            print(f"  其中 {len(overwrite)} 个与现有文件冲突，实际恢复会被阻止：")
             for name in overwrite[:12]:
                 print(f"    - {name}")
             if len(overwrite) > 12:
                 print(f"    …… 另外 {len(overwrite) - 12} 个")
-        print("\n确认无误后加 --yes 真正执行。")
+        print("只可在独立空目录恢复。用 --into 指定目录，核对后加 --yes。")
         return 0
 
     print(f"✓ 已恢复 {report['restored']} 个文件到 {report['data_dir']}")
-    print("  重启 IvyeaOps 后生效。")
+    print("  恢复副本已隔离。仅供离线核对，须复核归属、授权与未完成任务，禁止直接启动。")
     return 0
 
 
@@ -109,9 +142,11 @@ def main() -> int:
 
     imp = sub.add_parser("import", help="在新机器上还原")
     imp.add_argument("archive", help="备份包路径")
+    imp.add_argument("--into", type=Path, help="独立空目录，用于离线核对")
     imp.add_argument("--passphrase", default="")
+    imp.add_argument("--key-file", default="", help="数据健康中心单独导出的加密密钥文件，未传口令时交互输入")
     imp.add_argument("--yes", action="store_true",
-                     help="真正执行。不加则只做干跑，告诉你会覆盖什么")
+                     help="只恢复到空目录。不加则只做干跑，列出现有文件冲突")
     imp.set_defaults(func=cmd_import)
 
     args = parser.parse_args()

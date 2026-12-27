@@ -120,6 +120,11 @@ def test_failed_day_retried_after_cooldown_and_ok_day_not_downgraded():
 
 def test_sync_stops_when_connection_broken(monkeypatch):
     from app.services import lingxing_openapi as lo
+    # 故障注入不可污染同一进程里的下一次凭证重连。
+    monkeypatch.setattr(lo, "_state_tags", {}, raising=False)
+    monkeypatch.setattr(lo, "_conn_state", dict(lo._conn_state))
+    monkeypatch.setattr(lo, "_conn_states", {**lo._conn_states, "main": lo._conn_state})
+    monkeypatch.setattr(sync, "_progress", dict(sync._progress))
     monkeypatch.setattr(lo, "is_configured", lambda: True)
     monkeypatch.setattr(lx, "is_master_enabled", lambda: True)
     monkeypatch.setattr(sync, "_CALL_GAP_S", 0)
@@ -185,7 +190,7 @@ def test_incomplete_day_flagged():
     _seed()
     s = q.series("2026-11-04", "2026-11-05", None)
     assert s[0]["complete"] is True
-    assert s[1]["complete"] is False and s[1]["amount"] == 0   # 没同步到，不是真的 0
+    assert s[1]["complete"] is False and s[1]["amount"] is None   # 没同步到，不是真的 0
 
 
 def test_table_sort_filters_and_points():
@@ -217,9 +222,14 @@ def test_parse_range_defaults_and_swaps():
 def test_switching_currency_never_mixes_rows(monkeypatch):
     """换了折算币种、旧币种的天还没重拉完：只统计当前币种，没重拉的天标成未同步。"""
     _seed()
+    before = q.totals("2026-11-04", "2026-11-04", [1])
+    with pytest.raises(ValueError, match="币种"):
+        warehouse.replace_day(1, "2026-11-04", "USD", [source.normalize_row(_doc_row(
+            asin="B0AAAAAAAA", amount="14", order_items=1, sessions_total=10))])
+    assert q.totals("2026-11-04", "2026-11-04", [1]) == before
     # 11-04 已按新币种 USD 重拉，11-03 还是 CNY
     warehouse.replace_day(1, "2026-11-04", "USD", [source.normalize_row(_doc_row(
-        asin="B0AAAAAAAA", amount="14", order_items=1, sessions_total=10))])
+        asin="B0AAAAAAAA", currency_code="USD", amount="14", order_items=1, sessions_total=10))])
     warehouse.replace_day(2, "2026-11-04", "USD", [])
     monkeypatch.setattr(sync, "currency", lambda: "USD")
     t = q.totals("2026-11-03", "2026-11-04", None)
@@ -262,3 +272,92 @@ def test_margin_diagnosis_effects_add_up_and_match_hand_math(monkeypatch):
     assert r["rate_pts"] + r["mix_pts"] == pytest.approx(r["delta_pts"], abs=0.01)
     assert r["lifts"][0]["asin"] == "B0AAAAAAAA" and "占比" in r["lifts"][0]["why"]
     assert any(c["metric"].startswith("TACoS") for c in r["co_movements"])
+
+def test_actual_union_and_missing_before(monkeypatch):
+    from app.core.errors import ServiceError
+    import io
+    import csv
+    monkeypatch.setattr(sync, "currency", lambda: "CNY")
+    warehouse.save_stores([{"sid": 1, "country": "US"}])
+    warehouse.replace_day(1, "2026-01-01", "CNY", [{"asin": "B01", "parent_asin": "P01", "amount": 959.73}])
+    args = ("2026-01-02", "2026-01-02", [1])
+    assert q.overview(*args)["totals"]["amount"] is None
+    assert not q.overview(*args).get("movers")
+    warehouse.replace_day(1, "2026-01-02", "CNY", [{"asin": "B02", "amount": 2000}])
+    ov = q.overview(*args)
+    assert ov["movers"]["down"][0]["amount_delta"] == -959.73
+    for dim in ("asin", "store", "parent"):
+        rows = q.table(dim, *args)["rows"]
+        assert sum(r["amount_prev"] for r in rows) == ov["prev"]["totals"]["amount"]
+        assert round(sum(r["amount_delta"] for r in rows), 2) == 1040.27
+        exported = list(csv.DictReader(io.StringIO(q.export_csv(dim, *args))))
+        assert sum(float(r["上期销售额（CNY）"]) for r in exported) == 959.73
+    assert q.table("asin", *args, q="B01")["rows"][0]["previous_only"]
+    for bad in ("2026-11-31", "2026-02-29", "bad"):
+        with pytest.raises(ServiceError) as err:
+            q.parse_range(bad, "2026-12-01")
+        assert err.value.status_code == 422
+
+
+def test_business_date_recheck_even_within_24_hours():
+    from datetime import datetime
+    from app.services.bi import business_time as b
+    us = [{"country": "US"}]
+    yesterday = datetime.fromisoformat("2026-12-24T18:32:00-08:00").timestamp()
+    morning = datetime.fromisoformat("2026-12-25T08:00:00-08:00").timestamp()
+    assert b.needs_refresh("2026-12-24", yesterday, us, morning)
+    assert not b.needs_refresh("2026-12-24", morning, us, morning)
+    assert b.quality("2026-12-24", yesterday, us, yesterday) == "provisional"
+
+
+def test_more_than_20_pages_and_inconsistent_rows(monkeypatch):
+    monkeypatch.setattr(source, "PAGE", 2)
+    async def fake(route, params, **kwargs):
+        off = params["offset"]
+        return {"data": {"total": 41, "list": [_doc_row(sid="1", asin=f"B0{i:08d}")
+                                                for i in range(off, min(off + 2, 41))]}}
+    monkeypatch.setattr(lx, "call_openapi_read", fake)
+    assert len(asyncio.run(source.fetch_store_day(1, "2026-01-01", "CNY"))) == 41
+    for sample in ({}, {"list": [{"asin": "B1"}]}, {"list": [_doc_row(), _doc_row()]},
+                   {"list": [_doc_row(sid="1"), _doc_row(sid="1")]}):
+        async def bad(*args, **kwargs):
+            return {"data": sample}
+        monkeypatch.setattr(lx, "call_openapi_read", bad)
+        with pytest.raises(ValueError):
+            asyncio.run(source.fetch_store_day(1, "2026-01-01", "CNY"))
+
+
+def test_store_roster_snapshot_preserves_inactive_history_and_filters_currency():
+    warehouse.save_stores([{"sid": 11}, {"sid": 12}], snapshot=True)
+    day = "2026-11-21"
+    for sid in (11, 12):
+        warehouse.replace_day(sid, day, "CNY", [{"asin": "TEST", "amount": sid}])
+    warehouse.save_stores([{"sid":11}], snapshot=True)
+    assert q.totals(day,day,None)["amount"] == 11
+    assert warehouse.coverage("CNY")["rows"] == 1 and not warehouse.coverage("USD")["rows"]
+    warehouse.save_stores([{"sid":11},{"sid":12}], snapshot=True)
+    assert q.totals(day,day,None)["amount"] == 23
+    warehouse.mark_error(12, day, "CNY", "delayed")
+    assert q.overview(day,day,None)["quality"] == "stale"
+    assert (12,day) in sync.plan([12],today=date(2026,11,29),days=14,now=time.time()+3600,cur="CNY")
+
+
+def test_verified_empty_sellers_do_not_expose_removed_stores(monkeypatch):
+    warehouse.save_stores([{"sid": 3, "name": "Fixture", "country": "US"}])
+    day = "2026-10-01"
+    warehouse.replace_day(3, day, "CNY", [{"asin": "B0DEMO0001", "amount": 15.3}])
+    result = {"rows": [], "total": 0, "errors": ["offline"]}
+
+    async def fetch(*args, **kwargs):
+        return result
+
+    monkeypatch.setattr(sync._data, "fetch_dataset", fetch)
+    asyncio.run(sync._store_list())
+    assert 3 in warehouse.stores()
+    result.pop("errors")
+    asyncio.run(sync._store_list())
+    assert not warehouse.stores()
+    assert not q.table("asin", day, day, None)["rows"]
+    assert q.overview(day, day, None)["totals"]["amount"] is None
+    warehouse.save_stores([{"sid": 3, "country": "US"}])
+    assert q.totals(day, day, None)["amount"] == 15.3

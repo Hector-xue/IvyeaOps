@@ -85,13 +85,13 @@ def test_refresh_does_not_stack_up(monkeypatch):
                                           (99, "warn"), (100, "exceeded"), (250, "exceeded")])
 def test_levels(monkeypatch, spend, expect):
     _settings(monkeypatch, {"ai_budget_monthly_usd": 100})
-    monkeypatch.setattr(budget, "month_spend_usd", lambda **kw: float(spend))
+    monkeypatch.setattr(budget, "_compute", lambda: {"cost_usd": float(spend), "total_tokens": 10})
     assert budget.status()["level"] == expect
 
 
 def test_no_budget_means_never_alarmed(monkeypatch):
     _settings(monkeypatch, {"ai_budget_monthly_usd": 0})
-    monkeypatch.setattr(budget, "month_spend_usd", lambda **kw: 9999.0)
+    monkeypatch.setattr(budget, "_compute", lambda: {"cost_usd": 9999.0, "total_tokens": 10})
     st = budget.status()
     assert st["enabled"] is False and st["level"] == "ok"
 
@@ -105,12 +105,12 @@ def test_each_tier_notifies_once_but_both_tiers_fire(monkeypatch):
     from app.services import notify
     monkeypatch.setattr(notify, "send_sync", lambda ev, title, body="", **kw: sent.append(title) or True)
 
-    monkeypatch.setattr(budget, "month_spend_usd", lambda **kw: 85.0)
+    monkeypatch.setattr(budget, "_compute", lambda: {"cost_usd": 85.0, "total_tokens": 10})
     budget.check_and_notify()
     budget.check_and_notify()          # 同一档不重复
     assert len(sent) == 1
 
-    monkeypatch.setattr(budget, "month_spend_usd", lambda **kw: 120.0)
+    monkeypatch.setattr(budget, "_compute", lambda: {"cost_usd": 120.0, "total_tokens": 10})
     budget.check_and_notify()
     budget.check_and_notify()
     assert len(sent) == 2

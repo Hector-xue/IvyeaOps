@@ -17,6 +17,7 @@ import uuid
 from typing import Any, AsyncGenerator, List
 
 from app.core.streaming import HEARTBEAT
+from app.services import report_history
 from app.services import ai_synthesis_service
 from app.services.report_sources import (  # noqa: F401 —— 对外接口，Agent 工具和测试按这个名字取
     HEARTBEAT_INTERVAL_S as _HEARTBEAT_INTERVAL_S, has_collected_data, normalize_data_source,
@@ -44,26 +45,34 @@ def history_connect() -> sqlite3.Connection:
     path = history_db_path()
     conn = sqlite3.connect(path, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    if path not in _INITED:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS market_history (
-                id          TEXT PRIMARY KEY,
-                mode        TEXT NOT NULL,
-                query       TEXT NOT NULL,
-                marketplace TEXT NOT NULL,
-                provider    TEXT NOT NULL DEFAULT '',
-                data_source TEXT NOT NULL DEFAULT 'sorftime',
-                elapsed_s   REAL NOT NULL DEFAULT 0,
-                ts          INTEGER NOT NULL,
-                report      TEXT NOT NULL DEFAULT ''
-            )
-        """)
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(market_history)").fetchall()}
-        if "data_source" not in columns:
-            conn.execute("ALTER TABLE market_history ADD COLUMN data_source TEXT NOT NULL DEFAULT 'sorftime'")
-        _INITED.add(path)
+    try:
+        report_history.enable_wal(conn)
+        conn.execute("PRAGMA foreign_keys=ON")
+        if path not in _INITED:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS market_history (
+                    id          TEXT PRIMARY KEY,
+                    mode        TEXT NOT NULL,
+                    query       TEXT NOT NULL,
+                    marketplace TEXT NOT NULL,
+                    provider    TEXT NOT NULL DEFAULT '',
+                    data_source TEXT NOT NULL DEFAULT 'sorftime',
+                    elapsed_s   REAL NOT NULL DEFAULT 0,
+                    ts          INTEGER NOT NULL,
+                    report      TEXT NOT NULL DEFAULT ''
+                )
+            """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(market_history)").fetchall()}
+            if "data_source" not in columns:
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    if "data_source" not in {row[1] for row in conn.execute("PRAGMA table_info(market_history)")}:
+                        conn.execute("ALTER TABLE market_history ADD COLUMN data_source TEXT NOT NULL DEFAULT 'sorftime'")
+            report_history.initialize_managed(conn, path, "market_history")
+            _INITED.add(path)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -74,50 +83,31 @@ def init_history_db() -> None:
 
 
 def list_history() -> List[dict]:
-    with history_connect() as conn:
-        rows = conn.execute(
-            "SELECT id,mode,query,marketplace,provider,data_source,elapsed_s,ts,report "
-            "FROM market_history ORDER BY ts DESC LIMIT ?",
-            (HISTORY_MAX,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+    return report_history.read(history_connect, "market_history", HISTORY_MAX)
 
 
-
-def save_history(*, mode: str, query: str, marketplace: str, provider: str = "",
-                 data_source: str = "sorftime",
-                 elapsed_s: float = 0.0, ts: int | None = None, report: str = "",
-                 entry_id: str = "") -> str:
-    """Persist one market report row; returns its id.
-    Shared by POST /history (frontend) and the IvyeaAgent panel bridge."""
-    ts = int(ts if ts is not None else time.time())
-    entry_id = entry_id or str(ts) or uuid.uuid4().hex
-    with history_connect() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO market_history "
-            "(id,mode,query,marketplace,provider,data_source,elapsed_s,ts,report) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
-            (entry_id, mode, query, marketplace, provider, normalize_data_source(data_source), elapsed_s, ts, report),
-        )
-        conn.execute(   # keep most recent only
-            "DELETE FROM market_history WHERE id NOT IN "
-            "(SELECT id FROM market_history ORDER BY ts DESC LIMIT ?)",
-            (HISTORY_MAX,),
-        )
-    return entry_id
+def write_history(*, mode: str, query: str, marketplace: str,
+                  provider: str = "", data_source: str = "sorftime", elapsed_s: float = 0.0,
+                  ts: int | None = None, report: str = "", id: str = "", expected_version: str | None = None) -> dict:
+    return report_history.store(
+        history_connect, "market_history", HISTORY_MAX, id=id, expected_version=expected_version,
+        mode=mode, query=query, marketplace=marketplace, provider=provider,
+        data_source=data_source, elapsed_s=float(elapsed_s), ts=int(ts if ts is not None else time.time() * 1000),
+        report=report,
+    )
 
 
-
-def delete_history(entry_id: str) -> dict:
-    with history_connect() as conn:
-        conn.execute("DELETE FROM market_history WHERE id=?", (entry_id,))
-    return {"ok": True}
+def save_history(*, entry_id: str = "", **fields) -> str:
+    """保留 Agent 面板桥使用的字符串返回值。"""
+    return write_history(id=entry_id, **fields)["id"]
 
 
-def clear_history() -> dict:
-    with history_connect() as conn:
-        conn.execute("DELETE FROM market_history")
-    return {"ok": True}
+def delete_history(entry_id: str, expected=None) -> dict:
+    return report_history.delete(history_connect, "market_history", entry_id, expected=expected)
+
+
+def clear_history(expected=None) -> dict:
+    return report_history.delete(history_connect, "market_history", expected=expected)
 
 
 # ── 数据源 ────────────────────────────────────────────────────────────────────

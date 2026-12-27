@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import re
 import time
 from typing import Any, Optional
@@ -73,6 +74,32 @@ def text_of(v: Any) -> str:
 
 _URL = re.compile(r"/base/([A-Za-z0-9]+)(?:\?.*?table=([A-Za-z0-9]+))?")
 
+_OPS_FIELDS = {"site_field": "站点", "shop_field": "店铺", "asin_field": "ASIN", "request_field": "需求类型",
+               "owner_field": "负责人", "due_field": "截止时间", "reference_field": "参考图"}
+
+
+def _context(fields, cfg):
+    lines = []
+    for key, label in _OPS_FIELDS.items():
+        raw = fields.get(cfg.get(key)) if cfg.get(key) else None
+        value = text_of(raw).strip()
+        if key == "due_field" and value.isdigit() and len(value) == 13:
+            due = datetime.fromtimestamp(int(value) / 1000, timezone(timedelta(hours=8)))
+            value = due.strftime("%Y-%m-%d %H:%M 北京时间")
+        if key == "reference_field":
+            links = []
+            for part in raw if isinstance(raw, list) else [raw]:
+                if isinstance(part, dict) and part.get("file_token"):
+                    links.append(f"飞书附件 {part.get('name') or '图片'}（在原表查看）")
+                else:
+                    text = part.get("link") if isinstance(part, dict) and part.get("link") else text_of(part)
+                    if str(text).strip():
+                        links.append(str(text).strip())
+            value = "、".join(links)
+        if value:
+            lines.append(f"{label} · {value[:800]}")
+    return lines
+
 
 class BitableAdapter:
     kind = "bitable"
@@ -87,6 +114,7 @@ class BitableAdapter:
         Field("done_value", "做完改成", "已完成"),
         Field("result_field", "结果写进这一列", "结果"),
         Field("author_field", "提出人列（可空）", ""),
+        *(Field(k, f"{label}列", label, hint="没有这列可以留空") for k, label in _OPS_FIELDS.items()),
     ]
 
     def check(self, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -94,7 +122,7 @@ class BitableAdapter:
         m = _URL.search(url)
         app_token = str(cfg.get("app_token") or (m.group(1) if m else "")).strip()
         table = str(cfg.get("table_id") or (m.group(2) if m and m.group(2) else "")).strip()
-        if not app_token or not table:
+        if not all(re.fullmatch(r"[A-Za-z0-9_-]+", token) for token in (app_token, table)):
             raise SourceError("贴多维表格的链接（地址栏里带 /base/… 和 table=… 的那个）")
         out = {"url": url, "app_token": app_token, "table_id": table}
         for f in self.fields[1:]:
@@ -119,10 +147,17 @@ class BitableAdapter:
             if text_of(f.get(cfg["status_field"])).strip() != cfg["todo_value"]:
                 continue                                   # 服务端过滤之外再核一次（单选 / 文本列形状不同）
             title = text_of(f.get(cfg["title_field"])).strip()
+            context = _context(f, cfg)
+            if not title and cfg.get("asin_field") and cfg.get("request_field"):
+                asin = text_of(f.get(cfg["asin_field"])).strip()
+                request = text_of(f.get(cfg["request_field"])).strip()
+                if request and asin:
+                    title = f"{request} · {asin}"
             if not title:
                 continue
+            description = text_of(f.get(cfg["body_field"])) if cfg.get("body_field") else ""
             items.append(Item(ref=str(r.get("record_id")), title=title[:200],
-                              body=text_of(f.get(cfg["body_field"])) if cfg.get("body_field") else "",
+                              body="\n".join(filter(None, [*context, description])),
                               author=text_of(f.get(cfg["author_field"])) if cfg.get("author_field") else "",
                               url=cfg.get("url") or ""))
         return items

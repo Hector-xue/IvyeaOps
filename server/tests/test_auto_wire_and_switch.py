@@ -51,14 +51,15 @@ def test_sif_failure_does_not_raise(monkeypatch):
     assert rep["ok"] is False and registry.get("custom:sif-mcp") is None
 
 
-def _master_on(monkeypatch):
+def _master_on():
     from app.services import lingxing_service as lx
-    monkeypatch.setattr(lx, "is_master_enabled", lambda: True)
+    hs.save({"lingxing_enabled": True})
+    assert lx.is_master_enabled()
     return lx
 
 
 def test_switch_forever_stays_on(monkeypatch):
-    lx = _master_on(monkeypatch)
+    lx = _master_on()
     from app.services import lingxing_operate as lxo
     monkeypatch.setattr(lxo._gw, "status", lambda: {})
     lxo.enable_operate(0)
@@ -66,7 +67,7 @@ def test_switch_forever_stays_on(monkeypatch):
 
 
 def test_switch_custom_ttl_and_expiry_cleanup(monkeypatch):
-    lx = _master_on(monkeypatch)
+    lx = _master_on()
     from app.services import lingxing_operate as lxo
     monkeypatch.setattr(lxo._gw, "status", lambda: {})
     lxo.enable_operate(30)
@@ -76,3 +77,96 @@ def test_switch_custom_ttl_and_expiry_cleanup(monkeypatch):
     hs.save({"lingxing_operate_expires_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()})
     assert lx.is_operate_active() is False
     assert hs.get("lingxing_operate_enabled") is False      # 到期后配置也改回关，不再「写着开、实际关」
+
+
+@pytest.mark.parametrize("bad", [
+    {"lingxing_enabled": "false"},
+    {"lingxing_operate_enabled": "false"},
+    {"lingxing_operate_expires_at": None},
+    {"lingxing_operate_expires_at": []},
+    {"lingxing_operate_expires_at": "  "},
+    {"lingxing_operate_expires_at": "2099-01-01T12:00:00"},
+])
+def test_switch_malformed_grants_never_authorize(bad):
+    from app.services import lingxing_service as lx
+
+    hs.save({"lingxing_enabled": True, "lingxing_operate_enabled": True,
+             "lingxing_operate_expires_at": "", **bad})
+    before = hs._path().read_bytes()
+    from app.core.errors import ServiceError
+    from app.services.settings_center import SettingsPatch, patch_settings
+
+    with pytest.raises(ServiceError) as failure:
+        asyncio.run(patch_settings(SettingsPatch(settings=bad)))
+    assert failure.value.status_code == 400
+    assert lx.is_master_enabled() == ("lingxing_enabled" not in bad)
+    assert not lx.is_operate_active()
+    health = lx.status()
+    assert not health["operate_active"]
+    if "lingxing_operate_expires_at" in bad:
+        assert not health["operate_no_expiry"]
+    assert before == hs._path().read_bytes()
+
+
+def test_switch_late_expiration_never_disables_a_renewal(monkeypatch):
+    from app.services import lingxing_service as lx
+
+    past = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+    future = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    hs.save({"lingxing_enabled": True, "lingxing_operate_enabled": True, "lingxing_operate_expires_at": past})
+    save = hs.save
+
+    def delayed(*args, **kwargs):
+        save({"lingxing_operate_enabled": True, "lingxing_operate_expires_at": future})
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(hs, "save", delayed)
+    assert not lx.is_operate_active()
+    assert hs.get("lingxing_operate_expires_at") == future
+    assert lx.is_operate_active()
+
+
+def test_missing_write_deadline_is_not_permanent_after_migration_or_save():
+    import json
+    from app.core import settings_migrate
+    from app.core.errors import ServiceError
+    from app.services import lingxing_service as lx
+    from app.services.settings_center import SettingsPatch, patch_settings
+
+    hs._path().write_text(json.dumps({"lingxing_enabled": True, "lingxing_operate_enabled": True}))
+    assert lx.is_master_enabled() and not lx.is_operate_active()
+    settings_migrate.run()
+    assert hs.load()[settings_migrate.FLAG] and not lx.is_operate_active()
+    hs.save({"bi_currency": "USD"})
+    assert "lingxing_operate_expires_at" not in json.loads(hs._path().read_text())
+    assert not lx.status()["operate_no_expiry"] and not lx.is_operate_active()
+    with pytest.raises(ServiceError):
+        asyncio.run(patch_settings(SettingsPatch(settings={"lingxing_operate_enabled": True})))
+    asyncio.run(patch_settings(SettingsPatch(settings={"lingxing_operate_enabled": True,
+                                                       "lingxing_operate_expires_at": ""})))
+    assert lx.is_operate_active()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_write_deadline_only_patch_cannot_reactivate_unconfirmed_grant(expired):
+    import json
+    from app.core.errors import ServiceError
+    from app.services import lingxing_service as lx
+    from app.services.settings_center import SettingsPatch, patch_settings
+
+    raw = {"lingxing_enabled": True, "lingxing_operate_enabled": True}
+    if expired:
+        raw["lingxing_operate_expires_at"] = "2020-01-01T00:00:00+00:00"
+    original = json.dumps(raw).encode()
+    hs._path().write_bytes(original)
+    try:
+        asyncio.run(patch_settings(SettingsPatch(settings={"lingxing_operate_expires_at": ""})))
+    except ServiceError as exc:
+        assert exc.status_code == 400
+    assert not lx.is_operate_active(), "期限补丁重新激活了未确认的写授权"
+    if not expired:
+        assert hs._path().read_bytes() == original
+    assert lx.is_master_enabled()
+    asyncio.run(patch_settings(SettingsPatch(settings={"lingxing_operate_enabled": True,
+                                                       "lingxing_operate_expires_at": ""})))
+    assert lx.is_operate_active()

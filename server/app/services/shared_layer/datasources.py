@@ -119,11 +119,15 @@ async def call(source: str, tool: str, arguments: dict) -> Any:
     args = _normalize(source, arguments or {})
     wh = warehouse.for_source(source, "relay")   # 数据仓（和报告那条分开存：客户端不同，返回形状不保证一样）：有效期内问过同样的就直接给，不再扣数据源的点
     hit = wh.lookup(tool, args) if wh else None
+    from app.services.custom_source_mcp import checked_payload
     if hit is not None:
-        result = hit.data
+        result = checked_payload(tool, hit.data) if not _tx.is_rest(_config(source)) else hit.data
     else:
-        async with _tx.session(_config(source)) as state:
+        cfg = _config(source)
+        async with _tx.session(cfg) as state:
             result = await _tx.call_tool(state, tool, args)
+        if not _tx.is_rest(cfg):
+            checked_payload(tool, result)
         if wh:
             wh.remember(tool, args, result)
     text = json.dumps(result, ensure_ascii=False, default=str)

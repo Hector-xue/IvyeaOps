@@ -447,3 +447,48 @@ i.del{font-style:normal;color:var(--x-bad)}
 @media (max-width: 360px) {
   .app-dialog:has(.bw-staff-conversation) .app-dialog-icon { display: none; }
 }
+
+/* 自动建单 */
+.bw-order{display:grid;gap:16px;width:min(1100px,100%);min-width:0;grid-template-columns:minmax(0,1fr);margin:0 auto 72px}
+.bw-order-grid{display:grid;grid-template-columns:minmax(148px,22%) minmax(0,1fr);align-items:start;gap:24px}
+.bw-order-menu,.bw-order-editor,.bw-order-connect,.bw-order-sample,.bw-order-sample>div{display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:12px}
+.bw-order-menu{gap:5px}
+.bw-order-menu button{font:inherit;font-size:var(--fs-11);color:var(--t2);border-radius:10px;background:transparent;border:1px solid transparent;cursor:pointer;text-align:left;padding:11px}
+.bw-order-menu button:hover{background:var(--x-bg)}
+.bw-order-menu button[aria-pressed=true]{background:var(--x-brand-soft);border-color:var(--x-brand-line);color:var(--t);font-weight:650}
+.bw-order-menu i{display:inline-block;background:var(--x-good);width:6px;height:6px;border-radius:50%;margin-left:6px}
+.bw-order-heading{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bw-order-connect>.bw-order-heading{justify-content:space-between}
+.bw-order p,.bw-order small,.bw-order-extra{margin:0;font-size:var(--fs-10);line-height:1.65;color:var(--t2);overflow-wrap:anywhere}
+.bw-order small{color:var(--t3)}
+.bw-order-fields{margin:0;border:none;padding:0;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,154px),1fr));gap:12px}
+.bw-order-fields label{display:flex;flex-direction:column;justify-content:flex-end;gap:6px;font-size:var(--fs-10);min-width:0;color:var(--t2)}
+.bw-order-fields :is(input,select){padding:8px 10px;width:100%;border:1px solid var(--x-line-2);border-radius:9px;background:var(--x-card);font:inherit;color:var(--t);min-height:38px}
+.bw-order-extra{border:1px solid var(--x-line);background:var(--x-card);border-radius:14px;padding:12px 16px}
+.bw-order-extra summary{cursor:pointer}
+.bw-order-extra[open] summary{margin-bottom:15px}
+.bw-order-sample{border:1px solid var(--x-line);border-radius:12px;font-size:var(--fs-10);padding:12px 14px;overflow-wrap:anywhere}
+.bw-order-sample>div{gap:2px;border-top:1px solid var(--x-line);padding-top:8px}
+.bw-order .bxe-src-hd,.bw-order .bxe-ledger li{flex-wrap:wrap}
+.bw-order .bxe-src-hd b{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:720px){
+  .bw-order-grid{grid-template-columns:minmax(0,1fr);gap:17px}
+  .bw-order-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bw-order-menu button{font-size:var(--fs-10);padding:10px 6px;text-align:center;border-color:var(--x-line)}
+  .bw-order-menu button:last-child:nth-child(odd){grid-column:1/-1}
+  .bw-order-fields{grid-template-columns:minmax(0,1fr)}
+  .bw-order .bxe-src-hd>b{flex-basis:85%}
+}
+
+/* 巡视的三个选择框共用一列。自定义时间在窄屏上接在预设下方。 */
+fieldset.bw-patrol { margin:0; padding:0; border:0; min-inline-size:0; }
+.bw-patrol .bxe-row > .dsx-field-select { width:min(260px, 100%); }
+.bw-patrol .bxe-row > .bxe-cron { max-width:220px; }
+@media(max-width:680px) {
+  .bw-patrol .bxe-row:not(.top):has(.dsx-field-select) {
+    display:grid; grid-template-columns:4.5em minmax(0,1fr); column-gap:8px;
+  }
+  .bw-patrol .bxe-row > .dsx-field-select { width:100%; min-height:40px; }
+  .bw-patrol .bxe-row > .bxe-cron { grid-column:2; max-width:none; }
+  .bw-patrol .bxe-checks .bx-dep { max-width:100%; white-space:normal; }
+}

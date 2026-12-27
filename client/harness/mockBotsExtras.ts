@@ -53,6 +53,9 @@ export function resetExtras() {
       { key: "done_label", label: "做完换成这个标签", default: "bot-done", required: false, hint: "" }] },
     { kind: "bitable", label: "飞书多维表格", fields: [
       { key: "url", label: "多维表格链接", default: "", required: true, hint: "浏览器地址栏里那个（带 table= 的）" },
+      { key: "shop_field", label: "店铺列", default: "店铺", required: false, hint: "" },
+      { key: "asin_field", label: "ASIN 列", default: "ASIN", required: false, hint: "" },
+      { key: "owner_field", label: "负责人列", default: "负责人", required: false, hint: "" },
       { key: "title_field", label: "标题列", default: "标题", required: false, hint: "" },
       { key: "status_field", label: "状态列", default: "状态", required: false, hint: "" },
       { key: "todo_value", label: "状态是这个才接", default: "待办", required: false, hint: "" }] },
@@ -114,6 +117,11 @@ export function botsExtrasMock(path: string, method: string, body: any, newMissi
   }
   // ── 任务来源 ──
   if (parts[1] === "sources") {
+    if (parts[2] === "preview" && body.cfg?.rule === "promo") return {count:0,note:"命中 0 项",examples:[]};
+    if (parts[2] === "preview") return {
+      count: 1, note:"命中 1 项，预览不会建单",
+      examples:[{title:"旅行水杯 · 美国站",detail:"可售 32 件，在途 10 件，预计覆盖 14 天"}],
+    };
     const src = S.sources.find((x: any) => x.id === parts[2]);
     if (parts.length === 2 && method === "post") {
       const n = { id: "src" + Date.now(), kind: body.kind, kind_label: S.kinds.find((k: any) => k.kind === body.kind)?.label, name: body.name || "新来源",
@@ -122,7 +130,13 @@ export function botsExtrasMock(path: string, method: string, body: any, newMissi
       S.sources.push(n);
       return n;
     }
-    if (parts.length === 2) return { items: S.sources, kinds: S.kinds };
+    if (parts.length === 2) return { items: S.sources, kinds: S.kinds, rules: [
+      {"key":"inventory","label":"库存与断货","title":"生成补货分析","threshold":"覆盖天数低于","default":21,"unit":"天","description":"结合可售和在途估算库存覆盖天数，排除长期无库存、无动销的 SKU。"},
+      {"key":"ads","label":"广告无转化","title":"排查广告浪费","threshold":"近 7 天花费至少","default":30,"unit":"店铺币种","description":"按广告活动检查花费达到门槛、归因订单为零的投放。"},
+      {"key":"profit","label":"ASIN 亏损","title":"分析亏损原因","threshold":"毛利低于","default":0,"unit":"店铺币种","description":"按店铺、币种和 ASIN 汇总结算期毛利，检查低于门槛的商品。"},
+      {"key":"promo","label":"促销即将结束","title":"准备促销复盘","threshold":"距结束不超过","default":3,"unit":"天","description":"只看有明确结束日期的活动。订单中的编码不参与临期判断。"},
+      {"key":"listing","label":"Listing 待补齐","title":"补齐 Listing 素材与文案","threshold":"","default":0,"unit":"","description":"检查工作台项目的标题、五点和商品图，跳过正在处理的项目。"}
+    ] };
     if (!src) return {};
     if (parts[3] === "poll") { src.last_poll = now(); return { source: src, made: [], error: "" }; }
     if (parts[3] === "writeback") { const r = src.recent.find((x: any) => x.ref === parts[4]); if (r) { r.state = "done"; delete r.error; } return src; }

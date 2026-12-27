@@ -1,9 +1,13 @@
 import { StoreRefresh, useStoreReads } from "./storeData";
+import { useLingXing } from "./lingxingContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type PromoBoard, type PromoItem, type PromoKind } from "../../../api/cockpit";
 import { errText } from "../../../lib/errText";
 import LingXingGate from "./LingXingGate";
 import PromotionSales from "./PromotionSales";
+import PromotionOrders from "./PromotionOrders";
+import { PromotionReport } from "./StoreReports";
+import FieldSelect from "../../../components/ds/FieldSelect";
 import Icon from "../../../components/Icon";
 import { Button, Card, EmptyState, Meter, Notice, Pill, ProductCell, Segmented, Skeleton, StatGroup, Switch } from "../../../components/ds";
 import Flag from "../../../components/Flag";
@@ -18,11 +22,12 @@ import Flag from "../../../components/Flag";
 
 // 线性图标（components/Icon）：字符字形在 Windows 默认中文字体里会变豆腐块，粗细也跟着字体乱跳。
 const KIND_ICON: Record<PromoKind, string> = {
-  coupon: "wallet", seckill: "goal", manage: "store", vip_discount: "users",
+  coupon: "wallet", seckill: "goal", manage: "store", vip_discount: "users", price_discount: "wallet",
 };
-const KIND_LABEL: Record<PromoKind, string> = { coupon: "优惠券", seckill: "秒杀", manage: "管理促销", vip_discount: "会员折扣" };
+const KIND_LABEL: Record<PromoKind, string> = { coupon: "优惠券", seckill: "秒杀", manage: "管理促销", vip_discount: "会员折扣", price_discount: "价格折扣" };
 
-const KIND_ORDER: PromoKind[] = ["coupon", "seckill", "manage", "vip_discount"];
+const KIND_ORDER: PromoKind[] = ["coupon", "seckill", "manage", "price_discount", "vip_discount"];
+type PromoSection = "sales" | "calendar" | "settlement";
 
 /** 剩余秒数 → 「2天3小时」/「4小时12分」/「38分12秒」。
  *  最后一小时才显示秒 —— 平时秒位一直跳只会分散注意力。 */
@@ -133,6 +138,23 @@ function PromoCard({ item, now }: { item: PromoItem; now: number }) {
 }
 
 export default function PromoCalendar() {
+  const {warehouse} = useLingXing();
+  const [section, setSection] = useState<PromoSection>("sales");
+  return (
+    <div className="dsx-stack pr-board">
+      {warehouse && <div className="pr-sections">
+        <Segmented<PromoSection> value={section} onChange={setSection} options={[
+          {value:"sales",label:"成交表现"},{value:"calendar",label:"活动日历"},{value:"settlement",label:"结算折扣"},
+        ]}/>
+      </div>}
+      {warehouse && section === "settlement"
+        ? <PromotionReport warehouse={warehouse} settlement/>
+        : <PromotionBoard sales={!!warehouse && section === "sales"}/>}
+    </div>
+  );
+}
+
+function PromotionBoard({sales}:{sales:boolean}) {
   const {reads, warehouse} = useStoreReads();
   const [board, setBoard] = useState<PromoBoard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -140,6 +162,7 @@ export default function PromoCalendar() {
   const [kind, setKind] = useState<PromoKind | "all">("all");
   const [query,setQuery]=useState("");
   const [includeEnded, setIncludeEnded] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const timer = useRef<number | null>(null);
 
@@ -164,7 +187,7 @@ export default function PromoCalendar() {
   }, [!!warehouse]);
 
   const items = useMemo(() => {
-    const list = (board?.items ?? []).filter(i=>[i.name,i.store,i.status_label,...i.asins.map(a=>a.asin)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    const list = (board?.items ?? []).filter(i=>[i.name,i.promotion_id,i.store,i.status_label,...i.asins.map(a=>a.asin)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
     return kind === "all" ? list : list.filter(i => i.kind === kind);
   }, [board, kind, query]);
 
@@ -175,19 +198,60 @@ export default function PromoCalendar() {
   }, [board]);
 
   const s = board?.summary;
+  const status = <>
+    {warehouse ? error && <Notice tone="bad">{error}</Notice> : <LingXingGate error={error} />}
+    {loading && !board && <Card><Skeleton rows={4} height={20} /></Card>}
+    {board?.errors?.length ? (
+      <Notice tone="neutral">部分数据没取到：{board.errors.map(e => `${e.source}（${e.error}）`).join("；")}</Notice>
+    ) : null}
+  </>;
+  if (sales) return <>
+    {status}
+    {board && (board.performance ? <PromotionSales data={board.performance}/> :
+      <Card><EmptyState compact icon="flag" title="暂无产品表现" desc="读取领星产品表现日表后，在这里查看促销成交。"/></Card>)}
+  </>;
+  const calendar=board?.calendar;
+  const orders=calendar?.origin==="order-codes";
+  const heading=warehouse && <>
+    <div className="ads-toolbar pr-calendar-bar">
+      <strong>活动日历</strong>
+      <StoreRefresh scope="promotion_calendar">{null}</StoreRefresh>
+    </div>
+    {!!calendar?.fetched && <div className="pr-source">
+      {orders?"领星订单列表":"领星促销活动"} · {new Date(calendar.fetched*1000).toLocaleString("zh-CN")}
+      {calendar.stale && " · 已超过 24 小时"}
+    </div>}
+    {orders && <Notice tone="neutral">这里是已成交订单中的促销编码，数量不代表活动场次。活动名称和计划起止时间需领星「销售 → 促销活动」查看权限。</Notice>}
+    {calendar && orders && <PromotionOrders key={calendar.fetched} calendar={calendar}/>}
+    {board && !calendar?.fetched && !board.freshness.known && !error && <Card>
+      <EmptyState compact icon="flag" title="暂无活动记录" desc="工作台会自动读取已授权的领星页面。完成后在这里显示。"/>
+    </Card>}
+  </>;
+  const supplemental=warehouse && <details className="pr-import" open={showImport} onToggle={e=>setShowImport(e.currentTarget.open)}>
+    <summary>补充活动明细（可选）</summary>
+    {showImport && <PromotionReport warehouse={warehouse}/>}
+  </details>;
+  if (warehouse && !board?.freshness.known && calendar?.origin!=="activities") return <>
+    {status}{heading}{supplemental}
+  </>;
+  const kinds = [
+    { value: "all" as const, label: "全部", count: counts.all },
+    ...KIND_ORDER.filter(k => counts[k] || k !== (calendar?.origin==="activities"?"vip_discount":"price_discount"))
+      .map(k => ({value:k, label:KIND_LABEL[k], count:counts[k]??0})),
+  ];
 
   return (
-    <div className="dsx-stack">
-      {warehouse && board?.performance && <PromotionSales data={board.performance}/>}
-      <div className="pr-search"><strong>活动日历</strong>
-        <input type="search" className="dsx-input" placeholder="活动、状态、店铺或 ASIN" value={query} onChange={e=>setQuery(e.target.value)}/>
+    <>
+      {status}
+      {heading}
+      <div className="pr-search"><strong>{warehouse ? (calendar?.origin==="activities"?"活动排期":"已导入活动") : "活动日历"}</strong>
+        <input type="search" aria-label="筛选活动" className="dsx-input" placeholder="活动、状态、店铺或 ASIN" value={query} onChange={e=>setQuery(e.target.value)}/>
       </div>
-      <div className="ads-toolbar">
-        <div className="dsx-toolbar-start">
-          <Segmented<PromoKind | "all"> value={kind} onChange={setKind} options={[
-            { value: "all", label: "全部", count: counts.all },
-            ...KIND_ORDER.map((k) => ({ value: k, label: KIND_LABEL[k], count: counts[k] ?? 0 })),
-          ]} />
+      <div className="ads-toolbar pr-calendar-filters">
+        <div className="pr-types">
+          <Segmented<PromoKind | "all"> value={kind} onChange={setKind} options={kinds}/>
+          <FieldSelect title="活动类型" value={kind} onChange={v=>setKind(v as PromoKind | "all")}
+            options={kinds.map(k=>({value:k.value,label:(k.value==="all"?"全部类型":k.label)+" · "+k.count}))}/>
         </div>
         <div className="dsx-toolbar-end">
           <label className="pr-ended"><Switch checked={includeEnded} onChange={setIncludeEnded} />含已结束</label>
@@ -195,8 +259,6 @@ export default function PromoCalendar() {
         </div>
       </div>
 
-      {warehouse && board && !board.freshness.known && <Card><EmptyState compact title="尚未导入活动日程" icon="flag"
-        desc="需有领星「销售 → 促销活动 / 商品折扣」的查看权限。在下方导入活动报表后，可查看起止日、预算和参与商品。"/></Card>}
       {warehouse && board?.freshness.known && <StatGroup cols={3} items={[
         {key:"run",label:"进行中",value:String(s?.running??0),tone:"good"},
         {key:"up",label:"未开始",value:String(s?.upcoming??0)},
@@ -216,14 +278,10 @@ export default function PromoCalendar() {
         <Notice tone={board.freshness.stale ? "warn" : "neutral"} icon={board.freshness.stale ? undefined : "schedule"}>{board.freshness.hint}</Notice>
       )}
 
-      {warehouse ? error && <Notice tone="bad">{error}</Notice> : <LingXingGate error={error} />}
-
-      {loading && !board && <Card><Skeleton rows={4} height={20} /></Card>}
-
       {!loading && items.length === 0 && !error && (!warehouse || board?.freshness.known) && (
         <Card>
           <EmptyState icon="flag" title={query.trim()?"没有匹配的活动":kind === "all" ? "这段时间没有在跑的活动" : `没有在跑的${KIND_LABEL[kind as PromoKind]}`}
-            desc={warehouse?"查看全部类型，或打开「含已结束」。":"促销数据由领星的「LINGXING 助手」浏览器插件同步。如果亚马逊后台确实有活动却没显示在这里，多半是助手没登录或已离线。"} />
+            desc={warehouse?"查看全部类型，或打开「含已结束」。":"可查看全部类型或打开「含已结束」。领星新版活动与旧版助手的数据分开同步。"} />
         </Card>
       )}
 
@@ -233,9 +291,7 @@ export default function PromoCalendar() {
         </div>
       )}
 
-      {(board?.errors?.length ?? 0) > 0 && (
-        <Notice tone="neutral">部分数据没取到：{board!.errors.map(e => `${e.source}（${e.error}）`).join("；")}</Notice>
-      )}
-    </div>
+      {supplemental}
+    </>
   );
 }

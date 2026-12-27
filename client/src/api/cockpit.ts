@@ -3,7 +3,7 @@ import { api } from "./client";
 /* ── 促销倒计时 ───────────────────────────────────────────────────────────── */
 
 export type PromoPhase = "running" | "upcoming" | "ended" | "closed" | "unknown";
-export type PromoKind = "coupon" | "seckill" | "manage" | "vip_discount";
+export type PromoKind = "coupon" | "seckill" | "manage" | "vip_discount" | "price_discount";
 
 export interface PromoAsin {
   asin: string;
@@ -58,7 +58,9 @@ export interface PromoItem {
 export type PromoSale = { day:string; shop:string; asin:string; item_name:string; amount?:number;
   promotion_amount?:number; promotion_discount?:number; promotion_volume?:number; promotion_orders?:number };
 export interface PromoBoard {
-  performance?: {dates:string[]; covered:string[]; currency:string; rows:PromoSale[]; fetched:number};
+  calendar?: {origin:"order-codes"|"activities"|null; period:[string,string]|null; fetched:number; stale:boolean;
+    codes:{day:string; shop:string; code:string; asin:string; orders:number}[]};
+  performance?: {dates:string[]; covered:string[]; pending?:string[]; currency:string; rows:PromoSale[]; fetched:number};
   generated_at: string;
   source: string;
   scope: { sids: number[]; store_count: number; horizon_days: number; include_ended: boolean };
@@ -157,6 +159,12 @@ export interface AdsTarget {
 }
 
 export interface AdsBoard {
+  note?: string;
+  mixed_currency?:boolean;
+  quality?:string;
+  provisional?:boolean;
+  stale?:boolean;
+  by_currency?:Record<string,Metrics>;
   report?: "settlement" | "campaign";
   origin?: "visible-grid" | "import";
   incomplete?: number;
@@ -192,6 +200,7 @@ export async function fetchAdsBoard(opts: {
 }
 
 export interface HourPoint {
+  currency: string;
   hour: number; spend: number; sales: number; clicks: number;
   impressions: number; orders: number; acos: number | null; cpc: number | null;
   spend_cumulative: number;
@@ -200,7 +209,7 @@ export interface HourPoint {
 export interface HourlyResult {
   sid: number;
   date: string;
-  series: { campaign_id: string; points: HourPoint[]; spend_total: number }[];
+  series: { campaign_id: string; currency: string; points: HourPoint[]; spend_total: number }[];
   truncated: boolean;
   max_campaigns: number;
   errors: { campaign_id: string; error: string }[];

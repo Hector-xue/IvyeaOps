@@ -1,3 +1,4 @@
+import { ImageNotice, useImageStatus } from "../../../components/ImageSource";
 import FieldSelect from "../../../components/ds/FieldSelect";
 // 第三步：视觉套图 —— 策划 / 逐张与整套生成 / 质检复核，全部后台 job 驱动。
 // 布局沿用 Visual Studio 的 storyboard + inspector（vs-* 样式体系），
@@ -68,6 +69,9 @@ function Pill({ tone = "neutral", children }: { tone?: string; children: React.R
 
 export default function VisualStep({ state }: { state: ListingState }) {
   const notify = useToast();
+  const drawing = useImageStatus();
+  const source = drawing.info?.image_source;
+  const imageReady = drawing.info?.image_ready;
   const {
     project, creativeSets, refImages, scrape, analysis, copyResult, jobs, renderJobs,
     runPlan, runRenderImage, runRenderSet, runReviewSet, persistPlan, applyPlan,
@@ -249,7 +253,8 @@ export default function VisualStep({ state }: { state: ListingState }) {
       <header className="vs-header">
         <div>
           <h2>一张白底图，直出整套品牌视觉</h2>
-          <p>自动吸收采集洞察与 Listing 文案；生成、质检、自动重画全在服务端后台跑，随时可以离开页面。</p>
+          <p>根据商品资料和 Listing 文案生成套图。出图和质检在后台运行。</p>
+          <ImageNotice {...drawing} listing/>
         </div>
         {plan?.quality && (
           <div className={`vs-quality ${plan.quality.issues.some((i) => i.severity === "error") ? "has-error" : "is-ready"}`}>
@@ -313,14 +318,14 @@ export default function VisualStep({ state }: { state: ListingState }) {
           {planning ? <><Loader2 className="spin" size={14} /> 策划中</> : <><WandSparkles size={14} /> {plan ? "重新策划" : "生成整套方案"}</>}
         </button>
         {plan && (
-          <button className="dsx-btn primary" onClick={() => void runRenderSet(deliverable)} disabled={planning || settingAll}>
+          <button className="dsx-btn primary" onClick={() => void runRenderSet(deliverable, false, source)} disabled={!imageReady || planning || settingAll}>
             {settingAll
               ? <><Loader2 className="spin" size={14} /> 生成中 {setJob?.done_count ?? 0}/{setJob?.total || images.length}</>
               : <><Sparkles size={14} /> 一键生成整套</>}
           </button>
         )}
         {plan && completed > 0 && completed < images.length && !settingAll && (
-          <button className="dsx-btn" onClick={() => void runRenderSet(deliverable, true)}>
+          <button className="dsx-btn" onClick={() => void runRenderSet(deliverable, true, source)} disabled={!imageReady}>
             <RefreshCw size={14} /> 只补缺失 {images.length - completed} 张
           </button>
         )}
@@ -347,7 +352,7 @@ export default function VisualStep({ state }: { state: ListingState }) {
           <h3>先编译整套图文提示词</h3>
           <p>系统会锁定白底产品真值、统一色板与设计语言，再把每张图的场景、排版和精确文案编译成最终生图指令。策划在后台运行，完成后自动出现在这里。</p>
           <div className="vs-empty-flow">
-            <span>白底真值 + 前两步内容</span><b>→</b><span>整套提示词</span><b>→</b><span>图文一次直出</span><b>→</b><span>质检 + 自动重画</span>
+            <span>白底真值 + 前两步内容</span><b>→</b><span>整套提示词</span><b>→</b><span>图文一次直出</span><b>→</b><span>成图质检</span>
           </div>
         </div>
       ) : (
@@ -489,8 +494,8 @@ export default function VisualStep({ state }: { state: ListingState }) {
 
                 <div className="vs-inspector-actions">
                   <button className="dsx-btn primary"
-                    onClick={() => void runRenderImage(deliverable, selected)}
-                    disabled={cardRunning(selected) || settingAll || activeBlocked}>
+                    onClick={() => void runRenderImage(deliverable, selected, source)}
+                    disabled={!imageReady || cardRunning(selected) || settingAll || activeBlocked}>
                     {cardRunning(selected) ? <><Loader2 className="spin" size={14} /> 处理中</> : active.final_url
                       ? <><RefreshCw size={14} /> 重做这张</> : <><Sparkles size={14} /> 图文直出</>}
                   </button>

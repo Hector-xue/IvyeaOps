@@ -54,7 +54,12 @@ def test_low_stock_flag_and_out_of_stock():
                                _STORE, target_days=60, warn_days=21)
     assert low["status"] == "low" and low["cover_days"] == 10
     out = store._inventory_row(_stock(), _STORE, target_days=60, warn_days=21)
-    assert out["status"] == "out"
+    assert out["status"] == "dormant"
+    for key,status in (("pending_transfer","transfer"),("afn_inbound_shipped_quantity","inbound"),
+                       ("afn_reserved_quantity","reserved"),("afn_unsellable_quantity","unsellable"),
+                       ("historical_days_of_supply","out")):
+        r = store._inventory_row(_stock(**{key:15}), _STORE, target_days=60, warn_days=21)
+        assert r["status"] == status and not r["dormant"]
     # 全零行是早就下架的老 SKU：标 dormant，界面默认不显示，而不是一排「断货」吓人
     assert out["dormant"] is True
 
@@ -143,6 +148,21 @@ def _item(i, **kw):
     d = {"id": f"x:{i}", "kind": "alert", "level": "info", "title": f"t{i}", "body": "", "ts": i, "link": "/"}
     d.update(kw)
     return d
+
+
+def test_ticket_links_open_the_api_source(monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+    from app.services import lingxing_operate
+
+    monkeypatch.setattr(lingxing_operate, "list_tickets", lambda limit: [
+        {"id": "first", "status": "awaiting_human"},
+        {"id": "second", "status": "uncertain"},
+    ])
+    links = [urlsplit(item["link"]) for item in inbox._tickets()]
+    assert [link.path for link in links] == ["/store", "/store"]
+    assert [parse_qs(link.query) for link in links] == [
+        {"tab": ["tickets"], "source": ["api"], "focus": [tid]} for tid in ["first", "second"]
+    ]
 
 
 def test_one_broken_source_does_not_break_inbox(inbox_dir, monkeypatch):

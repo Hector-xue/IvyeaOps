@@ -223,8 +223,8 @@ def test_ad_patrol_lists_anomalies_and_wasted_terms_with_tickets(lx, monkeypatch
     from app.services import lingxing_data as data
 
     async def fetch(ds, params, **kw):
-        return {"rows": [{"campaign_id": "C1", "query": "broken umbrella", "clicks": 3, "cost": 2, "orders": 0},
-                         {"campaign_id": "C1", "query": "good", "clicks": 30, "cost": 9, "orders": 4}]}
+        return {"rows": [{"currency": "GBP", "sales": 0, "campaign_id": "C1", "query": "broken umbrella", "clicks": 3, "cost": 2, "orders": 0},
+                         {"currency": "GBP", "sales": 50, "campaign_id": "C1", "query": "good", "clicks": 30, "cost": 9, "orders": 4}]}
     monkeypatch.setattr(data, "fetch_dataset", fetch)
     rep = run(ar.run("ad_patrol", ar.Ctx(params={"days": 7})))
     t = {i["title"]: i for i in rep["items"]}
@@ -364,6 +364,7 @@ def test_untouched_old_task_uses_engine_and_edited_one_keeps_its_prompt(name):
 
 
 def test_run_engine_saves_report_progress_and_survives_crash(monkeypatch):
+    monkeypatch.setattr(schedules.settings, "admin_user", "admin@x")
     seen = {}
 
     async def ok(ctx):
@@ -386,6 +387,7 @@ def test_run_engine_saves_report_progress_and_survives_crash(monkeypatch):
 
 
 def test_only_one_run_at_a_time_and_stop(monkeypatch):
+    monkeypatch.setattr(schedules.settings, "admin_user", "a")
     import threading
     gate = threading.Event()
 
@@ -536,3 +538,13 @@ def test_zero_review_sellers_count_as_fresh_and_missing_reviews_are_neutral():
     few = market.score({**c, "serp": market.serp_stats([_serp("Game Camera", 5)] * 10, "game camera")})
     unknown = market.score({**c, "serp": blank})
     assert unknown < few                                                         # 不知道评论数 ≠ 门槛最低
+
+
+@pytest.mark.parametrize("stale", ["", "授权状态待确认"])
+def test_unknown_or_stale_stock_never_generates_advice(lx, monkeypatch, stale):
+    row = _row(restock=None) if stale else _row(inbound=None, restock=None, status="unknown")
+    _inv(monkeypatch, [row], stale=stale)
+    for report in ("stock_alert", "restock"):
+        result = run(ar.run(report, ar.Ctx()))
+        assert not result["items"] and "健康" not in result["headline"]
+        assert result["verdict"] != "error" and "库存" in result["headline"]

@@ -17,8 +17,10 @@ Tools exposed:
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -55,8 +57,9 @@ def _request(method: str, path: str, payload: dict | None = None) -> Any:
         with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
-        body = e.read().decode("utf-8", errors="replace")[:500]
-        raise RuntimeError(f"SellerSprite API 错误 {e.code}: {body}")
+        raise RuntimeError(f"卖家精灵 HTTP {e.code}") from None
+    except (OSError, ValueError, http.client.HTTPException):
+        raise RuntimeError("卖家精灵连接失败或响应格式异常") from None
 
 
 def _post(path: str, payload: dict) -> Any:
@@ -77,7 +80,7 @@ _TOOLS: list[dict] = [
             "properties": {
                 "keyword":     {"type": "string",  "description": "目标关键词"},
                 "marketplace": {"type": "string",  "description": "站点代码，如 US DE JP UK FR CA", "default": "US"},
-                "month":       {"type": "string",  "description": "查询月份 YYYY-MM，不填取最新数据"},
+                "month":       {"type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$", "description": "查询月份 YYYY-MM，不填取最新数据"},
             },
             "required": ["keyword"],
         },
@@ -93,8 +96,8 @@ _TOOLS: list[dict] = [
             "properties": {
                 "asin":        {"type": "string",  "description": "目标 ASIN，例如 B08N5WRWNW"},
                 "marketplace": {"type": "string",  "default": "US"},
-                "page":        {"type": "integer", "description": "页码，从 1 开始", "default": 1},
-                "size":        {"type": "integer", "description": "每页条数，最大 50",  "default": 20},
+                "page":        {"type": "integer", "minimum": 1, "description": "页码，从 1 开始", "default": 1},
+                "size":        {"type": "integer", "minimum": 1, "maximum": 50, "description": "每页条数，最大 50",  "default": 20},
             },
             "required": ["asin"],
         },
@@ -110,8 +113,8 @@ _TOOLS: list[dict] = [
             "properties": {
                 "keyword":     {"type": "string"},
                 "marketplace": {"type": "string",  "default": "US"},
-                "page":        {"type": "integer", "default": 1},
-                "size":        {"type": "integer", "default": 20},
+                "page":        {"type": "integer", "minimum": 1, "default": 1},
+                "size":        {"type": "integer", "minimum": 1, "default": 20},
             },
             "required": ["keyword"],
         },
@@ -126,7 +129,7 @@ _TOOLS: list[dict] = [
             "type": "object",
             "properties": {
                 "asins":       {
-                    "type": "array",
+                    "type": "array", "minItems": 1, "maxItems": 10,
                     "items": {"type": "string"},
                     "description": "竞品 ASIN 列表，1-10 个",
                 },
@@ -140,9 +143,38 @@ _TOOLS: list[dict] = [
 
 # ── Tool dispatch ─────────────────────────────────────────────────────────────
 
+def _validate(name: str, args: dict) -> None:
+    """独立 stdio 入口只依赖标准库，按上面的公开字段约束在请求前检查。"""
+    if not isinstance(args, dict):
+        raise ValueError("arguments 必须是对象")
+    tool = next((row for row in _TOOLS if row["name"] == name), None)
+    if not tool:
+        raise ValueError(f"未知工具: {name}")
+    schema = tool["inputSchema"]
+    for field, spec in schema["properties"].items():
+        if field not in args and field not in schema["required"]:
+            continue
+        value = args.get(field)
+        if spec["type"] == "string":
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field} 必须是非空文本")
+            if "pattern" in spec and not re.fullmatch(spec["pattern"], value):
+                raise ValueError(f"{field} 格式应为 YYYY-MM")
+        elif spec["type"] == "integer":
+            if type(value) is not int or value < spec["minimum"]:
+                raise ValueError(f"{field} 必须是正整数")
+            if "maximum" in spec and value > spec["maximum"]:
+                raise ValueError(f"{field} 不能超过 {spec['maximum']}")
+        elif spec["type"] == "array":
+            if (not isinstance(value, list) or not spec["minItems"] <= len(value) <= spec["maxItems"]
+                    or not all(isinstance(v, str) and v.strip() for v in value)):
+                raise ValueError(f"{field} 需要 1 到 10 个非空 ASIN")
+
+
 def _call_tool(name: str, args: dict) -> str:
-    mkt = args.get("marketplace", "US")
     try:
+        _validate(name, args)
+        mkt = args.get("marketplace", "US")
         if name == "keyword_traffic":
             payload: dict = {"keyword": args["keyword"], "marketplace": mkt}
             if "month" in args:
@@ -174,6 +206,19 @@ def _call_tool(name: str, args: dict) -> str:
         else:
             return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False)
 
+        if not isinstance(result, (dict, list)):
+            raise ValueError("卖家精灵未返回可用的数据结构，请核对服务响应后重试")
+        # HTTP 200 也可能是服务商拒绝。仅回传公开错误类别，不把上游原文交给模型。
+        if isinstance(result, dict):
+            code = str(result.get("code", "")).strip().upper()
+            if code.startswith("ERROR_") or code == "ERROR":
+                if code == "ERROR_UNAUTHORIZED":
+                    raise ValueError("卖家精灵授权失败，请核对接口权限（ERROR_UNAUTHORIZED）")
+                if code == "ERROR_QUOTA_EXCEEDED":
+                    raise ValueError("卖家精灵额度不足（ERROR_QUOTA_EXCEEDED）")
+                raise ValueError("卖家精灵返回业务错误，请核对服务状态和查询参数")
+            if result.get("error") or result.get("success") is False:
+                raise ValueError("卖家精灵查询失败，请核对服务状态和查询参数")
         return json.dumps(result, ensure_ascii=False)
 
     except Exception as exc:  # noqa: BLE001
@@ -248,6 +293,9 @@ def main() -> None:
         if msg is None:
             break
 
+        if not isinstance(msg, dict):
+            _error(None, -32600, "需要 JSON-RPC 请求对象")
+            continue
         method = msg.get("method", "")
         mid    = msg.get("id")
         params = msg.get("params", {})
@@ -266,13 +314,16 @@ def main() -> None:
             _respond(mid, {"tools": _TOOLS})
 
         elif method == "tools/call":
+            if not isinstance(params, dict):
+                _error(mid, -32602, "工具参数需要对象")
+                continue
             tool_name = params.get("name", "")
             tool_args = params.get("arguments", {})
             content   = _call_tool(tool_name, tool_args)
             parsed    = json.loads(content)
             _respond(mid, {
                 "content": [{"type": "text", "text": content}],
-                "isError": "error" in parsed,
+                "isError": isinstance(parsed, dict) and bool(parsed.get("error")),
             })
 
         elif mid is not None:

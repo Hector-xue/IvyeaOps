@@ -304,6 +304,9 @@ POST /api/data-sources/lingxing-products | data_sources.local_sync | R4 | 领星
 POST /api/data-sources/members/{source}/login | data_sources.member_login | R4 | 网站登录 | 管理员核对本人账号
 POST /api/data-sources/helium10 | data_sources.member_h10 | R4 | 连接 Helium 10 | 管理员授权
 POST /api/digital/schedule | digital.schedule | R4 | 维护数字员工排程 | 由管理员设置
+GET /api/data-sources/store-preference | data_sources.current_store_preference | X | 个人店铺来源 | 页面读取本人保存的经营来源
+POST /api/data-sources/store-preference | data_sources.store_preference | X | 个人店铺来源 | 本人选择经营读取来源
+GET /api/data-sources/health | data_sources.health | X | 数据健康 | 仅管理员查看本机数据和备份范围
 GET /api/data-sources/gateway | data_sources.gateway | R0 | 取数能力表 | 已配置的接口与各指标的缓存时间、口径
 POST /api/data-sources/gateway | data_sources.ttl | R2 | 调整缓存时间 | 修改按需查询结果的有效天数
 GET /api/data-sources/members | data_sources.members | R0 | 会员通道状态 | 网页查询开关、暂停原因和本月次数
@@ -403,6 +406,7 @@ PATCH /api/mail/messages/{mid} | mail.update | R2 | 改来信草稿/状态 | 保
 POST /api/mail/messages/{mid}/draft | mail.draft | R1 | 起草回复 | AI 起草一封回复（不发送） | L
 POST /api/mail/messages/{mid}/send | mail.send | R3 | 发送回复 | 真的把回复发给买家
 GET /api/automation/overview | automation.overview | R0 | 自动化总览 | 各业务线环节的状态
+POST /api/automation/reminders | automation.reminders | X | 忽略或恢复本次提醒 | 用户在总览里选择，只影响自己的显示
 GET /api/automation/steps/{step_id} | automation.step | R0 | 自动化环节 | 一个环节的详情和运行记录
 GET /api/automation/digest | automation.digest | R0 | 自动化首页 | 要处理的、接下来什么时候跑、跑得稳不稳、还没开的
 GET /api/automation/steps/{step_id}/insight | automation.insight | R0 | 环节走势 | 一个环节跨多次运行的走势、问题台账、运行健康
@@ -441,7 +445,7 @@ POST /api/home/category | home.category | R1 | 类目分析 | 分析一个类目
 GET /api/home/category-result | home.category_result | R0 | 类目分析结果 | 上次的类目分析（缓存）
 GET /api/home/market-watch | home.market_watch | R0 | 关注的大盘 | 已关注的类目/关键词大盘
 POST /api/home/market-watch | home.add_market_watch | R2 | 关注大盘 | 加一个大盘关注 | L
-DELETE /api/home/market-watch/{mid} | home.remove_market_watch | R2 | 取消关注大盘 | 取消大盘关注
+DELETE /api/home/market-watch/{mid:path} | home.remove_market_watch | R2 | 取消关注大盘 | 取消大盘关注
 GET /api/home/market-series | home.market_series | R0 | 大盘趋势 | 大盘的历史曲线
 POST /api/home/market-record | home.market_record | R1 | 记录大盘 | 立刻给所有关注的大盘记一笔 | L
 GET /api/home/auto-record | home.auto_record | R0 | 每日自动记录开关 | 后台每天给监控的 ASIN 和大盘记一笔，开着没有
@@ -450,7 +454,7 @@ POST /api/home/market-daily-backfill | home.market_daily_backfill | R1 | 补大�
 POST /api/home/market-backfill | home.market_backfill | R1 | 补大盘历史 | 补大盘历史数据 | L
 GET /api/home/keywords | home.keywords | R0 | 监控关键词 | 已关注的关键词
 POST /api/home/keyword | home.add_keyword | R2 | 关注关键词 | 加一个监控关键词
-DELETE /api/home/keyword/{kid} | home.remove_keyword | R2 | 取消关注关键词 | 取消监控一个关键词
+DELETE /api/home/keyword/{kid:path} | home.remove_keyword | R2 | 取消关注关键词 | 取消监控一个关键词
 POST /api/home/keyword-pulse | home.keyword_pulse | R1 | 刷新关键词 | 抓关键词详情和趋势 | L
 POST /api/home/keyword-extends | home.keyword_extends_refresh | R1 | 拓展词 | 抓拓展词并打分 | L
 GET /api/home/keyword-extends | home.keyword_extends | R0 | 拓展词（缓存） | 上次的拓展词

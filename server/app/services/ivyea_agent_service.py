@@ -1,6 +1,7 @@
 """Client bridge from IvyeaOps to the local IvyeaAgent HTTP API."""
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import hashlib
@@ -185,8 +186,12 @@ def request_json(
         # 4xx 的正文往往就是答复（"有冲突""正在跑"），留给调用方按正常结果处理
         err.payload = body if 400 <= exc.code < 500 else {}
         raise err from exc
-    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
-        raise IvyeaAgentUnavailable(str(exc)) from exc
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError, http.client.IncompleteRead) as exc:
+        # 请求可能已在后台执行。只有读取或连接根本未建立时才允许上层拉起服务重试。
+        reason = getattr(exc, "reason", exc)
+        if method not in ("GET", "HEAD") and not isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
+            raise IvyeaAgentError("结果未确认，请先核对回执或历史，不要重复提交") from exc
+        raise IvyeaAgentUnavailable("无法连接本地智能体") from exc
 
 
 def request_stream(

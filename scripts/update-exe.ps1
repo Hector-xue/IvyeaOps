@@ -1,8 +1,8 @@
 ﻿# IvyeaOps Windows x64 one-click updater.
 #
-# Safe update for GitHub Release ZIP installs:
-#   1. stop the background server
-#   2. download the latest IvyeaOps-Windows-x64.zip
+# Only for an unused empty package without configuration. See docs/UPGRADE.md:
+#   1. download the update
+#   2. validate protocol, then stop only this installation
 #   3. copy new program files over the current folder
 #   4. keep user data/config: data\, logs\, server\.env
 #   5. restart IvyeaOpsServer.exe
@@ -24,6 +24,14 @@ $ZipPathParam = ""
 if ($ZipPath -and (Test-Path $ZipPath)) { $ZipPathParam = (Resolve-Path $ZipPath).Path }
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+$ExistingData = Join-Path $RepoRoot "data"
+if ($env:IVYEA_OPS_DATA_DIR -or $env:IVYEA_OPS_ROOT -or
+    (Test-Path -LiteralPath (Join-Path $RepoRoot "server\.env")) -or
+    ((Test-Path -LiteralPath $ExistingData) -and
+     ((Get-Item -Force -LiteralPath $ExistingData).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+      @(Get-ChildItem -LiteralPath $ExistingData -Force).Count))) {
+    throw "Existing installation. In-place upgrades are blocked. See docs/UPGRADE.md."
+}
 Set-Location $RepoRoot
 
 # Always record the run to logs\update.log. The updater often runs hidden (from
@@ -43,18 +51,6 @@ function Write-Fail($msg) {
         Read-Host "Press Enter to exit"
     }
     exit 1
-}
-
-function Stop-IvyeaOps {
-    $StopScript = Join-Path $RepoRoot "scripts\stop-hidden.ps1"
-    if (Test-Path $StopScript) {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File $StopScript
-        return
-    }
-    try {
-        $conn = Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($conn) { Stop-Process -Id $conn.OwningProcess -Force -ErrorAction SilentlyContinue }
-    } catch {}
 }
 
 function Find-PackageRoot($ExtractDir) {
@@ -90,38 +86,6 @@ try {
     New-Item -ItemType Directory -Force -Path $TempRoot, $ExtractDir | Out-Null
     if (Test-Path $EnvFile) { Copy-Item $EnvFile $EnvBackup -Force }
 
-    Write-Info "Stopping background service..."
-    Stop-IvyeaOps
-
-    # Wait for the old server to FULLY exit AND release IvyeaOpsServer.exe. Two
-    # process types must die: the main one (port 8001) AND `IvyeaOpsServer.exe
-    # agent-serve` (:8765). The agent-serve does NOT hold port 8001 and does NOT
-    # lock the main exe -- it only locks _internal\*.pyd. If we broke out as soon as
-    # "port free + main exe unlocked", we'd exit BEFORE killing agent-serve, leaving
-    # it alive to lock a DLL -> robocopy fails (error 32) -> update fails and the
-    # user has to kill it by hand. So each iteration force-kills ALL IvyeaOpsServer
-    # processes by image name FIRST (taskkill /F /IM, WITHOUT /T -- /T would tree-kill
-    # this updater script itself), THEN checks the exit condition, which also
-    # requires zero remaining IvyeaOpsServer processes. NEVER abort on a leftover
-    # (that abort was the v1.1.79 regression: it killed the backend without
-    # restarting -> "waiting for restart timed out"). After 15s we copy+restart
-    # regardless, exactly like the proven v1.1.78 flow.
-    $ServerExePath = Join-Path $RepoRoot "IvyeaOpsServer.exe"
-    for ($i = 0; $i -lt 30; $i++) {
-        try { & taskkill /F /IM IvyeaOpsServer.exe 2>$null | Out-Null } catch {}
-        $portBusy = $null
-        try { $portBusy = Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue } catch {}
-        $procLeft = $null
-        try { $procLeft = Get-Process -Name IvyeaOpsServer -ErrorAction SilentlyContinue } catch {}
-        $locked = $false
-        if (Test-Path $ServerExePath) {
-            try { $fs = [System.IO.File]::Open($ServerExePath, 'Open', 'ReadWrite', 'None'); $fs.Close() }
-            catch { $locked = $true }
-        }
-        if (-not $portBusy -and -not $procLeft -and -not $locked) { break }
-        Start-Sleep -Milliseconds 500
-    }
-
     if ($ZipPathParam) {
         Write-Info "Using pre-downloaded package: $ZipPathParam"
         Copy-Item $ZipPathParam $ZipPath -Force
@@ -132,12 +96,37 @@ try {
 
     Write-Info "Extracting update package..."
     Expand-Archive -Path $ZipPath -DestinationPath $ExtractDir -Force
-    # Strip the Mark-of-the-Web (Zone.Identifier) the download carries, so Windows
-    # SmartScreen / antivirus do not block the freshly-copied exe or the _internal\
-    # DLLs at launch. Best-effort -- never let it abort the update.
-    try { Get-ChildItem $ExtractDir -Recurse -File | Unblock-File -ErrorAction SilentlyContinue } catch {}
     $PackageRoot = Find-PackageRoot $ExtractDir
     if (-not $PackageRoot) { Write-Fail "Invalid update package: IvyeaOpsServer.exe not found." }
+
+    $capability = Join-Path $PackageRoot "docs\history-writer.txt"
+    if (!(Test-Path -LiteralPath $capability -PathType Leaf) -or
+        ((Get-Content -LiteralPath $capability -Raw).Trim() -cne "ivyea-history-v2")) {
+        Write-Fail "History protocol incompatible. Keep this installation and data unchanged."
+    }
+    $gen = Join-Path $PackageRoot "docs\data-generation.txt"
+    if (!(Test-Path -LiteralPath $gen -PathType Leaf) -or
+        ((Get-Content -LiteralPath $gen -Raw).Trim() -cne "ivyea-generation-v3")) {
+        Write-Fail "Data generation protocol missing. Installation unchanged."
+    }
+    # Only stop this installation's server and agent. A shared image name or
+    # listening port is not evidence that a process belongs to this installation.
+    $ServerExePath = Join-Path $RepoRoot "IvyeaOpsServer.exe"
+    $servers = @(Get-Process -Name IvyeaOpsServer -ErrorAction SilentlyContinue)
+    foreach ($proc in $servers) {
+        if (!$proc.Path) { Write-Fail "Unable to verify a server process. Check all writers first." }
+        if ($proc.Path -eq $ServerExePath) {
+            $proc.Kill()
+            if (!$proc.WaitForExit(15000)) { Write-Fail "Server still running. Update stopped." }
+        }
+    }
+    $remaining = @(Get-Process -Name IvyeaOpsServer -ErrorAction SilentlyContinue |
+        Where-Object { !$_.Path -or $_.Path -eq $ServerExePath })
+    if ($remaining.Count) { Write-Fail "Server restarted. Stop its supervisor before updating." }
+    if (Test-Path -LiteralPath $ServerExePath) {
+        $fs = [System.IO.File]::Open($ServerExePath, 'Open', 'ReadWrite', 'None')
+        $fs.Close()
+    }
 
     Write-Info "Copying program files while keeping data and config..."
     $robocopyArgs = @(
@@ -152,6 +141,11 @@ try {
         "/NDL",
         "/NP"
     )
+    if ((Test-Path -LiteralPath $EnvFile) -or
+        ((Get-Item -Force -LiteralPath $DataDir).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        @(Get-ChildItem -Force -LiteralPath $DataDir).Count) {
+        Write-Fail "Data or configuration appeared during update. Keep the current directory."
+    }
     & robocopy @robocopyArgs | Out-Host
     $rc = $LASTEXITCODE
     if ($rc -gt 7) { Write-Fail "File copy failed, robocopy exit code: $rc" }
@@ -172,6 +166,6 @@ try {
     Write-Fail $_
 } finally {
     try { Remove-Item -Recurse -Force $TempRoot -ErrorAction SilentlyContinue } catch {}
-    if ($ZipPathParam) { try { Remove-Item -Force $ZipPathParam -ErrorAction SilentlyContinue } catch {} }
+
     try { Stop-Transcript | Out-Null } catch {}
 }

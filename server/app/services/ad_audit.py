@@ -6,8 +6,8 @@ single Amazon Ads search-term report (SP / SB / SD) that the user uploads.
 
 Workflow
 --------
-1. ``upload_report`` — user uploads raw ``.xlsx`` / ``.csv``. We store it,
-   read the first N rows to detect ``ad_type``, date range, row count, and
+1. ``upload_report`` — user uploads raw ``.xlsx`` / ``.xlsm`` / ``.csv``. We store it,
+   stream the rows to detect ``ad_type``, date range, row count, and
    column names. A job dir is created with status=``uploaded``.
 2. ``start_job`` — user supplies task context (goal, protected keywords,
    notes, etc). Job flips to ``queued`` → ``running`` and spawns the agent.
@@ -42,9 +42,9 @@ import shutil
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services.asin_audit import _job_lock  # share single-job semaphore
 from app.services.asin_audit import _split_report_and_json
@@ -186,7 +186,8 @@ def _read_meta(job_id: str) -> Optional[Dict[str, Any]]:
     if not mp.is_file():
         return None
     try:
-        return json.loads(mp.read_text(encoding="utf-8"))
+        item = json.loads(mp.read_text(encoding="utf-8"))
+        return item if isinstance(item, dict) else None
     except Exception:
         return None
 
@@ -240,81 +241,63 @@ def _detect_ad_type(columns: List[str], filename: str) -> str:
     return ""
 
 
-def _extract_date_range(rows: List[List[Any]], columns: List[str]) -> str:
-    """Find min/max of any date-looking column in the sample rows."""
-    date_idxs: List[int] = []
-    for i, name in enumerate(columns):
-        nl = name.lower()
-        if "date" in nl or "日期" in nl:
-            date_idxs.append(i)
-    if not date_idxs:
-        return ""
-    seen: List[str] = []
-    for r in rows:
+def _preview_rows(rows: Iterable[Sequence[Any]]) -> Tuple[List[str], str, int]:
+    """Count all records and track the full report's ISO date bounds in one pass."""
+    it = iter(rows)
+    columns = [("" if c is None else str(c)).strip() for c in next(it, ())]
+    # Ignore metadata such as "Last Updated". Keep established Date, StartDate and 日期 headers.
+    date_idxs = [i for i, name in enumerate(columns)
+                 if ("日期" in name or re.search(r"(?<![a-z])date(?![a-z])|^(?:start|end|report)date$", name, re.I))
+                 and not re.search(r"updat(?:e|ed)|更新日期", name, re.I)]
+    first = last = ""
+    total = 0
+    for row in it:
+        if not any(c is not None and str(c).strip() for c in row):
+            continue
+        total += 1
         for idx in date_idxs:
-            if idx < len(r):
-                v = r[idx]
-                if v is None:
-                    continue
-                s = str(v).strip()
-                if re.match(r"^\d{4}-\d{2}-\d{2}", s):
-                    seen.append(s[:10])
-    if not seen:
-        return ""
-    seen.sort()
-    if seen[0] == seen[-1]:
-        return seen[0]
-    return f"{seen[0]} ~ {seen[-1]}"
+            if idx >= len(row) or row[idx] is None:
+                continue
+            value = str(row[idx]).strip()
+            if not re.match(r"^\d{4}-\d{2}-\d{2}(?:$|[ T])", value):
+                continue
+            day = value[:10]
+            try:
+                date.fromisoformat(day)
+            except ValueError:
+                continue
+            if not first or day < first:
+                first = day
+            if day > last:
+                last = day
+    return columns, first if first == last else f"{first} ~ {last}", total
 
 
-def _read_xlsx_preview(path: Path) -> Tuple[List[str], List[List[Any]], int]:
-    """Return (columns, sample_rows, total_rows) from an xlsx file.
-
-    Uses openpyxl read_only to avoid loading huge sheets. Samples up to
-    100 rows beyond the header for date-range detection.
-    """
+def _read_xlsx_preview(path: Path) -> Tuple[List[str], str, int]:
     from openpyxl import load_workbook
 
     wb = load_workbook(path, read_only=True, data_only=True)
     try:
-        ws = wb.active
-        columns: List[str] = []
-        sample: List[List[Any]] = []
-        total = 0
-        for i, row in enumerate(ws.iter_rows(values_only=True)):
-            if i == 0:
-                columns = [("" if c is None else str(c)).strip() for c in row]
-                continue
-            total += 1
-            if len(sample) < 100:
-                sample.append(list(row))
-        return columns, sample, total
+        return _preview_rows(wb.active.iter_rows(values_only=True))
     finally:
         wb.close()
 
 
-def _read_csv_preview(path: Path) -> Tuple[List[str], List[List[Any]], int]:
+def _read_csv_preview(path: Path) -> Tuple[List[str], str, int]:
     with path.open("r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.reader(f)
-        rows = list(reader)
-    if not rows:
-        return [], [], 0
-    columns = [c.strip() for c in rows[0]]
-    data = rows[1:]
-    return columns, data[:100], len(data)
+        return _preview_rows(csv.reader(f))
 
 
 def _preview_report(path: Path, filename: str) -> Dict[str, Any]:
     """Produce the preview dict stored at preview.json."""
     ext = path.suffix.lower().lstrip(".")
     if ext in ("xlsx", "xlsm"):
-        columns, sample, total = _read_xlsx_preview(path)
+        columns, date_range, total = _read_xlsx_preview(path)
     elif ext == "csv":
-        columns, sample, total = _read_csv_preview(path)
+        columns, date_range, total = _read_csv_preview(path)
     else:
         raise ValueError(f"unsupported file type: .{ext}")
     ad_type = _detect_ad_type(columns, filename)
-    date_range = _extract_date_range(sample, columns)
     return {
         "columns": columns,
         "row_count": total,
@@ -404,7 +387,7 @@ def upload_report(
 
     ext = Path(filename).suffix.lower().lstrip(".")
     if ext not in ("xlsx", "xlsm", "csv"):
-        raise ValueError(f"unsupported file type: .{ext} (expected xlsx / csv)")
+        raise ValueError(f"unsupported file type: .{ext} (expected xlsx / xlsm / csv)")
 
     file_hash = hashlib.sha1(content).hexdigest()
 
@@ -1141,9 +1124,8 @@ def list_jobs(limit: int = 20) -> List[Dict[str, Any]]:
         if not meta:
             continue
         rows.append(meta)
-        if len(rows) >= limit:
-            break
-    rows.sort(key=lambda r: r.get("created_at", ""), reverse=True)
+    # 随机任务号不代表创建时间。截取前先在全部有效记录中排序。
+    rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
     return rows[:limit]
 
 

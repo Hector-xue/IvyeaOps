@@ -1,6 +1,6 @@
 """主题全量扫描：把每个界面都跑一遍，找出"没跟上主题"的元素。
 
-用法（需要本地起一个 ops 前端，见 --base）：
+用法（仅限本地隔离服务，显式设置 IVYEA_OPS_DATA_DIR，与服务共享临时签名密钥和合成账号设置）：
     python3 client/e2e/theme_audit.py --themes mendao-light,mendao-dark
     python3 client/e2e/theme_audit.py --themes dark --checks shadow,radius   # 回归基线
 
@@ -33,6 +33,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -191,10 +192,18 @@ def main() -> None:
     if args.only:
         items = [s for s in items if args.only in s["name"] or args.only in s["path"]]
 
+    if not items:
+        ap.error("没有匹配的目标页面")
+    base = urlsplit(args.base)
+    if (base.scheme not in ("http", "https") or base.hostname not in ("127.0.0.1", "localhost", "::1")
+            or base.username is not None or base.query or base.fragment or base.path not in ("", "/")):
+        ap.error("主题审计仅支持本地隔离服务的根地址")
+    args.base = args.base.rstrip("/")
+    if not os.environ.get("IVYEA_OPS_DATA_DIR"):
+        raise RuntimeError("请指定隔离服务的测试数据目录")
     from app.core.config import settings
-    from itsdangerous import URLSafeTimedSerializer
-    token = URLSafeTimedSerializer(settings.secret_key,
-                                   salt="ivyea-ops.session").dumps({"id": "admin", "r": "admin"})
+    from app.core.security import issue_session, revoke_session
+    token = None
 
     port = _free_port()
     profile = f"/tmp/theme-audit-{port}"
@@ -208,13 +217,19 @@ def main() -> None:
         cdp = CDP(port)
         for m in ("Page.enable", "Runtime.enable", "Network.enable"):
             cdp.send(m)
-        cdp.send("Network.setCookie", name=settings.session_cookie_name, value=token,
-                 domain="127.0.0.1", path="/")
+        token = issue_session("admin", "admin")
+        cookie = {"name": settings.session_cookie_name, "url": args.base + "/"}
         detector = DETECTOR.replace("__CHECKS__", json.dumps(checks))
 
         for theme in args.themes.split(","):
             print(f"\n{'=' * 78}\n主题 {theme}\n{'=' * 78}")
             for s in items:
+                if s.get("anon"):
+                    cdp.send("Network.deleteCookies", **cookie)
+                else:
+                    result = cdp.send("Network.setCookie", **cookie, value=token, path="/", httpOnly=True)
+                    if not result.get("success"):
+                        raise RuntimeError("未能建立测试会话")
                 cdp.send("Page.navigate", url=f"{args.base}/")
                 time.sleep(1.0)
                 cdp.eval(f"localStorage.setItem('ivyea-ops.theme','{theme}')")
@@ -236,11 +251,18 @@ def main() -> None:
                         "if(e)e.click();return !!e;})()")
                     time.sleep(2.0)
 
-                try:
-                    res = json.loads(cdp.eval(detector))
-                except Exception as exc:                       # noqa: BLE001
-                    print(f"  {s['name']:16} ⚠ 检测器没跑起来：{exc}")
-                    continue
+                expected = urlsplit(args.base + s["path"])
+                # 登录页和错误页也能通过样式检查。先核实身份和页面，失败时不出具成功结论。
+                access = cdp.eval("""(async () => {
+                    const r = await fetch('/api/auth/me', {cache: 'no-store', redirect: 'error'});
+                    const role = r.ok ? (await r.json()).role : null;
+                    return [r.status, role];
+                })()""")
+                actual = urlsplit(cdp.eval("location.href"))
+                if (access != ([401, None] if s.get("anon") else [200, "admin"])
+                        or (actual.scheme, actual.netloc, actual.path) != (expected.scheme, expected.netloc, expected.path)):
+                    raise RuntimeError(f"主题审计未进入预期页面或会话失效，停止检查 {s['name']}")
+                res = json.loads(cdp.eval(detector))
                 hits = {k: v for k, v in res.items() if v}
                 if not hits:
                     print(f"  {s['name']:16} ✓")
@@ -266,6 +288,8 @@ def main() -> None:
         except subprocess.TimeoutExpired:
             chrome.kill()
         shutil.rmtree(profile, ignore_errors=True)
+        if token is not None:
+            revoke_session(token)
     sys.exit(1 if findings else 0)
 
 

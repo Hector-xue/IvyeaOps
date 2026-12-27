@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import sqlite3
 import time
 from typing import Dict, List, Tuple
@@ -36,7 +37,7 @@ async def add_market_watch(query: str, marketplace: str = "US", source_value: st
     mid = store.source_key(source, f"{marketplace}:{query.lower()}")
     with store.connect() as conn:
         existing = conn.execute(
-            "SELECT id FROM home_market_watch WHERE marketplace=? AND lower(trim(query))=? "
+            "SELECT id FROM home_market_watch WHERE marketplace=? AND watch_text(query)=? "
             "ORDER BY (data_source=?) DESC, ts ASC LIMIT 1",
             (marketplace, query.lower(), source),
         ).fetchone()
@@ -70,7 +71,7 @@ def delete_market_watch(mid: str) -> dict:
     with store.connect() as conn:
         row = conn.execute("SELECT query,marketplace FROM home_market_watch WHERE id=?", (mid,)).fetchone()
         if row:
-            conn.execute("DELETE FROM home_market_watch WHERE marketplace=? AND lower(trim(query))=?",
+            conn.execute("DELETE FROM home_market_watch WHERE marketplace=? AND watch_text(query)=?",
                          (row["marketplace"], str(row["query"]).strip().lower()))
         else:
             conn.execute("DELETE FROM home_market_watch WHERE id=?", (mid,))
@@ -144,6 +145,8 @@ def market_series(query: str, marketplace: str = "US", source_value: str = "sorf
 
 async def record_market_one(query: str, marketplace: str, source_value: str = "sorftime") -> bool:
     source = data_source(source_value)
+    if source.startswith("web:"):
+        return False  # 内置网页由数据仓队列按授权记录，不能走 API 或定时器的默认源。
     provider = custom(source)
     m = (
         await provider.home_market_metrics(query, marketplace) if provider
@@ -240,11 +243,35 @@ async def run_due_recordings(source_value: str | None = None) -> dict:
 
 # ── Historical backfill via trend tools (monthly points) ──────────────────────
 
+def _put_trend(conn, asin, marketplace, source, day, sales, first, last):
+    """Only replace a backfilled midnight sales point, never delete other observations."""
+    try:
+        ts = store.ts_for_day(day)
+    except (ValueError, TypeError, OverflowError, OSError):
+        return False
+    if (store.day_of(ts) != day or not first <= day <= last or type(sales) not in (int, float)
+            or not math.isfinite(sales)):
+        return False
+    key = (asin, marketplace, source, ts)
+    metrics = json.dumps({"est_sales": sales}, ensure_ascii=False)
+    for row in conn.execute("SELECT id,metrics FROM home_snapshot "
+                            "WHERE asin=? AND marketplace=? AND data_source=? AND ts=?", key):
+        try:
+            old = json.loads(row["metrics"])
+        except (ValueError, TypeError):
+            continue
+        if isinstance(old, dict) and set(old) == {"est_sales"}:
+            conn.execute("UPDATE home_snapshot SET metrics=? WHERE id=?", (metrics, row["id"]))
+            return True
+    conn.execute("INSERT INTO home_snapshot (asin,marketplace,data_source,ts,metrics) VALUES (?,?,?,?,?)",
+                 (*key, metrics))
+    return True
+
+
 async def backfill_history(query: str, marketplace: str, source_value: str = "sorftime") -> dict:
     """Seed monthly history for one baseline: keyword_trend → market search
     volume; product_trend → est_sales for each watched ASIN (for attribution).
-    Idempotent: replaces market points by (key,day) and re-inserts ASIN history
-    after clearing pre-today snapshots."""
+    Update only the historical values returned by the source."""
     if not query.strip():
         raise ServiceError(400, "query cannot be empty")
     source = data_source(source_value)
@@ -260,8 +287,9 @@ async def backfill_history(query: str, marketplace: str, source_value: str = "so
         sv_series, sv_err = await market_traffic_service.fetch_keyword_trend_series(query, marketplace)
     # 类目总销量的历史：只有声明了「市场销量走势」的源有（西柚的类目月度销量）；Sorftime 走 daily_backfill
     sales_series: List[Tuple[str, float]] = []
+    sales_err = None
     if provider and provider.has("home_market_sales_series"):
-        sales_series, _ = await provider.home_market_sales_series(query, marketplace)
+        sales_series, sales_err = await provider.home_market_sales_series(query, marketplace)
 
     market_points = 0
     with store.connect() as conn:
@@ -284,7 +312,6 @@ async def backfill_history(query: str, marketplace: str, source_value: str = "so
             (marketplace,),
         ).fetchall()]
 
-    start_today = store.ts_for_day(today)
     asin_points = 0
     asin_errors = 0
     for asin in watched:
@@ -298,22 +325,17 @@ async def backfill_history(query: str, marketplace: str, source_value: str = "so
             asin_errors += 1
             continue
         with store.connect() as conn:
-            conn.execute(
-                "DELETE FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? AND ts < ?",
-                (asin, marketplace, source, start_today),
-            )
+            conn.execute("BEGIN IMMEDIATE")
             for day, sales in series:
                 if day == today:
                     continue
-                conn.execute(
-                    "INSERT INTO home_snapshot (asin,marketplace,data_source,ts,metrics) VALUES (?,?,?,?,?)",
-                    (asin, marketplace, source, store.ts_for_day(day),
-                     json.dumps({"est_sales": sales}, ensure_ascii=False)),
-                )
-                asin_points += 1
+                if _put_trend(conn, asin, marketplace, source, day, sales, "", today):
+                    asin_points += 1
+                else:
+                    asin_errors += 1
 
     return {"market_points": market_points, "asin_points": asin_points,
-            "asin_errors": asin_errors, "sv_error": sv_err}
+            "asin_errors": asin_errors, "sv_error": sv_err, "sales_error": sales_err}
 
 
 async def daily_backfill(query: str, marketplace: str = "US", source_value: str = "sorftime",
@@ -421,13 +443,12 @@ async def daily_backfill(query: str, marketplace: str = "US", source_value: str 
             errors.append(f"{a}：{e}")
             continue
         with store.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             for ds, v in series:
-                ts_d = store.ts_for_day(ds)
-                conn.execute("DELETE FROM home_snapshot WHERE asin=? AND marketplace=? AND data_source=? "
-                             "AND ts>=? AND ts<?", (a, marketplace, source, ts_d, ts_d + 86400000))
-                conn.execute("INSERT INTO home_snapshot (asin,marketplace,data_source,ts,metrics) VALUES (?,?,?,?,?)",
-                             (a, marketplace, source, ts_d, json.dumps({"est_sales": v}, ensure_ascii=False)))
-                asin_daily += 1
+                if _put_trend(conn, a, marketplace, source, ds, v, start, end):
+                    asin_daily += 1
+                else:
+                    errors.append(f"{a} 历史销量或日期无效，已保留原快照")
     error = None
     if not filled:
         error = "一天都没拉到：" + ("；".join(errors[:3]) if errors else "数据源没有返回数据")

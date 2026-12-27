@@ -1,0 +1,5988 @@
+{
+ "AT-MCP-ivyea_health": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_ads_findings": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_knowledge_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_knowledge_card": {
+  "params": [
+   "card_id"
+  ],
+  "required": [
+   "card_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_memory_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_memory_get": {
+  "params": [
+   "name",
+   "category"
+  ],
+  "required": [
+   "name"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_memory_save": {
+  "params": [
+   "name",
+   "content",
+   "category",
+   "description",
+   "keywords",
+   "replace"
+  ],
+  "required": [
+   "name",
+   "content"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_skills_list": {
+  "params": [
+   "query"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_skill_read": {
+  "params": [
+   "name"
+  ],
+  "required": [
+   "name"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_skill_file": {
+  "params": [
+   "name",
+   "path"
+  ],
+  "required": [
+   "name",
+   "path"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_keyword_research": {
+  "params": [
+   "keyword",
+   "marketplace"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_datasource_list": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_datasource_tools": {
+  "params": [
+   "source",
+   "query",
+   "tool"
+  ],
+  "required": [
+   "source"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-MCP-ivyea_datasource_call": {
+  "params": [
+   "source",
+   "tool",
+   "arguments"
+  ],
+  "required": [
+   "source",
+   "tool"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-SKILL-amazon.amazon-ad-campaign-optimization-xlsx": {
+  "status": "PARTIAL"
+ },
+ "AT-SKILL-amazon.amazon-asin-cosmo-rufus-audit": {
+  "status": "PARTIAL"
+ },
+ "AT-SKILL-amazon.amazon-listing-creative": {
+  "status": "PARTIAL"
+ },
+ "AT-SKILL-amazon.zach-search-term-report-analyzer": {
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-memory": {
+  "status": "PASS"
+ },
+ "AT-FLOW-memory-not-found": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-card": {
+  "status": "PASS"
+ },
+ "AT-FLOW-mcp-revoke": {
+  "status": "PASS"
+ },
+ "AT-SELLER-keyword_traffic": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "month"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-SELLER-asin_keywords": {
+  "params": [
+   "asin",
+   "marketplace",
+   "page",
+   "size"
+  ],
+  "required": [
+   "asin"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-SELLER-keyword_research": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "page",
+   "size"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-SELLER-competitor_keywords": {
+  "params": [
+   "asins",
+   "marketplace"
+  ],
+  "required": [
+   "asins"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-DESK-desk_read": {
+  "params": [
+   "app"
+  ],
+  "required": [
+   "app"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-DESK-desk_find": {
+  "params": [
+   "app",
+   "region"
+  ],
+  "required": [
+   "app",
+   "region"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-DESK-desk_act": {
+  "params": [
+   "snapshot",
+   "line"
+  ],
+  "required": [
+   "snapshot",
+   "line"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-DESK-desk_ocr": {
+  "params": [
+   "snapshot"
+  ],
+  "required": [
+   "snapshot"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-DESK-desk_check": {
+  "params": [
+   "snapshot",
+   "text"
+  ],
+  "required": [
+   "snapshot",
+   "text"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-DESK-desk_replay": {
+  "params": [
+   "app",
+   "goal"
+  ],
+  "required": [
+   "app",
+   "goal"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin.inspect": {
+  "params": [
+   "asin"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.runners": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.sources": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.start": {
+  "params": [
+   "asin",
+   "marketplace",
+   "mode",
+   "runner",
+   "source"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.list": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.clear_failed": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.cancel": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.delete": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.get": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit.download": {
+  "params": [
+   "job_id",
+   "fmt"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.runners": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.upload": {
+  "params": [
+   "file",
+   "marketplace",
+   "job_id"
+  ],
+  "required": [
+   "file"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.remove_source": {
+  "params": [
+   "job_id",
+   "source_id"
+  ],
+  "required": [
+   "job_id",
+   "source_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.edit_source": {
+  "params": [
+   "job_id",
+   "source_id",
+   "campaign_name",
+   "daily_budget_usd",
+   "clear_daily_budget"
+  ],
+  "required": [
+   "job_id",
+   "source_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.start": {
+  "params": [
+   "job_id",
+   "goal",
+   "output_mode",
+   "asin",
+   "product_notes",
+   "protected_keywords",
+   "runner",
+   "daily_budgets"
+  ],
+  "required": [
+   "job_id",
+   "goal"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.list": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.clear_failed": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.cancel": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.delete": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.get": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.evidence": {
+  "params": [
+   "job_id",
+   "target"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit.download": {
+  "params": [
+   "job_id",
+   "fmt"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.snapshot": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.services": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.logs": {
+  "params": [
+   "n"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.processes": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.stop": {
+  "params": [
+   "pid",
+   "service"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-monitor.start": {
+  "params": [
+   "pid",
+   "service"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-monitor.token_usage": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.quota": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.quota_refresh": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.quota_settings": {
+  "params": [
+   "auto",
+   "alert_pct"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_refresh": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_settings": {
+  "params": [
+   "auto",
+   "at_left",
+   "resume"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_login_cancel": {
+  "params": [
+   "login_id"
+  ],
+  "required": [
+   "login_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_login": {
+  "params": [
+   "provider",
+   "login_id",
+   "code",
+   "name"
+  ],
+  "required": [
+   "provider"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-monitor.accounts_terminal_hook": {
+  "params": [
+   "provider",
+   "on"
+  ],
+  "required": [
+   "provider",
+   "on"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_switch": {
+  "params": [
+   "provider",
+   "account_id"
+  ],
+  "required": [
+   "provider",
+   "account_id"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_rename": {
+  "params": [
+   "provider",
+   "account_id",
+   "name"
+  ],
+  "required": [
+   "provider",
+   "account_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor.accounts_remove": {
+  "params": [
+   "provider",
+   "account_id"
+  ],
+  "required": [
+   "provider",
+   "account_id"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.stats": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.list": {
+  "params": [
+   "q",
+   "category",
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.get": {
+  "params": [
+   "name"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.read_file": {
+  "params": [
+   "name",
+   "path"
+  ],
+  "required": [
+   "name",
+   "path"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.create": {
+  "params": [
+   "name",
+   "description",
+   "body",
+   "frontmatter_extras"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.update": {
+  "params": [
+   "name",
+   "frontmatter",
+   "body"
+  ],
+  "required": [
+   "name",
+   "frontmatter",
+   "body"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.rename": {
+  "params": [
+   "name",
+   "new_name"
+  ],
+  "required": [
+   "name",
+   "new_name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.delete": {
+  "params": [
+   "name"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.write_file": {
+  "params": [
+   "name",
+   "path",
+   "content"
+  ],
+  "required": [
+   "name",
+   "path",
+   "content"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.delete_file": {
+  "params": [
+   "name",
+   "path"
+  ],
+  "required": [
+   "name",
+   "path"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.snapshot": {
+  "params": [
+   "name",
+   "label"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.snapshots": {
+  "params": [
+   "name"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.snapshot_diff": {
+  "params": [
+   "snapshot_id",
+   "name",
+   "file"
+  ],
+  "required": [
+   "snapshot_id",
+   "name"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.snapshot_restore": {
+  "params": [
+   "snapshot_id",
+   "name"
+  ],
+  "required": [
+   "snapshot_id",
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.snapshot_delete": {
+  "params": [
+   "snapshot_id",
+   "name"
+  ],
+  "required": [
+   "snapshot_id",
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.import_github": {
+  "params": [
+   "repo",
+   "branch",
+   "subdir",
+   "target_name"
+  ],
+  "required": [
+   "repo"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.trash": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.trash_restore": {
+  "params": [
+   "trash_id",
+   "target_name"
+  ],
+  "required": [
+   "trash_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.trash_purge": {
+  "params": [
+   "trash_id"
+  ],
+  "required": [
+   "trash_id"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-skill.audit": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.settings": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.settings_update": {
+  "params": [
+   "snapshot_retention",
+   "trash_ttl_days",
+   "autosave_debounce_ms",
+   "theme"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.generate": {
+  "params": [
+   "idea",
+   "category",
+   "ref_skill"
+  ],
+  "required": [
+   "idea"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.architect_plan": {
+  "params": [
+   "idea",
+   "category",
+   "ref_skill",
+   "clarifications"
+  ],
+  "required": [
+   "idea"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.architect_generate": {
+  "params": [
+   "plan"
+  ],
+  "required": [
+   "plan"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.architect_oneshot": {
+  "params": [
+   "idea",
+   "category",
+   "ref_skill"
+  ],
+  "required": [
+   "idea"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.architect_prompts": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.agent_sync_status": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill.agent_sync": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.status": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.detail": {
+  "params": [
+   "slug"
+  ],
+  "required": [
+   "slug"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.search": {
+  "params": [
+   "q",
+   "category",
+   "sort",
+   "page"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.download": {
+  "params": [
+   "slug",
+   "version"
+  ],
+  "required": [
+   "slug",
+   "version"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.preview": {
+  "params": [
+   "slug",
+   "version"
+  ],
+  "required": [
+   "slug",
+   "version"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.install": {
+  "params": [
+   "slug",
+   "version",
+   "confirm_token"
+  ],
+  "required": [
+   "slug",
+   "version",
+   "confirm_token"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_market.uninstall": {
+  "params": [
+   "slug"
+  ],
+  "required": [
+   "slug"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-notify.config": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-notify.test": {
+  "params": [
+   "url"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-notify.budget": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-notify.budget_summary": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.overview": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.stats": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.doctor": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.search": {
+  "params": [
+   "query",
+   "mode"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.page": {
+  "params": [
+   "slug"
+  ],
+  "required": [
+   "slug"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.files": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.read_file": {
+  "params": [
+   "path"
+  ],
+  "required": [
+   "path"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.write_file": {
+  "params": [
+   "path",
+   "content"
+  ],
+  "required": [
+   "path",
+   "content"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.delete_file": {
+  "params": [
+   "path"
+  ],
+  "required": [
+   "path"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.reindex": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.git_status": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.upload": {
+  "params": [
+   "file",
+   "category",
+   "title",
+   "import_after_save"
+  ],
+  "required": [
+   "file"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.uploads": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.ingest_text": {
+  "params": [
+   "text",
+   "import_after_save"
+  ],
+  "required": [
+   "text"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-brain.ingest_url": {
+  "params": [
+   "url",
+   "import_after_save"
+  ],
+  "required": [
+   "url"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.job": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.project_jobs": {
+  "params": [
+   "project_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.projects": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.create_project": {
+  "params": [
+   "asin",
+   "marketplace",
+   "supplier_url"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.project": {
+  "params": [
+   "project_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.delete_project": {
+  "params": [
+   "project_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.set_product_info": {
+  "params": [
+   "project_id",
+   "product_name",
+   "description",
+   "selling_points",
+   "target_audience"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.upload_image": {
+  "params": [
+   "project_id",
+   "file"
+  ],
+  "required": [
+   "project_id",
+   "file"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.reference_images": {
+  "params": [
+   "project_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.set_image_role": {
+  "params": [
+   "project_id",
+   "filename",
+   "role"
+  ],
+  "required": [
+   "project_id",
+   "filename",
+   "role"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.delete_image": {
+  "params": [
+   "project_id",
+   "filename"
+  ],
+  "required": [
+   "project_id",
+   "filename"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.scrape": {
+  "params": [
+   "project_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.analyze": {
+  "params": [
+   "project_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.generate_copy": {
+  "params": [
+   "project_id",
+   "extra_notes",
+   "competitor_asins"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.copy_jobs": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.create_copy_job": {
+  "params": [
+   "marketplace",
+   "product_type",
+   "asins",
+   "product_notes",
+   "project_id"
+  ],
+  "required": [
+   "product_type"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.copy_job_images": {
+  "params": [
+   "job_id",
+   "files"
+  ],
+  "required": [
+   "job_id",
+   "files"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.start_copy_job": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.copy_job": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.delete_copy_job": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.plan_images": {
+  "params": [
+   "project_id",
+   "target_count",
+   "color_scheme",
+   "language",
+   "deliverable",
+   "visual_tone",
+   "brief"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.save_creative_set": {
+  "params": [
+   "project_id",
+   "body"
+  ],
+  "required": [
+   "project_id",
+   "body"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.review_image": {
+  "params": [
+   "project_id",
+   "url",
+   "size",
+   "slot",
+   "role",
+   "shot_type",
+   "layout_blueprint",
+   "eyebrow",
+   "headline",
+   "subline",
+   "big_number",
+   "callout",
+   "supporting_text",
+   "proof",
+   "source_url",
+   "show_product",
+   "product_presence",
+   "product_fidelity_anchors"
+  ],
+  "required": [
+   "project_id",
+   "url"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.review_image_set": {
+  "params": [
+   "project_id",
+   "deliverable"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.render_image": {
+  "params": [
+   "project_id",
+   "expected_source",
+   "deliverable",
+   "index",
+   "prompt_override"
+  ],
+  "required": [
+   "project_id",
+   "index"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.render_set": {
+  "params": [
+   "project_id",
+   "expected_source",
+   "deliverable",
+   "only_missing"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.psd": {
+  "params": [
+   "project_id",
+   "deliverable",
+   "slot",
+   "index",
+   "include_source"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.publish_options": {
+  "params": [
+   "project_id",
+   "order_id"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.publish_fields": {
+  "params": [
+   "project_id",
+   "sid",
+   "name",
+   "product_type"
+  ],
+  "required": [
+   "project_id",
+   "sid"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.publish_preview": {
+  "params": [
+   "project_id",
+   "sid",
+   "shop",
+   "node_id",
+   "app",
+   "intent",
+   "change",
+   "sku",
+   "product_type",
+   "name",
+   "brand",
+   "bullets",
+   "description",
+   "keywords",
+   "gtin_type",
+   "gtin",
+   "price",
+   "stock",
+   "images",
+   "extra",
+   "reviewed"
+  ],
+  "required": [
+   "project_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.publish_confirm": {
+  "params": [
+   "project_id",
+   "order_id",
+   "confirmation",
+   "note"
+  ],
+  "required": [
+   "project_id",
+   "order_id",
+   "confirmation"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-listing.publish_check": {
+  "params": [
+   "project_id",
+   "order_id"
+  ],
+  "required": [
+   "project_id",
+   "order_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.publish_restore_preview": {
+  "params": [
+   "project_id",
+   "order_id"
+  ],
+  "required": [
+   "project_id",
+   "order_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing.publish_reconcile": {
+  "params": [
+   "project_id",
+   "order_id",
+   "confirmation",
+   "note"
+  ],
+  "required": [
+   "project_id",
+   "order_id",
+   "confirmation"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-image_translate.langs": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.workspace": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.upload": {
+  "params": [
+   "file"
+  ],
+  "required": [
+   "file"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.delete": {
+  "params": [
+   "image_id"
+  ],
+  "required": [
+   "image_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.folders": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.create_folder": {
+  "params": [
+   "name"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.rename_folder": {
+  "params": [
+   "folder_id",
+   "name"
+  ],
+  "required": [
+   "folder_id",
+   "name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.delete_folder": {
+  "params": [
+   "folder_id"
+  ],
+  "required": [
+   "folder_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.move": {
+  "params": [
+   "image_id",
+   "folder_id"
+  ],
+  "required": [
+   "image_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_translate.translate": {
+  "params": [
+   "expected_source",
+   "image_id",
+   "target_langs"
+  ],
+  "required": [
+   "image_id",
+   "target_langs"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.history": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.delete": {
+  "params": [
+   "entry_id"
+  ],
+  "required": [
+   "entry_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.keyword": {
+  "params": [
+   "keyword",
+   "country",
+   "asin"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.competitor": {
+  "params": [
+   "asin",
+   "country",
+   "time_type",
+   "time_value"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.traffic": {
+  "params": [
+   "asin",
+   "country"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.reviews": {
+  "params": [
+   "asin",
+   "country",
+   "marketplace"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-analysis.listing_rewrite": {
+  "params": [
+   "asins",
+   "marketplace",
+   "fields",
+   "style"
+  ],
+  "required": [
+   "asins"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.config": {
+  "params": [
+   "source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.discover": {
+  "params": [
+   "mode",
+   "query",
+   "site",
+   "filters",
+   "pages",
+   "profile",
+   "source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.start": {
+  "params": [
+   "node_id",
+   "name",
+   "keyword",
+   "site",
+   "profile",
+   "candidate",
+   "agent",
+   "source"
+  ],
+  "required": [
+   "node_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.list": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.get": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.cancel": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.delete": {
+  "params": [
+   "job_id"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-selection.download": {
+  "params": [
+   "job_id",
+   "fmt"
+  ],
+  "required": [
+   "job_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.list": {
+  "params": [
+   "category",
+   "q"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.pinned": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.pin": {
+  "params": [
+   "skill_name",
+   "pinned"
+  ],
+  "required": [
+   "skill_name",
+   "pinned"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.run": {
+  "params": [
+   "skill_name",
+   "params"
+  ],
+  "required": [
+   "skill_name"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.runs": {
+  "params": [
+   "skill_name",
+   "limit"
+  ],
+  "required": [
+   "skill_name"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.run_detail": {
+  "params": [
+   "run_id",
+   "skill_name"
+  ],
+  "required": [
+   "run_id",
+   "skill_name"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.delete_run": {
+  "params": [
+   "run_id",
+   "skill_name"
+  ],
+  "required": [
+   "run_id",
+   "skill_name"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.enrich": {
+  "params": [
+   "skill_name"
+  ],
+  "required": [
+   "skill_name"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools.repair": {
+  "params": [
+   "skill_name",
+   "error"
+  ],
+  "required": [
+   "skill_name"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.list": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.create": {
+  "params": [
+   "name",
+   "cron",
+   "prompt",
+   "skill",
+   "workspace",
+   "enabled"
+  ],
+  "required": [
+   "name",
+   "cron",
+   "prompt"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.update": {
+  "params": [
+   "task_id",
+   "name",
+   "cron",
+   "prompt",
+   "skill",
+   "workspace",
+   "enabled"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.delete": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.runs": {
+  "params": [
+   "task_id",
+   "limit"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.run": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-schedules.preview_cron": {
+  "params": [
+   "expr"
+  ],
+  "required": [
+   "expr"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.get": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.update": {
+  "params": [
+   "settings"
+  ],
+  "required": [
+   "settings"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.feishu": {
+  "params": [
+   "probe"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.feishu_action": {
+  "params": [
+   "action",
+   "chat_id",
+   "text",
+   "allowed_senders",
+   "allowed_chats",
+   "scope",
+   "sids",
+   "exclude_sids",
+   "channel"
+  ],
+  "required": [
+   "action"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.search": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.search_update": {
+  "params": [
+   "api_key",
+   "base_url",
+   "provider",
+   "clear"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.amazon": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.amazon_update": {
+  "params": [
+   "client_id",
+   "client_secret",
+   "refresh_token",
+   "ads_client_id",
+   "ads_client_secret",
+   "ads_refresh_token",
+   "seller_id",
+   "region",
+   "marketplaces",
+   "clear"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.amazon_action": {
+  "params": [
+   "action"
+  ],
+  "required": [
+   "action"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.model_catalog": {
+  "params": [
+   "slot",
+   "provider",
+   "base_url",
+   "api_key",
+   "refresh"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.test": {
+  "params": [
+   "key",
+   "value"
+  ],
+  "required": [
+   "key"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-settings.self_check": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.autodetect": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.ai_log": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-settings.health": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.strategy_ads": {
+  "params": [
+   "job"
+  ],
+  "required": [
+   "job"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.product_profile": {
+  "params": [
+   "revision",
+   "shop",
+   "site",
+   "asin",
+   "msku",
+   "days"
+  ],
+  "required": [
+   "revision",
+   "shop",
+   "site",
+   "asin",
+   "msku"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_terms": {
+  "params": [
+   "site",
+   "query",
+   "reverse",
+   "refresh"
+  ],
+  "required": [
+   "site",
+   "query",
+   "reverse"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.web_orders": {
+  "params": [
+   "revision"
+  ],
+  "required": [
+   "revision"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.web_preview": {
+  "params": [
+   "revision",
+   "shop",
+   "site",
+   "asin",
+   "msku",
+   "campaign",
+   "project",
+   "listing"
+  ],
+  "required": [
+   "revision",
+   "shop",
+   "site",
+   "msku"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.web_change": {
+  "params": [
+   "tid",
+   "revision",
+   "choice"
+  ],
+  "required": [
+   "tid",
+   "revision"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.web_receipt": {
+  "params": [
+   "oid",
+   "revision",
+   "submitted",
+   "note"
+  ],
+  "required": [
+   "oid",
+   "revision",
+   "submitted",
+   "note"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.web_window": {
+  "params": [
+   "oid"
+  ],
+  "required": [
+   "oid"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.list": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.warehouse": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.warehouse_switch": {
+  "params": [
+   "enabled"
+  ],
+  "required": [
+   "enabled"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.warehouse_clear": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.configured": {
+  "params": [
+   "surface"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.save": {
+  "params": [
+   "source"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.delete": {
+  "params": [
+   "slug"
+  ],
+  "required": [
+   "slug"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.probe": {
+  "params": [
+   "source"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.autoconfig": {
+  "params": [
+   "source",
+   "sample_keyword",
+   "sample_asin",
+   "marketplace"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.remap": {
+  "params": [
+   "source",
+   "capability",
+   "tool",
+   "sample_keyword",
+   "sample_asin",
+   "marketplace"
+  ],
+  "required": [
+   "capability",
+   "tool"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.test": {
+  "params": [
+   "source",
+   "capability",
+   "query",
+   "marketplace"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.oauth_start": {
+  "params": [
+   "url",
+   "origin"
+  ],
+  "required": [
+   "url",
+   "origin"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.oauth_status": {
+  "params": [
+   "url"
+  ],
+  "required": [
+   "url"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.oauth_logout": {
+  "params": [
+   "url",
+   "origin"
+  ],
+  "required": [
+   "url",
+   "origin"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.member_cap": {
+  "params": [
+   "source"
+  ],
+  "required": [
+   "source"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.web_refresh_status": {
+  "params": [
+   "scope",
+   "site",
+   "query"
+  ],
+  "required": [
+   "scope"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.web_refresh": {
+  "params": [
+   "category_path",
+   "scope",
+   "query",
+   "site",
+   "revision",
+   "action",
+   "clock",
+   "zone"
+  ],
+  "required": [
+   "scope",
+   "revision",
+   "action"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.local_board": {
+  "params": [
+   "kind",
+   "revision",
+   "target_days",
+   "warn_days",
+   "sid",
+   "include_ended",
+   "report",
+   "days",
+   "zone"
+  ],
+  "required": [
+   "kind",
+   "revision"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_report": {
+  "params": [
+   "kind",
+   "revision"
+  ],
+  "required": [
+   "kind",
+   "revision"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_import": {
+  "params": [
+   "kind",
+   "revision",
+   "upload"
+  ],
+  "required": [
+   "kind",
+   "revision",
+   "upload"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.local_advice": {
+  "params": [
+   "revision",
+   "scope",
+   "goal"
+  ],
+  "required": [
+   "revision",
+   "scope",
+   "goal"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_review": {
+  "params": [
+   "revision",
+   "scope",
+   "goal",
+   "fingerprint",
+   "ids",
+   "context",
+   "shop"
+  ],
+  "required": [
+   "revision",
+   "scope",
+   "goal",
+   "fingerprint"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.local_ad_tasks": {
+  "params": [
+   "revision"
+  ],
+  "required": [
+   "revision"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_ad_prepare": {
+  "params": [
+   "revision",
+   "scope",
+   "goal",
+   "fingerprint",
+   "ids",
+   "ai"
+  ],
+  "required": [
+   "revision",
+   "scope",
+   "goal",
+   "fingerprint",
+   "ids",
+   "ai"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_task_update": {
+  "params": [
+   "tid",
+   "revision",
+   "action",
+   "note"
+  ],
+  "required": [
+   "tid",
+   "revision",
+   "action"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.local_products": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.local_sync": {
+  "params": [
+   "revision",
+   "approved"
+  ],
+  "required": [
+   "revision",
+   "approved"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.gateway": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.ttl": {
+  "params": [
+   "days"
+  ],
+  "required": [
+   "days"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.members": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.member_login": {
+  "params": [
+   "source"
+  ],
+  "required": [
+   "source"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.member_grant": {
+  "params": [
+   "source",
+   "enabled",
+   "approved",
+   "node",
+   "cap",
+   "on_demand"
+  ],
+  "required": [
+   "source",
+   "enabled"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.member_h10": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.shop_bridge": {
+  "params": [
+   "enabled",
+   "endpoint",
+   "token"
+  ],
+  "required": [
+   "enabled"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-data_sources.lookup": {
+  "params": [
+   "capability",
+   "asin",
+   "keyword",
+   "site",
+   "source",
+   "cache_only",
+   "shop"
+  ],
+  "required": [
+   "capability"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-data_sources.member_query": {
+  "params": [
+   "capability",
+   "source",
+   "site",
+   "asin",
+   "keyword",
+   "shop",
+   "workbench",
+   "force",
+   "revision"
+  ],
+  "required": [
+   "capability",
+   "source",
+   "site"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-desk.overview": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-desk.add_node": {
+  "params": [
+   "name"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-desk.revoke_node": {
+  "params": [
+   "node_id"
+  ],
+  "required": [
+   "node_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-desk.create_task": {
+  "params": [
+   "type",
+   "params",
+   "node_id",
+   "title"
+  ],
+  "required": [
+   "type"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-desk.task": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-desk.resume": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-desk.cancel": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-desk.decide": {
+  "params": [
+   "cid",
+   "approve"
+  ],
+  "required": [
+   "cid",
+   "approve"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing.status": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.probe": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.accounts": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.account_save": {
+  "params": [
+   "id",
+   "name",
+   "host",
+   "appid",
+   "secret",
+   "enabled",
+   "provider"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing.account_test": {
+  "params": [
+   "acc_id"
+  ],
+  "required": [
+   "acc_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.account_delete": {
+  "params": [
+   "acc_id"
+  ],
+  "required": [
+   "acc_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.account_primary_name": {
+  "params": [
+   "name"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.audit": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.optimizer_run": {
+  "params": [
+   "sid",
+   "days"
+  ],
+  "required": [
+   "sid"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.optimizer_runs": {
+  "params": [
+   "sid",
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.optimizer_result": {
+  "params": [
+   "run_id"
+  ],
+  "required": [
+   "run_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.optimizer_findings": {
+  "params": [
+   "run_id"
+  ],
+  "required": [
+   "run_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.optimizer_export": {
+  "params": [
+   "run_id",
+   "fmt"
+  ],
+  "required": [
+   "run_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.dashboard": {
+  "params": [
+   "sids",
+   "days"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.datasets": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.read": {
+  "params": [
+   "dataset",
+   "params",
+   "force"
+  ],
+  "required": [
+   "dataset"
+  ],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.auto_config": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.auto_config_update": {
+  "params": [
+   "config"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.auto_runs": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.auto_run": {
+  "params": [
+   "run_id"
+  ],
+  "required": [
+   "run_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.auto_trigger": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.help": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.review_providers": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.op_types": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.create_ticket": {
+  "params": [
+   "op_type",
+   "sid",
+   "target_id",
+   "target_name",
+   "cur_value",
+   "cur_state",
+   "node_id",
+   "shop",
+   "site",
+   "new_value",
+   "new_state",
+   "campaign_id",
+   "ad_group_id",
+   "keyword_text",
+   "match_type",
+   "bid",
+   "rationale",
+   "opt"
+  ],
+  "required": [
+   "op_type",
+   "sid"
+  ],
+  "visible": false,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.create_tickets": {
+  "params": [
+   "payloads"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.batch_decide": {
+  "params": [
+   "action",
+   "ids",
+   "dry_run"
+  ],
+  "required": [
+   "action"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.enable_write": {
+  "params": [
+   "ttl_minutes"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing.disable_write": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.tickets": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.ticket": {
+  "params": [
+   "tid"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.tickets_from_run": {
+  "params": [
+   "run_id"
+  ],
+  "required": [
+   "run_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.ticket_report": {
+  "params": [
+   "tid",
+   "download"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.confirm_ticket": {
+  "params": [
+   "tid",
+   "dry_run"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.reject_ticket": {
+  "params": [
+   "tid"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.rollback_ticket": {
+  "params": [
+   "tid"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.launch_options": {
+  "params": [
+   "sid",
+   "listing_order"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.launch_preview": {
+  "params": [
+   "sid",
+   "site",
+   "shop",
+   "node_id",
+   "sku",
+   "brand",
+   "keywords",
+   "price",
+   "daily",
+   "target_acos_pct",
+   "conversion_pct",
+   "project",
+   "listing_order"
+  ],
+  "required": [
+   "sid",
+   "site",
+   "sku",
+   "brand",
+   "keywords",
+   "price",
+   "daily",
+   "target_acos_pct",
+   "conversion_pct"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.launch_submit": {
+  "params": [
+   "order_id",
+   "sid",
+   "confirmation",
+   "note"
+  ],
+  "required": [
+   "order_id",
+   "sid",
+   "confirmation"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing.launch_reconcile": {
+  "params": [
+   "order_id",
+   "sid",
+   "confirmation",
+   "note"
+  ],
+  "required": [
+   "order_id",
+   "sid",
+   "confirmation"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing.rules": {
+  "params": [
+   "sid"
+  ],
+  "required": [
+   "sid"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.rule_config": {
+  "params": [
+   "sid",
+   "active",
+   "permitted",
+   "locks",
+   "confirmation"
+  ],
+  "required": [
+   "sid",
+   "active",
+   "permitted",
+   "locks"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing.rule_sync": {
+  "params": [
+   "sid"
+  ],
+  "required": [
+   "sid"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.rule_weekly": {
+  "params": [
+   "sid",
+   "weeks_ago"
+  ],
+  "required": [
+   "sid"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing.ad_reconcile": {
+  "params": [
+   "tid",
+   "confirmation",
+   "note"
+  ],
+  "required": [
+   "tid",
+   "confirmation",
+   "note"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-cockpit.promotions": {
+  "params": [
+   "sids",
+   "horizon_days",
+   "include_ended",
+   "force"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.ads": {
+  "params": [
+   "sids",
+   "days",
+   "top",
+   "force"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.ads_hourly": {
+  "params": [
+   "sid",
+   "campaign_ids",
+   "date",
+   "force"
+  ],
+  "required": [
+   "sid",
+   "campaign_ids"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.adjust": {
+  "params": [
+   "op_type",
+   "sid",
+   "target_id",
+   "target_name",
+   "new_value",
+   "cur_value",
+   "new_state",
+   "cur_state",
+   "rationale",
+   "campaign_id",
+   "ad_group_id",
+   "keyword_text",
+   "match_type",
+   "bid"
+  ],
+  "required": [
+   "sid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.adjust_get": {
+  "params": [
+   "tid"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.adjust_confirm": {
+  "params": [
+   "tid",
+   "dry_run"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.adjust_reject": {
+  "params": [
+   "tid"
+  ],
+  "required": [
+   "tid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.status": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-cockpit.sync": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-store.inventory": {
+  "params": [
+   "sids",
+   "target_days",
+   "warn_days",
+   "force"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-store.profit": {
+  "params": [
+   "sids",
+   "days",
+   "force"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin.detail": {
+  "params": [
+   "asin",
+   "marketplace",
+   "store_source"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-inbox.list": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-inbox.mark_read": {
+  "params": [
+   "ids"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-inbox.mark_all_read": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.list": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.sources": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.source_health": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.source_health_check": {
+  "params": [
+   "canary"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.source_health_recheck": {
+  "params": [
+   "key"
+  ],
+  "required": [
+   "key"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.source_health_fix": {
+  "params": [
+   "key"
+  ],
+  "required": [
+   "key"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-connections.check": {
+  "params": [
+   "cid",
+   "deep"
+  ],
+  "required": [
+   "cid"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.detect": {
+  "params": [
+   "address"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.sync": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.stats": {
+  "params": [
+   "days"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.list": {
+  "params": [
+   "status",
+   "kind",
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.get": {
+  "params": [
+   "mid"
+  ],
+  "required": [
+   "mid"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.update": {
+  "params": [
+   "mid",
+   "draft",
+   "status"
+  ],
+  "required": [
+   "mid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.draft": {
+  "params": [
+   "mid"
+  ],
+  "required": [
+   "mid"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-mail.send": {
+  "params": [
+   "mid",
+   "text"
+  ],
+  "required": [
+   "mid",
+   "text"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.overview": {
+  "params": [
+   "force"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.digest": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.insight": {
+  "params": [
+   "step_id"
+  ],
+  "required": [
+   "step_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.step": {
+  "params": [
+   "step_id"
+  ],
+  "required": [
+   "step_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.enable": {
+  "params": [
+   "step_id",
+   "enabled"
+  ],
+  "required": [
+   "step_id",
+   "enabled"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.mode": {
+  "params": [
+   "step_id",
+   "mode"
+  ],
+  "required": [
+   "step_id",
+   "mode"
+  ],
+  "visible": true,
+  "risk": "R3",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.live": {
+  "params": [
+   "step_id"
+  ],
+  "required": [
+   "step_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.run_detail": {
+  "params": [
+   "run_id"
+  ],
+  "required": [
+   "run_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.config": {
+  "params": [
+   "step_id",
+   "at",
+   "weekday",
+   "params"
+  ],
+  "required": [
+   "step_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.mute": {
+  "params": [
+   "step_id",
+   "item_id",
+   "title",
+   "off"
+  ],
+  "required": [
+   "step_id",
+   "item_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.stop": {
+  "params": [
+   "step_id"
+  ],
+  "required": [
+   "step_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-automation.run": {
+  "params": [
+   "step_id"
+  ],
+  "required": [
+   "step_id"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-digital.overview": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-digital.install": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-digital.schedule": {
+  "params": [
+   "enabled"
+  ],
+  "required": [
+   "enabled"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-digital.check": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-digital.launch": {
+  "params": [
+   "request_id",
+   "report_id",
+   "query",
+   "site",
+   "sample",
+   "review_top",
+   "vision",
+   "estimate",
+   "confirmed"
+  ],
+  "required": [
+   "request_id"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-digital.decide": {
+  "params": [
+   "mid",
+   "version",
+   "action",
+   "confirmed",
+   "choice",
+   "mode",
+   "images",
+   "confirmation",
+   "asin",
+   "note",
+   "sid",
+   "oid",
+   "identity"
+  ],
+  "required": [
+   "mid",
+   "version",
+   "action"
+  ],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-bi.status": {
+  "params": [
+   "source",
+   "revision"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-bi.sync": {
+  "params": [
+   "enable"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-bi.overview": {
+  "params": [
+   "start",
+   "end",
+   "sids",
+   "compare",
+   "source",
+   "revision",
+   "scope_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-bi.table": {
+  "params": [
+   "dim",
+   "start",
+   "end",
+   "sids",
+   "sort",
+   "desc",
+   "limit",
+   "offset",
+   "q",
+   "compare",
+   "source",
+   "revision",
+   "scope_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-bi.export": {
+  "params": [
+   "dim",
+   "start",
+   "end",
+   "sids",
+   "sort",
+   "q",
+   "compare",
+   "source",
+   "revision",
+   "scope_id",
+   "desc"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market.history": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market.delete": {
+  "params": [
+   "entry_id"
+  ],
+  "required": [
+   "entry_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market.clear": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-market.research": {
+  "params": [
+   "mode",
+   "query",
+   "marketplace",
+   "data_source",
+   "cross_sources",
+   "agent"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market.pulse": {
+  "params": [
+   "keyword",
+   "marketplace"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-playbook.history": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-playbook.delete": {
+  "params": [
+   "entry_id"
+  ],
+  "required": [
+   "entry_id"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-playbook.clear": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-playbook.generate": {
+  "params": [
+   "mode",
+   "query",
+   "marketplace",
+   "price",
+   "cost",
+   "data_source",
+   "cross_sources",
+   "agent"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.watch": {
+  "params": [
+   "data_source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.add_watch": {
+  "params": [
+   "asin",
+   "marketplace",
+   "data_source",
+   "kind",
+   "label"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.remove_watch": {
+  "params": [
+   "wid"
+  ],
+  "required": [
+   "wid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.pulse": {
+  "params": [
+   "asin",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.snapshots": {
+  "params": [
+   "data_source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.alerts": {
+  "params": [
+   "data_source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.category": {
+  "params": [
+   "query",
+   "marketplace",
+   "data_source",
+   "mode"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.category_result": {
+  "params": [
+   "query",
+   "marketplace",
+   "mode",
+   "data_source"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.market_watch": {
+  "params": [
+   "data_source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.add_market_watch": {
+  "params": [
+   "query",
+   "marketplace",
+   "data_source",
+   "label"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.remove_market_watch": {
+  "params": [
+   "mid"
+  ],
+  "required": [
+   "mid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.market_series": {
+  "params": [
+   "query",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.auto_record": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.set_auto_record": {
+  "params": [
+   "enabled"
+  ],
+  "required": [
+   "enabled"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.market_record": {
+  "params": [
+   "data_source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.market_daily_backfill": {
+  "params": [
+   "query",
+   "marketplace",
+   "data_source",
+   "category",
+   "days"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.market_backfill": {
+  "params": [
+   "query",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.keywords": {
+  "params": [
+   "data_source"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.add_keyword": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "data_source",
+   "label"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.remove_keyword": {
+  "params": [
+   "kid"
+  ],
+  "required": [
+   "kid"
+  ],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.keyword_pulse": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.keyword_extends_refresh": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.keyword_extends": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home.keyword_extends_sales": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "keyword"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-assistant.image": {
+  "params": [
+   "prompt",
+   "expected_source",
+   "size",
+   "n",
+   "image_urls"
+  ],
+  "required": [
+   "prompt"
+  ],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-assistant.image_status": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-assistant.status": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-help.docs": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-help.doc": {
+  "params": [
+   "name"
+  ],
+  "required": [
+   "name"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home_list_watch": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home_add_watch": {
+  "params": [
+   "asin",
+   "marketplace",
+   "kind",
+   "label"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-home_pulse": {
+  "params": [
+   "asin",
+   "marketplace"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market_history": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market_generate_report": {
+  "params": [
+   "mode",
+   "query",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-market_collect_data": {
+  "params": [
+   "mode",
+   "query",
+   "marketplace",
+   "data_source"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-playbook_history": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_generate": {
+  "params": [
+   "prompt",
+   "size",
+   "n",
+   "image_urls"
+  ],
+  "required": [
+   "prompt"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-image_status": {
+  "params": [
+   "task_id"
+  ],
+  "required": [
+   "task_id"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-show_image": {
+  "params": [
+   "path",
+   "caption"
+  ],
+  "required": [
+   "path"
+  ],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-playbook_generate_report": {
+  "params": [
+   "mode",
+   "query",
+   "marketplace",
+   "price",
+   "cost",
+   "data_source"
+  ],
+  "required": [
+   "query"
+  ],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit_start": {
+  "params": [
+   "asin",
+   "marketplace",
+   "mode",
+   "runner"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit_list": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-asin_audit_status": {
+  "params": [
+   "job_id"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit_list": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit_status": {
+  "params": [
+   "job_id"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-ad_audit_start": {
+  "params": [
+   "job_id",
+   "goal",
+   "output_mode",
+   "asin",
+   "product_notes",
+   "protected_keywords",
+   "runner",
+   "daily_budgets"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_projects": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_create_project": {
+  "params": [
+   "asin",
+   "marketplace",
+   "supplier_url"
+  ],
+  "required": [
+   "asin"
+  ],
+  "visible": false,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_get_project": {
+  "params": [
+   "project_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_scrape": {
+  "params": [
+   "project_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_copy_jobs": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_create_copy_job": {
+  "params": [
+   "marketplace",
+   "product_type",
+   "asins",
+   "product_notes",
+   "project_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_start_copy_job": {
+  "params": [
+   "job_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-listing_get_copy_job": {
+  "params": [
+   "job_id"
+  ],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-deep_keyword_competition": {
+  "params": [
+   "keyword",
+   "country",
+   "asin"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-deep_competitor_lookup": {
+  "params": [
+   "asin",
+   "country",
+   "time_type",
+   "time_value"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-deep_analysis_history": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-deep_generate_report": {
+  "params": [
+   "tool",
+   "query",
+   "country"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-deep_traffic_diagnosis": {
+  "params": [
+   "asin",
+   "country"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor_snapshot": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor_services": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-monitor_token_usage": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-skill_tools_list": {
+  "params": [
+   "query",
+   "category",
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_status": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-bi_query": {
+  "params": [
+   "source",
+   "view",
+   "start",
+   "end",
+   "sids",
+   "sort",
+   "order",
+   "limit",
+   "q"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-bi_margin_diagnosis": {
+  "params": [
+   "source",
+   "start",
+   "end",
+   "sids",
+   "top"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-keyword_strategy": {
+  "params": [
+   "query",
+   "mode",
+   "marketplace",
+   "competitors",
+   "price",
+   "target_acos",
+   "sid",
+   "job_id"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-launch_check": {
+  "params": [
+   "keyword",
+   "marketplace",
+   "node_id",
+   "price",
+   "purchase_cny",
+   "freight",
+   "target_margin",
+   "patents",
+   "job_id"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-store_inventory": {
+  "params": [
+   "source",
+   "sids",
+   "target_days",
+   "warn_days"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-store_profit": {
+  "params": [
+   "source",
+   "sids",
+   "days"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_dashboard": {
+  "params": [
+   "source",
+   "sids",
+   "days"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_optimizer": {
+  "params": [
+   "sid",
+   "days",
+   "run_id"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R1",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_datasets": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_read": {
+  "params": [
+   "dataset",
+   "params",
+   "force"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_operate": {
+  "params": [
+   "op_type",
+   "sid",
+   "target_id",
+   "value",
+   "state",
+   "campaign_id",
+   "ad_group_id",
+   "keyword_text",
+   "match_type",
+   "reason"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_operate_tickets": {
+  "params": [
+   "source",
+   "limit"
+  ],
+  "required": [],
+  "visible": true,
+  "risk": "R0",
+  "status": "PARTIAL"
+ },
+ "AT-OPS-lingxing_operate_enable": {
+  "params": [],
+  "required": [],
+  "visible": false,
+  "risk": "R4",
+  "status": "PASS"
+ },
+ "AT-OPS-lingxing_operate_disable": {
+  "params": [],
+  "required": [],
+  "visible": true,
+  "risk": "R2",
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-schema-market_collect_data": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-schema-market_generate_report": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-schema-playbook_generate_report": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-schema-image_generate": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-schema-image_status": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-schema-show_image": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-watch": {
+  "status": "PASS"
+ },
+ "AT-FLOW-listing.create_project": {
+  "status": "PASS"
+ },
+ "AT-FLOW-listing_create_project": {
+  "status": "PASS"
+ },
+ "AT-FLOW-listing_create_project-blank": {
+  "status": "FAIL"
+ },
+ "AT-FLOW-listing.create_project-blank": {
+  "status": "PASS"
+ },
+ "AT-FLOW-listing.create_project-punctuation": {
+  "status": "FAIL"
+ },
+ "AT-AMCP-ivyea_health": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_manifest": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-knowledge-search": {
+  "status": "PASS"
+ },
+ "AT-AMCP-ivyea_knowledge_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_knowledge_audit": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_retrieval_search": {
+  "params": [
+   "query",
+   "limit",
+   "sources"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_skill_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_system_doctor": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_task_list": {
+  "params": [
+   "limit",
+   "status"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_task_detail": {
+  "params": [
+   "id"
+  ],
+  "required": [
+   "id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_task_resume": {
+  "params": [
+   "id"
+  ],
+  "required": [
+   "id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_trace_list": {
+  "params": [
+   "limit",
+   "session_id"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_trace_stats": {
+  "params": [
+   "limit"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_workspace_search": {
+  "params": [
+   "root",
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_workspace_inspect": {
+  "params": [
+   "root"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_code_plan": {
+  "params": [
+   "root",
+   "goal"
+  ],
+  "required": [
+   "goal"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_code_context": {
+  "params": [
+   "root",
+   "goal",
+   "limit"
+  ],
+  "required": [
+   "goal"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_code_bundle": {
+  "params": [
+   "root",
+   "goal",
+   "test_output",
+   "limit"
+  ],
+  "required": [
+   "goal"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AMCP-ivyea_code_repair": {
+  "params": [
+   "root",
+   "output"
+  ],
+  "required": [
+   "output"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_patrol": {
+  "params": [
+   "source",
+   "from_mcp",
+   "from_lingxing",
+   "sid",
+   "asin",
+   "site",
+   "target_acos",
+   "days"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_account_diagnosis": {
+  "params": [
+   "source",
+   "target_acos",
+   "listing_text",
+   "min_clicks_no_order",
+   "top_n"
+  ],
+  "required": [
+   "source"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-ad-diagnosis": {
+  "status": "PASS"
+ },
+ "AT-AGENT-propose_actions": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-execute_actions": {
+  "params": [],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-rollback": {
+  "params": [
+   "audit_id"
+  ],
+  "required": [
+   "audit_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-remember": {
+  "params": [
+   "text",
+   "asin"
+  ],
+  "required": [
+   "text"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-knowledge_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-skill_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_listing_audit": {
+  "params": [
+   "title",
+   "bullets",
+   "aplus",
+   "search_terms",
+   "reviews",
+   "price",
+   "rating",
+   "review_count"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_review_audit": {
+  "params": [
+   "reviews",
+   "qa",
+   "rating",
+   "review_count",
+   "price",
+   "coupon",
+   "competitor_price"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_offer_audit": {
+  "params": [
+   "price",
+   "competitor_price",
+   "margin_rate",
+   "target_acos",
+   "inventory_days",
+   "coupon",
+   "spend",
+   "sales"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_competitor_audit": {
+  "params": [
+   "own_terms",
+   "search_terms",
+   "competitor_terms",
+   "category_terms",
+   "protected_terms"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_image_audit": {
+  "params": [
+   "paths",
+   "product_context",
+   "include_prompt"
+  ],
+  "required": [
+   "paths"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_image_ocr": {
+  "params": [
+   "paths",
+   "lang"
+  ],
+  "required": [
+   "paths"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-recall": {
+  "params": [
+   "query"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-memory_write": {
+  "params": [
+   "operation",
+   "name",
+   "content",
+   "category",
+   "description",
+   "keywords",
+   "links",
+   "scope",
+   "valid_from",
+   "valid_until"
+  ],
+  "required": [
+   "operation"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-memory_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-memory_read": {
+  "params": [
+   "name",
+   "category"
+  ],
+  "required": [
+   "name"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-core_memory_view": {
+  "params": [
+   "block"
+  ],
+  "required": [
+   "block"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-core_memory_edit": {
+  "params": [
+   "block",
+   "operation",
+   "content",
+   "old"
+  ],
+  "required": [
+   "block",
+   "operation"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-show_image": {
+  "params": [
+   "path",
+   "caption"
+  ],
+  "required": [
+   "path"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-ivyea_ops_list_tools": {
+  "params": [
+   "module",
+   "query"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-ivyea_ops_call_tool": {
+  "params": [
+   "name",
+   "arguments"
+  ],
+  "required": [
+   "name"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-ivyea_ops_read_result": {
+  "params": [
+   "result_id",
+   "path",
+   "offset",
+   "limit",
+   "query",
+   "task_id"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-page": {
+  "status": "PASS"
+ },
+ "AT-AGENT-dispatch_subagent": {
+  "params": [
+   "task",
+   "role",
+   "max_steps",
+   "background",
+   "continue_id",
+   "check_id",
+   "model"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-ask_user_question": {
+  "params": [
+   "questions"
+  ],
+  "required": [
+   "questions"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-read_file": {
+  "params": [
+   "path",
+   "offset",
+   "limit"
+  ],
+  "required": [
+   "path"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-list_dir": {
+  "params": [
+   "path"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-write_file": {
+  "params": [
+   "path",
+   "content"
+  ],
+  "required": [
+   "path",
+   "content"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-edit_file": {
+  "params": [
+   "path",
+   "old",
+   "new"
+  ],
+  "required": [
+   "path",
+   "old",
+   "new"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_python": {
+  "params": [
+   "code",
+   "timeout"
+  ],
+  "required": [
+   "code"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_command": {
+  "params": [
+   "command",
+   "timeout",
+   "run_in_background"
+  ],
+  "required": [
+   "command"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-bash_output": {
+  "params": [
+   "bash_id"
+  ],
+  "required": [
+   "bash_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-kill_bash": {
+  "params": [
+   "bash_id"
+  ],
+  "required": [
+   "bash_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-web_fetch": {
+  "params": [
+   "url"
+  ],
+  "required": [
+   "url"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-web_search": {
+  "params": [
+   "query"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-web_images": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-grep": {
+  "params": [
+   "pattern",
+   "glob",
+   "max_results"
+  ],
+  "required": [
+   "pattern"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-glob": {
+  "params": [
+   "pattern",
+   "path",
+   "max_results"
+  ],
+  "required": [
+   "pattern"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-code_search": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-code_symbols": {
+  "params": [
+   "query",
+   "limit"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-code_impact": {
+  "params": [
+   "target",
+   "limit"
+  ],
+  "required": [
+   "target"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-code_apply_patch": {
+  "params": [
+   "ops",
+   "test_command"
+  ],
+  "required": [
+   "ops"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_tests": {
+  "params": [
+   "command",
+   "timeout"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-code_repair": {
+  "params": [
+   "test_output"
+  ],
+  "required": [
+   "test_output"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-mcp_list_tools": {
+  "params": [
+   "server",
+   "query"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-mcp_call_tool": {
+  "params": [
+   "server",
+   "tool",
+   "arguments"
+  ],
+  "required": [
+   "server",
+   "tool"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-mcp_list_resources": {
+  "params": [
+   "server"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-mcp_read_resource": {
+  "params": [
+   "server",
+   "uri"
+  ],
+  "required": [
+   "server",
+   "uri"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-mcp_list_prompts": {
+  "params": [
+   "server"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-mcp_get_prompt": {
+  "params": [
+   "server",
+   "name",
+   "arguments"
+  ],
+  "required": [
+   "server",
+   "name"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-todo_write": {
+  "params": [
+   "todos"
+  ],
+  "required": [
+   "todos"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-progress_update": {
+  "params": [
+   "kind",
+   "phase_index",
+   "status",
+   "summary",
+   "scope",
+   "success_criteria",
+   "completed",
+   "incomplete",
+   "evidence",
+   "attention",
+   "next"
+  ],
+  "required": [
+   "kind",
+   "summary"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-self_critique": {
+  "params": [
+   "draft",
+   "task",
+   "kind"
+  ],
+  "required": [
+   "draft"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-skill_view": {
+  "params": [
+   "skill_id",
+   "file_path"
+  ],
+  "required": [
+   "skill_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-skill_write": {
+  "params": [
+   "action",
+   "skill_id",
+   "name",
+   "description",
+   "triggers",
+   "tools",
+   "knowledge_ids",
+   "version",
+   "body",
+   "file_path",
+   "content"
+  ],
+  "required": [
+   "action",
+   "skill_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-task_read": {
+  "params": [
+   "task_id"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-task_step": {
+  "params": [
+   "task_id",
+   "index",
+   "status",
+   "notes"
+  ],
+  "required": [
+   "index",
+   "status"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-task_log": {
+  "params": [
+   "task_id",
+   "text",
+   "kind"
+  ],
+  "required": [
+   "text"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-task_resume": {
+  "params": [
+   "task_id"
+  ],
+  "required": [],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-run_script": {
+  "params": [
+   "code",
+   "timeout"
+  ],
+  "required": [
+   "code"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-apply_agent_changes": {
+  "params": [
+   "agent_id"
+  ],
+  "required": [
+   "agent_id"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-AGENT-tool_search": {
+  "params": [
+   "query"
+  ],
+  "required": [
+   "query"
+  ],
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-ad-patrol": {
+  "status": "PASS"
+ },
+ "AT-FLOW-task": {
+  "status": "PASS"
+ },
+ "AT-ASKILL-amazon.asin_cosmo_rufus_audit": {
+  "status": "PARTIAL"
+ },
+ "AT-ASKILL-amazon.budget_pacing": {
+  "status": "PARTIAL"
+ },
+ "AT-ASKILL-amazon.launch_playbook": {
+  "status": "PARTIAL"
+ },
+ "AT-ASKILL-amazon.listing_conversion_audit": {
+  "status": "PARTIAL"
+ },
+ "AT-ASKILL-amazon.negative_keyword_guard": {
+  "status": "PARTIAL"
+ },
+ "AT-ASKILL-amazon.search_term_optimizer": {
+  "status": "PARTIAL"
+ },
+ "AT-ASKILL-amazon.weekly_account_review": {
+  "status": "PARTIAL"
+ },
+ "AT-FLOW-parallel": {
+  "status": "PASS"
+ }
+}

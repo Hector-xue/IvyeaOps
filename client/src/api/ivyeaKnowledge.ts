@@ -333,6 +333,11 @@ export async function ivyeaKnowledgeFreshness() {
 export async function ivyeaKnowledgeQuality() {
   // 质量评测是全量跑一遍用例，可超过 axios 默认 30s
   const { data } = await api.get<KnowledgeQuality>("/ivyea-agent/knowledge/quality", { validateStatus: () => true, timeout: 120000 });
+  // A completed benchmark can legitimately return ok=false with full results.
+  if (!data?.quality?.summary || !Array.isArray(data.quality.results)) {
+    const detail = (data as { detail?: unknown })?.detail;
+    throw new Error(typeof detail === "string" ? detail : "无法读取质量评测结果");
+  }
   return data;
 }
 
@@ -375,7 +380,7 @@ export async function ivyeaKnowledgeEvidenceDraft(payload: KnowledgeEvidencePayl
 }
 
 export async function ivyeaKnowledgeEvidenceApply(payload: KnowledgeEvidencePayload) {
-  const { data } = await api.post<any>("/ivyea-agent/knowledge/evidence/apply", payload);
+  const { data } = await api.post<any>("/ivyea-agent/knowledge/evidence/apply", payload, { timeout: 120000 });
   return data;
 }
 

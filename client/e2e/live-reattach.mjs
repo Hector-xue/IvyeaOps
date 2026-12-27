@@ -71,3 +71,54 @@ plain.stream.handlers.onFinal({ text: "正常的一轮" });
 assert.equal(plain.turn.text, "正常的一轮");
 
 console.log("live-reattach: 全部通过");
+
+// 1.17.1 对非异常文本可能仍发 ok。只用本轮的真实工具消息纠正，不解析模型正文。
+for (const [name, content, expected] of [
+  ["ivyea_ops_call_tool", '{"ok":false,"tool":"image_status","error":"timeout"}', "timeout"],
+  ["ivyea_ops_call_tool", '{"ok":true,"tool":{},"state":"submitted"}', "submitted"],
+  ["mcp_call_tool", '[工具返回错误]\n{"ok":false,"error":"not_found"}', "error"],
+  ["mcp_call_tool", '[工具返回错误]\n{"ok":false,"error":"partial"}', "partial"],
+  ["mcp_call_tool", '{"results":[]}', "ok"],
+  ["Read", '{"ok":false}', "ok"],
+]) {
+  const run = makeTurn();
+  const step = { name, id: "call1", seq: 1, phase: "tool", status: "running" };
+  run.stream.handlers.onStep(step);
+  run.stream.handlers.onStep({ ...step, status: "ok" });
+  run.stream.handlers.onFinal({ text: "摘要", messages: [
+    { role: "tool", content: "[工具返回错误]" }, { role: "user", content: "核对" }, { role: "tool", content },
+  ] });
+  assert.equal(run.turn.steps.length, 1);
+  assert.equal(run.turn.steps[0].status, expected);
+  assert.equal(run.turn.text, "摘要");
+}
+
+const reordered = makeTurn();
+for (const id of ["a", "b"]) {
+  reordered.stream.handlers.onStep({ name: "ivyea_ops_call_tool", id, status: "ok" });
+}
+reordered.stream.handlers.onFinal({ messages: [
+  { role: "user" }, { role: "tool", tool_call_id: "b", content: '{"ok":false}' },
+  { role: "tool", tool_call_id: "a", content: '{"ok":true}' },
+] });
+assert.deepEqual(reordered.turn.steps.map(s => s.status), ["ok", "error"]);
+
+for (const content of ["未配置 MCP 服务器：mock", "MCP 错误（mock）：断线", "已拦截：只读", "mock.put 缺必填参数：id", "用户终止。"]) {
+  const run = makeTurn();
+  run.stream.handlers.onStep({ name: "mcp_call_tool", id: "1", status: "ok" });
+  run.stream.handlers.onFinal({ messages: [{ role: "user" }, { role: "tool", content }] });
+  assert.notEqual(run.turn.steps[0].status, "ok");
+}
+const restoreFile = path.join(work, "restore.mjs");
+assert.equal(spawnSync("npx", ["esbuild", "src/lib/sessionRestore.ts", "--bundle", "--format=esm", "--outfile=" + restoreFile]).status, 0);
+const { restoreSession } = await import(pathToFileURL(restoreFile).href);
+for (const missing of [0, 1, 2]) {
+  const messages = [0, 1].flatMap(i => [
+    { role: "user", content: "question" + i }, { role: "assistant", tool_calls: [{ id: "x" }] },
+    { role: "tool", tool_call_id: "x", content: JSON.stringify({ ok: !!i }) },
+    ...(missing === i ? [] : [{ role: "assistant", content: "reply" }]),
+  ]);
+  const steps = [0, 1].map(seq => ({ id: "x", seq, name: "ivyea_ops_call_tool", status: "ok", args: { name: "op" + seq } }));
+  const restored = restoreSession({ messages, steps }).turns.filter(r => r.role === "assistant");
+  assert.deepEqual(restored.map(r => [r.steps[0].title, r.steps[0].status]), [["op0", "error"], ["op1", "ok"]]);
+}

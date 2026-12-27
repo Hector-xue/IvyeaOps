@@ -1,4 +1,5 @@
 import axios from "axios";
+import { announceLoginChange, bindContext, expireBoundDocument, protectContext } from "./sessionContext";
 
 export const api = axios.create({
   baseURL: "/api",
@@ -6,12 +7,14 @@ export const api = axios.create({
   timeout: 30000,
 });
 
-// If a request returns 401, redirect to login.
+protectContext(api, /^\/(bi|asin|store|insight|deep-analysis|data|data-sources|lingxing|auth\/logout)(\/|$)/);
+
+// Initial authentication may redirect. Bound windows must never auto-adopt a different account.
 api.interceptors.response.use(
   (resp) => resp,
   (err) => {
     if (err.response && err.response.status === 401) {
-      if (!window.location.pathname.startsWith("/login")) {
+      if (!window.location.pathname.startsWith("/login") && !expireBoundDocument()) {
         window.location.href = "/login";
       }
     }
@@ -41,6 +44,7 @@ export type AuthUser = { username: string; role: "admin" | "user"; permissions?:
 
 export async function login(username: string, password: string) {
   const { data } = await api.post<AuthUser>("/auth/login", { username, password });
+  announceLoginChange();
   return data;
 }
 
@@ -51,10 +55,12 @@ export async function register(email: string, password: string) {
 
 export async function logout() {
   await api.post("/auth/logout");
+  announceLoginChange();
 }
 
 export async function me() {
-  const { data } = await api.get<AuthUser>("/auth/me");
+  const { data, headers } = await api.get<AuthUser>("/auth/me");
+  bindContext(headers["x-ops-context"]);
   return data;
 }
 

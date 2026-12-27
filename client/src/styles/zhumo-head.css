@@ -88,6 +88,8 @@ html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):focus-visible {
   }
   /* 数据仓的四个入口始终可见，小屏也留在固定页头里。 */
   html[data-family="zhumo"] .content .gw-page .dsx-head:not(#zm):not(#zm2) {
+    position: sticky !important;
+    top: calc(-1 * var(--cpt)) !important;
     background: var(--x-canvas) !important;
   }
   html[data-family="zhumo"] .content .gw-page .dsx-head .dsx-tab:not(#zm):not(#zm2) {
@@ -99,4 +101,10 @@ html[data-family="zhumo"] .content .dsx-head .dsx-tab:not(#zm):focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   html[data-family="zhumo"] .content .dsx-head .dsx-tab.on:not(#zm):not(#zm2)::after { animation: none; }
+}
+
+@media (max-width:360px) {
+  html[data-family="zhumo"] .content .bw-home-page .dsx-head .dsx-tab:not(#zm):not(#zm2) {
+    padding-inline:clamp(4px,1.8vw,7px) !important;
+  }
 }

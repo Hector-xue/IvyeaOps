@@ -1,6 +1,8 @@
+import { readPreference, writePreference } from "../lib/devicePrefs";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { lazyRetry } from "../lib/lazyRetry";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { canSignOut } from "../api/sessionContext";
 import { logout } from "../api/client";
 import { useAuth } from "../App";
 import { resetBodyScrollLock } from "../lib/scrollLock";
@@ -39,6 +41,7 @@ import UpdateModal from "../components/UpdateModal";
 import WhatsNew, { pendingRelease, type Release } from "../components/WhatsNew";
 import Tour from "../components/Tour";
 import IvyeaAgentDock from "./IvyeaAgentDock";
+import { useFabClearance } from "../lib/useFabClearance";
 import { FabAccessoryHost } from "../lib/fabAccessories";
 import AccountMenu from "../components/AccountMenu";
 import Icon from "../components/Icon";
@@ -96,6 +99,7 @@ export default function MainLayout() {
   }, [slot, location.pathname, location.search]);
   const navigate = useNavigate();
   const { role, username, permissions } = useAuth();
+  useFabClearance();
   const isAdmin = role === "admin";
   const visibility = useMemo(() => ({ isAdmin, permissions }), [isAdmin, permissions]);
 
@@ -116,7 +120,7 @@ export default function MainLayout() {
   const closeTools = useCallback(() => setToolsOverlay(false), []);
   const [toolsExpanded, setToolsExpanded] = useState(
     // 没表过态就默认展开：工具收在一个折叠组里、又被两百条会话压在下面，等于找不到。
-    () => localStorage.getItem(TOOLS_OPEN_KEY) !== "0");
+    () => readPreference(TOOLS_OPEN_KEY) !== "0");
 
   // 钉在侧栏的板块（本机偏好，lib/boardPrefs）。和下面的 pinnedTools 不是一回事：
   // 那个钉的是技能工具、有后端、跨设备。两者并排显示在「我的工具」下。
@@ -164,7 +168,7 @@ export default function MainLayout() {
   // 主题清单、图标、中文名、圆点色全部来自 lib/themes —— 这里曾经是五张手抄表，
   // 其中四套主题的强调色和 CSS 里的 --acc 已经对不上（选择器圆点和真实界面两个色）。
   const [theme, setTheme] = useState<string>(() => {
-    const saved = localStorage.getItem("ivyea-ops.theme");
+    const saved = readPreference("ivyea-ops.theme");
     return isThemeId(saved) ? saved : DEFAULT_THEME;
   });
   // 主题选择器整块搬进了左下角的账户菜单（components/AccountMenu），
@@ -183,7 +187,7 @@ export default function MainLayout() {
   }, [theme]);
 
   const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("ivyea-ops.sidebar.collapsed") === "1" || window.innerWidth <= 680,
+    () => readPreference("ivyea-ops.sidebar.collapsed") === "1" || window.innerWidth <= 680,
   );
 
   // ── 侧栏拖宽 ──────────────────────────────────────────────────────────
@@ -193,7 +197,7 @@ export default function MainLayout() {
   const SB_MIN = 200;
   const SB_MAX = 420;
   const [sbWidth, setSbWidth] = useState(() => {
-    const v = parseInt(localStorage.getItem("ivyea-ops.sidebar.width") || "", 10);
+    const v = parseInt(readPreference("ivyea-ops.sidebar.width") || "", 10);
     // 默认 264：196 是"能放下字"的宽度，不是"读着舒服"的宽度 —— 参考图里
     // ChatGPT / deepseek 的侧栏都在 260~330，会话标题基本不截断。
     return Number.isFinite(v) && v >= SB_MIN && v <= SB_MAX ? v : 264;
@@ -212,7 +216,7 @@ export default function MainLayout() {
       setDragging(false);
       // 结束时才落盘：拖动过程中每一帧都写 localStorage 是同步 I/O。
       setSbWidth((w) => {
-        try { localStorage.setItem("ivyea-ops.sidebar.width", String(w)); } catch { /* ignore */ }
+        writePreference("ivyea-ops.sidebar.width", String(w));
         return w;
       });
     };
@@ -365,12 +369,11 @@ export default function MainLayout() {
     const p = location.pathname;
     if (!hasTour(p)) { setTourOn(false); return; }
     if (p !== "/console") { setTourOn(false); return; }
-    let seen = false;
-    try { seen = localStorage.getItem("ivyea-tour:" + p) === "1"; } catch { /* ignore */ }
+    const seen = readPreference("ivyea-tour:" + p) === "1";
     if (seen) return;
     const t = window.setTimeout(() => {
       setTourOn(true);
-      try { localStorage.setItem("ivyea-tour:" + p, "1"); } catch { /* ignore */ }
+      writePreference("ivyea-tour:" + p, "1");
     }, 700); // let the board render first
     return () => clearTimeout(t);
   }, [location.pathname]);
@@ -381,14 +384,14 @@ export default function MainLayout() {
   const selectTheme = (t: string) => {
     setTheme(t);
     applyThemeAttrs(t);
-    localStorage.setItem("ivyea-ops.theme", t);
+    writePreference("ivyea-ops.theme", t);
     window.dispatchEvent(new CustomEvent("ivyea-ops:theme-changed", { detail: t }));
   };
 
   const toggleSidebar = () => {
     const next = !collapsed;
     setCollapsed(next);
-    localStorage.setItem("ivyea-ops.sidebar.collapsed", next ? "1" : "0");
+    writePreference("ivyea-ops.sidebar.collapsed", next ? "1" : "0");
   };
 
   const toggleShell = () => {
@@ -408,10 +411,12 @@ export default function MainLayout() {
   };
 
   const handleLogout = async () => {
+    if (!canSignOut()) return;
     try {
       await logout();
-    } finally {
-      navigate("/login");
+      navigate("/login", { replace: true });
+    } catch {
+      window.alert("退出未确认。请核对登录状态后重试。");
     }
   };
 
@@ -583,7 +588,7 @@ export default function MainLayout() {
                       className={"ni ni-group" + (toolsExpanded ? " open" : "")}
                       onClick={() => {
                         if (railCollapsed) { setToolsFromRail(true); setToolsOverlay((v) => !v); return; }
-                        setToolsExpanded((v) => { localStorage.setItem(TOOLS_OPEN_KEY, v ? "0" : "1"); return !v; });
+                        setToolsExpanded((v) => { writePreference(TOOLS_OPEN_KEY, v ? "0" : "1"); return !v; });
                       }}
                       title={railCollapsed ? `全部工具（${toolCount}）` : "全部工具"}
                     >
@@ -667,7 +672,7 @@ export default function MainLayout() {
             onMouseDown={(e) => { e.preventDefault(); setDragging(true); }}
             onDoubleClick={() => {
               setSbWidth(196);
-              try { localStorage.setItem("ivyea-ops.sidebar.width", "196"); } catch { /* ignore */ }
+              writePreference("ivyea-ops.sidebar.width", "196");
             }}
             title="拖动调整宽度，双击恢复默认"
             role="separator"
@@ -764,7 +769,7 @@ export default function MainLayout() {
           其余板块保留 —— 在那儿它是"随手问一句"的快捷方式，仍然有用。 */}
       {/* 悬浮助手：任务台、外部智能体本身就是对话页，不挂。终端页挂（2026-12-10 用户：手机终端页「没有对话标」）——
           以前怕压住终端底部的工具条，现在球和额度小标都能拖开、位置记住。 */}
-      {!["/console", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
+      {(isAdmin || permissions.includes("agents")) && !["/console", "/agents"].includes(location.pathname) && <IvyeaAgentDock />}
       <FabAccessoryHost ctx={visibility} />
       {/* 产物预览（对话里的代码块 / 表格、Bot 工作单的产出）：全局一份，见 lib/artifactPreview */}
       <PreviewHost />

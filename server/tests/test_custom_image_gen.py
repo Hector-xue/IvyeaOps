@@ -4,8 +4,17 @@ from __future__ import annotations
 import asyncio
 import base64
 
+import pytest
+
 from app.routers import assistant
 from app.services import assistant_media as media
+
+
+@pytest.fixture(autouse=True)
+def use_api(monkeypatch, tmp_path):
+    from app.core import hub_settings
+    monkeypatch.setattr(hub_settings, "load", lambda: {"image_source": "api"})
+    monkeypatch.setattr(media, "_JOBS_DIR", tmp_path)
 
 
 def _fake_client(payload: dict, status: int = 200):

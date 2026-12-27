@@ -24,6 +24,7 @@ import {
   type LogoPref,
 } from "../../lib/appearance";
 import BrandLogo from "../../components/BrandLogo";
+import { ImageChoices } from "../../components/ImageSource";
 import { useAuth } from "../../App";
 import { errText } from "../../lib/errText";
 import {
@@ -54,6 +55,10 @@ function AutodetectPanel({ onApply }: {
     setLoading(true); setErr("");
     try {
       const r = await autodetectSettings();
+      if (!r?.suggestions || typeof r.suggestions !== "object" || Array.isArray(r.suggestions)
+          || Object.values(r.suggestions).some((value) => typeof value !== "string")) {
+        throw new Error("未返回有效路径，请重新检测");
+      }
       setSuggestions(r.suggestions);
       setSelected(new Set(Object.keys(r.suggestions)));
       setOpen(true);
@@ -402,7 +407,7 @@ const EMPTY: HubSettings = {
   vision_provider: "", vision_model: "", vision_api_key: "", vision_base_url: "",
   ivyea_agent_url: "http://127.0.0.1:8765", ivyea_agent_token: "", ivyea_agent_auto_start: true,
   ivyea_agent_provider: "", ivyea_agent_model: "", ivyea_agent_api_key: "", ivyea_agent_base_url: "",
-  image_model: "", image_api_key: "", image_base_url: "",
+  image_source: "agent", image_model: "", image_api_key: "", image_base_url: "",
   sorftime_key: "", sif_key: "", sellersprite_key: "", source_canary_enabled: false,
   brain_root: "",
   alert_webhook: "", alert_app_id: "", alert_app_secret: "", alert_chat_id: "",
@@ -539,9 +544,9 @@ function NotifySection({
           onChange={(v) => set("ai_budget_monthly_usd", Number(v) || 0)} placeholder="0" />
         {budget?.enabled && (
           <div className="ms" style={{ marginTop: 6 }}>
-            {budget.month} 已用 <b>${budget.spend_usd.toFixed(2)}</b> / ${budget.limit_usd.toFixed(2)}
-            （{Math.round(budget.ratio * 100)}%）
-            {budget.exceeded && <span style={{ color: "var(--red)" }}> · 已超</span>}
+            {budget.month} {budget.known ? <>已用 <b>${budget.spend_usd.toFixed(2)}</b> / ${budget.limit_usd.toFixed(2)}
+              （{Math.round(budget.ratio * 100)}%）{budget.exceeded && <span style={{ color: "var(--red)" }}> · 已超</span>}</>
+              : <>用量未取得 · 预算 ${budget.limit_usd.toFixed(2)}</>}
           </div>
         )}
       </Field>
@@ -715,7 +720,7 @@ function McpSection() {
   );
 }
 
-function AppearanceSection() {
+export function AppearanceSection() {
   // 用 router 的 hash 而不是 window.location.hash + hashchange：应用内 navigate 走的是
   // history.pushState，**pushState 不派发 hashchange**，只听那个事件在站内点根本不响。
   const { hash } = useLocation();
@@ -805,7 +810,7 @@ function AppearanceSection() {
               {ZOOM_OPTIONS.map((o) => {
                 const active = Math.abs(zoom - o.value) < 1e-6;
                 return (
-                  <button key={o.id} type="button" className="hs-test-btn" onClick={() => onZoom(o.value)}
+                  <button key={o.id} type="button" className="hs-test-btn" aria-pressed={active} onClick={() => onZoom(o.value)}
                     style={active ? { borderColor: "var(--acc)", color: "var(--acc)" } : undefined}>
                     {o.label}
                   </button>
@@ -821,7 +826,7 @@ function AppearanceSection() {
               {WEIGHT_OPTIONS.map((o) => {
                 const active = weight === o.value;
                 return (
-                  <button key={o.id} type="button" className="hs-test-btn" onClick={() => onWeight(o.value)}
+                  <button key={o.id} type="button" className="hs-test-btn" aria-pressed={active} onClick={() => onWeight(o.value)}
                     style={active ? { borderColor: "var(--acc)", color: "var(--acc)" } : undefined}>
                     {o.label}
                   </button>
@@ -838,7 +843,7 @@ function AppearanceSection() {
             <div className="hs-test-row" style={{ marginTop: 8, gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               <BrandLogo className="hs-logo-preview" />
               {LOGO_OPTIONS.map((o) => (
-                <button key={o.id} type="button" className="hs-test-btn" onClick={() => onLogo(o.id)}
+                <button key={o.id} type="button" className="hs-test-btn" aria-pressed={logo === o.id} onClick={() => onLogo(o.id)}
                   style={logo === o.id ? { borderColor: "var(--acc)", color: "var(--acc)" } : undefined}>
                   {o.label}
                 </button>
@@ -1011,17 +1016,17 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
         </Fold>
 
         <Fold id="image" title="生图模型" defaultOpen={at("image")}
-          summary={vals.image_api_key && vals.image_base_url ? (vals.image_model || "已配置") : "还没配：作图、Listing 出图、图片翻译要用"}>
+          summary={vals.image_source==="agent" ? "跟随全局智能体" : "独立图片 API · "+(vals.image_model||"默认模型")}>
         <Section
-          title="生图模型"
-          desc={<>任务台作图、Listing 出图、图片翻译共用这一套。任何兼容 OpenAI <code>/images/generations</code> 的平台都行，
-            同步返回图片或返回任务号都支持。</>}
-          keys={["image_base_url", "image_api_key", "image_model"]}
+          title="作图来源"
+          desc="Listing、Bot、任务台和图片翻译共用。保存后生效，切换来源会保留已有的接口配置。"
+          keys={vals.image_source==="api"?["image_source", "image_base_url", "image_api_key", "image_model"]:["image_source"]}
           vals={vals} onSave={save}
-          actions={<TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试接口（先保存）" />}
+          actions={vals.image_source==="api"&&<TestButton settingKey="image_base_url" value={vals.image_base_url} label="测试接口（先保存）" />}
         >
-          <div className="hs-row2">
-            <Field label="接口地址" hint="到 /v1 为止。">
+          <ImageChoices value={vals.image_source} onChange={v=>set("image_source",v)}/>
+          {vals.image_source==="api"&&<div className="hs-row2">
+            <Field label="接口地址" hint="兼容 /images/generations 的接口，填到 /v1。">
               <TxtInput value={vals.image_base_url} onChange={v => set("image_base_url", v)} placeholder="https://api.example.com/v1" />
             </Field>
             <Field label="API Key">
@@ -1037,7 +1042,7 @@ export default function HubSettings({ focusSection = "" }: { focusSection?: stri
                                  "flux-kontext-pro", "seedream-4.0", "Tongyi-MAI/Z-Image-Turbo"]}
               />
             </Field>
-          </div>
+          </div>}
         </Section>
         </Fold>
 

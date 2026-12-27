@@ -284,6 +284,7 @@ READ_DATASETS: Dict[str, Dict[str, Any]] = {
         "label": "SP 活动小时数据", "group": "广告", "route": "/pb/openapi/newad/spCampaignHourData",
         "method": "POST",
         "params": [
+            {"name": "sid", "required": True, "type": "int", "label": "店铺SID（路由）"},
             {"name": "report_date", "required": True, "type": "date", "default": "0d", "label": "报表日期(近60天)"},
             {"name": "campaign_id", "required": True, "type": "int", "label": "广告活动ID"},
         ],
@@ -338,7 +339,12 @@ def _coerce(spec_params: List[Dict[str, Any]], given: Dict[str, Any]) -> Dict[st
             except (TypeError, ValueError):
                 raise ValueError(f"参数 {name} 需为整数")
         elif typ in ("sids", "ints"):
-            if isinstance(val, str):
+            if typ == "sids":
+                from app.services.bi.ownership import parse_sids
+                val = parse_sids(val)
+                if not val or any(sid < 1 for sid in val):
+                    raise ValueError("请核对 API 店铺范围")
+            elif isinstance(val, str):
                 val = [int(x) for x in val.replace("，", ",").split(",") if x.strip().isdigit()]
             elif isinstance(val, list):
                 val = [int(x) for x in val]
@@ -371,7 +377,38 @@ def invalidate(dataset: str) -> int:
         return 0
 
 
-def _cache_get(dataset: str, ph: str, ttl: int) -> Optional[Dict[str, Any]]:
+_AD_DATASETS = frozenset(k for k in READ_DATASETS if k.startswith("sp_"))
+_REPORT_DATASETS = _AD_DATASETS | {"asin_profit", "product_performance", "fba_stock"}
+
+
+def _cache_scope(dataset=""):
+    # 保持既有参数哈希契约，载荷另绑当前启用的账号、号段和凭据版本。
+    from app.services.bi import ownership
+    scopes = ownership.identities()
+    if not scopes or scopes == {0: "offline"}:
+        return ""
+    if dataset in _REPORT_DATASETS:
+        roster = latest_cached("sellers") or {}
+        fields = ("sid", "erp_account", "seller_id", "seller_account_id", "country", "marketplace_id", "name")
+        stores = sorted(tuple(str(r.get(k) or "") for k in fields)
+                        for r in roster.get("rows") or [] if isinstance(r, dict))
+        return ownership.digest(["account-envelopes-v2", scopes, stores])
+    return ownership.digest(scopes)
+
+
+def _cached_payload(text, scope, page_anchor=""):
+    if not scope:
+        return None
+    value = json.loads(text)
+    if not isinstance(value, dict) or value.get("scope") != scope:
+        return None
+    # 不使用其他同步轮次的旧后续页，即使请求参数和上报行数完全相同。
+    if page_anchor and value.get("page_anchor") != page_anchor:
+        return None
+    return value.get("payload")
+
+
+def _cache_get(dataset: str, ph: str, ttl: int, scope: str, page_anchor="") -> Optional[Dict[str, Any]]:
     try:
         conn = _gw.connect()
         try:
@@ -393,16 +430,31 @@ def _cache_get(dataset: str, ph: str, ttl: int) -> Optional[Dict[str, Any]]:
     if age > ttl:
         return None
     try:
-        return {"payload": json.loads(payload_json), "synced_at": synced_at}
+        payload = _cached_payload(payload_json, scope, page_anchor)
+        if payload is not None:
+            return {"payload": payload, "synced_at": synced_at}
+        return None
     except Exception:
         return None
 
 
-def _cache_put(dataset: str, ph: str, params: Dict[str, Any], payload: Any) -> str:
+def _cache_put(dataset: str, ph: str, params: Dict[str, Any], payload: Any, *, partial_rows=None):
+    """返回取数时间和可选缓存警告。对比和替换在同一写事务内。"""
     ts = datetime.now(timezone.utc).isoformat()
     try:
         conn = _gw.connect()
         try:
+            if partial_rows is not None:
+                from app.services.report_currency import improves_partial_page
+                conn.execute("BEGIN IMMEDIATE")
+                previous = conn.execute(
+                    "SELECT payload_json FROM lingxing_cache WHERE dataset=? AND params_hash=?",
+                    (dataset, ph)).fetchone()
+                if previous:
+                    before = _cached_payload(previous[0], payload["scope"])
+                    if before is not None and not improves_partial_page(
+                            dataset, _report_rows(dataset, before), partial_rows):
+                        return ts, "字段缺失或异常，已保留原始缓存"
             conn.execute(
                 "INSERT OR REPLACE INTO lingxing_cache "
                 "(dataset, params_hash, params_json, payload_json, synced_at) VALUES (?,?,?,?,?)",
@@ -412,8 +464,9 @@ def _cache_put(dataset: str, ph: str, params: Dict[str, Any], payload: Any) -> s
         finally:
             conn.close()
     except Exception:
-        logger.debug("_gw.connect 失败（旁路，已忽略）", exc_info=True)
-    return ts
+        logger.warning("领星缓存未确认写入，须核对存储状态")
+        return ts, "缓存未确认写入，请核对存储状态"
+    return ts, ""
 
 
 def _extract_rows(payload: Any) -> Any:
@@ -431,7 +484,62 @@ def _extract_rows(payload: Any) -> Any:
     return payload
 
 
-def latest_cached(dataset: str, match: Optional[Any] = None) -> Optional[Dict[str, Any]]:
+def _reported_total(payload, dataset=""):
+    # seller/lists 不接受分页。仅单账号成功直列中的占位零不提供总数证据。
+    # 保留原始信封，不能用此规则改写分页报表、部分回包或多账号合并结果。
+    if (dataset == "sellers" and isinstance(payload, dict)
+            and str(payload.get("code")) == "0" and payload.get("success", True) is True
+            and type(payload.get("total")) is int and payload["total"] == 0
+            and not any(payload.get(k) for k in ("error", "errors", "partial", "stale", "_account_errors"))
+            and not payload.keys() & {"totalCount", "total_count", "page", "pageSize", "page_size",
+                                      "page_no", "offset", "length", "limit", "has_more", "hasMore", "next", "cursor"}
+            and isinstance(payload.get("data"), list) and payload["data"]):
+        from app.services.store_accounts import SID_SPAN, is_multi
+        ids = [str(row.get("sid")) for row in payload["data"] if isinstance(row, dict) and "erp_account" not in row]
+        if (len(set(ids)) == len(payload["data"]) and not is_multi()
+                and all(s.isascii() and s.isdigit() and len(s) <= 8 and not s.startswith("0")
+                        and 0 < int(s) < SID_SPAN for s in ids)):
+            return None
+    if not isinstance(payload, dict):
+        return None
+    data = payload.get("data")
+    for obj in (data, payload):
+        if isinstance(obj, dict):
+            for k in ("total", "totalCount", "total_count"):
+                if str(obj.get(k)).isdigit():
+                    return int(obj[k])
+    return None
+
+
+def _report_rows(dataset, payload):
+    """缓存保留原始响应。每次读取时重新核对明确的报表币种，不把请求参数当返回值。"""
+    rows = _extract_rows(payload)
+    if dataset.startswith("promo_"):
+        from app.services.report_currency import promotion_shape
+        promotion_shape(payload)
+    if dataset not in _REPORT_DATASETS or not isinstance(rows, list):
+        return rows
+    from app.services.report_currency import declared
+    headers = (payload, payload.get("data")) if isinstance(payload, dict) else ()
+    if len(headers) > 1 and isinstance(headers[1], dict) and any(
+            headers[1].get(k) for k in ("stale", "partial", "errors", "_account_errors")):
+        raise ValueError("报表数据不完整，已保留原缓存")
+    codes = {declared(h) for h in headers if isinstance(h, dict)} - {""}
+    if len(codes) > 1:
+        raise ValueError("报表币种声明冲突，已保留原缓存")
+    code = next(iter(codes), "")
+    checked = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("报表行格式异常，已保留原缓存")
+        own = declared(row)
+        if own and code and code != own:
+            raise ValueError("报表与行币种冲突，已保留原缓存")
+        checked.append({**row, "currency": code} if code and not own else row)
+    return checked
+
+
+def latest_cached(dataset: str, match: Optional[Any] = None, *, page_anchor="") -> Optional[Dict[str, Any]]:
     """这个数据集**最近一次**成功拉到的缓存，不看 TTL。
 
     给「连不上领星时也要有东西看」用：凭证失效期间，利润 / 库存页显示最后一次的
@@ -454,21 +562,140 @@ def latest_cached(dataset: str, match: Optional[Any] = None) -> Optional[Dict[st
     except Exception:
         logger.debug("latest_cached(%s) 读缓存失败", dataset, exc_info=True)
         return None
+    scope = _cache_scope(dataset)
     for params_json, payload_json, synced_at in rows:
         try:
             params = json.loads(params_json or "{}")
             if match is not None and not match(params):
                 continue
-            payload = json.loads(payload_json)
+            payload = _cached_payload(payload_json, scope, page_anchor)
+            if payload is None:
+                continue
+            _check_store_rows(dataset, params, payload)
+            verified = _report_rows(dataset, payload)
         except Exception:
             continue
-        return {"rows": _extract_rows(payload), "synced_at": synced_at, "params": params}
+        if scope != _cache_scope(dataset):
+            return None
+        return {**_field_quality(dataset, verified), "total": _reported_total(payload, dataset), "rows": verified, "synced_at": synced_at, "params": params}
     return None
+
+
+def _check_store_fields(fields, sid, meta):
+    from app.services.bi import ownership
+    actual = ownership.site(fields)
+    if actual and actual != ownership.site(meta):
+        raise ValueError("报表站点归属不符，已保留原缓存")
+    if "sid" in fields and str(fields["sid"]) != sid:
+        raise ValueError("报表明细店铺归属冲突，已保留原缓存")
+    if "erp_account" in fields and fields["erp_account"] != (meta.get("erp_account") or "main"):
+        raise ValueError("报表账号归属不符，已保留原缓存")
+    if any(k in fields and str(fields[k]) != str(meta.get(k)) for k in ("seller_id", "seller_account_id")):
+        raise ValueError("报表卖家归属不符，已保留原缓存")
+
+
+def _check_store_rows(dataset, params, payload):
+    """全店和显式选店采用相同的核对口径，不把省略 sids 当成免检。"""
+    if dataset not in _REPORT_DATASETS:
+        return
+    from app.services.report_currency import validated_total
+    nested = payload.get("data") if isinstance(payload, dict) else None
+    # fbaList 的成功响应有两层 total。外层零仅在内层声明总数且页长相符时是占位。
+    # 直接校验原数据的副本，不改变已留存的供应商信封。
+    if (dataset == "fba_stock" and isinstance(nested, dict) and str(payload.get("code")) == "0"
+            and payload.get("success", True) is True and type(payload.get("total")) is int
+            and payload["total"] == 0 and type(nested.get("total")) is int and nested["total"] > 0
+            and isinstance(nested.get("list"), list) and not nested.keys() & {"items", "rows", "records"}
+            and not any(h.get(k) for h in (nested, payload)
+                        for k in ("partial", "stale", "error", "errors", "_account_errors"))):
+        validated_total({k: v for k, v in payload.items() if k != "total"})
+        offset, length = params.get("offset", 0), params.get("length", 50)
+        expected = min(length, max(0, nested["total"] - offset))
+        if offset < 0 or length <= 0 or len(nested["list"]) != expected:
+            raise ValueError("库存分页与报表总数不符，已保留原缓存")
+    else:
+        validated_total(payload)
+    if dataset in _AD_DATASETS:
+        sid = str(params.get("sid") or "")
+        roster = latest_cached("sellers") or {}
+        members = roster.get("rows") or []
+        matches = [r for r in members if isinstance(r, dict) and str(r.get("sid")) == sid]
+        if not sid or (roster and (len(matches) != 1 or roster.get("total") not in (None, len(members)))):
+            raise ValueError("广告店铺未能唯一匹配授权清单")
+        rows = _extract_rows(payload)
+        if not isinstance(rows, list):
+            raise ValueError("广告报表格式异常，已保留原缓存")
+        headers = [payload, payload.get("data")] if isinstance(payload, dict) else []
+        for item in [*headers, *rows]:
+            if isinstance(item, dict):
+                _check_store_fields(item, sid, matches[0] if matches else {})
+                for k in ("report_date", "campaign_id"):
+                    if k in params and k in item and str(item[k]) != str(params[k]):
+                        raise ValueError("广告报表日期或活动冲突，已保留原缓存")
+        return
+    selected = params.get("sids") or str(params.get("sid") or "").split(",")
+    allowed = {str(item).strip() for item in selected if item}
+    if dataset in ("fba_stock", "asin_profit"):
+        rows = _extract_rows(payload)
+        if not isinstance(rows, list):
+            raise ValueError("店铺报表格式异常，已保留原缓存")
+        roster = latest_cached("sellers")
+        members = (roster or {}).get("rows") or []
+        stores = {str(r["sid"]): r for r in members if isinstance(r, dict) and "sid" in r}
+        if roster and (len(stores) != len(members) or roster.get("total") not in (None, len(stores))):
+            raise ValueError("授权清单不完整或店铺编号重复，已保留原缓存")
+        if dataset == "asin_profit" and "sids" not in params:
+            if not roster:
+                raise ValueError("请先核对全部已授权店铺，已保留原缓存")
+            allowed = set(stores)
+        if roster and not allowed.issubset(stores):
+            raise ValueError("部分店铺不在授权范围，已保留原缓存")
+        headers = [payload, payload.get("data")] if isinstance(payload, dict) else []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("报表店铺归属缺失，已保留原缓存")
+            sid = str(row.get("sid") or "")
+            if dataset == "asin_profit" and not sid and row.get("storeName"):
+                matches = [s for s, meta in stores.items() if meta.get("name") == row["storeName"]]
+                if len(matches) == 1:
+                    sid = matches[0]
+            if sid not in allowed:
+                raise ValueError("报表店铺归属缺失或冲突，已保留原缓存")
+            meta = stores.get(sid, {})
+            for header in headers:
+                if isinstance(header, dict):
+                    _check_store_fields(header, sid, meta)
+            work = [row]
+            while work:
+                nested = work.pop()
+                if isinstance(nested, dict):
+                    _check_store_fields(nested, sid, meta)
+                    work.extend(v for v in nested.values() if isinstance(v, (list, dict)))
+                elif isinstance(nested, list):
+                    work.extend(nested)
+    stack = [payload]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, dict):
+            if "sid" in current and str(current["sid"]).strip() not in allowed:
+                raise ValueError("报表店铺归属冲突，已保留原缓存")
+            stack.extend(v for v in current.values() if isinstance(v, (dict, list)))
+        elif isinstance(current, list):
+            stack.extend(current)
+
+
+def _field_quality(dataset, rows):
+    if dataset in _REPORT_DATASETS and isinstance(rows, list):
+        from app.services.report_currency import cache_gaps
+        gaps = cache_gaps(dataset, rows)
+        if gaps:
+            return {"metric_quality": "partial", "missing_or_invalid": gaps}
+    return {}
 
 
 async def fetch_dataset(dataset: str, params: Optional[Dict[str, Any]] = None, *,
                         force: bool = False, ttl: Optional[int] = None,
-                        caller: str = "panel") -> Dict[str, Any]:
+                        caller: str = "panel", page_anchor: str = "") -> Dict[str, Any]:
     """Resolve params → serve fresh cache or call the gateway → cache → return.
 
     Returns ``{dataset, rows, count, synced_at, cached, params}``.
@@ -476,22 +703,57 @@ async def fetch_dataset(dataset: str, params: Optional[Dict[str, Any]] = None, *
     spec = READ_DATASETS.get(dataset)
     if not spec:
         raise ValueError(f"未知数据集: {dataset}")
-    resolved = _coerce(spec.get("params", []), params or {})
+    given = params or {}
+    if dataset == "asin_profit" and given.get("sid") not in (None, ""):
+        if given.get("sids") not in (None, ""):
+            raise ValueError("请仅用 sids 指定利润报表店铺范围")
+        given = {**given, "sids": given["sid"]}
+    resolved = _coerce(spec.get("params", []), given)
+    if dataset in ("fba_stock", "product_performance"):
+        from app.services.bi.ownership import parse_sids
+        ids = parse_sids(resolved["sid"])
+        if not ids or any(i < 1 for i in ids) or (dataset == "product_performance" and len(ids) != 1):
+            raise ValueError("请核对店铺编号")
+    if dataset == "asin_profit" and "sids" not in resolved and latest_cached("sellers") is None:
+        # 首次从数据面板查全店时先取得列表，不将请求本身当作授权依据。
+        roster = await fetch_dataset("sellers", force=True, caller=caller)
+        if roster.get("partial") or not isinstance(roster.get("rows"), list):
+            raise ValueError("未能核对当前账号的全部店铺")
+    scope = _cache_scope(dataset)
     ph = _params_hash(dataset, resolved)
     ttl = _DEFAULT_TTL_S if ttl is None else ttl
 
     if not force:
-        hit = _cache_get(dataset, ph, ttl)
+        hit = _cache_get(dataset, ph, ttl, scope, page_anchor)
         if hit is not None:
-            rows = _extract_rows(hit["payload"])
-            return {"dataset": dataset, "rows": rows,
+            _check_store_rows(dataset, resolved, hit["payload"])
+            rows = _report_rows(dataset, hit["payload"])
+            if scope != _cache_scope(dataset):
+                raise _gw.LingXingError("领星授权账号已变化，未使用该次缓存")
+            return {**_field_quality(dataset, rows), "dataset": dataset, "rows": rows,
                     "count": len(rows) if isinstance(rows, list) else None,
-                    "synced_at": hit["synced_at"], "cached": True, "params": resolved}
+                    "total": _reported_total(hit["payload"], dataset), "synced_at": hit["synced_at"], "cached": True, "params": resolved}
 
     payload = await _gw.call_openapi_read(spec["route"], resolved,
                                           method=spec["method"], caller=caller)
-    synced_at = _cache_put(dataset, ph, resolved, payload)
-    rows = _extract_rows(payload)
-    return {"dataset": dataset, "rows": rows,
+    if scope != _cache_scope(dataset):
+        raise _gw.LingXingError("领星授权账号已变化，未使用该次响应")
+    _check_store_rows(dataset, resolved, payload)
+    rows = _report_rows(dataset, payload)
+    if scope != _cache_scope(dataset):
+        raise _gw.LingXingError("领星授权账号已变化，未使用该次响应")
+    errors = (payload.get("_account_errors") or payload.get("errors")) if isinstance(payload, dict) else None
+    if errors or (isinstance(payload, dict) and (payload.get("partial") or payload.get("stale"))):
+        return {"dataset": dataset, "rows": rows, "errors": errors, "partial": True,
+                "cached": False, "params": resolved, "synced_at": "", "total": _reported_total(payload, dataset)}
+    quality = _field_quality(dataset, rows)
+    synced_at, warning = _cache_put(
+        dataset, ph, resolved, {"scope": scope, "payload": payload, "page_anchor": page_anchor},
+        partial_rows=rows if quality else None)
+    if scope != _cache_scope(dataset):
+        raise _gw.LingXingError("领星授权账号已变化，未使用该次响应")
+    if warning:
+        quality["cache_warning"] = warning
+    return {**quality, "dataset": dataset, "rows": rows,
             "count": len(rows) if isinstance(rows, list) else None,
-            "synced_at": synced_at, "cached": False, "params": resolved}
+            "total": _reported_total(payload, dataset), "synced_at": synced_at, "cached": False, "params": resolved}

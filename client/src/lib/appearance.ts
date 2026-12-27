@@ -1,3 +1,4 @@
+import { readPreference } from "./devicePrefs";
 // 外观偏好（字体族 + 全局字号缩放）—— 纯前端显示偏好，存 localStorage，绑设备。
 //
 // 背景：默认主题的 UI 字体是等宽（JetBrains Mono），中文回退到细系统字体 → 又小又细
@@ -76,17 +77,17 @@ const WEIGHT_KEY = "ivyea-ops.ui.weight";
 export const APPEARANCE_EVENT = "ivyea-appearance";
 
 export function getFontId(): string {
-  const id = localStorage.getItem(FONT_KEY) || "theme";
+  const id = readPreference(FONT_KEY) || "theme";
   return FONT_OPTIONS.some((o) => o.id === id) ? id : "theme";
 }
 
 export function getZoom(): number {
-  const v = parseFloat(localStorage.getItem(ZOOM_KEY) || "1");
+  const v = parseFloat(readPreference(ZOOM_KEY) || "1");
   return Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1;
 }
 
 export function getWeight(): number {
-  const v = parseInt(localStorage.getItem(WEIGHT_KEY) || "400", 10);
+  const v = parseInt(readPreference(WEIGHT_KEY) || "400", 10);
   return WEIGHT_OPTIONS.some((o) => o.value === v) ? v : 400;
 }
 
@@ -125,7 +126,7 @@ export function applyWeight(value: number, persist = true): void {
 
 export function getLogoPref(): LogoPref {
   try {
-    return localStorage.getItem(LOGO_KEY) === "brand" ? "brand" : "theme";
+    return readPreference(LOGO_KEY) === "brand" ? "brand" : "theme";
   } catch {
     return "theme";
   }

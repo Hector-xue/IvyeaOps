@@ -27,6 +27,9 @@ MAX_BOTS = 5
 MAX_ROUNDS = 3
 TURN_CHARS = 1500
 KEEP = 30
+_REVIEW = ("逐项回应题目。引用原始来源和字段，前文意见不可当证据。重要数字须独立复算并列算式、单位和未计项。"
+           "广告前贡献率按（售价−采购−头程−佣金−履约费）÷售价，已合并的费用不重复扣，不能改称毛利率。"
+           "缺证据的卖点不得写成事实，未知项说清缺什么。")
 _tasks: dict[str, asyncio.Task] = {}
 
 
@@ -92,6 +95,7 @@ def turn_prompt(topic: str, me: str, others: list[str], rnd: int, rounds: int, b
     system = (f"你是「{me}」，在和 {'、'.join(others)} 一起讨论一个问题，最后会有主持人收束。"
               "说你自己的判断和依据，别客套、别复述别人；同意就说同意并补充，不同意就直说哪里不同意、为什么。"
               f"每次发言不超过 {TURN_CHARS // 3} 字左右，只写正文。")
+    system += _REVIEW
     if rnd == rounds:
         system += "这是最后一轮：给出你的最终立场。"
     prompt = f"问题：\n{topic}\n\n"
@@ -101,7 +105,8 @@ def turn_prompt(topic: str, me: str, others: list[str], rnd: int, rounds: int, b
 
 
 def summary_prompt(topic: str, before: str) -> tuple[str, str]:
-    system = "你是这场讨论的主持人：收束大家的发言，不加自己的新观点。只输出 JSON。"
+    system = ("你是这场讨论的主持人：收束大家的发言，不加自己的新观点。只输出 JSON。"
+              + _REVIEW + "逐项核对原题，分歧中列明漏答和无法复算的项，关键事实未核清时目标只写核实任务。")
     prompt = f"""问题：
 {topic}
 
@@ -115,11 +120,15 @@ def summary_prompt(topic: str, before: str) -> tuple[str, str]:
 
 def parse_summary(text: str) -> Optional[dict[str, Any]]:
     raw = prompts.loads(text)
-    if not isinstance(raw, dict) or not str(raw.get("conclusion") or "").strip():
+    if not isinstance(raw, dict):
         return None
-    dis = [str(x).strip()[:300] for x in raw.get("disagreements") or [] if str(x).strip()][:8]
-    return {"conclusion": str(raw["conclusion"]).strip()[:2000], "disagreements": dis,
-            "goal": str(raw.get("goal") or "").strip()[:3000]}
+    conclusion, dis, goal = raw.get("conclusion"), raw.get("disagreements"), raw.get("goal")
+    if not isinstance(conclusion, str) or not conclusion.strip() or not isinstance(goal, str):
+        return None
+    if not isinstance(dis, list) or not all(isinstance(item, str) for item in dis):
+        return None
+    return {"conclusion": conclusion.strip()[:2000], "disagreements": [x.strip()[:300] for x in dis if x.strip()][:8],
+            "goal": goal.strip()[:3000]}
 
 
 def minutes(d: dict[str, Any], label_of) -> str:
@@ -176,7 +185,9 @@ async def _run(principal: dict[str, Any], did: str) -> None:
                 system += memory.block(memory.items(principal, b))
                 entry = {"round": rnd, "bot": b, "text": "", "error": "", "at": now()}
                 try:
-                    entry["text"] = (await runner.generate(b, system, prompt))[:TURN_CHARS]
+                    entry["text"] = (await runner.generate(b, system, prompt)).strip()[:TURN_CHARS]
+                    if not entry["text"]:
+                        entry["error"] = "没有返回发言"
                 except Exception as exc:  # noqa: BLE001 —— 一个人没答上：记下来，别人接着说
                     entry["error"] = str(exc)[:300]
                 d["entries"].append(entry)
@@ -185,10 +196,14 @@ async def _run(principal: dict[str, Any], did: str) -> None:
         system, prompt = summary_prompt(d["topic"], transcript(d["entries"], lambda x: names.get(x, x), 14000))
         text = await runner.generate(d["host"], system, prompt)
         d["done_calls"] += 1
-        d["summary"] = parse_summary(text) or {"conclusion": text.strip()[:2000], "disagreements": [], "goal": ""}
-        d["status"] = "done" if any(not e["error"] for e in d["entries"]) else "failed"
-        if d["status"] == "failed":
-            d["error"] = "所有人都没答上来（看每条的原因）"
+        summary = parse_summary(text)
+        d["summary"] = summary or {"conclusion": text.strip()[:2000], "disagreements": [], "goal": ""}
+        if all(e["error"] for e in d["entries"]):
+            d["status"], d["error"] = "failed", "所有人都没答上来（看每条的原因）"
+        elif summary is None:
+            d["status"], d["error"] = "failed", "主持人的结论、分歧或目标格式不完整，暂不能转工作单"
+        else:
+            d["status"] = "done"
     except asyncio.CancelledError:
         d["status"] = "cancelled"
         _save(principal, d)

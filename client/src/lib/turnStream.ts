@@ -24,7 +24,7 @@ import {
   type IvyeaQuestionRequest,
   type IvyeaStreamHandlers,
 } from "../api/ivyeaAgent";
-import { mergeStep, noteStep, stepFromEvent, type ConsoleStep } from "./stepLabels";
+import { finalSteps, mergeStep, noteStep, stepFromEvent, type ConsoleStep } from "./stepLabels";
 
 /** 这一轮命中的技能（检索结果），流里来、活动流里显示。 */
 export type MatchedSkill = { id: string; title: string; domain?: string; score?: number };
@@ -356,7 +356,7 @@ export function createTurnStream(deps: TurnStreamDeps): TurnStream {
       finishFlush();
       if (d?.text) { finalText = String(d.text); deps.patch({ text: finalText }); }
       deps.patch((t) => ({
-        steps: mergeStep(t.steps || [], noteStep("已停止：你中止了这一轮", noteSeq++)),
+        steps: mergeStep((t.steps || []).map(s => s.status === "running" ? { ...s, status: "cancelled" } : s), noteStep("已停止：你中止了这一轮", noteSeq++)),
       }));
       deps.onCancelled?.(d);
     },
@@ -382,6 +382,7 @@ export function createTurnStream(deps: TurnStreamDeps): TurnStream {
       if (d?.usage) turnUsage = d.usage;
       if (d?.context) deps.setCtxUsage(d.context as IvyeaContextUsage);
       if (d?.text) { finalText = String(d.text); deps.patch({ text: finalText }); }
+      deps.patch(t => ({ steps: finalSteps(t.steps || [], d?.messages) }));
       deps.onFinal?.(d);
     },
   };

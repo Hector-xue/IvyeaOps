@@ -178,7 +178,11 @@ class CliRun:
                 if self.stdin_data is not None and proc.stdin is not None:
                     try:
                         proc.stdin.write(self.stdin_data)
-                        await proc.stdin.drain()
+                        try:
+                            await asyncio.wait_for(proc.stdin.drain(), timeout=deadline - time.monotonic())
+                        except asyncio.TimeoutError:
+                            raise AgentError(self.agent_id, f"{self.label} 写入输入超时，已停止，请核对任务记录",
+                                             kind="timeout") from None
                     finally:
                         if not self.keep_stdin:
                             proc.stdin.close()
@@ -186,17 +190,17 @@ class CliRun:
                 while True:
                     left = deadline - time.monotonic()
                     if left <= 0:
-                        raise AgentError(self.agent_id, f"{self.label} 超过 {int(self.timeout)} 秒没干完，已停止",
+                        raise AgentError(self.agent_id, f"{self.label} 超过 {self.timeout:g} 秒没干完，已停止",
                                          kind="timeout")
                     try:
                         raw = await asyncio.wait_for(proc.stdout.readline(), timeout=left)
                     except asyncio.TimeoutError:
-                        raise AgentError(self.agent_id, f"{self.label} 超过 {int(self.timeout)} 秒没干完，已停止",
+                        raise AgentError(self.agent_id, f"{self.label} 超过 {self.timeout:g} 秒没干完，已停止",
                                          kind="timeout") from None
                     if not raw:
                         break
                     yield raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                self.returncode = await asyncio.wait_for(proc.wait(), timeout=max(5.0, deadline - time.monotonic()))
+                self.returncode = await asyncio.wait_for(proc.wait(), timeout=max(0.0, deadline - time.monotonic()))
             except asyncio.TimeoutError:
                 raise AgentError(self.agent_id, f"{self.label} 输出完了但进程不退出，已停止", kind="timeout") from None
             finally:
@@ -229,7 +233,7 @@ def run_sync(agent_id: str, label: str, binary: str, args: list[str], *, allow: 
     except FileNotFoundError as exc:
         raise AgentError(agent_id, f"{label} 没装好：找不到 {binary}", kind="unavailable") from exc
     except subprocess.TimeoutExpired as exc:
-        raise AgentError(agent_id, f"{label} 的命令 {' '.join(args[:3])} 超过 {int(timeout)} 秒没返回",
+        raise AgentError(agent_id, f"{label} 的命令 {' '.join(args[:3])} 超过 {timeout:g} 秒没返回",
                          kind="timeout") from exc
     except OSError as exc:
         raise AgentError(agent_id, f"{label} 启动失败：{exc}", kind="unavailable") from exc

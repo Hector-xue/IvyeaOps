@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import mimetypes
 import os
@@ -10,7 +11,12 @@ from contextlib import asynccontextmanager
 
 # Central logging config lives in app.core.obs: level + format + 落盘 + request_id。
 # 级别用 IVYEA_OPS_LOG_LEVEL 覆盖，落盘用 IVYEA_OPS_LOG_FILE=0 关掉。
+from app.core import writer
+from app.core.config import settings
 from app.core.obs import configure_logging  # noqa: E402
+
+if __name__ == "__main__":
+    writer.reserve(settings.data_dir)
 
 configure_logging()
 
@@ -21,7 +27,6 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core import obs
-from app.core.config import settings
 from app.core.errors import ContractError, ServiceError
 from app.core.security import require_admin, require_module
 from app.core.skill_paths import (
@@ -80,7 +85,15 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    with writer.serving(settings.data_dir):
+        async with _startup(app):
+            yield
+
+
+@asynccontextmanager
+async def _startup(app: FastAPI):
+    from app.services import report_history
+    report_history.protect_existing(settings.data_dir)
 
     # 测试里把后台任务关掉。它们（探活各 agent 二进制、起终端采集、拉起几个
     # 调度循环）跟被测逻辑无关，却占掉每个测试 setup 的大半时间 —— app/tests 有
@@ -88,6 +101,7 @@ async def lifespan(app: FastAPI):
     # "no such table"。
     skip_bg = os.environ.get("IVYEA_OPS_SKIP_STARTUP_TASKS", "").lower() in {"1", "true", "yes"}
 
+    # 在首次模型配置写盘前初始化统一审计库，已经迁移过的安装也会建表。
     from app.core import settings_migrate
     settings_migrate.run()
 
@@ -171,6 +185,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("bot jobs register skipped: %s", e)
 
+    _bot_watchers = []
     # Bot 工作单：上次没跑完的卡放回待执行；后台任务开着时接着跑（测试里不起，免得去调真的智能体）。
     try:
         from app.services.bots import scheduler as _bot_scheduler
@@ -182,9 +197,9 @@ async def lifespan(app: FastAPI):
         if not skip_bg:
             from app.services.bots import resume as _bot_resume_mod, state as _bot_state, triggers as _bot_triggers
             _bot_triggers.start()
-            _bot_state.spawn(_bot_resume_mod.loop())  # 撞额度在等重置的卡：到点自动接着做
+            _bot_watchers.append(_bot_state.spawn(_bot_resume_mod.loop()))  # 撞额度在等重置的卡：到点自动接着做
             from app.services.bots import ci as _bot_ci
-            _bot_state.spawn(_bot_ci.loop())          # Bot 开的 PR：盯检查，没过把日志带回卡片
+            _bot_watchers.append(_bot_state.spawn(_bot_ci.loop()))          # Bot 开的 PR：盯检查，没过把日志带回卡片
     except Exception as e:
         logger.warning("bot mission recovery skipped: %s", e)
 
@@ -264,14 +279,6 @@ async def lifespan(app: FastAPI):
         logger.info("users DB ready")
     except Exception as e:
         logger.warning("users DB init skipped: %s", e)
-
-    # 统一审计流水（谁在哪个板块做了什么）。
-    try:
-        from app.core import audit
-        audit.init_db()
-        logger.info("audit log DB ready")
-    except Exception as e:
-        logger.warning("audit log DB init skipped: %s", e)
 
     # 对外 MCP 的令牌表。
     try:
@@ -506,36 +513,38 @@ async def lifespan(app: FastAPI):
     # 定时任务调度器：每 30s 看一眼有没有到点的任务。
     try:
         from app.services.schedules import scheduler_loop as _sched_loop
-        _scheduler_task = asyncio.create_task(_sched_loop(), name="agent-scheduler")
+        _scheduler_task = None if skip_bg else asyncio.create_task(_sched_loop(), name="agent-scheduler")
     except Exception as e:
         _scheduler_task = None
         logger.warning("agent scheduler skipped: %s", e)
 
-    yield
-    # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
-    # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
-    for _task in (_web_refresh_task, _digital_task, _ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
-                  _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
-        if _task is not None:
-            _task.cancel()
-    for _task in (_web_refresh_task, _watchdog_task, _market_task, _archive_task):
-        if _task is None:
-            continue
+    try:
+        yield
+    finally:
+        # skip_bg 时这些任务压根没起，值是 None —— 统一按"有才取消/等待"处理，
+        # 免得关停路径上冒 AttributeError（那会让每个测试的 teardown 都吐一堆噪音）。
+        for _task in (*_bot_watchers, _web_refresh_task, _digital_task, _ad_task, _commerce_task, _warm_task, _scheduler_task, _watchdog_task, _market_task, _cockpit_task,
+                      _archive_task, _lingxing_auto_task, _bi_task, _mail_task, _automation_task, _health_task, _quota_task, _accounts_task, _resume_task, _hooks_task):
+            if _task is not None:
+                _task.cancel()
+        for _task in (*_bot_watchers, _web_refresh_task, _watchdog_task, _market_task, _archive_task):
+            if _task is None:
+                continue
+            try:
+                await _task
+            except (asyncio.CancelledError, Exception):
+                logger.debug("_task 失败（旁路，已忽略）", exc_info=True)
         try:
-            await _task
-        except (asyncio.CancelledError, Exception):
-            logger.debug("_task 失败（旁路，已忽略）", exc_info=True)
-    try:
-        from app.services import terminal_service
-        await terminal_service.shutdown_live_sessions()
-    except Exception as e:
-        logger.warning("live terminal shutdown error: %s", e)
-    try:
-        from app.services.pty_manager import manager as _pty_mgr
-        await _pty_mgr.shutdown()
-    except Exception as e:
-        logger.warning("pty manager shutdown error: %s", e)
-    logger.info("stopped")
+            from app.services import terminal_service
+            await terminal_service.shutdown_live_sessions()
+        except Exception as e:
+            logger.warning("live terminal shutdown error: %s", e)
+        try:
+            from app.services.pty_manager import manager as _pty_mgr
+            await _pty_mgr.shutdown()
+        except Exception as e:
+            logger.warning("pty manager shutdown error: %s", e)
+        logger.info("stopped")
 
 
 # 组装根：把共享层（共享层接入点 / 外部智能体说明 / 知识库检索）装进 agent_backends 的端口。
@@ -579,13 +588,35 @@ async def _user_context(request: Request, call_next):
     HTTP-only for non-admin users). Best-effort: never raises — real auth
     enforcement stays in the require_user/require_admin dependencies."""
     token = request.cookies.get(settings.session_cookie_name)
+    context = ""
     if token:
         try:
-            from app.core.security import _resolve_session_principal, current_user
-            current_user.set(_resolve_session_principal(token))
+            from app.core.security import _resolve_session_principal, current_session, current_user, session_digest
+            user = _resolve_session_principal(token)
+            current_user.set(user)
+            current_session.set(session_digest(token))
+            # 不把 Cookie 或身份字段交给脚本。该标记只负责发现换号，绝不授予任何权限。
+            scope = (token, user["role"], sorted(user.get("permissions") or []))
+            context = hashlib.sha256(repr(scope).encode()).hexdigest()
         except Exception:
             logger.debug("current_user.set 失败（旁路，已忽略）", exc_info=True)
-    return await call_next(request)
+    expected = request.headers.get("X-Ops-Context")
+    # 同源浏览器窗口共享 Cookie。未升级的旧页面不会发送绑定标记，不能让
+    # 它在换号后用新身份读写报告。非浏览器脚本保留独立 Cookie 会话兼容。
+    # 这只是客户端兼容保护，身份与权限仍由服务端的会话依赖核实。
+    report = request.url.path.startswith(("/api/market/", "/api/playbook/", "/api/insight/jobs", "/api/deep-analysis/"))
+    agent = request.headers.get("user-agent", "")
+    browser = "sec-fetch-mode" in request.headers or "Mozilla/" in agent or "IvyeaOpsAndroid" in agent
+    if (expected and expected != context) or (report and token and (not context or (browser and not expected))):
+        return JSONResponse(status_code=409, content={"detail": "登录状态已变化，请刷新页面"},
+                            headers={"X-Ops-Context-Changed": "1", "Cache-Control": "no-store"})
+    response = await call_next(request)
+    if report:
+        response.headers["Cache-Control"] = "private, no-store"
+    if request.url.path == "/api/auth/me" and context and response.status_code == 200:
+        response.headers["X-Ops-Context"] = context
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.middleware("http")
@@ -938,4 +969,9 @@ if __name__ == "__main__":
     # uvicorn invocation; host/port come from .env via settings (single source).
     import uvicorn
 
-    uvicorn.run(app, host=settings.host, port=settings.port)
+    config = uvicorn.Config(app, host=settings.host, port=settings.port)
+    with config.bind_socket() as listener:
+        server = uvicorn.Server(config)
+        server.run(sockets=[listener])
+        if not server.started:
+            raise SystemExit(3)

@@ -27,11 +27,11 @@ FIELDS: dict[str, tuple[str, str]] = {
     "state": ("状态", "text"), "cron": ("时间", "text"),
     "fulfillable": ("可售", "int"), "inbound": ("在途", "int"), "days_of_supply": ("可售天数", "int"),
     "cover_days": ("可售天数", "int"), "daily_sales": ("日均", "num"), "restock": ("建议补货", "int"),
-    "amount": ("销售额", "money"), "sales": ("销售额", "money"), "order_items": ("订单", "int"), "orders": ("订单", "int"),
+    "amount": ("销售额", "money"), "sales": ("销售额", "money"), "order_items": ("订单项", "int"), "orders": ("订单", "int"),
     "volume": ("销量", "int"), "sessions_total": ("访客", "int"), "cvr": ("转化率", "pct"),
     "spend": ("广告花费", "money"), "ads_cost": ("广告花费", "money"), "acos": ("ACOS", "pct"), "tacos": ("TACoS", "pct"),
     "predict_gross_profit": ("毛利", "money"), "profit": ("毛利", "money"), "margin": ("毛利率", "pct"),
-    "amount_delta": ("环比", "pct"), "refund_rate": ("退款率", "pct"), "impressions": ("曝光", "int"), "clicks": ("点击", "int"),
+    "amount_delta": ("销售额增量", "money"), "refund_rate": ("退款率", "pct"), "impressions": ("曝光", "int"), "clicks": ("点击", "int"),
     "ctr": ("点击率", "pct"), "cpc": ("CPC", "money"), "daily_budget": ("日预算", "money"),
     "price": ("价格", "money"), "bsr": ("排名", "int"), "rating": ("评分", "num"), "review_count": ("评论数", "int"),
     "est_sales": ("月销", "int"), "monthly_search": ("月搜索", "int"),
@@ -101,8 +101,6 @@ def _score(rows: list[dict], cols: list[dict]) -> float:
 def _cell(v: Any, fmt: str) -> Any:
     if isinstance(v, str):
         v = v[:10] if fmt == "day" else v[:160]
-    if isinstance(v, float):
-        v = round(v, 6)
     return v
 
 
@@ -122,13 +120,34 @@ def build(name: str, title: str, board: str, page: str, value: Any) -> Optional[
     if best is None:
         return None
     _, rows, cols = best
-    currency = {str(r["currency"]) for r in rows[:500] if r.get("currency")}
+    if name == "bi_margin_diagnosis":
+        # 诊断按百分数输出，卡片的 pct 约定为比率。
+        for row in rows:
+            if row.get("margin") is not None:
+                row["margin"] /= 100
+    currency = {str(r["currency"]) for r in rows if r.get("currency")}
+    if isinstance(value, dict) and value.get("currency"):
+        currency.add(str(value["currency"]))
+    if isinstance(value, dict) and (value.get("quality", "complete") != "complete"
+                                   or value.get("metric_quality", "complete") != "complete"):
+        title += " · 数据未齐"
+    monetary = [c["key"] for c in cols if c["fmt"] == "money"]
+    header = value.get("currency") if isinstance(value, dict) else ""
+    unknown = any(not row.get("currency", header) and any(row.get(k) is not None for k in monetary)
+                  for row in rows)
+    uncertain = unknown and (bool(currency) or board in ("store_insights", "bi"))
+    if uncertain:
+        for row in rows:
+            if any(row.get(k) is not None for k in monetary):
+                row["currency"] = row.get("currency", header) or "待核实"
+        title += " · 含未核实币种"
     keys = {c["key"] for c in cols}
     chart: Optional[dict[str, Any]] = None
     day = next((c["key"] for c in cols if c["fmt"] == "day"), "")
     metrics = [m for m in METRICS if m in keys
                and sum(isinstance(r.get(m), (int, float)) for r in rows) >= 2
-               and any(r.get(m) for r in rows)]
+               and any(r.get(m) for r in rows)
+               and (FIELDS[m][1] != "money" or (len(currency) <= 1 and not uncertain))]
     shown = rows[:MAX_ROWS]
     if day and metrics and 3 <= len({r.get(day) for r in rows}) == len(rows) <= 400:
         # 日期不重复才是一条时间序列；同一天多行（多店铺）画成一条线会来回跳
@@ -142,12 +161,12 @@ def build(name: str, title: str, board: str, page: str, value: Any) -> Optional[
         usable = [m for m in metrics if FIELDS[m][1] != "money" or len(currency) <= 1]
         if label and usable:
             chart = {"type": "bar", "x": label, "y": usable[:5]}
-    need = [c["key"] for c in cols] + (["currency"] if currency else [])
+    need = [c["key"] for c in cols] + (["currency"] if currency or uncertain else [])
     return {
         "kind": "table", "name": name, "title": title, "page": page,
         "columns": cols,
         "rows": [{k: _cell(r.get(k), FIELDS.get(k, ("", "text"))[1]) for k in need if r.get(k) not in (None, "")}
                  for r in shown],
         "total": len(rows), "chart": chart,
-        "currency": next(iter(currency)) if len(currency) == 1 else "",
+        "currency": next(iter(currency)) if len(currency) == 1 and not unknown else "",
     }

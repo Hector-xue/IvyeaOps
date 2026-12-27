@@ -202,8 +202,8 @@ def _skill_prompt(skill_name: str, params: dict) -> str:
     """把「技能 + 用户填的参数」组织成一次任务指令。"""
     # `task` is the universal free-form input the store shows for skills without
     # a declared input schema — surface it as the task itself, not a mere param.
-    task = str((params or {}).get("task") or "").strip()
-    rest = {k: v for k, v in (params or {}).items() if k != "task" and v}
+    task = str(params["task"]).strip() if (params or {}).get("task") is not None else ""
+    rest = {k: v for k, v in (params or {}).items() if k != "task" and v is not None and v != ""}
     params_section = "\n".join(f"- {k}: {v}" for k, v in rest.items())
     return (
         f"请执行 skill「{skill_name}」。\n\n"
@@ -263,51 +263,76 @@ async def _run_skill_agent(skill_name: str, params: dict, skill_body: str,
 
     def _pump() -> None:
         """在线程里消费阻塞式 SSE，把事件搬进 asyncio 队列。"""
+        from app.services.agent_backends.receipts import final_state
+
+        states: dict[str, str] = {}
+        names: dict[str, str] = {}
+        final = None
+        streamed_text = ""
+
+        def send(kind: str, text: str) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, (kind, text))
+
         try:
             for event, data in agent_svc.chat_stream_events(payload):
-                if event == "token":
-                    text = str((data or {}).get("text") or "")
-                    if text:
-                        loop.call_soon_threadsafe(queue.put_nowait, ("ivyea-agent", text))
-                elif event == "error":
-                    detail = str((data or {}).get("detail") or (data or {}).get("error") or "执行失败")
-                    loop.call_soon_threadsafe(queue.put_nowait, ("error", detail))
-                    break
+                data = data or {}
+                if event == "cancelled":
+                    send("error", "技能已取消，请核对已提交的操作")
+                    return
+                if event == "error":
+                    send("error", str(data.get("detail") or data.get("error") or "执行失败"))
+                    return
+                if final is not None and event in ("final", "step", "token"):
+                    send("error", "完成回执冲突，请核对历史记录")
+                    return
+                if event == "step":
+                    key = str(data.get("id") or "")
+                    status = str(data.get("status") or "unknown")
+                    if data.get("name") or data.get("tool"):
+                        names[key] = str(data.get("name") or data.get("tool"))
+                    states[key] = status if states.get(key) in (None, "running", status) else "unknown"
+                elif event == "token":
+                    text = data.get("text")
+                    if isinstance(text, str) and text:
+                        if not streamed_text and text.strip():
+                            streamed_text = text
+                        send("ivyea-agent", text)
                 elif event == "final":
-                    # final.text 是规范化后的完整答案。流式已经把正文吐过一遍，
-                    # 这里只在一个字都没吐出来时兜底（例如引证门把正文压到了收尾）。
-                    loop.call_soon_threadsafe(queue.put_nowait, ("__final__", str((data or {}).get("text") or "")))
+                    final = data
+
+            # A closed transport is not a terminal receipt. Only a real final
+            # frame may use an earlier token for the non-empty text check.
+            if final is None:
+                send("error", "未收到技能完成回执，请核对历史记录")
+                return
+            text = final.get("text") or ""
+            if not isinstance(text, str) or (not text.strip() and not streamed_text):
+                send("error", "技能执行无输出，请核对历史记录")
+                return
+            if final_state({**final, "text": text if text.strip() else streamed_text}, states, names) != "done":
+                send("error", "技能未确认完成，请核对任务及工具回执")
+                return
+            if not streamed_text:
+                send("ivyea-agent", text)
         except Exception as exc:  # noqa: BLE001
             loop.call_soon_threadsafe(queue.put_nowait, ("error", f"IvyeaAgent 执行失败：{exc}"))
         finally:
             loop.call_soon_threadsafe(queue.put_nowait, None)
 
     task = loop.run_in_executor(None, _pump)
-    streamed = False
-    final_text = ""
     try:
         while True:
             item = await queue.get()
             if item is None:
                 break
             kind, text = item
-            if kind == "__final__":
-                final_text = text
-                continue
             if kind == "error":
                 yield ("error", text)
                 return
-            streamed = True
             yield (kind, text)
     finally:
         with contextlib.suppress(Exception):
             await task
-
-    if not streamed:
-        if final_text.strip():
-            yield ("ivyea-agent", final_text)
-        else:
-            yield ("error", "技能执行无输出（模型未产出内容，可稍后重试）")
 
 
 def _fill_params(body: str, params: dict) -> str:
@@ -333,10 +358,10 @@ async def _run_llm_only(detail, params: dict):
                    if not (isinstance(v, str) and v.startswith("data:"))}
 
     filled = _fill_params(detail.content_body, text_params)
-    task = str((params or {}).get("task") or "").strip()
+    task = str(params["task"]).strip() if (params or {}).get("task") is not None else ""
     params_section = "\n".join(
         f"- {k}: {'[图片已附]' if isinstance(v, str) and v.startswith('data:') else v}"
-        for k, v in (params or {}).items() if v and k != "task"
+        for k, v in (params or {}).items() if k != "task" and v is not None and v != ""
     )
     prompt = (
         "你是一个严格按说明书执行任务的助手。请按下面这份 Skill 说明完成任务，"

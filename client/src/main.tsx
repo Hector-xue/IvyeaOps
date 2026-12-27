@@ -1,3 +1,4 @@
+import { readPreference } from "./lib/devicePrefs";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
@@ -70,7 +71,7 @@ import { DEFAULT_THEME, THEME_KEY, applyThemeAttrs, isThemeId, migrateTheme } fr
 // 而老用户的 localStorage 里存着旧值，不迁的话他们永远看不到新默认。
 // 迁移只在这台浏览器第一次跑到这行时发生一次，之后手动选的主题不会被碰。
 const migrated = migrateTheme();
-const saved = localStorage.getItem(THEME_KEY);
+const saved = readPreference(THEME_KEY);
 applyThemeAttrs(isThemeId(saved) ? saved : DEFAULT_THEME);
 if (migrated) {
   // 提示交给 React 那边渲染（此刻还没挂载）。用全局标记而不是事件：

@@ -52,13 +52,17 @@ def get(addr, ttl):
     return None
 
 
-def remember(addr, payload, fetched):
+def remember(addr, payload, fetched, *, related=(), verify_previous=None):
+    """同一次读取的正文和附属索引一起存储，只登记一次网站访问。"""
     if not warehouse.enabled():
         return False
     try:
         key, ns, method, args = addr
         date = datetime.fromtimestamp(fetched, timezone.utc).date().isoformat()
-        store.put(key, ns, method, args, payload, 90 * policy.DAY, archive_day=date, fetched_at=fetched)
+        store.put_many([(key, ns, method, args, payload), *related], 90 * policy.DAY,
+                       archive_day=date, fetched_at=fetched, verify_previous=verify_previous)
+    except ServiceError:
+        raise
     except Exception:
         logger.warning("未能写入数据仓，本次取数仍然有效", exc_info=True)
         return False

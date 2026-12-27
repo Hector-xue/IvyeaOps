@@ -1,5 +1,6 @@
 """按已处理工单核对调整后的整天指标。缺报表、缺行和零值分开。"""
 
+import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
@@ -15,6 +16,8 @@ def series(rev, scope, since):
     start = max(1, (datetime.now(timezone.utc).date() - since).days + 2)
     daily = {}
     for payload, _ in store.observations(shop_reports._key(rev, scope)[0], start):
+        if payload.get("revision") != 2:
+            continue
         data = payload["data"]
         dates = data.get("period")
         if not dates or dates[0] != dates[1]:
@@ -34,10 +37,10 @@ def summarize(day, history, row):
         seen = [history.get(d, {}).get(key(row)) for d in dates]
         n = sum(bool(x) for x in seen)
         metrics = {}
-        if n == days:
+        if n == days and row.get("currency"):
             for field in ("clicks", "ads_cost", "ads_orders", "ads_sales", "impressions"):
                 if all(x.get(field) is not None for x in seen):
-                    metrics[field] = round(sum(x[field] for x in seen), 2)
+                    metrics[field] = math.fsum(x[field] for x in seen)
             if metrics.get("ads_sales", 0) > 0 and "ads_cost" in metrics:
                 metrics["acos"] = metrics["ads_cost"] / metrics["ads_sales"]
         result.append(

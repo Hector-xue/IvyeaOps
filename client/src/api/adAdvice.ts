@@ -4,7 +4,7 @@ import { api } from "./client";
 export type Scope=AdDetailScope|CampaignScope|"settlement";
 export type Candidate={id:string;name:string;action:string;reason:string;basis:string;goal:number;row:StoreRow;period?:string[];
   plan:{op?:string;before?:number;after?:number};ai?:{priority:string;advice:string}};
-export type Advice={items:Candidate[];fingerprint:string;count:number;waiting:number;fetched:number;period?:string[];stale:boolean};
+export type Advice={quality?:string;note?:string;items:Candidate[];fingerprint:string;count:number;waiting:number;fetched:number;period?:string[];stale:boolean};
 export type Task={daily?:Scope;follow?:{start:string;end:string;days:number;coverage:number;metrics:StoreRow}[];id:string;candidate:Candidate;actor:string;created:number;updated:number;status:"pending"|"done"|"cancelled"|"sending"|"submitted";note:string;native:string};
 type Options={revision:string;scope:Scope;goal:number};
 type Request=Options & {fingerprint:string};

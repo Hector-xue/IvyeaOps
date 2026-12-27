@@ -383,6 +383,10 @@ async def split_into(mid: str, cid: str, raw: list[Any], rs: list[dict[str, Any]
 
 async def _agent_failed(mid: str, cid: str, bot: str, exc: AgentError, rs: list[dict[str, Any]]) -> None:
     reason = str(exc)
+    if exc.kind == "unconfirmed":
+        await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, cid), "failed", reason))
+        state.event(mid, "needs", reason, card=cid)
+        return
     if exc.kind == "limit":
         holder: dict[str, Any] = {}
 
@@ -557,7 +561,45 @@ async def _exec_program(mid: str, m: dict[str, Any], c: dict[str, Any], workdir:
     tail["trace"] = trace.apply(tail.get("trace") or [], {**tool_steps.describe(tool, args, sid="prog"),
                                                          "verb": "data", "label": tool_steps.VERBS["data"], "target": tool})
     state.event(mid, "step", f"调用 ops 功能 {tool}", card=c["id"])
-    res = await runner.run_program(m["owner"], tool, args, jti=f"bot-{mid}")
+    if tool == "image_generate" and c.get("image_task"):
+        res = {"ok": True, "result": {"task_id": c["image_task"]}}
+    else:
+        res = await runner.run_program(m["owner"], tool, args, jti=f"bot-{mid}")
+    if tool == "image_generate" and res.get("ok"):
+        tid = str((res.get("result") or {}).get("task_id") or "")
+        if tid:
+            await state.update(mid, lambda x: card_by_id(x, c["id"]).update(image_task=tid))
+            tail["step"] = "图片生成中，等待保存成图…"
+            from app.core.security import current_user
+            from app.services.tool_outcome import safe_detail
+            token = current_user.set(m["owner"])
+            try:
+                result = await runner.collect_images(tid, workdir)
+                res = {"ok": True, "result": result, "state": result.get("state")}
+            except Exception as exc:
+                if isinstance(exc, ValueError):
+                    res = {"ok": False, "error": "image_failed", "detail": safe_detail(str(exc))}
+                else:
+                    res = {"ok": False, "state": "unknown", "result": {"task_id": tid}}
+            finally:
+                current_user.reset(token)
+        else:
+            res = {"ok": False, "state": "unknown"}
+    receipt = res.get("state") or res.get("error")
+    if receipt in ("unknown", "pending", "submitted", "timeout", "partial", "cancelled"):
+        from app.services.tool_outcome import HINTS
+        hint = HINTS[receipt]
+        tail["trace"] = trace.apply(tail.get("trace") or [], {"result_of": "prog", "status": "error", "note": hint})
+
+        def hold(x):
+            card = card_by_id(x, c["id"])
+            card["receipt_state"] = receipt
+            card["summary"] = hint + "\n" + json.dumps(res.get("result"), ensure_ascii=False)[:19000]
+            card["outputs"] = store.list_outputs(mid, c["id"])
+            state.mark_needs(x, card, "failed", hint)
+        await state.update(mid, hold)
+        state.event(mid, "needs", hint, card=c["id"])
+        return False
     tail["trace"] = trace.apply(tail.get("trace") or [], {"result_of": "prog", "status": "ok" if res.get("ok") else "error",
                                                          "note": "" if res.get("ok") else "出错了"})
     if not res.get("ok"):
@@ -571,6 +613,14 @@ async def _exec_program(mid: str, m: dict[str, Any], c: dict[str, Any], workdir:
         elif err == "permission_denied":
             await state.update(mid, lambda x: state.mark_needs(x, card_by_id(x, c["id"]), "denied", "你的账号没有这个板块的权限"))
             state.event(mid, "needs", "没有这个板块的权限", card=c["id"])
+        elif tool == "image_generate":
+            def stopped(x):
+                card = card_by_id(x, c["id"])
+                card.pop("image_task", None)
+                card["outputs"] = store.list_outputs(mid, c["id"])
+                state.mark_needs(x, card, "failed", detail_s or "作图未完成，未自动重画")
+            await state.update(mid, stopped)
+            state.event(mid, "needs", detail_s or "作图未完成", card=c["id"])
         else:
             await state.update(mid, lambda x: fail_or_retry(x, c["id"], f"ops 功能 {tool} 出错：{detail_s or err}"))
             state.event(mid, "error", f"ops 功能 {tool} 出错：{detail_s or err}", card=c["id"])
@@ -589,11 +639,15 @@ async def _exec_program(mid: str, m: dict[str, Any], c: dict[str, Any], workdir:
         cc["summary"] = text[:20000]
         cc["outputs"] = outputs
         cc["status"] = "review"
+        cc.pop("receipt_state", None)
+        cc.pop("image_task", None)
+        if tool == "image_generate":
+            state.mark_needs(x, cc, "review", "成图已保存，请预览后确认。重新作图会再次使用额度。")
         cc["finished_at"] = now()
         cc["updated_at"] = now()
     await state.update(mid, done)
     state.event(mid, "result", f"程序跑完了（{len(text)} 字），等验收", card=c["id"])
-    return True
+    return tool != "image_generate"
 
 
 # ── 验收 ─────────────────────────────────────────────────────────────────────

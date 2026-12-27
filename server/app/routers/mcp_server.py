@@ -117,8 +117,15 @@ async def rpc(body: RpcBody, request: Request,
         # 按工具**各自声明的 scope** 校验，而不是入口处一刀切。
         row = _auth(request, authorization, need=spec.scope)
         from app.core import audit
-        audit.record("mcp", "tools/call", target=name, actor_name=str(row.get("name") or ""))
+        result = await shared_tools.call(name, params.get("arguments", {}))
+        audit.record("mcp", "tools/call", target=name, actor_name=str(row.get("name") or ""),
+                     outcome="error" if result["isError"] else "ok")
+        # 只核验，不重复写最后使用时间或扣第二次限流额度。外部已发送的动作不能回撤。
+        active = mcp_tokens.peek((authorization or "")[7:].strip())
+        if (not active or active["id"] != row["id"]
+                or spec.scope not in (active.get("scopes") or "").split(",")):
+            raise HTTPException(401, "MCP 授权已变化，已发送操作请另行核实")
         return {"jsonrpc": "2.0", "id": body.id,
-                "result": await shared_tools.call(name, params.get("arguments") or {})}
+                "result": result}
 
     raise HTTPException(400, f"不支持的方法：{method}")

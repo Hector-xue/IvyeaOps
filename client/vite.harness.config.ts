@@ -33,7 +33,15 @@ const imageRefStub = {
 
 export default defineConfig({
   root: "harness",
-  plugins: [react(), imageRefStub],
+  build: {target:"esnext"},
+  plugins: [react(), {...imageRefStub, configurePreviewServer:imageRefStub.configureServer}, {
+    // 验证台使用虚构 ASIN，缩略图同样离线，避免把样例发送给外站。
+    name: "harness-product-images", enforce: "pre",
+    transform(code, id) {
+      if (id.endsWith("/lib/marketplaces.ts"))
+        return code.replace(/https:\/\/m\.media-amazon\.com\/images\/P\//g, "/art/bg.png?asin=");
+    },
+  }],
   // public 在项目根，harness 作为 root 时要显式指回去，否则 /favicon.png、
   // /ivyea-logo.png、/art/bg.png 全 404。
   publicDir: "../public",

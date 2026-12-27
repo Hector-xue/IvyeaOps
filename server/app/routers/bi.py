@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from app.core import hub_settings as _hs
 from app.core.security import require_admin
 from app.services.data_gateway import performance
-from app.services.bi import query as _q
+from app.services.bi import ownership, query as _q
 from app.services.bi import sync as _sync
 
 logger = logging.getLogger("ivyea.routers.bi")
@@ -32,16 +32,16 @@ _bg: "asyncio.Task | None" = None
 
 
 def _sids(raw: Optional[str]) -> Optional[List[int]]:
-    if not raw:
-        return None
-    out = [s.strip() for s in raw.replace("，", ",").split(",") if s.strip()]
-    return [int(s) for s in out if s.lstrip("-").isdigit()] or None
+    return _q.parse_sids(raw)
 
 
 @router.get("/status")
-async def status(source: Literal["api", "web"] = "api", revision: str = "") -> Dict[str, Any]:
+async def status(source: Literal["api", "web"] = "api", revision: str = "",
+                 actor: str = Depends(require_admin)) -> Dict[str, Any]:
+    # 仅用于隔离客户端筛选偏好，避免在存储键中留下明文用户标识。服务端授权仍由依赖检查。
+    actor_id = ownership.digest(["bi", actor])
     if source == "web":
-        return await asyncio.to_thread(performance.status, revision)
+        return {**await asyncio.to_thread(performance.status, revision), "actor_id": actor_id}
     if revision:
         raise HTTPException(422, "请核对经营数据来源")
     # 服务刚重启时连接状态是「未知」：页面会把「领星连不上」误当成「还没开启」。
@@ -54,7 +54,7 @@ async def status(source: Literal["api", "web"] = "api", revision: str = "") -> D
             await asyncio.wait_for(lo.check_connection(), timeout=6)
         except asyncio.TimeoutError:
             pass
-    return _sync.status()
+    return {**_sync.status(), "actor_id": actor_id}
 
 
 class SyncBody(BaseModel):
@@ -66,11 +66,25 @@ class SyncBody(BaseModel):
 async def sync_now(body: SyncBody) -> Dict[str, Any]:
     """立刻跑一轮（后台跑，接口马上返回；页面轮询 /status 看进度）。"""
     global _bg
+    current = _sync.status()  # 核实归属后才能修改同步设置或启动后台任务
     if body.enable:
         _hs.save({"bi_sync_enabled": True})
+        current["enabled"] = True
     if _bg is None or _bg.done():
         _bg = asyncio.create_task(_sync.sync_once(trigger="manual"))
-    return {"ok": True, "status": _sync.status()}
+    return {"ok": True, "status": current}
+
+
+def _range(start, end, source, revision, raw_ids):
+    business_end = ""
+    if not start or not end:
+        from datetime import timedelta
+        from app.services.bi import business_time, warehouse
+        stores = (performance.status(revision)["stores"] if source == "web" else warehouse.stores().values())
+        ids = _sids(raw_ids)
+        selected = [s for s in stores if not ids or s["sid"] in ids]
+        business_end = (business_time.today(selected) - timedelta(days=1)).isoformat()
+    return _q.parse_range(start, end, business_end=business_end)
 
 
 @router.get("/overview")
@@ -81,9 +95,10 @@ def overview(
     compare: bool = True,
     source: Literal["api", "web"] = "api",
     revision: str = "",
+    scope_id: str = "",
 ) -> Dict[str, Any]:
-    s, e = _q.parse_range(start, end)
-    with performance.source(source, revision, s, e):
+    s, e = _range(start, end, source, revision, sids)
+    with performance.source(source, revision, s, e, scope_id=scope_id):
         return _q.overview(s, e, _sids(sids), compare=compare)
 
 
@@ -101,11 +116,12 @@ def table(
     compare: bool = True,
     source: Literal["api", "web"] = "api",
     revision: str = "",
+    scope_id: str = "",
 ) -> Dict[str, Any]:
     if dim not in _q.DIMS:
         raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
-    s, e = _q.parse_range(start, end)
-    with performance.source(source, revision, s, e):
+    s, e = _range(start, end, source, revision, sids)
+    with performance.source(source, revision, s, e, scope_id=scope_id):
         return _q.table(dim, s, e, _sids(sids), sort=sort, desc=desc, limit=limit, offset=offset, q=q, compare=compare)
 
 
@@ -120,12 +136,14 @@ def export(
     compare: bool = True,
     source: Literal["api", "web"] = "api",
     revision: str = "",
+    scope_id: str = "",
+    desc: bool = True,
 ) -> Response:
     if dim not in _q.DIMS:
         raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
-    s, e = _q.parse_range(start, end)
-    with performance.source(source, revision, s, e):
-        body = _q.export_csv(dim, s, e, _sids(sids), sort=sort, q=q, compare=compare)
+    s, e = _range(start, end, source, revision, sids)
+    with performance.source(source, revision, s, e, scope_id=scope_id):
+        body = _q.export_csv(dim, s, e, _sids(sids), sort=sort, desc=desc, q=q, compare=compare)
     name = f"bi-{dim}-{s}_{e}.csv"
     return Response(
         content=body.encode("utf-8"),

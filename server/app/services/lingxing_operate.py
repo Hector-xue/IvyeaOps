@@ -442,6 +442,22 @@ async def _refresh_live_before(intent: Dict[str, Any]) -> None:
             logger.debug("intent 失败（旁路，已忽略）", exc_info=True)
 
 
+def _save_review(ticket: Dict[str, Any], expected: str = "reviewing") -> bool:
+    """迟到的审核结果只能修改仍在原阶段的工单。一次 SQL 比较并写入，不能重建已删除的工单。"""
+    conn = _gw.connect()
+    try:
+        ticket["updated_at"] = _now()
+        cur = conn.execute(
+            "UPDATE lingxing_op_ticket SET updated_at=?, status=?, intent_json=?, reviews_json=?, "
+            "guardrail_json=?, error=? WHERE id=? AND status=?",
+            (ticket["updated_at"], ticket["status"], _j(ticket.get("intent")), _j(ticket.get("reviews")),
+             _j(ticket.get("guardrail")), ticket.get("error", ""), ticket["id"], expected))
+        conn.commit()
+        return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
 async def _process_ticket(tid: str) -> None:
     """Background pipeline for a fresh ticket: live-before refresh → guardrails
     → triple review → verdict. Runs after create_ticket() has already returned,
@@ -459,27 +475,29 @@ async def _process_ticket(tid: str) -> None:
         if not guard["ok"]:
             # hard-blocked by code — no point spending LLM reviews
             t["status"] = "guardrail_blocked"
-            _save(t)
+            _save_review(t)
             return
         fast = fast_lane_decision(intent)
         t["fast_lane"] = fast
-        _save(t)
+        if not _save_review(t):
+            return
         if fast["eligible"]:
             # 护栏已过 + 方向是止血 + 幅度小 + 还得人点确认 → 不再花十几秒过 LLM。
             t["reviews"] = None
             t["status"] = "awaiting_human"
-            _save(t)
+            _save_review(t)
             return
         rev = await review_intent(intent)
         if (get_ticket(tid) or {}).get("status") != "reviewing":
             return
         t["reviews"] = rev
         t["status"] = _verdict_status(rev["approved"], guard["ok"])
-        _save(t)
+        if not _save_review(t):
+            return
     except Exception as e:
         t["status"] = "failed"
         t["error"] = f"复核流程异常：{e}"
-        _save(t)
+        _save_review(t)
         return
     if t["status"] == "awaiting_human" and t["source"].startswith("ad-rule:"):
         try:
@@ -488,7 +506,7 @@ async def _process_ticket(tid: str) -> None:
             current = get_ticket(tid)
             if current and current["status"] == "awaiting_human":
                 current["error"] = f"退回人工确认。{exc}"
-                _save(current)
+                _save_review(current, expected="awaiting_human")
             logger.info("规则工单 %s 未自动完成：%s", tid, exc)
 
 

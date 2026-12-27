@@ -7,6 +7,8 @@ Hermes 主备模型。老用户可能正好只配了其中某一个在用，所�
 from __future__ import annotations
 
 import logging
+import time
+import uuid
 from typing import Any, Dict
 
 logger = logging.getLogger("ivyea.core.settings_migrate")
@@ -58,17 +60,38 @@ def brain_candidate(c: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def run() -> None:
-    from app.core import hub_settings as hs
+    from app.core import audit, hub_settings as hs
+    step = "初始化审计库"
+    saved = False
     try:
-        if hs.load().get(FLAG):
-            return
-        c = {**hs.legacy(), **hs.load()}
-        new = plan(c)
-        hs.save({**new, FLAG: True})
+        audit.init_db()
+        step = "取得审计写锁"
+        with hs.settings_lock(), audit.settings_migration() as (stage, observe, conn):
+            step = "读取配置"
+            stored = hs._read_file(strict=True)
+            step = "核对配置保存审计回执"
+            audit.reconcile_settings(conn, stored, hs.auditable_keys())
+            if stored.get(FLAG):
+                if "_migration_receipt" in stored:
+                    step = "核对迁移回执"
+                    observe(stored["_migration_receipt"])
+                return
+            new = plan({**stored, **hs.legacy()})
+            updates = {**new, FLAG: True}
+            step = "写入审计流水"
+            receipt = {"id": uuid.uuid4().hex, "started": int(time.time())}
+            stage(updates.keys(), receipt)
+            updates["_migration_receipt"] = receipt
+            step = "保存配置"
+            hs.save_migration(stored, updates)
+            saved = True
         if new:
             logger.info("模型配置已搬到新槽：%s", "、".join(sorted(new)))
-    except Exception:  # noqa: BLE001 —— 搬家失败不能让服务起不来，下次启动再试
-        logger.warning("模型配置搬家失败，下次启动再试", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 —— 不阻断服务，不把配置值或异常正文写入日志
+        if saved:
+            logger.warning("配置 %s 已落盘，审计提交失败，下次启动核对：%s", FLAG, type(exc).__name__)
+        else:
+            logger.warning("配置 %s 状态待核，%s失败，下次启动再试：%s", FLAG, step, type(exc).__name__)
 
 
 def adopt_brain(agent_ready: bool) -> bool:
@@ -80,7 +103,12 @@ def adopt_brain(agent_ready: bool) -> bool:
     if agent_ready:
         return False
     from app.core import hub_settings as hs
-    new = brain_candidate({**hs.legacy(), **hs.load()})
+    try:
+        stored = hs._read_file(strict=True)
+    except Exception as exc:
+        logger.warning("配置读取失败，跳过主脑迁移：%s", type(exc).__name__)
+        return False
+    new = brain_candidate({**stored, **hs.legacy()})
     if not new:
         return False
     hs.save(new)

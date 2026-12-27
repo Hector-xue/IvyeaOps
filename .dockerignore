@@ -10,3 +10,6 @@ __pycache__
 *.pyc
 .env
 server/.env
+client/dist
+server/.venv
+server/vendor/wheels

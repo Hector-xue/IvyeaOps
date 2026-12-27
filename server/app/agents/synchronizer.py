@@ -22,6 +22,7 @@ import logging
 import shutil
 import subprocess
 import time
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -520,7 +521,19 @@ def index_ivyea_session(session_id: str, name: Optional[str] = None) -> bool:
         return False
 
 
+_scan_lock = threading.Lock()
+
+
 def maybe_synchronize(min_interval: float = 3.0) -> int:
+    if not _scan_lock.acquire(blocking=False):
+        return 0
+    try:
+        return _scan_once(min_interval)
+    finally:
+        _scan_lock.release()
+
+
+def _scan_once(min_interval: float) -> int:
     """Throttled full sync (default once per 3s), tracked in scan_state."""
     now = time.time()
     with db_conn() as conn:
@@ -550,7 +563,7 @@ def maybe_synchronize(min_interval: float = 3.0) -> int:
             if now - float(hlast or 0) >= 60:
                 n += synchronize_hermes()
                 with db_conn() as conn:
-                    config_set("hermes_last_scan", str(now), conn=conn)
+                    config_set("hermes_last_scan", str(time.time()), conn=conn)
         except Exception:
             logger.exception("hermes sync failed")  # best-effort
     finally:
@@ -558,5 +571,5 @@ def maybe_synchronize(min_interval: float = 3.0) -> int:
             conn.execute(
                 "INSERT INTO scan_state(id, last_scanned_at) VALUES(1, ?) "
                 "ON CONFLICT(id) DO UPDATE SET last_scanned_at = excluded.last_scanned_at",
-                (str(now),))
+                (str(time.time()),))
     return n

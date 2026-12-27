@@ -46,6 +46,8 @@ def list_keywords(source_value: str = "sorftime") -> List[dict]:
             "data_source": source, "label": r["label"], "ts": r["ts"],
             "data": data, "data_ts": r["data_ts"],
         })
+    if preview:
+        preview.verify()
     return out
 
 
@@ -58,13 +60,13 @@ def add_keyword(keyword: str, marketplace: str = "US", source_value: str = "sorf
     with store.connect() as conn:
         # Don't clobber existing cached data on re-add. 别的数据源下已经有这个词也算已加
         exists = conn.execute(
-            "SELECT 1 FROM home_keyword WHERE marketplace=? AND lower(trim(keyword))=?",
+            "SELECT 1 FROM home_keyword WHERE marketplace=? AND watch_text(keyword)=?",
             (marketplace, kw.lower()),
         ).fetchone()
         if not exists:
             conn.execute(
                 "INSERT INTO home_keyword (id,keyword,marketplace,data_source,label,ts,data,data_ts) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
                 (kid, kw, marketplace, source, label.strip(), int(time.time() * 1000), "", None),
             )
     return {"id": kid}
@@ -74,13 +76,13 @@ def delete_keyword(kid: str) -> dict:
     with store.connect() as conn:
         row = conn.execute("SELECT keyword,marketplace FROM home_keyword WHERE id=?", (kid,)).fetchone()
         if row:
-            conn.execute("DELETE FROM home_keyword WHERE marketplace=? AND lower(trim(keyword))=?",
+            conn.execute("DELETE FROM home_keyword WHERE marketplace=? AND watch_text(keyword)=?",
                          (row["marketplace"], str(row["keyword"]).strip().lower()))
         else:
             # 界面拿到的可能是「当前源下还没缓存」时合成的 id（[源:]站点:词）：按里面的站点和词删
             m = re.search(r"(?:^|:)([A-Z]{2,3}):(.+)$", kid)
             if m:
-                conn.execute("DELETE FROM home_keyword WHERE marketplace=? AND lower(trim(keyword))=?",
+                conn.execute("DELETE FROM home_keyword WHERE marketplace=? AND watch_text(keyword)=?",
                              (m.group(1), m.group(2).strip().lower()))
             conn.execute("DELETE FROM home_keyword WHERE id=?", (kid,))
     return {"ok": True}
@@ -295,7 +297,7 @@ async def extends_sales_evidence(keyword: str, marketplace: str = "US", source_v
                             [s for s in (
                                 _kx_num(_kx_pick(p, "本产品月销量", "monthly_sales_volume"))
                                 for p in rows(sr)
-                            ) if s],
+                            ) if s is not None],
                             reverse=True,
                         )[:10]
                         if sales:

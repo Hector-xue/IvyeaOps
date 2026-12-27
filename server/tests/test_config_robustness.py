@@ -18,6 +18,8 @@ def test_catchall_is_graceful_not_scary(monkeypatch):
 
 
 def test_self_check_returns_matrix(monkeypatch):
+    from app.services import image_model
+    monkeypatch.setattr(image_model._hs, "load", lambda: {"image_source": "api"})
     monkeypatch.setattr(st, "_hub_get", lambda k: "https://img.example/v1" if k == "image_base_url" else "")
 
     async def probe(base=""):

@@ -29,10 +29,10 @@ def trend(runs: Iterable[Dict[str, Any]], limit: int = 30) -> List[Dict[str, Any
     out = []
     for r in _done(runs)[-limit:]:
         rep = r.get("report") or {}
-        failed = r.get("status") == "error"
+        failed = r.get("status") in ("error", "timeout", "unknown", "partial", "pending")
         out.append({
             "id": r.get("id"), "at": float(r.get("started") or 0), "status": r.get("status"),
-            "verdict": rep.get("verdict") or ("error" if failed else "ok"),
+            "verdict": rep.get("verdict") or ("error" if failed else "ok" if r.get("status") == "done" else "nodata"),
             "count": len(rep.get("items") or []), "new": int(rep.get("new_count") or 0),
             "gone": len(rep.get("gone") or []), "seconds": _seconds(r),
         })
@@ -43,11 +43,11 @@ def health(runs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """成功率、平均用时、最近一次失败、连着失败了几次。"""
     rows = _done(runs)
     done = [r for r in rows if r.get("status") == "done"]
-    failed = [r for r in rows if r.get("status") == "error"]
+    failed = [r for r in rows if r.get("status") in ("error", "timeout")]
     secs = [_seconds(r) for r in done if _seconds(r)]
     streak = 0
     for r in reversed(rows):
-        if r.get("status") != "error":
+        if r.get("status") not in ("error", "timeout"):
             break
         streak += 1
     last_err = failed[-1] if failed else None

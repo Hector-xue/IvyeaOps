@@ -49,9 +49,9 @@ def test_no_dangling_module_attrs() -> None:
     import subprocess
     import sys
     code = (
-        "import json, sys; sys.path.insert(0, %r); "
-        "from tests.test_no_dangling_module_attrs import _scan; print(json.dumps(_scan()))"
-    ) % str(APP.parent)
+        "import json, runpy, sys; sys.path.insert(0, %r); "
+        "print(json.dumps(runpy.run_path(%r)['_scan']()))"
+    ) % (str(APP.parent), str(Path(__file__).resolve()))
     out = subprocess.run([sys.executable, "-c", code], cwd=str(APP.parent),
                          capture_output=True, text=True, timeout=300)
     assert out.returncode == 0, out.stderr[-2000:]

@@ -2,7 +2,7 @@
 # IvyeaOps one-shot install script for Linux
 #
 # What it does:
-#   1. Checks Python 3.9+ and Node 18+ are available
+#   1. Checks Python 3.9+ and a compatible Node for source builds are available
 #   2. Installs Python dependencies (pip)
 #   3. Builds the React frontend (npm)
 #   4. Generates server/.env with a random secret and an admin password hash
@@ -15,15 +15,48 @@
 # directory and that pip/npm install directories are writable.
 
 set -euo pipefail
+umask 077
 
+unset CDPATH
 cd "$(dirname "$0")/.."
 REPO_ROOT="$(pwd)"
+source "$REPO_ROOT/scripts/client-paths.sh"
+require_local_client_paths "$REPO_ROOT"
 
 # ── Colour helpers ────────────────────────────────────────────────────────────
 GREEN="\033[32m"; YELLOW="\033[33m"; RED="\033[31m"; RESET="\033[0m"
 info()  { echo -e "${GREEN}[IvyeaOps]${RESET} $*"; }
 warn()  { echo -e "${YELLOW}[IvyeaOps]${RESET} $*"; }
 die()   { echo -e "${RED}[IvyeaOps] ERROR${RESET} $*" >&2; exit 1; }
+
+# Never replace dependencies for an installation that already holds state.
+if [ -L data ] || [ -n "${IVYEA_OPS_DATA_DIR:-}" ] || [ -n "${IVYEA_OPS_ROOT:-}" ]; then
+  die "请在独立新目录安装，旧实例按 docs/UPGRADE.md 停写后隔离升级"
+fi
+if [ -L server ] || [ -L server/.env ] || [ -L server/.venv ]; then
+  die "安装路径不能使用共享链接"
+fi
+if [ -f server/.env ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      *IVYEA_OPS_DATA_DIR*|*IVYEA_OPS_ROOT*) die "已配置数据路径，请使用独立安装目录" ;;
+    esac
+  done < server/.env
+fi
+if [ -d data ]; then
+  shopt -s nullglob dotglob
+  existing=(data/*)
+  shopt -u nullglob dotglob
+  (( ${#existing[@]} == 0 )) || die "已存在数据，禁止原地安装。请查看 docs/UPGRADE.md"
+fi
+if [ -f VERSION ] && [ ! -e .git ]; then
+  for required in server/app/main.py server/ivyeaops_asgi.py server/app/core/writer.py server/app/core/generation.py server/app/core/browser_driver.py docs/data-generation.txt server/app/core/browser_path.py server/requirements.txt server/locks/linux-312.txt docs/history-writer.txt; do
+    [ -s "$required" ] || die "安装包不完整：$required"
+  done
+  [ "$(<docs/data-generation.txt)" = ivyea-generation-v3 ] || die "数据代次协议不匹配"
+  [ "$(<docs/history-writer.txt)" = ivyea-history-v2 ] || die "历史协议不兼容"
+  [ -s client/dist/index.html ] || [ -f client/package.json ] || die "安装包缺少前端"
+fi
 
 # ── 1. Prerequisite checks ────────────────────────────────────────────────────
 info "Checking prerequisites..."
@@ -44,18 +77,10 @@ done
 
 # 预构建发行包已自带 client/dist —— 此时无需 Node/npm 与前端构建。
 PREBUILT=0
-[ -f "$REPO_ROOT/client/dist/index.html" ] && PREBUILT=1
+[ ! -e "$REPO_ROOT/.git" ] && [ -f "$REPO_ROOT/client/dist/index.html" ] && PREBUILT=1
 
 if [ "$PREBUILT" = 0 ]; then
-  NODE=""
-  if command -v node &>/dev/null; then
-    node_major=$(node -e "process.stdout.write(String(process.versions.node.split('.')[0]))")
-    if [ "$node_major" -ge 18 ]; then
-      NODE="node"
-    fi
-  fi
-  [ -n "$NODE" ] || die "Node.js 18+ is required. Download from https://nodejs.org/ and re-run."
-  command -v npm &>/dev/null || die "npm not found. Ensure Node.js is properly installed."
+  require_build_node
 fi
 
 info "  Python: $($PYTHON --version)"
@@ -89,15 +114,9 @@ if [ -n "$_use_cn" ]; then
   # uv / pip based optional tools also honour these.
   export UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
   export UV_INDEX_URL="https://pypi.tuna.tsinghua.edu.cn/simple"
-  # GitHub itself is slow/blocked from the mainland. Route GitHub-hosted installs
-  # through a proxy when explicitly needed.
-  # Override with IVYEA_GH_PROXY=<url-prefix/> or IVYEA_GH_PROXY=none to disable.
-  GH_PROXY="${IVYEA_GH_PROXY:-https://ghfast.top/}"
-  [ "$GH_PROXY" = "none" ] && GH_PROXY=""
-  if [ -n "$GH_PROXY" ] && command -v git &>/dev/null; then
-    # Make bun's `bun install -g github:…` (git-based) go through the proxy too.
-    git config --global "url.${GH_PROXY}https://github.com/.insteadOf" "https://github.com/" 2>/dev/null || true
-    info "GitHub 走加速代理：${GH_PROXY}（设 IVYEA_GH_PROXY=none 可关闭）"
+  # Never change the user's global Git configuration.
+  if [ -n "${IVYEA_GH_PROXY:-}" ] && [ "$IVYEA_GH_PROXY" != "none" ]; then
+    GH_PROXY="$IVYEA_GH_PROXY"
   fi
 fi
 
@@ -120,9 +139,18 @@ VENV_PY="$VENV_DIR/bin/python"
 info "Installing Python dependencies..."
 # shellcheck disable=SC2086  # $PIP_MIRROR is intentionally word-split (URL, no spaces)
 "$VENV_PY" -m pip install -q $PIP_MIRROR --upgrade pip
-"$VENV_PY" -m pip install -q $PIP_MIRROR -r requirements.txt
+constraints=()
+if [ -f ../VERSION ] && [ ! -s locks/linux-312.txt ]; then die "发布锁文件不完整"; fi
+if [ -f locks/linux-312.txt ] && "$VENV_PY" -c 'import sys;sys.exit(not (sys.platform=="linux" and sys.version_info[:2]==(3,12)))'; then
+  constraints=(-c "$REPO_ROOT/server/locks/linux-312.txt")
+fi
+"$VENV_PY" -m pip install -q $PIP_MIRROR "${constraints[@]}" -r requirements.txt
 info "  Python deps installed into server/.venv."
-if ! "$VENV_PY" -c 'from app.services.listing.scrape import _browser_bin; raise SystemExit(0 if _browser_bin() else 1)'; then
+unset PLAYWRIGHT_NODEJS_PATH
+driver=$("$VENV_PY" -IB app/core/browser_driver.py --prepare) || \
+  die "随包驱动启动失败。Linux 请检查 libatomic.so.1（libatomic 或 libatomic1）及平台兼容性。"
+if [ -n "$driver" ]; then export PLAYWRIGHT_NODEJS_PATH="$driver"; fi
+if ! "$VENV_PY" -c 'from app.core.browser_path import _browser_bin; raise SystemExit(0 if _browser_bin() else 1)'; then
   info "Preparing the browser for website sign-in..."
   BROWSER_ARGS=()
   if [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ]; then
@@ -157,10 +185,12 @@ fi
 # shellcheck disable=SC2086  # $NPM_MIRROR is intentionally word-split
 # NODE_ENV=development 确保安装 devDependencies（vite/tsc）。不用 --include=dev flag：
 # 该 flag 在部分 npm 版本上会触发 "Exit handler never called!" 崩溃，用环境变量等效更稳。
-if ! NODE_ENV=development npm install --no-audit --no-fund $NPM_MIRROR; then
-  die "npm install 失败（详见上方错误）。常见：npm 镜像/网络、磁盘空间不足。"
+require_local_client_paths "$REPO_ROOT"
+if ! NODE_ENV=development npm ci --no-audit --no-fund $NPM_MIRROR; then
+  die "npm ci 失败（详见上方错误）。常见：npm 镜像/网络、磁盘空间不足。"
 fi
 # Cap node heap so the build is gentler on RAM (helps small servers + swap).
+require_local_client_paths "$REPO_ROOT"
 if ! NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1536}" npm run build; then
   die "前端构建失败。若上面显示 'Killed' 即为内存不足（OOM）：加 swap 或换 ≥2G 内存的机器后重试。"
 fi
@@ -176,7 +206,7 @@ cd "$REPO_ROOT/server"
 ENV_FILE=".env"
 
 if [ -f "$ENV_FILE" ]; then
-  warn ".env already exists — skipping generation. Delete it and re-run to regenerate."
+  warn ".env already exists — keeping configuration."
 else
   info "Generating server/.env..."
 
@@ -187,13 +217,14 @@ else
   # Hash directly with the venv's bcrypt and capture ONLY the bare hash.
   # (Do NOT pipe `python -m app.core.hashpw` here — that helper prints
   # human-facing instructions, which would corrupt .env.)
-  read -rsp "  Admin password: " PW; echo ""
+  read -rsp "  Admin password: " PW || die "安装需要交互输入，请在本地终端运行"
+  echo ""
   GENERATED_PW=""
   if [ -z "$PW" ]; then
     PW=$("$VENV_PY" -c "import secrets; print(secrets.token_urlsafe(9))")
     GENERATED_PW="$PW"
   fi
-  PW_HASH=$("$VENV_PY" -c "import bcrypt,sys; print(bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt()).decode())" "$PW")
+  PW_HASH=$(printf %s "$PW" | "$VENV_PY" -c "import bcrypt,sys; print(bcrypt.hashpw(sys.stdin.buffer.read(), bcrypt.gensalt()).decode())")
 
   # Detect public hostname (best-effort)
   HOSTNAME_GUESS=""
@@ -238,46 +269,72 @@ mkdir -p data
 echo ""
 info "安装内置 IvyeaAgent（Agent + 知识库 + 本地检索）..."
 IVYEA_AGENT_BIN="$VENV_DIR/bin/ivyea"
-if [ ! -x "$IVYEA_AGENT_BIN" ]; then
-  IVYEA_AGENT_SOURCE="${IVYEA_AGENT_LOCAL:-}"
+IVYEA_AGENT_SOURCE="${IVYEA_AGENT_LOCAL:-}"
+if [ ! -x "$IVYEA_AGENT_BIN" ] || [ -n "$IVYEA_AGENT_SOURCE" ] || [ -n "${IVYEA_AGENT_REF:-}" ] || [ -f "$REPO_ROOT/agent/pyproject.toml" ]; then
   # Agent source shipped inside the prebuilt bundle → install OFFLINE, no git/proxy.
   if [ -z "$IVYEA_AGENT_SOURCE" ] && [ -f "$REPO_ROOT/agent/pyproject.toml" ]; then
     IVYEA_AGENT_SOURCE="$REPO_ROOT/agent"
   fi
-  if [ -z "$IVYEA_AGENT_SOURCE" ] && [ -d "$REPO_ROOT/../ivyea-agent" ]; then
+  if [ -z "$IVYEA_AGENT_SOURCE" ] && [ -z "${IVYEA_AGENT_REF:-}" ] && [ -d "$REPO_ROOT/../ivyea-agent" ]; then
     IVYEA_AGENT_SOURCE="$REPO_ROOT/../ivyea-agent"
   fi
-  if [ -n "$IVYEA_AGENT_SOURCE" ] && [ -d "$IVYEA_AGENT_SOURCE" ]; then
+  if [ -n "$IVYEA_AGENT_SOURCE" ]; then
+    [ -f "$IVYEA_AGENT_SOURCE/pyproject.toml" ] || die "IvyeaAgent 本地安装源不完整"
     info "  从本地源码安装 IvyeaAgent：$IVYEA_AGENT_SOURCE"
-    "$VENV_PY" -m pip install -e "$IVYEA_AGENT_SOURCE" $PIP_MIRROR
+    "$VENV_PY" -m pip install "${constraints[@]}" -e "$IVYEA_AGENT_SOURCE" $PIP_MIRROR
   else
     IVYEA_AGENT_REPO="${IVYEA_AGENT_REPO:-https://github.com/Hector-xue/ivyea-agent.git}"
-    # 默认装**最新 release tag**，不是 main。装 main 等于把未发布代码推给用户，
-    # 而且和「有新版本」的提示对不上（那个提示比的就是 release tag）。
-    # 取不到时这里**不像更新流程那样直接失败** —— 安装是从零开始，硬失败会把人
-    # 挡在门外；但必须大声说清楚退到了 main，不能悄悄退。
+    # 无法确认版本时不要换装其他版本。
     if [ -z "${IVYEA_AGENT_REF:-}" ]; then
-      IVYEA_AGENT_REF="$(curl -fsSL --max-time 8 \
+      if ! IVYEA_AGENT_REF="$(curl -fsSL --max-time 8 \
         -H 'Accept: application/vnd.github+json' \
         https://api.github.com/repos/Hector-xue/ivyea-agent/releases/latest 2>/dev/null \
-        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
-      if [ -z "$IVYEA_AGENT_REF" ]; then
-        IVYEA_AGENT_REF="main"
-        warn "  取不到 IvyeaAgent 的最新 release（网络？），改用 main 分支 —— 这是**未发布代码**。"
-        warn "  网络恢复后建议重装到正式版：IVYEA_AGENT_REF=vX.Y.Z 重跑本脚本。"
+        | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])' 2>/dev/null)" \
+        || [[ ! "$IVYEA_AGENT_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        die "无法确认 IvyeaAgent 最新正式版本，请指定 IVYEA_AGENT_REF 或 IVYEA_AGENT_LOCAL。"
       fi
     fi
-    info "  从 Git 安装 IvyeaAgent：$IVYEA_AGENT_REPO@$IVYEA_AGENT_REF"
-    "$VENV_PY" -m pip install "git+$IVYEA_AGENT_REPO@$IVYEA_AGENT_REF" $PIP_MIRROR || \
-      warn "IvyeaAgent 自动安装失败；可稍后设置 IVYEA_AGENT_LOCAL=/path/to/ivyea-agent 后重跑安装脚本。"
+    if [ -n "$IVYEA_AGENT_REF" ]; then
+      info "  从 Git 安装 IvyeaAgent：$IVYEA_AGENT_REF"
+      if [ -n "$GH_PROXY" ] && [[ "$IVYEA_AGENT_REPO" == https://github.com/* ]]; then
+        IVYEA_AGENT_REPO="$GH_PROXY$IVYEA_AGENT_REPO"
+      fi
+      "$VENV_PY" -m pip install "${constraints[@]}" "git+$IVYEA_AGENT_REPO@$IVYEA_AGENT_REF" $PIP_MIRROR || \
+        die "IvyeaAgent 安装失败，请核对依赖和指定版本。"
+    fi
   fi
 fi
+"$VENV_PY" -m pip check
 if [ -x "$IVYEA_AGENT_BIN" ]; then
+  "$VENV_PY" -IB - "${IVYEA_AGENT_SOURCE:-}" "${IVYEA_AGENT_REF:-}" <<'VERIFY'
+from importlib.metadata import version
+import ivyea_agent
+from pathlib import Path
+import re
+import sys
+
+source, ref = sys.argv[1:]
+installed = version("ivyea-agent")
+if installed != ivyea_agent.__version__:
+    raise SystemExit("Installed Agent version mismatch")
+if source:
+    if Path(ivyea_agent.__file__).resolve().parent != (Path(source)/"ivyea_agent").resolve():
+        raise SystemExit("Installed Agent source mismatch")
+    print("Local IvyeaAgent (source, not a release attestation)", installed)
+elif re.fullmatch(r"v\d+\.\d+\.\d+", ref) and "v" + installed != ref:
+    raise SystemExit("Installed Agent tag mismatch")
+else:
+    print("IvyeaAgent", installed)
+VERIFY
   mkdir -p "$HOME/.ivyea/knowledge" "$HOME/.ivyea/models"
+  if [ "${IVYEA_AGENT_AUTO_START:-1}" != "0" ]; then
   "$IVYEA_AGENT_BIN" self doctor || warn "IvyeaAgent doctor 有警告，可在 IvyeaOps 右下角 Agent 状态里查看。"
   "$IVYEA_AGENT_BIN" retrieval sync --json >/dev/null 2>&1 || true
   "$IVYEA_AGENT_BIN" self service-start --host 127.0.0.1 --port 8765 || \
     warn "IvyeaAgent 服务暂未启动；打开 IvyeaOps 后会自动重试拉起。"
+  else
+    info "  已跳过自动启动与同步，请在完成隔离核对后启动"
+  fi
   info "  IvyeaAgent 已就绪：$IVYEA_AGENT_BIN"
 else
   warn "未检测到 ivyea 命令；IvyeaOps 仍可启动，但右下角 IvyeaAgent 会显示未连接。"
@@ -293,6 +350,8 @@ if [ "${IVYEA_OPS_INSTALL_LEGACY_AI:-0}" = "1" ]; then
 
   info "  旧链路安装路径会被 IvyeaOps 自动发现；如未识别，可在「系统配置 → 智能体」里填路径。"
 fi
+
+"$VENV_PY" -m pip check
 
 # ── 6. Done ───────────────────────────────────────────────────────────────────
 echo ""

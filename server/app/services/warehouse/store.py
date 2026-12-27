@@ -85,7 +85,7 @@ def put(k: str, source: str, tool: str, args: str, data: Any, ttl: int, cost: in
     put_many([(k, source, tool, args, data)], ttl, cost, archive_day=archive_day, fetched_at=fetched_at)
 
 
-def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None):
+def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None, verify_previous=None):
     """一次网页读取可能核对到多个商品。当前值和日观测一起提交，避免只写进半页。"""
     global _writes
     now = time.time()
@@ -97,6 +97,12 @@ def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None):
     with _lock:
         conn = _connect()
         try:
+            if verify_previous is not None:
+                # 在统一写事务内核对主页。回调只比较已解码的记录，不能再次打开数据仓。
+                conn.execute("BEGIN IMMEDIATE")
+                prior = conn.execute("SELECT body FROM entries WHERE k=?", (entries[0][0],)).fetchone()
+                if prior:
+                    verify_previous(json.loads(zlib.decompress(prior[0]).decode("utf-8")))
             conn.executemany("INSERT OR REPLACE INTO entries (k, source, tool, args, body, fetched_at, ttl, cost) "
                              "VALUES (?,?,?,?,?,?,?,?)", entries)
             if archive_day:
@@ -105,7 +111,7 @@ def put_many(rows, ttl, cost=0, *, archive_day="", fetched_at=None):
             _writes += 1
             if _writes % PRUNE_EVERY == 0:
                 _prune_history(conn, now)
-                conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now))
+                conn.execute("DELETE FROM entries WHERE fetched_at + CASE WHEN tool='web_product_performance' THEN MAX(ttl,63072000) ELSE ttl END + ? < ?", (KEEP_AFTER_EXPIRE, now))
             conn.commit()
         finally:
             conn.close()
@@ -119,7 +125,7 @@ def prune_expired() -> int:
     with _lock:
         conn = _connect()
         try:
-            n = conn.execute("DELETE FROM entries WHERE fetched_at + ttl + ? < ?", (KEEP_AFTER_EXPIRE, now)).rowcount
+            n = conn.execute("DELETE FROM entries WHERE fetched_at + CASE WHEN tool='web_product_performance' THEN MAX(ttl,63072000) ELSE ttl END + ? < ?", (KEEP_AFTER_EXPIRE, now)).rowcount
             n += _prune_history(conn, now).rowcount
             conn.commit()
             return n
@@ -223,6 +229,25 @@ def set_gateway_ttls(days: Dict[str,int]) -> None:
             conn.commit()
         finally:
             conn.close()
+
+
+def observation_groups(keys: List[str], days: int):
+    """同一看板的多条日历史共用一次连接，按批查询，控制同时解压的行数。"""
+    since = time.time() - days * 86400
+    with _lock:
+        conn = _connect()
+    try:
+        for offset in range(0, len(keys), 100):
+            chunk = keys[offset:offset+100]
+            marks = ",".join("?" for _ in chunk)
+            rows = conn.execute(
+                f"SELECT k,body,fetched_at FROM gateway_history WHERE k IN ({marks}) AND fetched_at>=? ORDER BY day",
+                (*chunk, since),
+            )
+            for key, blob, stamp in rows:
+                yield key, json.loads(zlib.decompress(blob)), stamp
+    finally:
+        conn.close()
 
 
 def observations(key: str, days: int = 30) -> List[Tuple[Any,float]]:

@@ -1,0 +1,286 @@
+"""Local single-server admission. Old executables require OS isolation too."""
+from __future__ import annotations
+
+from contextlib import ExitStack, contextmanager
+import os
+from pathlib import Path
+import stat
+import sys
+import threading
+
+from app.core.history_storage import _TABLES
+
+_MARK = ".ivyea-writer"
+_HELD = ExitStack()
+_RESERVED = None
+_ACTIVE = threading.Lock()
+
+
+def _check(root):
+    if root.is_symlink():
+        raise RuntimeError("请使用独立数据目录")
+    if os.path.lexists(root / ".restore-quarantine"):
+        raise RuntimeError("备份恢复副本仅供离线核对。请先复核归属、任务和外部授权，禁止直接启动。")
+    if os.path.lexists(root / ".upgrade-incomplete"):
+        raise RuntimeError("隔离升级未完成，保留副本，禁止启动")
+
+
+def _anchor(root):
+    import hashlib
+    # The parent is outside data backups. Containers use a separate control volume.
+    parent = Path(os.environ.get("IVYEA_OPS_CONTROL_DIR") or root.parent)
+    if parent.is_symlink() or parent.resolve() == root.resolve() or root.resolve() in parent.resolve().parents:
+        raise RuntimeError("请将控制记录与数据分开")
+    name = hashlib.sha256(os.fsencode(os.path.normcase(str(root.resolve())))).hexdigest()
+    return parent / (".ivyea-install-" + name)
+
+
+def _binding(root):
+    info = root.stat()
+    if not info.st_ino:
+        raise RuntimeError("无法核实数据目录身份")
+    if os.name == "nt":
+        import csv
+        import subprocess
+        import ctypes
+        buf = ctypes.create_unicode_buffer(32768)
+        if not ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf)):
+            raise RuntimeError("无法核实 Windows 运行身份")
+        result = subprocess.check_output([str(Path(buf.value) / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+                                         timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+        identity = next(csv.reader([result.decode("ascii", "replace").strip()]))[-1]
+        if not identity.startswith("S-1-"):
+            raise RuntimeError("无法核实 Windows 运行身份")
+    else:
+        identity = os.geteuid()
+        if info.st_uid != identity:
+            raise RuntimeError("数据目录归属不符")
+    return f"fresh-v3 {identity} {info.st_dev} {info.st_ino} "
+
+
+def _create(path, value):
+    with path.open("x", encoding="ascii") as out:
+        out.write(value)
+        out.flush()
+        os.fsync(out.fileno())
+    if os.name != "nt":
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _validate(root, mark, *, admit=False):
+    import json
+    register = root.parent / ".ivyea-current"
+    if not os.path.lexists(register):
+        anchor = _anchor(root)
+        if (not mark.startswith(_binding(root)) or anchor.is_symlink() or not anchor.is_file()
+                or anchor.stat().st_nlink != 1 or anchor.read_text(encoding="ascii") != mark):
+            raise RuntimeError("安装身份或数据代次不符，请保留原件并隔离升级")
+        return
+    info = root.stat()
+    ctl = register.lstat()
+    guard = (root / _MARK).lstat()
+    if (sys.platform != "linux" or os.geteuid() == 0 or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700 or root.absolute() != root.resolve()
+            or any(p.stat().st_uid or p.stat().st_mode & 0o022 for p in root.resolve().parents)
+            or any(s.st_uid or s.st_nlink != 1 or not stat.S_ISREG(s.st_mode)
+                   or stat.S_IMODE(s.st_mode) != 0o444 for s in (ctl, guard))):
+        raise RuntimeError("隔离升级身份、目录或权限不匹配")
+    r = json.loads(register.read_bytes())
+    if (r["protocol"] != 3 or r["phase"] != "live" or r["generation"] < 1
+            or (r["name"], r["dev"], r["ino"], r["uid"], r["gid"]) !=
+            (root.name, info.st_dev, info.st_ino, info.st_uid, os.getegid())
+            or mark != f"cold-v3 {info.st_uid} {info.st_dev} {info.st_ino} {r['generation']}"):
+        raise RuntimeError("非当前数据代次，禁止启动")
+    if admit:
+        used = root / (".ivyea-admitted-" + r["ticket"])
+        if os.path.lexists(used):
+            raise RuntimeError("此恢复点已经启动过，请先停写并封存最新状态")
+        from app.core.generation import fingerprint
+        if fingerprint(root) != r["fingerprint"]:
+            raise RuntimeError("与保管人封存的最新恢复点不符")
+        _create(used, "")
+
+
+def check_cold_writers(root):
+    import sqlite3
+    from contextlib import closing
+    guards = {
+        ".login-grants.sqlite3": {"web_sessions": "expires > strftime('%s','now')"},
+        "commerce.sqlite3": {"orders": "status IN ('sending','queued','uncertain','accepted','processing','partial','paused')"},
+        "mcp_tokens.sqlite3": {"mcp_tokens": "revoked=0"},
+        "desk.sqlite3": {"nodes": "revoked_at IS NULL",
+                         "tasks": "status NOT IN ('done','failed','cancelled','expired')",
+                         "confirms": "decision IS NULL"},
+        "jobs.sqlite3": {"jobs": "status NOT IN ('failed','cancelled','succeeded')"},
+        "schedules.sqlite3": {"scheduled_tasks": "enabled<>0", "scheduled_runs": "status='running'"},
+    }
+    for name, rules in guards.items():
+        db = root / name
+        if not db.exists():
+            continue
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.execute("PRAGMA trusted_schema=OFF")
+            for table, where in rules.items():
+                if conn.execute(f"SELECT 1 FROM {table} WHERE {where} LIMIT 1").fetchone():
+                    raise RuntimeError("旧客户端、令牌或任务仍有效，请在旧环境停写并核销")
+    for db in root.rglob("*"):
+        if db.suffix.lower() in {".sqlite", ".sqlite3", ".db"} and db.is_file():
+            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                conn.execute("PRAGMA trusted_schema=OFF")
+                if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                    raise RuntimeError("冷副本完整性异常")
+
+
+def check_cold_members(root):
+    """Only inspect the staged copy, under the new account and before any scheduler."""
+    import json
+    import sqlite3
+    from contextlib import closing
+    db = root / "members.sqlite3"
+    if db.exists():
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.execute("PRAGMA trusted_schema=OFF")
+            names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if ("permissions" not in names
+                    or conn.execute("SELECT 1 FROM permissions WHERE enabled LIMIT 1").fetchone()
+                    or ("browser_grants" in names and conn.execute("SELECT 1 FROM browser_grants LIMIT 1").fetchone())
+                    or ("web_ad_tasks" in names and conn.execute(
+                        "SELECT 1 FROM web_ad_tasks WHERE status='sending' LIMIT 1").fetchone())
+                    or ("dispatch" in names and conn.execute(
+                        "SELECT 1 FROM dispatch WHERE status='running' LIMIT 1").fetchone())
+                    or ("web_refresh" in names and conn.execute(
+                        "SELECT 1 FROM web_refresh WHERE enabled OR status IN ('queued','running') LIMIT 1").fetchone())):
+                raise RuntimeError("旧会员授权或自动刷新仍有效，请在原环境断开并重新准备冷副本")
+            if "web_accounts" in names:
+                for (saved,) in conn.execute("SELECT saved FROM web_accounts"):
+                    try:
+                        scheduled = any(row["enabled"] or row["status"] in {"queued", "running"}
+                                        for row in json.loads(saved).get("web_refresh", []))
+                    except (ValueError, TypeError, KeyError, AttributeError):
+                        raise RuntimeError("无法核实旧账号的自动刷新状态，请在原环境复核") from None
+                    if scheduled:
+                        raise RuntimeError("其他账号保存的自动刷新仍有效，请在原环境关闭并重新准备冷副本")
+
+
+def _check_history_floor(root):
+    """An old restore can leave the directory and its marker intact."""
+    import sqlite3
+    from contextlib import closing
+    users = root / "users"
+    if users.is_symlink():
+        raise RuntimeError("用户数据目录异常")
+    dirs = [root]
+    if users.exists():
+        dirs.extend(users.iterdir())
+    for directory in dirs:
+        if directory.is_symlink():
+            raise RuntimeError("用户数据目录异常")
+        for table, name in _TABLES.items():
+            db = directory / name
+            if db.is_symlink():
+                raise RuntimeError("历史库路径异常")
+            if not db.is_file():
+                continue
+            with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                conn.execute("PRAGMA trusted_schema=OFF")
+                names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if (conn.execute("PRAGMA user_version").fetchone()[0] != 2
+                        or not {table, "history_receipts", "history_legacy_keys"} <= names):
+                    raise RuntimeError("历史库版本或回执缺失，请保留现有数据并核对恢复点")
+
+
+def _existing_history(root):
+    users = root / "users"
+    if users.is_symlink():
+        return True
+    dirs = [root]
+    if users.exists():
+        dirs.extend(users.iterdir())
+    return any(d.is_symlink() or any(os.path.lexists(d / name) for name in _TABLES.values())
+               for d in dirs)
+
+
+@contextmanager
+def lease(root):
+    root = Path(root)
+    _check(root)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    marker = root / _MARK
+    lock = root / ".ivyea-writer.lock"
+    if lock.is_symlink() or marker.is_symlink():
+        raise RuntimeError("写入标识异常")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise RuntimeError("写入锁异常")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise RuntimeError("已有写入进程或文件系统不支持独占锁") from exc
+        _check(root)
+        if not marker.exists():
+            if _existing_history(root):
+                raise RuntimeError("旧历史目录禁止原地接管，请先停写并完成隔离升级")
+            import secrets
+            if os.path.lexists(root.parent / ".ivyea-current") or os.path.lexists(_anchor(root)):
+                raise RuntimeError("已有控制记录，禁止重新初始化")
+            value = _binding(root) + secrets.token_hex(16)
+            _create(_anchor(root), value)
+            _create(marker, value)
+        mark = marker.read_text(encoding="ascii")
+        _validate(root, mark, admit=True)
+        pending = root / ".check-member-grants"
+        if pending.exists():
+            check_cold_members(root)
+            check_cold_writers(root)
+            pending.unlink()
+        yield
+    finally:
+        os.close(fd)
+
+
+def reserve(root):
+    """Hold across router imports (some open databases) until interpreter exit."""
+    global _RESERVED
+    key = (os.getpid(), Path(root).absolute())
+    if _RESERVED is None:
+        root = Path(root)
+        _check(root)
+        if root.exists() and not (root / _MARK).exists():
+            initial = {"logs", "ivyeaops.pid", ".ivyea-writer.lock", "lost+found"}
+            if any(p.name not in initial for p in root.iterdir()):
+                raise RuntimeError("已有数据禁止原地接管，请先停写并完成隔离升级")
+        with ExitStack() as candidate:
+            candidate.enter_context(lease(root))
+            if not (root.parent / ".ivyea-current").exists():
+                _check_history_floor(root)
+            _HELD.enter_context(candidate.pop_all())
+        _RESERVED = key
+    elif key != _RESERVED:
+        raise RuntimeError("禁止在服务进程内切换数据根或派生第二个服务")
+
+
+@contextmanager
+def serving(root):
+    if not _ACTIVE.acquire(blocking=False):
+        raise RuntimeError("已有写入进程")
+    try:
+        if _RESERVED == (os.getpid(), Path(root).absolute()):
+            _check(Path(root))
+            _validate(Path(root), (Path(root) / _MARK).read_text(encoding="ascii"))
+            yield
+        else:
+            with lease(root):
+                yield
+    finally:
+        _ACTIVE.release()

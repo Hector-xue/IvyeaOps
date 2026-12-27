@@ -1,5 +1,10 @@
 import { api } from "./client";
 
+export const RUN_LABEL: Record<string, string> = {
+  done: "成功", error: "失败", running: "运行中", stopped: "已停止", skipped: "已跳过",
+  timeout: "超时", partial: "部分完成", unknown: "结果未确认", pending: "等待回执",
+};
+
 /** 一条定时任务：到点让 Agent 自己跑一轮。 */
 export type ScheduleTask = {
   id: string;
@@ -38,8 +43,9 @@ export async function listSchedules() {
 export async function createSchedule(body: {
   name: string; cron: string; prompt: string;
   skill?: string; workspace?: string; enabled?: boolean;
-}) {
-  const { data } = await api.post<{ ok: boolean; task: ScheduleTask }>("/schedules", body);
+}, requestId?: string) {
+  const { data } = await api.post<{ ok: boolean; task: ScheduleTask }>("/schedules", body,
+    requestId ? { headers: { "Idempotency-Key": requestId } } : undefined);
   return data.task;
 }
 

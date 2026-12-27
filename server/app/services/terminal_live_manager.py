@@ -24,6 +24,7 @@ if not _WINDOWS:
 
 import pyte
 
+from app.services.terminal_stream import close_session, decoded_output
 from app.services import terminal_live_service as svc
 
 logger = logging.getLogger("ivyea.services.terminal_live_manager")
@@ -179,6 +180,7 @@ class LiveTerminal:
     pending_persist: bytearray = field(default_factory=bytearray)
     last_flush: float = field(default_factory=time.time)
     reader_task: asyncio.Task | None = None
+    closing_task: asyncio.Task | None = None
     closed: bool = False
     iters_since_progress: int = 0
     pyte_screen: pyte.Screen = field(default_factory=lambda: pyte.Screen(PYTE_COLS, PYTE_ROWS))
@@ -328,7 +330,9 @@ class TerminalLiveManager:
     async def start(self, session_id: str, *, shell: str, workdir: str | None) -> LiveTerminal:
         async with self._lock:
             existing = self._pool.get(session_id)
-            if existing and not existing.closed:
+            if existing and existing.closed:
+                raise RuntimeError("会话正在关闭，请稍后重连")
+            if existing:
                 self._touch(session_id)
                 return existing
             await self._evict_if_needed()
@@ -439,14 +443,8 @@ class TerminalLiveManager:
         threading.Thread(target=reader_thread, daemon=True,
                          name=f"winpty-{term.session_id[:6]}").start()
         try:
-            while not term.closed:
-                chunk = await queue.get()
-                if not chunk:
-                    break
-                term.last_io_at = time.time()
-                term.append_ring(chunk)
-                term.pending_persist.extend(chunk)
-                payload = {"type": "output", "data": chunk.decode("utf-8", errors="replace")}
+            async for text in decoded_output(term, queue):
+                payload = {"type": "output", "data": text}
                 for q in list(term.subscribers):
                     if q.qsize() > 200:
                         continue
@@ -530,14 +528,8 @@ class TerminalLiveManager:
 
         loop.add_reader(term.fd_master, on_readable)
         try:
-            while not term.closed:
-                chunk = await queue.get()
-                if not chunk:
-                    break
-                term.last_io_at = time.time()
-                term.append_ring(chunk)
-                term.pending_persist.extend(chunk)
-                payload = {"type": "output", "data": chunk.decode("utf-8", errors="replace")}
+            async for text in decoded_output(term, queue):
+                payload = {"type": "output", "data": text}
                 for q in list(term.subscribers):
                     if q.qsize() > 200:
                         continue
@@ -712,9 +704,11 @@ class TerminalLiveManager:
 
     async def _kill(self, session_id: str, *, reason: str) -> None:
         term = self._pool.get(session_id)
-        if not term:
-            return
-        term.closed = True
+        if term:
+            await close_session(term, reason, self._finish_close)
+
+    async def _finish_close(self, term: LiveTerminal, reason: str) -> None:
+        session_id = term.session_id
         if term.winpty is not None:
             try:
                 if term.winpty.isalive():
@@ -732,6 +726,7 @@ class TerminalLiveManager:
                     await asyncio.wait_for(term.proc.wait(), timeout=4)
                 except asyncio.TimeoutError:
                     term.proc.kill()
+                    await term.proc.wait()
             except ProcessLookupError:
                 logger.debug("term.proc.terminate 失败（旁路，已忽略）", exc_info=True)
             try:

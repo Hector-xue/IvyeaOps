@@ -12,18 +12,20 @@ docs + the open-source ``codeYi/lingxing`` SDK and live-tested):
   in the query string, full params as JSON body;
 * read/write route classification (writes gated by the operate switch upstream).
 
-All policy (switches, audit, triple-review, human-confirm) lives in the gateway
-(:mod:`app.services.lingxing_service`); this module is a thin, correct transport.
+The gateway enforces audit, triple review and human confirmation. This adapter
+rechecks the shared switches at the transport boundary.
 """
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import logging
 import base64
 import hashlib
 import json
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -31,6 +33,9 @@ import httpx
 from cryptography.hazmat.primitives import padding as _pad
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+
+from app.services import lingxing_guard as _guard
+from app.services import lingxing_switches
 
 logger = logging.getLogger("ivyea.services.lingxing_openapi")
 
@@ -42,6 +47,10 @@ _TOKEN_SKEW_S = 120  # refresh this many seconds before actual expiry
 
 class LingXingOpenAPIError(RuntimeError):
     pass
+
+
+class _CredentialDenied(LingXingOpenAPIError):
+    """明确的授权拒绝，不能用业务失败或原始响应中的任意内容替代。"""
 
 
 # --- read/write route classification ----------------------------------------
@@ -208,13 +217,107 @@ def _cred_tag(acct: "Optional[_accts.Account]" = None) -> str:
     return hashlib.sha256(f"{_host(acct)}|{_appid(acct)}|{_secret(acct)}".encode("utf-8")).hexdigest()[:16]
 
 
+# 明确拒绝与网络中断分开。每次拒绝切换这套凭据的本地数据版本，
+# 不删除快照。版本文件只含随机值，随数据目录一起备份。成功响应不覆盖它。
+def _access_path(a: "_accts.Account") -> Path:
+    key = json.dumps([a.id, a.index, a.provider, _cred_tag(a)]).encode()
+    return _data_dir() / "lingxing_access" / hashlib.sha256(key).hexdigest()
+
+
+def _access_epoch(a: "_accts.Account") -> str:
+    path = _access_path(a)
+    try:
+        version = path.read_text("ascii")
+    except FileNotFoundError:
+        if path.with_suffix(".changed").exists() or _load_token(a).get("access_epoch"):
+            raise LingXingOpenAPIError("领星授权版本缺失，请核对备份")
+        return ""
+    if not re.fullmatch("[0-9a-f]{32}", version):
+        raise LingXingOpenAPIError("领星授权状态文件异常，请核对备份")
+    return version
+
+
+def _rotate(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _guard.sync_dir(path.parent.parent)
+    # 保留曾经更换版本的证据。版本文件丢失不能回退到早期的空版本。
+    _guard.replace(path.with_suffix(".changed"), b"1")
+    _guard.replace(path, uuid.uuid4().hex.encode("ascii"))
+
+
+def _reject_access(a: "_accts.Account") -> None:
+    if a.configured:
+        with _guard.publish(_data_dir()):
+            _rotate(_access_path(a))
+
+
+def _recover_interrupted(a: "_accts.Account") -> None:
+    path = _access_path(a)
+    if not _guard.unresolved(path):
+        return
+    with _guard.publish(_data_dir()):
+        pending = _guard.unresolved(path, locked=True)
+        if pending:
+            _rotate(path)
+            for marker in pending:
+                marker.unlink()
+                marker.with_suffix(".lock").unlink(missing_ok=True)
+
+
+def _check_restore() -> None:
+    try:
+        (_data_dir() / ".restore-quarantine").lstat()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise LingXingOpenAPIError("无法核实恢复状态，领星连接已暂停") from exc
+    raise LingXingOpenAPIError("恢复副本不可连接领星，请先重新核对授权")
+
+
+@contextmanager
+def _attempt(a: "_accts.Account"):
+    _check_restore()
+    try:
+        with _guard.request(_access_path(a)) as resolved:
+            try:
+                yield
+            except LingXingOpenAPIError as exc:
+                if isinstance(exc, _CredentialDenied):
+                    _reject_access(a)
+                resolved()
+                raise
+            except httpx.HTTPError:
+                resolved()
+                raise
+            resolved()
+    except OSError as exc:
+        raise LingXingOpenAPIError("无法持久核实领星授权，请检查存储后重新连接") from exc
+
+
+def access_version(a: "_accts.Account") -> Optional[str]:
+    """空串兼容从未收到拒绝的已有账号。None 表示仍未以这套凭据重新取令牌。"""
+    try:
+        if _guard.unresolved(_access_path(a)):
+            return None
+        version = _access_epoch(a)
+    except (LingXingOpenAPIError, OSError, UnicodeError):
+        logger.error("领星授权版本不可读，已暂停使用该账号")
+        return None
+    if version and _load_token(a).get("access_epoch") != version:
+        return None
+    return version
+
+
+def denied(message: str) -> bool:
+    return bool(re.search(r"\b2001013\b|authentication failed|(?:http |令牌接口错误 |业务错误 code=)(?:401|403)\b",
+                          str(message), re.IGNORECASE))
+
+
 def _save_token(tok: Dict[str, Any], acct: "Optional[_accts.Account]" = None) -> None:
     tok = {**tok, "cred": _cred_tag(acct)}
     _data_dir().mkdir(parents=True, exist_ok=True)
     p = _token_path(acct)
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(tok, ensure_ascii=False), "utf-8")
-    tmp.replace(p)
+    _guard.replace(p, json.dumps(tok, ensure_ascii=False).encode("utf-8"))
 
 
 _token_locks: Dict[str, asyncio.Lock] = {}
@@ -240,13 +343,32 @@ async def _refresh_token(client: httpx.AsyncClient, refresh_token: str,
     return _unwrap_token(r)
 
 
-def _unwrap_token(r: httpx.Response) -> Dict[str, Any]:
-    if r.status_code >= 400:
-        raise LingXingOpenAPIError(f"令牌接口 HTTP {r.status_code}: {r.text[:200]}")
+def _envelope(r: httpx.Response, label: str) -> Dict[str, Any]:
+    """显式拒绝优先。两个消息字段各自核对，普通失败不撤销已有快照。"""
+    if r.status_code in (401, 403):
+        raise _CredentialDenied(f"{label} HTTP {r.status_code}")
     try:
         body = r.json()
-    except Exception as e:
-        raise LingXingOpenAPIError(f"令牌响应非 JSON: {r.text[:200]}") from e
+    except ValueError as exc:
+        raise LingXingOpenAPIError(f"{label} HTTP {r.status_code} 响应非 JSON") from exc
+    if not isinstance(body, dict):
+        raise LingXingOpenAPIError(f"{label} 响应格式错误")
+    code = str(body.get("code")).strip()
+    if code in ("401", "403", "2001013"):
+        raise _CredentialDenied(f"{label}错误 {code}: authentication failed")
+    for field in ("message", "msg"):
+        text = body.get(field)
+        if isinstance(text, str) and denied(text):
+            raise _CredentialDenied(f"{label} authentication failed")
+    if r.status_code >= 400:
+        raise LingXingOpenAPIError(f"{label} HTTP {r.status_code}")
+    if str(body.get("success")).strip().lower() in ("false", "0"):
+        raise LingXingOpenAPIError(f"{label}明确返回失败")
+    return body
+
+
+def _unwrap_token(r: httpx.Response) -> Dict[str, Any]:
+    body = _envelope(r, "令牌接口")
     if str(body.get("code")) not in ("200", "0"):
         raise LingXingOpenAPIError(f"令牌接口错误 {body.get('code')}: {body.get('msg') or body.get('message')}")
     data = body.get("data") or {}
@@ -269,6 +391,8 @@ def _unwrap_token(r: httpx.Response) -> Dict[str, Any]:
 # 多账号：每个账号一份。``_conn_state`` 仍是主账号那一份（老代码和测试直接读写它）。
 _conn_state: Dict[str, Any] = {"ok": None, "error": "", "checked_at": 0.0}
 _conn_states: Dict[str, Dict[str, Any]] = {_accts.PRIMARY_ID: _conn_state}
+# 独立保存，不把凭据标签放进返回给客户端的状态字典。
+_state_tags: Dict[str, str] = {}
 
 
 def _state_of(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
@@ -279,9 +403,18 @@ def _state_of(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
     return st
 
 
-def _mark_connection(ok: bool, error: str = "", acct: "Optional[_accts.Account]" = None) -> None:
-    st = _state_of(acct)
-    was = st.get("ok")
+def _mark_connection(ok: bool, error: str = "", acct: "Optional[_accts.Account]" = None,
+                     *, record_denial: bool = True) -> None:
+    a = _acct(acct)
+    if record_denial and not ok and denied(error):
+        _reject_access(a)
+    # 换号前发出的请求可以更新原凭据的拒绝记录，但不能改新账号的状态灯。
+    if acct is not None and a != _accts.by_id(a.id):
+        return
+    st = _state_of(a)
+    tag = _cred_tag(a)
+    was = st.get("ok") if _state_tags.get(a.id) == tag else None
+    _state_tags[a.id] = tag
     st.update(ok=ok, error=error[:300], checked_at=time.time())
     if not ok and was is not False:
         _notify_failure(error, acct)
@@ -337,17 +470,26 @@ def connection_hint(error: str) -> str:
     return "到「领星工具 → 配置」点「测试连接」看具体原因。"
 
 
+def _visible_state(a: "_accts.Account") -> Dict[str, Any]:
+    state = dict(_state_of(a))
+    if a.id in _state_tags and _state_tags[a.id] != _cred_tag(a):
+        state.update(ok=None, error="", checked_at=0.0)
+    if a.configured and access_version(a) is None:
+        state.update(ok=False, error="领星授权已失效，请重新验证凭据并同步店铺")
+    return state
+
+
 def connection_state(acct: "Optional[_accts.Account]" = None) -> Dict[str, Any]:
     """连接状态。不传账号 = 所有启用账号合起来看（任何一个连不上就是连不上，报错带账号名）。
 
     只有主账号时，和以前一字不差（老的状态灯、经营分析的「同步已暂停」都读这一份）。
     """
     if acct is not None or not _accts.is_multi():
-        st = dict(_state_of(acct))
+        st = _visible_state(_acct(acct))
         st["hint"] = connection_hint(st["error"]) if st["ok"] is False else ""
         return st
     accounts = list(_accts.active())
-    states = [(a, _state_of(a)) for a in accounts]
+    states = [(a, _visible_state(a)) for a in accounts]
     bad = [(a, s) for a, s in states if s.get("ok") is False]
     if bad:
         a, s = bad[0]
@@ -387,7 +529,7 @@ async def _ensure_token(client: httpx.AsyncClient, acct: "Optional[_accts.Accoun
     try:
         token = await _ensure_token_locked(client, a)
     except LingXingOpenAPIError as e:
-        _mark_connection(False, str(e), a)
+        _mark_connection(False, str(e), a, record_denial=False)
         raise
     except httpx.HTTPError as e:
         _mark_connection(False, f"{type(e).__name__}: {e}", a)
@@ -397,8 +539,16 @@ async def _ensure_token(client: httpx.AsyncClient, acct: "Optional[_accts.Accoun
 
 
 async def _ensure_token_locked(client: httpx.AsyncClient, acct: "_accts.Account") -> str:
+    _check_restore()
     async with _token_lock(acct):
+        try:
+            _recover_interrupted(acct)
+            version = _access_epoch(acct)
+        except (OSError, UnicodeError) as exc:
+            raise LingXingOpenAPIError("无法核实授权版本，请检查存储后重新连接") from exc
         tok = _load_token(acct)
+        if version and tok.get("access_epoch") != version:
+            tok = {}  # 拒绝后必须重新认证，不能凭缓存或旧刷新令牌恢复。
         now = time.time()
         if tok.get("access_token") and float(tok.get("expire_at", 0)) - _TOKEN_SKEW_S > now:
             return tok["access_token"]
@@ -406,12 +556,22 @@ async def _ensure_token_locked(client: httpx.AsyncClient, acct: "_accts.Account"
         new: Optional[Dict[str, Any]] = None
         if tok.get("refresh_token"):
             try:
-                new = await _refresh_token(client, tok["refresh_token"], acct)
-            except LingXingOpenAPIError:
+                with _attempt(acct):
+                    new = await _refresh_token(client, tok["refresh_token"], acct)
+            except LingXingOpenAPIError as exc:
+                if isinstance(exc, _CredentialDenied) or _guard.unresolved(_access_path(acct)):
+                    raise
                 new = None
         if new is None:
-            new = await _fetch_token(client, acct)
-        _save_token(new, acct)
+            with _attempt(acct):
+                new = await _fetch_token(client, acct)
+        with _guard.publish(_data_dir()):
+            if (_accts.by_id(acct.id) != acct or not acct.enabled or version != _access_epoch(acct)
+                    or _guard.unresolved(_access_path(acct), locked=True)):
+                raise LingXingOpenAPIError("领星授权在验证期间变化，请重新连接")
+            if version:
+                new = {**new, "access_epoch": version}
+            _save_token(new, acct)
         return new["access_token"]
 
 
@@ -424,10 +584,20 @@ async def call(route: str, params: Optional[Dict[str, Any]] = None, *,
     ``route`` is the business path, e.g. ``/erp/sc/data/seller/lists``.
     """
     a = _acct(acct)
+    _check_restore()
+    if _accts.by_id(a.id) != a or not a.enabled:
+        raise LingXingOpenAPIError("领星账号已变更或停用")
+    prior = access_version(a)
+    write = classify_route(route) != "read"
+    if write and prior is None:
+        raise LingXingOpenAPIError("领星写入已暂停，请单独重新验证授权")
     params = dict(params or {})
     method = method.upper()
     async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT_S, verify=True) as client:
         access_token = await _ensure_token(client, a)
+        version = access_version(a)
+        if version is None or (prior is not None and version != prior):
+            raise LingXingOpenAPIError("领星授权在请求期间变化，请重试")
         common = {"access_token": access_token, "timestamp": int(time.time()),
                   "app_key": a.appid}
         full = {**params, **common}
@@ -440,25 +610,32 @@ async def call(route: str, params: Optional[Dict[str, Any]] = None, *,
             body = _php_json(full)
         url = f"{a.host}/{route.strip('/')}"
         headers = {"Content-Type": "application/json"}
-        try:
-            if method == "GET":
-                r = await client.get(url, params=query, headers=headers)
-            else:
-                r = await client.request(method, url, params=query, content=body, headers=headers)
-        except httpx.HTTPError as e:
-            raise LingXingOpenAPIError(f"领星 OpenAPI 连接失败: {e}") from e
-    if r.status_code >= 400:
-        raise LingXingOpenAPIError(f"领星 OpenAPI HTTP {r.status_code}: {r.text[:300]}")
-    try:
-        body_json = r.json()
-    except Exception as e:
-        raise LingXingOpenAPIError(f"领星 OpenAPI 响应非 JSON: {r.text[:300]}") from e
+        with _attempt(a):
+            if _accts.by_id(a.id) != a or version != access_version(a):
+                raise LingXingOpenAPIError("领星授权在请求期间变化，未发送")
+            if not lingxing_switches.is_master_enabled() or (write and not lingxing_switches.is_operate_active()):
+                raise LingXingOpenAPIError("领星开关已关闭，未发送")
+            try:
+                if method == "GET":
+                    r = await client.get(url, params=query, headers=headers)
+                else:
+                    r = await client.request(method, url, params=query, content=body, headers=headers)
+            except httpx.HTTPError as e:
+                raise LingXingOpenAPIError(f"领星 OpenAPI 连接失败: {e}") from e
+            body_json = _unwrap_result(r)
+    if _accts.by_id(a.id) != a or version != access_version(a) or not lingxing_switches.is_master_enabled():
+        raise LingXingOpenAPIError("领星授权已变化，已停用本次结果，已发送操作需另行核实")
+    return body_json
+
+
+def _unwrap_result(r: httpx.Response) -> Dict[str, Any]:
+    body_json = _envelope(r, "领星 OpenAPI")
     code = str(body_json.get("code"))
+    reason = f"领星 OpenAPI 业务错误 code={code} msg={body_json.get('message') or body_json.get('msg')}"
     if code not in ("200", "0", "1"):  # LingXing success codes vary by endpoint
         # surface but let caller decide; many endpoints use code=200 + success flag
         if body_json.get("success") is not True and code not in ("200", "0"):
-            raise LingXingOpenAPIError(
-                f"领星 OpenAPI 业务错误 code={code} msg={body_json.get('message') or body_json.get('msg')}")
+            raise LingXingOpenAPIError(reason)
     return body_json
 
 

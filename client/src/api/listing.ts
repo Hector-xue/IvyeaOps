@@ -1,10 +1,12 @@
 // Listing 工作台 API 层：普通请求 + 后台 job（SSE 进度、轮询兜底）。
 // 自己一个 axios 实例：生图 / 抓取的请求很长，不能套公共实例的 30 秒超时。
 import axios from "axios";
+import { protectContext } from "./sessionContext";
 import type { Job, ProjectDetail, ProjectSummary, RefImages } from "../types/listing";
 import { errText } from "../lib/errText";
 
 const api = axios.create({ baseURL: "/api/listing", withCredentials: true });
+protectContext(api, /^\//);
 
 export function messageOf(error: unknown): string {
   const err = error as { response?: { data?: { detail?: string } }; message?: string };
@@ -114,11 +116,11 @@ export const startPlan = async (id: string, params: {
 }): Promise<Job> => (await api.post(`/projects/${id}/plan-image-set`, params)).data;
 
 export const startRenderImage = async (id: string, params: {
-  deliverable: string; index: number; prompt_override?: string;
+  deliverable: string; index: number; expected_source?: string; prompt_override?: string;
 }): Promise<Job> => (await api.post(`/projects/${id}/render-image`, params)).data;
 
 export const startRenderSet = async (id: string, params: {
-  deliverable: string; only_missing?: boolean;
+  deliverable: string; expected_source?: string; only_missing?: boolean;
 }): Promise<Job> => (await api.post(`/projects/${id}/render-set`, params)).data;
 
 export const startReviewSet = async (id: string, deliverable: string): Promise<Job> =>
@@ -157,6 +159,7 @@ export function watchJob(jobId: string, onUpdate: (job: Job) => void): () => voi
 
   try {
     source = new EventSource(`/api/listing/jobs/${jobId}/events`, { withCredentials: true });
+protectContext(api, /^\//);
     source.onmessage = (event) => {
       try {
         handle(JSON.parse(event.data) as Job);

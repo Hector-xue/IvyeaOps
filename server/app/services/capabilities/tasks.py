@@ -55,5 +55,12 @@ async def collect(owner: str, tid: str, wait: float) -> Any:
     if not done:
         return {"ok": True, "pending": True, "task_id": tid,
                 "elapsed_s": round(time.time() - entry.created)}
-    _tasks.pop(tid, None)
-    return entry.task.result()
+    if _tasks.pop(tid, None) is not entry:
+        return {"ok": False, "error": "task_not_found", "detail": "回执已被领取，请勿重复提交"}
+    if entry.task.cancelled():
+        return {"ok": False, "error": "cancelled", "detail": "执行已取消，请先核对操作回执"}
+    try:
+        return entry.task.result()
+    except Exception as exc:
+        logger.warning("后台工具任务异常退出 %s", type(exc).__name__)
+        return {"ok": False, "error": "unknown", "detail": "后台任务异常退出，请先核对操作回执"}

@@ -1,16 +1,17 @@
-import StoreSource, { useStoreSource } from "../home/StoreSource";
+import StoreSource, { useStoreSource, StoreSourceError } from "../home/StoreSource";
 import WarehouseStore from "../home/WarehouseStore";
 import WarehouseRefresh from "../home/WarehouseRefresh";
 import { useLingXing } from "../home/lingxingContext";
 import { groupedStoreOptions } from "../../../lib/storeGroups";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../../../App";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  biExportUrl, biOverview, biStatus, biSync, biTable,
+  biExport, biOverview, biStatus, biSync, biTable,
   type BiFilter, type BiOverview, type BiRow, type BiStatus, type BiTable,
 } from "../../../api/bi";
 import { errText } from "../../../lib/errText";
-import { saveUrl } from "../../../lib/saveBlob";
+import { saveBlob } from "../../../lib/saveBlob";
 import Icon from "../../../components/Icon";
 import {
   Button, Card, DateRangePicker, EmptyState, InfoTip, MetaItem, Meter, MultiSelect, Notice,
@@ -40,8 +41,9 @@ const iso = (d: Date) => {
 };
 
 /** 时间范围 → 起止日。都截至**昨天**：今天的数据还在跑，放进来会把趋势尾巴拉低。 */
-function rangeOf(key: RangeKey, custom: { start: string; end: string }): { start: string; end: string } {
-  const today = new Date();
+function rangeOf(key: RangeKey, custom: { start: string; end: string }, end?:string): { start: string; end: string } {
+  const today = end?new Date(end+"T12:00:00"):new Date();
+  if(end)today.setDate(today.getDate()+1);
   const y = new Date(today); y.setDate(today.getDate() - 1);
   if (key === "custom") return custom;
   if (key === "thism") return { start: iso(new Date(y.getFullYear(), y.getMonth(), 1)), end: iso(y) };
@@ -55,10 +57,11 @@ function rangeOf(key: RangeKey, custom: { start: string; end: string }): { start
 }
 
 const LS = "ivyea-ops.bi.v1";
-function readPrefs(key:string): { range: RangeKey; sids: number[]; compare: boolean } {
+function readPrefs(key:string): { range: RangeKey; sids: number[]; compare: boolean; custom?: {start:string; end:string} } {
   try {
     const v = JSON.parse(localStorage.getItem(key) || "{}");
-    return { range: v.range || "30", sids: Array.isArray(v.sids) ? v.sids : [], compare: v.compare !== false };
+    const custom = v.custom?.start && v.custom.end ? v.custom : undefined;
+    return { range: v.range === "custom" && !custom ? "30" : v.range || "30", custom, sids: Array.isArray(v.sids) ? v.sids : [], compare: v.compare !== false };
   } catch { return { range: "30", sids: [], compare: true }; }
 }
 
@@ -68,10 +71,12 @@ const PRESETS = [
 ];
 
 export default function BiPage() {
-  const {loading,web,initial}=useStoreSource();
+  const {username}=useAuth();
+  const {loading,web,failed,retry}=useStoreSource();
+  if(failed)return <StoreSourceError retry={retry}/>;
   if(loading)return <Skeleton rows={5}/>;
-  if(!web)return <Dashboard/>;
-  return <WarehouseStore initial={initial}><LocalDashboard/></WarehouseStore>;
+  if(!web)return <Dashboard key={username}/>;
+  return <WarehouseStore key={username}><LocalDashboard/></WarehouseStore>;
 }
 
 function LocalDashboard(){
@@ -85,25 +90,6 @@ function LocalDashboard(){
 }
 
 function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>Promise<void>}) {
-  const [params, setParams] = useSearchParams();
-  const tab: Tab = (TABS.find((t) => t.key === params.get("tab"))?.key) || "overview";
-  const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t); return n; }, { replace: true });
-
-  const prefsKey=revision ? LS+".web."+revision : LS;
-  const prefs = useMemo(()=>readPrefs(prefsKey), [prefsKey]);
-  const [range, setRange] = useState<RangeKey>(prefs.range);
-  const [custom, setCustom] = useState(() => rangeOf("30", { start: "", end: "" }));
-  const [sids, setSids] = useState<number[]>(prefs.sids);
-  const [compare, setCompare] = useState(prefs.compare);
-  useEffect(() => {
-    try { localStorage.setItem(prefsKey, JSON.stringify({ range,sids,compare })); } catch { /* 会话仍可使用 */ }
-  }, [prefsKey, range, sids, compare]);
-
-  const r = rangeOf(range, custom);
-  const filter: BiFilter = useMemo(() => ({ start:r.start,end:r.end,sids,compare,revision }),
-    [r.start,r.end,sids,compare,revision]);
-  const period=[r.start,r.end,compare?"1":"0"].join("/");
-
   const [status, setStatus] = useState<BiStatus | null>(null);
   const [statusErr, setStatusErr] = useState("");
   const statusSeq=useRef(0);
@@ -118,7 +104,17 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
       setStatus(null);setStatusErr(errText(e, "读取同步状态失败"));
     }
   }, [revision]);
-  useEffect(() => { void loadStatus(); }, [loadStatus]);
+  useEffect(() => {
+    void loadStatus();
+    const recheck = () => { if (!document.hidden) void loadStatus(); };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      statusSeq.current++;
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [loadStatus]);
   // 同步进行中时每 5 秒看一次进度，完了就停
   useEffect(() => {
     if (!status?.progress?.running) return;
@@ -126,8 +122,50 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
     return () => window.clearInterval(t);
   }, [status?.progress?.running, loadStatus]);
 
-  const hasData = (status?.coverage.rows || 0) > 0;
-  const storeList = status?.stores || [];
+  if (!status) return <div className="bi-page dsx-enter">
+    <PageHeader title="经营分析" actions={<StoreSource web={!!revision}/>}/>
+    {statusErr ? <Notice tone="bad">{statusErr} {statusErr.includes("归属") && <>
+      旧库请先保留副本，由管理员离线核对来源和店铺。<Link to="/store?panel=config">核对领星授权</Link>后重新同步。
+    </>} <Button onClick={()=>void loadStatus()}>重试</Button></Notice> : <Skeleton rows={4}/>}
+  </div>;
+  // 相同店号可能被不同授权复用。旧的全局筛选没有身份依据，不能直接套到当前账号。
+  const account = revision || status.account_id;
+  const prefsKey = status.actor_id && account ?
+    LS + JSON.stringify([status.actor_id, revision ? "web" : "api", account]) : "";
+  return <Report key={prefsKey} {...{prefsKey, revision, checkAccount, status, loadStatus}} />;
+}
+
+function Report({prefsKey, revision, checkAccount, status, loadStatus}:{
+  prefsKey:string; revision?:string; checkAccount?:()=>Promise<void>; status:BiStatus; loadStatus:()=>Promise<void>;
+}) {
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = (TABS.find((t) => t.key === params.get("tab"))?.key) || "overview";
+  const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t); return n; }, { replace: true });
+
+  const prefs = useMemo(()=>prefsKey ? readPrefs(prefsKey) : {range:"30" as const, sids:[], compare:true, custom:undefined}, [prefsKey]);
+  const [range, setRange] = useState<RangeKey>(prefs.range);
+  const [custom, setCustom] = useState(() => prefs.custom ?? rangeOf("30", { start: "", end: "" }));
+  const [sids, setSids] = useState<number[]>(prefs.sids);
+  const [compare, setCompare] = useState(prefs.compare);
+  useEffect(() => {
+    if (!prefsKey) return;
+    try { localStorage.setItem(prefsKey, JSON.stringify({ range,sids,compare,custom })); } catch { /* 会话仍可使用 */ }
+  }, [prefsKey, range, sids, compare, custom]);
+
+  const r = rangeOf(range, custom,status?.business_end);
+  const filter: BiFilter = useMemo(() => ({ start:r.start,end:r.end,sids,compare,revision,scope_id:status.scope_id }),
+    [r.start,r.end,sids,compare,revision,status.scope_id]);
+  const period=[r.start,r.end,compare?"1":"0"].join("/");
+
+  const hasData = status.coverage.rows > 0 || status.coverage.stores.some(s => s.days > 0);
+  const storeList = status.stores || [];
+  const options = groupedStoreOptions(storeList, (s) => Number(s.sid));
+  const storeChoices = options.map(o => {
+    if (!options.some(other => other.value !== o.value && other.group === o.group && other.label === o.label)) return o;
+    const country = storeList.find(s => s.sid === o.value)?.country || "";
+    return {...o, label: [o.label, country, o.value].filter(Boolean).join(" · ")};
+  });
+  const unavailable = sids.some(id => !storeList.some(store => store.sid === id));
   // 同步跑完一轮时让各标签重新取数
   const [dataTick, setDataTick] = useState(0);
   const wasRunning = useRef(false);
@@ -136,11 +174,13 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
     wasRunning.current = !!status?.progress?.running;
   }, [status?.progress?.running]);
 
-  const yesterday = rangeOf("7", custom).end;
+  const yesterday = status?.business_end || rangeOf("7", custom).end;
   const showControls = !!revision || (!!status && hasData);
   const covered = status?.dates?.filter(d=>d>=r.start && d<=r.end).length ?? 0;
+  const pending = status?.pending_dates?.filter(d=>d>=r.start && d<=r.end).length ?? 0;
+  const confirmed = Math.max(0,covered-pending);
   const expected = Math.round((Date.parse(r.end)-Date.parse(r.start))/86400000)+1;
-  const webRefresh=revision && <WarehouseRefresh key={revision+period} scope="performance" revision={revision}
+  const webRefresh=status && revision && <WarehouseRefresh key={revision+period} scope="performance" revision={revision}
     period={period} reload={()=>{void loadStatus();void checkAccount?.();setDataTick(n=>n+1);}}/>;
 
   return (
@@ -148,12 +188,12 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
       <PageHeader<Tab>
         title="经营分析"
         meta={status && <>
-          {revision ? <MetaItem tone={covered===expected?"good":"idle"}>产品表现 · 已同步 {covered}/{expected} 天</MetaItem> : <SyncMeta status={status} />}
+          {revision ? <MetaItem tone={confirmed===expected?"good":"idle"}>产品表现 · 已确认 {confirmed}/{expected} 天</MetaItem> : <SyncMeta status={status} />}
           {showControls && (
             // 金额单位是「这页数字怎么读」的状态，不是要操作的控件：放状态行，给页头那一行腾地方
             <span className="bi-currency">
-              金额 {status.currency || status.coverage.currency || "CNY"}
-              <InfoTip>各店铺的金额由领星按它的汇率折算成同一币种后再相加。比率一律按「总和 ÷ 总和」重算，不是把每天的比率求平均。</InfoTip>
+              筛选币种 {status.currency || "待核实"}
+              <InfoTip>仅汇总同一币种的金额。工作台不另行换汇。请按原报表核对折算依据和日期。</InfoTip>
             </span>
           )}
         </>}
@@ -170,7 +210,7 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
                              compare={compare} onCompare={setCompare} />
             {storeList.length > 1 && (
               <MultiSelect<number> icon="store" allLabel="全部店铺" unit="个店铺" value={sids} onChange={setSids}
-                                   options={groupedStoreOptions(storeList, (s) => Number(s.sid))} />
+                                   options={storeChoices} />
             )}
             {webRefresh}
           </>
@@ -179,17 +219,20 @@ function Dashboard({revision,checkAccount}:{revision?:string;checkAccount?:()=>P
 
       {/* 页头一行吸顶，其余整页滚（ds-craft §2 / §39） */}
       <div className="bi-scroll">
-      {statusErr && <Notice tone="bad">{statusErr}</Notice>}
-      {!status && !statusErr && <Card><Skeleton rows={4} /></Card>}
-      {revision && status && covered>0 && covered<expected &&
-        <Notice tone="warn">仅汇总已同步的 {covered} 天。历史数据补齐后自动更新。</Notice>}
-      {revision && status && !covered ? (
+      {(status.progress?.last_error || status.coverage.last_error?.error) &&
+        <Notice tone="bad">{status.progress?.last_error ? "最近一次同步失败 · " + status.progress.last_error :
+          status.coverage.last_error?.day + " 同步失败 · " + status.coverage.last_error?.error}</Notice>}
+      {unavailable ? (
+        <Notice tone="warn">原筛选包含当前不可用的店铺，已暂停查询。
+          <Button onClick={()=>setSids([])}>查看当前全部店铺</Button>
+        </Notice>
+      ) : revision && !covered ? (
         <Card><EmptyState icon="bi" title="所选日期暂无产品表现"
           desc="工作台会用已登录的领星账号按天读取，完成后自动显示。也可点刷新重试。"/></Card>
       ) : status && !hasData && !revision ? (
         <Onboarding status={status} onEnable={async () => { await biSync(true); await loadStatus(); }} />
       ) : status && (
-        <div className="dsx-stack dsx-enter" key={revision ? tab+period+sids.join(",") : tab}>
+        <div className="dsx-stack dsx-enter" key={tab}>
           {tab === "overview" && <OverviewTab filter={filter} tick={dataTick} />}
           {tab === "sales" && <FocusTab filter={filter} tick={dataTick} focus="sales" />}
           {tab === "ads" && <FocusTab filter={filter} tick={dataTick} focus="ads" />}
@@ -284,23 +327,56 @@ function Onboarding({ status, onEnable }: { status: BiStatus; onEnable: () => Pr
   );
 }
 
-/* ── 数据加载（事件驱动 + 序号防串）───────────────────────────────────────── */
+/* ── 数据加载（切换前清空旧结果，丢弃旧响应）───────────────────────────────────────── */
 
-function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
+function useLoad<T>(fn: () => Promise<T>, deps: unknown[], delay = 0) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
-  const seq = useRef(0);
-  useEffect(() => {
-    const my = ++seq.current;
+  useLayoutEffect(() => {
+    let active = true;
     setLoading(true);
+    setData(null);
     setErr("");
-    fn().then((d) => { if (my === seq.current) setData(d); })
-      .catch((e) => { if (my === seq.current) setErr(errText(e, "读取失败")); })
-      .finally(() => { if (my === seq.current) setLoading(false); });
+    const read = () => fn().then((d) => { if (active) setData(d); })
+      .catch((e) => { if (active) setErr(errText(e, "读取失败")); })
+      .finally(() => { if (active) setLoading(false); });
+    const timer = delay ? window.setTimeout(read, delay) : undefined;
+    if (!delay) void read();
+    return () => { active = false; window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
   return { data, err, loading };
+}
+
+function noSnapshot(ov:BiOverview) {
+  return ov.quality==="missing" || ov.quality==="failed" ||
+    (!ov.quality && ov.complete_days===0 && !ov.series.some(d=>d.synced_stores));
+}
+
+function Coverage({ov}:{ov:BiOverview}) {
+  if(noSnapshot(ov))return <Card><EmptyState icon="bi" title={ov.quality==="failed"?"获取失败":"待获取经营数据"}
+    desc={ov.start+" 至 "+ov.end+" 暂无可核对的日表。请点刷新重试。"}/></Card>;
+  const pending=ov.series.filter(d=>d.quality==="unconfirmed"||d.quality==="provisional");
+  const fetched=Math.max(0,...ov.series.map(d=>d.fetched||0));
+  const incomplete=ov.complete_days!==ov.days || (ov.quality && ov.quality!=="complete");
+  const missing=ov.missing_fields ?? ov.totals.missing_fields ?? [];
+  const labels:Record<string,string> = {
+    net_amount:"净销售额", b2b_amount:"B2B 销售额", promotion_amount:"促销销售额",
+    promotion_discount:"促销折扣", return_goods_count:"退货量", ads_sp_cost:"SP 广告费",
+    ads_sd_cost:"SD 广告费", shared_ads_sb_cost:"SB 广告费", impressions:"曝光量", clicks:"点击量",
+    ad_order_quantity:"广告订单量", buy_box_percentage:"Buybox", currency:"币种",
+  };
+  const gaps = missing.map(k=>M[k]?.label || labels[k] || k);
+  return <>
+    {incomplete && <Notice tone="warn">已确认 {ov.complete_days}/{ov.days} 天，以下合计仅含已取回的记录，暂停环比和归因。
+      {pending.length>0 && "当日暂估或跨日待确认 "+pending.map(d=>d.day).join("、")+"。"}
+      {ov.quality==="stale"&&"最近刷新失败，展示旧快照。"} <Link to="/warehouse?tab=health">查看数据健康</Link>
+      {fetched>0 && "最近读取 "+new Date(fetched*1000).toLocaleString()}</Notice>}
+    {!ov.currency && <Notice tone="warn">报表币种待核实，金额不可用于经营判断。</Notice>}
+    {(gaps.length>0 || ov.metric_quality==="partial" || ov.metric_quality==="missing") &&
+      <Notice tone="warn">字段不全{gaps.length>0 && " · "+gaps.join("、")}。缺项和无法计算的指标显示为 —，请核对原报表。</Notice>}
+  </>;
 }
 
 function Incomplete({ ov }: { ov: BiOverview }) {
@@ -324,9 +400,11 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
   if (err) return <Notice tone="bad">{err}</Notice>;
   if (loading && !ov) return <LoadingBoard />;
   if (!ov) return null;
+  if(noSnapshot(ov))return <Coverage ov={ov}/>;
   const cur = ov.currency;
   return (
     <>
+      <Coverage ov={ov}/>
       <OverviewHero ov={ov} />
       <BiMetricBoard groups={OVERVIEW_KPIS} cur={ov.totals} prev={ov.prev?.totals} series={ov.series}
                      prevSeries={ov.prev?.series} currency={cur} footnote={<Incomplete ov={ov} />} />
@@ -336,10 +414,11 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
           <Movers title="拖累最多" desc="销售额比上一期减少最多的商品" rows={ov.movers.down} currency={cur} />
         </div>
       )}
-      <Card title="按店铺" desc="各店本期表现，金额已折算成同一币种" flush>
-        <ShareBar label="各店销售额占比" fmt={(v) => fmtHeadline(M.amount, v, cur)} parts={storeShare(ov.stores)} />
-        <BiTableView rows={ov.stores} dim="store" sort="amount" desc onSort={() => undefined} currency={cur}
-                     compare={filter.compare}
+      <Card title="按店铺" desc={"本期金额 · " + (cur || "币种待核实")} flush>
+        {cur && ov.stores.every(r => r.amount != null && r.amount >= 0) &&
+          <ShareBar label="各店销售额占比" fmt={(v) => fmtHeadline(M.amount, v, cur)} parts={storeShare(ov.stores)} />}
+        <BiTableView rows={ov.stores} dim="store" sort="amount" desc currency={cur}
+                     compare={!!ov.prev}
                      cols={[M.amount, M.order_items, M.cvr, M.spend, M.tacos, M.predict_gross_profit, M.margin, M.refund_rate]
                        .map((d) => ({ key: d.key, label: d.label, def: d, sortable: false }))} />
       </Card>
@@ -350,19 +429,21 @@ function OverviewTab({ filter, tick }: { filter: BiFilter; tick: number }) {
 /**
  * 总览顶部的汇总条：全站唯一一块深墨绿（参照 Helium 10 首屏的深海军蓝，ADR-0054）。
  * 只放这段时间最要紧的一个数（销售额）+ 环比 + 三个副数，右边一排按天的亮绿柱。
- * 全是 0 时柱子换成浅色占位并说一句「还没有销售数据」，不画一排贴底的线。
+ * 全零、缺失与负值分别说明，不画占位柱。
  */
 function OverviewHero({ ov }: { ov: BiOverview }) {
   const cur = ov.currency, t = ov.totals, p = ov.prev?.totals;
   const d = deltaOf(M.amount, t.amount, p?.amount);
-  const vals = ov.series.map((x) => (Number.isFinite(x.amount as number) ? (x.amount as number) : 0));
-  const max = Math.max(0, ...vals);
-  const empty = !(max > 0);
-  const subs: [string, MetricDef][] = [["订单", M.order_items], ["订单毛利", M.predict_gross_profit], ["毛利率", M.margin]];
+  const vals = ov.series.map(x => x.complete && Number.isFinite(x.amount) ? x.amount : null);
+  const known = vals.filter((v): v is number => v != null);
+  const max = Math.max(0, ...known);
+  const note = !known.length ? "暂无已确认的销售额" : known.some(v => v < 0)
+    ? "含负金额，请查看每日走势" : max === 0 ? "已确认的销售额均为 0" : "";
+  const subs: [string, MetricDef][] = [["订单项", M.order_items], ["订单毛利", M.predict_gross_profit], ["毛利率", M.margin]];
   return (
     <section className="bi-hero" aria-label="本期汇总">
       <div className="bi-hero-main">
-        <div className="bi-hero-label">销售额 · {ov.start.slice(5)} ~ {ov.end.slice(5)}</div>
+        <div className="bi-hero-label">销售额 · {cur || "币种待核实"} · {ov.start.slice(5)} ~ {ov.end.slice(5)}</div>
         <div className="bi-hero-row">
           <span className="bi-hero-num dsx-num">{fmtHeadline(M.amount, t.amount, cur)}</span>
           {d && <span className={"bi-hero-delta " + d.tone}>{d.tone !== "flat" && <Icon name={d.up ? "arrow-up" : "arrow-down"} size={13} />}{d.text}{d.tone !== "flat" && <small>比上一期</small>}</span>}
@@ -373,12 +454,11 @@ function OverviewHero({ ov }: { ov: BiOverview }) {
           ))}
         </div>
       </div>
-      <div className={"bi-hero-viz" + (empty ? " empty" : "")} aria-hidden>
-        {vals.map((v, i) => (
-          <i key={i} style={{ height: empty ? `${28 + 16 * Math.sin(i / 2.6) + 10 * Math.sin(i / 1.3 + 1)}%` : `${Math.max(3, (v / max) * 100)}%` }}
-             className={!empty && i === vals.length - 1 ? "last" : undefined} />
+      <div className="bi-hero-viz" aria-hidden>
+        {note ? <span className="bi-hero-empty">{note}</span> : vals.map((v, i) => (
+          <i key={i} style={{visibility: v == null ? "hidden" : "visible", height: v == null ? 0 : `${v / max * 100}%`}}
+             className={i === vals.length - 1 ? "last" : undefined} />
         ))}
-        {empty && <span className="bi-hero-empty">这段时间还没有销售数据</span>}
       </div>
     </section>
   );
@@ -453,34 +533,49 @@ const FOCUS: Record<"sales" | "ads" | "profit", {
     ],
     cols: [M.amount, M.predict_gross_profit, M.margin, M.tacos, M.refund_rate],
     sort: "predict_gross_profit", desc: false, table: "商品毛利", tableDesc: "按订单毛利从低到高，亏钱的在最前",
-    note: "订单毛利按下单时估算，当天就有数；结算毛利要等亚马逊结算，最近一两周会偏低。",
+    note: "未结清的费用可能改变结算毛利，毛利不代表净利润。",
   },
 };
 
+// 环比需要两期数据。切到无法对比的范围时，不让隐藏列继续控制表格和导出。
+function useBiSort(overview: BiOverview | null, defaultSort: string, defaultDesc: boolean) {
+  const [order, setOrder] = useState({ sort: defaultSort, desc: defaultDesc });
+  const { sort, desc } = order.sort === "amount_change" && overview && !overview.prev
+    ? { sort: defaultSort, desc: defaultDesc } : order;
+  const onSort = (key: string) => setOrder({ sort: key, desc: key === sort ? !desc : true });
+  return { sort, desc, onSort };
+}
+
 function FocusTab({ filter, tick, focus }: { filter: BiFilter; tick: number; focus: "sales" | "ads" | "profit" }) {
   const cfg = FOCUS[focus];
-  const [sort, setSort] = useState(cfg.sort);
-  const [desc, setDesc] = useState(cfg.desc);
   const ov = useLoad(() => biOverview(filter), [filter, tick]);
+  const { sort, desc, onSort } = useBiSort(ov.data, cfg.sort, cfg.desc);
+  const label = sort === "amount_change" ? "销售额环比" : cfg.cols.find(c => c.key === sort)?.label;
+  const description = sort === cfg.sort && desc === cfg.desc ? cfg.tableDesc
+    : `按${label}从${desc ? "高到低" : "低到高"}`;
   const tb = useLoad(() => biTable(filter, { dim: "asin", sort, desc, limit: 50 }), [filter, tick, sort, desc]);
-  const onSort = (k: string) => { if (k === sort) setDesc((d) => !d); else { setSort(k); setDesc(true); } };
   if (ov.err) return <Notice tone="bad">{ov.err}</Notice>;
   if (ov.loading && !ov.data) return <LoadingBoard />;
   if (!ov.data) return null;
+  if(noSnapshot(ov.data))return <Coverage ov={ov.data}/>;
   const cur = ov.data.currency;
   return (
     <>
+      <Coverage ov={ov.data}/>
+      {focus==="profit" && <Notice tone="neutral">订单毛利按下单时预计，结算毛利按实际结算入账，结算日期可能晚于订单日期。
+        <Link to={"/store?tab=profit&source="+(filter.revision?"web":"api")}>查看结算及费用明细</Link></Notice>}
       <BiMetricBoard groups={cfg.kpis} cur={ov.data.totals} prev={ov.data.prev?.totals} series={ov.data.series}
                      prevSeries={ov.data.prev?.series} currency={cur}
                      footnote={<>{cfg.note && <span>{cfg.note} </span>}<Incomplete ov={ov.data} /></>} />
-      <Card title={cfg.table} desc={cfg.tableDesc} flush
+      <Card title={cfg.table} desc={description} flush
             actions={<Link className="dsx-btn ghost sm" to="/bi?tab=detail">全部明细<Icon name="arrow-right" size={14} /></Link>}>
         {tb.err ? <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div>
-          : tb.loading && !tb.data ? <div className="bi-pad"><Skeleton rows={5} /></div>
-          : tb.data && (tb.data.rows.length === 0
+          : tb.data?.rows.length === 0
             ? <EmptyState compact icon="bi" title="这段时间没有数据" desc="换一个时间范围，或者确认这几天已经同步完。" />
-            : <BiTableView rows={tb.data.rows} dim="asin" sort={sort} desc={desc} onSort={onSort} currency={cur}
-                           compare={filter.compare} cols={cfg.cols.map((d) => ({ key: d.key, label: d.label, def: d }))} />)}
+            : <BiTableView web={!!filter.revision} rows={tb.data?.rows ?? []} dim="asin" sort={sort} desc={desc} onSort={onSort}
+                           currency={tb.data?.currency ?? cur} compare={!!ov.data.prev && (!tb.data || tb.data.currency === cur)}
+                           cols={cfg.cols.map((d) => ({ key: d.key, label: d.label, def: d }))} />}
+        {tb.loading && !tb.data && <div className="bi-pad"><Skeleton rows={5} /></div>}
       </Card>
     </>
   );
@@ -495,24 +590,51 @@ const DETAIL_COLS: MetricDef[] = [
 
 function DetailTab({ filter, tick }: { filter: BiFilter; tick: number }) {
   const [dim, setDim] = useState<BiTable["dim"]>("asin");
-  const [sort, setSort] = useState("amount");
-  const [desc, setDesc] = useState(true);
   // ASIN 详情页「在经营分析里看」带着 ?q=<ASIN> 进来
-  const [q, setQ] = useState(() => new URLSearchParams(window.location.search).get("q") || "");
-  const [qDeb, setQDeb] = useState(q);
-  useEffect(() => { const t = window.setTimeout(() => setQDeb(q.trim()), 300); return () => window.clearTimeout(t); }, [q]);
-  const tb = useLoad(() => biTable(filter, { dim, sort, desc, limit: 500, q: qDeb }), [filter, tick, dim, sort, desc, qDeb]);
-  const onSort = (k: string) => { if (k === sort) setDesc((d) => !d); else { setSort(k); setDesc(true); } };
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(() => params.get("q") || "");
+  const editSearch = (text: string) => {
+    setQ(text);
+    if (params.has("q")) {
+      const next = new URLSearchParams(params);
+      next.delete("q");
+      setParams(next, {replace: true});
+    }
+  };
+  // 搜索文本只用于商品维度。先切换可见范围，再对新请求做防抖。
+  const search = dim === "store" ? "" : q.trim();
+  const ov = useLoad(() => biOverview(filter), [filter,tick]);
+  const { sort, desc, onSort } = useBiSort(ov.data, "amount", true);
+  const detail = { dim, sort, desc, q: search };
+  const tb = useLoad(() => biTable(filter, { ...detail, limit: 500 }),
+    [filter, tick, dim, sort, desc, search], search ? 300 : 0);
   const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const download = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    setExportError("");
+    setExporting(false);
+    return () => { download.current?.abort(); download.current = null; };
+  }, [filter, tick, dim, sort, desc, search]);
   const cols: Col[] = [
     ...DETAIL_COLS.map((d) => ({ key: d.key, label: d.label, def: d })),
     ...(dim !== "store" ? [
       { key: "avg_star", label: "评分", sortable: false, render: (r: BiRow) => (r.avg_star ? r.avg_star.toFixed(1) : "—") },
       { key: "afn_fulfillable_quantity", label: "FBA 可售", sortable: false,
-        render: (r: BiRow) => (r.afn_fulfillable_quantity == null ? "—" : String(Math.round(r.afn_fulfillable_quantity))) },
+        render: (r: BiRow) => r.afn_fulfillable_quantity == null ? "—" :
+          <span title={r.point_day ? "库存快照日期 " + r.point_day : undefined}>
+            {Math.round(r.afn_fulfillable_quantity)}
+            {r.point_day && r.point_day !== filter.end && <small>（{r.point_day}）</small>}
+          </span> },
     ] : []),
   ];
+  if(ov.err)return <Notice tone="bad">{ov.err}</Notice>;
+  if(!ov.data)return <LoadingBoard/>;
+  if(noSnapshot(ov.data))return <Coverage ov={ov.data}/>;
   return (
+    <>
+    <Coverage ov={ov.data}/>
+    {dim !== "store" && <Notice tone="neutral">FBA 可售取筛选范围内最后匹配日的库存快照，早于截止日时标注日期。缺失显示为 —。商品详情按来源和站点分店展示，不继承单店筛选。</Notice>}
     <Card flush title="明细" desc={tb.data ? `共 ${tb.data.total} 行${tb.data.total > tb.data.rows.length ? `，显示前 ${tb.data.rows.length} 行` : ""}` : undefined}
           actions={
             <>
@@ -522,29 +644,38 @@ function DetailTab({ filter, tick }: { filter: BiFilter; tick: number }) {
               {dim !== "store" && (
                 <span className="dsx-search">
                   <Icon name="search" size={14} />
-                  <input className="dsx-input" placeholder="搜 ASIN / 标题" value={q} onChange={(e) => setQ(e.target.value)} />
+                  <input className="dsx-input" placeholder="搜 ASIN / 标题" value={q} onChange={(e) => editSearch(e.target.value)} />
                 </span>
               )}
-              <Button icon="download" disabled={exporting} onClick={async () => {
+              <Button icon="download" disabled={exporting || !tb.data} onClick={async () => {
+                const ctrl = new AbortController();
+                download.current = ctrl;
+                setExportError("");
                 setExporting(true);
-                try { await saveUrl(biExportUrl(filter, dim, sort, qDeb), `经营分析-${dim}-${filter.start}_${filter.end}.csv`); }
-                finally { setExporting(false); }
+                try {
+                  const data = await biExport(filter, detail, ctrl.signal);
+                  if (!ctrl.signal.aborted) saveBlob(data, `经营分析-${dim}-${filter.start}_${filter.end}.csv`);
+                }
+                catch (e) { if (!ctrl.signal.aborted) setExportError(errText(e, "导出失败")); }
+                finally { if (download.current === ctrl) { download.current = null; setExporting(false); } }
               }}>{exporting ? "导出中…" : "导出 CSV"}</Button>
             </>
           }>
-      {tb.err && <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div>}
-      {tb.loading && !tb.data ? <div className="bi-pad"><Skeleton rows={6} /></div> : tb.data && (
-        tb.data.rows.length === 0 ? <EmptyState icon="search" title={qDeb ? `没有找到「${qDeb}」` : "这段时间没有数据"} desc={qDeb ? "试试 ASIN 的一部分，或者换个时间范围。" : "换一个时间范围，或者确认这几天已经同步完。"} /> : (
+      {exportError && <Notice tone="bad">{exportError}</Notice>}
+      {/* 加载时保留表头和键盘焦点，旧范围的行和导出仍立即清空。 */}
+      {tb.err ? <div className="bi-pad"><Notice tone="bad">{tb.err}</Notice></div> :
+        tb.data?.rows.length === 0 ? <EmptyState icon="search" title={search ? `没有找到「${search}」` : "这段时间没有数据"} desc={search ? "试试 ASIN 的一部分，或者换个时间范围。" : "换一个时间范围，或者确认这几天已经同步完。"} /> : (
           <>
-            <BiTableView rows={tb.data.rows} dim={dim} sort={sort} desc={desc} onSort={onSort}
-                         currency={tb.data.currency} compare={filter.compare} cols={cols} />
-            {tb.data.total > tb.data.rows.length && (
+            <BiTableView web={!!filter.revision} rows={tb.data?.rows ?? []} dim={dim} sort={sort} desc={desc} onSort={onSort}
+                         currency={tb.data?.currency ?? ov.data.currency} compare={!!ov.data.prev && (!tb.data || tb.data.currency === ov.data.currency)} cols={cols} />
+            {tb.data && tb.data.total > tb.data.rows.length && (
               <div className="dsx-table-foot"><span>只显示前 {tb.data.rows.length} 行</span><span>导出 CSV 是全部 {tb.data.total} 行</span></div>
             )}
           </>
-        )
-      )}
+        )}
+      {tb.loading && !tb.data && <div className="bi-pad"><Skeleton rows={6} /></div>}
     </Card>
+    </>
   );
 }
 

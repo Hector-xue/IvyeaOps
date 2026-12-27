@@ -21,6 +21,8 @@ PASSPHRASE = "correct horse battery staple"
 
 @pytest.fixture()
 def data_dir(tmp_path, monkeypatch):
+    tmp_path = tmp_path / "source"
+    tmp_path.mkdir()
     from app.core.config import settings
     monkeypatch.setattr(settings, "data_dir", tmp_path)
 
@@ -298,3 +300,141 @@ def test_restore_endpoint_refuses_to_execute_without_confirm(data_dir):
         assert ok.json()["dry_run"] is True
     finally:
         app.dependency_overrides.pop(sec.require_admin, None)
+
+def test_nested_wal_snapshot_same_names(data_dir, tmp_path):
+    from contextlib import ExitStack, closing
+    import sqlite3
+
+    with ExitStack() as stack:
+        for user in ("a", "b"):
+            path = data_dir / user / "history.db"
+            path.parent.mkdir()
+            c = stack.enter_context(closing(sqlite3.connect(path)))
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute("CREATE TABLE events(name)")
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            c.execute("INSERT INTO events VALUES(?)", (user,))
+            c.commit()
+        package = backup.create(data_dir=data_dir)
+        target = tmp_path / "roundtrip"
+        assert backup.restore(package, data_dir=target, dry_run=False)["ok"]
+        for user in ("a", "b"):
+            with closing(sqlite3.connect(target / user / "history.db")) as c:
+                assert c.execute("SELECT * FROM events").fetchall() == [(user,)]
+
+def test_encrypted_key_separate(data_dir, tmp_path):
+    path = backup.create(data_dir=data_dir)
+    sealed = backup.export_key("separate-dummy-password", data_dir)
+    assert backup.restore(path, passphrase="separate-dummy-password", sealed_key=sealed, data_dir=tmp_path)["independent_key"]
+    assert not backup.restore(path, passphrase="mismatch", sealed_key=sealed, data_dir=tmp_path)["ok"]
+
+
+def test_restore_protects_live_transactions_and_keeps_media(data_dir, tmp_path):
+    path = backup.create(data_dir=data_dir, include_media=True)
+    backup.create(data_dir=data_dir)
+    backup.prune(keep=1, data_dir=data_dir)
+    assert path.exists()
+    fresh = tmp_path / "restore"
+    fresh.mkdir()
+    sidecar = fresh / "biz.sqlite3-wal"
+    sidecar.write_bytes(b"pending")
+    assert not backup.restore(path, data_dir=fresh, dry_run=False)["ok"]
+    assert list(fresh.iterdir()) == [sidecar]
+    assert sidecar.read_bytes() == b"pending"
+
+
+def test_migrate_key_file_prompt_and_full_restore(data_dir, tmp_path, monkeypatch):
+    import getpass
+    import runpy
+    import sys
+    from pathlib import Path
+    from app.core.config import settings
+
+    archive = backup.create(data_dir=data_dir, include_media=True)
+    independent = tmp_path / "independent.enc"
+    independent.write_text(backup.export_key(PASSPHRASE, data_dir), encoding="ascii")
+    target = tmp_path / "clean"
+    monkeypatch.setattr(settings, "data_dir", target)
+    monkeypatch.setattr(getpass, "getpass", lambda *_: PASSPHRASE)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    main = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts" / "migrate.py"))["main"]
+    command = ["migrate", "import", str(archive), "--key-file", str(independent)]
+    monkeypatch.setattr(sys, "argv", command)
+    assert main() == 0 and not target.exists()
+    monkeypatch.setattr(sys, "argv", [*command, "--yes"])
+    assert main() == 0
+    assert (target / ".master.key").read_bytes() == (data_dir / ".master.key").read_bytes()
+    assert (target / "biz.sqlite3").is_file()
+
+
+@pytest.mark.parametrize("media", [False, True])
+def test_login_caches_not_portable(data_dir, media):
+    from app.services import lingxing_openapi as lo, store_accounts
+
+    marker = "synthetic-session-only"
+    for number in (0, 4):
+        account = store_accounts.Account(f"slot{number}", number, "test", "lingxing",
+                                         "https://example.invalid", "dummy", "dummy")
+        lo._save_token({"access_token": marker, "refresh_token": marker}, account)
+        assert marker in lo._token_path(account).read_text("utf-8")
+    for rel in ("cli_accounts/codex/_backup/auth.json", "cli_accounts/claude/_login/slot/.credentials.json",
+                "shared_layer_tokens.json", "mcp_oauth.json", "users/117/lingxing_token.cache.json"):
+        path = data_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"access_token": marker}), "utf-8")
+    (data_dir / "fx_rates_cache.json").write_text("{}", "utf-8")
+    archive = backup.create(data_dir=data_dir, include_media=media, passphrase=PASSPHRASE if media else "")
+    with zipfile.ZipFile(archive) as zf:
+        assert "files/fx_rates_cache.json" in zf.namelist()
+        assert not [name for name in zf.namelist() if marker.encode() in zf.read(name)]
+
+
+def test_destination_cannot_hide_user_history(data_dir):
+    user = data_dir / "users" / "117"
+    user.mkdir(parents=True)
+    (user / "history.json").write_text("history", "utf-8")
+    for directory in (user, user.parent, user / "exports"):
+        with pytest.raises(ValueError, match="备份目录"):
+            backup.create(data_dir=data_dir, dest_dir=directory)
+    assert not list(user.parent.rglob("*.zip"))
+    out = data_dir / "exports"
+    for _ in range(2):
+        with zipfile.ZipFile(backup.create(data_dir=data_dir, dest_dir=out)) as zf:
+            assert zf.read("files/users/117/history.json") == b"history"
+            assert not any(entry.endswith(".zip") for entry in zf.namelist())
+
+
+def test_legacy_login_cache_stays_in_original_archive(data_dir, tmp_path):
+    import hashlib
+
+    archive = data_dir / "legacy.zip"
+    entries = []
+    with zipfile.ZipFile(archive, "w") as zf:
+        for path in ("files/lingxing_token.json", "files/cli_accounts/codex/1/auth.json",
+                     "files/users/117/history.json"):
+            zf.writestr(path, b"old")
+            entries.append({"path": path, "bytes": 3, "sha256": hashlib.sha256(b"old").hexdigest()})
+        zf.writestr(backup.MANIFEST, json.dumps({"format": 1, "entries": entries}))
+    target = tmp_path / "empty"
+    for dry in (True, False):
+        report = backup.restore(archive, data_dir=target, dry_run=dry)
+        assert report["ok"] and report["skipped_login_caches"] == 2
+        assert report["restored"] == (0 if dry else 1)
+    assert (target / "users/117/history.json").read_bytes() == b"old"
+    assert not (target / "lingxing_token.json").exists() and not (target / "cli_accounts").exists()
+    assert len(_names(archive)) == 4
+
+
+def test_backup_rejects_ambiguous_settings_and_seals_slot_secret(data_dir):
+    path = data_dir / "hub_settings.json"
+    path.write_text(json.dumps({"lingxing_accounts": json.dumps([{"secret": SECRET}])}), "utf-8")
+    archive = backup.create(data_dir=data_dir)
+    with zipfile.ZipFile(archive) as zf:
+        cfg = json.loads(zf.read("files/hub_settings.json"))
+        value = json.loads(cfg["lingxing_accounts"])[0]["secret"]
+        assert value != SECRET and secrets.decrypt(value) == SECRET
+    repeated = '{"setting": 1, "setting": 2}'
+    path.write_text(repeated, "utf-8")
+    with pytest.raises(ValueError, match="设置加密失败"):
+        backup.create(data_dir=data_dir)
+    assert path.read_text("utf-8") == repeated and backup.inspect(archive)["ok"]

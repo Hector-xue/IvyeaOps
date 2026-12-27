@@ -14,7 +14,7 @@
 import type { IvyeaChatSessionDetail, IvyeaStepEvent } from "../api/ivyeaAgent";
 import { imageRefUrl } from "../api/assistant";
 import { stripInjected } from "./stripInjected";
-import { mergeStep, stepFromEvent, type ConsoleStep } from "./stepLabels";
+import { withReceipt, mergeStep, stepFromEvent, type ConsoleStep } from "./stepLabels";
 import type { ServerStats } from "./turnStats";
 import { restatedIndexes } from "./restatement";
 
@@ -116,9 +116,10 @@ export type RestoredSession = {
 
 export function restoreSession(detail: IvyeaChatSessionDetail | null | undefined): RestoredSession {
   const rows = detail?.messages || [];
-  const stepById = new Map<string, IvyeaStepEvent>();
+  // 不同轮次可以重用调用号。每次只取这一组调用之后的回执。
+  const stepById = new Map<string, IvyeaStepEvent[]>();
   for (const s of detail?.steps || []) {
-    if (s && (s as any).id) stepById.set(String((s as any).id), s);
+    if (s?.id) stepById.set(s.id, [...(stepById.get(s.id) || []), s]);
   }
   const skillByAnchor = new Map<string, RestoredTurn["skills"]>();
   for (const m of detail?.skill_matches || []) {
@@ -146,7 +147,15 @@ export function restoreSession(detail: IvyeaChatSessionDetail | null | undefined
     pendingSkills = undefined;
   };
 
-  for (const row of rows) {
+  function flushTail() {
+    if (!pending.length) return;
+    const turn: RestoredTurn = { role: "assistant", text: "" };
+    flushInto(turn);
+    turnNoOf.set(turn, Math.max(0, turnNo - 1));
+    turns.push(turn);
+  }
+
+  for (const [index, row] of rows.entries()) {
     const role = row?.role;
     if (role === "user") {
       // 注入给模型的技能/知识块和用户真正打的字存在同一条消息里，气泡里只留后者。
@@ -154,12 +163,7 @@ export function restoreSession(detail: IvyeaChatSessionDetail | null | undefined
       const text = stripInjected(raw);
       const images = attachedImages(raw);
       const docs = attachedDocs(raw);
-      // 上一轮没来得及归位的步骤（比如最后一步之后模型没再说话）挂到上一个 assistant 上
-      if (pending.length) {
-        const last = [...turns].reverse().find((t) => t.role === "assistant");
-        if (last) flushInto(last);
-        else { pending = []; pendingSkills = undefined; }
-      }
+      flushTail();
       // 只发图/只带附件、一个字没打，也是一轮 —— 不留下这一格，那一轮整个消失。
       if (text || images.length || docs.length) {
         const at = timeByTurn.get(turnNo)?.started_at;
@@ -178,12 +182,16 @@ export function restoreSession(detail: IvyeaChatSessionDetail | null | undefined
     }
     if (role !== "assistant") continue;      // tool 行只用来对齐，不进气泡
 
+    const receipts = new Map<string, string>();
+    for (let i = index + 1; i < rows.length && rows[i]?.role === "tool"; ++i) {
+      if (rows[i].tool_call_id) receipts.set(String(rows[i].tool_call_id), rows[i].content || "");
+    }
     for (const call of row.tool_calls || []) {
-      const ev = stepById.get(String(call.id));
+      const ev = stepById.get(String(call.id))?.shift();
       // 没有对应步骤记录（改动之前落盘的会话）就跳过：宁可少一行，也不拿工具名
       // 编一条"状态未知"的记录出来充数。
       if (!ev) continue;
-      pending = mergeStep(pending, stepFromEvent(ev));
+      pending = mergeStep(pending, withReceipt(stepFromEvent(ev), receipts.get(String(call.id))));
       const skills = skillByAnchor.get(String(call.id));
       if (skills?.length && !pendingSkills) pendingSkills = skills;
     }
@@ -196,12 +204,7 @@ export function restoreSession(detail: IvyeaChatSessionDetail | null | undefined
     turns.push(turn);
   }
 
-  // 收尾：最后一批步骤还没归位（一轮以工具调用结束、没有收尾正文）
-  if (pending.length) {
-    const last = [...turns].reverse().find((t) => t.role === "assistant");
-    if (last) flushInto(last);
-    else turns.push({ role: "assistant", text: "", steps: pending });
-  }
+  flushTail();
 
   // 同一段话被后面那条**整段重抄了一遍**（判据见 lib/restatement）。有些模型每次
   // 工具调用之后都会把已经说过的结论从头再写一遍，存档里那几条都是真实存在的

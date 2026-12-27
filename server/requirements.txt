@@ -1,7 +1,12 @@
-fastapi==0.128.8
+# 3.9 保留最后的兼容线，剩余公告及发布限制见 DEP-02。
+fastapi==0.128.8; python_version < "3.10"
+fastapi==0.135.4; python_version >= "3.10"
+starlette==0.49.3; python_version < "3.10"
+starlette==1.3.1; python_version >= "3.10"
 uvicorn[standard]==0.39.0
 httpx==0.28.1
-python-dotenv>=1.0.0
+python-dotenv>=1.2.1; python_version < "3.10"
+python-dotenv>=1.2.2; python_version >= "3.10"
 itsdangerous>=2.2.0
 bcrypt>=4.1.0
 pydantic>=2.9.0
@@ -16,20 +21,32 @@ openpyxl>=3.1.0
 # HTML 报告里 Ctrl+P —— 为一个导出格式要求每台机器装 chrome 不划算。
 python-pptx>=1.0.0
 # 视频给智能体看：抽帧 / 抽音轨（包里自带各平台的 ffmpeg，ADR-0081）
-imageio-ffmpeg>=0.5.1
-pypdf>=4.0.0
-psd-tools==1.10.2
-Pillow>=11.0.0
-python-multipart>=0.0.9
+imageio-ffmpeg>=0.6.0; python_version < "3.10"
+imageio-ffmpeg>=0.8.2; python_version >= "3.10"
+pypdf>=6.21.4; python_version < "3.10"
+pypdf>=7.2.0; python_version >= "3.10"
+Pillow==11.3.0; python_version < "3.10"
+Pillow==12.3.0; python_version >= "3.10" and python_version < "3.11"
+Pillow==13.0.0; python_version >= "3.11"
+python-multipart==0.0.20; python_version < "3.10"
+python-multipart==0.0.32; python_version >= "3.10" and python_version < "3.11"
+python-multipart==0.0.37; python_version >= "3.11"
 # 会员账号登录和单条只读查询，使用 Edge、Chrome 或随部署准备的 Chromium。
-playwright==1.60.0
+# Linux 需 libatomic.so.1。安装阶段实测随包 Node 和驱动，不能用系统 Node 代替。
+playwright==1.60.0; python_version < "3.10"
+playwright==1.66.1; python_version >= "3.10"
 pyte>=0.8.2
 # Windows ConPTY backend for the server-terminal board (Unix uses the stdlib pty
 # module). Environment-marked so it's NEVER installed on Linux/macOS — the Linux
 # server + this repo's venv are completely unaffected.
 pywinpty>=2.0.10; sys_platform == "win32"
 # AES for 领星 OpenAPI signing (app/services/lingxing_openapi.py).
-cryptography>=42.0.0
+cryptography>=50.0.0; python_full_version >= "3.9.2"
+cryptography>=42.0.0; python_full_version < "3.9.2"
+certifi>=2026.10.18
+idna>=3.15
+anyio>=4.14.2; python_version >= "3.10"
+anyio>=4.12.1; python_version < "3.10"
 # Lets pydantic evaluate `X | None` annotations on Python 3.9 (the default on
 # RHEL9/CentOS9/Rocky/Debian 11/Ubuntu 20.04). Without it a fresh venv crashes
 # at startup with "Unable to evaluate type annotation 'str | None'".

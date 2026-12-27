@@ -26,7 +26,8 @@ from app.core import marketplaces as _mkt
 from app.services import lingxing_data as _data
 from app.services import lingxing_openapi as _openapi
 from app.services import lingxing_service as _gw
-from app.services.bi import source, warehouse
+from app.services import store_accounts
+from app.services.bi import business_time, source, warehouse, ownership
 
 logger = logging.getLogger("ivyea.services.bi.sync")
 
@@ -45,8 +46,7 @@ _lock = asyncio.Lock()
 
 
 def currency() -> str:
-    c = str(_hs.get("bi_currency") or "CNY").upper()
-    return c if c in ("CNY", "USD") else "CNY"
+    return warehouse.current_currency()
 
 
 def backfill_days() -> int:
@@ -67,8 +67,16 @@ def plan(sids: List[int], *, today: Optional[date] = None, now: Optional[float] 
          days: Optional[int] = None, cur: Optional[str] = None) -> List[tuple]:
     """算出这一轮要拉的 (sid, day) 列表，新的天在前。纯函数，便于测试。"""
     now = now if now is not None else time.time()
-    today = today or date.today()
+    if today is None:
+        stores = warehouse.stores()
+        groups = {}
+        for sid in sids:
+            groups.setdefault(business_time.today([stores.get(sid, {})], now), []).append(sid)
+        return sorted((item for day, group in groups.items()
+                       for item in plan(group, today=day, now=now, days=days, cur=cur)),
+                      key=lambda v: v[1], reverse=True)
     cur = cur or currency()
+    stores = warehouse.stores()
     win = window(today, days)
     states = warehouse.sync_states(sids, win)
     recent = set(win[:_RECENT_DAYS])
@@ -80,11 +88,14 @@ def plan(sids: List[int], *, today: Optional[date] = None, now: Optional[float] 
                 todo.append((sid, day))
                 continue
             age = now - float(st.get("synced_at") or 0)
-            if st.get("status") != "ok":
-                if age > _RETRY_ERROR_AFTER_S:
+            if st.get("status") != "ok" or st.get("error"):
+                if now - float(st.get("failed_at") or st.get("synced_at") or 0) > _RETRY_ERROR_AFTER_S:
                     todo.append((sid, day))
                 continue
             if st.get("currency") and st["currency"] != cur:
+                todo.append((sid, day))
+            elif day < today.isoformat() and business_time.today(
+                    [stores.get(sid, {})], st.get("synced_at") or 0).isoformat() <= day:
                 todo.append((sid, day))
             elif day == today.isoformat() and age > _TODAY_REFRESH_S:
                 todo.append((sid, day))
@@ -94,61 +105,111 @@ def plan(sids: List[int], *, today: Optional[date] = None, now: Optional[float] 
 
 
 async def _store_list() -> List[Dict[str, Any]]:
-    """店铺清单。连不上时用缓存（店铺不常变）。"""
-    try:
-        res = await _data.fetch_dataset("sellers", {}, caller="bi")
-        rows = res.get("rows") or []
-    except (_gw.LingXingError, ValueError):
-        hit = _data.latest_cached("sellers")
-        rows = (hit or {}).get("rows") or []
+    """新同步以本次完整账号清单为准，旧缓存不能新增或恢复授权。"""
+    scopes = ownership.identities()
+    res = await _data.fetch_dataset("sellers", {}, caller="bi", force=True)
+    rows = res.get("rows")
+    if res.get("partial"):
+        raise ValueError("店铺清单不完整，请重新确认授权")
+    if not isinstance(rows, list) or any(res.get(k) for k in ("errors", "error", "stale")):
+        return []
+    if res.get("total") != len(rows) and not (rows and res.get("total") is None):
+        raise ValueError("店铺授权清单数量未核实，请重新同步")
     out = []
-    for row in rows if isinstance(rows, list) else []:
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("领星店铺清单格式异常")
+        ownership.site(row)
         meta = _mkt.store_meta(row)
-        if isinstance(meta.get("sid"), int):
-            out.append(meta)
-    if out:
-        warehouse.save_stores(out)
+        meta["seller_account_id"] = row.get("seller_account_id") or ""
+        sid = meta["sid"]
+        ownership.owner(sid, scopes)
+        account = store_accounts.by_index(store_accounts.split_sid(sid)[0])
+        if not account or meta["erp_account"] != account.id or not ownership.site(meta):
+            raise ValueError("领星店铺清单的授权账号或站点不符")
+        out.append(meta)
+    if scopes != ownership.identities() or len({s["sid"] for s in out}) != len(out):
+        raise ValueError("领星账号变化或店铺编号重复，请刷新")
+    warehouse.save_stores(out, snapshot=True, scopes=scopes)
     return out
 
 
 def status() -> Dict[str, Any]:
     conn = _openapi.connection_state()
+    with warehouse.read_snapshot():
+        stores = list(warehouse.stores().values())
+        scope_id = warehouse.scope_id()
+        account_id = ownership.digest(ownership.identities())
+        cur = currency()
+        coverage = warehouse.coverage(cur)
+    progress = dict(_progress)
+    if progress.pop("account", account_id) != account_id:
+        progress = {"running": False, "done": 0, "total": 0, "started_at": 0.0,
+                    "finished_at": 0.0, "last_error": "", "trigger": ""}
     return {
         "enabled": bool(_hs.get("bi_sync_enabled")),
+        "scope_id": scope_id,
+        "account_id": account_id,
         "lingxing_configured": _openapi.is_configured(),
         "lingxing_enabled": _gw.is_master_enabled(),
         "connection": conn,
-        "currency": currency(),
+        "currency": cur,
         "backfill_days": backfill_days(),
-        "progress": dict(_progress),
-        "coverage": warehouse.coverage(),
-        "stores": list(warehouse.stores().values()),
+        "progress": progress,
+        "coverage": coverage,
+        "stores": stores,
+        "business_end": (business_time.today(stores) - timedelta(days=1)).isoformat(),
     }
 
 
 async def sync_once(*, trigger: str = "scheduled", max_calls: int = _MAX_CALLS_PER_ROUND) -> Dict[str, Any]:
     """跑一轮。同时只允许一轮（手动触发撞上后台那轮时直接返回当前进度）。"""
     if _lock.locked():
-        return {"skipped": "running", "progress": dict(_progress)}
+        return {"skipped": "running", "progress": status()["progress"]}
     async with _lock:
         _progress.update(running=True, done=0, total=0, started_at=time.time(),
-                         last_error="", trigger=trigger)
+                         last_error="", trigger=trigger, account=ownership.digest(ownership.identities()))
         try:
             if not (_openapi.is_configured() and _gw.is_master_enabled()):
                 _progress["last_error"] = "领星未配置或数据总开关未开"
                 return {"skipped": "lingxing_off"}
-            stores = await _store_list()
+            scopes = ownership.identities()
+            try:
+                stores = await _store_list()
+            except (_gw.LingXingError, ValueError) as exc:
+                # 未核实的清单不得继续充当授权。保留日表和原元数据，等待下一次全量确认。
+                if scopes == ownership.identities():
+                    warehouse.save_stores([], snapshot=True, scopes=scopes)
+                _progress["last_error"] = str(exc)
+                return {"skipped": "store_list_failed"}
+            if scopes != ownership.identities():
+                _progress["last_error"] = "领星授权或币种已变化，请重新同步"
+                return {"skipped": "scope_changed"}
             sids = [s["sid"] for s in stores]
+            if not sids:
+                warehouse.save_stores([], snapshot=True, scopes=scopes)
+                _progress["last_error"] = "没有取得可用的 API 店铺，请核对连接和授权范围"
+                return {"skipped": "no_stores"}
             todo = plan(sids)[:max_calls]
             _progress["total"] = len(todo)
             cur = currency()
+            scope_id = warehouse.scope_id()
             for sid, day in todo:
+                if scope_id != warehouse.scope_id() or cur != currency():
+                    _progress["last_error"] = "领星授权或币种已变化，请重新同步"
+                    break
                 try:
                     rows = await source.fetch_store_day(sid, day, cur)
-                    warehouse.replace_day(sid, day, cur, rows)
+                    if scope_id != warehouse.scope_id() or cur != currency():
+                        _progress["last_error"] = "领星授权或币种已变化，请重新同步"
+                        break
+                    warehouse.replace_day(sid, day, cur, rows, scopes=scopes)
                 except (_gw.LingXingError, ValueError) as exc:
                     msg = str(exc)
-                    warehouse.mark_error(sid, day, cur, msg)
+                    if scope_id != warehouse.scope_id() or cur != currency():
+                        _progress["last_error"] = "领星授权或币种已变化，请重新同步"
+                        break
+                    warehouse.mark_error(sid, day, cur, msg, scopes=scopes)
                     _progress["last_error"] = msg
                     # 令牌换不到 = 整个账号连不上：停下整轮，别挨个店撞墙
                     if _openapi.connection_state().get("ok") is False:
@@ -157,7 +218,10 @@ async def sync_once(*, trigger: str = "scheduled", max_calls: int = _MAX_CALLS_P
                         break
                 except Exception as exc:   # noqa: BLE001 — 单天出错不拖垮整轮
                     logger.warning("BI 同步 %s %s 异常：%s", sid, day, exc, exc_info=True)
-                    warehouse.mark_error(sid, day, cur, f"{type(exc).__name__}: {exc}")
+                    _progress["last_error"] = "产品表现读取失败，请检查店铺及日期"
+                    if scope_id != warehouse.scope_id() or cur != currency():
+                        break
+                    warehouse.mark_error(sid, day, cur, _progress["last_error"], scopes=scopes)
                 _progress["done"] += 1
                 await asyncio.sleep(_CALL_GAP_S)
             return {"done": _progress["done"], "total": _progress["total"]}

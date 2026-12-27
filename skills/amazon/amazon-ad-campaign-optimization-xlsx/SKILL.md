@@ -76,7 +76,7 @@ python scripts/parse_csvs.py \
 ### Step 3 — LLM 出 plan.json
 
 把以下打包给 LLM：
-- `aggregated.json`（top30 + by_campaign + by_keyword + totals）
+- `aggregated.json`（top30 + by_campaign + by_keyword + totals）。先核对 warnings 和逐行 undefined_metrics。列入其中的指标没有有效分母，数值 0 仅为旧版占位，报告中显示为“—”，不得用于排序、估算或建议。
 - `sif_data.json`
 - 用户输入：goal / protected_keywords / product_notes / marketplace
 - `references/decision_rules.md`（决策铁律 + 数据驱动 + 破例规则）

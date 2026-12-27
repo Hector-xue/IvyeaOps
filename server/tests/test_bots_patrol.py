@@ -84,6 +84,37 @@ def _fake_tools(monkeypatch, calls: list, allowed=("store_inventory", "store_pro
     monkeypatch.setattr(runner, "run_program", run_program)
 
 
+def test_patrol_follows_global_on_each_run_and_respects_explicit_choice(fake, monkeypatch):
+    from app.services.bots import roster
+
+    bots = [{"kind": "agent", "id": b, "ready": True, "primary": i == 1}
+            for i, b in enumerate(("first", "global"))]
+    monkeypatch.setattr(roster, "build", lambda: bots)
+    _fake_tools(monkeypatch, [])
+    used = []
+    async def analyze(bot, system, prompt):
+        used.append(bot)
+        return '{"summary":"ok","suggestions":[]}'
+    monkeypatch.setattr(runner, "generate", analyze)
+    key = patrol.memory.owner_key(OWNER)
+    def run():
+        return asyncio.run(patrol.run_once(key))
+
+    patrol.save_settings(OWNER, {"bot": ""})
+    assert run()["bot"] == "global"
+    bots[1]["ready"] = False
+    assert "全局智能体不可用" in run()["error"]
+    bots[0]["primary"], bots[1]["primary"], bots[1]["ready"] = True, False, True
+    assert run()["bot"] == "first"
+    patrol.save_settings(OWNER, {"bot": "global"})
+    assert run()["bot"] == "global"
+    bots[1]["enabled"] = False
+    assert "指定的智能体不可用" in run()["error"]
+    assert used == ["global", "first", "global"]
+    assert patrol._pick_bot("removed", bots) == ""
+    assert patrol._pick_bot("", [{"kind":"program","id":"ops","ready":True,"primary":True}]) == ""
+
+
 def test_run_then_inbox_then_mission(fake, monkeypatch):
     calls: list[str] = []
     _fake_tools(monkeypatch, calls)
@@ -141,3 +172,33 @@ def test_dismiss():
     assert patrol.open_suggestions(OWNER) == []
     with pytest.raises(patrol.PatrolError):
         patrol.dismiss(OWNER, "nope")
+
+
+@pytest.mark.parametrize("change", [{"metric_quality": "partial"}, {"mixed_currency": True},
+                                    {"provisional": True}, {"stale": True}, {"quality": "failed"}])
+def test_unverified_store_report_never_drives_patrol(fake, monkeypatch, change):
+    """不可信金额不进提示词。另一项可独立成立的传感器仍可用。"""
+    _fake_tools(monkeypatch, [])
+    sent = []
+
+    async def run_program(principal, tool, args, *, jti):
+        if tool == "store_profit":
+            return {"ok": True, "result": {"quality": "complete", "note": "请核对毛利与币种",
+                                          "report_md": "UNSAFE-1234", **change}}
+        return {"ok": True, "result": {"quality": "complete", "report_md": "核实库存为 18 件"}}
+
+    async def analyze(bot, system, prompt):
+        sent.append(prompt)
+        return '{"summary":"库存 18 件","suggestions":[]}'
+
+    monkeypatch.setattr(runner, "run_program", run_program)
+    monkeypatch.setattr(runner, "generate", analyze)
+    key = patrol.memory.owner_key(OWNER)
+    patrol.save_settings(OWNER, {"enabled": True, "sensors": ["store_profit"]})
+    only_bad = asyncio.run(patrol.run_once(key))
+    assert not sent and only_bad["error"] and not only_bad["suggestions"]
+    assert "请核对毛利与币种" in only_bad["sensors"][0]["note"]
+    patrol.save_settings(OWNER, {"sensors": ["store_inventory", "store_profit"]})
+    result = asyncio.run(patrol.run_once(key))
+    assert len(sent) == 1 and "核实库存为 18 件" in sent[0] and "UNSAFE-1234" not in sent[0]
+    assert result["summary"] == "库存 18 件" and patrol.open_suggestions(OWNER) == []

@@ -1,4 +1,4 @@
-"""选品分析从卖家精灵「选产品」读取筛选后的当前页。只通过网页控件操作一次。"""
+"""卖家精灵选产品，强制核验精准匹配、站点和最近 30 天。"""
 from __future__ import annotations
 
 import json
@@ -7,18 +7,25 @@ import time
 
 from app.core.errors import ServiceError
 from . import member, site_browser, sprite_fields, web_tables
-from .web_query import ReadUnavailable
+from .web_query import ReadUnavailable, ensure_sprite_result
 
 
-def _rows(page, site):
-    from ivyea_agent.desk.member import mapping
-
+def _raw(page, grid=web_tables._GRID, **options):
     cols = [*web_tables._INFO, *web_tables._MARKET, *web_tables._UNITS, *sprite_fields.PRODUCT]
-    raw = page.evaluate(web_tables._GRID, {"allowed": cols, "keys": list(web_tables._INFO), "limit": 100})
+    raw = page.evaluate(grid, {"allowed": cols, "keys": list(web_tables._INFO), "limit": 100, **options})
     if len(raw) > 100:
         raise ReadUnavailable(409, "选产品当前页超过 100 条，请缩小筛选范围")
+    return raw
+
+
+def _items(raw, site, detail=None):
+    from ivyea_agent.desk.member import mapping
+
     items = []
     for row in raw:
+        meta = row.get("__detail")
+        if meta is not None:
+            row = {k: v for k, v in row.items() if k != "__detail"}
         ids = {v.upper() for key in web_tables._INFO for parent, v in web_tables._product_ids(row.get(key, "")) if not parent}
         if len(ids) != 1:
             continue
@@ -33,8 +40,19 @@ def _rows(page, site):
         data = member.sanitize(member.SPRITE, "asin", asin, site,
                                {"provider": "sellersprite", "kind": "asin", "query": asin, "site": site,
                                 "values": item, "revision": 1, "channel": "visible-grid"}, builtin=True)
-        items.append({"asin": asin, **data["values"]})
+        item = {"asin": asin, **data["values"]}
+        if detail:
+            item.update(detail(meta, site))
+        items.append(item)
     return items
+
+
+def _rows(page, site):
+    return _items(_raw(page), site)
+
+
+def exact_option(page):
+    return page.locator("label.el-radio:visible").filter(has_text=re.compile(r"^\s*精准匹配\s*$"))
 
 
 def _lookup(page, query, site, check):
@@ -48,14 +66,17 @@ def _lookup(page, query, site, check):
     include = page.locator(".item:visible").filter(has_text=re.compile(r"^\s*包含关键词\s*$"))
     box = include.locator('input[placeholder^="请输入关键词"]:visible')
     submit = page.locator(".filter-footer button:visible").filter(has_text=re.compile(r"^\s*开始筛选\s*$"))
+    exact = exact_option(page)
 
     def guard(verify=False):
         check()
         try:
             browser.guard(page, "sellersprite", site, verify_site=False)
+            ensure_sprite_result(page)
             if mapping.page_path("sellersprite", page.url) != target:
                 raise ReadUnavailable(409, "已离开卖家精灵选产品页面")
-        except browser.Halt:
+        except browser.Halt as exc:
+            site_browser.check_warning(exc)
             raise ServiceError(409, "卖家精灵要求登录或验证，请本人确认") from None
         if verify and (page.get_by_text("未登录", exact=True).first.is_visible() or
                        any(not active(btn) for btn in (place, recent))):
@@ -69,7 +90,7 @@ def _lookup(page, query, site, check):
     end = time.monotonic()+13
     while True:
         guard()
-        if (all(x.count() == 1 for x in (place, recent, box, submit))
+        if (all(x.count() == 1 for x in (place, recent, box, submit, exact))
                 and not page.locator(".el-loading-mask.is-fullscreen:visible").count()
                 and not page.get_by_text("未登录", exact=True).first.is_visible()):
             break
@@ -84,6 +105,10 @@ def _lookup(page, query, site, check):
     guard(True)
     before = _rows(page, site)
     box.fill(query)
+    if not exact.locator("input:checked").count():
+        exact.click()
+    if exact.locator("input:checked").count() != 1:
+        raise ReadUnavailable(409, "未能确认精准匹配，已停止读取")
     exclude = page.locator(".item:visible").filter(has_text=re.compile(r"^\s*排除关键词\s*$"))
     if box.input_value().strip() != query or any(e.input_value() for e in exclude.locator("input:visible").all()):
         raise ReadUnavailable(409, "选产品的关键词筛选条件不一致，尚未提交")
@@ -97,6 +122,8 @@ def _lookup(page, query, site, check):
         if page.locator(".el-loading-mask:visible").count():
             continue
         rows = _rows(page, site)
+        if exact.locator("input:checked").count() != 1:
+            raise ReadUnavailable(409, "关键词匹配方式发生变化，已保留原有结果")
         if rows and rows != before and previous == rows and box.input_value().strip() == query:
             return rows
         previous = rows

@@ -15,6 +15,7 @@ import uuid
 from typing import Any, AsyncGenerator, List
 
 from app.core.streaming import HEARTBEAT
+from app.services import report_history
 from app.services import playbook_synthesis_service, report_sources
 from app.services.report_sources import (  # noqa: F401 —— 对外接口
     HEARTBEAT_INTERVAL_S, has_collected_data, normalize_data_source, pipeline_for, source_label,
@@ -46,27 +47,35 @@ def history_connect() -> sqlite3.Connection:
     path = history_db_path()
     conn = sqlite3.connect(path, isolation_level=None, timeout=10.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    if path not in _INITED:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS playbook_history (
-                id          TEXT PRIMARY KEY,
-                mode        TEXT NOT NULL,
-                query       TEXT NOT NULL,
-                marketplace TEXT NOT NULL,
-                price       TEXT NOT NULL DEFAULT '',
-                cost        TEXT NOT NULL DEFAULT '',
-                provider    TEXT NOT NULL DEFAULT '',
-                data_source TEXT NOT NULL DEFAULT 'sorftime',
-                elapsed_s   REAL NOT NULL DEFAULT 0,
-                ts          INTEGER NOT NULL,
-                report      TEXT NOT NULL DEFAULT ''
-            )
-        """)
-        columns = {row[1] for row in conn.execute("PRAGMA table_info(playbook_history)").fetchall()}
-        if "data_source" not in columns:
-            conn.execute("ALTER TABLE playbook_history ADD COLUMN data_source TEXT NOT NULL DEFAULT 'sorftime'")
-        _INITED.add(path)
+    try:
+        report_history.enable_wal(conn)
+        if path not in _INITED:
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS playbook_history (
+                    id          TEXT PRIMARY KEY,
+                    mode        TEXT NOT NULL,
+                    query       TEXT NOT NULL,
+                    marketplace TEXT NOT NULL,
+                    price       TEXT NOT NULL DEFAULT '',
+                    cost        TEXT NOT NULL DEFAULT '',
+                    provider    TEXT NOT NULL DEFAULT '',
+                    data_source TEXT NOT NULL DEFAULT 'sorftime',
+                    elapsed_s   REAL NOT NULL DEFAULT 0,
+                    ts          INTEGER NOT NULL,
+                    report      TEXT NOT NULL DEFAULT ''
+                )
+            """)
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(playbook_history)").fetchall()}
+            if "data_source" not in columns:
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    if "data_source" not in {row[1] for row in conn.execute("PRAGMA table_info(playbook_history)")}:
+                        conn.execute("ALTER TABLE playbook_history ADD COLUMN data_source TEXT NOT NULL DEFAULT 'sorftime'")
+            report_history.initialize_managed(conn, path, "playbook_history")
+            _INITED.add(path)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
@@ -75,50 +84,31 @@ def init_history_db() -> None:
 
 
 def list_history() -> List[dict]:
-    with history_connect() as conn:
-        rows = conn.execute(
-            "SELECT id,mode,query,marketplace,price,cost,provider,data_source,elapsed_s,ts,report "
-            "FROM playbook_history ORDER BY ts DESC LIMIT ?",
-            (HISTORY_MAX,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+    return report_history.read(history_connect, "playbook_history", HISTORY_MAX)
 
 
-
-def save_history(*, mode: str, query: str, marketplace: str, price: str = "", cost: str = "",
-                 provider: str = "", data_source: str = "sorftime", elapsed_s: float = 0.0, ts: int | None = None,
-                 report: str = "", entry_id: str = "") -> str:
-    """Persist one playbook report row; returns its id.
-    Shared by POST /history (frontend) and the IvyeaAgent panel bridge."""
-    ts = int(ts if ts is not None else time.time())
-    entry_id = entry_id or str(ts) or uuid.uuid4().hex
-    with history_connect() as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO playbook_history "
-            "(id,mode,query,marketplace,price,cost,provider,data_source,elapsed_s,ts,report) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-            (entry_id, mode, query, marketplace, price, cost, provider,
-             normalize_data_source(data_source), elapsed_s, ts, report),
-        )
-        conn.execute(
-            "DELETE FROM playbook_history WHERE id NOT IN "
-            "(SELECT id FROM playbook_history ORDER BY ts DESC LIMIT ?)",
-            (HISTORY_MAX,),
-        )
-    return entry_id
+def write_history(*, mode: str, query: str, marketplace: str, price: str = "", cost: str = "",
+                  provider: str = "", data_source: str = "sorftime", elapsed_s: float = 0.0,
+                  ts: int | None = None, report: str = "", id: str = "", expected_version: str | None = None) -> dict:
+    return report_history.store(
+        history_connect, "playbook_history", HISTORY_MAX, id=id, expected_version=expected_version,
+        mode=mode, query=query, marketplace=marketplace, price=price, cost=cost, provider=provider,
+        data_source=data_source, elapsed_s=float(elapsed_s), ts=int(ts if ts is not None else time.time() * 1000),
+        report=report,
+    )
 
 
-
-def delete_history(entry_id: str) -> dict:
-    with history_connect() as conn:
-        conn.execute("DELETE FROM playbook_history WHERE id=?", (entry_id,))
-    return {"ok": True}
+def save_history(*, entry_id: str = "", **fields) -> str:
+    """保留 Agent 面板桥使用的字符串返回值。"""
+    return write_history(id=entry_id, **fields)["id"]
 
 
-def clear_history() -> dict:
-    with history_connect() as conn:
-        conn.execute("DELETE FROM playbook_history")
-    return {"ok": True}
+def delete_history(entry_id: str, expected=None) -> dict:
+    return report_history.delete(history_connect, "playbook_history", entry_id, expected=expected)
+
+
+def clear_history(expected=None) -> dict:
+    return report_history.delete(history_connect, "playbook_history", expected=expected)
 
 
 # ── 报告（无 SSE，给 Agent 工具 / 面板桥用）──────────────────────────────────

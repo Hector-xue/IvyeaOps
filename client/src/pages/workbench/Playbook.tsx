@@ -1,3 +1,4 @@
+import { newReportId, useReportArchive } from "./useReportArchive";
 import ReportHistory, { HistoryButton, toggleHistory, type HistoryRow } from "../../components/ReportHistory";
 import { jobStatus } from "../../lib/reportHistory";
 import MarketplacePicker from "../../components/MarketplacePicker";
@@ -34,24 +35,6 @@ import {
   insightDelete, insightError, insightJobs, insightKinds, insightStart, type InsightJob, type InsightJobMeta,
 } from "../../api/insight";
 import JobView from "./insight/JobView";
-
-interface LocalHistoryEntry {
-  id: string;
-  mode: PlaybookMode;
-  query: string;
-  marketplace: string;
-  price: string;
-  cost: string;
-  provider: string;
-  data_source: string;
-  elapsedS: number;
-  ts: number;
-  report: string;
-}
-
-function toLocal(e: HistoryEntry): LocalHistoryEntry {
-  return { ...e, elapsedS: e.elapsed_s };
-}
 
 const MARKETPLACES: { code: string; name: string }[] = [
   { code: "US", name: "美国" },
@@ -139,13 +122,15 @@ export default function Playbook() {
   const [dlMenuOpen, setDlMenuOpen] = useState(false);
   const [liveTimer, setLiveTimer] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
-  // 从历史里打开的那份旧格式报告：它已经存过，不能因为 phase 变成 done 再存一份（以前每点开一次就多一条重复记录）
-  const [loadedId, setLoadedId] = useState<string | null>(null);
-  const [history, setHistory] = useState<LocalHistoryEntry[]>([]);
+  // 仅生成流结束时新建，打开历史沿用回执中的 ID 和版本。
+  const archive = useReportArchive(fetchHistory, saveHistoryEntry, setReport);
+  const history = archive.rows;
+  const loadedId = archive.active?.id;
   // Sorftime 走统一报告任务：利润、ACoS、出价、预算全由程序按公式算（可在报告里逐行核对），AI 只解读
   const [insightOn, setInsightOn] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
   const [jobRunning, setJobRunning] = useState(false);
+  const [deleteError, setDeleteError] = useState(false);
   const [jobHist, setJobHist] = useState<InsightJobMeta[]>([]);
   const viaInsight = insightOn && dataSource === "sorftime";
   const cur = currencyOf(marketplace);
@@ -195,13 +180,15 @@ export default function Playbook() {
   }, [dlMenuOpen]);
 
   const handleSubmit = async () => {
-    setLoadedId(null);
     if (!query.trim() || !priceOk || phase === "collecting" || phase === "synthesizing") return;
     if (!dsReady) return;  // selected data source not wired yet — button is disabled
     // 「全部已接的」= 其余已接的几家一起核对核心数字；选了某一家 = 只用它（ADR-0072）。
     // 利润 / 出价仍只用出报告那一家算，交叉验证单列一节（以前新流程不做，用户在下拉里找不到「全部」以为没法比）
+    if (!archive.canLeave()) return;
+    archive.select(null);
     const crossSources = allOn ? all.crossFor(dataSource) : [];
     if (viaInsight) {
+      const stillHere = archive.watchView();
       setErrorMsg("");
       setReport("");
       setWarnings([]);
@@ -212,9 +199,11 @@ export default function Playbook() {
           price: price.trim() || null, cost: cost.trim() || null, agent, cross_sources: crossSources,
         });
         setJobHist((prev) => [meta, ...prev.filter((x) => x.id !== meta.id)]);
+        if (!stillHere()) return;
         setJobRunning(true);
         setJobId(meta.id);
       } catch (e) {
+        if (!stillHere()) return;
         setJobId(null);
         setErrorMsg(insightError(e, "没能开始生成"));
         setPhase("error");
@@ -238,6 +227,9 @@ export default function Playbook() {
     setErrorMsg("");
     setCross(null);
 
+    let text = "";
+    let source = dataSource;
+    let finished = false;
     try {
       if (dataSource.startsWith("web:")) {
         const step = dataSourceMeta(dataSource).onDemand ? "正在查本机记录，缺数据时用已授权的账号查询" : "正在读本机数据仓";
@@ -250,6 +242,7 @@ export default function Playbook() {
         { mode, query: query.trim(), marketplace, price: price.trim(), cost: cost.trim(), data_source: dataSource,
           cross_sources: crossSources, agent },
         (evt: SseEvent) => {
+          if (ctrl.signal.aborted || finished) return;
           if (evt.type === "phase") {
             setPhase(evt.phase as Phase);
           } else if (evt.type === "progress") {
@@ -259,11 +252,13 @@ export default function Playbook() {
           } else if (evt.type === "attempt") {
             setAttemptingProvider(evt.provider);
           } else if (evt.type === "source") {
-            setActualDataSource(evt.actual as DataSourceId);
+            source = evt.actual as DataSourceId;
+            setActualDataSource(source);
             setActualSourceLabel(evt.label);
           } else if (evt.type === "token") {
             setProvider(evt.provider);
-            setReport((r) => r + evt.text);
+            text += evt.text;
+            setReport(text);
           } else if (evt.type === "warn") {
             setWarnings((w) => [...w, evt.detail]);
           } else if (evt.type === "error") {
@@ -274,13 +269,18 @@ export default function Playbook() {
             if (evt.data_source) setActualDataSource(evt.data_source as DataSourceId);
             if (evt.data_source_label) setActualSourceLabel(evt.data_source_label);
             setElapsedS(evt.elapsed_s);
+            finished = true;
             setPhase("done");
+            if (text) void archive.persist({
+              id: newReportId(), ts: Date.now(), mode, query: query.trim(), marketplace, price, cost,
+              provider: evt.provider, data_source: evt.data_source || source, elapsed_s: evt.elapsed_s, report: text,
+            });
           }
         },
         ctrl.signal,
       );
     } catch (err: any) {
-      if (err?.name !== "AbortError") {
+      if (!finished && !ctrl.signal.aborted && err?.name !== "AbortError") {
         const raw = String(err?.message || err);
         const friendly = /network error|Failed to fetch|TypeError/i.test(raw)
           ? `与服务器的连接中断。常见原因：(1) AI 合成耗时过长被反代掐断；(2) ${actualSourceLabel} 暂不可用导致采集失败；(3) 服务端 502/503。请检查 IvyeaOps 服务日志，或稍后重试。`
@@ -336,17 +336,17 @@ export default function Playbook() {
 
   // ── History ───────────────────────────────────────────────────────────────
   useEffect(() => {
-    fetchHistory().then((entries) => setHistory(entries.map(toLocal))).catch(() => {});
     insightKinds().then((k) => setInsightOn(!!k.configured)).catch(() => {});
     insightJobs({ group: "playbook" }).then((list) => {
       setJobHist(list);
       const live = list.find((j) => j.status === "queued" || j.status === "running");
-      if (live) openJob(live);
+      if (live && archive.untouched()) openJob(live);
     }).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openJob = (j: InsightJobMeta) => {
+    if (!archive.canLeave()) return;
     const p = j.params as { mode?: string; query?: string; site?: string; price?: number | null; cost?: number | null };
     setMode(p.mode === "asin" ? "asin" : "keyword");
     setQuery(p.query || "");
@@ -358,14 +358,17 @@ export default function Playbook() {
     setWarnings([]);
     setErrorMsg("");
     setJobRunning(j.status === "queued" || j.status === "running");
-    setLoadedId(null);
+    abortRef.current?.abort();
+    archive.select(null);
     setJobId(j.id);
     setHistoryOpen(false);
   };
 
   // 收起报告回到表单 + 历史列表（还在生成的任务后台照跑，历史里能再点开）
   const closeReport = () => {
-    setLoadedId(null);
+    if (!archive.canLeave()) return;
+    abortRef.current?.abort();
+    archive.select(null);
     setJobId(null);
     setReport("");
     setPhase("idle");
@@ -380,22 +383,10 @@ export default function Playbook() {
       ? { ...x, status: j.status, verdict: j.verdict, spent: j.spent, finished_at: j.finished_at, steps: j.steps } : x)));
   };
 
-  useEffect(() => {
-    if (phase !== "done" || !report || loadedId) return;
-    const ts = Date.now();
-    const apiEntry: HistoryEntry = {
-      id: ts.toString(),
-      mode, query, marketplace, price, cost,
-      provider, data_source: actualDataSource, elapsed_s: elapsedS ?? 0,
-      ts, report,
-    };
-    saveHistoryEntry(apiEntry).catch(() => {});
-    setHistory((prev) => [toLocal(apiEntry), ...prev].slice(0, 60));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
-
-  const handleLoadHistory = (entry: LocalHistoryEntry) => {
-    setLoadedId(entry.id);
+  const handleLoadHistory = (entry: HistoryEntry) => {
+    if (!archive.canLeave()) return;
+    abortRef.current?.abort();
+    archive.select(entry);
     setJobId(null);
     setMode(entry.mode);
     setQuery(entry.query);
@@ -411,7 +402,7 @@ export default function Playbook() {
     }
     setActualDataSource(loadedSource);
     setActualSourceLabel(dataSourceMeta(loadedSource, "playbook").name);
-    setElapsedS(entry.elapsedS);
+    setElapsedS(entry.elapsed_s);
     setReport(entry.report);
     setPhase("done");
     setWarnings([]);
@@ -420,31 +411,28 @@ export default function Playbook() {
   };
 
   const handleDeleteHistory = (id: string) => {
-    deleteHistoryEntry(id).catch(() => {});
-    setHistory((prev) => prev.filter((h) => h.id !== id));
+    void archive.remove(() => deleteHistoryEntry(id, history.find(row => row.id === id)?.version), id);
   };
 
-  const handleClearHistory = () => {
-    apiClearHistory().catch(() => {});
-    setHistory([]);
+  const handleClearHistory = async () => {
+    if (!await archive.remove(() => apiClearHistory(history))) return;
     const done = jobHist.filter((j) => j.status !== "queued" && j.status !== "running");
-    done.forEach((j) => { insightDelete(j.id).catch(() => {}); });
-    setJobHist((prev) => prev.filter((j) => j.status === "queued" || j.status === "running"));
-    if (jobId && done.some((j) => j.id === jobId)) setJobId(null);
+    for (const j of done) await handleDeleteJob(j.id);
   };
 
-  const handleDeleteJob = (id: string) => {
-    insightDelete(id).catch(() => {});
+  const handleDeleteJob = async (id: string) => {
+    try { await insightDelete(id); } catch { setDeleteError(true); return; }
     setJobHist((prev) => prev.filter((j) => j.id !== id));
-    if (jobId === id) setJobId(null);
+    setJobId(current => current === id ? null : current);
   };
 
-  const merged: ({ k: "job"; ts: number; j: InsightJobMeta } | { k: "old"; ts: number; e: LocalHistoryEntry })[] = [
+  const merged: ({ k: "job"; ts: number; j: InsightJobMeta } | { k: "old"; ts: number; e: HistoryEntry })[] = [
     ...jobHist.map((j) => ({ k: "job" as const, ts: new Date(j.created_at).getTime(), j })),
     ...history.map((e) => ({ k: "old" as const, ts: e.ts, e })),
   ].sort((a, b) => b.ts - a.ts);
 
   // 历史的每一行（components/ReportHistory 画）：新报告任务 + 老的流式记录
+  const archived = archive.active;
   const historyRows: HistoryRow[] = merged.map((row) => {
     if (row.k === "job") {
       const j = row.j;
@@ -456,7 +444,7 @@ export default function Playbook() {
                active: j.id === jobId, live, onOpen: () => openJob(j), onDelete: () => handleDeleteJob(j.id) };
     }
     const e = row.e;
-    return { key: e.id, mode: e.mode === "asin" ? "asin" : "keyword", title: e.query, site: e.marketplace, ts: e.ts,
+    return { key: "h" + e.id, mode: e.mode === "asin" ? "asin" : "keyword", title: e.query, site: e.marketplace, ts: e.ts,
              facts: [e.price ? `${e.price} ${currencyOf(e.marketplace)}` : "", e.provider,
                      dataSourceMeta((e.data_source || "sorftime") as DataSourceId, "playbook").name].filter(Boolean),
              active: !jobId && loadedId === e.id, onOpen: () => handleLoadHistory(e), onDelete: () => handleDeleteHistory(e.id) };
@@ -479,6 +467,8 @@ export default function Playbook() {
         meta={isRunning ? <MetaItem tone="warn">生成中 · <span className="dsx-num">{liveTimer}s</span></MetaItem> : <MetaItem>{viaInsight ? "给一个产品，算清利润、广告打不打得平、每个词出多少价" : "给一个产品和目标售价，生成纯白帽的站内打法手册"}</MetaItem>}
         actions={<HistoryButton count={merged.length} live={liveJobs} pressed={!idle && historyOpen} onClick={() => toggleHistory(idle, setHistoryOpen)} />} />
 
+      {deleteError && <Notice tone="bad">部分报告任务删除未确认，请刷新后核对。</Notice>}
+      {archive.listNotice}
       <section className="dsx-card mkx-hero">
         <div className="mkx-top">
           <Segmented<typeof mode> value={mode} onChange={(m) => { if (!isRunning) { setMode(m); setQuery(""); } }} options={[
@@ -649,6 +639,7 @@ export default function Playbook() {
               </div>
             )}
           </div>
+          {phase === "done" && archive.controls}
           <div ref={reportRef} className="market-report-body">
             {!report && phase === "synthesizing" ? (
               <div aria-busy="true" aria-live="polite">
@@ -661,6 +652,10 @@ export default function Playbook() {
               </div>
             ) : (
               <>
+                {archived && <p className="cmx-sub">
+                  历史报告 · {new Date(archived.ts).toLocaleString("zh-CN")} · {archived.data_source?dataSourceMeta(archived.data_source as DataSourceId, "playbook").name:"来源未记录"}。
+                  仅反映当时已采集的样本。未记录的采集时间、样本量和名次无法追溯。
+                </p>}
                 <MarkdownReport text={report} />
                 {phase === "synthesizing" && <span className="cursor-blink">▋</span>}
               </>

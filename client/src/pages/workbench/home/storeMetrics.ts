@@ -30,6 +30,7 @@ const percent=new Set(["margin","acos","tacos","refund_rate","ctr","conversion",
 const numeric=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
 export function display(k:string,v:StoreRow[string]) {
   if(typeof v!=="number")return v||"—";
+  if(!Number.isFinite(v))return "—";
   if(percent.has(k))return numeric.format(v*100)+"%";
   return numeric.format(v)+(k==="roas"?"×":"");
 }
@@ -47,14 +48,16 @@ export function inventory(r:StoreRow,target:number) {
   return row;
 }
 export function advice(row:StoreRow,goal:number) {
-  if(!Number(row.ads_cost))return;
+  if(!row.currency || typeof row.ads_cost!=="number" || !(row.ads_cost>0) || row.ads_sales==null)return;
   if(row.ads_sales===0 || row.ads_orders===0)return "已有花费且销售额或订单为零，核对归因周期和搜索词。";
   if(typeof row.profit==="number" && row.profit<0)return "结算亏损，先核对费用和折扣，再评估投放。";
   if(typeof row.acos==="number" && row.acos>goal/100)return "ACOS 超出目标，按花费检查搜索词和出价。";
 }
 // 只汇总覆盖完整、币种相同的列。缺失不补零，比例按分子分母总和计算。
 export function sum(rows:StoreRow[],key:string):number|undefined {
-  if(!rows.length || rows.some(r=>typeof r[key]!=="number"))return;
+  if(!rows.length || rows.some(r=>!Number.isFinite(r[key])))return;
+  if(["sales","profit","discount","ads_cost","ads_sales"].includes(key) &&
+    (!rows[0].currency || rows.some(r=>r.currency!==rows[0].currency)))return;
   return rows.reduce((n,r)=>n+Number(r[key]),0);
 }
 export function totals(rows:StoreRow[],view:string) {

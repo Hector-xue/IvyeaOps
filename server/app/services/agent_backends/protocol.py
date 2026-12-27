@@ -79,9 +79,18 @@ class Capabilities:
     native_knowledge: bool = False
     #: 自带多档看图链（主脑直读 / 旁路 / 本地 OCR），全局智能体不能看图时可以由它代看
     vision_chain: bool = False
+    image_generation: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return asdict(self)
+
+
+@runtime_checkable
+class ImageGenerator(Protocol):
+    """有独立内置生图工具的适配器。只返回真实图片，不接受模型自报的路径。"""
+    def image_problem(self) -> str: ...
+
+    async def generate_image(self, prompt: str, size: str, images: list[bytes]) -> bytes: ...
 
 
 @dataclass

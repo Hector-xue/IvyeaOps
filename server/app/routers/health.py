@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.security import require_admin
 from app.core.version import app_version
@@ -52,7 +52,7 @@ def health() -> dict:
 class BackupBody(BaseModel):
     passphrase: str = ""          # 给了才把主密钥带进包（加密后）
     include_media: bool = False   # 图片等可再生内容，默认不收
-    keep: int = 7                 # 本地保留份数
+    keep: int = Field(default=7, ge=1, le=365)                 # 本地保留份数
 
 
 @router.post("/admin/backup")
@@ -64,7 +64,12 @@ def backup_create(body: BackupBody, _admin: str = Depends(require_admin)) -> dic
     """
     from app.core import backup
 
-    path = backup.create(passphrase=body.passphrase, include_media=body.include_media)
+    try:
+        path = backup.create(passphrase=body.passphrase, include_media=body.include_media)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except OSError as exc:
+        raise HTTPException(503, "备份写入失败，请核对磁盘和目录权限") from exc
     pruned = backup.prune(keep=body.keep)
     report = backup.inspect(path)
     audit_note = "with-key" if report.get("master_key_included") else "no-key"
@@ -94,7 +99,24 @@ def backup_list(_admin: str = Depends(require_admin)) -> dict:
     return {"total": len(items), "items": items}
 
 
+class ExportBackupKey(BaseModel):
+    passphrase: str = Field(min_length=12, max_length=1024)
+
+
+@router.post("/admin/backup-key")
+def backup_key(body: ExportBackupKey, _admin: str = Depends(require_admin)):
+    from app.core import audit, backup
+    try:
+        encrypted = backup.export_key(body.passphrase)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    audit.record("backup", "export_key", target="encrypted")
+    return Response(content=encrypted, media_type="application/octet-stream", headers={
+        "Cache-Control": "private, no-store", "Content-Disposition": 'attachment; filename="ivyea-master.enc"'})
+
+
 class RestoreBody(BaseModel):
+    sealed_key: str = Field(default="", max_length=2048)
     path: str
     passphrase: str = ""
     dry_run: bool = True
@@ -105,21 +127,17 @@ class RestoreBody(BaseModel):
 def backup_restore(body: RestoreBody, _admin: str = Depends(require_admin)) -> dict:
     """恢复备份。**默认只干跑**。
 
-    真正覆盖数据要 ``dry_run=false`` **且** ``confirm=true`` —— 两个开关而不是
-    一个，是因为这个动作不可逆：干跑报告和执行之间必须隔着一次有意识的确认。
+    在线仅预检，确认开关也不能覆盖运行库。
     """
     from app.core import audit, backup
 
     if not body.dry_run and not body.confirm:
         raise HTTPException(400, "恢复会覆盖现有数据：请先看干跑报告，再带 confirm=true 执行")
 
-    report = backup.restore(Path(body.path), passphrase=body.passphrase,
-                            dry_run=body.dry_run)
     if not body.dry_run:
-        audit.record("backup", "restore", target=Path(body.path).name,
-                     outcome="ok" if report.get("ok") else "failed",
-                     detail={"restored": report.get("restored", 0)})
-    return report
+        audit.record("backup", "restore", outcome="failed")
+        raise HTTPException(409, "禁止在线覆盖，请使用离线迁移工具恢复到独立空目录")
+    return backup.restore(Path(body.path), passphrase=body.passphrase, sealed_key=body.sealed_key)
 
 
 @router.get("/admin/jobs")

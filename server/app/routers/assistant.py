@@ -19,6 +19,7 @@ router = APIRouter()
 
 class ImageReq(BaseModel):
     prompt: str
+    expected_source: str = ""
     size: str = "1024x1024"
     n: int = 1
     # Optional source image(s) for image-to-image editing. Accepts http(s) URLs or
@@ -32,7 +33,7 @@ async def image_submit(req: ImageReq, _user: str = Depends(require_user)) -> dic
     """Submit an image job (async). Returns a task_id the client polls via
     /image/status. With a source image -> true editing (/images/edits, run as a
     background job); otherwise text-to-image (/images/generations)."""
-    return await media.submit_image(req.prompt, req.size, req.n, req.image_urls)
+    return await media.submit_image(req.prompt, req.size, req.n, req.image_urls, expected_source=req.expected_source)
 
 
 class ImageRefReq(BaseModel):
@@ -78,4 +79,5 @@ async def image_status(task_id: str, _user: str = Depends(require_user)) -> dict
 
 @router.get("/status")
 def status(_user: str = Depends(require_user)) -> dict:
-    return {"image_ready": media.image_ready()}
+    from app.services import image_model
+    return image_model.status()

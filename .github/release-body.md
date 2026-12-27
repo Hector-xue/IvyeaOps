@@ -17,4 +17,4 @@ unzip IvyeaOps.zip && cd IvyeaOps && bash scripts/install.sh
 如果不想安装 Python，可下载 `IvyeaOps-Windows-x64.zip` → 解压 → 双击 `IvyeaOpsServer.exe`。启动后会出现控制窗口，关闭窗口即停止服务；更新可在侧边栏点击「更新」或双击「更新 IvyeaOps Windows x64.bat」。
 
 ### 开发者
-也可 `git clone` 源码自行构建（需 Node 18+ 与 ≥2G 内存）。
+也可 `git clone` 源码自行构建（需 Node 22 LTS、npm 与 ≥2G 内存）。

@@ -5,6 +5,7 @@
  * 于是「这件事第几次出现、哪天开始、什么时候没了」「最近是越来越多还是越来越少」「跑得稳不稳」都算得出来
  * （后端 services/automation_insight.py，ADR-0077）。
  */
+import { RUN_LABEL } from "../../../api/schedules";
 import type { AutoRun, Health, Ledger, LedgerRow, TrendPoint } from "../../../api/automation";
 import { EmptyState } from "../../../components/ds";
 import RunBars from "./RunBars";
@@ -13,7 +14,6 @@ import { ago } from "./StepPane";
 
 const LEVEL = { high: "高", mid: "中", low: "低" } as const;
 const VERDICT_WORD = { act: "要处理", ok: "没问题", nodata: "没数据", error: "没跑成" } as const;
-const STATUS_WORD: Record<string, string> = { done: "跑完", error: "失败", skipped: "跳过", stopped: "停掉", running: "在跑" };
 const TRIGGER_WORD: Record<string, string> = { scheduled: "定时", manual: "手动", trial: "试跑" };
 
 function day(ts: number): string {
@@ -128,7 +128,7 @@ export function RunsView({ runs, current, onOpen }: { runs: AutoRun[]; current: 
               onKeyDown={(e) => { if (e.key === "Enter") onOpen(r.id); }}>
             <td>{ago(r.at)}</td>
             <td>{TRIGGER_WORD[r.trigger || ""] || r.trigger || "—"}</td>
-            <td><span className={"ai-st is-" + r.status}>{STATUS_WORD[r.status] || r.status}</span></td>
+            <td><span className={"ai-st is-" + r.status}>{RUN_LABEL[r.status] || r.status}</span></td>
             <td className="num">{secs(r.seconds)}</td>
             <td className="ai-runs-h">{r.headline || "（老记录，点开看全文）"}</td>
           </tr>

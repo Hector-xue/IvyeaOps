@@ -1018,7 +1018,11 @@ async def bridge_call(body: OpsToolCallBody, authorization: str = Header(default
 async def bridge_task(body: OpsToolTaskBody, authorization: str = Header(default="")) -> dict[str, Any]:
     from app.services.capabilities import tasks
     ctx = _bridge_ctx(authorization)
-    return await tasks.collect(ctx.owner, body.task_id, body.wait)
+    owner = ivyea_ops_tools.result_owner(ctx.principal)
+    result = await tasks.collect(owner, body.task_id, body.wait)
+    if ivyea_ops_tools.result_owner(_bridge_ctx(authorization).principal) != owner:
+        return {"ok": False, "error": "permission_denied", "detail": "授权已变化，请核对操作回执"}
+    return result
 
 
 @bridge_router.post("/result")
@@ -1027,8 +1031,11 @@ def bridge_result(body: OpsToolResultBody, authorization: str = Header(default="
     from app.services.capabilities import results
     ctx = _bridge_ctx(authorization)
     try:
-        return {"ok": True, **results.read(ctx.owner, body.result_id, path=body.path,
-                                           offset=body.offset, limit=body.limit, query=body.query)}
+        owner = ivyea_ops_tools.result_owner(ctx.principal)
+        page = results.read(owner, body.result_id, path=body.path, offset=body.offset, limit=body.limit, query=body.query)
+        if ivyea_ops_tools.result_owner(_bridge_ctx(authorization).principal) != owner:
+            return {"ok": False, "error": "permission_denied", "detail": "授权已变化，请重新核对"}
+        return {"ok": True, **page}
     except ValueError as exc:
         return {"ok": False, "error": "bad_request", "detail": str(exc)}
 

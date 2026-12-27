@@ -36,6 +36,7 @@ def guard(page, check, expected=site_browser.CAMPAIGN_PATH):
     check()
     if page.is_closed() or site_browser.ads_path(page.url) != expected:
         raise unavailable("领星广告页面已跳转，请从 ERP 广告菜单核对")
+    store_grid.check_notice(page)
     if (
         page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible,[id*="captcha" i]:visible').count()
         or page.get_by_text(browser.WARN).filter(visible=True).count()
@@ -65,6 +66,9 @@ def open_campaigns(erp, check):
             browser.guard(erp, "lingxing", "", verify_site=False)
             entry.hover(timeout=2000)
             break
+        except browser.Halt as exc:
+            site_browser.check_warning(exc)
+            raise
         except ClickTimeout:
             store_grid.dismiss_guide(erp)
             continue
@@ -195,7 +199,7 @@ _READ = r"""() => {
  const head=Array.from(grid.tHead?.rows[0]?.cells||[],h=>h.innerText.replace(/\s+/g,''));
  const index=key=>head.indexOf(key);
  if (!['广告活动','类型','服务状态','曝光量','点击','花费','广告销售额','广告订单'].every(k=>index(k)>=0)) return null;
- const allowed=['店铺','广告活动','有效','类型','服务状态','广告组合','预算','曝光量','点击','花费',
+ const allowed=['币种','货币','币种代码','Currency','店铺','广告活动','有效','类型','服务状态','广告组合','预算','曝光量','点击','花费',
   '广告销售额','直接销售额','广告订单','直接订单','广告销量','CTR','CVR','CPC','ACoS','CPA','广告笔单价','日均超预算时长'];
  if (allowed.some(k=>index(k)!==head.lastIndexOf(k))) return null;
  const rows=[];
@@ -274,7 +278,7 @@ def verify_summary(raw, summary):
         "ads_sales",
         "direct_sales",
     ):
-        if key not in store_fields.COUNTS and len(currencies) != 1:
+        if key not in store_fields.COUNTS and (len(currencies) != 1 or None in currencies):
             continue
         column = next((k for k in store_fields.REPORTS["campaign"][key] if k in summary), None)
         if not column:

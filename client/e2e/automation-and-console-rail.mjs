@@ -47,7 +47,7 @@ async function run() {
       listBg: getComputedStyle(document.querySelector(".auto-list")).backgroundColor,
       listRadius: parseFloat(getComputedStyle(document.querySelector(".auto-list")).borderTopLeftRadius),
       bars: document.querySelectorAll(".auto-list .rb").length })`));
-    assert.deepEqual(ov.secs, ["现在要处理", "接下来一周", "跑得稳不稳", "还没开的"], JSON.stringify(ov));
+    assert.deepEqual(ov.secs, ["待处理提醒", "接下来一周", "跑得稳不稳", "还没开的"], JSON.stringify(ov));
     assert.ok(ov.home, "默认选中的是总览");
     assert.equal(ov.listBg, "rgb(255, 255, 255)", "左清单是一张白卡");
     assert.ok(ov.listRadius >= 12, `左清单有卡片圆角：${ov.listRadius}`);

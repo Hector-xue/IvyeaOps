@@ -106,7 +106,8 @@ def store_meta(row: Dict[str, Any]) -> Dict[str, Any]:
     ``has_ads_setting`` 值得单独拎出来：实测未开广告的店（本机 TR/PL）调广告报表
     会回 ``code=102 参数不合法``。按这个标志跳过，比让用户看一排报错强。
     """
-    meta = lookup(row.get("marketplace_id"), country=str(row.get("country") or ""))
+    meta = lookup(row.get("marketplace_id"), country=str(row.get("country") or ""),
+                  code=str(row.get("code") or row.get("country") or ""))
     return {
         "sid": int(row["sid"]) if str(row.get("sid", "")).lstrip("-").isdigit() else row.get("sid"),
         "name": row.get("name") or "",
@@ -115,9 +116,9 @@ def store_meta(row: Dict[str, Any]) -> Dict[str, Any]:
         "country": row.get("country") or meta["name"],
         "region": row.get("region") or "",
         "tz": meta["tz"],
-        "currency": meta["currency"],
+        "currency": meta["currency"] or row.get("currency") or row.get("currency_code") or "",
         "seller_id": row.get("seller_id") or "",
-        "has_ads": bool(row.get("has_ads_setting")),
+        "has_ads": str(row.get("has_ads_setting", "")).lower() in {"true", "1"},
         # 「店铺」两层：卖家账号（领星的 account_name，如「欧洲」）→ 站点（UK / DE …）。
         # 多个领星账号时再加一层 ERP 账号（store_accounts 打的 erp_account 标签）。
         # group 是界面分组用的稳定键：同一个 ERP 账号下的同一个卖家账号算一个店铺。

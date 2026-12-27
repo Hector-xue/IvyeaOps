@@ -216,3 +216,95 @@ def test_result_text():
     m = {"id": "m1", "report": {"text": "## 结论\n好了"}, "cards": [{"status": "done", "title": "a"}, {"status": "failed", "title": "b"}]}
     t = sources.result_text(m)
     assert "完成 1 张，失败 1 张" in t and "## 结论" in t
+
+
+def test_automatic_operations_are_drafts_without_ai_and_deduplicated(fake, monkeypatch):
+    from app.core import users
+    from app.services.bots.sources import operations as ops
+    from app.services.bots import scheduler
+
+    admin = {**OWNER, "role":"admin", "status":"active"}
+    monkeypatch.setattr(users, "get_by_id",lambda uid: admin)
+    async def snapshot(cfg):
+        rows = [{"asin":"B0TEST000"+str(i), "profit":-10, "currency":"USD", "store":"US"} for i in range(5)]
+        return [*rows, *rows, {**rows[1],"profit":None}], "样例店铺"
+    monkeypatch.setattr(ops, "_data",snapshot)
+    monkeypatch.setattr(scheduler, "_spawn",lambda *a:pytest.fail("生成草稿不调用智能体"))
+    cfg={"rule":"profit"}
+    with pytest.raises(SourceError):
+        sources.create(OWNER,kind=ops.KIND,name="利润",cfg=cfg)
+    with pytest.raises(SourceError):
+        sources.create(admin,kind=ops.KIND,name="利润",cfg=cfg,auto_start=True)
+    s = sources.create(admin,kind=ops.KIND,name="利润",cfg=cfg)
+    with pytest.raises(SourceError):
+        sources.create(admin,kind=ops.KIND,name="利润",cfg=cfg)
+    from app.routers import bots
+    preview = asyncio.run(bots.source_preview(bots.SourceBody(kind=ops.KIND,cfg=cfg),admin))
+    assert preview["count"]==5 and "跳过 1" in preview["note"] and not list(store.all_missions())
+    r = asyncio.run(sources.poll(s["id"]))
+    assert len(r["made"])==3
+    m = r["made"][0]
+    assert m["status"]=="draft" and m["cards"][0]["status"]=="ready" and not m["cards"][0]["write"]
+    assert external.OPEN in m["goal"] and "USD" in m["goal"] and not m["auto_start"]
+    assert len(asyncio.run(sources.poll(s["id"]))["made"])==2
+    assert not asyncio.run(sources.poll(s["id"]))["made"]
+    assert len(list(store.all_missions()))==5
+    admin["role"]="user"
+    with pytest.raises(SourceError):
+        asyncio.run(sources.poll(s["id"]))
+
+
+def test_manual_start_after_scheduled_listing_check(fake, monkeypatch):
+    from app.core import users
+    from app.services.bots.sources import operations as ops
+    account = {**OWNER, "permissions":["agents","listing"], "status":"active"}
+    monkeypatch.setattr(users, "get_by_id", lambda uid: account)
+    monkeypatch.setattr(ops, "_projects", lambda: ([{"id":"p1", "asin":"B000000001", "store":"US",
+                                                     "missing":["标题","商品图"]}], "工作台"))
+    rule = sources.create(account, kind="operation", name="检查 Listing", cfg={"rule":"listing"})
+    async def run():
+        check = await sources.poll_scheduled(rule["id"], lambda msg: None)
+        assert check["status"] == "done"
+        mission, = store.all_missions()
+        assert mission["status"] == "draft" and mission["budget"]["runs"] == 0
+        await service.start(mission["id"], account)
+        completed = await _until(mission["id"], lambda x: x["status"] == "done")
+        assert completed["cards"][0]["assignee"] and not completed["cards"][0]["write"]
+        assert not (await sources.poll(rule["id"]))["made"]
+    asyncio.run(run())
+
+
+def test_operation_thresholds_no_guessed_values():
+    from datetime import date
+    from app.services.bots.sources import operations as o
+    day=date(2026,6,2)
+    def match(rule, *rows):
+        return o.evaluate(o.check({"rule":rule}),[dict(store="S",asin="B00000000X",**r) for r in rows],"fixture",day)[0]
+    assert len(match("ads",{"campaign_id":"a","spend":30,"orders":0,"currency":"USD"},
+                     {"campaign_id":"b","spend":31,"currency":"USD"},
+                     {"campaign_id":"c","spend":99,"orders":1,"currency":"USD"}))==1
+    assert not match("ads",{"campaign_id":"a","spend":30,"orders":0})
+    assert not match("profit",{"profit":0,"currency":"USD"},{"profit":None,"currency":"USD"})
+    assert not match("profit",{"profit":-20})
+    assert len(match("inventory",{"cover_days":20.5,"fulfillable":9,"inbound":2},
+                     {"cover_days":21},{"status":"out","dormant":True}))==1
+    assert len(match("inventory", *[{"msku":sku,"cover_days":5,"fulfillable":6,"inbound":0}
+                                     for sku in ("s1","s2","s2")]))==2
+    assert not match("inventory",{"status":"out","fulfillable":0,"reserved":0})
+    assert not match("promo",{"day":"2026-06-03","code":"X"},{"phase":"closed","end_local":"2026-06-03"})
+    assert len(match("promo",{"name":"a","end_local":"2026-06-05"},{"name":"b","end_local":"2026-06-06"}))==1
+    assert match("listing",{"id":"project","missing":["商品图"]})
+    for cfg in [{"rule":"x"},{"rule":"ads","value":"NaN"},{"rule":"promo","value":0},
+                {"rule":"profit","channel":"something"},{"rule":"inventory","zone":"../tmp"}]:
+        with pytest.raises(SourceError):
+            o.check(cfg)
+
+
+def test_bitable_commerce_fields_keep_reference_and_owner():
+    a=feishu_bitable.BitableAdapter()
+    cfg=a.check({"url":"https://example.feishu.cn/base/demo?table=tblA","owner_field":"主美"})
+    lines=feishu_bitable._context({"主美":[{"name":"设计一组"}],"ASIN":"B0TEST0001","截止时间":1780360000000,
+        "参考图":[{"text":"主图","link":"https://example.com/a.png"},{"name":"商品图","file_token":"no-export"}]},cfg)
+    out=" ".join(lines)
+    assert all(v in out for v in ["设计一组","B0TEST0001","北京时间","https://example.com/a.png","商品图"])
+    assert "no-export" not in out

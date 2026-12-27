@@ -5,7 +5,6 @@ import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { errText } from "../../../lib/errText";
 import { lookupData, readProducts, shopProducts, warehouseSwitch, type ShopProducts } from "../../../api/dataSources";
 import { WarehouseLogin } from "../settings/WarehouseLogin";
-import { rememberStoreSource } from "./StoreSource";
 import LocalProfile from "../commerce/LocalProfile";
 import StoreInventory from "./StoreInventory";
 import WarehouseRefresh from "./WarehouseRefresh";
@@ -37,11 +36,10 @@ function SingleProduct({data, disabled, onRead}:{
   </form>;
 }
 
-export default function WarehouseStore({initial,children}:{initial?:ShopProducts;children:ReactNode}) {
+export default function WarehouseStore({children}:{children:ReactNode}) {
   const [version, setVersion] = useState(0);
   const updated = useCallback(()=>setVersion(v=>v+1),[]);
-  const [data,setData] = useState(initial);
-  const opening = useRef(initial);
+  const [data,setData] = useState<ShopProducts>();
   const loaded=!!data;
   const [busy,setBusy] = useState("");
   const [error,setError] = useState("");
@@ -53,7 +51,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
   const [reset,setReset] = useState(0);
   const seq = useRef(0);
   const account = data?.account;
-  const previousGrant = useRef(initial?.account.rev);
+  const previousGrant = useRef<string|undefined>(undefined);
   const connected = account?.enabled && data?.enabled;
   const count = data?.rows.length || 0;
   const receive = useCallback((result:ShopProducts)=>{
@@ -79,7 +77,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
     }
   },[receive]);
   useEffect(()=>{
-    if (opening.current) receive(opening.current); else void refresh();
+    void refresh();
     return ()=>{seq.current++;};
   },[receive,refresh]);
   useEffect(()=>{
@@ -132,7 +130,7 @@ export default function WarehouseStore({initial,children}:{initial?:ShopProducts
     (note || busy) && <div className="stp-note" role="status">
       {busy?reading?"正在核对店铺、站点和商品，请稍候…":busy==="item"?"正在查询单品…":"正在开启本机数据仓…":note}</div>;
   const loginBox = account && login && <WarehouseLogin row={account} readListing={login==="listing"} close={()=>setLogin(null)} onSave={async (_s,_a,revision)=>{
-    rememberStoreSource("web");setLogin(null);
+    setLogin(null);
     if(login==="listing" && revision)await run("list",revision);
     else await refresh();
     updated();

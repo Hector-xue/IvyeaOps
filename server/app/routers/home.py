@@ -104,7 +104,7 @@ async def add_market_watch(item: MarketWatchIn, _user: str = Depends(require_use
     return await market.add_market_watch(item.query, item.marketplace, item.data_source, item.label)
 
 
-@router.delete("/market-watch/{mid}")
+@router.delete("/market-watch/{mid:path}")
 def delete_market_watch(mid: str, _user: str = Depends(require_user)) -> dict:
     return market.delete_market_watch(mid)
 
@@ -184,7 +184,7 @@ def add_keyword(item: KeywordIn, _user: str = Depends(require_user)) -> dict:
     return keywords.add_keyword(item.keyword, item.marketplace, item.data_source, item.label)
 
 
-@router.delete("/keyword/{kid}")
+@router.delete("/keyword/{kid:path}")
 def delete_keyword(kid: str, _user: str = Depends(require_user)) -> dict:
     return keywords.delete_keyword(kid)
 

@@ -1,0 +1,152 @@
+"""在操作人范围内选择领星数据集。切换失败或账号过期时绝不借用另一套店铺。"""
+from __future__ import annotations
+
+from datetime import timedelta
+from app.core.errors import ServiceError
+from app.services.bi import business_time, query, warehouse
+from . import member, performance, shop_reports, state, store_boards
+
+
+def owner(principal):
+    return str(principal.get("id") or principal.get("email") or "admin")
+
+
+def preferred(principal):
+    with state.db() as conn:
+        row = conn.execute("SELECT mode FROM store_preferences WHERE owner=?", (owner(principal),)).fetchone()
+    if row:
+        return row[0]
+    # 兼容从未设置来源的旧部署。网页授权曾存在，失效时继续提示续登。
+    if member.shop_status().get("node") == member.BUILTIN:
+        return "web"
+    from app.services import lingxing_openapi, lingxing_service
+    path = warehouse.db_path()
+    if (lingxing_service.is_master_enabled() and lingxing_openapi.is_configured()
+            or path.exists() and (path.name == "bi.sqlite3" or warehouse.stores())):
+        return "api"
+    return "web"
+
+
+def select(principal, mode):
+    if mode not in ("api", "web"):
+        raise ServiceError(422, "请指定领星来源")
+    with state.db(True) as conn:
+        conn.execute("INSERT OR REPLACE INTO store_preferences VALUES(?,?)", (owner(principal), mode))
+    return {"source": mode}
+
+
+def resolve(args):
+    mode = args.get("source") or "api"
+    if mode not in ("api", "web"):
+        raise ServiceError(422, "请使用 web 或 api 作为领星数据来源")
+    ids = query.parse_sids(args.get("sids"))
+    if ids and any((sid < 0) != (mode == "web") for sid in ids):
+        raise ServiceError(422, "所选店铺与领星来源不匹配，未扩大查询范围")
+    rev = member.permission(performance.LX).get("rev") if mode == "web" else ""
+    if mode == "web":
+        shop_reports.check_grant(rev)
+    return mode, rev, ids
+
+
+def bi(args, *, diagnosis=False):
+    from app.services.bi import diagnose
+    mode, rev, ids = resolve(args)
+    stores = performance.status(rev)["stores"] if rev else list(warehouse.stores().values())
+    current = [s for s in stores if not ids or s["sid"] in ids]
+    yesterday = business_time.today(current) - timedelta(days=1)
+    start, end = query.parse_range(str(args.get("start") or yesterday - timedelta(days=29)),
+                                   str(args.get("end") or yesterday))
+    with performance.source(mode, rev, start, end):
+        if diagnosis:
+            return {"source": mode, **diagnose.margin_diagnosis(start, end, ids, top=int(args.get("top") or 8))}
+        view = str(args.get("view") or "overview")
+        if view == "overview":
+            if str(args.get("q") or "").strip():
+                raise ServiceError(422, "总览不支持商品搜索，请使用 asin、parent 或 store 明细查询")
+            result = query.overview(start, end, ids)
+        else:
+            result = query.table(view, start, end, ids, sort=str(args.get("sort") or "amount"),
+                                 desc=str(args.get("order") or "desc") != "asc", limit=int(args.get("limit") or 50),
+                                 q=str(args.get("q") or ""))
+        result["basis"] = ("订单毛利为下单估算。order_items 为来源订单项，aov 为每项均额，"
+                           "比率为小数。库存按各组 point_day 快照，非实时。无可核对汇率，不再换算。")
+        if result["quality"] != "complete":
+            result.update(note="所选来源缺少完整日表，请在经营分析补齐。暂停推断销量、环比与行动建议。",
+                          empty=result["quality"] in ("missing", "failed"))
+        elif result["metric_quality"] != "complete":
+            result["note"] = "缺失字段见 missing_fields，空值不等于零。请勿根据缺失指标给出诊断、行动建议或工单。"
+        return {"source": mode, **result}
+
+
+async def board(args, kind):
+    from app.services import ads_board_service, store_insights_service as insights
+    mode, rev, ids = resolve(args)
+    days = int(args.get("days") or 7)
+    target, warn = int(args.get("target_days") or 60), int(args.get("warn_days") or 21)
+    if rev:
+        report = {"inventory": "fba", "profit": "settlement", "ads": f"campaign_{days}d"}[kind]
+        snap = shop_reports.snapshot(rev, report)
+        if ids:
+            # BI 的三方店铺名通常包含站点。只接受完全相符的名称或明确的“店名-站点”；
+            # FBA 只有仓名时沿用独立的仓库编号。
+            lookup = performance.stores_for(performance.snapshot(rev, performance.bi_sync.currency()),
+                                            performance.bi_sync.currency())
+            selected = {k: v["sid"] for k, v in lookup.items() if v["sid"] in ids}
+            matched = []
+            aliases = {}
+            for meta, group in store_boards._stores(snap):
+                row = group[0]
+                shop, site = row.get("shop"), row.get("site")
+                candidates = {meta["sid"]} & set(ids)
+                if shop and not row.get("warehouse"):
+                    # Exact shop labels may already have a suffix that is also part of another
+                    # store's name. Never let a name match overrule a conflicting marketplace.
+                    candidates.update(selected[n] for n in (shop, f"{shop}-{site}")
+                                      if n in selected and (not site or lookup[n]["country"] == site))
+                if len(candidates) == 1:
+                    aliases[meta["sid"]] = candidates.pop()
+                    matched.append((meta, group))
+            if len(matched) != len(ids):
+                raise ServiceError(422, "未在所选网页报表中找到这些店铺或仓库，请核对范围")
+            snap = {**snap, "rows": [r for _, group in matched for r in group]}
+        if kind == "ads":
+            result = store_boards._ads(snap, None)
+        elif kind == "profit":
+            result = store_boards._profit(snap)
+        else:
+            result = store_boards._inventory(snap, target, warn)
+        if ids:
+            for attr in ("rows", "stores", "by_campaign", "by_store"):
+                for entry in result.get(attr, []):
+                    entry["sid"] = aliases.get(entry["sid"], entry["sid"])
+            if "scope" in result:
+                result["scope"]["sids"] = ids
+        result.update(fetched=snap.get("fetched"), window=store_boards._window(snap),
+                      basis=report, requested_days=None if kind == "inventory" else days)
+        partial = (snap.get("skipped") or result.get("incomplete") or result.get("without_asin")
+                   or result.get("quality") == "partial")
+        result["quality"] = ("missing" if not snap["fetched"] or not snap["rows"] else
+                             "stale" if snap.get("stale")
+                             else "partial" if partial else "complete")
+        if result.get("provisional") and result["quality"] == "complete":
+            result["quality"] = "provisional"
+            result["note"] = "报表包含读取时尚未结束的业务日，不能当作最终业绩"
+        if kind == "profit" and result["days"] != days:
+            result["note"] = result.get("note", "") + "结算报表只覆盖所示实际区间，不能当作所请求天数的利润"
+            if result["quality"] == "complete":
+                result["quality"] = "partial"
+        shop_reports.check_grant(rev)
+    elif kind == "ads":
+        result = await ads_board_service.board(ids, days=days, caller="tool")
+    elif kind == "profit":
+        result = await insights.profit(ids, days=days)
+    else:
+        result = await insights.inventory(ids, target_days=target, warn_days=warn)
+    scope = result.get("stores", result.get("by_store", []))
+    if ids and set(ids) != {s["sid"] for s in scope}:
+        raise ServiceError(422, "所选店铺不在此报表授权范围内")
+    if result.get("quality") != "complete":
+        result["note"] = result.get("note") or "该来源报表缺失、过期或不完整，请先刷新。已暂停行动建议。"
+    if kind == "inventory":
+        result["rows"] = [r for r in result["rows"] if not r.get("dormant")]
+    return {**result, "source": mode}

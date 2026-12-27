@@ -139,7 +139,8 @@ def read_listing(session, check):
                 # 不同店铺可跨站点，全页不猜当前站点，下面逐行核对站点列。
                 browser.guard(page, "lingxing", "", verify_site=False)
                 current = mapping.page_path("lingxing", page.url)
-            except browser.Halt:
+            except browser.Halt as exc:
+                site_browser.check_warning(exc)
                 raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
             except Exception as e:
                 if not site_browser.transient_error(e) or page.is_closed() or time.monotonic() >= end:
@@ -190,7 +191,8 @@ def read_listing(session, check):
             if rows and rows == previous and _same_page(mapping.page_path("lingxing", page.url), current):
                 try:
                     browser.guard(page, "lingxing", "", verify_site=False)
-                except browser.Halt:
+                except browser.Halt as exc:
+                    site_browser.check_warning(exc)
                     raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
                 break
             if time.monotonic() >= end:

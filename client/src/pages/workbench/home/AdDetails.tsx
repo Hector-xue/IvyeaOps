@@ -27,7 +27,7 @@ export function AdRows({scope,store}:{scope:AdDetailScope;store?:string}){
   const terms=scope.startsWith("terms_");
   useEffect(()=>{
     let active=true;
-    fail("");
+    fail("");setReport(undefined);
     if(warehouse)shopReport(scope,warehouse.revision)
       .then(r=>{if(active)setReport(r)})
       .catch(e=>{if(active)fail(errText(e,"广告明细读取失败"))});
@@ -43,6 +43,7 @@ export function AdRows({scope,store}:{scope:AdDetailScope;store?:string}){
     actions={<StoreRefresh scope={scope}>{null}</StoreRefresh>}>
     {error?<Notice tone="bad">{error}</Notice>:!report?<Skeleton rows={3}/>:!report.fetched?
       <EmptyState compact icon="flag" title="本机暂无该时段明细" desc="可在上方查看逐店读取进度。"/>:<>
+      {report.note && <Notice tone="warn">{report.note}</Notice>}
       <div className="stock-count">
         <input className="dsx-input" type="search" aria-label="筛选关键词或用户搜索词" placeholder={terms?"搜索词 / 店铺":"关键词 / 活动 / 广告组"} value={q} onChange={e=>setQuery(e.target.value)}/>
         <span>{report.period?.length?report.period.join(" 至 ")+" · ":""}{rows.length} 条 · 按币种及{labels[by]}排序{report.stale?" · 已超过 24 小时":""}</span>
@@ -53,7 +54,7 @@ export function AdRows({scope,store}:{scope:AdDetailScope;store?:string}){
             {fields.map(k=><th key={k} className="num">{measures.includes(k)||k==="bid"?<button className="ads-store-link" onClick={()=>sort(k)}>{labels[k]}{by===k?" ↓":""}</button>:labels[k]}</th>)}</tr></thead>
           <tbody>{rows.slice(page*50,page*50+50).map((r,i)=><tr key={i}>
             <td><b>{r.word}</b>{!terms && <small>{[r.target,r.expression,r.msku,r.campaign,r.group,r.id].filter(Boolean).join(" / ")}</small>}</td>
-            <td>{r.shop} · {r.site}<small>{r.currency}</small></td>
+            <td>{r.shop} · {r.site}<small>{r.currency || "币种待核实"}</small></td>
             {fields.map(k=><td className="num" key={k}>{display(k,r[k])}</td>)}
           </tr>)}</tbody>
         </table></div>}

@@ -34,7 +34,7 @@ git -c credential.interactive=never clone https://gitee.com/hectorxue/IvyeaOps.g
 弹出来的框直接关掉也行。
 
 **`git pull` 报 `not a git repository`**
-你是下载的 ZIP（解压成 `IvyeaOps-main/`），不带 `.git`，所以用不了 git 命令。要么重新下载 ZIP 覆盖，要么改用上面的 `git clone`（以后 `git pull` 一条命令更新）。
+你是下载的 ZIP（解压成 `IvyeaOps-main/`），不带 `.git`，所以用不了 git 命令。请将新包解压到独立目录，按[隔离升级](UPGRADE.md)核实旧写端。
 
 ---
 
@@ -65,7 +65,7 @@ git -c credential.interactive=never clone https://gitee.com/hectorxue/IvyeaOps.g
 **解决**：
 - 最新的 `install.sh` 会在内存 < 1.9G 且无 swap 且为 root 时**自动临时创建 2G swap**，直接重跑即可：
   ```bash
-  git pull && bash scripts/install.sh
+  bash scripts/install.sh  # 仅独立新副本
   ```
 - 确认是不是 OOM：`free -m`（看内存）、`dmesg | grep -i oom`（有 `Killed process ... node` 即实锤）。
 - 也可手动加 swap 后重试，或换 ≥2G 内存的机器。
@@ -98,7 +98,7 @@ git clone https://gh-proxy.com/https://github.com/Hector-xue/IvyeaOps.git
 **解决**：用最新启动器（前台运行、报错保留窗口、且会先探测是否已在运行）。要手动看报错，在 PowerShell 里前台跑一次：
 ```powershell
 cd <你的目录>\server
-.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+.venv\Scripts\python.exe -m ivyeaops_asgi --host 127.0.0.1 --port 8001
 ```
 看末尾打印的是 `Application startup complete`（正常）还是 `Traceback`/`ERROR`（按报错处理）。
 
@@ -111,13 +111,7 @@ cd <你的目录>\server
 **原因**：8001 已被**另一个实例**占用（多半是你之前启动的还在跑）。应用本身没问题。
 
 **解决**：
-- 多数情况它已经在跑——**直接浏览器开 http://127.0.0.1:8001** 就行。
-- 想干净重启（Windows）：
-  ```powershell
-  netstat -ano | findstr :8001        # 看最后一列 PID
-  taskkill /PID <那个PID> /F          # 杀掉
-  ```
-  （Linux：`lsof -i:8001` 或 `ss -ltnp | grep :8001` 找进程，`kill <pid>`。）然后只启动**一个**实例。
+- 核实占用端口的进程路径、身份和服务配置。确认属于本实例后再打开网页。先停止该服务的自启和后台任务，使用它自己的停止入口，核实退出。不能只凭端口或 PID 判断归属。
 - 或换端口：`.env` 里改 `IVYEA_OPS_PORT=8011` 后重启。
 
 > 别同时开多个副本/多个实例，容易自己绕晕。

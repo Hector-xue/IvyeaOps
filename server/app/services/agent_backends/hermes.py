@@ -4,7 +4,7 @@
   所以要按内容认错误，沿用 /agents 驱动里那套标记词。
 - 看图：没确认它的一次性模式能收图片，按不能处理 —— 看图走「看图模型」槽（vision_router）。
 - 带工具任务：没有临时挂 MCP 的参数，共享层要先「接入」（写进 ~/.hermes/config.yaml）；
-  无人值守加 ``--yolo``，否则遇到要批准的工具会卡住。
+  仅显式写任务允许无人值守批准。只读任务保留客户端的审批要求。
 - 提示词太长时写进文件让它读（命令行参数有长度上限）。
 """
 from __future__ import annotations
@@ -138,6 +138,10 @@ class HermesBackend:
             low = text.lower()
             kind = "unavailable" if any(k in low for k in ("billing", "credit", "api key", "auth")) else "failed"
             raise AgentError("hermes", f"Hermes 出错：{text[:400]}", kind=kind)
+        if run.returncode not in (0, None):
+            detail = run.stderr.strip()[-300:] or text[-300:]
+            raise AgentError("hermes", f"Hermes 任务未确认（退出码 {run.returncode}）：{detail}。请先核对历史",
+                             kind="unconfirmed")
         if not text:
             raise AgentError("hermes", f"Hermes 没有输出（退出码 {run.returncode}）：{run.stderr.strip()[-300:]}")
         return text
@@ -161,7 +165,8 @@ class HermesBackend:
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
             text = await self._run(_with_system(ops_port.guide(req.system, skill=req.skill), req.prompt), cwd=cwd,
-                                   timeout=req.timeout, extra=["--yolo", *tuning.effort_args(req, "--reasoning")])
+                                   timeout=req.timeout, extra=(["--yolo"] if req.write else [])
+                                   + tuning.effort_args(req, "--reasoning"))
         finally:
             if own is not None:
                 own.cleanup()

@@ -222,11 +222,12 @@ export const campaignScopes = {1:"campaign_1d",7:"campaign_7d",14:"campaign_14d"
 export type CampaignDays = keyof typeof campaignScopes;
 export type CampaignScope = typeof campaignScopes[CampaignDays];
 export type AdDetailScope = `${"terms"|"keywords"|"products"|"queries"|"targets"}_${CampaignDays}d`;
-export type StoreReportKind = CampaignScope | AdDetailScope | "settlement"|"fba"|"campaign"|"promotion";
+export type StoreReportKind = CampaignScope | AdDetailScope | "settlement"|"fba"|"campaign"|"promotion"|"promotion_calendar";
 export type StoreRow = Record<string,number|string|undefined>;
 export type StoreReport = {
+  quality?: string; note?: string; missing_fields?: Record<string,number>;
   kind:StoreReportKind; rows:StoreRow[]; fetched:number; stale?:boolean; period?:[string,string]|null;
-  pages?:number; origin?:"visible-grid"|"import"; skipped?:number; total?:number;
+  pages?:number; origin?:"visible-grid"|"import"|"order-codes"|"activities"; skipped?:number; total?:number;
 };
 export async function shopReport(kind:StoreReportKind,revision:string):Promise<StoreReport> {
   return (await api.get("/data-sources/lingxing-reports/"+kind,{params:{revision}})).data;
@@ -240,19 +241,29 @@ export async function importReport(kind:"campaign"|"promotion",revision:string,u
   form.append("upload",upload);
   return (await api.post("/data-sources/lingxing-reports/"+kind+"/import",form,{params:{revision},timeout:90000})).data;
 }
-export type WebRefreshScope = CampaignScope | AdDetailScope | "performance"|"listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
-export type WebRefresh = {
+export type WebRefreshScope = CampaignScope | AdDetailScope | "performance"|"promotion_calendar"|"listing"|"settlement"|"fba"|"competitor"|"own"|"keyword"|"market";
+export type MarketRow = {rank:number;parent_asin:string;asin:string;title:string;brand:string;price:number|null;units:number;
+  revenue:number|null;reviews:number|null;rating:number|null;share?:number|null;category_name?:string;bsr?:number;reason?:string};
+export type MarketPanel = {
+  fetched?:number; points?:import("./home").MarketPoint[];
+  own?:import("./home").SeriesPoint[]; competitor?:import("./home").SeriesPoint[];
+  category?:Pick<import("./home").CategoryResult, "summary"|"changes"|"bands">;
+  sample?:MarketRow[]; related?:MarketRow[];
+  coverage?:{pages:number; scanned:number; available:number; positions?:number; missing?:number[]; changing?:boolean};
+};
+export type WebRefresh = MarketPanel & {
   scope:WebRefreshScope; site:string; rev:string; enabled:boolean; clock:string; zone:string; due:number;
   status:"idle"|"queued"|"running"|"done"|"partial"|"failed"|"stopped"; updated?:number;
   total?:number; done?:number; failed?:number; detail?:string;
-  query?:string; fetched?:number; expired?:boolean;
-  sample?:Array<{parent_asin:string;asin:string;title:string;brand:string;price:number|null;units:number;
-    revenue:number|null;reviews:number|null;rating:number|null}>;
+  query?:string; expired?:boolean; complete?:boolean; missing_only?:boolean;
+  plan_query?:string; job_query?:string;
+  node_id?:string; node_path?:string; category_name?:string; exact?:MarketPanel;
+  choices?:Array<{path:string;name:string;count:number}>;
 };
-export const loadRefresh = async (scope:WebRefreshScope,site:string):Promise<WebRefresh> =>
-  (await api.get("/data-sources/refresh",{params:{scope,site}})).data;
-export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop"|"ensure",clock:string,zone:string,query?:string):Promise<WebRefresh> =>
-  (await api.post("/data-sources/refresh",{scope:value.scope,site:value.site,revision:value.rev,action,clock,zone,query})).data;
+export const loadRefresh = async (scope:WebRefreshScope,site:string,query?:string):Promise<WebRefresh> =>
+  (await api.get("/data-sources/refresh",{params:{scope,site,query}})).data;
+export const saveRefresh = async (value:WebRefresh,action:"run"|"enable"|"disable"|"stop"|"ensure",clock:string,zone:string,query?:string,category_path?:string):Promise<WebRefresh> =>
+  (await api.post("/data-sources/refresh",{scope:value.scope,site:value.site,revision:value.rev,action,clock,zone,query,category_path})).data;
 export async function ensureStoreReport(scope: WebRefreshScope, revision: string, query?:string): Promise<WebRefresh> {
   return (await api.post("/data-sources/refresh", {scope, revision, action:"ensure",query})).data;
 }
@@ -282,3 +293,13 @@ export const websiteLogin = async (source:string, body:
   {action:"approve";id:string;on_demand:boolean;approved:true}): Promise<LoginView> =>
   (await api.post("/data-sources/members/" + encodeURIComponent(source) + "/login", body, {timeout:55000})).data;
 export const registerHelium = async () => (await api.post("/data-sources/helium10")).data;
+
+
+export async function currentStorePreference() {
+  const {data}=await api.get<{source:"api"|"web"}>("/data-sources/store-preference");
+  if(data?.source!=="web"&&data?.source!=="api")throw new Error("未能读取店铺来源");
+  return data.source;
+}
+export async function storePreference(source:"web"|"api") {
+  await api.post("/data-sources/store-preference",{source});
+}

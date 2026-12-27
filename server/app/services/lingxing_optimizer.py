@@ -21,6 +21,7 @@ import asyncio
 import logging
 import json
 import math
+from decimal import Decimal
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -28,6 +29,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from app.core import hub_settings as _hs
 from app.services.commerce.ad_policy import get_opt_run as get_opt_run
 from app.services import lingxing_data as _data
+from app.services.report_currency import ad_fact, declared, verify_ad_page
+from app.services.bi.values import number
 from app.services import lingxing_service as _gw
 
 logger = logging.getLogger("ivyea.services.lingxing_optimizer")
@@ -61,15 +64,29 @@ def _bucket() -> Dict[str, float]:
 def _add(b: Dict[str, float], r: Dict[str, Any]) -> None:
     b["spend"] += _f(r.get("cost")); b["sales"] += _f(r.get("sales"))
     b["orders"] += _f(r.get("orders")); b["clicks"] += _f(r.get("clicks"))
-    b["impressions"] += _f(r.get("impressions"))
+    try:
+        count = number(r.get("impressions"), "impressions")
+    except ValueError:
+        count = None
+    if count is None or b["impressions"] is None:
+        b["impressions"] = None
+    else:
+        b["impressions"] += count
 
 
 def _metrics(b: Dict[str, float]) -> Dict[str, Any]:
     s, sa, ck, im, od = b["spend"], b["sales"], b["clicks"], b["impressions"], b["orders"]
-    return {"spend": round(s, 2), "sales": round(sa, 2), "orders": int(od), "clicks": int(ck),
-            "impressions": int(im), "acos": (s / sa) if sa else None, "cpc": (s / ck) if ck else None,
+    return {"spend": s, "sales": sa, "orders": int(od), "clicks": int(ck),
+            "impressions": int(im) if im is not None else None, "acos": (s / sa) if sa else None, "cpc": (s / ck) if ck else None,
             "rpc": (sa / ck) if ck else None, "cvr": (od / ck) if ck else None,
             "aov": (sa / od) if od else None}
+
+
+def _verified(*args):
+    try:
+        return verify_ad_page(*args)
+    except ValueError as exc:
+        raise _gw.LingXingError(str(exc)) from exc
 
 
 async def _agg(sid: int, dataset: str, key_fn: Callable[[Dict[str, Any]], Any],
@@ -77,41 +94,40 @@ async def _agg(sid: int, dataset: str, key_fn: Callable[[Dict[str, Any]], Any],
                on_day: Optional[Callable[[], None]] = None, *, strict=False) -> Dict[Any, Dict[str, Any]]:
     """Sum a per-day report over the window, bucketed by key_fn; capture static fields."""
     out: Dict[Any, Dict[str, Any]] = {}
+    currency = ""
     for day in _window_dates():
         if on_day:
             on_day()
         entities = set()
+        expected = None
         for offset in range(0, 30000, 300):
-            try:
-                params = {"sid": sid, "report_date": day, "length": 300, "offset": offset}
-                rep = await _data.fetch_dataset(dataset, params, ttl=_REPORT_TTL_S)
-            except _gw.LingXingError:
-                if strict:
-                    raise
-                break
-            rows = rep.get("rows")
-            if not isinstance(rows, list):
-                raise _gw.LingXingError("广告报表未返回行列表")
+            params = {"sid": sid, "report_date": day, "length": 300, "offset": offset}
+            rep = await _data.fetch_dataset(dataset, params, ttl=_REPORT_TTL_S)
+            rows = _verified(rep, sid, offset, 300, day, expected)
+            expected = rep.get("total")
             for r in rows:
                 k = key_fn(r)
                 if strict and dataset != "sp_search_term_report":
                     if k is None or k in entities:
                         raise _gw.LingXingError("广告报表对象编号重复或缺失，暂停对账")
                     entities.add(k)
-                    for field in ("cost", "sales", "orders", "clicks"):
-                        num = float(r[field])
-                        if not math.isfinite(num) or num < 0 or (field in {"orders", "clicks"} and not num.is_integer()):
-                            raise _gw.LingXingError("广告报表数值不完整")
+                try:
+                    fact = ad_fact(r)
+                except ValueError as exc:
+                    raise _gw.LingXingError(str(exc)) from None
+                if currency and currency != fact["currency"]:
+                    raise _gw.LingXingError("广告报表币种冲突，暂停对账")
+                currency = fact["currency"]
                 if k is None:
                     continue
                 b = out.get(k)
                 if b is None:
-                    b = {"_b": _bucket()}
+                    b = {"_b": _bucket(), "currency": currency}
                     for c in capture:
                         b[c] = r.get(c)
                     out[k] = b
-                _add(b["_b"], r)
-            if len(rows) < 300:
+                _add(b["_b"], {**r, **fact})
+            if len(rows) < 300 or str(offset + len(rows)) == str(expected):
                 break
         else:
             raise _gw.LingXingError("单日报表超过可核对上限")
@@ -120,37 +136,65 @@ async def _agg(sid: int, dataset: str, key_fn: Callable[[Dict[str, Any]], Any],
 
 async def _bid_map(sid: int, *, strict=False) -> Dict[str, Dict[str, Any]]:
     m: Dict[str, Dict[str, Any]] = {}
+    expected = None
     for offset in range(0, 30000, 300):
         try:
             res = await _data.fetch_dataset("sp_keywords", {"sid": sid, "length": 300, "offset": offset}, force=True)
         except _gw.LingXingError:
             if strict:
                 raise
-            break
-        rows = res.get("rows") or []
+            return {}
+        rows = _verified(res, sid, offset, 300, None, expected)
+        expected = res.get("total")
         for k in rows:
-            m[str(k.get("keyword_id"))] = {"bid": _f(k.get("bid")), "state": k.get("state")}
-        if len(rows) < 300:
+            m[str(k.get("keyword_id"))] = {"currency": declared(k), "bid": _f(k.get("bid")), "state": k.get("state")}
+        if len(rows) < 300 or str(offset + len(rows)) == str(expected):
             break
+    else:
+        raise _gw.LingXingError("关键词列表超过可核对上限")
     return m
 
 
 async def _campaign_budgets(sid: int, *, strict=False) -> Dict[str, Dict[str, Any]]:
     m: Dict[str, Dict[str, Any]] = {}
+    expected = None
     for offset in range(0, 30000, 300):
         try:
             res = await _data.fetch_dataset("sp_campaigns", {"sid": sid, "length": 300, "offset": offset}, force=True)
         except _gw.LingXingError:
             if strict:
                 raise
-            break
-        rows = res.get("rows") or []
+            return {}
+        rows = _verified(res, sid, offset, 300, None, expected)
+        expected = res.get("total")
         for c in rows:
-            m[str(c.get("campaign_id"))] = {"daily_budget": _f(c.get("daily_budget")),
+            m[str(c.get("campaign_id"))] = {"currency": declared(c), "daily_budget": _f(c.get("daily_budget")),
                                             "state": c.get("state"), "name": c.get("name")}
-        if len(rows) < 300:
+        if len(rows) < 300 or str(offset + len(rows)) == str(expected):
             break
+    else:
+        raise _gw.LingXingError("活动预算超过可核对上限")
     return m
+
+
+def _gross_margin(rows):
+    try:
+        codes = {declared(r) for r in rows}
+        if len(codes) != 1 or "" in codes:
+            return None
+        sales = [number(r.get("totalSalesAmount"), "amount") for r in rows]
+        profit = [number(r.get("grossProfit"), "profit") for r in rows]
+    except ValueError:
+        return None
+    if None in sales or None in profit or math.fsum(sales) <= 0:
+        return None
+    return math.fsum(profit) / math.fsum(sales)
+
+
+def _complete(res, limit):
+    rows = res.get("rows")
+    return (not res.get("errors") and not res.get("stale") and not res.get("partial") and isinstance(rows, list)
+            and (len(rows) < limit if res.get("total") is None else str(res["total"]) == str(len(rows))))
 
 
 async def _store_margin(sid: int) -> Optional[float]:
@@ -161,17 +205,7 @@ async def _store_margin(sid: int) -> Optional[float]:
         res = await _data.fetch_dataset("asin_profit", {"sids": str(sid), "startDate": start, "endDate": end, "length": 500})
     except _gw.LingXingError:
         return None
-    rates = []
-    for r in (res.get("rows") or []):
-        gr = r.get("grossRate")
-        if gr in (None, ""):
-            continue
-        v = _f(gr)
-        if v > 1:  # percent → fraction
-            v /= 100.0
-        if 0 < v < 1:
-            rates.append(v)
-    return (sum(rates) / len(rates)) if rates else None
+    return _gross_margin(res["rows"]) if _complete(res, 500) else None
 
 
 async def _campaign_margins(sid: int) -> Dict[str, float]:
@@ -179,40 +213,38 @@ async def _campaign_margins(sid: int) -> Dict[str, float]:
     Best-effort: spProductAds (campaign→ASIN) joined with profit (ASIN→margin)."""
     camp_asins: Dict[str, set] = {}
     try:
+        expected = None
         for offset in range(0, 4000, 200):
             res = await _data.fetch_dataset("sp_product_ads", {"sid": sid, "length": 200, "offset": offset}, force=True)
-            rows = res.get("rows") or []
+            rows = _verified(res, sid, offset, 200, None, expected)
+            expected = res.get("total")
             for r in rows:
                 a, cid = r.get("asin"), str(r.get("campaign_id"))
                 if a and cid and cid != "None":
                     camp_asins.setdefault(cid, set()).add(str(a))
-            if len(rows) < 200:
+            if len(rows) < 200 or str(offset + len(rows)) == str(expected):
                 break
+        else:
+            return {}
     except _gw.LingXingError:
         return {}
     if not camp_asins:
         return {}
     end = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
     start = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-    asin_m: Dict[str, float] = {}
     try:
         res = await _data.fetch_dataset("asin_profit", {"sids": str(sid), "startDate": start, "endDate": end, "length": 1000})
-        for r in (res.get("rows") or []):
-            a, gr = str(r.get("asin") or ""), r.get("grossRate")
-            if not a or gr in (None, ""):
-                continue
-            v = _f(gr)
-            if v > 1:
-                v /= 100.0
-            if 0 < v < 1:
-                asin_m[a] = v
     except _gw.LingXingError:
         return {}
-    out: Dict[str, float] = {}
+    if not _complete(res, 1000):
+        return {}
+    out = {}
     for cid, asins in camp_asins.items():
-        ms = [asin_m[a] for a in asins if a in asin_m]
-        if ms:
-            out[cid] = sum(ms) / len(ms)
+        rows = [r for r in res["rows"] if r.get("asin") in asins]
+        if {r.get("asin") for r in rows} == asins:
+            margin = _gross_margin(rows)
+            if margin is not None:
+                out[cid] = margin
     return out
 
 
@@ -265,13 +297,16 @@ async def run_store(sid: int,
         if m_over > 0:
             return m_over
         cm = cmargins.get(str(cid))
-        return cm if cm else margin
+        return cm if cm is not None else margin
+
+    def target_for(value):
+        return float(Decimal(str(value)) * Decimal(str(factor)))
 
     def tgt(cid: Any) -> float:
         if t_over > 0:
             return t_over
         mm = margin_of(cid)
-        return factor * mm if mm else 0.30
+        return target_for(mm) if mm is not None else 0.
 
     def brk(cid: Any) -> Optional[float]:
         return None if t_over > 0 else margin_of(cid)
@@ -279,14 +314,17 @@ async def run_store(sid: int,
     if t_over > 0:
         target = t_over; breakeven = margin; note = "目标ACOS=手动设定"
     elif m_over > 0:
-        margin = m_over; breakeven = margin; target = factor * margin
+        margin = m_over; breakeven = margin; target = target_for(margin)
         note = f"毛利率=手动 {margin:.0%}，目标ACOS={target:.0%}"
-    elif margin:
-        breakeven = margin; target = factor * margin
+    elif margin is not None and margin > 0:
+        breakeven = margin; target = target_for(margin)
         note = (f"毛利率≈{margin:.0%}(店铺均值)，目标ACOS={target:.0%}(={factor:g}×毛利)"
                 + (f"；已对 {len(cmargins)} 个活动用各自产品毛利做 per-campaign 目标" if cmargins else ""))
     else:
-        breakeven = None; target = 0.30; note = "未取到毛利数据，暂用默认目标ACOS 30%"
+        return {"sid": sid, "window_days": win, "margin": margin, "target_acos": None,
+                "breakeven_acos": None, "per_campaign": False, "quality": "partial",
+                "note": "毛利不完整或不为正，未设置人工目标，暂停广告建议。",
+                "count": 0, "candidates": []}
 
     touched = await _recent_touched(sid)
     cands: List[Dict[str, Any]] = []
@@ -300,7 +338,9 @@ async def run_store(sid: int,
                     capture=("query", "campaign_id", "ad_group_id", "match_type"),
                     on_day=lambda: tick("聚合搜索词报表"), strict=strict)
     for (cid, q), b in st.items():
-        m = _metrics(b["_b"])
+        m = {**_metrics(b["_b"]), "currency": b["currency"]}
+        if tgt(b.get("campaign_id")) <= 0:
+            continue
         if m["clicks"] >= neg_clicks and m["orders"] == 0 and sig_ok(q):
             cands.append({
                 "lever": "否词", "op_type": "negate_keyword", "sid": sid,
@@ -330,8 +370,12 @@ async def run_store(sid: int,
     bids = await _bid_map(sid, strict=strict) if kr else {}
     tick("读取当前竞价")
     for kid, b in kr.items():
-        m = _metrics(b["_b"])
+        m = {**_metrics(b["_b"]), "currency": b["currency"]}
+        if tgt(b.get("campaign_id")) <= 0:
+            continue
         cur = bids.get(kid, {}).get("bid")
+        if cur and bids[kid]["currency"] != b["currency"]:
+            raise _gw.LingXingError("当前竞价与报表币种无法核对")
         name = b.get("keyword_text") or kid
         if m["clicks"] < bid_clicks or not sig_ok(kid):
             continue
@@ -366,11 +410,15 @@ async def run_store(sid: int,
     budgets = await _campaign_budgets(sid, strict=strict) if cr else {}
     tick("读取活动预算")
     for cid, b in cr.items():
-        m = _metrics(b["_b"])
+        m = {**_metrics(b["_b"]), "currency": b["currency"]}
+        if tgt(b.get("campaign_id")) <= 0:
+            continue
         info = budgets.get(cid) or {}
         bud = info.get("daily_budget")
         if not bud or not sig_ok(cid):
             continue
+        if info.get("currency") != b["currency"]:
+            raise _gw.LingXingError("预算与报表币种无法核对")
         avg_daily = m["spend"] / max(1, win)
         if (avg_daily >= .85 * bud and m["clicks"] >= max(15, bid_clicks) and
                 (m["orders"] == 0 or (m["acos"] is not None and m["acos"] > tgt(cid)))):
@@ -412,11 +460,11 @@ async def run_store(sid: int,
         if cc.get("payload"):
             cc["payload"]["opt"] = {"lever": cc["lever"], "rule": cc["rule"],
                                     "significance": cc.get("significance"), "metrics": cc.get("metrics"),
-                                    "target_acos": round(cc.get("opt_target", target) or target, 4),
+                                    "target_acos": cc.get("opt_target", target),
                                     "breakeven_acos": cc.get("opt_breakeven", breakeven)}
 
     order = {"否词": 0, "收割": 1, "降bid": 2, "加bid": 3, "加预算": 4, "降预算": 5}
-    cands.sort(key=lambda c: (order.get(c["lever"], 9), -(c["metrics"].get("spend") or 0)))
+    cands.sort(key=lambda c: (order.get(c["lever"], 9), c["metrics"]["currency"], -c["metrics"]["spend"]))
     return {
         "sid": sid, "window_days": win, "margin": margin, "target_acos": target,
         "breakeven_acos": breakeven, "per_campaign": bool(cmargins), "note": note,
@@ -489,7 +537,15 @@ def start_background_run(sid: int) -> Dict[str, Any]:
                        finished_at=datetime.now(timezone.utc).isoformat())
         _save_opt_run(run)
 
-    asyncio.create_task(_go(), name=f"lingxing-opt-{run['id']}")
+    def finished(job):
+        # 启动后、第一次调度前同样可能被取消，不能让页面一直轮询。
+        if job.cancelled() and not run["finished_at"]:
+            run.update(status="failed", phase="已取消", error="广告优化任务已取消",
+                       finished_at=datetime.now(timezone.utc).isoformat())
+            _save_opt_run(run)
+
+    task = asyncio.create_task(_go(), name=f"lingxing-opt-{run['id']}")
+    task.add_done_callback(finished)
     return run
 
 

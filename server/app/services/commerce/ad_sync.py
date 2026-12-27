@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
 import uuid
 from datetime import datetime, timezone
 
 from app.core import hub_settings as hs
 from app.core.errors import ServiceError
+from app.services.report_currency import ad_fact, verify_ad_page
 from app.services import lingxing_data, lingxing_optimizer, lingxing_service as gw
 from . import ad_history as history, ad_policy, ad_rules, ledger
 
@@ -19,31 +19,21 @@ _REPORTS = {"campaign_budget": ("sp_campaign_report", "campaign_id"),
 _inflight: set[str] = set()
 
 
-def _bucket():
-    return {"cost": 0., "sales": 0., "orders": 0, "clicks": 0}
-
-
 async def _day_rows(sid, dataset, field, day, refresh):
     data = {}
+    expected = None
     for offset in range(0, 30000, 300):
         response = await lingxing_data.fetch_dataset(
             dataset, {"sid": int(sid), "report_date": day, "offset": offset, "length": 300},
             force=refresh, ttl=43200, caller="ad-reconciliation")
-        rows = response.get("rows")
-        if not isinstance(rows, list):
-            raise ValueError("平台没有返回日报列表")
+        rows = verify_ad_page(response, sid, offset, 300, day, expected)
+        expected = response.get("total")
         for row in rows:
             entity = str(row.get(field) or "")
             if not entity or entity in data:
                 raise ValueError("日报重复或广告对象 ID 缺失")
-            values = _bucket()
-            for k in values:
-                value = float(row[k])
-                if not math.isfinite(value) or value < 0 or (k in {"orders", "clicks"} and not value.is_integer()):
-                    raise ValueError("日报数字不完整")
-                values[k] = int(value) if k in {"orders", "clicks"} else value
-            data[entity] = values
-        if len(rows) < 300:
+            data[entity] = ad_fact(row)
+        if len(rows) < 300 or str(offset + len(rows)) == str(expected):
             return data
     raise ValueError("日报超过单次可核对的范围，不允许自动执行")
 
@@ -58,7 +48,10 @@ async def _reports(sid):
         datasets = {}
         for op, (dataset, field) in _REPORTS.items():
             datasets[op] = await _day_rows(sid, dataset, field, day, age <= 2 or age == 8)
-        totals = history._sum_stats(list(datasets["campaign_budget"].values())) or _bucket()
+        codes = {r["currency"] for values in datasets.values() for r in values.values()}
+        totals = history._sum_stats(list(datasets["campaign_budget"].values()))
+        if not totals or len(codes) != 1:
+            raise ValueError("活动日报为空或币种不一致，已保留上次报表")
         with history.db(True) as c:
             c.execute("INSERT OR REPLACE INTO ad_reports VALUES(?,?,?,?)",
                       (sid, day, ledger.dump(totals), ledger.dump(datasets)))
@@ -115,6 +108,11 @@ async def sync(sid, *, scheduled=False):
             key = ad_rules.rule_of({"op_type": payload.get("op_type"), "change": cand.get("proposed"),
                                     "before": cand.get("current")})
             if key in eligible:
+                code = ((payload.get("opt") or {}).get("metrics") or {}).get("currency")
+                if not code or code != report["quota"]["currency"]:
+                    report.update(quality="partial", note="候选与近 14 天报表币种无法核对，已暂停相关工单。")
+                    logger.warning("广告候选与额度币种无法核对，暂停相关工单")
+                    continue
                 await lingxing_operate.create_manual_ticket(payload, source="ad-rule:" + run_id)
                 limit -= 1
     return {**report, "run_id": run_id, "count": result["count"]}

@@ -10,6 +10,7 @@ import shutil
 import sys
 import tempfile
 import time
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -38,7 +39,17 @@ _ASSETS = ("distributetop.com", "lingxingerp.com", "captcha.qcloud.com", "captch
 _EXCLUDE = re.compile(r"password|passwd|pwd|remember|loginform|accountinfo|profile|history|analytics|formdata", re.I)
 
 
-class LoginPending(ServiceError):
+class SessionReview(ServiceError):
+    """供应商限制或身份未确认。暂停使用，保留密文等待本人处理。"""
+
+
+def check_warning(exc):
+    # 配对端协议将 HTTP/业务 429、401、403 及安全提示合并。DOM 警告也包含限频。
+    if any(hint in str(exc) for hint in ("访问受限", "账号警告")):
+        raise SessionReview(409, "网站限制访问或需要验证，已暂停查询并保留会话，请本人核对") from None
+
+
+class LoginPending(SessionReview):
     """仅在当前登录窗口可继续时使用。不得将登录输入或页面文字带出窗口。"""
 
     def __init__(self, reason):
@@ -98,6 +109,10 @@ def performance_file(url):
         return False
 
 
+# 下载中心按北京时间记录生成时间，默认筛选的末日却来自浏览器本地日历。
+REPORT_ZONE = "Asia/Shanghai"
+
+
 def ads_path(url):
     try:
         u = urlsplit(url)
@@ -111,7 +126,7 @@ def ads_path(url):
 
 @contextmanager
 def _launch_options(driver, native):
-    from app.services.listing.scrape import _browser_bin
+    from app.core.browser_path import _browser_bin
     binary = _browser_bin()
     if not binary and sys.platform.startswith("linux"):
         bundled = Path("/opt/ivyea-browsers")
@@ -151,14 +166,52 @@ def _launch_options(driver, native):
         }}
 
 
+_readers = threading.BoundedSemaphore(2)
+
+
+@contextmanager
+def _slot(background):
+    if not background:
+        yield
+        return
+    if not _readers.acquire(timeout=10):
+        from .web_query import ReadUnavailable
+        raise ReadUnavailable(409, "浏览器繁忙，等待超时，请稍后重试", "capacity")
+    try:
+        yield
+    finally:
+        _readers.release()
+
+
+def _check_storage(provider, storage):
+    # new_context 在挂载路由守卫前就装入状态，必须在这里核对恢复来源。
+    from ivyea_agent.desk.member import mapping
+
+    origins = {"https://" + host for host in mapping.SOURCES[provider]["hosts"]}
+    try:
+        valid = (isinstance(storage, dict)
+                 and all(item["origin"] in origins and not item.get("indexedDB")
+                         for item in storage.get("origins", []))
+                 and all(_under(cookie["domain"].lstrip("."), _DOMAINS[provider])
+                         for cookie in storage.get("cookies", [])))
+    except (TypeError, AttributeError, KeyError):
+        valid = False
+    if not valid:
+        raise SessionReview(503, "会话与当前网页来源不符，已停止恢复，请核对授权记录")
+
+
 @contextmanager
 def window(source, *, storage=None, native=False, mobile=False, campaign=False, report_download=False, operator=False):
+    from app.core.browser_driver import activate_driver
     from playwright.sync_api import Error as BrowserError, sync_playwright
+    activate_driver()
     allow_ads = campaign and source == "web:lingxing" and storage is not None and not native
     operator = operator and source == "web:lingxing" and storage is not None and not native
     report = report_download and source == "web:lingxing" and storage is not None and not native
     provider = source.split(":")[1]
-    with sync_playwright() as driver, _launch_options(driver, native) as opts:
+    if storage is not None:
+        _check_storage(provider, storage)
+    with _slot(storage is not None and not operator), sync_playwright() as driver, _launch_options(driver, native) as opts:
         if report and "env" in opts:
             # 沙箱进程不能写入 Playwright 的 root 私有临时目录。
             opts["downloads_path"] = str(Path(opts["env"]["HOME"]) / "reports")
@@ -169,6 +222,7 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
             if compact:
                 viewport = {"width": 360 if mobile else 440, "height": 594 if provider == "sellersprite" else 710}
             ctx = browser.new_context(accept_downloads=report, service_workers="block", storage_state=storage,
+                                      timezone_id=REPORT_ZONE if report else None,
                                       locale="zh-CN", viewport=viewport)
             def route(r):
                 req = r.request
@@ -213,7 +267,12 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                 page.on("popup", lambda pop: pop.close())
             yield page
         finally:
-            browser.close()
+            try:
+                if browser.is_connected():
+                    browser.close()
+            except BrowserError:
+                if browser.is_connected():
+                    raise
 
 
 def capture_session(provider, page):
@@ -270,11 +329,11 @@ def _login_state(page, provider):
     """需要登录后独有的导航或账号菜单。空白页、登录表单和验证页不能作为依据。"""
     if page.is_closed() or not _url_allowed(provider, page.url):
         return "closed"
-    if page.locator('input[type=password]:visible,iframe[src*="captcha" i]:visible').count():
+    if page.locator('input[type=password]:visible,input[autocomplete="one-time-code"]:visible,iframe[src*="captcha" i]:visible').count():
         return "form"
     address = urlsplit(page.url)
     path = address.path + "/" + address.fragment.split("?", 1)[0].lstrip("/")
-    if re.search(r"/(login|signin|sign-in|register|verify)(?:/|$)", path, re.I):
+    if re.search(r"/(login|signin|sign-in|register|verify|mfa|challenge|two-factor)(?:/|$)", path, re.I):
         return "login"
     markers = {
         "lingxing": "店铺管理|业务报表|订单管理|运营日志|我的店铺|销售看板|店铺授权|Listing|Store Management",
@@ -282,7 +341,9 @@ def _login_state(page, provider):
         "helium10": "My Account|My Dashboard|My List|My Products|我的账户|我的产品",
     }
     text = page.locator("body").inner_text(timeout=2000)
-    if re.search(r"未登录|登录过期|账号异常|人机验证|安全验证|请先登录|verify you are human|sign in to continue", text, re.I):
+    if re.search(r"未登录|登录过期|账号异常|人机验证|安全验证|请先登录|请重新登录|请输入.{0,8}验证码|"
+                 r"verify you are human|sign in to continue|session (?:has )?expired|"
+                 r"enter (?:the |your )?verification code|two[- ]factor authentication", text, re.I):
         return "verification"
     if provider == "lingxing":
         # 登录后可能只有折叠的一级导航，销售菜单里的 Listing 要悬停才出现。
@@ -515,6 +576,7 @@ def lookup(source, session, kind, query, site, shop, check):
                 values, channel = browser.lookup(tool, provider, kind, query, site, recipe, check)
         except browser.Halt as e:
             reason = str(e)
+            check_warning(e)
             if "登录" in reason or "验证" in reason or "警告" in reason:
                 raise ServiceError(409, "网站要求登录或验证，请在「我的账号」重新登录后再查") from None
             if "站点" in reason:

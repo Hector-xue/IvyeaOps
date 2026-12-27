@@ -16,11 +16,13 @@ the sidecar records the original forward-slash name for restore.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
 import secrets
 import shutil
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -131,13 +133,6 @@ def trash_skill(name: str) -> TrashEntry:
     trash_id = _new_trash_id(name)
     dst = trash_root / trash_id
 
-    # Atomic rename if same FS; fall back to copy+rmtree otherwise.
-    try:
-        os.rename(src, dst)
-    except OSError:
-        shutil.copytree(src, dst, symlinks=False)
-        shutil.rmtree(src, ignore_errors=True)
-
     now = datetime.now()
     sidecar = {
         "id": trash_id,
@@ -145,9 +140,36 @@ def trash_skill(name: str) -> TrashEntry:
         "trashed_at": now.isoformat(),
         "expires_at": (now + timedelta(days=TTL_DAYS)).isoformat(),
     }
-    (dst / _SIDECAR).write_text(
-        json.dumps(sidecar, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    # 先在回收站完成索引写入，空间不足时技能仍可用。索引随副本保留原名。
+    pending = trash_root / (".trash-" + trash_id)
+    try:
+        with pending.open("x", encoding="utf-8") as handle:
+            json.dump(sidecar, handle, ensure_ascii=False, indent=2)
+        try:
+            os.rename(src, dst)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            # 只向公开列表发布完整副本。失败时不影响源目录。
+            with tempfile.TemporaryDirectory(dir=trash_root, prefix=".move-") as stage:
+                copied = Path(stage) / "payload"
+                shutil.copytree(src, copied, symlinks=True)
+                pending.replace(copied / _SIDECAR)
+                os.rename(copied, dst)
+            shutil.rmtree(src)
+        else:
+            try:
+                pending.replace(dst / _SIDECAR)
+            except OSError:
+                if not src.exists():
+                    os.rename(dst, src)
+                raise
+    except OSError as exc:
+        try:
+            pending.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise ServiceError(503, "未确认移入回收站，请核对目录权限、可用空间及两侧副本。") from exc
     return _entry_for(dst)
 
 
@@ -204,19 +226,25 @@ def restore_from_trash(trash_id: str, target_name: str | None = None) -> str:
 
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    # Remove sidecar before moving — we don't want to pollute SKILLS_ROOT with it.
-    sidecar_path = d / _SIDECAR
-    if sidecar_path.is_file():
-        try:
-            sidecar_path.unlink()
-        except OSError:
-            pass
-
+    # 原目录移动前保留还原信息。只有跨盘时才复制，移除失败时不可上报成功。
     try:
-        os.rename(d, target)
-    except OSError:
-        shutil.copytree(d, target, symlinks=False)
-        shutil.rmtree(d, ignore_errors=True)
+        try:
+            os.rename(d, target)
+        except OSError as exc:
+            if exc.errno != errno.EXDEV:
+                raise
+            with tempfile.TemporaryDirectory(dir=target.parent, prefix=".restore-") as stage:
+                copied = Path(stage) / "payload"
+                shutil.copytree(d, copied, symlinks=True)
+                (copied / _SIDECAR).unlink(missing_ok=True)
+                if target.exists():
+                    raise ServiceError(409, "技能目录已存在，请检查目标。")
+                os.rename(copied, target)
+            shutil.rmtree(d)
+        else:
+            (target / _SIDECAR).unlink(missing_ok=True)
+    except OSError as exc:
+        raise ServiceError(503, "未确认恢复完成，请检查技能目录、回收站及两侧副本。") from exc
     return name
 
 

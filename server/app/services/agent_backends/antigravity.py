@@ -143,7 +143,12 @@ class _Events:
 
     def raise_if_failed(self, run: CliRun) -> None:
         if self.status == "SUCCESS":
+            if run.returncode not in (0, None):
+                raise AgentError("antigravity", f"Antigravity 回执与退出码 {run.returncode} 不一致，请先核对任务记录",
+                                 kind="unconfirmed")
             return
+        if run.returncode == 0 and not self.error and not self.status and not run.stderr.strip():
+            raise AgentError("antigravity", "Antigravity 缺少完整的任务回执，请先核对任务记录", kind="unconfirmed")
         detail = self.error or self.status or (run.stderr.strip()[-400:]) or f"退出码 {run.returncode}"
         if _QUOTA_HIT.search(detail):
             raise limits.limit_error("antigravity", "Antigravity", detail[:200], resets_at=resets_at(detail))

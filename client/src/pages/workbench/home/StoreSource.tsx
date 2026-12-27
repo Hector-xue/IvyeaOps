@@ -1,76 +1,92 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { shopProducts, type ShopProducts } from "../../../api/dataSources";
+import { storePreference, currentStorePreference } from "../../../api/dataSources";
+import { useAuth } from "../../../App";
 import { Segmented } from "../../../components/ds";
 
-const storage = "ivyea-ops-store-source";
+const prefKey = (user:string) => "ivyea-ops-store-source:"+user;
 type Source = "api" | "web";
-let memory: Source | "" = "";
-
-function rememberedSource() {
-  try {
-    const last = localStorage.getItem(storage);
-    if (last === "api" || last === "web") return last;
-  } catch { /* 浏览器禁用存储时在当前工作台内记住选择。 */ }
-  return memory;
+function rememberStoreSource(source: Source,storage:string) {
+  try { localStorage.setItem(storage, source); } catch { /* 禁用持久存储时仍可同步当前页。 */ }
+  window.dispatchEvent(new CustomEvent("store-preference",{detail:{storage,source}}));
 }
 
-export function rememberStoreSource(source: Source) {
-  memory = source;
-  try { localStorage.setItem(storage, source); } catch { /* 无需保存账号信息。 */ }
-}
-
-// 深链只选择一次，避免后退或切回旧标签时覆盖另一个页面刚选的来源。
+// 每次进入以工作台里当前用户保存的设置为准。深链只改变当前视图，不改巡视和其它设备。
 export function useStoreSource(enabled = true) {
+  const storage=prefKey(useAuth().username);
   const [params, setParams] = useSearchParams();
   const value = params.get("source");
   const explicit = enabled && (value === "web" || value === "api") ? value : "";
   const panel = ["config", "browse", "audit"].includes(params.get("panel") || "");
-  const source = !enabled || panel ? "api" : explicit || rememberedSource();
-  const [local, setLocal] = useState<ShopProducts | null>();
-  const [, setVersion] = useState(0);
+  const [choice,choose]=useState<{storage:string;source:Source|null}>();
+  const saved=choice?.storage===storage?choice.source:undefined;
+  const source = !enabled || panel ? "api" : explicit || saved;
 
   useEffect(() => {
     if (panel || !explicit) return;
-    rememberStoreSource(explicit);
+    choose({storage,source:explicit});
     const next = new URLSearchParams(params);
     next.delete("source");
     setParams(next, {replace:true});
-  }, [panel, explicit, params, setParams]);
+  }, [panel, explicit, params, setParams,storage]);
 
   useEffect(() => {
     function follow(event: StorageEvent) {
-      if (event.key !== storage || (event.newValue !== "web" && event.newValue !== "api")) return;
-      memory = event.newValue;
-      setVersion(n => n + 1);
+      if (event.key === storage && (event.newValue === "web" || event.newValue === "api"))
+        choose({storage,source:event.newValue});
+    }
+    function local(event:Event) {
+      const detail=(event as CustomEvent).detail;
+      if(detail?.storage===storage)choose(detail);
     }
     window.addEventListener("storage", follow);
-    return () => window.removeEventListener("storage", follow);
-  }, []);
+    window.addEventListener("store-preference",local);
+    return () => {
+      window.removeEventListener("storage", follow);
+      window.removeEventListener("store-preference",local);
+    };
+  }, [storage]);
 
   useEffect(() => {
-    if (source) { setLocal(undefined); return; }
-    let active = true;
-    shopProducts().then(v => { if (active) setLocal(v); }, () => { if (active) setLocal(null); });
-    return () => { active = false; };
-  }, [source]);
-  return {loading:!source && local === undefined, web:source ? source === "web" : !local?.api_ready,
-    initial:source ? undefined : local || undefined};
+    if(source!==undefined)return;
+    let live=true;
+    currentStorePreference().then(v=>{if(live)choose({storage,source:v});},
+      ()=>{if(live)choose({storage,source:null});});
+    return ()=>{live=false;};
+  }, [source,storage]);
+  return {loading:source===undefined,web:source==="web",failed:source===null,
+    retry:()=>choose(undefined)};
+}
+
+export function StoreSourceError({retry}:{retry:()=>void}) {
+  return <div role="alert" className="cmx-box">未能核实店铺来源，已暂停读取。
+    <button type="button" className="dsx-btn sm" onClick={retry}>重试</button>
+  </div>;
 }
 
 export default function StoreSource({web = false}: {web?:boolean}) {
+  const storage=prefKey(useAuth().username);
   const [params, setParams] = useSearchParams();
-  return <div className="stp-source" role="group" aria-label="店铺数据来源">
+  const [err,setErr]=useState("");
+  const [saving,setSaving]=useState(false);
+  return <div className="stp-source" title="手动选择会同步到本人经营工具和跟随店铺的巡视" role="group" aria-label="店铺数据来源">
     <Segmented<Source> value={web ? "web" : "api"} options={[
       {value:"web",label:"本机账号"}, {value:"api",label:"领星 API"},
-    ]} onChange={source => {
-      rememberStoreSource(source);
+    ]} onChange={async source => {
+      if(saving)return;
+      setSaving(true);setErr("");
+      try{await storePreference(source);}
+      catch{setErr("未保存到工作台，请重试。仍使用原来的店铺来源。");return;}
+      finally{setSaving(false);}
+      rememberStoreSource(source,storage);
       if ((source === "web") !== web) {
         const next = new URLSearchParams(params);
         next.delete("panel");
+        next.delete("focus");
         next.delete("source");
         setParams(next, {replace:true});
       }
     }}/>
+    {err&&<small role="alert">{err}</small>}
   </div>;
 }

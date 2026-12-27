@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core.security import require_user
+from app.routers._report_history import history_call
 from app.routers._sse import encode, streaming_response
 from app.services import deep_analysis as svc
 
@@ -20,12 +21,12 @@ router = APIRouter(dependencies=[Depends(require_user)])
 
 @router.get("/history")
 def get_history(_user: str = Depends(require_user)) -> List[dict]:
-    return svc.list_history()
+    return history_call(svc.list_history)
 
 
 @router.delete("/history/{entry_id}")
 def delete_history_entry(entry_id: str, _user: str = Depends(require_user)) -> dict:
-    return svc.delete_history(entry_id)
+    return history_call(svc.delete_history, entry_id)
 
 
 # ── Request / Response models ─────────────────────────────────────────────

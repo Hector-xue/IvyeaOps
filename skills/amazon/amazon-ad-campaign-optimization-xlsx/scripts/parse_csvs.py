@@ -33,10 +33,11 @@ import argparse
 import csv
 import io
 import json
+import math
 import re
 import sys
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -127,22 +128,26 @@ _CURRENCY_RE = re.compile(r"[$€£¥￥,\s]")
 def _to_float(x: Any) -> float:
     if x is None:
         return 0.0
-    if isinstance(x, (int, float)):
-        return float(x)
     s = str(x).strip()
     if not s or s in {"-", "—", "N/A", "n/a"}:
         return 0.0
-    is_pct = s.endswith("%")
-    s = _CURRENCY_RE.sub("", s).rstrip("%")
+    if "%" in s:
+        raise ValueError("CSV 中的金额或数量不能是百分比")
+    s = _CURRENCY_RE.sub("", s)
     try:
         v = float(s)
-        return v / 100.0 if is_pct else v
-    except ValueError:
-        return 0.0
+    except ValueError as exc:
+        raise ValueError("CSV 中的指标不是有效数字，请检查报表") from exc
+    if not math.isfinite(v):
+        raise ValueError("CSV 中的指标不是有限数，请检查报表")
+    return v
 
 
 def _to_int(x: Any) -> int:
-    return int(round(_to_float(x)))
+    value = _to_float(x)
+    if not value.is_integer():
+        raise ValueError("CSV 的曝光、点击和订单数必须是整数")
+    return int(value)
 
 
 def _detect_ad_type(filename: str) -> str:
@@ -236,12 +241,11 @@ def parse_csv(path: Path) -> tuple[list[Row], dict[str, Any]]:
     kind = _detect_report_kind(headers)
 
     parsed: list[Row] = []
-    for raw_row in body:
+    fields = {name.strip().lower(): i for i, name in enumerate(headers)}
+    asins, dates, symbols = set(), set(), set()
+    for lineno, raw_row in enumerate(body, start=2):
         if not any(c.strip() for c in raw_row if c is not None):
             continue
-        # extend short rows
-        while len(raw_row) < len(headers):
-            raw_row.append("")
 
         def get(col: str) -> str:
             idx = hmap.get(col)
@@ -249,6 +253,15 @@ def parse_csv(path: Path) -> tuple[list[Row], dict[str, Any]]:
 
         campaign_value = get("campaign").strip() or campaign_fallback
 
+        # 合计行不参与任何数值计算。
+        if campaign_value.lower() in {"total", "totals", "合计", "总计", "grand total"}:
+            continue
+        if len(raw_row) != len(headers):
+            raise ValueError(f"CSV 第 {lineno} 行列数与表头不符，检查缺项或引号")
+        for key, values in (("asin", asins), ("date", dates), ("日期", dates)):
+            if key in fields and (value := raw_row[fields[key]].strip()):
+                values.add(value)
+        symbols.update(re.findall(r"[$€£¥]", (get("spend") + get("sales")).replace("￥", "¥")))
         r = Row(
             campaign=campaign_value,
             ad_group=get("ad_group").strip(),
@@ -267,12 +280,12 @@ def parse_csv(path: Path) -> tuple[list[Row], dict[str, Any]]:
         # Drop fully empty (no campaign + no spend + no imp)
         if not r.campaign and r.spend == 0 and r.impressions == 0:
             continue
-        # Drop "Total" / "总计" footer rows
-        if r.campaign.lower() in {"total", "totals", "合计", "总计", "grand total"}:
-            continue
         parsed.append(r)
 
     info = {
+        "observed_asins": sorted(asins),
+        "observed_dates": sorted(dates),
+        "currency_symbols": sorted(symbols),
         "file": path.name,
         "headers": headers,
         "row_count": len(parsed),
@@ -433,7 +446,12 @@ def build_aggregated(
 ) -> dict[str, Any]:
     all_rows: list[Row] = []
     file_infos: list[dict[str, Any]] = []
+    seen = set()
     for p in csv_paths:
+        path = p.resolve()
+        if path in seen:
+            raise ValueError(f"同一 CSV 不能重复汇总：{p.name}")
+        seen.add(path)
         if not p.exists():
             raise FileNotFoundError(p)
         rows, info = parse_csv(p)
@@ -441,7 +459,38 @@ def build_aggregated(
         file_infos.append(info)
 
     days = _days_between(start_date, end_date)
+    symbols = {s for f in file_infos for s in f["currency_symbols"]}
+    if len(symbols) > 1:
+        raise ValueError("发现不同币种符号，请核对原始报表后分开汇总")
     aggregated = _aggregate(all_rows)
+    warnings = []
+    if any(value.upper() != asin.upper() for f in file_infos for value in f["observed_asins"]):
+        warnings.append("包含其他 ASIN，结果覆盖文件全部行，请先核对投放范围")
+    if any(not (re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) and start_date <= value <= end_date)
+           for f in file_infos for value in f["observed_dates"]):
+        warnings.append("文件日期超出区间或格式无法确认，结果未按日期裁剪")
+    if not aggregated["totals"]["sales"]:
+        warnings.append("销售额为零或缺失，ACOS 无法计算，兼容字段的 0 不可作为有效比例")
+    # Preserve numeric placeholders for legacy readers, with an explicit per-row validity mask.
+    aggregated["top30_search_terms"] = _top30_search_terms(all_rows)
+    missing = set()
+    for group in ([aggregated["totals"]], aggregated["by_campaign"], aggregated["by_keyword"],
+                  aggregated["top30_search_terms"]):
+        for record in group:
+            undefined = [name for name, base in (("ctr", "impressions"), ("cvr", "clicks"),
+                                                  ("acos", "sales"), ("cpo", "orders")) if not record[base]]
+            if "spend_share" in record:
+                if not aggregated["totals"]["spend"]:
+                    undefined.append("spend_share")
+                if not aggregated["totals"]["orders"]:
+                    undefined.append("order_share")
+            if undefined:
+                record["undefined_metrics"] = undefined
+                missing.update(undefined)
+    if missing:
+        fields = "、".join(sorted(name.upper() for name in missing))
+        warnings.append(f"{fields} 在部分记录中缺少有效分母，请按每行 undefined_metrics 排除兼容占位值")
+    aggregated["warnings"] = warnings
     aggregated["meta"] = {
         "asin": asin,
         "marketplace": marketplace,
@@ -451,7 +500,6 @@ def build_aggregated(
         "days": days,
         "csv_files": file_infos,
     }
-    aggregated["top30_search_terms"] = _top30_search_terms(all_rows)
     return aggregated
 
 
@@ -459,6 +507,8 @@ def _days_between(start: str, end: str) -> int:
     from datetime import date
     s = date.fromisoformat(start)
     e = date.fromisoformat(end)
+    if e < s:
+        raise ValueError("报告结束日期不能早于开始日期")
     return (e - s).days + 1
 
 
@@ -485,12 +535,15 @@ def main():
         paths, args.asin, args.marketplace, args.start_date, args.end_date,
     )
     Path(args.out).write_text(
-        json.dumps(aggregated, ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps(aggregated, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
     )
     totals = aggregated["totals"]
     print(f"✓ Wrote {args.out}")
     print(f"  files: {len(paths)} | rows aggregated: {sum(f['row_count'] for f in aggregated['meta']['csv_files'])}")
-    print(f"  totals: spend=${totals['spend']} orders={totals['orders']} acos={totals['acos']*100:.1f}%")
+    for warning in aggregated["warnings"]:
+        print(warning, file=sys.stderr)
+    acos = f"{totals['acos']*100:.1f}%" if totals["sales"] else "—"
+    print(f"  totals: spend={totals['spend']} orders={totals['orders']} acos={acos}")
     print(f"  campaigns: {len(aggregated['by_campaign'])} | keywords: {len(aggregated['by_keyword'])}")
 
 

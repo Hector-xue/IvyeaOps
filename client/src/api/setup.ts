@@ -5,6 +5,8 @@ export interface SetupChecks {
   any_agent_found: boolean;
   agents: Record<string, boolean>;
   image_set: boolean;
+  image_source?: "agent" | "api";
+  image_api_set?: boolean;
 }
 
 export interface SetupStatusResp {

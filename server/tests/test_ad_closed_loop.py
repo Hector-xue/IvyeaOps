@@ -33,6 +33,7 @@ def rig(tmp_path, monkeypatch):
         asyncio.set_event_loop(asyncio.new_event_loop())
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     cfg = {"lingxing_enabled": True, "lingxing_operate_enabled": True, "lingxing_scope_stores": "7",
+           "lingxing_operate_expires_at": "",
            "lingxing_operate_require_human": True, "lingxing_opt_window_days": 2,
            "lingxing_target_acos_override": .3}
     monkeypatch.setattr(hs, "get", cfg.get)
@@ -356,21 +357,21 @@ def _evidence(days=14, samples=15):
         for d in range(1, days+1):
             c.execute("INSERT INTO ad_observed VALUES(?,?,?)", ("7", hist._day(d), f"run{d}"))
         for i in range(samples):
-            score = ledger.dump({"won": True, "saved": 3., "orders_delta": 1})
+            score = ledger.dump({"currency": "USD", "won": True, "saved": 3., "orders_delta": 1})
             c.execute("INSERT INTO ad_reviews VALUES(?,?,?,?,?)", (str(i), "7", "keyword_down", hist._day(1), score))
 
 
 def reports(monkeypatch, *, bad=False):
     async def get(dataset, params, **kw):
         if dataset == "sp_campaign_report":
-            return {"rows": [{"campaign_id": "6", "clicks": 200, "orders": 12, "cost": 500, "sales": 2000}]}
+            return {"rows": [{"currency": "USD", "campaign_id": "6", "clicks": 200, "orders": 12, "cost": 500, "sales": 2000}]}
         if dataset == "sp_keyword_report":
             if bad:
                 raise gw.LingXingError("报表中断")
-            return {"rows": [{"keyword_id": "10", "campaign_id": "6", "keyword_text": "lamp",
+            return {"rows": [{"currency": "USD", "keyword_id": "10", "campaign_id": "6", "keyword_text": "lamp",
                               "clicks": 20, "orders": 2, "cost": 25, "sales": 20}]}
         if dataset == "sp_keywords":
-            return {"rows": [{"keyword_id": "10", "bid": 1., "state": "enabled"}]}
+            return {"rows": [{"currency": "USD", "keyword_id": "10", "bid": 1., "state": "enabled"}]}
         return {"rows": []}
     monkeypatch.setattr(ad_sync.lingxing_data, "fetch_dataset", get)
 
@@ -462,8 +463,9 @@ def test_atomic_quota_race_and_triple_review(rig, monkeypatch):
             data = json.loads(blob)
             data["keyword_bid"]["11"] = data["keyword_bid"]["10"]
             c.execute("UPDATE ad_reports SET stats=? WHERE day=?", (ledger.dump(data), hist._day(day)))
-    def attempt(i, votes=VOTES):
+    def attempt(i, votes=VOTES, currency="USD"):
         intent = {"op_type": "keyword_bid", "sid": 7, "target_id": str(i), "before": {"bid": 1},
+                  "opt": {"metrics": {"currency": currency} if currency else {}},
                   "change": {"bid": .85}, "delivery": {"channel": "ads"},
                   "verified_rule": {"key": "keyword_down", "run_id": state["run_id"], "at": time.time()}}
         try:
@@ -471,6 +473,8 @@ def test_atomic_quota_race_and_triple_review(rig, monkeypatch):
         except gw.LingXingError:
             return 0
     assert attempt(10, {"approved": True, "reviews": VOTES["reviews"][:2]}) == 0
+    assert attempt(10, currency="") == attempt(10, currency="CAD") == 0
+    assert hist.overview(7)["quota"]["used"] == 0
     with ThreadPoolExecutor(2) as pool:
         assert sum(pool.map(attempt, [10, 11])) == 2100
     assert hist.overview(7)["quota"]["used"] == 2100
@@ -495,7 +499,7 @@ def test_desktop_submitted_requires_reconciliation(rig):
 
 def test_real_window_excludes_execution_day_missing_rows_and_manual_changes(rig):
     def stats(cost, sales, orders=3, clicks=20):
-        return {"cost": cost, "sales": sales, "orders": orders, "clicks": clicks}
+        return {"currency": "USD", "cost": cost, "sales": sales, "orders": orders, "clicks": clicks}
     with hist.db(True) as c:
         for key in ["10", "11", "12", "13", "14"]:
             c.execute("INSERT INTO ad_actions VALUES(?,?,?,?,?,?,?,?,?)",
@@ -529,7 +533,7 @@ def test_optimizer_paginates_and_refuses_partial_input(monkeypatch):
 
     async def get(dataset, params, **kw):
         offsets.append(params["offset"])
-        return {"rows": [{"keyword_id": str(i), "clicks": 4, "cost": 20, "sales": 30, "orders": 1}
+        return {"rows": [{"currency": "USD", "keyword_id": str(i), "clicks": 4, "cost": 20, "sales": 30, "orders": 1}
                          for i in range(params["offset"], min(params["offset"] + 300, 311))]}
 
     monkeypatch.setattr(ad_sync.lingxing_data, "fetch_dataset", get)
@@ -538,3 +542,72 @@ def test_optimizer_paginates_and_refuses_partial_input(monkeypatch):
     reports(monkeypatch, bad=True)
     with pytest.raises(gw.LingXingError):
         asyncio.run(opt._agg(7, "sp_keyword_report", lambda row: row["keyword_id"], (), strict=True))
+
+
+def test_without_manual_target_or_margin_no_actions(rig, monkeypatch):
+    reports(monkeypatch)
+    assert rig.cfg["lingxing_target_acos_override"] == .3
+    rig.cfg["lingxing_target_acos_override"] = 0
+    result = asyncio.run(opt.run_store(7))
+    assert result["quality"] == "partial" and result["target_acos"] is None
+    assert not result["candidates"] and not rig.writes
+
+
+def test_historical_rows_must_have_single_verified_currency():
+    stats = {"currency": "USD", "cost": 2, "sales": 8, "orders": 1, "clicks": 5}
+    assert hist._sum_stats([stats, stats])["sales"] == 16
+    assert not hist._sum_stats([stats, {**stats, "currency": "EUR"}])
+    assert not hist._sum_stats([stats, {**stats, "currency": ""}])
+
+
+def test_optimizer_rule_payload_uses_exact_target(rig, monkeypatch):
+    reports(monkeypatch)
+    rig.cfg["lingxing_target_acos_override"] = .280042
+    result = asyncio.run(opt.run_store(7, strict=True))
+    candidate = result["candidates"][0]
+    assert candidate["payload"]["opt"]["target_acos"] == candidate["opt_target"] == .280042
+
+
+def test_rule_averages_and_savings_keep_exact_currency_until_display(rig):
+    assert hist.overview(7)["quota"]["daily_average"] is None
+    assert rules.allowance([1.004] * 14, [])["daily_average"] == 1.004
+    before = {"cost": 1.004, "orders": 0, "sales": 0, "clicks": 40}
+    score = rules.evaluate("keyword_down", before, {**before, "cost": 1})
+    assert score["saved"] == .004
+    with hist.db(True) as c:
+        for i in range(3):
+            c.execute("INSERT INTO ad_reviews VALUES(?,?,?,?,?)",
+                      (str(i), "7", "keyword_down", hist._day(), ledger.dump({**score, "currency": "USD"})))
+    rule = hist.weekly(7)["rules"][0]
+    assert rule["saved"] == .012 and rule["currency"] == "USD"
+    with hist.db(True) as c:
+        c.execute("INSERT INTO ad_reviews VALUES(?,?,?,?,?)",
+                  ("4", "7", "keyword_down", hist._day(), ledger.dump({**score, "currency": "CAD"})))
+    rule = hist.weekly(7)["rules"][0]
+    assert rule["saved"] is None and rule["currency"] is None
+
+
+@pytest.mark.parametrize("currency", ["", "CAD"])
+def test_other_currency_cannot_create_scheduled_ticket(rig, monkeypatch, currency):
+    reports(monkeypatch)
+    rig.cfg["lingxing_operate_require_human"] = False
+    _evidence()
+    propose = ad_sync._proposals
+    observed = []
+
+    async def other(sid):
+        run_id, result = await propose(sid)
+        candidate = result["candidates"][0]
+        assert candidate["payload"]["opt"]["metrics"]["currency"] == "USD"
+        candidate["payload"]["opt"]["metrics"]["currency"] = currency
+        return run_id, result
+
+    async def capture(payload, source):
+        observed.append(payload)
+
+    monkeypatch.setattr(ad_sync, "_proposals", other)
+    monkeypatch.setattr(op, "create_manual_ticket", capture)
+    state = asyncio.run(scheduled())
+    assert state["quota"]["currency"] == "USD" and state["rules"][0]["tier"] == "auto"
+    assert state["quality"] == "partial" and "币种" in state["note"]
+    assert not observed and not rig.writes

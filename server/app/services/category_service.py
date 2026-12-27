@@ -151,7 +151,9 @@ def _price_bands(products: List[Dict[str, Any]], buckets: int = 5) -> List[Dict[
     for i in range(buckets):
         bmin = lo + i * width
         bmax = lo + (i + 1) * width if i < buckets - 1 else hi
-        members = [p for p in products if isinstance(p.get("price"), (int, float)) and bmin <= p["price"] <= bmax]
+        # 分界价仅归入后一档，最高价计入最后一档。
+        members = [p for p in products if isinstance(p.get("price"), (int, float))
+                   and bmin <= p["price"] and (p["price"] < bmax or i == buckets - 1)]
         bands.append({"label": f"${bmin:.0f}–${bmax:.0f}", "min": round(bmin, 2), "max": round(bmax, 2),
                       "count": len(members), "sales": _sum_sales(members)})
     return bands

@@ -207,10 +207,15 @@ class _StreamJson:
         res = self.result
         failed = res is None or res.get("is_error") or res.get("subtype") not in (None, "success")
         if failed:
+            if any(e.get("type") == "tool_use" for e in self.events):
+                raise AgentError("claude", "本轮已调用工具，结果未确认，请核对回执后再决定是否重试", kind="unconfirmed")
             detail = str((res or {}).get("result") or run.stderr.strip()[-400:] or "")
             if self.limited or limits.looks_like_limit(detail):
                 raise limits.limit_error("claude", "Claude Code", "" if self.limited else detail[:200],
                                          resets_at=self.resets_at)
+        if not failed and run.returncode not in (0, None):
+            raise AgentError("claude", f"Claude Code 回执与退出码 {run.returncode} 不一致，请先核对任务记录",
+                             kind="unconfirmed")
         if res is None:
             tail = run.stderr.strip()[-400:]
             raise AgentError("claude", f"Claude Code 没给出结果（退出码 {run.returncode}）"

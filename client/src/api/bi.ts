@@ -3,20 +3,20 @@ import { api } from "./client";
 
 /** 一行聚合结果：求和项 + 后端算好的比率（比率都是「总和 ÷ 总和」）。 */
 export interface BiMetrics {
-  volume: number;
-  order_items: number;
-  amount: number;
-  net_amount: number;
-  sessions_total: number;
-  page_views_total: number;
-  impressions: number;
-  clicks: number;
-  spend: number;
-  ad_sales_amount: number;
-  ad_order_quantity: number;
-  gross_profit: number;
-  predict_gross_profit: number;
-  return_count: number;
+  volume: number | null;
+  order_items: number | null;
+  amount: number | null;
+  net_amount: number | null;
+  sessions_total: number | null;
+  page_views_total: number | null;
+  impressions: number | null;
+  clicks: number | null;
+  spend: number | null;
+  ad_sales_amount: number | null;
+  ad_order_quantity: number | null;
+  gross_profit: number | null;
+  predict_gross_profit: number | null;
+  return_count: number | null;
   aov: number | null;
   cvr: number | null;
   ctr: number | null;
@@ -31,14 +31,22 @@ export interface BiMetrics {
   buy_box: number | null;
 }
 
-export interface BiDay extends BiMetrics {
+interface FieldCoverage {
+  missing_fields?: string[];
+  metric_quality?: "partial" | "complete" | "missing";
+}
+
+export interface BiDay extends BiMetrics, FieldCoverage {
+  quality?:string; fetched?:number;
   day: string;
   /** 这一天所有选中的店铺都同步到了。false 时 0 可能只是「还没拉到」。 */
   complete: boolean;
   synced_stores: number;
 }
 
-export interface BiRow extends BiMetrics {
+export interface BiRow extends BiMetrics, FieldCoverage {
+  previous_only?:boolean;
+  point_day?:string;
   sid: number;
   store: string;
   country: string;
@@ -56,12 +64,14 @@ export interface BiRow extends BiMetrics {
   amount_change?: number | null;
 }
 
-export interface BiOverview {
+export interface BiOverview extends FieldCoverage {
+  quality?:string;
+  missing_dates?:string[];
   start: string;
   end: string;
   currency: string;
-  totals: BiMetrics;
-  prev?: { start: string; end: string; totals: BiMetrics; series: BiDay[] };
+  totals: BiMetrics & FieldCoverage;
+  prev?: { start: string; end: string; totals: BiMetrics & FieldCoverage; series: BiDay[] };
   series: BiDay[];
   stores: BiRow[];
   movers?: { up: BiRow[]; down: BiRow[] };
@@ -69,7 +79,8 @@ export interface BiOverview {
   days: number;
 }
 
-export interface BiTable {
+export interface BiTable extends FieldCoverage {
+  quality?: string;
   dim: "asin" | "parent" | "store";
   total: number;
   rows: BiRow[];
@@ -79,6 +90,11 @@ export interface BiTable {
 }
 
 export interface BiStatus {
+  business_end?:string;
+  scope_id?:string;
+  actor_id?:string;
+  account_id?:string;
+  pending_dates?:string[];
   source?: "api" | "web";
   dates?: string[];
   fetched?: number;
@@ -98,12 +114,13 @@ export interface BiStatus {
   stores: { sid: number; name: string; country: string; currency: string; group_key?: string; group_name?: string; erp_name?: string }[];
 }
 
-export type BiFilter = { start: string; end: string; sids: number[]; compare: boolean; revision?: string };
+export type BiFilter = { start: string; end: string; sids: number[]; compare: boolean; revision?: string; scope_id?: string };
 
 // 网页授权版本始终随查询发送。API 老书签保持原参数。
 const source = (revision?:string) => revision ? {source:"web",revision} : {};
 const qp = (f: BiFilter) => ({
   ...source(f.revision),
+  ...(!f.revision && f.scope_id ? {scope_id: f.scope_id} : {}),
   start: f.start, end: f.end, sids: f.sids.join(","), compare: f.compare,
 });
 
@@ -119,18 +136,31 @@ export async function biSync(enable = false) {
 
 export async function biOverview(f: BiFilter) {
   const { data } = await api.get<BiOverview>("/bi/overview", { params: qp(f) });
+  // 兼容旧接口或缓存。任一期有缺口时，保留已取得的数据，隐藏环比和涨跌归因。
+  if (!f.compare || (data.quality && data.quality !== "complete") ||
+      data.complete_days !== data.days || data.series.length !== data.days || !data.series.every(d=>d.complete) ||
+      data.prev?.series.length !== data.days || !data.prev.series.every(d=>d.complete)) {
+    return {...data,prev:undefined,movers:undefined};
+  }
   return data;
 }
 
-export async function biTable(f: BiFilter, opts: { dim: BiTable["dim"]; sort: string; desc: boolean; limit?: number; q?: string }) {
+type DetailOptions = { dim: BiTable["dim"]; sort: string; desc: boolean; q?: string };
+
+function detailParams(f: BiFilter, { dim, sort, desc, q }: DetailOptions) {
+  return { ...qp(f), dim, sort, desc, q: dim === "store" ? undefined : q || undefined };
+}
+
+export async function biTable(f: BiFilter, opts: DetailOptions & { limit?: number }) {
   const { data } = await api.get<BiTable>("/bi/table", {
-    params: { ...qp(f), dim: opts.dim, sort: opts.sort, desc: opts.desc, limit: opts.limit ?? 200, q: opts.q || "" },
+    params: { ...detailParams(f, opts), limit: opts.limit ?? 200 },
   });
   return data;
 }
 
-export function biExportUrl(f: BiFilter, dim: BiTable["dim"], sort: string, q = ""): string {
-  const p = new URLSearchParams({ start: f.start, end: f.end, sids: f.sids.join(","), compare: String(f.compare), dim, sort, q });
-  if(f.revision){p.set("source","web");p.set("revision",f.revision);}
-  return `/api/bi/export?${p}`;
+export async function biExport(f: BiFilter, opts: DetailOptions, signal: AbortSignal) {
+  const { data } = await api.get<Blob>("/bi/export", {
+    params: detailParams(f, opts), responseType: "blob", signal,
+  });
+  return data;
 }

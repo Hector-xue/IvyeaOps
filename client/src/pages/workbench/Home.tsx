@@ -4,12 +4,10 @@ import { lazyRetry } from "../../lib/lazyRetry";
 import { Link, useNavigate, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import KeywordMonitor from "./home/KeywordMonitor";
 import AsinMonitor from "./home/AsinMonitor";
-import WarehouseRefresh from "./home/WarehouseRefresh";
 import AlertStrip from "./home/AlertStrip";
-import CategoryWatch from "./home/CategoryWatch";
 import MarketTraffic from "./home/MarketTraffic";
 import { campaignScopes, type CampaignDays } from "../../api/dataSources";
-import StoreSource, { useStoreSource } from "./home/StoreSource";
+import StoreSource, { useStoreSource, StoreSourceError } from "./home/StoreSource";
 import { LingXingProvider, useLingXing } from "./home/lingxingContext";
 import WebCampaign from "./commerce/WebCampaign";
 import { getDataSource, setDataSource, useWebsiteChoice, dataSourceMeta, useDataSources, type DataSourceId } from "../../lib/dataSource";
@@ -260,7 +258,7 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
       {tab === "profit" && <ProfitBoard />}
       {tab === "inventory" && <InventoryBoard />}
       {tab === "promo" && <PromoCalendar />}
-      {warehouse && tab!=="tickets" && (tab!=="ads" || adsSeg==="board") &&
+      {warehouse && tab!=="tickets" && tab!=="promo" && (tab!=="ads" || adsSeg==="board") &&
         <StoreReports tab={tab==="inventory"?"fba":tab} warehouse={warehouse}/>}
       {tab === "tickets" && (
         <LingXingOperate focusTicket={focusTicket} onFocusConsumed={onFocusConsumed} />
@@ -349,15 +347,16 @@ export function Store() {
   return <ToastProvider><StoreLanding /></ToastProvider>;
 }
 
-// 默认沿用已启用的 API。未配置时直接显示网页登录，不启动 API 探测、店铺列表和后台轮询。
+// 先核对当前用户选择，再加载对应店铺和后台轮询。
 function StoreLanding() {
-  const {loading,web,initial}=useStoreSource();
+  const {loading,web,failed,retry}=useStoreSource();
+  if(failed)return <StoreSourceError retry={retry}/>;
   if (loading) return <PanelFallback what="店铺账号" />;
   if (!web) {
     return <LingXingProvider><Cockpit isAdmin side="ops" /></LingXingProvider>;
   }
   return <Suspense fallback={<PanelFallback what="店铺账号" />}>
-    <WarehouseStore initial={initial}><Cockpit isAdmin side="ops" /></WarehouseStore>
+    <WarehouseStore><Cockpit isAdmin side="ops" /></WarehouseStore>
   </Suspense>;
 }
 
@@ -508,7 +507,7 @@ function Cockpit({ isAdmin, side }: {
           // 四个标签都在同一个滚动区里。外壳 .home-cockpit 是 overflow:hidden（为了让经营侧的
           // 广告看板自己管滚动），以前只有「大盘」包了这一层，关键词 / 竞品 / 自有 ASIN 超出一屏
           // 的部分直接被裁掉、滚不动。
-          <div className="home-merged-scroll scroll-thin">
+          <div className="home-merged-scroll scroll-thin" key={`${marketplace}:${dataSource}`}>
             {tab === "keyword" && <KeywordMonitor marketplace={marketplace} dataSource={dataSource} />}
             {tab === "competitor" && (
               <AsinMonitor kind="competitor" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
@@ -516,19 +515,15 @@ function Cockpit({ isAdmin, side }: {
             {tab === "own" && (
               <AsinMonitor kind="own" marketplace={marketplace} dataSource={dataSource} onChanged={() => setAlertReloadKey((k) => k + 1)} />
             )}
-            {tab === "market" && dataSourceMeta(dataSource, "home").direct &&
-              <WarehouseRefresh scope="market" site={marketplace}/>}
             {tab === "market" && dataSource.startsWith("web:") && !dataSourceMeta(dataSource, "home").direct && (
               <Card><EmptyState icon="report" title="网页来源提供单品和关键词"
                 desc="选择「关键词」「竞品」或「自有 ASIN」查询。大盘需要另一类市场数据。"/></Card>
             )}
-            {tab === "market" && !dataSource.startsWith("web:") && (
+            {tab === "market" && (!dataSource.startsWith("web:") || dataSourceMeta(dataSource, "home").direct) && (
               // 两个组件各自是 .pulse-page（自带 height:100% 的滚动区）。叠在一起要由
               // 外层统一滚，否则就是一页里两个各滚各的框。
               <div className="dsx-stack">
                 <MarketTraffic marketplace={marketplace} dataSource={dataSource} />
-                {/* 原「类目大盘」：一次性的类目快照（头部卖家、价格带），接在趋势下面。 */}
-                <CategoryWatch marketplace={marketplace} dataSource={dataSource} />
               </div>
             )}
           </div>

@@ -1,3 +1,4 @@
+import { contextFetch } from "./sessionContext";
 import type { DataSourceId } from "../lib/dataSource";
 
 export type WatchKind = "competitor" | "own";
@@ -68,7 +69,7 @@ export async function listWatch(dataSource: DataSourceId = "sorftime"): Promise<
 export async function addWatch(item: {
   asin: string; marketplace: string; data_source: DataSourceId; kind: WatchKind; label?: string;
 }): Promise<{ id: string }> {
-  const r = await fetch("/api/home/watch", {
+  const r = await contextFetch("/api/home/watch", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
@@ -104,7 +105,7 @@ export async function fetchWatchSnapshots(dataSource: DataSourceId = "sorftime")
 }
 
 export async function pulseAsin(asin: string, marketplace: string, dataSource: DataSourceId = "sorftime"): Promise<PulseResult> {
-  const r = await fetch("/api/home/pulse", {
+  const r = await contextFetch("/api/home/pulse", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
@@ -141,7 +142,10 @@ export async function setAutoRecord(enabled: boolean): Promise<{ enabled: boolea
 
 export interface CategoryProduct {
   rank: number;
+  share?: number | null;
   asin: string;
+  parent_asin?: string;
+  revenue?: number | null;
   title: string | null;
   brand: string | null;
   price: number | null;
@@ -154,8 +158,8 @@ export interface CategoryProduct {
 
 export interface CategoryBand {
   label: string;
-  min: number;
-  max: number;
+  min: number | null;
+  max: number | null;
   count: number;
   sales: number | null;
 }
@@ -255,10 +259,11 @@ export async function addMarketWatch(item: { query: string; marketplace: string;
 }
 
 export async function deleteMarketWatch(id: string): Promise<void> {
-  await fetch(`/api/home/market-watch/${encodeURIComponent(id)}`, {
+  const response = await fetch(`/api/home/market-watch/${encodeURIComponent(id)}`, {
     method: "DELETE",
     credentials: "include",
   });
+  if (!response.ok) throw new Error("取消关注失败");
 }
 
 export async function fetchMarketSeries(query: string, marketplace: string, dataSource: DataSourceId = "sorftime"): Promise<MarketSeries> {
@@ -288,7 +293,7 @@ export async function marketDailyBackfill(query: string, marketplace: string, ca
 }
 
 export async function backfillMarket(query: string, marketplace: string, dataSource: DataSourceId = "sorftime"): Promise<{
-  market_points: number; asin_points: number; asin_errors: number; sv_error: string | null;
+  market_points: number; asin_points: number; asin_errors: number; sv_error: string | null; sales_error?: string | null;
 }> {
   const r = await fetch("/api/home/market-backfill", {
     method: "POST",
@@ -341,7 +346,8 @@ export async function addKeyword(keyword: string, marketplace: string, dataSourc
 }
 
 export async function deleteKeyword(id: string): Promise<void> {
-  await fetch(`/api/home/keyword/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "include" });
+  const response = await fetch(`/api/home/keyword/${encodeURIComponent(id)}`, { method: "DELETE", credentials: "include" });
+  if (!response.ok) throw new Error("取消关注失败");
 }
 
 // ── Expanded keywords (拓展词) ────────────────────────────────────────────────

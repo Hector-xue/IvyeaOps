@@ -96,7 +96,7 @@ def issue(name: str, *, scopes: Optional[List[str]] = None,
 def verify(token: str, *, need: str = "read", ip: str = "") -> Optional[dict]:
     """校验令牌并记录使用。不通过返回 None（调用方一律回 401，不解释原因 ——
     "令牌过期了"和"令牌不存在"的区别，对攻击者是有用信息，对正常用户没用）。"""
-    if not token or not token.startswith(_PREFIX):
+    if not token or not token.startswith(_PREFIX) or (_db().parent / ".restore-quarantine").exists():
         return None
     now = int(time.time())
     with _connect() as conn:
@@ -105,23 +105,26 @@ def verify(token: str, *, need: str = "read", ip: str = "") -> Optional[dict]:
             (_hash(token),)).fetchone()
         if not row:
             return None
-        if row["expires_at"] and row["expires_at"] < now:
+        if row["expires_at"] and row["expires_at"] <= now:
             return None
         if need not in (row["scopes"] or "").split(","):
             return None
-        conn.execute("UPDATE mcp_tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?",
-                     (now, (ip or "")[:45], row["id"]))
+        changed = conn.execute("UPDATE mcp_tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?"
+                               " AND revoked = 0 AND (expires_at IS NULL OR expires_at > ?)",
+                               (now, (ip or "")[:45], row["id"], int(time.time())))
+        if changed.rowcount != 1:
+            return None
         return dict(row)
 
 
 def peek(token: str) -> Optional[dict]:
     """令牌还活着吗（没吊销、没过期）。不记使用、不看 scope —— 共享层判断要不要重签用。"""
-    if not token or not token.startswith(_PREFIX):
+    if not token or not token.startswith(_PREFIX) or (_db().parent / ".restore-quarantine").exists():
         return None
     with _connect() as conn:
         row = conn.execute("SELECT * FROM mcp_tokens WHERE token_hash = ? AND revoked = 0",
                            (_hash(token),)).fetchone()
-    if not row or (row["expires_at"] and row["expires_at"] < int(time.time())):
+    if not row or (row["expires_at"] and row["expires_at"] <= int(time.time())):
         return None
     return {k: v for k, v in dict(row).items() if k != "token_hash"}
 

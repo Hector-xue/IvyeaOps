@@ -37,7 +37,7 @@ from .protocol import (
 
 logger = logging.getLogger("ivyea.services.agent_backends.codex")
 
-_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False,
+_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False, image_generation=True,
                      questions=False, rewind=False, inject=False, native_skills=False)
 _ALLOW_ENV = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
 _TOKEN_ENV = "IVYEA_OPS_MCP_TOKEN"
@@ -152,8 +152,11 @@ class _Events:
             kind = "unavailable" if any(k in low for k in ("sign in", "log in", "login", "token", "api key")) else "failed"
             hint = "（在服务器终端运行 codex login 重新登录）" if kind == "unavailable" else ""
             raise AgentError("codex", f"Codex 出错：{self.error[:400]}{hint}", kind=kind)
-        if not self.messages and run.returncode not in (0, None):
-            raise AgentError("codex", f"Codex 退出码 {run.returncode}：{run.stderr.strip()[-400:]}")
+        # item.completed 只确认一条消息。即使已经收到正文，也要等整轮收尾。
+        if run.returncode not in (0, None) or not self.completed:
+            detail = run.stderr.strip()[-400:] or "缺少完整的任务回执"
+            raise AgentError("codex", f"Codex 任务未确认（退出码 {run.returncode}）：{detail}。请先核对历史",
+                             kind="unconfirmed")
 
 
 class CodexBackend:
@@ -199,6 +202,18 @@ class CodexBackend:
 
     def capabilities(self) -> Capabilities:
         return _CAPS
+
+    def image_problem(self) -> str:
+        from . import codex_images
+        cfg = _config()
+        if (cfg.get("model_provider", "openai") != "openai" or cfg.get("openai_base_url")
+                or "openai" in (cfg.get("model_providers") or {})):
+            return "当前 Codex 使用自定义服务，无法确认 ChatGPT 订阅。请核对命令行配置"
+        return codex_images.problem(self._binary())
+
+    async def generate_image(self, prompt: str, size: str, images: list[bytes]) -> bytes:
+        from . import codex_images
+        return await codex_images.generate(self._binary(), prompt, size, images, _model())
 
     def detect(self) -> Detection:
         path = locate.find("codex") or ""

@@ -100,7 +100,7 @@ export default function AdSuggestions({scope,warehouse,ai,onGoTickets}:{scope:Ca
     {error && <Notice tone="bad">{error}</Notice>}
     {!error&&!data&&<Skeleton rows={3}/>}
     {data && (!data.fetched ? <EmptyState compact icon="ad-waste" title="该时段暂无报表" desc="正在核对本机记录，也可手动刷新。"/>:<>
-      <div className="ads-proof-tools">
+      <div className="ads-proof-tools" data-fab-clear>
         <span>{data.period?.join(" 至 ")} · {data.count} 行 · {candidates.length} 条建议{view==="keywords"&&scope!=="settlement"?" · "+ new Set(candidates.map(c=>c.name)).size +" 个词 · "+candidates.filter(c=>c.plan.op==="keyword_bid").length+" 项调价":""}</span>
         {!!candidates.length && <>
           <label><input type="checkbox" checked={ids.length===candidates.length} onChange={e=>choose(e.target.checked?candidates.map(c=>c.id):[])}/> 全选</label>
@@ -110,8 +110,8 @@ export default function AdSuggestions({scope,warehouse,ai,onGoTickets}:{scope:Ca
       </div>
       {!!data.waiting && <Notice tone="neutral">{data.waiting} 条记录等待归因或积累点击。{report.endsWith("_1d")?"昨天的数据仅观察，请切到近 7 天或更长时段。":"可在看板查看全部明细。"}</Notice>}
       {created && <Notice tone="neutral">已保存到工单，同一批数据的相同记录只建一次。线上投放未变更。</Notice>}
-      {data.stale&&<Notice tone="warn">数据超过 24 小时，请刷新后再分析或生成工单。</Notice>}
-      {!candidates.length && <EmptyState compact icon="ad-waste" title={ai&&selected.length?"可对当前筛选的 "+selected.length+" 条候选进行 AI 分析":"当前筛选没有符合条件的建议"}/>}
+      {(data.note || data.stale) && <Notice tone="warn">{data.note || "数据已过期或不完整，请刷新后再分析或生成工单。"}</Notice>}
+      {!candidates.length && !data.stale && <EmptyState compact icon="ad-waste" title={ai&&selected.length?"可对当前筛选的 "+selected.length+" 条候选进行 AI 分析":"当前筛选没有符合条件的建议"}/>}
       {candidates.map(c=><label key={c.id} className="ads-pick">
         <input type="checkbox" checked={ids.includes(c.id)} disabled={busy||data.stale} onChange={e=>choose(e.target.checked?[...ids,c.id]:ids.filter(i=>i!==c.id))}/>
         <Evidence candidate={c} ai={ai}/>

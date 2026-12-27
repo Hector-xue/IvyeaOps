@@ -20,13 +20,15 @@ const NUMERIC = new Set(["int", "num", "money", "pct"]);
 
 function fmt(v: any, f: Col["fmt"], currency: string): string {
   if (v === null || v === undefined || v === "") return "—";
+  if (NUMERIC.has(f) && (typeof v === "boolean" || !String(v).trim() || !Number.isFinite(Number(v)))) return "—";
   if (f === "pct") return `${(Number(v) * 100).toFixed(1)}%`;
   if (f === "int") return Math.round(Number(v)).toLocaleString("en-US");
   if (f === "num") return Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
   if (f === "money") {
     const n = Number(v);
-    const s = n.toLocaleString("en-US", { minimumFractionDigits: Math.abs(n) < 100 ? 2 : 0, maximumFractionDigits: Math.abs(n) < 100 ? 2 : 0 });
-    return currency ? `${s} ${currency}` : s;
+    if (!/^[A-Z]{3}$/.test(currency)) return n.toLocaleString("en-US", {maximumFractionDigits: 8}) + " 币种待核实";
+    const places = new Intl.NumberFormat("en-US", {style:"currency", currency}).resolvedOptions().maximumFractionDigits;
+    return n.toLocaleString("en-US", {minimumFractionDigits:places, maximumFractionDigits:places}) + " " + currency;
   }
   if (f === "time") {
     const d = new Date(Number(v) * (Number(v) < 1e12 ? 1000 : 1));
@@ -40,7 +42,7 @@ function fmt(v: any, f: Col["fmt"], currency: string): string {
 function Bars({ card, metric }: { card: ResultCardData; metric: Col }) {
   const x = card.chart!.x;
   const rows = useMemo(() => [...card.rows]
-    .filter((r) => typeof r[metric.key] === "number")
+    .filter((r) => Number.isFinite(r[metric.key]))
     .sort((a, b) => b[metric.key] - a[metric.key]).slice(0, BARS), [card.rows, metric.key]);
   const max = Math.max(0, ...rows.map((r) => r[metric.key]));
   const min = Math.min(0, ...rows.map((r) => r[metric.key]));
@@ -67,7 +69,7 @@ function Bars({ card, metric }: { card: ResultCardData; metric: Col }) {
 
 export default function ResultCard({ card }: { card: ResultCardData }) {
   const chartCols = useMemo(() => (card.chart?.y || [])
-    .map((k) => card.columns.find((c) => c.key === k)).filter(Boolean) as Col[], [card]);
+    .map((k) => card.columns.find((c) => c.key === k)).filter(c => c && (c.fmt !== "money" || !!card.currency && card.rows.every(r=>!r.currency || r.currency===card.currency))) as Col[], [card]);
   // 时间序列默认看图，其余默认看表
   const [view, setView] = useState<"table" | "chart">(card.chart?.type === "line" && chartCols.length ? "chart" : "table");
   const [metric, setMetric] = useState(chartCols[0]?.key || "");
@@ -104,9 +106,9 @@ export default function ResultCard({ card }: { card: ResultCardData }) {
               ))}</div>
             : <div className="rc-metric-name">{cur.label}</div>}
           {isLine
-            ? <TrendChart height={190} legend={false} series={[{
+            ? <TrendChart observedDays={card.rows.map(r=>String(r[card.chart!.x]))} height={190} legend={false} series={[{
                 name: cur.label, area: true, fmt: (n) => fmt(n, cur.fmt, card.currency || ""),
-                points: card.rows.filter((r) => typeof r[cur.key] === "number")
+                points: card.rows.filter((r) => Number.isFinite(r[cur.key]))
                   .map((r) => ({ day: String(r[card.chart!.x]), value: r[cur.key] as number })),
               }]} />
             : <Bars card={card} metric={cur} />}
@@ -124,7 +126,7 @@ export default function ResultCard({ card }: { card: ResultCardData }) {
                   {c.fmt === "img"
                     ? (r[c.key] ? <img src={r[c.key]} alt="" loading="lazy" referrerPolicy="no-referrer"
                                        onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} /> : null)
-                    : fmt(r[c.key], c.fmt, card.currency ? "" : String(r.currency || ""))}
+                    : fmt(r[c.key], c.fmt, String(r.currency || card.currency || ""))}
                 </td>
               ))}</tr>
             ))}</tbody>

@@ -3,13 +3,13 @@
 
 Auth: registered WITHOUT the router-level ops module dependency (HTTP-cookie
 dependencies don't translate to the WS handshake), so we verify the
-``ivyea_ops_session`` cookie manually at accept time via ``verify_session``.
+``ivyea_ops_session`` cookie manually at accept time and before forwarding each message.
 
 Chat (P2): drives the claude CLI via stream-json (see claude_driver). The
 ``claude-command`` handler runs the turn as a background task so the receive
 loop stays free to handle ``abort-session`` / ``claude-permission-response`` /
 status probes concurrently — mirroring how Node's per-message handlers run
-concurrently. Shell (``/shell``) remains a P5 stub.
+concurrently. Shell uses the same module grant.
 """
 from __future__ import annotations
 
@@ -19,8 +19,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.core.config import settings
-from app.core.security import verify_session
+from app.routers.module_socket import ModuleSocket
 from app.agents import claude_driver, codex_driver, hermes_driver, ivyea_driver
 from app.agents.claude_sessions import create_normalized_message
 
@@ -33,12 +32,12 @@ class ChatWriter:
     """Serializes JSON events to a (swappable) WebSocket under a lock so the
     background query task and the receive loop never interleave a frame."""
 
-    def __init__(self, ws: WebSocket):
+    def __init__(self, ws: ModuleSocket):
         self._ws = ws
         self._lock = asyncio.Lock()
         self.session_id = None
 
-    def update_ws(self, ws: WebSocket) -> None:
+    def update_ws(self, ws: ModuleSocket) -> None:
         self._ws = ws
 
     def set_session_id(self, session_id) -> None:
@@ -54,34 +53,30 @@ class ChatWriter:
             logger.debug("self._ws.send_text 失败（旁路，已忽略）", exc_info=True)
 
 
-def _authed(websocket: WebSocket) -> bool:
-    token = websocket.cookies.get(settings.session_cookie_name)
-    return bool(token and verify_session(token))
-
-
 @router.websocket("/ws")
 async def chat_ws(websocket: WebSocket) -> None:
-    if not _authed(websocket):
+    channel = ModuleSocket(websocket, "agents")
+    if not await channel.identity():
         await websocket.close(code=1008)
         return
     await websocket.accept()
-    writer = ChatWriter(websocket)
+    writer = ChatWriter(channel)
     tasks: set[asyncio.Task] = set()
     try:
         while True:
-            raw = await websocket.receive_text()
+            raw = await channel.receive_text()
             try:
                 data = json.loads(raw)
             except (ValueError, TypeError):
                 continue
-            await _handle_chat_message(data, writer, websocket, tasks)
+            await _handle_chat_message(data, writer, channel, tasks)
     except WebSocketDisconnect:
         # Leave any in-flight claude tasks running so the user can reconnect and
         # resume streaming (check-session-status -> reconnect_writer).
         return
 
 
-async def _handle_chat_message(data: dict, writer: ChatWriter, ws: WebSocket,
+async def _handle_chat_message(data: dict, writer: ChatWriter, ws: ModuleSocket,
                                tasks: set[asyncio.Task]) -> None:
     msg_type = str(data.get("type") or "")
     try:
@@ -224,7 +219,8 @@ async def _handle_chat_message(data: dict, writer: ChatWriter, ws: WebSocket,
 
 @router.websocket("/shell")
 async def shell_ws(websocket: WebSocket) -> None:
-    if not _authed(websocket):
+    channel = ModuleSocket(websocket, "agents")
+    if not await channel.identity():
         await websocket.close(code=1008)
         return
     await websocket.accept()
@@ -236,21 +232,21 @@ async def shell_ws(websocket: WebSocket) -> None:
         # socket errored out and the client reconnected in a tight loop ("屏闪").
         msg = f"终端后端不可用：{e}"
         try:
-            await websocket.send_json({"type": "error", "message": msg})
+            await channel.send_json({"type": "error", "message": msg})
         except Exception:
             logger.debug("websocket.send_json 失败（旁路，已忽略）", exc_info=True)
         # Stay open and drain input so the client doesn't see a disconnect and
         # reconnect repeatedly. Just idle until the client closes.
         try:
             while True:
-                await websocket.receive_text()
+                await channel.receive_text()
         except WebSocketDisconnect:
             return
         return
-    conn = ShellConnection(websocket)
+    conn = ShellConnection(channel)
     try:
         while True:
-            raw = await websocket.receive_text()
+            raw = await channel.receive_text()
             try:
                 data = json.loads(raw)
             except (ValueError, TypeError):

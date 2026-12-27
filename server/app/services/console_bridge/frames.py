@@ -83,7 +83,12 @@ class TurnFrames:
             if not step:
                 return []
             began = self._started.pop(sid, None)
-            step = {**step, "status": "ok" if ev.get("ok", True) else "error",
+            from app.services.agent_backends.receipts import message_state
+            name = "mcp_call_tool" if step.get("server") else step["name"]
+            status = message_state(name, ev.get("content"))
+            if not ev.get("ok", True) and status not in ("partial", "timeout", "cancelled"):
+                status = "error"
+            step = {**step, "status": status or "ok", "receipt_checked": True,
                     "ms": int((time.monotonic() - began) * 1000) if began else None}
             self.steps[sid] = step
             return [frame("step", step)]
@@ -93,7 +98,7 @@ class TurnFrames:
             self.final = {"session_id": self.session_id, "text": final_text,
                           **({"usage": ev["usage"]} if ev.get("usage") else {}),
                           **({"cost_usd": ev["cost_usd"]} if ev.get("cost_usd") is not None else {})}
-            return [frame("final", self.final)]
+            return [*self.close_running_steps("unknown"), frame("final", self.final)]
         return []
 
     def close_running_steps(self, status: str = "error") -> list[Frame]:
@@ -102,7 +107,8 @@ class TurnFrames:
         for sid in self._order:
             step = self.steps[sid]
             if step["status"] == "running":
-                self.steps[sid] = {**step, "status": status}
+                # 保留旧客户端 error 工作流，新客户端按 outcome 细分主动取消。
+                self.steps[sid] = {**step, "status": "error", "outcome": "cancelled"} if status == "cancelled" else {**step, "status": status}
                 out.append(frame("step", self.steps[sid]))
         return out
 

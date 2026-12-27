@@ -51,7 +51,8 @@ export default function Users({ embedded = false }: { embedded?: boolean } = {})
   }
 
   const setStatus = async (u: ManagedUser, status: "active" | "suspended") => {
-    await adminSetUserStatus(u.id, status).catch(() => {});
+    try { await adminSetUserStatus(u.id, status); }
+    catch (e) { alert(errText(e, "未能确认账号状态，请核对刷新后的用户列表。")); }
     load();
   };
   const resetPw = async (u: ManagedUser) => {
@@ -62,7 +63,8 @@ export default function Users({ embedded = false }: { embedded?: boolean } = {})
   };
   const del = async (u: ManagedUser) => {
     if (!window.confirm(`删除用户 ${u.email}？其数据也将无法访问。`)) return;
-    await adminDeleteUser(u.id).catch(() => {});
+    try { await adminDeleteUser(u.id); }
+    catch (e) { alert(errText(e, "未能确认删除结果，请核对刷新后的用户列表。")); }
     load();
   };
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import date
 import math
 import re
-import unicodedata
+from decimal import Decimal
+
+from app.services.report_currency import SYMBOL, clean, currency_matches, declared
 
 from app.core.errors import ServiceError
 
@@ -31,7 +33,7 @@ CURRENCY = {
 COMMON = {
     "shop": ("店铺", "店铺名称", "店铺名", "Store", "MarketplaceName"),
     "site": ("站点", "国家", "国家/地区", "Marketplace"),
-    "currency": ("币种", "货币", "Currency"),
+    "currency": ("币种", "货币", "货币代码", "币种代码", "Currency", "Currency Code", "currency_code"),
     "asin": ("ASIN", "子ASIN"),
     "msku": ("MSKU", "卖家SKU", "MerchantSKU"),
 }
@@ -196,7 +198,6 @@ COUNTS = {
     "age_365",
 }
 PCT = {"margin", "refund_rate", "discount_rate"}
-SYMBOL = re.compile(r"^(?:[A-Z]{0,3}[$€£¥￥₹]|[A-Z]{3})\s*")
 REQUIRED = {
     "settlement": ("shop", "asin", "sales", "profit"),
     "fba": ("msku", "available"),
@@ -209,10 +210,6 @@ def keys(kind):
     return {**COMMON, **REPORTS[kind]}
 
 
-def clean(value):
-    return re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]", "", unicodedata.normalize("NFKC", str(value))).strip()
-
-
 def numeric(value, key):
     text = clean(value).replace("−", "-").strip()
     if key == "days":
@@ -222,7 +219,7 @@ def numeric(value, key):
         return None
     text = text.removesuffix("%").strip()
     # 允许 -$12、$-12、($12) 和 $(12)，不解释重复符号。
-    text = SYMBOL.sub("", text)
+    text, marked = SYMBOL.subn("", text)
     negative = text.startswith("(") and text.endswith(")")
     if negative:
         text = text[1:-1].strip()
@@ -232,14 +229,17 @@ def numeric(value, key):
         negative = text.startswith("-")
         text = text[1:].strip()
     sign = -1 if negative else 1
-    text = SYMBOL.sub("", text)
+    text, inner_mark = SYMBOL.subn("", text)
+    if (marked and inner_mark) or ((marked or inner_mark) and (key in COUNTS or key in PCT)):
+        return None
     if not re.fullmatch(r"(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?", text) or len(text) > 26:
         return None
-    v = float(text.replace(",", "")) * sign
-    if not math.isfinite(v) or abs(v) > 10**13:
+    number = Decimal(text.replace(",", "")) * sign
+    v = float(number)
+    if not math.isfinite(v) or abs(number) > 10**13:
         return None
     if key in COUNTS:
-        return int(v) if v.is_integer() and v >= 0 else None
+        return int(number) if number == number.to_integral() and number >= 0 else None
     if key in PCT:
         if not percent and abs(v) > 1:
             return None
@@ -267,10 +267,32 @@ def text_value(value, key):
     return value
 
 
+MONEY = {"sales", "profit", "cost", "purchase", "fba_fee", "storage_fee", "platform_fee", "first_fee",
+         "ads_cost", "ads_sales", "discount", "refund", "value", "direct_sales", "cpa", "avg_order",
+         "budget", "promo_cost", "bid"}
+
+
+def currency_for(kind, row):
+    try:
+        code = declared(row, COMMON["currency"])
+    except ValueError as exc:
+        raise ServiceError(409, str(exc) + "，请核对报表币种列。已保留原报表") from None
+    if code:
+        for key, aliases in {**REPORTS[kind], "bid": ("bid",)}.items():
+            if key in MONEY and any(a in row and not currency_matches(row[a], code) for a in aliases):
+                raise ServiceError(409, "金额前缀与币种不一致，已保留原报表")
+    return code
+
+
 def normalize(kind, row, *, web_campaign=False):
-    result = {}
+    code = currency_for(kind, row)
+    result = {"currency": code} if code else {}
     for key, aliases in keys(kind).items():
+        if key == "currency":
+            continue
         values = {row[a] for a in aliases if a in row and row[a] not in (None, "")}
+        if len(values) > 1 and key in MONEY:
+            raise ServiceError(409, "同一金额存在多个值，请核对报表列。已保留原报表")
         if len(values) != 1:
             continue
         value = values.pop()
@@ -281,6 +303,8 @@ def normalize(kind, row, *, web_campaign=False):
                     result[label] = text
             continue
         field = text_value(value, key) if key in TEXT else numeric(value, key)
+        if key in MONEY | COUNTS and field is None and clean(value) not in ("", "-", "--", "—"):
+            raise ServiceError(409, f"{aliases[0]}格式或取值异常，已保留原报表")
         if field is not None:
             result[key] = field
     if kind == "settlement" and not (result.get("msku") or result.get("asin")):
@@ -304,10 +328,13 @@ def normalize(kind, row, *, web_campaign=False):
         if len(codes) == 1:
             site = codes.pop()
         result["site"] = site
-        if site in CURRENCY:
-            result.setdefault("currency", CURRENCY[site])
     if "ads_cost" in result:
-        result["ads_cost"] = abs(result["ads_cost"])
+        if kind == "campaign" and result["ads_cost"] < 0:
+            raise ServiceError(409, "广告活动花费为负，请核对冲销或调整明细。已保留原报表")
+        if kind == "settlement" and result["ads_cost"] < 0:
+            # 原表按支出负号展示，另存符号，经营费率使用支出规模。
+            result["signed_ads_cost"] = result["ads_cost"]
+            result["ads_cost"] = abs(result["ads_cost"])
     return ratios(result)
 
 
@@ -321,8 +348,11 @@ def ratios(result):
         ("conversion", "ads_orders", "clicks"),
         ("margin", "profit", "sales"),
     ):
+        result.pop(label, None)
+        if num in MONEY and not result.get("currency"):
+            continue
         if num in result and result.get(den, 0) > 0:
-            result.setdefault(label, round(result[num] / result[den], 6))
+            result[label] = round(result[num] / result[den], 6)
     return result
 
 

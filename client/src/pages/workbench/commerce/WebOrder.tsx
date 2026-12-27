@@ -150,20 +150,22 @@ export function TaskWindow({tid,revision,onUpdated,negative}:{tid:string;revisio
     <>{negative&&<label>匹配方式<select value={choice} onChange={e=>choose(e.target.value)}><option>否定精准</option><option>否定词组</option></select>{choice==="否定词组"&&<small>可能拦截所有包含此词的搜索，先核对已有转化词。</small>}</label>}<Button disabled={busy} onClick={()=>void start()}>领星网页处理</Button>{error&&<Notice tone="warn">{error}</Notice>}</>;
 }
 
-export function WebHistory({revision}:{revision:string}){
+export function WebHistory({revision,version}:{revision:string;version:number}){
   const [items,set]=useState<WebOrder[]>([]);
   const [error,fail]=useState("");
-  const [version,reload]=useState(0);
+  const [loading,setLoading]=useState(true);
   const [selected,show]=useState("");
   useEffect(()=>{
     let live=true;
-    fail("");show("");
-    webHistory(revision).then(r=>{if(live)set(r.items)}).catch(e=>{if(live)fail(errText(e,"读取工单失败"))});
+    fail("");setLoading(true);
+    webHistory(revision).then(r=>{if(live)set(r.items)})
+      .catch(e=>{if(live){set([]);fail(errText(e,"读取工单失败"))}})
+      .finally(()=>{if(live)setLoading(false)});
     return ()=>{live=false};
   },[revision,version]);
-  return <section className="wop"><div className="wop-head"><strong>领星网页操作 · {items.length}</strong><Button size="sm" onClick={()=>reload(v=>v+1)}>刷新记录</Button></div>
+  return <section className="wop"><div className="wop-head"><strong>领星网页操作{!error && (loading?" · 读取中…":" · "+items.length)}</strong></div>
     {error&&<Notice tone="bad">{error}</Notice>}
-    {!items.length&&!error&&<small>由关键词策略、Listing、任务台或 Bot 准备的网页操作会显示在这里。</small>}
+    {!items.length&&!error&&!loading&&<small>由关键词策略、Listing、任务台或 Bot 准备的网页操作会显示在这里。</small>}
     {items.map(o=><div key={o.id}><button className="wop-history" onClick={()=>show(selected===o.id?"":o.id)}>{states[o.status]||o.status} · {name(o)} · {new Date(o.created*1000).toLocaleString("zh-CN")}</button>
       {selected===o.id&&<WebReview initial={o} onUpdate={r=>set(xs=>xs.map(x=>x.id===r.id?r:x))}/>}</div>)}
   </section>;

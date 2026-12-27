@@ -10,6 +10,8 @@ import logging
 
 from app.core.errors import ServiceError
 
+from . import access
+
 logger = logging.getLogger("ivyea.services.listing.ai")
 
 
@@ -26,6 +28,7 @@ async def _call_ai(prompt: str, web_search: bool = True) -> str:
     """Listing 的文案生成：纯文本、禁工具，走全局智能体。"""
     from app.services import ai_synthesis_service
 
+    access.check()
     task_prompt = (
         "你正在作为 Listing 生成板块的纯文本生成引擎。"
         "禁止执行命令、禁止读写文件、禁止修改系统、禁止调用工具；只根据提示词内容返回最终文本。\n\n"
@@ -75,6 +78,7 @@ async def _collect_vision(prompt: str, images_b64: list[str]) -> str:
     """看图，收集文字结果。看图失败抛 ServiceError（带原因）——以前静默返回空串，
     调用方把「看图坏了」当成「没东西可看」，分析结果里那一块就悄悄没了。"""
     from app.services import ai_synthesis_service
+    access.check()
     parts: list[str] = []
     errors: list[str] = []
     async for prov, chunk in ai_synthesis_service.stream_vision(prompt, images_b64):

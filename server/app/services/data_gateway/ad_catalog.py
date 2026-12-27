@@ -96,6 +96,8 @@ class Catalog:
         ad = related[0]
         product = self.skus.get(sku_key(ad)) or {}
         profit = self.profits.get(sku_key(ad)) or {}
+        if not row.get("currency") or row["currency"] != profit.get("currency"):
+            profit = {}
         for source, fields in (
             (ad, ("asin", "msku")),
             (product, ("fba_available", "price", "units_30d")),

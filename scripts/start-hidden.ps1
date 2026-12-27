@@ -7,6 +7,10 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $ServerDir = Join-Path $RepoRoot "server"
 $DataDir = Join-Path $RepoRoot "data"
+if ((Test-Path -LiteralPath $DataDir) -and
+    ((Get-Item -Force -LiteralPath $DataDir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Do not launch from redirected storage."
+}
 $LogsDir = Join-Path $RepoRoot "logs"
 $PidFile = Join-Path $DataDir "ivyeaops.pid"
 $OutLog = Join-Path $LogsDir "ivyeaops.out.log"
@@ -41,9 +45,8 @@ if (-not (Test-Path $ServerExe) -and -not (Test-Path $VenvPy)) {
 
 New-Item -ItemType Directory -Force -Path $DataDir, $LogsDir | Out-Null
 
-if (Test-IvyeaOpsRunning) {
-    Open-IvyeaOps
-    exit 0
+if (Get-NetTCPConnection -LocalPort 8001 -State Listen -ErrorAction SilentlyContinue) {
+    throw "Port in use. Check the running installation."
 }
 
 # Drop stale PID files before starting a fresh backend.
@@ -86,7 +89,7 @@ if (Test-Path $ServerExe) {
 } else {
     $proc = Start-Process `
         -FilePath $VenvPy `
-        -ArgumentList @("-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8001") `
+        -ArgumentList @("-m", "ivyeaops_asgi", "--host", "127.0.0.1", "--port", "8001") `
         -WorkingDirectory $ServerDir `
         -WindowStyle Hidden `
         -RedirectStandardOutput $OutLog `
@@ -99,19 +102,16 @@ Set-Content -Path $PidFile -Value $proc.Id -Encoding ascii
 # Wait briefly for startup; open the browser as soon as health is ready.
 for ($i = 0; $i -lt 20; $i++) {
     Start-Sleep -Milliseconds 500
-    if (Test-IvyeaOpsRunning) {
+    if (!$proc.HasExited -and (Test-IvyeaOpsRunning) -and
+        (Get-NetTCPConnection -LocalPort 8001 -State Listen -OwningProcess $proc.Id -ErrorAction SilentlyContinue)) {
         Open-IvyeaOps
         exit 0
     }
     if ($proc.HasExited) { break }
 }
 
-# If health did not answer yet but the process is still alive, open the page anyway;
-# the browser will load once uvicorn finishes booting.
-if (-not $proc.HasExited) {
-    Open-IvyeaOps
-    exit 0
-}
+# A slow first run can still be displaying the local sign-in dialog.
+if (-not $proc.HasExited) { throw "Startup not yet verified. Check the local window and process path." }
 
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.MessageBox]::Show(

@@ -608,13 +608,11 @@ function CapabilitiesInner() {
   const { role, permissions } = useAuth();
   const isAdmin = role === "admin";
 
-  // 社区市场走 /api/skill-market/*，那个 router 挂在 require_module("skill-hub")
-  // 后面。没拿到这个模块的注册用户点进来只会拿到 403，而页面把它显示成
-  // 「连不上门道社区」—— 明明是权限不够，看着像社区挂了。
-  // 能力市场本身对所有人开放（看看有什么能力是无害的），所以**不是整页拦**，
-  // 只是把这一格连同它的入口收起来。
   const canMarket = isAdmin || permissions.includes("skill-hub");
-  const tabs = useMemo(() => TABS.filter((t) => t.key !== "community" || canMarket), [canMarket]);
+  const canAgents = isAdmin || permissions.includes("agents");
+  const tabs = useMemo(() => TABS.filter(t =>
+    t.key === "community" || t.key === "skills" ? canMarket :
+      t.key === "auth" ? isAdmin : canAgents), [isAdmin,canMarket,canAgents]);
 
   const [tab, setTab] = useState<Tab>(() => {
     const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;

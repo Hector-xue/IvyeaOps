@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from starlette.types import Receive, Scope, Send
 
 router = APIRouter()
 
@@ -22,6 +24,22 @@ def list_plugins() -> Dict[str, Any]:
     return {"plugins": []}
 
 
-@router.api_route("/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+
+
+class _PluginActionRoute(APIRoute):
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # Starlette hands a 405 to the first partial match. Keep the original
+        # full Allow header even though each operation now has its own route.
+        if scope["method"] not in _METHODS:
+            raise HTTPException(status_code=405, headers={"Allow": ", ".join(_METHODS)})
+        await super().handle(scope, receive, send)
+
+
 def plugin_unsupported(rest: str) -> JSONResponse:
     return JSONResponse(status_code=501, content={"error": _UNSUPPORTED})
+
+
+# FastAPI generates one operation ID per route, not per member of methods.
+for method in _METHODS:
+    router.add_api_route("/{rest:path}", plugin_unsupported, methods=[method], route_class_override=_PluginActionRoute)

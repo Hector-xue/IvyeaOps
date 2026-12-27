@@ -20,6 +20,23 @@ def unavailable(msg, stage="report_grid"):
     return ReadUnavailable(409, msg + "。已保留之前的记录", stage)
 
 
+def check_notice(page):
+    """Do not accept a previous grid under a visible failure or authentication notice."""
+    if page.get_by_text(re.compile(r"访问频繁|too many requests", re.I)).filter(visible=True).count():
+        raise site_browser.SessionReview(409, "领星提示访问频繁，已暂停查询并保留会话，请本人核对")
+    if (page.locator('input[autocomplete="one-time-code"]:visible,[id*="captcha" i]:visible').count()
+            or page.get_by_text(re.compile(
+                r"请(?:先|重新)登录|登录(?:已)?(?:过期|失效)|安全验证|人机验证|请输入验证码|"
+                r"session expired|sign in to continue|enter verification code", re.I
+            )).filter(visible=True).count()):
+        raise ServiceError(409, "领星要求登录或验证，请在我的账号重新登录")
+    if (page.locator(".el-message--error:visible,.el-notification--error:visible,.alert-danger:visible").count()
+            or page.locator('[role="alert"]:visible,[role="dialog"]:visible').filter(
+                has_text=re.compile(r"失败|异常|错误|无权|没有权限|权限不足|访问频繁|error|failed|access denied", re.I)
+            ).count()):
+        raise unavailable("领星报表提示错误，请检查权限和筛选条件")
+
+
 def paging(page):
     bar = page.locator(PAGER)
     if bar.count() != 1:
@@ -53,9 +70,11 @@ def guard(page, check, kind):
     check()
     try:
         browser.guard(page, "lingxing", "", verify_site=False)
+        check_notice(page)
         if mapping.page_path("lingxing", page.url).rstrip("/") != ORIGIN + PATHS[kind]:
             raise unavailable("领星未进入所选报表，请核对菜单和账号授权", "report_navigation")
-    except browser.Halt:
+    except browser.Halt as exc:
+        site_browser.check_warning(exc)
         raise ServiceError(409, "领星需要登录或安全验证，请本人核对") from None
 
 

@@ -464,7 +464,10 @@ def test_model_config_sync_forwards_settings(ctx, monkeypatch):
     })]
 
 
-def test_ops_tools_permission_filter_and_bridge_token(ctx):
+def test_ops_tools_permission_filter_and_bridge_token(ctx, monkeypatch):
+    from app.core import users
+    monkeypatch.setattr(users, "get_by_id", lambda uid: {"id": 7, "email": "u@example.com",
+                                                         "permissions": ["listing"], "status": "active"} if uid == 7 else None)
     _svc, router = ctx
     from app.core.security import current_user
     from app.services import ivyea_ops_tools

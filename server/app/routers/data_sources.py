@@ -18,7 +18,7 @@ from app.services.data_gateway import cache, downloads, member, products, refres
 from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
 from . import warehouse_operations
-from app.core.security import require_user
+from app.core.security import require_user, require_user_info
 from app.services import custom_source_registry as _registry
 from app.services import mcp_oauth as _oauth
 from app.services.data_source_config import (
@@ -204,7 +204,8 @@ def browser_limit(source: str):
 
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scope: Literal["listing", "performance", "settlement", "fba", "keyword", "own", "competitor", "market",
+    category_path: str = Field(default="", max_length=240)
+    scope: Literal["listing", "performance", "promotion_calendar", "settlement", "fba", "keyword", "own", "competitor", "market",
                    "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
                    "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d",
                    "products_1d","products_7d","products_14d","products_30d","queries_1d","queries_7d","queries_14d","queries_30d","targets_1d","targets_7d","targets_14d","targets_30d"]
@@ -217,9 +218,9 @@ class RefreshCommand(BaseModel):
 
 
 @router.get("/data-sources/refresh")
-def refresh_status(response: Response, scope: str, site: str = ""):
+def refresh_status(response: Response, scope: str, site: str = "", query: str = ""):
     response.headers["Cache-Control"] = "private, no-store"
-    return refresh.get(scope, site)
+    return refresh.get(scope, site, query)
 
 
 @router.post("/data-sources/refresh")
@@ -230,9 +231,9 @@ def refresh_command(body: RefreshCommand):
 @router.get("/data-sources/lingxing-boards/{kind}")
 def shop_board(kind: Literal["inventory", "profit", "ads", "promo"], revision: str, response: Response,
                target_days: int = 60, warn_days: int = 21, sid: int | None = None, include_ended: bool = False,
-               report: Literal["auto", "campaign", "settlement", "import"] = "auto", days: int = 7):
+               report: Literal["auto", "campaign", "settlement", "import"] = "auto", days: int = 7, zone: str = ""):
     response.headers["Cache-Control"] = "private, no-store"
-    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report, days)
+    return store_boards.read(revision, kind, target_days, warn_days, sid, include_ended, report, days, zone=zone)
 
 
 @router.get("/data-sources/lingxing-reports/{kind}")
@@ -301,9 +302,26 @@ async def update_ad_task(tid: str, body: AdUpdate, actor: str = Depends(require_
 
 
 @router.get("/data-sources/lingxing-products")
-def shop_products(response: Response):
+def shop_products(response: Response, _user: str = Depends(require_user)):
     response.headers["Cache-Control"] = "private, no-store"
     return products.snapshot()
+
+
+@router.get("/data-sources/store-preference")
+def current_store_preference(response: Response, principal: dict = Depends(require_user_info)):
+    from app.services.data_gateway import store_scope
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"source": store_scope.preferred(principal)}
+
+
+class StorePreference(BaseModel):
+    source: Literal["web", "api"]
+
+
+@router.post("/data-sources/store-preference")
+def store_preference(body: StorePreference, principal: dict = Depends(require_user_info)):
+    from app.services.data_gateway import store_scope
+    return store_scope.select(principal, body.source)
 
 
 @router.post("/data-sources/lingxing-products")
@@ -312,6 +330,13 @@ async def read_products(body: ReadListing, response: Response, actor: str = Depe
         raise ServiceError(403, "请先确认读取领星的当前商品列表")
     response.headers["Cache-Control"] = "private, no-store"
     return await products.sync(body.revision, actor)
+
+
+@router.get("/data-sources/health")
+def data_health(response: Response, principal: dict = Depends(require_user_info)):
+    from app.services import data_health as health
+    response.headers["Cache-Control"] = "private, no-store"
+    return health.overview(principal)
 
 
 @router.get("/data-sources/gateway")

@@ -31,7 +31,7 @@ PER_SENSOR_CHARS = 3500
 #: 能看的东西（只读 ops 功能）。加一样只改这里。
 SENSORS: list[dict[str, Any]] = [
     {"tool": "store_inventory", "title": "库存与补货", "args": {}},
-    {"tool": "store_profit", "title": "近 7 天 ASIN 利润", "args": {"days": 7}},
+    {"tool": "store_profit", "title": "ASIN 利润（按报表日期）", "args": {"days": 7}},
     {"tool": "lingxing_dashboard", "title": "广告大盘（近 7 天）", "args": {"days": 7}},
     {"tool": "lingxing_operate_tickets", "title": "领星操作工单", "args": {"limit": 30}},
     {"tool": "home_list_watch", "title": "市场监控清单", "args": {}},
@@ -70,7 +70,7 @@ def _read(p: Path, default: Any) -> Any:
 # ── 设置 ─────────────────────────────────────────────────────────────────────
 
 def defaults() -> dict[str, Any]:
-    return {"enabled": False, "cron": DEFAULT_CRON, "bot": "", "focus": "", "sensors": list(DEFAULT_SENSORS)}
+    return {"enabled": False, "cron": DEFAULT_CRON, "bot": "", "source": "", "focus": "", "sensors": list(DEFAULT_SENSORS)}
 
 
 def _all_settings() -> dict[str, Any]:
@@ -96,6 +96,10 @@ def clean_settings(patch: dict[str, Any], cur: dict[str, Any]) -> dict[str, Any]
         out["cron"] = str(patch["cron"]).strip()[:100] or DEFAULT_CRON
     if patch.get("bot") is not None:
         out["bot"] = str(patch["bot"]).strip()[:40]
+    if patch.get("source") is not None:
+        if patch["source"] not in ("", "api", "web"):
+            raise PatrolError("请选择经营数据来源")
+        out["source"] = patch["source"]
     if patch.get("focus") is not None:
         out["focus"] = str(patch["focus"]).strip()[:600]
     if patch.get("sensors") is not None:
@@ -179,7 +183,7 @@ def open_suggestions(principal: dict[str, Any]) -> list[dict[str, Any]]:
 def prompt_for(focus: str, blocks: list[tuple[str, str]], mem: str) -> tuple[str, str]:
     """纯函数：拼给 Bot 的话。"""
     system = ("你是 IvyeaOps 的巡视员：定时看一眼这个人的店铺 / 广告 / 监控数据，挑出**值得他今天花时间处理**的事。"
-              "你只能提建议，不能改任何东西。只输出 JSON。" + external.GUARD + mem)
+              "只可依据本次给出的完整数据提建议，不得推断未提供的利润、库存或广告成本。不能改任何东西。只输出 JSON。" + external.GUARD + mem)
     data = "\n\n".join(f"### {t}\n{external.wrap(txt, t, PER_SENSOR_CHARS)}" for t, txt in blocks)
     prompt = f"""这次看到的数据：
 
@@ -212,10 +216,10 @@ def parse(text: str) -> Optional[dict[str, Any]]:
 
 
 def _pick_bot(want: str, rs: list[dict[str, Any]]) -> str:
-    agents = [b for b in rs if b.get("kind") == "agent" and b.get("ready") and b.get("enabled", True)]
-    if want and any(b["id"] == want for b in agents):
-        return want
-    return agents[0]["id"] if agents else ""
+    """留空在每次执行时解析为全局智能体。选择不可用时不借用其他账号额度。"""
+    agents = [b for b in rs if b.get("kind") == "agent"]
+    target = want or next((b["id"] for b in agents if b.get("primary")), "")
+    return target if any(b["id"] == target and b.get("ready") and b.get("enabled", True) for b in agents) else ""
 
 
 async def run_once(key: str, progress: Callable[[str], None] = lambda s: None) -> dict[str, Any]:
@@ -232,24 +236,39 @@ async def run_once(key: str, progress: Callable[[str], None] = lambda s: None) -
     picked = [s for s in SENSORS if s["tool"] in st["sensors"]]
     run: dict[str, Any] = {"id": "r" + uuid.uuid4().hex[:8], "at": now(), "bot": "", "summary": "", "suggestions": [],
                            "sensors": [], "error": ""}
+    from app.services.data_gateway.store_scope import preferred
+    from app.services.ivyea_ops_tools import STORE_READS
+    run["source"] = st.get("source") or preferred(owner)
     blocks: list[tuple[str, str]] = []
     for s in picked:
         if s["tool"] not in allowed:
             run["sensors"].append({"tool": s["tool"], "title": s["title"], "ok": False, "note": "你的账号看不了这一项"})
             continue
         progress(f"看{s['title']}")
-        res = await runner.run_program(owner, s["tool"], dict(s["args"]), jti=f"patrol-{run['id']}-{s['tool']}")
+        args = dict(s["args"])
+        if s["tool"] in STORE_READS:
+            args["source"] = run["source"]
+        res = await runner.run_program(owner, s["tool"], args, jti=f"patrol-{run['id']}-{s['tool']}")
         ok = bool(res.get("ok"))
+        result = res.get("result")
+        if ok and isinstance(result, dict) and (result.get("quality", "complete") != "complete"
+                                                or result.get("metric_quality", "complete") != "complete"
+                                                or result.get("mixed_currency") or result.get("provisional")
+                                                or result.get("stale") or result.get("errors")):
+            ok = False
+            res["detail"] = result.get("note") or "数据未完整获取，已跳过建议"
         txt = prompts.program_result_text(res.get("result")) if ok else f"取不到：{res.get('detail') or res.get('error')}"
         run["sensors"].append({"tool": s["tool"], "title": s["title"], "ok": ok, "note": "" if ok else txt[:200]})
-        blocks.append((s["title"], txt))
+        if ok:
+            blocks.append((s["title"], txt))
     rs = await asyncio.to_thread(roster.build)
     bot = _pick_bot(st.get("bot") or "", rs)
     run["bot"] = bot
     if not any(x["ok"] for x in run["sensors"]):
         run["error"] = "一样数据都没取到（看上面每一项的原因）"
     elif not bot:
-        run["error"] = "没有能用的智能体来读数（名册里都没就绪）"
+        run["error"] = ("指定的智能体不可用，请检查名册或重新选择「谁来看」" if st.get("bot")
+                        else "全局智能体不可用，请检查登录和名册中的启用状态，或在「谁来看」中手动指定")
     else:
         progress("读数、写建议")
         system, prompt = prompt_for(st.get("focus") or "", blocks, memory.block(memory.items(owner, bot)))
@@ -304,7 +323,7 @@ def view(principal: dict[str, Any]) -> dict[str, Any]:
     allowed = {t["name"] for t in runner.program_tools(principal)}
     row = jobs.row(jobs.PATROL, key)
     return {
-        "settings": {k: st[k] for k in ("enabled", "cron", "bot", "focus", "sensors")},
+        "settings": {k: st[k] for k in ("enabled", "cron", "bot", "source", "focus", "sensors")},
         "sensors": [{"tool": s["tool"], "title": s["title"], "allowed": s["tool"] in allowed} for s in SENSORS],
         "next_at": float(row["next_run"]) if row and row["enabled"] else None,
         "task_id": row["id"] if row else "",

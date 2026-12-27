@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.core.security import require_user_info
@@ -59,7 +59,7 @@ def list_schedules(info: dict[str, Any] = Depends(require_user_info)) -> dict[st
 
 
 @router.post("/schedules")
-def create_schedule(body: TaskBody,
+def create_schedule(body: TaskBody, request: Request,
                     info: dict[str, Any] = Depends(require_user_info)) -> dict[str, Any]:
     principal, is_admin = _who(info)
     try:
@@ -67,7 +67,10 @@ def create_schedule(body: TaskBody,
             name=body.name, cron=body.cron, prompt=body.prompt, skill=body.skill,
             workspace=body.workspace, enabled=body.enabled,
             principal=principal, role=("admin" if is_admin else "user"),
+            request_key=request.headers.get("Idempotency-Key", ""),
         )
+    except sc.FormConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, sc.CronError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "task": task}
@@ -78,7 +81,9 @@ def patch_schedule(task_id: str, body: TaskPatch,
                    info: dict[str, Any] = Depends(require_user_info)) -> dict[str, Any]:
     _mine_or_404(task_id, info)
     try:
-        task = sc.update_task(task_id, **body.model_dump(exclude_none=True))
+        task = sc.update_task(task_id, **body.model_dump(exclude_unset=True))
+        if task is None:
+            raise HTTPException(status_code=404, detail="定时任务不存在")
     except (ValueError, sc.CronError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "task": task}
@@ -88,7 +93,10 @@ def patch_schedule(task_id: str, body: TaskPatch,
 def delete_schedule(task_id: str,
                     info: dict[str, Any] = Depends(require_user_info)) -> dict[str, Any]:
     _mine_or_404(task_id, info)
-    sc.delete_task(task_id)
+    try:
+        sc.delete_task(task_id, check_running=True)
+    except sc.AlreadyRunning as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"ok": True, "deleted": task_id}
 
 
@@ -105,8 +113,13 @@ async def run_schedule(task_id: str,
     """手动触发一次。和到点自动跑走完全同一条路 —— 包括只读那条底线。"""
     import asyncio
     task = _mine_or_404(task_id, info)
-    run = await asyncio.to_thread(sc.run_task_now, task, "manual")
-    return {"ok": True, "run": run}
+    try:
+        run = await asyncio.to_thread(sc.run_task_now, task, "manual")
+    except sc.AlreadyRunning as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": run.get("status") == "done", "run": run}
 
 
 @router.post("/schedules/preview-cron")

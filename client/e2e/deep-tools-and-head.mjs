@@ -39,7 +39,7 @@ async function run() {
   try {
     // 1 + 2：专项分析两列、内嵌、撑满整行
     let p = await page(cdp, 1440, 900, "zhumo-light", "/tools");
-    await waitFor(p.send, `document.querySelectorAll(".tlx-mini").length === 6`, "六张卡片", 60_000);
+    await waitFor(p.send, `document.querySelectorAll(".tlx-mini").length === 7`, "七张卡片", 60_000);
     const grid = JSON.parse(await evaluate(p.send, `JSON.stringify([...document.querySelectorAll(".tlx-mini")].map((c) => {
       const r = c.getBoundingClientRect();
       return { tool: c.dataset.tool, x: Math.round(r.left), w: Math.round(r.width), form: !!c.querySelector(".ins-form, .ins-recent") };
@@ -52,7 +52,9 @@ async function run() {
     await evaluate(p.send, `(() => { document.querySelector("[data-tool=competitor] .rh-row").click(); return true; })()`);
     await waitFor(p.send, `document.querySelector("[data-tool=competitor]").classList.contains("is-wide")`, "打开报告撑满整行", 20_000);
     const wide = await evaluate(p.send, `Math.round(document.querySelector("[data-tool=competitor]").getBoundingClientRect().width)`);
-    assert.ok(wide > grid[0].w * 1.8, `撑满整行：${wide} vs ${grid[0].w}`);
+    const collapsed = grid.find((g) => g.tool === "competitor").w;
+    assert.ok(grid.find((g) => g.tool === "spec").w > collapsed * 1.8, "产品定义默认整行");
+    assert.ok(wide > collapsed * 1.8, `撑满整行：${wide} vs ${collapsed}`);
     await evaluate(p.send, `(() => { document.querySelector("[data-tool=competitor] .sel-back").click(); return true; })()`);
     await waitFor(p.send, `!document.querySelector("[data-tool=competitor]").classList.contains("is-wide")`, "返回半宽", 10_000);
 
@@ -94,7 +96,7 @@ async function run() {
 
     // 5：手机
     p = await page(cdp, 390, 844, "zhumo-light", "/tools", true);
-    await waitFor(p.send, `document.querySelectorAll(".tlx-mini").length === 6`, "六张卡片（手机）", 60_000);
+    await waitFor(p.send, `document.querySelectorAll(".tlx-mini").length === 7`, "七张卡片（手机）", 60_000);
     const over = await evaluate(p.send, `document.documentElement.scrollWidth - innerWidth`);
     assert.ok(over <= 0, `手机横向溢出 ${over}px`);
     await p.close();

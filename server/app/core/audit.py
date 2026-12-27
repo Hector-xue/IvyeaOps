@@ -24,6 +24,8 @@ import logging
 import re
 import sqlite3
 import time
+import uuid
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
@@ -55,7 +57,7 @@ def _connect() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS audit_log (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,6 +75,8 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_module ON audit_log(module, ts DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_name, ts DESC)")
+        conn.execute("""CREATE INDEX IF NOT EXISTS idx_settings_receipt ON audit_log(detail)
+                        WHERE module IN ('settings','settings_recovery')""")
         from app.core.db_migrations import apply_migrations
         apply_migrations(conn, _MIGRATIONS)
 
@@ -87,13 +91,165 @@ def scrub(text: str) -> str:
 def _current_actor() -> tuple[Optional[str], str]:
     """尽力拿到当前调用者。拿不到就记 system（启动任务、定时调度等）。"""
     try:
-        from app.core.security import current_user
+        from app.core.identity_context import current_user
         cu = current_user.get()
         if cu:
             return str(cu.get("id") or ""), str(cu.get("email") or "unknown")
     except Exception:  # noqa: BLE001 — 审计取不到身份也不能把业务动作弄挂
         logger.debug("current_user.get 失败（旁路，已忽略）", exc_info=True)
     return None, "system"
+
+
+_INSERT = (
+    "INSERT INTO audit_log(ts, actor_id, actor_name, module, action, target,"
+    " outcome, detail, request_id) VALUES(?,?,?,?,?,?,?,?,?)"
+)
+
+
+@contextmanager
+def settings_migration():
+    """多进程同时启动时，取得写锁后才检查标记。配置落盘失败时回滚待提交的流水。"""
+    with closing(_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+
+        def observe(receipt):
+            # A missing event may reflect retention or restored storage. Only attest
+            # what we can see now. Never infer a historical transaction or its time.
+            if not isinstance(receipt, dict):
+                raise ValueError("迁移回执无效")
+            key, started = receipt.get("id"), receipt.get("started")
+            if (not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key)
+                    or type(started) is not int or not 0 < started < 2**40):
+                raise ValueError("迁移回执无效")
+            # Ordinary saves may have an HTTP request id equal to this id.
+            # A match also needs the migration action, target and outcome.
+            rows = conn.execute("""
+                SELECT detail FROM audit_log
+                WHERE actor_name='system' AND actor_id IS NULL AND request_id=? AND (
+                    (module='settings' AND action='save' AND outcome='ok' AND detail IS NULL
+                     AND instr(',' || target || ',', ',models_migrated,') > 0)
+                    OR (module='settings_recovery' AND action='observed' AND outcome='unknown'
+                        AND target='models_migrated')
+                )
+            """, (key,)).fetchall()
+            observed = json.dumps({"intended_at": started})
+            if len(rows) > 1 or (rows and rows[0][0] not in (None, observed)):
+                raise sqlite3.IntegrityError("迁移回执与核对流水冲突")
+            if not rows:
+                result = conn.execute(_INSERT, (
+                    int(time.time()), None, "system", "settings_recovery", "observed",
+                    "models_migrated", "unknown", observed, key,
+                ))
+                if result.rowcount != 1:
+                    raise sqlite3.IntegrityError("未记录迁移核对")
+                logger.warning("配置含迁移回执但无关联流水，仅记录本次观察，原提交状态未知")
+
+        def stage(keys: Iterable[str], receipt) -> None:
+            # 只收迁移代码指定的键名，无配置值、请求或账号信息。
+            result = conn.execute(
+                _INSERT, (int(time.time()), None, "system", "settings", "save",
+                          ",".join(sorted(keys)), "ok", None, receipt["id"]),
+            )
+            if result.rowcount != 1:
+                raise sqlite3.IntegrityError("未写入迁移流水")
+
+        yield stage, observe, conn
+
+
+def _settings_receipts(stored, allowed_keys):
+    # Never copy arbitrary file content to a visible audit record.
+    items = stored.get("_settings_receipts", [])
+    invalid = "配置保存回执无效"
+    if not isinstance(items, list):
+        raise ValueError(invalid)
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict) or set(item) - {"ignored"} != {"id", "started", "keys"}:
+            raise ValueError(invalid)
+        key, started, names = item["id"], item["started"], item["keys"]
+        ignored = item.get("ignored", [])
+        if (not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key) or key in seen
+                or type(started) is not int or not 0 < started < 2**40
+                or not isinstance(names, list) or not isinstance(ignored, list)
+                or not all(isinstance(n, str) and n in allowed_keys for n in names + ignored)
+                or sorted(set(names)) != names or sorted(set(ignored)) != ignored or set(names) & set(ignored)):
+            raise ValueError(invalid)
+        seen.add(key)
+    return items
+
+
+def _settings_event(conn, item, *, recovery):
+    from app.core import obs
+
+    ignored = item.get("ignored", [])
+    target = ",".join(item["keys"])
+    result_status = "ok"
+    if ignored:
+        result_status = "partial" if item["keys"] else "ignored"
+        target = (target + " [已忽略 " + ",".join(ignored) + "]").strip()
+    target = target[:1000]
+    detail = json.dumps(item, sort_keys=True)
+    if recovery:
+        # Canonical JSON starts with a validated hex id. Verify all fields
+        # before pruning it, even if a different snapshot reused the id.
+        prefix = json.dumps({"id": item["id"]})[:-1]
+        rows = conn.execute("""
+            SELECT module,action,outcome,target,request_id,detail FROM audit_log
+            WHERE module IN ('settings','settings_recovery') AND detail GLOB ?
+        """, (prefix + "*",)).fetchall()
+        if rows:
+            module, action, outcome, saved_target, request, saved_detail = rows[0]
+            if len(rows) != 1 or saved_detail != detail or saved_target != target or not (
+                (module, action, outcome) == ("settings", "save", result_status)
+                or (module, action, outcome, request) == ("settings_recovery", "observed", "unknown", item["id"])
+            ):
+                raise sqlite3.IntegrityError("配置保存回执与流水冲突")
+            return
+        logger.warning("配置保存回执缺少关联流水，原提交状态未知")
+        actor_id, actor_name = None, "system"
+        module, action, outcome, request = "settings_recovery", "observed", "unknown", item["id"]
+    else:
+        actor_id, actor_name = _current_actor()
+        module, action, outcome, request = "settings", "save", result_status, obs.get_request_id()
+    result = conn.execute(_INSERT, (
+        int(time.time()), actor_id, actor_name, module, action, target, outcome, detail, request,
+    ))
+    if result.rowcount != 1:
+        raise sqlite3.IntegrityError("配置保存流水写入失败")
+
+
+def reconcile_settings(conn, stored, allowed_keys):
+    """Called under both the settings file lock and an immediate SQLite transaction."""
+    for item in _settings_receipts(stored, allowed_keys):
+        _settings_event(conn, item, recovery=True)
+
+
+def _try_settings_events(items, *, recovery):
+    try:
+        with closing(_connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for item in items:
+                _settings_event(conn, item, recovery=recovery)
+        return True
+    except Exception as exc:
+        logger.warning("配置审计写入失败，保留文件回执待核对：%s", type(exc).__name__)
+        return False
+
+
+def prepare_settings_save(stored, keys, allowed_keys, *, ignored):
+    """Retain outstanding receipts until their verification transaction commits."""
+    pending = _settings_receipts(stored, allowed_keys)
+    if pending and _try_settings_events(pending, recovery=True):
+        pending = []
+    item = {"id": uuid.uuid4().hex, "started": int(time.time()), "keys": sorted(keys)}
+    if ignored:
+        item["ignored"] = sorted(ignored)
+    stored["_settings_receipts"] = [*pending, item]
+    return item
+
+
+def record_settings_save(item):
+    _try_settings_events([item], recovery=False)
 
 
 def record(
@@ -119,16 +275,17 @@ def record(
             payload = json.dumps(redact(detail), ensure_ascii=False, default=str)
             payload = scrub(payload)[:4000]
 
-        with _connect() as conn:
-            conn.execute(
-                "INSERT INTO audit_log(ts, actor_id, actor_name, module, action, target,"
-                " outcome, detail, request_id) VALUES(?,?,?,?,?,?,?,?,?)",
+        with closing(_connect()) as conn, conn:
+            result = conn.execute(
+                _INSERT,
                 (int(time.time()), actor_id, actor_name, module, action,
                  scrub(str(target))[:1000], outcome, payload, obs.get_request_id()),
             )
+            if result.rowcount != 1:
+                raise sqlite3.IntegrityError("未写入审计流水")
     except Exception as exc:  # noqa: BLE001
         # 审计系统的通病就是"为了不丢记录而让主流程失败"。这里明确反过来。
-        logger.warning("审计写入失败（不影响业务动作）：%s: %s", type(exc).__name__, exc)
+        logger.warning("审计写入失败（不影响业务动作）：%s", type(exc).__name__)
 
 
 def query(

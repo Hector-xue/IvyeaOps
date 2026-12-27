@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 
 from app.core.security import require_user
-from app.services.listing import export as _svc
+from app.services.listing import access, export as _svc
 
 router = APIRouter()
 
@@ -31,6 +31,7 @@ async def download_psd(
 ):
     """把一张成图打成 PSD 返回（成图层 + 可选的隐藏产品真值层）。"""
     psd, name = await _svc.build_project_psd(project_id, deliverable, slot, index, include_source)
+    access.check()
     return Response(content=psd, media_type=_svc._PSD_MIME, headers={
         "Content-Disposition": _svc._content_disposition(name),
         "Content-Length": str(len(psd)),
