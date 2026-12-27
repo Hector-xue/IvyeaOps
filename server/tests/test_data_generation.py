@@ -11,6 +11,28 @@ import pytest
 from app.core import backup, writer
 
 
+def test_native_binding_matches_system_identity(tmp_path, monkeypatch):
+    if os.name == "nt":
+        import csv
+        import ctypes
+        import subprocess
+        buf = ctypes.create_unicode_buffer(32768)
+        assert ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf))
+        result = subprocess.check_output([str(Path(buf.value) / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
+                                         timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+        expected = next(csv.reader([result.decode("ascii", "replace").strip()]))[-1]
+        assert expected.startswith("S-1-")
+    else:
+        expected = str(os.geteuid())
+
+    info = tmp_path.stat()
+    assert writer._binding(tmp_path) == f"fresh-v3 {expected} {info.st_dev} {info.st_ino} "
+    if os.name == "nt":
+        monkeypatch.setattr(writer, "_windows_identity", lambda: "")
+        with pytest.raises(RuntimeError):
+            writer._binding(tmp_path)
+
+
 def test_old_marker_and_copied_install_are_rejected(tmp_path):
     root = tmp_path / "data"
     root.mkdir()

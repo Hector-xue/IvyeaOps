@@ -35,20 +35,55 @@ def _anchor(root):
     return parent / (".ivyea-install-" + name)
 
 
+def _windows_identity():
+    """Read this process's user SID without launching a child in the server."""
+    import ctypes as ct
+    from ctypes import wintypes as wt
+
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    security = ct.WinDLL("advapi32", use_last_error=True)
+    kernel.GetCurrentProcess.argtypes = []
+    kernel.GetCurrentProcess.restype = wt.HANDLE
+    kernel.CloseHandle.argtypes = [wt.HANDLE]
+    kernel.CloseHandle.restype = wt.BOOL
+    kernel.LocalFree.argtypes = [ct.c_void_p]
+    kernel.LocalFree.restype = ct.c_void_p
+    security.OpenProcessToken.argtypes = [wt.HANDLE, wt.DWORD, ct.POINTER(wt.HANDLE)]
+    security.OpenProcessToken.restype = wt.BOOL
+    security.GetTokenInformation.argtypes = [wt.HANDLE, ct.c_int, ct.c_void_p, wt.DWORD, ct.POINTER(wt.DWORD)]
+    security.GetTokenInformation.restype = wt.BOOL
+    security.ConvertSidToStringSidW.argtypes = [ct.c_void_p, ct.POINTER(wt.LPWSTR)]
+    security.ConvertSidToStringSidW.restype = wt.BOOL
+
+    token = wt.HANDLE()
+    if not security.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008, ct.byref(token)):  # TOKEN_QUERY
+        raise ct.WinError(ct.get_last_error())
+    try:
+        size = wt.DWORD()
+        # TokenUser is a SID_AND_ATTRIBUTES. Its first member is the user SID pointer.
+        if security.GetTokenInformation(token, 1, None, 0, ct.byref(size)) or ct.get_last_error() != 122:
+            raise RuntimeError("无法核实 Windows 运行身份")
+        data = ct.create_string_buffer(size.value)
+        if not security.GetTokenInformation(token, 1, data, len(data), ct.byref(size)):
+            raise ct.WinError(ct.get_last_error())
+        sid = ct.c_void_p.from_buffer(data)
+        text = wt.LPWSTR()
+        if not security.ConvertSidToStringSidW(sid, ct.byref(text)):
+            raise ct.WinError(ct.get_last_error())
+        try:
+            return text.value
+        finally:
+            kernel.LocalFree(text)
+    finally:
+        kernel.CloseHandle(token)
+
+
 def _binding(root):
     info = root.stat()
     if not info.st_ino:
         raise RuntimeError("无法核实数据目录身份")
     if os.name == "nt":
-        import csv
-        import subprocess
-        import ctypes
-        buf = ctypes.create_unicode_buffer(32768)
-        if not ctypes.windll.kernel32.GetSystemDirectoryW(buf, len(buf)):
-            raise RuntimeError("无法核实 Windows 运行身份")
-        result = subprocess.check_output([str(Path(buf.value) / "whoami.exe"), "/user", "/fo", "csv", "/nh"],
-                                         timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
-        identity = next(csv.reader([result.decode("ascii", "replace").strip()]))[-1]
+        identity = _windows_identity()
         if not identity.startswith("S-1-"):
             raise RuntimeError("无法核实 Windows 运行身份")
     else:

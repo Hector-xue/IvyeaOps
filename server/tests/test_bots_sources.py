@@ -307,4 +307,5 @@ def test_bitable_commerce_fields_keep_reference_and_owner():
         "参考图":[{"text":"主图","link":"https://example.com/a.png"},{"name":"商品图","file_token":"no-export"}]},cfg)
     out=" ".join(lines)
     assert all(v in out for v in ["设计一组","B0TEST0001","北京时间","https://example.com/a.png","商品图"])
+    assert "2026-06-02 08:26 北京时间" in out
     assert "no-export" not in out

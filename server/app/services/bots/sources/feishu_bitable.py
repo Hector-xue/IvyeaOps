@@ -85,7 +85,7 @@ def _context(fields, cfg):
         value = text_of(raw).strip()
         if key == "due_field" and value.isdigit() and len(value) == 13:
             due = datetime.fromtimestamp(int(value) / 1000, timezone(timedelta(hours=8)))
-            value = due.strftime("%Y-%m-%d %H:%M 北京时间")
+            value = due.strftime("%Y-%m-%d %H:%M") + " 北京时间"
         if key == "reference_field":
             links = []
             for part in raw if isinstance(raw, list) else [raw]:

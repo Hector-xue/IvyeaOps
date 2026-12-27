@@ -147,7 +147,12 @@ def test_business_response_denies_old_cache(erp, route, fault):
 
 
 def test_denied_snapshot_stays_hidden_across_clients_and_restart(erp):
-    from app.main import app
+    async def load_app():
+        # Python 3.9 binds module-level locks to the current loop during import.
+        from app.main import app
+        return app
+
+    app = run(load_app())
 
     def read():
         with closing(TestClient(app, cookies={settings.session_cookie_name: issue_session("admin", "admin")})) as client:

@@ -77,6 +77,27 @@ def build_env(binary: str, *, allow: Iterable[str] = (), extra: Optional[dict] =
     return env
 
 
+async def _wait_io(awaitable, *, timeout):
+    """进程 I/O 就绪与请求取消同一轮发生时，仍将取消交给调用方。"""
+    if sys.version_info >= (3, 12):
+        return await asyncio.wait_for(awaitable, timeout=timeout)
+    # 旧版 wait_for 在等待对象刚完成时可能把外层取消转换成正常返回。
+    task = asyncio.ensure_future(awaitable)
+    try:
+        if timeout <= 0 and not task.done():
+            raise asyncio.TimeoutError
+        done, _ = await asyncio.wait((task,), timeout=max(0, timeout))
+        if not done:
+            raise asyncio.TimeoutError
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        elif not task.cancelled():
+            task.exception()  # 同轮异常也要回收，不能覆盖外层的取消。
+
+
 def _kill_tree(proc: asyncio.subprocess.Process) -> None:
     if proc.returncode is not None:
         return
@@ -179,7 +200,7 @@ class CliRun:
                     try:
                         proc.stdin.write(self.stdin_data)
                         try:
-                            await asyncio.wait_for(proc.stdin.drain(), timeout=deadline - time.monotonic())
+                            await _wait_io(proc.stdin.drain(), timeout=deadline - time.monotonic())
                         except asyncio.TimeoutError:
                             raise AgentError(self.agent_id, f"{self.label} 写入输入超时，已停止，请核对任务记录",
                                              kind="timeout") from None
@@ -193,14 +214,14 @@ class CliRun:
                         raise AgentError(self.agent_id, f"{self.label} 超过 {self.timeout:g} 秒没干完，已停止",
                                          kind="timeout")
                     try:
-                        raw = await asyncio.wait_for(proc.stdout.readline(), timeout=left)
+                        raw = await _wait_io(proc.stdout.readline(), timeout=left)
                     except asyncio.TimeoutError:
                         raise AgentError(self.agent_id, f"{self.label} 超过 {self.timeout:g} 秒没干完，已停止",
                                          kind="timeout") from None
                     if not raw:
                         break
                     yield raw.decode("utf-8", errors="replace").rstrip("\r\n")
-                self.returncode = await asyncio.wait_for(proc.wait(), timeout=max(0.0, deadline - time.monotonic()))
+                self.returncode = await _wait_io(proc.wait(), timeout=max(0.0, deadline - time.monotonic()))
             except asyncio.TimeoutError:
                 raise AgentError(self.agent_id, f"{self.label} 输出完了但进程不退出，已停止", kind="timeout") from None
             finally:
