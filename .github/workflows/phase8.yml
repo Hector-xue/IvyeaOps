@@ -1,11 +1,11 @@
-name: Phase 8 settlement regression and paired backend matrix
+name: Phase 8 ad grid regression and full Linux audit
 permissions:
   contents: read
 on:
   push:
     branches: [qa/phase8-diagnostics-20261227]
 env:
-  OPS_SHA: 83fe2342c52341a852650e95fd48b55ff24189c0
+  OPS_SHA: b816ef0e6abf3f6296906afee90c25839351d693
   PYTHONUTF8: '1'
   IVYEA_AGENT_REF: 3aaded49cbd2efc2af190f008534452e3a70f2c7
   IVYEA_AGENT_AUTO_START: '0'
@@ -27,7 +27,7 @@ jobs:
           src: server docs/qa-audit/checks
 
   server:
-    name: server tests (${{ matrix.os }} · py${{ matrix.python }})
+    name: Ad report tests (${{ matrix.os }} · py${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -89,7 +89,7 @@ jobs:
 
       - name: Test
         working-directory: server
-        run: python -m pytest tests -q --timeout=120 --timeout-method=thread --junitxml=../backend.xml > ../backend.log 2>&1
+        run: python -m pytest tests/test_lingxing_web_evidence.py tests/test_web_operations.py tests/test_store_amounts.py tests/test_data_gateway.py -q --timeout=120 --timeout-method=thread --junitxml=../backend.xml > ../backend.log 2>&1
         env:
           PYTHONUTF8: "1"   # Windows 中文编码护栏
       - name: Verify Windows installer junction protection
@@ -374,7 +374,7 @@ jobs:
           if-no-files-found: error
 
   regression:
-    name: Single-row settlement red and green
+    name: Delayed ad grid red and green
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -417,24 +417,24 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: 75409242d4511111d0a483ff8e171c528c4c5781
+          ref: 83fe2342c52341a852650e95fd48b55ff24189c0
           path: before
           persist-credentials: false
-      - name: Exercise the same three cases before and after
+      - name: Exercise the same two cases before and after
         shell: bash
         run: |
-          cp server/tests/test_store_amounts.py before/server/tests/
+          cp server/tests/test_lingxing_web_evidence.py before/server/tests/
           python - <<'PY'
           import subprocess, sys, xml.etree.ElementTree as et, pathlib
           root = pathlib.Path.cwd()
           for stage, directory in (("before",root / "before" / "server"), ("after",root / "server")):
               report = root / (stage + ".xml")
-              res = subprocess.run([sys.executable, "-m", "pytest", "tests/test_store_amounts.py", "-q", "--tb=short", "-k", "single_unverified_settlement or single_verified_settlement", "--junitxml=" + str(report)], cwd=directory)
+              res = subprocess.run([sys.executable, "-m", "pytest", "tests/test_lingxing_web_evidence.py", "-q", "--tb=short", "-k", "ad_grid_after_shop_switch", "--junitxml=" + str(report)], cwd=directory)
               cases = list(et.parse(report).iter("testcase"))
-              assert len(cases) == 3 and all(c.find("error") is None and c.find("skipped") is None for c in cases)
+              assert len(cases) == 2 and all(c.find("error") is None and c.find("skipped") is None for c in cases)
               failures = [c for c in cases if c.find("failure") is not None]
               assert res.returncode == (1 if stage == "before" else 0)
-              assert len(failures) == (2 if stage == "before" else 0)
-              assert all("single_unverified_settlement" in c.get("name") and "assert " in c.find("failure").get("message","") for c in failures)
+              assert len(failures) == (1 if stage == "before" else 0)
+              assert all("ad_grid_after_shop_switch" in c.get("name") and "Timeout" in c.find("failure").get("message","") for c in failures)
               print(stage, "cases",len(cases),"failed",len(failures))
           PY
