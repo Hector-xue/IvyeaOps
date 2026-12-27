@@ -81,6 +81,7 @@ def _inventory(snap, target, warn):
             }
             entry = insights._inventory_row(item, meta, target_days=target, warn_days=warn)
             entry["detail"] = r
+            entry["daily_sales_basis"] = "inventory_estimate" if entry.get("daily_sales") is not None else None
             for key in ("inbound", "reserved", "unsellable"):
                 entry[key] = r.get(key)
             if "inbound" not in r:

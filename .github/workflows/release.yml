@@ -125,6 +125,7 @@ jobs:
             --platform win_amd64 --implementation cp --python-version 312 --abi cp312 \
             --dest server/vendor/wheels -r server/locks/windows-312.txt
           python scripts/dependency_contract.py --wheels server/vendor/wheels
+          python -IB scripts/windows_pip.py --bundle server/vendor/wheels/bootstrap
           du -sh server/vendor/wheels
 
       - name: Build frontend

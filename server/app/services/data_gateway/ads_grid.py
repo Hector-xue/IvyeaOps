@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import date
+from decimal import Decimal
 import re
 import time
 from urllib.parse import urlsplit
 
-from . import site_browser, store_fields, store_grid
+from app.core.errors import ServiceError
+from . import ad_report_facts, site_browser, store_fields, store_grid
 
 WINDOWS = {"campaign_1d": 1, "campaign_7d": 7, "campaign_14d": 14, "campaign_30d": 30}
 HOME = store_grid.ORIGIN + "/erp/home"
@@ -163,8 +165,12 @@ def scope(page):
 def wait_for_redraw(page, action):
     # 查询条件和页码会先变，必须等旧表格行被替换，防止读到上次查询。
     before = page.locator(".dataTables_scrollBody #contentTable tbody tr:visible").first.element_handle()
-    action()
-    page.wait_for_function("row=>!row.isConnected", arg=before, timeout=24000)
+    try:
+        action()
+        page.wait_for_function("row=>!row.isConnected", arg=before, timeout=24000).dispose()
+    finally:
+        # ElementHandle 会把已脱离文档的整棵旧表格留在渲染进程中。
+        before.dispose()
 
 
 def filters(page, days, check):
@@ -196,6 +202,7 @@ _READ = r"""() => {
  const size=one('select[name=contentTable_length]');
  if (!grid || !info || !active || !size || !grid.getClientRects().length ||
      [...document.querySelectorAll('.dataTables_processing,.el-loading-mask')].some(e=>e.getClientRects().length)) return null;
+""" + ad_report_facts.FACTS + r"""
  const head=Array.from(grid.tHead?.rows[0]?.cells||[],h=>h.innerText.replace(/\s+/g,''));
  const index=key=>head.indexOf(key);
  if (!['广告活动','类型','服务状态','曝光量','点击','花费','广告销售额','广告订单'].every(k=>index(k)>=0)) return null;
@@ -239,7 +246,7 @@ _READ = r"""() => {
  }
  const match=info.innerText.trim().match(/^共\s*([\d,]+)\s*条$/);
  if(!match || !summary)return null;
- return {summary,number:Number(active.innerText),size:Number(size.value),total:Number(match[1].replace(/,/g,'')),rows};
+ return {facts,summary,number:Number(active.innerText),size:Number(size.value),total:Number(match[1].replace(/,/g,'')),rows};
 }"""
 
 
@@ -264,10 +271,15 @@ def normalize_rows(rows, profiles):
 
 def verify_summary(raw, summary):
     """金额只在同币种下复算，空值不作为活动金额写回。"""
-    rows = [store_fields.normalize("campaign", r, web_campaign=True) for r in raw]
+    try:
+        rows = [store_fields.normalize("campaign", r, web_campaign=True) for r in raw]
+    except ServiceError:
+        raise unavailable("广告活动存在无法核对的金额、计数或币种") from None
     if any(r is None for r in rows):
         raise unavailable("部分活动缺少可核对的店铺、站点或活动标识")
     currencies = {r.get("currency") for r in rows}
+    if len(currencies) == 1 and None not in currencies:
+        ad_report_facts.currency_for({**summary, "币种": next(iter(currencies))})
     for key in (
         "impressions",
         "clicks",
@@ -287,14 +299,24 @@ def verify_summary(raw, summary):
         if expected is None:
             continue
         values = [row[key] for row in rows if key in row]
-        if round(sum(values), 2) != expected:
+        actual = sum(Decimal(str(value)) for value in values)
+        # 仅在页面切换显示币种且逐行核实 cur_currency 后才允许换汇舍入。
+        # 每项展示的非零金额至多半分。计数、原币、导入及缺值行不获宽限。
+        allowance = Decimal(0)
+        if key in store_fields.MONEY and all(row.get("currency_source") == "ad_report_display" for row in rows):
+            allowance = Decimal("0.005") * sum(value != 0 for value in values)
+        if abs(actual - Decimal(str(expected))) > allowance:
             raise unavailable(f"广告活动的{column}合计与页面汇总不符")
 
 
 def read_pages(erp, days, check, progress=None):
     with loading("进入广告后台"):
         page = open_campaigns(erp, check)
+        # 只读任务不再使用 ERP 主页面。保留上下文和登录态，卸载后台仪表盘。
+        erp.goto("about:blank", wait_until="commit")
     with loading("筛选日期、站点和店铺"):
+        guard(page, check)
+        currency = ad_report_facts.choose_currency(page, check)
         selected, dates = filters(page, days, check)
     rows, seen = [], set()
     number, total, size = 1, None, None
@@ -328,6 +350,7 @@ def read_pages(erp, days, check, progress=None):
             raise unavailable(f"广告活动第 {number} 页的行数、标识或字段无法核对")
         if scope(page) != selected or period(page) != dates:
             raise unavailable("广告活动的店铺、站点或日期已变化")
+        ad_report_facts.apply(data, dates, selected=currency)
         if number == 1 and size < min(100, total):
             # 仅使用页面提供的行数选项。未提供时原样翻页，绝不截断结果。
             pager = page.locator('select[name="contentTable_length"]:visible')
@@ -348,5 +371,5 @@ def read_pages(erp, days, check, progress=None):
             return rows, pages, dates
         guard(page, check)
         with loading(f"打开第 {number + 1} 页"):
-            page.locator(".dataTables_paginate li.next:not(.disabled) a:visible").click()
+            wait_for_redraw(page, page.locator(".dataTables_paginate li.next:not(.disabled) a:visible").click)
         number += 1

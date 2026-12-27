@@ -12,10 +12,23 @@ COPY client/ ./
 RUN npm run build
 
 # ── Stage 2: Runtime ───────────────────────────────────────────────
-FROM python:3.12-slim
+FROM python:3.12-slim-trixie
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    nginx curl procps git chromium fonts-noto-cjk util-linux libatomic1 libgl1 && \
+# Keep the reviewed Debian line. Refresh these specific libraries even when
+# inherited from an older base. Floors prevent regressions, not open CVEs.
+RUN set -eu; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        nginx curl procps git chromium fonts-noto-cjk util-linux libatomic1 libgl1 \
+        libxml2 libsqlite3-0 libexpat1; \
+    check_floor() { \
+        actual="$(dpkg-query -W -f='${Version}' "$1")"; \
+        echo "$1 $actual"; \
+        dpkg --compare-versions "$actual" ge "$2"; \
+    }; \
+    check_floor libxml2 2.12.7+dfsg+really2.9.14-2.1+deb13u3; \
+    check_floor libsqlite3-0 3.46.1-7+deb13u2; \
+    check_floor libexpat1 2.9.0-1~deb13u1; \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

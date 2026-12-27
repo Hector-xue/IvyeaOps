@@ -307,6 +307,8 @@ def normalize(kind, row, *, web_campaign=False):
             raise ServiceError(409, f"{aliases[0]}格式或取值异常，已保留原报表")
         if field is not None:
             result[key] = field
+    if kind == "settlement" and code and row.get("_currency_source") == "settlement_record":
+        result["currency_source"] = "settlement_record"
     if kind == "settlement" and not (result.get("msku") or result.get("asin")):
         return None
     if kind == "fba" and not (result.get("warehouse") or result.get("shop")):
@@ -315,6 +317,10 @@ def normalize(kind, row, *, web_campaign=False):
         if not result.get("shop") or not ({"sales", "profit", "ads_cost", "discount"} & result.keys()):
             return None
     elif kind == "campaign" and web_campaign:
+        if code and row.get("_currency_source") == "ad_report_display":
+            result["currency_source"] = "ad_report_display"
+            if (original := numeric(row.get("_original_budget", ""), "budget")) is not None:
+                result["original_budget"] = original
         # 暂停和归档活动的指标可能为 "--"，仍保留活动及其真实状态。
         if not all(k in result for k in ("campaign_id", "campaign", "shop", "site")):
             return None

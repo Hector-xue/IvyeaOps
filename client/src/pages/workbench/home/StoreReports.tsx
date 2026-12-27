@@ -18,6 +18,8 @@ const hint:Record<string,string>={
   promotion:"从领星「销售」导出活动报表，首行需含活动名称和结束日期。",
 };
 const PAGE=20;
+const monetary=new Set(["sales","profit","ads_cost","ads_sales","cost","purchase","platform_fee","fba_fee",
+  "first_fee","storage_fee","discount","refund","budget","promo_cost","cpc"]);
 const unique=(values:string[])=>[...new Set(values)].sort();
 function ReportTable({report,view}:{report:StoreReport;view:string}) {
   const fba=view==="fba",ads=view==="ads" || view==="campaign";
@@ -40,7 +42,8 @@ function ReportTable({report,view}:{report:StoreReport;view:string}) {
   )).map((r):StoreRow=>ads?{...r,suggestion:valid?advice(r,param):undefined}:fba&&valid?inventory(r,param):r);
   const needs=(r:StoreRow)=>ads?!!r.suggestion:fba?Number(r.restock)>0:Number(r.profit)<0;
   const rows=all.filter(r=>!only||needs(r));
-  rows.sort((a,b)=>{
+  const unsortable=(field:string)=>unit==="币种未标注" && monetary.has(field);
+  if(!unsortable(by))rows.sort((a,b)=>{
     const x=a[by],y=b[by];
     if(x==null||y==null)return Number(x==null)-Number(y==null);
     return (asc?1:-1)*(typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y)));
@@ -75,8 +78,8 @@ function ReportTable({report,view}:{report:StoreReport;view:string}) {
           <small>{labels[key]||key}</small><strong data-loss={Number(value)<0}>{display(key,value)}</strong></div>)}</div>}
       {!!rows.length ? <div className="wref-scroll srep-scroll" tabIndex={0} role="region" aria-label={title[view]}>
         <table><thead><tr><th>{report.origin==="import"?"活动":"商品"} · {fba?"仓库":"店铺"}</th>{cols.map(k=>
-          <th key={k} aria-sort={k!==by?"none":asc?"ascending":"descending"}>
-            <button onClick={()=>{setAsc(k===by?!asc:true);setBy(k);setPage(0);}}>{labels[k]}{by===k&&(asc?<ArrowUp size={12}/>:<ArrowDown size={12}/>)}</button>
+          <th key={k} aria-sort={k!==by || unsortable(k)?"none":asc?"ascending":"descending"}>
+            <button disabled={unsortable(k)} onClick={()=>{setAsc(k===by?!asc:true);setBy(k);setPage(0);}}>{labels[k]}{by===k&&!unsortable(k)&&(asc?<ArrowUp size={12}/>:<ArrowDown size={12}/>)}</button>
           </th>)}</tr></thead>
           <tbody>{rows.slice(current*PAGE,(current+1)*PAGE).map((r,i)=><tr key={i}>
             <td><strong>{r.promotion||r.campaign||r.msku||r.asin}</strong>

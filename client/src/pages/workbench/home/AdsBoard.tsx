@@ -314,7 +314,7 @@ export default function AdsBoard({lead,scope,days}: {
       <div className="ads-toolbar">
         <div className="dsx-toolbar-start">
           {lead}
-          {warehouse && board?.generated_at && <span className="ads-asof">{board.window}</span>}
+          {warehouse && board?.generated_at && <span className="ads-asof">{report==="campaign" && detail!=="campaign" && "活动 · "}{board.window}</span>}
           {stores.length > 1 && (
             <Select<string> icon="store" value={String(store)} onChange={(v) => setStore(v === "all" ? "all" : Number(v))}
               options={[{ value: "all", label: "全部店铺" }, ...groupedStoreOptions(stores.map(s => ({...s, store:s.store+" · "+(s.currency||"币种待核实")})), (x) => String(x.sid))]} />
@@ -382,7 +382,7 @@ export default function AdsBoard({lead,scope,days}: {
         </Card>
       )}
 
-      {warehouse && report==="campaign" && <AdDetails view={detail} setView={setDetail} days={days} store={stores.find(x=>x.sid===store)?.store}/>}
+      {warehouse && report==="campaign" && <AdDetails campaignWindow={board?.window} view={detail} setView={setDetail} days={days} store={stores.find(x=>x.sid===store)?.store}/>}
       {detail==="campaign" && campaigns.length > 0 && (
         <Card title={board?.report==="settlement"?"商品广告表现":"活动"}
           actions={<input className="dsx-input" type="search" aria-label="筛选广告明细"

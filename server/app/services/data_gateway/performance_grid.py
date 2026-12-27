@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-import math
+import hashlib
+from decimal import Decimal
 import re
 import time
 from urllib.parse import urlsplit
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 from app.core import marketplaces
 from app.core.errors import ServiceError
 from app.services.bi import values
-from . import report_file, site_browser, store_fields, store_grid
+from . import report_file, site_browser, store_fields, store_grid, web_evidence
 
 URL = store_grid.ORIGIN + "/erp/productExpressionNew"
 SELLING = "所选时间内有销量、广告、表现数据的商品"
@@ -256,13 +257,35 @@ def normalize(row, start, end, *, currency=""):
     return out
 
 
-def parse(data, start, end, total, sums, *, currency=""):
+def parse(data, start, end, total, sums, *, currency="", evidence=None):
     if not data or len(data) > report_file.MAX_BYTES:
         raise unavailable("文件为空或超过 8 MB，请缩小日期范围")
+    totals = evidence.verify(total) if evidence else None
+    if evidence and (evidence.start, evidence.end, evidence.code) != (start, end, currency):
+        raise unavailable("网页与文件范围不同")
     rows = {}
-    for n, record in enumerate(report_file._rows(data, "xlsx")):
+    labels = []
+
+    def check_format(cells):
+        # Excel 数字格式的单位可揭示冲突，但符号本身不能证明币种。
+        if not currency:
+            return
+        for name, cell in zip(labels, cells):
+            if name not in METRICS or cell.value is None:
+                continue
+            fmt = store_fields.clean(cell.number_format or "")
+            # [$-409] 只声明语言。[$USD-409]、裸符号、引号和转义可声明单位。
+            fmt = re.sub(r"\[\$([^\]-]*)(?:-[^\]]*)?\]", r" \1 ", fmt)
+            fmt = fmt.replace("\\", "").replace('"', " ")
+            for mark in re.findall(r"(?<![A-Za-z])(?:[A-Z]{0,3}[$€£¥₹]|[A-Z]{3}(?![A-Za-z]))", fmt):
+                if not store_fields.currency_matches(mark, currency):
+                    raise unavailable("日表金额格式与报表币种冲突")
+
+    for n, record in enumerate(report_file._rows(data, "xlsx", check_format)):
         if n == 0:
             labels = [re.sub(r"\s+", "", str(x)).replace("FBA-可售", "FBA可售") for x in record]
+            aliases = {"币种代码", "currencycode", "currency_code", "currency"}
+            labels = ["币种" if key.casefold() in aliases else key for key in labels]
             if (any(labels.count(key) != 1 for key in ["日期", *FIELDS] if key not in EXTRA)
                     or any(labels.count(key) > 1 for key in (*EXTRA, *values.CURRENCY_KEYS))):
                 raise unavailable("日表字段不完整，请核对导出模板")
@@ -273,7 +296,7 @@ def parse(data, start, end, total, sums, *, currency=""):
             raise unavailable("超出单次报表大小")
         raw = dict(zip(labels, record))
         # 浏览器入口总会传筛选币种；独立解析无币种的文件不能给行打币种标签。
-        if currency and not any(str(raw.get(k) or "").strip() for k in values.CURRENCY_KEYS):
+        if currency and totals is None and not any(str(raw.get(k) or "").strip() for k in values.CURRENCY_KEYS):
             raise unavailable("日表未返回币种，请启用币种列后重新同步。已保留原快照")
         row = normalize(raw, start, end, currency=currency)
         key = (row["day"], row["shop"], row["asin"])
@@ -284,13 +307,36 @@ def parse(data, start, end, total, sums, *, currency=""):
     # 仍须有实际记录，且导出行数、销量、订单量和销售额都能与所选区间对上。
     if not rows or len(rows) != total:
         raise unavailable("日表为空或行数与页面不符")
+    def agrees(key, expected):
+        nums = [Decimal(str(r[key])) for r in rows.values()]
+        tolerance = 0 if key in values.COUNTS else Decimal(".005") * (1 + sum(x != 0 for x in nums))
+        return expected is not None and abs(sum(nums) - Decimal(str(expected))) <= tolerance
+
     for name in ("销量", "订单量", "销售额"):
         key = METRICS[name]
         expected = _metric(sums.get(name, ""), key, currency)
         # 金额逐行四舍五入到分，网页合计使用未舍入的金额。
-        tolerance = 0.005 * (total + 1) if key == "amount" else 0
-        if expected is None or abs(math.fsum(r[key] for r in rows.values()) - expected) > tolerance:
+        if not agrees(key, expected):
             raise unavailable(name + "合计与页面不符")
+    if totals is not None:
+        # 供应商日表常省略币种列。仅接受同一窗口的日表响应、导出请求和逐项金额互证。
+        for key, value in totals.items():
+            try:
+                expected = values.number(value, key)
+            except ValueError:
+                raise unavailable(f"网页 {key} 汇总异常") from None
+            if any(r.get(key) is None for r in rows.values()):
+                if key in ("volume", "order_items", "amount"):
+                    raise unavailable("关键数值不完整")
+                # 无法与页面总计对账的列不能作为已核对的金额发布。
+                for row in rows.values():
+                    row.pop(key, None)
+                continue
+            if not agrees(key, expected):
+                raise unavailable(f"日表 {key} 与网页合计不符")
+        digest = hashlib.sha256(data).hexdigest()
+        for row in rows.values():
+            row.update(currency_source="asinLists+download", export_sha256=digest)
     return list(rows.values())
 
 
@@ -430,12 +476,15 @@ def read_pages(page, start, end, currency, check, progress):
     center(page, check, initial=True)
     old = last_id(page)
     progress(1, 5)
-    _, total, _ = filters(page, start, end, currency, check)
-    verify(page, (start, end), currency, check)
-    sums = footer(page)
-    request_export(page, start, end, currency, check)
-    center(page, check)
+    with web_evidence.Performance(page, start, end, currency) as evidence:
+        _, total, _ = filters(page, start, end, currency, check)
+        verify(page, (start, end), currency, check)
+        sums = footer(page)
+        request_export(page, start, end, currency, check)
+        page.request_gc()
+    # 离开产品表现 SPA，释放表格与图表，下载中心重新读取当天任务。
+    center(page, check, initial=True)
     progress(2, 5)
     data = download(page, old, start, end, check, progress)
     progress(4, 5)
-    return parse(data, start, end, total, sums, currency=currency)
+    return parse(data, start, end, total, sums, currency=currency, evidence=evidence)

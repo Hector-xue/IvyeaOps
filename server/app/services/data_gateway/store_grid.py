@@ -165,7 +165,7 @@ def dismiss_guide(page):
     return False
 
 
-def read_pages(page, kind, check, progress=None):
+def read_pages(page, kind, check, progress=None, *, evidence=None):
     started = time.monotonic()
     end = started + 35
     initial = None
@@ -234,6 +234,8 @@ def read_pages(page, kind, check, progress=None):
             raise unavailable("领星报表日期已变化", "report_window")
         if kind == "fba":
             append_age(page, rows, size)
+        if evidence is not None:
+            evidence.bind(rows, window, number, total, size)
         result.extend(rows)
     guard(page, check, kind)
     if len(result) != total or paging(page) != (pages, total, size):

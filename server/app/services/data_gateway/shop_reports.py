@@ -9,6 +9,7 @@ from app.services import warehouse
 from app.services.warehouse import policy
 from . import ad_detail_grid, ads_grid, cache, member, promotion_grid, routing, site_browser, store_fields, store_grid
 from .web_query import ReadUnavailable
+from .web_evidence import Settlement
 
 LX = routing.LX
 SYNC_KINDS = (*store_grid.PATHS, *ads_grid.WINDOWS, *ad_detail_grid.WINDOWS, promotion_grid.SCOPE)
@@ -83,7 +84,9 @@ def _retains_rows(old, rows, missing):
     return True
 
 
-def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid"):
+def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid", grant=None):
+    if grant is None:
+        grant = check_grant(revision)
     if kind == promotion_grid.SCOPE:
         origin, rows, skipped = raw["origin"], raw["rows"], 0
         raw = rows
@@ -115,12 +118,14 @@ def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid"):
 
     info.update(quality)
     check_grant(revision)
-    if not cache.remember(
-        _key(revision, kind), {"data": {**info, "rows": rows}, "channel": origin, "revision": 2}, time.time(),
-        verify_previous=verify_previous if quality else None,
-    ):
-        raise ServiceError(503, "报表未能保存到本机数据仓，请检查磁盘空间")
-    check_grant(revision)
+    with member.report_write(revision, grant):
+        if not cache.remember(
+            _key(revision, kind), {"data": {**info, "rows": rows}, "channel": origin, "revision": 2}, time.time(),
+            verify_previous=verify_previous if quality else None,
+        ):
+            raise ServiceError(503, "报表未能保存到本机数据仓，请检查磁盘空间")
+    if check_grant(revision)["changed"] != grant["changed"]:
+        raise ServiceError(409, "领星网页授权已变化，请重新核对报表")
     return {**info, "imported": len(rows)}
 
 
@@ -141,6 +146,10 @@ async def sync(revision, kind, progress=None):
                     raw, pages, window = ad_detail_grid.read_pages(page, kind, check, progress)
                 elif kind in ads_grid.WINDOWS:
                     raw, pages, window = ads_grid.read_pages(page, ads_grid.WINDOWS[kind], check, progress)
+                elif kind == "settlement":
+                    with Settlement(page) as evidence:
+                        page.goto(store_grid.ORIGIN + store_grid.PATHS[kind], wait_until="commit", timeout=26000)
+                        raw, pages, window = store_grid.read_pages(page, kind, check, progress, evidence=evidence)
                 else:
                     page.goto(store_grid.ORIGIN + store_grid.PATHS[kind], wait_until="commit", timeout=26000)
                     raw, pages, window = store_grid.read_pages(page, kind, check, progress)
@@ -159,4 +168,4 @@ async def sync(revision, kind, progress=None):
     rows, pages, window = await member.listing_page(grant, read, timeout=timeout)
     if progress and kind not in ad_detail_grid.WINDOWS:
         progress(pages, pages)
-    return save(revision, kind, rows, pages=pages, period=window)
+    return save(revision, kind, rows, pages=pages, period=window, grant=grant)

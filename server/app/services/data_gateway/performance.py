@@ -147,7 +147,9 @@ def queue(conn, rev, dates):
     conn.executemany("INSERT OR IGNORE INTO web_bi_days(rev,day) VALUES(?,?)", [(rev, day) for day in dates])
 
 
-def save(revision, currency, start, end, rows, *, verified_export=False):
+def save(revision, currency, start, end, rows, *, verified_export=False, grant=None):
+    if grant is None:
+        grant = shop_reports.check_grant(revision)
     groups = {d: [] for d in days(start, end)}
     _check_rows(rows, currency)
     for row in rows:
@@ -174,9 +176,11 @@ def save(revision, currency, start, end, rows, *, verified_export=False):
             payload["verified_empty"] = True
         writes.append((*cache.address(LX, revision, METHOD, d, currency), payload))
     shop_reports.check_grant(revision)
-    store.put_many(writes, TTL)
+    with member.report_write(revision, grant):
+        store.put_many(writes, TTL)
     store.count(LX, hit=False)
-    shop_reports.check_grant(revision)
+    if shop_reports.check_grant(revision)["changed"] != grant["changed"]:
+        raise ServiceError(409, "领星网页授权已变化，请重新核对日表")
 
 
 async def sync(revision, dates, progress):
@@ -202,7 +206,7 @@ async def sync(revision, dates, progress):
     progress(5, 5)
     if currency != bi_sync.currency():
         raise ServiceError(409, "经营币种已变化，请重新同步")
-    save(revision, currency, start, end, rows, verified_export=True)
+    save(revision, currency, start, end, rows, verified_export=True, grant=grant)
     return {"imported": len(rows)}
 
 

@@ -166,7 +166,18 @@ def _launch_options(driver, native):
         }}
 
 
-_readers = threading.BoundedSemaphore(2)
+_readers = threading.BoundedSemaphore(1)
+_reader = threading.local()
+
+
+@contextmanager
+def read_guard(check):
+    previous = getattr(_reader, "check", None)
+    _reader.check = check
+    try:
+        yield
+    finally:
+        _reader.check = previous
 
 
 @contextmanager
@@ -174,13 +185,50 @@ def _slot(background):
     if not background:
         yield
         return
-    if not _readers.acquire(timeout=10):
-        from .web_query import ReadUnavailable
-        raise ReadUnavailable(409, "浏览器繁忙，等待超时，请稍后重试", "capacity")
+    check = getattr(_reader, "check", None)
+    # 有派发记录的查询按其自身截止时间排队，等待期间同样响应撤权与取消。
+    if check:
+        while not _readers.acquire(timeout=0.25):
+            check()
+    elif not _readers.acquire(timeout=10):
+        raise web_query.ReadUnavailable(409, "浏览器繁忙，等待超时，请稍后重试", "capacity")
     try:
+        if check:
+            check()
         yield
     finally:
         _readers.release()
+
+
+def _headroom(group):
+    # 只计算本单元的非文件缓存压力。被换出的匿名页在翻页或 GC 时仍会调回。
+    limits = [(group / name).read_text().strip() for name in ("memory.high", "memory.max")]
+    ceiling = min((int(n) for n in limits if n.isdecimal()), default=None)
+    if ceiling is None:
+        return None
+    stat = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+    swap = group / "memory.swap.current"
+    used = int(stat["anon"]) + int(stat.get("shmem", 0)) + int(stat.get("kernel", 0))
+    if swap.exists():
+        used += int(swap.read_text())
+    return ceiling - used
+
+
+def check_page_capacity():
+    """避免在低内存单元中同时保留旧表、框架状态和下一张表。"""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        name = next((line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::/")), None)
+        if not name or ".." in Path(name).parts:
+            return
+        free = _headroom(Path("/sys/fs/cgroup") / name.lstrip("/"))
+    except (OSError, ValueError, KeyError):
+        # 无可见的 cgroup v2 控制器时仍受原任务时限及系统限制。
+        return
+    if free is not None and free < 256 * 1024**2:
+        raise web_query.ReadUnavailable(503, "翻页内存不足，本次未读完，已保留上次结果", "capacity")
 
 
 def _check_storage(provider, storage):
@@ -211,10 +259,15 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
     provider = source.split(":")[1]
     if storage is not None:
         _check_storage(provider, storage)
+    reading = storage is not None and not operator and not native and provider in ("lingxing", "sellersprite")
     with _slot(storage is not None and not operator), sync_playwright() as driver, _launch_options(driver, native) as opts:
         if report and "env" in opts:
             # 沙箱进程不能写入 Playwright 的 root 私有临时目录。
             opts["downloads_path"] = str(Path(opts["env"]["HOME"]) / "reports")
+        if reading and provider == "sellersprite":
+            # 无图片的后台读取避免触发懒加载失败循环，降低渲染器内存占用。
+            opts["args"] = [*opts.get("args", []), "--blink-settings=imagesEnabled=false",
+                            "--disable-smooth-scrolling", "--js-flags=--optimize-for-size"]
         browser = driver.chromium.launch(**opts)
         try:
             compact = not native and storage is None
@@ -226,6 +279,9 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                                       locale="zh-CN", viewport=viewport)
             def route(r):
                 req = r.request
+                if reading and req.resource_type in ("image", "media"):
+                    r.abort()
+                    return
                 try:
                     main = req.is_navigation_request() and req.frame.parent_frame is None
                 except BrowserError:
@@ -265,7 +321,11 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                 page.on("popup", on_download)
             elif not operator:
                 page.on("popup", lambda pop: pop.close())
-            yield page
+            try:
+                yield page
+            finally:
+                if browser.is_connected():
+                    ctx.close()
         finally:
             try:
                 if browser.is_connected():

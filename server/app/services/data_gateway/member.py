@@ -8,7 +8,9 @@ import math
 import random
 import re
 import secrets
+import threading
 import time
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 
 from app.core.errors import ServiceError
@@ -21,6 +23,9 @@ logger = logging.getLogger(__name__)
 LABELS = {"web:sellersprite": "卖家精灵网页", "web:helium10": "Helium 10 网页"}
 SITES = {"US", "CA", "DE", "FR", "IT", "UK", "ES", "MX", "AU", "JP", "IN", "BR"}
 TIMEOUT = 85
+CLEANUP_TIMEOUT = 3
+_draining = {}
+_publication = threading.local()
 REPORT_TIMEOUT = 420
 TERMS_TIMEOUT = 1800
 # 广告明细逐店逐页核对，耗时随店铺数与投放量增长。
@@ -83,10 +88,16 @@ def _status(c, source):
         (day, source, month),
     ).fetchone()
     cfg = _get(c, source)
+    last = c.execute(
+        """SELECT max(ended) FROM dispatch WHERE source=? AND node=? AND started>=? AND status='done'""",
+        (source, cfg["node"], cfg["changed"]),
+    ).fetchone()[0] if cfg["enabled"] else None
+    grant_state = _grant_state(c, cfg)
     return {
+        "last_read_at": (last or 0) if grant_state in ("saved", "paired") else 0,
         **cfg,
         "label": ALL[source],
-        "grant_state": _grant_state(c, cfg),
+        "grant_state": grant_state,
         "builtin": cfg["node"] == BUILTIN,
         "task_type": registered(source),
         "attempts": n,
@@ -242,12 +253,30 @@ def duration(source):
     return AD_DETAIL_TIMEOUT if source == routing.LX else TERMS_TIMEOUT if source == SPRITE else TIMEOUT
 
 
+@contextmanager
+def report_write(revision, grant):
+    # 只在写仓时持有成员库写锁。嵌套同步写入复用同一线程的连接，避免二次 BEGIN IMMEDIATE。
+    previous = getattr(_publication, "db", None)
+    with (_db(True) if previous is None else nullcontext(previous)) as db:
+        live = _get(db, routing.LX)
+        if (not live["enabled"] or grant["source"] != routing.LX or live["rev"] != revision
+                or any(live[k] != grant[k] for k in ("rev", "changed", "node"))):
+            raise ServiceError(409, "领星网页授权已变化，已丢弃本次读取")
+        _publication.db = db
+        try:
+            yield
+        finally:
+            _publication.db = previous
+
+
 def _reserve(source, cfg, now):
     with _db(True) as c:
         live = _status(c, source)
         if (not live["enabled"] or cfg["rev"] != live["rev"]
                 or cfg.get("changed") != live["changed"] or cfg["node"] != live["node"]):
             raise ServiceError(403, "会员授权已变更")
+        if cfg["node"] == BUILTIN and source in _draining:
+            raise web_query.ReadUnavailable(409, "上次网页查询仍在清理，请稍后再试", "cleanup")
         c.execute(
             "UPDATE dispatch SET status='expired',ended=? WHERE status='running' AND source=? AND started<?",
             (now, source, now - duration(source) - 20),
@@ -350,7 +379,8 @@ def _local(source, cfg, claim, read, timeout=TIMEOUT):
     if account and account[0] != before:
         raise ServiceError(409, "当前会话与授权账号不符，请本人核对")
     check()
-    data, renewed = read(session, check)
+    with site_browser.read_guard(check):
+        data, renewed = read(session, check)
     check()
     with _db(True) as c:
         if before != accounts.identity(source, renewed):
@@ -372,8 +402,9 @@ async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
     revoke = pause = False
     started = time.monotonic()
     reason = "unexpected"
+    worker = asyncio.create_task(asyncio.to_thread(_local, source, cfg, claim, read, timeout))
     try:
-        data = await asyncio.wait_for(asyncio.to_thread(_local, source, cfg, claim, read, timeout), timeout)
+        data = await asyncio.wait_for(asyncio.shield(worker), timeout)
         error = ""
     except site_browser.SessionReview as exc:
         pause = True
@@ -401,7 +432,25 @@ async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
             error = "网页加载中断，已停止本次查询。请稍后再试"
         raise ServiceError(409, error) from None
     finally:
+        if not worker.done():
+            # 不跨线程操作 Playwright。后台线程退出前仍持有浏览器槽，不允许同一来源重复派发。
+            _draining[source] = worker
+
+            def release(done):
+                if _draining.get(source) is done:
+                    del _draining[source]
+                if not done.cancelled():
+                    done.exception()  # 已超时或取消，接收迟到异常，不记录网页内容。
+
+            worker.add_done_callback(release)
+        elif not worker.cancelled():
+            worker.exception()
         completed = _end(source, cfg, claim, error, revoke=revoke, pause=pause)
+        if not worker.done():
+            # 先使 check() 失效，再限时等待同步调用自行退出。取消 to_thread 不能终止线程。
+            _, pending = await asyncio.wait({worker}, timeout=CLEANUP_TIMEOUT)
+            if pending:
+                logger.warning("web read source=%s cleanup still pending", source)
         if error:
             logger.info("web read source=%s reason=%s revoke=%s pause=%s duration=%.1fs",
                         source, reason, revoke, pause, time.monotonic() - started)

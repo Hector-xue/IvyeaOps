@@ -1,5 +1,10 @@
 # 变更与覆盖
 
+## 2026-12-27 第八阶段定向整改
+
+- 网页订单日表、原币结算和 CSV 质量标记见 test_web_amount_followup、test_bi_sort_export。广告期间、明细切换和预算见 test_ad_web_period、test_lingxing_web_evidence、test_ad_report_period。
+- 网页取消、授权与分页见 test_web_report_lease、test_sprite_paging。冷迁移与审计见 test_cold_reconciliation、cold_upgrade。离线引导与容器组件见 test_installer_security。详见 [0129](../decisions/0129-web-report-evidence.md)。局部验收，保留 NO-GO。
+
 本目录记录可重复判据。合成回放只证明相应组件，业务验收与发布证据另存。当前不具备发布条件。
 
 | 范围 | 主要永久检查与判据 |

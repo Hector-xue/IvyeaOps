@@ -97,11 +97,23 @@ def child(task):
             audit.init_db()
             mcp_tokens.init_db()
             grant = mcp_tokens.issue("example")
+            assert mcp_tokens.peek(grant["token"])["id"] == grant["id"]
             assert mcp_tokens.revoke(grant["id"]) and not mcp_tokens.peek(grant["token"])
             job = jobs.create("example", retriable=False)
             assert jobs.cancel(job)
-            print("ready", flush=True)
+            token = grant["token"]
+            # Only a synthetic, already revoked value, via the worker pipes.
+            print("ready")
+            print(token, flush=True)
             input()
+        else:
+            token = input()
+        assert token.startswith(mcp_tokens._PREFIX)
+        assert mcp_tokens.peek(token) is None and mcp_tokens.verify(token) is None
+        with closing(sqlite3.connect(settings.data_dir / "mcp_tokens.sqlite3")) as db:
+            assert db.execute("SELECT revoked FROM mcp_tokens WHERE token_hash=?", (
+                mcp_tokens._hash(token),
+            )).fetchall() == [(1,)]
         assert {r["report"] for r in market.list_history()} == {"old", "new"}
         assert market.write_history(id="1000", report="new", **fields)["status"] == "replayed"
         try:
@@ -130,8 +142,8 @@ def worker(task):
                             IVYEA_OPS_DATA_DIR=str(LAB / "old")))
 
 
-def finish(proc):
-    proc.communicate("go\n", timeout=25)
+def finish(proc, message="go"):
+    proc.communicate(message + "\n", timeout=25)
     assert proc.returncode == 0
 
 
@@ -183,6 +195,8 @@ def main():
     upgrade.activate(target)
     proc = worker("write")
     assert proc.stdout.readline().strip() == "ready"
+    revoked = proc.stdout.readline().strip()
+    assert revoked
     denied(lambda: upgrade.seal(target))
     finish(worker("old"))
     finish(proc)
@@ -191,7 +205,7 @@ def main():
     sealed = upgrade.seal(target)
     assert upgrade.seal(target) == sealed
     upgrade.activate(target)
-    finish(worker("restart"))
+    finish(worker("restart"), revoked)
     assert baseline == upgrade.inventory(src, A)
     sys.path.insert(0, str(BUILD))
     from app.core import backup
@@ -204,7 +218,7 @@ def main():
     sealed = upgrade.seal(target)
     assert upgrade.seal(target) == sealed
     upgrade.activate(target)
-    finish(worker("restart"))
+    finish(worker("restart"), revoked)
     sealed = upgrade.seal(target)
     denied(lambda: upgrade.stage(target, LAB / "retired", A, A))
     with patch.object(upgrade, "publish", side_effect=OSError("cut before publication")):
@@ -215,16 +229,32 @@ def main():
     assert (LAB / "next/market_history.sqlite3").read_bytes() == (target / "market_history.sqlite3").read_bytes()
     denied(lambda: upgrade.activate(target))
     upgrade.activate(LAB / "next")
-    finish(worker("next"))
-    upgrade.seal(LAB / "next")
-    changed = LAB / "next/skills/custom.md"
-    changed.write_text("stale")
-    denied(lambda: upgrade.activate(LAB / "next"))
-    receipt = LAB / "next" / "IvyeaOps 登录信息.txt"
+    finish(worker("next"), revoked)
+    current = LAB / "next"
+    sealed = upgrade.seal(current)
+
+    def refused_for(reason):
+        try:
+            upgrade.activate(current)
+        except RuntimeError as exc:
+            assert str(exc) == reason
+        else:
+            raise AssertionError("unexpected admission")
+        assert upgrade.load(LAB / upgrade.CURRENT, current) == sealed
+
+    # A stale file must not mask the independent receipt prohibition.
+    assert upgrade.snapshot(current, C)[0] == sealed["fingerprint"]
+    receipt = current / "IvyeaOps 登录信息.txt"
     receipt.write_text("fixture")
     os.chown(receipt, C, C)
-    denied(lambda: upgrade.activate(LAB / "next"))
+    refused_for("remove obsolete login receipt from service storage first")
+    receipt.rename(LAB / "isolated-receipt")
+    assert upgrade.snapshot(current, C)[0] == sealed["fingerprint"]
+    changed = current / "skills/custom.md"
+    changed.write_text("stale")
+    refused_for("not the latest checkpoint")
     result = {"generations": 2, "preserved": ["deletion", "revocation", "audit", "cancelled", "replay"],
+              "revoked_token_rechecked": True, "independent_receipt_control": True,
               "denied": ["held fd", "unpublished", "reused uid", "second start", "stale root"],
               "previous": OLD_ID, "entries": count, "another_cold_copy": True, "receipt_refused": True, "old_process_blocked": True, "interrupted_blocked": True,
                   "same_uid_blocked": True, "low_space_blocked": True, "old_control_writable": True,

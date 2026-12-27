@@ -150,6 +150,17 @@ function Install-IvyeaAgent {
         }
         if (-not (Test-Path $VenvPy)) { throw "server virtualenv was not created: $VenvPy" }
 
+        # A separate component request can create its own virtual environment.
+        $PipSource = @()
+        $Wheels = Join-Path $RepoRoot "server\vendor\wheels"
+        if (Test-Path -LiteralPath $Wheels) {
+            $PipSource = @("--offline", (Join-Path $Wheels "bootstrap"))
+        } elseif ($env:IVYEA_CN -eq "1") {
+            $PipSource = @("--mirror")
+        }
+        & $VenvPy -IB "$ScriptRoot\windows_pip.py" --component --install "$RepoRoot\server\.venv" @PipSource
+        if ($LASTEXITCODE -ne 0) { throw "Verified pip installation failed." }
+
         $IvyeaAgentSource = $env:IVYEA_AGENT_LOCAL
         # Agent source shipped inside the prebuilt bundle → install OFFLINE.
         $BundledAgent = Join-Path $RepoRoot "agent"

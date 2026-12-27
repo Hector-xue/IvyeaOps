@@ -106,6 +106,21 @@ _INSERT = (
 )
 
 
+def _insert_settings_event(conn, values):
+    # In an explicit transaction, SQLite rowcount can still be one if an
+    # AFTER trigger deleted or changed the row. Do not discard its receipt.
+    before = conn.total_changes
+    result = conn.execute(_INSERT, values)
+    if result.rowcount != 1 or conn.total_changes != before + 1:
+        raise sqlite3.IntegrityError("配置审计写入异常")
+    saved = conn.execute("""
+        SELECT ts,actor_id,actor_name,module,action,target,outcome,detail,request_id
+        FROM audit_log WHERE id=?
+    """, (result.lastrowid,)).fetchone()
+    if saved is None or tuple(saved) != values:
+        raise sqlite3.IntegrityError("配置审计回读不符")
+
+
 @contextmanager
 def settings_migration():
     """多进程同时启动时，取得写锁后才检查标记。配置落盘失败时回滚待提交的流水。"""
@@ -136,22 +151,18 @@ def settings_migration():
             if len(rows) > 1 or (rows and rows[0][0] not in (None, observed)):
                 raise sqlite3.IntegrityError("迁移回执与核对流水冲突")
             if not rows:
-                result = conn.execute(_INSERT, (
+                _insert_settings_event(conn, (
                     int(time.time()), None, "system", "settings_recovery", "observed",
                     "models_migrated", "unknown", observed, key,
                 ))
-                if result.rowcount != 1:
-                    raise sqlite3.IntegrityError("未记录迁移核对")
                 logger.warning("配置含迁移回执但无关联流水，仅记录本次观察，原提交状态未知")
 
         def stage(keys: Iterable[str], receipt) -> None:
             # 只收迁移代码指定的键名，无配置值、请求或账号信息。
-            result = conn.execute(
-                _INSERT, (int(time.time()), None, "system", "settings", "save",
-                          ",".join(sorted(keys)), "ok", None, receipt["id"]),
-            )
-            if result.rowcount != 1:
-                raise sqlite3.IntegrityError("未写入迁移流水")
+            _insert_settings_event(conn, (
+                int(time.time()), None, "system", "settings", "save",
+                ",".join(sorted(keys)), "ok", None, receipt["id"],
+            ))
 
         yield stage, observe, conn
 
@@ -211,11 +222,9 @@ def _settings_event(conn, item, *, recovery):
     else:
         actor_id, actor_name = _current_actor()
         module, action, outcome, request = "settings", "save", result_status, obs.get_request_id()
-    result = conn.execute(_INSERT, (
+    _insert_settings_event(conn, (
         int(time.time()), actor_id, actor_name, module, action, target, outcome, detail, request,
     ))
-    if result.rowcount != 1:
-        raise sqlite3.IntegrityError("配置保存流水写入失败")
 
 
 def reconcile_settings(conn, stored, allowed_keys):

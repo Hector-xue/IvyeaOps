@@ -1,0 +1,106 @@
+"""DEP-02. Installation tools and Debian floors stay separate from app locks."""
+from __future__ import annotations
+
+import hashlib
+from io import BytesIO
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+HELPER = ROOT / "scripts/windows_pip.py"
+
+
+def test_windows_pip_is_ready_before_application_wheels():
+    source = (ROOT / "scripts/install.ps1").read_text(encoding="utf-8-sig")
+    locked = source[source.index("if ($Locked) {"):source.index("windows-312.txt")]
+    for option in ("--mirror", "--offline", "windows_pip.py", "--install"):
+        assert option in locked
+    first = locked.index("windows_pip.py")
+    last = locked.index("-m pip install")
+    assert "if ($LASTEXITCODE -ne 0) { Write-Fail " in locked[first:last]
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "windows_pip.py --bundle server/vendor/wheels/bootstrap" in release
+    assert "pip==" not in (ROOT / "server/locks/windows-312.txt").read_text()
+
+
+def test_windows_component_install_checks_pip_before_first_use():
+    component = (ROOT / "scripts/install-components.ps1").read_text(encoding="utf-8-sig")
+    start = component.index("windows_pip.py")
+    assert "IvyeaOpsServer.exe" in component[:start]
+    assert "if ($LASTEXITCODE -ne 0)" in component[start:component.index("-m pip install")]
+    assert "--component" in component[start:component.index("-m pip install")]
+    verify = runpy.run_path(str(HELPER))["current_enough"]
+    assert not verify("25.0.1")
+    assert not verify("26.1.2")
+    assert not verify("26.3.1rc1")
+    assert verify("26.3.1") and verify("27.0")
+
+
+def test_windows_pip_ignores_index_on_missing_or_corrupt_bundle(tmp_path, monkeypatch):
+    mod = runpy.run_path(str(HELPER))
+    read = mod["read_wheel"]
+    monkeypatch.setitem(read.__globals__, "urlopen", lambda *a, **kw: pytest.fail("used network"))
+    with pytest.raises(FileNotFoundError):
+        read(tmp_path, False)
+    wheel = tmp_path / mod["WHEEL"]
+    wheel.write_bytes(b"substitution")
+    with pytest.raises(ValueError, match="checksum"):
+        read(tmp_path, False)
+    with pytest.raises(ValueError, match="virtual environment"):
+        mod["install"](tmp_path, tmp_path, False)
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_windows_pip_verified_source_and_offline_install(tmp_path, monkeypatch, mirror):
+    mod = runpy.run_path(str(HELPER))
+    assert mod["VERSION"] == "26.3.1"
+    assert mod["HASHES"] == {"5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb"}
+    scope = mod["read_wheel"].__globals__
+    data = b"test wheel"
+    urls = []
+
+    def fetch(url, timeout):
+        urls.append(url)
+        assert timeout > 0
+        return BytesIO(data)
+
+    monkeypatch.setitem(scope, "urlopen", fetch)
+    with pytest.raises(ValueError, match="checksum"):
+        mod["read_wheel"](None, mirror)
+    host = "pypi.tuna.tsinghua.edu.cn" if mirror else "files.pythonhosted.org"
+    assert urls[0].startswith(f"https://{host}/packages/")
+    assert urls[0].endswith("/pip-26.3.1-py3-none-any.whl")
+    monkeypatch.setitem(scope, "HASHES", {hashlib.sha256(data).hexdigest()})
+    (tmp_path / mod["WHEEL"]).write_bytes(mod["read_wheel"](None, mirror))
+    calls = []
+
+    def run(args, **kwargs):
+        assert kwargs["check"]
+        if not calls:
+            assert kwargs["env"]["PIP_CONFIG_FILE"] == os.devnull
+            assert Path(args[-1]).read_bytes() == data
+            assert args[3] == mod["STAGING"]["BOOTSTRAP"]
+            assert {"--isolated", "--no-index", "--no-deps", "--force-reinstall"} <= set(args)
+        calls.append(args)
+
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setattr(subprocess, "run", run)
+    mod["install"](tmp_path, tmp_path, False)
+    assert len(calls) == 2 and calls[-1][-1] == mod["VERSION"]
+    assert not Path(calls[0][-1]).exists()
+    assert len(urls) == 2
+
+
+def test_container_targeted_debian_floors_and_no_bulk_upgrade():
+    recipe = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM python:3.12-slim-trixie" in recipe
+    for name, floor in (("libxml2", "2.12.7+dfsg+really2.9.14-2.1+deb13u3"),
+                        ("libsqlite3-0", "3.46.1-7+deb13u2"), ("libexpat1", "2.9.0-1~deb13u1")):
+        assert f"check_floor {name} {floor}" in recipe
+    assert "dpkg --compare-versions" in recipe
+    assert "apt-get upgrade" not in recipe and "dist-upgrade" not in recipe

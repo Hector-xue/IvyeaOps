@@ -142,6 +142,7 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
             <span className="gw-symbol"><img src={"/icons/"+logo} alt="" width="26" height="26"/></span>
             <div className="gw-account-name"><h4>{name}</h4>
               <span className="gw-grant-state">{label}</span>
+              {!!row.last_read_at && <small>最近成功取数（未核对入库） {new Date(row.last_read_at*1000).toLocaleString()}</small>}
               {hasOfficial && <span className="gw-grant-state">官方接口已配置 · 待验证</span>}
               <p className="cmx-sub">{desc}</p></div>
             {web || hasOfficial ? <button className="dsx-btn sm gw-use" type="button" onClick={()=>void onSave(web?row.source:"helium10",true)}>去查询<ArrowRight size={14}/></button> :

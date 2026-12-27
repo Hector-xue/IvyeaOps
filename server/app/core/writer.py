@@ -147,6 +147,12 @@ def check_cold_writers(root):
         ".login-grants.sqlite3": {"web_sessions": "expires > strftime('%s','now')"},
         "commerce.sqlite3": {"orders": "status IN ('sending','queued','uncertain','accepted','processing','partial','paused')"},
         "mcp_tokens.sqlite3": {"mcp_tokens": "revoked=0"},
+        "lingxing.sqlite3": {
+            "lingxing_op_ticket": (
+                "status IS NULL OR status NOT IN ('guardrail_blocked','review_rejected','rejected',"
+                "'failed','executed','rolled_back','reconciled')"
+            ),
+        },
         "desk.sqlite3": {"nodes": "revoked_at IS NULL",
                          "tasks": "status NOT IN ('done','failed','cancelled','expired')",
                          "confirms": "decision IS NULL"},
@@ -160,6 +166,11 @@ def check_cold_writers(root):
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA trusted_schema=OFF")
             for table, where in rules.items():
+                # Earlier cache-only stores predate operation tickets.
+                if table == "lingxing_op_ticket" and not conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE", (table,)
+                ).fetchone():
+                    continue
                 if conn.execute(f"SELECT 1 FROM {table} WHERE {where} LIMIT 1").fetchone():
                     raise RuntimeError("旧客户端、令牌或任务仍有效，请在旧环境停写并核销")
     for db in root.rglob("*"):
@@ -180,11 +191,15 @@ def check_cold_members(root):
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             conn.execute("PRAGMA trusted_schema=OFF")
             names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "shop_bridge" in names and conn.execute("SELECT 1 FROM shop_bridge LIMIT 1").fetchone():
+                raise RuntimeError("旧店铺接口仍在使用，请在原环境移除并核实外部令牌")
+            if "web_ad_tasks" in names and conn.execute(
+                "SELECT 1 FROM web_ad_tasks WHERE status IS NULL OR status NOT IN ('submitted','done','cancelled') LIMIT 1"
+            ).fetchone():
+                raise RuntimeError("旧网页广告工单未核销，请在原环境确认结果")
             if ("permissions" not in names
                     or conn.execute("SELECT 1 FROM permissions WHERE enabled LIMIT 1").fetchone()
                     or ("browser_grants" in names and conn.execute("SELECT 1 FROM browser_grants LIMIT 1").fetchone())
-                    or ("web_ad_tasks" in names and conn.execute(
-                        "SELECT 1 FROM web_ad_tasks WHERE status='sending' LIMIT 1").fetchone())
                     or ("dispatch" in names and conn.execute(
                         "SELECT 1 FROM dispatch WHERE status='running' LIMIT 1").fetchone())
                     or ("web_refresh" in names and conn.execute(

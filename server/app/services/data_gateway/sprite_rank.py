@@ -14,7 +14,9 @@ TARGET = "https://www.sellersprite.com/v3/product-research"
 PERIOD = "bsr_sales_nearly"
 PATH = re.compile(r"[1-9][0-9]{0,14}(?::[1-9][0-9]{0,14}){0,14}")
 # 限制翻页规模。榜单注明实际覆盖范围，未读到的排名不推断。
-NODE_PAGES = 20
+NODE_SIZE = 50
+NODE_ROWS = 2000
+NODE_PAGES = NODE_ROWS // NODE_SIZE
 TERM_PAGES = 3
 
 # 详情必须紧邻这条商品行。只返回类目路径、榜单节点与名次，网站链接不作为下一次导航地址。
@@ -135,7 +137,7 @@ def _category_page(page, site, check, path):
     if not PATH.fullmatch(path):
         raise ReadUnavailable(422, "请核对商品类目")
     params = {"market": site, "monthName": PERIOD, "nodeIdPaths": json.dumps([path]),
-              "size": 100, "page": 1, "filterSub": "true", "symbolFlag": "false"}
+              "size": NODE_SIZE, "page": 1, "filterSub": "true", "symbolFlag": "false"}
     check()
     page.goto(TARGET + "?" + urlencode(params), wait_until="domcontentloaded", timeout=30000)
     _batch(page, site, check, 1, 0, None, path=path, sorted_page=False)
@@ -149,6 +151,9 @@ def _category_page(page, site, check, path):
                 has_text=re.compile(r"^\s*" + name + r"\s*$")).click()
             page.wait_for_timeout(350)
     _guard(page, site, check)
+    site_browser.check_page_capacity()
+    page.request_gc()
+    check()
     page.locator(".filter-sort-popover:visible").get_by_text("确定", exact=True).click()
 
 
@@ -159,26 +164,37 @@ def collect(page, site, check, progress, *, query="", path=""):
         _category_page(page, site, check, path)
     limit = TERM_PAGES if query else NODE_PAGES
     items, counts, offset, before = [], set(), 0, None
+    seen_pages = set()
     for number in range(1, limit + 1):
         grid, size = _batch(page, site, check, number, offset, before, query=query, path=path)
         # 在售结果总数会随查询波动。逐页校验条件、起止和行数，汇总时再去重并标记变化。
         counts.add(size)
         total = size
         offset += len(grid)
-        progress(number, offset, total)
         data = sprite_research._items(grid, site, detail)
+        # 分页器已更新时，表格仍可能回到更早的页面。只比较全页子体，允许跨页父体重复。
+        if data and len(data) == len(grid):
+            keys = tuple(sorted(row["asin"] for row in data))
+            if keys in seen_pages:
+                raise ReadUnavailable(409, "网页重复显示已读取的商品页，已保留上次记录")
+            seen_pages.add(keys)
+        progress(number, offset, total)
         if path and not any(x.get("path") == path and x.get("category_rank") for x in data) and number == 1:
             raise ReadUnavailable(409, "网页未显示该节点的小类排名，已保留上次记录")
         items.extend(data)
-        if offset == total or number == limit:
+        if offset == total or number == limit or (path and offset >= NODE_ROWS):
             break
         _guard(page, site, check)
         nxt = page.locator(".el-pagination:visible button.btn-next:visible:enabled")
         if nxt.count() != 1:
             raise ReadUnavailable(409, "未找到下一页，已保留上次记录")
         before = grid
-        # 每页百条商品会让分页按钮落在很长的滚动区域底部，等表格稳定并居中再点。
+        # 长表翻页前请渲染器回收上轮临时对象，再复核任务仍有效。
+        site_browser.check_page_capacity()
+        page.request_gc()
+        check()
         nxt.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
+        check()
         nxt.click(timeout=20000)
     return {"items": items, "pages": number, "scanned": offset, "available": total, "changing": len(counts)>1}
 

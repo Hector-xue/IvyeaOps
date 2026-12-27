@@ -585,7 +585,7 @@ function FocusTab({ filter, tick, focus }: { filter: BiFilter; tick: number; foc
 
 const DETAIL_COLS: MetricDef[] = [
   M.amount, M.order_items, M.volume, M.aov, M.sessions_total, M.cvr, M.buy_box,
-  M.spend, M.acos, M.tacos, M.predict_gross_profit, M.margin, M.refund_rate,
+  M.spend, M.ad_sales_amount, M.acos, M.tacos, M.roas, M.predict_gross_profit, M.margin, M.gross_profit, M.refund_rate,
 ];
 
 function DetailTab({ filter, tick }: { filter: BiFilter; tick: number }) {

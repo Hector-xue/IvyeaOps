@@ -13,14 +13,14 @@ export const labels:Record<string,string> = {
   awd_to_fba:"AWD → FBA 实际在途",awd_fba_marked:"AWD → FBA 标发在途",awd_total:"AWD 可用及在途",
   age_0:"0–30 天",age_31:"31–60 天",age_61:"61–90 天",
   total_stock:"总库存",available:"FBA 可售",usable:"可用库存",merchant:"FBM 可售",inbound:"实际在途",days:"历史供货天数",
-  unsellable:"不可售",reserved:"预留",daily:"日均销量",cover:"预计可售天数",restock:"建议补货",receiving:"入库中",
+  unsellable:"不可售",reserved:"预留",daily:"报表日均销量",estimated_daily:"库存反推日均（估算）",cover:"预计可售天数",restock:"建议补货",receiving:"入库中",
   transferring:"调仓中",shipping:"待发货",age_91:"91–180 天",age_181:"181–270 天",age_271:"271–330 天",
   age_331:"331–365 天",age_365:"365 天以上",fnsku:"FNSKU",ad_type:"广告类型",suggestion:"建议核查",asin:"ASIN",
   msku:"MSKU",shop:"店铺",site:"站点",currency:"币种",warehouse:"仓库",promotion:"促销活动",
 };
 export const fields:Record<string,string[]> = {
   profit:["sales","profit","margin","units","ads_cost","discount","cost","purchase","platform_fee","fba_fee","storage_fee","first_fee","returns","refunds","refund","refund_rate"],
-  fba:["available","inbound","cover","restock","reserved","unsellable","total_stock","usable","daily","days","merchant","transferring","shipping","receiving","pending_transfer","planned","marked","investigating","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_365","sku","fnsku","warning","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
+  fba:["available","inbound","cover","restock","reserved","unsellable","total_stock","usable","daily","estimated_daily","days","merchant","transferring","shipping","receiving","pending_transfer","planned","marked","investigating","age_0","age_31","age_61","age_91","age_181","age_271","age_331","age_365","sku","fnsku","warning","awd_stock","awd_available","awd_shipping","awd_marked","awd_inbound","awd_to_fba","awd_fba_marked","awd_total"],
   ads:["ads_cost","ads_sales","acos","roas","ads_orders","tacos","profit","sales","suggestion"],
   promo:["discount","sales","units","profit","margin"],
   campaign:["ads_cost","ads_sales","acos","roas","ads_orders","clicks","impressions","budget","ctr","conversion","cpc","state","ad_type","start","end","suggestion"],
@@ -39,7 +39,7 @@ export function inventory(r:StoreRow,target:number) {
   const row={...r};
   if(typeof available==="number" && available>0 && typeof days==="number" && days>0){
     const velocity=available/days;
-    row.daily=velocity;
+    row.estimated_daily=velocity;
     if(typeof inbound==="number"){
       row.cover=(available+inbound)/velocity;
       row.restock=Math.max(0,Math.ceil(velocity*target-(available+inbound)-1e-9));

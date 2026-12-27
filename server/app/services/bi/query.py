@@ -456,10 +456,17 @@ def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: 
     w.writerow([f"{label}" + (f"（{t['currency']}）" if k in ("amount", "spend", "ad_sales_amount",
                                                               "predict_gross_profit", "gross_profit",
                                                               "aov", "amount_prev", "amount_delta") and t["currency"] else "")
-                for k, label in cols] + ["日期完整性", "未完整日期", "缺失字段", "库存口径"])
+                for k, label in cols] + ["日期完整性", "未完整日期", "缺失字段", "库存口径",
+                    "记录类型", "报表币种", "指标质量", "开始日期", "结束日期"])
+    if not any(not r.get("previous_only") for r in t["rows"]):
+        state = ("数据未齐" if status["quality"] != "complete" else
+                 "筛选无匹配" if q.strip() else "已核实空表")
+        w.writerow([""] * len(cols) + [status["quality"], " ".join(status["missing_dates"]), "", "",
+                                       state, t["currency"], "missing" if state == "数据未齐" else "n/a", start, end])
     for r in t["rows"]:
         stock = {"snapshot": "截止日快照", "historical": "历史快照", "missing": "未提供"}
         w.writerow(["" if r.get(k) is None else r.get(k) for k, _ in cols] + [
             status["quality"], " ".join(status["missing_dates"]),
-            "、".join(labels.get(k, k) for k in r["missing_fields"]), stock.get(r.get("stock_quality"), "")])
+            "、".join(labels.get(k, k) for k in r["missing_fields"]), stock.get(r.get("stock_quality"), ""),
+            "仅上期" if r.get("previous_only") else "明细", t["currency"], r["metric_quality"], start, end])
     return buf.getvalue()

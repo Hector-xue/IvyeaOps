@@ -167,6 +167,15 @@ if ($Locked) {
     } else {
         $Feed = $PipMirror
     }
+    # CPython 3.12 的 ensurepip 可能仍为 25.0.1。先校验安装工具，离线包缺件时停止。
+    $PipSource = @()
+    if ($HasWheelhouse) {
+        $PipSource = @("--offline", "$Wheelhouse\bootstrap")
+    } elseif ($useCN) {
+        $PipSource = @("--mirror")
+    }
+    & $VenvPy -IB "$RepoRoot\scripts\windows_pip.py" --install "$RepoRoot\server\.venv" @PipSource
+    if ($LASTEXITCODE -ne 0) { Write-Fail "pip 安装工具无法获取或校验失败，已停止安装。" }
     & $VenvPy -m pip install -q @Feed --only-binary=:all: --require-hashes -r "$RepoRoot\server\locks\windows-312.txt"
     if ($LASTEXITCODE -ne 0) { Write-Fail "依赖锁或安装包校验失败，已停止安装。" }
     & $VenvPy -m pip install -q --no-index -r "$RepoRoot\server\requirements.txt"

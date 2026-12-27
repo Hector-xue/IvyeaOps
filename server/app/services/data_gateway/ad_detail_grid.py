@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 import re
 
-from . import ads_grid, site_browser, store_fields, store_grid
+from . import ad_report_facts, ads_grid, site_browser, store_fields, store_grid
 from .ads_grid import guard, period, unavailable, wait_for_redraw
 
 WINDOWS = {
@@ -27,6 +27,7 @@ READ = r"""mode=>{
  const size=Number(document.querySelector('select[name=contentTable_length]')?.value);
  if(!grid?.getClientRects().length || !size || !grid.tHead?.rows.length || grid.tBodies.length!==1 ||
     document.querySelector('.dataTables_processing')?.getClientRects().length)return null;
+""" + ad_report_facts.FACTS + r"""
  const total=info?Number(info[1].replace(/,/g,'')):null;
  const cols=Array.from(grid.tHead.rows[0].cells,h=>h.innerText.replace(/\s+/g,''));
  const rows=[];
@@ -38,7 +39,7 @@ READ = r"""mode=>{
    // A zero counter can accompany a failed request. Require a single visible, known empty row.
    if((infoText && total!==0) || grid.tBodies[0].rows.length!==1 || !empty.getClientRects().length ||
       empty.parentElement.innerText.trim()!=='没有匹配结果')return {invalidEmpty:true};
-   return {number:1,size,total:0,rows:[]};
+   return {facts,number:1,size,total:0,rows:[]};
  }
  if(!total)return null;
  for(const tr of grid.tBodies[0].rows){
@@ -102,7 +103,7 @@ READ = r"""mode=>{
    rows.push(row);
  }
  if(total && !summary)return null;
- return {number,size,total,rows,summary};
+ return {facts,number,size,total,rows,summary};
 }"""
 
 
@@ -131,13 +132,27 @@ def select_shop(page, profile, check, path):
         guard(page, check, path)
         page.locator(SHOP).click()
         target = page.locator(f'{PROFILES}[data-profile_id="{pid}"]:visible')
-        target.click()
-        page.wait_for_function(
-            r"""name=>document.querySelector('.select-shop-contaign .shop-name')?.innerText.replace(/\s+/g,'')===name""",
-            arg=label,
-        )
-        # 页面可能重用表格节点。待选择器稳定后再触发一次查询，查询时强制核对换行。
-        page.wait_for_timeout(900)
+        # 表头先于明细变化。旧行可能在整页导航时脱离，也可能被原地替换。
+        first = page.locator(ROW).first
+        old = first.element_handle() if first.count() else None
+        try:
+            target.click()
+            page.wait_for_function(
+                r"""name=>document.querySelector('.select-shop-contaign .shop-name')?.innerText.replace(/\s+/g,'')===name""",
+                arg=label, timeout=GRID_TIMEOUT_MS,
+            ).dispose()
+            if old:
+                from playwright.sync_api import Error as BrowserError
+
+                try:
+                    old.wait_for_element_state("hidden", timeout=GRID_TIMEOUT_MS)
+                except BrowserError as exc:
+                    # 导航可能在发起 hidden 等待之前已销毁旧 DOM。仅认可明确的脱离错误。
+                    if "Element is not attached to the DOM" not in str(exc):
+                        raise
+        finally:
+            if old:
+                old.dispose()
     page.locator(ROW).first.wait_for(timeout=GRID_TIMEOUT_MS)
     guard(page, check, path)
     if selected(page) != label:
@@ -182,7 +197,8 @@ def query(page, days, terms, check, path, expected=None):
     ).filter(has_text=re.compile(r"^\s*" + ("查询" if terms and terms != "targets" else "搜索") + r"\s*$"))
     wait_for_redraw(page, button.click)
     pager = page.locator("select[name=contentTable_length]")
-    limit = "250" if terms and terms != "targets" else "100"
+    # 广告商品、明细页含固定列副本、图片和编辑面板，限制单页 DOM 峰值。
+    limit = "100"
     if (
         page.locator(ROW).count() >= int(pager.input_value())
         and int(pager.input_value()) < int(limit)
@@ -208,7 +224,7 @@ def normalize(raw, profile, terms):
     pid, label, _ = profile
     shop, _, site = label.rpartition("-")
     row = {"shop": shop, "site": site, "profile_id": pid}
-    if code := store_fields.currency_for("campaign", raw):
+    if code := ad_report_facts.currency_for(raw):
         row["currency"] = code
     for key, aliases in store_fields.REPORTS["campaign"].items():
         v = next((raw[a] for a in aliases if raw.get(a) not in (None, "")), None)
@@ -292,6 +308,7 @@ def read_shop(page, terms, profile, path, dates, check):
         check_mode(page, terms)
         if selected(page) != profile[2] or dates != period(page):
             raise unavailable("广告明细的店铺或日期发生变化")
+        ad_report_facts.apply(data, dates, profile=profile[0])
         for raw in data["rows"]:
             row = normalize(raw, profile, terms)
             key = (
@@ -331,6 +348,7 @@ def read_pages(erp, kind, check, progress):
         True: site_browser.TERM_PATH,
     }.get(terms, site_browser.TARGET_PATH)
     page = ads_grid.open_campaigns(erp, check)
+    erp.goto("about:blank", wait_until="commit")
     guard(page, check)
     page.set_default_timeout(12000)
     with ads_grid.loading("打开明细页"):

@@ -191,6 +191,19 @@ def extra_source_options() -> List[Dict[str, Any]]:
     return out
 
 
+def _web_ordered_terms(rows: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, int]]:
+    """网页近 7 日含归因延迟，仅保护已成交词。只合并计数，不混算币种未确认的金额。"""
+    terms: Dict[str, Dict[str, int]] = {}
+    for row in rows:
+        q = norm(row["word"])
+        if row.get("sku_count") != 1 or not q or re.fullmatch(r"b0[a-z0-9]{8}", q) or row.get("ads_orders") is None:
+            continue
+        item = terms.setdefault(q, {"clicks": 0, "orders": 0})
+        item["clicks"] += row.get("clicks") or 0
+        item["orders"] += row["ads_orders"]
+    return {q: counts for q, counts in terms.items() if counts["orders"] > 0}
+
+
 async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS) -> Dict[str, Any]:
     """店铺近 N 天 SP 搜索词报表，按词汇总（跨活动合并）。连不上领星返回 error，不抛。"""
     from app.services import lingxing_data as data
@@ -339,16 +352,8 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
         linked=ad_catalog.profile(choice["revision"],choice["shop"],site,p["query"],choice["msku"],7)
         if not linked["queries"]:
             raise ValueError("没有匹配的搜索词，请核对近 7 天广告商品与搜索词明细，或取消店铺选择")
-        for r in linked["queries"]:
-            q=norm(r["word"])
-            if r.get("sku_count")!=1 or not q or re.fullmatch(r"b0[a-z0-9]{8}",q) or r.get("ads_orders") is None:
-                continue
-            b=st["terms"].setdefault(q,{"clicks":0,"orders":0,"cost":0,"sales":0})
-            for k,col in (("clicks","clicks"),("orders","ads_orders"),("cost","ads_cost"),("sales","ads_sales")):
-                b[k]+=r.get(col,0)
-        # 网页近 7 日含归因延迟。只保护已成交的词，不用近期零单否定。
-        st["days"]=7
-        st["terms"]={k:v for k,v in st["terms"].items() if v["orders"]>0}
+        st["days"] = 7
+        st["terms"] = _web_ordered_terms(linked["queries"])
     if p.get("sid"):
         st = await search_terms(int(p["sid"]))
     if p.get("sid") or p.get("local_item"):
