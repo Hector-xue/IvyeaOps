@@ -106,6 +106,19 @@ class BuildSafety(unittest.TestCase):
         self.assertEqual(self.settings.read_bytes(), b"KEEP=legacy\n")
         return result.stderr, self.trace.read_text()
 
+    def test_optional_installer_flags_under_nounset(self):
+        # Run the actual argument expansions under the platform Bash (3.2 on macOS).
+        script = (SCRIPTS / "install.sh").read_text(encoding="utf8")
+        for name, count in (("constraints", 3), ("BROWSER_ARGS", 1)):
+            expansion = '${' + name + '[@]+"${' + name + '[@]}"}'
+            self.assertEqual(script.count(expansion), count)
+            code = (
+                f'set -eu; {name}=(); set -- {expansion}; test "$#" = 0; '
+                f'{name}=(-c "path with spaces"); set -- {expansion}; '
+                'test "$#" = 2 && test "$1" = -c && test "$2" = "path with spaces"'
+            )
+            subprocess.run(["/bin/bash", "-c", code], check=True, timeout=10)
+
     def test_links_fail_before_any_installer(self):
         (self.root / ".git").mkdir()
         for path in (self.modules, self.dist / "assets", self.dist / "index.html", self.dist, self.client):

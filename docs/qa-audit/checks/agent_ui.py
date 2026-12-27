@@ -437,6 +437,7 @@ def models(page, state, calls, cases, out, login, logout):
         opened["cursor_prompt"] = page.locator("textarea[placeholder*='Cursor']:visible").count() > 0
         opened["cursor_config"] = [c[2] for c in calls[start:] if c[1].endswith("/cursor/config")]
         opened["title_missing"] = page.get_by_text("Untitled Session", exact=True).count() > 0
+        assert opened["cursor_config"] == []
         assert opened["cursor"] == old
         assert any("qa-legacy" in c[1] for c in calls[start:])
         page.screenshot(path=out / "legacy.png")

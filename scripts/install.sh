@@ -139,12 +139,15 @@ VENV_PY="$VENV_DIR/bin/python"
 info "Installing Python dependencies..."
 # shellcheck disable=SC2086  # $PIP_MIRROR is intentionally word-split (URL, no spaces)
 "$VENV_PY" -m pip install -q $PIP_MIRROR --upgrade pip
+# Bash 3.2 treats an empty array as unset under -u. Expand optional flags only when present.
 constraints=()
 if [ -f ../VERSION ] && [ ! -s locks/linux-312.txt ]; then die "发布锁文件不完整"; fi
 if [ -f locks/linux-312.txt ] && "$VENV_PY" -c 'import sys;sys.exit(not (sys.platform=="linux" and sys.version_info[:2]==(3,12)))'; then
   constraints=(-c "$REPO_ROOT/server/locks/linux-312.txt")
+elif [ -f locks/macos-312.txt ] && "$VENV_PY" -c 'import sys;sys.exit(not (sys.platform=="darwin" and sys.version_info[:2]==(3,12)))'; then
+  constraints=(-c "$REPO_ROOT/server/locks/macos-312.txt")
 fi
-"$VENV_PY" -m pip install -q $PIP_MIRROR "${constraints[@]}" -r requirements.txt
+"$VENV_PY" -m pip install -q $PIP_MIRROR ${constraints[@]+"${constraints[@]}"} -r requirements.txt
 info "  Python deps installed into server/.venv."
 unset PLAYWRIGHT_NODEJS_PATH
 driver=$("$VENV_PY" -IB app/core/browser_driver.py --prepare) || \
@@ -157,7 +160,7 @@ if ! "$VENV_PY" -c 'from app.core.browser_path import _browser_bin; raise System
     export PLAYWRIGHT_BROWSERS_PATH=/opt/ivyea-browsers
     if command -v apt-get >/dev/null; then BROWSER_ARGS+=(--with-deps); fi
   fi
-  "$VENV_PY" -m playwright install --no-shell chromium "${BROWSER_ARGS[@]}" || warn "未能准备网页登录浏览器，接口登录仍可使用。"
+  "$VENV_PY" -m playwright install --no-shell chromium ${BROWSER_ARGS[@]+"${BROWSER_ARGS[@]}"} || warn "未能准备网页登录浏览器，接口登录仍可使用。"
 fi
 
 # ── 3. Frontend build（预构建包已自带 dist 则整段跳过）───────────────────────────
@@ -281,7 +284,7 @@ if [ ! -x "$IVYEA_AGENT_BIN" ] || [ -n "$IVYEA_AGENT_SOURCE" ] || [ -n "${IVYEA_
   if [ -n "$IVYEA_AGENT_SOURCE" ]; then
     [ -f "$IVYEA_AGENT_SOURCE/pyproject.toml" ] || die "IvyeaAgent 本地安装源不完整"
     info "  从本地源码安装 IvyeaAgent：$IVYEA_AGENT_SOURCE"
-    "$VENV_PY" -m pip install "${constraints[@]}" -e "$IVYEA_AGENT_SOURCE" $PIP_MIRROR
+    "$VENV_PY" -m pip install ${constraints[@]+"${constraints[@]}"} -e "$IVYEA_AGENT_SOURCE" $PIP_MIRROR
   else
     IVYEA_AGENT_REPO="${IVYEA_AGENT_REPO:-https://github.com/Hector-xue/ivyea-agent.git}"
     # 无法确认版本时不要换装其他版本。
@@ -299,7 +302,7 @@ if [ ! -x "$IVYEA_AGENT_BIN" ] || [ -n "$IVYEA_AGENT_SOURCE" ] || [ -n "${IVYEA_
       if [ -n "$GH_PROXY" ] && [[ "$IVYEA_AGENT_REPO" == https://github.com/* ]]; then
         IVYEA_AGENT_REPO="$GH_PROXY$IVYEA_AGENT_REPO"
       fi
-      "$VENV_PY" -m pip install "${constraints[@]}" "git+$IVYEA_AGENT_REPO@$IVYEA_AGENT_REF" $PIP_MIRROR || \
+      "$VENV_PY" -m pip install ${constraints[@]+"${constraints[@]}"} "git+$IVYEA_AGENT_REPO@$IVYEA_AGENT_REF" $PIP_MIRROR || \
         die "IvyeaAgent 安装失败，请核对依赖和指定版本。"
     fi
   fi

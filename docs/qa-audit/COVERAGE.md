@@ -18,3 +18,7 @@ Windows 安装回归由 `WindowsInstaller.test_single_verified_agent_start` 检�
 收件箱回归 `test_paused_member_is_sticky_admin_only_and_scoped` 核对权限、已读状态与目录隔离。原有通知顺序和异常断言保留。
 
 `test_policy.workflow` 检查指标和工具组在执行前都安装配套 Agent。DATA-018、020、022 保留原始输入与全部期望值。
+
+`test_optional_installer_flags_under_nounset` 在系统 Bash 核对空参数与含空格的依赖锁路径。macOS 3.12 安装对照平台锁。
+
+`agent_ui.py` 的旧会话回归要求不请求已失效的 Cursor 配置接口，原模型偏好和刷新行为仍须满足原有断言。
