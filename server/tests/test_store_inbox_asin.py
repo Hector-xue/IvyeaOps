@@ -140,6 +140,8 @@ def test_no_cache_means_real_error(monkeypatch):
 
 @pytest.fixture
 def inbox_dir(tmp_path, monkeypatch):
+    # Isolate source databases as well as the per-user read markers.
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(inbox, "_state_path", lambda: tmp_path / "inbox_state.json")
     return tmp_path
 
@@ -189,6 +191,28 @@ def test_sticky_items_cannot_be_read_away(inbox_dir, monkeypatch):
     assert res["unread"] == 2
     # 未读在前，同为未读时 crit 在 warn 前
     assert [x["id"] for x in res["items"]] == ["x:3", "x:1", "x:2"]
+
+
+def test_paused_member_is_sticky_admin_only_and_scoped(inbox_dir, tmp_path, monkeypatch):
+    import time
+
+    from app.services.data_gateway import member, routing
+
+    source = routing.LX
+    member.connect_browser(source, "qa-fixture", actor="qa", cap=None, on_demand=False, previous="")
+    grant = member.permission(source)
+    claim = member._reserve(source, grant, time.time())
+    assert member._end(source, grant, claim, "qa-pause", revoke=False, pause=True)
+    (row,) = member.inbox_items()
+    assert row["sticky"] and row["body"] == "qa-pause"
+    inbox.mark_read([row["id"]])
+    assert not any(r["id"] == row["id"] for r in inbox.collect("user", False)["items"])
+    (notice,) = [r for r in inbox.collect("admin", True)["items"] if r["id"] == row["id"]]
+    assert not notice["read"]
+    with monkeypatch.context() as other:
+        other.setattr(settings, "data_dir", tmp_path / "other")
+        assert member.inbox_items() == []
+    assert member.inbox_items() == [row]
 
 
 def test_read_ids_are_capped(inbox_dir):

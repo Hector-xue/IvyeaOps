@@ -328,6 +328,31 @@ class ContainerInputs(unittest.TestCase):
 
 
 class WindowsInstaller(unittest.TestCase):
+    def test_windows_password_pipe_encodings(self):
+        import base64
+        import bcrypt
+        import re
+
+        source = (SCRIPTS / "install.ps1").read_text(encoding="utf-8-sig")
+        code = re.search(r'(?m)^\s*\$PwHash = \$PwBytes \| & \$VenvPy -c "([^"]+)"', source)
+        self.assertIsNotNone(code)
+        sample = "临时 password 🟢".encode()
+        for prefix in (b"", b"\xef\xbb\xbf"):
+            with self.subTest(bom=bool(prefix)):
+                result = subprocess.run(
+                    [sys.executable, "-IB", "-c", code.group(1)],
+                    input=prefix + base64.b64encode(sample) + b"\r\n",
+                    capture_output=True, check=True, timeout=15,
+                )
+                self.assertTrue(bcrypt.checkpw(sample, result.stdout.strip()))
+                self.assertNotIn(sample, result.stdout)
+        bad = subprocess.run(
+            [sys.executable, "-IB", "-c", code.group(1)],
+            input=b"!!!not-a-password!!!", capture_output=True, timeout=15,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertFalse(bad.stdout)
+
     def test_single_verified_agent_start(self):
         source = (SCRIPTS / "install.ps1").read_text(encoding="utf-8-sig")
         self.assertEqual(source.count("$go = Read-Host"), 1)

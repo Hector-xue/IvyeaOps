@@ -33,6 +33,12 @@ def workflow():
         return yaml.load((folder / (name + ".yml")).read_text(), Loader=yaml.BaseLoader)["jobs"]
 
     ci = jobs("ci")
+    steps = ci["audit"]["steps"]
+    install = [s for s in steps if "pip install ../ivyea-agent" in s.get("run", "")]
+    require(len(install) == 1 and install[0].get("if") == "matrix.suite == 'tools' || matrix.suite == 'metrics'",
+            "metric and tool suites must install the paired Agent")
+    require(steps.index(install[0]) < next(i for i, s in enumerate(steps) if "checks/run.sh " in s.get("run", "")),
+            "paired Agent must be installed before running suites")
     target = ci["required"]
     require(set(target["needs"]) == set(ci) - {"required"}, "CI dependency omitted")
     release = jobs("release")

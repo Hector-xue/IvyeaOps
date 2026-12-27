@@ -221,15 +221,16 @@ if (Test-Path $EnvFile) {
     Write-Host ""
     Write-Host "  设置网页管理员密码（直接回车 = 自动随机生成并显示）。"
     $SecurePw = Read-Host "  管理员密码" -AsSecureString
-    $Pw = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto(
-        [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePw))
+    $Bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($SecurePw)
+    try { $Pw = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($Bstr) }
+    finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($Bstr) }
     $Generated = $false
     if ([string]::IsNullOrWhiteSpace($Pw)) {
         $Pw = & $VenvPy -c "import secrets; print(secrets.token_urlsafe(9))"
         $Generated = $true
     }
     $PwBytes = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($Pw))
-    $PwHash = $PwBytes | & $VenvPy -c "import base64,bcrypt,sys; print(bcrypt.hashpw(base64.b64decode(sys.stdin.read()), bcrypt.gensalt()).decode())"
+    $PwHash = $PwBytes | & $VenvPy -c "import base64,bcrypt,sys; print(bcrypt.hashpw(base64.b64decode(sys.stdin.buffer.read().decode('utf-8-sig').strip(), validate=True), bcrypt.gensalt()).decode())"
     if ($LASTEXITCODE -ne 0 -or !$PwHash) { Write-Fail "Password setup failed" }
 
     @"

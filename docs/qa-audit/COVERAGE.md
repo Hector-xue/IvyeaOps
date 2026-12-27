@@ -12,3 +12,9 @@
 历史库的跨身份演练仅适用于受控 Linux 专机。checks/cold_upgrade.py 要求隔离运行目录、临时盘、独立合成数据、真实旧版归档与完整可见的进程表。禁止直接在工作站和生产目录执行。
 
 Windows 安装回归由 `WindowsInstaller.test_single_verified_agent_start` 检查版本、依赖和启动顺序，Windows 原生解析与安装另验。
+
+`WindowsInstaller.test_windows_password_pipe_encodings` 在实际 Python 子进程中校验两种管道编码、非 ASCII 密码与非法输入。
+
+收件箱回归 `test_paused_member_is_sticky_admin_only_and_scoped` 核对权限、已读状态与目录隔离。原有通知顺序和异常断言保留。
+
+`test_policy.workflow` 检查指标和工具组在执行前都安装配套 Agent。DATA-018、020、022 保留原始输入与全部期望值。
