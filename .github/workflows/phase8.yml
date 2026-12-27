@@ -1,37 +1,73 @@
-name: Phase 8 paired UI focus and scroll regressions
+name: Phase 8 settlement regression and paired backend matrix
 permissions:
   contents: read
 on:
   push:
     branches: [qa/phase8-diagnostics-20261227]
 env:
-  OPS_SHA: 75409242d4511111d0a483ff8e171c528c4c5781
+  OPS_SHA: 83fe2342c52341a852650e95fd48b55ff24189c0
   PYTHONUTF8: '1'
   IVYEA_AGENT_REF: 3aaded49cbd2efc2af190f008534452e3a70f2c7
   IVYEA_AGENT_AUTO_START: '0'
   IVYEA_CN: '0'
 jobs:
-  settings-and-focus:
+  lint:
+    name: ruff (后端 lint 门禁)
     runs-on: ubuntu-latest
-    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.OPS_SHA }}
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+
+
+      - uses: astral-sh/ruff-action@v3
         with:
-          node-version: '22'
+          args: check
+          src: server docs/qa-audit/checks
+
+  server:
+    name: server tests (${{ matrix.os }} · py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+
+
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.9", "3.12"]
+        exclude:
+
+
+          - os: macos-latest
+            python: "3.9"
+
+
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-22.04
+            python: "3.9"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - name: CJK fonts for browser rendering
-        run: sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 update -qq && sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 install -y fonts-noto-cjk fonts-noto-cjk-extra
-      - name: Install test dependencies
+          python-version: ${{ matrix.python }}
+      - name: Install deps
         run: |
-          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
-          npm ci --prefix client --no-audit
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout trio
+      - name: Fetch exact cross-repo fixtures
+        shell: bash
+        run: |
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
       - name: Install and verify the exact Agent
         shell: bash
         run: |
@@ -48,61 +84,357 @@ jobs:
           assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
           print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
           PY
-      - name: Verify keyboard handler registration and original focus actions
-        shell: bash
-        run: |
-          test "$(git rev-parse HEAD)" = "$OPS_SHA"
-          git diff --exit-code cad026b72802e23f45c5188c8ff82a722745b6c7 HEAD -- client/src server scripts skills .github
-          git diff --name-only cad026b72802e23f45c5188c8ff82a722745b6c7 HEAD
-          cd client
-          node_modules/.bin/vite build --config vite.harness.config.ts --outDir "$RUNNER_TEMP/bundle"
-          cd ../docs/qa-audit/ui
-          python -B - "$RUNNER_TEMP/bundle" <<'PY'
-          import sys, traceback
-          from pathlib import Path
-          from session import browser, open_page, goto
-          from journeys import keyboard
-          bundle = Path(sys.argv[1])
-          failed = 0
-          with browser(bundle) as (engine, origin):
-              for width,height in [(390,844),(1440,900)]*3:
-                  page=open_page(engine,origin,width,height)
-                  page.add_init_script("""window.keyStats=[];
-                      window.addEventListener('keydown', e=>{
-                        if ((e.ctrlKey||e.metaKey)&&e.key==='k') {
-                          const stat={target:e.target.tagName, body:document.body.innerText.length>6};
-                          window.keyStats.push(stat);
-                          setTimeout(()=>stat.prevented=e.defaultPrevented,0);
-                        }
-                      },true)""")
-                  errors=[]
-                  page.on('pageerror',lambda exc: errors.append(exc.name))
-                  try:
-                      goto(page,origin,'/market')
-                      keyboard(page,width==390,bundle)
-                      assert not errors
-                      assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
-                      print('PASS',width,page.evaluate('keyStats'))
-                  except Exception as exc:
-                      failed+=1
-                      print('FAIL',width,type(exc).__name__,page.evaluate('keyStats'),[f.lineno for f in traceback.extract_tb(exc.__traceback__) if Path(f.filename).name in ("journeys.py","session.py","<stdin>")])
-                  finally:
-                      page.context.close()
-          assert failed==0
-          PY
-      - name: Verify stock settings commands and identify failing assertion locations
+
+
+
+      - name: Test
+        working-directory: server
+        run: python -m pytest tests -q --timeout=120 --timeout-method=thread --junitxml=../backend.xml > ../backend.log 2>&1
+        env:
+          PYTHONUTF8: "1"   # Windows 中文编码护栏
+      - name: Verify Windows installer junction protection
+        if: always() && runner.os == 'Windows'
+        run: python docs/qa-audit/checks/test_build_safety.py WindowsInstaller
+      - name: Platform case accounting
         if: always()
-        working-directory: client
         shell: bash
         run: |
-          export HARNESS_PORT=15289 IVYEA_HARNESS_BUNDLE="$RUNNER_TEMP/bundle" IVYEA_E2E_SKIP_BUILD=1 QA_BROWSER_OUT="$RUNNER_TEMP"
-          test -s "$IVYEA_HARNESS_BUNDLE/index.html"
-          failed=0
-          for i in 1 2 3; do
-            if node e2e/agent-settings.mjs >"$RUNNER_TEMP/settings.log" 2>&1; then echo "PASS $i"; else
-              failed=1
-              echo "FAIL $i"
-              grep -Eo 'agent-settings\.mjs:[0-9]+|[a-zA-Z]+Error|ERR_[A-Z_]+' "$RUNNER_TEMP/settings.log" | head -15 || true
-            fi
-          done
-          exit "$failed"
+          python - . <<'PY'
+          import json,sys,re,pathlib,xml.etree.ElementTree as et,collections
+          root = pathlib.Path(sys.argv[1])
+          for p in ("backend.xml","metrics.xml","all.xml","browser/harness.xml","downloads/junit.xml"):
+              path=root/p
+              if not path.exists():continue
+              tests=et.parse(path).findall(".//testcase")
+              print(p, len(tests), "outcomes")
+              for stem in ("test_settings_audit_recovery","test_session_grants","test_agents_ws_grants","test_member_recovery","test_store_inbox_asin","test_bi_legacy_access","test_desk_agent","test_history_protocol","test_data_generation"):
+                  group=[t for t in tests if t.get("classname","").split(".")[-1]==stem]
+                  if group:print(stem,len(group),sum(all(t.find(s) is None for s in ("skipped","failure","error")) for t in group))
+              for t in tests:
+                  for state in ("failure","error","skipped"):
+                      node=t.find(state)
+                      if node is None:continue
+                      lines=(node.text or '')+'\n'+node.get("message","")
+                      print("case",state,re.sub(r'[^a-zA-Z0-9_.]','',t.get("name","").split("[")[0])[:100], re.findall(r'[\w.-]+\.py:\d+',lines)[-5:],re.findall(r'[\w.]+Error\b|WinError \d+|Errno \d+|[A-Za-z]+:[A-Za-z-]+:|Timeout\b|Missing \w+',lines)[:5])
+          for p in ("coverage-change.json","history-upgrade.json","downloads/results.json","journey.json"):
+              path=root/p
+              if path.is_file():
+                  data=json.loads(path.read_text())
+                  if p=="coverage-change.json": print("coverage",{k:len(v) for k,v in data.items()},data.get("lost_responses",[])[:10])
+                  elif type(data)==list: print(p,collections.Counter(r.get("status") for r in data))
+                  else:print(p,data.get("status"))
+          for p in ("log.txt","console.log","backend.log"):
+              if not (root/p).is_file():continue
+              raw=(root/p).read_text(errors="replace")
+              print(p, "exceptions",re.findall(r'^[\w.]+(?:Error|Exception):',raw,re.M)[:22],"locations",re.findall(r'File "(?:.*/)?([\w.-]+\.py)", line (\d+)',raw)[-24:])
+              print("browser milestones",re.findall(r'^PASS (?:stock harness|packaged setup).*',raw,re.M)[:3])
+          PY
+      - name: Check executed cases
+        if: always()
+        run: python docs/qa-audit/checks/gate.py junit backend.xml --platform
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py backend . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  app-tests:
+    name: server tests · app/tests (ubuntu · py3.12)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout
+      - name: Install and verify the exact Agent
+        shell: bash
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - name: Test
+        working-directory: server
+        env:
+          PYTHONUTF8: "1"
+          QA_TRACE: ${{ github.workspace }}/app.ndjson
+          PYTHONPATH: ${{ github.workspace }}/docs/qa-audit/checks
+        run: python -m pytest app/tests -p trace_qa -q --timeout=180 --timeout-method=thread --junitxml=../app.xml > ../app.log 2>&1
+      - name: Check executed cases
+        if: always()
+        run: python docs/qa-audit/checks/gate.py junit app.xml
+      - name: Export only normalized test outcomes
+        if: always()
+        run: python docs/qa-audit/checks/public_evidence.py app . public-report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-${{ github.run_attempt }}
+          path: public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  #
+
+  client:
+    name: Frontend build and static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+
+
+      - name: Install
+        working-directory: client
+        run: npm ci
+      - name: Typecheck
+        working-directory: client
+        run: npm run typecheck
+      - name: 门禁：不许直接读后端 detail
+        working-directory: client
+
+
+        run: node scripts/check-errtext.mjs
+      - name: 门禁：不许按智能体名字分叉 + 任务台组装根体量
+        working-directory: client
+
+        run: node scripts/check-agent-neutral.mjs
+      - name: Build
+        working-directory: client
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-client
+          overwrite: true
+          path: client/dist
+          retention-days: 2
+          if-no-files-found: error
+
+  audit:
+    name: QA / ${{ matrix.suite }}
+    needs: client
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [metrics, tools]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: qa-client
+          path: client/dist
+      - name: Install local audio and compression fixtures
+        if: matrix.suite == 'tools'
+        run: sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 update -qq && sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 install -y ffmpeg zstd
+      - name: CJK fonts for browser rendering
+        if: matrix.suite == 'browser' || matrix.suite == 'metrics'
+        run: sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 update -qq && sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=30 install -y fonts-noto-cjk fonts-noto-cjk-extra
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt
+          npm ci --prefix client --no-audit
+      - name: Check out Agent fixtures
+        if: matrix.suite == 'tools'
+        run: |
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+          python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
+      - name: Install and verify the exact Agent
+        if: matrix.suite == 'tools' || matrix.suite == 'metrics' || matrix.suite == 'browser' || matrix.suite == 'contracts'
+        shell: bash
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - name: Confirm browser availability
+        if: matrix.suite != 'dependencies'
+        run: google-chrome --version
+      - name: Verify both history stores with isolated databases
+        if: matrix.suite == 'contracts' && (success() || failure())
+        run: |
+          python -IB docs/qa-audit/history_probe.py --ref HEAD --out "$RUNNER_TEMP/history.json" > "$RUNNER_TEMP/history.log" 2>&1
+      - name: Run isolated checks
+        if: success() || failure()
+        env:
+          BASE_SHA: 345be12e2f85661987f91dad1876d2e3b3e056a7
+          DEEP_QA: 'true'
+        run: |
+          bash docs/qa-audit/checks/run.sh ${{ matrix.suite }} "$RUNNER_TEMP/qa" > "$RUNNER_TEMP/qa-private.log" 2>&1
+      - name: Export only measured statuses and offline captures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/qa"
+          if test -f "$RUNNER_TEMP/history.json"; then mv "$RUNNER_TEMP/history.json" "$RUNNER_TEMP/qa/"; fi
+          if test -f "$RUNNER_TEMP/qa-private.log"; then mv "$RUNNER_TEMP/qa-private.log" "$RUNNER_TEMP/qa/console.log"; fi
+          python docs/qa-audit/checks/public_evidence.py ${{ matrix.suite }} "$RUNNER_TEMP/qa" "$RUNNER_TEMP/public-report"
+          python - "$RUNNER_TEMP/qa" <<'PY'
+          import json,sys,re,pathlib,xml.etree.ElementTree as et,collections
+          root = pathlib.Path(sys.argv[1])
+          for p in ("backend.xml","metrics.xml","all.xml","browser/harness.xml","downloads/junit.xml"):
+              path=root/p
+              if not path.exists():continue
+              tests=et.parse(path).findall(".//testcase")
+              print(p, len(tests), "outcomes")
+              for stem in ("test_settings_audit_recovery","test_session_grants","test_agents_ws_grants","test_member_recovery","test_store_inbox_asin","test_bi_legacy_access","test_desk_agent","test_history_protocol","test_data_generation"):
+                  group=[t for t in tests if t.get("classname","").split(".")[-1]==stem]
+                  if group:print(stem,len(group),sum(all(t.find(s) is None for s in ("skipped","failure","error")) for t in group))
+              for t in tests:
+                  for state in ("failure","error","skipped"):
+                      node=t.find(state)
+                      if node is None:continue
+                      lines=(node.text or '')+'\n'+node.get("message","")
+                      print("case",state,re.sub(r'[^a-zA-Z0-9_.]','',t.get("name","").split("[")[0])[:100], re.findall(r'[\w.-]+\.py:\d+',lines)[-5:],re.findall(r'[\w.]+Error\b|WinError \d+|Errno \d+|[A-Za-z]+:[A-Za-z-]+:|Timeout\b|Missing \w+',lines)[:5])
+          for p in ("coverage-change.json","history-upgrade.json","downloads/results.json","journey.json"):
+              path=root/p
+              if path.is_file():
+                  data=json.loads(path.read_text())
+                  if p=="coverage-change.json": print("coverage",{k:len(v) for k,v in data.items()},data.get("lost_responses",[])[:10])
+                  elif type(data)==list: print(p,collections.Counter(r.get("status") for r in data))
+                  else:print(p,data.get("status"))
+          for p in ("log.txt","console.log","backend.log"):
+              if not (root/p).is_file():continue
+              raw=(root/p).read_text(errors="replace")
+              print(p, "exceptions",re.findall(r'^[\w.]+(?:Error|Exception):',raw,re.M)[:22],"locations",re.findall(r'File "(?:.*/)?([\w.-]+\.py)", line (\d+)',raw)[-24:])
+              print("browser milestones",re.findall(r'^PASS (?:stock harness|packaged setup).*',raw,re.M)[:3])
+          PY
+          python - "$RUNNER_TEMP/qa" <<'PY'
+          import json, sys, pathlib, re
+          root = pathlib.Path(sys.argv[1])
+          for f in ('linux','windows','macos','pip'):
+              path = root / (f+'.json')
+              if path.is_file() and path.stat().st_size:
+                  data = json.loads(path.read_text())
+                  deps = data['dependencies']
+                  print(f,len(deps),[(d['name'],d.get('version'),v['id']) for d in deps for v in d.get('vulns',[])])
+          for f in ('diff.txt','log.txt','console.log'):
+              if (root/f).is_file():
+                  lines=(root/f).read_text(errors="replace").splitlines()
+                  print(f, [m.group(0) for s in lines if (m:=re.match(r'^(?:FAILED [a-zA-Z0-9_./]+\.py::[\w:]+|ValueError: (?:incomplete|missing|\w+ changed\. Review)|\w+Error: No module named |[0-9]+ (?:passed|failed)|\w+Error: (?:tool test failure|missing audit event))',s))][:35])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-${{ matrix.suite }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/public-report
+          retention-days: 7
+          if-no-files-found: error
+
+  regression:
+    name: Single-row settlement red and green
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r server/requirements.txt
+          pip install pytest pytest-asyncio anyio pytest-timeout trio
+      - name: Fetch exact cross-repo fixtures
+        shell: bash
+        run: |
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+      - name: Install and verify the exact Agent
+        shell: bash
+        run: |
+          python -m pip install "git+https://github.com/Hector-xue/ivyea-agent.git@3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          python -m pip check
+          python -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "3aaded49cbd2efc2af190f008534452e3a70f2c7"
+          assert pkg.version == ivyea_agent.__version__
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+
+
+
+      - uses: actions/checkout@v4
+        with:
+          ref: 75409242d4511111d0a483ff8e171c528c4c5781
+          path: before
+          persist-credentials: false
+      - name: Exercise the same three cases before and after
+        shell: bash
+        run: |
+          cp server/tests/test_store_amounts.py before/server/tests/
+          python - <<'PY'
+          import subprocess, sys, xml.etree.ElementTree as et, pathlib
+          root = pathlib.Path.cwd()
+          for stage, directory in (("before",root / "before" / "server"), ("after",root / "server")):
+              report = root / (stage + ".xml")
+              res = subprocess.run([sys.executable, "-m", "pytest", "tests/test_store_amounts.py", "-q", "--tb=short", "-k", "single_unverified_settlement or single_verified_settlement", "--junitxml=" + str(report)], cwd=directory)
+              cases = list(et.parse(report).iter("testcase"))
+              assert len(cases) == 3 and all(c.find("error") is None and c.find("skipped") is None for c in cases)
+              failures = [c for c in cases if c.find("failure") is not None]
+              assert res.returncode == (1 if stage == "before" else 0)
+              assert len(failures) == (2 if stage == "before" else 0)
+              assert all("single_unverified_settlement" in c.get("name") and "assert " in c.find("failure").get("message","") for c in failures)
+              print(stage, "cases",len(cases),"failed",len(failures))
+          PY
