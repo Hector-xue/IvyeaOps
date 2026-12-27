@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { grantLabels } from "../../../api/dataSources";
 import { dataHealth, mediaBackup, backupKey, type Dataset, type Health } from "../../../api/dataHealth";
 import { biSync } from "../../../api/bi";
 import { saveRefresh, type WebRefresh } from "../../../api/dataSources";
@@ -76,7 +77,7 @@ export default function DataHealth() {
       <p className="cmx-sub">{time(data.as_of)} 核对本机快照 · 当前偏好为{sources[data.preferred]}。两套店铺分别统计，切换来源不会合并数据。</p>
       {data.channels.map((c,i)=><div className="gw-hline" key={i}>
         <strong>{c.name} {c.account&&"· "+c.account}</strong>
-        <span>{c.ready==null?"待验证":c.ready?c.account?"已授权":"已连接":"未连接"} · {time(c.at)}</span>
+        <span>{c.grant_state?grantLabels[c.grant_state]:c.ready==null?"待验证":c.ready?c.account?"已授权":"已连接":"未连接"} · {time(c.at)}</span>
         {c.reason&&<small>{c.reason}</small>}
       </div>)}
     </div>

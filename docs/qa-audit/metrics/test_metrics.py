@@ -542,10 +542,26 @@ def test_campaigns(rev, http, observe):
         {"广告活动": "甲", "花费": 8.25, "销售额": 25.10, "展示量": 800, "点击量": 13, "订单": 1},
         {"广告活动": "乙", "花费": 11.75, "销售额": 74.90, "展示量": 200, "点击量": 12, "订单": 4},
     ]
+    # 站点不足以确定记账币种。保留原始缺币种样本，独立检查计数和不可汇总的金额。
     shop_reports.save(rev, "campaign", [{"店铺": "模拟甲", "站点": "US", **r} for r in data])
+    unknown = local(http, rev, "ads")
+    u = unknown["totals"]
+    assert unknown["campaign_count"] == 2 and unknown["quality"] == "partial"
+    assert unknown["missing_fields"]["currency"] == 2 and not unknown["by_currency"]
+    assert all(u[k] is None for k in ("spend", "sales", "acos", "roas", "cpc"))
+    assert (u["orders"], u["clicks"], u["impressions"], u["ctr"], u["cvr"]) == (5, 25, 1000, 0.025, 0.2)
+
+    shop_reports.save(rev, "campaign", [{"店铺": "模拟甲", "站点": "US", "币种": "USD", **r} for r in data])
     board = local(http, rev, "ads")
     t = board["totals"]
-    observe(t)
+    observe({"missing_currency": u, "USD": t})
+    assert board["quality"] == "complete" and board["by_currency"] == {"USD": t}
+    cost, sales, orders, clicks, views = (
+        sum(Decimal(str(row[k])) for row in data) for k in ("花费", "销售额", "订单", "点击量", "展示量")
+    )
+    assert tuple(Decimal(str(t[k])) for k in ("acos", "roas", "cpc", "ctr", "cvr")) == (
+        cost / sales, sales / cost, cost / clicks, clicks / views, orders / clicks
+    )
     assert board["campaign_count"] == 2
     assert (t["spend"], t["sales"], t["orders"], t["clicks"], t["impressions"]) == (20, 100, 5, 25, 1000)
     assert (t["acos"], t["roas"], t["cpc"], t["ctr"], t["cvr"]) == (0.2, 5, 0.8, 0.025, 0.2)

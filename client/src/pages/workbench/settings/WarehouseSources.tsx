@@ -3,7 +3,7 @@ import FieldSelect from "../../../components/ds/FieldSelect";
 import { useConfirm } from "../../../components/ConfirmDialog";
 import { Suspense, useCallback, useState } from "react";
 import { ArrowRight, CheckCircle } from "lucide-react";
-import { oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, type MemberSource, type MemberState,
+import { grantLabels, oauthLogout, SOURCE_PRESETS, setupBridge, setupMember, type MemberSource, type MemberState,
   type ShopBridge, type GatewayCatalog } from "../../../api/dataSources";
 import { errText } from "../../../lib/errText";
 import { lazyRetry } from "../../../lib/lazyRetry";
@@ -114,7 +114,8 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
     .sort((a,b)=>Number(b.source===initial)-Number(a.source===initial));
   async function revoke(row:MemberSource,oauth=false){
     const name=oauth?"Helium 10 官方授权":row.label;
-    if(!await confirm({title:"断开"+name+"？",message:"工作台将无法再用这条连接查询或查看对应的旧记录。",
+    if(!await confirm({title:"断开"+name+"？",message:oauth?"工作台将无法再用这条连接查询或查看对应的旧记录。":
+      "工作台将停用网页查询、清除本机保存的这条网页授权并隐藏相关记录。配对电脑和网站上的登录不会退出。",
       confirmText:"断开连接",danger:true}))return;
     setBusy(true);setError("");
     try{
@@ -127,35 +128,40 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
   return <>
     <section className="cmx-box gw-accounts">
       <div><h3>{compact?"连接账号查新数据":"我的账号"}</h3>
-        <p className="cmx-sub">{compact?"选一家登录，确认授权后就能用。":"登录并授权后，点「去查询」选用这个账号。"}</p></div>
+        <p className="cmx-sub">{compact?"选择网站登录，授权后按需查询。":"这里只显示本机授权。查询新数据时才会验证网站会话，读取缓存不会验证。"}</p></div>
       {channels.map(row=>{
         const [name,logo,desc]=accounts[row.source];
         const h10=row.source==="web:helium10";
-        const connected=row.enabled || (h10 && official);
-        const current=row.enabled?row.source:"helium10";
+        const web=row.enabled && row.grant_state!=="missing";
+        const retained=row.enabled || row.grant_state==="paused";
+        const hasOfficial=h10 && official;
+        const label=row.grant_state ? grantLabels[row.grant_state] :
+          row.enabled?"本机授权已开启 · 会话待验证":"网页未授权";
         return <div className="gw-account" key={row.source} data-account={row.source}>
           <div className="gw-account-row">
             <span className="gw-symbol"><img src={"/icons/"+logo} alt="" width="26" height="26"/></span>
-            <div className="gw-account-name"><h4>{name}{connected && <span className="gw-connected"><CheckCircle size={13}/>已连接</span>}</h4>
+            <div className="gw-account-name"><h4>{name}</h4>
+              <span className="gw-grant-state">{label}</span>
+              {hasOfficial && <span className="gw-grant-state">官方接口已配置 · 待验证</span>}
               <p className="cmx-sub">{desc}</p></div>
-            {connected ? <button className="dsx-btn sm gw-use" type="button" onClick={()=>void onSave(current,true)}>去查询<ArrowRight size={14}/></button> :
+            {web || hasOfficial ? <button className="dsx-btn sm gw-use" type="button" onClick={()=>void onSave(web?row.source:"helium10",true)}>去查询<ArrowRight size={14}/></button> :
               h10 ? <HeliumLogin onSave={onSave}/> :
-              <button className="dsx-btn sm gw-signin" type="button" onClick={()=>setLogin(row)}>{row.reason?"重新登录":"登录"}</button>}
+              <button className="dsx-btn sm gw-signin" type="button" onClick={()=>setLogin(row)}>{retained || row.reason?"重新登录":"登录"}</button>}
           </div>
-          {connected && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">
+          {web && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">
             在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
-          {row.reason && !connected && <small className="cmx-warn">{row.reason}</small>}
-          {!compact && (connected || h10 || state.nodes.some(n=>n.types.includes(row.task_type) &&
-            n.member_scopes?.some(s=>s.startsWith(row.source.split(":")[1]+":")))) && <details className="gw-manage"><summary>{connected?"管理账号":h10?"使用网页会员":"其他登录方式"}</summary>
-            {h10 && connected && <div className="cmx-row"><b>官方授权</b>
+          {row.reason && <small className="cmx-warn">{row.reason}</small>}
+          {!compact && (retained || h10 || state.nodes.some(n=>n.types.includes(row.task_type) &&
+            n.member_scopes?.some(s=>s.startsWith(row.source.split(":")[1]+":")))) && <details className="gw-manage"><summary>{retained || hasOfficial?"管理账号":h10?"使用网页会员":"其他登录方式"}</summary>
+            {h10 && (retained || hasOfficial) && <div className="cmx-row"><b>官方授权</b>
               {official?<><button className="gw-text" onClick={()=>void onSave("helium10",true)}>使用官方接口</button>
                 <button className="gw-text" disabled={busy} onClick={()=>void revoke(row,true)}>断开官方授权</button></>:<HeliumLogin onSave={onSave}/>}</div>}
             {row.enabled && <p className="cmx-sub">{row.builtin?"工作台浏览器":"已配对电脑"} · 今日已发起 {row.today} 次 · 本月成功 {row.monthly} 次，复用 {row.reused} 次</p>}
             {row.enabled && row.source!=="web:lingxing" && <p className="cmx-sub">{row.source==="web:sellersprite" && row.builtin?
-              "看板、选品和报告可以直接取数。每日刷新在看板中设置。":row.on_demand?"看板和报告可手动补查单条":"看板和报告仅读取已保存的数据"}</p>}
+              "看板、选品和报告可按授权尝试取数。每日刷新在看板中设置。":row.on_demand?"看板和报告可手动补查单条":"看板和报告仅读取已保存的数据"}</p>}
             <div className="cmx-row">
-              {(row.enabled||h10)&&<button className="gw-text gw-alt-login" onClick={()=>setLogin(row)}>{row.enabled?"重新登录并授权":"网页登录"}</button>}
-              {row.enabled && <button className="gw-text gw-disable" disabled={busy} onClick={()=>void revoke(row)}>断开网页连接</button>}
+              {(retained||h10)&&<button className="gw-text gw-alt-login" onClick={()=>setLogin(row)}>{row.enabled?"重新登录并授权":"网页登录"}</button>}
+              {retained && <button className="gw-text gw-disable" disabled={busy} onClick={()=>void revoke(row)}>断开网页连接</button>}
             </div>
             <Paired row={row} nodes={state.nodes} onSave={onSave}/>
           </details>}
@@ -168,11 +174,11 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
       <section className="cmx-box gw-more">
         <h3>其他数据来源</h3>
         {config.sources.filter(c=>c.id!=="helium10" && !c.id.startsWith("custom:") && c.id!=="rest:lingxing").map(s=>
-          <div className="cmx-row" key={s.id}><CheckCircle size={16}/><b>{s.name}</b><small>接口已连接</small>
+          <div className="cmx-row" key={s.id}><CheckCircle size={16}/><b>{s.name}</b><small>接口已配置</small>
             <button className="gw-text cmx-refresh" onClick={()=>void onSave(s.id,true)}>去查询</button></div>)}
         <div className="cmx-row">
           <button className="dsx-btn sm gw-bridge-tab" aria-expanded={extra==="rest:lingxing"} onClick={()=>setExtra(extra==="rest:lingxing"?"":"rest:lingxing")}>
-            领星自建 API{state.bridge.enabled?" · 已连接":""}</button>
+            领星自建 API{state.bridge.enabled?" · 已登记":""}</button>
           <button className="dsx-btn sm" aria-expanded={extra==="custom"} onClick={()=>setExtra(extra==="custom"?"":"custom")}>其他市场接口</button>
         </div>
       </section>

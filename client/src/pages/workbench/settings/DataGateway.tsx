@@ -43,7 +43,10 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
       if (id!==serial.current) return;
       setConfig(cat);setState(details);setLoadError("");
     } catch(e) {
-      if (id===serial.current) setLoadError(errText(e,"读取数据仓状态失败，请稍后刷新"));
+      if (id===serial.current) {
+        setState(undefined);setConfig(undefined);
+        setLoadError(errText(e,"读取数据仓状态失败，请稍后刷新"));
+      }
     }
   },[]);
   useEffect(()=>{void load();},[load]);

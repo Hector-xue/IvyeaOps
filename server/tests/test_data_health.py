@@ -43,6 +43,19 @@ def test_web_health_uses_only_current_grant(isolated, monkeypatch):
     assert result["datasets"]["web"]["rows"] == 1
     assert result["datasets"]["web"]["stores"][0]["site"] == "US"
     assert result["preferred"] == "web"
+    item = next(c for c in result["channels"] if c["name"] == member.ALL[routing.LX])
+    assert item["grant_state"] == "missing" and item["ready"] is False
+
+
+def test_saved_web_grant_is_not_a_supplier_health_check(isolated):
+    from app.services import data_health
+    from app.services.data_gateway import member
+    member.connect_browser(member.SPRITE, "synthetic-private-record", actor="admin", cap=None,
+                           on_demand=False, previous="")
+    channels = data_health.overview({"id": 101})["channels"]
+    item = next(c for c in channels if c["name"] == member.ALL[member.SPRITE])
+    assert item["grant_state"] == "saved" and item["ready"] is None
+    assert "synthetic-private-record" not in str(channels) and "enc:v1:" not in str(channels)
 
 
 def test_daily_reconciliation_detects_detail_loss(isolated, monkeypatch):

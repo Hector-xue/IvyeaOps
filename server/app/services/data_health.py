@@ -141,8 +141,11 @@ def overview(principal):
     datasets = {}
     for grant in grants:
         if grant["enabled"] or grant["rev"]:
-            channels.append({"name": grant["label"], "account": grant["rev"][:6],
-                             "ready": grant["enabled"], "reason": grant["reason"], "at": grant["changed"]})
+            # 本地授权和配对记录只代表登记情况，无法据此判断网站在线状态或会员权益。
+            local = grant["grant_state"]
+            channels.append({"name": grant["label"], "account": grant["rev"][:6], "grant_state": local,
+                             "ready": None if local in ("saved", "paired") else False,
+                             "reason": grant["reason"], "at": grant["changed"]})
     connection = lingxing_openapi.connection_state()
     api_ready = lingxing_service.is_master_enabled() and lingxing_openapi.is_configured()
     channels.append({"name": "领星 API", "ready": connection.get("ok") if api_ready else False,

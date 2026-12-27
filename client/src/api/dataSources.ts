@@ -197,7 +197,16 @@ export type StoredQuery = {
   fetched_at: string; fresh: boolean;
 };
 export type ShopBridge = {enabled:boolean; endpoint:string; has_token:boolean};
+export type GrantState = "saved" | "paired" | "paused" | "missing" | "disabled";
+export const grantLabels:Record<GrantState,string> = {
+  saved:"网页授权已保存 · 会话待验证",
+  paired:"电脑已登记 · 会话待验证",
+  paused:"网页授权已暂停",
+  missing:"网页授权缺失",
+  disabled:"网页未授权",
+};
 export type MemberSource = {
+  grant_state?: GrantState;
   source: string; label: string; task_type: string; enabled: boolean; node: string; cap?: number|null; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;
   on_demand: boolean; builtin?: boolean; rev?:string;

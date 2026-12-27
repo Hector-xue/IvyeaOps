@@ -33,6 +33,10 @@ def workflow():
         return yaml.load((folder / (name + ".yml")).read_text(), Loader=yaml.BaseLoader)["jobs"]
 
     ci = jobs("ci")
+    require(any("trio" in step.get("run", "").split() for step in ci["server"]["steps"]),
+            "platform tests require the Trio backend")
+    require("trio>=0.25" in Path("docs/qa-audit/checks/requirements.txt").read_text().splitlines(),
+            "strict Linux tests require the Trio backend")
     steps = ci["audit"]["steps"]
     install = [s for s in steps if "pip install ../ivyea-agent" in s.get("run", "")]
     require(len(install) == 1 and install[0].get("if") == "matrix.suite == 'tools' || matrix.suite == 'metrics'",

@@ -161,8 +161,12 @@ def test_denied_snapshot_stays_hidden_across_clients_and_restart(erp):
     assert read() == []
     # A separate interpreter has no access to this process's connection or sync globals.
     script = """
-import dotenv, sys
+import asyncio, atexit, dotenv, sys
 dotenv.load_dotenv = lambda *args, **kwargs: False
+# Pre-create only the event loop. Keep every application import under the network prohibition.
+loop = asyncio.new_event_loop()
+asyncio.set_event_loop(loop)
+atexit.register(loop.close)
 def local(event, args):
     if event == 'socket.connect':
         raise RuntimeError('external connection disabled')

@@ -1133,7 +1133,9 @@ def test_warehouse_existing_account_and_cache_miss(page):
     page.wait("document.querySelector('.gw-result .gw-metric dd')?.innerText==='1234'")
     assert page.js("!window.__gateway.cache_only && window.__gatewayCalls.length===2 && window.__gateway.source==='sorftime'")
     page.click(".gw-tab-connect")
-    page.wait("document.querySelector('.gw-connected')")
+    page.wait("document.querySelector('.gw-grant-state')")
+    official = page.js("""document.querySelector('[data-account="web:helium10"]').innerText""")
+    assert "官方接口已配置" in official and "网页未授权" in official and "已连接" not in official
     assert page.js("!document.querySelector('.gw-node,.gw-grant,.gw-downloads')")
     assert not page.errors, page.errors
 
@@ -1358,7 +1360,7 @@ def test_website_login_approve_resumes_same_window(page, width):
     assert page.js("!window.__shopReads && document.querySelector('.gw-login').innerText.includes('不设每日次数上限')")
     assert page.js("window.__logins.filter(a=>a==='approve').length===1")
     page.click(".gw-approve")
-    page.wait("document.body.innerText.includes('已连接') && document.body.innerText.includes('广告销售额')")
+    page.wait("document.body.innerText.includes('本机授权已开启 · 网站会话待验证') && document.body.innerText.includes('广告销售额') && !document.body.innerText.includes('领星 · 已连接')")
     assert page.js("!window.__shopReads && window.__logins.filter(a=>a==='start').length===1")
     assert page.js("window.__refreshCommands.some(c=>c.scope==='campaign_7d' && c.action==='ensure')")
     assert page.js("window.__logins.filter(a=>a==='approve').length===2 && !window.__logins.includes('cancel')")
@@ -1623,3 +1625,20 @@ def test_store_preference_beats_another_device_and_failed_lookup(page):
     page.goto("/bi",390,"&gw=shop&source=api")
     page.wait("document.querySelector('.stp-source button:last-child.on')")
     assert page.js("sessionStorage.getItem('fixture-source')==='web'")
+
+
+@pytest.mark.parametrize("width", [320, 390, 768, 1440])
+def test_warehouse_grant_state_is_not_live_login(page, width):
+    page.goto("/warehouse", width, "&gw=grants")
+    page.click(".gw-tab-connect")
+    page.wait("document.querySelectorAll('.gw-account').length===3")
+    rows = page.js("[...document.querySelectorAll('.gw-account')].map(e=>e.innerText)")
+    assert all("已连接" not in row for row in rows), rows
+    assert "网页授权已保存" in rows[0] and "会话待验证" in rows[0]
+    assert "官方接口已配置" in rows[1] and "网页授权已暂停" in rows[1] and "人工验证" in rows[1]
+    assert "网页授权缺失" in rows[2]
+    page.capture("grant-status-" + str(width), ".gw-accounts")
+    page.click('[data-account="web:helium10"] .gw-manage summary')
+    assert page.js("""!!document.querySelector('[data-account="web:helium10"] .gw-disable')""")
+    assert page.js("!window.__logins && !window.__gatewayCalls")
+    assert not page.errors, page.errors

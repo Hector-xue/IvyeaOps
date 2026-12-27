@@ -39,6 +39,12 @@ const mode=new URLSearchParams(location.search).get("gw");
 const promoFixture=new URLSearchParams(location.search).get("promoFixture");
 const revision="0123456789abcdef";
 const plans=new Map<string,any>();
+if(mode==="grants"){
+  catalog.sources.push({id:"helium10",name:"Helium 10 MCP",capabilities:["monthly_sales"]});
+  Object.assign(channels[0],{enabled:true,builtin:true,grant_state:"saved",monthly:19});
+  Object.assign(channels[1],{builtin:true,node:"workbench-browser",grant_state:"paused",reason:"请完成人工验证"});
+  Object.assign(channels[2],{enabled:true,builtin:true,grant_state:"missing"});
+}
 if(mode==="direct")Object.assign(channels[0],{enabled:true,builtin:true,node:"workbench-browser",rev:revision});
 const products:ShopProduct[]=[
   {shop:"青屿生活",site:"US",asin:"B0DEMO0001",msku:"BAG-SAND-M",fba_available:0,units_30d:76,price:29.99},
@@ -300,14 +306,14 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     w.__logins=[...(w.__logins||[]),body.action];
     if(w.__screenStub)return w.__screenStub(body);
     if(body.action==="approve" && body.approved){
-      Object.assign(channel,{enabled:true,builtin:true,node:"workbench-browser",on_demand:body.on_demand,reason:""});
+      Object.assign(channel,{enabled:true,builtin:true,grant_state:"saved",node:"workbench-browser",on_demand:body.on_demand,reason:""});
     }
     return {revision,id:"sample",native:true,ready:body.action==="view",domain:"example.test"};
   }
   if (full.startsWith("/data-sources/members")) {
     const channel = channels.find(c=>decodeURIComponent(full).endsWith("/"+c.source));
     if (channel && (!body.enabled || body.approved)) {
-      Object.assign(channel,body,{reason:""});
+      Object.assign(channel,body,{reason:"",grant_state:body.enabled?"paired":"disabled"});
       catalog.recent=catalog.recent.filter(r=>r.source!==channel.source);
       if (channel.source==="web:lingxing")inventory=[];
       cache.clear();

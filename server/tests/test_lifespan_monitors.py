@@ -21,6 +21,9 @@ def offline(event,args):
     if event in ('subprocess.Popen','socket.connect','socket.getaddrinfo','os.system','os.posix_spawn'):
         raise PermissionError("offline")
 
+# Windows creates a loopback socket pair for the event loop itself.
+loop=asyncio.new_event_loop()
+asyncio.set_event_loop(loop)
 sys.addaudithook(offline)
 from app.main import app
 from app.services import ivyea_agent_service
@@ -41,7 +44,10 @@ async def test():
             assert fail and str(e)=="synthetic shutdown"
         assert all(t.done() and t not in state.bg for t in tasks)
 
-asyncio.run(test())
+try:
+    loop.run_until_complete(test())
+finally:
+    loop.close()
 """
     p = subprocess.run([sys.executable, "-IB", "-c", code, str(source)], cwd=tmp_path, env=env,
                        capture_output=True, text=True, timeout=55)

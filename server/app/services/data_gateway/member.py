@@ -56,6 +56,24 @@ def _get(c, source):
     return {**dict(row), "cap": None, "enabled": bool(row["enabled"]), "on_demand": bool(row["enabled"] and manual)}
 
 
+def _grant_state(c, cfg):
+    """仅报告当前授权的本地记录。历史任务和密文都不能证明网站仍允许取数。"""
+    if cfg["node"] != BUILTIN:
+        if not cfg["enabled"]:
+            return "disabled"
+        return "paired" if cfg["node"] and cfg["rev"] else "missing"
+    # 限定来源、归属和授权变更时间。同一账号重新授权可能仍沿用原 rev。
+    row = c.execute(
+        """SELECT substr(g.session,1,32) FROM browser_grants g
+           JOIN permissions p ON p.source=g.source AND p.rev=g.rev
+           WHERE p.source=? AND p.rev=? AND p.changed=? AND p.node=? AND p.enabled=?""",
+        (cfg["source"], cfg["rev"], cfg["changed"], BUILTIN, cfg["enabled"]),
+    ).fetchone()
+    if not cfg["enabled"]:
+        return "paused" if row else "disabled"
+    return "saved" if cfg["rev"] and row and credentials.is_encrypted(row[0]) else "missing"
+
+
 def _status(c, source):
     now = datetime.now(timezone.utc)
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -68,6 +86,7 @@ def _status(c, source):
     return {
         **cfg,
         "label": ALL[source],
+        "grant_state": _grant_state(c, cfg),
         "builtin": cfg["node"] == BUILTIN,
         "task_type": registered(source),
         "attempts": n,

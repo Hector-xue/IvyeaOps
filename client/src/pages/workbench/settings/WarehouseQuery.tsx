@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import FieldSelect, { siteOptions } from "../../../components/ds/FieldSelect";
 import { useState, useEffect, useRef } from "react";
 import { ArrowRight, ChartNoAxesCombined, Clock, Database, Package, Search, Store, type LucideIcon } from "lucide-react";
+import { grantLabels } from "../../../api/dataSources";
 import type { GatewayCatalog, GatewayResult, MemberState } from "../../../api/dataSources";
 import { COUNTRY_NAME } from "../../../lib/marketplaces";
 import { WarehouseSources } from "./WarehouseSources";
@@ -178,6 +179,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
           {!usable ? <b>这个账号已断开，请重新登录或选择其他来源。</b> :
           <>优先读本机记录。没有时查{displayName}，{queryTerms(q.source)}。
             {!supported && <p className="cmx-warn">这个网页账号暂不支持该站点，请切换站点或来源。</p>}
+            {member && <p>{member.grant_state?grantLabels[member.grant_state]:"网站会话待验证"}。读取本机记录不会验证会话。</p>}
             {member && (!online || !registered) && <p className="cmx-warn">
               {!online ? "已配对电脑离线或已锁屏" : "电脑未登记这类查询或站点"}，仍可查本机记录。</p>}
             {!!member?.retry_in && <Countdown key={member.retry_in} seconds={member.retry_in}/>}
@@ -215,7 +217,7 @@ export function WarehouseQuery({form:q,set,config,state,busy,run,saveDays,connec
     {config.enabled && !busy && !result && stored && <>
       {showLogin && <WarehouseSources state={state} config={config} onSave={onSave} compact shop={shop}/>}
       {!showLogin && !miss && !!options.length && !recent.length && <section className="cmx-box gw-ready">
-        <h3>用已连接的账号查新数据</h3><div className="cmx-row">
+        <h3>选择账号查新数据</h3><div className="cmx-row">
           {options.map(s=><button type="button" key={s.id} className="dsx-btn gw-choose" onClick={()=>set({...q,source:s.id})}>
             {s.name}<ArrowRight size={14}/></button>)}
         </div>

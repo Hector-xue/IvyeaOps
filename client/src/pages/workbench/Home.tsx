@@ -162,7 +162,7 @@ function useOpsState() {
  *  哪一环没接上就只说那一环；完整三项放悬浮提示里。 */
 function OpsMeta() {
   const o = useOpsState();
-  if (o.warehouse) return <MetaItem tone={o.warehouse.ready?"good":"idle"}>领星 · {o.warehouse.ready?"已连接":"待登录"}</MetaItem>;
+  if (o.warehouse) return <MetaItem tone="idle">领星 · {o.warehouse.ready?"本机授权已开启 · 网站会话待验证":"待登录"}</MetaItem>;
   if (!o.status) return null;
   return <MetaItem tone={o.tone} title={o.detail}>领星 · {o.state}</MetaItem>;
 }

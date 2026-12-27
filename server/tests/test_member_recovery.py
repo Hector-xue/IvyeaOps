@@ -28,6 +28,39 @@ def current():
         return c.execute("SELECT session FROM browser_grants").fetchone()
 
 
+def test_grant_state_is_local_only_and_bound_to_current_revision(monkeypatch):
+    assert member.shop_status()["grant_state"] == "disabled"
+    cfg = grant("synthetic-private-record")
+    saved = current()[0]
+    monkeypatch.setattr(member.desk, "nodes", lambda: [])
+    monkeypatch.setattr(secrets, "decrypt", lambda *_: pytest.fail("status must not decrypt"))
+    monkeypatch.setattr(site_browser, "window", lambda *_: pytest.fail("status must not open a browser"))
+    with state.db(True) as db:
+        db.execute("INSERT INTO dispatch VALUES(?,?,?,?,?,'done',?)",
+                   ("stale", routing.LX, member.BUILTIN, time.time(), "", time.time()))
+    row = next(r for r in member.overview()["channels"] if r["source"] == routing.LX)
+    assert row["grant_state"] == "saved" and row["enabled"] and row["monthly"] == 1
+    assert saved not in str(row) and "synthetic-private-record" not in str(row)
+    for revision, value in (("different", saved), (cfg["rev"], ""), (cfg["rev"], "plaintext")):
+        with state.db(True) as db:
+            db.execute("UPDATE browser_grants SET rev=?,session=?", (revision, value))
+        row = member.shop_status()
+        assert row["grant_state"] == "missing" and row["enabled"]
+        assert member.permission(routing.LX)["rev"] == cfg["rev"]
+    with state.db(True) as db:
+        db.execute("DELETE FROM browser_grants")
+    assert member.shop_status()["grant_state"] == "missing"
+
+
+def test_paired_grant_does_not_claim_browser_login(monkeypatch):
+    node = {"id": "desk", "types": ["member.lingxing"], "member_scopes": ["lingxing:asin:US"],
+            "online": False, "locked": True}
+    monkeypatch.setattr(member.desk, "nodes", lambda: [node])
+    member.configure(routing.LX, enabled=True, node="desk", approved=True, cap=None, actor="admin")
+    assert member.shop_status()["grant_state"] == "paired"
+    assert not current()
+
+
 @pytest.mark.parametrize("failure", [OSError("private-detail"), asyncio.CancelledError(),
                                      ServiceError(503, "浏览器不可用"), ServiceError(422, "列不完整")])
 def test_read_interruption_must_not_delete_encrypted_session(failure, caplog):
@@ -113,6 +146,7 @@ def test_performance_does_not_swallow_explicit_login_failure(monkeypatch):
     with pytest.raises(ServiceError, match="要求登录或验证"):
         asyncio.run(performance.sync(cfg["rev"], ["2026-01-03"] * 2, lambda *_: None))
     assert not current() and not member.shop_status()["enabled"]
+    assert member.shop_status()["grant_state"] == "disabled"
 
 
 @pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="local Chromium required")
@@ -219,11 +253,15 @@ def test_uncertain_authorization_pauses_without_erasure_or_auto_retry(fault, mon
     with pytest.raises(ServiceError):
         asyncio.run(member._browser(source, cfg, claim, read))
     assert current() and current()[0] == original
+    with state.db() as db:
+        assert member._status(db, source)["grant_state"] == "paused"
     with pytest.raises(ServiceError):
         member.permission(source)
     assert refresh._claim(source, time.time() + 600) is None
     member.configure(source, enabled=False, node="", approved=False, cap=None, actor="admin")
     assert not current()
+    with state.db() as db:
+        assert member._status(db, source)["grant_state"] == "disabled"
 
 
 @pytest.mark.skipif(os.getenv("IVYEA_TEST_BROWSER") != "1", reason="local Chromium required")

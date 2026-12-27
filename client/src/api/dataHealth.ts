@@ -1,5 +1,5 @@
 import { api } from "./client";
-import type { WebRefresh } from "./dataSources";
+import type { WebRefresh, GrantState } from "./dataSources";
 
 export type Dataset = {
   revision:string; error?:string; rows:number; currency:string; first:string; last:string; fetched:number;
@@ -9,7 +9,7 @@ export type Dataset = {
 };
 export type Health = {
   preferred:string; as_of:number;
-  channels:{name:string;account?:string;ready:boolean|null;reason:string;at:number}[];
+  channels:{grant_state?:GrantState;name:string;account?:string;ready:boolean|null;reason:string;at:number}[];
   datasets:Record<string,Dataset>;
   reports:{scope:string;period?:string[];rows:number;skipped:number;stale:boolean;fetched:number;origin:string}[];
   plans:(WebRefresh & {attempt?:number;retry_at?:number})[];

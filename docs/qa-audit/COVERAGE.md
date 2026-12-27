@@ -22,3 +22,9 @@ Windows 安装回归由 `WindowsInstaller.test_single_verified_agent_start` 检�
 `test_optional_installer_flags_under_nounset` 在系统 Bash 核对空参数与含空格的依赖锁路径。macOS 3.12 安装对照平台锁。
 
 `agent_ui.py` 的旧会话回归要求不请求已失效的 Cursor 配置接口，原模型偏好和刷新行为仍须满足原有断言。
+
+会员回归覆盖授权版本、已保存、暂停、缺失、配对和断开。数据健康与账号页面都不能从本地记录或任务次数推断在线。浏览器用例 `test_warehouse_grant_state_is_not_live_login` 核对四档视口、官方接口与网页分离、暂停后管理入口和无自动探测。真实会员复核须另取得获准的网页原件并逐行对账。
+
+`test_campaigns` 保留无币种原样本，验证金额未知和计数有效，再用显式美元样本做独立十进制复算及原始全量断言。CI 安装 Trio 并保留 asyncio 与 Trio 两组视觉测试的基线核对。
+
+Windows Git 文件回归保持原始箭头字符串解析，原生路径另测合法文件名和非法字符拒绝。生命周期和 BI 权限复核先创建事件循环再禁止联网，保留全部应用导入与断言的隔离检查。
