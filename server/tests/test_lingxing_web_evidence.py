@@ -110,3 +110,33 @@ def test_web_tool_store_alias_must_match_site(monkeypatch, site):
     else:
         with pytest.raises(ServiceError, match="店铺"):
             asyncio.run(job)
+
+
+@browser
+@pytest.mark.parametrize("drift", [False, True])
+def test_ad_grid_after_shop_switch_waits_for_rows_and_rechecks_shop(drift):
+    html = """<div class="select-shop-contaign"><button class="shop-name">原店-US</button></div>
+      <div class="shop-list"><a data-profile_id="2" onclick="switchShop()">新店-US</a></div>
+      <div class="dataTables_scrollBody"><table id="contentTable"><tbody></tbody></table></div>
+      <script>function switchShop() {
+        const name = document.querySelector('.shop-name');
+        name.textContent = '新店-US';
+        setTimeout(() => {
+          if (window.drift) name.textContent = '原店-US';
+          document.querySelector('tbody').innerHTML = '<tr><td>ready</td></tr>';
+        }, window.drift ? 1400 : 14500);
+      }</script>"""
+    path = site_browser.SP_PRODUCTS
+    with site_browser.window(routing.LX, storage={"origins": [], "cookies": []}, campaign=True) as page:
+        page.context.route("**/*", lambda r: r.fulfill(content_type="text/html; charset=utf-8", body=html))
+        page.goto(site_browser.ADS_ORIGIN + path)
+        page.set_default_timeout(12000)
+        page.evaluate("d => { window.drift = d }", drift)
+        profile = ("2", "新店-US", "新店-US")
+        if drift:
+            with pytest.raises(ServiceError, match="店铺切换未完成"):
+                ad_detail_grid.select_shop(page, profile, lambda: None, path)
+        else:
+            ad_detail_grid.select_shop(page, profile, lambda: None, path)
+            assert ad_detail_grid.selected(page) == "新店-US"
+            assert page.locator(ad_detail_grid.ROW).all_inner_texts() == ["ready"]

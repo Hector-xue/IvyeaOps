@@ -13,6 +13,8 @@ WINDOWS = {
     for kind in ("keywords", "terms", "queries", "products", "targets")
     for days in ads_grid.WINDOWS.values()
 }
+# 切换广告店铺会重新加载整张表，首行沿用初次加载的等待上限。
+GRID_TIMEOUT_MS = 30000
 SHOP = ".select-shop-contaign .shop-name:visible"
 PROFILES = ".shop-list a[data-profile_id]"
 ROW = ".dataTables_scrollBody #contentTable tbody tr:visible"
@@ -136,7 +138,7 @@ def select_shop(page, profile, check, path):
         )
         # 页面可能重用表格节点。待选择器稳定后再触发一次查询，查询时强制核对换行。
         page.wait_for_timeout(900)
-    page.locator(ROW).first.wait_for()
+    page.locator(ROW).first.wait_for(timeout=GRID_TIMEOUT_MS)
     guard(page, check, path)
     if selected(page) != label:
         raise unavailable("广告店铺切换未完成")
@@ -349,7 +351,7 @@ def read_pages(erp, kind, check, progress):
         else:
             page.locator("ul.nav-tabs a:visible").filter(has_text=re.compile(r"^\s*投放\s*$")).click()
         page.wait_for_url(site_browser.ADS_ORIGIN + path + "*")
-        page.locator(ROW).first.wait_for(timeout=30000)
+        page.locator(ROW).first.wait_for(timeout=GRID_TIMEOUT_MS)
         guard(page, check, path)
         choices = profiles(page)
     rows, pages, window = [], 0, None
