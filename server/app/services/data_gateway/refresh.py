@@ -65,6 +65,8 @@ def get(scope, site, query=""):
     result["enabled"] = bool(result["enabled"])
     if request:
         result["missing_only"] = bool(request["missing_only"])
+        if scope in sprite_batch.METHODS:
+            sprite_dispatch.snapshot(result, request, query)
         if scope == "market":
             result["job_query"] = request["query"]
     if scope == "market":

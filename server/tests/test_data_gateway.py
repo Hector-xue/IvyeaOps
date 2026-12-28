@@ -3066,3 +3066,118 @@ def test_paired_assignment_expires_with_batch_and_requires_dispatch(env, http, m
         assert not store.get(cache.address(WEB, rev, routing.ASIN, ASIN, "US")[0])
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("kind,query", [("reverse", ASIN), ("mining", "bag"), ("rivals", "bag"), ("category", "11:22")])
+def test_paired_table_protocol(env, http, kind, query, monkeypatch):
+    from app.services.data_gateway import refresh
+
+    scope = "paired_" + kind
+    key = {"scope": scope, "site": "US"}
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    body = {**key, "revision": member.permission(WEB)["rev"], "action": "paired_batch", "items": [query]}
+    url = "/api/data-sources/refresh"
+    assert http.post(url, json=body).status_code in {409, 422}  # original single-item scopes
+    desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": [f"sellersprite:{kind}:US"]})
+    assert http.post(url, json={**body, "items": [query, query]}).status_code == 422
+    assert http.post(url, json=body).json()["status"] == "queued"
+    rows = ([{"keyword": "bag", "search_volume": 0}, {"keyword": "bags", "search_volume": None}]
+            if kind in ("reverse", "mining") else
+            [{"asin": ASIN, "parent_asin": "B0TEST0001", "parent_units_30d": 35, "path": "11:22", "category_rank": 2}])
+    result = dict(provider="sellersprite", kind=kind, site="US", query=query, revision=1,
+                  count=len(rows), scanned=len(rows), available=len(rows), pages=1)
+
+    async def run():
+        worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        task = await claim(env)
+        tid = task["id"]
+        assert task["params"]["kind"] == kind
+        assert task["params"]["expires"] > time.time() + 600
+        def page(offset, values):
+            return desk.report(env.node, tid, "sprite_rows", {"offset": offset, "rows": values})
+
+        for invalid in ({"cookie": "discard"}, {**rows[0], "unknown": 42}):
+            with pytest.raises(desk.DeskError):
+                page(0, [invalid])
+        assert page(0, rows)["accepted"] == len(rows)
+        with pytest.raises(desk.DeskError):
+            page(0, rows)
+        with pytest.raises(desk.DeskError):
+            page(len(rows), rows)
+        for bad in (dict(result, site="CA"), dict(result, count=500), dict(result, scanned=True)):
+            with pytest.raises(desk.DeskError):
+                desk.finish(env.node, tid, True, bad)
+        assert desk.finish(env.node, tid, True, result)["status"] == "done"
+        await worker
+        assert "rows" not in desk.detail(tid)["result"]
+
+    asyncio.run(run())
+    plan = http.get(url, params=key).json()
+    assert plan["status"] == "done" and plan["job_query"] == query and "snapshot" not in plan
+    saved = http.get(url, params={**key, "query": query}).json()["snapshot"]
+    assert saved["rows"] == rows and saved["count"] == len(rows)
+    member.configure(WEB, enabled=False, node=env.node["id"], cap=None, approved=False, actor="admin")
+    assert http.get(url, params={**key, "query": query}).status_code in {403, 409}
+
+
+@pytest.mark.parametrize("stop", [False, True])
+def test_sprite_companion_roundtrip(http, monkeypatch, stop):
+    """真实节点 HTTP 与电脑端执行程序；只替换 Windows 锁屏及会员网页读取。"""
+    import sprite_node
+    from app.services.data_gateway import refresh, sprite_wire
+
+    url = "/api/data-sources/refresh"
+    issued = queue.add_node("synthetic paired table")
+    sent = []
+
+    def post(path, body):
+        sent.append(body)
+        response = http.post("/api/desk-node/" + path, json=body,
+                             headers={"Authorization": "Bearer " + issued["token"]})
+        assert response.is_success, response.status_code
+        return response.json()
+
+    post("hello", {"types": ["member.sellersprite"], "locked": False, "member_scopes": ["sellersprite:reverse:US"]})
+    member.configure(WEB, enabled=True, node=issued["node"]["id"], cap=None,
+                     approved=True, actor="admin", on_demand=True)
+    fields = {"site": "US", "scope": "paired_reverse"}
+    key = {**fields, "revision": member.permission(WEB)["rev"]}
+    assert http.post(url, json={**key, "action": "paired_batch", "items": [ASIN]}).json()["status"] == "queued"
+    storage = {"cookies": ["synthetic_not_for_transmission"]}
+
+    def collect(local_storage, params, check, progress):
+        assert local_storage is storage
+        check()
+        progress(100, 800)
+        assert "100 / 800" in http.get(url, params=fields).json()["detail"]
+        if stop:
+            assert http.post(url, json={**key, "action": "stop"}).json()["status"] == "stopped"
+        return [{"keyword": "bag " + str(i), "search_volume": i, "raw": storage} for i in range(800)], 800, 800, 8
+
+    monkeypatch.setattr(sprite_node, "collect", collect)
+    monkeypatch.setattr(sprite_node, "unlocked", lambda: True)
+    monkeypatch.setattr(sprite_node.psutil, "virtual_memory", lambda: SimpleNamespace(available=2**30))
+
+    async def run():
+        worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        await asyncio.sleep(0)
+        task = post("poll?wait=0", {})["task"]
+        if stop:
+            with pytest.raises(ServiceError):
+                sprite_node.execute(post, task, "US", storage, lambda _: "YES")
+        else:
+            sprite_node.execute(post, task, "US", storage, lambda _: "YES")
+        await worker
+        assert task["id"] not in sprite_wire._pending
+        assert "synthetic_not_for_transmission" not in str(sent)
+        assert member.permission(WEB)["enabled"]
+
+    asyncio.run(run())
+    response = http.get(url, params={**fields, "query": ASIN})
+    if stop:
+        assert response.status_code == 404
+    else:
+        assert sum(p.get("kind") == "sprite_rows" for p in sent) == 25
+        snapshot = response.json()["snapshot"]
+        assert len(snapshot["rows"]) == 800 and snapshot["pages"] == 8 and snapshot["complete"]
+        assert snapshot["rows"][-1] == {"keyword": "bag 799", "search_volume": 799}

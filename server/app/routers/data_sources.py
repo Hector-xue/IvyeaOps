@@ -205,7 +205,8 @@ def browser_limit(source: str):
 class RefreshCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     category_path: str = Field(default="", max_length=240)
-    scope: Literal["paired_asin", "paired_keyword", "listing", "performance", "promotion_calendar", "settlement", "fba", "keyword", "own", "competitor", "market",
+    scope: Literal["paired_asin", "paired_keyword", "paired_reverse", "paired_mining", "paired_rivals", "paired_category",
+                   "listing", "performance", "promotion_calendar", "settlement", "fba", "keyword", "own", "competitor", "market",
                    "campaign_1d", "campaign_7d", "campaign_14d", "campaign_30d",
                    "terms_1d","terms_7d","terms_14d","terms_30d","keywords_1d","keywords_7d","keywords_14d","keywords_30d",
                    "products_1d","products_7d","products_14d","products_30d","queries_1d","queries_7d","queries_14d","queries_30d","targets_1d","targets_7d","targets_14d","targets_30d"]

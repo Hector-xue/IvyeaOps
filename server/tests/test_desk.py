@@ -363,3 +363,22 @@ def test_reconnect_cannot_claim_an_approval_after_scopes_change(admin, restricti
     assert answer["cancel"] and answer["decision"] != "approve"
     assert store.get_task(tid)["status"] == "cancelled"
     assert store.get_confirm(cid)["decision"] == "approve"
+
+
+@pytest.mark.parametrize("restriction", [{"apps": []}, {"types": []}, {"locked": True}, {}])
+def test_running_reconnect_rechecks_authority_before_another_confirmation(admin, restriction):
+    nid, node = _add(admin)
+    initial = {"apps": ["lingxing"], "types": ["desk.goal"], "locked": False}
+    assert node.post("/api/desk-node/hello", json=initial).is_success
+    task = svc.create("desk.goal", {"app": "lingxing", "goal": "只读演练"}, node_id=nid)
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"]["id"] == task["id"]
+    url = f"/api/desk-node/tasks/{task['id']}"
+    assert not node.post(url + "/report", json={"kind": "start"}).json()["cancel"]
+    # Isolate each restriction. The last variant is an older client omitting all capability fields.
+    hello = dict(initial, **restriction) if restriction else {}
+    assert node.post("/api/desk-node/hello", json=hello).is_success
+    assert node.post(url + "/report", json={"kind": "confirm"}).json()["cancel"]
+    assert not store.history(task["id"])
+    assert node.post(url + "/finish", json={"ok": True}).json()["status"] == "cancelled"
+    assert node.post("/api/desk-node/hello", json=initial).is_success
+    assert node.post("/api/desk-node/poll?wait=0").json()["task"] is None

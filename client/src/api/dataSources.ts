@@ -313,3 +313,20 @@ export async function currentStorePreference() {
 export async function storePreference(source:"web"|"api") {
   await api.post("/data-sources/store-preference",{source});
 }
+
+export interface PairedPlan {
+  rev:string;
+  status:WebRefresh["status"];
+  job_query?:string;
+  detail?:string;
+  total?:number;
+  done?:number;
+  snapshot?:{query:string;site:string;kind:string;rows:unknown[];count:number;scanned:number;available:number;fetched:number};
+}
+export async function pairedPlan(kind:string,site:string,query?:string):Promise<PairedPlan>{
+  return (await api.get("/data-sources/refresh",{params:{scope:"paired_"+kind,site,query}})).data;
+}
+export async function pairedBatch(kind:string,site:string,revision:string,items?:string[]):Promise<PairedPlan>{
+  return (await api.post("/data-sources/refresh",{scope:"paired_"+kind,site,revision,items,
+    action:items?"paired_batch":"stop"})).data;
+}

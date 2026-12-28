@@ -7,10 +7,11 @@ import time
 
 from app.core.errors import ServiceError
 from app.services import warehouse
-from . import routing, state
+from . import routing, state, sprite_wire
 from .web_query import ReadUnavailable
 
-METHODS = {"paired_asin": routing.ASIN, "paired_keyword": routing.KEYWORD}
+METHODS = {"paired_asin": routing.ASIN, "paired_keyword": routing.KEYWORD,
+           **{"paired_" + k: k for k in sprite_wire.TABLES}}
 SOURCE = state.SPRITE
 TASK_TYPE = 'member.sellersprite'
 LIFETIME = 1800
@@ -25,7 +26,8 @@ def grant(c):
 
 def check_node(cfg, scope, site, nodes):
     node = next((n for n in nodes() if n["id"] == cfg["node"]), None)
-    kind = routing.CATALOG[METHODS[scope]].kind
+    method = METHODS[scope]
+    kind = method if method in sprite_wire.TABLES else routing.CATALOG[method].kind
     if (not node or not node["online"] or node["locked"] or TASK_TYPE not in node["types"]
             or f"sellersprite:{kind}:{site}" not in node["member_scopes"]):
         raise ReadUnavailable(409, "配对电脑离线、锁屏或未登记该站点查询，已停止批次", "node")
@@ -66,3 +68,11 @@ def active_task(task, nodes):
                     and params["query"] in batch["items"])
         except (KeyError, TypeError, ValueError, ServiceError):
             return False
+
+
+def progress(task, body):
+    detail = sprite_wire.progress(task, body)
+    with state.db(True) as c:
+        if not c.execute("""UPDATE web_refresh SET detail=?,updated=? WHERE run=? AND status='running'
+                            AND source=?""", (detail, time.time(), task["params"]["_batch_run"], SOURCE)).rowcount:
+            raise ValueError("批次已停止")

@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from app.core.errors import ServiceError
 from app.core import secrets as credentials
 from app.services.desk import service as desk
-from . import accounts, routing, shop as store_item, site_browser, sprite_fields, web_query
+from . import accounts, routing, shop as store_item, site_browser, sprite_fields, sprite_wire, web_query
 from .state import BUILTIN, SPRITE, permission_row as _get, db as _db, path as _path
 
 logger = logging.getLogger(__name__)
@@ -209,7 +209,8 @@ def _start(source, cfg, kind, query, site, actor, shop="", *, paired_enqueue=Non
     claim = _reserve(source, cfg, now)
     task = None
     try:
-        params = {"query": query, "site": site, "kind": kind, "expires": int(now + TIMEOUT)}
+        budget = TERMS_TIMEOUT if paired_enqueue and kind in sprite_wire.TABLES else TIMEOUT
+        params = {"query": query, "site": site, "kind": kind, "expires": int(now + budget)}
         if source == routing.LX:
             params["shop"] = store_item.validate(shop)
         title = f"{ALL[source]} · {site} · {query[:60]}"
@@ -469,7 +470,9 @@ async def listing_page(grant, read, *, timeout=TIMEOUT):
 
 
 async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, paired_check=None, paired_enqueue=None):
-    if site not in SITES or kind not in {"asin", "keyword"} or re.search(r"@|https?://|[,，;]", query, re.I):
+    table = bool(source == SPRITE and paired_check and paired_enqueue and kind in sprite_wire.TABLES
+                 and cfg["node"] != BUILTIN)
+    if site not in SITES or (not table and kind not in {"asin", "keyword"}) or re.search(r"@|https?://|[,，;]", query, re.I):
         raise ServiceError(422, "网页一次只支持一个 ASIN 或关键词")
     if source == routing.LX:
         store_item.validate(shop)
@@ -484,15 +487,21 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, 
 
         return await _browser(source, cfg, claim, read)
     error = "会员查询中断，请核对电脑"
-    revoke = True
-    end = time.monotonic() + TIMEOUT
+    revoke = not table
+    end = time.monotonic() + (TERMS_TIMEOUT if table else TIMEOUT)
     try:
         while time.monotonic() < end:
             if paired_check:
                 paired_check()
             task = desk.detail(tid)
             if task["status"] == "done":
-                data = sanitize(source, kind, query, site, task["result"], shop)
+                if table:
+                    rows = sprite_wire.discard(tid)
+                    if not rows or len(rows) != task["result"]["count"]:
+                        raise ServiceError(409, "电脑回传分片已失效，请重新提交")
+                    data = {**task["result"], "rows": rows}
+                else:
+                    data = sanitize(source, kind, query, site, task["result"], shop)
                 error = ""
                 break
             if paired_check and task["status"] in {"cancelled", "expired"}:
@@ -513,6 +522,8 @@ async def fetch(source, cfg, kind, query, site, actor, shop="", *, lookup=None, 
                 desk.cancel(tid, "system")
             except desk.DeskError:
                 pass
+        if table:
+            sprite_wire.discard(tid)
         completed = _end(source, cfg, claim, error, revoke=revoke)
     if not completed:
         raise ServiceError(403, "会员授权已撤回，结果已丢弃")

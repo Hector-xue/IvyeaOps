@@ -1,3 +1,4 @@
+import WarehouseBatch, { scopeName } from "./WarehouseBatch";
 import { Link } from "react-router-dom";
 import FieldSelect from "../../../components/ds/FieldSelect";
 import { useConfirm } from "../../../components/ConfirmDialog";
@@ -42,9 +43,9 @@ function Paired({row,nodes,onSave}:{row:MemberSource;nodes:MemberState["nodes"];
           disabled={busy} onChange={id=>{setNode(id);setApproved(false);}}
           options={eligible.map(n=>({value:n.id,label:n.name,sub:n.locked?"已锁屏":n.online?"在线":"离线"}))}/></label>
       </div>
-      {!!scopes?.length && <span className="cmx-row"><CheckCircle size={16}/>已登记 {scopes.map(s=>s.split(":")[2]+(s.includes(":asin:")?" ASIN":" 关键词")).join("、")}</span>}
+      {!!scopes?.length && <span className="cmx-row"><CheckCircle size={16}/>已登记 {scopes.map(scopeName).join("、")}</span>}
       {!store && <label className="cmx-checkbox"><input className="gw-demand" type="checkbox" checked={demand} onChange={e=>setDemand(e.target.checked)}/>
-        允许看板、调研和打法推荐在我手动查单条且仓内缺数据时唤起电脑。关闭时这些页面仅读库。</label>}
+        允许看板、调研和打法推荐在我手动查单条且仓内缺数据时唤起电脑。{provider==="sellersprite" && "同时允许管理员手动提交已登记的只读批次。"}关闭时这些页面仅读库。</label>}
       <label className="cmx-checkbox"><input className="gw-consent" type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}/>
         我已取得网站的自动访问许可，了解账号风险，允许这台电脑进行只读查询。</label>
       {row.enabled && <small>重新保存会更新授权并隔离原记录，请确认需要调整后再操作。</small>}
@@ -149,6 +150,8 @@ export function WarehouseSources({state,config,onSave,initial,shop,compact}:Prop
               h10 ? <HeliumLogin onSave={onSave}/> :
               <button className="dsx-btn sm gw-signin" type="button" onClick={()=>setLogin(row)}>{retained || row.reason?"重新登录":"登录"}</button>}
           </div>
+          {!compact && web && row.source==="web:sellersprite" && !row.builtin && row.on_demand &&
+            <WarehouseBatch row={row} nodes={state.nodes}/>}
           {web && row.source==="web:lingxing" && <Link className="gw-text" to="/store?source=web&tab=inventory&view=listing">
             在我的店铺查看库存和销量<ArrowRight size={14}/></Link>}
           {row.reason && <small className="cmx-warn">{row.reason}</small>}

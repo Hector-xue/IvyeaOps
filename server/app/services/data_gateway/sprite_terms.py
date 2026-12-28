@@ -128,7 +128,7 @@ def normalize(row):
     return result
 
 
-def _read(page, query, site, reverse, check, batches=None):
+def _read(page, query, site, reverse, check, batches=None, *, full=False, progress=None):
     from ivyea_agent.desk.member import mapping
 
     target = REVERSE if reverse else MINER
@@ -219,7 +219,11 @@ def _read(page, query, site, reverse, check, batches=None):
             batches.append(zlib.compress(json.dumps(batch, ensure_ascii=False).encode(), 1))
         del batch
         # 挖掘用于扩充种子词，保留结果页实际覆盖。反查跟随可用分页读到末尾。
-        if not reverse or not bounds or last == total:
+        if progress:
+            progress(len(seen), total)
+        if full and (not bounds or total > 20000):
+            raise ReadUnavailable(409, "无法确认完整词表或超过两万行")
+        if (not reverse and not full) or not bounds or last == total:
             break
         pager = page.locator(".el-pagination:visible").first
         nxt = pager.locator("button.btn-next:visible:enabled")

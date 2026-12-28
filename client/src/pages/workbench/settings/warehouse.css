@@ -170,3 +170,8 @@
 .gw-health details > :not(summary) { margin-top:12px; }
 .gw-health label, .gw-health input { display:block; font:inherit; }
 .gw-health input { width:100%; margin-top:6px; color:inherit; background:var(--x-wash); padding:10px; border:1px solid var(--x-line); border-radius:var(--x-r-ctl); }
+
+.gw-batch { margin-top:10px; overflow-wrap:anywhere; }
+.gw-batch-form { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-top:10px; }
+.gw-batch-form textarea { display:block; width:100%; padding:8px; border:1px solid var(--x-line); resize:vertical; }
+.gw-batch-form .cmx-row { flex-wrap:wrap; }

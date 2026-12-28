@@ -16,6 +16,7 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from app.services.data_gateway import sprite_wire
 from app.services.desk import machine, store, task_types
 
 logger = logging.getLogger("ivyea.services.desk")
@@ -64,18 +65,19 @@ def hello(node: Dict[str, Any], info: Dict[str, Any]) -> Dict[str, Any]:
     if previous.get("locked"):
         keep.setdefault("locked", True)
     keep["member_scopes"] = [v for v in info.get("member_scopes", [])[:64] if isinstance(v, str) and
-                             re.fullmatch(r"(?:(sellersprite|helium10):(asin|keyword)|lingxing:asin):[A-Z]{2}", v)]
+                             re.fullmatch(r"(?:sellersprite:(?:asin|keyword|reverse|mining|rivals|category)|helium10:(?:asin|keyword)|lingxing:asin):[A-Z]{2}", v)]
     keep["script_health"] = {k: v for k, v in info.get("script_health", {}).items()
                              if k in {"active", "pending", "invalid", "failed"} and type(v) is int and 0 <= v < 100000}
     store.touch_node(node["id"], keep)
     for t in store.list_tasks(limit=-1, statuses=["queued", *machine.ACTIVE], node_id=node["id"]):
         if _stop_unlicensed(t, keep):
             continue
-        if t["status"] == "waiting_confirm":
-            # Keep the administrative decision for the audit, but do not deliver it
-            # to a reconnected client after the capability or lock state changed.
+        if t["status"] in ("running", "waiting_confirm"):
+            # Recheck before an old client can ask for another approval or return
+            # a late result. A connectivity check can still run while locked.
             app = (t.get("params") or {}).get("app")
-            if (keep.get("locked") or ("types" in keep and t["type"] not in keep["types"])
+            locked = keep.get("locked") and (t["type"] != "desk.ping" or t["status"] == "waiting_confirm")
+            if (locked or ("types" in keep and t["type"] not in keep["types"])
                     or (app and "apps" in keep and app not in keep["apps"])):
                 _move(t, "cancel", cancel=1, finished_at=time.time(), error="重连时电脑锁屏或授权已变化，已停止")
         elif t["status"] == "dispatched":
@@ -95,7 +97,7 @@ def _active(node: Dict[str, Any]) -> Dict[str, Any]:
 def _batch_active(task):
     # Batch identity is server-only. Legacy single-item assignments have no batch.
     if "_batch_run" not in task["params"]:
-        return True
+        return not sprite_wire.table(task)
     from app.services.data_gateway import sprite_batch
     return sprite_batch.active_task(task, nodes)
 
@@ -179,6 +181,21 @@ def report(node: Dict[str, Any], task_id: str, kind: str, body: Dict[str, Any]) 
         raise DeskError(409, "任务不在执行中")
     elif kind == "check":
         store.bump(task_id)
+    elif kind == "sprite_progress":
+        from app.services.data_gateway import sprite_batch
+        try:
+            sprite_batch.progress(t, body)
+        except ValueError as exc:
+            raise DeskError(422, "配对长表进度不符") from exc
+        store.bump(task_id)
+    elif kind == "sprite_rows":
+        try:
+            out["accepted"] = sprite_wire.receive(t, body)
+        except ValueError as exc:
+            raise DeskError(422, "配对长表分片不符") from exc
+        store.bump(task_id)
+    elif sprite_wire.table(t):
+        raise DeskError(422, "长表只接受读取检查、结构化分片与终态")
     elif kind == "step":
         out["seq"] = store.add_step(task_id, _clip_step(body))
         store.bump(task_id)
@@ -271,6 +288,15 @@ def finish(node: Dict[str, Any], task_id: str, ok: bool, result: Any = None, err
         raise DeskError(413, "任务结果过大，请缩小读取范围")
     if ok and t["status"] != "running":
         raise DeskError(409, f"任务现在是「{t['status']}」，不能报成功")
+    if sprite_wire.table(t):
+        if ok:
+            try:
+                sprite_wire.verify(t, result)
+            except ValueError as exc:
+                raise DeskError(422, "配对长表回执不符") from exc
+            error = ""
+        else:
+            result, error = None, "电脑未能完成本次长表，请在设备核对授权和容量"
     status = _move(t, "finish_ok" if ok else "finish_fail", finished_at=time.time(),
                    result=result if result is not None else None, error=(error or "")[:2000] or None)
     return {"status": status}

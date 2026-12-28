@@ -39,6 +39,7 @@ const mode=new URLSearchParams(location.search).get("gw");
 const promoFixture=new URLSearchParams(location.search).get("promoFixture");
 const revision="0123456789abcdef";
 const plans=new Map<string,any>();
+if(mode==="paired")Object.assign(channels[0],{enabled:true,builtin:false,grant_state:"paired",node:"n1",rev:revision,on_demand:true});
 if(mode==="grants"){
   catalog.sources.push({id:"helium10",name:"Helium 10 MCP",capabilities:["monthly_sales"]});
   Object.assign(channels[0],{enabled:true,builtin:true,grant_state:"saved",monthly:19});
@@ -121,6 +122,8 @@ export function mockGateway(full: string, body: any, params: any, method:string)
       }
       if(body.action==="enable")Object.assign(plan,{enabled:true,zone:body.zone,clock:body.clock});
       if(body.action==="disable")plan.enabled=false;
+      if(body.action==="paired_batch")Object.assign(plan,{status:"running",total:1,done:0,job_query:body.items[0],detail:"电脑已扫描 100 / 200 行，等待整表核对"});
+      if(body.action==="stop" && scope.startsWith("paired_"))Object.assign(plan,{status:"stopped",detail:"已停止配对查询"});
       if(body.action==="run" || (body.action==="ensure" && scope==="market")){
         Object.assign(plan,{updated:Date.now()/1000,status:"done",done:1});
         if(scope==="market")Object.assign(plan,{query:body.query,job_query:body.query,fetched:plan.updated,
@@ -321,7 +324,7 @@ export function mockGateway(full: string, body: any, params: any, method:string)
     return {channels:channels.map(c=>({...c})),bridge,
       downloads: {windows:{bytes:17000000,sha256:"abcdef01".repeat(8)},guide:{bytes:620000,sha256:"abcdef02".repeat(8)}},
       nodes:fresh||existing?[]:[{id:"n1",name:"办公室电脑",locked:false,online:true,
-      types:["member.sellersprite","member.lingxing"],member_scopes:["sellersprite:asin:US","sellersprite:keyword:US","lingxing:asin:US"]}]};
+      types:["member.sellersprite","member.lingxing"],member_scopes:mode==="paired"?["sellersprite:reverse:US","sellersprite:category:US"]:["sellersprite:asin:US","sellersprite:keyword:US","lingxing:asin:US"]}]};
   }
   params = params || {...body, cache_only:false, manual:true};
   w.__gateway = params;

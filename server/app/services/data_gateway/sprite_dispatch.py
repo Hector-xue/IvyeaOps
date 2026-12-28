@@ -9,7 +9,7 @@ from app.core.errors import ServiceError
 from app.services import warehouse
 from app.services.desk import store as desk_store
 from app.services.warehouse import policy
-from . import cache, member, providers, routing, sprite_batch, sprite_research, state
+from . import cache, member, providers, routing, sprite_batch, sprite_research, sprite_wire, state
 from .web_query import ReadUnavailable
 
 METHODS = sprite_batch.METHODS
@@ -20,15 +20,21 @@ def _items(scope, site, items):
     if not isinstance(items, list) or not 1 <= len(items) <= 10 or site not in member.SITES:
         raise ServiceError(422, "请在同一站点列出 1 至 10 个单品或关键词")
     method = METHODS[scope]
+    if method in sprite_wire.TABLES and len(items) != 1:
+        raise ServiceError(422, "每次只提交一张配对长表")
     ordered = {}
     for raw in items:
         if not isinstance(raw, str):
             raise ServiceError(422, "查询项须为文字")
-        if method == routing.ASIN:
-            query, _ = routing.normalize(method, raw, "", site)
+        if method in (routing.ASIN, "reverse"):
+            query, _ = routing.normalize(routing.ASIN, raw, "", site)
+        elif method == "category":
+            query = raw.strip()
+            if not sprite_wire.PATH.fullmatch(query):
+                raise ServiceError(422, "请核对类目路径")
         else:
             sprite_research.validate(raw)
-            query, _ = routing.normalize(method, "", raw, site)
+            query, _ = routing.normalize(routing.KEYWORD, "", raw, site)
         ordered.setdefault(query.casefold(), query)
     return list(ordered.values())
 
@@ -103,6 +109,14 @@ async def read(job, query):
 
     cfg = check()
     method = METHODS[job["scope"]]
+    if method in sprite_wire.TABLES:
+        data = await member.fetch(SOURCE, cfg, method, query, job["site"], job["batch"]["actor"],
+                                  paired_check=check, paired_enqueue=lambda *args: enqueue(job, *args))
+        data["complete"] = data["available"] == data["count"]
+        _save(job, cache.address(SOURCE, cfg["rev"], job["scope"], query, job["site"]),
+              {"data": data, "channel": "paired-grid", "revision": 1})
+        return (f"已保存 {data['count']} 行，扫描 {data['scanned']} / {data['available']} 行，"
+                + ("已读完" if data["complete"] else "仅限本次样本"))
     kind = routing.CATALOG[method].kind
     addr = cache.address(SOURCE, cfg["rev"], method, query, job["site"])
     if cache.get(addr, cache.schedule()[method] * policy.DAY):
@@ -117,3 +131,20 @@ async def read(job, query):
     data = providers.card(SOURCE, method, query, job["site"], result.pop("values"))
     _save(job, addr, {"data": data, **result, "warnings": []})
     return "已保存配对查询结果"
+
+
+def snapshot(result, request, query):
+    if METHODS.get(result["scope"]) not in sprite_wire.TABLES:
+        return
+    key = json.loads(request["query"])["items"][0]
+    result["job_query"] = key
+    if not query:
+        return
+    addr = cache.address(SOURCE, result["rev"], result["scope"], query, result["site"])
+    hit = cache.get(addr, 90 * policy.DAY)
+    if not hit:
+        raise ServiceError(404, "未找到该授权的长表快照")
+    with state.db() as c:
+        if sprite_batch.grant(c)["rev"] != result["rev"] or not warehouse.enabled():
+            raise ServiceError(409, "配对授权或数据仓已变化")
+    result["snapshot"] = {**hit[0]["data"], "fetched": hit[1]}
