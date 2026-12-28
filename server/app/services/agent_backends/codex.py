@@ -37,7 +37,7 @@ from .protocol import (
 
 logger = logging.getLogger("ivyea.services.agent_backends.codex")
 
-_CAPS = Capabilities(text=True, vision=True, tools=True, sessions=True, permissions=False, image_generation=True,
+_CAPS = Capabilities(scoped_mcp=True, text=True, vision=True, tools=True, sessions=True, permissions=False, image_generation=True,
                      questions=False, rewind=False, inject=False, native_skills=False)
 _ALLOW_ENV = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "AZURE_OPENAI_API_KEY")
 _TOKEN_ENV = "IVYEA_OPS_MCP_TOKEN"
@@ -142,6 +142,8 @@ def _mcp_receipt(item: dict) -> tuple[bool, str]:
     if isinstance(result, str) or "ok" in envelope:
         bodies.append(result)
     seen = False
+    pending = False
+    receipt: dict[str, Any] = {}
     for body in bodies:
         if body is None or body == "":
             continue
@@ -151,16 +153,30 @@ def _mcp_receipt(item: dict) -> tuple[bool, str]:
                 body = json.loads(body)
             except ValueError:
                 pass
-        if isinstance(body, dict) and (body.get("ok") is False or body.get("pending")):
-            body = {**body, "isError": True}
+        if isinstance(body, dict):
+            if body.get("ok") is False:
+                body = {**body, "isError": True}
+            if body.get("ok") is True:
+                receipt["ok"] = True
+                if "result" in body:
+                    receipt["result"] = None  # 只保留领取凭证，不留明细。
+                if body.get("error") or (body.get("state") not in (None, "", "ok") and not body.get("pending")):
+                    body = {**body, "isError": True}
+                if "task_id" in body:
+                    tid = body["task_id"]
+                    receipt["task_id"] = tid if isinstance(tid, str) and len(tid) <= 80 else None
+                if body.get("pending") is True:
+                    pending = True
         state = message_state("mcp_call_tool", body)
-        if state:
+        if state and not (state == "pending" and pending):
             return True, json.dumps({"isError": True, "state": state})
     if failed:
         return True, '{"isError":true}'
     if not seen or item.get("status") != "completed":
         return True, '{"isError":true,"state":"unknown"}'
-    return False, '{"isError":false}'
+    if pending:
+        receipt["pending"] = True
+    return False, json.dumps(receipt or {"isError": False})
 
 
 class _Events:

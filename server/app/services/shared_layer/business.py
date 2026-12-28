@@ -27,6 +27,7 @@ class Turn:
     bridge: str = field(repr=False)
     write: bool
     owner: str
+    scheduled: bool
     results: set[str] = field(default_factory=set)
     pending: set[str] = field(default_factory=set)
 
@@ -51,17 +52,50 @@ def console_access(write: bool):
         finally:
             _handle.reset(reset)
         return
+    active = security.session_principal(session)
+    if not active or active["id"] != who.get("id") or active["role"] != who.get("role"):
+        raise ServiceError(403, "请重新核实登录身份")
+    with _access(who, write, False):
+        yield
+
+
+@contextmanager
+def scheduled_access(principal: dict):
+    """Scheduled jobs have an owner, never a delegated browser login."""
+    if not principal.get("id") or not principal.get("email"):
+        raise ServiceError(403, "缺少任务所有者")
+    token = security.current_session.set("")
+    user = security.current_user.set(principal)
+    try:
+        with _access(principal, False, True):
+            yield
+    finally:
+        security.current_user.reset(user)
+        security.current_session.reset(token)
+
+
+@contextmanager
+def _access(who: dict, write: bool, scheduled: bool):
     key = _PREFIX + secrets.token_urlsafe(32)
-    bridge = ops.issue_bridge_token("none", principal=who)
+    bridge = ops.issue_bridge_token("scheduled" if scheduled else "none", principal=who)
     ctx = ops.bridge_context(bridge)
     reset = _handle.set(key)
     try:
-        _live[key] = Turn(bridge, write, ops.result_owner(ctx.principal))
+        if not _eligible(ctx.principal):
+            raise ServiceError(403, "智能体授权已变化")
+        _live[key] = Turn(bridge, write, ops.result_owner(ctx.principal), scheduled)
         yield
     finally:
         _live.pop(key, None)
         _handle.reset(reset)
         grants.revoke(ctx.jti)
+
+
+def _eligible(principal: dict) -> bool:
+    if principal.get("role") == "admin":
+        from app.core.config import settings
+        return principal.get("id") == security.ADMIN_ID and principal.get("email") == settings.admin_user
+    return "agents" in (principal.get("permissions") or [])
 
 
 def resolve(key: str):
@@ -70,7 +104,7 @@ def resolve(key: str):
         return None
     try:
         ctx = ops.activate_bridge(turn.bridge)
-        if turn.owner != ops.result_owner(ctx.principal):
+        if not _eligible(ctx.principal) or turn.owner != ops.result_owner(ctx.principal):
             return None
     except ServiceError:
         return None
@@ -94,13 +128,40 @@ _RESULT = "ivyea_ops_read_result"
 _TASK = "ivyea_ops_task"
 
 
+def allow_shared(row: dict, name: str) -> bool:
+    if "turn" not in row:
+        return True
+    if row["turn"].scheduled:
+        return False
+    principal = row["ctx"].principal
+    if principal["role"] == "admin":
+        return True
+    if name == "ivyea_health":
+        return True
+    permission = {"ivyea_ads_findings": "tools", "ivyea_memory_search": "brain",
+                  "ivyea_memory_get": "brain", "ivyea_memory_save": "brain",
+                  "ivyea_knowledge_search": "brain", "ivyea_knowledge_card": "brain",
+                  "ivyea_skills_list": "skill-hub", "ivyea_skill_read": "skill-hub",
+                  "ivyea_skill_file": "skill-hub"}.get(name)
+    return bool(permission and permission in (principal.get("permissions") or []))
+
+
+def scheduled() -> bool:
+    turn = _live.get(handle() or "")
+    return bool(turn and turn.scheduled)
+
+
 def catalog(row: dict) -> dict:
     ctx, turn = row["ctx"], row["turn"]
     entries = {}
     for spec, _ in ops._catalog(ctx.principal):
         name = spec["name"]
+        if turn.scheduled and name not in {"bi_query", "bi_margin_diagnosis", "data_sources.local_report",
+                                           "data_sources.local_products", "data_sources.local_board",
+                                           "data_sources.local_advice", "market.history"}:
+            continue
         if name == "keyword_strategy" and spec["risk"] == "R1":
-            if not turn.write:
+            if not turn.write or ctx.principal["role"] != "admin":
                 spec = {**spec, "description": "只读续查本人已有关键词策略任务。不能新建或消耗点数。",
                         "parameters": tools._schema({"job_id": {"type": "string"}}, ["job_id"])}
         elif name not in _READS or spec["risk"] != "R0":
@@ -115,7 +176,7 @@ def catalog(row: dict) -> dict:
     ):
         schema = model.model_json_schema()
         schema["properties"].pop("context", None)
-        entries[wire] = dict(name=wire, description=desc, parameters=schema)
+        entries[wire] = {"name": wire, "description": desc, "parameters": schema}
     return entries
 
 

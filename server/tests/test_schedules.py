@@ -292,3 +292,76 @@ def test_unavailable_agent_records_a_clear_error(monkeypatch):
     sc.run_task_now(t)
     run = sc.list_runs(t["id"])[0]
     assert run["status"] == "error" and "端口未监听" in run["error"]
+
+
+@pytest.mark.parametrize("receipt,state", [
+    ({"is_error": False, "content": '{"ok":true}'}, "done"),
+    ({"is_error": True, "content": '{"isError":true,"state":"partial"}'}, "partial"),
+    ({"is_error": True, "content": '{"isError":true,"state":"timeout"}'}, "timeout"),
+    (None, "unknown"),
+])
+def test_custom_schedule_follows_scoped_backend(monkeypatch, receipt, state):
+    from app.core import users, security
+    from app.services import automation_steps, console_sessions, ivyea_agent_service as svc
+    from app.services.agent_backends import ops_port, registry
+    from app.services.agent_backends.protocol import Capabilities, TaskResult
+    from app.services.console_bridge import store
+    from app.services.shared_layer import business, port
+
+    monkeypatch.setattr(users, "get_by_id", lambda uid: users.list_users()[0] if uid == 17 else None)
+    monkeypatch.setattr(svc, "ensure_available", lambda: pytest.fail("不应启动内置服务"))
+    monkeypatch.setattr(ops_port, "_port", port.SharedLayerPort())
+    console_sessions.init_db()
+    notices = []
+    monkeypatch.setattr(automation_steps, "after_failure", lambda *a: notices.append("failure"))
+    monkeypatch.setattr(automation_steps, "after_report", lambda *a: notices.append("report"))
+    seen = []
+
+    class Scoped:
+        id, label = "test-engine", "test"
+
+        def capabilities(self):
+            return Capabilities(tools=True, scoped_mcp=True)
+
+        async def run_task(self, req):
+            assert req.write is False and req.skill == "amazon/sample"
+            assert security.current_user.get()["email"] == "alice@x.com"
+            key = ops_port.shared_server(self.id, self.label).token
+            assert key == business.handle()
+            assert business.resolve(key)["scopes"] == "read"
+            seen.append(key)
+            events = [{"type": "tool_use", "id": "test", "name": "mcp__ivyea-ops__bi_query"}]
+            if receipt:
+                events.append({"type": "tool_result", "tool_use_id": "test", **receipt})
+            return TaskResult(text="巡检完毕", events=events)
+
+    monkeypatch.setattr(registry, "current", lambda: Scoped())
+    run = sc.run_task_now(_mk(skill="amazon/sample"), "scheduled")
+    assert run["status"] == state, run
+    assert len(seen) == 1 and not business.resolve(seen[0])
+    assert notices == (["report"] if state == "done" else ["failure"])
+    assert bool(run["report"]) == (state == "done")
+    sid = run["session_id"]
+    assert store.is_external(sid) and store.session(sid)["agent"] == "test-engine"
+    assert console_sessions.can_access(sid, "alice@x.com", False)
+    assert not console_sessions.can_access(sid, "other@x.com", False)
+    assert store.detail(sid)["steps"][0]["status"] == ("ok" if state == "done" else state)
+
+
+def test_custom_schedule_cannot_inherit_static_credentials(monkeypatch):
+    from app.services import ivyea_agent_service as svc
+    from app.services.agent_backends import registry
+    from app.services.agent_backends.protocol import Capabilities
+
+    class Static:
+        id, label = "test-static", "test"
+        def capabilities(self):
+            return Capabilities(tools=True)
+
+        async def run_task(self, req):
+            pytest.fail("不能用长期密钥执行后台任务")
+
+    monkeypatch.setattr(svc, "ensure_available", lambda: pytest.fail("不能回退"))
+    monkeypatch.setattr(registry, "current", lambda: Static())
+    run = sc.run_task_now(_mk())
+    assert run["status"] == "error" and "只读" in run["error"]

@@ -754,6 +754,61 @@ def _agent_turn(svc: Any, payload: dict[str, Any], slot: dict[str, Any]) -> dict
     return {"status": "unknown"}
 
 
+async def _external_turn(backend: Any, payload: dict[str, Any], who: dict[str, Any],
+                         slot: dict[str, Any], workspace: str) -> dict[str, Any]:
+    """自定义任务每次新开一轮。只用当次凭据，不排队续跑，不切账号重试。"""
+    from app.services import console_sessions
+    from app.services.agent_backends import ops_port
+    from app.services.agent_backends.protocol import AgentError, ChatRequest
+    from app.services.console_bridge import store, turns
+    from app.services.console_bridge.frames import TurnFrames
+    from app.services.shared_layer import business
+
+    caps = backend.capabilities()
+    if not (caps.tools and caps.scoped_mcp):
+        raise ValueError(f"{backend.label} 不支持定时任务的独立只读授权，请检查全局智能体")
+    owner = who.get("email")
+    if not owner:
+        raise ValueError("定时任务缺少所有者，无法签发只读授权")
+    sid = slot["session_id"] = store.new_id(backend.id)
+    # 外部只读任务不执行本机命令，不加载用户项目里的脚本。保留工作区分组。
+    cwd = turns._session_dir(sid)
+    store.ensure_session(sid, backend.id, cwd, owner)
+    console_sessions.register_session(sid, owner, workspace)
+    turn = store.begin_turn(sid, payload["message"])
+    frames = TurnFrames(sid, backend.label)
+    status = "unknown"
+    try:
+        req = ChatRequest(message=payload["message"], cwd=cwd, skill=payload.get("skill", ""),
+                          persist=False, write=False)
+        with business.scheduled_access(who):
+            server = ops_port.shared_server(backend.id, backend.label)
+            if not server or not business.handle() or server.token != business.handle():
+                raise ValueError("定时任务未取得本轮只读授权")
+            await turns._attempt(asyncio.Queue(), frames, backend, req)
+        states = {step["status"] for step in frames.recorded_steps()}
+        if slot["stopped"] or "cancelled" in states:
+            status = "stopped"
+        elif "timeout" in states:
+            status = "timeout"
+        elif states & {"pending", "submitted"}:
+            status = "pending"
+        elif not frames.final or not frames.answer() or states & {"unknown", "running"}:
+            status = "unknown"
+        elif states - {"ok"}:
+            status = "partial" if states & {"partial", "ok"} else "error"
+        else:
+            status = "done"
+        return {"status": status, "text": frames.answer(), "session_id": sid}
+    except AgentError as exc:
+        status = {"unconfirmed": "unknown", "timeout": "timeout"}.get(exc.kind, "error")
+        return {"status": status, "detail": str(exc), "session_id": sid}
+    finally:
+        frames.close_running_steps("cancelled" if slot["stopped"] else "unknown")
+        store.finish_turn(sid, turn, _partial_output(frames.answer()), frames.recorded_steps(),
+                          failed=status != "done")
+
+
 def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any]:
     """跑一次任务（阻塞）。返回本次 run 记录。
 
@@ -822,26 +877,35 @@ def run_task_now(task: dict[str, Any], trigger: str = "manual") -> dict[str, Any
             if ws_dir:
                 payload["workspace"] = ws_dir
 
-        # 定时任务往往在半夜/清晨触发，那时 agent daemon 未必还活着。先确保它起来
-        # （和任务台的 /chat/stream 一样走 ensure_available），否则到点只会留下一条
-        # "Connection refused"，而不是应该跑出来的结果。
-        status = svc.ensure_available()
-        if not status.get("available"):
-            _finish_run(run_id, task["id"], status="error",
-                        error=f"IvyeaAgent 不可用：{status.get('error') or '服务未连接'}")
-            return get_run(run_id) or {"id": run_id, "status": "error"}
+        from app.services.agent_backends import registry
+        backend = registry.current()
+        if not backend.capabilities().native_console:
+            from concurrent.futures import CancelledError
+            try:
+                res = _on_main_loop(_external_turn(backend, payload, who, slot, task.get("workspace") or ""), slot)
+            except (asyncio.CancelledError, CancelledError):
+                res = {"status": "stopped" if slot["stopped"] else "unknown"}
+        else:
+            # 定时任务往往在半夜/清晨触发，那时 agent daemon 未必还活着。先确保它起来
+            # （和任务台的 /chat/stream 一样走 ensure_available），否则到点只会留下一条
+            # "Connection refused"，而不是应该跑出来的结果。
+            status = svc.ensure_available()
+            if not status.get("available"):
+                _finish_run(run_id, task["id"], status="error",
+                            error=f"IvyeaAgent 不可用：{status.get('error') or '服务未连接'}")
+                return get_run(run_id) or {"id": run_id, "status": "error"}
 
-        # 工具桥：令牌档位写死 scheduled —— 只能读和出报告，改数据的一律由 ops 拦下。
-        # 没有它的话，定时任务一个板块工具都用不上，"每天早上看看哪个店有问题"只能干想。
-        from app.services import ivyea_ops_tools
-        if svc.is_loopback():
-            payload["ops_bridge"] = {
-                "base_url": f"http://127.0.0.1:{settings.port}/api/ivyea-agent-bridge",
-                "token": ivyea_ops_tools.issue_bridge_token("scheduled", who),
-                "version": 2,
-            }
+            # 工具桥：令牌档位写死 scheduled —— 只能读和出报告，改数据的一律由 ops 拦下。
+            # 没有它的话，定时任务一个板块工具都用不上，"每天早上看看哪个店有问题"只能干想。
+            from app.services import ivyea_ops_tools
+            if svc.is_loopback():
+                payload["ops_bridge"] = {
+                    "base_url": f"http://127.0.0.1:{settings.port}/api/ivyea-agent-bridge",
+                    "token": ivyea_ops_tools.issue_bridge_token("scheduled", who),
+                    "version": 2,
+                }
 
-        res = _agent_turn(svc, payload, slot)
+            res = _agent_turn(svc, payload, slot)
         sid = str(res.get("session_id") or slot.get("session_id") or "")
         text = str(res.get("text") or "")
         state = res["status"]

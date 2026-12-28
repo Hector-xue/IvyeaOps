@@ -24,7 +24,8 @@ def message_state(name: str, content: Any) -> str:
         data = json.loads(text) if isinstance(content, str) else content
     except ValueError:
         data = None
-    if isinstance(data, dict) and (marked or board or "tool" in data or data.get("isError") is True):
+    if isinstance(data, dict) and (marked or board or "tool" in data or data.get("isError") is True
+                                   or (mcp and data.get("pending") is True and data.get("ok") is True)):
         state = str(data.get("state") or data.get("error") or "")
         if state in ("partial", "unknown", "timeout", "cancelled", "submitted", "pending"):
             return state

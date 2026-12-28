@@ -11,6 +11,24 @@ env:
   IVYEA_AGENT_URL: http://127.0.0.1:9
   PYTHONUTF8: '1'
 jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - name: Use the matching public CLI build without a login or model request
+        run: |
+          npm install --prefix "$RUNNER_TEMP/client" --no-audit --ignore-scripts @openai/codex@0.180.0
+          export PATH="$RUNNER_TEMP/client/node_modules/.bin:$PATH"
+          codex --version
+          python -m pip install -r server/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -IB docs/qa-audit/checks/codex_transport.py
   business:
     runs-on: ubuntu-latest
     timeout-minutes: 16
@@ -58,7 +76,7 @@ jobs:
         if: always()
         working-directory: server
         run: |
-          python -m pytest -q --tb=short --timeout=90 --junitxml="$RUNNER_TEMP/transport.xml" tests/test_{business_mcp,shared_layer,adapter_codex_terminal,agent_backends,console_bridge,task_tuning,global_agent_api,bridge_csrf_exempt,report_history,history_protocol,architecture}.py app/tests/test_{ivyea_agent_integration,model_switcher}.py
+          python -m pytest -q --tb=short --timeout=90 --junitxml="$RUNNER_TEMP/transport.xml" tests/test_{business_mcp,shared_layer,adapter_codex_terminal,agent_backends,console_bridge,task_tuning,global_agent_api,bridge_csrf_exempt,report_history,history_protocol,architecture,schedules,schedule_feedback,audit_follows_global_and_sources,custom_data_source,custom_source_rest,bots_sources}.py app/tests/test_{ivyea_agent_integration,model_switcher}.py
           python ../docs/qa-audit/checks/gate.py junit "$RUNNER_TEMP/transport.xml"
       - name: Business, pairing, browser, audit and recovery
         if: always()

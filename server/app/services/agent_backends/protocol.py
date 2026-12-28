@@ -80,6 +80,8 @@ class Capabilities:
     #: 自带多档看图链（主脑直读 / 旁路 / 本地 OCR），全局智能体不能看图时可以由它代看
     vision_chain: bool = False
     image_generation: bool = False
+    #: 支持只读任务临时挂载本轮 MCP，不依赖长期登记或用户预配置的工具。
+    scoped_mcp: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return asdict(self)

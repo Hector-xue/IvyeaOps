@@ -12,12 +12,22 @@ from __future__ import annotations
 
 import json
 import logging
+from contextvars import ContextVar
 from typing import Any, Optional
 
 logger = logging.getLogger("ivyea.services.shared_layer.datasources")
 
 #: 交回给 Agent 的单次结果上限。Sorftime 的类目报告能有几百 KB，整包塞进上下文只会挤掉正事
 _RESULT_MAX = 60_000
+turn_result: ContextVar[Any] = ContextVar("shared_result", default=None)
+
+
+def _registered(cfg: dict) -> set:
+    names = set()
+    for spec in (cfg.get("capabilities") or {}).values():
+        for step in (spec, *(spec.get("steps") or [])):
+            names.update(t for t in (step.get("tool"), step.get("extra_tool")) if t)
+    return names
 
 
 def _builtin(source: str) -> Optional[dict]:
@@ -91,8 +101,12 @@ async def list_tools(source: str, query: str = "", names: Optional[list[str]] = 
     - ``names``：只给这几个工具的完整 inputSchema（调用前看参数用）。
     """
     from app.services import custom_source_transport as _tx    # MCP / REST 同一份协议
-    async with _tx.session(_config(source)) as state:
+    cfg = _config(source)
+    async with _tx.session(cfg) as state:
         tools = await _tx.list_tools(state)
+    if source not in _LABELS:
+        allowed = _registered(cfg)
+        tools = [t for t in tools if t.get("name") in allowed]
     if names:
         wanted = set(names)
         found = [{"name": t.get("name"), "description": str(t.get("description") or "")[:1500],
@@ -116,20 +130,31 @@ async def call(source: str, tool: str, arguments: dict) -> Any:
     from app.services import custom_source_transport as _tx, warehouse
     if not tool:
         raise ValueError("tool 不能为空")
+    cfg = _config(source)
+    if source not in _LABELS and tool not in _registered(cfg):
+        raise PermissionError("这项工具没有登记为取数能力")
     args = _normalize(source, arguments or {})
     wh = warehouse.for_source(source, "relay")   # 数据仓（和报告那条分开存：客户端不同，返回形状不保证一样）：有效期内问过同样的就直接给，不再扣数据源的点
     hit = wh.lookup(tool, args) if wh else None
     from app.services.custom_source_mcp import checked_payload
     if hit is not None:
-        result = checked_payload(tool, hit.data) if not _tx.is_rest(_config(source)) else hit.data
+        result = checked_payload(tool, hit.data) if not _tx.is_rest(cfg) else hit.data
     else:
-        cfg = _config(source)
         async with _tx.session(cfg) as state:
             result = await _tx.call_tool(state, tool, args)
         if not _tx.is_rest(cfg):
             checked_payload(tool, result)
         if wh:
             wh.remember(tool, args, result)
+    turn = turn_result.get()
+    if turn:
+        from app.services.capabilities import results
+        shaped, more = results.shape(turn.owner, result)
+        if more:
+            if more.get("result_id"):
+                turn.results.add(more["result_id"])
+            return {"source": source, "tool": tool, "result": shaped, "truncated": more}
+        return result
     text = json.dumps(result, ensure_ascii=False, default=str)
     if len(text) > _RESULT_MAX:
         return {"truncated": True, "chars": len(text), "head": text[:_RESULT_MAX],

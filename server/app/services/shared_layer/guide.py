@@ -20,12 +20,17 @@ def for_external(system: str, *, skill: str = "") -> str:
         hint = ""
     skill_line = (f"这次任务有现成的技能 {skill}：开始前先用 ivyea_skill_read 读它，按它的流程和输出格式做。"
                   if skill and _shared_skill_exists(skill) else "")
-    from .business import handle
+    from .business import handle, scheduled
     business = ("经营分析优先核对授权数据仓的来源、店铺、站点、币种、业务日与缺失字段。"
                 "以工具实际返回的范围为准，先检查质量及分页，pending 用 ivyea_ops_task，"
                 "truncated 用 ivyea_ops_read_result，未读完整不得推算合计。"
                 "订单项不是去重订单，毛利金额和毛利率分开，广告归因不代表增量，缺证据须说明限制。"
                 if handle() else "")
+    if scheduled():
+        limit = "定时任务只能读已授权的本地报表。没有数据时说明缺口，不补采。"
+        if skill:
+            limit += "此授权无法读取指定技能，请说明未使用该技能。"
+        return "\n\n".join((system.strip(), business, limit))
     parts = [p for p in (system.strip(), _SHARED, business, skill_line, hint) if p]
     return "\n\n".join(parts)
 

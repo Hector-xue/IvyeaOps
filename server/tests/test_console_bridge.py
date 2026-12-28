@@ -766,3 +766,62 @@ def test_external_nonpersistent_and_tool_free_turns(monkeypatch, tmp_path):
         reply = router.chat(body, None, ALICE["email"])
         assert reply["text"] == ("工具轮" if use_tools else "纯文本")
     assert not store.listing(ALICE["email"], False)
+
+
+@pytest.mark.parametrize("server,tid,result,settled", [
+    ("ivyea-ops", "a", {"ok": True, "result": "x" * 3000}, True),
+    ("ivyea-ops", "other", {"ok": True}, False),
+    ("unrelated", "a", {"ok": True}, False),
+    ("ivyea-ops", "a", {"ok": False, "error": "task_not_found"}, False),
+    ("ivyea-ops", "a", {"ok": True, "pending": True, "task_id": "a"}, False),
+    ("ivyea-ops", "a", {"ok": True, "task_id": "other"}, False),
+    ("ivyea-ops", "a", {"data": "malformed"}, False),
+    ("ivyea-ops", "a", {"ok": True}, False),
+    ("ivyea-ops", "a", {"ok": True, "state": "partial", "result": "x" * 3000}, False),
+])
+def test_pending_requires_matching_task_receipt(monkeypatch, tmp_path, server, tid, result, settled):
+    import json
+    from app.routers import ivyea_agent as router
+    from app.services.agent_backends import codex
+
+    class Backend:
+        async def run_task(self, req):
+            ev = codex._Events()
+            for key, source, name, args, data in (
+                ("q1", "ivyea-ops", "bi_query", {}, {"ok": True, "pending": True, "task_id": "a"}),
+                ("q2", "ivyea-ops", "ivyea_ops_task", {"task_id": "a"},
+                 {"ok": True, "pending": True, "task_id": "a"}),
+                ("q3", server, "ivyea_ops_task", {"task_id": tid}, result),
+            ):
+                ev.feed(json.dumps({"type": "item.completed", "item": {
+                    "id": key, "type": "mcp_tool_call", "server": source, "tool": name, "arguments": args,
+                    "status": "completed", "result": {"content": [{"type": "text", "text": json.dumps(data)}]},
+                }}))
+            return TaskResult(text="巡检结束", events=ev.events)
+
+    _route_env(monkeypatch, tmp_path, Backend())
+    result_frame = router.chat(router.ChatBody(message="查数据"), None, ALICE["email"])
+    assert result_frame["ok"] is settled
+    sid = result_frame["session_id"]
+    assert ("核对回执" in store.history(sid)[-1]["content"]) == (not settled)
+    steps = store.detail(sid)["steps"]
+    assert [s["status"] for s in steps[:2]] == (["ok", "ok"] if settled else ["pending", "pending"])
+
+
+def test_large_poll_receipts_match_on_both_claude_paths():
+    import json
+    from app.services.agent_backends.claude import _StreamJson
+    frames = F.TurnFrames("s", "Claude")
+    frames.feed({"kind": "tool_start", "id": "a", "name": "mcp__ops__bi_query"})
+    frames.feed({"kind": "tool_end", "id": "a", "ok": True, "content": {
+        "ok": True, "pending": True, "task_id": "job"}})
+    frames.feed({"kind": "tool_start", "id": "b", "name": "mcp__ops__ivyea_ops_task",
+                 "input": {"task_id": "job"}})
+    result = json.dumps({"result": "detail" * 500, "ok": True, "tool": {"name": "bi_query"}})
+    event = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "b", "content": [{"type": "text", "text": result}]}]}}
+    stream = _StreamJson()
+    stream.feed(json.dumps(event))
+    [end] = chat_events(event)
+    assert stream.events[0]["content"] == end["content"] and "detail" not in end["content"]
+    assert [d["status"] for _, d in frames.feed(end)] == ["ok", "ok"]

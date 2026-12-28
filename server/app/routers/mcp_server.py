@@ -109,7 +109,8 @@ async def rpc(body: RpcBody, request: Request,
         # **只列这个令牌调得动的工具**。列出一个调用必然 401 的工具，
         # 对面的 Agent 只会反复重试然后给用户一个说不清的失败。
         return {"jsonrpc": "2.0", "id": body.id, "result": {
-            "tools": shared_tools.listed(scopes) + (business.listed(business.catalog(row)) if "turn" in row else []),
+            "tools": [t for t in shared_tools.listed(scopes) if business.allow_shared(row, t["name"])]
+                     + (business.listed(business.catalog(row)) if "turn" in row else []),
         }}
 
     if method == "tools/call":
@@ -119,8 +120,13 @@ async def rpc(body: RpcBody, request: Request,
         row = _auth(request, authorization, need=scope)
         from app.core import audit
         args = params.get("arguments", {})
-        if spec:
-            result = await shared_tools.call(name, args)
+        if spec and business.allow_shared(row, name):
+            from app.services.shared_layer import datasources
+            reset = datasources.turn_result.set(row.get("turn"))
+            try:
+                result = await shared_tools.call(name, args)
+            finally:
+                datasources.turn_result.reset(reset)
         elif "turn" in row and (entry := business.catalog(row).get(name)):
             result = await business.call(row, entry, args)
         else:

@@ -19,7 +19,7 @@ from app.services.bi import warehouse
 from app.services.console_bridge import store
 from app.services.shared_layer import business
 
-QUERY = dict(source="api", sids="41", start="2026-11-08", end="2026-11-14")
+QUERY = {"source": "api", "sids": "41", "start": "2026-11-08", "end": "2026-11-14"}
 ORIGIN = "http://localhost:8001"
 
 
@@ -32,9 +32,12 @@ def ledger(tmp_path, monkeypatch):
     source = Path(__file__).resolve().parents[2] / "docs/qa-audit/checks/business_model.py"
     fixture = runpy.run_path(str(source))
     fixture["seed"](warehouse)
+    from app.services import console_sessions
+    console_sessions.init_db()
     mcp_tokens.init_db()
     cookie = security.issue_session("admin", "admin")
-    cu = security.current_user.set(security.require_user_info(cookie))
+    cu = security.current_user.set(None)
+    security.require_user_info(cookie)
     ck = security.current_session.set(security.session_digest(cookie))
     try:
         yield cookie, fixture["CASES"]
@@ -101,9 +104,9 @@ def test_original_fixture_and_wire_contract(ledger):
                 row, = (await call(c, key, "bi_query", dict(QUERY, view="asin", q="B00000002B")))["result"]["rows"]
                 assert row["volume_up_profit_down"] and row["predict_gross_profit_delta"] == -84
                 assert (row["spend"], row["ad_sales_amount"]) == (168, 504)
-                for k, want in dict(acos=1/3, tacos=.2, roas=3, refund_rate=1/3, return_rate=1/6,
-                                    tacos_prev=.3, ad_sales_share=.6, ad_sales_share_prev=.9,
-                                    return_rate_prev=.25, margin_prev=.2, margin=1/30).items():
+                for k, want in {"acos": 1/3, "tacos": .2, "roas": 3, "refund_rate": 1/3, "return_rate": 1/6,
+                                "tacos_prev": .3, "ad_sales_share": .6, "ad_sales_share_prev": .9,
+                                "return_rate_prev": .25, "margin_prev": .2, "margin": 1/30}.items():
                     assert row[k] == pytest.approx(want)
                 m = (await call(c, key, "bi_margin_diagnosis", QUERY))["result"]
                 assert (m["profit_prev"], m["profit"]) == (252, 168)
@@ -117,7 +120,7 @@ def test_original_fixture_and_wire_contract(ledger):
                 await call(c, key, "data_sources_local_report", {"kind": "keywords_7d"}, error=True)
                 total_reply = await call(c, key, "bi_query", QUERY)
                 rid = total_reply["truncated"]["result_id"]
-                page = await call(c, key, "ivyea_ops_read_result", dict(result_id=rid, path="series", limit=3))
+                page = await call(c, key, "ivyea_ops_read_result", {"result_id": rid, "path": "series", "limit": 3})
                 assert len(page["rows"]) == 3 and page["next_offset"] == 3
             with business.console_access(False):
                 await call(c, business.handle(), "ivyea_ops_read_result", {"result_id": rid}, error=True)
@@ -154,7 +157,7 @@ def test_console_adapter_transport_only(ledger, monkeypatch):
             assert "bi_query" in {t["name"] for t in (await rpc(c, key, "tools/list"))["tools"]}
             result = await rpc(c, key, "tools/call", name="bi_query", arguments=QUERY)
             assert result["isError"] is False
-        yield json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "t",
+        yield json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "id": "t", "status": "completed",
                           "server": "ivyea-ops", "tool": "bi_query", "arguments": QUERY, "result": result}})
         yield json.dumps({"type": "item.completed", "item": {"type": "agent_message",
                           "text": "fixture-receipt-" + str(len(seen))}})
@@ -182,3 +185,91 @@ def test_console_adapter_transport_only(ledger, monkeypatch):
                 await rpc(c, seen[-1], "tools/list", status=401)
             assert len(set(seen)) == 3
     asyncio.run(run())
+
+
+def test_unpublished_ledger_reconciles_all_pages(ledger):
+    """Independent randomized holdout, including repeats, currency change and a missing day."""
+    import random
+    rng = random.SystemRandom()
+    warehouse.save_stores([{"sid": 61, "name": "Same", "country": "US"},
+                           {"sid": 62, "name": "Same", "country": "DE"}])
+    oracle = {}
+    for day in range(1, 15):
+        lines = []
+        for i in range(29):
+            name = f"B{3000+i:09d}"
+            sales = rng.randrange(8, 500)
+            ad = rng.randrange(1, sales+1)
+            units = rng.randrange(1, 14)
+            spend = rng.randrange(0, 51)
+            gross = rng.randrange(-20, 90)
+            refunds = rng.randrange(0, units+1)
+            line = dict.fromkeys(warehouse.SUM_METRICS, 0)
+            line.update(asin=name, amount=sales, ad_sales_amount=ad, volume=units, spend=spend,
+                        predict_gross_profit=gross, return_count=refunds, sessions_total=60,
+                        clicks=9, impressions=201, buy_box_percentage=.93, ad_order_quantity=1)
+            lines.append(line)
+            totals = oracle.setdefault((name, day > 7), [0]*6)
+            for idx, value in enumerate((sales, ad, units, spend, gross, refunds)):
+                totals[idx] += value
+        date = f"2026-11-{day:02}"
+        warehouse.replace_day(61, date, "USD", lines)
+        warehouse.replace_day(62, date, "EUR" if day == 5 else "USD", lines[:1])
+
+    async def run():
+        async with client() as c:
+            with business.console_access(False):
+                key = business.handle()
+                args = {**QUERY, "sids": "61", "view": "asin", "limit": 29}
+                seen = set()
+                while True:
+                    page = (await call(c, key, "bi_query", args))["result"]
+                    assert page["prev_quality"] == page["quality"] == "complete"
+                    for row in page["rows"]:
+                        name = row["asin"]
+                        assert name not in seen
+                        seen.add(name)
+                        for now, suffix in ((True, ""), (False, "_prev")):
+                            sales, ad, units, spend, profit, refunds = oracle[name, now]
+                            for k, expected in (("amount", sales), ("volume", units), ("ad_sales_share", ad/sales),
+                                                ("predict_gross_profit", profit), ("refund_rate", refunds/units),
+                                                ("margin", profit/sales), ("acos", spend/ad), ("tacos", spend/sales)):
+                                assert row[k+suffix] == pytest.approx(expected)
+                        assert row["volume_up_profit_down"] == (
+                            oracle[name, True][2] > oracle[name, False][2] and
+                            oracle[name, True][4] < oracle[name, False][4])
+                    if page["next_offset"] is None:
+                        break
+                    assert page["next_offset"] == len(seen)
+                    args["offset"] = len(seen)
+                assert len(seen) == 29
+                mixed = (await call(c, key, "bi_query", {**QUERY, "sids": "61,62", "view": "store"}))["result"]
+                assert mixed["quality"] == "complete" and mixed["prev_quality"] != "complete"
+                assert "2026-11-05" in mixed["prev_missing_dates"]
+                assert all("margin_prev" not in item for item in mixed["rows"])
+                assert {item["country"] for item in mixed["rows"]} == {"US", "DE"}
+    asyncio.run(run())
+
+
+def test_member_and_scheduled_scope(ledger, monkeypatch):
+    from app.core import users
+    member = {"id": 26, "email": "qa@example.invalid", "permissions": ["agents"], "status": "active", "role": "user"}
+    monkeypatch.setattr(users, "get_by_id", lambda uid: member if uid == 26 else None)
+    ck = security.current_session.set(security.session_digest(security.issue_session(26, "user")))
+    cu = security.current_user.set(member)
+    try:
+        with business.console_access(True):
+            row = business.resolve(business.handle())
+            assert not {"bi_query", "store_profit", "data_sources_local_report"} & business.catalog(row).keys()
+            assert not any(business.allow_shared(row, tool) for tool in
+                           ("ivyea_ads_findings", "ivyea_memory_get", "ivyea_skill_read", "ivyea_datasource_call"))
+            member["permissions"] = []
+            assert not business.resolve(business.handle())
+    finally:
+        security.current_session.reset(ck)
+        security.current_user.reset(cu)
+    with business.scheduled_access(security.current_user.get()):
+        row = business.resolve(business.handle())
+        assert row["scopes"] == "read"
+        assert not business.allow_shared(row, "ivyea_datasource_call")
+        assert "bi_query" in business.catalog(row) and "lingxing_read" not in business.catalog(row)
