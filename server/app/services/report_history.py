@@ -12,6 +12,7 @@ from app.core.history_storage import (
     protect_existing as protect_existing,
     initialize_managed as initialize_managed,
     transaction,
+    verify_row,
 )
 from app.services.report_sources import normalize_data_source
 
@@ -22,15 +23,21 @@ class HistoryConflict(Exception):
     """已删除、过期或冲突的写入不可当成新建。"""
 
 
-def read(connect, table, limit):
+def read(connect, table, limit, *, mention=None):
     with connection(connect) as db:
         db.execute("BEGIN")
-        receipts = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_receipts'").fetchone()
+        names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if db.execute("PRAGMA user_version").fetchone()[0] and "history_receipts" not in names:
+            raise HistoryUnavailable("历史回执表缺失")
         rows = []
-        for item in db.execute(f"SELECT * FROM {table} ORDER BY {_ORDER} LIMIT ?", (limit,)):
+        where, params = ("", (limit,)) if mention is None else (" WHERE upper(query) LIKE ?", (f"%{mention}%", limit))
+        for item in db.execute(f"SELECT * FROM {table}{where} ORDER BY {_ORDER} LIMIT ?", params):
             row = dict(item)
-            ver = receipts and db.execute("SELECT version FROM history_receipts WHERE id=?", (row["id"],)).fetchone()
-            row["version"] = ver[0] if ver else fingerprint(row)
+            receipt = None
+            if "history_receipts" in names:
+                receipt = db.execute("SELECT version,previous FROM history_receipts WHERE id=?", (row["id"],)).fetchone()
+            verify_row(db, row, receipt, chain="history_edits" in names)
+            row["version"] = receipt[0] if receipt else fingerprint(row)
             rows.append(row)
         return rows
 
@@ -46,9 +53,11 @@ def remember_old(db, row):
 
 def remove(db, table, key):
     row = db.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
-    if row and not db.execute("SELECT 1 FROM history_receipts WHERE id=?", (key,)).fetchone():
-        remember_old(db, dict(row))
     if row:
+        receipt = db.execute("SELECT version,previous FROM history_receipts WHERE id=?", (key,)).fetchone()
+        verify_row(db, dict(row), receipt)
+        if not receipt:
+            remember_old(db, dict(row))
         change(db, f"DELETE FROM {table} WHERE id=?", (key,))
 
 
@@ -100,11 +109,11 @@ def store(connect, table, limit, *, id, expected_version=None, **fields):
             else:
                 id = uuid.uuid4().hex
 
-        meta = db.execute("SELECT * FROM history_receipts WHERE id=?", (id,)).fetchone()
+        meta = db.execute("SELECT version,previous FROM history_receipts WHERE id=?", (id,)).fetchone()
         item = db.execute(f"SELECT * FROM {table} WHERE id=?", (id,)).fetchone()
-        version = uuid.uuid4().hex
         if item:
             row = dict(item)
+            verify_row(db, row, meta)
             current = meta["version"] if meta else fingerprint(row)
             if editing and table != "deep_history" and fields["data_source"] != row["data_source"]:
                 fields["data_source"] = normalize_data_source(fields["data_source"])
@@ -117,6 +126,7 @@ def store(connect, table, limit, *, id, expected_version=None, **fields):
                 raise HistoryConflict("编辑不能更改创建时间")
             if not meta:
                 remember_old(db, row)
+            version = uuid.uuid4().hex
             assignments = ",".join(f"{col}=?" for col in fields)
             change(db, f"UPDATE {table} SET {assignments} WHERE id=?", (*fields.values(), id))
             change(db, "UPDATE history_receipts SET version=?, previous=? WHERE id=?", (version, current, id))
@@ -132,6 +142,10 @@ def store(connect, table, limit, *, id, expected_version=None, **fields):
             columns = ",".join(fields)
             slots = ",".join("?" for _ in fields)
             change(db, f"INSERT INTO {table}(id,{columns}) VALUES(?,{slots})", (id, *fields.values()))
+            saved = db.execute(f"SELECT * FROM {table} WHERE id=?", (id,)).fetchone()
+            if not saved or any(saved[k] != v for k, v in fields.items()):
+                raise HistoryUnavailable("历史新建回读不符")
+            version = fingerprint(dict(saved))
             change(db, "INSERT INTO history_receipts VALUES(?,?,NULL)", (id, version))
             if legacy:
                 change(db, "INSERT INTO history_legacy_keys VALUES(?,?)", (legacy, id))

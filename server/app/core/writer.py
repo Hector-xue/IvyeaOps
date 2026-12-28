@@ -8,7 +8,7 @@ import stat
 import sys
 import threading
 
-from app.core.history_storage import _TABLES, fingerprint as history_fingerprint
+from app.core.history_storage import _TABLES, HistoryUnavailable, verify_store
 
 _MARK = ".ivyea-writer"
 _HELD = ExitStack()
@@ -194,7 +194,7 @@ def check_cold_writers(root):
         "lingxing.sqlite3": {"lingxing_op_ticket": f"status IS NULL OR status NOT IN {_FINISHED_TICKETS}"},
         "desk.sqlite3": {"nodes": "revoked_at IS NULL",
                          "tasks": "status IS NULL OR status NOT IN ('done','failed','cancelled','expired')",
-                         "confirms": "decision IS NULL"},
+                         "confirms": "decision IS NULL OR decision NOT IN ('approve','reject','timeout','cancelled')"},
         "jobs.sqlite3": {"jobs": "status IS NULL OR status NOT IN ('failed','cancelled','succeeded')"},
         "schedules.sqlite3": {
             "scheduled_tasks": "enabled IS NOT 0",
@@ -311,6 +311,10 @@ def _check_history_floor(root):
                 if (conn.execute("PRAGMA user_version").fetchone()[0] != 2
                         or not {table, "history_receipts", "history_legacy_keys"} <= names):
                     raise RuntimeError("历史库版本或回执缺失，请保留现有数据并核对恢复点")
+                try:
+                    verify_store(conn, table, chain="history_edits" in names)
+                except HistoryUnavailable as exc:
+                    raise RuntimeError("历史报告与回执不符，请保留现有数据并核对恢复点") from exc
 
 
 @contextmanager
@@ -362,20 +366,7 @@ def _check_edits(db, table):
         ON newer.id=kept.id AND newer.previous=kept.version LIMIT 1
     """).fetchone():
         raise RuntimeError("历史回执退回旧版本")
-    if chain:
-        import sqlite3
-        # A partial restore can keep a valid chain but revert the payload alone.
-        rows = db.execute(f"""
-            SELECT now.*, edit.digest AS expected_digest
-            FROM live.{table} now JOIN live.history_receipts kept ON now.id=kept.id
-            JOIN live.history_edits edit ON edit.id=kept.id AND edit.version=kept.version
-        """)
-        rows.row_factory = sqlite3.Row
-        for row in rows:
-            values = dict(row)
-            expected = values.pop("expected_digest")
-            if history_fingerprint(values) != expected:
-                raise RuntimeError("历史正文或元数据与编辑回执不符")
+    # _check_history_floor already validated each live row against its recorded head.
     # A report can be edited repeatedly between two seals, then even be deleted.
     # UNION also terminates a malformed cycle. The first edge must match the receipt.
     for key, base, head, parent in db.execute("""
@@ -476,6 +467,13 @@ def check_history_progress(previous, current):
                     if _has_table(db, "main", "tasks"):
                         _preserve_rows(db, "tasks", "old.status IN ('done','failed','cancelled','expired')",
                                        "已封存电脑任务终态缺失或改变")
+                    if _has_table(db, "main", "steps"):
+                        if not _has_table(db, "live", "steps") or db.execute("""
+                            SELECT 1 FROM main.steps old LEFT JOIN live.steps kept
+                            ON old.task_id=kept.task_id AND old.seq=kept.seq
+                            WHERE kept.task_id IS NULL OR kept.body IS NOT old.body OR kept.at IS NOT old.at LIMIT 1
+                        """).fetchone():
+                            raise RuntimeError("已封存电脑操作步骤缺失或改变")
                     if _has_table(db, "main", "confirms"):
                         _preserve_rows(db, "confirms", "old.decision IS NOT NULL",
                                        "已封存电脑确认记录缺失或改变")

@@ -89,14 +89,9 @@ def delete_history(entry_id: str) -> dict:
 
 def history_mentioning(asin: str, limit: int = 20) -> List[Dict[str, Any]]:
     """查询对象里提到这个 ASIN 的分析记录（ASIN 详情页用）。"""
-    conn = history_connect()
-    try:
-        rows = conn.execute(
-            "SELECT id, tool, title, query, country, ts FROM deep_history "
-            "WHERE upper(query) LIKE ? ORDER BY ts DESC LIMIT ?", (f"%{asin}%", limit)).fetchall()
-    finally:
-        conn.close()
-    return [dict(r) for r in rows]
+    fields = ("id", "tool", "title", "query", "country", "ts")
+    rows = report_history.read(history_connect, "deep_history", limit, mention=asin)
+    return [{key: row[key] for key in fields} for row in rows]
 
 
 async def generate_report(tool: str, query: str, country: str = "US") -> dict:

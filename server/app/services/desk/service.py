@@ -106,20 +106,27 @@ def _public_params(task):
     return {k: v for k, v in (task.get("params") or {}).items() if k != "_batch_run"}
 
 
-def _stop_unlicensed(task, info):
-    """Member reads require the original station, query kind and an unexpired assignment."""
+def _member_denial(task, info):
+    """A confirmation can outlast its own member assignment."""
     if not task["type"].startswith("member.") or machine.is_final(task["status"]):
-        return False
+        return None
     params = task.get("params") or {}
     kind = task["type"].split(".", 1)[1]
     scope = f"{kind}:{params.get('kind')}:{params.get('site')}"
     if type(params.get("expires")) is not int or params["expires"] <= time.time():
-        _move(task, "expire", finished_at=time.time(), error="会员查询已到期")
-    elif (info.get("locked") or task["type"] not in info.get("types", [])
-          or scope not in info.get("member_scopes", []) or not _batch_active(task)):
-        _move(task, "cancel", cancel=1, finished_at=time.time(), error="电脑锁屏、批次已停止或会员查询范围已关闭")
-    else:
+        return "expire", "会员查询已到期"
+    if (info.get("locked") or task["type"] not in info.get("types", [])
+            or scope not in info.get("member_scopes", []) or not _batch_active(task)):
+        return "cancel", "电脑锁屏、批次已停止或会员查询范围已关闭"
+    return None
+
+
+def _stop_unlicensed(task, info):
+    denial = _member_denial(task, info)
+    if not denial:
         return False
+    event, reason = denial
+    _move(task, event, finished_at=time.time(), error=reason, **({"cancel": 1} if event == "cancel" else {}))
     return True
 
 
@@ -243,6 +250,8 @@ def _answer(node, task_id, cid):
     c = store.get_confirm(cid)
     if not c or c["task_id"] != task_id:
         raise DeskError(404, "没有这条确认")
+    if t["type"].startswith("member.") and _stop_unlicensed(t, _active(node).get("info") or {}):
+        return {"decision": "expired", "cancel": True}
     if c["decision"] is None and time.time() >= c["deadline"]:
         _reject(c, "timeout", "system")
         return {"decision": "timeout", "cancel": True}
@@ -352,6 +361,11 @@ def decide(cid: str, approve: bool, by: str) -> Dict[str, Any]:
         raise DeskError(409, "任务已经不在等待确认")
     if approve:
         from app.services.commerce.ad_scope import _approval_allowed
+        if t["type"].startswith("member."):
+            live = _active({"id": t["node_id"]})
+            denial = _member_denial(t, live.get("info") or {})
+            if denial:
+                raise DeskError(409, denial[1])
         if not _approval_allowed(t):
             raise DeskError(409, "广告工单或授权已失效，请取消任务并重新核对")
         store.decide(cid, "approve", by)

@@ -106,19 +106,19 @@ _INSERT = (
 )
 
 
-def _insert_settings_event(conn, values):
+def _insert_event(conn, values):
     # In an explicit transaction, SQLite rowcount can still be one if an
     # AFTER trigger deleted or changed the row. Do not discard its receipt.
     before = conn.total_changes
     result = conn.execute(_INSERT, values)
     if result.rowcount != 1 or conn.total_changes != before + 1:
-        raise sqlite3.IntegrityError("配置审计写入异常")
+        raise sqlite3.IntegrityError("审计写入异常")
     saved = conn.execute("""
         SELECT ts,actor_id,actor_name,module,action,target,outcome,detail,request_id
         FROM audit_log WHERE id=?
     """, (result.lastrowid,)).fetchone()
     if saved is None or tuple(saved) != values:
-        raise sqlite3.IntegrityError("配置审计回读不符")
+        raise sqlite3.IntegrityError("审计回读不符")
 
 
 @contextmanager
@@ -157,7 +157,7 @@ def settings_migration():
                 if sorted(rows[0][1].split(",")) != receipt["keys"]:
                     raise sqlite3.IntegrityError("迁移字段与回执冲突")
             if not rows:
-                _insert_settings_event(conn, (
+                _insert_event(conn, (
                     int(time.time()), None, "system", "settings_recovery", "observed",
                     "models_migrated", "unknown", observed, key,
                 ))
@@ -178,7 +178,7 @@ def settings_migration():
             """).fetchone():
                 raise sqlite3.IntegrityError("配置与迁移记录不同步，禁止重复迁移")
             # 只收迁移代码指定的键名，无配置值、请求或账号信息。
-            _insert_settings_event(conn, (
+            _insert_event(conn, (
                 int(time.time()), None, "system", "settings", "save",
                 ",".join(sorted(keys)), "ok", None, receipt["id"],
             ))
@@ -203,7 +203,7 @@ def claim_legacy_brain(receipt, fields, *, skip):
         """):
             if any(field in str(row[0]) or field in str(row[1]) for field in fields):
                 return False
-        _insert_settings_event(conn, (
+        _insert_event(conn, (
             int(time.time()), None, "system", "settings", "legacy_brain",
             ",".join(sorted(fields)), "skipped" if skip else "pending", None, receipt["id"],
         ))
@@ -265,7 +265,7 @@ def _settings_event(conn, item, *, recovery):
     else:
         actor_id, actor_name = _current_actor()
         module, action, outcome, request = "settings", "save", result_status, obs.get_request_id()
-    _insert_settings_event(conn, (
+    _insert_event(conn, (
         int(time.time()), actor_id, actor_name, module, action, target, outcome, detail, request,
     ))
 
@@ -328,13 +328,11 @@ def record(
             payload = scrub(payload)[:4000]
 
         with closing(_connect()) as conn, conn:
-            result = conn.execute(
-                _INSERT,
-                (int(time.time()), actor_id, actor_name, module, action,
-                 scrub(str(target))[:1000], outcome, payload, obs.get_request_id()),
-            )
-            if result.rowcount != 1:
-                raise sqlite3.IntegrityError("未写入审计流水")
+            conn.execute("BEGIN IMMEDIATE")
+            _insert_event(conn, (
+                int(time.time()), None if actor_id is None else str(actor_id), actor_name, module, action,
+                scrub(str(target))[:1000], outcome, payload, obs.get_request_id(),
+            ))
     except Exception as exc:  # noqa: BLE001
         # 审计系统的通病就是"为了不丢记录而让主流程失败"。这里明确反过来。
         logger.warning("审计写入失败（不影响业务动作）：%s", type(exc).__name__)

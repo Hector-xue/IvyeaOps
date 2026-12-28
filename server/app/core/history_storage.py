@@ -37,7 +37,8 @@ def fingerprint(fields):
 
 
 def change(db, sql, values):
-    if db.execute(sql, values).rowcount != 1:
+    before = db.total_changes
+    if db.execute(sql, values).rowcount != 1 or db.total_changes != before + 1:
         raise HistoryUnavailable("历史写入未生效")
 
 
@@ -47,6 +48,32 @@ _TABLES = {
     "deep_history": "deep_analysis_history.sqlite3",
 }
 _WRITER = "ivyea_history_v2"
+
+
+def verify_row(db, row, receipt, *, chain=True):
+    """Check the stored row before trusting its receipt for replay, display or another write."""
+    key = row["id"]
+    version, previous = receipt if receipt else (None, None)
+    if chain and db.execute("SELECT 1 FROM history_edits WHERE id=? LIMIT 1", (key,)).fetchone():
+        edge = db.execute("""
+            SELECT digest FROM history_edits WHERE id=? AND version=? AND previous=?
+            AND NOT EXISTS (SELECT 1 FROM history_edits WHERE id=? AND previous=?)
+        """, (key, version, previous, key, version)).fetchone()
+        if not edge or edge[0] != fingerprint(row):
+            raise HistoryUnavailable("历史正文或版本与编辑回执不符")
+    elif version and len(version) == 64 and (previous is not None or version != fingerprint(row)):
+        # New creations use the same whole-row fingerprint as adopted legacy records.
+        # Existing opaque UUID receipts carry no original digest.
+        raise HistoryUnavailable("历史正文或元数据与创建回执不符")
+
+
+def verify_store(db, table, *, chain=True):
+    """Also covers a new user database that has no earlier sealed counterpart."""
+    rows = db.execute(f"SELECT * FROM {table}")
+    rows.row_factory = sqlite3.Row
+    for row in rows:
+        receipt = db.execute("SELECT version,previous FROM history_receipts WHERE id=?", (row["id"],)).fetchone()
+        verify_row(db, dict(row), receipt, chain=chain)
 
 
 def _protect(db, table):
@@ -94,6 +121,7 @@ def protect_existing(root):
                     return sqlite3.connect(path.resolve().as_uri() + "?mode=rw", uri=True,
                                            isolation_level=None, timeout=10.0)
                 with transaction(connect, table) as db:
+                    verify_store(db, table)
                     if db.execute("PRAGMA page_count").fetchone()[0] >= 16384:
                         logging.getLogger(__name__).warning("历史库已达 16384 页，请核对容量并验证备份")
 

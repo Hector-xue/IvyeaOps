@@ -411,3 +411,154 @@ def test_cold_offline_client_cannot_reopen_sealed_decisions(tmp_path, fault):
         db.commit()
     with pytest.raises(RuntimeError, match="任务|确认"):
         writer.check_history_progress(prior, latest)
+
+
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("operation", ["read", "edit", "delete", "startup", "seal"])
+def test_inconsistent_report_cannot_be_adopted_even_in_a_new_user_store(tmp_path, monkeypatch, edited, operation):
+    from app.services import market_research as market, report_history
+
+    old, live = tmp_path / "old", tmp_path / "live"
+    old.mkdir()
+    path = live / "users" / "new" / "market_history.sqlite3"
+    path.parent.mkdir(parents=True)
+    monkeypatch.setattr(market, "history_db_path", lambda: str(path))
+    args = {"id": "fixed", "mode": "keyword", "marketplace": "US", "query": "fixture", "ts": 123}
+    v = market.write_history(**args, report="first")["version"]
+    if edited:
+        v = market.write_history(**args, report="current", expected_version=v)["version"]
+    writer.check_history_progress(old, live)
+    with closing(sqlite3.connect(path)) as db:
+        db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.execute("UPDATE market_history SET report='stale'")
+        db.commit()
+        if operation == "seal":
+            with pytest.raises(RuntimeError, match="历史"):
+                writer.check_history_progress(old, live)
+        else:
+            with pytest.raises(report_history.HistoryUnavailable):
+                if operation == "read":
+                    market.list_history()
+                elif operation == "edit":
+                    market.write_history(**args, report="overwrite", expected_version=v)
+                elif operation == "delete":
+                    market.delete_history("fixed", v)
+                else:
+                    report_history.protect_existing(live)
+        assert db.execute("SELECT report FROM market_history").fetchall() == [("stale",)]
+        assert db.execute("SELECT version FROM history_receipts").fetchall() == [(v,)]
+
+
+def test_creation_receipt_never_acknowledges_a_changed_insert(tmp_path):
+    from app.services import market_research as market, report_history
+
+    with closing(market.history_connect()) as db:
+        db.execute("CREATE TRIGGER rewrite AFTER INSERT ON market_history BEGIN "
+                   "UPDATE market_history SET report='wrong' WHERE id=NEW.id; END")
+        with pytest.raises(report_history.HistoryUnavailable):
+            market.write_history(id="fixed", mode="keyword", query="fixture", marketplace="US", ts=123, report="new")
+        assert not db.execute("SELECT 1 FROM market_history").fetchall()
+
+
+def test_ordinary_audit_cannot_turn_unknown_into_success_or_remove_a_prior_receipt(caplog):
+    audit.init_db()
+    audit.record("desk", "revoked", target="synthetic")
+    with closing(sqlite3.connect(audit._db_path())) as db:
+        db.execute("CREATE TRIGGER mutate AFTER INSERT ON audit_log BEGIN "
+                   "DELETE FROM audit_log WHERE id<NEW.id; UPDATE audit_log SET outcome='ok' WHERE id=NEW.id; END")
+        audit.record("desk", "received", outcome="unknown")
+    assert [(e["action"], e["outcome"]) for e in audit.query()] == [("revoked", "ok")]
+    assert "审计写入失败" in caplog.text
+
+
+@pytest.mark.parametrize("fault", ["delete", "rewrite", "unknown"])
+def test_sealed_client_steps_and_known_decisions_required(tmp_path, fault):
+    import shutil
+    from app.services.desk import store
+
+    old, live = tmp_path / "old", tmp_path / "live"
+    settings.data_dir = live
+    nid = store.add_node("fixture")["node"]["id"]
+    task = store.add_task("desk.ping", {}, node_id=nid)
+    store.add_step(task, {"kind": "intent"})
+    store.add_confirm(task, {}, 30)
+    assert store.revoke_node(nid)
+    shutil.copytree(live, old)
+    writer.check_cold_writers(live)
+    writer.check_history_progress(old, live)
+    with closing(sqlite3.connect(live / "desk.sqlite3")) as db:
+        db.execute({
+            "delete": "DELETE FROM steps",
+            "rewrite": "UPDATE steps SET body='{}'",
+            "unknown": "UPDATE confirms SET decision='future'",
+        }[fault])
+        db.commit()
+    if fault == "unknown":
+        with pytest.raises(RuntimeError, match="任务"):
+            writer.check_cold_writers(live)
+    else:
+        with pytest.raises(RuntimeError, match="步骤"):
+            writer.check_history_progress(old, live)
+
+
+def test_old_client_cannot_collect_or_grant_approval_after_member_scope_expires(monkeypatch):
+    import asyncio
+    import time
+    from app.services.desk import service, store
+
+    node = store.add_node("fixture")["node"]
+    kind = "member.sellersprite"
+    service.hello(node, {"types": [kind], "member_scopes": ["sellersprite:keyword:US"]})
+    expires = int(time.time()) + 60
+    params = {"query": "lamp", "site": "US", "kind": "keyword", "expires": expires}
+    pending = []
+    for _ in range(2):
+        task = service.create(kind, params, node_id=node["id"])["id"]
+        assert service._claim(node)["id"] == task
+        service.report(node, task, "start", {})
+        cid = service.report(node, task, "confirm", {"timeout_s": 600})["confirm_id"]
+        pending.append((task, cid))
+    task, cid = pending[0]
+    assert service.decide(cid, True, "fixture")["decision"] == "approve"
+    monkeypatch.setattr(time, "time", lambda: expires)
+    result = asyncio.run(service.wait_confirm(node, task, cid, 0))
+    assert result["cancel"] and result["decision"] != "approve"
+    assert store.get_task(task)["status"] == "expired"
+    assert store.get_confirm(cid)["decision"] == "approve"
+    with pytest.raises(service.DeskError) as exc:
+        service.decide(pending[1][1], True, "fixture")
+    assert exc.value.status == 409
+    assert store.get_confirm(pending[1][1])["decision"] != "approve"
+
+
+def test_asin_detail_rejects_changed_analysis_metadata_and_keeps_the_projection(tmp_path, monkeypatch):
+    from app.routers.asin import _analyses
+    from app.services import deep_analysis, report_history
+
+    path = tmp_path / "deep_analysis_history.sqlite3"
+    monkeypatch.setattr(deep_analysis, "history_db_path", lambda: str(path))
+    asin = "B0TEST0001"
+    deep_analysis.save_history(entry_id="one", tool="keyword", title="current", query=asin, ts=100, report="fixture")
+    assert _analyses(asin) == [{"id": "one", "tool": "keyword", "title": "current",
+                                "query": asin, "country": "US", "ts": 100}]
+    with closing(sqlite3.connect(path)) as db:
+        db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.execute("UPDATE deep_history SET title='stale'")
+        db.commit()
+    with pytest.raises(report_history.HistoryUnavailable):
+        _analyses(asin)
+
+
+def test_pre_digest_uuid_remains_valid_through_its_first_verified_edit(tmp_path):
+    from app.services import market_research as market
+
+    args = {"id": "fixed", "mode": "keyword", "query": "fixture", "marketplace": "US", "ts": 123}
+    market.write_history(**args, report="legacy")
+    token = "a" * 32
+    with closing(market.history_connect()) as db:
+        db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.execute("UPDATE history_receipts SET version=?", (token,))
+    assert market.write_history(**args, report="legacy") == {"id": "fixed", "version": token, "status": "replayed"}
+    current = market.write_history(**args, report="current", expected_version=token)
+    assert current["version"] != token and current["status"] == "updated"
+    assert market.list_history()[0]["report"] == "current"
