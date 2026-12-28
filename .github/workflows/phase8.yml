@@ -1,4 +1,4 @@
-name: Phase 8 paired registry and date assertions only
+name: Paired macOS 26 ARM64 single-runner supplement
 permissions:
   contents: read
 on:
@@ -6,14 +6,42 @@ on:
     branches: [qa/phase8-diagnostics-20261227]
 env:
   OPS_SHA: 629380724eda97664e810d5ef4d26de3ddda5708
+  PYTHONUTF8: '1'
   IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
   IVYEA_AGENT_AUTO_START: '0'
-  IVYEA_AGENT_URL: http://127.0.0.1:9
-  PYTHONUTF8: '1'
+  IVYEA_CN: '0'
 jobs:
-  affected:
+  migrate-cross-platform:
+    name: Linux synthetic export for macOS recovery
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.OPS_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r server/requirements.txt
+      - name: 造数据并导出
+        working-directory: server
+        shell: bash
+        run: python ../scripts/ci_migrate_export.py
+        env: { PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: migrate-archive
+          path: server/ci-migrate/*.zip
+          retention-days: 1
+
+  native:
+    needs: [migrate-cross-platform]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-26, target: macos}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,71 +49,163 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
+      - name: Require standard Apple Silicon runner and frozen pair
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$OPS_SHA"
+          sw_vers -productVersion
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
-      - name: Only two test inputs may differ from the frozen revision
+      - name: Test system Bash under nounset
+        if: runner.os != 'Windows'
+        run: python docs/qa-audit/checks/test_build_safety.py BuildSafety.test_optional_installer_flags_under_nounset
+      - name: Install POSIX with generated test input
+        if: runner.os != 'Windows'
+        run: openssl rand -hex 18 | bash scripts/install.sh
+      - name: Activate installed interpreter
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then echo "VENV=server/.venv/Scripts/python.exe"; else echo "VENV=server/.venv/bin/python"; fi >> "$GITHUB_ENV"
+      - name: Verify installed Agent provenance
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            "$VENV" -IB -c 'import pip,importlib.metadata as m; assert pip.__version__==m.version("pip")=="26.3.1"'
+          fi
+          "$VENV" -m pip check
+          "${VENV}" -IB - <<'PY'
+          import hashlib, importlib.metadata as md, ivyea_agent, json, pathlib
+          pkg = md.distribution("ivyea-agent")
+          url = json.loads(pkg.read_text("direct_url.json"))
+          assert url["url"] == "https://github.com/Hector-xue/ivyea-agent.git"
+          assert url["vcs_info"]["commit_id"] == "f26a956658c9fb43c89d1987c8bb9eed076203f7"
+          assert pkg.version == ivyea_agent.__version__ == "1.17.2"
+          src = pathlib.Path(ivyea_agent.__file__).with_name("mcp_server.py")
+          assert hashlib.sha256(src.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == "c2e4107e7c56ebc0cbb28517f9eee41f611303235c85fa9b21a87d3b850eb219"
+          print("Agent source verified", pkg.version, url["vcs_info"]["commit_id"])
+          PY
+      - name: Exercise Agent CLI, server start, restart and existing-data guard
+        shell: bash
+        run: |
+          "$VENV" -IB - <<'PY'
+          import hashlib, json, pathlib, sys, subprocess as sp, os, time, urllib.request, tempfile
+          root = pathlib.Path.cwd()
+          py = pathlib.Path(sys.executable)
+          call = {"jsonrpc":"2.0","method":"tools/call"}
+          requests = [dict(call,id=i,params=dict(name="ivyea_task_list",arguments=arg)) for i,arg in enumerate([False,{}])]
+          with tempfile.TemporaryDirectory() as home:
+              env = dict(os.environ,IVYEA_HOME=home)
+              output = sp.check_output([py,"-I","-m","ivyea_agent","mcp","serve"], input="".join(json.dumps(x)+"\n" for x in requests), text=True, env=env, timeout=50)
+              assert [(v["id"],v["result"]["isError"]) for v in map(json.loads,output.splitlines())] == [(0,True),(1,False)]
+              print("MCP failure and success confirmed")
+          for attempt in range(2):
+              proc=sp.Popen([py,"-m","ivyeaops_asgi","--host","127.0.0.1","--port","18931","--no-access-log"],cwd=root/"server",env=dict(os.environ,IVYEA_OPS_SKIP_STARTUP_TASKS="1"),stdout=sp.DEVNULL,stderr=sp.PIPE)
+              try:
+                  for _ in range(90):
+                      if proc.poll() is not None:
+                          print([s[:90].split(":")[0] for s in proc.stderr.read().decode(errors='replace').splitlines() if 'Error:' in s][:6])
+                          raise RuntimeError("early exit")
+                      try:
+                          with urllib.request.urlopen("http://127.0.0.1:18931/api/health",timeout=2) as response:
+                              assert json.load(response)["service"]=="IvyeaOps"
+                          print("healthy",attempt)
+                          break
+                      except OSError: time.sleep(1)
+                  else: raise RuntimeError("no response")
+              finally:
+                  if proc.poll() is None: proc.terminate()
+                  proc.wait(timeout=25)
+          assert any((root/"data").iterdir())
+          config=(root/"server/.env").read_bytes()
+          cmd=["powershell.exe","-NoProfile","-NonInteractive","-File","scripts/install.ps1"] if os.name=="nt" else ["bash","scripts/install.sh"]
+          p=sp.run(cmd,capture_output=True,timeout=40,stdin=sp.DEVNULL)
+          assert p.returncode and (b"Existing installation" in p.stderr or "禁止原地安装".encode() in p.stderr)
+          assert config==(root/"server/.env").read_bytes()
+          print("in-place upgrade denied; settings preserved")
+          PY
+      - name: Exercise actual browser and media binaries
+        if: always() && env.VENV != ''
+        shell: bash
+        run: |
+          "$VENV" -IB - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from pathlib import Path
+          import hashlib, sys, subprocess, imageio_ffmpeg
+          sys.path.insert(0,"server")
+          from app.core.browser_path import _browser_bin
+          from app.core.browser_driver import _node,check
+          check()
+          def digest(f):
+              return hashlib.file_digest(f.open('rb'),'sha256').hexdigest()
+          for p in [Path(imageio_ffmpeg.get_ffmpeg_exe()),_node()]:
+              print(p.name,digest(p),subprocess.check_output([p,'-version' if p!=_node() else '--version'],text=True).splitlines()[0])
+          with sync_playwright() as api:
+              path=Path(_browser_bin() or api.chromium.executable_path)
+              browser=api.chromium.launch(executable_path=str(path), headless=True)
+              print(path.name,digest(path),browser.version)
+              page = browser.new_page()
+              page.set_content('<title>fixture</title>')
+              assert page.title()=='fixture'
+              browser.close()
+          PY
+      - name: Verify installed closure
+        if: always() && env.VENV != ''
+        shell: bash
+        run: |
+          "$VENV" -c 'from pip._vendor import packaging;import sys,runpy;sys.modules["packaging"]=packaging;sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name="__main__")' scripts/dependency_contract.py --installed ${{ matrix.target }}
+      - name: Check normal image operations with ImageMath disabled
+        if: always() && env.VENV != ''
+        shell: bash
+        run: |
+          "$VENV" -IB docs/qa-audit/checks/image_surface.py
+      - name: Audit installed runtime
+        if: always() && env.VENV != ''
+        shell: bash
+        run: |
+          "$VENV" -m pip list --format=freeze > "$RUNNER_TEMP/installed.txt"
+          python -m pip install pip-audit
+          pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/installed.txt"
+      - name: Prepare isolated migration verifier
+        if: always()
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/restore" "$OPS_SHA"
+          python -m venv "$RUNNER_TEMP/migration-test"
+          "$RUNNER_TEMP/migration-test/bin/python" -m pip install -r "$RUNNER_TEMP/restore/server/requirements.txt"
+      - uses: actions/download-artifact@v4
+        if: always()
+        with:
+          name: migrate-archive
+          path: ${{ runner.temp }}/restore/server/ci-migrate
+      - name: Verify Linux export on a clean macOS checkout
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/restore/server"
+          test "$(git rev-parse HEAD)" = "$OPS_SHA"
+          "$RUNNER_TEMP/migration-test/bin/python" ../scripts/ci_migrate_verify.py
+      - name: Fetch the same Agent revision and run its test job
+        if: always()
+        shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$OPS_SHA"
-          git fetch --depth 1 origin "$GITHUB_SHA"
-          git restore --source="$GITHUB_SHA" --worktree -- docs/qa-audit/tools/results.json docs/qa-audit/checks/agent_ui.py
-          git diff --exit-code HEAD -- . ':(exclude)docs/qa-audit/tools/results.json' ':(exclude)docs/qa-audit/checks/agent_ui.py'
-          git diff --stat HEAD
-          git show HEAD:docs/qa-audit/tools/results.json > "$RUNNER_TEMP/prior.json"
-          python -IB - "$RUNNER_TEMP/prior.json" <<'PY'
-          import pathlib,json,sys
-          before=json.loads(pathlib.Path(sys.argv[1]).read_bytes())
-          after=json.loads(pathlib.Path("docs/qa-audit/tools/results.json").read_bytes())
-          expected=before["AT-OPS-bi_query"]["params"]
-          expected.insert(expected.index("limit")+1, "offset")
-          assert before == after
-          PY
-      - name: Install the exact pair with isolated test dependencies
+          test "$(uname -m)" = arm64
+          python -m venv "$RUNNER_TEMP/agent-test"
+          source "$RUNNER_TEMP/agent-test/bin/activate"
+          git init "$RUNNER_TEMP/agent"
+          cd "$RUNNER_TEMP/agent"
+          git fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$IVYEA_AGENT_REF"
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,anthropic]"
+          python -IB -c 'import ivyea_agent; assert ivyea_agent.__version__ == "1.17.2"'
+          python -m pytest -q --junitxml="$RUNNER_TEMP/agent.xml" > "$RUNNER_TEMP/agent.log" 2>&1
+      - name: Count actual outcomes
+        if: always()
         run: |
-          set -euo pipefail
-          git init ../ivyea-agent
-          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
-          git -C ../ivyea-agent checkout --detach FETCH_HEAD
-          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
-          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt -r skills/amazon/zach-search-term-report-analyzer/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
-          python -m pip check
           python -IB - <<'PY'
-          import importlib.metadata as m, json,os
-          p=m.distribution('ivyea-agent')
-          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          import xml.etree.ElementTree as ET,os,collections
+          cases=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'agent.xml')).findall('.//testcase')
+          print("total",len(cases),collections.Counter(next((s for s in ('error','failure','skipped') if c.find(s) is not None),'passed') for c in cases))
+          assert cases and all(c.find('error') is None and c.find('failure') is None for c in cases)
           PY
-      - name: Verify registry with original negative control
-        run: |
-          set -euo pipefail
-          q=docs/qa-audit
-          out="$RUNNER_TEMP/results"
-          python "$q/tools/probe.py" --out "$out" > "$RUNNER_TEMP/probe-log" 2>&1
-          if python "$q/tools/check_registry.py" "$out/results.json" --baseline "$RUNNER_TEMP/prior.json" > "$RUNNER_TEMP/original" 2>&1; then exit 1; fi
-          grep -F "AT-OPS-bi_query changed params" "$RUNNER_TEMP/original"
-          python "$q/tools/check_registry.py" "$out/results.json" --self-test
-          python "$q/checks/gate.py" tools "$out/cases.json"
-          python -IB -c 'import sys, json, collections; print(collections.Counter(c["status"] for c in json.load(open(sys.argv[1]))))' "$out/cases.json"
-      - name: Build the same client and test harness
-        if: always()
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y fonts-noto-cjk fonts-noto-cjk-extra
-          cd client
-          npm ci --no-audit
-          npm run build
-          node_modules/.bin/vite build --config vite.harness.config.ts --outDir "$RUNNER_TEMP/bundle"
-      - name: Verify actual campaign and keyword dates, row unit, counts and packaged setup
-        if: always()
-        run: |
-          set -euo pipefail
-          rc=0
-          python docs/qa-audit/checks/agent_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/agent-ui" > "$RUNNER_TEMP/private-log" 2>&1 || rc=$?
-          python -IB - "$RUNNER_TEMP/private-log" <<'PY'
-          from pathlib import Path
-          import sys,re
-          text=Path(sys.argv[1]).read_text(errors='replace')
-          print(re.findall(r"^PASS .*",text,re.M))
-          print("failure frames",re.findall(r"agent_ui.py.*?line (\d+)",text)[-7:])
-          print("failed assertions",re.findall(r"^\w*Error:",text,re.M)[-6:])
-          PY
-          exit "$rc"
