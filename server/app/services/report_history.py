@@ -1,13 +1,12 @@
 """打法、市场和分析报告的写入协议。每种报告仍使用自己的用户库和原表。"""
 from __future__ import annotations
 
-import hashlib
-import json
 import uuid
 
 from app.core.history_storage import (
     HistoryUnavailable as HistoryUnavailable,
     change,
+    fingerprint,
     connection,
     enable_wal as enable_wal,
     protect_existing as protect_existing,
@@ -21,10 +20,6 @@ _ORDER = "ts DESC, rowid DESC"
 
 class HistoryConflict(Exception):
     """已删除、过期或冲突的写入不可当成新建。"""
-
-
-def fingerprint(fields):
-    return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def read(connect, table, limit):
@@ -125,6 +120,11 @@ def store(connect, table, limit, *, id, expected_version=None, **fields):
             assignments = ",".join(f"{col}=?" for col in fields)
             change(db, f"UPDATE {table} SET {assignments} WHERE id=?", (*fields.values(), id))
             change(db, "UPDATE history_receipts SET version=?, previous=? WHERE id=?", (version, current, id))
+            saved = db.execute(f"SELECT * FROM {table} WHERE id=?", (id,)).fetchone()
+            if not saved or any(saved[k] != v for k, v in fields.items()):
+                raise HistoryUnavailable("历史编辑回读不符")
+            change(db, "INSERT INTO history_edits(id,version,previous,digest) VALUES(?,?,?,?)",
+                   (id, version, current, fingerprint(dict(saved))))
             status = "updated"
         else:
             if meta or editing:

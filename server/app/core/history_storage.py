@@ -1,4 +1,6 @@
 """历史库版本、启动保护和事务。备份恢复和在线服务共用同一写入协议。"""
+import hashlib
+import json
 import logging
 import sqlite3
 import time
@@ -30,6 +32,10 @@ def enable_wal(db):
             time.sleep(wait)
 
 
+def fingerprint(fields):
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def change(db, sql, values):
     if db.execute(sql, values).rowcount != 1:
         raise HistoryUnavailable("历史写入未生效")
@@ -54,7 +60,7 @@ def _protect(db, table):
         db.execute("PRAGMA user_version=2")
     names = {r[0]: r[1] for r in db.execute(
         "SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE 'ivyea_history_%'")}
-    for target in (table, "history_receipts", "history_legacy_keys"):
+    for target in (table, "history_receipts", "history_legacy_keys", "history_edits"):
         for op in ("INSERT", "UPDATE", "DELETE"):
             name = f"{_WRITER}_{target}_{op}"
             sql = (f"CREATE TRIGGER {name} BEFORE {op} ON {target} "
@@ -113,6 +119,12 @@ def _ensure_tables(db, table):
     # 一份旧报告编辑前后，可能分别收到省略 ID 的请求，两个已确认的请求均需可重放。
     db.execute("""CREATE TABLE IF NOT EXISTS history_legacy_keys(
         request TEXT PRIMARY KEY, id TEXT NOT NULL
+    )""")
+    # Append only. Keep v2 receipts and public replay semantics unchanged.
+    # No history payloads are copied into this chain.
+    db.execute("""CREATE TABLE IF NOT EXISTS history_edits(
+        id TEXT NOT NULL, version TEXT NOT NULL, previous TEXT NOT NULL, digest TEXT NOT NULL,
+        PRIMARY KEY(id,version), UNIQUE(id,previous), CHECK(version<>previous)
     )""")
     _protect(db, table)
 

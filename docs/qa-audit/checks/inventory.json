@@ -975,6 +975,7 @@
   "folders",
   "gateway_history",
   "gateway_ttls",
+  "history_edits",
   "history_legacy_keys",
   "history_receipts",
   "home_asin_image",

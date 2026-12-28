@@ -8,7 +8,7 @@ import stat
 import sys
 import threading
 
-from app.core.history_storage import _TABLES
+from app.core.history_storage import _TABLES, fingerprint as history_fingerprint
 
 _MARK = ".ivyea-writer"
 _HELD = ExitStack()
@@ -319,12 +319,94 @@ def _compare_copies(before, after):
     import sqlite3
     from contextlib import closing
     if not after.is_file():
-        raise RuntimeError("上次封存的历史库或撤权库丢失")
+        raise RuntimeError("上次封存的历史库、撤权库或审计库丢失")
     with closing(sqlite3.connect(before.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("PRAGMA query_only=ON")
         db.execute("ATTACH DATABASE ? AS live", (after.resolve().as_uri() + "?mode=ro",))
         yield db
+
+
+def _has_table(db, schema, name):
+    return db.execute(f"SELECT 1 FROM {schema}.sqlite_master WHERE type='table' AND name=?", (name,)).fetchone()
+
+
+def _preserve_rows(db, table, where, message):
+    """Compare by primary key, including nullable fields. No values leave the scratch copies."""
+    columns = [r[1] for r in db.execute(f"PRAGMA main.table_info({table})")]
+    live = {r[1] for r in db.execute(f"PRAGMA live.table_info({table})")}
+    if "id" not in columns or not set(columns) <= live:
+        raise RuntimeError(message)
+    # Only use names from the prior sealed copy, quoted as SQLite identifiers.
+    quoted = ['"' + name.replace('"', '""') + '"' for name in columns]
+    different = " OR ".join(f"old.{key} IS NOT now.{key}" for key in quoted)
+    if db.execute(f"""
+        SELECT 1 FROM main.{table} old LEFT JOIN live.{table} now ON now.id=old.id
+        WHERE ({where}) AND (now.id IS NULL OR {different}) LIMIT 1
+    """).fetchone():
+        raise RuntimeError(message)
+
+
+def _check_edits(db, table):
+    """An edit creates a new opaque version. Versions have no chronological sort order."""
+    old_chain = _has_table(db, "main", "history_edits")
+    chain = _has_table(db, "live", "history_edits")
+    if old_chain and (not chain or db.execute("""
+        SELECT 1 FROM main.history_edits old
+        LEFT JOIN live.history_edits kept ON kept.id=old.id AND kept.version=old.version
+        WHERE kept.previous IS NOT old.previous OR kept.digest IS NOT old.digest LIMIT 1
+    """).fetchone()):
+        raise RuntimeError("历史编辑链丢失或改变")
+    if chain and db.execute("""
+        SELECT 1 FROM live.history_receipts kept JOIN live.history_edits newer
+        ON newer.id=kept.id AND newer.previous=kept.version LIMIT 1
+    """).fetchone():
+        raise RuntimeError("历史回执退回旧版本")
+    if chain:
+        import sqlite3
+        # A partial restore can keep a valid chain but revert the payload alone.
+        rows = db.execute(f"""
+            SELECT now.*, edit.digest AS expected_digest
+            FROM live.{table} now JOIN live.history_receipts kept ON now.id=kept.id
+            JOIN live.history_edits edit ON edit.id=kept.id AND edit.version=kept.version
+        """)
+        rows.row_factory = sqlite3.Row
+        for row in rows:
+            values = dict(row)
+            expected = values.pop("expected_digest")
+            if history_fingerprint(values) != expected:
+                raise RuntimeError("历史正文或元数据与编辑回执不符")
+    # A report can be edited repeatedly between two seals, then even be deleted.
+    # UNION also terminates a malformed cycle. The first edge must match the receipt.
+    for key, base, head, parent in db.execute("""
+        SELECT old.id, old.version, kept.version, kept.previous
+        FROM main.history_receipts old JOIN live.history_receipts kept ON old.id=kept.id
+        WHERE old.version IS NOT kept.version
+    """):
+        if not chain:
+            # Pre-extension v2 stores can prove only one transition.
+            if parent != base:
+                raise RuntimeError("旧历史回执缺少连续版本依据")
+            continue
+        if not db.execute("""
+            WITH RECURSIVE ancestors(version) AS (
+                SELECT previous FROM live.history_edits WHERE id=? AND version=? AND previous=?
+                UNION
+                SELECT e.previous FROM live.history_edits e JOIN ancestors a ON e.version=a.version
+                WHERE e.id=?
+            )
+            SELECT 1 FROM ancestors WHERE version=? LIMIT 1
+        """, (key, head, parent, key, base)).fetchone():
+            raise RuntimeError("历史编辑链不连续")
+    # A deletion keeps its last receipt but no live row. Changes to existing rows
+    # with an unchanged version must never silently change any report metadata.
+    _preserve_rows(db, table, """
+        now.id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM live.history_receipts kept
+            LEFT JOIN main.history_receipts was ON was.id=kept.id
+            WHERE kept.id=old.id AND kept.version IS NOT was.version
+        )
+    """, "同版本历史记录或元数据发生变化")
 
 
 def check_history_progress(previous, current):
@@ -350,6 +432,9 @@ def check_history_progress(previous, current):
                     raise RuntimeError("历史记录被修改或删除但缺少回执")
                 version = db.execute("PRAGMA main.user_version").fetchone()[0]
                 if version == 0:
+                    _preserve_rows(db, table, """
+                        NOT EXISTS (SELECT 1 FROM live.history_receipts kept WHERE kept.id=old.id)
+                    """, "旧历史记录或元数据发生变化")
                     continue
                 if version != 2 or db.execute(f"""
                     SELECT 1 FROM main.history_receipts old
@@ -368,6 +453,12 @@ def check_history_progress(previous, current):
                 """).fetchone():
                     raise RuntimeError("历史回执、删除状态或旧请求映射发生回退")
 
+                _check_edits(db, table)
+
+    if (previous / "audit.sqlite3").is_file():
+        with _compare_copies(previous / "audit.sqlite3", current / "audit.sqlite3") as db:
+            _preserve_rows(db, "audit_log", "1", "已封存审计流水缺失或改变")
+
     for filename, table, revoked in (
         ("desk.sqlite3", "nodes", "revoked_at IS NOT NULL"),
         ("mcp_tokens.sqlite3", "mcp_tokens", "revoked=1"),
@@ -381,6 +472,13 @@ def check_history_progress(previous, current):
                     ) LIMIT 1
                 """).fetchone():
                     raise RuntimeError("历史设备或令牌撤权回执缺失")
+                if table == "nodes":
+                    if _has_table(db, "main", "tasks"):
+                        _preserve_rows(db, "tasks", "old.status IN ('done','failed','cancelled','expired')",
+                                       "已封存电脑任务终态缺失或改变")
+                    if _has_table(db, "main", "confirms"):
+                        _preserve_rows(db, "confirms", "old.decision IS NOT NULL",
+                                       "已封存电脑确认记录缺失或改变")
 
 
 def _existing_history(root):

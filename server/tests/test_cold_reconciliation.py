@@ -302,3 +302,112 @@ def test_sealing_cannot_undo_prior_device_or_token_revocation(tmp_path, name, ta
         db.commit()
         with pytest.raises(RuntimeError, match="撤权"):
             writer.check_history_progress(prior, latest)
+
+
+@pytest.mark.parametrize("where", ["", "users/25"])
+@pytest.mark.parametrize("fault", ["metadata", "rewind", "fork", "gap", "receipt_only", "lost_chain", "partial_row"])
+def test_cold_history_requires_a_continuous_edit_chain(tmp_path, monkeypatch, where, fault):
+    import shutil
+    from app.services import market_research as market
+
+    prior, latest = tmp_path / "previous", tmp_path / "live"
+    path = latest / where / "market_history.sqlite3"
+    path.parent.mkdir(parents=True)
+    monkeypatch.setattr(market, "history_db_path", lambda: str(path))
+    args = dict(id="fixed", mode="keyword", marketplace="US", query="fixture", ts=123)
+
+    def write(body, previous=None):
+        return market.write_history(**args, report=body, expected_version=previous)["version"]
+
+    first = write("1")
+    second = write("2", first)
+    third = write("3", second)
+    shutil.copytree(latest, prior)
+    if fault != "metadata":
+        fourth = write("4", third)
+        fifth = write("5", fourth)
+        assert write("5", fourth) == fifth
+    writer.check_history_progress(prior, latest)
+    with closing(sqlite3.connect(path)) as db:
+        db.create_function("ivyea_history_v2", 0, lambda: 2)
+        if fault == "metadata":
+            db.execute("UPDATE market_history SET marketplace='CA'")
+        elif fault == "partial_row":
+            db.execute("UPDATE market_history SET report='1'")
+        elif fault == "rewind":
+            db.execute("UPDATE history_receipts SET version=?,previous=NULL", (first,))
+        elif fault == "fork":
+            db.execute("UPDATE history_receipts SET version='other',previous='unknown'")
+        elif fault == "gap":
+            db.execute("DELETE FROM history_edits WHERE version=?", (fourth,))
+        elif fault == "receipt_only":
+            db.execute("UPDATE history_receipts SET previous=?", (third,))
+        else:
+            db.execute("DROP TABLE history_edits")
+        db.commit()
+    with pytest.raises(RuntimeError, match="历史"):
+        writer.check_history_progress(prior, latest)
+
+
+def test_edit_chain_write_failure_rolls_back_the_entire_edit(tmp_path):
+    from app.services import market_research as market, report_history
+    args = dict(id="key", mode="keyword", marketplace="US", query="fixture", ts=123)
+    before = market.write_history(**args, report="unchanged")
+    with closing(market.history_connect()) as db:
+        db.execute("CREATE TRIGGER skip BEFORE INSERT ON history_edits BEGIN SELECT RAISE(IGNORE); END")
+    with pytest.raises(report_history.HistoryUnavailable):
+        market.write_history(**args, report="late", expected_version=before["version"])
+    row, = market.list_history()
+    assert row["report"] == "unchanged" and row["version"] == before["version"]
+
+
+@pytest.mark.parametrize("fault", ["missing", "pruned", "rewritten", "unknown_as_ok"])
+def test_cold_audit_events_must_survive_resealing(tmp_path, fault):
+    import shutil
+    prior, latest = tmp_path / "previous", tmp_path / "live"
+    settings.data_dir = latest
+    audit.init_db()
+    audit.record("settings_recovery", "observed", outcome="unknown")
+    audit.record("mcp", "token.revoke", target="synthetic")
+    shutil.copytree(latest, prior)
+    audit.record("settings", "save", target="synthetic")
+    writer.check_history_progress(prior, latest)
+    path = audit._db_path()
+    if fault == "missing":
+        path.rename(path.with_suffix(".lost"))
+    else:
+        with closing(sqlite3.connect(path)) as db:
+            db.execute({
+                "pruned": "DELETE FROM audit_log WHERE module='mcp'",
+                "rewritten": "UPDATE audit_log SET target='other' WHERE module='mcp'",
+                "unknown_as_ok": "UPDATE audit_log SET outcome='ok' WHERE module='settings_recovery'",
+            }[fault])
+            db.commit()
+    with pytest.raises(RuntimeError, match="审计"):
+        writer.check_history_progress(prior, latest)
+
+
+@pytest.mark.parametrize("fault", ["reactivate", "reapprove", "lost_decision"])
+def test_cold_offline_client_cannot_reopen_sealed_decisions(tmp_path, fault):
+    import shutil
+    from app.services.desk import store
+
+    prior, latest = tmp_path / "previous", tmp_path / "live"
+    settings.data_dir = latest
+    node = store.add_node("synthetic")["node"]
+    task = store.add_task("desk.ping", {}, node_id=node["id"])
+    cid = store.add_confirm(task, {}, 30)
+    assert store.revoke_node(node["id"])
+    shutil.copytree(latest, prior)
+    store.add_node("new")
+    writer.check_history_progress(prior, latest)
+    with closing(sqlite3.connect(latest / "desk.sqlite3")) as db:
+        if fault == "reactivate":
+            db.execute("UPDATE tasks SET status='queued',cancel=0 WHERE id=?", (task,))
+        elif fault == "reapprove":
+            db.execute("UPDATE confirms SET decision='approve' WHERE id=?", (cid,))
+        else:
+            db.execute("DELETE FROM confirms WHERE id=?", (cid,))
+        db.commit()
+    with pytest.raises(RuntimeError, match="任务|确认"):
+        writer.check_history_progress(prior, latest)

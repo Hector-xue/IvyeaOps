@@ -279,7 +279,7 @@ def preflight(root, entries, uid, *, previous=None):
         import runpy
         module = Path(__file__).resolve().parents[1] / "server/app/core/history_storage.py"
         history = set(runpy.run_path(str(module))["_TABLES"].values())
-        names = history | {"desk.sqlite3", "mcp_tokens.sqlite3"}
+        names = history | {"desk.sqlite3", "mcp_tokens.sqlite3", "audit.sqlite3"}
         selected = {name + part for name in names for part in ("", "-wal", "-journal")}
         copies = [(source, {k: v for k, v in files.items() if k.name in selected}, folder)
                   for source, files, folder in [(root, entries, Path("live")), (*previous, Path("previous"))]]

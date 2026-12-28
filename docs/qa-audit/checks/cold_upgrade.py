@@ -128,6 +128,15 @@ def child(task):
                 mcp_tokens._hash(token),
             )).fetchall() == [(1,)]
         assert {r["report"] for r in market.list_history()} == {"old", "new"}
+        if task == "restart":
+            # A text equality check alone cannot prove continuity across A -> B -> A.
+            row, = (r for r in market.list_history() if r["report"] == "new")
+            changed = market.write_history(id=row["id"], expected_version=row["version"],
+                                           report="intermediate", **fields)
+            returned = market.write_history(id=row["id"], expected_version=changed["version"],
+                                            report="new", **fields)
+            assert changed["status"] == returned["status"] == "updated"
+            assert len({row["version"], changed["version"], returned["version"]}) == 3
         assert market.write_history(id="1000", report="new", **fields)["status"] == "replayed"
         try:
             market.write_history(id="removed", report="gone", **fields)
@@ -147,6 +156,8 @@ def child(task):
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert db.execute("SELECT count(*) FROM history_receipts").fetchone()[0] == 2
             assert db.execute("SELECT count(*) FROM history_legacy_keys").fetchone()[0] >= 1
+            if task in ("next", "recovered"):
+                assert db.execute("SELECT count(*) FROM history_edits").fetchone() == (4,)
 
 
 def worker(task):
@@ -258,7 +269,7 @@ def main():
     displaced_files = LAB / "displaced"
     displaced_files.mkdir(mode=0o700)
     live = (VAULT / upgrade.CURRENT).read_bytes()
-    for db in ("market_history.sqlite3", "mcp_tokens.sqlite3"):
+    for db in ("market_history.sqlite3", "mcp_tokens.sqlite3", "audit.sqlite3"):
         for part in target.glob(db + "*"):
             part.rename(held / part.name)
         if db == "market_history.sqlite3":
@@ -354,6 +365,7 @@ def main():
               "split_publication_recovered": True, "independent_admission_checked": True,
               "preserved": ["deletion", "revocation", "audit", "cancelled", "replay"],
               "legacy_history_reseal_denied": True, "missing_revocation_reseal_denied": True,
+              "missing_audit_reseal_denied": True, "edit_transitions_recovered": 4,
               "revoked_token_rechecked": True, "independent_receipt_control": True,
               "denied": ["held fd", "unpublished", "reused uid", "second start", "stale root"],
               "previous": OLD_ID, "entries": count, "another_cold_copy": True, "receipt_refused": True, "old_process_blocked": True, "interrupted_blocked": True,
