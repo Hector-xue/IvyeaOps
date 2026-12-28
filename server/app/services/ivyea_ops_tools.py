@@ -951,14 +951,14 @@ TOOLS: tuple[OpsTool, ...] = (
             _bi_margin_diagnosis),
     OpsTool("keyword_strategy", "playbook", "关键词策略",
             "回答「该竞价哪些关键词」「帮我出一套广告关键词」：给 ASIN 或种子词，自动判断市场定位（阶段 / 价格段），"
-            "从 Sorftime 反查本品和竞品流量词、拓展词，加上已配的卖家精灵 / 自定义源（如 Helium 10）和店铺真实搜索词，"
+            "从 Sorftime 反查本品和竞品流量词、拓展词，加上已配的卖家精灵 / 自定义源（如 Helium 10）和店铺真实搜索词。店铺搜索词只列复核候选，不能直接认定本品成交或否词。"
             "程序分成精准核心 / 词组 / 广泛长尾 / 品牌防守 / 竞品品牌词 / 竞品 ASIN 定投，最多 150 个词 + 否定词 + 建议出价 + 广告批量表。"
             "约扣 6~12 点 Sorftime。最多等 4 分钟，没跑完返回 job_id，带上再调即可。",
             _obj(query=_str("ASIN 或种子关键词"), mode=_str("asin 或 keyword；不填按 query 自动判断"),
                  marketplace=_str("站点，如 US/UK/DE/JP", default="US"),
                  competitors=_str("竞品 ASIN，逗号分隔，最多 3 个；不填自动取首页月销最高的"),
                  price=_str("售价（站点币种），和 target_acos 一起填才会按利润压出价"),
-                 target_acos=_str("目标 ACoS %"), sid=_int("店铺 SID：用它近 7 天真实搜索词出否定词"),
+                 target_acos=_str("目标 ACoS %"), sid=_int("店铺 SID：用近 7 天完整搜索词生成复核候选"),
                  job_id=_str("续查上一次没跑完的任务；填了就不再启动新任务")),
             _keyword_strategy, long_running=True),
     OpsTool("launch_check", "tools", "新品可行性评估",
@@ -1258,7 +1258,8 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
         # 先列范围与汇总，避免巡视的字数上限把币种、时间窗和完整性标志挤掉。
         header = {k: _jsonable(result[k]) for k in (
             "source", "quality", "metric_quality", "note", "missing_fields", "units", "stale", "basis", "start", "end", "window",
-            "currency", "sids", "dim", "q", "prev_start", "prev_end",
+            "currency", "sids", "dim", "q", "prev_start", "prev_end", "prev_quality", "prev_complete_days",
+            "prev_missing_dates", "prev_missing_fields", "comparison_note",
             "days", "requested_days", "complete_days", "missing_dates",
             "empty", "mixed_currency", "provisional", "summary", "totals", "prev_totals",
             "origin", "metric_note", "attribution_window", "offset", "next_offset", "total", "detail_note",

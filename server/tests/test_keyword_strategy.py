@@ -296,3 +296,115 @@ def test_warehouse_keyword_report_imports_its_actual_bulk_sheet(monkeypatch, tar
         assert "参考 PPC" in str(bulk) and "0.64" in str(bulk)
     else:
         assert main["bid"] == 0.64
+
+
+# 经过真正的 fetch_dataset 解包、归属校验和报表质量检查，仅替换网关和缓存。
+@pytest.fixture()
+def sp_report(monkeypatch):
+    from app.services import lingxing_data as data
+    from app.services.bi import ownership
+    roster = {"rows": [{"sid": 4, "country": "US", "seller_id": "demo"}], "total": 1}
+    monkeypatch.setattr(ownership, "identities", lambda: {0: "synthetic-owner"})
+    monkeypatch.setattr(data, "latest_cached", lambda dataset: roster)
+    monkeypatch.setattr(data, "_params_hash", lambda dataset, params: "test-page")
+    monkeypatch.setattr(data, "_cache_get", lambda *a: None)
+    anchors = []
+    calls = []
+
+    def store(dataset, ph, resolved, payload, **kwargs):
+        anchors.append(payload["page_anchor"])
+        return "first-sync", ""
+
+    monkeypatch.setattr(data, "_cache_put", store)
+
+    def use(reply):
+        async def request(route, params, **kwargs):
+            assert route.endswith("/queryWordReports") and kwargs["caller"] == "keyword_strategy"
+            calls.append(params)
+            return reply(params)
+        monkeypatch.setattr(data._gw, "call_openapi_read", request)
+        return calls, anchors, roster
+    return use
+
+
+def _sp_row(**values):
+    return {"sid": 4, "campaign_id": 9, "query": "cork yoga mat", "clicks": 21, "orders": 0,
+            "impressions": 100, "sales": 0, "cost": "0.10", "currency": "USD", **values}
+
+
+def test_sp_second_page_conversions_and_page_anchor(sp_report):
+    import asyncio
+
+    def report(params):
+        rows = ([_sp_row(campaign_id=i) for i in range(300)] if not params["offset"]
+                else [_sp_row(campaign_id=300, orders=3, sales=75)])
+        return {"data": {"total": 301, "list": rows}}
+
+    calls, anchors, _ = sp_report(report)
+    st = asyncio.run(K.search_terms(4, days=2, site="US"))
+    assert [(c["offset"], c["length"]) for c in calls] == [(0, 300), (300, 300)] * 2
+    assert calls[0]["report_date"] != calls[2]["report_date"]
+    assert anchors == ["", "first-sync"] * 2
+    assert st["days"] == 2 and st["rows"] == 602 and st["currency"] == "USD"
+    assert st["terms"]["cork yoga mat"] == {"clicks": 12642, "orders": 6, "cost": 60.2, "sales": 150}
+
+
+@pytest.mark.parametrize("bad", [
+    {"partial": True}, {"stale": True}, {"total": None}, {"total": 2},
+    {"data": [_sp_row(orders=None)]}, {"data": [_sp_row(sales=8)]}, {"data": [_sp_row(query=" ")]},
+    {"data": [_sp_row(currency=None)]}, {"data": [_sp_row(currency="CAD")]},
+    {"data": [_sp_row(clicks=1.5)]}, {"data": [_sp_row(cost="NaN")]},
+    {"data": [_sp_row(sid=5)]}, {"data": [_sp_row(report_date="2000-01-01")]},
+])
+def test_sp_bad_second_day_discards_the_entire_window(sp_report, bad):
+    import asyncio
+    calls, _, _ = sp_report(lambda p: {"data": [_sp_row()], "total": 1, **(bad if len(calls) == 2 else {})})
+    st = asyncio.run(K.search_terms(4, days=2, site="US"))
+    assert len(calls) == 2 and st["error"] and st["days"] == 0 and st["terms"] == {}
+    assert calls[-1]["report_date"] in st["error"]
+
+
+@pytest.mark.parametrize("last_id,total", [(5, 301), (300, 302)])
+def test_sp_duplicate_or_changed_page_is_not_complete(sp_report, last_id, total):
+    import asyncio
+    sp_report(lambda p: ({"total": total, "data": [_sp_row(campaign_id=last_id)]} if p["offset"] else
+                         {"total": 301, "data": [_sp_row(campaign_id=i) for i in range(300)]}))
+    st = asyncio.run(K.search_terms(4, days=1, site="US"))
+    assert st["error"] and st["terms"] == {}
+
+
+def test_sp_wrong_marketplace_skips_api(sp_report):
+    import asyncio
+    calls, _, _ = sp_report(lambda p: {"total": 0, "data": []})
+    st = asyncio.run(K.search_terms(4, days=1, site="CA"))
+    assert not calls and st["error"] and st["terms"] == {}
+
+
+@pytest.mark.usefixtures("offline")
+@pytest.mark.parametrize("complete", [True, False])
+def test_sp_store_evidence_is_review_only_in_strategy_and_export(sp_report, monkeypatch, complete):
+    from app.services import lingxing_service as gw
+
+    def reply(params):
+        if not complete:
+            raise gw.LingXingError("sensitive-vendor-response")
+        return {"data": [_sp_row(query="sample store query"),
+                         _sp_row(query="sample converted query", orders=4, sales=90)], "total": 2}
+
+    sp_report(reply)
+    monkeypatch.setattr(K, "extra_sources", lambda *a: [])
+    job = _run({"mode": "keyword", "query": "yoga mat", "site": "US", "sid": 4})
+    assert job["status"] == "done", job.get("error")
+    res = job["result"]
+    assert res["facts"]["领星真实数据天数"] == (7 if complete else 0)
+    assert "sensitive-vendor-response" not in str(res)
+    assert res["facts"]["领星搜索词核对"] in str(res["doc"]["sections"][0])
+    sections = {s["key"]: s for s in res["doc"]["sections"]}
+    assert "sample store query" not in str(sections["bulk"])
+    assert "sample converted query" not in str(sections["bulk"])
+    if complete:
+        assert "sample store query" in str(sections["store_terms"])
+        assert "sample converted query" in str(sections["store_terms"])
+        assert "USD" in str(sections["store_terms"])
+    else:
+        assert "store_terms" not in sections and "未使用" in res["facts"]["领星搜索词核对"]

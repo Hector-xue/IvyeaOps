@@ -93,8 +93,18 @@ def bi(args, *, diagnosis=False):
             for row in result["rows"]:
                 _compare_sales_profit(row)
         result["sids"] = ids
-        if result.get("prev") or any("volume_prev" in row for row in result.get("rows", [])):
-            result["prev_start"], result["prev_end"] = query.prev_range(start, end)
+        ps, pe = query.prev_range(start, end)
+        coverage = query._period(query.series(ps, pe, ids))
+        result.update(prev_start=ps, prev_end=pe, prev_quality=coverage["quality"],
+                      prev_complete_days=coverage["complete_days"], prev_missing_dates=coverage["missing_dates"])
+        if coverage["missing_dates"]:
+            result["comparison_note"] = "上期缺日，未作环比，请按 prev_missing_dates 补齐。"
+        elif "prev" in result:
+            result["prev_missing_fields"] = result["prev"]["totals"]["missing_fields"]
+        elif "rows" in result:
+            result["prev_missing_fields"] = sorted({f for r in result["rows"] for f in r.get("missing_fields_prev") or []})
+        if result.get("prev_missing_fields"):
+            result["comparison_note"] = "上期存在未知字段，相关指标不可比较。明细缺失字段限本页。"
         result["basis"] = ("先核对本期起止日和店铺，sids 为空表示未指定店铺。"
                            "predict_gross_profit 为预计订单毛利金额，volume_up_profit_down 表示销量增且该金额降。"
                            "order_items 为来源订单项，aov 为每项均额，"

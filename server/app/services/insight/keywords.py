@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.services.insight import ai, common as C, fetch, jobs, keyword_fit as KF, keyword_sources, product_profile as PP
@@ -204,33 +205,90 @@ def _web_ordered_terms(rows: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, in
     return {q: counts for q, counts in terms.items() if counts["orders"] > 0}
 
 
-async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS) -> Dict[str, Any]:
-    """店铺近 N 天 SP 搜索词报表，按词汇总（跨活动合并）。连不上领星返回 error，不抛。"""
+async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS, *, site: str = "") -> Dict[str, Any]:
+    """按店铺、日期和分页核对 SP 搜索词。整段核对通过也不能证明具体商品归属。"""
     from app.services import lingxing_data as data
     from app.services import lingxing_service as gw
-    agg: Dict[str, Dict[str, float]] = {}
+    from app.services.bi import ownership
+    from app.services.report_currency import ad_fact, verify_ad_page
+
+    dataset = "sp_search_term_report"
     today = datetime.now(timezone.utc).date()
-    ok_days, err = 0, ""
-    for d in range(2, 2 + days):      # 跳过最近 2 天：广告报表有归因延迟
-        day = (today - timedelta(days=d)).isoformat()
-        try:
-            rep = await data.fetch_dataset("sp_search_term_report", {"sid": sid, "report_date": day, "length": 300},
-                                           ttl=7 * 86400, caller="keyword_strategy")
-        except gw.LingXingError as exc:
-            err = str(exc)[:200]
-            continue
-        ok_days += 1
-        for r in rep.get("rows") or []:
-            q = norm(r.get("query") or "")
-            if not q:
-                continue
-            b = agg.setdefault(q, {"clicks": 0.0, "orders": 0.0, "cost": 0.0, "sales": 0.0})
-            for k in b:
-                try:
-                    b[k] += float(r.get(k) or 0)
-                except (TypeError, ValueError):
-                    pass
-    return {"terms": agg, "days": ok_days, "error": err if not ok_days else ""}
+    dates = [(today - timedelta(days=d)).isoformat() for d in range(2, 2 + days)]
+    window = f"{dates[-1]} 至 {dates[0]}（UTC）"
+    agg: Dict[str, Dict[str, Any]] = {}
+    count, currency, day = 0, "", ""
+
+    def unavailable(reason):
+        error = f"{day or window} {reason}"
+        return {"terms": {}, "days": 0, "error": error, "scope": "store",
+                "notice": f"领星 SP 搜索词未使用。{error}。请核对整个窗口后再评估。"}
+
+    try:
+        ownership.owner(sid, ownership.identities())
+        scope = data._cache_scope(dataset)
+        roster = data.latest_cached("sellers") or {}
+        members = roster.get("rows") or []
+        matches = [r for r in members if isinstance(r, dict) and str(r.get("sid")) == str(sid)]
+        if (not scope or len(matches) != 1 or roster.get("total") not in (None, len(members))
+                or (site and ownership.site(matches[0]) != site)):
+            return unavailable("店铺或站点与授权清单无法核对")
+
+        for day in dates:
+            seen = set()
+            anchor, expected = "", None
+            for offset in range(0, 30000, 300):
+                params = {"sid": sid, "report_date": day, "length": 300, "offset": offset}
+                rep = await data.fetch_dataset(dataset, params, ttl=6 * 3600,
+                                               caller="keyword_strategy", page_anchor=anchor)
+                rows = verify_ad_page(rep, sid, offset, 300, day, expected)
+                if (rep.get("metric_quality", "complete") != "complete" or rep.get("total") is None
+                        or rep.get("params") != params or rep.get("count") != len(rows)):
+                    return unavailable("报表分页、总行数或指标不完整")
+                if data._cache_scope(dataset) != scope:
+                    return unavailable("报表读取期间领星授权或店铺发生变化")
+                expected = int(rep["total"])
+                if expected > 30000:
+                    return unavailable("单日报表超过核对上限")
+                for r in rows:
+                    q = norm(r["query"]) if isinstance(r.get("query"), str) else ""
+                    # 同词允许来自不同投放对象。对象无法区分时不猜测是否为重复页。
+                    key = (q, *(str(r.get(k, "")).strip() for k in (
+                        "campaign_id", "ad_group_id", "keyword_id", "target_id", "target_text", "match_type")))
+                    if not q or key in seen:
+                        return unavailable("搜索词缺失或同一投放对象出现重复行")
+                    seen.add(key)
+                    fact = ad_fact(r)
+                    if currency and currency != fact["currency"]:
+                        return unavailable("报表跨页或跨日币种冲突")
+                    currency = fact["currency"]
+                    b = agg.setdefault(q, {"clicks": 0, "orders": 0, "cost": Decimal(0), "sales": Decimal(0)})
+                    for field in ("clicks", "orders"):
+                        b[field] += fact[field]
+                    for field in ("cost", "sales"):
+                        b[field] += Decimal(str(fact[field]))
+                count += len(rows)
+                if offset + len(rows) == expected:
+                    break
+                if not offset:
+                    anchor = rep.get("synced_at")
+                    if not anchor:
+                        return unavailable("无法核对后续页的同步批次")
+    except gw.LingXingError:
+        return unavailable("读取失败，请检查领星连接及授权")
+    except ValueError:
+        return unavailable("店铺、日期、分页、币种或归因指标未通过核对")
+
+    for b in agg.values():
+        b["cost"], b["sales"] = float(b["cost"]), float(b["sales"])
+    candidates = [{"query": q, **b} for q, b in agg.items()
+                  if b["orders"] >= HARVEST_MIN_ORDERS or (b["orders"] == 0 and b["clicks"] >= NEG_MIN_CLICKS)]
+    candidates.sort(key=lambda r: (-r["cost"], r["query"]))
+    notice = (f"领星 SP 搜索词按店铺汇总，{window} 共 {days} 天、{count} 行。"
+              f"有 {len(candidates)} 个待复核词，按花费最多展示 20 个。"
+              "未核实本品归属，广告归因仍可能回补。店铺数据仅供复核，不用于本品成交认定或否词。")
+    return {"terms": agg, "scope": "store", "days": days, "rows": count, "currency": currency,
+            "review": candidates[:20], "error": "", "notice": notice}
 
 
 # ── 跑 ──────────────────────────────────────────────────────────────────────
@@ -355,13 +413,15 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
         st["days"] = 7
         st["terms"] = _web_ordered_terms(linked["queries"])
     if p.get("sid"):
-        st = await search_terms(int(p["sid"]))
-    if p.get("sid") or p.get("local_item"):
+        st = await search_terms(int(p["sid"]), site=site)
+    if p.get("local_item"):
         for q, b in st["terms"].items():
             if b["orders"] >= HARVEST_MIN_ORDERS:
                 pool.add(q, HARVEST, orders=b["orders"])
     n_src = 1 + len([r for r in extra_results if r["rows"]]) + (1 if st["days"] else 0)
-    ctx.step("collect", "ok", f"{len(pool.rows)} 个候选词，来自 {n_src} 个数据源；竞品 {len(rivals)} 个")
+    ctx.step("collect", "partial" if st.get("error") else "ok",
+             f"{len(pool.rows)} 个候选词，来自 {n_src} 个数据源；竞品 {len(rivals)} 个"
+             + (f"。{st['notice']}" if st.get("error") else ""))
 
     # 0 收尾：等画像
     prof: Dict[str, Any] = {"profile": None, "problems": [], "provider": None, "error": None, "ai": False}
@@ -425,8 +485,7 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
     extra_lines = [f"附加数据源「{r['label']}」：" + (f"取到 {len(r['rows'])} 个拓展词" if r["rows"] else f"没取到（{r['error'] or '空'}）")
                    for r in extra_results]
     if p.get("sid"):
-        extra_lines.append(f"领星 SP 搜索词报表：读到 {st['days']} 天（近 {SEARCH_TERM_DAYS} 天，跳过最近 2 天的归因延迟）"
-                           + (f"，失败原因：{st['error']}" if st.get("error") else ""))
+        extra_lines.append(st["notice"])
     if p.get("local_item"):
         extra_lines.append("领星网页近 7 天搜索词仅纳入可唯一归属本 MSKU 的成交词。为避免归因延迟，本次未将近期零单作为否定依据。")
     providers = sorted({x for x in (prof.get("provider"), fit_info.get("provider"), res.get("provider")) if x})
@@ -436,8 +495,8 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
         "逐词核对：词里有核实过「没有」的功能 → 属性冲突（程序判，AI 说能投也不算）；词本身就说「没有」（non cellular）→ 匹配；"
         "其余由 AI 按画像判。属性冲突的说法没出现在任何要投的词里才否定词组，否则逐个否定精准。",
         "相关度 = 0.7 × 主词成分覆盖 + 0.3 × 其余成分在产品语境（标题和竞品流量词高频成分）里的比例；连写和一字之差算含主词；别的文字（美国站的中文词）不投也不否。",
-        f"否定词：属性冲突 / 别的产品 / 人群不符（上面那步）；领星真实数据里 ≥{NEG_MIN_CLICKS} 点击 0 单的搜索词（否定精准）；含免费 / 二手 / DIY / 教程等意图不符的词（否定词组）。",
-        "金额单位是站点币种 " + cur + "。"]))
+        "否定词依据包括属性冲突、别的产品、人群不符，以及免费、二手、DIY、教程等不符意图。",
+        "建议出价使用站点币种 " + cur + "。搜索词报表金额按报表声明的币种展示。"]))
     doc["meta"] = f"数据源 {src.label}" + "".join(f" + {r['label']}" for r in extra_results if r["rows"]) + \
                   (" + 领星" if st["days"] else "") + (f" · 交叉验证 {len(cross['sources'])} 家" if cross else "") + f" · 站点 {site} · {'' if getattr(src, 'explicit_only', False) else '约扣 '}{spent} {src.unit}" + \
                   (f" · AI {' / '.join(providers)}" if providers else "")
@@ -577,8 +636,9 @@ def build_plan(pool: Pool, kw: str, position: Dict[str, Any], bench: Optional[Di
             neg_keys.add(key)
             negatives.append({"keyword": key[0], "match": match, "reason": reason, "evidence": evidence})
 
-    # 真实数据：≥15 点击 0 单
-    for q, b in sorted(st.get("terms", {}).items(), key=lambda x: -x[1]["clicks"]):
+    # 店铺跨活动汇总不能作为本品的否定依据。
+    product_terms = {} if st.get("scope") == "store" else st.get("terms", {})
+    for q, b in sorted(product_terms.items(), key=lambda x: -x[1]["clicks"]):
         if b["clicks"] >= NEG_MIN_CLICKS and b["orders"] == 0:
             rel, _cov = relevance(q, core, context)
             add_neg(q, "否定精准", "店铺真实数据：高点击 0 单",

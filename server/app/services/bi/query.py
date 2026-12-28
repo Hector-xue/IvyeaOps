@@ -323,7 +323,8 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
             metrics = derive(dict(r))
             prev[pair] = {k: metrics[k] for k in (
                 "amount", "volume", "predict_gross_profit", "gross_profit", "spend", "ad_sales_amount",
-                "acos", "tacos", "roas", "ad_sales_share", "ad_cvr", "margin", "refund_rate", "return_rate")}
+                "acos", "tacos", "roas", "ad_sales_share", "ad_cvr", "margin", "refund_rate", "return_rate",
+                "clicks", "ad_order_quantity", "return_count", "return_goods_count", "metric_quality", "missing_fields")}
             if pair not in present:
                 # 仅沿用身份，上期的库存、比率和评分不能进入本期。
                 item = {k: r[k] for k in ("sid", "k", "parent_asin", "parent_changed")}
@@ -359,7 +360,8 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
                 # 仅日表完整且上期整组不存在时记零，已有行中的未知值不能补零。
                 m[field + "_prev"] = prior.get(field, 0.0)
             for field in ("spend", "ad_sales_amount", "acos", "tacos", "roas", "ad_sales_share",
-                          "ad_cvr", "margin", "refund_rate", "return_rate"):
+                          "ad_cvr", "margin", "refund_rate", "return_rate", "clicks", "ad_order_quantity",
+                          "return_count", "return_goods_count", "metric_quality", "missing_fields"):
                 m[field + "_prev"] = prior.get(field)
             before = m["amount_prev"]
             delta = (float(Decimal(str(m["amount"])) - Decimal(str(before)))
