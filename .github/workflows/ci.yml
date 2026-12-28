@@ -17,18 +17,39 @@ jobs:
   lint:
     name: ruff (后端 lint 门禁)
     runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changes.outputs.docs_only }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        name: Check for documentation-only changes
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A multi-commit push may need the previous tip. On uncertainty run all checks.
+          git cat-file -e "$BASE" || git fetch --no-tags --depth=1 origin "$BASE" || exit 0
+          if git diff --quiet --no-renames "$BASE" HEAD -- . \
+              ':(exclude,glob)README*.md' ':(exclude,glob)docs/**/*.md' \
+              ':(exclude,glob)docs/**/*.'{png,jpg,jpeg,webp,gif,svg}; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          fi
       # 配置在 server/ruff.toml。选的规则是"当前全仓零违规"的那批 ——
       # 一旦变红，必然是这次改动引入的，不会有"历史债太多所以忽略它"的余地。
       - uses: astral-sh/ruff-action@v3
+        if: steps.changes.outputs.docs_only != 'true'
         with:
           args: check
           src: server
 
   server:
     name: server tests (${{ matrix.os }} · py${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
+    # A job-level skip on PRs would drop all five required matrix check names.
+    needs: lint
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.lint.outputs.docs_only != 'true') }}
+    runs-on: ${{ needs.lint.outputs.docs_only == 'true' && 'ubuntu-latest' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,11 +70,16 @@ jobs:
           - os: ubuntu-22.04
             python: "3.9"
     steps:
+      - if: needs.lint.outputs.docs_only == 'true'
+        run: echo "Documentation only. No server tests needed."
       - uses: actions/checkout@v4
+        if: needs.lint.outputs.docs_only != 'true'
       - uses: actions/setup-python@v5
+        if: needs.lint.outputs.docs_only != 'true'
         with:
           python-version: ${{ matrix.python }}
       - name: Install deps
+        if: needs.lint.outputs.docs_only != 'true'
         run: |
           python -m pip install --upgrade pip
           pip install -r server/requirements.txt
@@ -63,6 +89,7 @@ jobs:
       # 不装的话那 3 项直接失败，而它恰恰是 Windows 用户最依赖的一环。
       # 跟 release.yml 一样默认取最新 release tag，取不到回退 main。
       - name: Install IvyeaAgent (bundled in the Windows exe)
+        if: needs.lint.outputs.docs_only != 'true'
         shell: bash
         env:
           # GITHUB_TOKEN 不会自动出现在步骤环境里，得显式给 —— 不给的话下面那个
@@ -92,6 +119,7 @@ jobs:
       # 日志要等作业结束才可读，等于什么线索都拿不到。有了每测试超时，挂起会变成
       # 一条指名道姓的失败。thread 方法在 Windows 上也有效（signal 方法只支持 POSIX）。
       - name: Test
+        if: needs.lint.outputs.docs_only != 'true'
         working-directory: server
         run: python -m pytest tests -q --timeout=120 --timeout-method=thread
         env:
@@ -105,6 +133,8 @@ jobs:
   #      主矩阵的反馈速度。
   # 只跑 ubuntu：这批是纯业务逻辑，跨平台风险由上面的矩阵覆盖。
   app-tests:
+    needs: lint
+    if: ${{ !cancelled() && needs.lint.outputs.docs_only != 'true' }}
     name: server tests · app/tests (ubuntu · py3.12)
     runs-on: ubuntu-latest
     steps:
@@ -130,6 +160,8 @@ jobs:
   # 「换台机器数据能完整搬过去」是自托管产品最不能出错的承诺之一，而路径分隔符、
   # 文本编码、隐藏文件这些恰恰是最容易在跨平台时悄悄坏掉的地方。
   migrate-cross-platform:
+    needs: lint
+    if: ${{ !cancelled() && needs.lint.outputs.docs_only != 'true' }}
     name: 跨平台迁移 (Linux 导出 → Windows 还原)
     runs-on: ubuntu-latest
     steps:
@@ -168,6 +200,8 @@ jobs:
         env: { PYTHONUTF8: "1" }
 
   powershell-syntax:
+    needs: lint
+    if: ${{ !cancelled() && needs.lint.outputs.docs_only != 'true' }}
     # Windows 安装脚本此前**没有任何门禁** —— 改坏了只有用户装的时候才会发现，
     # 而那时候他连 IvyeaOps 都还没跑起来，报错也回不到我们这里。
     # 这里只做解析（不执行），足够挡住语法错、引号/花括号不配平、
@@ -197,6 +231,8 @@ jobs:
           if ($bad -gt 0) { exit 1 }
 
   client:
+    needs: lint
+    if: ${{ !cancelled() && needs.lint.outputs.docs_only != 'true' }}
     name: client build + typecheck
     runs-on: ubuntu-latest
     steps:
