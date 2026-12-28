@@ -20,6 +20,12 @@ RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates python3.12 nginx curl procps git \
         fonts-noto-cjk util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libexpat1; \
+    apt-get install -y --only-upgrade --no-install-recommends login passwd; \
+    for pkg in login passwd; do \
+        actual="$(dpkg-query -W -f='${Version}' "$pkg")"; \
+        dpkg --compare-versions "$actual" ge 1:4.13+dfsg1-4ubuntu3.4; \
+        echo "USN-9867-1 $pkg $actual"; \
+    done; \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libxml2)" ge 2.9.14+dfsg-1.3ubuntu3.8; \
     echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/browser.gpg] https://dl.google.com/linux/chrome/deb/ stable main' >/etc/apt/sources.list.d/browser.list; \
     apt-get update; apt-get install -y --no-install-recommends google-chrome-stable; \

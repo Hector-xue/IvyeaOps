@@ -326,7 +326,7 @@ class ContainerInputs(unittest.TestCase):
         self.assertNotIn("ARG IVYEA_AGENT_REF=", recipe)
         self.assertIn("IVYEA_AGENT_REF:", (root / "docker-compose.yml").read_text())
         self.assertNotIn("git config --global", (SCRIPTS / "install.sh").read_text())
-        run = re.search(r"^RUN python (\S+dependency_contract\.py) --installed linux$", recipe, re.M)
+        run = re.search(r"^RUN python (\S+dependency_contract\.py) --installed linux --container$", recipe, re.M)
         self.assertIsNotNone(run)
         check = Path(run.group(1))
         previous = recipe[:run.start()]
