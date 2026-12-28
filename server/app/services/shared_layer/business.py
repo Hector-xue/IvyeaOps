@@ -182,7 +182,10 @@ def catalog(row: dict) -> dict:
 
 def listed(entries: dict) -> list[dict]:
     return [{"name": wire, "description": spec["description"],
-             "inputSchema": {**spec["parameters"], "additionalProperties": False}}
+             "inputSchema": {**spec["parameters"], "additionalProperties": False},
+             # 只声明只读查询。保留调用时的用户身份、参数、授权和结果归属校验。
+             **({"annotations": {"readOnlyHint": True}}
+                if spec.get("risk") == "R0" and spec["name"] in _READS or wire == _RESULT else {})}
             for wire, spec in entries.items()]
 
 

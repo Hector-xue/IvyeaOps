@@ -117,8 +117,10 @@ def _tool_config(server: Optional[SharedServer], cwd: str, *, readonly: bool) ->
         while name in names:
             serial += 1
             name = server.name + "-task" + (str(serial) if serial > 1 else "")
+        # 只读经营任务必须等到工具就绪。冷启动慢时 CLI 会静默省略可选服务。
         rows.append(json.dumps(name) + "={url=" + json.dumps(server.url)
-                    + ',bearer_token_env_var="' + _TOKEN_ENV + '"}')
+                    + ',bearer_token_env_var="' + _TOKEN_ENV + '"'
+                    + (",required=true,startup_timeout_sec=30" if readonly else "") + "}")
     args = ["-c", "mcp_servers={" + ",".join(rows) + "}"]
     if readonly:
         # -s read-only 限制文件写入，仍允许执行命令、访问其他应用和读取本机文件。
@@ -337,6 +339,16 @@ class CodexBackend:
         det.version = locate.version(path)
         det.model = _model() or own_default_model()
         acct = codex_account()
+        if not acct["ok"]:
+            # 系统钥匙串或独立 CLI 进程持有登录时，工作台不需要读取凭据。
+            try:
+                probe = run_sync(self.id, self.label, path, ["login", "status"], allow=_ALLOW_ENV, timeout=4)
+            except AgentError:
+                pass
+            else:
+                lines = ((probe.stdout or "") + "\n" + (probe.stderr or "")).splitlines()
+                if probe.returncode == 0 and any(line.strip() == "Logged in using ChatGPT" for line in lines):
+                    acct = {"ok": True, "account": "ChatGPT 账号"}
         # 凭据文件在 ≠ 登录有效（refresh token 会过期），这里只能判「肯定没登录」
         det.logged_in = True if acct["ok"] else False
         det.account = acct["account"]

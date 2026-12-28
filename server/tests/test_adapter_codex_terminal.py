@@ -67,7 +67,8 @@ def test_isolate_preconfigured_servers_without_copying_headers(tmp_path, monkeyp
         servers = config["mcp_servers"]
         for old in ("ivyea-ops", "old.server", "ivyea-ops-task"):
             assert servers.pop(old) == {"enabled": False}
-        assert servers == ({name: {"url": active.url, "bearer_token_env_var": codex._TOKEN_ENV}} if active else {})
+        assert servers == ({name: {"url": active.url, "bearer_token_env_var": codex._TOKEN_ENV,
+                                   "required": True, "startup_timeout_sec": 30}} if active else {})
     assert cfg.read_text(encoding="utf-8") == original
 
 
@@ -178,3 +179,23 @@ def test_ephemeral_probe_before_sending_task_or_text(tmp_path, monkeypatch, supp
                 assert supported and "--ephemeral" in calls[-1]
     asyncio.run(run())
     assert len(calls) == (3 if supported else 1) and probes == [["exec", "--help"]]
+
+@pytest.mark.parametrize("code,status,expected", [
+    (0, "Logged in using ChatGPT", True),
+    (1, "Logged in using ChatGPT", False),
+    (0, "Not logged in", False),
+    (0, "other account", False),
+])
+def test_cli_login_without_plaintext_file(monkeypatch, code, status, expected):
+    from types import SimpleNamespace
+    monkeypatch.setattr(codex, "codex_account", lambda: {"ok": False, "account": ""})
+    monkeypatch.setattr(codex.locate, "find", lambda _: "isolated-codex")
+    monkeypatch.setattr(codex.locate, "version", lambda _: "0.180.0")
+
+    def probe(agent, label, path, args, **kw):
+        assert args == ["login", "status"] and path == "isolated-codex"
+        return SimpleNamespace(returncode=code, stderr=status, stdout="")
+
+    monkeypatch.setattr(codex, "run_sync", probe)
+    detected = codex.CodexBackend().detect()
+    assert detected.ready is expected and detected.logged_in is expected

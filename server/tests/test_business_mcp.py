@@ -76,7 +76,11 @@ def test_read_scope_and_revocation(ledger):
                 notice = await c.post("/api/mcp", headers={"Authorization": "Bearer " + key},
                                       json={"jsonrpc": "2.0", "method": "notifications/initialized"})
                 assert notice.status_code == 202 and not notice.content
-                names = {t["name"] for t in (await rpc(c, key, "tools/list"))["tools"]}
+                listing = {t["name"]: t for t in (await rpc(c, key, "tools/list"))["tools"]}
+                names = set(listing)
+                for tool in ("bi_query", "bi_status", "bi_margin_diagnosis", "ivyea_ops_read_result"):
+                    assert listing[tool]["annotations"]["readOnlyHint"] is True
+                assert "annotations" not in listing["keyword_strategy"]
                 assert {"bi_query", "bi_margin_diagnosis", "keyword_strategy", "store_profit", "store_inventory",
                         "lingxing_dashboard", "lingxing_read", "lingxing_datasets", "bi_status",
                         "data_sources_local_report", "data_sources_local_advice", "data_sources_warehouse",
