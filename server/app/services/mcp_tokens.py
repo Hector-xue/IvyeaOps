@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import logging
 import secrets
@@ -22,6 +23,8 @@ import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from app.core import risk_audit
 
 logger = logging.getLogger("ivyea.services.mcp_tokens")
 
@@ -80,16 +83,21 @@ def issue(name: str, *, scopes: Optional[List[str]] = None,
         "created_at": now,
         "expires_at": now + ttl_days * 86400 if ttl_days > 0 else None,
     }
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        before = conn.total_changes
         conn.execute(
             "INSERT INTO mcp_tokens(id, name, token_hash, scopes, created_at, expires_at)"
             " VALUES(?,?,?,?,?,?)",
             (row["id"], row["name"], row["token_hash"], row["scopes"],
              row["created_at"], row["expires_at"]))
 
-    from app.core import audit
-    audit.record("mcp", "token.issue", target=row["name"],
-                 detail={"scopes": wanted, "ttl_days": ttl_days})
+        if conn.total_changes != before + 1:
+            raise sqlite3.IntegrityError("令牌签发异常")
+        risk_audit.stage(conn, "mcp", "token.issue", row["id"], "ok", once=True,
+                         detail={"scopes": wanted, "ttl_days": ttl_days})
+        conn.commit()
+        risk_audit.flush(conn)
     return {**row, "token": token}      # 明文只此一次
 
 
@@ -139,11 +147,16 @@ def listing() -> List[dict]:
 
 
 def revoke(token_id: str) -> bool:
-    with _connect() as conn:
+    with closing(_connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        before = conn.total_changes
         cur = conn.execute("UPDATE mcp_tokens SET revoked = 1 WHERE id = ? AND revoked = 0",
                            (token_id,))
         ok = cur.rowcount > 0
-    if ok:
-        from app.core import audit
-        audit.record("mcp", "token.revoke", target=token_id)
+        if ok:
+            if conn.total_changes != before + 1:
+                raise sqlite3.IntegrityError("令牌撤权异常")
+            risk_audit.stage(conn, "mcp", "token.revoke", token_id, "ok", once=True)
+        conn.commit()
+        risk_audit.flush(conn)
     return ok

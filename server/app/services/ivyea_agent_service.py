@@ -451,6 +451,8 @@ def upgrade_agent(progress=None) -> dict[str, Any]:
                 logger.debug("progress 失败（旁路，已忽略）", exc_info=True)
 
     _p("preparing", 5)
+    if os.getenv("IVYEA_OPS_IMMUTABLE_IMAGE") == "1":
+        return {"ok": False, "bundled": True, "error": "请重建并替换 IvyeaOps 镜像以更新内置的 IvyeaAgent。"}
     # Frozen build: the agent is bundled into this exe, so it updates *with*
     # IvyeaOps — there's nothing to pip-upgrade. Tell the user to update IvyeaOps.
     if getattr(sys, "frozen", False):
@@ -537,7 +539,7 @@ def maybe_sync_agent_on_upgrade() -> None:
     auto = configured if isinstance(configured, bool) else \
         os.getenv("IVYEA_AGENT_AUTO_START", "1").lower() not in {"0", "false", "no"}
     # Frozen build: the agent is bundled and updates with IvyeaOps — nothing to pip.
-    if not auto or _agent_is_editable() or getattr(sys, "frozen", False):
+    if not auto or os.getenv("IVYEA_OPS_IMMUTABLE_IMAGE") == "1" or _agent_is_editable() or getattr(sys, "frozen", False):
         return
     cur = app_version()
     if cur in ("", "dev"):

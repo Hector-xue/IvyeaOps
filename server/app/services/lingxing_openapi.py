@@ -309,7 +309,9 @@ def access_version(a: "_accts.Account") -> Optional[str]:
 
 
 def denied(message: str) -> bool:
-    return bool(re.search(r"\b2001013\b|authentication failed|(?:http |令牌接口错误 |业务错误 code=)(?:401|403)\b",
+    return bool(re.search(r"\b2001013\b|authentication failed|(?:http |令牌接口错误 |业务错误 code=)(?:401|403)\b"
+                          r"|\b(?:access|permission)\s+denied\b|(?:店铺|账号|应用)?授权(?:已|被|已被)?(?:撤回|撤销|取消)"
+                          r"|(?:店铺|账号|应用)权限(?:已被收回|已收回|已撤销|不足)|无权访问(?:该|此)?店铺",
                           str(message), re.IGNORECASE))
 
 

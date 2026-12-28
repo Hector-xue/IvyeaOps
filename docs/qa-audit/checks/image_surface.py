@@ -17,7 +17,9 @@ def probe():
                 raise ImportError(fullname)
 
     sys.meta_path.insert(0, Guard())
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "server"))
+    source = Path(__file__).resolve()
+    if source.is_file():
+        sys.path.insert(0, str(source.parents[3] / "server"))
     from PIL import Image, __version__
     from app.services.listing_image_compositor import normalise_canvas
     from ivyea_agent.local_vision import _load_rgb

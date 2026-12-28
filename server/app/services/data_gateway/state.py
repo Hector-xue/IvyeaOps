@@ -7,6 +7,8 @@ from contextlib import closing, contextmanager
 from app.core.config import settings
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS web_history_grant(
+ source TEXT PRIMARY KEY, rev TEXT NOT NULL, changed REAL NOT NULL, actor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS store_preferences(owner TEXT PRIMARY KEY, mode TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS web_accounts(
  source TEXT, identity TEXT, rev TEXT UNIQUE, saved TEXT DEFAULT '{}', PRIMARY KEY(source,identity));
@@ -55,8 +57,8 @@ def db(write=False):
     file.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(str(file), timeout=10)) as c, c:
         c.row_factory = sqlite3.Row
-        if c.execute("PRAGMA user_version").fetchone()[0] < 11:
-            c.executescript(_SCHEMA + "PRAGMA user_version=11;")
+        if c.execute("PRAGMA user_version").fetchone()[0] < 12:
+            c.executescript(_SCHEMA + "PRAGMA user_version=12;")
         if write:
             c.execute("BEGIN IMMEDIATE")
         yield c
@@ -64,6 +66,21 @@ def db(write=False):
 
 BUILTIN = "workbench-browser"
 SPRITE = "web:sellersprite"
+
+
+def result_scope():
+    """同账号重新授权可能沿用 rev。绑定变更时刻，忽略限流时间及正常会话续期。"""
+    file = path()
+    if not file.is_file():
+        return [], []
+    with closing(sqlite3.connect(file.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)) as c:
+        c.execute("BEGIN")
+        fields = {r[1] for r in c.execute("PRAGMA table_info(permissions)")}
+        grants = (c.execute("SELECT source,enabled,rev,changed FROM permissions ORDER BY source").fetchall()
+                  if {"source", "enabled", "rev", "changed"} <= fields else [])
+        bridge = (c.execute("SELECT rev FROM shop_bridge ORDER BY rev").fetchall()
+                  if any(r[1] == "rev" for r in c.execute("PRAGMA table_info(shop_bridge)")) else [])
+        return grants, bridge
 
 
 def permission_row(c, source):

@@ -24,12 +24,13 @@ import logging
 import json
 import re
 import math
+import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 
-from app.core import hub_settings as _hs
+from app.core import hub_settings as _hs, risk_audit
 from app.services.lingxing_ai import _review_generate, resolve, send_alert
 from app.services.commerce import ad_delivery, ad_history, ad_policy
 from app.services.commerce.ad_contract import OP_TYPES, PUT_SP_CAMPAIGN_ROUTE, build_body, _extract_target_ids  # noqa: F401
@@ -60,19 +61,55 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _next_stamp(ticket):
+    now = _now()
+    previous = ticket.get("updated_at")
+    if previous and now <= previous:
+        # Preserve the optimistic lock across a clock step or a coarse timer.
+        now = (datetime.fromisoformat(previous) + timedelta(microseconds=1)).isoformat()
+    return now
+
+
+def _persist(conn, ticket, stamp, before, *, once=False):
+    # Verify the mutation and stage its immutable receipt before committing.
+    row = conn.execute("SELECT status, updated_at FROM lingxing_op_ticket WHERE id=?", (ticket["id"],)).fetchone()
+    if conn.total_changes != before + 1 or not row or tuple(row) != (ticket["status"], stamp):
+        raise _gw.LingXingError("工单已改变或回执异常，请刷新核对")
+    event = risk_audit.stage(
+        conn, "lingxing", "ticket." + ticket["status"], ticket["id"], ticket["status"],
+        once=once, detail={"at": stamp, "by": ticket.get("decided_by", "")},
+    )
+    conn.commit()
+    ticket["updated_at"] = stamp
+    risk_audit.flush(conn)
+    if once and conn.execute("SELECT 1 FROM risk_pending WHERE id=?", (event,)).fetchone():
+        # A different recovered business snapshot may have forgotten the first
+        # dispatch. Do not re-submit if the independent receipt cannot agree.
+        ticket.update(status="uncertain", error="执行意图未能核销，未发送本次请求。请核对平台与审计流水")
+        _save(ticket)
+        raise _gw.LingXingError(ticket["error"])
+
+
 def _save(t: Dict[str, Any]) -> None:
-    t["updated_at"] = _now()
+    # A late receipt must not overwrite a reconciled or cancelled ticket.
+    stamp = _next_stamp(t)
     conn = _gw.connect()
     try:
-        conn.execute(
-            "INSERT OR REPLACE INTO lingxing_op_ticket "
-            "(id,created_at,updated_at,source,status,intent_json,reviews_json,"
-            "guardrail_json,snapshot_json,result_json,decided_by,error) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (t["id"], t.get("created_at"), t["updated_at"], t.get("source"), t.get("status"),
-             _j(t.get("intent")), _j(t.get("reviews")), _j(t.get("guardrail")),
-             _j(t.get("snapshot")), _j(t.get("result")), t.get("decided_by", ""), t.get("error", "")))
-        conn.commit()
+        values = (stamp, t["status"], _j(t.get("intent")), _j(t.get("reviews")),
+                  _j(t.get("guardrail")), _j(t.get("snapshot")), _j(t.get("result")),
+                  t.get("decided_by", ""), t.get("error", ""), t["id"])
+        before = conn.total_changes
+        if t.get("updated_at"):
+            conn.execute(
+                "UPDATE lingxing_op_ticket SET updated_at=?,status=?,intent_json=?,reviews_json=?,"
+                "guardrail_json=?,snapshot_json=?,result_json=?,decided_by=?,error=? WHERE id=? AND updated_at=?",
+                (*values, t["updated_at"]))
+        else:
+            conn.execute(
+                "INSERT INTO lingxing_op_ticket (updated_at,status,intent_json,reviews_json,guardrail_json,"
+                "snapshot_json,result_json,decided_by,error,id,created_at,source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (*values, t["created_at"], t["source"]))
+        _persist(conn, t, stamp, before)
     finally:
         conn.close()
 
@@ -446,14 +483,17 @@ def _save_review(ticket: Dict[str, Any], expected: str = "reviewing") -> bool:
     """迟到的审核结果只能修改仍在原阶段的工单。一次 SQL 比较并写入，不能重建已删除的工单。"""
     conn = _gw.connect()
     try:
-        ticket["updated_at"] = _now()
+        before = conn.total_changes
+        stamp = _next_stamp(ticket)
         cur = conn.execute(
             "UPDATE lingxing_op_ticket SET updated_at=?, status=?, intent_json=?, reviews_json=?, "
-            "guardrail_json=?, error=? WHERE id=? AND status=?",
-            (ticket["updated_at"], ticket["status"], _j(ticket.get("intent")), _j(ticket.get("reviews")),
-             _j(ticket.get("guardrail")), ticket.get("error", ""), ticket["id"], expected))
-        conn.commit()
-        return cur.rowcount == 1
+            "guardrail_json=?, error=? WHERE id=? AND status=? AND updated_at=?",
+            (stamp, ticket["status"], _j(ticket.get("intent")), _j(ticket.get("reviews")),
+             _j(ticket.get("guardrail")), ticket.get("error", ""), ticket["id"], expected, ticket["updated_at"]))
+        if not cur.rowcount:
+            return False
+        _persist(conn, ticket, stamp, before)
+        return True
     finally:
         conn.close()
 
@@ -709,17 +749,21 @@ def _claim(ticket, status):
     """提交前原子认领，进程中断时保留执行中状态等待核实。"""
     conn = _gw.connect()
     try:
+        before = conn.total_changes
+        stamp = _next_stamp(ticket)
         cursor = conn.execute(
             "UPDATE lingxing_op_ticket SET status=?,updated_at=?,snapshot_json=?,intent_json=?,"
             "decided_by=?,error='' WHERE id=? AND status=? AND updated_at=?",
-            (status, _now(), _j(ticket["snapshot"]), _j(ticket["intent"]), ticket["decided_by"],
+            (status, stamp, _j(ticket["snapshot"]), _j(ticket["intent"]), ticket["decided_by"],
              ticket["id"], ticket["status"], ticket["updated_at"]))
-        conn.commit()
         if cursor.rowcount != 1:
             raise _gw.LingXingError("工单已经改变，请刷新")
+        ticket.update(status=status, error="")
+        _persist(conn, ticket, stamp, before, once=True)
+    except sqlite3.Error as exc:
+        raise _gw.LingXingError("无法保存工单执行意图，未发送，禁止重试直至核账") from exc
     finally:
         conn.close()
-    ticket.update(status=status, error="")
 
 
 async def _notify(message: str):
@@ -735,13 +779,26 @@ async def _submit(t, route, body, *, rollback=False):
     try:
         res = await ad_delivery.execute(t, route, body, rollback)
         t["status"] = ad_delivery.receipt(t, res, rollback)
+        _save(t)
+    except asyncio.CancelledError:
+        t.update(status="uncertain", error="执行等待已中断，请先在平台核对，禁止重发。")
+        try:
+            _save(t)
+        finally:
+            disable_operate()
+        raise
     except Exception as exc:
         t.update(status="uncertain", error=f"请先在平台核对，禁止重发。{exc}")
-        _save(t)
+        try:
+            _save(t)
+        except (sqlite3.Error, _gw.LingXingError):
+            # The original, durable claim remains in force. Never create a
+            # replacement ticket or make a second call to the supplier.
+            logger.exception("工单 %s 无法登记外部回执，请核账", t["id"])
+            t["error"] = "执行回执未确认，已暂停，禁止重发，请核对平台与工单"
         disable_operate()
         await _notify(f"广告工单 {t['id']} 已熔断（操作开关已关闭）。{t['error']}")
         raise _gw.LingXingError(t["error"]) from None
-    _save(t)
     if t["status"] == "desktop_pending":
         return t
     try:
@@ -831,21 +888,26 @@ def refresh_deliveries():
     conn = _gw.connect()
     try:
         stale = (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat()
-        conn.execute("UPDATE lingxing_op_ticket SET status='uncertain',error=?,updated_at=? WHERE "
-                     "status IN ('executing','reverting') AND updated_at<?",
-                     ("超过 15 分钟未收到执行回执，请核对平台。", _now(), stale))
-        conn.commit()
-        ids = conn.execute("SELECT id FROM lingxing_op_ticket WHERE status='desktop_pending'").fetchall()
+        ids = conn.execute("SELECT id FROM lingxing_op_ticket WHERE status='desktop_pending' OR "
+                           "(status IN ('executing','reverting') AND updated_at<?)", (stale,)).fetchall()
     finally:
         conn.close()
     for (tid,) in ids:
         t = get_ticket(tid)
-        if not t or t["status"] != "desktop_pending":
+        if not t:
             continue
-        data = ad_delivery.desktop_receipt(t)
+        if t["status"] in ("executing", "reverting") and t["updated_at"] < stale:
+            data = {"status": "uncertain", "error": "超过 15 分钟未收到执行回执，请核对平台。"}
+        elif t["status"] == "desktop_pending":
+            data = ad_delivery.desktop_receipt(t)
+        else:
+            continue
         if data:
             t.update(data)
-            _save(t)
+            try:
+                _save(t)
+            except _gw.LingXingError:
+                logger.warning("工单 %s 已改变，忽略迟到回执", tid)
 
 
 async def reconcile_ticket(tid, actor, confirmation, note):

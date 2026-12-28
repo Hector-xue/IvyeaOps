@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from app.core import hub_settings as _hs
 from app.core.security import require_admin
 from app.services.data_gateway import performance
-from app.services.bi import ownership, query as _q
+from app.services.bi import fx, business_time, ownership, query as _q
 from app.services.bi import sync as _sync
 
 logger = logging.getLogger("ivyea.routers.bi")
@@ -40,21 +40,22 @@ async def status(source: Literal["api", "web"] = "api", revision: str = "",
                  actor: str = Depends(require_admin)) -> Dict[str, Any]:
     # 仅用于隔离客户端筛选偏好，避免在存储键中留下明文用户标识。服务端授权仍由依赖检查。
     actor_id = ownership.digest(["bi", actor])
+    def enrich(result):
+        for store in result.get("stores", []):
+            store["today"] = business_time.today([store]).isoformat()
+        return {**result, "actor_id": actor_id, "targets": fx.TARGETS}
+
     if source == "web":
-        return {**await asyncio.to_thread(performance.status, revision), "actor_id": actor_id}
+        return enrich(await asyncio.to_thread(performance.status, revision))
     if revision:
         raise HTTPException(422, "请核对经营数据来源")
-    # 服务刚重启时连接状态是「未知」：页面会把「领星连不上」误当成「还没开启」。
-    # 未知时就地探测一次（只换令牌，有缓存就不发请求），最多等 6 秒。
-    from app.services import lingxing_openapi as lo
-    from app.services import lingxing_service as lx
+    # 历史查询只读本地状态，连接验证留给采集操作。
+    return enrich(await asyncio.to_thread(_sync.status))
 
-    if lo.is_configured() and lx.is_master_enabled() and lo.connection_state().get("ok") is None:
-        try:
-            await asyncio.wait_for(lo.check_connection(), timeout=6)
-        except asyncio.TimeoutError:
-            pass
-    return {**_sync.status(), "actor_id": actor_id}
+
+@router.post("/exchange-rates")
+def update_rates():
+    return fx.refresh()
 
 
 class SyncBody(BaseModel):
@@ -76,15 +77,7 @@ async def sync_now(body: SyncBody) -> Dict[str, Any]:
 
 
 def _range(start, end, source, revision, raw_ids):
-    business_end = ""
-    if not start or not end:
-        from datetime import timedelta
-        from app.services.bi import business_time, warehouse
-        stores = (performance.status(revision)["stores"] if source == "web" else warehouse.stores().values())
-        ids = _sids(raw_ids)
-        selected = [s for s in stores if not ids or s["sid"] in ids]
-        business_end = (business_time.today(selected) - timedelta(days=1)).isoformat()
-    return _q.parse_range(start, end, business_end=business_end)
+    return performance.requested_period(source, revision, start, end, _sids(raw_ids))
 
 
 @router.get("/overview")
@@ -96,9 +89,11 @@ def overview(
     source: Literal["api", "web"] = "api",
     revision: str = "",
     scope_id: str = "",
+    currency: str = "",
+    report_currency: str = "",
 ) -> Dict[str, Any]:
     s, e = _range(start, end, source, revision, sids)
-    with performance.source(source, revision, s, e, scope_id=scope_id):
+    with performance.source(source, revision, s, e, scope_id=scope_id, currency=currency, report_currency=report_currency):
         return _q.overview(s, e, _sids(sids), compare=compare)
 
 
@@ -117,11 +112,13 @@ def table(
     source: Literal["api", "web"] = "api",
     revision: str = "",
     scope_id: str = "",
+    currency: str = "",
+    report_currency: str = "",
 ) -> Dict[str, Any]:
     if dim not in _q.DIMS:
         raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
     s, e = _range(start, end, source, revision, sids)
-    with performance.source(source, revision, s, e, scope_id=scope_id):
+    with performance.source(source, revision, s, e, scope_id=scope_id, currency=currency, report_currency=report_currency):
         return _q.table(dim, s, e, _sids(sids), sort=sort, desc=desc, limit=limit, offset=offset, q=q, compare=compare)
 
 
@@ -137,12 +134,14 @@ def export(
     source: Literal["api", "web"] = "api",
     revision: str = "",
     scope_id: str = "",
+    currency: str = "",
+    report_currency: str = "",
     desc: bool = True,
 ) -> Response:
     if dim not in _q.DIMS:
         raise HTTPException(400, f"dim 只能是 {', '.join(sorted(_q.DIMS))}")
     s, e = _range(start, end, source, revision, sids)
-    with performance.source(source, revision, s, e, scope_id=scope_id):
+    with performance.source(source, revision, s, e, scope_id=scope_id, currency=currency, report_currency=report_currency):
         body = _q.export_csv(dim, s, e, _sids(sids), sort=sort, desc=desc, q=q, compare=compare)
     name = f"bi-{dim}-{s}_{e}.csv"
     return Response(

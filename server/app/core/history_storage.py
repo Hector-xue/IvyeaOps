@@ -6,9 +6,8 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 
-
-class HistoryUnavailable(Exception):
-    """存储失败，不能签发成功回执。"""
+from app.core import history_heads
+from app.core.history_heads import _TABLES, HistoryUnavailable, change as change
 
 
 @contextmanager
@@ -36,18 +35,8 @@ def fingerprint(fields):
     return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def change(db, sql, values):
-    before = db.total_changes
-    if db.execute(sql, values).rowcount != 1 or db.total_changes != before + 1:
-        raise HistoryUnavailable("历史写入未生效")
-
-
-_TABLES = {
-    "playbook_history": "playbook_history.sqlite3",
-    "market_history": "market_history.sqlite3",
-    "deep_history": "deep_analysis_history.sqlite3",
-}
 _WRITER = "ivyea_history_v2"
+_FENCE = "ivyea_history_v2_bound"
 
 
 def verify_row(db, row, receipt, *, chain=True):
@@ -97,6 +86,16 @@ def _protect(db, table):
                 db.execute(sql)
             elif names[name] != sql:
                 raise HistoryUnavailable("历史库保护规则异常")
+            # Previous v2 writers register the first UDF too. A second trigger
+            # invalidates prepared statements on those already-open connections.
+            fence = f"{_FENCE}_{target}_{op}"
+            rule = (f"CREATE TRIGGER {fence} BEFORE {op} ON {target} "
+                    f"BEGIN SELECT CASE WHEN {_FENCE}() IS NOT 1 "
+                    "THEN RAISE(ABORT,'history writer retired') END; END")
+            if fence not in names:
+                db.execute(rule)
+            elif names[fence] != rule:
+                raise HistoryUnavailable("历史写端准入规则异常")
 
 
 def protect_existing(root):
@@ -111,6 +110,7 @@ def protect_existing(root):
                 raise HistoryUnavailable("请先核实用户目录")
             if entry.is_dir():
                 dirs.append(entry)
+    history_heads.check_files(root, (d / name for d in dirs for name in _TABLES.values() if (d / name).is_file()))
     for directory in dirs:
         for table in _TABLES:
             path = directory / _TABLES[table]
@@ -130,9 +130,14 @@ def protect_existing(root):
 def transaction(connect, table):
     with connection(connect) as db:
         db.execute("BEGIN IMMEDIATE")
+        checkpoint = history_heads.check(db)
         _ensure_tables(db, table)
         db.create_function(_WRITER, 0, lambda: 2)
+        db.create_function(_FENCE, 0, lambda: 1)
+        initial = db.total_changes
         yield db
+        if db.total_changes != initial or (checkpoint and checkpoint[2] is None):
+            history_heads.advance(db, checkpoint)
 
 
 def _ensure_tables(db, table):
@@ -171,4 +176,7 @@ def initialize_managed(db, path, table):
         if db.execute("PRAGMA user_version").fetchone()[0] == 0 and db.execute(
                 f"SELECT 1 FROM {table} LIMIT 1").fetchone():
             raise HistoryUnavailable("历史库版本过旧，请先隔离升级")
+        checkpoint = history_heads.check(db)
         _ensure_tables(db, table)
+        if checkpoint and checkpoint[2] is None:
+            history_heads.advance(db, checkpoint)

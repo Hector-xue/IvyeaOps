@@ -10,8 +10,8 @@
 
 三条设计约束
 ------------
-1. **审计不能反过来把系统弄挂**。写流水失败只记一条 warning，绝不影响业务动作
-   —— 这是审计系统的通病：为了"不丢记录"而让主流程失败。
+1. 普通观察流水失败时告警。高风险授权和领星工单由 risk_audit 在业务事务中
+   先记回执，统一流水仅作投递副本。
 2. **流水里不能有凭据**。detail 走和诊断包同一套脱敏，命令行里夹着的 token 也
    要脱掉（``--token=xxx`` 这种）。
 3. **独立一个库**（``data/audit.sqlite3``）。它的保留周期、导出、备份策略都和
@@ -74,6 +74,7 @@ def init_db() -> None:
         """)
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_module ON audit_log(module, ts DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_request ON audit_log(request_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_log(actor_name, ts DESC)")
         conn.execute("""CREATE INDEX IF NOT EXISTS idx_settings_receipt ON audit_log(detail)
                         WHERE module IN ('settings','settings_recovery')""")

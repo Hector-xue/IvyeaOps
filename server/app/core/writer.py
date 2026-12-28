@@ -8,6 +8,8 @@ import stat
 import sys
 import threading
 
+from app.core import risk_audit
+from app.core.history_heads import anchor as _anchor
 from app.core.history_storage import _TABLES, HistoryUnavailable, verify_store
 
 _MARK = ".ivyea-writer"
@@ -23,16 +25,6 @@ def _check(root):
         raise RuntimeError("备份恢复副本仅供离线核对。请先复核归属、任务和外部授权，禁止直接启动。")
     if os.path.lexists(root / ".upgrade-incomplete"):
         raise RuntimeError("隔离升级未完成，保留副本，禁止启动")
-
-
-def _anchor(root):
-    import hashlib
-    # The parent is outside data backups. Containers use a separate control volume.
-    parent = Path(os.environ.get("IVYEA_OPS_CONTROL_DIR") or root.parent)
-    if parent.is_symlink() or parent.resolve() == root.resolve() or root.resolve() in parent.resolve().parents:
-        raise RuntimeError("请将控制记录与数据分开")
-    name = hashlib.sha256(os.fsencode(os.path.normcase(str(root.resolve())))).hexdigest()
-    return parent / (".ivyea-install-" + name)
 
 
 def _windows_identity():
@@ -204,6 +196,7 @@ def check_cold_writers(root):
             "scheduled_runs": "status IS NULL OR status NOT IN ('done','skipped','error','stopped')",
         },
     }
+    risk_audit.check_projection(root)
     for name, rules in guards.items():
         db = root / name
         if not db.exists():
@@ -406,6 +399,7 @@ def _check_edits(db, table):
 def check_history_progress(previous, current):
     """Re-sealing must preserve prior identities, deletion markers and revoked credentials."""
     _check_history_floor(current)
+    risk_audit.check_projection(current)
     folders = [previous]
     users = previous / "users"
     if users.is_dir():
@@ -453,6 +447,11 @@ def check_history_progress(previous, current):
         with _compare_copies(previous / "audit.sqlite3", current / "audit.sqlite3") as db:
             _preserve_rows(db, "audit_log", "1", "已封存审计流水缺失或改变")
 
+    for filename in ("lingxing.sqlite3", "desk.sqlite3", "mcp_tokens.sqlite3"):
+        if (previous / filename).is_file():
+            with _compare_copies(previous / filename, current / filename) as db:
+                if _has_table(db, "main", "risk_events"):
+                    _preserve_rows(db, "risk_events", "1", "已封存业务审计回执缺失或改变")
     for filename, table, revoked in (
         ("desk.sqlite3", "nodes", "revoked_at IS NOT NULL"),
         ("mcp_tokens.sqlite3", "mcp_tokens", "revoked=1"),

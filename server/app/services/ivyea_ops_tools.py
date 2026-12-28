@@ -130,14 +130,13 @@ def _valid_access(ctx: BridgeContext, module: str) -> bool:
 
 def result_owner(principal: dict[str, Any]) -> str:
     # 临时分页和长任务号分区。脱离了原授权的结果保留原文件，不再交给新授权。
-    from app.services.bi import ownership
+    from app.services import warehouse
+    from app.services.bi import ownership, warehouse as bi_store
     from app.services.data_gateway import state
-    web = []
-    if state.path().exists():
-        with state.db() as db:
-            web = [tuple(r) for r in db.execute("SELECT source, enabled, rev FROM permissions ORDER BY source")]
-    return ownership.digest([principal.get("id"), owner_of(principal), sorted(principal.get("permissions") or []),
-                             ownership.identities(), web])
+    scopes = ownership.identities()
+    return ownership.digest([principal.get("id"), principal.get("role"), owner_of(principal),
+                             sorted(principal.get("permissions") or []), scopes, bi_store.result_scope(scopes),
+                             state.result_scope(), warehouse.enabled(), warehouse.store.result_epoch()])
 
 
 def bridge_context(token: str) -> BridgeContext:
@@ -941,12 +940,14 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("monitor_token_usage", "servmon", "Token 用量", "读取 Token 用量和模型成本概览。", _obj(), _monitor_token_usage),
     OpsTool("skill_tools_list", "skill-hub", "Skill 工具列表", "列出 Skill Tools 板块可运行工具。", _obj(query=_str("搜索词"), category=_str("分类"), limit=_int(default=30)), _skill_tools_list),
     OpsTool("lingxing_status", "lingxing", "领星状态", "读取领星集成开关和后端配置状态。", _obj(), _lingxing_status),
-    OpsTool("bi_query", "lingxing", "经营分析查询 · 本机数据仓销售看板", "按日期查本机数据仓的销售额、销量、广告花费、ACOS、TACOS、ROAS、退款率和退货率（领星产品表现按天入库）。start 和 end 是所问本期，自动对比紧邻等长上期。用 sids 限定店铺。单品使用 view=asin 及 q=商品ASIN。view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。明细有上期销量、订单毛利、结算毛利和退款率（_prev）。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。缺数、过期或币种不明的指标不可用于建议。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), offset=_int("明细续查使用 next_offset，保持其余条件不变", default=0), q=_str("搜索 ASIN/标题")), _bi_query),
+    OpsTool("bi_query", "lingxing", "经营分析查询 · 本机数据仓销售看板", "按日期查本机数据仓的销售额、销量、广告花费、ACOS、TACOS、ROAS、退款率和退货率（领星产品表现按天入库）。start 和 end 是所问本期，自动对比紧邻等长上期。用 sids 限定店铺。单品使用 view=asin 及 q=商品ASIN。view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。明细有上期销量、订单毛利、结算毛利和退款率（_prev）。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。缺数、过期或币种不明的指标不可用于建议。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), currency=_str("目标显示币种 USD/CNY/EUR/GBP/JPY/CAD/AUD，按 ECB 历史参考价换算，缺价不估算"), report_currency=_str("原报表分组 USD 或 CNY，与 currency 互斥"), view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), offset=_int("明细续查使用 next_offset，保持其余条件不变", default=0), q=_str("搜索 ASIN/标题")), _bi_query),
     OpsTool("bi_margin_diagnosis", "lingxing", "毛利率变化拆解",
             "回答「估算订单毛利率为什么降了（或涨了）」：用经营分析数据仓把本期与上一期（等长）的毛利率变化逐 ASIN 拆成"
             "「单品毛利率效应」和「结构效应」（两者相加正好等于总变化），列出拖累 / 拉动最多的 ASIN 和店铺，"
             "并给出同期 TACoS、退款率、促销折扣、订单项均额的变化。只读、不扣点。数字全部程序算，回答时直接引用。",
             _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"),
+                 currency=_str("统一显示币种，按业务日 ECB 历史参考价折算"),
+                 report_currency=_str("原币分组 USD 或 CNY，与 currency 互斥"),
                  sids=_str("逗号分隔 SID，空=全部"), top=_int("列出几个拖累/拉动的 ASIN", default=8)),
             _bi_margin_diagnosis),
     OpsTool("keyword_strategy", "playbook", "关键词策略",
@@ -987,8 +988,8 @@ TOOLS: tuple[OpsTool, ...] = (
                 force=_str("传 1 跳过缓存直连领星")),
             _lingxing_read, long_running=True),
     OpsTool("lingxing_operate", "lingxing", "领星写操作",
-            "改广告：活动预算/启停、关键词竞价、定向竞价、广告组默认竞价、加词、否词。"
-            "先建工单再按档位走 —— 「逐项确认」档停下等人点，「自主执行」档直接做完（可回滚）。", _obj(
+            "改广告活动预算（campaign_budget）、启停、关键词竞价、定向竞价、广告组默认竞价、加词、否词。"
+            "先建工单。「逐项确认」档等待人工确认，「自主执行」档可能直接修改广告。结果不明需核账，禁止重复提交。", _obj(
                 op_type=_str("campaign_budget / keyword_bid / target_bid / adgroup_bid / "
                              "add_keyword / negate_keyword"),
                 sid=_int("店铺 SID"),
@@ -1216,7 +1217,7 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
             # 旧读工具没有统一的参数模型。不能把未识别的过滤条件丢掉后查询全部店铺。
             props = tool.parameters["properties"]
             invalid_text = any(args.get(k) is not None and not isinstance(args[k], str)
-                               for k in ("source", "view", "q", "start", "end"))
+                               for k in ("source", "view", "q", "start", "end", "currency", "report_currency"))
             if invalid_text or args.keys() - props.keys():
                 raise ServiceError(422, "未执行查询，存在不支持的筛选参数或格式，请核对 " + "、".join(props))
         if name in STORE_READS and not args.get("source"):
@@ -1264,6 +1265,10 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
             "empty", "mixed_currency", "provisional", "summary", "totals", "prev_totals",
             "origin", "metric_note", "attribution_window", "offset", "next_offset", "total", "detail_note",
         ) if k in result}
+        if more and isinstance(result.get("fx"), dict):
+            fx = result["fx"]
+            header["fx_summary"] = {k: fx[k] for k in ("target", "source", "sha256", "missing")}
+            header["fx_summary"].update(count=len(fx["quotes"]), path="fx.quotes")
         if more:
             header["detail_note"] = "只显示部分明细，请按范围查询，勿据此推算合计。"
             if "next_offset" in header:
@@ -1361,13 +1366,19 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None,
                     "detail": "这一步要用户在审批卡上批准，且批准后参数不能再改。"
                               "如果界面没有弹卡，说明 IvyeaAgent 版本过旧，请先更新。"}
 
+    try:
+        owner = result_owner(_current(principal))
+    except ServiceError:
+        return {"ok": False, "error": "permission_denied", "tool": name, "detail": HINTS["permission_denied"]}
+
     async def _go() -> dict[str, Any]:
         from app.core.security import current_user
         try:
             active = _current(principal)
         except ServiceError:
             active = None
-        if not active or not _can_access(desc[1], active) or (ctx and ctx.revoked()):
+        if (not active or not _can_access(desc[1], active) or (ctx and ctx.revoked())
+                or result_owner(active) != owner):
             return {"ok": False, "error": "permission_denied", "tool": name, "detail": HINTS["permission_denied"]}
         token = current_user.set(active)
         try:
@@ -1377,11 +1388,21 @@ async def call_tool(name: str, arguments: dict[str, Any] | None = None,
                 current = _current(active)
             except ServiceError:
                 current = None
-            if (not current or not _can_access(desc[1], current)
-                    or (ctx and ctx.revoked())):
-                return {"ok": False, "error": "permission_denied", "tool": name, "detail": "授权已变化，请核对操作回执"}
+            denied = {"ok": False, "error": "permission_denied", "tool": name, "detail": "授权已变化，请核对操作回执"}
+            if not current or not _can_access(desc[1], current) or (ctx and ctx.revoked()):
+                return denied
+            if result_owner(current) != owner:
+                # 清理和开关操作本身会使旧结果失效。只允许返回固定格式的本次回执。
+                receipt = {"data_sources.warehouse_clear": ("cleared", int),
+                           "data_sources.warehouse_switch": ("enabled", bool)}.get(name)
+                payload = res.get("result")
+                if receipt and res.get("ok") and isinstance(payload, dict):
+                    key, expected = receipt
+                    if type(payload.get(key)) is expected:
+                        return {"ok": True, "tool": res["tool"], "result": {key: payload[key]}}
+                return denied
             return res
         finally:
             current_user.reset(token)
 
-    return await tasks.run(result_owner(principal), _go(), wait)
+    return await tasks.run(owner, _go(), wait)

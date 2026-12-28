@@ -59,6 +59,31 @@ def _grant_state(c, cfg):
     return "saved" if cfg["rev"] and row and credentials.is_encrypted(row[0]) else "missing"
 
 
+def _retained(c, cfg):
+    if cfg["source"] != routing.LX or cfg["node"] != BUILTIN or cfg["enabled"]:
+        return False
+    return bool(c.execute(
+        """SELECT 1 FROM web_history_grant h
+           JOIN browser_grants g USING(source,rev) JOIN web_accounts a USING(source,rev)
+           WHERE h.source=? AND h.rev=? AND h.changed=? AND h.actor=? AND h.actor<>''
+             AND a.identity NOT LIKE 'archive-%'""",
+        (routing.LX, cfg["rev"], cfg["changed"], cfg["actor"])).fetchone())
+
+
+def history_permission():
+    """仅供管理员的本机店铺快照读取。授权核对独立于刷新、建议和工单。"""
+    try:
+        return permission(routing.LX)
+    except ServiceError as exc:
+        if exc.status_code != 403:
+            raise
+    with _db() as c:
+        cfg = _get(c, routing.LX)
+        if _retained(c, cfg):
+            return cfg
+    raise ServiceError(403, cfg["reason"] or "请先核实领星账号授权")
+
+
 def _status(c, source):
     now = datetime.now(timezone.utc)
     month = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -78,6 +103,7 @@ def _status(c, source):
         **cfg,
         "label": ALL[source],
         "grant_state": grant_state,
+        "history_only": _retained(c, cfg),
         "builtin": cfg["node"] == BUILTIN,
         "task_type": registered(source),
         "attempts": n,
@@ -174,6 +200,7 @@ def _configure(source, enabled, node, cap, approved, actor, on_demand, encrypted
             "UPDATE dispatch SET status='cancelled',ended=? WHERE source=? AND status='running'",
             (time.time(), source),
         )
+        c.execute("DELETE FROM web_history_grant WHERE source=?", (source,))
         rev = accounts.switch(c, source, prev["rev"], encrypted)
         c.execute("DELETE FROM workbench WHERE source=?", (source,))
         c.execute("DELETE FROM browser_grants WHERE source=?", (source,))
@@ -273,7 +300,7 @@ def _reserve(source, cfg, now):
     return claim
 
 
-def _end(source, cfg, claim, error, *, revoke=True, pause=False):
+def _end(source, cfg, claim, error, *, revoke=True, pause=False, expired=False):
     with _db(True) as c:
         if _get(c, source)["rev"] != cfg["rev"]:
             return False
@@ -282,13 +309,17 @@ def _end(source, cfg, claim, error, *, revoke=True, pause=False):
             ("failed" if error else "done", time.time(), claim),
         ).rowcount
         if error and n and (revoke or pause):
-            # 暂停也会拒绝派发、后台刷新与读缓存。显式断开仍由 _configure 清除密文。
+            changed = max(time.time(), math.nextafter(cfg["changed"], math.inf))
+            c.execute("DELETE FROM web_history_grant WHERE source=?", (source,))
+            if expired and not revoke and source == routing.LX and cfg["node"] == BUILTIN and cfg["actor"]:
+                c.execute("INSERT INTO web_history_grant VALUES(?,?,?,?)",
+                          (source, cfg["rev"], changed, cfg["actor"]))
             if revoke:
                 accounts.remember(c, source, cfg["rev"])
                 c.execute("DELETE FROM browser_grants WHERE source=? AND rev=?", (source, cfg["rev"]))
             c.execute(
                 "UPDATE permissions SET enabled=0,reason=?,changed=? WHERE source=? AND rev=?",
-                (error[:200], time.time(), source, cfg["rev"]),
+                (error[:200], changed, source, cfg["rev"]),
             )
         return n == 1
 
@@ -378,6 +409,9 @@ def _local(source, cfg, claim, read, timeout=TIMEOUT):
             503, "无法解密浏览器会话，原记录已保留。请核对数据目录和配套主密钥", "decryption")
     before = accounts.identity(source, session)
     if account and not before:
+        # 过期标识仅用于辨别旧会话失效。不能用它重新授权或识别新登录。
+        if source == routing.LX and accounts.identity(source, session, include_expired=True) == account[0]:
+            raise site_browser.LoginExpired(409, "领星会话已过期，请重新登录后继续采集")
         raise site_browser.SessionReview(409, "授权账号身份暂时无法核实，已暂停查询并保留会话，请本人核对")
     if account and account[0] != before:
         raise ServiceError(409, "当前会话与授权账号不符，请本人核对")
@@ -402,7 +436,7 @@ class UnavailableGrid(web_query.ReadUnavailable):
 async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
     # 服务关闭、任务取消、浏览器缺库或字段异常均不能证明供应商撤销了授权。
     error = "未能完成网页读取，已保留登录状态和上次结果"
-    revoke = pause = False
+    revoke = pause = expired = False
     started = time.monotonic()
     reason = "unexpected"
     worker = asyncio.create_task(asyncio.to_thread(_local, source, cfg, claim, read, timeout))
@@ -411,7 +445,8 @@ async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
         error = ""
     except site_browser.SessionReview as exc:
         pause = True
-        reason = "review"
+        expired = isinstance(exc, site_browser.LoginExpired)
+        reason = "expired" if expired else "review"
         error = ("未能确认续期，已暂停查询并保留会话，请本人核对"
                  if isinstance(exc, site_browser.LoginPending) else exc.detail)
         raise ServiceError(exc.status_code, error) from None
@@ -448,7 +483,7 @@ async def _browser(source, cfg, claim, read, timeout=TIMEOUT):
             worker.add_done_callback(release)
         elif not worker.cancelled():
             worker.exception()
-        completed = _end(source, cfg, claim, error, revoke=revoke, pause=pause)
+        completed = _end(source, cfg, claim, error, revoke=revoke, pause=pause, expired=expired)
         if not worker.done():
             # 先使 check() 失效，再限时等待同步调用自行退出。取消 to_thread 不能终止线程。
             _, pending = await asyncio.wait({worker}, timeout=CLEANUP_TIMEOUT)

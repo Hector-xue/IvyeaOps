@@ -176,7 +176,7 @@ def audit_list(
     都没有 —— 团队自托管时"谁把配置改了""谁触发了自动修复"根本答不上来。
     CSV 导出是给需要把记录交出去的场合用的（合规、事故复盘）。
     """
-    from app.core import audit
+    from app.core import audit, risk_audit
 
     rows = audit.query(module=module or None, actor=actor or None, limit=limit)
     if fmt == "csv":
@@ -185,7 +185,21 @@ def audit_list(
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": 'attachment; filename="ivyea-ops-audit.csv"'},
         )
-    return JSONResponse({"total": len(rows), "modules": audit.modules(), "rows": rows})
+    return JSONResponse({"total": len(rows), "modules": audit.modules(), "rows": rows,
+                         "pending_projection": risk_audit.pending()})
+
+
+@router.post("/admin/audit/retry")
+def audit_retry(_admin: str = Depends(require_admin)) -> Response:
+    """在现有服务内重投积压审计。只处理流水，不重放外部动作。"""
+    from app.core import risk_audit
+    remaining = risk_audit.retry_projection()
+    if remaining is None:
+        raise HTTPException(503, "无法核实积压审计，请保留原件并检查存储")
+    if remaining:
+        return JSONResponse({"ok": False, "pending_projection": remaining,
+                             "detail": "仍有未投递审计，请先核账，禁止重发业务动作"}, status_code=409)
+    return JSONResponse({"ok": True, "pending_projection": 0})
 
 
 @router.get("/health/diagnostic-bundle")

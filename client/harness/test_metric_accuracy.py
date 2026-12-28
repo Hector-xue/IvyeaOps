@@ -84,7 +84,7 @@ def test_metric_coverage_and_recovery(page, width):
     assert "—" in read(page, ".dsx-metric-value")
     assert "25.0%" not in read(page, ".dsx-mboard-rail")
     page.click(".dsx-range")
-    page.click(".dsx-range-presets button:first-child")
+    page.click(".dsx-range-presets button:nth-child(3)")
     page.wait("document.querySelector('.dsx-metric-value')?.innerText.includes('20.00')")
     assert "字段不全" not in read(page, ".bi-scroll")
     for expected in ("25.0%", "10.0%", "4.00"):

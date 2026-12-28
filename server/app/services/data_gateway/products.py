@@ -13,7 +13,7 @@ from app.core.errors import ServiceError
 from app.services import lingxing_openapi, lingxing_service, warehouse
 from app.services.warehouse import policy, store
 
-from . import cache, member, routing, shop, site_browser, web_tables
+from . import cache, member, routing, shop, site_browser, store_grid, web_tables
 
 logger = logging.getLogger(__name__)
 LX = routing.LX
@@ -45,7 +45,7 @@ def snapshot():
     now = time.time()
     enabled = warehouse.enabled()
     rows = []
-    if enabled and account["enabled"]:
+    if enabled and (account["enabled"] or account.get("history_only")):
         ttl = days * policy.DAY
         for key, args, payload, stamp in store.gateway_rows(LX+"#gateway", ITEM, now-ttl):
             try:
@@ -63,7 +63,8 @@ def snapshot():
                         rows.append({**_validate(item), "fetched_at": datetime.fromtimestamp(stamp, timezone.utc).isoformat()})
             except (KeyError, ValueError, TypeError, AttributeError, ServiceError):
                 continue
-        _current(rev)
+        if not warehouse.enabled() or member.history_permission()["rev"] != rev:
+            raise ServiceError(409, "本机数据仓或领星账号已变化，请刷新后再试")
     return {"account": account, "enabled": enabled, "days": days, "rows": rows, "sites": sorted(member.SITES),
             "api_ready": lingxing_service.is_master_enabled() and lingxing_openapi.is_configured()}
 
@@ -140,6 +141,7 @@ def read_listing(session, check):
                 browser.guard(page, "lingxing", "", verify_site=False)
                 current = mapping.page_path("lingxing", page.url)
             except browser.Halt as exc:
+                store_grid.check_login(page)
                 site_browser.check_warning(exc)
                 raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
             except Exception as e:
@@ -192,6 +194,7 @@ def read_listing(session, check):
                 try:
                     browser.guard(page, "lingxing", "", verify_site=False)
                 except browser.Halt as exc:
+                    store_grid.check_login(page)
                     site_browser.check_warning(exc)
                     raise ServiceError(409, "领星需要登录或安全验证，请重新登录后再试") from None
                 break
@@ -248,8 +251,11 @@ async def sync(revision, actor):
         value = group[0] if len(group) == 1 else {"asin": asin, "site": site, "shop": name, "skus": group}
         batch.append((*addr, {"data": value, "channel": "visible-grid", "revision": 1, "warnings": []}))
     try:
-        store.put_many(batch, 90*policy.DAY, fetched_at=stamp,
-                       archive_day=datetime.fromtimestamp(stamp, timezone.utc).date().isoformat())
+        with member.report_write(revision, grant):
+            store.put_many(batch, 90*policy.DAY, fetched_at=stamp,
+                           archive_day=datetime.fromtimestamp(stamp, timezone.utc).date().isoformat())
+    except ServiceError:
+        raise
     except Exception:
         raise ServiceError(503, "已读取领星，未能写入本机数据仓。请检查磁盘空间") from None
     try:

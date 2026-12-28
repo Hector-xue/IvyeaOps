@@ -377,4 +377,5 @@ async def _worker(source):
 
 
 async def loop():
-    await asyncio.gather(*(_worker(source) for source in SOURCES))
+    from . import backfill
+    await asyncio.gather(*(_worker(source) for source in SOURCES), backfill.loop())

@@ -270,20 +270,53 @@ def snapshot(root, uid, *others):
     return value, entries
 
 
-def preflight(root, entries, uid, *, previous=None):
+def enrollment_control(root, entries, uid):
+    """Inspect file identity as custodian. Never open an application database here."""
+    import runpy
+    core = Path(__file__).resolve().parents[1] / "server/app/core/history_heads.py"
+    record = runpy.run_path(str(core))["anchor"](root)
+    ledger = record.with_suffix(".history")
+    if MARK not in entries or not (root / MARK).read_bytes().startswith(b"fresh-v3 "):
+        require(not os.path.lexists(ledger), "fresh history ledger without installation binding")
+        return None
+    trusted(record.parent)
+    parent = record.parent.stat()
+    require(parent.st_uid in (0, uid) and not parent.st_mode & 0o022, "untrusted control parent")
+    info = root.stat()
+    mark = (root / MARK).read_bytes()
+    require(mark.startswith(f"fresh-v3 {uid} {info.st_dev} {info.st_ino} ".encode()),
+            "fresh installation binding mismatch")
+    for path in (record, ledger):
+        if path == ledger and not os.path.lexists(path):
+            continue
+        st = path.lstat()
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == uid,
+                "untrusted installation control file")
+    require(record.stat().st_size == len(mark) and record.read_bytes() == mark, "installation control mismatch")
+    require(not any(os.path.lexists(str(ledger) + part) for part in ("-wal", "-journal", "-shm")),
+            "unresolved installation control journal")
+    if ledger.exists():
+        return ledger, ledger.stat().st_size, digest(ledger)
+    return None
+
+
+def preflight(root, entries, uid, *, previous=None, enroll=False):
     """Never parse a service-owned SQLite file as the custodian or mutate the source."""
     import subprocess
+    proof = enrollment_control(root, entries, uid) if enroll else None
     copies = [(root, entries, Path("."))]
     if previous is not None:
         # Exclude unrelated warehouses, caches and media from the per-restart scratch copies.
         import runpy
-        module = Path(__file__).resolve().parents[1] / "server/app/core/history_storage.py"
+        module = Path(__file__).resolve().parents[1] / "server/app/core/history_heads.py"
         history = set(runpy.run_path(str(module))["_TABLES"].values())
-        names = history | {"desk.sqlite3", "mcp_tokens.sqlite3", "audit.sqlite3"}
+        names = history | {"desk.sqlite3", "mcp_tokens.sqlite3", "audit.sqlite3", "lingxing.sqlite3"}
         selected = {name + part for name in names for part in ("", "-wal", "-journal")}
         copies = [(source, {k: v for k, v in files.items() if k.name in selected}, folder)
                   for source, files, folder in [(root, entries, Path("live")), (*previous, Path("previous"))]]
     needed = sum(row[2] + 4096 for _, files, _ in copies for row in files.values()) + 64 * 1024 ** 2
+    if proof:
+        needed += proof[1] + 4096
     require(shutil.disk_usage(root.parent).free >= needed, "insufficient space")
     scratch = tempfile.TemporaryDirectory(dir=root.parent)
     with scratch as temp:
@@ -298,15 +331,20 @@ def preflight(root, entries, uid, *, previous=None):
                 dest = review / folder / rel
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source / rel, dest)
+        if proof:
+            ledger = review / ".enrollment-heads"
+            shutil.copyfile(proof[0], ledger)
+            require(digest(ledger) == proof[2], "control ledger changed during copy")
         for item in [*review.rglob("*"), review]:
             os.chown(item, uid, uid)
         build = Path(__file__).resolve().parents[1] / "server"
-        mode = "progress" if previous is not None else "migration"
+        mode = "progress" if previous is not None else ("enroll" if enroll else "migration")
         result = subprocess.run([sys.executable, "-IB", "-c", """
 import os, sys, sqlite3, json, encodings.utf_8, urllib.parse
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 from app.core.writer import check_cold_members, check_cold_writers, check_history_progress
+from app.core.history_heads import verify_enrollment
 uid = int(sys.argv[3])
 os.chroot(sys.argv[2])
 os.chdir("/")
@@ -319,11 +357,15 @@ if sys.argv[4] == "progress":
     except RuntimeError:
         sys.exit(78)
 else:
+    if sys.argv[4] == "enroll":
+        verify_enrollment(Path("/"), Path("/.enrollment-heads"))
     check_cold_members(Path("/"))
     check_cold_writers(Path("/"))
 """, str(build), str(review), str(uid), mode], timeout=300, env={"LANG": "C.UTF-8"})
         require(mode != "progress" or result.returncode != 78, "history or revocation continuity check failed")
         result.check_returncode()
+        if enroll:
+            require(enrollment_control(root, entries, uid) == proof, "control ledger changed during review")
 
 
 def seal(root, expected=None):
@@ -336,9 +378,11 @@ def seal(root, expected=None):
                     "expected private source and original fingerprint")
             value, entries = snapshot(root, s.st_uid)
             require(value == expected and not any(rel.name.startswith(USED) for rel in entries) and
-                    (MARK not in entries or (root / MARK).read_text().startswith(("fresh-", "cold-v1 "))),
+                    (MARK not in entries or (entries[MARK][2] <= 512 and
+                                             (root / MARK).read_text().startswith(("fresh-", "cold-v1 ")))),
                     "unknown or previously managed source")
-            preflight(root, entries, s.st_uid)
+            preflight(root, entries, s.st_uid, enroll=True)
+            require(snapshot(root, s.st_uid)[0] == value, "source changed during enrollment review")
             r = {"protocol": 4, "generation": 0, "point": 0, "name": root.name, "dev": s.st_dev, "ino": s.st_ino,
                      "uid": s.st_uid, "gid": s.st_gid, "retired": [], "retired_groups": [], "phase": "sealing", "fingerprint": value}
             publish(register, r)

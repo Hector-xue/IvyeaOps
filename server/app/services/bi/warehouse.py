@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional
@@ -56,6 +56,8 @@ _SCHEMA = [
         owner      TEXT NOT NULL DEFAULT '',
         PRIMARY KEY (owner, day, sid, asin)
     )""",
+    """CREATE TABLE IF NOT EXISTS bi_prior_reports AS
+        SELECT CAST(0 AS REAL) AS archived, * FROM bi_asin_daily WHERE 0""",
     "CREATE INDEX IF NOT EXISTS idx_bi_daily_sid_day ON bi_asin_daily(sid, day)",
     "CREATE INDEX IF NOT EXISTS idx_bi_daily_asin ON bi_asin_daily(asin, day)",
     """
@@ -139,6 +141,20 @@ def owner_filter(prefix="", *, metadata=False, scopes=None):
     if owners == ["offline"] and not metadata and _review.get():
         owners.append("")  # 历史离线核对，不能把未验证的日表视为已同步
     return f"{prefix}owner IN ({','.join('?' * len(owners))})" if owners else "0", owners
+
+
+def result_scope(scopes):
+    """分页与异步任务只绑定有效店铺身份。这里不能建库、升级表或读未绑定的旧库。"""
+    path = db_path()
+    if not scopes or path.name == "bi.sqlite3" or not path.is_file():
+        return []
+    clause, owners = owner_filter(metadata=True, scopes=scopes)
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)) as db:
+        columns = {r[1] for r in db.execute("PRAGMA table_info(bi_stores)")}
+        if not {"owner", "sid", "country", "seller_ref", "group_key", "updated"} <= columns:
+            return []
+        return db.execute("SELECT owner,sid,country,seller_ref,group_key FROM bi_stores "
+                          "WHERE updated>=0 AND " + clause + " ORDER BY owner,sid", owners).fetchall()
 
 
 def scope_id():
@@ -230,9 +246,17 @@ def replace_day(sid: int, day: str, currency: str, rows: List[Dict[str, Any]], *
         key = (owner, sid, day)
         previous = {}
         if scopes is not None:
-            # 只比对同日同商品。撤销、下架和已核实的空日仍允许整日替换。
+            # 只比对同账号同店同日。历史非空日突然为空需人工复核。
             previous = {r["asin"]: r for r in conn.execute(
                 f"SELECT * FROM {daily} WHERE owner=? AND sid=? AND day=?", key)}
+            if rows and any(r["currency"] != currency for r in previous.values()):
+                # 只有主动更改采集单位且全日通过校验才替换。旧报表同事务保留，不进入本期求和。
+                names = ", ".join(cols)
+                conn.execute(f"INSERT INTO bi_prior_reports (archived, {names}) "
+                             f"SELECT ?, {names} FROM {daily} WHERE owner=? AND sid=? AND day=?",
+                             (time.time(), *key))
+            if previous and not rows:
+                raise ValueError("已有记录的产品表现日表突然为空，保留上次记录")
         conn.execute(f"DELETE FROM {daily} WHERE owner=? AND sid=? AND day=?", key)
         for r in rows:
             if "sid" in r and str(r["sid"]) != str(sid):
@@ -327,6 +351,16 @@ def stores(*, internal=False) -> Dict[int, Dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute("SELECT * FROM bi_stores WHERE updated>=0 AND " + clause + " ORDER BY sid", owners)
         return {r["sid"]: {k: r[k] for k in r.keys() if k != "owner" and (internal or k != "seller_ref")} for r in rows}
+
+
+def report_currencies():
+    # 限当前名册内的可读成功日。切换采集设置不能改变已入仓日表的原币。
+    with connect() as db:
+        clause, owners = owner_filter(metadata=True)
+        codes = {r[0] for r in db.execute(
+            "SELECT DISTINCT currency FROM bi_sync_days WHERE status='ok' AND (owner,sid) IN "
+            "(SELECT owner,sid FROM bi_stores WHERE updated>=0 AND " + clause + ")", owners)}
+        return [c for c in values.CURRENCIES if c in codes]
 
 
 def coverage(cur: str = "") -> Dict[str, Any]:

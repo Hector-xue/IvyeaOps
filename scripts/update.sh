@@ -25,6 +25,8 @@ if [ -e data ] || [ -L data ] || [ -e server/.env ] || [ -e server/.venv ] ||
   die "禁止原地更新运行环境，请按 docs/UPGRADE.md 在独立目录隔离升级"
 fi
 [ "$(git show "$upstream:docs/data-generation.txt")" = ivyea-generation-v3 ] || die "目标缺少当前数据代次协议"
+git cat-file -e "$upstream:server/app/core/history_heads.py" || die "目标缺少历史写入准入"
+git cat-file -e "$upstream:server/app/core/risk_audit.py" || die "目标缺少业务审计回执"
 git cat-file -e "$upstream:server/app/core/generation.py" || die "目标缺少恢复点校验"
 git cat-file -e "$upstream:server/ivyeaops_asgi.py" || die "目标缺少安全启动入口"
 if ! git merge --ff-only "$upstream"; then

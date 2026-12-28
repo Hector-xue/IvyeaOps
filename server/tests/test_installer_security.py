@@ -1,4 +1,4 @@
-"""DEP-02. Installation tools and Debian floors stay separate from app locks."""
+"""DEP-02. Installation tools and Ubuntu floors stay separate from app locks."""
 from __future__ import annotations
 
 import hashlib
@@ -96,11 +96,13 @@ def test_windows_pip_verified_source_and_offline_install(tmp_path, monkeypatch, 
     assert len(urls) == 2
 
 
-def test_container_targeted_debian_floors_and_no_bulk_upgrade():
+def test_container_targeted_noble_floors_and_no_bulk_upgrade():
     recipe = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert "FROM python:3.12-slim-trixie" in recipe
-    for name, floor in (("libxml2", "2.12.7+dfsg+really2.9.14-2.1+deb13u3"),
-                        ("libsqlite3-0", "3.46.1-7+deb13u2"), ("libexpat1", "2.9.0-1~deb13u1")):
+    assert recipe.count("FROM ubuntu:24.04") == 3
+    for name, floor in (("libxml2", "2.9.14+dfsg-1.3ubuntu3.10"), ("python3.12", "3.12.3-1ubuntu0.19"),
+                        ("login", "1:4.13+dfsg1-4ubuntu3.4"), ("passwd", "1:4.13+dfsg1-4ubuntu3.4"),
+                        ("google-chrome-stable", "159.0.8154.112"),
+                        ("libsqlite3-0", "3.45.1-1ubuntu2.12"), ("libexpat1", "2.6.1-2ubuntu0.10")):
         assert f"check_floor {name} {floor}" in recipe
     assert "dpkg --compare-versions" in recipe
     assert "apt-get upgrade" not in recipe and "dist-upgrade" not in recipe
@@ -109,14 +111,17 @@ def test_container_targeted_debian_floors_and_no_bulk_upgrade():
 def test_container_build_tool_is_verified_before_dependency_resolution():
     recipe = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     build = recipe.index("AS python-build")
-    install = recipe.index("windows_pip.py --install /opt/ivyea")
-    deps = recipe.index("pip install --no-cache-dir")
+    install = recipe.index("windows_pip.py --install /opt/build-tools")
+    deps = recipe.index("pip --python /opt/ivyea/bin/python install --no-cache-dir")
     copy = recipe.index("COPY --from=python-build /opt/ivyea /opt/ivyea")
     assert build < install < deps < copy < recipe.index("dependency_contract.py --installed linux")
     assert 'ENV PATH="/opt/ivyea/bin:${PATH}"' in recipe[copy:]
-    assert "pip check" in recipe[copy:]
+    assert "pip --python /opt/ivyea/bin/python check" in recipe[copy:]
+    assert recipe[copy:].count("source=/opt/build-tools,target=/opt/build-tools,ro") == 2
+    assert '("pip","setuptools","wheel")' in recipe[copy:]
     assert "dependency_contract.py --installed linux --container" in recipe[copy:]
-    assert "3, 12, 16" in recipe[:install]
+    assert "python3.12 -IB -m venv --without-pip /opt/ivyea" in recipe[:install]
+    assert "python3.12 -IB -m venv --without-pip /opt/build-tools" in recipe[:install]
 
 
 def test_ubuntu_comparison_isolates_signing_tools_and_preserves_the_service():
@@ -127,5 +132,23 @@ def test_ubuntu_comparison_isolates_signing_tools_and_preserves_the_service():
     assert "gpg gpg-agent" in keys and "--export " + helper["KEY"] in keys
     assert "python3.12-venv" in builder and "gpg-agent" not in runtime
     assert "signed-by=/etc/apt/keyrings/browser.gpg" in runtime
-    assert "2.9.14+dfsg-1.3ubuntu3.8" in runtime and "google-chrome-stable" in runtime
+    assert "2.9.14+dfsg-1.3ubuntu3.10" in runtime and "google-chrome-stable" in runtime
+    assert helper["separate_installer"](variant) == dockerfile
+    assert "playwright install --with-deps --no-shell chromium" in runtime
     assert runtime.split("COPY --from=python-build")[1] == dockerfile.split("COPY --from=python-build")[1]
+
+
+def test_service_rejects_runtime_mutations(monkeypatch):
+    from app.services import ivyea_agent_service as service
+
+    recipe = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "ENV IVYEA_OPS_IMMUTABLE_IMAGE=1" in recipe
+    assert "USER 21073:21073" in recipe and "chmod 0600" in recipe
+    for pattern in ("ImageMath.py", "ImageMath*.pyc", "_imagingmath*.so"):
+        assert pattern in recipe
+    monkeypatch.setenv("IVYEA_OPS_IMMUTABLE_IMAGE", "1")
+    monkeypatch.setattr(service, "_find_ivyea_cli", lambda: pytest.fail("queried mutable installer"))
+    monkeypatch.setattr(service, "_agent_is_editable", lambda: pytest.fail("entered upgrade path"))
+    service.maybe_sync_agent_on_upgrade()
+    result = service.upgrade_agent()
+    assert not result["ok"] and result["bundled"] and "镜像" in result["error"]

@@ -71,6 +71,7 @@ export interface BiRow extends BiMetrics, FieldCoverage {
 }
 
 export interface BiOverview extends FieldCoverage {
+  fx?: {source:string;target:string;missing:number;quotes:{day:string;original:string;rate_day:string|null;rate:string|null}[]};
   quality?:string;
   missing_dates?:string[];
   start: string;
@@ -99,6 +100,9 @@ export interface BiStatus {
   business_end?:string;
   scope_id?:string;
   actor_id?:string;
+  currencies?:string[];
+  currency_dates?:Record<string,string[]>;
+  targets?:string[];
   account_id?:string;
   pending_dates?:string[];
   source?: "api" | "web";
@@ -117,15 +121,15 @@ export interface BiStatus {
     currency: string;
     last_error: { sid: number; day: string; error: string; synced_at: number } | null;
   };
-  stores: { sid: number; name: string; country: string; currency: string; group_key?: string; group_name?: string; erp_name?: string }[];
+  stores: { today?:string; sid: number; name: string; country: string; currency: string; group_key?: string; group_name?: string; erp_name?: string }[];
 }
 
-export type BiFilter = { start: string; end: string; sids: number[]; compare: boolean; revision?: string; scope_id?: string };
+export type BiFilter = { currency?: string; report_currency?:string; start: string; end: string; sids: number[]; compare: boolean; revision?: string; scope_id?: string };
 
 // 网页授权版本始终随查询发送。API 老书签保持原参数。
 const source = (revision?:string) => revision ? {source:"web",revision} : {};
 const qp = (f: BiFilter) => ({
-  ...source(f.revision),
+  ...source(f.revision), currency:f.currency, report_currency:f.report_currency,
   ...(!f.revision && f.scope_id ? {scope_id: f.scope_id} : {}),
   start: f.start, end: f.end, sids: f.sids.join(","), compare: f.compare,
 });
@@ -133,6 +137,10 @@ const qp = (f: BiFilter) => ({
 export async function biStatus(revision?:string) {
   const { data } = await api.get<BiStatus>("/bi/status",{params:source(revision)});
   return data;
+}
+
+export async function updateRates() {
+  return (await api.post<{through:string}>("/bi/exchange-rates")).data;
 }
 
 export async function biSync(enable = false) {
@@ -157,9 +165,9 @@ function detailParams(f: BiFilter, { dim, sort, desc, q }: DetailOptions) {
   return { ...qp(f), dim, sort, desc, q: dim === "store" ? undefined : q || undefined };
 }
 
-export async function biTable(f: BiFilter, opts: DetailOptions & { limit?: number }) {
+export async function biTable(f: BiFilter, opts: DetailOptions & { limit?: number; offset?:number }) {
   const { data } = await api.get<BiTable>("/bi/table", {
-    params: { ...detailParams(f, opts), limit: opts.limit ?? 200 },
+    params: { ...detailParams(f, opts), limit: opts.limit ?? 200, offset:opts.offset },
   });
   return data;
 }

@@ -1604,8 +1604,17 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
   ["/monitor/snapshot", {
     cpu: { percent: 12.5, count: 2, load_1m: 0.4, load_5m: 0.3, load_15m: 0.2 },
     memory: { total: 3999997952, used: 2200000000, available: 1700000000, percent: 55.1, percent_used_raw: 58.2 },
-    disk: { total: 52000000000, used: 31000000000, free: 21000000000, percent: 59.6,
-            total_hardware: 53687091200, percent_hardware: 57.7 },
+    disk: { mount: "/", fstype: "ext4", status: "ok", total: 52000000000, used: 31000000000,
+            free: 21000000000, percent: 59.6, total_hardware: 53687091200, percent_hardware: 57.7 },
+    disk_scope: "local", disk_scan_failed: false,
+    disks: [
+      { mount: "/", fstype: "ext4", status: "ok", total: 52000000000, used: 31000000000,
+        free: 21000000000, percent: 59.6, total_hardware: 53687091200, percent_hardware: 57.7 },
+      { mount: "/data", fstype: "xfs", status: "low_space", total: 100000000000, used: 94000000000,
+        free: 6000000000, percent: 94, total_hardware: 100000000000, percent_hardware: 94 },
+      { mount: "/media/archive", fstype: "ext4", status: "unmounted", total: null, used: null,
+        free: null, percent: null, total_hardware: null, percent_hardware: null },
+    ],
     network: { bytes_sent_total: 12000000, bytes_recv_total: 34000000,
                bytes_sent_rate: 1200, bytes_recv_rate: 3400, interface: "eth0" },
     uptime_seconds: 864000,
@@ -2084,7 +2093,7 @@ const ROUTES: Array<[string, Canned | ((url: string) => Canned)]> = [
         ? { ok: false, error: "令牌接口错误 2001013: app authentication failed", checked_at: now / 1000,
             hint: "AppId / AppSecret 不对或已在领星后台被重置：到领星开放平台核对后，在「领星工具 → 配置」重新填写。" }
         : { ok: true, error: "", checked_at: now / 1000, hint: "" },
-      currency: "CNY", backfill_days: 90,
+      currency: "CNY", targets:["USD","CNY","JPY","AUD"], backfill_days: 90,
       progress: { running: false, done: 0, total: 0, started_at: 0, finished_at: 0, last_error: "", trigger: "" },
       coverage: empty ? { stores: [], rows: 0, currency: "", last_error: null } : {
         stores: [{ sid: 101, first: "2026-08-31", last: "2026-11-28", days: 90, synced_at: now / 1000 },
@@ -2780,7 +2789,7 @@ export function installMockApi(): void {
         // 与 /bi/overview 使用同一合成业务日。UTC 日期和浏览器本地昨天可能相差一天。
         const dates=(window as any).__biEmpty ? [] : Array.from({length:95},(_,i)=>new Date(now-i*86400000).toISOString().slice(0,10));
         // 与其他 Axios 响应一致，保留原请求供会话拦截器核对路径。
-        return {config,status:200,statusText:"OK",headers:{},data:{source:"web",currency:"CNY",dates,business_end:dates[1]||"",pending_dates:dates.length?[dates[1]]:[],coverage:{rows:dates.length,stores:[]},
+        return {config,status:200,statusText:"OK",headers:{},data:{source:"web",currency:"CNY",targets:["USD","CNY","JPY","AUD"],dates,business_end:dates[1]||"",pending_dates:dates.length?[dates[1]]:[],coverage:{rows:dates.length,stores:[]},
           stores:[{sid:-22,name:"青屿生活",country:"US",currency:"CNY"},{sid:-23,name:"白桦",country:"CA",currency:"CNY"}]}};
       }
     }

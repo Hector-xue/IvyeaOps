@@ -26,6 +26,18 @@ def check_grant(revision):
     return cfg
 
 
+def check_history(revision):
+    try:
+        return check_grant(revision)
+    except ServiceError:
+        cfg = member.history_permission()
+        if cfg["enabled"]:
+            raise
+    if not revision or not warehouse.enabled() or cfg["rev"] != revision:
+        raise ServiceError(409, "本机数据仓或领星账号已变化，请刷新页面")
+    return cfg
+
+
 def _key(revision, kind):
     if kind not in store_fields.REPORTS and kind not in SYNC_KINDS:
         raise ServiceError(422, "请选择支持的领星报表")
@@ -67,12 +79,12 @@ def attribution_window(rows):
 
 
 def snapshot(revision, kind):
-    check_grant(revision)
+    check_history(revision)
     found = cache.get(_key(revision, kind), 90 * policy.DAY)
     if not found:
         return {"kind": kind, "rows": [], "fetched": 0}
     item, stamp = found
-    check_grant(revision)
+    check_history(revision)
     data = {**_snapshot_data(item, kind), "fetched": stamp, "stale": stamp + policy.DAY < time.time()}
     if kind in AD_WINDOWS:
         data["attribution_window"] = attribution_window(data["rows"])

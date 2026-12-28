@@ -329,7 +329,9 @@ def test_cold_history_requires_a_continuous_edit_chain(tmp_path, monkeypatch, wh
         assert write("5", fourth) == fifth
     writer.check_history_progress(prior, latest)
     with closing(sqlite3.connect(path)) as db:
+        # Deliberately emulate a same-privilege writer, including the new fence.
         db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.create_function("ivyea_history_v2_bound", 0, lambda: 1)
         if fault == "metadata":
             db.execute("UPDATE market_history SET marketplace='CA'")
         elif fault == "partial_row":
@@ -429,7 +431,9 @@ def test_inconsistent_report_cannot_be_adopted_even_in_a_new_user_store(tmp_path
         v = market.write_history(**args, report="current", expected_version=v)["version"]
     writer.check_history_progress(old, live)
     with closing(sqlite3.connect(path)) as db:
+        # Deliberately emulate a same-privilege writer, including the new fence.
         db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.create_function("ivyea_history_v2_bound", 0, lambda: 1)
         db.execute("UPDATE market_history SET report='stale'")
         db.commit()
         if operation == "seal":
@@ -542,7 +546,9 @@ def test_asin_detail_rejects_changed_analysis_metadata_and_keeps_the_projection(
     assert _analyses(asin) == [{"id": "one", "tool": "keyword", "title": "current",
                                 "query": asin, "country": "US", "ts": 100}]
     with closing(sqlite3.connect(path)) as db:
+        # Deliberately emulate a same-privilege writer, including the new fence.
         db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.create_function("ivyea_history_v2_bound", 0, lambda: 1)
         db.execute("UPDATE deep_history SET title='stale'")
         db.commit()
     with pytest.raises(report_history.HistoryUnavailable):
@@ -556,7 +562,9 @@ def test_pre_digest_uuid_remains_valid_through_its_first_verified_edit(tmp_path)
     market.write_history(**args, report="legacy")
     token = "a" * 32
     with closing(market.history_connect()) as db:
+        # Deliberately emulate a same-privilege writer, including the new fence.
         db.create_function("ivyea_history_v2", 0, lambda: 2)
+        db.create_function("ivyea_history_v2_bound", 0, lambda: 1)
         db.execute("UPDATE history_receipts SET version=?", (token,))
     assert market.write_history(**args, report="legacy") == {"id": "fixed", "version": token, "status": "replayed"}
     current = market.write_history(**args, report="current", expected_version=token)

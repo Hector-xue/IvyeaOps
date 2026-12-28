@@ -20,10 +20,20 @@ def unavailable(msg, stage="report_grid"):
     return ReadUnavailable(409, msg + "。已保留之前的记录", stage)
 
 
+def check_login(page):
+    # 同时出现密码框和权限拒绝时，不能授予过期会话的本机历史读取权限。
+    site_browser.check_lingxing_permission(page)
+    if page.get_by_text(re.compile(
+        r"请(?:先|重新)登录|登录(?:已)?(?:过期|失效)|session expired|sign in to continue", re.I
+    )).filter(visible=True).count() or page.locator('input[type=password]:visible').count():
+        raise site_browser.LoginExpired(409, "领星登录已过期，请重新登录后继续采集")
+
+
 def check_notice(page):
     """Do not accept a previous grid under a visible failure or authentication notice."""
     if page.get_by_text(re.compile(r"访问频繁|too many requests", re.I)).filter(visible=True).count():
         raise site_browser.SessionReview(409, "领星提示访问频繁，已暂停查询并保留会话，请本人核对")
+    check_login(page)
     if (page.locator('input[autocomplete="one-time-code"]:visible,[id*="captcha" i]:visible').count()
             or page.get_by_text(re.compile(
                 r"请(?:先|重新)登录|登录(?:已)?(?:过期|失效)|安全验证|人机验证|请输入验证码|"
@@ -74,6 +84,7 @@ def guard(page, check, kind):
         if mapping.page_path("lingxing", page.url).rstrip("/") != ORIGIN + PATHS[kind]:
             raise unavailable("领星未进入所选报表，请核对菜单和账号授权", "report_navigation")
     except browser.Halt as exc:
+        check_login(page)
         site_browser.check_warning(exc)
         raise ServiceError(409, "领星需要登录或安全验证，请本人核对") from None
 

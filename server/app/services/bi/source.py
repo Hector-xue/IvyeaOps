@@ -82,7 +82,7 @@ def extract_list(payload: Any) -> List[Dict[str, Any]]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
-async def fetch_store_day(sid: int, day: str, currency: str) -> List[Dict[str, Any]]:
+async def fetch_store_day(sid: int, day: str, currency: str, *, check=None, evidence=None) -> List[Dict[str, Any]]:
     """拉一个店一天，翻完页，规整好返回。失败抛 LingXingError，由同步层记账。"""
     if currency not in values.CURRENCIES:
         raise ValueError("不支持的产品表现币种")
@@ -96,6 +96,11 @@ async def fetch_store_day(sid: int, day: str, currency: str) -> List[Dict[str, A
     seen = set()
     expected = None
     for page in range(MAX_PAGES):
+        if check:
+            if page:
+                import asyncio
+                await asyncio.sleep(1.2)
+            check()
         params = {
             "offset": offset, "length": PAGE,
             "sort_field": "volume", "sort_type": "desc",
@@ -127,6 +132,11 @@ async def fetch_store_day(sid: int, day: str, currency: str) -> List[Dict[str, A
                 raise ValueError("产品表现翻页期间总行数变化，请重新同步")
             expected = total
         rows = data["list"]
+        if evidence is not None:
+            from app.services.report_currency import validated_total
+            if validated_total(payload) is None or expected is None or len(rows) > PAGE:
+                raise ValueError("回补必须核实总行数和页长")
+            evidence.append(ownership.digest(payload))
         if not rows and offset == 0 and expected is None:
             raise ValueError("产品表现空页未确认总量，已保留原日表")
         for r in rows:

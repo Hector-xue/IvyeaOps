@@ -621,6 +621,19 @@ export async function adAuditDelete(jobId: string) {
 
 // --- Monitor ---
 
+export type MonitorDisk = {
+  mount: string;
+  fstype?: string;
+  read_only?: boolean | null;
+  status?: "ok" | "low_space" | "unmounted" | "inaccessible" | "failed";
+  total: number | null;
+  used: number | null;
+  free: number | null;
+  percent: number | null;
+  total_hardware: number | null;
+  percent_hardware: number | null;
+};
+
 export type MonitorSnapshot = {
   cpu: {
     percent: number;
@@ -636,15 +649,10 @@ export type MonitorSnapshot = {
     percent: number;
     percent_used_raw: number;
   };
-  disk: {
-    total: number;
-    used: number;
-    free: number;
-    percent: number;
-    total_hardware: number;
-    percent_hardware: number;
-    mount: string;
-  };
+  disk: MonitorDisk;
+  disks?: MonitorDisk[];
+  disk_scope?: "container" | "local";
+  disk_scan_failed?: boolean;
   network: {
     bytes_sent_total: number;
     bytes_recv_total: number;

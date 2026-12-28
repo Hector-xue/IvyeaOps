@@ -294,6 +294,9 @@ GET /api/data-sources/ad-advice | data_sources.local_advice | R0 | 本机逐词�
 GET /api/data-sources/ad-tasks | data_sources.local_ad_tasks | R0 | 本机广告工单 | 查看建议、证据和处理状态
 POST /api/data-sources/ad-tasks | data_sources.local_ad_prepare | R2 | 生成本机建议工单 | 选已核对的关键词或投放，不改广告
 POST /api/data-sources/members/{source}/cap | data_sources.member_cap | R4 | 会员授权保护 | 仅由管理员修改授权
+GET /api/data-sources/backfill | data_sources.backfill_status | R0 | 领星回补进度 | 分来源核对当前管理员的任务、失败日期、已完成批次和原件摘要
+GET /api/data-sources/backfill/report | data_sources.backfill_report | R0 | 领星回补明细 | 只读 OpenAPI 指定店铺日明细，每页 50 行，归因未验证不得用于建议
+POST /api/data-sources/backfill | data_sources.backfill | R4 | 领星历史回补 | 仅管理员本人可发起、暂停、恢复及取消回补
 GET /api/data-sources/refresh | data_sources.web_refresh_status | R0 | 刷新进度 | 查看本机网页报表刷新进度及每日计划
 POST /api/data-sources/refresh | data_sources.web_refresh | R4 | 维护网页刷新 | 管理员操作本机刷新、停止、定时计划和配对电脑只读批次
 GET /api/data-sources/lingxing-boards/{kind} | data_sources.local_board | R0 | 本机店铺看板 | 读本机领星库存、利润、广告或促销
@@ -420,6 +423,7 @@ GET /api/automation/steps/{step_id}/live | automation.live | R0 | 环节现状 |
 GET /api/automation/runs/{run_id} | automation.run_detail | R0 | 环节结论 | 看一次运行的完整结论：要处理的条目、依据、数字
 POST /api/automation/runs/{run_id}/act | automation.act | X | 执行结论里的动作 | 报告里的按钮由人点；对话里直接调对应的板块能力
 GET /api/bi/status | bi.status | R0 | 经营分析状态 | 数据仓覆盖范围和同步状态
+POST /api/bi/exchange-rates | bi.exchange_rates | R2 | 更新历史汇率 | 读取欧洲央行参考汇率并更新本机缓存
 POST /api/bi/sync | bi.sync | R2 | 同步经营数据 | 立刻跑一轮同步；enable 决定是否开自动同步
 GET /api/bi/overview | bi.overview | R0 | 经营总览 | 区间总览 | legacy=bi_query
 GET /api/bi/table | bi.table | R0 | 经营明细 | 明细表 | legacy=bi_query

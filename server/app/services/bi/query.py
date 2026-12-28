@@ -9,9 +9,8 @@
   结算毛利要等结算才有，最近几天总是偏低。结算毛利（``gross_profit``）在利润页并列给出。
 * **Buybox 按 Sessions 加权**；评分 / 评论数 / 排名 / 库存 / 可售天数这类时点指标取
   每店每组内**最后有匹配记录的一天**的值。父体可售仅加当天匹配的子体。
-* **只汇总同币种金额**（数据仓 ``currency`` 列），所以跨店铺可以直接相加。
-  换了折算币种后，旧币种的天要等后台一天天重拉（每轮有调用上限）；在那之前**只统计
-  当前币种的行**，没重拉到的天在趋势里显示为未同步，绝不把人民币和美元加在一起。
+* **只汇总同币种金额**（统一显示时按日折算后求和，原报表模式按数据仓 ``currency`` 列），所以跨店铺可以直接相加。
+  原币查询不跨单位求和，缺报价时相关金额保留空值。
 * 某天某店还没同步到，和那天真的 0 销售是两回事：趋势里每天带 ``complete`` 标记。
 """
 from __future__ import annotations
@@ -29,7 +28,7 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.core.errors import ServiceError
-from app.services.bi import business_time, warehouse
+from app.services.bi import business_time, fx, values, warehouse
 from app.services.bi.warehouse import SUM_METRICS
 from app.services.bi.ownership import parse_sids as parse_sids
 
@@ -72,6 +71,18 @@ def parse_range(start: str, end: str, *, business_end: str = "") -> Tuple[str, s
     return start, end
 
 
+def business_range(start, end, stores):
+    today = business_time.today(stores)
+    yesterday = (today - timedelta(days=1)).isoformat()
+    if end and not start:
+        _, latest = parse_range(end, end)
+        start = (date.fromisoformat(latest) - timedelta(days=29)).isoformat()
+    first, last = parse_range(start, end, business_end=yesterday)
+    if start and start != first or end and end != last or last > today.isoformat():
+        raise ServiceError(422, "请选择截至站点今日、起止顺序正确且不超过 366 天的经营日期")
+    return first, last
+
+
 def prev_range(start: str, end: str) -> Tuple[str, str]:
     """紧挨着的上一段，等长。"""
     s, e = date.fromisoformat(start), date.fromisoformat(end)
@@ -98,10 +109,14 @@ def _reader():
 
 def _can_compare(start, end, sids=None):
     previous, _ = prev_range(start, end)
-    return all(d["complete"] for d in series(previous, end, sids))
+    result = series(previous, end, sids)
+    return all(d["complete"] and d["amount"] is not None for d in result)
 
 
 def _current_currency() -> str:
+    display = fx.current.get()
+    if display and (display.target or display.original):
+        return display.target or display.original
     if _view.get() is not None:
         return _view.get().currency
     from app.services.bi import sync   # 延迟导入：sync 会拉起领星客户端
@@ -113,6 +128,10 @@ def _where(start: str, end: str, sids: Optional[List[int]], alias: str = "", *, 
     a = f"{alias}." if alias else ""
     sql = f"{a}day >= ? AND {a}day <= ? AND {a}currency = ?"
     params: List[Any] = [start, end, _current_currency()]
+    display = fx.current.get()
+    if display and display.target:
+        sql = f"{a}day >= ? AND {a}day <= ? AND {a}currency IN ({','.join('?' * len(values.CURRENCIES))})"
+        params = [start, end, *values.CURRENCIES]
     if sids is not None and not sids:
         raise ServiceError(422, "请重新选择店铺")
     sids = _expected_sids(sids)
@@ -183,9 +202,11 @@ _COUNTS = {"volume", "order_items", "sessions_total", "page_views_total", "impre
 def _sums() -> str:
     # COUNT 的范围必须与每个分母完全相同。不能只按已知商品求和。
     sums = []
+    display = fx.current.get()
     for field in SUM_METRICS:
         aggregate = "SUM" if field in _COUNTS else "money_sum"
-        sums.append(f"CASE WHEN COUNT({field})=COUNT(*) THEN {aggregate}({field}) END AS {field}")
+        expr = f"fx_amount(day,currency,{field})" if aggregate == "money_sum" and display and display.target else field
+        sums.append(f"CASE WHEN COUNT({expr})=COUNT(*) THEN {aggregate}({expr}) END AS {field}")
     # 对权重明确为零的行，缺 Buy Box 不影响结果。
     sums.append("CASE WHEN COUNT(sessions_total)=COUNT(*) AND "
                 "COUNT(CASE WHEN sessions_total > 0 AND buy_box_percentage IS NULL THEN 1 END)=0 "
@@ -195,12 +216,21 @@ def _sums() -> str:
     return ", ".join(sums)
 
 
-_SUMS = _sums()
+def _evidence(start, end, sids, compare):
+    display = fx.current.get()
+    if not display or not display.target:
+        return {}
+    first = prev_range(start, end)[0] if compare else start
+    where, params = _where(first, end, sids)
+    rows = _reader().query("SELECT DISTINCT day,currency FROM bi_asin_daily WHERE " + where +
+                           " ORDER BY day,currency", params)
+    return display.evidence(rows)
+
 
 
 def totals(start: str, end: str, sids: Optional[List[int]]) -> Dict[str, Any]:
     w, p = _where(start, end, sids)
-    rows = _reader().query(f"SELECT {_SUMS} FROM bi_asin_daily WHERE {w}", p)
+    rows = _reader().query(f"SELECT {_sums()} FROM bi_asin_daily WHERE {w}", p)
     m = dict(rows[0]) if rows else {}
     # Buybox 入库时已统一成 0~1 的小数（见 source.normalize_row），这里按 Sessions 加权
     return derive(m)
@@ -214,9 +244,20 @@ def _expected_sids(sids: Optional[List[int]]) -> List[int]:
 
 
 def series(start: str, end: str, sids: Optional[List[int]]) -> List[Dict[str, Any]]:
+    # 同一事务内汇总、明细和对比会反复核对覆盖。缓存限本次查询，不跨授权。
+    view = fx.current.get()
+    if view is None:
+        return _series(start, end, sids)
+    key = start, end, tuple(sids or ())
+    if key not in view.series:
+        view.series[key] = _series(start, end, sids)
+    return view.series[key]
+
+
+def _series(start, end, sids):
     w, p = _where(start, end, sids)
     rows = {r["day"]: dict(r) for r in _reader().query(
-        f"SELECT day, {_SUMS} FROM bi_asin_daily WHERE {w} GROUP BY day", p)}
+        f"SELECT day, {_sums()} FROM bi_asin_daily WHERE {w} GROUP BY day", p)}
     exp = _expected_sids(sids)
     stores = _reader().stores()
     ok, seen, failed, recent, pending = {}, {}, {}, {}, {}
@@ -305,7 +346,7 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
         extra = ", buy_box_order(buy_box_percentage, sessions_total) AS _bb_order" if order else ""
         group_sql = ("SELECT sid, k,"
                      " CASE WHEN MIN(parent_asin)=MAX(parent_asin) THEN MAX(parent_asin) ELSE '' END AS parent_asin,"
-                     f" MIN(parent_asin)<>MAX(parent_asin) AS parent_changed, MAX(day) AS point_day, {_SUMS}{extra}"
+                     f" MIN(parent_asin)<>MAX(parent_asin) AS parent_changed, MAX(day) AS point_day, {_sums()}{extra}"
                      " FROM matched GROUP BY sid, k")
         if dim != "store":
             return _with_points(group_sql, matches, params)
@@ -330,7 +371,7 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
                 item = {k: r[k] for k in ("sid", "k", "parent_asin", "parent_changed")}
                 if dim != "store":
                     item.update(item_name=r["item_name"], image=r["image"])
-                item.update({k: 0 for k in SUM_METRICS if r[k] is not None})
+                item.update({k: 0 for k in ("amount", "volume") if r[k] is not None})
                 rows.append({**item, "previous_only": True})
     out = []
     for r in rows:
@@ -358,7 +399,7 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
             prior = prev.get((r["sid"], r["k"]), {})
             for field in ("amount", "volume", "predict_gross_profit", "gross_profit"):
                 # 仅日表完整且上期整组不存在时记零，已有行中的未知值不能补零。
-                m[field + "_prev"] = prior.get(field, 0.0)
+                m[field + "_prev"] = prior.get(field, 0.0 if field in ("amount", "volume") else None)
             for field in ("spend", "ad_sales_amount", "acos", "tacos", "roas", "ad_sales_share",
                           "ad_cvr", "margin", "refund_rate", "return_rate", "clicks", "ad_order_quantity",
                           "return_count", "return_goods_count", "metric_quality", "missing_fields"):
@@ -401,7 +442,7 @@ def table(dim: str, start: str, end: str, sids: Optional[List[int]], *,
     paging = {"offset": offset, "next_offset": offset + len(page) if more else None}
     if more or offset:
         paging["detail_note"] = "仅返回本页，不能据此计算全量。按相同筛选条件和 next_offset 继续读取。"
-    return {**_origin(), **status, **paging, "missing_fields": missing, "metric_quality": (
+    return {**_origin(), **_evidence(start, end, sids, compare), **status, **paging, "missing_fields": missing, "metric_quality": (
                 "missing" if not out else "partial" if missing else "complete"), "dim": dim, "q": q.strip(), "total": len(out), "rows": page,
             "currency": _currency(), "start": start, "end": end}
 
@@ -431,6 +472,7 @@ def overview(start: str, end: str, sids: Optional[List[int]], compare: bool = Tr
         res["prev"] = {"start": ps, "end": pe, "totals": prev, "series": series(ps, pe, sids)}
         res["movers"] = movers(start, end, sids)
     res.update(_period(res["series"]))
+    res.update(_evidence(start, end, sids, compare))
     if res["quality"] in ("missing", "failed"):
         cur.update(dict.fromkeys(SUM_METRICS))
     elif res["quality"] == "complete" and cur.get("matched_rows") == 0:
@@ -493,22 +535,32 @@ def export_csv(dim: str, start: str, end: str, sids: Optional[List[int]], sort: 
     buf.write("﻿")
     w = csv.writer(buf)
     status = _period(series(start, end, sids))
+    evidence = _evidence(start, end, sids, compare).get("fx")
+    if evidence:
+        # 同一份导出的行共享期间报价，摘要可对应到报价文件。
+        quotes = " ".join(f"{r['day']} {r['original']}/{t['currency']} {r['rate_day'] or '-'} {r['rate'] or '缺失'}"
+                          for r in evidence["quotes"])
+        metadata = ["ECB", evidence["sha256"] or "", quotes]
+    else:
+        metadata = []
     labels = dict(_EXPORT_COLS)
     w.writerow([f"{label}" + (f"（{t['currency']}）" if k in ("amount", "spend", "ad_sales_amount",
                                                               "predict_gross_profit", "gross_profit",
                                                               "aov", "amount_prev", "amount_delta", "cpc",
                                                               "predict_gross_profit_prev", "gross_profit_prev") and t["currency"] else "")
                 for k, label in cols] + ["日期完整性", "未完整日期", "缺失字段", "库存口径",
-                    "记录类型", "报表币种", "指标质量", "开始日期", "结束日期", "数据来源"])
+                    "记录类型", "报表币种", "指标质量", "开始日期", "结束日期", "数据来源"] + (["汇率源", "报价文件摘要", "业务日 币对 报价日 汇率"] if metadata else []))
     if not any(not r.get("previous_only") for r in t["rows"]):
         state = ("数据未齐" if status["quality"] != "complete" else
                  "筛选无匹配" if q.strip() else "已核实空表")
         w.writerow([""] * len(cols) + [status["quality"], " ".join(status["missing_dates"]), "", "",
-                                       state, t["currency"], "missing" if state == "数据未齐" else "n/a", start, end, _origin()["source"]])
+                                       state, t["currency"], "missing" if state == "数据未齐" else "n/a", start, end, _origin()["source"]] + metadata)
+        metadata = [""] * len(metadata)
     for r in t["rows"]:
         stock = {"snapshot": "截止日快照", "historical": "历史快照", "missing": "未提供"}
         w.writerow(["" if r.get(k) is None else r.get(k) for k, _ in cols] + [
             status["quality"], " ".join(status["missing_dates"]),
             "、".join(labels.get(k, k) for k in r["missing_fields"]), stock.get(r.get("stock_quality"), ""),
-            "仅上期" if r.get("previous_only") else "明细", t["currency"], r["metric_quality"], start, end, _origin()["source"]])
+            "仅上期" if r.get("previous_only") else "明细", t["currency"], r["metric_quality"], start, end, _origin()["source"]] + metadata)
+        metadata = [""] * len(metadata)
     return buf.getvalue()

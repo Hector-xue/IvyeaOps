@@ -6,6 +6,7 @@ import type { GatewayCatalog, GatewayResult, MemberState, StoredQuery } from "..
 import { loadCustomDataSources } from "../../../lib/dataSource";
 import { errText } from "../../../lib/errText";
 import DataHealth from "./DataHealth";
+import WarehouseBackfill from "./WarehouseBackfill";
 import DataWarehouse from "./DataWarehouse";
 import { WarehouseHelp } from "./WarehouseHelp";
 import { WarehouseSources } from "./WarehouseSources";
@@ -22,7 +23,7 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
   standalone?:boolean;initialRecords?:boolean;initialHealth?:boolean;initialShop?:boolean;initialHelp?:boolean;initialConnect?:boolean
 }) {
   const [tab,setTab] = useState<Section>(initialHelp?"help":initialRecords||initialHealth?"records":initialConnect?"connect":"query");
-  const [health, showHealth]=useState(!!initialHealth);
+  const [recordView, selectView]=useState<"records"|"health"|"backfill">(initialHealth?"health":"records");
   const [config,setConfig] = useState<GatewayCatalog>();
   const [state,setState] = useState<MemberState>();
   const [form,setForm] = useState<Query>(initialShop?{...emptyQuery,cap:"lingxing_item"}:emptyQuery);
@@ -130,10 +131,12 @@ export default function DataGateway({standalone=false,initialRecords=false,initi
     {notice && <div className="gw-hint" role="status">{notice}</div>}
     {loadError && <div className="cmx-error" role="alert">{loadError}</div>}
     {tab==="records" && <div className="cmx-row gw-reports" role="group" aria-label="数据仓记录">
-      <button type="button" className="dsx-btn sm" aria-pressed={!health} onClick={()=>showHealth(false)}>查询记录</button>
-      <button type="button" className="dsx-btn sm" aria-pressed={health} onClick={()=>showHealth(true)}>数据健康中心</button>
+      <button type="button" className="dsx-btn sm" aria-pressed={recordView==="records"} onClick={()=>selectView("records")}>查询记录</button>
+      <button type="button" className="dsx-btn sm" aria-pressed={recordView==="health"} onClick={()=>selectView("health")}>数据健康中心</button>
+      <button type="button" className="dsx-btn sm gw-open-backfill" aria-pressed={recordView==="backfill"} onClick={()=>selectView("backfill")}>领星回补</button>
     </div>}
-    {tab==="records"&&health?<DataHealth key={recordsVersion}/>:tab==="help"?<WarehouseHelp onQuery={()=>go("query")}/>:
+    {tab==="records"&&recordView==="backfill"?<WarehouseBackfill key={recordsVersion}/>:
+     tab==="records"&&recordView==="health"?<DataHealth key={recordsVersion}/>:tab==="help"?<WarehouseHelp onQuery={()=>go("query")}/>:
       config && state ? <>
         {!config.enabled && tab!=="records" && <p className="gw-hint">数据仓已关闭。<button type="button" className="gw-text" onClick={()=>go("records")}>前往查询记录开启</button></p>}
         {tab==="query" && <WarehouseQuery form={form} set={reset} config={config} state={state} busy={busy}

@@ -50,7 +50,7 @@ if [ -d data ]; then
   (( ${#existing[@]} == 0 )) || die "已存在数据，禁止原地安装。请查看 docs/UPGRADE.md"
 fi
 if [ -f VERSION ] && [ ! -e .git ]; then
-  for required in server/app/main.py server/ivyeaops_asgi.py server/app/core/writer.py server/app/core/generation.py server/app/core/browser_driver.py docs/data-generation.txt server/app/core/browser_path.py server/requirements.txt server/locks/linux-312.txt docs/history-writer.txt; do
+  for required in server/app/main.py server/ivyeaops_asgi.py server/app/core/writer.py server/app/core/generation.py server/app/core/history_heads.py server/app/core/risk_audit.py server/app/core/browser_driver.py docs/data-generation.txt server/app/core/browser_path.py server/requirements.txt server/locks/linux-312.txt docs/history-writer.txt; do
     [ -s "$required" ] || die "安装包不完整：$required"
   done
   [ "$(<docs/data-generation.txt)" = ivyea-generation-v3 ] || die "数据代次协议不匹配"

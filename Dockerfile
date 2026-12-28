@@ -11,19 +11,26 @@ RUN npm ci --ignore-scripts
 COPY client/ ./
 RUN npm run build
 
-# Build the service in an isolated environment at its final absolute path.
-FROM python:3.12-slim-trixie AS python-build
+# Export only the reviewed key into the browser repository's own keyring.
+FROM ubuntu:24.04 AS browser-key
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates gpg gpg-agent curl && \
+    curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /tmp/signer && \
+    gpg --batch --import /tmp/signer && \
+    gpg --batch --export EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 > /google.gpg && test -s /google.gpg
+
+# Use the same distro interpreter and the final absolute venv path in both stages.
+FROM ubuntu:24.04 AS python-build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3.12-venv
 COPY scripts/windows_pip.py scripts/stage_runtime.py ./scripts/
-RUN python -IB -c 'import sys; assert sys.version_info[:3] >= (3, 12, 16) and sys.version_info[:2] == (3, 12)' && \
-    python -IB -m venv --without-pip /opt/ivyea && \
-    /opt/ivyea/bin/python -IB scripts/windows_pip.py --install /opt/ivyea
+RUN python3.12 -IB -m venv --without-pip /opt/ivyea && \
+    python3.12 -IB -m venv --without-pip /opt/build-tools && \
+    /opt/build-tools/bin/python -IB scripts/windows_pip.py --install /opt/build-tools
 ENV PATH="/opt/ivyea/bin:${PATH}"
 # Python dependencies for IvyeaOps
 COPY server/requirements.txt ./server/requirements.txt
 COPY server/locks/ ./server/locks/
-RUN pip install --no-cache-dir -r server/requirements.txt -c server/locks/linux-312.txt
+RUN /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python install --no-cache-dir -r server/requirements.txt -c server/locks/linux-312.txt
 
 # Built-in IvyeaAgent runtime (Agent + knowledge base + local retrieval).
 ARG IVYEA_AGENT_REPO=https://github.com/Hector-xue/ivyea-agent.git
@@ -31,26 +38,35 @@ ARG IVYEA_AGENT_REF
 ARG IVYEA_AGENT_SHA
 RUN python -c 'import re,sys; sys.exit(not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]))' "$IVYEA_AGENT_REF"
 RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import re,sys; sys.exit(not re.fullmatch("[0-9a-f]{40}", sys.argv[1]))' "$IVYEA_AGENT_SHA"
-RUN pip install --no-cache-dir -c server/locks/linux-312.txt "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}}" && pip check
+RUN /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python install --no-cache-dir -c server/locks/linux-312.txt "git+${IVYEA_AGENT_REPO}@${IVYEA_AGENT_SHA:-${IVYEA_AGENT_REF}}" && /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check
 RUN test -z "$IVYEA_AGENT_SHA" || python -IB -c 'import importlib.metadata as md,json,sys; d=json.loads(md.distribution("ivyea-agent").read_text("direct_url.json")); sys.exit(not (d["url"]==sys.argv[1] and d["vcs_info"]["commit_id"]==sys.argv[2]))' "$IVYEA_AGENT_REPO" "$IVYEA_AGENT_SHA"
 
-# Git remains a runtime feature for user workspaces and CLI operations.
-FROM python:3.12-slim-trixie
-# Keep the reviewed Debian line. Refresh these specific libraries even when
-# inherited from an older base. Floors prevent regressions, not open CVEs.
+# Ubuntu backports security updates. Compare Noble package revisions, not CPython micro versions.
+FROM ubuntu:24.04
+COPY --from=browser-key /google.gpg /etc/apt/keyrings/browser.gpg
 RUN set -eu; \
+    export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-        nginx curl procps git chromium fonts-noto-cjk util-linux libatomic1 libgl1 \
-        libxml2 libsqlite3-0 libexpat1; \
+        ca-certificates python3.12 nginx curl procps git fonts-noto-cjk tzdata \
+        util-linux libatomic1 libgl1 libxml2 libsqlite3-0 libexpat1 login passwd; \
     check_floor() { \
         actual="$(dpkg-query -W -f='${Version}' "$1")"; \
         echo "$1 $actual"; \
         dpkg --compare-versions "$actual" ge "$2"; \
     }; \
-    check_floor libxml2 2.12.7+dfsg+really2.9.14-2.1+deb13u3; \
-    check_floor libsqlite3-0 3.46.1-7+deb13u2; \
-    check_floor libexpat1 2.9.0-1~deb13u1; \
+    check_floor python3.12 3.12.3-1ubuntu0.19; \
+    check_floor libxml2 2.9.14+dfsg-1.3ubuntu3.10; \
+    check_floor libsqlite3-0 3.45.1-1ubuntu2.12; \
+    check_floor libexpat1 2.6.1-2ubuntu0.10; \
+    check_floor login 1:4.13+dfsg1-4ubuntu3.4; \
+    check_floor passwd 1:4.13+dfsg1-4ubuntu3.4; \
+    if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/browser.gpg] https://dl.google.com/linux/chrome/deb/ stable main' > /etc/apt/sources.list.d/browser.list; \
+        apt-get update; apt-get install -y --no-install-recommends google-chrome-stable; \
+        check_floor google-chrome-stable 159.0.8154.112; \
+        ln -s /usr/bin/google-chrome-stable /usr/bin/chromium; \
+    fi; \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -60,11 +76,31 @@ ENV PATH="/opt/ivyea/bin:${PATH}"
 ARG IVYEA_AGENT_REF
 COPY server/requirements.txt ./server/requirements.txt
 COPY server/locks/ ./server/locks/
-RUN python -IB -m pip check
+RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro \
+    /opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python check
 COPY server/app/core/browser_driver.py ./server/app/core/browser_driver.py
 RUN python -c 'import importlib.metadata as md,ivyea_agent,sys; sys.exit(not ("v"+md.version("ivyea-agent")=="v"+ivyea_agent.__version__==sys.argv[1]))' "$IVYEA_AGENT_REF"
 COPY scripts/dependency_contract.py ./scripts/dependency_contract.py
-RUN python scripts/dependency_contract.py --installed linux --container
+RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro \
+    PYTHONPATH=/opt/build-tools/lib/python3.12/site-packages python -B scripts/dependency_contract.py --installed linux --container
+RUN python -IB -c 'import importlib.util as u; assert all(u.find_spec(n) is None for n in ("pip","setuptools","wheel"))'
+RUN python scripts/dependency_contract.py --installed linux
+
+# Retain Chromium on architectures without an official Chrome Debian package.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ivyea-browsers
+RUN set -eu; if [ "$(dpkg --print-architecture)" != amd64 ]; then \
+        python -IB -m playwright install --with-deps --no-shell chromium; \
+        browser="$(python -IB -c 'from playwright.sync_api import sync_playwright; p = sync_playwright().start(); print(p.chromium.executable_path); p.stop()')"; \
+        test -x "$browser"; ln -s "$browser" /usr/bin/chromium; \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
+
+# CVE-2026-137940. Keep the entire Pillow distribution for inspection. Restrict
+# the arithmetic modules and cached copies to root until a fixed wheel is locked.
+RUN set -eu; pil=/opt/ivyea/lib/python3.12/site-packages/PIL; \
+    chmod 0600 "$pil"/ImageMath.py "$pil"/_imagingmath*.so; \
+    find "$pil" -name 'ImageMath*.pyc' -exec chmod 0600 '{}' +
+ENV IVYEA_OPS_IMMUTABLE_IMAGE=1
 
 # Copy backend source
 COPY server/ ./server/

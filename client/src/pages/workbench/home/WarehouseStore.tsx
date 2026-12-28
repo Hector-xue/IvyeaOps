@@ -52,7 +52,7 @@ export default function WarehouseStore({children}:{children:ReactNode}) {
   const seq = useRef(0);
   const account = data?.account;
   const previousGrant = useRef<string|undefined>(undefined);
-  const connected = account?.enabled && data?.enabled;
+  const connected = (account?.enabled || account?.history_only) && data?.enabled;
   const count = data?.rows.length || 0;
   const receive = useCallback((result:ShopProducts)=>{
     if (previousGrant.current !== result.account.rev || !result.enabled || result.rows.length===0) {
@@ -174,6 +174,6 @@ export default function WarehouseStore({children}:{children:ReactNode}) {
         {count>0 && <StoreInventory key={account.rev+"-"+reset} data={data} focus={focus}/>}
   </div>;
   return <WarehouseProvider reload={refresh} warehouse={{
-    revision:account?.rev||"", version, updated, builtin:!!account?.builtin, ready:!!connected, login:connection, listing,
+    historyOnly:!!account?.history_only, revision:account?.rev||"", version, updated, builtin:!!account?.builtin, ready:!!connected, login:connection, listing,
   }}>{children}</WarehouseProvider>;
 }

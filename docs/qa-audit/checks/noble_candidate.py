@@ -36,6 +36,8 @@ WORKDIR /app
 
 
 def generate(text):
+    if text.count("FROM ubuntu:24.04") == 3 and KEY in text:
+        return text  # The default image now uses the reviewed Noble recipe.
     start = "FROM python:3.12-slim-trixie"
     if text.count(start) != 2:
         raise ValueError("review base changes")
@@ -53,6 +55,9 @@ def separate_installer(recipe):
     Preserve the verified toolchain in the builder. Mount it read-only for the
     same final-stage checks without shipping it to the unprivileged server.
     """
+    if ("--install /opt/build-tools" in recipe and "source=/opt/build-tools,target=/opt/build-tools,ro" in recipe
+            and "--install /opt/ivyea" not in recipe):
+        return recipe
     command = "/opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python"
     mount = "RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro "
     for before, after, count in (

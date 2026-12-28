@@ -17,8 +17,8 @@ if [[ "$1" == python ]]; then
     id=$(docker create --pull=never --network none "$digest")
     trap 'docker rm "$id"' EXIT
     docker cp "$id:/opt/ivyea/lib/python3.12/site-packages" "$out/site"
-    docker cp "$id:/usr/local/lib/python3.12/site-packages" "$out/base"
-    # Report the two pip locations separately. Neither is an exception to the scanner.
+    docker cp "$id:/usr/lib/python3.12" "$out/base"
+    # Noble's distro interpreter and the service environment are inspected separately.
     python -IB - "$out" <<'PY'
 from importlib import metadata
 from pathlib import Path
@@ -66,7 +66,8 @@ print("Missing from runtime", sorted(expected - actual))
 print("Not audited", sorted(actual - covered))
 assert len(pkgs) >= 44 and all(not p.get("skip_reason") for p in pkgs)
 assert expected and expected <= actual and actual == covered
-assert {"ivyea-agent", "pillow", "pip"} <= {name for name, version in actual}
+assert {"ivyea-agent", "pillow", "playwright", "imageio-ffmpeg"} <= {name for name, version in actual}
+assert {"pip", "setuptools", "wheel"}.isdisjoint(name for name, version in actual)
 assert not problems
 PY
     exit "$rc"
@@ -93,7 +94,7 @@ rows = report["Results"]
 packages = {(p["Name"],p["Version"]) for r in rows for p in r.get("Packages",[])}
 hits = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"]) for r in rows for v in r.get("Vulnerabilities",[])}
 print("components",len(packages),"findings",len(hits),dict(collections.Counter(v[3] for v in hits)))
-print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
+print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','google-chrome-stable','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
 for r in rows:
     for issue in r.get("Vulnerabilities",[]):
         if issue["PkgName"] == "setuptools":
@@ -109,8 +110,8 @@ for row in sorted(top):
 os_names = {p["Name"].split(":")[0] for r in rows if r.get("Class") == "os-pkgs" for p in r.get("Packages", [])}
 lang_names = {re.sub(r"[-_.]+", "-", p["Name"]).lower() for r in rows if r.get("Class") == "lang-pkgs"
               for p in r.get("Packages", [])}
-missing_os = {"libxml2", "libsqlite3-0", "libexpat1", "chromium"} - os_names
-missing_python = {"ivyea-agent", "pillow", "playwright", "cryptography"} - lang_names
+missing_os = {"libxml2", "libsqlite3-0", "libexpat1", "python3.12", "google-chrome-stable", "login", "passwd"} - os_names
+missing_python = {"ivyea-agent", "pillow", "playwright", "cryptography", "imageio-ffmpeg"} - lang_names
 print("Missing OS packages", sorted(missing_os), "missing Python packages", sorted(missing_python))
 assert packages and not hits
 assert not missing_os and not missing_python, "missing scan coverage"

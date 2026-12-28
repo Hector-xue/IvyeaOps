@@ -1,8 +1,8 @@
-name: Phase 9 release candidate
+name: Candidate runtime and paired contracts
 on:
   push:
-    branches: [qa/phase9-20261228]
-    paths: ['server/**', 'scripts/**', '.github/workflows/phase9.yml', 'docs/qa-audit/checks/**', 'Dockerfile']
+    branches: [qa/phase9-20261228, feat/core-enhancement-20261228]
+    paths: ['server/**', 'client/src/**', 'client/package*.json', 'deploy/docker/**', 'scripts/**', '.github/workflows/phase9.yml', 'docs/qa-audit/checks/**', 'Dockerfile']
 permissions:
   contents: read
 env:
@@ -12,6 +12,7 @@ env:
   PYTHONUTF8: '1'
 jobs:
   contracts:
+    if: github.ref_name == 'qa/phase9-20261228'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -33,6 +34,7 @@ jobs:
           npm ci --prefix client --no-audit
           bash docs/qa-audit/checks/run.sh contracts "$RUNNER_TEMP/contracts"
   business:
+    if: github.ref_name == 'qa/phase9-20261228'
     runs-on: ubuntu-latest
     timeout-minutes: 16
     steps:
@@ -106,7 +108,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd server
-          python -B -m pytest -q tests/test_cold_reconciliation.py tests/test_backup_restore.py tests/test_audit_log.py tests/test_market_history_retention.py tests/test_deep_analysis_history.py tests/test_report_history*.py tests/test_settings_audit_recovery.py tests/test_settings_reconcile.py tests/test_data_generation.py tests/test_migration_audit.py tests/test_settings_migrate.py --timeout=90 --tb=short
+          python -B -m pytest -q tests/test_enrollment.py tests/test_cold_reconciliation.py tests/test_backup_restore.py tests/test_audit_log.py tests/test_market_history_retention.py tests/test_deep_analysis_history.py tests/test_report_history*.py tests/test_settings_audit_recovery.py tests/test_settings_reconcile.py tests/test_data_generation.py tests/test_migration_audit.py tests/test_settings_migrate.py --timeout=90 --tb=short
       - name: Separate filesystems and three generations from v1.14.1
         if: always()
         run: |
@@ -156,7 +158,26 @@ jobs:
           python -IB docs/qa-audit/checks/agent_release.py --installed
           python scripts/dependency_contract.py --installed "$platform"
           python -IB docs/qa-audit/checks/image_surface.py
+      - name: Verify local history, mounted volumes and installation boundaries
+        if: github.ref_name == 'feat/core-enhancement-20261228'
+        working-directory: server
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m pytest -q --timeout=120 --tb=short --junitxml=core.xml tests/test_core_history.py tests/test_result_scope.py tests/test_lingxing_backfill.py tests/test_writer_fence.py tests/test_bi_two_periods.py tests/test_business_mcp.py tests/test_monitor_disks.py tests/test_installer_security.py
+          python ../docs/qa-audit/checks/gate.py junit core.xml
+      - name: Verify isolated browser grants and report collection
+        if: github.ref_name == 'feat/core-enhancement-20261228' && runner.os == 'Linux'
+        working-directory: server
+        env:
+          IVYEA_TEST_BROWSER: '1'
+        run: |
+          google-chrome --version
+          python -m pytest -q --timeout=120 --tb=short --junitxml=grants.xml tests/test_web_revocation.py tests/test_member_recovery.py tests/test_member_boundary.py tests/test_data_gateway.py
+          python ../docs/qa-audit/checks/gate.py junit grants.xml
       - name: Run changed cross-platform checks and verify no skips
+        if: github.ref_name == 'qa/phase9-20261228'
         working-directory: server
         shell: bash
         run: |

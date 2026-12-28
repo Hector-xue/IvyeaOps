@@ -188,35 +188,78 @@ async def execute(ticket, route, body, rollback=False):
     return result
 
 
+def _erp_receipt(ticket, result, rollback):
+    # A successful transport/envelope does not prove a particular write.
+    error = "领星未返回唯一且匹配的成功记录，请先在平台核账"
+    data = result.get("data") if isinstance(result, dict) else None
+    if (not isinstance(data, dict) or result.get("success", True) is not True
+            or str(result.get("code", 200)) not in ("0", "1", "200")):
+        raise gw.LingXingError(error)
+    lists = [data[k] for k in ("success", "successKeywords", "successTargets") if k in data]
+    if len(lists) != 1 or not isinstance(lists[0], list) or len(lists[0]) != 1:
+        raise gw.LingXingError(error)
+    row = lists[0][0]
+    if (not isinstance(row, dict) or row.get("success", True) is not True
+            or any(part.get(k) for part in (result, data, row) for k in (
+                "errors", "error", "failed", "fail", "failure", "failures", "results",
+                "failedKeywords", "failedTargets", "errorList", "_account_errors"))):
+        raise gw.LingXingError(error)
+    intent = ticket["intent"]
+    spec = op.OP_TYPES[intent["op_type"]]
+    if spec["category"] == "add":
+        ids = [row[k] for k in ("keywordId", "targetId") if k in row]
+        expected = ticket["snapshot"]["target_ids"][0] if rollback else None
+    else:
+        ids = [row.get(spec["id_field"])]
+        expected = intent["target_id"]
+    if (len(ids) != 1 or not str(ids[0]).isascii() or not str(ids[0]).isdigit()
+            or not str(ids[0]).strip("0") or (expected is not None and str(ids[0]) != str(expected))):
+        raise gw.LingXingError(error)
+    return str(ids[0])
+
+
 def receipt(ticket, result, rollback=False):
     intent = ticket["intent"]
     kind = intent["delivery"]["channel"]
     ticket["result"] = {"rollback": result, "prev": ticket.get("result")} if rollback else result
     if kind == "desk":
+        if not isinstance(result, dict) or not result.get("task_id") or result.get("submitted") is not False:
+            raise gw.LingXingError("未收到有效派单回执，请先核对")
         return "desktop_pending"
-    if kind == "ads":
+    if kind == "erp":
+        target = _erp_receipt(ticket, result, rollback)
+    elif kind == "ads":
         rows = result.get("receipts") or []
         if result.get("complete") is not True or len(rows) != 1 or not rows[0].get("id"):
             raise gw.LingXingError(result.get("error") or "平台回执不完整，请先核对广告记录")
         if intent["op_type"] not in ADD and str(rows[0]["id"]) != str(intent["target_id"]):
             raise gw.LingXingError("回执对象和工单不一致，需要人工核实")
+        target = str(rows[0]["id"])
+    else:
+        raise gw.LingXingError("回执通道未知，请先核对")
     if not rollback and intent["op_type"] in ADD:
-        ids = [str(rows[0]["id"])] if kind == "ads" else op._extract_target_ids(result)
-        ticket["snapshot"] = {"target_ids": ids, "add": True}
+        ticket["snapshot"] = {"target_ids": [target], "add": True}
     return "rolled_back" if rollback else "executed"
 
 
 def desktop_receipt(ticket):
     tid = ticket["result"]["task_id"]
-    task = desk.detail(tid)
+    try:
+        task = desk.detail(tid)
+    except desk.DeskError:
+        return {"status": "uncertain", "error": "派单回执不可用，请核对平台与配对电脑"}
     if task["status"] not in {"done", "failed", "expired", "cancelled"}:
         return None
     raw = task.get("result")
     submitted = isinstance(raw, dict) and raw.get("submitted") is True
-    attempted = any(s.get("kind") == "intent" and s.get("action") == "click" for s in task["steps"])
+    attempted = any(s.get("kind") in ("intent", "act") and s.get("action") == "click" for s in task["steps"])
+    # An old or disconnected client can finish without sending a final result.
+    unknown = (task.get("started_at") is not None or task["status"] == "done") and (
+        not isinstance(raw, dict) or raw.get("submitted") is not False)
     error = str(task.get("error") or "")
     if any(x in error for x in ("验证码", "登录失效", "风控", "账号警告")):
         channels.record("desk", ticket["intent"]["desktop"]["node_id"], error=error, risk=True)
-    return {"status": "uncertain" if submitted or attempted else "failed",
-            "error": "可能已提交，请去控制台核对。" if submitted or attempted else error or "网页未提交",
+    uncertain = submitted or attempted or unknown
+    return {"status": "uncertain" if uncertain else "failed",
+            "error": "可能已提交，请去控制台核对。" if uncertain else error or "网页未提交",
             "result": {**ticket["result"], "submitted": submitted, "desktop": task["status"], "readback": raw}}

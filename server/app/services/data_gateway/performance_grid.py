@@ -137,18 +137,14 @@ def filters(page, start, end, currency, check):
     # 登录跳转时没有报表分页，单等分页会把验证提示误判为加载超时。
     challenge = page.locator('input[type=password]:visible,input[autocomplete="one-time-code"]:visible,'
                              'iframe[src*="captcha" i]:visible,[id*="captcha" i]:visible')
-    page.locator(store_grid.PAGER).or_(challenge).first.wait_for(timeout=48000)
+    denied = site_browser.lingxing_permission_notices(page)
+    page.locator(store_grid.PAGER).or_(challenge).or_(denied).first.wait_for(timeout=48000)
     guard(page, check)
     page.set_default_timeout(11500)
     ready(page, check)
     page.wait_for_timeout(1800)
     store_grid.dismiss_guide(page)
-    alert = page.locator(".el-dialog__wrapper.store-auth-alert-dialog:visible").filter(
-        has=page.locator(".el-dialog__title", has_text="店铺授权异常提醒")
-    )
-    if alert.count() == 1:
-        alert.locator("button.el-dialog__headerbtn:visible").click()
-        alert.wait_for(state="hidden")
+    guard(page, check)
     if not site_browser.logged_in(page, "lingxing"):
         raise unavailable("尚未确认登录")
     for selector, value in [(CURRENCY, currency), (SCOPE, SELLING)]:

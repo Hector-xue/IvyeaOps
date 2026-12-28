@@ -94,6 +94,8 @@ async def lifespan(app: FastAPI):
 async def _startup(app: FastAPI):
     from app.services import report_history
     report_history.protect_existing(settings.data_dir)
+    from app.core import risk_audit
+    risk_audit.recover(settings.data_dir)
 
     # 测试里把后台任务关掉。它们（探活各 agent 二进制、起终端采集、拉起几个
     # 调度循环）跟被测逻辑无关，却占掉每个测试 setup 的大半时间 —— app/tests 有

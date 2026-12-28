@@ -1,6 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import * as lx from "../../../api/lingxing";
 import { patchSettings } from "../../../api/settings";
 import { errText } from "../../../lib/errText";
@@ -31,6 +32,7 @@ export type WarehouseContext = {
   updated: () => void;
   builtin: boolean;
   ready: boolean;
+  historyOnly?: boolean;
   login: ReactNode;
   listing: ReactNode;
 };
@@ -74,6 +76,8 @@ export function WarehouseProvider({ children, warehouse, reload }: {
 }
 
 export function LingXingProvider({ children }: { children: ReactNode }) {
+  const [params] = useSearchParams();
+  const history = params.get("tab")==="history" && !params.get("panel");
   const [status, setStatus] = useState<LingXingStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -138,6 +142,7 @@ export function LingXingProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   useEffect(() => {
+    if(history)return;
     void reload();
     // 只刷 status：徽标和开关状态要新鲜，datasets/sellers 不会自己变。
     const t = setInterval(async () => {
@@ -147,7 +152,7 @@ export function LingXingProvider({ children }: { children: ReactNode }) {
       } catch { /* 瞬时失败不打扰用户，下一轮会补上 */ }
     }, 10000);
     return () => clearInterval(t);
-  }, [reload]);
+  }, [reload, history]);
 
   return (
     <LingXingCtx.Provider value={{

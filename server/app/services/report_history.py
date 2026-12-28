@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import uuid
 
+from app.core import history_heads
 from app.core.history_storage import (
     HistoryUnavailable as HistoryUnavailable,
     change,
@@ -26,6 +27,7 @@ class HistoryConflict(Exception):
 def read(connect, table, limit, *, mention=None):
     with connection(connect) as db:
         db.execute("BEGIN")
+        history_heads.check(db)
         names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if db.execute("PRAGMA user_version").fetchone()[0] and "history_receipts" not in names:
             raise HistoryUnavailable("历史回执表缺失")

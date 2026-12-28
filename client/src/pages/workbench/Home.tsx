@@ -56,6 +56,7 @@ const LingXingAudit = lazyRetry(() => import("./LingXingAudit"));
 // 「配置」页和系统配置里的「领星」连接卡是同一个组件：凭据只有一处表单。
 const LingxingPanel = lazyRetry(() => import("./settings/LingxingPanel"));
 const ProfitBoard = lazyRetry(() => import("./home/ProfitBoard"));
+const StoreHistory = lazyRetry(() => import("./bi/BiPage").then(m=>({default:m.StoreHistory})));
 const WarehouseStore = lazyRetry(() => import("./home/WarehouseStore"));
 const StoreReports = lazyRetry(() => import("./home/StoreReports"));
 const InventoryBoard = lazyRetry(() => import("./home/InventoryBoard"));
@@ -73,7 +74,7 @@ const MARKETPLACES = [
 
 type HomeTab =
   | "market" | "keyword" | "competitor" | "own"                 // 市场侧
-  | "ads" | "profit" | "inventory" | "promo" | "tickets";       // 经营侧
+  | "history" | "ads" | "profit" | "inventory" | "promo" | "tickets";       // 经营侧
 type TabGroup = "market" | "ops";
 
 /** 齿轮里的三块。低频、工具性，不该和「广告看板」抢主 tab 行。 */
@@ -91,6 +92,7 @@ const TABS: { key: HomeTab; label: string; group: TabGroup }[] = [
   { key: "own", label: "自有 ASIN", group: "market" },
   // 我的店铺五个：广告（看板 / 优化建议两段）、利润、库存、促销、工单。
   // 「优化建议」原来是单独一个 tab，它本来就是广告的优化，收进广告 tab 的分段里。
+  { key: "history", label: "经营历史", group: "ops" },
   { key: "ads", label: "广告", group: "ops" },
   { key: "profit", label: "利润", group: "ops" },
   { key: "inventory", label: "库存", group: "ops" },
@@ -162,7 +164,7 @@ function useOpsState() {
  *  哪一环没接上就只说那一环；完整三项放悬浮提示里。 */
 function OpsMeta() {
   const o = useOpsState();
-  if (o.warehouse) return <MetaItem tone="idle">领星 · {o.warehouse.ready?"本机授权已开启 · 网站会话待验证":"待登录"}</MetaItem>;
+  if (o.warehouse) return <MetaItem tone="idle">领星 · {o.warehouse.historyOnly?"登录过期 · 仅查本机历史":o.warehouse.ready?"本机授权已开启 · 网站会话待验证":"待登录"}</MetaItem>;
   if (!o.status) return null;
   return <MetaItem tone={o.tone} title={o.detail}>领星 · {o.state}</MetaItem>;
 }
@@ -227,6 +229,8 @@ function OpsTabBody({ tab, adsSeg, setAdsSeg, onOpenConfig, focusTicket, onFocus
       ]} />}
   </>;
   if (warehouse && !warehouse.ready && tab !== "tickets") return <>{warehouse.login}</>;
+  if (tab==="history") return <Suspense fallback={<PanelFallback what="经营历史"/>}><StoreHistory/></Suspense>;
+  if (warehouse?.historyOnly && (tab==="tickets" || tab==="ads" && adsSeg!=="board")) return <>{warehouse.login}</>;
   if (warehouse && tab === "ads" && adsSeg === "launch" && !new URLSearchParams(location.search).has("flow"))
     return <>{seg}<WebCampaign key={warehouse.revision} version={warehouse.version}/></>;
   if (tab === "ads" && adsSeg === "launch") return <Suspense fallback={<PanelFallback what="广告工具" />}>
@@ -378,7 +382,7 @@ function Cockpit({ isAdmin, side }: {
     const fromUrl = normalizeTab(params.get("tab"));
     if (ok(fromUrl)) return fromUrl;
     const saved = normalizeTab(localStorage.getItem(storageKey));
-    return ok(saved) ? saved : (side === "ops" ? "ads" : "market");
+    return ok(saved) ? saved : (side === "ops" ? "history" : "market");
   });
   const opsScroll=useRef<HTMLDivElement>(null);
   useEffect(()=>{
@@ -453,7 +457,7 @@ function Cockpit({ isAdmin, side }: {
 
   // 上次停在管理员标签、这次换成普通用户登录时，别让他停在一个只会 403 的页面上。
   useEffect(() => {
-    if (!visibleTabs.some((t) => t.key === tab)) setTab(visibleTabs[0]?.key ?? (side === "ops" ? "ads" : "market"));
+    if (!visibleTabs.some((t) => t.key === tab)) setTab(visibleTabs[0]?.key ?? (side === "ops" ? "history" : "market"));
   }, [visibleTabs, tab]);
 
   const currentMkt = MARKETPLACES.find((m) => m.code === marketplace) ?? MARKETPLACES[0];

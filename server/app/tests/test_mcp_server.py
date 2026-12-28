@@ -15,9 +15,12 @@ from fastapi.testclient import TestClient
 def api(tmp_path, monkeypatch):
     monkeypatch.setenv("IVYEA_OPS_DATA_DIR", str(tmp_path))
     from app.core import config
-    importlib.reload(config)
+    # Preserve the shared Settings instance. Reloading config leaves consumers
+    # collected before this test pointing at a different directory after teardown.
+    monkeypatch.setattr(config.settings, "data_dir", tmp_path)
     from app.services import mcp_tokens
     importlib.reload(mcp_tokens)
+    assert mcp_tokens._db().parent == tmp_path
     mcp_tokens.init_db()
 
     from fastapi import FastAPI

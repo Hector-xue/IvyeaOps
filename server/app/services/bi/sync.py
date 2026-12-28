@@ -134,6 +134,17 @@ async def _store_list() -> List[Dict[str, Any]]:
     return out
 
 
+async def verified_store_list(scopes):
+    """增量和回补共用授权核对。网络异常不能撤销已有授权。"""
+    try:
+        return await _store_list()
+    except (_gw.LingXingError, ValueError) as exc:
+        # 明确拒绝、部分授权、身份或清单冲突仍须停用旧范围。
+        if (isinstance(exc, ValueError) or _openapi.denied(str(exc))) and scopes == ownership.identities():
+            warehouse.save_stores([], snapshot=True, scopes=scopes)
+        raise
+
+
 def status() -> Dict[str, Any]:
     conn = _openapi.connection_state()
     with warehouse.read_snapshot():
@@ -142,6 +153,12 @@ def status() -> Dict[str, Any]:
         account_id = ownership.digest(ownership.identities())
         cur = currency()
         coverage = warehouse.coverage(cur)
+        codes = warehouse.report_currencies()
+        if codes and cur not in codes:
+            cur = codes[0]
+            coverage = warehouse.coverage(cur)
+        if len(codes) > 1:
+            coverage = warehouse.coverage()
     progress = dict(_progress)
     if progress.pop("account", account_id) != account_id:
         progress = {"running": False, "done": 0, "total": 0, "started_at": 0.0,
@@ -157,6 +174,7 @@ def status() -> Dict[str, Any]:
         "backfill_days": backfill_days(),
         "progress": progress,
         "coverage": coverage,
+        "currencies": codes,
         "stores": stores,
         "business_end": (business_time.today(stores) - timedelta(days=1)).isoformat(),
     }
@@ -175,11 +193,8 @@ async def sync_once(*, trigger: str = "scheduled", max_calls: int = _MAX_CALLS_P
                 return {"skipped": "lingxing_off"}
             scopes = ownership.identities()
             try:
-                stores = await _store_list()
+                stores = await verified_store_list(scopes)
             except (_gw.LingXingError, ValueError) as exc:
-                # 未核实的清单不得继续充当授权。保留日表和原元数据，等待下一次全量确认。
-                if scopes == ownership.identities():
-                    warehouse.save_stores([], snapshot=True, scopes=scopes)
                 _progress["last_error"] = str(exc)
                 return {"skipped": "store_list_failed"}
             if scopes != ownership.identities():
@@ -187,7 +202,7 @@ async def sync_once(*, trigger: str = "scheduled", max_calls: int = _MAX_CALLS_P
                 return {"skipped": "scope_changed"}
             sids = [s["sid"] for s in stores]
             if not sids:
-                warehouse.save_stores([], snapshot=True, scopes=scopes)
+                # 只有 _store_list 核实 total=0 的完整清单能够停用全部店铺。
                 _progress["last_error"] = "没有取得可用的 API 店铺，请核对连接和授权范围"
                 return {"skipped": "no_stores"}
             todo = plan(sids)[:max_calls]

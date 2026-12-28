@@ -1,7 +1,6 @@
 """在操作人范围内选择领星数据集。切换失败或账号过期时绝不借用另一套店铺。"""
 from __future__ import annotations
 
-from datetime import timedelta
 from decimal import Decimal
 from app.core.errors import ServiceError
 from app.services.bi import business_time, query, warehouse
@@ -43,9 +42,9 @@ def resolve(args):
     ids = query.parse_sids(args.get("sids"))
     if ids and any((sid < 0) != (mode == "web") for sid in ids):
         raise ServiceError(422, "所选店铺与领星来源不匹配，未扩大查询范围")
-    rev = member.permission(performance.LX).get("rev") if mode == "web" else ""
+    rev = member.history_permission().get("rev") if mode == "web" else ""
     if mode == "web":
-        shop_reports.check_grant(rev)
+        shop_reports.check_history(rev)
     return mode, rev, ids
 
 
@@ -86,16 +85,15 @@ def _other_currency_coverage(result):
 def bi(args, *, diagnosis=False):
     from app.services.bi import diagnose
     mode, rev, ids = resolve(args)
-    stores = performance.status(rev)["stores"] if rev else list(warehouse.stores().values())
-    current = [s for s in stores if not ids or s["sid"] in ids]
-    yesterday = business_time.today(current) - timedelta(days=1)
-    start, end = query.parse_range(str(args.get("start") or yesterday - timedelta(days=29)),
-                                   str(args.get("end") or yesterday))
-    if (args.get("start") and str(args["start"]) != start) or (args.get("end") and str(args["end"]) != end):
-        raise ServiceError(422, "经营日期倒置或跨度过长，请按起止顺序选择至多 366 个自然日")
-    with performance.source(mode, rev, start, end):
+    start, end = performance.requested_period(mode, rev, str(args.get("start") or ""), str(args.get("end") or ""), ids)
+    target = str(args.get("currency") or "")
+    original = str(args.get("report_currency") or "")
+    with performance.source(mode, rev, start, end, currency=target, report_currency=original):
         if diagnosis:
-            return {"source": mode, "sids": ids,
+            evidence = query._evidence(start, end, ids, True)
+            if evidence.get("fx", {}).get("missing"):
+                raise ServiceError(422, "历史汇率缺失，暂停跨币毛利率诊断")
+            return {"source": mode, "sids": ids, **evidence,
                     **diagnose.margin_diagnosis(start, end, ids, top=int(args.get("top") or 8))}
         view = str(args.get("view") or "overview")
         if view == "overview":
@@ -135,13 +133,15 @@ def bi(args, *, diagnosis=False):
                            "cvr 是订单项÷Sessions，ad_cvr 是广告订单÷点击。_prev 表示紧邻上一个等长期间。"
                            "两期日表不齐时不做环比。parent_changed 为真表示父体归属不一致。"
                            "ad_sales_share 为广告归因销售额÷销售额，归因窗口可能跨期，差额非已证实自然销售，不能推断增量。"
-                           "比率为小数。库存按各组 point_day 快照，非实时。仅凭快照或毛利变化不能决定补货或下架。无可核对汇率，不再换算。")
+                           "比率为小数。库存按各组 point_day 快照，非实时。仅凭快照或毛利变化不能决定补货或下架。金额按报表原币分组，指定显示币种时按 ECB 历史参考价折算。")
         if result["quality"] != "complete":
             result.update(note="所选来源缺少完整日表，请在经营分析补齐。暂停推断销量、环比与行动建议。",
                           empty=result["quality"] in ("missing", "failed"))
         elif result["metric_quality"] != "complete":
             result["note"] = "缺失字段见 missing_fields，空值不等于零。请勿根据缺失指标给出诊断、行动建议或工单。"
-        if mode == "api" and (other := _other_currency_coverage(result)):
+        if result.get("fx", {}).get("missing"):
+            result["note"] = "历史汇率缺失，金额及相应比率保留未知，暂停相关经营建议。"
+        if mode == "api" and not target and (other := _other_currency_coverage(result)):
             result["other_currency_coverage"] = other
             warning = ("缺日仅针对当前报表币种。所选店铺另有其他币种的日表，days 和 prev_days 分别为本期、"
                        "上期有记录的天数。仅反映店铺覆盖，不证明商品命中。未经换算不得跨币汇总。")
@@ -211,7 +211,7 @@ async def board(args, kind):
             result["note"] = result.get("note", "") + "结算报表只覆盖所示实际区间，不能当作所请求天数的利润"
             if result["quality"] == "complete":
                 result["quality"] = "partial"
-        shop_reports.check_grant(rev)
+        shop_reports.check_history(rev)
     elif kind == "ads":
         result = await ads_board_service.board(ids, days=days, caller="tool")
     elif kind == "profit":

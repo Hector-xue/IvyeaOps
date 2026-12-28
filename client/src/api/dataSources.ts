@@ -207,6 +207,7 @@ export const grantLabels:Record<GrantState,string> = {
 };
 export type MemberSource = {
   grant_state?: GrantState;
+  history_only?: boolean;
   last_read_at?: number;
   source: string; label: string; task_type: string; enabled: boolean; node: string; cap?: number|null; reason: string;
   today: number; attempts: number; monthly: number; reused: number; saved: number; retry_in: number;

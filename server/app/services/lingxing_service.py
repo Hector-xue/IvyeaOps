@@ -590,7 +590,7 @@ def _verify_report_account(route, payload, acct):
     # 先验证供应商原始 sid 再做号段换算，否则超界或负值可能正好落到另一已授权账号。
     endpoint = route.strip("/")
     profit = endpoint == "bd/profit/statistics/open/asin/list"
-    if not profit and not endpoint.startswith("pb/openapi/newad/sp") and endpoint not in ("erp/sc/routing/fba/fbaStock/fbaList", "bd/productPerformance/openApi/asinList"):
+    if not profit and not endpoint.startswith("pb/openapi/newad/") and endpoint not in ("erp/sc/routing/fba/fbaStock/fbaList", "bd/productPerformance/openApi/asinList"):
         return
     stack = [payload]
     while stack:
@@ -649,8 +649,10 @@ async def _call_one(route: str, params: Dict[str, Any], method: str, caller: str
                 raise LingXingError("领星源店铺编号超出账号范围")
             if row.get("erp_account", acct.id) != acct.id:
                 raise LingXingError("领星店铺所属账号与本次请求冲突")
-    _audit(who, route, kind, params, True, "ok", "",
-           int((time.monotonic() - t0) * 1000))
+    # Only the operation ticket verifies a write result against its target.
+    read = kind == "read"
+    _audit(who, route, kind, params, read, "ok" if read else "received",
+           "" if read else "接口已返回，执行结果以工单核账为准", int((time.monotonic() - t0) * 1000))
     return result
 
 

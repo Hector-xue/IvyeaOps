@@ -46,10 +46,43 @@ class SessionReview(ServiceError):
     """供应商限制或身份未确认。暂停使用，保留密文等待本人处理。"""
 
 
+# 只看可见告警和独立错误页。表格中的商品名、搜索词以及未授权的其他菜单不能证明撤权。
+_LX_DENIED = re.compile(
+    r"店铺授权异常(?:提醒)?|(?:店铺|账号|账户)?(?:权限|授权)(?:已经?)?(?:失效|变更|变化|过期|到期|被?撤销|被?收回)"
+    r"|无权(?:限|访问|查看|操作|[，。！]|$)|没有(?:访问|查看|操作)?权限|未获授权|权限不足|拒绝访问|访问被拒"
+    r"|(?:账号|账户)(?:已被?|被)(?:停用|禁用|冻结)|密码(?:已经?被?)(?:修改|更改|变更|重置)"
+    r"|access denied|403\s*forbidden|permission denied|insufficient permissions?|password (?:has been |was )?(?:changed|reset)",
+    re.I,
+)
+
+
+def lingxing_permission_notices(page):
+    notices = page.locator(
+        '[role="alert"]:visible,[role="dialog"]:visible,.el-dialog:visible,.el-message:visible,'
+        '.el-notification:visible,.el-message-box:visible,.alert-danger:visible,.el-message--error:visible,'
+        '.el-notification--error:visible,h1:visible,h2:visible'
+    ).filter(has_text=_LX_DENIED)
+    # 403 页面可能只有一句文字，没有对话框或分页。
+    plain = page.locator(
+        "body:visible:not(:has(*)),body>:is(div,main):only-child:visible:not(.no-auth):not(:has(*))"
+    ).filter(
+        has_text=re.compile(r"^\s*(?:403\s*[-:：]?\s*)?(?:" + _LX_DENIED.pattern + r"|无权)[。！.!]?\s*$", re.I))
+    return page.locator(".store-auth-alert-dialog:visible").or_(notices).or_(plain)
+
+
+def check_lingxing_permission(page):
+    if lingxing_permission_notices(page).count():
+        raise SessionReview(409, "领星店铺授权或账号权限异常，已暂停读取，请本人核对授权")
+
+
 def check_warning(exc):
     # 配对端协议将 HTTP/业务 429、401、403 及安全提示合并。DOM 警告也包含限频。
     if any(hint in str(exc) for hint in ("访问受限", "账号警告")):
         raise SessionReview(409, "网站限制访问或需要验证，已暂停查询并保留会话，请本人核对") from None
+
+
+class LoginExpired(SessionReview):
+    """登录已失效，停止联网。与授权撤销、身份不符及风控复核分开处理。"""
 
 
 class LoginPending(SessionReview):
@@ -399,6 +432,16 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
                 page.on("popup", lambda pop: pop.close())
             try:
                 yield page
+            except (ServiceError, BrowserError):
+                # 部分页面会先跳转或等待分页超时。不能把同时出现的权限拒绝当作普通掉线。
+                if reading and provider == "lingxing":
+                    for tab in ctx.pages:
+                        try:
+                            if not tab.is_closed() and (_url_allowed(provider, tab.url) or ads_path(tab.url)):
+                                check_lingxing_permission(tab)
+                        except BrowserError:
+                            continue  # 窗口已切换，保留原来的失败。
+                raise
             finally:
                 if browser.is_connected():
                     ctx.close()
@@ -416,6 +459,9 @@ def window(source, *, storage=None, native=False, mobile=False, campaign=False, 
 
 def capture_session(provider, page):
     """保留站内会话，排除第三方身份和记住密码等表单偏好。绝不读取网页输入值。"""
+    if provider == "lingxing":
+        # Listing 及重新登录也须在保存结果前核对，不能复用带拒绝提示的旧表格。
+        check_lingxing_permission(page)
     raw = page.context.storage_state()
     cookies = [c for c in raw["cookies"] if _under(c["domain"].lstrip("."), _DOMAINS[provider])
                and not _EXCLUDE.search(c["name"]) and not _EXCLUDE.search(c["value"])]

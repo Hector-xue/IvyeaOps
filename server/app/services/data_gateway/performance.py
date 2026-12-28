@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import json
 import sqlite3
@@ -11,7 +11,7 @@ import time
 import zlib
 
 from app.core.errors import ServiceError
-from app.services.bi import business_time, precision, query, sync as bi_sync, values, warehouse as bi_store
+from app.services.bi import business_time, fx, precision, query, sync as bi_sync, values, warehouse as bi_store
 from app.services.warehouse import policy, store
 from . import cache, member, performance_grid, routing, shop_reports, site_browser, state
 from .web_query import ReadUnavailable
@@ -77,9 +77,10 @@ def _check_rows(rows, currency, day=None):
 
 
 def snapshot(revision, currency):
-    shop_reports.check_grant(revision)
+    shop_reports.check_history(revision)
     result = {}
-    for key, args, payload, stamp in store.gateway_rows(LX + "#gateway", METHOD, time.time() - TTL):
+    for key, args, payload, stamp in store.gateway_rows(
+            LX + "#gateway", METHOD, 0, {"revision": revision, "site": currency}):
         if not isinstance(args, dict) or args.get("revision") != revision or args.get("site") != currency:
             continue
         day = args.get("query")
@@ -106,7 +107,7 @@ def snapshot(revision, currency):
             result[day] = (rows, stamp)
         except (KeyError, ValueError, TypeError):
             continue
-    shop_reports.check_grant(revision)
+    shop_reports.check_history(revision)
     return result
 
 
@@ -158,15 +159,18 @@ def save(revision, currency, start, end, rows, *, verified_export=False, grant=N
         groups[row["day"]].append(row)
     if not any(groups.values()) or (not verified_export and not all(groups.values())):
         raise ServiceError(409, "当期没有可核对的领星产品表现，保留上次记录")
-    if verified_export:
-        previous = snapshot(revision, currency)
-        for d, group in groups.items():
-            old = {(r["shop"], r["asin"]): r for r in previous.get(d, ([],))[0]}
-            for row in group:
-                prior = old.get((row["shop"], row["asin"]), {})
-                for field in (*bi_store.SUM_METRICS, *bi_store.POINT_METRICS):
-                    if prior.get(field) is not None and row.get(field) is None:
-                        raise ServiceError(409, f"产品表现 {d} 缺少 {field}，已保留上次记录")
+    def verify(key, prior):
+        d, group = by_key[key]
+        old = {(r["shop"], r["asin"]): r for r in prior.get("rows", [])}
+        if old and not group:
+            raise ServiceError(409, f"产品表现 {d} 从非空变为空，已保留上次记录")
+        for row in group:
+            previous = old.get((row["shop"], row["asin"]), {})
+            for field in (*bi_store.SUM_METRICS, *bi_store.POINT_METRICS):
+                if previous.get(field) is not None and row.get(field) is None:
+                    raise ServiceError(409, f"产品表现 {d} 缺少 {field}，已保留上次记录")
+
+    by_key = {}
     writes = []
     for d, group in groups.items():
         payload = {"rows": group, "channel": "daily-xlsx", "currency": currency,
@@ -174,10 +178,14 @@ def save(revision, currency, start, end, rows, *, verified_export=False, grant=N
         if not group:
             # 仅完整核对过的导出可确认无活动日。无标记的空缓存仍需补采。
             payload["verified_empty"] = True
-        writes.append((*cache.address(LX, revision, METHOD, d, currency), payload))
+        if verified_export and rows[0].get("export_sha256", ""):
+            payload.update(export_sha256=rows[0]["export_sha256"], export_period=[start, end])
+        address = cache.address(LX, revision, METHOD, d, currency)
+        by_key[address[0]] = (d, group)
+        writes.append((*address, payload))
     shop_reports.check_grant(revision)
     with member.report_write(revision, grant):
-        store.put_many(writes, TTL)
+        store.put_many(writes, TTL, verify_entry=verify if verified_export else None)
     store.count(LX, hit=False)
     if shop_reports.check_grant(revision)["changed"] != grant["changed"]:
         raise ServiceError(409, "领星网页授权已变化，请重新核对日表")
@@ -207,7 +215,11 @@ async def sync(revision, dates, progress):
     if currency != bi_sync.currency():
         raise ServiceError(409, "经营币种已变化，请重新同步")
     save(revision, currency, start, end, rows, verified_export=True, grant=grant)
-    return {"imported": len(rows)}
+    counts = dict.fromkeys(days(start, end), 0)
+    for row in rows:
+        counts[row["day"]] += 1
+    return {"imported": len(rows), "day_counts": counts, "origin": "daily-xlsx",
+            "export_period": [start, end], "export_sha256": rows[0].get("export_sha256", "")}
 
 
 def stores_for(saved, currency):
@@ -229,15 +241,32 @@ def stores_for(saved, currency):
     return stores
 
 
+def requested_period(mode, revision, start, end, ids):
+    # 已在所有站点结束的显式历史区间，无须为校验日期再次解压历史日表。
+    if start and end and end < datetime.now(timezone.utc).date().isoformat():
+        return query.business_range(start, end, [])
+    stores = status(revision)["stores"] if mode == "web" else bi_store.stores().values()
+    return query.business_range(start, end, [s for s in stores if not ids or s["sid"] in ids])
+
+
+def _reports(revision):
+    preferred = bi_sync.currency()
+    # 网页导出覆盖所有店铺。同一天存在两份报表时只取优先报表，绝不相加。
+    sources = {code: snapshot(revision, code) for code in values.CURRENCIES}
+    sources = {k: v for k, v in sources.items() if v}
+    return sources, preferred if preferred in sources else next(iter(sources), preferred)
+
+
 def status(revision):
-    currency = bi_sync.currency()
-    saved = snapshot(revision, currency)
+    sources, currency = _reports(revision)
+    saved = {day: data for records in sources.values() for day, data in records.items()}
+    saved.update(sources.get(currency, {}))
     stores = list(stores_for(saved, currency).values())
     stamps = [v[1] for v in saved.values()]
     pending = _pending(revision)
     coverage = {
         "currency": currency,
-        "last_error": None,
+        "last_error": _failure(revision),
         "rows": sum(len(v[0]) for v in saved.values()),
         "stores": [
             {"sid": s["sid"], "first": min(saved), "last": max(saved), "days": len(saved), "synced_at": max(stamps)}
@@ -246,6 +275,8 @@ def status(revision):
     }
     return {
         "source": "web",
+        "currencies": list(sources),
+        "currency_dates": {code: sorted(records) for code, records in sources.items()},
         "currency": currency,
         "coverage": coverage,
         "stores": stores,
@@ -257,6 +288,13 @@ def status(revision):
     }
 
 
+def _failure(revision):
+    with state.db() as conn:
+        row = conn.execute("SELECT updated,detail FROM web_refresh WHERE rev=? AND scope=? AND status='failed'",
+                           (revision, SCOPE)).fetchone()
+        return {"day": "产品表现", "error": row[1] or "请核对账号和覆盖日期", "synced_at": row[0]} if row else None
+
+
 def _pending(revision):
     # 同步失败后排队日期仍保留，禁止把旧快照重新标为完整。
     with state.db() as conn:
@@ -264,7 +302,7 @@ def _pending(revision):
 
 
 class View:
-    def __init__(self, conn, saved, currency, start, end, *, pending=()):
+    def __init__(self, conn, saved, currency, start, end, *, pending=(), codes=None):
         self.currency = currency
         self.db = conn
         self.dates = set(saved)
@@ -285,14 +323,16 @@ class View:
         precision.register(conn)
         conn.execute("CREATE TABLE bi_asin_daily (" + ",".join(columns) + ", PRIMARY KEY(day,sid,asin))")
         conn.execute("CREATE TABLE bi_sync_days(day,sid,currency,status,synced_at,error)")
+        conn.execute("CREATE INDEX idx_web_shop ON bi_asin_daily(sid,day)")
         first, _ = query.prev_range(start, end)
         for day, (rows, stamp) in saved.items():
             if not first <= day <= end:
                 continue
+            code = codes[day] if codes else currency
             # 网页已经选中全部店铺，所有页通过核对后，未发生业务的店铺也算当日已同步。
             conn.executemany(
                 "INSERT INTO bi_sync_days VALUES(?,?,?,'ok',?,?)",
-                [(day, sid, currency, stamp, "等待重新核对" if day in pending else "") for sid in self._stores]
+                [(day, sid, code, stamp, "等待重新核对" if day in pending else "") for sid in self._stores]
             )
             conn.executemany(
                 "INSERT INTO bi_asin_daily VALUES(" + ",".join("?" for _ in columns) + ")",
@@ -304,7 +344,7 @@ class View:
                         r.get("parent_asin", ""),
                         r.get("item_name", ""),
                         "",
-                        currency,
+                        code,
                         *(r.get(k) for k in columns[7:]),
                     )
                     for r in rows
@@ -322,20 +362,49 @@ class View:
 
 
 @contextmanager
-def source(mode, revision, start, end, *, scope_id=""):
+def source(mode, revision, start, end, *, scope_id="", currency="", report_currency=""):
+    with fx.display(currency, report_currency) as display:
+        with _source(mode, revision, start, end, scope_id, display):
+            yield
+
+
+@contextmanager
+def _source(mode, revision, start, end, scope_id, display):
     if mode == "api":
         if revision:
             raise ServiceError(422, "API 数据不能携带网页授权版本")
-        with bi_store.read_snapshot(scope_id):
+        with bi_store.read_snapshot(scope_id), bi_store.connect() as db:
+            if not display.original and not display.target:
+                codes = bi_store.report_currencies()
+                if codes and bi_sync.currency() not in codes:
+                    display.original = codes[0]
+            if display.target:
+                db.create_function("fx_amount", 3, display.convert, deterministic=True)
             yield
         return
     if scope_id or mode != "web":
         raise ServiceError(422, "请核对经营数据来源和授权版本")
     currency = bi_sync.currency()
-    saved = snapshot(revision, currency)
+    selected = display.original or currency
+    codes = {}
+    if display.target:
+        sources, selected = _reports(revision)
+        saved = {}
+        for code in sorted(sources, key=lambda k: k == selected):
+            saved.update(sources[code])
+            codes.update(dict.fromkeys(sources[code], code))
+    else:
+        saved = snapshot(revision, selected)
+        if not saved and not display.original:
+            for other in values.CURRENCIES:
+                if other != selected and (saved := snapshot(revision, other)):
+                    selected = other
+                    break
     with closing(sqlite3.connect(":memory:")) as conn:
-        with query.use_view(View(conn, saved, currency, start, end, pending=_pending(revision))):
+        if display.target:
+            conn.create_function("fx_amount", 3, display.convert, deterministic=True)
+        with query.use_view(View(conn, saved, selected, start, end, pending=_pending(revision), codes=codes)):
             yield
-    shop_reports.check_grant(revision)
+    shop_reports.check_history(revision)
     if currency != bi_sync.currency():
         raise ServiceError(409, "经营币种已变化，请刷新页面")

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from app.core.errors import ServiceError
 from app.services.report_currency import strict_sum
 from app.services import promotions_service, store_insights_service as insights
-from . import ads_grid, member, promotion_grid, routing, shop_reports
+from . import ads_grid, member, promotion_grid, shop_reports
 
 
 def _stamp(snap):
@@ -371,7 +371,7 @@ def _promo(snap, include_ended):
 
 def cached_for_asin(asin, marketplace=""):
     """沿用经营页的仓内快照和计算口径。详情只读取当前授权，绝不启动网页任务。"""
-    revision = member.permission(routing.LX)["rev"]
+    revision = member.history_permission()["rev"]
     result = {}
     for name, kind in (("inventory", "fba"), ("profit", "settlement")):
         snap = shop_reports.snapshot(revision, kind)
@@ -383,7 +383,7 @@ def cached_for_asin(asin, marketplace=""):
         result[name + "_synced_at"] = _stamp(snap)
         if board.get("quality") not in ("complete", "missing"):
             result["stale"] = board.get("note") or board.get("stale") or "报表不完整，暂停相关建议"
-    shop_reports.check_grant(revision)
+    shop_reports.check_history(revision)
     return result
 
 

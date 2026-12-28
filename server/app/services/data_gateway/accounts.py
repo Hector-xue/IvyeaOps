@@ -13,7 +13,7 @@ from app.core import secrets as credentials
 from . import routing
 
 
-def identity(source, session):
+def identity(source, session, *, include_expired=False):
     if not session:
         return ""
     try:
@@ -25,7 +25,7 @@ def identity(source, session):
             # 同名的上级域 Cookie 也会随请求发送。歧义、过期、分区值都不能证明身份。
             active = [c for c in cookies if c["name"] == key
                       and c.get("domain", "").lower() in {host, "." + host, "." + host.split(".", 1)[1]}
-                      and (c.get("expires", -1) == -1 or c["expires"] > now)]
+                      and (include_expired or c.get("expires", -1) == -1 or c["expires"] > now)]
             # 保持已验证的主机范围。父域单独存在时，不能据此绑定旧账号。
             if (not any(c["domain"].lower().lstrip(".") == host for c in active)
                     or any(c.get("partitionKey") for c in active)):

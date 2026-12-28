@@ -11,10 +11,11 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Literal
-from fastapi import APIRouter, Depends, Request, UploadFile
+from fastapi import APIRouter, Depends, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 from app.services.data_gateway import cache, downloads, member, products, refresh, routing, service as gateway, shop as store_item, signin
+from app.services.data_gateway import backfill, backfill_reports
 from app.services.data_gateway import ad_advice, ad_tasks, report_file, shop_reports, store_boards
 from app.core.errors import ServiceError
 from . import warehouse_operations
@@ -217,6 +218,39 @@ class RefreshCommand(BaseModel):
     items: list[str] | None = Field(default=None, min_length=1, max_length=10)
     clock: str = Field(default="08:00", max_length=5)
     zone: str = Field(default="UTC", max_length=64)
+
+
+class BackfillCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["start", "pause", "resume", "cancel"]
+    source: Literal["api", "web"]
+    revision: str = Field(min_length=1, max_length=128)
+    id: str = Field(default="", max_length=24)
+    start: str = Field(default="", max_length=10)
+    end: str = Field(default="", max_length=10)
+    kinds: list[str] = Field(default_factory=list, max_length=32)
+    sids: list[StrictInt] = Field(default_factory=list, max_length=500)
+    overlap: StrictInt = Field(default=14, ge=0, le=90)
+
+
+@router.get("/data-sources/backfill")
+def backfill_status(response: Response, source: Literal["api", "web"], id: str = "",
+                    offset: int = Query(0, ge=0, le=1000000), actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return backfill.status(actor, source, id, offset)
+
+
+@router.post("/data-sources/backfill")
+def backfill_command(body: BackfillCommand, response: Response, actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return backfill.change(actor, **body.model_dump())
+
+
+@router.get("/data-sources/backfill/report")
+def backfill_report(response: Response, revision: str, kind: str, sid: int, day: str,
+                    offset: int = Query(0, ge=0, le=10000), actor: str = Depends(require_admin)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return backfill_reports.read(revision, kind, sid, day, offset)
 
 
 @router.get("/data-sources/refresh")
