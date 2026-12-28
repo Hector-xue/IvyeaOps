@@ -38,6 +38,9 @@ jobs:
           p=m.distribution("ivyea-agent")
           assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
           PY
+      - name: Check display board discovery and data scope
+        working-directory: server
+        run: python -m pytest -q tests/test_ops_tool_discovery.py tests/test_bi_two_periods.py --tb=short
       - name: Record independent model decisions and answers for comparison
         run: |
           set -euo pipefail

@@ -30,6 +30,10 @@ jobs:
           p=m.distribution("ivyea-agent")
           assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
           PY
+          git init ../ivyea-agent
+          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
+          git -C ../ivyea-agent checkout --detach FETCH_HEAD
+          test "$(git -C ../ivyea-agent rev-parse HEAD)" = "$IVYEA_AGENT_REF"
           google-chrome --version
       - name: Retain counterexamples on the previous business candidate
         run: |
@@ -61,9 +65,6 @@ jobs:
       - name: Inspect the affected registry and mutation controls
         if: always()
         run: |
-          git init ../ivyea-agent
-          git -C ../ivyea-agent fetch --depth 1 https://github.com/Hector-xue/ivyea-agent.git "$IVYEA_AGENT_REF"
-          git -C ../ivyea-agent checkout --detach FETCH_HEAD
           python -m pip install -r skills/amazon/zach-search-term-report-analyzer/requirements.txt
           q=docs/qa-audit
           out="$RUNNER_TEMP/registry"

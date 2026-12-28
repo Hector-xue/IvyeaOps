@@ -82,3 +82,19 @@ def test_catalog_browsing_alone_cannot_complete_a_scheduled_report():
 
     result = schedules._agent_turn(SimpleNamespace(chat_stream=stream), {}, {"stopped": False})
     assert result["status"] == "unknown"
+
+
+def test_warehouse_tools_visible_by_display_board_without_broadening_permissions():
+    from app.main import app  # noqa: F401
+    for module, query, expected in (
+        ("经营分析", "对比销售额和销量", "bi_query"),
+        ("经营分析", "查产品销量与订单毛利对比", "bi_query"),
+        ("bi", "毛利率变化", "bi_margin_diagnosis"),
+        ("领星广告", "查广告数据", "bi_query"),
+        ("库存利润", "断货", "store_inventory"),
+    ):
+        rows = list_tools(module=module, query=query, principal=ADMIN, limit=12)["tools"]
+        assert expected in {r["name"] for r in rows[:3]}
+        assert expected not in {r["name"] for r in list_tools(module, query, USER)["tools"]}
+        assert "lingxing_operate" not in {r["name"] for r in rows}
+    assert not list_tools(module="不存在的板块", query="广告", principal=ADMIN)["tools"]

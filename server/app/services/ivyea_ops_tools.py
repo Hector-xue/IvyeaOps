@@ -941,7 +941,7 @@ TOOLS: tuple[OpsTool, ...] = (
     OpsTool("monitor_token_usage", "servmon", "Token 用量", "读取 Token 用量和模型成本概览。", _obj(), _monitor_token_usage),
     OpsTool("skill_tools_list", "skill-hub", "Skill 工具列表", "列出 Skill Tools 板块可运行工具。", _obj(query=_str("搜索词"), category=_str("分类"), limit=_int(default=30)), _skill_tools_list),
     OpsTool("lingxing_status", "lingxing", "领星状态", "读取领星集成开关和后端配置状态。", _obj(), _lingxing_status),
-    OpsTool("bi_query", "lingxing", "经营分析查询 · 本机数据仓销售看板", "查本地经营分析数据仓（领星产品表现按天入库）：view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。明细有上期销量、订单毛利、结算毛利和退款率（_prev）。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。缺数、过期或币种不明的指标不可用于建议。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), offset=_int("明细续查使用 next_offset，保持其余条件不变", default=0), q=_str("搜索 ASIN/标题")), _bi_query),
+    OpsTool("bi_query", "lingxing", "经营分析查询 · 本机数据仓销售看板", "按日期查本机数据仓的销售额、销量、广告花费、ACOS、TACOS、ROAS、退款率和退货率（领星产品表现按天入库）。单品使用 view=asin 及 q=商品ASIN。view=overview 给区间总览（本期/上期/每日趋势/按店铺/涨跌贡献最大的 ASIN），view=asin|parent|store 给明细表（可 sort=amount|spend|acos|tacos|cvr|margin|refund_rate|amount_delta，order=asc|desc，q 搜 ASIN/标题）。明细有上期销量、订单毛利、结算毛利和退款率（_prev）。按报表币种分别读取。比率为总和÷总和，订单项未去重为独立订单。缺数、过期或币种不明的指标不可用于建议。", _obj(source=_str("web 本机账号 / api 领星 API。省略跟随本人店铺来源，两套店铺独立"), view=_str("overview / asin / parent / store", default="overview"), start=_str("YYYY-MM-DD，空=截至昨天近30天"), end=_str("YYYY-MM-DD"), sids=_str("逗号分隔 SID，空=全部"), sort=_str(default="amount"), order=_str(default="desc"), limit=_int(default=50), offset=_int("明细续查使用 next_offset，保持其余条件不变", default=0), q=_str("搜索 ASIN/标题")), _bi_query),
     OpsTool("bi_margin_diagnosis", "lingxing", "毛利率变化拆解",
             "回答「估算订单毛利率为什么降了（或涨了）」：用经营分析数据仓把本期与上一期（等长）的毛利率变化逐 ASIN 拆成"
             "「单品毛利率效应」和「结构效应」（两者相加正好等于总变化），列出拖累 / 拉动最多的 ASIN 和店铺，"
@@ -1072,6 +1072,23 @@ def _catalog(principal: dict[str, Any]) -> list[tuple[dict[str, Any], str]]:
     return out
 
 
+def _module_matches(row, module):
+    # 权限仍由 _catalog 按原始模块检查。模型可按界面板块或原模块发现已授权的只读工具。
+    if not module or module in (row["module"], row.get("board")):
+        return True
+    name = row["name"]
+    if name not in STORE_READS:
+        return False
+    board = _CARD_BOARD.get(name)
+    if board and module in (board, table.BOARDS[board][0]):
+        return True
+    if module in ("领星广告", "广告分析", "广告大盘"):
+        return name in ("bi_query", "lingxing_dashboard")
+    if module in ("库存利润", "库存", "补货"):
+        return name in ("store_inventory", "store_profit", "bi_query")
+    return module in ("数据仓", "本机数据仓") and name in ("bi_query", "bi_margin_diagnosis")
+
+
 def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | None = None,
                limit: int = 0, brief: bool = False) -> dict[str, Any]:
     """能力目录。
@@ -1084,11 +1101,11 @@ def list_tools(module: str = "", query: str = "", principal: dict[str, Any] | No
     q = (query or "").strip()
     hits: list[tuple[float, dict[str, Any]]] = []
     for row, hay in _catalog(principal):
-        if module and module not in (row["module"], row.get("board")):
+        if not _module_matches(row, module):
             continue
         label = f"{row.get('board', '')} {row['title']} {row['name']}"
         if row["name"] == "bi_query":
-            label += " 本机看板 领星 API warehouse 销售额 销量 广告效率 退款率 退货率 订单毛利 结算毛利 环比 ACOS TACOS ROAS CTR CPC CVR"
+            label += " 本机看板 领星 API warehouse 销售额 销量 对比 广告数据 广告效率 退款率 退货率 订单毛利 结算毛利 环比 ACOS TACOS ROAS CTR CPC CVR"
         sc = registry.score(q, label, hay)
         if q and sc <= 0:
             continue
@@ -1255,6 +1272,15 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
                 previous = result.get("prev")
                 if previous:
                     header["prev"] = {k: _jsonable(previous[k]) for k in ("start", "end", "totals")}
+                if result.get("movers"):
+                    # 保留程序按完整集合计算的两侧贡献榜。每侧最多五项，完整明细仍可续读。
+                    fields = ("sid", "asin", "amount", "amount_prev", "amount_delta", "volume", "volume_prev",
+                              "predict_gross_profit", "predict_gross_profit_prev", "previous_only")
+                    header["movers"] = {
+                        side: [{k: r[k] for k in fields if k in r} for r in result["movers"][side][:5]]
+                        for side in ("up", "down")
+                    }
+                    header["detail_note"] = "两期合计和涨跌榜来自完整查询。各榜最多五项，不能用榜单代替全部商品。"
                 shaped = {}
             else:
                 header["quality"] = "partial" if header.get("quality") == "complete" else header.get("quality", "partial")
