@@ -751,11 +751,12 @@ def test_external_nonpersistent_and_tool_free_turns(monkeypatch, tmp_path):
             return Options(("low",), "test", {"test": ("low",)})
 
         async def run_task(self, req):
-            assert req.model == "test"
+            assert req.model == "test" and not req.persist
             return TaskResult("工具轮")
 
         async def generate(self, req):
-            assert not req.retrieval and req.reasoning_effort == "low"
+            assert not req.retrieval and not req.persist
+            assert req.reasoning_effort == ("low" if req.model else "")
             yield "纯文本"
 
     _route_env(monkeypatch, tmp_path, Backend())
@@ -765,6 +766,8 @@ def test_external_nonpersistent_and_tool_free_turns(monkeypatch, tmp_path):
                            use_tools=use_tools, persist=False, inject_retrieval=False)
         reply = router.chat(body, None, ALICE["email"])
         assert reply["text"] == ("工具轮" if use_tools else "纯文本")
+    body = ac.ChatBody(message="建议", use_tools=False, persist=False, inject_retrieval=False)
+    assert router.chat(body, None, ALICE["email"]) == {"ok": True, "text": "纯文本"}
     assert not store.listing(ALICE["email"], False)
 
 
@@ -825,3 +828,22 @@ def test_large_poll_receipts_match_on_both_claude_paths():
     [end] = chat_events(event)
     assert stream.events[0]["content"] == end["content"] and "detail" not in end["content"]
     assert [d["status"] for _, d in frames.feed(end)] == ["ok", "ok"]
+
+def test_replay_marks_omissions_and_carries_limited_query_scope():
+    sid = "ext-test-replay"
+    store.ensure_session(sid, "test", ".", "alice")
+    old = store.begin_turn(sid, "oldest")
+    store.finish_turn(sid, old, "old", [])
+    n = store.begin_turn(sid, "比较" + "甲" * 4200 + "仅美国站")
+    query = {"id": "abc", "server": "ivyea-ops-task", "name": "bi_query", "status": "ok",
+             "args": {"start": "2026-12-01", "source": "web", "sids": "1,2", "token": "private",
+                      "q": "exclude"}}
+    steps = [query, {**query, "server": "other", "args": {"source": "foreign"}},
+             {**query, "status": "error", "args": {"source": "failed"}}]
+    answer = "结论" + "乙" * 6000 + "缺少退款凭证"
+    store.finish_turn(sid, n, answer, steps)
+    replay = F.history_prompt(store.history(sid, 1, include_sources=True), "改为英国站")
+    assert all(x in replay for x in ("较早轮次已省略", "比较", "仅美国站", "中间省略", "缺少退款凭证",
+                                     "bi_query", "2026-12-01", "web", "1,2", "改为英国站"))
+    assert all(x not in replay for x in ("oldest", "private", "exclude", "foreign", "failed", answer))
+    assert store.detail(sid)["messages"][-1]["content"] == answer

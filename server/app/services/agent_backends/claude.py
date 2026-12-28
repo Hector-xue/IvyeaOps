@@ -490,6 +490,8 @@ class ClaudeBackend:
             argv.append("--include-partial-messages")     # 有人看进度才要逐字增量
         if req.write:
             argv += ["--permission-mode", "bypassPermissions"]
+            if not req.persist:
+                argv.append("--no-session-persistence")
         else:
             # 只开 ops 共享层这一组工具：取数、查知识库、读技能，碰不到本机文件和命令
             argv += ["--tools", "", "--permission-mode", "dontAsk", "--no-session-persistence"]

@@ -105,6 +105,8 @@ class TextRequest:
     timeout: float = 300.0
     model: str = ""
     reasoning_effort: str = ""
+    #: 显式一次性请求不要由外部 CLI 在本机另建会话。
+    persist: bool = True
 
 
 @dataclass
@@ -156,6 +158,8 @@ class TaskRequest:
     goal_mode: bool = False
     model: str = ""
     reasoning_effort: str = ""
+    #: 显式一次性请求不要由外部 CLI 在本机另建会话。
+    persist: bool = True
 
 
 @dataclass

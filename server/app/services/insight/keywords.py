@@ -9,7 +9,7 @@
   2.5 逐词核对产品（keyword_fit）：程序按核实过的「没有」挡属性冲突，AI 分批判每个词该投 / 该否 / 观察；
      冲突的、别的产品的进否定词（能否定词组就否定词组，会误伤要投的词时改否定精准）；
   3. 程序打分分组：精准核心 / 词组 / 广泛长尾 / 品牌防守 / 竞品品牌词（慎投）/ 竞品 ASIN 定投，
-     共最多 150 个关键词，外加否定词（真实数据的高点击 0 单 + 意图不符 + 和产品无关）；
+     共最多 150 个关键词，外加属性或意图冲突的否定词。店铺级高点击零单只列为复核候选；
   4. 出价：有售价和目标 ACoS 时按「售价 × 转化率 × 目标 ACoS」压线（与打法推荐同一套规则），
      否则用推荐出价；广泛组按推荐出价 × 0.8 起步；
   5. 广告批量表：活动 / 广告组 / 匹配方式 / 词 / 出价，导出 Excel 后可直接整理上传。
@@ -61,10 +61,18 @@ def _validate(p: Dict[str, Any]) -> Dict[str, Any]:
     if len(comps) > AUTO_COMPETITORS:
         raise ValueError(f"竞品最多填 {AUTO_COMPETITORS} 个")
     sid = p.get("sid")
-    try:
-        sid = int(sid) if sid not in (None, "", 0, "0") else None
-    except (TypeError, ValueError):
-        raise ValueError("店铺编号不对") from None
+    if type(sid) not in (str, int, type(None)):
+        raise ValueError("店铺编号不对")
+    if sid in (None, "", 0, "0"):
+        sid = None
+    else:
+        if not re.fullmatch(r"[1-9][0-9]{0,17}", str(sid).strip()):
+            raise ValueError("店铺编号不对")
+        # 表单的店铺来源 /api/lingxing/read/sellers 仅向管理员开放。
+        from app.core.security import is_admin
+        if not is_admin():
+            raise ValueError("仅管理员可引用领星 API 店铺搜索词")
+        sid = int(sid)
     from app.services import cross_source
     source = str(p.get("source") or keyword_sources.DEFAULT).strip()
     # 「全部已接的」：默认那家出报告，其余已接的按统一口径核对核心指标（ADR-0072）
@@ -212,15 +220,17 @@ async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS, *, site: str = ""
     from app.services.bi import ownership
     from app.services.report_currency import ad_fact, verify_ad_page
 
+    if type(days) is not int or days < 1:
+        raise ValueError("请核对搜索词报表天数")
     dataset = "sp_search_term_report"
     today = datetime.now(timezone.utc).date()
     dates = [(today - timedelta(days=d)).isoformat() for d in range(2, 2 + days)]
-    window = f"{dates[-1]} 至 {dates[0]}（UTC）"
+    window = f"{dates[-1]} 至 {dates[0]}（按 UTC 选取报表日期）"
     agg: Dict[str, Dict[str, Any]] = {}
     count, currency, day = 0, "", ""
 
     def unavailable(reason):
-        error = f"{day or window} {reason}"
+        error = window + (f" 中 {day} " if day else " ") + reason
         return {"terms": {}, "days": 0, "error": error, "scope": "store",
                 "notice": f"领星 SP 搜索词未使用。{error}。请核对整个窗口后再评估。"}
 
@@ -285,7 +295,7 @@ async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS, *, site: str = ""
                   if b["orders"] >= HARVEST_MIN_ORDERS or (b["orders"] == 0 and b["clicks"] >= NEG_MIN_CLICKS)]
     candidates.sort(key=lambda r: (-r["cost"], r["query"]))
     notice = (f"领星 SP 搜索词按店铺汇总，{window} 共 {days} 天、{count} 行。"
-              f"有 {len(candidates)} 个待复核词，按花费最多展示 20 个。"
+              f"有 {len(candidates)} 个待复核词（点击至少 {NEG_MIN_CLICKS} 次且零单，或至少 {HARVEST_MIN_ORDERS} 单），按花费最多展示 20 个。"
               "未核实本品归属，广告归因仍可能回补。店铺数据仅供复核，不用于本品成交认定或否词。")
     return {"terms": agg, "scope": "store", "days": days, "rows": count, "currency": currency,
             "review": candidates[:20], "error": "", "notice": notice}
@@ -418,10 +428,10 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
         for q, b in st["terms"].items():
             if b["orders"] >= HARVEST_MIN_ORDERS:
                 pool.add(q, HARVEST, orders=b["orders"])
-    n_src = 1 + len([r for r in extra_results if r["rows"]]) + (1 if st["days"] else 0)
+    n_src = 1 + len([r for r in extra_results if r["rows"]]) + (1 if p.get("local_item") and st["terms"] else 0)
     ctx.step("collect", "partial" if st.get("error") else "ok",
              f"{len(pool.rows)} 个候选词，来自 {n_src} 个数据源；竞品 {len(rivals)} 个"
-             + (f"。{st['notice']}" if st.get("error") else ""))
+             + (f"。{st['notice']}" if st.get("notice") else ""))
 
     # 0 收尾：等画像
     prof: Dict[str, Any] = {"profile": None, "problems": [], "provider": None, "error": None, "ai": False}

@@ -170,10 +170,13 @@ def manifest() -> dict[str, Any]:
 def chat(body: ChatBody, request: Request,
          user: str = Depends(require_user)) -> dict[str, Any]:
     if _bridge.handles(body.session_id):
-        # 一次性的纯文本小活（跟进建议这类）仍走原有轻量入口。
+        # 一次性的纯文本小活仍返回原有字段，也要把不落盘要求交给适配器。
         if not (body.use_tools or body.persist or body.session_id or body.model
                 or body.reasoning_effort or body.attachments):
-            return _svc.one_shot_text(body)
+            result = _svc.external_chat(body, user)
+            if not result.get("ok"):
+                raise HTTPException(status_code=502, detail=result.get("detail") or "没有收到回复")
+            return {"ok": True, "text": result["text"]}
         return _svc.external_chat(body, user)
     payload, _ = _resolve_workspace(body, user)
     return _call(svc.chat, _with_ops_bridge(payload, request))

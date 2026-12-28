@@ -138,7 +138,8 @@ def render(p: Dict[str, Any], kw: str, site: str, cur: str, pos: Dict[str, Any],
         ]),
         D.note(f"产品没有 {'、'.join(lacks[:5])}：含这些功能的 {n_conflict} 个词已挡掉并进了否定词。", "brand") if lacks and n_conflict else None,
         D.note("这份策略没有按产品属性逐词核对过（见「产品画像」），上线前请人工过一遍关键词。", "bad") if not checked else None,
-        D.note(st["notice"], "warn") if st.get("notice") else None,
+        D.stats([D.stat("领星店铺搜索词", "未使用" if st.get("error") else "仅供复核", st["notice"], "warn")],
+                cols=1) if st.get("notice") else None,
         D.note(f"打法：{strategy}", "brand"),
         D.note(f"按售价 {C.amt(price, cur)}、目标 ACoS {p.get('target_acos'):g}% 算，{over} 个词的推荐出价超过可承受线 1.5 倍。"
                f"表里和批量表里这些词都按可承受线出价，位置会靠后"

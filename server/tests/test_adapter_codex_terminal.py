@@ -133,3 +133,48 @@ def test_codex_bridge_model_effort_skill_and_mcp_receipt(tmp_path, monkeypatch, 
     assert (step["server"], step["tool"], step["args"], step["status"]) == (
         "ivyea-ops", "bi_query", {"days": 7}, expected)
     assert ("核对回执" in store.history(prep.session_id)[-1]["content"]) == (expected != "ok")
+
+
+@pytest.mark.parametrize("supported", [False, True])
+def test_ephemeral_probe_before_sending_task_or_text(tmp_path, monkeypatch, supported):
+    from types import SimpleNamespace
+    from app.services.agent_backends.protocol import TextRequest
+
+    binary = tmp_path / "fixture"
+    binary.touch()
+    calls, probes = [], []
+    monkeypatch.setattr(locate, "find", lambda _: str(binary))
+    monkeypatch.setattr(codex, "_model", lambda: "")
+    monkeypatch.setattr(ops_port, "_port", None)
+    monkeypatch.setattr(codex, "_config_file", lambda: tmp_path / "no-config")
+
+    def probe(agent, label, path, args, **kw):
+        probes.append(args)
+        return SimpleNamespace(returncode=0, stdout="  --ephemeral  " if supported else "--ephemeral-other")
+
+    async def frames(run):
+        calls.append(run.argv)
+        yield json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "done"}})
+        yield '{"type":"turn.completed"}'
+        run.returncode = 0
+
+    monkeypatch.setattr(codex, "run_sync", probe)
+    monkeypatch.setattr(codex.CliRun, "lines", frames)
+    backend = codex.CodexBackend()
+
+    async def run():
+        await backend.run_task(TaskRequest("normal"))
+        assert probes == [] and "--ephemeral" not in calls[0]
+        for text in (True, False):
+            try:
+                if text:
+                    req = TextRequest("one-shot", retrieval=False, persist=False)
+                    assert [t async for t in backend.generate(req)] == ["done"]
+                else:
+                    assert (await backend.run_task(TaskRequest("one-shot", persist=False))).text == "done"
+            except AgentError as exc:
+                assert not supported and "未发送" in str(exc)
+            else:
+                assert supported and "--ephemeral" in calls[-1]
+    asyncio.run(run())
+    assert len(calls) == (3 if supported else 1) and probes == [["exec", "--help"]]

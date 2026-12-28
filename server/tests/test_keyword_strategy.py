@@ -393,7 +393,12 @@ def test_sp_store_evidence_is_review_only_in_strategy_and_export(sp_report, monk
 
     sp_report(reply)
     monkeypatch.setattr(K, "extra_sources", lambda *a: [])
-    job = _run({"mode": "keyword", "query": "yoga mat", "site": "US", "sid": 4})
+    from app.core.security import current_user
+    actor = current_user.set({"role": "admin"})
+    try:
+        job = _run({"mode": "keyword", "query": "yoga mat", "site": "US", "sid": "4"})
+    finally:
+        current_user.reset(actor)
     assert job["status"] == "done", job.get("error")
     res = job["result"]
     assert res["facts"]["领星真实数据天数"] == (7 if complete else 0)
@@ -408,3 +413,29 @@ def test_sp_store_evidence_is_review_only_in_strategy_and_export(sp_report, monk
         assert "USD" in str(sections["store_terms"])
     else:
         assert "store_terms" not in sections and "未使用" in res["facts"]["领星搜索词核对"]
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.services.insight.doc import to_xlsx
+    book = load_workbook(BytesIO(to_xlsx(res["doc"])), read_only=True)
+    try:
+        assert res["facts"]["领星搜索词核对"] in str(list(book["概览"].values))
+        assert ("店铺搜索词复核" in book.sheetnames) == complete
+        if complete:
+            assert ("sample store query", 147, 0, 0.7, 0, "USD") in list(book["店铺搜索词复核"].values)
+            assert "sample store query" not in str(list(book["广告批量表"].values))
+    finally:
+        book.close()
+
+
+def test_sp_report_only_accepts_admin_and_integer_store():
+    from app.core.security import current_user
+    actor = current_user.set({"role": "user", "permissions": ["playbook"]})
+    try:
+        with pytest.raises(ValueError, match="管理员"):
+            K._validate({"query": "yoga mat", "sid": 4})
+        assert K._validate({"query": "yoga mat"})["sid"] is None
+        for invalid in (True, 4.5, "-4"):
+            with pytest.raises(ValueError, match="店铺编号"):
+                K._validate({"query": "yoga mat", "sid": invalid})
+    finally:
+        current_user.reset(actor)

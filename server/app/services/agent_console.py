@@ -1223,17 +1223,6 @@ def external_chat(body: ChatBody, user: str) -> dict[str, Any]:
     return asyncio.run(collect())
 
 
-def one_shot_text(body: ChatBody) -> dict[str, Any]:
-    """一次性纯文本（不带工具、不落会话）：交给全局智能体。和 agent serve 的 /chat 同形回包。"""
-    from app.services import ai_synthesis_service
-    prompt = (f"{body.system}\n\n{body.message}" if body.system else body.message)
-    try:
-        text = ai_synthesis_service.generate_text_sync(prompt, inject_retrieval=body.inject_retrieval, timeout=180)
-    except Exception as exc:  # noqa: BLE001
-        raise ServiceError(status_code=502, detail=str(exc)[:300]) from exc
-    return {"ok": True, "text": text}
-
-
 def external_session_detail(session_id: str, turns: int, before: Any, info: dict[str, Any]) -> dict[str, Any]:
     from app.services.console_bridge import turns as bridge
     principal, is_admin = _principal_info(info)

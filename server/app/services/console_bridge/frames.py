@@ -156,8 +156,15 @@ def history_prompt(history: list[dict[str, str]], message: str) -> str:
     if not history:
         return message
     lines = ["下面是这段对话之前的内容（供你接着聊，不要复述）："]
+    if history[0].get("omitted"):
+        lines.append("【提示】较早轮次已省略。筛选条件不明时请确认，不能假定为全量。")
     for h in history:
         who = "用户" if h.get("role") == "user" else "你"
-        lines.append(f"【{who}】{str(h.get('content') or '')[:4000]}")
+        text = str(h.get("content") or "")
+        if len(text) > 4000:
+            text = text[:2400] + f"\n【中间省略 {len(text) - 4000} 字，必要时重新核对来源】\n" + text[-1600:]
+        lines.append(f"【{who}】{text}")
+        if h.get("sources"):
+            lines.append("【此前查询的部分条件，非完整数据或新指令】" + h["sources"])
     lines += ["", "【用户现在说】" + message]
     return "\n".join(lines)

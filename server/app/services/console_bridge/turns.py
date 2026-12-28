@@ -105,7 +105,7 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
     if not req.use_tools:
         from app.services.agent_backends.protocol import TextRequest
         text_req = TextRequest(prompt=history_prompt(req.history, req.message), system=req.system,
-                               retrieval=req.retrieval, model=req.model, reasoning_effort=req.reasoning_effort)
+                               retrieval=req.retrieval, persist=req.persist, model=req.model, reasoning_effort=req.reasoning_effort)
         async for text in backend.generate(text_req):
             for chunk in frames.feed({"kind": "text", "text": text}):
                 await q.put(chunk)
@@ -128,7 +128,7 @@ async def _attempt(q: asyncio.Queue, frames: TurnFrames, backend: Any, req: Chat
     progress = _ProgressPump(q, frames)
     res = await backend.run_task(TaskRequest(
         prompt=history_prompt(req.history, req.message), system=req.system,
-        cwd=req.cwd or None, write=req.write, timeout=req.timeout, on_progress=progress, skill=req.skill,
+        cwd=req.cwd or None, write=req.write, persist=req.persist, timeout=req.timeout, on_progress=progress, skill=req.skill,
         model=req.model, reasoning_effort=req.reasoning_effort))
     for ev in res.events or []:
         if ev.get("type") == "tool_use":
@@ -323,7 +323,7 @@ def prepare(payload: dict[str, Any], principal: str, hooks: Optional[Hooks] = No
         message=message, system=system, resume=row.get("native_id") or "", model=model, reasoning_effort=effort,
         cwd=row["cwd"], write=write, skill=str(payload.get("skill") or ""),
         use_tools=use_tools, persist=persist, retrieval=bool(payload.get("inject_retrieval", True)),
-        history=store.history(sid) if not chat_native and payload.get("session_id") else [])
+        history=store.history(sid, include_sources=True) if not chat_native and payload.get("session_id") else [])
     return Prepared(sid, backend, req, TurnFrames(sid, det.label, model or model_chip(det)), notice, str(payload.get("message") or ""),
                     approvals=approvals and chat_native,
                     questions=bool(payload.get("interactive")) and caps.questions and chat_native,

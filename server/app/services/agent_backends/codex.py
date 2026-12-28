@@ -11,11 +11,13 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import re
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
@@ -124,6 +126,25 @@ def _tool_config(server: Optional[SharedServer], cwd: str, *, readonly: bool) ->
         for feature in ("shell_tool", "unified_exec", "apps", "plugins", "multi_agent", "multi_agent_v2"):
             args.extend(["-c", f"features.{feature}=false"])
     return args, name
+
+
+@lru_cache(maxsize=8)
+def _can_run_ephemeral(binary: str, stamp: int) -> bool:
+    # 不猜版本号。按可执行文件更新时刻缓存，老版 CLI 的普通任务无需此参数。
+    proc = run_sync("codex", "Codex", binary, ["exec", "--help"], timeout=5)
+    return proc.returncode == 0 and bool(re.search(r"(?<![\w-])--ephemeral(?![\w-])", proc.stdout or ""))
+
+
+async def _session_args(binary: str, persist: bool) -> list[str]:
+    if persist:
+        return []
+    try:
+        supported = await asyncio.to_thread(_can_run_ephemeral, binary, os.stat(binary).st_mtime_ns)
+    except OSError:
+        supported = False
+    if not supported:
+        raise AgentError("codex", "当前 Codex 无法确认支持一次性会话。请升级 CLI 后重试，本次未发送内容。")
+    return ["--ephemeral"]
 
 
 def _mcp_receipt(item: dict) -> tuple[bool, str]:
@@ -360,12 +381,13 @@ class CodexBackend:
     async def generate(self, req: TextRequest) -> AsyncIterator[str]:
         from .context import with_knowledge
         binary = self._binary()
+        session_args = await _session_args(binary, req.persist)
         prompt = _with_system(req.system or "你是文本生成引擎，直接输出成品，不要运行命令、不要改文件。",
                               await with_knowledge(req))
         with tempfile.TemporaryDirectory(prefix="ivyea-codex-") as cwd:
             # 纯生成不需要用户配的那些 MCP：清空，省掉每次起进程时挨个去连
-            argv = self._argv(binary, sandbox="read-only", extra=_tool_config(None, cwd, readonly=True)[0],
-                              cwd=cwd, req=req)
+            args, _ = _tool_config(None, cwd, readonly=True)
+            argv = self._argv(binary, sandbox="read-only", extra=args + session_args, cwd=cwd, req=req)
             run = CliRun(self.id, self.label, argv, env=build_env(binary, allow=_ALLOW_ENV), cwd=cwd,
                          stdin_data=prompt.encode("utf-8"), timeout=req.timeout)
             ev = _Events()
@@ -397,13 +419,14 @@ class CodexBackend:
 
     async def run_task(self, req: TaskRequest) -> TaskResult:
         binary = self._binary()
+        session_args = await _session_args(binary, req.persist)
         server = ops_port.shared_server(self.id, self.label)
         own = None if req.cwd else tempfile.TemporaryDirectory(prefix="ivyea-codex-task-")
         cwd = req.cwd or own.name  # type: ignore[union-attr]
         try:
             extra, name = _tool_config(server, cwd, readonly=not req.write)
             argv = self._argv(binary, sandbox="workspace-write" if req.write else "read-only",
-                              extra=extra, cwd=cwd, req=req)
+                              extra=extra + session_args, cwd=cwd, req=req)
             guide = ops_port.guide(req.system, skill=req.skill) if server else req.system
             if server and name != server.name:
                 guide += f"\n本轮 {server.name} 共享工具在 {name} 服务下。"

@@ -2,7 +2,7 @@ name: Phase 8C focused verification
 on:
   push:
     branches: [qa/phase8c-20261228]
-    paths: ['server/**', 'client/**', 'scripts/stage_upgrade.py', 'docs/qa-audit/checks/cold_upgrade.py', 'docs/qa-audit/checks/paired_ui.py']
+    paths: ['server/**', 'client/**', 'scripts/stage_upgrade.py', 'docs/qa-audit/checks/cold_upgrade.py', 'docs/qa-audit/checks/paired_ui.py', 'docs/qa-audit/checks/console_ui.py']
 permissions:
   contents: read
 env:
@@ -114,6 +114,9 @@ jobs:
       - name: Pairing control in the React application
         if: always()
         run: python docs/qa-audit/checks/paired_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/paired-ui"
+      - name: Workbench, console and history on desktop and mobile
+        if: always()
+        run: python docs/qa-audit/checks/console_ui.py --bundle "$RUNNER_TEMP/bundle" --output "$RUNNER_TEMP/console-ui"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -124,6 +127,7 @@ jobs:
             ${{ runner.temp }}/metrics/**/*.xml
             ${{ runner.temp }}/agent-ui/**/*.png
             ${{ runner.temp }}/paired-ui/**/*.png
+            ${{ runner.temp }}/console-ui/**/*.png
   cold:
     runs-on: ubuntu-latest
     timeout-minutes: 12
