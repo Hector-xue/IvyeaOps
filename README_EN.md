@@ -22,9 +22,9 @@ Give the agent a store, marketplace, date range and target. Ask for analysis onl
 
 [![Campaign breakdown for a packing cube](docs/demo/ops-campaigns.webp)](docs/demo/ops-campaigns.webp)
 
-Over seven days the two stores spent **17.6%** of attributed sales on ads. One automatic campaign for an 8 L packing cube drew 246 clicks and seven attributed orders. It spent $168 on $279.93 of ad sales. Its advertising cost of sales (ACOS) was **$168 ÷ $279.93 ≈ 60.0%**.
+Over seven days the two stores spent **17.6%** of attributed sales on ads. One automatic campaign for an 8 L packing cube drew 246 clicks and seven attributed orders. It spent USD 168 on USD 279.93 of ad sales. Its advertising cost of sales (ACOS) was **168 ÷ 279.93 ≈ 60.0%**.
 
-At a 28% target, the same sales would imply $78.38 in spend over seven days. The daily budget is a separate decision. Before cutting it from $30 to $25.50, check margin, conversion and promotions. You might keep the budget, adjust bids or propose negative keywords.
+At a 28% target, the same sales would imply $78.38 in spend over seven days. The daily budget is a separate decision. Before cutting it from USD 30 to USD 25.50, check margin, conversion and promotions. You might keep the budget, adjust bids or propose negative keywords.
 
 ![Daily budget change awaiting review](docs/demo/ops-ticket.webp)
 
@@ -65,11 +65,15 @@ curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
 grep '  IvyeaOps-v1\.14\.1\.zip$' SHA256SUMS.txt | sha256sum -c - &&
 unzip IvyeaOps-v1.14.1.zip &&
 cd IvyeaOps &&
-bash scripts/install.sh &&
+IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
 ```
 
-Open `http://127.0.0.1:8001` and follow the prompts to set an administrator password. Try the demo under **Local warehouse → Query** to inspect data sources and collection times. Configure a model endpoint, model name and key when needed. The [Windows helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) are for optional read-only queries across computers. You can authorize accounts directly in the workspace.
+Set the admin password in the terminal, or press Enter to generate one and save it securely. The example sets `IVYEA_GH_PROXY=none` to prevent the installer from adding a global Git URL rewrite. You can also set `IVYEA_CN=0` to disable automatic mirror selection.
+
+### Sign in and run a query
+
+Open `http://127.0.0.1:8001` and sign in as `admin` with the installation password. On first launch the Windows x64 bundle saves login details on the desktop and in `data/IvyeaOps 登录信息.txt`. Keep both copies private. Try the demo under **Local warehouse → Query** to inspect data sources and collection times. Configure a model endpoint, model name and key when needed. The [Windows helper](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip) and [warehouse guide](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf) are for optional read-only queries across computers. You can authorize accounts directly in the workspace.
 
 [Deployment guide](https://ivyea.com/deploy.html?lang=en) · [Windows setup](docs/windows-install.md) · [Server and HTTPS](docs/INSTALL.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Other releases](https://github.com/Hector-xue/IvyeaOps/releases)
 
@@ -79,7 +83,7 @@ The website has an English guide. Detailed repository manuals and the recorded i
 
 [![Connecting sources in the local warehouse](docs/demo/ops-warehouse.webp)](docs/DATA-GATEWAY.md)
 
-**Check local records first.** Verify the marketplace, account, collection time and date range. Reused records keep the original timestamp. On-demand queries and scheduled refreshes are separate. Business analytics may queue a fetch for missing or stale data. You can also import campaign and promotion details as CSV or XLSX in their respective views.
+**Check local records first.** Website sign-in and browser-based queries require an administrator and permission from the site for automated access. Verify the marketplace, account, collection time and date range. Reused records keep the original timestamp. On-demand queries and scheduled refreshes are separate. Business analytics may queue a fetch for missing or stale data. You can also import campaign and promotion details as CSV or XLSX in their respective views.
 
 - **Lingxing ERP** supports OpenAPI application credentials or a separately authorized browser session for reading and exporting reports. Site verification, subscription limits and page changes can interrupt collection. Each source has separate records and sync settings.
 - **SellerSprite** supports an API key or an authorized website account for competitor and traffic research, depending on the tool. **Helium 10** has separate OAuth and web membership flows. Available queries depend on the account.

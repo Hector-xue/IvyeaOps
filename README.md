@@ -1,6 +1,6 @@
 [![IvyeaOps](docs/brand/cover.webp)](https://ivyea.com/ops/)
 
-**简体中文** · [English](README_EN.md)　　[下载安装](https://ivyea.com/deploy.html) · [看 28 秒实录](https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4) · [使用手册](docs/USAGE.md)
+**简体中文** · [English](README_EN.md)　　[下载安装](https://ivyea.com/deploy.html) · [28 秒实录](https://ivyea.com/ivyea-v31/ops/a3c0ad0445146baeb79b/media/ops-demo.mp4) · [使用手册](docs/USAGE.md)
 
 # IvyeaOps · 亚马逊 AI 运营工作台
 
@@ -65,11 +65,15 @@ curl -fL "$base/SHA256SUMS.txt" -o SHA256SUMS.txt &&
 grep '  IvyeaOps-v1\.14\.1\.zip$' SHA256SUMS.txt | sha256sum -c - &&
 unzip IvyeaOps-v1.14.1.zip &&
 cd IvyeaOps &&
-bash scripts/install.sh &&
+IVYEA_GH_PROXY=none bash scripts/install.sh &&
 bash scripts/start.sh
 ```
 
-打开 `http://127.0.0.1:8001`，按提示设置管理员密码。先到 **本机数据仓 → 查数据 → 演示**，看来源和采集时间。再按需要配置模型地址、名称和密钥。跨电脑只读查询可选用 [Windows 助手](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip)和[数据仓指南](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf)。直接在工作台授权无需助手。
+安装时在终端设置管理员密码，或按回车生成并妥善保存。示例用 `IVYEA_GH_PROXY=none` 避免安装脚本设置全局 Git 地址重写。可另设 `IVYEA_CN=0` 关闭自动镜像选择。
+
+### 登录与第一次查询
+
+打开 `http://127.0.0.1:8001`，用 `admin` 和安装时的密码登录。Windows x64 首启会在桌面和 `data/IvyeaOps 登录信息.txt` 生成登录信息，请妥善保管。先到 **本机数据仓 → 查数据 → 演示**，看来源和采集时间。再按需要配置模型地址、名称和密钥。跨电脑只读查询可选用 [Windows 助手](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Windows-Local.zip)和[数据仓指南](https://github.com/Hector-xue/IvyeaOps/releases/download/v1.14.1/Ivyea-Warehouse-Guide.pdf)。直接在工作台授权无需助手。
 
 [部署指南](https://ivyea.com/deploy.html) · [Windows 安装](docs/windows-install.md) · [服务器与 HTTPS](docs/INSTALL.md) · [排障](docs/TROUBLESHOOTING.md) · [其他版本](https://github.com/Hector-xue/IvyeaOps/releases)
 
@@ -77,7 +81,7 @@ bash scripts/start.sh
 
 [![本机数据仓里的授权入口](docs/demo/ops-warehouse.webp)](docs/DATA-GATEWAY.md)
 
-**先看本机。** 查有效记录时要看站点、账号、原采集时间和覆盖日期。缓存命中会复用旧时间。按需查询和启用每日刷新是两件事。经营分析在缺数或过期时可能排队取数。广告和促销活动明细也可从对应页面导入 CSV 或 XLSX。
+**先看本机。** 网页账号登录与查询限工作台管理员，请先确认网站允许自动访问。 查有效记录时要看站点、账号、原采集时间和覆盖日期。缓存命中会复用旧时间。按需查询和启用每日刷新是两件事。经营分析在缺数或过期时可能排队取数。广告和促销活动明细也可从对应页面导入 CSV 或 XLSX。
 
 - **领星 ERP** 可选 OpenAPI 应用凭证，或单独授权网页登录，由浏览器读取、导出报表。网页验证、会员权限和页面变化会影响采集。两种来源的记录与同步设置各自维护。
 - **卖家精灵** 支持 API Key 或授权网页账号，按具体工具查询竞品和流量词。**Helium 10** 的官方 OAuth 授权与网页会员登录分开，支持的查询取决于账号。
