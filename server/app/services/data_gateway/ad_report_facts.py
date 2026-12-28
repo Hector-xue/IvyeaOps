@@ -20,7 +20,13 @@ FACTS = r"""
  const req=dt?.oAjaxData, json=dt?.json??dt?.jqXHR?.responseJSON;
  const selector=document.querySelector('select#ReportCurrency[name="currency"]');
  const code=""" + _OPTION + r""";
+ const details=Array.isArray(json?.data)?json.data.slice(1):[];
+ const matchesProfile=item=>/^\d{1,24}$/.test(item?.profile_id)
+   && String(item.profile_id)===String(req?.profile_id);
  const facts=dt?{
+   same_draw:/^[1-9]\d*$/.test(req?.draw) && String(req.draw)===String(json?.draw),
+   detail_profiles_match:details.length>0&&details.every(matchesProfile),
+   detail_profile_conflict:details.some(item=>item?.profile_id!=null&&!matchesProfile(item)),
    date:typeof req?.report_date==='string'?req.report_date.slice(0,40):null,
    success:[true,1,"1"].includes(json?.successful),
    count:Number(json?.recordsFiltered),
@@ -63,6 +69,35 @@ def currency_for(row):
         raise store_grid.unavailable("广告金额或币种声明有冲突", "campaign") from None
 
 
+def _detail_currency(data, facts):
+    """明细使用本页的证据。显示金额的换算不证明竞价或建议竞价也已换算。"""
+    if facts.get("detail_profile_conflict"):
+        raise store_grid.unavailable("广告明细响应与所选店铺不符", "campaign")
+    summary = data.get("summary") or {}
+    selected = facts.get("currency")
+    replies = facts.get("reply_codes", [])
+    declarations = {currency_for(r) for r in [summary, *data["rows"]]} - {""}
+    declarations.update(code for code in replies if code != "?")
+    if selected:
+        declarations.add(selected)
+    if len(declarations) > 1:
+        raise store_grid.unavailable("广告明细行、汇总或响应币种不一致", "campaign")
+    if not selected:
+        return
+    for row in data["rows"]:
+        for name in ("bid", "suggested"):
+            if name in row:
+                row["_original_" + name] = row.pop(name)
+    if not (selected in SUPPORTED and facts.get("same_draw") and facts.get("detail_profiles_match")
+            and facts.get("reply_count") == len(data["rows"]) + 1 and replies == [selected]):
+        return
+    currency_for({**summary, "币种": selected})
+    for row in data["rows"]:
+        row["币种"] = selected
+        row["_currency_source"] = "ad_detail_display"
+        currency_for(row)
+
+
 def apply(data, dates, *, profile=None, selected=None):
     facts = data.get("facts")
     if not facts:
@@ -75,6 +110,8 @@ def apply(data, dates, *, profile=None, selected=None):
         raise store_grid.unavailable("广告请求和页面的起止日期不一致", "campaign")
     if profile and profile != facts["profile"]:
         raise store_grid.unavailable("广告请求与选中的店铺不一致", "campaign")
+    if profile and not selected:
+        _detail_currency(data, facts)
     if selected and facts["currency"] != selected:
         raise store_grid.unavailable("广告查询与选中币种不一致", "campaign")
     if selected:

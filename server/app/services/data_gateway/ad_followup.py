@@ -4,29 +4,34 @@ import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
+from app.services.bi import business_time
 from app.services.warehouse import store
 from . import shop_reports
 
 
 def key(row):
-    return tuple(row.get(k) for k in ("shop", "site", "campaign_id", "group_id", "id", "word", "currency"))
+    return tuple(row.get(k) for k in ("shop", "site", "profile_id", "campaign_id", "group_id", "id", "word", "currency"))
 
 
 def series(rev, scope, since):
     start = max(1, (datetime.now(timezone.utc).date() - since).days + 2)
     daily = {}
-    for payload, _ in store.observations(shop_reports._key(rev, scope)[0], start):
+    for payload, stamp in store.observations(shop_reports._key(rev, scope)[0], start):
         if payload.get("revision") != 2:
             continue
         data = payload["data"]
         dates = data.get("period")
-        if not dates or dates[0] != dates[1]:
+        if not dates or len(dates) != 2 or dates[0] != dates[1]:
             continue
+        day = date.fromisoformat(dates[0])
         rows = {}
         for r in data["rows"]:
+            # 以业务站点日历核对完整自然日。观察时间不证明供应商已结清广告归因。
+            if day >= datetime.fromtimestamp(stamp, business_time.zone(r)).date():
+                continue
             k = key(r)
             rows[k] = None if k in rows else r
-        daily[date.fromisoformat(dates[0])] = rows
+        daily[day] = rows
     return daily
 
 
@@ -55,7 +60,8 @@ def attach(rev, tasks):
         if task["status"] != "done" or task["report"] == "settlement":
             continue
         scope = task["report"].split("_")[0] + "_1d"
-        day = datetime.fromtimestamp(task["updated"], timezone.utc).date()
+        zone = business_time.zone(task["candidate"]["row"])
+        day = datetime.fromtimestamp(task["updated"], zone).date()
         task["daily"] = scope
         pending[scope].append((day, task))
     for scope, items in pending.items():

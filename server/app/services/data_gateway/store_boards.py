@@ -204,13 +204,13 @@ def _ads(snap, sid):
                     serving_status=row.get("serving", ""),
                     ad_type=row.get("ad_type"),
                     portfolio=row.get("portfolio"),
-                    direct_sales=row.get("direct_sales"),
+                    direct_sales=row.get("direct_sales") if meta["currency"] else None,
                     direct_orders=row.get("direct_orders"),
                     ad_units=row.get("ad_units"),
-                    cpa=row.get("cpa"),
-                    avg_order=row.get("avg_order"),
+                    cpa=row.get("cpa") if meta["currency"] else None,
+                    avg_order=row.get("avg_order") if meta["currency"] else None,
                     out_hours=row.get("out_hours"),
-                    daily_budget=row.get("budget"),
+                    daily_budget=row.get("budget") if meta["currency"] else None,
                     targeting_type=row.get("targeting", ""),
                     target_acos=None,
                     breakeven_acos=None,
@@ -227,7 +227,7 @@ def _ads(snap, sid):
     groups = _groups(all_rows, "currency")
     mixed = len(groups) > 1
     totals = _metrics(all_rows)
-    quality = shop_reports.amount_quality("campaign", all_rows)
+    quality = shop_reports.amount_quality(snap["kind"] if web else "campaign", all_rows)
     provisional = _provisional(snap)
     state = ("missing" if not snap["fetched"] or not all_rows else "stale" if snap.get("stale") else
              "partial" if quality or snap.get("skipped") else "provisional" if provisional else "complete")

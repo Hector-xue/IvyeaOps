@@ -31,7 +31,7 @@ def sku_key(row):
 
 
 def group_key(row):
-    return *store_key(row), row.get("campaign_id"), row.get("group_id")
+    return *store_key(row), row.get("profile_id"), row.get("campaign_id"), row.get("group_id")
 
 
 def unique(rows, key):
@@ -91,10 +91,10 @@ class Catalog:
         return result
 
     def enrich(self, row):
-        if not row.get("group_id") or row.get("ad_type") != "SP":
+        if not row.get("profile_id") or not row.get("group_id") or row.get("ad_type") != "SP":
             return row
-        related = list(self.groups[group_key(row)].values())
-        if not related or any(row.get("profile_id") not in (None, x["profile_id"]) for x in related):
+        related = list(self.groups.get(group_key(row), {}).values())
+        if not related:
             return row
         refs = sorted({(x["asin"], x["msku"]) for x in related})
         data = {
@@ -150,7 +150,7 @@ def profile(rev, shop, site, asin, msku, days):
     if not item or item["shop"] != shop:
         raise ServiceError(409, "当前商品档案无法唯一匹配，请刷新领星商品列表")
     ads = [r for r in mapped["rows"] if sku_key(r) == sku_key(item)]
-    groups = {group_key(r): r["profile_id"] for r in ads}
+    groups = {group_key(r) for r in ads if r.get("profile_id")}
     market = cat.extra(asin, site)
     notes = {}
     if not mapped["fetched"]:
@@ -191,7 +191,7 @@ def profile(rev, shop, site, asin, msku, days):
             [
                 cat.enrich(r)
                 for r in snap["rows"]
-                if group_key(r) in groups and r.get("profile_id", groups[group_key(r)]) == groups[group_key(r)]
+                if group_key(r) in groups
             ]
             if name not in notes
             else []

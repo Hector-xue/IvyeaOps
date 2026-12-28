@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 import re
 
 from . import ad_report_facts, ads_grid, site_browser, store_fields, store_grid
@@ -30,10 +31,13 @@ READ = r"""mode=>{
 """ + ad_report_facts.FACTS + r"""
  const total=info?Number(info[1].replace(/,/g,'')):null;
  const cols=Array.from(grid.tHead.rows[0].cells,h=>h.innerText.replace(/\s+/g,''));
+ const moneyCodes=['币种','货币','货币代码','币种代码','Currency','CurrencyCode','currency_code'];
  const rows=[];
  let summary;
  const search=product?'ASIN':(terms||query)?'用户搜索词':'投放';
  if(![search,'曝光量','点击','花费','广告销售额','广告订单'].every(k=>cols.includes(k)))return null;
+ if([search,...moneyCodes,'曝光量','点击','花费','广告销售额','广告订单','直接销售额','CPA']
+     .some(k=>cols.indexOf(k)!==cols.lastIndexOf(k)))return {invalidColumns:true};
  const empty=grid.tBodies[0].querySelector('.dataTables_empty');
  if(empty){
    // A zero counter can accompany a failed request. Require a single visible, known empty row.
@@ -47,9 +51,9 @@ READ = r"""mode=>{
    if(tr.cells.length!==cols.length)return null;
    const cell=k=>tr.cells[cols.indexOf(k)];
    const row={};
-   for(const name of ['币种','货币','币种代码','Currency','曝光量','点击','花费','广告销售额','直接销售额','广告订单','直接订单','广告销量','CPA','广告组合','服务状态','匹配方式','类型','投放']){
+   for(const name of [...moneyCodes,'曝光量','点击','花费','广告销售额','直接销售额','广告订单','直接订单','广告销量','CPA','广告组合','服务状态','匹配方式','类型','投放']){
       const value=cell(name)?.innerText.trim();
-      if(value && value.length<=240)row[name]=value;
+      if(value && value.length<=240)row[name==='CurrencyCode'?'Currency Code':name]=value;
    }
    if(!tr.dataset.id){
      if(summary)return null;
@@ -226,6 +230,12 @@ def normalize(raw, profile, terms):
     row = {"shop": shop, "site": site, "profile_id": pid}
     if code := ad_report_facts.currency_for(raw):
         row["currency"] = code
+        if raw.get("_currency_source") == "ad_detail_display":
+            row["currency_source"] = "ad_detail_display"
+    if (original := store_fields.numeric(raw.get("_original_bid", ""), "bid")) is not None:
+        row["original_bid"] = original
+    if suggested := store_fields.text_value(raw.get("_original_suggested", ""), "suggested"):
+        row["original_suggested"] = suggested
     for key, aliases in store_fields.REPORTS["campaign"].items():
         v = next((raw[a] for a in aliases if raw.get(a) not in (None, "")), None)
         if v is None:
@@ -283,6 +293,7 @@ def normalize(raw, profile, terms):
 
 def read_shop(page, terms, profile, path, dates, check):
     total = size = None
+    summary = None
     rows, seen = [], set()
     number = 1
     while True:
@@ -290,6 +301,8 @@ def read_shop(page, terms, profile, path, dates, check):
         for _ in range(20):
             guard(page, check, path)
             data = page.evaluate(READ, terms)
+            if data and data.get("invalidColumns"):
+                raise unavailable("广告明细列名重复，无法确认金额和计数归属")
             if data and data.get("invalidEmpty"):
                 raise unavailable("广告明细没有可核对的空结果，请检查账号权限和报表状态")
             if data and data["number"] == number:
@@ -309,6 +322,10 @@ def read_shop(page, terms, profile, path, dates, check):
         if selected(page) != profile[2] or dates != period(page):
             raise unavailable("广告明细的店铺或日期发生变化")
         ad_report_facts.apply(data, dates, profile=profile[0])
+        current = data.get("summary") or {}
+        if summary is not None and current != summary:
+            raise unavailable("广告明细翻页时汇总发生变化")
+        summary = current
         for raw in data["rows"]:
             row = normalize(raw, profile, terms)
             key = (
@@ -321,6 +338,12 @@ def read_shop(page, terms, profile, path, dates, check):
             seen.add(key)
             rows.append(row)
         if len(rows) == total:
+            codes = {r.get("currency") for r in rows}
+            if len(codes) == 1 and None not in codes:
+                code = next(iter(codes))
+                if ad_report_facts.currency_for(summary) not in ("", code):
+                    raise unavailable("广告明细与汇总币种不一致")
+                ad_report_facts.currency_for({**summary, "币种": code})
             for col, key in (
                 ("曝光量", "impressions"),
                 ("点击", "clicks"),
@@ -328,11 +351,16 @@ def read_shop(page, terms, profile, path, dates, check):
                 ("广告销售额", "ads_sales"),
                 ("广告订单", "ads_orders"),
             ):
-                if key in store_fields.MONEY and (len({r.get("currency") for r in rows}) != 1
-                                                 or not rows[0].get("currency")):
+                if not rows or (key in store_fields.MONEY and (len(codes) != 1 or None in codes)):
                     continue
-                expected = store_fields.numeric(data.get("summary", {}).get(col, ""), key)
-                if expected is not None and round(sum(r.get(key, 0) for r in rows), 2) != expected:
+                value = summary.get(col, "")
+                expected = store_fields.numeric(value, key)
+                if expected is None:
+                    if value not in ("", "-", "--", "—"):
+                        raise unavailable(f"广告明细的{col}汇总格式无法核对")
+                    continue
+                actual = sum(Decimal(str(r[key])) for r in rows if key in r)
+                if actual != Decimal(str(expected)):
                     raise unavailable(f"广告明细的{col}与店铺汇总不符")
             return rows, number
         wait_for_redraw(page, page.locator(".dataTables_paginate li.next:not(.disabled) a:visible").click)

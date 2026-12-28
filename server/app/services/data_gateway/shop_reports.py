@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 import json
 import time
 from app.core.errors import ServiceError
@@ -12,6 +13,7 @@ from .web_query import ReadUnavailable
 from .web_evidence import Settlement
 
 LX = routing.LX
+AD_WINDOWS = {**ads_grid.WINDOWS, **ad_detail_grid.WINDOWS}
 SYNC_KINDS = (*store_grid.PATHS, *ads_grid.WINDOWS, *ad_detail_grid.WINDOWS, promotion_grid.SCOPE)
 
 
@@ -34,14 +36,17 @@ def amount_quality(kind, rows):
     if kind not in ("settlement", "campaign", *ads_grid.WINDOWS, *ad_detail_grid.WINDOWS):
         return {}
     fields = ("sales", "profit", "ads_cost") if kind == "settlement" else ("ads_cost", "ads_sales")
-    missing = {k: sum(r.get(k) is None for r in rows) for k in ("currency", *fields)}
+    if kind in AD_WINDOWS:
+        fields += ("clicks", "ads_orders", "impressions")
+    missing = {k: sum(r.get(k) in (None, "") for r in rows) for k in ("currency", *fields)}
     missing = {k: v for k, v in missing.items() if v}
     if not missing:
         return {}
     labels = {"currency": "币种", "sales": "销售额", "profit": "毛利", "ads_cost": "广告费", "ads_sales": "广告销售额"}
+    labels.update(clicks="点击", ads_orders="广告订单", impressions="曝光量")
     reason = "、".join(f"{labels[k]}缺少 {v} 行" for k, v in missing.items())
     return {"quality": "partial", "missing_fields": missing,
-            "incomplete": sum(any(r.get(k) is None for k in missing) for r in rows),
+            "incomplete": sum(any(r.get(k) in (None, "") for k in missing) for r in rows),
             "note": reason + "。请核对三位币种代码和原表，暂停依赖缺项的汇总、建议与工单。"}
 
 
@@ -62,6 +67,9 @@ def _snapshot_data(item, kind):
         mask = {"currency", "acos", "roas", "tacos", "margin", "cpc"}
         rows = [{k: v for k, v in r.items() if k not in mask} for r in data["rows"]]
         data = {**data, "rows": rows, **amount_quality(kind, rows), "currency_source": "legacy_unverified"}
+    elif kind in AD_WINDOWS:
+        # 早期快照的质量标签只核对金额，重读时也要检查计数覆盖。
+        data = {**data, **amount_quality(kind, data["rows"])}
     return data
 
 
@@ -84,7 +92,21 @@ def _retains_rows(old, rows, missing):
     return True
 
 
-def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid", grant=None):
+def _ad_end(period, days):
+    if period is None:
+        return None
+    try:
+        start, end = (date.fromisoformat(d) for d in period)
+        if (end - start).days + 1 == days:
+            return end
+    except (TypeError, ValueError):
+        raise ServiceError(409, "广告报表日期无法核对，已保留原报表") from None
+    raise ServiceError(409, "广告报表日期与指定窗口不一致，已保留原报表")
+
+
+def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid", grant=None, read_started_ns=None):
+    started = time.time_ns() if read_started_ns is None else read_started_ns
+    end = _ad_end(period, AD_WINDOWS[kind]) if kind in AD_WINDOWS else None
     if grant is None:
         grant = check_grant(revision)
     if kind == promotion_grid.SCOPE:
@@ -108,6 +130,16 @@ def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid", gr
 
     def verify_previous(item):
         previous = _snapshot_data(item, kind)
+        if kind in AD_WINDOWS:
+            prior = _ad_end(previous.get("period"), AD_WINDOWS[kind])
+            if prior and (not end or end < prior):
+                raise ServiceError(409, "广告报表日期早于已保存记录或缺失，已保留原报表")
+            if read_started_ns is not None and item.get("read_started_ns", 0) >= started:
+                raise ServiceError(409, "同一广告报表已有更新的读取结果，已丢弃迟到响应")
+            if prior and end == prior and previous["rows"] and not rows:
+                raise ServiceError(409, "同一日期的广告明细突然为空，请核对筛选范围，已保留原报表")
+        if not quality:
+            return
         old = amount_quality(kind, previous["rows"]).get("missing_fields", {})
         if (
             any(n > old.get(k, 0) or n * len(previous["rows"]) > old.get(k, 0) * len(rows)
@@ -119,9 +151,12 @@ def save(revision, kind, raw, *, pages=1, period=None, origin="visible-grid", gr
     info.update(quality)
     check_grant(revision)
     with member.report_write(revision, grant):
+        payload = {"data": {**info, "rows": rows}, "channel": origin, "revision": 2}
+        if kind in AD_WINDOWS:
+            payload["read_started_ns"] = started
         if not cache.remember(
-            _key(revision, kind), {"data": {**info, "rows": rows}, "channel": origin, "revision": 2}, time.time(),
-            verify_previous=verify_previous if quality else None,
+            _key(revision, kind), payload, time.time(),
+            verify_previous=verify_previous if quality or kind in AD_WINDOWS else None,
         ):
             raise ServiceError(503, "报表未能保存到本机数据仓，请检查磁盘空间")
     if check_grant(revision)["changed"] != grant["changed"]:
@@ -165,7 +200,9 @@ async def sync(revision, kind, progress=None):
 
     # 订单和逐店广告可能有数十页，共用领星长报表的串行读取窗口。
     timeout = member.AD_DETAIL_TIMEOUT if kind in (*ad_detail_grid.WINDOWS, promotion_grid.SCOPE) else member.REPORT_TIMEOUT
+    # 在进入浏览器队列之前记录先后。最终比较与当前值和日观测写入在同一仓库事务内完成。
+    read_started_ns = time.time_ns()
     rows, pages, window = await member.listing_page(grant, read, timeout=timeout)
     if progress and kind not in ad_detail_grid.WINDOWS:
         progress(pages, pages)
-    return save(revision, kind, rows, pages=pages, period=window, grant=grant)
+    return save(revision, kind, rows, pages=pages, period=window, grant=grant, read_started_ns=read_started_ns)
