@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 from app.core.errors import ServiceError
 from app.services.bi import business_time, query, warehouse
 from . import member, performance, shop_reports, state, store_boards
@@ -48,6 +49,18 @@ def resolve(args):
     return mode, rev, ids
 
 
+def _compare_sales_profit(row):
+    """仅比较相同分组的销量和订单毛利金额，不把毛利率降幅与件数相比。"""
+    if "volume_prev" not in row:
+        return
+    for field in ("volume", "predict_gross_profit"):
+        now, before = row.get(field), row.get(field + "_prev")
+        row[field + "_delta"] = (float(Decimal(str(now)) - Decimal(str(before)))
+                                 if now is not None and before is not None else None)
+    units, profit = row["volume_delta"], row["predict_gross_profit_delta"]
+    row["volume_up_profit_down"] = (units > 0 and profit < 0 if units is not None and profit is not None else None)
+
+
 def bi(args, *, diagnosis=False):
     from app.services.bi import diagnose
     mode, rev, ids = resolve(args)
@@ -60,7 +73,8 @@ def bi(args, *, diagnosis=False):
         raise ServiceError(422, "经营日期倒置或跨度过长，请按起止顺序选择至多 366 个自然日")
     with performance.source(mode, rev, start, end):
         if diagnosis:
-            return {"source": mode, **diagnose.margin_diagnosis(start, end, ids, top=int(args.get("top") or 8))}
+            return {"source": mode, "sids": ids,
+                    **diagnose.margin_diagnosis(start, end, ids, top=int(args.get("top") or 8))}
         view = str(args.get("view") or "overview")
         if view == "overview":
             if str(args.get("q") or "").strip():
@@ -76,12 +90,19 @@ def bi(args, *, diagnosis=False):
             result = query.table(view, start, end, ids, offset=int(offset), sort=str(args.get("sort") or "amount"),
                                  desc=str(args.get("order") or "desc") != "asc", limit=int(args.get("limit") or 50),
                                  q=str(args.get("q") or ""))
-        result["basis"] = ("订单毛利为下单估算。order_items 为来源订单项，aov 为每项均额，"
+            for row in result["rows"]:
+                _compare_sales_profit(row)
+        result["sids"] = ids
+        if result.get("prev") or any("volume_prev" in row for row in result.get("rows", [])):
+            result["prev_start"], result["prev_end"] = query.prev_range(start, end)
+        result["basis"] = ("先核对本期起止日和店铺，sids 为空表示未指定店铺。"
+                           "predict_gross_profit 为预计订单毛利金额，volume_up_profit_down 表示销量增且该金额降。"
+                           "order_items 为来源订单项，aov 为每项均额，"
                            "margin 为订单毛利率，settled_margin 为结算毛利率，均非贡献利润率。"
                            "退款量 return_count、退货量 return_goods_count 各自除销量，不能据此追溯原订单。"
                            "cvr 是订单项÷Sessions，ad_cvr 是广告订单÷点击。_prev 表示紧邻上一个等长期间。"
                            "两期日表不齐时不做环比。parent_changed 为真表示父体归属不一致。"
-                           "比率为小数。库存按各组 point_day 快照，非实时。无可核对汇率，不再换算。")
+                           "比率为小数。库存按各组 point_day 快照，非实时。仅凭快照或毛利变化不能决定补货或下架。无可核对汇率，不再换算。")
         if result["quality"] != "complete":
             result.update(note="所选来源缺少完整日表，请在经营分析补齐。暂停推断销量、环比与行动建议。",
                           empty=result["quality"] in ("missing", "failed"))

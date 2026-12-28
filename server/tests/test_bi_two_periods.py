@@ -81,6 +81,7 @@ def test_agent_can_distinguish_growth_from_declining_profit_without_a_second_sco
     missing = ask("1,2")
     assert missing["quality"] != "complete"
     assert "volume_prev" not in missing["rows"][0]
+    assert "volume_up_profit_down" not in missing["rows"][0]
 
 
 @pytest.mark.parametrize("clicks,orders,expected", [(0, 1, None), (None, 1, None), (1, None, None), (5, 0, 0)])
@@ -98,6 +99,31 @@ def test_agent_rejects_unknown_or_malformed_filters_before_widening_scope(period
     reply = asyncio.run(ops.call_tool("bi_query", args, principal={"role": "admin", "id": "admin"}))
     assert not reply["ok"] and reply["status_code"] == 422 and "result" not in reply
     assert "sids" in reply["detail"] and "未" in reply["detail"]
+
+
+@pytest.mark.parametrize("profit,expected", [(25, False), (20, False), (15, True), (None, None)])
+def test_volume_and_profit_signal_uses_amount_not_margin(periods, profit, expected):
+    # 单价上升，毛利率均下降，只有绝对毛利下降且销量上升的那一组符合。
+    for n in range(1, 5):
+        current = n > 2
+        warehouse.replace_day(1, f"2025-03-{n:02}", "USD", [
+            {"asin": "B00000001A", "volume": 2 if current else 1, "amount": 300 if current else 100,
+             "predict_gross_profit": profit if current else 20}])
+    principal = {"role": "admin", "id": "admin"}
+    args = {"source": "api", "sids": "1", "start": periods[1], "end": periods[2]}
+    response = asyncio.run(ops.call_tool("bi_query", {**args, "view": "asin"}, principal=principal))
+    assert response["ok"]
+    data = response["result"]
+    assert data["sids"] == [1] and (data["prev_start"], data["prev_end"]) == ("2025-03-01", "2025-03-02")
+    row, = data["rows"]
+    assert row["volume_up_profit_down"] is expected
+    assert row["volume_delta"] == 2
+    assert row["predict_gross_profit_delta"] == (None if profit is None else 2 * (profit - 20))
+    if profit is not None:
+        analysis = asyncio.run(ops.call_tool("bi_margin_diagnosis", args, principal=principal))["result"]
+        drag, = analysis["drags"]
+        assert drag["margin"] < drag["margin_prev"]
+        assert (drag["profit"], drag["profit_prev"]) == (2 * profit, 40)
 
 
 def test_large_overview_retains_only_verified_top_contributors(periods):
