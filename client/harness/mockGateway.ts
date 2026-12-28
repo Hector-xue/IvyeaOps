@@ -156,6 +156,11 @@ export function mockGateway(full: string, body: any, params: any, method:string)
       }
       plans.set(key,plan);
     }
+    if(mode==="paired" && method==="get" && scope==="paired_reverse" && params?.query==="B0DEMO0001"){
+      return {...plan, snapshot:{kind:"reverse",site:"US",query:params.query,fetched:1780000000,
+        count:2,scanned:2,available:2,complete:true,
+        rows:[{keyword:"bag",search_volume:0},{keyword:"bags",search_volume:null}]}};
+    }
     if (scope==="settlement" && location.search.includes("feeOnly=1")) {
       return {...plan,status:"running",total:1,done:0};
     }

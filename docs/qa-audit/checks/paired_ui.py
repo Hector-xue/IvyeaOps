@@ -1,5 +1,6 @@
 """Only the real React controls and simulated gateway responses."""
 import argparse
+import json
 from pathlib import Path
 import sys
 
@@ -34,5 +35,13 @@ with browser(args.bundle) as (engine, origin):
         commands = page.evaluate("window.__refreshCommands.filter(x=>x.scope==='paired_reverse')")
         assert [x["action"] for x in commands] == ["paired_batch", "stop"]
         assert commands[0]["items"] == ["B0DEMO0001"] and commands[0]["site"] == "US"
+        # 已停止本轮仍可下载上次有效快照。下方只测试前端，数据来自模拟网关。
+        field.fill("b0demo0001")
+        with page.expect_download() as event:
+            panel.get_by_role("button", name="下载已存 JSON").click()
+        download = event.value
+        assert download.suggested_filename == "sellersprite-US-reverse-1780000000.json"
+        rows = json.loads(download.path().read_text(encoding="utf-8"))["rows"]
+        assert rows == [{"keyword": "bag", "search_volume": 0}, {"keyword": "bags", "search_volume": None}]
         page.context.close()
         print("PASS warehouse paired controls", width)

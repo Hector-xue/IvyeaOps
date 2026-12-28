@@ -8,6 +8,7 @@ import json
 import re
 import sys
 import time
+import zlib
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,11 +27,18 @@ def unlocked():
     user = ctypes.WinDLL("user32")
     user.OpenInputDesktop.restype = wintypes.HANDLE
     user.CloseDesktop.argtypes = [wintypes.HANDLE]
-    desktop = user.OpenInputDesktop(0, False, 0x0100)  # DESKTOP_SWITCHDESKTOP
+    user.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID,
+                                               wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+    desktop = user.OpenInputDesktop(0, False, 0x0101)  # DESKTOP_SWITCHDESKTOP | DESKTOP_READOBJECTS
     if not desktop:
         return False
-    user.CloseDesktop(desktop)
-    return True
+    try:
+        name = ctypes.create_unicode_buffer(128)
+        needed = wintypes.DWORD()
+        return bool(user.GetUserObjectInformationW(desktop, 2, name, ctypes.sizeof(name), ctypes.byref(needed))
+                    and name.value.casefold() == "default")
+    finally:
+        user.CloseDesktop(desktop)
 
 
 def ensure(condition):
@@ -40,7 +48,7 @@ def ensure(condition):
 
 def collect(storage, params, check, progress):
     query, site, kind = (params[k] for k in ("query", "site", "kind"))
-    counts = []
+    counts, batches = [], []
     def step(scanned, available):
         check()
         ensure(available is not None and scanned <= sprite_wire.LIMIT[kind])
@@ -50,14 +58,20 @@ def collect(storage, params, check, progress):
     with site_browser.read_guard(check), site_browser.window(member.SPRITE, storage=storage) as page:
         check()
         if kind in sprite_wire.WORDS:
-            data = sprite_terms._read(page, query, site, kind == "reverse", check, full=True, progress=step)
+            data = sprite_terms._read(page, query, site, kind == "reverse", check, batches=batches,
+                                      full=True, progress=step)
             ensure(data["complete"])
             rows, available = data["rows"], data["total"]
         else:
             filters = {"path": query} if kind == "category" else {"query": query}
-            data = sprite_rank.collect(page, site, check, lambda _, n, total: step(n, total), **filters)
+            data = sprite_rank.collect(page, site, check, lambda _, n, total: step(n, total),
+                                       batches=batches, **filters)
             rows, available = data["items"], data["available"]
         check()
+    # 浏览器退出后再逐块展开，不与渲染器争用内存。
+    for batch in batches:
+        check()
+        rows.extend(json.loads(zlib.decompress(batch)))
     return rows, counts[-1], available, len(counts)
 
 
@@ -100,13 +114,28 @@ def execute(post, task, site, storage, confirm):
                 sprite_wire.validate(row, kind)
             ensure(report("sprite_rows", offset=offset, rows=block)["accepted"] == offset + len(block))
         check()
-        result = dict(provider="sellersprite", revision=1, site=site, kind=kind, query=query,
-                      pages=pages, count=len(rows), scanned=scanned, available=available)
+        result = {"provider": "sellersprite", "revision": 1, "site": site, "kind": kind, "query": query,
+                  "pages": pages, "count": len(rows), "scanned": scanned, "available": available}
         ensure(post(base + "finish", {"ok": True, "result": result})["status"] == "done")
     except Exception:
         # 失败只传类别，不向服务器发送浏览器异常、网址或页面文字。
         post(base + "finish", {"ok": False})
         raise
+
+
+def login(page):
+    # 同步 Playwright 须持续处理路由事件，不能在浏览器打开时阻塞在终端输入。
+    page.goto(site_browser.LOGIN[member.SPRITE], wait_until="domcontentloaded", timeout=24000)
+    end = time.monotonic() + 300
+    while time.monotonic() < end:
+        ensure(unlocked())
+        page.wait_for_timeout(500)
+        if site_browser.view(page, member.SPRITE, True, [])["ready"]:
+            try:
+                return json.loads(site_browser.authorize(page, member.SPRITE))["storage"]
+            except site_browser.LoginPending:
+                continue
+    raise ServiceError(408, "本机登录等待超时")
 
 
 def main():
@@ -120,10 +149,9 @@ def main():
     ensure(sys.stdin.isatty())
     token = getpass.getpass("专用配对电脑令牌（不会保存） ")
     ensure(re.fullmatch(r"ivnode_[A-Za-z0-9_-]{43}", token))
+    sys.stdout.write("请在本机浏览器中完成登录。登录后自动收起，查询前还需本人确认。\n")
     with site_browser.window(member.SPRITE, native=True) as page:
-        page.goto(site_browser.LOGIN[member.SPRITE], wait_until="domcontentloaded", timeout=24000)
-        input("请在本机浏览器完成卖家精灵登录，返回后按回车 ")
-        storage = json.loads(site_browser.authorize(page, member.SPRITE))["storage"]
+        storage = login(page)
     with httpx.Client(base_url=args.origin.rstrip("/") + "/api/desk-node/", trust_env=False,
                       headers={"Authorization": "Bearer " + token}, timeout=30) as client:
         def post(path, body):
@@ -134,7 +162,7 @@ def main():
                  "apps": [], "locked": False,
                  "member_scopes": [f"sellersprite:{k}:{args.site}" for k in sorted(sprite_wire.TABLES)]}
         post("hello", hello)
-        print("在工作台的「我的账号」中授权该电脑，并在 10 分钟内提交一张长表。")
+        sys.stdout.write("在工作台的「我的账号」中授权该电脑，并在 10 分钟内提交一张长表。\n")
         end = time.monotonic() + 600
         try:
             while time.monotonic() < end:
@@ -142,9 +170,9 @@ def main():
                 job = post("poll?wait=10", {})["task"]
                 if job:
                     execute(post, job, args.site, storage, input)
-                    print("回执已接收，请在工作台核对入仓结果。")
+                    sys.stdout.write("回执已接收，请在工作台核对入仓结果。\n")
                     return
-            print("等候超时，未查询。")
+            sys.stdout.write("等候超时，未查询。\n")
         finally:
             # 让服务端接收终态、核对本地写入。此后不再领单，节点心跳自动过期。
             if not unlocked():

@@ -15,6 +15,7 @@ TERM_FIELDS = {"keyword", "search_volume", "organic", "ad", "kind", *fields.EXTR
 LIMIT = {"reverse": 20000, "mining": 20000, "rivals": 300, "category": 2000}
 # 单来源串行。跨进程或重启后无法确认先前分片，拒绝续传。
 _pending = {}
+_coverage = {}
 
 
 def require(condition):
@@ -62,7 +63,8 @@ def receive(task, packet):
     require(type(packet["offset"]) is int and isinstance(rows, list) and 0 < len(rows) <= 100)
     require(len(json.dumps(rows, ensure_ascii=False).encode()) <= 160000)
     previous, seen = _pending.get(task["id"], ([], set()))
-    require(packet["offset"] == len(previous) and len(previous) + len(rows) <= LIMIT[kind])
+    scanned = _coverage.get(task["id"], (0, 0, 0))[0]
+    require(packet["offset"] == len(previous) and len(previous) + len(rows) <= scanned)
     keys = {validate(row, kind) for row in rows}
     require(len(keys) == len(rows) and not keys.intersection(seen))
     previous.extend(rows)
@@ -81,6 +83,7 @@ def verify(task, result):
             and all(result[k] == v for k, v in fixed.items())
             and all(type(result[k]) is int for k in ("count", "revision", "pages", "scanned", "available")))
     kind = params["kind"]
+    require((result["scanned"], result["available"], result["pages"]) == _coverage.get(task["id"]))
     require(1 <= result["pages"] <= result["scanned"] <= LIMIT[kind]
             and len(rows) <= result["scanned"] <= result["available"] < 10**9)
     if kind in WORDS:
@@ -96,7 +99,16 @@ def verify(task, result):
             require(any(row.get("path") == params["query"] and row.get("category_rank") for row in rows))
 
 
+def register(tid):
+    _coverage[tid] = (0, None, 0)
+
+
+def registered(tid):
+    return tid in _coverage
+
+
 def discard(tid):
+    _coverage.pop(tid, None)
     return _pending.pop(tid, ([], set()))[0]
 
 
@@ -105,4 +117,10 @@ def progress(task, body):
     require(type(body["scanned"]) is int and type(body["available"]) is int
             and 0 < body["scanned"] <= LIMIT[task["params"]["kind"]]
             and body["scanned"] <= body["available"] < 10**9)
+    kind = task["params"]["kind"]
+    require(registered(task["id"]))
+    offset, total, pages = _coverage[task["id"]]
+    require(task["id"] not in _pending and total in (None, body["available"])
+            and 0 < body["scanned"] - offset <= (1000 if kind in WORDS else 100))
+    _coverage[task["id"]] = body["scanned"], body["available"], pages + 1
     return f"电脑已扫描 {body['scanned']} / {body['available']} 行，等待整表核对"

@@ -91,6 +91,8 @@ def enqueue(job, claim, params, title):
                         AND source=? AND node=? AND task=''""",
                      (task["id"], claim, SOURCE, cfg["node"])).rowcount != 1:
             raise ReadUnavailable(409, "配对任务已撤回", "batch")
+        if sprite_wire.table(task):
+            sprite_wire.register(task["id"])
         return task["id"]
 
 
@@ -98,7 +100,14 @@ def enqueue(job, claim, params, title):
 def _save(job, addr, payload):
     with state.db(True) as c:
         sprite_batch.current(c, job, member.desk.nodes)
-        if not cache.remember(addr, payload, time.time()):
+        if payload.get("channel") == "paired-grid" and not payload["data"]["complete"]:
+            def preserve(old):
+                if old["data"].get("complete"):
+                    raise ServiceError(409, "本次商品样本未覆盖全表，已保留原有完整快照")
+            saved = cache.remember(addr, payload, time.time(), verify_previous=preserve)
+        else:
+            saved = cache.remember(addr, payload, time.time())
+        if not saved:
             raise ServiceError(503, "配对查询未能写入数据仓，已停止后续读取")
 
 

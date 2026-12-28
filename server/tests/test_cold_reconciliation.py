@@ -314,7 +314,7 @@ def test_cold_history_requires_a_continuous_edit_chain(tmp_path, monkeypatch, wh
     path = latest / where / "market_history.sqlite3"
     path.parent.mkdir(parents=True)
     monkeypatch.setattr(market, "history_db_path", lambda: str(path))
-    args = dict(id="fixed", mode="keyword", marketplace="US", query="fixture", ts=123)
+    args = {"id": "fixed", "mode": "keyword", "marketplace": "US", "query": "fixture", "ts": 123}
 
     def write(body, previous=None):
         return market.write_history(**args, report=body, expected_version=previous)["version"]
@@ -351,7 +351,7 @@ def test_cold_history_requires_a_continuous_edit_chain(tmp_path, monkeypatch, wh
 
 def test_edit_chain_write_failure_rolls_back_the_entire_edit(tmp_path):
     from app.services import market_research as market, report_history
-    args = dict(id="key", mode="keyword", marketplace="US", query="fixture", ts=123)
+    args = {"id": "key", "mode": "keyword", "marketplace": "US", "query": "fixture", "ts": 123}
     before = market.write_history(**args, report="unchanged")
     with closing(market.history_connect()) as db:
         db.execute("CREATE TRIGGER skip BEFORE INSERT ON history_edits BEGIN SELECT RAISE(IGNORE); END")

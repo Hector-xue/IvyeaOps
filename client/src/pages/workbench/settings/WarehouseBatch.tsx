@@ -20,6 +20,7 @@ function BatchForm({scope,revision,online}:{scope:string;revision:string;online:
   const [input,setInput]=useState("");
   const [pending,setPending]=useState(false);
   const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
   const [plan,setPlan]=useState<PairedPlan>();
   const [attempt,reload]=useState(0);
   const active=plan?.status==="running"||plan?.status==="queued";
@@ -46,14 +47,16 @@ function BatchForm({scope,revision,online}:{scope:string;revision:string;online:
   },[attempt,kind,site,pending,revision]);
 
   async function submit(stop:boolean){
-    setPending(true);setError("");
+    setPending(true);setError("");setNotice("");
     try{setPlan(await pairedBatch(kind,site,revision,stop?undefined:items));}
-    catch(e){setError(errText(e,"提交失败，请核对授权与电脑状态。"));}
+    catch(e){setNotice(errText(e,"提交失败，请核对授权与电脑状态。"));}
     finally{setPending(false);}
   }
   async function download(){
     try{
-      const query=items[0]||plan?.job_query;
+      setNotice("");
+      const q=items[0]||plan?.job_query;
+      const query=kind==="reverse"?q?.toUpperCase():q;
       const {snapshot,rev}=await pairedPlan(kind,site,query);
       if(!snapshot || rev!==revision || snapshot.query!==query || snapshot.site!==site || snapshot.kind!==kind)
         throw new Error("请核对授权、站点和查询条件");
@@ -61,7 +64,7 @@ function BatchForm({scope,revision,online}:{scope:string;revision:string;online:
       link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot)],{type:"application/json"}));
       link.download=["sellersprite",site,kind,snapshot.fetched].join("-")+".json";
       link.click();window.setTimeout(()=>URL.revokeObjectURL(link.href),5000);
-    }catch(e){setError(errText(e,"未找到此条件的已保存结果。"));}
+    }catch(e){setNotice(errText(e,"未找到此条件的已保存结果。"));}
   }
   const object=kind==="category"?"类目路径，如 11:22":kind==="asin"||kind==="reverse"?"ASIN":"关键词";
   return <div className="gw-batch-form">
@@ -78,7 +81,7 @@ function BatchForm({scope,revision,online}:{scope:string;revision:string;online:
         <button type="button" className="dsx-btn" onClick={()=>void download()}>下载已存 JSON</button>}
       <button type="button" className="gw-text" disabled={pending} onClick={()=>reload(n=>n+1)}>刷新进度</button>
     </div>
-    {error && <p className="cmx-error" role="alert">{error}</p>}
+    {(error||notice) && <p className="cmx-error" role="alert">{error||notice}</p>}
   </div>;
 }
 

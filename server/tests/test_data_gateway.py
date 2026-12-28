@@ -3084,8 +3084,8 @@ def test_paired_table_protocol(env, http, kind, query, monkeypatch):
     rows = ([{"keyword": "bag", "search_volume": 0}, {"keyword": "bags", "search_volume": None}]
             if kind in ("reverse", "mining") else
             [{"asin": ASIN, "parent_asin": "B0TEST0001", "parent_units_30d": 35, "path": "11:22", "category_rank": 2}])
-    result = dict(provider="sellersprite", kind=kind, site="US", query=query, revision=1,
-                  count=len(rows), scanned=len(rows), available=len(rows), pages=1)
+    result = {"provider": "sellersprite", "kind": kind, "site": "US", "query": query, "revision": 1,
+              "count": len(rows), "scanned": len(rows), "available": len(rows), "pages": 1}
 
     async def run():
         worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
@@ -3096,6 +3096,11 @@ def test_paired_table_protocol(env, http, kind, query, monkeypatch):
         def page(offset, values):
             return desk.report(env.node, tid, "sprite_rows", {"offset": offset, "rows": values})
 
+        with pytest.raises(desk.DeskError):
+            page(0, rows)
+        desk.report(env.node, tid, "sprite_progress", {"scanned": len(rows), "available": len(rows)})
+        with pytest.raises(desk.DeskError):
+            desk.report(env.node, tid, "sprite_progress", {"scanned": len(rows), "available": len(rows)+1})
         for invalid in ({"cookie": "discard"}, {**rows[0], "unknown": 42}):
             with pytest.raises(desk.DeskError):
                 page(0, [invalid])
@@ -3121,7 +3126,7 @@ def test_paired_table_protocol(env, http, kind, query, monkeypatch):
 
 
 @pytest.mark.parametrize("stop", [False, True])
-def test_sprite_companion_roundtrip(http, monkeypatch, stop):
+def test_paired_sprite_companion_roundtrip(http, monkeypatch, stop):
     """真实节点 HTTP 与电脑端执行程序；只替换 Windows 锁屏及会员网页读取。"""
     import sprite_node
     from app.services.data_gateway import refresh, sprite_wire
@@ -3152,6 +3157,9 @@ def test_sprite_companion_roundtrip(http, monkeypatch, stop):
         assert "100 / 800" in http.get(url, params=fields).json()["detail"]
         if stop:
             assert http.post(url, json={**key, "action": "stop"}).json()["status"] == "stopped"
+        if not stop:
+            for i in range(2, 9):
+                progress(i * 100, 800)
         return [{"keyword": "bag " + str(i), "search_volume": i, "raw": storage} for i in range(800)], 800, 800, 8
 
     monkeypatch.setattr(sprite_node, "collect", collect)
@@ -3168,7 +3176,7 @@ def test_sprite_companion_roundtrip(http, monkeypatch, stop):
         else:
             sprite_node.execute(post, task, "US", storage, lambda _: "YES")
         await worker
-        assert task["id"] not in sprite_wire._pending
+        assert task["id"] not in sprite_wire._pending and task["id"] not in sprite_wire._coverage
         assert "synthetic_not_for_transmission" not in str(sent)
         assert member.permission(WEB)["enabled"]
 
@@ -3181,3 +3189,94 @@ def test_sprite_companion_roundtrip(http, monkeypatch, stop):
         snapshot = response.json()["snapshot"]
         assert len(snapshot["rows"]) == 800 and snapshot["pages"] == 8 and snapshot["complete"]
         assert snapshot["rows"][-1] == {"keyword": "bag 799", "search_volume": 799}
+
+
+def test_paired_node_native_login_pumps_browser(monkeypatch):
+    import sprite_node
+
+    waits = []
+    page = SimpleNamespace(goto=lambda *a, **kw: None, wait_for_timeout=waits.append)
+    monkeypatch.setattr(sprite_node, "unlocked", lambda: True)
+    monkeypatch.setattr(member.site_browser, "view", lambda *a: {"ready": len(waits) > 1})
+    monkeypatch.setattr(member.site_browser, "authorize", lambda *a: '{"storage":{"cookies":[]}}')
+    assert sprite_node.login(page) == {"cookies": []} and len(waits) == 2
+    monkeypatch.setattr(sprite_node, "unlocked", lambda: False)
+    with pytest.raises(ServiceError):
+        sprite_node.login(page)
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_paired_mining_requires_all_pages(monkeypatch, interrupted):
+    from contextlib import nullcontext
+    from app.services.data_gateway import sprite_terms
+    import sprite_node
+
+    class Page:
+        index = 0
+
+        def goto(self, *a, **kw):
+            pass
+
+        def fill(self, value):
+            assert value == "bag"
+
+        def input_value(self, **kw):
+            return "bag"
+
+        def click(self):
+            self.index += 1
+
+        def wait_for_timeout(self, ms):
+            pass
+
+        def evaluate(self, script):
+            i = self.index
+            if i:
+                return {"bounds": [i, i, 2], "rows": [{"term": "bag" if i == 1 else "bags", "volume": str(i)}]}
+
+        def locator(self, selector):
+            return self
+
+        def count(self):
+            return 0 if interrupted else 1
+
+        def request_gc(self):
+            pass
+
+    page = Page()
+    monkeypatch.setattr(member.site_browser, "window", lambda *a, **kw: nullcontext(page))
+    monkeypatch.setattr(member.site_browser, "_QueryPage", lambda *a: page)
+    monkeypatch.setattr(member.site_browser, "check_page_capacity", lambda: None)
+    monkeypatch.setattr(sprite_terms.web_query, "_controls", lambda *a: (page, page))
+    monkeypatch.setattr(sprite_terms.web_query, "_sprite_guard", lambda *a, **kw: False)
+    monkeypatch.setattr(sprite_terms.web_query, "wait_for_sprite", lambda *a: None)
+    args = ({}, {"kind": "mining", "query": "bag", "site": "US"}, lambda: None, lambda *a: None)
+    if interrupted:
+        with pytest.raises(ServiceError):
+            sprite_node.collect(*args)
+    else:
+        rows, scanned, available, pages = sprite_node.collect(*args)
+        assert scanned == available == pages == 2 and [row["search_volume"] for row in rows] == [1, 2]
+
+
+def test_paired_table_restart_rejects_orphaned_node(env, http):
+    from app.services.data_gateway import refresh, sprite_wire
+
+    desk.hello(env.node, {"types": ["member.sellersprite"], "member_scopes": ["sellersprite:reverse:US"]})
+    member.configure(WEB, enabled=True, node=env.node["id"], cap=None, approved=True, actor="admin", on_demand=True)
+    key = {"scope": "paired_reverse", "site": "US", "revision": member.permission(WEB)["rev"]}
+    body = {**key, "action": "paired_batch", "items": [ASIN]}
+    assert http.post("/api/data-sources/refresh", json=body).json()["status"] == "queued"
+
+    async def run():
+        worker = asyncio.create_task(refresh.run(refresh._claim(WEB, time.time())))
+        task = await claim(env)
+        tid = task["id"]
+        desk.report(env.node, tid, "sprite_progress", {"scanned": 1, "available": 2})
+        sprite_wire.discard(tid)  # 模拟重启丢失分片
+        assert desk.report(env.node, tid, "sprite_progress", {"scanned": 2, "available": 2})["cancel"]
+        await worker
+        assert not sprite_wire.registered(tid) and desk.detail(tid)["status"] == "cancelled"
+        assert not store.get(cache.address(WEB, key["revision"], key["scope"], ASIN, "US")[0])
+
+    asyncio.run(run())

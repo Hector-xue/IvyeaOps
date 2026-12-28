@@ -51,6 +51,8 @@ def active_task(task, nodes):
     params = task["params"]
     scope = "paired_" + str(params.get("kind"))
     run = params.get("_batch_run")
+    if sprite_wire.table(task) and not sprite_wire.registered(task["id"]):
+        return False
     if not run or scope not in METHODS or task["type"] != TASK_TYPE:
         return False
     with state.db() as c:
