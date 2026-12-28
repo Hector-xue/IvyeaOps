@@ -190,3 +190,17 @@ def test_auto_sync_failure_keeps_previous_receipt_and_retries_on_boot(monkeypatc
     assert json.loads(marker.read_text(encoding="utf-8")) == {"ops_version": "v1.1.69", "agent": "1.17.2"}
     svc.maybe_sync_agent_on_upgrade()
     assert len(calls) == 2
+
+
+def test_auto_sync_skipped_with_other_startup_tasks(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.core.config import settings
+    from app.main import app
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    monkeypatch.setenv("IVYEA_OPS_SKIP_STARTUP_TASKS", "1")
+    calls = []
+    monkeypatch.setattr(svc, "maybe_sync_agent_on_upgrade", lambda: calls.append(1))
+    with TestClient(app):
+        pass
+    assert calls == []

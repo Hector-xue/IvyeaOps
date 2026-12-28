@@ -4,7 +4,6 @@ For CI only. Ubuntu packages and USNs apply to the distro interpreter. Do not
 substitute this for the upstream CPython release or claim patch parity.
 """
 from pathlib import Path
-import sys
 
 KEY = "EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796"
 KEY_STAGE = r"""

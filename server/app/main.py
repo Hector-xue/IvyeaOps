@@ -233,11 +233,12 @@ async def _startup(app: FastAPI):
     # Best-effort: when IvyeaOps boots on a new version, refresh the bundled
     # IvyeaAgent once in the background so the two stay in sync (skipped for
     # editable/source installs and when auto-start is off).
-    try:
-        from app.services.ivyea_agent_service import maybe_sync_agent_on_upgrade
-        maybe_sync_agent_on_upgrade()
-    except Exception as e:
-        logger.warning("agent auto-sync skipped: %s", e)
+    if not skip_bg:
+        try:
+            from app.services.ivyea_agent_service import maybe_sync_agent_on_upgrade
+            maybe_sync_agent_on_upgrade()
+        except Exception as e:
+            logger.warning("agent auto-sync skipped: %s", e)
 
     # Market research history DB.
     try:
