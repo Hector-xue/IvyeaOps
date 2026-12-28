@@ -1,0 +1,210 @@
+name: Phase 8B isolated Ubuntu runtime
+on:
+  push:
+    branches: [qa/phase8b-20261228]
+    paths: ['.github/workflows/phase8b-noble.yml', 'docs/qa-audit/checks/noble_candidate.py']
+permissions:
+  contents: read
+env:
+  IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_AGENT_URL: http://127.0.0.1:9
+  PYTHONUTF8: '1'
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Build exact pair, log in, save, recreate both mounts and read back
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python - "$RUNNER_TEMP/Dockerfile" <<'PY'
+          import pathlib,sys
+          # Diagnostic copy only. Require the exact Agent commit during build and
+          # validate actual VCS origin instead of using a nonexistent release tag.
+          lines=pathlib.Path("Dockerfile").read_text(encoding="utf-8").splitlines()
+          for prefix,replacement in [
+              ("RUN python -c 'import re,sys;","RUN test \"$IVYEA_AGENT_REF\" = \"f26a956658c9fb43c89d1987c8bb9eed076203f7\""),
+              ("RUN python -c 'import importlib.metadata as md,ivyea_agent,sys;","RUN python -c 'import json,importlib.metadata as m,ivyea_agent,sys; p=m.distribution(\"ivyea-agent\"); assert p.version==ivyea_agent.__version__; assert json.loads(p.read_text(\"direct_url.json\"))[\"vcs_info\"][\"commit_id\"]==sys.argv[1]' \"$IVYEA_AGENT_REF\"")
+          ]:
+              idx, = [n for n,line in enumerate(lines) if line.startswith(prefix)]
+              lines[idx]=replacement
+          pathlib.Path(sys.argv[1]).write_text("\n".join(lines)+"\n",encoding="utf-8")
+          PY
+          python -IB docs/qa-audit/checks/noble_candidate.py "$RUNNER_TEMP/Dockerfile" --separate-installer > "$RUNNER_TEMP/ubuntu"
+          mv "$RUNNER_TEMP/ubuntu" "$RUNNER_TEMP/Dockerfile"
+          cat > "$RUNNER_TEMP/fixture.sh" <<'EOF'
+          #!/usr/bin/env bash
+          # Use an ephemeral hosted runner. Never mount a workstation, its .env or a database.
+          set -euo pipefail
+          test "${GITHUB_ACTIONS:-}" = true && test "${RUNNER_ENVIRONMENT:-}" = github-hosted || exit 2
+          test ! -e .env && test ! -e server/.env || exit 2
+          test "$1" = "f26a956658c9fb43c89d1987c8bb9eed076203f7"
+          image=ops-test-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"
+          docker build -f "$RUNNER_TEMP/Dockerfile" -t "$image" --build-arg IVYEA_AGENT_REF="$1" .
+          docker tag "$image" ivy-local:paired
+          vol=$(docker volume create)
+          ctl=$(docker volume create)
+          cid=
+          cleanup() {
+              if [[ -n $cid ]]; then docker container rm -f "$cid"; fi
+              docker volume rm "$vol" "$ctl"
+          }
+          trap cleanup EXIT
+          export ADMIN_PASSWORD
+          ADMIN_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$ADMIN_PASSWORD"
+          for stage in create restore; do
+              cid=$(docker run -d --network none -e ADMIN_PASSWORD -e IVYEA_OPS_SKIP_STARTUP_TASKS=1 -e IVYEA_AGENT_AUTO_START=0 -v "$vol:/app/data" -v "$ctl:/app/control" "$image")
+              docker exec -i "$cid" python - "$stage" <<'PY'
+          import httpx, time, os, sys
+          with httpx.Client(base_url="http://127.0.0.1", trust_env=False,timeout=10) as c:
+              for _ in range(90):
+                  try:
+                      if c.get("/api/health").json()["service"]=="IvyeaOps":
+                          break
+                  except (httpx.HTTPError,KeyError,ValueError):
+                      pass
+                  time.sleep(1)
+              else:
+                  raise RuntimeError("app and proxy not ready")
+              assert "/assets/" in c.get("/").text
+              assert c.get("/api/auth/me").status_code==401
+              assert c.post("/api/auth/login",json=dict(username="admin",password=os.environ["ADMIN_PASSWORD"])).json()["role"]=="admin"
+              url="/api/playbook/history"
+              if sys.argv[1]=="create":
+                  body=dict(id="qa-container",ts=1700000000000,mode="keyword",query="lamp",marketplace="US",report="灯具 QA")
+                  assert c.post(url,json=body).json()["id"]==body["id"]
+              rows=c.get(url).json()
+              assert len(rows)==1 and rows[0]["report"]=="灯具 QA"
+              print(sys.argv[1],"login, API and report readback OK")
+          PY
+              docker stop "$cid"
+              docker container rm "$cid"
+              cid=
+          done
+
+          EOF
+          bash "$RUNNER_TEMP/fixture.sh" "$IVYEA_AGENT_REF"
+          docker run --rm -i --network none --entrypoint python ivy-local:paired - <<'PY'
+          import subprocess
+          from playwright.sync_api import sync_playwright
+          print(subprocess.check_output(['chromium','--version'],text=True))
+          with sync_playwright() as api:
+              b=api.chromium.launch(executable_path="/usr/bin/chromium",headless=True)
+              page=b.new_page()
+              page.set_content('<title>offline</title>')
+              assert page.title()=='offline'
+              print('container offline page', b.version)
+              b.close()
+          PY
+      - name: Exercise legacy storage and old UID
+        if: always()
+        run: |
+          set -euo pipefail
+          image=ivy-local:paired
+          docker image inspect "$image" --format '{{.Id}}'
+          mkdir -p "$RUNNER_TEMP/old"
+          git archive 345be12e2f85661987f91dad1876d2e3b3e056a7 server | tar x -C "$RUNNER_TEMP/old"
+          old=$(docker volume create)
+          vol=$(docker volume create)
+          ctl=$(docker volume create)
+          trap 'docker volume rm "$old" "$vol" "$ctl"' EXIT
+          docker run --rm --network none -u 0:0 -v "$old:/legacy" -v "$RUNNER_TEMP/old/server:/prior:ro" -w /prior -e IVYEA_OPS_DATA_DIR=/legacy -e PYTHONPATH=/prior --entrypoint python "$image" -B -c 'from app.services import market_research as m; assert m.__file__.startswith("/prior/"); assert m.save_history(entry_id="first", report="old",mode="keyword",marketplace="US",query="fixture",ts=1000)=="first"'
+          if docker run --rm --network none -e IVYEA_OPS_CHECK_LEGACY=1 -v "$old:/app/legacy:ro" -v "$vol:/app/data" -v "$ctl:/app/control" "$image" > "$RUNNER_TEMP/legacy.log" 2>&1; then exit 1; fi
+          grep -q 'Legacy storage' "$RUNNER_TEMP/legacy.log"
+          echo "Non-empty v1.14.1 volume refused"
+          docker run -i --rm --network none -u 60123:60123 -v "$vol:/app/data" -v "$RUNNER_TEMP/old/server:/prior:ro" -w /prior -e PYTHONPATH=/prior --entrypoint python "$image" -B - <<'PY'
+          import sqlite3
+          from app.services import market_research as m
+          assert m.__file__.startswith('/prior/')
+          try:
+              m.save_history(entry_id='late', report='old',mode='keyword',marketplace='US',query='fixture',ts=1000)
+          except (PermissionError,sqlite3.OperationalError):
+              print("Old UID denied")
+          else: raise RuntimeError("old append reached active volume")
+          PY
+      - name: Attribute build-tool advisories and inspect the full Python installation
+        if: always()
+        run: |
+          set -euo pipefail
+          docker run --rm -i --network none --read-only --entrypoint python ivy-local:paired -IB - <<'PY'
+          import json, pathlib, importlib.metadata as m, sys, subprocess, hashlib
+          assert sys.prefix=="/opt/ivyea" and m.version("ivyea-agent")=="1.17.2"
+          roots=[pathlib.Path(p) for p in ("/opt/ivyea","/usr/lib","/usr/local/lib","/app/server")]
+          roots=[p for p in roots if p.is_dir()]
+          for root in roots:
+              for f in root.rglob("bom.cdx.json"):
+                  pins=[t["version"] for t in json.loads(f.read_bytes()).get("components",[]) if t.get("name")=="setuptools"]
+                  if pins: print("setuptools declared",str(f),pins)
+              for p in root.rglob("setuptools*.dist-info"):
+                  print("setuptools installation",str(p))
+              files=list(root.rglob("package_index.py*"))
+              print("checked Python root",str(root),"package_index candidates",len(files))
+              assert not files
+          vs=subprocess.check_output(["dpkg-query","-W","login","passwd","libxml2","libexpat1","libsqlite3-0"],text=True)
+          print("system package versions",vs)
+          for group in ("imageio_ffmpeg/binaries/ffmpeg-*","playwright/driver/node"):
+              entries=list(pathlib.Path(sys.prefix).glob("lib/python*/site-packages/"+group))
+              assert entries
+              for entry in entries:
+                  with entry.open("rb") as f:
+                      print("embedded binary",entry.name,hashlib.file_digest(f,"sha256").hexdigest())
+          PY
+      - name: Check actual Python distributions from the isolated runtime
+        if: always()
+        run: |
+          set -euo pipefail
+          id=$(docker create ivy-local:paired)
+          trap 'docker rm "$id"' EXIT
+          docker cp "$id:/opt/ivyea/lib/python3.12/site-packages" "$RUNNER_TEMP/site"
+          python -m pip install pip-audit
+          rc=0
+          python -m pip_audit --path "$RUNNER_TEMP/site" -f json -o "$RUNNER_TEMP/python.json" || rc=$?
+          python -c 'import json,sys; pkgs=json.load(open(sys.argv[1]))["dependencies"]; print("Distributions",len(pkgs),[(p["name"],p.get("version"),p.get("vulns"),p.get("skip_reason")) for p in pkgs if p.get("vulns") or p.get("skip_reason")]); assert len(pkgs)>=44 and all(not p.get("skip_reason") for p in pkgs)' "$RUNNER_TEMP/python.json"
+          exit "${rc:-0}"
+      - name: Scan actual container
+        if: always()
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          case "$RUNNER_OS" in
+            Linux) file=Linux-64bit.tar.gz; sha=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
+            macOS) file=macOS-ARM64.tar.gz; sha=83a0ed9b360e31c07b9bdfed3dadea01136f83fbe3b7f6f57112b2aa033783c5 ;;
+            Windows) file=windows-64bit.zip; sha=a9edb7f1fa8cc1617368dc9012a949448f37e0649f3995028bf15d0915115ceb ;;
+          esac
+          curl --retry 2 -fsSL "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_$file" -o "$file"
+          python -c "import hashlib,sys;assert hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()==sys.argv[2]" "$file" "$sha"
+          if [[ "$RUNNER_OS" == Windows ]]; then unzip -q "$file" trivy.exe; else tar xzf "$file" trivy; fi
+          ./trivy --version
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/trivy" image --scanners vuln --timeout 12m --no-progress --format json --list-all-pkgs -o scan.json --image-src docker ivy-local:paired
+          python - <<'PY'
+          import json,collections
+          rows = json.load(open("scan.json",encoding="utf8"))["Results"]
+          packages = {(p["Name"],p["Version"]) for r in rows for p in r.get("Packages",[])}
+          hits = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"]) for r in rows for v in r.get("Vulnerabilities",[])}
+          print("components",len(packages),"findings",len(hits),dict(collections.Counter(v[3] for v in hits)))
+          print("identified",[p for p in sorted(packages) if p[0].lower() in ('pillow','chromium','ffmpeg','node','playwright','ivyea-agent','cryptography','nodejs')])
+          for r in rows:
+              for issue in r.get("Vulnerabilities",[]):
+                  if issue["PkgName"] == "setuptools":
+                      print("setuptools advisory source",r.get("Target"),issue["VulnerabilityID"],issue.get("PkgPath"))
+          print("critical",[v for v in sorted(hits) if v[3]=='CRITICAL'])
+          print("affected packages",collections.Counter(v[0] for v in hits if v[3] in ('HIGH','CRITICAL')))
+          print("unique advisories",len({v[2] for v in hits}))
+          top = {(v["PkgName"],v["InstalledVersion"],v["VulnerabilityID"],v["Severity"],v.get("FixedVersion") or "-",v.get("Status") or "-") for r in rows for v in r.get("Vulnerabilities",[]) if v["Severity"] in ("CRITICAL","HIGH")}
+          print("unique high or critical",len({v[2] for v in top}))
+          print("high or critical with listed fix",sum(row[4] != "-" for row in top))
+          for row in sorted(top):
+              print("triage",*row)
+          assert packages and not hits
+          PY

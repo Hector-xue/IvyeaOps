@@ -48,5 +48,39 @@ def generate(text):
             + RUNTIME + runtime[runtime.index("COPY --from=python-build"):])
 
 
+def separate_installer(recipe):
+    """QA only. Install into a clean target from another environment.
+
+    Preserve the verified toolchain in the builder. Mount it read-only for the
+    same final-stage checks without shipping it to the unprivileged server.
+    """
+    command = "/opt/build-tools/bin/python -IB -m pip --python /opt/ivyea/bin/python"
+    mount = "RUN --mount=type=bind,from=python-build,source=/opt/build-tools,target=/opt/build-tools,ro "
+    for before, after, count in (
+        ("/opt/ivyea/bin/python -IB scripts/windows_pip.py --install /opt/ivyea",
+         "python3.12 -IB -m venv --without-pip /opt/build-tools && "
+         "/opt/build-tools/bin/python -IB scripts/windows_pip.py --install /opt/build-tools", 1),
+        ("RUN pip install", "RUN " + command + " install", 2),
+        ("&& pip check", "&& " + command + " check", 1),
+        ("RUN python -IB -m pip check", mount + command + " check", 1),
+        ("RUN python scripts/dependency_contract.py --installed linux --container",
+         mount + "PYTHONPATH=/opt/build-tools/lib/python3.12/site-packages "
+         "python -B scripts/dependency_contract.py --installed linux --container\n"
+         "RUN python -IB -c 'import importlib.util as u; assert all(u.find_spec(n) is None "
+         "for n in (\"pip\",\"setuptools\",\"wheel\"))' && "
+         "python -IB scripts/dependency_contract.py --installed linux", 1),
+    ):
+        if recipe.count(before) != count:
+            raise ValueError("review changed installation recipe")
+        recipe = recipe.replace(before, after)
+    return recipe
+
+
 if __name__ == "__main__":
-    print(generate(Path(sys.argv[1]).read_text(encoding="utf-8")), end="")
+    import argparse
+    cli = argparse.ArgumentParser()
+    cli.add_argument("dockerfile", type=Path)
+    cli.add_argument("--separate-installer", action="store_true")
+    args = cli.parse_args()
+    result = generate(args.dockerfile.read_text(encoding="utf-8"))
+    print(separate_installer(result) if args.separate_installer else result, end="")
