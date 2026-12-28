@@ -37,6 +37,22 @@ def test_different_parents_do_not_acquire_a_false_period_parent(periods):
     assert not store.get("parent_asin") and not store.get("item_name")
 
 
+@pytest.mark.parametrize("dimension", ["asin", "parent"])
+def test_previous_only_group_uses_one_latest_identity_but_no_previous_stock(periods, dimension):
+    # 分列取最大值会把首日标题 Z 和次日图片 z 拼成不存在的商品。
+    for day, title, image in (("01", "Z", "a"), ("02", "A", "z")):
+        warehouse.replace_day(1, f"2025-03-{day}", "USD", [
+            {"asin": "B00000002A", "parent_asin": "P2", "item_name": title, "image": image,
+             "amount": 11, "volume": 1, "afn_fulfillable_quantity": 15, "avg_star": 4.5}
+        ])
+    rows = query.table(dimension, *periods[1:])["rows"]
+    row, = [r for r in rows if r.get("previous_only")]
+    assert (row["item_name"], row["image"], row["parent_asin"]) == ("A", "z", "P2")
+    assert row["amount_prev"] == 22 and row["volume_prev"] == 2
+    assert row["afn_fulfillable_quantity"] is None and row["avg_star"] is None
+    assert not row.get("point_day")
+
+
 def test_export_distinguishes_ad_click_conversion_from_sessions(periods):
     row, = csv.DictReader(StringIO(query.export_csv(*periods).lstrip("\ufeff")))
     assert float(row["转化率"]) == .1 and float(row["广告转化率"]) == 2/14
@@ -70,3 +86,18 @@ def test_agent_can_distinguish_growth_from_declining_profit_without_a_second_sco
 @pytest.mark.parametrize("clicks,orders,expected", [(0, 1, None), (None, 1, None), (1, None, None), (5, 0, 0)])
 def test_ad_cvr_preserves_missing_zero_and_invalid_denominators(clicks, orders, expected):
     assert query.derive({"clicks": clicks, "ad_order_quantity": orders})["ad_cvr"] == expected
+
+
+def test_large_overview_retains_only_verified_top_contributors(periods):
+    for i in range(1, 15):
+        warehouse.replace_day(1, f"2025-03-{i:02}", "USD", [
+            {"asin": f"B{n:09d}", "amount": n * (2 if i < 8 else 1), "volume": 10}
+            for n in range(1, 13)])
+    args = {"source": "api", "sids": "1", "start": "2025-03-08", "end": "2025-03-14"}
+    result = asyncio.run(ops.call_tool("bi_query", args, principal={"role": "admin", "id": "admin"}))
+    assert result["ok"] and result["truncated"]
+    out = result["result"]
+    assert out["prev"]["totals"]["amount"] == 1092 and out["totals"]["amount"] == 546
+    assert out["movers"]["up"] == [] and "五项" in out["detail_note"]
+    assert [r["amount_delta"] for r in out["movers"]["down"]] == [-84, -77, -70, -63, -56]
+    assert "series" not in out

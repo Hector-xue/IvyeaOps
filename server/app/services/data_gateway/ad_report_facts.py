@@ -20,11 +20,16 @@ FACTS = r"""
  const req=dt?.oAjaxData, json=dt?.json??dt?.jqXHR?.responseJSON;
  const selector=document.querySelector('select#ReportCurrency[name="currency"]');
  const code=""" + _OPTION + r""";
+ const display_selected=!!selector?.value;
+ const display_code=display_selected?code(selector.selectedOptions[0]):null;
  const details=Array.isArray(json?.data)?json.data.slice(1):[];
  const matchesProfile=item=>/^\d{1,24}$/.test(item?.profile_id)
    && String(item.profile_id)===String(req?.profile_id);
  const facts=dt?{
+   display_selected,display_code,
+   currency_conflict:selector!==null && req?.currency!=null && selector.value!==String(req.currency),
    same_draw:/^[1-9]\d*$/.test(req?.draw) && String(req.draw)===String(json?.draw),
+   draw_conflict:req?.draw!=null && json?.draw!=null && String(req.draw)!==String(json.draw),
    detail_profiles_match:details.length>0&&details.every(matchesProfile),
    detail_profile_conflict:details.some(item=>item?.profile_id!=null&&!matchesProfile(item)),
    date:typeof req?.report_date==='string'?req.report_date.slice(0,40):null,
@@ -34,9 +39,8 @@ FACTS = r"""
    reply_codes:Array.isArray(json?.data)?[...new Set(json.data.map(item=>
       /^[A-Z]{3}$/.test(item?.cur_currency)?item.cur_currency:'?'))]:[],
    profile:/^\d{1,24}$/.test(req?.profile_id)?String(req.profile_id):null,
-   currency:selector&&selector.value&&selector.value===String(req?.currency)
-      ?code(selector.selectedOptions[0]):null
- }:null;
+   currency:display_selected && req?.currency!=null && selector.value===String(req.currency)?display_code:null
+ }:display_selected?{display_selected,display_code,missing_request:true}:null;
 """
 
 
@@ -76,18 +80,22 @@ def _detail_currency(data, facts):
     summary = data.get("summary") or {}
     selected = facts.get("currency")
     replies = facts.get("reply_codes", [])
+    # 显示选择器和请求没有完成双向核对时，也不能拿行内显示币种给原币竞价定价。
+    if selected or facts.get("display_selected"):
+        for row in data["rows"]:
+            for name in ("bid", "suggested"):
+                if name in row:
+                    row["_original_" + name] = row.pop(name)
     declarations = {currency_for(r) for r in [summary, *data["rows"]]} - {""}
     declarations.update(code for code in replies if code != "?")
+    if facts.get("display_code"):
+        declarations.add(facts["display_code"])
     if selected:
         declarations.add(selected)
     if len(declarations) > 1:
         raise store_grid.unavailable("广告明细行、汇总或响应币种不一致", "campaign")
     if not selected:
         return
-    for row in data["rows"]:
-        for name in ("bid", "suggested"):
-            if name in row:
-                row["_original_" + name] = row.pop(name)
     if not (selected in SUPPORTED and facts.get("same_draw") and facts.get("detail_profiles_match")
             and facts.get("reply_count") == len(data["rows"]) + 1 and replies == [selected]):
         return
@@ -100,10 +108,17 @@ def _detail_currency(data, facts):
 
 def apply(data, dates, *, profile=None, selected=None):
     facts = data.get("facts")
-    if not facts:
+    if not facts or facts.get("missing_request"):
         if selected:
             raise store_grid.unavailable("广告显示币种缺少可核对的查询", "campaign")
+        if profile and facts:
+            _detail_currency(data, facts)
         return
+    if facts.get("currency_conflict"):
+        raise store_grid.unavailable("广告查询与选中币种不一致", "campaign")
+    # 明细缺序号时不继承显示币种。序号明确不同则连计数也属于另一轮请求。
+    if facts.get("draw_conflict"):
+        raise store_grid.unavailable("广告报表请求序号与响应不一致", "campaign")
     if not facts["success"] or facts["count"] != data["total"]:
         raise store_grid.unavailable("广告请求未成功或返回条数与报表不一致", "campaign")
     if facts["date"] != " - ".join(dates):

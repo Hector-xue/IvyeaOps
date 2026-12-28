@@ -264,17 +264,15 @@ def _with_points(group_sql, matches, params):
     """同一 SQLite 快照、同一批匹配记录产生期间合计与时点值。只在同店同组的最后匹配日合并。"""
     sql = f"""
         WITH matched AS ({matches}), period AS ({group_sql})
-        SELECT p.*, m.item_name AS latest_name, m.image AS latest_image, m.avg_star, m.reviews_count, m.cate_rank, m.available_days, m.afn_fulfillable_quantity
+        SELECT p.*, m.item_name, m.image, m.avg_star, m.reviews_count, m.cate_rank, m.available_days, m.afn_fulfillable_quantity
         FROM matched m JOIN period p ON m.sid=p.sid AND m.k=p.k AND m.day=p.point_day
         ORDER BY p.sid, p.k, m.asin"""
     out = {}
     for r in _reader().query(sql, params):
         pair = (r["sid"], r["k"])
         if pair not in out:
-            item = dict(r)
             # 标题和图取同一条最近匹配记录，避免跨日拼接。
-            item.update(item_name=item.pop("latest_name"), image=item.pop("latest_image"))
-            out[pair] = item
+            out[pair] = dict(r)
             continue
         cur = out[pair]
         # 子体缺少可售时，父体总数未知。真实的 0 仍参与相加。
@@ -296,7 +294,7 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
     key = {"asin": "d.asin", "parent": "CASE WHEN d.parent_asin != '' THEN d.parent_asin ELSE d.asin END",
            "store": "''"}[dim]
 
-    def grouped(a, b, *, points=False, order=False):
+    def grouped(a, b, *, order=False):
         w, params = _where(a, b, sids, "d")
         if q.strip():
             needle = q.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_")
@@ -304,15 +302,15 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
             params += [f"%{needle}%"] * 3
         matches = f"SELECT d.*, {key} AS k FROM bi_asin_daily d WHERE {w}"
         extra = ", buy_box_order(buy_box_percentage, sessions_total) AS _bb_order" if order else ""
-        group_sql = (f"SELECT sid, k, MAX(item_name) AS item_name, MAX(image) AS image,"
-                     f" CASE WHEN MIN(parent_asin)=MAX(parent_asin) THEN MAX(parent_asin) ELSE '' END AS parent_asin,"
+        group_sql = ("SELECT sid, k,"
+                     " CASE WHEN MIN(parent_asin)=MAX(parent_asin) THEN MAX(parent_asin) ELSE '' END AS parent_asin,"
                      f" MIN(parent_asin)<>MAX(parent_asin) AS parent_changed, MAX(day) AS point_day, {_SUMS}{extra}"
                      " FROM matched GROUP BY sid, k")
-        if points:
+        if dim != "store":
             return _with_points(group_sql, matches, params)
         return _reader().query(f"WITH matched AS ({matches}) {group_sql}", params)
 
-    rows = list(grouped(start, end, points=dim != "store", order=sort == "buy_box"))
+    rows = list(grouped(start, end, order=sort == "buy_box"))
     stores = _reader().stores()
     names = Counter(s.get("name") for s in stores.values())
     compare = compare and _can_compare(start, end, sids)
@@ -324,7 +322,9 @@ def _table_rows(dim: str, start: str, end: str, sids: Optional[List[int]], *,
             prev[pair] = {k: r[k] for k in ("amount", "volume", "predict_gross_profit", "gross_profit", "return_count")}
             if pair not in present:
                 # 仅沿用身份，上期的库存、比率和评分不能进入本期。
-                item = {k: r[k] for k in ("sid", "k", "item_name", "image", "parent_asin", "parent_changed")}
+                item = {k: r[k] for k in ("sid", "k", "parent_asin", "parent_changed")}
+                if dim != "store":
+                    item.update(item_name=r["item_name"], image=r["image"])
                 item.update({k: 0 for k in SUM_METRICS if r[k] is not None})
                 rows.append({**item, "previous_only": True})
     out = []

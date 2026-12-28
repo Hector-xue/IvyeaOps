@@ -60,6 +60,32 @@ def test_unverified_detail_does_not_inherit_summary_or_site(missing):
     assert ad_advice.suggest("keywords_7d", row, 30, {}) is None
 
 
+@pytest.mark.parametrize("options", [{"profile": "7"}, {"selected": "CAD"}])
+def test_conflicting_draw_rejects_even_explicit_currency_and_matching_counts(options):
+    data = grid(same_draw=False, draw_conflict=True)
+    data["rows"][0]["币种"] = "CAD"
+    with pytest.raises(ServiceError, match="请求序号"):
+        ad_report_facts.apply(data, PERIOD, **options)
+
+
+def test_display_currency_change_blocks_even_an_explicit_row_code():
+    data = grid(currency=None, currency_conflict=True)
+    data["rows"][0]["币种"] = "CAD"
+    with pytest.raises(ServiceError, match="币种"):
+        ad_report_facts.apply(data, PERIOD, profile="7")
+
+
+@pytest.mark.parametrize("missing_request", [True, False])
+def test_display_without_request_confirmation_never_prices_bids(missing_request):
+    data = grid(currency=None, display_selected=True, display_code="CAD", missing_request=missing_request)
+    data["rows"][0]["币种"] = "CAD"
+    ad_report_facts.apply(data, PERIOD, profile="7")
+    row = ad_detail_grid.normalize(data["rows"][0], PROFILE, False)
+    assert row["currency"] == "CAD" and row["original_bid"] == 1.1
+    assert "bid" not in row and "suggested" not in row
+    assert not ad_advice.suggest("keywords_7d", row, 30, {})["plan"]
+
+
 @pytest.mark.parametrize("change", ["summary", "symbol", "column", "response", "profile"])
 def test_detail_currency_or_identity_conflict_keeps_previous_report(change):
     data = grid()
@@ -91,9 +117,22 @@ def test_detail_profile_and_currency_from_same_draw():
         script = "()=>{const grid=document.querySelector('#sample');" + ad_report_facts.FACTS + "return facts;}"
         facts = page.evaluate(script)
         assert facts["same_draw"] and facts["detail_profiles_match"] and not facts["detail_profile_conflict"]
+        assert not facts["draw_conflict"]
+        assert facts["display_selected"] and facts["display_code"] == "CAD" and not facts["currency_conflict"]
+        page.evaluate("dt.oAjaxData.currency='USD'")
+        changed = page.evaluate(script)
+        assert changed["currency_conflict"] and not changed["currency"]
+        page.evaluate("delete dt.oAjaxData.currency")
+        incomplete = page.evaluate(script)
+        assert not incomplete["currency_conflict"] and not incomplete["currency"] and incomplete["display_selected"]
+        page.evaluate("dt.oAjaxData.currency='CAD'")
+        page.evaluate("delete dt.json.draw")
+        facts = page.evaluate(script)
+        assert not facts["same_draw"] and not facts["draw_conflict"]
         page.evaluate("dt.json.draw=1;dt.json.data[1].profile_id=8")
         facts = page.evaluate(script)
         assert not facts["same_draw"] and not facts["detail_profiles_match"] and facts["detail_profile_conflict"]
+        assert facts["draw_conflict"]
 
 
 @pytest.fixture
