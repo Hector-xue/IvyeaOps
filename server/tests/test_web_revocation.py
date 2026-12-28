@@ -16,6 +16,7 @@ from app.services.data_gateway.web_query import ReadUnavailable
 def alert_page(text, *, password=True):
     """模拟错误弹窗。匹配策略仍走生产过滤器。"""
     page = MagicMock()
+    page.url = "https://erp.lingxing.com/#/login"
 
     def locate(selector):
         loc = MagicMock()
@@ -64,6 +65,15 @@ def test_explicit_permission_denial_stops_web_history(tmp_path, monkeypatch, war
     page.context.storage_state.assert_not_called()
 
 
+@pytest.mark.parametrize("route", ["/erp/productExpressionNew", "/#/verify", "/login/mfa", "/challenge"])
+def test_a_password_prompt_does_not_prove_the_previous_session_expired(route):
+    page = alert_page("")
+    page.url = "https://erp.lingxing.com" + route
+    with pytest.raises(site_browser.SessionReview, match="登录或验证") as exc:
+        store_grid.check_login(page)
+    assert not isinstance(exc.value, site_browser.LoginExpired)
+
+
 def test_normal_expiry_and_transient_errors_remain_distinct():
     with pytest.raises(site_browser.LoginExpired):
         store_grid.check_notice(alert_page(""))
@@ -77,6 +87,13 @@ def test_only_visible_authority_notices_block_discovery():
         page.set_content('<div class="store-auth-alert-dialog" hidden>店铺授权异常提醒</div>'
                          '<div class="no-auth">没有权限</div><table><tr><td>Access denied</td></tr></table>')
         store_grid.check_notice(page)
+        page.set_content('<div>登录已过期</div>')
+        with pytest.raises(site_browser.LoginExpired):
+            store_grid.check_notice(page)
+        page.set_content('<input type=password><input autocomplete="one-time-code"><div>登录已过期</div>')
+        with pytest.raises(site_browser.SessionReview, match="登录或验证") as exc:
+            store_grid.check_notice(page)
+        assert not isinstance(exc.value, site_browser.LoginExpired)
         for html in ('<div class="store-auth-alert-dialog">店铺授权异常提醒</div>',
                      '<input type=password><div role="alert">权限不足，登录已过期</div>',
                      '<h1>Access denied</h1>', '<div>403 Forbidden</div>'):

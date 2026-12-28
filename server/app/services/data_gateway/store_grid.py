@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 import re
 import time
+from urllib.parse import urlsplit
 
 from app.core.errors import ServiceError
 from . import listing_grid, site_browser, store_fields
@@ -23,10 +24,24 @@ def unavailable(msg, stage="report_grid"):
 def check_login(page):
     # 同时出现密码框和权限拒绝时，不能授予过期会话的本机历史读取权限。
     site_browser.check_lingxing_permission(page)
+    # 密码框也可能是敏感操作二次认证。验证挑战优先，不靠表单单独认领旧账。
+    address = urlsplit(page.url)
+    path = address.path + "/" + address.fragment.split("?", 1)[0].lstrip("/")
+    if (re.search(r"/(?:verify|mfa|challenge|two-factor)(?:/|$)", path, re.I)
+            or page.locator('input[autocomplete="one-time-code"]:visible,[id*="captcha" i]:visible,'
+                            'iframe[src*="captcha" i]:visible').count()
+            or page.get_by_text(re.compile(
+                r"安全验证|人机验证|请输入.{0,8}验证码|verify you are human|two[- ]factor authentication|"
+                r"enter (?:the |your )?verification code", re.I
+            )).filter(visible=True).count()):
+        raise site_browser.SessionReview(409, "领星要求登录或验证，请本人核对后重新登录")
+    password = page.locator('input[type=password]:visible').count()
     if page.get_by_text(re.compile(
-        r"请(?:先|重新)登录|登录(?:已)?(?:过期|失效)|session expired|sign in to continue", re.I
-    )).filter(visible=True).count() or page.locator('input[type=password]:visible').count():
+        r"请(?:先|重新)登录|登录(?:已)?(?:过期|失效)|session (?:has )?expired|sign in to continue", re.I
+    )).filter(visible=True).count() or (password and re.search(r"/(?:login|signin|sign-in)(?:/|$)", path, re.I)):
         raise site_browser.LoginExpired(409, "领星登录已过期，请重新登录后继续采集")
+    if password:
+        raise site_browser.SessionReview(409, "领星要求登录或验证，请本人核对后重新登录")
 
 
 def check_notice(page):
@@ -34,12 +49,6 @@ def check_notice(page):
     if page.get_by_text(re.compile(r"访问频繁|too many requests", re.I)).filter(visible=True).count():
         raise site_browser.SessionReview(409, "领星提示访问频繁，已暂停查询并保留会话，请本人核对")
     check_login(page)
-    if (page.locator('input[autocomplete="one-time-code"]:visible,[id*="captcha" i]:visible').count()
-            or page.get_by_text(re.compile(
-                r"请(?:先|重新)登录|登录(?:已)?(?:过期|失效)|安全验证|人机验证|请输入验证码|"
-                r"session expired|sign in to continue|enter verification code", re.I
-            )).filter(visible=True).count()):
-        raise ServiceError(409, "领星要求登录或验证，请在我的账号重新登录")
     if (page.locator(".el-message--error:visible,.el-notification--error:visible,.alert-danger:visible").count()
             or page.locator('[role="alert"]:visible,[role="dialog"]:visible').filter(
                 has_text=re.compile(r"失败|异常|错误|无权|没有权限|权限不足|访问频繁|error|failed|access denied", re.I)

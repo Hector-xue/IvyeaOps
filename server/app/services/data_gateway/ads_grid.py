@@ -58,6 +58,8 @@ def open_campaigns(erp, check):
     while time.monotonic() < deadline:
         check()
         erp.wait_for_timeout(350)
+        if not erp.is_closed() and site_browser._url_allowed('lingxing', erp.url):
+            store_grid.check_login(erp)
         if (
             entry.count() != 1
             or not site_browser.logged_in(erp, "lingxing")
@@ -69,6 +71,7 @@ def open_campaigns(erp, check):
             entry.hover(timeout=2000)
             break
         except browser.Halt as exc:
+            store_grid.check_login(erp)
             site_browser.check_warning(exc)
             raise
         except ClickTimeout:
