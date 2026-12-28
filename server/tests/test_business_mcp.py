@@ -73,6 +73,9 @@ def test_read_scope_and_revocation(ledger):
             with business.console_access(False):
                 key = business.handle()
                 assert key
+                notice = await c.post("/api/mcp", headers={"Authorization": "Bearer " + key},
+                                      json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+                assert notice.status_code == 202 and not notice.content
                 names = {t["name"] for t in (await rpc(c, key, "tools/list"))["tools"]}
                 assert {"bi_query", "bi_margin_diagnosis", "keyword_strategy", "store_profit", "store_inventory",
                         "lingxing_dashboard", "lingxing_read", "lingxing_datasets", "bi_status",
@@ -214,7 +217,7 @@ def test_unpublished_ledger_reconciles_all_pages(ledger):
                 totals[idx] += value
         date = f"2026-11-{day:02}"
         warehouse.replace_day(61, date, "USD", lines)
-        warehouse.replace_day(62, date, "EUR" if day == 5 else "USD", lines[:1])
+        warehouse.replace_day(62, date, "CNY" if day == 5 else "USD", lines[:1])
 
     async def run():
         async with client() as c:

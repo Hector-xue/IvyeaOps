@@ -21,7 +21,7 @@ from collections import deque
 from threading import Lock
 from typing import Any, Deque, Dict, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from app.services import mcp_tokens
@@ -84,7 +84,7 @@ class RpcBody(BaseModel):
 @router.post("")
 @router.post("/")
 async def rpc(body: RpcBody, request: Request,
-              authorization: Optional[str] = Header(None)) -> dict:
+              authorization: Optional[str] = Header(None)) -> Any:
     """MCP JSON-RPC 入口。"""
     method = body.method
     params = body.params or {}
@@ -101,7 +101,8 @@ async def rpc(body: RpcBody, request: Request,
 
     if method.startswith("notifications/"):
         _auth(request, authorization)
-        return {"jsonrpc": "2.0", "id": body.id, "result": {}}
+        # Streamable HTTP 通知没有请求 id，客户端不能接收 id=null 的 RPC 帧。
+        return Response(status_code=202)
 
     if method == "tools/list":
         row = _auth(request, authorization)

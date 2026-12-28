@@ -44,7 +44,8 @@ async def check(root):
             binary = shutil.which("codex")
             env = {"HOME": str(root), "PATH": os.environ["PATH"], "CODEX_HOME": str(root / "cli"),
                    codex._TOKEN_ENV: target.token}
-            child = await asyncio.create_subprocess_exec(binary, *flags, "app-server",
+            child = await asyncio.create_subprocess_exec(binary, *flags, "-c",
+                        'openai_base_url="http://127.0.0.1:9/v1"', "app-server",
                         cwd=root, env=env, stdin=-1, stdout=-1, limit=4*1024*1024)
             try:
                 await asyncio.wait_for(probe(child, name), 80)

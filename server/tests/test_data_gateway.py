@@ -3244,6 +3244,7 @@ def test_paired_mining_requires_all_pages(monkeypatch, interrupted):
             pass
 
     page = Page()
+    page.first = page
     monkeypatch.setattr(member.site_browser, "window", lambda *a, **kw: nullcontext(page))
     monkeypatch.setattr(member.site_browser, "_QueryPage", lambda *a: page)
     monkeypatch.setattr(member.site_browser, "check_page_capacity", lambda: None)
