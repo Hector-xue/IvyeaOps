@@ -88,6 +88,18 @@ def test_ad_cvr_preserves_missing_zero_and_invalid_denominators(clicks, orders, 
     assert query.derive({"clicks": clicks, "ad_order_quantity": orders})["ad_cvr"] == expected
 
 
+@pytest.mark.parametrize("extra", [
+    {"sid": 1}, {"asin": "B00000001A"}, {"start_date": "2025-03-04"},
+    {"q": []}, {"source": False}, {"end": []},
+])
+def test_agent_rejects_unknown_or_malformed_filters_before_widening_scope(periods, extra):
+    # 未识别的选择条件不能被静默忽略。旧实现会把 sid 当成未指定店铺。
+    args = {"source": "api", "view": "asin", "start": periods[1], "end": periods[2], **extra}
+    reply = asyncio.run(ops.call_tool("bi_query", args, principal={"role": "admin", "id": "admin"}))
+    assert not reply["ok"] and reply["status_code"] == 422 and "result" not in reply
+    assert "sids" in reply["detail"] and "未" in reply["detail"]
+
+
 def test_large_overview_retains_only_verified_top_contributors(periods):
     for i in range(1, 15):
         warehouse.replace_day(1, f"2025-03-{i:02}", "USD", [

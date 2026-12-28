@@ -1212,6 +1212,13 @@ async def _execute(name: str, args: dict[str, Any], principal: dict[str, Any]) -
     tool = _TOOL_BY_NAME.get(name)
     owner = result_owner(principal)
     try:
+        if name in STORE_READS and tool is not None and cap is None:
+            # 旧读工具没有统一的参数模型。不能把未识别的过滤条件丢掉后查询全部店铺。
+            props = tool.parameters["properties"]
+            invalid_text = any(args.get(k) is not None and not isinstance(args[k], str)
+                               for k in ("source", "view", "q", "start", "end"))
+            if invalid_text or args.keys() - props.keys():
+                raise ServiceError(422, "未执行查询，存在不支持的筛选参数或格式，请核对 " + "、".join(props))
         if name in STORE_READS and not args.get("source"):
             from app.services.data_gateway.store_scope import preferred
             args = {**args, "source": preferred(principal)}
