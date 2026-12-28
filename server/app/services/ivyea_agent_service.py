@@ -493,18 +493,27 @@ def upgrade_agent(progress=None) -> dict[str, Any]:
         install = _run_step([py, "-m", "pip", "install", "--no-cache-dir",
                              "--force-reinstall",
                              f"ivyea-agent[feishu] @ git+{repo}@{ref}"], timeout=900.0)
+    # 安装器的输出可能包含成功字样。以退出状态为准，失败时保留现有服务。
+    if install.get("returncode") != 0:
+        _p("error", 100)
+        return {"ok": False, "before": before, "after": _installed_agent_version(py),
+                "install": install, "restart": None, "error": "IvyeaAgent 安装失败，未重启服务。",
+                "note": "请检查安装环境和网络连接后重试。"}
     _p("restarting", 80)
-    _run_step([cli, "self", "service-stop"], timeout=20.0)   # stop old serve
-    restart = start_local_service()                          # start fresh (new code)
-    # Read the *installed* version (reflects the files pip just wrote), not the
-    # serve's /health — the serve restart can lag on Windows and report the old
-    # version, which previously made a real update look like "已是最新".
+    stop = _run_step([cli, "self", "service-stop"], timeout=20.0)
+    if stop.get("returncode") != 0:
+        _p("error", 100)
+        return {"ok": False, "before": before, "after": _installed_agent_version(py),
+                "install": install, "restart": None, "error": "未确认旧服务停止，未启动新服务。",
+                "note": "请检查 IvyeaAgent 服务状态后重试。"}
+    restart = start_local_service()
+    # Windows 的运行中版本可能暂未刷新，优先读安装版本。
     after = _installed_agent_version(py) or agent_version()
-    ok = install.get("returncode") == 0
+    ok = restart.get("ok") is True
     _p("done" if ok else "error", 100)
     return {"ok": ok, "before": before, "after": after, "install": install,
-            "restart": restart,
-            "note": "" if ok else "升级失败，请查看 install.stderr 或在终端手动 pip 升级。"}
+            "restart": restart, "error": "" if ok else "IvyeaAgent 已安装，但服务启动失败。",
+            "note": "" if ok else "请检查 IvyeaAgent 服务状态和启动日志。"}
 
 
 def _agent_is_editable() -> bool:
@@ -520,9 +529,8 @@ def _agent_is_editable() -> bool:
 
 def maybe_sync_agent_on_upgrade() -> None:
     """When IvyeaOps boots on a NEW version, refresh the bundled IvyeaAgent once
-    (best-effort, background). The agent is pip-installed @main at IvyeaOps
-    install time and otherwise never moves with IvyeaOps updates; this keeps them
-    in sync. Skipped for editable/source installs and when auto-start is off."""
+    (best-effort, background). Only a successful update completes this version.
+    Skipped for editable/source installs and when auto-start is off."""
     from app.core import hub_settings
     from app.core.version import app_version
     configured = hub_settings.get("ivyea_agent_auto_start")
@@ -545,6 +553,10 @@ def maybe_sync_agent_on_upgrade() -> None:
     def _bg() -> None:
         try:
             res = upgrade_agent()
+            if res.get("ok") is not True:
+                # 保留上次成功记录，下次启动仍可重试。不将安装日志或凭据写入标记。
+                logger.warning("agent auto-sync on %s failed, will retry on next boot", cur)
+                return
             # 原子落盘：write_text 是"先截断再写"，中间那一瞬文件已经存在但内容是空的。
             # 并发的读方（另一次启动、或紧接着的一次调用）此时读到空串会当作"没同步过"
             # 而重跑一遍 pip 安装。先写临时文件再 rename，读方要么看到旧的、要么看到
