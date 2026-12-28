@@ -1,0 +1,56 @@
+name: Synthetic autonomous Ops diagnostics
+on:
+  push:
+    branches: [qa/phase8b-20261228]
+    paths: ['.github/workflows/phase8b-model.yml', 'docs/qa-audit/checks/business_model.py']
+permissions:
+  contents: read
+env:
+  IVYEA_AGENT_REF: f26a956658c9fb43c89d1987c8bb9eed076203f7
+  IVYEA_AGENT_AUTO_START: '0'
+  IVYEA_AGENT_URL: http://127.0.0.1:9
+  PYTHONUTF8: '1'
+jobs:
+  blind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Fetch pinned Apache-2.0 model and llama.cpp runtime
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --max-time 180 -o llama.tar.gz https://github.com/ggml-org/llama.cpp/releases/download/b13743/llama-b13743-bin-ubuntu-x64.tar.gz
+          echo '910db3430bca5f117d9e559f05e361923911def07921426b2fb33f7c6d02b568  llama.tar.gz' | sha256sum -c
+          tar xzf llama.tar.gz
+          curl -fsSL --retry 2 --max-time 240 -o model.gguf https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          echo '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597  model.gguf' | sha256sum -c
+      - name: Install paired Agent and verify origin
+        run: |
+          python -m pip install -r server/requirements.txt -r docs/qa-audit/checks/requirements.txt "git+https://github.com/Hector-xue/ivyea-agent.git@$IVYEA_AGENT_REF"
+          python -m pip check
+          python -IB - <<'PY'
+          import importlib.metadata as m, json, os
+          p=m.distribution("ivyea-agent")
+          assert p.version=="1.17.2" and json.loads(p.read_text("direct_url.json"))["vcs_info"]["commit_id"]==os.environ["IVYEA_AGENT_REF"]
+          PY
+      - name: Record independent model decisions and answers for comparison
+        run: |
+          set -euo pipefail
+          bin=$(find "$RUNNER_TEMP" -type f -name llama-server -print -quit)
+          test -x "$bin"
+          LD_LIBRARY_PATH="$(dirname "$bin")" "$bin" -m "$RUNNER_TEMP/model.gguf" -c 24576 -np 1 -t 4 --jinja --host 127.0.0.1 --port 18834 --alias qa --seed 178 -n 1024 > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if curl -fs http://127.0.0.1:18834/health; then break; fi
+            if ! kill -0 "$pid"; then tail -20 "$RUNNER_TEMP/server.log"; exit 1; fi
+            sleep 1
+          done
+          curl -fs http://127.0.0.1:18834/health
+          python -IBu docs/qa-audit/checks/business_model.py
+          grep -E 'VmHWM|VmRSS' "/proc/$pid/status"
