@@ -192,8 +192,13 @@ async def board(args, kind):
     if result.get("quality") != "complete":
         result["note"] = result.get("note") or "该来源报表缺失、过期或不完整，请先刷新。已暂停行动建议。"
     if kind == "ads":
-        result["attribution_window"] = None
+        result.setdefault("attribution_window", None)
         result["metric_note"] = "广告报表日期不代表归因窗口或结清日期。活动、投放和搜索词包含重叠业绩，不可叠加。"
+        if not result["attribution_window"]:
+            result["metric_note"] += "归因尚未核实，暂停调价、否词和停投建议。"
+            result["metric_quality"] = "unverified_attribution"
+            if not result.get("note"):
+                result["note"] = "归因未核实，当前数据只供复盘。"
     if kind == "profit":
         result["metric_note"] = ("利润按领星结算报表实际期间，店铺含未归属 ASIN 的费用。不得以商品行代替店铺合计，"
                                  "也不得把结算毛利视为订单毛利或贡献利润。")

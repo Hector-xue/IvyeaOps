@@ -36,7 +36,7 @@ READ = r"""mode=>{
  let summary;
  const search=product?'ASIN':(terms||query)?'用户搜索词':'投放';
  if(![search,'曝光量','点击','花费','广告销售额','广告订单'].every(k=>cols.includes(k)))return null;
- if([search,...moneyCodes,'曝光量','点击','花费','广告销售额','广告订单','直接销售额','CPA']
+ if([search,...moneyCodes,'归因窗口','归因状态','曝光量','点击','花费','广告销售额','广告订单','直接销售额','CPA']
      .some(k=>cols.indexOf(k)!==cols.lastIndexOf(k)))return {invalidColumns:true};
  const empty=grid.tBodies[0].querySelector('.dataTables_empty');
  if(empty){
@@ -51,7 +51,7 @@ READ = r"""mode=>{
    if(tr.cells.length!==cols.length)return null;
    const cell=k=>tr.cells[cols.indexOf(k)];
    const row={};
-   for(const name of [...moneyCodes,'曝光量','点击','花费','广告销售额','直接销售额','广告订单','直接订单','广告销量','CPA','广告组合','服务状态','匹配方式','类型','投放']){
+   for(const name of [...moneyCodes,'归因窗口','归因状态','曝光量','点击','花费','广告销售额','直接销售额','广告订单','直接订单','广告销量','CPA','广告组合','服务状态','匹配方式','类型','投放']){
       const value=cell(name)?.innerText.trim();
       if(value && value.length<=240)row[name==='CurrencyCode'?'Currency Code':name]=value;
    }
@@ -228,6 +228,7 @@ def normalize(raw, profile, terms):
     pid, label, _ = profile
     shop, _, site = label.rpartition("-")
     row = {"shop": shop, "site": site, "profile_id": pid}
+    row.update(store_fields.attribution(raw))
     if code := ad_report_facts.currency_for(raw):
         row["currency"] = code
         if raw.get("_currency_source") == "ad_detail_display":
@@ -339,6 +340,9 @@ def read_shop(page, terms, profile, path, dates, check):
             rows.append(row)
         if len(rows) == total:
             codes = {r.get("currency") for r in rows}
+            # 同一广告账户只读取同一份报表。汇总的数值和 $ 符号都可能在换币后保持不变。
+            if len(codes) > 1:
+                raise unavailable("同一店铺的广告明细币种不一致或部分缺失，请重新读取")
             if len(codes) == 1 and None not in codes:
                 code = next(iter(codes))
                 if ad_report_facts.currency_for(summary) not in ("", code):

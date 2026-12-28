@@ -196,5 +196,9 @@ def profile(rev, shop, site, asin, msku, days):
             if name not in notes
             else []
         )
+        if name not in notes and snap.get("note"):
+            notes[name] = snap["note"]
+    if "products" not in notes and mapped.get("note"):
+        notes["products"] = mapped["note"]
     cat.check()
     return result

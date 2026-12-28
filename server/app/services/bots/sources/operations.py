@@ -123,6 +123,8 @@ def _warehouse(rule, value):
     elif rule == "profit":
         rows = store_boards._profit(snap)["rows"]
     elif rule == "ads":
+        if snap["rows"] and not shop_reports.attribution_window(snap["rows"]):
+            raise SourceError(shop_reports.ATTRIBUTION_NOTE)
         rows = store_boards._ads(snap, None)["by_campaign"]
     else:
         rows = store_boards._promo(snap, False)["items"]

@@ -50,6 +50,22 @@ def amount_quality(kind, rows):
             "note": reason + "。请核对三位币种代码和原表，暂停依赖缺项的汇总、建议与工单。"}
 
 
+ATTRIBUTION_NOTE = ("归因窗口或结清状态未能逐行核实。只按各表复核已标币种的原值，"
+                    "不要跨表相加、据此调价、否词或暂停投放。已暂停建议和工单。")
+
+
+def attribution_window(rows):
+    """多种窗口、部分结清、旧版无证据都不能作为同一批投放建议的依据。"""
+    window = None
+    for row in rows:
+        days = row.get("attribution_days")
+        if (row.get("attribution_settled") is not True or type(days) is not int or not 1 <= days <= 999
+                or window is not None and days != window):
+            return None
+        window = days
+    return window
+
+
 def snapshot(revision, kind):
     check_grant(revision)
     found = cache.get(_key(revision, kind), 90 * policy.DAY)
@@ -57,7 +73,13 @@ def snapshot(revision, kind):
         return {"kind": kind, "rows": [], "fetched": 0}
     item, stamp = found
     check_grant(revision)
-    return {**_snapshot_data(item, kind), "fetched": stamp, "stale": stamp + policy.DAY < time.time()}
+    data = {**_snapshot_data(item, kind), "fetched": stamp, "stale": stamp + policy.DAY < time.time()}
+    if kind in AD_WINDOWS:
+        data["attribution_window"] = attribution_window(data["rows"])
+        if data["rows"] and not data["attribution_window"]:
+            # 长报表的工具预览可能裁切行列表，限制说明须先于明细。
+            data = {"note": (data.pop("note", "") or "") + ATTRIBUTION_NOTE, **data}
+    return data
 
 
 def _snapshot_data(item, kind):

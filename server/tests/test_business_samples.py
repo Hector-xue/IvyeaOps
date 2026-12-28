@@ -54,6 +54,7 @@ def test_web_boards_over_http_mcp(ledger, monkeypatch):
 
                 ads = (await call(c, key, "lingxing_dashboard", query))["result"]
                 assert ads["source"] == "web" and ads["basis"] == "campaign_7d" and ads["attribution_window"] is None
+                assert ads["metric_quality"] == "unverified_attribution" and "归因" in ads["note"]
                 total = ads["totals"]
                 assert (total["spend"], total["sales"], total["acos"], total["roas"]) == (20, 80, 20 / 80, 80 / 20)
                 assert (total["cpc"], total["ctr"], total["cvr"]) == (20 / 25, 25 / 1000, 5 / 25)
@@ -88,6 +89,7 @@ def test_web_ad_details_match_api_over_http_mcp(ledger, monkeypatch):
                     report = (await call(c, key, "data_sources_local_report", args))["result"]
                     reports[kind] = report
                     assert report["period"] == PERIOD and report["total"] == 1 and report["skipped"] == 0
+                    assert report["attribution_window"] is None and "归因" in report["note"]
                     row, = report["rows"]
                     assert (row["ads_cost"], row["ads_sales"], row["conversion"]) == (7, 20, 1 / 20)
                     if kind == "terms_7d":

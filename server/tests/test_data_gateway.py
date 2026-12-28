@@ -2477,6 +2477,8 @@ def test_local_ad_review_and_tasks(http, monkeypatch):
     raw = {
         "活动编号": "45678",
         "币种": "USD",
+        "归因窗口": "7天",
+        "归因状态": "已结清",
         "广告活动": "极光计划",
         "广告类型": "SP",
         "状态": "已启用",

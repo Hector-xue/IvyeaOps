@@ -182,6 +182,11 @@ def build(rev, scope, goal):
         return {"scope": scope, "fingerprint": "", "period": snap.get("period"),
                 "fetched": snap["fetched"], "stale": True, "count": len(snap["rows"]),
                 "waiting": 0, "items": [], "note": note, "quality": "provisional" if provisional else snap.get("quality", "stale")}
+    if scope in shop_reports.AD_WINDOWS and snap["rows"] and not shop_reports.attribution_window(snap["rows"]):
+        # 必须在调用建议规则、访问关联资料或复用 AI 评审之前截断。旧缓存同样受限。
+        return {"scope": scope, "fingerprint": "", "period": snap["period"], "fetched": snap["fetched"],
+                "stale": False, "count": len(snap["rows"]), "waiting": len(snap["rows"]), "items": [],
+                "note": shop_reports.ATTRIBUTION_NOTE, "quality": "unverified_attribution"}
     cfg = hub_settings.load()
     catalog = (
         ad_catalog.Catalog(rev, scope.split("_")[1], snap.get("period"))

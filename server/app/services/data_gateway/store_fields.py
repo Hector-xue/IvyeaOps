@@ -284,6 +284,14 @@ def currency_for(kind, row):
     return code
 
 
+def attribution(row):
+    """只接受同一行明确列出的归因天数和结清状态，查询期间不能代替归因窗口。"""
+    window = re.fullmatch(r"([1-9][0-9]{0,2})天", clean(row.get("归因窗口", "")))
+    if not window or clean(row.get("归因状态", "")) != "已结清":
+        return {}
+    return {"attribution_days": int(window[1]), "attribution_settled": True}
+
+
 def normalize(kind, row, *, web_campaign=False):
     code = currency_for(kind, row)
     result = {"currency": code} if code else {}
@@ -319,6 +327,7 @@ def normalize(kind, row, *, web_campaign=False):
         if not result.get("shop") or not ({"sales", "profit", "ads_cost", "discount"} & result.keys()):
             return None
     elif kind == "campaign" and web_campaign:
+        result.update(attribution(row))
         if code and row.get("_currency_source") == "ad_report_display":
             result["currency_source"] = "ad_report_display"
             if (original := numeric(row.get("_original_budget", ""), "budget")) is not None:

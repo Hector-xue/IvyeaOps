@@ -146,12 +146,13 @@ async def test_real_zero_and_unknown_in_tool_and_patrol(rev, prompts, missing):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fault", ["mixed", "stale", "missing", "revoked", "good"])
+@pytest.mark.parametrize("fault", ["mixed", "stale", "missing", "revoked", "unsettled", "good"])
 async def test_ads_report_to_patrol_and_task_source(rev, prompts, monkeypatch, fault):
     if fault != "missing":
-        rows = [AD]
+        campaign = {**AD, "归因窗口": "7天", "归因状态": "归因中" if fault == "unsettled" else "已结清"}
+        rows = [campaign]
         if fault == "mixed":
-            rows.append({**AD, "活动编号": "222", "币种": "CAD", "店铺": "模拟乙"})
+            rows.append({**campaign, "活动编号": "222", "币种": "CAD", "店铺": "模拟乙"})
         shop_reports.save(rev, "campaign_7d", rows, period=PERIOD)
     if fault == "revoked":
         member.configure(shop_reports.LX, enabled=False, node=member.BUILTIN, cap=None,
@@ -165,7 +166,11 @@ async def test_ads_report_to_patrol_and_task_source(rev, prompts, monkeypatch, f
         assert "模拟甲" not in str(reply)
     elif fault == "mixed":
         assert reply["result"]["mixed_currency"] and reply["result"]["totals"]["spend"] is None
+    elif fault == "unsettled":
+        assert reply["result"]["metric_quality"] == "unverified_attribution"
+        assert reply["result"]["totals"]["spend"] == 60 and reply["result"]["attribution_window"] is None
     elif fault == "good":
+        assert reply["result"]["attribution_window"] == 7
         assert len(prompts) == 1 and "模拟甲" in prompts[0]
         assert '"spend": 60' in prompts[0] and "USD" in prompts[0]
         assert not run["error"] and reply["result"]["totals"]["spend"] == 60

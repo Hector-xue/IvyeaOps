@@ -37,6 +37,8 @@ TERM = {
     **AD,
     "state": "已启用",
     "bid": 1,
+    "attribution_days": 7,
+    "attribution_settled": True,
     "match": "精准",
     "word": "table light",
     "clicks": 38,

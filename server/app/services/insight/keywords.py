@@ -303,10 +303,27 @@ async def search_terms(sid: int, days: int = SEARCH_TERM_DAYS, *, site: str = ""
 
 # ── 跑 ──────────────────────────────────────────────────────────────────────
 
+def _verified_web_queries(p):
+    from app.services.data_gateway import ad_catalog
+
+    choice = p["local_item"]
+    linked = ad_catalog.profile(choice["revision"], choice["shop"], p["site"], p["query"], choice["msku"], 7)
+    # 商品映射与词表任一存在金额缺项、统计口径或归因问题时，不将成交词用于投放策略。
+    for tab in ("products", "queries"):
+        if note := linked.get("ad_notes", {}).get(tab):
+            raise ValueError(f"本机广告记录仅供复盘，无法生成搜索词投放策略。{note}")
+    if not linked["queries"]:
+        raise ValueError("没有匹配的搜索词，请核对近 7 天广告商品与搜索词明细，或取消店铺选择")
+    return linked["queries"]
+
+
 async def run(ctx: jobs.Ctx, p: Dict[str, Any]) -> Dict[str, Any]:
     """选了「全部已接的」时，交叉验证和主流程并行跑（各家各取各的）；主流程出错 / 被停止就把它一起收掉。"""
     from app.services import cross_source
     from app.services.insight import cross as X
+    # 调词源前先核实，异步取数后用最新快照再次核实，防止期间换账号或报告。
+    if p.get("local_item"):
+        _verified_web_queries(p)
     task: Optional[asyncio.Task] = None
     if p.get("cross_all"):
         src = keyword_sources.get(p.get("source") or keyword_sources.DEFAULT)
@@ -415,13 +432,8 @@ async def _run(ctx: jobs.Ctx, p: Dict[str, Any], cross_task: Optional[asyncio.Ta
                 pool.rows[norm(r["keyword"])]["evidence_sales"] = fetch.val(r.get("evidence_sales"))
     st: Dict[str, Any] = {"terms": {}, "days": 0, "error": ""}
     if p.get("local_item"):
-        from app.services.data_gateway import ad_catalog
-        choice=p["local_item"]
-        linked=ad_catalog.profile(choice["revision"],choice["shop"],site,p["query"],choice["msku"],7)
-        if not linked["queries"]:
-            raise ValueError("没有匹配的搜索词，请核对近 7 天广告商品与搜索词明细，或取消店铺选择")
         st["days"] = 7
-        st["terms"] = _web_ordered_terms(linked["queries"])
+        st["terms"] = _web_ordered_terms(_verified_web_queries(p))
     if p.get("sid"):
         st = await search_terms(int(p["sid"]), site=site)
     if p.get("local_item"):

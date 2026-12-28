@@ -206,7 +206,7 @@ _READ = r"""() => {
  const head=Array.from(grid.tHead?.rows[0]?.cells||[],h=>h.innerText.replace(/\s+/g,''));
  const index=key=>head.indexOf(key);
  if (!['广告活动','类型','服务状态','曝光量','点击','花费','广告销售额','广告订单'].every(k=>index(k)>=0)) return null;
- const allowed=['币种','货币','币种代码','Currency','店铺','广告活动','有效','类型','服务状态','广告组合','预算','曝光量','点击','花费',
+ const allowed=['归因窗口','归因状态','币种','货币','币种代码','Currency','店铺','广告活动','有效','类型','服务状态','广告组合','预算','曝光量','点击','花费',
   '广告销售额','直接销售额','广告订单','直接订单','广告销量','CTR','CVR','CPC','ACoS','CPA','广告笔单价','日均超预算时长'];
  if (allowed.some(k=>index(k)!==head.lastIndexOf(k))) return null;
  const rows=[];

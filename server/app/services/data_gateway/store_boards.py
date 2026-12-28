@@ -235,6 +235,7 @@ def _ads(snap, sid):
         "generated_at": _stamp(snap),
         "source": "warehouse",
         "report": "campaign" if web else snap["kind"],
+        "attribution_window": shop_reports.attribution_window(all_rows),
         "provisional": provisional, "stale": bool(snap.get("stale")),
         "origin": snap.get("origin"), "incomplete": 0, **quality, "quality": state,
         "window": _window(snap),
